@@ -78,15 +78,17 @@ public static class LinearStaticAnalysis
         IReadOnlyDictionary<int, bool[]>? contact = null;
         IReadOnlySet<int> liftedShells = new HashSet<int>();
         var solves = 0;
+        // As outras tentativas só tiram ou religam barras: a ordem de eliminação da primeira serve a todas.
+        Cholesky? ordering = null;
         // Fatoração reaproveitada quando a matriz reduzida se repete (a mesma de outra tentativa ou da combinação
         // anterior): conferida termo a termo, então só vale quando é a mesma.
         factors ??= new FactorCache();
-        var data = Check(model, loadCase);
+        var data = Check(model, loadCase, factors);
         for (var iteration = 0; iteration < MaxAxialLimitIterations; iteration++)
         {
             solves++;
             SolveOptions Options(bool slack) =>
-                new() { Inactive = inactive, HalvePairs = true, FoundationContact = contact, LiftedShells = liftedShells, SlackStiffness = slack, Factors = factors, Case = data };
+                new() { Inactive = inactive, HalvePairs = true, FoundationContact = contact, LiftedShells = liftedShells, SlackStiffness = slack, Factors = factors, Case = data, Ordering = ordering };
             AnalysisResult result;
             Snapshot snapshot;
             MechanismException? mechanism = null;
@@ -105,6 +107,7 @@ public static class LinearStaticAnalysis
                 solves++;
             }
 
+            ordering ??= used.Nearby;
             var next = Forbidden(limited, snapshot);
             var nextContact = snapshot.FoundationContact;
             var sameContact = contact is null
@@ -269,6 +272,23 @@ public static class LinearStaticAnalysis
             }
         }
 
+        private readonly object _checkGate = new();
+        private (StructuralModel Model, IReadOnlyList<ModelIssue> Issues)? _checked;
+
+        /// <summary>Conferência do modelo, uma vez para todos os casos e combinações (o modelo não muda entre eles).</summary>
+        public IReadOnlyList<ModelIssue> Validate(StructuralModel model)
+        {
+            lock (_checkGate)
+            {
+                if (_checked is not { } kept || !ReferenceEquals(kept.Model, model))
+                {
+                    _checked = kept = (model, model.Validate().ToList());
+                }
+
+                return kept.Issues;
+            }
+        }
+
         private readonly object _shellGate = new();
         private (StructuralModel Model, SparseMatrix Stiffness)? _shells;
 
@@ -307,6 +327,11 @@ public static class LinearStaticAnalysis
             lock (_entries)
             {
                 _entries.Clear();
+            }
+
+            lock (_checkGate)
+            {
+                _checked = null;
             }
 
             lock (_shellGate)
@@ -348,6 +373,7 @@ public static class LinearStaticAnalysis
                 }
             }
 
+            Axes = m.LocalAxes();
             NodeToLocal = MemberMatrices.NodeToLocal(m);
             Global = MemberMatrices.ToGlobal(NodeToLocal, Connected);
         }
@@ -365,6 +391,8 @@ public static class LinearStaticAnalysis
         public double[,] LoadMap { get; }
 
         public double[,]? Recover0Map { get; }
+
+        public double[,] Axes { get; }
 
         public double[,] NodeToLocal { get; }
 
@@ -698,9 +726,9 @@ public static class LinearStaticAnalysis
     }
 
     /// <summary>Confere o modelo e o caso: com erro, lança; sem erro, devolve o que as tentativas da análise aproveitam.</summary>
-    internal static CaseData Check(StructuralModel model, LoadCase loadCase)
+    internal static CaseData Check(StructuralModel model, LoadCase loadCase, FactorCache? factors)
     {
-        var issues = model.Validate().Concat(ModelValidator.ValidateLoadCase(model, loadCase)).ToList();
+        var issues = (factors?.Validate(model) ?? model.Validate()).Concat(ModelValidator.ValidateLoadCase(model, loadCase)).ToList();
         var errors = issues.Where(i => i.Severity == IssueSeverity.Error).ToList();
         return errors.Count > 0 ? throw new InvalidModelException(errors) : new CaseData(issues, BuildLocalLoads(model, loadCase));
     }
@@ -708,7 +736,7 @@ public static class LinearStaticAnalysis
     internal static AnalysisResult RunOnce(
         StructuralModel model, LoadCase loadCase, SolveOptions options, out Snapshot snapshot)
     {
-        var caseData = options.Case ?? Check(model, loadCase);
+        var caseData = options.Case ?? Check(model, loadCase, options.Shared ?? options.Factors);
         var issues = caseData.Issues;
 
         // Par de contraventamento com as duas barras no sentido proibido: ficam ativas com metade da rigidez axial.
@@ -2589,14 +2617,14 @@ public static class LinearStaticAnalysis
 
         foreach (var ul in loadCase.UniformLoads)
         {
-            var axes = ul.Member.LocalAxes();
+            var axes = MemberCache.Of(ul.Member).Axes;
             var q = ToLocal(axes, GlobalPerUnitLength(axes, ul.Direction, ul.Value, ul.Projected));
             For(ul.Member).AddDistributed(0, ul.Member.Length, q, q, isMoment: false);
         }
 
         foreach (var dl in loadCase.DistributedLoads)
         {
-            var axes = dl.Member.LocalAxes();
+            var axes = MemberCache.Of(dl.Member).Axes;
             var q1 = ToLocal(axes, GlobalPerUnitLength(axes, dl.Direction, dl.StartValue, dl.Projected));
             var q2 = ToLocal(axes, GlobalPerUnitLength(axes, dl.Direction, dl.EndValue, dl.Projected));
             For(dl.Member).AddDistributed(dl.StartPosition, dl.EndPosition ?? dl.Member.Length, q1, q2, isMoment: false);
@@ -2604,7 +2632,7 @@ public static class LinearStaticAnalysis
 
         foreach (var dm in loadCase.DistributedMoments)
         {
-            var axes = dm.Member.LocalAxes();
+            var axes = MemberCache.Of(dm.Member).Axes;
             var m1 = ToLocal(axes, GlobalVector(axes, dm.Direction, dm.StartValue));
             var m2 = ToLocal(axes, GlobalVector(axes, dm.Direction, dm.EndValue));
             For(dm.Member).AddDistributed(dm.StartPosition, dm.EndPosition ?? dm.Member.Length, m1, m2, isMoment: true);
@@ -2614,7 +2642,7 @@ public static class LinearStaticAnalysis
         {
             foreach (var m in model.Members.Where(m => m.Material.UnitWeight > 0))
             {
-                var axes = m.LocalAxes();
+                var axes = MemberCache.Of(m).Axes;
                 // Peso linear entre as seções dadas (uma só carga na barra sem seções intermediárias).
                 var profile = m.SectionProfile();
                 for (var i = 0; i + 1 < profile.Count; i++)
@@ -2643,13 +2671,13 @@ public static class LinearStaticAnalysis
 
         foreach (var pl in loadCase.PointLoads)
         {
-            var axes = pl.Member.LocalAxes();
+            var axes = MemberCache.Of(pl.Member).Axes;
             For(pl.Member).AddPoint(pl.Position, ToLocal(axes, GlobalVector(axes, pl.Direction, pl.Value)), isMoment: false);
         }
 
         foreach (var pm in loadCase.PointMoments)
         {
-            var axes = pm.Member.LocalAxes();
+            var axes = MemberCache.Of(pm.Member).Axes;
             For(pm.Member).AddPoint(pm.Position, ToLocal(axes, GlobalVector(axes, pm.Direction, pm.Value)), isMoment: true);
         }
 
@@ -2684,14 +2712,14 @@ public static class LinearStaticAnalysis
 
         foreach (var ul in loadCase.UniformLoads)
         {
-            var axes = ul.Member.LocalAxes();
+            var axes = MemberCache.Of(ul.Member).Axes;
             var g = GlobalPerUnitLength(axes, ul.Direction, ul.Value, ul.Projected);
             AddLinear(ul.Member, axes, 0, ul.Member.Length, g, g);
         }
 
         foreach (var dl in loadCase.DistributedLoads)
         {
-            var axes = dl.Member.LocalAxes();
+            var axes = MemberCache.Of(dl.Member).Axes;
             AddLinear(dl.Member, axes, dl.StartPosition, dl.EndPosition ?? dl.Member.Length,
                 GlobalPerUnitLength(axes, dl.Direction, dl.StartValue, dl.Projected),
                 GlobalPerUnitLength(axes, dl.Direction, dl.EndValue, dl.Projected));
@@ -2699,7 +2727,7 @@ public static class LinearStaticAnalysis
 
         foreach (var dm in loadCase.DistributedMoments)
         {
-            var axes = dm.Member.LocalAxes();
+            var axes = MemberCache.Of(dm.Member).Axes;
             var len = (dm.EndPosition ?? dm.Member.Length) - dm.StartPosition;
             acc.AddMoment(GlobalVector(axes, dm.Direction, (dm.StartValue + dm.EndValue) / 2 * len));
         }
@@ -2713,20 +2741,20 @@ public static class LinearStaticAnalysis
                 {
                     var w1 = new[] { 0.0, 0.0, -loadCase.SelfWeightFactor * m.Material.UnitWeight * profile[i].Section.Area };
                     var w2 = new[] { 0.0, 0.0, -loadCase.SelfWeightFactor * m.Material.UnitWeight * profile[i + 1].Section.Area };
-                    AddLinear(m, m.LocalAxes(), profile[i].Position, profile[i + 1].Position, w1, w2);
+                    AddLinear(m, MemberCache.Of(m).Axes, profile[i].Position, profile[i + 1].Position, w1, w2);
                 }
             }
         }
 
         foreach (var pl in loadCase.PointLoads)
         {
-            var axes = pl.Member.LocalAxes();
+            var axes = MemberCache.Of(pl.Member).Axes;
             acc.AddForce(PointAt(pl.Member, axes, pl.Position), GlobalVector(axes, pl.Direction, pl.Value));
         }
 
         foreach (var pm in loadCase.PointMoments)
         {
-            acc.AddMoment(GlobalVector(pm.Member.LocalAxes(), pm.Direction, pm.Value));
+            acc.AddMoment(GlobalVector(MemberCache.Of(pm.Member).Axes, pm.Direction, pm.Value));
         }
 
         return acc;

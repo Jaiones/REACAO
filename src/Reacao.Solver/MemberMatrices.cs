@@ -249,19 +249,19 @@ internal static class MemberMatrices
             -(total[5] + l * total[1]),
         };
 
-        // Esforços na seção x do balanço (ação da parte à direita sobre a parte à esquerda), vetor local.
-        double[] Section(double x)
+        // Esforços na seção x do balanço (ação da parte à direita sobre a parte à esquerda), vetor local. O mesmo vetor
+        // serve a todas as seções: o vento repartido pelos panos dá centenas delas por barra.
+        var s = new double[6];
+        void Section(double x)
         {
-            var b = loads.Before(x);
-            return new[]
-            {
-                -(r0[0] + b[0]),
-                -(r0[1] + b[1]),
-                -(r0[2] + b[2]),
-                -(r0[3] + b[3]),
-                -(r0[4] + x * r0[2] + b[4]),
-                -(r0[5] - x * r0[1] + b[5]),
-            };
+            Array.Clear(s);
+            loads.Before(x, s);
+            s[0] = -(r0[0] + s[0]);
+            s[1] = -(r0[1] + s[1]);
+            s[2] = -(r0[2] + s[2]);
+            s[3] = -(r0[3] + s[3]);
+            s[4] = -(r0[4] + x * r0[2] + s[4]);
+            s[5] = -(r0[5] - x * r0[1] + s[5]);
         }
 
         var cuts = loads.Breakpoints.Concat(p.Breaks).Append(0.0).Append(l)
@@ -275,7 +275,7 @@ internal static class MemberMatrices
         {
             Integrate(cuts[c], cuts[c + 1], p.IsPrismatic, (x, w) =>
             {
-                var s = Section(x);
+                Section(x);
                 var r = p.At(x);
                 var arm = l - x;
 
