@@ -21,6 +21,8 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Critérios de projeto por tipo de barra (formato 14) para aço, concreto e madeira; barra dividida no cálculo verificada inteira; peças de barras alinhadas verificadas pelo comprimento da peça (formato 29).
 - Exemplo completo com os perfis redimensionados, já com o vento de sucção no telhado: as 63 barras de aço atendem.
 - Janela de Fundações: reações sempre do nó escolhido, campos preservados ao editar o modelo e tabela rápida com centenas de combinações.
+- Estacas em grupo na janela de Fundações: criar o grupo pelos nós selecionados, com reação, recalque, carga admissível e punção de cada estaca na tela e no memorial, e aviso depois do cálculo quando o grupo deixa de atender.
+- Punção do pilar que nasce no radier: a força do pilar entra na conta, descontadas as estacas dentro do contorno (antes a tela de lajes tomava força zero e a verificação saía atendida, contra a segurança). Confira de novo os radiers.
 - Sapata com arrancamento e momento: pressão no solo com solução fechada, peso da sapata nas bielas e barras sugeridas mais econômicas; gravar a fundação não esconde os resultados.
 - Sapata isolada ganha a verificação de tombamento no ELU, com aproveitamento finito, inclusive com o pilar tracionado (antes a sapata que tombava saía como biela infinita, e com o pilar tracionado o tombamento não era visto no ELU). Confira de novo as sapatas de galpões leves.
 - Verificação de terças de chapa dobrada em segundos (galpão treliçado: de mais de 4 minutos para 3 s) e lançamento de panos dez vezes mais rápido.

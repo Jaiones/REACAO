@@ -49,6 +49,13 @@ public class PiledRaftTests
         Assert.Equal(603.9 / (6.155 * 1.375), c.TauSdC1, 0);
         Assert.True(c.Ok);
 
+        // O contorno medido na malha dá o mesmo arco, e o resto da força (vizinhas menos pilares) só entra em C'.
+        Assert.Equal(PiledRaft.ArcInside(3.9, 3.9, r3, raft), PiledRaft.ArcInside(3.9, 3.9, r3, (x, y) => Math.Abs(x) <= 4.5 && Math.Abs(y) <= 4.5), 2);
+        var group = PiledRaft.Pile(corner, 1.375, 1.375, 0.0018, 0.0018, C30, 6.155, 100);
+        Assert.Equal(c.TauSdC, group.TauSdC, 9);
+        Assert.Equal(703.9 / (6.155 * 1.375), group.TauSdC1, 6);
+        Assert.Equal(0, PiledRaft.Pile(corner, 1.375, 1.375, 0.0018, 0.0018, C30, 6.155, -700).TauSdC1);
+
         Assert.Equal(0.8, PiledRaft.PileUtilization(pile), 9);
         Assert.True(double.IsPositiveInfinity(PiledRaft.PileUtilization(pile with { Service = -50 })));
     }

@@ -97,7 +97,11 @@ public sealed partial class FoundationsViewModel : ObservableObject
             new(l["foundations.kind.edge"], FoundationKind.EdgeFooting), new(l["foundations.kind.combined"], FoundationKind.CombinedFooting),
         ];
         _kind = Kinds[0];
+        PileGroups = new PileGroupsViewModel(l, _results, run);
     }
+
+    /// <summary>Aba das estacas em grupo sob um radier (formato 44).</summary>
+    public PileGroupsViewModel PileGroups { get; }
 
     public IReadOnlyList<Choice<FoundationKind>> Kinds { get; }
 
@@ -284,6 +288,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
     public void Refresh(ModelDocument d, SelectionSet selection)
     {
         _document = d;
+        PileGroups.Refresh(d, selection);
         var saved = d.Foundations.OrderBy(f => f.Id).ToList();
         if (!saved.SequenceEqual(Saved.Select(s => s.Value)))
         {
