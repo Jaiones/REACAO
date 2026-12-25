@@ -830,6 +830,56 @@ public static class BracingDesign
     }
 
     /// <summary>
+    /// Alma do perfil I de apoio sob a cartela soldada na mesa, no plano da alma: a soma das componentes das diagonais
+    /// normais à mesa, espalhada no comprimento da solda (ℓ_n), pela NBR 8800:2024 5.7.3 (escoamento local da alma) e,
+    /// comprimindo, 5.7.4 (enrugamento). Com o apoio terminando no nó, as expressões junto à extremidade. Nulo se o apoio
+    /// não é I, se a cartela vai na alma ou se não há solda no apoio.
+    /// </summary>
+    // shortcut: soma dos máximos de cada diagonal (envoltórias de combinações diferentes, a favor da segurança); somar por combinação se pesar.
+    internal static CalcStep? SupportWeb(StructuralModel model, IDesignForces forces, GenericConnection c, IReadOnlyList<Member> braces)
+    {
+        if (model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } support || braces.Any(b => b.Id == support.Id)
+            || (ConnectionChecks.Dimension(support, "d"), ConnectionChecks.Dimension(support, "bf"), ConnectionChecks.Dimension(support, "tf"),
+                ConnectionChecks.Dimension(support, "tw")) is not ({ } d, { } bf, { } tf, { } tw)
+            || c.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.Enabled && w.TargetIsMember && w.Target == support.Id) is not { } weld)
+        {
+            return null;
+        }
+
+        var axis = BracingTemplates.Away(support, c.Node);
+        var r = support.LocalAxes();
+        var height = support.Section.AxisOnLocalY == SectionAxis.Y ? new Vector3(r[1, 0], r[1, 1], r[1, 2]) : new Vector3(r[2, 0], r[2, 1], r[2, 2]);
+        var (tension, compression) = (0.0, 0.0);
+        foreach (var b in braces)
+        {
+            var dir = BracingTemplates.Away(b, c.Node);
+            var across = dir - axis * Vector3.Dot(dir, axis);
+            if (across.Length < 1e-9 || Math.Abs(Vector3.Dot(across.Normalized(), height)) < 0.9)
+            {
+                return null;
+            }
+
+            var (_, t, k) = GoverningAxial(forces, b, c.Node);
+            (tension, compression) = (tension + t * across.Length, compression + k * across.Length);
+        }
+
+        var through = model.Members.Any(m => m != support && (m.Start.Id == c.Node || m.End.Id == c.Node)
+            && Vector3.Dot(BracingTemplates.Away(m, c.Node), axis) < -0.99 && m.Section.Name == support.Section.Name);
+        var end = through ? double.PositiveInfinity : 0;
+        var section = new ISection(d, bf, tf, tw, d - 2 * tf, support.Section.Area, support.Section.InertiaY, support.Section.InertiaZ, support.Section.TorsionConstant, 0, 0);
+        var g = ConnectionMaterials.Steel(support.Material);
+        var root = new CalcStep { Id = Prefix + ".alma-apoio", Title = $"Alma da barra {support.Id} sob a cartela" };
+        var k0 = tf + (ConnectionChecks.Dimension(support, "r") ?? 0);
+        root.Add(Nbr8800LocalForces.WebYielding(section, g, weld.Weld.Length, end, k0, Math.Max(tension, compression)));
+        if (compression > 0)
+        {
+            root.Add(Nbr8800LocalForces.WebCrippling(section, g, weld.Weld.Length, end, compression));
+        }
+
+        return Parts.Close(root);
+    }
+
+    /// <summary>
     /// Parede do tubo (banzo ou pilar) sob a cartela soldada nele (chapa longitudinal de comprimento h₁). Circular: EN
     /// 1993-1-8:2005, tabela 7.5, N_Rd = 5·k_p·f_y0·t₀²·(1 + 0,25·η)/γ_a1 com η = h₁/d₀ ≤ 4 e d₀/t₀ ≤ 50, e no plano
     /// M_ip,Rd = h₁·N_Rd. Retangular: tabela 7.12, N_Rd = k_m·f_y0·t₀²/(1 − t₁/b₀)·(2·h₁/b₀ + 4·√(1 − t₁/b₀))/γ_a1, k_m =
@@ -1346,6 +1396,7 @@ public static class BracingDesign
                 var unread = AxialOnly(forces, braces.Select(b => b.Brace), c.Node);
                 var wall = ChordWall(model, forces, c, braces.Select(b => b.Brace).ToList());
                 var wallFix = wall is { Verdict.Ok: false } ? TubeJoints.WallProposal(model, forces, c, braces.Select(b => b.Brace).ToList()) : null;
+                wall ??= SupportWeb(model, forces, c, braces.Select(b => b.Brace).ToList());
                 // Chapa de nó aparafusada na perna de cantoneira: os parafusos na perna pela resultante das barras.
                 var legBolts = BracingTemplates.LegBoltsOf(c) is { } lb && model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is { } legMember
                     ? BracingTemplates.LegLap(model, c.Node, braces[0].Brace, legMember, braces[0].Layout.Gusset) is { } lap
