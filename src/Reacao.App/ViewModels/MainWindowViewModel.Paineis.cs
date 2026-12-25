@@ -86,6 +86,16 @@ public sealed partial class MainWindowViewModel
                 new Reacao.Editor.Editing.MemberChanges { Section = chosen }));
     }
 
+    /// <summary>Reaproveitar pavimento: copiar o andar para outros e propagar mudanças para os iguais.</summary>
+    public StoriesViewModel? Stories { get; private set; }
+
+    public void OpenStories()
+    {
+        Stories ??= new StoriesViewModel(_l, edit => Session.History.Execute(edit));
+        Stories.Refresh(Session.Document);
+        Dock.AddDocument(Stories);
+    }
+
     public void OpenReleases()
     {
         Releases ??= new ReleasesViewModel(_l, edit => Session.History.Execute(edit));
