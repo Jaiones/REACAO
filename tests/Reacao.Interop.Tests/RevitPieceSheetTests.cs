@@ -60,4 +60,16 @@ public class RevitPieceSheetTests
 
         Assert.Equal([1, 2], RevitBarNumbering.Assign(bars));
     }
+
+    [Fact]
+    public void Pieces_with_the_same_bars_in_any_order_are_equal_and_a_moved_bar_makes_another()
+    {
+        RevitPieceShape Piece(params RevitPieceBars[] bars) => new("15x30", [150, 300, 2400], bars);
+        RevitPieceBars main = new("N1/10/1", [40, 110, 0]), other = main with { Values = [-40, 110, 0] }, ties = new("N2/5/21", [0, 0, 900]);
+
+        Assert.True(Piece(main, other, ties).SameAs(Piece(ties, new("N1/10/1", [-41, 110, 2]), main)));
+        Assert.False(Piece(main, main, ties).SameAs(Piece(main, other, ties)));
+        Assert.False(Piece(main, ties).SameAs(Piece(main, ties with { Key = "N2/5/20" })));
+        Assert.False(Piece(main, ties).SameAs(Piece(main, ties) with { Size = [150, 300, 2420] }));
+    }
 }

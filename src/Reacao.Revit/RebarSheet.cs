@@ -83,15 +83,13 @@ internal static class RebarSheet
         if (host is FamilyInstance { StructuralType: StructuralType.Beam })
             Do(doc, "Junção com a laje", () => Whole(doc, host, warnings));
         AssemblyInstance? assembly = null;
-        if (host is FamilyInstance { StructuralType: StructuralType.Beam or StructuralType.Column } piece)
-            Do(doc, "Nome da peça", () => PieceName.Set(doc, $"{(piece.StructuralType == StructuralType.Beam ? "V" : "P")}{bar}", [host.Id, .. rebars]));
         Do(doc, "Montagem", () => assembly = AssemblyInstance.Create(doc, [host.Id, .. rebars, .. with ?? []], host.Category.Id));
         if (Equal(doc, assembly!) is not null)
         {
             // Duas montagens iguais em tudo menos na categoria do nome são tipos diferentes.
             Do(doc, "Categoria do nome", () => assembly!.NamingCategoryId = new ElementId(BuiltInCategory.OST_Rebar));
             if (Equal(doc, assembly!) is { } twin)
-                throw new InvalidOperationException($"{the} {bar} é igual à montagem {twin.AssemblyTypeName}, e o Revit daria as vistas de uma à outra.");
+                throw new InvalidOperationException($"{the} {bar} é igual à montagem {twin.AssemblyTypeName}, e o Revit daria as vistas de uma à outra. Apague a folha e a montagem dela e crie a folha com as duas juntas.");
         }
 
         // O Revit dá à montagem um nome de série; o da peça só vale se ela não divide o tipo com outra igual.

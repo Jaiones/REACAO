@@ -47,6 +47,15 @@ public static class FormSheet
         var others = bars.Exists(b => LevelOf(b)?.Id == level.Id) ? all.Except(bars).Select(b => b.Id).ToHashSet() : [];
         if (others.Count == 0)
             bars = all;
+        // O que não veio do Reação, como a estrutura de outro prédio no mesmo nível, afastaria o desenho e sairia sem nome.
+        if (bars.Exists(b => LevelOf(b)?.Id == level.Id && BarNumbers.Of(b) is not null) && bars.Where(b => BarNumbers.Of(b) is null).ToList() is { Count: > 0 } strange)
+        {
+            bars = bars.Except(strange).ToList();
+            others.UnionWith(strange.Select(b => b.Id));
+            if (strange.Count(b => LevelOf(b)?.Id == level.Id) is > 0 and var left)
+                before.Add($"{level.Name}: {left} viga(s) ou pilar(es) do nível sem número do Reação ficaram fora da planta de forma.");
+        }
+
         // A viga inclinada (escada, rampa) aparece se estiver na altura do pavimento, mas não manda na altura do corte.
         var beams = bars.Where(b => b.StructuralType == StructuralType.Beam && LevelOf(b)?.Id == level.Id && ModelReader.EndsOf(b) is var (a, z) && Math.Abs(a.Z - z.Z) < 0.1 * a.DistanceTo(z)).ToList();
         var floors = SlabSheet.OnLevel(doc, level.Id);
@@ -115,7 +124,10 @@ public static class FormSheet
         var corners = here.Concat(columns.SelectMany(Corners).Select(p => new XYZ(p.X, p.Y, high))).ToList();
         var middle = Middle(corners);
         var view = SlabSheet.Plan(doc, level, low, high, name, $"Forma do pavimento {level.Name} (nível {Millimeters(level.Elevation) / 10:0})");
-        foreach (var category in new[] { BuiltInCategory.OST_Rebar, BuiltInCategory.OST_StructuralFoundation }.Select(c => new ElementId(c)).Where(view.CanCategoryBeHidden))
+        // Só a estrutura do pavimento, sem os outros elementos do modelo nem as marcas das outras vistas.
+        ElementId[] shown = [.. new[] { BuiltInCategory.OST_StructuralFraming, BuiltInCategory.OST_StructuralColumns, BuiltInCategory.OST_Floors, BuiltInCategory.OST_Walls, BuiltInCategory.OST_Stairs }.Select(c => new ElementId(c))];
+        ElementId[] marks = [.. new[] { BuiltInCategory.OST_Elev, BuiltInCategory.OST_Sections, BuiltInCategory.OST_Callouts, BuiltInCategory.OST_ReferenceViewer }.Select(c => new ElementId(c))];
+        foreach (var category in doc.Settings.Categories.Cast<Category>().Where(c => c.CategoryType == CategoryType.Model && !shown.Contains(c.Id)).Select(c => c.Id).Concat(marks).Where(view.CanCategoryBeHidden))
             view.SetCategoryHidden(category, true);
         // Com a laje transparente, as vigas saem em linha cheia embaixo dela, como na planta de forma.
         using (var clear = new OverrideGraphicSettings())
