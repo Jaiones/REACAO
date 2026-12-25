@@ -351,8 +351,14 @@ public static class LinearStaticAnalysis
 
             NodeToLocal = MemberMatrices.NodeToLocal(m);
             Global = MemberMatrices.ToGlobal(NodeToLocal, Connected);
-            _geometricGlobal = new Lazy<double[,]>(() => MemberMatrices.ToGlobal(NodeToLocal, MemberMatrices.GeometricStiffness(Stiffness.L, 1)));
+            _geometricLocal = new Lazy<double[,]>(() => MemberMatrices.GeometricStiffness(Stiffness.L, 1));
+            _geometricGlobal = new Lazy<double[,]>(() => MemberMatrices.ToGlobal(NodeToLocal, GeometricLocal));
         }
+
+        private readonly Lazy<double[,]> _geometricLocal;
+
+        /// <summary>Rigidez geométrica local para esforço normal unitário (ninguém altera).</summary>
+        public double[,] GeometricLocal => _geometricLocal.Value;
 
         private readonly Lazy<double[,]> _geometricGlobal;
 
@@ -778,7 +784,7 @@ public static class LinearStaticAnalysis
         var followerSymmetric = new Dictionary<(int, int), double>();
         var followerSkew = new Dictionary<(int, int), double>();
         var totalMass = 0.0;
-        var geometric = new Dictionary<int, double[,]>();
+        var geometric = new Dictionary<int, (double[,] K, double Scale)>();
 
         // Cargas locais por barra (inclui peso próprio)
         var memberLoads = caseData.MemberLoads;
@@ -854,7 +860,8 @@ public static class LinearStaticAnalysis
                 // Na flambagem, a base elástica fica com a cúbica da barra inteira: a condensação estática da rigidez
                 // geométrica (Tᵀ·Kg·T) daria fator acima do exato (contra a segurança); a cúbica dá abaixo, e a tela
                 // divide as barras em 4 trechos (−0,5% no caso de Timoshenko e Gere, art. 2.10).
-                var kgeo = MemberMatrices.GeometricStiffness(stiffness.L, axial);
+                var fast = !options.SeparateGeometric && foundation is null && ReferenceEquals(kl, cache.Local) && replaced is null && cache.Recover is null;
+                var kgeo = fast ? cache.GeometricLocal : MemberMatrices.GeometricStiffness(stiffness.L, axial);
                 if (options.SeparateGeometric)
                 {
                     extraLocal = kgeo;
@@ -867,7 +874,7 @@ public static class LinearStaticAnalysis
                     options.FoundationContact?.TryGetValue(m.Id, out contact);
                     (kl, fef, foundation) = FoundationElement.Build(m, stiffness, loads, contact, axial);
                 }
-                else if (ReferenceEquals(kl, cache.Local) && replaced is null && cache.Recover is null)
+                else if (fast)
                 {
                     // Barra sem ligação a condensar (o caso comum do P-Delta): a diferença para a linear é a própria
                     // geométrica, e a global sai da guardada para N = 1 (Kg é linear em N), sem transformar de novo.
@@ -876,11 +883,11 @@ public static class LinearStaticAnalysis
                     {
                         for (var j = 0; j < MemberMatrices.Size; j++)
                         {
-                            kl[i, j] += kgeo[i, j];
+                            kl[i, j] += axial * kgeo[i, j];
                         }
                     }
 
-                    geometric[m.Id] = kgeo;
+                    geometric[m.Id] = (kgeo, axial);
                     geometricGlobal = axial;
                 }
                 else
@@ -924,9 +931,12 @@ public static class LinearStaticAnalysis
             // Caso comum (sem base, sem meia rigidez, sem rigidez geométrica, ligações do modelo): as matrizes que não
             // dependem das cargas vêm da barra guardada; o engastamento condensado é linear no perfeito.
             var plain = ReferenceEquals(kl, cache.Local) && replaced is null;
+            // Pontas contínuas em barra de pórtico: não há o que condensar, nem com a geométrica somada.
+            var rigidEnds = geometricGlobal is not null && m.Behavior != MemberBehavior.Truss
+                && m.ConnectionAtStart == EndConnection.Rigid && m.ConnectionAtEnd == EndConnection.Rigid;
             var (kc, fc, recover, recover0) = plain
                 ? (cache.Connected, MemberMatrices.Multiply(cache.LoadMap, fef), cache.Recover, cache.Recover0Map is null ? null : MemberMatrices.Multiply(cache.Recover0Map, fef))
-                : MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef, replaced);
+                : rigidEnds ? (kl, fef, null, null) : MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef, replaced);
             if (kLinear is not null)
             {
                 var difference = new double[MemberMatrices.Size, MemberMatrices.Size];
@@ -938,7 +948,7 @@ public static class LinearStaticAnalysis
                     }
                 }
 
-                geometric[m.Id] = difference;
+                geometric[m.Id] = (difference, 1);
             }
             if (inactive)
             {
@@ -1848,9 +1858,15 @@ public static class LinearStaticAnalysis
             var fl = off.Contains(m.Id) ? new double[MemberMatrices.Size] : MemberMatrices.Multiply(data.KLocal, ul);
             if (geometric.TryGetValue(m.Id, out var kgeoCondensed))
             {
+                var fgeoLocal = MemberMatrices.Multiply(kgeoCondensed.K, ul);
+                for (var i = 0; i < fgeoLocal.Length; i++)
+                {
+                    fgeoLocal[i] *= kgeoCondensed.Scale;
+                }
+
                 // Forças nodais da parcela geométrica: têm resultante de força nula e momento N·Δ. É o momento
                 // de 2ª ordem das cargas, que entra na verificação de equilíbrio feita na geometria indeformada.
-                var fgeo = MemberMatrices.TransposeMultiply(data.B, MemberMatrices.Multiply(kgeoCondensed, ul));
+                var fgeo = MemberMatrices.TransposeMultiply(data.B, fgeoLocal);
                 secondOrder2.Add((m.Start, new[] { -fgeo[0], -fgeo[1], -fgeo[2] }, new[] { -fgeo[3], -fgeo[4], -fgeo[5] }));
                 secondOrder2.Add((m.End, new[] { -fgeo[6], -fgeo[7], -fgeo[8] }, new[] { -fgeo[9], -fgeo[10], -fgeo[11] }));
                 var memberEnds = ul;
