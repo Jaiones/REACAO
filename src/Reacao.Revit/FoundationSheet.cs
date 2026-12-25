@@ -222,7 +222,13 @@ public static class FoundationSheet
 
             // A etiqueta do arranque já traz o espaçamento na planta da sapata.
             foreach (var (mark, k) in rows.Select((m, k) => (m, k)))
+            {
+                // A faixa de fora só tem linhas nas pontas; uma por estribo passaria sobre o texto da faixa de dentro.
+                foreach (var set in mark.Where(r => k > 1 && r.CanApplyPresentationMode(view)))
+                    set.SetPresentationMode(view, RebarPresentationMode.FirstLast);
                 Zones(doc, view, corners, [.. mark], XYZ.BasisZ, view.RightDirection * (k % 2 == 0 ? -1 : 1), 9 + 13 * (k / 2), style, warnings);
+            }
+
             var place = Place(doc, sheet, area, view, middle, center, line, i == 0 ? "A" : "B", half, -over);
             if (!cap)
             {

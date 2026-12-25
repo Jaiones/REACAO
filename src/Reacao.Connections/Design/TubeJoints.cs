@@ -173,7 +173,7 @@ public static class TubeJoints
             var bp = Math.Max(cs.Width, BracingTemplates.Breadth(cs)) - 2 * cs.Thickness;
             var lp = h1 + Math.Sqrt(bp * Math.Max(0, bp - t1));
             var plates = new[] { 0.008, 0.0095, 0.0125, 0.016, 0.019, 0.0224, 0.025 }.Where(t => t >= 2 * t1 - 1e-9 && t > cs.Thickness).ToList();
-            var hit = plates.Select(t => (T: t, Step: BracingDesign.ChordWall(model, forces, c, braces, plate: t))).FirstOrDefault(x => x.Step is { Verdict.Ok: true });
+            var hit = plates.Select(t => (T: t, Step: BracingDesign.ChordWall(model, forces, c, braces, plate: t, plateLength: lp))).FirstOrDefault(x => x.Step is { Verdict.Ok: true });
             if (hit.Step is { } ok)
             {
                 found.Add($"chapa de reforço de {hit.T * 1000:0.#} mm soldada na face do tubo (barra {tube.Id}), de {bp * 1000:0} × {Math.Ceiling(lp * 100) * 10:0} mm, "

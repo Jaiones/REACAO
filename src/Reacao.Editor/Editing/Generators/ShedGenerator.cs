@@ -299,6 +299,19 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
         ];
     }
 
+    /// <summary>Barras com as duas pontas no plano do pano e dentro da caixa do contorno.</summary>
+    private static IEnumerable<Member> InPlane(ModelDocument d, IReadOnlyList<Vec3> outline)
+    {
+        var n = Vec3.Cross(outline[1] - outline[0], outline[2] - outline[1]);
+        n = n * (1 / n.Length);
+        const double tol = 1e-3;
+        bool On(Node p) => Math.Abs(Vec3.Dot(new Vec3(p.X, p.Y, p.Z) - outline[0], n)) < tol
+            && p.X >= outline.Min(v => v.X) - tol && p.X <= outline.Max(v => v.X) + tol
+            && p.Y >= outline.Min(v => v.Y) - tol && p.Y <= outline.Max(v => v.Y) + tol
+            && p.Z >= outline.Min(v => v.Z) - tol && p.Z <= outline.Max(v => v.Z) + tol;
+        return d.Members.Values.Where(m => On(m.Start) && On(m.End));
+    }
+
     /// <summary>
     /// Galpão: barras de <see cref="ShedLines"/> com a seção de cada função; os tirantes do contraventamento só trabalham
     /// à tração, como os do <see cref="BracingEdits.AddX"/>. O apoio escolhido vai nos pés dos pilares; com
@@ -500,7 +513,15 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                             d = PanelEdits.Add(outline, along is null ? PanelDistribution.TwoWay : PanelDistribution.OneWay, along, null, 0).Apply(d);
                             var id = d.LoadPanels.Keys.Max();
                             var label = new[] { "Parede esquerda", "Parede direita", "Oitão frontal", "Oitão do fundo", "Cobertura, água esquerda", "Cobertura, água direita" }[i];
-                            d = d with { LoadPanels = d.LoadPanels.SetItem(id, d.LoadPanels[id] with { Name = naves > 1 && i >= 2 ? $"{label} (nave {k + 1})" : label }) };
+                            // Parede e oitão com longarinas: só elas, a terça do beiral e (no oitão) as vigas inclinadas do pórtico
+                            // da ponta recebem; viga do mezanino e consolo da ponte no plano da parede não seguram o fechamento.
+                            var only = i < 4 && girtSpaces > 0 ? InPlane(d, outline).Where(m => m.Design?.Role == MemberRole.Purlin
+                                || m.Design?.Role == MemberRole.Beam && Math.Abs(m.Start.Z - m.End.Z) > 1e-6).Select(m => m.Id).ToList() : null;
+                            d = d with { LoadPanels = d.LoadPanels.SetItem(id, d.LoadPanels[id] with
+                            {
+                                Name = naves > 1 && i >= 2 ? $"{label} (nave {k + 1})" : label,
+                                Members = only,
+                            }) };
                         }
             return d;
         }, lines.Count);
