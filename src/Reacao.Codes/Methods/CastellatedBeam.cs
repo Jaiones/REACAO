@@ -112,7 +112,7 @@ public static class CastellatedBeam
             Formula = "maior razão entre as verificações",
             Norm = Nbr8800.Ref("F.2"),
             Books = new[] { new BookReference("darwin-dg2", "cap. 3 e 5"), new BookReference("sci-p355", "seções 2 e 3"), new BookReference("kerdal-nethercot-1984", "montante de alma") },
-            Comment = "Método próprio (ADR 0053): a norma remete o cálculo de aberturas na alma a procedimento reconhecido.",
+            Comment = "Método próprio: a norma remete o cálculo de aberturas na alma a procedimento reconhecido.",
         };
 
         // 1. Flexão global: os tês formam um binário.
@@ -213,7 +213,7 @@ public static class CastellatedBeam
     {
         ArgumentNullException.ThrowIfNull(s);
         var r = Nbr8800Flexure.Resistance(s.NetSection(), steel, unbracedLength, cb, moment);
-        r.Trail.Comment = "Viga alveolar: propriedades da seção líquida, no centro da abertura (ADR 0053).";
+        r.Trail.Comment = "Viga alveolar: propriedades da seção líquida, no centro da abertura.";
         return r;
     }
 

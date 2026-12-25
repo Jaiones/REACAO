@@ -110,9 +110,15 @@ public static partial class ProjectMemorial
             ?? (ultimate && limit is not null
                 ? $"As combinações gravadas não são as da NBR 8681 com os critérios atuais, que não puderam ser geradas: {limit.Message} As verificações usaram as combinações gravadas."
                 : null);
-        IEnumerable<string> noUltimate = incomplete is not null ? [incomplete]
-            : ultimate || document.Members.Count == 0 ? []
-            : [$"Sem combinação última (ELU) no cálculo: as {document.Members.Count} barra(s) não foram verificadas."];
+        // Erro dos critérios (combinações geradas que não batem mais com eles, classe desconhecida): fica nas pendências e a
+        // conclusão não pode dizer "atende" sem ressalva.
+        var criteriaErrors = data.Criteria.Issues.Where(i => i.Kind == CriteriaIssueKind.Error && i.Id != "LIMITE").Select(i => $"Critérios: {i.Message}").Distinct().ToList();
+        var stale = ultimate && incomplete is null && criteriaErrors.Count > 0;
+        IEnumerable<string> noUltimate = incomplete is not null ? [incomplete, .. criteriaErrors]
+            : ultimate || document.Members.Count == 0 ? criteriaErrors
+            : [$"Sem combinação última (ELU) no cálculo: as {document.Members.Count} barra(s) não foram verificadas.", .. criteriaErrors];
+        if (stale)
+            incomplete = string.Join(" ", criteriaErrors.Select(e => e["Critérios: ".Length..]));
         // Barra sem limite de flecha sai "atende" (só com a nota): uma linha com a contagem para não passar despercebido.
         if (results.Count(r => r.Notes.Any(n => n.Id == "FLECHA_NAO_VERIFICADA")) is > 0 and var noDeflection)
             noUltimate = noUltimate.Append($"{noDeflection} barra(s) sem verificação de flecha: sem limite de flecha nos critérios ou sem combinação de serviço (ELS).");
@@ -122,7 +128,7 @@ public static partial class ProjectMemorial
         data = data with { Criteria = data.Criteria with { Options = data.Criteria.Options.Select(o => o with { Value = OptionLabel(o.Value) }).ToList() } };
         var doc = new ApostilaDocument(level, data, elements) { Chapters = chapters, Outside = outside };
         var conclusion = incomplete ?? (ultimate || document.Members.Count == 0 ? null : "Nada foi verificado: o cálculo não tem combinação última (ELU). Gere as combinações e calcule de novo.");
-        doc = doc with { Opening = [Summary(document, elements, ultimateNames, supports, doc.PendingSummary().Count, conclusion)] };
+        doc = doc with { Opening = [Summary(document, elements, ultimateNames, supports, doc.PendingSummary().Count, conclusion, chapters)] };
         if (level != ApostilaLevel.Tutorial)
             return doc;
         var member = exampleMember ?? results.Where(r => r.Checks.Count > 0).MaxBy(r => r.Utilization)?.MemberId ?? document.Members.FirstOrDefault()?.Id;
@@ -152,7 +158,13 @@ public static partial class ProjectMemorial
     // Laje sem nome saía com a coluna vazia no memorial: vale o id, como na tela.
     private static string Slab(int plate, string? name) => string.IsNullOrEmpty(name) ? $"L{plate}" : name;
 
-    private static string N(double v, string format = "0.##") => double.IsFinite(v) ? v.ToString(format, PtBr) : "—";
+    private static string N(double v, string format = "0.##")
+    {
+        if (!double.IsFinite(v))
+            return "—";
+        var s = v.ToString(format, PtBr);
+        return s.StartsWith('-') && s.AsSpan(1).IndexOfAnyExcept("0,.") < 0 ? s[1..] : s; // sem "-0,0" nas reações
+    }
 
     private static string Kind(SteelConnection c) => c switch
     {
