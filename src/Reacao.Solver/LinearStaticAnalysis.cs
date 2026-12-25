@@ -68,6 +68,7 @@ public static class LinearStaticAnalysis
             var once = new SolveOptions { Factors = factors };
             var single = RunOnce(model, loadCase, once, out _);
             nearby = once.Nearby;
+            single.Factor = nearby is null ? null : new WeakReference<Cholesky>(nearby);
             return single;
         }
 
@@ -78,15 +79,17 @@ public static class LinearStaticAnalysis
         IReadOnlyDictionary<int, bool[]>? contact = null;
         IReadOnlySet<int> liftedShells = new HashSet<int>();
         var solves = 0;
+        // As outras tentativas só tiram ou religam barras: a ordem de eliminação da primeira serve a todas.
+        Cholesky? ordering = null;
         // Fatoração reaproveitada quando a matriz reduzida se repete (a mesma de outra tentativa ou da combinação
         // anterior): conferida termo a termo, então só vale quando é a mesma.
         factors ??= new FactorCache();
-        var data = Check(model, loadCase);
+        var data = Check(model, loadCase, factors);
         for (var iteration = 0; iteration < MaxAxialLimitIterations; iteration++)
         {
             solves++;
             SolveOptions Options(bool slack) =>
-                new() { Inactive = inactive, HalvePairs = true, FoundationContact = contact, LiftedShells = liftedShells, SlackStiffness = slack, Factors = factors, Case = data };
+                new() { Inactive = inactive, HalvePairs = true, FoundationContact = contact, LiftedShells = liftedShells, SlackStiffness = slack, Factors = factors, Case = data, Ordering = ordering };
             AnalysisResult result;
             Snapshot snapshot;
             MechanismException? mechanism = null;
@@ -105,6 +108,7 @@ public static class LinearStaticAnalysis
                 solves++;
             }
 
+            ordering ??= used.Nearby;
             var next = Forbidden(limited, snapshot);
             var nextContact = snapshot.FoundationContact;
             var sameContact = contact is null
@@ -269,6 +273,23 @@ public static class LinearStaticAnalysis
             }
         }
 
+        private readonly object _checkGate = new();
+        private (StructuralModel Model, IReadOnlyList<ModelIssue> Issues)? _checked;
+
+        /// <summary>Conferência do modelo, uma vez para todos os casos e combinações (o modelo não muda entre eles).</summary>
+        public IReadOnlyList<ModelIssue> Validate(StructuralModel model)
+        {
+            lock (_checkGate)
+            {
+                if (_checked is not { } kept || !ReferenceEquals(kept.Model, model))
+                {
+                    _checked = kept = (model, model.Validate().ToList());
+                }
+
+                return kept.Issues;
+            }
+        }
+
         private readonly object _shellGate = new();
         private (StructuralModel Model, SparseMatrix Stiffness)? _shells;
 
@@ -307,6 +328,11 @@ public static class LinearStaticAnalysis
             lock (_entries)
             {
                 _entries.Clear();
+            }
+
+            lock (_checkGate)
+            {
+                _checked = null;
             }
 
             lock (_shellGate)
@@ -348,9 +374,22 @@ public static class LinearStaticAnalysis
                 }
             }
 
+            Axes = m.LocalAxes();
             NodeToLocal = MemberMatrices.NodeToLocal(m);
             Global = MemberMatrices.ToGlobal(NodeToLocal, Connected);
+            _geometricLocal = new Lazy<double[,]>(() => MemberMatrices.GeometricStiffness(Stiffness.L, 1));
+            _geometricGlobal = new Lazy<double[,]>(() => MemberMatrices.ToGlobal(NodeToLocal, GeometricLocal));
         }
+
+        private readonly Lazy<double[,]> _geometricLocal;
+
+        /// <summary>Rigidez geométrica local para esforço normal unitário (ninguém altera).</summary>
+        public double[,] GeometricLocal => _geometricLocal.Value;
+
+        private readonly Lazy<double[,]> _geometricGlobal;
+
+        /// <summary>Rigidez geométrica global para esforço normal unitário (só usada sem ligação condensada).</summary>
+        public double[,] GeometricGlobal => _geometricGlobal.Value;
 
         public static MemberCache Of(Member m) => Table.GetValue(m, x => new MemberCache(x));
 
@@ -365,6 +404,8 @@ public static class LinearStaticAnalysis
         public double[,] LoadMap { get; }
 
         public double[,]? Recover0Map { get; }
+
+        public double[,] Axes { get; }
 
         public double[,] NodeToLocal { get; }
 
@@ -392,30 +433,46 @@ public static class LinearStaticAnalysis
 
     /// <summary>Opções de uma resolução do sistema.</summary>
     /// <summary>
-    /// Resolve K·x = f com a fatoração de uma matriz vizinha P (refinamento iterativo: x += P⁻¹·(f − K·x)). Serve
+    /// Resolve K·x = f com a fatoração de uma matriz vizinha P (gradientes conjugados precondicionados por P). Serve
     /// quando K − P é pequena diante de K, como entre as iterações do P-Delta (só a rigidez geométrica muda). Nulo
     /// quando não converge depressa (K longe de P, ou perto da flambagem): aí quem chama fatora K.
     /// </summary>
     private static double[]? Refine(SparseMatrix k, Cholesky nearby, double[] f, double[]? start)
     {
+        // Gradientes conjugados com a fatoração vizinha como precondicionador: K é simétrica e, enquanto não há
+        // flambagem, positiva definida. Converge em menos passos que o refinamento iterativo simples (cada passo custa
+        // o mesmo: um produto por K e uma solução com a fatoração). Curvatura não positiva = perda de rigidez: devolve
+        // nulo e a matriz é fatorada (a fatoração acusa a flambagem).
+        var n = f.Length;
         var x = start is null ? nearby.Solve(f) : (double[])start.Clone();
+        var kx = k.Multiply(x);
+        var r = new double[n];
+        for (var i = 0; i < n; i++)
+        {
+            r[i] = f[i] - kx[i];
+        }
+
+        var z = nearby.Solve(r);
+        var p = (double[])z.Clone();
+        var rz = Dot(r, z);
         var previous = double.PositiveInfinity;
         for (var iteration = 0; iteration < 40; iteration++)
         {
-            var kx = k.Multiply(x);
-            var r = new double[f.Length];
-            for (var i = 0; i < r.Length; i++)
+            var kp = k.Multiply(p);
+            var curvature = Dot(p, kp);
+            if (!(curvature > 0))
             {
-                r[i] = f[i] - kx[i];
+                return rz == 0 ? x : null;
             }
 
-            var dx = nearby.Solve(r);
+            var alpha = rz / curvature;
             double size = 0, step = 0;
-            for (var i = 0; i < x.Length; i++)
+            for (var i = 0; i < n; i++)
             {
-                x[i] += dx[i];
+                x[i] += alpha * p[i];
+                r[i] -= alpha * kp[i];
                 size = Math.Max(size, Math.Abs(x[i]));
-                step = Math.Max(step, Math.Abs(dx[i]));
+                step = Math.Max(step, Math.Abs(alpha * p[i]));
             }
 
             if (step <= 1e-13 * size)
@@ -423,17 +480,36 @@ public static class LinearStaticAnalysis
                 return x;
             }
 
-            if (step > 0.5 * previous || double.IsNaN(step))
+            if (double.IsNaN(step) || (iteration >= 2 && step > previous))
             {
-                // Parou de cair: no piso do arredondamento (resíduo f − K·x em dupla precisão) a solução já é tão boa
-                // quanto a da fatoração direta; acima dele, converge devagar demais ou diverge.
+                // Parou de cair: no piso do arredondamento a solução já é tão boa quanto a da fatoração direta; acima
+                // dele, converge devagar demais.
                 return step <= 1e-10 * size ? x : null;
             }
 
             previous = step;
+            z = nearby.Solve(r);
+            var next = Dot(r, z);
+            var beta = next / rz;
+            rz = next;
+            for (var i = 0; i < n; i++)
+            {
+                p[i] = z[i] + beta * p[i];
+            }
         }
 
         return null;
+    }
+
+    private static double Dot(double[] a, double[] b)
+    {
+        var sum = 0.0;
+        for (var i = 0; i < a.Length; i++)
+        {
+            sum += a[i] * b[i];
+        }
+
+        return sum;
     }
 
     internal sealed class SolveOptions
@@ -698,9 +774,9 @@ public static class LinearStaticAnalysis
     }
 
     /// <summary>Confere o modelo e o caso: com erro, lança; sem erro, devolve o que as tentativas da análise aproveitam.</summary>
-    internal static CaseData Check(StructuralModel model, LoadCase loadCase)
+    internal static CaseData Check(StructuralModel model, LoadCase loadCase, FactorCache? factors)
     {
-        var issues = model.Validate().Concat(ModelValidator.ValidateLoadCase(model, loadCase)).ToList();
+        var issues = (factors?.Validate(model) ?? model.Validate()).Concat(ModelValidator.ValidateLoadCase(model, loadCase)).ToList();
         var errors = issues.Where(i => i.Severity == IssueSeverity.Error).ToList();
         return errors.Count > 0 ? throw new InvalidModelException(errors) : new CaseData(issues, BuildLocalLoads(model, loadCase));
     }
@@ -708,7 +784,7 @@ public static class LinearStaticAnalysis
     internal static AnalysisResult RunOnce(
         StructuralModel model, LoadCase loadCase, SolveOptions options, out Snapshot snapshot)
     {
-        var caseData = options.Case ?? Check(model, loadCase);
+        var caseData = options.Case ?? Check(model, loadCase, options.Shared ?? options.Factors);
         var issues = caseData.Issues;
 
         // Par de contraventamento com as duas barras no sentido proibido: ficam ativas com metade da rigidez axial.
@@ -736,7 +812,7 @@ public static class LinearStaticAnalysis
         var followerSymmetric = new Dictionary<(int, int), double>();
         var followerSkew = new Dictionary<(int, int), double>();
         var totalMass = 0.0;
-        var geometric = new Dictionary<int, double[,]>();
+        var geometric = new Dictionary<int, (double[,] K, double Scale)>();
 
         // Cargas locais por barra (inclui peso próprio)
         var memberLoads = caseData.MemberLoads;
@@ -804,6 +880,7 @@ public static class LinearStaticAnalysis
                 options.Connections is not null && options.Connections.TryGetValue(m.Id, out var pair) ? pair : null;
             double[,]? kLinear = null;
             double[,]? extraLocal = null;
+            double? geometricGlobal = null;
             var inactive = off.Contains(m.Id);
             if (options.AxialForces is not null && options.AxialForces.TryGetValue(m.Id, out var axial) && axial != 0
                 && !inactive)
@@ -811,7 +888,8 @@ public static class LinearStaticAnalysis
                 // Na flambagem, a base elástica fica com a cúbica da barra inteira: a condensação estática da rigidez
                 // geométrica (Tᵀ·Kg·T) daria fator acima do exato (contra a segurança); a cúbica dá abaixo, e a tela
                 // divide as barras em 4 trechos (−0,5% no caso de Timoshenko e Gere, art. 2.10).
-                var kgeo = MemberMatrices.GeometricStiffness(stiffness.L, axial);
+                var fast = !options.SeparateGeometric && foundation is null && ReferenceEquals(kl, cache.Local) && replaced is null && cache.Recover is null;
+                var kgeo = fast ? cache.GeometricLocal : MemberMatrices.GeometricStiffness(stiffness.L, axial);
                 if (options.SeparateGeometric)
                 {
                     extraLocal = kgeo;
@@ -823,6 +901,22 @@ public static class LinearStaticAnalysis
                     bool[]? contact = null;
                     options.FoundationContact?.TryGetValue(m.Id, out contact);
                     (kl, fef, foundation) = FoundationElement.Build(m, stiffness, loads, contact, axial);
+                }
+                else if (fast)
+                {
+                    // Barra sem ligação a condensar (o caso comum do P-Delta): a diferença para a linear é a própria
+                    // geométrica, e a global sai da guardada para N = 1 (Kg é linear em N), sem transformar de novo.
+                    kl = (double[,])kl.Clone();
+                    for (var i = 0; i < MemberMatrices.Size; i++)
+                    {
+                        for (var j = 0; j < MemberMatrices.Size; j++)
+                        {
+                            kl[i, j] += axial * kgeo[i, j];
+                        }
+                    }
+
+                    geometric[m.Id] = (kgeo, axial);
+                    geometricGlobal = axial;
                 }
                 else
                 {
@@ -865,9 +959,12 @@ public static class LinearStaticAnalysis
             // Caso comum (sem base, sem meia rigidez, sem rigidez geométrica, ligações do modelo): as matrizes que não
             // dependem das cargas vêm da barra guardada; o engastamento condensado é linear no perfeito.
             var plain = ReferenceEquals(kl, cache.Local) && replaced is null;
+            // Pontas contínuas em barra de pórtico: não há o que condensar, nem com a geométrica somada.
+            var rigidEnds = geometricGlobal is not null && m.Behavior != MemberBehavior.Truss
+                && m.ConnectionAtStart == EndConnection.Rigid && m.ConnectionAtEnd == EndConnection.Rigid;
             var (kc, fc, recover, recover0) = plain
                 ? (cache.Connected, MemberMatrices.Multiply(cache.LoadMap, fef), cache.Recover, cache.Recover0Map is null ? null : MemberMatrices.Multiply(cache.Recover0Map, fef))
-                : MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef, replaced);
+                : rigidEnds ? (kl, fef, null, null) : MemberMatrices.ApplyConnections(m, stiffness.GJ, kl, fef, replaced);
             if (kLinear is not null)
             {
                 var difference = new double[MemberMatrices.Size, MemberMatrices.Size];
@@ -879,7 +976,7 @@ public static class LinearStaticAnalysis
                     }
                 }
 
-                geometric[m.Id] = difference;
+                geometric[m.Id] = (difference, 1);
             }
             if (inactive)
             {
@@ -904,7 +1001,9 @@ public static class LinearStaticAnalysis
             }
 
             var b = cache.NodeToLocal;
-            var kg = ReferenceEquals(kc, cache.Connected) ? cache.Global : MemberMatrices.ToGlobal(b, kc);
+            var kg = ReferenceEquals(kc, cache.Connected) || geometricGlobal is not null ? cache.Global : MemberMatrices.ToGlobal(b, kc);
+            var unitGeometric = geometricGlobal is null ? null : cache.GeometricGlobal;
+            var geometricAxial = geometricGlobal ?? 0;
             var feg = MemberMatrices.TransposeMultiply(b, fc);
 
             var start = DofPerNode * index[m.Start.Id];
@@ -921,7 +1020,7 @@ public static class LinearStaticAnalysis
                 f[map[i]] -= feg[i];
                 for (var j = 0; j < MemberMatrices.Size; j++)
                 {
-                    k.Add(map[i], map[j], kg[i, j]);
+                    k.Add(map[i], map[j], unitGeometric is null ? kg[i, j] : kg[i, j] + geometricAxial * unitGeometric[i, j]);
                 }
             }
 
@@ -1787,9 +1886,15 @@ public static class LinearStaticAnalysis
             var fl = off.Contains(m.Id) ? new double[MemberMatrices.Size] : MemberMatrices.Multiply(data.KLocal, ul);
             if (geometric.TryGetValue(m.Id, out var kgeoCondensed))
             {
+                var fgeoLocal = MemberMatrices.Multiply(kgeoCondensed.K, ul);
+                for (var i = 0; i < fgeoLocal.Length; i++)
+                {
+                    fgeoLocal[i] *= kgeoCondensed.Scale;
+                }
+
                 // Forças nodais da parcela geométrica: têm resultante de força nula e momento N·Δ. É o momento
                 // de 2ª ordem das cargas, que entra na verificação de equilíbrio feita na geometria indeformada.
-                var fgeo = MemberMatrices.TransposeMultiply(data.B, MemberMatrices.Multiply(kgeoCondensed, ul));
+                var fgeo = MemberMatrices.TransposeMultiply(data.B, fgeoLocal);
                 secondOrder2.Add((m.Start, new[] { -fgeo[0], -fgeo[1], -fgeo[2] }, new[] { -fgeo[3], -fgeo[4], -fgeo[5] }));
                 secondOrder2.Add((m.End, new[] { -fgeo[6], -fgeo[7], -fgeo[8] }, new[] { -fgeo[9], -fgeo[10], -fgeo[11] }));
                 var memberEnds = ul;
@@ -2589,14 +2694,14 @@ public static class LinearStaticAnalysis
 
         foreach (var ul in loadCase.UniformLoads)
         {
-            var axes = ul.Member.LocalAxes();
+            var axes = MemberCache.Of(ul.Member).Axes;
             var q = ToLocal(axes, GlobalPerUnitLength(axes, ul.Direction, ul.Value, ul.Projected));
             For(ul.Member).AddDistributed(0, ul.Member.Length, q, q, isMoment: false);
         }
 
         foreach (var dl in loadCase.DistributedLoads)
         {
-            var axes = dl.Member.LocalAxes();
+            var axes = MemberCache.Of(dl.Member).Axes;
             var q1 = ToLocal(axes, GlobalPerUnitLength(axes, dl.Direction, dl.StartValue, dl.Projected));
             var q2 = ToLocal(axes, GlobalPerUnitLength(axes, dl.Direction, dl.EndValue, dl.Projected));
             For(dl.Member).AddDistributed(dl.StartPosition, dl.EndPosition ?? dl.Member.Length, q1, q2, isMoment: false);
@@ -2604,7 +2709,7 @@ public static class LinearStaticAnalysis
 
         foreach (var dm in loadCase.DistributedMoments)
         {
-            var axes = dm.Member.LocalAxes();
+            var axes = MemberCache.Of(dm.Member).Axes;
             var m1 = ToLocal(axes, GlobalVector(axes, dm.Direction, dm.StartValue));
             var m2 = ToLocal(axes, GlobalVector(axes, dm.Direction, dm.EndValue));
             For(dm.Member).AddDistributed(dm.StartPosition, dm.EndPosition ?? dm.Member.Length, m1, m2, isMoment: true);
@@ -2614,7 +2719,7 @@ public static class LinearStaticAnalysis
         {
             foreach (var m in model.Members.Where(m => m.Material.UnitWeight > 0))
             {
-                var axes = m.LocalAxes();
+                var axes = MemberCache.Of(m).Axes;
                 // Peso linear entre as seções dadas (uma só carga na barra sem seções intermediárias).
                 var profile = m.SectionProfile();
                 for (var i = 0; i + 1 < profile.Count; i++)
@@ -2643,13 +2748,13 @@ public static class LinearStaticAnalysis
 
         foreach (var pl in loadCase.PointLoads)
         {
-            var axes = pl.Member.LocalAxes();
+            var axes = MemberCache.Of(pl.Member).Axes;
             For(pl.Member).AddPoint(pl.Position, ToLocal(axes, GlobalVector(axes, pl.Direction, pl.Value)), isMoment: false);
         }
 
         foreach (var pm in loadCase.PointMoments)
         {
-            var axes = pm.Member.LocalAxes();
+            var axes = MemberCache.Of(pm.Member).Axes;
             For(pm.Member).AddPoint(pm.Position, ToLocal(axes, GlobalVector(axes, pm.Direction, pm.Value)), isMoment: true);
         }
 
@@ -2684,14 +2789,14 @@ public static class LinearStaticAnalysis
 
         foreach (var ul in loadCase.UniformLoads)
         {
-            var axes = ul.Member.LocalAxes();
+            var axes = MemberCache.Of(ul.Member).Axes;
             var g = GlobalPerUnitLength(axes, ul.Direction, ul.Value, ul.Projected);
             AddLinear(ul.Member, axes, 0, ul.Member.Length, g, g);
         }
 
         foreach (var dl in loadCase.DistributedLoads)
         {
-            var axes = dl.Member.LocalAxes();
+            var axes = MemberCache.Of(dl.Member).Axes;
             AddLinear(dl.Member, axes, dl.StartPosition, dl.EndPosition ?? dl.Member.Length,
                 GlobalPerUnitLength(axes, dl.Direction, dl.StartValue, dl.Projected),
                 GlobalPerUnitLength(axes, dl.Direction, dl.EndValue, dl.Projected));
@@ -2699,7 +2804,7 @@ public static class LinearStaticAnalysis
 
         foreach (var dm in loadCase.DistributedMoments)
         {
-            var axes = dm.Member.LocalAxes();
+            var axes = MemberCache.Of(dm.Member).Axes;
             var len = (dm.EndPosition ?? dm.Member.Length) - dm.StartPosition;
             acc.AddMoment(GlobalVector(axes, dm.Direction, (dm.StartValue + dm.EndValue) / 2 * len));
         }
@@ -2713,20 +2818,20 @@ public static class LinearStaticAnalysis
                 {
                     var w1 = new[] { 0.0, 0.0, -loadCase.SelfWeightFactor * m.Material.UnitWeight * profile[i].Section.Area };
                     var w2 = new[] { 0.0, 0.0, -loadCase.SelfWeightFactor * m.Material.UnitWeight * profile[i + 1].Section.Area };
-                    AddLinear(m, m.LocalAxes(), profile[i].Position, profile[i + 1].Position, w1, w2);
+                    AddLinear(m, MemberCache.Of(m).Axes, profile[i].Position, profile[i + 1].Position, w1, w2);
                 }
             }
         }
 
         foreach (var pl in loadCase.PointLoads)
         {
-            var axes = pl.Member.LocalAxes();
+            var axes = MemberCache.Of(pl.Member).Axes;
             acc.AddForce(PointAt(pl.Member, axes, pl.Position), GlobalVector(axes, pl.Direction, pl.Value));
         }
 
         foreach (var pm in loadCase.PointMoments)
         {
-            acc.AddMoment(GlobalVector(pm.Member.LocalAxes(), pm.Direction, pm.Value));
+            acc.AddMoment(GlobalVector(MemberCache.Of(pm.Member).Axes, pm.Direction, pm.Value));
         }
 
         return acc;

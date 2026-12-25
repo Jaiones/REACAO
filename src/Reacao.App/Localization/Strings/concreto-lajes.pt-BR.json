@@ -37,6 +37,7 @@
   "slab.status.punching": "Punção: a biela junto ao pilar não resiste",
   "slab.status.punchingSteel": "Punção: pede armadura",
   "slab.status.flexure": "Flexão da nervura não atende.",
+  "slab.status.mesh": "Malha gravada menor que a necessária: aproveitamento {0}.",
   "slab.status.shear": "Cortante da nervura não atende.",
   "slab.status.deflection": "Flecha acima do limite.",
   "slab.status.crack": "Abertura de fissura acima do limite."

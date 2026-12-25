@@ -95,7 +95,7 @@ public static class TubeJointDesign
         : fallback;
 
     /// <summary>
-    /// Emenda de topo do banzo no nó, com solda de penetração total: pela NBR 8800, 6.2.5.1 (tabela 8), a solda resiste
+    /// Emenda de topo do banzo no nó, com solda de penetração total: pela NBR 8800:2024, 6.2.5.1 (Tabela 9), a solda resiste
     /// como o metal-base, e a emenda como a seção bruta do banzo, N_Rd = A_g·f_y/γ_a1.
     /// </summary>
     public static CalcStep ButtSplice(double area, ConnectionSteel steel, double force, int member)
@@ -109,7 +109,7 @@ public static class TubeJointDesign
             Symbols = new[] { new TrailSymbol("A_g", area, "m²", "banzo"), new TrailSymbol("N_Sd", force, "kN", "maior tração ou compressão") },
             Value = resist,
             Unit = "kN",
-            Norm = new NormReference("NBR 8800", "2008", "6.2.5.1", "Tabela 8"),
+            Norm = Nbr8800.Ref("6.2.5.1", "Tabela 9"),
             Comment = "Solda de penetração total: resiste como o metal-base.",
             Verdict = new TrailVerdict(force <= resist, force / resist),
         };

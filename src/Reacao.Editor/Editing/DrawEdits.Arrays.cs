@@ -143,8 +143,17 @@ public static partial class DrawEdits
             _ => load,
         };
 
+        // Ligações, juntas de madeira e fundações do nó fundido passam ao nó que ficou, se ele ainda não tem as suas.
+        int Node(int id) => target.TryGetValue(id, out var t) ? t.Id : id;
+        bool Free(Func<int, bool> taken, int id) => !target.TryGetValue(id, out var t) || !taken(t.Id);
         var merged = d with
         {
+            Connections = d.Connections.Select(c => target.ContainsKey(c.Node) ? c.AtNode(Node(c.Node)) : c).ToImmutableList(),
+            TimberJoints = d.TimberJoints.Where(j => Free(n => d.TimberJoints.Any(x => x.Node == n), j.Node))
+                .Select(j => j with { Node = Node(j.Node) }).ToImmutableList(),
+            Foundations = d.Foundations.Where(f => f.Nodes.All(n => Free(t => d.Foundations.Any(x => x.Nodes.Contains(t)), n)))
+                .Select(f => f with { Columns = f.Columns.Select(c => c with { Node = Node(c.Node) }).ToList(), LeverNode = f.LeverNode is { } l ? Node(l) : null })
+                .ToImmutableList(),
             Members = members,
             Supports = supports,
             LoadCases = d.LoadCases.Select(c => c with { Loads = c.Loads.Select(Retarget).ToImmutableList() }).ToImmutableList(),

@@ -4,18 +4,39 @@ using Reacao.Editor.Results;
 
 namespace Reacao.Editor.Reports;
 
-// Lajes protendidas no memorial: o ELU de flexão (17.2.2 e 17.2.4.1) e a abertura de fissuras com protensão parcial
+// Lajes protendidas no memorial: os cabos (traçado, área, forças e perdas, grau), o ELU de flexão (17.2.2 e 17.2.4.1) e a abertura de fissuras com protensão parcial
 // (17.3.3.2, Tabela 13.4), nas linhas que governam de cada faixa (PrestressDesignSummary).
 public static partial class ProjectMemorial
 {
     internal static IEnumerable<MemorialTable> PrestressDesign(StructuralModel document, ResultSet set)
     {
+        var tendons = document.Plates.Where(p => p.Kind == PlateKind.Slab && p.Tendons is { Count: > 0 }).OrderBy(p => p.Id)
+            .SelectMany(p => p.Tendons!.Select(t => (Plate: p, T: t, F: SlabChecks.SegmentForces(p, t)))).ToList();
+        if (tendons.Count > 0)
+        {
+            yield return new MemorialTable("Lajes protendidas: cabos (traçado, área, forças depois das perdas imediatas e progressivas, grau de protensão)",
+                ["Laje", "Cabo", "Caso", "Traçado: pontos, ℓ (m), e mín./máx. (cm)", "Ap (cm²)", "P0 (kN)", "P mín. após imediatas (kN)",
+                    "Perdas progressivas (%)", "P∞ mín. (kN)", "Aderência", "Protensão"],
+                tendons.Select(x =>
+                {
+                    var length = x.T.Path.Zip(x.T.Path.Skip(1), (a, b) => (b - a).Length).Sum();
+                    var pMin = x.F.DefaultIfEmpty(x.T.JackingForce).Min();
+                    return (IReadOnlyList<string>)[string.IsNullOrEmpty(x.Plate.Name) ? $"L{x.Plate.Id}" : x.Plate.Name, x.T.Name, x.T.LoadCase,
+                        $"{x.T.Path.Count}, {N(length)}, {N(x.T.Eccentricities.Min() * 100, "0.#")}/{N(x.T.Eccentricities.Max() * 100, "0.#")}",
+                        x.T.Area is { } a ? N(a * 1e4, "0.00") + (x.T.Strands is { } n ? $" ({n} cord.)" : "") : "—",
+                        N(x.T.JackingForce, "0"), $"{N(pMin, "0")} ({N(100 * (1 - pMin / x.T.JackingForce), "0.#")} %)",
+                        N(100 * x.T.LongTermLosses, "0.#"), N(pMin * (1 - x.T.LongTermLosses), "0"),
+                        x.T.Bonded ? "aderente" : "não aderente",
+                        x.T.Prestressing switch { PrestressLevel.Complete => "completa", PrestressLevel.Limited => "limitada", _ => "parcial" }];
+                }).ToList());
+        }
+
         var ultimate = PrestressDesignSummary.Ultimate(SlabChecks.PrestressedUltimate(document, set));
         if (ultimate.Count > 0)
         {
             yield return new MemorialTable("Lajes protendidas: flexão no ELU por faixa (17.2.2 e 17.2.4.1), estação que governa",
                 ["Laje", "Direção", "Faixa", "Estação (m)", "Face", "Combinação", "Md hiper. (kN·m)", "Miso (kN·m)", "σpd (MPa)", "As (cm²/m)", "x/d", "Situação"],
-                ultimate.Select(r => (IReadOnlyList<string>)[r.Name, r.Direction.ToString(), Strip(r.Strip, r.From, r.To), N(r.Station), r.Top ? "superior" : "inferior",
+                ultimate.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), r.Direction.ToString(), Strip(r.Strip, r.From, r.To), N(r.Station), r.Top ? "superior" : "inferior",
                     r.Combination, N(r.Md), N(r.Miso), N(r.Result.SigmaPd / 1000, "0"), N(r.AsPerMeter * 1e4), N(r.Result.XOverD, "0.00"),
                     r.Result.Error ?? "atende"]).ToList())
             {
@@ -28,7 +49,7 @@ public static partial class ProjectMemorial
         {
             yield return new MemorialTable("Lajes protendidas: abertura de fissuras com protensão parcial (ELS-W, 17.3.3.2 e Tabela 13.4), estação que governa",
                 ["Laje", "Direção", "Faixa", "Estação (m)", "Face", "Combinação", "N (kN)", "M (kN·m)", "As (cm²)", "σs (MPa)", "wk / limite (mm)", "Situação"],
-                cracking.Select(r => (IReadOnlyList<string>)[r.Name, r.Direction.ToString(), Strip(r.Strip, r.From, r.To), N(r.Station), r.Top ? "superior" : "inferior",
+                cracking.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), r.Direction.ToString(), Strip(r.Strip, r.From, r.To), N(r.Station), r.Top ? "superior" : "inferior",
                     r.Combination, N(r.N), N(r.M), N(r.As * 1e4), N(r.SteelStress / 1000, "0"), $"{N(r.Wk * 1000, "0.00")} / {N(r.WkLimit * 1000, "0.0")}",
                     r.Ok ? "atende" : "NÃO ATENDE"]).ToList())
             {

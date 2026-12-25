@@ -114,6 +114,10 @@ public static class WindCaseGenerator
     /// </summary>
     public const double OpenFaceSuctionCpi = -1.1;
 
+    // Descrições dos casos com vírgula decimal, como o resto do memorial; o nome do caso fica com ponto (entra nas
+    // combinações e nos arquivos gravados).
+    private static readonly System.Globalization.CultureInfo PtBr = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+
     private static double HighSuctionCpi(Nbr6123 code, double ratio) =>
         ratio >= 6 ? OpenFaceSuctionCpi : code.Coefficients.InternalPressure(Permeability.DominantOpeningHighSuction, ratio)[0];
 
@@ -283,7 +287,7 @@ public static class WindCaseGenerator
         var lanterns = multi is null ? aboveRoof.Except(parapets).ToList() : [];
         walls = walls.Except(parapets).Except(lanterns).ToList();
         if (lanterns.Count > 0)
-            warnings.Add($"Lanternim: {lanterns.Count} face(s) vertical(is) acima da cobertura, dentro da planta, com o Ce da zona do telhado onde estão; o Cpe médio −2,0 da cobertura do lanternim (Nota 2 da Tabela 7) é só para telhas e fixações e não entra.");
+            warnings.Add($"Lanternim: {lanterns.Count} face(s) vertical(is) acima da cobertura, dentro da planta, com o Ce da zona do telhado onde estão; o Cpe médio −2,0 da cobertura do lanternim (Nota 2 da Tabela 7) é só para telhas e fixações e não entra. No túnel virtual (lanternim de 4 m com faces de 1,5 m, malha média), a 90° a água de sotavento do lanternim deu −0,54 contra −0,40 do GHJ; confira pelo túnel virtual OpenFOAM.");
         if (parapets.Count > 0)
             warnings.Add($"Platibanda: {parapets.Count} pano(s) acima da cobertura recebem a força de muro (7.1, Tabela 23) com q no topo, sem Cpi, no sentido do vento; a de sotavento também (sem abrigo, a favor da segurança) e a paralela ao vento não recebe. Os Cpe médios junto à platibanda não entram.");
         bool RidgeAlong(bool alongX) => roofs.All(r => Math.Abs(Horizontal(Up(r.Normal), alongX).Along) < 0.05);
@@ -310,7 +314,7 @@ public static class WindCaseGenerator
         else if (roofs.Count > 0 && ridgeOk)
             roofCe = code.Coefficients.TwoSlopeRoof(eave, b, a, Math.Round(theta, 6));
 
-        // Vizinhança (6.4.4): fv nas paredes confrontantes (faces paralelas ao vento, voltadas para o vizinho) e na
+        // Vizinhança (6.4.4): fv nas paredes confrontantes (faces paralelas ao vento, voltadas para o vizinho, e a do outro lado) e na
         // cobertura, até a altura do topo do vizinho, quando o vento corre paralelo ao vão entre as duas.
         var near = new List<(Vector3 Side, double Height, double Wall, double Roof)>();
         foreach (var n in neighbors ?? [])
@@ -321,7 +325,7 @@ public static class WindCaseGenerator
             var fw = code.NeighborFactor(false, n.Gap, a, b).Value;
             var fr = code.NeighborFactor(true, n.Gap, a, b).Value;
             near.Add((side, n.Height, fw, fr));
-            warnings.Add($"Vizinho a {(side.X > 0 ? "+X" : side.X < 0 ? "−X" : side.Y > 0 ? "+Y" : "−Y")}, s = {n.Gap:0.##} m, topo a {n.Height:0.##} m: fv = {fw:0.###} nas paredes confrontantes e {fr:0.###} na cobertura (6.4.4, valores indicativos para duas edificações altas).");
+            warnings.Add($"Vizinho a {(side.X > 0 ? "+X" : side.X < 0 ? "−X" : side.Y > 0 ? "+Y" : "−Y")}, s = {n.Gap:0.##} m, topo a {n.Height:0.##} m: fv = {fw:0.###} nas paredes confrontantes (e, a favor da segurança, na parede do outro lado) e {fr:0.###} na cobertura (6.4.4, valores indicativos para duas edificações altas).");
         }
         double Fv(bool wall, Vector3 outward, Vector3 wind, Vector3 point)
         {
@@ -330,7 +334,9 @@ public static class WindCaseGenerator
             {
                 if (Math.Abs(Vector3.Dot(side, wind)) > 0.5 || point.Z - z0 > h + Tolerance) continue;
                 if (!wall) f = Math.Max(f, fr);
-                else if (Vector3.Dot(outward, side) > 0.5) f = Math.Max(f, fw);
+                // Também na parede do outro lado: no túnel virtual (prisma com vizinho a s = 6 m), o vizinho acelerou o
+                // escoamento dos dois lados (A1 −0,93 a −0,96 contra −0,80 sem fv; ADR 0120, decisão 22).
+                else if (Math.Abs(Vector3.Dot(outward, side)) > 0.5) f = Math.Max(f, fw);
             }
             return f;
         }
@@ -589,8 +595,8 @@ public static class WindCaseGenerator
                 var tag = side == 0 ? "" : side > 0 ? " e+" : " e−";
                 var (thrust, arm) = (0.0, 0.0);
                 var load = new LoadCase($"Vento {direction:0}° Cpi {c:+0.0#;-0.0#;0}{tag}") { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, c) };
-                load.Description = $"{code.Designation}:{code.Edition}, gerado pelo Reação: vento a {direction:0}°, Cpi = {c:0.0#}, q no topo = {qTop:0.###} kN/m²"
-                    + (side == 0 ? "." : $", resultante deslocada {side * e:+0.##;-0.##} m na direção {(Math.Abs(across.X) > 0.5 ? "X" : "Y")} (6.1.4).");
+                load.Description = string.Create(PtBr, $"{code.Designation}:{code.Edition}, gerado pelo Reação: vento a {direction:0}°, Cpi = {c:0.0#}, q no topo = {qTop:0.###} kN/m²")
+                    + (side == 0 ? "." : string.Create(PtBr, $", resultante deslocada {side * e:+0.##;-0.##} m na direção {(Math.Abs(across.X) > 0.5 ? "X" : "Y")} (6.1.4)."));
                 foreach (var t in terms)
                 {
                     var inward = t.S0 + side * t.S1 - c * t.S2;
@@ -825,7 +831,7 @@ public static class WindCaseGenerator
                     continue;
                 }
                 var drag = new LoadCase($"Vento {direction:0}° cobertura isolada atrito") { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, 0) };
-                drag.Description = $"{code.Designation}:{code.Edition}, gerado pelo Reação: cobertura isolada, vento a {direction:0}° paralelo à geratriz, atrito Ft = {f.Coeficiente:0.0#}·q·a·b ({f.Item}), q = {q:0.###} kN/m².";
+                drag.Description = string.Create(PtBr, $"{code.Designation}:{code.Edition}, gerado pelo Reação: cobertura isolada, vento a {direction:0}° paralelo à geratriz, atrito Ft = {f.Coeficiente:0.0#}·q·a·b ({f.Item}), q = {q:0.###} kN/m².");
                 foreach (var (panel, normal, _) in roofs)
                     drag.Add(new PanelLoad(panel.Id, f.Coeficiente * q * Math.Abs(normal.Z) * (w.X + w.Y), Math.Abs(w.X) > 0.5 ? LoadDirection.GlobalX : LoadDirection.GlobalY));
                 cases.Add(new WindCase(drag, direction, 0));
@@ -865,7 +871,7 @@ public static class WindCaseGenerator
                     down = (_, normal, _) => Vector3.Dot(Up(normal), w) < 0 ? cpb : cps;
                 }
                 var load = new LoadCase($"Vento {direction:0}° cobertura isolada carregamento {loading}") { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(direction, 0) };
-                load.Description = $"{code.Designation}:{code.Edition}, gerado pelo Reação: cobertura isolada, vento a {direction:0}°, carregamento {loading} (Tabela {(oneSlope ? "24" : "25")}), q = {q:0.###} kN/m².";
+                load.Description = string.Create(PtBr, $"{code.Designation}:{code.Edition}, gerado pelo Reação: cobertura isolada, vento a {direction:0}°, carregamento {loading} (Tabela {(oneSlope ? "24" : "25")}), q = {q:0.###} kN/m².");
                 foreach (var (panel, normal, _) in roofs)
                 {
                     var pushDown = AreaAverage(panel.Outline, p => q * down(panel, normal, p));

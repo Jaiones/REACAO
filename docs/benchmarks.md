@@ -1305,13 +1305,13 @@ Modelos em `GalpaoEdgeCaseModels` e `Nbr6123BenchmarkTests.MultiSpan(shed, 2)`. 
 | 90° | As quatro águas | −0,49 | −0,59 a −0,61 / −0,60 a −0,64 |
 
 - **Shed de duas naves:** o gerador não reconhecia o telhado múltiplo (pedia três águas inclinadas). A face vertical do meio ficava sem carga, e a da ponta virava platibanda. A frente Vento corrigiu a triagem.
-- **Lanternim** (40 × 20 m, θ = 10°, lanternim de 4 m com faces de 1,5 m): a face de barlavento do lanternim fica com −0,14 contra −1,20 da tabela. As águas de sotavento dão −0,43 a −0,47 contra −0,40 (só na grossa, diferença abaixo de 0,1).
+- **Lanternim** (40 × 20 m, θ = 10°, lanternim de 4 m com faces de 1,5 m): a face de barlavento do lanternim fica com −0,14 contra −1,20 da tabela. A 90°, a água de sotavento do lanternim dá −0,47 / −0,54 contra −0,40; as demais águas de sotavento dão −0,40 a −0,46 / −0,40 a −0,41. A 0°, tudo fica a favor da segurança: águas −0,35 / −0,35 contra −0,45, oitões +0,72 / +0,73 contra +0,70 e −0,14 / −0,14 contra −0,30. No lanternim a malha mexe até 0,38 (faces de 1,5 m com poucas células na grossa), então vale a média. A frente Vento não mudou o coeficiente: o aviso do lanternim cita o −0,54 e sugere o túnel (ADR 0120, decisão 23).
 - **Cobertura isolada** (20 × 10 m, beiral a 5 m, θ = 10°, vento a 90°). O túnel dá a carga líquida para cima sobre q; a tabela dá a envoltória dos carregamentos 1 e 2.
 
 | Cobertura | Água | Tabela 24 ou 25 | OpenFOAM |
 | --- | --- | --- | --- |
-| Duas águas, livre | Barlavento | −1,02 a +0,63 | +0,06 |
-| Duas águas, livre | Sotavento | −0,03 a +1,00 | +0,49 |
+| Duas águas, livre | Barlavento | −1,02 a +0,63 | +0,06 / +0,01 |
+| Duas águas, livre | Sotavento | −0,03 a +1,00 | +0,49 / +0,50 |
 | Duas águas, bloco 20 × 4 × 3,5 m embaixo, a sotavento | Barlavento | −1,02 a +0,63 | +1,29 / +1,20 |
 | Duas águas, com o bloco | Sotavento | −0,03 a +1,00 | +0,75 / +0,61 |
 | Uma água, livre (90° e 270°) | Inteira | ±1,09 | ±0,61 |
@@ -1323,13 +1323,37 @@ Modelos em `GalpaoEdgeCaseModels` e `Nbr6123BenchmarkTests.MultiSpan(shed, 2)`. 
 | --- | --- | --- | --- |
 | 0° (entrando) | Laterais e cobertura | −1,20 | −1,34 a −1,38 / −1,31 a −1,36 |
 | 0° | Oitão do fundo | −1,10 | −1,16 / −1,20 |
-| 90° | Parede de barlavento | +1,60 | +1,73 (só na grossa) |
+| 90° | Parede de barlavento | +1,60 | +1,73 / +1,78 |
 | 180° (saindo) | Todos | −0,10 e +1,00 | −0,12 a −0,15 e +0,98 |
 
 A frente Vento ajustou o gerador e registrou a decisão na ADR 0120, decisão 20:
 - no telhado múltiplo simétrico, a água de barlavento das naves seguintes leva ao menos o Ce de b\*, e a faixa b3 sobe para b2 a 90°;
 - o oitão aberto com razão ≥ 6 ganha aviso, porque o Cpi 0,8 já é o teto da norma;
 - toda cobertura isolada ganha aviso de obstrução, com os números do bloco.
+
+Com a malha média do oitão aberto a 90°, o João escolheu ajustar o gerador. A abertura dominante em alta sucção, com
+razão ≥ 6, passa a usar Cpi −1,1 (ADR 0120, decisão 21).
+
+### Edificação vizinha contra o fator de vizinhança (6.4.4)
+
+O modelo é o prisma 40 × 20 × 6 m (`Nbr6123BenchmarkTests.Prism`), com um vizinho igual ao lado (+Y). O vento a 0°
+corre pelo vão. O vizinho entra no túnel como bloco sem Cp (formato 41). Com afastamento s = 6 m, o gerador dá
+fv = 1,3 nas paredes voltadas para o vizinho e 1,3 na cobertura; com s = 20 m, dá 1,24 na cobertura. Os valores vêm
+como grossa / média, contra Ce·fv do gerador; v2506, 4 núcleos, 22/12/2026.
+
+| Afastamento | Pano | Ce·fv do gerador | Cp do OpenFOAM | Sem vizinho |
+| --- | --- | --- | --- | --- |
+| 6 m | Parede voltada para o vizinho, faixa A1 | −1,04 | −1,06 / −1,11 | −0,76 |
+| 6 m | Parede voltada para o vizinho, faixa A2 | −0,52 | −0,63 / −0,60 | −0,37 |
+| 6 m | Parede voltada para o vizinho, faixa A3 | −0,26 | −0,27 / −0,28 | −0,08 |
+| 6 m | Parede do outro lado, faixa A1 (sem fv) | −0,80 | −0,93 / −0,96 | −0,77 |
+| 6 m | Cobertura, faixa 1 | −1,04 | −0,98 / −1,04 | |
+| 6 m | Cobertura, faixa 2 | −0,52 | −0,61 / −0,58 | |
+| 20 m | Paredes e cobertura | Ce·fv | coberto (só na grossa) | |
+
+O vizinho acelera o escoamento dos dois lados, não só no vão. A parede do outro lado passou do gerador por 0,16, contra
+a segurança; a frente Vento passou a aplicar o fv nela também (ADR 0120, decisão 22). As faixas A2 e a cobertura ficam
+até 0,11 acima, perto da tolerância de malha, e foram mantidas.
 
 ### Cubo de Silsoe em escala real (F.4, parte 2b)
 
@@ -1354,6 +1378,20 @@ em que o barlavento ficou acima da Tabela 6 (a favor da segurança). Uma causa p
 deforma no terreno liso até chegar à edificação (limitacoes.md, "Perfil não homogêneo no terreno"). O critério
 inicial (até 0,15 do ensaio) falhou por 0,02. O critério do teste ficou em não ficar abaixo do ensaio por mais de
 0,05 nem acima por mais de 0,2, a dispersão entre estudos.
+### Parada antecipada do solver (25/12/2026)
+
+O solver para quando o Cp de todos os panos estabiliza: depois de 100 iterações, o erro da média tem de estar em até
+0,03 e a média da janela pode ter mudado no máximo 0,01 desde um quarto das iterações atrás (`OpenFoamRunner.CanStop`).
+Os testes estão em `EarlyStopTests`, com as histórias do Cp gravadas em `tests/Reacao.OpenFoam.Tests/Data/ParadaAntecipada`.
+
+| Caso (v2506, 4 núcleos) | Parou em | Maior diferença de Cp contra a rodada inteira | Tempo |
+| --- | --- | --- | --- |
+| Galpão de exemplo, malha grossa, 0° / 90° / 180° / 270° | 138 / 143 / 149 / 145 de 300 | 0,011 | 3 min 38 s nas 4 direções (eram 5 min) |
+| Cubo de Silsoe, malha média | não parou (800) | 0 | 9 min |
+
+No cubo de Silsoe, a média do Cp nas faces laterais, na cobertura e a sotavento ainda anda até 0,1 em trechos de 50
+iterações, até a iteração 800. Por isso a parada não disparou, e o resultado contra o ensaio é o mesmo da rodada inteira.
+
 ## Ligações simples: SCI P358 (Eurocode 3) contra a NBR 8800
 
 Fonte: SCI P358, *Joints in Steel Construction: Simple Joints to Eurocode 3* (SCI/BCSA, 2014), exemplos resolvidos de chapa de cisalhamento e de chapa de extremidade parcial. O PDF não entra no repositório. O Reação verifica pela NBR 8800, então as resistências diferem pela norma. Esta comparação separa a diferença que vem da norma, que é esperada, da que vem de falta no modelo, que precisa de conserto. O teste é `P358ComparisonTests.cs`. O catálogo não tem S275 (f_y 275, f_u 410), por isso a conta usa MR250 (250 e 400). Os valores do Reação abaixo são a cortante que leva cada verificação ao aproveitamento 1.
@@ -1523,7 +1561,7 @@ estaticamente exato, e a parcela de cada barra.
 | Duas direções em L (côncavo) | Força total, nada fora, as seis barras carregadas | Exato |
 | Laje 6 × 4 m com abertura 2 × 1 m | Pressão das cascas = q·22 m², momento nulo no centroide da área líquida | 10⁻⁹ |
 
-Nó arredondado a 0,1 mm (como a tela grava) em pano inclinado fica no teste do #955 (`PanelNormalLoadTests`).
+Nó arredondado a 0,1 mm (como a tela grava): pano inclinado no teste do #955 (`PanelNormalLoadTests`); laje com casca sobre quatro vigas nos mesmos quatro planos em `Laje_inclinada_com_nos_arredondados_leva_a_carga_aos_apoios` (vigas cortadas nos nós da malha, sem nó sobre barra, reação na normal = q·A até 1e-6).
 
 ## Problemas publicados que faltavam (`PublishedBenchmarkTests`, 22/12)
 

@@ -16,7 +16,8 @@ public sealed partial class MainWindowViewModel
     {
         if (Foundations is null)
         {
-            Foundations = new FoundationsViewModel(_l, () => CurrentResults(), edit => Session.History.Execute(edit));
+            // Ligações e fundações não mudam o cálculo do pórtico: gerar umas não invalida as reações para as outras (teste do galpão 10 × 20 m).
+            Foundations = new FoundationsViewModel(_l, () => CurrentResults(d => d with { Connections = [], Foundations = [] }), edit => Session.History.Execute(edit));
             Session.Changed += (_, _) => Foundations.Refresh(Session.Document, Interaction.Selection);
             Interaction.PropertyChanged += (_, e) =>
             {

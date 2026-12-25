@@ -13,6 +13,12 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
 
+  <!-- Vetores do sistema (até ~2 milhões de incógnitas) nascem e morrem a cada iteração do P-Delta: fora do heap de
+       objetos grandes eles não disparam coleta completa (prédio de 5 888 barras: 20 → 10 coletas completas). -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.LOHThreshold" Value="16777216" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.1" />
     <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" />

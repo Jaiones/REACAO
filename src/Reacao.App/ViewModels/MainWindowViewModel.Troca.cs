@@ -52,8 +52,11 @@ public sealed partial class MainWindowViewModel
             }
             else if (extension == RevitPackage.Extension)
             {
-                var r = RevitExchange.Import(RevitPackage.FromJson(text));
-                (model, warnings) = (r.Model, r.Warnings);
+                var package = RevitPackage.FromJson(text);
+                (model, var read) = RevitExchange.Import(package);
+                var (joints, notes) = RevitJoints.Read(package, model);
+                model.Connections = [.. joints];
+                warnings = [.. read, .. notes];
             }
             else
             {
