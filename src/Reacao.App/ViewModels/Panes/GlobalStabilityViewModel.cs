@@ -81,12 +81,15 @@ public sealed partial class GlobalStabilityViewModel : Document
     [ObservableProperty]
     private bool _isBusy;
 
+    private int _run;
+
     /// <summary>
     /// Monta as linhas em segundo plano (com muitas combinações o corte por pavimento leva tempo) e mostra no fim; a
     /// janela abre na hora com o aviso de cálculo.
     /// </summary>
     public async Task ShowAsync(ResultSet set)
     {
+        var run = ++_run; // só o último cálculo preenche a tela
         Rows.Clear();
         Trail = "";
         if (set.Model is not { } model)
@@ -111,12 +114,15 @@ public sealed partial class GlobalStabilityViewModel : Document
 
                 return list;
             });
+            if (run != _run)
+                return;
             foreach (var r in rows)
                 Rows.Add(r);
         }
         finally
         {
-            IsBusy = false;
+            if (run == _run)
+                IsBusy = false;
         }
 
         var imperfection = " " + _l[set.Sway is null ? "stability.withoutImperfection" : "stability.withImperfection"];

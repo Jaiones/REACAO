@@ -215,6 +215,10 @@ public static partial class OpenSeesExporter
         private readonly Dictionary<int, bool[]> _fixity = new();
         private readonly Dictionary<int, int> _ground = new();
         private readonly Dictionary<int, int> _groundElement = new();
+
+        /// <summary>Estacas em grupo: rigidez própria de cada nó e molas que ligam nós e terrenos, com a tag do elemento.</summary>
+        private readonly Dictionary<int, double> _pileStiffness = new();
+        private readonly List<(int Element, int From, int To, double K)> _pileLinks = new();
         private readonly Dictionary<int, double[,]> _inclined = new();
         private readonly Dictionary<int, bool[]> _slaveDofs = new();
 
@@ -1248,6 +1252,44 @@ public static partial class OpenSeesExporter
                 {
                     _ground[s.Node.Id] = _nextNodeTag++;
                     _groundElement[s.Node.Id] = _nextElementTag++;
+                }
+            }
+
+            PlanPileGroups();
+        }
+
+        /// <summary>
+        /// Rigidez K do grupo de estacas (ADR 0268), força K·(u − g) com g no terreno, montada por molas verticais: K_ij entre o
+        /// nó i e o terreno j e −K_ij entre os dois nós e entre os dois terrenos. A reação da estaca sai no terreno dela.
+        /// </summary>
+        private void PlanPileGroups()
+        {
+            foreach (var group in _model.PileGroups)
+            {
+                if (group.Nodes.Any(id => _solidOnly.Contains(id) || _inclined.ContainsKey(id)))
+                {
+                    Block("estacas em grupo em nó só de sólidos ou com apoio inclinado", "A ponte liga as estacas pelo eixo Z global de nós com seis graus de liberdade.", group.Nodes.Select(EntityRef.Support).ToArray());
+                    continue;
+                }
+
+                if (group.Stiffness(group.Nodes.Select(_model.GetNode).ToList(), _model.GetSupport(group.Nodes[0])!.Springs[2]) is not { } k)
+                {
+                    Block("estacas perto demais no grupo", "O método de interação não vale para esse espaçamento.", group.Nodes.Select(EntityRef.Support).ToArray());
+                    continue;
+                }
+
+                for (var i = 0; i < group.Nodes.Count; i++)
+                {
+                    _pileStiffness[group.Nodes[i]] = k[i, i];
+                    for (var j = 0; j < i; j++)
+                    {
+                        if (k[i, j] == 0) continue;
+                        var (a, b) = (group.Nodes[i], group.Nodes[j]);
+                        _pileLinks.Add((_nextElementTag++, _ground[b], _nodeTag[a], k[i, j]));
+                        _pileLinks.Add((_nextElementTag++, _ground[a], _nodeTag[b], k[i, j]));
+                        _pileLinks.Add((_nextElementTag++, _nodeTag[a], _nodeTag[b], -k[i, j]));
+                        _pileLinks.Add((_nextElementTag++, _ground[a], _ground[b], -k[i, j]));
+                    }
                 }
             }
         }

@@ -16,5 +16,9 @@
   "review.group.outside": "Outside the checks",
   "review.group.notChecked": "Member not checked",
   "review.group.pending": "Passes with pending items",
-  "review.group.other": "Other message"
+  "review.group.other": "Other message",
+  "review.connections": "Connections {0}",
+  "review.foundations": "Foundations {0}",
+  "review.group.connectionsNotChecked": "Connection not checked",
+  "review.group.foundationsNotChecked": "Foundation not checked"
 }

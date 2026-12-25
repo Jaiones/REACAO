@@ -71,6 +71,8 @@
   "foundations.save": "Gravar no arquivo",
   "foundations.delete": "Apagar",
   "foundations.error.node2": "Informe no nó do segundo pilar outro nó com apoio, em outra posição em planta.",
+  "edit.pileGroup": "gravar grupo de estacas {0}",
+  "edit.removePileGroups": "desfazer {0} grupo(s) de estacas",
   "edit.foundation": "gravar fundação {0}",
   "edit.removeFoundations": "apagar {0} fundação(ões)",
   "foundations.tab.bars": "Armadura",
@@ -98,5 +100,7 @@
   "foundations.generate.hint": "Uma sapata isolada em cada apoio sem fundação, com o fck, o cobrimento e a tensão admissível dos campos, já ajustada pelas reações do último cálculo.",
   "foundations.generate.none": "Todos os apoios já têm fundação.",
   "foundations.generate.done": "{0} sapata(s) gerada(s) e ajustada(s). Dá para desfazer (Ctrl+Z).",
-  "foundations.generate.failing": "Não chegaram a atender nem com 6 m de lado: sapatas {0}. Confira as cargas ou use bloco sobre estacas."
+  "foundations.generate.failing": "Não chegaram a atender nem com 6 m de lado: sapatas {0}. Confira as cargas ou use bloco sobre estacas.",
+  "foundations.resize.bars": "Sapata {0}: {1}, armadura {2} → {3}",
+  "foundations.note.secondOnlyN": "O pilar 2 entrou só com a força normal N2 digitada, sem momentos nem cortantes: calcule o modelo para trazer os esforços dele por combinação."
 }

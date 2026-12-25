@@ -130,4 +130,56 @@ public class TrussConnectionTests
         Assert.Empty(ConnectionInterference.Find(model));
         Assert.All(ConnectionChecks.Run(model, forces), r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok, $"ligação {r.Connection.Id}: {r.Problem}"));
     }
+    /// <summary>
+    /// Duas tesouras Pratt de 6 m em 2L lado a lado, com o pilar do meio seguindo pelo nó do banzo de baixo (galpão de
+    /// naves): o banzo de baixo em linha dos dois lados termina na face do pilar e cada lado vai para a cartela do pilar,
+    /// em vez de ser tomado como banzo contínuo e ficar sem ligação.
+    /// </summary>
+    [Fact]
+    public void Banzo_em_linha_dos_dois_lados_do_pilar_continuo_vai_para_a_cartela()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var (chord, web, column) = (Twin("L 76,20 x 6,35"), Twin("L 63,50 x 6,35"), P("W 250 x 25,3").ToCoreSection());
+        var (id, nid) = (1, 1);
+        Node N(double x, double z) => model.Nodes.FirstOrDefault(n => Math.Abs(n.X - x) + Math.Abs(n.Z - z) < 1e-9) ?? model.AddNode(nid++, x, 0, z);
+        Member Bar(double x0, double z0, double x1, double z1, Section s, MemberRole role) =>
+            model.AddMember(new Member(id++, N(x0, z0), N(x1, z1), s, steel) { Design = new MemberDesign { Role = role } });
+        foreach (var o in new[] { 0.0, 6 })
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                Bar(o + 1.5 * i, 4, o + 1.5 * (i + 1), 4, chord, MemberRole.Beam);
+                Bar(o + 1.5 * i, 5, o + 1.5 * (i + 1), 5, chord, MemberRole.Beam);
+            }
+
+            foreach (var x in new[] { 1.5, 3, 4.5 })
+            {
+                Bar(o + x, 4, o + x, 5, web, MemberRole.Brace);
+            }
+
+            Bar(o, 5, o + 1.5, 4, web, MemberRole.Brace);
+            Bar(o + 1.5, 5, o + 3, 4, web, MemberRole.Brace);
+            Bar(o + 4.5, 5, o + 3, 4, web, MemberRole.Brace);
+            Bar(o + 6, 5, o + 4.5, 4, web, MemberRole.Brace);
+        }
+
+        foreach (var x in new[] { 0.0, 6, 12 })
+        {
+            Bar(x, 0, x, 4, column, MemberRole.Column);
+            Bar(x, 4, x, 5, column, MemberRole.Column);
+            model.AddSupport(Support.Pinned(N(x, 0)));
+        }
+
+        var forces = new Axial(40, new HashSet<int>());
+        var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), forces);
+        model.Connections = made.Connections;
+        var middle = N(6, 4);
+        var linked = made.Connections.Where(c => c.Node == middle.Id)
+            .SelectMany(c => new[] { c.SupportedMember, c.SupportingMember }.Concat((c as GenericConnection)?.OtherMembers ?? [])).ToHashSet();
+        var bottom = model.Members.Where(m => m.Section.Name == chord.Name && (m.Start == middle || m.End == middle)).ToList();
+        Assert.Equal(2, bottom.Count);
+        Assert.All(bottom, m => Assert.Contains(m.Id, linked));
+        Assert.Empty(ConnectionInterference.Find(model));
+    }
 }

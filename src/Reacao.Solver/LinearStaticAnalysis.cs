@@ -65,7 +65,8 @@ public static class LinearStaticAnalysis
             || model.Shells.Any(sh => sh.FoundationModulus > 0 && sh.FoundationContact != FoundationContact.Both);
         if (limited.Count == 0 && !oneSided)
         {
-            var once = new SolveOptions { Factors = factors };
+            // Outra carga ou outro conjunto de contatos na mesma malha: a ordem de eliminação da anterior serve.
+            var once = new SolveOptions { Factors = factors, Ordering = factors?.Latest };
             var single = RunOnce(model, loadCase, once, out _);
             nearby = once.Nearby;
             single.Factor = nearby is null ? null : new WeakReference<Cholesky>(nearby);
@@ -85,7 +86,8 @@ public static class LinearStaticAnalysis
         // anterior): conferida termo a termo, então só vale quando é a mesma.
         factors ??= new FactorCache();
         var data = Check(model, loadCase, factors);
-        for (var iteration = 0; iteration < MaxAxialLimitIterations; iteration++)
+        var turns = new OneSidedTurns();
+        for (var iteration = 0; iteration < MaxAxialLimitIterations + 2 * limited.Count; iteration++)
         {
             solves++;
             SolveOptions Options(bool slack) =>
@@ -110,6 +112,7 @@ public static class LinearStaticAnalysis
 
             ordering ??= used.Nearby;
             var next = Forbidden(limited, snapshot);
+            next.ExceptWith(turns.Neutral);
             var nextContact = snapshot.FoundationContact;
             var sameContact = contact is null
                 ? nextContact.Values.All(state => state.All(c => c))
@@ -124,6 +127,7 @@ public static class LinearStaticAnalysis
                 var notes = result.Diagnostics.ToList();
                 notes.Add(new Diagnostic("ANALISE_NAO_LINEAR", "Análise não linear (barras de um só sentido ou base elástica que descola): os resultados deste caso não podem ser somados aos de outros casos."));
                 AddSlackNotes(model, inactive, notes);
+                turns.AddNotes(limited, snapshot, notes);
 
                 var lifted = nextContact.Where(kv => kv.Value.Any(c => !c)).Select(kv => kv.Key).OrderBy(i => i).ToList();
                 if (lifted.Count > 0)
@@ -147,13 +151,12 @@ public static class LinearStaticAnalysis
                 return result.WithNotes(notes, new ActiveState(inactive, contact, liftedShells, solves) { Factors = factors });
             }
 
-            inactive = next;
+            inactive = turns.Next(inactive, next);
             contact = nextContact;
             liftedShells = snapshot.LiftedShells;
         }
 
-        throw new InvalidOperationException(
-            "A análise com barras de um só sentido ou base que descola não convergiu: o conjunto ativo ficou oscilando.").With("CONJUNTO_ATIVO_OSCILANDO");
+        throw Oscillating();
     }
 
     /// <summary>Observações do estado das barras de um só sentido: as desligadas e os pares com meia rigidez.</summary>
@@ -209,6 +212,86 @@ public static class LinearStaticAnalysis
         return result;
     }
 
+    private static Exception Oscillating() => new InvalidOperationException(
+        "A análise com barras de um só sentido ou base que descola não convergiu: o conjunto ativo ficou oscilando.").With("CONJUNTO_ATIVO_OSCILANDO");
+
+    /// <summary>
+    /// Próximo conjunto de barras desligadas. Trocar todas de uma vez é rápido, mas pode voltar a um conjunto já tentado e
+    /// oscilar para sempre; daí em diante troca só a de menor número, regra que chega à solução em número finito de passos
+    /// (Murty, "Note on a Bard-type scheme for solving the complementarity problem", Opsearch 11, 1974).
+    /// </summary>
+    internal sealed class OneSidedTurns
+    {
+        /// <summary>Deformação contrária aceita na barra que fica entre os dois estados: 5·10⁻⁵ dá cerca de 3% do escoamento do aço.</summary>
+        private const double NeutralStrain = 5e-5;
+
+        private readonly HashSet<string> _tried = [];
+        private bool _oneByOne;
+
+        /// <summary>
+        /// Barras sem estado coerente: ligadas ficam pouco contra o sentido, desligadas voltam a trabalhar (a torção da barra
+        /// sai junto com o esforço normal e muda a resposta). Ficam ligadas.
+        /// </summary>
+        public HashSet<int> Neutral { get; } = [];
+
+        public HashSet<int> Next(HashSet<int> current, HashSet<int> wanted)
+        {
+            if (wanted.SetEquals(current))
+            {
+                return wanted;
+            }
+
+            var repeated = !_tried.Add(string.Join(",", current.Order()));
+            if (!repeated && !_oneByOne)
+            {
+                return wanted;
+            }
+
+            var id = current.Except(wanted).Concat(wanted.Except(current)).Min();
+            var next = current.ToHashSet();
+            if (repeated && _oneByOne)
+            {
+                Neutral.Add(id);
+                next.Remove(id);
+                return next;
+            }
+
+            if (!_oneByOne)
+            {
+                _oneByOne = true;
+                _tried.Clear();
+                _tried.Add(string.Join(",", current.Order()));
+            }
+
+            if (!next.Remove(id))
+            {
+                next.Add(id);
+            }
+
+            return next;
+        }
+
+        /// <summary>Avisa das barras que ficaram ligadas sem estado coerente; acusa a oscilação quando a deformação contrária não é pequena.</summary>
+        public void AddNotes(IEnumerable<Member> limited, Snapshot snapshot, List<Diagnostic> notes)
+        {
+            if (Neutral.Count == 0)
+            {
+                return;
+            }
+
+            if (limited.Any(m => Neutral.Contains(m.Id) && Math.Abs(snapshot.Elongation[m.Id]) > NeutralStrain * m.Length))
+            {
+                throw Oscillating();
+            }
+
+            var ids = Neutral.Order().ToList();
+            notes.Add(Diagnostic.Create(
+                "BARRAS_UM_SENTIDO_NEUTRAS",
+                $"Barras de um só sentido praticamente sem esforço, que ficaram ligadas com um esforço contrário muito pequeno porque o estado delas oscilava: {string.Join(", ", ids)}.",
+                Diagnostic.List(EntityKind.Member, "barras", ids)));
+        }
+    }
+
     /// <summary>
     /// Fatorações das últimas matrizes reduzidas (uma por conjunto de barras desligadas, até <see cref="Capacity"/>),
     /// para reaproveitar quando a matriz se repete; a matriz é conferida termo a termo.
@@ -254,6 +337,18 @@ public static class LinearStaticAnalysis
             }
 
             return null;
+        }
+
+        /// <summary>A fatoração usada por último, que empresta a ordem de eliminação à próxima.</summary>
+        internal Cholesky? Latest
+        {
+            get
+            {
+                lock (_entries)
+                {
+                    return _entries.First?.Value.Factor;
+                }
+            }
         }
 
         /// <summary>Quantas fatorações foram feitas e guardadas.</summary>
@@ -1590,6 +1685,21 @@ public static class LinearStaticAnalysis
             }
         }
 
+        // Estacas em grupo (ADR 0268): a mola vertical de cada estaca vira a linha da rigidez do grupo. O termo próprio
+        // substitui a mola; os cruzados entram na montagem, no termo do terreno e na reação.
+        var coupled = new Dictionary<int, (int Dof, double K)[]>();
+        foreach (var group in model.PileGroups)
+        {
+            var dofs = group.Nodes.Select(id => DofPerNode * index[id] + 2).ToArray();
+            var kg = group.Stiffness(group.Nodes.Select(model.GetNode).ToList(), model.GetSupport(group.Nodes[0])!.Springs[2])
+                ?? throw new InvalidOperationException($"Grupo de estacas {group.Id}: há estacas perto demais para o método de interação.");
+            for (var i = 0; i < dofs.Length; i++)
+            {
+                springs[dofs[i]] = kg[i, i];
+                coupled[dofs[i]] = Enumerable.Range(0, dofs.Length).Where(j => j != i).Select(j => (dofs[j], kg[i, j])).ToArray();
+            }
+        }
+
         // Recalques: deslocamentos impostos nos graus de liberdade fixos (Martha, seção 2.5 e cap. 6).
         // Num grau de liberdade com mola, o deslocamento imposto é o do terreno: a mola aplica k·u_terreno ao nó
         // (mesmo tratamento do manual de referência do SAP2000, "Spring Displacements").
@@ -1707,6 +1817,12 @@ public static class LinearStaticAnalysis
                 fi -= k[free[i], d] * u[d];
             }
 
+            var piles = coupled.GetValueOrDefault(free[i]) ?? [];
+            foreach (var (dof, value) in piles)
+            {
+                fi += value * ground[dof];
+            }
+
             ff[i] = fi;
             var row = k.Row(free[i]);
             kff.Row(i).Reserve(row.Count);
@@ -1719,6 +1835,10 @@ public static class LinearStaticAnalysis
             }
 
             kff[i, i] += springs[free[i]];
+            foreach (var (dof, value) in piles.Where(p => position[p.Dof] >= 0))
+            {
+                kff[i, position[dof]] += value;
+            }
         }
 
         foreach (var (dofs, v, stiffness) in locks)
@@ -1841,6 +1961,10 @@ public static class LinearStaticAnalysis
                 else if (springs[d] > 0)
                 {
                     r[c] = -springs[d] * (u[d] - ground[d]);
+                    foreach (var (dof, value) in coupled.GetValueOrDefault(d) ?? [])
+                    {
+                        r[c] -= value * (u[dof] - ground[dof]);
+                    }
                 }
             }
 

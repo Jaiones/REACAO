@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Reacao.Codes.Concrete.Columns;
 
 /// <summary>Barra longitudinal na seção: posição a partir do centro, m, e área, m².</summary>
@@ -15,7 +17,8 @@ public sealed class RectangularColumnSection
 {
     private const double Es = 210e6;
     private const double SteelLimit = 0.010;
-    private readonly (double X, double Y, double A)[] _fibers;
+    // Fibras do concreto, uma lista por grandeza: a integração soma várias por vez.
+    private readonly double[] _x, _y, _a;
     private readonly IReadOnlyList<ReinforcingBar> _bars;
     private readonly ConcreteDesignParameters _concrete;
     private readonly double _b, _h, _fyd;
@@ -49,7 +52,7 @@ public sealed class RectangularColumnSection
 
         // Círculo: as fibras quadradas dentro do contorno, reescaladas para a área exata πD²/4.
         var scale = circle ? Math.PI * b * b / 4 / list.Sum(f => f.Item3) : 1;
-        _fibers = list.Select(f => (f.Item1, f.Item2, f.Item3 * scale)).ToArray();
+        (_x, _y, _a) = ([.. list.Select(f => f.Item1)], [.. list.Select(f => f.Item2)], [.. list.Select(f => f.Item3 * scale)]);
     }
 
     /// <summary>Seção circular de diâmetro <paramref name="diameter"/>, com as mesmas hipóteses da retangular.</summary>
@@ -72,12 +75,30 @@ public sealed class RectangularColumnSection
         var t0 = half - x;
 
         double n = 0, mx = 0, my = 0;
-        foreach (var (fx, fy, a) in _fibers)
+        var i = 0;
+        // Até C50 a parábola tem expoente 2: a mesma conta de ConcreteDesignParameters.Stress, em blocos. É onde a
+        // verificação dos pilares passa quase todo o tempo.
+        if (_concrete.FckMPa <= 50 && Vector.IsHardwareAccelerated)
         {
-            var strain = k * (fx * ux + fy * uy - t0);
+            var peak = _concrete.Stress(ec2);
+            Vector<double> sn = default, sx = default, sy = default;
+            for (; i + Vector<double>.Count <= _a.Length; i += Vector<double>.Count)
+            {
+                var (fx, fy) = (new Vector<double>(_x, i), new Vector<double>(_y, i));
+                var r = Vector<double>.One - Vector.Min(Vector.Max(k * (fx * ux + fy * uy - new Vector<double>(t0)), Vector<double>.Zero) / ec2, Vector<double>.One);
+                var f = (Vector<double>.One - r * r) * new Vector<double>(_a, i);
+                (sn, sx, sy) = (sn + f, sx + f * fy, sy + f * fx);
+            }
+
+            (n, mx, my) = (peak * Vector.Sum(sn), peak * Vector.Sum(sx), peak * Vector.Sum(sy));
+        }
+
+        for (; i < _a.Length; i++)
+        {
+            var strain = k * (_x[i] * ux + _y[i] * uy - t0);
             if (strain <= 0) continue;
-            var f = _concrete.Stress(Math.Min(strain, ecu)) * a;
-            (n, mx, my) = (n + f, mx + f * fy, my + f * fx);
+            var f = _concrete.Stress(Math.Min(strain, ecu)) * _a[i];
+            (n, mx, my) = (n + f, mx + f * _y[i], my + f * _x[i]);
         }
 
         foreach (var r in _bars)
@@ -101,10 +122,10 @@ public sealed class RectangularColumnSection
         (double N, double M) At(double e0)
         {
             double sn = 0, sm = 0;
-            foreach (var (_, fy, a) in _fibers)
+            for (var i = 0; i < _a.Length; i++)
             {
-                var f = scale * _concrete.Stress(Math.Min(e0 + curvature * fy, ecu)) * a;
-                (sn, sm) = (sn + f, sm + f * fy);
+                var f = scale * _concrete.Stress(Math.Min(e0 + curvature * _y[i], ecu)) * _a[i];
+                (sn, sm) = (sn + f, sm + f * _y[i]);
             }
 
             foreach (var r in _bars)

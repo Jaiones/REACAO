@@ -59,21 +59,17 @@ internal static class SheetArrange
 
         doc.Regenerate();
         var (moves, blocks) = (new List<Action<XYZ>>(), new List<IReadOnlyList<RevitSheetArea>>());
-        foreach (var port in ports)
+        // Os títulos que estavam na mesma linha seguem nela.
+        foreach (var row in ports.Select(p => (Port: p, Body: On(p.GetBoxOutline()), Title: On(p.GetLabelOutline()))).GroupBy(p => Math.Round(p.Title.Y)))
         {
-            var body = On(port.GetBoxOutline());
-            var title = On(port.GetLabelOutline());
-            if (title.Width > 0 && RevitSheetLayout.Touches(body, title, 0))
+            var step = row.Select(p => Outside(p.Body, p.Title)).MaxBy(Math.Abs);
+            foreach (var (port, body, title) in row)
             {
-                // O título sobre o próprio desenho vai para fora dele, pelo lado mais perto.
-                var (down, up) = (body.Y - Gap - title.Y - title.Height, body.Y + body.Height + Gap - title.Y);
-                var step = -down < up ? down : up;
-                port.LabelOffset += new XYZ(0, Paper(step), 0);
-                title = title with { Y = title.Y + step };
+                if (step != 0 && title.Width > 0)
+                    port.LabelOffset += new XYZ(0, Paper(step), 0);
+                blocks.Add(title.Width > 0 ? [body, title with { Y = title.Y + step }] : [body]);
+                moves.Add(by => port.SetBoxCenter(port.GetBoxCenter() + by));
             }
-
-            blocks.Add(title.Width > 0 ? [body, title] : [body]);
-            moves.Add(by => port.SetBoxCenter(port.GetBoxCenter() + by));
         }
 
         using var collector = new FilteredElementCollector(doc, sheet.Id);
@@ -86,7 +82,7 @@ internal static class SheetArrange
             moves.Add(by => table.Point += by);
         }
 
-        var shifts = RevitSheetLayout.Arrange(area, blocks, Gap);
+        var shifts = RevitSheetLayout.Arrange(new(area.X + Gap, area.Y + Gap, area.Width - 2 * Gap, area.Height - 2 * Gap), blocks, Gap);
         foreach (var (move, shift) in moves.Zip(shifts))
         {
             if (shift is var (x, y) && (x, y) != (0, 0))
@@ -94,6 +90,15 @@ internal static class SheetArrange
         }
 
         return !shifts.Contains(null);
+    }
+
+    /// <summary>Quanto subir ou descer o título que está sobre o próprio desenho, para o lado mais perto; zero se não está.</summary>
+    private static double Outside(RevitSheetArea body, RevitSheetArea title)
+    {
+        if (title.Width <= 0 || !RevitSheetLayout.Touches(body, title, 0))
+            return 0;
+        var (down, up) = (body.Y - Gap - title.Y - title.Height, body.Y + body.Height + Gap - title.Y);
+        return -down < up ? down : up;
     }
 
     /// <summary>Afasta as etiquetas de cima dos textos de cota, das marcas de corte e umas das outras.</summary>
@@ -112,10 +117,12 @@ internal static class SheetArrange
         {
             // Com a linha de chamada, o contorno da etiqueta não é o do texto.
             measure.Start();
-            foreach (var tag in In<IndependentTag>().Where(t => t.HasLeader))
+            // O detalhe de dobra também vem como etiqueta, mas é desenho: fica no lugar.
+            var own = In<IndependentTag>().Where(t => !RebarBendingDetail.IsBendingDetail(t)).ToList();
+            foreach (var tag in own.Where(t => t.HasLeader))
                 tag.HasLeader = false;
             doc.Regenerate();
-            foreach (var tag in In<IndependentTag>())
+            foreach (var tag in own)
             {
                 if (Box(tag, view) is not { } box)
                     continue;

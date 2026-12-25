@@ -57,7 +57,7 @@ public static partial class ConnectionFem
         try
         {
             // Pivô por linha (Motor, #534): os elos rígidos ao lado das cascas plastificadas dariam um falso "singular".
-            run = LayeredShellAnalysis.Run(linear.Mesh, linear.Mesh.LoadCases[0], Sections(linear),
+            run = LayeredShellAnalysis.Run(linear.Mesh, linear.Load, Sections(linear),
                 new LayeredShellOptions { Steps = steps, ControlNode = end, ControlComponent = 3 + component, TargetDisplacement = rotation is { } target ? Math.Sign(elastic) * target : 4 * elastic, PivotPerRow = true, StopAtFailure = true });
             if (run.Count < steps)
             {

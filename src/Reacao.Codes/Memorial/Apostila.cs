@@ -91,6 +91,9 @@ public sealed record MemorialChapter(string Title, IReadOnlyList<string> Paragra
 {
     /// <summary>Itens de norma citados no capítulo, que vão para as referências.</summary>
     public IReadOnlyList<NormReference> Norms { get; init; } = [];
+
+    /// <summary>Figuras do capítulo em SVG inline, geradas pelo programa (croqui do vento), depois dos parágrafos.</summary>
+    public IReadOnlyList<string> Figures { get; init; } = [];
 }
 
 /// <summary>
@@ -343,7 +346,7 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
             Table(h, new MemorialTable(groups.Count > 1 ? group.Key : string.Empty,
                 ["Elemento", "Norma", "Verificação que governa", "Combinação", "x (m)", "Aproveitamento", "Situação"],
                 rows.Select(e => e.Governing is { } g
-                    ? (IReadOnlyList<string>)[e.Name, e.Code ?? "—", string.IsNullOrEmpty(g.Reference.Item) ? g.Title : $"{g.Title} — item {g.Reference.Item}", g.Combination, N(g.X), g.Utilization.ToString("0.00", PtBr), Status(e)]
+                    ? (IReadOnlyList<string>)[e.Name, e.Code ?? "—", string.IsNullOrEmpty(g.Reference.Item) ? g.Title : $"{g.Title} — {(char.IsDigit(g.Reference.Item[0]) ? "item " : "")}{g.Reference.Item}", g.Combination, N(g.X), g.Utilization.ToString("0.00", PtBr), Status(e)]
                     : [e.Name, e.Code ?? "—", e.Notes.FirstOrDefault()?.Message ?? "—", "—", "—", "—", Status(e)]).ToList())
             {
                 Failing = rows.Select((e, i) => (e, i)).Where(t => t.e.Status == CheckStatus.Fails).Select(t => t.i).ToHashSet(),
@@ -355,12 +358,24 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         if (Level != ApostilaLevel.Summary)
         {
             h.Append(Heading("Verificações"));
+            // A mesma nota em centenas de barras ("esforços como vieram da análise", "fadiga não verificada") se lia mil
+            // vezes: as notas iguais em 3 ou mais elementos saem uma vez aqui, com a contagem; os erros ficam em cada um.
+            var common = Elements.SelectMany(e => e.Notes.Where(n => n.Kind == CriteriaIssueKind.Note).Distinct())
+                .GroupBy(n => n).Where(g => g.Count() >= 3).ToDictionary(g => g.Key, g => g.Count());
+            if (common.Count > 0)
+            {
+                h.Append("<p>Notas que valem para vários elementos (a contagem diz quantos):</p><ul>");
+                foreach (var (n, count) in common.OrderByDescending(kv => kv.Value))
+                    h.Append("<li>").Append(E($"{n.Message}{(n.Reference is null ? string.Empty : $" ({n.Reference})")} — {count} elementos.")).Append("</li>");
+                h.Append("</ul>");
+            }
+
             foreach (var e in Elements)
             {
                 h.Append("<h3>").Append(E(groups.Count > 1 ? $"{e.Group}: {e.Name}" : e.Name)).Append("</h3>");
                 if (e.Figure is { } figure)
                     h.Append("<figure class=\"fig\">").Append(figure).Append("</figure>");
-                Notes(h, e.Notes);
+                Notes(h, e.Notes.Where(n => !common.ContainsKey(n)).ToList());
                 foreach (var check in Detailed(e))
                 {
                     h.Append("<p><b>").Append(E(check.Title)).Append("</b> — ").Append(E(check.Reference.ToString()))
@@ -444,6 +459,9 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         {
             h.Append("<p>").Append(E(p)).Append("</p>");
         }
+
+        foreach (var f in chapter.Figures)
+            h.Append("<figure class=\"fig\">").Append(f).Append("</figure>");
 
         foreach (var t in chapter.Tables)
         {

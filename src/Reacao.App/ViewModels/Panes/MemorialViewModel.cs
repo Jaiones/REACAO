@@ -10,6 +10,8 @@ using Reacao.Core.Model;
 using Reacao.Editor.Results;
 using Reacao.Solver;
 
+using Reacao.App.ViewModels;
+
 namespace Reacao.App.ViewModels.Panes;
 
 /// <summary>
@@ -51,14 +53,20 @@ public sealed partial class MemorialViewModel : Document
     [ObservableProperty]
     private bool _isBusy;
 
-    /// <summary>Resultados do último cálculo e o modelo do documento (números como o usuário vê).</summary>
+    /// <summary>Resultados do último cálculo e o modelo do documento (números como o usuário vê): os mesmos objetos enquanto nada mudar.</summary>
     public Func<(ResultSet Set, StructuralModel Document)>? Source { get; init; }
 
     /// <summary>Monta o memorial (padrão: <see cref="Reacao.Editor.Reports.ProjectMemorial.Build"/>); a janela passa a montagem guardada.</summary>
-    public Func<StructuralModel, ResultSet, ApostilaLevel, int?, ApostilaDocument>? Builder { get; init; }
+    public MemorialBuild? Builder { get; init; }
+
+    /// <summary>Quem mostra o andamento e o Cancelar (a janela principal); sem janela, roda direto.</summary>
+    public ILongWork Work { get; init; } = DirectWork.Instance;
 
     /// <summary>Pergunta onde gravar o HTML (nulo: cancelado).</summary>
     public Func<string, Task<string?>>? PickPath { get; init; }
+
+    /// <summary>Pergunta onde gravar o PDF (nulo: cancelado).</summary>
+    public Func<string, Task<string?>>? PickPdfPath { get; init; }
 
     /// <summary>Abre o arquivo gravado no navegador.</summary>
     public Action<string>? OpenFile { get; init; }
@@ -79,7 +87,13 @@ public sealed partial class MemorialViewModel : Document
         Message = _l["memorial.running"];
         try
         {
-            return await Task.Run(() => (Builder ?? Reacao.Editor.Reports.ProjectMemorial.Build)(model, set, level, chosen));
+            var build = Builder ?? Reacao.Editor.Reports.ProjectMemorial.BuildWithProgress;
+            return await Work.RunAsync(_l["progress.stage.memorial"], (progress, token) => build(model, set, level, chosen, progress, token));
+        }
+        catch (OperationCanceledException)
+        {
+            Message = _l["checks.cancelled"];
+            return null;
         }
         finally
         {
@@ -87,13 +101,33 @@ public sealed partial class MemorialViewModel : Document
         }
     }
 
+    private bool _abandoned;
+
+    /// <summary>Tela fechada: o memorial que ainda está sendo montado não pergunta onde gravar.</summary>
+    public void Abandon() => _abandoned = true;
+
     [RelayCommand]
-    private async Task Generate()
+    private Task Generate() => SaveAsync(pdf: false);
+
+    /// <summary>PDF direto, sem passar pela impressão do navegador (o mesmo conteúdo do HTML).</summary>
+    [RelayCommand]
+    private Task GeneratePdf() => SaveAsync(pdf: true);
+
+    private async Task SaveAsync(bool pdf)
     {
+        var pick = pdf ? PickPdfPath : PickPath;
+        var before = Source?.Invoke();
         var doc = await BuildAsync();
-        if (doc is null || PickPath is null)
+        if (doc is null || pick is null || _abandoned)
             return;
-        var path = await PickPath(_l["memorial.fileName." + doc.Level]);
+        var now = Source?.Invoke();
+        if (!ReferenceEquals(before?.Set, now?.Set) || !ReferenceEquals(before?.Document, now?.Document))
+        {
+            Message = _l["memorial.changed"];
+            return;
+        }
+
+        var path = await pick(_l["memorial.fileName." + doc.Level]);
         if (path is null)
         {
             Message = "";
@@ -102,7 +136,17 @@ public sealed partial class MemorialViewModel : Document
 
         try
         {
-            await File.WriteAllTextAsync(path, doc.ToHtml(), new System.Text.UTF8Encoding(true));
+            if (pdf)
+            {
+                var html = doc.ToHtml();
+                await Task.Run(() =>
+                {
+                    using var file = File.Create(path);
+                    Reacao.App.Services.MemorialPdf.Write(html, file);
+                });
+            }
+            else
+                await File.WriteAllTextAsync(path, doc.ToHtml(), new System.Text.UTF8Encoding(true));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

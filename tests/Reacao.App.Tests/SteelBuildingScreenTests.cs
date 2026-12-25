@@ -82,6 +82,10 @@ public sealed class SteelBuildingScreenTests : IDisposable
         g.CraneHeightText = "7";
         Assert.False(g.CanGenerate);
         g.CraneHeightText = "4.5";
+        g.CraneStepText = "0";
+        Assert.False(g.CanGenerate);
+        g.CraneStepText = "";
+        Assert.True(g.CanGenerate);
         Assert.False(g.CraneIsCab);
         Assert.True(g.Generate());
 

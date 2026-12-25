@@ -45,7 +45,7 @@ public static partial class PropertyEdits
                     nodes = nodes.SetItem(id, m);
             }
 
-            return nodes == d.Nodes ? d : d with { Nodes = nodes };
+            return nodes == d.Nodes ? d : DrawEdits.SurfacesFollowNodes(d, d with { Nodes = nodes });
         }, ids.Count);
 
     /// <summary>Muda propriedades das barras (só as informadas).</summary>
@@ -65,8 +65,41 @@ public static partial class PropertyEdits
                     connectionAtStart: c.ConnectionAtStart, connectionAtEnd: c.ConnectionAtEnd, axialLimit: c.AxialLimit));
             }
 
-            return members == d.Members ? d : d with { Members = members };
+            return members == d.Members ? d : FoundationsFollowColumns(d, d with { Members = members });
         }, ids.Count);
+
+    /// <summary>Lados do pilar sobre a sapata (m): o maior e o menor do contorno da seção, como a geração de sapatas usa.</summary>
+    public static (double Ap, double Bp)? ColumnSides(Section s) => s.Bounds is { } b
+        ? (Math.Max(b.YMax - b.YMin, b.ZMax - b.ZMin), Math.Min(b.YMax - b.YMin, b.ZMax - b.ZMin)) : null;
+
+    /// <summary>
+    /// Pilar que muda de seção leva junto as medidas dele na sapata, quando elas eram as da seção antiga (as digitadas à
+    /// mão ficam). Sem isso, trocar o pilar por um maior deixava a sapata conferindo as bielas com o pilar antigo
+    /// (revisão do galpão, 25/12).
+    /// </summary>
+    private static ModelDocument FoundationsFollowColumns(ModelDocument before, ModelDocument after)
+    {
+        if (after.Foundations.IsEmpty)
+            return after;
+        var foundations = after.Foundations;
+        for (var i = 0; i < foundations.Count; i++)
+        {
+            var f = foundations[i];
+            var columns = f.Columns.Select(c =>
+            {
+                var changed = after.Members.Values.FirstOrDefault(m => (m.Start.Id == c.Node || m.End.Id == c.Node)
+                    && before.Members.TryGetValue(m.Id, out var old) && old.Section != m.Section);
+                if (changed is null || ColumnSides(before.Members[changed.Id].Section) is not { } was || ColumnSides(changed.Section) is not { } now
+                    || Math.Abs(was.Ap - c.Ap) > 1e-6 || Math.Abs(was.Bp - c.Bp) > 1e-6)
+                    return c;
+                return c with { Ap = now.Ap, Bp = now.Bp };
+            }).ToList();
+            if (!columns.SequenceEqual(f.Columns))
+                foundations = foundations.SetItem(i, f with { Columns = columns });
+        }
+
+        return foundations == after.Foundations ? after : after with { Foundations = foundations };
+    }
 
     /// <summary>Troca a carga de posição <paramref name="index"/> no caso (mesma referência de elemento).</summary>
     public static EditCommand SetLoad(int caseKey, int index, object load) =>

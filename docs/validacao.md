@@ -42,6 +42,117 @@ Fonte: notas de aula do prof. Paulo S. Bastos (UNESP Bauru), públicas em wwwp.f
 | Pilar de extremidade | Md,tot = 56,43 kN·m | 56,49 | Arredondamento: a fonte usa ν = 0,78 em vez de 0,777. Quanto à edição, a nota é de 2014, mas o pilar-padrão não mudou |
 | Pilar de canto | Md,tot = 41,42 e 34,44 kN·m | 41,5; 34,44 | Arredondamento, o mesmo do pilar de extremidade |
 
+### Peças com contas fechadas (laje, viga, pilar e sapata)
+
+Enquanto não há um prédio resolvido em livro para comparar, o concreto é conferido por um modelo pequeno em que cada peça
+tem vínculos que permitem a conta à mão. O modelo é calculado inteiro pelo Reação (análise, verificação e detalhamento) e
+cada número sai igual à conta abaixo. O teste é `tests/Reacao.Editor.Tests/HandCheckedBuildingTests.cs`.
+
+Materiais: C30 (C25 na sapata), CA-50. fcd = 30/1,4 = 21,43 MPa; 0,85·fcd = 18,21 MPa; fyd = 434,8 MPa. Uma
+carga Q com γ = 1,4 no ELU e 1,0 no serviço.
+
+#### Laje L1: 4 × 4 m, h = 12 cm, apoiada nas quatro bordas, q = 5 kN/m²
+
+| Passo | Conta | Reação |
+|---|---|---|
+| qd | 1,4 · 5 = 7 kN/m² | — |
+| Md no centro | placa apoiada (Timoshenko, Tabela 8): 0,0368 · (1 + 0,2) · 7 · 4² = 4,946 kN·m/m | 4,918 (centro do elemento a 0,125 m do centro, −0,6 %) |
+| d | 12 − 2,5 − 0,5 = 9,0 cm | 9,0 cm |
+| As (17.2.2) | y = d·[1 − √(1 − 2·Md/(0,85·fcd·b·d²))] = 0,305 cm; As = 0,85·fcd·b·y/fyd | 1,2785 cm²/m |
+
+#### Viga V1: 20 × 50, biapoiada, ℓ = 5 m, g = 20 kN/m
+
+| Passo | Conta | Reação |
+|---|---|---|
+| Md | 28 · 5² / 8 = 87,5 kN·m | 87,5 |
+| d | 45,5 cm | 45,5 cm |
+| x/d | 0,155 (domínio 2/3) | 0,155 |
+| As (17.2.2) | bloco retangular com λ = 0,8 | 4,715 cm² |
+| VSd | 28 · 5 / 2 = 70 kN | 70 |
+| VRd2 (17.4.2.2) | 0,27 · (1 − 30/250) · fcd · bw · d = 463,3 kN | 463,3 |
+| Vc | 0,6 · fctd · bw · d, fctd = 0,7 · 0,3 · 30^(2/3) / 1,4 = 1,448 MPa → 79,07 kN | 79,07 |
+| Asw/s | Vc > VSd → mínima 0,2 · fct,m / fywk · bw (17.4.1.1.1) = 2,317 cm²/m | 2,317 |
+
+#### Pilar P1: 30 × 30, 3 m, engastado na base e travado no topo, Nk = 500 kN
+
+| Passo | Conta | Reação |
+|---|---|---|
+| Nd | 1,4 · 500 = 700 kN | 700 |
+| λ | 3 · √12 / 0,30 = 34,6 < λ1 = 35 (15.8.2): sem 2ª ordem | 34,6 |
+| M1d,mín (11.3.3.4.3) | 700 · (0,015 + 0,03 · 0,30) = 16,8 kN·m nas duas direções | 16,8 e 16,8 |
+| As (17.3.5.3.1) | máx(0,15 · Nd / fyd = 2,42; 0,4 % · Ac = 3,60) = 3,60 cm² | 3,60 |
+| η | integração de fibras independente (parábola-retângulo, 8 barras), 16,8 nas duas direções ao mesmo tempo: 0,379 | 0,383 (+1 %) |
+
+O Reação aplica o momento mínimo nas duas direções ao mesmo tempo, o que fica a favor da segurança em relação à
+envoltória mínima de 11.3.3.4.3.
+
+#### Sapata S1: 160 × 160 × 45 cm, C25, d = 39 cm, σadm = 300 kPa
+
+| Passo | Conta | Reação |
+|---|---|---|
+| Peso | 1,6² · 0,45 · 25 = 28,8 kN | 28,8 |
+| σ (serviço) | (500 + 28,8) / 2,56 = 206,6 kPa ≤ 300 | 206,6 |
+| τSd junto ao pilar (22.6.2.2) | 700 · (1 − 0,09/2,56) / (4 · 0,30 · 0,39) = 1443 kPa | 1443 |
+| τRd2 (19.5.3.1) | 0,27 · (1 − 25/250) · 25/1,4 = 4339 kPa | 4339 |
+| Tirante (22.6.3) | T = Nd · (a − ap) / (8·d) = 700 · 1,30 / 3,12 = 291,7 kN → As = 6,71 cm² por direção | 6,71 |
+
+### Pórtico de 2 pavimentos com contas fechadas
+
+Teste: `tests/Reacao.Editor.Tests/HandCheckedFrameTests.cs`. As mesmas peças, agora ligadas: 4 pilares 30 × 30 de 3 m
+engastados em sapatas 120 × 120 × 40, vigas 20 × 50, uma laje de 5 × 4 m em cada pavimento armada na direção de 4 m,
+C30, g + q = 10 kN/m², γf = 1,4. Os momentos e os deslocamentos são conferidos pelo método dos deslocamentos clássico
+(Sussekind, v. 3, cap. 1; Martha, 2. ed., cap. 5), que despreza a deformação axial e a de cortante: daí as tolerâncias
+de 1 % nas vigas e de 3 % nos pilares.
+
+#### A carga descendo da laje à sapata
+
+| Nível | Conta | Reação |
+| --- | --- | --- |
+| Laje → viga (14.7.6.1) | 14 kN/m² · 4/2 = 28 kN/m em cada viga de 5 m | 28 kN/m |
+| Viga → pilar | 28 · 5/2 = 70 kN em cada ponta | 70 |
+| Pilar do 2º andar | 70 kN | 70 |
+| Pilar do 1º andar | 70 + 70 = 140 kN | 140 |
+| Sapata (serviço) | 140/1,4 = 100 kN | 100 |
+
+#### Momentos nos nós (carga vertical, sem deslocabilidade)
+
+kv = 2EIv/L, kp = 2EIp/h, F = qL²/12 = 58,3 kN·m. Nó do 1º pavimento: (kv + 4kp)·θ1 + kp·θ2 = F; nó do 2º:
+kp·θ1 + (kv + 2kp)·θ2 = F.
+
+| Grandeza | À mão | Reação |
+| --- | --- | --- |
+| Viga do 1º pavimento, apoio / vão | 44,03 / 43,47 kN·m | 43,99 / 43,51 |
+| Viga do 2º pavimento, apoio / vão | 34,00 / 53,50 | 33,83 / 53,67 |
+| Pilar do 1º andar, topo / base | 15,45 / 7,72 | 15,64 / 7,89 |
+| Pilar do 2º andar, base / topo | 28,59 / 34,00 | 28,35 / 33,83 |
+| Equilíbrio do nó: 15,64 + 28,35 | 43,99 | 43,99 |
+
+A viga do 1º pavimento tem 12,9 kN de tração (o pilar de baixo empurra o nó para fora). O programa a dimensiona à
+flexo-tração: Ms = Md − Nd·(d − h/2), As = As(Ms) + Nd/fyd = 2,447 cm², contra 2,292 cm² sem a tração. Com x/d = 0,071
+a NBR deixaria reduzir o momento do apoio até δ = 0,75 (14.6.4.3); o Reação dimensiona sem redistribuir, a favor da
+segurança. Pilares: λ = 34,6 < 35 (sem 2ª ordem local), Md,tot = MA no plano do pórtico e M1d,mín = Nd·(0,015 + 0,03h)
+fora dele. Sapata com momento: Mbase = M + V·h, σmáx = (N + W)/A + 6·Mbase/a³ = 106,8 kPa e Nd,eq = σmáx,d·A − 0,9·W
+= 195,2 kN para a punção e o tirante.
+
+#### Segunda ordem global (γz)
+
+Vento de 10 kN em cada nó de uma face, nos dois pavimentos. Incógnitas θ1, θ2, Δ1/h, Δ2/h, com o equilíbrio dos dois
+nós e dos cortantes dos dois andares. Cada pórtico, sem laje rígida, leva 140 kN e 14 kN por pavimento.
+
+| Grandeza | À mão | Reação |
+| --- | --- | --- |
+| Deslocamento do 1º pavimento | 2,356 mm | 2,367 |
+| Deslocamento do 2º pavimento | 4,109 mm | 4,146 |
+| γz = 1/(1 − ΣP·u / ΣH·z) (15.5.3) | 1,0072 | 1,0073 |
+
+A diferença dos deslocamentos (0,5 % e 0,9 %) é a deformação axial dos pilares, que a conta à mão despreza.
+
+#### O que esta validação não cobre
+
+Flecha e fissuração, laje como placa sobre vigas flexíveis (ver `ConcreteBuildingTests`) e pórtico com γz acima de 1,1
+(majoração 0,95·γz). Esses itens têm testes próprios com fontes citadas; um prédio resolvido em livro ainda é o
+próximo passo da validação.
+
 ## Aço (NBR 8800)
 
 Fonte: relatório de verificação do CYPE 3D publicado em calculistadeaco.com.br (2017, NBR 8800:2008). Barra W 250 × 44,8 em A572 Gr.50, com 2 m de comprimento e mesas destravadas em 4 m. Teste: `CypeSteelComparisonTests`.

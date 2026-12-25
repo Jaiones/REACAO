@@ -10,6 +10,8 @@ using CircularTubeSection = Reacao.Catalogs.Sections.CircularTubeSection;
 using ColdFormedLippedChannelSection = Reacao.Catalogs.Sections.ColdFormedLippedChannelSection;
 using RectangularTubeSection = Reacao.Catalogs.Sections.RectangularTubeSection;
 using TaperedChannelSection = Reacao.Catalogs.Sections.TaperedChannelSection;
+using TaperedISection = Reacao.Catalogs.Sections.TaperedISection;
+using MonosymmetricISection = Reacao.Catalogs.Sections.MonosymmetricISection;
 using CatalogI = Reacao.Catalogs.Sections.ISection;
 using CatalogTee = Reacao.Catalogs.Sections.TeeSection;
 using CompositeConnection = Reacao.Catalogs.Profiles.CompositeConnection;
@@ -41,6 +43,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         // Cargas dos panos levadas às barras, para a massa do piso da vibração; montado só se alguma viga precisar.
         var loaded = new Lazy<Reacao.Core.Preprocessing.AnalysisModel?>(() => Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model) ? Reacao.Core.Preprocessing.AnalysisModel.Build(model) : null);
         var columns = new Lazy<ColumnDrift.Lines>(() => new ColumnDrift.Lines(model));
+        var net = netSections is null ? null : new ContinuousEnds(model, netSections);
         return MemberChecksRunner.Each(model, memberIds, cancellationToken, member =>
         {
             var piece = DesignPiece.Of(model, member, out var pieceNote);
@@ -51,7 +54,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             MemberCheckResult result;
             try
             {
-                result = CheckMember(member, model.EffectiveDesign(member), model.EffectiveDesignOptions(member), slack ? new TensionOnlyForces(forces) : forces, ultimate, piece, netSections);
+                result = CheckMember(member, model.EffectiveDesign(member), model.EffectiveDesignOptions(member), slack ? new TensionOnlyForces(forces) : forces, ultimate, piece, net);
             }
             catch (NotSupportedException e)
             {
@@ -82,10 +85,17 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_MISTA_FLECHA", "Viga mista: flecha do modelo com o perfil sozinho multiplicada por I_a/I_ef,ℓ (inércia efetiva de longa duração em toda a combinação de serviço, a favor da segurança). Na construção não escorada, a flecha do concreto fresco sobre o perfil sozinho fica com o usuário (contraflecha).", Nbr8800.Ref("L.5.2"))).ToList() };
             var notes = result.Notes.ToList();
             // Sem combinação de serviço a flecha também some: a nota diz o motivo em vez de calar (achado da frente IA).
-            if (deflection.Count == 0)
+            // Contravento, tirante e pilar não têm flecha na Tabela B.1 (o pilar tem o deslocamento lateral, ColumnDrift): a nota
+            // neles só poluía a lista (centenas no galpão treliçado de teste, 25/12).
+            if (deflection.Count == 0 && model.EffectiveDesign(member).Role is not (MemberRole.Brace or MemberRole.Tie or MemberRole.Column))
                 notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", forces.Combinations.Any(c => !c.Ultimate)
                     ? "Flecha não verificada: sem limite de flecha nos critérios da barra (a Tabela B.1 sugere L/350 em vigas de piso e L/250 em terças) ou sem a flecha da combinação de serviço."
                     : "Flecha não verificada: não há combinação de serviço (ELS) no cálculo.", Nbr8800.Ref("Anexo B")));
+            // Laje (placa) apoiada na viga sem o travamento declarado: não se supõe que ela trave a mesa, porque isso pede
+            // conectores ou ligação efetiva, e só vale para a mesa em contato; a nota diz onde declarar (L_b da mesa superior).
+            if (result.Code == SteelDesignCode.Nbr8800 && model.EffectiveDesign(member).LateralBuckling?.Top is null
+                && !result.Checks.Any(c => c.Id == "nbr8800.mista") && SlabOn(model, member) is { } slab)
+                notes.Add(new(CriteriaIssueKind.Note, "LAJE_SEM_TRAVAMENTO", $"A laje \"{slab.Name ?? $"placa {slab.Id}"}\" se apoia nesta barra, mas o travamento da mesa superior por ela não foi considerado. Com conectores ou ligação efetiva, declare o travamento da mesa superior (L_b ou posições) nos critérios; ele vale só para a mesa em contato com a laje.", Nbr8800.Ref("5.4.2")));
             var local = new List<MemberCheck>();
             if (result.Code == SteelDesignCode.Nbr8800 && Profile(member.Section) is var (shapeOf, _)
                 && shapeOf.Shape is ProfileShape.ParallelFlangeI or ProfileShape.MonosymmetricI or ProfileShape.TaperedFlangeI or ProfileShape.TaperedFlangeChannel)
@@ -108,6 +118,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     notes.Add(new(CriteriaIssueKind.Note, "FORCAS_LOCALIZADAS_NAO_VERIFICADAS", "Forças localizadas na alma e na mesa (5.7) não verificadas neste perfil: confira nos apoios sobre a mesa e sob cargas concentradas, ou use enrijecedores.", Nbr8800.Ref("5.7")));
             }
 
+            // As notas genéricas de fadiga e vibração só nas vigas de alma cheia (perfil I): em banzo de treliça, tubo de torre ou
+            // cantoneira elas apareciam às centenas sem dizer nada (varredura dos modelos de teste, 25/12).
+            var floorBeam = Profile(member.Section) is var (shapeOfBeam, _) && member.Section.Profile?.Arrangement is null
+                && shapeOfBeam.Shape is ProfileShape.ParallelFlangeI or ProfileShape.MonosymmetricI or ProfileShape.TaperedFlangeI;
             var fatigue = result.Code == SteelDesignCode.Nbr8800 ? Fatigue(model, member, forces, piece?.Length ?? member.Length) : null;
             if (fatigue is not null)
                 deflection.Add(fatigue);
@@ -116,9 +130,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             else if (result.Code == SteelDesignCode.Nbr8800 && model.LoadGroups.Any(g => g.Relation == LoadGroupRelation.Alternative
                 && g.Cases.Any(c => c.PointLoads.Any(l => l.Member.Id == member.Id))))
                 notes.Add(new(CriteriaIssueKind.Note, "FADIGA_PONTE_NAO_VERIFICADA", "Fadiga não verificada numa barra carregada pelas posições de uma ponte: informe a categoria, os ciclos e os grupos de cargas nos critérios (fatigue.*).", Nbr8800.Ref("Anexo H")));
-            else if (result.Code == SteelDesignCode.Nbr8800 && model.EffectiveDesign(member).Role == MemberRole.Beam)
+            else if (result.Code == SteelDesignCode.Nbr8800 && model.EffectiveDesign(member).Role == MemberRole.Beam && floorBeam)
                 notes.Add(new(CriteriaIssueKind.Note, "FADIGA_NAO_VERIFICADA", "Fadiga não verificada: necessária quando há ações variáveis repetidas muitas vezes (vigas de rolamento, apoios de máquinas).", Nbr8800.Ref("Anexo H")));
-            if (model.EffectiveDesign(member).Role == MemberRole.Beam && result.Code == SteelDesignCode.Nbr8800)
+            if (model.EffectiveDesign(member).Role == MemberRole.Beam && result.Code == SteelDesignCode.Nbr8800 && floorBeam)
             {
                 var (vibration, why) = Vibration(model, loaded, member, model.EffectiveDesignOptions(member), piece?.Length ?? member.Length);
                 if (vibration is not null)
@@ -164,6 +178,51 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// Pilar misto de tubo preenchido (Anexo M) quando o critério traz o f_ck do enchimento: a compressão e a interação
     /// do tubo de aço dão lugar às da seção mista (modelo de cálculo I); cortante e torção ficam no tubo (M.5.1.2-a).
     /// </summary>
+    /// <summary>Laje (placa Slab) no plano das duas pontas da barra, com o meio da barra dentro ou na borda do contorno.</summary>
+    private static Plate? SlabOn(StructuralModel model, Member m)
+    {
+        var (a, b) = (new Vector3(m.Start.X, m.Start.Y, m.Start.Z), new Vector3(m.End.X, m.End.Y, m.End.Z));
+        var mid = new Vector3((a.X + b.X) / 2, (a.Y + b.Y) / 2, (a.Z + b.Z) / 2);
+        foreach (var plate in model.Plates.Where(q => q.Kind == PlateKind.Slab && q.Outline.Count >= 3))
+        {
+            // Normal de Newell; a barra conta quando as pontas estão no plano da placa (5 cm de folga).
+            var o = plate.Outline;
+            double nx = 0, ny = 0, nz = 0;
+            for (var i = 0; i < o.Count; i++)
+            {
+                var (p, q) = (o[i], o[(i + 1) % o.Count]);
+                nx += (p.Y - q.Y) * (p.Z + q.Z);
+                ny += (p.Z - q.Z) * (p.X + q.X);
+                nz += (p.X - q.X) * (p.Y + q.Y);
+            }
+            var n = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+            if (n < 1e-12)
+                continue;
+            double Off(Vector3 v) => Math.Abs((v.X - o[0].X) * nx + (v.Y - o[0].Y) * ny + (v.Z - o[0].Z) * nz) / n;
+            if (Off(a) > 0.05 || Off(b) > 0.05)
+                continue;
+            // Projeta no plano coordenado mais próximo do da placa e testa o meio da barra (dentro ou a 5 cm da borda).
+            Func<Vector3, (double U, double V)> uv = Math.Abs(nz) >= Math.Abs(nx) && Math.Abs(nz) >= Math.Abs(ny) ? v => (v.X, v.Y)
+                : Math.Abs(ny) >= Math.Abs(nx) ? v => (v.Z, v.X) : v => (v.Y, v.Z);
+            var pt = uv(mid);
+            var poly = o.Select(uv).ToList();
+            var inside = false;
+            var near = false;
+            for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
+            {
+                var (pi, pj) = (poly[i], poly[j]);
+                if ((pi.V > pt.V) != (pj.V > pt.V) && pt.U < (pj.U - pi.U) * (pt.V - pi.V) / (pj.V - pi.V) + pi.U)
+                    inside = !inside;
+                var (du, dv) = (pj.U - pi.U, pj.V - pi.V);
+                var t = Math.Clamp(((pt.U - pi.U) * du + (pt.V - pi.V) * dv) / Math.Max(du * du + dv * dv, 1e-18), 0, 1);
+                near |= Math.Sqrt(Math.Pow(pi.U + t * du - pt.U, 2) + Math.Pow(pi.V + t * dv - pt.V, 2)) < 0.05;
+            }
+            if (inside || near)
+                return plate;
+        }
+        return null;
+    }
+
     private static MemberCheckResult FilledTube(StructuralModel model, Member m, MemberCheckResult result, IDesignForces forces, IReadOnlyList<string> combinations, double length)
     {
         var options = model.EffectiveDesignOptions(m);
@@ -375,9 +434,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             + (sw > 0 ? $", com σ_w ≤ T_máx·W_n/(λ·C_w) = {sw / 1000:0.#} MPa do empenamento (limite superior)." : ".");
         return With("nbr8800.torcao", "Torção (tensões)", worst.At, worst.Step, sw > 0
             ? new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_EMPENAMENTO_LIMITE",
-                "Torção do I: τ de Saint-Venant e σ_w do empenamento por um limite superior (T_máx/λ), que sobra com torque distribuído; se reprovar, calcule o empenamento por Vlasov (ADR 0054) com o carregamento real.", Nbr8800.Ref("5.5.2.3"))
+                "Torção do I: τ de Saint-Venant e σ_w do empenamento por um limite superior (T_máx/λ), que sobra com torque distribuído; se reprovar, calcule o empenamento por Vlasov com o carregamento real.", Nbr8800.Ref("5.5.2.3"))
             : new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_SAINT_VENANT",
-                "Torção do perfil aberto só por Saint-Venant: as tensões normais de empenamento (que aparecem com a ponta impedida e também com as pontas livres quando o torque varia no vão) não entram; o resultado é contra a segurança. Use o empenamento por Vlasov (ADR 0054) à parte.", Nbr8800.Ref("5.5.2.3")));
+                "Torção do perfil aberto só por Saint-Venant: as tensões normais de empenamento (que aparecem com a ponta impedida e também com as pontas livres quando o torque varia no vão) não entram; o resultado é contra a segurança. Use o empenamento por Vlasov à parte.", Nbr8800.Ref("5.5.2.3")));
     }
 
     /// <summary>Esforços de barra só de tração, com o N negativo trocado por zero.</summary>
@@ -438,7 +497,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (composite is null && profile.Shape == ProfileShape.RoundBar && m.Section.Profile?.Arrangement is null)
             return WithPiece(RoundBar(m, profile, steel, design, forces, combinations, length), piece);
         if (composite is null && profile.Shape == ProfileShape.Angle && profile.Section is AngleSection angle)
-            return WithPiece(SingleAngle(m, profile, angle, steel, design, forces, combinations, m.Section.Profile is null, length, net), piece);
+            return WithPiece(SingleAngle(m, profile, angle, steel, design, forces, combinations, m.Section.Profile is null, length, net, options), piece);
         var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
         var lyingLb = BucklingLengths.Lying(design, length);
         Capacities cap;
@@ -529,7 +588,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         double? nt = null;
         if (tension.F.N > 0)
         {
-            var r = Tension(m, composite?.Area ?? p.Area, net, steel, tension.F.N, notes);
+            var r = Tension(m, composite?.Area ?? p.Area, net, steel, tension.F.N, notes, options);
             nt = r.Resistance;
             Add("nbr8800.tracao", "Tração", Nbr8800.Ref("5.2.2"), tension, r.Trail);
         }
@@ -700,7 +759,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             var (at, trail) = all.Select(t => (t, openings(steel, t.F))).MaxBy(x => x.Item2.Value);
             Add("alveolar", "Viga alveolar nas aberturas", Nbr8800.Ref("F.2"), at, trail);
             if (composite.OpeningsNote is { } adopted)
-                notes.Add(new(CriteriaIssueKind.Note, "ALVEOLAR_GEOMETRIA_ADOTADA", adopted + " Seção líquida nos tês (ADR 0053).", Nbr8800.Ref("F.2")));
+                notes.Add(new(CriteriaIssueKind.Note, "ALVEOLAR_GEOMETRIA_ADOTADA", adopted + " Seção líquida nos tês.", Nbr8800.Ref("F.2")));
         }
 
         // Interação nas seções com força axial e momento, ou momentos nos dois eixos; vale o maior valor.
@@ -758,6 +817,13 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// </summary>
     private static Composite? CompositeOf(Section section, CatalogProfile profile, ProfileFamily family)
     {
+        // I soldado monossimétrico de catálogo (VSM, NBR 5884): o mesmo caminho do I de mesas desiguais composto, soldado.
+        if (section.Profile is null or { Arrangement: null } && profile.Section is MonosymmetricISection ms)
+        {
+            var thin = ms.Bfs * ms.Tfs <= ms.Bfi * ms.Tfi ? (ms.Bfs, ms.Tfs) : (ms.Bfi, ms.Tfi);
+            return MonoI(section, new CatalogI(ms.D, thin.Item1, ms.Tw, thin.Item2), profile.Properties, (ms.Bfs, ms.Tfs), (ms.Bfi, ms.Tfi), ms.D, [], null, welded: true);
+        }
+
         if (section.Profile is not { Arrangement: { } arrangementName } r || family.Fabrication != Fabrication.Rolled
             || r.Second is not null && r.Second != r.Designation && arrangementName != nameof(CompositeArrangement.CapChannel)
             || !Enum.TryParse<CompositeArrangement>(arrangementName, out var arrangement)
@@ -952,11 +1018,17 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         // I monossimétrico de mesas equivalentes (platabandas, U de capa): FLT e FLM pela Tabela D.1 (D.2.8), compressão
         // com o centro de cisalhamento de 5.3.5.2 e, sem outra regra, M_z e cortante só no I.
         static Composite MonoI(Section section, CatalogI i, Reacao.Catalogs.Sections.SectionProperties p, (double B, double T) top, (double B, double T) bottom,
-            double d, PlateElement[] extra, Func<CodeSteel, double?, FlexureResult>? minor)
+            double d, PlateElement[] extra, Func<CodeSteel, double?, FlexureResult>? minor, bool welded = false)
         {
             var sagging = new MonoISection(d, top.B, top.T, bottom.B, bottom.T, i.Tw);
             var hogging = new MonoISection(d, bottom.B, bottom.T, top.B, top.T, i.Tw);
-            var web = I(i, p);
+            // Soldado de catálogo: alma entre as mesas reais e k_c nas mesas; M_z e cortante pela mesa menor (a favor da segurança).
+            var web = welded
+                ? new ISection(d, i.Bf, i.Tf, i.Tw, d - top.T - bottom.T, p.Area, p.Ix, p.Iy, p.J, p.Wx, p.Zx, true)
+                : I(i, p);
+            PlateElement Flange(string name, double b, double t) => welded
+                ? new PlateElement(name, b / 2, t, PlateGroup.AL5, 2, Kc: Nbr8800Compression.Kc(web.H, i.Tw))
+                : new PlateElement(name, b / 2, t, PlateGroup.AL4, 2);
             double iTop = top.T * Math.Pow(top.B, 3) / 12, iBot = bottom.T * Math.Pow(bottom.B, 3) / 12;
             var h0 = d - top.T / 2 - bottom.T / 2;
             var shearCenter = bottom.T / 2 + h0 * iTop / (iTop + iBot);
@@ -967,8 +1039,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             {
                 Elements =
                 [
-                    new PlateElement("mesa superior", top.B / 2, top.T, PlateGroup.AL4, 2),
-                    new PlateElement("mesa inferior", bottom.B / 2, bottom.T, PlateGroup.AL4, 2),
+                    Flange("mesa superior", top.B, top.T),
+                    Flange("mesa inferior", bottom.B, bottom.T),
                     new PlateElement("alma", web.H, i.Tw, PlateGroup.AA2),
                     .. extra,
                 ],
@@ -1022,7 +1094,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var p = profile.Properties;
         switch (profile.Section)
         {
-            case CatalogI or TaperedChannelSection when profile.Shape is ProfileShape.ParallelFlangeI or ProfileShape.TaperedFlangeChannel:
+            case CatalogI or TaperedChannelSection or TaperedISection when profile.Shape is ProfileShape.ParallelFlangeI or ProfileShape.TaperedFlangeChannel or ProfileShape.TaperedFlangeI:
             {
                 var welded = family.Fabrication == Fabrication.Welded;
                 var channel = profile.Section is TaperedChannelSection;
@@ -1030,6 +1102,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 {
                     CatalogI i => (i.D, i.Bf, i.Tf, i.Tw, i.R),
                     TaperedChannelSection u => (u.D, u.Bf, u.Tf, u.Tw, u.RootRadius),
+                    // I de mesas inclinadas (IPN): mesa com a espessura média, como nas tabelas dos fabricantes (Tf do catálogo).
+                    TaperedISection t => (t.D, t.Bf, t.Tf, t.Tw, t.RootRadius),
                     _ => throw new InvalidOperationException(),
                 };
                 var s = new ISection(d, bf, tf, tw, d - 2 * tf - 2 * r, p.Area, p.Ix, p.Iy, p.J, p.Wx, p.Zx, welded, channel);
@@ -1328,24 +1402,97 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// Tração (5.2.2) com a área líquida efetiva da pior ponta pelos furos da ligação (5.2.4 e 5.2.5). Sem ligação
     /// conhecida nas duas pontas, A_n = A_g e C_t = 1, com a nota TRACAO_SEM_FUROS.
     /// </summary>
-    private static TensionResult Tension(Member m, double ag, INetSections? net, CodeSteel steel, double force, List<CriteriaIssue> notes)
+    private static TensionResult Tension(Member m, double ag, INetSections? net, CodeSteel steel, double force, List<CriteriaIssue> notes, IReadOnlyDictionary<string, string> options)
     {
         var ends = net is null ? [] : new[] { net.At(m.Id, true), net.At(m.Id, false) }.OfType<NetSectionData>().ToList();
+        double? Given(string key)
+        {
+            if (!options.TryGetValue(key, out var t) || string.IsNullOrWhiteSpace(t))
+                return null;
+            if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v is > 0 and <= 1)
+                return v;
+            notes.Add(new(CriteriaIssueKind.Error, "CRITERIO_INVALIDO", $"\"{key}\" deve ser um número maior que 0 e até 1, não \"{t}\"."));
+            return null;
+        }
+
+        var givenRatio = Given(TensionKeys.NetRatio);
+        var givenCt = Given(TensionKeys.Ct);
+        var given = (givenRatio ?? givenCt) is not null;
+        var pt = CultureInfo.GetCultureInfo("pt-BR");
+        if (ends.Count == 0 && given)
+        {
+            // Ligação fora do modelo, mas informada no critério: vale o que o usuário deu; o que faltar fica em 1.
+            notes.Add(new(CriteriaIssueKind.Note, "TRACAO_PELO_CRITERIO",
+                string.Create(pt, $"Tração com A_n/A_g = {givenRatio ?? 1:0.###} e C_t = {givenCt ?? 1:0.###} do critério da barra (ligação fora do modelo)."), Nbr8800.Ref("5.2.5")));
+            return Nbr8800Tension.Resistance(ag, (givenRatio ?? 1) * ag, givenCt ?? 1, steel, force);
+        }
+
         if (ends.Count == 0)
         {
             notes.Add(new(CriteriaIssueKind.Note, "TRACAO_SEM_FUROS", "Tração com área líquida igual à bruta e C_t = 1 (ligações não informadas).", Nbr8800.Ref("5.2.4")));
             return Nbr8800Tension.Resistance(ag, ag, 1.0, steel, force);
         }
 
-        var (an, ct) = ends.Select(d => (An: d.NetArea(ag), Ct: d.Ct(ag))).MinBy(e => e.An * e.Ct);
+        var known = ends.Select(d => (An: d.NetArea(ag), Ct: d.Ct(ag))).MinBy(e => e.An * e.Ct);
+        // A ligação do modelo vence o critério digitado; se os dois divergem, um deles está errado e o usuário precisa saber.
+        // Com uma ponta só no modelo, o critério vale para a outra e não há com o que comparar.
+        if (ends.Count == 2 && ((givenRatio is { } gr && Math.Abs(gr - known.An / ag) > 0.02) || (givenCt is { } gc && Math.Abs(gc - known.Ct) > 0.02)))
+            notes.Add(new(CriteriaIssueKind.Note, "TRACAO_CRITERIO_DIVERGE",
+                string.Create(pt, $"A ligação do modelo dá A_n/A_g = {known.An / ag:0.###} e C_t = {known.Ct:0.###}, diferentes do critério da barra (A_n/A_g = {givenRatio?.ToString("0.###", pt) ?? "vazio"}, C_t = {givenCt?.ToString("0.###", pt) ?? "vazio"}). Vale a ligação; confira qual está certa."),
+                Nbr8800.Ref("5.2.5")));
+        var (an, ct) = known;
+        if (ends.Count == 1)
+        {
+            // A ponta sem ligação no modelo pode ser a pior (achado da varredura com ligações geradas, 25/12): sem o critério,
+            // fica a pendência; com ele, a pior das duas pontas.
+            if (given && (givenRatio ?? 1) * (givenCt ?? 1) * ag < an * ct)
+                (an, ct) = ((givenRatio ?? 1) * ag, givenCt ?? 1);
+            notes.Add(given
+                ? new(CriteriaIssueKind.Note, "TRACAO_PELO_CRITERIO", string.Create(pt, $"Uma ponta sem ligação no modelo: nela valem A_n/A_g = {givenRatio ?? 1:0.###} e C_t = {givenCt ?? 1:0.###} do critério da barra, e a tração usa a pior das duas pontas."), Nbr8800.Ref("5.2.5"))
+                : new(CriteriaIssueKind.Note, "TRACAO_SEM_FUROS", "Tração pela ligação de uma ponta só: a outra ponta não tem ligação no modelo e ficou com área líquida igual à bruta e C_t = 1.", Nbr8800.Ref("5.2.4")));
+        }
+
         return Nbr8800Tension.Resistance(ag, Math.Max(an, 1e-9), Math.Max(ct, 1e-9), steel, force); // linha que come a seção inteira reprova, sem exceção
+    }
+
+    /// <summary>
+    /// Ponta sem ligação no modelo onde a barra continua reta, com a mesma seção, na barra seguinte (perna de torre, banzo
+    /// dividido nos nós): não há furo ali, então A_n = A_g e C_t = 1 sem pendência. Nas demais pontas sem ligação o resultado
+    /// continua nulo (ponta desconhecida, que pode ser a pior).
+    /// </summary>
+    private sealed class ContinuousEnds(StructuralModel model, INetSections inner) : INetSections, IFlangeBraces
+    {
+        private static readonly NetSectionData Plain = new(0, []);
+
+        public NetSectionData? At(int member, bool atStart)
+        {
+            if (inner.At(member, atStart) is { } data)
+                return data;
+            var m = model.Members.FirstOrDefault(x => x.Id == member);
+            if (m is null)
+                return null;
+            var (node, other) = atStart ? (m.Start, m.End) : (m.End, m.Start);
+            var away = Direction(other, node);
+            return model.Members.Any(x => x.Id != member && x.Section.Name == m.Section.Name
+                && (x.Start.Id == node.Id ? Direction(x.End, node) : x.End.Id == node.Id ? Direction(x.Start, node) : (0.0, 0.0, 0.0)) is var d
+                && away.Item1 * d.Item1 + away.Item2 * d.Item2 + away.Item3 * d.Item3 < -0.999) ? Plain : null;
+        }
+
+        public IReadOnlyList<double> BottomBraces(int member) => inner is IFlangeBraces fb ? fb.BottomBraces(member) : [];
+
+        private static (double, double, double) Direction(Node to, Node from)
+        {
+            var (x, y, z) = (to.X - from.X, to.Y - from.Y, to.Z - from.Z);
+            var l = Math.Sqrt(x * x + y * y + z * z);
+            return l > 0 ? (x / l, y / l, z / l) : (0, 0, 0);
+        }
     }
 
     private static string LyingNote(string bending, double lb, MemberDesign design) =>
         $"Perfil deitado: {bending}, com L_b = {lb.ToString("0.###", CultureInfo.InvariantCulture)} m (maior trecho entre travamentos das duas faces) e C_b = {(design.LateralBuckling?.Cb is { } cb ? cb.ToString("0.###", CultureInfo.InvariantCulture) : "1")}.";
 
     private static CriteriaIssue PieceNote(DesignPiece piece) =>
-        new(CriteriaIssueKind.Note, "PECA", $"Barra da peça \"{piece.Name}\": K·L, L_b padrão e vão da flecha pelo comprimento da peça, L = {piece.Length:0.###} m (ADR 00197).");
+        new(CriteriaIssueKind.Note, "PECA", $"Barra da peça \"{piece.Name}\": K·L, L_b padrão e vão da flecha pelo comprimento da peça, L = {piece.Length.ToString("0.###", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} m.");
 
     private static MemberCheckResult WithPiece(MemberCheckResult result, DesignPiece? piece) =>
         piece is null || result.Code is null ? result : result with { Notes = result.Notes.Prepend(PieceNote(piece)).ToList() };
@@ -1414,7 +1561,13 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (pretension is not null)
             notes.Add(pretension);
         static double Moment(SectionForces f) => Math.Sqrt(f.My * f.My + f.Mz * f.Mz);
-        if (all.Any(t => Moment(t.F) != 0))
+        if (pretension is not null && all.Any(t => Moment(t.F) != 0))
+        {
+            // Pré-tensionada, a barra leva o peso próprio como cabo (flecha ≈ q·L²/(8·N)), não como viga: o momento q·L²/8
+            // da análise linear não existe nela. Vale a mesma condição da isenção de 5.2.8.1: a pré-tensão tem de ser aplicada.
+            notes.Add(new(CriteriaIssueKind.Note, "BARRA_PRETENSIONADA_PESO_PROPRIO", "Barra pré-tensionada: a flexão do peso próprio no vão não é verificada, porque a barra o leva como cabo, com a pré-tensão aplicada na montagem.", Nbr8800.Ref("5.2.8.1")));
+        }
+        else if (all.Any(t => Moment(t.F) != 0))
         {
             var bent = all.MaxBy(t => Moment(t.F));
             var flexure = Nbr8800FlexureShapes.SolidCircle(d, steel, Moment(bent.F));
@@ -1432,7 +1585,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// Cantoneira simples laminada: esbeltez, tração (5.2) e compressão como cantoneira conectada por uma aba (5.3.5.4),
     /// pelo comprimento da barra. Flexão não é verificada: com momento, a barra volta como não verificada.
     /// </summary>
-    private static MemberCheckResult SingleAngle(Member m, CatalogProfile profile, AngleSection a, CodeSteel steel, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations, bool byName, double length, INetSections? net)
+    private static MemberCheckResult SingleAngle(Member m, CatalogProfile profile, AngleSection a, CodeSteel steel, MemberDesign design, IDesignForces forces, IReadOnlyList<string> combinations, bool byName, double length, INetSections? net, IReadOnlyDictionary<string, string> options)
     {
         if (combinations.Count == 0)
             return Refuse(m, SteelDesignCode.Nbr8800, "SEM_COMBINACAO_ULTIMA", "Não há combinações últimas nos resultados.");
@@ -1474,7 +1627,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
         if (tension.F.N > 0)
         {
-            var r = Tension(m, p.Area, net, steel, tension.F.N, notes);
+            var r = Tension(m, p.Area, net, steel, tension.F.N, notes, options);
             nt = r.Resistance;
             Add("nbr8800.tracao", "Tração", tension, r.Trail);
         }

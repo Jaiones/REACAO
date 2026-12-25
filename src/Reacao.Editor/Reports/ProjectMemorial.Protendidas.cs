@@ -47,11 +47,11 @@ public static partial class ProjectMemorial
         var deflection = SlabChecks.PrestressedDeflection(document, set);
         if (deflection.Count > 0)
         {
-            yield return new MemorialTable("Lajes protendidas: flecha na quase permanente (17.3.2.1.3 e Tabela 13.3), elástica com P∞ vezes (1 + φ)",
-                ["Laje", "Combinação", "ℓ (m)", "Elástica (mm)", "φ", "Flecha (mm)", "Limite ℓ/250 (mm)", "Situação"],
-                deflection.Select(r => (IReadOnlyList<string>)[r.Name, r.Combination, N(r.Span), N(r.Elastic * 1000, "0.0"), N(r.Creep, "0.00"),
-                    N(r.Deflection * 1000, "0.0"), N(r.Limit * 1000, "0.0"),
-                    !r.Uncracked ? "NÃO ATENDE: tensões de serviço acima do limite (fissurada, rigidez bruta não vale)" : r.Ok ? "atende" : "NÃO ATENDE"]).ToList())
+            yield return new MemorialTable("Lajes protendidas: flecha na quase permanente (17.3.2.1.3 e Tabela 13.3), elástica com P∞ vezes Ic/Ieq e (1 + φ)",
+                ["Laje", "Combinação", "ℓ (m)", "Elástica (mm)", "Ic/Ieq", "φ", "Flecha (mm)", "Limite ℓ/250 (mm)", "Situação"],
+                deflection.Select(r => (IReadOnlyList<string>)[r.Name, r.Combination, N(r.Span), N(r.Elastic * 1000, "0.0"), N(r.Stiffness, "0.00"),
+                    N(r.Creep, "0.00"), N(r.Deflection * 1000, "0.0"), N(r.Limit * 1000, "0.0"),
+                    r.Ok ? r.Uncracked ? "atende" : "atende (fissurada, Ieq de Branson)" : "NÃO ATENDE"]).ToList())
             {
                 Failing = deflection.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
             };

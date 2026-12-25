@@ -16,11 +16,18 @@ public sealed class DocumentSession
     public DocumentSession()
     {
         History = new DocumentHistory(ModelDocument.Empty());
-        History.Changed += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
+        History.Changed += (_, _) =>
+        {
+            RegisterDocumentProfiles();
+            Changed?.Invoke(this, EventArgs.Empty);
+        };
     }
 
     /// <summary>Disparado depois de qualquer mudança: documento, arquivo ou situação de salvamento.</summary>
     public event EventHandler? Changed;
+
+    /// <summary>Outro projeto vai entrar no lugar do atual (novo ou aberto): hora de soltar o que era só dele.</summary>
+    public event EventHandler? Replacing;
 
     public DocumentHistory History { get; }
 
@@ -38,6 +45,7 @@ public sealed class DocumentSession
     /// <summary>Projeto novo, vazio.</summary>
     public void New(ModelSpace space = ModelSpace.Space, Func<ModelDocument, ModelDocument>? start = null)
     {
+        Replacing?.Invoke(this, EventArgs.Empty);
         FilePath = null;
         Profiles.SetFromFile([]);
         var empty = ModelDocument.Empty(space);
@@ -47,7 +55,27 @@ public sealed class DocumentSession
     }
 
     /// <summary>Abre um arquivo <c>.reacao</c>. Erros de leitura chegam como <see cref="InvalidDataException"/> ou <see cref="IOException"/>.</summary>
-    public void Open(string path) => Load(Read(File.ReadAllText(path)), path);
+    public void Open(string path)
+    {
+        var document = Read(File.ReadAllText(path), out var migration);
+        Load(document, path);
+        _older = migration is null ? null : (Path.GetFullPath(path), migration.FromVersion);
+        RecheckPunching = migration is { FromVersion: < 45 } && Results.SlabChecks.PunchingWasWrong(BuildModel());
+    }
+
+    /// <summary>O arquivo aberto é da época em que a punção de alguns pilares saía com força zero: verificar de novo.</summary>
+    public bool RecheckPunching { get; private set; }
+
+    // Arquivo aberto que estava num formato anterior: antes de o primeiro Salvar trocá-lo pelo formato atual, o original
+    // fica guardado ao lado (uma atualização com defeito não pode levar o projeto do usuário).
+    private (string Path, int Format)? _older;
+
+    /// <summary>Cópia do arquivo no formato antigo feita pelo último Salvar, ou nulo se não houve.</summary>
+    public string? LastBackup { get; private set; }
+
+    /// <summary>Nome da cópia guardada de um arquivo de formato anterior: <c>nome.formato-NN.reacao</c>, na mesma pasta.</summary>
+    public static string BackupPath(string path, int format) =>
+        Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, $"{Path.GetFileNameWithoutExtension(path)}.formato-{format:00}{Path.GetExtension(path)}");
 
     /// <summary>Abre um modelo a partir do texto JSON (exemplos embutidos). Fica como projeto não salvo.</summary>
     public void OpenJson(string json) => Load(Read(json), null);
@@ -65,14 +93,26 @@ public sealed class DocumentSession
 
     // O arquivo é lido e gravado só pelo núcleo (ModelFile, formato 4 com os dados gerais do projeto, ADR 0047). Seções
     // sem referência ao catálogo (arquivos antigos, importados) são ligadas aqui; a referência entra no próximo Salvar.
-    private ModelDocument Read(string json)
+    private ModelDocument Read(string json) => Read(json, out _);
+
+    private ModelDocument Read(string json, out FileMigration? migration)
     {
-        var model = ModelFile.FromJson(json);
+        var model = ModelFile.FromJson(json, out migration);
         // Perfis do usuário que vieram no arquivo: registrados antes de ligar as seções ao catálogo.
         Profiles.SetFromFile(model.ProfileDefinitions.Select(Catalog.UserProfiles.FromDefinition).ToList());
         var (document, report) = Catalog.CatalogLinks.Link(ModelBridge.FromModel(model));
         LastCatalogLinks = report;
         return document;
+    }
+
+    // Perfil cadastrado no documento por uma proposta do assistente: entra nos do arquivo, para a tela, o desenho e a
+    // verificação acharem as cotas como as de um perfil que veio no arquivo.
+    private void RegisterDocumentProfiles()
+    {
+        var known = Profiles.FromFile;
+        var added = Document.ProfileDefinitions.Where(p => known.All(k => k.Designation != p.Designation)).ToList();
+        if (added.Count > 0)
+            Profiles.SetFromFile([.. known, .. added.Select(Catalog.UserProfiles.FromDefinition)]);
     }
 
     private string Write(ModelDocument document) => ModelFile.ToJson(ModelBridge.ToModel(Catalog.UserProfiles.WithDefinitions(document, Profiles)));
@@ -94,7 +134,19 @@ public sealed class DocumentSession
             throw new InvalidDataException($"O projeto não foi salvo porque o arquivo não abriria de volta: {e.Message} O arquivo anterior ficou como estava.", e);
         }
 
+        LastBackup = null;
+        if (_older is var (oldPath, format) && string.Equals(Path.GetFullPath(target), oldPath, StringComparison.Ordinal) && File.Exists(oldPath))
+        {
+            var backup = BackupPath(oldPath, format);
+            if (!File.Exists(backup))
+            {
+                File.Copy(oldPath, backup);
+                LastBackup = backup;
+            }
+        }
+
         WriteSafely(target, json);
+        _older = null;
 
         FilePath = target;
         _savedVersion = History.Version;
@@ -134,6 +186,8 @@ public sealed class DocumentSession
 
     private void Load(ModelDocument document, string? path)
     {
+        Replacing?.Invoke(this, EventArgs.Empty);
+        _older = null;
         FilePath = path;
         History.Reset(document);
         _savedVersion = History.Version;
