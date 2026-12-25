@@ -10,6 +10,7 @@
   "memorial.example.hint": "Number of the member explained in the analysis; empty uses the most utilized one.",
   "memorial.generate": "Generate and open",
   "memorial.noResults": "Run the analysis before generating the report.",
+  "memorial.changed": "The model changed while the report was being built; nothing was saved. Generate it again.",
   "memorial.running": "Checking the members and building the document…",
   "memorial.saved": "Report saved to {0} ({1} member(s)).",
   "memorial.fileName.Summary": "report-summary",

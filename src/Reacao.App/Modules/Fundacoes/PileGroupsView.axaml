@@ -1,0 +1,95 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:m="using:Reacao.App.Modules.Fundacoes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Modules.Fundacoes.PileGroupsView"
+             x:DataType="m:PileGroupsViewModel">
+  <ScrollViewer>
+    <StackPanel Spacing="8" Margin="4,12,12,8">
+      <TextBlock Text="{l:Tr piles.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <ComboBox ItemsSource="{Binding Groups}" SelectedItem="{Binding Group}" MinWidth="200" PlaceholderText="{l:Tr piles.none}" />
+        <Button Content="{l:Tr piles.new}" Command="{Binding NewCommand}" />
+        <Button Content="{l:Tr piles.fromSelection}" Command="{Binding FromSelectionCommand}" />
+      </StackPanel>
+      <Grid ColumnDefinitions="Auto,90,20,Auto,90" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="6" HorizontalAlignment="Left">
+          <TextBlock Grid.Row="0" Grid.Column="0" Text="{l:Tr piles.nodes}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="4" Text="{Binding Nodes}" />
+          <TextBlock Grid.Row="1" Grid.Column="0" Text="{l:Tr piles.diameter}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Diameter}" />
+          <TextBlock Grid.Row="2" Grid.Column="0" Text="{l:Tr piles.radius}" VerticalAlignment="Center" ToolTip.Tip="{l:Tr piles.radius.hint}" />
+          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Radius}" />
+          <TextBlock Grid.Row="3" Grid.Column="0" Text="{l:Tr piles.interaction}" VerticalAlignment="Center" ToolTip.Tip="{l:Tr piles.interaction.hint}" />
+          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Interaction}" />
+          <TextBlock Grid.Row="1" Grid.Column="3" Text="{l:Tr piles.vertical}" VerticalAlignment="Center" ToolTip.Tip="{l:Tr piles.vertical.hint}" />
+          <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding Vertical}" />
+          <TextBlock Grid.Row="2" Grid.Column="3" Text="{l:Tr piles.horizontal}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="2" Grid.Column="4" Text="{Binding Horizontal}" Watermark="{l:Tr foundations.optional}" />
+          <TextBlock Grid.Row="3" Grid.Column="3" Text="{l:Tr piles.capacity}" VerticalAlignment="Center" ToolTip.Tip="{l:Tr piles.capacity.hint}" />
+          <TextBox Grid.Row="3" Grid.Column="4" Text="{Binding Capacity}" Watermark="{l:Tr foundations.optional}" />
+      </Grid>
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button Content="{l:Tr piles.save}" Command="{Binding SaveCommand}" />
+        <Button Content="{l:Tr piles.delete}" Command="{Binding DeleteCommand}" />
+        <Button Content="{l:Tr piles.check}" Command="{Binding CheckCommand}" Classes="accent" />
+      </StackPanel>
+      <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock Text="{Binding Summary}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" IsVisible="{Binding Summary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <ItemsControl ItemsSource="{Binding Notes}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="x:String">
+            <TextBlock Text="{Binding}" FontSize="12" Classes="text2" TextWrapping="Wrap" Margin="0,2" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <StackPanel IsVisible="{Binding Rows.Count}" Spacing="4" HorizontalAlignment="Left">
+        <Grid ColumnDefinitions="44,52,52,88,88,72,64,70,66">
+          <TextBlock Grid.Column="0" Text="{l:Tr piles.col.node}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+          <TextBlock Grid.Column="1" Text="{l:Tr piles.col.x}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+          <TextBlock Grid.Column="2" Text="{l:Tr piles.col.y}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+          <TextBlock Grid.Column="3" Text="{l:Tr piles.col.max}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+          <TextBlock Grid.Column="4" Text="{l:Tr piles.col.min}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+          <TextBlock Grid.Column="5" Text="{l:Tr piles.col.design}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+          <TextBlock Grid.Column="6" Text="{l:Tr piles.col.settlement}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+          <TextBlock Grid.Column="7" Text="{l:Tr piles.col.utilization}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+          <TextBlock Grid.Column="8" Text="{l:Tr piles.col.punching}" Classes="text2" FontSize="12" HorizontalAlignment="Right" />
+        </Grid>
+        <ItemsControl ItemsSource="{Binding Rows}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="m:PileRowText">
+              <Grid ColumnDefinitions="44,52,52,88,88,72,64,70,66" Margin="0,2" Classes.bad="{Binding !Ok}">
+                <Grid.Styles>
+                  <Style Selector="Grid.bad > TextBlock">
+                    <Setter Property="Foreground" Value="{DynamicResource R.Danger}" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                  </Style>
+                </Grid.Styles>
+                <TextBlock Grid.Column="0" Text="{Binding Node}" FontSize="12.5" HorizontalAlignment="Right" />
+                <TextBlock Grid.Column="1" Text="{Binding X}" FontSize="12.5" HorizontalAlignment="Right" />
+                <TextBlock Grid.Column="2" Text="{Binding Y}" FontSize="12.5" HorizontalAlignment="Right" />
+                <TextBlock Grid.Column="3" Text="{Binding Max}" FontSize="12.5" HorizontalAlignment="Right" />
+                <TextBlock Grid.Column="4" Text="{Binding Min}" FontSize="12.5" HorizontalAlignment="Right" />
+                <TextBlock Grid.Column="5" Text="{Binding Design}" FontSize="12.5" HorizontalAlignment="Right" />
+                <TextBlock Grid.Column="6" Text="{Binding Settlement}" FontSize="12.5" HorizontalAlignment="Right" />
+                <TextBlock Grid.Column="7" Text="{Binding Utilization}" FontSize="12.5" HorizontalAlignment="Right" />
+                <TextBlock Grid.Column="8" Text="{Binding Punching}" FontSize="12.5" HorizontalAlignment="Right" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+      <ListBox ItemsSource="{Binding Checks}" SelectedItem="{Binding SelectedCheck}" IsVisible="{Binding Checks.Count}">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="m:FootingCheckRow">
+            <Grid ColumnDefinitions="*,180,70">
+              <TextBlock Text="{Binding Item}" FontSize="12.5" />
+              <TextBlock Grid.Column="1" Text="{Binding Combination}" FontSize="12.5" Classes="text2" />
+              <TextBlock Grid.Column="2" Text="{Binding Utilization}" FontSize="12.5" HorizontalAlignment="Right" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <SelectableTextBlock Text="{Binding SelectedCheck.Trail}" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

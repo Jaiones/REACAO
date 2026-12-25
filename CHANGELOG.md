@@ -21,6 +21,8 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Critérios de projeto por tipo de barra (formato 14) para aço, concreto e madeira; barra dividida no cálculo verificada inteira; peças de barras alinhadas verificadas pelo comprimento da peça (formato 29).
 - Exemplo completo com os perfis redimensionados, já com o vento de sucção no telhado: as 63 barras de aço atendem.
 - Janela de Fundações: reações sempre do nó escolhido, campos preservados ao editar o modelo e tabela rápida com centenas de combinações.
+- Estacas em grupo na janela de Fundações: criar o grupo pelos nós selecionados, com reação, recalque, carga admissível e punção de cada estaca na tela e no memorial, e aviso depois do cálculo quando o grupo deixa de atender.
+- Punção do pilar que nasce no radier: a força do pilar entra na conta, descontadas as estacas dentro do contorno (antes a tela de lajes tomava força zero e a verificação saía atendida, contra a segurança). Confira de novo os radiers.
 - Sapata com arrancamento e momento: pressão no solo com solução fechada, peso da sapata nas bielas e barras sugeridas mais econômicas; gravar a fundação não esconde os resultados.
 - Sapata isolada ganha a verificação de tombamento no ELU, com aproveitamento finito, inclusive com o pilar tracionado (antes a sapata que tombava saía como biela infinita, e com o pilar tracionado o tombamento não era visto no ELU). Confira de novo as sapatas de galpões leves.
 - Verificação de terças de chapa dobrada em segundos (galpão treliçado: de mais de 4 minutos para 3 s) e lançamento de panos dez vezes mais rápido.
@@ -44,6 +46,9 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Corrigido: na laje protendida, o cabo na divisa entre a faixa de pilar e a central conta metade em cada uma; faixas simétricas agora saem iguais.
 - Mais rápido: análise modal de galpões com muitas peças iguais (330 s para 5 s num galpão de 3 naves) e P-Delta de prédios com laje (cerca de 30 % menos tempo), sem mudar os números.
 - Galpões com ponte rolante e tirantes calculam mais rápido (1.315 casos e combinações: linear de 28 para 17 s, P-Delta de 88 para 52 s) e com cerca de 40% menos memória, sem mudar os números; os avisos do modelo aparecem uma vez só no painel, e não de novo em cada combinação (de 13 mil para 2,6 mil mensagens).
+- Gerar as ligações, verificar pilares de concreto e montar o memorial ficaram mais rápidos, com os mesmos resultados: ligações do prédio de aço de 5 pavimentos de 100 para 16 s, memorial do prédio de concreto de 8 pavimentos de 23 para 8 s.
+- Abrir outro projeto solta da memória o cálculo do anterior (antes ficava guardado, às vezes com mais de 1 GB), fecha as telas com os números dele e não deixa comparar cálculos de projetos diferentes.
+- Corrigido: abrir outro projeto, fechar a tela ou editar o modelo no meio do cálculo, da verificação, do memorial, do vento dinâmico ou dos elementos finitos da ligação deixava números antigos na tela (cores do projeto anterior no 3D, verificações de dois cálculos misturadas, memorial do modelo antigo gravado sem aviso).
 - Verificação e troca de perfis de chapa dobrada mais rápidas: a curva de flambagem de cada perfil sai três vezes mais rápido e é calculada uma vez só (85 perfis Ue de 23 para 9 s), com os mesmos resultados.
 - Memorial conta as cargas de lajes, paredes e panos em cada caso e no resumo do modelo.
 - Estabilidade global: γz, α e B2 (NBR 8800:2024) com tela própria e imperfeição gravada no projeto (formato 16); em galpão sem diafragma, γz e B2 por pórtico.

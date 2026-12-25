@@ -57,9 +57,15 @@ public sealed partial class ConnectionChecksViewModel : Document
             SelectNode?.Invoke(value.Node);
     }
 
+    private int _run;
+
+    /// <summary>Tela fechada: a verificação em andamento não preenche nem pinta mais nada.</summary>
+    public void Abandon() => _run++;
+
     /// <summary>Verifica as ligações do modelo calculado em segundo plano.</summary>
     public async Task RunAsync(ResultSet set)
     {
+        var run = ++_run; // só a última verificação preenche a tela
         Rows.Clear();
         NodeColors = null;
         if (set.Model is not { } model)
@@ -82,6 +88,8 @@ public sealed partial class ConnectionChecksViewModel : Document
         try
         {
             var results = await Task.Run(() => ConnectionChecks.Run(model, forces));
+            if (run != _run)
+                return;
             var lines = results.Select(Line).OrderByDescending(r => r.Utilization ?? -1).ToList();
             // Nó com mais de uma ligação fica com a pior (a lista já vem da pior para a melhor).
             NodeColors = lines.GroupBy(r => r.Node).ToDictionary(g => g.Key, g => g.First().Utilization is { } u
@@ -93,7 +101,8 @@ public sealed partial class ConnectionChecksViewModel : Document
         }
         finally
         {
-            IsBusy = false;
+            if (run == _run)
+                IsBusy = false;
         }
     }
 

@@ -172,8 +172,14 @@ public sealed record PanelOp(IReadOnlyList<double[]> Contorno, double[]? Vao = n
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
         var (outline, span, c) = Check(d);
-        return [new ProposalChange("pano de carga novo", "—", $"{outline.Count} cantos {string.Join(" ", outline.Select(P))}; " +
+        List<ProposalChange> changes = [new ProposalChange("pano de carga novo", "—", $"{outline.Count} cantos {string.Join(" ", outline.Select(P))}; " +
             (span is { } v ? $"numa direção {P(v)}" : "duas direções") + (c is null ? "" : $"; caso {c.Name}: {F(Valor)} kN/m² em Z"))];
+        // Canto digitado na altura do pilar, e não na da terça: as terças ficam fora do plano e a carga vai toda para uma só.
+        var off = Reacao.Core.Preprocessing.PanelLoadDistribution.OffPlane(ModelBridge.ToModel(d),
+            new LoadPanel(0, [.. outline.Select(p => new Vector3(p.X, p.Y, p.Z))]));
+        if (off.Count > 0)
+            changes.Add(new ProposalChange("aviso", "—", $"{off.Count} barra(s) dentro do contorno ficam fora do plano do pano (até {off.Max(o => o.Offset) * 1000:0} mm) e não recebem carga: confira a altura dos cantos (barras {string.Join(", ", off.Take(8).Select(o => o.Member.Id))})"));
+        return changes;
     }
 
     internal override EditCommand ToEdit(ModelDocument d)

@@ -49,7 +49,29 @@ public class PiledRaftTests
         Assert.Equal(603.9 / (6.155 * 1.375), c.TauSdC1, 0);
         Assert.True(c.Ok);
 
+        // O contorno medido na malha dá o mesmo arco, e o resto da força (vizinhas menos pilares) só entra em C'.
+        Assert.Equal(PiledRaft.ArcInside(3.9, 3.9, r3, raft), PiledRaft.ArcInside(3.9, 3.9, r3, (x, y) => Math.Abs(x) <= 4.5 && Math.Abs(y) <= 4.5), 2);
+        var group = PiledRaft.Pile(corner, 1.375, 1.375, 0.0018, 0.0018, C30, 6.155, 100);
+        Assert.Equal(c.TauSdC, group.TauSdC, 9);
+        Assert.Equal(703.9 / (6.155 * 1.375), group.TauSdC1, 6);
+        Assert.Equal(0, PiledRaft.Pile(corner, 1.375, 1.375, 0.0018, 0.0018, C30, 6.155, -700).TauSdC1);
+
         Assert.Equal(0.8, PiledRaft.PileUtilization(pile), 9);
         Assert.True(double.IsPositiveInfinity(PiledRaft.PileUtilization(pile with { Service = -50 })));
+    }
+
+    [Fact]
+    public void Raft_steel_is_governed_by_the_minimum_in_a_thick_raft()
+    {
+        // Radier de 1,50 m, C30, Md = 290,6 kN·m/m em X (d = 1,438 m): flexão pede As ≈ 290,6/(434 783·0,99·1,438) ≈ 4,7
+        // cm²/m; a mínima de 17.3.5.2.1 é 0,15 %·1,50 = 22,5 cm²/m (o momento mínimo 0,8·W0·1,3·fct,m dá menos) e governa.
+        var s = PiledRaft.Reinforcement(290.6, 0, 0, 1.50, 1.438, 1.418, C30);
+        Assert.Equal(22.5, s.BottomX * 1e4, 6);
+        Assert.Equal(22.5, s.TopY * 1e4, 6);
+        Assert.InRange(WoodArmer.SteelPerMeter(290.6, 1.50, 1.438, C30) * 1e4, 4.5, 5.0);
+
+        // Laje fina com momento grande: a flexão governa e mxy soma |mxy| nas duas direções (Wood e Armer).
+        var thin = PiledRaft.Reinforcement(100, 0, 20, 0.30, 0.25, 0.24, C30);
+        Assert.Equal(WoodArmer.SteelPerMeter(120, 0.30, 0.25, C30), thin.BottomX, 12);
     }
 }

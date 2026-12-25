@@ -37,11 +37,10 @@ public sealed class InvalidInputTests
         """{"tipo":"gerar_galpao","vao":15,"naves":0,"modulos":[6],"alturaPilar":7,"alturaCumeeira":8,"tercas":3,"secaoPilar":"W 360 x 44,6","secaoViga":"W 310 x 32,7","secaoTerca":"W 150 x 13,0","secaoContraventamento":"Redondo 15,88","material":"MR250","apoio":"engaste"}""",
         """{"tipo":"gerar_galpao","vao":15,"modulos":[6],"alturaPilar":7,"alturaCumeeira":8,"tercas":-1,"secaoPilar":"W 360 x 44,6","secaoViga":"W 310 x 32,7","secaoTerca":"W 150 x 13,0","secaoContraventamento":"Redondo 15,88","material":"MR250","apoio":"engaste"}""",
         """{"tipo":"gerar_trelica","vao":0,"paineis":4,"altura":1,"secaoBanzo":"W 150 x 13,0","secaoDiagonal":"W 150 x 13,0","material":"MR250"}""",
+        // o pórtico não tem panos: Cpi vazio e direção de 45° são conferidos sobre o galpão em WindProposalTests
         """{"tipo":"gerar_vento","v0":-30,"cpi":[0.2]}""",
         """{"tipo":"gerar_vento","v0":300,"cpi":[0.2]}""",
-        """{"tipo":"gerar_vento","v0":30,"cpi":[]}""",
         """{"tipo":"gerar_vento","v0":30,"cpi":[0.2],"categoria":"IX"}""",
-        """{"tipo":"gerar_vento","v0":30,"cpi":[0.2],"direcoes":[45]}""",
         """{"tipo":"alterar_barras","barras":[999]}""",
         """{"tipo":"definir_imperfeicao","direcao":"+Z","razao":333}""",
         """{"tipo":"definir_imperfeicao","direcao":"+X","razao":-1}""",

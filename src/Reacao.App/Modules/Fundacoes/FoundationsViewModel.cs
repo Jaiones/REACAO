@@ -97,7 +97,11 @@ public sealed partial class FoundationsViewModel : ObservableObject
             new(l["foundations.kind.edge"], FoundationKind.EdgeFooting), new(l["foundations.kind.combined"], FoundationKind.CombinedFooting),
         ];
         _kind = Kinds[0];
+        PileGroups = new PileGroupsViewModel(l, _results, run);
     }
+
+    /// <summary>Aba das estacas em grupo sob um radier (formato 44).</summary>
+    public PileGroupsViewModel PileGroups { get; }
 
     public IReadOnlyList<Choice<FoundationKind>> Kinds { get; }
 
@@ -245,7 +249,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
     private int? _selectedNode;
 
     // De onde vieram as reações da aba Cargas; nulo quando as linhas são só digitadas.
-    private (string Node, ResultSet Results)? _loadsFrom;
+    private (string Node, WeakReference<ResultSet> Results)? _loadsFrom;
 
     partial void OnSelectedSavedChanged(Choice<Foundation>? value)
     {
@@ -284,6 +288,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
     public void Refresh(ModelDocument d, SelectionSet selection)
     {
         _document = d;
+        PileGroups.Refresh(d, selection);
         var saved = d.Foundations.OrderBy(f => f.Id).ToList();
         if (!saved.SequenceEqual(Saved.Select(s => s.Value)))
         {
@@ -316,6 +321,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         if (Node != text)
             Bars.Clear();
         Node = text;
+        AutoLoads();
     }
 
     private string KindName(FoundationKind k) => Kinds.First(c => c.Value == k).Label;
@@ -357,6 +363,17 @@ public sealed partial class FoundationsViewModel : ObservableObject
             Span = Num(Math.Sqrt(Math.Pow(n2.X - n1.X, 2) + Math.Pow(n2.Y - n1.Y, 2)));
         if (f.Kind == FoundationKind.EdgeFooting)
             Gap = Num(Math.Max(0, f.A / 2 - first.Ap / 2 - Math.Sqrt(f.OffsetX * f.OffsetX + f.OffsetY * f.OffsetY)));
+        AutoLoads();
+    }
+
+    /// <summary>
+    /// Com cálculo feito e sem esforços na tela, o nó escolhido já traz as reações (antes era preciso apertar "Do modelo"
+    /// a cada sapata, e Verificar pedia as reações).
+    /// </summary>
+    private void AutoLoads()
+    {
+        if (Loads.Count == 0 && _results().Model is { } m && int.TryParse(Node.Trim(), out var node) && m.Supports.Any(x => x.Node.Id == node))
+            FromModel();
     }
 
     /// <summary>Grava a fundação dos campos no documento (troca a escolhida, ou cria uma nova), com desfazer.</summary>
@@ -534,7 +551,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
 
         Loads.Clear();
         ClearChecks();
-        _loadsFrom = (Node.Trim(), set);
+        _loadsFrom = (Node.Trim(), new(set));
         foreach (var c in forces.Combinations)
         {
             if (set.States.FirstOrDefault(s => s.Name == c.Name)?.State is not { } state)
@@ -589,7 +606,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
             loads.Add(new FoundationLoad(row.Name, row.Ultimate, n, ma, mb, ha, hb));
         }
 
-        if (_loadsFrom is { } from && !ReferenceEquals(from.Results, _results()))
+        if (_loadsFrom is { } from && !(from.Results.TryGetTarget(out var used) && ReferenceEquals(used, _results())))
             Notes.Add(_l["foundations.note.oldResults"]);
 
         // Divisa e associada: o pré-dimensionamento vem antes e já preenche a largura b que vai ao registro.

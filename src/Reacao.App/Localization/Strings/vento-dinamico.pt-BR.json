@@ -15,6 +15,7 @@
   "dynwind.compute": "Calcular",
   "dynwind.save": "Gravar como caso de carga",
   "dynwind.error.data": "Confira os dados: V0, S1, S3 e Ca positivos, um tipo de edificação e a largura positiva, se informada.",
+  "dynwind.error.changed": "O modelo mudou depois deste cálculo. Calcule de novo.",
   "dynwind.error.compute": "Calcule antes de gravar o caso.",
   "dynwind.summary": "Modo {0}: f1 = {1} Hz, {2} da massa na direção do vento; ξ = {3}; q0 = {4} kN/m²; força total {5} kN.",
   "dynwind.saved": "Caso \"{0}\" gravado no modelo.",

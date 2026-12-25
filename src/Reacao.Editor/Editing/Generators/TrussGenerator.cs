@@ -28,10 +28,11 @@ public static partial class GeneratorEdits
     /// Linhas de uma treliça plana (roteiro 5.2c) no plano vertical que passa pela origem, ao longo de X (ou de Y): vão
     /// <paramref name="span"/> em <paramref name="panels"/> painéis iguais (número par), banzo inferior reto e superior
     /// com altura <paramref name="endHeight"/> nos apoios e <paramref name="midHeight"/> no meio. Alturas iguais dão
-    /// banzos paralelos; a do meio maior dá o banzo curvo (parábola); a dos apoios nula dá a treliça triangular, em duas águas retas. Medidas em m.
+    /// banzos paralelos; a do meio maior dá o banzo curvo (parábola), ou em duas águas retas com <paramref name="straightTop"/>;
+    /// a dos apoios nula dá a treliça triangular, em duas águas retas. Medidas em m.
     /// </summary>
     public static IReadOnlyList<TrussLine> TrussLines(Vec3 origin, TrussPattern pattern, double span, int panels, double endHeight,
-        double midHeight, bool alongY = false)
+        double midHeight, bool alongY = false, bool straightTop = false)
     {
         if (!double.IsFinite(span) || span <= DrawEdits.MergeTolerance)
             throw new ArgumentException("O vão da treliça precisa ser um número positivo.");
@@ -48,8 +49,8 @@ public static partial class GeneratorEdits
         {
             var t = (double)i / n;
             // Triangular (apoio nulo): duas águas retas; a parábola seria o funicular das cargas nos nós e zeraria as diagonais.
-            if (endHeight <= DrawEdits.MergeTolerance)
-                return At(span * t, midHeight * (1 - Math.Abs(2 * t - 1)));
+            if (endHeight <= DrawEdits.MergeTolerance || straightTop)
+                return At(span * t, endHeight + (midHeight - endHeight) * (1 - Math.Abs(2 * t - 1)));
             return At(span * t, endHeight + (midHeight - endHeight) * 4 * t * (1 - t));
         }
 
@@ -94,17 +95,32 @@ public static partial class GeneratorEdits
     /// <summary>
     /// Treliça plana: barras de <see cref="TrussLines"/>, todas rotuladas (treliça), com a seção de banzo e a de diagonal e
     /// montante. Apoio fixo (rótula) no primeiro nó da base e rótula móvel ao longo do vão no último: a treliça biapoiada.
-    /// O banzo inferior vira um grupo de flecha com L/250, para a flecha da treliça inteira.
+    /// Sem <paramref name="supports"/> a treliça não ganha apoio e se liga às barras de pórtico em que se apoia (pilares
+    /// que passam pelos nós dela se dividem ali); os banzos ficam contínuos (pórtico), para segurar o giro das terças e
+    /// das barras que chegam neles, e só as diagonais e montantes ficam rotulados. Com <paramref name="rigid"/> todas as
+    /// barras ficam de pórtico (nós soldados, como modelam muitos projetos de treliça de perfil formado a frio). O banzo inferior vira um grupo de flecha com L/250, para a flecha da
+    /// treliça inteira.
     /// </summary>
     public static EditCommand Truss(Vec3 origin, TrussPattern pattern, double span, int panels, double endHeight, double midHeight,
-        bool alongY, Section chord, Section web, Material material)
+        bool alongY, Section chord, Section web, Material material, bool straightTop = false, bool supports = true, bool rigid = false)
     {
-        var lines = TrussLines(origin, pattern, span, panels, endHeight, midHeight, alongY);
+        var lines = TrussLines(origin, pattern, span, panels, endHeight, midHeight, alongY, straightTop);
         return new EditCommand("edit.generateTruss", d =>
         {
             var before = d.Members.Keys.ToHashSet();
+            if (!supports)
+            {
+                // Sobre pilares: os nós da treliça dividem antes as barras de pórtico em que caem, e o trecho do pilar
+                // entre dois nós dela faz o papel do montante (a barra repetida não entra).
+                foreach (var p in lines.SelectMany(l => new[] { l.Start, l.End }))
+                    d = DrawEdits.EnsureNode(d, p).Doc;
+                d = DrawEdits.SplitAtNodes(d, DrawEdits.MergeTolerance).Doc;
+            }
+
             foreach (var l in lines)
-                d = DrawEdits.AddMember(l.Start, l.End, l.Role == MemberRole.Beam ? chord : web, material, MemberKind.Truss, l.Role).Apply(d);
+                foreach (var (a, b) in supports ? [(l.Start, l.End)] : Pieces(d, l.Start, l.End))
+                    d = DrawEdits.AddMember(a, b, l.Role == MemberRole.Beam ? chord : web, material,
+                        rigid || (!supports && l.Role == MemberRole.Beam) ? MemberKind.Frame : MemberKind.Truss, l.Role).Apply(d);
             var (first, last) = TrussSupports(origin, span, alongY);
             // Flecha da treliça inteira: grupo de flecha no banzo inferior, de apoio a apoio, com L/250 (ABNT NBR 8800:2024,
             // Tabela B.1, vigas de cobertura); sem ele cada barra mede a flecha só entre os próprios nós.
@@ -117,9 +133,25 @@ public static partial class GeneratorEdits
                     DeflectionGroups = d.DeflectionGroups.Add(new DeflectionGroup($"Treliça {d.DeflectionGroups.Count + 1}", bottom,
                         new DeflectionLimits { Total = new DeflectionLimit(250) })),
                 };
+            if (!supports)
+                return d;
             d = DrawEdits.SetSupports([DrawEdits.NodeAt(d, first)!.Id], SupportType.Pinned).Apply(d);
             return DrawEdits.SetSupports([DrawEdits.NodeAt(d, last)!.Id], alongY ? SupportType.RollerY : SupportType.RollerX).Apply(d);
         }, lines.Count);
+    }
+
+    // Trechos da linha entre os nós que já existem sobre ela (o nó de um pilar ou de outra treliça no meio de um banzo).
+    private static IEnumerable<(Vec3, Vec3)> Pieces(ModelDocument d, Vec3 a, Vec3 b)
+    {
+        var ab = b - a;
+        var length = ab.Length;
+        var cuts = d.Nodes.Values.Select(n => new Vec3(n.X, n.Y, n.Z))
+            .Select(p => (P: p, T: Vec3.Dot(p - a, ab) / (length * length)))
+            .Where(x => x.T * length > DrawEdits.MergeTolerance && (1 - x.T) * length > DrawEdits.MergeTolerance
+                && (a + ab * x.T - x.P).Length < DrawEdits.MergeTolerance)
+            .OrderBy(x => x.T).Select(x => x.P).ToList();
+        var points = cuts.Prepend(a).Append(b).ToList();
+        return points.Zip(points.Skip(1));
     }
 
     /// <summary>Pontos dos dois apoios da treliça: as pontas do banzo inferior.</summary>

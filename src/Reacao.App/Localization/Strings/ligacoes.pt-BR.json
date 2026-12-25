@@ -194,6 +194,7 @@
   "connections.tab.fem": "Cálculo",
   "connections.fem.hint": "Malha de cascas das chapas e de um trecho de cada barra, parafusos como barras e soldas como elos rígidos, no solver do Reação (análise linear elástica). A conta leva de segundos a dezenas de segundos.",
   "connections.fem.stiffnessButton": "Rigidez à rotação",
+  "connections.fem.changed": "A ligação ou o modelo mudou durante a conta. Rode de novo.",
   "connections.fem.running": "Calculando a malha…",
   "connections.fem.stiffness": "Ligação {0}: S_j,ini = {1} kN·m/rad, {2} pela NBR 8800 (6.1.2), com o vão da viga no modelo.",
   "connections.fem.rigidity.Pinned": "rotulada",
@@ -336,5 +337,8 @@
   "connections.mismatch.title": "Confira as pontas das barras: estas ligações não batem com o modelo de cálculo.",
   "connections.mismatch.PinnedOnContinuousEnd": "{0} ligação(ões) articulada(s) em ponta contínua (nós {1}): libere o momento na ponta da barra ou gere rígida.",
   "connections.mismatch.RigidOnReleasedEnd": "{0} ligação(ões) rígida(s) em ponta liberada (nós {1}): tire a liberação ou gere articulada.",
-  "connections.mismatch.ContinuousWithoutConnection": "{0} ponta(s) contínua(s) sem ligação (nós {1}): o cálculo conta com um engaste que nenhuma ligação faz."
+  "connections.mismatch.ContinuousWithoutConnection": "{0} ponta(s) contínua(s) sem ligação (nós {1}): o cálculo conta com um engaste que nenhuma ligação faz.",
+  "connections.alike": "Aplicar também às {0} ligações iguais",
+  "connections.alike.done": "A mudança entrou também em {0} ligações iguais. Ctrl+Z desfaz todas.",
+  "edit.connectionAlike": "editar {0} ligações iguais"
 }

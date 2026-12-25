@@ -1,4 +1,5 @@
 using Reacao.Codes.Nbr;
+using Reacao.Core.Model;
 
 namespace Reacao.Codes.Wind;
 
@@ -151,6 +152,70 @@ public sealed class BridgeWind
     public bool VortexCheckPasses(double frequency, double criticalSpeed, double v0, double s1, double s3, TerrainCategory category, double z) =>
         frequency >= _d.VelocidadeCritica.FrequenciaDispensaVortices
         || criticalSpeed > RequiredCriticalSpeed(BridgeInstability.VortexShedding, v0, s1, s3, category, z);
+
+    /// <summary>
+    /// Casos de vento no tabuleiro a partir das forças por metro (11.3): quatro casos, vento para um lado e para o outro da
+    /// ponte, cada um com a sustentação para cima e para baixo. Barras que recebem: as selecionadas que seguem o eixo do
+    /// tabuleiro (direção média horizontal das barras; as transversais ficam de fora, com aviso). Com várias longarinas
+    /// paralelas, Fx, Fz e Fy se dividem igualmente entre elas e a torção vira um binário de forças verticais
+    /// proporcionais à distância de cada longarina ao centro; com uma só, a torção entra como momento distribuído no eixo
+    /// dela. A torção tem o valor de 11.3.3 (maior |Fz| com braço B/4) e o sentido da sustentação do caso aplicada a
+    /// barlavento. Fy vai no sentido do eixo, junto com Fx.
+    /// </summary>
+    public static IReadOnlyList<MemberWindCase> DeckCases(string prefix, IEnumerable<Member> members, BridgeDeckLoads loads)
+    {
+        ArgumentNullException.ThrowIfNull(loads);
+        var list = members?.ToList() ?? throw new ArgumentNullException(nameof(members));
+        var dirs = list.Select(m => m.EndPoint - m.StartPoint).Select(d => new Vector3(d.X, d.Y, 0)).Where(d => d.Length > 1e-6).ToList();
+        if (dirs.Count == 0) throw new ArgumentException("Selecione as barras do tabuleiro (longarinas ao longo do eixo).", nameof(members));
+        // eixo pela barra mais longa em planta, somada às quase paralelas a ela (transversinas ficam de fora)
+        var first = dirs.OrderByDescending(d => d.Length).First();
+        var sum = dirs.Where(d => Math.Abs(Vector3.Dot(d, first)) > 0.9 * d.Length * first.Length)
+            .Aggregate(new Vector3(0, 0, 0), (a, d) => a + (Vector3.Dot(d, first) >= 0 ? d : d * -1));
+        var axis = sum * (1 / sum.Length);
+        var across = new Vector3(-axis.Y, axis.X, 0); // ẑ × eixo
+        var along = list.Where(m =>
+        {
+            var d = m.EndPoint - m.StartPoint;
+            return d.Length > 1e-6 && Math.Abs(Vector3.Dot(d * (1 / d.Length), axis)) > 0.9;
+        }).ToList();
+        var warnings = new List<string>();
+        if (along.Count < list.Count)
+            warnings.Add($"{list.Count - along.Count} barra(s) fora do eixo do tabuleiro sem vento de ponte.");
+        if (along.Count == 0) throw new ArgumentException("Nenhuma barra selecionada segue o eixo do tabuleiro.", nameof(members));
+        double T(Member m) => Vector3.Dot((m.StartPoint + m.EndPoint) * 0.5, across);
+        var lines = along.GroupBy(m => Math.Round(T(m) / 0.05)).Select(g => g.Average(T)).ToList();
+        var n = lines.Count;
+        var center = lines.Average();
+        var sumE2 = lines.Sum(t => (t - center) * (t - center));
+        var cases = new List<MemberWindCase>();
+        foreach (var side in new[] { 1, -1 })
+            foreach (var (lift, label) in new[] { (loads.FzUp, "sustentação para cima"), (loads.FzDown, "sustentação para baixo") })
+            {
+                var name = $"{prefix} {(side > 0 ? "+" : "−")}transversal, {label}";
+                var lc = new LoadCase(name) { Nature = LoadNature.Wind };
+                var torque = -side * Math.Sign(lift) * loads.Torsion; // em torno do eixo; sustentação a barlavento (r = −lado·B/4)
+                var horizontal = across * (side * loads.Fx / n) + axis * (loads.Fy / n);
+                foreach (var m in along)
+                {
+                    var fz = lift / n + (n > 1 && sumE2 > 1e-9 ? torque * (T(m) - center) / sumE2 : 0);
+                    if (Math.Abs(horizontal.X) > 1e-9) lc.Add(new MemberUniformLoad(m, LoadDirection.GlobalX, horizontal.X));
+                    if (Math.Abs(horizontal.Y) > 1e-9) lc.Add(new MemberUniformLoad(m, LoadDirection.GlobalY, horizontal.Y));
+                    if (Math.Abs(fz) > 1e-9) lc.Add(new MemberUniformLoad(m, LoadDirection.GlobalZ, fz));
+                    if (n == 1 && Math.Abs(torque) > 1e-9)
+                    {
+                        var r = m.LocalAxes();
+                        var sign = Math.Sign(r[0, 0] * axis.X + r[0, 1] * axis.Y);
+                        lc.Add(new MemberDistributedMoment(m, LoadDirection.LocalX, sign * torque, sign * torque));
+                    }
+                }
+
+                cases.Add(new MemberWindCase(lc, 0, warnings));
+            }
+
+        if (n > 1 && sumE2 <= 1e-9) warnings.Add("Longarinas sem afastamento transversal: torção não aplicada.");
+        return cases;
+    }
 
     private static double Positive(double v) => v > 0 ? v : throw new ArgumentOutOfRangeException(nameof(v), "Dimensão deve ser positiva.");
 }

@@ -244,6 +244,8 @@
             <TextBlock Grid.Row="4" Grid.Column="2" Text="{l:Tr gen.crane.trolley}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
             <TextBox Grid.Row="5" Grid.Column="2" Classes="field inspector" Text="{Binding CraneTrolleyText}" FontSize="12" />
           </Grid>
+          <TextBlock Text="{l:Tr gen.crane.step}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+          <TextBox Classes="field inspector" Text="{Binding CraneStepText}" FontSize="12" />
           <TextBlock Text="{l:Tr gen.crane.total}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" IsVisible="{Binding CraneIsCab}" />
           <TextBox Classes="field inspector" Text="{Binding CraneTotalText}" FontSize="12" IsVisible="{Binding CraneIsCab}" />
           <TextBlock Text="{l:Tr gen.crane.beam}" Classes="mute" FontSize="11.5" />
