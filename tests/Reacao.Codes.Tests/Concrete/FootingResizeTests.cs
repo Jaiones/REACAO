@@ -21,12 +21,13 @@ public class FootingResizeTests
             Bars = [new("a", 0.0125, 11, 0.19), new("b", 0.0125, 11, 0.19)],
         };
         var r = FoundationDesigner.Resize(f, _ => Loads, _ => (0, 0));
-        Assert.True(r.Ok);
         Assert.Equal((2.10, 2.10, 0.6), (r.After.A, r.After.B, r.After.H));
+        // A malha gravada (11 φ12,5 = 13,5 cm²) não cobre o tirante 1680·1,7/(8·0,54)/fyd = 15,2 cm²: a sapata não cresce
+        // por isso; as barras passam a ⌈11·15,2/13,5⌉ = 13 φ12,5, espaçadas (2,10 − 0,10)/12 = 16 cm.
+        Assert.True(r.Ok);
+        Assert.All(r.After.Bars!, b => Assert.Equal((13, (double?)0.16), (b.Count, b.Spacing)));
         Assert.Equal(1266.15 / 4.41 / 300, r.Check.Checks.Single(k => k.Id == "SOLO").Utilization, 9);
         Assert.Equal((2, 2), (r.Before.A, r.Before.B));
-        // φ12,5 c/19 em 2,10 − 2·0,05: floor(2,0/0,19) + 1 = 11 barras.
-        Assert.All(r.After.Bars!, b => Assert.Equal(11, b.Count));
 
         var same = FoundationDesigner.Resize(r.After, _ => Loads, _ => (0, 0));
         Assert.False(same.Changed);

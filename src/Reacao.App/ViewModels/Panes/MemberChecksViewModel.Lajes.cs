@@ -152,6 +152,8 @@ public sealed partial class MemberChecksViewModel
 
         foreach (var s in slabs.Where(s => !s.Ok))
             Add(s.Plate, s.Name, "Error", "LAJE_FLEXAO", s.Error!);
+        foreach (var s in slabs.Where(s => s.Ok && !s.MeshOk))
+            Add(s.Plate, s.Name, "Fails", "LAJE_MALHA", _l.Format("slab.status.mesh", s.MeshUtilization.ToString("0.00", c)));
         foreach (var r in ribbed.Where(r => !r.Ok))
         {
             Add(r.Plate, r.Name, r.Error is null ? "Fails" : "Error", "LAJE_NERVURA",
@@ -218,7 +220,7 @@ public sealed partial class MemberChecksViewModel
         {
             SlabRows.Add(s.Ok
                 ? new SlabRow(names[s.Plate], N(s.Thickness * 100, "0.#"), Pair(s.MdBottomX, s.MdBottomY, v => N(v)), Pair(-s.MdTopX, -s.MdTopY, v => N(v)),
-                    Pair(s.AsBottomX, s.AsBottomY, Cm), Pair(s.AsTopX, s.AsTopY, Cm), Pair(s.AsMinBottom, s.AsMinTop, Cm), _l["checks.status.Ok"])
+                    Pair(s.AsBottomX, s.AsBottomY, Cm), Pair(s.AsTopX, s.AsTopY, Cm), Pair(s.AsMinBottom, s.AsMinTop, Cm), _l[s.MeshOk ? "checks.status.Ok" : "checks.status.Fails"])
                 : new SlabRow(names[s.Plate], N(s.Thickness * 100, "0.#"), "", "", "", "", "", s.Error!));
         }
 
