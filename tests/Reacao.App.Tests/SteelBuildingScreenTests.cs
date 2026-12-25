@@ -84,7 +84,8 @@ public sealed class SteelBuildingScreenTests : IDisposable
         g.CraneHeightText = "4.5";
         g.CraneStepText = "0";
         Assert.False(g.CanGenerate);
-        g.CraneStepText = "3";
+        g.CraneStepText = "";
+        Assert.True(g.CanGenerate);
         Assert.False(g.CraneIsCab);
         Assert.True(g.Generate());
 
@@ -95,7 +96,7 @@ public sealed class SteelBuildingScreenTests : IDisposable
             annexes.CraneTransverseForce(op, 100, 15).Force, annexes.CraneLongitudinalForce(2 * 60));
         var expected = GeneratorEdits.Shed(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, g.ColumnSection!, g.BeamSection!, g.PurlinSection!,
             g.BraceSection!, g.Material!, (SupportType)g.Support.Value, g.ShedPanels, simplySupportedPurlins: true, steelSheeting: true,
-            crane: new GeneratorEdits.ShedCrane(4.5, g.CraneSection!, wheels, Step: 3)).Apply(Reacao.Editor.Document.ModelDocument.Empty());
+            crane: new GeneratorEdits.ShedCrane(4.5, g.CraneSection!, wheels)).Apply(Reacao.Editor.Document.ModelDocument.Empty());
         var d = _s.Vm.Session.Document;
         Assert.Equal(expected.Members.Count, d.Members.Count);
         // O arquivo novo já traz casos próprios: compara só o grupo da ponte, caso a caso.

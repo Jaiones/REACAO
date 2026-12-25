@@ -135,7 +135,7 @@
   "gen.crane.minWheel": "Minimum wheel load (kN)",
   "gen.crane.lifted": "Lifted load (kN)",
   "gen.crane.trolley": "Trolley and hoist weight (kN)",
-  "gen.crane.step": "Step between wheel train positions (m)",
+  "gen.crane.step": "Step between wheel train positions (m; empty = critical positions)",
   "gen.crane.total": "Total crane weight (kN, optional)",
   "gen.crane.beam": "Runway beam section",
   "gen.crane.invalid": "Check the crane data: positive sizes and loads, minimum load up to the maximum and rail below the eave."
