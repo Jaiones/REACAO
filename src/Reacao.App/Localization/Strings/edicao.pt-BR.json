@@ -576,5 +576,13 @@
   "composite.data.WeldLeg": "Solda: perna do filete",
   "composite.data.SwapLegs": "Encostar a outra aba",
   "picker.second": "Segundo perfil",
-  "picker.second.same": "o mesmo perfil"
+  "picker.second.same": "o mesmo perfil",
+  "delete.done": "{0} elemento(s) apagado(s). Ctrl+Z desfaz.",
+  "delete.doneWith": "{0} elemento(s) apagado(s), e junto: {1}. Ctrl+Z desfaz.",
+  "delete.with.connections": "{0} ligação(ões)",
+  "delete.with.foundations": "{0} fundação(ões)",
+  "delete.with.loads": "{0} carga(s)",
+  "delete.with.reinforcements": "{0} armadura(s)",
+  "delete.with.groups": "{0} lugar(es) em grupos e peças",
+  "tool.mirror.noConnections": "{0} ligação(ões) não foram espelhadas (as chapas têm lado): gere as ligações das cópias."
 }

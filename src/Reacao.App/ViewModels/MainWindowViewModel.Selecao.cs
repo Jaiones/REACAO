@@ -57,8 +57,20 @@ public sealed partial class MainWindowViewModel
     {
         if (Interaction.Selection.IsEmpty)
             return;
+        var before = Session.Document;
+        var count = Interaction.Selection.Count;
         Session.History.Execute(ModelEdits.DeleteSelection(Interaction.Selection));
         Interaction.Selection = SelectionSet.Empty;
+        // O que foi junto (ligação, sapata, carga, armadura, lugar em grupo) não some calado.
+        var (connections, foundations, loads, bars, groups) = DrawEdits.Dropped(before, Session.Document);
+        var parts = new List<string>();
+        if (connections > 0) parts.Add(_l.Format("delete.with.connections", connections));
+        if (foundations > 0) parts.Add(_l.Format("delete.with.foundations", foundations));
+        if (loads > 0) parts.Add(_l.Format("delete.with.loads", loads));
+        if (bars > 0) parts.Add(_l.Format("delete.with.reinforcements", bars));
+        if (groups > 0) parts.Add(_l.Format("delete.with.groups", groups));
+        if (!ReferenceEquals(before, Session.Document))
+            Message = parts.Count == 0 ? _l.Format("delete.done", count) : _l.Format("delete.doneWith", count, string.Join(", ", parts));
     }
 
     /// <summary>Executor das ferramentas de desenho e edição (pontos e cliques das vistas).</summary>
