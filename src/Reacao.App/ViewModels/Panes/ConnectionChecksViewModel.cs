@@ -107,6 +107,7 @@ public sealed partial class ConnectionChecksViewModel : Document
         double? u = verdicts.Count == 0 ? null : Math.Round(verdicts.Max(v => v.Utilization), 3);
         var ok = verdicts.All(v => v.Ok);
         return new(c.Id, kind, c.Node, r.Combination ?? "", r.Shear > 0 ? r.Shear.ToString("0.0", _l.Culture) : "", u,
-            _l[u is null ? "checks.status.NotChecked" : ok ? "checks.status.Ok" : "checks.status.Fails"], r.Trail.ToText());
+            _l[u is null ? "checks.status.NotChecked" : !ok ? "checks.status.Fails"
+                : r.Trail.All().Any(s => s.Id.EndsWith(".aviso", StringComparison.Ordinal)) ? "checks.status.OkWarning" : "checks.status.Ok"], r.Trail.ToText());
     }
 }

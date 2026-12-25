@@ -25,6 +25,9 @@ public static class RhsJointDesign
     private static readonly NormReference K = new("EN 1993-1-8", "2005", "7.5.2.1", "Tabela 7.10");
     private static readonly NormReference T = new("EN 1993-1-8", "2005", "7.5.2.1", "Tabela 7.11");
 
+    /// <summary>Id do passo de aviso: resultado dentro da norma, mas com conferência que pede cautela.</summary>
+    public const string WarningId = Prefix + ".aviso";
+
     /// <summary>k_n = 1,3 − 0,4·n/β ≤ 1 com o banzo comprimido (n &gt; 0); 1 tracionado.</summary>
     public static double Kn(double n, double beta) => n > 0 ? Math.Min(1, 1.3 - 0.4 * n / beta) : 1;
 
@@ -135,6 +138,22 @@ public static class RhsJointDesign
             Comment = TubeJointDesign.OffsetComment(e, h0, k ? gaps.Min() : 0, k && gaps.Min() < touch, "Fora do domínio as equações das tabelas 7.10 e 7.11 não valem.", "h₀"),
             Verdict = new TrailVerdict(worst == 0, worst),
         });
+
+        // Ponte OpenSees (25/12): dentro do domínio da tabela 7.8, com β < 0,6 e b₀/t₀ > 15 o modelo de cascas colapsou a
+        // até 0,76 da plastificação da face da tabela 7.10. Sem fonte publicada para corrigir, o resultado sai com aviso.
+        if (k && beta < 0.6 && b0 / t0 > 15)
+        {
+            root.Add(new CalcStep
+            {
+                Id = WarningId,
+                Title = "Aviso: plastificação da face do banzo a confirmar",
+                Symbols = new[] { new TrailSymbol("β", beta, "", "< 0,6"), new TrailSymbol("b₀/t₀", b0 / t0, "", "> 15") },
+                Norm = K,
+                Comment = "Nó K/N dentro do domínio da tabela 7.8, mas na faixa β < 0,6 com b₀/t₀ > 15 a conferência com elementos finitos de casca "
+                    + "(OpenSees) achou colapso abaixo da resistência de cálculo da tabela 7.10 (até 0,76 com β = 0,45 e b₀/t₀ = 31,6, a 45°). "
+                    + "A fórmula é a da norma; até a revisão, confirme a face do banzo por outro meio ou aumente β ou a parede do banzo.",
+            });
+        }
 
         var n = chordCompression / chordArea / fy0;
         var kn = Kn(n, beta);

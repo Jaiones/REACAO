@@ -86,6 +86,11 @@ public class TubeTrussTests
         Assert.Equal(face, trail.First(x => x.Title == "Plastificação da face do banzo (barra 1)").Value, 6);
         Assert.Equal(brace, trail.First(x => x.Title == "Ruptura da diagonal (barra 2)").Value, 6);
         Assert.True(trail.Single(x => x.Title == "Domínio de validade do nó").Verdict!.Ok);
+        // β = 0,5 com b₀/t₀ = 21: faixa em que a conferência com cascas (ponte OpenSees, 25/12) colapsou abaixo da tabela 7.10.
+        var warning = trail.Single(x => x.Id == RhsJointDesign.WarningId);
+        Assert.Null(warning.Verdict);
+        var wide = new[] { braces[0] with { H = 0.06, B = 0.06 }, braces[1] with { H = 0.06, B = 0.06 } };
+        Assert.DoesNotContain(RhsJointDesign.Check(b0, b0, t0, 0.0017, "MR250", 0, wide, "MR250").All(), x => x.Id == RhsJointDesign.WarningId);
     }
 
     /// <summary>Diagonais grossas demais para o banzo se sobrepõem (g &lt; t₁ + t₂): o nó sai reprovado pelo domínio, com o motivo.</summary>
