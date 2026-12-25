@@ -94,7 +94,7 @@ public static class TubeJoints
             found.Add(new JointRemedy(Gusset,
                 $"cartela soldada no banzo (barra {j.Chord.Id}), com as diagonais {ids} ligadas nela: aproveitamento {gt.Verdict!.Utilization:0.00}. "
                 + $"O nó soldado reprova em {why}; a cartela espalha a força das diagonais por {h1 * 1000:0} mm da parede do banzo "
-                + "(EN 1993-1-8, tabela 7.5 ou 7.13) e nenhum perfil muda.",
+                + "(EN 1993-1-8, tabela 7.5 ou 7.12) e nenhum perfil muda.",
                 gt.Verdict!.Utilization));
         }
         else
@@ -103,38 +103,117 @@ public static class TubeJoints
         }
 
         var cs = BracingDesign.Section(j.Chord)!;
-        if (j.Chord.Section.Profile is { } reference && ProfileCatalogs.WithUser.FirstOrDefault(x => x.Name == reference.Catalog) is { } catalog)
+        var round = cs.Shape == BraceShape.CircularTube;
+        CalcStep? last = null;
+        foreach (var (p, s) in Thicker(j.Chord))
         {
-            var round = cs.Shape == BraceShape.CircularTube;
-            var thicker = catalog.Profiles
-                .Select(p => (Profile: p, Section: BracingDesign.Section(new Member(j.Chord.Id, j.Chord.Start, j.Chord.End, p.ToCoreSection(), j.Chord.Material) { Design = j.Chord.Design })))
-                .Where(x => x.Section is { } s && s.Shape == cs.Shape && Math.Abs(s.Width - cs.Width) < 1e-6
-                    && (round || Math.Abs(BracingTemplates.Breadth(s) - BracingTemplates.Breadth(cs)) < 1e-6) && s.Thickness > cs.Thickness + 1e-9)
-                .OrderBy(x => x.Section!.Area);
-            CalcStep? last = null;
-            foreach (var (p, s) in thicker)
+            var (_, t) = BracingDesign.TubeJointTrail(model, forces, c, j.Chord, j.Braces, s);
+            if (t.Verdict!.Ok)
             {
-                var (_, t) = BracingDesign.TubeJointTrail(model, forces, c, j.Chord, j.Braces, s);
-                if (t.Verdict!.Ok)
-                {
-                    found.Add(new JointRemedy(ThickerChord,
-                        $"banzo {p.Designation} na barra {j.Chord.Id} (mesm{(round ? "o diâmetro" : "as faces")}, parede de {s!.Thickness * 1000:0.##} mm em vez de "
-                        + $"{cs.Thickness * 1000:0.##} mm): aproveitamento do nó {t.Verdict.Utilization:0.00}. O nó reprova em {why}, que "
-                        + "cresce com a parede do banzo; a troca vale para o banzo inteiro e passa pela verificação da barra.",
-                        t.Verdict.Utilization, p.Designation));
-                    break;
-                }
-
-                last = t;
+                found.Add(new JointRemedy(ThickerChord,
+                    $"banzo {p.Designation} na barra {j.Chord.Id} (mesm{(round ? "o diâmetro" : "as faces")}, parede de {s!.Thickness * 1000:0.##} mm em vez de "
+                    + $"{cs.Thickness * 1000:0.##} mm): aproveitamento do nó {t.Verdict.Utilization:0.00}. O nó reprova em {why}, que "
+                    + "cresce com a parede do banzo; a troca vale para o banzo inteiro e passa pela verificação da barra.",
+                    t.Verdict.Utilization, p.Designation));
+                break;
             }
 
-            if (!found.Any(x => x.Kind == ThickerChord))
-            {
-                failed.Add(last is null ? "não há banzo de parede mais grossa no catálogo" : $"o banzo de parede mais grossa do catálogo ainda reprova em {Worst(last)}");
-            }
+            last = t;
+        }
+
+        if (!found.Any(x => x.Kind == ThickerChord))
+        {
+            failed.Add(last is null ? "não há banzo de parede mais grossa no catálogo" : $"o banzo de parede mais grossa do catálogo ainda reprova em {Worst(last)}");
         }
 
         return (found, string.Join("; ", failed));
+    }
+
+    /// <summary>
+    /// Os perfis do catálogo do tubo <paramref name="tube"/> com as mesmas medidas externas (diâmetro, ou as duas faces) e
+    /// parede mais grossa, do mais leve ao mais pesado; vazio se a barra não vem de catálogo.
+    /// </summary>
+    internal static IEnumerable<(CatalogProfile Profile, BraceSection Section)> Thicker(Member tube)
+    {
+        if (BracingDesign.Section(tube) is not { Tube: true } cs || tube.Section.Profile is not { } reference
+            || ProfileCatalogs.WithUser.FirstOrDefault(x => x.Name == reference.Catalog) is not { } catalog)
+        {
+            return [];
+        }
+
+        var round = cs.Shape == BraceShape.CircularTube;
+        return catalog.Profiles
+            .Select(p => (Profile: p, Section: BracingDesign.Section(new Member(tube.Id, tube.Start, tube.End, p.ToCoreSection(), tube.Material) { Design = tube.Design })))
+            .Where(x => x.Section is { } s && s.Shape == cs.Shape && Math.Abs(s.Width - cs.Width) < 1e-6
+                && (round || Math.Abs(BracingTemplates.Breadth(s) - BracingTemplates.Breadth(cs)) < 1e-6) && s.Thickness > cs.Thickness + 1e-9)
+            .OrderBy(x => x.Section!.Area)
+            .Select(x => (x.Profile, x.Section!));
+    }
+
+    /// <summary>
+    /// "Saída proposta" da cartela soldada na face de um tubo cuja parede reprova mesmo depois de o gerador alongar a
+    /// cartela: no tubo retangular, chapa de reforço na face (de 8 a 25 mm, com t_p ≥ 2·t₁ e l_p ≥ h₁ + √(b_p·(b_p − t₁)),
+    /// as regras da tabela 7.14 da EN 1993-1-8); e o tubo de parede mais grossa do mesmo catálogo. As duas são verificadas
+    /// pela <see cref="BracingDesign.ChordWall"/>; a recomendada (o reforço, que não troca perfil) vem primeiro. Nada muda no modelo.
+    /// </summary>
+    internal static CalcStep WallProposal(StructuralModel model, IDesignForces forces, GenericConnection c, IReadOnlyList<Member> braces)
+    {
+        var tube = model.Members.First(m => m.Id == c.SupportingMember);
+        var cs = BracingDesign.Section(tube)!;
+        var round = cs.Shape == BraceShape.CircularTube;
+        var weld = c.Operations.OfType<WeldOperation>().First(w => w.Enabled && w.TargetIsMember && w.Target == tube.Id);
+        var (h1, t1) = (weld.Weld.Length, c.Operations.OfType<PlateOperation>().FirstOrDefault(o => o.Id == weld.Part)?.Thickness ?? 0);
+        var (found, failed) = (new List<string>(), new List<string>());
+        if (round)
+        {
+            failed.Add("a EN 1993-1-8 não tem chapa de reforço para a parede de tubo circular");
+        }
+        else
+        {
+            var bp = Math.Max(cs.Width, BracingTemplates.Breadth(cs)) - 2 * cs.Thickness;
+            var lp = h1 + Math.Sqrt(bp * Math.Max(0, bp - t1));
+            var plates = new[] { 0.008, 0.0095, 0.0125, 0.016, 0.019, 0.0224, 0.025 }.Where(t => t >= 2 * t1 - 1e-9 && t > cs.Thickness).ToList();
+            var hit = plates.Select(t => (T: t, Step: BracingDesign.ChordWall(model, forces, c, braces, plate: t))).FirstOrDefault(x => x.Step is { Verdict.Ok: true });
+            if (hit.Step is { } ok)
+            {
+                found.Add($"chapa de reforço de {hit.T * 1000:0.#} mm soldada na face do tubo (barra {tube.Id}), de {bp * 1000:0} × {Math.Ceiling(lp * 100) * 10:0} mm, "
+                    + $"sob a cartela: aproveitamento {ok.Verdict!.Utilization:0.00}. A cartela passa a se apoiar numa chapa mais grossa que a parede, que leva a "
+                    + "força às paredes laterais, e nenhum perfil muda.");
+            }
+            else
+            {
+                failed.Add(plates.Count == 0 ? "a chapa de reforço passaria de 25 mm (t_p ≥ 2·t₁)" : "a chapa de reforço de até 25 mm ainda reprova");
+            }
+        }
+
+        var last = (Profile: (CatalogProfile?)null, Step: (CalcStep?)null);
+        foreach (var (p, s) in Thicker(tube))
+        {
+            var step = BracingDesign.ChordWall(model, forces, c, braces, tubeAs: s);
+            last = (p, step);
+            if (step is { Verdict.Ok: true })
+            {
+                found.Add($"tubo {p.Designation} na barra {tube.Id} (mesm{(round ? "o diâmetro" : "as faces")}, parede de {s.Thickness * 1000:0.##} mm em vez de "
+                    + $"{cs.Thickness * 1000:0.##} mm): aproveitamento {step.Verdict!.Utilization:0.00}. A resistência da parede cresce com t₀²; a troca vale para a "
+                    + "barra inteira e passa pela verificação dela.");
+                break;
+            }
+        }
+
+        if (!found.Any(x => x.StartsWith("tubo ", StringComparison.Ordinal)))
+        {
+            failed.Add(last.Profile is null ? "não há tubo de parede mais grossa no catálogo" : $"o tubo {last.Profile.Designation} ainda reprova ({last.Step?.Verdict?.Utilization:0.00})");
+        }
+
+        var why = $"A cartela tem {h1 * 1000:0} mm ao longo do tubo; o gerador já a alonga até 4 vezes a face ou metade da barra. Chapa passante não é proposta: a EN 1993-1-8:2005 não tem regra para ela.";
+        return new CalcStep
+        {
+            Id = "ligacao.contraventamento.parede-saida",
+            Title = "Saída proposta",
+            Comment = found.Count == 0
+                ? $"Nenhuma saída automática passa: {string.Join("; ", failed)}. {why}"
+                : string.Join(" ", found.Select((r, i) => (i == 0 ? "Recomendado: " : "Também passa: ") + r)) + $" {why} Nada foi trocado no modelo.",
+        };
     }
 
     /// <summary>O passo "Saída proposta" da verificação do nó que reprova, sem veredito: diz a saída recomendada e as outras.</summary>
