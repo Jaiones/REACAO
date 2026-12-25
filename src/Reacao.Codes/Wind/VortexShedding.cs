@@ -51,6 +51,29 @@ public sealed class VortexShedding
         return y[j - 1] + (y[j] - y[j - 1]) * (l2OverL1 - x[j - 1]) / (x[j] - x[j - 1]);
     }
 
+    /// <summary>
+    /// Strouhal dos perfis da Tabela 33 pela razão b/a (a = mesa, b = alma; na cantoneira de abas iguais vale um só
+    /// número), linear entre os pontos. Fora da faixa da tabela não extrapola: lança, porque a norma não dá o valor.
+    /// </summary>
+    public double StrouhalSection(StrouhalSection section, double bOverA)
+    {
+        var c = _d.Strouhal.SecoesCompostas;
+        var curve = section switch
+        {
+            Wind.StrouhalSection.IWindAlongWeb => c.IVentoAlma,
+            Wind.StrouhalSection.IWindAlongFlanges => c.IVentoMesas,
+            Wind.StrouhalSection.ChannelWindAlongFlanges => c.UVentoAlma,
+            Wind.StrouhalSection.TeeWindAlongStem => c.TVentoAlma,
+            _ => c.Cantoneira,
+        };
+        var (x, y) = (curve.BSobreA, curve.St);
+        if (x.Length == 1) return y[0];
+        if (!(bOverA >= x[0] - 1e-9 && bOverA <= x[^1] + 1e-9))
+            throw new ArgumentOutOfRangeException(nameof(bOverA), $"b/a = {bOverA:0.##} fora da Tabela 33 ({x[0]:0.##} a {x[^1]:0.##}) para {section}.");
+        var j = Math.Max(1, Array.FindIndex(x, v => v >= bOverA - 1e-9));
+        return y[j - 1] + (y[j] - y[j - 1]) * (Math.Clamp(bOverA, x[0], x[^1]) - x[j - 1]) / (x[j] - x[j - 1]);
+    }
+
     /// <summary>Velocidade crítica Vcr = fn·L/St (10.3), m/s.</summary>
     public static double CriticalSpeed(double frequency, double dimension, double strouhal) => frequency * dimension / strouhal;
 
@@ -117,6 +140,21 @@ public sealed class VortexShedding
     }
 }
 
+/// <summary>Perfis da Tabela 33 além de círculo, placa e retângulo; a direção do vento é a do desenho da tabela.</summary>
+public enum StrouhalSection
+{
+    /// <summary>Perfil I com o vento ao longo da alma (b/a 1 a 2).</summary>
+    IWindAlongWeb,
+    /// <summary>Perfil I com o vento ao longo das mesas (b/a 2 a 4).</summary>
+    IWindAlongFlanges,
+    /// <summary>Perfil U com o vento ao longo das mesas (b/a 2 a 4).</summary>
+    ChannelWindAlongFlanges,
+    /// <summary>Perfil T com o vento ao longo da alma, batendo na mesa (b/a 0,5 a 2).</summary>
+    TeeWindAlongStem,
+    /// <summary>Cantoneira de abas iguais.</summary>
+    EqualAngle,
+}
+
 internal sealed class VortexData
 {
     public string Item { get; set; } = "";
@@ -134,6 +172,22 @@ internal sealed class VortexData
         public double PlacaVentoPerpendicular { get; set; }
         public double[] RetanguloL2SobreL1 { get; set; } = [];
         public double[] RetanguloSt { get; set; } = [];
+        public CompoundData SecoesCompostas { get; set; } = new();
+    }
+
+    internal sealed class CompoundData
+    {
+        public Curve IVentoAlma { get; set; } = new();
+        public Curve IVentoMesas { get; set; } = new();
+        public Curve UVentoAlma { get; set; } = new();
+        public Curve TVentoAlma { get; set; } = new();
+        public Curve Cantoneira { get; set; } = new();
+    }
+
+    internal sealed class Curve
+    {
+        public double[] BSobreA { get; set; } = [];
+        public double[] St { get; set; } = [];
     }
 
     internal sealed class CircularData
