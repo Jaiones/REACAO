@@ -19,11 +19,12 @@ internal static class ColdFormedMemberDesigner
 {
     private static readonly ConcurrentDictionary<string, (double? NDist, double? MDist, double? MDistDown)> StripCache = new();
 
-    // A curva só depende do perfil e do tipo de flexão: as terças iguais de um galpão a calculam uma vez.
-    private static readonly ConcurrentDictionary<(string Shape, string Bending), SignatureCurve> Curves = new();
+    // A curva só depende do perfil e do tipo de flexão: as terças iguais de um galpão a calculam uma vez (Lazy:
+    // verificadas em paralelo, as outras esperam a primeira em vez de repetir a conta).
+    private static readonly ConcurrentDictionary<(string Shape, string Bending), Lazy<SignatureCurve>> Curves = new();
 
     private static SignatureCurve Curve(Shape shape, string bending, Func<StripSection> strips, double e) =>
-        Curves.GetOrAdd((shape.Key, bending), _ => FiniteStrip.Signature(strips(), MinHalfWave, MaxHalfWave, e: e));
+        Curves.GetOrAdd((shape.Key, bending), _ => new(() => FiniteStrip.Signature(strips(), MinHalfWave, MaxHalfWave, e: e))).Value;
 
     /// <summary>Faixa de meias ondas da curva de assinatura (m).</summary>
     private const double MinHalfWave = 0.02, MaxHalfWave = 3.0;
@@ -225,12 +226,10 @@ internal static class ColdFormedMemberDesigner
             // Sem enrijecedor de borda não há modo distorcional (9.7.3 e 9.8.2.3 valem para elementos com enrijecedor).
             if (shape.D <= 0)
                 return (null, null, null);
-            static double? Real(double v) => double.IsNaN(v) ? null : v;
-            var strips = shape.Strips();
-            var n = FiniteStrip.DistortionalForce(strips, MinHalfWave, MaxHalfWave, steel.E).Value;
-            var m = FiniteStrip.BendingMoments(strips, MinHalfWave, MaxHalfWave, steel.E).Value;
-            var down = shape.Hat is { } hat ? Real(FiniteStrip.BendingMoments(hat.StripsDown(), MinHalfWave, MaxHalfWave, steel.E).Value) : Real(m);
-            return (Real(n), Real(m), down);
+            double? Moment(string bending, Func<StripSection> strips) =>
+                Curve(shape, bending, () => strips().BendingAboutX().Section, steel.E).Distortional?.CriticalStress * strips().BendingAboutX().Wc;
+            var m = Moment("Mx", shape.Strips);
+            return (Curve(shape, "N", shape.Strips, steel.E).DistortionalForce, m, shape.Hat is { } hat ? Moment("Mx-", hat.StripsDown) : m);
         });
 
         var tension = Max(f => f.N);
@@ -262,13 +261,13 @@ internal static class ColdFormedMemberDesigner
             var lengths = new UnbracedLengths(
                 (design.BucklingY ?? new BucklingAxis()).EffectiveLength(length),
                 BucklingLengths.WeakAxis(design, length),
-                length);
+                BucklingLengths.Torsion(design, length));
             EffectiveSectionData? mse = null;
             if (shape.AxialOnly)
             {
                 // Os eixos principais da cantoneira não são os eixos locais da barra: o maior K·L nos dois.
                 var kl0 = Math.Max(lengths.Lx, lengths.Ly);
-                lengths = new UnbracedLengths(kl0, kl0, length);
+                lengths = lengths with { Lx = kl0, Ly = kl0 };
             }
             else
             {
@@ -537,9 +536,9 @@ internal static class ColdFormedMemberDesigner
                 // Z: sem FLT em M_z. Fletida em torno do eixo de menor inércia a barra não flamba lateralmente (9.8.2.2 não
                 // dá M_e para esse caso), como na flexão em y das seções I.
                 double? me = shape.MinorJ is { } jz
-                    ? Nbr14762Members.MonosymmetricLateralMoment(new CompressionSection(p.Area, p.Iy, p.Ix, p.J, p.Cw ?? 0, SectionSymmetry.MonoY, Y0: section.X0), lx, length, steel, jz, right == scRight)
+                    ? Nbr14762Members.MonosymmetricLateralMoment(new CompressionSection(p.Area, p.Iy, p.Ix, p.J, p.Cw ?? 0, SectionSymmetry.MonoY, Y0: section.X0), lx, BucklingLengths.Torsion(design, length), steel, jz, right == scRight)
                     : shape.Lateral == LateralBucklingShape.PointSymmetricZ ? null
-                    : Nbr14762Members.ElasticLateralMoment(swapped, lx, length, steel, LateralBucklingShape.Symmetric);
+                    : Nbr14762Members.ElasticLateralMoment(swapped, lx, BucklingLengths.Torsion(design, length), steel, LateralBucklingShape.Symmetric);
                 double? dist = shape.D > 0 && sig.Distortional is { } dm ? dm.CriticalStress * wcStrip : null;
                 var r = Nbr14762Members.Flexure(p.Wy, wc, local.CriticalStress * wcStrip, me, dist, steel, Math.Abs(mz.F.Mz));
                 if (worst is null || r.Resistance < worst.Value.Rd)

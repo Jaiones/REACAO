@@ -95,7 +95,7 @@ public static partial class ProjectMemorial
     /// conclusão. Nada é calculado de novo: sai dos elementos já verificados e das reações das combinações últimas.
     /// </summary>
     internal static MemorialChapter Summary(StructuralModel document, IReadOnlyList<ApostilaElement> elements, IReadOnlySet<string> ultimate,
-        IReadOnlyList<SupportEnvelope> supports, int pendingLines)
+        IReadOnlyList<SupportEnvelope> supports, int pendingLines, string? incomplete = null, IReadOnlyList<MemorialChapter>? chapters = null)
     {
         var text = new List<string>();
         var tables = new List<MemorialTable>();
@@ -170,10 +170,17 @@ public static partial class ProjectMemorial
                 (pull.Min[2] < 0 ? $"; arrancamento de {R(-pull.Min[2])} kN no nó {pull.Support.Node.Id} ({pull.MinCase[2]}), que a fundação e os chumbadores precisam resistir." : "; nenhum apoio é arrancado."));
         }
 
-        var anyFail = elements.Any(e => e.Status == CheckStatus.Fails);
+        // Lajes, punção, protendidas e o equilíbrio das cargas ficam em tabelas de capítulo, fora dos elementos: uma linha em
+        // vermelho ali também impede a conclusão "atende".
+        var chapterFails = (chapters ?? []).Select(c => (c.Title, Tables: c.Tables.Where(t => t.Failing.Count > 0).ToList()))
+            .Where(c => c.Tables.Count > 0).ToList();
+        foreach (var (title, failingTables) in chapterFails)
+            text.Add($"{title}: {failingTables.Sum(t => t.Failing.Count)} linha(s) em vermelho ({string.Join("; ", failingTables.Select(t => t.Title.Split(" (")[0]))}).");
+        var anyFail = elements.Any(e => e.Status == CheckStatus.Fails) || chapterFails.Count > 0;
         var notChecked = elements.Count(e => e.Status == CheckStatus.NotChecked);
-        text.Add("Conclusão: " + (checkedOnes.Count == 0 ? "nenhum elemento foi verificado."
-            : anyFail ? "há elementos que não atendem (em vermelho no quadro de aproveitamentos); o projeto precisa ser revisto."
+        text.Add("Conclusão: " + (incomplete is not null ? (incomplete.StartsWith("Nada foi verificado", StringComparison.Ordinal) ? incomplete : "a verificação não está completa. " + incomplete)
+            : checkedOnes.Count == 0 ? "nenhum elemento foi verificado."
+            : anyFail ? "há itens que não atendem (em vermelho no quadro de aproveitamentos ou nos capítulos citados acima); o projeto precisa ser revisto."
             : notChecked > 0 ? $"os elementos verificados atendem; {notChecked} elemento(s) ficaram sem verificação."
             : "todos os elementos verificados atendem.") +
             (pendingLines > 0 ? " Os itens das pendências do projeto, no capítulo seguinte, precisam ser resolvidos ou justificados antes da assinatura." : string.Empty));
@@ -191,9 +198,9 @@ public static partial class ProjectMemorial
         if (lines.Count == 0)
             return null;
         var total = lines.Sum(l => l.Mass);
-        var rows = lines.Select(l => (IReadOnlyList<string>)[l.Section, l.Material, l.Count.ToString(PtBr), N(l.Length, "0.0"), N(l.Mass, "#,##0"),
+        var rows = lines.Select(l => (IReadOnlyList<string>)[l.Section, l.Material, l.Count.ToString(PtBr), N(l.Length, "#,##0.0"), N(l.Mass, "#,##0"),
             total > 0 ? N(100 * l.Mass / total, "0.0") : "—"]).ToList();
-        rows.Add(["Total das barras", "", lines.Sum(l => l.Count).ToString(PtBr), N(lines.Sum(l => l.Length), "0.0"), N(total, "#,##0"), "100"]);
+        rows.Add(["Total das barras", "", lines.Sum(l => l.Count).ToString(PtBr), N(lines.Sum(l => l.Length), "#,##0.0"), N(total, "#,##0"), "100"]);
         return new MemorialTable("Perfis utilizados (sem as ligações)", ["Perfil", "Material", "Barras", "Comprimento (m)", "Massa (kg)", "% do total"], rows);
     }
 }

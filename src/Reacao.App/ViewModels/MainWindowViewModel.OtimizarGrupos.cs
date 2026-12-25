@@ -15,7 +15,7 @@ public sealed partial class MainWindowViewModel
     {
         if (!HasResults)
             return;
-        var optimize = new GroupOptimizeViewModel(_l, Session.Document);
+        var optimize = new GroupOptimizeViewModel(_l, Session.Document) { Linear = ResultsAreCurrent && ReferenceEquals(_linearOf, Session.Document) ? LastResults : null };
         var run = optimize.RunAsync();
         var apply = await Dialogs.ConfirmGroupOptimizationAsync(optimize);
         optimize.Cancel();

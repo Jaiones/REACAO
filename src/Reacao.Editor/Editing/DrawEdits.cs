@@ -312,7 +312,7 @@ public static partial class DrawEdits
                 nodes = nodes.SetItem(id, new Node(id, Round(n.X + delta.X), Round(n.Y + delta.Y), Round(n.Z + delta.Z)));
             }
 
-            return MergeMovedNodes(d with { Nodes = nodes }, ids);
+            return MergeMovedNodes(SurfacesFollowNodes(d, d with { Nodes = nodes }, selection), ids);
         }, selection.Count);
 
     /// <summary>Copia a seleção uma vez, deslocada pelo vetor.</summary>
@@ -403,6 +403,7 @@ public static partial class DrawEdits
                 TimberBuiltUps = result.TimberBuiltUps.AddRange(d.TimberBuiltUps
                     .Where(t => memberMap.ContainsKey(t.Member)).Select(t => t with { Member = memberMap[t.Member].Id })),
             };
+            result = CopyAttached(d, result, map, memberMap, v => transform(v, k) - transform(Vec3.Zero, k));
             result = CopySurfaces(d, result, selection, k, transform, map, memberMap);
         }
 

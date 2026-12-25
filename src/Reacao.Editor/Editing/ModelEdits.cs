@@ -32,7 +32,7 @@ public static class ModelEdits
                 nodes = nodes.SetItem(id, new Node(id, n.X + dx, n.Y + dy, n.Z + dz));
             }
 
-            return d with { Nodes = nodes };
+            return DrawEdits.SurfacesFollowNodes(d, d with { Nodes = nodes });
         }, ids.Count);
 
     /// <summary>
@@ -166,6 +166,8 @@ public static class ModelEdits
         {
             Connections = Keep(d.Connections, ConnectionOk),
             Foundations = Keep(d.Foundations, f => f.Nodes.All(d.Nodes.ContainsKey)),
+            PileGroups = d.PileGroups.All(g => g.Nodes.All(d.Supports.ContainsKey)) ? d.PileGroups
+                : d.PileGroups.Select(g => g with { Nodes = g.Nodes.Where(d.Supports.ContainsKey).ToList() }).Where(g => g.Nodes.Count >= 2).ToImmutableList(),
             Reinforcements = Keep(d.Reinforcements, r => M(r.Member)),
             SlabReinforcements = Keep(d.SlabReinforcements, r => d.Plates.ContainsKey(r.Plate)),
             TimberBuiltUps = Keep(d.TimberBuiltUps, t => M(t.Member)),

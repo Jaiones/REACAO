@@ -3,6 +3,7 @@
   "checks.title": "Verificações por barra",
   "checks.running": "Verificando as barras…",
   "checks.noCombinations": "Calcule com pelo menos uma combinação última (ELU) para verificar as barras.",
+  "checks.combinationsNotGenerated": "Nada foi verificado: as combinações da NBR 8681 não foram geradas porque passaram do limite dos critérios. Reúna casos em grupos de cargas, reduza as famílias ou aumente o limite nos critérios.",
   "checks.summary": "{0} atendem, {1} não atendem, {2} não verificadas.",
   "checks.col.member": "Barra",
   "checks.col.section": "Seção",

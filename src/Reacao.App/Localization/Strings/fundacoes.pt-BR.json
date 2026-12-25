@@ -71,6 +71,8 @@
   "foundations.save": "Gravar no arquivo",
   "foundations.delete": "Apagar",
   "foundations.error.node2": "Informe no nó do segundo pilar outro nó com apoio, em outra posição em planta.",
+  "edit.pileGroup": "gravar grupo de estacas {0}",
+  "edit.removePileGroups": "desfazer {0} grupo(s) de estacas",
   "edit.foundation": "gravar fundação {0}",
   "edit.removeFoundations": "apagar {0} fundação(ões)",
   "foundations.tab.bars": "Armadura",

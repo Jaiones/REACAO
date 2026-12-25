@@ -56,6 +56,18 @@ public sealed record PrestressedCrackRow(int Plate, string Name, string Combinat
     public double? Spacing { get; init; }
 }
 
+/// <summary>
+/// Flecha de laje protendida na quase permanente (m): a elástica do cálculo com a protensão depois de todas as perdas,
+/// vezes (1 + φ) da fluência (17.3.2.1.3), contra ℓ/250 (Tabela 13.3), com ℓ o maior vão entre linhas de pilares (sem
+/// pilares, o menor lado da laje). <paramref name="Uncracked"/>: as tensões de serviço atendem (sem fissuras), condição
+/// para usar a rigidez bruta Ecs·Ic.
+/// </summary>
+public sealed record PrestressedDeflectionRow(int Plate, string Name, string Combination, double Span, double Elastic, double Creep,
+    double Deflection, double Limit, bool Uncracked)
+{
+    public bool Ok => Uncracked && Deflection <= Limit + 1e-12;
+}
+
 public static partial class SlabChecks
 {
     /// <summary>
@@ -329,6 +341,60 @@ public static partial class SlabChecks
                         }
                     }
                 }
+            }
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// Flecha das lajes com cabos (<see cref="PrestressedDeflectionRow"/>): maior deslocamento vertical dos nós da laje
+    /// na combinação quase permanente, tirada a parcela das perdas progressivas do caso dos cabos (como nas tensões),
+    /// vezes (1 + φ) com φ da Tabela 8.1 (espessura fictícia h, idade e umidade do critério). Laje com tensão de serviço
+    /// que não atende fica marcada como fissurada e não atende (a rigidez bruta não vale).
+    /// shortcut: deslocamento total dos nós (inclui o encurtamento dos pilares); fissurada não recalcula pela rigidez de Branson.
+    /// </summary>
+    public static IReadOnlyList<PrestressedDeflectionRow> PrestressedDeflection(StructuralModel document, ResultSet set)
+    {
+        var rows = new List<PrestressedDeflectionRow>();
+        if (set.Model is null)
+            return rows;
+        var stresses = Prestressed(document, set);
+        var criteria = Criteria(document);
+        Reacao.Solver.IResultState? StateOf(string name, ResultKind kind) => set.States.FirstOrDefault(s => s.Name == name && s.Kind == kind)?.State;
+        foreach (var plate in document.Plates.Where(p => p.Kind == PlateKind.Slab && p.Tendons is { Count: > 0 } && Reacao.Codes.Concrete.ConcreteMemberDesigner.IsConcrete(p.Material)))
+        {
+            if (Fck(plate.Material) is not { } fck)
+                continue;
+            var losses = plate.Tendons!.GroupBy(t => t.LoadCase).ToDictionary(g => g.Key, g => g.Max(t => t.LongTermLosses));
+            var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
+            var nodes = set.Model.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).SelectMany(s => s.Nodes).Select(n => n.Id).Distinct().ToList();
+            var columns = document.Nodes.Where(n => OnPlane(plate, n) && document.Members.Any(m => (m.Start == n || m.End == n) && IsColumn(document, m))).ToList();
+            double Largest(IEnumerable<double> v)
+            {
+                var c = v.Select(x => Math.Round(x, 3)).Distinct().Order().ToList();
+                return c.Zip(c.Skip(1), (a, b) => b - a).DefaultIfEmpty(0).Max();
+            }
+
+            var span = Math.Max(Largest(columns.Select(n => n.X)), Largest(columns.Select(n => n.Y)));
+            if (span <= 0)
+                span = Math.Min(plate.Outline.Max(p => p.X) - plate.Outline.Min(p => p.X), plate.Outline.Max(p => p.Y) - plate.Outline.Min(p => p.Y));
+            var creep = Reacao.Codes.Concrete.ConcreteCreep.Coefficient(Math.Clamp(fck, 20, 90), criteria.Humidity, 100 * plate.Thickness, criteria.LoadingAge);
+            var uncracked = stresses.Where(r => r.Plate == plate.Id).All(r => r.Ok);
+            foreach (var combination in document.Combinations.Where(c => c.Kind == CombinationKind.ServiceQuasiPermanent))
+            {
+                if (StateOf(combination.Name, ResultKind.Combination) is not { } state)
+                    continue;
+                var terms = new List<(Reacao.Solver.IResultState State, double Factor)> { (state, 1.0) };
+                foreach (var (loadCase, factor) in combination.Terms.Where(t => losses.ContainsKey(t.Case.Name)))
+                {
+                    if (StateOf(loadCase.Name, ResultKind.Case) is { } tendon)
+                        terms.Add((tendon, -factor * losses[loadCase.Name]));
+                }
+
+                var elastic = nodes.Select(id => Math.Abs(terms.Sum(t => t.Factor * t.State.Displacement(id).Uz))).DefaultIfEmpty(0).Max();
+                rows.Add(new PrestressedDeflectionRow(plate.Id, string.IsNullOrEmpty(plate.Name) ? $"L{plate.Id}" : plate.Name, combination.Name,
+                    span, elastic, creep, elastic * (1 + creep), span / 250, uncracked));
             }
         }
 

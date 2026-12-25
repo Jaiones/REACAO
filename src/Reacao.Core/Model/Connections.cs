@@ -160,7 +160,10 @@ public abstract record SteelConnection
     }
 
     /// <summary>Número da ligação.</summary>
-    public int Id { get; }
+    public int Id { get; private init; }
+
+    /// <summary>A mesma ligação com outro número (cópia de barras com a ligação).</summary>
+    public SteelConnection WithId(int id) => this with { Id = id };
 
     /// <summary>Nó onde fica.</summary>
     public int Node { get; private init; }

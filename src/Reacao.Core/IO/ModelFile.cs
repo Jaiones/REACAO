@@ -157,6 +157,9 @@ namespace Reacao.Core.IO;
 /// topo em volta do pilar); sem eles, a sapata tem altura constante.
 /// </para>
 /// <para>
+/// Versão 44 (ADR 0268): estacas em grupo (<c>pileGroups</c>); sem a lista, as molas das estacas são independentes.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -164,7 +167,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 43;
+    public const int FormatVersion = 44;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -284,6 +287,7 @@ public static class ModelFile
             WindTunnel = model.WindTunnel.Count == 0 ? null : model.WindTunnel.Select(TunnelDto.From).ToList(),
             NeighborBuildings = model.NeighborBuildings.Count == 0 ? null : model.NeighborBuildings.Select(NeighborDto.From).ToList(),
             Foundations = model.Foundations.Where(f => f.Nodes.All(id => model.FindNode(id) is not null)).ToList() is { Count: > 0 } foundations ? foundations : null,
+            PileGroups = model.PileGroups.Where(g => g.Nodes.All(id => model.FindNode(id) is not null)).ToList() is { Count: > 0 } piles ? piles : null,
             Reinforcements = model.Reinforcements.Where(r => model.FindMember(r.Member) is not null).ToList() is { Count: > 0 } bars ? bars : null,
             SlabReinforcements = model.SlabReinforcements.Where(r => model.FindPlate(r.Plate) is not null).ToList() is { Count: > 0 } meshes ? meshes : null,
             TimberBuiltUps = model.TimberBuiltUps.Where(t => model.FindMember(t.Member) is not null).ToList() is { Count: > 0 } builtUps ? builtUps : null,
@@ -856,6 +860,22 @@ public static class ModelFile
                 model.Foundations = footings;
             }
 
+            if (file.PileGroups is { } pileGroups)
+            {
+                if (pileGroups.GroupBy(g => g.Id).FirstOrDefault(g => g.Count() > 1) is { } twiceGroup)
+                    throw new InvalidDataException($"O grupo de estacas {twiceGroup.Key} está repetido.");
+                foreach (var g in pileGroups)
+                {
+                    if (g.Validate() is { Count: > 0 } groupErrors)
+                        throw new InvalidDataException(groupErrors[0]);
+                    foreach (var id in g.Nodes)
+                        if (model.FindNode(id) is null)
+                            throw new InvalidDataException($"Grupo de estacas {g.Id}: o nó {id} não existe.");
+                }
+
+                model.PileGroups = pileGroups;
+            }
+
             if (file.Reinforcements is { } reinforcements)
             {
                 if (reinforcements.GroupBy(r => r.Member).FirstOrDefault(g => g.Count() > 1) is { } twiceBars)
@@ -1208,6 +1228,7 @@ public static class ModelFile
 
         /// <summary>Fundações (formato 24).</summary>
         public List<Foundation>? Foundations { get; set; }
+        public List<PileGroup>? PileGroups { get; set; }
 
         /// <summary>Armaduras editadas (formato 26).</summary>
         public List<MemberReinforcement>? Reinforcements { get; set; }

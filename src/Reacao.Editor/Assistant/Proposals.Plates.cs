@@ -19,7 +19,8 @@ public sealed record PlateOp(IReadOnlyList<double[]> Contorno, double Espessura,
         Probe(d);
         var kind = Kind() == PlateKind.Wall ? "parede" : "laje";
         return [new ProposalChange($"{kind} nova", "—",
-            $"{outline.Count} cantos {string.Join(" ", outline.Select(P))}; espessura {F(Espessura)} m; " +
+            $"{outline.Count} cantos {string.Join(" ", outline.Select(P))}; espessura {F(Espessura)} m" +
+            (Espessura > 2 ? " (acima de 2 m: confira se não veio em cm)" : "") + "; " +
             $"{Label(ResolveMaterial(d, Material))}; malha {F(Malha)} m")];
     }
 

@@ -1590,6 +1590,21 @@ public static class LinearStaticAnalysis
             }
         }
 
+        // Estacas em grupo (ADR 0268): a mola vertical de cada estaca vira a linha da rigidez do grupo. O termo próprio
+        // substitui a mola; os cruzados entram na montagem, no termo do terreno e na reação.
+        var coupled = new Dictionary<int, (int Dof, double K)[]>();
+        foreach (var group in model.PileGroups)
+        {
+            var dofs = group.Nodes.Select(id => DofPerNode * index[id] + 2).ToArray();
+            var kg = group.Stiffness(group.Nodes.Select(model.GetNode).ToList(), model.GetSupport(group.Nodes[0])!.Springs[2])
+                ?? throw new InvalidOperationException($"Grupo de estacas {group.Id}: há estacas perto demais para o método de interação.");
+            for (var i = 0; i < dofs.Length; i++)
+            {
+                springs[dofs[i]] = kg[i, i];
+                coupled[dofs[i]] = Enumerable.Range(0, dofs.Length).Where(j => j != i).Select(j => (dofs[j], kg[i, j])).ToArray();
+            }
+        }
+
         // Recalques: deslocamentos impostos nos graus de liberdade fixos (Martha, seção 2.5 e cap. 6).
         // Num grau de liberdade com mola, o deslocamento imposto é o do terreno: a mola aplica k·u_terreno ao nó
         // (mesmo tratamento do manual de referência do SAP2000, "Spring Displacements").
@@ -1707,6 +1722,12 @@ public static class LinearStaticAnalysis
                 fi -= k[free[i], d] * u[d];
             }
 
+            var piles = coupled.GetValueOrDefault(free[i]) ?? [];
+            foreach (var (dof, value) in piles)
+            {
+                fi += value * ground[dof];
+            }
+
             ff[i] = fi;
             var row = k.Row(free[i]);
             kff.Row(i).Reserve(row.Count);
@@ -1719,6 +1740,10 @@ public static class LinearStaticAnalysis
             }
 
             kff[i, i] += springs[free[i]];
+            foreach (var (dof, value) in piles.Where(p => position[p.Dof] >= 0))
+            {
+                kff[i, position[dof]] += value;
+            }
         }
 
         foreach (var (dofs, v, stiffness) in locks)
@@ -1841,6 +1866,10 @@ public static class LinearStaticAnalysis
                 else if (springs[d] > 0)
                 {
                     r[c] = -springs[d] * (u[d] - ground[d]);
+                    foreach (var (dof, value) in coupled.GetValueOrDefault(d) ?? [])
+                    {
+                        r[c] -= value * (u[dof] - ground[dof]);
+                    }
                 }
             }
 
@@ -2756,6 +2785,11 @@ public static class LinearStaticAnalysis
         {
             var axes = MemberCache.Of(pm.Member).Axes;
             For(pm.Member).AddPoint(pm.Position, ToLocal(axes, GlobalVector(axes, pm.Direction, pm.Value)), isMoment: true);
+        }
+
+        foreach (var loads in result.Values)
+        {
+            loads.Trim();
         }
 
         return result;

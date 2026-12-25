@@ -374,6 +374,8 @@ public static partial class ModelValidator
             }
         }
 
+        PileGroupIssues(model, issues);
+
         // Caso criado depois de gerar as combinações não entra em nenhuma e some da verificação sem aviso (achado da frente IA).
         if (model.Combinations.Count > 0)
         {

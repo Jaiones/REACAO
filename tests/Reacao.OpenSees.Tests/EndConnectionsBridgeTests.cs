@@ -114,6 +114,19 @@ public class EndConnectionsBridgeTests : BridgeTestBase
     }
 
     [Fact]
+    public void Estacas_em_grupo_bloqueiam()
+    {
+        var model = new StructuralModel();
+        var (a, b) = (model.AddNode(1, 0, 0, 0), model.AddNode(2, 3, 0, 0));
+        model.AddMember(new Member(1, a, b, new Section("viga", 0.1, 1e-3, 1e-3, 1e-3), Steel));
+        foreach (var n in new[] { a, b }) model.AddSupport(new Support(n, [true, true, false, true, false, true], [0, 0, 1e5, 0, 0, 0]));
+        var load = model.AddLoadCase(new LoadCase("Q"));
+        model.PileGroups = [new PileGroup(1, [1, 2], 0.8, 17.5, 0.78)];
+        var export = OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(load) });
+        Assert.Contains(export.Blocking, d => (string?)d["recurso"] == "estacas em grupo");
+    }
+
+    [Fact]
     public void Liberacao_de_translacao_com_modal_bloqueia()
     {
         var (model, load) = PlaneFrame();

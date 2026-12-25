@@ -1,0 +1,82 @@
+using Reacao.Codes.Concrete.Slabs;
+
+namespace Reacao.Codes.Concrete.Foundations;
+
+/// <summary>Estaca sob o radier: posição, diâmetro, reações (compressão positiva) e carga admissível, kN e m.</summary>
+/// <param name="Service">Reação na combinação de serviço, para a carga admissível.</param>
+/// <param name="Design">Reação de cálculo, para a punção da estaca no radier.</param>
+/// <param name="Capacity">Carga admissível da estaca, já com o efeito de grupo quando ele reduz a capacidade.</param>
+public sealed record RaftPile(double X, double Y, double Diameter, double Service, double Design, double Capacity);
+
+/// <summary>Pilar ou pedestal sobre o radier: centro, c1 (paralelo a X) × c2, força e momentos de cálculo, kN e m.</summary>
+public sealed record RaftColumn(double X, double Y, double C1, double C2, double Fsd, double Msd1 = 0, double Msd2 = 0);
+
+/// <summary>Punção de uma estaca no radier, contorno circular (pilar circular invertido), kN/m².</summary>
+public sealed record RaftPilePunching(double TauSdC, double TauRd2, double TauSdC1, double TauRd1)
+{
+    public bool Ok => TauSdC <= TauRd2 && TauSdC1 <= TauRd1;
+}
+
+/// <summary>
+/// Verificações de um radier estaqueado que só precisam de números (a interação solo-estaca-radier que dá as reações
+/// fica com quem monta o modelo): carga de serviço na estaca contra a admissível, punção dos pilares interiores pela
+/// NBR 6118:2023 (19.5) descontando as reações de cálculo das estacas cujo centro cai dentro do contorno C', e punção
+/// de cada estaca no radier (contornos C e C' circulares, 19.5.2.1, sem armadura de punção). Flexão e cortante por
+/// metro saem de <see cref="WoodArmer"/>, <see cref="SlabMinimumSteel"/> e <see cref="SlabShear"/> com os esforços
+/// das cascas. Unidades kN e m.
+/// </summary>
+public static class PiledRaft
+{
+    /// <summary>Rk/Radm; estaca tracionada sai infinita (a admissível de compressão não vale).</summary>
+    public static double PileUtilization(RaftPile pile) =>
+        pile.Service < 0 ? double.PositiveInfinity : pile.Service / pile.Capacity;
+
+    /// <summary>Estacas cujo centro fica dentro do contorno C' (a 2d das faces, cantos arredondados) do pilar.</summary>
+    // shortcut: decide pelo centro da estaca, sem fração da área cortada; refinar se o contorno passar no meio de estacas grandes.
+    public static IEnumerable<RaftPile> InsideC1(RaftColumn column, IEnumerable<RaftPile> piles, double d) =>
+        piles.Where(p =>
+        {
+            var dx = Math.Max(Math.Abs(p.X - column.X) - column.C1 / 2, 0);
+            var dy = Math.Max(Math.Abs(p.Y - column.Y) - column.C2 / 2, 0);
+            return Math.Sqrt(dx * dx + dy * dy) <= 2 * d;
+        });
+
+    /// <summary>Punção do pilar interior: FSd menos as reações de cálculo das estacas dentro de C' (não fica negativa).</summary>
+    public static PunchingResult Column(RaftColumn column, IReadOnlyList<RaftPile> piles, double dx, double dy,
+        double rhoX, double rhoY, ConcreteDesignParameters concrete, double thickness)
+    {
+        var d = (dx + dy) / 2;
+        var fsd = Math.Max(Math.Abs(column.Fsd) - InsideC1(column, piles, d).Sum(p => Math.Max(p.Design, 0)), 0);
+        return Punching.Interior(column.C1, column.C2, dx, dy, rhoX, rhoY, fsd, concrete, column.Msd1, column.Msd2, thickness);
+    }
+
+    /// <summary>
+    /// Punção da estaca: τSd = Rd/(u·d) com u0 = π·D e u1 = trecho, dentro do radier, do círculo de raio D/2 + 2d
+    /// (estaca de borda ou de canto tem C' cortado pelas bordas livres; sem <paramref name="raft"/>, círculo inteiro).
+    /// </summary>
+    /// <param name="raft">Retângulo do radier (XMin, YMin, XMax, YMax).</param>
+    public static RaftPilePunching Pile(RaftPile pile, double dx, double dy, double rhoX, double rhoY,
+        ConcreteDesignParameters concrete, (double XMin, double YMin, double XMax, double YMax)? raft = null)
+    {
+        if (!(pile.Diameter > 0 && dx > 0 && dy > 0)) throw new ArgumentException("Exige diâmetro, dx e dy maiores que zero.");
+        var d = (dx + dy) / 2;
+        var f = Math.Max(pile.Design, 0);
+        return new RaftPilePunching(f / (Math.PI * pile.Diameter * d), Punching.TauRd2(concrete),
+            f / (ArcInside(pile.X, pile.Y, pile.Diameter / 2 + 2 * d, raft) * d), Punching.TauRd1(d, rhoX, rhoY, concrete));
+    }
+
+    /// <summary>Comprimento do círculo de centro (x, y) e raio r que fica dentro do retângulo.</summary>
+    public static double ArcInside(double x, double y, double r, (double XMin, double YMin, double XMax, double YMax)? box)
+    {
+        if (box is not { } b) return 2 * Math.PI * r;
+        const int n = 7200; // 0,05°: erro de discretização bem abaixo de 0,1 %
+        var inside = 0;
+        for (var i = 0; i < n; i++)
+        {
+            var t = 2 * Math.PI * (i + 0.5) / n;
+            var (px, py) = (x + r * Math.Cos(t), y + r * Math.Sin(t));
+            if (px >= b.XMin && px <= b.XMax && py >= b.YMin && py <= b.YMax) inside++;
+        }
+        return 2 * Math.PI * r * inside / n;
+    }
+}

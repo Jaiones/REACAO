@@ -31,11 +31,17 @@ public sealed partial class WindToolsViewModel : ObservableObject
         _roughClass = Classes.FirstOrDefault(c => c.Value == w?.BuildingClass) ?? Classes[0];
         CableKinds = new[] { "smooth", "galvanized", "stranded" }.Select((k, i) => new Choice<int>(l["windtools.cable." + k], i)).ToList();
         TowerWinds = Enum.GetValues<TowerWind>().Select(t => new Choice<TowerWind>(l["windtools.tower." + t], t)).ToList();
+        VortexShapes = new[] { "circle", "plateAlong", "plateAcross", "rectangle" }.Concat(Enum.GetNames<StrouhalSection>())
+            .Select(k => new Choice<string>(l["windtools.vortex.shape." + k], k)).ToList();
+        _vortexShape = VortexShapes[0];
         _cableKind = CableKinds[0];
         _towerWind = TowerWinds[0];
     }
 
     public IReadOnlyList<Choice<int>> CableKinds { get; }
+
+    /// <summary>Seções do Strouhal (Tabela 33): círculo, placa, retângulo e as seções compostas.</summary>
+    public IReadOnlyList<Choice<string>> VortexShapes { get; }
 
     public IReadOnlyList<Choice<TowerWind>> TowerWinds { get; }
 
@@ -201,6 +207,13 @@ public sealed partial class WindToolsViewModel : ObservableObject
     private string _vortexDamping = "0,01";
 
     [ObservableProperty]
+    private Choice<string> _vortexShape;
+
+    /// <summary>Razão da seção na Tabela 33: ℓ2/ℓ1 do retângulo ou b/a das seções compostas.</summary>
+    [ObservableProperty]
+    private string _vortexRatio = "1";
+
+    [ObservableProperty]
     private string _vortexResult = "";
 
     [RelayCommand]
@@ -219,11 +232,30 @@ public sealed partial class WindToolsViewModel : ObservableObject
             var c = _l.Culture;
             var w = wind();
             var v = new VortexShedding(Code(w));
-            var vcr = VortexShedding.CriticalSpeed(f, d, v.StrouhalCircle);
+            var shape = VortexShape?.Value ?? "circle";
+            if (shape is "rectangle" || Enum.IsDefined(typeof(StrouhalSection), shape) && shape != nameof(StrouhalSection.EqualAngle))
+            {
+                if (!TryNumber(VortexRatio, out var ratio0) || ratio0 <= 0)
+                {
+                    VortexResult = _l["windtools.error.vortex"];
+                    return;
+                }
+            }
+
+            TryNumber(VortexRatio, out var ratio);
+            var st = shape switch
+            {
+                "circle" => v.StrouhalCircle,
+                "plateAlong" => v.StrouhalPlate(true),
+                "plateAcross" => v.StrouhalPlate(false),
+                "rectangle" => v.StrouhalRectangle(ratio),
+                _ => v.StrouhalSection(Enum.Parse<StrouhalSection>(shape), ratio),
+            };
+            var vcr = VortexShedding.CriticalSpeed(f, d, st);
             var lines = new List<string>
             {
                 _l.Format(v.NeedsCheck(h, d) ? "windtools.vortex.slender" : "windtools.vortex.stocky", (h / d).ToString("0.#", c)),
-                _l.Format("windtools.vortex.vcr", v.StrouhalCircle.ToString("0.00", c), vcr.ToString("0.0", c)),
+                _l.Format("windtools.vortex.vcr", st.ToString("0.00", c), vcr.ToString("0.0", c), f.ToString("0.###", c), d.ToString("0.###", c)),
             };
             if (w is { V0: > 0 })
             {
@@ -235,10 +267,17 @@ public sealed partial class WindToolsViewModel : ObservableObject
                     vm.ToString("0.0", c)));
             }
 
-            var r = v.CircularResponse(f, d, h, m, zeta);
-            lines.Add(_l.Format("windtools.vortex.response", r.Reynolds.ToString("0.00E+0", c), r.K.ToString("0.000", c),
-                (r.PeakDisplacement * 1000).ToString("0.0", c), r.EquivalentLoad.ToString("0.000", c)));
-            lines.Add(r.Source.ToString());
+            if (shape == "circle")
+            {
+                var r = v.CircularResponse(f, d, h, m, zeta);
+                lines.Add(_l.Format("windtools.vortex.response", r.Reynolds.ToString("0.00E+0", c), r.K.ToString("0.000", c),
+                    (r.PeakDisplacement * 1000).ToString("0.0", c), r.EquivalentLoad.ToString("0.000", c)));
+                lines.Add(r.Source.ToString());
+            }
+            else
+            {
+                lines.Add(_l["windtools.vortex.noResponse"]);
+            }
             VortexResult = string.Join(Environment.NewLine, lines);
         }
         catch (Exception e) when (e is ArgumentOutOfRangeException or NotSupportedException)
