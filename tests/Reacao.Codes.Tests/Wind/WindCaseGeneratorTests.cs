@@ -68,6 +68,25 @@ public class WindCaseGeneratorTests
     /// água de barlavento EFI = −1,1476 e de sotavento GHJ = −0,4, com q no topo. O oitão cruza C1 (até min(2h, b/2) =
     /// 10 m do barlavento) e C2 meio a meio: Ce médio = (−0,9 − 0,5)/2 = −0,7, com q entre o da parede e o do topo.
     /// </summary>
+    // Avisos saem com vírgula decimal mesmo numa máquina com cultura invariante (pedido da Interface B, memoriais).
+    [Fact]
+    public void WarningsUseDecimalComma()
+    {
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+            var g = Run(Shed(), 0.2, -0.3);
+            var q = Assert.Single(g.Warnings, w => w.StartsWith("q = "));
+            Assert.StartsWith($"q = {Q.ToString("0.###", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} kN/m²", q);
+            Assert.Contains(",", q.Split(' ')[2]);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = before;
+        }
+    }
+
     [Fact]
     public void WindPerpendicularToRidge()
     {
