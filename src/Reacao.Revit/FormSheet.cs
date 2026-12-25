@@ -183,10 +183,11 @@ public static class FormSheet
         Try(warnings, "Lugar das etiquetas", () => SheetArrange.Labels(doc, view));
 
         var (w, h) = (Millimeters(width) / scale, Millimeters(height) / scale);
-        Place(doc, sheet, area, view, middle, Around + w / 2, area.Height - Around - h / 2, "1", w / 2, h / 2 + Around + Title - 8);
+        Place(doc, sheet, area, view, middle, Around + w / 2, area.Height - Around - h / 2, "1", w / 2, h / 2 + Around + 4);
         var port = sheet.GetAllViewports().Select(doc.GetElement).Cast<Viewport>().Single();
         PieceSheets.ChangeTitle(doc, port, "Peça", warnings);
-        port.LabelLineLength = Paper(Math.Max(w, 120));
+        // A linha pega o texto todo, de uns 4,9 mm por letra.
+        port.LabelLineLength = Paper(Math.Max(w, 4.9 * (view.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.AsString()?.Length ?? 25)));
     }
 
     private static void Mark(Document doc, View view, Element element, ElementId tag, XYZ at, TagOrientation orientation, List<string> warnings) => Try(warnings, $"Etiqueta de {element.Name}", () =>
