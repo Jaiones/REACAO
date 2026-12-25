@@ -95,6 +95,30 @@ internal static class PieceSheets
         return (sheets, warnings.Distinct().ToList());
     }
 
+    /// <summary>
+    /// Para quem chama sem seleção, com uma peça e o número da folha, como a ponte do SardoAddin: "12: 38, 39" põe também as peças 38 e
+    /// 39 na folha 12, e "12: forma" faz a planta de forma do pavimento da peça.
+    /// </summary>
+    internal static (ViewSheet Sheet, IReadOnlyList<string> Warnings) CreateOne(Document doc, Kind kind, int bar, string number, string titleBlock)
+    {
+        var parts = number.Split(':', 2, StringSplitOptions.TrimEntries);
+        if (parts is [var own, "forma"])
+        {
+            var level = ModelReader.Bars(doc).Find(b => BarNumbers.Of(b) == bar) is { } piece ? FormSheet.LevelOf(piece) : null;
+            return FormSheet.Create(doc, level ?? throw new InvalidOperationException($"{kind.One} {bar} não está num pavimento."), own, titleBlock);
+        }
+
+        List<int> pieces = [bar];
+        if (parts.Length == 2)
+        {
+            pieces.AddRange(parts[1].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Select(p => int.TryParse(p, out var n) ? n : throw new InvalidOperationException($"Peça {p}: o número da folha com peças é como \"12: 38, 39\".")));
+        }
+
+        var (sheets, warnings) = Create(doc, kind, pieces.Distinct().ToList(), parts[0], titleBlock);
+        return (sheets[0], warnings);
+    }
+
     /// <summary>Desenha a peça e a põe no lugar dela na folha; se não couber em nenhuma das escalas, desfaz.</summary>
     private static bool Add(Document doc, Kind kind, ViewSheet sheet, RevitSheetArea area, RevitSheetShelves shelves, int bar, List<string> warnings, double[] parts)
     {
@@ -199,8 +223,8 @@ internal static class PieceSheets
     }
 
     /// <summary>
-    /// Carrega os dois títulos, o grande e o pequeno, feitos de uma família de título do próprio projeto que só tenha nome e escala: a letra
-    /// segue a do escritório, e só o tamanho muda. A família só abre fora de transação.
+    /// Carrega os dois títulos, o grande e o pequeno, feitos de uma família de título do próprio projeto que só tenha nome e escala, com a
+    /// letra das pranchas do João. A família só abre fora de transação.
     /// </summary>
     internal static void Titles(Document doc, List<string> warnings)
     {
@@ -227,6 +251,7 @@ internal static class PieceSheets
                     {
                         types[0].get_Parameter(BuiltInParameter.TEXT_SIZE).Set(Paper(size));
                         types[1].get_Parameter(BuiltInParameter.TEXT_SIZE).Set(Paper(scale));
+                        types.ForEach(t => t.get_Parameter(BuiltInParameter.TEXT_FONT)?.Set(Font));
                     });
                     var file = Path.Combine(folder.FullName, $"{TitleFamily}{name}.rfa");
                     using var options = new SaveAsOptions { OverwriteExistingFile = true };

@@ -23,7 +23,7 @@ public static class BeamSheet
     /// <param name="titleBlock">Nome do tipo ou da família do carimbo; sem ele, o mais usado nas folhas do projeto.</param>
     /// <returns>A folha e o que ficou para conferir.</returns>
     public static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Create(Document doc, int bar, string number, string titleBlock = "") =>
-        PieceSheets.Create(doc, Kind(doc), [bar], number, titleBlock) is var (sheets, warnings) ? (sheets[0], warnings) : default;
+        PieceSheets.CreateOne(doc, Kind(doc), bar, number, titleBlock);
 
     internal static PieceSheets.Kind Kind(Document doc) => new("V", "A viga", "da viga", "das vigas",
         (sheet, area, assembly, bar, beam, rebars, warnings) => Draw(doc, sheet, area, assembly, bar, beam, rebars, warnings));
@@ -112,11 +112,11 @@ public static class BeamSheet
         for (var i = 0; i < upper.Count; i++)
             upper[i].ForEach(b => Lay(b, over - Row * i));
         // Abaixo da seta do corte.
-        Dimension(doc, side, beam, corners, faces, along, -XYZ.BasisZ, 17, style, "comprimento", warnings);
-        Zones(doc, side, corners, stirrups, along, -XYZ.BasisZ, 25, style, warnings, length: true);
+        Dimension(doc, side, beam, corners, faces, along, -XYZ.BasisZ, 21, style, "comprimento", warnings);
+        Zones(doc, side, corners, stirrups, along, -XYZ.BasisZ, 29, style, warnings, length: true);
         // A de baixo mais comprida fecha o desenho: as linhas descem da mais curta para ela.
         for (var i = 0; i < lower.Count; i++)
-            lower[i].ForEach(b => Lay(b, -(height / 2 + 43 + Row * (lower.Count - 1 - i))));
+            lower[i].ForEach(b => Lay(b, -(height / 2 + 47 + Row * (lower.Count - 1 - i))));
         side.CropBoxActive = false;
         doc.Regenerate();
         place();

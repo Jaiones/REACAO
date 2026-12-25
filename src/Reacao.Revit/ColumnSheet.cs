@@ -22,7 +22,7 @@ public static class ColumnSheet
     /// <param name="titleBlock">Nome do tipo ou da família do carimbo; sem ele, o mais usado nas folhas do projeto.</param>
     /// <returns>A folha e o que ficou para conferir.</returns>
     public static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Create(Document doc, int bar, string number, string titleBlock = "") =>
-        PieceSheets.Create(doc, Kind(doc), [bar], number, titleBlock) is var (sheets, warnings) ? (sheets[0], warnings) : default;
+        PieceSheets.CreateOne(doc, Kind(doc), bar, number, titleBlock);
 
     internal static PieceSheets.Kind Kind(Document doc) => new("P", "O pilar", "do pilar", "dos pilares",
         (sheet, area, assembly, bar, column, rebars, warnings) => Draw(doc, sheet, area, assembly, bar, column, rebars, warnings));

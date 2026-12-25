@@ -255,6 +255,7 @@ public static class FormSheet
         definition.AddFilter(new ScheduleFilter(on.FieldId, ScheduleFilterType.Equal, level.Id));
         if (mark is not null)
             definition.AddSortGroupField(new ScheduleSortGroupField(mark.FieldId));
+        Letter(table);
         return table;
     }
 

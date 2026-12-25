@@ -236,21 +236,47 @@ internal static class RebarSheet
             return field;
         }
 
-        var mark = summary ? null : Column(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK, "N", 14);
-        var type = Column(BuiltInParameter.ELEM_TYPE_PARAM, "Bitola e aço", 28);
+        var mark = summary ? null : Column(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK, "N", 11);
+        var type = Column(BuiltInParameter.ELEM_TYPE_PARAM, "Bitola e aço", summary ? 60 : 29);
         if (!summary)
         {
-            Column(BuiltInParameter.REBAR_ELEM_QUANTITY_OF_BARS, "Quant.", 16, total: true);
+            Column(BuiltInParameter.REBAR_ELEM_QUANTITY_OF_BARS, "Quant.", 18, total: true);
             // As barras de uma posição variam milímetros, e o Revit escreveria "varia".
             if (Column(BuiltInParameter.REBAR_ELEM_LENGTH, "Comp. (cm)", 22, UnitTypeId.Centimeters) is { } each && each.CanDisplayMinMax())
                 each.DisplayType = ScheduleFieldDisplayType.Max;
         }
 
-        Column(BuiltInParameter.REBAR_ELEM_TOTAL_LENGTH, "Total (m)", 20, UnitTypeId.Meters, 0.01, total: true);
+        Column(BuiltInParameter.REBAR_ELEM_TOTAL_LENGTH, "Total (m)", summary ? 40 : 20, UnitTypeId.Meters, 0.01, total: true);
         foreach (var field in new[] { mark, type }.OfType<ScheduleField>())
             definition.AddSortGroupField(new ScheduleSortGroupField(field.FieldId));
         definition.IsItemized = false;
+        Letter(table);
     }
+
+    /// <summary>Letra das tabelas, como nas pranchas do João: a padrão do projeto é grande para as colunas.</summary>
+    internal static void Letter(ViewSchedule table)
+    {
+        var doc = table.Document;
+        ElementId Type(double size)
+        {
+            var name = $"Reação {size:0.0} mm";
+            using var collector = new FilteredElementCollector(doc);
+            var types = collector.OfClass(typeof(TextNoteType)).Cast<TextNoteType>().ToList();
+            if (types.Find(t => t.Name == name) is { } ready)
+                return ready.Id;
+            var type = types[0].Duplicate(name);
+            type.get_Parameter(BuiltInParameter.TEXT_FONT)?.Set(Font);
+            type.get_Parameter(BuiltInParameter.TEXT_SIZE)?.Set(Paper(size));
+            foreach (var plain in new[] { BuiltInParameter.TEXT_STYLE_BOLD, BuiltInParameter.TEXT_STYLE_ITALIC, BuiltInParameter.TEXT_STYLE_UNDERLINE })
+                type.get_Parameter(plain)?.Set(0);
+            type.get_Parameter(BuiltInParameter.TEXT_WIDTH_SCALE)?.Set(1.0);
+            return type.Id;
+        }
+
+        (table.TitleTextTypeId, table.HeaderTextTypeId, table.BodyTextTypeId) = (Type(3), Type(2), Type(2));
+    }
+
+    internal const string Font = "Arial";
 
     /// <summary>Concreto cinza e armadura azul.</summary>
     internal static void Paint(Document doc, View view, Element host, ViewDetailLevel rebar)
