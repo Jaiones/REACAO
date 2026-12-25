@@ -21,10 +21,10 @@ public class CriteriaFieldsTests
     }
 
     [Fact]
-    public void Tirante_so_tem_pretensao_e_verificar()
+    public void Tirante_so_tem_pretensao_area_liquida_e_verificar()
     {
         var keys = CriteriaFields.For(SteelDesignCode.Nbr14762, MemberRole.Tie).Select(f => f.Key);
-        Assert.Equal([CriteriaKeys.Pretensioned, CriteriaKeys.CheckOnly], keys);
+        Assert.Equal([CriteriaKeys.Pretensioned, TensionKeys.NetRatio, TensionKeys.Ct, CriteriaKeys.CheckOnly], keys);
     }
 
     [Fact]
