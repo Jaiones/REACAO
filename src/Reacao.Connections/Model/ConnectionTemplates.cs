@@ -288,7 +288,7 @@ public static class ConnectionTemplates
             // Dente no plano x–z (normal −y), centrado na alma, descendo da face de baixo da placa.
             ops.Add(Rectangle(4, -c.PlateThickness - lug.Depth, -c.PlateThickness, -lug.Width / 2, lug.Width / 2,
                 lug.Thickness, c.PlateSteel, new PartPlacement(c.Column, 0, lug.Thickness / 2, 0, PartPlane.XZ)));
-            ops.Add(new WeldOperation(5, 4, 1, false, new FilletWeld(0.006, 2 * lug.Width, 485e3)));
+            ops.Add(new WeldOperation(5, 4, 1, false, new FilletWeld(Design.ColumnBaseDesign.LugWeldLeg(lug, c.PlateThickness), 2 * lug.Width, 485e3)));
         }
 
         return ops.ToArray();
