@@ -93,4 +93,22 @@ public class GussetSupportTests
         var weld = trail.All().Single(x => x.Title == "Solda do tubo na cartela, por cordão");
         Assert.Equal(expected / 20, weld.Verdict!.Utilization / plain.Verdict!.Utilization, 6);
     }
+
+    /// <summary>
+    /// NBR 14762 10.1-a: a ligação da diagonal fina tracionada leva ao menos 50 % da resistência da barra. Cantoneira dobrada
+    /// de 3 mm com 5 kN da análise: a ligação é verificada com 0,5·A·f_y/1,10; com força acima disso, fica a da análise.
+    /// </summary>
+    [Fact]
+    public void Diagonal_fina_tracionada_tem_forca_minima_na_ligacao()
+    {
+        var s = new BraceSection(BraceShape.Angle, 0.00057, 0.05, 0.003, 0.014, 0.05, ColdFormed: true);
+        var l = new BraceLayout(2, 0.016, 0.05, 0.035, 0.0063, 0, 0, 0.005);
+        var g = new BraceGeometry(0.06, 0.09, 0.2, 0.2, 0.15, 0.1, 0.2, 0.05);
+        var steel = Reacao.Catalogs.Materials.SteelGrades.MR250.ToCoreMaterial();
+        var min = 0.5 * 0.00057 * 250e3 / 1.10;
+        var step = BracingDesign.Check(s, l, g, steel, 5, 0, 1).All().Single(x => x.Id.EndsWith(".forca-minima", StringComparison.Ordinal));
+        Assert.Equal(min, step.Value, 6);
+        Assert.DoesNotContain(BracingDesign.Check(s, l, g, steel, min + 1, 0, 1).All(), x => x.Id.EndsWith(".forca-minima", StringComparison.Ordinal));
+        Assert.DoesNotContain(BracingDesign.Check(s with { ColdFormed = false }, l, g, steel, 5, 0, 1).All(), x => x.Id.EndsWith(".forca-minima", StringComparison.Ordinal));
+    }
 }

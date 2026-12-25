@@ -671,7 +671,8 @@ public class BracingDesignTests
     /// <summary>
     /// U 140 x 50 x 2,25 dobrado (f_u = 400 MPa) com 2 parafusos de 16 mm a cada 50 mm e 35 mm até a ponta: a parede segue a
     /// NBR 14762:2010, conta à mão. Esmagamento (10.3.5): α_e = 0,183·2,25 + 1,53 = 1,9418 e 1,9418·16·2,25·400/1,55 =
-    /// 18,04 kN; rasgamento (10.3.4): 2,25·35·400/1,45 = 21,72 kN. A borda máxima de 12·t = 27 mm (NBR 8800, 6.3.12)
+    /// 18,04 kN; rasgamento (10.3.4): 2,25·35·400/1,45 = 21,72 kN. A força mínima de 10.1-a (50 % do escoamento da barra) reprova
+    /// os dois parafusos. A borda máxima de 12·t = 27 mm (NBR 8800, 6.3.12)
     /// reprovava qualquer furação; agora vale só para a cartela (galpão conferido com memorial externo).
     /// </summary>
     [Fact]
@@ -682,10 +683,9 @@ public class BracingDesignTests
         var trail = BracingDesign.Check(u, l, Simple, "MR 250", 25, 5);
         Assert.Equal(18.04, trail.All().Single(x => x.Title == "Esmagamento da parede da diagonal").Value, 2);
         Assert.Equal(21.72, trail.All().Single(x => x.Title.StartsWith("Rasgamento da diagonal", StringComparison.Ordinal)).Value, 2);
-        Assert.True(trail.Verdict!.Ok, string.Join("; ", trail.All().Where(x => x.Verdict is { Ok: false }).Select(x => x.Title)));
-
-        // 40 kN: 20 kN por parafuso passam do esmagamento.
-        Assert.False(BracingDesign.Check(u, l, Simple, "MR 250", 40, 0).Verdict!.Ok);
+        // NBR 14762 10.1-a: a ligação leva ao menos 0,5·5,23·25/1,10 = 59,4 kN, e dois parafusos não bastam (29,7 kN cada).
+        Assert.Equal(0.5 * 5.23e-4 * 250e3 / 1.10, trail.All().Single(x => x.Id.EndsWith(".forca-minima", StringComparison.Ordinal)).Value, 6);
+        Assert.False(trail.Verdict!.Ok);
 
         // A mesma parede laminada continua na NBR 8800, com a borda máxima.
         Assert.Contains(BracingDesign.Check(u with { ColdFormed = false }, l, Simple, "MR 250", 25, 5).All(),
