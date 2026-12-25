@@ -62,7 +62,7 @@ public static partial class ProjectMemorial
             elements.AddRange(Connections(document, forces));
             // Steel deck: a faixa que governa de cada laje mista (Anexo N), com a trilha.
             elements.AddRange(SlabChecks.SteelDeck(document, set).Select(d => d.Result is { } r
-                ? new ApostilaElement($"Laje {d.Name} ({d.Product}, faixa {r.MemberId}, vão {N(d.Span)} m)", "ABNT NBR 8800", r.Checks, r.Notes) { Group = DeckGroup }
+                ? new ApostilaElement($"Laje {d.Name} ({d.Product}, vão {N(d.Span)} m, a pior de {d.Strips} faixa(s))", "ABNT NBR 8800", r.Checks, r.Notes) { Group = DeckGroup }
                 : new ApostilaElement($"Laje {d.Name} ({d.Product})", null, [], [new(CriteriaIssueKind.Error, "LAJE_MISTA", d.Error ?? "Laje não verificada.")]) { Group = DeckGroup }));
         }
 
@@ -82,7 +82,7 @@ public static partial class ProjectMemorial
             chapters.Add(loads);
         if (FoundationSteel(document, ultimate ? forces : null) is { } steel)
             chapters.Add(steel);
-        if (ultimate && Stability(set, forces) is { } stability)
+        if (ultimate && Stability(document, set, forces) is { } stability)
             chapters.Add(stability);
         if (Rates(document, ultimate ? forces : null) is { } rates)
             chapters.Add(rates);
@@ -95,7 +95,7 @@ public static partial class ProjectMemorial
         // Barra sem limite de flecha sai "atende" (só com a nota): uma linha com a contagem para não passar despercebido.
         if (results.Count(r => r.Notes.Any(n => n.Id == "FLECHA_NAO_VERIFICADA")) is > 0 and var noDeflection)
             noUltimate = noUltimate.Append($"{noDeflection} barra(s) sem verificação de flecha: sem limite de flecha nos critérios ou sem combinação de serviço (ELS).");
-        var outside = loadsOutside.Concat(noUltimate).Concat(DesignCoverage.Outside(document, slabsChecked: ultimate)).Concat(set.Messages.Where(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning)
+        var outside = loadsOutside.Concat(noUltimate).Concat(DesignCoverage.Outside(document, slabsChecked: ultimate).Select(WithoutTools)).Concat(set.Messages.Where(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning)
             .Select(m => $"Cálculo: {m.Text}").Distinct()).ToList();
         var doc = new ApostilaDocument(level, MemorialBuilder.Build(document), elements) { Chapters = chapters, Outside = outside };
         if (level != ApostilaLevel.Tutorial)
@@ -106,6 +106,14 @@ public static partial class ProjectMemorial
             ? doc with { Analysis = MemberWalkthroughBuilder.Explain(set.Model!, caseResult, mid) }
             : doc;
     }
+
+    // As linhas da cobertura terminam com as ferramentas do assistente "(gerar_ligacoes e reacao_ligacoes)": servem à IA,
+    // não a quem assina o memorial.
+    private static string WithoutTools(string line) =>
+        System.Text.RegularExpressions.Regex.Replace(line, @" \((?:proposta \w+|gerar_\w+) e reacao_\w+\)(?=\.$)", "");
+
+    // Laje sem nome saía com a coluna vazia no memorial: vale o id, como na tela.
+    private static string Slab(int plate, string? name) => string.IsNullOrEmpty(name) ? $"L{plate}" : name;
 
     private static string N(double v, string format = "0.##") => double.IsFinite(v) ? v.ToString(format, PtBr) : "—";
 
@@ -174,6 +182,9 @@ public static partial class ProjectMemorial
             .SelectMany(f => ConcreteMemberDesigner.FoundationRebars(model, f.Id, forces) is not { } rebars ? []
                 : rebars.Bars.Select(b => (Foundation: f.Id, Mark: new BarMark(b.Mark, b.Diameter, b.Count,
                     b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum()))))
+            // As esperas vêm uma barra por linha (8 linhas iguais "F1.E 1 × 1,28 m"): mesma posição, bitola e comprimento somam.
+            .GroupBy(m => (m.Foundation, m.Mark.Mark, m.Mark.Diameter, Length: Math.Round(m.Mark.Length, 3)))
+            .Select(g => (g.Key.Foundation, Mark: g.First().Mark with { Quantity = g.Sum(m => m.Mark.Quantity) }))
             .ToList();
 
         if (marks.Count == 0)
@@ -349,23 +360,43 @@ public static partial class ProjectMemorial
         }
     }
 
-    /// <summary>Sismo: espectros e direções dos casos sísmicos (NBR 15421), com os parâmetros gravados no espectro.</summary>
+    /// <summary>
+    /// Sismo: os casos de forças horizontais equivalentes (casos de carga, que entram nas combinações) e os espectrais
+    /// (NBR 15421), com os parâmetros gravados no espectro. O texto antigo falava só em análise espectral, e o prédio de teste
+    /// combinava só as forças equivalentes.
+    /// </summary>
     private static MemorialChapter? Seismic(StructuralModel model)
     {
-        if (model.SeismicCases.Count == 0)
+        var equivalent = model.LoadCases.Where(c => c.Nature == LoadNature.Seismic).ToList();
+        if (model.SeismicCases.Count == 0 && equivalent.Count == 0)
             return null;
-        var rows = model.SeismicCases.Select(c =>
+        var tables = new List<MemorialTable>();
+        var text = new List<string>();
+        if (equivalent.Count > 0)
         {
-            var parameters = c.Spectrum is ISpectrumParameters { Parameters: { Count: > 0 } p }
-                ? string.Join("; ", p.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv =>
-                    $"{kv.Key} = {(double.TryParse(kv.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? N(v, "0.###") : kv.Value)}"))
-                : "—";
-            return (IReadOnlyList<string>)[c.Name, $"X {N(c.FactorX)}; Y {N(c.FactorY)}; Z {N(c.FactorZ)}",
-                c.Directions == DirectionCombination.Srss ? "raiz da soma dos quadrados" : "regra dos 100/30", N(c.Damping * 100, "0.#") + " %", parameters];
-        }).ToList();
-        return new MemorialChapter("Sismo",
-            ["Análise espectral com os casos abaixo; os modos e as combinações das direções são do motor de análise."],
-            [new MemorialTable("Casos sísmicos", ["Caso", "Fatores por direção", "Combinação das direções", "Amortecimento", "Parâmetros do espectro"], rows)])
+            text.Add("Forças horizontais equivalentes (seção 9) lançadas como casos de carga de natureza sísmica: são elas que entram nas combinações excepcionais.");
+            tables.Add(new MemorialTable("Casos de forças horizontais equivalentes", ["Caso", "Descrição"],
+                equivalent.Select(c => (IReadOnlyList<string>)[c.Name, string.IsNullOrEmpty(c.Description) ? "—" : c.Description]).ToList()));
+        }
+
+        if (model.SeismicCases.Count > 0)
+        {
+            text.Add(equivalent.Count > 0
+                ? "Análise espectral calculada à parte com os casos abaixo (modos e combinação das direções pelo motor de análise); os resultados espectrais servem de conferência e não entram nas combinações geradas."
+                : "Análise espectral com os casos abaixo; os modos e as combinações das direções são do motor de análise.");
+            var rows = model.SeismicCases.Select(c =>
+            {
+                var parameters = c.Spectrum is ISpectrumParameters { Parameters: { Count: > 0 } p }
+                    ? string.Join("; ", p.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv =>
+                        $"{kv.Key} = {(double.TryParse(kv.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? N(v, "0.###") : kv.Value)}"))
+                    : "—";
+                return (IReadOnlyList<string>)[c.Name, $"X {N(c.FactorX)}; Y {N(c.FactorY)}; Z {N(c.FactorZ)}",
+                    c.Directions == DirectionCombination.Srss ? "raiz da soma dos quadrados" : "regra dos 100/30", N(c.Damping * 100, "0.#") + " %", parameters];
+            }).ToList();
+            tables.Add(new MemorialTable("Casos espectrais", ["Caso", "Fatores por direção", "Combinação das direções", "Amortecimento", "Parâmetros do espectro"], rows));
+        }
+
+        return new MemorialChapter("Sismo", text, tables)
         {
             Norms = [new NormReference("ABNT NBR 15421", "2006")],
         };
@@ -387,7 +418,7 @@ public static partial class ProjectMemorial
         {
             tables.Add(new MemorialTable("Lajes maciças: armadura de flexão (Wood e Armer, direções locais da malha)",
                 ["Laje", "h (cm)", "Md inf. x / y (kN·m/m)", "Md sup. x / y (kN·m/m)", "As inf. x / y (cm²/m)", "As sup. x / y (cm²/m)", "As,mín inf. / sup. (cm²/m)", "Situação"],
-                flexure.Select(r => (IReadOnlyList<string>)[r.Name, N(r.Thickness * 100, "0.#"),
+                flexure.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), N(r.Thickness * 100, "0.#"),
                     $"{N(r.MdBottomX)} / {N(r.MdBottomY)}", $"{N(-r.MdTopX)} / {N(-r.MdTopY)}",
                     $"{Cm2(r.AsBottomX)} / {Cm2(r.AsBottomY)}", $"{Cm2(r.AsTopX)} / {Cm2(r.AsTopY)}", $"{Cm2(r.AsMinBottom)} / {Cm2(r.AsMinTop)}",
                     r.Error ?? "atende"]).ToList())
@@ -401,8 +432,8 @@ public static partial class ProjectMemorial
             tables.Add(new MemorialTable("Lajes maciças: flecha (17.3.2.1, Tabela 13.3) e abertura de fissuras (17.3.3.2, Tabela 13.4)",
                 ["Laje", "ℓx (m)", "Flecha elástica (mm)", "Branson", "Fluência", "Flecha total / limite (mm)", "Ma quase perm. / freq. (kN·m/m)", "φ (mm)", "wk / limite (mm)", "Situação"],
                 service.Select(r => (IReadOnlyList<string>)(r.Error is { } e
-                    ? [string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name, "", "", "", "", "", "", "", "", e]
-                    : [string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name, N(r.Lx), N(r.ElasticDeflection * 1000, "0.0"), N(r.StiffnessFactor),
+                    ? [Slab(r.Plate, r.Name), "", "", "", "", "", "", "", "", e]
+                    : [Slab(r.Plate, r.Name), N(r.Lx), N(r.ElasticDeflection * 1000, "0.0"), N(r.StiffnessFactor),
                         N(r.CreepFactor), $"{N(r.Deflection * 1000, "0.0")} / {N(r.DeflectionLimit * 1000, "0.0")}",
                         $"{N(r.MaQuasiPermanent)} / {N(r.MaFrequent)}", N(r.Diameter * 1000, "0.#"),
                         $"{N(r.Wk * 1000, "0.00")} / {N(r.WkLimit * 1000, "0.0")}", r.Ok ? "atende" : "NÃO ATENDE"])).ToList())
@@ -416,7 +447,7 @@ public static partial class ProjectMemorial
             static string Mpa(double kn) => N(kn / 1000, "0.00");
             tables.Add(new MemorialTable("Lajes protendidas: tensões nas faces no ato e em serviço (17.2.4.3.2 e 17.2.4.4), tração positiva",
                 ["Laje", "Situação", "Combinação", "Ponto (x; y, direção)", "σ topo / base (MPa)", "Limite compressão / tração (MPa)", "Item", "Aproveitamento", "Situação"],
-                prestressed.Select(r => (IReadOnlyList<string>)[r.Name, r.Check.Situation, r.Combination, $"{N(r.X)}; {N(r.Y)}, {r.Direction}",
+                prestressed.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), r.Check.Situation, r.Combination, $"{N(r.X)}; {N(r.Y)}, {r.Direction}",
                     $"{Mpa(r.Check.Top)} / {Mpa(r.Check.Bottom)}", $"{Mpa(r.Check.CompressionLimit)} / {Mpa(r.Check.TensionLimit)}", r.Check.Item,
                     N(r.Check.Utilization, "0.00"), r.Ok ? "atende" : "NÃO ATENDE"]).ToList())
             {
@@ -428,7 +459,7 @@ public static partial class ProjectMemorial
         {
             tables.Add(new MemorialTable("Lajes nervuradas, treliçadas e de vigota: nervura mais solicitada como viga T",
                 ["Laje", "Nervuras", "Md+ (kN·m)", "As+ (cm²)", "Md− (kN·m)", "As− (cm²)", "Vd (kN)", "Cortante", "Situação"],
-                ribbed.Select(r => (IReadOnlyList<string>)[r.Name, r.Ribs == 0 ? "casca equivalente" : r.Ribs.ToString(PtBr),
+                ribbed.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), r.Ribs == 0 ? "casca equivalente" : r.Ribs.ToString(PtBr),
                     N(r.MdPositive), Cm2(r.AsPositive), N(r.MdNegative), Cm2(r.AsNegative), N(r.Vd), N(r.ShearUtilization, "0.00"),
                     r.Error ?? (!r.GeometryOk ? "geometria fora de 13.2.4.2" : r.Ok ? "atende" : "NÃO ATENDE")]).ToList())
             {
