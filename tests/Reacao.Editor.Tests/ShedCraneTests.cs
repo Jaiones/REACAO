@@ -1,3 +1,5 @@
+using Reacao.Editor.Catalog;
+using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Nbr;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
@@ -102,6 +104,36 @@ public sealed class ShedCraneTests(ITestOutputHelper output)
             doc = PropertyEdits.AddCombination($"ELS — G + {name}", [new(g, 1.0), new(p, 1.0)]).Apply(doc);
         }
 
+        new ShedSweepTests(output).Optimized(doc, 20 * 24, 60);
+    }
+
+    [Fact]
+    public void Viga_de_rolamento_com_U_de_capa_entra_na_troca_e_mantem_o_U()
+    {
+        // U de capa soldado na mesa superior (CompositeArrangement.CapChannel, verificado pela Normas no #971): a troca muda o
+        // W e mantém o U, que leva a força transversal da ponte e trava a mesa comprimida.
+        var u = ProfileCatalogs.FindAll("U 254 x 22,8").First();
+        var w = ProfileCatalogs.FindAll("W 360 x 44,6").First();
+        var capped = CompositeReferences.ToSection(new CompositeSection(w, CompositeArrangement.CapChannel, Reacao.Catalogs.Profiles.CompositeConnection.Welded, new CompositeData(), u));
+        var doc = ShedSweepTests.Shed(20, 6, 4, 8, 0.10, 0.5, crane: Crane() with { Beam = capped }, baseSupport: SupportType.Fixed);
+        int Key(string name) => doc.LoadCases.First(c => c.Name == name).Key;
+        var (g, q) = (Key("G"), Key("Q"));
+        foreach (var p in doc.LoadGroups.Single(x => x.Name == "Ponte").CaseKeys)
+        {
+            var name = doc.LoadCases.First(c => c.Key == p).Name;
+            doc = PropertyEdits.AddCombination($"ELU — 1,25 G + 1,5 {name} + 1,2 Q", [new(g, 1.25), new(p, 1.5), new(q, 1.2)]).Apply(doc);
+            doc = PropertyEdits.AddCombination($"ELS — G + {name}", [new(g, 1.0), new(p, 1.0)]).Apply(doc);
+        }
+
+        var runways = doc.Members.Values.Where(m => m.Criterion?.Name == "Galpão · vigas de rolamento").Select(m => m.Id).ToList();
+        Assert.NotEmpty(runways);
+        var r = GroupOptimizer.Run(doc, GroupOptimizer.ByRole(doc), maxAnalyses: 8, driftRatio: 300, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(r.Skipped, n => n.Contains("rolamento"));
+        var group = r.Groups.Single(x => x.Members.SequenceEqual(runways));
+        output.WriteLine($"{group.Name}: {group.Before} -> {group.After}, {group.Utilization:P0}");
+        Assert.True(group.Ok);
+        Assert.Equal("CapChannel", group.Section!.Profile!.Arrangement);
+        Assert.Equal("U 254 x 22,8", group.Section.Profile.Second);
         new ShedSweepTests(output).Optimized(doc, 20 * 24, 60);
     }
 }
