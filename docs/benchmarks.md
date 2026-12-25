@@ -1508,3 +1508,35 @@ Achados:
   e os deslocamentos de 2ª ordem batem com o WC a 0,5 %, o que indica que a referência é que está errada.
 - **Pórticos 5 a 8:** o Px da planilha de modelo tem o sinal trocado em relação aos resultados. Com o sinal trocado,
   o LA bate a 0,004 %. A correção está anotada em cada arquivo.
+
+## Carga de área chega certa às barras e às lajes (`AreaLoadBalanceTests`, 22/12)
+
+Em quatro planos (horizontal, telhado de 10°, 30° girado em planta, parede), pela montagem do modelo de análise:
+força total q·A na direção da carga (global ou normal), momento nulo em torno do centroide onde o caminho é
+estaticamente exato, e a parcela de cada barra.
+
+| Caso | Confere | Resultado |
+| --- | --- | --- |
+| Uma direção, vigas a 0, 2, 5 e 6 m, viga da borda maior que o pano | q·b·L por viga (b = 1,0; 2,5; 2,0; 0,5 m), laterais sem carga, momento nulo | Dentro de 2 células da grade do pano (0,06 m em 6 m) |
+| Uma direção em paralelogramo | q·A/2 em cada viga, momento nulo | 0,5% |
+| Duas direções em retângulo 8 × 5 m | Trapézios q·13,75 e triângulos q·6,25 (retas a 45°, NBR 6118, 14.7.6.1) | 1% |
+| Duas direções em L (côncavo) | Força total, nada fora, as seis barras carregadas | Exato |
+| Laje 6 × 4 m com abertura 2 × 1 m | Pressão das cascas = q·22 m², momento nulo no centroide da área líquida | 10⁻⁹ |
+
+Nó arredondado a 0,1 mm (como a tela grava) em pano inclinado fica no teste do #955 (`PanelNormalLoadTests`).
+
+## Problemas publicados que faltavam (`PublishedBenchmarkTests`, 22/12)
+
+| Problema | Referência | Reação |
+| --- | --- | --- |
+| Placa quadrada torcida, apoiada em três cantos, malha 8 × 8 com nós internos fora de esquadro | w = P·a²/(2D(1 − ν)) (Timoshenko e Woinowsky-Krieger, art. 11) | +0,1% |
+| Placa esconsa de Morley, 30°, L/t = 1000, apoio só na flecha | w = 0,4083·10⁻³·qL⁴/D (Morley, 1963) | −16% (16 × 16), −11% (32 × 32), −7% (64 × 64); igual ao ShellMITC4 do OpenSees 3.8 na mesma malha a 10⁻³; ShellDKGQ dá 0,443, 0,425 e 0,418 |
+| Flambagem de placa quadrada apoiada sob cisalhamento puro, 32 × 32 | k = 9,34 (Timoshenko e Gere, art. 9.7) | 9,39 (+0,5%); 9,52 com 20 × 20 |
+| Quadro rotulado com X de tirantes só de tração, força lateral e P nos pilares, P-Delta | Δ = H/(k − 2P/h), k = E·A·cos²θ/d (Galambos e Surovek, cap. 2) | +0,06% com P = 0,5·P_cr; +0,3% com 0,8·P_cr; diagonal comprimida desligada |
+
+- **Membrana de Cook** (trapézio 48 × 44/16, E = 1, ν = 1/3, F = 1): o valor citado na literatura, 23,96, não foi
+  reproduzido. O Reação converge para 25,1 (64 × 64) e um cálculo independente com Q4 de integração completa dá
+  25,04 (64 × 64) e 25,16 (256 × 256). Como a referência não fechou com o enunciado, o caso não entrou no teste.
+- Já estavam cobertos e não foram repetidos: modal e espectro (SAP2000 1-020 a 1-025; Chopra), flambagem de placa à
+  compressão e à flexão no plano, MacNeal e Harder (malha distorcida de membrana e de flexão, viga torcida, casca
+  hemisférica), Scordelis-Lo e α_cr dos 22 pórticos de Ziemian.

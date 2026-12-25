@@ -166,13 +166,20 @@ public abstract record SteelConnection
     public int Node { get; }
 
     /// <summary>Barra que apoia.</summary>
-    public int SupportingMember { get; }
+    public int SupportingMember { get; private init; }
 
     /// <summary>Barra apoiada.</summary>
-    public int SupportedMember { get; }
+    public int SupportedMember { get; private init; }
 
     /// <summary>Face do apoio.</summary>
     public SupportFace Face { get; }
+
+    /// <summary>
+    /// A ligação com os números das barras trocados por <paramref name="map"/> (barra dividida: a ligação passa ao trecho
+    /// que chega ao nó dela). A fundação (0) fica como está.
+    /// </summary>
+    public virtual SteelConnection WithMembers(Func<int, int> map) =>
+        this with { SupportingMember = SupportingMember == 0 ? 0 : map(SupportingMember), SupportedMember = map(SupportedMember) };
 }
 
 /// <summary>

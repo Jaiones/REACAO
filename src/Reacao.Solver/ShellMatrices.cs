@@ -110,7 +110,30 @@ internal sealed class ShellMatrices : IShellMatrices
             _h[i] = Vector3.Dot(p, ez);
         }
 
+        _centerJacobian = Natural(0, 0).J;
+        // Os pontos de integração, os nós e o centro voltam em toda resolução: ficam prontos (só leitura, porque as cópias
+        // do elemento os compartilham).
+        _known = Points().Select(p => (p.Xi, p.Eta)).Concat(Xi.Zip(Eta)).Append((0.0, 0.0))
+            .Select(p => new KnownPoint(p.Item1, p.Item2, Shape(p.Item1, p.Item2), ShearRows(p.Item1, p.Item2))).ToArray();
         LocalStiffness = BuildLocalStiffness();
+    }
+
+    private sealed record KnownPoint(double Xi, double Eta, (double[] N, double[] Dx, double[] Dy, double Det) Shape, double[,] Shear);
+
+    private readonly KnownPoint[] _known = [];
+    private readonly double[,] _centerJacobian;
+
+    private KnownPoint? Known(double xi, double eta)
+    {
+        foreach (var p in _known)
+        {
+            if (p.Xi == xi && p.Eta == eta)
+            {
+                return p;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Rigidez 24×24 nos eixos locais; por nó: u, v, w, θx, θy, θz.</summary>
@@ -333,7 +356,7 @@ internal sealed class ShellMatrices : IShellMatrices
     /// </summary>
     internal double[,] IncompatibleAt(double xi, double eta)
     {
-        var (_, _, _, j0) = Natural(0, 0);
+        var j0 = _centerJacobian;
         var (_, _, _, det) = Shape(xi, eta);
         var g = new double[6, 4];
         double[] pxi = { -2 * xi, 0 };
@@ -519,7 +542,7 @@ internal sealed class ShellMatrices : IShellMatrices
         // Modos incompatíveis da membrana: amplitudes a = −X·(u, v) e derivadas com o jacobiano do centro.
         if ((xi != 0 || eta != 0) && _membraneRecover is not null)
         {
-            var (_, _, _, j0) = Natural(0, 0);
+            var j0 = _centerJacobian;
             var amplitude = new double[4];
             for (var a = 0; a < 4; a++)
             {
@@ -583,20 +606,19 @@ internal sealed class ShellMatrices : IShellMatrices
         }
     }
 
-    private static IEnumerable<(double Xi, double Eta, double Weight)> Points()
-    {
-        foreach (var a in new[] { -Gauss, Gauss })
-        {
-            foreach (var b in new[] { -Gauss, Gauss })
-            {
-                yield return (a, b, 1.0);
-            }
-        }
-    }
+    private static readonly (double Xi, double Eta, double Weight)[] GaussPoints =
+        [(-Gauss, -Gauss, 1.0), (-Gauss, Gauss, 1.0), (Gauss, -Gauss, 1.0), (Gauss, Gauss, 1.0)];
+
+    private static (double Xi, double Eta, double Weight)[] Points() => GaussPoints;
 
     /// <summary>Funções de forma, derivadas em x e y e determinante do jacobiano.</summary>
     private (double[] N, double[] Dx, double[] Dy, double Det) Shape(double xi, double eta)
     {
+        if (Known(xi, eta) is { } known)
+        {
+            return known.Shape;
+        }
+
         var (n, dxi, deta, j) = Natural(xi, eta);
         var det = j[0, 0] * j[1, 1] - j[0, 1] * j[1, 0];
         var dx = new double[4];
@@ -636,6 +658,11 @@ internal sealed class ShellMatrices : IShellMatrices
     /// </summary>
     private double[,] ShearRows(double xi, double eta)
     {
+        if (Known(xi, eta) is { } known)
+        {
+            return known.Shear;
+        }
+
         // γξ nos pontos A (0, 1) e C (0, −1); γη nos pontos D (1, 0) e B (−1, 0).
         var gXi = new double[12];
         var gEta = new double[12];
@@ -683,7 +710,7 @@ internal sealed class ShellMatrices : IShellMatrices
         // ----- Membrana com modos incompatíveis -----
         var dm = ShellConstitutive.Scale(_material.Q, t);
         var km = new double[12, 12];
-        var (_, _, _, j0) = Natural(0, 0);
+        var j0 = _centerJacobian;
         foreach (var (xi, eta, weight) in Points())
         {
             var (_, dx, dy, det) = Shape(xi, eta);

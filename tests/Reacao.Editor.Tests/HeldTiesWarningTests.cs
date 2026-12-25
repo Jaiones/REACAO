@@ -17,7 +17,9 @@ public sealed class HeldTiesWarningTests
     [Fact]
     public void Correntes_mantidas_na_2a_ordem_viram_pendencia()
     {
-        var doc = ShedSweepTests.Shed(25, 6, 5, 8, 0.10, 0.6);
+        // Sem os pares de X que o gerador registra (#970): com eles a P-Delta já trata o X como par e não precisa segurar
+        // as correntes; aqui vale o caso do X lançado à mão, sem par.
+        var doc = ShedSweepTests.Shed(25, 6, 5, 8, 0.10, 0.6) with { BracingPairs = [] };
         var set = AnalysisRunner.Run(doc, 0, TestContext.Current.CancellationToken, secondOrder: true);
         var held = Assert.Single(set.Messages, m => m.Code == "PDELTA_TIRANTES_MANTIDOS" && m.Text.StartsWith("ELS 02", StringComparison.Ordinal));
         Assert.Equal(MessageSeverity.Warning, held.Severity);

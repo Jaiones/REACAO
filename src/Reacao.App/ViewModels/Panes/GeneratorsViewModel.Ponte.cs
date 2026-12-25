@@ -10,7 +10,7 @@ namespace Reacao.App.ViewModels.Panes;
 /// Ponte rolante no gerador de galpão (GeneratorEdits.ShedCrane, pedido da frente Catálogo no #918). O usuário dá a
 /// geometria, as cargas das rodas e os dados da ponte; impacto vertical (C.1), força transversal (C.2, Tabela C.1) e
 /// longitudinal (C.2) saem da NBR 6120:2019. Flecha L/600 abaixo de 200 kN de carga içada e L/800 a partir dela (ABNT NBR
-/// 8800:2024, Tabela C.1).
+/// 8800:2024, Tabela B.1).
 /// </summary>
 public sealed partial class GeneratorsViewModel
 {

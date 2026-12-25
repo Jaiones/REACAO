@@ -4,8 +4,8 @@ using Reacao.Core.Model;
 namespace Reacao.Codes.Tests.Design;
 
 /// <summary>
-/// Campos de critério por tipo de barra (roteiro 4.2b). Os padrões de flecha seguem a NBR 8800:2024, Anexo C,
-/// Tabela C.1: viga de piso L/350 e terça de cobertura L/180.
+/// Campos de critério por tipo de barra (roteiro 4.2b). Os padrões de flecha seguem a NBR 8800:2024, Anexo B,
+/// Tabela B.1: viga de piso L/350 e terça de cobertura L/180.
 /// </summary>
 public class CriteriaFieldsTests
 {
