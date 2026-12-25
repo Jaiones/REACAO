@@ -92,6 +92,65 @@ public class TubeBaseDesignTests
         Assert.True(TubeBaseDesign.Check(s, TubeBaseDesign.Size(s, new BaseForces("", 0, 313.6, 33)), 0, 313.6, 33).Verdict!.Ok);
     }
 
+    /// <summary>
+    /// Conta à mão, com o tubo Ø 168,3 na placa de 350 e os chumbadores a a = 270 mm; h_c = 0,80·168,3 = 134,64 mm.
+    /// N = −100 kN e M = 10 kN·m: concreto 100 + 4·10/0,1683 = 337,7 kN; chumbadores 4·(10/0,40464 − 100·0,13464/(2·0,40464))
+    /// = 32,3 kN; solda 237,7 − 100 = 137,7 kN. N = +50 e M = 2: e = 40 mm &lt; a/2, as duas linhas puxam,
+    /// 50 + 2·2/0,27 = 64,8 kN. Equilíbrio de uma linha só: T·(a + h_c)/2 + N_c·h_c/2 = M.
+    /// </summary>
+    [Fact]
+    public void Momento_na_base_vira_forca_axial_equivalente()
+    {
+        var s = new BraceSection(BraceShape.CircularTube, 0.00542, 0.1683, 0.01097, 0, 0.1683);
+        var l = new TubeBaseLayout(0.35, 0.35, 0.0315, 0.0222, 0.04, 0.010, 30e3);
+        var e = TubeBaseDesign.Equivalent(s, l, -100, 10, 0);
+        Assert.Equal(337.67, e.Compression, 2);
+        Assert.Equal(32.31, e.Anchors, 2);
+        Assert.Equal(137.67, e.Weld, 2);
+        Assert.Equal(10, e.Anchors / 2 * (0.27 + 0.13464) / 2 + 100 * 0.13464 / 2, 6);
+        Assert.Equal(e, TubeBaseDesign.Equivalent(s, l, -100, 0, -10));
+        Assert.Equal(64.81, TubeBaseDesign.Equivalent(s, l, 50, 2, 0).Anchors, 2);
+
+        // Só força axial: nada muda.
+        Assert.Equal((100, 0, 0), TubeBaseDesign.Equivalent(s, l, -100, 0, 0));
+        Assert.Equal((0, 50, 50), TubeBaseDesign.Equivalent(s, l, 50, 0, 0));
+
+        // Tubo quadrado de parede fina: A/W = 2·2h/(4h²/3) = 3/h.
+        var box = new BraceSection(BraceShape.RectangularTube, 0.005, 0.150, 0.008, 0, 0.150);
+        Assert.Equal(100 + 3 * 10 / 0.150, TubeBaseDesign.Equivalent(box, l, -100, 10, 0).Compression, 6);
+    }
+
+    /// <summary>Pilar engastado: compressão e momento em torno de y na mesma combinação.</summary>
+    private sealed class Bent(double n, double my) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            new[] { new SectionForces(0, n, 0, 10, 0, my, 0), new SectionForces(4, n, 0, 10, 0, 0, 0) };
+    }
+
+    [Fact]
+    public void Base_engastada_verifica_o_momento()
+    {
+        var section = Tube(168, 11);
+        var model = new StructuralModel();
+        var foot = model.AddNode(1, 0, 0, 0);
+        model.AddMember(new Member(1, foot, model.AddNode(2, 0, 0, 4), section, SteelGrades.MR250.ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddSupport(Support.Fixed(foot));
+
+        // A placa dimensionada só para N reprova quando o momento aparece (antes passava, sem aviso).
+        model.Connections = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), new Bent(-100, 0)).Connections;
+        Assert.True(Assert.Single(ConnectionChecks.Run(model, new Bent(-100, 0))).Trail!.Verdict!.Ok);
+        var bent = Assert.Single(ConnectionChecks.Run(model, new Bent(-100, 40))).Trail!;
+        Assert.False(bent.Verdict!.Ok);
+        Assert.Contains(bent.All(), x => x.Id == "ligacao.base-tubo.momento");
+
+        // Gerada com o momento, a base passa.
+        model.Connections = [];
+        model.Connections = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), new Bent(-100, 40)).Connections;
+        Assert.True(Assert.Single(ConnectionChecks.Run(model, new Bent(-100, 40))).Trail!.Verdict!.Ok);
+    }
+
     /// <summary>Pilar com N e diagonal a 45° com tração D: a placa recebe a reação do nó, não só a do pilar.</summary>
     private sealed class Braced(double column, double brace) : IDesignForces
     {

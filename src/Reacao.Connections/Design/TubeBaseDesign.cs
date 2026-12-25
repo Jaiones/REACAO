@@ -14,14 +14,19 @@ namespace Reacao.Connections.Design;
 public sealed record TubeBaseLayout(double Length, double Width, double Plate, double Anchor, double Edge, double WeldLeg, double Fck);
 
 /// <summary>Esforços da base: maior compressão, maior tração (positivas) e maior cortante resultante (kN).</summary>
-public sealed record BaseForces(string Combination, double Compression, double Tension, double Shear);
+/// <param name="Moments">Força axial (tração positiva) e momentos na base, por combinação; nulo ou vazio na base articulada.</param>
+public sealed record BaseForces(string Combination, double Compression, double Tension, double Shear, IReadOnlyList<BaseMoment>? Moments = null);
+
+/// <summary>Força axial (kN, tração positiva) e momentos (kN·m) em torno dos eixos locais y e z do pilar na base.</summary>
+public sealed record BaseMoment(string Combination, double N, double My, double Mz);
 
 /// <summary>
-/// Base articulada de pilar tubular (CHS ou RHS) pelo método da área efetiva do SCI P358 (2014) cap. 7, verificações 1 a
+/// Base de pilar tubular (CHS ou RHS) pelo método da área efetiva do SCI P358 (2014) cap. 7, verificações 1 a
 /// 4 (exemplos 3 e 4 do item 7), com as resistências da NBR 8800:2024: concreto pela pressão de contato (6.6.5, sem
 /// contar o bloco: A₂ = A₁), espessura mínima com γ_a1, filete (6.2.5) e chumbadores à tração e ao corte (6.3.3). A
 /// tração (arrancamento) vai toda para os chumbadores, passa à placa por flexão (<see cref="UpliftThickness"/>) e ao tubo
-/// pelo filete; a ancoragem no concreto fica de fora.
+/// pelo filete; a ancoragem no concreto fica de fora. O momento da base engastada entra como força axial equivalente
+/// (<see cref="Equivalent"/>).
 /// </summary>
 public static class TubeBaseDesign
 {
@@ -99,8 +104,71 @@ public static class TubeBaseDesign
         return Math.Max(straight, Thickness(each * lever, width));
     }
 
+    /// <summary>
+    /// Forças axiais equivalentes a N e aos momentos de uma combinação (N e M em módulo, tração positiva):
+    /// <list type="bullet">
+    /// <item>concreto e solda: a tensão na fibra extrema da parede fina, σ·A = N ± M·(A/W), no contorno inteiro; no tubo
+    /// circular A/W = 4/d e no retangular A/W = 2·(h + b)/(h²/3 + b·h);</item>
+    /// <item>chumbadores: quatro vezes a força do mais tracionado. Com e ≤ a/2 as duas linhas puxam (N/4 + M/(2a), a =
+    /// distância entre as linhas); acima disso, o equilíbrio em torno da linha de flexão do lado comprimido
+    /// (0,95·h ou 0,80·d, a mesma de <see cref="UpliftThickness"/>), com braço (a + 0,95·h)/2. A compressão alivia uma vez
+    /// só quando há momento nos dois eixos.</item>
+    /// </list>
+    /// </summary>
+    public static (double Compression, double Anchors, double Weld) Equivalent(BraceSection s, TubeBaseLayout l, double n, double my, double mz)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        ArgumentNullException.ThrowIfNull(l);
+        var round = s.Shape == BraceShape.CircularTube;
+        var (h, b) = round ? (s.Width, s.Width) : (s.Width, s.Depth);
+        var (m, k) = (Math.Abs(my), Math.Abs(mz));
+        double Ratio(double along, double across) => 2 * (along + across) / (along * along / 3 + along * across);
+        var bending = round ? 4 / h * Math.Sqrt(m * m + k * k) : m * Ratio(h, b) + k * Ratio(b, h);
+        var (az, ay) = (l.Length - 2 * l.Edge, l.Width - 2 * l.Edge);
+        var (cz, cy) = round ? (0.80 * h, 0.80 * b) : (0.95 * h, 0.95 * b);
+        var (sz, sy) = (cz / (2 * (az + cz)), cy / (2 * (ay + cy)));
+        var pry = m / (az + cz) + k / (ay + cy) + n * (n < 0 ? Math.Min(sz, sy) : Math.Max(sz, sy));
+        var both = n > 0 ? n / 4 + m / (2 * az) + k / (2 * ay) : 0;
+        return (Math.Max(bending - n, 0), 4 * Math.Max(Math.Max(pry, both), 0), Math.Max(bending + n, 0));
+    }
+
+    /// <summary>Verifica a base com a reação de cada combinação, inclusive os momentos da base engastada.</summary>
+    public static CalcStep Check(BraceSection s, TubeBaseLayout l, BaseForces f, int id = 0)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        if (f.Moments is not { Count: > 0 } moments)
+        {
+            return Check(s, l, f.Compression, f.Tension, f.Shear, id);
+        }
+
+        var all = moments.Select(x => (M: x, E: Equivalent(s, l, x.N, x.My, x.Mz))).ToList();
+        var compression = all.MaxBy(x => x.E.Compression);
+        var anchors = all.MaxBy(x => x.E.Anchors);
+        var weld = all.Max(x => x.E.Weld);
+        var governing = (anchors.E.Anchors > 0 ? anchors : compression).M;
+        return Check(s, l, Math.Max(f.Compression, compression.E.Compression), Math.Max(f.Tension, anchors.E.Anchors), f.Shear, id, Math.Max(f.Tension, weld), new CalcStep
+        {
+            Id = Prefix + ".momento",
+            Title = "Momento na base: forças axiais equivalentes",
+            Formula = "concreto e solda: |N| + M·A/W; chumbadores: 4·[M/(a + h_c) + N·h_c/(2·(a + h_c))], ou N + 2·M/a com as duas linhas tracionadas",
+            Symbols = new[]
+            {
+                new TrailSymbol("N", governing.N, "kN", $"tração positiva, {governing.Combination}"),
+                new TrailSymbol("M_y", governing.My, "kN·m", governing.Combination), new TrailSymbol("M_z", governing.Mz, "kN·m", governing.Combination),
+                new TrailSymbol("C_eq", compression.E.Compression, "kN", $"compressão equivalente, {compression.M.Combination}"),
+                new TrailSymbol("T_eq", anchors.E.Anchors, "kN", $"tração equivalente nos quatro chumbadores, {anchors.M.Combination}"),
+                new TrailSymbol("T_solda", weld, "kN", "tração equivalente na solda"),
+            },
+            Value = anchors.E.Anchors,
+            Unit = "kN",
+        });
+    }
+
     /// <summary>Verifica a base para os esforços dados.</summary>
-    public static CalcStep Check(BraceSection s, TubeBaseLayout l, double compression, double tension, double shear, int id = 0)
+    public static CalcStep Check(BraceSection s, TubeBaseLayout l, double compression, double tension, double shear, int id = 0) =>
+        Check(s, l, compression, tension, shear, id, tension, null);
+
+    private static CalcStep Check(BraceSection s, TubeBaseLayout l, double compression, double tension, double shear, int id, double weldTension, CalcStep? moment)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(l);
@@ -112,6 +180,11 @@ public static class TubeBaseDesign
         var plate = ConnectionMaterials.Steel(BracingDesign.Steel);
         var root = new CalcStep { Id = Prefix, Title = $"Ligação {id}: placa de base de tubo" };
         var books = new[] { new BookReference("sci-p358", "item 7, exemplos 3 e 4") };
+
+        if (moment is not null)
+        {
+            root.Add(moment);
+        }
 
         // 1. Área necessária pela pressão de contato do concreto.
         var a1 = l.Length * l.Width;
@@ -169,9 +242,9 @@ public static class TubeBaseDesign
         var weld = s.Shape == BraceShape.CircularTube ? 2 * Math.PI * s.Width / 4 : 2 * (b - 2 * l.WeldLeg);
         // O arrancamento se reparte no contorno todo; no trecho da cortante, a resultante dos dois.
         var perimeter = s.Shape == BraceShape.CircularTube ? Math.PI * s.Width : 2 * (h + b);
-        var pull = tension * weld / perimeter;
+        var pull = weldTension * weld / perimeter;
         root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, weld, BracingDesign.Fw, force: Math.Sqrt(shear * shear + pull * pull)).Trail
-            .Titled(tension > 0 ? "Solda do tubo na placa, à cortante e ao arrancamento" : "Solda do tubo na placa, à cortante"));
+            .Titled(weldTension > 0 ? "Solda do tubo na placa, à cortante e ao arrancamento" : "Solda do tubo na placa, à cortante"));
 
         // Chumbadores: tração dividida pelos quatro; cortante também.
         var rod = BoltMaterial.Rod(ConnectionMaterials.Steel(AnchorSteel));
@@ -220,7 +293,7 @@ public static class TubeBaseDesign
         var lowest = double.MaxValue;
         foreach (var l in new[] { 0.006, 0.008, 0.010, 0.012 }.SelectMany(leg => Ladder(s, weldLeg: leg)))
         {
-            var v = Check(s, l, f.Compression, f.Tension, f.Shear).Verdict!;
+            var v = Check(s, l, f).Verdict!;
             if (v.Ok)
             {
                 return l;
@@ -237,23 +310,30 @@ public static class TubeBaseDesign
 
     /// <summary>
     /// Os esforços que a placa de base de <paramref name="column"/> passa ao apoio: a soma das forças de todas as barras do
-    /// nó (a diagonal presa no pé do pilar entra), no eixo do pilar e na perpendicular, nas combinações últimas.
+    /// nó (a diagonal presa no pé do pilar entra), no eixo do pilar e na perpendicular, e os momentos do apoio engastado, nas
+    /// combinações últimas.
     /// </summary>
     public static BaseForces AtSupport(StructuralModel model, IDesignForces forces, Member column, int node)
     {
         var (name, max) = ("", -1.0);
         double compression = 0, tension = 0, shear = 0;
+        var moments = new List<BaseMoment>();
         foreach (var e in ConnectionForces.AtSupport(model, forces, column, node))
         {
             var (n, v) = (e.Forces.N, Math.Sqrt(e.Forces.Vy * e.Forces.Vy + e.Forces.Vz * e.Forces.Vz));
             (compression, tension, shear) = (Math.Max(compression, -n), Math.Max(tension, n), Math.Max(shear, v));
+            if (Math.Abs(e.Forces.My) + Math.Abs(e.Forces.Mz) > 1e-6)
+            {
+                moments.Add(new BaseMoment(e.Combination, n, e.Forces.My, e.Forces.Mz));
+            }
+
             if (Math.Abs(n) + v > max)
             {
                 (name, max) = (e.Combination, Math.Abs(n) + v);
             }
         }
 
-        return new BaseForces(name, compression, tension, shear);
+        return new BaseForces(name, compression, tension, shear, moments);
     }
 
     /// <summary>Maior compressão, tração e cortante resultante na ponta do pilar no nó, nas combinações últimas.</summary>
