@@ -1389,6 +1389,7 @@ Os testes estão em `EarlyStopTests`, com as histórias do Cp gravadas em `tests
 | --- | --- | --- | --- |
 | Galpão de exemplo, malha grossa, 0° / 90° / 180° / 270° | 138 / 143 / 149 / 145 de 300 | 0,011 | 3 min 38 s nas 4 direções (eram 5 min) |
 | Cubo de Silsoe, malha média | não parou (800) | 0 | 9 min |
+| Galpão de exemplo na Foundation 14 (compilada do código-fonte), malha grossa, 0° / 90° / 180° | 272 a 284 / não parou / não parou | sem rodada inteira a 0° para comparar | 1 min 15 s a 1 min 23 s a 0° |
 
 No cubo de Silsoe, a média do Cp nas faces laterais, na cobertura e a sotavento ainda anda até 0,1 em trechos de 50
 iterações, até a iteração 800. Por isso a parada não disparou, e o resultado contra o ensaio é o mesmo da rodada inteira.

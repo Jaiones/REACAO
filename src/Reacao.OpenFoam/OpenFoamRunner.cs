@@ -404,9 +404,11 @@ public static class OpenFoamRunner
             script += $"src={source}; " +
                       (first ? $"rm -rf {w} && mkdir -p {w} && cp -a \"$src\"/. {w}/ || exit 1; " : "") +
                       $"cd {w} || exit 1; {step} > {log} 2>&1 & pid=$!; " +
-                      // O log volta à pasta do caso a cada 5 s, para a tela acompanhar a etapa.
+                      // O log volta à pasta do caso a cada 5 s, para a tela acompanhar a etapa. O laço confere o fim a cada
+                      // segundo: com "sleep 5", cada etapa esperava até 5 s depois de terminar (~45 s a mais por direção na
+                      // Foundation 14 pela pasta de trabalho, 25/12).
                       // O postProcessing também volta, para a parada antecipada, que responde com o arquivo "parar".
-                      $"while kill -0 $pid 2>/dev/null; do sleep 5; cp -f {log} \"$src\"/ 2>/dev/null; " +
+                      $"i=0; while kill -0 $pid 2>/dev/null; do sleep 1; i=$((i+1)); [ $((i % 5)) -eq 0 ] || continue; cp -f {log} \"$src\"/ 2>/dev/null; " +
                       "if [ -d postProcessing ]; then cp -a postProcessing \"$src\"/ 2>/dev/null; fi; " +
                       $"if [ -f \"$src\"/{StopFile} ]; then sed -i 's/^stopAt .*/stopAt writeNow;/' system/controlDict; rm -f \"$src\"/{StopFile}; fi; " +
                       "done; wait $pid; rc=$?; cp -f log.* \"$src\"/; " +
