@@ -469,7 +469,7 @@ internal sealed class RebarWriter(Document doc)
         // A etiqueta da viga lê a camada dos Comentários.
         rebar.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(r.Layer > 0 ? $"({r.Layer}c)" : "");
         // A posição do Revit separa barras iguais espelhadas; a marca de tabela leva a do Reação.
-        rebar.get_Parameter(BuiltInParameter.REBAR_ELEM_SCHEDULE_MARK)?.Set(r.Mark);
+        RebarMarks.Receive(rebar, r.Mark);
         if (rebar.Document.GetElement(rebar.GetHostId()) is Floor floor && !ModelReader.IsFoundation(floor))
             rebar.get_Parameter(BuiltInParameter.NUMBER_PARTITION_PARAM)?.Set(SlabSheet.Partition(floor, top: ModelWriter.Feet(r.Points[^1]).Z > RebarSheet.Middle(RebarSheet.Corners(floor)).Z));
     }

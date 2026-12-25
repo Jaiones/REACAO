@@ -87,6 +87,8 @@ public static partial class ModelValidator
             new[] { "SOLIDO_INVALIDO" }, new[] { "SOLIDO_EM_MODELO_PLANO", "SOLIDO_MATERIAL_INVALIDO", "SOLIDO_DEGENERADO", "SOLIDO_JACOBIANO" }),
         new("EIXOS_DOS_APOIOS", "Eixos dos apoios inclinados", "Inclined support axes", ValidationStage.Model,
             new[] { "EIXOS_DE_APOIO_INVALIDOS" }, new[] { "APOIO_EIXOS_INVALIDOS" }),
+        new("MOLAS_DOS_APOIOS", "Molas dos apoios em graus soltos", "Support springs on free directions", ValidationStage.Model,
+            new[] { "MOLA_EM_GRAU_FIXO" }, new[] { "MOLA_EM_GRAU_FIXO" }),
         new("RESTRICOES", "Igualdades e corpos rígidos", "Equal-DOF and rigid-body constraints", ValidationStage.Model,
             new[] { "RESTRICAO_INVALIDA" },
             new[] { "RESTRICAO_POUCOS_NOS", "RESTRICAO_DEPENDENCIA_DUPLA", "RESTRICAO_DEPENDENTE_APOIADO", "RESTRICAO_DIAFRAGMA_E_OUTRA", "RESTRICAO_ENCADEADA" }),

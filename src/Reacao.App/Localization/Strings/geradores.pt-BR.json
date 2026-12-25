@@ -1,7 +1,25 @@
 {
   "edit.generateShed": "gerar galpão ({0} barras)",
   "edit.generateTruss": "gerar treliça ({0} barras)",
+  "edit.rigidDiaphragm": "diafragma rígido em {0} piso(s)",
   "edit.generateTower": "gerar torre treliçada ({0} barras)",
   "edit.generateSpaceFrame": "gerar pórtico espacial ({0} barras)",
-  "edit.generateGrid": "gerar grelha ({0} barras)"
+  "edit.generateGrid": "gerar grelha ({0} barras)",
+  "gen.kind.tower": "Torre treliçada",
+  "gen.tower.intro": "Torre treliçada de seção poligonal regular com o eixo vertical na origem: largura da face na base e no topo (iguais: torre reta), altura em painéis iguais. Montantes de pórtico, horizontais fechando cada nível e diagonais rotuladas; os pés recebem o apoio escolhido. Gerar é um passo do desfazer.",
+  "gen.tower.bracing": "Diagonais nas faces",
+  "gen.tower.x": "Em X (duas por painel, sem nó no cruzamento)",
+  "gen.tower.single": "Simples (zigue-zague)",
+  "gen.tower.k": "Em K (até o meio da horizontal de cima)",
+  "gen.tower.sides": "Lados (3 = triangular, 4 = quadrada)",
+  "gen.tower.height": "Altura (m)",
+  "gen.tower.base": "Largura da face na base (m)",
+  "gen.tower.top": "Largura da face no topo (m)",
+  "gen.tower.panels": "Painéis",
+  "gen.tower.leg": "Seção das montantes",
+  "gen.tower.horizontal": "Seção das horizontais",
+  "gen.tower.brace": "Seção das diagonais",
+  "gen.tower.summary": "{0} barras: {1} montantes, {2} horizontais e {3} diagonais em {4} faces.",
+  "gen.tower.invalid": "Medidas da torre: digite números (lados e painéis inteiros).",
+  "gen.tower.done": "Torre gerada: {0} barras. Dá para desfazer (Ctrl+Z)."
 }

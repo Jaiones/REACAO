@@ -54,14 +54,38 @@ public static class SpliceBaseSizing
         return last;
     }
 
+    /// <summary>
+    /// Dente de cisalhamento (6.7.2.4) para a base em que a cortante de alguma combinação última passa do atrito
+    /// (6.7.2.3): a combinação de maior cortante entre essas, o atrito dela e o dente mais raso que a leva com a menor
+    /// placa de base a partir da atual. Só a cortante: placa e chumbadores que não passem continuam reprovando. Nulo
+    /// quando o atrito (ou o dente que a base já tem) basta; <c>Lug</c> nulo quando nenhum dente da série leva a cortante.
+    /// </summary>
+    public static (string Combination, double Shear, double Friction, ShearLug? Lug, double PlateThickness)? SuggestLug(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(c);
+        var worst = ColumnBaseDesign.Each(model, forces, c).Checks.Where(x => x.Shear > x.Result.ShearResistance).MaxBy(x => x.Shear);
+        if (worst is null || c.ShearLug is { } own && ColumnBaseDesign.LugHolds(c, own, c.PlateThickness, worst.Shear))
+        {
+            return null;
+        }
+
+        var bf = ConnectionChecks.Dimension(model.Members.First(m => m.Id == c.Column), "bf")!.Value;
+        var fit = (from t in BasePlates.Where(x => x > c.PlateThickness + 1e-9).Prepend(c.PlateThickness)
+                   from lug in Lugs(bf)
+                   where ColumnBaseDesign.LugHolds(c, lug, t, worst.Shear)
+                   select ((ShearLug Lug, double Plate)?)(lug, t)).FirstOrDefault();
+        return (worst.Combination, worst.Shear, worst.Result.ShearResistance, fit?.Lug, fit?.Plate ?? c.PlateThickness);
+    }
+
     /// <summary>Dentes da largura da mesa do pilar, do menor ao maior: altura e espessura.</summary>
     private static IEnumerable<ShearLug> Lugs(double width) =>
         from depth in new[] { 0.10, 0.15, 0.20 }
         from t in new[] { 0.016, 0.019, 0.025 }
         select new ShearLug(depth, width, t);
 
-    private static ColumnBaseConnection WithLug(ColumnBaseConnection c, ShearLug lug) =>
-        new(c.Id, c.Node, c.Column, c.Type, c.Anchors, c.AnchorDiameter, c.A1, c.A2, c.PlateThickness, c.PlateSteel, c.AnchorSteel, c.Fck, c.ConcreteAreaRatio)
+    /// <summary>A mesma base com o dente e, se dada, outra espessura de placa.</summary>
+    public static ColumnBaseConnection WithLug(ColumnBaseConnection c, ShearLug lug, double? plateThickness = null) =>
+        new(c.Id, c.Node, c.Column, c.Type, c.Anchors, c.AnchorDiameter, c.A1, c.A2, plateThickness ?? c.PlateThickness, c.PlateSteel, c.AnchorSteel, c.Fck, c.ConcreteAreaRatio)
         {
             AnchorArm = c.AnchorArm,
             ShearLug = lug,

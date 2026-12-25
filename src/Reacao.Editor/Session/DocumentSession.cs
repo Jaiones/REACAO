@@ -60,7 +60,11 @@ public sealed class DocumentSession
         var document = Read(File.ReadAllText(path), out var migration);
         Load(document, path);
         _older = migration is null ? null : (Path.GetFullPath(path), migration.FromVersion);
+        RecheckPunching = migration is { FromVersion: < 45 } && Results.SlabChecks.PunchingWasWrong(BuildModel());
     }
+
+    /// <summary>O arquivo aberto é da época em que a punção de alguns pilares saía com força zero: verificar de novo.</summary>
+    public bool RecheckPunching { get; private set; }
 
     // Arquivo aberto que estava num formato anterior: antes de o primeiro Salvar trocá-lo pelo formato atual, o original
     // fica guardado ao lado (uma atualização com defeito não pode levar o projeto do usuário).
@@ -113,8 +117,12 @@ public sealed class DocumentSession
 
     private string Write(ModelDocument document) => ModelFile.ToJson(ModelBridge.ToModel(Catalog.UserProfiles.WithDefinitions(document, Profiles)));
 
-    /// <summary>Cadastro de perfis do usuário que a sessão usa para gravar e abrir os perfis do arquivo.</summary>
-    public Catalog.UserProfileRegistry Profiles { get; init; } = Catalog.UserProfileRegistry.Shared;
+    /// <summary>
+    /// Cadastro de perfis do usuário que a sessão usa para gravar e abrir os perfis do arquivo. Cada sessão tem o seu,
+    /// com o cadastro do computador lido do <see cref="Catalog.UserProfileRegistry.Shared"/>: abrir um arquivo não troca
+    /// os perfis de outra sessão. A janela do programa passa o Shared.
+    /// </summary>
+    public Catalog.UserProfileRegistry Profiles { get; init; } = new(Catalog.UserProfileRegistry.Shared);
 
     /// <summary>Salva no arquivo atual ou no caminho informado (Salvar como).</summary>
     public void Save(string? path = null)

@@ -84,8 +84,8 @@ public static partial class RevitConnections
         "Base plate" or "Tube base plate" or "Corner base plate" or "Base plate cut" or "Base plate with traverse, bolted" or "Base plate with traverse, welded" => 1,
         "Double side clip angle" or "Double side end plate with safety bolt" or "Through plate" or "Gusset plate for 2 diagonals" or "Gusset plate in center"
             or "Two purlins with bolts" or "Two purlins with welds" or "Lap purlin plate"
-            or "Double purlin splice angle connection" or "Double purlin splice folded plate connection" => 3,
-        "Gusset plate for 3 diagonals" or "Four diagonals - middle gusset plate" => 4,
+            or "Double purlin splice angle connection" or "Double purlin splice folded plate connection" or "Double tube brace gusset" => 3,
+        "Gusset plate for 3 diagonals" or "Four diagonals - middle gusset plate" or "Triple tube brace gusset" => 4,
         _ => 2,
     };
 
@@ -172,6 +172,19 @@ public static partial class RevitConnections
                 }
 
                 var braces = 1 + (c.OtherMembers?.Count ?? 0);
+                // Tubo encaixado na cartela pelo rasgo da ponta. As variantes "& kidney hole" (furo oval) têm a mesma ordem de
+                // barras nas capturas do Revit 2026 (25/12): viga e depois as diagonais.
+                if (reads.Count > 0 && reads.All(r => r.Section.Tube))
+                {
+                    return braces switch
+                    {
+                        1 => ("Single tube brace gusset", null),
+                        2 => ("Double tube brace gusset", null),
+                        3 => ("Triple tube brace gusset", null),
+                        _ => (null, $"{braces} diagonais numa cartela: o Revit vai até três"),
+                    };
+                }
+
                 return braces switch
                 {
                     1 => ("Gusset plate at one diagonal", null),
