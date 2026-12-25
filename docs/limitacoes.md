@@ -255,7 +255,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Cota do medir | Só a última medida fica desenhada, e some ao trocar de ferramenta; não vira cota gravada no arquivo. |
 | Unidade do momento distribuído | Sempre kN·m/m, sem unidade de exibição. |
 | Altura no gradiente de temperatura | Seção sem retângulo envolvente usa a altura do retângulo equivalente, √(12·I/A). |
-| Cargas em cascas pela tela | Só a pressão. |
+| Cargas em cascas pela tela | A ferramenta lança força por área normal à casca ou na vertical (Z); X e Y globais só pelo arquivo. |
 | Desenho de temperatura, alongamento e recalque | Aparecem como texto no meio da barra ou no nó (ΔT, ∇T, Δℓ, δ, θ), em °C, mm e rad fixos, sem a unidade de exibição; não têm seta nem se selecionam pela vista (saem pelas Tabelas). |
 | Posições absolutas da carga em barra | Valem só para as barras em que cabem; as outras são puladas. |
 | Cargas de vários panos | Com vários panos selecionados, só a carga no caso ativo (a lista e o "acrescentar" pedem um pano só). |
@@ -274,7 +274,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Pórtico só tração | Fica só pelo inspetor, sem tipo pronto. |
 | Grupos de flecha | Não têm tela própria: a peça (Unir em peça) já verifica a flecha com o vão da peça inteira; grupos com limite próprio só pelo arquivo. |
 | Lista do Verificar | Usa a lista oficial do Motor (`ModelValidator.Checks`, #70), com os títulos dele e a contagem do que foi olhado; o Verificar roda as etapas do modelo e das cargas de cada caso, e as da análise (cargas no plano do modelo plano) só aparecem ao calcular. |
-| Diagonais no cruzamento | A ferramenta de contraventamento não liga as diagonais no cruzamento. |
+| Diagonais no cruzamento | A ferramenta de contraventamento não liga as diagonais no cruzamento: o "Nó no cruzamento" da barra de status divide só barras de pórtico, e as diagonais de um X (treliça) seguem inteiras. |
 | Camadas de cascas | Cascas entram em camadas só pelo arquivo. |
 | Eixos inclinados só por rotação do conjunto | O gerador gira todos os eixos de um ângulo em torno do cruzamento das duas origens (5.4d); eixos em ângulos diferentes entre si, ou não paralelos, só pelo arquivo. |
 | Gerar eixos ou níveis | Troca todos os eixos (ou todos os níveis), com desfazer. |
