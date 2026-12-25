@@ -95,7 +95,7 @@
       </TabItem>
       <TabItem Header="{l:Tr foundations.tab.section}">
         <ScrollViewer>
-          <Grid ColumnDefinitions="260,140" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" Margin="4,12,0,8">
+          <Grid ColumnDefinitions="260,140" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" Margin="4,12,0,8">
           <TextBlock Grid.Row="0" Text="{l:Tr foundations.a}" VerticalAlignment="Center" IsVisible="{Binding IsCentered}" />
           <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding A}" IsVisible="{Binding IsCentered}" />
           <TextBlock Grid.Row="1" Text="{l:Tr foundations.pair.length}" VerticalAlignment="Center" IsVisible="{Binding IsPair}" />
@@ -136,6 +136,10 @@
           <TextBox Grid.Row="18" Grid.Column="1" Text="{Binding FillUnitWeight}" Watermark="18" />
           <TextBlock Grid.Row="19" Text="{l:Tr foundations.soilFriction}" VerticalAlignment="Center" IsVisible="{Binding UsesSoil}" ToolTip.Tip="{l:Tr foundations.soilFriction.hint}" />
           <TextBox Grid.Row="19" Grid.Column="1" Text="{Binding SoilFriction}" IsVisible="{Binding UsesSoil}" Watermark="{l:Tr foundations.optional}" />
+          <TextBlock Grid.Row="20" Text="{l:Tr foundations.lever.bw}" VerticalAlignment="Center" IsVisible="{Binding IsEdge}" />
+          <TextBox Grid.Row="20" Grid.Column="1" Text="{Binding LeverBw}" IsVisible="{Binding IsEdge}" />
+          <TextBlock Grid.Row="21" Text="{l:Tr foundations.lever.h}" VerticalAlignment="Center" IsVisible="{Binding IsEdge}" />
+          <TextBox Grid.Row="21" Grid.Column="1" Text="{Binding LeverH}" IsVisible="{Binding IsEdge}" />
           </Grid>
         </ScrollViewer>
       </TabItem>
