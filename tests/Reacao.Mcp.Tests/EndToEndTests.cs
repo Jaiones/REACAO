@@ -49,6 +49,7 @@ public sealed class EndToEndTests
             """);
         var purlins = s.Document.Members.Values.Where(m => m.Section.Name.StartsWith("U ", StringComparison.Ordinal)).Select(m => m.Id).ToList();
         Assert.NotEmpty(purlins);
+        // Vento com um Cpi e duas direções: com dois Cpi e quatro direções o teste passava de 5 min no CI.
         Approve(s, $$"""
             [{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
              {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
@@ -60,7 +61,7 @@ public sealed class EndToEndTests
              {"tipo":"acrescentar_pano","contorno":[[20,0,0],[20,18,0],[20,18,6],[20,0,6]]},
              {"tipo":"acrescentar_pano","contorno":[[0,0,6],[0,18,6],[10,18,8],[10,0,8]],"vao":[1,0,0.2]},
              {"tipo":"acrescentar_pano","contorno":[[10,0,8],[10,18,8],[20,18,6],[20,0,6]],"vao":[1,0,-0.2]},
-             {"tipo":"gerar_vento","v0":30,"cpi":[0.2,-0.3]},
+             {"tipo":"gerar_vento","v0":30,"cpi":[0.2],"direcoes":[0,90]},
              {"tipo":"gerar_combinacoes"},
              {"tipo":"gerar_ligacoes"}]
             """);

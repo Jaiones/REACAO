@@ -11,6 +11,11 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 ### Aço e estabilidade (v0.4)
 
 - Verificação por barra na tela, pela NBR 8800:2024 e NBR 14762: I/H em pé e deitado, tubos, U laminado e enrijecido, cantoneira, T, área líquida pelos furos das ligações; Cb pelo diagrama, flechas, ficha de verificação por barra e trilha de cálculo em folha.
+- Correções achadas ao comparar um galpão treliçado com um memorial externo: esbeltez da barra tracionada por eixo e com os travamentos, C_b da terça em peça, L_b informado no perfil deitado, dois U formando I ou caixão verificados, torção até 10% da resistência desprezada, treliça da cobertura lida como um pavimento só e barra só tração que não vira mais mecanismo no P-Delta.
+- Ligações: base e emenda com momento no eixo fraco vão aos elementos finitos em vez de reprovar sem conta, diagonal dobrada fina parafusada segue a NBR 14762, chapa estendida em viga baixa sem linhas de parafusos encavaladas e aproveitamento da base sem o 100% falso dos casos C3 e T3.
+- Deslocamento do topo do pilar de aço contra H/300 (H/400 e h/500 com dois ou mais pavimentos) na verificação e no memorial, com o n no critério; viga em balanço verificada pela flecha da ponta livre, com vão de duas vezes o balanço (antes dava flecha quase zero).
+- Base de pilar I: a força das diagonais presas no mesmo apoio entra na placa, nos chumbadores e na cortante (antes a verificação lia só a força do pilar, contra a segurança). Confira de novo as bases dos pilares contraventados.
+- Correções achadas ao comparar uma torre de tubos com um memorial externo: placa de base de pilar tubular verificada à flexão e na solda quando há arrancamento (antes só os chumbadores eram conferidos), placa de base gerada também quando há diagonais no apoio, com a reação do nó inteiro, ligações verificadas com o aço cadastrado pelo usuário, ASTM A500 no catálogo e vento de seção circular no tubo cadastrado pelo usuário. Confira de novo as bases de tubo com arrancamento.
 - Critérios de projeto por tipo de barra (formato 14) para aço, concreto e madeira; barra dividida no cálculo verificada inteira; peças de barras alinhadas verificadas pelo comprimento da peça (formato 29).
 - Exemplo completo com os perfis redimensionados, já com o vento de sucção no telhado: as 63 barras de aço atendem.
 - Janela de Fundações: reações sempre do nó escolhido, campos preservados ao editar o modelo e tabela rápida com centenas de combinações.
@@ -27,8 +32,13 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Avisos novos: carga de pano que ficou fora do cálculo e lajes sobrepostas.
 - Laje de steel deck (MF-50 e MF-75) entra no cálculo com o peso e a rigidez da chapa com o concreto; antes era calculada como maciça e ficava sem verificação.
 - Exportar IFC leva o vento e as outras cargas lançadas em panos, repartidas nas barras; antes os casos voltavam vazios.
-- P-Delta com muitas combinações gasta bem menos memória: o prédio de concreto de 8 pavimentos com 112 combinações calcula em cerca de 4 minutos, com pico de 6,4 GB (antes, mais de 15 minutos).
-- P-Delta com contraventamentos que só trabalham à tração cerca de 30% mais rápido (prédio de aço de 5 pavimentos, 96 combinações: de 5 min para 3 min 30 s).
+- P-Delta com muitas combinações gasta bem menos memória: o prédio de concreto de 8 pavimentos com 112 combinações calcula em menos de 2 minutos, com pico de 5,8 GB (antes, mais de 15 minutos).
+- P-Delta com contraventamentos que só trabalham à tração mais de duas vezes mais rápido (prédio de aço de 5 pavimentos, 96 combinações: de 5 min para 2 min 20 s).
+- Verificação das barras muito mais rápida em modelos com muitas combinações (galpão com ponte rolante, 1.296 combinações: de 19 minutos para 17 segundos).
+- Corrigido: em telhado inclinado, terças cujos nós ficavam centésimos de milímetro fora do plano do pano não recebiam a carga da telha nem do vento, e as vizinhas recebiam o triplo. Recalcule os galpões com carga em pano.
+- Corrigido: os casos de ponte rolante do gerador entram nas combinações com ψ0 = 1,0 (NBR 8681:2025, Tabela 6), não mais com 0,8.
+- Corrigido: na laje protendida, o cabo na divisa entre a faixa de pilar e a central conta metade em cada uma; faixas simétricas agora saem iguais.
+- Mais rápido: análise modal de galpões com muitas peças iguais (330 s para 5 s num galpão de 3 naves) e P-Delta de prédios com laje (cerca de 30 % menos tempo), sem mudar os números.
 - Memorial conta as cargas de lajes, paredes e panos em cada caso e no resumo do modelo.
 - Estabilidade global: γz, α e B2 (NBR 8800:2024) com tela própria e imperfeição gravada no projeto (formato 16); em galpão sem diafragma, γz e B2 por pórtico.
 - Viga mista com a inércia efetiva na análise, conectores pela peça e flecha com I_ef; pilar misto de tubo preenchido e de perfil I revestido (NBR 8800:2024, Anexo M); vibração de piso pelo caminhar (Anexo I); forças localizadas (5.7) nos nós da barra I.

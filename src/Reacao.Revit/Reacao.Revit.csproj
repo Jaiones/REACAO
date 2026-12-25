@@ -18,6 +18,8 @@
 
   <ItemGroup>
     <Compile Include="..\Reacao.Interop\Revit\RevitPackage.cs" Link="RevitPackage.cs" />
+    <Compile Include="..\Reacao.Interop\Revit\RevitRebarHeirs.cs" Link="RevitRebarHeirs.cs" />
+    <Compile Include="..\Reacao.Interop\Revit\RevitSheetArea.cs" Link="RevitSheetArea.cs" />
     <None Include="Reacao.addin" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

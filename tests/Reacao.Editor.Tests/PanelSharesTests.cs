@@ -1,0 +1,71 @@
+using Reacao.Codes.Memorial;
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+using Reacao.Editor.Reports;
+using Reacao.Editor.Results;
+using Xunit;
+
+namespace Reacao.Editor.Tests;
+
+// Pano de 6 × 4 m sobre três terças em y = 0, 2 e 4 m, apoiadas nas pontas, q = −0,5 kN/m² (gravidade). Área de influência à
+// mão (faixa até o meio do vão entre terças): 6·1 = 6 m² nas de borda e 6·2 = 12 m² na do meio; carga total 0,5·24 = 12 kN.
+// Com a terça do meio 5 mm acima do plano (nó fora do telhado, o defeito achado no galpão antes do #955), ela não recebe nada,
+// as de borda levam 6·2 = 12 m² cada e a soma das reações ainda bate: só a lista de barras sem carga mostra o erro.
+public sealed class PanelSharesTests
+{
+    private static StructuralModel Roof(double lift)
+    {
+        var m = new StructuralModel();
+        var steel = new Material("aço", 2.0e8, 78.5, 7.7e7, 1.2e-5, 7.85) { Kind = MaterialKind.Steel };
+        var s = new Section("terça", 0.002, 4e-6, 1e-6, 1e-8) { Bounds = new SectionBounds(-0.1, 0.1, -0.05, 0.05) };
+        for (var i = 0; i < 3; i++)
+        {
+            var z = i == 1 ? lift : 0;
+            var a = m.AddNode(2 * i + 1, 0, 2 * i, z);
+            var b = m.AddNode(2 * i + 2, 6, 2 * i, z);
+            m.AddSupport(Support.Fixed(a));
+            m.AddSupport(Support.Fixed(b));
+            m.AddMember(new Member(i + 1, a, b, s, steel));
+        }
+
+        m.SetLoadPanel(new LoadPanel(1, [new Vector3(0, 0, 0), new Vector3(6, 0, 0), new Vector3(6, 4, 0), new Vector3(0, 4, 0)]) { Name = "cobertura" });
+        var q = new LoadCase("Q") { Nature = LoadNature.Variable };
+        q.Add(new PanelLoad(1, -0.5));
+        m.AddLoadCase(q);
+        return m;
+    }
+
+    [Fact]
+    public void Each_purlin_gets_its_tributary_strip()
+    {
+        var share = Assert.Single(PanelShares.Of(Roof(0)));
+        Assert.Equal(24, share.Area, 9);
+        Assert.Equal(6, share.Shares[1], 0.1); // grade de 200 células: a linha do meio do vão cai numa célula
+        Assert.Equal(12, share.Shares[2], 0.1);
+        Assert.Equal(6, share.Shares[3], 0.1);
+        Assert.Equal(0, share.Unassigned, 9);
+        Assert.Empty(share.Unloaded);
+    }
+
+    [Fact]
+    public void Purlin_a_few_millimetres_off_the_roof_is_listed_and_the_memorial_says_so()
+    {
+        var m = Roof(0.005);
+        var share = Assert.Single(PanelShares.Of(m));
+        Assert.False(share.Shares.ContainsKey(2));
+        Assert.Equal(12, share.Shares[1], 0.1);
+        Assert.Equal([2], share.Unloaded);
+
+        var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
+        var c = Assert.Single(PanelShares.Cases(m, set, PanelShares.Of(m)), x => x.Case == "Q");
+        Assert.Equal(12, c.Panels, 6);
+        Assert.Equal(12, c.ToMembers, 6);
+        Assert.Equal(-12, c.Applied.Z, 3);
+        Assert.False(c.PanelsLost);
+        Assert.False(c.Unbalanced);
+
+        var doc = ProjectMemorial.Build(m, set, ApostilaLevel.Technical);
+        Assert.Contains(doc.Outside, l => l.StartsWith("Pano 1 (cobertura): 1 barra(s)", StringComparison.Ordinal) && l.Contains("(2)", StringComparison.Ordinal));
+        Assert.Contains(doc.Chapters, ch => ch.Title == "Cargas e reações");
+    }
+}

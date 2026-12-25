@@ -93,12 +93,9 @@ internal static class LocalForcesAtNodes
             checks.Add(new MemberCheck("nbr8800.local.painel", step.Title, step.Norm!, p.C, p.X, step.Verdict?.Utilization ?? 0, step) { Forces = End(forces, b.Id, p.C, p.X < 1e-9) });
         }
 
+        // Par de forças nas duas mesas: falhando, também vira o par de enrijecedores (5.7.9), como as forças numa mesa.
         foreach (var p in pairs.GroupBy(p => p.X).Select(q => q.MaxBy(p => p.F)!))
-        {
-            var step = Nbr8800LocalForces.WebCompressionBuckling(s, g, p.EndDistance, p.F);
-            step.Comment = $"Par de forças de compressão nas duas mesas (vigas dos dois lados): F_Sd = {p.F:0.##} kN.";
-            checks.Add(new MemberCheck("nbr8800.local.compressao", step.Title, step.Norm!, p.C, p.X, step.Verdict?.Utilization ?? 0, step) { Forces = End(forces, b.Id, p.C, p.X < 1e-9) });
-        }
+            Evaluate(b, s, g, forces, [new(p.C, p.F, true, 0, p.EndDistance, p.X, "vigas dos dois lados", false)], checks, notes, model, pair: true);
 
         return (checks, notes);
     }
@@ -113,6 +110,10 @@ internal static class LocalForcesAtNodes
         List<(string C, double V, double N, double X)> panel, List<(string C, double F, double X, double EndDistance)> pairs, List<CriteriaIssue> notes)
     {
         var beams = others.Where(a => Math.Abs(Dot(Axis(a), wb)) > 0.9 && iOf(a.Section) is not null).ToList();
+        // Pilar que termina no nó com a viga alinhada dos dois lados: viga contínua apoiada no topo do pilar. Os momentos
+        // ficam na viga (verificada pela reação do pilar sob ela), não nas mesas do pilar.
+        if (endDistance == 0)
+            beams = beams.Where(a => !beams.Any(o => o.Id != a.Id && Math.Abs(Dot(Axis(a), Axis(o))) > 0.99)).ToList();
         var checkedThere = beams.Where(a => model.Connections.OfType<GenericConnection>().Any(c => c.Node == node.Id && c.SupportingMember == b.Id && c.SupportedMember == a.Id
             && c.Face == SupportFace.ColumnFlange && c.Template is { } t && ConnectionChecked.Contains(t))).ToList();
         foreach (var a in checkedThere)
@@ -148,12 +149,16 @@ internal static class LocalForcesAtNodes
     }
 
     /// <summary>Verifica as forças de uma mesa numa estação e, se a alma não passa, indica o par de enrijecedores.</summary>
-    private static void Evaluate(Member b, ISection s, SteelGrade g, IDesignForces forces, List<FlangeLoad> group, List<MemberCheck> checks, List<CriteriaIssue> notes, StructuralModel model)
+    private static void Evaluate(Member b, ISection s, SteelGrade g, IDesignForces forces, List<FlangeLoad> group, List<MemberCheck> checks, List<CriteriaIssue> notes, StructuralModel model, bool pair = false)
     {
         var worst = group.MaxBy(l => l.Force)!;
         var steps = new List<CalcStep>();
         var k = s.Tf + (s.D - 2 * s.Tf - s.H) / 2;
-        if (worst.Compression)
+        if (pair)
+        {
+            steps.Add(Nbr8800LocalForces.WebCompressionBuckling(s, g, worst.EndDistance, worst.Force));
+        }
+        else if (worst.Compression)
         {
             steps.Add(Nbr8800LocalForces.WebYielding(s, g, worst.Bearing, worst.EndDistance, Math.Max(k, s.Tf), worst.Force));
             steps.Add(Nbr8800LocalForces.WebCrippling(s, g, worst.Bearing, worst.EndDistance, worst.Force));
@@ -171,7 +176,9 @@ internal static class LocalForcesAtNodes
         var where = worst.Station < 1e-9 ? "início" : "fim";
         var at = End(forces, b.Id, worst.Combination, worst.Station < 1e-9);
         foreach (var step in steps.Where(t => t.Verdict is not null))
-            step.Comment = $"{(worst.Compression ? "Compressão" : "Tração")} na mesa, no {where} da barra ({worst.Source}): F_Sd = {worst.Force:0.##} kN.";
+            step.Comment = pair
+                ? $"Par de forças de compressão nas duas mesas (vigas dos dois lados): F_Sd = {worst.Force:0.##} kN."
+                : $"{(worst.Compression ? "Compressão" : "Tração")} na mesa, no {where} da barra ({worst.Source}): F_Sd = {worst.Force:0.##} kN.";
         var failed = steps.Where(t => t.Verdict is { Ok: false }).ToList();
         void Report(IEnumerable<CalcStep> list)
         {
