@@ -174,7 +174,7 @@ public static class GroupOptimizer
                 minInertia[i] = frame[i] && drift is { } r ? Make(chosen[i], work[i].Axis, document.Members[work[i].Group.Members[0]].Section)!.InertiaY * r : 0;
             lastForces = forces;
             // Nós soldados de tubo que atendem com os perfis de antes: a troca não pode fazê-los reprovar.
-            passingJoints ??= tubes ? TubeJoints.Check(model, forces, remedies: false).Where(j => j.Utilization <= 1).Select(j => j.Node).ToHashSet() : [];
+            passingJoints ??= tubes ? TubeJoints.Check(model, forces, remedies: false).Where(j => j.Calculated <= 1).Select(j => j.Node).ToHashSet() : [];
             var next = new CatalogProfile[work.Count];
             for (var i = 0; i < work.Count; i++)
             {
@@ -401,7 +401,7 @@ public static class GroupOptimizer
     {
         // shortcut: esforços da última análise com os perfis subidos (a rigidez muda pouco); a verificação depois confere.
         IReadOnlyList<TubeJointResult> Failing(ModelDocument d) =>
-            TubeJoints.Check(ModelBridge.ToModel(d), forces, remedies: false).Where(j => passing.Contains(j.Node) && j.Utilization > 1).ToList();
+            TubeJoints.Check(ModelBridge.ToModel(d), forces, remedies: false).Where(j => passing.Contains(j.Node) && j.Calculated > 1).ToList();
         int Group(int member) => work.FindIndex(w => w.Group.Members.Contains(member));
         var raised = new HashSet<int>();
         var failing = Failing(ApplyAll(document, work, chosen));
