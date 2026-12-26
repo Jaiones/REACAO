@@ -257,8 +257,10 @@ public sealed class SlabChecksTests
         Assert.True(rows[3].MeshOk);
     }
 
-    [Fact]
-    public void Service_deflection_and_cracks_of_a_one_way_slab()
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(0.3)] // 15.7.3 na análise: a flecha elástica volta à rigidez integral (bordas em apoios, sem viga)
+    public void Service_deflection_and_cracks_of_a_one_way_slab(double stiffness)
     {
         // Laje biapoiada de 4 m com as bordas y = 0 e y = B livres: a maior flecha é a da borda livre, que flete como viga
         // (sem a restrição de Poisson da flexão cilíndrica), 5·q·L⁴/(384·E·I) com I = h³/12 por metro (Timoshenko e
@@ -266,6 +268,7 @@ public sealed class SlabChecksTests
         // BeamDeflection e BeamCracking com a malha adotada; limite ℓ/250 (Tabela 13.3) e 0,3 mm na CAA II (Tabela 13.4).
         const double L = 4, B = 4;
         var (m, q) = Slab(L, B);
+        m.SetPlate(m.Plates.First() with { StiffnessFactor = stiffness });
         var id = 1;
         for (var y = 0.0; y <= B + 1e-9; y += 0.5)
         {
@@ -665,6 +668,43 @@ public sealed class SlabChecksTests
     }
 
     [Fact]
+    public void Solid_region_over_an_edge_column_anchors_its_top_bars_with_a_hook()
+    {
+        // Nervurada em duas direções apoiada nos cantos, com pilar de borda em (2; 0) e região maciça em volta dele. As barras
+        // de cima saem com gancho na borda e precisam ancorar até a face de dentro do pilar (9.4.2.5, ℓb,nec = 0,7·ℓb·As,calc/As,ef):
+        // com o pilar de 30 cm há 15 cm menos o cobrimento, e a armadura cresce; com 1 m de pilar (só a medida muda, o
+        // cálculo é o mesmo) fica a da flexão. Antes a barra começava reta na borda e não ancorava (prédio de Paiva).
+        var system = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.6, RibWidth = 0.12, TotalHeight = 0.30, Topping = 0.05 };
+        RibbedSlabRow Row(double depth)
+        {
+            var (m, _) = Slab(4, 4);
+            m.SetPlate(m.Plates.Single() with
+            {
+                System = system,
+                Regions = [new SlabRegion(SlabRegionKind.Solid, [new(1.4, 0, 0), new(2.6, 0, 0), new(2.6, 0.9, 0), new(1.4, 0.9, 0)]) { Thickness = 0.30 }],
+            });
+            var id = 1;
+            foreach (var (x, y) in new[] { (0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0) })
+                m.AddSupport(new Support(m.AddNode(id++, x, y, 0), [true, true, true, false, false, false]));
+            var (top, bottom) = (m.AddNode(10, 2, 0, 0), m.AddNode(11, 2, 0, -3));
+            m.AddSupport(new Support(bottom, [true, true, true, true, true, true]));
+            const double c = 0.3;
+            var section = new Section("pilar", c * c, Math.Pow(c, 4) / 12, Math.Pow(c, 4) / 12, 0.141 * Math.Pow(c, 4))
+                { Bounds = new SectionBounds(-depth / 2, depth / 2, -depth / 2, depth / 2) };
+            m.AddMember(new Member(1, bottom, top, section, C30) { Design = new MemberDesign { Role = MemberRole.Column } });
+            return Assert.Single(SlabChecks.Ribbed(m, Run(m)));
+        }
+
+        var (narrow, wide) = (Row(0.30), Row(1.0));
+        Assert.True(wide.SolidAs > 0);
+        var cover = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+        var (expected, fits) = ConcreteMemberDesigner.HookedSolidTop(wide.SolidAs, 0.30, 0.15 - cover, new ConcreteDesignParameters(30));
+        Assert.True(narrow.SolidAs > 1.2 * wide.SolidAs);
+        Assert.Equal(expected, narrow.SolidAs, 9);
+        Assert.Equal(fits, narrow.FlexureOk || !wide.FlexureOk);
+    }
+
+    [Fact]
     public void Column_under_a_flat_slab_gets_punching_with_its_axial_force()
     {
         const double L = 4;
@@ -821,6 +861,42 @@ public sealed class SlabChecksTests
         Assert.True(sv.Wk > 0);
         Assert.DoesNotContain(row.Pending, x => x.Code == "NERVURADA_SEM_ELS");
         Assert.Equal(sv.Ok, row.Ok);
+    }
+
+    [Fact]
+    public void Ribbed_slab_on_beams_takes_the_beam_descent_with_the_beam_own_correction()
+    {
+        // A nervurada de 6 m do teste acima apoiada em duas vigas de concreto 20 × 50 de 4 m (y = 0 a 4, apoios nas pontas).
+        // A flecha elástica no meio da nervura soma a descida da viga (a maior flecha nos nós dela) e a flexão da nervura
+        // entre as vigas. 17.3.2.1: cada peça com a sua correção. A nervura fissura (Branson da T); a viga, com Ma bem abaixo
+        // de Mr (Ma ≈ 0,4·10·3·4²/8 = 24 contra 1,5·fctm·I/(h/2) ≈ 36 kN·m), fica com a rigidez bruta (17.3.2.1.1) e só a fluência (17.3.2.1.2). Antes, a descida da viga levava o fator
+        // da nervura (cerca de 3), que não é o dela.
+        const double L = 6, B = 4;
+        var (m, q) = Slab(L, B);
+        var system = new SlabSystem(SlabType.Ribbed) { Direction = new Vector3(1, 0, 0), RibSpacing = 0.5, RibWidth = 0.10, TotalHeight = 0.30, Topping = 0.05 };
+        m.SetPlate(m.Plates.Single() with { System = system });
+        var beam = new Section("V 20x50", 0.10, 0.2 * 0.125 / 12, 0.5 * 0.008 / 12, 1.03e-3) { Bounds = new SectionBounds(-0.1, 0.1, -0.25, 0.25) };
+        var id = 1;
+        foreach (var x in new[] { 0.0, L })
+        {
+            var (a, b) = (m.AddNode(id++, x, 0, 0), m.AddNode(id++, x, B, 0));
+            m.AddSupport(new Support(a, [true, true, true, false, false, false]));
+            m.AddSupport(new Support(b, [x == 0, true, true, false, false, false]));
+            m.AddMember(new Member(id++, a, b, beam, C30));
+        }
+
+        m.AddCombination(new LoadCombination("QP", [(q, 0.4)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        m.AddCombination(new LoadCombination("FREQ", [(q, 0.6)]) { Kind = CombinationKind.ServiceFrequent });
+        var set = Run(m);
+        Assert.DoesNotContain(set.Messages, x => x.Severity == MessageSeverity.Error);
+        var sv = Assert.IsType<SlabServiceRow>(Assert.Single(SlabChecks.Ribbed(m, set)).Service);
+        Assert.Null(sv.Error);
+        var qp = set.States.Single(s => s.Name == "QP" && s.Kind == ResultKind.Combination).State!;
+        var edge = set.Model!.Nodes.Where(n => Math.Abs(n.Z) < 1e-6 && (n.X < 1e-6 || n.X > L - 1e-6)).Max(n => Math.Abs(qp.Displacement(n.Id).Uz));
+        Assert.InRange(edge, 0.05 * sv.ElasticDeflection, 0.95 * sv.ElasticDeflection);
+        Assert.True(sv.StiffnessFactor > 1.5);
+        var expected = (sv.ElasticDeflection - edge) * sv.StiffnessFactor * (1 + sv.CreepFactor) + edge * (1 + sv.CreepFactor);
+        Assert.Equal(expected, sv.Deflection, 0.02 * expected);
     }
 
     [Fact]

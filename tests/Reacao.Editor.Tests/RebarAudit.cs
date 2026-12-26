@@ -553,7 +553,8 @@ internal static class RebarAudit
                         if (p > 0 || q < 0)
                             continue;
                         var lb = Anchor(b.Phi, fck, true);
-                        var share = Math.Min(1, Math.Min(-p, q) / lb) * b.Area / b.Spacing;
+                        // Gancho vale 0,3·ℓb (α = 0,7, 9.4.2.5), como nas vigas.
+                        var share = Math.Min(1, Math.Min(-p, q) / lb + (b.Points.Length > 2 ? 0.3 : 0)) * b.Area / b.Spacing;
                         (area, moment) = (area + share, moment + share * (bottom ? prism.Top - z : z - prism.Bottom));
                     }
 

@@ -28,8 +28,10 @@ public sealed partial class ConcreteMemberDesigner
     /// <param name="asTopPerRib">Armadura de cima por nervura sobre os apoios (RibbedSlabRow.AsNegative), m².</param>
     /// <param name="solidTopPerMeter">Armadura de cima da região maciça, m²/m; 0 sem região.</param>
     /// <param name="neighbours">As de cálculo das lajes vizinhas (como em <see cref="SlabRebars"/>): a borda comum fica com a maior.</param>
+    /// <param name="solidBottomPerMeter">Armadura de baixo da região maciça, m²/m (N9/N10, nas duas direções); 0 sem positivo nela.</param>
     public static MemberRebars? RibbedRebars(StructuralModel model, int plateId, double asPerRib, double asTopPerRib, double solidTopPerMeter = 0,
-        IReadOnlyList<SlabMoment>? moments = null, IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? neighbours = null)
+        IReadOnlyList<SlabMoment>? moments = null, IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? neighbours = null,
+        double solidBottomPerMeter = 0)
     {
         if (model.Plates.FirstOrDefault(p => p.Id == plateId) is not { Kind: PlateKind.Slab } plate || !IsConcrete(plate.Material)
             || plate.System is not { Type: SlabType.Ribbed, RibSpacing: { } s, RibWidth: { } bw, Topping: { } hf } system || !(bw < s))
@@ -84,22 +86,58 @@ public sealed partial class ConcreteMemberDesigner
             list.Add(Bar("N6", mesh.Diameter, false, rect.Y0 + cover, rect.Y1 - cover, rect.X0 + cover, z - mesh.Diameter, ny, mesh.Spacing));
         }
 
-        // Superior das regiões maciças, nas duas direções.
-        var layer = solidTopPerMeter > 0
-            ? SlabDetailing.Choose(solidTopPerMeter, h, main: true, [.. SlabDetailing.Standard, 0.020]) ?? new SlabLayer(0.020, 0.10)
-            : null;
+        // Regiões maciças, nas duas direções: em cima (N7/N8), com gancho de 90° para baixo na ponta que fica na borda da laje
+        // (sem ele a barra não ancorava até a face do pilar de borda: prédio de Paiva, 53,6 pedidos contra 35,9 kN·m/m), e
+        // embaixo (N9/N10) com o positivo dentro da região.
+        var layer = solidTopPerMeter > 0 ? SolidLayer(solidTopPerMeter, h) : null;
+        var under = solidBottomPerMeter > 0 ? SolidLayer(solidBottomPerMeter, h) : null;
         foreach (var region in (plate.Regions ?? []).Where(r => r.Kind == SlabRegionKind.Solid))
         {
-            if (layer is null)
-                break;
             var r = Rect(frame, region.Outline);
-            var z = h / 2 - cover - layer.Diameter / 2;
-            var nx = (int)Math.Floor((r.Y1 - r.Y0 - 2 * cover) / layer.Spacing + 1e-9) + 1;
-            var ny = (int)Math.Floor((r.X1 - r.X0 - 2 * cover) / layer.Spacing + 1e-9) + 1;
-            list.Add(Bar("N7", layer.Diameter, true, r.X0 + cover, r.X1 - cover, r.Y0 + cover, z, nx, layer.Spacing));
-            list.Add(Bar("N8", layer.Diameter, false, r.Y0 + cover, r.Y1 - cover, r.X0 + cover, z - layer.Diameter, ny, layer.Spacing));
+            void Pair(string mx, string my, SlabLayer l, double z, double step, bool hooks)
+            {
+                var nx = (int)Math.Floor((r.Y1 - r.Y0 - 2 * cover) / l.Spacing + 1e-9) + 1;
+                var ny = (int)Math.Floor((r.X1 - r.X0 - 2 * cover) / l.Spacing + 1e-9) + 1;
+                list.Add(Hooked(Bar(mx, l.Diameter, true, r.X0 + cover, r.X1 - cover, r.Y0 + cover, z, nx, l.Spacing), hooks && Math.Abs(r.X0 - rect.X0) < 0.02, hooks && Math.Abs(r.X1 - rect.X1) < 0.02, l.Diameter));
+                list.Add(Hooked(Bar(my, l.Diameter, false, r.Y0 + cover, r.Y1 - cover, r.X0 + cover, z + step, ny, l.Spacing), hooks && Math.Abs(r.Y0 - rect.Y0) < 0.02, hooks && Math.Abs(r.Y1 - rect.Y1) < 0.02, l.Diameter));
+            }
+
+            if (layer is not null)
+                Pair("N7", "N8", layer, h / 2 - cover - layer.Diameter / 2, -layer.Diameter, true);
+            if (under is not null)
+                Pair("N9", "N10", under, -h / 2 + cover + under.Diameter / 2, under.Diameter, false);
+        }
+
+        RebarPlacement Hooked(RebarPlacement bar, bool atStart, bool atEnd, double phi)
+        {
+            var leg = ez * (h - 2 * cover - phi);
+            return bar with { Points = [.. atStart ? [bar.Points[0] - leg] : Array.Empty<Vector3>(), bar.Points[0], bar.Points[1], .. atEnd ? [bar.Points[1] - leg] : Array.Empty<Vector3>()] };
         }
 
         return new MemberRebars(plateId, cover, Distinct(list));
+    }
+
+    private static SlabLayer SolidLayer(double perMeter, double h) =>
+        SlabDetailing.Choose(perMeter, h, main: true, [.. SlabDetailing.Standard, 0.020]) ?? new SlabLayer(0.020, 0.10);
+
+    /// <summary>
+    /// Armadura de cima da região maciça com gancho na borda (9.4.2.5): ℓb,nec = 0,7·ℓb·As,calc/As,ef cabe em <paramref name="room"/>
+    /// (da ponta da barra à face de dentro do pilar de borda), aumentando As,ef; <c>Fits</c> falso quando nem o mínimo
+    /// máx(0,3·ℓb; 10φ; 10 cm) cabe.
+    /// </summary>
+    public static (double PerMeter, bool Fits) HookedSolidTop(double required, double h, double room, ConcreteDesignParameters concrete)
+    {
+        // A bitola menor ancora em menos: a primeira que cabe no espaçamento com a área que ela mesma pede, como SolidLayer escolhe.
+        (double Need, bool Fits) last = (required, false);
+        foreach (var phi in SlabDetailing.Standard.Append(0.020))
+        {
+            var lb = Anchorage.Basic(phi, concrete);
+            var need = Math.Max(required, 0.7 * lb * required / Math.Max(room, 1e-3));
+            last = (need, room >= Math.Max(Math.Max(0.3 * lb, 10 * phi), 0.10) - 1e-9);
+            if (last.Fits && SlabDetailing.Choose(need, h, main: true, [phi]) is not null)
+                return last;
+        }
+
+        return last;
     }
 }

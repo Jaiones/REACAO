@@ -28,12 +28,13 @@ public static class ConnectionOperations
         var straight = g.Operations.OfType<CutOperation>().Where(o => o.Member == member && o.Part is null).Select(o => o.Distance).DefaultIfEmpty(0).Max();
         // shortcut: corte por barra (Part < 0) fica como reto, pela folga; seguir a face da mesa da outra barra quando um modelo pronto pedir.
         // Plano de referência (formato 32) corta como uma chapa sem espessura.
+        // Vários cortes por chapa ou plano (nó de U: a face da alma do banzo e a da barra vizinha): vale o mais longe do nó.
         var byPlate = g.Operations.OfType<CutOperation>().Where(o => o.Member == member && o.Part > 0)
             .Select(o => (Cut: o, Plate: g.Operations.OfType<PlateOperation>().FirstOrDefault(p => p.Id == o.Part)
                 ?? g.Operations.OfType<ReferencePlaneOperation>().Where(p => p.Id == o.Part).Select(p => new PlateOperation(p.Id, [(0, 0), (1, 0), (0, 1)], 0, "", p.At)).FirstOrDefault()))
-            .FirstOrDefault(x => x.Plate is not null);
+            .Where(x => x.Plate is not null).ToList();
         straight = Math.Max(straight, g.Operations.OfType<CutOperation>().Where(o => o.Member == member && o.Part < 0).Select(o => o.Distance).DefaultIfEmpty(0).Max());
-        if (byPlate.Plate is null)
+        if (byPlate.Count == 0)
         {
             return (_, _) => straight - extend;
         }
@@ -41,28 +42,33 @@ public static class ConnectionOperations
         var m = model.Members.First(x => x.Id == member);
         var lying = m.Section.AxisOnLocalY == SectionAxis.Y ? Math.PI / 2 : 0;
         var axis = ConnectionGeometry.Frame(model, g.Node, new PartPlacement(member, 0, 0, 0, PartPlane.YZ, lying));
-        var plate = ConnectionGeometry.Frame(model, g.Node, byPlate.Plate.At);
-        // A face da chapa voltada para a barra, com a normal apontando para ela.
-        var n = plate.N;
-        var face = plate.Origin;
-        if (Vector3.Dot(axis.N, n) < 0)
+        var planes = byPlate.Select(x =>
         {
-            n = n * -1;
-        }
-        else
-        {
-            face += plate.N * byPlate.Plate.Thickness;
-        }
+            var plate = ConnectionGeometry.Frame(model, g.Node, x.Plate!.At);
+            // A face da chapa voltada para a barra, com a normal apontando para ela.
+            var n = plate.N;
+            var face = plate.Origin;
+            if (Vector3.Dot(axis.N, n) < 0)
+            {
+                n = n * -1;
+            }
+            else
+            {
+                face += plate.N * x.Plate.Thickness;
+            }
 
-        var cos = Vector3.Dot(axis.N, n);
-        if (cos < 1e-6)
-        {
-            throw new ArgumentException($"Ligação {g.Id}: a chapa {byPlate.Plate.Id} do corte {byPlate.Cut.Id} é paralela à barra {member}.");
-        }
+            var cos = Vector3.Dot(axis.N, n);
+            if (cos < 1e-6)
+            {
+                throw new ArgumentException($"Ligação {g.Id}: a chapa {x.Plate.Id} do corte {x.Cut.Id} é paralela à barra {member}.");
+            }
+
+            return (Face: face, N: n, Cos: cos, x.Cut.Distance);
+        }).ToList();
 
         // Sem corte reto, só a chapa limita: a parte da seção além do nó vai até ela (cumeeira, pé de escada).
         var least = g.Operations.OfType<CutOperation>().Any(o => o.Member == member && !(o.Part > 0)) ? straight : double.NegativeInfinity;
-        return (u, v) => Math.Max(least, (Vector3.Dot(face - axis.Origin - axis.U * u - axis.V * v, n) + byPlate.Cut.Distance) / cos) - extend;
+        return (u, v) => planes.Aggregate(least, (end, p) => Math.Max(end, (Vector3.Dot(p.Face - axis.Origin - axis.U * u - axis.V * v, p.N) + p.Distance) / p.Cos)) - extend;
     }
 
     /// <summary>

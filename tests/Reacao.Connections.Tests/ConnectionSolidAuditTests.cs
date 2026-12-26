@@ -41,15 +41,30 @@ public class ConnectionSolidAuditTests
         ConnectionGenerator.GeneratePreferred(m, new ConnectionPreference(welded, rigid), forces, splices: true).Connections;
 
     /// <summary>Terça contínua sobre o apoio (viga I, ou banzo U deitado de abas para baixo) ao longo de y.</summary>
-    private static StructuralModel Purlin(Section support, Section purlin, double roll)
+    /// <summary>Terça sobre a tesoura; com <paramref name="ridge"/>, só a água que começa no nó (a cumeeira).</summary>
+    private static StructuralModel Purlin(Section support, Section purlin, double roll, bool ridge = false)
     {
         var m = new StructuralModel();
         var node = m.AddNode(1, 0, 0, 6);
-        m.AddMember(new Member(1, m.AddNode(2, -3, 0, 6), node, support, Steel) { Design = new MemberDesign { Role = MemberRole.Beam }, RollAngle = roll });
+        if (!ridge)
+        {
+            m.AddMember(new Member(1, m.AddNode(2, -3, 0, 6), node, support, Steel) { Design = new MemberDesign { Role = MemberRole.Beam }, RollAngle = roll });
+        }
+
         m.AddMember(new Member(2, node, m.AddNode(3, 3, 0, 6), support, Steel) { Design = new MemberDesign { Role = MemberRole.Beam }, RollAngle = roll });
         m.AddMember(new Member(3, m.AddNode(4, 0, -5, 6), node, purlin, Steel) { Design = new MemberDesign { Role = MemberRole.Purlin } });
         m.AddMember(new Member(4, node, m.AddNode(5, 0, 5, 6), purlin, Steel) { Design = new MemberDesign { Role = MemberRole.Purlin } });
         return m;
+    }
+
+    /// <summary>Terça de dois Ue pelas almas (a da cumeeira do galpão IBLab): seção simétrica, sem dorso de um lado só.</summary>
+    private static Section DoubleUe()
+    {
+        var (catalog, profile) = ProfileCatalogs.All.SelectMany(c => c.Profiles.Select(p => (c, p))).First(x => x.p.Designation == "Ue 150 x 60 x 20 x 2,00");
+        return new CompositeSection(profile, CompositeArrangement.DoubleI, CompositeConnection.Welded, new CompositeData()).ToCoreSection() with
+        {
+            Profile = new CatalogReference(catalog.Name, profile.Designation) { Arrangement = nameof(CompositeArrangement.DoubleI), Connection = nameof(CompositeConnection.Welded) },
+        };
     }
 
     /// <summary>Longarina de escada que sobe do apoio no chão.</summary>
@@ -91,6 +106,7 @@ public class ConnectionSolidAuditTests
                 ("diagonal de tubo", () => BracingDesignTests.Frame(P("Tubo Ø 101,60 x 4,25"), new MemberDesign { Role = MemberRole.Brace })),
                 ("terça sobre viga I", () => Purlin(P("VS 450 x 51"), P("Ue 200 x 75 x 20 x 2,00"), 0)),
                 ("terça sobre banzo U", () => Purlin(ProfileCatalogs.FindAll("U 150 x 50 x 4,75").First().ToCoreSection(BendingAxis.Y), P("Ue 200 x 75 x 20 x 2,00"), Math.PI)),
+                ("terça dupla na cumeeira", () => Purlin(ProfileCatalogs.FindAll("U 150 x 50 x 4,75").First().ToCoreSection(BendingAxis.Y), DoubleUe(), Math.PI, ridge: true)),
             })
             {
                 var m = make();

@@ -34,7 +34,7 @@ public static class PurlinTemplates
         var s = PurlinDesign.Section(first) ?? throw new ArgumentException($"A barra {first.Id} não é terça de catálogo (formada a frio ou U laminado).");
         var (plane, up, top) = WebPlane(model, node, first, a);
         var (w, h) = (l.Width / 2, l.Height(s));
-        var back = Back(first, plane, s);
+        var back = Back(model, node, first, plane, s, a);
         double V(double height) => up * (top + height);
         var foot = l.BoltedSeat || l.Tee ? l.Cleat : 0;
         var ops = new List<ConnectionOperation>
@@ -100,7 +100,7 @@ public static class PurlinTemplates
             }
 
             ops.Add(new BoltOperation(ops.Count + 1, new BoltGroup(l.Diameter, PurlinDesign.Grade, l.Bolts, 1, l.Pitch, 0, l.EndDistance, l.EndDistance),
-                Place(p.Id, pp, u, pu * (top + PurlinLayout.BoltHeight(s)), Back(p, pp, s).At(0)), new[] { 1, -p.Id }) { Name = $"Parafusos da terça {p.Id}" });
+                Place(p.Id, pp, u, pu * (top + PurlinLayout.BoltHeight(s)), Back(model, node, p, pp, s, a).At(0)), new[] { 1, -p.Id }) { Name = $"Parafusos da terça {p.Id}" });
         }
 
         return new GenericConnection(id, node, support, purlins[0], SupportFace.ColumnFlange, ops, otherMembers: purlins.Skip(1).ToList())
@@ -353,7 +353,7 @@ public static class PurlinTemplates
             ops.Add(new ExtendOperation(ops.Max(o => o.Id) + 1, m, lap / 2) { Name = $"Prolongamento da terça {m}" });
             // A ponta da terça prolongada fica do outro lado do nó: u = −(L/2 − e) no referencial dela.
             ops.Add(new BoltOperation(ops.Max(o => o.Id) + 1, new BoltGroup(l.Diameter, PurlinDesign.Grade, endBolts, 1, l.Pitch, 0, l.EndDistance, l.EndDistance),
-                Place(m, plane, -(lap / 2 - l.EndDistance), up * (top + PurlinLayout.BoltHeight(s)), Back(pm, plane, s).At(0)), new[] { -a, -b }) { Name = $"Parafusos da ponta da terça {m}" });
+                Place(m, plane, -(lap / 2 - l.EndDistance), up * (top + PurlinLayout.BoltHeight(s)), Back(model, node, pm, plane, s, model.Members.First(x => x.Id == support)).At(0)), new[] { -a, -b }) { Name = $"Parafusos da ponta da terça {m}" });
         }
 
         return new GenericConnection(id, node, support, a, SupportFace.ColumnFlange, ops, otherMembers: new[] { b }) { MemberModels = cleat.MemberModels, Template = nameof(Lap) };
@@ -406,7 +406,7 @@ public static class PurlinTemplates
         var (w, h) = (l.Length / 2, l.Height / 2);
         var ops = new List<ConnectionOperation>
         {
-            new PlateOperation(1, new[] { (-w, -h), (w, -h), (w, h), (-w, h) }, l.Plate, PurlinDesign.Steel, Place(a, plane, 0, 0, Back(ma, plane, s).Plate(-l.Plate, l.Plate)))
+            new PlateOperation(1, new[] { (-w, -h), (w, -h), (w, h), (-w, h) }, l.Plate, PurlinDesign.Steel, Place(a, plane, 0, 0, Back(model, node, ma, plane, s).Plate(-l.Plate, l.Plate)))
                 { Name = "Chapa de emenda" },
         };
         foreach (var m in new[] { ma, mb })
@@ -414,7 +414,7 @@ public static class PurlinTemplates
             var pm = m.Section.AxisOnLocalY == SectionAxis.Y ? PartPlane.XY : PartPlane.XZ;
             ops.Add(new CutOperation(ops.Count + 1, m.Id, PurlinLayout.Gap) { Name = $"Corte da terça {m.Id}" });
             ops.Add(new BoltOperation(ops.Count + 1, new BoltGroup(l.Diameter, PurlinDesign.Grade, l.Rows, 2, l.Pitch, l.Pitch, l.EndDistance, l.EndDistance),
-                Place(m.Id, pm, l.Lever, 0, Back(m, pm, s).At(0)), new[] { 1, -m.Id }) { Name = $"Parafusos da terça {m.Id}" });
+                Place(m.Id, pm, l.Lever, 0, Back(model, node, m, pm, s).At(0)), new[] { 1, -m.Id }) { Name = $"Parafusos da terça {m.Id}" });
         }
 
         return new GenericConnection(id, node, a, b, SupportFace.ColumnFlange, ops)
@@ -573,7 +573,7 @@ public static class PurlinTemplates
         public double Plate(double delta, double t) => Low ? Face + delta : Face - delta - t;
     }
 
-    private static WebBack Back(Member purlin, PartPlane plane, PurlinSection s)
+    private static WebBack Back(StructuralModel model, int node, Member purlin, PartPlane plane, PurlinSection s, Member? support = null)
     {
         if (purlin.Section.Bounds is not { } b)
         {
@@ -581,6 +581,15 @@ public static class PurlinTemplates
         }
 
         var (lo, hi) = plane == PartPlane.XZ ? (-b.YMax, -b.YMin) : (b.ZMin, b.ZMax);
+        if (Math.Abs(lo + hi) < 1e-4)
+        {
+            // Seção simétrica (dois U pelas almas, em I): a chapa encosta na alma do meio, do lado do apoio (na cumeeira, o
+            // banzo que começa no nó; achado da conferência pelo sólido, 26/12: com o dorso pela envolvente ela ia além da aba).
+            var n = ConnectionGeometry.Frame(model, node, new PartPlacement(purlin.Id, 0, 0, 0, plane)).N;
+            var side = support is null || Vector3.Dot(Direction(support, node), n) >= 0 ? 1 : -1;
+            return side > 0 ? new WebBack(s.Thickness, false) : new WebBack(-s.Thickness, true);
+        }
+
         return Math.Abs(lo) <= Math.Abs(hi) ? new WebBack(lo, true) : new WebBack(hi, false);
     }
 

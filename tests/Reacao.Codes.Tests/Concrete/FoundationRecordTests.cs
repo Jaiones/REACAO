@@ -21,7 +21,8 @@ public class FoundationRecordTests
         IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 1000), new("ELU", true, 1400)];
         var r = FoundationDesigner.Check(f, _ => loads, At);
         var direct = FoundationDesigner.Footing(1, new FootingData(2, 2, 0.6, 0.4, 0.4, 0.05, 30, 300), loads);
-        Assert.Equal(direct.Checks.Select(k => k.Utilization), r.Checks.Where(k => k.Id != "COBRIMENTO").Select(k => k.Utilization));
+        Assert.Equal(direct.Checks.Select(k => k.Utilization), r.Checks.Where(k => k.Id is not ("COBRIMENTO" or "DIMENSAO_MINIMA")).Select(k => k.Utilization));
+        Assert.Equal(0.60 / 2, r.Checks.Single(k => k.Id == "DIMENSAO_MINIMA").Utilization, 9); // ABNT NBR 6122:2019, 7.7.1
         Assert.Equal(0.03 / 0.05, r.Checks.Single(k => k.Id == "COBRIMENTO").Utilization, 9); // CAA II, contato com o solo
         Assert.Contains(FoundationDesigner.Check(f with { OffsetX = 0.2 }, _ => loads, At).Notes, n => n.Id == "SAPATA_DESLOCADA");
     }
@@ -64,11 +65,12 @@ public class FoundationRecordTests
     [Fact]
     public void SoilFrictionFromTheFileChecksTheSliding()
     {
-        // Formato 42: μ gravado na fundação. FS·H ≤ μ·(N + W): H = 50 kN (30, 40), N = 1000, W = 25·2·2·0,6 = 60 kN.
+        // Formato 42: μ gravado na fundação. ABNT NBR 6122:2019, 6.2.1.1.2: Hd ≤ μ·(Nd + W/1,2)/1,4, Hd = 70 kN (42, 56),
+        // Nd = 1400, W = 25·2·2·0,6 = 60 kN.
         var f = new Foundation(1, FoundationKind.Footing, [new(1, 0.4, 0.4)], 2, 2, 0.6, 0.05, 30_000) { SoilPressure = 300, SoilFriction = 0.5 };
-        IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 1000, Ha: 30, Hb: 40), new("ELU", true, 1400)];
+        IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 1000, Ha: 30, Hb: 40), new("ELU", true, 1400, Ha: 42, Hb: 56)];
         var r = FoundationDesigner.Check(f, _ => loads, At);
-        Assert.Equal(1.5 * 50 / (0.5 * 1060), r.Checks.Single(k => k.Id == "DESLIZAMENTO").Utilization, 9);
+        Assert.Equal(1.4 * 70 / (0.5 * (1400 + 50)), r.Checks.Single(k => k.Id == "DESLIZAMENTO").Utilization, 9);
         Assert.DoesNotContain(r.Notes, n => n.Id == "DESLIZAMENTO");
     }
 
@@ -76,12 +78,12 @@ public class FoundationRecordTests
     public void FillOverTheFootingAddsToTheSoilAndHoldsTheUplift()
     {
         // Sapata 2 × 2 × 0,6 com 1 m de aterro (formato 38), pilar 0,4 × 0,4: W = 25·2·2·0,6 + 18·1·(4 − 0,16) = 60 + 69,12
-        // (18 kN/m³ quando só vem a altura, NBR 6120). Solo: (1000 + 129,12)/4/300; arrancamento: 100/(0,9·129,12).
+        // (18 kN/m³ quando só vem a altura, NBR 6120). Solo: (1000 + 129,12)/4/300; arrancamento: 100/(129,12/1,2) (NBR 6122:2019, 6.2.1.1.2).
         var f = new Foundation(1, FoundationKind.Footing, [new(1, 0.4, 0.4)], 2, 2, 0.6, 0.05, 30_000) { SoilPressure = 300, FillHeight = 1 };
         Assert.Equal(69.12, FoundationDesigner.FillWeight(f), 9);
         var r = FoundationDesigner.Check(f, _ => [new("ELS", false, 1000), new("ELU", true, -100)], At);
         Assert.Equal(1129.12 / 4 / 300, r.Checks.Single(k => k.Id == "SOLO").Utilization, 9);
-        Assert.Equal(100 / (0.9 * 129.12), r.Checks.Single(k => k.Id == "ARRANCAMENTO").Utilization, 9);
+        Assert.Equal(100 / (129.12 / 1.2), r.Checks.Single(k => k.Id == "ARRANCAMENTO").Utilization, 9);
         Assert.Equal(20 * 1 * 3.84, FoundationDesigner.FillWeight(f with { FillUnitWeight = 20 }), 9);
     }
 
@@ -98,6 +100,19 @@ public class FoundationRecordTests
         var soil = r.Checks.Single(k => k.Id == "SOLO");
         Assert.Equal((direct.EdgeReaction + 45) / 3 / 300, soil.Utilization, 9);
         Assert.Equal(direct.Width, soil.Trail.Symbols.Single(x => x.Name == "bnec").Value, 9);
+    }
+
+    // ABNT NBR 6122:2019, 7.7.2: na divisa, profundidade de apoio de pelo menos 1,5 m. Com 0,6 m de sapata e 0,5 m de aterro
+    // (1,1 m) sai a nota; com 0,9 m de aterro (1,5 m), não; sem aterro informado, não há como saber.
+    [Theory]
+    [InlineData(0.5, true)]
+    [InlineData(0.9, false)]
+    public void EdgeFootingShallowerThanOneAndAHalfMetresIsNoted(double fill, bool noted)
+    {
+        var f = new Foundation(1, FoundationKind.EdgeFooting, [new(1, 0.3, 0.3)], 2, 1.5, 0.6, 0.05, 30_000)
+        { SoilPressure = 300, LeverNode = 2, OffsetX = 0.85, FillHeight = fill };
+        var r = FoundationDesigner.Check(f, _ => [new("ELS", false, 500), new("ELU", true, 700)], At);
+        Assert.Equal(noted, r.Notes.Any(n => n.Id == "PROFUNDIDADE_DIVISA"));
     }
 
     [Fact]
@@ -195,8 +210,8 @@ public class FoundationRecordTests
         var soil = r.Checks.Single(k => k.Id == "SOLO");
         Assert.Equal("ELS V", soil.Combination);
         Assert.Equal(840 / 200.0, soil.Utilization, 3);
-        // Arrancamento pela soma dos dois pilares: 200 kN contra 0,9·120.
-        Assert.Equal(200 / 108.0, r.Checks.Single(k => k.Id == "ARRANCAMENTO").Utilization, 9);
+        // Arrancamento pela soma dos dois pilares: 200 kN contra 120/1,2 (NBR 6122:2019, 6.2.1.1.2).
+        Assert.Equal(200 / 100.0, r.Checks.Single(k => k.Id == "ARRANCAMENTO").Utilization, 9);
     }
 
     [Fact]

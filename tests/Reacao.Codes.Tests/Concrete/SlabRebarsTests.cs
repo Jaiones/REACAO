@@ -160,6 +160,36 @@ public class SlabRebarsTests
     }
 
     [Fact]
+    public void Balcony_without_side_beams_gets_top_distribution_bars()
+    {
+        // Sacada 2 (x 0 a 1) presa só pela borda x = 1, sem viga nas bordas y = 0 e y = 5 (como a do prédio de Paiva): em cima,
+        // ao longo de y, a distribuição de 20.1, a maior entre 20 % da principal (φ10 c/15 = 5,24 cm²/m → 1,05) e 0,9 cm²/m,
+        // pela sacada inteira, a um cobrimento das bordas livres, com gancho nelas. Antes não saía nenhuma barra de cima nessa direção.
+        var model = new StructuralModel();
+        model.SetPlate(Slab(1, 1, 5));
+        model.SetPlate(Slab(2, 0, 1));
+        model.SlabReinforcements = [new SlabReinforcement(1) { TopX = new SlabBars(0.005, 0.10) }, new SlabReinforcement(2) { TopX = new SlabBars(0.010, 0.15) }];
+        var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        var section = new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.50).ToCoreSection();
+        var id = 0;
+        void Beam(double x0, double y0, double x1, double y1) => model.AddMember(new Member(++id, model.AddNode(100 + 2 * id, x0, y0, 3), model.AddNode(101 + 2 * id, x1, y1, 3),
+            section, concrete) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        Beam(1, 0, 5, 0);
+        Beam(1, 5, 5, 5);
+        Beam(5, 0, 5, 5);
+        Beam(1, 0, 1, 5);
+        var balcony = ConcreteMemberDesigner.SlabRebars(model, 2)!;
+        var top = balcony.Bars.Single(b => b.Mark == "N5");
+        Assert.True(Math.PI * top.Diameter * top.Diameter / 4 / top.Spacing >= 0.2 * 5.236e-4 - 1e-9);
+        Assert.InRange(top.Spacing, 0.10, 0.33);
+        Assert.Equal(balcony.Cover, top.Points.Min(p => p.Y), 9);
+        Assert.Equal(5 - balcony.Cover, top.Points.Max(p => p.Y), 9);
+        Assert.Equal(4, top.Points.Count); // gancho para baixo nas duas bordas livres
+        Assert.True(top.Points[1].Z > 3 && top.Points[2].Z > 3 && top.Points[0].Z < top.Points[1].Z); // em cima
+        Assert.DoesNotContain(ConcreteMemberDesigner.SlabRebars(model, 1)!.Bars, b => b.Mark == "N5"); // a laje apoiada não leva
+    }
+
+    [Fact]
     public void Ribbed_slab_leaves_the_shared_negative_to_the_balcony_with_more_steel()
     {
         // A laje 1 do teste acima, agora nervurada (φ5 c/10 equivalente em cima), ao lado da sacada maciça 2 que pede
