@@ -1,3 +1,4 @@
+using Reacao.Codes.Design;
 using Reacao.Core.Diagnostics;
 using Reacao.Core.Model;
 
@@ -105,7 +106,13 @@ public static class SafetyFixes
         new(1446, 54, m => m.Plates.Where(p => p.System is { Type: SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: false }).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes treliçadas e de vigota: a armadura positiva saía da vigota engastada, menor que a da biapoiada; confira a vigota"),
         new(1455, 54, OffsetBeamsUnderSlabs, "lajes sobre viga com trecho rígido para o lado (pilar fora do eixo da viga): calcule e verifique de novo (a borda da laje ficava solta da viga, sem aviso)"),
         new(1457, 54, Footings, "sapatas com momento: verifique de novo (quando a base descola no ELU, a face de cima da aba fica tracionada pelo peso da sapata e do aterro, e isso não era verificado)"),
+        new(1459, 54, UpsideDownSteel, "barras de aço giradas de 180° com travamento de mesa, correntes ou telha: verifique de novo (a mesa de cima era tomada como a de baixo, e a gravidade como sucção)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
+
+    // Terça ou viga com o z local para baixo e algum travamento ou telha que diz qual é a mesa de cima.
+    private static IEnumerable<EntityRef> UpsideDownSteel(StructuralModel m) => m.Members.Where(x => Is(x.Material, MaterialKind.Steel) && SteelMemberDesigner.UpsideDown(x)
+        && (m.EffectiveDesign(x) is { LateralBuckling: not null } or { Role: MemberRole.Purlin }
+            || m.EffectiveDesignOptions(x).ContainsKey(ColdFormedKeys.PanelOnTensionFlange))).Select(x => new EntityRef(EntityKind.Member, x.Id));
 
     // Barras com trecho rígido fora da linha dos nós, num modelo com laje: a borda sob o eixo físico não se ligava a elas.
     private static IEnumerable<EntityRef> OffsetBeamsUnderSlabs(StructuralModel m) => m.Plates.Count == 0 ? [] : m.Members.Where(x =>
