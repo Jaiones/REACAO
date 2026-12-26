@@ -103,13 +103,14 @@ public sealed partial class GlobalStabilityViewModel : Document
                 var list = new List<StabilityRow>();
                 var forces = new ResultDesignForces(set);
                 var states = set.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null).ToDictionary(s => s.Name, s => s.State!);
+                var cases = set.States.Where(s => s.Kind == ResultKind.Case && s.State is not null).ToDictionary(s => s.Name, s => s.State!);
                 var storeys = new[] { StoreyBuilder.For(model, 0), StoreyBuilder.For(model, 1) };
                 foreach (var c in forces.Combinations.Where(c => c.Ultimate))
                 {
                     foreach (var axis in new[] { 0, 1 })
                     {
                         if (storeys[axis](states[c.Name]) is { } input)
-                            list.Add(RowOf(c.Name, axis == 0 ? "X" : "Y", input, set.Sway is not null));
+                            list.Add(RowOf(c.Name, axis == 0 ? "X" : "Y", input, StoreyBuilder.CharacteristicVerticalLoad(model, input, c.Name, states[c.Name], cases), set.Sway is not null));
                     }
                 }
 
@@ -136,7 +137,7 @@ public sealed partial class GlobalStabilityViewModel : Document
             : StoreyBuilder.Levels(model).Levels.Count == 0 ? _l["stability.noLevels"] : _l["stability.noHorizontal"];
     }
 
-    private StabilityRow RowOf(string combination, string direction, StoreyInput input, bool withImperfection)
+    private StabilityRow RowOf(string combination, string direction, StoreyInput input, double characteristicLoad, bool withImperfection)
     {
         var notes = new List<string>();
         var trails = new List<CalcStep>();
@@ -156,7 +157,7 @@ public sealed partial class GlobalStabilityViewModel : Document
         try
         {
             var stiffness = GlobalStability.EquivalentStiffness(input.HorizontalForce, input.Height, input.TopDisplacement);
-            var r = GlobalStability.Alpha(input.Height, input.VerticalLoad, stiffness, input.Storeys.Count);
+            var r = GlobalStability.Alpha(input.Height, characteristicLoad, stiffness, input.Storeys.Count);
             (alpha, alphaLimit) = (r.Alpha, r.Limit);
             trails.Add(r.Trail);
         }

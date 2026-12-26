@@ -50,6 +50,9 @@ O Reação avisa quais criou e os tipos desenhados com cotas ou área a mais de 
 
 Tubos precisam do tipo carregado.
 
+Vergalhão sem tipo na bitola e no aço do cálculo ganha um, copiado do mais próximo do mesmo aço, com o pino da Tabela 9.1 da NBR 6118 e um aviso. A
+classe do aço nunca muda sozinha: a lista de aço lê o nome do tipo.
+
 ## Conferir no Revit
 
 A troca de barras e a armação do pilar como Rebar foram testadas no Revit 2026 em 22/12/2026. O exemplo

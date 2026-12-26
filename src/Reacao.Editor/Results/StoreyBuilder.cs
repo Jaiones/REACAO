@@ -55,11 +55,14 @@ public static class StoreyBuilder
         if (levels.Count == 0)
             return _ => null;
         var below = new[] { z0 }.Concat(levels).ToList();
+        // Apoios do primeiro andar, também os acima da base mais funda (fundações em cotas diferentes): o corte do primeiro
+        // andar passa por todos eles, senão só o pilar mais fundo entra em ΣN e ΣH e o γz, o B2 e o α saem errados.
+        var supportedIds = model.Supports.Select(sp => sp.Node).Where(n => n.Z < levels[0] - Tolerance).Select(n => n.Id).ToHashSet();
         var sections = new List<(List<Node> Nodes, List<Member> Members, List<ShellElement> Shells, List<Member> Through, bool Frame)>();
         for (var i = 0; i < levels.Count; i++)
         {
             var zb = below[i];
-            var cutNodes = model.Nodes.Where(n => Math.Abs(n.Z - zb) < Tolerance).ToList();
+            var cutNodes = model.Nodes.Where(n => Math.Abs(n.Z - zb) < Tolerance || i == 0 && supportedIds.Contains(n.Id)).ToList();
             // O andar e tudo acima dele, sem as barras e cascas deitadas no próprio pavimento de baixo.
             var members = model.Members.Where(m => Math.Min(m.Start.Z, m.End.Z) > zb - Tolerance && Math.Max(m.Start.Z, m.End.Z) > zb + Tolerance).ToList();
             var shells = model.Shells.Where(s => s.Nodes.All(n => n.Z > zb - Tolerance) && s.Nodes.Any(n => n.Z > zb + Tolerance)).ToList();
@@ -116,7 +119,9 @@ public static class StoreyBuilder
             bool InFrame(Member m) => Math.Abs(Perpendicular(m.Start) - y) < FrameTolerance && Math.Abs(Perpendicular(m.End) - y) < FrameTolerance;
             foreach (var zb in below.Take(levels.Count))
             {
-                var crossing = model.Members.Where(m => InFrame(m) && Math.Min(m.Start.Z, m.End.Z) < zb + Tolerance && Math.Max(m.Start.Z, m.End.Z) > zb + Tolerance).ToList();
+                var crossing = model.Members.Where(m => InFrame(m) && Math.Max(m.Start.Z, m.End.Z) > Math.Min(m.Start.Z, m.End.Z) + Tolerance
+                    && (Math.Min(m.Start.Z, m.End.Z) < zb + Tolerance && Math.Max(m.Start.Z, m.End.Z) > zb + Tolerance
+                        || zb == z0 && supportedIds.Contains((m.Start.Z < m.End.Z ? m.Start : m.End).Id))).ToList();
                 crossingAt[(y, zb)] = (crossing, crossing.Any(m => Math.Min(m.Start.Z, m.End.Z) < zb + Tolerance && Inclined(m)));
             }
         }
@@ -170,7 +175,7 @@ public static class StoreyBuilder
                 while (node.Z > z + Tolerance)
                 {
                     if (!down.TryGetValue(node.Id, out var m))
-                        return null;
+                        return supportedIds.Contains(node.Id) ? Translation(state, node.Id, axis) : null;
                     var lower = m.Start.Id == node.Id ? m.End : m.Start;
                     if (lower.Z < z - Tolerance)
                     {
@@ -201,7 +206,8 @@ public static class StoreyBuilder
                 double fz = 0, fh = 0;
                 foreach (var m in crossing)
                 {
-                    if (Across(state, m, zb, inside: false) is not { } g)
+                    // A barra que sobe de um apoio acima da base é cortada no pé.
+                    if (Across(state, m, Math.Max(zb, Math.Min(m.StartPoint.Z, m.EndPoint.Z)), inside: false) is not { } g)
                         continue;
                     fz += g[2];
                     fh += axis == 0 ? -g[0] : -g[1];
@@ -298,6 +304,23 @@ public static class StoreyBuilder
                 return new StoreyInput(governing.Storeys, drifts, levels[^1] - z0, governing.Top, cuts[0].N, sign * cuts[0].H);
             return new StoreyInput(storeys, drifts, levels[^1] - z0, u[^1], cuts[0].N, sign * cuts[0].H);
         }
+    }
+
+    /// <summary>
+    /// Carga vertical característica do primeiro andar para o α (NBR 6118, 15.5.2, N_k): a de cálculo
+    /// (<see cref="StoreyInput.VerticalLoad"/>) vezes a razão entre a soma das reações verticais dos casos da combinação, cada
+    /// um com fator 1, e a da combinação. Sem os casos nos resultados, a de cálculo (a favor da segurança).
+    /// </summary>
+    public static double CharacteristicVerticalLoad(StructuralModel model, StoreyInput input, string combination, IResultState combined,
+        IReadOnlyDictionary<string, IResultState> cases)
+    {
+        var supports = model.Supports.Select(sp => sp.Node.Id).Distinct().ToList();
+        double Vertical(IResultState state) => supports.Sum(id => state.Reaction(id).Fz);
+        if (model.Combinations.FirstOrDefault(c => c.Name == combination) is not { } c || c.Terms.Any(t => !cases.ContainsKey(t.Case.Name)))
+            return input.VerticalLoad;
+        var design = Vertical(combined);
+        var characteristic = c.Terms.Where(t => t.Factor > 0).Sum(t => Vertical(cases[t.Case.Name]));
+        return design > 0 && characteristic > 0 ? input.VerticalLoad * Math.Min(1, characteristic / design) : input.VerticalLoad;
     }
 
     /// <summary>

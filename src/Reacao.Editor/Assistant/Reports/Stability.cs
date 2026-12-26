@@ -23,6 +23,7 @@ public static partial class AssistantReports
 
         var withImperfection = result.Sway is not null;
         var states = result.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null).ToDictionary(s => s.Name, s => s.State!);
+        var cases = result.States.Where(s => s.Kind == ResultKind.Case && s.State is not null).ToDictionary(s => s.Name, s => s.State!);
         var rows = new List<StabilityInfo>();
         var storeys = new[] { StoreyBuilder.For(model, 0), StoreyBuilder.For(model, 1) };
         foreach (var c in new ResultDesignForces(result).Combinations.Where(c => c.Ultimate))
@@ -30,7 +31,7 @@ public static partial class AssistantReports
             foreach (var axis in new[] { 0, 1 })
             {
                 if (storeys[axis](states[c.Name]) is { } input)
-                    rows.Add(Row(c.Name, axis == 0 ? "X" : "Y", input, withImperfection));
+                    rows.Add(Row(c.Name, axis == 0 ? "X" : "Y", input, StoreyBuilder.CharacteristicVerticalLoad(model, input, c.Name, states[c.Name], cases), withImperfection));
             }
         }
 
@@ -55,7 +56,7 @@ public static partial class AssistantReports
         return new StabilityReport(source, rows, Messages(result), imperfectionText, warning, total);
     }
 
-    private static StabilityInfo Row(string combination, string direction, StoreyInput input, bool withImperfection)
+    private static StabilityInfo Row(string combination, string direction, StoreyInput input, double characteristicLoad, bool withImperfection)
     {
         var notes = new List<string>();
         var trails = new List<CalcStep>();
@@ -80,7 +81,7 @@ public static partial class AssistantReports
         try
         {
             var stiffness = GlobalStability.EquivalentStiffness(input.HorizontalForce, input.Height, input.TopDisplacement);
-            var r = GlobalStability.Alpha(input.Height, input.VerticalLoad, stiffness, input.Storeys.Count);
+            var r = GlobalStability.Alpha(input.Height, characteristicLoad, stiffness, input.Storeys.Count);
             (alpha, alphaLimit) = (r.Alpha, r.Limit);
             trails.Add(r.Trail);
         }
