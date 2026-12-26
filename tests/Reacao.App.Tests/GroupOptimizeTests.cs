@@ -156,8 +156,14 @@ public sealed class GroupOptimizeTests : IDisposable
         _s.Vm.Session.OpenJson(Beams());
         var optimize = new GroupOptimizeViewModel(_s.L, _s.Vm.Session.Document, _ => null) { SecondOrder = true };
         optimize.Cancel();
-        await optimize.RunAsync(TestContext.Current.CancellationToken);
-        Assert.Contains(_s.L["optgroups.pDeltaLost"], optimize.Message);
+        // Muitas voltas: o progresso atrasado apagava o resumo final uma vez em cada cem, e o teste falhava no CI.
+        for (var i = 0; i < 300; i++)
+        {
+            await optimize.RunAsync(TestContext.Current.CancellationToken);
+            await Task.Yield();
+            Assert.Contains(_s.L["optgroups.pDeltaLost"], optimize.Message);
+        }
+
         Assert.DoesNotContain(_s.L["optgroups.firstOrder"], optimize.Message);
     }
 }

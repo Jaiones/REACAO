@@ -34,7 +34,7 @@ public sealed partial class ProjectSummaryViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["summary.title"];
-        l.LanguageChanged += (_, _) => Title = _l["summary.title"];
+        l.OnLanguageChange(this, () => Title = _l["summary.title"]);
     }
 
     public ObservableCollection<SummaryGroupRow> Groups { get; } = [];

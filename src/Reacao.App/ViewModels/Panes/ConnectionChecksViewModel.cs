@@ -29,7 +29,7 @@ public sealed partial class ConnectionChecksViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["connchecks.title"];
-        l.LanguageChanged += (_, _) => Title = _l["connchecks.title"];
+        l.OnLanguageChange(this, () => Title = _l["connchecks.title"]);
     }
 
     public ObservableCollection<ConnectionCheckLine> Rows { get; } = [];
@@ -90,7 +90,7 @@ public sealed partial class ConnectionChecksViewModel : Document
         Message = _l["checks.running"];
         try
         {
-            var results = await Work.RunAsync(_l["progress.stage.connections"], (_, _) => ConnectionChecks.Run(model, forces));
+            var results = await Work.RunAsync(_l["progress.stage.connections"], (_, _) => forces.ConnectionChecks());
             if (run != _run)
                 return;
             var lines = results.Select(Line).OrderByDescending(r => r.Utilization ?? -1).ToList();

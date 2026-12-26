@@ -86,6 +86,16 @@ public sealed partial class MainWindowViewModel
                 new Reacao.Editor.Editing.MemberChanges { Section = chosen }));
     }
 
+    /// <summary>Reaproveitar pavimento: copiar o andar para outros e propagar mudanças para os iguais.</summary>
+    public StoriesViewModel? Stories { get; private set; }
+
+    public void OpenStories()
+    {
+        Stories ??= new StoriesViewModel(_l, edit => Session.History.Execute(edit));
+        Stories.Refresh(Session.Document);
+        Dock.AddDocument(Stories);
+    }
+
     public void OpenReleases()
     {
         Releases ??= new ReleasesViewModel(_l, edit => Session.History.Execute(edit));
@@ -137,7 +147,27 @@ public sealed partial class MainWindowViewModel
     {
         Underlays ??= new UnderlaysViewModel(_l, () => Files.PickDrawingAsync(), StartTool, edit => Session.History.Execute(edit),
             () => ActiveView is { Kind: ViewKind.Plan, SelectedPlane.Value: { } z } ? z : Session.Document.Levels.Select(l => l.Elevation).DefaultIfEmpty(0).Min(),
-            UnderlayLibrary);
+            UnderlayLibrary)
+        {
+            Document = () => Session.Document,
+            Propose = (ops, why) =>
+            {
+                try
+                {
+                    Assistant.Submit(Reacao.Editor.Assistant.IfcStructureProposal.Client, why, ops);
+                    return null;
+                }
+                catch (Reacao.Editor.Assistant.ProposalException e)
+                {
+                    return e.Message;
+                }
+            },
+            Redraw = () =>
+            {
+                Underlays?.Refresh(Session.Document);
+                Display.Underlay = Session.Document.Underlays.Count == 0 ? Reacao.Editor.Scene.UnderlayGeometry.Empty : UnderlayLibrary.Geometry(Session.Document);
+            },
+        };
         Underlays.Refresh(Session.Document);
         Dock.AddDocument(Underlays);
     }

@@ -28,14 +28,18 @@ public class WindMemorialTraceTests
         Assert.Contains(tables[1].Rows, r => r[3].Contains("Tabela", StringComparison.Ordinal));
         Assert.Empty(ProjectMemorial.WindTrace(ModelBridge.ToModel(d))); // sem dados de vento, nada
 
-        // Prancha: uma planta por direção, com cada pano rotulado pelo Ce e pela pressão Ce·q do memorial.
+        // Prancha: por direção, uma planta e um corte no plano do vento, com cada pano rotulado pelo Ce e pela pressão Ce·q.
         var figures = ProjectMemorial.WindFigures(model);
         var directions = memorial.Panels.Select(p => p.Direction).Distinct().ToList();
-        Assert.Equal(directions.Count, figures.Count);
+        Assert.Equal(2 * directions.Count, figures.Count);
         var first = memorial.Panels.First(p => p.Direction == directions[0]);
         Assert.StartsWith("<svg", figures[0]);
         Assert.Contains($"P{first.Panel}: {first.Ce.ToString("0.00", PtBr)} · {(first.Ce * first.Q).ToString("0.00", PtBr)}", figures[0]);
         Assert.Equal(6, figures[0].Split("P", StringSplitOptions.None).Count(x => x.Length > 0 && char.IsDigit(x[0])));
+        // Corte: as duas águas e as duas paredes de frente para o vento; as paralelas ficam só na planta.
+        Assert.Contains("corte no plano do vento", figures[1]);
+        var inCut = figures[1].Split("P", StringSplitOptions.None).Count(x => x.Length > 0 && char.IsDigit(x[0]));
+        Assert.Equal(4, inCut);
         Assert.Empty(ProjectMemorial.WindFigures(ModelBridge.ToModel(d)));
     }
 

@@ -1,3 +1,4 @@
+using System.Numerics;
 namespace Reacao.Solver.Linear;
 
 /// <summary>
@@ -191,25 +192,32 @@ internal static class GeneralizedEigen
             // z traz os coeficientes nos q vetores de Y; depois da deflação o subespaço segue com menos vetores.
             var basis = q;
             q = values.Length;
-            var next = new double[q][];
-            for (var j = 0; j < q; j++)
+            var next = Each(z[..q], coefficients =>
             {
-                next[j] = new double[n];
+                var target = new double[n];
                 for (var m = 0; m < basis; m++)
                 {
-                    var c = z[j][m];
+                    var c = coefficients[m];
                     if (c == 0)
                     {
                         continue;
                     }
 
                     var source = y[m];
-                    for (var i = 0; i < n; i++)
+                    var i = 0;
+                    for (; i <= n - Vector<double>.Count; i += Vector<double>.Count)
                     {
-                        next[j][i] += c * source[i];
+                        (new Vector<double>(target, i) + c * new Vector<double>(source, i)).CopyTo(target, i);
+                    }
+
+                    for (; i < n; i++)
+                    {
+                        target[i] += c * source[i];
                     }
                 }
-            }
+
+                return target;
+            });
 
             x = next;
             var top = values.Take(count).ToArray();
