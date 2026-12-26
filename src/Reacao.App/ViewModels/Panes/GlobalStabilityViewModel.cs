@@ -103,11 +103,12 @@ public sealed partial class GlobalStabilityViewModel : Document
                 var list = new List<StabilityRow>();
                 var forces = new ResultDesignForces(set);
                 var states = set.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null).ToDictionary(s => s.Name, s => s.State!);
+                var storeys = new[] { StoreyBuilder.For(model, 0), StoreyBuilder.For(model, 1) };
                 foreach (var c in forces.Combinations.Where(c => c.Ultimate))
                 {
                     foreach (var axis in new[] { 0, 1 })
                     {
-                        if (StoreyBuilder.Build(model, states[c.Name], axis) is { } input)
+                        if (storeys[axis](states[c.Name]) is { } input)
                             list.Add(RowOf(c.Name, axis == 0 ? "X" : "Y", input, set.Sway is not null));
                     }
                 }
