@@ -150,6 +150,44 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
         var cols = layout.Columns.Select(c => ToGrid((c.X, c.Y))).ToList();
         var us = Lines(cols.Select(c => c.U).ToList(), u0, u1);
         var vs = Lines(cols.Select(c => c.V).ToList(), v0, v1);
+
+        // Pilar da grade fora de porta e janela: a linha anda (até 1/4 do vão) até nenhum cruzamento dela, com as outras
+        // linhas ou com as paredes, cair num vão de abertura (batentes com 10 cm de folga).
+        var holes = plan.Walls.Where(w => w.Openings.Count > 0 && w.Length > Merge).ToList();
+        bool InOpening((double X, double Y) p) => holes.Any(w =>
+        {
+            var (ux, uy) = ((w.X2 - w.X1) / w.Length, (w.Y2 - w.Y1) / w.Length);
+            var (s, d) = ((p.X - w.X1) * ux + (p.Y - w.Y1) * uy, Math.Abs(-(p.X - w.X1) * uy + (p.Y - w.Y1) * ux));
+            return d <= w.Thickness / 2 + 0.1 && w.Openings.Any(o => s > o.From - 0.1 && s < o.To + 0.1);
+        });
+        IEnumerable<(double X, double Y)> WallCrossings(bool alongU, double c) => used.OfType<IfcPlanWall>().Select(w =>
+        {
+            var (a, b) = (ToGrid((w.X1, w.Y1)), ToGrid((w.X2, w.Y2)));
+            var (pa, pb) = alongU ? (a.V, b.V) : (a.U, b.U);
+            if ((pa - c) * (pb - c) > 0 || Math.Abs(pb - pa) < 1e-9)
+                return ((double X, double Y)?)null;
+            var t = (c - pa) / (pb - pa);
+            var o = alongU ? a.U + t * (b.U - a.U) : a.V + t * (b.V - a.V);
+            return alongU ? ToPlan(o, c) : ToPlan(c, o);
+        }).OfType<(double X, double Y)>();
+        double Clear(double c, bool alongU, List<double> others)
+        {
+            foreach (var shift in new[] { 0.0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1.0, -1.0, 1.25, -1.25 }.Where(x => Math.Abs(x) <= maxSpan / 4))
+            {
+                var x = c + shift;
+                var crossings = others.Select(o => alongU ? ToPlan(o, x) : ToPlan(x, o)).Concat(WallCrossings(alongU, x));
+                if (!crossings.Any(InOpening))
+                    return x;
+            }
+
+            return c;
+        }
+
+        if (holes.Count > 0)
+        {
+            us = us.Select(u => Clear(u, false, vs)).ToList();
+            vs = vs.Select(v => Clear(v, true, us)).ToList();
+        }
         const double step = 0.25, overshoot = 0.3;
         var extra = new List<IfcPlanWall>();
         foreach (var storey in open.Select(r => r.Storey).Distinct())

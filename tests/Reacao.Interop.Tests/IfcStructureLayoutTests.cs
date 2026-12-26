@@ -240,4 +240,26 @@ public class IfcStructureLayoutTests
         Assert.Equal(6, layout.Slabs.Count);
         Assert.All(layout.Slabs, x => Assert.Equal(5, x.ShortSpan, 6));
     }
+
+    /// <summary>
+    /// Salão de 15 × 10 m com divisória de 10 cm em x = 5 e porta nela de y = 4,5 a 5,5: a divisória volta a levar viga (o
+    /// pano de 15 × 10 passa de 6 m) e o resto, 10 × 10 m, ganha grade em x = 10 e y = 5. O cruzamento de y = 5 com a
+    /// divisória cairia na porta: a linha anda para y = 5,75 (primeiro passo de 25 cm que sai do batente com 10 cm de folga).
+    /// </summary>
+    [Fact]
+    public void Grid_lines_step_out_of_doors()
+    {
+        static IfcPlanWall W(double x1, double y1, double x2, double y2, double t = 0.2) => new("Térreo", null, x1, y1, x2, y2, t) { Height = 3 };
+        var plan = new IfcPlan([new IfcPlanStorey("Térreo", 0)], [], [])
+        {
+            Walls = [W(0, 0, 15, 0), W(0, 10, 15, 10), W(0, 0.1, 0, 9.9), W(15, 0.1, 15, 9.9),
+                W(5, 0.1, 5, 9.9, 0.1) with { Openings = [new IfcPlanOpening(4.4, 5.4, 2.1)] }],
+        };
+
+        var layout = IfcStructureLayout.Propose(plan);
+
+        Assert.Contains(layout.Warnings, w => w.Contains("grade", StringComparison.Ordinal));
+        Assert.DoesNotContain(layout.Columns, c => Math.Abs(c.X - 5) < 0.2 && c.Y > 4.4 && c.Y < 5.6);
+        Assert.Contains(layout.Columns, c => Math.Abs(c.X - 10) < 1e-6 && Math.Abs(c.Y - 5.75) < 1e-6);
+    }
 }
