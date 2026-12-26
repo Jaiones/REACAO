@@ -88,7 +88,8 @@ public sealed class AnalysisModel
     {
         ArgumentNullException.ThrowIfNull(model);
         var copy = ModelFile.FromJson(ModelFile.ToJson(model), out _);
-        copy.Analysis = model.Analysis; // inclusive o que o arquivo ainda não grava (redução da NBR 6120)
+        // o arquivo ainda não grava a redução da NBR 6120; o resto fica da cópia (casos da modal/flambagem apontam para ela)
+        copy.Analysis = copy.Analysis with { LoadReduction = model.Analysis.LoadReduction };
         copy.Connections = model.Connections; // imutáveis: as mesmas, para a tela saber se a ligação mudou depois do cálculo
         foreach (var p in model.LoadPanels)
         {
