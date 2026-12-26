@@ -404,8 +404,18 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
                     var rest = rows.Except(kept).ToList();
                     var max = rest.Select(e => e.Governing?.Utilization).OfType<double>().DefaultIfEmpty(0).Max();
                     var failing = rest.Count(e => e.Status == CheckStatus.Fails);
+                    // Com pendência atende só em parte: a frase não pode dizer "todos atendem" (o técnico mostra a pendência).
+                    var withPending = rest.Count(e => e.Status == CheckStatus.Ok && e.Pending);
+                    var detail = (failing, withPending) switch
+                    {
+                        (> 0, > 0) => $", {failing} deles sem atender e {withPending} com pendência",
+                        (> 0, _) => $", {failing} deles sem atender",
+                        (_, > 0) when withPending == rest.Count => "; todos atendem com pendência",
+                        (_, > 0) => $"; atendem, {withPending} deles com pendência",
+                        _ => "; todos atendem",
+                    };
                     h.Append("<p>").Append(E($"{(groups.Count > 1 ? group.Key + ": " : "")}{rest.Count} de {rows.Count} elementos ficam só no quadro do memorial técnico" +
-                        (failing > 0 ? $", {failing} deles sem atender (aproveitamento até {max.ToString("0.00", PtBr)})." : $"; todos atendem, com aproveitamento até {max.ToString("0.00", PtBr)}."))).Append("</p>");
+                        $"{detail}, com aproveitamento até {max.ToString("0.00", PtBr)}.")).Append("</p>");
                 }
 
                 rows = kept;
