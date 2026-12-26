@@ -305,9 +305,10 @@ public static partial class ProjectMemorial
                 continue;
             }
 
-            // a raiz resume a ligação; governa o passo com o maior aproveitamento abaixo dela
+            // a raiz resume a ligação; governa o passo com o maior aproveitamento abaixo dela. Conta que só entra na raiz (o
+            // diâmetro do chumbador e a largura da placa da base) governa pela raiz: o quadro não mostra menos que a tela.
             var verdicts = r.Trail.All().Where(s => s.Verdict is not null && !ReferenceEquals(s, r.Trail)).ToList();
-            if (verdicts.Count == 0 && r.Trail.Verdict is not null)
+            if (r.Trail.Verdict is { } whole && !verdicts.Any(s => s.Verdict!.Utilization >= whole.Utilization - 1e-9))
                 verdicts.Add(r.Trail);
             var governing = verdicts.MaxBy(s => s.Verdict!.Utilization);
             var norm = governing?.Norm ?? r.Trail.Norm ?? new NormReference("ABNT NBR 8800", "2024");

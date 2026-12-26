@@ -69,6 +69,21 @@ public sealed class PanelSharesTests
         Assert.Contains(doc.Chapters, ch => ch.Title == "Cargas e reações");
     }
 
+    // Banzo paralelo ao vão do pano, no plano das terças: a carga vai às terças e chega nele pelos nós. Não é barra esquecida;
+    // a terça fora do plano continua acusada.
+    [Theory]
+    [InlineData(0, new int[0])]
+    [InlineData(0.005, new[] { 2 })]
+    public void Chord_parallel_to_the_span_is_not_a_missed_member(double lift, int[] missed)
+    {
+        var m = Roof(lift);
+        m.AddMember(new Member(4, m.AddNode(7, 3, 0, 0), m.AddNode(8, 3, 4, 0), m.Members.First().Section, m.Members.First().Material));
+        m.SetLoadPanel(m.LoadPanels.First() with { Distribution = PanelDistribution.OneWay, SpanDirection = new Vector3(0, 1, 0) });
+        var share = Assert.Single(PanelShares.Of(m));
+        Assert.False(share.Shares.ContainsKey(4));
+        Assert.Equal(missed, share.Unloaded);
+    }
+
     // Pano sem barra nenhuma no plano (no prédio de teste, duas águas da cobertura a 1 m das vigas): a carga some do cálculo,
     // as reações ainda batem com o que entrou, e só a carga lançada contra a que chegou às barras mostra a perda.
     [Fact]

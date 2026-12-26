@@ -95,6 +95,10 @@ public static class PanelShares
             var b = new Vector3(m.End.X, m.End.Y, m.End.Z);
             if (Math.Abs(Vector3.Dot(a - origin, normal)) > Gap || Math.Abs(Vector3.Dot(b - origin, normal)) > Gap)
                 continue;
+            // Pano numa direção: a barra paralela ao vão (o banzo sob as terças) não recebe nada por regra (Strips).
+            if (panel.Distribution == PanelDistribution.OneWay && panel.SpanDirection is { } span
+                && Vector3.Cross((b - a).Normalized(), (span - normal * Vector3.Dot(span, normal)).Normalized()).Length < 1e-3)
+                continue;
             var mid = (a + b) * 0.5;
             var p = (X: Vector3.Dot(mid - origin, u), Y: Vector3.Dot(mid - origin, v));
             // Dentro do contorno, sem as que só correm na borda (a viga de borda de outro pano no mesmo plano).

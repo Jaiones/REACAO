@@ -62,15 +62,23 @@ public static partial class ProjectMemorial
 
                 try
                 {
-                    var r = GlobalStability.Sway(input.Drifts, set.Sway is not null);
-                    (b2, sway) = (N(r.B2.Max(), "0.000"), r.Class switch
+                    // Com P-Delta o esforço já é o de 2ª ordem: andar que se desloca contra a força (vento de sucção no telhado)
+                    // fica sem B2 e não reprova; os outros seguem conferidos, e instabilidade ou B2 grande seguem em vermelho.
+                    IReadOnlyList<StoreyDrift> drifts = set.SecondOrder == true ? [.. input.Drifts.Where(d => d.Drift >= 0 || d.AxialLoad < 0)] : input.Drifts;
+                    if (drifts.Count < input.Drifts.Count)
+                        notes.Add("B2: andar com deslocamento contra a força horizontal, em que o B2 não se aplica; os esforços já são de 2ª ordem (P-Delta).");
+                    if (drifts.Count > 0)
                     {
-                        SwayClass.Small => "pequena",
-                        SwayClass.Medium => "média",
-                        _ => "grande",
-                    });
-                    if (r.Class == SwayClass.Large)
-                        failing.Add(rows.Count);
+                        var r = GlobalStability.Sway(drifts, set.Sway is not null);
+                        (b2, sway) = (N(r.B2.Max(), "0.000"), r.Class switch
+                        {
+                            SwayClass.Small => "pequena",
+                            SwayClass.Medium => "média",
+                            _ => "grande",
+                        });
+                        if (r.Class == SwayClass.Large)
+                            failing.Add(rows.Count);
+                    }
                 }
                 catch (ArgumentException e)
                 {
