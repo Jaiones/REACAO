@@ -142,7 +142,7 @@
   "file.filter": "Reação model",
   "example.galpao": "Example — warehouse 20 × 18 m",
   "view.empty": "Empty model",
-  "view.empty.hint": "Open a .reacao file or the example in File › Example.",
+  "view.empty.hint": "Start with Model › Generators (shed, building, truss), draw with Member or open the example in File › Example.",
   "plane.all": "All levels",
   "plane.level": "Level Z = {0} m",
   "plane.frameY": "Frame Y = {0} m",

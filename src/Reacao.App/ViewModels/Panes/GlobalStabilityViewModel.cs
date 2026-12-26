@@ -31,7 +31,7 @@ public sealed partial class GlobalStabilityViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["stability.title"];
-        l.LanguageChanged += (_, _) => Title = _l["stability.title"];
+        l.OnLanguageChange(this, () => Title = _l["stability.title"]);
     }
 
     public ObservableCollection<StabilityRow> Rows { get; } = [];

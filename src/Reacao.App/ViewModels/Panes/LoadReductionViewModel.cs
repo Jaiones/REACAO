@@ -51,7 +51,7 @@ public sealed partial class LoadReductionViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["reduction.title"];
-        l.LanguageChanged += (_, _) => Title = _l["reduction.title"];
+        l.OnLanguageChange(this, () => Title = _l["reduction.title"]);
     }
 
     /// <summary>Pisos de cima para baixo. O mais alto começa como cobertura, não redutível.</summary>

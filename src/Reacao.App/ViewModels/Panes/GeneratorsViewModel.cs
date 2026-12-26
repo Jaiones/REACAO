@@ -50,7 +50,7 @@ public sealed partial class GeneratorsViewModel : Document
         Patterns = [new(l["gen.truss.howe"], TrussPattern.Howe), new(l["gen.truss.pratt"], TrussPattern.Pratt), new(l["gen.truss.warren"], TrussPattern.Warren)];
         _pattern = Patterns[0];
         Bracings = [new(l["gen.tower.x"], TowerBracing.X), new(l["gen.tower.single"], TowerBracing.Single), new(l["gen.tower.k"], TowerBracing.K)];
-        _bracing = Bracings[0];
+        _bracing = Bracings[2]; // K: o X sem nó no cruzamento deixa a diagonal comprimida inteira (esbeltez acima de 200)
         _direction = Directions[0];
         _support = Supports[0];
         Refresh();
@@ -82,7 +82,7 @@ public sealed partial class GeneratorsViewModel : Document
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _originZ = "0";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Section? _columnSection;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Section? _beamSection;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate), nameof(HasSpaceSlabs))] private Material? _material;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate), nameof(HasSpaceSlabs), nameof(Summary))] private Material? _material;
 
     /// <summary>Gerador escolhido na galeria.</summary>
     [ObservableProperty]
@@ -159,9 +159,9 @@ public sealed partial class GeneratorsViewModel : Document
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Heights), nameof(Summary), nameof(CanGenerate))] private string _shedEaveText = "6";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedRidgeText = "7,5";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedPurlinsText = "4";
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate), nameof(HasSagRods))] private string _shedSagRodsText = "0";
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate), nameof(HasGirts))] private string _shedGirtsText = "0";
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Section? _purlinSection;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate), nameof(HasSagRods))] private string _shedSagRodsText = "1";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate), nameof(HasGirts))] private string _shedGirtsText = "3";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate), nameof(Summary))] private Section? _purlinSection;
     [ObservableProperty] private Section? _sagRodSection;
     [ObservableProperty] private Section? _girtSection;
 
@@ -253,6 +253,34 @@ public sealed partial class GeneratorsViewModel : Document
         int.TryParse(TowerSidesText.Trim(), out var n) && Num(TowerBaseText) is { } b && Num(TowerTopText) is { } t && Num(TowerHeightText) is { } h
         && int.TryParse(TowerPanelsText.Trim(), out var p) ? (n, b, t, h, p) : null;
 
+    // Torre: montantes, horizontais e diagonais de cantoneira, que atendem com os valores da galeria (quadrada de 15 m, faces de
+    // 3 e 1,5 m, 6 painéis em K, vento V0 30 m/s na torre reticulada) com as ligações e as bases (TowerGalleryTests). O padrão
+    // de pórtico (perna W 310 e diagonal L 50,8 em X) reprovava as diagonais a 192 % na esbeltez.
+    private const string TowerLeg = "L 101,60 x 9,53", TowerBrace = "L 76,20 x 6,35";
+
+    /// <summary>Troca só os padrões (nunca a escolha do usuário) ao entrar na torre ou sair dela.</summary>
+    private void ApplyTowerDefaults()
+    {
+        Section? Catalog(string name) => ProfileCatalogs.FindAll(name).FirstOrDefault() is { } p ? Add(p.ToCoreSection()) : null;
+        if (IsTower)
+        {
+            if (ColumnSection == DefaultSection() && Catalog(TowerLeg) is { } leg)
+                ColumnSection = leg;
+            if (BeamSection == DefaultSection() && Catalog(TowerBrace) is { } h)
+                BeamSection = h;
+            if (BraceSection == DefaultBrace() && Catalog(TowerBrace) is { } b)
+                BraceSection = b;
+            return;
+        }
+
+        if (ColumnSection?.Name == TowerLeg)
+            ColumnSection = DefaultSection();
+        if (BeamSection?.Name == TowerBrace)
+            BeamSection = DefaultSection();
+        if (BraceSection?.Name == TowerBrace)
+            BraceSection = DefaultBrace();
+    }
+
     private IReadOnlyList<GeneratorEdits.TrussLine> TowerLines()
     {
         var i = TowerInput!.Value;
@@ -308,11 +336,24 @@ public sealed partial class GeneratorsViewModel : Document
             + (HasGirts ? " " + L.Format("gen.shed.summary.girts", ShedLines.Count(l => l.Girt)) : "")
             + (ShedGableEnds ? " " + L.Format("gen.shed.summary.posts", ShedLines.Count(l => l.Post)) : "")
             + (HasSagRods ? " " + L.Format("gen.shed.summary.sagRods", ShedLines.Count(l => l.SagRod)) : "")
+            + (ShedLongBay() is { } bay ? " " + L.Format("gen.shed.warn.longBay", bay.ToString("0.##", L.Culture)) : "")
         : IsSteel ? L.Format("gen.steel.summary", Spans.Count, SpansY.Count, Heights.Count, SteelCount(), SteelInput!.Value.Secondaries,
             ((SteelInput.Value.Deck.FormHeight + SteelInput.Value.Deck.TopThickness) * 100).ToString("0.#", L.Culture))
         : IsSpace ? L.Format("gen.space.summary", Spans.Count, SpansY.Count, Heights.Count,
             GeneratorEdits.SpaceFrameLines(Origin!.Value, Spans, SpansY, Heights).Count, (Spans.Count + 1) * (SpansY.Count + 1))
         : L.Format("gen.summary", Spans.Count, Heights.Count, Lines.Count, (Spans.Count + 1) * (Heights.Count + 1), Spans.Count + 1));
+
+    /// <summary>
+    /// Módulo longo com terça leve: a telha não entra no modelo como travamento lateral, as correntes (só tração) afrouxam
+    /// na P-Delta e a terça comprimida flamba de lado no módulo inteiro. Na bateria de galpões (25/12), 30 m × 7,5 m com
+    /// Ue 200 × 75 × 20 × 2,00 perdeu de 22 a 32 das 96 combinações e com Ue 300 × 100 × 25 × 3,00 fechou todas; com
+    /// módulos de 6 m fecharam de 12 a 30 m. Correntes rígidas (cantoneira à compressão) não resolveram: a linha toda se
+    /// desloca junto.
+    /// </summary>
+    // shortcut: limite de 25 kN para π²·E·I_min/L² calibrado só por essa bateria; trocar pela mola da telha quando existir.
+    private double? ShedLongBay() =>
+        ShedInput is { } i && i.Bays.Max() is var bay && bay > 6.5 && PurlinSection is { } p && Material is { ElasticModulus: > 0 } m
+        && Math.PI * Math.PI * m.ElasticModulus * Math.Min(p.InertiaY, p.InertiaZ) / (bay * bay) < 25 ? bay : null;
 
     public bool CanGenerate => Lines.Count > 0 && (IsTruss || ColumnSection is not null) && BeamSection is not null && Material is not null
         && (!IsShed || (PurlinSection is not null && BraceSection is not null && (!ShedCrane || CraneInput is not null))) && (!(IsTruss || IsTower) || BraceSection is not null)
@@ -455,32 +496,74 @@ public sealed partial class GeneratorsViewModel : Document
     private Section? DefaultPurlin() => Sections.FirstOrDefault(s => s.Name.StartsWith('U')) ?? BeamSection;
     private Section? DefaultBrace() => Sections.FirstOrDefault(s => s.Name.StartsWith('L')) ?? BeamSection;
 
-    // Galpão: terça e longarina em Ue formado a frio e X de barra redonda montada apertada (a cantoneira de 50 reprovava na
-    // esbeltez 300 e a troca pelo mais leve ia para L 127; o U laminado reprovava na flecha). Teste do galpão 10 × 20 m, 25/12.
-    private const string ShedPurlin = "Ue 200 x 75 x 20 x 2,00", ShedBrace = "Redondo 12,70";
+    // Galpão: perfis que atendem com os valores da galeria (20 × 30 m, 1 linha de correntes, 3 longarinas, vento V0 30 m/s),
+    // achados pela troca pelo mais leve (GalleryDefaultsTests). Terça e longarina com b_w/b_f entre 2,8 e 4,5, dentro do Anexo F
+    // da NBR 14762 (a Ue 200 x 75 ficava fora e a mesa livre ia à FLT com a terça inteira); X e correntes de barra redonda
+    // montada apertada (a cantoneira de 50 reprovava na esbeltez 300).
+    private const string ShedFrame = "W 460 x 52,0", ShedPurlin = "Ue 300 x 100 x 25 x 2,65", ShedGirt = "Ue 250 x 85 x 25 x 3,00",
+        ShedBrace = "Redondo 15,88";
 
     /// <summary>Troca só os padrões (nunca a escolha do usuário) ao entrar no galpão ou sair dele.</summary>
     private void ApplyKindDefaults()
     {
         Section? Named(string name) => Sections.FirstOrDefault(s => s.Name == name);
+        // Perfil do catálogo posto na lista sem mudar os padrões dos outros geradores: o W entra no começo (o padrão é o
+        // último W), os demais no fim (os padrões são o primeiro U, L e redondo).
+        Section? Shed(string name)
+        {
+            if (Named(name) is { } known)
+                return known;
+            if (ProfileCatalogs.FindAll(name).FirstOrDefault() is not { } p)
+                return null;
+            var s = p.ToCoreSection();
+            if (name.StartsWith('W'))
+                Sections.Insert(0, s);
+            else
+                Sections.Add(s);
+            return s;
+        }
+
+        Section? Rod() => Sections.FirstOrDefault(s => s.Name.StartsWith("Redondo", StringComparison.OrdinalIgnoreCase));
         if (IsShed)
         {
-            var purlin = DefaultPurlin();
-            if (PurlinSection == purlin && Named(ShedPurlin) is { } p)
+            var (frame, purlin, brace, rod) = (DefaultSection(), DefaultPurlin(), DefaultBrace(), Rod());
+            if (ColumnSection == frame && Shed(ShedFrame) is { } f)
             {
-                if (GirtSection == PurlinSection)
-                    GirtSection = p;
+                if (GablePostSection == ColumnSection)
+                    GablePostSection = f;
+                ColumnSection = f;
+            }
+            if (BeamSection == frame && Shed(ShedFrame) is { } fb)
+                BeamSection = fb;
+            if (PurlinSection == purlin && Shed(ShedPurlin) is { } p)
+            {
+                if (GirtSection == PurlinSection && Shed(ShedGirt) is { } g)
+                    GirtSection = g;
                 PurlinSection = p;
             }
 
-            if (BraceSection == DefaultBrace() && Named(ShedBrace) is { } b)
-                BraceSection = b;
+            if (Shed(ShedBrace) is { } b)
+            {
+                if (SagRodSection is null || SagRodSection == rod || SagRodSection == BraceSection)
+                    SagRodSection = b;
+                if (BraceSection == brace)
+                    BraceSection = b;
+            }
+
             return;
         }
 
+        if (ColumnSection?.Name == ShedFrame)
+        {
+            if (GablePostSection?.Name == ShedFrame)
+                GablePostSection = DefaultSection();
+            ColumnSection = DefaultSection();
+        }
+        if (BeamSection?.Name == ShedFrame)
+            BeamSection = DefaultSection();
         if (PurlinSection?.Name == ShedPurlin && DefaultPurlin() is { } u)
         {
-            if (GirtSection == PurlinSection)
+            if (GirtSection?.Name is ShedGirt or ShedPurlin)
                 GirtSection = u;
             PurlinSection = u;
         }
@@ -489,7 +572,11 @@ public sealed partial class GeneratorsViewModel : Document
             BraceSection = DefaultBrace();
     }
 
-    partial void OnKindChanged(GeneratorKind value) => ApplyKindDefaults();
+    partial void OnKindChanged(GeneratorKind value)
+    {
+        ApplyKindDefaults();
+        ApplyTowerDefaults();
+    }
 
     // Prédio de aço com laje mista: perfis que atendem com os valores da galeria (vãos 3×6 8 por 2×5, pavimentos 4,5 e 3,5,
     // sobrecarga de escritório e vento V0 30 m/s), achados pela troca pelo mais leve (GalleryBuildingDefaultsTests). A
@@ -602,6 +689,7 @@ public sealed partial class GeneratorsViewModel : Document
         CraneMode ??= CraneOperations[0];
         Material = Materials.FirstOrDefault(m => m.Name == _chosenMaterial?.Name) ?? Materials.FirstOrDefault();
         ApplyKindDefaults();
+        ApplyTowerDefaults();
     }
 
     private Section? Kept(string field) => _chosen.TryGetValue(field, out var s) ? Add(s) : null;

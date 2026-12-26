@@ -279,7 +279,7 @@ public static class SlabSheet
     }
 
     /// <summary>Contorno e depois as aberturas, pelo esboço: na junção com as vigas o sólido da laje perde as bordas.</summary>
-    private static List<List<XYZ>> LoopsOf(Floor floor) => ((Sketch)floor.Document.GetElement(floor.SketchId)).Profile.Cast<CurveArray>()
+    internal static List<List<XYZ>> LoopsOf(Floor floor) => ((Sketch)floor.Document.GetElement(floor.SketchId)).Profile.Cast<CurveArray>()
         .Select(l => l.Cast<Curve>().SelectMany(c => c.Tessellate()).ToList()).OrderByDescending(l => Extent(l, XYZ.BasisX) * Extent(l, XYZ.BasisY)).ToList();
 
     /// <summary>Cantos do contorno na face de baixo e na de cima.</summary>

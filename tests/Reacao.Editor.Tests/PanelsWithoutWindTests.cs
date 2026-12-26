@@ -1,5 +1,7 @@
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
+using Reacao.Codes.Memorial;
+using Reacao.Editor.Reports;
 using Reacao.Editor.Results;
 using Xunit;
 
@@ -36,12 +38,25 @@ public class PanelsWithoutWindTests
         var document = ModelBridge.FromModel(Model(roofLoaded: false));
         var check = Assert.Single(AnalysisRunner.Verify(document), m => m.Code == "PANO_SEM_VENTO");
         Assert.Equal(MessageSeverity.Warning, check.Severity);
-        Assert.Contains(": 7.", check.Text);
+        Assert.Contains(": P7.", check.Text);
+        Assert.Contains("túnel virtual", check.Text);   // a saída oferecida: pressão à mão ou túnel
+        Assert.Contains("Contra a segurança", check.Text);
+        Assert.Equal([7], AnalysisRunner.UnloadedWindPanels(Model(roofLoaded: false)));
         var run = AnalysisRunner.Run(document, 0, TestContext.Current.CancellationToken);
         Assert.True(run.HasResults); // avisa, não impede o cálculo
         Assert.Contains(run.Messages, m => m.Code == "PANO_SEM_VENTO");
 
         Assert.DoesNotContain(AnalysisRunner.Verify(ModelBridge.FromModel(Model(roofLoaded: true))), m => m.Code == "PANO_SEM_VENTO");
+    }
+
+    [Fact]
+    public void Memorial_keeps_the_panel_without_wind_as_a_pending_item()
+    {
+        var m = Model(roofLoaded: false);
+        var run = AnalysisRunner.Run(ModelBridge.FromModel(m), 0, TestContext.Current.CancellationToken);
+        var line = Assert.Single(ProjectMemorial.Build(m, run, ApostilaLevel.Technical).Outside, l => l.Contains("sem vento"));
+        Assert.Contains("P7", line);
+        Assert.Contains("túnel virtual", line);
     }
 
     [Fact]

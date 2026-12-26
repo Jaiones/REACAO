@@ -38,7 +38,7 @@ public sealed partial class SeismicViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["seismic.title"];
-        l.LanguageChanged += (_, _) => Title = _l["seismic.title"];
+        l.OnLanguageChange(this, () => Title = _l["seismic.title"]);
         Codes = [new("ABNT NBR 15421:2006", Nbr15421), new(l["seismic.code.user"], UserPoints)];
         Sites = Enum.GetValues<SiteClass>().Where(s => s != SiteClass.F).Select(s => new Choice<SiteClass>(l["seismic.site." + s], s)).ToList();
         Categories = new[] { 1, 2, 3 }.Select(c => new Choice<int>(l.Format("seismic.category." + c, Nbr15421Spectrum.ImportanceFactor(c)), c)).ToList();

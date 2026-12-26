@@ -7,14 +7,15 @@ namespace Reacao.Revit;
 
 /// <summary>
 /// Planta de forma de um pavimento (ADR 0180, 10.1f), no padrão que o João mandou: vigas, pilares e lajes com nome e seção, cotas em
-/// cadeia entre os eixos e as tabelas de vigas e de pilares à direita. É planta, etiqueta, cota e tabela do Revit: acompanha o modelo.
+/// cadeia entre os eixos e as tabelas de vigas, de pilares e de lajes à direita. É planta, etiqueta, cota e tabela do Revit: acompanha o modelo.
 /// </summary>
 public static class FormSheet
 {
-    private const string BeamTag = "Reação Viga", ColumnTag = "Reação Pilar";
-
     /// <summary>Papel (mm) em volta do desenho, com as cotas e as bolas dos eixos, e coluna das tabelas à direita.</summary>
     private const double Around = 32, Title = 26, Tables = 85;
+
+    /// <summary>Do desenho às linhas de cota (mm de papel): a cadeia entre os eixos e o total.</summary>
+    private const double FirstChain = 8, SecondChain = 15;
 
     /// <summary>Pavimento da viga, do pilar que chega nele ou da laje; nulo se o elemento não é da estrutura.</summary>
     internal static Level? LevelOf(Element element) => element switch
@@ -65,11 +66,12 @@ public static class FormSheet
         var arriving = bars.Where(b => b.StructuralType == StructuralType.Column && LevelOf(b)?.Id == level.Id).ToList();
         var columns = arriving.Concat(bars.Where(b => b.StructuralType == StructuralType.Column && LevelIn(b, BuiltInParameter.FAMILY_BASE_LEVEL_PARAM)?.Id == level.Id
             && !arriving.Exists(c => Flat(c).DistanceTo(Flat(b)) < ModelReader.ToFeet(0.05)))).ToList();
+        floors.AddRange(Unnumbered(doc, level, [.. beams, .. columns], others, before));
         var name = $"Forma {level.Name}";
         using (var views = new FilteredElementCollector(doc))
         {
             if (views.OfClass(typeof(ViewPlan)).Any(v => v.Name == name))
-                throw new InvalidOperationException($"{name}: a folha já existe e acompanha o modelo. Para refazer, apague a folha, a planta e as duas tabelas dela.");
+                throw new InvalidOperationException($"{name}: a folha já existe e acompanha o modelo. Para refazer, apague a folha, a planta e as tabelas dela.");
         }
 
         var block = TitleBlock(doc, titleBlock) ?? throw new InvalidOperationException("Não há carimbo carregado no projeto.");
@@ -100,6 +102,9 @@ public static class FormSheet
                 if (arriving.Count > 0)
                     Try(warnings, "Tabela de pilares", () => tables.Add(Table(doc, BuiltInCategory.OST_StructuralColumns, $"Pilares - {level.Name}", BuiltInParameter.SCHEDULE_TOP_LEVEL_PARAM, level,
                         BuiltInParameter.SCHEDULE_TOP_LEVEL_OFFSET_PARAM, warnings)));
+                if (floors.Count > 0)
+                    Try(warnings, "Tabela de lajes", () => tables.Add(Table(doc, BuiltInCategory.OST_Floors, $"Lajes - {level.Name}", BuiltInParameter.SCHEDULE_LEVEL_PARAM, level,
+                        BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM, warnings)));
             });
             var top = area.Y + area.Height - 6;
             foreach (var table in tables)
@@ -114,6 +119,25 @@ public static class FormSheet
 
             return (sheet!, area);
         });
+    }
+
+    /// <summary>
+    /// Lajes do nível lançadas no Revit, sem número do Reação, em cima das vigas e pilares do desenho: sem elas faltariam a laje e o concreto
+    /// que ela tira das vigas. Os outros pisos do nível, como o revestimento, ficam em <paramref name="hidden"/>.
+    /// </summary>
+    private static List<Floor> Unnumbered(Document doc, Level level, List<FamilyInstance> bars, HashSet<ElementId> hidden, List<string> warnings)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        var floors = collector.OfClass(typeof(Floor)).Cast<Floor>().Where(f => BarNumbers.Of(f) is null && !ModelReader.IsFoundation(f) && f.LevelId == level.Id).ToList();
+        var corners = bars.SelectMany(Corners).ToList();
+        bool Over(XYZ p) => corners.Count > 0 && p.X > corners.Min(c => c.X) && p.X < corners.Max(c => c.X) && p.Y > corners.Min(c => c.Y) && p.Y < corners.Max(c => c.Y);
+        var here = floors.Where(f => f.get_Parameter(BuiltInParameter.FLOOR_PARAM_IS_STRUCTURAL)?.AsInteger() == 1 && doc.GetElement(f.SketchId) is Sketch && Over(Middle(SlabSheet.OutlineOf(f)))).ToList();
+        hidden.UnionWith(floors.Except(here).Select(f => f.Id));
+        if (here.Count > 0)
+            warnings.Add($"{level.Name}: {here.Count} laje(s) sem número do Reação entraram na planta de forma e na tabela.");
+        if (floors.Count > here.Count)
+            warnings.Add($"{level.Name}: {floors.Count - here.Count} piso(s) sem a marca Estrutural ou fora das vigas do desenho ficaram fora da planta de forma.");
+        return here;
     }
 
     private static void Draw(Document doc, ViewSheet sheet, RevitSheetArea area, double part, string name, Level level, List<FamilyInstance> beams, List<FamilyInstance> columns, List<Floor> floors, HashSet<ElementId> others, List<string> warnings)
@@ -143,44 +167,76 @@ public static class FormSheet
         doc.Regenerate();
         using (var seen = new FilteredElementCollector(doc, view.Id))
         {
-            if (seen.OfClass(typeof(FamilyInstance)).Where(e => others.Contains(e.Id) && e.CanBeHidden(view)).Select(e => e.Id).ToList() is { Count: > 0 } steel)
-                view.HideElements(steel);
+            if (seen.WhereElementIsNotElementType().Where(e => others.Contains(e.Id) && e.CanBeHidden(view)).Select(e => e.Id).ToList() is { Count: > 0 } left)
+                view.HideElements(left);
         }
 
         SlabSheet.Grids(doc, view, corners, warnings, 22);
         doc.Regenerate();
 
-        var beamTag = TagOf(doc, BuiltInCategory.OST_StructuralFramingTags, BeamTag, warnings);
-        var columnTag = TagOf(doc, BuiltInCategory.OST_StructuralColumnTags, ColumnTag, warnings);
+        var beamTag = TagOf(doc, BuiltInCategory.OST_StructuralFramingTags);
+        var columnTag = TagOf(doc, BuiltInCategory.OST_StructuralColumnTags);
+        (double X, double Y) On(XYZ point) => (SheetArrange.Along(point, view.RightDirection, view), SheetArrange.Along(point, view.UpDirection, view));
+        RevitSheetArea BoxOf(List<XYZ> points) => points.ConvertAll(On) is var at ? new(at.Min(p => p.X), at.Min(p => p.Y), at.Max(p => p.X) - at.Min(p => p.X), at.Max(p => p.Y) - at.Min(p => p.Y)) : default;
+        // Todas nascem no meio da peça: o tamanho de cada etiqueta só existe depois de regenerar, e é por ele que ela acha o lugar.
+        var tags = new List<(IndependentTag Tag, Func<double, double, RevitFormLabel> Spots)>();
+        var pieces = new List<RevitSheetArea>();
         foreach (var beam in beams)
         {
-            var (from, to) = ModelReader.EndsOf(beam)!.Value;
-            var vertical = Math.Abs((to - from).DotProduct(view.UpDirection)) > Math.Abs((to - from).DotProduct(view.RightDirection));
-            var across = view.ViewDirection.CrossProduct((to - from).Normalize()).Normalize();
-            // Em cima da viga deitada e à esquerda da em pé.
-            if (across.DotProduct(vertical ? -view.RightDirection : view.UpDirection) < 0)
-                across = -across;
-            var away = Extent(Corners(beam), across) / 2 + Paper(2.5) * scale;
-            Mark(doc, view, beam, beamTag, (from + to) / 2 + across * away, vertical ? TagOrientation.Vertical : TagOrientation.Horizontal, warnings);
+            var points = Corners(beam);
+            var (start, end) = ModelReader.EndsOf(beam)!.Value;
+            var along = new XYZ(end.X - start.X, end.Y - start.Y, 0).Normalize();
+            var across = along.CrossProduct(XYZ.BasisZ);
+            // O trecho entre os apoios, e não o eixo, que entra nos pilares.
+            var line = across * ((points.Min(p => p.DotProduct(across)) + points.Max(p => p.DotProduct(across))) / 2);
+            var (from, to) = (On(line + along * points.Min(p => p.DotProduct(along))), On(line + along * points.Max(p => p.DotProduct(along))));
+            var thickness = Millimeters(Extent(points, across)) / scale;
+            pieces.AddRange(RevitFormLabels.Strip(from, to, thickness));
+            if (Mark(doc, view, beam, beamTag, Middle(points), Math.Abs(to.Y - from.Y) > Math.Abs(to.X - from.X) ? TagOrientation.Vertical : TagOrientation.Horizontal, warnings) is { } tag)
+                tags.Add((tag, (w, h) => RevitFormLabels.OfBeam(w, h, from, to, thickness)));
         }
 
         foreach (var column in columns)
         {
             var points = Corners(column);
-            Mark(doc, view, column, columnTag, Middle(points) + view.RightDirection * (Extent(points, view.RightDirection) / 2 + Paper(7) * scale)
-                + view.UpDirection * (Extent(points, view.UpDirection) / 2 + Paper(4) * scale), TagOrientation.Horizontal, warnings);
+            var box = BoxOf(points);
+            pieces.Add(box);
+            if (Mark(doc, view, column, columnTag, Middle(points), TagOrientation.Horizontal, warnings) is { } tag)
+                tags.Add((tag, (w, h) => RevitFormLabels.OfColumn(w, h, box)));
         }
 
         if (floors.Count > 0 && SlabSheet.SlabTag(doc, warnings) is { } slabTag)
         {
             foreach (var floor in floors)
-                Mark(doc, view, floor, slabTag, Middle(SlabSheet.OutlineOf(floor)), TagOrientation.Horizontal, warnings);
+            {
+                var outline = SlabSheet.OutlineOf(floor);
+                var box = BoxOf(outline);
+                pieces.AddRange(SlabSheet.LoopsOf(floor).Skip(1).Select(BoxOf));
+                if (Mark(doc, view, floor, slabTag, Middle(outline), TagOrientation.Horizontal, warnings) is { } tag)
+                    tags.Add((tag, (w, h) => RevitFormLabels.OfSlab(w, h, box)));
+            }
         }
 
         Chain(doc, view, corners, columns, view.RightDirection, view.UpDirection, warnings);
         Chain(doc, view, corners, columns, view.UpDirection, -view.RightDirection, warnings);
         doc.Regenerate();
-        Try(warnings, "Lugar das etiquetas", () => SheetArrange.Labels(doc, view));
+        Try(warnings, "Lugar das etiquetas", () =>
+        {
+            var all = BoxOf(corners);
+            var (left, top) = (all.X, all.Y + all.Height);
+            // Eixos, as duas cadeias de cota, em cima e à esquerda, e as linhas de chamada delas, que saem dos eixos ou dos pilares.
+            using var collector = new FilteredElementCollector(doc, view.Id);
+            var lines = collector.OfClass(typeof(Grid)).Cast<Grid>().SelectMany(g => g.GetCurvesInView(DatumExtentType.ViewSpecific, view)).OfType<Line>()
+                .SelectMany(l => RevitFormLabels.Strip(On(l.GetEndPoint(0)), On(l.GetEndPoint(1)), 0)).ToList();
+            foreach (var away in new[] { FirstChain, SecondChain })
+                lines.AddRange([new(left, top + away, all.Width, 0), new(left - away, all.Y, 0, all.Height)]);
+            lines.AddRange(columns.Select(c => On(Flat(c))).SelectMany(at => new RevitSheetArea[] { new(at.X, top, 0, SecondChain), new(left - SecondChain, at.Y, SecondChain, 0) }));
+
+            tags.RemoveAll(t => SheetArrange.Box(t.Tag, view) is null);
+            var boxes = tags.ConvertAll(t => SheetArrange.Box(t.Tag, view)!.Value);
+            foreach (var (tag, box, at) in tags.Zip(boxes, RevitFormLabels.Place([.. tags.Zip(boxes, (t, b) => t.Spots(b.Width, b.Height))], pieces, lines)))
+                tag.Tag.TagHeadPosition += (view.RightDirection * Paper(at.X - box.X - box.Width / 2) + view.UpDirection * Paper(at.Y - box.Y - box.Height / 2)) * scale;
+        });
 
         var (w, h) = (Millimeters(width) / scale, Millimeters(height) / scale);
         Place(doc, sheet, area, view, middle, Around + w / 2, area.Height - Around - h / 2, "1", w / 2, h / 2 + Around + 4);
@@ -190,19 +246,23 @@ public static class FormSheet
         port.LabelLineLength = Paper(Math.Max(w, 4.9 * (view.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.AsString()?.Length ?? 25)));
     }
 
-    private static void Mark(Document doc, View view, Element element, ElementId tag, XYZ at, TagOrientation orientation, List<string> warnings) => Try(warnings, $"Etiqueta de {element.Name}", () =>
+    private static IndependentTag? Mark(Document doc, View view, Element element, ElementId type, XYZ at, TagOrientation orientation, List<string> warnings)
     {
-        using var reference = new Reference(element);
-        IndependentTag.Create(doc, tag, view.Id, reference, false, orientation, InPlane(view, at));
-    });
+        IndependentTag? tag = null;
+        Try(warnings, $"Etiqueta de {element.Name}", () =>
+        {
+            using var reference = new Reference(element);
+            tag = IndependentTag.Create(doc, type, view.Id, reference, false, orientation, InPlane(view, at));
+        });
+        return tag;
+    }
 
-    private static ElementId TagOf(Document doc, BuiltInCategory category, string family, List<string> warnings)
+    /// <summary>A etiqueta ativa do Revit na categoria.</summary>
+    private static ElementId TagOf(Document doc, BuiltInCategory category)
     {
-        var types = TagTypes(doc, category, family);
-        var own = types.Find(t => t.FamilyName == family);
-        if (own is null)
-            warnings.Add($"A etiqueta \"{family}\" não está no projeto: a planta de forma sai com a etiqueta padrão.");
-        var type = own ?? types.Find(t => t.Id == doc.GetDefaultFamilyTypeId(new ElementId(category))) ?? types.FirstOrDefault() ?? throw new InvalidOperationException($"Não há no projeto etiqueta para {family}.");
+        using var collector = new FilteredElementCollector(doc);
+        var types = collector.OfCategory(category).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().ToList();
+        var type = types.Find(t => t.Id == doc.GetDefaultFamilyTypeId(new ElementId(category))) ?? types.FirstOrDefault() ?? throw new InvalidOperationException("Falta no projeto uma etiqueta de viga ou de pilar.");
         if (!type.IsActive)
             type.Activate();
         return type.Id;
@@ -241,12 +301,12 @@ public static class FormSheet
             doc.Create.NewDimension(view, line, array, style);
         }
 
-        Add(stops.Select(s => s.Reference), 8);
+        Add(stops.Select(s => s.Reference), FirstChain);
         if (stops.Count > 2)
-            Add([stops[0].Reference, stops[^1].Reference], 15);
+            Add([stops[0].Reference, stops[^1].Reference], SecondChain);
     });
 
-    /// <summary>Tabela do Revit com nome, seção e elevação em relação ao nível das peças do pavimento.</summary>
+    /// <summary>Tabela do Revit com nome, seção, elevação em relação ao nível e volume, somado no fim, das peças do pavimento.</summary>
     private static ViewSchedule Table(Document doc, BuiltInCategory category, string name, BuiltInParameter levelParameter, Level level, BuiltInParameter offset, List<string> warnings)
     {
         var table = ViewSchedule.CreateSchedule(doc, new ElementId(category));
@@ -254,7 +314,7 @@ public static class FormSheet
         var definition = table.Definition;
         definition.ClearFields();
         var available = definition.GetSchedulableFields();
-        ScheduleField? Column(BuiltInParameter parameter, string heading, double width, bool length = false)
+        ScheduleField? Column(BuiltInParameter parameter, string heading, double width, ForgeTypeId? unit = null, double accuracy = 1)
         {
             if (available.FirstOrDefault(f => f.ParameterId == new ElementId(parameter)) is not { } source)
             {
@@ -264,18 +324,24 @@ public static class FormSheet
 
             var field = definition.AddField(source);
             (field.ColumnHeading, field.SheetColumnWidth, field.HorizontalAlignment) = (heading, Paper(width), ScheduleHorizontalAlignment.Center);
-            if (length)
+            if (unit is not null)
             {
-                using var format = new FormatOptions(UnitTypeId.Centimeters) { Accuracy = 1 };
+                using var format = new FormatOptions(unit) { Accuracy = accuracy };
                 field.SetFormatOptions(format);
             }
 
             return field;
         }
 
-        var mark = Column(BuiltInParameter.ALL_MODEL_MARK, "Nome", 20);
-        Column(BuiltInParameter.ELEM_TYPE_PARAM, "Seção", 40);
-        Column(offset, "Elevação (cm)", 25, length: true);
+        var mark = Column(BuiltInParameter.ALL_MODEL_MARK, "Nome", 15);
+        Column(BuiltInParameter.ELEM_TYPE_PARAM, category == BuiltInCategory.OST_Floors ? "Tipo" : "Seção", 32);
+        Column(offset, "Elevação (cm)", 20, UnitTypeId.Centimeters);
+        if (Column(BuiltInParameter.HOST_VOLUME_COMPUTED, "Volume (m³)", 18, UnitTypeId.CubicMeters, 0.01) is { } volume && volume.CanTotal())
+        {
+            volume.DisplayType = ScheduleFieldDisplayType.Totals;
+            (definition.ShowGrandTotal, definition.ShowGrandTotalTitle) = (true, true);
+        }
+
         var on = Column(levelParameter, "Nível", 20) ?? throw new InvalidOperationException("sem o nível a tabela mostraria o projeto inteiro");
         // O nível está no nome da tabela.
         on.IsHidden = true;

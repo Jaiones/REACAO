@@ -164,6 +164,24 @@ public static class BracingEdits
         d.BracingPairs.FirstOrDefault(q => q.Contains(member) && IsValidPair(d, q.MemberA, q.MemberB));
 
     /// <summary>Declara as duas barras como par (issue #101); falha com a chave da mensagem se não podem.</summary>
+    /// <summary>
+    /// Liga as diagonais <paramref name="a"/> e <paramref name="b"/> de um X no cruzamento: nó no ponto em que se cruzam e
+    /// cada diagonal em dois trechos de pórtico, rotulados nas pontas de fora e contínuos no cruzamento (o nó do meio fica
+    /// com rigidez fora do plano, pela flexão das diagonais). Sem cruzamento entre as duas, nada muda. Não serve para os
+    /// tirantes só de tração (<see cref="AddX"/>), que não se ligam no cruzamento.
+    /// </summary>
+    public static EditCommand JoinCrossing(int a, int b) =>
+        new("edit.bracingJoin", d =>
+        {
+            if (!d.Members.TryGetValue(a, out var ma) || !d.Members.TryGetValue(b, out var mb)
+                || DrawEdits.Crossing(P(ma.Start), P(ma.End), P(mb.Start), P(mb.End)) is not { } x)
+                return d;
+            static Member Frame(Member m) => m.With(behavior: MemberBehavior.Frame, connectionAtStart: EndConnection.Pinned, connectionAtEnd: EndConnection.Pinned, axialLimit: AxialLimit.None);
+            d = d with { Members = d.Members.SetItem(a, Frame(ma)).SetItem(b, Frame(mb)) };
+            d = DrawEdits.EnsureNode(d, x).Doc;
+            return DrawEdits.SplitAtNodes(d, DrawEdits.MergeTolerance).Doc;
+        });
+
     public static EditCommand Pair(int a, int b) =>
         new("edit.bracingPair", d =>
         {
