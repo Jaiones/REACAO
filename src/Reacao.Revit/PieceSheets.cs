@@ -46,6 +46,10 @@ internal static class PieceSheets
             return bars.Count(b => MarkOf(b) == mark) > 1 && FormSheet.LevelOf(piece) is { } level ? $"{mark} {level.Name}" : mark;
         }
 
+        /// <summary>Sem o nível, para o nome da folha: os lances do P1 são um pilar só, e o carimbo tem uma linha.</summary>
+        public string ShortNameOf(Document doc, int bar) => Named?.Invoke(doc, bar)
+            ?? (ModelReader.Bars(doc).Find(b => BarNumbers.Of(b) == bar) is { } piece ? MarkOf(piece) : null) ?? $"{Code}{bar}";
+
         private string? MarkOf(FamilyInstance bar) => bar.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.AsString() is { } mark
             && mark.StartsWith(Code, StringComparison.Ordinal) && mark.Length > Code.Length && char.IsAsciiDigit(mark[Code.Length]) ? mark : null;
     }
@@ -178,6 +182,12 @@ internal static class PieceSheets
         return groups.ConvertAll(g => g.Bars);
     }
 
+    private static ICollection<ElementId> SpotsIn(Document doc, ElementId view)
+    {
+        using var collector = new FilteredElementCollector(doc, view);
+        return collector.OfClass(typeof(SpotDimension)).ToElementIds();
+    }
+
     private static string Title(Document doc, Kind kind, IEnumerable<int> bars) => string.Join(" = ", bars.Select(b => kind.NameOf(doc, b)));
 
     private static List<Rebar> RebarsOf(Document doc, IEnumerable<ElementId> hosts) => RebarWriter.Existing(doc, hosts.ToHashSet()).Select(doc.GetElement).Cast<Rebar>().ToList();
@@ -192,9 +202,6 @@ internal static class PieceSheets
         double[] Values(XYZ p) => [Millimeters(p.X), Millimeters(p.Y), Millimeters(p.Z)];
         double[] At(Rebar bar, int index) => Values(Middle(Axis(bar, index).ConvertAll(own.OfPoint)) - middle);
         var size = new[] { XYZ.BasisX, XYZ.BasisY, XYZ.BasisZ }.Select(a => Millimeters(Extent(corners, a)));
-        // As folhas do pilar e da fundação cotam o nível do pé e do topo.
-        if (foundation || host is FamilyInstance { StructuralType: StructuralType.Column })
-            size = size.Append(Millimeters(Corners(host).Min(p => p.Z)));
         var number = BarNumbers.Of(host);
         var piles = foundation && number is { } id ? ModelReader.Piles(doc, id) : [];
         // A marca da fundação leva o número dela ("F3.1"), e as iguais têm números diferentes.
@@ -239,8 +246,10 @@ internal static class PieceSheets
                 kind.Draw(sheet, SheetArrange.Part(area, part), assembly, bar, host, rebars, own);
                 doc.Regenerate();
                 ports = sheet.GetAllViewports().Where(p => !before.Contains(p)).OrderBy(p => p.Value).Select(doc.GetElement).Cast<Viewport>().ToList();
-                if (twins.Count > 1)
-                    doc.GetElement(ports[0].ViewId).get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set(Title(doc, kind, twins));
+                doc.GetElement(ports[0].ViewId).get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set(Title(doc, kind, twins));
+                // Lances iguais em alturas diferentes: a cota de nível só valeria para o primeiro.
+                if (twins.Select(t => kind.Find(doc, t)).OfType<Element>().Select(e => Math.Round(Millimeters(Corners(e).Min(p => p.Z)) / 10)).Distinct().Count() > 1)
+                    doc.Delete(ports.SelectMany(p => SpotsIn(doc, ((Viewport)doc.GetElement(p.Id)).ViewId)).ToList());
             });
 
             var fits = false;
@@ -317,6 +326,9 @@ internal static class PieceSheets
         var label = SheetArrange.On(port.GetLabelOutline());
         if (label.Width > 0)
             port.LabelOffset += new XYZ(0, Paper(y - label.Y), 0);
+        // A linha acompanha o nome mais comprido que o desenho.
+        if (label.Width > length)
+            port.LabelLineLength = Paper(label.Width);
         doc.Regenerate();
     }
 
@@ -405,7 +417,8 @@ internal static class PieceSheets
             Claim(doc, key, RebarsOf(doc, pieces.Select(p => kind.Find(doc, p)).OfType<Element>().Select(e => e.Id)));
             Renumber(doc, sheet, warnings);
             pieces.Sort();
-            sheet.Name = pieces.Count == 1 ? $"Armação {kind.Of} {key[(kind.Named is null ? kind.Code.Length : 0)..]}" : $"{char.ToUpperInvariant(kind.Many[4])}{kind.Many[5..]} {Names(pieces, p => kind.NameOf(doc, p))}";
+            var names = pieces.Select(p => kind.ShortNameOf(doc, p)).Distinct().ToList();
+            sheet.Name = names.Count == 1 ? $"Armação {kind.Of} {names[0][(kind.Named is null ? kind.Code.Length : 0)..]}" : $"{char.ToUpperInvariant(kind.Many[4])}{kind.Many[5..]} {RevitSheetNames.Of(names)}";
         });
         Do(doc, "Lugar das etiquetas", () =>
         {
@@ -448,9 +461,6 @@ internal static class PieceSheets
         if (top < area.Y)
             warnings.Add($"Folha {sheet.SheetNumber}: as tabelas do aço passam do campo livre. Crie as folhas com menos peças de cada vez.");
     }
-
-    private static string Names(List<int> pieces, Func<int, string> name) => pieces.Count > 2 && pieces[^1] - pieces[0] == pieces.Count - 1 && pieces.All(p => name(p)[0] == name(pieces[0])[0])
-        ? $"{name(pieces[0])} a {name(pieces[^1])}" : string.Join(", ", pieces.Take(pieces.Count > 3 ? 2 : 3).Select(name)) + (pieces.Count > 3 ? $" e mais {pieces.Count - 2}" : "");
 
     /// <summary>"Lajes Térreo" ou, com nome de nível comprido, "Lajes nível 3,00": no carimbo do projeto cabem uns 25 caracteres numa linha.</summary>
     internal static string LevelSheet(string what, Level level) => $"{what} {level.Name}" is { Length: <= 25 } name ? name

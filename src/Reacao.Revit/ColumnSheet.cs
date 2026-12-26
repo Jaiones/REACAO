@@ -94,7 +94,7 @@ public static class ColumnSheet
         var center = next + 30 + half;
         var foot = Middle(corners) is var m ? new XYZ(m.X, m.Y, bottom) : XYZ.Zero;
         var placeH = Place(doc, sheet, area, sideH, foot, center, down, $"H{bar}", half + 3, 16);
-        Elevations(doc, sideH, corners, faces, warnings);
+        Elevations(doc, sideH, corners, column, warnings);
         // Fora do concreto e do gancho que passa dele.
         var hooks = longitudinal.SelectMany(r => r.GetTransformedCenterlineCurves(false, false, true, MultiplanarOption.IncludeOnlyPlanarCurves, 0)).SelectMany(c => c.Tessellate())
             .Select(p => PaperOf((p - Middle(corners)).DotProduct(sideH.RightDirection), sideH));
@@ -105,7 +105,8 @@ public static class ColumnSheet
             var at = InPlane(sideH, Middle(corners)) + sideH.RightDirection * (Paper(next) * sideH.Scale);
             at = new XYZ(at.X, at.Y, (axis.Min(p => p.Z) + axis.Max(p => p.Z)) / 2);
             Bend(doc, sideH, group.First(), details, at, warnings);
-            Tag(doc, sideH, group.First(), tag, at + sideH.RightDirection * (Paper(5) * sideH.Scale), TagOrientation.Vertical, warnings);
+            // O comprimento do trecho sai de um lado ou do outro da barra, conforme a dobra.
+            Tag(doc, sideH, group.First(), tag, at + sideH.RightDirection * (Paper(8) * sideH.Scale), TagOrientation.Vertical, warnings);
             next += 16;
         }
 
@@ -124,25 +125,28 @@ public static class ColumnSheet
     }
 
     /// <summary>Cota de nível nativa na base e no topo do concreto, à esquerda da vista.</summary>
-    internal static void Elevations(Document doc, View view, List<XYZ> corners, List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, List<string> warnings)
+    internal static void Elevations(Document doc, View view, List<XYZ> corners, Element host, List<string> warnings)
     {
-        var flat = faces.Where(f => Math.Abs(f.Normal.Z) > 0.9999).OrderBy(f => f.Origin.Z).ToList();
+        using var options = new Options { ComputeReferences = true, DetailLevel = ViewDetailLevel.Fine };
+        // O ponto da cota tem de cair na própria face, que as vigas recortam: vale o meio do triângulo dela mais à esquerda.
+        var flat = Solids(host, options).SelectMany(s => s.Solid.Faces.OfType<PlanarFace>().Where(f => f.Reference is not null && Math.Abs(s.At.OfVector(f.FaceNormal).Z) > 0.9999).Select(f =>
+        {
+            using var mesh = f.Triangulate();
+            var inside = Enumerable.Range(0, mesh.NumTriangles).Select(mesh.get_Triangle).Select(t => s.At.OfPoint((t.get_Vertex(0) + t.get_Vertex(1) + t.get_Vertex(2)) / 3))
+                .MinBy(p => p.DotProduct(view.RightDirection))!;
+            return (At: inside, f.Reference);
+        })).OrderBy(f => f.At.Z).ToList();
         if (flat.Count < 2)
             return;
-        // O ponto tem de cair na própria face, não no plano da vista, que passa fora do pilar.
         XYZ Left(List<XYZ> points, double millimeters) => Middle(points) - view.RightDirection * (Extent(points, view.RightDirection) / 2 + Paper(millimeters) * view.Scale);
         foreach (var face in new[] { flat[0], flat[^1] })
         {
-            // O topo da sapata piramidal é menor que a base.
-            var own = corners.Where(p => Math.Abs(p.Z - face.Origin.Z) < ModelReader.ToFeet(0.001)).ToList();
-            var edge = Left(own.Count > 0 ? own : corners, -0.5);
-            var origin = new XYZ(edge.X, edge.Y, face.Origin.Z);
             // O Revit escreve do fim da chamada para o pilar: 18 mm deixam o texto fora dele.
             var outside = Left(corners, 17.5);
-            var end = new XYZ(outside.X, outside.Y, face.Origin.Z);
+            var end = new XYZ(outside.X, outside.Y, face.At.Z);
             Try(warnings, "Cota de nível", () =>
             {
-                var spot = doc.Create.NewSpotElevation(view, face.Reference, origin, end, end, origin, true);
+                var spot = doc.Create.NewSpotElevation(view, face.Reference, face.At, end, end, face.At, true);
                 spot.ChangeTypeId(LevelStyle(doc, spot.GetTypeId()));
             });
         }
