@@ -118,6 +118,7 @@
   "gen.steel.fck": "Concrete f_ck (MPa)",
   "gen.steel.secondary": "Secondary beam section",
   "gen.steel.brace": "Bracing section",
+  "gen.steel.floorLive": "Live load of 2.5 kN/m² on the floors and 1.0 kN/m² on the roof (NBR 6120:2019, Table 10, offices); adjust the case if the use differs.",
   "gen.steel.invalid": "Secondaries (integer, 0 or more), positive deck and concrete, and f_ck from 20 to 90 MPa.",
   "gen.steel.summary": "{0} bay(s) in X × {1} in Y × {2} storey(s): {3} members, {4} secondary beam(s) per bay, {5} cm composite slab.",
   "gen.shed.naves": "Side-by-side bays",
