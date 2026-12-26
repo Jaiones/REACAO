@@ -43,7 +43,8 @@ internal static class PieceSheets
             var bars = ModelReader.Bars(doc);
             if (bars.Find(b => BarNumbers.Of(b) == bar) is not { } piece || MarkOf(piece) is not { } mark)
                 return $"{Code}{bar}";
-            return bars.Count(b => MarkOf(b) == mark) > 1 && FormSheet.LevelOf(piece) is { } level ? $"{mark} {level.Name}" : mark;
+            var own = PiecesOf(doc, piece).Select(p => p.Id).ToHashSet();
+            return bars.Exists(b => MarkOf(b) == mark && !own.Contains(b.Id)) && FormSheet.LevelOf(piece) is { } level ? $"{mark} {level.Name}" : mark;
         }
 
         /// <summary>Sem o nível, para o nome da folha: os lances do P1 são um pilar só, e o carimbo tem uma linha.</summary>
@@ -53,6 +54,9 @@ internal static class PieceSheets
         private string? MarkOf(FamilyInstance bar) => bar.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.AsString() is { } mark
             && mark.StartsWith(Code, StringComparison.Ordinal) && mark.Length > Code.Length && char.IsAsciiDigit(mark[Code.Length]) ? mark : null;
     }
+
+    /// <summary>Os elementos do Revit que são uma peça só na folha: os trechos da viga inteira; nas outras, o próprio.</summary>
+    private static List<Element> PiecesOf(Document doc, Element host) => host is FamilyInstance { StructuralType: StructuralType.Beam } beam ? [.. BeamSheet.Pieces(doc, beam)] : [host];
 
     /// <summary>Papel (mm) entre uma peça e outra, e coluna das tabelas à direita.</summary>
     private const double Gap = 14, Inset = 4;
@@ -71,6 +75,8 @@ internal static class PieceSheets
         var block = TitleBlock(doc, titleBlock) ?? throw new InvalidOperationException("Não há carimbo carregado no projeto.");
         var lines = LinesOf(doc, block, warnings);
         var sheets = new List<ViewSheet>();
+        // Os trechos de uma viga inteira valem uma peça, a do primeiro deles.
+        bars = bars.Select(b => kind.Find(doc, b) is { } piece ? BarNumbers.Of(PiecesOf(doc, piece)[0]) ?? b : b).Distinct().ToList();
         Prepare(doc, warnings);
         var (pieces, area, shelves) = (new List<int>(), default(RevitSheetArea), new RevitSheetShelves(0, 0, Gap));
         using var all = new TransactionGroup(doc, $"Folhas {kind.Many}");
@@ -172,7 +178,7 @@ internal static class PieceSheets
         {
             // A que já tem montagem ou folha fica sozinha, para o aviso ser só dela.
             var host = kind.Find(doc, bar);
-            var shape = host is null || host.AssemblyInstanceId != ElementId.InvalidElementId || SheetOf(doc, host) is not null ? null : ShapeOf(doc, host);
+            var shape = host is null || host.AssemblyInstanceId != ElementId.InvalidElementId || SheetOf(doc, host) is not null ? null : ShapeOf(doc, PiecesOf(doc, host));
             if (shape is not null && groups.Find(g => g.Shape?.SameAs(shape) == true) is { Bars: { } equal })
                 equal.Add(bar);
             else
@@ -193,11 +199,12 @@ internal static class PieceSheets
     private static List<Rebar> RebarsOf(Document doc, IEnumerable<ElementId> hosts) => RebarWriter.Existing(doc, hosts.ToHashSet()).Select(doc.GetElement).Cast<Rebar>().ToList();
 
     /// <summary>A peça e as barras dela no eixo da própria peça, para comparar com as outras.</summary>
-    private static RevitPieceShape ShapeOf(Document doc, Element host)
+    private static RevitPieceShape ShapeOf(Document doc, List<Element> pieces)
     {
+        var host = pieces[0];
         var foundation = ModelReader.IsFoundation(host);
         using var own = foundation ? FoundationSheet.AxesOf(doc, host).Inverse : ((FamilyInstance)host).GetTransform().Inverse;
-        var corners = (host is FamilyInstance { StructuralType: StructuralType.Beam, Location: LocationCurve { Curve: Line line } } beam ? WholeCorners(beam, line.Direction) : Corners(host)).ConvertAll(own.OfPoint);
+        var corners = pieces.SelectMany(p => p is FamilyInstance { StructuralType: StructuralType.Beam, Location: LocationCurve { Curve: Line line } } beam ? WholeCorners(beam, line.Direction) : Corners(p)).Select(own.OfPoint).ToList();
         var middle = Middle(corners);
         double[] Values(XYZ p) => [Millimeters(p.X), Millimeters(p.Y), Millimeters(p.Z)];
         double[] At(Rebar bar, int index) => Values(Middle(Axis(bar, index).ConvertAll(own.OfPoint)) - middle);
@@ -206,8 +213,8 @@ internal static class PieceSheets
         var piles = foundation && number is { } id ? ModelReader.Piles(doc, id) : [];
         // A marca da fundação leva o número dela ("F3.1"), e as iguais têm números diferentes.
         string Mark(Rebar bar) => MarkOf(bar) is var mark && foundation && mark.StartsWith($"F{number}.", StringComparison.Ordinal) ? mark[(mark.IndexOf('.', StringComparison.Ordinal) + 1)..] : mark;
-        return new(host.GetTypeId().ToString(), size.ToList(), [.. piles.Select(p => new RevitPieceBars($"estaca/{p.GetTypeId()}", Values(own.OfPoint(((LocationPoint)p.Location).Point) - middle))),
-            .. RebarsOf(doc, [host.Id]).Select(b => new RevitPieceBars($"{Mark(b)}/{b.GetTypeId()}/{b.NumberOfBarPositions}",
+        return new(string.Join("/", pieces.Select(p => p.GetTypeId())), size.ToList(), [.. piles.Select(p => new RevitPieceBars($"estaca/{p.GetTypeId()}", Values(own.OfPoint(((LocationPoint)p.Location).Point) - middle))),
+            .. RebarsOf(doc, pieces.Select(p => p.Id)).Select(b => new RevitPieceBars($"{Mark(b)}/{b.GetTypeId()}/{b.NumberOfBarPositions}",
             [.. At(b, 0), .. At(b, b.NumberOfBarPositions - 1), Millimeters(b.get_Parameter(BuiltInParameter.REBAR_ELEM_LENGTH)?.AsDouble() ?? 0)]))]);
     }
 
@@ -235,14 +242,15 @@ internal static class PieceSheets
             var own = new List<string>();
             using var one = new TransactionGroup(doc, $"{kind.One} {bar}");
             one.Start();
-            var assembly = Assemble(doc, kind.One, host, bar, own, kind.With?.Invoke(doc, bar));
+            var pieces = PiecesOf(doc, host);
+            var assembly = Assemble(doc, kind.One, pieces, bar, own, kind.With?.Invoke(doc, bar));
             if (kind.Axes is { } axes)
                 Do(doc, "Orientação da montagem", () => ((AssemblyInstance)doc.GetElement(assembly)).SetTransform(axes(doc, host)));
             var ports = new List<Viewport>();
             Do(doc, "Vistas", () =>
             {
                 var before = sheet.GetAllViewports().ToHashSet();
-                var rebars = RebarWriter.Existing(doc, [host.Id]).Select(doc.GetElement).Cast<Rebar>().ToList();
+                var rebars = RebarsOf(doc, pieces.Select(p => p.Id));
                 kind.Draw(sheet, SheetArrange.Part(area, part), assembly, bar, host, rebars, own);
                 doc.Regenerate();
                 ports = sheet.GetAllViewports().Where(p => !before.Contains(p)).OrderBy(p => p.Value).Select(doc.GetElement).Cast<Viewport>().ToList();
@@ -414,7 +422,7 @@ internal static class PieceSheets
         var key = kind.NameOf(doc, pieces[0]);
         Do(doc, "Números das barras", () =>
         {
-            Claim(doc, key, RebarsOf(doc, pieces.Select(p => kind.Find(doc, p)).OfType<Element>().Select(e => e.Id)));
+            Claim(doc, key, RebarsOf(doc, pieces.Select(p => kind.Find(doc, p)).OfType<Element>().SelectMany(e => PiecesOf(doc, e)).Select(e => e.Id)));
             Renumber(doc, sheet, warnings);
             pieces.Sort();
             var names = pieces.Select(p => kind.ShortNameOf(doc, p)).Distinct().ToList();
@@ -503,7 +511,7 @@ internal static class PieceSheets
     private static void Renumber(Document doc, ViewSheet sheet, List<string> warnings)
     {
         var drawn = sheet.GetAllViewports().OrderBy(p => p.Value).Select(p => (doc.GetElement(((Viewport)doc.GetElement(p)).ViewId) as View)?.AssociatedAssemblyInstanceId).OfType<ElementId>().Distinct()
-            .Select(doc.GetElement).OfType<AssemblyInstance>().SelectMany(a => a.GetMemberIds().Select(doc.GetElement).OfType<Rebar>().OrderBy(MarkOf, StringComparer.Ordinal)).ToList();
+            .Select(doc.GetElement).OfType<AssemblyInstance>().SelectMany(a => a.GetMemberIds().Select(doc.GetElement).OfType<Rebar>().OrderBy(b => MarkOf(b).Length).ThenBy(MarkOf, StringComparer.Ordinal)).ToList();
         if (drawn.Count == 0)
         {
             // A folha das lajes não tem montagem: vale o nível das barras dela.
@@ -515,12 +523,13 @@ internal static class PieceSheets
         var key = drawn.Select(SheetKey.Of).FirstOrDefault(k => k.Length > 0) ?? "";
         var hosts = SheetKey.BarsOf(doc, key).Select(b => b.GetHostId()).Concat(drawn.Select(b => b.GetHostId())).ToHashSet();
         var others = hosts.Except(drawn.Select(b => b.GetHostId())).Select(doc.GetElement).OfType<Element>().ToList();
-        List<Rebar> bars = [.. drawn, .. RebarsOf(doc, others.Select(o => o.Id)).OrderBy(MarkOf, StringComparer.Ordinal)];
+        List<Rebar> bars = [.. drawn, .. RebarsOf(doc, others.Select(o => o.Id)).OrderBy(b => MarkOf(b).Length).ThenBy(MarkOf, StringComparer.Ordinal)];
         SheetKey.Set(doc, key, bars);
         if (others.Count > 0)
         {
-            var shapes = drawn.Select(b => b.GetHostId()).Distinct().Select(doc.GetElement).OfType<Element>().Select(h => ShapeOf(doc, h)).ToList();
-            warnings.AddRange(others.Where(o => ShapeOf(doc, o) is var shape && !shapes.Exists(shape.SameAs))
+            List<List<Element>> Whole(IEnumerable<Element> of) => of.Select(e => PiecesOf(doc, e)).DistinctBy(p => p[0].Id).ToList();
+            var shapes = Whole(drawn.Select(b => b.GetHostId()).Distinct().Select(doc.GetElement).OfType<Element>()).ConvertAll(p => ShapeOf(doc, p));
+            warnings.AddRange(Whole(others).Where(o => ShapeOf(doc, o) is var shape && !shapes.Exists(shape.SameAs)).Select(o => o[0])
                 .Select(o => $"{(ModelReader.IsFoundation(o) ? "A fundação" : o is FamilyInstance { StructuralType: StructuralType.Beam } ? "A viga" : "O pilar")} {BarNumbers.Of(o)} deixou de ser igual ao desenho da folha {sheet.SheetNumber}. As tabelas estão certas; refaça a folha para o desenho."));
         }
 

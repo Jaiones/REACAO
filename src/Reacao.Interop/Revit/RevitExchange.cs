@@ -246,6 +246,21 @@ public static partial class RevitExchange
     private static bool IsFlatSlab(Plate p) => p.Kind == PlateKind.Slab
         && p.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete && p.Outline.All(q => Math.Abs(q.Z - p.Outline[0].Z) < 1e-3);
 
+    /// <summary>
+    /// Concreto da nervurada sobre o volume cheio: a capa, as nervuras (o cruzamento conta uma vez) e as regiões maciças. Zero nas outras
+    /// aliviadas, em que a vigota, o painel ou a chapa não dizem o volume.
+    /// </summary>
+    private static double ShareOf(Plate p)
+    {
+        if (p.System is not { Type: SlabType.Ribbed, RibSpacing: > 0 and var s, RibWidth: > 0 and var b, Topping: { } cover } system)
+            return 0;
+        var ribs = system.TwoWay ? (2 * b * s - b * b) / (s * s) : b / s;
+        var area = PlaneGeometry.Area(p.Outline) - (p.Openings ?? []).Sum(o => PlaneGeometry.Area(o));
+        var solid = Math.Min(1, (p.Regions ?? []).Where(r => r.Kind == SlabRegionKind.Solid).Sum(r => PlaneGeometry.Area(r.Outline)) / area);
+        var height = cover + LowerOf(p).Thickness;
+        return Math.Min(1, (cover + LowerOf(p).Thickness * (solid + (1 - solid) * ribs)) / height);
+    }
+
     /// <summary>O que fica embaixo da capa na laje aliviada; espessura zero na maciça e na que não tem as medidas.</summary>
     private static (double Thickness, string Name) LowerOf(Plate p)
     {
@@ -272,6 +287,7 @@ public static partial class RevitExchange
         {
             LowerThickness = lower,
             LowerMaterial = name?.Trim() ?? "",
+            ConcreteShare = lower > 0 ? ShareOf(p) : 1,
             Openings = (p.Openings ?? []).Select(Top).ToList(),
         };
     }
@@ -392,8 +408,21 @@ public static partial class RevitExchange
             ((a, atStart), (b, atEnd)) = forward ? (p, q) : (q, p);
         }
 
+        // O Revit centra na linha a caixa da seção; no Reação passa ali o centroide.
+        var (offset, side) = (0.0, 0.0);
+        if (kind != RevitBarKind.Column && m.Placement is null && m.Section.Bounds is { } box)
+        {
+            var (y, z) = ((box.YMin + box.YMax) / 2, (box.ZMin + box.ZMax) / 2);
+            var c = new Vector3(y * axes[1, 0] + z * axes[2, 0], y * axes[1, 1] + z * axes[2, 1], y * axes[1, 2] + z * axes[2, 2]);
+            var u = new Vector3(up.X, up.Y, up.Z);
+            var along = new Vector3(b.X - a.X, b.Y - a.Y, b.Z - a.Z);
+            (offset, side) = (Math.Round(Vector3.Dot(c, u), 9), Math.Round(Vector3.Dot(c, Vector3.Cross(u, along)) / Math.Sqrt(Vector3.Dot(along, along)), 9));
+        }
+
         return new RevitBar(m.Id, kind, PointOf(a), PointOf(b), up, NameOf(m.Section), m.Material.Name)
         {
+            Offset = offset,
+            Side = side,
             Justification = flat ? RevitJustification.Centroid : m.Placement?.Point switch
             {
                 InsertionPoint.TopLeft or InsertionPoint.TopCenter or InsertionPoint.TopRight => RevitJustification.Top,

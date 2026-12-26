@@ -76,9 +76,10 @@ public sealed partial class ConcreteModuleViewModel
         // As necessária pelas cascas, quando há resultados; sem ela, só as malhas gravadas.
         (double, double, double, double)? required = null;
         var set = _results();
+        var flexure = set.HasResults ? Reacao.Editor.Results.SlabChecks.Flexure(model, set) : [];
         if (!set.HasResults)
             SlabMessage = _l["concreteModule.error.noResults"];
-        else if (Reacao.Editor.Results.SlabChecks.Flexure(model, set).FirstOrDefault(r => r.Plate == item.Id) is { } row)
+        else if (flexure.FirstOrDefault(r => r.Plate == item.Id) is { } row)
         {
             if (row.Ok)
             {
@@ -109,7 +110,8 @@ public sealed partial class ConcreteModuleViewModel
         }
 
         if (ConcreteMemberDesigner.SlabRebars(model, item.Id, required,
-                set.HasResults ? Reacao.Editor.Results.SlabChecks.Moments(model, set) : null) is { } rebars)
+                set.HasResults ? Reacao.Editor.Results.SlabChecks.Moments(model, set) : null,
+                flexure.Where(r => r.Ok).ToDictionary(r => r.Plate, r => (r.AsBottomX, r.AsBottomY, r.AsTopX, r.AsTopY))) is { } rebars)
         {
             var marks = rebars.Bars.Select(b => new BarMark(b.Mark, b.Diameter, b.Count,
                 b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum())).ToList();

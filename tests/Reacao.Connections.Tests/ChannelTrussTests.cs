@@ -21,7 +21,7 @@ public class ChannelTrussTests
         ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == designation).ToCoreSection() with { AxisOnLocalY = SectionAxis.Y };
 
     /// <summary>Nó 1 no banzo (barras 1 e 2), diagonais 3 e 4 a 45°, pilar 5 sob a ponta esquerda do banzo (nó 2).</summary>
-    private static StructuralModel Truss()
+    internal static StructuralModel Truss()
     {
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();

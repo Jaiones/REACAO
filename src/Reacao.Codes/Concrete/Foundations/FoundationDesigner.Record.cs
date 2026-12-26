@@ -16,11 +16,12 @@ public static partial class FoundationDesigner
     /// <param name="criteria">Critério do concreto do modelo, pela classe de agressividade do cobrimento; nulo = CAA II.</param>
     /// <param name="concreteColumn">Falso quando o pilar que chega é de aço ou de outro material sem armadura (sem a pendência do cobrimento do pilar).</param>
     /// <param name="columnCover">Cobrimento nominal gravado no pilar que chega (m), pelo critério da barra; nulo = o do <paramref name="criteria"/>.</param>
+    /// <param name="seismic">Verdadeiro quando o modelo tem sismo: a face de cima da sapata não conta com o concreto simples (24.2).</param>
     public static MemberCheckResult Check(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY,
-        ConcreteCriteria? criteria = null, bool concreteColumn = true, double? columnCover = null)
+        ConcreteCriteria? criteria = null, bool concreteColumn = true, double? columnCover = null, bool seismic = false)
     {
         ArgumentNullException.ThrowIfNull(f);
-        var result = CheckRecord(f, loadsAt, nodeXY);
+        var result = CheckRecord(f, loadsAt, nodeXY, seismic);
         if (result.Checks.Count > 0)
             result = result with { Checks = [.. result.Checks, CoverCheck(f, criteria ?? ConcreteCriteria.Default)] };
         // O pilar enterrado no aterro pede 45 mm de cobrimento nesse trecho (nota da Tabela 7.2); a barra do pilar é
@@ -101,7 +102,7 @@ public static partial class FoundationDesigner
         static double? Ratio(double need, double have) => have > 0 ? need / have : null;
     }
 
-    private static MemberCheckResult CheckRecord(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY)
+    private static MemberCheckResult CheckRecord(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY, bool seismic)
     {
         ArgumentNullException.ThrowIfNull(f);
         var column = f.Columns.Count > 0 ? f.Columns[0] : null;
@@ -119,7 +120,7 @@ public static partial class FoundationDesigner
                 // shortcut: sapata isolada só centrada no pilar; deslocada vira divisa ou associada; tratar a excentricidade quando a tela pedir.
                 if (Math.Abs(oa) > 1e-6 || Math.Abs(ob) > 1e-6)
                     return new(node, null, [], [new(CriteriaIssueKind.Error, "SAPATA_DESLOCADA", "Sapata isolada fora do centro do pilar: use sapata de divisa ou associada.")]);
-                return Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value) { Weight = WeightOf(f), SoilFriction = f.SoilFriction }, loads);
+                return Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value) { Weight = WeightOf(f), SoilFriction = f.SoilFriction, PlainConcreteAllowed = !seismic }, loads);
 
             case FoundationKind.PileCap:
                 // Estacas a partir do centro do pilar (o centro do bloco fica a (oa, ob) dele).

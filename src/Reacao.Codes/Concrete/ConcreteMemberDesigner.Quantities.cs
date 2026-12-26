@@ -284,7 +284,7 @@ public sealed partial class ConcreteMemberDesigner
         {
             var area = PlaneGeometry.Area(p.Outline) - (p.Openings ?? []).Sum(o => PlaneGeometry.Area(o));
             return new ConcreteElementQuantity(p.Id, SlabConcreteVolume(p, area), area, SlabRebars(model, p.Id,
-                slabSteel?.TryGetValue(p.Id, out var need) == true ? need : null, slabMoments) is { } r ? ScheduleOf(r) : []);
+                slabSteel?.TryGetValue(p.Id, out var need) == true ? need : null, slabMoments, slabSteel) is { } r ? ScheduleOf(r) : []);
         }).ToList();
 
         // Fundações: volume (tronco de pirâmide na piramidal), fôrma das faces laterais até h0 e as mesmas barras que vão para o Revit (sem as esperas,

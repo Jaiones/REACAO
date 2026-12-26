@@ -72,6 +72,43 @@ public class RevitRebarsTests
         Assert.Equal((0.05, 1.0), (Math.Round(sets[0].Spacing, 9), Math.Round(sets[0].Direction.Y, 9)));
     }
 
+    [Fact]
+    public void The_whole_beam_has_one_position_per_bar()
+    {
+        // V101 de três vãos com 20 × 50 nas pontas e 25 × 50 no meio: três elementos no Revit, uma lista de posições só.
+        var model = new StructuralModel();
+        var nodes = new[] { 0.0, 4, 10, 14 }.Select((x, i) => model.AddNode(i + 1, x, 0, 3)).ToList();
+        var concrete = Concrete.FromFck(30).ToCoreMaterial();
+        var load = new LoadCase("G", includeSelfWeight: true);
+        model.AddLoadCase(load);
+        for (var i = 0; i < 3; i++)
+        {
+            var member = model.AddMember(new Member(i + 1, nodes[i], nodes[i + 1], new RectangleSection(i == 1 ? 0.25 : 0.20, 0.50).ToCoreSection(), concrete));
+            load.Add(new MemberUniformLoad(member, LoadDirection.GlobalZ, i == 1 ? -30 : -15));
+        }
+
+        nodes.ForEach(n => model.AddSupport(n.Id is 1 or 4 ? Support.Fixed(n) : Support.Pinned(n)));
+        model.AddCombination(new LoadCombination("ELU 1", [(load, 1.4)]));
+        model.SetMemberGroup(new MemberGroup("V101", [1, 2, 3]));
+        var document = ModelBridge.FromModel(model);
+        model = ModelBridge.ToModel(document);
+        var set = AnalysisRunner.Run(document, 1, TestContext.Current.CancellationToken);
+        var package = RevitRebars.AddTo(RevitExchange.Export(model).Package, model, new ResultDesignForces(set));
+
+        Assert.Equal(["V101", "V101", "V101"], package.Bars.Select(b => b.Mark));
+        Assert.Equal(3, package.Rebars.Select(r => r.Bar).Distinct().Count());
+        static double Length(RevitRebar r) => r.Points.Zip(r.Points.Skip(1), (a, b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2) + Math.Pow(a.Z - b.Z, 2))).Sum();
+        Assert.All(package.Rebars.GroupBy(r => r.Mark), g =>
+        {
+            Assert.Single(g.Select(r => (r.Diameter, r.Stirrup)).Distinct());
+            Assert.InRange(g.Max(Length) - g.Min(Length), 0, 0.04);
+        });
+        // Os vãos das pontas são iguais, espelhados: a mesma posição arma os dois.
+        Assert.Contains(package.Rebars.GroupBy(r => r.Mark), g => g.Any(r => r is { Bar: 1, Stirrup: false }) && g.Any(r => r.Bar == 3));
+        var number = package.Rebars.ToLookup(r => r.Stirrup, r => int.Parse(r.Mark[1..], System.Globalization.CultureInfo.InvariantCulture));
+        Assert.True(number[true].Min() > number[false].Max());
+    }
+
     [Theory]
     [InlineData(0.001, 2)]
     [InlineData(0.004, 4)]
@@ -155,6 +192,8 @@ public class RevitRebarsTests
 
         Assert.Equal([(0.25, 0.20, "Nervuras 10/50 cm"), (0.20, 0.15, "Painel alveolar PA 15"), (0.20, 0, ""), (0.18, 0, "")],
             package.Slabs.Select(l => (Math.Round(l.Thickness, 9), Math.Round(l.LowerThickness, 9), l.LowerMaterial)));
+        // Concreto da nervurada: (5 + 20 · 10/50) / 25; do painel alveolar o Reação não sabe.
+        Assert.Equal([0.36, 0, 1, 1], package.Slabs.Select(l => Math.Round(l.ConcreteShare, 9)));
         Assert.Contains(package.Warnings, w => w.Contains("duas camadas") && w.Contains("1, 2"));
         Assert.Contains(package.Warnings, w => w.Contains("como maciças: 3."));
 
@@ -162,6 +201,19 @@ public class RevitRebarsTests
         model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new(0.008, 0.15), BottomY = new(0.008, 0.15) }];
         var rebars = RevitRebars.AddTo(RevitExchange.Export(model).Package, model, null).Slabs[0].Rebars;
         Assert.InRange(rebars.Min(r => r.Points[0].Z) - (3.10 - 0.25), 0.02, 0.04);
+    }
+
+    [Fact]
+    public void Ribbed_slab_goes_with_its_share_of_concrete()
+    {
+        var model = new StructuralModel();
+        static Vector3[] Box(double a, double b) => [new(0, 0, 3), new(a, 0, 3), new(a, b, 3), new(0, b, 3)];
+        var system = new SlabSystem(SlabType.Ribbed) { TwoWay = true, Direction = new(1, 0, 0), RibSpacing = 0.61, RibWidth = 0.13, TotalHeight = 0.26, Topping = 0.05 };
+        model.SetPlate(new Plate(1, Box(6, 6), 0.26, Concrete.FromFck(25).ToCoreMaterial(), 0.5) { System = system, Regions = [new SlabRegion(SlabRegionKind.Solid, Box(3, 3)) { Thickness = 0.26 }] });
+
+        // Por célula de 61 x 61: nervuras em 1 - (48/61)² da área; um quarto da laje é maciço.
+        var ribs = 1 - Math.Pow(48.0 / 61, 2);
+        Assert.Equal((5 + 21 * (0.25 + 0.75 * ribs)) / 26, RevitExchange.Export(model).Package.Slabs.Single().ConcreteShare, 9);
     }
 
     [Fact]
@@ -186,7 +238,7 @@ public class RevitRebarsTests
         var model = new StructuralModel();
         model.SetPlate(new Plate(1, Box(0, 0, 4, 3), 0.12, concrete, 0.5));
         model.SetPlate(new Plate(2, Box(4, 0, 4, 3), 0.12, concrete, 0.5) { Openings = [Box(5, 1, 1, 1)] });
-        model.SetPlate(new Plate(3, [new(0, 0, 0), new(4, 0, 0), new(4, 0, 3), new(0, 0, 3)], 0.15, concrete, 0.5) { Kind = PlateKind.Wall });
+        model.SetPlate(new Plate(3, [new(0, -2, 0), new(4, -2, 0), new(4, -2, 3), new(0, -2, 3)], 0.15, concrete, 0.5) { Kind = PlateKind.Wall }); // longe das lajes: parede sob a borda a apoiaria e mudaria as barras
         SlabBars mesh = new(0.008, 0.15);
         model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = mesh, BottomY = mesh }, new SlabReinforcement(2) { BottomX = mesh, BottomY = mesh }];
 
