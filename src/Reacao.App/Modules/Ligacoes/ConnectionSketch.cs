@@ -33,7 +33,7 @@ public sealed class ConnectionSketch : Control
     {
         "DoubleSidedEndPlate" or "DoubleSidedClipAngles" or "MitredJoint" or "ApexHaunch" or "ThroughPlate" or "MomentBeamToBeam" or "WeldedShearPlate" => "beamBeam",
         "splice" or "ShearSplice" or "EndPlateSplice" => "splices",
-        "columnBase" or "BaseWithTraverses" or "CornerBase" or "CutBase" or "TubeBase" => "bases",
+        "columnBase" or "BaseWithTraverses" or "CornerBase" or "CutBase" or "TubeBase" or "AngleBase" => "bases",
         "Brace" or "Gusset" or "Crossing" or "Direct" => "bracing",
         "Cleat" or "Lap" or "Splice" => "purlins",
         "TubeSplice" or "BoxSplice" => "tubes",
@@ -302,6 +302,7 @@ public sealed class ConnectionSketch : Control
             case "CornerBase":
             case "CutBase":
             case "TubeBase":
+            case "AngleBase":
                 Box(Concrete, 6, 34, 44, 9);
                 for (var hx = 8.0; hx < 50; hx += 4)
                     ctx.DrawLine(Hatch, new Point(hx, 43), new Point(hx + 3, 35));
@@ -314,6 +315,11 @@ public sealed class ConnectionSketch : Control
                     Box(Steel, 22, 2, 12, 29);
                     Box(Flange, 22, 2, 2, 29); // parede do tubo
                     Box(Flange, 32, 2, 2, 29);
+                }
+                else if (Kind == "AngleBase")
+                {
+                    Box(Steel, 24, 2, 3, 29); // aba de pé
+                    Box(Flange, 27, 2, 8, 29); // a outra aba, vista de frente
                 }
                 else
                 {
