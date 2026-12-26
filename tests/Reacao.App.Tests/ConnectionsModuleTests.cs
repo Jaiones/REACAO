@@ -984,7 +984,14 @@ public sealed class ProjectConnectionsBoardTests : IDisposable
         // Só os encontros: as bases ficam desmarcadas.
         foreach (var g in c.ProjectGroups.Where(g => g != beams))
             g.Chosen = false;
+        var beforeApproval = _s.Vm.Session.History.Current;
         c.ApproveProjectCommand.Execute(null);
+        // Aprovar os grupos marcados é um passo só de desfazer e de refazer.
+        var approved = _s.Vm.Session.History.Current;
+        Assert.True(_s.Vm.Session.History.Undo());
+        Assert.Same(beforeApproval, _s.Vm.Session.History.Current);
+        Assert.True(_s.Vm.Session.History.Redo());
+        Assert.Same(approved, _s.Vm.Session.History.Current);
         var saved = _s.Vm.Session.Document.Connections;
         Assert.Equal(2, saved.Count);
         Assert.Equal([1, 11], saved.Select(x => x.Node).Order());

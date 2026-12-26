@@ -58,7 +58,13 @@ public sealed class ConcreteStandardizeTests : IDisposable
         Assert.True(vm.CanApplyStandard);
         Assert.Empty(_s.Vm.Session.Document.Reinforcements);   // só mostra
 
+        var beforeStandard = _s.Vm.Session.History.Current;
         vm.ApplyStandardCommand.Execute(null);
+        var standard = _s.Vm.Session.History.Current;
+        Assert.True(_s.Vm.Session.History.Undo());
+        Assert.Same(beforeStandard, _s.Vm.Session.History.Current); // um passo só
+        Assert.True(_s.Vm.Session.History.Redo());
+        Assert.Same(standard, _s.Vm.Session.History.Current);
         var a = ReinforcementEdits.Of(_s.Vm.Session.Document, 1)!;
         var b = ReinforcementEdits.Of(_s.Vm.Session.Document, 2)!;
         Assert.Equal(a.Bottom, b.Bottom);
