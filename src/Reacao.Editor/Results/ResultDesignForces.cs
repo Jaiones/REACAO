@@ -244,14 +244,17 @@ public sealed class ResultDesignForces : IDesignForces
     /// entre as pontas do grupo (ou da peça, ADR 00197): deslocamento menos o da corda no mesmo ponto, sem a parcela ao longo da corda.
     /// Amostra a linha elástica em L/20 de cada barra.
     /// </summary>
-    public double? Deflection(int memberId, string combination) => Measure(memberId, combination)?.Total;
+    public double? Deflection(int memberId, string combination) => Measure(memberId, _states.GetValueOrDefault(combination))?.Total;
 
     /// <summary>A flecha de <see cref="Deflection"/> projetada nos eixos locais z e y da barra (maior de cada um).</summary>
-    public (double Z, double Y)? DeflectionLocal(int memberId, string combination) => Measure(memberId, combination)?.Local;
+    public (double Z, double Y)? DeflectionLocal(int memberId, string combination) => Measure(memberId, _states.GetValueOrDefault(combination))?.Local;
 
-    private (double Total, (double Z, double Y)? Local)? Measure(int memberId, string combination)
+    /// <summary>A flecha de <see cref="DeflectionLocal"/> num caso de carga.</summary>
+    public (double Z, double Y)? CaseDeflectionLocal(int memberId, string loadCase) => Measure(memberId, _cases.GetValueOrDefault(loadCase))?.Local;
+
+    private (double Total, (double Z, double Y)? Local)? Measure(int memberId, ResultState? result)
     {
-        if (!_states.TryGetValue(combination, out var result) || Span(memberId) is null)
+        if (result is null || Span(memberId) is null)
             return null;
         var (members, ends) = Chain(memberId)!.Value;
         // Balanço: a flecha é contra a ponta presa, e não contra a corda, que esconderia o deslocamento da ponta livre.

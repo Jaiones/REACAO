@@ -77,8 +77,14 @@ public sealed partial class MemberChecksViewModel : Document
         var lines = new List<string>();
         if (results.Count(r => r.Status == CheckStatus.NotChecked) is > 0 and var n)
             lines.Add(_l.Format("pend.notChecked", n));
-        if (results.Count(r => r.Pending().Count > 0) is > 0 and var p)
-            lines.Add(_l.Format("pend.pending", p));
+        // Quais barras e o que falta (a pendência mais comum): só "4 barras com pendência" não dizia onde olhar (percurso de
+        // novato, 26/12; a lista vem pelo aproveitamento e as pendentes ficavam escondidas).
+        if (results.Where(r => r.Pending().Count > 0).ToList() is { Count: > 0 } pending)
+        {
+            var ids = pending.Select(r => r.MemberId).Order().ToList();
+            var what = pending.SelectMany(r => r.Pending()).GroupBy(i => i.Message).MaxBy(g => g.Count())!.Key;
+            lines.Add(_l.Format("pend.pendingWhich", ids.Count, string.Join(", ", ids.Take(12)) + (ids.Count > 12 ? "…" : ""), what.TrimEnd('.')));
+        }
         if (_model is { } model)
             // As mesmas linhas do resumo e do memorial: sem os nomes das ferramentas da IA, e as lajes contam como verificadas
             // (aba Lajes do concreto e memorial), senão a tela do aço mandava o usuário a "reacao_concreto".

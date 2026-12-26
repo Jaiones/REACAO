@@ -643,7 +643,9 @@ public sealed partial class FoundationsViewModel : ObservableObject
         if (IsCombined && fromModel.Count == 0)
             Notes.Add(_l["foundations.note.secondOnlyN"]);
         var result = FoundationDesigner.Check(record, n => n == record.Columns[0].Node ? first : second,
-            n => _document.Nodes.TryGetValue(n, out var p) ? (p.X, p.Y) : (0, 0));
+            n => _document.Nodes.TryGetValue(n, out var p) ? (p.X, p.Y) : (0, 0),
+            // Agressividade do critério de concreto do modelo, como na verificação depois do cálculo (antes ficava sempre a CAA II).
+            Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria));
 
         ShowRequired(result);
         foreach (var c in result.Checks)

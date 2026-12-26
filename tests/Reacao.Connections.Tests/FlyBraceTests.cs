@@ -112,4 +112,18 @@ public class FlyBraceTests
         // Sem a diagonal o mesmo nó tem mão-francesa (Mao_francesa_sai_onde_a_mesa_inferior_comprime_e_trava_a_peca).
         Assert.DoesNotContain(made, c => c.Template == nameof(PurlinTemplates.FlyBrace) && c.Node == 2);
     }
+
+    /// <summary>
+    /// A força do travamento troca de sentido, então a cantoneira também vai tracionada (NBR 8800 5.2): L 38,10 × 4,76
+    /// (A = 4,76·(2·38,10 − 4,76) = 340 mm²) com um parafuso de 16 mm, furo 17,5 + 2 mm (5.2.4): A_n = 340 − 19,5·4,76 =
+    /// 247 mm², C_t = 0,60 (AISC 360-22, Tab. D3.1, caso 8), A_e = 148 mm². A36: 148·400/1,35 = 44,0 kN contra
+    /// 340·250/1,10 = 77,3 kN no escoamento.
+    /// </summary>
+    [Fact]
+    public void Cantoneira_tambem_tracionada_pela_secao_liquida()
+    {
+        var step = FlyBraceDesign.Check(new FlyBraceLayout("L 38,10 x 4,76", 0.016), 0.5, 0.35, 0.246, 20, 4, 0.00225, "MR250").All()
+            .Single(s => s.Title == "Cantoneira tracionada");
+        Assert.Equal(44.0, step.Value, 44.0 * 0.02);
+    }
 }

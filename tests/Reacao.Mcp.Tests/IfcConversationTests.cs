@@ -35,13 +35,17 @@ public sealed class IfcConversationTests
             Assert.Contains("Térreo", floor.Message, StringComparison.Ordinal);
 
             // "Concreto": a proposta fica pendente até a aprovação
-            var (ops, layout, choice) = UnderlayTools.IfcStructure(s.Document, null, "concreto", null, null, null, "engaste");
+            var (ops, layout, choice, items, _, preSized) = UnderlayTools.IfcStructure(s.Document, null, "concreto", null, null, null, "engaste");
             var before = s.History.Current;
             var p = Proposal.Create(s.Document, "conversa", "estrutura de concreto pela arquitetura", ops);
             Assert.Same(before, s.History.Current);
             Assert.All(p.Changes, c => Assert.NotEmpty(c));
             Assert.Equal(layout.Columns.Count, ops.Count(o => o is AddMemberOp { Funcao: "pilar" }));
             Assert.Equal("Ret 20x40", choice.Column);
+            // Como o botão da tela: concreto sem seção dada sai pré-dimensionado, cada item com pavimento e tipo.
+            Assert.True(preSized);
+            Assert.Equal(ops.Count, items.Count);
+            Assert.Contains(items, i => i.Kind == "pilar" && i.Storey == "Térreo");
             Assert.True(p.Apply(s.History, [.. Enumerable.Range(0, ops.Count)]));
             Assert.NotEmpty(s.Document.Supports);
 

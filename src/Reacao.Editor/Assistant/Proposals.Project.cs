@@ -107,6 +107,8 @@ public sealed record SteelCriterionOp(IReadOnlyList<int> Barras, double? Flambag
             if (SemFlambagem == true && !x.SkipBuckling) list.Add("deixa de verificar a flambagem");
             if (PreTensionado == true && !x.Pretensioned) list.Add("tira o limite de esbeltez (pré-tensionado)");
             if (Flecha is { } f && x.Deflection?.Total?.Ratio is { } n && f < n) list.Add($"flecha L/{F(f)}, mais folgada que a de agora, L/{F(n)}");
+            // Sem limite de agora: compara com o mais folgado do Anexo C da NBR 8800 para vigas (L/180, terças de cobertura).
+            if (Flecha is { } g && x.Deflection?.Total?.Ratio is null && g < 180) list.Add($"flecha L/{F(g)}, mais folgada que os limites do Anexo C da NBR 8800 (L/180 a L/350 nas vigas)");
             if ((Ky is { } ky ? ky * length : FlambagemY) is { } ly && ly < Kl(x.BucklingY) - 1e-9) list.Add("comprimento de flambagem em y menor que o de agora");
             if ((Kz is { } kz ? kz * length : FlambagemZ) is { } lz && lz < Kl(x.BucklingZ) - 1e-9) list.Add("comprimento de flambagem em z menor que o de agora");
             var lbNow = x.LateralBuckling?.Top?.UnbracedLength ?? length;
@@ -194,7 +196,29 @@ public sealed record AddCombinationOp(string Nome, IReadOnlyDictionary<string, d
         return [new($"combinação {Nome.Trim()}", "não existe",
             $"{string.Join(" + ", terms.Select(t => $"{F(t.Factor)}·{d.LoadCases.First(c => c.Key == t.CaseKey).Name}"))} (estado {kind})"
             // ação favorável na NBR 8681 entra com γ = 1,0 (ou 0), não com fator negativo: o sinal inverte a carga
-            + (terms.Any(t => t.Factor < 0) ? "; fator negativo inverte a carga do caso (a ação favorável da NBR 8681 entra com 1,0 ou fica fora): confira se é isso mesmo" : ""))];
+            + (terms.Any(t => t.Factor < 0) ? "; fator negativo inverte a carga do caso (a ação favorável da NBR 8681 entra com 1,0 ou fica fora): confira se é isso mesmo" : "")),
+            .. Weak(d, terms, kind == "último")];
+    }
+
+    /// <summary>
+    /// Combinação última mais branda que a NBR 8681 permite: nenhuma ação variável com o γ dela (a principal entra com
+    /// pelo menos 1,2 na combinação especial e 1,4 na normal), ou ação permanente entre 0 e 1,0. Só aviso: a combinação é do
+    /// usuário (a do memorial que ele trouxe).
+    /// </summary>
+    private static IEnumerable<ProposalChange> Weak(ModelDocument d, ImmutableArray<CombinationTerm> terms, bool ultimate)
+    {
+        if (!ultimate)
+            yield break;
+        var nature = terms.ToDictionary(t => t.CaseKey, t => d.LoadCases.First(c => c.Key == t.CaseKey).Nature);
+        var variable = terms.Where(t => nature[t.CaseKey] is LoadNature.Variable or LoadNature.Wind or LoadNature.Temperature).ToList();
+        // excepcional e sismo entram com 1,0 (combinação excepcional): não contam
+        if (terms.Any(t => nature[t.CaseKey] is LoadNature.Exceptional or LoadNature.Seismic))
+            variable.Clear();
+        if (variable.Count > 0 && variable.Max(t => t.Factor) < 1.2)
+            yield return new ProposalChange("observação", "—",
+                $"nenhuma ação variável com γ da NBR 8681 (a principal entra com 1,4, ou 1,2 na combinação especial): a combinação última fica abaixo da norma; confirme com o usuário");
+        if (terms.Any(t => nature[t.CaseKey] is LoadNature.Permanent && t.Factor is > 0 and < 1))
+            yield return new ProposalChange("observação", "—", "ação permanente com fator menor que 1,0: a NBR 8681 usa 1,0 quando ela é favorável; confirme com o usuário");
     }
 
     internal override EditCommand ToEdit(ModelDocument d) => PropertyEdits.AddCombination(Nome.Trim(), Terms(d));
@@ -245,6 +269,7 @@ public sealed record TowerOp(int Lados, double LarguraBase, double LarguraTopo, 
         ];
         if (support != SupportType.None)
             changes.Add(new("pés das montantes", "—", $"{Lados} apoios, {SetSupportOp.Name(support)}"));
+        changes.AddRange(LongLines(lines.Select(l => (l.Start, l.End))));
         return changes;
     }
 

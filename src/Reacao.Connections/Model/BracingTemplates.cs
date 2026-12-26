@@ -2252,6 +2252,13 @@ public static class BracingTemplates
         Math.Acos(Math.Min(1, Math.Abs(Vector3.Dot(Direction(a, node), Direction(b, node)))));
 
     /// <summary>
+    /// A barra é o outro trecho do banzo no nó, em linha ou dobrando até <see cref="Kink"/>: não é diagonal do outro lado, nem
+    /// quando o arredondamento das coordenadas da treliça girada a deixa um fio fora da reta.
+    /// </summary>
+    internal static bool SameChord(Member m, Member chord, int node) =>
+        m.Section.Name == chord.Section.Name && Cos(m, chord, node) < -Math.Cos(Kink);
+
+    /// <summary>
     /// Ângulo (0 a 90°) e cosseno com sinal no sentido do banzo de uma diagonal soldada nele. Onde o banzo dobra no nó (até
     /// <see cref="Kink"/>, como no banzo curvo e na tesoura), o pé dela assenta no trecho para o qual ela se inclina, e o
     /// ângulo é com esse trecho: medido sempre com o mesmo, o nó dava um valor de um lado da treliça e outro no espelho.
@@ -2260,7 +2267,7 @@ public static class BracingTemplates
     {
         var own = Cos(brace, chord, node);
         var other = model.Members.Where(m => m.Id != chord.Id && m.Id != brace.Id && (m.Start.Id == node || m.End.Id == node)
-            && m.Section.Name == chord.Section.Name && Cos(m, chord, node) < -Math.Cos(Kink)).MinBy(m => Cos(m, chord, node));
+            && SameChord(m, chord, node)).MinBy(m => Cos(m, chord, node));
         return other is not null && Cos(brace, other, node) is var far && far > own ? (Angle(brace, other, node), -far) : (Angle(brace, chord, node), own);
     }
 

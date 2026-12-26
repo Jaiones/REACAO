@@ -166,9 +166,9 @@ public static class ConnectionChecks
     private static void Assembly(StructuralModel model, List<ConnectionCheckResult> results)
     {
         string F(FormattableString s) => s.ToString(Portuguese);
-        foreach (var r in results.Where(r => r.Trail is not null))
+        foreach (var (r, wrench) in results.Where(r => r.Trail is not null).AsParallel().AsOrdered().Select(r => (r, ConnectionAssembly.Wrench(model, r.Connection))).ToList())
         {
-            foreach (var g in ConnectionAssembly.Wrench(model, r.Connection).GroupBy(w => w.Operation))
+            foreach (var g in wrench.GroupBy(w => w.Operation))
             {
                 var worst = g.MinBy(w => w.Free)!;
                 r.Trail!.Add(new CalcStep
@@ -643,7 +643,7 @@ public static class ConnectionChecks
         {
             return c switch
             {
-                DoubleAngleConnection a => (DoubleAngleDesign.Check(a, tw, beam.Material, ts, support.Material, shear), null),
+                DoubleAngleConnection a => (DoubleAngleDesign.Check(a, tw, beam.Material, ts, support.Material, shear, Dimension(beam, "d") ?? 0), null),
                 ShearPlateConnection p => (ShearPlateDesign.Check(p, tw, beam.Material, shear, Dimension(beam, "d") ?? 0, ts, support.Material, axial), null),
                 EndPlateConnection p => (EndPlateDesign.Check(p, tw, beam.Material, ts, support.Material, shear), null),
                 GenericConnection g => (null, $"Ligação {c.Id}: {g.Template ?? "a genérica"} se verifica pelos elementos finitos, com os esforços da combinação (Run ou a análise da janela de Ligações)."),

@@ -203,6 +203,47 @@ public class SteelMemberDesignerCompositeTests
         Assert.Contains(Check(noData, [new(0, -100, 0, 0, 0, 0, 0)]).Notes, n => n.Id == "COMPOSTA_AFASTADA_PENDENTE");
     }
 
+    /// <summary>
+    /// Dois U 152 de abas para dentro, afastados 100 mm, com presilhas de 8 × 120 mm a cada 600 mm nas duas faces: coluna
+    /// com enlace (5.3.6.4) pela flexibilidade do painel de Timoshenko e Gere (Theory of Elastic Stability, 2. ed., 1961,
+    /// seção 2.18): γ1 = a²/(24·E·I1) + a·b/(12·E·I_b), com b entre os centros dos U.
+    /// </summary>
+    [Fact]
+    public void Dois_U_em_caixao_afastados_com_presilhas_pela_rigidez_das_presilhas()
+    {
+        const double gap = 0.1, a = 0.6, tb = 0.008, hb = 0.12, E = 200e6, L = 4;
+        var (_, profile) = Find("U 152 x 12,2");
+        var u = (Reacao.Catalogs.Sections.TaperedChannelSection)profile.Section;
+        var q = profile.Properties;
+        var mm = new Dictionary<string, double> { ["Separation"] = gap * 1e3, ["BattenSpacing"] = a * 1e3, ["BattenHeight"] = hb * 1e3, ["BattenThickness"] = tb * 1e3, ["BattenWidth"] = 200 };
+        var apart = Composite("U 152 x 12,2", CompositeArrangement.DoubleBox, CompositeConnection.BattenPlates,
+            new CompositeData { Separation = gap * 1e3, BattenSpacing = a * 1e3, BattenHeight = hb * 1e3, BattenThickness = tb * 1e3, BattenWidth = 200 }, mm);
+
+        // x̄ do U 152 x 12,2 é 13 mm (tabela do fabricante); b = 2·b_f + folga − 2·x̄.
+        Assert.Equal(0.013, q.CentroidX, 3);
+        var b = 2 * u.Bf + gap - 2 * q.CentroidX;
+        Assert.Equal(1.0, apart.InertiaZ / (2 * (q.Iy + q.Area * b * b / 4)), 3);
+        var ne0 = Math.PI * Math.PI * E * apart.InertiaZ / (L * L);
+        var gamma = a * a / (24 * E * q.Iy) + a * b / (12 * E * (2 * tb * hb * hb * hb / 12));
+        var battened = ne0 / (1 + ne0 * gamma);
+        var nex = Math.PI * Math.PI * E * apart.InertiaY / (L * L);
+        // Torção (5.3.5) com a J e o C_w dos dois U somados, sem o trabalho conjunto que as presilhas dariam (a favor da
+        // segurança): r_0² = (I_x + I_y)/A na seção de dupla simetria. Aqui é ela que governa.
+        var cw = 2 * q.Cw!.Value;
+        var nez = (Math.PI * Math.PI * E * cw / (L * L) + 77e6 * 2 * q.J) / ((apart.InertiaY + apart.InertiaZ) / apart.Area);
+        var ne = Math.Min(Math.Min(battened, nex), nez);
+        Assert.Equal(nez, ne);
+        var lambda0 = Math.Sqrt(apart.Area * 345e3 / ne);
+        var chi = lambda0 <= 1.5 ? Math.Pow(0.658, lambda0 * lambda0) : 0.877 / (lambda0 * lambda0);
+        var r = Check(apart, [new(0, -100, 0, 0, 0, 0, 0), new(4, -100, 0, 0, 0, 0, 0)]);
+        Assert.Equal(100 / (chi * apart.Area * 345e3 / 1.10), r.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization, 6);
+        Assert.Contains(r.Checks, c => c.Id == "nbr8800.composta.espacamento");
+
+        // Flexão: dois U, cada um com metade do momento e a sua FLT.
+        var one = new Reacao.Codes.Nbr.ISection(u.D, u.Bf, u.Tf, u.Tw, u.D - 2 * u.Tf - 2 * u.RootRadius, q.Area, q.Ix, q.Iy, q.J, q.Wx, q.Zx, Channel: true);
+        Assert.Equal(20 / (2 * Nbr8800Flexure.Resistance(one, A572, 4).Resistance), Flexure(Check(apart)), 9);
+    }
+
     [Fact]
     public void Alveolares_pela_secao_liquida_e_nas_aberturas()
     {

@@ -21,8 +21,24 @@ public class FoundationRecordTests
         IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 1000), new("ELU", true, 1400)];
         var r = FoundationDesigner.Check(f, _ => loads, At);
         var direct = FoundationDesigner.Footing(1, new FootingData(2, 2, 0.6, 0.4, 0.4, 0.05, 30, 300), loads);
-        Assert.Equal(direct.Checks.Select(k => k.Utilization), r.Checks.Select(k => k.Utilization));
+        Assert.Equal(direct.Checks.Select(k => k.Utilization), r.Checks.Where(k => k.Id != "COBRIMENTO").Select(k => k.Utilization));
+        Assert.Equal(0.03 / 0.05, r.Checks.Single(k => k.Id == "COBRIMENTO").Utilization, 9); // CAA II, contato com o solo
         Assert.Contains(FoundationDesigner.Check(f with { OffsetX = 0.2 }, _ => loads, At).Notes, n => n.Id == "SAPATA_DESLOCADA");
+    }
+
+    // NBR 6118:2023, 7.4.7.2 e Tabela 7.2: elementos em contato com o solo, c,nom = 30/30/40/50 mm nas CAA I a IV (já com Δc = 10 mm).
+    [Fact]
+    public void FootingCoverBelowTheSoilContactMinimumFails()
+    {
+        var f = new Foundation(1, FoundationKind.Footing, [new(1, 0.4, 0.4)], 2, 2, 0.6, 0.025, 30_000) { SoilPressure = 300 };
+        IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 1000), new("ELU", true, 1400)];
+        var ii = FoundationDesigner.Check(f, _ => loads, At);
+        Assert.Equal(0.030 / 0.025, ii.Checks.Single(k => k.Id == "COBRIMENTO").Utilization, 9);
+        Assert.Equal(CheckStatus.Fails, ii.Status);
+        var iv = FoundationDesigner.Check(f with { Cover = 0.045 }, _ => loads, At, Reacao.Codes.Concrete.ConcreteCriteria.Default with { Exposure = Reacao.Codes.Concrete.ExposureClass.IV });
+        Assert.Equal(0.050 / 0.045, iv.Checks.Single(k => k.Id == "COBRIMENTO").Utilization, 9);
+        Assert.DoesNotContain(ii.Notes, n => n.Id == "COBRIMENTO_PILAR_SOLO");
+        Assert.Contains(FoundationDesigner.Check(f with { FillHeight = 0.8 }, _ => loads, At).Notes, n => n.Id == "COBRIMENTO_PILAR_SOLO");
     }
 
     [Fact]
@@ -188,7 +204,7 @@ public class FoundationRecordTests
         IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 1200), new("ELU", true, 1680)];
         var r = FoundationDesigner.Check(f, _ => loads, At);
         var direct = FoundationDesigner.PileCapCheck(1, new PileCapData(4, 0.6 * Math.Sqrt(2), Math.PI / 4, 0.9, 0.4, 0.4, 0.4, 400, 0.05, 30) { Weight = 25 * 1.8 * 1.8 * 0.9 }, loads);
-        Assert.Equal(direct.Checks.Select(k => k.Utilization), r.Checks.Select(k => k.Utilization).Select(u => Math.Round(u, 12)), new ToleranceComparer());
+        Assert.Equal(direct.Checks.Select(k => k.Utilization), r.Checks.Where(k => k.Id != "COBRIMENTO").Select(k => k.Utilization).Select(u => Math.Round(u, 12)), new ToleranceComparer());
 
         // Três estacas em L, pilar sobre a do canto deslocado: reações com o pilar fora do centroide e o peso do bloco
         // (25·1,8·1,8·0,9 = 72,9 kN) no centroide das estacas, sem momento.

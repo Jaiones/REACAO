@@ -73,6 +73,8 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(PolarCopyOp), "copia_polar")]
 [JsonDerivedType(typeof(LoadReductionOp), "pisos_reducao")]
 [JsonDerivedType(typeof(RemoveOp), "remover")]
+[JsonDerivedType(typeof(ProjectConnectionsOp), "ligacoes_projeto")]
+[JsonDerivedType(typeof(WalkwayOp), "gerar_passarela")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>
@@ -133,9 +135,16 @@ public abstract record ProposalOperation
             .ToList();
 
     /// <summary>Observação da diferença quando o gerador faz barra de mais de 100 m: vão ou altura em cm.</summary>
-    private protected static IEnumerable<ProposalChange> LongLines(IEnumerable<(Vec3 Start, Vec3 End)> lines) =>
-        lines.Any(l => Math.Sqrt(Math.Pow(l.End.X - l.Start.X, 2) + Math.Pow(l.End.Y - l.Start.Y, 2) + Math.Pow(l.End.Z - l.Start.Z, 2)) is > 100 and <= 1000)
-            ? [new ProposalChange("observação", "—", "barra com mais de 100 m: confira se os vãos e as alturas não vieram em cm")] : [];
+    private protected static IEnumerable<ProposalChange> LongLines(IEnumerable<(Vec3 Start, Vec3 End)> lines)
+    {
+        var lengths = lines.Select(l => Math.Sqrt(Math.Pow(l.End.X - l.Start.X, 2) + Math.Pow(l.End.Y - l.Start.Y, 2) + Math.Pow(l.End.Z - l.Start.Z, 2))).ToList();
+        if (lengths.Any(x => x is > 100 and <= 1000))
+            yield return new ProposalChange("observação", "—", "barra com mais de 100 m: confira se os vãos e as alturas não vieram em cm");
+        // Barra de poucos centímetros num gerador é número de painéis ou divisões a mais, ou vão em m que era mm.
+        if (lengths.Count > 0 && lengths.Min() < 0.1)
+            yield return new ProposalChange("observação", "—",
+                $"barra de {F(Math.Round(lengths.Min() * 100, 1))} cm: confirme com o usuário o número de painéis ou divisões e a unidade antes de aprovar");
+    }
 
     /// <summary>Erro de medida do gerador vira erro da proposta, com a mesma mensagem.</summary>
     private protected static T Checked<T>(Func<T> generate)
@@ -160,7 +169,7 @@ public abstract record ProposalOperation
         ?? (EngineerSpelling(name) is { } catalog ? ProfileCatalogs.FindAll(catalog).FirstOrDefault()?.ToCoreSection() : null)
         ?? throw new ProposalException(string.IsNullOrWhiteSpace(name)
             ? "Falta a seção: pergunte ao usuário qual perfil usar (o dimensionar_aco troca depois pelo mais leve que atende)."
-            : $"Seção \"{name}\" não está no modelo nem no catálogo.{SectionGuess(name)} Um perfil fora do catálogo entra antes pela operação perfil.");
+            : $"Seção \"{name}\" não está no modelo nem no catálogo.{SectionGuess(name)} Um perfil fora do catálogo entra antes pela operação perfil; se o usuário não deu a designação, pergunte qual perfil.");
 
     /// <summary>
     /// Designação como o engenheiro escreve, levada à do catálogo quando só há uma leitura: "20x40" é o retângulo
@@ -714,9 +723,13 @@ public sealed record PlaneFrameOp(IReadOnlyList<double> Vaos, IReadOnlyList<doub
 /// dos módulos ao longo de Y; terças em cada divisão das águas e contraventamento em X (tirantes) na cobertura e nas
 /// paredes laterais dos módulos das pontas. Só geometria, seções e apoios.
 /// </summary>
+/// <summary>Tesoura treliçada no lugar das vigas do galpão: altura no apoio (m), seção de montantes, diagonais e escoras (vazio = a do contraventamento) e desenho.</summary>
+public sealed record TesouraGalpao(double Altura, string? SecaoDiagonal = null, string Modelo = "pratt");
+
 public sealed record ShedOp(double Vao, IReadOnlyList<double> Modulos, double AlturaPilar, double AlturaCumeeira, int Tercas,
     string SecaoPilar, string SecaoViga, string SecaoTerca, string SecaoContraventamento, string Material, string Apoio = "engaste",
-    double X = 0, double Y = 0, double Z = 0, PonteRolante? Ponte = null, int Naves = 1, Mezanino? Mezanino = null) : ProposalOperation
+    double X = 0, double Y = 0, double Z = 0, PonteRolante? Ponte = null, int Naves = 1, Mezanino? Mezanino = null,
+    TesouraGalpao? Tesoura = null) : ProposalOperation
 {
     private static readonly string[] Names = ["pilar novo", "viga nova", "terça nova", "tirante novo", "viga de rolamento nova", "pilar do mezanino novo", "viga do mezanino nova"];
 
@@ -733,11 +746,41 @@ public sealed record ShedOp(double Vao, IReadOnlyList<double> Modulos, double Al
                 $"{sections[Index(l)]}, {material}"))
             .Concat(GeneratorEdits.ShedBase(lines).Select(p => new ProposalChange($"base {P(p)} m, apoio", "—", support)))
             .Concat(Ponte is { } c ? [new ProposalChange("ponte rolante", "—", c.Describe())] : [])
+            .Concat(Tesoura is { } t ? [TrussChange(d, t)] : [])
             .Concat(LongLines(lines.Select(l => (l.Start, l.End))))
             .ToList();
     }
 
+    // As vigas viram o banzo de cima; o resto da tesoura (banzo de baixo, montantes, diagonais e escoras) sai do gerador da tela.
+    private ProposalChange TrussChange(ModelDocument d, TesouraGalpao t)
+    {
+        var plain = (this with { Tesoura = null }).ToEdit(d).Apply(d).Members.Count;
+        var added = ToEdit(d).Apply(d).Members.Count - plain;
+        return new ProposalChange("tesoura treliçada em cada pórtico", "vigas de alma cheia",
+            $"banzo de cima e de baixo em {ResolveSection(d, SecaoViga).Name}, montantes, diagonais e escoras em {ResolveSection(d, t.SecaoDiagonal ?? SecaoContraventamento).Name} " +
+            $"({Plain(t.Modelo)}, altura no apoio {F(t.Altura)} m; {added} barras a mais)");
+    }
+
     internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var shed = Shed(d);
+        if (Tesoura is not { } t)
+            return shed;
+        // Os mesmos limites da tela: a tesoura do gerador cobre até duas naves, sem mezanino e sem ponte rolante.
+        if (Naves > 2 || Mezanino is not null || Ponte is not null)
+            throw new ProposalException("A tesoura treliçada do gerador vale para galpão de uma ou duas naves, sem mezanino e sem ponte rolante.");
+        var pattern = Plain(t.Modelo) switch
+        {
+            "pratt" => TrussPattern.Pratt,
+            "howe" => TrussPattern.Howe,
+            "warren" => TrussPattern.Warren,
+            _ => throw new ProposalException($"Modelo da tesoura \"{t.Modelo}\": use pratt, howe ou warren."),
+        };
+        return Checked(() => GeneratorEdits.TrussRafters(shed, new Vec3(X, Y, Z), Vao, Modulos, Z + AlturaPilar, t.Altura, pattern,
+            ResolveSection(d, SecaoViga), ResolveSection(d, t.SecaoDiagonal ?? SecaoContraventamento), ResolveMaterial(d, Material), Naves));
+    }
+
+    private EditCommand Shed(ModelDocument d)
     {
         var s = Sections(d);
         return Checked(() => GeneratorEdits.Shed(new Vec3(X, Y, Z), Vao, Modulos, AlturaPilar, AlturaCumeeira, Tercas, s[0], s[1], s[2], s[3],
@@ -795,6 +838,7 @@ public sealed record TrussOp(string Modelo, double Vao, int Paineis, double Altu
         var (first, last) = GeneratorEdits.TrussSupports(Origin, Vao, AlongY(Direcao));
         var changes = lines.Select(l => new ProposalChange($"{(l.Role == MemberRole.Beam ? "banzo" : "diagonal ou montante")} novo {P(l.Start)} → {P(l.End)} m",
             "—", $"{(l.Role == MemberRole.Beam ? chord : web)}, {material}"));
+        changes = changes.Concat(LongLines(lines.Select(l => (l.Start, l.End))));
         return Apoios
             ? changes.Append(new ProposalChange($"base {P(first)} m, apoio", "—", "rótula"))
                 .Append(new ProposalChange($"base {P(last)} m, apoio", "—", "rótula móvel ao longo do vão")).ToList()
@@ -1101,6 +1145,7 @@ public sealed class Proposal
         ["trocar_secao"] = "Modelo > Selecionar, e a seção no painel de propriedades da barra",
         ["alterar_barras"] = "Modelo > Selecionar, e o painel de propriedades da barra",
         ["acrescentar_barra"] = "Modelo > Barra",
+        ["remover"] = "Modelo > Selecionar, e Excluir (tecla Delete)",
         ["definir_apoio"] = "Modelo > Apoio",
         ["gerar_portico"] = "Modelo > Geradores",
         ["gerar_galpao"] = "Modelo > Geradores",
@@ -1138,6 +1183,8 @@ public sealed class Proposal
         ["definir_imperfeicao"] = "Análise > γz (imperfeição geométrica)",
         ["acrescentar_ligacao"] = "Análise > Ligações",
         ["gerar_ligacoes"] = "Análise > Ligações",
+        ["ligacoes_projeto"] = "Análise > Ligações (Ligações do projeto)",
+        ["gerar_passarela"] = "Modelo > Geradores",
         ["modelo_ligacao"] = "Análise > Ligações",
         ["fundacao"] = "Análise > Fundações",
         ["armadura"] = "Resultados > Detalhar concreto",
@@ -1286,7 +1333,41 @@ public sealed record RemoveOp(IReadOnlyList<int>? Barras = null, IReadOnlyList<i
         if (plates.FirstOrDefault(id => !d.Plates.ContainsKey(id)) is var p and not 0)
             throw new ProposalException($"Não existe a laje {p}.");
         return [.. members.Distinct().Select(id => new ProposalChange($"barra {id}", d.Members[id].Section.Name, "removida")),
-            .. plates.Distinct().Select(id => new ProposalChange($"laje {id}", F(d.Plates[id].Thickness) + " m", "removida"))];
+            .. plates.Distinct().Select(id => new ProposalChange($"laje {id}", F(d.Plates[id].Thickness) + " m", "removida")),
+            .. Consequences(d, members.ToHashSet())];
+    }
+
+    /// <summary>
+    /// O que a remoção deixa para trás, para quem aprova ver: o modelo sem barras, ou barras que perdem o caminho até um
+    /// apoio (o cálculo acusaria mecanismo). Só aviso: a remoção pedida pelo usuário continua valendo.
+    /// </summary>
+    private static IEnumerable<ProposalChange> Consequences(ModelDocument d, HashSet<int> gone)
+    {
+        if (gone.Count == 0)
+            yield break;
+        var left = d.Members.Values.Where(m => !gone.Contains(m.Id)).ToList();
+        if (left.Count == 0)
+        {
+            yield return new ProposalChange("observação", "—", "o modelo fica sem barras: confirme com o usuário que é para apagar tudo");
+            yield break;
+        }
+
+        // Nós ligados a um apoio pelas barras que ficam (as lajes também ligam os nós delas).
+        var reached = new HashSet<int>(d.Supports.Keys);
+        // shortcut: a laje liga só os nós nos cantos do contorno; nó no meio da borda conta pelas barras.
+        int[] Corners(Plate p) => [.. p.Outline.Select(v => DrawEdits.NodeAt(d, new Vec3(v.X, v.Y, v.Z))?.Id ?? 0).Where(id => id != 0)];
+        var links = left.Select(m => new[] { m.Start.Id, m.End.Id }).Concat(d.Plates.Values.Select(Corners)).ToList();
+        for (var grew = true; grew;)
+        {
+            grew = false;
+            foreach (var l in links.Where(l => l.Any(reached.Contains) && !l.All(reached.Contains)))
+                grew |= l.Aggregate(false, (any, n) => reached.Add(n) | any);
+        }
+
+        var loose = left.Where(m => !reached.Contains(m.Start.Id) && !reached.Contains(m.End.Id)).Select(m => m.Id).Order().ToList();
+        if (loose.Count > 0)
+            yield return new ProposalChange("observação", "—",
+                $"barras {SteelCriterionOp.Ranges(loose)} ficam sem caminho até um apoio: o cálculo acusa mecanismo; confirme com o usuário ou apague-as também");
     }
 
     internal override EditCommand ToEdit(ModelDocument d)

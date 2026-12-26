@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Reacao.Core.Model;
+using Reacao.Editor.Catalog;
 using Reacao.Editor.Document;
 using Reacao.Editor.Results;
 using Reacao.Interop.Revit;
@@ -23,9 +24,12 @@ public static class RevitEdits
     {
         ArgumentNullException.ThrowIfNull(d);
         ArgumentNullException.ThrowIfNull(package);
-        var (fresh, imported) = RevitExchange.Import(package);
-        var warnings = imported.ToList();
         var original = d;
+        var (created, profileNotes) = RevitProfiles.Missing(package, d.ProfileDefinitions);
+        d = created.Count > 0 ? d with { ProfileDefinitions = d.ProfileDefinitions.AddRange(created) } : d;
+        using var scope = ProfileScope.For(d);
+        var (fresh, imported) = RevitExchange.Import(package, RevitProfiles.Compose);
+        var warnings = profileNotes.Concat(imported).ToList();
         var model = ModelBridge.ToModel(d);
         var current = RevitExchange.Export(model).Package;
         var here = current.Bars.ToDictionary(b => b.Id);

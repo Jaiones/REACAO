@@ -67,7 +67,8 @@ public sealed class ProposeStructureButtonTests
         Assert.Same(pane.Owner, steps.Owner);
         var next = Assert.Single(steps.Rows, r => r.IsNext);
         Assert.False(next.Done);
-        Assert.All(steps.Rows.TakeWhile(r => !r.IsNext), r => Assert.True(r.Done));
+        // Antes da destacada, tudo feito, menos os dados da obra (só vão para o memorial, não seguram o próximo passo).
+        Assert.All(steps.Rows.TakeWhile(r => !r.IsNext).Where(r => r.Title != Localizer.Instance["steps.work"]), r => Assert.True(r.Done));
         Assert.StartsWith($"Estrutura aprovada. Próximo passo: {next.Title}.", vm.Message, StringComparison.Ordinal);
         var d = vm.Session.Document;
         Assert.True(d.Members.Count > members);

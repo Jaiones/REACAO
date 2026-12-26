@@ -111,6 +111,14 @@ public sealed partial class ConnectionsViewModel
     [ObservableProperty]
     private string _projectStatus = "";
 
+    /// <summary>
+    /// Nós com duas ou mais barras que o quadro não cobre (treliça e tubo, diagonal, terça, emenda): o quadro só propõe
+    /// encontros viga–apoio e bases; sem esta linha, uma passarela de tubo dava "0 ligações" sem dizer o porquê (percurso de
+    /// novato, 26/12).
+    /// </summary>
+    [ObservableProperty]
+    private string _projectOutside = "";
+
     /// <summary>Andamento da proposta (0 a 1, um passo por encontro); zero = sem medida (barra contínua).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ProgressKnown))]
@@ -181,6 +189,10 @@ public sealed partial class ConnectionsViewModel
             }, cancel.Token);
             (_projectModel, _projectForces, _redo) = (model, forces, redo);
             Fill(model, proposal, checks);
+            var covered = model.Connections.Concat(proposal.Connections).Select(c => c.Node).ToHashSet();
+            covered.UnionWith(proposal.Unresolved.Select(u => u.Node));
+            var outside = model.Nodes.Count(n => !covered.Contains(n.Id) && model.Members.Count(m => m.Start == n || m.End == n) > 1);
+            ProjectOutside = redo || outside == 0 ? "" : _l.Format("connections.project.outside", outside);
             if (redo && proposal.Connections.Count + proposal.Unresolved.Count == 0)
             {
                 ShowProjectBoard = false;
@@ -351,6 +363,7 @@ public sealed partial class ConnectionsViewModel
         ProjectGroups.Clear();
         ProjectUnresolved.Clear();
         (_projectModel, _projectForces, _redo) = (null, null, false);
+        ProjectOutside = "";
         ShowProjectBoard = false;
         OnPropertyChanged(nameof(HasProjectUnresolved));
         OnPropertyChanged(nameof(HasProjectProposal));
