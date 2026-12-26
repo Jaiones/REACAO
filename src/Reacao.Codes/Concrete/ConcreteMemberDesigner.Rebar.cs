@@ -223,6 +223,8 @@ public sealed partial class ConcreteMemberDesigner
         // mais) ou quando a barra única passaria da barra comercial (StockLength).
         var (neighbourStart, neighbourEnd) = (ContinuesAt(model, m, m.Start), ContinuesAt(model, m, m.End));
         var (continuesStart, continuesEnd) = (neighbourStart is not null, neighbourEnd is not null);
+        var shifted = RunPosition(model, m) % 2 == 1;
+        var cross = CrossOffsets(model, m, forces);
         var through = new Dictionary<bool, (bool Owner, IReadOnlyList<(int Mine, int Theirs)> Pairs, IReadOnlyList<TopBar> Theirs)>();
         foreach (var (atStart, other) in new[] { (true, neighbourStart), (false, neighbourEnd) })
         {
@@ -259,6 +261,10 @@ public sealed partial class ConcreteMemberDesigner
             var bottom = face.Key;
             var phiMax = face.Max(bar => bar.Diameter);
             var gap = Math.Max(Math.Max(0.020, phiMax), 1.2 * aggregate);
+            // Maior φ da mesma face nos vizinhos alinhados: o deslocamento do traspasse por contato cobre a barra mais grossa.
+            var phiNeighbour = new[] { neighbourStart, neighbourEnd }.OfType<int>()
+                .Select(id => SavedBeamDetail(model, id, forces)?.Result.Bars.Where(o => o.Bottom == bottom).Select(o => o.Diameter).DefaultIfEmpty(0).Max() ?? 0)
+                .DefaultIfEmpty(0).Max();
             var free = b - 2 * (c + t) - phiMax; // entre os eixos das barras dos cantos
             // Quantas cabem: n·φ + (n − 1)·folga ≤ largura livre entre estribos, como na BarChoice (verificação CAMADAS).
             var perLayer = Math.Max(2, (int)Math.Floor((free + phiMax + gap) / (phiMax + gap) + 1e-9));
@@ -318,9 +324,19 @@ public sealed partial class ConcreteMemberDesigner
                         continue;
                     var n0 = SlotsIn(layer);
                     var y = c + t + phiMax / 2 + (n0 == 1 ? free / 2 : free * slot / (n0 - 1));
-                    if ((barFrom < 0 && neighbourStart < m.Id) || (barTo > m.Length && neighbourEnd < m.Id))
-                        y += y <= b / 2 + 1e-9 ? phi : -phi;
-                    var depth = c + t + phi / 2 + layer * (phiMax + gap);
+                    var depth = c + t + phi / 2 + layer * (phiMax + gap) + (bottom ? cross.Bottom : cross.Top);
+                    // Traspasse por contato com a barra do vizinho: uma viga sim, outra não, ao longo da corrida (pela
+                    // posição dela), para o meio da seção, o maior φ entre o dela e o dos vizinhos. As duas metades andam em
+                    // sentidos opostos e duas posições vizinhas se aproximam o dobro disso: sem espaço, o mesmo deslocamento
+                    // para dentro na altura, na folga até a camada seguinte.
+                    if (shifted && (barFrom < 0 || barTo > m.Length))
+                    {
+                        var step = Math.Max(phi, phiNeighbour);
+                        if (n0 > 1 && free / (n0 - 1) < 2 * step + phi - 1e-9)
+                            depth += step;
+                        else
+                            y += y <= b / 2 + 1e-9 ? step : -step;
+                    }
                     var z = bottom ? depth : h - depth;
                     var points = new List<Vector3>();
                     if (hookFrom) points.Add(At(barFrom, y, z + up * leg));
@@ -421,6 +437,21 @@ public sealed partial class ConcreteMemberDesigner
     }
 
     // Devolve o número do vizinho (nulo sem vizinho).
+    /// <summary>Quantas vigas alinhadas há antes desta na corrida, andando pelo nó de início (alterna o traspasse por contato).</summary>
+    private static int RunPosition(StructuralModel model, Member m)
+    {
+        var (count, current, node) = (0, m, m.Start);
+        var seen = new HashSet<int> { m.Id };
+        while (ContinuesAt(model, current, node) is { } id && seen.Add(id))
+        {
+            current = model.GetMember(id);
+            node = current.Start == node ? current.End : current.Start;
+            count++;
+        }
+
+        return count;
+    }
+
     private static int? ContinuesAt(StructuralModel model, Member m, Node node)
     {
         var dir = (m.EndPoint - m.StartPoint).Normalized();

@@ -28,5 +28,6 @@
   "exchange.ifc.split.message": "{0} nó(s) ligado(s) a barras caem no meio delas, sem dividi-las. Do jeito que está, a barra passa por cima do nó e o cálculo pode parar em mecanismo. Dividir essas barras nos nós? As cargas são repartidas pelos trechos.",
   "exchange.ifc.split.yes": "Dividir",
   "exchange.ifc.split.no": "Manter como no arquivo",
-  "exchange.ifc.split.done": "{0} barra(s) dividida(s) nos nós do meio, em {1} trechos."
+  "exchange.ifc.split.done": "{0} barra(s) dividida(s) nos nós do meio, em {1} trechos.",
+  "exchange.dxf.material": "Todas as barras ficaram com o aço {0} (f_y = {1} MPa), porque o DXF não guarda o material: troque na tela se o aço for outro antes de verificar."
 }

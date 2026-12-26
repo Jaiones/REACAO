@@ -192,9 +192,15 @@ public static partial class ConcreteSections
     /// </summary>
     public static bool TryParse(string? designation, out CatalogProfile? profile)
     {
-        profile = null;
-        if (string.IsNullOrWhiteSpace(designation))
-            return false;
+        profile = string.IsNullOrWhiteSpace(designation) ? null : Parsed.GetOrAdd(designation, Parse);
+        return profile is not null;
+    }
+
+    // As propriedades da T e da L (torção por elementos finitos) levam até 0,3 s, e a verificação lê a designação a cada barra.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, CatalogProfile?> Parsed = new();
+
+    private static CatalogProfile? Parse(string designation)
+    {
         var s = designation.Trim().Replace('×', 'x');
         Dictionary<string, double>? dims = null;
         ProfileShape shape = default;
@@ -225,15 +231,14 @@ public static partial class ConcreteSections
         else if ((m = IPattern().Match(s)).Success)
             (shape, dims) = (ProfileShape.ConcreteI, Mm(m, "bw", "h", "bfs", "hfs", "bfi", "hfi"));
         if (dims is null)
-            return false;
+            return null;
         try
         {
-            profile = Create(shape, dims);
-            return true;
+            return Create(shape, dims);
         }
         catch (ArgumentException)
         {
-            return false;
+            return null;
         }
     }
 

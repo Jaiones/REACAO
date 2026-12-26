@@ -307,9 +307,15 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                 return;
             }
 
-            // N também (a chapa de cisalhamento lê); campo vazio ou inválido conta como zero.
-            _ = double.TryParse(r.N.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n);
-            var (trail, problem) = ConnectionChecks.Check(model, c, Math.Abs(v), double.IsFinite(n) ? Math.Abs(n) : 0);
+            // N também (a chapa de cisalhamento lê): vazio conta como zero, mas texto inválido não pode sumir da verificação.
+            var n = 0.0;
+            if (r.N.Trim().Length > 0 && (!double.TryParse(r.N.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out n) || !double.IsFinite(n)))
+            {
+                Error = _l.Format("connections.error.forceRow", r.Combination);
+                return;
+            }
+
+            var (trail, problem) = ConnectionChecks.Check(model, c, Math.Abs(v), Math.Abs(n));
             if (problem is not null)
             {
                 Error = problem;
@@ -443,7 +449,13 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         ClearParts();
         ModelCheckHeader = "";
         Load(Current);
+        // Volta o resultado por peça (tabela e cores) da última conta desta ligação, se ela não mudou desde então.
+        if (Current is { } c && _lastChecks.TryGetValue(c.Id, out var last) && ReferenceEquals(last.Of, c))
+            ShowChecks(c, last.Checks);
     }
+
+    /// <summary>Última verificação por peça de cada ligação (pelo número), com a ligação como estava: trocar de ligação não apaga as cores.</summary>
+    private readonly Dictionary<int, (SteelConnection Of, IReadOnlyList<PartCheck> Checks)> _lastChecks = [];
 
     private void Load(SteelConnection? c)
     {
@@ -556,6 +568,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             PartSteps.Add(new ConnectionCheckRow(p.Title, Percent(p.Utilization), p.Ok));
         if (Pieces.Selected != value?.Part)
             Pieces = Pieces with { Selected = value?.Part };
+        OnPropertyChanged(nameof(PickedPart));
     }
 
     private void ClearParts()
@@ -587,6 +600,17 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         Verifications.Clear();
         foreach (var v in _allVerifications.Where(v => !OnlyFailing || !v.Ok))
             Verifications.Add(v);
+    }
+
+    /// <summary>Peça clicada na vista 3D (número da peça; nulo = clique no vazio): escolhe a linha dela na aba Resultados.</summary>
+    public int? PickedPart
+    {
+        get => SelectedPart?.Part;
+        set
+        {
+            SelectedPart = value is { } part ? PartResults.FirstOrDefault(p => p.Part == part) : null;
+            OnPropertyChanged();
+        }
     }
 
     /// <summary>Verificação escolhida na lista: destaca a peça dela na vista 3D.</summary>
@@ -789,6 +813,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void ShowChecks(SteelConnection c, IReadOnlyList<PartCheck> checks)
     {
         ClearParts();
+        _lastChecks[c.Id] = (c, checks);
         var names = OperationLabels(c);
         _partChecks = checks;
         var parts = _partChecks.GroupBy(p => p.Part)

@@ -24,7 +24,8 @@ public static partial class GeneratorEdits
     /// laje) e tem um pano de carga por vão, numa direção ao longo de X (a fôrma apoia nas secundárias). Com
     /// <paramref name="deck"/>, as vigas recebem o critério de viga mista (ABNT NBR 8800:2024, Anexo L). Critérios próprios
     /// ("Prédio · …") separam vigas principais, secundárias, vigas em Y, pilares e contraventamento na troca pelo mais leve;
-    /// as vigas ficam com a flecha L/350 de viga de piso (Tabela B.1).
+    /// as vigas ficam com a flecha L/350 de viga de piso (Tabela B.1). As quatro fachadas têm um pano por vão e pavimento,
+    /// para o vento, que leva a pressão aos pilares e vigas do vão.
     /// </summary>
     public static EditCommand SteelBuilding(Vec3 origin, IReadOnlyList<double> spansX, IReadOnlyList<double> spansY, IReadOnlyList<double> heights,
         Section column, Section girder, Section secondary, Section brace, Material material, SupportType baseSupport, int secondaries = 2,
@@ -174,6 +175,26 @@ public static partial class GeneratorEdits
                     for (var b = 0; b < spansY.Count; b++)
                         d = PanelEdits.Add([P(xs[a], ys[b], zs[j]), P(xs[a + 1], ys[b], zs[j]), P(xs[a + 1], ys[b + 1], zs[j]), P(xs[a], ys[b + 1], zs[j])],
                             PanelDistribution.OneWay, new Vec3(1, 0, 0), null, 0).Apply(d);
+            }
+
+            // Fachadas: um pano por vão e pavimento nas quatro faces, para o vento (WindEdits.EnvelopePanels deixa de fora os
+            // pisos internos). A pressão vai aos pilares e vigas do vão; o contraventamento no plano da fachada não recebe.
+            void Facade(IReadOnlyList<Vec3> outline)
+            {
+                d = PanelEdits.Add(outline, PanelDistribution.TwoWay, null, null, 0).Apply(d);
+                var id = d.LoadPanels.Keys.Max();
+                var only = InPlane(d, outline).Where(m => m.Design?.Role is MemberRole.Column or MemberRole.Beam).Select(m => m.Id).ToList();
+                d = d with { LoadPanels = d.LoadPanels.SetItem(id, d.LoadPanels[id] with { Members = only }) };
+            }
+
+            for (var j = 0; j < heights.Count; j++)
+            {
+                foreach (var y in new[] { ys[0], ys[^1] })
+                    for (var a = 0; a < spansX.Count; a++)
+                        Facade([P(xs[a], y, zs[j]), P(xs[a + 1], y, zs[j]), P(xs[a + 1], y, zs[j + 1]), P(xs[a], y, zs[j + 1])]);
+                foreach (var x in new[] { xs[0], xs[^1] })
+                    for (var b = 0; b < spansY.Count; b++)
+                        Facade([P(x, ys[b], zs[j]), P(x, ys[b + 1], zs[j]), P(x, ys[b + 1], zs[j + 1]), P(x, ys[b], zs[j + 1])]);
             }
 
             var bases = ys.SelectMany(y => xs.Select(x => DrawEdits.NodeAt(d, P(x, y, 0))!.Id)).ToList();

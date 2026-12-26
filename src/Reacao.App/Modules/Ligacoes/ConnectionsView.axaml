@@ -431,7 +431,7 @@
         </StackPanel>
         <Panel MinHeight="320" IsVisible="{Binding ShowConnection3d}">
           <m:ConnectionPiecesView Pieces="{Binding Pieces}" />
-          <m:ConnectionGlView Pieces="{Binding Pieces}" />
+          <m:ConnectionGlView Pieces="{Binding Pieces}" PickedPart="{Binding PickedPart}" />
         </Panel>
         <!-- A estrutura inteira, com a mesma seleção da janela principal (que fica travada com o módulo aberto). -->
         <c:ModelViewport DataContext="{Binding Structure}" IsVisible="{Binding $parent[UserControl].((m:ConnectionsViewModel)DataContext).ShowStructure}"

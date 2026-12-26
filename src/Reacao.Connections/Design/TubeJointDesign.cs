@@ -120,7 +120,10 @@ public static class TubeJointDesign
         Math.Pow(gamma, 0.2) * (1 + 0.024 * Math.Pow(gamma, 1.2) / (1 + Math.Exp(0.5 * gap / t0 - 1.33)));
 
     /// <summary>k_p = 1 − 0,3·n_p·(1 + n_p) ≤ 1 com o banzo comprimido (n_p &gt; 0); 1 tracionado.</summary>
-    public static double Kp(double np) => np > 0 ? Math.Min(1, 1 - 0.3 * np * (1 + np)) : 1;
+    public static double Kp(double np) => np > 0 ? Math.Clamp(1 - 0.3 * np * (1 + np), MinimumChordFactor, 1) : 1;
+
+    /// <summary>Piso de k_p e k_n: no banzo além do escoamento a expressão fica negativa, e a face com resistência negativa dava aproveitamento negativo.</summary>
+    internal const double MinimumChordFactor = 1e-6;
 
     /// <summary>
     /// Verifica o nó: banzo d₀ × t₀ de aço <paramref name="chordSteel"/>, maior compressão no banzo

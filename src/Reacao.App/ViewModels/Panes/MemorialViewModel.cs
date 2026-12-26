@@ -71,6 +71,20 @@ public sealed partial class MemorialViewModel : Document
     /// <summary>Abre o arquivo gravado no navegador.</summary>
     public Action<string>? OpenFile { get; init; }
 
+    /// <summary>
+    /// Pergunta, com a lista do que falta na capa, se o usuário quer preencher os dados do projeto antes (true) ou gerar
+    /// assim mesmo (false). Sem ela, gera direto.
+    /// </summary>
+    public Func<string, Task<bool>>? AskFillCover { get; init; }
+
+    /// <summary>Abre Configuração > Dados do projeto.</summary>
+    public Action? OpenProjectData { get; init; }
+
+    /// <summary>Campos da capa em branco, na ordem em que aparecem nela.</summary>
+    public IReadOnlyList<string> MissingCover(Reacao.Core.Model.ProjectInfo p) =>
+        new[] { ("work", p.Work), ("client", p.Client), ("location", p.Location), ("engineer", p.Engineer), ("registration", p.Registration), ("revision", p.Revision), ("date", p.Date) }
+            .Where(f => string.IsNullOrWhiteSpace(f.Item2)).Select(f => _l["memorial.cover." + f.Item1]).ToList();
+
     /// <summary>Monta o documento; separado para os testes.</summary>
     public async Task<ApostilaDocument?> BuildAsync()
     {
@@ -124,6 +138,15 @@ public sealed partial class MemorialViewModel : Document
         if (!ReferenceEquals(before?.Set, now?.Set) || !ReferenceEquals(before?.Document, now?.Document))
         {
             Message = _l["memorial.changed"];
+            return;
+        }
+
+        // Ninguém entrega capa em branco sem saber: avisa o que falta e leva aos dados do projeto.
+        if (AskFillCover is not null && MissingCover(doc.Project) is { Count: > 0 } missing
+            && await AskFillCover(_l.Format("memorial.cover.missing", string.Join(", ", missing))))
+        {
+            OpenProjectData?.Invoke();
+            Message = _l["memorial.cover.opened"];
             return;
         }
 

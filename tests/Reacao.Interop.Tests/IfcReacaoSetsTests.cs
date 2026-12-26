@@ -6,8 +6,8 @@ using Xunit;
 namespace Reacao.Interop.Tests;
 
 /// <summary>
-/// O que o IFC não tem campo próprio vai em conjuntos do Reação (Pset_ReacaoProfile, Pset_ReacaoMember,
-/// Pset_ReacaoPlate) e volta igual; e propriedades de seção calculadas pela forma, para arquivos de outros programas
+/// O que o IFC não tem campo próprio vai em conjuntos do Reação (Reacao_Profile, Reacao_Member,
+/// Reacao_Plate) e volta igual; e propriedades de seção calculadas pela forma, para arquivos de outros programas
 /// que gravam só o perfil paramétrico.
 /// </summary>
 public sealed class IfcReacaoSetsTests
@@ -29,7 +29,7 @@ public sealed class IfcReacaoSetsTests
         model.SetPlate(new Plate(1, [P(a), P(b), P(c), P(d)], 0.05, Concrete, 1) { System = system, StiffnessFactor = 0.5 });
 
         var export = IfcExporter.Export(model);
-        Assert.Contains(export.Warnings, w => w.Contains("Pset_ReacaoPlate", StringComparison.Ordinal));
+        Assert.Contains(export.Warnings, w => w.Contains("Reacao_Plate", StringComparison.Ordinal));
         var back = IfcImporter.Import(export.Text).Model;
 
         Assert.Equal(section.Profile, back.FindMember(1)!.Section.Profile);
@@ -38,10 +38,16 @@ public sealed class IfcReacaoSetsTests
         var plate = Assert.Single(back.Plates);
         Assert.Equal(system, plate.System);
         Assert.Equal(0.5, plate.StiffnessFactor);
+
+        // Arquivo gravado antes de 25/12/2026, com os conjuntos no nome antigo "Pset_Reacao...", volta igual.
+        var old = IfcImporter.Import(export.Text.Replace("'Reacao_", "'Pset_Reacao", StringComparison.Ordinal)).Model;
+        Assert.Equal(section.Profile, old.FindMember(1)!.Section.Profile);
+        Assert.Equal(MemberRole.Beam, old.FindMember(1)!.Design?.Role);
+        Assert.Equal(system, Assert.Single(old.Plates).System);
     }
 
     /// <summary>
-    /// Furos na alma (formato 47): o IFC analítico leva em Pset_ReacaoMember e volta igual; o físico corta a alma com
+    /// Furos na alma (formato 47): o IFC analítico leva em Reacao_Member e volta igual; o físico corta a alma com
     /// IfcOpeningElement (redondo e retangular de canto arredondado).
     /// </summary>
     [Fact]

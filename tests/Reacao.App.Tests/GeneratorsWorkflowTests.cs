@@ -202,6 +202,41 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         Assert.Empty(_s.Vm.Session.Document.Members);
     }
 
+    // Tela do gerador de torre (25/12): as mesmas barras do GeneratorEdits.Tower, com prévia, e um passo do desfazer.
+    [Fact]
+    public void Tower_is_generated_from_the_gallery_with_a_preview()
+    {
+        _s.Vm.Registry.Run("file.new");
+        _s.Vm.Registry.Run("model.generators");
+        var g = _s.Vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "tower");
+        Assert.True(g.IsTower);
+        Assert.True(g.HasBrace);
+
+        // Quadrada de 15 m em 6 painéis, face de 3 m na base e 1,5 m no topo, diagonais em K.
+        g.Bracing = g.Bracings.Single(b => (TowerBracing)b.Value == TowerBracing.K);
+        var lines = GeneratorEdits.TowerLines(new(0, 0, 0), 4, 3, 1.5, 15, 6, TowerBracing.K);
+        Assert.Equal(lines.Count, g.Lines.Count);
+        Assert.Equal(24, g.Lines.Count(l => l.IsColumn));
+        Assert.Equal(3, Assert.Single(g.Spans), 9);
+        Assert.Equal([15.0], g.Heights);
+        Assert.StartsWith($"{lines.Count} barras: 24 montantes, 48 horizontais e 48 diagonais", g.Summary, StringComparison.Ordinal);
+
+        g.TowerSidesText = "2";
+        Assert.False(g.CanGenerate);
+        Assert.Contains("3 a 12 lados", g.Summary);
+        g.TowerSidesText = "4";
+
+        Assert.True(g.CanGenerate);
+        Assert.True(g.Generate());
+        var d = _s.Vm.Session.Document;
+        Assert.Equal(lines.Count, d.Members.Count);
+        Assert.Equal(4, d.Supports.Count);
+        Assert.Contains(d.Members.Values, m => m.Section.Name == g.BraceSection!.Name);
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Empty(_s.Vm.Session.Document.Members);
+    }
+
     [Fact]
     public async Task Invalid_input_blocks_generate_and_says_why()
     {

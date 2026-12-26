@@ -95,7 +95,7 @@ public static class IfcImporter
         var warnings = new List<string>();
         var analysis = db.OfType<IfcStructuralAnalysisModel>().FirstOrDefault()
             ?? throw new InvalidDataException(Physical(db) is > 0 and var n
-                ? $"O IFC tem {n} elemento(s) físico(s) (vigas, pilares, lajes, paredes), mas não tem modelo analítico (IfcStructuralAnalysisModel). O Reação lê só o modelo analítico: exporte-o do programa de origem, ou use o IFC como referência."
+                ? $"O IFC tem {n} elemento(s) físico(s) (vigas, pilares, lajes, paredes), mas não tem modelo analítico (IfcStructuralAnalysisModel). O Reação lê só o modelo analítico: exporte-o do programa de origem, ou abra o IFC como máscara de fundo (painel Máscaras > Importar), para lançar a estrutura por cima."
                 : "O arquivo IFC não tem modelo analítico (IfcStructuralAnalysisModel).");
         if (db.OfType<IfcStructuralAnalysisModel>().Count() > 1)
         {
@@ -727,14 +727,14 @@ public static class IfcImporter
             LocalAxisX = axisX,
         };
         var own = s.IsDefinedBy.SelectMany(r => r.RelatingPropertyDefinition).OfType<IfcPropertySet>().Select(x => ((string?)x.Name, (IEnumerable<IfcProperty>)x.HasProperties.Values)).ToList();
-        if (own.Any(x => x.Item1 == IfcNames.PlateSet))
+        if (own.Any(x => IfcNames.Is(x.Item1, IfcNames.PlateSet)))
         {
             plate = plate with
             {
                 System = IfcNames.FromJson<SlabSystem>(Text(own, IfcNames.PlateSet, IfcNames.SlabSystem)),
                 Regions = IfcNames.FromJson<List<SlabRegion>>(Text(own, IfcNames.PlateSet, IfcNames.Regions)),
                 Tendons = IfcNames.FromJson<List<SlabTendon>>(Text(own, IfcNames.PlateSet, IfcNames.Tendons)),
-                StiffnessFactor = own.Where(x => x.Item1 == IfcNames.PlateSet).SelectMany(x => x.Item2).OfType<IfcPropertySingleValue>()
+                StiffnessFactor = own.Where(x => IfcNames.Is(x.Item1, IfcNames.PlateSet)).SelectMany(x => x.Item2).OfType<IfcPropertySingleValue>()
                     .FirstOrDefault(p => p.Name == IfcNames.Stiffness)?.NominalValue?.Value is double f && f is > 0 and <= 1 ? f : 1,
             };
         }
@@ -779,7 +779,7 @@ public static class IfcImporter
 
     /// <summary>Texto de uma propriedade do conjunto com o nome dado.</summary>
     private static string? Text(IEnumerable<(string? Set, IEnumerable<IfcProperty> Properties)> sets, string set, string name) =>
-        sets.Where(x => x.Set == set).SelectMany(x => x.Properties).OfType<IfcPropertySingleValue>()
+        sets.Where(x => IfcNames.Is(x.Set, set)).SelectMany(x => x.Properties).OfType<IfcPropertySingleValue>()
             .FirstOrDefault(p => p.Name == name)?.NominalValue?.Value as string;
 
     private static IEnumerable<(string?, IEnumerable<IfcProperty>)> Sets(IfcProfileDef p) => p.HasProperties.Select(x => ((string?)x.Name, (IEnumerable<IfcProperty>)x.Properties.Values));
@@ -895,7 +895,7 @@ public static class IfcImporter
     /// Fatores do arquivo para m, kN e kg, pelas unidades de comprimento, força e massa do projeto: SI com prefixo ou
     /// convertidas (polegada, libra-força...). As unidades derivadas (pressão, inércia...) saem dessas três.
     /// </summary>
-    private static IfcUnits Units(DatabaseIfc db, List<string> warnings)
+    internal static IfcUnits Units(DatabaseIfc db, List<string> warnings)
     {
         var units = db.Project?.UnitsInContext?.Units.OfType<IfcNamedUnit>().ToList() ?? new List<IfcNamedUnit>();
         double Scale(IfcUnitEnum type, string name)

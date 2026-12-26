@@ -80,9 +80,9 @@ public class TubeTrussTests
         Assert.Equal(0.0293, gap, 4);
         var gamma = b0 / (2 * t0);
         var k710 = 8.9 * 250e3 * t0 * t0 * Math.Sqrt(gamma) / s45 * (4 * b1 / (4 * b0)) / 1.10;
-        // β = 0,5 com b₀/t₀ = 21: a face fica limitada pela média com o nó T/Y da tabela 7.11 (calibração do Reação pela ponte OpenSees).
+        // β = 0,5 com b₀/t₀ = 21: a face fica limitada por (N_7.10 + 2·N_7.11)/3, com o nó T/Y da tabela 7.11 (calibração do Reação pela ponte OpenSees).
         var t711 = 250e3 * t0 * t0 / ((1 - 0.5) * s45) * (2 * (b1 / b0) / s45 + 4 * Math.Sqrt(0.5)) / 1.10;
-        var face = Math.Min(k710, (k710 + t711) / 2);
+        var face = Math.Min(k710, (k710 + 2 * t711) / 3);
         Assert.True(face < k710);
         var beff = Math.Min(b1, 10 / (b0 / t0) * t0 / t1 * b1);
         var brace = 250e3 * t1 * (2 * b1 - 4 * t1 + b1 + beff) / 1.10;
@@ -162,10 +162,10 @@ public class TubeTrussTests
         Assert.True(range.Verdict!.Ok, range.Comment);
         Assert.Equal(0.013 / b0, range.Symbols!.Single(x => x.Name == "e/h₀").Value, 9);
         var k713 = 8.9 * 250e3 * t0 * t0 * Math.Sqrt(b0 / (2 * t0)) * (6 * b / (6 * b0)) / 1.10;
-        // β = 0,42 com b₀/t₀ = 25: limitada pela média com o nó T/Y da tabela 7.11 da vertical (calibração do Reação).
+        // β = 0,42 com b₀/t₀ = 25: limitada por (N_7.10 + 2·N_7.11)/3, com o nó T/Y da tabela 7.11 da vertical (calibração do Reação).
         var beta = b / b0;
         var t711 = 250e3 * t0 * t0 / (1 - beta) * (2 * b / b0 + 4 * Math.Sqrt(1 - beta)) / 1.10;
-        var face = Math.Min(k713, (k713 + t711) / 2);
+        var face = Math.Min(k713, (k713 + 2 * t711) / 3);
         var vertical = all.Single(x => x.Title == "Plastificação da face do banzo, soma das diagonais (barra 2)");
         Assert.Equal(face, vertical.Value, 6);
         Assert.Equal((20 + 40 * Math.Sin(a)) / face, vertical.Verdict!.Utilization, 9);
@@ -339,7 +339,7 @@ public class TubeTrussTests
     /// <summary>
     /// Nó K em tubo quadrado que reprova na face do banzo (100 × 100 × 3,0, diagonais 50 × 50 × 3,0, 50 kN): a cartela não
     /// passa (o momento das diagonais na face fina do banzo, tabela 7.12) e a saída é o banzo 100 × 100 × 4,25 do mesmo
-    /// catálogo (β = 0,5: face limitada pela média das tabelas 7.10 e 7.11). O aproveitamento do nó que a troca pelo mais leve lê (<see cref="TubeJoints.Check"/>) é o mesmo da
+    /// catálogo (β = 0,5: face limitada por (N_7.10 + 2·N_7.11)/3). O aproveitamento do nó que a troca pelo mais leve lê (<see cref="TubeJoints.Check"/>) é o mesmo da
     /// verificação das ligações.
     /// </summary>
     [Fact]
