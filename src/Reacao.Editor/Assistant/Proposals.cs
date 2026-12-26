@@ -1061,6 +1061,12 @@ public sealed class Proposal
     /// <summary>Diferença de cada operação (mesma ordem), como estava quando a proposta chegou.</summary>
     public IReadOnlyList<IReadOnlyList<ProposalChange>> Changes { get; }
 
+    /// <summary>
+    /// Rótulos de cada operação (mesma ordem), como pavimento e tipo, para a tela marcar de uma vez tudo o que tem o mesmo
+    /// rótulo; vazio quando quem propôs não rotulou (a tela agrupa pelo tipo da operação).
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<string>> Tags { get; private init; } = [];
+
     /// <summary>O modelo como ficaria com todas as operações, sobre o documento de quando a proposta chegou. Não entra no histórico.</summary>
     public ModelDocument Preview { get; private init; } = null!;
 
@@ -1073,12 +1079,15 @@ public sealed class Proposal
     public IReadOnlyList<int> Applied { get; internal set; } = [];
 
     /// <summary>Valida as operações contra o documento e monta a proposta. Inválida lança <see cref="ProposalException"/>.</summary>
-    public static Proposal Create(ModelDocument document, string client, string justification, IReadOnlyList<ProposalOperation> operations)
+    public static Proposal Create(ModelDocument document, string client, string justification, IReadOnlyList<ProposalOperation> operations,
+        IReadOnlyList<IReadOnlyList<string>>? tags = null)
     {
         if (operations is null || operations.Count == 0)
             throw new ProposalException("A proposta não tem operações.");
         if (operations.Any(o => o is null))
             throw new ProposalException("Operação vazia na proposta.");
+        if (tags is not null && tags.Count != operations.Count)
+            throw new ArgumentException("Um rótulo por operação.", nameof(tags));
 
         // Valida em sequência, como será aplicada: uma operação pode usar o nó criado pela anterior.
         var changes = new List<IReadOnlyList<ProposalChange>>();
@@ -1103,7 +1112,7 @@ public sealed class Proposal
         }
 
         return new Proposal(Guid.NewGuid().ToString("N")[..12], string.IsNullOrWhiteSpace(client) ? "assistente" : client.Trim(),
-            justification?.Trim() ?? "", operations, changes) { Preview = d, Base = document };
+            justification?.Trim() ?? "", operations, changes) { Preview = d, Base = document, Tags = tags ?? [] };
     }
 
     /// <summary>
