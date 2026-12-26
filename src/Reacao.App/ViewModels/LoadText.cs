@@ -29,7 +29,13 @@ public static class LoadText
             MemberElongation e => l.Format("loadText.elongation", e.Member.Id, N(e.Value * 1000)),
             ShellPressure sp => l.Format("loadText.shellPressure", sp.Shell.Id, N(sp.Value), sp.Direction == ShellLoadDirection.LocalZ ? "z" : "Z"),
             PanelLoad pl => l.Format("loadText.panel", pl.Panel, N(pl.Value)),
-            _ => load.GetType().Name,
+            PlatePressure pp => l.Format("loadText.platePressure", pp.Plate, N(pp.Value), pp.Direction == ShellLoadDirection.LocalZ ? "z" : "Z"),
+            ShellTemperature st => l.Format("loadText.shellTemperature", st.Shell.Id, N(st.Uniform), N(st.Gradient)),
+            ShellPointLoad sp => l.Format("loadText.shellPoint", sp.Shell.Id, Components(("Fx", sp.Force.X), ("Fy", sp.Force.Y), ("Fz", sp.Force.Z))),
+            ShellEdgeLoad se => l.Format("loadText.shellEdge", se.Shell.Id, se.Edge + 1, Components(("qx", se.Force.X), ("qy", se.Force.Y), ("qz", se.Force.Z))),
+            SolidFaceLoad sf => l.Format("loadText.solidFace", sf.Solid.Id, sf.Face + 1, Components(("tx", sf.Traction.X), ("ty", sf.Traction.Y), ("tz", sf.Traction.Z))),
+            // Carga nova sem texto próprio: nunca o nome da classe na tela.
+            _ => l["loadText.other"],
         };
     }
 }

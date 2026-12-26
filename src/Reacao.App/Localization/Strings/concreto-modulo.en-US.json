@@ -32,7 +32,7 @@
   "concreteModule.forces.column": "Nd = {0} kN, Md,tot,y = {1} kN·m, Md,tot,z = {2} kN·m ({3}); utilization {4} %",
   "concreteModule.column.bars": "Adopted bars: {0} (required As {1} cm²); ties {2}.",
   "concreteModule.fails": "Some check fails: increase the reinforcement or the stirrups.",
-  "concreteModule.error.noResults": "Run the analysis to see the forces and the detailing.",
+  "concreteModule.error.noResults": "Calculate the model (Analysis › Run, F5) to see the forces and the detailing.",
   "concreteModule.error.beam": "This beam cannot be detailed: rectangular, T or L section in C20 to C90 concrete with forces in the ultimate combinations.",
   "concreteModule.error.column": "This column has no combined bending and compression check.",
   "concreteModule.error.bars.edit": "Type the count (2 or more) and φ in mm for each position, and the stirrup φ in mm and spacing in cm.",

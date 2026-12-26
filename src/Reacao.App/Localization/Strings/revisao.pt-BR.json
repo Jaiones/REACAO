@@ -9,6 +9,7 @@
   "review.members": "Barras {0}",
   "review.col.group": "Grupo",
   "review.col.item": "O que conferir",
+  "review.group.findings": "Revisor",
   "review.group.lost": "Carga sem destino",
   "review.group.loose": "Nó solto ou parte sem apoio",
   "review.group.wind": "Pano sem vento",
@@ -51,9 +52,10 @@
   "steps.analysis.outdated": "O modelo mudou depois do cálculo: calcule de novo (F5).",
   "steps.analysis.todo": "Ainda não calculado (F5).",
   "steps.checks": "Verificação",
-  "steps.checks.done": "Verificação aberta com o resultado de agora.",
+  "steps.checks.done": "Todas as {0} barras verificadas atendem, sem pendência.",
   "steps.checks.todo": "Abra a verificação das barras (aço, concreto ou madeira).",
   "steps.checks.needsAnalysis": "Depende do cálculo.",
   "steps.memorial": "Memorial",
-  "steps.memorial.todo": "O último passo: gera o documento com o modelo, as cargas, as combinações e as verificações."
+  "steps.memorial.todo": "O último passo: gera o documento com o modelo, as cargas, as combinações e as verificações.",
+  "steps.checks.open": "{0} atendem, {1} não atendem, {2} com pendência e {3} não verificadas: abra para ver e trocar perfis."
 }

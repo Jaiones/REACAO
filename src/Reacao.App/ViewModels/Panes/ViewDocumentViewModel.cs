@@ -136,7 +136,7 @@ public sealed partial class ViewDocumentViewModel : Document
         CanFloat = true;
         Camera.SetOrientation(DefaultOrientation(kind));
         Refresh();
-        _l.LanguageChanged += (_, _) => Refresh();
+        _l.OnLanguageChange(this, () => Refresh());
     }
 
     public ViewKind Kind { get; }
@@ -640,14 +640,14 @@ public sealed partial class ViewDocumentViewModel : Document
             if (Hover is not null)
                 Hover = null; // limpa o texto da pré-seleção; o da sonda vem logo abaixo
             HoverText = res.ProbeDeformed(dh.MemberId, x) ?? "";
-            Invalidate();
+            Redraw();
             return;
         }
 
         if (DeformedProbe is not null)
         {
             DeformedProbe = null;
-            Invalidate();
+            Redraw();
         }
 
         var plane = WorkPlane;
@@ -786,7 +786,7 @@ public sealed partial class ViewDocumentViewModel : Document
         // pinta a seleção por cima do quadro, e refazê-lo levava centenas de ms num modelo de milhares de barras.
         if (e.PropertyName == nameof(InteractionState.Selection))
         {
-            if (Results?.Overlay is not null)
+            if (Results?.Overlay is { Diagrams.Count: > 0 })
                 Invalidate();
             else
                 Redraw();

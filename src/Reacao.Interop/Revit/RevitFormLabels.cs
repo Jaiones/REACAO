@@ -1,0 +1,82 @@
+namespace Reacao.Interop.Revit;
+
+/// <summary>Etiqueta da planta de forma, com o tamanho e os lugares do meio dela, em milímetros de papel; o custo maior é o do lugar pior.</summary>
+public sealed record RevitFormLabel(double Width, double Height, IReadOnlyList<(double X, double Y, double Cost)> Spots);
+
+/// <summary>
+/// Lugar das etiquetas da planta de forma: sempre encostadas na peça, a da viga ao longo dela, a do pilar num canto e a da laje dentro
+/// dela, no lugar que não cobre outra etiqueta, peça ou linha.
+/// </summary>
+public static class RevitFormLabels
+{
+    private const double Beside = 1, Clear = 0.5;
+
+    /// <summary>Etiqueta da viga de um ponto a outro do eixo: em cima ou à esquerda, no meio; se ali não dá, corre a viga ou troca de lado.</summary>
+    public static RevitFormLabel OfBeam(double width, double height, (double X, double Y) from, (double X, double Y) to, double thickness)
+    {
+        var (dx, dy, x, y) = (to.X - from.X, to.Y - from.Y, (from.X + to.X) / 2, (from.Y + to.Y) / 2);
+        var length = Math.Max(Math.Sqrt(dx * dx + dy * dy), 1e-6);
+        (dx, dy) = (dx / length, dy / length);
+        var (nx, ny) = (-dy, dx);
+        if (Math.Abs(dy) > Math.Abs(dx) ? nx > 0 : ny < 0)
+            (nx, ny) = (-nx, -ny);
+        var away = thickness / 2 + Beside + (width * Math.Abs(nx) + height * Math.Abs(ny)) / 2;
+        var steps = (int)(Math.Max(0, length - width * Math.Abs(dx) - height * Math.Abs(dy)) / 2 / 3);
+        return new(width, height, [.. from step in Enumerable.Range(-steps, 2 * steps + 1) from side in new[] { 1, -1 }
+            select (x + dx * step * 3 + nx * away * side, y + dy * step * 3 + ny * away * side, Math.Abs(step) * 0.3 + (side < 0 ? 5 : 0))]);
+    }
+
+    /// <summary>Etiqueta do pilar num dos quatro cantos, de preferência o de cima à direita.</summary>
+    public static RevitFormLabel OfColumn(double width, double height, RevitSheetArea column) =>
+        new(width, height, [.. from extra in new[] { 0.0, 2, 4 } from corner in new[] { (X: 1, Y: 1), (X: 1, Y: -1), (X: -1, Y: 1), (X: -1, Y: -1) }
+            select (column.X + column.Width / 2 + corner.X * ((column.Width + width) / 2 + Beside + extra), column.Y + column.Height / 2 + corner.Y * ((column.Height + height) / 2 + Beside + extra),
+                extra * 10 + (corner.X < 0 ? 2 : 0) + (corner.Y < 0 ? 1 : 0))]);
+
+    /// <summary>Etiqueta da laje dentro dela, o mais perto do meio que der.</summary>
+    public static RevitFormLabel OfSlab(double width, double height, RevitSheetArea slab) =>
+        new(width, height, [.. from i in Enumerable.Range(-6, 13) from j in Enumerable.Range(-6, 13)
+            select (slab.X + slab.Width * (0.5 + i / 16.0), slab.Y + slab.Height * (0.5 + j / 16.0), (Math.Abs(i) + Math.Abs(j)) * 0.5)]);
+
+    /// <summary>Faixa de um ponto a outro como retângulos: um só se é reta com o papel, vários na inclinada, que não ocupa o retângulo em volta dela.</summary>
+    public static IEnumerable<RevitSheetArea> Strip((double X, double Y) from, (double X, double Y) to, double thickness)
+    {
+        var (dx, dy) = (to.X - from.X, to.Y - from.Y);
+        var length = Math.Max(Math.Sqrt(dx * dx + dy * dy), 1e-6);
+        var pieces = Math.Min(Math.Abs(dx), Math.Abs(dy)) < 0.5 ? 1 : (int)Math.Ceiling(length / 3);
+        var (padX, padY) = (thickness / 2 * Math.Abs(dy) / length, thickness / 2 * Math.Abs(dx) / length);
+        for (var i = 0; i < pieces; i++)
+        {
+            var (x0, x1) = (from.X + dx * i / pieces, from.X + dx * (i + 1) / pieces);
+            var (y0, y1) = (from.Y + dy * i / pieces, from.Y + dy * (i + 1) / pieces);
+            yield return new(Math.Min(x0, x1) - padX, Math.Min(y0, y1) - padY, Math.Abs(x1 - x0) + 2 * padX, Math.Abs(y1 - y0) + 2 * padY);
+        }
+    }
+
+    /// <summary>Meio de cada etiqueta.</summary>
+    /// <param name="pieces">Vigas, pilares e aberturas.</param>
+    /// <param name="lines">Eixos e linhas de cota: cortar uma é melhor que cobrir uma peça.</param>
+    public static IReadOnlyList<(double X, double Y)> Place(IReadOnlyList<RevitFormLabel> labels, IReadOnlyList<RevitSheetArea> pieces, IReadOnlyList<RevitSheetArea> lines)
+    {
+        ArgumentNullException.ThrowIfNull(labels);
+        static RevitSheetArea At(RevitFormLabel label, (double X, double Y, double Cost) spot) => new(spot.X - label.Width / 2, spot.Y - label.Height / 2, label.Width, label.Height);
+        // O que não anda conta uma vez só por lugar.
+        var costs = labels.Select(l => l.Spots.Select(s => At(l, s) is var box
+            ? s.Cost + 300 * pieces.Count(p => RevitSheetLayout.Touches(box, p, Clear)) + 100 * lines.Count(p => RevitSheetLayout.Touches(box, p, 0)) : 0).ToList()).ToList();
+        var chosen = costs.ConvertAll(c => c.IndexOf(c.Min()));
+        for (var (round, changed) = (0, true); changed && round < 8; round++)
+        {
+            changed = false;
+            for (var i = 0; i < labels.Count; i++)
+            {
+                var others = labels.Select((l, k) => At(l, l.Spots[chosen[k]])).Where((_, k) => k != i).ToList();
+                double Cost(int spot) => costs[i][spot] + 1000 * others.Count(o => RevitSheetLayout.Touches(At(labels[i], labels[i].Spots[spot]), o, Clear));
+                var best = Enumerable.Range(0, costs[i].Count).MinBy(Cost);
+                if (Cost(best) >= Cost(chosen[i]))
+                    continue;
+                (chosen[i], changed) = (best, true);
+            }
+        }
+
+        return [.. labels.Select((l, i) => (l.Spots[chosen[i]].X, l.Spots[chosen[i]].Y))];
+    }
+}

@@ -29,7 +29,7 @@ public sealed partial class ModelReviewViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["review.title"];
-        l.LanguageChanged += (_, _) => Title = _l["review.title"];
+        l.OnLanguageChange(this, () => Title = _l["review.title"]);
     }
 
     public ObservableCollection<ReviewRow> Rows { get; } = [];
@@ -61,6 +61,7 @@ public sealed partial class ModelReviewViewModel : Document
                     Rows.Add(new ReviewRow(_l["review.group." + group], item));
             }
 
+            Add("findings", report.Achados.Select(f => f.Elementos.Count == 0 ? $"{f.Achado} {f.Tela}." : $"{f.Achado} ({string.Join(", ", f.Elementos)}) {f.Tela}."));
             Add("lost", report.CargasSemDestino.Select(m => m.Texto));
             Add("loose", report.NosSoltos.Select(m => m.Texto));
             Add("wind", report.PanosSemVento);

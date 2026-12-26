@@ -56,7 +56,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             MemberCheckResult result;
             try
             {
-                result = CheckMember(member, model.EffectiveDesign(member), model.EffectiveDesignOptions(member), slack ? new TensionOnlyForces(forces) : forces, ultimate, piece, net);
+                var crossed = piece is null ? CrossedLength(model, member, forces, ultimate) : null;
+                result = CheckMember(member, model.EffectiveDesign(member), model.EffectiveDesignOptions(member), slack ? new TensionOnlyForces(forces) : forces, ultimate, piece, net, crossed?.Length);
+                if (crossed is { } x && result.Checks.Count > 0)
+                    result = result with { Notes = result.Notes.Append(x.Note).ToList() };
             }
             catch (NotSupportedException e)
             {
@@ -474,10 +477,50 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     private static MemberCheckResult Refuse(Member m, SteelDesignCode? code, string id, string message, CriteriaIssueKind kind = CriteriaIssueKind.Error) =>
         new(m.Id, code, Array.Empty<MemberCheck>(), new[] { new CriteriaIssue(kind, id, message) });
 
-    private static MemberCheckResult CheckMember(Member m, MemberDesign design, IReadOnlyDictionary<string, string> options, IDesignForces forces, IReadOnlyList<string> combinations, DesignPiece? piece, INetSections? net)
+    /// <summary>
+    /// Trecho de diagonal de X ligada no cruzamento: no nó do meio só as quatro metades das duas diagonais, alinhadas duas a
+    /// duas, todas com papel de contraventamento. Na combinação de maior compressão do trecho, com a outra diagonal
+    /// tracionada o cruzamento trava o trecho nos dois planos e vale o comprimento até ele (o da barra); com a outra também
+    /// comprimida ou sem força, o cruzamento não trava fora do plano e vale a diagonal inteira, nos dois eixos, a favor da
+    /// segurança (mesma regra das barras cruzadas da EN 1993-3-1, anexo G, que a NBR 8800 não trata). Nulo fora do X.
+    /// </summary>
+    internal static (double Length, CriteriaIssue Note)? CrossedLength(StructuralModel model, Member m, IDesignForces forces, IReadOnlyList<string> combinations)
     {
-        // Peça (ADR 00197): K·L, L_b padrão e vão da flecha pela peça inteira.
-        var length = piece?.Length ?? m.Length;
+        if (model.EffectiveDesign(m).Role != MemberRole.Brace)
+            return null;
+        var supported = model.Supports.Select(x => x.Node.Id).ToHashSet();
+        foreach (var node in new[] { m.Start, m.End })
+        {
+            if (supported.Contains(node.Id))
+                continue;
+            var here = model.Members.Where(x => x.Start.Id == node.Id || x.End.Id == node.Id).ToList();
+            if (here.Count != 4 || here.Any(x => model.EffectiveDesign(x).Role != MemberRole.Brace))
+                continue;
+            Vector3 Away(Member x) => (x.Start.Id == node.Id ? x.EndPoint - x.StartPoint : x.StartPoint - x.EndPoint).Normalized();
+            var partner = here.Where(x => x.Id != m.Id).FirstOrDefault(x => Vector3.Dot(Away(x), Away(m)) < -0.99);
+            var others = here.Where(x => x.Id != m.Id && x.Id != partner?.Id).ToList();
+            if (partner is null || others.Count != 2 || Vector3.Dot(Away(others[0]), Away(others[1])) >= -0.99)
+                continue;
+            if (combinations.Count == 0)
+                return null;
+            var worst = combinations.Select(c => (C: c, N: forces.Stations(m.Id, c).Select(f => f.N).DefaultIfEmpty(0).Min())).MinBy(t => t.N);
+            if (worst.N >= 0)
+                return null;
+            // A outra diagonal na mesma combinação: o menor N médio das duas metades.
+            var other = others.Min(x => forces.Stations(x.Id, worst.C).Select(f => f.N).DefaultIfEmpty(0).Average());
+            var ids = $"{others[0].Id} e {others[1].Id}";
+            return other > 0
+                ? (m.Length, new CriteriaIssue(CriteriaIssueKind.Note, "X_CRUZAMENTO", $"Diagonal de X ligada no cruzamento: na combinação {worst.C} a outra diagonal (barras {ids}) está tracionada e trava o cruzamento; flambagem com o comprimento até ele ({m.Length:0.###} m)."))
+                : (m.Length + partner.Length, new CriteriaIssue(CriteriaIssueKind.Note, "X_CRUZAMENTO", $"Diagonal de X ligada no cruzamento: na combinação {worst.C} a outra diagonal (barras {ids}) não está tracionada e o cruzamento não trava fora do plano; flambagem com a diagonal inteira ({m.Length + partner.Length:0.###} m, barras {m.Id} e {partner.Id})."));
+        }
+
+        return null;
+    }
+
+    private static MemberCheckResult CheckMember(Member m, MemberDesign design, IReadOnlyDictionary<string, string> options, IDesignForces forces, IReadOnlyList<string> combinations, DesignPiece? piece, INetSections? net, double? crossedLength = null)
+    {
+        // Peça (ADR 00197): K·L, L_b padrão e vão da flecha pela peça inteira; trecho de X, pelo cruzamento (CrossedLength).
+        var length = crossedLength ?? piece?.Length ?? m.Length;
         if (design.ExcludeFromDesign)
             return Refuse(m, null, "FORA_DO_DIMENSIONAMENTO", "Barra fora do dimensionamento.", CriteriaIssueKind.Note);
         // Sem tipo (arquivos antigos e o exemplo do galpão gravam só o nome): o aço do catálogo pelo nome vale como aço,
@@ -1914,6 +1957,20 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
         if (bending)
             AngleBending(m, profile, a, steel, design, length, all, nt, nc, Add, notes);
+
+        // Cortante: cada componente na aba paralela a ele (A em pé no z local; deitada, no y), achado do sorteio de 26/12.
+        var lyingAngle = m.Section.AxisOnLocalY == SectionAxis.Y;
+        foreach (var (id, leg, pick) in new (string, double, Func<SectionForces, double>)[]
+            {
+                ("nbr8800.cortante.z", lyingAngle ? a.B : a.A, f => f.Vz),
+                ("nbr8800.cortante.y", lyingAngle ? a.A : a.B, f => f.Vy),
+            })
+        {
+            var v = all.MaxBy(t => Math.Abs(pick(t.F)));
+            if (Math.Abs(pick(v.F)) > 1e-9)
+                Add(id, "Força cortante na aba", v, Nbr8800Shear.AngleLeg(leg, a.T, steel, Math.Abs(pick(v.F))).Trail);
+        }
+
         return new MemberCheckResult(m.Id, SteelDesignCode.Nbr8800, checks, notes);
     }
 

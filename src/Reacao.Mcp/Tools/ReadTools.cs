@@ -118,8 +118,15 @@ public sealed class ReadTools
             return new ResultsReport(source, engine.Name, engine.Version, states, Messages(result));
         }
 
+        var names = result.States.Select(DisplayName).ToList();
         var selected = result.States.FirstOrDefault(s => string.Equals(DisplayName(s), state, StringComparison.OrdinalIgnoreCase))
-            ?? throw new McpException($"Não há estado de resultado chamado \"{state}\" neste modelo.");
+            // "envoltoria", "elu1": só acento, maiúscula e espaço; "ELU 9" não vira "ELU 1"
+            ?? result.States.FirstOrDefault(s => ProposalNames.Plain(DisplayName(s)) == ProposalNames.Plain(state))
+            ?? throw new McpException(ProposalNames.Plain(state) == "envoltoria"
+                ? $"Este modelo não tem envoltória: ela só existe com duas ou mais combinações que calcularam. Os estados que há: {string.Join(", ", names)}."
+                : names.Count == 0
+                    ? $"O modelo não calculou, então não há \"{state}\" nem outro estado: {string.Join(" ", Messages(result).Where(m => m.Severidade == "Error").Select(m => m.Texto).DefaultIfEmpty("veja as mensagens do cálculo"))}"
+                    : $"Não há estado de resultado chamado \"{state}\" neste modelo. Os que há: {string.Join(", ", names)}.");
         if (model is null)
             throw new McpException($"O estado \"{DisplayName(selected)}\" não tem resultado: confira as mensagens da verificação.");
 

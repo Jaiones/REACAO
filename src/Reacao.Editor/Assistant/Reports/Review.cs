@@ -60,9 +60,10 @@ public static partial class AssistantReports
             LigacoesNaoVerificadas = connections,
             FundacoesNaoVerificadas = foundations,
         };
-        var clean = lost.Count == 0 && loose.Count == 0 && wind.Count == 0 && others.Count == 0 && omitted.Fora.Count == 0
+        var findings = Findings(document, model);
+        var clean = findings.Count == 0 && lost.Count == 0 && loose.Count == 0 && wind.Count == 0 && others.Count == 0 && omitted.Fora.Count == 0
             && notChecked.Count == 0 && pending.Count == 0 && checksNotice is null && connections.Count == 0 && foundations.Count == 0;
-        return new ReviewReport(source, clean, lost, loose, wind, omitted, others);
+        return new ReviewReport(source, clean, lost, loose, wind, omitted, others) { Achados = findings };
     }
 
     // As cargas que o modelo de análise deixa de fora chegam como nota MODELO_DE_ANALISE (AnalysisModel.Notes não tem
@@ -78,7 +79,11 @@ public static partial class AssistantReports
 /// fora e as demais mensagens de erro ou aviso do cálculo.
 /// </summary>
 public sealed record ReviewReport(string Arquivo, bool Limpo, IReadOnlyList<MessageInfo> CargasSemDestino, IReadOnlyList<MessageInfo> NosSoltos,
-    IReadOnlyList<string> PanosSemVento, ReviewChecks VerificacoesOmitidas, IReadOnlyList<MessageInfo> OutrasMensagens);
+    IReadOnlyList<string> PanosSemVento, ReviewChecks VerificacoesOmitidas, IReadOnlyList<MessageInfo> OutrasMensagens)
+{
+    /// <summary>O que um revisor apontaria (<see cref="AssistantReports.Findings"/>), cada item com a tela onde se confere.</summary>
+    public IReadOnlyList<ReviewFinding> Achados { get; init; } = [];
+}
 
 /// <summary>
 /// O que não foi verificado: partes do modelo fora das verificações de barra, barras não verificadas, barras que

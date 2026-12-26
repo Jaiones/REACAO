@@ -54,6 +54,14 @@ public sealed record FoundationOp(string Elemento, PilarFundacao[] Pilares, doub
         // NBR 6118:2023 (8.2.1): classes C20 a C90. Fora disso o mais comum é o valor ter vindo em kPa ou kgf/cm².
         if (Fck is < 20 or > 90)
             throw new ProposalException($"fck {F(Fck)} MPa fora das classes da NBR 6118 (C20 a C90): confira a unidade (MPa).");
+        Small("Lado da fundação", Math.Max(A, B), 20, "cm");
+        Small("Altura da fundação", Altura, 5, "cm");
+        foreach (var p in Pilares ?? [])
+            Small("Lado do pilar", Math.Max(p.Ap, p.Bp), 5, "cm");
+        // Nenhum solo de fundação direta fica abaixo de 20 kPa; 2 a 5 é o número de kgf/cm² (2 kgf/cm² ≈ 196 kPa).
+        if (Solo is > 0 and < 20)
+            throw new ProposalException($"Solo {F(Solo.Value)} kPa é baixo demais para fundação direta: se veio em kgf/cm², {F(Solo.Value)} kgf/cm² = {F(Solo.Value * 98.0665)} kPa. " +
+                "Escreva em kPa e mostre a conversão na justificativa.");
         foreach (var n in (Pilares ?? []).Select(p => p.No).Concat(NoAlavanca is { } l ? [l] : []))
         {
             if (!d.Supports.ContainsKey(n))
@@ -121,6 +129,15 @@ public sealed record ReinforcementOp(int Barra, BarrasArmadura? Inferior = null,
             throw new ProposalException($"A barra {Barra} não existe.");
         if (m.Material.Kind is not (MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete))
             throw new ProposalException($"A barra {Barra} não é de concreto.");
+        // Bitolas comerciais vão até 40 mm (NBR 7480); estribo além de 1 m não existe.
+        foreach (var b in new[] { Inferior, Superior, Longitudinal }.OfType<BarrasArmadura>())
+            Small("Diâmetro", b.Diametro, 0.05, "mm");
+        if (Estribos is { } e)
+        {
+            Small("Diâmetro do estribo", e.Diametro, 0.05, "mm");
+            Small("Espaçamento dos estribos", e.Espacamento, 1, "cm");
+        }
+
         static BarSet? Bars(BarrasArmadura? b) => b is null ? null : new BarSet(b.Quantidade, b.Diametro);
         var r = new MemberReinforcement(Barra)
         {
@@ -165,6 +182,12 @@ public sealed record SlabReinforcementOp(int Laje, MalhaLaje? InferiorX = null, 
             throw new ProposalException($"A laje {Laje} não existe.");
         if (p.Kind != PlateKind.Slab || p.Material.Kind is not (MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete))
             throw new ProposalException($"A placa {Laje} não é laje de concreto.");
+        foreach (var m in new[] { InferiorX, InferiorY, SuperiorX, SuperiorY }.OfType<MalhaLaje>())
+        {
+            Small("Diâmetro", m.Diametro, 0.05, "mm");
+            Small("Espaçamento", m.Espacamento, 1, "cm");
+        }
+
         static SlabBars? Bars(MalhaLaje? m) => m is null ? null : new SlabBars(m.Diametro, m.Espacamento);
         var r = new SlabReinforcement(Laje) { BottomX = Bars(InferiorX), BottomY = Bars(InferiorY), TopX = Bars(SuperiorX), TopY = Bars(SuperiorY) };
         if (r.Validate() is { Count: > 0 } errors)

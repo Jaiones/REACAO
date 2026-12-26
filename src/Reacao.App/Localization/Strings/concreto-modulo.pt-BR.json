@@ -32,7 +32,7 @@
   "concreteModule.forces.column": "Nd = {0} kN, Md,tot,y = {1} kN·m, Md,tot,z = {2} kN·m ({3}); aproveitamento {4} %",
   "concreteModule.column.bars": "Armadura adotada: {0} (As necessária {1} cm²); estribos {2}.",
   "concreteModule.fails": "Alguma verificação não atende: aumente a armadura ou o estribo.",
-  "concreteModule.error.noResults": "Rode a análise para ver os esforços e o detalhamento.",
+  "concreteModule.error.noResults": "Calcule o modelo (Análise › Calcular, F5) para ver os esforços e o detalhamento.",
   "concreteModule.error.beam": "Esta viga não pode ser detalhada: seção retangular, T ou L de concreto C20 a C90 e esforços nas combinações últimas.",
   "concreteModule.error.column": "Este pilar não tem verificação de flexo-compressão.",
   "concreteModule.error.bars.edit": "Digite a quantidade (2 ou mais) e o φ em mm de cada posição, e o estribo com φ em mm e espaçamento em cm.",
