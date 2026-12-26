@@ -57,6 +57,73 @@ public sealed partial class LibraryRow(double diameter, bool beam, bool column, 
     [ObservableProperty] private bool _slab = slab;
 }
 
+/// <summary>Linha de um pavimento: f_ck em MPa e cobrimento em mm. Em branco não muda; a dica mostra o que vale.</summary>
+public sealed partial class LevelRow : ObservableObject
+{
+    private readonly (string, string, string, string, string) _loaded;
+
+    public LevelRow(ConcreteLevel level, ModelDocument d, Localizer l)
+    {
+        Level = level;
+        string Text(double? v, double factor = 1) => v is { } x ? (x * factor).ToString("0.##", l.Culture) : "";
+        string Hint(bool mixed) => l[mixed ? "concreteModule.levels.mixed" : "concreteModule.levels.criterion"];
+        var (beams, columns) = (level.Beams.Select(id => d.Members[id].Material), level.Columns.Select(id => d.Members[id].Material));
+        (BeamFck, ColumnFck, SlabFck) = (Text(ConcreteLevelEdits.Fck(beams)), Text(ConcreteLevelEdits.Fck(columns)), Text(ConcreteLevelEdits.Fck(level.Slabs.Select(id => d.Plates[id].Material))));
+        (BeamCover, ColumnCover) = (Text(ConcreteLevelEdits.OwnCover(d, level.Beams), 1000), Text(ConcreteLevelEdits.OwnCover(d, level.Columns), 1000));
+        MixedHint = Hint(true);
+        (BeamCoverHint, ColumnCoverHint) = (Hint(ConcreteLevelEdits.MixedCover(d, level.Beams)), Hint(ConcreteLevelEdits.MixedCover(d, level.Columns)));
+        _loaded = Values;
+    }
+
+    public ConcreteLevel Level { get; }
+
+    public string Name => Level.Name;
+
+    public bool HasBeams => Level.Beams.Count > 0;
+
+    public bool HasColumns => Level.Columns.Count > 0;
+
+    public bool HasSlabs => Level.Slabs.Count > 0;
+
+    public string MixedHint { get; }
+
+    public string BeamCoverHint { get; }
+
+    public string ColumnCoverHint { get; }
+
+    [ObservableProperty] private string _beamFck = "";
+    [ObservableProperty] private string _columnFck = "";
+    [ObservableProperty] private string _slabFck = "";
+    [ObservableProperty] private string _beamCover = "";
+    [ObservableProperty] private string _columnCover = "";
+
+    private (string, string, string, string, string) Values => (BeamFck, ColumnFck, SlabFck, BeamCover, ColumnCover);
+
+    /// <summary>O que o usuário mudou na linha; nulo sem mudança. Valor fora da faixa gera <see cref="FormatException"/>.</summary>
+    public ConcreteLevelChange? Change(string error)
+    {
+        if (Values == _loaded)
+            return null;
+        double? Number(string text, string before, double min, double max, double? empty)
+        {
+            if (text == before)
+                return null;
+            if (string.IsNullOrWhiteSpace(text))
+                return empty;
+            return double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v >= min && v <= max
+                ? v : throw new FormatException(string.Format(CultureInfo.CurrentCulture, error, Name));
+        }
+
+        double? Fck(string text, string before) => Number(text, before, 20, 90, null);
+        double? Cover(string text, string before) => Number(text, before, 5, 200, 0) / 1000;
+        return new ConcreteLevelChange(Level)
+        {
+            BeamFck = Fck(BeamFck, _loaded.Item1), ColumnFck = Fck(ColumnFck, _loaded.Item2), SlabFck = Fck(SlabFck, _loaded.Item3),
+            BeamCover = Cover(BeamCover, _loaded.Item4), ColumnCover = Cover(ColumnCover, _loaded.Item5),
+        };
+    }
+}
+
 /// <summary>
 /// Módulo Concreto em janela própria (molde da ADR 0100), no jeito do Eberick: a aba Elemento mostra a seção da viga ou
 /// do pilar com os esforços, deixa editar as armaduras adotadas e traz os cortes, as dobras, os estribos e a lista de
@@ -132,6 +199,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
 
     public ObservableCollection<LibraryRow> LibraryRows { get; } = [];
 
+    /// <summary>Pavimentos com concreto, de baixo para cima.</summary>
+    public ObservableCollection<LevelRow> LevelRows { get; } = [];
+
     /// <summary>θ1 = 1/(100·√H) entre 1/300 e 1/200 (11.3.3.4.1), com H a altura do modelo; o inverso vai para o cálculo.</summary>
     public string ImperfectionText => _l.Format("concreteModule.imperfection.ratio", ImperfectionRatio().ToString("0", _l.Culture));
 
@@ -191,6 +261,10 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             bool In(IReadOnlyList<double> bars) => bars.Any(b => Math.Abs(b - d) < 1e-6);
             LibraryRows.Add(new LibraryRow(d, In(beamBars) && d >= 0.008, In(columnBars) && d >= 0.010, In(slabBars) && d <= 0.020));
         }
+
+        LevelRows.Clear();
+        foreach (var level in ConcreteLevelEdits.Levels(_document))
+            LevelRows.Add(new LevelRow(level, _document, _l));
 
         PDelta = _document.Analysis.PDelta.Enabled;
         PhysicalNonlinearity = ConcreteSettingsEdits.HasPhysicalNonlinearity(_document);
@@ -276,6 +350,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             return;
         var values = SettingsValues();
         double? deflection = null, wall = null, twist = null;
+        List<ConcreteLevelChange> levels;
         double? Ratio(string text) => string.IsNullOrWhiteSpace(text) ? null
             : double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && n > 0 && double.IsFinite(n)
                 ? n : throw new FormatException(_l["concreteModule.error.number"]);
@@ -296,6 +371,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             (deflection, wall) = (Ratio(Deflection), Ratio(WallDeflection));
             if (SlabTwist != _loadedTwist && (twist = Ratio(SlabTwist) ?? 1) > 1)
                 throw new FormatException(_l["concreteModule.slabTwist.error"]);
+            levels = [.. LevelRows.Select(r => r.Change(_l["concreteModule.levels.error"])).OfType<ConcreteLevelChange>()];
         }
         catch (FormatException e)
         {
@@ -321,6 +397,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             common[ConcreteCriteriaKeys.SlabCover] = values.Common[ConcreteCriteriaKeys.SlabCover];
         if (common.Count + columns.Count + others.Count > 0)
             _run(ConcreteSettingsEdits.SetOptions(common, columns, others));
+        if (levels.Count > 0)
+            _run(ConcreteLevelEdits.Set(levels));
         if (twist is { } factor)
             _run(ConcreteSettingsEdits.SetSlabTwist(factor));
         if (newDeflection)

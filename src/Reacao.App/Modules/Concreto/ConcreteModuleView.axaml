@@ -185,6 +185,35 @@
               <TextBlock Grid.Row="8" Grid.ColumnSpan="4" Text="{l:Tr concreteModule.detailing.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" MaxWidth="680" HorizontalAlignment="Left" />
             </Grid>
           </TabItem>
+          <TabItem Header="{l:Tr concreteModule.settings.levels}">
+            <ScrollViewer>
+            <StackPanel Margin="12,0,0,0" Spacing="4">
+              <TextBlock Text="{l:Tr concreteModule.levels.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left" />
+              <Grid ColumnDefinitions="140,105,105,105,105,105">
+                <TextBlock Text="{l:Tr concreteModule.levels.level}" Classes="text2" FontSize="12" />
+                <TextBlock Grid.Column="1" Text="{l:Tr concreteModule.levels.beamFck}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock Grid.Column="2" Text="{l:Tr concreteModule.levels.columnFck}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock Grid.Column="3" Text="{l:Tr concreteModule.levels.slabFck}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock Grid.Column="4" Text="{l:Tr concreteModule.levels.beamCover}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock Grid.Column="5" Text="{l:Tr concreteModule.levels.columnCover}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding LevelRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="m:LevelRow">
+                    <Grid ColumnDefinitions="140,105,105,105,105,105">
+                      <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      <TextBox Grid.Column="1" Text="{Binding BeamFck}" IsVisible="{Binding HasBeams}" PlaceholderText="{Binding MixedHint}" Margin="2" />
+                      <TextBox Grid.Column="2" Text="{Binding ColumnFck}" IsVisible="{Binding HasColumns}" PlaceholderText="{Binding MixedHint}" Margin="2" />
+                      <TextBox Grid.Column="3" Text="{Binding SlabFck}" IsVisible="{Binding HasSlabs}" PlaceholderText="{Binding MixedHint}" Margin="2" />
+                      <TextBox Grid.Column="4" Text="{Binding BeamCover}" IsVisible="{Binding HasBeams}" PlaceholderText="{Binding BeamCoverHint}" Margin="2" />
+                      <TextBox Grid.Column="5" Text="{Binding ColumnCover}" IsVisible="{Binding HasColumns}" PlaceholderText="{Binding ColumnCoverHint}" Margin="2" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+            </ScrollViewer>
+          </TabItem>
           <TabItem Header="{l:Tr concreteModule.settings.library}">
             <StackPanel Margin="12,0,0,0" Spacing="4">
               <TextBlock Text="{l:Tr concreteModule.library.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" MaxWidth="460" HorizontalAlignment="Left" />

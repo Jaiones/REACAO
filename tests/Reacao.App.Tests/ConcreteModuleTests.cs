@@ -253,7 +253,7 @@ public sealed class ConcreteModuleTests : IDisposable
             var w = new Avalonia.Controls.Window { Width = 1000, Height = 620, Content = view };
             w.Show();
             var tabs = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(view).OfType<Avalonia.Controls.TabControl>().Last();
-            for (var i = 0; i < 4; i++)
+            for (var i = 0; i < 5; i++)
             {
                 tabs.SelectedIndex = i;
                 Avalonia.Threading.Dispatcher.UIThread.RunJobs();
@@ -268,6 +268,20 @@ public sealed class ConcreteModuleTests : IDisposable
         var before = _s.Vm.Session.Document;
         vm.ApplySettingsCommand.Execute(null);
         Assert.Same(before, _s.Vm.Session.Document);
+
+        // Pavimento: fck da laje e cobrimento só das vigas dele; valor fora da faixa não grava nada.
+        var level = Assert.Single(vm.LevelRows);
+        Assert.Equal(("30", "30", "30", "", "geral"), (level.BeamFck, level.ColumnFck, level.SlabFck, level.BeamCover, level.BeamCoverHint));
+        level.SlabFck = "120";
+        vm.ApplySettingsCommand.Execute(null);
+        Assert.Same(before, _s.Vm.Session.Document);
+        Assert.Contains("20 a 90", vm.SettingsMessage);
+        (level.SlabFck, level.BeamCover) = ("35", "45");
+        vm.ApplySettingsCommand.Execute(null);
+        var after = ModelFile.FromJson(ModelFile.ToJson(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document)));
+        Assert.Equal((35.0, 30.0), (ConcreteMemberDesigner.FckOf(after.Plates.Single().Material), ConcreteMemberDesigner.FckOf(after.GetMember(1).Material)));
+        Assert.Equal((0.045, 0.040), (ConcreteCriteria.For(after, after.GetMember(1)).Cover, ConcreteCriteria.For(after, after.GetMember(2)).Cover));
+        Assert.Equal(("35", "45"), (vm.LevelRows[0].SlabFck, vm.LevelRows[0].BeamCover));
 
         vm.ReducedTorsion = false;
         vm.Deflection = "";
