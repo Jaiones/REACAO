@@ -53,7 +53,7 @@ public sealed record PanelLoadOp(string Caso, double Valor, IReadOnlyList<int>? 
     {
         var (c, ids) = Check(d);
         return [new ProposalChange($"caso {c.Name}, {ids.Count} panos ({string.Join(", ", ids)}), carga por área", "—",
-            $"{F(Valor)} kN/m² em Z" + (Math.Abs(Valor) > 100 ? " (valor alto para kN/m²: confira se não veio em N/m² ou kgf/m²)" : ""))];
+            $"{F(Valor)} kN/m² em Z" + (Math.Abs(Valor) > 100 ? " (valor alto para kN/m²: confira se não veio em N/m² ou kgf/m²)" : "") + UpwardWarning(c, Valor))];
     }
 
     internal override EditCommand ToEdit(ModelDocument d)
