@@ -136,7 +136,11 @@ public static partial class GeneratorEdits
             if (!supports)
                 return d;
             d = DrawEdits.SetSupports([DrawEdits.NodeAt(d, first)!.Id], SupportType.Pinned).Apply(d);
-            return DrawEdits.SetSupports([DrawEdits.NodeAt(d, last)!.Id], alongY ? SupportType.RollerY : SupportType.RollerX).Apply(d);
+            d = DrawEdits.SetSupports([DrawEdits.NodeAt(d, last)!.Id], alongY ? SupportType.RollerY : SupportType.RollerX).Apply(d);
+            // Treliça sozinha no plano XZ: no modelo espacial ela vira mecanismo fora do plano e o cálculo não roda (teste da
+            // galeria, 26/12); passa a pórtico plano XZ, como pede a mensagem da conferência.
+            return d.Space == ModelSpace.Space && d.Nodes.Values.All(n => Math.Abs(n.Y) <= 1e-6) && d.Shells.Count + d.Plates.Count + d.Solids.Count == 0
+                ? d with { Space = ModelSpace.PlaneXZ } : d;
         }, lines.Count);
     }
 
