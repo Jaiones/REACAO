@@ -124,6 +124,42 @@ public class SlabRebarsTests
     }
 
     [Fact]
+    public void Balcony_with_more_top_steel_lays_the_shared_negative_and_stops_at_its_free_edge()
+    {
+        // Laje 1 (x 1 a 5) com φ5 c/10 em cima (1,96 cm²/m) e sacada 2 (x 0 a 1) com φ10 c/15 (5,24 cm²/m), vigas nas bordas
+        // menos na borda livre da sacada (x = 0). A borda comum sai com a maior das duas, gerada pela sacada mesmo com
+        // número maior (achado do prédio de Paiva: a L3 pedia 5,13 e saía com 1,96). Na borda livre não há apoio: a malha
+        // de baixo para no cobrimento (não 4 cm para fora) e não há negativo de borda por cima do comum. Com momentos só
+        // nas sacadas (a vizinha nervurada não tem) e outra sacada além da laje 1, o negativo não pula até ela.
+        var model = new StructuralModel();
+        model.SetPlate(Slab(1, 1, 5));
+        model.SetPlate(Slab(2, 0, 1));
+        model.SetPlate(Slab(3, 5, 6));
+        model.SlabReinforcements = [new SlabReinforcement(1) { TopX = new SlabBars(0.005, 0.10) },
+            new SlabReinforcement(2) { TopX = new SlabBars(0.010, 0.15), BottomX = new SlabBars(0.0063, 0.15) }];
+        var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        var section = new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.50).ToCoreSection();
+        var id = 0;
+        void Beam(double x0, double y0, double x1, double y1) => model.AddMember(new Member(++id, model.AddNode(100 + 2 * id, x0, y0, 3), model.AddNode(101 + 2 * id, x1, y1, 3),
+            section, concrete) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        Beam(0, 0, 6, 0);
+        Beam(0, 5, 6, 5);
+        Beam(5, 0, 5, 5);
+        Beam(1, 0, 1, 5);
+        var moments = new[] { 0.25, 0.75, 5.25, 5.75 }.Select(x => new SlabMoment(new Vector3(x, 2.5, 3), -10, 0)).ToList();
+        Assert.DoesNotContain(ConcreteMemberDesigner.SlabRebars(model, 1)!.Bars, b => b.Mark == "N3" && b.Points.Min(p => p.X) < 1.5);
+        var balcony = ConcreteMemberDesigner.SlabRebars(model, 2, moments: moments)!;
+        var shared = balcony.Bars.Single(b => b.Mark == "N3");
+        Assert.Equal(0.010, shared.Diameter, 9);
+        Assert.Equal(0.15, shared.Spacing, 9);
+        Assert.Equal(1 + ConcreteMemberDesigner.NegativeReach * 4, shared.Points.Max(p => p.X), 9); // regra prática, não até a outra sacada
+        Assert.DoesNotContain(balcony.Bars, b => b.Mark.StartsWith("N4") && b.Points.Min(p => p.X) < balcony.Cover + 1e-9);
+        var bottom = balcony.Bars.Single(b => b.Mark == "N1");
+        Assert.Equal(balcony.Cover, bottom.Points.Min(p => p.X), 9);
+        Assert.Equal(1 + 0.04, bottom.Points.Max(p => p.X), 9);
+    }
+
+    [Fact]
     public void Openings_cut_the_mesh_and_get_edge_bars()
     {
         // Abertura de 1 × 1 m em (1,5…2,5; 2…3), inferior em x φ10 c/10: as barras com y entre 2 e 3 param a um
