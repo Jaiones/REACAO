@@ -90,19 +90,21 @@ public static class AssociatedFootings
                 return t <= c ? 2 * n / c * (1 - t / c) : 0;
             };
         const int steps = 4000;
-        var dx = length / steps;
+        // Os pilares entram como pontos da divisão: o momento do balanço não perde o último trecho.
+        var stations = Enumerable.Range(0, steps + 1).Select(i => length * ((double)i / steps - 0.5)).Concat(new[] { s1, s2 }.Where(x => Math.Abs(x) < length / 2)).Order().ToArray();
         double v = 0, m = 0, vMax = 0, mPos = 0, mNeg = 0;
         var loads = new[] { (S: s1, N: n1, M: m1), (S: s2, N: n2, M: m2) };
-        for (var i = 0; i < steps; i++)
+        for (var i = 0; i < stations.Length - 1; i++)
         {
-            var x0 = -length / 2 + i * dx;
-            var x1 = x0 + dx;
+            var (x0, x1) = (stations[i], stations[i + 1]);
+            var dx = x1 - x0;
             foreach (var l in loads.Where(l => l.S >= x0 && l.S < x1))
             {
                 vMax = Math.Max(vMax, Math.Abs(v));
                 v -= l.N;
                 m += l.M;
                 vMax = Math.Max(vMax, Math.Abs(v));
+                (mPos, mNeg) = (Math.Max(mPos, m), Math.Min(mNeg, m));
             }
             var q = (p(x0) + p(x1)) / 2;
             m += v * dx + q * dx * dx / 2;

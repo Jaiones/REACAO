@@ -231,9 +231,21 @@ public static class WindCaseGenerator
             return Vector3.Dot(normal, centroid - center) >= 0 ? normal : normal * -1;
         }
         // Paredes que não estão no contorno do retângulo envolvente: as do canto reentrante de L, T e U.
+        // Fachada no mesmo plano, com pano que chega ao chão embaixo (prédio com um pano por pavimento): a parede é de fachada.
+        bool Grounded((LoadPanel Panel, Vector3 Normal, Vector3 Center) i)
+        {
+            if (i.Panel.Outline.Min(p => p.Z) <= z0 + 1e-3) return true;
+            var n = Unit(new Vector3(i.Normal.X, i.Normal.Y, 0));
+            var t = new Vector3(-n.Y, n.X, 0);
+            var (lo, hi) = (i.Panel.Outline.Min(p => Vector3.Dot(p, t)), i.Panel.Outline.Max(p => Vector3.Dot(p, t)));
+            return walls.Any(j => j.Panel.Outline.Min(p => p.Z) <= z0 + 1e-3
+                && Math.Abs(Math.Abs(Vector3.Dot(Unit(new Vector3(j.Normal.X, j.Normal.Y, 0)), n)) - 1) < 1e-6
+                && Math.Abs(Vector3.Dot(j.Center - i.Center, n)) < 1e-3
+                && j.Panel.Outline.Max(p => Vector3.Dot(p, t)) > lo + 1e-3 && j.Panel.Outline.Min(p => Vector3.Dot(p, t)) < hi - 1e-3);
+        }
         var reentrant = walls.Where(i =>
             {
-                if (i.Panel.Outline.Min(p => p.Z) > z0 + 1e-3) return false; // parede sem chão (água vertical de shed, andar recuado)
+                if (!Grounded(i)) return false; // parede sem chão (água vertical de shed, andar recuado)
                 var n = Outward(i.Normal, i.Center);
                 var edge = n.X > 0.5 ? x1 : n.X < -0.5 ? x0 : n.Y > 0.5 ? y1 : n.Y < -0.5 ? y0 : double.NaN;
                 return !double.IsNaN(edge) && Math.Abs((Math.Abs(n.X) > 0.5 ? i.Center.X : i.Center.Y) - edge) > 1e-3;
@@ -592,6 +604,31 @@ public static class WindCaseGenerator
                 var cf = ParapetCf(code, length, top - o.Min(p => p.Z), warnings);
                 if (cf > 0) parapetLoads.Add((panel, cf * Q(top) * Vector3.Dot(w, normal)));
                 trace.Add(new WindPanelTrace(direction, panel.Id, "platibanda", $"{code.Designation}:{code.Edition}, 7.1, Tabela 23 (Cf de muro, sem Cpi)", "muro", cf, Q(top)));
+            }
+
+            // Excentricidade (6.1.4): cada pano recebe a média da pressão linear, que aplicada no centro dele torce menos que
+            // F·e (n panos iguais na largura: (1 − 1/n²)·F·e; um pano só, nada). Reescala a parcela da excentricidade em cada
+            // face para a torção dos panos fechar com F·e; face num pano só na largura não torce (aviso abaixo).
+            if (eccentric)
+            {
+                var faces = Enumerable.Range(0, found.Length).Where(k => found[k] is { } f && f.S1 != 0 || found[k] is { Facing: var fc } && Math.Abs(fc) > 0.5)
+                    .GroupBy(k => (Math.Round(found[k]!.Value.Outward.X, 3), Math.Round(found[k]!.Value.Outward.Y, 3)));
+                foreach (var face in faces)
+                {
+                    double force = 0, twist = 0;
+                    foreach (var k in face)
+                    {
+                        var f = found[k]!.Value;
+                        var area = PlaneGeometry.Area(f.Panel.Outline);
+                        force += area * f.S0;
+                        twist += area * f.S1 * Vector3.Dot(f.Centroid - center, across);
+                    }
+                    if (Math.Abs(twist) < 1e-9 * Math.Max(1, Math.Abs(force) * e))
+                        continue;   // um pano só na largura: o aviso de "excentricidade obtida" sai mais abaixo
+                    var scale = e * force / twist;
+                    foreach (var k in face)
+                        found[k] = found[k]!.Value with { S1 = found[k]!.Value.S1 * scale };
+                }
             }
 
             var terms = found.OfType<(LoadPanel Panel, Vector3 Normal, Vector3 Centroid, double Facing, Vector3 Outward, double S0, double S1, double S2, double Drag)>().ToList();
