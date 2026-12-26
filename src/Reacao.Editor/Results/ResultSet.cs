@@ -515,7 +515,9 @@ public static class AnalysisRunner
         // Com barra de um só sentido (ou base que descola) o que vale é a combinação, resolvida como caso único: um caso
         // sozinho pode deixar as diagonais todas frouxas e virar mecanismo (o peso sem a protensão dos tirantes, por exemplo).
         var oneWay = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both });
-        if ((oneWay || secondOrder) && model.Combinations.Count > 0 &&
+        // Rigidez geométrica única: as combinações saem da soma dos casos e não guardam um resultado inteiro cada.
+        var summable = secondOrder && model.Analysis.PDelta.SingleGeometricStiffness && !oneWay && model.Solids.Count == 0 && !model.Analysis.ConstructionSequence;
+        if ((oneWay || secondOrder) && !summable && model.Combinations.Count > 0 &&
             CombinationMemory(model, model.Combinations.Count, FreeMemory) is { } tooBig)
         {
             messages.Add(tooBig);
@@ -626,7 +628,27 @@ public static class AnalysisRunner
         // Combinações só quando todos os casos foram resolvidos (a superposição precisa de todos); com barra de um só
         // sentido cada combinação é resolvida sozinha.
         var combined = new List<(string Name, IResultState State)>();
-        if (states.Count == model.LoadCases.Count || oneWay)
+        var fixedGeometric = summable && staged.Count == 0 && model.Combinations.Count > 0 && solved.Count == model.LoadCases.Count;
+        if (secondOrder && model.Analysis.PDelta.SingleGeometricStiffness && !fixedGeometric && model.Combinations.Count > 0)
+            messages.Add(new ResultMessage(MessageSeverity.Note, "PDELTA_RIGIDEZ_UNICA_IGNORADA",
+                "P-Delta por combinação: a rigidez geométrica única não vale com barras só de tração ou compressão, base que descola, sólidos, efeito construtivo ou caso sem solução.", []));
+        if (fixedGeometric)
+        {
+            try
+            {
+                foreach (var (name, state, notes) in SingleGeometric(model, solved, factors, messages))
+                {
+                    combined.Add((name, state));
+                    states.Add(new ResultState(name, ResultKind.Combination, state));
+                    messages.AddRange(StateMessages(MessageSeverity.Warning, notes, name));
+                }
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                messages.Add(FromException(e, "P-Delta"));
+            }
+        }
+        else if (states.Count == model.LoadCases.Count || oneWay)
         {
             var results = new (IResultState? State, IReadOnlyList<Diagnostic> Notes, MessageSeverity Severity, Exception? Error)[model.Combinations.Count];
             ForEach(0, results.Length, i => model.Combinations[i].Name, i =>
@@ -683,6 +705,48 @@ public static class AnalysisRunner
             states.Add(new ResultState("", ResultKind.Envelope, null, new ResultEnvelope(combined)));
         progress?.Report(new AnalysisProgress(total, total, ""));
         return new ResultSet(version, model, states, messages) { Sway = sway, Plumb = prepared, SecondOrder = secondOrder };
+    }
+
+    /// <summary>
+    /// P-Delta com uma rigidez geométrica só (<see cref="PDeltaSettings.SingleGeometricStiffness"/>): a referência é a
+    /// combinação de maior carga vertical; os casos são resolvidos com a rigidez dela e somados em cada combinação. Avisa
+    /// onde a compressão de 1ª ordem de uma combinação passa da compressão da referência (ali o P-Delta sai menor).
+    /// </summary>
+    private static List<(string Name, IResultState State, IReadOnlyList<Diagnostic> Notes)> SingleGeometric(
+        StructuralModel model, Dictionary<LoadCase, AnalysisResult> solved, LinearStaticAnalysis.FactorCache factors, List<ResultMessage> messages)
+    {
+        var vertical = new Dictionary<LoadCase, double>(ReferenceEqualityComparer.Instance);
+        foreach (var (lc, r) in solved)
+            vertical[lc] = model.Supports.Sum(s => r.Reaction(s.Node.Id).Fz);
+        var reference = model.Combinations.MaxBy(c => c.Terms.Sum(t => t.Factor * vertical[t.Case]))!;
+        var pdelta = PDeltaAnalysis.FixedGeometric(model, LoadCase.FromCombination(reference), model.LoadCases, model.Analysis.PDelta.Tolerance,
+            model.Analysis.PDelta.MaxIterations, factors, out var axial);
+        var cases = new Dictionary<LoadCase, AnalysisResult>(ReferenceEqualityComparer.Instance);
+        foreach (var (lc, r) in model.LoadCases.Zip(pdelta))
+            cases[lc] = r;
+
+        // Compressão de 1ª ordem de cada combinação contra a da referência em 2ª ordem, nas barras com pelo menos 10% da maior
+        // compressão (as que fazem P-Delta; uma viga quase sem normal dava razões enormes sem efeito nenhum).
+        var largest = axial.Values.Select(Math.Abs).DefaultIfEmpty(0).Max();
+        var compressed = model.Members.Where(m => axial[m.Id] < -0.1 * largest).ToList();
+        (double Ratio, int Member, string Combination) worst = (1, 0, "");
+        foreach (var c in model.Combinations)
+            foreach (var m in compressed)
+            {
+                var n = c.Terms.Sum(t => t.Factor * solved[t.Case].InternalForcesAt(m.Id, m.Length / 2).N);
+                if (n / axial[m.Id] > worst.Ratio)
+                    worst = (n / axial[m.Id], m.Id, c.Name);
+            }
+
+        messages.Add(new ResultMessage(MessageSeverity.Note, "PDELTA_RIGIDEZ_UNICA",
+            $"P-Delta com uma rigidez geométrica só, a da combinação \"{reference.Name}\" (maior carga vertical), usada em todas as combinações (como o caso de P-Delta do SAP2000/ETABS).", []));
+        if (worst.Ratio > 1 + 1e-6)
+            messages.Add(new ResultMessage(MessageSeverity.Warning, "PDELTA_RIGIDEZ_UNICA_COMPRESSAO",
+                $"Na combinação \"{worst.Combination}\", a barra {worst.Member} fica {100 * (worst.Ratio - 1):0.#}% mais comprimida que na de referência: ali o P-Delta com rigidez única sai menor que o da própria combinação (contra a segurança). Para esse caso, use o P-Delta por combinação.",
+                [EntityRef.Member(worst.Member)]));
+
+        return CombinationAnalysis.Run(model, model.Combinations, cases).Zip(model.Combinations)
+            .Select(p => (p.Second.Name, (IResultState)p.First, (IReadOnlyList<Diagnostic>)p.First.Diagnostics)).ToList();
     }
 
     /// <summary>Análise modal com as configurações do projeto (modos, massas, rigidez): um estado por modo.</summary>

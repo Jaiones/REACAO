@@ -13,7 +13,7 @@ public sealed partial class MainWindowViewModel
     public async Task OpenModelReviewAsync()
     {
         if (ModelReview?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(ModelReview))
-            ModelReview = new ModelReviewViewModel(_l, () => Session.Document);
+            ModelReview = new ModelReviewViewModel(_l, () => Session.Document, () => LinearResults);
         Dock.AddDocument(ModelReview);
         await ModelReview.RunAsync();
     }

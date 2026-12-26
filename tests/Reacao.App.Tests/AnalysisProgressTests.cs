@@ -14,23 +14,31 @@ public sealed class AnalysisProgressTests : IDisposable
     {
         await _s.Vm.OpenExampleAsync(Reacao.App.ViewModels.MainWindowViewModel.FullExample);
         var seen = new List<double>();
+        var canCancel = false;
         _s.Vm.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(_s.Vm.ProgressPercent) && _s.Vm.ProgressPercent is { } p)
-                lock (seen)
-                    seen.Add(p);
+            if (e.PropertyName != nameof(_s.Vm.ProgressPercent) || _s.Vm.ProgressPercent is not { } p)
+                return;
+            seen.Add(p);
+            if (seen.Count != 3)
+                return;
+            // Cancela dentro do terceiro aviso: cancelar depois de uma espera perdia para o fim da conta numa máquina carregada.
+            canCancel = _s.Vm.CancelRunCommand.CanExecute(null);
+            _s.Vm.CancelRunCommand.Execute(null);
+        };
+        // O começo é lido quando o texto aparece, antes de a conta sair para a outra thread.
+        (bool Running, bool Indeterminate, string Text)? first = null;
+        _s.Vm.StatusBar.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(_s.Vm.StatusBar.Analysis))
+                first ??= (_s.Vm.IsRunning, _s.Vm.ProgressIndeterminate, _s.Vm.StatusBar.Analysis);
         };
 
         var run = _s.Vm.RunAnalysisAsync();
-        Assert.True(_s.Vm.IsRunning);
-        Assert.True(_s.Vm.ProgressIndeterminate); // montagem: sem contagem ainda
-        Assert.Equal("Montando o modelo e os casos…", _s.Vm.StatusBar.Analysis);
-        // Espera alguns estados prontos e cancela.
-        for (var i = 0; i < 400 && seen.Count < 3; i++)
-            await Task.Delay(25, TestContext.Current.CancellationToken);
-        Assert.True(_s.Vm.CancelRunCommand.CanExecute(null));
-        _s.Vm.CancelRunCommand.Execute(null);
+        Assert.Equal((true, true, "Montando o modelo e os casos…"), first); // montagem: sem contagem ainda
         await run;
+
+        Assert.True(canCancel);
 
         Assert.False(_s.Vm.IsRunning);
         Assert.NotEmpty(seen);

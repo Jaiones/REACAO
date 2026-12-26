@@ -55,7 +55,8 @@ public sealed partial class MainWindowViewModel
         if (!LastResults.HasResults)
             return;
         LastResults = ResultSet.Empty;
-        _resultsDocument = _linearOf = null;
+        _resultsDocument = null;
+        _linearOf = null;
         _previousRun = _currentRun = null;
         lock (_memorialLock)
             (_memorialModel, _memorialBuilt) = (null, null);

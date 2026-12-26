@@ -41,6 +41,8 @@ public class Nbr8800CompositeSlabStripTests
         Assert.Contains(r.Checks, c => c.Id == "nbr8800.lajemista.cortante");
         Assert.Equal(CheckStatus.Ok, r.Status);
         Assert.Equal("ELU", moment.Combination);
+        // O que o Anexo N pede e a faixa não verifica fica como pendência, não some.
+        Assert.Contains(r.Pending(), n => n.Id == PendingChecks.CompositeSlabOmissions);
     }
 
     [Fact]
