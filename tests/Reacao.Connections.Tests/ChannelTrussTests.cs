@@ -91,6 +91,29 @@ public class ChannelTrussTests
         Assert.Equal(Math.Sqrt(50 * 50 + 5 * 5) / filet.Value, filet.Verdict!.Utilization, 3);
     }
 
+    /// <summary>
+    /// Diagonal U que sai do topo do pilar (galpão IBLab: a cartela dela cruzava o banzo de baixo a meio metro) vai soldada pelo
+    /// contorno, sem prolongar o pilar de novo: 125 + 2·50 = 225 mm, 0,75·2,25·225·400/2,00 = 75,94 kN (L/t ≥ 25).
+    /// </summary>
+    [Fact]
+    public void Diagonal_do_topo_do_pilar_soldada_pelo_contorno()
+    {
+        var model = Truss();
+        var web = model.Members.First(m => m.Id == 3);
+        model.AddMember(new Member(6, model.Nodes.First(n => n.Id == 2), model.AddNode(7, -0.5, 0, -0.5), web.Section, web.Material) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var forces = new Forces(new Dictionary<int, (double, double)> { [6] = (20, 0), [3] = (30, 0), [4] = (-30, 0), [1] = (-50, 5), [2] = (-50, 0) });
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections;
+        var end = Assert.Single(made.OfType<GenericConnection>(), c => c.SupportedMember == 6);
+        Assert.Equal((nameof(BracingTemplates.ChannelEnd), 5), (end.Template, end.SupportingMember));
+        Assert.Empty(end.Operations.OfType<ExtendOperation>());
+        Assert.Single(made.OfType<GenericConnection>(), c => c.SupportedMember == 1 && c.Operations.OfType<ExtendOperation>().Any());
+
+        model.Connections = made;
+        var filet = ConnectionChecks.Run(model, forces).Single(r => r.Connection == end).Trail!.All().Single(x => x.Title.StartsWith("Filete", StringComparison.Ordinal));
+        Assert.Equal(0.75 * 0.00225 * 0.225 * 400e3 / 2.00, filet.Value, 3);
+        Assert.Equal(20 / filet.Value, filet.Verdict!.Utilization, 3);
+    }
+
     /// <summary>Duas barras que se sobrepõem na borda da aba dividem a sobreposição: montante (90°) e diagonal a 45°.</summary>
     [Fact]
     public void Sobreposicao_sai_metade_de_cada()
