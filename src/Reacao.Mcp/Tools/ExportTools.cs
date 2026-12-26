@@ -22,9 +22,9 @@ public sealed record ExportReport(string Arquivo, string Formato, IReadOnlyList<
 public sealed class ExportTools
 {
     [McpServerTool(Name = "reacao_exportar", Idempotent = true, Destructive = false)]
-    [Description("Grava o memorial de cálculo em HTML (memorial; nível resumo, tecnico ou didatico) ou o modelo em IFC4 (modelo analítico), DXF (barras como linhas 3D, seção na camada) ou CSV (o mesmo de reacao_csv; com resultados = true, também um segundo arquivo com os resultados do solver). Só grava na pasta que o usuário indicou nesta conversa: nunca escolha a pasta por conta própria. Não substitui arquivo existente, a não ser com substituir = true a pedido do usuário. Devolva ao usuário os caminhos gravados e os avisos.")]
+    [Description("Grava o memorial de cálculo em HTML (memorial) ou em PDF (pdf, o mesmo texto do HTML, como o botão da tela), no nível resumo, tecnico ou didatico, ou o modelo em IFC4 (modelo analítico), DXF (barras como linhas 3D, seção na camada) ou CSV (o mesmo de reacao_csv; com resultados = true, também um segundo arquivo com os resultados do solver). Só grava na pasta que o usuário indicou nesta conversa: nunca escolha a pasta por conta própria. Não substitui arquivo existente, a não ser com substituir = true a pedido do usuário. Devolva ao usuário os caminhos gravados e os avisos.")]
     public static ExportReport Export(
-        [Description("memorial, ifc, dxf ou csv")] string formato,
+        [Description("memorial, pdf, ifc, dxf ou csv")] string formato,
         [Description("Pasta absoluta, já existente, que o usuário indicou para gravar")] string pasta,
         [Description("Nome do arquivo sem extensão; vazio para o nome do modelo")] string? nome = null,
         [Description("true só se o usuário pediu para substituir um arquivo existente")] bool substituir = false,
@@ -33,8 +33,8 @@ public sealed class ExportTools
         [Description("Memorial: resumo (cliente e prefeitura), tecnico (revisor) ou didatico (estudo)")] string nivel = "tecnico")
     {
         var format = (formato ?? "").Trim().ToLowerInvariant();
-        if (format is not ("memorial" or "ifc" or "dxf" or "csv"))
-            throw new McpException($"Formato \"{formato}\" desconhecido: use memorial, ifc, dxf ou csv.");
+        if (format is not ("memorial" or "pdf" or "ifc" or "dxf" or "csv"))
+            throw new McpException($"Formato \"{formato}\" desconhecido: use memorial, pdf, ifc, dxf ou csv.");
         if (string.IsNullOrWhiteSpace(pasta) || !Path.IsPathFullyQualified(pasta))
             throw new McpException("A pasta precisa ser um caminho absoluto indicado pelo usuário.");
         if (!Directory.Exists(pasta))
@@ -56,7 +56,7 @@ public sealed class ExportTools
                 files.Add((Target(".ifc"), w => w.Write(ifc.Text)));
                 warnings.AddRange(ifc.Warnings);
                 break;
-            case "memorial":
+            case "memorial" or "pdf":
                 var level = (nivel ?? "").Trim().ToLowerInvariant().Replace("é", "e", StringComparison.Ordinal).Replace("á", "a", StringComparison.Ordinal) switch
                 {
                     "resumo" => Reacao.Codes.Memorial.ApostilaLevel.Summary,
@@ -66,7 +66,9 @@ public sealed class ExportTools
                 };
                 var html = AssistantReports.Memorial(document, level)
                     ?? throw new McpException("O modelo não calcula: veja reacao_mensagens_verificacao antes do memorial.");
-                files.Add((Target(".html"), w => w.Write(html)));
+                files.Add(format == "pdf"
+                    ? (Target(".pdf"), w => Reacao.App.Services.MemorialPdf.Write(html, ((StreamWriter)w).BaseStream))
+                    : (Target(".html"), w => w.Write(html)));
                 break;
             case "dxf":
                 var dxf = DxfModel.Export(model);

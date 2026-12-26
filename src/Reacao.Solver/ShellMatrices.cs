@@ -802,9 +802,10 @@ internal sealed class ShellMatrices : IShellMatrices
                 k[BendingDof(i), BendingDof(j)] += kb[i, j];
             }
 
-            if (i % 3 != 0)
+            // Média das duas rotações do nó: não depende dos eixos locais, isto é, de por qual nó o elemento começa.
+            if (i % 3 == 1)
             {
-                rotational = Math.Max(rotational, kb[i, i]);
+                rotational = Math.Max(rotational, (kb[i, i] + kb[i + 1, i + 1]) / 2);
             }
         }
 

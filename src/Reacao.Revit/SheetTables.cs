@@ -4,7 +4,7 @@ using Autodesk.Revit.DB.Structure;
 namespace Reacao.Revit;
 
 /// <summary>
-/// Põe em dia a tabela de ferros das folhas e as etiquetas da folha das lajes (<see cref="SlabSheet.Retag"/>). O Revit 2026 calcula a tabela certa, mas só redesenha a cópia que está na
+/// Põe em dia as tabelas de ferros das folhas e as etiquetas da folha das lajes (<see cref="SlabSheet.Retag"/>). O Revit 2026 calcula a tabela certa, mas só redesenha a cópia que está na
 /// folha quando alguém abre a tabela ou o arquivo. Mover a cópia e voltar, na mesma transação, a refaz.
 /// Os números continuam sendo os do Revit.
 /// </summary>
@@ -35,10 +35,11 @@ internal sealed class SheetTables(AddInId addIn) : IUpdater
         var assemblies = changed.Select(e => e is Rebar bar ? AssemblyOf(doc, bar) : e as AssemblyInstance).OfType<AssemblyInstance>()
             .Where(a => a.GetMemberIds().Any(m => doc.GetElement(m) is var host and (FamilyInstance or Floor) && BarNumbers.Of(host) is not null))
             .Select(a => a.Id).ToHashSet();
-        // A folha das lajes não tem montagem: a tabela dela é achada pelo nível.
         var slabs = changed.OfType<Rebar>().Select(r => r.GetHostId()).Distinct().Select(doc.GetElement).OfType<Floor>()
             .Where(f => BarNumbers.Of(f) is not null && !ModelReader.IsFoundation(f)).ToList();
-        if (assemblies.Count == 0 && slabs.Count == 0)
+        // A peça igual à desenhada não tem montagem, mas as barras dela contam na folha.
+        var keyed = assemblies.Count > 0 || changed.OfType<Rebar>().Any(b => SheetKey.Of(b).Length > 0);
+        if (!keyed && slabs.Count == 0)
             return;
         foreach (var bar in changed.OfType<Rebar>().Where(r => slabs.Exists(s => s.Id == r.GetHostId())))
             SlabSheet.Retag(bar, bar.NumberOfBarPositions);
@@ -47,7 +48,7 @@ internal sealed class SheetTables(AddInId addIn) : IUpdater
         foreach (var copy in collector.OfClass(typeof(ScheduleSheetInstance)).Cast<ScheduleSheetInstance>().ToList())
         {
             // Folha presa por outra pessoa no modelo compartilhado: mover a tabela barraria a mudança do vergalhão.
-            if (doc.GetElement(copy.ScheduleId) is not ViewSchedule table || !(assemblies.Contains(table.AssociatedAssemblyInstanceId) || SlabSheet.IsTable(table, slabs))
+            if (doc.GetElement(copy.ScheduleId) is not ViewSchedule table || !(assemblies.Contains(table.AssociatedAssemblyInstanceId) || (keyed && PieceSheets.IsSheetTable(table)))
                 || (doc.IsWorkshared && WorksharingUtils.GetCheckoutStatus(doc, copy.Id) == CheckoutStatus.OwnedByOtherUser))
                 continue;
             var step = XYZ.BasisX / 304.8;

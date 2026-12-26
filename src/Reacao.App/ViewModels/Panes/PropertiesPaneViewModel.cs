@@ -121,7 +121,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
     {
         if (_settingView)
             return;
-        if (double.TryParse(value, System.Globalization.NumberStyles.Float, _l.Culture, out var depth) && double.IsFinite(depth) && depth >= 0)
+        if (double.TryParse(value.Trim().Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var depth) && double.IsFinite(depth) && depth >= 0)
             SetCutDepth?.Invoke(depth);
     }
 

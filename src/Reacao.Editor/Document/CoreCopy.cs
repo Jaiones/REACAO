@@ -41,6 +41,8 @@ public static class CoreCopy
             Design = criterion is { } cd ? cd.Design : design ?? m.Design,
             Criterion = criterion is { } cr ? cr.Link : m.Criterion,
             Placement = placement ?? m.Placement,
+            WindExtraWidth = m.WindExtraWidth,
+            WebOpenings = m.WebOpenings,
         };
 
     /// <summary>Cópia da barra com outros fatores de rigidez (nulo = sem fatores).</summary>
@@ -62,6 +64,8 @@ public static class CoreCopy
             Design = m.Design,
             Criterion = m.Criterion,
             Placement = m.Placement,
+            WindExtraWidth = m.WindExtraWidth,
+            WebOpenings = m.WebOpenings,
         };
 
     /// <summary>
@@ -86,6 +90,8 @@ public static class CoreCopy
             Design = source.Design,
             Criterion = source.Criterion,
             Placement = source.Placement,
+            WindExtraWidth = source.WindExtraWidth,
+            WebOpenings = target.WebOpenings, // o furo é da posição na barra, não propriedade do grupo
         };
 
     /// <summary>

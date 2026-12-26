@@ -46,7 +46,8 @@ public static class TubeJoints
         var results = new List<TubeJointResult>();
         foreach (var c in joints)
         {
-            if (BracingTemplates.ReadTubeJoint(model, c) is not { } j)
+            // Diagonal fora do resultado: o nó fica de fora, em vez de aproveitamento zero.
+            if (BracingTemplates.ReadTubeJoint(model, c) is not { } j || ConnectionChecks.Unread(model, forces, c) is not null)
             {
                 continue;
             }

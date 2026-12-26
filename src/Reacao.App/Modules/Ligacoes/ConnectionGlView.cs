@@ -43,6 +43,18 @@ public sealed class ConnectionGlView : OpenGlControlBase, Avalonia.Rendering.ICu
         set => SetValue(PiecesProperty, value);
     }
 
+    /// <summary>Peça clicada (clique sem arrastar): vai para a aba Resultados da janela.</summary>
+    public static readonly StyledProperty<int?> PickedPartProperty =
+        AvaloniaProperty.Register<ConnectionGlView, int?>(nameof(PickedPart), defaultBindingMode: Avalonia.Data.BindingMode.TwoWay);
+
+    public int? PickedPart
+    {
+        get => GetValue(PickedPartProperty);
+        set => SetValue(PickedPartProperty, value);
+    }
+
+    private Point? _down;
+
     public bool HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -188,6 +200,7 @@ public sealed class ConnectionGlView : OpenGlControlBase, Avalonia.Rendering.ICu
         }
 
         _last = p.Position;
+        _down = p.Properties.IsLeftButtonPressed ? p.Position : null;
         _pan = p.Properties.IsMiddleButtonPressed;
         e.Pointer.Capture(this);
         e.Handled = true;
@@ -213,6 +226,15 @@ public sealed class ConnectionGlView : OpenGlControlBase, Avalonia.Rendering.ICu
         base.OnPointerReleased(e);
         _last = null;
         e.Pointer.Capture(null);
+        // Clique sem arrastar (até 3 pixels) escolhe a peça sob o cursor; girar a vista não muda a escolha.
+        var at = e.GetPosition(this);
+        if (_down is { } down && Math.Abs(at.X - down.X) + Math.Abs(at.Y - down.Y) <= 3 && Pieces is { FemFaces: null } pieces)
+        {
+            var (o, d) = _camera.Ray(new Vec2(at.X, at.Y), Bounds.Width, Bounds.Height);
+            PickedPart = pieces.PartAt(new Reacao.Core.Model.Vector3(o.X, o.Y, o.Z), new Reacao.Core.Model.Vector3(d.X, d.Y, d.Z));
+        }
+
+        _down = null;
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)

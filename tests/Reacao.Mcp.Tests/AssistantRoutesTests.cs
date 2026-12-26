@@ -46,7 +46,7 @@ public sealed class AssistantRoutesTests
         void T(string what) => TestContext.Current.TestOutputHelper?.WriteLine($"T {what}: {sw.Elapsed.TotalSeconds:0.0} s");
         T("montagem");
         var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
-            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.JsonOptions)!);
+            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.Strict)!);
         var mass = sizing.Changes[0].Single(c => c.Alvo == "massa de aço dos grupos");
         TestContext.Current.TestOutputHelper?.WriteLine($"massa: {mass.Antes} → {mass.Depois}; " + string.Join("; ", sizing.Changes[0].Take(6).Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
         T("dimensionar");
@@ -69,6 +69,8 @@ public sealed class AssistantRoutesTests
             Assert.Empty(review.PanosSemVento);
             var memorial = ExportTools.Export("memorial", folder, "galpao-belem", path: path);
             Assert.Contains("<html", File.ReadAllText(memorial.Gravados.Single()), StringComparison.OrdinalIgnoreCase);
+            var pdf = ExportTools.Export("pdf", folder, "galpao-belem", path: path);
+            Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(pdf.Gravados.Single()), 0, 4));
         }
         finally
         {
@@ -143,6 +145,8 @@ public sealed class AssistantRoutesTests
             var soil = foundations.Fundacoes.Max(f => f.Verificacoes!.Single(v => v.Verificacao.StartsWith("Tensão no solo")).Aproveitamento!.Value);
             Assert.InRange(soil, 0.63, 0.63 * 1.15);
             Assert.DoesNotContain(DesignTools.Review(path).VerificacoesOmitidas.Fora, x => x.Contains("sem fundação"));
+            var pdf = ExportTools.Export("pdf", folder, "predio-5", path: path);
+            Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(pdf.Gravados.Single()), 0, 4));
         }
         finally
         {
@@ -201,7 +205,7 @@ public sealed class AssistantRoutesTests
         Assert.InRange(solver, 0.90 * hand, 1.0 * hand + 1e-6); // com passo de 3 m (para o CI) as rodas não caem na posição exata
 
         var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
-            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.JsonOptions)!);
+            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.Strict)!);
         TestContext.Current.TestOutputHelper?.WriteLine(string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
         Assert.True(sizing.Apply(s.History, [0]));
         // Com a flecha horizontal da viga de rolamento escalada por I_z (Catálogo, #997), a troca converge: sem "os grupos
@@ -289,7 +293,7 @@ public sealed class AssistantRoutesTests
         }
 
         var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
-            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.JsonOptions)!);
+            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.Strict)!);
         TestContext.Current.TestOutputHelper?.WriteLine(string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
         Assert.DoesNotContain(sizing.Changes[0], c => c.Alvo == "observação");
         Assert.True(sizing.Apply(s.History, [0]));
@@ -362,7 +366,7 @@ public sealed class AssistantRoutesTests
         }
 
         var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
-            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.JsonOptions)!);
+            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.Strict)!);
         TestContext.Current.TestOutputHelper?.WriteLine(string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
         Assert.True(sizing.Apply(s.History, [0]));
         // À mão, ELU 1,4·(2,5·2,5 + 0,5) + 1,5·5·2,5 = 28,2 kN/m e M = 127 kN·m: o W 310 x 32,7 (Mpl,Rd = 110 kN·m no MR250)
@@ -444,7 +448,7 @@ public sealed class AssistantRoutesTests
         }
 
         var sizing = Reacao.Editor.Assistant.Proposal.Create(d, "e2e", "dimensione",
-            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.JsonOptions)!);
+            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.Strict)!);
         TestContext.Current.TestOutputHelper?.WriteLine(string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
         // A troca olha os nós soldados (Catálogo, #1026): nenhum nó que atendia deixa de atender.
         Assert.DoesNotContain(sizing.Changes[0], c => c.Alvo == "ligações que deixam de atender");
@@ -549,17 +553,15 @@ public sealed class AssistantRoutesTests
               "secaoViga":"W 460 x 60,0","secaoSecundaria":"W 360 x 51,0","secaoContraventamento":"W 200 x 26,6","material":"A572-50",
               "laje":{"alturaForma":0.075,"espessuraCapa":0.075,"fck":25}}]
             """);
-        Assert.Equal(2 * 2, s.Document.LoadPanels.Count);
+        // 2 vãos × 2 pisos de piso e, desde o #1100, os panos de fachada para o vento: por pavimento, 2 vãos em X e 1 em Y
+        // em cada face, 2 × (2 + 1) × 2 = 12.
+        Assert.Equal(2 * 2 + 12, s.Document.LoadPanels.Count);
         Assert.Contains(s.Document.DesignCriteria, c => c.Name == "Prédio · vigas secundárias" && c.Options!["composite.slab.kind"] == "2");
         Approve(s, $$"""
             [{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
              {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
              {"tipo":"carga_pano","caso":"G","valor":-3.5},
              {"tipo":"carga_pano","caso":"Q","valor":-3},
-             {"tipo":"acrescentar_pano","contorno":[[0,0,0],[16,0,0],[16,0,7],[0,0,7]]},
-             {"tipo":"acrescentar_pano","contorno":[[0,9,0],[16,9,0],[16,9,7],[0,9,7]]},
-             {"tipo":"acrescentar_pano","contorno":[[0,0,0],[0,9,0],[0,9,7],[0,0,7]]},
-             {"tipo":"acrescentar_pano","contorno":[[16,0,0],[16,9,0],[16,9,7],[16,0,7]]},
              {"tipo":"gerar_vento","v0":0,"latitude":{{Lat}},"longitude":{{Lon}},"cpi":[0],"categoria":"IV","grupoS3":2,"direcoes":[0,90]},
              {"tipo":"gerar_combinacoes"}]
             """);
@@ -568,7 +570,7 @@ public sealed class AssistantRoutesTests
         Assert.Equal(4, g.Loads.OfType<Reacao.Core.Model.PanelLoad>().Count());
 
         var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
-            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.JsonOptions)!);
+            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.Strict)!);
         var mass = sizing.Changes[0].Single(c => c.Alvo == "massa de aço dos grupos");
         TestContext.Current.TestOutputHelper?.WriteLine($"massa: {mass.Antes} → {mass.Depois}; " + string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
         Assert.True(sizing.Apply(s.History, [0]));

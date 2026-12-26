@@ -25,15 +25,49 @@ public sealed partial class MainWindowViewModel
     {
         if (!_resultPanes.ContainsKey(pane))
         {
-            Dock.DockableClosed += (_, e) =>
-            {
-                if (e.Dockable == pane)
-                    _resultPanes.Remove(pane);
-            };
+            WhenClosed(pane, () => _resultPanes.Remove(pane));
         }
 
         _resultPanes[pane] = (new WeakReference<ResultSet>(set), _resultPanes.GetValueOrDefault(pane).Suffix);
         MarkOutdatedPanes();
+    }
+
+    // A inscrição sai com a tela: senão cada tela fechada continuaria viva, com o cálculo dela junto.
+    private void WhenClosed(Document pane, Action action)
+    {
+        EventHandler<Dock.Model.Core.Events.DockableClosedEventArgs>? closed = null;
+        closed = (_, e) =>
+        {
+            if (e.Dockable != pane)
+                return;
+            Dock.DockableClosed -= closed;
+            action();
+        };
+        Dock.DockableClosed += closed;
+    }
+
+    /// <summary>
+    /// Outro projeto no lugar: o cálculo do anterior (gigabytes num prédio) sai da memória, as telas com os números dele
+    /// fecham e a comparação de cálculos recomeça.
+    /// </summary>
+    private void ForgetResults()
+    {
+        if (!LastResults.HasResults)
+            return;
+        LastResults = ResultSet.Empty;
+        _resultsDocument = _linearOf = null;
+        _previousRun = _currentRun = null;
+        lock (_memorialLock)
+            (_memorialModel, _memorialBuilt) = (null, null);
+        ResultsView.SetResults(ResultSet.Empty, ModelDocument.Empty());
+        foreach (var pane in _resultPanes.Keys.ToList())
+            Dock.CloseDockable(pane);
+        _resultPanes.Clear();
+        (MemberChecks, ConcreteChecks, TimberChecks, ConnectionChecks) = (null, null, null, null);
+        (LoadReduction, GlobalStability, ProjectSummary) = (null, null, null);
+        ShowCheckColors();
+        Dock.Messages?.Show([]);
+        StatusBar.Analysis = _l["status.noAnalysis"];
     }
 
     private bool IsOutdated(Document pane) => _resultPanes.TryGetValue(pane, out var p) && p.Suffix is not null;

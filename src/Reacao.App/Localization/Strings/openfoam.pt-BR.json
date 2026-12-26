@@ -40,5 +40,8 @@
   "openfoam.iterations.tip": "Mais iterações quando o Cp sai “ainda variando”: o Cp é a média das últimas 40%.",
   "openfoam.residual": "Resíduo da pressão",
   "openfoam.residual.axes": "Horizontal: iterações da direção. Vertical: resíduo inicial da pressão em escala log, de 1 (topo) a 0,00001 (base). Na esteira do RANS permanente ele costuma parar perto de 0,01; o que decide é o Cp parar de andar.",
-  "openfoam.resume": "{0} de {1} direções ficaram gravadas no arquivo e foram desmarcadas; clique em Rodar para continuar com as que faltam."
+  "openfoam.resume": "{0} de {1} direções ficaram gravadas no arquivo e foram desmarcadas; clique em Rodar para continuar com as que faltam.",
+  "openfoam.closeGaps": "Fechar frestas só no túnel",
+  "openfoam.closeGaps.tip": "Leva cada vértice da fresta até o pano vizinho só na geometria do túnel. O modelo não muda, e o resultado registra o que foi fechado.",
+  "openfoam.outdated": "Cp desatualizado ({0}): {1} Rode de novo essas direções."
 }

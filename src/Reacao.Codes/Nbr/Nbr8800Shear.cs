@@ -33,6 +33,14 @@ public static class Nbr8800Shear
         return new ShearResult(resistance, lambda, lp, lr, step);
     }
 
+    /// <summary>
+    /// Seção sólida retangular (barra chata), que 5.4.3 não trata: por analogia com a mesa de 5.4.3.5, a seção inteira
+    /// como uma chapa de altura h na direção da força e espessura t, k_v = 1,2 e A_w = h·t (a favor da segurança: as
+    /// duas bordas livres têm o menor k_v da norma).
+    /// </summary>
+    public static ShearResult SolidRectangle(double depth, double width, SteelGrade steel, double? shear = null) =>
+        Generic(depth / width, 1.2, depth * width, steel, "5.4.3.5", "V_pl = 0,60 · h·t · f_y (por analogia)", shear);
+
     /// <summary>Tubo retangular ou caixão (5.4.3.2): k_v = 5,0, h da alma (parte plana no tubo), A_w = 2·h·t_w.</summary>
     public static ShearResult Box(BoxSection s, SteelGrade steel, double? shear = null) =>
         Generic(s.WebFlat / s.Tw, 5.0, 2 * s.WebFlat * s.Tw, steel, "5.4.3.2", "V_pl = 0,60 · 2·h·t_w · f_y", shear);

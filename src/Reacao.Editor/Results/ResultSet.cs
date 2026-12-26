@@ -1,4 +1,5 @@
 using Reacao.Core.Diagnostics;
+using Reacao.Core.Preprocessing;
 using Reacao.Core.Model;
 using Reacao.Core.Validation;
 using Reacao.Editor.Document;
@@ -224,11 +225,14 @@ public static class AnalysisRunner
         var need = each * combinations;
         if (need <= 0.8 * freeBytes)
             return null;
-        return new ResultMessage(MessageSeverity.Error, "MEMORIA_INSUFICIENTE",
+        return new ResultMessage(MessageSeverity.Error, MemoryShortCode,
             $"As {combinations} combinações, resolvidas uma a uma (tirantes, base que descola ou 2ª ordem), precisam de cerca de " +
             $"{need / 1e9:0.0} GB para guardar os resultados, e há {freeBytes / 1e9:0.0} GB livres. Nada foi calculado. Feche outros " +
             "programas ou reduza as combinações (menos posições da ponte rolante, casos reunidos em grupos de cargas).", []);
     }
+
+    /// <summary>Código do erro de <see cref="CombinationMemory"/>: combinações que não cabem na memória livre, nada calculado.</summary>
+    public const string MemoryShortCode = "MEMORIA_INSUFICIENTE";
 
     /// <summary>Memória física livre agora (bytes).</summary>
     private static long FreeMemory()
@@ -247,6 +251,7 @@ public static class AnalysisRunner
     /// <summary>Só a verificação do modelo, sem calcular.</summary>
     public static IReadOnlyList<ResultMessage> Verify(ModelDocument document)
     {
+        using var profileScope = Catalog.ProfileScope.For(document);
         StructuralModel model;
         try
         {
@@ -259,7 +264,29 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(PlateOverlap.Check(model)).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(PanelsOffPlane(model)).Concat(PlateOverlap.Check(model)).ToList();
+    }
+
+    /// <summary>
+    /// Barras dentro do contorno de um pano, mas fora do plano dele por poucos centímetros: a carga delas vai toda para as
+    /// que estão no plano (a terça da cumeeira, no galpão refeito pelo assistente, recebia o vento do telhado inteiro).
+    /// </summary>
+    private static IEnumerable<ResultMessage> PanelsOffPlane(StructuralModel model)
+    {
+        foreach (var panel in model.LoadPanels)
+        {
+            var heavy = model.LoadCases.Any(c => c.PanelLoads.Any(l => l.Panel == panel.Id)) && panel.Validate().Count == 0
+                ? PanelLoadDistribution.Concentrated(model, panel) : [];
+            if (heavy.Count > 0)
+                yield return new ResultMessage(MessageSeverity.Warning, "PANO_CARGA_CONCENTRADA",
+                    $"Pano {panel.Id}: {heavy.Count} barra(s) recebem bem mais que a faixa delas: {string.Join("; ", heavy.Take(4).Select(h => $"barra {h.Member.Id} com {h.Width:0.##} m de largura de carga para {h.Strip:0.##} m de faixa"))}{(heavy.Count > 4 ? "…" : "")}. Confira se as barras vizinhas estão no plano do pano e se a direção do vão está certa.",
+                    [.. heavy.Select(h => EntityRef.Member(h.Member.Id))]);
+            var off = PanelLoadDistribution.OffPlane(model, panel);
+            if (off.Count > 0)
+                yield return new ResultMessage(MessageSeverity.Warning, "PANO_FORA_DO_PLANO",
+                    $"Pano {panel.Id}: {off.Count} barra(s) dentro do contorno ficaram fora do plano dele (até {off.Max(o => o.Offset) * 1000:0} mm) e não recebem a carga, que vai para as que estão no plano. Confira a altura dos cantos do pano: barras {string.Join(", ", off.Take(8).Select(o => o.Member.Id))}{(off.Count > 8 ? "…" : "")}.",
+                    [.. off.Select(o => EntityRef.Member(o.Member.Id))]);
+        }
     }
 
     /// <summary>
@@ -315,6 +342,7 @@ public static class AnalysisRunner
 
     public static (StructuralModel? Model, List<ResultMessage> Messages, bool CanRun) Prepare(ModelDocument document)
     {
+        using var profileScope = Catalog.ProfileScope.For(document);
         StructuralModel model;
         try
         {
@@ -325,7 +353,7 @@ public static class AnalysisRunner
             return (null, [new ResultMessage(MessageSeverity.Error, "DOCUMENTO", e.Message, [])], false);
         }
 
-        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(PanelsOffPlane(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)
@@ -419,6 +447,7 @@ public static class AnalysisRunner
     public static ResultSet Run(ModelDocument document, long version, CancellationToken cancel = default, IProgress<AnalysisProgress>? progress = null,
         bool secondOrder = false)
     {
+        using var profileScope = Catalog.ProfileScope.For(document);
         // Com uma barra por lado, a rigidez geométrica cúbica perde parte do P-δ dentro da barra perto da carga crítica
         // (pilar em balanço a 0,8·P_cr: 2,3% a menos no topo; com 2 trechos, menos de 1%). Só na 2ª ordem, as barras de
         // pórtico vão em 2 trechos; o documento não muda.

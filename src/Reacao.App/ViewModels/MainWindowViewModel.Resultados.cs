@@ -67,6 +67,7 @@ public sealed partial class MainWindowViewModel
         if (checks?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(checks))
         {
             checks = create();
+            checks.Work = this;
             checks.SelectMember = id =>
             {
                 Interaction.Tool = ToolMode.Select;
@@ -86,17 +87,19 @@ public sealed partial class MainWindowViewModel
                 }
             };
             // Clicar a barra no desenho mostra a verificação dela embaixo.
-            Interaction.PropertyChanged += (_, e) =>
+            System.ComponentModel.PropertyChangedEventHandler select = (_, e) =>
             {
                 if (e.PropertyName == nameof(InteractionState.Selection) && Interaction.Selection.Members.Count == 1)
                     checks.ShowMember(Interaction.Selection.Members.First());
             };
+            Interaction.PropertyChanged += select;
             // Fechar a faixa devolve as cores e os resultados normais.
-            Dock.DockableClosed += (_, e) =>
+            WhenClosed(checks, () =>
             {
-                if (e.Dockable == checks)
-                    checks.ClearColorsCommand.Execute(null);
-            };
+                Interaction.PropertyChanged -= select;
+                checks.Abandon();
+                checks.ClearColorsCommand.Execute(null);
+            });
         }
 
         // Faixa embaixo, na frente das mensagens, e o 3D só com o dimensionamento (sem deformada, diagramas nem a barra

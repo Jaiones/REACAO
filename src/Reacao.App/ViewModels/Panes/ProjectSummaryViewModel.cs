@@ -8,6 +8,8 @@ using Reacao.Codes.Memorial;
 using Reacao.Core.Model;
 using Reacao.Editor.Results;
 
+using Reacao.App.ViewModels;
+
 namespace Reacao.App.ViewModels.Panes;
 
 /// <summary>Um grupo do resumo: quantos elementos atendem, atendem com pendência, não atendem e não foram verificados.</summary>
@@ -49,6 +51,10 @@ public sealed partial class ProjectSummaryViewModel : Document
     [ObservableProperty]
     private string _message = "";
 
+    /// <summary>A conclusão do memorial, a mesma frase (conta as tabelas em vermelho dos capítulos, que a lista não mostra).</summary>
+    [ObservableProperty]
+    private string _conclusion = "";
+
     [ObservableProperty]
     private bool _isBusy;
 
@@ -56,7 +62,10 @@ public sealed partial class ProjectSummaryViewModel : Document
     public Func<(ResultSet Set, StructuralModel Document)>? Source { get; init; }
 
     /// <summary>Monta o memorial (padrão: <see cref="Reacao.Editor.Reports.ProjectMemorial.Build"/>); a janela passa a montagem guardada.</summary>
-    public Func<StructuralModel, ResultSet, ApostilaLevel, int?, ApostilaDocument>? Builder { get; init; }
+    public MemorialBuild? Builder { get; init; }
+
+    /// <summary>Quem mostra o andamento e o Cancelar (a janela principal); sem janela, roda direto.</summary>
+    public ILongWork Work { get; init; } = DirectWork.Instance;
 
     /// <summary>Leva o 3D até a barra.</summary>
     public Action<int>? SelectMember { get; init; }
@@ -84,6 +93,7 @@ public sealed partial class ProjectSummaryViewModel : Document
             Items.Clear();
             Pendencies.Clear();
             Rates.Clear();
+            Conclusion = "";
             Message = _l["memorial.noResults"];
             return;
         }
@@ -94,7 +104,13 @@ public sealed partial class ProjectSummaryViewModel : Document
         try
         {
             var (set, model) = source;
-            doc = await Task.Run(() => (Builder ?? Reacao.Editor.Reports.ProjectMemorial.Build)(model, set, ApostilaLevel.Summary, null));
+            var build = Builder ?? Reacao.Editor.Reports.ProjectMemorial.BuildWithProgress;
+            doc = await Work.RunAsync(_l["progress.stage.memorial"], (progress, token) => build(model, set, ApostilaLevel.Summary, null, progress, token));
+        }
+        catch (OperationCanceledException)
+        {
+            Message = _l["checks.cancelled"];
+            return;
         }
         finally
         {
@@ -130,6 +146,7 @@ public sealed partial class ProjectSummaryViewModel : Document
             foreach (var r in t.Rows)
                 Rates.Add(r[3] == "—" ? $"{r[0]}: {r[1]} ({r[2]})" : $"{r[0]}: {r[3]} ({r[1]} / {r[2]})");
 
+        Conclusion = doc.Opening.SelectMany(ch => ch.Paragraphs).LastOrDefault(p => p.StartsWith("Conclusão:", StringComparison.Ordinal)) ?? "";
         var all = doc.Elements.Count;
         var fails = doc.Elements.Count(e => e.Status == CheckStatus.Fails);
         Message = _l.Format("summary.message", all, fails, Items.Count - fails, Pendencies.Count);

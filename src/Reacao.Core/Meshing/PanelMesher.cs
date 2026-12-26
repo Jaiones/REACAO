@@ -636,82 +636,100 @@ public static class PanelMesher
             return (d1 >= -eps && d2 >= -eps && d3 >= -eps) || (d1 <= eps && d2 <= eps && d3 <= eps);
         }
 
+        static (int, int) Edge(int a, int b) => (Math.Min(a, b), Math.Max(a, b));
+
+        // Triângulos de cada lado, atualizados a cada ponto: refazer a tabela inteira por ponto levava dezenas de segundos em
+        // laje de alguns milhares de elementos. Os retirados ficam marcados e a lista é compactada de tempos em tempos.
+        var alive = new List<bool> { true };
+        var byEdge = new Dictionary<(int, int), List<int>>();
+        void Link(int t)
+        {
+            var (a, b, c) = triangles[t];
+            foreach (var key in new[] { Edge(a, b), Edge(b, c), Edge(c, a) })
+            {
+                if (!byEdge.TryGetValue(key, out var list))
+                {
+                    byEdge[key] = list = new List<int>(2);
+                }
+
+                list.Add(t);
+            }
+        }
+
+        Link(0);
+        var removed = 0;
         for (var i = 0; i < n; i++)
         {
-            // Cavidade: triângulos cujo círculo circunscrito contém o ponto, tomados por vizinhança a partir do
-            // triângulo que contém o ponto. A busca por vizinhança mantém a cavidade conexa mesmo com pontos sobre
-            // um mesmo círculo (contorno circular, arranjos regulares), em que o teste do círculo fica indeciso.
-            var byEdge = new Dictionary<(int, int), List<int>>();
-            for (var t = 0; t < triangles.Count; t++)
+            if (removed > triangles.Count / 2)
             {
-                var (a, b, c) = triangles[t];
-                foreach (var edge in new[] { (a, b), (b, c), (c, a) })
+                triangles = triangles.Where((_, t) => alive[t]).ToList();
+                alive = Enumerable.Repeat(true, triangles.Count).ToList();
+                byEdge.Clear();
+                removed = 0;
+                for (var t = 0; t < triangles.Count; t++)
                 {
-                    var key = (Math.Min(edge.Item1, edge.Item2), Math.Max(edge.Item1, edge.Item2));
-                    if (!byEdge.TryGetValue(key, out var list))
-                    {
-                        byEdge[key] = list = new List<int>(2);
-                    }
-
-                    list.Add(t);
+                    Link(t);
                 }
             }
 
-            var seed = triangles.FindIndex(t => Contains(t, points[i]));
-            var isBad = new bool[triangles.Count];
+            // Cavidade: triângulos cujo círculo circunscrito contém o ponto, tomados por vizinhança a partir do
+            // triângulo que contém o ponto. A busca por vizinhança mantém a cavidade conexa mesmo com pontos sobre
+            // um mesmo círculo (contorno circular, arranjos regulares), em que o teste do círculo fica indeciso.
+            var bad = new SortedSet<int>();
             var stack = new Stack<int>();
-            if (seed >= 0)
+            for (var t = 0; t < triangles.Count; t++)
             {
-                isBad[seed] = true;
-                stack.Push(seed);
+                if (alive[t] && Contains(triangles[t], points[i]))
+                {
+                    bad.Add(t);
+                    stack.Push(t);
+                    break;
+                }
             }
 
             while (stack.Count > 0)
             {
                 var (a, b, c) = triangles[stack.Pop()];
-                foreach (var edge in new[] { (a, b), (b, c), (c, a) })
+                foreach (var key in new[] { Edge(a, b), Edge(b, c), Edge(c, a) })
                 {
-                    foreach (var neighbour in byEdge[(Math.Min(edge.Item1, edge.Item2), Math.Max(edge.Item1, edge.Item2))])
+                    foreach (var neighbour in byEdge[key])
                     {
-                        if (!isBad[neighbour] && InCircle(triangles[neighbour], points[i]))
+                        if (!bad.Contains(neighbour) && InCircle(triangles[neighbour], points[i]))
                         {
-                            isBad[neighbour] = true;
+                            bad.Add(neighbour);
                             stack.Push(neighbour);
                         }
                     }
                 }
             }
 
-            var bad = new List<(int A, int B, int C)>();
-            var keep = new List<(int A, int B, int C)>();
-            for (var t = 0; t < triangles.Count; t++)
-            {
-                (isBad[t] ? bad : keep).Add(triangles[t]);
-            }
-
             // Contorno da cavidade: lados que aparecem uma só vez entre os triângulos retirados.
             var count = new Dictionary<(int, int), int>();
-            foreach (var (a, b, c) in bad)
+            foreach (var t in bad)
             {
-                foreach (var edge in new[] { (a, b), (b, c), (c, a) })
+                var (a, b, c) = triangles[t];
+                foreach (var key in new[] { Edge(a, b), Edge(b, c), Edge(c, a) })
                 {
-                    var key = (Math.Min(edge.Item1, edge.Item2), Math.Max(edge.Item1, edge.Item2));
                     count[key] = count.GetValueOrDefault(key) + 1;
+                    byEdge[key].Remove(t);
                 }
+
+                alive[t] = false;
+                removed++;
             }
 
             foreach (var (edge, times) in count)
             {
                 if (times == 1)
                 {
-                    keep.Add((edge.Item1, edge.Item2, i));
+                    triangles.Add((edge.Item1, edge.Item2, i));
+                    alive.Add(true);
+                    Link(triangles.Count - 1);
                 }
             }
-
-            triangles = keep;
         }
 
-        return triangles.Where(t => t.A < n && t.B < n && t.C < n).ToList();
+        return triangles.Where((t, k) => alive[k] && t.A < n && t.B < n && t.C < n).ToList();
     }
 
     /// <summary>
@@ -873,6 +891,8 @@ public static class PanelMesher
                 Design = m.Design,
                 Criterion = m.Criterion,
                 Placement = m.Placement,
+                WindExtraWidth = m.WindExtraWidth,
+                WebOpenings = m.WebOpeningsBetween(t0 * m.Length, t1 * m.Length, i + 2 == stations.Count),
             };
             pieces.Add(model.AddMember(piece));
             parts.Add((piece, t0, t1));

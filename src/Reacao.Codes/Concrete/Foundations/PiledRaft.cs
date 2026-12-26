@@ -64,26 +64,35 @@ public static class PiledRaft
     public static RaftPilePunching Pile(RaftPile pile, double dx, double dy, double rhoX, double rhoY,
         ConcreteDesignParameters concrete, (double XMin, double YMin, double XMax, double YMax)? raft = null)
     {
+        return Pile(pile, dx, dy, rhoX, rhoY, concrete, ArcInside(pile.X, pile.Y, pile.Diameter / 2 + (dx + dy), raft));
+    }
+
+    /// <summary>
+    /// Punção da estaca com o comprimento <paramref name="u1"/> de C' já medido (radier de contorno qualquer) e o resto da
+    /// força que atravessa C' (<paramref name="others"/>, kN): as estacas vizinhas dentro dele menos os pilares.
+    /// </summary>
+    public static RaftPilePunching Pile(RaftPile pile, double dx, double dy, double rhoX, double rhoY,
+        ConcreteDesignParameters concrete, double u1, double others = 0)
+    {
         if (!(pile.Diameter > 0 && dx > 0 && dy > 0)) throw new ArgumentException("Exige diâmetro, dx e dy maiores que zero.");
         var d = (dx + dy) / 2;
         var f = Math.Max(pile.Design, 0);
         return new RaftPilePunching(f / (Math.PI * pile.Diameter * d), Punching.TauRd2(concrete),
-            f / (ArcInside(pile.X, pile.Y, pile.Diameter / 2 + 2 * d, raft) * d), Punching.TauRd1(d, rhoX, rhoY, concrete));
+            Math.Max(f + others, 0) / (u1 * d), Punching.TauRd1(d, rhoX, rhoY, concrete));
     }
 
     /// <summary>Comprimento do círculo de centro (x, y) e raio r que fica dentro do retângulo.</summary>
     public static double ArcInside(double x, double y, double r, (double XMin, double YMin, double XMax, double YMax)? box)
     {
-        if (box is not { } b) return 2 * Math.PI * r;
+        return box is not { } b ? 2 * Math.PI * r : ArcInside(x, y, r, (px, py) => px >= b.XMin && px <= b.XMax && py >= b.YMin && py <= b.YMax);
+    }
+
+    /// <summary>Comprimento do círculo que fica dentro de um contorno qualquer, dado pelo teste de ponto.</summary>
+    public static double ArcInside(double x, double y, double r, Func<double, double, bool> inside)
+    {
         const int n = 7200; // 0,05°: erro de discretização bem abaixo de 0,1 %
-        var inside = 0;
-        for (var i = 0; i < n; i++)
-        {
-            var t = 2 * Math.PI * (i + 0.5) / n;
-            var (px, py) = (x + r * Math.Cos(t), y + r * Math.Sin(t));
-            if (px >= b.XMin && px <= b.XMax && py >= b.YMin && py <= b.YMax) inside++;
-        }
-        return 2 * Math.PI * r * inside / n;
+        return 2 * Math.PI * r / n * Enumerable.Range(0, n).Select(i => 2 * Math.PI * (i + 0.5) / n)
+            .Count(t => inside(x + r * Math.Cos(t), y + r * Math.Sin(t)));
     }
 
     /// <summary>

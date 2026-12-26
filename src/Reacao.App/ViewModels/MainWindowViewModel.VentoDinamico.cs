@@ -10,8 +10,8 @@ public sealed partial class MainWindowViewModel
     public void OpenDynamicWind()
     {
         if (DynamicWind?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(DynamicWind))
-            DynamicWind = new DynamicWindViewModel(_l, edit => Session.History.Execute(edit));
-        DynamicWind.Refresh(Session.Document);
+            DynamicWind = new DynamicWindViewModel(_l, () => Session.Document, edit => Session.History.Execute(edit));
+        DynamicWind.Refresh();
         Dock.AddDocument(DynamicWind);
     }
 }

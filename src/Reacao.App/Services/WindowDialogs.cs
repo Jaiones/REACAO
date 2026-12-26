@@ -30,7 +30,7 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
         {
             Title = l["underlays.import"],
             AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType(l["underlays.filter"]) { Patterns = ["*.dwg", "*.dxf", "*.pdf", "*.DWG", "*.DXF", "*.PDF"] }],
+            FileTypeFilter = [new FilePickerFileType(l["underlays.filter"]) { Patterns = ["*.dwg", "*.dxf", "*.pdf", "*.ifc", "*.DWG", "*.DXF", "*.PDF", "*.IFC"] }],
         });
         return files.Count == 0 ? null : files[0].TryGetLocalPath();
     }
@@ -97,6 +97,14 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
             (l["dialog.cancel"], false, () => choice = SaveChoice.Cancel));
         await Escapable(dialog).ShowDialog(owner);
         return choice;
+    }
+
+    public async Task<bool> AskYesNoAsync(string title, string message, string yes, string no)
+    {
+        var answer = false;
+        var dialog = Build(title, message, (yes, true, () => answer = true), (no, false, () => answer = false));
+        await Escapable(dialog).ShowDialog(owner);
+        return answer;
     }
 
     public async Task ShowErrorAsync(string title, string message)

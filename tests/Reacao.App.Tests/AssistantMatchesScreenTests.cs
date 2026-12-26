@@ -45,7 +45,7 @@ public sealed class AssistantMatchesScreenTests : IDisposable
         foreach (var line in Reacao.Editor.Reports.DesignCoverage.Outside(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document), slabsChecked: true))
         {
             Assert.Contains(line, assistant.Fora ?? []);
-            Assert.Contains(line, _s.Vm.MemberChecks!.Pendencies);
+            Assert.Contains(Reacao.Editor.Reports.ProjectMemorial.WithoutTools(line), _s.Vm.MemberChecks!.Pendencies); // a tela tira os nomes das ferramentas da IA
         }
     }
 }

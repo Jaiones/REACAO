@@ -97,7 +97,11 @@ public sealed partial class FoundationsViewModel : ObservableObject
             new(l["foundations.kind.edge"], FoundationKind.EdgeFooting), new(l["foundations.kind.combined"], FoundationKind.CombinedFooting),
         ];
         _kind = Kinds[0];
+        PileGroups = new PileGroupsViewModel(l, _results, run);
     }
+
+    /// <summary>Aba das estacas em grupo sob um radier (formato 44).</summary>
+    public PileGroupsViewModel PileGroups { get; }
 
     public IReadOnlyList<Choice<FoundationKind>> Kinds { get; }
 
@@ -153,6 +157,9 @@ public sealed partial class FoundationsViewModel : ObservableObject
     /// <summary>Segundo pilar da associada: nó (para trazer a reação) e carga de serviço, kN.</summary>
     [ObservableProperty] private string _node2 = "";
     [ObservableProperty] private string _n2 = "0";
+    /// <summary>Seção da viga alavanca da divisa (bw × h, m): com ela a tela dá a armadura de cima e os estribos.</summary>
+    [ObservableProperty] private string _leverBw = "0,25";
+    [ObservableProperty] private string _leverH = "0,60";
     [ObservableProperty] private string _summary = "";
     [ObservableProperty] private string _error = "";
 
@@ -245,7 +252,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
     private int? _selectedNode;
 
     // De onde vieram as reações da aba Cargas; nulo quando as linhas são só digitadas.
-    private (string Node, ResultSet Results)? _loadsFrom;
+    private (string Node, WeakReference<ResultSet> Results)? _loadsFrom;
 
     partial void OnSelectedSavedChanged(Choice<Foundation>? value)
     {
@@ -284,6 +291,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
     public void Refresh(ModelDocument d, SelectionSet selection)
     {
         _document = d;
+        PileGroups.Refresh(d, selection);
         var saved = d.Foundations.OrderBy(f => f.Id).ToList();
         if (!saved.SequenceEqual(Saved.Select(s => s.Value)))
         {
@@ -546,7 +554,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
 
         Loads.Clear();
         ClearChecks();
-        _loadsFrom = (Node.Trim(), set);
+        _loadsFrom = (Node.Trim(), new(set));
         foreach (var c in forces.Combinations)
         {
             if (set.States.FirstOrDefault(s => s.Name == c.Name)?.State is not { } state)
@@ -601,7 +609,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
             loads.Add(new FoundationLoad(row.Name, row.Ultimate, n, ma, mb, ha, hb));
         }
 
-        if (_loadsFrom is { } from && !ReferenceEquals(from.Results, _results()))
+        if (_loadsFrom is { } from && !(from.Results.TryGetTarget(out var used) && ReferenceEquals(used, _results())))
             Notes.Add(_l["foundations.note.oldResults"]);
 
         // Divisa e associada: o pré-dimensionamento vem antes e já preenche a largura b que vai ao registro.
@@ -625,20 +633,80 @@ public sealed partial class FoundationsViewModel : ObservableObject
             Ma = l.Ma * cos + l.Mb * sin, Mb = -l.Ma * sin + l.Mb * cos, Ha = l.Ha * cos + l.Hb * sin, Hb = -l.Ha * sin + l.Hb * cos,
         };
         var first = loads.Select(ToAxes).ToList();
-        // shortcut: o segundo pilar da associada entra só com N2 nas combinações de serviço; trazer os esforços dele por combinação quando a tela tiver a segunda tabela.
-        var second = loads.Where(l => !l.Ultimate).Select(l => new FoundationLoad(l.Combination, false, Parse(N2) ?? 0)).ToList();
+        // Associada: o segundo pilar entra com N, momentos e cortantes de cada combinação do cálculo (antes só com N2 de
+        // serviço, o que tirava os momentos dele do solo, contra a segurança). Sem resultado do nó 2, fica o N2 digitado, com nota.
+        var fromModel = IsCombined ? SecondColumnLoads(record.Columns[1].Node) : [];
+        var second = fromModel.Count > 0
+            ? fromModel.Select(ToAxes).ToList()
+            : loads.Where(l => !l.Ultimate).Select(l => new FoundationLoad(l.Combination, false, Parse(N2) ?? 0)).ToList();
+        if (IsCombined && fromModel.Count == 0)
+            Notes.Add(_l["foundations.note.secondOnlyN"]);
         var result = FoundationDesigner.Check(record, n => n == record.Columns[0].Node ? first : second,
             n => _document.Nodes.TryGetValue(n, out var p) ? (p.X, p.Y) : (0, 0));
 
         ShowRequired(result);
         foreach (var c in result.Checks)
             Checks.Add(new FootingCheckRow(c.Title, c.Combination, double.IsFinite(c.Utilization) ? c.Utilization.ToString("0.00", _l.Culture) : "∞", c.Ok, c.Trail.ToText()));
-        foreach (var n in result.Notes)
+        foreach (var n in result.Notes.Where(n => !(IsEdge && n.Id == "VIGA_ALAVANCA" && LeverBeamRow(result) is not null)))
             Notes.Add(n.Message);
+        if (IsEdge && LeverBeamRow(result) is { } lever)
+            Checks.Add(lever);
         SelectedCheck = Checks.FirstOrDefault(c => !c.Ok) ?? Checks.FirstOrDefault();
         var errors = result.Notes.Count(n => n.Kind == CriteriaIssueKind.Error);
         var fails = Checks.Count(c => !c.Ok);
         Summary = errors + fails == 0 ? _l[IsPair ? "foundations.pair.done" : "foundations.ok"] : _l.Format("foundations.fail", errors + fails);
+    }
+
+    /// <summary>
+    /// Viga alavanca da divisa com a seção digitada (<see cref="AssociatedFootings.LeverBeam"/>): Md,viga e Vd,viga da
+    /// verificação BIELA_PILAR que governa, armadura de cima, estribos e bielas. Nulo sem a verificação ou sem a seção,
+    /// e aí fica a pendência VIGA_ALAVANCA do Concreto.
+    /// </summary>
+    private FootingCheckRow? LeverBeamRow(MemberCheckResult result)
+    {
+        if (result.Checks.FirstOrDefault(c => c.Id == "BIELA_PILAR") is not { } strut || Read(LeverBw, LeverH, Cover, Fck) is not { } v)
+            return null;
+        double? Of(string name) => strut.Trail.All().SelectMany(t => t.Symbols).FirstOrDefault(x => x.Name == name)?.Value;
+        if (Of("Md,viga") is not { } md || Of("Vd,viga") is not { } vd || !(v[0] > 0 && v[1] > v[2] && v[3] is >= 20 and <= 90))
+            return null;
+        (double As, double Asw, double VRd2, bool Ok) r;
+        try
+        {
+            r = AssociatedFootings.LeverBeam(Math.Abs(md), vd, v[0], v[1], v[2], new Reacao.Codes.Concrete.ConcreteDesignParameters(v[3]));
+        }
+        catch (ArgumentException e)
+        {
+            // Seção que não fecha a flexão (linha neutra fora do limite): não atende, com o motivo na trilha.
+            return new FootingCheckRow(_l["foundations.lever.item"], strut.Combination, "—", false, e.Message);
+        }
+
+        var (asTop, asw, vrd2, ok) = r;
+        string F(double x, string unit) => x.ToString("0.00", _l.Culture) + " " + unit;
+        var trail = _l.Format("foundations.lever.trail", F(v[0] * 100, "cm"), F(v[1] * 100, "cm"), F(Math.Abs(md), "kN·m"), F(Math.Abs(vd), "kN"),
+            F(asTop * 1e4, "cm²"), F(asw * 1e4, "cm²/m"), F(vrd2, "kN"));
+        return new FootingCheckRow(_l["foundations.lever.item"], strut.Combination,
+            _l.Format("foundations.lever.value", F(asTop * 1e4, "cm²"), F(asw * 1e4, "cm²/m")), ok, trail);
+    }
+
+    /// <summary>
+    /// Esforços do pilar 2 da associada em cada combinação do último cálculo, na mesma convenção da aba Cargas (eixos do
+    /// modelo); vazio sem resultado ou sem apoio no nó.
+    /// </summary>
+    private List<FoundationLoad> SecondColumnLoads(int node)
+    {
+        var set = _results();
+        if (set.Model is null || set.Model.Supports.All(x => x.Node.Id != node))
+            return [];
+        var list = new List<FoundationLoad>();
+        foreach (var c in new ResultDesignForces(set).Combinations)
+        {
+            if (set.States.FirstOrDefault(x => x.Name == c.Name)?.State is not { } state)
+                continue;
+            var r = state.Reaction(node);
+            list.Add(new FoundationLoad(c.Name, c.Ultimate, r.Fz, -r.My, r.Mx, -r.Fx, -r.Fy));
+        }
+
+        return list;
     }
 
     /// <summary>
