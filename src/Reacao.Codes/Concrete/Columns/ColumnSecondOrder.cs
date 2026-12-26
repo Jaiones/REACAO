@@ -83,9 +83,13 @@ public static class ColumnSecondOrder
     /// </param>
     /// <param name="area">Área da seção, se não for b·h (seção circular: πD²/4).</param>
     /// <param name="gyration">Raio de giração na direção estudada, se não for h/√12 (seção circular: D/4).</param>
+    /// <param name="minimumFloor">
+    /// false: M1d,A fica com os momentos da análise mesmo abaixo de M1d,mín, para a flexão oblíqua com os esforços reais; o
+    /// mínimo entra à parte, em cada direção isolada (envoltória mínima de 15.3.2).
+    /// </param>
     public static ColumnMoment Design(double b, double h, double le, double nd, double m1dTop, double m1dBottom,
         ConcreteDesignParameters concrete, SecondOrderMethod method = SecondOrderMethod.Curvature, bool alphaBIsOne = false,
-        double? area = null, double? gyration = null)
+        double? area = null, double? gyration = null, bool minimumFloor = true)
     {
         if (!(b > 0 && h > 0 && le > 0)) throw new ArgumentException("Exige b, h e ℓe maiores que zero.");
         nd = Math.Abs(nd);
@@ -94,7 +98,7 @@ public static class ColumnSecondOrder
         if (lambda > 90)
             throw new ArgumentOutOfRangeException(nameof(le), lambda, "λ > 90: os métodos aproximados exigem a fluência (15.8.4), ainda fora.");
 
-        var (mMin, alphaB, m1dA, lambda1) = FirstOrder(h, nd, m1dTop, m1dBottom, alphaBIsOne, 0);
+        var (mMin, alphaB, m1dA, lambda1) = FirstOrder(h, nd, m1dTop, m1dBottom, alphaBIsOne, 0, minimumFloor);
         if (lambda <= lambda1)
             return new ColumnMoment(lambda, lambda1, alphaB, mMin, m1dA, m1dA, false);
 
@@ -235,11 +239,11 @@ public static class ColumnSecondOrder
 
     // M1d,mín, αb, M1d,A (com o acréscimo de fluência Nd·ecc somado a e1) e λ1 (11.3.3.4.3, 15.8.2 e 15.8.4).
     private static (double MMin, double AlphaB, double M1dA, double Lambda1) FirstOrder(double h, double nd, double m1dTop,
-        double m1dBottom, bool alphaBIsOne, double creepMoment)
+        double m1dBottom, bool alphaBIsOne, double creepMoment, bool minimumFloor = true)
     {
         var mMin = MinimumMoment(nd, h);
         var mA = Math.Max(Math.Abs(m1dTop), Math.Abs(m1dBottom));
-        var (alphaB, m1dA) = mA < mMin ? (1.0, mMin) : (alphaBIsOne ? 1.0 : AlphaB(m1dTop, m1dBottom), mA);  // 15.8.2 d
+        var (alphaB, m1dA) = mA < mMin ? (1.0, minimumFloor ? mMin : mA) : (alphaBIsOne ? 1.0 : AlphaB(m1dTop, m1dBottom), mA);  // 15.8.2 d
         m1dA += creepMoment;
         return (mMin, alphaB, m1dA, Lambda1(m1dA / nd / h, alphaB));
     }
