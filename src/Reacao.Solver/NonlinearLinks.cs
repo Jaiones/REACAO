@@ -422,16 +422,7 @@ public static class NonlinearLinkAnalysis
     internal static List<(int Q, double Coefficient)> Row(
         LinearStaticAnalysis.Snapshot snapshot, Dictionary<int, int> position, Node node, int component)
     {
-        var index = -1;
-        for (var i = 0; i < snapshot.Nodes.Count; i++)
-        {
-            if (ReferenceEquals(snapshot.Nodes[i], node) || snapshot.Nodes[i].Id == node.Id)
-            {
-                index = i;
-                break;
-            }
-        }
-
+        var index = snapshot.IndexOf(node.Id);
         if (index < 0)
         {
             throw new ArgumentException($"O nó {node.Id} não pertence ao modelo.");

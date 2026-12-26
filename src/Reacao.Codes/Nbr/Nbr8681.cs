@@ -852,7 +852,10 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                     {
                         foreach (var mask in masks)
                         {
-                            Emit(CombinationKind.UltimateSpecial, "ELU-E", rule, permanent.Append(main).Concat(Subset(mask)).ToList(), true, (u, c) =>
+                            // Vento de construção (montagem, estrutura sem fechamento) já é o vento da etapa: o vento do prédio
+                            // pronto não o acompanha, porque só sopra um vento de cada vez.
+                            var others = Subset(mask).Where(u => !(main.Nature == LoadNature.Wind && u.Nature == LoadNature.Wind));
+                            Emit(CombinationKind.UltimateSpecial, "ELU-E", rule, permanent.Append(main).Concat(others).ToList(), true, (u, c) =>
                             {
                                 if (u.Nature == LoadNature.Permanent)
                                 {
@@ -954,7 +957,9 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                 foreach (var mask in masks)
                 {
                     var subset = Subset(mask);
-                    foreach (var leading in subset)
+                    // Sem variáveis (todas aliviam), a combinação só das permanentes também é rara e frequente, como no ELU
+                    // (achado do sorteio contra a enumeração completa: o pior da família ficava de fora).
+                    foreach (var leading in subset.Count == 0 ? new ActionUnit?[] { null } : subset.Cast<ActionUnit?>())
                     {
                         Emit(kind, prefix, rule, permanent.Concat(subset).ToList(), false, (u, c) =>
                         {

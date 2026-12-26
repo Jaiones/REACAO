@@ -60,7 +60,9 @@ public sealed class PileGroupChecksTests
         var column = Assert.Single(SlabChecks.PunchingChecks(m, set));
         Assert.Equal(1.4 * N, column.Fsd, 3);
         Assert.Equal(1.4 * N, column.PileRelief, 0);
-        Assert.True(column.Result.TauSdC > 0);
+        // As estacas estão fora do contorno C: na face do pilar passa a força inteira (antes saía zero, e o esmagamento atendia sempre).
+        Assert.Equal(0, column.Result.TauSdC1, 6);
+        Assert.Equal(1.4 * N / (4 * 0.30 * trail["d"]), column.Result.TauSdC, 0);
 
         var memorial = ProjectMemorial.Build(m, set, ApostilaLevel.Technical);
         var table = Assert.Single(memorial.Chapters.Single(c => c.Title == "Estacas em grupo").Tables);

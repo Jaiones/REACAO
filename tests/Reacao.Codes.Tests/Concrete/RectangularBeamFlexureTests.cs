@@ -70,6 +70,18 @@ public class RectangularBeamFlexureTests
         Assert.Equal(250, fc * (0.45 - y / 2) + fsc * (0.45 - 0.04), 6); // momento em torno do aço tracionado
     }
 
+    [Theory]
+    [InlineData(0.12, 0.09)] // d' menor que a linha neutra limite: Design devolveria armadura dupla
+    [InlineData(0.10, 0.06)] // d' maior: Design recusaria com a mensagem do d'
+    public void SinglyReinforcedRefusesMomentBeyondTheDuctilityLimit(double h, double d)
+    {
+        var c = new ConcreteDesignParameters(25);
+        var y = c.Lambda * 0.45 * d;
+        var limit = c.RectangleStress() * y * (d - y / 2);
+        Assert.Equal(limit / (Nbr6118.Fyd(500_000) * (d - y / 2)), RectangularBeamFlexure.DesignSingly(1, h, d, 0.999 * limit, c).AsRequired, 4e-6);
+        Assert.Contains("aumente a espessura", Assert.Throws<ArgumentException>(() => RectangularBeamFlexure.DesignSingly(1, h, d, -1.001 * limit, c)).Message);
+    }
+
     [Fact]
     public void HighStrengthUsesTighterDuctilityLimit()
     {

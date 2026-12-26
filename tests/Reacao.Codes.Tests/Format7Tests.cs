@@ -313,6 +313,26 @@ public class Format7Tests
     }
 
     /// <summary>
+    /// Terças em posições quaisquer (0; 1,37; 4 m) com o pano de 6 × 4 m: as faixas vão até o meio da distância, 0,685,
+    /// 2,0 e 1,315 m, e a carga é uma só por terça, com o contorno começado em qualquer canto.
+    /// </summary>
+    [Fact]
+    public void OneWayPanelSplitsExactlyHalfwayBetweenBars()
+    {
+        var model = new StructuralModel();
+        foreach (var (y, i) in new[] { 0, 1.37, 4 }.Select((y, i) => (y, i)))
+            model.AddMember(new Member(i + 1, model.AddNode(2 * i + 1, 0, y, 0), model.AddNode(2 * i + 2, 6, y, 0), Beam, Steel));
+        for (var turn = 0; turn < 4; turn++)
+        {
+            var panel = new LoadPanel(1, [.. Rectangle.Skip(turn), .. Rectangle.Take(turn)], PanelDistribution.OneWay) { SpanDirection = new Vector3(0, 1, 0) };
+            var loads = PanelLoadDistribution.Distribute(model, panel, new PanelLoad(1, -5.0)).Loads;
+            Assert.Equal(3, loads.Count);
+            foreach (var (width, i) in new[] { 0.685, 2.0, 1.315 }.Select((w, i) => (w, i)))
+                Assert.Equal(-5 * width, loads.Single(l => l.Member.Id == i + 1).StartValue, 6);
+        }
+    }
+
+    /// <summary>
     /// O pano no modelo de análise: as reações verticais somam a carga do pano (120 kN) mais a carga de 2 kN/m
     /// lançada numa viga de 6 m (12 kN), por equilíbrio.
     /// </summary>

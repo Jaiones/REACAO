@@ -32,8 +32,9 @@ public static class WoodArmer
 
     /// <summary>
     /// Armadura por metro, m²/m, para o momento de cálculo md (kN·m/m) numa faixa de 1 m, pela flexão de viga retangular
-    /// (17.2.2). Só a armadura de cálculo: as mínimas de laje (19.3.3.2) ficam com quem chama.
+    /// (17.2.2). Só a armadura de cálculo: as mínimas de laje (19.3.3.2) ficam com quem chama. Recusa o momento que pede
+    /// armadura de compressão.
     /// </summary>
     public static double SteelPerMeter(double md, double h, double d, ConcreteDesignParameters concrete, double fyk = 500_000) =>
-        md == 0 ? 0 : Beams.RectangularBeamFlexure.Design(1.0, h, d, h - d, Math.Abs(md), concrete, fyk).AsRequired;
+        md == 0 ? 0 : Beams.RectangularBeamFlexure.DesignSingly(1.0, h, d, md, concrete, fyk).AsRequired;
 }

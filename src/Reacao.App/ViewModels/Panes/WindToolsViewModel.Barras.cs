@@ -85,23 +85,8 @@ public sealed partial class WindToolsViewModel
             return;
         }
 
-        var directions = new List<double>();
-        foreach (var part in MemberWindDirections.Split(' ', ';', StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (!TryNumber(part, out var a))
-            {
-                MemberWindResult = _l["windtools.members.directions"];
-                return;
-            }
-
-            directions.Add(a);
-        }
-
-        if (directions.Count == 0)
-        {
-            MemberWindResult = _l["windtools.members.directions"];
+        if (MemberDirections() is not { } directions)
             return;
-        }
 
         var members = ModelBridge.ToModel(Document()).Members.Where(m => ids.Contains(m.Id)).ToList();
         var points = members.SelectMany(m => new[] { m.StartPoint, m.EndPoint }).ToList();
@@ -134,5 +119,62 @@ public sealed partial class WindToolsViewModel
         {
             MemberWindResult = e.Message;
         }
+    }
+
+    /// <summary>Direções digitadas; nulo (com a mensagem posta) quando não há ou não são números.</summary>
+    private List<double>? MemberDirections()
+    {
+        var directions = new List<double>();
+        foreach (var part in MemberWindDirections.Split(' ', ';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!TryNumber(part, out var a))
+            {
+                MemberWindResult = _l["windtools.members.directions"];
+                return null;
+            }
+
+            directions.Add(a);
+        }
+
+        if (directions.Count == 0)
+            MemberWindResult = _l["windtools.members.directions"];
+        return directions.Count == 0 ? null : directions;
+    }
+
+    /// <summary>
+    /// Vento na montagem (ErectionWind): toda a estrutura sem fechamento, barra isolada da Tabela 26 com o S3 do Grupo 5;
+    /// os casos verificam o contraventamento provisório e entram no grupo "Vento nas barras".
+    /// </summary>
+    [RelayCommand]
+    private void GenerateErectionWind()
+    {
+        MemberWindResult = "";
+        var w = wind();
+        if (w is null || !(w.V0 > 0))
+        {
+            MemberWindResult = _l["windtools.error.noWind"];
+            return;
+        }
+
+        if (Document is null || Run is null)
+            return;
+        var members = ModelBridge.ToModel(Document()).Members.ToList();
+        if (members.Count == 0)
+        {
+            MemberWindResult = _l["windtools.members.empty"];
+            return;
+        }
+
+        if (MemberDirections() is not { } directions)
+            return;
+        var points = members.SelectMany(m => new[] { m.StartPoint, m.EndPoint }).ToList();
+        var largest = new[] { points.Max(p => p.X) - points.Min(p => p.X), points.Max(p => p.Y) - points.Min(p => p.Y), points.Max(p => p.Z) - points.Min(p => p.Z) }.Max();
+        var code = Code(w);
+        var cls = w.BuildingClass is null ? code.ClassFor(largest) : Enum.Parse<BuildingClass>(w.BuildingClass);
+        var c = _l.Culture;
+        var made = ErectionWind.Cases(members, code, w.V0, w.S1, Enum.Parse<TerrainCategory>(w.Category), cls, directions);
+        Run(WindEdits.AddMemberCases(made.Select(m => m.Case).ToList()));
+        MemberWindResult = string.Join(Environment.NewLine, new[] { _l.Format("windtools.members.erectionDone", code.S3(ErectionWind.S3Group).Value.ToString("0.00", c)) }
+            .Concat(made.SelectMany(m => new[] { _l.Format("windtools.members.line", m.Case.Name, m.ShadowArea.ToString("0.00", c)) }.Concat(m.Warnings))));
     }
 }

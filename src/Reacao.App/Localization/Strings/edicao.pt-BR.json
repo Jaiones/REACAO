@@ -69,7 +69,7 @@
   "tool.support.done": "{0} em {1} nó(s)",
   "tool.nodalload.prompt": "Carga nodal: clique nos nós ou arraste um retângulo · Esc sai",
   "tool.memberload.prompt": "Carga em barra: clique nas barras ou arraste um retângulo · Esc sai",
-  "tool.load.done": "Carga aplicada em {0} elemento(s) do caso ativo",
+  "tool.load.done": "Carga aplicada em {0} elemento(s)",
   "tool.move.prompt0": "Mover: ponto base",
   "tool.move.prompt1": "Mover: ponto de destino (ou @dx; dy; dz)",
   "tool.copy.prompt0": "Copiar: ponto base",
@@ -591,6 +591,11 @@
   "delete.with.reinforcements": "{0} armadura(s)",
   "delete.with.groups": "{0} lugar(es) em grupos e peças",
   "tool.mirror.noConnections": "{0} ligação(ões) não foram espelhadas (as chapas têm lado): gere as ligações das cópias.",
+  "tool.load.inCase": "no caso {0}.",
+  "tool.load.case": "As cargas entram no caso ativo: {0}. Troque o caso na lista de casos antes de clicar, se for outro.",
+  "wind.facadePanels": "O modelo não tinha panos: foram criados {0} panos nas fachadas para receber o vento (Ctrl+Z desfaz junto).",
+  "edit.facadePanels": "panos nas fachadas",
+  "select.similar.done": "{0} barra(s) com a seção {1} selecionada(s). Terças e longarinas do mesmo perfil vêm juntas: tire da seleção as que não devem mudar.",
   "cmd.model.stories": "Pavimentos",
   "tip.model.stories": "Reaproveitar pavimento: copiar o andar com lajes, cargas e critérios para outros andares e propagar uma mudança para os de planta igual.",
   "stories.title": "Reaproveitar pavimento",
@@ -615,5 +620,11 @@
   "underlays.storeys.confirm": "Importar marcados",
   "underlays.storeys.cancel": "Cancelar",
   "underlays.storeys.none": "Nenhum pavimento marcado: nada foi importado.",
-  "underlays.warnings": "Leitura do IFC com {0} aviso(s): {1}"
+  "underlays.warnings": "Leitura do IFC com {0} aviso(s): {1}",
+  "underlays.structure.title": "Propor estrutura pela arquitetura",
+  "underlays.structure.hint": "Pilares nas pontas, encontros e cruzamentos das paredes e vigas sobre os eixos, nos pavimentos com a máscara ligada. A proposta vai para o quadro de propostas: nada entra no modelo sem você aprovar.",
+  "underlays.structure.column": "Pilar",
+  "underlays.structure.beam": "Viga",
+  "underlays.structure.material": "Material",
+  "underlays.structure.propose": "Propor estrutura"
 }

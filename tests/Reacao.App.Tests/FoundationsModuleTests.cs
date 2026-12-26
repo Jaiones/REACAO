@@ -198,6 +198,10 @@ public sealed class FoundationsModuleTests : IDisposable
 
         // Viga alavanca com a seção digitada: armadura de cima e estribos pelos esforços da verificação junto ao pilar
         // (AssociatedFootings.LeverBeam, frente Concreto); a pendência VIGA_ALAVANCA sai porque a tela respondeu.
+        // Com 25 × 60 a seção pede armadura de compressão (14.6.4.3), que a tela não detalha: não atende. Com 30 × 80, atende.
+        Assert.False(Assert.Single(f.Checks, x => x.Item == _s.L["foundations.lever.item"]).Ok);
+        (f.LeverBw, f.LeverH) = ("0,30", "0,80");
+        f.CheckCommand.Execute(null);
         var lever = Assert.Single(f.Checks, x => x.Item == _s.L["foundations.lever.item"]);
         Assert.True(lever.Ok);
         Assert.StartsWith("As = ", lever.Utilization);

@@ -67,7 +67,7 @@ public static partial class ProjectMemorial
         var ultimate = forces.Combinations.Any(c => c.Ultimate);
         var results = new List<MemberCheckResult>();
         var elements = new List<ApostilaElement>();
-        var total = (ultimate ? document.Members.Count : 0) + 5;
+        var total = (ultimate ? document.Members.Count : 0) + 6;
         var done = 0;
         void Step(string what, int count = 1)
         {
@@ -136,6 +136,9 @@ public static partial class ProjectMemorial
 
         if (loads is not null)
             chapters.Add(loads);
+        if (MemorialFigures.Chapter(document, set, elements) is { } figures)
+            chapters.Add(figures);
+        Step("Figuras");
         if (Piles(document, set) is { } piles)
             chapters.Add(piles);
         if (FoundationSteel(document, ultimate ? forces : null) is { } steel)
@@ -590,7 +593,7 @@ public static partial class ProjectMemorial
                 flexure.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), N(r.Thickness * 100, "0.#"),
                     $"{N(r.MdBottomX)} / {N(r.MdBottomY)}", $"{N(-r.MdTopX)} / {N(-r.MdTopY)}",
                     $"{Cm2(r.AsBottomX)} / {Cm2(r.AsBottomY)}", $"{Cm2(r.AsTopX)} / {Cm2(r.AsTopY)}", $"{Cm2(r.AsMinBottom)} / {Cm2(r.AsMinTop)}",
-                    r.Error ?? (r.MeshOk ? "atende" : $"NÃO ATENDE: malha gravada ({N(r.MeshUtilization, "0.00")})")]).ToList())
+                    r.Error ?? (r.MeshOk ? "atende" : r.NeedsCompressionSteel ? "NÃO ATENDE: pede armadura de compressão (14.6.4.3)" : $"NÃO ATENDE: malha gravada ({N(r.MeshUtilization, "0.00")})")]).ToList())
             {
                 Failing = flexure.Select((r, i) => (r, i)).Where(t => !t.r.MeshOk).Select(t => t.i).ToHashSet(),
             });

@@ -72,7 +72,7 @@ O João decidiu três pontos:
    - As cargas ficam em cada caso (`PanelLoad`, kN/m² sobre a área do pano, direção global).
    - `PanelLoadDistribution` reparte o pano numa grade fina:
      - duas direções: cada célula vai para a barra mais próxima, o que dá as linhas a 45° de um retângulo (NBR 6118:2023, 14.7.6.1);
-     - uma direção: cada célula vai para a barra mais próxima ao longo do vão.
+     - uma direção: cada barra leva o pano até o meio da distância às vizinhas ao longo do vão (por tiras exatas desde 26/12/2026; antes, pela grade, com erro de até meia célula por faixa).
    - Empates são repartidos igualmente, e a força total é corrigida para a área exata. Na barra, a carga sai em trechos constantes do tamanho da célula.
    - A força que não acha barra vira observação.
    - Testes:

@@ -37,5 +37,5 @@
   "gen.walkway.done": "Footbridge generated: {0} members, with the dead and crowd cases. Undo with Ctrl+Z.",
   "gen.shed.truss": "Tubular lattice trusses instead of rafters (single bay, no gable posts)",
   "gen.shed.truss.depth": "Truss depth at the support (m)",
-  "gen.shed.truss.invalid": "Lattice truss: single-bay shed only, without gable posts, mezzanine or crane, with a positive depth at the support below the eave height."
+  "gen.shed.truss.invalid": "Lattice truss: single-span, double-pitch shed only, without gable posts, mezzanine or crane, with a positive depth at the support below the eave height."
 }

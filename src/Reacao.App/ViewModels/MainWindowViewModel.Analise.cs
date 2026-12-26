@@ -371,6 +371,9 @@ public sealed partial class MainWindowViewModel
         }
 
         var current = ResultsAreCurrent;
+        // A mensagem "Cálculo concluído" não fica ao lado de resultados que a edição tornou velhos (troca de perfil em lote).
+        if (!current && Results == ResultsState.Available)
+            Message = _l["results.changed"];
         Results = current ? ResultsState.Available : ResultsState.Outdated;
         if (current && !ResultsView.IsActive)
             ResultsView.IsActive = true;

@@ -72,6 +72,9 @@
           <CheckBox IsChecked="{Binding ShedSimplePurlins}" FontSize="12">
             <TextBlock Text="{l:Tr gen.shed.simplePurlins}" TextWrapping="Wrap" />
           </CheckBox>
+          <CheckBox IsChecked="{Binding ShedMonoSlope}" FontSize="12">
+            <TextBlock Text="{l:Tr gen.shed.monoSlope}" TextWrapping="Wrap" />
+          </CheckBox>
           <CheckBox IsChecked="{Binding ShedGableEnds}" FontSize="12">
             <TextBlock Text="{l:Tr gen.shed.gableEnds}" TextWrapping="Wrap" />
           </CheckBox>
