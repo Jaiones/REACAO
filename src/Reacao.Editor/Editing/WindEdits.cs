@@ -194,10 +194,15 @@ public static class WindEdits
     /// <summary>Nome do grupo alternativo dos casos de vento nas barras (Seção 8).</summary>
     public const string MemberGroupName = "Vento nas barras";
 
+    /// <summary>Nome do grupo alternativo dos casos de vento na montagem (estrutura sem fechamento).</summary>
+    public const string ErectionGroupName = "Vento na montagem";
+
     /// <summary>
     /// Casos de vento direto nas barras (Seção 8, <c>MemberWindLoads</c>): entram como casos do usuário de natureza
     /// vento (sem origem, para a geração sobre os panos não os apagar); caso com o mesmo nome é refeito no lugar. Ficam
-    /// num grupo alternativo próprio: uma direção de cada vez.
+    /// num grupo alternativo próprio: uma direção de cada vez. Os casos da montagem (<c>ErectionWind</c>) vêm com a
+    /// ocorrência "especial ou de construção" e vão para o grupo <see cref="ErectionGroupName"/>: só entram nas
+    /// combinações de construção da NBR 8681, nunca nas do prédio pronto.
     /// </summary>
     public static EditCommand AddMemberCases(IReadOnlyList<LoadCase> cases) =>
         new("edit.memberWind", d =>
@@ -209,7 +214,7 @@ public static class WindEdits
                 if (i >= 0)
                 {
                     keys.Add(d.LoadCases[i].Key);
-                    d = d with { LoadCases = d.LoadCases.SetItem(i, d.LoadCases[i] with { Nature = LoadNature.Wind, Loads = ModelBridge.LoadsOf(lc) }) };
+                    d = d with { LoadCases = d.LoadCases.SetItem(i, d.LoadCases[i] with { Nature = LoadNature.Wind, Occurrence = lc.Occurrence, Loads = ModelBridge.LoadsOf(lc) }) };
                     continue;
                 }
 
@@ -217,15 +222,16 @@ public static class WindEdits
                 d = d with
                 {
                     LoadCases = d.LoadCases.Add(new LoadCaseEntry(d.NextLoadCaseKey, lc.Name, false, 1, ModelBridge.LoadsOf(lc))
-                        { Nature = LoadNature.Wind, Description = lc.Description }),
+                        { Nature = LoadNature.Wind, Occurrence = lc.Occurrence, Description = lc.Description }),
                     NextLoadCaseKey = d.NextLoadCaseKey + 1,
                 };
             }
 
-            var old = d.LoadGroups.FirstOrDefault(g => g.Name == MemberGroupName);
+            var name = cases.Count > 0 && cases[0].Occurrence == LoadOccurrence.SpecialOrConstruction ? ErectionGroupName : MemberGroupName;
+            var old = d.LoadGroups.FirstOrDefault(g => g.Name == name);
             var all = (old?.CaseKeys ?? []).Concat(keys).Where(k => d.LoadCases.Any(c => c.Key == k)).Distinct().ToImmutableArray();
-            var groups = d.LoadGroups.Where(g => g.Name != MemberGroupName).ToImmutableList();
-            return d with { LoadGroups = all.Length > 1 ? groups.Add(new LoadGroupEntry(MemberGroupName, LoadGroupRelation.Alternative, all)) : groups };
+            var groups = d.LoadGroups.Where(g => g.Name != name).ToImmutableList();
+            return d with { LoadGroups = all.Length > 1 ? groups.Add(new LoadGroupEntry(name, LoadGroupRelation.Alternative, all)) : groups };
         }, cases.Count);
 
     /// <summary>Nome do grupo que junta os casos de vento gerados.</summary>

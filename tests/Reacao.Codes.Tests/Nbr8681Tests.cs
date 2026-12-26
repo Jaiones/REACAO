@@ -193,6 +193,29 @@ public class Nbr8681Tests
     }
 
     /// <summary>
+    /// Vento na montagem (ação de construção, natureza vento): nas combinações especiais o vento do prédio pronto não o
+    /// acompanha (só um vento de cada vez); a sobrecarga continua com ψ0. Fora delas, o vento de montagem não entra.
+    /// </summary>
+    [Fact]
+    public void ErectionWindIsNotAccompaniedByTheFinishedBuildingWind()
+    {
+        var (model, criteria) = Start();
+        criteria.Options[Nbr8681.OptionKeys.FavorablePermanent] = "nao";
+        var g = Case(model, "G", LoadNature.Permanent, "pp-metalica");
+        var q = Case(model, "Q", LoadNature.Variable, psi: "uso-com-predominancia");
+        var w = Case(model, "Vento", LoadNature.Wind);
+        var m = Case(model, "Vento montagem 0°", LoadNature.Wind);
+        m.Occurrence = LoadOccurrence.SpecialOrConstruction;
+        var set = Code.Generate(model, criteria);
+        var special = set.Combinations.Where(c => c.Kind == CombinationKind.UltimateSpecial).ToList();
+        Assert.NotEmpty(special);
+        Assert.All(special, c => Assert.Contains(c.Terms, t => ReferenceEquals(t.Case, m)));
+        Assert.All(special, c => Assert.DoesNotContain(c.Terms, t => ReferenceEquals(t.Case, w) && t.Factor != 0));
+        Assert.Contains(special, c => c.Terms.Any(t => ReferenceEquals(t.Case, q) && t.Factor > 0));
+        Assert.DoesNotContain(set.Combinations, c => c.Kind is not CombinationKind.UltimateSpecial && c.Terms.Any(t => ReferenceEquals(t.Case, m)));
+    }
+
+    /// <summary>
     /// Combinações especiais (5.1.3.2) e excepcionais (5.1.3.3), à mão, com estrutura metálica: coluna "especial ou
     /// de construção" (γg 1,15; γq 1,3) e coluna "excepcional" (γg 1,10; γq 1,0; ação excepcional com 1,0;
     /// secundárias com ψ2, por a ação excepcional ser de duração muito curta).
