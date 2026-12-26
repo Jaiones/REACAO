@@ -78,6 +78,78 @@ public sealed class SlabChecksTests
     }
 
     [Theory]
+    [InlineData(1.0)]
+    [InlineData(10.0)]
+    public void One_way_slab_shear_is_checked_without_stirrups(double factor)
+    {
+        // NBR 6118:2023, 19.4.1: laje biapoiada de 4 m, V = q·(L/2 − x) no centro da casca junto ao apoio (x = 0,25 m na
+        // malha de 0,5 m; Martha, Análise de Estruturas, 2. ed., 2017, cap. 3), contra VRd1 com a armadura mínima, que
+        // governa junto ao apoio sem momento. A cortante própria do elemento dava até 2,6 vezes isso nesta laje; a do
+        // equilíbrio dos momentos fica a 5 %. Com 10 kN/m² passa folgado; com 100 kN/m² a laje de 16 cm pede estribos.
+        const double L = 4, B = 2;
+        var (m, q) = Slab(L, B);
+        m.RemoveCombinations(_ => true);
+        m.AddCombination("ELU", (q, factor));
+        var id = 1;
+        for (var y = 0.0; y <= B + 1e-9; y += 0.5)
+        {
+            foreach (var x in new[] { 0.0, L })
+            {
+                var n = m.AddNode(id++, x, y, 0);
+                m.AddSupport(new Support(n, [x == 0, true, true, false, false, false]));
+            }
+        }
+
+        var post = m.AddNode(100, 0, 0, -1);
+        m.AddSupport(new Support(post, [true, true, true, false, false, false]));
+        m.AddMember(new Member(100, post, m.GetNode(1), new Section("fio", 1e-4, 1e-10, 1e-10, 1e-10), C30));
+
+        var row = Assert.Single(SlabChecks.Flexure(m, Run(m)));
+        Assert.True(row.Ok, row.Error);
+        var expected = factor * Q * (L / 2 - 0.25) / SlabShear.VRd1(1, row.D, row.AsMinBottom, new ConcreteDesignParameters(30));
+        Assert.Equal(expected, row.ShearUtilization, 0.05 * expected);
+        Assert.Equal("ELU", row.ShearCombination);
+        Assert.Equal(expected <= 1, row.MeshOk);
+    }
+
+    [Fact]
+    public void Shear_is_not_checked_inside_a_support_beam_split_off_the_mesh()
+    {
+        // Mesma laje biapoiada de 4 m, agora sobre vigas de 60 cm de largura nas duas bordas, cada uma partida em y = 0,75 m,
+        // fora dos nós da malha de 0,5 m. A casca junto ao apoio tem o centro a 0,25 m do eixo, dentro da viga: a cortante
+        // dela não é a da laje, e governa a casca seguinte, a 0,75 m (V = q·(L/2 − x), Martha, Análise de Estruturas, 2. ed.,
+        // 2017, cap. 3). Antes, a borda da casca que cruzava a divisão das duas barras não contava como apoio.
+        const double L = 4, B = 2, Factor = 1;
+        var (m, q) = Slab(L, B);
+        m.RemoveCombinations(_ => true);
+        m.AddCombination("ELU", (q, Factor));
+        var id = 1;
+        var beam = new Section("viga", 0.1, 1e-10, 1e-10, 1e-10) { Bounds = new SectionBounds(-0.3, 0.3, -0.25, 0.25) };
+        foreach (var x in new[] { 0.0, L })
+        {
+            var edge = new List<Node>();
+            for (var y = 0.0; y <= B + 1e-9; y += 0.5)
+            {
+                var n = m.AddNode(id++, x, y, 0);
+                m.AddSupport(new Support(n, [x == 0, true, true, false, false, false]));
+                edge.Add(n);
+            }
+
+            var split = m.AddNode(id++, x, 0.75, 0);
+            m.AddMember(new Member(id++, edge[0], split, beam, C30));
+            m.AddMember(new Member(id++, split, edge[^1], beam, C30));
+        }
+
+        var row = Assert.Single(SlabChecks.Flexure(m, Run(m)));
+        Assert.True(row.Ok, row.Error);
+        var vrd1 = SlabShear.VRd1(1, row.D, row.AsMinBottom, new ConcreteDesignParameters(30));
+        var expected = Factor * Q * (L / 2 - 0.75) / vrd1;
+        // O nó da divisão entorta a malha junto a ele: a cortante ajustada fica até 10 % abaixo; a da casca de dentro da viga
+        // daria Q·(L/2 − 0,25), 40 % acima.
+        Assert.InRange(row.ShearUtilization, 0.88 * expected, 1.05 * expected);
+    }
+
+    [Theory]
     [InlineData(1.0, 0.0)]
     [InlineData(0.5, 0.0)]
     [InlineData(1.0, 0.2)]
@@ -219,6 +291,74 @@ public sealed class SlabChecksTests
         Assert.Equal(row.ElasticDeflection * row.StiffnessFactor * (1 + row.CreepFactor), row.Deflection, 12);
         Assert.Equal((L / 250, 0.0003), (row.DeflectionLimit, row.WkLimit));
         Assert.True(row.Wk >= 0 && row.Wk < 0.001);
+    }
+
+    [Fact]
+    public void Service_deflection_does_not_count_the_shortening_of_the_columns()
+    {
+        // A laje do teste acima, agora sobre pilares de 3 m em cada nó das bordas apoiadas, com área proporcional à faixa
+        // de cada um: todos encurtam quase o mesmo (R·L/(E·A) ≈ 2,2 mm, mais que a flecha). A flecha da laje é a de antes,
+        // 5·q·L⁴/(384·E·I) (Timoshenko e Woinowsky-Krieger, 2. ed., 1959, cap. 1), medida a partir dos topos dos pilares.
+        const double L = 4, B = 4, A = 2e-4;
+        var (m, q) = Slab(L, B);
+        var id = 1;
+        for (var y = 0.0; y <= B + 1e-9; y += 0.5)
+        {
+            foreach (var x in new[] { 0.0, L })
+            {
+                var n = m.AddNode(id++, x, y, 0);
+                m.AddSupport(new Support(n, [x == 0, true, false, false, false, false]));
+                var foot = m.AddNode(1000 + id, x, y, -3);
+                m.AddSupport(Support.Fixed(foot));
+                var area = y is 0 or B ? A / 2 : A;
+                m.AddMember(new Member(1000 + id, foot, n, new Section("pilar", area, 1e-10, 1e-10, 1e-10), C30));
+            }
+        }
+
+        m.AddCombination(new LoadCombination("QP", [(q, 0.4)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        m.AddCombination(new LoadCombination("FREQ", [(q, 0.6)]) { Kind = CombinationKind.ServiceFrequent });
+
+        var set = Run(m);
+        var row = Assert.Single(SlabChecks.Serviceability(m, set));
+        Assert.Null(row.Error);
+        var beam = 5 * 0.4 * Q * Math.Pow(L, 4) / (384 * E * H * H * H / 12);
+        var shortening = 0.4 * Q * L / 2 * 0.5 * 3 / (E * A);
+        Assert.True(shortening > 1.5 * beam);
+        // A reação da placa ao longo da borda não é uniforme (cantos), e os topos não descem todos igual: 8 % de folga.
+        Assert.Equal(beam, row.ElasticDeflection, 0.08 * beam);
+        Assert.Equal(L / 250, row.DeflectionLimit);
+    }
+
+    [Fact]
+    public void Cantilever_slab_deflection_limit_doubles_the_span()
+    {
+        // Laje em balanço de 1,5 m, engastada numa viga apoiada nas pontas: só uma borda apoiada. NBR 6118:2023, Tabela 13.3:
+        // no balanço, o vão equivalente é o dobro do comprimento, limite 2·1,5/250 = 12 mm.
+        const double C = 1.5, B = 3;
+        var m = new StructuralModel();
+        m.SetPlate(new Plate(1, [new(0, 0, 0), new(C, 0, 0), new(C, B, 0), new(0, B, 0)], H, C30, 0.5) { Name = "L1", LocalAxisX = new Vector3(1, 0, 0) });
+        var edge = new List<Node>();
+        for (var y = 0.0; y <= B + 1e-9; y += 0.5)
+        {
+            var n = m.AddNode(edge.Count + 1, 0, y, 0);
+            m.AddSupport(Support.Fixed(n));
+            edge.Add(n);
+        }
+
+        var beam = new Section("viga", 0.12, 1e-3, 1e-3, 1e-3) { Bounds = new SectionBounds(-0.1, 0.1, -0.3, 0.3) };
+        for (var i = 1; i < edge.Count; i++)
+            m.AddMember(new Member(i, edge[i - 1], edge[i], beam, C30));
+        var q = new LoadCase("Q");
+        q.Add(new PlatePressure(1, -Q));
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.4));
+        m.AddCombination(new LoadCombination("QP", [(q, 0.4)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        m.AddCombination(new LoadCombination("FREQ", [(q, 0.6)]) { Kind = CombinationKind.ServiceFrequent });
+
+        var row = Assert.Single(SlabChecks.Serviceability(m, Run(m)));
+        Assert.Null(row.Error);
+        Assert.Equal(2 * C, row.Lx, 9);
+        Assert.Equal(2 * C / 250, row.DeflectionLimit, 12);
     }
 
     [Fact]

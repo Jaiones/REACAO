@@ -75,6 +75,57 @@ public sealed partial class ModelMaterialRow : CommunityToolkit.Mvvm.ComponentMo
         if (_ready && value is not null)
             _commit(value.Value);
     }
+
+    /// <summary>
+    /// Resistências digitadas (formatos 37 e 48), em MPa: "fy; fu" no aço e no alumínio, "fck" no concreto e na madeira;
+    /// vazio = a norma acha pelo nome. Grava ao sair do campo.
+    /// </summary>
+    public string Strength
+    {
+        get => _strength;
+        set
+        {
+            if (value == _strength)
+                return;
+            _strength = value;
+            StrengthCommit?.Invoke(value, Grade);
+        }
+    }
+
+    private string _strength = "";
+
+    /// <summary>Classe como texto ("C30", "D40"), só no concreto e na madeira; vazio = pelo nome.</summary>
+    public string Grade
+    {
+        get => _grade;
+        set
+        {
+            if (value == _grade)
+                return;
+            _grade = value;
+            StrengthCommit?.Invoke(Strength, value);
+        }
+    }
+
+    private string _grade = "";
+
+    /// <summary>Marca d'água do campo: o que digitar e o que vale vazio.</summary>
+    public string StrengthHint { get; init; } = "";
+
+    public bool HasGrade { get; init; }
+
+    /// <summary>Grava (resistência, classe); quem monta a linha valida e mostra o erro.</summary>
+    public Action<string, string>? StrengthCommit { get; init; }
+
+    /// <summary>Texto inicial sem gravar.</summary>
+    public void Load(string strength, string grade)
+    {
+        _strength = strength;
+        _grade = grade;
+    }
+
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+    private string _strengthError = "";
 }
 
 /// <summary>Norma adotada ou prevista, para a lista da seção geral.</summary>
@@ -513,10 +564,22 @@ public sealed partial class CriteriaViewModel : Document
             var suggested = m.Kind == MaterialKind.Unspecified && MaterialEdits.Suggest(m) is var s && s != MaterialKind.Unspecified
                 ? L.Format("materials.model.suggestion", L["materialKind." + s]) : null;
             var material = m;
-            ModelMaterials.Add(new ModelMaterialRow(m.Name,
+            var metal = m.Kind is MaterialKind.Steel or MaterialKind.Aluminum || (m.Kind == MaterialKind.Unspecified && MaterialEdits.Suggest(m) == MaterialKind.Steel);
+            ModelMaterialRow? row = null;
+            row = new ModelMaterialRow(m.Name,
                 $"E {(m.ElasticModulus / 1e6).ToString("0.#", c)} GPa · γ {m.UnitWeight.ToString("0.0", c)} kN/m³",
                 L.Format("materials.model.usage", members, shells + solids), kinds, m.Kind, suggested,
-                k => Run(MaterialEdits.SetKind(material, k))));
+                k => Run(MaterialEdits.SetKind(material, k)))
+            {
+                StrengthHint = L[metal ? "materials.model.strength.metal" : "materials.model.strength.fck"],
+                HasGrade = !metal,
+                StrengthCommit = (text, grade) => CommitStrength(material, metal, text, grade, row!),
+            };
+            row.Load(metal
+                    ? m.Fy is { } fy ? $"{(fy / 1000).ToString("0.#", c)}; {((m.Fu ?? 0) / 1000).ToString("0.#", c)}" : ""
+                    : m.Fck is { } fck ? (fck / 1000).ToString("0.#", c) : "",
+                m.Grade ?? "");
+            ModelMaterials.Add(row);
         }
 
         ConcreteMaterials.Clear();
@@ -531,6 +594,34 @@ public sealed partial class CriteriaViewModel : Document
         foreach (var t in Reacao.Catalogs.Materials.TimberClasses.All)
             TimberMaterials.Add(new MaterialRow(t.Name, "ABNT NBR 7190-1", $"fc0,k {(t.Fc0k / 1e3).ToString("0", c)} MPa",
                 $"E0,med {(t.E0Mean / 1e6).ToString("0.0", c)} GPa", $"{t.UnitWeight.ToString("0.0", c)} kN/m³", used.Contains(t.Name)));
+    }
+
+    // Resistências digitadas na linha do material: MPa na tela, kN/m² no modelo; texto inválido não grava e avisa na linha.
+    private void CommitStrength(Material material, bool metal, string text, string grade, ModelMaterialRow row)
+    {
+        var parts = text.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var values = new List<double>();
+        foreach (var p in parts)
+        {
+            if (!double.TryParse(p, System.Globalization.NumberStyles.Float, L.Culture, out var v) || v <= 0)
+            {
+                row.StrengthError = L["materials.model.strength.error"];
+                return;
+            }
+
+            values.Add(v * 1000);
+        }
+
+        if (metal ? values.Count is not (0 or 2) || (values.Count == 2 && values[1] < values[0]) : values.Count > 1)
+        {
+            row.StrengthError = L["materials.model.strength.error"];
+            return;
+        }
+
+        row.StrengthError = "";
+        Run(metal
+            ? MaterialEdits.SetStrength(material, values.Count == 2 ? values[0] : null, values.Count == 2 ? values[1] : null, material.Fck, material.Grade)
+            : MaterialEdits.SetStrength(material, material.Fy, material.Fu, values.Count == 1 ? values[0] : null, grade));
     }
 
     private string Status(DataStatus s) => L[s == DataStatus.Reviewed ? "criteria.status.reviewed" : "criteria.status.pending"];

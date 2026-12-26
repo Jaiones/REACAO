@@ -49,13 +49,15 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 35. #1313: Vigas I com carga concentrada no meio do vão: verifique de novo (alma sob a carga, NBR 8800 5.7).
 36. #1405: Vigas mistas: verifique a flecha de novo (saía de 2 a 3 vezes menor).
 37. #1419: Peças compostas de madeira: verifique de novo (flecha da viga com pinos até 4 vezes menor, torção sem conta).
-38. #1372: Ligações de vigas que apoiam laje: verifique de novo e refaça o memorial (saíam não verificadas e escondiam reprovações).
-39. #1379: Pilares mistos com sucção do vento e barras de aço com carga localizada, torção ou formado a frio: verifique de novo (flexão do misto sem verificação; o resto passa a pendência).
+38. #1420: Vão ou pé-direito mudado depois de lançado: confira K·L, Lb e travamentos digitados em metros e o contorno dos panos de fechamento (ficavam nas medidas antigas).
+39. #1372: Ligações de vigas que apoiam laje: verifique de novo e refaça o memorial (saíam não verificadas e escondiam reprovações).
+40. #1379: Pilares mistos com sucção do vento e barras de aço com carga localizada, torção ou formado a frio: verifique de novo (flexão do misto sem verificação; o resto passa a pendência).
 
 ### Aço e estabilidade (v0.4)
 
 - Verificação por barra na tela, pela NBR 8800:2024 e NBR 14762: I/H em pé e deitado, tubos, U laminado e enrijecido, cantoneira, T, área líquida pelos furos das ligações; Cb pelo diagrama, flechas, ficha de verificação por barra e trilha de cálculo em folha.
 - Correções achadas ao comparar um galpão treliçado com um memorial externo: esbeltez da barra tracionada por eixo e com os travamentos, C_b da terça em peça, L_b informado no perfil deitado, dois U formando I ou caixão verificados, torção até 10% da resistência desprezada, treliça da cobertura lida como um pavimento só e barra só tração que não vira mais mecanismo no P-Delta.
+- Memorial igual à tela, achado ao levar um galpão do modelo ao PDF: a base de pilar aparece com o aproveitamento que governa (antes a pressão no concreto ficava fora do quadro, e uma base reprovada podia sair com 0,52), e a conclusão não diz mais "há itens que não atendem" por causa de um B2 que não se aplica no cálculo em 2ª ordem. Gere de novo os memoriais com base de pilar de perfil I.
 - Ligações: base e emenda com momento no eixo fraco vão aos elementos finitos em vez de reprovar sem conta, diagonal dobrada fina parafusada segue a NBR 14762, chapa estendida em viga baixa sem linhas de parafusos encavaladas e aproveitamento da base sem o 100% falso dos casos C3 e T3.
 - Deslocamento do topo do pilar de aço contra H/300 (H/400 e h/500 com dois ou mais pavimentos) na verificação e no memorial, com o n no critério; viga em balanço verificada pela flecha da ponta livre, com vão de duas vezes o balanço (antes dava flecha quase zero).
 - Base de pilar I: a força das diagonais presas no mesmo apoio entra na placa, nos chumbadores e na cortante (antes a verificação lia só a força do pilar, contra a segurança). Confira de novo as bases dos pilares contraventados.

@@ -32,8 +32,18 @@ public sealed record SlabFlexureRow(int Plate, string Name, double Thickness, do
     /// </summary>
     public bool NeedsCompressionSteel { get; init; }
 
-    /// <summary>Cálculo feito, sem armadura de compressão pendente e com a malha gravada suficiente.</summary>
-    public bool MeshOk => Ok && !NeedsCompressionSteel && MeshUtilization <= 1 + 1e-9;
+    /// <summary>
+    /// Maior VSd/VRd1 (19.4.1, laje sem armadura transversal) entre as cascas, as duas direções e as combinações últimas,
+    /// com a cortante da casca por metro e a armadura de flexão adotada nela. Acima de 1 a laje pede armadura transversal
+    /// (19.4.2), que o programa não dimensiona: aumente a espessura.
+    /// </summary>
+    public double ShearUtilization { get; init; }
+
+    /// <summary>Combinação da maior <see cref="ShearUtilization"/>.</summary>
+    public string ShearCombination { get; init; } = "";
+
+    /// <summary>Cálculo feito, sem armadura de compressão pendente, cortante sem estribos e com a malha gravada suficiente.</summary>
+    public bool MeshOk => Ok && !NeedsCompressionSteel && ShearUtilization <= 1 + 1e-9 && MeshUtilization <= 1 + 1e-9;
 }
 
 /// <summary>Punção num pilar que apoia a laje sem vigas (NBR 6118:2023, 19.5), na combinação que governa.</summary>
@@ -338,7 +348,9 @@ public static partial class SlabChecks
             var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
             var states = set.States.Where(x => x.State is not null && ultimate.Contains(x.Name)).ToList();
             var shells = set.Model!.Shells.Where(x => x.Id > first && x.Id <= first + AnalysisModel.PlateShellBlock).ToList();
-            var toFace = ToSupportFace(document, set.Model, plate, shells);
+            var inside = new HashSet<int>();
+            var toFace = ToSupportFace(document, set.Model, plate, shells, inside);
+            var all = new Dictionary<(string Combination, int Shell), Reacao.Solver.ShellForces>();
             // As nervuras seguem a direção da laje ou, sem ela, o primeiro lado do contorno, como no desenho delas.
             var ribs = (plate with { LocalAxisX = sys.Direction ?? plate.LocalAxisX ?? plate.Outline[1] - plate.Outline[0] }).DesignAxes().X;
             foreach (var sh in shells)
@@ -355,14 +367,24 @@ public static partial class SlabChecks
                         return Fail($"Sem os esforços da casca {sh.Id} na combinação {st.Name}: laje não verificada.");
                     }
 
-                    var q = Along(f, sh, ribs);
-                    v = Math.Max(v, Math.Max(Math.Abs(q.Qx), Math.Abs(q.Qy)) * s);
+                    all[(st.Name, sh.Id)] = f;
                     foreach (var g in AtFaces(f, sh, toFace.GetValueOrDefault(sh.Id), ribs))
                     {
                         var m = WoodArmer.Moments(g.Mx, g.My, g.Mxy);
                         (mPos, mNeg) = (Math.Max(mPos, Math.Max(m.BottomX, m.BottomY) * s), Math.Min(mNeg, Math.Min(m.TopX, m.TopY) * s));
                     }
                 }
+            }
+
+            // Cortante pelo equilíbrio dos momentos, como na maciça (a do elemento erra o dobro ou mais junto aos apoios), fora
+            // das cascas que caem dentro da viga de apoio.
+            var byId = shells.ToDictionary(x => x.Id);
+            foreach (var ((combination, shId), (qx, qy)) in EquilibriumShear(shells, states.Select(st => st.Name).ToList(), all))
+            {
+                if (inside.Contains(shId))
+                    continue;
+                var r = Along(all[(combination, shId)] with { Qx = qx, Qy = qy }, byId[shId], ribs);
+                v = Math.Max(v, Math.Max(Math.Abs(r.Qx), Math.Abs(r.Qy)) * s);
             }
 
         }
@@ -474,7 +496,9 @@ public static partial class SlabChecks
     // Do centro de cada casca até a face da viga, da parede ou do apoio em linha em que ela encosta (vetor no plano).
     // O esforço da casca é o do centro, a meia malha do apoio: sem este passo o momento negativo sai menor quanto maior a malha.
     // shortcut: a laje lisa junto ao pilar fica com o valor do centro (o pico no nó é singular); refinar a malha ali.
-    private static Dictionary<int, List<Vector3>> ToSupportFace(StructuralModel document, StructuralModel analysis, Plate plate, List<ShellElement> shells)
+    // Em inside, as cascas com o centro dentro da largura do apoio (viga, parede): a cortante delas não é a da laje.
+    private static Dictionary<int, List<Vector3>> ToSupportFace(StructuralModel document, StructuralModel analysis, Plate plate, List<ShellElement> shells,
+        HashSet<int>? inside = null)
     {
         static Vector3 P(Node n) => new(n.X, n.Y, n.Z);
         var normal = PlaneGeometry.Normal(plate.Outline);
@@ -493,11 +517,17 @@ public static partial class SlabChecks
             {
                 var (n1, n2) = (sh.Nodes[i], sh.Nodes[(i + 1) % sh.Nodes.Count]);
                 var (a, b) = (P(n1), P(n2));
-                var half = beams.Where(m => On(m.A, m.B, a) && On(m.A, m.B, b)).Select(m => m.Half)
+                // A borda pode cruzar a divisão de duas barras da mesma viga: basta cada ponta estar numa barra alinhada com ela.
+                var along = beams.Where(m => Vector3.Cross((m.B - m.A).Normalized(), (b - a).Normalized()).Length < 1e-3
+                    && (On(m.A, m.B, a) || On(m.A, m.B, b))).ToList();
+                var onBeam = along.Any(m => On(m.A, m.B, a)) && along.Any(m => On(m.A, m.B, b));
+                var half = (onBeam ? along : []).Select(m => m.Half)
                     .Concat(walls.Where(w => OnPlane(w, n1) && OnPlane(w, n2)).Select(w => w.Thickness / 2))
                     .Concat(fixedNodes.Contains(n1.Id) && fixedNodes.Contains(n2.Id) ? [0.0] : [])
                     .DefaultIfEmpty(double.PositiveInfinity).Max();
                 var foot = a + (b - a).Normalized() * Vector3.Dot(center - a, (b - a).Normalized()) - center;
+                if (half < double.PositiveInfinity && foot.Length < half - Tolerance)
+                    inside?.Add(sh.Id);
                 if (foot.Length - half is var reach && reach > Tolerance)
                 {
                     if (!result.TryGetValue(sh.Id, out var list))
@@ -562,7 +592,9 @@ public static partial class SlabChecks
         }
 
         double bx = 0, by = 0, tx = 0, ty = 0;
-        var toFace = ToSupportFace(document, set.Model, plate, shells);
+        var all = new Dictionary<(string Combination, int Shell), Reacao.Solver.ShellForces>();
+        var inside = new HashSet<int>();
+        var toFace = ToSupportFace(document, set.Model, plate, shells, inside);
         var axes = plate.DesignAxes().X;
         foreach (var sh in shells)
         {
@@ -578,6 +610,8 @@ public static partial class SlabChecks
                 {
                     return Fail($"Sem os esforços da casca {sh.Id} na combinação {st.Name}: laje não verificada.");
                 }
+
+                all[(st.Name, sh.Id)] = f;
 
                 foreach (var g in AtFaces(f, sh, toFace.GetValueOrDefault(sh.Id), axes))
                 {
@@ -602,9 +636,118 @@ public static partial class SlabChecks
 
         var minBottom = SlabMinimumSteel.PerMeter(SlabSteelPosition.PositiveTwoWay, h, d, concrete);
         var minTop = SlabMinimumSteel.PerMeter(SlabSteelPosition.Negative, h, d, concrete);
+        // Cortante sem estribos (19.4.1) com ρ1 da armadura adotada na casca, a maior das duas faces na direção. A cortante
+        // vem do equilíbrio dos momentos (Qx = ∂Mx/∂x + ∂Mxy/∂y), com uma superfície de 2º grau ajustada por mínimos
+        // quadrados nos centros das cascas de duas voltas em torno desta e derivada no centro dela: a cortante própria do
+        // elemento chega a errar o dobro junto aos apoios.
+        // shortcut: cortante no centro da casca (a meia malha do apoio) e face de maior armadura como tracionada; trocar pela
+        // cortante levada à face do apoio e pela face tracionada se aparecer laje que passa por pouco.
+        var (shearU, shearCombination) = (0.0, "");
+        var q = EquilibriumShear(shells, states.Select(st => st.Name).ToList(), all);
+        foreach (var sh in shells.Where(sh => !inside.Contains(sh.Id)))
+        {
+            var a = perShell[sh.Id];
+            var vx = SlabShear.VRd1(1, d, Math.Max(Math.Max(a.Bx, a.Tx), minBottom), concrete);
+            var vy = SlabShear.VRd1(1, dy, Math.Max(Math.Max(a.By, a.Ty), minBottom), concrete);
+            foreach (var st in states)
+            {
+                var (qx, qy) = q[(st.Name, sh.Id)];
+                // Nas direções da armadura (a de x com d, a de y com d − φ).
+                var r = Along(all[(st.Name, sh.Id)] with { Qx = qx, Qy = qy }, sh, axes);
+                if (Math.Max(Math.Abs(r.Qx) / vx, Math.Abs(r.Qy) / vy) is var u && u > shearU)
+                    (shearU, shearCombination) = (u, st.Name);
+            }
+        }
+
         return new SlabFlexureRow(plate.Id, name, h, d, bx, by, tx, ty,
             Math.Max(Steel(bx, d), minBottom), Math.Max(Steel(by, dy), minBottom),
-            Math.Max(Steel(tx, d), minTop), Math.Max(Steel(ty, dy), minTop), minBottom, minTop, null) { NeedsCompressionSteel = compression };
+            Math.Max(Steel(tx, d), minTop), Math.Max(Steel(ty, dy), minTop), minBottom, minTop, null)
+        { NeedsCompressionSteel = compression, ShearUtilization = shearU, ShearCombination = shearCombination };
+    }
+
+    // Cortante por metro de cada casca em cada combinação pelo equilíbrio dos momentos (Qx = ∂Mx/∂x + ∂Mxy/∂y), com uma
+    // superfície de 2º grau ajustada nos centros das cascas de duas voltas em torno dela; a do elemento se faltar vizinho.
+    private static Dictionary<(string Combination, int Shell), (double Qx, double Qy)> EquilibriumShear(
+        IReadOnlyList<Reacao.Core.Model.ShellElement> shells, IReadOnlyList<string> states, Dictionary<(string Combination, int Shell), Reacao.Solver.ShellForces> all)
+    {
+        var result = new Dictionary<(string, int), (double, double)>();
+        var around = shells.SelectMany(sh => sh.Nodes.Select(n => (n.Id, sh))).ToLookup(x => x.Id, x => x.sh);
+        foreach (var sh in shells)
+        {
+            var (ex, ey, _, center) = sh.LocalAxes();
+            var ring = sh.Nodes.SelectMany(n => around[n.Id]).Distinct().ToList();
+            var near = ring.SelectMany(o => o.Nodes.SelectMany(n => around[n.Id])).Distinct()
+                .Select(o => (Shell: o, X: Vector3.Dot(o.LocalAxes().Item4 - center, ex), Y: Vector3.Dot(o.LocalAxes().Item4 - center, ey))).ToList();
+            foreach (var st in states)
+            {
+                var own = all[(st, sh.Id)];
+                result[(st, sh.Id)] = Gradient(near.Select(o => (o.X, o.Y, all[(st, o.Shell.Id)])).ToList()) is { } g
+                    ? (g.Mx.X + g.Mxy.Y, g.Mxy.X + g.My.Y) : (own.Qx, own.Qy);
+            }
+        }
+
+        return result;
+    }
+
+    // Derivadas de Mx, My e Mxy no centro da casca (x = y = 0): superfície a + b·x + c·y + d·x² + e·x·y + f·y² por mínimos
+    // quadrados, ou plano quando os centros não bastam; nulo com centros alinhados.
+    private static ((double X, double Y) Mx, (double X, double Y) My, (double X, double Y) Mxy)? Gradient(
+        List<(double X, double Y, Reacao.Solver.ShellForces F)> points)
+    {
+        foreach (var terms in new[] { 6, 3 })
+        {
+            if (points.Count < terms + (terms == 6 ? 2 : 0))
+                continue;
+            double[] Basis(double x, double y) => terms == 6 ? [1, x, y, x * x, x * y, y * y] : [1, x, y];
+            var a = new double[terms, terms + 3];
+            foreach (var p in points)
+            {
+                var row = Basis(p.X, p.Y);
+                double[] values = [p.F.Mx, p.F.My, p.F.Mxy];
+                for (var i = 0; i < terms; i++)
+                {
+                    for (var j = 0; j < terms; j++)
+                        a[i, j] += row[i] * row[j];
+                    for (var k = 0; k < 3; k++)
+                        a[i, terms + k] += row[i] * values[k];
+                }
+            }
+
+            if (Solve(a, terms) is { } x)
+                return ((x[1, 0], x[2, 0]), (x[1, 1], x[2, 1]), (x[1, 2], x[2, 2]));
+        }
+
+        return null;
+    }
+
+    // Gauss com pivô parcial sobre [A | B] (B com 3 colunas); nulo com A singular.
+    private static double[,]? Solve(double[,] a, int n)
+    {
+        var scale = 0.0;
+        for (var i = 0; i < n; i++)
+            scale = Math.Max(scale, Math.Abs(a[i, i]));
+        for (var c = 0; c < n; c++)
+        {
+            var pivot = Enumerable.Range(c, n - c).MaxBy(r => Math.Abs(a[r, c]));
+            if (Math.Abs(a[pivot, c]) <= 1e-12 * scale)
+                return null;
+            for (var j = 0; j < n + 3; j++)
+                (a[c, j], a[pivot, j]) = (a[pivot, j], a[c, j]);
+            for (var r = 0; r < n; r++)
+            {
+                if (r == c)
+                    continue;
+                var f = a[r, c] / a[c, c];
+                for (var j = c; j < n + 3; j++)
+                    a[r, j] -= f * a[c, j];
+            }
+        }
+
+        var x = new double[n, 3];
+        for (var i = 0; i < n; i++)
+            for (var k = 0; k < 3; k++)
+                x[i, k] = a[i, n + k] / a[i, i];
+        return x;
     }
 
     // ρ das armaduras de topo junto ao pilar (de baixo no pilar que nasce na laje): média das cascas que tocam o nó, com a mínima por baixo (19.5.3.2).

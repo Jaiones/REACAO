@@ -356,7 +356,8 @@ public static class AnalysisRunner
             return [.. stored.Select(c => c.Name)];
         static string Text(LoadCase c) => string.Join(";", c.PanelLoads
             .OrderBy(l => l.Panel).ThenBy(l => l.Direction).Select(l => $"{l.Panel}:{l.Direction}:{Math.Round(l.Value, 3)}"));
-        return [.. stored.Where(s => generated.FirstOrDefault(g => g.WindOrigin == s.WindOrigin) is not { } g || Text(s) != Text(g)).Select(s => s.Name)];
+        // Pela origem e pelas pressões: o caso "canto" da planta em L tem a mesma origem do caso normal e saía sempre velho.
+        return [.. stored.Where(s => !generated.Any(g => g.WindOrigin == s.WindOrigin && Text(g) == Text(s))).Select(s => s.Name)];
     }
 
     // Vento velho no resultado e no memorial: sem isto, o aviso só aparecia ao abrir o arquivo e no "O que falta".
