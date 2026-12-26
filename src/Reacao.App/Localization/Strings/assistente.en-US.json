@@ -129,6 +129,7 @@
   "gen.shed.summary": "{0} frame(s): {1} members, {2} purlins and {3} rods.",
   "gen.shed.summary.sagRods": "Plus {0} sag rods (tension only).",
   "gen.shed.summary.girts": "Plus {0} side girts.",
+  "gen.shed.warn.longBay": "Warning: with a {0} m bay this purlin may buckle sideways in the second-order analysis (the sheeting is not modelled as a restraint and the sag rods work in tension only), and the P-Delta analysis loses combinations. Use bays of up to 6 m or a larger purlin (in the 30 m shed with 7.5 m bays, Ue 300 × 100 × 25 × 3.00 closed every combination).",
   "gen.shed.invalid": "Shed measures: type numbers (bays as for grid lines, 5x6).",
   "gen.shed.done": "Shed generated: {0} members. Undo with Ctrl+Z.",
   "gen.shed.roofLive": "Live load of 0.25 kN/m² on the roof panels (NBR 8800, Annex B); adjust it in the load case if needed.",

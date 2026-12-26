@@ -129,6 +129,7 @@
   "gen.shed.summary": "{0} pórtico(s): {1} barras, {2} terças e {3} tirantes.",
   "gen.shed.summary.sagRods": "Mais {0} barras de corrente (só tração).",
   "gen.shed.summary.girts": "Mais {0} longarinas de fechamento.",
+  "gen.shed.warn.longBay": "Atenção: com módulo de {0} m esta terça pode flambar de lado na análise de 2ª ordem (a telha não entra como travamento e as correntes só trabalham à tração), e a P-Delta perde combinações. Use módulos de até 6 m ou terça maior (no galpão de 30 m com módulos de 7,5 m, a Ue 300 × 100 × 25 × 3,00 fechou todas as combinações).",
   "gen.shed.invalid": "Medidas do galpão: digite números (módulos como nos eixos, 5x6).",
   "gen.shed.done": "Galpão gerado: {0} barras. Dá para desfazer (Ctrl+Z).",
   "gen.shed.roofLive": "Sobrecarga de 0,25 kN/m² nos panos da cobertura (NBR 8800, Anexo B); ajuste no caso se precisar.",
