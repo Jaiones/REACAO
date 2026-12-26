@@ -316,7 +316,7 @@ public sealed class FoundationsModuleTests : IDisposable
     }
 
     [Fact]
-    public void Editing_a_sloped_footing_keeps_the_slope_while_it_fits()
+    public void Sloped_footing_is_edited_in_the_window()
     {
         var f = Open();
         f.SaveCommand.Execute(null);
@@ -330,12 +330,24 @@ public sealed class FoundationsModuleTests : IDisposable
         var edited = Assert.Single(_s.Vm.Session.Document.Foundations);
         Assert.Equal((2.2, (double?)0.25, (double?)0.05), (edited.A, edited.EdgeHeight, edited.TopMargin));
 
-        // h abaixo de h0 não cabe mais: grava com altura constante, sem recusar a edição.
+        Assert.Equal(("0,25", "0,05"), (f.EdgeHeight, f.TopMargin)); // a rampa aparece na janela (26/12)
+
+        // h abaixo de h0 não cabe: a janela diz por quê; limpar h0 e a folga grava com altura constante.
         f.H = "0,2";
+        f.SaveCommand.Execute(null);
+        Assert.Equal(_s.L["foundations.error.sloped"], f.Error);
+        (f.EdgeHeight, f.TopMargin) = ("", "");
         f.SaveCommand.Execute(null);
         Assert.Equal("", f.Error);
         edited = Assert.Single(_s.Vm.Session.Document.Foundations);
         Assert.Equal((0.2, (double?)null), (edited.H, edited.EdgeHeight));
+
+        // E a rampa nova se lança pela janela, sem passar pelo arquivo.
+        (f.H, f.EdgeHeight, f.TopMargin) = ("0,6", "0,3", "0,05");
+        f.SaveCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        edited = Assert.Single(_s.Vm.Session.Document.Foundations);
+        Assert.Equal(((double?)0.3, (double?)0.05, true), (edited.EdgeHeight, edited.TopMargin, edited.IsSloped));
     }
 
     [Fact]
