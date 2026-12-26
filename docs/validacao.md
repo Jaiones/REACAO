@@ -27,7 +27,9 @@ Quadro único do que já foi comparado com número publicado por outra pessoa. "
 | Concreto: pilares em flexão oblíqua | Bastos; Trajano (UFRJ, 2009), com CYPECAD | 0,1% em Bastos; 3 cm² contra o ábaco ou o CYPECAD | Leitura de ábaco; o CYPECAD arredonda para barras comerciais | Nenhum |
 | Concreto: lajes maciças e nervuradas | Trajano (UFRJ, 2009), com SAP2000; Paiva (UFRJ, 2023) | 3% no apoio, 1% no vão (malha de 0,5 m) | Malha | **Sim**: a armadura negativa lia o centro da casca, 26% abaixo com malha de 0,5 m e 47% com 1 m; e a laje fina que pede armadura de compressão saía "atende"; corrigidos |
 | Concreto: prédio inteiro (cargas nos pilares e vigas) | Trajano (UFRJ, 2009), 16 pavimentos, SAP2000 e CYPECAD | 6% na carga dos pilares; 5% na viga | Método: as três ferramentas divergem entre si em até 5% | Nenhum |
-| Lajes protendidas por faixas (momentos e tensões) | Faria (UFMG, 2004), ADAPT-Floor | 5% no momento, 9% na face interna do 1º pilar; 0,7 MPa na tensão | Método: pilar como ponto, sem a zona rígida de 60 × 60 cm | Nenhum. A flecha sai 18% maior (lado seguro) |
+| Lajes protendidas por faixas (momentos e tensões) | Faria (UFMG, 2004), ADAPT-Floor | 5% no momento, 9% na face interna do 1º pilar; 0,7 MPa na tensão | Método: pilar como ponto, sem a zona rígida de 60 × 60 cm (confirmado) | Nenhum. A armadura usa o pico sobre o pilar, maior que o publicado na face; a flecha sai 18% maior (lado seguro) |
+| Reservatório: placas das paredes, da tampa e do fundo | Pacheco (UFRJ, 2005), tabelas de lajes e SAP2000 | 5% nos apoios; no vão do fundo e da tampa, 10% acima | A tabela da fonte dá o momento no centro da placa, e o maior fica fora dele | **Sim**, na parede do módulo Concreto: a cortante não era comparada com VRd1; corrigido |
+| Viga-parede | Silva (UFMG, 2024), bielas e tirantes e Eberick | Não se aplica: o Reação não dimensiona | Método: viga esbelta | **Sim**: saía "atende" com 9,0 cm² contra 11,5 a 16,6; agora sai não verificada |
 | Sismo NBR 15421 | Carvalho (UFRJ, 2009), prédio de 3 andares; Lopes (UFMG, 2017), galpão | 0,1% com a rigidez que a fonte usou | A fonte multiplica o espectro duas vezes por g | Nenhum |
 | Punção | Amâncio (UFMG, 2015); Vicente (UFMG, 2018); Meireles (UFRJ, 2014) | 12% a menos na resistência das lajes finas | Edição: a de 2023 limita o efeito de escala a 2 | Nenhum |
 | Sapatas e blocos sobre estacas | Bastos; Oliveira (UFMG, 2025); Costa (UFMG, 2018) | Iguais com os dados da fonte | Bielas pelo nó da NBR 6118, abaixo do limite de Blévot | Nenhum |
@@ -48,8 +50,8 @@ Estes itens têm testes com conta fechada ou de coerência interna, mas nenhum n
 1. **Radier sobre estacas e recalque de grupo.** Só o memorial da árvore de Natal, no projeto, sem fonte pública.
 2. **Laje mista com fôrma de aço (NBR 8800, anexo Q):** o trabalho encontrado usa a tabela do fabricante.
 3. **Pilar misto e ligação mista.**
-4. **Consolos (NBR 9062), furos em vigas, pilar-parede e viga de divisa com alavanca.**
-5. **Muros de arrimo, escadas e reservatórios:** esforços conferidos; armadura completa, não.
+4. **Consolos (NBR 9062), furos em vigas, pilar-parede e viga de divisa com alavanca.** Não achei, nos repositórios da UFMG e da UFRJ, consolo com a conta completa.
+5. **Muros de arrimo e escadas:** conferidos só em conta fechada. Os trabalhos encontrados na UFMG e na UFRJ dão a carga ou a estabilidade, sem as medidas e a armadura.
 6. **Viga de rolamento:** fadiga, enrugamento da alma e contato do trilho. O galpão com ponte compara as reações e os pilares, não a viga.
 7. **Vibração de pisos e fadiga (NBR 8800, anexos).**
 8. **Vento em pontes, vórtices, muros, torres e barras isoladas (NBR 6123, seções 8, 10 e 11).** O túnel virtual cobre parte dos prédios, não estes.
@@ -437,9 +439,9 @@ Fonte: E. L. Faria, dissertação, UFMG, 2004 (repositorio.ufmg.br), exemplo 01,
 
 | Grandeza | Publicado | Reação | Causa |
 |---|---|---|---|
-| Momento de cálculo, 24 seções das quatro faixas (kN·m) | −447 a 333 | até 5%; na face interna do primeiro pilar, 7% a 9% a menos | Provável: no Reação o pilar é um ponto, sem a zona rígida, e o negativo cede um pouco para o vão. O trecho reto do cabo concentrado também não é informado (adotado ℓ/10) |
+| Momento de cálculo, 24 seções das quatro faixas (kN·m) | −447 a 333 | até 5%; na face interna do primeiro pilar, 7% a 9% a menos | Confirmada na quarta rodada: no Reação o pilar é um ponto, sem a zona rígida. O trecho reto do cabo concentrado também não é informado (adotado ℓ/10) |
 | Tensões em serviço, 48 valores (MPa) | −5,3 a 1,8 | até 0,7 de diferença | Idem |
-| Flecha (mm) | 6,6 | 7,8 | Provável: a mesma causa. A favor da segurança |
+| Flecha (mm) | 6,6 | 7,8 | A mesma causa. A favor da segurança |
 
 O dimensionamento por faixas usa esses mesmos momentos: o teste soma as cascas à parte e chega ao mesmo Md em todas as linhas. O exemplo da UFRJ (Majul) não serve de comparação, porque o próprio autor avisa que os cabos não correspondem ao projeto.
 
@@ -460,6 +462,65 @@ Procura por parentes do erro de 26% da armadura negativa. Referências: soluçã
 | Canto reentrante, pico | cresce sem limite ao refinar | Singularidade: vale a média numa faixa, que a malha de 0,5 m cobre |
 
 O estudo achou outro erro, contra a segurança: quando a espessura é pouca e a seção pede armadura de compressão, a laje saía "atende" só com a armadura tracionada. O mesmo valia para muro de arrimo, escada, parede de reservatório e viga de alavanca. Agora são reprovados com o motivo.
+
+## Quarta rodada de projetos de acesso aberto
+
+A causa que faltava na laje protendida, o efeito da malha nova junto aos pilares, e as peças avulsas de concreto: reservatório, viga-parede, muro, escada e consolo.
+
+### Laje protendida: a causa junto ao primeiro pilar
+
+Com um trecho rígido de 60 × 60 cm no lugar do ponto e malha de 0,2 m, o mesmo modelo muda assim (kN·m na faixa):
+
+| Grandeza | Publicado | Pilar como ponto | Pilar rígido |
+|---|---|---|---|
+| Face interna do 1º pilar, faixa x de borda e y de borda | −277 e −290 | −252 e −263 | −272 e −286 |
+| Face do 2º pilar, faixa x de borda | −352 | −350 | −317 |
+| Flecha (mm) | 6,6 | 8,2 | 4,8 |
+
+O publicado fica entre os dois. A armadura não sai menor: o dimensionamento não usa o valor da face, e sim o maior da fileira de cascas, que fica sobre o pilar e passa do publicado (o teste confere nas quatro faixas). Só a tensão de serviço nessa face fica 0,1 a 0,3 MPa menor, sem governar nos casos testados.
+
+### Malha refinada junto aos pilares (#1228)
+
+O prédio de 16 pavimentos, reduzido a dois, com a laje lançada como placa:
+
+| Malha pedida (m) | 2 | 1 | 0,5 | 0,25 |
+|---|---|---|---|---|
+| Cortante na ponta da viga, antes (kN) | 8,5 | 25,2 | 37,5 | 41,4 |
+| Cortante na ponta da viga, agora (kN) | 43,5 | 43,5 | 43,2 | 43,8 |
+| Armadura negativa da laje em y, agora (cm²/m) | 2,90 | 3,29 | 3,34 | 3,37 |
+
+A viga deixa de depender da malha. A laje quase não muda, e com malha de 2 m (um terço do vão) a negativa ainda fica 13% abaixo.
+
+### Reservatório enterrado
+
+Fonte: C. O. Pacheco, projeto de graduação, UFRJ, 2005 (pantheon.ufrj.br, 11422/9660): duas células de 10,20 × 5,20 m, 3,97 m de altura, C20, calculadas como placas isoladas por tabela e no SAP2000. Teste: `OpenAccessTankTests`.
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| Momentos nos apoios, oito placas (kN·m/m) | 8,6 a 52,7 | até 5% | Tabela arredondada |
+| Momento no vão curto do fundo e da tampa, cheio | 25,4 e 10,2 (SAP2000: 27,0 e 8,0) | 28,1 e 11,3 | A tabela dá o centro da placa. O maior momento fica fora dele, 11% acima, o que uma conta por diferenças finitas confirma. Contra a segurança na fonte |
+| Armadura de flexão, seis seções (cm²/m) | 3,5 a 8,2 | iguais (0,1) | Arredondamento |
+| Armadura para wk ≤ 0,1 mm na seção mais armada (cm²/m) | não verificada | 12,8 contra 8,2 da flexão | A fonte não confere a fissuração, que governa em reservatório |
+
+### Viga-parede
+
+Fonte: R. B. G. da Silva, trabalho de especialização, UFMG, 2024 (repositorio.ufmg.br), itens 6.1 e 6.2: vão de 2 m, b = 30 cm, bielas e tirantes contra o Eberick. Teste: `ConcreteMemberDesignerTests.DeepBeamIsNotCheckedAsASlenderBeam`.
+
+| Viga | Bielas e tirantes | Eberick | Reação antes | Reação agora |
+|---|---|---|---|---|
+| h = 2,00 m (ℓ/h = 1), Md = 500 kN·m | 11,5 cm² (16,6 com γn = 1,44) | 8,6 | 9,0, "atende" | não verificada, com o motivo |
+| h = 0,80 m (ℓ/h = 2,5), Md = 250 kN·m | 8,4 cm² (12,1 com γn) | 7,4 | viga comum | viga comum, como a norma manda (limite 2) |
+
+### Muro, escada e consolo
+
+Sem exemplo completo nas duas universidades, a conferência foi refazer cada conta por equilíbrio. Saíram quatro erros contra a segurança, corrigidos e com teste:
+
+| Peça | O que faltava | Efeito |
+|---|---|---|
+| Escada | A flecha não levava o comprimento inclinado do lance (1/cos α) | 15% a 18% a menos |
+| Consolo e dente Gerber | O contato sob o aparelho de apoio, Fd/(b·ℓp), não era comparado com fcd3; e a inclinação da biela ignorava a força horizontal | Aparelho curto podia passar; tensão 2% a 8% a menos |
+| Muro de arrimo | A pressão na base não contava a sobrecarga sobre o talão | Importa no muro de talão comprido e sem ponta |
+| Parede de reservatório | A cortante aparecia na tela sem veredito | Parede fina e alta podia passar despercebida |
 
 ## Omissões silenciosas
 

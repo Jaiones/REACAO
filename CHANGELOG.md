@@ -24,6 +24,13 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Madeira colada: as resistências passam a levar o k_mod3 = 0,95 das emendas dentadas (NBR 7190-1:2022, 6.7.4.9), que faltava (5% contra a segurança), editável no critério da barra. Confira de novo as barras de madeira colada. O erro apareceu ao refazer cinco trabalhos de acesso aberto, guardados como teste: ligações de aço, sapata, blocos sobre estacas, vigas mistas e ponte de madeira ([docs/validacao.md](docs/validacao.md)).
 - Laje maciça e nervurada em duas direções: a armadura negativa passa a usar o momento na linha do apoio. Antes lia o centro do elemento, 26% abaixo com a malha padrão de 0,5 m e 47% com 1 m (contra a segurança). Verifique de novo as lajes contínuas. O erro apareceu ao refazer um prédio publicado de 16 pavimentos; a segunda rodada de projetos (prédio alto, γz e P-Delta, punção, galpão com ponte rolante e vento por zonas) e o quadro único do que já foi comparado, e do que não foi, estão em [docs/validacao.md](docs/validacao.md).
 - Laje, muro de arrimo, escada, parede de reservatório e viga de alavanca que precisam de armadura de compressão passam a ser reprovados, com o motivo. Antes saíam "atende" só com a armadura tracionada (contra a segurança). Verifique de novo as peças finas e muito carregadas. Uma laje assim também não impede mais a verificação das outras.
+- Peças de concreto que podiam sair "atende" sem a conta valer (todas contra a segurança; confira de novo as já verificadas):
+  - viga-parede (vão menor que 2 alturas, ou 3 na contínua) e balanço mais curto que a altura útil saem "não verificada", com o motivo. Antes levavam a conta de viga comum, com armadura a menos;
+  - escada: a flecha leva em conta a inclinação do lance (15% a 18% maior);
+  - consolo e dente Gerber: o contato sob o aparelho de apoio é verificado, e a biela segue a resultante com a força horizontal;
+  - muro de arrimo: a pressão na base considera a sobrecarga sobre o talão, e o assistente passa a conferir a cortante;
+  - parede de reservatório: a tela compara a cortante no fundo com a resistência sem estribos.
+- Reservatório enterrado (UFRJ, 2005) e viga-parede (UFMG, 2024) comparados; tabelas em [docs/validacao.md](docs/validacao.md).
 - Sismo (NBR 15421) e laje protendida conferidos com projetos publicados da UFRJ e da UFMG, sem erro no Reação; tabelas em [docs/validacao.md](docs/validacao.md).
 - Critérios de projeto por tipo de barra (formato 14) para aço, concreto e madeira; barra dividida no cálculo verificada inteira; peças de barras alinhadas verificadas pelo comprimento da peça (formato 29).
 - Exemplo completo com os perfis redimensionados, já com o vento de sucção no telhado: as 63 barras de aço atendem.

@@ -248,6 +248,46 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void DeepBeamIsNotCheckedAsASlenderBeam()
+    {
+        // R. B. G. da Silva, "Vigas-parede: uma abordagem sobre métodos de análise e critérios de definição", trabalho de
+        // especialização, UFMG, 2024 (repositorio.ufmg.br), itens 6.1 e 6.2: viga de 2 m, b = 30 cm, C30. Com h = 2 m e
+        // qd = 1000 kN/m (Md = 500 kN·m) as bielas e tirantes pedem 11,52 cm² (16,59 com γn = 1,44); a viga esbelta, só a
+        // mínima de 9 cm². Abaixo de ℓ/h = 2 (22.4) a barra sai não verificada; com h = 0,80 (ℓ/h = 2,5) segue viga.
+        StructuralModel Simple(double h, double length = 2, bool end = true)
+        {
+            var m = Model(0.30, h, MemberRole.Beam, length);
+            m.AddSupport(Support.Pinned(m.GetNode(1)));
+            if (end)
+                m.AddSupport(Support.Pinned(m.GetNode(2)));
+            return m;
+        }
+
+        MemberCheckResult Check(StructuralModel m) => new ConcreteMemberDesigner().Check(m, new Forces([new(1, 0, 0, 500, 0, 500, 0)])).First(r => r.MemberId == 1);
+        var deep = Check(Simple(2));
+        Assert.Equal(CheckStatus.NotChecked, deep.Status);
+        Assert.Contains(deep.Notes, n => n.Id == "VIGA_PAREDE" && n.Kind == CriteriaIssueKind.Error);
+        Assert.True(RectangularBeamFlexure.Design(0.30, 2, 1.94, 0.06, 500, new ConcreteDesignParameters(30)).As * 1e4 < 0.8 * 11.52);
+        Assert.DoesNotContain(Check(Simple(0.80)).Notes, n => n.Id == "VIGA_PAREDE");
+
+        // Contínua: o limite sobe para 3. Vão partido por um nó sem apoio: conta inteiro.
+        StructuralModel Two(bool middleSupport)
+        {
+            var m = Simple(0.80, end: middleSupport);
+            m.AddNode(3, 4, 0, 0);
+            m.AddMember(new Member(2, m.GetNode(2), m.GetNode(3), m.Members.First().Section, m.Members.First().Material) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            m.AddSupport(Support.Pinned(m.GetNode(3)));
+            return m;
+        }
+
+        Assert.Contains(Check(Two(true)).Notes, n => n.Id == "VIGA_PAREDE");
+        Assert.DoesNotContain(Check(Two(false)).Notes, n => n.Id == "VIGA_PAREDE");
+
+        // Balanço mais curto que a altura útil é consolo (22.5.1.1).
+        Assert.Contains(Check(Simple(0.80, 0.5, end: false)).Notes, n => n.Id == "VIGA_PAREDE" && n.Message.Contains("consolo"));
+    }
+
+    [Fact]
     public void BeamWithTorsionChecksTheStrutsWithTheShearAtTheSamePoint()
     {
         // Viga 20 × 50, C30, TSd = 15 kN·m e VSd = 80 kN na ponta (17.7.2.2).

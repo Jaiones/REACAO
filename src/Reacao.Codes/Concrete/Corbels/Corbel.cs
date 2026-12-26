@@ -6,8 +6,8 @@ namespace Reacao.Codes.Concrete.Corbels;
 /// <summary>Consolo ou dente Gerber pelo modelo de bielas e tirantes (kN, m, m²).</summary>
 /// <param name="Tie">Força no tirante, kN.</param>
 /// <param name="Lever">Braço z entre o tirante e o centro do nó comprimido na face do apoio, m.</param>
-/// <param name="TanTheta">Inclinação da biela (z/a), que deve ficar entre 0,57 e 2 (22.3.1).</param>
-/// <param name="StrutStress">Tensão na biela junto ao aparelho de apoio (nó CCT), kN/m².</param>
+/// <param name="TanTheta">Inclinação da biela (z/a', com a' até a linha da resultante de Fd e Hd no nível do tirante), que deve ficar entre 0,57 e 2 (22.3.1).</param>
+/// <param name="StrutStress">Maior tensão no nó CCT sob o aparelho de apoio: na biela ou no contato, Fd/(b·ℓp), kN/m².</param>
 /// <param name="StrutLimit">fcd3 do nó CCT (22.3.2), kN/m².</param>
 /// <param name="TieSteel">Armadura do tirante, com a mínima de viga b × h (22.5.1.4.1 e 17.3.5.2).</param>
 /// <param name="Stitching">Armadura de costura: 40 % do tirante em estribos horizontais em 2/3·d (22.5.1.4.3).</param>
@@ -44,8 +44,10 @@ public enum CorbelSupport
 /// Consolo curto e dente Gerber (ABNT NBR 6118:2023, 22.5) por bielas e tirantes (22.3): a carga Fd a uma distância a da
 /// face do apoio desce pela biela até o nó comprimido junto à face, de altura x com a tensão fcd1 do nó CCC
 /// (x = T/(b·fcd1)); o braço é z = d − x/2 e o tirante sai do equilíbrio de momentos nesse nó,
-/// T·z = Fd·a + Hd·(z + h − d), com a força horizontal Hd no topo. A biela é verificada junto ao aparelho de apoio de
-/// comprimento ℓp, com largura ℓp·sen θ + 2·(h − d)·cos θ, contra fcd3 (nó CCT).
+/// T·z = Fd·a + Hd·(z + h − d), com a força horizontal Hd no topo. A biela segue a resultante de Fd e Hd, que cruza o
+/// nível do tirante em a' = a + (Hd/Fd)·(h − d): tg θ = z/a', a inclinação que equilibra T − Hd. O nó junto ao aparelho de
+/// apoio de comprimento ℓp é verificado contra fcd3 (CCT) na biela, de largura ℓp·sen θ + 2·(h − d)·cos θ, e no contato,
+/// Fd/(b·ℓp), que governa com a biela íngreme e o aparelho curto.
 /// Com a NBR 9062:2017: Hd mínimo pelo tipo de apoio (7.3.9), tirante com ω = ρ·fyk/fck ≥ 0,04 (7.3.5.2), consolo
 /// muito curto (a/d ≤ 0,5) pelo atrito-cisalhamento, As,tir = 0,8·Fd/(fyd·μ) + Hd/fyd (7.3.5.4) com τwd ≤ τwu
 /// (7.3.4.2), e costura de 7.3.6 (0,4 ou 0,5·Asv/d em 2/3·d, mínimo 0,15 % de b por metro), sem ficar abaixo dos 40 %
@@ -100,7 +102,7 @@ public static class Corbel
         }
 
         tie = (fd * a + hd * (z + h - d)) / z;
-        var tan = z / a;
+        var tan = z / (a + hd / fd * (h - d));
         var theta = Math.Atan(tan);
         var strut = fd / Math.Sin(theta);
         var width = bearing * Math.Sin(theta) + 2 * (h - d) * Math.Cos(theta);
@@ -114,7 +116,7 @@ public static class Corbel
         var (tauWd, tauWu) = veryShort
             ? (fd / (b * d), Math.Min(Math.Min(3000 + 0.9 * steel / (b * d) * fyd, 0.27 * (1 - concrete.FckMPa / 250) * concrete.Fcd), 8000))
             : (0, double.PositiveInfinity);
-        return new CorbelResult(tie, z, tan, strut / (b * width), fcd3, steel, stitching, indirect ? fd / fyd : 0, veryShort, tauWd, tauWu);
+        return new CorbelResult(tie, z, tan, Math.Max(strut / (b * width), fd / (b * bearing)), fcd3, steel, stitching, indirect ? fd / fyd : 0, veryShort, tauWd, tauWu);
     }
 
     /// <summary>

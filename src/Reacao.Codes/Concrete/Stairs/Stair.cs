@@ -124,8 +124,8 @@ public static class Stair
 
     /// <summary>
     /// Estados-limites de serviço do lance (laje armada numa direção, faixa de 1 m) com a armadura adotada: flecha na
-    /// combinação quase permanente (g + ψ2·q) pela rigidez de Branson (17.3.2.1.1), δ = 5·M·ℓ²/(48·EI) do vão biapoiado
-    /// na horizontal, vezes (1 + αf) com carga aos t0 meses (17.3.2.1.2), contra ℓ/250 (Tabela 13.3); abertura de
+    /// combinação quase permanente (g + ψ2·q) pela rigidez de Branson (17.3.2.1.1), δ = 5·M·ℓ²/(48·EI·cos α) do vão
+    /// biapoiado (o lance tem comprimento ℓ/cos α; com patamares vale o α do lance em todo o vão, a favor da segurança), vezes (1 + αf) com carga aos t0 meses (17.3.2.1.2), contra ℓ/250 (Tabela 13.3); abertura de
     /// fissuras na frequente (g + ψ1·q) por 17.3.3.2 contra o limite dado (Tabela 13.4). ψ padrão de edifício residencial
     /// (Tabela 11.2): ψ1 = 0,4 e ψ2 = 0,3.
     /// </summary>
@@ -144,7 +144,8 @@ public static class Stair
         var mqp = Bending(segments, h, finish, psi2 * live).Moment;
         var mfr = Bending(segments, h, finish, psi1 * live).Moment;
         var stiffness = BeamDeflection.Stiffness(1, h, d, steel, mqp, concrete, ecs);
-        var deflection = 5 * mqp * span * span / (48 * stiffness.EI) * (1 + BeamDeflection.CreepFactor(t0Months));
+        var cos = segments.Min(s => s.IsLanding ? 1 : Math.Cos(Math.Atan(s.Riser / s.Tread)));
+        var deflection = 5 * mqp * span * span / (48 * stiffness.EI * cos) * (1 + BeamDeflection.CreepFactor(t0Months));
         var sigma = BeamCracking.SteelStress(1, d, steel, mfr);
         var crack = BeamCracking.Width(diameter, sigma, steel / Math.Min(edge + 7.5 * diameter, h / 2), concrete).Wk;
         return new StairService(deflection, span / 250, crack, crackLimit) { SteelRatio = required / steel };
