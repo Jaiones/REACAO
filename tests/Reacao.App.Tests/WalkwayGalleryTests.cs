@@ -48,9 +48,10 @@ public sealed class WalkwayGalleryTests : IDisposable
         Assert.NotEmpty(rows);
         var failing = rows.Where(r => r.Result.Status != CheckStatus.Ok).Select(r => $"{r.Section} {r.Result.Status} {r.Result.Utilization:P0} {r.Result.Governing?.Title}").Distinct().ToList();
         Assert.True(failing.Count == 0, string.Join(" · ", failing));
-        // Nós do banzo com a transversina (K + T a 90°) ficam fora das tabelas da EN 1993-1-8: pendência com o motivo, não reprovação.
+        // Nós do banzo com a transversina (K + T a 90°) ficam fora das tabelas da EN 1993-1-8: entram com o μ da calibração do Reação
+        // (decisão do João, 26/12) e atendem, sem pendência.
         Assert.DoesNotContain("soldado(s) de tubo", vm.MemberChecks.Pendencies);
-        Assert.Contains("vários planos", vm.MemberChecks.Pendencies);
+        Assert.DoesNotContain("vários planos", vm.MemberChecks.Pendencies);
 
         Assert.True(vm.Registry.Run("model.connections"));
         await vm.Connections!.GenerateCommand.ExecuteAsync(null);

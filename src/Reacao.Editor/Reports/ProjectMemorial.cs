@@ -47,6 +47,11 @@ public static partial class ProjectMemorial
         // O memorial é em português: as notas das verificações formatam números com a cultura corrente, então sem isto o
         // mesmo projeto saía "6,3 mm" num Windows em português e "6.3 mm" noutro. A cultura segue para as tarefas paralelas.
         var (culture, ui) = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
+        // Perfis do usuário gravados no arquivo (formato 37): sem eles, o memorial montado fora da tela (varredura de projetos,
+        // revisão antiga no Comparar revisões) deixava as barras desses perfis sem verificação (seção sem catálogo).
+        ArgumentNullException.ThrowIfNull(document);
+        using var profiles = document.ProfileDefinitions is not { Count: > 0 } own ? null
+            : Catalog.ProfileScope.For(new Document.ModelDocument { ProfileDefinitions = [.. own] });
         try
         {
             System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture = PtBr;
@@ -315,6 +320,8 @@ public static partial class ProjectMemorial
                 governing?.Verdict?.Utilization ?? 0, r.Trail);
             var warnings = r.Trail.All().Where(s => s.Id.EndsWith(".aviso", StringComparison.Ordinal))
                 .Select(s => new CriteriaIssue(CriteriaIssueKind.Note, "LIGACAO_AVISO", $"{s.Title}. {s.Comment}", s.Norm)).ToList();
+            // Modo de falha que a verificação não cobre: com o veredito "atende", a ligação atende com pendência.
+            warnings.AddRange(r.Pending.Select(p => new CriteriaIssue(CriteriaIssueKind.Note, PendingChecks.ConnectionPendingNote, $"{p} (não verificado nesta ligação).")));
             if (preliminary)
                 warnings.Insert(0, new CriteriaIssue(CriteriaIssueKind.Note, PendingChecks.PreliminaryBaseNote,
                     "Pré-dimensionamento: base gerada e verificada pelo programa, mas não gravada no modelo; grave as ligações (Gerar ligações) para que ela faça parte do projeto."));

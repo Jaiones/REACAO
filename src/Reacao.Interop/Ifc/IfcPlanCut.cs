@@ -184,7 +184,9 @@ public static class IfcPlanCut
             var layer = IfcPlan.Layer(storey is null ? NoStorey : Name(storey), element.StepClassName);
             var color = Color(element);
             var segments = faces.SelectMany(f => Cut(f, cut)).ToList();
-            var axis = element is IfcWall ? Axis(segments) : null;
+            // Parede que começa acima do corte (sanca, testeira, fechamento sobre o forro) não desce ao piso: fica no desenho,
+            // mas não tem eixo, para a proposta não pôr viga nem pilar sobre ela (no Duplex, pilar no meio da sala).
+            var axis = element is IfcWall && zMin < floor + CutHeight ? Axis(segments) : null;
             var openings = new List<IfcPlanOpening>();
 
             // Aberturas (porta, janela) cortadas no mesmo plano: a parede para no vão e fecha nos batentes.

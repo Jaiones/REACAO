@@ -146,6 +146,7 @@ public sealed partial class RibbonViewModel : ObservableObject
         _l = l;
         _showFuture = showFuture;
         Rebuild(RibbonTab.Model);
+        _registry.Ran += _ => IsPeeking = false;
         _l.LanguageChanged += (_, _) => Rebuild(SelectedTab?.Tab ?? RibbonTab.Model);
     }
 
@@ -166,8 +167,53 @@ public sealed partial class RibbonViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Faixa de comandos recolhida (só as abas): em tela baixa (1366 × 768 a 125 % ou 150 %) os 82 pontos da faixa tiram
+    /// espaço do 3D. Com ela recolhida, clicar numa aba abre a faixa até rodar um comando ou clicar na aba de novo.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsBandVisible))]
+    private bool _isCollapsed;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsBandVisible))]
+    private bool _isPeeking;
+
+    public bool IsBandVisible => !IsCollapsed || IsPeeking;
+
+    /// <summary>Seta do botão de recolher: para cima recolhe, para baixo mostra.</summary>
+    public string CollapseGlyph => IsCollapsed ? "▾" : "▴";
+
+    partial void OnIsCollapsedChanged(bool value) => OnPropertyChanged(nameof(CollapseGlyph));
+
+    // Escolha do usuário pelo botão: depois dela, a altura da janela não recolhe nem abre mais sozinha.
+    private bool _userChose;
+
     [RelayCommand]
-    private void SelectTab(RibbonTabViewModel tab) => SelectedTab = tab;
+    private void ToggleCollapsed()
+    {
+        _userChose = true;
+        IsPeeking = false;
+        IsCollapsed = !IsCollapsed;
+    }
+
+    /// <summary>Altura útil da janela, em pontos: abaixo de <see cref="LowHeight"/> a faixa recolhe sozinha (e volta acima).</summary>
+    public void FitHeight(double height)
+    {
+        if (!_userChose)
+            IsCollapsed = height < LowHeight;
+    }
+
+    /// <summary>Altura abaixo da qual a faixa recolhe: 1366 × 768 a 125 % dá cerca de 580 pontos úteis.</summary>
+    public const double LowHeight = 640;
+
+    [RelayCommand]
+    private void SelectTab(RibbonTabViewModel tab)
+    {
+        if (IsCollapsed)
+            IsPeeking = !(IsPeeking && SelectedTab == tab);
+        SelectedTab = tab;
+    }
 
     /// <summary>Seleciona a aba pelo tipo.</summary>
     public void Select(RibbonTab tab) => SelectedTab = Tabs.First(t => t.Tab == tab);

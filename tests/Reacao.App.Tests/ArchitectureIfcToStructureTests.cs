@@ -55,6 +55,8 @@ public sealed class ArchitectureIfcToStructureTests : IDisposable
 
         // Carga de parede e de piso nas vigas (pela via das propostas, como o assistente faria), aprovada pelo usuário.
         var beams = d.Members.Values.Where(m => m.Start.Z == m.End.Z).Select(m => m.Id).ToList();
+        // Vigas com o topo na linha dos nós (cota da laje): no IFC físico ficam penduradas sob a laje da arquitetura.
+        Assert.All(beams, id => Assert.Equal(InsertionPoint.TopCenter, d.Members[id].Placement?.Point));
         var perm = d.LoadCases.First(c => c.Nature == LoadNature.Permanent).Name;
         var live = d.LoadCases.First(c => c.Nature == LoadNature.Variable).Name;
         var loads = vm.Assistant.Submit("teste", "cargas", [new AddMemberLoadOp(perm, beams, -8), new AddMemberLoadOp(live, beams, -3)]);

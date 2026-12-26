@@ -53,8 +53,10 @@ public static class ColumnBaseDesign
             return (null, $"Ligação {c.Id}: na base tipo 2 informe o braço a dos chumbadores.");
         }
 
-        return (new ColumnBase(d, bf, tw, c.Type, c.Anchors, c.AnchorDiameter, c.A1, c.A2, arm.Value, c.PlateThickness,
-            ConnectionMaterials.Steel(c.PlateSteel), ConnectionMaterials.Steel(c.AnchorSteel), c.Fck, c.ConcreteAreaRatio), null);
+        // A₂/A₁ informado vale; sem ele (1), o da fundação do apoio quando ela está no modelo (6.6.5).
+        var b = new ColumnBase(d, bf, tw, c.Type, c.Anchors, c.AnchorDiameter, c.A1, c.A2, arm.Value, c.PlateThickness,
+            ConnectionMaterials.Steel(c.PlateSteel), ConnectionMaterials.Steel(c.AnchorSteel), c.Fck, c.ConcreteAreaRatio);
+        return (c.ConcreteAreaRatio <= 1 && AnchorBreakout.AreaRatio(model, c.Node, b.Lx, b.Ly) is { } ratio ? b with { ConcreteAreaRatio = ratio } : b, null);
     }
 
     /// <summary>
@@ -96,6 +98,19 @@ public static class ColumnBaseDesign
         }
 
         return (checks, checks.Count == 0 ? $"Ligação {c.Id}: sem combinação última com esforços no pilar {c.Column}." : null);
+    }
+
+    /// <summary>
+    /// Chumbadores tracionados na combinação, para o cone: com tração líquida e e = M/|N| dentro do braço, todos
+    /// (duas linhas a ±a); senão, a linha do lado tracionado, com F_t,Sd em cada um.
+    /// </summary>
+    internal static TensionGroup Group(ColumnBase b, ColumnBaseCheck x)
+    {
+        var line = (0.5 * b.Anchors - 1) * b.A2;
+        var reach = Math.Sqrt(b.AnchorArm * b.AnchorArm + line * line / 4);
+        return x.Axial < 0 && x.Moment <= -x.Axial * b.AnchorArm
+            ? new TensionGroup(2 * b.AnchorArm, line, reach, -x.Axial, x.Moment / -x.Axial)
+            : new TensionGroup(0, line, reach, x.Result.AnchorTension * b.Anchors / 2);
     }
 
     /// <summary>Perna do filete do pilar na placa, todo o contorno (o mesmo da ligação genérica e do desenho).</summary>

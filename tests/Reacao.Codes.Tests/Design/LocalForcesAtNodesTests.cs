@@ -243,5 +243,7 @@ public sealed class LocalForcesAtNodesTests
         var blind = new SteelMemberDesigner().Check(model, new Forces(stations), [1]).Single();
         Assert.DoesNotContain(blind.Checks, c => c.Id.StartsWith("nbr8800.local", StringComparison.Ordinal) && Math.Abs(c.X - a) < 1e-9);
         Assert.Contains(blind.Notes, n => n.Id == "FORCAS_LOCALIZADAS_NAO_VERIFICADAS");
+        // Carga concentrada no vão sem as forças localizadas verificadas: pendência, não "atende".
+        Assert.True(PendingChecks.IsPending(blind.Notes.Single(n => n.Id == "FORCAS_LOCALIZADAS_NAO_VERIFICADAS")));
     }
 }

@@ -68,16 +68,18 @@ public class PendingFeaturesBridgeTests : BridgeTestBase
         Assert.DoesNotContain("-releasey", opensees.Export.Script);
     }
 
-    /// <summary>Pórtico espacial ortogonal com rótulas de My e de Mz e cargas concentradas e em trecho nas barras rotuladas.</summary>
-    [Fact]
-    public async Task Rotula_com_carga_concentrada_no_espaco()
+    /// <summary>Pórtico espacial ortogonal com rótulas de My e de Mz e cargas concentradas e em trecho nas barras rotuladas; inclinado, o eixo da rótula não é global.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task Rotula_com_carga_concentrada_no_espaco(double tilt)
     {
         var model = new StructuralModel();
         var n1 = model.AddNode(1, 0, 0, 0);
         var n2 = model.AddNode(2, 0, 0, 3);
-        var n3 = model.AddNode(3, 5, 0, 3);
+        var n3 = model.AddNode(3, 5, tilt, 3 + tilt / 2);
         var n4 = model.AddNode(4, 5, 0, 0);
-        var n5 = model.AddNode(5, 5, 4, 3);
+        var n5 = model.AddNode(5, 5 + tilt, 4, 3 - tilt);
         var n6 = model.AddNode(6, 5, 4, 0);
         model.AddMember(new Member(1, n1, n2, Profile, Steel));
         var beam = model.AddMember(new Member(2, n2, n3, Profile, Steel) { ConnectionAtStart = new EndConnection(My: 0), ConnectionAtEnd = new EndConnection(Mz: 0) });

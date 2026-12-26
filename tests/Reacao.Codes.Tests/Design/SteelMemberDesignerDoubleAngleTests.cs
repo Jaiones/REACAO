@@ -89,7 +89,8 @@ public class SteelMemberDesignerDoubleAngleTests
         var torsion = r.Checks.Single(c => c.Id == "nbr8800.torcao");
         Assert.Equal(expected.Verdict!.Utilization, torsion.Utilization, 9);
         Assert.True(torsion.Utilization < 1);
-        Assert.Contains(r.Notes, n => n.Id == "TORCAO_SAINT_VENANT");
+        Assert.Contains(r.Notes, n => n.Id == "TORCAO_SEM_EMPENAMENTO");
+        Assert.DoesNotContain(r.Pending(), n => n.Id == PendingChecks.TorsionWarpingUnchecked);
     }
 
     [Fact]

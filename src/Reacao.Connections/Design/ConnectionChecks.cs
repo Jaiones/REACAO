@@ -35,16 +35,48 @@ public static class ConnectionChecks
     /// Arrancamento do cone de concreto dos chumbadores tracionados: depende do bloco (bordas, armadura) e da ancoragem, que
     /// são da fundação; fica como pendência sempre que algum chumbador é tracionado (pedido de 26/12).
     /// </summary>
-    internal static CalcStep ConePending(double perAnchor) => new()
+    internal static CalcStep ConePending(double perAnchor, double s1 = double.NaN, double s2 = double.NaN) => new()
     {
         Id = PendingPrefix + ".cone",
         Title = "Pendência: arrancamento do cone de concreto dos chumbadores",
-        Formula = "não verificado (bloco e ancoragem são da fundação)",
-        Symbols = [new TrailSymbol("F_t,Sd", perAnchor, "kN", "maior tração num chumbador")],
+        Formula = "não verificado (sem a fundação do apoio no modelo)",
+        Symbols = double.IsNaN(s1)
+            ? [new TrailSymbol("F_t,Sd", perAnchor, "kN", "maior tração num chumbador")]
+            : [new TrailSymbol("F_t,Sd", perAnchor, "kN", "maior tração num chumbador"), new TrailSymbol("s₁", s1, "m", "entre chumbadores"), new TrailSymbol("s₂", s2, "m", "entre chumbadores")],
         Value = perAnchor,
         Unit = "kN",
-        Comment = "Os chumbadores tracionam: confira a ancoragem e o cone de concreto no bloco (por exemplo ACI 318-19, 17.6, ou EN 1992-4), com as bordas e a armadura do bloco.",
+        Comment = "Os chumbadores tracionam: lance a fundação do apoio (módulo Fundações) para verificar o cone pelo ACI 318-19, 17.6.2, ou confira a ancoragem e o cone no bloco.",
     };
+
+    /// <summary>
+    /// Troca a pendência do cone dos quatro chumbadores (base de tubo, de cantoneira e pé de escada) pelo cone do ACI
+    /// quando a fundação do nó está no modelo: os quatro tracionados por igual com a maior tração, a favor da segurança.
+    /// </summary>
+    internal static void Cone(StructuralModel model, int node, CalcStep? trail)
+    {
+        if (trail is null || AnchorBreakout.Under(model, node) is null)
+        {
+            return;
+        }
+
+        foreach (var parent in trail.All().ToList())
+        {
+            for (var i = 0; i < parent.Steps.Count; i++)
+            {
+                var p = parent.Steps[i];
+                if (p.Id != PendingPrefix + ".cone" || p.Symbols is not { Count: 3 } sy)
+                {
+                    continue;
+                }
+
+                var (ft, s1, s2) = (sy[0].Value, sy[1].Value, sy[2].Value);
+                parent.Steps[i] = AnchorBreakout.Step(model, node, ft, [new TensionGroup(s1, s2, Math.Sqrt(s1 * s1 + s2 * s2) / 2, 4 * ft)]);
+                Parts.Close(parent);
+            }
+        }
+
+        Parts.Close(trail);
+    }
 
     /// <summary>
     /// Pré-dimensionamento das bases: gera, dimensiona e verifica uma base para cada apoio com pilar de aço que ainda não
@@ -118,9 +150,12 @@ public static class ConnectionChecks
             if (c is ColumnBaseConnection columnBase)
             {
                 var (check, why) = ColumnBaseDesign.Governing(model, forces, columnBase);
-                if (check is not null && ColumnBaseDesign.Each(model, forces, columnBase).Checks.Select(x => x.Result.AnchorTension).DefaultIfEmpty(0).Max() is > 1e-6 and var pull)
+                var each = ColumnBaseDesign.Each(model, forces, columnBase).Checks;
+                if (check is not null && each.Select(x => x.Result.AnchorTension).DefaultIfEmpty(0).Max() is > 1e-6 and var pull
+                    && ColumnBaseDesign.Build(model, columnBase).Base is { } b)
                 {
-                    check.Result.Trail.Add(ConePending(pull));
+                    check.Result.Trail.Add(AnchorBreakout.Step(model, c.Node, pull, each.Select(x => ColumnBaseDesign.Group(b, x))));
+                    Parts.Close(check.Result.Trail);
                 }
 
                 NeedsLug(model, forces, columnBase, check?.Result.Trail);
@@ -160,6 +195,11 @@ public static class ConnectionChecks
         {
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerExceptions[0]);
             throw;
+        }
+
+        foreach (var r in results)
+        {
+            Cone(model, r.Connection.Node, r.Trail);
         }
 
         // Peças de ligações diferentes no mesmo nó que se cruzam: a ligação não monta, mesmo passando nas contas.
@@ -496,7 +536,7 @@ public static class ConnectionChecks
             var loads = ConnectionFem.LoadsFrom(model, c, ConnectionForces.At(model, forces, c, ForceFilter.All).Where(e => e.Combination == combination));
             var step = new CalcStep { Id = id, Title = $"{title}, pelos elementos finitos ({combination})", Comment = comment, Value = value, Unit = unit };
             var i = 0;
-            foreach (var x in ConnectionFem.Check(model, g, ConnectionFem.Analyze(model, g, loads, 0.05), concreteFck: (c as ColumnBaseConnection)?.Fck, concreteAreaRatio: (c as ColumnBaseConnection)?.ConcreteAreaRatio ?? 1))
+            foreach (var x in ConnectionFem.Check(model, g, ConnectionFem.Analyze(model, g, loads, 0.05), concreteFck: (c as ColumnBaseConnection)?.Fck, concreteAreaRatio: c is ColumnBaseConnection cbr ? ColumnBaseDesign.Build(model, cbr).Base?.ConcreteAreaRatio ?? cbr.ConcreteAreaRatio : 1))
             {
                 step.Add(new CalcStep { Id = $"{id}.{i++}", Title = x.Title, Value = x.Utilization, Verdict = new TrailVerdict(x.Ok, x.Utilization) });
             }
@@ -571,7 +611,7 @@ public static class ConnectionChecks
             foreach (var (combination, fem) in names.Zip(fems))
             {
                 var step = new CalcStep { Id = $"{id}.{combination}", Title = combination };
-                var (fck, ratio) = c is ColumnBaseConnection b ? (b.Fck, b.ConcreteAreaRatio) : ((double?)null, 1.0);
+                var (fck, ratio) = c is ColumnBaseConnection b ? (b.Fck, ColumnBaseDesign.Build(model, b).Base?.ConcreteAreaRatio ?? b.ConcreteAreaRatio) : ((double?)null, 1.0);
                 foreach (var (x, i) in ConnectionFem.Check(model, g, fem, concreteFck: fck, concreteAreaRatio: ratio).Select((x, i) => (x, i)))
                 {
                     step.Add(new CalcStep { Id = $"{step.Id}.{i}", Title = x.Title, Value = x.Utilization, Verdict = new TrailVerdict(x.Ok, x.Utilization) });

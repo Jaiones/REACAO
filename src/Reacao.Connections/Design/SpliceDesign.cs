@@ -39,7 +39,13 @@ public static class SpliceDesign
             return (null, problem);
         }
 
-        var steel = ConnectionMaterials.Steel(member.Material);
+        return (Core(c.Id, d, bf, tf, tw, ConnectionMaterials.Steel(member.Material), c.FlangePlate, c.FlangeBolts, c.WebPlate, c.WebBolts, axial, shear, moment), null);
+    }
+
+    /// <summary>As contas da emenda com talas (<see cref="Check"/>) para um perfil I d × b_f × t_f × t_w.</summary>
+    internal static CalcStep Core(int id, double d, double bf, double tf, double tw, Codes.Nbr.SteelGrade steel, ConnectionPlate fp, BoltGroup fb, ConnectionPlate wp, BoltGroup wb,
+        double axial, double shear, double moment)
+    {
         var (n, v, m) = (Math.Abs(axial), Math.Abs(shear), Math.Abs(moment));
         var af = bf * tf;
         var aw = (d - 2 * tf) * tw;
@@ -47,7 +53,7 @@ public static class SpliceDesign
         var h = d - tf;
         var mf = m * af / (af + aw / 6);
         var flange = mf / h + n * af / area;
-        var root = new CalcStep { Id = Prefix, Title = $"Ligação {c.Id}: emenda com talas" };
+        var root = new CalcStep { Id = Prefix, Title = $"Ligação {id}: emenda com talas" };
         root.Add(new CalcStep
         {
             Id = Prefix + ".mesa",
@@ -64,8 +70,6 @@ public static class SpliceDesign
         });
 
         // Mesa: tala por fora, parafusos em corte simples, de cada lado da junta.
-        var fp = c.FlangePlate;
-        var fb = c.FlangeBolts;
         var each = flange / fb.Count;
         var plate = ConnectionMaterials.Steel(fp.Steel);
         root.Add(Nbr8800Connections.BoltShear(fb.Diameter, ConnectionMaterials.Bolt(fb.Grade), fb.ThreadsInShearPlane, planes: 1, force: each).Trail
@@ -101,8 +105,6 @@ public static class SpliceDesign
         root.Add(Block(fb.EndDistance + (fb.Columns - 1) * fb.Gauge, bf, tf, steel, "Colapso por rasgamento da mesa da barra"));
 
         // Alma: duas talas, corte duplo; momento que sobra mais V·a, com a do centro do grupo à junta.
-        var wp = c.WebPlate;
-        var wb = c.WebBolts;
         var a = wb.EndDistance + (wb.Columns - 1) * wb.Gauge / 2;
         var web = Parts.EccentricBoltForce(wb, v, a, m - mf, n * aw / area);
         root.Add(new CalcStep
@@ -128,7 +130,7 @@ public static class SpliceDesign
         var webHole = Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(wb.Diameter, HoleKind.Standard).Width);
         root.Add(Nbr8800Connections.ElementShear(2 * wp.Height * wp.Thickness, 2 * (wp.Height - wb.Rows * webHole) * wp.Thickness, webPlate, v).Trail
             .Titled("Cisalhamento das talas da alma"));
-        return (Parts.Close(root), null);
+        return Parts.Close(root);
     }
 
     /// <summary>

@@ -62,9 +62,10 @@ public sealed class RoofTrussGalleryTests : IDisposable
         Assert.True(vm.Registry.Run("model.connections"));
         await vm.Connections!.GenerateCommand.ExecuteAsync(null);
         await vm.RunAnalysisAsync();
-        var model = vm.LastResults.Model!;
+        // Com a P-Delta do galpão gerado o cálculo divide as barras de pórtico em 2: as ligações vão no modelo de barras inteiras.
+        var model = AnalysisRunner.WholeOf(vm.LastResults.Model!) ?? vm.LastResults.Model!;
         var forces = new ResultDesignForces(vm.LastResults);
-        var checks = ConnectionChecks.Run(model, forces);
+        var checks = forces.ConnectionChecks();
         MultiplanarPending.Dump("tesoura", checks, model);
         var bad = checks.Where(r => (r.Problem is not null || r.Trail?.Verdict?.Ok != true) && !MultiplanarPending.Only(r))
             .Select(r => $"{r.Connection.Node} {(r.Connection as GenericConnection)?.Template} s{r.Connection.SupportingMember}>{r.Connection.SupportedMember}+{string.Join("+", (r.Connection as GenericConnection)?.OtherMembers ?? [])}: {r.Problem} {r.Trail?.Verdict?.Utilization:0.00} "
