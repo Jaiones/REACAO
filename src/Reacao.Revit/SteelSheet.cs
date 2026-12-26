@@ -150,7 +150,7 @@ public static partial class SteelSheet
 
         if (ConnectionWriter.Empty(doc) is { Count: > 0 } empty)
             warnings.Add($"{empty.Count} ligação(ões) que o Revit não montou, sem chapa nem parafuso, não aparecem nas folhas: {string.Join(", ", empty)}.");
-        List<(string Title, FamilyInstance Column, double Half, double Down)> bases = [];
+        List<(string Title, FamilyInstance Column, FamilyInstance? Lug, double Half, double Down)> bases = [];
         Try(warnings, "Detalhe das bases", () => bases = Bases(doc, steel));
         foreach (var foot in bases)
         {
@@ -188,6 +188,13 @@ public static partial class SteelSheet
                 [(BuiltInParameter.ALL_MODEL_MARK, "Chumbador", 34, 0), (BuiltInParameter.STEEL_ELEM_ANCHOR_LENGTH, "Comprimento (mm)", 24, 1),
                     (BuiltInParameter.STEEL_ELEM_PATTERN_INTERMEDIATE_DISTANCE_X, "Passo X (mm)", 18, 1), (BuiltInParameter.STEEL_ELEM_PATTERN_INTERMEDIATE_DISTANCE_Y, "Passo Y (mm)", 18, 1)],
                 BuiltInParameter.STEEL_ELEM_PATTERN_NUMBER));
+        }
+
+        if (ShearLugs.All(doc) is { Count: > 0 } lugs)
+        {
+            List("Dentes de cisalhamento", () => PartTable(doc, lugs[0].Category.BuiltInCategory, "Dentes de cisalhamento",
+                [(BuiltInParameter.ALL_MODEL_MARK, "Marca", 14, 0), (BuiltInParameter.ALL_MODEL_DESCRIPTION, "Chapa (largura x altura x espessura)", 40, 0), (BuiltInParameter.ALL_MODEL_MODEL, "Aço", 24, 0),
+                    (BuiltInParameter.ALL_MODEL_TYPE_COMMENTS, "Solda na placa", 44, 0), (BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS, "Bases", 40, 0)], only: "DC"));
         }
 
         all.Assimilate();
@@ -471,23 +478,25 @@ public static partial class SteelSheet
         return view;
     }
 
-    /// <summary>Uma base de cada, com metade do maior lado da placa e o comprimento do chumbador: pilares de mesmo perfil com a mesma placa e os mesmos chumbadores saem uma vez, com a quantidade.</summary>
-    private static List<(string Title, FamilyInstance Column, double Half, double Down)> Bases(Document doc, Structure steel)
+    /// <summary>Uma base de cada, com metade do maior lado da placa e o comprimento do chumbador: pilares de mesmo perfil com a mesma placa, os mesmos chumbadores e o mesmo dente saem uma vez, com a quantidade.</summary>
+    private static List<(string Title, FamilyInstance Column, FamilyInstance? Lug, double Half, double Down)> Bases(Document doc, Structure steel)
     {
         ElementId[] sizes = [.. new[] { BuiltInParameter.STEEL_ELEM_PLATE_THICKNESS, BuiltInParameter.STEEL_ELEM_PLATE_WIDTH, BuiltInParameter.STEEL_ELEM_PLATE_LENGTH, BuiltInParameter.STEEL_ELEM_ANCHOR_DIAMETER,
             BuiltInParameter.STEEL_ELEM_ANCHOR_LENGTH, BuiltInParameter.STEEL_ELEM_PATTERN_INTERMEDIATE_DISTANCE_X, BuiltInParameter.STEEL_ELEM_PATTERN_INTERMEDIATE_DISTANCE_Y }.Select(p => new ElementId(p))];
         var columns = steel.With(RevitSteelRole.Column).ToDictionary(c => c.Id);
+        var lugs = ShearLugs.All(doc);
         using var collector = new FilteredElementCollector(doc);
         // Ligação de uma barra só, no pilar, é a placa de base.
         return collector.OfClass(typeof(StructuralConnectionHandler)).Cast<StructuralConnectionHandler>()
             .Where(h => h.GetConnectedElementIds() is { Count: 1 } one && columns.ContainsKey(one.First()))
             .Select(h => (Column: columns[h.GetConnectedElementIds().First()], Parts: h.GetSubelements())).Where(b => b.Parts.Count > 0)
-            .GroupBy(b => $"{b.Column.Symbol.Name} {string.Join(" ", b.Parts.Select(p => string.Join("x", sizes.Where(p.HasParameter).Select(s => Math.Round(Of(p, s), 1)))).Order(StringComparer.Ordinal))}")
+            .Select(b => (b.Column, b.Parts, Lug: ShearLugs.Of(lugs, b.Column)))
+            .GroupBy(b => $"{b.Column.Symbol.Name} {b.Lug?.Symbol.Id} {string.Join(" ", b.Parts.Select(p => string.Join("x", sizes.Where(p.HasParameter).Select(s => Math.Round(Of(p, s), 1)))).Order(StringComparer.Ordinal))}")
             .Select(g =>
             {
                 var marks = string.Join(", ", g.Select(b => steel.Pieces.Marks[BarNumbers.Of(b.Column)!.Value]).Distinct().Order(StringComparer.Ordinal));
                 double Largest(params BuiltInParameter[] of) => of.Select(p => new ElementId(p)).SelectMany(id => g.First().Parts.Where(p => p.HasParameter(id)).Select(p => Of(p, id))).DefaultIfEmpty().Max() / 1000;
-                return ($"Base {marks}{(g.Count() > 1 ? $" ({g.Count()}x)" : "")}", g.First().Column, ModelReader.ToFeet(Largest(BuiltInParameter.STEEL_ELEM_PLATE_WIDTH, BuiltInParameter.STEEL_ELEM_PLATE_LENGTH) / 2),
+                return ($"Base {marks}{(g.First().Lug is { } lug ? $" com dente {ShearLugs.MarkOf(lug)}" : "")}{(g.Count() > 1 ? $" ({g.Count()}x)" : "")}", g.First().Column, g.First().Lug, ModelReader.ToFeet(Largest(BuiltInParameter.STEEL_ELEM_PLATE_WIDTH, BuiltInParameter.STEEL_ELEM_PLATE_LENGTH) / 2),
                     ModelReader.ToFeet(Largest(BuiltInParameter.STEEL_ELEM_ANCHOR_LENGTH)));
             }).ToList();
 
@@ -501,9 +510,9 @@ public static partial class SteelSheet
     }
 
     /// <summary>A base em 1:10: planta logo acima da placa ou vista de frente para a alma do pilar.</summary>
-    private static View Foot(Document doc, Structure steel, (string Title, FamilyInstance Column, double Half, double Down) foot, bool plan, List<string> warnings)
+    private static View Foot(Document doc, Structure steel, (string Title, FamilyInstance Column, FamilyInstance? Lug, double Half, double Down) foot, bool plan, List<string> warnings)
     {
-        var (column, half, down) = (foot.Column, foot.Half, foot.Down);
+        var (column, lug, half, down) = (foot.Column, foot.Lug, foot.Half, foot.Down);
         // Curto, para caber na largura do desenho.
         var title = plan ? foot.Title : $"{foot.Title.Split(" (")[0]}, vista";
         var (from, to) = ModelReader.EndsOf(column)!.Value;
@@ -527,15 +536,35 @@ public static partial class SteelSheet
 
         doc.Regenerate();
         view.Scale = 10;
-        Frame(doc, view, steel, [column], corners, 14, warnings);
+        Frame(doc, view, steel, lug is null ? [column] : [column, lug], corners, 14, warnings);
         // A mesma base serve a vários pilares: o eixo de um deles não é dela.
         view.SetCategoryHidden(new ElementId(BuiltInCategory.OST_Grids), true);
         if (!plan)
+        {
+            if (lug is not null)
+                LugSizes(doc, view, lug, corners, warnings);
             return view;
+        }
+
         // De cima, a solda do pilar na placa é só uma cruz solta.
         view.SetCategoryHidden(new ElementId(BuiltInCategory.OST_StructConnectionWelds), true);
         PlateSizes(doc, view, column, corners, warnings);
         return view;
+    }
+
+    /// <summary>Largura do dente embaixo do desenho e altura dele à direita; a espessura está na lista.</summary>
+    private static void LugSizes(Document doc, View view, FamilyInstance lug, List<XYZ> corners, List<string> warnings)
+    {
+        // Família que não deu para pôr na categoria das ligações.
+        if (lug.Category is { } category && view.GetCategoryHidden(category.Id))
+            view.SetCategoryHidden(category.Id, false);
+        doc.Regenerate();
+        foreach (var (along, side) in new[] { (view.RightDirection, -XYZ.BasisZ), (XYZ.BasisZ, view.RightDirection) })
+        {
+            var stops = Faces(lug).Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999).Select(f => (At: f.Origin.DotProduct(along), f.Reference)).OrderBy(f => f.At).ToList();
+            if (stops.Count < 2 || !FormSheet.Dimension(doc, view, [stops[0], stops[^1]], along, side, Middle(corners) + side * (Extent(corners, side) / 2 + Paper(FirstChain - 7) * view.Scale), steel: true))
+                warnings.Add($"{view.Name}: o Revit não aceitou as cotas do dente; as medidas estão na lista.");
+        }
     }
 
     /// <summary>
@@ -864,7 +893,7 @@ public static partial class SteelSheet
     /// <param name="columns">Parâmetro, título, largura (mm) e precisão em mm; 0 no que não é medida.</param>
     /// <param name="number">Quantas peças há em cada item, que nos parafusos é o grupo; sem ele, a quantidade é a de itens.</param>
     private static ViewSchedule PartTable(Document doc, BuiltInCategory category, string title, (BuiltInParameter Parameter, string Heading, double Width, double Accuracy)[] columns,
-        BuiltInParameter? number = null)
+        BuiltInParameter? number = null, string? only = null)
     {
         var table = ViewSchedule.CreateSchedule(doc, new ElementId(category));
         table.Name = Prefix + title;
@@ -875,6 +904,9 @@ public static partial class SteelSheet
         {
             var source = available.FirstOrDefault(f => f.ParameterId == new ElementId(parameter)) ?? throw new InvalidOperationException($"o Revit não tem o campo {heading}");
             var field = Set(definition.AddField(source), heading, width, accuracy > 0 ? UnitTypeId.Millimeters : null, accuracy);
+            // Na categoria do dente também estão as ligações inteiras: valem só as peças com esta marca.
+            if (only is not null && parameter == BuiltInParameter.ALL_MODEL_MARK)
+                definition.AddFilter(new ScheduleFilter(field.FieldId, ScheduleFilterType.BeginsWith, only));
             // O Revit agrupa por até quatro campos.
             if (definition.GetSortGroupFieldCount() < 4)
                 definition.AddSortGroupField(new ScheduleSortGroupField(field.FieldId));

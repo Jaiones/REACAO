@@ -1,3 +1,4 @@
+using System.IO;
 using Autodesk.Revit.DB;
 using Reacao.Interop.Revit;
 
@@ -31,6 +32,8 @@ public static class ReacaoExchange
             notes.Add($"Tipos que serão criados no projeto: {string.Join(", ", created)}.");
         if (types.ToMake(plan.Create.Concat(plan.Update)) is { Count: > 0 } made)
             notes.Add($"Famílias que serão criadas no projeto pelo contorno do perfil: {string.Join(", ", made.Select(s => s.Name))}.");
+        if (types.ToLoad(plan.Create.Concat(plan.Update)) is { } file)
+            notes.Add($"Família que será carregada da biblioteca do Revit: {Path.GetFileNameWithoutExtension(file)}.");
         if (plan.OnlyInRevit.Count > 0)
             notes.Add($"Barras que só existem no Revit, mantidas: {string.Join(", ", plan.OnlyInRevit)}.");
         var rebuilt = RebarWriter.Existing(doc, RebarHost.Of(doc, package)).Count;
@@ -67,7 +70,10 @@ public static class ReacaoExchange
             outside.UnionWith(refused.Outside);
         }
 
-        foreach (var section in new FamilyTypes(doc, incoming.Package).ToMake(incoming.Plan.Create.Concat(incoming.Plan.Update)))
+        var (types, bars) = (new FamilyTypes(doc, incoming.Package), incoming.Plan.Create.Concat(incoming.Plan.Update).ToList());
+        if (types.ToLoad(bars) is { } file)
+            FamilyMaker.Load(doc, file);
+        foreach (var section in types.ToMake(bars))
             FamilyMaker.Load(doc, section);
         var model = new ModelWriter(doc, incoming.Package);
         var writer = new RebarWriter(doc);
@@ -100,6 +106,15 @@ public static class ReacaoExchange
         SteelSheet.Refresh(doc);
         if (incoming.Package.Connections.Count > 0)
             Step("Ligações do Reação", () => warnings.AddRange(connections.Apply(incoming.Package.Connections)));
+        // O dente que falhar não pode desfazer o resto da entrega.
+        try
+        {
+            ShearLugs.Apply(doc, incoming.Package.Connections, warnings);
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or Autodesk.Revit.Exceptions.ApplicationException)
+        {
+            warnings.Add($"Os dentes de cisalhamento das bases não foram criados: detalhe à mão. {e.Message}");
+        }
 
         all.Assimilate();
         ConnectionSizer.Watch(doc, connections.Created);

@@ -68,6 +68,21 @@ public class RevitRebarsTests
         Assert.Equal((0.05, 1.0), (Math.Round(sets[0].Spacing, 9), Math.Round(sets[0].Direction.Y, 9)));
     }
 
+    [Theory]
+    [InlineData(0.001, 2)]
+    [InlineData(0.004, 4)]
+    public void Crank_too_short_for_revit_goes_straight(double offset, int points)
+    {
+        var bar = new RebarPlacement("N1", RebarKind.Longitudinal, 0.016, [new(0, 0, 0), new(0, 0, 2.8), new(offset, 0, 2.8 + 6 * offset), new(offset, 0, 3.4)], 0, 0, 0);
+
+        var sent = RevitRebars.Uncranked(bar);
+
+        Assert.Equal(points, sent.Count);
+        Assert.Equal(3.4, sent[^1].Z, 9);
+        if (points == 2)
+            Assert.Equal(0, sent[^1].X, 9);
+    }
+
     [Fact]
     public void Foundation_goes_with_its_outline_and_rebars_apart_from_the_bars()
     {

@@ -182,8 +182,6 @@ public static class RevitConnectionSizes
             list.Add($"a chapa sai {along[0] * 1000:0} mm para o lado da terça, porque o Revit põe os parafusos no meio dela");
         if (c.Type == "Moment connection")
             list.Add($"a solda da viga no pilar não aparece{(c.Values.TryGetValue("weld.leg", out var leg) ? $" (filete de {leg * 1000:0} mm)" : "")}: anote na folha");
-        if (c.Values.ContainsKey("lug.depth"))
-            list.Add("o dente de cisalhamento não vai: detalhe à mão");
         if (c.Texts.TryGetValue("bolt.grade", out var bolt) && !bolt.Contains("A325", StringComparison.Ordinal))
             list.Add($"o parafuso {bolt} aparece com a classe do catálogo do Revit (10.9)");
         return list.Count == 0 ? null : $"{c.Type}: {string.Join("; ", list)}. Valem os do memorial.";
