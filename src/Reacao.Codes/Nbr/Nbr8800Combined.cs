@@ -18,13 +18,7 @@ public static class Nbr8800Combined
     /// <param name="resistanceY">M_y,Rd (kN·m); pode ficar nulo quando M_y,Sd = 0.</param>
     public static CalcStep Interaction(double axialForce, double axialResistance, double momentX, double resistanceX, double momentY = 0, double? resistanceY = null)
     {
-        Nbr8800.Positive(axialResistance, resistanceX);
-        if (momentY != 0 && resistanceY is not > 0)
-            throw new ArgumentException("Com M_y,Sd diferente de zero, informe M_y,Rd.");
-        var n = Math.Abs(axialForce) / axialResistance;
-        var m = Math.Abs(momentX) / resistanceX + (momentY == 0 ? 0 : Math.Abs(momentY) / resistanceY!.Value);
-        var high = n >= 0.2;
-        var value = high ? n + 8.0 / 9.0 * m : n / 2 + m;
+        var value = InteractionValue(axialForce, axialResistance, momentX, resistanceX, momentY, resistanceY, out var high);
         return new CalcStep
         {
             Id = "nbr8800.flexocompressao",
@@ -41,5 +35,24 @@ public static class Nbr8800Combined
             Norm = Nbr8800.Ref(high ? "5.5.1.2-a" : "5.5.1.2-b"),
             Verdict = new TrailVerdict(value <= 1, value),
         };
+    }
+
+    /// <summary>O valor de <see cref="Interaction"/>, sem montar a trilha, para achar a pior de muitas seções.</summary>
+    /// <param name="axialForce">N_Sd (kN).</param>
+    /// <param name="axialResistance">N_Rd (kN).</param>
+    /// <param name="momentX">M_x,Sd (kN·m).</param>
+    /// <param name="resistanceX">M_x,Rd (kN·m).</param>
+    /// <param name="momentY">M_y,Sd (kN·m).</param>
+    /// <param name="resistanceY">M_y,Rd (kN·m).</param>
+    /// <param name="high">Se vale a expressão de N_Sd/N_Rd ≥ 0,2.</param>
+    public static double InteractionValue(double axialForce, double axialResistance, double momentX, double resistanceX, double momentY, double? resistanceY, out bool high)
+    {
+        Nbr8800.Positive(axialResistance, resistanceX);
+        if (momentY != 0 && resistanceY is not > 0)
+            throw new ArgumentException("Com M_y,Sd diferente de zero, informe M_y,Rd.");
+        var n = Math.Abs(axialForce) / axialResistance;
+        var m = Math.Abs(momentX) / resistanceX + (momentY == 0 ? 0 : Math.Abs(momentY) / resistanceY!.Value);
+        high = n >= 0.2;
+        return high ? n + 8.0 / 9.0 * m : n / 2 + m;
     }
 }

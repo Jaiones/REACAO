@@ -39,18 +39,24 @@ public sealed class SharedCaseLoadsTests
         var shared = Solve();
         Assert.True(CombinationAnalysis.ShareCaseLoads(shared, combination));
 
+        // Com as fatorações compartilhadas, o engastamento de cada barra é somado do de cada caso (também na segunda vez, já guardado).
+        var factors = new LinearStaticAnalysis.FactorCache();
+        AnalysisResult[] others = secondOrder ? [shared]
+            : [shared, CombinationAnalysis.RunAsSingleCase(m, combination, factors), CombinationAnalysis.RunAsSingleCase(m, combination, factors)];
+
         // O tirante 5 fica frouxo com o vento empurrando para +x (sem esforço, sem carga própria no resultado).
         Assert.Equal(0, copied.InternalForcesAt(5, 1).N, 1e-9);
+        foreach (var other in others)
         foreach (var member in m.Members)
         {
-            Assert.Equal(copied.LoadBreakpoints(member.Id).Distinct().Order(), shared.LoadBreakpoints(member.Id).Distinct().Order());
+            Assert.Equal(copied.LoadBreakpoints(member.Id).Distinct().Order(), other.LoadBreakpoints(member.Id).Distinct().Order());
             for (var i = 0; i <= 20; i++)
             {
                 var x = member.Length * i / 20;
-                var (e, s) = (copied.InternalForcesAt(member.Id, x), shared.InternalForcesAt(member.Id, x));
+                var (e, s) = (copied.InternalForcesAt(member.Id, x), other.InternalForcesAt(member.Id, x));
                 foreach (var (u, v) in new[] { (e.N, s.N), (e.Vy, s.Vy), (e.Vz, s.Vz), (e.T, s.T), (e.My, s.My), (e.Mz, s.Mz) })
                     Assert.Equal(u, v, 1e-9);
-                var (de, ds) = (copied.DeflectionAt(member.Id, x), shared.DeflectionAt(member.Id, x));
+                var (de, ds) = (copied.DeflectionAt(member.Id, x), other.DeflectionAt(member.Id, x));
                 Assert.Equal(de.Uz, ds.Uz, 1e-12);
                 Assert.Equal(de.Ux, ds.Ux, 1e-12);
             }
