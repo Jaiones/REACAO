@@ -92,5 +92,11 @@
   "loadText.shellPoint": "Shell {0} · point {1} kN",
   "loadText.shellEdge": "Shell {0} · edge {1} · {2} kN/m",
   "loadText.solidFace": "Solid {0} · face {1} · {2} kN/m²",
-  "loadText.other": "Other load"
+  "loadText.other": "Other load",
+  "properties.load.case": "Case",
+  "properties.load.value": "Value (signed)",
+  "properties.load.direction": "Direction",
+  "properties.loads.on": "Loads",
+  "properties.loads.onValue": "{0} load(s) on these items",
+  "properties.loads.select": "Select to edit"
 }

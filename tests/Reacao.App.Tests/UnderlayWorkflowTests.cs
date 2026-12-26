@@ -179,4 +179,36 @@ public sealed class UnderlayWorkflowTests : IDisposable
         _s.Vm.Registry.Run("edit.undo");
         Assert.Empty(_s.Vm.Session.Document.Underlays);
     }
+
+    /// <summary>
+    /// IFC de arquitetura revisado (pedido do coordenador, 25/12): importar de novo o mesmo arquivo, depois que ele mudou no
+    /// disco, não duplica as máscaras e diz o que mudou; importar a revisão num arquivo novo compara com o IFC anterior.
+    /// </summary>
+    [Fact]
+    public async Task Revised_architecture_ifc_says_what_changed()
+    {
+        await _s.Vm.OpenExampleAsync();
+        _s.Vm.Registry.Run("model.underlay");
+        var pane = _s.Vm.Underlays!;
+        var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc"));
+        var revised = text.Replace("#47=IFCCARTESIANPOINT((0.,3000.,0.));", "#47=IFCCARTESIANPOINT((0.,3500.,0.));", StringComparison.Ordinal);
+        var path = Path.Combine(_dir, "arquitetura.ifc");
+        File.WriteAllText(path, text);
+        pane.Import(path);
+        Assert.Equal("", pane.Notice);
+
+        File.WriteAllText(path, revised);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));
+        pane.Import(path);
+        Assert.Equal(2, _s.Vm.Session.Document.Underlays.Count);
+        Assert.Contains("0 elemento(s) novo(s), 1 alterado(s) e 0 removido(s)", pane.Notice, StringComparison.Ordinal);
+        Assert.Contains(pane.Rows[1].Underlay.Drawing.Layers, l => l == "Pavimento 1 · " + Reacao.Interop.Ifc.IfcPlanRevision.ChangedLayer);
+
+        // Revisão em outro arquivo: compara com o IFC que já estava (o de cima voltou para 3 m).
+        var other = Path.Combine(_dir, "arquitetura-rev2.ifc");
+        File.WriteAllText(other, text);
+        pane.Import(other);
+        Assert.Equal(4, _s.Vm.Session.Document.Underlays.Count);
+        Assert.Contains("1 alterado(s)", pane.Notice, StringComparison.Ordinal);
+    }
 }

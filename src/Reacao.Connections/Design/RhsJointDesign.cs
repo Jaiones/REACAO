@@ -62,9 +62,28 @@ public static class RhsJointDesign
     }
 
     /// <summary>
+    /// Nó K com sobreposição (EN 1993-1-8, 1.5(1)): com os eixos no eixo do banzo, a diagonal mais estreita (ou a mais fina)
+    /// sobrepõe a outra em λ_ov = q/p, q = −g e p = h_i/sen θ_i. Nula se os pés não se sobrepõem ou se λ_ov sai de 25 % a 60 %.
+    /// </summary>
+    internal static (RhsBrace Over, RhsBrace Under, double Ratio)? Overlap(double h0, IReadOnlyList<RhsBrace> braces)
+    {
+        var g0 = Gaps(h0, braces)[0];
+        if (g0 >= 0)
+        {
+            return null;
+        }
+
+        var over = braces.OrderBy(b => b.B).ThenBy(b => b.Thickness).First();
+        var under = braces.First(b => b != over);
+        var ratio = -g0 / (over.H / Math.Sin(over.Angle));
+        return ratio is >= 0.25 and <= 0.60 ? (over, under, ratio) : null;
+    }
+
+    /// <summary>
     /// Verifica o nó: banzo h₀ (no plano) × b₀ × t₀, maior compressão no banzo (kN) e de uma a três diagonais do mesmo
     /// lado (T/Y, K/N, KT). Diagonais sobrepostas no eixo do banzo: o nó é afastado até o afastamento mínimo
-    /// (<see cref="TubeJointDesign.Offset"/>) e a excentricidade entra no domínio de validade.
+    /// (<see cref="TubeJointDesign.Offset"/>) e a excentricidade entra no domínio de validade; se ela passaria de 0,25·h₀,
+    /// o nó K/N fica com sobreposição (<see cref="Overlap"/>).
     /// </summary>
     public static CalcStep Check(double h0, double b0, double t0, double chordArea, ConnectionSteel chordSteel, double chordCompression, IReadOnlyList<RhsBrace> braces,
         ConnectionSteel braceSteel, int id = 0)
@@ -94,6 +113,14 @@ public static class RhsJointDesign
         var touch = kt ? 2 * braces.Max(b => b.Thickness) : braces.Sum(b => b.Thickness);
         var need = Math.Max(touch, 0.5 * (1 - beta) * b0);
         var e = k ? TubeJointDesign.Offset(x => Gaps(h0 + 2 * x, braces), need) : 0;
+        // Afastar não cabe (excentricidade acima de 0,25·h₀): com os eixos no eixo do banzo, pés sobrepostos de 25 % a 60 %
+        // ficam como nó K com sobreposição (tabela 7.10, só ruptura da diagonal; a de baixo pela razão A·f_y).
+        var lap = k && !kt && (e > 0.25 * h0 || (e == 0 && Gaps(h0, braces)[0] < need)) ? Overlap(h0, braces) : null;
+        if (lap is not null)
+        {
+            e = 0;
+        }
+
         var gaps = k ? Gaps(h0 + 2 * e, braces) : [];
         // KT: o maior afastamento entra nas fórmulas (cisalhamento do banzo a favor da segurança).
         var gap = k ? gaps.Max() : double.NaN;
@@ -111,7 +138,13 @@ public static class RhsJointDesign
             limits.Add(($"θ_{b.Member} (°)", b.Angle * 180 / Math.PI, 30, 90));
         }
 
-        if (k)
+        if (lap is { } ov)
+        {
+            limits.Add(("λ_ov (%)", ov.Ratio * 100, 25, 60));
+            limits.Add(($"b_{ov.Over.Member}/b_{ov.Under.Member}", ov.Over.B / ov.Under.B, 0.75, 1));
+            limits.Add(($"t_{ov.Over.Member}/t_{ov.Under.Member}", ov.Over.Thickness / ov.Under.Thickness, 0, 1));
+        }
+        else if (k)
         {
             foreach (var (x, i) in gaps.Select((x, i) => (x, i)))
             {
@@ -135,9 +168,51 @@ public static class RhsJointDesign
             Symbols = limits.Select(x => new TrailSymbol(x.Name, x.Value, "", double.IsPositiveInfinity(x.Max) ? $"≥ {x.Min:0.###}" : $"{x.Min:0.###} a {x.Max:0.###}")).ToArray(),
             Value = worst,
             Norm = Range,
-            Comment = TubeJointDesign.OffsetComment(e, h0, k ? gaps.Min() : 0, k && gaps.Min() < touch, "Fora do domínio as equações das tabelas 7.10 e 7.11 não valem.", "h₀"),
+            Comment = lap is { } o
+                ? $"Nó com sobreposição: a barra {o.Over.Member} apoia na {o.Under.Member} (λ_ov = {o.Ratio * 100:0} %), com os eixos no eixo do banzo; a costura escondida da que fica por baixo não precisa de solda até 60 %."
+                : TubeJointDesign.OffsetComment(e, h0, k ? gaps.Min() : 0, k && gaps.Min() < touch, "Fora do domínio as equações das tabelas 7.10 e 7.11 não valem.", "h₀"),
             Verdict = new TrailVerdict(worst == 0, worst),
         });
+
+        if (lap is { } over)
+        {
+            // Tabela 7.10, nó com sobreposição: ruptura da diagonal que sobrepõe (i); a sobreposta (j) com N_j,Rd = N_i,Rd·A_j·f_yj/(A_i·f_yi).
+            var (bi, bj) = (over.Over, over.Under);
+            var roundI = bi.Circular ? Math.PI / 4 : 1;
+            var beffI = Math.Min(bi.B, 10 / (b0 / t0) * fy0 * t0 / (fyi * bi.Thickness) * bi.B);
+            var beov = Math.Min(bi.B, 10 / (bj.B / bj.Thickness) * bj.Thickness / bi.Thickness * bi.B);
+            var lov = over.Ratio * 100;
+            var ni = roundI * fyi * bi.Thickness * (beffI + beov + (lov < 50 ? 2 * bi.H * lov / 50 : 2 * bi.H) - 4 * bi.Thickness) / g;
+            static double Area(RhsBrace x) => x.Circular ? Math.PI * (x.B - x.Thickness) * x.Thickness : 2 * x.Thickness * (x.B + x.H - 2 * x.Thickness);
+            var nj = ni * Area(bj) / Area(bi);
+            foreach (var (b, value, formula) in new[]
+            {
+                (bi, ni, lov < 50 ? "N_i,Rd = f_yi·t_i·(b_eff + b_e,ov + 2·h_i·λ_ov/50 − 4·t_i)/γ_a1" : "N_i,Rd = f_yi·t_i·(b_eff + b_e,ov + 2·h_i − 4·t_i)/γ_a1"),
+                (bj, nj, "N_j,Rd = N_i,Rd·A_j·f_yj/(A_i·f_yi)"),
+            })
+            {
+                var demand = Math.Max(b.Tension, b.Compression);
+                root.Add(new CalcStep
+                {
+                    Id = Prefix + ".modo",
+                    Title = $"Ruptura da diagonal, nó com sobreposição (barra {b.Member})",
+                    Formula = formula,
+                    Symbols = new[]
+                    {
+                        new TrailSymbol("λ_ov", lov, "%", "sobreposição"), new TrailSymbol("b_eff", beffI, "m", "na face do banzo"),
+                        new TrailSymbol("b_e,ov", beov, "m", "na diagonal sobreposta"), new TrailSymbol("N_Sd", demand, "kN", "diagonal"),
+                    },
+                    Value = value,
+                    Unit = "kN",
+                    Norm = K,
+                    Verdict = new TrailVerdict(demand <= value, demand / value),
+                });
+                var length = b.Circular ? Math.PI * b.B : 2 * b.H / Math.Sin(b.Angle) + 2 * b.B;
+                root.Add(Nbr8800Connections.FilletWeld(b.WeldLeg, length, BracingDesign.Fw, force: demand).Trail.Titled($"Solda da barra {b.Member} no banzo"));
+            }
+
+            return Parts.Close(root);
+        }
 
         // Ponte OpenSees (25/12): dentro do domínio da tabela 7.8, com β < 0,6 e b₀/t₀ > 15 o modelo de cascas colapsou (3% de
         // b₀) a até 0,76 da tabela 7.10. Decisão do João (25/12): a face fica limitada também por 1/3 da tabela 7.10 + 2/3 da 7.11.

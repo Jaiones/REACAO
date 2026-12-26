@@ -352,12 +352,26 @@ public static class SolidPlasticityAnalysis
                             }
 
                             var current = q;
-                            Parallel.For(0, elements.Count, e =>
+                            void One(int e)
                             {
                                 var element = elements[e];
                                 var u = element.Rows.Select(row => row.Sum(t => t.Coefficient * current[t.Q])).ToArray();
                                 parts[e] = element.Matrices.Plasticity(u, element.Law, element.Committed, element.Trial);
-                            });
+                            }
+
+                            // Com poucos elementos, repartir entre as threads custa mais que a conta.
+                            if (elements.Count < 16)
+                            {
+                                for (var e = 0; e < elements.Count; e++)
+                                {
+                                    One(e);
+                                }
+                            }
+                            else
+                            {
+                                Parallel.For(0, elements.Count, One);
+                            }
+
                             var largest = 0.0;
                             for (var e = 0; e < elements.Count; e++)
                             {

@@ -96,17 +96,31 @@ public class TubeTrussTests
         Assert.DoesNotContain(RhsJointDesign.Check(b0, b0, t0, 0.0017, "MR250", 0, wide, "MR250").All(), x => x.Id == RhsJointDesign.WarningId);
     }
 
-    /// <summary>Diagonais grossas demais para o banzo se sobrepõem (g &lt; t₁ + t₂): o nó sai reprovado pelo domínio, com o motivo.</summary>
+    /// <summary>
+    /// Diagonais grossas demais para afastar o nó (excentricidade acima de 0,25·d₀): banzo Ø 114,3 × 6, diagonais Ø 101,6 × 4
+    /// a 53,13° (sen = 0,8). Com os eixos no eixo do banzo, g = 57,15·0,96/0,64 − 2·50,8/0,8 = −41,3 mm e o pé mede
+    /// p = 101,6/0,8 = 127 mm: λ_ov = 32,5 %, nó com sobreposição (EN 1993-1-8, tabela 7.1), k_g com g negativo e sem punção.
+    /// Se a diagonal menor (a que sobrepõe) for mais grossa que a outra (t_i/t_j &gt; 1), o nó reprova pelo domínio.
+    /// </summary>
     [Fact]
-    public void Diagonais_sobrepostas_reprovam_pelo_dominio()
+    public void Diagonais_sobrepostas_viram_no_com_sobreposicao()
     {
         var theta = Math.Atan2(4, 3);
         var braces = new[] { new TubeBrace(1, 0.1016, 0.004, theta, 10, 0, 0.005), new TubeBrace(2, 0.1016, 0.004, theta, 0, 10, 0.005) };
         var trail = TubeJointDesign.Check(0.1143, 0.006, 0.002, "MR250", 0, braces, "MR250");
         var range = trail.All().Single(x => x.Title == "Domínio de validade do nó");
-        Assert.False(range.Verdict!.Ok);
-        Assert.Contains("sobrepõem", range.Comment);
-        Assert.False(trail.Verdict!.Ok);
+        Assert.True(range.Verdict!.Ok, range.Comment);
+        var g = 0.1143 / 2 * Math.Sin(2 * theta) / 0.64 - 0.1016 / 0.8;
+        Assert.Equal(-g / (0.1016 / 0.8) * 100, range.Symbols!.Single(x => x.Name == "λ_ov (%)").Value, 6);
+        var kg = trail.All().First(x => x.Title == "Plastificação da face do banzo (barra 1)").Symbols!.Single(x => x.Name == "k_g");
+        Assert.Equal(TubeJointDesign.Kg(0.1143 / 0.012, g, 0.006), kg.Value, 9);
+        Assert.DoesNotContain(trail.All(), x => x.Title.StartsWith("Punção", StringComparison.Ordinal));
+
+        var thick = new[] { braces[0] with { Diameter = 0.1, Thickness = 0.005 }, braces[1] };
+        var bad = TubeJointDesign.Check(0.1143, 0.006, 0.002, "MR250", 0, thick, "MR250");
+        var range2 = bad.All().Single(x => x.Title == "Domínio de validade do nó");
+        Assert.False(range2.Verdict!.Ok);
+        Assert.Contains("sobreposição", range2.Comment);
     }
 
     /// <summary>
@@ -220,6 +234,13 @@ public class TubeTrussTests
         var joint = Assert.Single(made.Connections.OfType<GenericConnection>());
         Assert.Equal(nameof(BracingTemplates.TubeJoint), joint.Template);
         Assert.Equal(3, BracingTemplates.ReadTubeJoint(model, joint)!.Value.Braces.Count);
+
+        // Área líquida: diagonal soldada em todo o contorno, C_t = 1 e A_e = A_g (NBR 8800:2024, 5.2.5).
+        model.Connections = [joint];
+        var net = new ConnectionNetSections(model).At(3, atStart: true)!;
+        Assert.True(net.Welded && net.Tube);
+        Assert.Equal(1.0, net.Ct(5.4e-4));
+        Assert.Equal(5.4e-4, net.NetArea(5.4e-4));
     }
 
     /// <summary>
@@ -459,5 +480,74 @@ public class TubeTrussTests
                 $"ligação {r.Connection.Id}: {r.Problem} {string.Join("; ", failed.Select(x => x.Title + " " + x.Verdict!.Utilization.ToString("0.00")))}");
             Assert.True(failed.Count == 0 || r.Trail.All().Any(x => x.Title == "Saída proposta" && x.Comment!.StartsWith("Recomendado:", StringComparison.Ordinal)), $"ligação {r.Connection.Id} sem saída");
         });
+    }
+
+    /// <summary>
+    /// Nó X circular (EN 1993-1-8, tabela 7.2): banzo 168,3 × 5,0 sem compressão, diagonal 88,9 × 4,0 a 90° com outra do outro
+    /// lado. β = 0,528: o nó X dá 5,2/(1 − 0,81·β) = 9,09, abaixo do T/Y γ^0,2·(2,8 + 14,2·β²) = 11,9; a face fica com o X,
+    /// N_Rd = 9,09·f_y0·t₀²/1,10. Sem a outra diagonal, volta ao T/Y.
+    /// </summary>
+    [Fact]
+    public void No_X_circular_limita_a_face_pela_linha_do_no_X()
+    {
+        var (d0, t0, d1) = (0.1683, 0.005, 0.0889);
+        var brace = new TubeBrace(1, d1, 0.004, Math.PI / 2, 0, 40, 0.005) { Crossed = true };
+        var beta = d1 / d0;
+        var x = 250e3 * t0 * t0 * 5.2 / (1 - 0.81 * beta) / 1.10;
+        var t = Math.Pow(d0 / (2 * t0), 0.2) * 250e3 * t0 * t0 * (2.8 + 14.2 * beta * beta) / 1.10;
+        Assert.True(x < t);
+        var face = TubeJointDesign.Check(d0, t0, 0.0026, "MR250", 0, [brace], "MR250").All().First(s => s.Title == "Plastificação da face do banzo (barra 1)");
+        Assert.Equal(x, face.Value, 6);
+        var alone = TubeJointDesign.Check(d0, t0, 0.0026, "MR250", 0, [brace with { Crossed = false }], "MR250").All().First(s => s.Title == "Plastificação da face do banzo (barra 1)");
+        Assert.Equal(t, alone.Value, 6);
+    }
+
+    /// <summary>Diagonais de tubo dos dois lados do banzo no mesmo plano formam nó X; do mesmo lado, não.</summary>
+    [Fact]
+    public void Diagonal_do_outro_lado_do_banzo_marca_no_X()
+    {
+        var model = new StructuralModel();
+        var steel = Reacao.Catalogs.Materials.SteelGrades.MR250.ToCoreMaterial();
+        var tube = BracingDesignTests.Profile(ProfileShape.CircularTube, 80, 120, "d");
+        var node = model.AddNode(1, 0, 0, 0);
+        var chord = new Member(1, model.AddNode(2, -2, 0, 0), node, tube, steel);
+        model.AddMember(chord);
+        model.AddMember(new Member(2, node, model.AddNode(3, 2, 0, 0), tube, steel));
+        var up = new Member(3, node, model.AddNode(4, 0, 0, 1), tube, steel);
+        model.AddMember(up);
+        Assert.False(BracingDesign.Crossed(model, 1, chord, up));
+        model.AddMember(new Member(4, node, model.AddNode(5, 1, 0, 1), tube, steel));
+        Assert.False(BracingDesign.Crossed(model, 1, chord, up));
+        model.AddMember(new Member(5, node, model.AddNode(6, 0, 0, -1), tube, steel));
+        Assert.True(BracingDesign.Crossed(model, 1, chord, up));
+    }
+
+    /// <summary>
+    /// Nó K retangular com sobreposição (EN 1993-1-8, tabelas 7.8 e 7.10): banzo 100 × 100 × 5, diagonais 90 × 90 × 4 a 60°.
+    /// Afastar o nó pediria e ≈ 47 mm (acima de 0,25·h₀); com os eixos no eixo do banzo os pés se sobrepõem em
+    /// λ_ov = −g/(h_i/sen θ_i) ≈ 44 %. Ruptura da diagonal que sobrepõe, com λ_ov &lt; 50 %:
+    /// N_i,Rd = f_y·t_i·(b_eff + b_e,ov + 2·h_i·λ_ov/50 − 4·t_i)/1,10, b_eff = 10/(b₀/t₀)·t₀/t_i·b_i = 56,25 mm e
+    /// b_e,ov = 10/(b_j/t_j)·b_i = 40 mm; a sobreposta tem a mesma resistência (mesma seção).
+    /// </summary>
+    [Fact]
+    public void No_K_retangular_com_sobreposicao()
+    {
+        var a = Math.PI / 3;
+        var braces = new[]
+        {
+            new RhsBrace(1, 0.09, 0.09, 0.004, false, a, -Math.Cos(a), 60, 0, 0.005),
+            new RhsBrace(2, 0.09, 0.09, 0.004, false, a, Math.Cos(a), 0, 60, 0.005),
+        };
+        var g = RhsJointDesign.Gaps(0.1, braces)[0];
+        var lov = -g / (0.09 / Math.Sin(a)) * 100;
+        Assert.InRange(lov, 25, 50);
+        var trail = RhsJointDesign.Check(0.1, 0.1, 0.005, 0.0019, "MR250", 0, braces, "MR250").All().ToList();
+        var range = trail.Single(x => x.Title == "Domínio de validade do nó");
+        Assert.True(range.Verdict!.Ok, range.Comment);
+        Assert.Equal(lov, range.Symbols!.Single(x => x.Name == "λ_ov (%)").Value, 6);
+        var expected = 250e3 * 0.004 * (0.05625 + 0.04 + 2 * 0.09 * lov / 50 - 0.016) / 1.10;
+        Assert.Equal(expected, trail.Single(x => x.Title == "Ruptura da diagonal, nó com sobreposição (barra 1)").Value, 6);
+        Assert.Equal(expected, trail.Single(x => x.Title == "Ruptura da diagonal, nó com sobreposição (barra 2)").Value, 6);
+        Assert.DoesNotContain(trail, x => x.Title.StartsWith("Plastificação", StringComparison.Ordinal));
     }
 }

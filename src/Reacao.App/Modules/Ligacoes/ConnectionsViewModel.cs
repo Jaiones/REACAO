@@ -966,7 +966,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
 
         // O resultado é do modelo analisado: a ligação precisa estar lá com as mesmas medidas.
-        if (ConnectionChecks.Run(set.Model, forces).FirstOrDefault(r => r.Connection == c) is not { } r)
+        if (forces.ConnectionChecks().FirstOrDefault(r => r.Connection == c) is not { } r)
         {
             Error = _l["connections.error.stale"];
             return;

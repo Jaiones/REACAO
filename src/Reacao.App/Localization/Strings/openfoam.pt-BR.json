@@ -43,5 +43,8 @@
   "openfoam.resume": "{0} de {1} direções ficaram gravadas no arquivo e foram desmarcadas; clique em Rodar para continuar com as que faltam.",
   "openfoam.closeGaps": "Fechar frestas só no túnel",
   "openfoam.closeGaps.tip": "Leva cada vértice da fresta até o pano vizinho só na geometria do túnel. O modelo não muda, e o resultado registra o que foi fechado.",
-  "openfoam.outdated": "Cp desatualizado ({0}): {1} Rode de novo essas direções."
+  "openfoam.outdated": "Cp desatualizado ({0}): {1} Rode de novo essas direções.",
+  "openfoam.continue": "Continuar cálculo",
+  "openfoam.continue.tip": "Segue as direções marcadas da última rodada a partir da última iteração, com mais as iterações escolhidas, sem refazer a malha. A média do Cp usa as iterações de antes e de agora.",
+  "openfoam.error.nothingToContinue": "Não há rodada para continuar nesta sessão: clique em Rodar."
 }

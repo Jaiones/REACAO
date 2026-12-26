@@ -32,36 +32,46 @@ public sealed class SingleInstance : IDisposable
     /// <summary>Na primeira instância: atende os pedidos das próximas até o descarte.</summary>
     public void Listen()
     {
-        // O primeiro pipe nasce aqui, antes de voltar: com o pool de threads ocupado (CI com os testes em paralelo, ou a
-        // janela abrindo) o Task.Run podia demorar mais que o prazo de quem chama logo depois, que então abria outra janela.
-        var first = Create();
-        _ = Task.Run(async () =>
+        // O pipe nasce já aqui: com a máquina ocupada a tarefa demora a começar, e a segunda instância desistia de esperar.
+        NamedPipeServerStream? ready = null;
+        try
         {
-            var next = first;
-            while (!_stop.IsCancellationRequested)
-            {
-                try
-                {
-                    await using var server = next ?? Create();
-                    next = null;
-                    await server.WaitForConnectionAsync(_stop.Token);
-                    using var reader = new StreamReader(server, Encoding.UTF8);
-                    var path = await reader.ReadToEndAsync(_stop.Token);
-                    Received?.Invoke(path.Trim());
-                }
-                catch (OperationCanceledException)
-                {
-                    return;
-                }
-                catch (IOException)
-                {
-                    // pedido cortado no meio: espera o próximo
-                }
-            }
-        });
+            ready = Server();
+        }
+        catch (IOException)
+        {
+            // nome ainda preso pela instância que fechou agora: a tarefa tenta de novo
+        }
+
+        _ = Task.Run(() => ServeAsync(ready));
     }
 
-    private NamedPipeServerStream Create() => new(_pipe, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+    private NamedPipeServerStream Server() =>
+        new(_pipe, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+
+    private async Task ServeAsync(NamedPipeServerStream? ready)
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            try
+            {
+                await using var server = ready ?? Server();
+                ready = null;
+                await server.WaitForConnectionAsync(_stop.Token);
+                using var reader = new StreamReader(server, Encoding.UTF8);
+                var path = await reader.ReadToEndAsync(_stop.Token);
+                Received?.Invoke(path.Trim());
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (IOException)
+            {
+                // pedido cortado no meio: espera o próximo
+            }
+        }
+    }
 
     /// <summary>Nas próximas: entrega o caminho à primeira. Falso se ela não respondeu (aí esta abre a própria janela).</summary>
     public bool Send(string? path, int timeoutMs = 3000)

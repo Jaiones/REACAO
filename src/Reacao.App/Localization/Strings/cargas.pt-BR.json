@@ -92,5 +92,11 @@
   "loadText.shellPoint": "Casca {0} · pontual {1} kN",
   "loadText.shellEdge": "Casca {0} · borda {1} · {2} kN/m",
   "loadText.solidFace": "Sólido {0} · face {1} · {2} kN/m²",
-  "loadText.other": "Outra carga"
+  "loadText.other": "Outra carga",
+  "properties.load.case": "Caso",
+  "properties.load.value": "Valor (com sinal)",
+  "properties.load.direction": "Direção",
+  "properties.loads.on": "Cargas",
+  "properties.loads.onValue": "{0} carga(s) nestes elementos",
+  "properties.loads.select": "Selecionar para editar"
 }

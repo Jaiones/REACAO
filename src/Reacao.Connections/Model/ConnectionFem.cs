@@ -831,14 +831,14 @@ public static partial class ConnectionFem
                 var normals = new Dictionary<int, Vector3>();
                 foreach (var e in Shells(from))
                 {
-                    var z = e.LocalAxes().Item3;
+                    var z = NormalOf(e);
                     foreach (var q in e.Nodes)
                     {
                         normals.TryAdd(q.Id, z);
                     }
                 }
 
-                double Slant(Node n, ShellElement s) => normals.TryGetValue(n.Id, out var z) && Math.Abs(Vector3.Dot(z, s.LocalAxes().Item3)) is var c && c < 0.5 ? size * c : 0;
+                double Slant(Node n, ShellElement s) => normals.TryGetValue(n.Id, out var z) && Math.Abs(Vector3.Dot(z, NormalOf(s))) is var c && c < 0.5 ? size * c : 0;
                 foreach (var n in Nodes(from))
                 {
                     var p = new Vector3(n.X, n.Y, n.Z);
@@ -967,7 +967,7 @@ public static partial class ConnectionFem
                 var normal = _partShells[p][0].LocalAxes().Z;
                 foreach (var q in _partShells.Keys.Where(q => (q < 0 || q > p) && Touching(p, q)))
                 {
-                    var facing = _partShells[q].Where(s => Math.Abs(Vector3.Dot(s.LocalAxes().Z, normal)) > 0.99).ToList();
+                    var facing = _partShells[q].Where(s => Math.Abs(Vector3.Dot(NormalOf(s), normal)) > 0.99).ToList();
                     if (facing.Count == 0)
                     {
                         continue;
@@ -1126,17 +1126,32 @@ public static partial class ConnectionFem
 
         private static bool Touches(ShellElement s, Vector3 p, double gap, double edge)
         {
-            var (x, y, z, center) = s.LocalAxes();
-            var r = p - center;
-            if (Math.Abs(Vector3.Dot(r, z)) > gap)
+            var f = Frames.GetValue(s, Frame.Of);
+            var r = p - f.Center;
+            if (Math.Abs(Vector3.Dot(r, f.Z)) > gap || r.Length > f.Radius + Math.Sqrt(2 * edge * edge + gap * gap))
             {
                 return false;
             }
 
-            var pts = s.Nodes.Select(n => new Vector3(n.X, n.Y, n.Z) - center).ToList();
-            var (u, v) = (Vector3.Dot(r, x), Vector3.Dot(r, y));
-            return u >= pts.Min(q => Vector3.Dot(q, x)) - edge && u <= pts.Max(q => Vector3.Dot(q, x)) + edge
-                && v >= pts.Min(q => Vector3.Dot(q, y)) - edge && v <= pts.Max(q => Vector3.Dot(q, y)) + edge;
+            var (u, v) = (Vector3.Dot(r, f.X), Vector3.Dot(r, f.Y));
+            return u >= f.U0 - edge && u <= f.U1 + edge && v >= f.V0 - edge && v <= f.V1 + edge;
+        }
+
+        /// <summary>Eixos e retângulo de cada casca, calculados uma vez: a solda testa cada nó contra todas as cascas da peça.</summary>
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ShellElement, Frame> Frames = new();
+
+        private static Vector3 NormalOf(ShellElement s) => Frames.GetValue(s, Frame.Of).Z;
+
+        private sealed record Frame(Vector3 X, Vector3 Y, Vector3 Z, Vector3 Center, double U0, double U1, double V0, double V1, double Radius)
+        {
+            public static Frame Of(ShellElement s)
+            {
+                var (x, y, z, center) = s.LocalAxes();
+                var pts = s.Nodes.Select(n => new Vector3(n.X, n.Y, n.Z) - center).ToList();
+                var (u0, u1, v0, v1) = (pts.Min(q => Vector3.Dot(q, x)), pts.Max(q => Vector3.Dot(q, x)), pts.Min(q => Vector3.Dot(q, y)), pts.Max(q => Vector3.Dot(q, y)));
+                // Raio do canto mais longe do retângulo: fora dele (mais a folga) o ponto não encosta.
+                return new Frame(x, y, z, center, u0, u1, v0, v1, Math.Sqrt(Math.Pow(Math.Max(-u0, u1), 2) + Math.Pow(Math.Max(-v0, v1), 2)));
+            }
         }
     }
 }

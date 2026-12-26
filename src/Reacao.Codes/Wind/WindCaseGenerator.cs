@@ -106,7 +106,7 @@ public static class WindCaseGenerator
         var g = Generate(
             model, code, w.V0, w.S1, Enum.Parse<TerrainCategory>(w.Category),
             w.BuildingClass is null ? null : Enum.Parse<BuildingClass>(w.BuildingClass), w.S3Group, w.Cpi, w.Directions, w.Panels,
-            neighbors: neighbors, friction: w.Friction ?? DefaultFriction, eccentric: w.Eccentric, opening: w.DominantOpening);
+            neighbors: neighbors, friction: w.Friction ?? DefaultFriction, eccentric: w.Eccentric, opening: w.DominantOpening, isolatedFriction: w.IsolatedFriction);
         return skipped.Count == 0 ? g : g with { Warnings = [.. g.Warnings, .. skipped] };
     }
 
