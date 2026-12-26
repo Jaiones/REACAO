@@ -8,6 +8,7 @@ using Xunit;
 namespace Reacao.Mcp.Tests;
 
 /// <summary>Ferramentas sobre o modelo aberto no App, pelo canal local (ADR 0091). Um App de teste no mesmo processo.</summary>
+[Collection(nameof(AnalysisCacheTests))] // troca o nome do canal, que é um só para o processo
 public sealed class LiveToolsTests
 {
     private static string Example([CallerFilePath] string here = "") =>

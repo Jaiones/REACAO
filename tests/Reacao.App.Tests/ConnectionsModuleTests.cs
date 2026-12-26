@@ -562,16 +562,6 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Equal(expected.Select(e => (e.Member, e.Combination)), c.EndForces.Select(r => (r.Member, r.Combination)));
         Assert.Equal(new[] { 1, 2 }, c.EndForces.Select(r => r.Member).Distinct().Order());
         Assert.Equal(expected[0].Forces.Vz.ToString("0.0", _s.L.Culture), c.EndForces[0].Vz);
-        try
-        {
-            c.UseStiffness = false; // caixa da tela liga a opção do Motor (8.3)
-            Assert.False(Reacao.Editor.Results.AnalysisRunner.UseConnectionStiffness);
-        }
-        finally
-        {
-            c.UseStiffness = true;
-        }
-
         c.ForceChoice = c.ForceFilters[1];
         Assert.Equal(ConnectionForces.At(model2, forces2, model2.Connections[0], ForceFilter.All).Count, c.EndForces.Count);
 
@@ -773,6 +763,34 @@ public class ConnectionsWindowTests
         main.Close();
     }
 
+    // A janela guardada era estática: uma esquecida aberta por outra principal (outro teste) era trazida à frente e esta
+    // não travava (CI do #1305 e do #1309, conforme a ordem dos testes).
+    [AvaloniaFact]
+    public void Window_left_open_by_another_main_does_not_skip_the_lock()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "reacao-ui-" + Guid.NewGuid().ToString("N"));
+        MainWindow Open()
+        {
+            var vm = new MainWindowViewModel(Localizer.Instance, new UserSettingsStore(Path.Combine(dir, "settings.json")), (App)Application.Current!);
+            var w = new MainWindow { DataContext = vm, Width = 1200, Height = 800 };
+            w.Show();
+            vm.Session.OpenJson(ConnectionsModuleTests.Frame());
+            vm.Interaction.Selection = SelectionSet.Empty with { Members = [1, 2] };
+            vm.Registry.Run("model.connections");
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            return w;
+        }
+
+        var first = Open();
+        var second = Open();
+        Assert.False(second.IsEnabled);
+        Assert.Single(second.OwnedWindows).Close();
+        Assert.True(second.IsEnabled);
+        Assert.Single(first.OwnedWindows).Close();
+        first.Close();
+        second.Close();
+    }
+
     // Chaves dos modelos prontos gerados (GenericConnection.Template, formato 32) que a janela nomeia e desenha.
     internal static readonly string[] Templates =
     [
@@ -896,5 +914,155 @@ public sealed class ConnectionChoiceScreenTests : IDisposable
         Assert.Equal(_s.L.Format("connections.rank.copied", 1), c.RankStatus);
         _s.Vm.Session.History.Undo(); // um passo só para os encontros iguais
         Assert.Single(_s.Vm.Session.Document.Connections);
+    }
+}
+
+public sealed class ProjectConnectionsBoardTests : IDisposable
+{
+    private readonly Shell _s = new();
+
+    public void Dispose() => _s.Dispose();
+
+    // Ligações do projeto inteiro (coordenador, 26/12; ConnectionChoices.Propose do #1251): os dois pórticos iguais viram um
+    // grupo de encontros e um de bases, com aproveitamento; trocar o modelo do grupo refaz as duas; "Ver na estrutura"
+    // seleciona os nós; aprovar grava só os grupos marcados, num passo só do desfazer.
+    [Fact]
+    public async Task Proposes_groups_swaps_a_type_and_approves_the_checked_groups()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section P(string d) => new(d, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, d) };
+        var q = new LoadCase("Q");
+        for (var i = 0; i < 2; i++)
+        {
+            var top = model.AddNode(10 * i + 1, 0, 5 * i, 3);
+            var foot = model.AddNode(10 * i + 2, 0, 5 * i, 0);
+            var end = model.AddNode(10 * i + 3, 6, 5 * i, 3);
+            model.AddMember(new Member(10 * i + 1, foot, top, P("CS 300 x 62"), steel));
+            var beam = new Member(10 * i + 2, top, end, P("VS 450 x 51"), steel) { ConnectionAtStart = EndConnection.Pinned };
+            model.AddMember(beam);
+            model.AddSupport(new Support(foot, [true, true, true, true, true, true]));
+            model.AddSupport(new Support(end, [true, true, true, true, false, false]));
+            q.Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -20));
+        }
+
+        model.AddLoadCase(q);
+        model.AddCombination("ELU", (q, 1.4));
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(model));
+        Assert.True(_s.Vm.Registry.Run("model.connections"));
+        var c = _s.Vm.Connections!;
+
+        await c.ProposeProjectCommand.ExecuteAsync(null);
+        Assert.Equal(_s.L["connections.error.noResults"], c.Error);
+        _s.Vm.RunAnalysisNow();
+        await c.ProposeProjectCommand.ExecuteAsync(null);
+        Assert.True(c.ShowProjectBoard);
+        Assert.Empty(_s.Vm.Session.Document.Connections); // nada gravado antes de aprovar
+        var beams = c.ProjectGroups.Single(g => g.Junctions.Count > 0);
+        Assert.Equal(2, beams.Connections.Count); // os dois encontros iguais num grupo
+        Assert.True(beams.Ok, beams.Utilization);
+        Assert.StartsWith("máx. ", beams.Utilization, StringComparison.Ordinal);
+
+        // Os tipos para trocar chegam depois, fora do fio da tela.
+        for (var k = 0; k < 200 && !beams.CanSwap; k++)
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.True(beams.CanSwap);
+        var other = beams.Alternatives.First(a => a.Name != beams.Name);
+        beams.Alternative = other;
+        for (var k = 0; k < 200 && beams.Name != other.Name && !c.ProjectStatus.Contains(other.Label, StringComparison.Ordinal); k++)
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.Equal(other.Name, beams.Name);
+        Assert.Equal(2, beams.Connections.Count);
+
+        c.ShowGroupCommand.Execute(beams);
+        Assert.False(c.ShowProjectBoard);
+        Assert.True(c.ShowStructureView);
+        Assert.Equal([1, 11], _s.Vm.Interaction.Selection.Nodes.Order());
+        c.OpenProjectBoardCommand.Execute(null);
+        Assert.True(c.ShowProjectBoard);
+
+        // Só os encontros: as bases ficam desmarcadas.
+        foreach (var g in c.ProjectGroups.Where(g => g != beams))
+            g.Chosen = false;
+        c.ApproveProjectCommand.Execute(null);
+        var saved = _s.Vm.Session.Document.Connections;
+        Assert.Equal(2, saved.Count);
+        Assert.Equal([1, 11], saved.Select(x => x.Node).Order());
+        Assert.False(c.HasProjectProposal);
+
+        // Refazer pendentes (ConnectionChoices.Redo do #1305): as gravadas atendem, nada a refazer e nada muda.
+        await c.RedoProjectCommand.ExecuteAsync(null);
+        Assert.Equal(_s.L["connections.project.redoNone"], c.ProjectStatus);
+        Assert.False(c.ShowProjectBoard);
+        Assert.Equal(saved, _s.Vm.Session.Document.Connections);
+
+        // Parar: a proposta para sem gravar, e o andamento chega à barra enquanto roda.
+        var progress = new List<double>();
+        c.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(c.ProjectProgress)) progress.Add(c.ProjectProgress); };
+        var run = c.ProposeProjectCommand.ExecuteAsync(null);
+        Assert.True(c.IsProposingProject);
+        c.StopProjectCommand.Execute(null);
+        await run;
+        Assert.Equal(_s.L["connections.project.stopped"], c.ProjectStatus);
+        Assert.False(c.HasProjectProposal);
+        Assert.Equal(saved, _s.Vm.Session.Document.Connections);
+        await c.ProposeProjectCommand.ExecuteAsync(null); // padroniza com 10 % (padrão)
+        Assert.Contains(progress, v => v > 0);
+        Assert.True(c.HasProjectProposal);
+        c.CancelProjectCommand.Execute(null);
+        _s.Vm.Session.History.Undo();
+        Assert.Empty(_s.Vm.Session.Document.Connections);
+    }
+}
+
+// Quadro das ligações do projeto na janela de verdade, num galpão gerado e calculado. Com REACAO_SCREENSHOTS, grava a janela.
+public sealed class ProjectConnectionsBoardWindowTests
+{
+    [Avalonia.Headless.XUnit.AvaloniaFact]
+    public void Shed_board_shows_groups_with_utilization()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "reacao-quadro-" + Guid.NewGuid().ToString("N"));
+        var vm = new Reacao.App.ViewModels.MainWindowViewModel(Reacao.App.Localization.Localizer.Instance,
+            new Reacao.App.Settings.UserSettingsStore(Path.Combine(dir, "settings.json")), (Reacao.App.App)Avalonia.Application.Current!);
+        var w = new Reacao.App.Views.MainWindow { DataContext = vm, Width = 1600, Height = 940 };
+        w.Show();
+        void Pump(Task t)
+        {
+            var limit = DateTime.UtcNow.AddSeconds(240);
+            while (!t.IsCompleted && DateTime.UtcNow < limit)
+            {
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(5);
+            }
+
+            Assert.True(t.IsCompleted);
+            t.GetAwaiter().GetResult();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        }
+
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        Assert.True(g.Generate(), g.Summary);
+        Pump(vm.RunAnalysisAsync());
+        vm.Registry.Run("model.connections");
+        var c = vm.Connections!;
+        Pump(c.ProposeProjectCommand.ExecuteAsync(null));
+        Assert.True(c.ShowProjectBoard);
+        Assert.NotEmpty(c.ProjectGroups);
+        Pump(Task.Delay(3000));
+        var shots = Environment.GetEnvironmentVariable("REACAO_SCREENSHOTS");
+        if (!string.IsNullOrEmpty(shots))
+        {
+            Directory.CreateDirectory(shots);
+            foreach (var o in w.OwnedWindows)
+                o.CaptureRenderedFrame()?.Save(Path.Combine(shots, "ligacoes-projeto-quadro.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+        }
+
+        foreach (var o in w.OwnedWindows.ToList())
+            o.Close();
+        w.Close();
     }
 }

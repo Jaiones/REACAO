@@ -489,7 +489,7 @@ public sealed record AddNodalLoadOp(string Caso, IReadOnlyList<int> Nos, double 
 /// graus em torno do eixo da barra. A seção vem pela designação (<c>secao</c>) ou composta (<c>composta</c>).
 /// </summary>
 public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, double Yf, double Zf, string? Secao, string Material,
-    string? TipoBarra = null, string? Funcao = null, double? Rotacao = null, CompositeSpec? Composta = null) : ProposalOperation
+    string? TipoBarra = null, string? Funcao = null, double? Rotacao = null, CompositeSpec? Composta = null, double? Torcao = null) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
@@ -505,7 +505,10 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
         var kind = Kind(TipoBarra) ?? MemberKind.Frame;
         var role = Role(Funcao) ?? MemberRole.Generic;
         var roll = Radians(Rotacao) ?? 0;
-        var extra = (role == MemberRole.Generic ? "" : $", {Name(role)}") + (roll == 0 ? "" : $", rotação {Degrees(roll)}");
+        if (Torcao is { } t && !(t > 0 && t <= 1))
+            throw new ProposalException("O fator da rigidez à torção (torcao) vai de 0 (exclusive) a 1.");
+        var extra = (role == MemberRole.Generic ? "" : $", {Name(role)}") + (roll == 0 ? "" : $", rotação {Degrees(roll)}")
+            + (Torcao is { } f && f != 1 ? $", torção com {f.ToString("0.##", CultureInfo.GetCultureInfo("pt-BR"))} da rigidez" : "");
         return [new($"barra nova {P(a)} → {P(b)} m", "—", $"{section.Name}, {Label(material)}, {Name(kind)}{extra}{MemberLengthWarning((a - b).Length)}")];
     }
 
@@ -521,6 +524,8 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
             var next = add.Apply(doc);
             if (roll != 0)
                 next = PropertyEdits.SetMembers([id], new MemberChanges { RollAngle = roll }).Apply(next);
+            if (Torcao is { } t && t != 1 && next.Members.TryGetValue(id, out var added))
+                next = next with { Members = next.Members.SetItem(id, added.WithModifiers((added.Modifiers ?? new StiffnessModifiers()) with { Torsion = t })) };
             return next.Members.TryGetValue(id, out var m) ? DrawEdits.SplitAtNodes(DrawEdits.SplitAtCrossings(next, m), DrawEdits.MergeTolerance).Doc : next;
         });
     }

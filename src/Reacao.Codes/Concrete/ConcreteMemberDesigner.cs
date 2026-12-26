@@ -156,6 +156,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         List<(string Combination, SectionForces F)> stations, StructuralModel model, IDesignForces forces, ConcreteCriteria criteria, List<MemberCheck> flexures, double cross = 0)
     {
         var d = h - edge;
+        if (flange is null && DeepBeam(model, m, h, d).Simple)
+            return DeepBeamChecks(model, m, b, h, concrete, stations, forces);
         var ac = flange is null ? b * h : b * h + (flange.Width - b) * flange.Thickness;
         var maxAs = 0.04 * ac;
         var checks = new List<MemberCheck>();
@@ -263,7 +265,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         notes.AddRange(Suspension(model, m, h, forces));
         notes.AddRange(CoarseSlabMesh(model, m));
-        if (DeepBeam(model, m, h, d) is { } deep)
+        if (DeepBeam(model, m, h, d).Issue is { } deep)
             notes.Add(deep);
         checks.AddRange(WebHoles(m, h, criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn), stations, notes));
 
@@ -378,10 +380,70 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
     private static bool IsRole(StructuralModel model, Member o, MemberRole role) => IsConcrete(o.Material) && model.EffectiveDesign(o).Role == role;
 
+    /// <summary>
+    /// Viga-parede biapoiada (ℓ/h &lt; 2, 22.4.1) pelo modelo de bielas e tirantes de <see cref="Beams.DeepBeam.SimplySupported"/>,
+    /// na combinação última que governa: banzo comprimido com fcd1, biela entre 0,57 e 2 (22.3.1) e, no apoio, tensão
+    /// vertical e biela contra fcd3 (22.4.3). A flexão e a cortante de viga esbelta não valem e ficam de fora. A largura
+    /// do apoio é a do pilar na direção do vão; sem pilar, a espessura da viga, com nota. Momento Md = maior positivo e
+    /// R = maior cortante nas pontas. A armadura (tirante distribuído em 0,15·h, ancoragem sem gancho vertical, malha de
+    /// 0,075 % de b por face) não sai no detalhamento automático: pendência VIGA_PAREDE_DETALHAMENTO.
+    /// </summary>
+    private static MemberCheckResult DeepBeamChecks(StructuralModel model, Member m, double b, double h, ConcreteDesignParameters concrete,
+        List<(string Combination, SectionForces F)> stations, IDesignForces forces)
+    {
+        var notes = new List<CriteriaIssue>();
+        var supports = new[] { m.Start, m.End }.Select(n => ColumnSupport(model, m, n, forces)).Select(s => s.Outer + s.Inner).ToList();
+        var width = supports.Min();
+        if (width <= 1e-9)
+        {
+            width = b;
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_PAREDE_APOIO",
+                $"Apoio sem pilar de concreto: a tensão no apoio (22.4.3) foi conferida com largura igual à espessura, {b * 100:0.#} cm."));
+        }
+
+        (string Combination, SectionForces F, DeepBeamResult R, double U)? worst = null;
+        foreach (var group in stations.GroupBy(s => s.Combination))
+        {
+            var list = group.OrderBy(s => s.F.X).ToList();
+            var md = list.Max(s => s.F.My);
+            var reaction = Math.Max(Math.Abs(list[0].F.Vz), Math.Abs(list[^1].F.Vz));
+            if (md <= 0 || reaction <= 0)
+                continue;
+            var r = Beams.DeepBeam.SimplySupported(m.Length, h, b, md, reaction, width, concrete);
+            var d = r.EffectiveHeight - r.TieZone / 2;
+            var u = new[] { 2 * md / (b * r.Fcd1) / (d * d), 0.57 / Math.Max(r.TanTheta, 1e-9), r.NodeStress / r.Fcd3, r.StrutStress / r.Fcd3 }.Max();
+            if (worst is null || u > worst.Value.U)
+                worst = (group.Key, list.MaxBy(s => s.F.My).F, r, u);
+        }
+
+        notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_PAREDE_DETALHAMENTO",
+            "Viga-parede (22.4) dimensionada por bielas e tirantes: o tirante distribuído em 0,15·h, a ancoragem sem gancho vertical (22.4.4.2) e a malha mínima de 0,075 % de b por face (22.4.4.1 e 22.4.4.3) não saem no detalhamento automático nem na lista de ferros."));
+        if (worst is not { } w)
+        {
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_PAREDE",
+                "Viga-parede sem momento positivo nas combinações últimas: o modelo de bielas e tirantes não se aplica, nada a verificar."));
+            return new MemberCheckResult(m.Id, null, [], notes);
+        }
+
+        var res = w.R;
+        var check = new MemberCheck("VIGA_PAREDE", "Viga-parede por bielas e tirantes", Norm with { Item = "22.3 e 22.4" }, w.Combination, w.F.X, w.U,
+            Step("VIGA_PAREDE", "Banzo, biela e apoio", "y ≤ d; 0,57 ≤ tg θ ≤ 2; R/(b·c) ≤ fcd3; σbiela ≤ fcd3", w.U,
+                Sym("ℓ", m.Length, "m", "vão"), Sym("h", res.EffectiveHeight, "m", "altura considerada (até o vão)"),
+                Sym("u", res.TieZone, "m", "faixa do tirante, 0,15·h"), Sym("a", res.Lever, "m", "braço da carga, Md/R"),
+                Sym("y", res.Compression, "m", "altura do banzo comprimido"), Sym("z", res.Arm, "m", "braço entre tirante e banzo"),
+                Sym("tg θ", res.TanTheta, "", "inclinação da biela"), Sym("FSd", res.Tie, "kN", "força no tirante"),
+                Sym("As", res.As, "m²", "armadura do tirante, FSd/fyd"), Sym("c", width, "m", "largura do apoio"),
+                Sym("σapoio", res.NodeStress, "kPa", "tensão vertical no apoio"), Sym("σbiela", res.StrutStress, "kPa", "tensão na biela junto ao apoio"),
+                Sym("fcd1", res.Fcd1, "kPa", "bielas prismáticas"), Sym("fcd3", res.Fcd3, "kPa", "nó CCT"),
+                Sym("As,malha", Beams.DeepBeam.MeshMinimumPerFace(b), "m²/m", "mínima por face, horizontal e vertical")))
+        { Forces = w.F };
+        return new MemberCheckResult(m.Id, null, [check], notes);
+    }
+
     // Viga-parede (22.4): ℓ/h < 2 na biapoiada e < 3 na contínua; balanço com ℓ ≤ d é consolo (22.5). A flexão e a cortante
     // de viga esbelta dão armadura a menos nelas, então a barra sai não verificada. O vão segue pelas barras alinhadas até um
     // apoio ou pilar. shortcut: nó sobre parede de cascas ou sobre viga transversal não encerra o vão de quem continua.
-    private static CriteriaIssue? DeepBeam(StructuralModel model, Member m, double h, double d)
+    private static (CriteriaIssue? Issue, bool Simple) DeepBeam(StructuralModel model, Member m, double h, double d)
     {
         var supported = model.Supports.Select(s => s.Node.Id).ToHashSet();
         var span = m.Length;
@@ -404,12 +466,17 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var (a, b) = (Follow(m, m.Start), Follow(m, m.End));
         var ratio = span / h;
         if (a.Free || b.Free)
-            return a.Free && b.Free || span > d ? null
+            return (a.Free && b.Free || span > d ? null
                 : new CriteriaIssue(CriteriaIssueKind.Error, "VIGA_PAREDE",
-                    $"Balanço de {span:0.##} m com altura útil de {d:0.##} m: é consolo (22.5), e a conta de viga esbelta não vale (barra não verificada). Use o cálculo de consolo do módulo Concreto.");
+                    $"Balanço de {span:0.##} m com altura útil de {d:0.##} m: é consolo (22.5), e a conta de viga esbelta não vale (barra não verificada). Use o cálculo de consolo do módulo Concreto."), false);
         var limit = a.Continues || b.Continues ? 3 : 2;
-        return ratio >= limit ? null : new CriteriaIssue(CriteriaIssueKind.Error, "VIGA_PAREDE",
-            $"Vão de {span:0.##} m com altura de {h:0.##} m: ℓ/h = {ratio:0.##}, abaixo de {limit}, é viga-parede (22.4). A flexão e a cortante de viga esbelta dão armadura a menos, e o modelo de bielas e tirantes não foi feito (barra não verificada).");
+        if (ratio >= limit)
+            return (null, false);
+        // Biapoiada numa barra só (vão = comprimento): bielas e tirantes (DeepBeamChecks); contínua, ainda não.
+        if (limit == 2 && Math.Abs(span - m.Length) < 1e-6)
+            return (null, true);
+        return (new CriteriaIssue(CriteriaIssueKind.Error, "VIGA_PAREDE",
+            $"Vão de {span:0.##} m com altura de {h:0.##} m: ℓ/h = {ratio:0.##}, abaixo de {limit}, é viga-parede (22.4). A flexão e a cortante de viga esbelta dão armadura a menos, e o modelo de bielas e tirantes da contínua não foi feito (barra não verificada)."), false);
     }
 
     private static Vector3 Along(Member o, Node from)

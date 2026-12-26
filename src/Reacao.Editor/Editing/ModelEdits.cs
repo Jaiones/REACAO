@@ -36,6 +36,34 @@ public static class ModelEdits
         }, ids.Count);
 
     /// <summary>
+    /// Barras, apoios, cascas e sólidos guardam uma cópia dos seus nós. Quando a edição move nós, as cópias vão para a posição
+    /// nova: sem isso, a edição seguinte que lê o comprimento ou os eixos da barra (carga no meio do vão, mísula, cabos da
+    /// laje) usava a geometria de antes.
+    /// </summary>
+    internal static ModelDocument Reattach(ModelDocument before, ModelDocument after)
+    {
+        if (ReferenceEquals(before.Nodes, after.Nodes))
+            return after;
+        var moved = after.Nodes.Values.Where(n => before.Nodes.TryGetValue(n.Id, out var old) && !Same(old, n)).ToDictionary(n => n.Id);
+        if (moved.Count == 0)
+            return after;
+        bool Stale(Node n) => moved.TryGetValue(n.Id, out var now) && !Same(n, now);
+        Node N(Node n) => moved.GetValueOrDefault(n.Id, n);
+        return after with
+        {
+            Members = after.Members.SetItems(after.Members.Where(p => Stale(p.Value.Start) || Stale(p.Value.End))
+                .Select(p => KeyValuePair.Create(p.Key, p.Value.With(start: N(p.Value.Start), end: N(p.Value.End))))),
+            Supports = after.Supports.SetItems(after.Supports.Where(p => Stale(p.Value.Node)).Select(p => KeyValuePair.Create(p.Key, p.Value.With(N(p.Value.Node))))),
+            Shells = after.Shells.SetItems(after.Shells.Where(p => p.Value.Nodes.Any(Stale))
+                .Select(p => KeyValuePair.Create(p.Key, p.Value.With([.. p.Value.Nodes.Select(N)])))),
+            Solids = after.Solids.SetItems(after.Solids.Where(p => p.Value.Nodes.Any(Stale))
+                .Select(p => KeyValuePair.Create(p.Key, p.Value.With([.. p.Value.Nodes.Select(N)])))),
+        };
+
+        static bool Same(Node a, Node b) => ReferenceEquals(a, b) || a.X == b.X && a.Y == b.Y && a.Z == b.Z;
+    }
+
+    /// <summary>
     /// Apaga barras e, junto, as cargas aplicadas nelas. Os nós ficam.
     /// </summary>
     public static EditCommand DeleteMembers(IReadOnlyCollection<int> ids) =>

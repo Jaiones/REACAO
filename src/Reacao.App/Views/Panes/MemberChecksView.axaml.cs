@@ -12,6 +12,12 @@ public partial class MemberChecksView : UserControl
         // Duplo clique numa viga ou pilar de concreto abre o detalhamento do elemento (módulo Concreto).
         BeamGrid.DoubleTapped += (_, _) => Open((BeamGrid.SelectedItem as ConcreteBeamRow)?.Member);
         ColumnGrid.DoubleTapped += (_, _) => Open((ColumnGrid.SelectedItem as ConcreteColumnRow)?.Member);
+        // No aço e na madeira, o duplo clique abre a folha da barra (esforços, verificação e ligações das pontas).
+        CheckGrid.DoubleTapped += (_, _) =>
+        {
+            if (CheckGrid.SelectedItem is MemberCheckRow row && DataContext is MemberChecksViewModel { OpenSheet: { } open })
+                open(row.Member);
+        };
     }
 
     private void Open(int? member)

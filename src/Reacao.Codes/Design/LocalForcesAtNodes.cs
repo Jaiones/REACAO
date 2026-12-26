@@ -101,6 +101,40 @@ internal static class LocalForcesAtNodes
     }
 
     /// <summary>
+    /// Cargas concentradas no vão da barra (força de caso aplicada na barra, longe dos nós): a força na mesa é o salto do
+    /// cortante V_z na posição da carga, em cada combinação última, com a soma de todos os casos. Toma-se que a carga se
+    /// apoia na mesa (compressão: escoamento local, enrugamento e flambagem lateral da alma), com ℓ_n = 0 e sem contenção
+    /// do giro da mesa carregada, a favor da segurança. Nulo quando a fonte de esforços não dá os esforços numa posição
+    /// qualquer (<see cref="IDesignForces.ForcesAt"/>): aí fica a nota de que não foram verificadas.
+    /// </summary>
+    public static (List<MemberCheck> Checks, List<CriteriaIssue> Notes)? InSpan(StructuralModel model, Member b, ISection s, SteelGrade g, IDesignForces forces, IReadOnlyList<string> ultimate)
+    {
+        var checks = new List<MemberCheck>();
+        var notes = new List<CriteriaIssue>();
+        var tolerance = 1e-6 * Math.Max(b.Length, 1);
+        var positions = model.LoadCases.SelectMany(c => c.PointLoads).Where(l => l.Member.Id == b.Id && l.Position > tolerance && l.Position < b.Length - tolerance)
+            .Select(l => l.Position).Order().Aggregate(new List<double>(), (list, x) => { if (list.Count == 0 || x - list[^1] > tolerance) list.Add(x); return list; });
+        var eps = 1e-4 * Math.Max(b.Length, 1);
+        foreach (var x in positions)
+        {
+            var loads = new List<FlangeLoad>();
+            foreach (var c in ultimate)
+            {
+                if (forces.ForcesAt(b.Id, c, x - eps) is not { } before || forces.ForcesAt(b.Id, c, x + eps) is not { } after)
+                    return null;
+                var f = Math.Abs(before.Vz - after.Vz);
+                if (f > 1e-6)
+                    loads.Add(new(c, f, true, 0, Math.Min(x, b.Length - x), x, $"carga concentrada a {x:0.###} m do início", false));
+            }
+
+            if (loads.Count > 0)
+                Evaluate(b, s, g, forces, loads, checks, notes, model);
+        }
+
+        return (checks, notes);
+    }
+
+    /// <summary>
     /// Barra vertical (pilar): as vigas I no plano da alma que chegam à mesa com momento levam às mesas do pilar o par
     /// M/(d − t_f) (uma comprime, a outra traciona); o painel da alma recebe o momento resultante das vigas dividido pelo
     /// braço (5.7.7.1, sem descontar o cortante do pilar, a favor da segurança).
@@ -162,7 +196,7 @@ internal static class LocalForcesAtNodes
         {
             steps.Add(Nbr8800LocalForces.WebYielding(s, g, worst.Bearing, worst.EndDistance, Math.Max(k, s.Tf), worst.Force));
             steps.Add(Nbr8800LocalForces.WebCrippling(s, g, worst.Bearing, worst.EndDistance, worst.Force));
-            var m = End(forces, b.Id, worst.Combination, worst.Station < 1e-9)?.My ?? 0;
+            var m = At(forces, b, worst.Combination, worst.Station)?.My ?? 0;
             var below = Math.Abs(m) < 0.7 * g.Fy * s.Wx;
             if (Math.Abs(b.LocalAxes()[0, 2]) <= 0.7) // flambagem lateral da alma: viga sob força concentrada, não o pilar no joelho
                 steps.Add(Nbr8800LocalForces.WebSidesway(s, g, Math.Max(UnbracedLength(model, b), 1e-3), worst.Restrained, below, worst.Force));
@@ -173,12 +207,12 @@ internal static class LocalForcesAtNodes
             steps.Add(Nbr8800LocalForces.WebYielding(s, g, worst.Bearing, worst.EndDistance, Math.Max(k, s.Tf), worst.Force));
         }
 
-        var where = worst.Station < 1e-9 ? "início" : "fim";
-        var at = End(forces, b.Id, worst.Combination, worst.Station < 1e-9);
+        var where = worst.Station < 1e-9 ? "no início da barra" : worst.Station > b.Length - 1e-9 ? "no fim da barra" : $"a {worst.Station:0.###} m do início da barra";
+        var at = At(forces, b, worst.Combination, worst.Station);
         foreach (var step in steps.Where(t => t.Verdict is not null))
             step.Comment = pair
                 ? $"Par de forças de compressão nas duas mesas (vigas dos dois lados): F_Sd = {worst.Force:0.##} kN."
-                : $"{(worst.Compression ? "Compressão" : "Tração")} na mesa, no {where} da barra ({worst.Source}): F_Sd = {worst.Force:0.##} kN.";
+                : $"{(worst.Compression ? "Compressão" : "Tração")} na mesa, {where} ({worst.Source}): F_Sd = {worst.Force:0.##} kN.";
         var failed = steps.Where(t => t.Verdict is { Ok: false }).ToList();
         void Report(IEnumerable<CalcStep> list)
         {
@@ -217,10 +251,10 @@ internal static class LocalForcesAtNodes
 
         var dims = stiffener.Verdict!.Ok ? $"{width * 1000:0} x {chosen * 1000:0.#} mm" : "além das chapas comerciais (até 50 mm)";
         stiffener.Title = "Enrijecedor necessário (par, altura total da alma)";
-        stiffener.Comment = $"No {where} da barra ({worst.Source}): par de chapas {dims}, uma de cada lado da alma, soldadas às mesas e à alma.";
-        checks.Add(new MemberCheck("nbr8800.local.enrijecedor", stiffener.Title, stiffener.Norm!, worst.Combination, worst.Station, stiffener.Verdict!.Utilization, stiffener) { Forces = End(forces, b.Id, worst.Combination, worst.Station < 1e-9) });
+        stiffener.Comment = $"{char.ToUpperInvariant(where[0])}{where[1..]} ({worst.Source}): par de chapas {dims}, uma de cada lado da alma, soldadas às mesas e à alma.";
+        checks.Add(new MemberCheck("nbr8800.local.enrijecedor", stiffener.Title, stiffener.Norm!, worst.Combination, worst.Station, stiffener.Verdict!.Utilization, stiffener) { Forces = at });
         var short_ = string.Join(", ", failed.Select(t => $"F_Rd = {t.Value:0.#} kN ({t.Norm!.Item})"));
-        notes.Add(new(CriteriaIssueKind.Note, "ENRIJECEDOR_NECESSARIO", $"Enrijecedores {dims} (par) no {where} da barra: {worst.Source}, F_Sd = {worst.Force:0.#} kN > {short_}.", Nbr8800.Ref("5.7.9")));
+        notes.Add(new(CriteriaIssueKind.Note, "ENRIJECEDOR_NECESSARIO", $"Enrijecedores {dims} (par) {where}: {worst.Source}, F_Sd = {worst.Force:0.#} kN > {short_}.", Nbr8800.Ref("5.7.9")));
     }
 
     private static MemberRole Role(StructuralModel model, Member a) => model.EffectiveDesign(a).Role;
@@ -246,6 +280,10 @@ internal static class LocalForcesAtNodes
     }
 
     private static double Dot(double[] a, double[] b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+    /// <summary>Esforços na estação: nas pontas, os das seções extremas; no vão, os da posição (ou os do fim, sem ela).</summary>
+    private static SectionForces? At(IDesignForces forces, Member b, string c, double x) =>
+        x < 1e-9 ? End(forces, b.Id, c, true) : x > b.Length - 1e-9 ? End(forces, b.Id, c, false) : forces.ForcesAt(b.Id, c, x) ?? End(forces, b.Id, c, false);
 
     private static SectionForces? End(IDesignForces forces, int member, string c, bool atStart)
     {

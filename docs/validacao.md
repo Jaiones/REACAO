@@ -520,6 +520,7 @@ Sem exemplo completo nas duas universidades, a conferência foi refazer cada con
 | Escada | A flecha não levava o comprimento inclinado do lance (1/cos α) | 15% a 18% a menos |
 | Consolo e dente Gerber | O contato sob o aparelho de apoio, Fd/(b·ℓp), não era comparado com fcd3; e a inclinação da biela ignorava a força horizontal | Aparelho curto podia passar; tensão 2% a 8% a menos |
 | Muro de arrimo | A pressão na base não contava a sobrecarga sobre o talão | Importa no muro de talão comprido e sem ponta |
+| Ponta e talão do muro | No ELU os pesos entravam só majorados; o peso segura o tombamento e também entra com γg = 1,0 (NBR 8681) | Momento da ponta até 16% maior nos muros estáveis sorteados |
 | Parede de reservatório | A cortante aparecia na tela sem veredito | Parede fina e alta podia passar despercebida |
 
 ## Quinta rodada: contas próprias
@@ -559,10 +560,14 @@ Fuste de 4,00 × 0,30 m, ponta de 0,80, talão de 1,90, base de 3,00 × 0,45 m; 
 | Pressão na base | 200,55/3·(1 ± 6·0,311/3) | 108,4 e 25,3 kPa | 108,4 |
 | Fuste, Md | 1,4·(6·4³/6 + 3,33·4²/2) | 126,9 kN·m/m | 126,9 |
 | Fuste, As | d = 0,255 m, x/d = 0,173 | 12,30 cm²/m | 12,30 |
-| Ponta, Md, com a sobrecarga no talão | pressão de 107,8 a 89,3 menos 11,25 | 40,5 kN·m/m | 40,5 |
-| Talão, Md, sem a sobrecarga na pressão | 93,25 menos a pressão de 77,9 a 25,3 | 127,4 kN·m/m | 127,4 |
-| Cortantes, fuste, ponta e talão | na face do fuste | 85,9; 97,8; 110,8 kN/m | iguais |
+| Base no ELU, empuxo × 1,4 | pesos × 1,4 e sobrecarga no talão × 1,4: ΣV = 307,4 kN/m, e = 0,237 m | 150,9 a 54,0 kPa | |
+| Base no ELU, pesos favoráveis | pesos × 1,0, sem a sobrecarga no talão: ΣV = 200,55 kN/m, e = 0,553 > 0,50 m, contato de 2,84 m | 141,1 kPa a zero | |
+| Ponta, Md, pesos × 1,4 | pressão de 150,9 a 125,1 menos 15,75 | 40,5 kN·m/m | 40,5 |
+| Talão, Md, pesos × 1,0 | 83,25 menos a pressão de 86,5 a zero | 106,5 kN·m/m | 106,5 |
+| Cortantes, fuste, ponta e talão | na face do fuste, o pior dos quatro casos | 85,9; 97,8; 87,1 kN/m | iguais |
 | Fuste, VRd1 | item 19.4.1, k = 1,345 | 153,2 kN/m | 153,2 |
+
+A primeira versão desta conta dava 127,4 kN·m/m no talão, porque punha a sobrecarga como carga sobre o talão e a tirava da pressão embaixo dele. Os quatro casos do ELU são pesos × 1,4 ou × 1,0 (ação favorável, NBR 8681), com e sem a sobrecarga sobre o talão nos dois lados da conta.
 
 Fora do que o Reação calcula: com φ12,5 c/10 no fuste e a carga toda como frequente, a tensão no aço dá 324 MPa e a fissura, 0,26 mm, abaixo de 0,3 mm. Passa com pouca folga, então confira a fissuração do muro à parte.
 
