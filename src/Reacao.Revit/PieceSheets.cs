@@ -55,8 +55,15 @@ internal static class PieceSheets
             && mark.StartsWith(Code, StringComparison.Ordinal) && mark.Length > Code.Length && char.IsAsciiDigit(mark[Code.Length]) ? mark : null;
     }
 
-    /// <summary>Os elementos do Revit que são uma peça só na folha: os trechos da viga inteira; nas outras, o próprio.</summary>
-    private static List<Element> PiecesOf(Document doc, Element host) => host is FamilyInstance { StructuralType: StructuralType.Beam } beam ? [.. BeamSheet.Pieces(doc, beam)] : [host];
+    /// <summary>Os elementos do Revit que são uma peça só na folha: os trechos da viga inteira, a fundação e o pilarete dela; nas outras, o próprio.</summary>
+    private static List<Element> PiecesOf(Document doc, Element host)
+    {
+        if (host is FamilyInstance { StructuralType: StructuralType.Beam } beam)
+            return [.. BeamSheet.Pieces(doc, beam)];
+        if (ModelReader.IsPedestal(host))
+            return ModelReader.Foundation(doc, -BarNumbers.Of(host)!.Value) is { } footing ? [footing, host] : [host];
+        return ModelReader.IsFoundation(host) && BarNumbers.Of(host) is { } number && ModelReader.Pedestal(doc, number) is { } pedestal ? [host, pedestal] : [host];
+    }
 
     /// <summary>Papel (mm) entre uma peça e outra, e coluna das tabelas à direita.</summary>
     private const double Gap = 14, Inset = 4;

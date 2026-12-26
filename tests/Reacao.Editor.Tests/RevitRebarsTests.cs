@@ -274,4 +274,34 @@ public class RevitRebarsTests
         Assert.Equal([(0.25, -0.15, 0.0), (0.25, 0.15, 0.0), (-0.25, 0.15, 0.0), (-0.25, -0.15, 0.0)],
             slab.Plateau.Select(p => (Math.Round(p.X, 9), Math.Round(p.Y, 9), Math.Round(p.Z, 9))));
     }
+
+    [Fact]
+    public void Footing_under_fill_takes_the_pedestal_as_its_own_column()
+    {
+        // Sapata 1,35 × 1,25 × 0,40 girada de 90°, pilarete 55 × 43 cm, aterro de 0,60 m e pilar de aço de 13,3 × 20,7 cm.
+        var model = new StructuralModel();
+        model.AddNode(1, 2, 3, 0);
+        model.AddNode(2, 2, 3, 5);
+        var steel = new Material("A572", 2.0e8, 78.5, 7.7e7, 1.2e-5, 7.85) { Kind = MaterialKind.Steel };
+        model.AddMember(new Member(1, model.GetNode(1), model.GetNode(2), CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.133, 0.207)), steel)
+        { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.Foundations = [new Foundation(1, FoundationKind.Footing, [new(1, 0.55, 0.43)], 1.35, 1.25, 0.4, 0.05, 25_000)
+            { Rotation = Math.PI / 2, OffsetX = 0.1, SoilPressure = 150, FillHeight = 0.6, Bars = [new("a", 0.010, 9, 0.15), new("b", 0.010, 9, 0.15)] }];
+        var package = RevitPackage.FromJson(RevitRebars.AddTo(RevitExchange.Export(model).Package, model, null).ToJson());
+        var slab = Assert.Single(package.Slabs);
+        var pedestal = slab.Pedestal!;
+
+        // Do topo da sapata ao nó, no eixo do pilar e não no centro da sapata; a barra 1 continua sendo a de aço.
+        Assert.Equal(-0.6, slab.Outline[0].Z, 9);
+        Assert.Equal((-1, new RevitPoint(2, 3, -0.6), new RevitPoint(2, 3, 0)), (pedestal.Id, pedestal.Start, pedestal.End));
+        Assert.Equal(1, Assert.Single(package.Bars).Id);
+        // A altura da seção (43) corre na direção b, que com o giro é −X; o material é o da sapata.
+        Assert.Equal((-1.0, 0.0), (Math.Round(pedestal.Up.X, 9), Math.Round(pedestal.Up.Y, 9)));
+        Assert.Equal((RevitShape.Rectangle, 0.55, 0.43), package.SectionOf(pedestal) is var s ? (s.Shape, s.Width, s.Height) : default);
+        Assert.Equal(RevitMaterialKind.Concrete, package.MaterialOf(pedestal).Kind);
+        Assert.Equal(slab.Material, pedestal.Material);
+        // Só os estribos moram no pilarete: as verticais nascem na sapata e a malha é dela.
+        Assert.Equal(["F1.PE"], slab.Rebars.Where(slab.InPedestal).Select(r => r.Mark).Distinct());
+        Assert.Contains(slab.Rebars, r => r.Mark == "F1.P");
+    }
 }

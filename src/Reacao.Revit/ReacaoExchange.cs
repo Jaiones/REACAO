@@ -28,11 +28,12 @@ public static class ReacaoExchange
         var notes = new List<string>(package.Warnings);
         if (plan.MissingSections.Count > 0)
             notes.Add($"Carregue estas famílias e receba de novo; as barras delas ficam de fora: {string.Join(", ", plan.MissingSections)}.");
-        if (types.ToCreate(plan.Create.Concat(plan.Update)) is { Count: > 0 } created)
+        var pedestals = package.Slabs.Select(s => s.Pedestal).OfType<RevitBar>().ToList();
+        if (types.ToCreate(plan.Create.Concat(plan.Update).Concat(pedestals)) is { Count: > 0 } created)
             notes.Add($"Tipos que serão criados no projeto: {string.Join(", ", created)}.");
         if (types.ToMake(plan.Create.Concat(plan.Update)) is { Count: > 0 } made)
             notes.Add($"Famílias que serão criadas no projeto pelo contorno do perfil: {string.Join(", ", made.Select(s => s.Name))}.");
-        if (types.ToLoad(plan.Create.Concat(plan.Update)) is { } file)
+        if (types.ToLoad(plan.Create.Concat(plan.Update).Concat(pedestals)) is { } file)
             notes.Add($"Família que será carregada da biblioteca do Revit: {Path.GetFileNameWithoutExtension(file)}.");
         if (plan.OnlyInRevit.Count > 0)
             notes.Add($"Barras que só existem no Revit, mantidas: {string.Join(", ", plan.OnlyInRevit)}.");
@@ -71,7 +72,7 @@ public static class ReacaoExchange
         }
 
         var (types, bars) = (new FamilyTypes(doc, incoming.Package), incoming.Plan.Create.Concat(incoming.Plan.Update).ToList());
-        if (types.ToLoad(bars) is { } file)
+        if (types.ToLoad(bars.Concat(incoming.Package.Slabs.Select(s => s.Pedestal).OfType<RevitBar>())) is { } file)
             FamilyMaker.Load(doc, file);
         foreach (var section in types.ToMake(bars))
             FamilyMaker.Load(doc, section);

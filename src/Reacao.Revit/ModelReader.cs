@@ -13,13 +13,24 @@ internal static class ModelReader
 {
     private static readonly BuiltInCategory[] Categories = [BuiltInCategory.OST_StructuralColumns, BuiltInCategory.OST_StructuralFraming];
 
-    /// <summary>Barras do projeto, da mais antiga para a mais nova.</summary>
+    /// <summary>Barras do projeto, da mais antiga para a mais nova, sem os pilaretes, que são da fundação.</summary>
     public static List<FamilyInstance> Bars(Document doc)
     {
         using var collector = new FilteredElementCollector(doc);
-        return collector.WherePasses(new ElementMulticategoryFilter(Categories)).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>()
+        return collector.WherePasses(new ElementMulticategoryFilter(Categories)).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>().Where(b => !IsPedestal(b))
             .OrderBy(b => b.Id.Value).ToList();
     }
+
+    /// <summary>Pilarete que o Reação criou entre a sapata e a placa de base: leva o número da fundação com sinal negativo.</summary>
+    public static bool IsPedestal(Element element) => element is FamilyInstance { StructuralType: StructuralType.Column } && BarNumbers.Of(element) < 0;
+
+    public static List<FamilyInstance> Pedestals(Document doc)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        return collector.OfCategory(BuiltInCategory.OST_StructuralColumns).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>().Where(IsPedestal).OrderBy(b => b.Id.Value).ToList();
+    }
+
+    public static FamilyInstance? Pedestal(Document doc, int foundation) => Pedestals(doc).Find(p => BarNumbers.Of(p) == -foundation);
 
     /// <summary>Lajes de fundação e pisos que vieram do Reação, do mais antigo para o mais novo.</summary>
     public static List<Floor> Slabs(Document doc)
@@ -337,7 +348,7 @@ internal static class ModelReader
             return conditions;
 
         using var collector = new FilteredElementCollector(doc);
-        var boxes = collector.OfCategory(BuiltInCategory.OST_StructuralFoundation).WhereElementIsNotElementType()
+        var boxes = collector.OfCategory(BuiltInCategory.OST_StructuralFoundation).WhereElementIsNotElementType().Concat(Pedestals(doc))
             .Select(f => f.get_BoundingBox(null)).Where(b => b is not null).ToList();
         var gap = ToFeet(0.10);
         var feet = Bars(doc).Where(b => b.StructuralType == StructuralType.Column).Select(EndsOf).OfType<(XYZ Start, XYZ End)>()

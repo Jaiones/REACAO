@@ -281,7 +281,9 @@ public static partial class SteelSheet
             throw new InvalidOperationException("a estrutura não tem peças para esta planta");
         var corners = shown.SelectMany(Corners).ToList();
         // Na locação, o plano passa logo acima das placas de base.
-        var (low, high) = roof ? (corners.Min(p => p.Z), corners.Max(p => p.Z)) : (corners.Min(p => p.Z) - ModelReader.ToFeet(0.2), corners.Min(p => p.Z) + ModelReader.ToFeet(0.5));
+        var footings = roof ? [] : ModelReader.Slabs(doc).Where(ModelReader.IsFoundation).Concat<Element>(Pyramids(doc)).Select(Corners).Where(c => c.Count > 0).ToList();
+        // Com pilarete, a sapata fica abaixo do pilar, e a vista tem de chegar a ela.
+        var (low, high) = roof ? (corners.Min(p => p.Z), corners.Max(p => p.Z)) : (footings.Select(f => f.Max(p => p.Z)).Append(corners.Min(p => p.Z)).Min() - ModelReader.ToFeet(0.2), corners.Min(p => p.Z) + ModelReader.ToFeet(0.5));
         var level = ModelReader.Levels(doc).MinBy(l => Math.Abs(l.ProjectElevation - (roof ? high : low))) ?? throw new InvalidOperationException("o projeto não tem nível");
         var title = roof ? "Planta de cobertura" : "Locação dos pilares e bases";
         var view = SlabSheet.Plan(doc, level, low, high, Prefix + title, title);
@@ -290,10 +292,10 @@ public static partial class SteelSheet
         if (!roof)
         {
             // As cotas passam por fora das sapatas.
-            corners.AddRange(ModelReader.Slabs(doc).Where(ModelReader.IsFoundation).Concat<Element>(Pyramids(doc)).SelectMany(Corners));
+            corners.AddRange(footings.SelectMany(f => f));
         }
 
-        Frame(doc, view, steel, shown, corners, 30, warnings);
+        Frame(doc, view, steel, roof ? shown : [.. shown, .. ModelReader.Pedestals(doc)], corners, 30, warnings);
         if (!roof)
         {
             view.SetCategoryHidden(new ElementId(BuiltInCategory.OST_StructuralFoundation), false);

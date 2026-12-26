@@ -241,6 +241,15 @@ public sealed record RevitSlab(int Number, bool Foundation, IReadOnlyList<RevitP
     /// <summary>Topo plano da sapata piramidal, na face de cima: dele, os panos descem até a borda.</summary>
     public IReadOnlyList<RevitPoint> Plateau { get; init; } = [];
 
+    /// <summary>
+    /// Pilarete de concreto entre a sapata e a placa de base do pilar de aço, como um pilar vertical com o topo no nó. O número é o da fundação com sinal
+    /// negativo: ele não é barra do Reação, e a leitura do Revit o pula.
+    /// </summary>
+    public RevitBar? Pedestal { get; init; }
+
+    /// <summary>Armadura que fica toda acima da face de cima, dentro do pilarete: os estribos dele.</summary>
+    public bool InPedestal(RevitRebar rebar) => Pedestal is not null && rebar.Points.All(p => p.Z > Outline[0].Z);
+
     /// <summary>Camada de baixo da laje aliviada (nervuras, vigotas, painel ou chapa), dentro de <see cref="Thickness"/>; zero = maciça. A de cima, de concreto, é o resto.</summary>
     public double LowerThickness { get; init; }
 
@@ -253,7 +262,8 @@ public sealed record RevitSlab(int Number, bool Foundation, IReadOnlyList<RevitP
     internal bool IsValid => ConcreteShare is >= 0 and <= 1 && LowerThickness >= 0 && LowerThickness < Thickness && (LowerThickness == 0 || LowerMaterial is { Length: > 0 }) && Number >= 1 && Outline is { Count: >= 3 } && Outline.All(p => p is not null) && Thickness > 0 && Material is not null
         && Rebars is not null && Rebars.All(r => r is { IsValid: true }) && Piles is not null && Piles.All(p => p is not null) && (Piles.Count == 0 || PileDiameter > 0)
         && EdgeThickness >= 0 && EdgeThickness < Thickness && Plateau is not null && Plateau.All(p => p is not null) && Plateau.Count == (EdgeThickness > 0 ? 4 : 0)
-        && Openings is not null && Openings.All(o => o is { Count: >= 3 } && o.All(p => p is not null));
+        && Openings is not null && Openings.All(o => o is { Count: >= 3 } && o.All(p => p is not null))
+        && (Pedestal is null || (Foundation && Pedestal is { Kind: RevitBarKind.Column, Start: not null, End: not null, Up: not null, Section: not null, Material: not null } && Pedestal.Id == -Number));
 }
 
 /// <summary>Ligação padrão do Revit (Structural Connection). Medidas em m, com as chaves neutras de RevitConnections ("plate.thickness").</summary>
