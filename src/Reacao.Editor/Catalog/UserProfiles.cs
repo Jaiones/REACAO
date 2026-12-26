@@ -317,6 +317,11 @@ public sealed class UserProfileRegistry
     private ProfileCatalog? _catalog;
     private ProfileLibrary? _library;
 
+    // O cache é lido de outras threads (verificação, desenho em perfil real, ligações) enquanto a tela de perfis troca a
+    // lista: sem a trava, uma leitura podia guardar um segundo catálogo depois do que foi para ProfileCatalogs.User, e o
+    // perfil achado aqui deixava de ser a mesma instância do catálogo da busca (ToCoreSection saía sem Profile).
+    private readonly Lock _gate = new();
+
     private readonly UserProfileRegistry? _computer;
     private IReadOnlyList<UserProfile> _profiles = [];
     private int _computerVersion;
@@ -340,14 +345,17 @@ public sealed class UserProfileRegistry
     {
         get
         {
-            if (_computer is { } c && c.Version != _computerVersion)
+            lock (_gate)
             {
-                _computerVersion = c.Version;
-                _catalog = null;
-                _library = null;
-            }
+                if (_computer is { } c && c.Version != _computerVersion)
+                {
+                    _computerVersion = c.Version;
+                    _catalog = null;
+                    _library = null;
+                }
 
-            return _computer?.Profiles ?? _profiles;
+                return _computer?.Profiles ?? _profiles;
+            }
         }
         private set => _profiles = value;
     }
@@ -369,8 +377,11 @@ public sealed class UserProfileRegistry
     {
         get
         {
-            var all = All; // lê o cadastro do computador antes, que pode limpar o guardado
-            return all.Count == 0 ? null : _catalog ??= UserProfiles.ToCatalog(all);
+            lock (_gate)
+            {
+                var all = All; // lê o cadastro do computador antes, que pode limpar o guardado
+                return all.Count == 0 ? null : _catalog ??= UserProfiles.ToCatalog(all);
+            }
         }
     }
 
@@ -379,8 +390,11 @@ public sealed class UserProfileRegistry
     {
         get
         {
-            var catalog = Catalog;
-            return _library ??= catalog is { } c ? new ProfileLibrary(ProfileCatalogs.All.Append(c)) : ProfileLibrary.Embedded;
+            lock (_gate)
+            {
+                var catalog = Catalog;
+                return _library ??= catalog is { } c ? new ProfileLibrary(ProfileCatalogs.All.Append(c)) : ProfileLibrary.Embedded;
+            }
         }
     }
 
@@ -388,27 +402,36 @@ public sealed class UserProfileRegistry
     {
         if (_computer is not null)
             throw new InvalidOperationException("O cadastro do computador muda no registro do programa, não no da sessão.");
-        Profiles = profiles;
+        lock (_gate)
+            Profiles = profiles;
         Refresh();
     }
 
     /// <summary>Perfis do arquivo aberto (lista vazia ao abrir um arquivo sem eles ou num projeto novo).</summary>
     public void SetFromFile(IReadOnlyList<UserProfile> profiles)
     {
-        if (profiles.Count == 0 && FromFile.Count == 0)
-            return;
-        FromFile = profiles;
+        lock (_gate)
+        {
+            if (profiles.Count == 0 && FromFile.Count == 0)
+                return;
+            FromFile = profiles;
+        }
+
         Refresh();
     }
 
     private void Refresh()
     {
-        _catalog = null;
-        _library = null;
-        // A verificação, a troca de perfil e as ligações acham o perfil gravado na seção pelos catálogos de Reacao.Catalogs.
-        if (ReferenceEquals(this, Shared))
-            ProfileCatalogs.User = Catalog;
-        Version++;
+        lock (_gate)
+        {
+            _catalog = null;
+            _library = null;
+            // A verificação, a troca de perfil e as ligações acham o perfil gravado na seção pelos catálogos de Reacao.Catalogs.
+            if (ReferenceEquals(this, Shared))
+                ProfileCatalogs.User = Catalog;
+            Version++;
+        }
+
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
