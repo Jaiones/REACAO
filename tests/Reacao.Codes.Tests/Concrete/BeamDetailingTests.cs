@@ -162,6 +162,17 @@ public class ConcreteBeamDetailTests
     }
 
     [Fact]
+    public void Stirrups_denser_than_the_shear_needs_keep_their_count_inside_the_beam()
+    {
+        // Detalhe com estribos mais juntos do que o cortante pede em toda a viga (no prédio de Paiva, pelo d menor das
+        // vigas cruzadas): nenhuma faixa pede o passo da ponta, e a viga fica com o passo e a contagem do detalhamento.
+        // Antes saía uma faixa só com o passo do meio e a contagem da ponta: 15 c/21 em 2,78 m, o último 16 cm além do nó.
+        var (model, forces) = Beam();
+        var detail = ConcreteMemberDesigner.DetailBeam(model, 1, forces, stirrups: new AdoptedStirrups(0.005, 0.07))!;
+        Assert.Equal([(0.0, 6.0, 0.07)], ConcreteMemberDesigner.StirrupBands(detail, 6, new ConcreteDesignParameters(30)));
+    }
+
+    [Fact]
     public void ModelQuantitiesIncludeSlabsAndFoundations()
     {
         var (model, forces) = Beam();

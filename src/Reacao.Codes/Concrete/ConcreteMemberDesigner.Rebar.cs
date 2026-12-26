@@ -652,6 +652,10 @@ public sealed partial class ConcreteMemberDesigner
         var denser = detail.Envelope.Where(p => SpacingFor(p.V) < mid - 1e-9).ToList();
         var left = Math.Min(denser.Where(p => p.X < length / 2).Select(p => p.X + d).DefaultIfEmpty(0).Max(), length / 2);
         var right = Math.Max(denser.Where(p => p.X > length / 2).Select(p => p.X - d).DefaultIfEmpty(length).Min(), length / 2);
+        // Nenhum ponto pede o passo da ponta (o d daqui não desconta as vigas cruzadas): fica o do detalhamento, com a
+        // contagem dele; o passo do meio com a contagem da ponta punha o último estribo além do nó.
+        if (left <= 1e-9 && right >= length - 1e-9)
+            return whole;
         var bands = new List<(double, double, double)>();
         if (left > 1e-9) bands.Add((0, left, end));
         if (right - left > 1e-9) bands.Add((left, right, mid));
