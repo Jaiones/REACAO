@@ -68,6 +68,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 54. #1460: Lajes maciças vizinhas: refaça as barras e as folhas de laje (o negativo da borda comum saía com a armadura da laje de menor número, menor que a da sacada ao lado).
 55. #1466: Ligações de topo de pilar (tê, assento, console, chapas ou tês de momento, dupla cantoneira), joelho e cumeeira com mísula, console enrijecido e cartela: verifique de novo (parafusos acima do pilar, solda da ponta da mísula e da cartela contada onde não encostava).
 56. #1468: Cartelas de contraventamento e de mão-francesa: gere-as de novo (no banzo U a chapa podia encostar só na ponta da aba, com o filete fora de 60° a 120°; com cantoneira ou U, em parte dos planos, a chapa ficava do lado da outra aba, longe dos parafusos; na barra girada, a borda ficava afastada da mesa).
+57. #1473: Vigas e pilares de concreto: refaça as barras e as folhas de armação (na troca de passo dos estribos da viga e entre lances do pilar sobrava um vão maior que o passo, e a espera do pilar podia ficar para fora do estribo do lance de cima).
+58. #1474: Nós soldados de treliça de U: verifique de novo (a barra de alma que chegava ao banzo pelo lado da alma, sem aba onde soldar, era verificada como encaixada; gire esse banzo 180° e gere as ligações de novo).
 
 ### Aço e estabilidade (v0.4)
 
@@ -202,6 +204,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 ### Concreto (NBR 6118:2023)
 
 - Quantitativo e memorial: o aço das lajes nervuradas calculadas entra no total (as mesmas barras do Revit); antes ficava em "Fora da armadura"
+- Espaçamento das barras nas vigas: na mudança de largura cada viga para no pilar com gancho; o traspasse por contato encosta no vizinho do próprio lado e só vai para o lado com a folga até a posição seguinte; o memorial conta cada encontro uma vez e separa nó ou emenda de vão (Paiva: 1.087 → 684 avisos, nenhum no vão)
 - Lajes nervuradas, treliçadas e de vigota: flecha e fissuras da nervura como viga T (Branson, fluência, ℓ/250 e wk), na tela e no memorial; a pendência NERVURADA_SEM_ELS fica só quando faltam as combinações de serviço
 - Vigas (flexão, T e L, cortante, torção, flecha, fissuração), pilares (até o método geral e pilares-parede), lajes (punção, Wood-Armer, mínimas), ancoragem e emendas; tela em abas e módulo com detalhamento de viga e armaduras editadas (formato 26).
 - Lajes protendidas (ELU e ELS), muro de arrimo, consolo, dente Gerber e furo em viga; elevação da viga no padrão de detalhamento (camadas, faixas de estribo, estribo desdobrado); padronização das armaduras por grupo; quantitativo e taxas de aço por tipo de peça.

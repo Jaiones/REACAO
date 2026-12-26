@@ -153,7 +153,7 @@ public static partial class ProjectMemorial
             chapters.Add(piles);
         if (FoundationSteel(document, ultimate ? forces : null) is { } steel)
             chapters.Add(steel);
-        if (ultimate && BarSpacing(spacing) is { } spacingChapter)
+        if (ultimate && BarSpacing(document, spacing) is { } spacingChapter)
             chapters.Add(spacingChapter);
         if (ultimate && Stability(document, set, forces) is { } stability)
             chapters.Add(stability);
@@ -337,17 +337,25 @@ public static partial class ProjectMemorial
 
     /// <summary>
     /// Trechos do detalhamento automático das vigas com barras paralelas a menos do espaçamento livre de 18.3.2.2 (que vale
-    /// também nas emendas), com o local; sem trechos, o capítulo não sai.
+    /// também nas emendas), com o local; sem trechos, o capítulo não sai. Cada encontro entre duas vigas sai uma vez (o
+    /// aviso vem das duas), separado em nó ou emenda (até 0,5 m da ponta da viga: resolver no detalhamento ou na obra) e
+    /// aperto no vão.
     /// </summary>
-    private static MemorialChapter? BarSpacing(IReadOnlyList<SpacingIssue> issues)
+    internal static MemorialChapter? BarSpacing(StructuralModel model, IReadOnlyList<SpacingIssue> issues)
     {
-        if (issues.Count == 0)
+        var once = issues.Where(i => i.Member <= i.OtherMember || model.Members.All(o => o.Id != i.OtherMember)
+            || !issues.Any(o => o.Member == i.OtherMember && o.OtherMember == i.Member && o.Mark == i.OtherMark && o.OtherMark == i.Mark)).ToList();
+        if (once.Count == 0)
             return null;
+        bool AtJoint(SpacingIssue i) => model.Members.FirstOrDefault(o => o.Id == i.Member) is not { } m || i.X < 0.5 || i.X + i.Length > m.Length - 0.5;
+        var (joints, spans) = (once.Where(AtJoint).ToList(), once.Where(i => !AtJoint(i)).ToList());
+        MemorialTable Table(string title, IEnumerable<SpacingIssue> rows) => new(title, ["Viga", "Barra", "Com", "x (m)", "Trecho (m)", "Livre (mm)", "Mínimo (mm)"],
+            rows.Select(i => (IReadOnlyList<string>)[i.Member.ToString(PtBr), i.Mark, i.OtherMember == i.Member ? i.OtherMark : $"{i.OtherMark} ({i.OtherMember})",
+                N(i.X), N(i.Length), N(i.Clear * 1000, "0.#"), N(i.Required * 1000, "0.#")]).ToList());
         return new MemorialChapter("Espaçamento livre das barras",
-            [$"Pendência: {issues.Count} trechos do detalhamento automático das vigas ficam com barras paralelas a menos do espaçamento livre mínimo entre faces (NBR 6118:2023, 18.3.2.2, que vale também nas emendas por traspasse). Confira a montagem desses trechos ou ajuste as barras na tela do concreto."],
-            [new MemorialTable("Trechos abaixo do espaçamento livre", ["Viga", "Barra", "Com", "x (m)", "Trecho (m)", "Livre (mm)", "Mínimo (mm)"],
-                issues.Select(i => (IReadOnlyList<string>)[i.Member.ToString(PtBr), i.Mark, i.OtherMember == i.Member ? i.OtherMark : $"{i.OtherMark} ({i.OtherMember})",
-                    N(i.X), N(i.Length), N(i.Clear * 1000, "0.#"), N(i.Required * 1000, "0.#")]).ToList())])
+            [$"Pendência: {once.Count} encontros do detalhamento automático das vigas ficam com barras paralelas a menos do espaçamento livre mínimo entre faces (NBR 6118:2023, 18.3.2.2, que vale também nas emendas por traspasse): {joints.Count} em nó ou emenda, a resolver no detalhamento ou na obra (desencontrar a emenda, encostar as barras do traspasse ou passar a barra por dentro da gaiola do pilar), e {spans.Count} no vão, a corrigir nas barras da viga na tela do concreto."],
+            [.. new[] { ("Em nó ou emenda (resolver no detalhamento ou na obra)", joints), ("No vão (corrigir as barras)", spans) }
+                .Where(t => t.Item2.Count > 0).Select(t => Table(t.Item1, t.Item2))])
         {
             Norms = [new NormReference("ABNT NBR 6118", "2023", "18.3.2.2")],
         };
