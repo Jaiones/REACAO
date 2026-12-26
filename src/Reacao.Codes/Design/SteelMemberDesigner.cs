@@ -627,12 +627,22 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             else
                 notes.Add(new(CriteriaIssueKind.Note, "COMPOSTA_SOLDA_SEM_DADOS", "Solda intermitente sem o comprimento do trecho ou a perna do filete: o trecho mínimo não foi conferido.", Nbr8800.Ref("6.2.6.2.4")));
         }
-        // Na flexão em torno do eixo de simetria (M_z, V_y), a dupla cantoneira e os dois U em I trabalham como uma peça só
-        // se as presilhas ou os trechos de solda passarem o fluxo de cisalhamento entre os perfis. A resistência dessas
-        // ligações a esse fluxo não é verificada: a barra fica com pendência, não "atende".
-        if (cap.BuiltUp is not null && m.Section.Profile?.Arrangement is nameof(CompositeArrangement.DoubleTee) or nameof(CompositeArrangement.DoubleI)
-            && all.Any(t => Math.Abs(t.F.Vy) > 1e-6 || Math.Abs(t.F.Mz) > 1e-6))
-            notes.Add(new(CriteriaIssueKind.Note, "COMPOSTA_FLUXO_CISALHAMENTO", "Barra composta com M_z ou V_y: a flexão em torno do eixo de simetria conta com os perfis juntos, mas a resistência das presilhas ou dos trechos de solda ao fluxo de cisalhamento entre eles (V·Q/I) não foi verificada. Confira as ligações à parte.", Nbr8800.Ref(m.Section.Profile.Connection == nameof(CompositeConnection.IntermittentWeld) ? "6.2.5" : "5.3.6")));
+        // Na flexão em torno do eixo de simetria (V_y), a dupla cantoneira e os dois U em I trabalham como uma peça só se
+        // as ligações passarem o fluxo de cisalhamento q = V_y·Q/I entre os perfis; cada ligação leva q·ℓ. Com solda
+        // intermitente, o trecho é verificado (Tabela 9 e 6.5); com presilhas, a força vai na pendência para o
+        // engenheiro conferir a presilha e a ligação dela.
+        if (cap.BuiltUp is not null && m.Section.Profile is { Arrangement: nameof(CompositeArrangement.DoubleTee) or nameof(CompositeArrangement.DoubleI) } flow
+            && all.MaxBy(t => Math.Abs(t.F.Vy)) is { } vMax && Math.Abs(vMax.F.Vy) > 1e-6
+            && ConnectionFlow(profile, m.Section, flow, Math.Abs(vMax.F.Vy)) is { } cf)
+        {
+            if (flow.Connection == nameof(CompositeConnection.IntermittentWeld) && IntermittentWeldShear(cf, flow, profile, steel) is { } ws)
+                Add("nbr8800.composta.fluxo", "Barra composta: trecho de solda ao fluxo de cisalhamento", Nbr8800.Ref("6.2.5.1", "Tabela 9"), vMax, ws);
+            else
+                notes.Add(new(CriteriaIssueKind.Note, "COMPOSTA_FLUXO_CISALHAMENTO", flow.Connection == nameof(CompositeConnection.IntermittentWeld)
+                    ? $"Solda intermitente sem o comprimento do trecho ou a perna do filete: cada trecho precisa levar F = V_y·Q/I·ℓ = {cf.Force.ToString("0.##", CultureInfo.InvariantCulture)} kN (V_y = {vMax.F.Vy.ToString("0.##", CultureInfo.InvariantCulture)} kN na combinação {vMax.Combination}). Informe os dados da solda na seção."
+                    : $"Cada presilha precisa levar F = V_y·Q/I·ℓ = {cf.Force.ToString("0.##", CultureInfo.InvariantCulture)} kN entre os perfis (V_y = {vMax.F.Vy.ToString("0.##", CultureInfo.InvariantCulture)} kN na combinação {vMax.Combination}, q = {cf.Flow.ToString("0.##", CultureInfo.InvariantCulture)} kN/m, ℓ = {cf.Spacing.ToString("0.###", CultureInfo.InvariantCulture)} m). Confira a presilha e a ligação dela (solda pela Tabela 9, parafusos por 6.3) para essa força: a verificação não as dimensiona.",
+                    Nbr8800.Ref("6.2.5")));
+        }
         // Com presilhas ou solda intermitente, 5.3.6.2 só vale com as ligações das pontas soldadas ou com parafusos
         // protendidos; as intermediárias não têm força a resistir na norma (o efeito delas está em 5.3.6.3).
         if (cap.BuiltUp is not null && compression.F.N < 0)
@@ -845,6 +855,62 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         public Func<CodeSteel, SectionForces, CalcStep>? Openings { get; init; }
 
         public string? OpeningsNote { get; init; }
+    }
+
+    /// <summary>Fluxo de cisalhamento entre os perfis da composta: q = V·Q/I e a força em cada ligação, q·ℓ.</summary>
+    private sealed record CompositeFlow(double Flow, double Force, double Spacing, double Q, double Inertia, double Shear);
+
+    /// <summary>
+    /// q = V_y·Q/I, com I da composta em torno do eixo de simetria e Q = A·d de um perfil, d pelo teorema dos eixos
+    /// paralelos: I = 2·(I_0 + A·d²). Nulo sem espaçamento ou com a inércia gravada menor que a das peças.
+    /// </summary>
+    private static CompositeFlow? ConnectionFlow(CatalogProfile profile, Section section, CatalogReference r, double shear)
+    {
+        var p = profile.Properties;
+        var own = r.Arrangement == nameof(CompositeArrangement.DoubleTee) && r.Data?.GetValueOrDefault(nameof(CompositeData.SwapLegs)) is > 0 ? p.Ix : p.Iy;
+        var spacing = (r.Data?.GetValueOrDefault(r.Connection == nameof(CompositeConnection.BattenPlates) ? nameof(CompositeData.BattenSpacing) : nameof(CompositeData.WeldSpacing)) ?? 0) * 1e-3;
+        var d2 = (section.InertiaZ / 2 - own) / p.Area;
+        if (spacing <= 0 || d2 <= 0)
+            return null;
+        var q = p.Area * Math.Sqrt(d2);
+        var flow = shear * q / section.InertiaZ;
+        return new(flow, flow * spacing, spacing, q, section.InertiaZ, shear);
+    }
+
+    /// <summary>
+    /// Trecho de solda intermitente ao fluxo de cisalhamento: F_Sd = q·ℓ contra o filete (6.2.5.1, Tabela 9) com eletrodo
+    /// E70XX (f_w = 485 MPa, compatível com os aços estruturais usuais pela Tabela 8) e contra o metal-base do perfil ao
+    /// longo do trecho (6.5.5), com um filete por perfil em cada trecho, a favor da segurança.
+    /// </summary>
+    private static CalcStep? IntermittentWeldShear(CompositeFlow f, CatalogReference r, CatalogProfile profile, CodeSteel steel)
+    {
+        double lw = (r.Data?.GetValueOrDefault(nameof(CompositeData.WeldLength)) ?? 0) * 1e-3, w = (r.Data?.GetValueOrDefault(nameof(CompositeData.WeldLeg)) ?? 0) * 1e-3;
+        double? t = profile.Section switch { AngleSection a => a.T, TaperedChannelSection u => u.Tw, _ => null };
+        if (lw <= 0 || w <= 0 || t is not { } tp)
+            return null;
+        var weld = Nbr8800Connections.FilletWeld(w, Nbr8800Connections.FilletEffectiveLength(lw, w), 485e3, force: f.Force);
+        var basePlate = Nbr8800Connections.ElementShear(tp * lw, tp * lw, steel, f.Force);
+        var rd = Math.Min(weld.Resistance, basePlate.Resistance);
+        var step = new CalcStep
+        {
+            Id = "nbr8800.composta.fluxo",
+            Title = "Barra composta: trecho de solda ao fluxo de cisalhamento",
+            Formula = "q = V_y·Q/I; F_Sd = q·ℓ ≤ min(F_w,Rd; 0,6·f_y·t·ℓ_w/γ_a1)",
+            Symbols =
+            [
+                new("V_y", f.Shear, "kN", "maior cortante no eixo de simetria"), new("Q", f.Q, "m³", "momento estático de um perfil"),
+                new("I", f.Inertia, "m⁴", "inércia da composta no eixo de simetria"), new("q", f.Flow, "kN/m", "fluxo de cisalhamento"),
+                new("ℓ", f.Spacing, "m", "espaçamento dos trechos"), new("F_Sd", f.Force, "kN", "força num trecho"),
+            ],
+            Value = f.Force,
+            Unit = "kN",
+            Norm = Nbr8800.Ref("6.2.5.1", "Tabela 9"),
+            Verdict = new TrailVerdict(f.Force <= rd * (1 + 1e-9), f.Force / rd),
+            Comment = "Eletrodo E70XX (f_w = 485 MPa) e um filete por perfil em cada trecho, a favor da segurança.",
+        };
+        step.Add(weld.Trail);
+        step.Add(basePlate.Trail);
+        return step;
     }
 
     /// <summary>Trecho de solda intermitente de filete: comprimento efetivo de pelo menos 4·w e 40 mm (6.2.6.2.4).</summary>
