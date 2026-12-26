@@ -7,7 +7,8 @@ namespace Reacao.Solver.Tests;
 /// <summary>
 /// Propriedades que não dependem de solução conhecida, em pórticos espaciais sorteados (sementes fixas): as reações
 /// equilibram as cargas somadas à parte, girar, espelhar ou mudar a origem não muda o resultado, dobrar as ações dobra a
-/// resposta, o sentido da barra e a divisão dela não importam, e salvar e abrir dá o mesmo modelo.
+/// resposta, os carregamentos se somam (superposição), o sentido da barra e a divisão dela não importam, um diafragma
+/// rígido no nível mais alto equilibra e não depende do giro em planta, e salvar e abrir dá o mesmo modelo.
 /// </summary>
 /// <remarks>
 /// A variável de ambiente REACAO_SEMENTES aumenta o número de modelos (o CI usa o padrão).
@@ -89,6 +90,85 @@ public sealed class RandomFramePropertyTests
 
         var (a, b) = (Run(small), Run(moved));
         return a is null || b is null ? (a is null) == (b is null) ? null : "só uma das duas perdeu a estabilidade" : Compare(a, b, (v, _) => Turn(turn, v), "P-Delta", 1e-5);
+    });
+
+    [Fact]
+    public void Superposicao_dos_carregamentos_na_analise_linear() => Each((s, r) =>
+    {
+        if (s.Bars.Any(b => b.Limit != AxialLimit.None))
+        {
+            return null; // tirante e escora só de um sentido: a resposta não é linear
+        }
+
+        // A: forças nos nós, peso próprio e recalques; B: só as cargas nas barras.
+        var a = Solve(s with { Loads = [] });
+        var b = Solve(s with { Nodal = [], SelfWeight = false, Supports = s.Supports.Select(x => x with { Settlement = new double[6] }).ToList() });
+        double Scale(IEnumerable<double[]> v) => 1e-9 + v.Max(Norm);
+        var du = Scale(r.Displacements.Select(d => new[] { d.Ux, d.Uy, d.Uz }));
+        var dr = Scale(r.Displacements.Select(d => new[] { d.Rx, d.Ry, d.Rz }));
+        foreach (var d in r.Displacements)
+        {
+            var (x, y) = (a.Displacement(d.NodeId), b.Displacement(d.NodeId));
+            var gu = Norm([d.Ux - x.Ux - y.Ux, d.Uy - x.Uy - y.Uy, d.Uz - x.Uz - y.Uz]) / du;
+            var gr = Norm([d.Rx - x.Rx - y.Rx, d.Ry - x.Ry - y.Ry, d.Rz - x.Rz - y.Rz]) / dr;
+            if (Math.Max(gu, gr) > 1e-6)
+            {
+                return $"nó {d.NodeId}: A + B difere do total em {Math.Max(gu, gr):G3}";
+            }
+        }
+
+        var f = 1e-3 + r.Reactions.Max(q => Norm([q.Fx, q.Fy, q.Fz]));
+        foreach (var q in r.Reactions)
+        {
+            var (x, y) = (a.Reaction(q.NodeId), b.Reaction(q.NodeId));
+            var gap = Norm([q.Fx - x.Fx - y.Fx, q.Fy - x.Fy - y.Fy, q.Fz - x.Fz - y.Fz]) / f;
+            if (gap > 1e-6)
+            {
+                return $"reação do nó {q.NodeId}: A + B difere do total em {gap:G3}";
+            }
+        }
+
+        return null;
+    });
+
+    [Fact]
+    public void Diafragma_rigido_equilibra_e_nao_depende_do_giro_em_planta() => Each((s, _) =>
+    {
+        // Diafragma rígido horizontal nos nós do nível mais alto; o giro em planta e a translação não mudam o resultado.
+        var top = s.Nodes.Max(p => p[2]);
+        var level = s.Nodes.Select((p, i) => (p, i)).Where(x => Math.Abs(x.p[2] - top) < 1e-9).Select(x => x.i).ToList();
+        if (level.Count < 2)
+        {
+            return null;
+        }
+
+        var d = s with { Diaphragm = level };
+        AnalysisResult r;
+        try
+        {
+            r = Solve(d);
+        }
+        catch (MechanismException)
+        {
+            return null; // o diafragma pode prender um nó só ligado por barra rotulada: fora desta propriedade
+        }
+
+        var (force, moment) = d.Applied();
+        var scale = 1.0 + r.Reactions.Sum(q => Math.Abs(q.Fx) + Math.Abs(q.Fy) + Math.Abs(q.Fz));
+        foreach (var q in r.Reactions)
+        {
+            var v = new[] { q.Fx, q.Fy, q.Fz };
+            force = Add(force, v);
+            moment = Add(moment, Add(new[] { q.Mx, q.My, q.Mz }, Cross(d.Nodes[q.NodeId - 1], v)));
+        }
+
+        if (Norm(force) > 1e-7 * scale || Norm(moment) > 1e-7 * scale * (1 + d.Nodes.Max(Norm)))
+        {
+            return $"diafragma: resíduo {Norm(force):G3} kN e {Norm(moment):G3} kN·m";
+        }
+
+        var turn = Rotation(new Random(s.Seed + 3), vertical: true);
+        return Same(d, r, d.Moved(turn, [7.3, -2.1, 0]), turn);
     });
 
     // ---------------------------------------------------------------------------------------------- comparação
@@ -269,6 +349,9 @@ public sealed class RandomFramePropertyTests
 
         public double Factor { get; init; } = 1;
 
+        /// <summary>Nós (pela posição na lista) de um diafragma rígido horizontal, ou nulo.</summary>
+        public List<int>? Diaphragm { get; init; }
+
         public static Spec Random(int seed)
         {
             var random = new Random(seed);
@@ -425,6 +508,11 @@ public sealed class RandomFramePropertyTests
             }
 
             model.AddLoadCase(c);
+            if (Diaphragm is { Count: >= 2 })
+            {
+                model.AddDiaphragm("D", Diaphragm.Select(i => nodes[i]).ToArray());
+            }
+
             return model;
         }
 

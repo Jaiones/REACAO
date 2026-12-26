@@ -10,6 +10,9 @@ public sealed record IfcProposedColumn(string Storey, double X, double Y, double
 public sealed record IfcProposedBeam(string Storey, double X1, double Y1, double X2, double Y2, double Z, double WallThickness)
 {
     public double Length => double.Hypot(X2 - X1, Y2 - Y1);
+
+    /// <summary>Folga livre (m) entre o topo da porta ou janela mais alta embaixo e o topo da parede; infinito sem abertura.</summary>
+    public double Clearance { get; init; } = double.PositiveInfinity;
 }
 
 /// <summary>Laje proposta num pano fechado por vigas (m): contorno em planta na cota das vigas, menor e maior vão.</summary>
@@ -25,11 +28,38 @@ public sealed record IfcProposedSlab(string Storey, IReadOnlyList<(double X, dou
 public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns, IReadOnlyList<IfcProposedBeam> Beams,
     IReadOnlyList<IfcProposedSlab> Slabs, IReadOnlyList<string> Warnings)
 {
+    /// <summary>Paredes deixadas fora da estrutura (vedação): não levam pilar nem viga e ficam como carga.</summary>
+    public IReadOnlyList<IfcPlanWall> Skipped { get; init; } = [];
+
+    /// <summary>Espessura (m) a partir da qual uma parede sem outra informação conta como estrutural; abaixo é vedação.</summary>
+    public const double MinStructuralThickness = 0.14;
+
+    /// <summary>
+    /// Regra padrão de parede estrutural: a marcada LoadBearing entra; a externa entra a partir de
+    /// <see cref="MinStructuralThickness"/> (a folha fina de fachada fica fora); a interna entra pela espessura, a menos que o
+    /// arquivo marque LoadBearing em alguma parede interna; aí só entram as marcadas e as que não dizem nada e têm espessura.
+    /// </summary>
+    public static Func<IfcPlanWall, bool> Structural(IfcPlan plan)
+    {
+        var declared = plan.Walls.Any(w => w.IsExternal != true && w.LoadBearing == true);
+        return w => w.LoadBearing == true
+            || (w.Thickness >= MinStructuralThickness - 1e-9 && (w.IsExternal == true || !declared || w.LoadBearing is null));
+    }
+
     /// <summary>Distância (m) abaixo da qual dois pontos de pilar viram um só.</summary>
     private const double Merge = 0.05;
 
+    /// <summary>Comprimento (m) abaixo do qual uma viga some e as duas pontas viram uma.</summary>
+    private const double MinBeam = 0.3;
+
+    /// <summary>Distância (m) abaixo da qual dois pilares do mesmo pavimento viram um só, mesmo sem viga entre eles.</summary>
+    private const double ColumnGap = 1.5;
+
     /// <summary>Altura (m) abaixo da qual as paredes do último pavimento são mureta, não andar.</summary>
     private const double Parapet = 1.5;
+
+    /// <summary>Comprimento (m) abaixo do qual um trecho de parede solto numa ponta não leva viga nem pilar.</summary>
+    private const double MinStub = 1.0;
 
     /// <summary>Menor vão (m) de um pano para virar laje; abaixo é fresta entre paredes.</summary>
     private const double MinSlabSpan = 0.6;
@@ -40,11 +70,42 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
     /// <param name="storeys">Pavimentos a lançar (nome); nulo = todos com paredes.</param>
     /// <param name="align">Distância (m) até a qual o pilar vai para a prumada do pilar de baixo.</param>
     /// <param name="maxSlabSpan">Menor vão de laje acima do qual a proposta avisa (m).</param>
+    /// <param name="minColumnSpacing">
+    /// Menor distância (m) entre dois pilares ligados por viga; abaixo, fica um só. Com ele positivo, o encontro em T também
+    /// perde o pilar quando o vão permite (viga apoiada em viga); zero desliga esse desbaste.
+    /// </param>
+    /// <param name="spanFor">
+    /// Maior vão de viga para a folga livre (m) entre o topo da porta ou janela mais alta embaixo e o topo da parede
+    /// (infinito sem abertura); nulo = só <paramref name="maxSpan"/>. Com ele, a viga cabe sobre as aberturas (embutida)
+    /// e o pilar a mais vai para o meio da parede, fora dos vãos.
+    /// </param>
+    /// <param name="structural">Quais paredes levam estrutura; nulo = <see cref="Structural"/>. As outras vão para <see cref="Skipped"/>.</param>
     public static IfcStructureLayout Propose(IfcPlan plan, double maxSpan = 5.0, double topHeight = 3.0, IReadOnlyCollection<string>? storeys = null,
-        double align = 0.3, double maxSlabSpan = 6.0)
+        double align = 0.3, double maxSlabSpan = 6.0, Func<double, double>? spanFor = null, double minColumnSpacing = 2.5,
+        Func<IfcPlanWall, bool>? structural = null)
     {
         if (!(maxSpan > 0) || !(topHeight > 0) || !(align >= 0) || !(maxSlabSpan > 0))
             throw new ArgumentOutOfRangeException(nameof(maxSpan), "Vão máximo, pé-direito, alinhamento e vão de laje precisam ser positivos.");
+        var keep = structural ?? Structural(plan);
+        var used = plan.Walls.Where(keep).ToHashSet(ReferenceEqualityComparer.Instance);
+        // Pano grande demais entre paredes estruturais: a parede de vedação mais comprida dentro dele volta a levar viga,
+        // uma por pano a cada rodada, até os panos caberem (ou não haver mais parede dentro).
+        for (var round = 0; ; round++)
+        {
+            var layout = Layout(plan, used, maxSpan, topHeight, storeys, align, maxSlabSpan, spanFor, minColumnSpacing);
+            var added = round >= 30 ? [] : layout.Slabs.Where(f => f.ShortSpan > maxSlabSpan)
+                .Select(f => plan.Walls.Where(w => !used.Contains(w) && w.Storey == f.Storey && Inside(((w.X1 + w.X2) / 2, (w.Y1 + w.Y2) / 2), f.Outline))
+                    .MaxBy(w => w.Length))
+                .OfType<IfcPlanWall>().Distinct().ToList();
+            if (added.Count == 0)
+                return layout;
+            used.UnionWith(added);
+        }
+    }
+
+    private static IfcStructureLayout Layout(IfcPlan plan, HashSet<object?> keep, double maxSpan, double topHeight, IReadOnlyCollection<string>? storeys,
+        double align, double maxSlabSpan, Func<double, double>? spanFor, double minColumnSpacing)
+    {
         var columns = new List<IfcProposedColumn>();
         var beams = new List<IfcProposedBeam>();
         var slabs = new List<IfcProposedSlab>();
@@ -53,7 +114,18 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
         List<(double X, double Y)> below = [];
         List<IfcProposedBeam> beamsBelow = [];
         var done = new List<(string Name, double Bottom, double Top, List<IfcProposedBeam> Beams)>();
-        foreach (var group in plan.Walls.GroupBy(w => w.Storey).OrderBy(g => levels.FindIndex(s => s.Name == g.Key)))
+        // Coordenadas das pontas a menos de 1 cm viram uma só (paredes que o arquiteto alinhou a olho): senão saem nós,
+        // vigas e faixas de malha de fração de milímetro, que travam o cálculo.
+        var used = plan.Walls.Where(keep.Contains).ToList();
+        var skipped = plan.Walls.Where(w => !keep.Contains(w)).ToList();
+        used.AddRange(Bridges(used, maxSpan));
+        if (skipped.Count > 0)
+            warnings.Add($"{skipped.Count} parede(s) de vedação fora da estrutura (sem pilar nem viga; ficam como carga): "
+                + string.Join(", ", skipped.GroupBy(w => w.TypeName ?? $"{F(w.Thickness * 100)} cm").OrderByDescending(g => g.Count()).Take(5).Select(g => $"{g.Key} ×{g.Count()}"))
+                + (skipped.Select(w => w.TypeName).Distinct().Count() > 5 ? "…" : "") + ".");
+        var (xs, ys) = (Cluster(used.SelectMany(w => new[] { w.X1, w.X2 })), Cluster(used.SelectMany(w => new[] { w.Y1, w.Y2 })));
+        var snapped = used.Select(w => w with { X1 = xs[w.X1], X2 = xs[w.X2], Y1 = ys[w.Y1], Y2 = ys[w.Y2] }).ToList();
+        foreach (var group in snapped.GroupBy(w => w.Storey).OrderBy(g => levels.FindIndex(s => s.Name == g.Key)))
         {
             if (storeys is not null && !storeys.Contains(group.Key))
                 continue;
@@ -61,16 +133,20 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
             var bottom = i < 0 ? 0 : levels[i].Elevation;
             var height = group.Max(w => w.Height);
             var last = !(i >= 0 && i + 1 < levels.Count && levels[i + 1].Elevation > bottom + 0.5);
-            // Último pavimento só com mureta (platibanda sobre a cobertura): não leva pilar.
-            if (last && height is > 0 and < Parapet)
+            // Último pavimento só com mureta (platibanda sobre a cobertura) ou primeiro só com paredes baixas (baldrame,
+            // fundação corrida): não leva pilar.
+            if (height is > 0 and < Parapet && (last || done.Count == 0))
             {
-                warnings.Add($"Paredes do {group.Key} com até {F(height)} m de altura (platibanda): sem pilares nem vigas.");
+                warnings.Add(last
+                    ? $"Paredes do {group.Key} com até {F(height)} m de altura (platibanda): sem pilares nem vigas."
+                    : $"Paredes do {group.Key} com até {F(height)} m de altura (baldrame ou fundação): sem pilares nem vigas; os pilares começam no pavimento de cima.");
                 continue;
             }
 
             var top = !last ? levels[i + 1].Elevation : bottom + (height > 0 ? height : topHeight);
 
-            var axes = group.Select(w => (A: (X: w.X1, Y: w.Y1), B: (X: w.X2, Y: w.Y2), w.Thickness)).ToList();
+            var walls = group.ToList();
+            var axes = walls.Select(w => (A: (X: w.X1, Y: w.Y1), B: (X: w.X2, Y: w.Y2), w.Thickness)).ToList();
             // Ponta que encosta noutra parede (encontro em T ou L) vai até o eixo dela, senão o pilar fica na face.
             for (var k = 0; k < axes.Count; k++)
                 axes[k] = (Snap(axes[k].A, axes[k].Thickness, axes, k), Snap(axes[k].B, axes[k].Thickness, axes, k), axes[k].Thickness);
@@ -100,12 +176,19 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                         Add(q);
 
             var storeyBeams = new List<IfcProposedBeam>();
-            foreach (var (a, b, t) in axes)
+            var splits = new List<(double X, double Y)>(); // pilares postos no meio do vão: não saem no desbaste
+            for (var w = 0; w < axes.Count; w++)
             {
+                var (a, b, t) = axes[w];
                 var len = double.Hypot(b.X - a.X, b.Y - a.Y);
                 if (len < Merge)
                     continue;
                 var (ux, uy) = ((b.X - a.X) / len, (b.Y - a.Y) / len);
+                // aberturas no eixo desta parede (a ponta pode ter ido ao eixo da outra parede)
+                var shift = (walls[w].X1 - a.X) * ux + (walls[w].Y1 - a.Y) * uy;
+                var holes = walls[w].Openings.Select(o => (From: o.From + shift, To: o.To + shift, Free: walls[w].Height - o.Top)).ToList();
+                double Clearance(double s0, double s1) =>
+                    holes.Where(o => o.To > s0 + Merge && o.From < s1 - Merge).Select(o => o.Free).DefaultIfEmpty(double.PositiveInfinity).Min();
                 var along = points.Select(p => (S: (p.X - a.X) * ux + (p.Y - a.Y) * uy, D: Math.Abs(-(p.X - a.X) * uy + (p.Y - a.Y) * ux)))
                     .Where(x => x.D < Merge && x.S > -Merge && x.S < len + Merge).Select(x => x.S).Order().ToList();
                 var stations = new List<double>();
@@ -113,19 +196,31 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                 {
                     if (j > 0)
                     {
-                        var parts = (int)Math.Ceiling((along[j] - along[j - 1]) / maxSpan - 1e-9);
+                        var limit = Math.Min(maxSpan, spanFor?.Invoke(Clearance(along[j - 1], along[j])) ?? maxSpan);
+                        var parts = (int)Math.Ceiling((along[j] - along[j - 1]) / limit - 1e-9);
                         for (var n = 1; n < parts; n++)
-                            stations.Add(along[j - 1] + (along[j] - along[j - 1]) * n / parts);
+                        {
+                            var st = OutOfOpenings(along[j - 1] + (along[j] - along[j - 1]) * n / parts, holes, along[j - 1], along[j]);
+                            stations.Add(st);
+                            splits.Add((a.X + ux * st, a.Y + uy * st));
+                        }
                     }
 
                     stations.Add(along[j]);
                 }
 
-                var at = stations.Select(s => (X: a.X + ux * s, Y: a.Y + uy * s)).ToList();
+                // a ponta da viga é o próprio ponto do pilar, não a projeção dele no eixo (a fração de milímetro entre os dois
+                // virava dois nós no modelo, com o pilar solto)
+                var at = stations.Select(s => (X: a.X + ux * s, Y: a.Y + uy * s))
+                    .Select(q => points.Where(p => double.Hypot(p.X - q.X, p.Y - q.Y) < Merge).OrderBy(p => double.Hypot(p.X - q.X, p.Y - q.Y))
+                        .Select(p => ((double X, double Y)?)p).FirstOrDefault() ?? q).ToList();
                 at.ForEach(Add);
                 for (var j = 1; j < at.Count; j++)
                     if (double.Hypot(at[j].X - at[j - 1].X, at[j].Y - at[j - 1].Y) >= Merge)
-                        storeyBeams.Add(new IfcProposedBeam(group.Key, at[j - 1].X, at[j - 1].Y, at[j].X, at[j].Y, top, t));
+                        storeyBeams.Add(new IfcProposedBeam(group.Key, at[j - 1].X, at[j - 1].Y, at[j].X, at[j].Y, top, t)
+                        {
+                            Clearance = Clearance(stations[j - 1], stations[j]),
+                        });
             }
 
             // O que sobra fora de prumada, perto de um pilar de baixo, vai para ele (a viga acompanha); o resto vira aviso.
@@ -137,8 +232,117 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                 .Where(x => double.Hypot(x.B.X - x.A.X, x.B.Y - x.A.Y) >= Merge)
                 .Select(x => x.Beam with { X1 = x.A.X, Y1 = x.A.Y, X2 = x.B.X, Y2 = x.B.Y }).ToList();
             storeyBeams = Unique(storeyBeams, points);
+            // Viga de poucos centímetros entre pontos de paredes diferentes (espessuras desencontradas): as duas pontas viram
+            // uma, a que tem pilar embaixo ou recebe mais vigas.
+            int Count((double X, double Y) p) => storeyBeams.Count(b => Near(b.X1, b.Y1, p.X, p.Y) || Near(b.X2, b.Y2, p.X, p.Y));
+            for (var tiny = storeyBeams.Where(b => b.Length < MinBeam).MinBy(b => b.Length); tiny is not null;
+                tiny = storeyBeams.Where(b => b.Length < MinBeam).MinBy(b => b.Length))
+            {
+                (double X, double Y) p = (tiny.X1, tiny.Y1), q = (tiny.X2, tiny.Y2);
+                bool Under((double X, double Y) x) => below.Any(c => Near(c.X, c.Y, x.X, x.Y));
+                var (to, from) = Under(q) && !Under(p) || (Under(q) == Under(p) && Count(q) > Count(p)) ? (q, p) : (p, q);
+                (double X, double Y) Move((double X, double Y) x) => Near(x.X, x.Y, from.X, from.Y) ? to : x;
+                storeyBeams = storeyBeams.Select(b => (A: Move((b.X1, b.Y1)), B: Move((b.X2, b.Y2)), b))
+                    .Where(x => double.Hypot(x.B.X - x.A.X, x.B.Y - x.A.Y) >= Merge)
+                    .Select(x => x.b with { X1 = x.A.X, Y1 = x.A.Y, X2 = x.B.X, Y2 = x.B.Y }).ToList();
+                points = points.Where(x => !Near(x.X, x.Y, from.X, from.Y)).ToList();
+                splits = splits.Select(Move).ToList();
+                storeyBeams = Unique(storeyBeams, points);
+            }
+
+            // Trecho de parede curto e solto numa ponta (retorno, boneca, ombreira): sem viga nem pilar, a parede fica como carga.
+            var stubs = storeyBeams.Where(b => b.Length < MinStub
+                && (storeyBeams.Count(o => Near(o.X1, o.Y1, b.X1, b.Y1) || Near(o.X2, o.Y2, b.X1, b.Y1)) == 1
+                    || storeyBeams.Count(o => Near(o.X1, o.Y1, b.X2, b.Y2) || Near(o.X2, o.Y2, b.X2, b.Y2)) == 1)).ToList();
+            storeyBeams = storeyBeams.Except(stubs).ToList();
+            points = points.Where(p => storeyBeams.Any(b => Near(b.X1, b.Y1, p.X, p.Y) || Near(b.X2, b.Y2, p.X, p.Y))).ToList();
+            // Pilares a menos de minColumnSpacing um do outro sobre a mesma viga: sai o que fica no meio de uma viga que segue
+            // reta (encontro em T ou cruzamento), que vira só nó dela (viga apoiada em viga), desde que o vão entre os pilares
+            // que ficam não passe de maxSpan. Pontas, cantos, pilar com pilar embaixo e pilar do meio do vão ficam.
+            var thinned = new List<(double X, double Y)>();
+            bool Thinned((double X, double Y) p) => thinned.Any(t => Near(t.X, t.Y, p.X, p.Y));
+            List<IfcProposedBeam> At((double X, double Y) p) => storeyBeams.Where(b => Near(b.X1, b.Y1, p.X, p.Y) || Near(b.X2, b.Y2, p.X, p.Y)).ToList();
+            (double X, double Y) Other(IfcProposedBeam b, (double X, double Y) p) => Near(b.X1, b.Y1, p.X, p.Y) ? (b.X2, b.Y2) : (b.X1, b.Y1);
+            (double X, double Y) Dir(IfcProposedBeam b, (double X, double Y) p)
+            {
+                var o = Other(b, p);
+                return ((o.X - p.X) / b.Length, (o.Y - p.Y) / b.Length);
+            }
+
+            // comprimento até o primeiro pilar que fica, seguindo reto pela viga que sai de p, e a menor folga sobre aberturas
+            (double Length, double Clearance) Run((double X, double Y) p, IfcProposedBeam first)
+            {
+                var (d, length, clear, beam, at) = (Dir(first, p), 0.0, double.PositiveInfinity, first, p);
+                for (var guard = 0; guard < 1000; guard++)
+                {
+                    length += beam.Length;
+                    clear = Math.Min(clear, beam.Clearance);
+                    at = Other(beam, at);
+                    if (!Thinned(at))
+                        return (length, clear);
+                    var here = at;
+                    var next = At(here).FirstOrDefault(n => n != beam && Dir(n, here) is var e && e.X * d.X + e.Y * d.Y > 0.999);
+                    if (next is null)
+                        return (double.PositiveInfinity, clear);
+                    beam = next;
+                }
+
+                return (double.PositiveInfinity, clear);
+            }
+
+            bool Droppable((double X, double Y) p)
+            {
+                if (below.Any(q => Near(q.X, q.Y, p.X, p.Y)) || splits.Any(q => Near(q.X, q.Y, p.X, p.Y)))
+                    return false;
+                var at = At(p);
+                return at.SelectMany(b1 => at.Where(b2 => b2 != b1).Select(b2 => (b1, b2)))
+                    .Any(x => Dir(x.b1, p) is var d1 && Dir(x.b2, p) is var d2 && d1.X * d2.X + d1.Y * d2.Y < -0.999
+                        && Run(p, x.b1) is var r1 && Run(p, x.b2) is var r2
+                        && r1.Length + r2.Length <= Math.Min(maxSpan, spanFor?.Invoke(Math.Min(r1.Clearance, r2.Clearance)) ?? maxSpan) + 1e-9);
+            }
+
+            // Candidatos: ponta de viga curta (pilares apertados) e todo encontro em T ou cruzamento (a viga que chega apoia na
+            // que passa reta), dos mais apertados aos mais folgados.
+            double Gap((double X, double Y) p) => At(p).Select(b => b.Length).DefaultIfEmpty(double.PositiveInfinity).Min();
+            foreach (var p in points.Where(p => minColumnSpacing > 0 && (Gap(p) < minColumnSpacing || At(p).Count >= 3)).OrderBy(Gap).ToList())
+                if (!Thinned(p) && Droppable(p))
+                    thinned.Add(p);
+
+            // Pavimento inteiro: pilares que sobram a menos de ColumnGap um do outro (núcleo de escada, paredes quase juntas)
+            // viram um só. Ficam primeiro o que tem pilar embaixo, o do meio do vão e o que recebe mais vigas; o que sai vira nó
+            // das vigas, que seguem apoiadas nos pilares em volta.
+            // sem o pilar, o ponto precisa seguir apoiado: viga que passa reta por ele, ou só balanços curtos
+            bool Carried((double X, double Y) p)
+            {
+                var at = At(p);
+                return at.All(b => b.Length <= MinStub)
+                    || at.Any(b1 => at.Any(b2 => b2 != b1 && Dir(b1, p) is var d1 && Dir(b2, p) is var d2 && d1.X * d2.X + d1.Y * d2.Y < -0.999));
+            }
+
+            var kept = new List<(double X, double Y)>(below); // pilar de baixo conta, para o de cima não descer ao lado dele
+            foreach (var p in points.Where(p => !Thinned(p))
+                .OrderByDescending(p => below.Any(q => Near(q.X, q.Y, p.X, p.Y)))
+                .ThenByDescending(p => splits.Any(q => Near(q.X, q.Y, p.X, p.Y)))
+                .ThenByDescending(p => At(p).Count).ThenBy(p => p.X).ThenBy(p => p.Y).ToList())
+            {
+                if (kept.Any(q => double.Hypot(q.X - p.X, q.Y - p.Y) < ColumnGap) && !below.Any(q => Near(q.X, q.Y, p.X, p.Y))
+                    && !splits.Any(q => Near(q.X, q.Y, p.X, p.Y)) && Carried(p))
+                    thinned.Add(p);
+                else
+                    kept.Add(p);
+            }
+
+            // Trecho de vigas que ficou sem nenhum pilar (parte solta): volta o pilar do ponto que recebe mais vigas.
+            foreach (var part in Parts(storeyBeams))
+                if (part.All(p => Thinned(p)) && !part.Any(p => below.Any(q => Near(q.X, q.Y, p.X, p.Y))))
+                {
+                    var back = part.MaxBy(p => At(p).Count);
+                    thinned.RemoveAll(t => Near(t.X, t.Y, back.X, back.Y));
+                }
+
+            var cols = points.Where(p => !Thinned(p)).ToList();
             if (below.Count > 0)
-                foreach (var p in points.Where(p => !below.Any(q => double.Hypot(q.X - p.X, q.Y - p.Y) < Merge)))
+                foreach (var p in cols.Where(p => !below.Any(q => double.Hypot(q.X - p.X, q.Y - p.Y) < Merge)))
                 {
                     if (beamsBelow.Any(b => OnSegment(p, (b.X1, b.Y1), (b.X2, b.Y2))))
                     {
@@ -161,7 +365,7 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                     warnings.Add($"Pilar em ({F(p.X)}; {F(p.Y)}) do {group.Key} não tem pilar nem viga embaixo: a proposta desce o pilar até o {reached}.");
                 }
 
-            columns.AddRange(points.Select(p => new IfcProposedColumn(group.Key, p.X, p.Y, bottom, top)));
+            columns.AddRange(cols.Select(p => new IfcProposedColumn(group.Key, p.X, p.Y, bottom, top)));
             beams.AddRange(storeyBeams);
             foreach (var face in Faces(storeyBeams))
             {
@@ -174,12 +378,57 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                     warnings.Add($"Laje do {group.Key} com menor vão de {F(shortSpan)} m (acima de {F(maxSlabSpan)} m): falta viga ou pilar no meio do pano.");
             }
 
-            below = points;
+            below = cols;
             beamsBelow = storeyBeams;
             done.Add((group.Key, bottom, top, storeyBeams));
         }
 
-        return new IfcStructureLayout(columns, beams, slabs, warnings);
+        // Pilar que atravessa um nível sem viga chegando nele é uma barra só (o nó solto no meio não tem o que o segure).
+        var merged = new List<IfcProposedColumn>();
+        foreach (var c in columns.OrderBy(c => c.Bottom))
+        {
+            var k = merged.FindIndex(m => Near(m.X, m.Y, c.X, c.Y) && Math.Abs(m.Top - c.Bottom) < 1e-9
+                && !beams.Any(b => Math.Abs(b.Z - c.Bottom) < 1e-9 && OnSegment((c.X, c.Y), (b.X1, b.Y1), (b.X2, b.Y2))));
+            if (k >= 0)
+                merged[k] = merged[k] with { Top = c.Top };
+            else
+                merged.Add(c);
+        }
+
+        return new IfcStructureLayout(merged, beams, slabs, warnings) { Skipped = skipped };
+    }
+
+    /// <summary>Valores a menos de <see cref="Align"/> do primeiro do grupo (em ordem) ficam com ele.</summary>
+    private static Dictionary<double, double> Cluster(IEnumerable<double> values)
+    {
+        var map = new Dictionary<double, double>();
+        var first = double.NaN;
+        foreach (var v in values.Distinct().Order())
+        {
+            if (double.IsNaN(first) || v - first >= Align)
+                first = v;
+            map[v] = first;
+        }
+
+        return map;
+    }
+
+    /// <summary>Distância (m) abaixo da qual duas coordenadas de pontas de parede viram uma só.</summary>
+    private const double Align = 0.01;
+
+    /// <summary>Pilar intermediário que cairia numa porta ou janela vai para o batente mais perto (dentro do trecho).</summary>
+    private static double OutOfOpenings(double s, List<(double From, double To, double Free)> holes, double s0, double s1)
+    {
+        const double half = 0.1; // meia largura de um pilar de partida
+        foreach (var o in holes.Where(o => s > o.From - half && s < o.To + half))
+        {
+            double[] sides = [o.From - half, o.To + half];
+            var ok = sides.Where(x => x > s0 + Merge && x < s1 - Merge).OrderBy(x => Math.Abs(x - s)).ToList();
+            if (ok.Count > 0)
+                return ok[0];
+        }
+
+        return s;
     }
 
     /// <summary>
@@ -206,7 +455,9 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
             (Near(a.X1, a.Y1, b.X1, b.Y1) && Near(a.X2, a.Y2, b.X2, b.Y2)) || (Near(a.X1, a.Y1, b.X2, b.Y2) && Near(a.X2, a.Y2, b.X1, b.Y1));
         var unique = new List<IfcProposedBeam>();
         foreach (var b in pieces.Where(x => x.Length >= Merge).OrderByDescending(x => x.WallThickness))
-            if (!unique.Any(u => Same(u, b)))
+            if (unique.FindIndex(u => Same(u, b)) is var k and >= 0)
+                unique[k] = unique[k] with { Clearance = Math.Min(unique[k].Clearance, b.Clearance) };
+            else
                 unique.Add(b);
         return unique;
     }
@@ -234,6 +485,101 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
     /// vizinha logo antes, no sentido anti-horário, da que chegou. shortcut: vigas que se cruzam sem nó não fecham pano; os
     /// pontos de pilar já caem nos cruzamentos dos eixos.
     /// </summary>
+    /// <summary>
+    /// Vãos entre duas paredes estruturais na mesma linha (pano de vidro, caixilho, parede de vedação no meio da fachada):
+    /// pontas soltas, de frente uma para a outra, até <paramref name="maxSpan"/>, viram um trecho de viga sem parede embaixo,
+    /// para o contorno do pavimento fechar e as lajes saírem.
+    /// </summary>
+    private static List<IfcPlanWall> Bridges(List<IfcPlanWall> walls, double maxSpan)
+    {
+        var bridges = new List<IfcPlanWall>();
+        foreach (var storey in walls.GroupBy(w => w.Storey))
+        {
+            var list = storey.ToList();
+            var ends = new List<((double X, double Y) P, (double X, double Y) U, IfcPlanWall W)>();
+            foreach (var w in list.Where(w => w.Length > Merge))
+            {
+                var (ux, uy) = ((w.X2 - w.X1) / w.Length, (w.Y2 - w.Y1) / w.Length);
+                ends.Add(((w.X2, w.Y2), (ux, uy), w));
+                ends.Add(((w.X1, w.Y1), (-ux, -uy), w));
+            }
+
+            // ponta que segue reta noutra parede (no meio dela ou colada) não é vão
+            bool Free(((double X, double Y) P, (double X, double Y) U, IfcPlanWall W) e) =>
+                !list.Any(o => o != e.W && Distance((e.P.X + e.U.X * 2 * Merge, e.P.Y + e.U.Y * 2 * Merge), (o.X1, o.Y1), (o.X2, o.Y2)) <= Math.Min(o.Thickness, e.W.Thickness) / 2);
+            var free = ends.Where(Free).ToList();
+            foreach (var e in free)
+            {
+                var best = free.Where(f => f.W != e.W && f.U.X * e.U.X + f.U.Y * e.U.Y < -0.999)
+                    .Select(f => (f, S: (f.P.X - e.P.X) * e.U.X + (f.P.Y - e.P.Y) * e.U.Y, D: Math.Abs(-(f.P.X - e.P.X) * e.U.Y + (f.P.Y - e.P.Y) * e.U.X)))
+                    .Where(x => x.S > Merge && x.S <= maxSpan && x.D < Math.Min(e.W.Thickness, x.f.W.Thickness) / 2)
+                    .OrderBy(x => x.S).Select(x => x.f).FirstOrDefault();
+                // um trecho por par (o outro lado acha o mesmo par e pula), e só se nada estrutural cruza o vão
+                // parede paralela que já passa pelo vão (sobreposta na mesma linha) também dispensa o trecho
+                bool Covers(IfcPlanWall o) => o != e.W && o != best.W && o.Length > Merge
+                    && Math.Abs(-(o.X2 - o.X1) / o.Length * e.U.Y + (o.Y2 - o.Y1) / o.Length * e.U.X) < 0.02
+                    && (Distance(((e.P.X + best.P.X) / 2, (e.P.Y + best.P.Y) / 2), (o.X1, o.Y1), (o.X2, o.Y2)) < Math.Max(o.Thickness, e.W.Thickness) / 2
+                        || Distance((o.X1, o.Y1), e.P, best.P) < Math.Max(o.Thickness, e.W.Thickness) / 2
+                        || Distance((o.X2, o.Y2), e.P, best.P) < Math.Max(o.Thickness, e.W.Thickness) / 2);
+                if (best.W is null || bridges.Any(b => Near(b.X1, b.Y1, best.P.X, best.P.Y) && Near(b.X2, b.Y2, e.P.X, e.P.Y)) || list.Any(Covers)
+                    || list.Any(o => Cross(e.P, best.P, (o.X1, o.Y1), (o.X2, o.Y2)) is { } x && !Near(x.X, x.Y, e.P.X, e.P.Y) && !Near(x.X, x.Y, best.P.X, best.P.Y)))
+                    continue;
+                bridges.Add(new IfcPlanWall(storey.Key, null, e.P.X, e.P.Y, best.P.X, best.P.Y, Math.Min(e.W.Thickness, best.W.Thickness))
+                {
+                    Height = Math.Min(e.W.Height, best.W.Height),
+                });
+            }
+        }
+
+        return bridges;
+    }
+
+    /// <summary>Pontos de cada trecho de vigas ligadas entre si.</summary>
+    private static List<List<(double X, double Y)>> Parts(List<IfcProposedBeam> beams)
+    {
+        var parts = new List<List<(double X, double Y)>>();
+        var seen = new HashSet<IfcProposedBeam>(ReferenceEqualityComparer.Instance);
+        foreach (var start in beams)
+        {
+            if (!seen.Add(start))
+                continue;
+            var pts = new List<(double X, double Y)>();
+            var queue = new Queue<IfcProposedBeam>([start]);
+            while (queue.TryDequeue(out var b))
+                foreach (var p in new[] { (b.X1, b.Y1), (b.X2, b.Y2) })
+                {
+                    if (pts.Any(q => Near(q.Item1, q.Item2, p.Item1, p.Item2)))
+                        continue;
+                    pts.Add(p);
+                    foreach (var n in beams.Where(n => (Near(n.X1, n.Y1, p.Item1, p.Item2) || Near(n.X2, n.Y2, p.Item1, p.Item2)) && seen.Add(n)))
+                        queue.Enqueue(n);
+                }
+
+            parts.Add(pts);
+        }
+
+        return parts;
+    }
+
+    /// <summary>Distância (m) do ponto ao segmento, com as pontas.</summary>
+    private static double Distance((double X, double Y) p, (double X, double Y) a, (double X, double Y) b)
+    {
+        var (dx, dy) = (b.X - a.X, b.Y - a.Y);
+        var t = dx * dx + dy * dy < 1e-18 ? 0 : Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / (dx * dx + dy * dy), 0, 1);
+        return double.Hypot(a.X + t * dx - p.X, a.Y + t * dy - p.Y);
+    }
+
+    /// <summary>Ponto dentro do polígono (raio horizontal).</summary>
+    private static bool Inside((double X, double Y) p, IReadOnlyList<(double X, double Y)> poly)
+    {
+        var inside = false;
+        for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
+            if ((poly[i].Y > p.Y) != (poly[j].Y > p.Y)
+                && p.X < (poly[j].X - poly[i].X) * (p.Y - poly[i].Y) / (poly[j].Y - poly[i].Y) + poly[i].X)
+                inside = !inside;
+        return inside;
+    }
+
     internal static List<List<(double X, double Y)>> Faces(IReadOnlyList<IfcProposedBeam> beams)
     {
         var nodes = new List<(double X, double Y)>();

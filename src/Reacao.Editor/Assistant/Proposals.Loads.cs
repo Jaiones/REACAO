@@ -21,6 +21,14 @@ public sealed record AddLoadCaseOp(string Nome, string Natureza, bool PesoPropri
         ["temperatura"] = LoadNature.Temperature,
         ["excepcional"] = LoadNature.Exceptional,
         ["sismo"] = LoadNature.Seismic,
+        // como o engenheiro diz: a natureza é a mesma, só muda a palavra
+        ["sobrecarga"] = LoadNature.Variable,
+        ["acidental"] = LoadNature.Variable,
+        ["cargaacidental"] = LoadNature.Variable,
+        ["uso"] = LoadNature.Variable,
+        ["pesoproprio"] = LoadNature.Permanent,
+        ["sismica"] = LoadNature.Seismic,
+        ["termica"] = LoadNature.Temperature,
     };
 
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
@@ -50,7 +58,7 @@ public sealed record AddLoadCaseOp(string Nome, string Natureza, bool PesoPropri
         if (d.LoadCases.Any(c => string.Equals(c.Name, Nome.Trim(), StringComparison.OrdinalIgnoreCase)))
             throw new ProposalException($"Já existe o caso \"{Nome}\".");
         if (!Natures.TryGetValue(Plain(Natureza ?? ""), out var nature))
-            throw new ProposalException($"Natureza \"{Natureza}\" desconhecida. Use: {string.Join(", ", Natures.Keys)}.");
+            throw new ProposalException($"Natureza \"{Natureza}\" desconhecida. Use: {string.Join(", ", Natures.Keys.Take(6))}.");
         if (PesoProprio && nature != LoadNature.Permanent)
             throw new ProposalException("O peso próprio só entra num caso permanente.");
         return nature;
@@ -68,7 +76,8 @@ public sealed record AddMemberLoadOp(string Caso, IReadOnlyList<int> Barras, dou
         var (c, direction) = Check(d);
         var axis = direction is LoadDirection.GlobalX or LoadDirection.GlobalY or LoadDirection.GlobalZ ? "global" : "local";
         return [.. Barras.Distinct().Select(id => new ProposalChange($"caso {c.Name}, barra {id}, carga distribuída", "—",
-            $"{F(Valor)} kN/m em {Direcao} {axis}" + (Math.Abs(Valor) > 200 ? " (valor alto para kN/m: confira se não veio em N/m ou kgf/m)" : "")))];
+            $"{F(Valor)} kN/m em {Direcao} {axis}" + (Math.Abs(Valor) > 200 ? " (valor alto para kN/m: confira se não veio em N/m ou kgf/m)" : "")
+            + (direction == LoadDirection.GlobalZ ? UpwardWarning(c, Valor) : "")))];
     }
 
     internal override EditCommand ToEdit(ModelDocument d)

@@ -241,6 +241,12 @@ public static partial class SlabChecks
                 // Linhas de pilares na direção do vão: ℓ de cada estação é a distância entre as linhas que a cercam (17.2.2 c).
                 var supports = document.Nodes.Where(n => OnPlane(plate, n) && document.Members.Any(m => (m.Start == n || m.End == n) && IsColumn(document, m)))
                     .Select(n => Math.Round(direction == 'x' ? n.X : n.Y, 6)).Distinct().Order().ToList();
+                // Fila de cascas dentro de um pilar da faixa fica de fora, como nas tensões (Prestressed): o momento negativo
+                // vale da face do pilar para fora (malha refinada junto ao pilar põe filas a poucos cm do eixo).
+                var faces = document.Nodes.Where(n => OnPlane(plate, n) && document.Members.Any(m => (m.Start == n || m.End == n) && IsColumn(document, m)))
+                    .Select(n => (Along: direction == 'x' ? n.X : n.Y, Across: direction == 'x' ? n.Y : n.X,
+                        Half: document.Members.Where(m => (m.Start == n || m.End == n) && IsColumn(document, m))
+                            .Select(m => m.Section.Bounds is { } b ? Math.Min(b.YMax - b.YMin, b.ZMax - b.ZMin) / 2 : 0).DefaultIfEmpty(0).Max())).ToList();
                 foreach (var combination in ultimate)
                 {
                     if (set.States.FirstOrDefault(s => s.Name == combination && s.Kind == ResultKind.Combination)?.State is not { } state)
@@ -254,6 +260,8 @@ public static partial class SlabChecks
                     foreach (var (bandIndex, band) in bands.Index())
                     {
                         bool InBand(double v) => v >= band.From - 1e-9 && (v < band.To - 1e-9 || bandIndex == bands.Count - 1);
+                        if (faces.Any(c => Math.Abs(c.Along - station) < c.Half - 1e-9 && c.Across >= band.From - 1e-9 && c.Across <= band.To + 1e-9))
+                            continue;
                         // Cabo na divisa de duas faixas: metade para cada uma (inteiro numa só, faixas simétricas saíam diferentes).
                         double Share(double v) => v < band.From - 1e-6 || v > band.To + 1e-6 ? 0
                             : (bandIndex > 0 && v < band.From + 1e-6) || (bandIndex < bands.Count - 1 && v > band.To - 1e-6) ? 0.5 : 1;
@@ -568,16 +576,16 @@ public static partial class SlabChecks
     /// Força vertical dos cabos da laje que passam a menos de d/2 da face do pilar interno e atravessam o contorno C'
     /// (2d da face, tomado como retângulo), Σ Pk,inf·sen α pelo <see cref="Punching.TendonLift"/> (19.5.5). A força em cada
     /// trecho é a do caso do cabo (perdas imediatas, como o Motor) menos as progressivas.
-    /// shortcut: sem os cantos arredondados do contorno; c1 segue o X global, como as aberturas.
+    /// shortcut: sem os cantos arredondados do contorno; em planta nos eixos do pilar, como as aberturas.
     /// </summary>
-    internal static double TendonLift(Plate plate, Node node, double c1, double c2, double d)
+    internal static double TendonLift(Plate plate, Func<Vector3, (double X, double Y)> plan, double c1, double c2, double d)
     {
         var crossings = new List<(double, double)>();
         foreach (var t in plate.Tendons ?? [])
         {
             if (t.Path.Count < 2 || t.Eccentricities.Count != t.Path.Count)
                 continue;
-            var points = t.Path.Select((p, i) => new Vector3(p.X - node.X, p.Y - node.Y, t.Eccentricities[i])).ToArray();
+            var points = t.Path.Select((p, i) => plan(p) is var q ? new Vector3(q.X, q.Y, t.Eccentricities[i]) : default).ToArray();
             if (!Enumerable.Range(0, points.Length - 1).Any(i => Clip(points[i], points[i + 1], c1 / 2 + d / 2, c2 / 2 + d / 2) is not null))
                 continue;
             var forces = SegmentForces(plate, t).Select(f => f * (1 - t.LongTermLosses)).ToArray();
@@ -586,8 +594,8 @@ public static partial class SlabChecks
                 if (Clip(points[i], points[i + 1], c1 / 2 + 2 * d, c2 / 2 + 2 * d) is not { } c)
                     continue;
                 var (a, b) = (points[i], points[i + 1]);
-                var plan = Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
-                var alpha = Math.Atan2(b.Z - a.Z, plan);
+                var run = Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
+                var alpha = Math.Atan2(b.Z - a.Z, run);
                 var losses = 1 - forces[i] / t.JackingForce;
                 var force = Punching.CharacteristicInferior(forces[i], losses);
                 // Entra no contorno dentro do trecho, sai dentro do trecho: uma travessia cada.

@@ -82,6 +82,8 @@ public sealed partial class ProposalGroup : ObservableObject
     [ObservableProperty]
     private bool _isExpanded;
 
+    internal void Refresh() => OnPropertyChanged(nameof(IsChecked));
+
     /// <summary>Todos marcados, nenhum, ou em parte (nulo). Marcar o grupo marca ou desmarca todos.</summary>
     public bool? IsChecked
     {
@@ -108,9 +110,36 @@ public sealed partial class ProposalCard : ObservableObject
         _owner = owner;
         Proposal = proposal;
         Header = l.Format("assistant.from", proposal.Client);
-        Items = proposal.Changes.Select((c, i) => new ProposalItem(i, l.Format("assistant.item", i + 1), c, l)).ToList();
-        Groups = Items.GroupBy(i => proposal.Operations[i.Index].GetType().Name)
-            .Select(g => new ProposalGroup(OperationName(l, g.Key), g.ToList(), l)).ToList();
+        // O número e o que a operação deixa (o "depois" da primeira mudança), em vez de só "Item 1" (percurso de novato, 26/12).
+        Items = proposal.Changes.Select((c, i) => new ProposalItem(i, ItemLabel(l, i, c), c, l)).ToList();
+        // Com rótulos (pavimento e tipo), os grupos são por rótulo e cada rótulo vira uma caixa que marca tudo o que o tem.
+        var tags = proposal.Tags;
+        Groups = tags.Count > 0
+            ? Items.GroupBy(i => string.Join(" · ", tags[i.Index])).Select(g => new ProposalGroup(g.Key, g.ToList(), l)).ToList()
+            : Items.GroupBy(i => proposal.Operations[i.Index].GetType().Name).Select(g => new ProposalGroup(OperationName(l, g.Key), g.ToList(), l)).ToList();
+        Facets = tags.SelectMany(t => t).Distinct()
+            .Select(t => new ProposalGroup(t, Items.Where(i => tags[i.Index].Contains(t)).ToList(), l)).ToList();
+        foreach (var f in Facets)
+            foreach (var i in f.Items.All)
+                i.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(ProposalItem.IsChecked))
+                        foreach (var other in Facets)
+                            other.Refresh();
+                };
+    }
+
+    /// <summary>Uma caixa por rótulo (cada pavimento, cada tipo): marcar aprova tudo o que tem o rótulo.</summary>
+    public IReadOnlyList<ProposalGroup> Facets { get; }
+
+    public bool HasFacets => Facets.Count > 0;
+
+    private static string ItemLabel(Localizer l, int i, IReadOnlyList<ProposalChange> changes)
+    {
+        var head = l.Format("assistant.item", i + 1);
+        // Alvo e depois ("barra 12: removida"): o "depois" sozinho não diz o que sai numa remoção (RemoveOp da frente IFC).
+        var what = changes.FirstOrDefault() is { } c ? string.Join(": ", new[] { c.Alvo.Trim(), c.Depois.Trim() }.Where(t => t.Length > 0)) : "";
+        return what.Length == 0 ? head : $"{head} · {(what.Length > 80 ? what[..79] + "…" : what)}";
     }
 
     private static string OperationName(Localizer l, string type)
@@ -221,6 +250,9 @@ public sealed partial class AssistantProposalsViewModel : Document
 
     public ObservableCollection<ProposalCard> Cards { get; } = [];
 
+    /// <summary>Chamado quando a última proposta pendente foi aprovada: a tela mostra o modelo, em vez do quadro vazio.</summary>
+    public Action<Proposal>? AllApproved { get; init; }
+
     public bool NothingPending => Cards.Count == 0;
 
     /// <summary>Acrescenta as pendentes que ainda não têm cartão, na ordem de chegada.</summary>
@@ -259,6 +291,8 @@ public sealed partial class AssistantProposalsViewModel : Document
 
         Cards.Remove(card);
         _report(L.Format("assistant.applied", card.Proposal.Client, items.Count));
+        if (Cards.Count == 0)
+            AllApproved?.Invoke(card.Proposal);
     }
 
     internal void Reject(ProposalCard card)

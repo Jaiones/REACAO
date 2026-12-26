@@ -90,5 +90,7 @@
   "webOpening.corner": "Corner radius",
   "webOpening.offset": "Offset (above the axis)",
   "webOpening.add": "Add opening",
-  "edit.setWebOpenings": "web openings of member {0}"
+  "edit.setWebOpenings": "web openings of member {0}",
+  "webOpening.concrete": "The concrete check covers the opening by NBR 6118, 13.2.5.1: distance to the face (fails if short) and exemption by conditions a, b and c; without the exemption, FURO_SECAO_REMANESCENTE stays pending. The analysis uses the full section.",
+  "webOpening.batch": "One round opening at mid-span of each of the {0} members (h/3; up to 12 cm in concrete)"
 }

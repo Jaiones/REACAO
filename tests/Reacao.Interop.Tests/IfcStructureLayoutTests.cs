@@ -40,17 +40,19 @@ public class IfcStructureLayoutTests
         var below = layout.Columns.Where(c => c.Storey == "Térreo").Select(c => (Math.Round(c.X, 6), Math.Round(c.Y, 6))).Order().ToList();
         // Os dois últimos descem do pavimento de cima, que não teria nada embaixo deles.
         Assert.Equal([(0, 0), (0, 4), (3, 0), (3, 4), (6, 0), (6, 4), (9, 0), (12, 0)], below);
-        Assert.All(layout.Columns.Where(c => c.Storey == "Térreo"), c => Assert.Equal((0.0, 3.0), (c.Bottom, c.Top)));
+        // os que descem atravessam o nível de 3 m sem viga chegando: uma barra só, de 0 a 6 m
+        Assert.All(layout.Columns.Where(c => c.Storey == "Térreo"), c => Assert.Equal((0.0, c.X > 7 ? 6.0 : 3.0), (c.Bottom, c.Top)));
         Assert.Equal(7, layout.Beams.Count(b => b.Storey == "Térreo"));
         Assert.All(layout.Beams.Where(b => b.Storey == "Térreo"), b => Assert.InRange(double.Hypot(b.X2 - b.X1, b.Y2 - b.Y1), 3.0 - 1e-9, 4.0 + 1e-9));
 
         var top = layout.Columns.Where(c => c.Storey == "Pavimento 1").OrderBy(c => c.X).ToList();
-        // Os pilares de baixo em x = 0, 3 e 6 seguem na prumada; o resto (6 a 12 m) divide em dois vãos de 3 m.
-        Assert.Equal([0, 3, 6, 9, 12], top.Select(c => Math.Round(c.X, 6)));
+        // Os pilares de baixo em x = 0, 3 e 6 seguem na prumada; o resto (6 a 12 m) divide em dois vãos de 3 m, com os
+        // pilares em 9 e 12 vindo inteiros do térreo.
+        Assert.Equal([0, 3, 6], top.Select(c => Math.Round(c.X, 6)));
         Assert.All(top, c => Assert.Equal((3.0, 6.0), (c.Bottom, c.Top)));
         Assert.Equal(4, layout.Beams.Count(b => b.Storey == "Pavimento 1"));
         Assert.Equal(2, layout.Warnings.Count(w => w.Contains("não tem pilar nem viga embaixo: a proposta desce o pilar até o Térreo", StringComparison.Ordinal))); // x = 9 e 12
-        Assert.Contains(layout.Columns, c => c.Storey == "Térreo" && Math.Abs(c.X - 12) < 1e-9 && c.Top == 3);
+        Assert.Contains(layout.Columns, c => c.Storey == "Térreo" && Math.Abs(c.X - 12) < 1e-9 && c.Top == 6);
 
         Assert.Empty(IfcStructureLayout.Propose(plan, storeys: ["Outro"]).Columns);
 
@@ -76,7 +78,12 @@ public class IfcStructureLayoutTests
             Walls = [.. Room("Térreo", 0, 4, 4), .. Room("Pavimento 1", 0.2, 4, 4), new IfcPlanWall("Pavimento 1", null, 2.2, 0.1, 2.2, 3.9, 0.15)],
         };
 
-        var layout = IfcStructureLayout.Propose(plan, maxSpan: 5);
+        // Com o desbaste padrão (2,5 m), o pilar do meio sai: a viga nova apoia na de cima, sem pilar sobre a viga de baixo.
+        var thin = IfcStructureLayout.Propose(plan, maxSpan: 5);
+        Assert.DoesNotContain(thin.Columns, c => c.Storey == "Pavimento 1" && Math.Abs(c.X - 2.2) < 1e-6);
+        Assert.DoesNotContain(thin.Warnings, w => w.Contains("nasce sobre viga", StringComparison.Ordinal));
+
+        var layout = IfcStructureLayout.Propose(plan, maxSpan: 5, minColumnSpacing: 0);
 
         var up = layout.Columns.Where(c => c.Storey == "Pavimento 1").Select(c => (Math.Round(c.X, 6), Math.Round(c.Y, 6))).ToHashSet();
         Assert.Superset(new HashSet<(double, double)> { (0, 0), (4, 0), (0, 4), (4, 4) }, up.Where(p => p.Item1 is 0 or 4).ToHashSet());
@@ -88,5 +95,127 @@ public class IfcStructureLayoutTests
         var wide = IfcStructureLayout.Propose(big, maxSpan: 10);
         Assert.Equal(7.0, Math.Round(Assert.Single(wide.Slabs).ShortSpan, 6));
         Assert.Contains(wide.Warnings, w => w.Contains("menor vão de 7 m", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Viga embutida: sala de 8 × 4 m com paredes de 2,8 m e uma porta (topo 2,1 m) de x = 3,6 a 4,6 na parede de baixo. A
+    /// folga sobre a porta (0,7 m) limita o vão a 2,5 m (função de quem chama): a parede de baixo ganha pilares a cada 2 m, e o
+    /// do meio, que cairia na porta, vai para o batente mais perto (3,5 m). A parede de cima, sem abertura, fica nos 5 m.
+    /// </summary>
+    [Fact]
+    public void Beams_fit_above_doors_and_extra_columns_avoid_the_openings()
+    {
+        IfcPlanWall W(double x1, double y1, double x2, double y2, params IfcPlanOpening[] o) =>
+            new("Térreo", null, x1, y1, x2, y2, 0.2) { Height = 2.8, Openings = o };
+        var plan = new IfcPlan([new IfcPlanStorey("Térreo", 0)], [], [])
+        {
+            Walls = [W(0, 0, 8, 0, new IfcPlanOpening(3.6, 4.6, 2.1)), W(0, 4, 8, 4), W(0, 0.1, 0, 3.9), W(8, 0.1, 8, 3.9)],
+        };
+        double? asked = null;
+        var layout = IfcStructureLayout.Propose(plan, maxSpan: 5, spanFor: c =>
+        {
+            if (!double.IsPositiveInfinity(c))
+                asked = c;
+            return double.IsPositiveInfinity(c) ? c : 2.5;
+        });
+
+        Assert.Equal(0.7, asked!.Value, 9);
+        double[] Xs(double y) => [.. layout.Columns.Where(c => Math.Abs(c.Y - y) < 1e-6).Select(c => Math.Round(c.X, 6)).Order()];
+        Assert.Equal([0, 2, 3.5, 6, 8], Xs(0));
+        Assert.Equal([0, 4, 8], Xs(4));
+        var bottom = layout.Beams.Where(b => b.Y1 == 0 && b.Y2 == 0).ToList();
+        Assert.Equal(0.7, bottom.Single(b => Math.Min(b.X1, b.X2) == 3.5).Clearance, 9);
+        Assert.True(double.IsPositiveInfinity(bottom.Single(b => Math.Min(b.X1, b.X2) == 0).Clearance));
+    }
+
+    /// <summary>
+    /// Parede estrutural pela regra padrão: marcada LoadBearing entra; externa entra a partir de 14 cm (folha de fachada de 10 cm
+    /// fica fora); interna entra pela espessura, mas, se o arquivo marca LoadBearing em alguma interna, a desmarcada sai e só a
+    /// que não diz nada entra pela espessura.
+    /// </summary>
+    [Fact]
+    public void Structural_walls_by_load_bearing_flag_and_thickness()
+    {
+        static IfcPlanWall W(double t, bool? lb, bool? ext) => new("Térreo", null, 0, 0, 4, 0, t) { LoadBearing = lb, IsExternal = ext };
+        var marked = new IfcPlan([new IfcPlanStorey("Térreo", 0)], [], []) { Walls = [W(0.1, true, false)] };
+        var rule = IfcStructureLayout.Structural(marked);
+        Assert.True(rule(W(0.1, true, false)));
+        Assert.False(rule(W(0.2, false, false)));
+        Assert.True(rule(W(0.2, null, null)));
+        Assert.False(rule(W(0.1, false, true)));
+        Assert.True(rule(W(0.2, false, true)));
+        Assert.False(rule(W(0.12, null, null)));
+
+        var unmarked = IfcStructureLayout.Structural(new IfcPlan([new IfcPlanStorey("Térreo", 0)], [], []) { Walls = [W(0.2, false, false)] });
+        Assert.True(unmarked(W(0.2, false, false)));
+        Assert.False(unmarked(W(0.1, false, false)));
+    }
+
+    /// <summary>
+    /// Sala de 12 × 7 m (paredes de 20 cm) com vidro de x = 4 a 6 na fachada de baixo e duas divisórias de 10 cm: x = 6 (de
+    /// ponta a ponta) e x = 3 (até a metade). Sem as divisórias o pano teria 7 m de menor vão: a de x = 6, a mais comprida
+    /// dentro dele, volta a levar viga e os panos ficam com 6 m; a de x = 3 fica fora, como carga. O vão do vidro vira viga.
+    /// </summary>
+    [Fact]
+    public void Partitions_come_back_only_for_wide_panels_and_facade_gaps_close()
+    {
+        static IfcPlanWall W(double x1, double y1, double x2, double y2, double t) => new("Térreo", null, x1, y1, x2, y2, t) { Height = 3 };
+        var plan = new IfcPlan([new IfcPlanStorey("Térreo", 0)], [], [])
+        {
+            Walls = [W(0, 0, 4, 0, 0.2), W(6, 0, 12, 0, 0.2), W(0, 7, 12, 7, 0.2), W(0, 0.1, 0, 6.9, 0.2), W(12, 0.1, 12, 6.9, 0.2),
+                W(6, 0.1, 6, 6.9, 0.1), W(3, 0.1, 3, 3, 0.1)],
+        };
+
+        var layout = IfcStructureLayout.Propose(plan);
+
+        var out_ = Assert.Single(layout.Skipped);
+        Assert.Equal(3, out_.X1, 9);
+        Assert.Contains(layout.Warnings, w => w.Contains("vedação", StringComparison.Ordinal));
+        Assert.Contains(layout.Beams, b => Math.Abs(b.X1 - 6) < 1e-6 && Math.Abs(b.X2 - 6) < 1e-6);
+        Assert.Contains(layout.Beams, b => b.Y1 == 0 && b.Y2 == 0 && Math.Min(b.X1, b.X2) <= 4 + 1e-6 && Math.Max(b.X1, b.X2) >= 6 - 1e-6);
+        Assert.Equal(2, layout.Slabs.Count);
+        Assert.All(layout.Slabs, x => Assert.Equal(6, x.ShortSpan, 6));
+    }
+
+    /// <summary>
+    /// Duas salas de 4 × 4 m separadas por 1 m (paredes de 20 cm): os cantos de dentro, (4; 0) e (5; 0), ficariam a 1 m um do
+    /// outro. Sai um dos dois (e o par de cima, (4; 4) e (5; 4)): vira nó das vigas da sala. O metro entre as salas, na linha
+    /// das fachadas, vira viga (vão de 1 m entre pontas de frente uma para a outra).
+    /// </summary>
+    [Fact]
+    public void Columns_closer_than_one_and_a_half_meter_become_one()
+    {
+        static IEnumerable<IfcPlanWall> Room(double dx) =>
+            new[] { (0.0, 0.0, 4.0, 0.0), (0, 4, 4, 4), (0, 0.1, 0, 3.9), (4, 0.1, 4, 3.9) }
+                .Select(x => new IfcPlanWall("Térreo", null, x.Item1 + dx, x.Item2, x.Item3 + dx, x.Item4, 0.2) { Height = 3 });
+        var plan = new IfcPlan([new IfcPlanStorey("Térreo", 0)], [], []) { Walls = [.. Room(0), .. Room(5)] };
+
+        var layout = IfcStructureLayout.Propose(plan);
+
+        Assert.Equal(6, layout.Columns.Count);
+        foreach (var y in new[] { 0.0, 4.0 })
+            Assert.Single(layout.Columns, c => c.Y == y && c.X is 4 or 5);
+        Assert.Equal(10, layout.Beams.Count);
+    }
+
+    /// <summary>
+    /// Parede solta de 3 m (y = 0,5, de x = 5 a 8) com a ponta a 1,1 m do canto (4; 0) de uma sala 4 × 4: o pilar da ponta
+    /// fica, senão a viga viraria balanço de 3 m. E duas paredes que chegam à de cima da sala, uma de cada lado, a 15 cm uma
+    /// da outra (x = 2 e 2,15): os dois encontros viram um só, sem viga de 15 cm.
+    /// </summary>
+    [Fact]
+    public void Long_beam_keeps_its_end_column_and_centimeter_beams_vanish()
+    {
+        static IfcPlanWall W(double x1, double y1, double x2, double y2) => new("Térreo", null, x1, y1, x2, y2, 0.2) { Height = 3 };
+        var plan = new IfcPlan([new IfcPlanStorey("Térreo", 0)], [], [])
+        {
+            Walls = [W(0, 0, 4, 0), W(0, 4, 4, 4), W(0, 0.1, 0, 3.9), W(4, 0.1, 4, 3.9), W(5, 0.5, 8, 0.5), W(2, 4.1, 2, 6), W(2.15, 3.9, 2.15, 2)],
+        };
+
+        var layout = IfcStructureLayout.Propose(plan);
+
+        Assert.Contains(layout.Columns, c => Math.Abs(c.X - 5) < 1e-6 && Math.Abs(c.Y - 0.5) < 1e-6);
+        Assert.All(layout.Beams, b => Assert.True(b.Length >= 0.3, $"viga de {b.Length} m"));
+        Assert.Single(layout.Beams.SelectMany(b => new[] { (b.X1, b.Y1), (b.X2, b.Y2) }).Where(p => p.Item2 == 4 && p.Item1 > 1.9 && p.Item1 < 2.3).Distinct());
     }
 }

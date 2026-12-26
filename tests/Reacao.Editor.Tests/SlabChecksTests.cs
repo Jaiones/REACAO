@@ -77,6 +77,113 @@ public sealed class SlabChecksTests
         Assert.All(moments, x => Assert.True(x.Point.X is > 0 and < L && x.Point.Y is > 0 and < B && x.Mx <= 0 && x.Mx > -1.0));
     }
 
+    [Theory]
+    [InlineData(1.0, 0.0)]
+    [InlineData(0.5, 0.0)]
+    [InlineData(1.0, 0.2)]
+    public void Negative_moment_at_the_support_does_not_depend_on_the_mesh(double mesh, double beam)
+    {
+        // Dois painéis quadrados contínuos: por simetria, cada um é a placa com um lado engastado e três apoiados,
+        // M = −0,084·q·a² no engaste (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells, 2. ed., 1959, cap. 6,
+        // placas com um lado engastado, b/a = 1). No centro da casca de 1 m, a 0,5 m do apoio, saía 47% menor.
+        const double A = 6;
+        var m = new StructuralModel();
+        var id = 1;
+        foreach (var (plate, x0) in new[] { (1, 0.0), (2, A) })
+            m.SetPlate(new Plate(plate, [new(x0, 0, 0), new(x0 + A, 0, 0), new(x0 + A, A, 0), new(x0, A, 0)], 0.10, C30, mesh) { LocalAxisX = new Vector3(1, 0, 0) });
+        var line = new List<Node>();
+        for (var x = 0.0; x <= 2 * A + 1e-9; x += mesh)
+        {
+            for (var y = 0.0; y <= A + 1e-9; y += mesh)
+            {
+                if (x % A > 1e-9 && y % A > 1e-9)
+                    continue;
+                var n = m.AddNode(id++, x, y, 0);
+                m.AddSupport(new Support(n, [true, true, true, false, false, true]));
+                if (Math.Abs(x - A) < 1e-9)
+                    line.Add(n);
+            }
+        }
+
+        // Viga de largura b na linha do meio: o momento vale na face dela, e não no eixo.
+        var section = new Section("viga", 0.1, 1e-10, 1e-10, 1e-10) { Bounds = new SectionBounds(-0.1, 0.1, -0.25, 0.25) };
+        for (var i = 1; i < line.Count; i++)
+            m.AddMember(new Member(i, line[i - 1], line[i], beam > 0 ? section : new Section("fio", 1e-4, 1e-10, 1e-10, 1e-10), C30));
+        var q = new LoadCase("Q");
+        q.Add(new PlatePressure(1, -2.5));
+        q.Add(new PlatePressure(2, -2.5));
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.0));
+
+        var rows = SlabChecks.Flexure(m, Run(m));
+        Assert.All(rows, r =>
+        {
+            Assert.True(r.Ok, r.Error);
+            var axis = -0.084 * 2.5 * A * A;
+            if (beam == 0)
+                Assert.Equal(axis, r.MdTopX, 0.02 * -axis);
+            else
+                Assert.InRange(r.MdTopX, 0.94 * axis, 0.88 * axis);
+        });
+    }
+
+    // Placa quadrada de lado A com três lados apoiados e o lado y = A livre.
+    private static void AddFreeEdgeSlab(StructuralModel m, int id, double x0, double thickness, double mesh, double pressure, LoadCase q)
+    {
+        const double A = 6;
+        m.SetPlate(new Plate(id, [new(x0, 0, 0), new(x0 + A, 0, 0), new(x0 + A, A, 0), new(x0, A, 0)], thickness, C30, mesh) { LocalAxisX = new Vector3(1, 0, 0) });
+        var n = id * 1000;
+        for (var x = 0.0; x <= A + 1e-9; x += mesh)
+        for (var y = 0.0; y <= A + 1e-9; y += mesh)
+        {
+            if (x < 1e-9 || x > A - 1e-9 || y < 1e-9)
+                m.AddSupport(new Support(m.AddNode(n++, x0 + x, y, 0), [true, true, true, false, false, true]));
+        }
+
+        // O cálculo do Editor pede ao menos uma barra: um pendural sem carga.
+        var foot = m.AddNode(n, x0, 0, -1);
+        m.AddSupport(new Support(foot, [true, true, true, false, false, false]));
+        m.AddMember(new Member(id, foot, m.GetNode(id * 1000), new Section("fio", 1e-4, 1e-10, 1e-10, 1e-10), C30));
+        q.Add(new PlatePressure(id, -pressure));
+    }
+
+    [Theory]
+    [InlineData(0.5, 0.03)]
+    [InlineData(0.25, 0.015)]
+    public void Free_edge_moment_matches_the_closed_solution(double mesh, double tolerance)
+    {
+        // Três lados apoiados e um livre, b/a = 1: M = 0,112·q·a² no meio da borda livre (Timoshenko e Woinowsky-Krieger,
+        // Theory of Plates and Shells, 2. ed., 1959, cap. 6, ν = 0,3). Lido no centro da casca, a meia malha da borda.
+        var m = new StructuralModel();
+        var q = new LoadCase("Q");
+        AddFreeEdgeSlab(m, 1, 0, 0.20, mesh, 10, q);
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.0));
+        var row = Assert.Single(SlabChecks.Flexure(m, Run(m)));
+        Assert.Equal(0.112 * 10 * 36, row.MdBottomX, tolerance * 0.112 * 10 * 36);
+        Assert.True(row.MeshOk);
+    }
+
+    [Fact]
+    public void A_slab_beyond_its_thickness_fails_without_hiding_the_others()
+    {
+        // Md ≈ 40 kN·m/m. h = 9 cm: x/d não cabe e nem a armadura de compressão trabalharia (antes a exceção derrubava
+        // todas as lajes). h = 11 cm: x passa de 0,45·d e pede armadura de compressão (antes saía "atende"). h = 20 cm passa.
+        var m = new StructuralModel();
+        var q = new LoadCase("Q");
+        AddFreeEdgeSlab(m, 1, 0, 0.09, 0.5, 10, q);
+        AddFreeEdgeSlab(m, 2, 10, 0.11, 0.5, 10, q);
+        AddFreeEdgeSlab(m, 3, 20, 0.20, 0.5, 10, q);
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.0));
+        var rows = SlabChecks.Flexure(m, Run(m)).ToDictionary(r => r.Plate);
+        Assert.Contains("14.6.4.3", rows[1].Error);
+        Assert.True(rows[2].Ok);
+        Assert.True(rows[2].NeedsCompressionSteel);
+        Assert.False(rows[2].MeshOk);
+        Assert.True(rows[3].MeshOk);
+    }
+
     [Fact]
     public void Service_deflection_and_cracks_of_a_one_way_slab()
     {
@@ -298,6 +405,23 @@ public sealed class SlabChecksTests
     }
 
     [Fact]
+    public void Prestressed_ultimate_negative_moment_is_taken_from_the_column_face_out()
+    {
+        // Laje lisa 4 × 4, pilar 30 × 30 no centro, malha de 0,10 m: filas de cascas a menos de 15 cm do eixo do pilar ficam
+        // dentro dele. O momento negativo da faixa de pilar vale da face para fora, como nas tensões de serviço (a seção de
+        // dimensionamento junto ao apoio é a face, 14.6.3); dentro do pilar a conta pediria armadura a mais.
+        var m = FlatSlab(p => p with
+        {
+            MeshSize = 0.10,
+            Tendons = [new SlabTendon("C1", [new(0, 2, 0), new(4, 2, 0)], [0, 0], 1, "P") { Area = 1e-4 }],
+        });
+        m.AddLoadCase(new LoadCase("P"));
+        var rows = SlabChecks.PrestressedUltimate(m, Run(m)).Where(r => r.Direction == 'x' && r.Combination == "ELU" && r.Strip == "pilar").ToList();
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r => Assert.True(Math.Abs(r.Station - 2) >= 0.15 - 1e-9, $"fila em {r.Station}"));
+    }
+
+    [Fact]
     public void Prestressed_service_stresses_use_the_mean_of_the_strip_and_not_the_peak_over_the_column()
     {
         // Laje lisa 4 × 4 com pilar no centro, malha de 0,25 m e quase permanente = Q: a pior tensão sai de N e M médios
@@ -317,10 +441,13 @@ public sealed class SlabChecksTests
         double Coordinate(ShellElement e, bool along) => e.Nodes.Average(n => (row.Direction == 'x') == along ? n.X : n.Y);
         var station = row.Direction == 'x' ? row.X : row.Y;
         var strip = shells.Where(e => Math.Abs(Coordinate(e, true) - station) < 1e-6 && Coordinate(e, false) is > 1.5 and < 2.5).ToList();
-        Assert.Equal(4, strip.Count); // quatro cascas de 0,25 m na faixa de pilar de 1 m
+        // Seis cascas na faixa de pilar de 1 m: as de 0,25 m e as linhas de refino a 6,25 cm do pilar (SlabBeamShearMeshTests).
+        Assert.Equal(6, strip.Count);
         double M(ShellElement e) => row.Direction == 'x' ? qp.Shell(e.Id).Mx : qp.Shell(e.Id).My;
         double N(ShellElement e) => row.Direction == 'x' ? qp.Shell(e.Id).Nx : qp.Shell(e.Id).Ny;
-        var (mean, axial) = (strip.Average(M), strip.Average(N));
+        double W(ShellElement e) => e.Nodes.Max(n => row.Direction == 'x' ? n.Y : n.X) - e.Nodes.Min(n => row.Direction == 'x' ? n.Y : n.X);
+        Assert.Equal(1.0, strip.Sum(W), 9);
+        var (mean, axial) = (strip.Sum(e => M(e) * W(e)), strip.Sum(e => N(e) * W(e)));
         Assert.Equal(axial / H - 6 * mean / (H * H), row.Check.Top, 6);
         Assert.Equal(axial / H + 6 * mean / (H * H), row.Check.Bottom, 6);
         var peak = shells.Max(e => Math.Abs(row.Direction == 'x' ? qp.Shell(e.Id).Mx : qp.Shell(e.Id).My));

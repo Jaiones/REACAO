@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Reacao.Core.Diagnostics;
 using Reacao.Core.Preprocessing;
 using Reacao.Core.Model;
@@ -230,7 +231,7 @@ public static class AnalysisRunner
     {
         var each = 110L * model.Nodes.Count + 300L * model.Members.Count + 820L * model.Shells.Count + 50_000;
         var need = each * combinations;
-        if (need <= 0.8 * freeBytes)
+        if (need <= SmallNeed || need <= 0.8 * freeBytes)
             return null;
         return new ResultMessage(MessageSeverity.Error, MemoryShortCode,
             $"As {combinations} combinações, resolvidas uma a uma (tirantes, base que descola ou 2ª ordem), precisam de cerca de " +
@@ -238,17 +239,24 @@ public static class AnalysisRunner
             "programas ou reduza as combinações (menos posições da ponte rolante, casos reunidos em grupos de cargas).", []);
     }
 
-    /// <summary>Código do erro de <see cref="CombinationMemory"/>: combinações que não cabem na memória livre, nada calculado.</summary>
+    /// <summary>Antes de recusar, libera o que o cálculo anterior já soltou (o número da última coleta ainda o conta) e confere de novo.</summary>
+    internal static ResultMessage? CombinationMemory(StructuralModel model, int combinations, Func<bool, long> freeMemory) =>
+        CombinationMemory(model, combinations, freeMemory(false)) is null ? null : CombinationMemory(model, combinations, freeMemory(true));
+
+    // Pedido pequeno nunca é recusado: com o computador cheio, um galpão de 50 MB cabe do mesmo jeito que o resto do programa.
+    private const long SmallNeed = 500_000_000;
+
+    /// <summary>Código do erro de <see cref="CombinationMemory(StructuralModel, int, long)"/>: combinações que não cabem na memória livre, nada calculado.</summary>
     public const string MemoryShortCode = "MEMORIA_INSUFICIENTE";
 
-    /// <summary>Memória física livre agora (bytes).</summary>
-    private static long FreeMemory()
+    /// <summary>Memória física livre (bytes) na última coleta, ou agora se <paramref name="collect"/>.</summary>
+    private static long FreeMemory(bool collect)
     {
         // Os números são os da última coleta: sem nenhuma ainda, viriam zerados.
         var info = GC.GetGCMemoryInfo();
-        if (info.Index == 0)
+        if (collect || info.Index == 0)
         {
-            GC.Collect(0);
+            GC.Collect(collect ? 2 : 0);
             info = GC.GetGCMemoryInfo();
         }
 
@@ -359,6 +367,11 @@ public static class AnalysisRunner
     public static (StructuralModel? Model, List<ResultMessage> Messages, bool CanRun) Prepare(ModelDocument document)
     {
         using var profileScope = Catalog.ProfileScope.For(document);
+        // Casos de imperfeição global (desaprumo como força nocional): as forças gravadas ficam velhas quando a troca muda os
+        // perfis ou o usuário muda uma carga. Entram vazios e são refeitos no fim, com o modelo de análise já preparado.
+        var notional = document.LoadCases.Any(c => c.Imperfection is not null);
+        if (notional)
+            document = document with { LoadCases = document.LoadCases.Select(c => c.Imperfection is null ? c : c with { Loads = [] }).ToImmutableList() };
         StructuralModel model;
         try
         {
@@ -450,10 +463,19 @@ public static class AnalysisRunner
                 }));
             }
 
-            return (analysis.Model, messages, true);
+            return (Notional(analysis.Model), messages, true);
         }
 
-        return (model, messages, true);
+        return (Notional(model), messages, true);
+
+        // Cargas da origem já repartidas (panos nas barras, barras divididas) e peso próprio com os perfis da hora.
+        StructuralModel Notional(StructuralModel m)
+        {
+            if (notional)
+                foreach (var c in m.LoadCases.Where(c => c.Imperfection is not null))
+                    messages.AddRange(Reacao.Codes.Imperfections.NotionalLoads.Fill(m, c).Select(n => new ResultMessage(MessageSeverity.Note, "IMPERFEICAO", n, [])));
+            return m;
+        }
     }
 
     /// <param name="secondOrder">
@@ -493,8 +515,10 @@ public static class AnalysisRunner
         // Com barra de um só sentido (ou base que descola) o que vale é a combinação, resolvida como caso único: um caso
         // sozinho pode deixar as diagonais todas frouxas e virar mecanismo (o peso sem a protensão dos tirantes, por exemplo).
         var oneWay = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both });
-        if ((oneWay || secondOrder) && model.Combinations.Count > 0 &&
-            CombinationMemory(model, model.Combinations.Count, FreeMemory()) is { } tooBig)
+        // Rigidez geométrica única: as combinações saem da soma dos casos e não guardam um resultado inteiro cada.
+        var summable = secondOrder && model.Analysis.PDelta.SingleGeometricStiffness && !oneWay && model.Solids.Count == 0 && !model.Analysis.ConstructionSequence;
+        if ((oneWay || secondOrder) && !summable && model.Combinations.Count > 0 &&
+            CombinationMemory(model, model.Combinations.Count, FreeMemory) is { } tooBig)
         {
             messages.Add(tooBig);
             return new ResultSet(version, model, [], messages) { Sway = sway, Plumb = prepared };
@@ -604,7 +628,27 @@ public static class AnalysisRunner
         // Combinações só quando todos os casos foram resolvidos (a superposição precisa de todos); com barra de um só
         // sentido cada combinação é resolvida sozinha.
         var combined = new List<(string Name, IResultState State)>();
-        if (states.Count == model.LoadCases.Count || oneWay)
+        var fixedGeometric = summable && staged.Count == 0 && model.Combinations.Count > 0 && solved.Count == model.LoadCases.Count;
+        if (secondOrder && model.Analysis.PDelta.SingleGeometricStiffness && !fixedGeometric && model.Combinations.Count > 0)
+            messages.Add(new ResultMessage(MessageSeverity.Note, "PDELTA_RIGIDEZ_UNICA_IGNORADA",
+                "P-Delta por combinação: a rigidez geométrica única não vale com barras só de tração ou compressão, base que descola, sólidos, efeito construtivo ou caso sem solução.", []));
+        if (fixedGeometric)
+        {
+            try
+            {
+                foreach (var (name, state, notes) in SingleGeometric(model, solved, factors, messages))
+                {
+                    combined.Add((name, state));
+                    states.Add(new ResultState(name, ResultKind.Combination, state));
+                    messages.AddRange(StateMessages(MessageSeverity.Warning, notes, name));
+                }
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                messages.Add(FromException(e, "P-Delta"));
+            }
+        }
+        else if (states.Count == model.LoadCases.Count || oneWay)
         {
             var results = new (IResultState? State, IReadOnlyList<Diagnostic> Notes, MessageSeverity Severity, Exception? Error)[model.Combinations.Count];
             ForEach(0, results.Length, i => model.Combinations[i].Name, i =>
@@ -663,6 +707,48 @@ public static class AnalysisRunner
         return new ResultSet(version, model, states, messages) { Sway = sway, Plumb = prepared, SecondOrder = secondOrder };
     }
 
+    /// <summary>
+    /// P-Delta com uma rigidez geométrica só (<see cref="PDeltaSettings.SingleGeometricStiffness"/>): a referência é a
+    /// combinação de maior carga vertical; os casos são resolvidos com a rigidez dela e somados em cada combinação. Avisa
+    /// onde a compressão de 1ª ordem de uma combinação passa da compressão da referência (ali o P-Delta sai menor).
+    /// </summary>
+    private static List<(string Name, IResultState State, IReadOnlyList<Diagnostic> Notes)> SingleGeometric(
+        StructuralModel model, Dictionary<LoadCase, AnalysisResult> solved, LinearStaticAnalysis.FactorCache factors, List<ResultMessage> messages)
+    {
+        var vertical = new Dictionary<LoadCase, double>(ReferenceEqualityComparer.Instance);
+        foreach (var (lc, r) in solved)
+            vertical[lc] = model.Supports.Sum(s => r.Reaction(s.Node.Id).Fz);
+        var reference = model.Combinations.MaxBy(c => c.Terms.Sum(t => t.Factor * vertical[t.Case]))!;
+        var pdelta = PDeltaAnalysis.FixedGeometric(model, LoadCase.FromCombination(reference), model.LoadCases, model.Analysis.PDelta.Tolerance,
+            model.Analysis.PDelta.MaxIterations, factors, out var axial);
+        var cases = new Dictionary<LoadCase, AnalysisResult>(ReferenceEqualityComparer.Instance);
+        foreach (var (lc, r) in model.LoadCases.Zip(pdelta))
+            cases[lc] = r;
+
+        // Compressão de 1ª ordem de cada combinação contra a da referência em 2ª ordem, nas barras com pelo menos 10% da maior
+        // compressão (as que fazem P-Delta; uma viga quase sem normal dava razões enormes sem efeito nenhum).
+        var largest = axial.Values.Select(Math.Abs).DefaultIfEmpty(0).Max();
+        var compressed = model.Members.Where(m => axial[m.Id] < -0.1 * largest).ToList();
+        (double Ratio, int Member, string Combination) worst = (1, 0, "");
+        foreach (var c in model.Combinations)
+            foreach (var m in compressed)
+            {
+                var n = c.Terms.Sum(t => t.Factor * solved[t.Case].InternalForcesAt(m.Id, m.Length / 2).N);
+                if (n / axial[m.Id] > worst.Ratio)
+                    worst = (n / axial[m.Id], m.Id, c.Name);
+            }
+
+        messages.Add(new ResultMessage(MessageSeverity.Note, "PDELTA_RIGIDEZ_UNICA",
+            $"P-Delta com uma rigidez geométrica só, a da combinação \"{reference.Name}\" (maior carga vertical), usada em todas as combinações (como o caso de P-Delta do SAP2000/ETABS).", []));
+        if (worst.Ratio > 1 + 1e-6)
+            messages.Add(new ResultMessage(MessageSeverity.Warning, "PDELTA_RIGIDEZ_UNICA_COMPRESSAO",
+                $"Na combinação \"{worst.Combination}\", a barra {worst.Member} fica {100 * (worst.Ratio - 1):0.#}% mais comprimida que na de referência: ali o P-Delta com rigidez única sai menor que o da própria combinação (contra a segurança). Para esse caso, use o P-Delta por combinação.",
+                [EntityRef.Member(worst.Member)]));
+
+        return CombinationAnalysis.Run(model, model.Combinations, cases).Zip(model.Combinations)
+            .Select(p => (p.Second.Name, (IResultState)p.First, (IReadOnlyList<Diagnostic>)p.First.Diagnostics)).ToList();
+    }
+
     /// <summary>Análise modal com as configurações do projeto (modos, massas, rigidez): um estado por modo.</summary>
     public static ResultSet RunModal(ModelDocument document, long version, CancellationToken cancel = default)
     {
@@ -683,6 +769,14 @@ public static class AnalysisRunner
             };
             var r = ModalAnalysis.Run(model, s.Modes, cancel, null, options);
             messages.AddRange(r.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Note, d, "Modal")));
+            if (WalkwayVibration.Check(model, r) is { } walk)
+                messages.Add(new ResultMessage(walk.Verdict!.Ok ? MessageSeverity.Ok : MessageSeverity.Warning, "VIBRACAO_PASSARELA",
+                    string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                        $"Vibração da passarela (NBR 8800:2024, I.2.4, pelo modo vertical): f₀ = {walk.Symbols![0].Value:0.00} Hz, a_p = {walk.Value:0.000} m/s² para a_lim = {walk.Symbols[4].Value:0.00} m/s² (β = {walk.Symbols[3].Value:0.###}), {walk.Verdict.Utilization * 100:0} %{(walk.Verdict.Ok ? "" : ": não atende")}."), []));
+            if (WalkwayVibration.Lateral(model, r) is { } side)
+                messages.Add(new ResultMessage(side.Verdict!.Ok ? MessageSeverity.Ok : MessageSeverity.Warning, "VIBRACAO_LATERAL_PASSARELA",
+                    string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                        $"Vibração lateral da passarela (Sétra 2006, 4.2, pelo modo lateral): f_h = {side.Value:0.00} Hz, {(side.Verdict.Ok ? "acima da" : "dentro da")} faixa de 0,5 a 1,2 Hz do caminhar{(side.Verdict.Ok ? "" : ": não atende")}.{(side.Comment is null ? "" : " " + side.Comment)}"), []));
             var states = r.Modes.Select(m => new ResultState($"Modo {m.Number}", ResultKind.Mode, new ModeShapeState(m.Shape, model))
             {
                 Mode = new ModeInfo(m.Number, m.Frequency, m.Period, m.MassRatio),

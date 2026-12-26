@@ -73,6 +73,8 @@ internal sealed class ShellMatrices : IShellMatrices
     /// não mudam (viga torcida, Scordelis-Lo, hemisfério); abaixo de 0,01 a viga torcida fica flexível demais.
     /// </summary>
     private const double DrillingFactor = 0.1;
+
+    private double[][,]? _geometricBasis;
     private static readonly double[] Xi = { -1, 1, 1, -1 };
     private static readonly double[] Eta = { -1, -1, 1, 1 };
     private static readonly double Gauss = 1 / Math.Sqrt(3);
@@ -450,19 +452,22 @@ internal sealed class ShellMatrices : IShellMatrices
     public double[,] GeometricIntegrals(double nx, double ny, double nxy)
     {
         var g = new double[4, 4];
-        foreach (var (xi, eta, weight) in Points())
-        {
-            var (_, dx, dy, det) = Shape(xi, eta);
-            for (var i = 0; i < 4; i++)
-            {
-                for (var j = 0; j < 4; j++)
-                {
-                    g[i, j] += (dx[i] * (nx * dx[j] + nxy * dy[j]) + dy[i] * (nxy * dx[j] + ny * dy[j])) * det * weight;
-                }
-            }
-        }
-
+        GeometricIntegrals(nx, ny, nxy, g);
         return g;
+    }
+
+    /// <summary><see cref="GeometricIntegrals(double, double, double)"/> em <paramref name="g"/> (4×4), sem alocar.</summary>
+    public void GeometricIntegrals(double nx, double ny, double nxy, double[,] g)
+    {
+        // As funções de forma somam 1: o esforço constante é o mesmo valor nos quatro nós.
+        var basis = GeometricBasis();
+        Array.Clear(g);
+        for (var k = 0; k < 4; k++)
+        {
+            Add(g, basis[3 * k], nx);
+            Add(g, basis[3 * k + 1], ny);
+            Add(g, basis[3 * k + 2], nxy);
+        }
     }
 
     /// <summary>
@@ -473,27 +478,70 @@ internal sealed class ShellMatrices : IShellMatrices
     public double[,] GeometricIntegrals(IReadOnlyList<ShellForces> atNodes)
     {
         var g = new double[4, 4];
+        GeometricIntegrals(atNodes, g);
+        return g;
+    }
+
+    /// <summary><see cref="GeometricIntegrals(IReadOnlyList{ShellForces})"/> em <paramref name="g"/> (4×4), sem alocar.</summary>
+    public void GeometricIntegrals(IReadOnlyList<ShellForces> atNodes, double[,] g)
+    {
+        var basis = GeometricBasis();
+        Array.Clear(g);
+        for (var k = 0; k < 4; k++)
+        {
+            Add(g, basis[3 * k], atNodes[k].Nx);
+            Add(g, basis[3 * k + 1], atNodes[k].Ny);
+            Add(g, basis[3 * k + 2], atNodes[k].Nxy);
+        }
+    }
+
+    private static void Add(double[,] g, double[,] term, double factor)
+    {
+        for (var i = 0; i < 4; i++)
+        {
+            for (var j = 0; j < 4; j++)
+            {
+                g[i, j] += factor * term[i, j];
+            }
+        }
+    }
+
+    /// <summary>
+    /// A rigidez geométrica é linear nos esforços dos nós: as 12 parcelas (Nx, Ny, Nxy de cada nó) só dependem da
+    /// geometria e ficam guardadas; o P-Delta refaz a soma a cada iteração sem integrar de novo.
+    /// </summary>
+    private double[][,] GeometricBasis()
+    {
+        if (_geometricBasis is { } cached)
+        {
+            return cached;
+        }
+
+        var basis = new double[12][,];
+        for (var t = 0; t < 12; t++)
+        {
+            basis[t] = new double[4, 4];
+        }
+
         foreach (var (xi, eta, weight) in Points())
         {
             var (shape, dx, dy, det) = Shape(xi, eta);
-            double nx = 0, ny = 0, nxy = 0;
             for (var k = 0; k < 4; k++)
             {
-                nx += shape[k] * atNodes[k].Nx;
-                ny += shape[k] * atNodes[k].Ny;
-                nxy += shape[k] * atNodes[k].Nxy;
-            }
-
-            for (var i = 0; i < 4; i++)
-            {
-                for (var j = 0; j < 4; j++)
+                var w = shape[k] * det * weight;
+                for (var i = 0; i < 4; i++)
                 {
-                    g[i, j] += (dx[i] * (nx * dx[j] + nxy * dy[j]) + dy[i] * (nxy * dx[j] + ny * dy[j])) * det * weight;
+                    for (var j = 0; j < 4; j++)
+                    {
+                        basis[3 * k][i, j] += dx[i] * dx[j] * w;
+                        basis[3 * k + 1][i, j] += dy[i] * dy[j] * w;
+                        basis[3 * k + 2][i, j] += (dx[i] * dy[j] + dy[i] * dx[j]) * w;
+                    }
                 }
             }
         }
 
-        return g;
+        return _geometricBasis = basis;
     }
 
     public double[,] ShapeIntegrals()

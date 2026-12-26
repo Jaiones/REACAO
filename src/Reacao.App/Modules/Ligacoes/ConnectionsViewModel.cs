@@ -429,9 +429,10 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     /// <summary>Mostra a estrutura em vez da ligação, para escolher as barras da nova ligação.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowConnection3d))]
+    [NotifyPropertyChangedFor(nameof(ShowStructureView))]
     private bool _showStructure;
 
-    public bool ShowConnection3d => HasSelected && !ShowStructure;
+    public bool ShowConnection3d => HasSelected && !ShowStructure && !ShowProjectBoard;
 
     private void CountAlike() =>
         AlikeCount = Selected is { } r && _groups.TryGetValue(r.Id, out var g) ? _groups.Count(x => x.Value == g) - 1 : 0;

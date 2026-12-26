@@ -14,7 +14,7 @@ namespace Reacao.Editor.Assistant;
 
 /// <summary>Proposta recusada na validação: o texto diz o motivo, em português.</summary>
 public sealed class ProposalException(string message)
-    : Exception(System.Text.RegularExpressions.Regex.Replace(message, @" \(Parameter '[^']*'\)", ""));
+    : Exception(ProposalNames.WithGuess(System.Text.RegularExpressions.Regex.Replace(message, @" \(Parameter '[^']*'\)", "")));
 
 /// <summary>Uma linha da diferença mostrada na tela: o alvo, o valor de agora e o proposto.</summary>
 public sealed record ProposalChange(string Alvo, string Antes, string Depois);
@@ -72,6 +72,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(TowerOp), "gerar_torre")]
 [JsonDerivedType(typeof(PolarCopyOp), "copia_polar")]
 [JsonDerivedType(typeof(LoadReductionOp), "pisos_reducao")]
+[JsonDerivedType(typeof(RemoveOp), "remover")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>
@@ -89,6 +90,25 @@ public abstract record ProposalOperation
     /// <summary>Aviso para uma barra só: 5 m digitados em cm dão 500 m, abaixo do limite de 1 km das coordenadas.</summary>
     private protected static string MemberLengthWarning(double meters) =>
         meters > 1000 ? LengthWarning(meters) : meters > 100 ? " (barra com mais de 100 m: confira se não veio em cm)" : "";
+
+    /// <summary>
+    /// Recusa medida em metros grande demais para o que ela é (ϕ 12,5 "m", sapata de 180 m): o mais comum é ter vindo em
+    /// mm ou cm. O cliente converte e mostra a conversão.
+    /// </summary>
+    private protected static void Small(string what, double meters, double max, string unit)
+    {
+        if (Math.Abs(meters) > max)
+            throw new ProposalException($"{what} {F(meters)} m: parece ter vindo em {unit} ({F(meters)} {unit} = {F(meters / (unit == "mm" ? 1000 : 100))} m). " +
+                "Escreva em metros e mostre a conversão na justificativa.");
+    }
+
+    /// <summary>
+    /// Aviso de carga para cima num caso permanente ou variável: o peso é negativo em Z, e "1 kN/m² de revestimento"
+    /// transcrito como +1 levantaria a laje. Vento, sismo e temperatura podem levantar; lá não avisa.
+    /// </summary>
+    private protected static string UpwardWarning(LoadCaseEntry c, double vertical) =>
+        vertical > 0 && c.Nature is LoadNature.Permanent or LoadNature.Variable or LoadNature.Unspecified
+            ? " (para cima num caso de gravidade: o peso é negativo em Z; confira se o sinal não veio trocado)" : "";
 
     private protected static void Finite(string what, params double[] values)
     {
@@ -109,7 +129,13 @@ public abstract record ProposalOperation
         lines.Select(l => new ProposalChange($"{(l.IsColumn ? "pilar" : "viga")} novo {P(l.Start)} → {P(l.End)} m", "—",
                 $"{(l.IsColumn ? column : beam)}, {material}"))
             .Concat(supports.Select(p => new ProposalChange($"base {P(p)} m, apoio", "—", support)))
+            .Concat(LongLines(lines.Select(l => (l.Start, l.End))))
             .ToList();
+
+    /// <summary>Observação da diferença quando o gerador faz barra de mais de 100 m: vão ou altura em cm.</summary>
+    private protected static IEnumerable<ProposalChange> LongLines(IEnumerable<(Vec3 Start, Vec3 End)> lines) =>
+        lines.Any(l => Math.Sqrt(Math.Pow(l.End.X - l.Start.X, 2) + Math.Pow(l.End.Y - l.Start.Y, 2) + Math.Pow(l.End.Z - l.Start.Z, 2)) is > 100 and <= 1000)
+            ? [new ProposalChange("observação", "—", "barra com mais de 100 m: confira se os vãos e as alturas não vieram em cm")] : [];
 
     /// <summary>Erro de medida do gerador vira erro da proposta, com a mesma mensagem.</summary>
     private protected static T Checked<T>(Func<T> generate)
@@ -131,9 +157,43 @@ public abstract record ProposalOperation
         d.SectionsInUse.FirstOrDefault(s => s.Name == name)
         ?? ProfileCatalogs.FindAll(name ?? "").FirstOrDefault()?.ToCoreSection()
         ?? ProfileOp.Section(d, name)
+        ?? (EngineerSpelling(name) is { } catalog ? ProfileCatalogs.FindAll(catalog).FirstOrDefault()?.ToCoreSection() : null)
         ?? throw new ProposalException(string.IsNullOrWhiteSpace(name)
             ? "Falta a seção: pergunte ao usuário qual perfil usar (o dimensionar_aco troca depois pelo mais leve que atende)."
-            : $"Seção \"{name}\" não está no modelo nem no catálogo: um perfil fora do catálogo entra antes pela operação perfil.");
+            : $"Seção \"{name}\" não está no modelo nem no catálogo.{SectionGuess(name)} Um perfil fora do catálogo entra antes pela operação perfil.");
+
+    /// <summary>
+    /// Designação como o engenheiro escreve, levada à do catálogo quando só há uma leitura: "20x40" é o retângulo
+    /// "Ret 20x40" (cm) e a cantoneira de abas iguais "L 50 x 50 x 5" é a "L 50 x 5". A diferença mostra o nome do catálogo.
+    /// </summary>
+    private static string? EngineerSpelling(string? name)
+    {
+        if (name is null)
+            return null;
+        if (System.Text.RegularExpressions.Regex.Match(name, @"^\s*(\d+(?:[.,]\d+)?)\s*[xX×]\s*(\d+(?:[.,]\d+)?)\s*$") is { Success: true } r)
+            return $"Ret {r.Groups[1].Value}x{r.Groups[2].Value}";
+        if (System.Text.RegularExpressions.Regex.Match(name, @"^\s*L\s*(\d+(?:[.,]\d+)?)\s*[xX×]\s*(\d+(?:[.,]\d+)?)\s*[xX×]\s*(\d+(?:[.,]\d+)?)\s*$") is { Success: true } l
+            && l.Groups[1].Value == l.Groups[2].Value)
+            return $"L {l.Groups[1].Value} x {l.Groups[3].Value}";
+        return null;
+    }
+
+    /// <summary>
+    /// Perfis do catálogo da mesma família e da mesma primeira medida ("L 50 x 50 x 5": os L 50), os mais parecidos
+    /// primeiro. O engenheiro escreve a cantoneira com as duas abas e o catálogo a guarda com uma; o cliente pergunta qual.
+    /// </summary>
+    private static string SectionGuess(string name)
+    {
+        // "20x40" do engenheiro de concreto: o retângulo do catálogo é "Ret 20x40" (cm)
+        if (System.Text.RegularExpressions.Regex.Match(name, @"^\s*(\d+(?:[.,]\d+)?)\s*[xX×]\s*(\d+(?:[.,]\d+)?)\s*$") is { Success: true } r)
+            return $" Seção retangular se escreve \"Ret {r.Groups[1].Value}x{r.Groups[2].Value}\" (base x altura em cm).";
+        var head = System.Text.RegularExpressions.Regex.Match(ProposalNames.Plain(name), @"^\d*[a-z]+\d+");
+        if (!head.Success)
+            return "";
+        var near = ProposalNames.Closest(name, ProfileCatalogs.WithUser.SelectMany(c => c.Profiles).Select(p => p.Designation)
+            .Where(x => ProposalNames.Plain(x).StartsWith(head.Value, StringComparison.Ordinal) && !char.IsDigit(ProposalNames.Plain(x).ElementAtOrDefault(head.Value.Length))), 5);
+        return near.Count == 0 ? "" : $" Os mais parecidos no catálogo: {string.Join(", ", near)}. Pergunte ao usuário qual é.";
+    }
 
     /// <summary>Seção simples pela designação ou composta pelo catálogo; uma das duas, nunca as duas.</summary>
     private protected static Section ResolveSection(ModelDocument d, string? name, CompositeSpec? composite) => composite switch
@@ -297,7 +357,11 @@ public sealed record SetNodeOp(int No, double X, double Y, double Z) : ProposalO
         NodesExist(d, [No]);
         Finite($"Nó {No}", X, Y, Z);
         var n = d.Nodes[No];
-        return [new($"nó {No}", $"({F(n.X)}; {F(n.Y)}; {F(n.Z)}) m", $"({F(X)}; {F(Y)}; {F(Z)}) m")];
+        // 3 m digitados como 300: a barra que chega no nó passa de 100 m e o aviso pergunta pelo cm
+        var longest = d.Members.Values.Where(m => m.Start.Id == No || m.End.Id == No)
+            .Select(m => m.Start.Id == No ? m.End : m.Start).Select(o => Math.Sqrt(Math.Pow(X - o.X, 2) + Math.Pow(Y - o.Y, 2) + Math.Pow(Z - o.Z, 2)))
+            .DefaultIfEmpty(0).Max();
+        return [new($"nó {No}", $"({F(n.X)}; {F(n.Y)}; {F(n.Z)}) m", $"({F(X)}; {F(Y)}; {F(Z)}) m{MemberLengthWarning(longest)}{LengthWarning(X, Y, Z)}")];
     }
 
     internal override EditCommand ToEdit(ModelDocument d) => PropertyEdits.SetNodes([No], X, Y, Z);
@@ -317,7 +381,14 @@ public sealed record SetSectionOp(IReadOnlyList<int> Barras, string? Secao = nul
             if (!d.Members.ContainsKey(id))
                 throw new ProposalException($"Não existe a barra {id}.");
         var name = ResolveSection(d, Secao, Composta).Name;
-        return Barras.Distinct().Select(id => new ProposalChange($"barra {id}, seção", d.Members[id].Section.Name, name)).ToList();
+        var changes = Barras.Distinct().Select(id => new ProposalChange($"barra {id}, seção", d.Members[id].Section.Name, name)).ToList();
+        // perfil de aço do catálogo numa barra de concreto (ou o contrário): a seção entra, mas o material fica errado
+        var profile = ProfileCatalogs.FindAll(name).FirstOrDefault();
+        var concreteSection = profile is not null && ConcreteSections.IsConcrete(profile.Shape);
+        var mismatch = Barras.Distinct().Where(id => profile is not null && Reacao.Codes.Concrete.ConcreteMemberDesigner.IsConcrete(d.Members[id].Material) != concreteSection).ToList();
+        if (mismatch.Count > 0)
+            changes.Add(new("observação", "—", $"barra(s) {SteelCriterionOp.Ranges(mismatch)} de {d.Members[mismatch[0]].Material.Name} com seção {(concreteSection ? "de concreto" : "de aço")}: confira se é isso mesmo; o material muda pelo alterar_barras"));
+        return changes;
     }
 
     internal override EditCommand ToEdit(ModelDocument d) => ModelEdits.SetSection(Barras.Distinct().ToList(), ResolveSection(d, Secao, Composta));
@@ -400,7 +471,8 @@ public sealed record AddNodalLoadOp(string Caso, IReadOnlyList<int> Nos, double 
         if (new[] { Fx, Fy, Fz, Mx, My, Mz }.All(v => v == 0))
             throw new ProposalException("Carga nodal com todos os valores nulos.");
         var value = $"F = ({F(Fx)}; {F(Fy)}; {F(Fz)}) kN, M = ({F(Mx)}; {F(My)}; {F(Mz)}) kN·m"
-            + (new[] { Fx, Fy, Fz }.Any(v => Math.Abs(v) > 10_000) ? " (força acima de 10.000 kN: confira se não veio em N ou kgf)" : "");
+            + (new[] { Fx, Fy, Fz }.Any(v => Math.Abs(v) > 10_000) ? " (força acima de 10.000 kN: confira se não veio em N ou kgf)" : "")
+            + (Fx == 0 && Fy == 0 ? UpwardWarning(c, Fz) : "");
         return Nos.Distinct().Select(id => new ProposalChange($"caso {c.Name}, nó {id}, carga nodal", "—", value)).ToList();
     }
 
@@ -417,7 +489,7 @@ public sealed record AddNodalLoadOp(string Caso, IReadOnlyList<int> Nos, double 
 /// graus em torno do eixo da barra. A seção vem pela designação (<c>secao</c>) ou composta (<c>composta</c>).
 /// </summary>
 public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, double Yf, double Zf, string? Secao, string Material,
-    string? TipoBarra = null, string? Funcao = null, double? Rotacao = null, CompositeSpec? Composta = null) : ProposalOperation
+    string? TipoBarra = null, string? Funcao = null, double? Rotacao = null, CompositeSpec? Composta = null, double? Torcao = null) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
@@ -433,7 +505,10 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
         var kind = Kind(TipoBarra) ?? MemberKind.Frame;
         var role = Role(Funcao) ?? MemberRole.Generic;
         var roll = Radians(Rotacao) ?? 0;
-        var extra = (role == MemberRole.Generic ? "" : $", {Name(role)}") + (roll == 0 ? "" : $", rotação {Degrees(roll)}");
+        if (Torcao is { } t && !(t > 0 && t <= 1))
+            throw new ProposalException("O fator da rigidez à torção (torcao) vai de 0 (exclusive) a 1.");
+        var extra = (role == MemberRole.Generic ? "" : $", {Name(role)}") + (roll == 0 ? "" : $", rotação {Degrees(roll)}")
+            + (Torcao is { } f && f != 1 ? $", torção com {f.ToString("0.##", CultureInfo.GetCultureInfo("pt-BR"))} da rigidez" : "");
         return [new($"barra nova {P(a)} → {P(b)} m", "—", $"{section.Name}, {Label(material)}, {Name(kind)}{extra}{MemberLengthWarning((a - b).Length)}")];
     }
 
@@ -449,6 +524,8 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
             var next = add.Apply(doc);
             if (roll != 0)
                 next = PropertyEdits.SetMembers([id], new MemberChanges { RollAngle = roll }).Apply(next);
+            if (Torcao is { } t && t != 1 && next.Members.TryGetValue(id, out var added))
+                next = next with { Members = next.Members.SetItem(id, added.WithModifiers((added.Modifiers ?? new StiffnessModifiers()) with { Torsion = t })) };
             return next.Members.TryGetValue(id, out var m) ? DrawEdits.SplitAtNodes(DrawEdits.SplitAtCrossings(next, m), DrawEdits.MergeTolerance).Doc : next;
         });
     }
@@ -546,7 +623,12 @@ public sealed record SetSupportOp(IReadOnlyList<double[]> Pontos, string Apoio) 
         var type = Type(Apoio);
         if (Pontos is null || Pontos.Count == 0)
             throw new ProposalException("O apoio precisa de pelo menos um ponto.");
-        return Nodes(d).Select(n => new ProposalChange($"nó {n.Id}, apoio", Name(d, n.Id), Name(type))).ToList();
+        var nodes = Nodes(d);
+        var changes = nodes.Select(n => new ProposalChange($"nó {n.Id}, apoio", Name(d, n.Id), Name(type))).ToList();
+        // "tire os apoios": o que sobra sem apoio não calcula (mecanismo); a diferença diz, e quem aprova decide
+        if (type == SupportType.None && d.Supports.Count > 0 && d.Supports.Keys.All(nodes.Select(n => n.Id).Contains))
+            changes.Add(new("observação", "—", "o modelo fica sem nenhum apoio e não calcula (mecanismo): confira se é isso mesmo"));
+        return changes;
     }
 
     internal override EditCommand ToEdit(ModelDocument d) => DrawEdits.SetSupports(Nodes(d).Select(n => n.Id).ToList(), Type(Apoio));
@@ -651,6 +733,7 @@ public sealed record ShedOp(double Vao, IReadOnlyList<double> Modulos, double Al
                 $"{sections[Index(l)]}, {material}"))
             .Concat(GeneratorEdits.ShedBase(lines).Select(p => new ProposalChange($"base {P(p)} m, apoio", "—", support)))
             .Concat(Ponte is { } c ? [new ProposalChange("ponte rolante", "—", c.Describe())] : [])
+            .Concat(LongLines(lines.Select(l => (l.Start, l.End))))
             .ToList();
     }
 
@@ -812,7 +895,7 @@ public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1,
             return (V0, null);
         if (Latitude is not { } lat || Longitude is not { } lon)
             throw new ProposalException("Vento: informe V0 ou a latitude e a longitude do local para ler as isopletas.");
-        var edition = Edicao.Split(':').LastOrDefault() ?? "";
+        var edition = EditionName(Edicao).Split(':').Last();
         double? v;
         try
         {
@@ -828,8 +911,35 @@ public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1,
             : throw new ProposalException($"Latitude {F(lat)}°, longitude {F(lon)}° fica fora do mapa de isopletas: informe V0.");
     }
 
+    /// <summary>
+    /// Edição da NBR 6123 que o Reação tem: "2023", "NBR 6123:2023" e "NBR6123:2023" dão a de 2023; idem 1988. Outra norma
+    /// (Eurocódigo, ASCE) é recusada: o gerador só calcula pela NBR 6123, e gravar outro nome enganaria o memorial.
+    /// </summary>
+    private static string EditionName(string? text)
+    {
+        var plain = ProposalNames.Plain(text ?? "").Replace(":", "").Replace(".", "").Replace("abnt", "");
+        return plain switch
+        {
+            "" or "2023" or "nbr61232023" => "NBR6123:2023",
+            "1988" or "nbr61231988" => "NBR6123:1988",
+            _ => throw new ProposalException($"Edição \"{text}\": o vento do Reação é só pela NBR 6123 (NBR6123:2023, a padrão, ou NBR6123:1988). " +
+                "Diga ao usuário que outra norma não existe no programa."),
+        };
+    }
+
+    /// <summary>"III", "iii", "3", "Cat. III" ou "categoria 3" dão "III".</summary>
+    private static string CategoryName(string? text)
+    {
+        var t = System.Text.RegularExpressions.Regex.Replace(text?.Trim().ToUpperInvariant() ?? "", @"^(CATEGORIA|CAT\.?)\s*", "");
+        return t switch { "1" => "I", "2" => "II", "3" => "III", "4" => "IV", "5" => "V", _ => t };
+    }
+
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
+        // Acima do mapa (50 m/s) e na faixa de 30 a 50 m/s em km/h (108 a 180) o mais comum é o V0 ter vindo em km/h.
+        if (V0 is > 50 and <= 180 && V0 / 3.6 is >= 30 and <= 50)
+            throw new ProposalException($"V0 {F(V0)} m/s passa do mapa de isopletas (30 a 50 m/s): se veio em km/h, {F(V0)} km/h = {F(Math.Round(V0 / 3.6, 1))} m/s. " +
+                "Escreva em m/s e mostre a conversão na justificativa.");
         var settings = Settings(d);
         if (settings.Validate() is { Count: > 0 } errors)
             throw new ProposalException(string.Join(" ", errors));
@@ -896,14 +1006,16 @@ public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1,
 
     private WindSettings Settings(ModelDocument d) => new()
     {
-        Edition = Edicao,
+        Edition = EditionName(Edicao),
         V0 = BasicSpeed().V0,
         S1 = S1,
-        Category = Categoria?.Trim().ToUpperInvariant() ?? "",
+        Category = CategoryName(Categoria),
         BuildingClass = string.IsNullOrWhiteSpace(Classe) ? null : Classe.Trim().ToUpperInvariant(),
         S3Group = GrupoS3,
         Cpi = Cpi is { Count: > 0 } ? Cpi : OnlySettings(d) ? [0] : [],
-        Directions = Direcoes ?? [0, 90, 180, 270],
+        Directions = Direcoes is { } dirs && dirs.FirstOrDefault(x => Math.Abs(x / 90 - Math.Round(x / 90)) > 1e-9) is var odd && dirs.Any(x => Math.Abs(x / 90 - Math.Round(x / 90)) > 1e-9)
+            ? throw new ProposalException($"Direção do vento {F(odd)}°: a NBR 6123 dá os coeficientes das edificações só a 0° e 90° (use múltiplos de 90). Diga isso ao usuário; para torre ou barras inclinadas, vento_barras aceita outros ângulos.")
+            : Direcoes ?? [0, 90, 180, 270],
         Panels = Panos is { Count: 0 } ? null : Panos,
         Friction = Atrito,
         Eccentric = Excentricidade,
@@ -955,6 +1067,12 @@ public sealed class Proposal
     /// <summary>Diferença de cada operação (mesma ordem), como estava quando a proposta chegou.</summary>
     public IReadOnlyList<IReadOnlyList<ProposalChange>> Changes { get; }
 
+    /// <summary>
+    /// Rótulos de cada operação (mesma ordem), como pavimento e tipo, para a tela marcar de uma vez tudo o que tem o mesmo
+    /// rótulo; vazio quando quem propôs não rotulou (a tela agrupa pelo tipo da operação).
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<string>> Tags { get; private init; } = [];
+
     /// <summary>O modelo como ficaria com todas as operações, sobre o documento de quando a proposta chegou. Não entra no histórico.</summary>
     public ModelDocument Preview { get; private init; } = null!;
 
@@ -966,13 +1084,84 @@ public sealed class Proposal
     /// <summary>Índices das operações aplicadas.</summary>
     public IReadOnlyList<int> Applied { get; internal set; } = [];
 
+    private static readonly IReadOnlyDictionary<Type, string> Names = typeof(ProposalOperation)
+        .GetCustomAttributes(typeof(JsonDerivedTypeAttribute), false).Cast<JsonDerivedTypeAttribute>()
+        .ToDictionary(a => a.DerivedType, a => (string)a.TypeDiscriminator!);
+
+    private static string Name(ProposalOperation op) => Names.GetValueOrDefault(op.GetType(), op.GetType().Name);
+
+    /// <summary>
+    /// Onde o usuário faz à mão o que a operação faz, como os botões da faixa de opções em português (aba > botão). Toda
+    /// recusa aponta para ela: quando o assistente não consegue, o usuário sabe para onde ir.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> Screens = new Dictionary<string, string>
+    {
+        ["acrescentar_no"] = "Modelo > Nó",
+        ["mover_no"] = "Modelo > Mover",
+        ["trocar_secao"] = "Modelo > Selecionar, e a seção no painel de propriedades da barra",
+        ["alterar_barras"] = "Modelo > Selecionar, e o painel de propriedades da barra",
+        ["acrescentar_barra"] = "Modelo > Barra",
+        ["definir_apoio"] = "Modelo > Apoio",
+        ["gerar_portico"] = "Modelo > Geradores",
+        ["gerar_galpao"] = "Modelo > Geradores",
+        ["gerar_trelica"] = "Modelo > Geradores",
+        ["gerar_portico_espacial"] = "Modelo > Geradores",
+        ["gerar_predio_aco"] = "Modelo > Geradores",
+        ["gerar_grelha"] = "Modelo > Geradores",
+        ["gerar_torre"] = "Modelo > Geradores",
+        ["copia_polar"] = "Modelo > Matriz",
+        ["agrupar_barras"] = "Modelo > Agrupar",
+        ["unir_peca"] = "Modelo > Unir em peça",
+        ["acrescentar_placa"] = "Modelo > Laje (ou Parede)",
+        ["tipo_laje"] = "Modelo > Selecionar a laje, e o tipo no painel de propriedades",
+        ["armadura_laje"] = "Resultados > Concreto NBR 6118, aba das lajes",
+        ["cabo_laje"] = "Modelo > Selecionar a laje, e os cabos no painel de propriedades",
+        ["abertura"] = "Modelo > Abertura",
+        ["acrescentar_pano"] = "Modelo > Pano",
+        ["diafragma"] = "Modelo > Pavimentos",
+        ["perfil"] = "Configuração > Biblioteca (perfis do usuário)",
+        ["criterio_aco"] = "Modelo > Selecionar, e o Tipo de barra no painel de propriedades",
+        ["criterio_madeira"] = "Modelo > Selecionar, e o Tipo de barra no painel de propriedades",
+        ["viga_mista"] = "Modelo > Selecionar, e o Tipo de barra no painel de propriedades",
+        ["acrescentar_caso"] = "Cargas > Casos de carga",
+        ["cor_caso"] = "Cargas > Casos de carga",
+        ["acrescentar_carga_nodal"] = "Cargas > Nodal",
+        ["acrescentar_carga_barra"] = "Cargas > Na barra",
+        ["carga_laje"] = "Cargas > Superfície",
+        ["carga_pano"] = "Cargas > Superfície",
+        ["gerar_combinacoes"] = "Cargas > Combinações",
+        ["acrescentar_combinacao"] = "Cargas > Combinações",
+        ["gerar_vento"] = "Cargas > Vento NBR 6123",
+        ["vento_barras"] = "Cargas > Vento NBR 6123, aba das barras",
+        ["vento_dinamico"] = "Cargas > Vento dinâmico",
+        ["acrescentar_caso_sismico"] = "Cargas > Sismo NBR 15421",
+        ["definir_imperfeicao"] = "Análise > γz (imperfeição geométrica)",
+        ["acrescentar_ligacao"] = "Análise > Ligações",
+        ["gerar_ligacoes"] = "Análise > Ligações",
+        ["modelo_ligacao"] = "Análise > Ligações",
+        ["fundacao"] = "Análise > Fundações",
+        ["armadura"] = "Resultados > Detalhar concreto",
+        ["dimensionar_aco"] = "Resultados > Mais leve por grupo",
+        ["pisos_reducao"] = "Resultados > Redução NBR 6120",
+        ["importar_csv"] = "Arquivo > Importar CSV",
+    };
+
+    /// <summary>A tela da operação (pelo "tipo"), ou nula se não houver.</summary>
+    public static string? ScreenFor(string? tipo) => tipo is not null && Screens.TryGetValue(tipo, out var s) ? s : null;
+
+    /// <summary>Fim de toda recusa: nada mudou e onde o usuário faz à mão.</summary>
+    public static string Unchanged(string? tipo) => " Nada mudou no modelo" + (ScreenFor(tipo) is { } s ? $"; na tela: {s}." : ".");
+
     /// <summary>Valida as operações contra o documento e monta a proposta. Inválida lança <see cref="ProposalException"/>.</summary>
-    public static Proposal Create(ModelDocument document, string client, string justification, IReadOnlyList<ProposalOperation> operations)
+    public static Proposal Create(ModelDocument document, string client, string justification, IReadOnlyList<ProposalOperation> operations,
+        IReadOnlyList<IReadOnlyList<string>>? tags = null)
     {
         if (operations is null || operations.Count == 0)
             throw new ProposalException("A proposta não tem operações.");
         if (operations.Any(o => o is null))
             throw new ProposalException("Operação vazia na proposta.");
+        if (tags is not null && tags.Count != operations.Count)
+            throw new ArgumentException("Um rótulo por operação.", nameof(tags));
 
         // Valida em sequência, como será aplicada: uma operação pode usar o nó criado pela anterior.
         var changes = new List<IReadOnlyList<ProposalChange>>();
@@ -986,18 +1175,18 @@ public sealed class Proposal
             }
             catch (ProposalException e)
             {
-                throw new ProposalException($"Operação {i + 1}: {e.Message}");
+                throw new ProposalException($"Operação {i + 1} ({Name(operations[i])}): {e.Message}{Unchanged(Name(operations[i]))}");
             }
             catch (Exception e) when (e is ArgumentException or InvalidOperationException or KeyNotFoundException or FormatException
-                                           or IndexOutOfRangeException)
+                                           or IndexOutOfRangeException or NotSupportedException)
             {
                 // O que o núcleo recusa (valor fora do domínio, objeto que não existe) chega ao assistente como recusa, não como falha.
-                throw new ProposalException($"Operação {i + 1} ({operations[i].GetType().Name}) recusada: {e.Message.Split(" (Parameter")[0]}");
+                throw new ProposalException($"Operação {i + 1} ({Name(operations[i])}) recusada: {e.Message.Split(" (Parameter")[0]}{Unchanged(Name(operations[i]))}");
             }
         }
 
         return new Proposal(Guid.NewGuid().ToString("N")[..12], string.IsNullOrWhiteSpace(client) ? "assistente" : client.Trim(),
-            justification?.Trim() ?? "", operations, changes) { Preview = d, Base = document };
+            justification?.Trim() ?? "", operations, changes) { Preview = d, Base = document, Tags = tags ?? [] };
     }
 
     /// <summary>
@@ -1052,5 +1241,31 @@ public sealed class Proposal
         if (Status != ProposalStatus.Pendente)
             throw new InvalidOperationException("A proposta não está mais pendente.");
         Status = ProposalStatus.Recusada;
+    }
+}
+
+/// <summary>
+/// Remove barras e lajes (com as cargas delas; os nós ficam). Serve a quem lançou e agora tira, como a revisão da
+/// arquitetura que apagou uma parede; o usuário aprova item a item como qualquer proposta.
+/// </summary>
+public sealed record RemoveOp(IReadOnlyList<int>? Barras = null, IReadOnlyList<int>? Lajes = null) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        var (members, plates) = (Barras ?? [], Lajes ?? []);
+        if (members.Count + plates.Count == 0)
+            throw new ProposalException("A remoção precisa de pelo menos uma barra ou laje.");
+        if (members.FirstOrDefault(id => !d.Members.ContainsKey(id)) is var m and not 0)
+            throw new ProposalException($"Não existe a barra {m}.");
+        if (plates.FirstOrDefault(id => !d.Plates.ContainsKey(id)) is var p and not 0)
+            throw new ProposalException($"Não existe a laje {p}.");
+        return [.. members.Distinct().Select(id => new ProposalChange($"barra {id}", d.Members[id].Section.Name, "removida")),
+            .. plates.Distinct().Select(id => new ProposalChange($"laje {id}", F(d.Plates[id].Thickness) + " m", "removida"))];
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var (members, plates) = (ModelEdits.DeleteMembers([.. (Barras ?? []).Distinct()]), PlateEdits.DeletePlates([.. (Lajes ?? []).Distinct()]));
+        return new EditCommand("edit.deleteMembers", x => plates.Apply(members.Apply(x)), (Barras?.Count ?? 0) + (Lajes?.Count ?? 0));
     }
 }

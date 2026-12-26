@@ -9,6 +9,7 @@
   "review.members": "Barras {0}",
   "review.col.group": "Grupo",
   "review.col.item": "O que conferir",
+  "review.group.findings": "Revisor",
   "review.group.lost": "Carga sem destino",
   "review.group.loose": "Nó solto ou parte sem apoio",
   "review.group.wind": "Pano sem vento",
@@ -25,6 +26,7 @@
   "tip.analysis.steps": "Lista as etapas do projeto (dados da obra, estrutura, apoios, cargas, vento, combinações, cálculo, verificação e memorial), o que já foi feito e um botão para a tela de cada uma.",
   "steps.title": "O que falta",
   "steps.refresh": "Atualizar",
+  "steps.next": "Estrutura aprovada. Próximo passo: {0}. {1}",
   "steps.go": "Abrir",
   "steps.summary": "Faltam {0} de {1} etapas antes do memorial.",
   "steps.summary.ready": "Tudo pronto: gere o memorial.",
@@ -56,5 +58,6 @@
   "steps.checks.needsAnalysis": "Depende do cálculo.",
   "steps.memorial": "Memorial",
   "steps.memorial.todo": "O último passo: gera o documento com o modelo, as cargas, as combinações e as verificações.",
-  "steps.checks.open": "{0} atendem, {1} não atendem, {2} com pendência e {3} não verificadas: abra para ver e trocar perfis."
+  "steps.checks.open": "{0} atendem, {1} não atendem, {2} com pendência e {3} não verificadas: abra para ver e trocar perfis.",
+  "steps.wind.bare": "Pano(s) {0} sem vento: informe a pressão à mão ou rode o túnel virtual."
 }

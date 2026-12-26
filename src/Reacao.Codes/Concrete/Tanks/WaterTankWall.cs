@@ -1,4 +1,5 @@
 using Reacao.Codes.Concrete.Beams;
+using Reacao.Codes.Concrete.Slabs;
 
 namespace Reacao.Codes.Concrete.Tanks;
 
@@ -48,6 +49,10 @@ public static class WaterTankWall
             : new TankWallForces(g * h * h * h / 15, g * h * h * h / (15 * Math.Sqrt(5)), 2 * g * h * h / 5);
     }
 
+    /// <summary>Cortante no fundo da parede sem estribos (19.4.1): Vd = 1,2·V da água e VRd1 com a armadura dada, kN/m.</summary>
+    public static (double Vd, double VRd1) Shear(double baseShear, double d, double steel, ConcreteDesignParameters concrete) =>
+        (WaterGammaF * baseShear, SlabShear.VRd1(1, d, steel, concrete));
+
     /// <summary>
     /// Menor armadura por metro (m²/m) que atende o ELU (Md = γf·M) e deixa wk ≤ <paramref name="crackLimit"/> com o
     /// momento de serviço (17.3.3.2, estádio II com αe = 15, barras de φ <paramref name="diameter"/>), em passos de 1 %.
@@ -58,7 +63,7 @@ public static class WaterTankWall
     {
         if (!(t > 0 && d > 0 && d < t && diameter > 0 && crackLimit > 0 && serviceMoment >= 0 && !(ultimateMoment < 0)))
             throw new ArgumentException("Exige espessura, d < t, φ e limite maiores que zero e momentos não negativos.");
-        var uls = RectangularBeamFlexure.Design(1, t, d, t - d, ultimateMoment ?? WaterGammaF * serviceMoment, concrete).As;
+        var uls = RectangularBeamFlexure.DesignSingly(1, t, d, ultimateMoment ?? WaterGammaF * serviceMoment, concrete).As;
         var acr = Math.Min(t - d + 7.5 * diameter, t / 2);
         var steel = uls;
         for (var i = 0; i < 2000; i++, steel *= 1.01)

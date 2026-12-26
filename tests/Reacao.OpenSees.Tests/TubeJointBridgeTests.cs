@@ -31,10 +31,11 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
         E = 200e6
 
         class Malha:
-            def __init__(s, fy, encruamento):
+            def __init__(s, fy, encruamento, meio=False):  # meio: nó X, só a metade z >= 0, com simetria em z = 0
                 ops.wipe()
                 ops.model('basic', '-ndm', 3, '-ndf', 6)
                 s.nos, s.X, s.e, s.secoes, s.fy, s.h = {}, {}, 0, {}, fy, encruamento
+                s.meio = meio
 
             def no(s, p):
                 k = tuple(round(float(v), 5) + 0.0 for v in p)
@@ -45,6 +46,8 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
                 return s.nos[k]
 
             def quad(s, pontos, t):
+                if s.meio and sum(p[2] for p in pontos) < 0:
+                    return
                 if t not in s.secoes:
                     a = s.secoes[t] = 10 * len(s.secoes) + 10
                     ops.nDMaterial('J2Plasticity', a, E / 1.2, E / 2.6, s.fy, s.fy, 0.0, s.h)
@@ -56,7 +59,7 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
             def tampa(s, pontos, centro):
                 # Vigas rígidas: o rigidLink com mestre parcialmente apoiado acumula errado a partir do 2º passo.
                 m = s.no(centro)
-                for n in dict.fromkeys(s.no(p) for p in pontos):
+                for n in dict.fromkeys(s.no(p) for p in pontos if not s.meio or p[2] > -1e-7):
                     s.viga(m, n)
                 return m
 
@@ -119,7 +122,7 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
                     p = np.array([d['x'], y, d0 / 2]) + r * math.cos(math.pi * i / (4 * k)) * np.array([v[2], 0, -v[0]])
                     c.append(((p + (z - p[2]) / v[2] * v)[0], R * math.atan2(y, z)))
                 curvas.append(c)
-            alto = max(math.pi / 2 * R, max(s for c in curvas for _, s in c) + 0.35 * R)
+            alto = max(math.pi / 2 * R, max(s for c in curvas for _, s in c) + (0.22 if m.meio else 0.35) * R)
             xs = [min(curvas[0])[0] - 0.5 * d0] + [(max(a)[0] + min(b)[0]) / 2 for a, b in zip(curvas, curvas[1:])] + [max(curvas[-1])[0] + 0.5 * d0]
             lado, topo = [alto * i / k for i in range(k + 1)], []
             for c, xa, xb in zip(curvas, xs, xs[1:]):
@@ -151,7 +154,7 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
         def colapso(d):
             for g in d['diagonais']:
                 g['v'] = np.array([math.copysign(math.cos(g['a']), g['x']) if len(d['diagonais']) > 1 else 0.0, 0, math.sin(g['a'])])
-            m = Malha(d['fy'], d['h'])
+            m = Malha(d['fy'], d['h'], d.get('x', False))
             (esquerda, direita), fim, pe, lateral = (circular if d['redondo'] else retangular)(m, d['b0'], d['t0'], d['diagonais'], 0.8 * d['perna'])
             pe, lateral = (min(m.X, key=lambda n: np.linalg.norm(m.X[n] - np.array(p))) for p in (pe, lateral))
             for n, p in m.X.items():
@@ -159,6 +162,8 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
                     ops.fix(n, 1, 1, 1, 1, 1, 1)
                 elif n == direita:
                     ops.fix(n, 0, 1, 1, 1, int(len(fim) == 1), 1)
+                elif m.meio and abs(p[2]) < 1e-7:
+                    ops.fix(n, 0, 0, 1, 1, 1, 0)
                 elif abs(p[1]) < 1e-7:
                     ops.fix(n, 0, 1, 0, 1, 0, 1)
             if len(fim) == 2:  # a ponta é o meio da diagonal, ponto de inflexão da treliça: gira, mas não sai do eixo
@@ -253,24 +258,26 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
 
         """;
 
-    /// <summary>Banzo e diagonais iguais, quadrados ou circulares, A36; nó T a 90° com a diagonal comprimida ou nó K a 45° com as pontas das diagonais presas ao eixo delas.</summary>
+    /// <summary>Banzo e diagonais iguais, quadrados ou circulares, A36; nó T ou X (uma diagonal de cada lado) a 90° com a diagonal comprimida, ou nó K a 45° com as pontas das diagonais presas ao eixo delas.</summary>
     [Theory]
-    [InlineData(false, false, 0.150, 0.0063, 0.090, 0.0063)]
-    [InlineData(false, true, 0.150, 0.0063, 0.090, 0.0063)]
-    [InlineData(false, true, 0.150, 0.0063, 0.0675, 0.0063)]
-    [InlineData(true, false, 0.1683, 0.0063, 0.0889, 0.0063)]
-    [InlineData(true, true, 0.1683, 0.0063, 0.0889, 0.0063)]
-    public async Task No_soldado_contra_o_colapso(bool round, bool k, double b0, double t0, double b, double t)
+    [InlineData(false, "T", 0.150, 0.0063, 0.090, 0.0063)]
+    [InlineData(false, "K", 0.150, 0.0063, 0.090, 0.0063)]
+    [InlineData(false, "K", 0.150, 0.0063, 0.0675, 0.0063)]
+    [InlineData(true, "T", 0.1683, 0.0063, 0.0889, 0.0063)]
+    [InlineData(true, "K", 0.1683, 0.0063, 0.0889, 0.0063)]
+    [InlineData(true, "X", 0.1683, 0.0042, 0.0889, 0.0042)]
+    public async Task No_soldado_contra_o_colapso(bool round, string joint, double b0, double t0, double b, double t)
     {
         const double leg = 0.005;
         const string steel = "ASTM A36";
+        var k = joint == "K";
         var angle = k ? Math.PI / 4 : Math.PI / 2;
         var area = round ? Math.PI * (b0 - t0) * t0 : 4 * (b0 - t0) * t0;
         var leans = k ? new[] { -Math.Cos(angle), Math.Cos(angle) } : new[] { 0.0 };
         // Banzo só tracionado (k_n = k_p = 1); 1 kN na diagonal: a resistência é o inverso do aproveitamento, sem a solda.
         var braces = leans.Select((x, i) => new RhsBrace(i + 1, b, b, t, false, angle, x, i, 1 - i, leg)).ToList();
         var step = round
-            ? TubeJointDesign.Check(b0, t0, area, steel, 0, leans.Select((x, i) => new TubeBrace(i + 1, b, t, angle, i, 1 - i, leg) { Lean = x }).ToList(), steel)
+            ? TubeJointDesign.Check(b0, t0, area, steel, 0, leans.Select((x, i) => new TubeBrace(i + 1, b, t, angle, i, 1 - i, leg) { Lean = x, Crossed = joint == "X" }).ToList(), steel)
             : RhsJointDesign.Check(b0, b0, t0, area, steel, 0, braces, steel);
         // Diagonais afastadas até o afastamento mínimo, como na verificação.
         var e = k && !round ? Math.Ceiling(1000 * Math.Max(0, Math.Max(2 * t, 0.5 * (b0 - b)) - RhsJointDesign.Gap(b0, braces[0], braces[1])) * Math.Tan(angle) / 2) / 1000 : 0;
@@ -281,6 +288,7 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
         var data = JsonSerializer.Serialize(new
         {
             redondo = round,
+            x = joint == "X",
             b0,
             t0,
             perna = leg,
@@ -289,11 +297,10 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
             diagonais = leans.Select((x, i) => new { b, t, a = angle, x = (b0 / 2 + e) * x / Math.Sin(angle), n = i == 0 ? -1.0 : 1.0, L = k ? 5 : 3 }),
         });
         var last = await Collapse("colapso", data);
-        Output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"nó {(k ? "K" : "T")} {(round ? "circular" : "retangular")}: norma {norm:F0} kN, colapso {last:F0} kN, razão {last / norm:F2}"));
+        Output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"nó {joint} {(round ? "circular" : "retangular")}: norma {norm:F0} kN, colapso {last:F0} kN, razão {last / norm:F2}"));
 
-        // Diagonal estreita (β < 0,6) em banzo esbelto (b₀/t₀ > 15): a fórmula da tabela 7.10 passa da carga a 3% de b₀, até 0,76
-        // (docs/limitacoes.md, "Nó soldado de treliça em tubo").
-        Assert.InRange(last / norm, k && !round && b < 0.6 * b0 ? 0.75 : 1.0, 2.0);
+        // No K retangular com β < 0,6 e b₀/t₀ > 15 a verificação usa (N_7.10 + 2·N_7.11)/3; só a tabela 7.10 daria 0,82 no caso de β 0,45.
+        Assert.InRange(last / norm, 1.0, 2.0);
     }
 
     /// <summary>

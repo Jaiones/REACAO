@@ -1,3 +1,4 @@
+using Reacao.Codes;
 using Reacao.Codes.Trail;
 using Reacao.Codes.Design;
 using Reacao.Codes.Nbr;
@@ -84,7 +85,7 @@ public static class ColumnBaseDesign
                 {
                     var f = e.Forces;
                     var (n, m, v) = (-f.N, Math.Abs(lying ? f.Mz : f.My), Math.Sqrt(f.Vy * f.Vy + f.Vz * f.Vz));
-                    return new ColumnBaseCheck(e.Combination, n, m, v, WithLug(c, b, n, m, Math.Abs(f.Vy), Math.Abs(f.Vz), Nbr8800ColumnBase.Check(b, n, m, v))) { Vy = Math.Abs(f.Vy), Vz = Math.Abs(f.Vz) };
+                    return new ColumnBaseCheck(e.Combination, n, m, v, WithWeld(model, c, n, m, v, WithLug(c, b, n, m, Math.Abs(f.Vy), Math.Abs(f.Vz), Nbr8800ColumnBase.Check(b, n, m, v)))) { Vy = Math.Abs(f.Vy), Vz = Math.Abs(f.Vz) };
                 })
                 .ToList();
         }
@@ -95,6 +96,53 @@ public static class ColumnBaseDesign
         }
 
         return (checks, checks.Count == 0 ? $"Ligação {c.Id}: sem combinação última com esforços no pilar {c.Column}." : null);
+    }
+
+    /// <summary>Perna do filete do pilar na placa, todo o contorno (o mesmo da ligação genérica e do desenho).</summary>
+    // shortcut: 6 mm fixos porque a base de registro não grava a solda; ler da ligação quando o formato tiver o campo.
+    public const double ColumnWeldLeg = 0.006;
+
+    /// <summary>
+    /// Solda do pilar na placa (NBR 8800 6.2.5.1, Tabela 8), que a 6.7 não cobre: filete de <see cref="ColumnWeldLeg"/>
+    /// por fora e por dentro das mesas e dos dois lados da alma, como linhas (método elástico). A compressão passa por
+    /// contato e só alivia a tração do momento; a cortante fica nos cordões da alma. Faltava: com tração ou momento, a
+    /// base passava sem conferir a solda que os elementos finitos verificam (26/12).
+    /// </summary>
+    private static ColumnBaseResult WithWeld(StructuralModel model, ColumnBaseConnection c, double n, double m, double v, ColumnBaseResult r)
+    {
+        var column = model.Members.First(x => x.Id == c.Column);
+        if (ConnectionChecks.Dimension(column, "d") is not { } d || ConnectionChecks.Dimension(column, "bf") is not { } bf
+            || ConnectionChecks.Dimension(column, "tf") is not { } tf)
+        {
+            return r;
+        }
+
+        var t = 0.7071 * ColumnWeldLeg;
+        var web = d - 2 * tf;
+        var area = t * (4 * bf + 2 * web);
+        var inertia = t * (2 * bf * d * d / 4 + 2 * bf * Math.Pow(d / 2 - tf, 2) + 2 * Math.Pow(web, 3) / 12);
+        var flange = Math.Max(0, m * d / 2 / inertia - n / area);
+        var webStress = Math.Sqrt(Math.Pow(Math.Max(0, m * web / 2 / inertia - n / area), 2) + Math.Pow(v / (2 * web * t), 2));
+        var fwRd = 0.6 * 485e3 / Nbr8800.GammaA2;
+        var u = Math.Max(flange, webStress) / fwRd;
+        r.Trail.Add(new CalcStep
+        {
+            Id = "nbr8800.base.soldapilar",
+            Title = "Solda do pilar na placa de base",
+            Formula = "σ = M·y/I_w − N_c/A_w ≥ 0; τ = V/(2·L_alma·a); √(σ² + τ²) ≤ 0,6·f_w/γ_w2",
+            Symbols = new[]
+            {
+                new TrailSymbol("a", ColumnWeldLeg, "m", "perna do filete, todo o contorno"), new TrailSymbol("I_w", inertia, "m⁴", "linhas pela garganta"),
+                new TrailSymbol("σ_mesa", flange, "kN/m²", ""), new TrailSymbol("σ_alma", webStress, "kN/m²", "resultante com τ"), new TrailSymbol("f_w,Rd", fwRd, "kN/m²", ""),
+            },
+            Value = u,
+            Norm = new NormReference("NBR 8800", "2024", "6.2.5.1, Tabela 8"),
+            Verdict = new TrailVerdict(u <= 1, u),
+        });
+        r.Trail.Verdict = new TrailVerdict(r.Ok && u <= 1, Math.Max(r.Trail.Verdict?.Utilization ?? 0, u));
+        if (u > 1)
+            r.Trail.Comment = $"Solda do pilar na placa: aproveitamento {u:F2} com filete de {ColumnWeldLeg * 1000:0} mm (6.2.5.1).";
+        return r with { Ok = r.Ok && u <= 1 };
     }
 
     /// <summary>Espessura da argamassa sob a placa, e_n de 6.7.2.4 (m).</summary>

@@ -30,6 +30,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
     private Point? _pressAt;
     private Point? _bandEnd;
     private KeyModifiers _pressModifiers;
+    private int _pressClicks;
 
     private enum DragMode
     {
@@ -697,13 +698,15 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             // Escala de cores: cada trecho com a cor do |u| médio das pontas (azul zero, vermelho o máximo), em 64 faixas
             // desenhadas uma vez cada.
             const int steps = 64;
+            var stride = _vm.Simplified ? 4 : 1;
             var bands = new List<Vec2[]>[steps + 1];
             foreach (var t in f.DeformedTraces)
             {
-                for (var i = 0; i + 1 < t.Points.Length; i++)
+                for (var i = 0; i + 1 < t.Points.Length; i += stride)
                 {
-                    var frac = Math.Clamp((t.Magnitudes[i] + t.Magnitudes[i + 1]) / 2 / f.DeformedMax, 0, 1);
-                    (bands[(int)Math.Round(frac * steps)] ??= []).Add([t.Points[i], t.Points[i + 1]]);
+                    var j = Math.Min(i + stride, t.Points.Length - 1);
+                    var frac = Math.Clamp((t.Magnitudes[i] + t.Magnitudes[j]) / 2 / f.DeformedMax, 0, 1);
+                    (bands[(int)Math.Round(frac * steps)] ??= []).Add([t.Points[i], t.Points[j]]);
                 }
             }
 
@@ -1209,6 +1212,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             _pressAt = pos;
             _bandEnd = null;
             _pressModifiers = e.KeyModifiers;
+            _pressClicks = e.ClickCount;
             e.Pointer.Capture(this);
             e.Handled = true;
             return;
@@ -1292,7 +1296,16 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             if (_bandEnd is { } end)
                 _vm.BoxSelect(V(start), V(end), _frame, modifier);
             else
+            {
                 _vm.Click(V(e.GetPosition(this)), _frame, modifier);
+                if (_pressClicks == 2 && !_vm.Interaction.IsPointTool && _vm.Interaction.Selection is { Count: 1 } one)
+                {
+                    if (one.Members.Count == 1)
+                        _vm.Interaction.OpenMember?.Invoke(one.Members.First());
+                    else if (one.Plates.Count == 1)
+                        _vm.Interaction.OpenPlate?.Invoke(one.Plates.First());
+                }
+            }
             _pressAt = null;
             _bandEnd = null;
             e.Pointer.Capture(null);
@@ -1358,17 +1371,19 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var segments = new List<float>();
         foreach (var line in lines)
         {
-            for (var i = 0; i + 1 < line.Length; i++)
+            var step = _vm!.Simplified ? 4 : 1;
+            for (var i = 0; i + 1 < line.Length; i += step)
             {
+                var j = Math.Min(i + step, line.Length - 1);
                 segments.Add((float)line[i].X);
                 segments.Add((float)line[i].Y);
-                segments.Add((float)line[i + 1].X);
-                segments.Add((float)line[i + 1].Y);
+                segments.Add((float)line[j].X);
+                segments.Add((float)line[j].Y);
             }
         }
 
         if (segments.Count > 0)
-            ctx.Custom(new StrokeBatch(new Rect(Bounds.Size), color.ToUInt32(), thickness, segments.ToArray()));
+            ctx.Custom(new StrokeBatch(new Rect(Bounds.Size), color.ToUInt32(), thickness, segments.ToArray(), fast: _vm!.Simplified));
     }
 
     /// <summary>Várias polilinhas (ou polígonos, com <paramref name="closed"/>) numa geometria só, para um desenho só.</summary>

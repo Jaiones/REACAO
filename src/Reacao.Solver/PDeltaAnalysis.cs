@@ -93,6 +93,38 @@ public static class PDeltaAnalysis
         return Solve(model, loadCase, tolerance, out _, out _, maxIterations, factors, linearTerms);
     }
 
+    /// <summary>
+    /// P-Delta com uma rigidez geométrica só, como o caso de P-Delta do SAP2000/ETABS: a combinação
+    /// <paramref name="reference"/> (a de gravidade) é resolvida em 2ª ordem, e o esforço normal e a membrana dela montam
+    /// K + K_g, com que cada caso de <paramref name="cases"/> é resolvido linearmente. Os resultados dos casos se somam:
+    /// cada combinação sai da soma, sem iterar. Aproximação: o esforço normal de cada combinação é o da referência, e o da
+    /// combinação com vento dominante, em alguns pilares, passa dele (P-Delta menor ali). Não vale com barras de um só
+    /// sentido, base que descola ou sólidos (aí a combinação é caso único).
+    /// </summary>
+    /// <param name="referenceAxial">Esforço normal da referência em 2ª ordem (tração positiva), por barra.</param>
+    public static IReadOnlyList<AnalysisResult> FixedGeometric(
+        StructuralModel model,
+        LoadCase reference,
+        IReadOnlyList<LoadCase> cases,
+        double tolerance,
+        int maxIterations,
+        LinearStaticAnalysis.FactorCache? factors,
+        out IReadOnlyDictionary<int, double> referenceAxial)
+    {
+        var solved = Solve(model, reference, tolerance, out var axial, out var membrane, maxIterations, factors);
+        var state = new StiffnessState(axial, membrane, ShellMembraneNodes(model, solved), null, null);
+        referenceAxial = axial;
+        // Todos os casos com a mesma matriz: o primeiro fatora e os outros reaproveitam pelo cache.
+        var cache = factors ?? new LinearStaticAnalysis.FactorCache();
+        var note = Diagnostic.Create(
+            "PDELTA_RIGIDEZ_UNICA", $"2ª ordem com uma rigidez geométrica só, a da combinação \"{reference.Name}\" em P-Delta: este caso se soma aos outros.");
+        return cases.Select(c =>
+        {
+            var r = LinearStaticAnalysis.RunOnce(model, c, StiffnessState.Options(state, factors: cache), out _);
+            return r.WithNotes(r.Diagnostics.Append(note).ToList());
+        }).ToList();
+    }
+
     /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
     private static AnalysisResult RunCore(StructuralModel model, LoadCase loadCase, double tolerance, int maxIterations, LinearStaticAnalysis.FactorCache? factors = null)
     {

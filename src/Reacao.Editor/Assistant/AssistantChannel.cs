@@ -36,9 +36,10 @@ public sealed class AssistantInbox(DocumentSession session)
     }
 
     /// <summary>Valida contra o documento aberto e guarda como pendente. Inválida lança <see cref="ProposalException"/>.</summary>
-    public Proposal Submit(string client, string justification, IReadOnlyList<ProposalOperation> operations)
+    public Proposal Submit(string client, string justification, IReadOnlyList<ProposalOperation> operations,
+        IReadOnlyList<IReadOnlyList<string>>? tags = null)
     {
-        var proposal = Proposal.Create(session.Document, client, justification, operations);
+        var proposal = Proposal.Create(session.Document, client, justification, operations, tags);
         lock (_lock) _all.Add(proposal);
         Received?.Invoke(this, proposal);
         return proposal;
@@ -178,28 +179,32 @@ public sealed class AssistantChannelHost : IAsyncDisposable
     public AssistantChannelHost(AssistantInbox inbox, DocumentSession session, string? pipeName = null)
     {
         var name = pipeName ?? AssistantChannel.DefaultPipeName;
-        _loop = Task.Run(() => RunAsync(name, inbox, session, _cts.Token));
+        // Canal criado já aqui: com a máquina ocupada a tarefa demora a começar, e o cliente desistia antes de achá-lo.
+        var ready = Open(name);
+        _loop = ready is null ? Task.CompletedTask : Task.Run(() => RunAsync(ready, name, inbox, session, _cts.Token));
     }
 
     /// <summary>Motivo de o canal não estar escutando, ou nulo.</summary>
     public string? Error { get; private set; }
 
-    private async Task RunAsync(string name, AssistantInbox inbox, DocumentSession session, CancellationToken ct)
+    private NamedPipeServerStream? Open(string name)
     {
-        while (!ct.IsCancellationRequested)
+        try
         {
-            NamedPipeServerStream pipe;
-            try
-            {
-                pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
-                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-            }
-            catch (IOException e)
-            {
-                Error = e.Message;
-                return;
-            }
+            return new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        }
+        catch (IOException e)
+        {
+            Error = e.Message;
+            return null;
+        }
+    }
 
+    private async Task RunAsync(NamedPipeServerStream? pipe, string name, AssistantInbox inbox, DocumentSession session, CancellationToken ct)
+    {
+        for (; pipe is not null; pipe = ct.IsCancellationRequested ? null : Open(name))
+        {
             await using (pipe)
             {
                 try

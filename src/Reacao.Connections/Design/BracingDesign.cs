@@ -1058,11 +1058,12 @@ public static class BracingDesign
             .Max(m => GoverningAxial(forces, m, c.Node).Compression);
         var webs = braces.Select(b => (Brace: b, F: GoverningAxial(forces, b.Brace, c.Node))).ToList();
         var name = webs.OrderByDescending(x => Math.Max(x.F.Tension, x.F.Compression)).First().F.Combination;
+        (double Angle, double Lean) Foot(Member b) => BracingTemplates.Foot(model, b, chord, c.Node);
         if (cs.Shape == BraceShape.RectangularTube)
         {
             var rhs = webs.Select(x => Section(x.Brace.Brace)! is var ws
                 ? new RhsBrace(x.Brace.Brace.Id, ws.Width, BracingTemplates.Breadth(ws), ws.Thickness, ws.Shape == BraceShape.CircularTube,
-                    BracingTemplates.Angle(x.Brace.Brace, chord, c.Node), BracingTemplates.Cos(x.Brace.Brace, chord, c.Node),
+                    Foot(x.Brace.Brace).Angle, Foot(x.Brace.Brace).Lean,
                     x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
                 : null).ToList();
             return (name.Length > 0 ? name : null, Spliced(RhsJointDesign.Check(cs.Width, cs.Depth, cs.Thickness, cs.Area, chord.Material, chordCompression,
@@ -1070,10 +1071,52 @@ public static class BracingDesign
         }
 
         var tubes = webs.Select(x => new TubeBrace(x.Brace.Brace.Id, Section(x.Brace.Brace)!.Width, Section(x.Brace.Brace)!.Thickness,
-            BracingTemplates.Angle(x.Brace.Brace, chord, c.Node), x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
-            { Lean = BracingTemplates.Cos(x.Brace.Brace, chord, c.Node), Crossed = braces.Count == 1 && Crossed(model, c.Node, chord, x.Brace.Brace) }).ToList();
+            Foot(x.Brace.Brace).Angle, x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
+            {
+                Lean = Foot(x.Brace.Brace).Lean,
+                Crossed = braces.Count == 1 && Crossed(model, c.Node, chord, x.Brace.Brace),
+                Multiplanar = Multiplanar(model, forces, c.Node, chord, braces.Select(b => b.Brace).ToList(), x.Brace.Brace),
+            }).ToList();
         return (name.Length > 0 ? name : null, Spliced(TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, chord.Material, chordCompression, tubes,
             braces[0].Brace.Material, c.Id)));
+    }
+
+    /// <summary>
+    /// Fator μ do nó multiplano de tubo circular (EN 1993-1-8:2005, 7.4.3, tabela 7.9): 1 se todas as barras de tubo do nó
+    /// (fora o banzo) estão no plano de <paramref name="brace"/>; senão, nó X com outro X em outro plano (XX) dá
+    /// 1 + 0,33·N₂/N₁, com N₂/N₁ de sinal contrário pela pior razão das envoltórias (tração de um com compressão do outro, até
+    /// −1), e os demais (KK, X com K/T noutro plano) 0,9. TT fica em 1 (tabela 7.9, 60° ≤ φ ≤ 90°), menos com nó X.
+    /// </summary>
+    // shortcut: envoltórias de tração e compressão de combinações diferentes (a favor da segurança); usar a mesma combinação se reprovar à toa.
+    internal static double Multiplanar(StructuralModel model, IDesignForces forces, int node, Member chord, IReadOnlyList<Member> group, Member brace)
+    {
+        var axis = BracingTemplates.Direction(chord, node);
+        Vector3 Side(Member m)
+        {
+            var d = BracingTemplates.Direction(m, node);
+            var p = d - axis * Vector3.Dot(d, axis);
+            return p.Length < 1e-6 ? default : p * (1 / p.Length);
+        }
+
+        var own = Side(brace);
+        var others = model.Members.Where(m => (m.Start.Id == node || m.End.Id == node) && m.Id != chord.Id && !group.Any(g => g.Id == m.Id)
+            && m.Design?.Role != MemberRole.Purlin && Section(m) is { Tube: true } && Side(m) is var s && s != default && Math.Abs(Vector3.Dot(s, own)) < 0.99).ToList();
+        if (others.Count == 0 || own == default)
+        {
+            return 1;
+        }
+
+        var crossed = group.Count == 1 && Crossed(model, node, chord, brace);
+        var otherX = others.Where(o => others.Any(p => p.Id != o.Id && Vector3.Dot(Side(o), Side(p)) < -0.99)).ToList();
+        if (crossed && otherX.Count > 0)
+        {
+            var n1 = GoverningAxial(forces, brace, node);
+            var ratio = otherX.Select(o => GoverningAxial(forces, o, node)).Max(n2 => Math.Max(
+                n1.Compression > 1e-9 ? n2.Tension / n1.Compression : 0, n1.Tension > 1e-9 ? n2.Compression / n1.Tension : 0));
+            return 1 - 0.33 * Math.Min(1, ratio);
+        }
+
+        return group.Count == 2 || crossed ? 0.9 : 1;
     }
 
     /// <summary>

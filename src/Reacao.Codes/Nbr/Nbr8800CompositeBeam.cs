@@ -237,6 +237,11 @@ public static class Nbr8800CompositeBeam
         root.Value = mrd;
         root.Norm = Nbr8800.Ref(kind == 'e' ? "L.6.3.1.2" : $"L.6.3.1.1.1-{kind})");
         root.Verdict = moment is { } m ? Nbr8800.Verdict(m, mrd) : null;
+        if (kind != 'e')
+            root.Symbols = [.. root.Symbols, S("β_vm", beam.BetaVm, "", "viga contínua ou biapoiada"), S("d", d, "m", "altura do perfil"), S("t_c", tc, "m", "espessura da laje"), S("h_F", hf, "m", "altura da fôrma"),
+                S("η_c", eta, "", "fragilidade do concreto"), S("f_cd", fcd, "kN/m²", "f_ck/γ_c"), S("b", b, "m", "largura efetiva"), S("ΣQ_Rd", sumQ, "kN", "conectores entre o momento máximo e o apoio")];
+        if (moment is { } ms)
+            root.Symbols = [.. root.Symbols, S("M_Sd", ms, "kN·m", "momento fletor de cálculo")];
 
         // Grau mínimo de interação (L.6.3.1.1.2), só com interação parcial.
         var minimum = 0.0;
@@ -492,7 +497,7 @@ public static class Nbr8800CompositeBeam
         var tension = plates * fyd - compressed;
         var mrd = tds * d3 + tension * d4 + compressed * d5;
 
-        var hp = 2 * Math.Max(0, yp - steel.Tf);
+        var hp = 2 * Math.Clamp(yp - steel.Tf, 0, steel.D - 2 * steel.Tf);
         var flangeOk = steel.Bf / (2 * steel.Tf) <= 0.38 * grade.RootEOverFy;
         var webOk = hp / steel.Tw <= 3.76 * grade.RootEOverFy;
         var studsOk = connectorForce >= tds;
@@ -831,6 +836,14 @@ public static class Nbr8800CompositeBeam
             yp = cad / (aaf * fyd) * s.Tf;
             compressedArea = s.Bf * yp;
             compressedMoment = compressedArea * yp / 2;
+        }
+        else if (cad > (aaf + aaw) * fyd)
+        {
+            // Linha neutra na outra mesa: só no momento negativo, com armadura que resiste a mais que a alma.
+            var flangeDepth = (cad / fyd - aaf - aaw) / s.Bf;
+            yp = s.Tf + hw + flangeDepth;
+            compressedArea = cad / fyd;
+            compressedMoment = aaf * s.Tf / 2 + aaw * s.D / 2 + s.Bf * flangeDepth * (s.Tf + hw + flangeDepth / 2);
         }
         else
         {

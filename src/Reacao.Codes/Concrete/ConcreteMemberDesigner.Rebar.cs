@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes.Design;
@@ -52,7 +54,19 @@ public sealed partial class ConcreteMemberDesigner
         Func<Vector3, double, double, Vector3> At, IReadOnlyList<(double Y, double Z)> Positions);
 
     // Pé, topo, eixos e posições das barras do pilar (armadura gravada ou automática), como vão para o Revit.
-    private static ColumnGeometry? ColumnFrame(StructuralModel model, int memberId, IDesignForces forces)
+    private static ColumnGeometry? ColumnFrame(StructuralModel model, int memberId, IDesignForces forces) =>
+        ColumnFrames.GetOrCreateValue(forces).GetOrAdd(new(model, model.Reinforcements, memberId),
+            _ => new(() => NewColumnFrame(model, memberId, forces))).Value;
+
+    // O detalhamento de uma viga pede o dos pilares dos apoios e o das vigas que cruzam a corrida dela, os mesmos para dezenas
+    // de vigas. Ficam guardados com os esforços, que são de um cálculo só, como em Columns.
+    private static readonly ConditionalWeakTable<IDesignForces, ConcurrentDictionary<DetailKey, Lazy<ColumnGeometry?>>> ColumnFrames = [];
+    private static readonly ConditionalWeakTable<IDesignForces, ConcurrentDictionary<DetailKey, Lazy<ConcreteBeamDetail?>>> BeamDetails = [];
+
+    // Armadura gravada troca a lista inteira do modelo: a lista na chave faz o detalhe ser refeito.
+    private readonly record struct DetailKey(StructuralModel Model, IReadOnlyList<MemberReinforcement> Reinforcements, int Member);
+
+    private static ColumnGeometry? NewColumnFrame(StructuralModel model, int memberId, IDesignForces forces)
     {
         var m = model.GetMember(memberId);
         var saved = model.Reinforcements.FirstOrDefault(r => r.Member == memberId);
@@ -73,7 +87,67 @@ public sealed partial class ConcreteMemberDesigner
         var positions = detail.Circle
             ? ColumnDetailing.CircularPositions(b, c, detail.Stirrups.Diameter, detail.Bars.Diameter, detail.Bars.Count)
             : ColumnDetailing.Positions(b, h, c, detail.Stirrups.Diameter, detail.Bars.Diameter, detail.Bars.Count);
-        return new(m, detail, bottom, top, (top - bottom).Normalized(), At, [.. positions.Select(p => (p.Y, p.Z))]);
+        var list = positions.Select(p => (p.Y, p.Z)).ToList();
+        if (!detail.Circle)
+            ClearOfBeams(model, m, list, b, h, detail.Cover + detail.Stirrups.Diameter + detail.Bars.Diameter / 2,
+                detail.Bars.Diameter, p => At(top, p.Y, p.Z));
+        return new(m, detail, bottom, top, (top - bottom).Normalized(), At, list);
+    }
+
+    /// <summary>
+    /// Barra intermediária do pilar fora da faixa das barras das vigas que chegam nos nós dele (a do pé pode ter a face de
+    /// cima acima do nó, pela inserção): anda ao longo da face até
+    /// a borda da faixa (meia largura da viga menos cobrimento e estribo, mais meia barra do pilar), para a barra da viga
+    /// passar entre as do pilar. Só quando cabe na face com a folga de 18.3.2.2 (máx(20 mm, φ, 1,2·19 mm)) e o espaçamento
+    /// máximo de 18.4.2.2 (40 cm e 2b); cantos não andam. Barra que sai do meio da face para perto do canto só ganha braço
+    /// na flexão: o cálculo com ela no meio fica a favor da segurança.
+    /// shortcut: cobrimento e estribo da viga tomados iguais aos do pilar (5 mm); faixa da viga reta (sem mísula).
+    /// </summary>
+    private static void ClearOfBeams(StructuralModel model, Member column, List<(double Y, double Z)> positions,
+        double b, double h, double e, double phi, Func<(double Y, double Z), Vector3> plan)
+    {
+        var gap = Math.Max(Math.Max(0.020, phi), 1.2 * 0.019);
+        var maxSpacing = Math.Min(0.40, 2 * Math.Min(b, h));
+        var beams = new[] { column.End, column.Start }.SelectMany(node => model.Members.Where(o => (o.Start == node || o.End == node)
+            && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Beam && WebOf(o) is not null).Select(o => (Beam: o, Node: node))).ToList();
+        foreach (var (beam, node) in beams)
+        {
+            var (offStart, offEnd) = AxisOffsets(beam);
+            var axis = beam.Start == node ? beam.StartPoint + offStart : beam.EndPoint + offEnd;
+            var dir = Flat(beam.EndPoint - beam.StartPoint);
+            if (dir.Length < 1e-9)
+                continue;
+            dir = dir.Normalized();
+            var n = new Vector3(-dir.Y, dir.X, 0);
+            var band = WebOf(beam)!.Value.B / 2 - (e - phi / 2) + phi / 2;
+            double Across((double Y, double Z) p) => Vector3.Dot(Flat(plan(p) - axis), n);
+            for (var i = 0; i < positions.Count; i++)
+            {
+                var (y, z) = positions[i];
+                var (onSide, onFace) = (Math.Abs(y - e) < 1e-6 || Math.Abs(y - (b - e)) < 1e-6, Math.Abs(z - e) < 1e-6 || Math.Abs(z - (h - e)) < 1e-6);
+                if (onSide == onFace || Math.Abs(Across(positions[i])) >= band - 1e-6)
+                    continue; // canto (ou fora da borda), ou já fora da faixa
+                // Ao longo da face: z na face lateral (y fixo), y na de cima/baixo (z fixo).
+                var slide = onSide ? (Y: 0.0, Z: 1.0) : (Y: 1.0, Z: 0.0);
+                var rate = Across((y + slide.Y, z + slide.Z)) - Across((y, z)); // quanto a posição na faixa muda por metro
+                if (Math.Abs(rate) < 0.3)
+                    continue; // face paralela à viga: andar nela não tira da faixa
+                var s0 = Across(positions[i]);
+                var options = new[] { band, -band }.Select(t => (t - s0) / rate).OrderBy(Math.Abs);
+                foreach (var move in options)
+                {
+                    var moved = (Y: y + slide.Y * move, Z: z + slide.Z * move);
+                    var along = onSide ? moved.Z : moved.Y;
+                    var face = positions.Where((q, k) => k != i && (onSide ? Math.Abs(q.Y - y) < 1e-6 : Math.Abs(q.Z - z) < 1e-6))
+                        .Select(q => onSide ? q.Z : q.Y).Append(along).Order().ToList();
+                    var limit = onSide ? h : b;
+                    if (along < e - 1e-9 || along > limit - e + 1e-9 || face.Zip(face.Skip(1)).Any(x => x.Second - x.First < phi + gap - 1e-9 || x.Second - x.First > maxSpacing + 1e-9))
+                        continue;
+                    positions[i] = moved;
+                    break;
+                }
+            }
+        }
     }
 
     // O pilar de concreto que sai do nó de cima e sobe (o lance de cima).
@@ -252,6 +326,20 @@ public sealed partial class ConcreteMemberDesigner
             through[atStart] = (owner, pairs, theirs);
         }
 
+        // Barras dos pilares nos nós da corrida (lance de baixo e de cima), pela posição na largura da viga: a barra da viga
+        // que passaria sobre uma delas anda de lado até o vão entre elas, sem chegar mais perto das outras barras da camada
+        // que a folga de 18.3.2.2 (a posição na largura não entra no cálculo da viga). A corrida toda olha os mesmos
+        // pilares e acha as mesmas posições, e o traspasse por contato continua encostado.
+        // shortcut: sem olhar a altura (barra de cima acima do topo do pilar da cobertura também desvia); pilar inclinado
+        // conta pelos pontos da polilinha.
+        var columnBars = RunNodes(model, m).SelectMany(node => model.Members.Where(o => o.Id != m.Id && (o.Start == node || o.End == node)
+                && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Column))
+            .DistinctBy(o => o.Id)
+            .SelectMany(o => ColumnRebars(model, o.Id, forces)?.Bars.Where(r => r.Kind == RebarKind.Longitudinal) ?? [])
+            .SelectMany(r => r.Points.Select(p => (Y: Vector3.Dot(p - m.StartPoint - offStart, ey) + b / 2, Phi: r.Diameter)))
+            .DistinctBy(x => (Math.Round(x.Y, 4), x.Phi)).ToList();
+        bool HitsColumn(double y, double phi) => columnBars.Any(cb => Math.Abs(cb.Y - y) < (phi + cb.Phi) / 2 - 1e-4);
+
         // Posições na seção por face, olhando todas as marcas: cada camada tem n posições igualmente espaçadas (o maior
         // número de barras da face numa mesma seção, até o que cabe com o espaçamento livre de 18.3.2.2, pelo maior φ);
         // cada barra, na ordem das marcas, fica na primeira posição livre no trecho dela, cantos primeiro, camada 1
@@ -270,6 +358,8 @@ public sealed partial class ConcreteMemberDesigner
             var perLayer = Math.Max(2, (int)Math.Floor((free + phiMax + gap) / (phiMax + gap) + 1e-9));
             var most = face.SelectMany(bar => new[] { bar.Start, bar.End }).Max(x => face.Where(o => o.Start <= x + 1e-9 && o.End >= x - 1e-9).Sum(o => o.Quantity));
             var taken = new List<(int Layer, int Slot, double From, double To)>();
+            var placed = new List<(int Layer, double Y, double Phi, double From, double To)>();
+            var shiftedBars = new List<(int Layer, double Y, double Depth, double Phi, double From, double To)>();
             int SlotsIn(int layer) => Math.Max(1, Math.Min(perLayer, most - layer * perLayer));
             // Cantos primeiro e depois de fora para dentro: 0, n−1, 1, n−2, …
             static IEnumerable<int> Order(int n) => Enumerable.Range(0, n).Select(i => i % 2 == 0 ? i / 2 : n - 1 - i / 2);
@@ -325,24 +415,55 @@ public sealed partial class ConcreteMemberDesigner
                     var n0 = SlotsIn(layer);
                     var y = c + t + phiMax / 2 + (n0 == 1 ? free / 2 : free * slot / (n0 - 1));
                     var depth = c + t + phi / 2 + layer * (phiMax + gap) + (bottom ? cross.Bottom : cross.Top);
+                    List<Vector3> Points(double y, double depth)
+                    {
+                        var z = bottom ? depth : h - depth;
+                        return
+                        [
+                            .. hookFrom ? [At(barFrom, y, z + up * leg)] : Array.Empty<Vector3>(),
+                            At(barFrom, y, z), At(barTo, y, z),
+                            .. hookTo ? [At(barTo, y, z + up * leg)] : Array.Empty<Vector3>(),
+                        ];
+                    }
+
+                    // Contra a barra do pilar: até 3 cm para cada lado, de mm em mm, primeiro para o meio da seção. Sem
+                    // lugar, fica onde está.
+                    double Avoid(double y)
+                    {
+                        if (!HitsColumn(y, phi))
+                            return y;
+                        var (lo, toMiddle) = (c + t + phi / 2, y <= b / 2 ? 1 : -1);
+                        bool Crowds(double y2) => placed.Any(o => o.Layer == layer && o.From < barTo - 1e-9 && o.To > barFrom + 1e-9
+                            && Math.Abs(o.Y - y2) < (o.Phi + phi) / 2 + gap - 1e-9 && Math.Abs(o.Y - y2) < Math.Abs(o.Y - y) - 1e-9);
+                        return Enumerable.Range(1, 30).SelectMany(k => new[] { y + toMiddle * k * 0.001, y - toMiddle * k * 0.001 })
+                            .Where(y2 => y2 >= lo - 1e-9 && y2 <= b - lo + 1e-9 && !Crowds(y2) && !HitsColumn(y2, phi))
+                            .DefaultIfEmpty(y).First();
+                    }
+
+                    // A posição livre do pilar vem antes do traspasse: o vizinho, com o mesmo pilar, acha a mesma.
+                    y = Avoid(y);
+                    // A folga da camada conta antes do traspasse por contato, que anda com a camada toda.
+                    placed.Add((layer, y, phi, barFrom, barTo));
                     // Traspasse por contato com a barra do vizinho: uma viga sim, outra não, ao longo da corrida (pela
                     // posição dela), para o meio da seção, o maior φ entre o dela e o dos vizinhos. As duas metades andam em
                     // sentidos opostos e duas posições vizinhas se aproximam o dobro disso: sem espaço, o mesmo deslocamento
                     // para dentro na altura, na folga até a camada seguinte.
                     if (shifted && (barFrom < 0 || barTo > m.Length))
                     {
+                        // Ao lado cairia sobre a barra do pilar: também na altura.
                         var step = Math.Max(phi, phiNeighbour);
-                        if (n0 > 1 && free / (n0 - 1) < 2 * step + phi - 1e-9)
+                        // Nem sobre outra barra desta camada já deslocada (a do meio, tirada do pilar, pode ter passado do meio).
+                        var aside = y + (y <= b / 2 + 1e-9 ? step : -step);
+                        bool Touches(double y2) => shiftedBars.Any(o => o.Layer == layer && o.From < barTo - 1e-9 && o.To > barFrom + 1e-9
+                            && Math.Abs(o.Depth - depth) < 1e-9 && Math.Abs(o.Y - y2) < (o.Phi + phi) / 2 - 1e-9);
+                        if ((n0 > 1 && free / (n0 - 1) < 2 * step + phi - 1e-9) || HitsColumn(aside, phi) || Touches(aside))
                             depth += step;
                         else
-                            y += y <= b / 2 + 1e-9 ? step : -step;
+                            y = aside;
                     }
-                    var z = bottom ? depth : h - depth;
-                    var points = new List<Vector3>();
-                    if (hookFrom) points.Add(At(barFrom, y, z + up * leg));
-                    points.Add(At(barFrom, y, z));
-                    points.Add(At(barTo, y, z));
-                    if (hookTo) points.Add(At(barTo, y, z + up * leg));
+
+                    var points = Points(y, depth);
+                    shiftedBars.Add((layer, y, depth, phi, barFrom, barTo));
                     list.Add(new RebarPlacement(bar.Mark, RebarKind.Longitudinal, phi, points, 0, 0, BeamDetailing.MandrelDiameter(phi)) { Layer = layer + 1 });
                 }
             }
@@ -416,7 +537,10 @@ public sealed partial class ConcreteMemberDesigner
     private sealed record TopBar(double Phi, double Reach, bool FarHook, bool Pairable);
 
     // Detalhe da viga com a armadura gravada, como vai para o Revit.
-    private static ConcreteBeamDetail? SavedBeamDetail(StructuralModel model, int id, IDesignForces forces)
+    private static ConcreteBeamDetail? SavedBeamDetail(StructuralModel model, int id, IDesignForces forces) =>
+        BeamDetails.GetOrCreateValue(forces).GetOrAdd(new(model, model.Reinforcements, id), _ => new(() => NewBeamDetail(model, id, forces))).Value;
+
+    private static ConcreteBeamDetail? NewBeamDetail(StructuralModel model, int id, IDesignForces forces)
     {
         var saved = model.Reinforcements.FirstOrDefault(r => r.Member == id);
         AdoptedBars? Bars(BarSet? set) => set is null ? null : new AdoptedBars(set.Count, set.Diameter);

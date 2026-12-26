@@ -96,8 +96,15 @@ public class DesignPropertyTests(ITestOutputHelper output)
     private static SectionForces[] Reverse(SectionForces[] s) =>
         s.Reverse().Select(f => new SectionForces(L - f.X, f.N, -f.Vy, -f.Vz, f.T, f.My, f.Mz)).ToArray();
 
-    private static Dictionary<string, double> Utilizations(MemberCheckResult r) =>
-        r.Checks.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.Max(c => c.Utilization));
+    // Esbeltez recomendada com força axial desprezível vira nota (5.2.8.1, 5.3.7.1): conta como verificação com zero, para
+    // que a recomendação que some com o aço mais forte (a força axial fica abaixo de 5% da resistente) não pareça omissão.
+    private static Dictionary<string, double> Utilizations(MemberCheckResult r)
+    {
+        var u = r.Checks.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.Max(c => c.Utilization));
+        if (r.Notes.Any(n => n.Id == "ESBELTEZ_FORCA_AXIAL_DESPREZIVEL"))
+            u.TryAdd("nbr8800.esbeltez", 0);
+        return u;
+    }
 
     private static string Describe(SectionForces[] s) => string.Join(" | ", s.Select(f => $"x={f.X:0.##} N={f.N:0.#} Vy={f.Vy:0.#} Vz={f.Vz:0.#} T={f.T:0.###} My={f.My:0.##} Mz={f.Mz:0.##}"));
 

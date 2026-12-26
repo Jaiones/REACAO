@@ -54,16 +54,18 @@ public static partial class ProjectMemorial
             sb.Append(System.FormattableString.Invariant($"<line x1=\"{cx - ux * 16:0.#}\" y1=\"{cy - uy * 16:0.#}\" x2=\"{cx + ux * 16:0.#}\" y2=\"{cy + uy * 16:0.#}\" stroke=\"black\" stroke-width=\"2\"/>"));
             var (hx, hy) = (cx + ux * 16, cy + uy * 16); // ponta da seta: triângulo
             sb.Append(System.FormattableString.Invariant($"<polygon points=\"{hx + ux * 6:0.#},{hy + uy * 6:0.#} {hx - uy * 4:0.#},{hy + ux * 4:0.#} {hx + uy * 4:0.#},{hy - ux * 4:0.#}\" fill=\"black\"/><text x=\"{cx:0.#}\" y=\"{cy + 30:0.#}\" text-anchor=\"middle\">vento</text>"));
+            var walls = new List<(string Key, int Panel, string Value, string Color, double X, double Y, string Anchor, double Out, double Ce, double CeQ)>();
             foreach (var t in d.GroupBy(t => t.Panel).Select(g => g.First()))
             {
                 if (model.FindLoadPanel(t.Panel) is not { } panel) continue;
                 var o = panel.Outline;
-                var label = E($"P{t.Panel}: {N(t.Ce, "0.00")} · {N(t.Ce * t.Q, "0.00")}");
                 if (Math.Abs(PlaneGeometry.Normal(o).Z) > 0.05)
                 {
                     var poly = string.Join(" ", o.Select(p => $"{X(p.X)},{Y(p.Y)}"));
                     sb.Append($"<polygon points=\"{poly}\" fill=\"{Fill(t.Ce)}\" stroke=\"#555\" stroke-width=\"0.6\"/>");
-                    sb.Append($"<text x=\"{X(o.Average(p => p.X))}\" y=\"{Y(o.Average(p => p.Y))}\" text-anchor=\"middle\" fill=\"{Color(t.Ce)}\">{label}</text>");
+                    // Panos horizontais um sobre o outro (pisos escolhidos para o vento) dividem o rótulo como as paredes.
+                    var (px, py) = ((o.Average(p => p.X) - x0) * scale + Margin, (y1 - o.Average(p => p.Y)) * scale + Margin);
+                    walls.Add((System.FormattableString.Invariant($"{px:0}|{py:0}"), t.Panel, $"{N(t.Ce, "0.00")} · {N(t.Ce * t.Q, "0.00")}", Color(t.Ce), px, py, "middle", 1, t.Ce, t.Ce * t.Q));
                 }
                 else
                 {
@@ -76,8 +78,65 @@ public static partial class ProjectMemorial
                     var side = Math.Abs(n.X) > 0.5;
                     var (lx, ly) = ((mx - x0) * scale + Margin + away * n.X * 8, (y1 - my) * scale + Margin - away * n.Y * 14 + (side ? 3 : 4));
                     var anchor = !side ? "middle" : away * n.X > 0 ? "start" : "end";
-                    sb.Append(System.FormattableString.Invariant($"<text x=\"{lx:0.#}\" y=\"{ly:0.#}\" text-anchor=\"{anchor}\" fill=\"{Color(t.Ce)}\">")).Append(label).Append("</text>");
+                    walls.Add((System.FormattableString.Invariant($"{lx:0}|{ly:0}"), t.Panel, $"{N(t.Ce, "0.00")} · {N(t.Ce * t.Q, "0.00")}", Color(t.Ce), lx, ly, anchor, -away * n.Y, t.Ce, t.Ce * t.Q));
                 }
+            }
+
+            // Paredes de vários pavimentos caem no mesmo traço da planta: um rótulo por valor, com os panos juntos, em vez de
+            // vários textos um sobre o outro (prédio de 5 pavimentos).
+            static string Names(IEnumerable<int> panels)
+            {
+                var ids = panels.Order().ToList();
+                return ids.Count <= 3 ? string.Join(", ", ids.Select(i => $"P{i}")) : $"P{ids[0]}…P{ids[^1]} ({ids.Count} panos)";
+            }
+
+            string Range(IEnumerable<double> v)
+            {
+                var (lo, hi) = (N(v.MinBy(Math.Abs), "0.00"), N(v.MaxBy(Math.Abs), "0.00"));
+                return lo == hi ? lo : $"{lo}…{hi}";
+            }
+
+            var spots = walls.GroupBy(x => x.Key).Select(spot =>
+            {
+                var lines = spot.GroupBy(x => x.Value).Select(same => (Text: $"{Names(same.Select(x => x.Panel))}: {same.Key}", same.First().Color)).ToList();
+                // Prédio alto: um valor por pavimento empilharia dezenas de linhas sobre o título; fica uma linha por sinal com
+                // a faixa (cada pano está na tabela de coeficientes do memorial técnico).
+                // Nas laterais o texto cresce para fora da folha: os panos numa linha e a faixa na de baixo.
+                if (lines.Count > 2)
+                    lines = [.. spot.GroupBy(x => x.Ce >= 0).SelectMany(g => (IEnumerable<(string, string)>)(spot.First().Anchor == "middle"
+                        ? [($"{Names(g.Select(x => x.Panel))}: {Range(g.Select(x => x.Ce))} · {Range(g.Select(x => x.CeQ))}", g.First().Color)]
+                        : [($"{Names(g.Select(x => x.Panel))}:", g.First().Color), ($"{Range(g.Select(x => x.Ce))} · {Range(g.Select(x => x.CeQ))}", g.First().Color)]))];
+                return (First: spot.First(), Lines: lines);
+            }).ToList();
+            // Traços de cima e de baixo um ao lado do outro: cada rótulo vai para a primeira linha para fora onde não toca o
+            // vizinho (largura estimada de 5,3 px por caractere na fonte de 10 px).
+            var row = new Dictionary<string, int>();
+            foreach (var edge in spots.Where(x => x.First.Anchor == "middle" && Math.Abs(x.First.Out) > 0.5).GroupBy(x => (Math.Round(x.First.Y), Math.Sign(x.First.Out))))
+            {
+                var ends = new List<double>(); // fim do último rótulo em cada linha
+                foreach (var spot in edge.OrderBy(x => x.First.X))
+                {
+                    var width = spot.Lines.Max(l => l.Text.Length) * 5.3;
+                    var (from, to) = (spot.First.X - width / 2, spot.First.X + width / 2);
+                    var k = 0;
+                    while (Enumerable.Range(k, spot.Lines.Count).Any(r => r < ends.Count && ends[r] + 6 > from))
+                        k++;
+                    for (var r = k; r < k + spot.Lines.Count; r++)
+                    {
+                        while (ends.Count <= r) ends.Add(double.MinValue);
+                        ends[r] = to;
+                    }
+
+                    row[spot.First.Key] = k;
+                }
+            }
+
+            foreach (var (f, lines) in spots)
+            {
+                var k = row.GetValueOrDefault(f.Key);
+                var step = Math.Abs(f.Out) > 0.5 ? 11 * Math.Sign(f.Out) : 11; // de cima para cima, de baixo para baixo; nas laterais, para baixo
+                foreach (var (text, color) in lines)
+                    sb.Append(System.FormattableString.Invariant($"<text x=\"{f.X:0.#}\" y=\"{f.Y + step * k++:0.#}\" text-anchor=\"{f.Anchor}\" fill=\"{color}\">")).Append(E(text)).Append("</text>");
             }
             sb.Append(System.FormattableString.Invariant($"<text x=\"8\" y=\"{hgt + 6:0.#}\">")).Append(E("Pano: Ce médio · Ce·q. Cobertura em polígonos, paredes em traços no contorno.")).Append("</text>");
             sb.Append(System.FormattableString.Invariant($"<text x=\"8\" y=\"{hgt + 20:0.#}\">")).Append(E("Vermelho empurra para dentro, azul é sucção; a interna Cpi·q soma-se em cada caso.")).Append("</text>");
@@ -113,7 +172,7 @@ public static partial class ProjectMemorial
         double U(double u) => (u - u0) * scale + Margin;
         double Z(double z) => (z1 - z) * scale + Margin;
         var (cu, cz) = ((u0 + u1) / 2, (z0 + z1) / 2);
-        var arrowY = Z(z0 + 0.2 * (z1 - z0));
+        var arrowY = Z(z0) + 30; // abaixo da linha do terreno: na altura das paredes a seta cobria os rótulos empilhados
         var sb = new System.Text.StringBuilder();
         sb.Append(System.FormattableString.Invariant($"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w:0.#} {h + 30:0.#}\" width=\"{w:0.#}\" font-size=\"10\">"));
         sb.Append("<text x=\"8\" y=\"16\" font-size=\"13\">").Append(E($"Vento a {N(angle, "0")}° — corte no plano do vento")).Append("</text>");
@@ -154,6 +213,30 @@ public static partial class ProjectMemorial
     }
 
     private static string E(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+
+    /// <summary>
+    /// Como refazer à mão os coeficientes do projeto (pedido do coordenador, 26/12): de onde vem q(z), qual tabela e qual
+    /// zona cada pano usa, como o Ce médio sai da área do pano, a pressão q·(Ce − Cpi) e um pano de exemplo com números.
+    /// </summary>
+    internal static IReadOnlyList<string> WindHowTo(StructuralModel model)
+    {
+        if (WindMemorialOf(model) is not { } m || m.Panels.Count == 0)
+            return [];
+        var (a, b) = (Math.Max(m.PlanA, m.PlanB), Math.Min(m.PlanA, m.PlanB));
+        var text = new List<string>
+        {
+            $"Como refazer à mão. 1) Pressão dinâmica: q(z) = 0,613·Vk², com Vk = V0·S1·S2(z)·S3 = {N(m.V0, "0.#")}·{N(m.S1, "0.##")}·S2(z)·{N(m.S3, "0.##")} m/s, S2 da categoria {m.Category} e da classe {m.Class} ({m.Code}, 5.3); a tabela do perfil traz q em cada cota.",
+            $"2) Geometria das tabelas: retângulo envolvente dos panos de {N(a)} × {N(b)} m (a × b), h = {N(m.Eave)} m até o topo das paredes (topo da edificação a {N(m.Height)} m), h/b = {N(m.Eave / b, "0.##")} e a/b = {N(a / b, "0.##")}. Com esses números se lê, em cada direção, a linha da Tabela 6 (paredes) e da tabela do telhado indicada na coluna \"Tabela\"; a coluna \"Zona\" diz quais zonas da tabela o pano toca.",
+            "3) Ce médio: o pano recebe a média do coeficiente na sua área, ponderada pela área de cada zona e, nas paredes, por q(z) na altura; o q médio da tabela é essa média de q. Quando a coluna \"Zona\" traz um ajuste do Reação (canto reentrante, cumeeira paralela ao lado menor, túnel virtual), ele está descrito nas limitações e na ADR 0120 e é a favor da segurança em relação à tabela pura.",
+            $"4) Pressão no pano: p = q médio·(Ce médio − Cpi), positiva empurrando para dentro, em cada caso de Cpi ({string.Join("; ", m.Cpi.Select(c => N(c)))}).",
+        };
+        if (m.Panels.FirstOrDefault(t => t.Kind.StartsWith("parede", StringComparison.Ordinal) && t.Ce > 0) is { } ex && m.Cpi.Count > 0)
+        {
+            var cpi = m.Cpi.Min();
+            text.Add($"Exemplo: pano {ex.Panel} a {N(ex.Direction, "0")}°, {ex.Kind}, {ex.Source}, zona {ex.Zones}: Ce médio {N(ex.Ce, "0.###")} e q médio {N(ex.Q, "0.###")} kN/m²; com Cpi = {N(cpi)}, p = {N(ex.Q, "0.###")}·({N(ex.Ce, "0.###")} − ({N(cpi)})) = {N(ex.Q * (ex.Ce - cpi), "0.###")} kN/m² para dentro.");
+        }
+        return text;
+    }
 
     internal static IEnumerable<MemorialTable> WindTrace(StructuralModel model)
     {

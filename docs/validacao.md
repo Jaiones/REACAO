@@ -13,21 +13,51 @@ Como ler a coluna "Causa":
 
 ## Resumo
 
-| Área | Fonte | Resultado | Achado contra a segurança |
-|---|---|---|---|
-| Análise (barras, cascas, sólidos, dinâmica, não linear) | McKenzie, Martha, Hibbeler, Logan, Timoshenko e Gere, AFNOR SSLL, SAP2000, Advance Design, Code_Aster e outras | Iguais ou dentro do arredondamento publicado | Um no Martha 10.7 (cortante junto ao apoio da linha de influência), corrigido pelo Motor |
-| Estabilidade global (γz, α, B2, P-Delta) | Soluções fechadas: pilar em balanço (Timoshenko e Gere 1.2) e fator k/(k − ΣP/h) | Exatos; P-Delta dentro de 0,03% | Nenhum |
-| Vento NBR 6123 | Pinheiro, cap. 11 (galpão); Calil e Molina, cap. 2 (treliça Howe) | Até 6%, explicados pelo q do livro | Um no gerador (h do oitão), corrigido |
-| Concreto NBR 6118 | Bastos (UNESP): vigas, cortante, sapata, pilares | Iguais; pilares a 0,1% | Nenhum |
-| Aço NBR 8800 (barras) | Relatório do CYPE 3D (W 250 × 44,8) | Dentro de 0,1% | Nenhum |
-| Formados a frio NBR 14762 | Aula 5 do Calculista de Aço (Ue 200 × 75 × 25 × 3,00) | Dentro de 1%; faixas finitas 2% a 4% abaixo | Nenhum |
-| Ligações simples | SCI P358, exemplos 1 (chapa de cisalhamento e de extremidade) | Diferenças de norma explicadas | **Sim**: pressão de contato na alma da viga apoiada sem a borda da ponta (411 contra 291 kN), enviada à frente Ligações |
-| Bases de pilar | SCI P460, exemplo 1 | Placa 6% mais grossa no Reação | Nenhum |
-| Ligações de momento | SCI P398, exemplo C.1 (pela malha) | Reação reprova no M_j,Rd do livro (linha 1 a 1,20) | Nenhum (lado seguro) |
-| Tubos (emendas e bases) | SCI P358, exemplos 3, 4 e 5 | Iguais | Nenhum |
-| Projetos completos (galpão, prédio de aço e prédio de concreto) | Três monografias de acesso aberto da UFMG e da UFRJ | Esforços até 4%; cada diferença maior tem causa | **Sim**, uma: seção composta com perfil do usuário saía "não verificada", corrigida |
-| Ligações, fundações e vigas mistas de acesso aberto | Quatro trabalhos da UFMG | Iguais com os dados da fonte; cada diferença tem causa | Nenhum |
-| Madeira NBR 7190:2022 | Ponte em arco de madeira colada (UFRJ Macaé, 2023) | Iguais depois da correção | **Sim**: as resistências da madeira colada saíam sem o k_mod3 de 6.7.4.9 (5% a mais), corrigido |
+Quadro único do que já foi comparado com número publicado por outra pessoa. "Maior diferença" é a do Reação contra a fonte com os mesmos dados; erro da fonte fica nas tabelas de cada seção. Atualizado em 26/12/2026.
+
+| Assunto | Fonte | Maior diferença | Causa | Erro do Reação achado, contra a segurança |
+|---|---|---|---|---|
+| Análise (barras, cascas, sólidos, dinâmica, não linear) | McKenzie, Martha, Hibbeler, Logan, Timoshenko e Gere, AFNOR SSLL, SAP2000, Advance Design, Code_Aster e outras | Iguais ou dentro do arredondamento publicado | Arredondamento | Um, no Martha 10.7 (cortante junto ao apoio da linha de influência), corrigido |
+| Pórticos de aço em 2ª ordem | Ziemian e Ziemian, 22 pórticos | P-Delta 3,4% | Método: barra sem dividir perto da carga crítica | Nenhum |
+| Estabilidade global (γz e P-Delta) | Timoshenko e Gere 1.2; Paiva (UFRJ, 2023); Cunha (UFMG, 2017) | γz igual; P-Delta 5% acima no 1º andar | Método: a fonte não conta a curvatura do pilar carregado (P-δ) | Nenhum |
+| Vento em galpão (zonas, q) | Pinheiro; Calil e Molina; PUC Goiás; galpões da UFRJ (2012) e da UFMG (2017) | Coeficientes iguais nas duas águas; q 6% e, na UFMG, 10% abaixo | A fonte lê o q numa altura maior que a real | Um no gerador (h do oitão), corrigido |
+| Vento em telhado múltiplo | Gomes (UFMG, 2017) | 3ª água −0,6 contra −0,4 | Decisão do Reação depois do túnel virtual (ADR 0120, 20) | Nenhum (lado seguro) |
+| Vento dinâmico | Santos (UTFPR, 2019), 21 pavimentos | q(z) e resposta iguais com o mesmo ξ | Edição: ξ 1,53 na de 1988 e cerca de 3,6 na de 2023 | Nenhum |
+| Concreto: vigas (flexão e cortante) | Bastos (UNESP); Trajano (UFRJ, 2009); Paiva (UFRJ, 2023) | 0,05 cm² | Arredondamento | Nenhum |
+| Concreto: pilares em flexão oblíqua | Bastos; Trajano (UFRJ, 2009), com CYPECAD | 0,1% em Bastos; 3 cm² contra o ábaco ou o CYPECAD | Leitura de ábaco; o CYPECAD arredonda para barras comerciais | Nenhum |
+| Concreto: lajes maciças e nervuradas | Trajano (UFRJ, 2009), com SAP2000; Paiva (UFRJ, 2023) | 3% no apoio, 1% no vão (malha de 0,5 m) | Malha | **Sim**: a armadura negativa lia o centro da casca, 26% abaixo com malha de 0,5 m e 47% com 1 m; e a laje fina que pede armadura de compressão saía "atende"; corrigidos |
+| Concreto: prédio inteiro (cargas nos pilares e vigas) | Trajano (UFRJ, 2009), 16 pavimentos, SAP2000 e CYPECAD | 6% na carga dos pilares; 5% na viga | Método: as três ferramentas divergem entre si em até 5% | Nenhum |
+| Lajes protendidas por faixas (momentos e tensões) | Faria (UFMG, 2004), ADAPT-Floor | 5% no momento, 9% na face interna do 1º pilar; 0,7 MPa na tensão | Método: pilar como ponto, sem a zona rígida de 60 × 60 cm (confirmado) | Nenhum. A armadura usa o pico sobre o pilar, maior que o publicado na face; a flecha sai 18% maior (lado seguro) |
+| Reservatório: placas das paredes, da tampa e do fundo | Pacheco (UFRJ, 2005), tabelas de lajes e SAP2000 | 5% nos apoios; no vão do fundo e da tampa, 10% acima | A tabela da fonte dá o momento no centro da placa, e o maior fica fora dele | **Sim**, na parede do módulo Concreto: a cortante não era comparada com VRd1; corrigido |
+| Viga-parede | Silva (UFMG, 2024), bielas e tirantes e Eberick | Não se aplica: o Reação não dimensiona | Método: viga esbelta | **Sim**: saía "atende" com 9,0 cm² contra 11,5 a 16,6; agora sai não verificada |
+| Sismo NBR 15421 | Carvalho (UFRJ, 2009), prédio de 3 andares; Lopes (UFMG, 2017), galpão | 0,1% com a rigidez que a fonte usou | A fonte multiplica o espectro duas vezes por g | Nenhum |
+| Punção | Amâncio (UFMG, 2015); Vicente (UFMG, 2018); Meireles (UFRJ, 2014) | 12% a menos na resistência das lajes finas | Edição: a de 2023 limita o efeito de escala a 2 | Nenhum |
+| Sapatas e blocos sobre estacas | Bastos; Oliveira (UFMG, 2025); Costa (UFMG, 2018) | Iguais com os dados da fonte | Bielas pelo nó da NBR 6118, abaixo do limite de Blévot | Nenhum |
+| Aço NBR 8800: barras | CYPE 3D (W 250 × 44,8); Pfeil; Silva (UFMG, 2011); Gomes (UFMG, 2017), STRAP | 5% na compressão (raio de giração); até 17% no momento | Edição: na de 2024 o C_b entra em λ_r e M_cr, e não multiplica o momento | Nenhum |
+| Galpão com ponte rolante (reações) | Gomes (UFMG, 2017), STRAP: 24 pilares, vento, ponte e frenagem | 4% no pior pilar com vento; 3,5 kN·m de 135 com a ponte | Rigidez de barras que a fonte não informa | Nenhum |
+| Formados a frio NBR 14762 | Calculista de Aço, aula 5; Maia (UFMG) | 1%; faixas finitas 2% a 4% abaixo | Método: linha média sem os cantos | Nenhum |
+| Vigas mistas | Pfeil 10.5.1; TCC da UFPB (2023); Paula Junior (UFMG, 2016) | Iguais com os dados da fonte | Nenhuma | Nenhum |
+| Ligações de cisalhamento e tubos | SCI P358, exemplos 1, 3, 4 e 5; Barbosa (UFMG, 2016) | Diferenças de norma explicadas | Eurocode 3 contra NBR 8800 | **Sim**: contato na alma da viga sem a borda da ponta (411 contra 291 kN); corrigido (#836) |
+| Bases de pilar | SCI P460, exemplo 1 | Placa 6% mais grossa | Eurocode 3 contra NBR 8800 | Nenhum |
+| Ligações de momento | SCI P398, exemplo C.1 | Linha 1 a 1,20 no M_j,Rd do livro | Método: malha de elementos finitos | Nenhum (lado seguro) |
+| Seção composta de perfis do usuário | Projetos completos de acesso aberto | Não se aplica | Barra apontava para um catálogo inexistente | **Sim**: saía "não verificada"; corrigido |
+| Madeira NBR 7190:2022 | Gonçalves (UFRJ Macaé, 2023), ponte em arco | Iguais depois da correção | Nenhuma | **Sim**: madeira colada sem o k_mod3 de 6.7.4.9 (5% a mais); corrigido |
+
+### Assuntos ainda sem nenhuma comparação
+
+Estes itens têm testes com conta fechada ou de coerência interna, mas nenhum número de projeto ou livro resolvido por outra pessoa pela norma em questão. É onde um erro de interpretação passaria despercebido. A ordem é a do risco.
+
+1. **Radier sobre estacas e recalque de grupo.** Só o memorial da árvore de Natal, no projeto, sem fonte pública.
+2. **Laje mista com fôrma de aço (NBR 8800, anexo Q):** o trabalho encontrado usa a tabela do fabricante.
+3. **Pilar misto e ligação mista.**
+4. **Consolos (NBR 9062), furos em vigas, pilar-parede e viga de divisa com alavanca.** Não achei, nos repositórios da UFMG e da UFRJ, consolo com a conta completa; o consolo tem só uma conta própria, passo a passo (quinta rodada).
+5. **Muros de arrimo e escadas:** conferidos só em conta própria, passo a passo (quinta rodada). Os trabalhos encontrados na UFMG e na UFRJ dão a carga ou a estabilidade, sem as medidas e a armadura.
+6. **Viga de rolamento:** fadiga, enrugamento da alma e contato do trilho. O galpão com ponte compara as reações e os pilares, não a viga.
+7. **Vibração de pisos e fadiga (NBR 8800, anexos).**
+8. **Vento em pontes, vórtices, muros, torres e barras isoladas (NBR 6123, seções 8, 10 e 11).** O túnel virtual cobre parte dos prédios, não estes.
+9. **Alumínio e redução de cargas da NBR 6120.**
+10. **Envoltória de vento da viga de prédio alto com paredes:** tentada com o prédio de 16 pavimentos, não conclusiva: os dois programas da fonte divergem 3 vezes entre si.
+
 
 ## Concreto armado (NBR 6118:2023)
 
@@ -193,7 +223,7 @@ Detalhes em [benchmarks.md](benchmarks.md), na seção "Vento: exemplos resolvid
 
 ## Estabilidade global
 
-Teste: `GlobalStabilityTests`. Os casos são γz de três pavimentos e do pilar em balanço, comparado com a solução fechada u = H·h³/(3·EI), α com o pilar equivalente e B2 com a classificação da NBR 8800:2024. O P-Delta confere com o fator k/(k − ΣP/h) (ver "Estabilidade e dinâmica" em [benchmarks.md](benchmarks.md)). Não há, nos arquivos do projeto, um edifício publicado com γz e P-Delta resolvidos para comparar de ponta a ponta.
+Teste: `GlobalStabilityTests`. Os casos são γz de três pavimentos e do pilar em balanço, comparado com a solução fechada u = H·h³/(3·EI), α com o pilar equivalente e B2 com a classificação da NBR 8800:2024. O P-Delta confere com o fator k/(k − ΣP/h) (ver "Estabilidade e dinâmica" em [benchmarks.md](benchmarks.md)). As comparações com γz e P-Delta publicados estão no prédio residencial de concreto e na segunda rodada de projetos de acesso aberto, abaixo.
 
 ## Projetos completos de acesso aberto
 
@@ -249,6 +279,14 @@ Fonte: R. F. Paiva, trabalho de conclusão de curso, UFRJ Macaé, 2023 (pantheon
 | Laje em balanço | 14,16 kN·m/m; 7,74 cm²/m | iguais com os dados da fonte | Erro da fonte, contra a segurança: esquece o γn = 1,45 dos balanços de 10 cm (13.2.4.1). Também aplica 2,0 em vez de 1,1 kN·m/m na borda. Com os dois acertos, 10 cm não bastam com armadura simples |
 | P2, menor dimensão (kN·m) | 48,2 | 51,8 | Erro da fonte: a excentricidade de 2ª ordem dela dá 1,39 cm, e não 1,1 cm. Precisaria de 18,5 cm², e não 16,4; os 6 φ 20 adotados (18,85 cm²) atendem |
 | P2, maior dimensão (kN·m) | 44,91 | 79,86 | Erro da fonte, contra a segurança: deixa de fora o momento do vento na base. Os 6 φ 20 atendem |
+
+## Análise: casos de referência publicados (cascas, dinâmica, não linear, flambagem)
+
+Casos clássicos de teste de elementos finitos, com valor de referência publicado e aberto. Cada linha tem um teste.
+
+| Caso | Fonte | Referência | Reação | Teste |
+|---|---|---|---|---|
+| Cilindro beliscado com diafragmas rígidos (R = 300, L = 600, t = 3, E = 3×10⁶, ν = 0,3, P = 1), um oitavo com simetria | MacNeal e Harder (1985), Finite Elements in Analysis and Design 1, p. 3–20 | Deslocamento radial sob a carga 1,8248×10⁻⁵ | 0,753 (8×8), 0,932 (16×16), 0,973 (24×24) da referência, convergindo por baixo, como os quadriláteros de 4 nós da literatura | `PinchedCylinderTests` |
 
 ## Ligações, fundações, vigas mistas e madeira de acesso aberto
 
@@ -309,6 +347,267 @@ Fonte: L. G. Gonçalves, trabalho de conclusão de curso, UFRJ Macaé, 2023, se�
 | Transversina, cisalhamento | 86% | 86% | Nenhuma |
 | Transversina, flexão | 85% | 65% | Erro da fonte (a favor da segurança): usa f_c0,d no lugar de f_m,d |
 
+## Segunda rodada de projetos de acesso aberto
+
+Prédio alto, γz e P-Delta, punção, galpão com ponte rolante e vento por zonas. Mesma regra: só os números necessários à comparação.
+
+### Prédio de concreto de 16 pavimentos
+
+Fonte: E. S. Trajano, projeto de graduação, UFRJ, 2009 (pantheon.ufrj.br/bitstream/11422/9690/1/monopoli10007046.pdf). 18 × 30 m, C30, SAP2000, CYPECAD e conta manual, NBR 6118:2003. Teste: `OpenAccessTallConcreteBuildingTests`.
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| Carga de 11 pilares, N_d (kN) | 1333 a 6064 (SAP2000) | 1% a 6% abaixo | Método: com o CYPECAD a diferença cai para 1% a 5% na maioria. A soma das cargas é a mesma |
+| Laje L12, momento no vão (kN·m/m) | 2,95; 1,76; 2,35 | 2,95; 1,75; 2,33 | Nenhuma |
+| Laje L12, momento no apoio, malha de 0,5 m | −5,30; −3,29; −4,39 | −5,44; −3,30; −4,40; antes −3,94 no primeiro | **Falta no Reação, contra a segurança:** lia o centro da casca, e não a linha da viga. Corrigido |
+| Viga V6 no 2º nível, malha de 0,5 m (kN·m e kN) | −39,72; 26,63; −36,54; 40,01 | −38,8; 27,0; −38,5; 40,2 | Malha e encurtamento dos pilares (até 5%) |
+| Armadura de 6 seções de laje e 6 de viga | 1,57 a 6,52 cm² | iguais (0,05) | Nenhuma |
+| Cortante da V6 | V_Rd2 585,51 e V_c 99,92 kN | iguais | Nenhuma |
+| Pilares P1, P2, P5, P8 e P7 (cm²) | ábaco 14,98; 12,49; 13,46; 10,57; 43,57 | 15,0; 12,9; 12,2; 8,9; 46,5 | Leitura do ábaco. No P7 o CYPECAD dá 46,42 |
+| Pilar P6 (cm²) | ábaco 30,75; CYPECAD 49,1 | 49,4 | Erro da fonte na leitura do ábaco, contra a segurança |
+| Laje, momento negativo adotado (cm²/m) | precisa de 6,21; adota 5,92 | 6,21 | Erro da fonte, contra a segurança (5%) |
+| Momentos do vento nos pilares e na V6 | 18,58 (SAP2000) e 58,35 kN·m (CYPECAD) no P18 | 75 | **Não fechou.** Os dois programas da fonte divergem 3 vezes entre si, e o modelo das paredes da escada não está descrito |
+
+### γz e P-Delta
+
+Fonte: A. M. Cunha, monografia de especialização, UFMG, 2017 (repositorio.ufmg.br). Pórtico de quatro níveis e dois vãos. Teste: `OpenAccessTallConcreteBuildingTests`.
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| Deslocamentos de 1ª ordem, 4 níveis (m) | 0,045827 a 0,111729 | iguais, com as vigas rígidas da fonte | A rigidez vem do 1º nível, porque a fonte não informa o módulo |
+| γz com 40, 60 e 80 tf por nível | 1,09; 1,14; 1,19 | iguais | Nenhuma |
+| P-Delta, 1º e 4º níveis (m) | 0,057961 e 0,133611 | até 6% acima | Método: a fonte só conta a carga no andar deslocado (P-Δ). O Reação soma a curvatura do pilar comprimido (P-δ) e bate com a solução exata a 0,2%. A conta da fonte fica contra a segurança |
+
+### Punção
+
+Fontes: G. H. L. Amâncio (2015) e G. S. Vicente (2018), monografias de especialização, UFMG; J. N. M. Meireles, UFRJ, 2014 (pantheon.ufrj.br/handle/11422/11926). Teste: `OpenAccessPunchingTests`.
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| Tensões em C e C', pilares internos (Amâncio) | 1,54 e 0,90 MPa, entre outras | iguais; C' até 2,5% | Arredondamento |
+| Força máxima sem armadura, 6 lajes (Vicente) | 6 valores | 0,5% com a edição de 2014; 12% a menos com a de 2023 | Edição: a de 2023 limita o efeito de escala k_e a 2 |
+| Pilar de canto, tensão em C | 4,02 MPa | 1,73 MPa | Interpretação: a fonte reduz o perímetro também junto à face, como a EN 1992-1-1. A NBR 6118:2023, 19.5.3.1, usa o contorno C inteiro e só reduz em C' (Figuras 19.3 e 19.4) |
+| Laje lisa de Meireles | dispensa armadura | 1,48 e 1,74 vez o limite | Erro da fonte, contra a segurança: a tensão da tabela 6 divide só pelo perímetro e esquece a altura útil |
+
+### Galpão de duas naves com pontes rolantes
+
+Fonte: E. C. Gomes, monografia de especialização, UFMG, 2017 (repositorio.ufmg.br). Duas naves de 16 m, 8 eixos, duas pontes de 12 t, STRAP, NBR 8800:2008. Testes: `OpenAccessCraneShedTests` e `OpenAccessWindTests`.
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| Reações dos 24 pilares, sobrecarga | até 25,7 kN e 42,7 kN·m | 0,1 kN e 0,6 kN·m | Arredondamento |
+| Vento transversal | até 33,1 kN e 147 kN·m | 0,7 kN e 1,7 kN·m | Arredondamento |
+| Vento longitudinal | até 151,9 kN | 5,9 kN no B4 (4%) | Rigidez dos contraventamentos, não informada |
+| Uma e duas pontes, com força transversal | até 379 kN e 135 kN·m | 2,7 kN e 3,4 kN·m | Altura do consolo, lida nas figuras |
+| Frenagem | 28,7 kN | 2,1 kN (7%) | Rigidez dos contraventamentos |
+| Carga permanente | soma 1603,7 kN | soma 1202,1 kN com as cargas do texto | Dado da fonte: as cargas descritas não somam o total publicado (ver "Terceira rodada") |
+| W 360 × 44,6, cortante (kN) | 457,06 | 457,06 | Nenhuma |
+| W 360 × 44,6, compressão (kN) | 1231,14 e 707,47 | 1262,4 e 741,0 | Raio de giração do catálogo (até 5%) |
+| W 360 × 44,6, momento (kN·m) | 245,98; 238,54; 245,98 | 223,1; 217,1; 203,4 | Edição: em 2008 o C_b multiplica o momento. Com essa regra o Reação repete a fonte (3%); com a de 2024 o momento cai até 17%, e a interação da tesoura vai de 0,54 a 0,62 |
+| Vento transversal nas quatro águas | −0,9; −0,6; −0,4; −0,3 | −0,94; −0,6; −0,6; −0,44 | Interpolação do ângulo e decisão 20 da ADR 0120 na 3ª água |
+
+### Vento por zonas num galpão de 40 × 80 m
+
+Fonte: "Projeto de um galpão temporário em aço com 40 metros de vão livre", projeto de graduação, UFRJ, 2012 (pantheon.ufrj.br/handle/11422/9654). Águas a 18°, V0 = 33 m/s, categoria I. Teste: `OpenAccessWindTests`.
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| Paredes e telhado, vento a 0°, três zonas | −0,8; −0,4; −0,2 e −0,74; −0,6; −0,2 | iguais | Nenhuma |
+| Paredes e telhado, vento a 90° | +0,7; −0,5 e −0,64; −0,4 | iguais | Nenhuma |
+| q (kN/m²) | 0,839 em tudo | 0,795 no telhado e 0,722 nas paredes | A fonte lê S2 na linha de 15 m, para 10,5 m de altura |
+
+## Terceira rodada de projetos de acesso aberto
+
+Sismo, laje protendida, a carga permanente que não tinha fechado e a malha das lajes com borda livre, em L e com abertura.
+
+### Sismo pela NBR 15421
+
+Fontes: C. V. de Carvalho, projeto de graduação, UFRJ, 2009, prédio de três andares em Rio Branco (zona 3, terreno E), analisado no SALT; C. C. da S. Lopes, UFMG, 2017, galpão de aço. Teste: `OpenAccessSeismicTests`.
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| Três períodos, base fixa e base com molas (s) | 0,565; 0,201; 0,139 e 0,631; 0,209; 0,140 | iguais (0,05%), com a rigidez 18% menor que a do texto | Com o E declarado (25 GPa) os períodos saem 10% menores. Um só ajuste acerta os seis |
+| Cortante e momento na base, deslocamentos | 31.833 kN e 285.189 kN·m, divididos por 9,81 | iguais (0,1%) | Erro da fonte, a favor da segurança: a força é 5,6 vezes o peso do prédio, porque o espectro entrou multiplicado duas vezes por g |
+| Limite do período, C_up | 1,4 | 1,6 | Erro da fonte: a tabela que ela transcreve dá 1,6 na zona 3 |
+| Galpão, força horizontal equivalente | 90 kN | 90 com R = 3; 77 com o R da norma | A fonte usa o R de pórtico de concreto usual; a norma dá 3,5 ao de aço usual |
+
+As forças modais do galpão ficam cerca de 1,2 vez acima das que a massa de 600 kN dá. O trabalho não traz o dado que explicaria a diferença.
+
+### Laje lisa protendida de 28,4 × 28,4 m
+
+Fonte: E. L. Faria, dissertação, UFMG, 2004 (repositorio.ufmg.br), exemplo 01, tabelas 8.1 a 8.8: 16 pilares, 19 cm, cordoalhas não aderentes, ADAPT-Floor. Teste: `OpenAccessPrestressedSlabTests`.
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| Momento de cálculo, 24 seções das quatro faixas (kN·m) | −447 a 333 | até 5%; na face interna do primeiro pilar, 7% a 9% a menos | Confirmada na quarta rodada: no Reação o pilar é um ponto, sem a zona rígida. O trecho reto do cabo concentrado também não é informado (adotado ℓ/10) |
+| Tensões em serviço, 48 valores (MPa) | −5,3 a 1,8 | até 0,7 de diferença | Idem |
+| Flecha (mm) | 6,6 | 7,8 | A mesma causa. A favor da segurança |
+
+O dimensionamento por faixas usa esses mesmos momentos: o teste soma as cascas à parte e chega ao mesmo Md em todas as linhas. O exemplo da UFRJ (Majul) não serve de comparação, porque o próprio autor avisa que os cabos não correspondem ao projeto.
+
+### Carga permanente do galpão com pontes rolantes
+
+Parcela por parcela, as cargas descritas no texto somam 1202,1 kN e as reações publicadas, 1603,7. Ajustando só o valor de cada parcela, as 24 reações fecham a 1,4 kN e 1,1 kN·m quando a viga de rolamento pesa cerca de 2,15 vezes os 2,2 kN/m descritos, a cobertura cerca de 0,31 kN/m² em vez de 0,16, e o fechamento lateral sai. Com a viga de rolamento do texto, o erro num pilar chega a 36 kN. A leitura mais provável é que o modelo do trabalho não usou as cargas do texto. Não falta carga no Reação.
+
+### Lajes com borda livre, em L e com abertura
+
+Procura por parentes do erro de 26% da armadura negativa. Referências: solução fechada para a borda livre e a própria malha refinada até 6,25 cm.
+
+| Caso | Malha de 0,5 m | Conclusão |
+|---|---|---|
+| Borda livre, três lados apoiados | 2% a 3% abaixo de 0,112·q·a² | Confere (`SlabChecksTests`) |
+| Laje em L contínua sobre viga no canto | igual em todas as malhas | Confere |
+| Abertura de 2 × 2 m em laje de 6 × 6 m, média numa faixa de 1 m junto à borda | 1% abaixo da malha refinada | Confere |
+| O mesmo caso, no ponto do meio da borda da abertura | 8% abaixo | Pico local, coberto pela armadura de borda |
+| Canto reentrante, pico | cresce sem limite ao refinar | Singularidade: vale a média numa faixa, que a malha de 0,5 m cobre |
+
+O estudo achou outro erro, contra a segurança: quando a espessura é pouca e a seção pede armadura de compressão, a laje saía "atende" só com a armadura tracionada. O mesmo valia para muro de arrimo, escada, parede de reservatório e viga de alavanca. Agora são reprovados com o motivo.
+
+## Quarta rodada de projetos de acesso aberto
+
+A causa que faltava na laje protendida, o efeito da malha nova junto aos pilares, e as peças avulsas de concreto: reservatório, viga-parede, muro, escada e consolo.
+
+### Laje protendida: a causa junto ao primeiro pilar
+
+Com um trecho rígido de 60 × 60 cm no lugar do ponto e malha de 0,2 m, o mesmo modelo muda assim (kN·m na faixa):
+
+| Grandeza | Publicado | Pilar como ponto | Pilar rígido |
+|---|---|---|---|
+| Face interna do 1º pilar, faixa x de borda e y de borda | −277 e −290 | −252 e −263 | −272 e −286 |
+| Face do 2º pilar, faixa x de borda | −352 | −350 | −317 |
+| Flecha (mm) | 6,6 | 8,2 | 4,8 |
+
+O publicado fica entre os dois. A armadura não sai menor: o dimensionamento não usa o valor da face, e sim o maior da fileira de cascas, que fica sobre o pilar e passa do publicado (o teste confere nas quatro faixas). A tensão de serviço nessa face fica até 0,7 MPa menor, mas não é ela que governa: ver a quinta rodada.
+
+### Malha refinada junto aos pilares (#1228)
+
+O prédio de 16 pavimentos, reduzido a dois, com a laje lançada como placa:
+
+| Malha pedida (m) | 2 | 1 | 0,5 | 0,25 |
+|---|---|---|---|---|
+| Cortante na ponta da viga, antes (kN) | 8,5 | 25,2 | 37,5 | 41,4 |
+| Cortante na ponta da viga, agora (kN) | 43,5 | 43,5 | 43,2 | 43,8 |
+| Armadura negativa da laje em y, agora (cm²/m) | 2,90 | 3,29 | 3,34 | 3,37 |
+
+A viga deixa de depender da malha. A laje quase não muda, e com malha de 2 m (um terço do vão) a negativa ainda fica 13% abaixo.
+
+### Reservatório enterrado
+
+Fonte: C. O. Pacheco, projeto de graduação, UFRJ, 2005 (pantheon.ufrj.br, 11422/9660): duas células de 10,20 × 5,20 m, 3,97 m de altura, C20, calculadas como placas isoladas por tabela e no SAP2000. Teste: `OpenAccessTankTests`.
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| Momentos nos apoios, oito placas (kN·m/m) | 8,6 a 52,7 | até 5% | Tabela arredondada |
+| Momento no vão curto do fundo e da tampa, cheio | 25,4 e 10,2 (SAP2000: 27,0 e 8,0) | 28,1 e 11,3 | A tabela dá o centro da placa. O maior momento fica fora dele, 11% acima, o que uma conta por diferenças finitas confirma. Contra a segurança na fonte |
+| Armadura de flexão, seis seções (cm²/m) | 3,5 a 8,2 | iguais (0,1) | Arredondamento |
+| Armadura para wk ≤ 0,1 mm na seção mais armada (cm²/m) | não verificada | 12,8 contra 8,2 da flexão | A fonte não confere a fissuração, que governa em reservatório |
+
+### Viga-parede
+
+Fonte: R. B. G. da Silva, trabalho de especialização, UFMG, 2024 (repositorio.ufmg.br), itens 6.1 e 6.2: vão de 2 m, b = 30 cm, bielas e tirantes contra o Eberick. Teste: `ConcreteMemberDesignerTests.DeepBeamIsNotCheckedAsASlenderBeam`.
+
+| Viga | Bielas e tirantes | Eberick | Reação antes | Reação agora |
+|---|---|---|---|---|
+| h = 2,00 m (ℓ/h = 1), Md = 500 kN·m | 11,5 cm² (16,6 com γn = 1,44) | 8,6 | 9,0, "atende" | não verificada, com o motivo |
+| h = 0,80 m (ℓ/h = 2,5), Md = 250 kN·m | 8,4 cm² (12,1 com γn) | 7,4 | viga comum | viga comum, como a norma manda (limite 2) |
+
+### Muro, escada e consolo
+
+Sem exemplo completo nas duas universidades, a conferência foi refazer cada conta por equilíbrio. Saíram quatro erros contra a segurança, corrigidos e com teste:
+
+| Peça | O que faltava | Efeito |
+|---|---|---|
+| Escada | A flecha não levava o comprimento inclinado do lance (1/cos α) | 15% a 18% a menos |
+| Consolo e dente Gerber | O contato sob o aparelho de apoio, Fd/(b·ℓp), não era comparado com fcd3; e a inclinação da biela ignorava a força horizontal | Aparelho curto podia passar; tensão 2% a 8% a menos |
+| Muro de arrimo | A pressão na base não contava a sobrecarga sobre o talão | Importa no muro de talão comprido e sem ponta |
+| Ponta e talão do muro | No ELU os pesos entravam só majorados; o peso segura o tombamento e também entra com γg = 1,0 (NBR 8681) | Momento da ponta até 16% maior nos muros estáveis sorteados |
+| Parede de reservatório | A cortante aparecia na tela sem veredito | Parede fina e alta podia passar despercebida |
+
+## Quinta rodada: contas próprias
+
+### Laje protendida: o que o pilar como ponto muda nas verificações
+
+A mesma laje de Faria (UFMG, 2004), com três vãos, e uma variante com um vão só, com malha de 0,2 m, calculadas com o pilar como ponto e com um trecho rígido de 60 × 60 cm. O pilar real fica entre os dois. Os valores são os que o Reação leva à verificação:
+
+| Verificação | Três vãos: ponto | Três vãos: rígido | Um vão: ponto | Um vão: rígido |
+|---|---|---|---|---|
+| Armadura de cima, faixa de pilar da borda, x e y (cm²/m) | 7,52 e 7,12 | 3,78 e 2,42 | 5,23 e 4,02 | 3,55 e 2,28 |
+| Armadura de baixo, faixa central, y (cm²/m) | 3,13 | 2,33 | 3,89 | 2,26 |
+| Maior tração na frequente (MPa) | 2,84 | 2,62 | 2,79 | 2,58 |
+| Aproveitamento das tensões, ato e frequente | 0,81 e 0,94 | 0,77 e 0,86 | 0,82 e 0,92 | 0,77 e 0,85 |
+| Flecha elástica na quase permanente (mm) | 5,3 | 3,3 | 7,4 | 3,5 |
+
+O ponto dá valores maiores em tudo que governa. Duas exceções, sem efeito nesses casos: a tração na face interna do primeiro pilar é 0,3 a 0,7 MPa menor, abaixo da que governa em outra seção, e a armadura de cima da faixa central em alguns trechos sai 0,02 a 0,7 cm²/m menor, toda abaixo de 2 cm²/m. A abertura de fissuras não é calculada na laje lisa com protensão parcial, em que a norma se contenta com a formação (Tabela 13.4, nota 2); por isso a tensão é o que protege. São duas geometrias, não uma prova geral.
+
+### Muro, consolo e escada à mão
+
+**Conta própria, e não memorial de terceiros.** Não achei exemplo completo dessas peças na UFMG nem na UFRJ. Um caso de cada foi calculado à mão, pela NBR 6118:2023, pela NBR 6122:2019 e pela estática, e depois comparado com o Reação. Quem refez a conta é o mesmo autor da comparação: um exemplo de livro ainda vale mais. Teste: `HandCheckedElementsTests`.
+
+#### Muro de arrimo
+
+Fuste de 4,00 × 0,30 m, ponta de 0,80, talão de 1,90, base de 3,00 × 0,45 m; solo com γ = 18 kN/m³, φ = 30°, μ = 0,55, σadm = 200 kPa; sobrecarga de 10 kPa; C25, d = espessura − 4,5 cm.
+
+| Passo | Conta | À mão | Reação |
+|---|---|---|---|
+| Empuxo ativo | Ka = tg²(45° − 30°/2) | 0,333 | 0,333 |
+| Empuxos em H = 4,45 m | 0,333·18·4,45²/2 e 0,333·10·4,45 | 59,41 e 14,83 kN/m | |
+| Momento de tombamento | 59,41·4,45/3 + 14,83·4,45/2 | 121,13 kN·m/m | |
+| Pesos | fuste 30,00; base 33,75; terra 136,80 | 200,55 kN/m | |
+| Momento estabilizante | 30·0,95 + 33,75·1,50 + 136,8·2,05 | 359,56 kN·m/m | |
+| Tombamento | 359,56/121,13 ≥ 2,0 | 2,97 | 2,97 |
+| Deslizamento | 0,55·200,55/74,24 ≥ 1,5 | 1,486, não passa | 1,486, não passa |
+| Excentricidade | 1,50 − (359,56 − 121,13)/200,55 ≤ 3,00/6 | 0,311 m, base toda comprimida | |
+| Pressão na base | 200,55/3·(1 ± 6·0,311/3) | 108,4 e 25,3 kPa | 108,4 |
+| Fuste, Md | 1,4·(6·4³/6 + 3,33·4²/2) | 126,9 kN·m/m | 126,9 |
+| Fuste, As | d = 0,255 m, x/d = 0,173 | 12,30 cm²/m | 12,30 |
+| Base no ELU, empuxo × 1,4 | pesos × 1,4 e sobrecarga no talão × 1,4: ΣV = 307,4 kN/m, e = 0,237 m | 150,9 a 54,0 kPa | |
+| Base no ELU, pesos favoráveis | pesos × 1,0, sem a sobrecarga no talão: ΣV = 200,55 kN/m, e = 0,553 > 0,50 m, contato de 2,84 m | 141,1 kPa a zero | |
+| Ponta, Md, pesos × 1,4 | pressão de 150,9 a 125,1 menos 15,75 | 40,5 kN·m/m | 40,5 |
+| Talão, Md, pesos × 1,0 | 83,25 menos a pressão de 86,5 a zero | 106,5 kN·m/m | 106,5 |
+| Cortantes, fuste, ponta e talão | na face do fuste, o pior dos quatro casos | 85,9; 97,8; 87,1 kN/m | iguais |
+| Fuste, VRd1 | item 19.4.1, k = 1,345 | 153,2 kN/m | 153,2 |
+
+A primeira versão desta conta dava 127,4 kN·m/m no talão, porque punha a sobrecarga como carga sobre o talão e a tirava da pressão embaixo dele. Os quatro casos do ELU são pesos × 1,4 ou × 1,0 (ação favorável, NBR 8681), com e sem a sobrecarga sobre o talão nos dois lados da conta.
+
+Fora do que o Reação calcula: com φ12,5 c/10 no fuste e a carga toda como frequente, a tensão no aço dá 324 MPa e a fissura, 0,26 mm, abaixo de 0,3 mm. Passa com pouca folga, então confira a fissuração do muro à parte.
+
+#### Consolo
+
+Fd = 300 kN a 25 cm da face, Hd = 60 kN, seção de 30 × 50 cm com d = 45 cm, aparelho de 15 cm, C30, a/d = 0,56 (consolo curto).
+
+| Passo | Conta | À mão | Reação |
+|---|---|---|---|
+| Limites dos nós | 0,85 e 0,72·(1 − 30/250)·fcd | 16,0 e 13,6 MPa | 13,6 |
+| Tirante | (T − 60)·(0,45 − T/(2·0,30·16029)) = 300·0,25 + 60·0,05, equação do 2º grau | 243,7 kN | 243,7 |
+| Braço | 0,45 − 243,7/(2·0,30·16029) | 0,425 m | 0,425 |
+| Inclinação da biela | 0,425/(0,25 + 0,2·0,05), entre 0,57 e 2 | 1,633 (58,5°) | 1,633 |
+| Tensão na biela sob o aparelho | 351,8/(0,30·0,180) | 6,51 MPa | |
+| Contato sob o aparelho | 300/(0,30·0,15), governa | 6,67 MPa | 6,67 |
+| Tirante, As | 243,7/43,48, acima do mínimo de 3,24 | 5,60 cm² | 5,60 |
+| Costura | 40% do tirante | 2,24 cm² | 2,24 |
+
+#### Escada
+
+Lance de 2,80 m na horizontal, com espelho de 17,5 e piso de 28 cm, e patamar de 1,20 m, biapoiada em 4,00 m; h = 14 cm, revestimento de 1,0 e uso de 3,0 kN/m², C25, d = 11 cm.
+
+| Passo | Conta | À mão | Reação |
+|---|---|---|---|
+| Carga no lance | 25·0,14/0,848 + 25·0,175/2 + 1 + 3 | 10,31 kN/m² | 10,31 |
+| Carga no patamar | 25·0,14 + 1 + 3 | 7,50 kN/m² | |
+| Reações | equilíbrio | 20,12 e 17,76 kN/m | |
+| Momento máximo, em 1,95 m | 20,12·1,951/2, com γf = 1,4 | 27,48 kN·m/m | 27,48 |
+| Armadura | 17.2.2 | 6,26 cm²/m | 6,26 |
+| Cortante contra VRd1 | 19.4.1 | 28,2 contra 75,0 kN/m | iguais |
+| Rigidez fissurada, φ10 c/10 | Branson, Mr = 12,57 e M = 15,43 kN·m/m | 0,646·Ic | |
+| Flecha total | integral de M·m/EI, com o comprimento inclinado só no lance, vezes 2,32 da fluência | 19,2 mm, acima do limite de 16 | 19,8 mm, não passa |
+| Fissura na frequente | σs = 212 MPa | 0,089 mm | 0,089 |
+
+A flecha do Reação fica 3% acima porque ele toma a inclinação também no patamar. A armadura passa no estado-limite último e a peça reprova na flecha: a espessura de 14 cm não basta.
+
+### Sapata: área comprimida da base
+
+A conta à mão do muro pediu uma verificação que o Reação não fazia: pelo menos dois terços da base comprimidos com as cargas características (NBR 6122:2019, item 7.6.2, como citado por D. M. L. de Oliveira, UFMG, 2025, capítulo 6). A norma em si não foi lida, só a citação. A sapata isolada, a de divisa e a associada podiam sair "atende" com menos de dois terços em contato, desde que a pressão passasse. Agora saem com a verificação `AREA_COMPRIMIDA`. No muro ela não acrescenta nada: em 2.250 geometrias, nenhuma com tombamento, deslizamento e pressão em ordem ficou abaixo de dois terços.
+
 ## Omissões silenciosas
 
 Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verificação que a norma pede, ou perdia carga, barra ou ligação sem aviso. Cada caso tem um teste de regressão em `tests/Reacao.Mcp.Tests/OmissionRegressionTests.cs`. O teste falha se a barra sair "atende" sem a verificação ou sem a nota de pendência. Os casos que esperam a correção da frente dona estão com `Skip`, e o `Skip` é tirado quando a correção entra no main.
@@ -343,5 +642,4 @@ Verificados sem omissão: seção sem verificação sai "não verificada" com no
 ## Pendências
 
 - Madeira (NBR 7190:2022), flexocompressão: as fontes públicas encontradas usam a edição de 1997 ou não trazem o exemplo resolvido completo. Um livro pela edição de 2022 fecharia este item.
-- Edifício com γz e P-Delta publicados (por exemplo, de um TCC ou artigo com o modelo completo).
 - As de pilar de canto: o valor do ábaco fica fora da cópia pública da nota de Bastos.

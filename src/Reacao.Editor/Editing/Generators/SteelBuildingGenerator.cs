@@ -26,6 +26,31 @@ public sealed record DeckSlab(double FormHeight, double TopThickness, double Fck
 public static partial class GeneratorEdits
 {
     /// <summary>
+    /// Desaprumo h/333 como força nocional (ABNT NBR 8800:2024, 4.10.7.1.1): um caso de imperfeição em X e outro em Y para cada
+    /// caso permanente ou variável que carrega peso (peso próprio ou cargas), fora o vento. As forças são refeitas a cada
+    /// cálculo com os perfis e as cargas da hora (<c>ResultSet.Prepare</c>); a NBR 8681 as combina com os dois sinais no ELU.
+    /// </summary>
+    public static ModelDocument NotionalCases(ModelDocument d, double angle = 1.0 / 333)
+    {
+        var sources = d.LoadCases.Where(c => c.Imperfection is null && c.WindOrigin is null && c.Nature is LoadNature.Permanent or LoadNature.Variable
+            && (c.IncludeSelfWeight || !c.Loads.IsEmpty)).ToList();
+        foreach (var c in sources)
+            foreach (var (dir, letter) in new[] { (LoadDirection.GlobalX, "X"), (LoadDirection.GlobalY, "Y") })
+                if (!d.LoadCases.Any(x => x.Imperfection is { } i && i.SourceKey == c.Key && i.Direction == dir))
+                    d = d with
+                    {
+                        LoadCases = d.LoadCases.Add(new LoadCaseEntry(d.NextLoadCaseKey, $"Imperfeição {letter} ({c.Name})", false, 1.0, [])
+                        {
+                            Nature = c.Nature,
+                            Occurrence = c.Occurrence,
+                            Imperfection = new ImperfectionEntry(c.Key, dir, angle),
+                        }),
+                        NextLoadCaseKey = d.NextLoadCaseKey + 1,
+                    };
+        return d;
+    }
+
+    /// <summary>
     /// Prédio de aço de andares (roteiro 5.2d): pórtico espacial contraventado com vigas rotuladas. Pilares contínuos em
     /// cada cruzamento de eixos (uma barra por pavimento); em cada piso, vigas principais ao longo de X divididas nas
     /// <paramref name="secondaries"/> secundárias por vão (ao longo de Y, rotuladas) e vigas ao longo de Y nos eixos. X de
@@ -196,6 +221,9 @@ public static partial class GeneratorEdits
             if (round)
                 foreach (var (a, b) in xPairs.Where(x => BracingEdits.IsValidPair(d, x.Item1, x.Item2)))
                     d = BracingEdits.Pair(a, b).Apply(d);
+            else // cantoneira ou perfil que comprime: diagonais ligadas no cruzamento (flambagem pela regra do X no dimensionamento)
+                foreach (var (a, b) in xPairs)
+                    d = BracingEdits.JoinCrossing(a, b).Apply(d);
             foreach (var p in pieces.Where(p => p.Count > 1))
                 d = PieceEdits.Create(PieceEdits.NextName(d), p).Apply(d);
 

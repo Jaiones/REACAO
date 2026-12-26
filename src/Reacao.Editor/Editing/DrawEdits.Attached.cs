@@ -10,7 +10,7 @@ public static partial class DrawEdits
 {
     /// <summary>
     /// O que fica fora do registro da barra e do nó e vai junto na cópia: o grupo de barras e o de flecha (a cópia entra
-    /// no mesmo), a peça (vira outra, se todas as barras dela foram copiadas), a fundação (se todos os pilares dela foram)
+    /// no mesmo), a peça (vira outra, se todas as barras dela foram copiadas), o par do X, o diafragma e os vínculos, a fundação (se todos os pilares dela foram)
     /// e a ligação (nó e barras copiados). Ligação espelhada não vai: as chapas têm lado; o aviso fica com a tela.
     /// </summary>
     private static ModelDocument CopyAttached(ModelDocument d, ModelDocument result,
@@ -27,7 +27,37 @@ public static partial class DrawEdits
         foreach (var piece in d.Pieces.Where(p => p.Members.All(members.ContainsKey)))
             result = result with { Pieces = result.Pieces.Add(new MemberPiece(PieceEdits.NextName(result), [.. piece.Members.Select(id => members[id].Id)])) };
 
+        foreach (var q in d.BracingPairs)
+            if (members.TryGetValue(q.MemberA, out var a) && members.TryGetValue(q.MemberB, out var b))
+                result = result with { BracingPairs = result.BracingPairs.Add(new BracingPair(Math.Min(a.Id, b.Id), Math.Max(a.Id, b.Id))) };
+
         var (x, y, z) = (linear(Vec3.UnitX), linear(Vec3.UnitY), linear(Vec3.UnitZ));
+        // Diafragma, corpo rígido e nós iguais com todos os nós copiados: a cópia sem eles seria outra estrutura. O que
+        // encosta num que já existe (planta espelhada pelo eixo dela) entra nele.
+        ImmutableList<T> Linked<T>(ImmutableList<T> from, ImmutableList<T> into, Func<T, IReadOnlyList<Node>> of, Func<T, IReadOnlyList<Node>, T> with)
+        {
+            foreach (var c in from.Where(c => of(c).All(n => nodes.ContainsKey(n.Id))))
+            {
+                var copy = of(c).Select(n => nodes[n.Id]).DistinctBy(n => n.Id).ToList();
+                var at = into.FindIndex(o => of(o).Any(n => copy.Any(m => m.Id == n.Id)));
+                if (at >= 0)
+                    into = into.SetItem(at, with(into[at], [.. of(into[at]).Concat(copy).DistinctBy(n => n.Id)]));
+                else if (copy.Count >= 2)
+                    into = into.Add(with(c, copy));
+            }
+
+            return into;
+        }
+
+        result = result with { RigidBodies = Linked(d.RigidBodies, result.RigidBodies, c => c.Nodes, (c, n) => c with { Nodes = n }) };
+        if (Math.Abs(z.Z) > 1 - 1e-9) // o diafragma é horizontal
+            result = result with { Diaphragms = Linked(d.Diaphragms, result.Diaphragms, c => c.Nodes, (c, n) => c with { Nodes = n }) };
+        // shortcut: os graus iguais são globais; na cópia girada fora de 180° só vão se X e Y estiverem marcados juntos.
+        result = result with
+        {
+            EqualConstraints = Linked([.. d.EqualConstraints.Where(c => Math.Abs(x.X) > 1 - 1e-9 && Math.Abs(y.Y) > 1 - 1e-9 && Math.Abs(z.Z) > 1 - 1e-9
+                || Math.Abs(z.Z) > 1 - 1e-9 && c.Dofs[0] == c.Dofs[1] && c.Dofs[3] == c.Dofs[4])], result.EqualConstraints, c => c.Nodes, (c, n) => c with { Nodes = n }),
+        };
         if (Math.Abs(z.Z - 1) < 1e-9)
         {
             foreach (var f in d.Foundations.Where(f => f.Columns.All(c => nodes.ContainsKey(c.Node))))

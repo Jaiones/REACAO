@@ -1,0 +1,10 @@
+{
+  "cmd.results.compareRevision": "Comparar com revisão…",
+  "tip.results.compareRevision": "Escolha outra revisão gravada do projeto (.reacao). O programa calcula e verifica essa revisão e mostra o que mudou no modelo (nós, barras, apoios, casos, combinações, seções, fundações) e no aproveitamento de cada elemento. A comparação entra no memorial enquanto o modelo não mudar.",
+  "revision.needResults": "Calcule o modelo antes de comparar com outra revisão.",
+  "revision.stage": "Calculando a revisão anterior",
+  "revision.title": "{0} × projeto atual",
+  "revision.utilization": "Aproveitamento: {0}",
+  "revision.same": "Nenhuma diferença no modelo nem no aproveitamento",
+  "revision.done": "{0} mudança(s) no modelo e {1} no aproveitamento. A comparação entra no memorial enquanto o modelo não mudar."
+}

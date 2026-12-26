@@ -9,6 +9,7 @@
   "review.members": "Members {0}",
   "review.col.group": "Group",
   "review.col.item": "What to check",
+  "review.group.findings": "Reviewer",
   "review.group.lost": "Load with no target",
   "review.group.loose": "Loose node or unsupported part",
   "review.group.wind": "Panel without wind",
@@ -25,6 +26,7 @@
   "tip.analysis.steps": "Lists the project steps (project data, structure, supports, loads, wind, combinations, calculation, checks and report), what is done and a button to the screen of each.",
   "steps.title": "What's missing",
   "steps.refresh": "Refresh",
+  "steps.next": "Structure approved. Next step: {0}. {1}",
   "steps.go": "Open",
   "steps.summary": "{0} of {1} steps missing before the report.",
   "steps.summary.ready": "All set: generate the report.",
@@ -56,5 +58,6 @@
   "steps.checks.needsAnalysis": "Needs the calculation.",
   "steps.memorial": "Report",
   "steps.memorial.todo": "The last step: builds the document with model, loads, combinations and checks.",
-  "steps.checks.open": "{0} pass, {1} fail, {2} with pending items and {3} not checked: open to see them and swap sections."
+  "steps.checks.open": "{0} pass, {1} fail, {2} with pending items and {3} not checked: open to see them and swap sections.",
+  "steps.wind.bare": "Panel(s) {0} without wind: enter the pressure by hand or run the virtual tunnel."
 }

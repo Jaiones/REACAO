@@ -13,7 +13,84 @@ namespace Reacao.Mcp.Tools;
 public sealed class ProposalTools
 {
     /// <summary>Leitura dos argumentos: o "tipo" da operação pode vir fora de ordem, porque clientes MCP reordenam as chaves do JSON.</summary>
-    public static System.Text.Json.JsonSerializerOptions JsonOptions { get; } = new(McpJsonUtilities.DefaultOptions) { AllowOutOfOrderMetadataProperties = true };
+    public static System.Text.Json.JsonSerializerOptions JsonOptions { get; } = new(McpJsonUtilities.DefaultOptions)
+    {
+        AllowOutOfOrderMetadataProperties = true,
+        // aproveitamento infinito (resistência nula, como o painel de alma com N acima de N_y) sai "Infinity", não erro
+        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals,
+        TypeInfoResolver = System.Text.Json.Serialization.Metadata.JsonTypeInfoResolver.WithAddedModifier(McpJsonUtilities.DefaultOptions.TypeInfoResolver!, EngineerShapes),
+    };
+
+    /// <summary>
+    /// Formas que o cliente transcreve do jeito do engenheiro e que só têm uma leitura: um número só onde a operação
+    /// espera lista ("cpi": 0.2 é [0.2]) e o nome do polígono no número de lados da torre ("quadrada" é 4). Só no campo da
+    /// operação: as listas de dentro (pontos de um contorno) continuam exigindo a forma inteira.
+    /// </summary>
+    private static void EngineerShapes(System.Text.Json.Serialization.Metadata.JsonTypeInfo info)
+    {
+        if (!typeof(ProposalOperation).IsAssignableFrom(info.Type))
+            return;
+        foreach (var p in info.Properties)
+        {
+            if (p.PropertyType == typeof(IReadOnlyList<double>))
+                p.CustomConverter = new SingleOrList<double>();
+            else if (p.PropertyType == typeof(IReadOnlyList<int>))
+                p.CustomConverter = new SingleOrList<int>();
+            else if (p.PropertyType == typeof(bool))
+                p.CustomConverter = new YesNo();
+            else if (p.PropertyType == typeof(int) && p.Name == "lados")
+                p.CustomConverter = new PolygonSides();
+        }
+    }
+
+    private sealed class SingleOrList<T> : System.Text.Json.Serialization.JsonConverter<IReadOnlyList<T>>
+    {
+        public override IReadOnlyList<T>? Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options) =>
+            reader.TokenType == System.Text.Json.JsonTokenType.Number
+                ? [System.Text.Json.JsonSerializer.Deserialize<T>(ref reader, options)!]
+                : System.Text.Json.JsonSerializer.Deserialize<List<T>>(ref reader, options);
+
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, IReadOnlyList<T> value, System.Text.Json.JsonSerializerOptions options) =>
+            System.Text.Json.JsonSerializer.Serialize(writer, value.ToList(), options);
+    }
+
+    /// <summary>Sim ou não como o engenheiro escreve: "sim"/"não" valem true/false; o resto pede true ou false.</summary>
+    private sealed class YesNo : System.Text.Json.Serialization.JsonConverter<bool>
+    {
+        public override bool Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options) => reader.TokenType switch
+        {
+            System.Text.Json.JsonTokenType.True => true,
+            System.Text.Json.JsonTokenType.False => false,
+            System.Text.Json.JsonTokenType.String => Reacao.Editor.Assistant.ProposalNames.Plain(reader.GetString() ?? "") switch
+            {
+                "sim" or "s" or "true" or "verdadeiro" => true,
+                "nao" or "n" or "false" or "falso" => false,
+                _ => throw new System.Text.Json.JsonException($"Valor \"{reader.GetString()}\" não é sim ou não: escreva true ou false; se não for claro, pergunte ao usuário."),
+            },
+            _ => throw new System.Text.Json.JsonException("Este campo é sim ou não: escreva true ou false."),
+        };
+
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, bool value, System.Text.Json.JsonSerializerOptions options) => writer.WriteBooleanValue(value);
+    }
+
+    private sealed class PolygonSides : System.Text.Json.Serialization.JsonConverter<int>
+    {
+        public override int Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options)
+        {
+            if (reader.TokenType != System.Text.Json.JsonTokenType.String)
+                return reader.GetInt32();
+            var word = Reacao.Editor.Assistant.ProposalNames.Plain(reader.GetString() ?? "");
+            return word switch
+            {
+                "triangular" or "triangulo" => 3,
+                "quadrada" or "quadrado" or "quadrangular" => 4,
+                _ when int.TryParse(word, out var n) => n,
+                _ => throw new System.Text.Json.JsonException($"Valor \"{reader.GetString()}\" não é número de lados ('triangular' = 3, 'quadrada' = 4); se não for claro, pergunte ao usuário."),
+            };
+        }
+
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, int value, System.Text.Json.JsonSerializerOptions options) => writer.WriteNumberValue(value);
+    }
 
     /// <summary>Como <see cref="JsonOptions"/>, mas campo que a operação não tem é erro.</summary>
     public static System.Text.Json.JsonSerializerOptions Strict { get; } = new(JsonOptions)
@@ -28,6 +105,13 @@ public sealed class ProposalTools
     /// cliente só como "An error occurred invoking", e o assistente tentava de outro jeito em vez de dizer ao usuário
     /// que o Reação não faz aquilo. Campo a mais também é recusado: lido em silêncio, ele sumia sem aviso.
     /// </summary>
+    /// <summary>Resposta ao pedido que o cliente cancelou no meio: o cálculo parou e o modelo não mudou.</summary>
+    public static ModelContextProtocol.Protocol.CallToolResult Cancelled() => new()
+    {
+        IsError = true,
+        Content = [new ModelContextProtocol.Protocol.TextContentBlock { Text = "Cancelado: o cálculo parou no meio e nada mudou no modelo. Diga isso ao usuário e espere o próximo pedido." }],
+    };
+
     public static ModelContextProtocol.Protocol.CallToolResult? CheckOperations(ModelContextProtocol.Protocol.CallToolRequestParams? request) =>
         request?.Name is ("reacao_propor" or "reacao_analisar_proposta") && request.Arguments?.TryGetValue("operacoes", out var ops) == true
             && Problem(ops) is { } text
@@ -53,7 +137,7 @@ public sealed class ProposalTools
         catch (NotSupportedException)
         {
             // Sem "tipo", a leitura tenta criar a classe abstrata e falha com NotSupportedException.
-            return "Toda operação precisa do campo \"tipo\", o primeiro de cada uma.";
+            return "Toda operação precisa do campo \"tipo\", o primeiro de cada uma." + Proposal.Unchanged(null);
         }
     }
 
@@ -84,7 +168,22 @@ public sealed class ProposalTools
         .GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonDerivedTypeAttribute), false)
         .Cast<System.Text.Json.Serialization.JsonDerivedTypeAttribute>().ToDictionary(a => (string)a.TypeDiscriminator!, a => a.DerivedType);
 
+    /// <summary>A recusa da leitura, terminada como as do Editor: nada mudou e a tela da operação (pelo "tipo" dela).</summary>
     internal static string Refusal(System.Text.Json.JsonException e, System.Text.Json.JsonElement? operations = null)
+    {
+        var text = RefusalText(e, operations);
+        string? tipo = null;
+        var unknown = System.Text.RegularExpressions.Regex.Match(e.Message, "type discriminator id '([^']*)'");
+        if (unknown.Success)
+            tipo = Nearest(unknown.Groups[1].Value, Operations.Keys);
+        else if (operations is { ValueKind: System.Text.Json.JsonValueKind.Array } ops && System.Text.RegularExpressions.Regex.Match(e.Path ?? "", @"^\$\[(\d+)\]") is { Success: true } at
+                 && int.Parse(at.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) is var k && k < ops.GetArrayLength()
+                 && ops[k].ValueKind == System.Text.Json.JsonValueKind.Object && ops[k].TryGetProperty("tipo", out var t) && t.ValueKind == System.Text.Json.JsonValueKind.String)
+            tipo = t.GetString();
+        return text + Proposal.Unchanged(tipo);
+    }
+
+    private static string RefusalText(System.Text.Json.JsonException e, System.Text.Json.JsonElement? operations)
     {
         const string Tell = " Diga ao usuário que o Reação ainda não faz isso por proposta; não monte uma aproximação com outras operações sem ele pedir.";
         var at = e.Path is { } path ? $" (em {path})" : "";
@@ -104,6 +203,11 @@ public sealed class ProposalTools
             var fields = OperationAt(operations, e.Path) is { } type
                 ? type.GetConstructors().MaxBy(c => c.GetParameters().Length)!.GetParameters().Select(p => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(p.Name!)).ToList()
                 : [];
+            // a cota ou o fator escrito fora do dicionário dele ("bw" fora de "cotas"): não é algo que o Reação não faça
+            var bag = OperationAt(operations, e.Path)?.GetConstructors().MaxBy(c => c.GetParameters().Length)!.GetParameters()
+                .FirstOrDefault(p => p.ParameterType.IsGenericType && p.ParameterType.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>));
+            if (Nearest(name, fields) is null && bag is not null && e.Path?.Count(c => c == '.') == 1)
+                return $"Campo \"{name}\" fora do lugar{at}: ele vai dentro de \"{System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(bag.Name!)}\" ({{\"{name}\": ...}}). Corrija e proponha de novo.";
             return Nearest(name, fields) is { } guess
                 ? $"Campo \"{name}\" não existe nesta operação{at}. Você quis dizer \"{guess}\"? Corrija e proponha de novo."
                 : $"Campo \"{name}\" não existe nesta operação{at}" + (fields.Count > 0 ? $"; os campos dela são: {string.Join(", ", fields)}." : ".") + Tell;
@@ -114,6 +218,11 @@ public sealed class ProposalTools
             return $"Falta {missing.Groups[2].Value.Replace("'", "\"")}{at}. Pergunte ao usuário; não suponha o valor.";
         if (e.Message.Contains("discriminator", StringComparison.OrdinalIgnoreCase))
             return $"Toda operação precisa do campo \"tipo\"{at}.";
+        // recusa já escrita por um dos conversores de EngineerShapes
+        if (e.Message.StartsWith("Valor \"", StringComparison.Ordinal) || e.Message.StartsWith("Este campo", StringComparison.Ordinal))
+            return e.Message.Replace(";", at + ";", StringComparison.Ordinal);
+        if (ValueAt(operations, e.Path) is { ValueKind: System.Text.Json.JsonValueKind.String } word && !(word.GetString() ?? "").Any(char.IsDigit))
+            return $"Valor \"{word.GetString()}\" não é número{at}: escreva o número que o usuário quis dizer (\"quadrada\" = 4 lados); se não for claro, pergunte ao usuário.";
         if (ValueAt(operations, e.Path) is { ValueKind: System.Text.Json.JsonValueKind.String } text)
             return $"Valor \"{text.GetString()}\" com formato errado{at}: escreva só o número, com ponto decimal e na unidade do modelo (m, kN, kN/m, kN/m²). " +
                 "Se o usuário deu outra unidade (cm, tf, kgf), converta e mostre a conversão na justificativa; se não deu unidade, pergunte.";
@@ -121,42 +230,7 @@ public sealed class ProposalTools
     }
 
     /// <summary>O nome conhecido mais perto (sem acento, maiúscula, espaço ou hífen, e até 3 letras trocadas), ou nulo.</summary>
-    internal static string? Nearest(string name, IEnumerable<string> known)
-    {
-        static string Plain(string s) => new string(s.Normalize(System.Text.NormalizationForm.FormD)
-            .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark && c is not ('_' or ' ' or '-'))
-            .ToArray()).ToLowerInvariant();
-
-        static int Distance(string a, string b)
-        {
-            var d = new int[b.Length + 1];
-            var previous = new int[b.Length + 1];
-            var before = new int[b.Length + 1];
-            for (var j = 0; j <= b.Length; j++) d[j] = j;
-            for (var i = 1; i <= a.Length; i++)
-            {
-                (previous, before) = (before, previous);
-                Array.Copy(d, before, d.Length);
-                var diagonal = d[0];
-                d[0] = i;
-                for (var j = 1; j <= b.Length; j++)
-                {
-                    var up = d[j];
-                    d[j] = Math.Min(Math.Min(d[j] + 1, d[j - 1] + 1), diagonal + (a[i - 1] == b[j - 1] ? 0 : 1));
-                    // duas letras trocadas de lugar ("valro") contam como um erro só
-                    if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1])
-                        d[j] = Math.Min(d[j], previous[j - 2] + 1);
-                    diagonal = up;
-                }
-            }
-
-            return d[b.Length];
-        }
-
-        var plain = Plain(name);
-        return known.Select(k => (k, d: Distance(plain, Plain(k)))).Where(x => x.d <= Math.Min(3, Math.Max(1, plain.Length / 4)))
-            .OrderBy(x => x.d).Select(x => x.k).FirstOrDefault();
-    }
+    internal static string? Nearest(string name, IEnumerable<string> known) => ProposalNames.Nearest(name, known);
 
     private static Type? OperationAt(System.Text.Json.JsonElement? operations, string? path)
     {
@@ -202,7 +276,7 @@ public sealed class ProposalTools
         "acrescentar_pano {contorno [[x,y,z],...] em m, vao [x,y,z] (opcional: pano numa direção), caso e valor em kN/m² (opcionais, vertical, peso negativo), barras (opcional: só estas barras do plano recebem a carga, como o oitão pendurado no banzo)}: pano de carga sem rigidez; o gerar_vento põe as pressões nos panos, então feche paredes e cobertura com panos antes; " +
         "carga_laje {caso, lajes [números], valor em kN/m² na vertical (peso negativo)}; abertura {contorno [[x,y,z],...]}: abertura na laje que contém o contorno; " +
         "gerar_combinacoes {}: combinações da NBR 8681 pelas naturezas dos casos, como o botão Gerar da tabela (troca as geradas, mantém as do usuário); " +
-        "acrescentar_barra {xi,yi,zi,xf,yf,zf,secao,material, opcionais tipoBarra: portico|trelica|contraventamento|escora, funcao: generica|pilar|viga|diagonal|terca|tirante, rotacao em graus} por coordenadas; liga-se ao que toca (barras de pórtico se dividem nos nós e cruzamentos); " +
+        "acrescentar_barra {xi,yi,zi,xf,yf,zf,secao,material, opcionais tipoBarra: portico|trelica|contraventamento|escora, funcao: generica|pilar|viga|diagonal|terca|tirante, rotacao em graus, torcao (fator da rigidez à torção, 0–1)} por coordenadas; liga-se ao que toca (barras de pórtico se dividem nos nós e cruzamentos); " +
         "perfil {designacao, forma (U-dobrado, UE-dobrado, tubo-circular, tubo-retangular, I, L, chata, redondo...), cotas em mm com os nomes do cadastro (U-dobrado: bw, bf, t, ri; tubo-circular: d, t)}: perfil fora do catálogo, como o cadastro de perfis do usuário; depois vale como secao; " +
         "criterio_aco {barras, opcionais flambagemY e flambagemZ (m) ou ky e kz, lb (m) ou travamentos (posições em m a partir do nó inicial), flecha (L/n: n), preTensionado (tirante sem limite de esbeltez), semFlambagem}: critérios da janela Tipo de barra; o que faltar fica como está; " +
         "acrescentar_combinacao {nome, fatores {\"nome do caso\": fator}}: combinação do usuário (a do memorial que ele trouxe), mantida por gerar_combinacoes; nome começando por ELS é de serviço; " +
@@ -238,6 +312,7 @@ public sealed class ProposalTools
         "vento_dinamico {edificacao, ca, direcao 0|90|180|270 (0), largura?}: caso de vento dinâmico da NBR 6123:2023 (9.4, método discreto) pelo mesmo cálculo da tela Carregamentos > Vento dinâmico, com V0, S1, S3 e categoria do vento do projeto (exige vento definido) e a modal com as massas da configuração ou dos casos permanentes; edificacao é o id da Tabela 31 (concreto-aporticado, concreto-com-cortinas, torre-concreto-variavel, torre-concreto-uniforme, edificio-aco-soldado, torre-aco-uniforme, madeira), de onde sai ζ; ca é o coeficiente de arrasto, que o usuário informa (não invente); a diferença traz modo, frequência, ξ, forças por cota e avisos; só um modo, sem resposta transversal, e as combinações não mudam. " +
         "vento_barras {barras, arranjo trelicas|torre_quadrada|torre_triangular|isoladas (trelicas), direcoes em graus ([0, 90]), acrescimo (m, só isoladas: largura que a seção não tem, como cordão de luzes ou cabos) e barrasAcrescimo (padrão todas)}: vento direto nas barras (NBR 6123, Seção 8) pelo mesmo cálculo da tela de cálculos do vento, com a pressão do vento do projeto (exige vento definido); um caso por direção no grupo alternativo Vento nas barras; a diferença traz área de sombra e avisos (cantoneira, T, Z e cartola têm limites na norma). " +
         "criterio_madeira {barras (de madeira), carregamento 1 a 5 (permanente, longa, média, curta, instantânea), umidade 1 a 4, colada (MLC)}: critérios da NBR 7190-1 na barra; o que faltar fica como está. " +
+        "remover {barras [números], lajes [números]}: apaga barras e lajes com as cargas delas (os nós ficam); só quando o usuário pedir para tirar. " +
         "pisos_reducao {pisos [{cota (m), uso, reduzivel}]}: uso de cada piso na redução da sobrecarga da NBR 6120:2019 (6.12), como a tabela da tela; só os pisos informados mudam; é consulta (o cálculo segue com a carga cheia), lida por reacao_reducao_sobrecarga; o uso é do usuário: pergunte. " +
         "Se nenhuma operação faz o que o usuário pediu, diga que o Reação ainda não faz isso; não monte uma aproximação com outras operações sem ele pedir.")]
     public static ProposalReply Propose(
@@ -261,7 +336,8 @@ public sealed class ProposalTools
 
     [McpServerTool(Name = "reacao_analisar_proposta", ReadOnly = true, Idempotent = true)]
     [Description("Calcula com o solver o modelo como está e como ficaria com as operações, sem alterar nada nem criar proposta, e compara, em cada caso, combinação e envoltória, " +
-        "o maior deslocamento, o maior esforço normal, cortante e momento nas barras e a maior reação de apoio. Repita os números como vieram, citando o motor. " +
+        "o maior deslocamento, o maior esforço normal, cortante e momento nas barras e a maior reação de apoio; em Verificacoes, as barras cujo aproveitamento mais mudou, com o de antes e o de depois, a verificação que governa (item da norma e combinação) e quantas barras não atendem antes e depois. Repita os números como vieram, citando o motor. " +
+        "É a ferramenta de \"o que muda se...\" (vento de 40 m/s, outra seção, outra carga): monte a operação da mudança e cite a barra, a combinação e o item que vierem. " +
         "Use antes de reacao_propor para mostrar o efeito ao usuário. As operações têm o mesmo formato de reacao_propor.")]
     public static ProposalAnalysis Analyze(
         [Description("Operações, no formato de reacao_propor")] ProposalOperation[] operacoes,
@@ -278,11 +354,11 @@ public sealed class ProposalTools
             throw new McpException(e.Message);
         }
 
-        var (then, states) = AssistantReports.Compare(document, proposal.Preview);
-        return new ProposalAnalysis(source, then.Engine.Name, then.Engine.Version, proposal.Changes, states, ReadTools.Messages(then));
+        var (then, states, checks) = AssistantReports.CompareWithChecks(document, proposal.Preview);
+        return new ProposalAnalysis(source, then.Engine.Name, then.Engine.Version, proposal.Changes, states, ReadTools.Messages(then), checks);
     }
 
-    private static ChannelResponse Send(ChannelRequest request)
+    internal static ChannelResponse Send(ChannelRequest request)
     {
         var r = AssistantChannel.SendAsync(request, ReadTools.PipeName).GetAwaiter().GetResult()
             ?? throw new McpException("O aplicativo Reação não está aberto: propostas só valem para o modelo aberto, e a aprovação é na tela.");
@@ -298,4 +374,4 @@ public sealed record ProposalStatusReply(string Id, string Situacao, IReadOnlyLi
 
 /// <summary>Resposta de <c>reacao_analisar_proposta</c>: a diferença das operações e a comparação feita pelo solver.</summary>
 public sealed record ProposalAnalysis(string Arquivo, string Motor, string Versao, IReadOnlyList<IReadOnlyList<ProposalChange>> Alteracoes,
-    IReadOnlyList<StateComparison> Estados, IReadOnlyList<MessageInfo> Mensagens);
+    IReadOnlyList<StateComparison> Estados, IReadOnlyList<MessageInfo> Mensagens, CheckChanges? Verificacoes = null);

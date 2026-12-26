@@ -67,7 +67,7 @@ public static partial class ProjectMemorial
         var ultimate = forces.Combinations.Any(c => c.Ultimate);
         var results = new List<MemberCheckResult>();
         var elements = new List<ApostilaElement>();
-        var total = (ultimate ? document.Members.Count : 0) + 5;
+        var total = (ultimate ? document.Members.Count : 0) + 6;
         var done = 0;
         void Step(string what, int count = 1)
         {
@@ -93,6 +93,9 @@ public static partial class ProjectMemorial
             Members(new ConcreteMemberDesigner(), m => ConcreteMemberDesigner.IsConcrete(m.Material), ConcreteGroup);
             Members(new TimberMemberDesigner(), m => m.Material.Kind == MaterialKind.Timber, TimberGroup);
             elements.AddRange(Connections(document, forces));
+            // Apoio de pilar de aço sem ligação gravada: a base que o gerador faria, verificada e marcada como pendência (não
+            // está no modelo). A linha "base sem ligação gravada" das pendências continua, como na tela.
+            elements.AddRange(ConnectionElements(document, ConnectionChecks.PreliminaryBases(document, forces), preliminary: true));
             Step(ConnectionGroup);
             // Steel deck: a faixa que governa de cada laje mista (Anexo N), com a trilha.
             elements.AddRange(SlabChecks.SteelDeck(document, set).Select(d => d.Result is { } r
@@ -105,7 +108,7 @@ public static partial class ProjectMemorial
 
         var chapters = new List<MemorialChapter>();
         if (Wind(document) is { } wind)
-            chapters.Add(wind with { Tables = [.. wind.Tables, .. WindTrace(document)], Figures = WindFigures(document) });
+            chapters.Add(wind with { Paragraphs = [.. wind.Paragraphs, .. WindHowTo(document)], Tables = [.. wind.Tables, .. WindTrace(document)], Figures = WindFigures(document) });
         if (WindTunnel(document) is { } tunnel)
             chapters.Add(tunnel);
         if (Seismic(document) is { } seismic)
@@ -125,8 +128,17 @@ public static partial class ProjectMemorial
                 Tables = [.. l.Tables, reactions],
             };
         }
+        if (LoadReductionApplied(document, forces) is { } reduction)
+        {
+            var l = loads ?? new MemorialChapter("Cargas e reações", [], []);
+            loads = l with { Paragraphs = [.. l.Paragraphs, reduction.Text], Tables = [.. l.Tables, reduction.Table, .. reduction.Cuts is { } c ? [c] : Array.Empty<MemorialTable>()] };
+        }
+
         if (loads is not null)
             chapters.Add(loads);
+        if (MemorialFigures.Chapter(document, set, elements) is { } figures)
+            chapters.Add(figures);
+        Step("Figuras");
         if (Piles(document, set) is { } piles)
             chapters.Add(piles);
         if (FoundationSteel(document, ultimate ? forces : null) is { } steel)
@@ -162,8 +174,8 @@ public static partial class ProjectMemorial
             : [$"Sem combinação última (ELU) no cálculo: as {document.Members.Count} barra(s) não foram verificadas.", .. criteriaErrors];
         if (stale)
             incomplete = string.Join(" ", criteriaErrors.Select(e => e["Critérios: ".Length..]));
-        // Redução da NBR 6120 (6.12): os usos dos pisos ficam gravados, mas a tela da redução é só consulta.
-        if (document.LoadReductionFloors.Any(f => f.Reducible))
+        // Redução da NBR 6120 (6.12): sem a opção ligada, os usos dos pisos ficam gravados só para consulta.
+        if (document.LoadReductionFloors.Any(f => f.Reducible) && !document.Analysis.LoadReduction)
             noUltimate = noUltimate.Append("Redução das cargas variáveis da NBR 6120 (6.12) informada nos pisos e não aplicada: pilares e fundações foram verificados com a carga variável inteira, a favor da segurança.");
         // Barra sem limite de flecha sai "atende" (só com a nota): uma linha com a contagem para não passar despercebido.
         if (results.Count(r => r.Notes.Any(n => n.Id == "FLECHA_NAO_VERIFICADA")) is > 0 and var noDeflection)
@@ -265,10 +277,16 @@ public static partial class ProjectMemorial
         // Do mesmo cálculo, a verificação já feita pela leitura das ligações (sobre o modelo calculado) vale aqui.
         var checks = forces is Results.ResultDesignForces rd && rd.Set.Model?.Connections.Count == model.Connections.Count
             ? rd.ConnectionChecks() : ConnectionChecks.Run(model, forces);
+        foreach (var e in ConnectionElements(model, checks, preliminary: false))
+            yield return e;
+    }
+
+    private static IEnumerable<ApostilaElement> ConnectionElements(StructuralModel model, IReadOnlyList<ConnectionCheckResult> checks, bool preliminary)
+    {
         foreach (var r in checks)
         {
             var c = r.Connection;
-            var name = $"Ligação {c.Id} ({Kind(c)}, nó {c.Node})";
+            var name = preliminary ? $"Base pré-dimensionada ({Kind(c)}, nó {c.Node})" : $"Ligação {c.Id} ({Kind(c)}, nó {c.Node})";
             if (r.Problem is not null || r.Trail is null)
             {
                 yield return new ApostilaElement(name, null, [], [new(CriteriaIssueKind.Error, "LIGACAO", r.Problem ?? "Ligação não verificada.")])
@@ -289,6 +307,9 @@ public static partial class ProjectMemorial
                 governing?.Verdict?.Utilization ?? 0, r.Trail);
             var warnings = r.Trail.All().Where(s => s.Id.EndsWith(".aviso", StringComparison.Ordinal))
                 .Select(s => new CriteriaIssue(CriteriaIssueKind.Note, "LIGACAO_AVISO", $"{s.Title}. {s.Comment}", s.Norm)).ToList();
+            if (preliminary)
+                warnings.Insert(0, new CriteriaIssue(CriteriaIssueKind.Note, PendingChecks.PreliminaryBaseNote,
+                    "Pré-dimensionamento: base gerada e verificada pelo programa, mas não gravada no modelo; grave as ligações (Gerar ligações) para que ela faça parte do projeto."));
             yield return new ApostilaElement(name, norm.Code, verdicts.Count == 0 ? [] : [check], warnings) { Group = ConnectionGroup, Figure = Figure(model, c), Node = c.Node };
         }
     }
@@ -572,7 +593,7 @@ public static partial class ProjectMemorial
                 flexure.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), N(r.Thickness * 100, "0.#"),
                     $"{N(r.MdBottomX)} / {N(r.MdBottomY)}", $"{N(-r.MdTopX)} / {N(-r.MdTopY)}",
                     $"{Cm2(r.AsBottomX)} / {Cm2(r.AsBottomY)}", $"{Cm2(r.AsTopX)} / {Cm2(r.AsTopY)}", $"{Cm2(r.AsMinBottom)} / {Cm2(r.AsMinTop)}",
-                    r.Error ?? (r.MeshOk ? "atende" : $"NÃO ATENDE: malha gravada ({N(r.MeshUtilization, "0.00")})")]).ToList())
+                    r.Error ?? (r.MeshOk ? "atende" : r.NeedsCompressionSteel ? "NÃO ATENDE: pede armadura de compressão (14.6.4.3)" : $"NÃO ATENDE: malha gravada ({N(r.MeshUtilization, "0.00")})")]).ToList())
             {
                 Failing = flexure.Select((r, i) => (r, i)).Where(t => !t.r.MeshOk).Select(t => t.i).ToHashSet(),
             });

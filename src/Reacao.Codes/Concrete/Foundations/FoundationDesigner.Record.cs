@@ -115,6 +115,9 @@ public static partial class FoundationDesigner
         var (length, width) = alongA ? (f.A, f.B) : (f.B, f.A);
         var side = alongA ? column.Ap : column.Bp;
         var e = Math.Abs(f.OffsetX * ux + f.OffsetY * uy);
+        // Pilares nos eixos a e b a partir do centro da sapata: a distância transversal também dá momento.
+        var (p1a, p1b) = (-oa, -ob);
+        var (p2a, p2b) = (p1a + (p2.X - p1.X) * cos + (p2.Y - p1.Y) * sin, p1b - (p2.X - p1.X) * sin + (p2.Y - p1.Y) * cos);
         var soil = f.SoilPressure!.Value;
         var weight = WeightOf(f);
         // A associada fica com todas: o pilar 1 tracionado com o 2 comprimido é o caso de maior excentricidade.
@@ -124,6 +127,9 @@ public static partial class FoundationDesigner
             return new(node, null, Uplift(loads, weight, "a sapata") is { } up ? [up] : [],
                 [new(loads.Any(l => !l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_SERVICO", "Sem combinação de serviço com compressão: o solo não foi verificado.")]);
 
+        // Força centrada que dá em toda a base a maior pressão com o momento transversal, como na sapata isolada; nula se a sapata tomba.
+        double? Equivalent(double n, double mAcross) =>
+            SpreadFooting.SoilPressureUniaxial(n + 0.9 * weight, mAcross, width, length) is { } q ? Math.Max(n, q.Max * length * width - 0.9 * weight) : null;
         var concrete = new ConcreteDesignParameters(fck);
         var d = f.H - f.Cover - 0.01;
         if (f.Kind == FoundationKind.EdgeFooting)
@@ -137,7 +143,7 @@ public static partial class FoundationDesigner
             if (Uplift(loads, weight, "a sapata") is { } up)
                 edgeChecks.Add(up);
             // Serviço: R1 = (N1·ℓ + |M|)/(ℓ − e) com o momento do pilar no plano da viga (a favor da segurança no sinal),
-            // mais o peso da sapata e do aterro e o momento transversal: σmáx = (R1 + W)/(a·b) + 6·|M⊥|/(a·b²).
+            // mais o peso da sapata e do aterro e o momento transversal, com descolamento quando sai do núcleo.
             edgeChecks.Add(Worst(service.Select(l =>
             {
                 EdgeFootingResult? r = null;
@@ -145,7 +151,9 @@ public static partial class FoundationDesigner
                 catch (ArgumentException) { }
                 var (mAlong, mAcross) = Moments(l);
                 var r1 = r is null ? double.NaN : (l.N * span + Math.Abs(mAlong)) / (span - r.Eccentricity);
-                var sigma = (r1 + weight) / (length * width) + 6 * Math.Abs(mAcross) / (length * width * width);
+                mAcross += r1 * (alongA ? p1b : p1a);
+                // Com descolamento (e⊥ > b/6) o diagrama é triangular: a soma N/A + 6M/(a·b²) ficaria abaixo da tensão real.
+                var sigma = r is null ? double.NaN : SpreadFooting.SoilPressureUniaxial(r1 + weight, mAcross, width, length)?.Max ?? double.PositiveInfinity;
                 var u = r is null ? double.PositiveInfinity : sigma / soil;
                 return new MemberCheck("SOLO", "Tensão no solo da sapata de divisa", Norm with { Item = "22.6" }, l.Combination, 0, u,
                     Step("SOLO", "Tensão máxima com a reação da viga alavanca, o peso e o momento transversal", "σmáx ≤ σadm", u,
@@ -157,6 +165,18 @@ public static partial class FoundationDesigner
                         Sym("σmáx", sigma, "kPa", "maior tensão"), Sym("σadm", soil, "kPa", "tensão admissível"),
                         Sym("bnec", r?.Width ?? double.NaN, "m", "largura necessária só com N1"), Sym("b", width, "m", "largura adotada")));
             })));
+            if (Contact(service.Select(l =>
+                {
+                    EdgeFootingResult? r = null;
+                    try { r = AssociatedFootings.Edge(l.N, span, length, side, Math.Max(gap, 0), soil); }
+                    catch (ArgumentException) { }
+                    if (r is null)
+                        return (l.Combination, 0);
+                    var (mAlong, mAcross) = Moments(l);
+                    var r1 = (l.N * span + Math.Abs(mAlong)) / (span - r.Eccentricity);
+                    return (l.Combination, SpreadFooting.SoilPressureUniaxial(r1 + weight, mAcross + r1 * (alongA ? p1b : p1a), width, length)?.ContactLength / width ?? 0);
+                })) is { } edgeContact)
+                edgeChecks.Add(edgeContact);
 
             // ELU: R1d como no serviço; a sapata são dois balanços a partir da viga (tirante transversal pelas bielas,
             // 22.6.3, com a largura do pilar no lugar da viga) e a compressão junto ao pilar em três faces (22.6.2.2).
@@ -170,17 +190,18 @@ public static partial class FoundationDesigner
                 var e1 = length / 2 - Math.Max(gap, 0) - side / 2;
                 var worst = edgeUltimate.Select(l =>
                 {
-                    var (mAlong, _) = Moments(l);
+                    var (mAlong, mAcross) = Moments(l);
                     var r1d = e1 < span ? (l.N * span + Math.Abs(mAlong)) / (span - e1) : double.NaN;
-                    var tie = width > across ? SpreadFooting.Tie(r1d, width, across, d) : null;
+                    var r1eq = e1 < span ? Equivalent(r1d, mAcross + r1d * (alongA ? p1b : p1a)) : null;
+                    var tie = width > across && r1eq is { } req ? SpreadFooting.Tie(req, width, across, d) : null;
                     var tau = l.N / ((across + 2 * side) * d);
                     var tauRd2 = Slabs.Punching.TauRd2(concrete);
                     var u = tie is null || !double.IsFinite(r1d) ? double.PositiveInfinity : tau / tauRd2;
                     var check = new MemberCheck("BIELA_PILAR", "Sapata de divisa: compressão junto ao pilar e tirante transversal", Norm with { Item = "22.6.2.2 e 22.6.3" }, l.Combination, 0, u,
                         Step("BIELA_PILAR", "Compressão diagonal junto ao pilar, três faces", "τSd ≤ τRd2", u,
-                            Sym("N1d", l.N, "kN", "força normal de cálculo"), Sym("R1d", r1d, "kN", "reação do solo de cálculo"),
+                            Sym("N1d", l.N, "kN", "força normal de cálculo"), Sym("R1d", r1d, "kN", "reação do solo de cálculo"), Sym("R1d,eq", r1eq ?? double.NaN, "kN", "σmáx·a·b − 0,9·W, com o momento transversal"),
                             Sym("d", d, "m", "altura útil"), Sym("τSd", tau, "kPa", "N1d/((b⊥ + 2·a∥)·d)"), Sym("τRd2", tauRd2, "kPa", "resistência da biela (19.5.3.1)"),
-                            Sym(alongA ? "As,b" : "As,a", tie is { } t ? StrutAndTie.TieSteel(t) * 1e4 : double.NaN, "cm²", "tirante transversal à viga, R1d·(b − b⊥)/(8d)"),
+                            Sym(alongA ? "As,b" : "As,a", tie is { } t ? StrutAndTie.TieSteel(t) * 1e4 : double.NaN, "cm²", "tirante transversal à viga, R1d,eq·(b − b⊥)/(8d)"),
                             Sym(alongA ? "As,a" : "As,b", double.NaN, "cm²", "na direção da viga: distribuição, fica com quem detalha"),
                             Sym("Md,viga", l.N * e1 + Math.Abs(mAlong), "kN·m", "viga alavanca, no centro da sapata"),
                             Sym("Vd,viga", r1d - l.N, "kN", "viga alavanca, cortante")));
@@ -198,9 +219,8 @@ public static partial class FoundationDesigner
             return new(node, null, edgeChecks, edgeNotes);
         }
 
-        // Associada: pilares nas posições s ao longo de u a partir do centro da sapata.
-        var s1 = -(f.OffsetX * ux + f.OffsetY * uy);
-        var s2 = s1 + span;
+        // Associada: pilares nas posições s ao longo do lado da sapata mais alinhado com eles, a partir do centro e com o sinal do eixo.
+        var (s1, s2) = alongA ? (p1a, p2a) : (p1b, p2b);
         var loads2 = loadsAt(other);
         var notes = new List<CriteriaIssue>();
         var checks = new List<MemberCheck>();
@@ -213,10 +233,9 @@ public static partial class FoundationDesigner
                 var n = p.L1.N + p.L2!.N + weight;
                 var (m1a, m1b) = p.L1.AtBase(f.H);
                 var (m2a, m2b) = p.L2.AtBase(f.H);
-                // Resultante fora do centro gera momento N·s no plano da dimensão ao longo de u.
-                var mu = p.L1.N * s1 + p.L2.N * s2;
-                var (ma, mb) = alongA ? (m1a + m2a + mu, m1b + m2b) : (m1a + m2a, m1b + m2b + mu);
-                var q = SpreadFooting.SoilPressureBiaxial(n, ma, mb, f.A, f.B);
+                // Resultante fora do centro gera momento N·posição nas duas direções.
+                var (ma, mb) = (m1a + m2a + p.L1.N * p1a + p.L2.N * p2a, m1b + m2b + p.L1.N * p1b + p.L2.N * p2b);
+                var q = n > 0 ? SpreadFooting.SoilPressureBiaxial(n, ma, mb, f.A, f.B) : null;
                 var u = q is { } x ? x.Max / soil : double.PositiveInfinity;
                 return new MemberCheck("SOLO", "Tensão no solo da sapata associada", Norm with { Item = "22.6" }, p.L1.Combination, 0, u,
                     Step("SOLO", "Tensão máxima no solo com os dois pilares", "σmáx ≤ σadm", u,
@@ -224,8 +243,17 @@ public static partial class FoundationDesigner
                         Sym("s1", s1, "m", "pilar 1 a partir do centro"),
                         Sym("s2", s2, "m", "pilar 2 a partir do centro"), Sym("Ma,base", ma, "kN·m", "momento na base no plano de a"),
                         Sym("Mb,base", mb, "kN·m", "momento na base no plano de b"), Sym("σmáx", q?.Max ?? double.NaN, "kPa", "maior tensão"),
-                        Sym("σadm", soil, "kPa", "tensão admissível")));
+                        Sym("σadm", soil, "kPa", "tensão admissível"), Sym("contato", q?.ContactRatio ?? 0, "", "fração da base em contato com o solo")));
             })));
+        if (Contact(pairs.Select(p =>
+            {
+                var n = p.L1.N + p.L2!.N + weight;
+                var (m1a, m1b) = p.L1.AtBase(f.H);
+                var (m2a, m2b) = p.L2.AtBase(f.H);
+                return (p.L1.Combination, n > 0 ? SpreadFooting.SoilPressureBiaxial(n, m1a + m2a + p.L1.N * p1a + p.L2.N * p2a,
+                    m1b + m2b + p.L1.N * p1b + p.L2.N * p2b, f.A, f.B)?.ContactRatio ?? 0 : 0);
+            })) is { } contact)
+            checks.Add(contact);
         // ELU como viga invertida ao longo dos pilares (AssociatedFootings.CombinedUltimate), com a largura toda: flexão
         // nas duas faces (17.2.2), cortante sem estribos até VRd1 (19.4.1) e com estribos pelo modelo I acima, bielas
         // junto a cada pilar (22.6.2.2, sem desconto da reação sob o pilar) e tirante transversal de cada pilar (22.6.3).
@@ -254,10 +282,15 @@ public static partial class FoundationDesigner
                 var stirrups = vd > vrd1 ? shear.AswPerS : 0;
                 var tauRd2 = Slabs.Punching.TauRd2(concrete);
                 var (tau1, tau2) = (Math.Max(p.L1.N, 0) / (2 * (side + across1) * d), Math.Max(p.L2.N, 0) / (2 * (side2 + across2) * d));
-                var t1 = width > across1 ? SpreadFooting.Tie(Math.Max(p.L1.N, 0), width, across1, d) : null;
-                var t2 = width > across2 ? SpreadFooting.Tie(Math.Max(p.L2.N, 0), width, across2, d) : null;
+                // O momento transversal dos dois pilares aumenta os tirantes na razão da maior pressão para a média.
+                double Side(FoundationLoad l) => l.AtBase(f.H) is var (ma, mb) ? (alongA ? mb : ma) : 0;
+                var total = p.L1.N + p.L2.N;
+                var uneven = Equivalent(total, Side(p.L1) + Side(p.L2) + p.L1.N * (alongA ? p1b : p1a) + p.L2.N * (alongA ? p2b : p2a)) / total;
+                var t1 = width > across1 && uneven is { } k1 ? SpreadFooting.Tie(Math.Max(p.L1.N, 0) * k1, width, across1, d) : null;
+                var t2 = width > across2 && uneven is { } k2 ? SpreadFooting.Tie(Math.Max(p.L2.N, 0) * k2, width, across2, d) : null;
                 var asMax = 0.04 * width * f.H;
                 var u = beam is null || bottom is null || top is null || t1 is null || t2 is null || bottom.ExceedsMaximum || top.ExceedsMaximum
+                    || bottom.AsCompression > top.As || top.AsCompression > bottom.As
                     ? double.PositiveInfinity
                     : new[] { vd / shear.VRd2, tau1 / tauRd2, tau2 / tauRd2, Math.Max(bottom.As, top.As) / asMax }.Max();
                 var transverse = t1 is { } x1 && t2 is { } x2 ? (StrutAndTie.TieSteel(x1) + StrutAndTie.TieSteel(x2)) * 1e4 : double.NaN;
@@ -268,7 +301,7 @@ public static partial class FoundationDesigner
                         Sym("Md−", beam?.MaxNegative ?? double.NaN, "kN·m", "maior momento com tração em cima"),
                         Sym(alongA ? "As,a" : "As,b", (bottom?.As ?? double.NaN) * 1e4, "cm²", "longitudinal de baixo, na largura toda"),
                         Sym("As,sup", (top?.As ?? double.NaN) * 1e4, "cm²", "longitudinal de cima, na largura toda"),
-                        Sym(alongA ? "As,b" : "As,a", transverse, "cm²", "tirantes transversais dos dois pilares, Nd·(b − b⊥)/(8d)"),
+                        Sym(alongA ? "As,b" : "As,a", transverse, "cm²", "tirantes transversais dos dois pilares, Nd·(b − b⊥)/(8d) vezes a razão da maior pressão transversal para a média"),
                         Sym("VSd", vd, "kN", "maior cortante"), Sym("VRd1", vrd1, "kN", "sem estribos (19.4.1)"), Sym("VRd2", shear.VRd2, "kN", "bielas"),
                         Sym("Asw/s", stirrups * 1e4, "cm²/m", "estribos, só com VSd > VRd1"),
                         Sym("τSd,1", tau1, "kPa", "junto ao pilar 1"), Sym("τSd,2", tau2, "kPa", "junto ao pilar 2"), Sym("τRd2", tauRd2, "kPa", "19.5.3.1")));

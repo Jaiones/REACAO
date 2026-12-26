@@ -5,6 +5,7 @@ using Dock.Model.Mvvm.Controls;
 using Reacao.App.Localization;
 using Reacao.Editor.Assistant;
 using Reacao.Editor.Document;
+using Reacao.Editor.Results;
 
 namespace Reacao.App.ViewModels.Panes;
 
@@ -20,11 +21,13 @@ public sealed partial class ModelReviewViewModel : Document
 {
     private readonly Localizer _l;
     private readonly Func<ModelDocument> _document;
+    private readonly Func<ResultSet?> _results;
 
-    public ModelReviewViewModel(Localizer l, Func<ModelDocument> document)
+    public ModelReviewViewModel(Localizer l, Func<ModelDocument> document, Func<ResultSet?> results)
     {
         _l = l;
         _document = document;
+        _results = results;
         Id = "ModelReview";
         CanClose = true;
         CanFloat = true;
@@ -44,7 +47,7 @@ public sealed partial class ModelReviewViewModel : Document
     /// <summary>Revisão mais recente (para os testes e para quem quiser o relatório inteiro).</summary>
     public ReviewReport? Report { get; private set; }
 
-    /// <summary>Calcula o modelo e roda as verificações fora da tela; o documento é o de agora.</summary>
+    /// <summary>Roda as verificações fora da tela, com o cálculo que a tela já tem ou calculando; o documento é o de agora.</summary>
     public async Task RunAsync()
     {
         IsBusy = true;
@@ -52,6 +55,8 @@ public sealed partial class ModelReviewViewModel : Document
         try
         {
             var document = _document();
+            if (_results() is { } calculated)
+                AssistantReports.Reuse(document, calculated);
             var report = await Task.Run(() => AssistantReports.Review(document, ""));
             Report = report;
             Rows.Clear();
@@ -61,6 +66,7 @@ public sealed partial class ModelReviewViewModel : Document
                     Rows.Add(new ReviewRow(_l["review.group." + group], item));
             }
 
+            Add("findings", report.Achados.Select(f => f.Elementos.Count == 0 ? $"{f.Achado} {f.Tela}." : $"{f.Achado} ({string.Join(", ", f.Elementos)}) {f.Tela}."));
             Add("lost", report.CargasSemDestino.Select(m => m.Texto));
             Add("loose", report.NosSoltos.Select(m => m.Texto));
             Add("wind", report.PanosSemVento);

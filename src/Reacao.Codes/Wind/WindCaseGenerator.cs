@@ -231,9 +231,21 @@ public static class WindCaseGenerator
             return Vector3.Dot(normal, centroid - center) >= 0 ? normal : normal * -1;
         }
         // Paredes que não estão no contorno do retângulo envolvente: as do canto reentrante de L, T e U.
+        // Fachada no mesmo plano, com pano que chega ao chão embaixo (prédio com um pano por pavimento): a parede é de fachada.
+        bool Grounded((LoadPanel Panel, Vector3 Normal, Vector3 Center) i)
+        {
+            if (i.Panel.Outline.Min(p => p.Z) <= z0 + 1e-3) return true;
+            var n = Unit(new Vector3(i.Normal.X, i.Normal.Y, 0));
+            var t = new Vector3(-n.Y, n.X, 0);
+            var (lo, hi) = (i.Panel.Outline.Min(p => Vector3.Dot(p, t)), i.Panel.Outline.Max(p => Vector3.Dot(p, t)));
+            return walls.Any(j => j.Panel.Outline.Min(p => p.Z) <= z0 + 1e-3
+                && Math.Abs(Math.Abs(Vector3.Dot(Unit(new Vector3(j.Normal.X, j.Normal.Y, 0)), n)) - 1) < 1e-6
+                && Math.Abs(Vector3.Dot(j.Center - i.Center, n)) < 1e-3
+                && j.Panel.Outline.Max(p => Vector3.Dot(p, t)) > lo + 1e-3 && j.Panel.Outline.Min(p => Vector3.Dot(p, t)) < hi - 1e-3);
+        }
         var reentrant = walls.Where(i =>
             {
-                if (i.Panel.Outline.Min(p => p.Z) > z0 + 1e-3) return false; // parede sem chão (água vertical de shed, andar recuado)
+                if (!Grounded(i)) return false; // parede sem chão (água vertical de shed, andar recuado)
                 var n = Outward(i.Normal, i.Center);
                 var edge = n.X > 0.5 ? x1 : n.X < -0.5 ? x0 : n.Y > 0.5 ? y1 : n.Y < -0.5 ? y0 : double.NaN;
                 return !double.IsNaN(edge) && Math.Abs((Math.Abs(n.X) > 0.5 ? i.Center.X : i.Center.Y) - edge) > 1e-3;
@@ -334,6 +346,10 @@ public static class WindCaseGenerator
             try
             {
                 roofCe = oneSlope ? code.Coefficients.OneSlopeRoof(eave, b, a, Math.Round(theta, 6)) : code.Coefficients.TwoSlopeRoof(eave, b, a, Math.Round(theta, 6));
+                // Túnel virtual (malha grossa, 26/12): a água de sotavento de galpão comprido passa da tabela com vento
+                // perpendicular à cumeeira (15 × 70 m: −0,6 contra −0,4). Só aviso até a malha média confirmar.
+                if (!oneSlope && Math.Max(a, b) > 2 * Math.Min(a, b))
+                    warnings.AddPt($"Galpão comprido (a/b = {Math.Max(a, b) / Math.Min(a, b):0.##}): com vento perpendicular à cumeeira, o túnel virtual deu na água de sotavento mais sucção que a Tabela 7 (até −0,6 contra −0,4 em 15 × 70 m, malha grossa). Confira pelo túnel virtual as terças e as vigas do lado de sotavento.");
             }
             catch (ArgumentOutOfRangeException ex)
             {
@@ -590,6 +606,31 @@ public static class WindCaseGenerator
                 trace.Add(new WindPanelTrace(direction, panel.Id, "platibanda", $"{code.Designation}:{code.Edition}, 7.1, Tabela 23 (Cf de muro, sem Cpi)", "muro", cf, Q(top)));
             }
 
+            // Excentricidade (6.1.4): cada pano recebe a média da pressão linear, que aplicada no centro dele torce menos que
+            // F·e (n panos iguais na largura: (1 − 1/n²)·F·e; um pano só, nada). Reescala a parcela da excentricidade em cada
+            // face para a torção dos panos fechar com F·e; face num pano só na largura não torce (aviso abaixo).
+            if (eccentric)
+            {
+                var faces = Enumerable.Range(0, found.Length).Where(k => found[k] is { } f && f.S1 != 0 || found[k] is { Facing: var fc } && Math.Abs(fc) > 0.5)
+                    .GroupBy(k => (Math.Round(found[k]!.Value.Outward.X, 3), Math.Round(found[k]!.Value.Outward.Y, 3)));
+                foreach (var face in faces)
+                {
+                    double force = 0, twist = 0;
+                    foreach (var k in face)
+                    {
+                        var f = found[k]!.Value;
+                        var area = PlaneGeometry.Area(f.Panel.Outline);
+                        force += area * f.S0;
+                        twist += area * f.S1 * Vector3.Dot(f.Centroid - center, across);
+                    }
+                    if (Math.Abs(twist) < 1e-9 * Math.Max(1, Math.Abs(force) * e))
+                        continue;   // um pano só na largura: o aviso de "excentricidade obtida" sai mais abaixo
+                    var scale = e * force / twist;
+                    foreach (var k in face)
+                        found[k] = found[k]!.Value with { S1 = found[k]!.Value.S1 * scale };
+                }
+            }
+
             var terms = found.OfType<(LoadPanel Panel, Vector3 Normal, Vector3 Centroid, double Facing, Vector3 Outward, double S0, double S1, double S2, double Drag)>().ToList();
             for (var k = 0; k < found.Length; k++)
             {
@@ -836,7 +877,8 @@ public static class WindCaseGenerator
     /// <summary>
     /// Cobertura isolada (7.2, panos sem paredes): uma água pela Tabela 24 e duas águas simétricas pela Tabela 25, só com o
     /// vento perpendicular à geratriz. Dois casos por direção (carregamentos 1 e 2), com Cpi zero na origem; o terreno é a
-    /// menor cota dos nós do modelo e q vale no topo. Fora das condições de 7.2.1 a direção fica sem caso, com aviso.
+    /// menor cota dos nós do modelo e q vale no topo. Inclinação fora de 7.2.1 deixa a cobertura sem caso, com aviso; altura livre abaixo do
+    /// mínimo usa a tabela mesmo assim, com aviso (sem levantamento seria contra a segurança).
     /// </summary>
     private static WindGeneration IsolatedRoof(
         StructuralModel model, Nbr6123 code, double v0, double s1, TerrainCategory category, BuildingClass? buildingClass, int s3Group,
@@ -908,11 +950,10 @@ public static class WindCaseGenerator
             }
             var along = points.Select(p => Vector3.Dot(p, w)).ToList();
             var (start, depth) = (along.Min(), along.Max() - along.Min());
+            // Cobertura baixa: a tabela não vale, mas ficar sem levantamento seria contra a segurança (o atrito a 0° esconderia
+            // o pano da pendência de pano sem vento). Usa os coeficientes da tabela, com aviso para conferir pelo túnel.
             if (free < d.AlturaMinima * depth - 1e-9)
-            {
-                warnings.AddPt($"Vento a {direction:0}°: altura livre {free:0.##} m < {d.AlturaMinima:0.##}·ℓ2 = {d.AlturaMinima * depth:0.##} m; a Tabela {(oneSlope ? "24" : "25")} não vale (7.2.1), sem caso.");
-                continue;
-            }
+                warnings.AddPt($"Vento a {direction:0}°: altura livre {free:0.##} m < {d.AlturaMinima:0.##}·ℓ2 = {d.AlturaMinima * depth:0.##} m, fora da Tabela {(oneSlope ? "24" : "25")} (7.2.1): usados os coeficientes da tabela por aproximação; confira pelo túnel virtual.");
             for (var loading = 1; loading <= 2; loading++)
             {
                 // Coeficiente positivo empurra a face de cima para baixo.

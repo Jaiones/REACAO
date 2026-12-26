@@ -139,6 +139,7 @@ public static class OpenFoamRunner
         int endTime, TimeSpan? timeout, CancellationToken cancellationToken, IProgress<OpenFoamProgress>? progress, bool stopWhenStable, bool copy = true)
     {
         File.Delete(Path.Combine(directory, StopFile));
+        File.Delete(Path.Combine(directory, CancelFile));
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(timeout ?? DefaultTimeout);
         var begin = 0.0;
@@ -149,6 +150,7 @@ public static class OpenFoamRunner
             var (file, args) = Command(installation, directory, command, work, first: copy && k == 0, log: utility);
             progress?.Report(new OpenFoamProgress(utility, begin, utility));
             int code;
+            string stderr;
             using var watch = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
             var iterations = utility == foamCase.Solver && progress is not null
                 ? WatchIterations(Path.Combine(directory, "log." + utility), endTime, utility, begin, end, progress, watch.Token)
@@ -156,9 +158,10 @@ public static class OpenFoamRunner
             var stability = utility == foamCase.Solver && stopWhenStable
                 ? WatchStability(foamCase, directory, work, watch.Token)
                 : Task.CompletedTask;
+            var alive = KeepAlive(directory, watch.Token);
             try
             {
-                code = await RunProcessAsync(file, args, limit.Token).ConfigureAwait(false);
+                (code, stderr) = await RunProcessAsync(file, args, directory, limit.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -169,10 +172,11 @@ public static class OpenFoamRunner
                 await watch.CancelAsync().ConfigureAwait(false);
                 await iterations.ConfigureAwait(false);
                 await stability.ConfigureAwait(false);
+                await alive.ConfigureAwait(false);
             }
 
             if (code != 0)
-                throw new InvalidOperationException(Failure(utility, code, Path.Combine(directory, "log." + utility)));
+                throw new InvalidOperationException(Failure(utility, code, Path.Combine(directory, "log." + utility), stderr));
             begin = end;
         }
 
@@ -183,16 +187,18 @@ public static class OpenFoamRunner
     /// Mensagem de falha com o trecho do log que diz o motivo, porque a pasta do caso costuma ser apagada no fim da rodada:
     /// o bloco <c>FOAM FATAL ERROR</c> (até 8 linhas) ou, sem ele, as últimas 5 linhas, e uma dica para os casos conhecidos.
     /// </summary>
-    internal static string Failure(string utility, int code, string logPath)
+    internal static string Failure(string utility, int code, string logPath, string stderr = "")
     {
-        var lines = File.Exists(logPath)
-            ? File.ReadAllLines(logPath).Select(l => l.Trim()).Where(l => l.Length > 0 && !l.All(c => c is '-' or '='))
-                .ToList()
-            : [];
+        // Sem log (a cópia para a pasta de trabalho falhou, por exemplo), o motivo vem da saída de erro do script.
+        var lines = (File.Exists(logPath) ? File.ReadAllLines(logPath) : stderr.Split('\n'))
+            .Select(l => l.Trim()).Where(l => l.Length > 0 && !l.All(c => c is '-' or '=')).ToList();
         var fatal = lines.FindIndex(l => l.Contains("FOAM FATAL", StringComparison.Ordinal));
         var excerpt = fatal >= 0 ? lines.Skip(fatal).Take(8) : lines.TakeLast(5);
         var text = string.Join(Environment.NewLine, excerpt);
-        var hint = text.Contains("Floating point exception", StringComparison.Ordinal) || text.Contains("sigFpe", StringComparison.Ordinal)
+        var hint = text.Contains("No space left", StringComparison.Ordinal) || text.Contains("Disk quota", StringComparison.Ordinal)
+                   || stderr.Contains("No space left", StringComparison.Ordinal)
+            ? "Faltou espaço em disco (no WSL, o /tmp da distribuição). Libere espaço ou use a malha grossa e rode de novo."
+            : text.Contains("Floating point exception", StringComparison.Ordinal) || text.Contains("sigFpe", StringComparison.Ordinal)
             ? "O cálculo divergiu. Confira panos muito pequenos, sobrepostos ou com vértices repetidos, ou tente a malha grossa."
             : utility == "snappyHexMesh"
                 ? "A malha não aceitou a geometria. Confira se os panos fecham a edificação sem frestas e sem panos sobrepostos."
@@ -419,6 +425,16 @@ public static class OpenFoamRunner
     /// <summary>Arquivo que pede a parada do solver quando o caso roda numa pasta de trabalho.</summary>
     internal const string StopFile = "parar";
 
+    /// <summary>Arquivo que o programa cria na pasta do caso para o script matar a etapa (Cancelar).</summary>
+    internal const string CancelFile = "cancelar";
+
+    /// <summary>Arquivo que o programa toca a cada <see cref="AliveInterval"/>; parado há mais de <see cref="AliveLimit"/> s, o script mata a etapa.</summary>
+    internal const string AliveFile = "vivo";
+
+    internal const int AliveLimit = 60;
+
+    internal static readonly TimeSpan AliveInterval = TimeSpan.FromSeconds(10);
+
     // Médias por lotes: o desvio das médias de lotes seguidos, sobre √lotes, ou metade da diferença entre o primeiro e o
     // último lote, o que for maior. Sobra do fim fica no último lote.
     internal static double StandardError(IReadOnlyList<double> window)
@@ -469,26 +485,31 @@ public static class OpenFoamRunner
         var script = $"source {Quote(installation.Bashrc)} >/dev/null 2>&1; " +
                      "n=$(lscpu -p=core 2>/dev/null | grep -v '^#' | sort -u | wc -l); [ \"$n\" -ge 1 ] 2>/dev/null || n=$(nproc); " +
                      "export OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1; ";
-        if (work is null)
-            script += $"cd {source} && {step} > {log} 2>&1";
-        else
-        {
-            var w = Quote(work);
-            script += (first ? "find /tmp/reacao-openfoam -mindepth 1 -maxdepth 1 -mmin +720 -exec rm -rf {} + 2>/dev/null; " : "") +
-                      $"src={source}; " +
-                      (first ? $"rm -rf {w} && mkdir -p {w} && cp -a \"$src\"/. {w}/ || exit 1; " : "") +
-                      $"cd {w} || exit 1; {step} > {log} 2>&1 & pid=$!; " +
-                      // O log volta à pasta do caso a cada 5 s, para a tela acompanhar a etapa. O laço confere o fim a cada
-                      // segundo: com "sleep 5", cada etapa esperava até 5 s depois de terminar (~45 s a mais por direção na
-                      // Foundation 14 pela pasta de trabalho, 25/12).
-                      // O postProcessing também volta, para a parada antecipada, que responde com o arquivo "parar".
-                      $"i=0; while kill -0 $pid 2>/dev/null; do sleep 1; i=$((i+1)); [ $((i % 5)) -eq 0 ] || continue; cp -f {log} \"$src\"/ 2>/dev/null; " +
-                      "if [ -d postProcessing ]; then cp -a postProcessing \"$src\"/ 2>/dev/null; fi; " +
-                      $"if [ -f \"$src\"/{StopFile} ]; then sed -i 's/^stopAt .*/stopAt writeNow;/' system/controlDict; rm -f \"$src\"/{StopFile}; fi; " +
-                      "done; wait $pid; rc=$?; cp -f log.* \"$src\"/; " +
-                      "if [ -d postProcessing ]; then cp -a postProcessing \"$src\"/; fi; " +
-                      (last ? $"cd /; rm -rf {w}; " : "") + "exit $rc";
-        }
+        var w = work is null ? null : Quote(work);
+        var dir = w ?? "\"$src\"";
+        // Cancelar (arquivo "cancelar") ou programa fechado (o "vivo" parou de ser tocado há mais de 60 s) matam a etapa e
+        // os filhos (mpirun e os processos do solver), também no WSL, onde matar o wsl.exe não chega ao Linux. Um salto
+        // no relógio do laço (computador suspenso) adia a conferência, para o programa ter tempo de tocar o "vivo".
+        var abandon = $"if [ -f \"$src\"/{CancelFile} ] || {{ [ $((now - t)) -lt 30 ] && [ -f \"$src\"/{AliveFile} ] && " +
+                      $"[ $((now - $(stat -c %Y \"$src\"/{AliveFile} 2>/dev/null || echo $now))) -gt {AliveLimit} ]; }}; then " +
+                      $"k $pid; wait $pid 2>/dev/null; {(w is null ? "" : $"cp -f log.* \"$src\"/ 2>/dev/null; cd /; rm -rf {w}; ")}exit 130; fi; t=$now; ";
+        script += (w is not null && first ? "find /tmp/reacao-openfoam -mindepth 1 -maxdepth 1 -mmin +720 -exec rm -rf {} + 2>/dev/null; " : "") +
+                  $"src={source}; " +
+                  (w is not null && first ? $"rm -rf {w} && mkdir -p {w} && cp -a \"$src\"/. {w}/ || exit 1; " : "") +
+                  "k(){ for c in $(pgrep -P $1); do k $c; done; kill $1 2>/dev/null; }; " +
+                  $"cd {dir} || exit 1; {step} > {log} 2>&1 & pid=$!; " +
+                  // O laço confere o fim a cada segundo: com "sleep 5", cada etapa esperava até 5 s depois de terminar (~45 s a
+                  // mais por direção na Foundation 14 pela pasta de trabalho, 25/12).
+                  "i=0; t=$(date +%s); while kill -0 $pid 2>/dev/null; do sleep 1; i=$((i+1)); now=$(date +%s); " + abandon +
+                  "[ $((i % 5)) -eq 0 ] || continue; " +
+                  (w is null ? "" :
+                      // Na pasta de trabalho, o log e o postProcessing voltam à pasta do caso a cada 5 s, para a tela acompanhar
+                      // a etapa e para a parada antecipada, que responde com o arquivo "parar".
+                      $"cp -f {log} \"$src\"/ 2>/dev/null; if [ -d postProcessing ]; then cp -a postProcessing \"$src\"/ 2>/dev/null; fi; " +
+                      $"if [ -f \"$src\"/{StopFile} ]; then sed -i 's/^stopAt .*/stopAt writeNow;/' system/controlDict; rm -f \"$src\"/{StopFile}; fi; ") +
+                  "done; wait $pid; rc=$?; " +
+                  (w is null ? "" : "cp -f log.* \"$src\"/; if [ -d postProcessing ]; then cp -a postProcessing \"$src\"/; fi; ") +
+                  (w is not null && last ? $"cd /; rm -rf {w}; " : "") + "exit $rc";
 
         return installation.Host switch
         {
@@ -503,7 +524,7 @@ public static class OpenFoamRunner
 
     private static string Quote(string s) => "'" + s.Replace("'", "'\\''") + "'";
 
-    private static async Task<int> RunProcessAsync(string file, string[] args, CancellationToken token)
+    private static async Task<(int Code, string Error)> RunProcessAsync(string file, string[] args, string directory, CancellationToken token)
     {
         var info = new ProcessStartInfo(file)
         {
@@ -515,19 +536,64 @@ public static class OpenFoamRunner
         // Sem console e com a entrada fechada: o wsl.exe aberto por um programa de janela abria um console vazio e ficava
         // parado esperando a entrada (relato do João, 19/12).
         process.StandardInput.Close();
-        var drain = Task.WhenAll(process.StandardOutput.ReadToEndAsync(token), process.StandardError.ReadToEndAsync(token));
+        var output = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        var error = process.StandardError.ReadToEndAsync(CancellationToken.None);
         try
         {
             await process.WaitForExitAsync(token).ConfigureAwait(false);
-            await drain.ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            // O script mata a etapa e os filhos ao ver o arquivo (no WSL, matar o wsl.exe deixaria o solver rodando no Linux);
+            // a árvore do lado de cá só é morta se ele não sair em 15 s.
+            try
+            {
+                File.WriteAllText(Path.Combine(directory, CancelFile), "");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+
+            using var grace = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            try
+            {
+                await process.WaitForExitAsync(grace.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            }
+
             throw;
         }
 
-        return process.ExitCode;
+        await output.ConfigureAwait(false);
+        return (process.ExitCode, await error.ConfigureAwait(false));
+    }
+
+    // Toca o arquivo "vivo" enquanto a etapa roda: se o programa fechar ou cair, o script para o solver sozinho.
+    private static async Task KeepAlive(string directory, CancellationToken token)
+    {
+        var path = Path.Combine(directory, AliveFile);
+        try
+        {
+            while (true)
+            {
+                try
+                {
+                    File.WriteAllText(path, "");
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // disco cheio ou pasta sumindo: a etapa falha por conta própria
+                }
+
+                await Task.Delay(AliveInterval, token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     /// <summary>

@@ -101,6 +101,7 @@
   "assistant.op.DiaphragmOp": "Rigid diaphragm",
   "assistant.op.AddCombinationOp": "New combinations",
   "assistant.op.TowerOp": "Generated tower",
+  "assistant.op.RemoveOp": "Remove",
   "assistant.op.PolarCopyOp": "Polar copy",
   "assistant.op.LoadReductionOp": "Floor uses (NBR 6120 reduction)",
   "edit.addSeismicCase": "add seismic case {0}",
@@ -123,6 +124,7 @@
   "gen.shed.girts": "Spaces between girts per wall (0 = no girts)",
   "gen.shed.girt": "Girt section",
   "gen.shed.gableEnds": "Gable posts (at the purlin divisions)",
+  "gen.shed.monoSlope": "Mono-pitch roof (the ridge height is the top of the right column)",
   "gen.shed.gablePost": "Gable post section",
   "gen.shed.gablePosts": "Gable posts per end (even; 0 = automatic)",
   "gen.shed.simplePurlins": "Simply supported purlins and girts in each bay",
@@ -180,5 +182,6 @@
   "gen.crane.step": "Step between wheel train positions (m; empty = critical positions)",
   "gen.crane.total": "Total crane weight (kN, optional)",
   "gen.crane.beam": "Runway beam section",
-  "gen.crane.invalid": "Check the crane data: positive sizes and loads, minimum load up to the maximum and rail below the eave."
+  "gen.crane.invalid": "Check the crane data: positive sizes and loads, minimum load up to the maximum and rail below the eave.",
+  "assistant.facets": "Check by storey and by type:"
 }

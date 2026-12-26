@@ -1,3 +1,4 @@
+using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Results;
@@ -14,8 +15,46 @@ public static partial class AssistantReports
     /// </summary>
     public static (ResultSet After, List<StateComparison> States) Compare(ModelDocument before, ModelDocument after)
     {
-        var now = AnalysisRunner.Run(before, version: 0);
-        var then = AnalysisRunner.Run(after, version: 0);
+        var (_, then, states) = Run(before, after);
+        return (then, states);
+    }
+
+    /// <summary>
+    /// Como <see cref="Compare"/>, e também as barras cujo aproveitamento mais mudou, com o de antes e o de depois e a
+    /// verificação que governa (item da norma e combinação), pela mesma norma da aba de verificações. Para "o que muda
+    /// se...": a resposta cita a barra, a combinação e o item com os números da tela.
+    /// </summary>
+    public static (ResultSet After, List<StateComparison> States, CheckChanges? Checks) CompareWithChecks(ModelDocument before, ModelDocument after, int limit = 10)
+    {
+        var (now, then, states) = Run(before, after);
+        if (now.Model is null || then.Model is null)
+            return (then, states, null);
+        using var profileScope = Catalog.ProfileScope.For(after);
+        var nowForces = new ResultDesignForces(now);
+        var thenForces = new ResultDesignForces(then);
+        if (!thenForces.Combinations.Any(c => c.Ultimate))
+            return (then, states, null);
+        var beforeModel = ModelBridge.ToModel(before);
+        var afterModel = ModelBridge.ToModel(after);
+        var old = nowForces.Combinations.Any(c => c.Ultimate) ? Design(beforeModel, nowForces, null).Results.ToDictionary(r => r.MemberId) : [];
+        var fresh = Design(afterModel, thenForces, null).Results;
+        var sections = afterModel.Members.ToDictionary(m => m.Id, m => m.Section.Name);
+        double Change(MemberCheckResult r) => old.TryGetValue(r.MemberId, out var o) && o.Checks.Count > 0 ? Math.Abs(r.Utilization - o.Utilization) : double.PositiveInfinity;
+        // as que mais mudaram primeiro (nova = sem antes); empate, a que mais trabalha depois
+        var rows = fresh.Where(r => r.Checks.Count > 0).OrderByDescending(Change).ThenByDescending(r => r.Utilization).Take(Math.Max(1, limit))
+            .Select(r => new CheckChange(r.MemberId, sections[r.MemberId],
+                old.TryGetValue(r.MemberId, out var o) && o.Checks.Count > 0 ? o.Utilization : null, r.Utilization,
+                old.TryGetValue(r.MemberId, out var o2) ? Situation(o2) : null, Situation(r),
+                r.Governing is { } g ? Check(g, trail: false) : null))
+            .ToList();
+        return (then, states, new CheckChanges(old.Values.Count(r => r.Status == CheckStatus.Fails), fresh.Count(r => r.Status == CheckStatus.Fails), rows));
+    }
+
+    private static (ResultSet Now, ResultSet Then, List<StateComparison> States) Run(ModelDocument before, ModelDocument after)
+    {
+        // o antes quase sempre já foi calculado pela leitura anterior (mesmo documento): vem do último cálculo guardado
+        var now = Analyze(before);
+        var then = AnalysisRunner.Run(after, version: 0, Cancel.Value);
         var nowScene = SceneModel.Build(before);
         var thenScene = SceneModel.Build(after);
         var current = now.States.ToDictionary(StateName, s => Peaks(s, now, nowScene));
@@ -24,7 +63,7 @@ public static partial class AssistantReports
             var name = StateName(s);
             return new StateComparison(name, s.Kind.ToString(), current.GetValueOrDefault(name), Peaks(s, then, thenScene));
         }).ToList();
-        return (then, states);
+        return (now, then, states);
     }
 
     /// <summary>Nome do estado para mostrar: a envoltória não tem nome no núcleo, então recebe "Envoltória".</summary>
@@ -85,3 +124,9 @@ public sealed record StateComparison(string Nome, string Tipo, Peaks? Atual, Pea
 /// barras e reação resultante num apoio (kN). Do solver; a IA só repete.
 /// </summary>
 public sealed record Peaks(double Deslocamento, double Normal, double Cortante, double Momento, double Reacao);
+
+/// <summary>Barras cujo aproveitamento mais mudou, com o antes e o depois; <c>NaoAtendemAntes</c>/<c>Depois</c> contam o modelo todo.</summary>
+public sealed record CheckChanges(int NaoAtendemAntes, int NaoAtendemDepois, IReadOnlyList<CheckChange> Barras);
+
+/// <summary>Uma barra: aproveitamento e situação antes e depois, e a verificação que governa depois.</summary>
+public sealed record CheckChange(int No, string Secao, double? Antes, double Depois, string? SituacaoAntes, string SituacaoDepois, CheckInfo? Governa);

@@ -12,6 +12,8 @@ public class ApostilaNumberTests
     [InlineData(470.9412, "470,94")]
     [InlineData(-3610, "-3.610")]
     [InlineData(0, "0")]
-    [InlineData(3.2e-6, "3,2E-6")]
+    [InlineData(3.2e-6, "0,0000032")]
+    [InlineData(9.9962e-5, "0,0001")]
+    [InlineData(7.3392e-16, "0")]
     public void Formata_com_virgula_e_milhar(double value, string expected) => Assert.Equal(expected, ApostilaDocument.N(value));
 }

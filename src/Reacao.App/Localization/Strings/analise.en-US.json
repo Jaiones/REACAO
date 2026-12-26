@@ -171,6 +171,12 @@
   "analysis.pdelta.off": "No",
   "analysis.pdelta.tolerance": "Axial force tolerance",
   "analysis.pdelta.tolerance.error": "Use a number greater than zero, for example 1E-9.",
+  "analysis.pdelta.single": "Geometric stiffness",
+  "analysis.pdelta.single.off": "Per combination (default)",
+  "analysis.pdelta.single.on": "Single (faster)",
+  "analysis.pdelta.single.note": "Single: one geometric stiffness, from the combination with the largest vertical load, for all of them. It was 4 to 5 times faster in the two buildings measured, but forces may change by a few percent (column moments up to 4.5% higher and 3.3% lower). Check the compression warning after the analysis.",
+  "analysis.pdelta.single.used": "P-Delta with a single geometric stiffness (approximate).",
+  "analysis.pdelta.single.warning": "Warning, single-stiffness P-Delta:",
   "analysis.pdelta.maxIterations": "Maximum iterations",
   "results.bar.colorScale": "Colour scale",
   "results.bar.colorScale.tip": "Colours the deformed shape by displacement |u| (blue zero, red maximum), with a legend.",
@@ -186,5 +192,6 @@
   "results.state.mode": "Mode {0} — {1} Hz (T = {2} s, mass {3}%)",
   "results.state.buckling": "Mode {0} — λ = {1}",
   "results.bar.group": "Result type: single cases, ULS or SLS combinations, or the envelope.",
-  "analysis.foundationsFail": "{0} footing(s) no longer pass with the new reactions: open Foundations and use Resize."
+  "analysis.foundationsFail": "{0} footing(s) no longer pass with the new reactions: open Foundations and use Resize.",
+  "results.changed": "The model changed after the analysis: results are outdated. Run it again (F5)."
 }

@@ -1,0 +1,83 @@
+using Reacao.Editor.Assistant;
+using Reacao.Editor.Document;
+using Reacao.Interop.Ifc;
+using Xunit;
+
+namespace Reacao.Editor.Tests;
+
+/// <summary>
+/// Proposta pela arquitetura com pré-dimensionamento (<see cref="Reacao.Codes.Concrete.PreDesign"/>): três pavimentos de
+/// 3 m com 2 × 2 panos de 6 m, paredes de 15 cm, C25. Valores à mão pelas fórmulas da fonte (Pelizaro e Cunha, Horizonte
+/// Científico UFU, 2017, Tabelas 10 e 15, Eq. 2 e 3; laje por Pinheiro, Muzardo e Santos, 2003, citados por Araújo, TCC UFC,
+/// 2018, Eq. 4 e 6), com qT 12 kN/m², qc 1,5 kN/m², ρ 2 % e fsd 420 MPa:
+/// σid = 0,85·25000/1,4 + 0,02·(420000 − 15179) = 23275 kPa.
+/// </summary>
+public sealed class IfcStructurePreSizeTests
+{
+    private static IfcStructureLayout Grid()
+    {
+        var columns = new List<IfcProposedColumn>();
+        var beams = new List<IfcProposedBeam>();
+        var slabs = new List<IfcProposedSlab>();
+        string[] names = ["P1", "P2", "P3"];
+        for (var k = 0; k < 3; k++)
+        {
+            var (bottom, top) = (3.0 * k, 3.0 * (k + 1));
+            for (var i = 0; i <= 2; i++)
+                for (var j = 0; j <= 2; j++)
+                {
+                    columns.Add(new(names[k], 6 * i, 6 * j, bottom, top));
+                    if (i < 2) beams.Add(new(names[k], 6 * i, 6 * j, 6 * (i + 1), 6 * j, top, 0.15));
+                    if (j < 2) beams.Add(new(names[k], 6 * i, 6 * j, 6 * i, 6 * (j + 1), top, 0.15));
+                    if (i < 2 && j < 2)
+                        slabs.Add(new(names[k], [(6 * i, 6 * j), (6 * (i + 1), 6 * j), (6 * (i + 1), 6 * (j + 1)), (6 * i, 6 * (j + 1))], top, 6, 6));
+                }
+        }
+
+        return new(columns, beams, slabs, []);
+    }
+
+    private static string Section(IReadOnlyList<ProposalOperation> ops, double x, double y, double z1, double z2) =>
+        ops.OfType<AddMemberOp>().Single(o => o.Xi == x && o.Yi == y && o.Zi == z1 && o.Zf == z2 && o.Xf == x && o.Yf == y).Secao!;
+
+    [Fact]
+    public void Pieces_are_pre_sized_from_span_area_and_floors_above()
+    {
+        var (ops, items) = IfcStructureProposal.Build(ModelDocument.Empty(), Grid(), IfcStructureChoice.Concrete, preSize: true);
+
+        // Pilar do térreo com dois pavimentos acima: Nd = 1,4·Ai·(12·2,7 + 1,5) = 47,46·Ai.
+        // Intermediário, Ai = 36 m²: Ac = 1,4·1708,6/23275 = 0,1028 m² → 35 × 35.
+        Assert.Equal("Ret 35x35", Section(ops, 6, 6, 0, 3));
+        // Extremidade, Ai = 18 m²: Ac = 2,2·854,3/23275 = 0,0808 m² → 30 × 30.
+        Assert.Equal("Ret 30x30", Section(ops, 6, 0, 0, 3));
+        // Canto, Ai = 9 m²: Ac = 3,4·427,1/23275 = 0,0624 m² → 25 × 25.
+        Assert.Equal("Ret 25x25", Section(ops, 0, 0, 0, 3));
+        // Último pavimento, intermediário: Nd = 1,4·36·(12·0,7 + 1,5) = 499 kN, Ac = 0,030 < 0,036 m² (13.2.3) → 20 × 20.
+        Assert.Equal("Ret 20x20", Section(ops, 6, 6, 6, 9));
+
+        // Viga de borda (uma laje): 10,5 % de 6 m = 63 → 65 cm; interna (duas lajes): 11,5 % = 69 → 70 cm; largura da parede.
+        var beams = ops.OfType<AddMemberOp>().Where(o => o.Funcao == "viga" && o.Zi == 3).ToList();
+        Assert.Equal("Ret 15x65", beams.Single(o => o.Yi == 0 && o.Yf == 0 && o.Xi == 0).Secao);
+        Assert.Equal("Ret 15x70", beams.Single(o => o.Yi == 6 && o.Yf == 6 && o.Xi == 0).Secao);
+
+        // Laje 6 × 6 sem engaste: d = 2,5·mín(6; 0,7·6)/100 = 0,105 m, h = d + 3 cm = 13,5 → 14 cm.
+        Assert.All(ops.OfType<PlateOp>(), p => Assert.Equal(0.14, p.Espessura, 6));
+
+        // Cada operação leva o pavimento e o tipo, para aprovar por pavimento e por tipo.
+        Assert.Equal(ops.Count, items.Count);
+        Assert.Equal(27, items.Count(i => i.Kind == "pilar"));
+        Assert.Equal(12, items.Count(i => i.Kind == "viga" && i.Storey == "P2"));
+        Assert.Equal(("P1", "apoio"), items[^1]);
+    }
+
+    [Fact]
+    public void Fixed_sections_and_steel_keep_the_fields()
+    {
+        var (ops, _) = IfcStructureProposal.Build(ModelDocument.Empty(), Grid(), IfcStructureChoice.Steel, preSize: true, slabs: false);
+        Assert.All(ops.OfType<AddMemberOp>().Where(o => o.Funcao == "pilar"), o => Assert.Equal(IfcStructureChoice.Steel.Column, o.Secao));
+        Assert.DoesNotContain(ops, o => o is PlateOp);
+
+        var fixedOps = IfcStructureProposal.Build(ModelDocument.Empty(), Grid(), IfcStructureChoice.Concrete, preSize: false).Operations;
+        Assert.All(fixedOps.OfType<AddMemberOp>().Where(o => o.Funcao == "pilar"), o => Assert.Equal("Ret 20x40", o.Secao));
+    }
+}

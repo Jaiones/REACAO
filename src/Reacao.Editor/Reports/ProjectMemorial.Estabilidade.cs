@@ -24,6 +24,7 @@ public static partial class ProjectMemorial
         var states = set.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null).ToDictionary(s => s.Name, s => s.State!);
         var rows = new List<IReadOnlyList<string>>();
         var failing = new HashSet<int>();
+        var refused = new HashSet<int>();
         var worst = new List<(int Axis, double Value, bool Notes)>();
         static double Value(string b2, string gz) =>
             double.TryParse(b2 == "—" ? gz : b2, System.Globalization.NumberStyles.Float, PtBr, out var v) ? v : double.NaN;
@@ -66,10 +67,14 @@ public static partial class ProjectMemorial
                     });
                     if (r.Class == SwayClass.Large)
                         failing.Add(rows.Count);
+                    refused.Add(rows.Count);
                 }
                 catch (ArgumentException e)
                 {
+                    // Recusa com força horizontal no andar: a combinação não passa (antes ficava só como observação).
+                    (b2, sway) = ("—", "recusada");
                     notes.Add("B2: " + e.Message);
+                    failing.Add(rows.Count);
                 }
 
                 rows.Add([c.Name, axis == 0 ? "X" : "Y", gz, gzClass, b2, sway, string.Join(" ", notes)]);
@@ -83,10 +88,11 @@ public static partial class ProjectMemorial
         // as que não passam (grande deslocabilidade ou sem resultado), e diz quantas foram calculadas.
         // Observação repetida (no galpão com ponte, 66 combinações com "B2 sem valor finito" em andares diferentes): fica a
         // primeira de cada direção e texto, e as outras são só citadas abaixo do quadro.
-        var noted = Enumerable.Range(0, rows.Count).Where(i => worst[i].Notes && !failing.Contains(i))
+        // A recusa do B2 repetida também fica uma por direção e texto, em vermelho.
+        var noted = Enumerable.Range(0, rows.Count).Where(i => worst[i].Notes && (!failing.Contains(i) || refused.Contains(i)))
             .GroupBy(i => (worst[i].Axis, System.Text.RegularExpressions.Regex.Replace(rows[i][6], @"Andar \d+: ", string.Empty))).ToList();
         var repeated = noted.SelectMany(g => g.Skip(1)).Order().ToList();
-        var keep = Enumerable.Range(0, rows.Count).Where(failing.Contains).Concat(noted.Select(g => g.First())).ToHashSet();
+        var keep = Enumerable.Range(0, rows.Count).Where(i => failing.Contains(i) && !refused.Contains(i)).Concat(noted.Select(g => g.First())).ToHashSet();
         foreach (var axis in new[] { 0, 1 })
         {
             var ofAxis = Enumerable.Range(0, rows.Count).Where(i => worst[i].Axis == axis && double.IsFinite(worst[i].Value)).ToList();
@@ -107,13 +113,34 @@ public static partial class ProjectMemorial
                         ? "Imperfeições iniciais pelos casos de imperfeição do modelo, nas combinações últimas que os incluem."
                         // A opção "Imperfeições globais nas combinações últimas" dos critérios só liga casos de imperfeição que existam.
                         : "Sem as imperfeições iniciais no cálculo: o modelo não tem casos de imperfeição e o desaprumo da análise está desligado.",
+                .. SecondOrderMethod(set),
                 .. repeated.Count == 0 ? Array.Empty<string>()
-                    : [$"Mais {repeated.Count} combinação(ões) com a mesma observação de uma linha do quadro: {string.Join(", ", repeated.Select(i => $"{rowsAll[i][0]} ({rowsAll[i][1]})"))}."],
+                    : [$"Mais {repeated.Count} combinação(ões) com a mesma observação de uma linha do quadro: {string.Join(", ", repeated.Take(12).Select(i => $"{rowsAll[i][0]} ({rowsAll[i][1]})"))}{(repeated.Count > 12 ? $" e mais {repeated.Count - 12}" : "")}."], // a lista inteira ocupava meia página
             ],
             [new MemorialTable($"γz e B2: a pior combinação em cada direção (de {computed} calculadas)", ["Combinação", "Direção", "γz", "Classificação (NBR 6118)", "B2", "Deslocabilidade (NBR 8800)", "Observação"], rows) { Failing = failing }])
         {
             Norms = [new NormReference("ABNT NBR 6118", "2023", "15.5.3"), new NormReference("ABNT NBR 8800", "2024", "Anexo C")],
         };
+    }
+
+    /// <summary>
+    /// Método de 2ª ordem do cálculo: 1ª ordem, P-Delta em cada combinação ou P-Delta com rigidez geométrica única (opção
+    /// do Motor, #1312), com as mensagens dele: a combinação de referência, o aviso da barra mais comprimida que na
+    /// referência (PDELTA_RIGIDEZ_UNICA_COMPRESSAO) e a nota de quando a opção não valeu.
+    /// </summary>
+    internal static IReadOnlyList<string> SecondOrderMethod(ResultSet set)
+    {
+        var single = set.Messages.Where(m => m.Code.StartsWith("PDELTA_RIGIDEZ_UNICA", StringComparison.Ordinal)).ToList();
+        string? Text(string code) => single.FirstOrDefault(m => m.Code == code)?.Text;
+        if (set.SecondOrder is null)
+            return ["Resultados de outro motor ou importados: a ordem da análise não é informada."];
+        if (set.SecondOrder == false)
+            return ["Análise de 1ª ordem (linear); os efeitos globais de 2ª ordem são avaliados pelo γz e pelo B2 abaixo."];
+        var method = single.Any(m => m.Code is "PDELTA_RIGIDEZ_UNICA" or "PDELTA_RIGIDEZ_UNICA_COMPRESSAO")
+            ? "Análise de 2ª ordem: " + (Text("PDELTA_RIGIDEZ_UNICA") ?? "P-Delta com uma rigidez geométrica só, a da combinação de maior carga vertical, usada em todas as combinações.")
+                + " Cada caso é resolvido com essa rigidez e cada combinação é a soma dos casos."
+            : "Análise de 2ª ordem por P-Delta, iterado em cada combinação." + (Text("PDELTA_RIGIDEZ_UNICA_IGNORADA") is { } ignored ? " " + ignored : "");
+        return Text("PDELTA_RIGIDEZ_UNICA_COMPRESSAO") is { } warning ? [method, "Atenção: " + warning] : [method];
     }
 
     /// <summary>

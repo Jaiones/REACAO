@@ -10,7 +10,8 @@ public static class ConnectionsWindow
 
     public static Window Show(Window owner, ConnectionsViewModel vm)
     {
-        if (_open is { } w)
+        // Só a do mesmo dono: uma janela esquecida aberta de outra principal (testes) deixava esta destravada.
+        if (_open is { } w && w.Owner == owner)
         {
             w.Activate();
             return w;
@@ -30,7 +31,8 @@ public static class ConnectionsWindow
         owner.IsEnabled = false;
         window.Closed += (_, _) =>
         {
-            _open = null;
+            if (_open == window)
+                _open = null;
             owner.IsEnabled = true;
         };
         _open = window;

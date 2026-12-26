@@ -47,42 +47,102 @@ public static class Nbr6120Crane
                 positions.Add(Math.Min(s, travel));
             if (travel - positions[^1] > 1e-9)
                 positions.Add(travel);
-            return positions;
+            var supports = Supports(runwayA);
+            return positions.SelectMany(x => OffSupports(x, supports, crane.WheelOffsets, travel)).Distinct().Order().ToList();
         }, name);
     }
 
     /// <summary>
-    /// Monta só as posições críticas da ponte em cada vão do caminho (os apoios são as pontas das barras do primeiro
-    /// caminho): cada roda sobre cada apoio (reação máxima) e, em cada vão, o meio do vão a meia distância entre uma roda e
-    /// a resultante das rodas (momento máximo da viga biapoiada, teorema de Barré). Poucas posições mantêm as combinações
-    /// da NBR 8681 abaixo do limite, ao contrário de um passo fino.
+    /// Afastamento da roda ao apoio, m. Em cima do apoio a carga vai direto para ele e não corta a viga: a cortante máxima é
+    /// a da roda logo ao lado.
+    /// </summary>
+    private const double Beside = 0.01;
+
+    // A posição com roda sobre apoio vira a de roda logo ao lado: a primeira roda depois do apoio, a última antes (as outras
+    // ficam no vão), e as do meio dos dois lados.
+    private static IEnumerable<double> OffSupports(double x, IReadOnlyList<double> supports, IReadOnlyList<double> offsets, double travel)
+    {
+        var on = Enumerable.Range(0, offsets.Count).Where(i => supports.Any(s => Math.Abs(x + offsets[i] - s) < 1e-6)).ToList();
+        if (on.Count == 0)
+            yield return x;
+        if (on.Any(i => i < offsets.Count - 1 || i == 0))
+            yield return Math.Round(Math.Min(x + Beside, travel), 9);
+        if (on.Any(i => i > 0 || offsets.Count == 1))
+            yield return Math.Round(Math.Max(x - Beside, 0), 9);
+    }
+
+    private static List<double> Supports(IReadOnlyList<Member> runway)
+    {
+        ArgumentNullException.ThrowIfNull(runway);
+        var supports = new List<double> { 0 };
+        foreach (var m in runway)
+            supports.Add(supports[^1] + m.Length);
+        return supports;
+    }
+
+    /// <summary>
+    /// Monta só as posições críticas da ponte (<see cref="CriticalPositions"/>); os apoios são as pontas das barras do
+    /// primeiro caminho. Poucas posições mantêm as combinações da NBR 8681 abaixo do limite, ao contrário de um passo fino.
     /// </summary>
     public static LoadGroup AddCriticalPositions(StructuralModel model, IReadOnlyList<Member> runwayA, IReadOnlyList<Member> runwayB, CraneWheels crane,
         string name = "Ponte")
     {
-        ArgumentNullException.ThrowIfNull(runwayA);
-        var supports = new List<double> { 0 };
-        foreach (var m in runwayA)
-            supports.Add(supports[^1] + m.Length);
+        var supports = Supports(runwayA);
         return AddPositions(model, runwayA, runwayB, crane, travel => CriticalPositions(supports, crane.WheelOffsets, travel), name);
     }
 
     /// <summary>
-    /// Posições críticas da primeira roda (m, de 0 a <paramref name="travel"/>, sem repetir): cada roda sobre cada apoio e,
-    /// em cada vão, o meio do vão a meia distância entre cada roda e a resultante (rodas de carga igual).
+    /// Posições críticas da primeira roda (m, de 0 a <paramref name="travel"/>, sem repetir), com as vigas biapoiadas e as
+    /// rodas de carga igual: as que dão o maior momento e a maior cortante em cada ponta de cada vão e a maior reação de cada
+    /// apoio. As candidatas são cada roda logo ao lado de cada apoio e, para cada grupo de rodas seguidas, o meio do vão a
+    /// meia distância entre uma roda e a resultante do grupo (teorema de Barré; com rodas afastadas só parte delas cabe no
+    /// vão, e o grupo que governa pode ser uma roda só).
     /// </summary>
     public static IReadOnlyList<double> CriticalPositions(IReadOnlyList<double> supports, IReadOnlyList<double> wheelOffsets, double travel)
     {
-        var resultant = wheelOffsets.Average();
-        var found = new List<double>();
+        var candidates = new List<double>();
         foreach (var s in supports)
             foreach (var off in wheelOffsets)
-                found.Add(s - off);
+                candidates.AddRange([s - off + Beside, s - off - Beside]);
         foreach (var (s0, s1) in supports.Zip(supports.Skip(1)))
-            foreach (var off in wheelOffsets)
-                found.Add((s0 + s1) / 2 - (resultant + off) / 2);
-        return found.Select(x => Math.Round(x, 9)).Where(x => x >= -1e-9 && x <= travel + 1e-9).Select(x => Math.Clamp(x, 0, travel))
+            for (var i = 0; i < wheelOffsets.Count; i++)
+                for (var j = i + 1; j <= wheelOffsets.Count; j++)
+                {
+                    var group = wheelOffsets.Skip(i).Take(j - i).ToList();
+                    candidates.AddRange(group.Select(off => (s0 + s1) / 2 - (group.Average() + off) / 2));
+                }
+
+        var positions = candidates.Where(x => x >= -2 * Beside && x <= travel + 2 * Beside).Select(x => Math.Round(Math.Clamp(x, 0, travel), 9))
             .Order().Aggregate(new List<double>(), (list, x) => { if (list.Count == 0 || x - list[^1] > 1e-3) list.Add(x); return list; });
+        var effects = positions.Select(x => Effects(x, supports, wheelOffsets)).ToList();
+        var largest = Enumerable.Range(0, effects[0].Length).Select(k => effects.Max(e => e[k])).ToList();
+        bool Reaches(int p, int k, double slack = 1e-6) => largest[k] > 0 && effects[p][k] >= largest[k] * (1 - slack);
+        // Todas as posições de maior momento e cortante; para a reação, só o apoio que nenhuma delas já leva ao máximo, a
+        // menos de 0,5% (a roda de um lado ou do outro do apoio muda a reação em 1 cm sobre o vão).
+        var spans = supports.Count - 1;
+        var kept = Enumerable.Range(0, positions.Count).Where(p => Enumerable.Range(0, 3 * spans).Any(k => Reaches(p, k))).ToHashSet();
+        foreach (var k in Enumerable.Range(3 * spans, supports.Count).Where(k => largest[k] > 0 && !kept.Any(p => Reaches(p, k, 0.005))))
+            kept.Add(Enumerable.Range(0, positions.Count).First(p => Reaches(p, k)));
+        return kept.Order().Select(p => positions[p]).ToList();
+    }
+
+    // Momento, cortante nas duas pontas de cada vão e reação de cada apoio, com rodas de carga 1 e vigas biapoiadas.
+    private static double[] Effects(double x, IReadOnlyList<double> supports, IReadOnlyList<double> wheelOffsets)
+    {
+        var spans = supports.Count - 1;
+        var effects = new double[3 * spans + supports.Count];
+        for (var i = 0; i < spans; i++)
+        {
+            var l = supports[i + 1] - supports[i];
+            var on = wheelOffsets.Select(off => x + off - supports[i]).Where(a => a > 1e-6 && a < l - 1e-6).ToList();
+            var (left, right) = (on.Sum(a => (l - a) / l), on.Sum(a => a / l));
+            effects[3 * i] = on.Select(a => left * a - on.Where(b => b < a).Sum(b => a - b)).DefaultIfEmpty(0).Max();
+            (effects[3 * i + 1], effects[3 * i + 2]) = (left, right);
+            effects[3 * spans + i] += left;
+            effects[3 * spans + i + 1] += right;
+        }
+
+        return effects;
     }
 
     private static LoadGroup AddPositions(StructuralModel model, IReadOnlyList<Member> runwayA, IReadOnlyList<Member> runwayB, CraneWheels crane,

@@ -20,14 +20,29 @@ public sealed class DesignTools
     public static ChecksReport Checks(
         [Description(ReadTools.PathHelp)] string? path = null,
         [Description("Número de uma barra para ver todas as verificações e a trilha; vazio para o resumo de todas")] int? barra = null,
-        [Description("Quantas barras listar no resumo, das mais solicitadas para as menos (40)")] int limite = 40)
+        [Description("Quantas barras listar no resumo, das mais solicitadas para as menos (40)")] int limite = 40,
+        [Description("Só barras desta função: pilar, viga, diagonal, terca ou tirante (a genérica vertical conta como pilar, a horizontal como viga). Para \"qual o pilar mais crítico\": funcao pilar, limite 1")] string? funcao = null)
     {
         var (document, source) = ReadTools.Open(path);
-        return ReadTools.Report(() => AssistantReports.Checks(document, source, barra, limite));
+        return ReadTools.Report(() => AssistantReports.Checks(document, source, barra, limite, funcao));
+    }
+
+    [McpServerTool(Name = "reacao_origem_esforco", ReadOnly = true, Idempotent = true)]
+    [Description("Para \"de onde veio este momento?\": os esforços da barra numa combinação e numa seção (N, Vy, Vz em kN; T, My, Mz em kN·m, eixos locais), os mesmos da aba de verificações, e a parcela de cada caso de carga (fator da combinação × esforço do caso, do solver). " +
+        "Sem combinação e posição, usa as da verificação que governa a barra e devolve essa verificação (título, item da norma, aproveitamento). " +
+        "Diga ao usuário a barra, a combinação com a expressão, a posição e as parcelas que pesam, repetindo os números como vieram; leia a Nota (quando a soma não fecha, só o total é o do cálculo). Não some nem recalcule.")]
+    public static ForceOriginReport ForceOrigin(
+        [Description("Número da barra")] int barra,
+        [Description("Nome da combinação; vazio = a da verificação que governa")] string? combinacao = null,
+        [Description("Posição em m a partir do nó inicial; vazio = a da verificação que governa")] double? x = null,
+        [Description(ReadTools.PathHelp)] string? path = null)
+    {
+        var (document, source) = ReadTools.Open(path);
+        return ReadTools.Report(() => AssistantReports.ForceOrigin(document, source, barra, combinacao, x));
     }
 
     [McpServerTool(Name = "reacao_revisar_modelo", ReadOnly = true, Idempotent = true)]
-    [Description("Revisão do modelo antes de entregar, pelo solver e pelas verificações do Reação: cargas sem destino (fora do modelo, de caso fora das combinações ou de pano sem barra), nós soltos e partes sem apoio, panos sem vento, verificações omitidas (o que as verificações de barra não cobrem, barras não verificadas, barras que atendem com pendência, com o que falta, e ligações e fundações não verificadas) e as demais mensagens de erro ou aviso. Limpo só quando não há nada disso. Leia tudo ao usuário, item por item; não diga que o modelo está pronto se Limpo for falso.")]
+    [Description("Revisão do modelo antes de entregar, pelo solver e pelas verificações do Reação: cargas sem destino (fora do modelo, de caso fora das combinações ou de pano sem barra), nós soltos e partes sem apoio, panos sem vento, verificações omitidas (o que as verificações de barra não cobrem, barras não verificadas, barras que atendem com pendência, com o que falta, e ligações e fundações não verificadas) e as demais mensagens de erro ou aviso. Achados: o que um revisor apontaria (modelo sem apoio, caso sem peso próprio, estrutura sem vento, sem combinações, viga de aço sem travamento lateral, valor com cara de unidade trocada), cada um com os elementos, a tela do Reação onde se confere e o que conferir. É a ferramenta de “confira o meu projeto”. Limpo só quando não há nada disso. Leia tudo ao usuário, item por item, com a tela; não diga que o modelo está pronto se Limpo for falso e não proponha correção sem o usuário pedir.")]
     public static ReviewReport Review([Description(ReadTools.PathHelp)] string? path = null)
     {
         var (document, source) = ReadTools.Open(path);

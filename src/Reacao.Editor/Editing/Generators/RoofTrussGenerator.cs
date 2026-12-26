@@ -1,0 +1,140 @@
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+using Reacao.Editor.Scene;
+
+namespace Reacao.Editor.Editing;
+
+public static partial class GeneratorEdits
+{
+    /// <summary>
+    /// Galpão com tesouras treliçadas no lugar das vigas de alma cheia: aplica <paramref name="shed"/> (o <see cref="Shed"/>
+    /// de <paramref name="naves"/> naves de vão <paramref name="span"/>, de duas águas ou de uma, com ou sem pilaretes de oitão)
+    /// e, em cada pórtico, troca as vigas pelo banzo superior (seção <paramref name="chord"/>, de pórtico, já dividido nas
+    /// terças), põe o banzo inferior a <paramref name="depth"/> abaixo do beiral (reto na duas águas, paralelo ao de cima na uma
+    /// água, para os montantes do lado alto não ficarem longos demais; os pilares se dividem nele: com os dois nós no pilar, a
+    /// tesoura e os pilares fazem o pórtico) e montantes e diagonais rotulados (<paramref name="web"/>) em cada terça, no desenho
+    /// <paramref name="pattern"/>, uma tesoura por nave. O oitão com pilaretes fica com a viga apoiada neles, sem tesoura (os
+    /// pilaretes já vencem o vão). O banzo inferior, que comprime na sucção do vento, fica travado fora do plano por escoras ao
+    /// longo de Y em nós alternados, presas nos módulos das pontas por diagonais verticais (do nó de baixo da tesoura da ponta ao
+    /// de cima do pórtico vizinho), na seção do banzo: com o módulo inteiro de comprimento, a do montante passa da esbeltez 200.
+    /// Medidas em m.
+    /// </summary>
+    public static EditCommand TrussRafters(EditCommand shed, Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double depth,
+        TrussPattern pattern, Section chord, Section web, Material material, int naves = 1, Section? gableRafter = null)
+    {
+        if (!double.IsFinite(depth) || depth <= DrawEdits.MergeTolerance || depth >= eave - origin.Z)
+            throw new ArgumentException("A altura da tesoura no apoio precisa ser positiva e menor que o pé-direito.");
+        const double tol = DrawEdits.MergeTolerance;
+        var frames = new List<double> { origin.Y };
+        foreach (var b in bays)
+            frames.Add(frames[^1] + b);
+        return shed with
+        {
+            NameKey = "edit.generateRoofTruss",
+            Apply = d =>
+            {
+                d = shed.Apply(d);
+                // Linhas de pilares: as pontas e as filas do meio entre naves. Cada nave tem a sua tesoura.
+                var lines = Enumerable.Range(0, naves + 1).Select(k => origin.X + span * k).ToList();
+                bool AtColumn(Node p) => lines.Any(x => Math.Abs(p.X - x) < tol);
+                bool InFrame(Member m, double y) => Math.Abs(m.Start.Y - y) < tol && Math.Abs(m.End.Y - y) < tol;
+                // Pórticos com pilaretes (oitão): viga sobre os pilaretes, sem tesoura.
+                var trussed = frames.Where(y => !d.Members.Values.Any(m => InFrame(m, y) && m.Design?.Role == MemberRole.Column
+                    && Math.Abs(m.Start.X - m.End.X) < tol && !AtColumn(m.Start))).ToList();
+                if (trussed.Count == 0)
+                    throw new ArgumentException("Com pilaretes nos dois oitões, a tesoura treliçada precisa de pelo menos dois módulos.");
+                static long Key(double x) => (long)Math.Round(x * 1e4);
+                var bottomZ = new Dictionary<long, double>();
+                var splits = new List<Vec3>();
+                foreach (var y in frames)
+                {
+                    var rafters = d.Members.Values.Where(m => InFrame(m, y) && m.Design?.Role == MemberRole.Beam
+                        && m.Start.Z >= eave - tol && m.End.Z >= eave - tol).ToList();
+                    if (rafters.Count == 0)
+                        throw new ArgumentException("Pórtico sem vigas para virar tesoura.");
+                    // A viga do oitão de pilaretes leva o vento do oitão fora do plano até o contravento: com o tubo do banzo, as terças
+                    // do módulo da ponta recebiam mais (101 %); fica com gableRafter (a seção dos pilaretes, na tela).
+                    var section = trussed.Contains(y) ? chord : gableRafter ?? chord;
+                    foreach (var r in rafters)
+                        d = d with { Members = d.Members.SetItem(r.Id, r.With(section: section, material: material)) };
+                    if (!trussed.Contains(y))
+                        continue;
+                    for (var k = 0; k < naves; k++)
+                    {
+                        var top = rafters.SelectMany(m => new[] { m.Start, m.End }).DistinctBy(n => n.Id)
+                            .Where(n => n.X >= lines[k] - tol && n.X <= lines[k + 1] + tol).OrderBy(n => n.X).ToList();
+                        if (top.Count < 3 || Math.Abs(top[0].X - lines[k]) > tol || Math.Abs(top[^1].X - lines[k + 1]) > tol)
+                            throw new ArgumentException("A tesoura treliçada precisa das vigas da nave inteira, de pilar a pilar.");
+                        // Uma água: as pontas em alturas diferentes.
+                        var mono = Math.Abs(top[0].Z - top[^1].Z) > tol;
+                        Vec3 Top(int i) => new(top[i].X, y, top[i].Z);
+                        Vec3 Bottom(int i) => new(top[i].X, y, mono ? top[i].Z - depth : eave - depth);
+                        for (var i = 0; i < top.Count; i++)
+                            bottomZ[Key(top[i].X)] = Bottom(i).Z;
+                        splits.Add(Bottom(0));
+                        splits.Add(Bottom(top.Count - 1));
+                        for (var i = 0; i + 1 < top.Count; i++)
+                            d = DrawEdits.AddMember(Bottom(i), Bottom(i + 1), chord, material, MemberKind.Frame, MemberRole.Beam).Apply(d);
+                        // Nas pontas o pilar faz o montante (ele passa pelos dois nós); no meio, um montante em cada terça.
+                        for (var i = 1; i + 1 < top.Count; i++)
+                            d = DrawEdits.AddMember(Bottom(i), Top(i), web, material, MemberKind.Truss, MemberRole.Brace).Apply(d);
+                        var n = top.Count - 1;
+                        for (var i = 0; i < n; i++)
+                        {
+                            // Metade do vão, não do número de painéis.
+                            var leftHalf = (top[i].X + top[i + 1].X) / 2 < (lines[k] + lines[k + 1]) / 2;
+                            var descending = pattern switch
+                            {
+                                TrussPattern.Pratt => leftHalf,
+                                TrussPattern.Howe => !leftHalf,
+                                _ => i % 2 == 1,
+                            };
+                            d = descending
+                                ? DrawEdits.AddMember(Top(i), Bottom(i + 1), web, material, MemberKind.Truss, MemberRole.Brace).Apply(d)
+                                : DrawEdits.AddMember(Bottom(i), Top(i + 1), web, material, MemberKind.Truss, MemberRole.Brace).Apply(d);
+                        }
+                    }
+                }
+
+                // Pilares divididos no banzo inferior.
+                foreach (var p in splits)
+                    d = DrawEdits.EnsureNode(d, p).Doc;
+                d = DrawEdits.SplitAtNodes(d, tol).Doc;
+
+                // Banzos rotulados no pilar: a tesoura se liga ao pilar pelos dois nós (o pórtico vem do pilar contínuo entre eles),
+                // e a ligação de cada banzo no pilar leva só esforço normal e cortante, como a cartela supõe.
+                foreach (var m in d.Members.Values.Where(m => m.Section == chord && trussed.Any(y => InFrame(m, y)) && (AtColumn(m.Start) || AtColumn(m.End))).ToList())
+                    d = d with { Members = d.Members.SetItem(m.Id, m.WithConnections(AtColumn(m.Start) ? EndConnection.Pinned : m.ConnectionAtStart,
+                        AtColumn(m.End) ? EndConnection.Pinned : m.ConnectionAtEnd)) };
+
+                // Escoras do banzo inferior ao longo de Y em nós alternados de cada nave, e diagonais verticais nos módulos das pontas.
+                var interior = d.Nodes.Values.Where(p => Math.Abs(p.Y - trussed[0]) < tol && !AtColumn(p) && bottomZ.TryGetValue(Key(p.X), out var z) && Math.Abs(p.Z - z) < tol)
+                    .Select(p => p.X).Order().ToList();
+                var stations = Enumerable.Range(0, naves).SelectMany(k => interior.Where(x => x > lines[k] && x < lines[k + 1]).Where((_, i) => i % 2 == 1)).ToList();
+                foreach (var x in stations)
+                {
+                    var zb = bottomZ[Key(x)];
+                    for (var k = 0; k + 1 < trussed.Count; k++)
+                        d = DrawEdits.AddMember(new Vec3(x, trussed[k], zb), new Vec3(x, trussed[k + 1], zb), chord, material, MemberKind.Truss, MemberRole.Brace).Apply(d);
+                    foreach (var (from, to) in new[] { End(0, -1), End(trussed.Count - 1, +1) }.Distinct())
+                    {
+                        var topNode = d.Nodes.Values.FirstOrDefault(p => Math.Abs(p.X - x) < tol && Math.Abs(p.Y - to) < tol && p.Z > zb + tol
+                            && d.Members.Values.Any(m => m.Design?.Role == MemberRole.Beam && (m.Start.Id == p.Id || m.End.Id == p.Id) && m.Start.Z >= eave - tol && m.End.Z >= eave - tol));
+                        if (topNode is not null)
+                            d = DrawEdits.AddMember(new Vec3(x, from, zb), new Vec3(topNode.X, topNode.Y, topNode.Z), chord, material, MemberKind.Truss, MemberRole.Brace).Apply(d);
+                    }
+                }
+                return d;
+
+                // Da tesoura da ponta ao pórtico vizinho de dentro; com uma tesoura só (dois módulos e pilaretes nos dois oitões), ao
+                // oitão. Para o oitão de pilaretes ela empurrava o banzo de cima dele e as terças do módulo da ponta (a 111 %).
+                (double From, double To) End(int t, int outward)
+                {
+                    var at = frames.IndexOf(trussed[t]);
+                    var inward = at - outward;
+                    return (trussed[t], frames[trussed.Contains(frames[Math.Clamp(inward, 0, frames.Count - 1)]) && inward >= 0 && inward < frames.Count ? inward : at + outward]);
+                }
+            },
+        };
+    }
+}

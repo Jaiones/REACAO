@@ -200,6 +200,10 @@ public sealed class UnderlayLibrary
     private readonly Dictionary<string, (DateTime Stamp, DwgDrawing Drawing)> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, IfcPlan> _plans = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, IfcPlanRevision> _revisions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IfcPlan> _previous = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Planta da leitura anterior deste IFC (revisão do arquiteto); nulo sem revisão.</summary>
+    public IfcPlan? PreviousPlan(string path) => _previous.GetValueOrDefault(Path.GetFullPath(path));
 
     /// <summary>Pasta do projeto aberto (para achar o desenho ao lado dele).</summary>
     public Func<string?> ProjectFolder { get; init; } = () => null;
@@ -225,6 +229,10 @@ public sealed class UnderlayLibrary
         return drawing;
     }
 
+    /// <summary>Avisos da leitura do IFC (elementos sem corte, sem pavimento etc.); vazio para DWG, DXF e PDF.</summary>
+    public IReadOnlyList<string> Warnings(string path) =>
+        _plans.TryGetValue(Path.GetFullPath(path), out var plan) ? plan.Warnings : [];
+
     /// <summary>Planta do IFC de arquitetura já lido por <see cref="Load"/>; nulo para DWG, DXF e PDF.</summary>
     public IfcPlan? Plan(string path) => _plans.GetValueOrDefault(Path.GetFullPath(path));
 
@@ -241,7 +249,7 @@ public sealed class UnderlayLibrary
         var key = Path.GetFullPath(path);
         var plan = IfcPlanCut.Read(File.ReadAllText(path));
         if (_plans.TryGetValue(key, out var before))
-            _revisions[key] = IfcPlanRevision.Compare(before, plan);
+            (_revisions[key], _previous[key]) = (IfcPlanRevision.Compare(before, plan), before);
         _plans[key] = plan;
         return Drawing(path, plan, _revisions.GetValueOrDefault(key));
     }
@@ -261,6 +269,7 @@ public sealed class UnderlayLibrary
         if (missing is not null || !_plans.TryGetValue(old, out var before) || !_plans.TryGetValue(key, out var plan))
             return null;
         var revision = _revisions[key] = IfcPlanRevision.Compare(before, plan);
+        _previous[key] = before;
         if (_cache.TryGetValue(path, out var c))
             _cache[path] = (c.Stamp, Drawing(path, plan, revision));
         return revision;
@@ -377,12 +386,69 @@ public sealed partial class UnderlaysViewModel : Document
     [RelayCommand]
     private async Task Import()
     {
-        if (await _pick() is { } path)
-            Import(path);
+        if (await _pick() is not { } path)
+            return;
+        // IFC com mais de um pavimento: primeiro a escolha dos pavimentos, depois a importação.
+        if (Path.GetExtension(path).Equals(".ifc", StringComparison.OrdinalIgnoreCase)
+            && !Rows.Any(r => Path.GetFullPath(r.Underlay.Path).Equals(Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                _library.Load(path, out _);
+            }
+            catch (Exception e)
+            {
+                Error = L.Format("underlays.error.read", Path.GetFileName(path), e.Message);
+                return;
+            }
+
+            if (_library.Storeys(path) is { Count: > 1 } storeys)
+            {
+                _pendingPath = path;
+                PendingStoreys.Clear();
+                foreach (var st in storeys)
+                    PendingStoreys.Add(new StoreyChoice(st.Name, L.Format("underlays.storey", st.Name, st.Elevation)));
+                OnPropertyChanged(nameof(HasPendingStoreys));
+                return;
+            }
+        }
+
+        Import(path);
+    }
+
+    private string? _pendingPath;
+
+    /// <summary>Pavimentos do IFC escolhido, para marcar quais viram máscara (todos marcados de início).</summary>
+    public ObservableCollection<StoreyChoice> PendingStoreys { get; } = [];
+
+    public bool HasPendingStoreys => _pendingPath is not null;
+
+    [RelayCommand]
+    private void ConfirmStoreys()
+    {
+        if (_pendingPath is not { } path)
+            return;
+        var chosen = PendingStoreys.Where(c => c.Chosen).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        CancelStoreys();
+        if (chosen.Count == 0)
+        {
+            Error = L["underlays.storeys.none"];
+            return;
+        }
+
+        Import(path, chosen);
+    }
+
+    [RelayCommand]
+    private void CancelStoreys()
+    {
+        _pendingPath = null;
+        PendingStoreys.Clear();
+        OnPropertyChanged(nameof(HasPendingStoreys));
     }
 
     /// <summary>Lê o arquivo e acrescenta a máscara no nível padrão (o da planta ativa, ou o térreo).</summary>
-    public UnderlayRow? Import(string path)
+    public UnderlayRow? Import(string path, IReadOnlySet<string>? storeyNames = null)
     {
         try
         {
@@ -406,6 +472,9 @@ public sealed partial class UnderlaysViewModel : Document
             drawing = _library.Load(path, out _);
             // IFC com pavimentos: uma máscara por pavimento, na cota dele, só com as camadas dele (as sem pavimento vão na de baixo).
             var storeys = _library.Storeys(path).Where(s => drawing.Layers.Any(l => l.StartsWith(IfcPlan.Layer(s.Name, ""), StringComparison.Ordinal))).ToList();
+            var all = storeys;
+            if (storeyNames is not null)
+                storeys = storeys.Where(s => storeyNames.Contains(s.Name)).ToList();
             var added = storeys.Count == 0
                 ? [Underlay.Create(Rows.Count + 1, path, drawing, _defaultElevation()).ToModel()]
                 : storeys.Select((s, i) => (Underlay.Create(Rows.Count + 1 + i, path, drawing, s.Elevation) with
@@ -413,11 +482,14 @@ public sealed partial class UnderlaysViewModel : Document
                     // Os eixos das paredes entram ocultos: servem ao encaixe e à proposta de estrutura, não à leitura da planta.
                     HiddenLayers = drawing.Layers.Where(l => l.EndsWith(IfcPlan.AxesLayer, StringComparison.Ordinal)
                         || (!l.StartsWith(IfcPlan.Layer(s.Name, ""), StringComparison.Ordinal)
-                            && (i > 0 || storeys.Any(o => l.StartsWith(IfcPlan.Layer(o.Name, ""), StringComparison.Ordinal))))).ToHashSet(StringComparer.OrdinalIgnoreCase),
+                            && (i > 0 || all.Any(o => l.StartsWith(IfcPlan.Layer(o.Name, ""), StringComparison.Ordinal))))).ToHashSet(StringComparer.OrdinalIgnoreCase),
                 }).ToModel()).ToList();
             if (!_execute(UnderlayEdits.AddMany(added)))
                 return null;
             Error = drawing.Segments.Count == 0 ? L["underlays.error.empty"] : "";
+            // Avisos da leitura do IFC (o que ficou de fora do corte) vão junto do resumo, para o usuário saber o que falta no fundo.
+            if (_library.Warnings(path) is { Count: > 0 } warnings)
+                Notice = (Notice + " " + L.Format("underlays.warnings", warnings.Count, string.Join(" · ", warnings.Take(5)) + (warnings.Count > 5 ? " …" : ""))).Trim();
             return Rows.LastOrDefault();
         }
         catch (Exception e)
@@ -427,15 +499,19 @@ public sealed partial class UnderlaysViewModel : Document
         }
     }
 
-    /// <summary>Entrega a proposta ao quadro de propostas (o mesmo do assistente); devolve o erro, ou nulo se entrou.</summary>
-    public Func<IReadOnlyList<Reacao.Editor.Assistant.ProposalOperation>, string, string?>? Propose { get; init; }
+    /// <summary>
+    /// Entrega a proposta ao quadro de propostas (o mesmo do assistente), com o pavimento e o tipo de cada operação; devolve o
+    /// erro, ou nulo se entrou.
+    /// </summary>
+    public Func<IReadOnlyList<Reacao.Editor.Assistant.ProposalOperation>, string, IReadOnlyList<IReadOnlyList<string>>, string?>? Propose { get; init; }
 
     /// <summary>Documento aberto, para a proposta não repetir barras que já existem.</summary>
     public Func<ModelDocument>? Document { get; init; }
 
     /// <summary>
-    /// Proposta de pilares e vigas pelos eixos das paredes do último IFC de arquitetura importado (pavimentos com a máscara
-    /// ligada). Nada entra no modelo: a proposta vai para o quadro de propostas e o usuário aprova item a item.
+    /// Proposta de pilares, vigas e lajes pelos eixos das paredes do último IFC de arquitetura importado (pavimentos com a
+    /// máscara ligada). Nada entra no modelo: a proposta vai para o quadro de propostas, onde se aprova por pavimento, por tipo
+    /// ou item a item.
     /// </summary>
     [RelayCommand]
     public void ProposeStructure()
@@ -447,24 +523,55 @@ public sealed partial class UnderlaysViewModel : Document
             return;
         }
 
+        if (!(MaxSpan is >= 1 and <= 20))
+        {
+            Error = L["underlays.structure.span"];
+            return;
+        }
+
         var path = Path.GetFullPath(ifc.Underlay.Path);
         var shown = Rows.Where(r => r.Visible && Path.GetFullPath(r.Underlay.Path) == path)
             .SelectMany(r => plan.Storeys.Where(s => r.Underlay.Drawing.Layers.Any(l => l.StartsWith(IfcPlan.Layer(s.Name, ""), StringComparison.Ordinal)
                 && !r.Underlay.HiddenLayers.Contains(l)))).Select(s => s.Name).ToHashSet();
-        var layout = IfcStructureLayout.Propose(plan, storeys: shown.Count > 0 ? shown : null);
+        var preSize = !FixedSections && !SteelStructure;
+        // pré-dimensionado: a viga fica embutida sobre portas e janelas (pilar a mais no meio da parede, fora dos vãos)
+        IfcStructureLayout Lay(IfcPlan p) => IfcStructureLayout.Propose(p, maxSpan: MaxSpan, storeys: shown.Count > 0 ? shown : null,
+            spanFor: preSize ? Reacao.Editor.Assistant.IfcStructureProposal.SpanFor : null);
+        var layout = Lay(plan);
         var choice = new Reacao.Editor.Assistant.IfcStructureChoice(ColumnSection, BeamSection, StructureMaterial,
             Reacao.Editor.Assistant.IfcStructureChoice.Concrete.SlabThickness, Reacao.Editor.Assistant.IfcStructureChoice.Concrete.SlabMaterial);
-        var ops = Reacao.Editor.Assistant.IfcStructureProposal.Operations(Document(), layout, choice);
+        // Arquitetura revisada com estrutura já lançada: só o que mudou, sem mexer no que o usuário editou.
+        var doc = Document();
+        var previous = doc.Members.Count > 0 ? _library.PreviousPlan(ifc.Underlay.Path) : null;
+        var sizing = new List<string>();
+        var (ops, items) = previous is not null
+            ? Reacao.Editor.Assistant.IfcStructureProposal.Revision(doc, Lay(previous), layout, choice, preSize, ProposeSlabs, warnings: sizing)
+            : Reacao.Editor.Assistant.IfcStructureProposal.Build(doc, layout, choice, preSize, ProposeSlabs, warnings: sizing);
+        if (previous is not null && ops.Count == 0)
+        {
+            Error = "";
+            Notice = L["underlays.structure.unchanged"];
+            return;
+        }
+
         if (layout.Columns.Count == 0 || ops.Count == 0)
         {
             Error = L["underlays.structure.none"];
             return;
         }
 
-        var error = Propose(ops, L.Format("underlays.structure.why", layout.Columns.Count, layout.Beams.Count, layout.Slabs.Count, ColumnSection, BeamSection, StructureMaterial));
+        var tags = items.Select(i => (IReadOnlyList<string>)[i.Storey, L["underlays.structure.kind." + i.Kind]]).ToList();
+        var slabCount = ProposeSlabs ? layout.Slabs.Count : 0;
+        var why = preSize
+            ? L.Format("underlays.structure.whyPre", layout.Columns.Count, layout.Beams.Count, slabCount, StructureMaterial, MaxSpan)
+            : L.Format("underlays.structure.why", layout.Columns.Count, layout.Beams.Count, slabCount, ColumnSection, BeamSection, StructureMaterial, MaxSpan);
+        var error = Propose(ops, why, tags);
         Error = error ?? "";
         if (error is null)
-            Notice = string.Join(" ", [L.Format("underlays.structure.sent", layout.Columns.Count, layout.Beams.Count, layout.Slabs.Count), .. layout.Warnings]);
+            Notice = string.Join(" ", [previous is not null
+                ? L.Format("underlays.structure.revised", ops.Count(o => o is Reacao.Editor.Assistant.AddMemberOp or Reacao.Editor.Assistant.PlateOp),
+                    ops.OfType<Reacao.Editor.Assistant.RemoveOp>().Sum(r => (r.Barras?.Count ?? 0) + (r.Lajes?.Count ?? 0)))
+                : L.Format("underlays.structure.sent", layout.Columns.Count, layout.Beams.Count, slabCount), .. layout.Warnings, .. sizing]);
     }
 
     /// <summary>Seções e material da proposta de estrutura (a tela pode trocar antes de propor).</summary>
@@ -477,9 +584,29 @@ public sealed partial class UnderlaysViewModel : Document
     [ObservableProperty]
     private string _structureMaterial = Reacao.Editor.Assistant.IfcStructureChoice.Concrete.Material;
 
+    /// <summary>Maior vão entre pilares sobre a mesma parede (m): acima dele entra pilar no meio.</summary>
+    [ObservableProperty]
+    private double _maxSpan = 5.0;
+
+    /// <summary>Lajes nos panos fechados por vigas.</summary>
+    [ObservableProperty]
+    private bool _proposeSlabs = true;
+
+    /// <summary>
+    /// Seções iguais para todos (as dos campos) no lugar do pré-dimensionamento peça a peça; em aço as seções são sempre as
+    /// dos campos (a troca pelo mais leve vem depois de calcular).
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowSections))]
+    private bool _fixedSections;
+
     /// <summary>Estrutura em aço: troca seções e material de partida pelos perfis W do catálogo (a troca pelo mais leve vem depois de calcular).</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowSections))]
     private bool _steelStructure;
+
+    /// <summary>Os campos de seção só aparecem quando valem: seções fixas ou aço.</summary>
+    public bool ShowSections => FixedSections || SteelStructure;
 
     partial void OnSteelStructureChanged(bool value)
     {
@@ -514,4 +641,15 @@ public sealed partial class UnderlaysViewModel : Document
     internal void Remove(UnderlayRow row) => _execute(UnderlayEdits.Remove(Rows.IndexOf(row)));
 
     internal void Replace(UnderlayRow row, Underlay u) => _execute(UnderlayEdits.Replace(Rows.IndexOf(row), u.ToModel()));
+}
+
+/// <summary>Um pavimento do IFC na escolha antes de importar.</summary>
+public sealed partial class StoreyChoice(string name, string label) : ObservableObject
+{
+    public string Name { get; } = name;
+
+    public string Label { get; } = label;
+
+    [ObservableProperty]
+    private bool _chosen = true;
 }
