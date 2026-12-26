@@ -12,8 +12,15 @@ public static class ConnectionsWindow
     {
         if (_open is { } w)
         {
-            w.Activate();
-            return w;
+            if (w.Owner == owner)
+            {
+                w.Activate();
+                return w;
+            }
+
+            // A aberta é de outra janela principal (fechada, ou outra sessão no mesmo processo): fecha, para esta travar e
+            // ganhar a sua. Antes, esta ficava destravada e o módulo seguia preso à janela velha (CI do main, 26/12).
+            w.Close();
         }
 
         var window = new Window

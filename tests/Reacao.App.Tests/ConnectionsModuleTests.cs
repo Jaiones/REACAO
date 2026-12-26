@@ -705,6 +705,39 @@ public sealed class ConnectionsModuleTests : IDisposable
 
 public class ConnectionsWindowTests
 {
+    // CI do main (26/12): um teste anterior deixou o módulo aberto na janela dele; a janela nova não travava e o módulo
+    // seguia preso à velha. Agora a aberta de outra principal fecha, e a nova trava e ganha a sua.
+    [AvaloniaFact]
+    public void Module_left_open_by_another_main_window_moves_to_the_new_one()
+    {
+        MainWindow NewMain(out MainWindowViewModel vm)
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "reacao-ui-" + Guid.NewGuid().ToString("N"));
+            vm = new MainWindowViewModel(Localizer.Instance, new UserSettingsStore(Path.Combine(dir, "settings.json")), (App)Application.Current!);
+            var w = new MainWindow { DataContext = vm, Width = 1200, Height = 800 };
+            w.Show();
+            vm.Session.OpenJson(ConnectionsModuleTests.Frame());
+            return w;
+        }
+
+        var old = NewMain(out var oldVm);
+        oldVm.Registry.Run("model.connections");
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        var first = Assert.Single(old.OwnedWindows);
+
+        var main = NewMain(out var vm);
+        vm.Registry.Run("model.connections");
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.False(main.IsEnabled);
+        Assert.True(old.IsEnabled);
+        Assert.Empty(old.OwnedWindows);
+        Assert.NotSame(first, Assert.Single(main.OwnedWindows));
+        main.OwnedWindows.Single().Close();
+        Assert.True(main.IsEnabled);
+        old.Close();
+        main.Close();
+    }
+
     [AvaloniaFact]
     public void Module_opens_in_its_own_window_once()
     {
