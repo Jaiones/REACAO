@@ -17,9 +17,9 @@ namespace Reacao.Connections.Tests;
 public class ConnectionSolidAuditTests
 {
     private const string Mirrored = "Place() no plano XZ usa Y = -o: em perfil sem simetria a chapa sai do lado oposto ao da alma ou da aba";
+    private const string SeatPastEnd = "na ponta da tesoura, a chapa vai no dorso da alma da terça, que fica para fora do fim da tesoura: a solda não encosta";
     private const string ChordRoll = "banzo de cima com as abas para fora: a diagonal atravessa a alma, e não há aba onde soldar";
     private const string NoCut = "o banzo U não é cortado na face do pilar";
-    private const string FlatChord = "a chapa parte da altura do U em pé, e ele está deitado";
     // Só desenho: a conta do parafuso da mão-francesa (FlyBraceDesign) não depende de onde ele aparece na aba.
     private const string FlyBraceLeg = "os parafusos vão no eixo do centro de gravidade da cantoneira e pegam a outra aba, que entra na chapa";
 
@@ -32,15 +32,7 @@ public class ConnectionSolidAuditTests
         ["diagonal de cantoneira | Gusset | solda"] = Mirrored,
         ["diagonal de cantoneira | Gusset | peças se cruzam"] = Mirrored,
         ["diagonal de cantoneira | Gusset | peças afastadas no parafuso"] = Mirrored,
-        ["terça sobre viga I | Cleat | peças afastadas no parafuso"] = Mirrored,
-        ["terça sobre viga I | Cleat | peças se cruzam"] = Mirrored,
-        ["terça sobre viga I | Cleat | solda"] = Mirrored,
-        ["terça sobre banzo U | Cleat | solda"] = FlatChord,
-        ["terça sobre banzo U | Cleat | peças afastadas no parafuso"] = Mirrored,
-        ["terça sobre banzo U | Cleat | peças se cruzam"] = Mirrored,
-        ["mão-francesa | Cleat | peças afastadas no parafuso"] = Mirrored,
-        ["mão-francesa | Cleat | peças se cruzam"] = Mirrored,
-        ["mão-francesa | Cleat | solda"] = Mirrored,
+        ["mão-francesa | Cleat | solda"] = SeatPastEnd,
         ["mão-francesa | FlyBrace | parafuso fora da peça"] = FlyBraceLeg,
         ["mão-francesa | FlyBrace | peças se cruzam"] = FlyBraceLeg,
     };
@@ -102,7 +94,7 @@ public class ConnectionSolidAuditTests
                 ("diagonal de cantoneira", () => BracingDesignTests.Frame(P("L 63,50 x 6,35"), new MemberDesign { Role = MemberRole.Brace })),
                 ("diagonal de tubo", () => BracingDesignTests.Frame(P("Tubo Ø 101,60 x 4,25"), new MemberDesign { Role = MemberRole.Brace })),
                 ("terça sobre viga I", () => Purlin(P("VS 450 x 51"), P("Ue 200 x 75 x 20 x 2,00"), 0)),
-                ("terça sobre banzo U", () => Purlin(P("U 150 x 50 x 4,75") with { AxisOnLocalY = SectionAxis.Y }, P("Ue 200 x 75 x 20 x 2,00"), Math.PI)),
+                ("terça sobre banzo U", () => Purlin(ProfileCatalogs.FindAll("U 150 x 50 x 4,75").First().ToCoreSection(BendingAxis.Y), P("Ue 200 x 75 x 20 x 2,00"), Math.PI)),
             })
             {
                 var m = make();
