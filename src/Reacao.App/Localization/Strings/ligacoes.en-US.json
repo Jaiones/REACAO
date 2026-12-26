@@ -117,6 +117,7 @@
   "connections.template.TubeSplice": "Circular tube splice",
   "connections.template.BoxSplice": "Rectangular tube splice",
   "connections.template.TubeBase": "Tube column base",
+  "connections.template.AngleBase": "Angle leg base plate",
   "connections.template.Cleat": "Purlin on cleat",
   "connections.template.Lap": "Lapped purlins",
   "connections.template.Splice": "Purlin splice",

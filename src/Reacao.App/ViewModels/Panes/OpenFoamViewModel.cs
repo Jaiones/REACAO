@@ -47,7 +47,7 @@ public sealed partial class OpenFoamViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["openfoam.title"];
-        l.LanguageChanged += (_, _) => Title = _l["openfoam.title"];
+        l.OnLanguageChange(this, () => Title = _l["openfoam.title"]);
         Meshes = Enum.GetValues<MeshLevel>().Select(m => new Choice<MeshLevel>(l["openfoam.mesh." + m], m)).ToList();
         _mesh = Meshes.Single(m => m.Value == MeshLevel.Coarse);
         IterationChoices = new int?[] { null, 1000, 2000, 4000 }

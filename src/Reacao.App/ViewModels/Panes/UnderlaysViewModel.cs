@@ -225,6 +225,9 @@ public sealed class UnderlayLibrary
         return drawing;
     }
 
+    /// <summary>Planta do IFC de arquitetura já lido por <see cref="Load"/>; nulo para DWG, DXF e PDF.</summary>
+    public IfcPlan? Plan(string path) => _plans.GetValueOrDefault(Path.GetFullPath(path));
+
     /// <summary>Pavimentos do IFC de arquitetura já lido por <see cref="Load"/>; vazio para DWG, DXF e PDF.</summary>
     public IReadOnlyList<IfcPlanStorey> Storeys(string path) =>
         _plans.TryGetValue(Path.GetFullPath(path), out var plan) ? plan.Storeys : [];
@@ -407,8 +410,10 @@ public sealed partial class UnderlaysViewModel : Document
                 ? [Underlay.Create(Rows.Count + 1, path, drawing, _defaultElevation()).ToModel()]
                 : storeys.Select((s, i) => (Underlay.Create(Rows.Count + 1 + i, path, drawing, s.Elevation) with
                 {
-                    HiddenLayers = drawing.Layers.Where(l => !l.StartsWith(IfcPlan.Layer(s.Name, ""), StringComparison.Ordinal)
-                        && (i > 0 || storeys.Any(o => l.StartsWith(IfcPlan.Layer(o.Name, ""), StringComparison.Ordinal)))).ToHashSet(StringComparer.OrdinalIgnoreCase),
+                    // Os eixos das paredes entram ocultos: servem ao encaixe e à proposta de estrutura, não à leitura da planta.
+                    HiddenLayers = drawing.Layers.Where(l => l.EndsWith(IfcPlan.AxesLayer, StringComparison.Ordinal)
+                        || (!l.StartsWith(IfcPlan.Layer(s.Name, ""), StringComparison.Ordinal)
+                            && (i > 0 || storeys.Any(o => l.StartsWith(IfcPlan.Layer(o.Name, ""), StringComparison.Ordinal))))).ToHashSet(StringComparer.OrdinalIgnoreCase),
                 }).ToModel()).ToList();
             if (!_execute(UnderlayEdits.AddMany(added)))
                 return null;
@@ -421,6 +426,53 @@ public sealed partial class UnderlaysViewModel : Document
             return null;
         }
     }
+
+    /// <summary>Entrega a proposta ao quadro de propostas (o mesmo do assistente); devolve o erro, ou nulo se entrou.</summary>
+    public Func<IReadOnlyList<Reacao.Editor.Assistant.ProposalOperation>, string, string?>? Propose { get; init; }
+
+    /// <summary>Documento aberto, para a proposta não repetir barras que já existem.</summary>
+    public Func<ModelDocument>? Document { get; init; }
+
+    /// <summary>
+    /// Proposta de pilares e vigas pelos eixos das paredes do último IFC de arquitetura importado (pavimentos com a máscara
+    /// ligada). Nada entra no modelo: a proposta vai para o quadro de propostas e o usuário aprova item a item.
+    /// </summary>
+    [RelayCommand]
+    public void ProposeStructure()
+    {
+        var ifc = Rows.LastOrDefault(r => Path.GetExtension(r.Underlay.Path).Equals(".ifc", StringComparison.OrdinalIgnoreCase));
+        if (ifc is null || Propose is null || Document is null || _library.Plan(ifc.Underlay.Path) is not { } plan)
+        {
+            Error = L["underlays.structure.noIfc"];
+            return;
+        }
+
+        var path = Path.GetFullPath(ifc.Underlay.Path);
+        var shown = Rows.Where(r => r.Visible && Path.GetFullPath(r.Underlay.Path) == path)
+            .SelectMany(r => plan.Storeys.Where(s => r.Underlay.Drawing.Layers.Any(l => l.StartsWith(IfcPlan.Layer(s.Name, ""), StringComparison.Ordinal)
+                && !r.Underlay.HiddenLayers.Contains(l)))).Select(s => s.Name).ToHashSet();
+        var layout = IfcStructureLayout.Propose(plan, storeys: shown.Count > 0 ? shown : null);
+        var ops = Reacao.Editor.Assistant.IfcStructureProposal.Operations(Document(), layout, ColumnSection, BeamSection, StructureMaterial);
+        if (layout.Columns.Count == 0 || ops.Count == 0)
+        {
+            Error = L["underlays.structure.none"];
+            return;
+        }
+
+        var error = Propose(ops, L.Format("underlays.structure.why", layout.Columns.Count, layout.Beams.Count, ColumnSection, BeamSection, StructureMaterial));
+        Error = error ?? "";
+        Notice = error is null ? L.Format("underlays.structure.sent", layout.Columns.Count, layout.Beams.Count) : Notice;
+    }
+
+    /// <summary>Seções e material da proposta de estrutura (a tela pode trocar antes de propor).</summary>
+    [ObservableProperty]
+    private string _columnSection = "Ret 20x40";
+
+    [ObservableProperty]
+    private string _beamSection = "Ret 15x40";
+
+    [ObservableProperty]
+    private string _structureMaterial = "C25";
 
     internal void Start(UnderlayRow row, ToolMode tool)
     {

@@ -196,7 +196,7 @@ public sealed partial class CriteriaViewModel : Document
         Id = "Criteria";
         CanClose = true;
         CanFloat = true;
-        L.LanguageChanged += (_, _) => Refresh(_document);
+        L.OnLanguageChange(this, () => Refresh(_document));
         Refresh(_document);
     }
 
