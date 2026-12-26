@@ -133,8 +133,8 @@ public static class ConcreteCriteriaFields
             CriteriaFieldKind.Number,
             "%",
             0.0,
-            new("Só nas combinações de serviço com o vento como ação variável principal; as demais seguem com a tensão admissível. Até 15 % em geral e até 30 % só nas estruturas que a norma lista (galpões, torres, silos e outras), mantido o fator de segurança global de pelo menos 1,6. 0 = sem acréscimo. Vale para todo o projeto e é lido do primeiro critério de concreto.",
-                "Only in service combinations with wind as the leading variable action; the others keep the allowable pressure. Up to 15 % in general and up to 30 % only for the structures the code lists (sheds, towers, silos and others), keeping a global safety factor of at least 1.6. 0 = no increase. Project-wide, read from the first concrete criterion.",
+            new("Na tensão admissível do solo e na carga admissível das estacas, só nas combinações de serviço com o vento como ação variável principal; as demais seguem com a tensão admissível. Até 15 % em geral e até 30 % só nas estruturas que a norma lista (galpões, torres, silos e outras), mantido o fator de segurança global de pelo menos 1,6. 0 = sem acréscimo. Vale para todo o projeto e é lido do primeiro critério de concreto.",
+                "On the allowable soil pressure and pile load, only in service combinations with wind as the leading variable action; the others keep the allowable pressure. Up to 15 % in general and up to 30 % only for the structures the code lists (sheds, towers, silos and others), keeping a global safety factor of at least 1.6. 0 = no increase. Project-wide, read from the first concrete criterion.",
                 new("ABNT NBR 6122", "2019", "6.3.2")));
         var common = new[] { exposure, cover, rigorous, windSoil };
         return role switch

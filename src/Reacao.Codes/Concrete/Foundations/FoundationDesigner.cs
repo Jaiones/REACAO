@@ -21,11 +21,11 @@ public sealed record FoundationLoad(string Combination, bool Ultimate, double N,
     /// </summary>
     public double SoilFactor { get; init; } = 1;
 
-    /// <summary>Tensão admissível desta combinação e o texto da trilha.</summary>
-    internal (double Limit, string Text) Allowable(double soil) => SoilFactor > 1 + 1e-9
-        ? (soil * SoilFactor, string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
-            $"tensão admissível com {(SoilFactor - 1) * 100:0.#} % a mais, vento como ação variável principal (ABNT NBR 6122:2019, 6.3.2)"))
-        : (soil, "tensão admissível");
+    /// <summary>Tensão (ou carga de estaca) admissível desta combinação e o texto da trilha.</summary>
+    internal (double Limit, string Text) Allowable(double value, string what = "tensão admissível") => SoilFactor > 1 + 1e-9
+        ? (value * SoilFactor, string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+            $"{what} com {(SoilFactor - 1) * 100:0.#} % a mais, vento como ação variável principal (ABNT NBR 6122:2019, 6.3.2)"))
+        : (value, what);
 }
 
 /// <summary>Sapata isolada retangular com pilar centrado. Dimensões em m, σadm em kN/m², fck em MPa.</summary>
@@ -369,11 +369,12 @@ public static partial class FoundationDesigner
                 double[]? r = null;
                 try { r = PileCap.Reactions(positions, l.N + c.Weight, mb, ma); }
                 catch (ArgumentException) { } // duas estacas e momento fora da linha delas
-                var u = r is null || r.Min() < 0 ? double.PositiveInfinity : r.Max() / c.PileCapacity;
+                var (limit, text) = l.Allowable(c.PileCapacity, "carga admissível");
+                var u = r is null || r.Min() < 0 ? double.PositiveInfinity : r.Max() / limit;
                 return new MemberCheck("ESTACAS", "Carga nas estacas", Norm with { Item = "22.7" }, l.Combination, 0, u,
                     Step("ESTACAS", "Estaca mais carregada", "Rmáx ≤ Radm, sem tração", u,
                         Sym("N", l.N, "kN", "força normal de serviço"), Sym("W", c.Weight, "kN", "peso do bloco e do aterro"), Sym("Rmáx", r?.Max() ?? double.NaN, "kN", "maior reação"),
-                        Sym("Rmín", r?.Min() ?? double.NaN, "kN", "menor reação (negativa: estaca tracionada)"), Sym("Radm", c.PileCapacity, "kN", "carga admissível")));
+                        Sym("Rmín", r?.Min() ?? double.NaN, "kN", "menor reação (negativa: estaca tracionada)"), Sym("Radm", limit, "kN", text)));
             })));
 
         var ultimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();

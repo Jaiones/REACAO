@@ -35,7 +35,27 @@ public static partial class FoundationDesigner
         if (f.FillHeight is null && result.Checks.Count > 0)
             result = result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "ATERRO_NAO_INFORMADO",
                 "Altura do aterro sobre a fundação não informada: o solo e o arrancamento foram verificados só com o peso do concreto. Informe a altura (0 se não houver aterro).")] };
+        if (result.Checks.Count > 0 && f.Columns.Count > 0 && WindIncrease(loadsAt(f.Columns[0].Node)) is { } wind)
+            result = result with { Notes = [.. result.Notes, wind] };
         return WithBars(f, f.Columns.Count > 0 ? WithSliding(result, loadsAt(f.Columns[0].Node)) : result);
+    }
+
+    /// <summary>
+    /// Nota do acréscimo da tensão ou da carga admissível com o vento principal (NBR 6122:2019, 6.3.2): o fator de
+    /// segurança global não pode ficar abaixo de 1,6, e acima de 15 % só nas obras que o item lista. Nulo sem acréscimo.
+    /// </summary>
+    internal static CriteriaIssue? WindIncrease(IEnumerable<FoundationLoad> loads)
+    {
+        var factor = loads.Where(l => !l.Ultimate).Select(l => l.SoilFactor).DefaultIfEmpty(1).Max();
+        if (!(factor > 1 + 1e-9))
+            return null;
+        var percent = (factor - 1) * 100;
+        var text = string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+            $"Tensão ou carga admissível com {percent:0.#} % a mais nas combinações de serviço com o vento como ação variável principal; nas demais, sem acréscimo. Use só se o fator de segurança global da tensão ou da carga admissível não ficar abaixo de 1,6.");
+        if (percent > 15 + 1e-9)
+            text += " Acima de 15 %, só em galpões industriais, torres de linhas de transmissão, reservatórios elevados, silos graneleiros, torres eólicas, torres de telecomunicações e tanques de produtos químicos.";
+        return new CriteriaIssue(CriteriaIssueKind.Note, "SOLO_VENTO", text,
+            new NormReference("ABNT NBR 6122", "2019", "6.3.2"));
     }
 
     /// <summary>
@@ -386,12 +406,13 @@ public static partial class FoundationDesigner
             checks.Add(Worst(service.Select(l =>
             {
                 var r = Reactions(l);
-                var u = r is null || r.Min() < 0 ? double.PositiveInfinity : r.Max() / f.PileCapacity!.Value;
+                var (limit, text) = l.Allowable(f.PileCapacity!.Value, "carga admissível");
+                var u = r is null || r.Min() < 0 ? double.PositiveInfinity : r.Max() / limit;
                 return new MemberCheck("ESTACAS", "Carga nas estacas", Norm with { Item = "22.7" }, l.Combination, 0, u,
                     Step("ESTACAS", "Estaca mais carregada", "Rmáx ≤ Radm, sem tração", u,
                         Sym("N", l.N, "kN", "força normal de serviço"), Sym("Rmáx", r?.Max() ?? double.NaN, "kN", "maior reação"),
                         Sym("Rmín", r?.Min() ?? double.NaN, "kN", "menor reação (negativa: estaca tracionada)"),
-                        Sym("Radm", f.PileCapacity!.Value, "kN", "carga admissível")));
+                        Sym("Radm", limit, "kN", text)));
             })));
 
         if (UpliftNote(loads) is { } uplift)

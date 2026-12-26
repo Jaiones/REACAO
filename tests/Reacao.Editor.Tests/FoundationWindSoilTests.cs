@@ -65,4 +65,43 @@ public sealed class FoundationWindSoilTests
         var plain = FoundationDesigner.Footing(1, f, [wind with { SoilFactor = 1 }, live, new("ELU", true, 1500)]).Checks.Single(c => c.Id == "SOLO");
         Assert.Equal(1.1, plain.Utilization, 9);
     }
+
+    /// <summary>
+    /// A nota da 6.3.2 lembra o fator de segurança global de 1,6 e, acima de 15 %, que o valor vale só para as obras que o
+    /// item lista.
+    /// </summary>
+    [Theory]
+    [InlineData(1.15, false)]
+    [InlineData(1.30, true)]
+    public void Nota_do_acrescimo_com_o_limite_das_obras_listadas(double factor, bool listed)
+    {
+        var f = new Foundation(1, FoundationKind.Footing, [new FoundationColumn(1, 0.3, 0.3)], 2.0, 2.0, 0.6, 0.05, 25_000) { SoilPressure = 300 };
+        IReadOnlyList<FoundationLoad> Loads(int node) => [new("Rara V", false, 500) { SoilFactor = factor }, new("ELU", true, 700)];
+        var r = FoundationDesigner.Check(f, Loads, _ => (0, 0));
+        var note = Assert.Single(r.Notes, n => n.Id == "SOLO_VENTO");
+        Assert.Contains("1,6", note.Message);
+        Assert.Equal(listed, note.Message.Contains("galpões industriais"));
+        Assert.Equal("6.3.2", note.Reference!.Item);
+        // Sem acréscimo, sem nota.
+        Assert.DoesNotContain(FoundationDesigner.Check(f, _ => [new("Rara", false, 500), new("ELU", true, 700)], _ => (0, 0)).Notes, n => n.Id == "SOLO_VENTO");
+    }
+
+    /// <summary>
+    /// A 6.3.2 vale também para a carga admissível das estacas. Bloco de duas estacas, carga centrada: R = (N + W)/2,
+    /// comparada com 1,15·Radm na combinação de vento.
+    /// </summary>
+    [Fact]
+    public void Carga_admissivel_da_estaca_com_vento_principal()
+    {
+        var cap = new Foundation(7, FoundationKind.PileCap, [new FoundationColumn(1, 0.3, 0.3)], 3.0, 1.0, 0.8, 0.05, 25_000)
+        {
+            Piles = [new FoundationPile(-1, 0), new FoundationPile(1, 0)], PileDiameter = 0.40, PileCapacity = 800, FillHeight = 0,
+        };
+        var r = FoundationDesigner.Check(cap, _ => [new("Rara V", false, 1700) { SoilFactor = 1.15 }, new("ELU", true, 2000)], _ => (0, 0));
+        var piles = r.Checks.Single(c => c.Id == "ESTACAS");
+        var reaction = piles.Trail.All().SelectMany(x => x.Symbols).Single(x => x.Name == "Rmáx").Value;
+        Assert.Equal(920.0, piles.Trail.All().SelectMany(x => x.Symbols).Single(x => x.Name == "Radm").Value, 9);
+        Assert.Equal(reaction / 920.0, piles.Utilization, 9);
+        Assert.True(reaction > 800, "sem o acréscimo a estaca reprovaria");
+    }
 }
