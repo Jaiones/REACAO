@@ -30,6 +30,8 @@ public static class PendingChecks
         CompositeSlabPunching, // laje mista com carga concentrada sem a força para a punção (N.3.1.4)
         CompositeSlabHogging, // laje mista contínua: armadura negativa e fissuração sobre o apoio (N.3.2.1.1)
         "VIGA_MISTA_OMISSOES", // viga mista sem o cisalhamento longitudinal da laje e sem a fissuração
+        UnshoredCamber, // viga mista não escorada: atende só com contraflecha (ou escorada)
+        DeckPropping, // laje mista: a fôrma sozinha não leva o concreto fresco sem escora
         "ESFORCOS_SEM_2A_ORDEM", // análise linear em estrutura de média ou grande deslocabilidade (4.10.7)
         "FADIGA_PONTE_NAO_VERIFICADA", // barra de caminho de ponte sem as chaves da fadiga (Anexo H)
         "ENRIJECEDOR_NECESSARIO", // forças localizadas (5.7): atende só com o par de enrijecedores indicado
@@ -51,6 +53,12 @@ public static class PendingChecks
 
     /// <summary>Laje mista com carga concentrada cuja punção não pôde ser calculada.</summary>
     public const string CompositeSlabPunching = "LAJE_MISTA_PUNCAO_PENDENTE";
+
+    /// <summary>Viga mista não escorada cuja flecha, com a parcela do concreto fresco no perfil sozinho, pede contraflecha.</summary>
+    public const string UnshoredCamber = "VIGA_MISTA_CONTRAFLECHA";
+
+    /// <summary>Laje mista cuja fôrma, biapoiada e sem escora, não passa na fase inicial (N.2).</summary>
+    public const string DeckPropping = "LAJE_MISTA_ESCORAMENTO";
 
     /// <summary>Base de pilar sem ligação gravada, verificada com a base que o gerador faria (pré-dimensionamento).</summary>
 

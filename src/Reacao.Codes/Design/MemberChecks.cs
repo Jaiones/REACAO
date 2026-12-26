@@ -87,6 +87,12 @@ public interface IDesignForces
     /// </summary>
     double DeflectionSpanFactor(int memberId) => 1;
 
+    /// <summary>
+    /// I_ef/I_a já posto na rigidez da viga mista pela análise (1 = perfil sozinho): a flecha lida vezes ele é a do perfil
+    /// sozinho, que a verificação passa para a inércia de longa duração.
+    /// </summary>
+    double CompositeStiffness(int memberId) => 1;
+
     /// <summary>A flecha de <see cref="DeflectionLocal"/> num caso de carga; nula quando a fonte não tem os casos.</summary>
     (double Z, double Y)? CaseDeflectionLocal(int memberId, string loadCase) => null;
 

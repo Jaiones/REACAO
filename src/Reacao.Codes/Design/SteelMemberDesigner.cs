@@ -81,7 +81,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             result = WithTorsion(member, result, slack ? new TensionOnlyForces(forces) : forces, ultimate, piece?.Length ?? member.Length);
             if (result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error))
                 return result;
-            // Viga mista: a flecha do modelo (perfil sozinho) vezes I_a/I_ef,ℓ (L.5.2.2), a favor da segurança com o I_ef de
+            // Viga mista: a flecha com o perfil sozinho vezes I_a/I_ef,ℓ (L.5.2.2), a favor da segurança com o I_ef de
             // longa duração para a combinação inteira, porque as combinações de serviço não separam as parcelas.
             var ief = result.Checks.FirstOrDefault(c => c.Id == "nbr8800.mista")?.Trail?.Find("nbr8800.mista.ief");
             var mixedScale = ief?.Symbols?.FirstOrDefault(s => s.Name == "I_a") is { } ia && ief.Symbols.FirstOrDefault(s => s.Name == "I_ef,ℓ") is { Value: > 0 } il
@@ -89,7 +89,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             var deflection = Deflection(model, member, forces, piece, mixedScale).ToList();
             deflection.AddRange(ColumnDrift.Check(model, member, forces, columns.Value));
             if (mixedScale is not null && deflection.Count > 0 && result.Checks.Any(c => c.Id == "nbr8800.mista"))
-                result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_MISTA_FLECHA", "Viga mista: flecha do modelo com o perfil sozinho multiplicada por I_a/I_ef,ℓ (inércia efetiva de longa duração em toda a combinação de serviço, a favor da segurança). Na construção não escorada, a flecha do concreto fresco sobre o perfil sozinho fica com o usuário (contraflecha).", Nbr8800.Ref("L.5.2"))).ToList() };
+                result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_MISTA_FLECHA", "Viga mista: flecha com a inércia efetiva de longa duração, I_ef,ℓ, em toda a combinação de serviço, a favor da segurança na viga escorada. Na não escorada, a flecha do peso próprio e do concreto fresco é a do perfil sozinho, conferida à parte.", Nbr8800.Ref("L.5.2"))).ToList() };
+            // Não escorada (L.5.2.3): o peso próprio e o concreto fresco fletem o perfil sozinho, e não a seção mista. O arquivo não
+            // guarda a contraflecha, então a soma acima do limite é pendência com o valor dela, e não reprovação.
+            if (mixedScale is { } ms && deflection.FirstOrDefault(c => c.Id == "nbr8800.flecha.total")?.Trail is { } total
+                && result.Checks.FirstOrDefault(c => c.Id == "nbr8800.mista.construcao")?.Trail.Symbols.FirstOrDefault(s => s.Name == "δ_c") is { } fresh
+                && total.Symbols.FirstOrDefault(s => s.Name == "δ_lim") is { } allowed
+                && Math.Abs(total.Value) + fresh.Value * (1 - ms.Factor) is var sum && sum > allowed.Value)
+                result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, PendingChecks.UnshoredCamber, $"Viga mista não escorada: com o peso próprio e o concreto fresco no perfil sozinho ({fresh.Value * 1000:0.#} mm), a flecha total chega a {sum * 1000:0.#} mm, acima do limite de {allowed.Value * 1000:0.#} mm. Preveja contraflecha de pelo menos {Math.Ceiling((sum - allowed.Value) * 1000 - 1e-6):0} mm, ou escore a viga na concretagem e marque isso no critério.", Nbr8800.Ref("L.5.2.3"))).ToList() };
             var notes = result.Notes.ToList();
             // Sem combinação de serviço a flecha também some: a nota diz o motivo em vez de calar (achado da frente IA).
             // Contravento, tirante e pilar não têm flecha na Tabela B.1 (o pilar tem o deslocamento lateral, ColumnDrift): a nota
@@ -490,6 +497,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         public (double Z, double Y)? DeflectionLocal(int memberId, string combination) => inner.DeflectionLocal(memberId, combination);
 
         public double DeflectionSpanFactor(int memberId) => inner.DeflectionSpanFactor(memberId);
+
+        public double CompositeStiffness(int memberId) => inner.CompositeStiffness(memberId);
 
         public (double X, double Y, double Z)? NodeDisplacement(int nodeId, string combination) => inner.NodeDisplacement(nodeId, combination);
 
@@ -899,6 +908,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 stage.Title = "Viga mista não escorada: perfil sozinho na construção";
                 var sag = 5 * (own + fresh * (mixed.LeftWidth + mixed.RightWidth)) * Math.Pow(length, 4) / (384 * grade.ElasticModulus * profile.Properties.Ix);
                 stage.Comment = $"Biapoiada, q_d = 1,25·g_a + (1,4·25·(t_c + h_F/2) + 1,5·q_c)·b = {w:0.##} kN/m com q_c = {construction:0.##} kN/m², M_Sd = q_d·L²/8; L_b = {(braced ? "0 (fôrma de aço travando a mesa)" : $"{lb:0.##} m")}. Flecha do concreto fresco no perfil sozinho: {sag * 1000:0.#} mm (L/{length / sag:0}), para a contraflecha.";
+                stage.Symbols = [.. stage.Symbols, new TrailSymbol("δ_c", sag, "m", "flecha do peso próprio e do concreto fresco, perfil sozinho")];
                 Add("nbr8800.mista.construcao", stage.Title, Nbr8800.Ref("L.5.1.2"), (positive.C, positive.F with { My = moment }), stage);
             }
             notes.Add(new(CriteriaIssueKind.Note, "VIGA_MISTA_OMISSOES", "Viga mista: o cisalhamento longitudinal da laje (armadura transversal), e a fissuração do concreto não são verificados pela barra; o momento negativo usa o perfil sozinho.", Nbr8800.Ref("Anexo L")));
@@ -1718,6 +1728,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             var worst = service.Select(c => (Name: c, D: read(c))).Where(t => t.D is not null).DefaultIfEmpty().MaxBy(t => Math.Abs(t.D ?? 0));
             if (worst.D is not { } d)
                 return null;
+            // A análise já usa I_ef na viga mista: volta à flecha do perfil sozinho antes de passar para I_ef,ℓ.
+            if (scaled)
+                d *= forces.CompositeStiffness(m.Id);
             var steelOnly = d;
             d *= scaled ? mixed?.Factor ?? 1 : 1;
             var composite = scaled ? mixed : null;
@@ -1732,7 +1745,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     new TrailSymbol("L", span, "m", overhang ? "vão: dobro do comprimento do balanço" : group is not null ? "vão do grupo de flecha" : piece is not null ? "vão da peça" : "comprimento da barra"),
                     new TrailSymbol("δ_lim", allowed, "m", "flecha limite"),
                 }.Concat(composite is { } x
-                    ? new[] { new TrailSymbol("δ_a", Math.Abs(steelOnly), "m", "flecha do modelo, perfil sozinho"), new TrailSymbol("I_a", x.Ia, "m⁴", "perfil"), new TrailSymbol("I_ef,ℓ", x.Ief, "m⁴", "inércia efetiva de longa duração (L.5.2.2)") }
+                    ? new[] { new TrailSymbol("δ_a", Math.Abs(steelOnly), "m", "flecha com o perfil sozinho (a do modelo, vezes o I_ef/I_a usado na análise)"), new TrailSymbol("I_a", x.Ia, "m⁴", "perfil"), new TrailSymbol("I_ef,ℓ", x.Ief, "m⁴", "inércia efetiva de longa duração (L.5.2.2)") }
                     : []).ToArray(),
                 Value = Math.Abs(d),
                 Unit = "m",
