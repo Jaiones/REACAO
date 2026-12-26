@@ -177,7 +177,8 @@ public static partial class ProjectMemorial
                 bands.Select((b, i) => (IReadOnlyList<string>)[b.Label, .. groups.Select(g => g.Count(e =>
                     e.Governing!.Utilization <= b.Hi && (i == 0 || e.Governing!.Utilization > bands[i - 1].Hi)).ToString(PtBr))]).ToList())
             {
-                Failing = new HashSet<int> { bands.Length - 1 },
+                // Em vermelho só com peça acima de 100 %.
+                Failing = checkedOnes.Any(e => e.Governing!.Utilization > 1.0) ? new HashSet<int> { bands.Length - 1 } : new HashSet<int>(),
             });
 
             // O mais solicitado de cada perfil (barras) e de cada grupo sem perfil (ligações, fundações, lajes).
@@ -225,6 +226,7 @@ public static partial class ProjectMemorial
         if (loads > 0)
             text.Add($"Cargas: {loads} aviso(s) de carga que não chegou às barras como devia (lista nas pendências). A soma das reações confere mesmo assim, porque a carga foi para outra barra: os esforços dessas barras podem estar errados.");
         var anyFail = elements.Any(e => e.Status == CheckStatus.Fails) || chapterFails.Count > 0;
+        var chapterPending = (chapters ?? []).Where(c => c.Paragraphs.Any(p => p.StartsWith("Pendência", StringComparison.Ordinal))).Select(c => $"\"{c.Title}\"").ToList();
         var notChecked = elements.Count(e => e.Status == CheckStatus.NotChecked);
         text.Add("Conclusão: " + (incomplete is not null ? (incomplete.StartsWith("Nada foi verificado", StringComparison.Ordinal) ? incomplete : "a verificação não está completa. " + incomplete)
             : checkedOnes.Count == 0 ? "nenhum elemento foi verificado."
@@ -232,7 +234,9 @@ public static partial class ProjectMemorial
             : notChecked > 0 ? $"os elementos verificados atendem; {notChecked} elemento(s) ficaram sem verificação."
             : loads > 0 ? "os elementos verificados atendem, mas há carga que não chegou às barras (ver Cargas acima): confira antes de assinar."
             : "todos os elementos verificados atendem.") +
-            (pendingLines > 0 ? " Os itens das pendências do projeto, no capítulo seguinte, precisam ser resolvidos ou justificados antes da assinatura." : string.Empty));
+            (pendingLines > 0 ? " Os itens das pendências do projeto, no capítulo seguinte, precisam ser resolvidos ou justificados antes da assinatura." : string.Empty) +
+            // Pendência escrita num capítulo (γz sem P-Delta, espaçamento das barras) também impede o "atende" sem ressalva.
+            (chapterPending.Count > 0 ? $" Também há pendência em {string.Join(", ", chapterPending)}: resolva ou justifique antes da assinatura." : string.Empty));
         return new MemorialChapter("Resumo dos resultados", text, tables);
     }
 

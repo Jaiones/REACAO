@@ -339,7 +339,7 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
             h.Append("<table><caption>Combinações</caption><thead><tr><th>Combinação</th><th>Expressão</th><th>Origem</th></tr></thead><tbody>");
             foreach (var cb in shown)
             {
-                h.Append("<tr><td>").Append(E(cb.Name)).Append("</td><td>").Append(E(cb.Description)).Append("</td><td>")
+                h.Append("<tr><td>").Append(E(cb.Name)).Append("</td><td>").Append(E(Level == ApostilaLevel.Summary ? JoinImperfections(cb.Description) : cb.Description)).Append("</td><td>")
                     .Append(E(cb.Rule?.ToString() ?? (cb.Kind == CombinationKind.User ? "do usuário" : "gerada"))).Append("</td></tr>");
             }
 
@@ -563,6 +563,12 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
 
         h.Append("</details>");
     }
+
+    // Resumido: os casos de imperfeição de uma direção, cada um com o γ do caso de origem, viram um termo só (no técnico,
+    // a expressão inteira).
+    internal static string JoinImperfections(string expression) =>
+        System.Text.RegularExpressions.Regex.Replace(expression, @"(?:\s([+−])\s[\d,]+·Imperfeição ([XY]) \([^)]*\))(?:\s\1\s[\d,]+·Imperfeição \2 \([^)]*\))+",
+            m => $" {m.Groups[1].Value} Imperfeição {m.Groups[2].Value} (de cada caso, com o γ dele)");
 
     // Capítulo no resumido: tabela longa vira uma linha que aponta para o técnico; no máximo duas figuras.
     private static MemorialChapter Brief(MemorialChapter chapter) => chapter with
