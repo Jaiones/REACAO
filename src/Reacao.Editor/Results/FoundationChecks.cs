@@ -26,7 +26,7 @@ public static class FoundationChecks
         var overlaps = Overlaps(model);
         return model.Foundations.OrderBy(f => f.Id)
             .Select(f => new FoundationCheck(f, f.Columns.Count > 0 ? f.Columns[0].Node : 0, WithOverlaps(f.Id,
-                FoundationDesigner.Check(f, Loads(f, set, forces), XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f)), overlaps)))
+                FoundationDesigner.Check(f, Loads(f, set, forces), XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f), HasSeismic(model)), overlaps)))
             .ToList();
     }
 
@@ -115,6 +115,10 @@ public static class FoundationChecks
         model.Members.Where(m => f.Columns.Any(c => c.Node == m.Start.Id || c.Node == m.End.Id) && Reacao.Codes.Concrete.ConcreteMemberDesigner.IsConcrete(m.Material))
             .Select(m => (double?)Reacao.Codes.Concrete.ConcreteCriteria.For(model, m).NominalCover(Reacao.Codes.Concrete.ConcreteKind.Reinforced, Reacao.Codes.Concrete.CoverElement.BeamOrColumn))
             .Min();
+
+    /// <summary>Modelo com sismo (espectro ou caso de natureza sísmica): a fundação não conta com o concreto simples (NBR 6118, 24.2).</summary>
+    public static bool HasSeismic(StructuralModel model) =>
+        model.SeismicCases.Count > 0 || model.LoadCases.Any(c => c.Nature == LoadNature.Seismic);
 
     private static Func<int, (double X, double Y)> XY(StructuralModel model) =>
         n => model.Nodes.FirstOrDefault(x => x.Id == n) is { } p ? (p.X, p.Y) : (0, 0);
