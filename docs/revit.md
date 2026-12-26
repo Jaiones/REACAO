@@ -65,7 +65,7 @@ calculado, que a API do Revit não cria. Para tê-lo, faça no projeto ou no tem
 com **Filtrar por folha** ligado: as folhas criadas depois saem dela.
 
 O botão **Planta de forma** cria uma folha por pavimento com viga ou laje: planta com as vigas e os pilares etiquetados, cotas entre os eixos
-(ou entre os centros dos pilares, se não há eixos) e as tabelas de vigas e de pilares. Entram só as peças com número do Reação e, se o nível tem
+(ou entre os centros dos pilares, se não há eixos) e as tabelas de vigas, de pilares e de lajes, com o volume de cada peça e o total. Entram só as peças com número do Reação e, se o nível tem
 concreto, só as de concreto. A marca do Revit recebe o nome da peça (V7, P3) quando está vazia. A planta usa a
 etiqueta ativa do Revit para vigas e para pilares: se ela mostra só o tipo, o nome fica nas tabelas; para tê-lo na planta, troque a etiqueta ativa.
 

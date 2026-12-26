@@ -7,7 +7,7 @@ namespace Reacao.Revit;
 
 /// <summary>
 /// Planta de forma de um pavimento (ADR 0180, 10.1f), no padrão que o João mandou: vigas, pilares e lajes com nome e seção, cotas em
-/// cadeia entre os eixos e as tabelas de vigas e de pilares à direita. É planta, etiqueta, cota e tabela do Revit: acompanha o modelo.
+/// cadeia entre os eixos e as tabelas de vigas, de pilares e de lajes à direita. É planta, etiqueta, cota e tabela do Revit: acompanha o modelo.
 /// </summary>
 public static class FormSheet
 {
@@ -67,7 +67,7 @@ public static class FormSheet
         using (var views = new FilteredElementCollector(doc))
         {
             if (views.OfClass(typeof(ViewPlan)).Any(v => v.Name == name))
-                throw new InvalidOperationException($"{name}: a folha já existe e acompanha o modelo. Para refazer, apague a folha, a planta e as duas tabelas dela.");
+                throw new InvalidOperationException($"{name}: a folha já existe e acompanha o modelo. Para refazer, apague a folha, a planta e as tabelas dela.");
         }
 
         var block = TitleBlock(doc, titleBlock) ?? throw new InvalidOperationException("Não há carimbo carregado no projeto.");
@@ -98,6 +98,9 @@ public static class FormSheet
                 if (arriving.Count > 0)
                     Try(warnings, "Tabela de pilares", () => tables.Add(Table(doc, BuiltInCategory.OST_StructuralColumns, $"Pilares - {level.Name}", BuiltInParameter.SCHEDULE_TOP_LEVEL_PARAM, level,
                         BuiltInParameter.SCHEDULE_TOP_LEVEL_OFFSET_PARAM, warnings)));
+                if (floors.Count > 0)
+                    Try(warnings, "Tabela de lajes", () => tables.Add(Table(doc, BuiltInCategory.OST_Floors, $"Lajes - {level.Name}", BuiltInParameter.SCHEDULE_LEVEL_PARAM, level,
+                        BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM, warnings)));
             });
             var top = area.Y + area.Height - 6;
             foreach (var table in tables)
@@ -243,7 +246,7 @@ public static class FormSheet
             Add([stops[0].Reference, stops[^1].Reference], 15);
     });
 
-    /// <summary>Tabela do Revit com nome, seção e elevação em relação ao nível das peças do pavimento.</summary>
+    /// <summary>Tabela do Revit com nome, seção, elevação em relação ao nível e volume, somado no fim, das peças do pavimento.</summary>
     private static ViewSchedule Table(Document doc, BuiltInCategory category, string name, BuiltInParameter levelParameter, Level level, BuiltInParameter offset, List<string> warnings)
     {
         var table = ViewSchedule.CreateSchedule(doc, new ElementId(category));
@@ -251,7 +254,7 @@ public static class FormSheet
         var definition = table.Definition;
         definition.ClearFields();
         var available = definition.GetSchedulableFields();
-        ScheduleField? Column(BuiltInParameter parameter, string heading, double width, bool length = false)
+        ScheduleField? Column(BuiltInParameter parameter, string heading, double width, ForgeTypeId? unit = null, double accuracy = 1)
         {
             if (available.FirstOrDefault(f => f.ParameterId == new ElementId(parameter)) is not { } source)
             {
@@ -261,18 +264,24 @@ public static class FormSheet
 
             var field = definition.AddField(source);
             (field.ColumnHeading, field.SheetColumnWidth, field.HorizontalAlignment) = (heading, Paper(width), ScheduleHorizontalAlignment.Center);
-            if (length)
+            if (unit is not null)
             {
-                using var format = new FormatOptions(UnitTypeId.Centimeters) { Accuracy = 1 };
+                using var format = new FormatOptions(unit) { Accuracy = accuracy };
                 field.SetFormatOptions(format);
             }
 
             return field;
         }
 
-        var mark = Column(BuiltInParameter.ALL_MODEL_MARK, "Nome", 20);
-        Column(BuiltInParameter.ELEM_TYPE_PARAM, "Seção", 40);
-        Column(offset, "Elevação (cm)", 25, length: true);
+        var mark = Column(BuiltInParameter.ALL_MODEL_MARK, "Nome", 15);
+        Column(BuiltInParameter.ELEM_TYPE_PARAM, category == BuiltInCategory.OST_Floors ? "Tipo" : "Seção", 32);
+        Column(offset, "Elevação (cm)", 20, UnitTypeId.Centimeters);
+        if (Column(BuiltInParameter.HOST_VOLUME_COMPUTED, "Volume (m³)", 18, UnitTypeId.CubicMeters, 0.01) is { } volume && volume.CanTotal())
+        {
+            volume.DisplayType = ScheduleFieldDisplayType.Totals;
+            (definition.ShowGrandTotal, definition.ShowGrandTotalTitle) = (true, true);
+        }
+
         var on = Column(levelParameter, "Nível", 20) ?? throw new InvalidOperationException("sem o nível a tabela mostraria o projeto inteiro");
         // O nível está no nome da tabela.
         on.IsHidden = true;
