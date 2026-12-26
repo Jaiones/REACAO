@@ -1,6 +1,7 @@
 using Reacao.Connections.Design;
 using Reacao.Connections.Model;
 using Reacao.Core.Model;
+using Reacao.Editor.Scene;
 using Reacao.Interop.Revit;
 
 namespace Reacao.Editor.Results;
@@ -40,7 +41,15 @@ public static class RevitJoints
         // Um aviso por motivo: o galpão de exemplo tem dezenas de correntes iguais.
         var warnings = left.GroupBy(l => l.Reason, l => l.Id).Select(g => g.Count() == 1 ? $"Ligação {g.First()} não vai para o Revit: {g.Key}."
             : $"Ligações que não vão para o Revit ({g.Count()}): {g.Key}. São as de número {string.Join(", ", g)}.");
-        return Seat(package, model) with { Connections = connections, Warnings = [.. package.Warnings, .. warnings] };
+        return Seat(package, model) with { Sections = Contours(package, model), Connections = connections, Warnings = [.. package.Warnings, .. warnings] };
+    }
+
+    /// <summary>Seção dupla que o template não tem (dois Ue costas com costas) leva o contorno, e o add-in cria a família dela.</summary>
+    private static List<RevitSection> Contours(RevitPackage package, StructuralModel model)
+    {
+        var composite = model.Members.Select(m => m.Section).Where(s => s.Profile?.Arrangement is not null).DistinctBy(s => s.Name).ToDictionary(s => s.Name);
+        return package.Sections.Select(s => s.Recipes.Count == 0 && composite.TryGetValue(s.Name, out var section) && CatalogOutlineSource.Instance.Find(section) is { } outline
+            ? s with { Contour = outline.Loops.Select(l => (IReadOnlyList<double>)l.Points.SelectMany(p => new[] { Math.Round(p.U, 6), Math.Round(p.V, 6) }).ToList()).ToList() } : s).ToList();
     }
 
     /// <summary>

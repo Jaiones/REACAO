@@ -10,7 +10,14 @@ internal sealed class FamilyTypes(Document doc, RevitPackage package)
     private readonly List<LoadedType> _types = ModelReader.LoadedTypes(doc);
     private readonly Dictionary<(string Section, bool Column, bool Concrete), (FamilySymbol? Loaded, FamilySymbol? Source, RevitTypeRecipe? Recipe)> _found = [];
 
-    public bool Has(RevitBar bar) => Find(bar) is var f && (f.Loaded ?? f.Source) is not null;
+    public bool Has(RevitBar bar) => IsKnown(bar) || CanMake(bar);
+
+    private bool IsKnown(RevitBar bar) => Find(bar) is var f && (f.Loaded ?? f.Source) is not null;
+
+    private bool CanMake(RevitBar bar) => bar.Kind != RevitBarKind.Column && package.SectionOf(bar).Contour.Count > 0 && FamilyMaker.Template(doc) is not null;
+
+    /// <summary>Seções destas barras que só saem com uma família nova.</summary>
+    public IReadOnlyList<RevitSection> ToMake(IEnumerable<RevitBar> bars) => bars.Where(b => !IsKnown(b) && CanMake(b)).Select(package.SectionOf).DistinctBy(s => s.Name).ToList();
 
     /// <summary>Tipos que <see cref="Get"/> vai criar para estas barras.</summary>
     public IReadOnlyList<string> ToCreate(IEnumerable<RevitBar> bars) => bars.Select(b => (Bar: b, Found: Find(b)))

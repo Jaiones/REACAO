@@ -1,4 +1,8 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Profiles;
+using Reacao.Catalogs.Materials;
 using Reacao.Core.Model;
+using Reacao.Editor.Catalog;
 using Reacao.Editor.Results;
 using Reacao.Interop.Revit;
 using Xunit;
@@ -133,5 +137,19 @@ public class RevitJointsTests
 
         // Terça em cima da viga: meia altura do W 310 x 38,7 (310 mm) mais meia da terça (200 mm), acima da linha do modelo.
         Assert.All(back.Bars, b => Assert.Equal(what.StartsWith("terça", StringComparison.Ordinal) && b.Id > 1 ? 0.255 : 0, b.Offset, 6));
+    }
+
+    /// <summary>Dois Ue costas com costas: o template não tem a família, então o contorno vai no pacote, com a área das duas peças.</summary>
+    [Fact]
+    public void Section_without_family_goes_with_its_contour()
+    {
+        var section = CompositeReferences.ToSection(new CompositeSection(RevitExchange.ProfileOf("UE 150 x 60 x 20 x 2,00")!, CompositeArrangement.DoubleI, CompositeConnection.Welded));
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 5, 0, 0), section, SteelGrades.All.First(g => g.Name == "ASTM A36").ToCoreMaterial()));
+
+        var sent = Assert.Single(RevitPackage.FromJson(RevitJoints.AddTo(RevitExchange.Export(model).Package, model).ToJson()).Sections);
+        Assert.Empty(sent.Recipes);
+        var area = sent.Contour.Sum(l => Enumerable.Range(0, l.Count / 2).Sum(i => (l[2 * i] * l[(2 * i + 3) % l.Count] - l[(2 * i + 2) % l.Count] * l[2 * i + 1]) / 2));
+        Assert.Equal(1, area / section.Area, 0.01);
     }
 }

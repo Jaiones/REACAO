@@ -73,6 +73,12 @@ public sealed record RevitSection(string Name, string Family = "", RevitShape Sh
     public IReadOnlyList<RevitTypeRecipe> Recipes { get; init; } = [];
 
     /// <summary>
+    /// Contorno da seção (m, eixos centroidais): cada laço é x, y, x, y..., externo no sentido anti-horário e furo no horário. Só na seção que nenhuma
+    /// família do template faz, para o add-in criar a família dela.
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<double>> Contour { get; init; } = [];
+
+    /// <summary>
     /// Parâmetros que fazem esta seção na família do tipo <paramref name="loaded"/>; nulo se a família não serve. O concreto usa
     /// b e h em qualquer família de concreto da mesma forma (só b na de pilar quadrado e na redonda).
     /// </summary>
