@@ -103,6 +103,28 @@ public sealed record Foundation(int Id, FoundationKind Kind, IReadOnlyList<Found
     /// <summary>Armaduras adotadas.</summary>
     public IReadOnlyList<FoundationBars>? Bars { get; init; }
 
+    /// <summary>
+    /// Pilarete sob pilar de aço: com aterro e o pilar ap × bp maior que o perfil (5 cm de folga de cada lado), o ap × bp
+    /// é o pilarete de concreto até a placa de base, com a altura do aterro, e o nó do pilar fica no topo dele. Com ap × bp
+    /// do tamanho do perfil não há pilarete e a placa fica enterrada (<c>PlateBuried</c>). Zero e falso nos demais casos.
+    /// </summary>
+    public (double Height, bool PlateBuried) Pedestal(StructuralModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        if (FillHeight is not > 0 || Columns.Count != 1)
+            return (0, false);
+        var c = Columns[0];
+        var steel = model.Members.FirstOrDefault(m => m.Material.Kind == MaterialKind.Steel
+            && ((m.Start.Id == c.Node && m.End.Z > m.Start.Z + 1e-6) || (m.End.Id == c.Node && m.Start.Z > m.End.Z + 1e-6)));
+        if (steel is null)
+            return (0, false);
+        var bounds = steel.Section.Bounds;
+        var (d1, d2) = bounds is null ? (0.0, 0.0) : (bounds.ZMax - bounds.ZMin, bounds.YMax - bounds.YMin);
+        const double margin = 2 * 0.05 - 1e-9;
+        var fits = Math.Max(c.Ap, c.Bp) >= Math.Max(d1, d2) + margin && Math.Min(c.Ap, c.Bp) >= Math.Min(d1, d2) + margin;
+        return fits ? (FillHeight.Value, false) : (0, true);
+    }
+
     /// <summary>Nós de apoio a que a fundação se refere.</summary>
     public IEnumerable<int> Nodes => Columns.Select(c => c.Node).Concat(LeverNode is { } n ? [n] : []);
 
