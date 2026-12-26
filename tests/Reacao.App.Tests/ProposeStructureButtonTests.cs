@@ -56,8 +56,15 @@ public sealed class ProposeStructureButtonTests
         Assert.All(card.Items.Where(i => proposal.Operations[i.Index] is Reacao.Editor.Assistant.AddMemberOp { Funcao: "viga" }), i => Assert.False(i.IsChecked));
         Assert.Contains(card.Facets, f => f.IsChecked is null); // o pavimento com vigas ficou em parte
         Assert.Contains(w.GetVisualDescendants().OfType<CheckBox>(), c => Equals(c.Content, beams.Label));
+        var beforeApproval = vm.Session.History.Current;
         card.ApproveCommand.Execute(null);
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        // Aprovar a proposta é um passo só: desfazer uma vez volta ao modelo de antes, refazer traz tudo.
+        var approved = vm.Session.History.Current;
+        Assert.True(vm.Session.History.Undo());
+        Assert.Same(beforeApproval, vm.Session.History.Current);
+        Assert.True(vm.Session.History.Redo());
+        Assert.Same(approved, vm.Session.History.Current);
         var message = w.FindControl<SelectableTextBlock>("StatusMessage")!;
         Assert.True(message.IsEffectivelyVisible);
         Assert.Equal(vm.Message, message.Text); // texto inteiro, em faixa própria

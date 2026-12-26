@@ -196,3 +196,26 @@ public class CommandRegistryTests
             .Select(m => m.Groups[1].Value).ToHashSet();
     }
 }
+
+// O nome do passo de desfazer ("Desfazer: …") vem da chave de cada EditCommand: chave sem texto aparecia crua, como
+// "edit.changeLoads", na dica do botão (conferência do desfazer, 26/12).
+public sealed class UndoLabelTests
+{
+    [Fact]
+    public void Every_edit_command_name_has_a_text_in_both_languages()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(dir, "Reacao.sln")))
+            dir = Path.GetDirectoryName(dir)!;
+        var keys = Directory.EnumerateFiles(Path.Combine(dir, "src"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .SelectMany(f => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(f), "new(?: EditCommand)?\\(\"(edit\\.[A-Za-z.]+)\"").Select(m => m.Groups[1].Value))
+            .ToHashSet();
+        Assert.True(keys.Count > 50);
+        foreach (var language in new[] { "pt-BR", "en-US" })
+        {
+            var l = new Reacao.App.Localization.Localizer(language);
+            Assert.Empty(keys.Where(k => l[k] == $"[{k}]").Order());
+        }
+    }
+}
