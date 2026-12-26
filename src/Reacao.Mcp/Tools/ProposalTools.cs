@@ -32,7 +32,9 @@ public sealed class ProposalTools
             return;
         foreach (var p in info.Properties)
         {
-            if (p.PropertyType == typeof(IReadOnlyList<double>))
+            if (p.PropertyType == typeof(IReadOnlyList<int>) && p.Name == "barras")
+                p.CustomConverter = new Bars();
+            else if (p.PropertyType == typeof(IReadOnlyList<double>))
                 p.CustomConverter = new SingleOrList<double>();
             else if (p.PropertyType == typeof(IReadOnlyList<int>))
                 p.CustomConverter = new SingleOrList<int>();
@@ -51,6 +53,36 @@ public sealed class ProposalTools
                 : System.Text.Json.JsonSerializer.Deserialize<List<T>>(ref reader, options);
 
         public override void Write(System.Text.Json.Utf8JsonWriter writer, IReadOnlyList<T> value, System.Text.Json.JsonSerializerOptions options) =>
+            System.Text.Json.JsonSerializer.Serialize(writer, value.ToList(), options);
+    }
+
+    /// <summary>
+    /// "barras": os números, um número só, uma palavra ("vigas", "todas") ou um filtro {funcao, secao, cota, eixoX, eixoY,
+    /// aproveitamentoMin}. Palavra e filtro viram <see cref="MemberSelection"/>, trocada pelos números na proposta.
+    /// </summary>
+    private sealed class Bars : System.Text.Json.Serialization.JsonConverter<IReadOnlyList<int>>
+    {
+        private static readonly System.Text.Json.JsonSerializerOptions Filter = new() { UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow };
+
+        public override IReadOnlyList<int>? Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options)
+        {
+            try
+            {
+                return reader.TokenType switch
+                {
+                    System.Text.Json.JsonTokenType.Number => [reader.GetInt32()],
+                    System.Text.Json.JsonTokenType.String => new MemberSelection(MemberFilter.FromWord(reader.GetString() ?? "")),
+                    System.Text.Json.JsonTokenType.StartObject => new MemberSelection(System.Text.Json.JsonSerializer.Deserialize<MemberFilter>(ref reader, Filter)!),
+                    _ => System.Text.Json.JsonSerializer.Deserialize<List<int>>(ref reader, options),
+                };
+            }
+            catch (ProposalException e)
+            {
+                throw new System.Text.Json.JsonException("Valor " + e.Message["Barras ".Length..]);
+            }
+        }
+
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, IReadOnlyList<int> value, System.Text.Json.JsonSerializerOptions options) =>
             System.Text.Json.JsonSerializer.Serialize(writer, value.ToList(), options);
     }
 
@@ -314,6 +346,8 @@ public sealed class ProposalTools
         "criterio_madeira {barras (de madeira), carregamento 1 a 5 (permanente, longa, média, curta, instantânea), umidade 1 a 4, colada (MLC)}: critérios da NBR 7190-1 na barra; o que faltar fica como está. " +
         "remover {barras [números], lajes [números]}: apaga barras e lajes com as cargas delas (os nós ficam); só quando o usuário pedir para tirar. " +
         "pisos_reducao {pisos [{cota (m), uso, reduzivel}]}: uso de cada piso na redução da sobrecarga da NBR 6120:2019 (6.12), como a tabela da tela; só os pisos informados mudam; é consulta (o cálculo segue com a carga cheia), lida por reacao_reducao_sobrecarga; o uso é do usuário: pergunte. " +
+        "Em toda operação com \"barras\", em vez dos números vale uma palavra (todas, vigas, pilares, diagonais, tercas, tirantes) ou um filtro {funcao, secao, cota (m), eixoX, eixoY (m), aproveitamentoMin (1 = 100 %)}, critérios somados; a diferença mostra quantas barras o filtro pegou: leia a contagem ao usuário antes de ele aprovar. " +
+        "Se o pedido tiver duas leituras (eixo local ou global, cm ou m, qual grupo de barras), pergunte ao usuário ou diga na justificativa qual leitura adotou. " +
         "Se nenhuma operação faz o que o usuário pediu, diga que o Reação ainda não faz isso; não monte uma aproximação com outras operações sem ele pedir.")]
     public static ProposalReply Propose(
         McpServer server,
@@ -321,10 +355,30 @@ public sealed class ProposalTools
         [Description("Operações, na ordem em que serão aplicadas")] ProposalOperation[] operacoes)
     {
         var client = server.ClientInfo?.Name ?? "assistente";
+        // barras citadas por filtro: trocadas pelos números do modelo aberto, com a contagem junto do pedido na tela
+        if (operacoes.Any(HasSelection))
+        {
+            Proposal resolved;
+            try
+            {
+                resolved = Proposal.Create(ReadTools.OpenWithFile(null).Document, client, justificativa, operacoes);
+            }
+            catch (ProposalException e)
+            {
+                throw new McpException(e.Message);
+            }
+
+            justificativa += " (" + string.Join("; ", resolved.Changes.SelectMany(c => c).Where(c => c.Alvo == Proposal.SelectionTarget).Select(c => $"{c.Antes}: {c.Depois}")) + ")";
+            operacoes = [.. resolved.Operations];
+        }
+
         var r = Send(new ChannelRequest("propor", client, justificativa, operacoes));
         return new ProposalReply(r.Id!, r.Situacao!, r.Alteracoes ?? [],
             "A proposta está pendente: o usuário aprova ou recusa na tela. Consulte com reacao_situacao_proposta.");
     }
+
+    private static bool HasSelection(ProposalOperation op) =>
+        op.GetType().GetProperties().Any(p => p.PropertyType == typeof(IReadOnlyList<int>) && p.GetValue(op) is MemberSelection);
 
     [McpServerTool(Name = "reacao_situacao_proposta", ReadOnly = true, Idempotent = true)]
     [Description("Situação de uma proposta: Pendente, Aplicada, AplicadaEmParte (com os itens aplicados), Recusada ou Desatualizada (o modelo mudou antes da aprovação).")]

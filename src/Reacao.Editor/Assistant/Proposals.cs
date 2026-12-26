@@ -1160,13 +1160,16 @@ public sealed class Proposal
 
         // Valida em sequência, como será aplicada: uma operação pode usar o nó criado pela anterior.
         var changes = new List<IReadOnlyList<ProposalChange>>();
+        var resolved = new List<ProposalOperation>();
         var d = document;
         for (var i = 0; i < operations.Count; i++)
         {
             try
             {
-                changes.Add(operations[i].Describe(d));
-                d = operations[i].ToEdit(d).Apply(d);
+                var (op, picked) = Select(operations[i], d);
+                resolved.Add(op);
+                changes.Add([.. picked, .. op.Describe(d)]);
+                d = op.ToEdit(d).Apply(d);
             }
             catch (ProposalException e)
             {
@@ -1181,7 +1184,30 @@ public sealed class Proposal
         }
 
         return new Proposal(Guid.NewGuid().ToString("N")[..12], string.IsNullOrWhiteSpace(client) ? "assistente" : client.Trim(),
-            justification?.Trim() ?? "", operations, changes) { Preview = d, Base = document, Tags = tags ?? [] };
+            justification?.Trim() ?? "", resolved, changes) { Preview = d, Base = document, Tags = tags ?? [] };
+    }
+
+    /// <summary>Alvo da linha da diferença que mostra o filtro de barras e a contagem.</summary>
+    public const string SelectionTarget = "seleção de barras";
+
+    /// <summary>
+    /// Troca cada filtro de barras da operação (<see cref="MemberSelection"/> ainda vazia) pelos números do documento, como
+    /// está neste passo da proposta, e devolve a linha da diferença com o filtro e a contagem.
+    /// </summary>
+    private static (ProposalOperation Op, List<ProposalChange> Lines) Select(ProposalOperation op, ModelDocument d)
+    {
+        var lines = new List<ProposalChange>();
+        foreach (var p in op.GetType().GetProperties().Where(p => p.PropertyType == typeof(IReadOnlyList<int>) && p.CanWrite))
+        {
+            if (p.GetValue(op) is not MemberSelection { Resolved: false } pending)
+                continue;
+            var ids = pending.Filter.Resolve(d);
+            op = (ProposalOperation)op.GetType().GetMethod("<Clone>$")!.Invoke(op, null)!;
+            p.SetValue(op, new MemberSelection(pending.Filter, ids));
+            lines.Add(new(SelectionTarget, pending.Filter.Describe(), $"{ids.Count} barra(s): {SteelCriterionOp.Ranges(ids)}"));
+        }
+
+        return (op, lines);
     }
 
     /// <summary>
@@ -1206,7 +1232,7 @@ public sealed class Proposal
         {
             foreach (var i in items)
             {
-                if (!Operations[i].Describe(d).SequenceEqual(Changes[i]))
+                if (!Operations[i].Describe(d).SequenceEqual(Changes[i].Where(c => c.Alvo != SelectionTarget)))
                     throw new ProposalException("o modelo mudou depois da proposta");
                 d = Operations[i].ToEdit(d).Apply(d);
             }

@@ -29,7 +29,9 @@ public sealed record FoundationOp(string Elemento, PilarFundacao[] Pilares, doub
 
     private static string Text(Foundation f) =>
         $"{Name(f.Kind)} {F(f.A)} × {F(f.B)} × {F(f.H)} m no(s) nó(s) {string.Join(", ", f.Columns.Select(c => c.Node))}" +
-        (f.Piles is { Count: > 0 } p ? $", {p.Count} estacas" : "");
+        (f.Piles is { Count: > 0 } p ? $", {p.Count} estacas" : "") +
+        (f.Rotation != 0 ? $", lado a girado {F(Math.Round(f.Rotation * 180 / Math.PI, 3))}° a partir de +X" : "") +
+        (f.OffsetX != 0 || f.OffsetY != 0 ? $", centro deslocado ({F(f.OffsetX)}; {F(f.OffsetY)}) m do pilar" : "");
 
     private static string Name(FoundationKind k) => k switch
     {
