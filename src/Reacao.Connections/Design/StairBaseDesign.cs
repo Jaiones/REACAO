@@ -91,6 +91,8 @@ public static class StairBaseDesign
         var pulled = Nbr8800Connections.BoltTension(l.Anchor, rod, anchorRod: true, force: tension * sin / 4);
         var sheared = Nbr8800Connections.BoltShear(l.Anchor, rod, force: horizontal / 4);
         root.Add(pulled.Trail.Titled("Chumbador à tração"));
+        if (tension * sin / 4 > 1e-6)
+            root.Add(ConnectionChecks.ConePending(tension * sin / 4));
         root.Add(sheared.Trail.Titled("Chumbador ao corte"));
         // Tração e corte no mesmo chumbador (6.3.3.4), como na base de tubo e na de cantoneira; faltava aqui (26/12).
         if (tension * sin > 0 && horizontal > 0)
