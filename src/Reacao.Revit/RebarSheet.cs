@@ -565,10 +565,10 @@ internal static class RebarSheet
             .Select(e => (s.At.OfVector(((Line)e.AsCurve()).Direction).Normalize(), s.At.OfPoint(e.Evaluate(0)), e.Reference))).ToList();
     }
 
-    /// <summary>Pontos das arestas da peça no modelo.</summary>
+    /// <summary>Pontos das arestas da peça no modelo. O Revit esconde as do piso unido às vigas, todas elas na laje cercada de vigas.</summary>
     internal static List<XYZ> Corners(Element host)
     {
-        using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
+        using var options = new Options { DetailLevel = ViewDetailLevel.Fine, IncludeNonVisibleObjects = host is Floor };
         return Solids(host, options).SelectMany(s => s.Solid.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(s.At.OfPoint)).ToList();
     }
 

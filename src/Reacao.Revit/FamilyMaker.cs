@@ -50,16 +50,30 @@ internal static class FamilyMaker
         }
     }
 
+    /// <summary>O arquivo de família nas pastas de biblioteca deste Revit; nulo se a biblioteca não foi instalada.</summary>
+    internal static string? InLibrary(Document doc, params string[] files)
+    {
+        var options = new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = true, MaxRecursionDepth = 3 };
+        return doc.Application.GetLibraryPaths().Values.Where(Directory.Exists)
+            .SelectMany(folder => files.SelectMany(file => Directory.EnumerateFiles(folder, file, options))).FirstOrDefault();
+    }
+
     /// <summary>Carrega no projeto a família aberta; o nome dela é o do arquivo.</summary>
     internal static void Into(Document doc, Document family, string name)
     {
         var folder = Directory.CreateTempSubdirectory("reacao");
         var file = Path.Combine(folder.FullName, $"{name}.rfa");
         family.SaveAs(file);
+        Load(doc, file);
+    }
+
+    /// <summary>Carrega no projeto a família do arquivo; o projeto não pode ter transação aberta.</summary>
+    internal static void Load(Document doc, string file)
+    {
         using var transaction = new Transaction(doc, "Família do Reação");
         transaction.Start();
         if (!doc.LoadFamily(file))
-            throw new InvalidOperationException($"O Revit não carregou a família {name}.");
+            throw new InvalidOperationException($"O Revit não carregou a família {Path.GetFileNameWithoutExtension(file)}.");
         transaction.Commit();
     }
 

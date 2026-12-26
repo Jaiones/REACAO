@@ -91,7 +91,7 @@ internal sealed partial class ModelWriter
         }
 
         var types = Loaded();
-        if (types.Count == 0 && PyramidFile() is { } file && doc.LoadFamily(file))
+        if (types.Count == 0 && FamilyMaker.InLibrary(doc, PyramidFamily + ".rfa") is { } file && doc.LoadFamily(file))
             types = Loaded();
         static double Side(IReadOnlyList<RevitPoint> loop, int from) => ModelReader.ToMeters(Feet(loop[from + 1]).DistanceTo(Feet(loop[from])));
         (string Parameter, double Value)[] wanted =
@@ -118,15 +118,5 @@ internal sealed partial class ModelWriter
         if (ready is { IsActive: false })
             ready.Activate();
         return ready;
-    }
-
-    /// <summary>A família nas pastas de biblioteca deste Revit, primeiro no lugar de sempre.</summary>
-    private string? PyramidFile()
-    {
-        var file = PyramidFamily + ".rfa";
-        var options = new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = true, MaxRecursionDepth = 3 };
-        return doc.Application.GetLibraryPaths().Values.Where(Directory.Exists)
-            .Select(folder => Path.Combine(folder, "Fundações estruturais", file) is var direct && File.Exists(direct) ? direct : Directory.EnumerateFiles(folder, file, options).FirstOrDefault())
-            .FirstOrDefault(found => found is not null);
     }
 }
