@@ -334,6 +334,10 @@ public static class WindCaseGenerator
             try
             {
                 roofCe = oneSlope ? code.Coefficients.OneSlopeRoof(eave, b, a, Math.Round(theta, 6)) : code.Coefficients.TwoSlopeRoof(eave, b, a, Math.Round(theta, 6));
+                // Túnel virtual (malha grossa, 26/12): a água de sotavento de galpão comprido passa da tabela com vento
+                // perpendicular à cumeeira (15 × 70 m: −0,6 contra −0,4). Só aviso até a malha média confirmar.
+                if (!oneSlope && Math.Max(a, b) > 2 * Math.Min(a, b))
+                    warnings.AddPt($"Galpão comprido (a/b = {Math.Max(a, b) / Math.Min(a, b):0.##}): com vento perpendicular à cumeeira, o túnel virtual deu na água de sotavento mais sucção que a Tabela 7 (até −0,6 contra −0,4 em 15 × 70 m, malha grossa). Confira pelo túnel virtual as terças e as vigas do lado de sotavento.");
             }
             catch (ArgumentOutOfRangeException ex)
             {
