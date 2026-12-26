@@ -30,28 +30,38 @@ public sealed class SingleInstance : IDisposable
     public event Action<string>? Received;
 
     /// <summary>Na primeira instância: atende os pedidos das próximas até o descarte.</summary>
-    public void Listen() => _ = Task.Run(async () =>
+    public void Listen()
     {
-        while (!_stop.IsCancellationRequested)
+        // O primeiro pipe nasce aqui, antes de voltar: com o pool de threads ocupado (CI com os testes em paralelo, ou a
+        // janela abrindo) o Task.Run podia demorar mais que o prazo de quem chama logo depois, que então abria outra janela.
+        var first = Create();
+        _ = Task.Run(async () =>
         {
-            try
+            var next = first;
+            while (!_stop.IsCancellationRequested)
             {
-                await using var server = new NamedPipeServerStream(_pipe, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
-                await server.WaitForConnectionAsync(_stop.Token);
-                using var reader = new StreamReader(server, Encoding.UTF8);
-                var path = await reader.ReadToEndAsync(_stop.Token);
-                Received?.Invoke(path.Trim());
+                try
+                {
+                    await using var server = next ?? Create();
+                    next = null;
+                    await server.WaitForConnectionAsync(_stop.Token);
+                    using var reader = new StreamReader(server, Encoding.UTF8);
+                    var path = await reader.ReadToEndAsync(_stop.Token);
+                    Received?.Invoke(path.Trim());
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (IOException)
+                {
+                    // pedido cortado no meio: espera o próximo
+                }
             }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-            catch (IOException)
-            {
-                // pedido cortado no meio: espera o próximo
-            }
-        }
-    });
+        });
+    }
+
+    private NamedPipeServerStream Create() => new(_pipe, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
 
     /// <summary>Nas próximas: entrega o caminho à primeira. Falso se ela não respondeu (aí esta abre a própria janela).</summary>
     public bool Send(string? path, int timeoutMs = 3000)
