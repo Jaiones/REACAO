@@ -143,7 +143,8 @@ public class RevitJointsTests
         Assert.Empty(RevitJoints.Read(package, model).New);
 
         // Terça em cima da viga: meia altura do W 310 x 38,7 (310 mm) mais meia da terça (200 mm), acima da linha do modelo.
-        Assert.All(back.Bars, b => Assert.Equal(what.StartsWith("terça", StringComparison.Ordinal) && b.Id > 1 ? 0.255 : 0, b.Offset, 6));
+        // O centroide da L 76,20 fica 17,2 mm fora do meio da caixa.
+        Assert.All(back.Bars, b => Assert.Equal(what.StartsWith("terça", StringComparison.Ordinal) && b.Id > 1 ? 0.255 : b.Section == L ? 0.017211 : 0, b.Offset, 6));
     }
 
     /// <summary>Dois Ue costas com costas: o template não tem a família, então o contorno vai no pacote, com a área das duas peças.</summary>
@@ -170,7 +171,56 @@ public class RevitJointsTests
         // Sem o recuo no Revit a barra é atualizada (meia alma cabe na tolerância); com ele, e com o sentido trocado, é a mesma.
         RevitPackage With(RevitBar bar) => package with { Bars = package.Bars.Select(b => b.Id == 2 ? bar : b).ToList() };
         Assert.Equal(cut < RevitPlan.Tolerance ? 2 : 1, RevitPlan.Compare(With(chord with { CutAtEnd = 0 }), package, _ => true).Unchanged);
-        Assert.Equal(2, RevitPlan.Compare(With(chord with { Start = chord.End, End = chord.Start, CutAtStart = chord.CutAtEnd, CutAtEnd = 0 }), package, _ => true).Unchanged);
+        Assert.Equal(2, RevitPlan.Compare(With(chord with { Start = chord.End, End = chord.Start, CutAtStart = chord.CutAtEnd, CutAtEnd = 0, Side = -chord.Side }), package, _ => true).Unchanged);
+    }
+
+    /// <summary>A diagonal a 45° no pilar: a face fica a meia largura do pilar, e a seção passa dela para o corte tirar o canto.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Diagonal_welded_to_the_column_is_cut_at_its_face(bool end)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.All.First(g => g.Name == "ASTM A36").ToCoreMaterial();
+        Section Of(string name) => RevitExchange.ProfileOf(name)!.ToCoreSection();
+        var top = model.AddNode(2, 0, 0, 5);
+        var low = model.AddNode(3, 4, 0, 1);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), top, Of("W 310 x 38,7"), steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddMember(end ? new Member(2, low, top, Of("U 150 x 50 x 4,75"), steel) : new Member(2, top, low, Of("U 150 x 50 x 4,75"), steel));
+        model.Connections = [Reacao.Connections.Model.BracingTemplates.ChannelEnd(model, 1, 2, 1, 2, 0.005)];
+
+        var bar = RevitPackage.FromJson(RevitJoints.AddTo(RevitExchange.Export(model).Package, model).ToJson()).Bars.Single(b => b.Id == 2);
+        var (cut, face) = end ? (bar.CutAtEnd, bar.FaceAtEnd) : (bar.CutAtStart, bar.FaceAtStart);
+        Assert.Equal(0.155 * Math.Sqrt(2), face, 6);
+        // A 45°, o canto fica atrás do eixo tanto quanto a meia altura da seção no plano vertical (75 mm com a alma nele).
+        Assert.Equal(0.075, face - cut, 6);
+        Assert.Equal((0.0, 0.0), end ? (bar.CutAtStart, bar.FaceAtStart) : (bar.CutAtEnd, bar.FaceAtEnd));
+    }
+
+    /// <summary>As duas mãos-francesas do banzo U: cada cartela leva o lugar dos parafusos, do nó para fora, com a barra lançada num sentido ou no outro.</summary>
+    [Fact]
+    public void Gussets_of_the_fly_braces_say_where_their_bolts_are()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.All.First(g => g.Name == "ASTM A36").ToCoreMaterial();
+        Section Of(string name) => RevitExchange.ProfileOf(name)!.ToCoreSection();
+        var node = model.AddNode(1, 0, 0, 5);
+        model.AddMember(new Member(1, node, model.AddNode(2, 4, 0, 5), Of("U 150 x 50 x 4,75"), steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(2, node, model.AddNode(3, 0, 0.5, 5.5), Of("L 50,80 x 3,17"), steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddMember(new Member(3, model.AddNode(4, 0, -0.5, 5.5), node, Of("L 50,80 x 3,17"), steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var layout = new Reacao.Connections.Design.BraceLayout(2, 0.016, 0.050, 0.035, 0.008, 0, 0, 0.006);
+        model.Connections = [Reacao.Connections.Model.BracingTemplates.Brace(model, 1, 1, 2, 1, layout), Reacao.Connections.Model.BracingTemplates.Brace(model, 2, 1, 3, 1, layout)];
+
+        var made = RevitPackage.FromJson(RevitJoints.AddTo(RevitExchange.Export(model).Package, model).ToJson()).Connections;
+        Assert.Equal(["Gusset plate at one diagonal", "Gusset plate at one diagonal"], made.Select(c => c.Type));
+        var bars = RevitExchange.Export(model).Package.Bars;
+        // O banzo tem a alma 12,1 mm atrás da linha (CentroidX do U) e o meio da caixa 12,9 mm à frente; a cantoneira, 12,0 mm nas duas direções.
+        Assert.Equal((0.0, 0.0129), (bars[0].Offset, Math.Round(bars[0].Side, 4)));
+        Assert.All(bars.Skip(1), b => Assert.Equal((0.012, 0.012), (Math.Round(b.Offset, 3), Math.Round(b.Side, 3))));
+        Assert.All(made, c => Assert.Equal((c.Values["bolt.1.x"], 0.0246), (c.Values["bolt.at"], Math.Round(c.Values["plate.side"], 6))));
+        var h = Math.Sqrt(0.5);
+        Assert.Equal([(0.0, h, h), (0.0, -h, h)], made.Select(c => (c.Values["brace.x"], c.Values["brace.y"], c.Values["brace.z"])), (x, y) =>
+            Math.Abs(x.Item1 - y.Item1) + Math.Abs(x.Item2 - y.Item2) + Math.Abs(x.Item3 - y.Item3) < 1e-9);
     }
 
     [Fact]

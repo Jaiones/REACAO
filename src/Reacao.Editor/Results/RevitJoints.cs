@@ -14,6 +14,7 @@ public static class RevitJoints
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentNullException.ThrowIfNull(model);
+        package = Seat(Ends(package, model), model);
         var (connections, left) = (new List<RevitConnection>(), new List<(int Id, string Reason)>());
         foreach (var spec in model.Connections.Select(c => RevitConnections.Map(model, c)))
         {
@@ -32,7 +33,8 @@ public static class RevitJoints
             }
 
             var node = model.GetNode(spec.Node);
-            connections.Add(new RevitConnection(spec.Connection, spec.RevitType, bars, new RevitPoint(node.X, node.Y, node.Z), spec.Values, spec.Texts)
+            connections.Add(new RevitConnection(spec.Connection, spec.RevitType, bars, new RevitPoint(node.X, node.Y, node.Z),
+                spec.RevitType == "Gusset plate at one diagonal" ? Gusset(package, model, bars, node, spec.Values) : spec.Values, spec.Texts)
             {
                 TypeId = RevitConnections.Guids[spec.RevitType],
             });
@@ -41,7 +43,35 @@ public static class RevitJoints
         // Um aviso por motivo: o galpão de exemplo tem dezenas de correntes iguais.
         var warnings = left.GroupBy(l => l.Reason, l => l.Id).Select(g => g.Count() == 1 ? $"Ligação {g.First()} não vai para o Revit: {g.Key}."
             : $"Ligações que não vão para o Revit ({g.Count()}): {g.Key}. São as de número {string.Join(", ", g)}.");
-        return Seat(Ends(package, model), model) with { Sections = Contours(package, model), Connections = connections, Warnings = [.. package.Warnings, .. warnings] };
+        return package with { Sections = Contours(package, model), Connections = connections, Warnings = [.. package.Warnings, .. warnings] };
+    }
+
+    /// <summary>
+    /// Com o que o Revit monta a cartela na medida do cálculo: quanto ela passa da aba de cada lado, e a folga até o apoio, que ele mede na
+    /// perpendicular ao apoio e o Reação, ao longo da diagonal. Vão também a direção da diagonal e o centro dos parafusos nela: no banzo U o Revit
+    /// encosta a chapa na alma, dentro do U, e as cartelas dos dois lados se cruzam. Na terça que subiu para cima do banzo a distância do nó não vale.
+    /// </summary>
+    private static IReadOnlyDictionary<string, double> Gusset(RevitPackage package, StructuralModel model, List<int> bars, Node node, IReadOnlyDictionary<string, double> values)
+    {
+        var (support, brace) = (package.Bars.Single(b => b.Id == bars[0]), package.Bars.Single(b => b.Id == bars[1]));
+        // Só a cantoneira de abas iguais foi conferida no Revit: nela, a aba na cartela é uma das duas, tanto faz qual.
+        if (!values.TryGetValue("plate.height", out var height) || model.GetMember(brace.Id).Section is not { Profile: null or { Arrangement: null }, Bounds: { } b }
+            || BracingDesign.Section(model.GetMember(brace.Id)) is not { Shape: BraceShape.Angle } || Math.Abs(b.YMax - b.YMin - (b.ZMax - b.ZMin)) > 1e-4)
+            return values;
+        var along = new RevitPoint((brace.End.X - brace.Start.X) / brace.Length, (brace.End.Y - brace.Start.Y) / brace.Length, (brace.End.Z - brace.Start.Z) / brace.Length);
+        var made = new Dictionary<string, double>(values)
+        {
+            ["plate.side"] = (height - (b.YMax - b.YMin)) / 2,
+            ["plate.gap"] = BracingTemplates.Gap * Math.Abs(Dot(along, support.Up)),
+        };
+        if (!support.Purlin && values.TryGetValue("bolt.1.x", out var at))
+        {
+            var point = new RevitPoint(node.X, node.Y, node.Z);
+            var away = brace.End.DistanceTo(point) < brace.Start.DistanceTo(point) ? -1 : 1;
+            (made["bolt.at"], made["brace.x"], made["brace.y"], made["brace.z"]) = (at, away * along.X, away * along.Y, away * along.Z);
+        }
+
+        return made;
     }
 
     /// <summary>Seção dupla que o template não tem (dois Ue costas com costas) leva o contorno, e o add-in cria a família dela.</summary>
@@ -78,7 +108,9 @@ public static class RevitJoints
                 if (bars.GetValueOrDefault(RevitExchange.ElementOf(package, model, id)) is not { } bar)
                     continue;
                 var own = HalfAlong(model.GetMember(id), bar.Up);
-                Raise(id, HalfAlong(support, bar.Up) + bar.Justification switch { RevitJustification.Bottom => 0, RevitJustification.Top => 2 * own, _ => own });
+                // A terça girada de meia volta tem a altura para baixo.
+                var (up, bottom) = bar.Up.Z < 0 ? (new RevitPoint(-bar.Up.X, -bar.Up.Y, -bar.Up.Z), RevitJustification.Top) : (bar.Up, RevitJustification.Bottom);
+                Raise(id, Reach(support, up) + (bar.Justification is RevitJustification.Top or RevitJustification.Bottom ? bar.Justification == bottom ? 0 : 2 * own : own));
             }
         }
 
@@ -88,11 +120,11 @@ public static class RevitJoints
             var purlin = ids.Select(id => RevitExchange.ElementOf(package, model, id)).FirstOrDefault(raised.ContainsKey);
             if (purlin == 0)
                 continue;
-            foreach (var id in ids.Where(id => bars.GetValueOrDefault(RevitExchange.ElementOf(package, model, id)) is { Purlin: false } rod && Dot(rod.Up, bars[purlin].Up) > 0.9))
+            foreach (var id in ids.Where(id => bars.GetValueOrDefault(RevitExchange.ElementOf(package, model, id)) is { Purlin: false } rod && Math.Abs(Dot(rod.Up, bars[purlin].Up)) > 0.9))
                 Raise(id, raised[purlin]);
         }
 
-        return raised.Count == 0 ? package : package with { Bars = package.Bars.Select(b => raised.TryGetValue(b.Id, out var by) ? b with { Offset = by } : b).ToList() };
+        return raised.Count == 0 ? package : package with { Bars = package.Bars.Select(b => raised.TryGetValue(b.Id, out var by) ? b with { Offset = b.Up.Z < 0 ? -by : by } : b).ToList() };
     }
 
     /// <summary>O banzo e a viga soldados na ponta param na face do pilar. O Revit não os corta lá (o banzo não tem ligação padrão, e a "Moment connection" só solda): o corte vai na barra.</summary>
@@ -115,7 +147,18 @@ public static class RevitJoints
             if (flat < 0.1)
                 continue;
             var half = c.Face == SupportFace.ColumnWeb ? (ConnectionChecks.Dimension(column, "tw") ?? 0) / 2 : HalfAlong(column, new RevitPoint(dx / flat, dy / flat, 0));
-            bars[id] = start ? bar with { CutAtStart = half / flat } : bar with { CutAtEnd = half / flat };
+            var face = half / flat;
+            var rise = Math.Abs(bar.End.Z - bar.Start.Z) / bar.Length;
+            if (rise < 0.02)
+            {
+                bars[id] = start ? bar with { CutAtStart = face } : bar with { CutAtEnd = face };
+                continue;
+            }
+
+            // Em esquadro, um canto da diagonal entra no pilar e o outro não chega nele: a seção vai até o canto curto passar da face, e o corte é nela.
+            var up = Math.Sign(bar.End.Z - bar.Start.Z);
+            var beyond = Farthest(model.GetMember(c.SupportedMember), new RevitPoint(-up * rise * dx / flat, -up * rise * dy / flat, flat)) * rise / flat;
+            bars[id] = start ? bar with { CutAtStart = face - beyond, FaceAtStart = face } : bar with { CutAtEnd = face - beyond, FaceAtEnd = face };
         }
 
         return package with { Bars = package.Bars.Select(b => bars[b.Id]).ToList() };
@@ -127,6 +170,22 @@ public static class RevitJoints
         var axes = member.LocalAxes();
         double Along(int axis) => Math.Abs(axes[axis, 0] * direction.X + axes[axis, 1] * direction.Y + axes[axis, 2] * direction.Z);
         return member.Section.Bounds is { } b ? (Along(1) * (b.YMax - b.YMin) + Along(2) * (b.ZMax - b.ZMin)) / 2 : 0;
+    }
+
+    /// <summary>Do eixo à face da seção no sentido dado (m): no U deitado com as abas para cima, à ponta delas.</summary>
+    private static double Reach(Member member, RevitPoint direction)
+    {
+        var axes = member.LocalAxes();
+        double Along(int axis) => axes[axis, 0] * direction.X + axes[axis, 1] * direction.Y + axes[axis, 2] * direction.Z;
+        return member.Section.Bounds is { } b ? Math.Max(Along(1) * b.YMin, Along(1) * b.YMax) + Math.Max(Along(2) * b.ZMin, Along(2) * b.ZMax) : 0;
+    }
+
+    /// <summary>Do eixo ao canto mais longe da seção na direção dada (m), para qualquer dos dois lados.</summary>
+    private static double Farthest(Member member, RevitPoint direction)
+    {
+        var axes = member.LocalAxes();
+        double Along(int axis) => Math.Abs(axes[axis, 0] * direction.X + axes[axis, 1] * direction.Y + axes[axis, 2] * direction.Z);
+        return member.Section.Bounds is { } b ? Along(1) * Math.Max(-b.YMin, b.YMax) + Along(2) * Math.Max(-b.ZMin, b.ZMax) : 0;
     }
 
     private static double Dot(RevitPoint a, RevitPoint b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;

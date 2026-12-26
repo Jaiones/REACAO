@@ -46,9 +46,15 @@ o caixão ("▢") e a cantoneira dupla ("└ ┘") entram como seção dupla.
 O Reação avisa quais criou e os tipos desenhados com cotas ou área a mais de 3 % das do perfil.
 
 - Perfil W e barra redonda: copia o tipo carregado de tamanho mais próximo e muda as medidas e as propriedades de seção.
+- O U, o Ue e a cantoneira do template abrem para o lado contrário ao do Reação, e o Revit centra a caixa da seção, não o centroide: o add-in gira e desloca essas
+  barras. No projeto entregue antes de 26/12/2026 elas aparecem como atualização na próxima entrega, e as ligações delas precisam ser refeitas.
 - Seção dupla que nenhuma família faz, como dois Ue costas com costas: o add-in cria a família pelo contorno, no modelo de família de vigas do Revit.
 
 Tubos precisam do tipo carregado.
+
+A cartela da cantoneira sai com a largura e o comprimento do cálculo; se o Revit montar outra medida, o resumo da entrega diz qual. A diagonal soldada
+no pilar é cortada na face dele, só quando é criada: se ela mudar de lugar depois, confira a ponta. O volume da laje nervurada na tabela da forma desconta
+os vazios; o da treliçada, da alveolar e da steel deck sai zero, com aviso.
 
 Vergalhão sem tipo na bitola e no aço do cálculo ganha um, copiado do mais próximo do mesmo aço, com o pino da Tabela 9.1 da NBR 6118 e um aviso. A
 classe do aço nunca muda sozinha: a lista de aço lê o nome do tipo.
@@ -106,10 +112,11 @@ Falta conferir vergalhão acrescentado depois da folha. As chamadas usam a famí
 add-in carrega do arquivo `Reação Vergalhão.rfa` ao lado da `Reacao.Revit.dll`; sem ela, saem com a etiqueta padrão do projeto.
 A família não vai no repositório, porque foi feita a partir da biblioteca do Revit.
 
-A folha da viga segue a mesma regra, no arranjo escolhido pelo João: elevação do vão em 1:50 com as barras de cima destacadas
+A folha da viga segue a mesma regra, no arranjo escolhido pelo João: elevação da viga em 1:50 com as barras de cima destacadas
 acima e as de baixo abaixo, faixas de estribo cotadas, seção em 1:25 com o estribo embaixo. As barras iguais e
 igualmente espaçadas vão ao Revit como um conjunto, e a etiqueta mostra a quantidade dele e a camada
-("2 N3 ø25.0 C=744 (1c)"; a camada vai nos Comentários do vergalhão). Um desenho por vão, só para viga reta e
+("2 N3 ø25.0 C=744 (1c)"; a camada vai nos Comentários do vergalhão). Os trechos com a mesma marca (V101) na mesma reta saem num desenho só, com um
+corte para cada seção e bitola de estribo, e as barras são numeradas na viga inteira. Só para viga reta e
 horizontal; os pilares de apoio não aparecem, porque a vista mostra só a montagem. O exemplo `docs/exemplos/viga-revit.rvtreacao`
 é uma viga de 20 × 50 cm com dois vãos de 6 m, com carga só de demonstração. Conferido no Revit 2026 em cópias de teste: as barras ficam a menos de 1 mm do pacote, e
 mudando a quantidade ou o espaçamento a folha acompanha, também ao desfazer.
