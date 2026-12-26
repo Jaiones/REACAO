@@ -530,8 +530,11 @@ public static partial class SteelSheet
         Frame(doc, view, steel, [column], corners, 14, warnings);
         // A mesma base serve a vários pilares: o eixo de um deles não é dela.
         view.SetCategoryHidden(new ElementId(BuiltInCategory.OST_Grids), true);
-        if (plan)
-            PlateSizes(doc, view, column, corners, warnings);
+        if (!plan)
+            return view;
+        // De cima, a solda do pilar na placa é só uma cruz solta.
+        view.SetCategoryHidden(new ElementId(BuiltInCategory.OST_StructConnectionWelds), true);
+        PlateSizes(doc, view, column, corners, warnings);
         return view;
     }
 

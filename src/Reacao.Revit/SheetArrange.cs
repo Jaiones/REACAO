@@ -181,23 +181,29 @@ internal static class SheetArrange
                 tag.TagHeadPosition += (view.RightDirection * Paper(x) + view.UpDirection * Paper(y)) * view.Scale;
         }
 
-        // A inclinada que cai sobre outra etiqueta ou cota passa para o outro lado da barra dela.
-        var slanted = In<IndependentTag>().Where(t => !t.HasLeader && !RebarBendingDetail.IsBendingDetail(t) && Slanted(t)).ToList();
-        if (slanted.Count == 0)
-            return;
+        // A inclinada que cai sobre outra etiqueta ou cota, e a reta que cai sobre uma barra inclinada, passam para o outro lado da barra delas.
         doc.Regenerate();
-        var taken = texts.Concat(tags.Select(t => Box(t, view)).OfType<RevitSheetArea>()).ToList();
-        foreach (var tag in slanted)
+        var boxes = texts.Concat(tags.Select(t => Box(t, view)).OfType<RevitSheetArea>()).ToList();
+        var beside = In<IndependentTag>().Where(t => !t.HasLeader && !RebarBendingDetail.IsBendingDetail(t)).Select(t => (Tag: t, Bar: t.GetTaggedLocalElements().OfType<FamilyInstance>().FirstOrDefault()))
+            .Where(t => t.Bar is not null && ModelReader.EndsOf(t.Bar) is var (a, z) && InPlane(view, a).DistanceTo(InPlane(view, z)) > 0.1 * a.DistanceTo(z)).Select(t =>
+            {
+                var (from, to) = ModelReader.EndsOf(t.Bar!)!.Value;
+                var (start, end, head) = (InPlane(view, from), InPlane(view, to), InPlane(view, t.Tag.TagHeadPosition));
+                var along = (end - start).Normalize();
+                return (t.Tag, Start: start, End: end, Along: along, Off: head - start - along * (head - start).DotProduct(along), Slanted: Slanted(t.Tag));
+            }).ToList();
+        foreach (var t in beside)
         {
-            var (from, to) = ModelReader.EndsOf(tag.GetTaggedLocalElements().OfType<FamilyInstance>().First())!.Value;
-            var (start, head) = (InPlane(view, from), InPlane(view, tag.TagHeadPosition));
-            var along = (InPlane(view, to) - start).Normalize();
-            var off = head - start - along * (head - start).DotProduct(along);
-            var half = along * (Paper(tag.TagText.Length * 0.9) * view.Scale);
-            bool Clear(XYZ at) => !new[] { -1, -0.5, 0, 0.5, 1 }.Select(k => at + half * k).Any(p => (Along(p, view.RightDirection, view), Along(p, view.UpDirection, view)) is var (x, y)
-                && taken.Exists(t => x > t.X - 1.3 && x < t.X + t.Width + 1.3 && y > t.Y - 1.3 && y < t.Y + t.Height + 1.3));
-            if (!Clear(head) && Clear(head - off * 2))
-                tag.TagHeadPosition -= off * 2;
+            var half = t.Along * (Paper(t.Tag.TagText.Length * 0.9) * view.Scale);
+            // O meio do texto fica a uns 2 mm da borda da barra dele.
+            bool OnBar(XYZ p) => beside.Exists(b => b.Slanted && b.Tag.Id != t.Tag.Id && (p - b.Start).DotProduct(b.Along) is var s && s > 0 && s < b.Start.DistanceTo(b.End)
+                && (p - b.Start - b.Along * s).GetLength() < b.Off.GetLength() - Paper(0.4) * view.Scale);
+            bool OnText(XYZ p) => (Along(p, view.RightDirection, view), Along(p, view.UpDirection, view)) is var (x, y)
+                && boxes.Exists(o => x > o.X - 1.3 && x < o.X + o.Width + 1.3 && y > o.Y - 1.3 && y < o.Y + o.Height + 1.3);
+            bool Clear(XYZ at) => !new[] { -1, -0.5, 0, 0.5, 1 }.Select(k => at + half * k).Any(p => OnBar(p) || (t.Slanted && OnText(p)));
+            var head = InPlane(view, t.Tag.TagHeadPosition);
+            if (!Clear(head) && Clear(head - t.Off * 2))
+                t.Tag.TagHeadPosition -= t.Off * 2;
         }
     }
 
