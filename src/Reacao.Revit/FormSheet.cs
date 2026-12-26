@@ -593,6 +593,14 @@ public static class FormSheet
                 // O número que não cabe entre as linhas sobe para não cobrir o vizinho.
                 foreach (var segment in segments.Where(s => Millimeters(s.Value ?? 0) / view.Scale < 1.4 * s.ValueString.Length && s.IsTextPositionAdjustable()))
                     segment.TextPosition += side * (Paper(2.4) * view.Scale);
+                // O total comprido tem o eixo do meio da estrutura passando pelo número.
+                if (steel && segments.Count == 0 && Millimeters(dimension.Value ?? 0) / view.Scale > 60 && dimension.IsTextPositionAdjustable())
+                {
+                    dimension.TextPosition += along * (Paper(10) * view.Scale);
+                    if (dimension.HasLeader)
+                        dimension.HasLeader = false;
+                }
+
                 if (segments.Count > 0 && dimension.HasLeader)
                     dimension.HasLeader = false;
                 attempt.Commit();

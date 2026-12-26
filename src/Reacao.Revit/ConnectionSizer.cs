@@ -82,27 +82,42 @@ internal static class ConnectionSizer
         }
     }
 
-    /// <summary>Aço das chapas: o material do projeto com esse nome. A ligação não tem esse parâmetro; cada chapa dela tem.</summary>
+    /// <summary>
+    /// Em cada peça das ligações: a marca com o nome da ligação, para as listas do Revit dizerem onde ela vai, e nas chapas o aço, que é o material do
+    /// projeto com esse nome. A ligação inteira não tem esses parâmetros.
+    /// </summary>
     private static void Steel(Document doc, IReadOnlyList<RevitConnection> connections, List<string> report)
     {
-        var steels = connections.Where(c => c.Texts.ContainsKey("plate.steel")).ToDictionary(c => c.Number, c => c.Texts["plate.steel"]);
+        var known = connections.ToDictionary(c => c.Number);
         using var materials = new FilteredElementCollector(doc);
         var named = materials.OfClass(typeof(Material)).Cast<Material>().ToList();
-        var found = steels.Values.Distinct().ToDictionary(s => s, s => named.Find(m => RevitNames.MaterialKey(m.Name).Contains(RevitNames.MaterialKey(s)))?.Id);
+        var found = connections.Select(c => c.Texts.GetValueOrDefault("plate.steel")).OfType<string>().Distinct()
+            .ToDictionary(s => s, s => named.Find(m => RevitNames.MaterialKey(m.Name).Contains(RevitNames.MaterialKey(s)))?.Id);
         if (found.Where(f => f.Value is null).Select(f => f.Key).ToList() is { Count: > 0 } missing)
             report.Add($"O projeto não tem o material {string.Join(", ", missing)}: as chapas ficaram com o do Revit.");
         using var collector = new FilteredElementCollector(doc);
-        var material = new ElementId(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM);
-        using var transaction = new Transaction(doc, "Aço das chapas");
+        var (material, mark) = (new ElementId(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM), new ElementId(BuiltInParameter.ALL_MODEL_MARK));
+        using var transaction = new Transaction(doc, "Aço e marca das peças das ligações");
         transaction.Start();
         foreach (var handler in collector.OfClass(typeof(StructuralConnectionHandler)).Cast<StructuralConnectionHandler>().ToList())
         {
-            if (BarNumbers.Of(handler) is not { } n || !steels.TryGetValue(n, out var steel) || found[steel] is not { } id)
+            if (BarNumbers.Of(handler) is not { } n || !known.TryGetValue(n, out var c))
                 continue;
-            foreach (var plate in handler.GetSubelements().Where(s => s.Category?.Id == new ElementId(BuiltInCategory.OST_StructConnectionPlates) && s.HasParameter(material) && s.IsParameterModifiable(material)))
+            foreach (var part in handler.GetSubelements())
             {
+                if (part.HasParameter(mark) && part.IsParameterModifiable(mark) && part.GetParameterValue(mark) is not StringParameterValue { Value.Length: > 0 })
+                {
+                    // O diâmetro do chumbador sai vazio na lista do Revit.
+                    using var name = new StringParameterValue(part.Category?.BuiltInCategory == BuiltInCategory.OST_StructConnectionAnchors && c.Values.TryGetValue("anchor.diameter", out var d)
+                        ? $"Ø{d * 1000:0.#} {c.Texts.GetValueOrDefault("anchor.grade")}".TrimEnd() : RevitConnectionSizes.NameOf(c.Type));
+                    part.SetParameterValue(mark, name);
+                }
+
+                if (part.Category?.BuiltInCategory != BuiltInCategory.OST_StructConnectionPlates || c.Texts.GetValueOrDefault("plate.steel") is not { } steel || found[steel] is not { } id
+                    || !part.HasParameter(material) || !part.IsParameterModifiable(material))
+                    continue;
                 using var value = new ElementIdParameterValue(id);
-                plate.SetParameterValue(material, value);
+                part.SetParameterValue(material, value);
             }
         }
 

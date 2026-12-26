@@ -95,11 +95,11 @@ public static class RevitJoints
         return raised.Count == 0 ? package : package with { Bars = package.Bars.Select(b => raised.TryGetValue(b.Id, out var by) ? b with { Offset = by } : b).ToList() };
     }
 
-    /// <summary>O banzo soldado na ponta para na face do pilar. Como o Revit não tem essa ligação, ninguém o corta lá: o corte vai na barra.</summary>
+    /// <summary>O banzo e a viga soldados na ponta param na face do pilar. O Revit não os corta lá (o banzo não tem ligação padrão, e a "Moment connection" só solda): o corte vai na barra.</summary>
     private static RevitPackage Ends(RevitPackage package, StructuralModel model)
     {
         var bars = package.Bars.ToDictionary(b => b.Id);
-        foreach (var c in model.Connections.OfType<GenericConnection>().Where(c => c.Template == nameof(BracingTemplates.ChannelEnd)))
+        foreach (var c in model.Connections.OfType<GenericConnection>().Where(c => c.Template is nameof(BracingTemplates.ChannelEnd) or nameof(ClassicTemplates.WeldedBeam)))
         {
             var (node, column) = (model.GetNode(c.Node), model.GetMember(c.SupportingMember));
             var id = RevitExchange.ElementOf(package, model, c.SupportedMember);
