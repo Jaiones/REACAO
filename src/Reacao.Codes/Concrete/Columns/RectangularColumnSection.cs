@@ -19,6 +19,8 @@ public sealed class RectangularColumnSection
     private const double SteelLimit = 0.010;
     // Fibras do concreto, uma lista por grandeza: a integração soma várias por vez.
     private readonly double[] _x, _y, _a;
+    // As fibras de mesma altura somadas em faixas: a flexão em Mx só vê y (40 a 60 faixas em vez de até 3.600 fibras).
+    private readonly double[] _rowY, _rowA;
     private readonly IReadOnlyList<ReinforcingBar> _bars;
     private readonly ConcreteDesignParameters _concrete;
     private readonly double _b, _h, _fyd;
@@ -53,6 +55,8 @@ public sealed class RectangularColumnSection
         // Círculo: as fibras quadradas dentro do contorno, reescaladas para a área exata πD²/4.
         var scale = circle ? Math.PI * b * b / 4 / list.Sum(f => f.Item3) : 1;
         (_x, _y, _a) = ([.. list.Select(f => f.Item1)], [.. list.Select(f => f.Item2)], [.. list.Select(f => f.Item3 * scale)]);
+        var rows = list.GroupBy(f => f.Item2).Select(g => (Y: g.Key, A: g.Sum(f => f.Item3) * scale)).ToArray();
+        (_rowY, _rowA) = ([.. rows.Select(r => r.Y)], [.. rows.Select(r => r.A)]);
     }
 
     /// <summary>Seção circular de diâmetro <paramref name="diameter"/>, com as mesmas hipóteses da retangular.</summary>
@@ -122,10 +126,10 @@ public sealed class RectangularColumnSection
         (double N, double M) At(double e0)
         {
             double sn = 0, sm = 0;
-            for (var i = 0; i < _a.Length; i++)
+            for (var i = 0; i < _rowA.Length; i++)
             {
-                var f = scale * _concrete.Stress(Math.Min(e0 + curvature * _y[i], ecu)) * _a[i];
-                (sn, sm) = (sn + f, sm + f * _y[i]);
+                var f = scale * _concrete.Stress(Math.Min(e0 + curvature * _rowY[i], ecu)) * _rowA[i];
+                (sn, sm) = (sn + f, sm + f * _rowY[i]);
             }
 
             foreach (var r in _bars)
@@ -139,7 +143,8 @@ public sealed class RectangularColumnSection
 
         var (lo, hi) = (-0.05, ecu - curvature * _h / 2);
         if (hi <= lo || At(hi).N < n || At(lo).N > n) return null;
-        for (var i = 0; i < 80; i++)
+        // 1e-11 de deformação já não muda o momento: ~32 passos em vez de 80 (a curva do método geral pede 400 destes).
+        for (var i = 0; i < 80 && hi - lo > 1e-11; i++)
         {
             var mid = (lo + hi) / 2;
             if (At(mid).N < n) lo = mid; else hi = mid;

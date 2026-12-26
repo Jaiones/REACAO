@@ -362,19 +362,24 @@ public static partial class DrawEdits
                     result = result with { Supports = result.Supports.Add(node.Id, sup.With(node)) };
             }
 
+            // Barras que já ligam os nós de destino e o próximo número: vistos uma vez, e não a cada barra copiada.
             var memberMap = new Dictionary<int, Member>();
+            var members = result.Members.ToBuilder();
+            var joined = members.Values.Select(x => Pair(x.Start.Id, x.End.Id)).ToHashSet();
+            var nid = result.NextMemberId;
             foreach (var id in memberIds)
             {
                 var m = d.Members[id];
                 var a = map[m.Start.Id];
                 var b = map[m.End.Id];
-                if (a.Id == b.Id || result.Members.Values.Any(x => (x.Start.Id == a.Id && x.End.Id == b.Id) || (x.Start.Id == b.Id && x.End.Id == a.Id)))
+                if (a.Id == b.Id || !joined.Add(Pair(a.Id, b.Id)))
                     continue;
-                var nid = result.NextMemberId;
                 var copy = Oriented(m, m.With(start: a, end: b, id: nid), v => transform(v, k) - transform(Vec3.Zero, k));
-                result = result with { Members = result.Members.Add(nid, copy) };
+                members.Add(nid++, copy);
                 memberMap[id] = copy;
             }
+
+            result = result with { Members = members.ToImmutable() };
 
             result = result with
             {
@@ -409,6 +414,8 @@ public static partial class DrawEdits
 
         return result;
     }
+
+    private static (int, int) Pair(int a, int b) => a < b ? (a, b) : (b, a);
 
     /// <summary>A carga apontada para a cópia, se for de um nó selecionado ou de uma barra copiada.</summary>
     private static object? Retarget(object load, IReadOnlyDictionary<int, Node> nodes, IReadOnlyDictionary<int, Member> members, SelectionSet selection)

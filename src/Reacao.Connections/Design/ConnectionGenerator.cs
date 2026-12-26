@@ -622,7 +622,7 @@ public static class ConnectionGenerator
     }
 
     /// <summary>Ligação rígida na ponta: contínua sim, liberada não; semirrígida (mola) pela escolha do usuário.</summary>
-    private static bool Rigid(Member m, int node, bool choice) => Strong(m, node) switch
+    internal static bool Rigid(Member m, int node, bool choice) => Strong(m, node) switch
     {
         double k when double.IsPositiveInfinity(k) => true,
         0 => false,

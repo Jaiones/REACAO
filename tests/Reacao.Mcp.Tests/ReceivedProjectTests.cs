@@ -19,7 +19,7 @@ namespace Reacao.Mcp.Tests;
 public sealed class ReceivedProjectTests
 {
     private static Proposal Propose(DocumentSession s, string json) =>
-        Proposal.Create(s.Document, "teste", "", JsonSerializer.Deserialize<ProposalOperation[]>(json, ProposalTools.Strict)!);
+        Proposal.Create(s.Document, "teste", "", ProposalTools.Read(json));
 
     [Fact]
     public void Barra_nova_se_liga_ao_pilar_que_toca_e_ao_no_que_ja_esta_sobre_ela()
@@ -320,7 +320,7 @@ public sealed class ReceivedProjectTests
              {"tipo":"acrescentar_pano","contorno":[[0,0,3],[2,0,3],[2,5,3],[0,5,3]],"vao":[1,0,0],"caso":"Q","valor":1}]
             """);
         var m = Assert.Single(ReadTools.VerificationMessages(Save(s)), m => m.Codigo == "PANO_CARGA_CONCENTRADA");
-        Assert.Contains("1 m de largura de carga para 0.5 m de faixa", m.Texto);
+        Assert.Contains("1 m de largura de carga para 0,5 m de faixa", m.Texto); // texto em português, com vírgula em qualquer máquina
     }
 
     /// <summary>

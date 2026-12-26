@@ -49,6 +49,7 @@ public sealed class SteelBuildingScreenTests : IDisposable
         _s.Vm.Registry.Run("model.generators");
         var g = _s.Vm.Generators!;
         g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        (g.ShedSagRodsText, g.ShedGirtsText) = ("0", "0"); // sem correntes nem longarinas, como o gerador do Editor abaixo
         Assert.True(g.ShedSteelSheeting);
         g.ShedNavesText = "2";
         g.ShedMezzanineWidthText = "6";
@@ -73,6 +74,7 @@ public sealed class SteelBuildingScreenTests : IDisposable
         _s.Vm.Registry.Run("model.generators");
         var g = _s.Vm.Generators!;
         g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        (g.ShedSagRodsText, g.ShedGirtsText) = ("0", "0"); // sem correntes nem longarinas, como o gerador do Editor abaixo
         var lines = g.Lines.Count;
         g.ShedCrane = true;
         Assert.True(g.Lines.Count > lines);

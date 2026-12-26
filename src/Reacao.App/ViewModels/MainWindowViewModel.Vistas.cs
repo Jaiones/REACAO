@@ -423,6 +423,8 @@ public sealed partial class MainWindowViewModel
             MemberDesign = null;
         if (dockable is ReleasesViewModel)
             Releases = null;
+        if (dockable is StoriesViewModel)
+            Stories = null;
         if (dockable is AssistantProposalsViewModel)
             Proposals = null;
         if (dockable is not ViewDocumentViewModel v)

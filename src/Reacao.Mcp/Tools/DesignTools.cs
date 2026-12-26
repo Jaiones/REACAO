@@ -27,10 +27,22 @@ public sealed class DesignTools
     }
 
     [McpServerTool(Name = "reacao_revisar_modelo", ReadOnly = true, Idempotent = true)]
-    [Description("Revisão do modelo antes de entregar, pelo solver e pelas verificações do Reação: cargas sem destino (fora do modelo, de caso fora das combinações ou de pano sem barra), nós soltos e partes sem apoio, panos sem vento, verificações omitidas (o que as verificações de barra não cobrem, barras não verificadas, barras que atendem com pendência, com o que falta, e ligações e fundações não verificadas) e as demais mensagens de erro ou aviso. Limpo só quando não há nada disso. Leia tudo ao usuário, item por item; não diga que o modelo está pronto se Limpo for falso.")]
+    [Description("Revisão do modelo antes de entregar, pelo solver e pelas verificações do Reação: cargas sem destino (fora do modelo, de caso fora das combinações ou de pano sem barra), nós soltos e partes sem apoio, panos sem vento, verificações omitidas (o que as verificações de barra não cobrem, barras não verificadas, barras que atendem com pendência, com o que falta, e ligações e fundações não verificadas) e as demais mensagens de erro ou aviso. Achados: o que um revisor apontaria (modelo sem apoio, caso sem peso próprio, estrutura sem vento, sem combinações, viga de aço sem travamento lateral, valor com cara de unidade trocada), cada um com os elementos, a tela do Reação onde se confere e o que conferir. É a ferramenta de “confira o meu projeto”. Limpo só quando não há nada disso. Leia tudo ao usuário, item por item, com a tela; não diga que o modelo está pronto se Limpo for falso e não proponha correção sem o usuário pedir.")]
     public static ReviewReport Review([Description(ReadTools.PathHelp)] string? path = null)
     {
         var (document, source) = ReadTools.Open(path);
         return ReadTools.Report(() => AssistantReports.Review(document, source));
+    }
+
+    [McpServerTool(Name = "reacao_como_passar", ReadOnly = true, Idempotent = true)]
+    [Description("Para \"por que esta barra não passa?\" e \"como faço passar?\": a verificação da barra com a trilha (Agora, como reacao_verificacoes com a barra) e os perfis mais leves da mesma família do catálogo que atendem, cada um conferido com o cálculo refeito com o perfil novo, com kg/m, kg a mais na barra, aproveitamento, a verificação que governa e a operação trocar_secao pronta para reacao_propor. Explique o porquê pela verificação que governa e pelo item da norma; ofereça as opções com o peso a mais e proponha só a que o usuário escolher. Só aço com família no catálogo; nos outros casos o Aviso diz o que fazer. Repita os números como vierem.")]
+    public static HowToPassReport HowToPass([Description("Número da barra")] int barra,
+        [Description("Quantas opções (padrão 3)")] int opcoes = 3,
+        [Description(ReadTools.PathHelp)] string? path = null)
+    {
+        var (document, source) = ReadTools.Open(path);
+        if (!document.Members.ContainsKey(barra))
+            throw new ModelContextProtocol.McpException($"A barra {barra} não existe no modelo.");
+        return ReadTools.Report(() => AssistantReports.HowToPass(document, source, barra, Math.Clamp(opcoes, 1, 6)));
     }
 }

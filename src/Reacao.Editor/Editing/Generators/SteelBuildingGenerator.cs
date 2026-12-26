@@ -11,7 +11,17 @@ namespace Reacao.Editor.Editing;
 /// são pinos com cabeça de <see cref="StudDiameter"/> (m) e f_u <see cref="StudFu"/> (MPa) a cada <see cref="StudSpacing"/> (m),
 /// em pares nas vigas principais (nervuras paralelas à viga, onde cabe a fileira dupla e o grau de interação pede mais).
 /// </summary>
-public sealed record DeckSlab(double FormHeight, double TopThickness, double Fck, double StudDiameter = 0.019, double StudFu = 415, double StudSpacing = 0.3);
+public sealed record DeckSlab(double FormHeight, double TopThickness, double Fck, double StudDiameter = 0.019, double StudFu = 415, double StudSpacing = 0.3)
+{
+    /// <summary>
+    /// Vibração do piso (Anexo I da NBR 8800:2024): razão de amortecimento β (soma das parcelas da Tabela I.2) e aceleração de
+    /// pico-limite em m/s² (Tabela I.3). Zero: vibração não verificada.
+    /// </summary>
+    public double Damping { get; init; }
+
+    /// <inheritdoc cref="Damping"/>
+    public double PeakLimit { get; init; }
+}
 
 public static partial class GeneratorEdits
 {
@@ -56,6 +66,12 @@ public static partial class GeneratorEdits
                 return id;
             }
 
+            // X do contraventamento rotulado nas pontas (treliça): como pórtico, a cantoneira levava a flexão do peso próprio e o
+            // momento dos nós (L 50 a 212 % no prédio da galeria, 26/12). Barra redonda só traciona, montada apertada, e cada X
+            // vira par (quando as duas afrouxam, metade da rigidez em cada uma, como no galpão).
+            var round = Catalog.ProfileFamilies.Of(brace)?.Current.Shape == Reacao.Catalogs.Profiles.ProfileShape.RoundBar;
+            var braceKind = round ? MemberKind.Bracing : MemberKind.Truss;
+            var xPairs = new List<(int, int)>();
             var secondaryX = new List<double>();
             for (var i = 0; i < spansX.Count; i++)
                 for (var k = 1; k <= secondaries; k++)
@@ -85,15 +101,15 @@ public static partial class GeneratorEdits
                 foreach (var i in bracedX.Distinct())
                     foreach (var y in new[] { ys[0], ys[^1] })
                     {
-                        Add(P(xs[i], y, zs[j]), P(xs[i + 1], y, z), brace, MemberKind.Frame, MemberRole.Brace, "Prédio · contraventamento");
-                        Add(P(xs[i + 1], y, zs[j]), P(xs[i], y, z), brace, MemberKind.Frame, MemberRole.Brace, "Prédio · contraventamento");
+                        xPairs.Add((Add(P(xs[i], y, zs[j]), P(xs[i + 1], y, z), brace, braceKind, MemberRole.Brace, "Prédio · contraventamento"),
+                            Add(P(xs[i + 1], y, zs[j]), P(xs[i], y, z), brace, braceKind, MemberRole.Brace, "Prédio · contraventamento")));
                     }
 
                 foreach (var i in bracedY.Distinct())
                     foreach (var x in new[] { xs[0], xs[^1] })
                     {
-                        Add(P(x, ys[i], zs[j]), P(x, ys[i + 1], z), brace, MemberKind.Frame, MemberRole.Brace, "Prédio · contraventamento");
-                        Add(P(x, ys[i + 1], zs[j]), P(x, ys[i], z), brace, MemberKind.Frame, MemberRole.Brace, "Prédio · contraventamento");
+                        xPairs.Add((Add(P(x, ys[i], zs[j]), P(x, ys[i + 1], z), brace, braceKind, MemberRole.Brace, "Prédio · contraventamento"),
+                            Add(P(x, ys[i + 1], zs[j]), P(x, ys[i], z), brace, braceKind, MemberRole.Brace, "Prédio · contraventamento")));
                     }
             }
 
@@ -120,16 +136,30 @@ public static partial class GeneratorEdits
 
             // Critérios: flecha de viga de piso e, com laje mista, as chaves da viga mista.
             string F(double v) => v.ToString(CultureInfo.InvariantCulture);
-            IReadOnlyDictionary<string, string>? Composite(int kind) => deck is null ? null : new Dictionary<string, string>
+            IReadOnlyDictionary<string, string>? Composite(int kind)
             {
-                ["composite.slab.thickness"] = F(deck.TopThickness),
-                ["composite.slab.fck"] = F(deck.Fck),
-                ["composite.slab.kind"] = F(kind),
-                ["composite.slab.formHeight"] = F(deck.FormHeight),
-                ["composite.stud.diameter"] = F(deck.StudDiameter),
-                ["composite.stud.fu"] = F(deck.StudFu),
-                ["composite.shored"] = "false",
-            };
+                if (deck is null)
+                    return null;
+                var o = new Dictionary<string, string>
+                {
+                    ["composite.slab.thickness"] = F(deck.TopThickness),
+                    ["composite.slab.fck"] = F(deck.Fck),
+                    ["composite.slab.kind"] = F(kind),
+                    ["composite.slab.formHeight"] = F(deck.FormHeight),
+                    ["composite.stud.diameter"] = F(deck.StudDiameter),
+                    ["composite.stud.fu"] = F(deck.StudFu),
+                    ["composite.shored"] = "false",
+                };
+                // Vibração: largura do piso na direção das principais (n_p·L_p, o prédio ao longo de X); a massa sai das cargas.
+                if (deck.Damping > 0 && deck.PeakLimit > 0)
+                {
+                    o["vibration.floorWidth"] = F(spansX.Sum());
+                    o["vibration.damping"] = F(deck.Damping);
+                    o["vibration.peakLimit"] = F(deck.PeakLimit);
+                }
+
+                return o;
+            }
             var floor = new MemberDesign { Role = MemberRole.Beam, Deflection = new DeflectionLimits { Total = new DeflectionLimit(350) } };
             // Fôrma com nervuras ao longo de X: perpendiculares às secundárias e às vigas em Y, paralelas às principais.
             var criteria = new (string Name, MemberDesign Design, IReadOnlyDictionary<string, string>? Options, double Spacing)[]
@@ -138,7 +168,7 @@ public static partial class GeneratorEdits
                 ("Prédio · vigas em Y", floor, Composite(2), spansX.Average() / (secondaries + 1)),
                 ("Prédio · vigas secundárias", floor, Composite(2), spansX.Average() / (secondaries + 1)),
                 ("Prédio · pilares", new MemberDesign { Role = MemberRole.Column }, null, 0),
-                ("Prédio · contraventamento", new MemberDesign { Role = MemberRole.Brace }, null, 0),
+                ("Prédio · contraventamento", new MemberDesign { Role = MemberRole.Brace, Pretensioned = round }, null, 0),
             };
             foreach (var c in criteria.Where(c => groups.ContainsKey(c.Name)))
             {
@@ -163,6 +193,12 @@ public static partial class GeneratorEdits
             }
 
             d = d with { Members = members };
+            if (round)
+                foreach (var (a, b) in xPairs.Where(x => BracingEdits.IsValidPair(d, x.Item1, x.Item2)))
+                    d = BracingEdits.Pair(a, b).Apply(d);
+            else // cantoneira ou perfil que comprime: diagonais ligadas no cruzamento (flambagem pela regra do X no dimensionamento)
+                foreach (var (a, b) in xPairs)
+                    d = BracingEdits.JoinCrossing(a, b).Apply(d);
             foreach (var p in pieces.Where(p => p.Count > 1))
                 d = PieceEdits.Create(PieceEdits.NextName(d), p).Apply(d);
 
@@ -198,6 +234,8 @@ public static partial class GeneratorEdits
             }
 
             var bases = ys.SelectMany(y => xs.Select(x => DrawEdits.NodeAt(d, P(x, y, 0))!.Id)).ToList();
+            // P-Delta ligada: sem ela, pilar com N_Sd acima de 0,5·A·f_y fica com a pendência de 1ª ordem (NBR 8800:2024, 4.10.7.1.4 a).
+            d = d with { Analysis = d.Analysis with { PDelta = d.Analysis.PDelta with { Enabled = true } } };
             return DrawEdits.SetSupports(bases, baseSupport).Apply(d);
         }, spansX.Count * spansY.Count * heights.Count);
     }

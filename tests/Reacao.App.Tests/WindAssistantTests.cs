@@ -39,6 +39,27 @@ public sealed class WindAssistantTests : IDisposable
         return ModelFile.ToJson(model);
     }
 
+    // Atrito da cobertura isolada (7.2.2, formato 46): vazio deixa o valor da edição; número de 0 a 1 vai para o arquivo.
+    [Fact]
+    public void Isolated_roof_friction_field_is_saved_and_validated()
+    {
+        _s.Vm.Session.OpenJson(Shed());
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        var w = _s.Vm.Wind!;
+        w.V0 = "30";
+        w.GenerateCommand.Execute(null);
+        Assert.Null(_s.Vm.Session.Document.Wind!.IsolatedFriction);
+
+        w.IsolatedFriction = "1,5";
+        w.GenerateCommand.Execute(null);
+        Assert.Contains("0 a 1", w.Error);
+
+        w.IsolatedFriction = "0,05";
+        w.GenerateCommand.Execute(null);
+        Assert.Equal("", w.Error);
+        Assert.Equal(0.05, _s.Vm.Session.Document.Wind!.IsolatedFriction);
+    }
+
     [Fact]
     public void Generates_the_cases_saves_the_data_and_regenerates_in_place()
     {
@@ -349,4 +370,5 @@ public class WindViewTests
 
         window.Close();
     }
+
 }

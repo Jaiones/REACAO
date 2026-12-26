@@ -50,6 +50,24 @@ public sealed class UnderlayToolsTests
         return (reacao, dxf);
     }
 
+    /// <summary>IFC de arquitetura como máscara (PR #1160): a leitura pelo assistente tentava abrir o .ifc como DWG e falhava.</summary>
+    [Fact]
+    public void IFC_de_arquitetura_le_a_planta_cortada_de_cada_pavimento()
+    {
+        var dir = Directory.CreateTempSubdirectory("mascara-ifc-").FullName;
+        var ifc = Path.Combine(dir, "arquitetura.ifc");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc"), ifc);
+        var reacao = Path.Combine(dir, "modelo.reacao");
+        ModelFile.Save(ModelBridge.ToModel(UnderlayEdits.Add(new ModelUnderlay(ifc, 1, [0, 0], [0, 0, 0])).Apply(ModelDocument.Empty())), reacao);
+
+        var info = Assert.Single(UnderlayTools.ReadUnderlay(reacao, ["Térreo · IfcWall"]));
+
+        Assert.Contains(info.Camadas, c => c.Nome == "Pavimento 1 · IfcWall");
+        // Mesmo comprimento de parede que a leitura do IFC dá (IfcPlanCutTests): 8,4 m no térreo, menos o vão de 0,9 m da
+        // porta nas duas faces e mais os dois batentes de 0,2 m.
+        Assert.Equal(8.4 - 2 * 0.9 + 2 * 0.2, info.Linhas!.Sum(l => double.Hypot(l.X2 - l.X1, l.Y2 - l.Y1)), 6);
+    }
+
     [Fact]
     public void Sem_camadas_devolve_so_o_resumo()
     {

@@ -1,5 +1,8 @@
 using System.Runtime.CompilerServices;
+using Avalonia.Headless.XUnit;
 using Reacao.App.ViewModels;
+using Reacao.App.ViewModels.Panes;
+using Reacao.App.Views;
 using Reacao.Editor.Results;
 using Xunit;
 
@@ -35,6 +38,36 @@ public sealed class ResultsReleasedTests : IDisposable
         _s.Vm.RunAnalysisNow();
         await _s.Vm.OpenMemberChecksAsync();
         await AssertReleased(results);
+    }
+
+    // A tela do painel fechado ficava guardada pela biblioteca Dock e pela troca de idioma: cada projeto aberto deixava 8 MB.
+    [AvaloniaFact]
+    public async Task Closed_panes_are_released_with_their_views()
+    {
+        var w = new MainWindow { DataContext = _s.Vm, Width = 1200, Height = 800 };
+        w.Show();
+        var pane = await ShowChecks();
+        await _s.Vm.NewProjectAsync();
+        for (var i = 0; i < 50 && pane.TryGetTarget(out _); i++)
+        {
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        Assert.False(pane.TryGetTarget(out _));
+        w.Close();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private async Task<WeakReference<MemberChecksViewModel>> ShowChecks()
+    {
+        await _s.Vm.OpenExampleAsync();
+        _s.Vm.RunAnalysisNow();
+        await _s.Vm.OpenMemberChecksAsync();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        return new(_s.Vm.MemberChecks!);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Reacao.Catalogs;
 using Reacao.Catalogs.Quantities;
 using Reacao.Connections.Model;
 using Reacao.Core.Model;
@@ -53,5 +54,32 @@ public sealed class QuantityTotalsTests
         foreach (var col in new[] { 3, 4, 5, 6 })
             Assert.Equal(table.Where(x => x[0] != "total").Sum(x => N(x[col])), N(total[col]), 4); // a planilha grava 10 algarismos
         Assert.Equal(lines.Sum(l => l.Mass), N(total[6]), 4);
+    }
+
+    [Fact]
+    public void Planilha_traz_a_lista_de_fabricacao_por_ligacao_com_total()
+    {
+        var csv = QuantitiesCsv.Write([], new ConnectionTakeoff([], [], [], [], [new ConnectionLine(1, 2, 10, 4, 0, 1, 0.5), new ConnectionLine(2, 1, 5, 0, 4, 0.5, 0.25)]));
+        var table = csv.Split('#')[^1].Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.StartsWith(" Ligações: lista de fabricação por ligação", table[0], StringComparison.Ordinal);
+        Assert.Equal("total_ligacoes;3;15;4;4;1,5;0,75;15,75", table[^1]);
+    }
+
+    [Fact]
+    public void Memorial_traz_a_lista_de_fabricacao_das_ligacoes()
+    {
+        var model = new StructuralModel();
+        var steel = Reacao.Catalogs.Materials.SteelGrades.MR250.ToCoreMaterial();
+        Section Profile(string d) => new(d, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(Reacao.Catalogs.Profiles.ProfileCatalogs.Nbr5884.Name, d) };
+        var n1 = model.AddNode(1, 0, 0, 3);
+        model.AddMember(new Member(1, model.AddNode(3, 0, 0, 0), n1, Profile("CS 300 x 62"), steel));
+        model.AddMember(new Member(2, n1, model.AddNode(2, 6, 0, 3), Profile("VS 450 x 51"), steel));
+        model.Connections = [Reacao.Connections.Design.ConnectionDefaults.EndPlate(model, 1, 1, 1, 2)];
+
+        var table = ProjectMemorial.Rates(model, null)!.Tables.Single(t => t.Title.StartsWith("Ligações: lista de fabricação", StringComparison.Ordinal));
+
+        var line = ConnectionQuantities.Of(model).PerConnection!.Single();
+        Assert.Equal(["1", "3", line.Bolts.ToString(CultureInfo.InvariantCulture), "0"], table.Rows[0].Take(4));
+        Assert.Equal("Total", table.Rows[^1][0]);
     }
 }

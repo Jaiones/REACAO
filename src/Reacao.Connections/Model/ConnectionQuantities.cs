@@ -17,12 +17,20 @@ public sealed record WeldQuantity(double Leg, double Length)
     public double Mass => Volume * ConnectionQuantities.SteelDensity;
 }
 
-/// <summary>Quantitativo das ligações do modelo, com as que não puderam ser lidas (ids e motivo).</summary>
+/// <summary>Lista de fabricação de uma ligação: peças de chapa, parafusos, chumbadores e cordões, com a massa de aço (kg).</summary>
+public sealed record ConnectionLine(int Connection, int Plates, double PlateMass, int Bolts, int Anchors, double WeldLength, double WeldMass)
+{
+    /// <summary>Chapas e solda (kg); parafusos e chumbadores ficam em unidades.</summary>
+    public double Mass => PlateMass + WeldMass;
+}
+
+/// <summary>Quantitativo das ligações do modelo, com as que não puderam ser lidas (ids e motivo) e cada ligação lida.</summary>
 public sealed record ConnectionTakeoff(
     IReadOnlyList<PlateQuantity> Plates,
     IReadOnlyList<BoltQuantity> Bolts,
     IReadOnlyList<WeldQuantity> Welds,
-    IReadOnlyList<(int Connection, string Reason)> Skipped)
+    IReadOnlyList<(int Connection, string Reason)> Skipped,
+    IReadOnlyList<ConnectionLine>? PerConnection = null)
 {
     /// <summary>Massa de aço das ligações (chapas e solda), em kg; parafusos ficam em unidades.</summary>
     public double SteelMass => Plates.Sum(p => p.Mass) + Welds.Sum(w => w.Mass);
@@ -49,6 +57,7 @@ public static class ConnectionQuantities
         var bolts = new List<(BoltGroup B, bool Anchor, double? Embedment)>();
         var welds = new List<FilletWeld>();
         var skipped = new List<(int, string)>();
+        var lines = new List<ConnectionLine>();
         foreach (var connection in model.Connections)
         {
             try
@@ -82,6 +91,9 @@ public static class ConnectionQuantities
                 plates.AddRange(pieces);
                 bolts.AddRange(groups);
                 welds.AddRange(cords);
+                lines.Add(new ConnectionLine(connection.Id, pieces.Count, pieces.Sum(p => p.Item3 * p.Item1 * SteelDensity),
+                    groups.Where(g => !g.Item2).Sum(g => g.Item1.Count), groups.Where(g => g.Item2).Sum(g => g.Item1.Count),
+                    cords.Sum(w => w.Length), cords.Sum(w => new WeldQuantity(w.Leg, w.Length).Mass)));
             }
             catch (Exception e) when (e is ArgumentException or NotSupportedException or InvalidOperationException)
             {
@@ -95,7 +107,8 @@ public static class ConnectionQuantities
             bolts.GroupBy(b => (b.B.Diameter, b.B.Grade, b.Anchor, b.Embedment)).OrderBy(g => g.Key.Anchor).ThenBy(g => g.Key.Diameter)
                 .Select(g => new BoltQuantity(g.Key.Diameter, g.Key.Grade, g.Key.Anchor, g.Key.Embedment, g.Sum(b => b.B.Count))).ToList(),
             welds.GroupBy(w => w.Leg).OrderBy(g => g.Key).Select(g => new WeldQuantity(g.Key, g.Sum(w => w.Length))).ToList(),
-            skipped);
+            skipped,
+            [.. lines.OrderBy(l => l.Connection)]);
     }
 
     /// <summary>Área do polígono pela fórmula do laço (valor absoluto, qualquer sentido).</summary>

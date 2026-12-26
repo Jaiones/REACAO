@@ -135,11 +135,17 @@ public static class WindEdits
     /// módulo, subir o pé-direito, apagar um pano). O vento depende de h, a e b, então fica velho sem aviso se ninguém
     /// gerar de novo (revisão do galpão, 25/12). Falso sem dados de vento ou sem casos gerados.
     /// </summary>
-    public static bool IsStale(ModelDocument d)
+    public static bool IsStale(ModelDocument d) => StaleCases(d).Count > 0;
+
+    /// <summary>
+    /// Nomes dos casos de vento gravados que não batem com o que o gerador dá hoje, pela geometria ou por mudança do
+    /// próprio gerador (ao abrir um arquivo antigo). Se a quantidade de casos mudou ou o gerador recusa o modelo, todos.
+    /// </summary>
+    public static IReadOnlyList<string> StaleCases(ModelDocument d)
     {
         var stored = d.LoadCases.Where(c => c.WindOrigin is not null).ToList();
         if (d.Wind is null || stored.Count == 0)
-            return false;
+            return [];
         IReadOnlyList<LoadCase> generated;
         try
         {
@@ -147,15 +153,42 @@ public static class WindEdits
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {
-            return true;
+            return [.. stored.Select(c => c.Name)];
         }
 
         if (generated.Count != stored.Count)
-            return true;
+            return [.. stored.Select(c => c.Name)];
         static string Text(IEnumerable<object> loads) => string.Join(";", loads.OfType<PanelLoad>()
             .OrderBy(l => l.Panel).ThenBy(l => l.Direction).Select(l => $"{l.Panel}:{l.Direction}:{Math.Round(l.Value, 3)}"));
-        return generated.Any(g => stored.FirstOrDefault(c => c.WindOrigin == g.WindOrigin) is not { } s
-            || Text(s.Loads) != Text(ModelBridge.LoadsOf(g)));
+        return [.. stored.Where(s => generated.FirstOrDefault(g => g.WindOrigin == s.WindOrigin) is not { } g
+            || Text(s.Loads) != Text(ModelBridge.LoadsOf(g))).Select(s => s.Name)];
+    }
+
+    /// <summary>
+    /// O Cp guardado do túnel virtual ficou velho: panos novos que o túnel não viu e, quando o túnel guardou as faces da
+    /// edificação, a caixa dos panos que não bate mais com a delas (pano movido ou esticado depois de rodar, tolerância
+    /// de 5 cm). Apagar pano já tira o Cp dele (<see cref="ModelEdits"/>). Vazio e falso sem túnel.
+    /// </summary>
+    public static (IReadOnlyList<int> NewPanels, bool Moved) TunnelStale(ModelDocument d)
+    {
+        if (d.WindTunnel.Count == 0)
+            return ([], false);
+        var seen = d.WindTunnel.SelectMany(t => t.Panels.Select(p => p.Panel)).ToHashSet();
+        var fresh = d.LoadPanels.Keys.Where(id => !seen.Contains(id)).ToList();
+        var run = d.WindTunnel.FirstOrDefault(x => x.Building?.Points is { Count: > 0 });
+        var outline = d.LoadPanels.Values.Where(p => seen.Contains(p.Id)).SelectMany(p => p.Outline).ToList();
+        var moved = false;
+        if (run is not null && outline.Count > 0)
+        {
+            // As faces do túnel são centros de célula: ficam até uma célula de superfície para dentro do contorno dos panos.
+            var t = 0.05 + run.Mesh.CellSize / Math.Pow(2, run.Mesh.SurfaceLevel);
+            static double[] Box(IReadOnlyList<Vector3> v) =>
+                [v.Min(p => p.X), v.Max(p => p.X), v.Min(p => p.Y), v.Max(p => p.Y), v.Max(p => p.Z)];
+            var (a, b) = (Box(run.Building!.Points), Box(outline));
+            moved = a.Zip(b).Any(x => Math.Abs(x.First - x.Second) > t);
+        }
+
+        return (fresh, moved);
     }
 
     /// <summary>Nome do grupo alternativo dos casos de vento nas barras (Seção 8).</summary>
