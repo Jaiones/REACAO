@@ -1,0 +1,114 @@
+using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Structure;
+using Reacao.Interop.Revit;
+using static Reacao.Revit.RebarSheet;
+
+namespace Reacao.Revit;
+
+/// <summary>
+/// O que a planta de forma mostra e o Revit não calcula: se o pilar nasce, passa ou morre no pavimento e a área de forma de cada peça. Fica
+/// em parâmetros de projeto, que as tabelas leem, e no preenchimento do pilar na planta.
+/// </summary>
+internal static class FormData
+{
+    internal const string Born = "Nasce (vazio)", Passes = "Passa (hachura)", Dies = "Morre (cheio)";
+    private const string FromBelow = "Vem de baixo", Hatch = "Reação pilar que passa";
+    internal static readonly Guid Top = new("5b1f7c0e-92a5-4a0c-9d1b-3f6a4c7e2d10"), Base = new("a2c94d6b-0c7f-4b53-8f0d-71e5b8d3f6a4"), Area = new("e83d5a17-6f4e-4c29-b6a8-0d92c1f7b35e");
+
+    /// <summary>O parâmetro no projeto, para as tabelas.</summary>
+    internal static ElementId IdOf(Document doc, Guid parameter) => SharedParameterElement.Lookup(doc, parameter)?.Id ?? ElementId.InvalidElementId;
+
+    /// <summary>Grava os parâmetros das peças e o preenchimento dos pilares da planta; precisa de transação aberta.</summary>
+    /// <param name="all">Todos os pilares da mesma estrutura, de todos os níveis.</param>
+    /// <returns>Se algum pilar nasce no pavimento.</returns>
+    internal static bool Write(View view, Level level, List<FamilyInstance> beams, List<FamilyInstance> columns, List<Floor> floors, List<FamilyInstance> all)
+    {
+        var doc = view.Document;
+        SharedParameter.Bind(doc, Top, "Topo do pilar", "Se o pilar passa ou morre no pavimento em que chega. Gravado pelo Reação na planta de forma.", SpecTypeId.String.Text, BuiltInCategory.OST_StructuralColumns);
+        SharedParameter.Bind(doc, Base, "Base do pilar", "Se o pilar nasce no pavimento de que sai. Gravado pelo Reação na planta de forma.", SpecTypeId.String.Text, BuiltInCategory.OST_StructuralColumns);
+        SharedParameter.Bind(doc, Area, "Área de forma", "Área de forma da peça. Gravada pelo Reação na planta de forma.", SpecTypeId.Area, BuiltInCategory.OST_StructuralColumns,
+            BuiltInCategory.OST_StructuralFraming, BuiltInCategory.OST_Floors);
+
+        var born = false;
+        var runs = all.ToDictionary(c => c.Id, RunOf);
+        foreach (var column in columns)
+        {
+            var (starts, ends) = RevitFormPieces.Ends(runs[column.Id], runs.Values);
+            column.get_Parameter(Top)?.Set(ends ? Dies : Passes);
+            column.get_Parameter(Base)?.Set(starts ? Born : FromBelow);
+            var here = FormSheet.LevelOf(column)?.Id == level.Id;
+            born |= !here && starts;
+            using var look = Look(doc, here ? ends ? Dies : Passes : Born);
+            view.SetElementOverrides(column.Id, look);
+            // O plano da planta corta o lance de cima, que cobre o que chega.
+            foreach (var next in runs.Where(r => here && RevitFormPieces.Follows(r.Value, runs[column.Id])))
+                view.SetElementOverrides(next.Key, look);
+        }
+
+        foreach (var piece in columns.Concat<Element>(beams).Concat(floors.Where(IsCast)))
+            piece.get_Parameter(Area)?.Set(FormOf(piece));
+        return born;
+    }
+
+    internal static RevitColumnRun RunOf(FamilyInstance column)
+    {
+        using var box = column.get_BoundingBox(null);
+        double At(double feet) => ModelReader.ToMeters(feet);
+        // O pilar inclinado vai com o retângulo em volta dele, que cobre os dois pés.
+        return new(new(At(box.Min.X), At(box.Min.Y), At(box.Max.X - box.Min.X), At(box.Max.Y - box.Min.Y)), At(box.Min.Z), At(box.Max.Z));
+    }
+
+    /// <summary>Preenchimento da legenda do João: cheio no que morre, hachura no que passa; o que nasce fica vazio.</summary>
+    private static OverrideGraphicSettings Look(Document doc, string state)
+    {
+        var look = new OverrideGraphicSettings();
+        if (state == Born)
+            return look.SetCutForegroundPatternVisible(false).SetCutBackgroundPatternVisible(false).SetSurfaceForegroundPatternVisible(false).SetSurfaceBackgroundPatternVisible(false);
+        using var color = state == Dies ? new Color(0, 150, 60) : new Color(230, 120, 0);
+        var pattern = PatternOf(doc, state == Dies);
+        return look.SetCutForegroundPatternId(pattern).SetCutForegroundPatternColor(color).SetSurfaceForegroundPatternId(pattern).SetSurfaceForegroundPatternColor(color)
+            .SetCutBackgroundPatternVisible(false).SetSurfaceBackgroundPatternVisible(false);
+    }
+
+    private static ElementId PatternOf(Document doc, bool solid)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        var ready = collector.OfClass(typeof(FillPatternElement)).Cast<FillPatternElement>().FirstOrDefault(p => solid ? p.GetFillPattern().IsSolidFill : p.Name == Hatch);
+        if (ready is not null)
+            return ready.Id;
+        if (solid)
+            throw new InvalidOperationException("o projeto não tem o preenchimento sólido");
+        using var pattern = new FillPattern(Hatch, FillPatternTarget.Drafting, FillPatternHostOrientation.ToView, Math.PI / 4, Paper(1));
+        return FillPatternElement.Create(doc, pattern).Id;
+    }
+
+    /// <summary>Laje moldada no local de uma camada: a de camadas é a treliçada, a nervurada ou a steel deck, que não leva forma no fundo todo.</summary>
+    private static bool IsCast(Floor floor) => floor.FloorType.GetCompoundStructure() is not { LayerCount: > 1 }
+        && !new[] { "treli", "nervur", "alveolar", "deck", "pré" }.Any(w => floor.FloorType.Name.Contains(w, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Faces que levam forma, em pés quadrados: os lados e o fundo da viga, sem as pontas; os lados do pilar; o fundo da laje.</summary>
+    private static double FormOf(Element piece)
+    {
+        var ends = piece is FamilyInstance { StructuralType: StructuralType.Beam } beam && ModelReader.EndsOf(beam) is var (from, to) ? (to - from).Normalize() : null;
+        using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
+        var total = 0.0;
+        foreach (var (solid, at) in Solids(piece, options))
+        {
+            foreach (var face in solid.Faces.Cast<Face>())
+            {
+                using var middle = face.GetBoundingBox();
+                var normal = at.OfVector(face.ComputeNormal((middle.Min + middle.Max) / 2));
+                var counts = piece switch
+                {
+                    Floor => normal.Z < -0.9,
+                    FamilyInstance { StructuralType: StructuralType.Column } => Math.Abs(normal.Z) < 0.7,
+                    _ => normal.Z < 0.1 && (ends is null || Math.Abs(normal.DotProduct(ends)) < 0.7),
+                };
+                if (counts)
+                    total += face.Area;
+            }
+        }
+
+        return total;
+    }
+}
