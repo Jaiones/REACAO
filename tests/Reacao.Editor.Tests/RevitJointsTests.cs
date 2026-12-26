@@ -143,7 +143,8 @@ public class RevitJointsTests
         Assert.Empty(RevitJoints.Read(package, model).New);
 
         // Terça em cima da viga: meia altura do W 310 x 38,7 (310 mm) mais meia da terça (200 mm), acima da linha do modelo.
-        Assert.All(back.Bars, b => Assert.Equal(what.StartsWith("terça", StringComparison.Ordinal) && b.Id > 1 ? 0.255 : 0, b.Offset, 6));
+        // O centroide da L 76,20 fica 17,2 mm fora do meio da caixa.
+        Assert.All(back.Bars, b => Assert.Equal(what.StartsWith("terça", StringComparison.Ordinal) && b.Id > 1 ? 0.255 : b.Section == L ? 0.017211 : 0, b.Offset, 6));
     }
 
     /// <summary>Dois Ue costas com costas: o template não tem a família, então o contorno vai no pacote, com a área das duas peças.</summary>
@@ -170,7 +171,7 @@ public class RevitJointsTests
         // Sem o recuo no Revit a barra é atualizada (meia alma cabe na tolerância); com ele, e com o sentido trocado, é a mesma.
         RevitPackage With(RevitBar bar) => package with { Bars = package.Bars.Select(b => b.Id == 2 ? bar : b).ToList() };
         Assert.Equal(cut < RevitPlan.Tolerance ? 2 : 1, RevitPlan.Compare(With(chord with { CutAtEnd = 0 }), package, _ => true).Unchanged);
-        Assert.Equal(2, RevitPlan.Compare(With(chord with { Start = chord.End, End = chord.Start, CutAtStart = chord.CutAtEnd, CutAtEnd = 0 }), package, _ => true).Unchanged);
+        Assert.Equal(2, RevitPlan.Compare(With(chord with { Start = chord.End, End = chord.Start, CutAtStart = chord.CutAtEnd, CutAtEnd = 0, Side = -chord.Side }), package, _ => true).Unchanged);
     }
 
     /// <summary>A diagonal a 45° no pilar: a face fica a meia largura do pilar, e a seção passa dela para o corte tirar o canto.</summary>

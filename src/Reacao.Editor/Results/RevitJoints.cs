@@ -108,7 +108,9 @@ public static class RevitJoints
                 if (bars.GetValueOrDefault(RevitExchange.ElementOf(package, model, id)) is not { } bar)
                     continue;
                 var own = HalfAlong(model.GetMember(id), bar.Up);
-                Raise(id, Reach(support, bar.Up) + bar.Justification switch { RevitJustification.Bottom => 0, RevitJustification.Top => 2 * own, _ => own });
+                // A terça girada de meia volta tem a altura para baixo.
+                var (up, bottom) = bar.Up.Z < 0 ? (new RevitPoint(-bar.Up.X, -bar.Up.Y, -bar.Up.Z), RevitJustification.Top) : (bar.Up, RevitJustification.Bottom);
+                Raise(id, Reach(support, up) + (bar.Justification is RevitJustification.Top or RevitJustification.Bottom ? bar.Justification == bottom ? 0 : 2 * own : own));
             }
         }
 
@@ -118,11 +120,11 @@ public static class RevitJoints
             var purlin = ids.Select(id => RevitExchange.ElementOf(package, model, id)).FirstOrDefault(raised.ContainsKey);
             if (purlin == 0)
                 continue;
-            foreach (var id in ids.Where(id => bars.GetValueOrDefault(RevitExchange.ElementOf(package, model, id)) is { Purlin: false } rod && Dot(rod.Up, bars[purlin].Up) > 0.9))
+            foreach (var id in ids.Where(id => bars.GetValueOrDefault(RevitExchange.ElementOf(package, model, id)) is { Purlin: false } rod && Math.Abs(Dot(rod.Up, bars[purlin].Up)) > 0.9))
                 Raise(id, raised[purlin]);
         }
 
-        return raised.Count == 0 ? package : package with { Bars = package.Bars.Select(b => raised.TryGetValue(b.Id, out var by) ? b with { Offset = by } : b).ToList() };
+        return raised.Count == 0 ? package : package with { Bars = package.Bars.Select(b => raised.TryGetValue(b.Id, out var by) ? b with { Offset = b.Up.Z < 0 ? -by : by } : b).ToList() };
     }
 
     /// <summary>O banzo e a viga soldados na ponta param na face do pilar. O Revit não os corta lá (o banzo não tem ligação padrão, e a "Moment connection" só solda): o corte vai na barra.</summary>
