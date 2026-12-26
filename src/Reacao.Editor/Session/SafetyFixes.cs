@@ -112,6 +112,8 @@ public static class SafetyFixes
         new(1468, 54, m => m.Connections.OfType<GenericConnection>().Where(c => c.Template is "Gusset" or "Brace" or "Crossing").Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "cartelas de contraventamento e de mão-francesa: gere-as de novo (no banzo U a chapa podia encostar só na ponta da aba, com o filete fora de 60° a 120°; com cantoneira ou U, em parte dos planos, a chapa ficava do lado da outra aba, longe dos parafusos; na barra girada, a borda ficava afastada da mesa)"),
         new(1473, 54, m => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role is MemberRole.Column or MemberRole.Beam).Select(x => new EntityRef(EntityKind.Member, x.Id)), "vigas e pilares de concreto: refaça as barras e as folhas de armação (na troca de passo dos estribos da viga e entre lances do pilar sobrava um vão maior que o passo, e a espera do pilar podia ficar para fora do estribo do lance de cima)"),
         new(1474, 54, m => m.Connections.OfType<GenericConnection>().Where(c => c.Template == "ChannelJoint").Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "nós soldados de treliça de U: verifique de novo (a barra de alma que chegava ao banzo pelo lado da alma, sem aba onde soldar, era verificada como encaixada; gire esse banzo 180° e gere as ligações de novo)"),
+        new(1471, 54, m => Templated(m, "TubeCap", "IStub", "FlyBrace"), "chapa de topo de montante sobre pilar, toco de diagonal I e mão-francesa: gere de novo (a solda de fora da chapa de topo e, no topo do pilar, metade da do toco ficavam sem onde apoiar; o parafuso da mão-francesa ficava na ponta da cantoneira, sem a distância à borda que a conta usa)"),
+        new(1479, 54, Footings, "sapatas com força horizontal, momento ou pilar tracionado: verifique de novo (o deslizamento usava fator 1,5 em serviço e o arrancamento e o tombamento contavam 0,9 do peso; a NBR 6122:2019, 6.2.1.1.2, pede o ELU com o peso dividido por 1,2 e o atrito por 1,4; use o ajuste automático se reprovar)"),
         new(1481, 54, m => m.Connections.OfType<GenericConnection>().Where(c => c.Template == "ChannelJoint").Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "nós soldados de treliça de U: gere-os de novo (o cordão contava a borda da aba onde fica a barra vizinha e o lado errado das abas da barra de alma; as pontas não eram recortadas)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
@@ -119,6 +121,9 @@ public static class SafetyFixes
     private static readonly HashSet<string> Library = ["Tee", "SeatedAngle", "StiffenedSeat", "SeatTee", "MomentFlangePlates", "MomentFlangeTees", "HaunchedKnee", "ApexHaunch", "Gusset", "Brace"];
     private static IEnumerable<EntityRef> LibraryConnections(StructuralModel m) =>
         m.Connections.Where(c => c is DoubleAngleConnection || c is GenericConnection { Template: { } t } && Library.Contains(t)).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct();
+
+    private static IEnumerable<EntityRef> Templated(StructuralModel m, params string[] templates) =>
+        m.Connections.Where(c => c is GenericConnection { Template: { } t } && templates.Contains(t)).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct();
 
     // Terça ou viga com o z local para baixo e algum travamento ou telha que diz qual é a mesa de cima.
     private static IEnumerable<EntityRef> UpsideDownSteel(StructuralModel m) => m.Members.Where(x => Is(x.Material, MaterialKind.Steel) && SteelMemberDesigner.UpsideDown(x)

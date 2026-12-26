@@ -57,12 +57,12 @@ public static class TubeCapDesign
     }
 
     /// <summary>
-    /// Escada: chapa rente ao maior tubo (a cartela do banzo, na face do pilar, passa ao lado dela), de 12,5 a 25 mm, e
-    /// filetes de 5 a 8 mm; o primeiro que passa.
+    /// Escada: chapa 15 mm além do maior perfil de cada lado, de 12,5 a 25 mm, e filetes de 5 a 8 mm; o primeiro que passa.
+    /// Rente ao pilar, o filete de fora não tinha onde apoiar (só a borda da chapa no prolongamento da parede).
     /// </summary>
     public static TubeCapLayout Size(BraceSection column, BraceSection post, double tension, double shear)
     {
-        var width = Math.Max(Math.Max(column.Width, column.Depth), Math.Max(post.Width, post.Depth));
+        var width = Math.Max(Math.Max(column.Width, column.Depth), Math.Max(post.Width, post.Depth)) + 0.030;
         var ladder = (from t in new[] { 0.0125, 0.016, 0.019, 0.0224, 0.025 }
                       from a in new[] { 0.005, 0.006, 0.008 }
                       select new TubeCapLayout(width, t, a, a)).ToList();

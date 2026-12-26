@@ -11,8 +11,8 @@ namespace Reacao.Codes.Concrete.Foundations;
 public static class SpreadFooting
 {
     /// <summary>
-    /// Fração mínima da base comprimida com as cargas características: 2/3 (ABNT NBR 6122:2019, 7.6.2, como citado por
-    /// D. M. L. de Oliveira, trabalho de conclusão da especialização, UFMG, 2025, capítulo 6).
+    /// Fração mínima da base comprimida com as solicitações características: 2/3 (ABNT NBR 6122:2019, 7.6.2). Os 50 % do
+    /// mesmo item são do método de valores de cálculo, que o programa não usa no solo.
     /// </summary>
     public const double MinimumContact = 2.0 / 3;
 

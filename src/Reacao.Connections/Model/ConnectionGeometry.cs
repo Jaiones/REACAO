@@ -29,6 +29,70 @@ public static class ConnectionGeometry
     }
 
     /// <summary>
+    /// As peças como em <see cref="Plates"/>, mas a chapa de contorno côncavo (entalhada) sai em triângulos, um prisma
+    /// convexo cada: o teste de interferência (eixos separadores) só vale para convexos.
+    /// </summary>
+    internal static IReadOnlyList<PartSolid> ConvexPlates(StructuralModel model, GenericConnection c)
+    {
+        var prepared = ConnectionOperations.Prepared(model, c);
+        var concave = prepared.Operations.OfType<PlateOperation>().Where(p => !Convex(p.Outline)).ToDictionary(p => p.Id);
+        return Plates(model, c)
+            .SelectMany(s => concave.TryGetValue(s.Part, out var p)
+                ? Triangles(p.Outline).Select(t => new PartSolid(s.Part, Prism(Frame(model, c.Node, p.At), t, 0, p.Thickness)))
+                : [s])
+            .ToList();
+    }
+
+    private static double Cross((double U, double V) a, (double U, double V) b, (double U, double V) c) =>
+        (b.U - a.U) * (c.V - a.V) - (b.V - a.V) * (c.U - a.U);
+
+    private static bool Convex(IReadOnlyList<(double U, double V)> o)
+    {
+        var turns = o.Select((q, i) => Cross(o[(i + o.Count - 1) % o.Count], q, o[(i + 1) % o.Count])).Where(x => Math.Abs(x) > 1e-12).ToList();
+        return turns.All(x => x > 0) || turns.All(x => x < 0);
+    }
+
+    /// <summary>Triângulos anti-horários do polígono simples, por corte de orelhas (vértices alinhados caem fora).</summary>
+    internal static List<(double U, double V)[]> Triangles(IReadOnlyList<(double U, double V)> outline)
+    {
+        var area = outline.Select((q, i) => q.U * outline[(i + 1) % outline.Count].V - outline[(i + 1) % outline.Count].U * q.V).Sum();
+        var ring = (area >= 0 ? outline : outline.Reverse()).ToList();
+        var result = new List<(double U, double V)[]>();
+        while (ring.Count > 3)
+        {
+            var cut = false;
+            for (var i = 0; i < ring.Count && !cut; i++)
+            {
+                var (a, b, c) = (ring[(i + ring.Count - 1) % ring.Count], ring[i], ring[(i + 1) % ring.Count]);
+                var turn = Cross(a, b, c);
+                if (Math.Abs(turn) <= 1e-12)
+                {
+                    ring.RemoveAt(i);
+                    cut = true;
+                }
+                else if (turn > 0 && !ring.Any(q => q != a && q != b && q != c && Cross(a, b, q) >= 0 && Cross(b, c, q) >= 0 && Cross(c, a, q) >= 0))
+                {
+                    result.Add([a, b, c]);
+                    ring.RemoveAt(i);
+                    cut = true;
+                }
+            }
+
+            if (!cut)
+            {
+                break;
+            }
+        }
+
+        if (ring.Count == 3 && Math.Abs(Cross(ring[0], ring[1], ring[2])) > 1e-12)
+        {
+            result.Add([.. ring]);
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// Planos de referência (formato 32) como um quadrado de lado <paramref name="size"/> centrado na origem da colocação,
     /// uma face só e sem espessura: na vista ficam como plano auxiliar, e cortam a barra como uma chapa
     /// (<see cref="ConnectionOperations.Start"/>). Part = número da operação.
@@ -59,7 +123,44 @@ public static class ConnectionGeometry
 
         // Seção no plano (−normal, v), extrudada ao longo de u: −n × v = u, a ordem dos vértices segue para fora.
         var f = Frame(model, c.Node, p.At);
-        return Prism((f.Origin, f.N * -1, f.V, f.U), outline, 0, p.Length);
+        var axis = (f.Origin, f.N * -1, f.V, f.U);
+        return Prism(axis, outline, WeldedStart(model, c, p, axis, outline) ?? outline.Select(_ => 0.0).ToArray(), p.Length);
+    }
+
+    /// <summary>
+    /// Perfil soldado de topo numa barra (toco de diagonal): a ponta de cada vértice no plano da face da barra voltada para
+    /// ele, a mais próxima da origem, como o corte em esquadro de fábrica; nula se não houver solda numa barra nem face de frente.
+    /// </summary>
+    private static double[]? WeldedStart(StructuralModel model, GenericConnection c, ProfileOperation p,
+        (Vector3 Origin, Vector3 U, Vector3 V, Vector3 N) f, IReadOnlyList<(double U, double V)> outline)
+    {
+        if (c.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.Part == p.Id && w.TargetIsMember) is not { } weld
+            || Members(model, c).FirstOrDefault(m => m.Part == -weld.Target) is not { } target)
+        {
+            return null;
+        }
+
+        var faces = target.Faces.Select(q =>
+            {
+                var n = Vector3.Zero;
+                for (var i = 0; i < q.Length; i++)
+                {
+                    n += Vector3.Cross(q[i], q[(i + 1) % q.Length]);
+                }
+
+                n = n.Normalized();
+                return (N: n, D: Vector3.Dot(q[0] - f.Origin, n));
+            })
+            .Where(x => Vector3.Dot(x.N, f.N) < -0.5)
+            .ToList();
+        if (faces.Count == 0)
+        {
+            return null;
+        }
+
+        var (normal, distance) = faces.MinBy(x => Math.Abs(x.D));
+        var along = Vector3.Dot(f.N, normal);
+        return outline.Select(q => (distance - Vector3.Dot(f.U * q.U + f.V * q.V, normal)) / along).ToArray();
     }
 
     /// <summary>
@@ -210,7 +311,13 @@ public static class ConnectionGeometry
     /// os outros perfis (cantoneira, U, tubo, formados a frio) pelo contorno do catálogo. Tubo: um laço só, com o furo
     /// ligado ao contorno externo por uma ponte de ida e volta, para as tampas saírem como um polígono. Nulo = sem catálogo.
     /// </summary>
-    private static IReadOnlyList<(double U, double V)>? Outline(Member m) =>
+    /// <summary>Contorno da seção do perfil de catálogo pela designação (m, centro de gravidade na origem); nulo fora do catálogo.</summary>
+    internal static IReadOnlyList<(double U, double V)>? Outline(string designation) =>
+        ProfileCatalogs.WithUser.Select(x => x.TryFind(designation, out var found) ? found : null).FirstOrDefault(x => x is not null) is { } profile
+            ? Outline(profile)
+            : null;
+
+    internal static IReadOnlyList<(double U, double V)>? Outline(Member m) =>
         m.Section.Profile is { } reference
         && ProfileCatalogs.WithUser.FirstOrDefault(x => x.Name == reference.Catalog) is { } catalog
         && catalog.TryFind(reference.Designation, out var profile)

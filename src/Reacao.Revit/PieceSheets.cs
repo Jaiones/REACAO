@@ -194,7 +194,7 @@ internal static class PieceSheets
         return collector.OfClass(typeof(SpotDimension)).ToElementIds();
     }
 
-    private static string Title(Document doc, Kind kind, IEnumerable<int> bars) => string.Join(" = ", bars.Select(b => kind.NameOf(doc, b)));
+    private static string Title(Document doc, Kind kind, IEnumerable<int> bars) => RevitSheetNames.Title([.. bars.Select(b => kind.NameOf(doc, b))]);
 
     private static List<Rebar> RebarsOf(Document doc, IEnumerable<ElementId> hosts) => RebarWriter.Existing(doc, hosts.ToHashSet()).Select(doc.GetElement).Cast<Rebar>().ToList();
 

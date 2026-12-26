@@ -24,6 +24,20 @@ public static partial class FoundationDesigner
         var result = CheckRecord(f, loadsAt, nodeXY, seismic);
         if (result.Checks.Count > 0)
             result = result with { Checks = [.. result.Checks, CoverCheck(f, criteria ?? ConcreteCriteria.Default)] };
+        // Sapata isolada com lado abaixo de 60 cm em planta (NBR 6122:2019, 7.7.1).
+        if (result.Checks.Count > 0 && f.Kind == FoundationKind.Footing)
+        {
+            var side = Math.Min(f.A, f.B);
+            var u = side > 0 ? 0.60 / side : double.PositiveInfinity;
+            result = result with { Checks = [.. result.Checks, new MemberCheck("DIMENSAO_MINIMA", "Dimensão mínima em planta", Geotechnical with { Item = "7.7.1" }, "", 0, u,
+                Step("DIMENSAO_MINIMA", "Menor lado da sapata em planta", "min(a, b) ≥ 60 cm", u,
+                    Sym("a", f.A, "m", "lado na direção a"), Sym("b", f.B, "m", "lado na direção b"), Sym("mín", 0.60, "m", "menor lado permitido")))] };
+        }
+        // Na divisa, a profundidade de apoio pede pelo menos 1,5 m, salvo rocha ou obra de sapatas pequenas (7.7.2).
+        if (result.Checks.Count > 0 && f.Kind == FoundationKind.EdgeFooting && f.FillHeight is { } fill && fill + f.H < 1.5 - 1e-9)
+            result = result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "PROFUNDIDADE_DIVISA",
+                $"Sapata de divisa apoiada a {fill + f.H:0.##} m abaixo do topo do aterro (altura da sapata mais o aterro): nas divisas a profundidade de apoio pede pelo menos 1,5 m, salvo sobre rocha ou em obra com sapatas, na maioria, menores que 1,0 m.",
+                Geotechnical with { Item = "7.7.2" })] };
         // O pilar enterrado no aterro pede 45 mm de cobrimento nesse trecho (nota da Tabela 7.2); a barra do pilar é
         // detalhada com o cobrimento do critério, então fica como pendência visível.
         if (concreteColumn && f.FillHeight is > 0 && result.Checks.Count > 0 && (columnCover ?? (criteria ?? ConcreteCriteria.Default).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn)) < 0.045 - 1e-9)
