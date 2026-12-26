@@ -50,7 +50,7 @@ public sealed class DesignTools
     }
 
     [McpServerTool(Name = "reacao_como_passar", ReadOnly = true, Idempotent = true)]
-    [Description("Para \"por que esta barra não passa?\" e \"como faço passar?\": a verificação da barra com a trilha (Agora, como reacao_verificacoes com a barra) e os perfis mais leves da mesma família do catálogo que atendem, cada um conferido com o cálculo refeito com o perfil novo, com kg/m, kg a mais na barra, aproveitamento, a verificação que governa e a operação trocar_secao pronta para reacao_propor. Explique o porquê pela verificação que governa e pelo item da norma; ofereça as opções com o peso a mais e proponha só a que o usuário escolher. Só aço com família no catálogo; nos outros casos o Aviso diz o que fazer. Repita os números como vierem.")]
+    [Description("Para \"por que esta barra não passa?\" e \"como faço passar?\": a verificação da barra com a trilha (Agora, como reacao_verificacoes com a barra) e os perfis mais leves da mesma família do catálogo que atendem, cada um conferido com o cálculo refeito com o perfil novo, com kg/m, kg a mais na barra, aproveitamento, a verificação que governa e a operação trocar_secao pronta para reacao_propor. Explique o porquê pela verificação que governa e pelo item da norma; ofereça as opções com o peso a mais e proponha só a que o usuário escolher. Aço com família no catálogo e concreto retangular (Ret b x h: mesma largura, altura subindo de 5 em 5 cm); nos outros casos o Aviso diz o que fazer. Repita os números como vierem.")]
     public static HowToPassReport HowToPass([Description("Número da barra")] int barra,
         [Description("Quantas opções (padrão 3)")] int opcoes = 3,
         [Description(ReadTools.PathHelp)] string? path = null)
