@@ -114,6 +114,22 @@ public class ChannelTrussTests
         Assert.Equal(20 / filet.Value, filet.Verdict!.Utilization, 3);
     }
 
+    /// <summary>
+    /// Banzo U que segue pelo eixo de um pilar I (viga lateral do galpão IBLab nos pilares do meio) não passa por dentro dele:
+    /// termina dos dois lados, soldado pelo contorno, e as diagonais do nó também vão ao pilar.
+    /// </summary>
+    [Fact]
+    public void Banzo_que_segue_pelo_pilar_termina_dos_dois_lados()
+    {
+        var model = Truss();
+        var column = model.Members.First(m => m.Id == 5);
+        model.AddMember(new Member(7, model.AddNode(8, 0, 0, -4), model.Nodes.First(n => n.Id == 1), column.Section, column.Material) { Design = new MemberDesign { Role = MemberRole.Column } });
+        var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (30, 0), [4] = (-30, 0), [1] = (-50, 5), [2] = (-50, 0) });
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections.OfType<GenericConnection>().Where(c => c.Node == 1).ToList();
+        Assert.DoesNotContain(made, c => c.Template == nameof(BracingTemplates.ChannelJoint));
+        Assert.Equal([1, 2, 3, 4], made.Where(c => c.Template == nameof(BracingTemplates.ChannelEnd) && c.SupportingMember == 7).Select(c => c.SupportedMember).Order());
+    }
+
     /// <summary>Duas barras que se sobrepõem na borda da aba dividem a sobreposição: montante (90°) e diagonal a 45°.</summary>
     [Fact]
     public void Sobreposicao_sai_metade_de_cada()

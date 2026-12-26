@@ -108,6 +108,12 @@ public static partial class BracingTemplates
         // Banzos: pares em linha da mesma seção; o resto, barras de alma que cabem num deles.
         var pairs = channels.SelectMany(a => channels.Where(b => b.Id > a.Id && a.Section.Name == b.Section.Name
             && Vector3.Dot(Direction(a, node), Direction(b, node)) < -Math.Cos(Kink)).Select(b => (A: a, B: (Member?)b))).ToList();
+        // Banzo no eixo de um pilar I não passa por dentro dele: termina dos dois lados (ChannelEnd), e as barras de alma vão ao pilar.
+        if (here.Any(m => m.Design?.Role == MemberRole.Column && ConnectionChecks.Dimension(m, "tf") is not null && Math.Abs(Direction(m, node).Z) > 0.99))
+        {
+            pairs.Clear();
+        }
+
         if (pairs.Count == 0 && !here.Any(m => m.Design?.Role == MemberRole.Column))
         {
             var end = channels.Where(m => m.Design?.Role != MemberRole.Brace).OrderBy(m => Math.Abs(Direction(m, node).Z)).FirstOrDefault();
@@ -209,8 +215,7 @@ public static partial class BracingTemplates
             && BracingDesign.Section(m) is { Shape: BraceShape.Channel, ThinWall: true });
         foreach (var c in here.Where(m => m.Design?.Role is not (MemberRole.Column or MemberRole.Purlin) && !held.Contains(m.Id)
             && BracingDesign.Section(m) is { Shape: BraceShape.Channel, ThinWall: true }
-            && (m.Design?.Role == MemberRole.Brace ? truss && Math.Abs(Direction(m, node).Z) < Math.Cos(15 * Math.PI / 180) : Math.Abs(Direction(m, node).Z) < Math.Sin(25 * Math.PI / 180))
-            && !here.Any(o => o != m && o.Section.Name == m.Section.Name && Vector3.Dot(Direction(o, node), Direction(m, node)) < -Math.Cos(Kink))).ToList())
+            && (m.Design?.Role == MemberRole.Brace ? truss && Math.Abs(Direction(m, node).Z) < Math.Cos(15 * Math.PI / 180) : Math.Abs(Direction(m, node).Z) < Math.Sin(25 * Math.PI / 180))).ToList())
         {
             var cs = BracingDesign.Section(c)!;
             var leg = Math.Ceiling(cs.Thickness * 1000 - 1e-9) / 1000;
