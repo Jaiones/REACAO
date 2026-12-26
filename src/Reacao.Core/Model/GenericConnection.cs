@@ -513,6 +513,7 @@ public sealed record GenericConnection : SteelConnection
         {
             MemberModels = MemberModels?.Select(m => m with { Member = map(m.Member) }).ToList(),
             Template = Template,
+            Generated = MapGenerated(map),
         };
     }
 

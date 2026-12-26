@@ -156,7 +156,7 @@ public static partial class RevitConnections
                 texts["anchor.grade"] = b.AnchorSteel;
                 values["weld.leg"] = ColumnBaseDesign.ColumnWeldLeg;
                 if (b.ShearLug is { } lug)
-                    (values["lug.depth"], values["lug.width"], values["lug.thickness"]) = (lug.Depth, lug.Width, lug.Thickness);
+                    (values["lug.depth"], values["lug.width"], values["lug.thickness"], values["lug.weld"]) = (lug.Depth, lug.Width, lug.Thickness, ColumnBaseDesign.LugWeldLeg(lug, plate.PlateThickness));
                 break;
             case GenericConnection gc:
                 (type, missing) = Refine(model, gc, type, missing);

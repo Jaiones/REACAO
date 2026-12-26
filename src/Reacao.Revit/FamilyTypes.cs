@@ -11,7 +11,15 @@ internal sealed class FamilyTypes(Document doc, RevitPackage package)
     private readonly List<LoadedType> _types = ModelReader.LoadedTypes(doc);
     private readonly Dictionary<(string Section, bool Column, bool Concrete), (FamilySymbol? Loaded, FamilySymbol? Source, RevitTypeRecipe? Recipe)> _found = [];
 
-    public bool Has(RevitBar bar) => IsKnown(bar) || CanMake(bar);
+    private readonly Lazy<string?> _columnFile = new(() => FamilyMaker.InLibrary(doc, "Concreto-Retangular-Coluna.rfa", "M_Concreto-Retangular-Coluna.rfa",
+        "M_Concrete-Rectangular-Column.rfa", "Concrete-Rectangular-Column.rfa"));
+
+    public bool Has(RevitBar bar) => IsKnown(bar) || CanMake(bar) || CanLoad(bar);
+
+    private bool CanLoad(RevitBar bar) => bar.Kind == RevitBarKind.Column && IsConcrete(bar) && package.SectionOf(bar).Shape == RevitShape.Rectangle && _columnFile.Value is not null;
+
+    /// <summary>A família de pilar retangular da biblioteca do Revit, quando o projeto não tem nenhuma que sirva a uma destas barras.</summary>
+    public string? ToLoad(IEnumerable<RevitBar> bars) => bars.Any(b => !IsKnown(b) && CanLoad(b)) ? _columnFile.Value : null;
 
     private bool IsKnown(RevitBar bar) => Find(bar) is var f && (f.Loaded ?? f.Source) is not null;
 

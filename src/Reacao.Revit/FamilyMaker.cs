@@ -13,14 +13,18 @@ namespace Reacao.Revit;
 internal static class FamilyMaker
 {
     /// <summary>O modelo de família de vigas e contraventamentos deste Revit; o nome segue o idioma da instalação.</summary>
-    public static string? Template(Document doc)
+    public static string? Template(Document doc) => Template(doc, ["*vigas e contraventamentos*.rft", "*beams and braces*.rft"]);
+
+    /// <summary>O primeiro modelo de família com um destes nomes, de preferência o métrico e o de nome mais curto: "adaptativo" e "com base em padrão" não aceitam extrusão.</summary>
+    internal static string? Template(Document doc, string[] names)
     {
         var root = doc.Application.FamilyTemplatePath;
         if (!Directory.Exists(root))
             return null;
         var options = new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = true, MaxRecursionDepth = 3 };
-        return new[] { "*vigas e contraventamentos*.rft", "*beams and braces*.rft" }.SelectMany(p => Directory.EnumerateFiles(root, p, options))
+        return names.SelectMany(p => Directory.EnumerateFiles(root, p, options))
             .OrderBy(f => !Path.GetFileName(f).Contains("métric", StringComparison.OrdinalIgnoreCase) && !Path.GetFileName(f).Contains("metric", StringComparison.OrdinalIgnoreCase))
+            .ThenBy(f => Path.GetFileName(f).Length)
             .FirstOrDefault();
     }
 
@@ -38,22 +42,39 @@ internal static class FamilyMaker
                     throw new InvalidOperationException($"O Revit não aceitou a família da seção {section.Name}.");
             }
 
-            // O nome da família é o do arquivo.
-            var folder = Directory.CreateTempSubdirectory("reacao");
-            var file = Path.Combine(folder.FullName, $"Reação - {FileName(section.Name)}.rfa");
-            family.SaveAs(file);
-            using (var transaction = new Transaction(doc, "Família do Reação"))
-            {
-                transaction.Start();
-                if (!doc.LoadFamily(file))
-                    throw new InvalidOperationException($"O Revit não carregou a família da seção {section.Name}.");
-                transaction.Commit();
-            }
+            Into(doc, family, $"Reação - {FileName(section.Name)}");
         }
         finally
         {
             family.Close(false);
         }
+    }
+
+    /// <summary>O arquivo de família nas pastas de biblioteca deste Revit; nulo se a biblioteca não foi instalada.</summary>
+    internal static string? InLibrary(Document doc, params string[] files)
+    {
+        var options = new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = true, MaxRecursionDepth = 3 };
+        return doc.Application.GetLibraryPaths().Values.Where(Directory.Exists)
+            .SelectMany(folder => files.SelectMany(file => Directory.EnumerateFiles(folder, file, options))).FirstOrDefault();
+    }
+
+    /// <summary>Carrega no projeto a família aberta; o nome dela é o do arquivo.</summary>
+    internal static void Into(Document doc, Document family, string name)
+    {
+        var folder = Directory.CreateTempSubdirectory("reacao");
+        var file = Path.Combine(folder.FullName, $"{name}.rfa");
+        family.SaveAs(file);
+        Load(doc, file);
+    }
+
+    /// <summary>Carrega no projeto a família do arquivo; o projeto não pode ter transação aberta.</summary>
+    internal static void Load(Document doc, string file)
+    {
+        using var transaction = new Transaction(doc, "Família do Reação");
+        transaction.Start();
+        if (!doc.LoadFamily(file))
+            throw new InvalidOperationException($"O Revit não carregou a família {Path.GetFileNameWithoutExtension(file)}.");
+        transaction.Commit();
     }
 
     private static void Draw(Document family, RevitSection section)

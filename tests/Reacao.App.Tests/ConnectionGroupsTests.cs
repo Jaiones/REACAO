@@ -44,6 +44,23 @@ public sealed class ConnectionGroupsTests : IDisposable
         Assert.Empty(EditSweepTests.Dangling(changed));
     }
 
+    /// <summary>
+    /// Formato 53: trocar a ligação na janela mantém a marca da geometria da gravada, e a ligação antiga, sem marca,
+    /// continua sem ela (só gerar de novo marca; senão abrir, mexer numa medida e salvar esconderia a geometria velha).
+    /// </summary>
+    [Fact]
+    public void Troca_na_janela_nao_marca_ligacao_antiga()
+    {
+        var d = ModelBridge.FromModel(FileRoundTripAuditTests.Full());
+        var (c, _) = Grouped(d);
+        Assert.NotNull(c.Generated);
+        var after = new GenericConnection(c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face, c.Operations.Select((o, i) => i == 0 ? o with { Enabled = !o.Enabled } : o).ToList(), c.OtherMembers) { MemberModels = c.MemberModels, Template = c.Template };
+        Assert.Equal(c.Generated, ConnectionEdits.Replace(after).Apply(d).Connections.Single(x => x.Id == c.Id).Generated);
+
+        var old = d with { Connections = d.Connections.Replace(c, c with { Generated = null }) };
+        Assert.Null(ConnectionEdits.Replace(after).Apply(old).Connections.Single(x => x.Id == c.Id).Generated);
+    }
+
     [Fact]
     public void Janela_segue_o_no_escolhido_e_aplica_as_iguais()
     {
