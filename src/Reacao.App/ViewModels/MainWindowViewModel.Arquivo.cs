@@ -80,9 +80,13 @@ public sealed partial class MainWindowViewModel
             if (SafetyRedoMessage() is { Length: > 0 } redo)
             {
                 Message = (Message + " " + redo).Trim();
+                Dock.Messages?.Show(SafetyRedoRows());
                 // "Já refiz" passa o projeto ao nível atual (vale ao salvar); senão o aviso volta na próxima abertura.
                 if (await Dialogs.AskYesNoAsync(_l["open.safetyRedo.title"], redo, _l["open.safetyRedo.done"], _l["open.safetyRedo.later"]))
+                {
                     Session.MarkSafetyFixesDone();
+                    Dock.Messages?.Show([]);
+                }
             }
             // Vento gravado por um gerador mais antigo, ou com a geometria mudada fora do programa: avisa já na abertura.
             if (Reacao.Editor.Editing.WindEdits.StaleCases(Session.Document) is { Count: > 0 } stale)

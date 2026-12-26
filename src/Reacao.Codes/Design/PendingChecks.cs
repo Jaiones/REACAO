@@ -14,6 +14,7 @@ public static class PendingChecks
     public static readonly IReadOnlySet<string> Codes = new HashSet<string>(StringComparer.Ordinal)
     {
         "SEM_SERVICO", // flecha, solo ou estacas sem combinação de serviço
+        ConnectionPendingNote, // ligação: modo de falha possível que a verificação não cobre (ConnectionCheckResult.Pending)
         "SEM_ELU", // bielas e tirantes sem combinação última
         "FLEXAO_OBLIQUA_VIGA",
         "NORMAL_NA_VIGA", // viga de concreto com normal alta, sem flexo-compressão
@@ -68,6 +69,9 @@ public static class PendingChecks
     /// <summary>Base de pilar sem ligação gravada, verificada com a base que o gerador faria (pré-dimensionamento).</summary>
 
     public const string PreliminaryBaseNote = "BASE_PRE_DIMENSIONADA";
+
+    /// <summary>Nota da ligação com um modo de falha que a verificação não cobre (o cone dos chumbadores sem a fundação, por exemplo).</summary>
+    public const string ConnectionPendingNote = "LIGACAO_PENDENCIA";
 
     /// <summary>Nota de pendência da barra com furo na alma (formato 47) sem verificação do furo.</summary>
     public const string WebOpeningsNote = "FURO_NA_ALMA_NAO_VERIFICADO";

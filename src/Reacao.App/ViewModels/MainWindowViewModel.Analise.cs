@@ -304,7 +304,7 @@ public sealed partial class MainWindowViewModel
         LastResults = set;
         _resultsDocument = doc;
         _linearOf = null; // o OpenSees e a comparação também passam por aqui; quem fez a linear do Reação marca depois
-        Dock.Messages!.Show(set.Messages);
+        Dock.Messages!.Show([.. set.Messages, .. SafetyRedoRows()]);
         ResultsView.SetResults(set, doc);
         RefreshResultTables(); // o estado escolhido pode ser igual ao de antes, e aí ninguém avisa as tabelas
         if (set.HasResults && ResultsView.Quantity?.Value == Reacao.Editor.Results.DiagramQuantity.None && !ResultsView.ShowDeformed)
