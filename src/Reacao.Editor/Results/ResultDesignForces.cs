@@ -312,6 +312,8 @@ public sealed class ResultDesignForces : IDesignForces
         return (max, local is null ? null : (maxZ, maxY));
     }
 
+    public double CompositeStiffness(int memberId) => AnalysisRunner.CompositeOf(Set.Plumb!)?.GetValueOrDefault(memberId, 1) ?? 1;
+
     public double DeflectionSpanFactor(int memberId) =>
         Chain(memberId) is { FreeEnd: not null } ? 2 : 1;
 

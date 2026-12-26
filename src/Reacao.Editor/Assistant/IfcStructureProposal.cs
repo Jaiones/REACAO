@@ -79,14 +79,16 @@ public static class IfcStructureProposal
         var items = new List<(string, string)>();
         foreach (var c in layout.Columns.Where(c => !Exists(new(c.X, c.Y, c.Bottom), new(c.X, c.Y, c.Top))))
         {
-            ops.Add(new AddMemberOp(c.X, c.Y, c.Bottom, c.X, c.Y, c.Top, fck is { } f ? ColumnSection(layout, c, f) : choice.Column, choice.Material, Funcao: "pilar"));
+            // aço com as seções de partida (não trocadas pelo usuário): o pilar sai pelo comprimento e pela carga, não fixo
+            var section = fck is { } f ? ColumnSection(layout, c, f) : choice == IfcStructureChoice.Steel ? SteelColumn(layout, c) : choice.Column;
+            ops.Add(new AddMemberOp(c.X, c.Y, c.Bottom, c.X, c.Y, c.Top, section, choice.Material, Funcao: "pilar"));
             items.Add((c.Storey, "pilar"));
         }
 
         foreach (var b in layout.Beams.SelectMany(b => Split(layout, b)).Where(b => !Exists(new(b.X1, b.Y1, b.Z), new(b.X2, b.Y2, b.Z))))
         {
-            ops.Add(new AddMemberOp(b.X1, b.Y1, b.Z, b.X2, b.Y2, b.Z, fck is null ? choice.BeamOn(b.WallThickness) : BeamSection(layout, b, warnings),
-                choice.Material, Funcao: "viga", Torcao: concrete ? CompatibilityTorsion : null));
+            ops.Add(new AddMemberOp(b.X1, b.Y1, b.Z, b.X2, b.Y2, b.Z, fck is not null ? BeamSection(layout, b, warnings) : choice == IfcStructureChoice.Steel ? SteelBeam(layout, b) : choice.BeamOn(b.WallThickness),
+                choice.Material, Funcao: "viga", Torcao: concrete ? CompatibilityTorsion : null, Insercao: "topo"));
             items.Add((b.Storey, "viga"));
         }
 
@@ -260,6 +262,81 @@ public static class IfcStructureProposal
     /// </summary>
     private static string ColumnSection(IfcStructureLayout layout, IfcProposedColumn c, double fck)
     {
+        var (area, above, position) = Influence(layout, c);
+        // esbeltez: λ = 3,46·ℓ/b até MaxColumnSlenderness, com ℓ a altura do lance
+        var slender = Math.Ceiling(3.46 * (c.Top - c.Bottom) / MaxColumnSlenderness / 0.05 - 1e-9) * 0.05;
+        // a esbeltez só manda quando a seção pela carga sai mais fina que ela (senão a seção alongava à toa)
+        var (w, h) = PreDesign.Column(area, above, fck, position);
+        if (Math.Min(w, h) < slender - 1e-9)
+            (w, h) = PreDesign.Column(area, above, fck, position, width: slender);
+        return Ret(w, h);
+    }
+
+    /// <summary>
+    /// Perfis H laminados (Gerdau W de mesa larga e HP) por massa, candidatos a pilar de aço, a partir de 200 mm de altura: o
+    /// W 150 passava na carga axial e reprovava à flexo-compressão com as vigas chegando (Clínica).
+    /// </summary>
+    private static readonly Lazy<IReadOnlyList<Reacao.Catalogs.Profiles.CatalogProfile>> SteelColumns = new(() =>
+        Reacao.Catalogs.Profiles.ProfileCatalogs.Gerdau.Profiles
+            .Where(p => p.Properties.Height >= 0.195 && (p.Designation.StartsWith("HP ", StringComparison.Ordinal)
+                || (p.Designation.StartsWith("W ", StringComparison.Ordinal) && p["bf"] >= 0.9 * p["d"])))
+            .OrderBy(p => p.MassPerMeter).ToList());
+
+    /// <summary>Perfis I laminados (Gerdau W de mesa estreita) por massa, candidatos a viga de aço.</summary>
+    private static readonly Lazy<IReadOnlyList<Reacao.Catalogs.Profiles.CatalogProfile>> SteelBeams = new(() =>
+        Reacao.Catalogs.Profiles.ProfileCatalogs.Gerdau.Profiles
+            .Where(p => p.Designation.StartsWith("W ", StringComparison.Ordinal) && p["bf"] < 0.9 * p["d"])
+            .OrderBy(p => p.MassPerMeter).ToList());
+
+    /// <summary>
+    /// Viga de aço: a de partida (<see cref="IfcStructureChoice.Steel"/>) quando ela vence o vão até os pilares com altura de
+    /// pelo menos vão/20 e L/r do eixo fraco até <see cref="MaxSteelSlenderness"/> (a viga do pórtico recebe compressão e
+    /// reprovava pelo limite de 200 da NBR 8800:2024, 5.2.8.1); senão, o perfil I mais leve que atende os dois.
+    /// </summary>
+    internal static string SteelBeam(IfcStructureLayout layout, IfcProposedBeam b)
+    {
+        var span = Run(layout, b);
+        if (double.IsInfinity(span))
+            span = b.Length;
+        bool Fits(Reacao.Catalogs.Profiles.CatalogProfile p) =>
+            p.Properties.Height >= span / 20 - 1e-9 && span / Math.Sqrt(Math.Min(p.Properties.Ix, p.Properties.Iy) / p.Properties.Area) <= MaxSteelSlenderness;
+        var start = Reacao.Catalogs.Profiles.ProfileCatalogs.Gerdau.Find(IfcStructureChoice.Steel.Beam);
+        return Fits(start) ? start.Designation : SteelBeams.Value.FirstOrDefault(Fits)?.Designation ?? SteelBeams.Value[^1].Designation;
+    }
+
+    /// <summary>Esbeltez máxima do pilar de aço proposto (L/r com K = 1): folga sobre o limite de 200 da NBR 8800:2024, 5.2.8.1.</summary>
+    public const double MaxSteelSlenderness = 150;
+
+    /// <summary>
+    /// Pilar de aço: o perfil H mais leve com L/r ≤ <see cref="MaxSteelSlenderness"/> (K = 1, r do eixo fraco) e
+    /// χ·A·fy/1,10 ≥ γcorr·Nd (NBR 8800:2024, 5.3.2 e 5.3.3, Q = 1; fy = 345 MPa do A572 Grau 50, E = 200 GPa), com Nd e
+    /// γcorr pela área de influência como no pilar de concreto (<see cref="PreDesign.Column"/>).
+    /// </summary>
+    internal static string SteelColumn(IfcStructureLayout layout, IfcProposedColumn c)
+    {
+        var (area, above, position) = Influence(layout, c);
+        var nd = 1.4 * area * (12 * (above + 0.7) + 1.5);
+        var gamma = position switch { ColumnPosition.Corner => 3.4, ColumnPosition.Edge => 2.2, _ => 1.4 };
+        var length = c.Top - c.Bottom;
+        const double fy = 345_000, e = 200e6;
+        foreach (var p in SteelColumns.Value)
+        {
+            var props = p.Properties;
+            var r = Math.Sqrt(Math.Min(props.Ix, props.Iy) / props.Area);
+            var lambda = length / r;
+            if (lambda > MaxSteelSlenderness)
+                continue;
+            var l0 = lambda / Math.PI * Math.Sqrt(fy / e);
+            var chi = l0 <= 1.5 ? Math.Pow(0.658, l0 * l0) : 0.877 / (l0 * l0);
+            if (chi * props.Area * fy / 1.10 >= gamma * nd)
+                return p.Designation;
+        }
+
+        return SteelColumns.Value[^1].Designation;
+    }
+
+    private static (double Area, int Above, ColumnPosition Position) Influence(IfcStructureLayout layout, IfcProposedColumn c)
+    {
         bool At(double x, double y) => Math.Abs(x - c.X) < Near && Math.Abs(y - c.Y) < Near;
         var beams = layout.Beams.Where(b => Math.Abs(b.Z - c.Top) < Near && (At(b.X1, b.Y1) || At(b.X2, b.Y2))).ToList();
         // cada laje reparte a área entre os pilares do contorno dela (não entre os cantos: canto sem pilar é viga em viga)
@@ -277,13 +354,7 @@ public static class IfcStructureProposal
             : directions.Count == 3 || (directions.Count == 2 && Math.Abs(Math.Abs(directions[0] - directions[1]) - Math.PI) < 0.1) ? ColumnPosition.Edge
             : ColumnPosition.Corner;
         var above = layout.Columns.Count(o => o != c && Math.Abs(o.X - c.X) < Near && Math.Abs(o.Y - c.Y) < Near && o.Bottom >= c.Top - Near);
-        // esbeltez: λ = 3,46·ℓ/b até MaxColumnSlenderness, com ℓ a altura do lance
-        var slender = Math.Ceiling(3.46 * (c.Top - c.Bottom) / MaxColumnSlenderness / 0.05 - 1e-9) * 0.05;
-        // a esbeltez só manda quando a seção pela carga sai mais fina que ela (senão a seção alongava à toa)
-        var (w, h) = PreDesign.Column(area, above, fck, position);
-        if (Math.Min(w, h) < slender - 1e-9)
-            (w, h) = PreDesign.Column(area, above, fck, position, width: slender);
-        return Ret(w, h);
+        return (area, above, position);
     }
 
     /// <summary>

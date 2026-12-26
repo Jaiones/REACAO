@@ -6,7 +6,11 @@ using Reacao.Core.Model;
 namespace Reacao.Connections.Model;
 
 /// <summary>Diagonal lida de uma ligação genérica de contraventamento.</summary>
-public sealed record BraceRead(Member Brace, BraceSection Section, BraceLayout Layout, BraceGeometry Geometry);
+public sealed record BraceRead(Member Brace, BraceSection Section, BraceLayout Layout, BraceGeometry Geometry)
+{
+    /// <summary>Cantoneiras nas mesas da diagonal I emendada (<see cref="BracingTemplates.IAngleSplice"/>); nula sem elas.</summary>
+    public FlangeAngleLayout? FlangeAngles { get; init; }
+}
 
 /// <summary>Emenda de tubo lida de uma ligação genérica.</summary>
 public sealed record SpliceRead(Member Tube, BraceSection Section, TubeSpliceLayout Layout);
@@ -28,7 +32,7 @@ public sealed record BoxSpliceRead(Member Tube, BraceSection Section, BoxSpliceL
 /// face), e cresce até depois da ligação da diagonal. Peças nos eixos locais da diagonal, com x a partir do nó. O rasgo
 /// do tubo não é uma operação do formato: a vista o desenha a partir das chapas soldadas no tubo (ConnectionGeometry.Members).
 /// </summary>
-public static class BracingTemplates
+public static partial class BracingTemplates
 {
     /// <summary>Folga entre a face do apoio e a ponta da peça ligada, e entre a cartela e a ponta do tubo (m).</summary>
     public const double Gap = 0.015;
@@ -256,8 +260,58 @@ public static class BracingTemplates
         return Build(model, id, node, null, braces, nameof(Crossing));
     }
 
+    /// <summary>Nomes dos parafusos das cantoneiras das mesas da diagonal I (<see cref="IAngleSplice"/>).</summary>
+    public const string FlangeAngleGussetBolts = "Parafusos da cantoneira na cartela", FlangeAngleFlangeBolts = "Parafusos da cantoneira na mesa";
+
+    /// <summary>
+    /// Diagonal I com a alma emendada na cartela (como <see cref="Brace"/>) e, em cada mesa, uma cantoneira com uma aba
+    /// parafusada na face de fora da mesa e a outra na cartela ("Bracing I splice angle single" do Revit). A cartela fica mais
+    /// larga para receber as abas.
+    /// </summary>
+    public static GenericConnection IAngleSplice(StructuralModel model, int id, int node, int brace, int support, BraceLayout l, FlangeAngleLayout angles)
+    {
+        ArgumentNullException.ThrowIfNull(l);
+        ArgumentNullException.ThrowIfNull(angles);
+        if (model.Members.FirstOrDefault(m => m.Id == brace) is not { } b || BracingDesign.Section(b) is not { Shape: BraceShape.ISection } s || l.Welded)
+        {
+            throw new ArgumentException("As cantoneiras das mesas são só para diagonal I parafusada.");
+        }
+
+        if (angles.Bolts < 1 || !(angles.Gauge > angles.Thickness + l.Diameter / 2) || !(angles.Leg > angles.Gauge) || !(angles.Leg + l.Gusset / 2 <= s.Depth / 2 + 1e-9))
+        {
+            throw new ArgumentException("Cantoneira da mesa com gabarito além da espessura, aba além do gabarito e que caiba na meia mesa.");
+        }
+
+        return Build(model, id, node, support, new[] { (brace, l) }, nameof(Brace), angles: angles);
+    }
+
+    /// <summary>Nome dos parafusos da cantoneira de apoio na face do apoio (<see cref="AngleCleat"/>).</summary>
+    public const string CleatBoltsName = "Parafusos da cantoneira no apoio";
+
+    /// <summary>
+    /// Diagonal de tubo com a chapa no rasgo parafusada na aba de uma cantoneira ("Tube angle bracing" do Revit): a aba no plano
+    /// da diagonal faz o papel da cartela, com a espessura dela, e a outra aba, de largura <see cref="CleatLayout.Leg"/>, é
+    /// aparafusada na face do apoio por uma linha de parafusos ao longo da face, a <see cref="CleatLayout.Gauge"/> do dorso.
+    /// </summary>
+    public static GenericConnection AngleCleat(StructuralModel model, int id, int node, int brace, int support, BraceLayout l, CleatLayout cleat)
+    {
+        ArgumentNullException.ThrowIfNull(l);
+        ArgumentNullException.ThrowIfNull(cleat);
+        if (l.Welded || l.Sandwich || model.Members.FirstOrDefault(m => m.Id == brace) is not { } b || BracingDesign.Section(b) is not { Tube: true })
+        {
+            throw new ArgumentException("A cantoneira de apoio recebe só tubo com uma chapa parafusada no rasgo.");
+        }
+
+        if (cleat.Bolts < 2 || !(cleat.Gauge > l.Gusset + cleat.Diameter / 2) || !(cleat.Leg > cleat.Gauge))
+        {
+            throw new ArgumentException("A cantoneira de apoio precisa de ao menos dois parafusos, gabarito além da aba e aba além do gabarito.");
+        }
+
+        return Build(model, id, node, support, new[] { (brace, l with { SupportWeldLeg = 0 }) }, nameof(AngleCleat), cleat: cleat);
+    }
+
     private static GenericConnection Build(StructuralModel model, int id, int node, int? support, IReadOnlyList<(int Brace, BraceLayout Layout)> braces, string template,
-        BoltGroup? legBolts = null, double minFace = 0)
+        BoltGroup? legBolts = null, double minFace = 0, CleatLayout? cleat = null, FlangeAngleLayout? angles = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(braces);
@@ -267,12 +321,14 @@ public static class BracingTemplates
         }
 
         var all = braces.Select(b => b.Brace).ToList();
-        var (t, leg) = (braces.Max(b => b.Layout.Gusset), support is null || legBolts is not null ? 0 : braces.Max(b => b.Layout.SupportWeldLeg));
+        var (t, leg) = (braces.Max(b => b.Layout.Gusset), support is null || legBolts is not null || cleat is not null ? 0 : braces.Max(b => b.Layout.SupportWeldLeg));
         var items = braces.Select(b =>
         {
             var l = b.Layout with { Gusset = t, SupportWeldLeg = leg };
             var (_, s, p) = Resolve(model, node, b.Brace, support ?? Reference(model, node, b.Brace, all));
-            return (Id: b.Brace, Layout: l, Section: s, Plane: p, Geometry: Geometry(p, s, l), Frame: ConnectionGeometry.Frame(model, node, Place(p, b.Brace, 0, 0, 0)));
+            // Cantoneira de apoio: a aba no plano da diagonal começa na face de fora da outra aba.
+            p = cleat is null ? p : p with { Face = p.Face + t };
+            return (Id: b.Brace, Layout: l, Section: s, Plane: p, Geometry: Geometry(p, angles is null ? s : s with { Width = s.Width + 2 * angles.Leg }, l), Frame: ConnectionGeometry.Frame(model, node, Place(p, b.Brace, 0, 0, 0)));
         }).ToList();
 
         // Cartela no plano da primeira diagonal: cantos de cada cartela levados a esse plano.
@@ -385,10 +441,25 @@ public static class BracingTemplates
             ops.Add(new CutOperation(Next(), brace, tabbed ? g.TubeEnd : g.Start) { Name = items.Count == 1 ? "Corte da diagonal" : $"Corte da diagonal {brace}" });
             if (ops.Count == 1)
             {
-                ops.Add(new PlateOperation(2, outline, t, BracingDesign.Steel, Place(p, brace, 0, 0, o0)) { Name = support is null ? "Chapa central" : "Cartela" });
+                ops.Add(new PlateOperation(2, outline, t, BracingDesign.Steel, Place(p, brace, 0, 0, o0)) { Name = support is null ? "Chapa central" : cleat is null ? "Cartela" : "Aba da cantoneira na diagonal" });
                 if (support is { } on && lap is { } at)
                 {
                     ops.Add(new BoltOperation(3, legBolts!, Place(p, brace, at.U, at.V, o0) with { Rotation = at.Rotation }, new[] { 2, -on }) { Name = "Parafusos da chapa na perna" });
+                }
+                else if (support is { } on3 && cleat is { } k)
+                {
+                    // Aba no apoio: no plano da face (u ao longo da face, v ao longo da normal da cartela), do dorso (o0) a o0 + aba.
+                    var fp = first.Plane;
+                    var mid = along.Count > 1 ? (along.Max() + along.Min()) / 2 : 0;
+                    var length = Math.Max(weld, (k.Bolts - 1) * k.Pitch + 2 * k.EndDistance);
+                    var face0 = fp.Face - t;
+                    PartPlacement OnFace(double o) => Place(fp, brace, face0 * fp.Nu - mid * fp.Nv, face0 * fp.Nv + mid * fp.Nu, o) with
+                        { Rotation = Math.Atan2(fp.Nu, -fp.Nv), Tilt = Math.PI / 2 };
+                    var h = length / 2;
+                    ops.Add(new PlateOperation(3, new[] { (-h, o0), (h, o0), (h, o0 + k.Leg), (-h, o0 + k.Leg) }, t, BracingDesign.Steel, OnFace(0)) { Name = "Aba da cantoneira no apoio" });
+                    ops.Add(new ContactOperation(4, 2, 3, ContactKind.Welded) { Name = "Canto da cantoneira" });
+                    ops.Add(new BoltOperation(5, new BoltGroup(k.Diameter, BracingDesign.Grade, 1, k.Bolts, 0, k.Pitch, k.EndDistance, k.EndDistance),
+                        OnFace(o0 + k.Gauge), new[] { 3, -on3 }) { Name = CleatBoltsName });
                 }
                 else if (support is { } on2)
                 {
@@ -414,6 +485,38 @@ public static class BracingTemplates
                     { Name = "Parafusos na cartela" });
                 ops.Add(new BoltOperation(Next(), group, Place(p, brace, g.TubeEnd + l.EndDistance + (l.Bolts - 1) * l.Pitch / 2, 0, Off(0, 0)), new[] { parts[0], -brace, parts[1] })
                     { Name = "Parafusos na alma" });
+                if (angles is { } fa)
+                {
+                    // Cantoneira em cada mesa: aba na face +o da cartela, de d/2 para fora, e aba na face de fora da mesa, de
+                    // o = t/2 + t_a a t/2 + aba (o canto fica na aba da cartela). Parafusos na cartela antes da ponta dela e na mesa
+                    // depois da ponta do I.
+                    var (d2, face, ta) = (s.Width / 2, l.Gusset / 2, fa.Thickness);
+                    var run = 2 * fa.EndDistance + (fa.Bolts - 1) * fa.Pitch;
+                    var (u0, u1) = (g.GussetEnd - run, g.TubeEnd + run);
+                    var angleBolts = new BoltGroup(l.Diameter, BracingDesign.Grade, 1, fa.Bolts, 0, fa.Pitch, fa.EndDistance, fa.EndDistance);
+                    var xy = p.Kind == PartPlane.XY;
+                    foreach (var side in new[] { 1, -1 })
+                    {
+                        var (v0, v1) = side > 0 ? (d2, d2 + fa.Leg) : (-d2 - fa.Leg, -d2);
+                        var onGusset = Next();
+                        ops.Add(new PlateOperation(onGusset, new[] { (u0, v0), (u1, v0), (u1, v1), (u0, v1) }, ta, BracingDesign.Steel, Place(p, brace, 0, 0, Off(face, ta)))
+                            { Name = $"Cantoneira da mesa ({(side > 0 ? 1 : 2)}), aba na cartela" });
+                        // Aba na mesa: plano com u e a normal da cartela, por fora da mesa (v de d/2 a d/2 + t_a do lado +).
+                        var (oa, ob1) = (face + ta, face + fa.Leg);
+                        var onFlange = Next();
+                        ops.Add(new PlateOperation(onFlange, xy ? new[] { (u0, oa), (u1, oa), (u1, ob1), (u0, ob1) } : new[] { (u0, -ob1), (u1, -ob1), (u1, -oa), (u0, -oa) }, ta, BracingDesign.Steel,
+                            xy ? new PartPlacement(brace, 0, side > 0 ? d2 + ta : -d2, 0, PartPlane.XZ) : new PartPlacement(brace, 0, 0, side > 0 ? d2 : -d2 - ta, PartPlane.XY))
+                            { Name = $"Cantoneira da mesa ({(side > 0 ? 1 : 2)}), aba na mesa" });
+                        ops.Add(new ContactOperation(Next(), onGusset, onFlange, ContactKind.Welded) { Name = "Canto da cantoneira" });
+                        ops.Add(new BoltOperation(Next(), angleBolts, Place(p, brace, g.GussetEnd - run / 2, side * (d2 + fa.Gauge), Off(face, 0)), new[] { onGusset, 2 })
+                            { Name = FlangeAngleGussetBolts });
+                        var (ub, ob) = (g.TubeEnd + run / 2, face + fa.Gauge);
+                        ops.Add(new BoltOperation(Next(), angleBolts,
+                            xy ? new PartPlacement(brace, ub, side * d2, ob, PartPlane.XZ) : new PartPlacement(brace, ub, -ob, side * d2, PartPlane.XY), new[] { onFlange, -brace })
+                            { Name = FlangeAngleFlangeBolts });
+                    }
+                }
+
                 continue;
             }
 
@@ -1281,11 +1384,13 @@ public static class BracingTemplates
         var onSupport = crossing is null ? welds.FirstOrDefault(w => w.Target == support.Id) : null;
         // Chapa de nó aparafusada na perna de cantoneira: a chapa é a outra peça dos parafusos na perna.
         var onLeg = crossing is null && onSupport is null ? LegBoltsOf(c) : null;
+        // Cantoneira de apoio: a "cartela" é a aba no plano da diagonal, a outra peça do canto.
+        var onCleat = crossing is null && onSupport is null ? ReadCleat(c) : null;
         // Sem solda no apoio (cruzamento), a chapa central é a primeira chapa, como Crossing monta.
         var gusset = crossing is null
-            ? ops.OfType<PlateOperation>().FirstOrDefault(p => p.Id == (onSupport?.Part ?? onLeg?.Parts.First(x => x > 0)))
+            ? ops.OfType<PlateOperation>().FirstOrDefault(p => p.Id == (onSupport?.Part ?? onCleat?.Gusset ?? onLeg?.Parts.First(x => x > 0)))
             : ops.OfType<PlateOperation>().MinBy(p => p.Id);
-        if ((crossing is null && onSupport is null && onLeg is null) || gusset is null)
+        if ((crossing is null && onSupport is null && onLeg is null && onCleat is null) || gusset is null)
         {
             return null;
         }
@@ -1303,8 +1408,17 @@ public static class BracingTemplates
 
             var gb = onGusset!.Layout;
             var il = new BraceLayout(gb.Columns, gb.Diameter, gb.Gauge, gb.EndDistance, gusset.Thickness, 0, 0, onSupport?.Weld.Leg ?? 0, splice.Thickness, true);
-            var ig = Geometry(ip, s, il);
-            return new BraceRead(brace, s, il, onSupport is null ? ig : ig with { SupportWeld = Math.Min(ig.SupportWeld, onSupport.Weld.Length) });
+            // Cantoneiras nas mesas: a aba na cartela dá a aba e a espessura; os parafusos nela, a linha e o gabarito.
+            FlangeAngleLayout? fa = null;
+            if (ops.OfType<BoltOperation>().FirstOrDefault(b => b.Name == FlangeAngleGussetBolts && b.Parts.Contains(gusset.Id)) is { } ab
+                && ops.OfType<PlateOperation>().FirstOrDefault(x => x.Id == ab.Parts[0]) is { } legA)
+            {
+                var v = Math.Abs(ip.Kind == PartPlane.XY ? ab.At.Y : ab.At.Z);
+                fa = new FlangeAngleLayout(Math.Round(legA.Outline.Max(z => z.V) - legA.Outline.Min(z => z.V), 6), legA.Thickness, ab.Layout.Columns, ab.Layout.Gauge, ab.Layout.EndDistance, Math.Round(v - s.Width / 2, 6));
+            }
+
+            var ig = Geometry(ip, fa is null ? s : s with { Width = s.Width + 2 * fa.Leg }, il);
+            return new BraceRead(brace, s, il, onSupport is null ? ig : ig with { SupportWeld = Math.Min(ig.SupportWeld, onSupport.Weld.Length) }) { FlangeAngles = fa };
         }
 
         var onBrace = welds.FirstOrDefault(w => w.Target == brace.Id);
@@ -1730,6 +1844,13 @@ public static class BracingTemplates
                 }
             }
 
+            // Treliça leve de U: banzo U deitado com diagonais e montantes U encaixados entre as abas, soldados nelas.
+            if (!taken.Contains(node.Id))
+            {
+                ChannelTruss(model, forces, node.Id, here, existing, created, keys, ref next);
+                ChannelEnds(model, node.Id, here, existing, created, keys, ref next);
+            }
+
             // Montante (tubo, cantoneira ou 2L) sobre pilar tubular ou I mais baixo, em linha e com outra seção (o montante de
             // ponta da treliça apoiada no topo do pilar): chapa de topo no pilar. As outras barras do nó vão para a cartela.
             if (here.FirstOrDefault(m => m.Design?.Role == MemberRole.Column && BracingDesign.Footprint(m) is { Tube: true } or { Shape: BraceShape.ISection }
@@ -2143,7 +2264,29 @@ public static class BracingTemplates
 
     /// <summary>Os parafusos da chapa na perna de cantoneira (chapa e −perna), se a cartela for aparafusada nela.</summary>
     public static BoltOperation? LegBoltsOf(GenericConnection c) =>
-        c.Operations.OfType<BoltOperation>().FirstOrDefault(b => b.Enabled && b.Parts.Count == 2 && b.Parts.Contains(-c.SupportingMember) && b.Parts.Any(x => x > 0));
+        c.Operations.OfType<BoltOperation>().FirstOrDefault(b => b.Enabled && b.Name != CleatBoltsName && b.Parts.Count == 2 && b.Parts.Contains(-c.SupportingMember) && b.Parts.Any(x => x > 0));
+
+    /// <summary>
+    /// A cantoneira de apoio de <see cref="AngleCleat"/>: medidas, aba no plano da diagonal (<c>Gusset</c>), espessura e o dorso
+    /// (<c>Back</c>, posição do dorso ao longo da normal da cartela); nula se a ligação não tiver uma.
+    /// </summary>
+    public static (CleatLayout Layout, int Gusset, double Thickness, double Back)? ReadCleat(GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(c);
+        var ops = c.Operations.Where(o => o.Enabled).ToList();
+        if (ops.OfType<BoltOperation>().FirstOrDefault(b => b.Name == CleatBoltsName && b.Parts.Count == 2 && b.Parts.Contains(-c.SupportingMember)) is not { } bolts
+            || ops.OfType<PlateOperation>().FirstOrDefault(p => p.Id == bolts.Parts.First(x => x > 0)) is not { } leg
+            || ops.OfType<ContactOperation>().FirstOrDefault(k => k.PartA == leg.Id || k.PartB == leg.Id) is not { } corner)
+        {
+            return null;
+        }
+
+        var back = leg.Outline.Min(x => x.V);
+        var at = bolts.At.Plane == PartPlane.XY ? bolts.At.Z : -bolts.At.Y;
+        var g = bolts.Layout;
+        return (new CleatLayout(g.Columns, g.Diameter, g.Gauge, g.EndDistance, at - back, leg.Outline.Max(x => x.V) - back), corner.PartA == leg.Id ? corner.PartB : corner.PartA,
+            leg.Thickness, back);
+    }
 
     /// <summary>Comprimento comercial da barra de banzo (m): cantoneira e tubo vêm em 6 ou 12 m.</summary>
     public const double StockLength = 12;

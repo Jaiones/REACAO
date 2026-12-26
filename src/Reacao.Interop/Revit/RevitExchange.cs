@@ -402,10 +402,22 @@ public static partial class RevitExchange
                 _ => RevitJustification.Centroid,
             },
             Purlin = role == MemberRole.Purlin,
+            Mark = MarkOf(model, m.Id),
             ReleasesAtStart = ReleasesOf(atStart, m.Behavior),
             ReleasesAtEnd = ReleasesOf(atEnd, m.Behavior),
         };
     }
+
+    /// <summary>
+    /// Nome da peça ou, sem ele, do grupo da barra, quando é nome de prancha: uma ou duas letras e um número ("V12", "P3", "V101a"). Lances do
+    /// mesmo pilar ficam num grupo, porque cada um é uma barra só.
+    /// </summary>
+    private static string MarkOf(StructuralModel model, int member) =>
+        new[] { model.PieceOf(member)?.Name, model.MemberGroupOf(member)?.Name }
+            .FirstOrDefault(n => n is not null && Mark().IsMatch(n)) ?? "";
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Z]{1,2}\d{1,4}[A-Za-z]?$")]
+    private static partial System.Text.RegularExpressions.Regex Mark();
 
     private static bool Uses(Member m, Node n) => m.Start.Id == n.Id || m.End.Id == n.Id;
 
@@ -555,7 +567,7 @@ public static partial class RevitExchange
         var shape = profile?.Shape switch
         {
             ProfileShape.ConcreteRectangle or ProfileShape.TimberRectangle => RevitShape.Rectangle,
-            ProfileShape.ConcreteCircle or ProfileShape.TimberCircle => RevitShape.Round,
+            ProfileShape.ConcreteCircle or ProfileShape.TimberCircle or ProfileShape.RoundBar => RevitShape.Round,
             _ => RevitShape.Other,
         };
         var flat = s.AxisOnLocalY == SectionAxis.Y;
@@ -568,7 +580,16 @@ public static partial class RevitExchange
         else if (profile is null && Is(y, z) && Is(s.Area, Math.PI * z * z / 4) && Is(s.InertiaY, Math.PI * z * z * z * z / 64))
             shape = RevitShape.Round;
         return new RevitSection(NameOf(s), "", shape, flat ? z : y, flat ? y : z, s.Area, flat ? s.InertiaZ : s.InertiaY, flat ? s.InertiaY : s.InertiaZ,
-            s.TorsionConstant, s.WarpingConstant) { Alias = profile?.Alias ?? "", Recipes = RecipesOf(s) };
+            s.TorsionConstant, s.WarpingConstant)
+        {
+            Alias = profile?.Alias ?? "",
+            Recipes = RecipesOf(s),
+            FlangeThickness = I("tf"),
+            WebThickness = I("tw"),
+        };
+
+        // Só o I de catálogo: com as espessuras o add-in cria o tipo W que falta.
+        double I(string dimension) => profile is { Shape: ProfileShape.ParallelFlangeI } && s.Profile?.Arrangement is null ? profile.Dimensions.GetValueOrDefault(dimension) / 1000 : 0;
     }
 
     /// <summary>Famílias do template que fazem o perfil, pelo formato e pela disposição (simples, caixão ou dupla).</summary>
@@ -586,7 +607,8 @@ public static partial class RevitExchange
             (ProfileShape.Angle, null) when !profile.Dimensions.ContainsKey("a") => ("Cantoneira - Simples", [("x", centroid.CentroidX), ("y", centroid.CentroidY)]),
             (ProfileShape.Angle, nameof(CompositeArrangement.DoubleTee)) when !profile.Dimensions.ContainsKey("a") => ("Cantoneira - Dupla",
                 s.Profile.Data?.GetValueOrDefault(nameof(CompositeData.Separation)) is > 0 and var gap
-                    ? [("y", centroid.CentroidY), ("Distancia entre Perfis", gap), ("x", profile.Dimensions["b"] / 1000 + gap)]
+                    // Separação em mm; na família o parâmetro é de cada cantoneira até o meio (medido no Revit em 26/12: 8 mm deram vão de 16).
+                    ? [("y", centroid.CentroidY), ("Distancia entre Perfis", gap / 2000), ("x", profile.Dimensions["b"] / 1000 + gap / 2000)]
                     : [("y", centroid.CentroidY)]),
             _ => null,
         };

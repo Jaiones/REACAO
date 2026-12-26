@@ -47,6 +47,26 @@ public sealed class PanelSharesTests
         Assert.Empty(share.Unloaded);
     }
 
+    // Pano numa direção ao longo de y (a água do galpão gerado, #1034): as terças levam as mesmas faixas, e a viga do pórtico em
+    // x = 3, no plano e paralela à direção do vão, não pega carga nenhuma e não é listada como esquecida (no galpão de 10 x 20 m
+    // do estudo, as 24 vigas dos pórticos internos saíam no memorial como "sem carga do pano; confira").
+    [Fact]
+    public void Beam_along_the_span_of_a_one_way_panel_is_not_listed_as_unloaded()
+    {
+        var m = Roof(0);
+        var first = m.Members.First();
+        var steel = first.Material;
+        var mid0 = m.AddNode(21, 3, 0, 0);
+        var mid1 = m.AddNode(22, 3, 4, 0);
+        m.AddMember(new Member(9, mid0, mid1, first.Section, steel));
+        m.SetLoadPanel(new LoadPanel(1, m.LoadPanels.Single().Outline, PanelDistribution.OneWay) { Name = "cobertura", SpanDirection = new Vector3(0, 1, 0) });
+        var share = Assert.Single(PanelShares.Of(m));
+        Assert.False(share.Shares.ContainsKey(9));
+        Assert.Equal(6, share.Shares[1], 0.1);
+        Assert.Equal(12, share.Shares[2], 0.1);
+        Assert.Empty(share.Unloaded);
+    }
+
     [Fact]
     public void Purlin_a_few_millimetres_off_the_roof_is_listed_and_the_memorial_says_so()
     {
@@ -67,21 +87,6 @@ public sealed class PanelSharesTests
         var doc = ProjectMemorial.Build(m, set, ApostilaLevel.Technical);
         Assert.Contains(doc.Outside, l => l.StartsWith("Pano 1 (cobertura): 1 barra(s)", StringComparison.Ordinal) && l.Contains("(2)", StringComparison.Ordinal));
         Assert.Contains(doc.Chapters, ch => ch.Title == "Cargas e reações");
-    }
-
-    // Banzo paralelo ao vão do pano, no plano das terças: a carga vai às terças e chega nele pelos nós. Não é barra esquecida;
-    // a terça fora do plano continua acusada.
-    [Theory]
-    [InlineData(0, new int[0])]
-    [InlineData(0.005, new[] { 2 })]
-    public void Chord_parallel_to_the_span_is_not_a_missed_member(double lift, int[] missed)
-    {
-        var m = Roof(lift);
-        m.AddMember(new Member(4, m.AddNode(7, 3, 0, 0), m.AddNode(8, 3, 4, 0), m.Members.First().Section, m.Members.First().Material));
-        m.SetLoadPanel(m.LoadPanels.First() with { Distribution = PanelDistribution.OneWay, SpanDirection = new Vector3(0, 1, 0) });
-        var share = Assert.Single(PanelShares.Of(m));
-        Assert.False(share.Shares.ContainsKey(4));
-        Assert.Equal(missed, share.Unloaded);
     }
 
     // Pano sem barra nenhuma no plano (no prédio de teste, duas águas da cobertura a 1 m das vigas): a carga some do cálculo,

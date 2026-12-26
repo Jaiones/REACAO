@@ -298,6 +298,15 @@ public class RevitExchangeTests
         Assert.Equal(RevitShape.Other, SectionInRevit(new CircularTubeSection(0.40, 0.01).ToCoreSection()).Shape);
     }
 
+    [Fact]
+    public void Rolled_shape_and_round_bar_take_what_the_add_in_needs_to_make_the_type()
+    {
+        var w = SectionInRevit("W 200 x 26,6");
+        Assert.Equal((0.207, 0.133, 0.0084, 0.0058), (Math.Round(w.Height, 6), Math.Round(w.Width, 6), Math.Round(w.FlangeThickness, 6), Math.Round(w.WebThickness, 6)));
+        var rod = SectionInRevit("Redondo 12,70");
+        Assert.Equal((RevitShape.Round, 0.0127), (rod.Shape, Math.Round(rod.Height, 6)));
+    }
+
     private static RevitSection SectionInRevit(string profile) => SectionInRevit(ProfileCatalogs.FindAll(profile).First().ToCoreSection());
 
     private static RevitSection SectionInRevit(Section section)
@@ -414,5 +423,31 @@ public class RevitExchangeTests
         var margins = new RevitSheetArea(25, 10, 806, 574);
         Assert.Equal(margins, RevitSheetArea.Free(a1, []));
         Assert.Equal(margins, RevitSheetArea.Free(a1, Enumerable.Range(1, 8).Select(i => new RevitSheetArea.Edge(0, 66 * i, 841, 66 * i)).ToList()));
+    }
+
+    [Fact]
+    public void Name_of_the_piece_or_of_the_group_becomes_the_mark()
+    {
+        var steel = new RevitMaterial("C25", RevitMaterialKind.Concrete, 24e6, 10e6, 25);
+        var section = new RevitSection("Ret 20x50", "", RevitShape.Rectangle, 0.2, 0.5);
+        var model = RevitExchange.Import(new RevitPackage
+        {
+            Materials = [steel],
+            Sections = [section],
+            Bars =
+            [
+                new(1, RevitBarKind.Column, new(0, 0, 0), new(0, 0, 3), new(1, 0, 0), section.Name, steel.Name),
+                new(2, RevitBarKind.Column, new(0, 0, 3), new(0, 0, 6), new(1, 0, 0), section.Name, steel.Name),
+                new(3, RevitBarKind.Beam, new(0, 0, 3), new(5, 0, 3), new(0, 0, 1), section.Name, steel.Name),
+                new(4, RevitBarKind.Beam, new(5, 0, 3), new(9, 0, 3), new(0, 0, 1), section.Name, steel.Name),
+                new(5, RevitBarKind.Beam, new(0, 0, 6), new(5, 0, 6), new(0, 0, 1), section.Name, steel.Name),
+            ],
+        }).Model;
+        model.SetMemberGroup(new MemberGroup("P7", [1, 2]));
+        model.SetPiece(new MemberPiece("V101", [3, 4]));
+        model.SetMemberGroup(new MemberGroup("Vigas da cobertura", [5]));
+
+        var bars = RevitPackage.FromJson(RevitExchange.Export(model).Package.ToJson()).Bars;
+        Assert.Equal([(1, "P7"), (2, "P7"), (3, "V101"), (5, "")], bars.Select(b => (b.Id, b.Mark)));
     }
 }

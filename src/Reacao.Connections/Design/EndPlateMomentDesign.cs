@@ -329,7 +329,14 @@ public static class EndPlateMomentDesign
         }
 
         // Compressão: alma do pilar (ou enrijecedor) e mesa da viga; painel da alma ao cisalhamento com β.
-        var compression = new List<(string Name, double F)> { ("mesa e alma da viga à compressão", j.BeamMoment / (j.Depth - j.BeamFlange)) };
+        // Acima de 600 mm de altura (com a mísula) a alma entra com até 20% da força (6.2.6.7(1)): a mesa leva 80%.
+        var fcfb = j.BeamMoment / (j.Depth - j.BeamFlange);
+        if (j.Depth > 0.6)
+        {
+            fcfb = Math.Min(fcfb, j.BeamWidth * j.BeamFlange * j.BeamFy / Nbr8800.GammaA1 / 0.8);
+        }
+
+        var compression = new List<(string Name, double F)> { ("mesa e alma da viga à compressão", fcfb) };
         if (c is not null)
         {
             var sp = j.PlateThickness + Math.Min(j.PlateThickness, Math.Max(j.Below, 0));
@@ -424,7 +431,7 @@ public static class EndPlateMomentDesign
             root.Add(new CalcStep
             {
                 Id = $"{Prefix}.normal",
-                Title = relevant ? "Momento com normal: M/M_j,Rd + N/N_j,Rd" : "Normal abaixo de 5% de N_pl,Rd: dispensada",
+                Title = relevant ? "Momento com normal: M/M_j,Rd + N/N_j,Rd" : "Normal abaixo de 5% de N_pl,Rd: só o momento, M/M_j,Rd",
                 Formula = "M_Sd/M_j,Rd + N_Sd/N_j,Rd ≤ 1",
                 Symbols = new[]
                 {
@@ -734,7 +741,6 @@ public static class EndPlateMomentDesign
         var welds = plateWelds.Select(w => w.Leg).DefaultIfEmpty(0.006).ToList();
         var steel = ConnectionMaterials.Steel(plate.Steel);
         var beamSteel = ConnectionMaterials.Steel(beam.Material);
-        var zx = bf * tf * (h - tf) + tw * (h - 2 * tf) * (h - 2 * tf) / 4;
         var bolt = Nbr8800Connections.BoltTension(layout.Diameter, ConnectionMaterials.Bolt(layout.Grade)).Resistance;
 
         ColumnSide? column = null;
@@ -772,6 +778,11 @@ public static class EndPlateMomentDesign
 
         var width = plate.Outline.Max(q => q.U) - plate.Outline.Min(q => q.U);
         var depth = vTop - vBottom;
+        // Mísula: M_c,Rd da seção com a mísula, de altura h_b na chapa, sem a mesa intermediária (SCI P398, 2013, passo 2,
+        // F_c,fb,Rd). Com o M_c,Rd da viga sem mísula sobre a altura da mísula, o joelho do galpão de 12 × 18 m com momento
+        // invertido parava em 1,01 em toda a escada (26/12).
+        var hb = Math.Max(h, depth);
+        var zx = bf * tf * (hb - tf) + tw * (hb - 2 * tf) * (hb - 2 * tf) / 4;
         var rows = rowsV.Select(v => topTension ? vTop - v : v - vBottom).ToList();
         return new Joint(depth, bf, tf, tw, beamSteel.Fy, zx * beamSteel.Fy / Nbr8800.GammaA1, width, plate.Thickness, steel.Fy,
             topTension ? maxV - vTop : vBottom - minV, topTension ? vBottom - minV : maxV - vTop, welds.Max(), welds.Min(),

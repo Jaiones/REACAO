@@ -1,4 +1,6 @@
 {
+  "open.safetyRedo.row": "Fix on the unsafe side: redo {0}. Click to select in the model.",
+  "open.safetyMaybe.row": "May have been saved before this fix on the unsafe side: {0}. Click to select in the model.",
   "open.safetyRedo.title": "Fixes on the unsafe side",
   "open.safetyRedo.done": "Already redone",
   "open.safetyRedo.later": "Remind me later",

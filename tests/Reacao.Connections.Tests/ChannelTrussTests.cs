@@ -1,0 +1,109 @@
+using Reacao.Catalogs.Profiles;
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Codes.Design;
+using Reacao.Connections.Design;
+using Reacao.Connections.Model;
+using Reacao.Core.Model;
+using Xunit;
+
+namespace Reacao.Connections.Tests;
+
+/// <summary>
+/// Treliça leve de U formado a frio (galpão IBLab 10 × 20 m): banzo U 150 × 50 × 4,75 deitado, diagonais U 125 × 50 × 2,25
+/// encaixadas entre as abas e soldadas nelas; ponta do banzo soldada no pilar. Contas fechadas pela NBR 14762:2010
+/// (10.2.3-a, 9.6.2 e 9.8.3), MR 250 (f_y 250 MPa, f_u 400 MPa).
+/// </summary>
+public class ChannelTrussTests
+{
+    // Deitado, como no galpão: alma na horizontal no banzo e atravessada no plano da treliça nas diagonais.
+    private static Section Profile(string designation) =>
+        ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == designation).ToCoreSection() with { AxisOnLocalY = SectionAxis.Y };
+
+    /// <summary>Nó 1 no banzo (barras 1 e 2), diagonais 3 e 4 a 45°, pilar 5 sob a ponta esquerda do banzo (nó 2).</summary>
+    private static StructuralModel Truss()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var chord = Profile("U 150 x 50 x 4,75");
+        var web = Profile("U 125 x 50 x 2,25");
+        var o = model.AddNode(1, 0, 0, 0);
+        var left = model.AddNode(2, -1, 0, 0);
+        model.AddMember(new Member(1, left, o, chord, steel));
+        model.AddMember(new Member(2, o, model.AddNode(3, 1, 0, 0), chord, steel));
+        model.AddMember(new Member(3, o, model.AddNode(4, -0.5, 0, -0.5), web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddMember(new Member(4, o, model.AddNode(5, 0.5, 0, -0.5), web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var column = new Section("CS 300 x 62", 0.0079, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "CS 300 x 62") };
+        model.AddMember(new Member(5, model.AddNode(6, -1, 0, -4), left, column, steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        return model;
+    }
+
+    private sealed class Forces(IReadOnlyDictionary<int, (double N, double Vz)> f) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new DesignCombination("ELU", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            f.TryGetValue(memberId, out var v) ? [new SectionForces(0, v.N, 0, v.Vz, 0, 0, 0), new SectionForces(1, v.N, 0, v.Vz, 0, 0, 0)]
+                : [new SectionForces(0, 0, 0, 0, 0, 0, 0), new SectionForces(1, 0, 0, 0, 0, 0, 0)];
+    }
+
+    /// <summary>
+    /// Cordão de cada diagonal: borda da aba do banzo a b_f − x̄ = 50 − 11,78 mm do eixo; a 45° o eixo dela fura a borda a
+    /// 38,2 mm do nó e cobre b_f/sen 45° = 70,7 mm, sem encostar na outra. Filete paralelo com L/t ≥ 25:
+    /// 0,75·t·L·f_u/2,00 = 23,86 kN por cordão; ruptura nas abas 2·50·2,25·400/1,65 = 54,55 kN; aba do banzo à cortante
+    /// 0,6·f_y·40,5·4,75/1,10 = 26,23 kN com 30·sen 45°/2 = 10,6 kN.
+    /// </summary>
+    [Fact]
+    public void Diagonais_encaixadas_no_banzo()
+    {
+        var model = Truss();
+        var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (30, 0), [4] = (-30, 0), [1] = (-50, 5), [2] = (-50, 0) });
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections;
+        var joint = made.OfType<GenericConnection>().Single(c => c.Template == nameof(BracingTemplates.ChannelJoint));
+        Assert.Equal(1, joint.Node);
+        var read = BracingTemplates.ReadChannelJoint(model, joint)!.Value;
+        Assert.Equal(1, read.Chord.Id);
+        Assert.Equal([3, 4], read.Webs.Select(w => w.Brace.Id).Order());
+        Assert.All(read.Webs, w => Assert.Equal(0.05 / Math.Sin(Math.PI / 4), w.Web.WeldLength, 4));
+        Assert.All(read.Webs, w => Assert.Equal(0.003, w.Web.Leg, 9));
+
+        model.Connections = made;
+        var result = ConnectionChecks.Run(model, forces).Single(r => r.Connection == joint);
+        Assert.Null(result.Problem);
+        var steps = result.Trail!.All().ToList();
+        var weld = 0.75 * 0.00225 * (0.05 / Math.Sin(Math.PI / 4)) * 400e3 / 2.00;
+        Assert.All(steps.Where(x => x.Title.StartsWith("Filete", StringComparison.Ordinal)), x => Assert.Equal(weld, x.Value, 1));
+        Assert.Equal(15 / weld, steps.Where(x => x.Title.StartsWith("Filete", StringComparison.Ordinal)).Max(x => x.Verdict!.Utilization), 2);
+        Assert.Equal(2 * 0.05 * 0.00225 * 400e3 / 1.65, Assert.Single(steps, x => x.Title.StartsWith("Barra à tração", StringComparison.Ordinal)).Value, 3);
+        var shear = Assert.Single(steps, x => x.Title.StartsWith("Aba do banzo", StringComparison.Ordinal));
+        Assert.Equal(0.6 * 250e3 * (0.05 - 2 * 0.00475) * 0.00475 / 1.10, shear.Value, 3);
+        Assert.Equal(30 * Math.Sin(Math.PI / 4) / 2 / shear.Value, shear.Verdict!.Utilization, 3);
+        Assert.True(result.Trail.Verdict!.Ok);
+
+        // Ponta do banzo no topo do pilar: contorno 150 + 2·50 = 250 mm, pilar prolongado 50 mm; com t = 4,75 mm o metal-base
+        // governa: 0,75·4,75·250·400/2,00 = 178,1 kN contra √(50² + 5²).
+        var end = Assert.Single(made.OfType<GenericConnection>(), c => c.Template == nameof(BracingTemplates.ChannelEnd));
+        Assert.Equal((5, 1), (end.SupportingMember, end.SupportedMember));
+        Assert.Equal(0.05, end.Operations.OfType<ExtendOperation>().Single().Distance, 9);
+        var e = ConnectionChecks.Run(model, forces).Single(r => r.Connection == end);
+        var filet = e.Trail!.All().Single(x => x.Title.StartsWith("Filete", StringComparison.Ordinal));
+        Assert.Equal(0.75 * 0.00475 * 0.25 * 400e3 / 2.00, filet.Value, 3);
+        Assert.Equal(Math.Sqrt(50 * 50 + 5 * 5) / filet.Value, filet.Verdict!.Utilization, 3);
+    }
+
+    /// <summary>Duas barras que se sobrepõem na borda da aba dividem a sobreposição: montante (90°) e diagonal a 45°.</summary>
+    [Fact]
+    public void Sobreposicao_sai_metade_de_cada()
+    {
+        var model = Truss();
+        var vertical = model.AddMember(new Member(6, model.Nodes.First(n => n.Id == 1), model.AddNode(7, 0, 0, -0.5), Profile("U 125 x 50 x 2,25"), model.Members.First(m => m.Id == 1).Material)
+            { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var webs = new[] { model.Members.First(m => m.Id == 4), vertical };
+        var feet = BracingTemplates.ChannelFootprints(model, model.Members.First(m => m.Id == 1), 1, webs);
+        // Montante: [−25, 25] mm; diagonal: 38,2 ± 35,4 = [2,9, 73,6] mm; sobreposição 22,1 mm, metade de cada.
+        var reach = 0.05 - BracingDesign.Section(model.Members.First(m => m.Id == 1))!.Eccentricity;
+        var overlap = 0.025 - (reach - 0.025 / Math.Sin(Math.PI / 4));
+        Assert.Equal(0.05 - overlap / 2, feet.Single(f => f.Brace.Id == 6).Length, 4);
+        Assert.Equal(0.05 / Math.Sin(Math.PI / 4) - overlap / 2, feet.Single(f => f.Brace.Id == 4).Length, 4);
+    }
+}

@@ -14,6 +14,7 @@ public static class PendingChecks
     public static readonly IReadOnlySet<string> Codes = new HashSet<string>(StringComparer.Ordinal)
     {
         "SEM_SERVICO", // flecha, solo ou estacas sem combinação de serviço
+        ConnectionPendingNote, // ligação: modo de falha possível que a verificação não cobre (ConnectionCheckResult.Pending)
         "SEM_ELU", // bielas e tirantes sem combinação última
         "FLEXAO_OBLIQUA_VIGA",
         "NORMAL_NA_VIGA", // viga de concreto com normal alta, sem flexo-compressão
@@ -30,12 +31,16 @@ public static class PendingChecks
         CompositeSlabPunching, // laje mista com carga concentrada sem a força para a punção (N.3.1.4)
         CompositeSlabHogging, // laje mista contínua: armadura negativa e fissuração sobre o apoio (N.3.2.1.1)
         "VIGA_MISTA_OMISSOES", // viga mista sem o cisalhamento longitudinal da laje e sem a fissuração
+        UnshoredCamber, // viga mista não escorada: atende só com contraflecha (ou escorada)
+        DeckPropping, // laje mista: a fôrma sozinha não leva o concreto fresco sem escora
         "ESFORCOS_SEM_2A_ORDEM", // análise linear em estrutura de média ou grande deslocabilidade (4.10.7)
         "FADIGA_PONTE_NAO_VERIFICADA", // barra de caminho de ponte sem as chaves da fadiga (Anexo H)
         "ENRIJECEDOR_NECESSARIO", // forças localizadas (5.7): atende só com o par de enrijecedores indicado
         "FURO_SECAO_REMANESCENTE", // furo na alma de viga de concreto sem a dispensa da 13.2.5.1
         "VIGA_PAREDE_DETALHAMENTO", // viga-parede por bielas e tirantes: a armadura própria não sai no detalhamento
         "VIGA_PAREDE_APOIO", // viga-parede sem pilar no apoio: tensão no apoio com a espessura como largura
+        "VIGA_ESTREITA", // viga com menos de 12 cm de largura (13.2.2)
+        "INSTABILIDADE_LATERAL", // viga sem laje no modelo e larga de menos para o critério aproximado da 15.10
         "MALHA_LAJE_GROSSA", // viga sob laje de triângulos ou cascas à mão acima de 0,25 m: parte da carga desce direto no pilar
         "ARMADURA_SUSPENSAO", // apoio indireto (18.3.6): atende só com os estribos de suspensão, que não entram no detalhamento
         "COMPOSTA_PRESILHAS_DIMENSIONAMENTO", // coluna com presilhas: presilhas e ligações não dimensionadas
@@ -65,9 +70,18 @@ public static class PendingChecks
     /// <summary>Laje mista com carga concentrada cuja punção não pôde ser calculada.</summary>
     public const string CompositeSlabPunching = "LAJE_MISTA_PUNCAO_PENDENTE";
 
+    /// <summary>Viga mista não escorada cuja flecha, com a parcela do concreto fresco no perfil sozinho, pede contraflecha.</summary>
+    public const string UnshoredCamber = "VIGA_MISTA_CONTRAFLECHA";
+
+    /// <summary>Laje mista cuja fôrma, biapoiada e sem escora, não passa na fase inicial (N.2).</summary>
+    public const string DeckPropping = "LAJE_MISTA_ESCORAMENTO";
+
     /// <summary>Base de pilar sem ligação gravada, verificada com a base que o gerador faria (pré-dimensionamento).</summary>
 
     public const string PreliminaryBaseNote = "BASE_PRE_DIMENSIONADA";
+
+    /// <summary>Nota da ligação com um modo de falha que a verificação não cobre (o cone dos chumbadores sem a fundação, por exemplo).</summary>
+    public const string ConnectionPendingNote = "LIGACAO_PENDENCIA";
 
     /// <summary>Nota de pendência da barra com furo na alma (formato 47) sem verificação do furo.</summary>
     public const string WebOpeningsNote = "FURO_NA_ALMA_NAO_VERIFICADO";

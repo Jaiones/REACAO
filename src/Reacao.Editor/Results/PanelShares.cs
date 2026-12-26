@@ -83,6 +83,10 @@ public static class PanelShares
         var v = Vector3.Cross(normal, u);
         var polygon = outline.Select(p => (X: Vector3.Dot(p - origin, u), Y: Vector3.Dot(p - origin, v))).ToArray();
         var wanted = panel.Members?.ToHashSet();
+        // Pano numa direção: a barra paralela à direção do vão (a viga do pórtico sob as terças) não pega a faixa de
+        // ninguém, e é assim mesmo; não é barra esquecida.
+        var span = panel.Distribution == PanelDistribution.OneWay && panel.SpanDirection is { } d && d.Length > 0
+            ? (d - normal * Vector3.Dot(d, normal)).Normalized() : (Vector3?)null;
         var list = new List<int>();
         foreach (var m in model.Members.OrderBy(m => m.Id))
         {
@@ -95,9 +99,7 @@ public static class PanelShares
             var b = new Vector3(m.End.X, m.End.Y, m.End.Z);
             if (Math.Abs(Vector3.Dot(a - origin, normal)) > Gap || Math.Abs(Vector3.Dot(b - origin, normal)) > Gap)
                 continue;
-            // Pano numa direção: a barra paralela ao vão (o banzo sob as terças) não recebe nada por regra (Strips).
-            if (panel.Distribution == PanelDistribution.OneWay && panel.SpanDirection is { } span
-                && Vector3.Cross((b - a).Normalized(), (span - normal * Vector3.Dot(span, normal)).Normalized()).Length < 1e-3)
+            if (span is { } sd && (b - a).Length > 0 && Math.Abs(Vector3.Dot((b - a).Normalized(), sd)) > 1 - 1e-3)
                 continue;
             var mid = (a + b) * 0.5;
             var p = (X: Vector3.Dot(mid - origin, u), Y: Vector3.Dot(mid - origin, v));
