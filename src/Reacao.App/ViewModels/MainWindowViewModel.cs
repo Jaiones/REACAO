@@ -242,7 +242,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     [ObservableProperty]
     private string _searchWatermark = "";
 
-    partial void OnResultsChanged(ResultsState value) => RefreshTexts();
+    partial void OnResultsChanged(ResultsState value)
+    {
+        RefreshTexts();
+        ProjectSteps?.Refresh();
+    }
 
     // Ações dos comandos prontos (IShellActions)
 

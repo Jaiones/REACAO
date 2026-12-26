@@ -72,6 +72,9 @@
     <DataTemplate DataType="panes:ModelReviewViewModel">
       <views:ModelReviewView />
     </DataTemplate>
+    <DataTemplate DataType="panes:ProjectStepsViewModel">
+      <views:ProjectStepsView />
+    </DataTemplate>
     <DataTemplate DataType="panes:GlobalStabilityViewModel">
       <views:GlobalStabilityView />
     </DataTemplate>
