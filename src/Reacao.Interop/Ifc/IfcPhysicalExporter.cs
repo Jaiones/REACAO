@@ -254,7 +254,8 @@ public static class IfcPhysicalExporter
             var holes = (p.Openings ?? []).Select(Flat).ToList();
             var regions = p.Regions ?? [];
             var recesses = regions.Where(r => r.Kind == SlabRegionKind.Recess && r.Offset is not null).ToList();
-            var top = p.Thickness / 2; // a placa do modelo é o plano médio; as camadas descem a partir da face de cima
+            // a placa do modelo é o plano médio, salvo o alinhamento do desenho (formato 52); as camadas descem da face de cima
+            var top = p.Thickness / 2 + p.MidPlaneOffset;
 
             // Cada camada sobe de "from" até "from + depth" na normal da placa.
             IfcBuiltElement Piece(string name, string piece, IReadOnlyList<SectionLoop> loops, double from, double depth)

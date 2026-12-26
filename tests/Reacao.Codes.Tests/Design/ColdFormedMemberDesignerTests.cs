@@ -150,6 +150,16 @@ public class ColdFormedMemberDesignerTests
         Assert.Equal(3 / frd, r.Checks.Single(c => c.Id == "nbr14762.enrugamento").Utilization, 9);
         Assert.Contains(r.Notes, n => n.Id == "NBR14762_ENRUGAMENTO_SO_PONTAS");
 
+        // Terça contínua (momento negativo na ponta, apoio interno): a fórmula de extremidade sem a interação com o momento
+        // fica contra a segurança, então a força no apoio interno vira pendência.
+        var continuous = new Forces([new(0, 0, 0, 3, 0, -2, 0), new(3, 0, 0, 0, 0, 3, 0), new(6, 0, 0, -3, 0, -2, 0)]);
+        var inner = Assert.Single(new SteelMemberDesigner().Check(Model("0.05"), continuous));
+        Assert.Contains(inner.Notes, n => n.Id == PendingChecks.ColdFormedInteriorCrippling && PendingChecks.IsPending(n));
+
+        // Terça tracionada (escora do contraventamento): sem os furos das pontas, a seção líquida fica pendente (9.6.2).
+        var pulled = Assert.Single(new SteelMemberDesigner().Check(Model(null), new Forces([new(0, 10, 0, 0, 0, 0, 0), new(6, 10, 0, 0, 0, 0, 0)])));
+        Assert.Contains(pulled.Pending(), n => n.Id == "TRACAO_SEM_FUROS");
+
         var web = Assert.Single(new SteelMemberDesigner().Check(Model(null), forces));
         Assert.DoesNotContain(web.Checks, c => c.Id == "nbr14762.enrugamento");
         Assert.Contains(web.Notes, n => n.Id == "NBR14762_APOIO_PELA_ALMA");

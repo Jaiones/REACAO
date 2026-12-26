@@ -71,7 +71,7 @@ public sealed partial class MemberChecksViewModel
         {
             PrestressDesignRows.Add(new PrestressDesignRow(r.Name, _l["slabPrestressDesign.ultimate"], Where(r.Direction, r.Station, r.Strip, r.From, r.To, r.Top),
                 r.Combination, _l.Format("slabPrestressDesign.ultimateValue", N(r.Md), N(r.AsPerMeter * 1e4), N(r.Result.XOverD)),
-                r.Result.Error ?? _l["checks.status.Ok"]));
+                r.Result.Error ?? _l[r.Ok ? "checks.status.Ok" : "checks.status.Fails"]));
         }
 
         foreach (var r in PrestressDesignSummary.Cracking(cracking))

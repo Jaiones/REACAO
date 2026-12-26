@@ -261,10 +261,12 @@ public static partial class RevitExchange
         });
     }
 
-    /// <summary>A placa do modelo é o plano médio, como no IFC.</summary>
+    /// <summary>A placa do modelo é o plano médio, salvo o alinhamento do desenho (formato 52), como no IFC.</summary>
     private static RevitSlab SlabOf(Plate p)
     {
-        List<RevitPoint> Top(IReadOnlyList<Vector3> loop) => loop.Select(q => new RevitPoint(q.X, q.Y, p.Outline[0].Z + p.Thickness / 2)).ToList();
+        var up = PlaneGeometry.Normal(p.Outline).Z;
+        List<RevitPoint> Top(IReadOnlyList<Vector3> loop) =>
+            loop.Select(q => new RevitPoint(q.X, q.Y, p.Outline[0].Z + p.Thickness / 2 + p.MidPlaneOffset * up)).ToList();
         var (lower, name) = LowerOf(p);
         return new RevitSlab(p.Id, Foundation: false, Top(p.Outline), lower > 0 ? lower + p.System!.Topping!.Value : p.Thickness, p.Material.Name)
         {
