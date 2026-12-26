@@ -37,6 +37,8 @@ public static class PendingChecks
         "FURO_SECAO_REMANESCENTE", // furo na alma de viga de concreto sem a dispensa da 13.2.5.1
         "VIGA_PAREDE_DETALHAMENTO", // viga-parede por bielas e tirantes: a armadura própria não sai no detalhamento
         "VIGA_PAREDE_APOIO", // viga-parede sem pilar no apoio: tensão no apoio com a espessura como largura
+        "VIGA_ESTREITA", // viga com menos de 12 cm de largura (13.2.2)
+        "INSTABILIDADE_LATERAL", // viga sem laje no modelo e larga de menos para o critério aproximado da 15.10
         "MALHA_LAJE_GROSSA", // viga sob laje de triângulos ou cascas à mão acima de 0,25 m: parte da carga desce direto no pilar
         "ARMADURA_SUSPENSAO", // apoio indireto (18.3.6): atende só com os estribos de suspensão, que não entram no detalhamento
         "COMPOSTA_PRESILHAS_DIMENSIONAMENTO", // coluna com presilhas: presilhas e ligações não dimensionadas
