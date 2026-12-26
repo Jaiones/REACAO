@@ -107,4 +107,22 @@ public class GlobalStabilityTests
         Assert.Equal(1.0, r.B2[2], 12);
         Assert.Throws<ArgumentException>(() => GlobalStability.Sway([new(3, -0.01, 50000, 10)]));
     }
+
+    [Fact]
+    public void Wind_versus_global_sway_follows_the_three_cases_of_11_3_3_4_1()
+    {
+        // NBR 6118:2023, 11.3.3.4.1, conta fechada: H = 6 m, n = 4 → θ1 = 1/(100·√6), θa = θ1·√((1 + 1/4)/2);
+        // P = 1000 kN nos pavimentos de 3 e 6 m → M_desaprumo = θa·9000 = 29,05 kN·m.
+        StoreyData[] Storeys(double h) => [new(3, 1000, h, 0), new(6, 1000, h, 0)];
+        var thetaA = 1 / (100 * Math.Sqrt(6)) * Math.Sqrt(1.25 / 2);
+        var wind = GlobalStability.WindVersusSway(Storeys(20), 6, 4);
+        Assert.Equal(thetaA, wind.ThetaA, 12);
+        Assert.Equal(thetaA * 9000, wind.SwayMoment, 9);
+        Assert.Equal(180, wind.WindMoment, 9);
+        Assert.Equal(SwayRule.WindOnly, wind.Rule); // 0,3·180 = 54 > 29,05
+        Assert.Equal(SwayRule.Both, GlobalStability.WindVersusSway(Storeys(1), 6, 4).Rule); // 0,3·9 < 29,05 e 9 ≥ 0,3·29,05
+        Assert.Equal(SwayRule.SwayOnly, GlobalStability.WindVersusSway(Storeys(0.9), 6, 4).Rule); // 8,1 < 8,72
+        // Prédio baixo: θ1 limitado a 1/200 (H = 1 m daria 1/100).
+        Assert.Equal(1.0 / 200 * Math.Sqrt(1.25 / 2), GlobalStability.WindVersusSway([new(1, 10, 1, 0)], 1, 4).ThetaA, 12);
+    }
 }

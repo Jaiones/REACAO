@@ -163,7 +163,8 @@ public sealed class HandCheckedFrameTests
         Assert.Equal((100 + 14.4) / 1.44 + 6 * mServ / Math.Pow(1.2, 3), soil["σmáx"], 6);
         var ndEq = ((140 + 0.9 * 14.4) / 1.44 + 6 * 1.4 * mServ / Math.Pow(1.2, 3)) * 1.44 - 0.9 * 14.4;
         Assert.Equal(ndEq, strut["Nd,eq"], 6);
-        Assert.Equal(ndEq * 0.9 / (8 * 0.34) / Fyd * 1e4, strut["As,a"], 6);
+        // Com a mínima de laje em duas direções (19.3.3.2, Tabela 19.1): 0,67·0,150 %·0,40 m·1,20 m = 4,82 cm².
+        Assert.Equal(Math.Max(ndEq * 0.9 / (8 * 0.34) / Fyd, 0.67 * 0.0015 * 0.40 * 1.2) * 1e4, strut["As,a"], 6);
     }
 
     [Fact]

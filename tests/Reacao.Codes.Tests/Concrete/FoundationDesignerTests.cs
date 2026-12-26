@@ -15,7 +15,7 @@ public class FoundationDesignerTests
     [Fact]
     public void ColumnPullingTheFootingIsCheckedAgainstItsWeight()
     {
-        // Pilar tracionado no ELU (Nd = −40 kN): equilíbrio com 0,9·W = 0,9·60 = 54 kN (NBR 8681, 5.1.4.2), aproveitamento 40/54.
+        // Pilar tracionado no ELU (Nd = −40 kN): equilíbrio com 0,9·W = 0,9·60 = 54 kN (NBR 8681:2025, 5.1.4.1, 0,9 a favor da segurança), aproveitamento 40/54.
         // Em serviço N = −80 kN supera o peso (60 kN): a base toda descola e o solo sai infinito, em vez de sumir.
         var r = FoundationDesigner.Footing(1, Footing, [new("ELS", false, -80), new("ELU", true, -40)]);
         Assert.Equal(40 / 54.0, r.Checks.Single(k => k.Id == "ARRANCAMENTO").Utilization, 9);
@@ -39,7 +39,11 @@ public class FoundationDesignerTests
         var strut = r.Checks.Single(k => k.Id == "BIELA_PILAR");
         var (tauSd, tauRd2) = SpreadFooting.ColumnFaceShear(1400, 2, 2, 0.4, 0.4, 0.54, new ConcreteDesignParameters(30));
         Assert.Equal(tauSd / tauRd2, strut.Utilization, 9);
-        Assert.Equal(StrutAndTie.TieSteel(SpreadFooting.Tie(1400, 2, 0.4, 0.54)!.Value) * 1e4, strut.Trail.Symbols.Single(s => s.Name == "As,a").Value, 9);
+        // Tirante 11,93 cm² contra a mínima de laje em duas direções (19.3.3.2, Tabela 19.1): 0,67·ρmín·h = 0,67·0,150 %·60 cm
+        // = 6,03 cm²/m em 2 m de largura, 12,06 cm². A 22.6.4.1.1 não dá mínima para a sapata rígida; a de laje vale aqui.
+        var minimum = Reacao.Codes.Concrete.Slabs.SlabMinimumSteel.PerMeter(Reacao.Codes.Concrete.Slabs.SlabSteelPosition.PositiveTwoWay, 0.6, 0.54, new ConcreteDesignParameters(30));
+        Assert.Equal(0.67 * 0.0015 * 0.6, minimum, 6);
+        Assert.Equal(Math.Max(StrutAndTie.TieSteel(SpreadFooting.Tie(1400, 2, 0.4, 0.54)!.Value), 2 * minimum) * 1e4, strut.Trail.Symbols.Single(s => s.Name == "As,a").Value, 9);
         Assert.Equal(CheckStatus.Ok, r.Status);
     }
 
@@ -57,7 +61,7 @@ public class FoundationDesignerTests
         Assert.Equal(30 / 74.0, r.Checks.Single(k => k.Id == "TOMBAMENTO").Utilization, 9);
     }
 
-    // Equilíbrio de corpo rígido (NBR 8681, 5.1.4.2, 0,9·W = 54 kN): e = M/(Nd + 54) contra a/2 = 1 m. Antes, a sapata que
+    // Equilíbrio de corpo rígido (NBR 8681:2025, 5.1.4.1, 0,9·W = 54 kN): e = M/(Nd + 54) contra a/2 = 1 m. Antes, a sapata que
     // tomba saía como biela infinita, e a combinação com o pilar tracionado não era vista (galpão 10 × 20 m, 25/12).
     [Fact]
     public void OverturningIsItsOwnFiniteCheckAndNotAnInfiniteStrut()

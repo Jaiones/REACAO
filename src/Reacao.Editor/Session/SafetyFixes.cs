@@ -99,6 +99,10 @@ public static class SafetyFixes
         new(1443, 52, m => m.Analysis.PDelta.Enabled ? m.Members.Select(x => new EntityRef(EntityKind.Member, x.Id)) : [], "projetos com P-Delta ligado (galpões e prédios gerados saem assim): memoriais, verificações e trocas de perfil pedidos ao assistente saíam em 1ª ordem; refaça-os (o botão Calcular já fazia a 2ª ordem)"),
         new(1447, 53, m => m.Connections.Where(c => c.Generated is null).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "ligações gravadas antes de o arquivo guardar a geometria da geração: se algum nó foi movido ou alguma barra girada depois de gerar as ligações, gere-as de novo (as peças seguiam a geometria antiga, sem aviso)"),
         new(1448, 53, BasesAtDifferentLevels, "fundações em cotas diferentes: refaça a estabilidade global (γz, B2 e α viam só os pilares da base mais funda e saíam errados, para mais ou para menos)"),
+        new(1446, 54, m => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column).Select(x => new EntityRef(EntityKind.Member, x.Id)), "pilares de concreto sem viga ou laje travando uma direção num nível: verifique de novo (o comprimento de flambagem era o do lance, não o até o travamento)"),
+        new(1446, 54, Concrete, "vigas e lajes de concreto com mais de uma combinação frequente ou quase permanente (vento): verifique de novo fissuras e flechas (só a primeira da lista entrava)"),
+        new(1446, 54, Footings, "sapatas: verifique de novo (o tirante não tinha armadura mínima)"),
+        new(1446, 54, m => m.Plates.Where(p => p.System is { Type: SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: false }).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes treliçadas e de vigota: a armadura positiva saía da vigota engastada, menor que a da biapoiada; confira a vigota"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Apoios do primeiro andar acima da base mais funda (StoreyBuilder cortava o primeiro andar só na cota dela).

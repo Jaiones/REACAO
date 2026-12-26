@@ -269,4 +269,60 @@ public static class GlobalStability
         }) + (withInitialImperfections ? " Limites com as imperfeições iniciais (4.10.4.5)." : string.Empty);
         return new SwayResult(b2, ratio, cls, root);
     }
+
+    /// <summary>
+    /// Vento contra desaprumo global (NBR 6118:2023, 11.3.3.4.1): θ1 = 1/(100·√H) até 1/200, θa = θ1·√((1 + 1/n)/2) sem o
+    /// θ1,mín (a comparação dispensa o mínimo), e os momentos na base Σ H·z do vento e θa·Σ P·z do desaprumo, na mesma
+    /// combinação. 30 % do vento acima do desaprumo: só o vento (a); vento abaixo de 30 % do desaprumo: só o desaprumo (b);
+    /// senão os dois juntos (c).
+    /// </summary>
+    /// <param name="height">Altura total H da edificação (m).</param>
+    /// <param name="columns">Número n de prumadas de pilares que contribuem para o desaprumo.</param>
+    public static SwayComparison WindVersusSway(IReadOnlyList<StoreyData> storeys, double height, int columns)
+    {
+        ArgumentNullException.ThrowIfNull(storeys);
+        if (!(height > 0) || columns < 1)
+            throw new ArgumentException("Informe a altura total e ao menos uma prumada de pilares.");
+        var theta1 = Math.Min(1 / (100 * Math.Sqrt(height)), 1.0 / 200);
+        var thetaA = theta1 * Math.Sqrt((1 + 1.0 / columns) / 2);
+        var wind = Math.Abs(storeys.Sum(s => s.HorizontalForce * s.Elevation));
+        var sway = thetaA * storeys.Sum(s => s.VerticalLoad * s.Elevation);
+        var rule = 0.3 * wind > sway ? SwayRule.WindOnly : wind < 0.3 * sway ? SwayRule.SwayOnly : SwayRule.Both;
+        var step = new CalcStep
+        {
+            Id = "nbr6118.desaprumo",
+            Title = "Vento contra desaprumo global",
+            Formula = "θa = θ1·√((1 + 1/n)/2), θ1 = 1/(100·√H); M_desaprumo = θa·Σ P·z contra M_vento = Σ H·z",
+            Symbols =
+            [
+                S("H", height, "m", "altura total"), S("n", columns, "", "prumadas de pilares"), S("θa", thetaA, "rad", "desaprumo global, sem o θ1,mín"),
+                S("M_vento", wind, "kN·m", "momento do vento na base"), S("M_desaprumo", sway, "kN·m", "momento do desaprumo na base"),
+            ],
+            Value = sway > 0 ? wind / sway : double.PositiveInfinity,
+            Norm = Ref6118("11.3.3.4.1"),
+            Comment = rule switch
+            {
+                SwayRule.WindOnly => "30 % do vento é maior que o desaprumo: considera-se só o vento.",
+                SwayRule.SwayOnly => "O vento é menor que 30 % do desaprumo: considera-se só o desaprumo, com θ1,mín.",
+                _ => "Vento e desaprumo devem ser combinados.",
+            },
+        };
+        return new SwayComparison(thetaA, wind, sway, rule, step);
+    }
 }
+
+/// <summary>Qual ação horizontal considerar pela 11.3.3.4.1.</summary>
+public enum SwayRule
+{
+    /// <summary>Só o vento (alínea a).</summary>
+    WindOnly,
+
+    /// <summary>Só o desaprumo, com θ1,mín (alínea b).</summary>
+    SwayOnly,
+
+    /// <summary>Vento e desaprumo combinados (alínea c).</summary>
+    Both,
+}
+
+/// <summary>Resultado de <see cref="GlobalStability.WindVersusSway"/>: θa, os dois momentos na base (kN·m) e a regra.</summary>
+public sealed record SwayComparison(double ThetaA, double WindMoment, double SwayMoment, SwayRule Rule, CalcStep Trail);

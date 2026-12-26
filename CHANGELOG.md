@@ -58,6 +58,10 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 44. #1443: Projetos com P-Delta ligado (galpões e prédios gerados saem assim): memoriais, verificações e trocas de perfil pedidos ao assistente saíam em 1ª ordem; refaça-os (o botão Calcular já fazia a 2ª ordem).
 45. #1447: Ligações gravadas antes de o arquivo guardar a geometria da geração: se algum nó foi movido ou alguma barra girada depois de gerar as ligações, gere-as de novo (as peças seguiam a geometria antiga, sem aviso).
 46. #1448: Fundações em cotas diferentes: refaça a estabilidade global (γz, B2 e α viam só os pilares da base mais funda e saíam errados, para mais ou para menos).
+47. #1446: Pilares de concreto sem viga ou laje travando uma direção num nível: verifique de novo (o comprimento de flambagem era o do lance, não o até o travamento).
+48. #1446: Vigas e lajes de concreto com mais de uma combinação frequente ou quase permanente (vento): verifique de novo fissuras e flechas (só a primeira da lista entrava).
+49. #1446: Sapatas: verifique de novo (o tirante não tinha armadura mínima).
+50. #1446: Lajes treliçadas e de vigota: a armadura positiva saía da vigota engastada, menor que a da biapoiada; confira a vigota.
 
 ### Aço e estabilidade (v0.4)
 
