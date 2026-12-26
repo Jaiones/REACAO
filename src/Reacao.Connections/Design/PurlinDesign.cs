@@ -64,7 +64,7 @@ public sealed record PurlinLayout(int Bolts, double Diameter, double Pitch, doub
 /// <summary>Como a chapa de apoio da terça se prende na mesa da tesoura ou da viga.</summary>
 public enum PurlinSeat
 {
-    /// <summary>Chapa soldada na mesa ("Purlin connection" do Revit).</summary>
+    /// <summary>Chapa soldada na mesa ("Single purlin plate" do Revit).</summary>
     Welded,
 
     /// <summary>Cantoneira parafusada na mesa ("Single purlin angle").</summary>

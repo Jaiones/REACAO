@@ -121,7 +121,7 @@ tem uma, e `sapata-piramidal-mudada-revit.rvtreacao` é a mesma com outras medid
 
 As lajes de concreto na horizontal vão como piso estrutural, com as aberturas e a marca L1, L2...; a nervurada, a treliçada, a alveolar e a steel deck,
 como piso de duas camadas, a capa e o que fica embaixo dela. Vão também as malhas e os
-negativos do módulo de concreto: as malhas gravadas ou, com o modelo calculado, as do dimensionamento. As barras iguais de um pavimento
+negativos do módulo de concreto: as malhas gravadas ou, com o modelo calculado, as do dimensionamento. Na nervurada calculada vão as barras das nervuras, os negativos, a malha da capa e o reforço das regiões maciças. As barras iguais de um pavimento
 têm a mesma posição. Com uma laje selecionada, **Folha de armação** cria uma folha só para todas as do nível: uma planta com a armadura
 inferior, outra com a superior, as barras numeradas em sequência e a relação e o resumo do aço, na maior escala que couber (de 1:25 a 1:200). `docs/exemplos/laje-revit.rvtreacao` tem duas lajes, uma com abertura.
 
@@ -143,9 +143,11 @@ A tabela de ferros é do Revit, que faz as somas. O Revit 2026, porém, só rede
 arquivo é aberto; o add-in a refaz a cada mudança de armadura. Num computador sem o add-in, reabra o arquivo antes de imprimir.
 
 As ligações padrão lançadas no Revit também voltam: ao enviar, as que ligam barras numeradas vão no pacote, e o Reação põe no nó o
-modelo pronto do mesmo tipo, com as medidas iniciais dele. A API do Revit não abre as de chapas e parafusos: confira-as em Ligações. Ligação que o
+modelo pronto do mesmo tipo, com as medidas iniciais dele. As medidas mudadas no Revit não voltam: confira-as em Ligações. Ligação que o
 Reação já tem fica como está; tipo sem modelo pronto para as barras fica de fora, com aviso. Voltam também as de três ou mais barras: vigas dos dois lados, cartelas com até três diagonais, chapa no meio do X e terças. A viga presa por
 uma ligação de terça, ou com o uso estrutural "Terça" no Revit, entra como terça.
 
-Já conferidos nele: o material que falta criado com as propriedades do Reação (com escoamento e ruptura do aço) e as oito ligações do exemplo. As ligações saem com as
-medidas padrão do Revit: acerte chapas e parafusos pelo memorial.
+Já conferidos nele: o material que falta criado com as propriedades do Reação (com escoamento e ruptura do aço) e as oito ligações do exemplo. As ligações nascem com as
+medidas padrão do Revit e, quando ele termina de montar as peças (alguns segundos com o programa parado), o add-in grava as do Reação: chapas, parafusos,
+chumbadores e soldas da placa de base, da chapa de topo, da cartela de uma diagonal e das duas ligações de terça, com o aço da chapa e o parafuso A325. Compare o pacote de novo para ver quantas foram e quais
+ficaram com as padrão. A ligação que já estava no projeto não muda: para levar as medidas de um cálculo novo, apague-a no Revit e receba de novo.

@@ -32,6 +32,19 @@ public class RevitConnectionsTests
         Assert.True(s.Values["plate.thickness"] > 0 && s.Values["bolt.diameter"] > 0);
     }
 
+    /// <summary>O Revit mede a chapa de topo pela face de cima da viga, e cada linha de parafusos vai com a altura dela.</summary>
+    [Fact]
+    public void Chapa_estendida_leva_quanto_passa_da_viga_e_a_altura_das_linhas()
+    {
+        var model = ClassicTemplatesTests.Top();
+        var c = ClassicTemplates.ExtendedEndPlate(model, 1, 1, 1, 2, SupportFace.ColumnFlange);
+        var v = RevitConnections.Map(model, c).Values;
+        var depth = ConnectionChecks.Dimension(model.Members.Single(m => m.Id == 2), "d")!.Value;
+        // A primeira linha fica a RowFromFlange da mesa, e a borda, a mais uma distância à ponta.
+        Assert.Equal(v["bolt.1.z"] - depth / 2 + v["bolt.end"], v["plate.above"], 9);
+        Assert.Equal(v["count.boltGroups"], v.Keys.Count(k => k.EndsWith(".z", StringComparison.Ordinal)));
+    }
+
     /// <summary>Tubo na cartela: o tipo do Revit é o de tubo encaixado na cartela (capturas do Revit 2026 de 25/12), viga primeiro.</summary>
     [Fact]
     public void Diagonal_de_tubo_vira_tubo_na_cartela()

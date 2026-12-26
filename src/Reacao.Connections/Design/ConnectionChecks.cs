@@ -727,7 +727,7 @@ public static class ConnectionChecks
     }
 
     /// <summary>Dimensão (m) do perfil I de catálogo da barra, pelo nome do catálogo ("d", "tw", "tf"...).</summary>
-    internal static double? Dimension(Member m, string name)
+    public static double? Dimension(Member m, string name)
     {
         if (m.Section.Profile is not { } reference
             || ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == reference.Catalog) is not { } catalog

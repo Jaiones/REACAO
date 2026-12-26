@@ -443,4 +443,15 @@ public class ColumnBaseDesignTests
             return new[] { f, f };
         }
     }
+
+    [Fact]
+    public void Base_goes_to_Revit_with_plate_and_anchors()
+    {
+        // NBR 8800, 6.7.2.1: ℓx = d + 4·a1 e ℓy = (0,5·nb − 1)·a2 + 2·a1; os chumbadores ficam a a1 da mesa, então a d + 2·a1 um do outro (d = 250 mm).
+        var (model, c) = Model();
+        var v = RevitConnections.Map(model, c).Values;
+        Assert.Equal((0.025, 0.28, 0.41), (v["plate.thickness"], Math.Round(v["plate.width"], 9), Math.Round(v["plate.height"], 9)));
+        Assert.Equal((0.019, 2.0, 2.0, 0.2), (v["anchor.diameter"], v["anchor.rows"], v["anchor.columns"], v["anchor.gauge"]));
+        Assert.Equal((0.33, 0.04), (Math.Round(v["anchor.pitch"], 9), Math.Round(v["anchor.end"], 9)));
+    }
 }

@@ -42,12 +42,14 @@ public static class ReacaoExchange
             notes.Add($"Lajes e fundações que já estão no projeto e serão postas de acordo com o pacote: {string.Join(", ", again)}.");
         if (package.Connections.Count > 0 && ConnectionWriter.Empty(doc) is { Count: > 0 } empty)
             notes.Add($"Ligações no projeto sem chapas nem parafusos: {string.Join(", ", empty)}. O Revit monta as peças alguns segundos depois de receber: se acabou de receber, espere e compare de novo. Se continuar, as barras não servem para esse tipo.");
+        notes.AddRange(ConnectionSizer.Report(doc));
         return new IncomingPackage(package, plan, notes);
     }
 
     /// <summary>Cria e atualiza as barras, com um desfazer só; devolve os avisos.</summary>
     public static IReadOnlyList<string> Apply(Document doc, IncomingPackage incoming)
     {
+        var connections = new ConnectionWriter(doc);
         using var all = new TransactionGroup(doc, "Receber do Reação");
         all.Start();
         List<string> warnings = [];
@@ -97,9 +99,10 @@ public static class ReacaoExchange
         Step("Plantas de forma do Reação", () => FormSheet.Refresh(doc, warnings));
         SteelSheet.Refresh(doc);
         if (incoming.Package.Connections.Count > 0)
-            Step("Ligações do Reação", () => warnings.AddRange(new ConnectionWriter(doc).Apply(incoming.Package.Connections)));
+            Step("Ligações do Reação", () => warnings.AddRange(connections.Apply(incoming.Package.Connections)));
 
         all.Assimilate();
+        ConnectionSizer.Watch(doc, connections.Created);
         return warnings.Distinct().ToList();
     }
 
