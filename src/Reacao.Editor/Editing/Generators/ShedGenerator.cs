@@ -547,6 +547,9 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
             if (crane is not null)
                 d = CraneRunways(d, crane, material, brackets, runways);
 
+            // P-Delta ligada, como no prédio de aço gerado (decisão da coordenação, 26/12): no galpão com ponte de 1.296
+            // combinações o cálculo vai de 17 s a 60 s.
+            d = d with { Analysis = d.Analysis with { PDelta = d.Analysis.PDelta with { Enabled = true } } };
             var baseNodes = ShedBase(lines).Select(p => DrawEdits.NodeAt(d, p)!.Id).ToList();
             d = DrawEdits.SetSupports(baseNodes, baseSupport).Apply(d);
             if (loadPanels)
