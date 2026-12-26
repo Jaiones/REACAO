@@ -89,8 +89,41 @@ public static class AngleBaseDesign
     }
 
     /// <summary>
-    /// Verifica a base com a reação de cada combinação. O momento da base engastada vai só aos chumbadores, com as duas
-    /// linhas tracionadas (4·(N/4 + M_y/(2a) + M_z/(2a))); na torre de pés rotulados ele não existe.
+    /// Forças axiais equivalentes a N (tração positiva) e aos momentos de uma combinação, como na base de tubo
+    /// (<see cref="TubeBaseDesign.Equivalent"/>), com a pior posição da cantoneira para o sentido dos momentos:
+    /// <list type="bullet">
+    /// <item>concreto e solda: a tensão no ponto mais solicitado das abas, com as inércias em torno do centroide (o produto
+    /// de inércia entra), vezes a área;</item>
+    /// <item>chumbadores: quatro vezes a força do mais tracionado, com a compressão no dorso da aba, a borda mais perto do
+    /// centroide; ou as duas linhas tracionadas, N/4 + M/(2a).</item>
+    /// </list>
+    /// </summary>
+    public static (double Compression, double Anchors, double Weld) Equivalent(BraceSection s, TubeBaseLayout l, double n, double my, double mz)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        ArgumentNullException.ThrowIfNull(l);
+        var (leg, outer) = Backs(s);
+        var (t, b1, b2) = (s.Thickness, s.Width, s.Depth);
+        var bars = new[] { (B: b1, H: t, U: b1 / 2 - outer, V: t / 2 - leg), (B: t, H: b2 - t, U: t / 2 - outer, V: (b2 + t) / 2 - leg) };
+        var area = bars.Sum(x => x.B * x.H);
+        var iu = bars.Sum(x => x.B * x.H * (x.B * x.B / 12 + x.U * x.U));
+        var iv = bars.Sum(x => x.B * x.H * (x.H * x.H / 12 + x.V * x.V));
+        var iuv = bars.Sum(x => x.B * x.H * x.U * x.V);
+        var tips = new (double U, double V)[] { (-outer, -leg), (b1 - outer, -leg), (b1 - outer, t - leg), (t - outer, b2 - leg), (-outer, b2 - leg) };
+        var (m, k) = (Math.Abs(my), Math.Abs(mz));
+        // Sem saber de que lado do pilar ficam as abas, vale o pior dos sentidos.
+        var bending = new[] { (m, k), (m, -k), (k, m), (k, -m) }
+            .Max(x => tips.Max(p => Math.Abs((x.Item1 * iv - x.Item2 * iuv) * p.U + (x.Item2 * iu - x.Item1 * iuv) * p.V))) * area / (iu * iv - iuv * iuv);
+        var span = l.Width - 2 * l.Edge;
+        var c = Math.Min(leg, outer);
+        var pry = (m + k + n * c) / (span + 2 * c);
+        var both = n > 0 ? n / 4 + (m + k) / (2 * span) : 0;
+        return (Math.Max(bending - n, 0), 4 * Math.Max(Math.Max(pry, both), 0), Math.Max(bending + n, 0));
+    }
+
+    /// <summary>
+    /// Verifica a base com a reação de cada combinação. O momento da base engastada entra como força axial equivalente
+    /// (<see cref="Equivalent"/>); na torre de pés rotulados ele não existe.
     /// </summary>
     public static CalcStep Check(BraceSection s, TubeBaseLayout l, BaseForces f, int id = 0)
     {
@@ -102,14 +135,13 @@ public static class AngleBaseDesign
             throw new ArgumentException("A base de cantoneira é só para cantoneira simples.");
         }
 
-        var span = l.Width - 2 * l.Edge;
-        var tension = f.Tension;
+        var (compression, tension, weldTension, shear) = (f.Compression, f.Tension, f.Tension, f.Shear);
         foreach (var m in f.Moments ?? [])
         {
-            tension = Math.Max(tension, 4 * Math.Max(m.N / 4 + (Math.Abs(m.My) + Math.Abs(m.Mz)) / (2 * span), 0));
+            var e = Equivalent(s, l, m.N, m.My, m.Mz);
+            (compression, tension, weldTension) = (Math.Max(compression, e.Compression), Math.Max(tension, e.Anchors), Math.Max(weldTension, e.Weld));
         }
 
-        var (compression, shear) = (f.Compression, f.Shear);
         var plate = ConnectionMaterials.Steel(BracingDesign.Steel);
         var root = new CalcStep { Id = Prefix, Title = $"Ligação {id}: placa de base da perna de cantoneira" };
         var books = new[] { new BookReference("sci-p358", "item 7, com a cantoneira no lugar do tubo") };
@@ -165,8 +197,8 @@ public static class AngleBaseDesign
 
         // Filete em volta da cantoneira (dorsos, faces de dentro e pontas): cortante e arrancamento no contorno todo.
         var length = 2 * (s.Width + s.Depth);
-        root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, length, BracingDesign.Fw, force: Math.Sqrt(shear * shear + tension * tension)).Trail
-            .Titled(tension > 0 ? "Solda da cantoneira na placa, à cortante e ao arrancamento" : "Solda da cantoneira na placa, à cortante"));
+        root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, length, BracingDesign.Fw, force: Math.Sqrt(shear * shear + weldTension * weldTension)).Trail
+            .Titled(weldTension > 0 ? "Solda da cantoneira na placa, à cortante e ao arrancamento" : "Solda da cantoneira na placa, à cortante"));
 
         var rod = BoltMaterial.Rod(ConnectionMaterials.Steel(AnchorSteel));
         var pulled = Nbr8800Connections.BoltTension(l.Anchor, rod, anchorRod: true, force: tension / 4);
