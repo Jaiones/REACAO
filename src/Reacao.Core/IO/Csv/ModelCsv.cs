@@ -88,9 +88,9 @@ public static class ModelCsv
     {
         ArgumentNullException.ThrowIfNull(model);
         var sb = new StringBuilder();
-        sb.Append(Materials).Append("\nmaterial;e;g;peso;dilatacao;densidade;tipo;fy;fu\n");
+        sb.Append(Materials).Append("\nmaterial;e;g;peso;dilatacao;densidade;tipo;fy;fu;fck;classe\n");
         foreach (var m in model.Members.Select(b => b.Material).Concat(model.Shells.Select(s => s.Material)).Concat(model.Plates.Select(p => p.Material)).Distinct())
-            sb.Append($"{T(m.Name)};{N(m.ElasticModulus)};{N(m.ShearModulus)};{N(m.UnitWeight)};{N(m.ThermalExpansion)};{N(m.MassDensity)};{(m.Kind == default ? "" : m.Kind.ToString())};{N(m.Fy)};{N(m.Fu)}\n");
+            sb.Append($"{T(m.Name)};{N(m.ElasticModulus)};{N(m.ShearModulus)};{N(m.UnitWeight)};{N(m.ThermalExpansion)};{N(m.MassDensity)};{(m.Kind == default ? "" : m.Kind.ToString())};{N(m.Fy)};{N(m.Fu)};{N(m.Fck)};{(m.Grade is null ? "" : T(m.Grade))}\n");
         sb.Append(Sections).Append("\nsecao;area;iy;iz;j;ay;az\n");
         foreach (var s in model.Members.Select(b => b.Section).Distinct())
             sb.Append($"{T(s.Name)};{N(s.Area)};{N(s.InertiaY)};{N(s.InertiaZ)};{N(s.TorsionConstant)};{N(s.ShearAreaY)};{N(s.ShearAreaZ)}\n");
@@ -211,6 +211,8 @@ public static class ModelCsv
                 Kind = kind,
                 Fy = Cell(c, 7).Length == 0 ? null : Num(c, 7, "fy"),
                 Fu = Cell(c, 8).Length == 0 ? null : Num(c, 8, "fu"),
+                Fck = Cell(c, 9).Length == 0 ? null : Num(c, 9, "fck"),
+                Grade = Cell(c, 10).Length == 0 ? null : Cell(c, 10),
             };
         });
         var secs = new Dictionary<string, Section>(StringComparer.Ordinal);

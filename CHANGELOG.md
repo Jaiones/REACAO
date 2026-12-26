@@ -21,6 +21,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Três projetos completos de acesso aberto (galpão, prédio de aço e prédio de concreto) refeitos no Reação e guardados como teste, com a causa de cada diferença em [docs/validacao.md](docs/validacao.md). Correções que saíram daí:
   - seção composta com um perfil do usuário saía "não verificada", porque a barra apontava para um catálogo que não existe. Em arquivos antigos, escolha a seção de novo;
   - dois perfis Ue em caixão com solda contínua são verificados como seção fechada, sem o modo distorcional, que não existe nela.
+- Madeira colada: as resistências passam a levar o k_mod3 = 0,95 das emendas dentadas (NBR 7190-1:2022, 6.7.4.9), que faltava (5% contra a segurança), editável no critério da barra. Confira de novo as barras de madeira colada. O erro apareceu ao refazer cinco trabalhos de acesso aberto, guardados como teste: ligações de aço, sapata, blocos sobre estacas, vigas mistas e ponte de madeira ([docs/validacao.md](docs/validacao.md)).
 - Critérios de projeto por tipo de barra (formato 14) para aço, concreto e madeira; barra dividida no cálculo verificada inteira; peças de barras alinhadas verificadas pelo comprimento da peça (formato 29).
 - Exemplo completo com os perfis redimensionados, já com o vento de sucção no telhado: as 63 barras de aço atendem.
 - Janela de Fundações: reações sempre do nó escolhido, campos preservados ao editar o modelo e tabela rápida com centenas de combinações.

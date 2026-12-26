@@ -291,7 +291,7 @@ public static class OpenFoamCaseBuilder
     private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
     // Ponto do polígono (triângulos do recorte de orelhas) mais próximo de p.
-    private static Vector3 ClosestOn(IReadOnlyList<Vector3> outline, Vector3 p)
+    internal static Vector3 ClosestOn(IReadOnlyList<Vector3> outline, Vector3 p)
     {
         var best = outline[0];
         foreach (var (a, b, c) in Triangles(outline))

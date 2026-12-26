@@ -116,6 +116,10 @@ public sealed partial class OpenFoamViewModel : Document
     [ObservableProperty]
     private bool _closeGaps;
 
+    /// <summary>O que mudou no modelo desde as direções guardadas (Cp desatualizado); vazio quando ainda valem.</summary>
+    [ObservableProperty]
+    private string _outdated = "";
+
     /// <summary>Frestas entre os panos, avisadas antes de rodar; vazio sem frestas.</summary>
     [ObservableProperty]
     private string _gapWarning = "";
@@ -133,7 +137,10 @@ public sealed partial class OpenFoamViewModel : Document
         var first = Directions.Count == 0 || !Equals(d.Wind?.Directions, _document.Wind?.Directions);
         var tunnel = Results.Count == 0 && d.WindTunnel.Count > 0 || !ReferenceEquals(d.WindTunnel, _document.WindTunnel);
         var panels = !ReferenceEquals(d.LoadPanels, _document.LoadPanels) || Directions.Count == 0;
+        var changed = panels || tunnel || !Equals(d.Wind, _document.Wind);
         _document = d;
+        if (changed)
+            Outdated = d.WindTunnel.Count == 0 ? "" : string.Join(Environment.NewLine, Stale(d));
         if (panels)
             GapWarning = OpenFoamCaseBuilder.Gaps(d.LoadPanels.Values.ToList(), close: false) is { Count: > 0 } g ? OpenFoamCaseBuilder.GapText(g.List) : "";
         if (tunnel)
@@ -340,6 +347,15 @@ public sealed partial class OpenFoamViewModel : Document
         OpenFoamCaseBuilder.Build(model, t.Direction, line, Mesh.Value, closeGaps: CloseGaps),
         new OpenFoamRun(t.Panels.Select(p => new PanelPressureCoefficient(p.Panel, t.Direction, p.Cp, p.StandardDeviation)).ToList(), t.Stable, t.Messages ?? []),
         "");
+
+    // Uma linha por mudança, com as direções a que vale.
+    private IEnumerable<string> Stale(ModelDocument d)
+    {
+        var model = ModelBridge.ToModel(d);
+        return d.WindTunnel.SelectMany(t => OpenFoamWindTunnel.Outdated(model, t).Select(r => (t.Direction, r)))
+            .GroupBy(x => x.r)
+            .Select(g => _l.Format("openfoam.outdated", string.Join(", ", g.Select(x => Angle(x.Direction))), g.Key));
+    }
 
     private string Angle(double degrees) => $"{degrees.ToString("0.#", _l.Culture)}°";
 
