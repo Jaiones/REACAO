@@ -29,19 +29,27 @@ public static class ConnectionEdits
     }
 
     public static EditCommand Add(SteelConnection c) =>
-        new("edit.addConnection", d => d.Connections.Any(x => x.Id == c.Id) ? d : d with { Connections = d.Connections.Add(c) }, c.Id, c.Node);
+        new("edit.addConnection", d => d.Connections.Any(x => x.Id == c.Id) ? d : d with { Connections = d.Connections.Add(Stamped(d, c)) }, c.Id, c.Node);
 
     /// <summary>Acrescenta várias ligações num passo do desfazer (geração automática, 8.7b); número repetido fica de fora.</summary>
     public static EditCommand AddAll(IReadOnlyList<SteelConnection> list) =>
-        new("edit.generateConnections", d => d with
+        new("edit.generateConnections", d =>
         {
-            Connections = d.Connections.AddRange(list.Where(c => d.Connections.All(x => x.Id != c.Id))),
+            var model = ModelBridge.ToModel(d);
+            return d with { Connections = d.Connections.AddRange(list.Where(c => d.Connections.All(x => x.Id != c.Id)).Select(c => ConnectionStamp.Stamp(model, c))) };
         }, list.Count);
 
-    /// <summary>Troca a ligação de mesmo número (tipo, face e medidas).</summary>
+    /// <summary>
+    /// Troca a ligação de mesmo número (tipo, face e medidas). A troca nunca grava marca nova da geometria: fica a da
+    /// ligação gravada, para mudar uma medida não esconder a pendência; a ligação antiga, sem marca, continua sem ela
+    /// (só gerar de novo marca).
+    /// </summary>
     public static EditCommand Replace(SteelConnection c) =>
         new("edit.connection", d => d.Connections.FindIndex(x => x.Id == c.Id) is var i and >= 0 && !Equals(d.Connections[i], c)
-            ? d with { Connections = d.Connections.SetItem(i, c) } : d, c.Id);
+            ? d with { Connections = d.Connections.SetItem(i, c with { Generated = c.Generated ?? d.Connections[i].Generated }) } : d, c.Id);
+
+    /// <summary>A ligação com a marca da geometria do documento (formato 53).</summary>
+    private static SteelConnection Stamped(ModelDocument d, SteelConnection c) => ConnectionStamp.Stamp(ModelBridge.ToModel(d), c);
 
     public static EditCommand Remove(IReadOnlyCollection<int> ids) =>
         new("edit.removeConnections", d => d with { Connections = d.Connections.RemoveAll(c => ids.Contains(c.Id)) }, ids.Count);

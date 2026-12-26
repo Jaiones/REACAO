@@ -285,6 +285,25 @@ public class ColumnBaseDesignTests
     }
 
     /// <summary>
+    /// Formato 53: a base marcada com o pilar girado 90° em torno do eixo (ligação gerada antes de girar o pilar) sai
+    /// com a pendência da geometria; com a marca de agora, sem ela.
+    /// </summary>
+    [Fact]
+    public void Pilar_girado_depois_da_geracao_abre_pendencia_na_verificacao()
+    {
+        var (model, c) = Model();
+        CalcStep? Step(SteelConnection b)
+        {
+            model.Connections = [b];
+            return Assert.Single(ConnectionChecks.Run(model, new Forces())).Trail!.All().SingleOrDefault(x => x.Id == "ligacao.pendencia.geometria");
+        }
+
+        Assert.Null(Step(ConnectionStamp.Stamp(model, c)));
+        var old = c with { Generated = [new GeneratedMember(1, 0, 0, 1, Math.PI / 2)] };
+        Assert.Contains("girou", Step(old)!.Comment);
+    }
+
+    /// <summary>
     /// O dente aparece na trilha da combinação que governa a base mesmo quando só outra o usa (Testes, 26/12: o memorial do
     /// galpão IBLab mostrava só o atrito). Aqui governa "Peso" e só "Vento" (tração de 10 kN com 5 kN de cortante) passa
     /// para o dente: as contas dele vêm com o nome dessa combinação.

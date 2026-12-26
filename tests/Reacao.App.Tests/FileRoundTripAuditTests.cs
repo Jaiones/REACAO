@@ -83,7 +83,7 @@ public sealed class FileRoundTripAuditTests
     internal static StructuralModel Full()
     {
         var m = ModelFile.FromJson(Examples.Read("galpao-mezanino.reacao"));
-        m.Connections = [.. m.Connections, .. ConnectionGenerator.GeneratePreferred(m, new ConnectionPreference()).Connections];
+        m.Connections = [.. m.Connections, .. ConnectionGenerator.GeneratePreferred(m, new ConnectionPreference()).Connections.Select(c => ConnectionStamp.Stamp(m, c))];
         var column = m.Members.First(x => Math.Abs(x.Start.Z - x.End.Z) > 1 && x.Start.Z < 0.01);
         var top = column.End.Id;
         m.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(column.Start.Id, 0.2, 0.3)], 1.5, 1.5, 0.5, 0.05, 25000) { SoilPressure = 200, SoilFriction = 0.4, EdgeHeight = 0.25, TopMargin = 0.025 }];
