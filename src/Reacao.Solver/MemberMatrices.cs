@@ -616,6 +616,15 @@ internal static class MemberMatrices
             (replace?.Start ?? m.ConnectionAtStart).Stiffnesses,
             (replace?.End ?? m.ConnectionAtEnd).Stiffnesses,
         };
+        // Com a torção solta numa ponta a barra fica sem G·J (Stiffness), e o engastamento sai todo no início: solta no
+        // início, o torque aplicado vai para o fim.
+        if (gj <= 0 && f[3] != 0 && ends[0][3] == 0 && ends[1][3] > 0)
+        {
+            f = (double[])f.Clone();
+            f[9] += f[3];
+            f[3] = 0;
+        }
+
         var sprung = new List<(int Dof, double Stiffness)>();
         for (var end = 0; end < 2; end++)
         {

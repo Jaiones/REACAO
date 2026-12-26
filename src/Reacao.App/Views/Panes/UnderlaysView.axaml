@@ -12,6 +12,48 @@
       <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0">
         <Button Classes="accent" Content="{l:Tr underlays.import}" Command="{Binding ImportCommand}" />
       </StackPanel>
+      <!-- Proposta de pilares e vigas pelos eixos das paredes do IFC (#1207): vai ao quadro de propostas, nada entra sem aprovar. -->
+      <Border Background="{DynamicResource R.Bg2}" CornerRadius="6" Padding="12,8" IsVisible="{Binding HasNoRows, Converter={x:Static BoolConverters.Not}}">
+        <StackPanel Spacing="6">
+          <TextBlock Text="{l:Tr underlays.structure.title}" FontSize="13" FontWeight="SemiBold" />
+          <TextBlock Text="{l:Tr underlays.structure.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+          <WrapPanel>
+            <CheckBox Content="{l:Tr underlays.structure.steel}" IsChecked="{Binding SteelStructure}" Margin="0,0,14,4" />
+            <CheckBox Content="{l:Tr underlays.structure.slabs}" IsChecked="{Binding ProposeSlabs}" Margin="0,0,14,4" />
+            <CheckBox Content="{l:Tr underlays.structure.fixed}" IsChecked="{Binding FixedSections}" IsVisible="{Binding !SteelStructure}" Margin="0,0,14,4" />
+            <TextBlock Text="{l:Tr underlays.structure.maxSpan}" VerticalAlignment="Center" FontSize="12" Margin="0,0,6,4" />
+            <NumericUpDown Value="{Binding MaxSpan}" Minimum="1" Maximum="20" Increment="0.5" FormatString="0.0" Width="110" Margin="0,0,14,4" />
+          </WrapPanel>
+          <WrapPanel IsVisible="{Binding ShowSections}">
+            <TextBlock Text="{l:Tr underlays.structure.column}" VerticalAlignment="Center" FontSize="12" Margin="0,0,6,4" />
+            <TextBox Text="{Binding ColumnSection}" Width="130" Margin="0,0,14,4" />
+            <TextBlock Text="{l:Tr underlays.structure.beam}" VerticalAlignment="Center" FontSize="12" Margin="0,0,6,4" />
+            <TextBox Text="{Binding BeamSection}" Width="130" Margin="0,0,14,4" />
+          </WrapPanel>
+          <TextBlock Text="{l:Tr underlays.structure.steelNote}" IsVisible="{Binding SteelStructure}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="{l:Tr underlays.structure.material}" VerticalAlignment="Center" FontSize="12" />
+            <TextBox Text="{Binding StructureMaterial}" Width="150" />
+            <Button Content="{l:Tr underlays.structure.propose}" Command="{Binding ProposeStructureCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+      <Border Background="{DynamicResource R.Bg2}" CornerRadius="6" Padding="12,8" IsVisible="{Binding HasPendingStoreys}">
+        <StackPanel Spacing="6">
+          <TextBlock Text="{l:Tr underlays.storeys.title}" FontSize="13" FontWeight="SemiBold" />
+          <ItemsControl ItemsSource="{Binding PendingStoreys}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="p:StoreyChoice">
+                <CheckBox Content="{Binding Label}" IsChecked="{Binding Chosen}" FontSize="12.5" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="accent" Content="{l:Tr underlays.storeys.confirm}" Command="{Binding ConfirmStoreysCommand}" />
+            <Button Content="{l:Tr underlays.storeys.cancel}" Command="{Binding CancelStoreysCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
       <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap"
                  IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       <TextBlock Text="{Binding Notice}" FontSize="12" TextWrapping="Wrap"

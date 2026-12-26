@@ -24,7 +24,7 @@ public sealed partial class PropertiesPaneViewModel
             return;
         Fields.Add(new HeaderField(_l.Format("webOpening.header", list.Count)));
         if (list.Count > 0)
-            Fields.Add(new ReadOnlyField("", _l["webOpening.notChecked"]));
+            Fields.Add(new ReadOnlyField("", _l[IsConcrete(m) ? "webOpening.concrete" : "webOpening.notChecked"]));
 
         // Grava a lista com o furo i trocado, se o registro aceitar as medidas; senão devolve o problema.
         string? Replace(int i, MemberWebOpening o)
@@ -65,16 +65,51 @@ public sealed partial class PropertiesPaneViewModel
             Fields.Add(new TextField(_l["webOpening.offset"], Mm(o.Offset), "", text => Number(text, out var v) ?? Replace(index, o with { Offset = v / 1000 }), "mm"));
         }
 
-        // Novo furo: redondo no meio do vão livre de outro furo, com um terço da altura da seção (100 mm sem as cotas).
         Fields.Add(new ActionField("", "", _l["webOpening.add"], () =>
         {
-            var h = m.Section.Bounds is { } b ? b.ZMax - b.ZMin : 0.3;
-            var d = Math.Max(0.02, Math.Round(h / 3 / 0.01) * 0.01);
-            var x = Enumerable.Range(1, 9).Select(k => length * k / 10).Prepend(length / 2)
-                .FirstOrDefault(p => list.All(q => Math.Abs(q.Position - p) > (q.Width + d) / 2 + 0.05), length / 2);
-            var o = new MemberWebOpening(Math.Round(x, 3), 0, d, d, WebOpeningShape.Circle);
-            if (o.Problem(length, m.Section.Bounds) is null)
+            if (NewOpening(m, length) is { } o)
                 Run(SetWebOpenings(id, [.. list, o]));
+        }));
+    }
+
+    private static bool IsConcrete(Member m) => m.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete;
+
+    /// <summary>
+    /// Novo furo: redondo, no meio do vão livre de outro furo, com até um terço da altura da seção (no concreto, também até
+    /// 12 cm, a medida da condição b da NBR 6118, 13.2.5.1), arredondado para baixo ao centímetro; 100 mm sem as cotas.
+    /// Nulo se não couber.
+    /// </summary>
+    private static MemberWebOpening? NewOpening(Member m, double length)
+    {
+        var h = m.Section.Bounds is { } b ? b.ZMax - b.ZMin : 0.3;
+        var d = Math.Max(0.02, Math.Floor(Math.Min(h / 3, IsConcrete(m) ? 0.12 : double.PositiveInfinity) / 0.01 + 1e-9) * 0.01);
+        var x = Enumerable.Range(1, 9).Select(k => length * k / 10).Prepend(length / 2)
+            .FirstOrDefault(p => m.WebOpenings.All(q => Math.Abs(q.Position - p) > (q.Width + d) / 2 + 0.05), length / 2);
+        var o = new MemberWebOpening(Math.Round(x, 3), 0, d, d, WebOpeningShape.Circle);
+        return o.Problem(length, m.Section.Bounds) is null ? o : null;
+    }
+
+    /// <summary>Várias barras de pórtico selecionadas: um furo novo em cada uma, num passo só do desfazer.</summary>
+    private void AddWebOpeningBatch(IReadOnlyList<Member> members)
+    {
+        var frames = members.Where(m => MemberKinds.KindOf(m) == MemberKind.Frame).ToList();
+        if (frames.Count < 2)
+            return;
+        Fields.Add(new HeaderField(_l.Format("webOpening.header", frames.Sum(m => m.WebOpenings.Count))));
+        Fields.Add(new ActionField("", _l.Format("webOpening.batch", frames.Count), _l["webOpening.add"], () =>
+        {
+            var changes = frames.Select(m =>
+            {
+                var a = _document.Nodes.GetValueOrDefault(m.Start.Id) ?? m.Start;
+                var b = _document.Nodes.GetValueOrDefault(m.End.Id) ?? m.End;
+                return (m, o: NewOpening(m, Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2) + Math.Pow(b.Z - a.Z, 2))));
+            }).Where(t => t.o is not null).ToList();
+            if (changes.Count == 0)
+                return;
+            Run(new EditCommand("edit.setWebOpenings", d => d with
+            {
+                Members = d.Members.SetItems(changes.Select(t => KeyValuePair.Create(t.m.Id, d.Members[t.m.Id].WithWebOpenings([.. d.Members[t.m.Id].WebOpenings, t.o!])))),
+            }, changes[0].m.Id));
         }));
     }
 }

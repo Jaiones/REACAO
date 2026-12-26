@@ -29,9 +29,12 @@ internal static class Definiteness
         var previous = new double[n];
         var tridiagonal = new double[MaxSteps, MaxSteps];
         var beta = 0.0;
+        var (x, kx, work, w) = (new double[n], new double[n], new double[n], new double[n]);
         for (var step = 1; step <= MaxSteps; step++)
         {
-            var w = nearby.ForwardSolve(k.Multiply(nearby.BackSolve(v)));
+            nearby.BackSolve(v, x, work);
+            k.Multiply(x, kx);
+            nearby.ForwardSolve(kx, w);
             var alpha = Cholesky.Dot(w, v);
             for (var i = 0; i < n; i++)
             {
@@ -68,7 +71,7 @@ internal static class Definiteness
 
             tridiagonal[step - 1, step] = tridiagonal[step, step - 1] = beta;
             Scale(w, 1 / beta);
-            (previous, v) = (v, w);
+            (previous, v, w) = (v, w, previous);
         }
 
         return false;

@@ -1,4 +1,5 @@
 using Reacao.Core.Model;
+using Reacao.Connections.Model;
 
 namespace Reacao.Connections.Design;
 
@@ -23,10 +24,14 @@ public static class ConnectionDefaults
             Weld with { Leg = Math.Max(Weld.Leg, ShearPlateDesign.MinLeg(new ConnectionPlate(Plate, 0.090, height, Steel))), Length = height });
     }
 
-    /// <summary>Duas cantoneiras L 76 × 8 com uma coluna de parafusos em cada aba.</summary>
+    /// <summary>
+    /// Duas cantoneiras L 76 × 8 com uma coluna de parafusos em cada aba, a 45 mm do canto (31 mm da ponta, como nas
+    /// tabelas da Gerdau): do eixo à face de dentro da outra aba ficam 37 mm, acima da folga da chave de 3/4"
+    /// (<see cref="ConnectionAssembly.Required"/>); a 38 mm do canto ficavam só 30 mm.
+    /// </summary>
     public static DoubleAngleConnection DoubleAngle(StructuralModel model, int id, int node, int supportingMember, int supportedMember, SupportFace face = SupportFace.ColumnFlange)
     {
-        var bolts = Bolts(model, supportedMember, 1, 0) with { EndDistance = 0.038 };
+        var bolts = Bolts(model, supportedMember, 1, 0) with { EndDistance = 0.031 };
         return new(id, node, supportingMember, supportedMember, face, new AngleCleat(0.076, 0.076, 0.008, Height(bolts), Steel), bolts, bolts);
     }
 

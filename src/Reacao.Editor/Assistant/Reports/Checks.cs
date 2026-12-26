@@ -16,7 +16,9 @@ public static partial class AssistantReports
 {
     /// <param name="limite">Quantas barras listar, das mais solicitadas para as menos; as demais entram só na contagem do
     /// <see cref="ChecksSummary"/>. Num prédio de mil barras a lista inteira passa de 600 kB, grande demais para a conversa.</param>
-    public static ChecksReport Checks(ModelDocument document, string source, int? barra = null, int limite = 40)
+    /// <param name="funcao">Só as barras desta função (pilar, viga, diagonal, terca, tirante); a genérica vertical conta como
+    /// pilar e a genérica horizontal como viga, porque os geradores nem sempre gravam a função.</param>
+    public static ChecksReport Checks(ModelDocument document, string source, int? barra = null, int limite = 40, string? funcao = null)
     {
         using var profileScope = Catalog.ProfileScope.For(document);
         var result = Analyze(document);
@@ -31,7 +33,7 @@ public static partial class AssistantReports
         if (!forces.Combinations.Any(c => c.Ultimate))
             return new ChecksReport(source, [], Messages(result), NoUltimate(document, result));
 
-        var (results, codes) = Design(model, forces, barra is { } one ? [one] : null);
+        var (results, codes) = Design(model, forces, barra is { } one ? [one] : RoleFilter(model, funcao));
         var members = model.Members.ToDictionary(m => m.Id);
         var rows = results.OrderByDescending(r => r.Status == CheckStatus.NotChecked ? -1 : r.Utilization)
             .Select(r => Row(r, members[r.MemberId].Section.Name, detailed: barra is not null, codes.GetValueOrDefault(r.MemberId)))
@@ -40,6 +42,30 @@ public static partial class AssistantReports
             rows.Count(r => r.Situacao == "não verificada"), Math.Max(0, rows.Count - Math.Max(1, limite)),
             rows.Count(r => r.Situacao == AtendeComPendencia));
         return new ChecksReport(source, rows.Take(Math.Max(1, limite)).ToList(), Messages(result), Resumo: summary, Fora: DesignCoverage.Outside(model));
+    }
+
+    private static List<int>? RoleFilter(Core.Model.StructuralModel model, string? funcao)
+    {
+        if (string.IsNullOrWhiteSpace(funcao))
+            return null;
+        var want = ProposalNames.Plain(funcao) switch
+        {
+            "pilar" or "pilares" or "coluna" => Core.Model.MemberRole.Column,
+            "viga" or "vigas" => Core.Model.MemberRole.Beam,
+            "diagonal" or "diagonais" or "contraventamento" => Core.Model.MemberRole.Brace,
+            "terca" or "tercas" => Core.Model.MemberRole.Purlin,
+            "tirante" or "tirantes" => Core.Model.MemberRole.Tie,
+            _ => throw new ProposalException($"Função \"{funcao}\" desconhecida: use pilar, viga, diagonal, terca ou tirante."),
+        };
+        return model.Members.Where(m =>
+        {
+            var role = model.EffectiveDesign(m).Role;
+            if (role != Core.Model.MemberRole.Generic)
+                return role == want;
+            var vertical = Math.Abs(m.End.Z - m.Start.Z) > 0.9 * m.Length;
+            var level = Math.Abs(m.End.Z - m.Start.Z) < 0.1 * m.Length;
+            return (want == Core.Model.MemberRole.Column && vertical) || (want == Core.Model.MemberRole.Beam && level);
+        }).Select(m => m.Id).ToList();
     }
 
     /// <summary>

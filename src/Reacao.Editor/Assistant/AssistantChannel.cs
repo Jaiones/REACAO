@@ -36,9 +36,10 @@ public sealed class AssistantInbox(DocumentSession session)
     }
 
     /// <summary>Valida contra o documento aberto e guarda como pendente. Inválida lança <see cref="ProposalException"/>.</summary>
-    public Proposal Submit(string client, string justification, IReadOnlyList<ProposalOperation> operations)
+    public Proposal Submit(string client, string justification, IReadOnlyList<ProposalOperation> operations,
+        IReadOnlyList<IReadOnlyList<string>>? tags = null)
     {
-        var proposal = Proposal.Create(session.Document, client, justification, operations);
+        var proposal = Proposal.Create(session.Document, client, justification, operations, tags);
         lock (_lock) _all.Add(proposal);
         Received?.Invoke(this, proposal);
         return proposal;

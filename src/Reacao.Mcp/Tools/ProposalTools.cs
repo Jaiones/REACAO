@@ -18,7 +18,79 @@ public sealed class ProposalTools
         AllowOutOfOrderMetadataProperties = true,
         // aproveitamento infinito (resistência nula, como o painel de alma com N acima de N_y) sai "Infinity", não erro
         NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals,
+        TypeInfoResolver = System.Text.Json.Serialization.Metadata.JsonTypeInfoResolver.WithAddedModifier(McpJsonUtilities.DefaultOptions.TypeInfoResolver!, EngineerShapes),
     };
+
+    /// <summary>
+    /// Formas que o cliente transcreve do jeito do engenheiro e que só têm uma leitura: um número só onde a operação
+    /// espera lista ("cpi": 0.2 é [0.2]) e o nome do polígono no número de lados da torre ("quadrada" é 4). Só no campo da
+    /// operação: as listas de dentro (pontos de um contorno) continuam exigindo a forma inteira.
+    /// </summary>
+    private static void EngineerShapes(System.Text.Json.Serialization.Metadata.JsonTypeInfo info)
+    {
+        if (!typeof(ProposalOperation).IsAssignableFrom(info.Type))
+            return;
+        foreach (var p in info.Properties)
+        {
+            if (p.PropertyType == typeof(IReadOnlyList<double>))
+                p.CustomConverter = new SingleOrList<double>();
+            else if (p.PropertyType == typeof(IReadOnlyList<int>))
+                p.CustomConverter = new SingleOrList<int>();
+            else if (p.PropertyType == typeof(bool))
+                p.CustomConverter = new YesNo();
+            else if (p.PropertyType == typeof(int) && p.Name == "lados")
+                p.CustomConverter = new PolygonSides();
+        }
+    }
+
+    private sealed class SingleOrList<T> : System.Text.Json.Serialization.JsonConverter<IReadOnlyList<T>>
+    {
+        public override IReadOnlyList<T>? Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options) =>
+            reader.TokenType == System.Text.Json.JsonTokenType.Number
+                ? [System.Text.Json.JsonSerializer.Deserialize<T>(ref reader, options)!]
+                : System.Text.Json.JsonSerializer.Deserialize<List<T>>(ref reader, options);
+
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, IReadOnlyList<T> value, System.Text.Json.JsonSerializerOptions options) =>
+            System.Text.Json.JsonSerializer.Serialize(writer, value.ToList(), options);
+    }
+
+    /// <summary>Sim ou não como o engenheiro escreve: "sim"/"não" valem true/false; o resto pede true ou false.</summary>
+    private sealed class YesNo : System.Text.Json.Serialization.JsonConverter<bool>
+    {
+        public override bool Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options) => reader.TokenType switch
+        {
+            System.Text.Json.JsonTokenType.True => true,
+            System.Text.Json.JsonTokenType.False => false,
+            System.Text.Json.JsonTokenType.String => Reacao.Editor.Assistant.ProposalNames.Plain(reader.GetString() ?? "") switch
+            {
+                "sim" or "s" or "true" or "verdadeiro" => true,
+                "nao" or "n" or "false" or "falso" => false,
+                _ => throw new System.Text.Json.JsonException($"Valor \"{reader.GetString()}\" não é sim ou não: escreva true ou false; se não for claro, pergunte ao usuário."),
+            },
+            _ => throw new System.Text.Json.JsonException("Este campo é sim ou não: escreva true ou false."),
+        };
+
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, bool value, System.Text.Json.JsonSerializerOptions options) => writer.WriteBooleanValue(value);
+    }
+
+    private sealed class PolygonSides : System.Text.Json.Serialization.JsonConverter<int>
+    {
+        public override int Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options)
+        {
+            if (reader.TokenType != System.Text.Json.JsonTokenType.String)
+                return reader.GetInt32();
+            var word = Reacao.Editor.Assistant.ProposalNames.Plain(reader.GetString() ?? "");
+            return word switch
+            {
+                "triangular" or "triangulo" => 3,
+                "quadrada" or "quadrado" or "quadrangular" => 4,
+                _ when int.TryParse(word, out var n) => n,
+                _ => throw new System.Text.Json.JsonException($"Valor \"{reader.GetString()}\" não é número de lados ('triangular' = 3, 'quadrada' = 4); se não for claro, pergunte ao usuário."),
+            };
+        }
+
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, int value, System.Text.Json.JsonSerializerOptions options) => writer.WriteNumberValue(value);
+    }
 
     /// <summary>Como <see cref="JsonOptions"/>, mas campo que a operação não tem é erro.</summary>
     public static System.Text.Json.JsonSerializerOptions Strict { get; } = new(JsonOptions)
@@ -65,7 +137,7 @@ public sealed class ProposalTools
         catch (NotSupportedException)
         {
             // Sem "tipo", a leitura tenta criar a classe abstrata e falha com NotSupportedException.
-            return "Toda operação precisa do campo \"tipo\", o primeiro de cada uma.";
+            return "Toda operação precisa do campo \"tipo\", o primeiro de cada uma." + Proposal.Unchanged(null);
         }
     }
 
@@ -96,7 +168,22 @@ public sealed class ProposalTools
         .GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonDerivedTypeAttribute), false)
         .Cast<System.Text.Json.Serialization.JsonDerivedTypeAttribute>().ToDictionary(a => (string)a.TypeDiscriminator!, a => a.DerivedType);
 
+    /// <summary>A recusa da leitura, terminada como as do Editor: nada mudou e a tela da operação (pelo "tipo" dela).</summary>
     internal static string Refusal(System.Text.Json.JsonException e, System.Text.Json.JsonElement? operations = null)
+    {
+        var text = RefusalText(e, operations);
+        string? tipo = null;
+        var unknown = System.Text.RegularExpressions.Regex.Match(e.Message, "type discriminator id '([^']*)'");
+        if (unknown.Success)
+            tipo = Nearest(unknown.Groups[1].Value, Operations.Keys);
+        else if (operations is { ValueKind: System.Text.Json.JsonValueKind.Array } ops && System.Text.RegularExpressions.Regex.Match(e.Path ?? "", @"^\$\[(\d+)\]") is { Success: true } at
+                 && int.Parse(at.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) is var k && k < ops.GetArrayLength()
+                 && ops[k].ValueKind == System.Text.Json.JsonValueKind.Object && ops[k].TryGetProperty("tipo", out var t) && t.ValueKind == System.Text.Json.JsonValueKind.String)
+            tipo = t.GetString();
+        return text + Proposal.Unchanged(tipo);
+    }
+
+    private static string RefusalText(System.Text.Json.JsonException e, System.Text.Json.JsonElement? operations)
     {
         const string Tell = " Diga ao usuário que o Reação ainda não faz isso por proposta; não monte uma aproximação com outras operações sem ele pedir.";
         var at = e.Path is { } path ? $" (em {path})" : "";
@@ -116,6 +203,11 @@ public sealed class ProposalTools
             var fields = OperationAt(operations, e.Path) is { } type
                 ? type.GetConstructors().MaxBy(c => c.GetParameters().Length)!.GetParameters().Select(p => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(p.Name!)).ToList()
                 : [];
+            // a cota ou o fator escrito fora do dicionário dele ("bw" fora de "cotas"): não é algo que o Reação não faça
+            var bag = OperationAt(operations, e.Path)?.GetConstructors().MaxBy(c => c.GetParameters().Length)!.GetParameters()
+                .FirstOrDefault(p => p.ParameterType.IsGenericType && p.ParameterType.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>));
+            if (Nearest(name, fields) is null && bag is not null && e.Path?.Count(c => c == '.') == 1)
+                return $"Campo \"{name}\" fora do lugar{at}: ele vai dentro de \"{System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(bag.Name!)}\" ({{\"{name}\": ...}}). Corrija e proponha de novo.";
             return Nearest(name, fields) is { } guess
                 ? $"Campo \"{name}\" não existe nesta operação{at}. Você quis dizer \"{guess}\"? Corrija e proponha de novo."
                 : $"Campo \"{name}\" não existe nesta operação{at}" + (fields.Count > 0 ? $"; os campos dela são: {string.Join(", ", fields)}." : ".") + Tell;
@@ -126,6 +218,11 @@ public sealed class ProposalTools
             return $"Falta {missing.Groups[2].Value.Replace("'", "\"")}{at}. Pergunte ao usuário; não suponha o valor.";
         if (e.Message.Contains("discriminator", StringComparison.OrdinalIgnoreCase))
             return $"Toda operação precisa do campo \"tipo\"{at}.";
+        // recusa já escrita por um dos conversores de EngineerShapes
+        if (e.Message.StartsWith("Valor \"", StringComparison.Ordinal) || e.Message.StartsWith("Este campo", StringComparison.Ordinal))
+            return e.Message.Replace(";", at + ";", StringComparison.Ordinal);
+        if (ValueAt(operations, e.Path) is { ValueKind: System.Text.Json.JsonValueKind.String } word && !(word.GetString() ?? "").Any(char.IsDigit))
+            return $"Valor \"{word.GetString()}\" não é número{at}: escreva o número que o usuário quis dizer (\"quadrada\" = 4 lados); se não for claro, pergunte ao usuário.";
         if (ValueAt(operations, e.Path) is { ValueKind: System.Text.Json.JsonValueKind.String } text)
             return $"Valor \"{text.GetString()}\" com formato errado{at}: escreva só o número, com ponto decimal e na unidade do modelo (m, kN, kN/m, kN/m²). " +
                 "Se o usuário deu outra unidade (cm, tf, kgf), converta e mostre a conversão na justificativa; se não deu unidade, pergunte.";
@@ -238,7 +335,8 @@ public sealed class ProposalTools
 
     [McpServerTool(Name = "reacao_analisar_proposta", ReadOnly = true, Idempotent = true)]
     [Description("Calcula com o solver o modelo como está e como ficaria com as operações, sem alterar nada nem criar proposta, e compara, em cada caso, combinação e envoltória, " +
-        "o maior deslocamento, o maior esforço normal, cortante e momento nas barras e a maior reação de apoio. Repita os números como vieram, citando o motor. " +
+        "o maior deslocamento, o maior esforço normal, cortante e momento nas barras e a maior reação de apoio; em Verificacoes, as barras cujo aproveitamento mais mudou, com o de antes e o de depois, a verificação que governa (item da norma e combinação) e quantas barras não atendem antes e depois. Repita os números como vieram, citando o motor. " +
+        "É a ferramenta de \"o que muda se...\" (vento de 40 m/s, outra seção, outra carga): monte a operação da mudança e cite a barra, a combinação e o item que vierem. " +
         "Use antes de reacao_propor para mostrar o efeito ao usuário. As operações têm o mesmo formato de reacao_propor.")]
     public static ProposalAnalysis Analyze(
         [Description("Operações, no formato de reacao_propor")] ProposalOperation[] operacoes,
@@ -255,11 +353,11 @@ public sealed class ProposalTools
             throw new McpException(e.Message);
         }
 
-        var (then, states) = AssistantReports.Compare(document, proposal.Preview);
-        return new ProposalAnalysis(source, then.Engine.Name, then.Engine.Version, proposal.Changes, states, ReadTools.Messages(then));
+        var (then, states, checks) = AssistantReports.CompareWithChecks(document, proposal.Preview);
+        return new ProposalAnalysis(source, then.Engine.Name, then.Engine.Version, proposal.Changes, states, ReadTools.Messages(then), checks);
     }
 
-    private static ChannelResponse Send(ChannelRequest request)
+    internal static ChannelResponse Send(ChannelRequest request)
     {
         var r = AssistantChannel.SendAsync(request, ReadTools.PipeName).GetAwaiter().GetResult()
             ?? throw new McpException("O aplicativo Reação não está aberto: propostas só valem para o modelo aberto, e a aprovação é na tela.");
@@ -275,4 +373,4 @@ public sealed record ProposalStatusReply(string Id, string Situacao, IReadOnlyLi
 
 /// <summary>Resposta de <c>reacao_analisar_proposta</c>: a diferença das operações e a comparação feita pelo solver.</summary>
 public sealed record ProposalAnalysis(string Arquivo, string Motor, string Versao, IReadOnlyList<IReadOnlyList<ProposalChange>> Alteracoes,
-    IReadOnlyList<StateComparison> Estados, IReadOnlyList<MessageInfo> Mensagens);
+    IReadOnlyList<StateComparison> Estados, IReadOnlyList<MessageInfo> Mensagens, CheckChanges? Verificacoes = null);

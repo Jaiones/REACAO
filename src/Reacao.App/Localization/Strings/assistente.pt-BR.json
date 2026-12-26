@@ -123,6 +123,7 @@
   "gen.shed.girts": "Trechos entre longarinas por parede (0 = sem longarinas)",
   "gen.shed.girt": "Seção das longarinas",
   "gen.shed.gableEnds": "Pilaretes nos oitões (nas divisões das terças)",
+  "gen.shed.monoSlope": "Uma água (a cumeeira é o topo do pilar da direita)",
   "gen.shed.gablePost": "Seção dos pilaretes",
   "gen.shed.gablePosts": "Pilaretes por oitão (par; 0 = automático)",
   "gen.shed.simplePurlins": "Terças e longarinas biapoiadas em cada módulo",
@@ -180,5 +181,6 @@
   "gen.crane.step": "Passo das posições do trem de rodas (m; vazio = posições críticas)",
   "gen.crane.total": "Peso total da ponte (kN, opcional)",
   "gen.crane.beam": "Seção da viga de rolamento",
-  "gen.crane.invalid": "Confira os dados da ponte rolante: medidas e cargas positivas, carga mínima até a máxima e trilho abaixo do beiral."
+  "gen.crane.invalid": "Confira os dados da ponte rolante: medidas e cargas positivas, carga mínima até a máxima e trilho abaixo do beiral.",
+  "assistant.facets": "Marcar por pavimento e por tipo:"
 }

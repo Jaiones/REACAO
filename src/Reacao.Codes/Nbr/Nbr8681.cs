@@ -78,6 +78,9 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
     /// <summary>Classe de ψ das vigas de rolamento de pontes rolantes (Tabela 6), aceita também no nível básico.</summary>
     public const string CraneRunwayPsi = "viga-de-rolamento";
 
+    /// <summary>Classe de ψ da multidão em passarela de pedestres, que o gerador de passarela grava em qualquer nível (Tabela 6: ψ₀ = 0,6).</summary>
+    public const string FootbridgePsi = "passarela";
+
     private static readonly Lazy<Nbr8681> Lazy2025 = new(() => new Nbr8681(EmbeddedData.Read<Data>("nbr8681-2025.json")));
 
     private readonly Data _data;
@@ -451,8 +454,8 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
 
             if (_criteria.Level == CriteriaLevel.Basic)
             {
-                // A ponte rolante vem do gerador com a classe dela em qualquer nível: a de uso adotada na falta tem ψ₀ menor.
-                foreach (var c in model.LoadCases.Where(c => c.GammaClass is not null || (c.PsiClass is not null && c.PsiClass != CraneRunwayPsi)))
+                // A ponte rolante e a multidão da passarela vêm do gerador com a classe delas em qualquer nível: a de uso adotada na falta tem ψ₀ menor.
+                foreach (var c in model.LoadCases.Where(c => c.GammaClass is not null || (c.PsiClass is not null && c.PsiClass != CraneRunwayPsi && c.PsiClass != FootbridgePsi)))
                 {
                     Error("NIVEL", $"O caso \"{c.Name}\" tem classe própria de γ ou ψ; isso exige o nível avançado do perfil de critérios.");
                 }
@@ -849,7 +852,10 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                     {
                         foreach (var mask in masks)
                         {
-                            Emit(CombinationKind.UltimateSpecial, "ELU-E", rule, permanent.Append(main).Concat(Subset(mask)).ToList(), true, (u, c) =>
+                            // Vento de construção (montagem, estrutura sem fechamento) já é o vento da etapa: o vento do prédio
+                            // pronto não o acompanha, porque só sopra um vento de cada vez.
+                            var others = Subset(mask).Where(u => !(main.Nature == LoadNature.Wind && u.Nature == LoadNature.Wind));
+                            Emit(CombinationKind.UltimateSpecial, "ELU-E", rule, permanent.Append(main).Concat(others).ToList(), true, (u, c) =>
                             {
                                 if (u.Nature == LoadNature.Permanent)
                                 {
@@ -951,7 +957,9 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                 foreach (var mask in masks)
                 {
                     var subset = Subset(mask);
-                    foreach (var leading in subset)
+                    // Sem variáveis (todas aliviam), a combinação só das permanentes também é rara e frequente, como no ELU
+                    // (achado do sorteio contra a enumeração completa: o pior da família ficava de fora).
+                    foreach (var leading in subset.Count == 0 ? new ActionUnit?[] { null } : subset.Cast<ActionUnit?>())
                     {
                         Emit(kind, prefix, rule, permanent.Concat(subset).ToList(), false, (u, c) =>
                         {

@@ -55,6 +55,66 @@ public class LayeredShellTests
     }
 
     /// <summary>
+    /// A casca que ainda não escoou é calculada pela seção, sem o laço das camadas: dá os mesmos números que camada por
+    /// camada (forçada por um encruamento de 10⁻⁶ kN/m² numa delas), no trecho elástico e com parte da chapa escoada.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Casca_ainda_elastica_da_o_mesmo_que_camada_por_camada(bool triangles)
+    {
+        const double e = 200e6, nu = 0.3, fy = 250e3, t = 0.02;
+        var model = new StructuralModel();
+        var mesh = PanelMesher.Quadrilateral(model, V(0, 0, 0), V(0.5, 0, 0), V(0.55, 0.2, 0), V(0, 0.2, 0), 10, 4, new PanelProperties(t, Iso(e, nu)));
+        if (triangles)
+        {
+            var flat = new StructuralModel();
+            foreach (var n in model.Nodes)
+            {
+                flat.AddNode(n.Id, n.X, n.Y, n.Z);
+            }
+
+            foreach (var q in mesh.Shells)
+            {
+                Node N(int i) => flat.GetNode(q.Nodes[i].Id);
+                flat.AddShell(new ShellElement(2 * q.Id, N(0), N(1), N(2), t, q.Material));
+                flat.AddShell(new ShellElement(2 * q.Id + 1, N(0), N(2), N(3), t, q.Material));
+            }
+
+            model = flat;
+        }
+
+        foreach (var n in mesh.Edge(3))
+        {
+            model.AddSupport(Fix(model.GetNode(n.Id), true, true, true, true, true, true));
+        }
+
+        var lc = new LoadCase("flexão + tração").Add(new NodalLoad(model.GetNode(mesh.Grid[10, 2]!.Id), Fx: 100, Fy: 30, Fz: -9));
+        LayeredShellStep[] Run(double extra)
+        {
+            var steel = LayeredSection.Uniform(t, LayerMaterial.VonMises(e, nu, fy, e / 999), 5);
+            var section = steel with { Layers = [steel.Layers[0] with { Material = LayerMaterial.VonMises(e, nu, fy, e / 999 + extra) }, .. steel.Layers.Skip(1)] };
+            return [.. LayeredShellAnalysis.Run(model, lc, model.Shells.ToDictionary(s => s, _ => section), new LayeredShellOptions { Steps = 4, Tolerance = 1e-10 })];
+        }
+
+        var (quick, full) = (Run(0), Run(1e-6));
+        Assert.Equal(0, quick[0].PlasticStrain.Values.Max());
+        Assert.InRange(quick[^1].PlasticStrain.Values.Count(p => p > 0), 1, model.Shells.Count - 1);
+        foreach (var (a, b) in quick.Zip(full))
+        {
+            var tip = mesh.Grid[10, 2]!.Id;
+            Near(b.Displacements[tip].Uz, a.Displacements[tip].Uz, relative: 1e-8);
+            foreach (var s in model.Shells)
+            {
+                Near(b.VonMises[s.Id], a.VonMises[s.Id], relative: 1e-7);
+                Near(b.Shells[s.Id].Mx, a.Shells[s.Id].Mx, relative: 1e-7, absolute: 1e-6);
+                Near(b.Shells[s.Id].Qx, a.Shells[s.Id].Qx, relative: 1e-7, absolute: 1e-6);
+                Near(b.Shells[s.Id].Nxy, a.Shells[s.Id].Nxy, relative: 1e-7, absolute: 1e-6);
+            }
+        }
+    }
+
+    /// <summary>
     /// Faixa de aço em balanço em flexão cilíndrica (deformação transversal impedida), critério de von Mises: no
     /// colapso σy = σx/2 e σx = (2/√3)·fy, de modo que o momento plástico por largura é (2/√3)·fy·t²/4 (Chakrabarty,
     /// Theory of Plasticity, 3ª ed., flexão de chapa em estado plano de deformação). O momento é constante em cada

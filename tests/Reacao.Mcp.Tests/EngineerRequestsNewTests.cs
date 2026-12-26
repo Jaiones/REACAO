@@ -83,7 +83,7 @@ public sealed class EngineerRequestsNewTests
         { "a", "V0 de 30 m/s com unidade", """{"tipo":"gerar_vento","v0":"30 m/s","cpi":[0.2,-0.3]}""", "converta" },
         { "a", "categoria 3 em algarismo", """{"tipo":"gerar_vento","v0":30,"cpi":[0.2,-0.3],"categoria":"3"}""", "III" },
         { "a", "categoria VI", """{"tipo":"gerar_vento","v0":30,"cpi":[0.2,-0.3],"categoria":"VI"}""", "categoria" },
-        { "a", "cpi sem lista", """{"tipo":"gerar_vento","v0":30,"cpi":0.2}""", "cpi" },
+        { "a", "cpi sem lista (um número é a lista de um)", """{"tipo":"gerar_vento","v0":30,"cpi":0.2}""", "Cpi 0.2" },
         { "a", "V0 de 108 km/h passado como m/s", """{"tipo":"gerar_vento","v0":108,"cpi":[0.2,-0.3]}""", "km/h" },
         { "a", "vento nas barras sem barras", """{"tipo":"vento_barras","barras":[]}""", "barras" },
         { "a", "vento dinâmico sem edificação", """{"tipo":"vento_dinamico","ca":1.3}""", "Falta \"edificacao\"" },
@@ -92,6 +92,17 @@ public sealed class EngineerRequestsNewTests
         { "a", "combinação com q minúsculo", """{"tipo":"acrescentar_combinacao","nome":"ELU 1","fatores":{"q":1.5}}""", "Q" },
         { "a", "Lb de 250 cm", """{"tipo":"criterio_aco","barras":[{viga}],"lb":250}""", "cm" },
     };
+
+    /// <summary>Os pedidos prontos para mandar, para a medida de "falhar bem" (<see cref="FailureQualityTests"/>).</summary>
+    internal static IEnumerable<(string Request, DocumentSession Session, string Json)> Cases() => Requests.Select(r =>
+    {
+        var (model, request, operation) = ((string)((Xunit.ITheoryDataRow)r).GetData()[0]!, (string)((Xunit.ITheoryDataRow)r).GetData()[1]!, (string)((Xunit.ITheoryDataRow)r).GetData()[2]!);
+        var s = model == "c" ? Concrete.Value : Steel.Value;
+        var slab = model == "c" ? Slab() : 0;
+        var json = operation.Replace("{base}", Base(s).ToString()).Replace("{topo}", Top(s).ToString())
+            .Replace("{viga}", Beam(s).ToString()).Replace("{pilar}", Column(s).ToString()).Replace("{laje}", slab.ToString());
+        return (request, s, "[" + json + "]");
+    });
 
     [Theory]
     [MemberData(nameof(Requests))]

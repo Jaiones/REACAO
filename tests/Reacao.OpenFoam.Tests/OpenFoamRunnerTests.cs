@@ -85,13 +85,16 @@ public class OpenFoamRunnerTests
         var (file, args) = OpenFoamRunner.Command(native, "/tmp/caso d'água", "snappyHexMesh -overwrite");
         Assert.Equal("bash", file);
         Assert.StartsWith("source '/opt/openfoam12/etc/bashrc' >/dev/null 2>&1; n=$(lscpu", args[1]);
-        Assert.EndsWith("; cd '/tmp/caso d'\\''água' && snappyHexMesh -overwrite > log.snappyHexMesh 2>&1", args[1]);
+        Assert.Contains("src='/tmp/caso d'\\''água'; ", args[1]);
+        Assert.Contains("cd \"$src\" || exit 1; snappyHexMesh -overwrite > log.snappyHexMesh 2>&1 & pid=$!; ", args[1]);
+        Assert.DoesNotContain("cp -f", args[1]); // na própria pasta, nada a devolver
 
         var wsl = native with { Host = OpenFoamHost.Wsl, Distro = "Ubuntu-24.04" };
         (file, args) = OpenFoamRunner.Command(wsl, @"C:\Temp\caso", "foamRun");
         Assert.Equal("wsl.exe", file);
         Assert.Equal(["-d", "Ubuntu-24.04", "--cd", @"C:\Temp\caso", "--exec", "bash", "-c"], args[..7]);
-        Assert.Contains("cd \"$PWD\" && foamRun > log.foamRun", args[7]);
+        Assert.Contains("src=\"$PWD\"; ", args[7]);
+        Assert.Contains("cd \"$src\" || exit 1; foamRun > log.foamRun 2>&1 & pid=$!; ", args[7]);
         Assert.Throws<NotSupportedException>(() => OpenFoamRunner.Command(native with { Host = OpenFoamHost.BlueCfd }, "x", "blockMesh"));
     }
 
@@ -110,10 +113,57 @@ public class OpenFoamRunnerTests
         Assert.Contains("cd '/tmp/reacao-openfoam/a' || exit 1; blockMesh > log.blockMesh 2>&1 & pid=$!; ", args[7]);
         Assert.Contains("wait $pid; rc=$?; cp -f log.* \"$src\"/;", args[7]);
         Assert.EndsWith("exit $rc", args[7]);
-        Assert.DoesNotContain("rm -rf '/tmp/reacao-openfoam/a'; exit", args[7]);
+        Assert.DoesNotContain("rm -rf '/tmp/reacao-openfoam/a'; exit $rc", args[7]);
         (_, args) = OpenFoamRunner.Command(wsl, @"C:\x", "foamRun", "/tmp/reacao-openfoam/a", last: true);
         Assert.DoesNotContain("mkdir", args[7]);
         Assert.EndsWith("cd /; rm -rf '/tmp/reacao-openfoam/a'; exit $rc", args[7]);
+    }
+
+    /// <summary>
+    /// Cancelar e programa fechado: o script mata a etapa e os filhos ao ver o arquivo "cancelar" ou o "vivo" parado há
+    /// mais de 60 s (no WSL, matar o wsl.exe não chega aos processos do Linux). A pasta de trabalho some junto.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Script_stops_the_step_when_cancelled_or_abandoned(bool wsl, bool abandoned)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Precisa de bash.");
+        var inst = new OpenFoamInstallation("/dev/null", OpenFoamLine.Foundation, "14", wsl ? OpenFoamHost.Wsl : OpenFoamHost.Native) { Distro = "Ubuntu" };
+        var dir = Directory.CreateTempSubdirectory("reacao-cancelar-").FullName;
+        var work = wsl ? "/tmp/reacao-openfoam/teste-" + Guid.NewGuid().ToString("N")[..8] : null;
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        try
+        {
+            var (_, args) = OpenFoamRunner.Command(inst, dir, $"bash -c 'sleep 300; : {tag}'", work, first: true, log: "teste");
+            var info = new System.Diagnostics.ProcessStartInfo("bash") { WorkingDirectory = dir, RedirectStandardOutput = true };
+            foreach (var a in wsl ? args[6..] : args) info.ArgumentList.Add(a); // o wsl.exe --exec roda "bash -c script"
+            using var p = System.Diagnostics.Process.Start(info)!;
+            await Task.Delay(2500, TestContext.Current.CancellationToken);
+            Assert.False(p.HasExited);
+            if (abandoned)
+            {
+                File.WriteAllText(Path.Combine(dir, OpenFoamRunner.AliveFile), "");
+                File.SetLastWriteTimeUtc(Path.Combine(dir, OpenFoamRunner.AliveFile), DateTime.UtcNow.AddSeconds(-OpenFoamRunner.AliveLimit - 30));
+            }
+            else
+                File.WriteAllText(Path.Combine(dir, OpenFoamRunner.CancelFile), "");
+
+            using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await p.WaitForExitAsync(wait.Token);
+            Assert.Equal(130, p.ExitCode);
+            await Task.Delay(500, TestContext.Current.CancellationToken);
+            using var pgrep = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("pgrep", ["-f", tag]) { RedirectStandardOutput = true })!;
+            await pgrep.WaitForExitAsync(TestContext.Current.CancellationToken);
+            Assert.Equal("", pgrep.StandardOutput.ReadToEnd().Trim()); // o sleep morreu junto
+            if (work is not null) Assert.False(Directory.Exists(work));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
     }
 
     [Fact]
@@ -245,6 +295,10 @@ public class OpenFoamRunnerTests
             File.WriteAllText(solver, "Time = 12\n#0  Foam::error::printStack(Foam::Ostream&)\n#1  Foam::sigFpe::sigHandler(int)\nFloating point exception (core dumped)\n");
             Assert.Contains("divergiu", OpenFoamRunner.Failure("simpleFoam", 136, solver));
             Assert.Contains("O log não foi gravado.", OpenFoamRunner.Failure("blockMesh", 1, Path.Combine(dir, "nada")));
+            // Disco cheio na cópia para a pasta de trabalho: sem log, o motivo vem da saída de erro do script.
+            var full = OpenFoamRunner.Failure("blockMesh", 1, Path.Combine(dir, "nada"), "cp: error writing '/tmp/reacao-openfoam/a/constant/triSurface/predio.stl': No space left on device\n");
+            Assert.Contains("No space left on device", full);
+            Assert.Contains("Faltou espaço em disco", full);
         }
         finally
         {

@@ -835,3 +835,66 @@ public class ConnectionsWindowTests
         window.Close();
     }
 }
+
+public sealed class ConnectionChoiceScreenTests : IDisposable
+{
+    private readonly Shell _s = new();
+
+    public void Dispose() => _s.Dispose();
+
+    // Escolha automática por nó (coordenador, 26/12; ConnectionChoices do #1192): verifica fora do fio da tela, troca só a
+    // escolhida e leva o tipo aos encontros iguais que o usuário confirma, num passo só de desfazer.
+    [Fact]
+    public async Task Chooses_the_connection_by_analysis_and_copies_it_to_equal_junctions()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section P(string d) => new(d, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, d) };
+        var q = new LoadCase("Q");
+        for (var i = 0; i < 2; i++)
+        {
+            var top = model.AddNode(10 * i + 1, 0, 5 * i, 3);
+            var foot = model.AddNode(10 * i + 2, 0, 5 * i, 0);
+            var end = model.AddNode(10 * i + 3, 6, 5 * i, 3);
+            model.AddMember(new Member(10 * i + 1, foot, top, P("CS 300 x 62"), steel));
+            var beam = new Member(10 * i + 2, top, end, P("VS 450 x 51"), steel) { ConnectionAtStart = EndConnection.Pinned };
+            model.AddMember(beam);
+            model.AddSupport(new Support(foot, [true, true, true, true, true, true]));
+            model.AddSupport(new Support(end, [true, true, true, true, false, false]));
+            q.Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -20));
+        }
+
+        model.AddLoadCase(q);
+        model.AddCombination("ELU", (q, 1.4));
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(model));
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Members = [12, 11] };
+        Assert.True(_s.Vm.Registry.Run("model.connections"));
+        var c = _s.Vm.Connections!;
+        c.CreateCommand.Execute(null);
+        var first = Assert.Single(_s.Vm.Session.Document.Connections);
+
+        await c.RankChoicesCommand.ExecuteAsync(null);
+        Assert.Equal(_s.L["connections.error.noResults"], c.RankStatus);
+        _s.Vm.RunAnalysisNow();
+        await c.RankChoicesCommand.ExecuteAsync(null);
+        Assert.False(c.IsRanking);
+        var ok = c.Ranked.TakeWhile(r => r.Ok).ToList();
+        Assert.NotEmpty(ok);
+        Assert.Equal(ok.Select(r => r.Choice.Mass).Order(), ok.Select(r => r.Choice.Mass)); // do mais leve ao mais pesado
+        Assert.All(c.Ranked.Skip(ok.Count), r => Assert.False(string.IsNullOrEmpty(r.Status)));   // recusados dizem por quê
+        Assert.Single(_s.Vm.Session.Document.Connections); // nada gravado só por verificar
+
+        c.UseRankedCommand.Execute(ok[0]);
+        var used = Assert.Single(_s.Vm.Session.Document.Connections);
+        Assert.Equal(first.Id, used.Id);
+        var alike = Assert.Single(c.AlikeJunctions);
+        Assert.Equal(first.Node == 11 ? 1 : 11, alike.Junction.Node); // o outro pórtico, igual a este
+        Assert.True(c.HasAlikeJunctions);
+
+        c.ApplyRankedToAlikeCommand.Execute(null);
+        Assert.Equal([1, 11], _s.Vm.Session.Document.Connections.Select(x => x.Node).Order());
+        Assert.Equal(_s.L.Format("connections.rank.copied", 1), c.RankStatus);
+        _s.Vm.Session.History.Undo(); // um passo só para os encontros iguais
+        Assert.Single(_s.Vm.Session.Document.Connections);
+    }
+}

@@ -135,8 +135,7 @@ public sealed class EndToEndHandTests
         // O prédio de ConcreteBuildingTests (Editor) montado pelas propostas, do modelo vazio: laje 4 × 4 m (h = 10 cm),
         // vigas 15 × 40, pilares 20 × 20 de 3 m e sapatas. A soma das reações é q·a², ¼ em cada pilar por simetria; o momento
         // da laje fica entre a placa engastada e a apoiada (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells,
-        // 2. ed., 1959, Tabelas 8 e 35: 0,0231·q·a² e (1 + ν)·0,0368·q·a² no centro da placa quadrada). Malha de 0,25 m:
-        // acima de ℓ/12 da viga (0,33 m) a verificação deixa a viga com a pendência MALHA_LAJE_GROSSA.
+        // 2. ed., 1959, Tabelas 8 e 35: 0,0231·q·a² e (1 + ν)·0,0368·q·a² no centro da placa quadrada). Malha de 0,25 m.
         const double a = 4, q = 5, gamma = 1.4;
         var s = new DocumentSession();
         Approve(s, """

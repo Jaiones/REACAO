@@ -99,6 +99,9 @@ public sealed partial class ToolOptions : ObservableObject
     /// <summary>Perfis oferecidos quando o modelo ainda não tem barras (designações dos catálogos embutidos).</summary>
     public static readonly string[] CommonProfiles = ["W 150 x 13,0", "W 200 x 15,0", "W 200 x 22,5", "W 250 x 25,3", "W 310 x 32,7", "U 152 x 12,2", "L 50,80 x 4,76", "Ue 200 x 75 x 20 x 2,00", "Redondo 12,70"];
 
+    /// <summary>Retângulos de concreto oferecidos depois dos perfis de aço (pilares e vigas de prédio pequeno).</summary>
+    public static readonly string[] CommonConcrete = ["Ret 20×40", "Ret 20×50", "Ret 25×50", "Ret 30×30", "Ret 30×60"];
+
     public ObservableCollection<Section> Sections { get; } = [];
 
     /// <summary>Perfis do usuário, oferecidos depois dos comuns.</summary>
@@ -120,6 +123,20 @@ public sealed partial class ToolOptions : ObservableObject
     {
         if (value is not null && Reacao.Editor.Catalog.MaterialChoices.Matching(value, Materials, Material) is { } m)
             Material = m;
+    }
+
+    // Escolher um concreto com perfil de aço na barra leva ao primeiro retângulo de concreto (e o aço, ao perfil de aço).
+    private bool _refreshing;
+
+    partial void OnMaterialChanged(Material? value)
+    {
+        if (_refreshing || value is null || Section is null)
+            return;
+        var concrete = ConcreteSections.TryParse(Section.Name, out _);
+        if (value.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete && !concrete)
+            Section = Sections.FirstOrDefault(s => ConcreteSections.TryParse(s.Name, out _)) ?? Section;
+        else if (value.Kind == MaterialKind.Steel && concrete)
+            Section = Sections.FirstOrDefault(s => ProfileCatalogs.FindAll(s.Name).Any()) ?? Section;
     }
 
     /// <summary>Barra encadeada: o fim de uma é o começo da próxima.</summary>
@@ -630,6 +647,13 @@ public sealed partial class ToolOptions : ObservableObject
                 Sections.Add(p.ToCoreSection());
         }
 
+        // Seções de concreto usuais: sem elas o prédio de concreto do zero começava com um W 150 (percurso de 25/12).
+        foreach (var name in CommonConcrete)
+        {
+            if (Sections.All(s => s.Name != name) && ConcreteSections.TryParse(name, out var c))
+                Sections.Add(c!.ToCoreSection());
+        }
+
         foreach (var p in UserProfiles?.Catalog?.Profiles ?? [])
         {
             if (Sections.All(s => s.Name != p.Designation))
@@ -647,7 +671,10 @@ public sealed partial class ToolOptions : ObservableObject
         foreach (var m in Reacao.Editor.Catalog.MaterialChoices.For(document))
             Materials.Add(m);
 
-        Material = Materials.FirstOrDefault(m => m.Name == keepMaterial) ?? Materials.First();
+        _refreshing = true;
+        Material = Materials.FirstOrDefault(m => m.Name == keepMaterial)
+                   ?? (Section is { } sec ? Reacao.Editor.Catalog.MaterialChoices.Matching(sec, Materials, null) : null) ?? Materials.First();
+        _refreshing = false;
 
         // Placas: concretos em uso e os usuais do catálogo (já com o tipo "moldado no local").
         var keepPlate = PlateMaterial?.Name;
@@ -766,6 +793,8 @@ public sealed partial class ToolRunner : ObservableObject
         Options.Refresh(_session.Document, _l);
         Options.RefreshPanels(_session.Document, _activeCase(), _l);
         Options.Runner = this;
+        if (tool is ToolMode.NodalLoad or ToolMode.MemberLoad or ToolMode.ShellLoad && CaseName() is { } active)
+            Message = _l.Format("tool.load.case", active);
         _first = null;
         Step = 0;
         _i.LastPoint = null;
@@ -1051,7 +1080,13 @@ public sealed partial class ToolRunner : ObservableObject
                 Message = _l.Format("tool.load.done", picked.Members.Count);
                 break;
         }
+
+        // Diz em que caso a carga entrou: no arquivo novo o ativo é o peso próprio, e a sobrecarga ia para ele calada.
+        if (tool is ToolMode.NodalLoad or ToolMode.MemberLoad or ToolMode.ShellLoad && CaseName() is { } name)
+            Message = Message.TrimEnd('.', ' ') + " " + _l.Format("tool.load.inCase", name);
     }
+
+    private string? CaseName() => _activeCase() is { } key ? _session.Document.LoadCases.FirstOrDefault(c => c.Key == key)?.Name : null;
 
     /// <summary>Ferramenta Nó: cria o nó no ponto (com desfazer). Se já há um nó ali, só passa a usá-lo como base.</summary>
     public bool PlaceNode(Vec3 p)

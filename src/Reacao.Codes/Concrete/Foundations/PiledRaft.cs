@@ -47,13 +47,15 @@ public static class PiledRaft
             return Math.Sqrt(dx * dx + dy * dy) <= 2 * d;
         });
 
-    /// <summary>Punção do pilar interior: FSd menos as reações de cálculo das estacas dentro de C' (não fica negativa).</summary>
+    /// <summary>Punção do pilar interior: em C', FSd menos as reações de cálculo das estacas dentro dele (não fica negativa); em C, FSd inteira.</summary>
     public static PunchingResult Column(RaftColumn column, IReadOnlyList<RaftPile> piles, double dx, double dy,
         double rhoX, double rhoY, ConcreteDesignParameters concrete, double thickness)
     {
         var d = (dx + dy) / 2;
         var fsd = Math.Max(Math.Abs(column.Fsd) - InsideC1(column, piles, d).Sum(p => Math.Max(p.Design, 0)), 0);
-        return Punching.Interior(column.C1, column.C2, dx, dy, rhoX, rhoY, fsd, concrete, column.Msd1, column.Msd2, thickness);
+        PunchingResult At(double force) => Punching.Interior(column.C1, column.C2, dx, dy, rhoX, rhoY, force, concrete, column.Msd1, column.Msd2, thickness);
+        // As estacas ficam fora do contorno C: na face do pilar passa a força inteira.
+        return At(fsd) with { TauSdC = At(Math.Abs(column.Fsd)).TauSdC };
     }
 
     /// <summary>

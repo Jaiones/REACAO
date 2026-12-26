@@ -183,6 +183,48 @@ public sealed class UnderlayWorkflowTests : IDisposable
         Assert.Empty(_s.Vm.Session.Document.Underlays);
     }
 
+    private sealed class PickFile(string path) : Reacao.App.Services.IFileDialogs
+    {
+        public Task<string?> PickOpenAsync() => Task.FromResult<string?>(path);
+
+        public Task<string?> PickSaveAsync(string suggestedName) => Task.FromResult<string?>(null);
+
+        public Task<string?> PickDrawingAsync() => Task.FromResult<string?>(path);
+    }
+
+    /// <summary>IFC com vários pavimentos (pedido do coordenador, 26/12): o botão Importar pergunta quais viram fundo.</summary>
+    [Fact]
+    public async Task Importing_an_ifc_asks_which_storeys_become_underlays()
+    {
+        await _s.Vm.OpenExampleAsync();
+        _s.Vm.Registry.Run("model.underlay");
+        var pane = _s.Vm.Underlays!;
+        var path = Path.Combine(_dir, "arquitetura.ifc");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc"), path);
+        _s.Vm.Files = new PickFile(path);
+
+        await pane.ImportCommand.ExecuteAsync(null);
+        Assert.True(pane.HasPendingStoreys);
+        Assert.Equal(["Térreo", "Pavimento 1"], pane.PendingStoreys.Select(c => c.Name));
+        Assert.Empty(_s.Vm.Session.Document.Underlays); // nada entra antes da escolha
+
+        pane.PendingStoreys[0].Chosen = false;
+        pane.ConfirmStoreysCommand.Execute(null);
+        Assert.False(pane.HasPendingStoreys);
+        var only = Assert.Single(_s.Vm.Session.Document.Underlays);
+        Assert.Equal(3.0, only.Origin[2]);
+        Assert.Equal(["Pavimento 1 · Eixos das paredes", "Térreo · Eixos das paredes", "Térreo · IfcSlab", "Térreo · IfcWall"], only.HiddenLayers!.Order(StringComparer.Ordinal));
+
+        // Nenhum marcado: nada entra, e a tela diz.
+        _s.Vm.Registry.Run("edit.undo");
+        await pane.ImportCommand.ExecuteAsync(null);
+        foreach (var c in pane.PendingStoreys)
+            c.Chosen = false;
+        pane.ConfirmStoreysCommand.Execute(null);
+        Assert.Empty(_s.Vm.Session.Document.Underlays);
+        Assert.Equal("Nenhum pavimento marcado: nada foi importado.", pane.Error);
+    }
+
     /// <summary>
     /// IFC de arquitetura revisado (pedido do coordenador, 25/12): importar de novo o mesmo arquivo, depois que ele mudou no
     /// disco, não duplica as máscaras e diz o que mudou; importar a revisão num arquivo novo compara com o IFC anterior.
@@ -198,7 +240,8 @@ public sealed class UnderlayWorkflowTests : IDisposable
         var path = Path.Combine(_dir, "arquitetura.ifc");
         File.WriteAllText(path, text);
         pane.Import(path);
-        Assert.Equal("", pane.Notice);
+        Assert.DoesNotContain("alterado", pane.Notice, StringComparison.Ordinal); // primeira leitura: sem revisão (só os avisos da leitura, se houver)
+        Assert.StartsWith("Leitura do IFC com 1 aviso(s): 1 forma(s) IfcSwept", pane.Notice, StringComparison.Ordinal);
 
         File.WriteAllText(path, revised);
         File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));

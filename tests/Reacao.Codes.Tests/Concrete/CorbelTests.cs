@@ -22,16 +22,29 @@ public class CorbelTests
         var x = r.Tie / (0.30 * fcd1);
         Assert.Equal(0.45 - x / 2, r.Lever, 9);
         Assert.Equal(300 * 0.25 + 60 * (r.Lever + 0.05), r.Tie * r.Lever, 6);
-        Assert.Equal(r.Lever / 0.25, r.TanTheta, 12);
+        // A biela equilibra o nó: componente horizontal T − Hd e vertical Fd.
+        Assert.Equal(300 / (r.Tie - 60), r.TanTheta, 9);
         var sin = Math.Sin(Math.Atan(r.TanTheta));
         var cos = Math.Cos(Math.Atan(r.TanTheta));
-        Assert.Equal(300 / sin / (0.30 * (0.15 * sin + 0.10 * cos)), r.StrutStress, 6);
+        Assert.Equal(Math.Max(300 / sin / (0.30 * (0.15 * sin + 0.10 * cos)), 300 / (0.30 * 0.15)), r.StrutStress, 6);
         Assert.Equal(StrutAndTie.StrutStrength(StrutNode.Cct, C30), r.StrutLimit, 9);
         Assert.Equal(Math.Max(r.Tie / (500_000 / 1.15), Math.Max(RectangularBeamFlexure.MinimumSteel(0.30, 0.50, 0.45, C30, 500_000 / 1.15),
             0.04 * 30 / 500 * 0.30 * 0.45)), r.TieSteel, 12); // ω = ρ·fyk/fck ≥ 0,04 (NBR 9062, 7.3.5.2)
         Assert.Equal(0.4 * r.TieSteel, r.Stitching, 12);
         Assert.Equal(0, r.Suspension);
         Assert.True(r.AngleOk && r.StrutOk && !r.VeryShort);
+    }
+
+    [Fact]
+    public void Bearing_contact_governs_the_node_under_a_short_pad()
+    {
+        // Mesmo consolo com a = 0,12 m e aparelho de 6 cm: a biela íngreme tem largura maior que o aparelho, e quem esgota
+        // o nó CCT é o contato, 300/(0,30·0,06) = 16,7 MPa contra fcd3 = 0,72·(1 − 30/250)·30/1,4 = 13,6 MPa (22.3.2).
+        var r = Corbel.Design(300, 0, 0.12, 0.30, 0.50, 0.45, 0.06, C30);
+        var (sin, cos) = (Math.Sin(Math.Atan(r.TanTheta)), Math.Cos(Math.Atan(r.TanTheta)));
+        Assert.True(300 / sin / (0.30 * (0.06 * sin + 0.10 * cos)) < r.StrutLimit);
+        Assert.Equal(300 / (0.30 * 0.06), r.StrutStress, 6);
+        Assert.False(r.StrutOk);
     }
 
     [Fact]

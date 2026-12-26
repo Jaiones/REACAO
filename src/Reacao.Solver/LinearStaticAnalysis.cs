@@ -540,20 +540,22 @@ public static class LinearStaticAnalysis
         // nulo e a matriz é fatorada (a fatoração acusa a flambagem).
         var n = f.Length;
         var x = start is null ? nearby.Solve(f) : (double[])start.Clone();
-        var kx = k.Multiply(x);
+        // Vetores de trabalho reaproveitados entre os passos (cada um passa de 85 kB nas malhas).
+        var (kp, work, z) = (new double[n], new double[n], new double[n]);
+        k.Multiply(x, kp);
         var r = new double[n];
         for (var i = 0; i < n; i++)
         {
-            r[i] = f[i] - kx[i];
+            r[i] = f[i] - kp[i];
         }
 
-        var z = nearby.Solve(r);
+        nearby.Solve(r, z, work);
         var p = (double[])z.Clone();
         var rz = Dot(r, z);
         var previous = double.PositiveInfinity;
         for (var iteration = 0; iteration < 40; iteration++)
         {
-            var kp = k.Multiply(p);
+            k.Multiply(p, kp);
             var curvature = Dot(p, kp);
             if (!(curvature > 0))
             {
@@ -583,7 +585,7 @@ public static class LinearStaticAnalysis
             }
 
             previous = step;
-            z = nearby.Solve(r);
+            nearby.Solve(r, z, work);
             var next = Dot(r, z);
             var beta = next / rz;
             rz = next;
@@ -724,6 +726,16 @@ public static class LinearStaticAnalysis
     internal sealed class Snapshot
     {
         public required IReadOnlyList<Node> Nodes { get; init; }
+
+        private Dictionary<int, int>? _index;
+
+        /// <summary>Posição do nó em <see cref="Nodes"/>, ou −1 (procurar na lista a cada linha tomava um quarto da ligação elastoplástica).</summary>
+        public int IndexOf(int nodeId)
+        {
+            _index ??= Nodes.Select((n, i) => (n.Id, i)).ToDictionary(x => x.Id, x => x.i);
+            return _index.GetValueOrDefault(nodeId, -1);
+        }
+
         public required int[] Free { get; init; }
         /// <summary>Grau de liberdade global de cada incógnita independente (igual a Free sem diafragmas).</summary>
         public required int[] Independent { get; init; }
