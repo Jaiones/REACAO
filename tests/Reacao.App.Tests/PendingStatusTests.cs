@@ -38,7 +38,7 @@ public sealed class PendingStatusTests : IDisposable
         var row = Assert.Single(checks.Rows);
         Assert.Equal(_s.L["checks.status.Pending"], row.Status);
         Assert.Equal(MemberChecksViewModel.Pending, checks.Colors![1]);
-        Assert.Contains(_s.L.Format("pend.pending", 1), checks.Pendencies, StringComparison.Ordinal);
+        Assert.Contains(_s.L.Format("pend.pendingWhich", 1, "", "").Split(" (")[0], checks.Pendencies, StringComparison.Ordinal);
         // O apoio sem fundação entra pela mesma lista do assistente (DesignCoverage).
         Assert.Contains("1 apoio(s) sem fundação gravada", checks.Pendencies, StringComparison.Ordinal);
     }

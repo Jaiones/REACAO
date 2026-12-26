@@ -391,5 +391,6 @@
   "connections.project.maxExtra.tip": "Repeats identical details (plate, bolts and welds) across joints, accepting up to this percentage of extra connection weight. 0 keeps each joint with its lightest detail.",
   "connections.project.stop": "Stop",
   "connections.project.stopped": "Proposal stopped: nothing was saved.",
+  "connections.project.outside": "{0} node(s) with two or more members are outside this board, which only proposes beam-to-support joints and bases: truss and tube nodes, braces, purlins and splices. For those, use \"Generate connections in the whole model\": it also builds and checks welded tube joints; the ones that fail show up in the check pending list.",
   "connections.project.col.swap": "Swap type"
 }

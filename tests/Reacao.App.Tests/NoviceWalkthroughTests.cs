@@ -138,4 +138,57 @@ public sealed class NoviceWalkthroughTests
         Shot(w, vm, "galpao-10-memorial");
         w.Close();
     }
+
+    /// <summary>
+    /// Percurso de novato, 2ª rodada (coordenador, 26/12): passarela, tesoura (galpão em treliça) e treliça espacial pela
+    /// galeria, calcular e pedir as ligações do projeto inteiro no quadro. O que não tem ligação que atenda (nós de tubo,
+    /// por exemplo) aparece na lista dos sem tipo com o motivo, sem travar a janela.
+    /// </summary>
+    [AvaloniaTheory]
+    [InlineData("walkway", false)]
+    [InlineData("shed", true)]
+    [InlineData("spacetruss", false)]
+    public void Gallery_model_to_the_project_connections_board(string kind, bool truss)
+    {
+        var (w, vm, _) = Open();
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == kind);
+        if (truss)
+            g.ShedTruss = true;
+        Assert.True(g.Generate(), g.Summary);
+        Shot(w, vm, $"{kind}-01-gerado");
+        Pump(vm.RunAnalysisAsync());
+        Assert.True(vm.HasResults, vm.Message);
+        Shot(w, vm, $"{kind}-02-calculado");
+        Assert.True(vm.Registry.Run("model.connections"));
+        Dispatch();
+        var c = vm.Connections!;
+        Pump(c.ProposeProjectCommand.ExecuteAsync(null), 600);
+        Assert.Equal("", c.Error);
+        Assert.True(c.ShowProjectBoard);
+        // Treliças de tubo: o quadro diz que os nós ficaram fora e aponta "Gerar ligações em todo o modelo".
+        if (kind != "shed")
+            Assert.Contains("Gerar ligações em todo o modelo", c.ProjectOutside, StringComparison.Ordinal);
+        Shot(w, vm, $"{kind}-03-quadro-ligacoes");
+        var dir = Environment.GetEnvironmentVariable("REACAO_SCREENSHOTS");
+        if (!string.IsNullOrEmpty(dir))
+            File.AppendAllText(Path.Combine(dir, "novato-mensagens.txt"), $"{kind} quadro: {c.ProjectStatus} {c.ProjectOutside}{Environment.NewLine}"
+                + string.Join(Environment.NewLine, c.ProjectGroups.Select(x => $"  {x.Label} | {x.Detail} | {x.Utilization}"))
+                + Environment.NewLine + string.Join(Environment.NewLine, c.ProjectUnresolved.Take(12).Select(u => "  sem tipo: " + u.Text)) + Environment.NewLine);
+        c.CancelProjectCommand.Execute(null);
+
+        // O caminho que a linha aponta: gerar as ligações em todo o modelo, calcular e ver as pendências da verificação.
+        Pump(c.GenerateCommand.ExecuteAsync(null), 600);
+        Shot(w, vm, $"{kind}-04-ligacoes-geradas");
+        Pump(vm.RunAnalysisAsync());
+        Pump(vm.OpenMemberChecksAsync(), 600);
+        Shot(w, vm, $"{kind}-05-verificacao");
+        if (!string.IsNullOrEmpty(dir))
+            File.AppendAllText(Path.Combine(dir, "novato-mensagens.txt"), $"{kind} ligações: {vm.Session.Document.Connections.Count}; pendências: {vm.MemberChecks?.Pendencies}{Environment.NewLine}");
+        foreach (var o in w.OwnedWindows.ToList())
+            o.Close();
+        w.Close();
+    }
 }
