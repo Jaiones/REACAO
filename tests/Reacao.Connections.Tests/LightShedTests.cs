@@ -145,4 +145,29 @@ public class LightShedTests
         var d = bearing.Symbols!.Single(s => s.Name == "d").Value;
         Assert.Equal(1.896 * d * 0.002 * 400e3 / 1.55, bearing.Value, 3);
     }
+    /// <summary>
+    /// A mesma mão-francesa com a terça girada como na cobertura a 10% (5,7°): a aba vertical da cantoneira não deita na
+    /// alma inclinada (achado da frente Revit no galpão IBLab), e a ponta vai na cartela soldada na terça.
+    /// </summary>
+    [Fact]
+    public void Mão_francesa_vertical_na_terça_inclinada_vai_na_cartela()
+    {
+        var model = new StructuralModel();
+        var (purlin, angle, rafter) = (S("Ue 200 x 75 x 20 x 2,00"), S("L 50,80 x 3,17"), S("W 250 x 25,3"));
+        var p = model.AddNode(2, 0, 0.5, 5.5);
+        var role = new MemberDesign { Role = MemberRole.Purlin };
+        model.AddMember(new Member(1, model.AddNode(1, 0, -1, 5.5), p, purlin, Steel) { Design = role, RollAngle = -0.0997 });
+        model.AddMember(new Member(2, p, model.AddNode(3, 0, 2, 5.5), purlin, Steel) { Design = role, RollAngle = -0.0997 });
+        var foot = model.AddNode(4, 0, 0, 5.0);
+        model.AddMember(new Member(3, model.AddNode(5, -1, 0, 5.0), foot, rafter, Steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(4, foot, model.AddNode(6, 1, 0, 5.0), rafter, Steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(5, p, foot, angle, Steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(false, false), new Axial(5)).Connections.OfType<GenericConnection>().ToList();
+        var gusset = Assert.Single(made, c => c.Node == 2 && c.SupportedMember == 5);
+        Assert.Equal(nameof(BracingTemplates.Gusset), gusset.Template);
+        model.Connections = [.. made];
+        var check = ConnectionChecks.Run(model, new Axial(5)).Single(r => r.Connection == gusset);
+        Assert.True(check.Trail!.Verdict!.Ok, check.Problem);
+    }
 }

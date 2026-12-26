@@ -633,6 +633,10 @@ public static partial class BracingTemplates
     /// distância do eixo à face ao longo da normal (com sinal: mesa de cima quando dá), a largura da mesa, a espessura e
     /// o seno do ângulo entre as barras. Nulo se a mesa não estiver no plano ou o apoio não for I de catálogo.
     /// </summary>
+    // Aba da diagonal deitada na mesa ou na alma: até 1° fora do plano (a 8°, a mão-francesa vertical não encostava na alma
+    // da terça inclinada da cobertura; achado da frente Revit no galpão IBLab, 26/12).
+    private const double FlatContact = 0.99985;
+
     internal static (GussetPlane Plane, double Offset, double Width, double Thickness, double Sin)? FlangeOf(StructuralModel model, int node, Member brace, Member support)
     {
         if (PlaneOf(model, node, brace, support) is not { } p)
@@ -644,7 +648,7 @@ public static partial class BracingTemplates
         if (ConnectionChecks.Dimension(support, "tf") is null && PurlinDesign.Section(support) is { } ps)
         {
             var w = ConnectionGeometry.Frame(model, node, Place(p, brace.Id, 0, 0, 0));
-            if (Math.Abs(Vector3.Dot(w.N, WebNormal(support))) < 0.99)
+            if (Math.Abs(Vector3.Dot(w.N, WebNormal(support))) < FlatContact)
             {
                 return null;
             }
@@ -664,7 +668,7 @@ public static partial class BracingTemplates
         var r = support.LocalAxes();
         var height = support.Section.AxisOnLocalY == SectionAxis.Y ? new Vector3(r[1, 0], r[1, 1], r[1, 2]) : new Vector3(r[2, 0], r[2, 1], r[2, 2]);
         var cos = Vector3.Dot(f.N, height);
-        if (Math.Abs(cos) < 0.99)
+        if (Math.Abs(cos) < FlatContact)
         {
             return null;
         }
@@ -1937,11 +1941,12 @@ public static partial class BracingTemplates
                     .OrderByDescending(x => Panel(here, brace, x.Member, node.Id))
                     .ThenBy(x => Rank(x.Member, node.Id))
                     .FirstOrDefault();
-                // Mão-francesa modelada entre a terça e a tesoura: na ponta da terça só há terças; a cantoneira vai direto na alma.
+                // Mão-francesa modelada entre a terça e a tesoura: na ponta da terça só há terças. A cantoneira vai direto na
+                // alma quando a aba deita nela; senão (terça girada com a cobertura), na cartela soldada na terça.
                 if (choice.Member is null && here.Where(m => m != brace).All(m => m.Design?.Role == MemberRole.Purlin))
                 {
-                    choice = here.Where(m => m != brace && FlangeOf(model, node.Id, brace, m) is not null)
-                        .Select(m => (Member: m, Plane: PlaneOf(model, node.Id, brace, m))).FirstOrDefault();
+                    choice = here.Where(m => m != brace).Select(m => (Member: m, Plane: PlaneOf(model, node.Id, brace, m))).Where(x => x.Plane is not null)
+                        .OrderByDescending(x => FlangeOf(model, node.Id, brace, x.Member) is not null).FirstOrDefault();
                 }
 
                 if (choice.Member is null)
