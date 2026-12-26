@@ -96,6 +96,7 @@ public class RevitJointsTests
     [InlineData("Tube angle bracing", "tubo")]
     [InlineData("Flat bracing with tension bolt", "chata")]
     [InlineData("Bracing I splice angle single", "i")]
+    [InlineData("I bracing splice full gusset simple", "i")]
     public void Connection_of_several_bars_made_in_revit_comes_back(string type, string what)
     {
         const string I = "W 310 x 38,7", Small = "W 200 x 26,6", L = "L 76,20 x 6,35", C = "Ue 200 x 75 x 20 x 2,00";

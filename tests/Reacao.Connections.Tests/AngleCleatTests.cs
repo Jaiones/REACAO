@@ -202,3 +202,43 @@ public class IAngleSpliceTests
             [new SectionForces(0, memberId == 3 ? n : 0, 0, 0, 0, 0, 0), new SectionForces(1, memberId == 3 ? n : 0, 0, 0, 0, 0, 0)];
     }
 }
+
+/// <summary>Diagonal I no toco soldado no apoio, com emenda de talas ("I bracing splice full gusset simple" do Revit 2026).</summary>
+public class IStubTests
+{
+    private static readonly Section W200 = new("W 200 x 26,6", 0.00341, 1e-6, 1e-6, 1e-8)
+        { Profile = new CatalogReference(ProfileCatalogs.All.First(c => c.Profiles.Any(p => p.Designation == "W 200 x 26,6")).Name, "W 200 x 26,6") };
+
+    /// <summary>
+    /// W 200 x 26,6 no pilar CS 300 x 62 com 150 kN: o toco e as talas não cruzam outras peças, a leitura devolve as medidas e a
+    /// emenda é a da viga (Pfeil 9.4.2) com N só: tala da mesa com N·A_f/A; a solda do toco no contorno leva N.
+    /// </summary>
+    [Fact]
+    public void Toco_emendado_no_pilar()
+    {
+        var model = BracingDesignTests.Frame(W200, new MemberDesign { Role = MemberRole.Brace });
+        var k = BracingTemplates.IStubDefault(model, 3);
+        var c = BracingTemplates.IStub(model, 1, 1, 3, 1, k);
+        model.Connections = [c];
+        var read = BracingTemplates.ReadIStub(model, c)!.Value;
+        Assert.Equal(k, read.Layout);
+        Assert.Empty(ConnectionInterference.Find(model));
+        var result = Assert.Single(ConnectionChecks.Run(model, new Pull(150)));
+        Assert.Null(result.Problem);
+        Assert.True(result.Trail!.Verdict!.Ok, string.Join(" | ", result.Trail.All().Where(x => x.Verdict is { Ok: false }).Select(x => x.Title)));
+        double D(string key) => ConnectionChecks.Dimension(model.Members.First(m => m.Id == 3), key)!.Value;
+        var (bf, tf, d, tw) = (D("bf"), D("tf"), D("d"), D("tw"));
+        var area = 2 * bf * tf + (d - 2 * tf) * tw;
+        Assert.Equal(150 * bf * tf / area, result.Trail.All().Single(x => x.Title == "Força na tala da mesa").Value, 6);
+        Assert.Contains(result.Trail.All(), x => x.Title.StartsWith("Solda do toco no apoio", StringComparison.Ordinal));
+        Assert.Equal("I bracing splice full gusset simple", RevitConnections.Map(model, c).RevitType);
+    }
+
+    private sealed class Pull(double n) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new DesignCombination("ELU1", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            [new SectionForces(0, memberId == 3 ? n : 0, 0, 0, 0, 0, 0), new SectionForces(1, memberId == 3 ? n : 0, 0, 0, 0, 0, 0)];
+    }
+}

@@ -39,6 +39,7 @@ public static partial class RevitConnections
         (nameof(BracingTemplates.Gusset), "Gusset plate for 2 diagonals", null),
         (nameof(BracingTemplates.AngleCleat), "Tube angle bracing", null),
         (nameof(BracingTemplates.TensionBolt), "Flat bracing with tension bolt", null),
+        (nameof(BracingTemplates.IStub), "I bracing splice full gusset simple", null),
         (nameof(BracingTemplates.Crossing), "Four diagonals - middle gusset plate", null),
         (nameof(BracingTemplates.Direct), "Direct bolt", null),
         (nameof(BracingTemplates.TubeSplice), "Tube end to end", null),

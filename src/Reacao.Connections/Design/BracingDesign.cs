@@ -1258,7 +1258,8 @@ public static class BracingDesign
                 : null).ToList();
             var planes = webs.Select(x => Multiplanar(model, forces, c.Node, chord, group, x.Brace.Brace, rectangular: true)).ToList();
             return (name.Length > 0 ? name : null, Spliced(WithMultiplanar(RhsJointDesign.Check(cs.Width, cs.Depth, cs.Thickness, cs.Area, chord.Material, chordCompression,
-                rhs!, braces[0].Brace.Material, c.Id), planes.Min(p => p.Mu), planes.Select(p => p.Outside).FirstOrDefault(o => o is not null), rectangular: true)));
+                rhs!, braces[0].Brace.Material, c.Id), planes.Min(p => p.Mu), planes.Select(p => p.Outside).FirstOrDefault(o => o is not null), rectangular: true,
+                planes.Select(p => p.Calibrated).FirstOrDefault(o => o is not null))));
         }
 
         var circular = webs.Select(x => Multiplanar(model, forces, c.Node, chord, group, x.Brace.Brace)).ToList();
@@ -1271,7 +1272,8 @@ public static class BracingDesign
                 Multiplanar = Multiplanar(model, forces, c.Node, chord, group, x.Brace.Brace).Mu,
             }).ToList();
         return (name.Length > 0 ? name : null, Spliced(WithMultiplanar(TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, chord.Material, chordCompression, tubes,
-            braces[0].Brace.Material, c.Id), 1, circular.Select(p => p.Outside).FirstOrDefault(o => o is not null), rectangular: false)));
+            braces[0].Brace.Material, c.Id), 1, circular.Select(p => p.Outside).FirstOrDefault(o => o is not null), rectangular: false,
+            circular.Select(p => p.Calibrated).FirstOrDefault(o => o is not null))));
     }
 
     /// <summary>
@@ -1284,7 +1286,7 @@ public static class BracingDesign
     /// com N₂ = 0. Nó plano: μ = 1 e sem motivo.
     /// </summary>
     // shortcut: envoltórias de tração e compressão de combinações diferentes (a favor da segurança); usar a mesma combinação se reprovar à toa.
-    internal static (double Mu, string? Outside) Multiplanar(StructuralModel model, IDesignForces forces, int node, Member chord, IReadOnlyList<Member> group,
+    internal static (double Mu, string? Outside, string? Calibrated) Multiplanar(StructuralModel model, IDesignForces forces, int node, Member chord, IReadOnlyList<Member> group,
         Member brace, bool rectangular = false)
     {
         var axis = BracingTemplates.Direction(chord, node);
@@ -1300,7 +1302,7 @@ public static class BracingDesign
             && m.Design?.Role != MemberRole.Purlin && Section(m) is { Tube: true } && Side(m) is var s && s != default && Math.Abs(Vector3.Dot(s, own)) < 0.99).ToList();
         if (others.Count == 0 || own == default)
         {
-            return (1, null);
+            return (1, null, null);
         }
 
         // Banzo circular: o pé de cada barra na parede, como elipse em (posição ao longo do eixo, ângulo em volta): centro onde o
@@ -1338,7 +1340,7 @@ public static class BracingDesign
                     {
                         return (1, $"Pés das barras {brace.Id} e {o.Id}, em planos diferentes, se cruzam na parede do banzo (meio ângulo dos pés "
                             + $"{f0.A * 180 / Math.PI:0.0}° e {f.A * 180 / Math.PI:0.0}°, {dpsi * 180 / Math.PI:0}° entre os planos): nenhuma tabela da EN 1993-1-8 "
-                            + "cobre esse nó, que fica pendente (afaste as barras, use cartela ou chapa de nó).");
+                            + "cobre esse nó, que fica pendente (afaste as barras, use cartela ou chapa de nó).", null);
                     }
                 }
             }
@@ -1350,11 +1352,23 @@ public static class BracingDesign
             : others.Count(p => Vector3.Dot(Side(o), Side(p)) > 0.99) switch { 1 => "T", 2 => "K", _ => "KT" };
         var types = others.Select(TypeOf).Distinct().ToList();
         var phi = others.Select(o => Math.Acos(Math.Clamp(Math.Abs(Vector3.Dot(Side(o), own)), 0, 1)) * 180 / Math.PI).Min();
-        if (type == "KT" || types.Any(t => t != type) || phi < 60 - 1e-6)
+        if (phi < 60 - 1e-6)
         {
             return (1, $"Nó em vários planos ({type} neste plano com {string.Join("/", types)} noutro, φ = {phi:0}°): as tabelas 7.9 e 7.20 da EN 1993-1-8 "
-                + "só cobrem o mesmo tipo nos planos (TT, XX ou KK) com φ de 60° a 90°. A verificação plana não vale para este nó, que fica pendente "
-                + "(ensaio, elementos finitos ou outra disposição).");
+                + "só cobrem φ de 60° a 90°, e a calibração do Reação também. A verificação plana não vale para este nó, que fica pendente "
+                + "(ensaio, elementos finitos ou outra disposição).", null);
+        }
+
+        // Tipos diferentes nos planos (ou KT): fora das tabelas 7.9 e 7.20. Calibração do Reação pela ponte OpenSees (26/12): 250 nós em
+        // casca até o colapso (3% de d₀ ou b₀, ou o pico), com as forças dos dois planos crescendo juntas até a resistência plana;
+        // menor colapso/resistência com μ = 0,9 no circular 1,12 e com μ = 0,75 no retangular 1,01 (K+X com β de 0,37 e 0,25).
+        if (type == "KT" || types.Any(t => t != type))
+        {
+            var mu = rectangular ? 0.75 : 0.9;
+            return (mu, null, $"Nó em vários planos ({type} neste plano com {string.Join("/", types)} noutro, φ = {phi:0}°), fora das tabelas 7.9 e 7.20 da "
+                + $"EN 1993-1-8: a resistência de cada plano vai vezes μ = {mu.ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))}. "
+                + "Calibração do Reação com elementos finitos de casca (OpenSees, 250 nós de dois planos até o colapso; menor colapso/resistência "
+                + (rectangular ? "1,01" : "1,12") + "), não é da norma; ângulo entre planos de 60° a 90°.");
         }
 
         var factor = rectangular ? 0.9 : 1.0;
@@ -1363,10 +1377,10 @@ public static class BracingDesign
             var n1 = GoverningAxial(forces, brace, node);
             var ratio = others.Select(o => GoverningAxial(forces, o, node)).Max(n2 => Math.Max(
                 n1.Compression > 1e-9 ? n2.Tension / n1.Compression : 0, n1.Tension > 1e-9 ? n2.Compression / n1.Tension : 0));
-            return (factor * (1 - 0.33 * Math.Min(1, ratio)), null);
+            return (factor * (1 - 0.33 * Math.Min(1, ratio)), null, null);
         }
 
-        return (type == "K" ? 0.9 : factor, null);
+        return (type == "K" ? 0.9 : factor, null, null);
     }
 
     /// <summary>
@@ -1377,7 +1391,10 @@ public static class BracingDesign
     /// <summary>Passo do nó em vários planos fora das tabelas (termina em ".aviso": o memorial traz o motivo).</summary>
     public const string MultiplanarId = "ligacao.no-tubo.multiplano.aviso";
 
-    private static CalcStep WithMultiplanar(CalcStep root, double mu, string? outside, bool rectangular)
+    /// <summary>Aviso do nó em vários planos com tipos diferentes, calculado pela calibração do Reação (atende, com aviso).</summary>
+    public const string MultiplanarCalibratedId = "ligacao.no-tubo.multiplano.calibrado.aviso";
+
+    private static CalcStep WithMultiplanar(CalcStep root, double mu, string? outside, bool rectangular, string? calibrated = null)
     {
         if (rectangular && mu < 1)
         {
@@ -1389,6 +1406,18 @@ public static class BracingDesign
                 step.Symbols = [.. step.Symbols, new TrailSymbol("μ", mu, "", "nó em vários planos (EN 1993-1-8, tabela 7.20)")];
                 step.Verdict = new TrailVerdict(u <= 1, u);
             }
+        }
+
+        if (calibrated is not null && outside is null)
+        {
+            root.Add(new CalcStep
+            {
+                Id = MultiplanarCalibratedId,
+                Title = "Nó em vários planos com tipos diferentes (calibração do Reação)",
+                Symbols = new[] { new TrailSymbol("μ", rectangular ? 0.75 : 0.9, "", "calibração com elementos finitos de casca") },
+                Norm = new NormReference("EN 1993-1-8", "2005", rectangular ? "7.5.3" : "7.4.3", rectangular ? "Tabela 7.20" : "Tabela 7.9"),
+                Comment = calibrated,
+            });
         }
 
         if (outside is not null)
@@ -1890,6 +1919,22 @@ public static class BracingDesign
                 return (name.Length > 0 ? name : null, FlyBraceDesign.Check(fly.Layout, fly.Length, fly.Reach, fly.H0, moment, fly.Rafter.Length,
                     fly.Purlins.Select(p => PurlinDesign.Section(p)?.Thickness ?? ConnectionChecks.Dimension(p, "tw") ?? 0.002).Min(), fly.Purlins[0].Material, c.Id,
                     fly.Purlins.Select(p => PurlinDesign.Section(p)?.Depth).Min()), null);
+            }
+
+            if (BracingTemplates.ReadIStub(model, c) is { } stub)
+            {
+                // Toco emendado: a emenda com talas leva a força normal (as mesas por N·A_f/A, a alma pelo resto, Pfeil 9.4.2) e o
+                // filete em todo o contorno do toco leva N como resultante.
+                var (name, tension, compression) = GoverningAxial(forces, stub.Brace, c.Node);
+                double D(string key) => ConnectionChecks.Dimension(stub.Brace, key) ?? throw new InvalidOperationException($"A barra {stub.Brace.Id} perdeu o perfil I.");
+                var (d, bf, tf, tw) = (D("d"), D("bf"), D("tf"), D("tw"));
+                var n = Math.Max(tension, compression);
+                var k = stub.Layout;
+                var root = SpliceDesign.Core(c.Id, d, bf, tf, tw, ConnectionMaterials.Steel(stub.Brace.Material), k.FlangePlate, k.FlangeBolts, k.WebPlate, k.WebBolts, n, 0, 0);
+                root.Title = $"Ligação {c.Id}: diagonal I emendada no toco soldado no apoio";
+                var perimeter = 4 * bf + 2 * (d - 2 * tf) - 2 * tw;
+                root.Add(Nbr8800Connections.FilletWeld(k.WeldLeg, perimeter, Fw, force: n).Trail.Titled("Solda do toco no apoio, em todo o contorno (resultante)"));
+                return (name.Length > 0 ? name : null, Flag(Parts.Close(root), forces, stub.Brace, c.Node), null);
             }
 
             if (BracingTemplates.ReadTensionBolt(model, c) is { } bolt)

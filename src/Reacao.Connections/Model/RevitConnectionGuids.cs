@@ -48,6 +48,7 @@ public static partial class RevitConnections
         ["Gusset plate for 3 diagonals"] = new("d611ee2c-25f3-482f-8171-cb152454aed3"),
         ["Bracing I splice plates single"] = new("8a76b121-a7c5-4647-b293-ce6adc3e01e3"),
         ["Bracing I splice angle single"] = new("432ecf09-2b50-4cfa-851b-9bc6b7ac0627"),
+        ["I bracing splice full gusset simple"] = new("9d5d3825-b04e-4e62-a21f-07bbc8ab7ae6"),
         ["Four diagonals - middle gusset plate"] = new("b597edee-123a-4844-8296-fab33d0e6302"),
         ["Gusset plate in center"] = new("58d26bde-0616-4b01-abb5-db1568ed64e6"),
         ["Direct bolt"] = new("eceba902-6046-4c3e-87c5-3899cb66e9f7"),
