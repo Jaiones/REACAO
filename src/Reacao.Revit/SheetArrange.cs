@@ -98,6 +98,9 @@ internal static class SheetArrange
                 move(new XYZ(Paper(x), Paper(y), 0));
         }
 
+        // Fixadas na folha, para um arrasto não separar as duas.
+        foreach (var port in ports.Where(p => above.ContainsKey(NameOf(p) + FormSheet.OnTop)).Concat(above.Values))
+            port.Pinned = true;
         return !shifts.Contains(null);
     }
 

@@ -211,7 +211,7 @@ public static class FormSheet
         doc.Regenerate();
         Hide(view, others);
 
-        SlabSheet.Grids(doc, view, corners, warnings, 22);
+        SlabSheet.Grids(doc, view, corners, warnings, 27);
         doc.Regenerate();
 
         var born = false;
@@ -324,7 +324,7 @@ public static class FormSheet
         }
 
         if (columns.Count > 0 && beams.SelectMany(Corners).Select(p => p.Z).DefaultIfEmpty(low).Max() > columns.Min(c => Corners(c).Max(p => p.Z)) + ModelReader.ToFeet(0.001))
-            Try(warnings, "Pilares por cima das vigas", () => ColumnsOnTop(doc, sheet, view, port, middle, warnings));
+            Try(warnings, "Pilares por cima das vigas", () => ColumnsOnTop(doc, sheet, view, port, middle, low, warnings));
         return born;
     }
 
@@ -332,10 +332,18 @@ public static class FormSheet
     /// A viga mais alta que o pilar cobre o preenchimento dele, e o Revit não troca a ordem das peças numa vista. Uma cópia da planta, só com os
     /// pilares e sem título, vai por cima da primeira no mesmo lugar.
     /// </summary>
-    private static void ColumnsOnTop(Document doc, ViewSheet sheet, View plan, Viewport below, XYZ middle, List<string> warnings)
+    private static void ColumnsOnTop(Document doc, ViewSheet sheet, View plan, Viewport below, XYZ middle, double low, List<string> warnings)
     {
-        var view = (View)doc.GetElement(plan.Duplicate(ViewDuplicateOption.Duplicate));
+        var view = (ViewPlan)doc.GetElement(plan.Duplicate(ViewDuplicateOption.Duplicate));
         view.Name = plan.Name + OnTop;
+        // Cortados logo abaixo das vigas, onde a junção com elas não recorta o pilar. O que nasce fica acima do corte: vazio, já está na primeira.
+        using (var range = view.GetViewRange())
+        {
+            foreach (var plane in new[] { PlanViewPlane.ViewDepthPlane, PlanViewPlane.BottomClipPlane, PlanViewPlane.CutPlane, PlanViewPlane.TopClipPlane })
+                range.SetOffset(plane, low - view.GenLevel.ProjectElevation - ModelReader.ToFeet(plane is PlanViewPlane.CutPlane or PlanViewPlane.TopClipPlane ? 0.05 : 0.30));
+            view.SetViewRange(range);
+        }
+
         var kept = new ElementId(BuiltInCategory.OST_StructuralColumns);
         foreach (var category in doc.Settings.Categories.Cast<Category>().Where(c => c.CategoryType is CategoryType.Model or CategoryType.Annotation && c.Id != kept).Select(c => c.Id).Where(view.CanCategoryBeHidden))
             view.SetCategoryHidden(category, true);
@@ -346,11 +354,7 @@ public static class FormSheet
         var (wanted, now) = (On(below, plan), On(top, view));
         top.SetBoxCenter(top.GetBoxCenter() + new XYZ(wanted.X - now.X, wanted.Y - now.Y, 0));
         PieceSheets.ChangeTitle(doc, top, "Sem título", warnings);
-        var type = doc.GetElement(top.GetTypeId());
-        type.get_Parameter(BuiltInParameter.VIEWPORT_ATTR_SHOW_LABEL)?.Set(0);
-        type.get_Parameter(BuiltInParameter.VIEWPORT_ATTR_SHOW_EXTENSION_LINE)?.Set(0);
-        // Fixadas na folha, para um arrasto não separar as duas.
-        (below.Pinned, top.Pinned) = (true, true);
+        doc.GetElement(top.GetTypeId()).get_Parameter(BuiltInParameter.VIEWPORT_ATTR_SHOW_LABEL)?.Set(0);
     }
 
     private static (double From, double To) Span(List<XYZ> points, XYZ along) => (points.Min(p => p.DotProduct(along)), points.Max(p => p.DotProduct(along)));
@@ -691,8 +695,8 @@ public static class FormSheet
         if (header.CanInsertColumn(first + 1))
         {
             header.InsertColumn(first + 1);
-            header.SetColumnWidth(first, Paper(14));
-            header.SetColumnWidth(first + 1, Paper(46));
+            header.SetColumnWidth(first, Paper(10));
+            header.SetColumnWidth(first + 1, Paper(50));
             using var title = new TableMergedCell(header.FirstRowNumber, first, header.FirstRowNumber, first + 1);
             header.MergeCells(title);
         }
