@@ -10,8 +10,21 @@ namespace Reacao.Connections.Design;
 /// Placa de base de pilar tubular (m): placa <paramref name="Length"/> × <paramref name="Width"/> × <paramref name="Plate"/>
 /// centrada no tubo, quatro chumbadores a <paramref name="Edge"/> das bordas, filete em volta do tubo e concreto de
 /// f_ck <paramref name="Fck"/> (kN/m²). <paramref name="Length"/> vai na direção h do tubo (z local).
+/// <paramref name="SupportArea"/> é A_2 de NBR 8800 6.6.5 (m²), a maior área do bloco homotética à placa; zero quando o
+/// bloco não é conhecido, e então A_2 = A_1, sem ganho.
 /// </summary>
-public sealed record TubeBaseLayout(double Length, double Width, double Plate, double Anchor, double Edge, double WeldLeg, double Fck);
+public sealed record TubeBaseLayout(double Length, double Width, double Plate, double Anchor, double Edge, double WeldLeg, double Fck, double SupportArea = 0)
+{
+    /// <summary>
+    /// A_2 do bloco a × b centrado na placa (m²): a maior área homotética à placa que cabe no bloco. Sem saber o giro do
+    /// bloco, vale o menor dos dois alinhamentos; nunca menos que a área da placa.
+    /// </summary>
+    public static double HomotheticArea(double length, double width, double a, double b)
+    {
+        var k = Math.Min(Math.Min(a / length, b / width), Math.Min(b / length, a / width));
+        return Math.Max(1, k * k) * length * width;
+    }
+}
 
 /// <summary>Esforços da base: maior compressão, maior tração (positivas) e maior cortante resultante (kN).</summary>
 /// <param name="Moments">Força axial (tração positiva) e momentos na base, por combinação; nulo ou vazio na base articulada.</param>
@@ -188,7 +201,7 @@ public static class TubeBaseDesign
 
         // 1. Área necessária pela pressão de contato do concreto.
         var a1 = l.Length * l.Width;
-        var bearing = Nbr8800Connections.ConcreteBearing(l.Fck, a1, a1);
+        var bearing = Nbr8800Connections.ConcreteBearing(l.Fck, a1, Math.Max(a1, l.SupportArea));
         root.Add(bearing.Trail);
         var fjd = bearing.Resistance;
         var required = Math.Max(compression, 1e-6) / fjd;
