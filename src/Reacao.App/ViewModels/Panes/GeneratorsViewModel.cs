@@ -351,15 +351,23 @@ public sealed partial class GeneratorsViewModel : Document
 
     // Pórtico plano e espacial da galeria: o pilar de 4,5 m em W 310 x 32,7 (r_y 1,9 cm) passava do L/r 200 no eixo fraco
     // (105 %), que no modelo não tem travamento; o W 200 x 26,6 (r_y 3,3 cm) atende e é mais leve (GalleryOtherDefaultsTests).
+    // A viga de 8 m também comprime um pouco (pórtico com vento), e o limite de 200 vale para ela (decisão do João, 26/12):
+    // em W 310 x 32,7 dava 187 %; o W 200 x 35,9 (r_y 4,1 cm) é o mais leve do catálogo que atende (98 %, sondados W 250/310 até 52 kg/m).
     private const string FrameColumn = "W 200 x 26,6";
+    private const string FrameBeam = "W 200 x 35,9";
 
-    /// <summary>Troca só o padrão do pilar (nunca a escolha do usuário) ao entrar no pórtico ou sair dele.</summary>
+    /// <summary>Troca só os padrões de pilar e viga (nunca a escolha do usuário) ao entrar no pórtico ou sair dele.</summary>
     private void ApplyFrameDefaults()
     {
-        if ((IsFrame || IsSpace && !IsSteel) && ColumnSection == DefaultSection() && Catalogued(FrameColumn) is { } c)
+        var frame = IsFrame || IsSpace && !IsSteel;
+        if (frame && ColumnSection == DefaultSection() && Catalogued(FrameColumn) is { } c)
             ColumnSection = c;
-        else if (!(IsFrame || IsSpace && !IsSteel) && ColumnSection?.Name == FrameColumn)
+        else if (!frame && ColumnSection?.Name == FrameColumn)
             ColumnSection = DefaultSection();
+        if (frame && BeamSection == DefaultSection() && Catalogued(FrameBeam) is { } b)
+            BeamSection = b;
+        else if (!frame && BeamSection?.Name == FrameBeam)
+            BeamSection = DefaultSection();
     }
 
     private IReadOnlyList<GeneratorEdits.TrussLine> TowerLines()
@@ -752,7 +760,7 @@ public sealed partial class GeneratorsViewModel : Document
             var (frame, purlin, brace) = (DefaultSection(), DefaultPurlin(), DefaultBrace());
             if ((ColumnSection == frame || ColumnSection?.Name == FrameColumn) && Listed(SteelColumn) is { } c)
                 ColumnSection = c;
-            if (BeamSection == frame && Listed(SteelGirder) is { } g)
+            if ((BeamSection == frame || BeamSection?.Name == FrameBeam) && Listed(SteelGirder) is { } g)
                 BeamSection = g;
             if (PurlinSection == purlin && Listed(SteelSecondary) is { } p)
                 PurlinSection = p;

@@ -5,8 +5,8 @@ namespace Reacao.App.Tests;
 
 // Demais geradores da galeria com os valores que ela já traz: gerar, calcular e verificar, sem nada reprovado (o galpão e o
 // prédio de aço estão em GalleryDefaultsTests e GalleryBuildingDefaultsTests). A treliça plana sozinha no modelo espacial era
-// mecanismo fora do plano e não calculava. No pórtico, as vigas sem força axial passam da esbeltez 200 só como nota (#1256), e o
-// pilar padrão é W 200 x 26,6 (o W 310 x 32,7 de 4,5 m passava do L/r 200 no eixo fraco, a 105 %).
+// mecanismo fora do plano e não calculava. No pórtico, o pilar padrão é W 200 x 26,6 e a viga
+// W 200 x 35,9: em W 310 x 32,7, sem travamento no modelo, passavam do L/r 200 no eixo fraco (105 % e 187 %).
 public sealed class GalleryOtherDefaultsTests : IDisposable
 {
     private readonly Shell _s = new();
