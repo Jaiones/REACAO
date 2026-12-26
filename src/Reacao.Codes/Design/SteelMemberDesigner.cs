@@ -76,7 +76,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             // Tubo certificado por edição antiga da A500 pode ter f_y menor no circular (290 e 315 MPa na A500-07).
             if (SteelGrades.Of(member.Material) is { Standard: "ASTM A500" } a500 && result.Checks.Count > 0)
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "ACO_A500_EDICAO_2023", $"{a500.Name}: f_y = {a500.Fy / 1000:0} MPa e f_u = {a500.Fu / 1000:0} MPa, mínimos da ASTM A500/A500M-23 (Tabela 2). Confira o certificado: edições antigas davam f_y menor no tubo circular.")).ToList() };
-            result = FilledTube(model, member, result, forces, ultimate, piece?.Length ?? member.Length);
+            result = FilledTube(model, member, result, forces, ultimate, piece?.Length ?? member.Length,
+                only => CheckMember(member, model.EffectiveDesign(member), model.EffectiveDesignOptions(member), only, ultimate, piece, net, null));
             result = WithTorsion(member, result, slack ? new TensionOnlyForces(forces) : forces, ultimate, piece?.Length ?? member.Length);
             if (result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error))
                 return result;
@@ -126,9 +127,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 }
 
                 if (!spanChecked && model.LoadCases.Any(lc => lc.PointLoads.Any(l => l.Member.Id == member.Id)))
-                    notes.Add(new(CriteriaIssueKind.Note, "FORCAS_LOCALIZADAS_NAO_VERIFICADAS", "Forças localizadas na alma e na mesa (5.7) das cargas concentradas no meio da barra não verificadas: a barra verifica só as dos nós das pontas (apoio, pilar, terça, joelho).", Nbr8800.Ref("5.7")));
-                else if (local.Count == 0 && shapeOf.Shape != ProfileShape.ParallelFlangeI)
-                    notes.Add(new(CriteriaIssueKind.Note, "FORCAS_LOCALIZADAS_NAO_VERIFICADAS", "Forças localizadas na alma e na mesa (5.7) não verificadas neste perfil: confira nos apoios sobre a mesa e sob cargas concentradas, ou use enrijecedores.", Nbr8800.Ref("5.7")));
+                    notes.Add(new(CriteriaIssueKind.Note, PendingChecks.LocalForcesUnchecked, "Forças localizadas na alma e na mesa (5.7) das cargas concentradas no meio da barra não verificadas: a barra verifica só as dos nós das pontas (apoio, pilar, terça, joelho).", Nbr8800.Ref("5.7")));
+                else if (local.Count == 0 && !(shapeOf.Shape == ProfileShape.ParallelFlangeI && member.Section.AxisOnLocalY != SectionAxis.Y && member.Section.Profile?.Arrangement is null))
+                    notes.Add(new(CriteriaIssueKind.Note, PendingChecks.LocalForcesUnchecked, "Forças localizadas na alma e na mesa (5.7) não verificadas neste perfil: confira nos apoios sobre a mesa e sob cargas concentradas, ou use enrijecedores.", Nbr8800.Ref("5.7")));
             }
 
             // As notas genéricas de fadiga e vibração só nas vigas de alma cheia (perfil I): em banzo de treliça, tubo de torre ou
@@ -238,7 +239,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         return null;
     }
 
-    private static MemberCheckResult FilledTube(StructuralModel model, Member m, MemberCheckResult result, IDesignForces forces, IReadOnlyList<string> combinations, double length)
+    private static MemberCheckResult FilledTube(StructuralModel model, Member m, MemberCheckResult result, IDesignForces forces, IReadOnlyList<string> combinations, double length,
+        Func<IDesignForces, MemberCheckResult>? steelOnly = null)
     {
         var options = model.EffectiveDesignOptions(m);
         if (result.Code != SteelDesignCode.Nbr8800 || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error)
@@ -309,6 +311,12 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             return Refuse(m, SteelDesignCode.Nbr8800, "PILAR_MISTO_FORA", $"Pilar misto \"{profile.Designation}\": {e.Message}");
         }
 
+        // Seções sem compressão (sucção do vento, tração): o Anexo M não as cobre, e a flexão e a interação do aço saíam
+        // junto com as de compressão, deixando o momento dessas seções sem verificação. Elas voltam pelo perfil de aço só
+        // (concreto desprezado, a favor da segurança).
+        var loose = combinations.SelectMany(c => forces.Stations(m.Id, c)).Any(f => f.N >= 0 && Math.Abs(f.My) + Math.Abs(f.Mz) > 1e-6);
+        if (loose && steelOnly?.Invoke(new NonCompressionForces(forces)) is { } bare)
+            kept.AddRange(bare.Checks.Where(c => c.Id == "nbr8800.interacao" || c.Id.StartsWith("nbr8800.flexao", StringComparison.Ordinal)));
         var note = new CriteriaIssue(CriteriaIssueKind.Note, "PILAR_MISTO", $"Pilar misto de {kind} pelo modelo de cálculo I; a introdução de cargas (M.2) e a fase antes do concreto endurecer (M.1.3-i) ficam com o usuário.", Nbr8800.Ref("Anexo M"));
         return result with { Checks = kept, Notes = result.Notes.Append(note).ToList() };
     }
@@ -455,8 +463,24 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         return With("nbr8800.torcao", "Torção (tensões)", worst.At, worst.Step, sw > 0
             ? new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_EMPENAMENTO_LIMITE",
                 "Torção do I: τ de Saint-Venant e σ_w do empenamento por um limite superior (T_máx/λ), que sobra com torque distribuído; se reprovar, calcule o empenamento por Vlasov com o carregamento real.", Nbr8800.Ref("5.5.2.3"))
-            : new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_SAINT_VENANT",
-                "Torção do perfil aberto só por Saint-Venant: as tensões normais de empenamento (que aparecem com a ponta impedida e também com as pontas livres quando o torque varia no vão) não entram; o resultado é contra a segurança. Use o empenamento por Vlasov à parte.", Nbr8800.Ref("5.5.2.3")));
+            // T, cantoneira (simples ou em par) e chapa têm C_w desprezível (as paredes de cada peça se cruzam num ponto): Saint-Venant basta. Nas demais
+            // (U, I monossimétrico, compostas) o empenamento conta e fica por verificar: pendência, não "atende".
+            : profile.Section is CatalogTee or AngleSection || !composite && profile.Section is RectangleSection
+                ? new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_SEM_EMPENAMENTO",
+                    "Torção por Saint-Venant: neste perfil (T, cantoneira ou chapa) as paredes se cruzam num ponto e o empenamento é desprezível.", Nbr8800.Ref("5.5.2.3"))
+                : new CriteriaIssue(CriteriaIssueKind.Note, PendingChecks.TorsionWarpingUnchecked,
+                    "Torção do perfil aberto só por Saint-Venant: as tensões normais de empenamento (que aparecem com a ponta impedida e também com as pontas livres quando o torque varia no vão) não entram e ficam por verificar. Use o empenamento por Vlasov à parte.", Nbr8800.Ref("5.5.2.3")));
+    }
+
+    /// <summary>Só as seções sem compressão (N ≥ 0), para o pilar misto verificar pelo aço o que o Anexo M não cobre.</summary>
+    private sealed class NonCompressionForces(IDesignForces inner) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations => inner.Combinations;
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            inner.Stations(memberId, combination).Where(f => f.N >= 0).ToList();
+
+        public SectionForces? ForcesAt(int memberId, string combination, double x) => inner.ForcesAt(memberId, combination, x);
     }
 
     /// <summary>Esforços de barra só de tração, com o N negativo trocado por zero.</summary>
