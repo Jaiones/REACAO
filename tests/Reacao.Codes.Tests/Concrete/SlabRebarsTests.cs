@@ -160,6 +160,31 @@ public class SlabRebarsTests
     }
 
     [Fact]
+    public void Ribbed_slab_leaves_the_shared_negative_to_the_balcony_with_more_steel()
+    {
+        // A laje 1 do teste acima, agora nervurada (φ5 c/10 equivalente em cima), ao lado da sacada maciça 2 que pede
+        // 5,24 cm²/m pelo cálculo (sem armadura gravada): a nervurada não repete o negativo na borda comum (prédio de
+        // Paiva, frente de testes: L2 punha φ5 c/10 por baixo do φ10 c/15 de L1 e L3, uns 49 kg sobrepostos).
+        var model = new StructuralModel();
+        model.SetPlate(Slab(1, 1, 5) with { System = new SlabSystem(SlabType.Ribbed) { Direction = new Vector3(0, 1, 0), RibSpacing = 0.5, RibWidth = 0.1, TotalHeight = 0.3, Topping = 0.05 } });
+        model.SetPlate(Slab(2, 0, 1));
+        var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        var section = new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.50).ToCoreSection();
+        var id = 0;
+        void Beam(double x0, double y0, double x1, double y1) => model.AddMember(new Member(++id, model.AddNode(100 + 2 * id, x0, y0, 3), model.AddNode(101 + 2 * id, x1, y1, 3),
+            section, concrete) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        Beam(0, 0, 5, 0);
+        Beam(0, 5, 5, 5);
+        Beam(5, 0, 5, 5);
+        Beam(1, 0, 1, 5);
+        var asTop = 1.96e-4 * 0.5; // por nervura
+        bool SharedNegative(MemberRebars r) => r.Bars.Any(b => b.Mark.StartsWith("N3") && b.Points.Min(p => p.X) < 1.5);
+        Assert.True(SharedNegative(ConcreteMemberDesigner.RibbedRebars(model, 1, 1e-4, asTop)!));
+        var neighbours = new Dictionary<int, (double, double, double, double)> { [2] = (0, 0, 5.24e-4, 5.24e-4) };
+        Assert.False(SharedNegative(ConcreteMemberDesigner.RibbedRebars(model, 1, 1e-4, asTop, neighbours: neighbours)!));
+    }
+
+    [Fact]
     public void Openings_cut_the_mesh_and_get_edge_bars()
     {
         // Abertura de 1 × 1 m em (1,5…2,5; 2…3), inferior em x φ10 c/10: as barras com y entre 2 e 3 param a um

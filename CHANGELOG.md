@@ -66,7 +66,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 52. #1457: Sapatas com momento: verifique de novo (quando a base descola no ELU, a face de cima da aba fica tracionada pelo peso da sapata e do aterro, e isso não era verificado).
 53. #1459: Barras de aço giradas de 180° com travamento de mesa, correntes ou telha: verifique de novo (a mesa de cima era tomada como a de baixo, e a gravidade como sucção).
 54. #1460: Lajes maciças vizinhas: refaça as barras e as folhas de laje (o negativo da borda comum saía com a armadura da laje de menor número, menor que a da sacada ao lado).
-55. #1465: Cartelas de contraventamento e de mão-francesa: gere-as de novo (no banzo U a chapa podia encostar só na ponta da aba, com o filete fora de 60° a 120°; com cantoneira ou U, em parte dos planos, a chapa ficava do lado da outra aba, longe dos parafusos; na barra girada, a borda ficava afastada da mesa).
+55. #1466: Ligações de topo de pilar (tê, assento, console, chapas ou tês de momento, dupla cantoneira), joelho e cumeeira com mísula, console enrijecido e cartela: verifique de novo (parafusos acima do pilar, solda da ponta da mísula e da cartela contada onde não encostava).
+56. #1465: Cartelas de contraventamento e de mão-francesa: gere-as de novo (no banzo U a chapa podia encostar só na ponta da aba, com o filete fora de 60° a 120°; com cantoneira ou U, em parte dos planos, a chapa ficava do lado da outra aba, longe dos parafusos; na barra girada, a borda ficava afastada da mesa).
 
 ### Aço e estabilidade (v0.4)
 
@@ -199,6 +200,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Concreto (NBR 6118:2023)
 
+- Lajes nervuradas, treliçadas e de vigota: flecha e fissuras da nervura como viga T (Branson, fluência, ℓ/250 e wk), na tela e no memorial; a pendência NERVURADA_SEM_ELS fica só quando faltam as combinações de serviço
 - Vigas (flexão, T e L, cortante, torção, flecha, fissuração), pilares (até o método geral e pilares-parede), lajes (punção, Wood-Armer, mínimas), ancoragem e emendas; tela em abas e módulo com detalhamento de viga e armaduras editadas (formato 26).
 - Lajes protendidas (ELU e ELS), muro de arrimo, consolo, dente Gerber e furo em viga; elevação da viga no padrão de detalhamento (camadas, faixas de estribo, estribo desdobrado); padronização das armaduras por grupo; quantitativo e taxas de aço por tipo de peça.
 

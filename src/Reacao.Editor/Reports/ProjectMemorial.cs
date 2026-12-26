@@ -671,6 +671,22 @@ public static partial class ProjectMemorial
             });
         }
 
+        var ribbedService = ribbed.Where(r => r.Service is not null).Select(r => r.Service!).ToList();
+        if (ribbedService.Count > 0)
+        {
+            tables.Add(new MemorialTable("Lajes nervuradas, treliçadas e de vigota: flecha (17.3.2.1, Tabela 13.3) e fissuras (17.3.3.2) da nervura como viga T",
+                ["Laje", "ℓx (m)", "Flecha elástica (mm)", "Branson", "Fluência", "Flecha total / limite (mm)", "Ma quase perm. / freq. (kN·m por nervura)", "φ (mm)", "wk / limite (mm)", "Situação"],
+                ribbedService.Select(r => (IReadOnlyList<string>)(r.Error is { } e
+                    ? [Slab(r.Plate, r.Name), "", "", "", "", "", "", "", "", e]
+                    : [Slab(r.Plate, r.Name), N(r.Lx), N(r.ElasticDeflection * 1000, "0.0"), N(r.StiffnessFactor),
+                        N(r.CreepFactor), $"{N(r.Deflection * 1000, "0.0")} / {N(r.DeflectionLimit * 1000, "0.0")}",
+                        $"{N(r.MaQuasiPermanent)} / {N(r.MaFrequent)}", N(r.Diameter * 1000, "0.#"),
+                        $"{N(r.Wk * 1000, "0.00")} / {N(r.WkLimit * 1000, "0.0")}", r.Ok ? "atende" : "NÃO ATENDE"])).ToList())
+            {
+                Failing = ribbedService.Select((r, i) => (r, i)).Where(t => t.r.Error is null && !t.r.Ok).Select(t => t.i).ToHashSet(),
+            });
+        }
+
         if (ribbed.Count > 0)
         {
             tables.Add(new MemorialTable("Lajes nervuradas, treliçadas e de vigota: nervura mais solicitada como viga T",

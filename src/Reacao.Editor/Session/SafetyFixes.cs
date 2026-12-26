@@ -108,8 +108,14 @@ public static class SafetyFixes
         new(1457, 54, Footings, "sapatas com momento: verifique de novo (quando a base descola no ELU, a face de cima da aba fica tracionada pelo peso da sapata e do aterro, e isso não era verificado)"),
         new(1459, 54, UpsideDownSteel, "barras de aço giradas de 180° com travamento de mesa, correntes ou telha: verifique de novo (a mesa de cima era tomada como a de baixo, e a gravidade como sucção)"),
         new(1460, 54, m => m.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is null && m.Plates.Count(o => o.Kind == PlateKind.Slab) > 1).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes maciças vizinhas: refaça as barras e as folhas de laje (o negativo da borda comum saía com a armadura da laje de menor número, menor que a da sacada ao lado)"),
+        new(1466, 54, LibraryConnections, "ligações de topo de pilar (tê, assento, console, chapas ou tês de momento, dupla cantoneira), joelho e cumeeira com mísula, console enrijecido e cartela: verifique de novo (parafusos acima do pilar, solda da ponta da mísula e da cartela contada onde não encostava)"),
         new(1465, 54, m => m.Connections.OfType<GenericConnection>().Where(c => c.Template is "Gusset" or "Brace" or "Crossing").Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "cartelas de contraventamento e de mão-francesa: gere-as de novo (no banzo U a chapa podia encostar só na ponta da aba, com o filete fora de 60° a 120°; com cantoneira ou U, em parte dos planos, a chapa ficava do lado da outra aba, longe dos parafusos; na barra girada, a borda ficava afastada da mesa)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
+
+    // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
+    private static readonly HashSet<string> Library = ["Tee", "SeatedAngle", "StiffenedSeat", "SeatTee", "MomentFlangePlates", "MomentFlangeTees", "HaunchedKnee", "ApexHaunch", "Gusset", "Brace"];
+    private static IEnumerable<EntityRef> LibraryConnections(StructuralModel m) =>
+        m.Connections.Where(c => c is DoubleAngleConnection || c is GenericConnection { Template: { } t } && Library.Contains(t)).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct();
 
     // Terça ou viga com o z local para baixo e algum travamento ou telha que diz qual é a mesa de cima.
     private static IEnumerable<EntityRef> UpsideDownSteel(StructuralModel m) => m.Members.Where(x => Is(x.Material, MaterialKind.Steel) && SteelMemberDesigner.UpsideDown(x)

@@ -84,7 +84,10 @@ public sealed record RibbedSlabRow(int Plate, string Name, SlabType Type, int Ri
     double MdNegative, double AsNegative, double Vd, double ShearUtilization, double? AswPerS, bool GeometryOk, bool FlexureOk, string? Error,
     double SolidMd = 0, double SolidVd = 0, double SolidAs = 0)
 {
-    public bool Ok => Error is null && GeometryOk && FlexureOk && ShearUtilization <= 1;
+    public bool Ok => Error is null && GeometryOk && FlexureOk && ShearUtilization <= 1 && Service is not { Error: null, Ok: false };
+
+    /// <summary>Flecha e fissuras da nervura (nulo sem cálculo; com erro quando faltam as combinações de serviço).</summary>
+    public SlabServiceRow? Service { get; init; }
 
     /// <summary>
     /// Verificações que não foram feitas ou que dependem de uma hipótese a conferir: a laje que passa sai "atende com
@@ -316,9 +319,15 @@ public static partial class SlabChecks
         // A grelha do modelo calculado (sem ela, refeita do documento: mesma malha e mesmos números).
         var (ribs, ribModel) = AnalysisRunner.RibsOf(set.Model) is { } known ? (known, set.Model)
             : AnalysisModel.Build(document) is var built ? (built.PlateRibs, built.Model) : default;
-        return plates.Select(p => RibbedOf(document, set, forces, ultimate, p, ribs.GetValueOrDefault(p.Id),
-            ribs.GetValueOrDefault(p.Id) is [var first, ..] && !p.System!.PinnedRibs ? WithTopping(ribModel.GetMember(first), p.System!.RibSpacing ?? 0, p.System.Topping ?? 0) : 1)
-            is var row && row.Error is null ? row with { Pending = RibbedPending(p) } : row).ToList();
+        return plates.Select(p =>
+        {
+            var topping = ribs.GetValueOrDefault(p.Id) is [var first, ..] && !p.System!.PinnedRibs ? WithTopping(ribModel.GetMember(first), p.System!.RibSpacing ?? 0, p.System.Topping ?? 0) : 1;
+            var row = RibbedOf(document, set, forces, ultimate, p, ribs.GetValueOrDefault(p.Id), topping);
+            if (row.Error is not null)
+                return row;
+            var service = RibbedServiceOf(document, set, p, row, ribs.GetValueOrDefault(p.Id), ribModel, topping);
+            return row with { Service = service, Pending = RibbedPending(p, service) };
+        }).ToList();
     }
 
     /// <summary>Texto da pendência da vigota engastada no contorno.</summary>
@@ -327,13 +336,13 @@ public static partial class SlabChecks
         + "ou confira o positivo à mão (pℓ²/8) e detalhe o negativo na capa.";
 
     /// <summary>Texto da pendência de flecha e fissuras da nervurada.</summary>
-    internal const string RibbedServiceText = "A flecha (17.3.2) e a abertura de fissuras (17.3.3) da laje nervurada não são verificadas pelo programa: confira à mão.";
+    internal const string RibbedServiceText = "A flecha (17.3.2) e a abertura de fissuras (17.3.3) da laje nervurada não foram verificadas: confira à mão.";
 
     // Vigota contínua (sem PinnedRibs, formato 54): a positiva é a da nervura engastada e o negativo não existe na vigota.
-    private static IReadOnlyList<(string Code, string Message)> RibbedPending(Plate plate) =>
-        plate.System is { Type: SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: false }
-            ? [("VIGOTA_ENGASTADA", FixedJoistText), ("NERVURADA_SEM_ELS", RibbedServiceText)]
-            : [("NERVURADA_SEM_ELS", RibbedServiceText)];
+    // Flecha e fissuras calculadas (com ou sem passar) tiram a NERVURADA_SEM_ELS; ela fica só quando a conta não saiu.
+    private static IReadOnlyList<(string Code, string Message)> RibbedPending(Plate plate, SlabServiceRow service) =>
+        [.. plate.System is { Type: SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: false } ? [("VIGOTA_ENGASTADA", FixedJoistText)] : Array.Empty<(string, string)>(),
+            .. service.Error is { } e ? [("NERVURADA_SEM_ELS", $"{RibbedServiceText} {e}")] : Array.Empty<(string, string)>()];
 
     /// <summary>Por que a nervurada bidirecional com triângulos na malha fica sem verificação.</summary>
     internal const string TwistLockedText = "A malha desta nervurada em duas direções tem triângulos (contorno torto ou abertura fora do esquadro), "

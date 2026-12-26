@@ -495,6 +495,15 @@ public static partial class BracingTemplates
         }
 
         var outline = items.Count == 1 && items[0].Plane.Back == 0 && lap is null ? corners : Hull(corners);
+        if (support is not null && legBolts is null && cleat is null)
+        {
+            // Nada da cartela além da face do apoio: o contorno convexo levava um canto da faixa da diagonal para dentro da
+            // viga, e a borda soldada deixava de correr junto da mesa (a solda contada não existia).
+            var (nu0, nv0, f0) = (first.Plane.Nu, first.Plane.Nv, first.Plane.Face);
+            outline = Clip(outline.Select(c => (c.U - f0 * nu0, c.V - f0 * nv0)).ToList(), nu0, nv0)
+                .Select(c => (c.U + f0 * nu0, c.V + f0 * nv0)).ToList();
+        }
+
         if (legLap is { } cut)
         {
             // Nada da chapa antes do início da faixa livre da aba: a chapa da outra face da perna fica ali.

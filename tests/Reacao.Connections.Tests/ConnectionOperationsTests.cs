@@ -31,7 +31,8 @@ public class ConnectionOperationsTests
         var g = ConnectionTemplates.ToGeneric(model, ConnectionDefaults.ShearPlate(model, 1, 1, 1, 2));
         var off = new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face,
             g.Operations.Select(o => o.Id == 2 ? o with { Enabled = false } : o).ToList());
-        Assert.Equal(new[] { 1 }, ConnectionOperations.Active(off).Operations.Select(o => o.Id));
+        // Fica o corte e o prolongamento do pilar (topo do pilar: a chapa passa da ponta dele).
+        Assert.Equal(new[] { 1, 5 }, ConnectionOperations.Active(off).Operations.Select(o => o.Id));
         Assert.Empty(ConnectionGeometry.Plates(model, off));
         Assert.Empty(ConnectionGeometry.Bolts(model, off));
         Assert.Same(g, ConnectionOperations.Active(g));
