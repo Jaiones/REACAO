@@ -64,6 +64,7 @@ internal static class ModelReader
         var warnings = new List<string>();
         var (bars, sections, materials) = (new List<RevitBar>(), new Dictionary<string, RevitSection>(), new Dictionary<string, RevitMaterial>());
         var (curved, sideways, seen) = (0, 0, new HashSet<int>());
+        var clashes = new HashSet<(string, string)>();
         using var associations = AnalyticalToPhysicalAssociationManager.GetAnalyticalToPhysicalAssociationManager(doc);
         foreach (var bar in Bars(doc))
         {
@@ -79,7 +80,9 @@ internal static class ModelReader
             var direction = (ends.End - ends.Start).Normalize();
             var section = SectionOf(bar.Symbol);
             var material = MaterialOf(doc, bar);
-            sections.TryAdd(section.Name, section);
+            if (!sections.TryAdd(section.Name, section) && sections[section.Name] is var first && first.Family != section.Family
+                && (Math.Abs(first.Width - section.Width) > 0.0005 || Math.Abs(first.Height - section.Height) > 0.0005) && clashes.Add((section.Name, section.Family)))
+                warnings.Add($"O tipo {section.Name} existe nas famílias {first.Family} e {section.Family} com medidas diferentes: as barras vão com as da primeira. Troque o nome de um deles no Revit.");
             materials.TryAdd(material.Name, material);
             var analytical = associations?.HasAssociation(bar.Id) == true ? doc.GetElement(associations.GetAssociatedElementId(bar.Id)) as AnalyticalMember : null;
             var (atStart, atEnd) = analytical is null ? (null, null) : Releases(analytical, ends.Start);
@@ -221,7 +224,7 @@ internal static class ModelReader
     }
 
     /// <summary>Cotas de tipo que identificam a seção nas famílias de concreto e nas do template (RevitTypeRecipe).</summary>
-    private static readonly string[] DimensionNames = ["b", "h", "d", "t", "B", "D", "H"];
+    private static readonly string[] DimensionNames = ["b", "h", "d", "t", "B", "D", "H", "OD"];
 
     private static readonly string[] RoundNames = ["redond", "circular", "round"];
 

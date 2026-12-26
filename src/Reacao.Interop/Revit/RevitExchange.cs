@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
@@ -17,7 +18,7 @@ public sealed record RevitExportResult(RevitPackage Package, IReadOnlyList<strin
 /// (<see cref="MemberPiece"/>); na escrita a peça volta a ser uma barra só. O primeiro trecho guarda o número do
 /// elemento e os outros recebem números acima de todos, então o menor número da peça é o do elemento.
 /// </summary>
-public static class RevitExchange
+public static partial class RevitExchange
 {
     /// <summary>Pontas a menos disto viram o mesmo nó, e nó a menos disto do eixo divide a barra (m).</summary>
     public const double Tolerance = 0.005;
@@ -46,8 +47,16 @@ public static class RevitExchange
         var used = package.Bars.Select(b => b.Section).ToHashSet();
         foreach (var s in package.Sections.Where(s => used.Contains(s.Name)).DistinctBy(s => s.Name))
         {
-            if (sections[s.Name]?.Profile?.Arrangement is null && ProfileOf(s.Name) is { } profile && Differences(s, profile) is { Length: > 0 } differences)
-                warnings.Add($"Tipo {s.Name} do Revit com medida diferente do {profile.Designation} do catálogo ({differences}); vale o do catálogo.");
+            if (sections[s.Name] is { } section && ProfileOf(s.Name) is { } profile)
+            {
+                if (Differences(s, profile, section) is { Length: > 0 } differences)
+                    warnings.Add($"Tipo {s.Name} do Revit com medida diferente do {profile.Designation} do catálogo ({differences}); vale o do catálogo.");
+            }
+            else if (sections[s.Name] is { } typed && AreaDifference(s, typed) is { } area)
+                warnings.Add($"Tipo {s.Name} do Revit com área diferente da lida pelas cotas ({area}): confira a seção e o peso próprio.");
+            else if (s.Shape == RevitShape.Rectangle && SizeInName().Match(s.Name) is { Success: true } size
+                && (Off(s.Width, double.Parse(size.Groups[1].Value) / 1000) || Off(s.Height, double.Parse(size.Groups[2].Value) / 1000)))
+                warnings.Add($"Tipo {s.Name} do Revit desenhado com {s.Width * 1000:0.#} x {s.Height * 1000:0.#} mm; valem as cotas do desenho.");
             else if (ProfileOf(s.Name) is null && !IsConsistent(s))
                 warnings.Add($"Tipo {s.Name} do Revit com inércia que não combina com a área e a altura: " + (sections[s.Name] is null
                     ? "barras puladas. Corrija o tipo no Revit ou cadastre o perfil."
@@ -424,13 +433,34 @@ public static class RevitExchange
     private static CatalogProfile? OfUser(string name) => ProfileCatalogs.User is { } user && user.TryFind(name, out var profile) ? profile : null;
 
     /// <summary>Cotas do tipo do Revit a mais de 3% das do catálogo: o nome do tipo diz uma coisa e a geometria, outra.</summary>
-    private static string Differences(RevitSection s, CatalogProfile profile)
+    private static string Differences(RevitSection s, CatalogProfile profile, Section section)
+    {
+        // Família do template: pelos parâmetros dela, sem os raios, que vêm repetidos de outra bitola.
+        var own = RevitTypeMap.TemplateFamilies.TryGetValue(s.Family, out var map)
+            ? RevitTypeMap.TypeFor(profile, map).Parameters.Where(v => v.Key is not ("r" or "R") && s.Parameters.TryGetValue(v.Key, out var drawn) && Off(drawn, v.Value))
+                .Select(v => $"{(v.Key == "t" ? "espessura" : v.Key)} {s.Parameters[v.Key] * 1000:0.##} e {v.Value * 1000:0.##} mm")
+            : [];
+        // Na seção dupla as cotas gerais do tipo não são as do perfil de cada peça.
+        var simple = section.Profile?.Arrangement is null ? Bounds(s, profile) : [];
+        return string.Join("; ", own.Concat(simple).Concat(AreaDifference(s, section) is { } area ? [area] : []));
+    }
+
+    private static bool Off(double value, double expected) => value > 0 && expected > 0 && Math.Abs(value / expected - 1) > 0.03;
+
+    /// <summary>Área do tipo no Revit a mais de 3% da lida: o peso próprio também sai diferente.</summary>
+    private static string? AreaDifference(RevitSection s, Section section) =>
+        Off(s.Area, section.Area) ? $"área {s.Area * 1e4:0.##} e {section.Area * 1e4:0.##} cm²" : null;
+
+    [GeneratedRegex(@"^\s*(\d+)\s*[x×]\s*(\d+)\s*(?:mm)?\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex SizeInName();
+
+    private static IEnumerable<string> Bounds(RevitSection s, CatalogProfile profile)
     {
         var (width, height) = profile.ToCoreSection().Bounds is { } b ? (b.YMax - b.YMin, b.ZMax - b.ZMin) : (0, 0);
         double Dim(string key) => profile.Dimensions.TryGetValue(key, out var mm) ? mm / 1000 : 0;
-        return string.Join("; ", new[] { ("altura", s.Height, height), ("largura", s.Width, width), ("mesa", s.FlangeThickness, Dim("tf")), ("alma", s.WebThickness, Dim("tw")) }
-            .Where(x => x.Item2 > 0 && x.Item3 > 0 && Math.Abs(x.Item2 / x.Item3 - 1) > 0.03)
-            .Select(x => $"{x.Item1} {x.Item2 * 1000:0.##} e {x.Item3 * 1000:0.##} mm"));
+        return new[] { ("altura", s.Height, height), ("largura", s.Width, width), ("mesa", s.FlangeThickness, Dim("tf")), ("alma", s.WebThickness, Dim("tw")) }
+            .Where(x => Off(x.Item2, x.Item3))
+            .Select(x => $"{x.Item1} {x.Item2 * 1000:0.##} e {x.Item3 * 1000:0.##} mm");
     }
 
     /// <summary>Seção pelo nome no catálogo; senão pelas cotas (retângulo e círculo) ou pelas propriedades do Revit.</summary>
@@ -499,7 +529,19 @@ public static class RevitExchange
         };
     }
 
-    private static string NameOf(Section s) => s.Profile is { Arrangement: null } p ? p.Designation : s.Name;
+    /// <summary>Nome no Revit: o do perfil e, no caixão e na cantoneira dupla, com o símbolo do template, que a volta reconhece.</summary>
+    private static string NameOf(Section s) => s.Profile switch
+    {
+        { Arrangement: null } p => p.Designation,
+        { Second: null, Arrangement: { } a } p when Symbols.TryGetValue(a, out var symbol) && RevitTypeMap.Arrangement(s.Name).ToString() != a => $"{symbol} {p.Designation}",
+        _ => s.Name,
+    };
+
+    private static readonly Dictionary<string, string> Symbols = new()
+    {
+        [nameof(CompositeArrangement.DoubleBox)] = "▢",
+        [nameof(CompositeArrangement.DoubleTee)] = "└ ┘",
+    };
 
     private static RevitSection SectionTo(Section s)
     {
@@ -536,6 +578,10 @@ public static class RevitExchange
             (ProfileShape.ColdFormedLippedChannel, null) => ("Perfil Tipo C - Simples", [("ey", centroid.CentroidX)]),
             (ProfileShape.ColdFormedLippedZ, null) => ("Perfil Tipo Z - Simples", []),
             (ProfileShape.Angle, null) when !profile.Dimensions.ContainsKey("a") => ("Cantoneira - Simples", [("x", centroid.CentroidX), ("y", centroid.CentroidY)]),
+            (ProfileShape.Angle, nameof(CompositeArrangement.DoubleTee)) when !profile.Dimensions.ContainsKey("a") => ("Cantoneira - Dupla",
+                s.Profile.Data?.GetValueOrDefault(nameof(CompositeData.Separation)) is > 0 and var gap
+                    ? [("y", centroid.CentroidY), ("Distancia entre Perfis", gap), ("x", profile.Dimensions["b"] / 1000 + gap)]
+                    : [("y", centroid.CentroidY)]),
             _ => null,
         };
         if (recipe is not { } found)

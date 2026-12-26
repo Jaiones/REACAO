@@ -55,7 +55,7 @@ public static partial class RevitTypeMap
             ["Perfil Tipo Z - Simples"] = Map(("bw", "H"), ("bf", "B"), ("D", "d"), ("t", "t"), ("ri", "r"), ("re", "R")),
             ["Cantoneira - Simples"] = Map(("b", "b"), ("b", "d"), ("t", "t")),
             ["Cantoneira - Dupla"] = Map(("b", "b"), ("b", "d"), ("t", "t")),
-            ["CFT - Redondo - Coluna"] = Map(("D", "OD"), ("t", "t")),
+            ["CFT - Redondo - Coluna"] = Map(("d", "OD"), ("t", "t")),
         };
 
     private static Dictionary<string, string> Map(params (string Dimension, string Parameter)[] pairs)

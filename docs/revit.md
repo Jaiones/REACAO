@@ -41,7 +41,8 @@ O perfil precisa ter a família carregada no Revit. O nome casa sem diferenciar 
   Supermercado Dubairro ("Perfil Tipo U - Simples", "Cantoneira - Simples" e as outras), com raios e centroide do catálogo.
 
 Na volta, o tipo do Revit que o catálogo não tem ("U190x50x2.65", "W14x109") vira perfil do usuário no arquivo, com as cotas, e
-o caixão ("▢") e a cantoneira dupla ("└ ┘") entram como seção dupla. O Reação avisa quais criou.
+o caixão ("▢") e a cantoneira dupla ("└ ┘") entram como seção dupla.
+O Reação avisa quais criou e os tipos desenhados com cotas ou área a mais de 3 % das do perfil.
 
 Perfis W, tubos e barras redondas precisam do tipo carregado, porque as famílias deles não têm cotas editáveis.
 
@@ -55,7 +56,9 @@ precisa de uma família de pilar de concreto quadrado ou retangular. Estes ponto
 
 - O giro da seção de pilares e de vigas com rotação da seção transversal.
 - Os apoios e liberações do modelo analítico.
-- A criação dos tipos de perfil que faltam.
+- A criação dos tipos de perfil que faltam, também do caixão ("▢ U 150 x 50 x 3,00") e da cantoneira dupla ("└ ┘ L 50,80 x 4,76"), com o
+  afastamento entre as peças: se as abas da família ficam costas com costas, como o Reação lê, e o que é a altura D do caixão de C.
+- O pilar tubular com concreto, que precisa chegar com o diâmetro externo e a espessura.
 - O botão "Folha de armação", que cria a folha de cada pilar ou viga selecionado, e a escala menor para pilar alto ou largo.
 - As ligações além das oito de `docs/exemplos/ligacoes-revit.rvtreacao`.
 
