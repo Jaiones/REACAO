@@ -72,12 +72,36 @@ public class PurlinDesignTests
     }
 
     /// <summary>
+    /// Tê soldado na mesa ("Single purlin tee" do Revit), em conta fechada: chapa de 6,3 mm, mesa do tê de 100 mm (Leg 50),
+    /// b = 2·(0,010 + 2·0,025) = 0,120 m; V_lat = 1 kN a h = 0,075 m dá M = 0,075 kN·m. Borda: M/B + V/2 = 0,75 + 4 = 4,75 kN;
+    /// com N/2 = 3 kN, a resultante por borda é √(3² + 4,75²) = 5,618 kN. Mesa do tê: M_Sd = 0,75 × (0,050 − 0,00315)
+    /// = 0,03514 kN·m; M_Rd = 0,120 × 0,0063²/4 × 250 000/1,10 = 0,2706 kN·m (MR250 da chapa).
+    /// </summary>
+    [Fact]
+    public void Te_soldado_na_mesa_em_conta_fechada()
+    {
+        var l = new PurlinLayout(2, 0.012, 0.040, 0.025, 0.0063, 0.005, PurlinSeat.Tee, 0.050);
+        var trail = PurlinDesign.Check(Ue, l, "ASTM A36", 6, 8, 1);
+        var weld = trail.All().Single(s => s.Title == "Solda da mesa do tê na mesa da tesoura, por borda");
+        Assert.Equal(Math.Sqrt(9 + 4.75 * 4.75), weld.Verdict!.Utilization * weld.Value, 3);
+        var flange = trail.All().Single(s => s.Title == "Mesa do tê à flexão, junto à alma");
+        Assert.Equal(0.75 * (0.050 - 0.00315), flange.Symbols!.Single(x => x.Name == "M_Sd").Value, 5);
+        Assert.Equal(0.120 * 0.0063 * 0.0063 / 4 * PurlinTeeFy / 1.10, flange.Value, 4);
+        Assert.DoesNotContain(trail.All(), s => s.Title == "Solda da chapa de apoio na mesa, por cordão");
+        Assert.True(trail.Verdict!.Ok);
+        Assert.Equal(PurlinSeat.Tee, PurlinDesign.Size(Ue, "ASTM A36", 6, 8, 1, seat: PurlinSeat.Tee).Seat);
+    }
+
+    private static double PurlinTeeFy => Reacao.Connections.Model.ConnectionMaterials.Steel(PurlinDesign.Steel).Fy;
+
+    /// <summary>
     /// Duas terças em linha na cantoneira ou na chapa dobrada parafusada na mesa: a leitura devolve o apoio, a verificação
     /// pelo modelo passa, os parafusos da mesa caem na aba deitada e o Revit recebe "Double purlin splice ... connection".
     /// </summary>
     [Theory]
     [InlineData(PurlinSeat.Angle, "Double purlin splice angle connection")]
     [InlineData(PurlinSeat.Folded, "Double purlin splice folded plate connection")]
+    [InlineData(PurlinSeat.Tee, "Double purlin splice tee connection")]
     public void Cantoneira_ou_chapa_dobrada_na_mesa_le_verifica_e_vai_ao_revit(PurlinSeat seat, string revit)
     {
         var model = new StructuralModel();
@@ -98,8 +122,10 @@ public class PurlinDesignTests
         var c = PurlinTemplates.Cleat(model, 1, 2, 1, new[] { 3, 4 }, l);
         var reads = PurlinTemplates.Read(model, c);
         Assert.Equal(2, reads.Count);
-        Assert.All(reads, r => Assert.Equal(l with { WeldLeg = 0 }, r.Layout));
-        Assert.Empty(c.Operations.OfType<WeldOperation>());
+        var tee = seat == PurlinSeat.Tee;
+        Assert.All(reads, r => Assert.Equal(tee ? l : l with { WeldLeg = 0 }, r.Layout));
+        // O tê vai soldado pela mesa (a captura do Revit não mostra parafusos na mesa da tesoura).
+        Assert.Equal(tee ? 1 : 0, c.Operations.OfType<WeldOperation>().Count());
         Assert.Equal(revit, RevitConnections.Map(model, c).RevitType);
         Assert.Equal(3, RevitConnections.BarsOf(revit));
 
@@ -110,8 +136,9 @@ public class PurlinDesignTests
         Assert.Equal(4 + 0.225 + l.Cleat, lying.Max(x => x.Z), 3);
         var standing = plates.Single(x => x.Part == 1).Faces.SelectMany(f => f).ToList();
         Assert.Equal(lying.Max(x => x.Z), standing.Min(x => x.Z), 3);
-        var seatBolts = c.Operations.OfType<BoltOperation>().Single(b => b.Parts.Contains(-1));
-        foreach (var bolt in ConnectionGeometry.Bolts(model, c).Where(b => b.Part == seatBolts.Id))
+        var seatBolts = c.Operations.OfType<BoltOperation>().SingleOrDefault(b => b.Parts.Contains(-1));
+        Assert.Equal(tee, seatBolts is null);
+        foreach (var bolt in ConnectionGeometry.Bolts(model, c).Where(b => b.Part == seatBolts?.Id))
         {
             var v = bolt.Faces.SelectMany(f => f).ToList();
             var center = new Vector3(v.Average(x => x.X), v.Average(x => x.Y), v.Average(x => x.Z));
@@ -122,7 +149,12 @@ public class PurlinDesignTests
         model.Connections = new[] { c };
         var trail = Assert.Single(ConnectionChecks.Run(model, new Shear(4, 6, 0.5))).Trail!;
         Assert.True(trail.Verdict!.Ok, string.Join("\n", trail.All().Where(s => s.Verdict is { Ok: false }).Select(s => s.Title)));
-        Assert.Contains(trail.All(), s => s.Title == "Parafuso da mesa à tração");
+        Assert.Contains(trail.All(), s => s.Title == (tee ? "Mesa do tê à flexão, junto à alma" : "Parafuso da mesa à tração"));
+        if (tee)
+        {
+            // A mesa do tê fica centrada na alma: metade de cada lado, Leg = 2·0,05 = 0,10 m de largura.
+            Assert.Equal(2 * l.Leg, lying.Max(x => x.X) - lying.Min(x => x.X), 3);
+        }
     }
 
     /// <summary>Duas terças em linha num nó da tesoura dividem a chapa; a verificação pelo modelo passa e gerar de novo não repete.</summary>

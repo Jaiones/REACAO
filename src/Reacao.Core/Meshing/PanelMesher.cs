@@ -236,8 +236,17 @@ public static class PanelMesher
             .Select(p => (U: Vector3.Dot(p - origin, u), V: Vector3.Dot(p - origin, v)))
             .ToList();
 
+        // Nós do modelo no plano do painel, também os de fora dele: a divisão em partes iguais ou o refino que cairia quase em cima da
+        // linha de um nó vai para ela. Senão a placa vizinha, que passa pelos dois, ganhava uma tira de milésimos de milímetro e o
+        // cálculo dizia "mecanismo".
+        var inPlane = model.Nodes.Select(n => new Vector3(n.X, n.Y, n.Z) - origin).Where(d => Math.Abs(Vector3.Dot(d, normal)) <= tolerance)
+            .Select(d => (U: Vector3.Dot(d, u), V: Vector3.Dot(d, v))).ToList();
+
         List<double> Stations(Func<(double U, double V), double> pick)
         {
+            var lines = inPlane.Select(pick).Order().ToList();
+            double Snapped(double x) => Snap(lines, x, maxSize / 20);
+
             var breaks = boundary.Concat(holes.SelectMany(h => h)).Concat(extra).Select(pick).OrderBy(x => x).ToList();
             var unique = new List<double>();
             foreach (var x in breaks)
@@ -254,14 +263,15 @@ public static class PanelMesher
                 var parts = Math.Max(1, (int)Math.Ceiling((unique[i + 1] - unique[i]) / maxSize - 1e-9));
                 for (var k = 1; k <= parts; k++)
                 {
-                    stations.Add(unique[i] + (unique[i + 1] - unique[i]) * k / parts);
+                    var x = unique[i] + (unique[i + 1] - unique[i]) * k / parts;
+                    stations.Add(k < parts ? Snapped(x) : x);
                 }
             }
 
             // Linhas de refino entram depois da divisão, sem mexer na grade regular (faixas, linhas de cabos);
             // a que cair a menos de 1/20 do passo de uma linha que já existe é dispensada.
             var (first, last) = (stations[0], stations[^1]);
-            foreach (var x in (refine ?? Array.Empty<Vector3>()).Select(p => pick((Vector3.Dot(p - origin, u), Vector3.Dot(p - origin, v)))))
+            foreach (var x in (refine ?? Array.Empty<Vector3>()).Select(p => Snapped(pick((Vector3.Dot(p - origin, u), Vector3.Dot(p - origin, v))))))
             {
                 if (x > first + tolerance && x < last - tolerance && stations.All(s => Math.Abs(s - x) > maxSize / 20))
                 {
@@ -446,8 +456,13 @@ public static class PanelMesher
         // Pontos do contorno (lados divididos) e os trechos que a malha precisa respeitar.
         var points = new List<(double U, double V)>();
         var segments = new List<(int A, int B)>();
-        foreach (var loop in loops)
+
+        // As coordenadas do modelo são arredondadas a 0,1 mm, e num lado inclinado o nó da viga fica até algumas vezes isso fora da reta:
+        // o contorno passa por ele. Sem isso o nó ficava solto da laje, ou colado por dentro do lado, e não havia malha.
+        var near = Math.Max(tolerance, Math.Min(5e-4, maxSize / 500));
+        for (var l = 0; l < loops.Count; l++)
         {
+            var loop = loops[l];
             var first = points.Count;
             for (var i = 0; i < loop.Count; i++)
             {
@@ -455,28 +470,35 @@ public static class PanelMesher
                 var (u1, v1) = loop[(i + 1) % loop.Count];
                 double du = u1 - u0, dv = v1 - v0;
                 var length = Math.Sqrt(du * du + dv * dv);
-                var stops = new SortedSet<double> { 0, 1 };
+                var stops = new SortedList<double, (double U, double V)> { [0] = (u0, v0), [1] = (u1, v1) };
+                var lines = new List<double>(); // linhas dos nós, perpendiculares ao lado (ver Rectilinear)
                 foreach (var (au, av) in anchors)
                 {
                     var t = ((au - u0) * du + (av - v0) * dv) / (length * length);
                     var off = Math.Abs((au - u0) * dv - (av - v0) * du) / length;
-                    if (off <= tolerance && t * length > tolerance && (1 - t) * length > tolerance)
+                    lines.Add(t);
+                    if (off <= near && t * length > near && (1 - t) * length > near)
                     {
-                        stops.Add(t);
+                        stops[t] = off <= tolerance ? (u0 + du * t, v0 + dv * t) : (au, av);
                     }
                 }
 
-                var ts = stops.ToArray();
-                for (var j = 0; j + 1 < ts.Length; j++)
+                lines.Sort();
+                for (var j = 0; j + 1 < stops.Count; j++)
                 {
-                    var parts = Math.Max(1, (int)Math.Ceiling((ts[j + 1] - ts[j]) * length / maxSize - 1e-9));
-                    for (var k = 0; k < parts; k++)
+                    var (from, to) = (stops.Values[j], stops.Values[j + 1]);
+                    var (t0, t1) = (stops.Keys[j], stops.Keys[j + 1]);
+                    var parts = Math.Max(1, (int)Math.Ceiling((t1 - t0) * length / maxSize - 1e-9));
+                    points.Add(from);
+                    for (var k = 1; k < parts; k++)
                     {
-                        var t = ts[j] + (ts[j + 1] - ts[j]) * k / parts;
-                        points.Add((u0 + du * t, v0 + dv * t));
+                        var s = (Snap(lines, t0 + (t1 - t0) * k / parts, maxSize / 20 / length) - t0) / (t1 - t0);
+                        points.Add((from.U + (to.U - from.U) * s, from.V + (to.V - from.V) * s));
                     }
                 }
             }
+
+            loops[l] = points.GetRange(first, points.Count - first);
 
             for (var i = first; i < points.Count; i++)
             {
@@ -634,6 +656,15 @@ public static class PanelMesher
             nodes.Where(n => n is not null).Select(n => n!).ToList(),
             shells,
             segments.Select(sg => sg.A).Where(i => nodes[i] is not null).Select(i => nodes[i]!).ToList());
+    }
+
+    /// <summary>O valor da lista em ordem mais perto de <paramref name="x"/>, se a menos de <paramref name="gap"/>; senão ele mesmo.</summary>
+    private static double Snap(List<double> sorted, double x, double gap)
+    {
+        var k = sorted.BinarySearch(x);
+        k = k < 0 ? ~k : k;
+        var near = new[] { k - 1, k }.Where(i => i >= 0 && i < sorted.Count).Select(i => sorted[i]).DefaultIfEmpty(x).MinBy(l => Math.Abs(l - x));
+        return Math.Abs(near - x) < gap ? near : x;
     }
 
     /// <summary>Triangulação de Delaunay por inserção de pontos (Bowyer e Watson).</summary>

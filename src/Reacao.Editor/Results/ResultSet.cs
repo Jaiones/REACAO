@@ -118,13 +118,6 @@ public sealed class ResultSet
     /// <summary>Modelo no prumo, com os comprimentos do documento; é o próprio <see cref="Model"/> sem imperfeição.</summary>
     public StructuralModel? Plumb { get => field ?? Model; init; }
 
-    /// <summary>
-    /// Modelo com as barras inteiras do documento, para as ligações: o cálculo pode dividir as barras (divisões, 2ª ordem,
-    /// nó sobre o eixo), e a ligação do nó da ponta não achava mais a barra que chega nele. Os esforços continuam pelos
-    /// trechos (<see cref="ResultDesignForces"/> lê a barra do documento). É o <see cref="Plumb"/> quando nada foi dividido.
-    /// </summary>
-    public StructuralModel? Whole { get => field ?? Plumb; init; }
-
     public static ResultSet Empty { get; } = new(-1, null, [], []);
 
     public long Version { get; }
@@ -150,7 +143,7 @@ public sealed class ResultSet
             return other;
         var kinds = other.States.Select(s => s.Kind).ToHashSet();
         return new ResultSet(Version, Model, States.Where(s => !kinds.Contains(s.Kind)).Concat(other.States).ToList(),
-            Messages.Concat(other.Messages).ToList(), Engine) { Sway = Sway, Plumb = Plumb, Whole = Whole, SecondOrder = kinds.Contains(ResultKind.Combination) ? other.SecondOrder : SecondOrder };
+            Messages.Concat(other.Messages).ToList(), Engine) { Sway = Sway, Plumb = Plumb, SecondOrder = kinds.Contains(ResultKind.Combination) ? other.SecondOrder : SecondOrder };
     }
 }
 
@@ -203,6 +196,13 @@ public static class AnalysisRunner
     /// <summary>Trechos das barras divididas só no cálculo, para o modelo que o <see cref="Prepare"/> devolveu (nulo se nenhum).</summary>
     public static IReadOnlyDictionary<int, IReadOnlyList<PieceSpan>>? PiecesOf(StructuralModel model) =>
         Pieces.TryGetValue(model, out var p) ? p : null;
+
+    // O modelo de antes da divisão, com as barras inteiras do documento: as ligações olham a barra pela ponta, e a viga
+    // dividida pela malha da laje só tinha o primeiro trecho com o número dela (a outra ponta "não chegava ao nó").
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StructuralModel, StructuralModel> Whole = new();
+
+    /// <summary>Modelo com as barras inteiras, para o modelo dividido que o <see cref="Prepare"/> devolveu (nulo se nada foi dividido).</summary>
+    public static StructuralModel? WholeOf(StructuralModel model) => Whole.TryGetValue(model, out var w) ? w : null;
 
     // As nervuras e faixas de cada laje (AnalysisModel.PlateRibs) do modelo calculado: as verificações das lajes refaziam o
     // modelo de análise inteiro só para achá-las (~9 s no prédio de aço com laje mista).
@@ -498,6 +498,7 @@ public static class AnalysisRunner
                 var pieces = analysis.Model.Members.ToDictionary(m => m.Id, m => m.Length);
                 double Length(int id, IReadOnlyList<Reacao.Core.Preprocessing.MemberPiece> parts) =>
                     lengths.TryGetValue(id, out var l) ? l : parts.Sum(p => pieces[p.MemberId]) / parts.Sum(p => p.End - p.Start);
+                Whole.AddOrUpdate(analysis.Model, model);
                 Pieces.AddOrUpdate(analysis.Model, analysis.MemberPieces.ToDictionary(kv => kv.Key, kv =>
                 {
                     var length = Length(kv.Key, kv.Value);
@@ -528,7 +529,6 @@ public static class AnalysisRunner
         bool secondOrder = false)
     {
         using var profileScope = Catalog.ProfileScope.For(document);
-        var original = document;
         // Com uma barra por lado, a rigidez geométrica cúbica perde parte do P-δ dentro da barra perto da carga crítica
         // (pilar em balanço a 0,8·P_cr: 2,3% a menos no topo; com 2 trechos, menos de 1%). Só na 2ª ordem, as barras de
         // pórtico vão em 2 trechos; o documento não muda.
@@ -549,6 +549,8 @@ public static class AnalysisRunner
             model = Reacao.Core.Preprocessing.GeometricImperfection.Sway(prepared!, sway.X, sway.Y, sway.Ratio);
             if (PiecesOf(prepared!) is { } pieces)
                 Pieces.AddOrUpdate(model, pieces);
+            if (WholeOf(prepared!) is { } whole)
+                Whole.AddOrUpdate(model, whole);
             if (RibsOf(prepared!) is { } ribs)
                 Ribs.AddOrUpdate(model, ribs);
         }
@@ -564,7 +566,7 @@ public static class AnalysisRunner
             CombinationMemory(model, model.Combinations.Count, FreeMemory) is { } tooBig)
         {
             messages.Add(tooBig);
-            return new ResultSet(version, model, [], messages) { Sway = sway, Plumb = prepared, Whole = WholeOf(original, prepared!) };
+            return new ResultSet(version, model, [], messages) { Sway = sway, Plumb = prepared };
         }
 
         var total = model.LoadCases.Count + model.Combinations.Count;
@@ -747,11 +749,8 @@ public static class AnalysisRunner
         if (combined.Count > 1)
             states.Add(new ResultState("", ResultKind.Envelope, null, new ResultEnvelope(combined)));
         progress?.Report(new AnalysisProgress(total, total, ""));
-        return new ResultSet(version, model, states, messages) { Sway = sway, Plumb = prepared, Whole = WholeOf(original, prepared!), SecondOrder = secondOrder };
+        return new ResultSet(version, model, states, messages) { Sway = sway, Plumb = prepared, SecondOrder = secondOrder };
     }
-
-    private static StructuralModel? WholeOf(ModelDocument document, StructuralModel prepared) =>
-        PiecesOf(prepared) is null ? null : ModelBridge.ToModel(document);
 
     /// <summary>
     /// P-Delta com uma rigidez geométrica só (<see cref="PDeltaSettings.SingleGeometricStiffness"/>): a referência é a
@@ -788,7 +787,7 @@ public static class AnalysisRunner
             $"P-Delta com uma rigidez geométrica só, a da combinação \"{reference.Name}\" (maior carga vertical), usada em todas as combinações (como o caso de P-Delta do SAP2000/ETABS).", []));
         if (worst.Ratio > 1 + 1e-6)
             messages.Add(new ResultMessage(MessageSeverity.Warning, "PDELTA_RIGIDEZ_UNICA_COMPRESSAO",
-                $"Na combinação \"{worst.Combination}\", a barra {worst.Member} fica {100 * (worst.Ratio - 1):0.#}% mais comprimida que na de referência: ali o P-Delta com rigidez única sai menor que o da própria combinação (contra a segurança). Para esse caso, use o P-Delta por combinação.",
+                $"Na combinação \"{worst.Combination}\", a barra {worst.Member} fica {100 * (worst.Ratio - 1):0.#}% mais comprimida que na de referência: ali o P-Delta com rigidez única sai menor que o da própria combinação (contra a segurança). O efeito no momento costuma ser bem menor que essa diferença de compressão: contra o P-Delta completo da OpenSees, a pior diferença foi de 1,2%, com 89% a mais de compressão. Na dúvida, use o P-Delta por combinação.",
                 [EntityRef.Member(worst.Member)]));
 
         return CombinationAnalysis.Run(model, model.Combinations, cases).Zip(model.Combinations)
@@ -814,6 +813,8 @@ public static class AnalysisRunner
                 NodalMasses = s.MassFromLoads.Count == 0 ? [] : MassSource.FromLoads(model, s.MassFromLoads.Select(t => (t.Case, t.Factor)), s.Gravity),
             };
             var r = ModalAnalysis.Run(model, s.Modes, cancel, null, options);
+            var requested = r.Modes.Count;
+            r = MoreModesForSeismic(model, r, options, messages, cancel);
             messages.AddRange(r.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Note, d, "Modal")));
             if (WalkwayVibration.Check(model, r) is { } walk)
                 messages.Add(new ResultMessage(walk.Verdict!.Ok ? MessageSeverity.Ok : MessageSeverity.Warning, "VIBRACAO_PASSARELA",
@@ -842,7 +843,7 @@ public static class AnalysisRunner
                         var captured = r.Modes.Sum(m => m.MassRatio[d]);
                         if (captured < SeismicMassRatio)
                             messages.Add(new ResultMessage(MessageSeverity.Warning, "ESPECTRO_MASSA_INSUFICIENTE",
-                                $"{sc.Name}: os {r.Modes.Count} modos calculados somam {captured:P0} da massa em {"XYZ"[d]}, abaixo dos 90% que a NBR 15421:2006 (10.1) pede; a resposta espectral sai menor que a real. Aumente o número de modos da análise modal.", []));
+                                $"{sc.Name}: os {r.Modes.Count} modos calculados somam {captured:P0} da massa em {"XYZ"[d]}, abaixo dos 90% que a NBR 15421:2006 (10.1) pede; a resposta espectral sai menor que a real. Aumente o número de modos da análise modal" + (r.Modes.Count > requested ? $" (o programa já subiu de {requested} para {r.Modes.Count} e parou no limite de tempo, memória ou modos)." : ".") , []));
                     }
                 }
                 catch (ArgumentException e)
@@ -860,13 +861,65 @@ public static class AnalysisRunner
         }
     }
 
+    /// <summary>Fração da massa que os modos precisam somar em cada direção do sismo (NBR 15421:2006, 10.1).</summary>
+    internal const double SeismicMassRatio = 0.9;
+
+    /// <summary>Teto de modos que o programa busca sozinho para o sismo.</summary>
+    internal const int MaxSeismicModes = 300;
+
+    /// <summary>Tempo que o programa gasta, no máximo, buscando modos a mais para o sismo.</summary>
+    internal static readonly TimeSpan SeismicModesBudget = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// Com caso sísmico e modos que somam menos de 90% da massa numa direção do sismo (NBR 15421:2006, 10.1), calcula de
+    /// novo dobrando os modos até chegar lá, parando no teto de modos, no tempo (a próxima rodada estimada pelo dobro da
+    /// anterior não cabe no que sobra) ou na memória (vetores do subespaço acima de um quarto da memória livre).
+    /// </summary>
+    internal static ModalResult MoreModesForSeismic(StructuralModel model, ModalResult r, ModalOptions options, List<ResultMessage> messages, CancellationToken cancel, TimeSpan? budget = null)
+    {
+        var directions = model.SeismicCases.SelectMany(sc => Enumerable.Range(0, 3).Where(d => sc.Factors[d] != 0)).Distinct().ToList();
+        bool Short(ModalResult x) => directions.Any(d => x.Modes.Sum(m => m.MassRatio[d]) < SeismicMassRatio);
+        if (directions.Count == 0 || !Short(r))
+            return r;
+        var first = r.Modes.Count;
+        var dofs = 6.0 * Math.Max(1, model.Nodes.Count);
+        var memory = 0.25 * GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var last = TimeSpan.Zero;
+        var stop = "";
+        while (Short(r))
+        {
+            var next = Math.Min(Math.Min(2 * r.Modes.Count, MaxSeismicModes), (int)Math.Min(dofs, int.MaxValue));
+            // O subespaço largo do ModalAnalysis guarda até 8·(modos + 8) vetores do tamanho dos graus de liberdade.
+            if (next <= r.Modes.Count) { stop = "teto"; break; }
+            if (8.0 * (next + 8) * dofs * sizeof(double) > memory) { stop = "memória"; break; }
+            if (clock.Elapsed + 2 * last >= (budget ?? SeismicModesBudget)) { stop = "tempo"; break; }
+            var started = clock.Elapsed;
+            try
+            {
+                var more = ModalAnalysis.Run(model, next, cancel, null, options);
+                if (more.Modes.Count <= r.Modes.Count) { stop = "teto"; break; }
+                r = more;
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                stop = "erro";
+                break;
+            }
+
+            last = clock.Elapsed - started;
+        }
+
+        if (r.Modes.Count > first)
+            messages.Add(new ResultMessage(MessageSeverity.Note, "ESPECTRO_MODOS_AUMENTADOS",
+                $"Para o sismo, os modos subiram de {first} para {r.Modes.Count}, em busca dos 90% da massa da NBR 15421:2006 (10.1), em {clock.Elapsed.TotalSeconds:0} s{(stop.Length == 0 ? "" : $"; parou no limite de {stop}")}.", []));
+        return r;
+    }
+
     /// <summary>
     /// Flambagem linear com as configurações do projeto: o caso ou a combinação escolhida; sem escolha, a primeira
     /// combinação (ou o primeiro caso). Um estado por modo, com o fator λ.
     /// </summary>
-    /// <summary>Fração da massa que os modos precisam somar em cada direção do sismo (NBR 15421:2006, 10.1).</summary>
-    internal const double SeismicMassRatio = 0.9;
-
     public static ResultSet RunBuckling(ModelDocument document, long version, CancellationToken cancel = default)
     {
         // Com uma barra por lado a flambagem não vê o modo dentro da barra (biapoiada dá 12·EI/L², 22% acima de Euler, e o

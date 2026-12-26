@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Reacao.App.Localization;
 using Reacao.App.ViewModels;
+using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes;
 using Reacao.Codes.Concrete.Foundations;
@@ -651,7 +652,15 @@ public sealed partial class FoundationsViewModel : ObservableObject
         foreach (var c in result.Checks)
             Checks.Add(new FootingCheckRow(c.Title, c.Combination, double.IsFinite(c.Utilization) ? c.Utilization.ToString("0.00", _l.Culture) : "∞", c.Ok, c.Trail.ToText()));
         foreach (var n in result.Notes.Where(n => !(IsEdge && n.Id == "VIGA_ALAVANCA" && LeverBeamRow(result) is not null)))
-            Notes.Add(n.Message);
+            // O texto do núcleo diz "informe a altura"; a janela diz em qual campo.
+            Notes.Add(n.Id == "ATERRO_NAO_INFORMADO" ? _l["foundations.note.fill"] : n.Message);
+        // A linha do cobrimento (Tabela 7.2) diz só que falta: a nota diz quanto pôr no campo.
+        if (result.Checks.Any(c => c.Id == "COBRIMENTO" && !c.Ok))
+        {
+            var cc = Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria);
+            var need = Nbr6118.NominalCover(ConcreteKind.Reinforced, CoverElement.SoilContact, cc.Exposure, cc.RigorousControl);
+            Notes.Add(_l.Format("foundations.cover.fix", (int)cc.Exposure + 1, Num(need)));
+        }
         if (IsEdge && LeverBeamRow(result) is { } lever)
             Checks.Add(lever);
         SelectedCheck = Checks.FirstOrDefault(c => !c.Ok) ?? Checks.FirstOrDefault();

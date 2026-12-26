@@ -35,13 +35,29 @@ public static class PurlinTemplates
         var (plane, up, top) = WebPlane(model, node, first, a);
         var (w, h) = (l.Width / 2, l.Height(s));
         double V(double height) => up * (top + height);
-        var foot = l.BoltedSeat ? l.Cleat : 0;
+        var foot = l.BoltedSeat || l.Tee ? l.Cleat : 0;
         var ops = new List<ConnectionOperation>
         {
             new PlateOperation(1, new[] { (-w, V(foot)), (w, V(foot)), (w, V(h)), (-w, V(h)) }, l.Cleat, PurlinDesign.Steel, Place(first.Id, plane, 0, 0, -s.Eccentricity - l.Cleat))
-                { Name = l.BoltedSeat ? SeatNames[l.Seat].Standing : "Chapa de apoio" },
+                { Name = l.BoltedSeat || l.Tee ? SeatNames[l.Seat].Standing : "Chapa de apoio" },
         };
-        if (l.BoltedSeat)
+        if (l.Tee)
+        {
+            // Mesa do tê sobre a mesa da tesoura, centrada na alma do tê: de o = −e − t/2 − Leg a o = −e − t/2 + Leg.
+            var c = -s.Eccentricity - l.Cleat / 2;
+            var (o0, o1) = (c - l.Leg, c + l.Leg);
+            var at = plane == PartPlane.XY
+                ? new PartPlacement(first.Id, 0, up > 0 ? top + l.Cleat : -top, 0, PartPlane.XZ)
+                : new PartPlacement(first.Id, 0, 0, up > 0 ? top : -top - l.Cleat, PartPlane.XY);
+            var outline = plane == PartPlane.XY ? new[] { (-w, o0), (w, o0), (w, o1), (-w, o1) } : new[] { (-w, -o1), (w, -o1), (w, -o0), (-w, -o0) };
+            ops.Add(new PlateOperation(ops.Count + 1, outline, l.Cleat, PurlinDesign.Steel, at) { Name = SeatNames[l.Seat].Lying });
+            ops.Add(new ContactOperation(ops.Count + 1, 1, 2, ContactKind.Welded) { Name = "Alma e mesa do tê" });
+            ops.Add(new WeldOperation(ops.Count + 1, 2, support, true, new FilletWeld(l.WeldLeg, l.Width, BracingDesign.Fw)) { Name = "Solda da mesa do tê na mesa" });
+        }
+        if (l.Tee)
+        {
+        }
+        else if (l.BoltedSeat)
         {
             // Aba deitada sobre a mesa, do lado oposto ao da terça: de o = −e − Leg até o = −e (passa sob a aba em pé).
             var (o0, o1) = (-s.Eccentricity - l.Leg, -s.Eccentricity);
@@ -384,6 +400,7 @@ public static class PurlinTemplates
     {
         [PurlinSeat.Angle] = ("Aba em pé da cantoneira", "Aba deitada da cantoneira"),
         [PurlinSeat.Folded] = ("Aba em pé da chapa dobrada", "Aba deitada da chapa dobrada"),
+        [PurlinSeat.Tee] = ("Alma do tê", "Mesa do tê"),
     };
 
     /// <summary>Cada terça de uma ligação montada por <see cref="Cleat"/>; vazia se não for uma.</summary>
@@ -394,6 +411,13 @@ public static class PurlinTemplates
         var ops = c.Operations.Where(o => o.Enabled).ToList();
         var weld = ops.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember && w.Target == c.SupportingMember);
         var cleat = ops.OfType<PlateOperation>().FirstOrDefault(p => p.Id == weld?.Part);
+        var teeLeg = 0.0;
+        if (cleat?.Name == SeatNames[PurlinSeat.Tee].Lying && ops.OfType<ContactOperation>().FirstOrDefault(k => k.PartA == cleat.Id || k.PartB == cleat.Id) is { } web)
+        {
+            // Tê: a solda prende a mesa; a alma (unida a ela) é a chapa da terça.
+            teeLeg = Math.Round(Math.Abs(cleat.Outline.Max(q => q.V) - cleat.Outline.Min(q => q.V)) / 2, 6);
+            cleat = ops.OfType<PlateOperation>().FirstOrDefault(p => p.Id == (web.PartA == cleat.Id ? web.PartB : web.PartA));
+        }
         // Apoio parafusado: a aba deitada presa à mesa e a aba em pé unida a ela.
         var seatBolts = weld is null ? ops.OfType<BoltOperation>().FirstOrDefault(b => b.Parts.Contains(-c.SupportingMember)) : null;
         var lying = ops.OfType<PlateOperation>().FirstOrDefault(p => seatBolts?.Parts.Contains(p.Id) == true);
@@ -404,6 +428,11 @@ public static class PurlinTemplates
             cleat = ops.OfType<PlateOperation>().FirstOrDefault(p => p.Id == (joint.PartA == lying.Id ? joint.PartB : joint.PartA));
             seat = lying.Name == SeatNames[PurlinSeat.Folded].Lying ? PurlinSeat.Folded : PurlinSeat.Angle;
             leg = Math.Round(lying.Height, 6);
+        }
+
+        if (teeLeg > 0)
+        {
+            (seat, leg) = (PurlinSeat.Tee, teeLeg);
         }
 
         if ((weld is null && seat == PurlinSeat.Welded) || cleat is null)
@@ -426,7 +455,7 @@ public static class PurlinTemplates
             {
                 // Soldada: a largura da chapa devolve a distância além da ponta (b = 2·(folga + 2·e)).
                 var e = Math.Round((cleat.Outline.Max(q => q.U) - PurlinLayout.Gap) / 2, 6);
-                reads.Add(new PurlinRead(p, s, new PurlinLayout(0, 0, 0, e, cleat.Thickness, weld!.Weld.Leg)));
+                reads.Add(new PurlinRead(p, s, new PurlinLayout(0, 0, 0, e, cleat.Thickness, weld!.Weld.Leg, seat, leg)));
                 continue;
             }
 

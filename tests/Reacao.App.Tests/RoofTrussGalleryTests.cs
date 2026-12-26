@@ -63,7 +63,7 @@ public sealed class RoofTrussGalleryTests : IDisposable
         await vm.Connections!.GenerateCommand.ExecuteAsync(null);
         await vm.RunAnalysisAsync();
         // Com a P-Delta do galpão gerado o cálculo divide as barras de pórtico em 2: as ligações vão no modelo de barras inteiras.
-        var model = vm.LastResults.Whole!;
+        var model = AnalysisRunner.WholeOf(vm.LastResults.Model!) ?? vm.LastResults.Model!;
         var forces = new ResultDesignForces(vm.LastResults);
         var checks = forces.ConnectionChecks();
         MultiplanarPending.Dump("tesoura", checks, model);

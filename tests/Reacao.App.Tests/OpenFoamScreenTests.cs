@@ -209,6 +209,23 @@ public sealed class OpenFoamScreenTests : IDisposable
         Assert.DoesNotContain(_s.Vm.Session.Document.LoadCases, c => c.WindOrigin is not null);
     }
 
+    /// <summary>A tabela da tela traz o Ce da NBR 6123 ao lado do Cp e marca o pano em que o túnel dá carga menor.</summary>
+    [Fact]
+    public async Task Results_show_the_code_Ce_beside_the_Cp()
+    {
+        _s.Vm.OpenFoamBridge = new FakeBridge { AllStable = true };
+        _s.Vm.Session.OpenJson(ShedWithWind());
+        _s.Vm.OpenOpenFoam();
+        var f = _s.Vm.OpenFoam!;
+        f.CaseFolder = _dir;
+        await f.RunCommand.ExecuteAsync(null);
+        Assert.NotEmpty(f.Results);
+        Assert.All(f.Results, r => Assert.Matches(@"^[+-]\d,\d\d$", r.Ce));
+        // O falso dá −0,40 em todo pano menos o 1; a cobertura do galpão a 90° tem Ce de sucção maior que isso na tabela.
+        Assert.Contains(f.Results, r => r.BelowTable);
+        Assert.DoesNotContain(f.Results, r => r.BelowTable && r.Cp.StartsWith('+'));
+    }
+
     /// <summary>Só 0° foi ao túnel: 90° segue com os casos da tabela, em vez de o vento dessa direção sumir.</summary>
     [Fact]
     public async Task Directions_not_run_keep_the_table_cases()

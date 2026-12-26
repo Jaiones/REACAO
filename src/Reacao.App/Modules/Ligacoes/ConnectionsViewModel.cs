@@ -931,7 +931,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             return;
         }
 
-        FillForces(set.Whole!, forces, c);
+        FillForces(AnalysisRunner.WholeOf(set.Model!) ?? set.Model!, forces, c);
     }
 
     private void FillForces(StructuralModel model, ResultDesignForces forces, SteelConnection c)
@@ -997,7 +997,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             r.Combination ?? "", r.Shear.ToString("0.0", _l.Culture), (worst?.Utilization ?? 0).ToString("0.00", _l.Culture));
         CheckResult = r.Trail.ToText();
         ShowParts(c, r.Trail);
-        if (c is ColumnBaseConnection b && SpliceBaseSizing.SuggestLug(set.Whole!, forces, b) is { Lug: { } lug } need)
+        if (c is ColumnBaseConnection b && SpliceBaseSizing.SuggestLug(AnalysisRunner.WholeOf(set.Model!) ?? set.Model!, forces, b) is { Lug: { } lug } need)
             BaseWithLug = SpliceBaseSizing.WithLug(b, lug, need.PlateThickness);
     }
 

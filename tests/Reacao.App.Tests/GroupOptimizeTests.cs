@@ -40,7 +40,7 @@ public sealed class GroupOptimizeTests : IDisposable
         return ModelFile.ToJson(m);
     }
 
-    private sealed class ApplyAll : IDialogs
+    internal sealed class ApplyAll : IDialogs
     {
         public GroupOptimizeViewModel? Seen { get; private set; }
 
@@ -68,6 +68,7 @@ public sealed class GroupOptimizeTests : IDisposable
         var dialogs = new ApplyAll();
         _s.Vm.Dialogs = dialogs;
 
+        var beforeOptimize = _s.Vm.Session.History.Current;
         Assert.True(_s.Vm.Registry.Run("design.optimizeGroups"));
         // A janela já abriu quando o comando devolve, sem esperar o cálculo. Olhar IsBusy no diálogo dependia de a conta
         // não terminar antes dele.
@@ -89,8 +90,12 @@ public sealed class GroupOptimizeTests : IDisposable
         // Aplicado: as duas barras com o perfil proposto, cálculo refeito e um passo só de desfazer.
         Assert.All(_s.Vm.Session.Document.Members.Values, m => Assert.Equal(row.After, m.Section.Name));
         Assert.Equal(Reacao.App.ViewModels.ResultsState.Available, _s.Vm.Results);
-        _s.Vm.Session.History.Undo();
+        var optimized = _s.Vm.Session.History.Current;
+        Assert.True(_s.Vm.Session.History.Undo());
+        Assert.Same(beforeOptimize, _s.Vm.Session.History.Current);
         Assert.All(_s.Vm.Session.Document.Members.Values, m => Assert.Equal("W 460 x 52,0", m.Section.Name));
+        Assert.True(_s.Vm.Session.History.Redo());
+        Assert.Same(optimized, _s.Vm.Session.History.Current);
     }
 
     [Fact]

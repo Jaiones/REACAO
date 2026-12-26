@@ -58,15 +58,19 @@ public static partial class AssistantReports
             if (!checks.TryGetValue(c.Id, out var check))
                 return info with { Situacao = "não verificada" };
             var verdict = check.Trail?.Verdict;
+            // Nó de tubo em vários planos fora das tabelas da EN 1993-1-8 (#1331): só esse passo reprova, e ele é pendência,
+            // não conta que reprovou. Sai "não verificada", com o motivo, como a linha própria da tela.
+            var multiplanar = check.Problem is null && check.Trail is { } tr && tr.All().Any(x => x.Id == BracingDesign.MultiplanarId)
+                && tr.All().Where(x => x.Verdict is { Ok: false } && x.Steps.Count == 0).All(x => x.Id == BracingDesign.MultiplanarId);
             return info with
             {
                 // Sem veredito (sem esforço, problema de geometria) é "não verificada", como na tela; nunca "atende".
-                Situacao = verdict is null || check.Problem is not null ? "não verificada" : verdict.Ok ? "atende" : "não atende",
+                Situacao = verdict is null || check.Problem is not null || multiplanar ? "não verificada" : verdict.Ok ? "atende" : "não atende",
                 Combinacao = check.Combination,
                 Cortante = check.Combination is null ? null : Math.Round(check.Shear, 3),
                 Aproveitamento = verdict?.Utilization,
                 Atende = verdict?.Ok,
-                Problema = check.Problem,
+                Problema = check.Problem ?? (multiplanar ? "nó de tubo em vários planos com tipos diferentes ou ângulo fora das tabelas 7.9/7.20 da EN 1993-1-8: a norma não o cobre e ele fica pendente (ensaio, elementos finitos ou outro detalhe)" : null),
                 Trilha = ligacao is null ? null : check.Trail?.ToText(1),
             };
         }).ToList();

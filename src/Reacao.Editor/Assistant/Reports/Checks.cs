@@ -41,7 +41,30 @@ public static partial class AssistantReports
         var summary = new ChecksSummary(rows.Count, rows.Count(r => r.Situacao == "atende"), rows.Count(r => r.Situacao == "não atende"),
             rows.Count(r => r.Situacao == "não verificada"), Math.Max(0, rows.Count - Math.Max(1, limite)),
             rows.Count(r => r.Situacao == AtendeComPendencia));
-        return new ChecksReport(source, rows.Take(Math.Max(1, limite)).ToList(), Messages(result), Resumo: summary, Fora: DesignCoverage.Outside(model));
+        return new ChecksReport(source, rows.Take(Math.Max(1, limite)).ToList(), Messages(result), Resumo: summary,
+            Fora: [.. DesignCoverage.Outside(model), .. TubeJointPendencies(model, forces)]);
+    }
+
+    /// <summary>
+    /// Nós soldados de tubo que não fecham, com a regra da janela de verificações (MemberChecksViewModel): os nós em vários
+    /// planos fora das tabelas da EN 1993-1-8 ficam pendentes (#1331) e os demais reprovam ou saem do domínio. As barras
+    /// podem atender e o nó não montar: sem esta linha o assistente diria que a treliça de tubos atende.
+    /// </summary>
+    internal static List<string> TubeJointPendencies(Core.Model.StructuralModel model, ResultDesignForces forces)
+    {
+        if (model.Members.Count(m => !ConcreteMemberDesigner.IsConcrete(m.Material) && Catalog.ProfileFamilies.Of(m.Section)?.Current.Shape
+                is Catalogs.Profiles.ProfileShape.CircularTube or Catalogs.Profiles.ProfileShape.RectangularTube) < 2)
+            return [];
+        static string Nodes(List<int> n) => string.Join(", ", n.Take(12)) + (n.Count > 12 ? "…" : "");
+        var open = TubeJoints.Check(model, forces, remedies: false).Where(j => j.Utilization > 1).ToList();
+        var planes = open.Where(j => j.Trail.All().Any(x => x.Id == BracingDesign.MultiplanarId)).Select(j => j.Node).Distinct().Order().ToList();
+        var fails = open.Select(j => j.Node).Distinct().Except(planes).Order().ToList();
+        var lines = new List<string>();
+        if (planes.Count > 0)
+            lines.Add($"{planes.Count} nó(s) de tubo em vários planos fora das tabelas 7.9/7.20 da EN 1993-1-8 ficam pendentes, não verificados (nós {Nodes(planes)}): nunca diga que atendem; na tela: Análise > Ligações.");
+        if (fails.Count > 0)
+            lines.Add($"{fails.Count} nó(s) soldado(s) de tubo não fecham (reprovam ou ficam fora do domínio da verificação): nós {Nodes(fails)}; na tela: Análise > Ligações.");
+        return lines;
     }
 
     private static List<int>? RoleFilter(Core.Model.StructuralModel model, string? funcao)

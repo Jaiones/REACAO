@@ -327,4 +327,84 @@ public static class Nbr8800CompositeSlab
         };
         return new CompositeSlabResult(resistance, step);
     }
+
+    /// <summary>
+    /// Momento negativo resistente sobre o apoio da laje contínua (N.3.1.1.1): seção de concreto armado com a armadura
+    /// negativa tracionada e o concreto das nervuras comprimido, sem a fôrma (que só conta se for contínua ou ancorada na
+    /// viga, o que o arquivo não diz). Bloco retangular da ABNT NBR 6118 (0,85·f_cd numa altura y) na largura do fundo
+    /// das nervuras de concreto, a menor, o que fica a favor da segurança também quando y passa da altura da fôrma.
+    /// M_Rd = A_s·f_yd·(d − y/2), y = A_s·f_yd/(0,85·f_cd·b_c).
+    /// </summary>
+    /// <param name="rebar">A_s da armadura negativa (m²/m).</param>
+    /// <param name="depth">d, da face de baixo da laje ao centro da armadura (m).</param>
+    /// <param name="compressedWidth">b_c, largura de concreto comprimida por metro de laje (m/m).</param>
+    /// <param name="fck">f_ck (kN/m²).</param>
+    /// <param name="fys">f_ys da armadura (kN/m²); CA-50 por padrão.</param>
+    /// <param name="moment">Momento negativo de cálculo, em módulo (kN·m/m).</param>
+    public static CompositeSlabResult NegativeMoment(double rebar, double depth, double compressedWidth, double fck, double fys = 500e3, double? moment = null)
+    {
+        Nbr8800.Positive(rebar, depth, compressedWidth, fck, fys);
+        var fyd = fys / 1.15;
+        var fcd = fck / Nbr8800.GammaC;
+        var y = rebar * fyd / (0.85 * fcd * compressedWidth);
+        var resistance = rebar * fyd * Math.Max(depth - y / 2, 0);
+        var step = new CalcStep
+        {
+            Id = "nbr8800.lajemista.negativo",
+            Title = "Momento negativo resistente da laje mista sobre o apoio",
+            Formula = "M_Rd = A_s·f_yd·(d − y/2); y = A_s·f_yd/(0,85·f_cd·b_c)",
+            Symbols =
+            [
+                S("A_s", rebar, "m²/m", "armadura negativa"), S("f_yd", fyd, "kN/m²", "f_ys/1,15"), S("f_cd", fcd, "kN/m²", "f_ck/γ_c"),
+                S("b_c", compressedWidth, "m/m", "fundo das nervuras de concreto por metro de laje"), S("d", depth, "m", "face de baixo ao centro da armadura"),
+                S("y", y, "m", "altura do bloco comprimido"),
+                .. moment is { } m ? new[] { S("M_Sd", m, "kN·m/m", "momento negativo de cálculo") } : [],
+            ],
+            Value = resistance,
+            Unit = "kN·m/m",
+            Norm = Nbr8800.Ref("N.3.1.1.1"),
+            Verdict = moment is { } v ? Nbr8800.Verdict(v, resistance) : null,
+            Comment = "A fôrma comprimida não entra (N.3.1.1.1): só valeria contínua ou ancorada na viga.",
+        };
+        return new CompositeSlabResult(resistance, step);
+    }
+
+    /// <summary>
+    /// Tensão na armadura negativa em serviço, para a fissuração sem calcular a abertura (N.3.2.1.1, com o método opcional
+    /// da Tabela L.5 da ABNT NBR 8800:2024): seção fissurada no estádio II, concreto das nervuras de largura b_c comprimido,
+    /// α_e = E_s/E_cs, σ_si = M/(A_s·(d − x/3)). O limite devolvido é o da última linha da Tabela L.5 (400 MPa); o diâmetro e
+    /// o espaçamento máximos de cada linha vão no comentário, porque o arquivo não guarda a bitola.
+    /// </summary>
+    /// <param name="moment">Momento negativo de serviço, em módulo (kN·m/m).</param>
+    public static CompositeSlabResult NegativeCracking(double rebar, double depth, double compressedWidth, double fck, double moment)
+    {
+        Nbr8800.Positive(rebar, depth, compressedWidth, fck);
+        var fckMpa = fck / 1000;
+        var ecs = 0.85 * 5600 * Math.Sqrt(fckMpa) * Math.Min(0.8 + 0.2 * fckMpa / 80, 1.0); // MPa, ABNT NBR 6118 8.2.8, granito
+        var alpha = 210000 / ecs;
+        var n = alpha * rebar;
+        var x = (-n + Math.Sqrt(n * n + 2 * compressedWidth * n * depth)) / compressedWidth;
+        var sigma = moment / (rebar * (depth - x / 3)) / 1000; // MPa
+        (double S, double Phi, double Spacing)[] table = [(280, 16, 150), (320, 12.5, 100), (360, 10, 50), (400, 8, 50)];
+        var row = table.FirstOrDefault(r => sigma <= r.S + 1e-9);
+        var step = new CalcStep
+        {
+            Id = "nbr8800.lajemista.fissuracao",
+            Title = "Fissuração sobre o apoio: tensão na armadura negativa em serviço",
+            Formula = "σ_si = M_ser/(A_s·(d − x/3)) ≤ 400 MPa (Tabela L.5); b_c·x²/2 = α_e·A_s·(d − x)",
+            Symbols =
+            [
+                S("M_ser", moment, "kN·m/m", "momento negativo de serviço"), S("E_cs", ecs, "MPa", "ABNT NBR 6118, 8.2.8 (granito)"), S("α_e", alpha, "", "E_s/E_cs"),
+                S("x", x, "m", "linha neutra no estádio II"), S("σ_si", sigma, "MPa", "tensão na armadura"),
+            ],
+            Value = sigma,
+            Unit = "MPa",
+            Norm = Nbr8800.Ref("N.3.2.1.1"),
+            Verdict = Nbr8800.Verdict(sigma, 400),
+            Comment = row.S > 0
+                ? $"Atende à Tabela L.5 com barras de diâmetro até {row.Phi:0.#} mm e espaçamento até {row.Spacing:0} mm (linha de {row.S:0} MPa); o programa não sabe a bitola."
+                : "Tensão acima da Tabela L.5: aumentar a armadura negativa.",
+        };
+        return new CompositeSlabResult(400, step);
+    }
 }
