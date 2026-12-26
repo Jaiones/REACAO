@@ -31,6 +31,8 @@ public static class ConnectionMaterials
     public static BoltMaterial Bolt(string name) =>
         Bolts.FirstOrDefault(b => string.Equals(b.Name, name.Trim(), StringComparison.OrdinalIgnoreCase))
         ?? Bolts.FirstOrDefault(b => string.Equals(b.Name.Replace("F3125 ", "", StringComparison.Ordinal), name.Trim(), StringComparison.OrdinalIgnoreCase))
+        // "A325", "a490", "8.8": o fim do nome, quando só um parafuso da lista termina assim
+        ?? (Bolts.Where(b => b.Name.EndsWith(" " + name.Trim(), StringComparison.OrdinalIgnoreCase)).ToList() is [var only] ? only : null)
         ?? throw new ArgumentException($"Parafuso \"{name}\" fora da lista ({string.Join(", ", Bolts.Select(b => b.Name))}).");
 
     /// <summary>O aço, já nas tensões que as verificações de 6.x usam: o da barra pelo material dela, o da chapa pelo catálogo.</summary>

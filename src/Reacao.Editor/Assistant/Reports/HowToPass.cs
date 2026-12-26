@@ -55,7 +55,7 @@ public static partial class AssistantReports
             var doc = PropertyEdits.SetMembers([barra], new MemberChanges { Section = p.ToCoreSection(family.Axis) }).Apply(document);
             if (Check(doc, forces).Status != CheckStatus.Ok)
                 continue;
-            var r = Check(doc, new ResultDesignForces(AnalysisRunner.Run(doc, version: 0)));
+            var r = Check(doc, new ResultDesignForces(AnalysisRunner.Run(doc, version: 0, Cancel.Value)));
             if (r.Status != CheckStatus.Ok)
             {
                 dropped++;

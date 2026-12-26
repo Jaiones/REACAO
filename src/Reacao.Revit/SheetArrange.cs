@@ -180,10 +180,10 @@ internal static class SheetArrange
         }
     }
 
-    private static double Along(XYZ point, XYZ along, View view) => Millimeters(point.DotProduct(along)) / view.Scale;
+    internal static double Along(XYZ point, XYZ along, View view) => Millimeters(point.DotProduct(along)) / view.Scale;
 
     /// <summary>Contorno do elemento na vista, em milímetros de papel; nulo se ele não aparece.</summary>
-    private static RevitSheetArea? Box(Element element, View view)
+    internal static RevitSheetArea? Box(Element element, View view)
     {
         using var box = element.get_BoundingBox(view);
         if (box is null)

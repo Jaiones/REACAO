@@ -26,6 +26,12 @@ public sealed class ResultDesignForces : IDesignForces
 
     // Redução da NBR 6120 (6.12): por trecho de pilar do cálculo, quanto sai da força normal de cada caso variável de uso.
     private readonly Dictionary<int, (string Case, double Cut)[]> _reduction;
+
+    /// <summary>
+    /// Redução da NBR 6120 aplicada (vazia sem <c>Analysis.LoadReduction</c>): por trecho de pilar do cálculo, a parcela tirada
+    /// da força normal de cada caso redutível (kN, no sinal da força normal: negativa = compressão a menos).
+    /// </summary>
+    public IReadOnlyDictionary<int, (string Case, double Cut)[]> Reduction => _reduction;
     private readonly Dictionary<string, Dictionary<string, double>> _factors;
 
     // Barras que chegam a cada nó e nós presos por outra coisa, para achar a ponta livre do balanço.

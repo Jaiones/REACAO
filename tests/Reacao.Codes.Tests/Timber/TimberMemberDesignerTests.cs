@@ -127,6 +127,24 @@ public class TimberMemberDesignerTests
         Assert.Equal(r[0].Checks.Select(c => c.Utilization), r[1].Checks.Select(c => c.Utilization));
     }
 
+    // Formato 48: a classe dos dados do material vem antes do nome; se os dois discordam, vale o dado, com aviso.
+    [Fact]
+    public void Classe_dos_dados_do_material_vem_antes_do_nome()
+    {
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 3, 0, 0);
+        model.AddMember(new Member(1, a, b, Rectangle(0.1, 0.2), TimberClasses.D40.ToCoreMaterial(9e5)));
+        model.AddMember(new Member(2, a, b, Rectangle(0.1, 0.2), TimberClasses.D40.ToCoreMaterial(9e5) with { Name = "Madeira da obra", Grade = "D40" }));
+        model.AddMember(new Member(3, a, b, Rectangle(0.1, 0.2), TimberClasses.D40.ToCoreMaterial(9e5) with { Name = "Eucalipto D30", Grade = "D40" }));
+        var r = new TimberMemberDesigner().Check(model, new Forces([new(0, -10, 0, 0, 0, 0, 0)]));
+
+        Assert.Equal(r[0].Checks.Select(c => c.Utilization), r[1].Checks.Select(c => c.Utilization));
+        Assert.Equal(r[0].Checks.Select(c => c.Utilization), r[2].Checks.Select(c => c.Utilization));
+        Assert.DoesNotContain(r[1].Notes, n => n.Id == "MADEIRA_CLASSE_DIVERGE");
+        Assert.Contains("D30", Assert.Single(r[2].Notes, n => n.Id == "MADEIRA_CLASSE_DIVERGE").Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Criterio_le_as_classes_e_recusa_valor_invalido()
     {

@@ -2,6 +2,7 @@ using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
+using Reacao.Codes.Trail;
 using Reacao.Connections.Design;
 using Reacao.Connections.Model;
 using Reacao.Core.Model;
@@ -65,6 +66,35 @@ public class TubeBaseDesignTests
         Assert.Null(r.Problem);
         Assert.True(r.Trail!.Verdict!.Ok);
         Assert.Contains(r.Trail.All(), s => s.Title == "Espessura da placa");
+
+        // Com bloco de concreto na ligação, a leitura leva o f_ck e o A_2 dele.
+        var withBlock = c.With(new ConcreteBlockOperation(99, 1, 1, 0.5, 30e3));
+        var read = BracingTemplates.ReadTubeBase(model, withBlock)!.Value.Layout;
+        Assert.Equal(30e3, read.Fck);
+        Assert.True(read.SupportArea > read.Length * read.Width);
+        Assert.Equal(0, BracingTemplates.ReadTubeBase(model, c)!.Value.Layout.SupportArea);
+    }
+
+    /// <summary>
+    /// Ganho do bloco de concreto, NBR 8800:2008 6.6.5 (forma fechada): σ_c,Rd = 0,85·f_ck/γ_c·√(A_2/A_1) ≤ 1,7·f_ck/γ_c.
+    /// Placa 350 × 350 com f_ck = 30 MPa: sem bloco, 0,85·30/1,4 = 18,21 MPa; bloco 525 × 525 (A_2/A_1 = 2,25), 27,32 MPa;
+    /// bloco de 1 m (A_2/A_1 = 8,2), o teto 1,7·30/1,4 = 36,43 MPa. Placa 300 × 200 num bloco 900 × 400 de giro
+    /// desconhecido: o pior alinhamento cabe 400/300 = 1,333 vezes, A_2 = 1,778·0,06 = 0,1067 m².
+    /// </summary>
+    [Fact]
+    public void Bloco_de_concreto_conhecido_aumenta_a_pressao_resistente()
+    {
+        static double Sigma(CalcStep step) => step.All().First(x => x.Id == "nbr8800.ligacao.contato.concreto").Value;
+        var s = new BraceSection(BraceShape.CircularTube, 0.00542, 0.1683, 0.01097, 0, 0.1683);
+        var l = new TubeBaseLayout(0.35, 0.35, 0.0315, 0.0222, 0.04, 0.010, 30e3);
+        Assert.Equal(18214, Sigma(TubeBaseDesign.Check(s, l, 1000, 0, 0)), 0);
+        var mid = l with { SupportArea = TubeBaseLayout.HomotheticArea(0.35, 0.35, 0.525, 0.525) };
+        Assert.Equal(2.25 * 0.35 * 0.35, mid.SupportArea, 6);
+        Assert.Equal(27321, Sigma(TubeBaseDesign.Check(s, mid, 1000, 0, 0)), 0);
+        Assert.Equal(36429, Sigma(TubeBaseDesign.Check(s, l with { SupportArea = TubeBaseLayout.HomotheticArea(0.35, 0.35, 1, 1) }, 1000, 0, 0)), 0);
+
+        Assert.Equal(0.1067, TubeBaseLayout.HomotheticArea(0.30, 0.20, 0.90, 0.40), 4);
+        Assert.Equal(0.06, TubeBaseLayout.HomotheticArea(0.30, 0.20, 0.25, 0.25), 6); // bloco menor que a placa: sem ganho
     }
 
     /// <summary>

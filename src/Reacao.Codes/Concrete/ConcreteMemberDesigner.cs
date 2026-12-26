@@ -36,19 +36,39 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
-        return MemberChecksRunner.Each(model, memberIds, cancellationToken, m => CheckMember(model, m, forces, ultimate));
+        return MemberChecksRunner.Each(model, memberIds, cancellationToken, m => CheckMember(model, m, forces, ultimate) is var r && ClassNote(m.Material) is { } note
+            ? r with { Notes = r.Notes.Append(note).ToList() }
+            : r);
     }
 
-    /// <summary>Material de concreto: pelo tipo ou, sem tipo, pelo nome Cxx.</summary>
+    /// <summary>Material de concreto: pelo tipo ou, sem tipo, pela classe Cxx no campo de classe ou no nome.</summary>
     public static bool IsConcrete(Material material) =>
         material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete
-        || (material.Kind == MaterialKind.Unspecified && Fck(material) is not null);
+        || (material.Kind == MaterialKind.Unspecified && (NamedFck(material.Grade, ClassName()) ?? NamedFck(material.Name, ClassName())) is not null);
 
-    // Sem o tipo, só o nome que começa pela classe conta como concreto ("C30"); com o tipo de concreto, a classe vale em
-    // qualquer palavra do nome ("Concreto C30", "Bloco C 35").
-    private static double? Fck(Material material) =>
-        (material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete ? AnyClassName() : ClassName()).Match(material.Name) is { Success: true } match
-            ? double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+    /// <summary>
+    /// f_ck (MPa): o campo <see cref="Material.Fck"/> (kN/m², formato 48), depois a classe do campo
+    /// <see cref="Material.Grade"/> e, sem eles, a do nome. Sem o tipo, só o nome que começa pela classe conta ("C30"); com o
+    /// tipo de concreto, a classe vale em qualquer palavra do nome ("Concreto C30", "Bloco C 35").
+    /// </summary>
+    private static double? Fck(Material material) => FieldFck(material) ?? NameFck(material);
+
+    /// <summary>f_ck (MPa) do material de concreto pela mesma ordem da verificação das barras; nulo sem classe.</summary>
+    public static double? FckOf(Material material) => Fck(material);
+
+    private static double? FieldFck(Material material) => material.Fck is > 0 and var f ? f / 1000 : NamedFck(material.Grade, AnyClassName());
+
+    private static double? NameFck(Material material) =>
+        NamedFck(material.Name, material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete ? AnyClassName() : ClassName());
+
+    private static double? NamedFck(string? text, Regex regex) =>
+        text is not null && regex.Match(text.Trim()) is { Success: true } match ? double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+
+    /// <summary>Aviso quando o f_ck ou a classe dos dados do material discorda da classe no nome: vale o dado.</summary>
+    private static CriteriaIssue? ClassNote(Material material) =>
+        FieldFck(material) is { } field && NameFck(material) is { } named && Math.Abs(field - named) > 0.05
+            ? new(CriteriaIssueKind.Note, "CONCRETO_CLASSE_DIVERGE", $"O material \"{material.Name}\" tem f_ck = {field.ToString("0.#", CultureInfo.InvariantCulture)} MPa nos dados, diferente do C{named.ToString("0", CultureInfo.InvariantCulture)} do nome: a verificação usa os dados. Corrija o nome ou os dados do material.", new NormReference("ABNT NBR 6118", "2023", "8.2.1"))
+            : null;
 
     [GeneratedRegex(@"^C(\d{2})\b")]
     private static partial Regex ClassName();
@@ -67,7 +87,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (!IsConcrete(m.Material))
             return Refuse(m, "MATERIAL_NAO_CONCRETO", $"O material \"{m.Material.Name}\" não é concreto.");
         if (Fck(m.Material) is not { } fck || fck < 20 || fck > 90)
-            return Refuse(m, "CONCRETO_SEM_FCK", $"O nome do concreto \"{m.Material.Name}\" não diz a classe (C20 a C90), então falta o f_ck. Ponha a classe no nome do material, por exemplo \"Concreto C30\".");
+            return Refuse(m, "CONCRETO_SEM_FCK", $"O concreto \"{m.Material.Name}\" não tem f_ck entre C20 e C90: informe o f_ck ou a classe nos dados do material, ou ponha a classe no nome, por exemplo \"Concreto C30\".");
         if (m.Section.Bounds is not { } bounds || !m.IsPrismatic)
             return Refuse(m, "SECAO_SEM_DIMENSOES", "A seção não tem as dimensões gravadas (só seções retangulares, T e L).");
         var (b, h) = (bounds.YMax - bounds.YMin, bounds.ZMax - bounds.ZMin);
@@ -239,6 +259,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação frequente calculada: a abertura de fissuras (17.3.3) não foi verificada."));
 
         notes.AddRange(Suspension(model, m, h, forces));
+        notes.AddRange(CoarseSlabMesh(model, m));
 
         // Compressão relevante pede flexo-compressão (17.2.5), que a viga não faz: não verificada, em vez de "atende".
         if (-stations.Min(s => s.F.N) > 0.1 * concrete.Fcd * ac)
@@ -355,6 +376,34 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     {
         var (a, b) = o.Start.Id == from.Id ? (o.Start, o.End) : (o.End, o.Start);
         return new Vector3((b.X - a.X) / o.Length, (b.Y - a.Y) / o.Length, (b.Z - a.Z) / o.Length);
+    }
+
+    /// <summary>
+    /// Laje maciça apoiada na viga com malha grossa: a carga da casca junto ao pilar desce direto no nó, e a viga perde
+    /// esforço (prédio de 16 pavimentos da UFRJ, contra a malha de 0,25 m: malha de 0,5 m, −3 % no momento e −9 % na
+    /// cortante da ponta; 1 m, −20 % e −39 %). Pendência quando a malha passa de ℓ/12 da viga. shortcut: só a laje com
+    /// uma borda colinear à viga; trocar por uma medida pela reação da casca se aparecer viga dentro da laje.
+    /// </summary>
+    private static IEnumerable<CriteriaIssue> CoarseSlabMesh(StructuralModel model, Member m)
+    {
+        var (a, b) = (m.StartPoint, m.EndPoint);
+        var dir = (b - a).Normalized();
+        static double ToSegment(Vector3 x, Vector3 p, Vector3 q)
+        {
+            var pq = q - p;
+            var t = Math.Clamp(Vector3.Dot(x - p, pq) / Vector3.Dot(pq, pq), 0, 1);
+            return (x - (p + pq * t)).Length;
+        }
+
+        var coarse = model.Plates.Where(p => p.Kind == PlateKind.Slab && p.MeshSize > m.Length / 12 + 1e-9).FirstOrDefault(p =>
+            Enumerable.Range(0, p.Outline.Count).Any(e =>
+            {
+                var (p0, p1) = (p.Outline[e], p.Outline[(e + 1) % p.Outline.Count]);
+                return Math.Abs(Vector3.Dot((p1 - p0).Normalized(), dir)) > 0.999 && ToSegment((a + b) * 0.5, p0, p1) < 0.01;
+            }));
+        if (coarse is not null)
+            yield return new CriteriaIssue(CriteriaIssueKind.Note, "MALHA_LAJE_GROSSA",
+                $"A laje {coarse.Id} apoiada nesta viga tem malha de {coarse.MeshSize:0.##} m, acima de ℓ/12 = {m.Length / 12:0.##} m: parte da carga da laje desce direto no pilar, e o momento e a cortante da viga podem estar abaixo do real. Refine a malha da laje.");
     }
 
     /// <summary>

@@ -89,6 +89,10 @@ public static class CriteriaEdits
 
     /// <summary>Número de modos da análise modal (1 a 200).</summary>
     /// <summary>Efeito construtivo: casos permanentes aplicados pavimento a pavimento (<see cref="AnalysisSettings.ConstructionSequence"/>).</summary>
+    /// <summary>Redução da NBR 6120 (6.12) na força normal de dimensionamento dos pilares (<see cref="AnalysisSettings.LoadReduction"/>).</summary>
+    public static EditCommand SetLoadReduction(bool on) =>
+        new("edit.setLoadReduction", d => d.Analysis.LoadReduction == on ? d : d with { Analysis = d.Analysis with { LoadReduction = on } });
+
     public static EditCommand SetConstructionSequence(bool on) =>
         new("edit.setConstructionSequence", d => d.Analysis.ConstructionSequence == on ? d
             : d with { Analysis = d.Analysis with { ConstructionSequence = on } });

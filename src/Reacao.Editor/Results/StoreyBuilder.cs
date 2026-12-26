@@ -191,10 +191,13 @@ public static class StoreyBuilder
                 if (each.Count == 0 || !(fh > 0.01 * Math.Abs(storeyShear)))
                     continue;
                 var braced = crossing.Any(m => Math.Min(m.Start.Z, m.End.Z) < zb + Tolerance && Inclined(m));
-                result.Add(new StoreyDrift(zt - zb, Math.Max(0, each.Average()), Math.Max(0, fz), fh, braced ? 0 : Math.Max(0, fz)));
+                result.Add(new StoreyDrift(zt - zb, each.Average(), Math.Max(0, fz), fh, braced ? 0 : Math.Max(0, fz)));
             }
 
-            return result;
+            // Um pórtico para trás (torção) não governa e fica com Δh = 0; todos para trás é a carga vertical dominando a
+            // 1ª ordem: o Δh negativo segue e a Sway recusa com o motivo, em vez de B2 = 1.
+            return result.Count > 0 && result.All(d => d.Drift < -1e-9) ? result
+                : [.. result.Select(d => d with { Drift = Math.Max(0, d.Drift) })];
         }
 
         // γz por pórtico, com a mesma ideia do B2: sem nenhum pavimento rígido, cada pórtico tem as cargas, as forças e o
@@ -251,7 +254,9 @@ public static class StoreyBuilder
             if (own.Count > 0)
                 drifts.AddRange(own);
             else if (sign * h > 1e-8 * Math.Max(1, Math.Abs(n)))
-                drifts.Add(new StoreyDrift(below[i + 1] - below[i], Math.Max(0, Drift(i)), Math.Max(0, n), sign * h, frame ? Math.Max(0, n) : 0));
+                // Deslocamento do andar contra a força (carga vertical dominando a 1ª ordem) não vira Δh = 0 e B2 = 1:
+                // a Sway recusa com o motivo, como o γz.
+                drifts.Add(new StoreyDrift(below[i + 1] - below[i], Drift(i) is var d && d > -1e-9 ? Math.Max(0, d) : d, Math.Max(0, n), sign * h, frame ? Math.Max(0, n) : 0));
         }
 
         if (FrameGammaZ() is { } governing)

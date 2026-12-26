@@ -1041,9 +1041,10 @@ public static class BracingTemplates
             return null;
         }
 
-        // shortcut: f_ck fixo em 25 MPa porque a genérica não guarda o concreto; ler do bloco de concreto quando houver.
-        var fck = ops.OfType<ConcreteBlockOperation>().FirstOrDefault()?.Fck ?? 25e3;
-        return (column, s, new TubeBaseLayout(plate.Height, plate.Width, plate.Thickness, anchors.Layout.Diameter, anchors.Layout.EdgeDistance, weld.Weld.Leg, fck));
+        // Sem bloco de concreto: f_ck de 25 MPa e A_2 = A_1. Com bloco: f_ck e A_2 dele (NBR 8800 6.6.5).
+        var block = ops.OfType<ConcreteBlockOperation>().FirstOrDefault();
+        var a2 = block is null ? 0 : TubeBaseLayout.HomotheticArea(plate.Height, plate.Width, block.A, block.B);
+        return (column, s, new TubeBaseLayout(plate.Height, plate.Width, plate.Thickness, anchors.Layout.Diameter, anchors.Layout.EdgeDistance, weld.Weld.Leg, block?.Fck ?? 25e3, a2));
     }
 
     /// <summary>

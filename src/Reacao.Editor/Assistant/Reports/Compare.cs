@@ -14,8 +14,8 @@ public static partial class AssistantReports
     /// </summary>
     public static (ResultSet After, List<StateComparison> States) Compare(ModelDocument before, ModelDocument after)
     {
-        var now = AnalysisRunner.Run(before, version: 0);
-        var then = AnalysisRunner.Run(after, version: 0);
+        var now = AnalysisRunner.Run(before, version: 0, Cancel.Value);
+        var then = AnalysisRunner.Run(after, version: 0, Cancel.Value);
         var nowScene = SceneModel.Build(before);
         var thenScene = SceneModel.Build(after);
         var current = now.States.ToDictionary(StateName, s => Peaks(s, now, nowScene));

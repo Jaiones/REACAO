@@ -71,12 +71,15 @@ public sealed record SteelCriterionOp(IReadOnlyList<int> Barras, double? Flambag
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
         var designs = Designs(d);
+        // L_b ou comprimento de flambagem acima de 2 vezes a barra mais longa (o balanço usa 2L) é quase sempre cm.
+        var longest = Barras.Where(d.Members.ContainsKey).Select(id => d.Members[id]).Select(m => Math.Sqrt(Math.Pow(m.End.X - m.Start.X, 2) + Math.Pow(m.End.Y - m.Start.Y, 2) + Math.Pow(m.End.Z - m.Start.Z, 2))).DefaultIfEmpty(0).Max();
+        string Long(double v) => longest > 0 && v > 2 * longest + 1e-9 ? $" (mais de 2 vezes a barra de {F(Math.Round(longest, 3))} m: confira se não veio em cm)" : "";
         var parts = new List<string>();
-        if (FlambagemY is { } ly) parts.Add($"flambagem em y {F(ly)} m");
+        if (FlambagemY is { } ly) parts.Add($"flambagem em y {F(ly)} m{Long(ly)}");
         if (Ky is { } ky) parts.Add($"K em y {F(ky)}");
-        if (FlambagemZ is { } lz) parts.Add($"flambagem em z {F(lz)} m");
+        if (FlambagemZ is { } lz) parts.Add($"flambagem em z {F(lz)} m{Long(lz)}");
         if (Kz is { } kz) parts.Add($"K em z {F(kz)}");
-        if (Lb is { } lb) parts.Add($"L_b {F(lb)} m");
+        if (Lb is { } lb) parts.Add($"L_b {F(lb)} m{Long(lb)}");
         if (Travamentos is { Count: > 0 } t) parts.Add($"travamentos em {string.Join("; ", t.Select(F))} m");
         if (Flecha is { } f) parts.Add($"flecha L/{F(f)}");
         if (PreTensionado is { } pt) parts.Add(pt ? "pré-tensionado (sem limite de esbeltez)" : "sem pré-tensão");

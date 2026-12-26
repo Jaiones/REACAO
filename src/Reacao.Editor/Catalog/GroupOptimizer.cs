@@ -72,7 +72,8 @@ public static class GroupOptimizer
         .GroupBy(x => (Role: x.m.Design?.Role ?? MemberRole.Generic, x.Family!.Value.Current.Family, x.Family.Value.Axis,
             // Sem tipo, cada seção atual é um grupo: pilar e viga do mesmo W não viram um perfil só.
             Section: (x.m.Design?.Role ?? MemberRole.Generic) == MemberRole.Generic ? x.m.Section.Name : null, x.m.Section.Profile?.Arrangement,
-            Rolled: x.m.RollAngle != 0, Criterion: x.m.Criterion?.Name))
+            // Girado = deitado (longarina, pilarete); a terça inclinada pela água não conta.
+            Rolled: Math.Abs(Math.Sin(x.m.RollAngle)) > 0.5, Criterion: x.m.Criterion?.Name))
         .Select(g => new OptimizeGroup((g.Key.Section ?? $"{g.Key.Role} · {g.Key.Family}") + (g.Key.Rolled ? " · girado" : "")
             + (g.Key.Criterion is { } c ? $" · {c}" : ""), g.Select(x => x.m.Id).ToList()))
         .ToList();
