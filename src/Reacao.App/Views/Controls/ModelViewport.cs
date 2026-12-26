@@ -808,6 +808,9 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         if (f.Panels.Count == 0)
             return;
         var color = _vm!.Display.ActiveCaseColor is { } argb ? Color.FromUInt32(argb) : Res("R.Load", Colors.OrangeRed);
+        // Com as cores do aproveitamento, o pano laranja se confundia com "atende com pendência": fica cinza (percurso de novato, 26/12).
+        if (_vm.Display.MemberColorOverride is not null)
+            color = Color.FromArgb(150, 140, 140, 140);
         var pen = new Pen(new SolidColorBrush(color), 1.2) { DashStyle = DashStyle.Dash };
         var fill = new SolidColorBrush(Color.FromArgb(28, color.R, color.G, color.B));
         var sel = Res("R.Selection", Colors.DodgerBlue);

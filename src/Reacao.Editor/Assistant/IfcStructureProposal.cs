@@ -42,6 +42,12 @@ public static class IfcStructureProposal
     /// <summary>Fração da rigidez elástica à torção das vigas de concreto propostas (NBR 6118:2023, 14.6.7.2).</summary>
     public const double CompatibilityTorsion = 0.15;
 
+    /// <summary>
+    /// Esbeltez máxima do pilar pré-dimensionado (λ = 3,46·ℓ/b): 60 deixa o pilar de pórtico, que recebe momento das vigas,
+    /// longe da faixa em que a 2ª ordem manda (com 90, os pilares de 4,57 m da Clínica reprovavam à flexo-compressão).
+    /// </summary>
+    public const double MaxColumnSlenderness = 60;
+
     /// <summary>Nome de quem propõe, no registro da sessão.</summary>
     public const string Client = "planta IFC";
 
@@ -270,9 +276,12 @@ public static class IfcStructureProposal
             : directions.Count == 3 || (directions.Count == 2 && Math.Abs(Math.Abs(directions[0] - directions[1]) - Math.PI) < 0.1) ? ColumnPosition.Edge
             : ColumnPosition.Corner;
         var above = layout.Columns.Count(o => o != c && Math.Abs(o.X - c.X) < Near && Math.Abs(o.Y - c.Y) < Near && o.Bottom >= c.Top - Near);
-        // esbeltez: λ = 3,46·ℓ/b até 90 (limite do pilar-padrão com curvatura aproximada), com ℓ a altura do lance
-        var slender = Math.Ceiling(3.46 * (c.Top - c.Bottom) / 90 / 0.05 - 1e-9) * 0.05;
-        var (w, h) = PreDesign.Column(area, above, fck, position, width: slender > 0.19 ? slender : null);
+        // esbeltez: λ = 3,46·ℓ/b até MaxColumnSlenderness, com ℓ a altura do lance
+        var slender = Math.Ceiling(3.46 * (c.Top - c.Bottom) / MaxColumnSlenderness / 0.05 - 1e-9) * 0.05;
+        // a esbeltez só manda quando a seção pela carga sai mais fina que ela (senão a seção alongava à toa)
+        var (w, h) = PreDesign.Column(area, above, fck, position);
+        if (Math.Min(w, h) < slender - 1e-9)
+            (w, h) = PreDesign.Column(area, above, fck, position, width: slender);
         return Ret(w, h);
     }
 

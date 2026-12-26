@@ -77,7 +77,22 @@ public sealed partial class ProfileCatalog
     /// </summary>
     public static string Key(string? designation)
     {
-        var s = (designation ?? "").ToUpperInvariant();
+        // Guardada: as verificações procuram o perfil da barra a cada combinação, em todos os catálogos, e refazer a chave
+        // chegou a tomar metade do tempo de gerar as ligações do prédio de aço.
+        designation ??= "";
+        if (Keys.TryGetValue(designation, out var known))
+            return known;
+        if (Keys.Count > MaxKeys) // nomes sorteados (seção de concreto pelas cotas) não crescem sem fim
+            Keys.Clear();
+        return Keys[designation] = MakeKey(designation);
+    }
+
+    private const int MaxKeys = 20_000;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Keys = new(StringComparer.Ordinal);
+
+    private static string MakeKey(string designation)
+    {
+        var s = designation.ToUpperInvariant();
         s = s.Replace("(H)", "").Replace("*", "").Replace("Ø", "").Replace("×", "X").Replace("\"", "").Replace("”", "");
         s = NumberPattern().Replace(s, m =>
             double.Parse(m.Value.Replace(',', '.'), CultureInfo.InvariantCulture).ToString("0.####", CultureInfo.InvariantCulture));

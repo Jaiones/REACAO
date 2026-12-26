@@ -72,8 +72,26 @@ public sealed partial class MemberChecksViewModel : Document
     [ObservableProperty]
     private string _pendencies = "";
 
+    private IReadOnlyCollection<MemberCheckResult>? _lastResults;
+    private object? _coverageKey;
+
+    /// <summary>
+    /// Fundações e ligações gravadas depois da verificação não mudam os esforços, mas mudam a linha "N apoio(s) sem
+    /// fundação gravada": refaz só as pendências com o modelo atual quando <paramref name="key"/> (as listas de fundações e
+    /// ligações do documento) muda. Antes a linha ficava velha depois de gerar as sapatas (percurso de novato, 26/12).
+    /// </summary>
+    public void RefreshCoverage(ResultSet set, object key, Func<StructuralModel> model)
+    {
+        if (_lastResults is not { } results || !ReferenceEquals(Set, set) || Equals(key, _coverageKey))
+            return;
+        _coverageKey = key;
+        _model = model();
+        FillPendencies(results, set);
+    }
+
     private void FillPendencies(IReadOnlyCollection<MemberCheckResult> results, ResultSet set)
     {
+        _lastResults = results;
         var lines = new List<string>();
         if (results.Count(r => r.Status == CheckStatus.NotChecked) is > 0 and var n)
             lines.Add(_l.Format("pend.notChecked", n));
@@ -189,6 +207,7 @@ public sealed partial class MemberChecksViewModel : Document
             return;
         var model = document;
         _model = model;
+        (_lastResults, _coverageKey) = (null, null);
         IsBusy = true;
         Message = _l["checks.running"];
         try
@@ -237,7 +256,7 @@ public sealed partial class MemberChecksViewModel : Document
             var results = await Work.RunAsync(_l["progress.stage.members"], (progress, token) =>
             {
                 var done = 0;
-                return Reacao.Editor.Reports.ProjectMemorial.CheckInChunks(designer, model, forces, ids,
+                return Reacao.Editor.Reports.ProjectMemorial.CheckWithProgress(designer, model, forces, ids,
                     n => progress.Report(new AnalysisProgress(done += n, ids.Count, "")), token);
             });
             if (run != _run)
