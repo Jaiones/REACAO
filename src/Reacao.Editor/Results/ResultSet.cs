@@ -279,7 +279,7 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(PanelsOffPlane(model)).Concat(PlateOverlap.Check(model)).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(StaleWind(model)).Concat(PanelsOffPlane(model)).Concat(PlateOverlap.Check(model)).ToList();
     }
 
     /// <summary>
@@ -316,6 +316,41 @@ public static class AnalysisRunner
         var loaded = cases.SelectMany(c => c.PanelLoads).Where(l => l.Value != 0).Select(l => l.Panel).ToHashSet();
         var chosen = model.Wind?.Panels?.ToHashSet();
         return model.LoadPanels.Where(p => chosen?.Contains(p.Id) != false && !loaded.Contains(p.Id)).Select(p => p.Id).ToList();
+    }
+
+    /// <summary>
+    /// Nomes dos casos de vento gerados que não batem com o que o gerador dá hoje, pela geometria, pelos dados do vento ou
+    /// por correção do próprio gerador depois que o vento foi gerado (arquivo antigo). Se a quantidade de casos mudou ou o
+    /// gerador recusa o modelo, todos. Vazio sem dados de vento ou sem casos gerados.
+    /// </summary>
+    public static IReadOnlyList<string> StaleWindCases(StructuralModel model)
+    {
+        var stored = model.LoadCases.Where(c => c.WindOrigin is not null).ToList();
+        if (model.Wind is null || stored.Count == 0)
+            return [];
+        IReadOnlyList<LoadCase> generated;
+        try
+        {
+            generated = Reacao.Codes.Wind.WindCaseGenerator.Generate(model).Cases.Select(c => c.Case).ToList();
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return [.. stored.Select(c => c.Name)];
+        }
+
+        if (generated.Count != stored.Count)
+            return [.. stored.Select(c => c.Name)];
+        static string Text(LoadCase c) => string.Join(";", c.PanelLoads
+            .OrderBy(l => l.Panel).ThenBy(l => l.Direction).Select(l => $"{l.Panel}:{l.Direction}:{Math.Round(l.Value, 3)}"));
+        return [.. stored.Where(s => generated.FirstOrDefault(g => g.WindOrigin == s.WindOrigin) is not { } g || Text(s) != Text(g)).Select(s => s.Name)];
+    }
+
+    // Vento velho no resultado e no memorial: sem isto, o aviso só aparecia ao abrir o arquivo e no "O que falta".
+    private static IEnumerable<ResultMessage> StaleWind(StructuralModel model)
+    {
+        var stale = StaleWindCases(model);
+        return stale.Count == 0 ? [] : [new ResultMessage(MessageSeverity.Warning, "VENTO_DESATUALIZADO",
+            $"Vento desatualizado: os casos {string.Join(", ", stale.Take(6))}{(stale.Count > 6 ? "…" : "")} diferem do que o gerador dá hoje (geometria ou dados do vento mudados, ou cálculo do gerador corrigido depois que o vento foi gerado). Gere o vento de novo em Cargas > Vento antes de confiar nos resultados.", [])];
     }
 
     /// <summary>
@@ -382,7 +417,7 @@ public static class AnalysisRunner
             return (null, [new ResultMessage(MessageSeverity.Error, "DOCUMENTO", e.Message, [])], false);
         }
 
-        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(PanelsOffPlane(model)).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(StaleWind(model)).Concat(PanelsOffPlane(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)

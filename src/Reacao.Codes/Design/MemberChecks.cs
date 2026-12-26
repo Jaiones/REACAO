@@ -87,6 +87,9 @@ public interface IDesignForces
     /// </summary>
     double DeflectionSpanFactor(int memberId) => 1;
 
+    /// <summary>A flecha de <see cref="DeflectionLocal"/> num caso de carga; nula quando a fonte não tem os casos.</summary>
+    (double Z, double Y)? CaseDeflectionLocal(int memberId, string loadCase) => null;
+
     /// <summary>Deslocamento do nó (m, eixos globais) na combinação; nulo quando a fonte não tem deslocamentos.</summary>
     (double X, double Y, double Z)? NodeDisplacement(int nodeId, string combination) => null;
 

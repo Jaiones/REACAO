@@ -70,6 +70,13 @@ public sealed class DeckSlabChecksTests
         Assert.Equal(6 * expected, built.PlateRibs[1].Sum(M), 0.02 * 6 * expected);
         Assert.True(M(result.MemberId) >= expected);
 
+        // Flecha da faixa de dentro só com a variável Q: 5·q·b·L⁴/(384·E·I), com I = InertiaPerMeter·b (Martha, cap. 3);
+        // a faixa que governa vem com a verificação de L/350 (NBR 8800:2024, N.3.2.2).
+        var delta = Math.Abs(forces.CaseDeflectionLocal(inner, "Q")!.Value.Z);
+        Assert.Equal(5 * Q * L * L * L * L / (384 * E * 1.1e-4), delta, 0.05 * delta);
+        var deflection = result.Checks.Single(c => c.Id == "nbr8800.lajemista.flecha");
+        Assert.Equal(Math.Abs(forces.CaseDeflectionLocal(result.MemberId, "Q")!.Value.Z) / (L / 350), deflection.Utilization, 9);
+
         // No memorial, a laje mista entra no quadro com a trilha.
         var doc = Reacao.Editor.Reports.ProjectMemorial.Build(model, set, Reacao.Codes.Memorial.ApostilaLevel.Technical);
         var element = Assert.Single(doc.Elements, e => e.Group == Reacao.Editor.Reports.ProjectMemorial.DeckGroup);

@@ -77,7 +77,7 @@ public sealed class LongSessionTests
                 {
                     Pump(window, vm.RunAnalysisAsync());
                     // Edição sorteada deixa muita peça solta: desfaz até a estrutura voltar a calcular.
-                    for (var back = 0; back < 40 && !(vm.HasResults && vm.LastResults.Version == history.Version) && history.Undo(); back++)
+                    for (var back = 0; back < 40 && !Calculated(vm) && history.Undo(); back++)
                         Pump(window, vm.RunAnalysisAsync());
                     SameAsFresh(vm, last, ref compared);
                     Watch(vm, seen);
@@ -287,6 +287,10 @@ public sealed class LongSessionTests
             vm.Dock.CloseDockable(pane);
     }
 
+    // Fora do teste pelo mesmo motivo: em Debug o método segura até o fim cada cálculo que leu.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool Calculated(MainWindowViewModel vm) => vm.HasResults && vm.LastResults.Version == vm.Session.History.Version;
+
     private static string Json(MainWindowViewModel vm) => ModelFile.ToJson(vm.Session.BuildModel());
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -307,7 +311,7 @@ public sealed class LongSessionTests
         GC.WaitForPendingFinalizers();
         GC.Collect();
         return [.. seen.Select((w, i) => (w.Target, i)).Where(x => x.Target is not null && x.Target != (object)vm.Session.Document && x.Target != (object)vm.LastResults)
-            .Select(x => $"{x.Target!.GetType().Name} {x.i} de {seen.Count}")];
+            .Select(x => $"{x.Target!.GetType().Name} (o {x.i + 1}º dos {seen.Count} vistos)")];
     }
 
     private static void Pump(MainWindow window, Task task)

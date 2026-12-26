@@ -16,7 +16,7 @@ namespace Reacao.Solver;
 /// </summary>
 public static class LinearStaticAnalysis
 {
-    private const int DofPerNode = 6;
+    internal const int DofPerNode = 6;
     private static readonly string[] DofNames = { "Ux", "Uy", "Uz", "Rx", "Ry", "Rz" };
 
     /// <summary>Pivô abaixo desta fração da diagonal (dez algarismos perdidos dos ~16 do double) gera o aviso MAL_CONDICIONADO.</summary>

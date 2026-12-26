@@ -1,5 +1,6 @@
 using Reacao.Catalogs.Slabs;
 using Reacao.Codes.Design;
+using Reacao.Codes.Trail;
 using Reacao.Core.Model;
 
 namespace Reacao.Codes.Nbr;
@@ -31,7 +32,9 @@ public static class Nbr8800CompositeSlabStrip
     /// <param name="span">Vão da faixa, L_F (m).</param>
     /// <param name="forces">Esforços da análise.</param>
     /// <param name="catalog">Catálogo de lajes; nulo = o embutido.</param>
-    public static MemberCheckResult Check(int memberId, SlabSystem system, DeckSlabData data, double span, IDesignForces forces, SlabCatalog? catalog = null)
+    /// <param name="variableCases">Casos das ações variáveis, para a flecha de N.3.2.2; nulo = flecha não verificada.</param>
+    public static MemberCheckResult Check(int memberId, SlabSystem system, DeckSlabData data, double span, IDesignForces forces, SlabCatalog? catalog = null,
+        IReadOnlyList<string>? variableCases = null)
     {
         ArgumentNullException.ThrowIfNull(system);
         ArgumentNullException.ThrowIfNull(data);
@@ -67,6 +70,7 @@ public static class Nbr8800CompositeSlabStrip
             notes.Add(new(CriteriaIssueKind.Note, "SEM_MK", "Sem m e k do fabricante: o cisalhamento longitudinal não foi verificado.", Nbr8800.Ref("N.3.1.2")));
 
         var checks = new Dictionary<string, MemberCheck>();
+        var hogging = (Value: 0.0, Combination: "");
         void Keep(string id, string title, string item, string combination, double x, double demand, Func<double?, CompositeSlabResult> run)
         {
             var r = run(demand);
@@ -80,8 +84,14 @@ public static class Nbr8800CompositeSlabStrip
             var stations = forces.Stations(memberId, c.Name);
             if (stations.Count == 0)
                 continue;
-            // Faixa biapoiada: momento positivo e cortante pelo valor absoluto, por metro de largura.
-            var m = stations.MaxBy(s => Math.Abs(s.My))!;
+            // Momento positivo traciona a face de baixo (M_y > 0, docs/convencoes.md). Com os dois sinais, a faixa é contínua:
+            // o positivo vai ao Anexo N e o negativo fica para a armadura sobre o apoio. Com um sinal só, biapoiada, pelo valor
+            // absoluto (cortante também), por metro de largura.
+            var peak = stations.Max(s => Math.Abs(s.My));
+            var both = stations.Max(s => s.My) > 0.01 * peak && stations.Min(s => s.My) < -0.01 * peak;
+            var m = both ? stations.MaxBy(s => s.My)! : stations.MaxBy(s => Math.Abs(s.My))!;
+            if (both && -stations.Min(s => s.My) / width > hogging.Value)
+                hogging = (-stations.Min(s => s.My) / width, c.Name);
             var v = stations.MaxBy(s => Math.Abs(s.Vz))!;
             Keep("nbr8800.lajemista.momento", "Laje mista: momento positivo", "N.3.1.1.2", c.Name, m.X, Math.Abs(m.My) / width,
                 d => Nbr8800CompositeSlab.PositiveMoment(section, slab, data.Fy, d));
@@ -97,10 +107,49 @@ public static class Nbr8800CompositeSlabStrip
         if (checks.Count == 0)
             notes.Add(new(CriteriaIssueKind.Error, "SEM_ESFORCOS", "Não há esforços de combinação última para a faixa."));
         else
-            notes.Add(new(CriteriaIssueKind.Note, PendingChecks.CompositeSlabOmissions,
-                "Ainda não verificados: momento negativo e armadura sobre apoios internos (N.3.1.1.3), punção e cortante sob carga "
-                + "concentrada (N.3.1.4), fissuração do concreto sobre os apoios (N.3.2.1) e flecha da laje mista na fase final.",
-                Nbr8800.Ref("N.3")));
+        {
+            if (hogging.Value > 0)
+                notes.Add(new(CriteriaIssueKind.Note, PendingChecks.CompositeSlabHogging,
+                    $"Laje contínua: momento negativo de {hogging.Value:0.##} kN·m/m sobre o apoio (combinação {hogging.Combination}). A armadura negativa "
+                    + "e a fissuração do concreto nessa região (pela ABNT NBR 6118) não são verificadas.", Nbr8800.Ref("N.3.2.1.1")));
+            else
+                notes.Add(new(CriteriaIssueKind.Note, "LAJE_MISTA_RETRACAO",
+                    $"Laje biapoiada: armadura de retração e temperatura de no mínimo 0,1 % do concreto sobre a chapa, A_s ≥ {system.Topping.Value * 1000:0} mm²/m, "
+                    + "o mais perto possível da face de cima e com o cobrimento mínimo. O programa não detalha essa armadura.", Nbr8800.Ref("N.3.2.1.2")));
+            notes.Add(new(CriteriaIssueKind.Note, "LAJE_MISTA_PUNCAO",
+                "Punção: só existe sob carga concentrada sobre a laje. O modelo carrega a laje por área; uma carga concentrada posta por outro meio "
+                + "(num nó da malha, por exemplo) não tem a punção verificada.", Nbr8800.Ref("N.3.1.4")));
+        }
+
+        // Flecha das ações variáveis (N.3.2.2): soma das flechas dos casos variáveis, em módulo (a favor da segurança).
+        if (variableCases is { Count: > 0 } && span > 0)
+        {
+            var each = variableCases.Select(c => forces.CaseDeflectionLocal(memberId, c)?.Z).ToList();
+            if (each.Any(d => d is null))
+                notes.Add(new(CriteriaIssueKind.Note, "LAJE_MISTA_FLECHA", "A fonte dos resultados não tem as flechas dos casos: a flecha das ações variáveis não foi verificada.", Nbr8800.Ref("N.3.2.2")));
+            else
+            {
+                var delta = each.Sum(d => Math.Abs(d!.Value));
+                var limit = span / 350;
+                var u = delta / limit;
+                checks["nbr8800.lajemista.flecha"] = new MemberCheck("nbr8800.lajemista.flecha", "Laje mista: flecha das ações variáveis", Nbr8800.Ref("N.3.2.2"),
+                    string.Join(" + ", variableCases), span / 2, u, new CalcStep
+                    {
+                        Id = "nbr8800.lajemista.flecha",
+                        Title = "Flecha das ações variáveis",
+                        Formula = "δ_q ≤ δ_lim, δ_lim = L_F/350",
+                        Symbols =
+                        [
+                            new("δ_q", delta, "m", "soma das flechas dos casos variáveis, em módulo"),
+                            new("L_F", span, "m", "vão da laje na direção das nervuras"),
+                            new("δ_lim", limit, "m", "flecha limite"),
+                        ],
+                        Value = delta,
+                        Norm = Nbr8800.Ref("N.3.2.2"),
+                        Verdict = new TrailVerdict(u <= 1 + 1e-12, u),
+                    });
+            }
+        }
         return new MemberCheckResult(memberId, SteelDesignCode.Nbr8800, checks.Values.ToList(), notes);
     }
 }

@@ -53,6 +53,16 @@ public static class ConnectionInterference
         foreach (var f in faces)
         {
             var touching = bodies.Where(b => f.Any(b.Points.Contains)).ToList();
+            if (touching.Count == 1)
+            {
+                // O caso comum: cresce no lugar. Copiar os pontos a cada face era quadrático nas barras de muitas faces.
+                touching[0].Points.UnionWith(f);
+                touching[0].Faces.Add(f);
+                bodies.Remove(touching[0]);
+                bodies.Add(touching[0]);
+                continue;
+            }
+
             var body = (Points: new HashSet<Vector3>(f), Faces: new List<Vector3[]> { f });
             foreach (var b in touching)
             {

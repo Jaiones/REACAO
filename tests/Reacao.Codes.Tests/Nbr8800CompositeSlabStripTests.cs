@@ -17,6 +17,11 @@ public class Nbr8800CompositeSlabStripTests
         public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true), new("ELS", false)];
 
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => combination == "ELU" ? stations : [];
+
+        public Dictionary<string, double> CaseDeflections { get; } = [];
+
+        public (double Z, double Y)? CaseDeflectionLocal(int memberId, string loadCase) =>
+            CaseDeflections.TryGetValue(loadCase, out var d) ? (d, 0) : null;
     }
 
     private static readonly SlabSystem Deck = new(SlabType.SteelDeck) { Product = "MF-50", Topping = 0.10, Composite = true, StripWidth = 0.40 };
@@ -41,8 +46,10 @@ public class Nbr8800CompositeSlabStripTests
         Assert.Contains(r.Checks, c => c.Id == "nbr8800.lajemista.cortante");
         Assert.Equal(CheckStatus.Ok, r.Status);
         Assert.Equal("ELU", moment.Combination);
-        // O que o Anexo N pede e a faixa não verifica fica como pendência, não some.
-        Assert.Contains(r.Pending(), n => n.Id == PendingChecks.CompositeSlabOmissions);
+        // Biapoiada: sem pendência; a armadura de retração (0,1 % de 100 mm × 1000 mm = 100 mm²/m) e a punção ficam como nota.
+        Assert.Empty(r.Pending());
+        Assert.Contains("A_s ≥ 100 mm²/m", r.Notes.Single(n => n.Id == "LAJE_MISTA_RETRACAO").Message, StringComparison.Ordinal);
+        Assert.Contains(r.Notes, n => n.Id == "LAJE_MISTA_PUNCAO");
     }
 
     [Fact]
@@ -57,5 +64,32 @@ public class Nbr8800CompositeSlabStripTests
         Assert.Equal(CheckStatus.NotChecked, lost.Status);
         var unknown = Nbr8800CompositeSlabStrip.Check(7, Deck with { Product = "XYZ" }, new DeckSlabData(0.80, 25e3, 280e3), 3.0, Strip);
         Assert.Contains(unknown.Notes, n => n.Id == "CHAPA_FORA_DO_CATALOGO");
+    }
+
+    [Fact]
+    public void Flecha_das_variaveis_contra_L_350_e_laje_continua_fica_pendente()
+    {
+        // N.3.2.2: δ_q = 4 + 2 mm (dois casos variáveis, em módulo) contra 3000/350 = 8,571 mm.
+        var strip = new Forces(Strip.Stations(7, "ELU").ToArray());
+        strip.CaseDeflections["Q1"] = -0.004;
+        strip.CaseDeflections["Q2"] = 0.002;
+        var data = new DeckSlabData(0.80, 25e3, 280e3);
+        var r = Nbr8800CompositeSlabStrip.Check(7, Deck, data, 3.0, strip, variableCases: ["Q1", "Q2"]);
+        Assert.Equal(0.006 / (3.0 / 350), r.Checks.Single(c => c.Id == "nbr8800.lajemista.flecha").Utilization, 9);
+        // Caso sem flecha na fonte: nota, não conta.
+        var blind = Nbr8800CompositeSlabStrip.Check(7, Deck, data, 3.0, strip, variableCases: ["Q1", "Q3"]);
+        Assert.DoesNotContain(blind.Checks, c => c.Id == "nbr8800.lajemista.flecha");
+        Assert.Contains(blind.Notes, n => n.Id == "LAJE_MISTA_FLECHA");
+
+        // Faixa contínua (momento dos dois sinais): o positivo vai ao Anexo N e o negativo, −4 kN·m em 0,40 m = 10 kN·m/m,
+        // vira pendência da armadura negativa.
+        var continuous = new Forces(new SectionForces(0, 0, 0, 6, 0, -4, 0), new SectionForces(1.5, 0, 0, 0, 0, 3, 0), new SectionForces(3, 0, 0, -6, 0, 0, 0));
+        var c = Nbr8800CompositeSlabStrip.Check(7, Deck, data, 3.0, continuous);
+        var deck = (SteelDeck)SlabCatalog.Embedded.Find("MF-50")!;
+        var section = DeckSection.FromCatalog(deck, 0.80);
+        var slab = new CompositeSlab(0.10, 25e3, 0, section.Height);
+        Assert.Equal(7.5 / Nbr8800CompositeSlab.PositiveMoment(section, slab, 280e3).Resistance, c.Checks.Single(x => x.Id == "nbr8800.lajemista.momento").Utilization, 9);
+        Assert.Contains("10 kN·m/m", Assert.Single(c.Pending(), n => n.Id == PendingChecks.CompositeSlabHogging).Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(c.Notes, n => n.Id == "LAJE_MISTA_RETRACAO");
     }
 }
