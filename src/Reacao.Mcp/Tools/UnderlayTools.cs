@@ -51,7 +51,9 @@ public sealed class UnderlayTools
 
     [McpServerTool(Name = "reacao_propor_estrutura_ifc", Destructive = false, Idempotent = false)]
     [Description("Propõe pilares, vigas, lajes e o apoio na base pela planta do IFC de arquitetura importado como máscara, como o botão Propor estrutura da tela: " +
-        "pilares nos cantos e encontros das paredes e onde o vão passaria de 5 m, vigas pelos eixos das paredes (a de concreto com a largura da parede, de 12 cm até a da seção), lajes nos panos fechados. " +
+        "pilares nos cantos e encontros das paredes e onde o vão passaria do vão máximo (5 m), vigas pelos eixos das paredes (a de concreto com a largura da parede, de 12 cm até a da seção), lajes nos panos fechados. " +
+        "Em concreto sem seções dadas, cada peça sai pré-dimensionada pelo programa (vigas pelo vão, pilares pela área de influência e pavimentos acima, lajes pelos vãos), com a viga embutida sobre portas e janelas; em aço ou com seções dadas ficam as seções fixas. " +
+        "Cada item leva o pavimento e o tipo (pilar, viga, laje, apoio), para o usuário aprovar por pavimento e por tipo. " +
         "Os pontos saem do IFC, não do assistente. A proposta aparece na tela e o usuário aprova item por item; nada entra antes. " +
         "O material é do usuário (concreto ou aco): pergunte se ele não disse. Seções de partida: concreto Ret 20x40 e Ret 15x40 em C25, aço W 360 x 32,9 e W 360 x 44,6 em ASTM A572 Grau 50, laje maciça de 12 cm em C25; " +
         "o usuário pode dar outras, e o dimensionamento confere depois. Repasse os avisos da resposta (pilar que desce sem nada embaixo, pano que não fecha).")]
@@ -62,20 +64,28 @@ public sealed class UnderlayTools
         [Description("Pavimentos do IFC a usar (nomes como em reacao_ler_mascara); vazio = todos")] string[]? pavimentos = null,
         [Description("Seção dos pilares; vazio = a de partida")] string? secaoPilar = null,
         [Description("Seção das vigas; vazio = a de partida")] string? secaoViga = null,
-        [Description("Apoio na base dos pilares mais baixos: engaste ou rotula")] string apoio = "engaste")
+        [Description("Apoio na base dos pilares mais baixos: engaste ou rotula")] string apoio = "engaste",
+        [Description("Maior vão entre pilares sobre o mesmo eixo, em m (1 a 20; 5 se o usuário não disse)")] double vaoMaximo = 5,
+        [Description("false para não propor as lajes (só pilares e vigas)")] bool lajes = true)
     {
         var (document, _, file) = ReadTools.OpenWithFile(null);
-        var (ops, layout, choice) = IfcStructure(document, file, material, pavimentos, secaoPilar, secaoViga, apoio);
-        var r = ProposalTools.Send(new ChannelRequest("propor", server.ClientInfo?.Name ?? "assistente", justificativa, [.. ops]));
-        return new IfcStructureReply(r.Id!, r.Situacao!, layout.Columns.Count, layout.Beams.Count, layout.Slabs.Count,
-            $"pilares {choice.Column}, vigas {choice.Beam} em {choice.Material}, lajes de {choice.SlabThickness * 100:0} cm em {choice.SlabMaterial}", layout.Warnings,
-            "A proposta está pendente: o usuário aprova ou recusa cada item na tela. Consulte com reacao_situacao_proposta.");
+        var plan = IfcStructure(document, file, material, pavimentos, secaoPilar, secaoViga, apoio, vaoMaximo, lajes);
+        var r = ProposalTools.Send(new ChannelRequest("propor", server.ClientInfo?.Name ?? "assistente", justificativa, [.. plan.Ops],
+            Etiquetas: [.. plan.Items.Select(i => (IReadOnlyList<string>)[i.Storey, i.Kind])]));
+        var choice = plan.Choice;
+        return new IfcStructureReply(r.Id!, r.Situacao!, plan.Layout.Columns.Count, plan.Layout.Beams.Count, lajes ? plan.Layout.Slabs.Count : 0,
+            plan.PreSized ? $"pré-dimensionadas pelo programa em {choice.Material} (vigas pelo vão, pilares pela área de influência, lajes pelos vãos)"
+                : $"pilares {choice.Column}, vigas {choice.Beam} em {choice.Material}, lajes de {choice.SlabThickness * 100:0} cm em {choice.SlabMaterial}",
+            [.. plan.Layout.Warnings, .. plan.Sizing],
+            "A proposta está pendente: o usuário aprova ou recusa cada item na tela, por pavimento e por tipo. Consulte com reacao_situacao_proposta.");
     }
 
     /// <summary>As operações da proposta pela planta IFC do modelo, como a tela monta; recusa com o que perguntar.</summary>
-    internal static (IReadOnlyList<ProposalOperation> Ops, Reacao.Interop.Ifc.IfcStructureLayout Layout, IfcStructureChoice Choice) IfcStructure(
-        ModelDocument document, string? file, string? material, string[]? storeys, string? column, string? beam, string support)
+    internal static IfcStructurePlan IfcStructure(ModelDocument document, string? file, string? material, string[]? storeys, string? column,
+        string? beam, string support, double maxSpan = 5, bool slabs = true)
     {
+        if (!(maxSpan is >= 1 and <= 20))
+            throw new McpException($"Vão máximo {maxSpan} m: use de 1 a 20 m, como na tela.");
         var start = ProposalNames.Plain(material ?? "") switch
         {
             "concreto" or "concretoarmado" => IfcStructureChoice.Concrete,
@@ -92,11 +102,15 @@ public sealed class UnderlayTools
         if (ProposalNames.Plain(support) is not ("engaste" or "rotula"))
             throw new McpException($"Apoio \"{support}\" desconhecido: use engaste ou rotula.");
         var choice = start with { Column = string.IsNullOrWhiteSpace(column) ? start.Column : column, Beam = string.IsNullOrWhiteSpace(beam) ? start.Beam : beam };
-        var layout = Reacao.Interop.Ifc.IfcStructureLayout.Propose(plan, storeys: storeys is { Length: > 0 } ? storeys : null);
-        var ops = IfcStructureProposal.Operations(document, layout, choice, ProposalNames.Plain(support));
+        // Como a tela: concreto sem seções dadas sai pré-dimensionado, com a viga embutida sobre portas e janelas.
+        var preSize = start == IfcStructureChoice.Concrete && string.IsNullOrWhiteSpace(column) && string.IsNullOrWhiteSpace(beam);
+        var layout = Reacao.Interop.Ifc.IfcStructureLayout.Propose(plan, maxSpan: maxSpan, storeys: storeys is { Length: > 0 } ? storeys : null,
+            spanFor: preSize ? IfcStructureProposal.SpanFor : null);
+        var sizing = new List<string>();
+        var (ops, items) = IfcStructureProposal.Build(document, layout, choice, preSize, slabs, ProposalNames.Plain(support), sizing);
         if (layout.Columns.Count == 0 || ops.Count == 0)
             throw new McpException("A planta IFC não deu pilares: confira se o IFC tem paredes (IfcWall) nos pavimentos pedidos. Diga isso ao usuário.");
-        return (ops, layout, choice);
+        return new IfcStructurePlan(ops, layout, choice, items, sizing, preSize);
     }
 
     private static string Find(string path, string? projectFolder) =>
@@ -376,4 +390,8 @@ public sealed record SegmentInfo(string Camada, double X1, double Y1, double X2,
 public sealed record TextInfo(string Camada, double X, double Y, string Texto);
 
 /// <summary>Resposta de <c>reacao_propor_estrutura_ifc</c>: a proposta pendente, o que ela traz e os avisos da planta.</summary>
+/// <summary>A proposta pela planta IFC: operações, o lançamento, as seções de partida, pavimento e tipo de cada operação e os avisos do pré-dimensionamento.</summary>
+internal sealed record IfcStructurePlan(IReadOnlyList<ProposalOperation> Ops, Reacao.Interop.Ifc.IfcStructureLayout Layout, IfcStructureChoice Choice,
+    IReadOnlyList<(string Storey, string Kind)> Items, IReadOnlyList<string> Sizing, bool PreSized);
+
 public sealed record IfcStructureReply(string Id, string Situacao, int Pilares, int Vigas, int Lajes, string Secoes, IReadOnlyList<string> Avisos, string Aviso);
