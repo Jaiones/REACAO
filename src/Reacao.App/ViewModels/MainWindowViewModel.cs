@@ -110,6 +110,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Dock.Properties.Tools = Tools;
         Interaction.DynamicInput = new DynamicInputViewModel(_l, Interaction, () => (ActiveView ?? _views.FirstOrDefault())?.WorkPlane,
             (p, plane) => Tools.Point(p, plane), m => Message = m) { Units = () => Units };
+        // Duplo clique numa barra com resultado na tela abre a folha da barra.
+        Interaction.OpenMember = id =>
+        {
+            if (HasResults)
+                Track(OpenMemberSheetAsync(id));
+        };
         Dock.Properties.Execute = edit => Session.History.Execute(edit);
         Dock.Properties.ActiveCaseKey = () => ActiveCaseKey;
         Dock.Properties.OpenMemberDesign = OpenMemberDesign;

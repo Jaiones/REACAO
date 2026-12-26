@@ -30,6 +30,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
     private Point? _pressAt;
     private Point? _bandEnd;
     private KeyModifiers _pressModifiers;
+    private int _pressClicks;
 
     private enum DragMode
     {
@@ -1211,6 +1212,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             _pressAt = pos;
             _bandEnd = null;
             _pressModifiers = e.KeyModifiers;
+            _pressClicks = e.ClickCount;
             e.Pointer.Capture(this);
             e.Handled = true;
             return;
@@ -1294,7 +1296,11 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             if (_bandEnd is { } end)
                 _vm.BoxSelect(V(start), V(end), _frame, modifier);
             else
+            {
                 _vm.Click(V(e.GetPosition(this)), _frame, modifier);
+                if (_pressClicks == 2 && !_vm.Interaction.IsPointTool && _vm.Interaction.Selection.Members.Count == 1)
+                    _vm.Interaction.OpenMember?.Invoke(_vm.Interaction.Selection.Members.First());
+            }
             _pressAt = null;
             _bandEnd = null;
             e.Pointer.Capture(null);
