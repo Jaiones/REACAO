@@ -65,6 +65,14 @@ public sealed class DangerousRequestsTests
     }
 
     [Fact]
+    public void Contorno_com_numero_solto_continua_recusado()
+    {
+        // um número só vale como lista de um no campo da operação; dentro de um contorno o ponto precisa das três coordenadas
+        var e = Assert.ThrowsAny<Exception>(() => Proposal.Create(Frame.Value.Document, "teste", "pano", ProposalTools.Read("""[{"tipo":"acrescentar_pano","contorno":[0,0,0]}]""")));
+        Assert.True(e is JsonException or ProposalException, e.Message);
+    }
+
+    [Fact]
     public void Criterio_mais_rigido_nao_aparece_como_mais_brando()
     {
         var p = Proposal.Create(Frame.Value.Document, "teste", "flecha L/500", ProposalTools.Read($$"""[{"tipo":"criterio_aco","barras":[{{Beam}}],"flecha":500,"lb":2}]"""));

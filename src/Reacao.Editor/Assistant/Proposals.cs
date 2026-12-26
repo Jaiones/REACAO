@@ -156,9 +156,26 @@ public abstract record ProposalOperation
         d.SectionsInUse.FirstOrDefault(s => s.Name == name)
         ?? ProfileCatalogs.FindAll(name ?? "").FirstOrDefault()?.ToCoreSection()
         ?? ProfileOp.Section(d, name)
+        ?? (EngineerSpelling(name) is { } catalog ? ProfileCatalogs.FindAll(catalog).FirstOrDefault()?.ToCoreSection() : null)
         ?? throw new ProposalException(string.IsNullOrWhiteSpace(name)
             ? "Falta a seção: pergunte ao usuário qual perfil usar (o dimensionar_aco troca depois pelo mais leve que atende)."
             : $"Seção \"{name}\" não está no modelo nem no catálogo.{SectionGuess(name)} Um perfil fora do catálogo entra antes pela operação perfil.");
+
+    /// <summary>
+    /// Designação como o engenheiro escreve, levada à do catálogo quando só há uma leitura: "20x40" é o retângulo
+    /// "Ret 20x40" (cm) e a cantoneira de abas iguais "L 50 x 50 x 5" é a "L 50 x 5". A diferença mostra o nome do catálogo.
+    /// </summary>
+    private static string? EngineerSpelling(string? name)
+    {
+        if (name is null)
+            return null;
+        if (System.Text.RegularExpressions.Regex.Match(name, @"^\s*(\d+(?:[.,]\d+)?)\s*[xX×]\s*(\d+(?:[.,]\d+)?)\s*$") is { Success: true } r)
+            return $"Ret {r.Groups[1].Value}x{r.Groups[2].Value}";
+        if (System.Text.RegularExpressions.Regex.Match(name, @"^\s*L\s*(\d+(?:[.,]\d+)?)\s*[xX×]\s*(\d+(?:[.,]\d+)?)\s*[xX×]\s*(\d+(?:[.,]\d+)?)\s*$") is { Success: true } l
+            && l.Groups[1].Value == l.Groups[2].Value)
+            return $"L {l.Groups[1].Value} x {l.Groups[3].Value}";
+        return null;
+    }
 
     /// <summary>
     /// Perfis do catálogo da mesma família e da mesma primeira medida ("L 50 x 50 x 5": os L 50), os mais parecidos
@@ -363,7 +380,14 @@ public sealed record SetSectionOp(IReadOnlyList<int> Barras, string? Secao = nul
             if (!d.Members.ContainsKey(id))
                 throw new ProposalException($"Não existe a barra {id}.");
         var name = ResolveSection(d, Secao, Composta).Name;
-        return Barras.Distinct().Select(id => new ProposalChange($"barra {id}, seção", d.Members[id].Section.Name, name)).ToList();
+        var changes = Barras.Distinct().Select(id => new ProposalChange($"barra {id}, seção", d.Members[id].Section.Name, name)).ToList();
+        // perfil de aço do catálogo numa barra de concreto (ou o contrário): a seção entra, mas o material fica errado
+        var profile = ProfileCatalogs.FindAll(name).FirstOrDefault();
+        var concreteSection = profile is not null && ConcreteSections.IsConcrete(profile.Shape);
+        var mismatch = Barras.Distinct().Where(id => profile is not null && Reacao.Codes.Concrete.ConcreteMemberDesigner.IsConcrete(d.Members[id].Material) != concreteSection).ToList();
+        if (mismatch.Count > 0)
+            changes.Add(new("observação", "—", $"barra(s) {SteelCriterionOp.Ranges(mismatch)} de {d.Members[mismatch[0]].Material.Name} com seção {(concreteSection ? "de concreto" : "de aço")}: confira se é isso mesmo; o material muda pelo alterar_barras"));
+        return changes;
     }
 
     internal override EditCommand ToEdit(ModelDocument d) => ModelEdits.SetSection(Barras.Distinct().ToList(), ResolveSection(d, Secao, Composta));
@@ -983,7 +1007,9 @@ public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1,
         BuildingClass = string.IsNullOrWhiteSpace(Classe) ? null : Classe.Trim().ToUpperInvariant(),
         S3Group = GrupoS3,
         Cpi = Cpi is { Count: > 0 } ? Cpi : OnlySettings(d) ? [0] : [],
-        Directions = Direcoes ?? [0, 90, 180, 270],
+        Directions = Direcoes is { } dirs && dirs.FirstOrDefault(x => Math.Abs(x / 90 - Math.Round(x / 90)) > 1e-9) is var odd && dirs.Any(x => Math.Abs(x / 90 - Math.Round(x / 90)) > 1e-9)
+            ? throw new ProposalException($"Direção do vento {F(odd)}°: a NBR 6123 dá os coeficientes das edificações só a 0° e 90° (use múltiplos de 90). Diga isso ao usuário; para torre ou barras inclinadas, vento_barras aceita outros ângulos.")
+            : Direcoes ?? [0, 90, 180, 270],
         Panels = Panos is { Count: 0 } ? null : Panos,
         Friction = Atrito,
         Eccentric = Excentricidade,
