@@ -41,4 +41,16 @@ public sealed class MemorialPendingGroupsTests
         Assert.Equal(PendingReasons.Of("SEM_SERVICO").Action, pending.Rows[1][3]);
         Assert.Equal([0], pending.Pending);
     }
+
+    [Fact]
+    public void Group_with_different_texts_shows_the_common_one_as_example()
+    {
+        ApostilaElement E(int m, string text) => new($"Barra {m}", "ABNT NBR 6118", [new MemberCheck("t", "Flexão", new NormReference("ABNT NBR 6118", "2023", "17"), "ELU 1", 0, 0.5, new CalcStep { Id = "t", Title = "t" })],
+            [new CriteriaIssue(CriteriaIssueKind.Note, "ARMADURA_SUSPENSAO", text)]) { Group = ProjectMemorial.ConcreteGroup, Member = m };
+
+        var g = Assert.Single(PendingGroups.Of([E(1, "Apoio no nó 3."), E(2, "Apoio no nó 3."), E(3, "Apoio no nó 9.")]));
+
+        Assert.Equal("Por exemplo: Apoio no nó 3.", g.Message);
+        Assert.Equal(3, g.Elements.Count);
+    }
 }

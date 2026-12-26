@@ -17,10 +17,15 @@ public static class PendingGroups
         elements.Where(e => e.Pending)
             .SelectMany(e => e.Notes.Where(PendingChecks.IsPending).DistinctBy(n => n.Id).Select(n => (e, n)))
             .GroupBy(t => t.n.Id)
-            .Select(g => new Group(g.Key,
-                // a mensagem mais comum do motivo (a mesma nota pode citar a peça ou a laje)
-                g.GroupBy(t => t.n.Message).OrderByDescending(m => m.Count()).First().Key,
-                PendingReasons.Of(g.Key), g.Select(t => t.e).ToList()))
+            .Select(g => new Group(g.Key, Message(g.Select(t => t.n.Message).ToList()), PendingReasons.Of(g.Key), g.Select(t => t.e).ToList()))
             .OrderByDescending(g => g.Reason.Unsafe).ThenByDescending(g => g.Elements.Count).ThenBy(g => g.Code, StringComparer.Ordinal)
             .ToList();
+
+    // A nota costuma citar a peça e os números dela: com textos diferentes, a mais comum entra como exemplo, para o grupo
+    // não parecer falar de uma peça só.
+    private static string Message(IReadOnlyList<string> messages)
+    {
+        var common = messages.GroupBy(m => m).OrderByDescending(m => m.Count()).First().Key;
+        return messages.All(m => m == common) ? common : "Por exemplo: " + common;
+    }
 }
