@@ -519,18 +519,26 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     {
         var supported = model.Supports.Select(s => s.Node.Id).ToHashSet();
         var span = m.Length;
-        (bool Free, bool Continues) Follow(Member at, Node n)
+        // Free: ponta solta; Continues: a viga segue além do apoio; Run: o que a corrida somou além da barra; Indirect: o que
+        // somou até o primeiro nó com viga transversal (apoio indireto possível, que não encerra o vão).
+        (bool Free, bool Continues, double Run, double? Indirect) Follow(Member at, Node n)
         {
+            double run = 0;
+            double? indirect = null;
             for (var seen = new HashSet<int> { at.Id }; ;)
             {
                 var here = model.Members.Where(o => o.Id != at.Id && (o.Start.Id == n.Id || o.End.Id == n.Id)).ToList();
                 var dir = Along(at, n);
                 var next = here.FirstOrDefault(o => IsConcrete(o.Material) && Vector3.Dot(Along(o, n), dir) < -0.98);
-                if (supported.Contains(n.Id) || here.Any(o => IsRole(model, o, MemberRole.Column) || Math.Abs(Along(o, n).Z) > 0.7))
-                    return (false, next is not null);
+                // Parede de cascas embaixo do nó apoia a viga como um pilar.
+                if (supported.Contains(n.Id) || here.Any(o => IsRole(model, o, MemberRole.Column) || Math.Abs(Along(o, n).Z) > 0.7) || WallBelow(model, n))
+                    return (false, next is not null, run, indirect);
                 if (next is null || !seen.Add(next.Id))
-                    return (here.Count == 0, false);
+                    return (here.Count == 0, false, run, indirect);
+                if (indirect is null && here.Any(o => o.Id != next.Id && IsConcrete(o.Material) && Math.Abs(Vector3.Dot(Along(o, n), dir)) < 0.98))
+                    indirect = run;
                 span += next.Length;
+                run += next.Length;
                 (at, n) = (next, next.Start.Id == n.Id ? next.End : next.Start);
             }
         }
@@ -543,12 +551,41 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     $"Balanço de {span:0.##} m com altura útil de {d:0.##} m: é consolo (22.5), e a conta de viga esbelta não vale (barra não verificada). Use o cálculo de consolo do módulo Concreto."), false);
         var limit = a.Continues || b.Continues ? 3 : 2;
         if (ratio >= limit)
-            return (null, false);
+        {
+            // Medido até as vigas transversais, o vão pode cair abaixo de ℓ/h = 3: se elas apoiam esta viga, ela é viga-parede.
+            var shortSpan = m.Length + (a.Indirect ?? a.Run) + (b.Indirect ?? b.Run);
+            return (a.Indirect is not null || b.Indirect is not null) && shortSpan / h < 3
+                ? (new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_PAREDE_APOIO_INDIRETO",
+                    $"Entre as vigas transversais o trecho tem {shortSpan:0.##} m com altura de {h:0.##} m (ℓ/h = {shortSpan / h:0.##}, abaixo de 3): se elas apoiam esta viga, ela é viga-parede (22.4) e a conta de viga esbelta não vale. Confira quem apoia quem."), false)
+                : (null, false);
+        }
         // Biapoiada numa barra só (vão = comprimento): bielas e tirantes (DeepBeamChecks); contínua, ainda não.
         if (limit == 2 && Math.Abs(span - m.Length) < 1e-6)
             return (null, true);
         return (new CriteriaIssue(CriteriaIssueKind.Error, "VIGA_PAREDE",
             $"Vão de {span:0.##} m com altura de {h:0.##} m: ℓ/h = {ratio:0.##}, abaixo de {limit}, é viga-parede (22.4). A flexão e a cortante de viga esbelta dão armadura a menos, e o modelo de bielas e tirantes da contínua não foi feito (barra não verificada)."), false);
+    }
+
+    // Casca de parede (elemento com nó abaixo deste, no mesmo plano vertical) ou placa vertical cujo topo passa pelo nó.
+    private static bool WallBelow(StructuralModel model, Node n)
+    {
+        const double tol = 0.01;
+        if (model.Shells.Any(e => e.Nodes.Any(x => x.Id == n.Id) && e.Nodes.Any(x => x.Z < n.Z - tol)))
+            return true;
+        return model.Plates.Any(p => p.Outline.Max(v => v.Z) is var top && Math.Abs(top - n.Z) < tol && p.Outline.Min(v => v.Z) < top - tol
+            && p.Outline.Min(v => v.X) - tol <= n.X && n.X <= p.Outline.Max(v => v.X) + tol
+            && p.Outline.Min(v => v.Y) - tol <= n.Y && n.Y <= p.Outline.Max(v => v.Y) + tol
+            && OnPlane(p.Outline, n, tol));
+
+        static bool OnPlane(IReadOnlyList<Vector3> o, Node n, double tol)
+        {
+            var normal = Vector3.Zero;
+            for (var i = 0; i < o.Count; i++)
+                normal += Vector3.Cross(o[i], o[(i + 1) % o.Count]);
+            if (normal.Length < 1e-9)
+                return false;
+            return Math.Abs(Vector3.Dot(normal * (1 / normal.Length), new Vector3(n.X, n.Y, n.Z) - o[0])) < tol;
+        }
     }
 
     private static Vector3 Along(Member o, Node from)
@@ -914,16 +951,19 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         if (worst is null)
             return Refuse(m, "SEM_ESFORCOS", "O pilar não tem esforços nas combinações últimas.");
-        // Aproveitamento = esforço contra a resistência da seção com a As adotada (a necessária, com piso na mínima), na pior
-        // combinação; acima de 4 % de Ac fica As/As,máx (> 1). Pilar na armadura mínima sai abaixo de 1 sem ser "10 %".
-        if (worstSteel is { } adopted && adopted <= 0.04 * ac * (1 + 1e-9))
+        // Aproveitamento = esforço contra a resistência da seção com as barras que o detalhamento adota para a As necessária
+        // (com piso na mínima), na pior combinação; acima de 4 % de Ac fica As/As,máx (> 1). Com a As necessária pura o
+        // aproveitamento saía 1,00 sempre que ela passava da mínima, e o pilar parecia no limite (frente de testes, 26/12).
+        if (worstSteel is { } needed && needed <= 0.04 * ac * (1 + 1e-9))
         {
+            var adopted = Math.Min(AutoColumnBars(b, h, circle, needed, criteria)?.Area ?? needed, 0.04 * ac);
             var section = Section(b, h, edge, adopted, concrete, circle);
             var effort = demands.Select(d => (d.Combination, U: d.Moments(adopted) is { } mm ? mm.Max(c => section.Utilization(d.Nd, c.Y, c.Z)) : double.PositiveInfinity))
                 .MaxBy(x => x.U);
             worst.Trail.Value = effort.U;
             worst.Trail.Verdict = new TrailVerdict(effort.U <= 1, effort.U);
-            worst.Trail.Symbols = [.. worst.Trail.Symbols, Sym("η", effort.U, "", $"esforço sobre a resistência com As (pior combinação: {effort.Combination})")];
+            worst.Trail.Symbols = [.. worst.Trail.Symbols, Sym("η", effort.U, "", $"esforço sobre a resistência com As (pior combinação: {effort.Combination})"),
+                Sym("As,adot", adopted * 1e4, "cm²", "barras que o detalhamento adota para a As")];
             worst = worst with { Utilization = effort.U };
         }
 

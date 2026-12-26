@@ -112,7 +112,8 @@ public static partial class AssistantReports
             results.AddRange(new SteelMemberDesigner(new ConnectionNetSections(model)).Check(model, forces, steel));
         if (concrete.Count > 0)
         {
-            results.AddRange(new ConcreteMemberDesigner().Check(model, forces, concrete));
+            // Espaçamento livre (18.3.2.2) como pendência da viga, como no memorial.
+            results.AddRange(ConcreteMemberDesigner.WithSpacing(new ConcreteMemberDesigner().Check(model, forces, concrete), ConcreteMemberDesigner.SpacingIssues(model, forces)));
             concrete.ForEach(id => codes[id] = "NBR 6118");
         }
 

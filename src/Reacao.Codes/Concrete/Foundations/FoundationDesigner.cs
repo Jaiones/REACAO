@@ -98,7 +98,8 @@ public static partial class FoundationDesigner
 
     /// <summary>
     /// Pilar tracionando a fundação: equilíbrio no ELU com o peso como ação permanente favorável, γf = 0,9 (ABNT NBR
-    /// 8681:2003, 5.1.4.2): −Nd ≤ 0,9·W. Nulo quando nenhuma combinação última traciona. Sem peso conhecido, W = 0 e a
+    /// 8681:2025, 5.1.4.1, Tabelas 1 e 2 dão 1,0 para a permanente favorável; 0,9 fica a favor da segurança no equilíbrio
+    /// de corpo rígido): −Nd ≤ 0,9·W. Nulo quando nenhuma combinação última traciona. Sem peso conhecido, W = 0 e a
     /// verificação falha, para não passar em silêncio.
     /// </summary>
     internal static MemberCheck? Uplift(IReadOnlyList<FoundationLoad> loads, double weight, string what)
@@ -107,7 +108,7 @@ public static partial class FoundationDesigner
         if (worst is null)
             return null;
         var u = weight > 0 ? -worst.N / (0.9 * weight) : double.PositiveInfinity;
-        return new MemberCheck("ARRANCAMENTO", "Arrancamento", new NormReference("ABNT NBR 8681", "2003") { Item = "5.1.4.2" }, worst.Combination, 0, u,
+        return new MemberCheck("ARRANCAMENTO", "Arrancamento", new NormReference("ABNT NBR 8681", "2025") { Item = "5.1.4.1" }, worst.Combination, 0, u,
             Step("ARRANCAMENTO", $"Pilar tracionando {what}", "−Nd ≤ 0,9·W", u,
                 Sym("Nd", worst.N, "kN", "força normal de cálculo (negativa: tração)"), Sym("W", weight, "kN", "peso da sapata e do aterro"),
                 Sym("0,9·W", 0.9 * weight, "kN", "peso como ação favorável")));
@@ -129,7 +130,7 @@ public static partial class FoundationDesigner
     }
 
     /// <summary>
-    /// Tombamento da sapata isolada no ELU: a resultante de Nd com o peso favorável 0,9·W (ABNT NBR 8681:2003, 5.1.4.2)
+    /// Tombamento da sapata isolada no ELU: a resultante de Nd com o peso favorável 0,9·W (ABNT NBR 8681:2025, 5.1.4.1, com 0,9 abaixo do 1,0 das Tabelas 1 e 2, a favor da segurança)
     /// fica dentro da base, e ≤ a/2 e e ≤ b/2. Entram também as combinações que tracionam o pilar sem levantar a sapata; as que
     /// a levantam (Nd + 0,9·W ≤ 0) ficam com o arrancamento. Nulo sem momento na base.
     /// </summary>
@@ -140,7 +141,7 @@ public static partial class FoundationDesigner
             return null;
         var (ma, mb) = worst.AtBase(f.H);
         var n = worst.N + 0.9 * f.Weight;
-        return new MemberCheck("TOMBAMENTO", "Tombamento da sapata", new NormReference("ABNT NBR 8681", "2003") { Item = "5.1.4.2" }, worst.Combination, 0, u,
+        return new MemberCheck("TOMBAMENTO", "Tombamento da sapata", new NormReference("ABNT NBR 8681", "2025") { Item = "5.1.4.1" }, worst.Combination, 0, u,
             Step("TOMBAMENTO", "Resultante dentro da base", "e ≤ a/2 e e ≤ b/2", u,
                 Sym("Nd", worst.N, "kN", "força normal de cálculo (negativa: tração)"), Sym("0,9·W", 0.9 * f.Weight, "kN", "peso da sapata e do aterro como ação favorável"),
                 Sym("Ma,base", ma, "kN·m", "momento na base no plano de a"), Sym("Mb,base", mb, "kN·m", "momento na base no plano de b"),

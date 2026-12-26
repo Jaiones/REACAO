@@ -342,6 +342,21 @@ public class ConcreteMemberDesignerTests
         Assert.Contains(Check(Two(true)).Notes, n => n.Id == "VIGA_PAREDE");
         Assert.DoesNotContain(Check(Two(false)).Notes, n => n.Id == "VIGA_PAREDE");
 
+        // Parede de cascas sob o nó do meio apoia como pilar: o vão volta a 2 m (ℓ/h = 2,5 < 3) e é viga-parede.
+        var walled = Two(false);
+        var top = walled.GetNode(2);
+        var (w1, w2, w3) = (walled.AddNode(5, 2, 0, -3), walled.AddNode(6, 2, 1, -3), walled.AddNode(7, 2, 1, 0));
+        walled.AddShell(new ShellElement(1, top, w1, w2, w3, 0.20, walled.Members.First().Material));
+        Assert.Contains(Check(walled).Notes, n => n.Id == "VIGA_PAREDE");
+
+        // Viga transversal no nó do meio pode ser apoio indireto: não encerra o vão, mas o trecho de 2 m vira pendência.
+        var crossed = Two(false);
+        crossed.AddNode(4, 2, 3, 0);
+        crossed.AddMember(new Member(3, crossed.GetNode(2), crossed.GetNode(4), crossed.Members.First().Section, crossed.Members.First().Material) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var indirect = Check(crossed);
+        Assert.DoesNotContain(indirect.Notes, n => n.Id == "VIGA_PAREDE");
+        Assert.Contains(indirect.Notes, n => n.Id == "VIGA_PAREDE_APOIO_INDIRETO" && PendingChecks.IsPending(n));
+
         // Balanço mais curto que a altura útil é consolo (22.5.1.1).
         Assert.Contains(Check(Simple(0.80, 0.5, end: false)).Notes, n => n.Id == "VIGA_PAREDE" && n.Message.Contains("consolo"));
     }
@@ -395,14 +410,16 @@ public class ConcreteMemberDesignerTests
     public void ColumnAtMinimumSteelReportsTheEffortRatioAndNotAsOverAsMax()
     {
         // Pilar 30 × 30, C30, 3 m, Nd = 300 kN e My = 10 kN·m: As,mín = máx(0,15·Nd/fyd; 0,4 % Ac) = 3,6 cm² (17.3.5.3.1).
-        // O aproveitamento é o esforço sobre a resistência da seção com 3,6 cm², não 3,6/36 = 0,10.
+        // O aproveitamento é o esforço sobre a resistência da seção com as barras que o detalhamento adota para os 3,6 cm²
+        // (8 φ 10 = 6,28 cm², o menor φ ≥ 10 mm de 18.4.2.1), não 3,6/36 = 0,10 nem a seção com os 3,6 cm² justos.
         var forces = new Forces([new(0, -300, 0, 0, 0, 10, 0), new(3, -300, 0, 0, 0, 10, 0)]);
         var k = new ConcreteMemberDesigner().Check(Model(0.30, 0.30, MemberRole.Column, 3), forces).Single().Checks.Single(c => c.Id == "FLEXO_COMPRESSAO");
         double Get(string n) => k.Trail.Symbols.Single(x => x.Name == n).Value;
         Assert.Equal(3.6, Get("As"), 9);
         Assert.Equal(Get("η"), k.Utilization, 12);
         var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
-        var (x, y, a) = (0.15 - edge, 0.15 - edge, 3.6e-4 / 8);
+        Assert.Equal(8 * Math.PI * 0.010 * 0.010 / 4 * 1e4, Get("As,adot"), 9);
+        var (x, y, a) = (0.15 - edge, 0.15 - edge, Math.PI * 0.010 * 0.010 / 4);
         var section = new RectangularColumnSection(0.30, 0.30, [new(-x, -y, a), new(x, -y, a), new(x, y, a), new(-x, y, a),
             new(0, -y, a), new(0, y, a), new(-x, 0, a), new(x, 0, a)], new ConcreteDesignParameters(30));
         // λ = 34,6 ≤ λ1: sem 2ª ordem. Oblíqua com os momentos da análise (10; 0) e a envoltória mínima de 15.3.2, elipse

@@ -30,6 +30,22 @@ public sealed partial class ConcreteMemberDesigner
         return SpacingIssues(model, forces, model.Members.Where(m => IsConcrete(m.Material)).ToList(), cancellationToken);
     }
 
+    /// <summary>
+    /// Espaçamento livre abaixo de 18.3.2.2 vira pendência da própria viga (ESPACAMENTO_LIVRE), com o pior trecho: sem
+    /// isso a viga saía "atende" e o problema só aparecia num capítulo do memorial e ia para as folhas. Fica fora de
+    /// <see cref="Check"/> porque medir a folga refaz o detalhamento de cada peça (caro): quem já tem os avisos de
+    /// <see cref="SpacingIssues(StructuralModel, IDesignForces, CancellationToken)"/> junta aqui.
+    /// </summary>
+    public static IReadOnlyList<MemberCheckResult> WithSpacing(IReadOnlyList<MemberCheckResult> results, IEnumerable<SpacingIssue> issues)
+    {
+        var byMember = issues.GroupBy(i => i.Member).ToDictionary(g => g.Key, g => g.ToList());
+        return [.. results.Select(r => byMember.TryGetValue(r.MemberId, out var list)
+            ? r with { Notes = [.. r.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "ESPACAMENTO_LIVRE",
+                $"{list.Count} trecho(s) do detalhamento automático com barras a menos do espaçamento livre; o pior: {list.MinBy(i => i.Clear / i.Required)!.Message}",
+                Norm with { Item = "18.3.2.2" })] }
+            : r)];
+    }
+
     /// <summary>Os mesmos avisos só da viga <paramref name="memberId"/>, contra as peças de concreto que tocam os nós dela.</summary>
     public static IReadOnlyList<SpacingIssue> SpacingIssues(StructuralModel model, IDesignForces forces, int memberId)
     {
