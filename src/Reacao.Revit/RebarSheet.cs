@@ -21,17 +21,17 @@ internal static class RebarSheet
 
     /// <summary>Monta a peça com os vergalhões dela, em transações próprias.</summary>
     /// <param name="with">Outros elementos da montagem, como as estacas do bloco.</param>
-    internal static ElementId Assemble(Document doc, string the, Element host, int bar, List<string> warnings, IEnumerable<ElementId>? with = null)
+    internal static ElementId Assemble(Document doc, string the, IReadOnlyList<Element> pieces, int bar, List<string> warnings, IEnumerable<ElementId>? with = null)
     {
-        var rebars = RebarWriter.Existing(doc, [host.Id]);
+        var rebars = RebarWriter.Existing(doc, pieces.Select(p => p.Id).ToHashSet());
         if (rebars.Count == 0)
             throw new InvalidOperationException($"{the} {bar} não tem armadura do Reação. Receba o pacote com armadura antes.");
-        if (host.AssemblyInstanceId != ElementId.InvalidElementId)
+        if (pieces.Any(p => p.AssemblyInstanceId != ElementId.InvalidElementId))
             throw new InvalidOperationException($"{the} {bar} já está numa montagem. Desfaça a montagem antes de criar a folha.");
-        if (host is FamilyInstance { StructuralType: StructuralType.Beam })
-            Do(doc, "Junção com a laje", () => Whole(doc, host, warnings));
+        if (pieces[0] is FamilyInstance { StructuralType: StructuralType.Beam })
+            Do(doc, "Junção com a laje", () => pieces.ToList().ForEach(p => Whole(doc, p, warnings)));
         AssemblyInstance? assembly = null;
-        Do(doc, "Montagem", () => assembly = AssemblyInstance.Create(doc, [host.Id, .. rebars, .. with ?? []], host.Category.Id));
+        Do(doc, "Montagem", () => assembly = AssemblyInstance.Create(doc, [.. pieces.Select(p => p.Id), .. rebars, .. with ?? []], pieces[0].Category.Id));
         if (Equal(doc, assembly!) is not null)
         {
             // Duas montagens iguais em tudo menos na categoria do nome são tipos diferentes.
@@ -246,7 +246,8 @@ internal static class RebarSheet
     }
 
     /// <summary>Anotação nativa de várias armaduras, uma por conjunto de estribos distribuídos em <paramref name="along"/>, a <paramref name="away"/> mm da peça do lado pedido.</summary>
-    internal static void Zones(Document doc, View view, List<XYZ> corners, List<Rebar> stirrups, XYZ along, XYZ side, double away, DimensionType style, List<string> warnings, bool length = false)
+    /// <returns>Papel (mm) a mais que as etiquetas descem, em faixas curtas em que elas não cabem lado a lado.</returns>
+    internal static double Zones(Document doc, View view, List<XYZ> corners, List<Rebar> stirrups, XYZ along, XYZ side, double away, DimensionType style, List<string> warnings, bool length = false)
     {
         var name = length ? "Reação faixa cotada" : "Reação faixa";
         using var collector = new FilteredElementCollector(doc);
@@ -272,9 +273,17 @@ internal static class RebarSheet
         if (type.IsAllowedTagType(tag))
             type.TagTypeId = tag;
         var origin = InPlane(view, Middle(corners)) + side * (Extent(corners, side) / 2 + Paper(away) * view.Scale);
-        foreach (var set in stirrups)
+        // Etiqueta que não cabe ao lado da anterior desce uma linha; só na viga, que tem as faixas em fila.
+        const double Label = 30, Line = 5;
+        var ends = new List<double>();
+        foreach (var set in stirrups.OrderBy(s => Range(s, along).From))
         {
             var (from, to) = Range(set, along);
+            var (center, half) = ((from + to) / 2, Paper(Label / 2) * view.Scale);
+            var row = !length ? 0 : ends.FindIndex(e => e <= center - half) is var free and >= 0 ? free : ends.Count;
+            if (row == ends.Count)
+                ends.Add(0);
+            ends[row] = center + half;
             Try(warnings, $"Faixa de {MarkOf(set)}", () =>
             {
                 using var options = new MultiReferenceAnnotationOptions(type)
@@ -282,7 +291,7 @@ internal static class RebarSheet
                     DimensionLineDirection = along,
                     DimensionPlaneNormal = view.ViewDirection,
                     DimensionLineOrigin = origin,
-                    TagHeadPosition = origin + along * ((from + to) / 2 - origin.DotProduct(along)) + side * (Paper(8) * view.Scale),
+                    TagHeadPosition = origin + along * ((from + to) / 2 - origin.DotProduct(along)) + side * (Paper(8 + row * Line) * view.Scale),
                 };
                 options.SetElementsToDimension([set.Id]);
                 var annotation = MultiReferenceAnnotation.Create(doc, view.Id, options);
@@ -290,6 +299,8 @@ internal static class RebarSheet
                     head.TagOrientation = Math.Abs(along.Z) > 0.7 ? TagOrientation.Vertical : TagOrientation.Horizontal;
             });
         }
+
+        return Math.Max(0, ends.Count - 1) * Line;
     }
 
     /// <summary>Tipos de etiqueta da categoria no projeto, com os da família do Reação.</summary>
@@ -353,15 +364,15 @@ internal static class RebarSheet
     }
 
     /// <summary>
-    /// Cota da peça de ponta a ponta na direção, a <paramref name="away"/> mm dela no papel, do lado pedido. A laje e o pilar unidos
+    /// Cota da peça de ponta a ponta na direção, a <paramref name="away"/> mm dela no papel, do lado pedido. Com <paramref name="pieces"/>, a de todas elas juntas. A laje e o pilar unidos
     /// recortam a viga, e a face de recorte não aceita cota: aí ela se prende aos planos da família. Só fica a que dá a medida dos cantos.
     /// </summary>
     internal static void Dimension(Document doc, View view, Element host, List<XYZ> corners, List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, XYZ along, XYZ side,
-        double away, DimensionType style, string name, List<string> warnings)
+        double away, DimensionType style, string name, List<string> warnings, IReadOnlyList<Element>? pieces = null)
     {
         var (low, high) = (corners.Min(p => p.DotProduct(along)), corners.Max(p => p.DotProduct(along)));
         // A face de recorte não tem referência, mas a aresta dela com uma face da peça pode ter.
-        var edges = Edges(host);
+        var edges = pieces?.SelectMany(Edges).ToList() ?? Edges(host);
         List<Reference> At(double end) => ReferencesAt(faces, edges, along, end);
         List<Reference> Planes(params FamilyInstanceReferenceType[] types) => host is FamilyInstance f ? types.SelectMany(f.GetReferences).ToList() : [];
         IEnumerable<(Reference From, Reference To)> Pairs(List<Reference> from, List<Reference> to) => from.SelectMany(a => to.Select(b => (a, b)));

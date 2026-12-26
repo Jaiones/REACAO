@@ -72,6 +72,43 @@ public class RevitRebarsTests
         Assert.Equal((0.05, 1.0), (Math.Round(sets[0].Spacing, 9), Math.Round(sets[0].Direction.Y, 9)));
     }
 
+    [Fact]
+    public void The_whole_beam_has_one_position_per_bar()
+    {
+        // V101 de três vãos com 20 × 50 nas pontas e 25 × 50 no meio: três elementos no Revit, uma lista de posições só.
+        var model = new StructuralModel();
+        var nodes = new[] { 0.0, 4, 10, 14 }.Select((x, i) => model.AddNode(i + 1, x, 0, 3)).ToList();
+        var concrete = Concrete.FromFck(30).ToCoreMaterial();
+        var load = new LoadCase("G", includeSelfWeight: true);
+        model.AddLoadCase(load);
+        for (var i = 0; i < 3; i++)
+        {
+            var member = model.AddMember(new Member(i + 1, nodes[i], nodes[i + 1], new RectangleSection(i == 1 ? 0.25 : 0.20, 0.50).ToCoreSection(), concrete));
+            load.Add(new MemberUniformLoad(member, LoadDirection.GlobalZ, i == 1 ? -30 : -15));
+        }
+
+        nodes.ForEach(n => model.AddSupport(n.Id is 1 or 4 ? Support.Fixed(n) : Support.Pinned(n)));
+        model.AddCombination(new LoadCombination("ELU 1", [(load, 1.4)]));
+        model.SetMemberGroup(new MemberGroup("V101", [1, 2, 3]));
+        var document = ModelBridge.FromModel(model);
+        model = ModelBridge.ToModel(document);
+        var set = AnalysisRunner.Run(document, 1, TestContext.Current.CancellationToken);
+        var package = RevitRebars.AddTo(RevitExchange.Export(model).Package, model, new ResultDesignForces(set));
+
+        Assert.Equal(["V101", "V101", "V101"], package.Bars.Select(b => b.Mark));
+        Assert.Equal(3, package.Rebars.Select(r => r.Bar).Distinct().Count());
+        static double Length(RevitRebar r) => r.Points.Zip(r.Points.Skip(1), (a, b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2) + Math.Pow(a.Z - b.Z, 2))).Sum();
+        Assert.All(package.Rebars.GroupBy(r => r.Mark), g =>
+        {
+            Assert.Single(g.Select(r => (r.Diameter, r.Stirrup)).Distinct());
+            Assert.InRange(g.Max(Length) - g.Min(Length), 0, 0.04);
+        });
+        // Os vãos das pontas são iguais, espelhados: a mesma posição arma os dois.
+        Assert.Contains(package.Rebars.GroupBy(r => r.Mark), g => g.Any(r => r is { Bar: 1, Stirrup: false }) && g.Any(r => r.Bar == 3));
+        var number = package.Rebars.ToLookup(r => r.Stirrup, r => int.Parse(r.Mark[1..], System.Globalization.CultureInfo.InvariantCulture));
+        Assert.True(number[true].Min() > number[false].Max());
+    }
+
     [Theory]
     [InlineData(0.001, 2)]
     [InlineData(0.004, 4)]

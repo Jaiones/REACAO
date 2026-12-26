@@ -6,9 +6,9 @@ using static Reacao.Revit.RebarSheet;
 namespace Reacao.Revit;
 
 /// <summary>
-/// Folha de um vão de viga já armado (ADR 0180, 10.1f), pela mesma regra da do pilar e no arranjo que o João escolheu, desenhada por <see cref="PieceSheets"/>: elevação
-/// em 1:50 com as barras de cima destacadas acima dela e as de baixo, abaixo; faixas de estribo cotadas; à direita, a seção no
-/// meio do vão em 1:25 com o estribo embaixo.
+/// Folha de uma viga já armada, com todos os trechos dela (ADR 0180, 10.1f), pela mesma regra da do pilar e no arranjo que o João escolheu, desenhada por <see cref="PieceSheets"/>: elevação
+/// em 1:50 com as barras de cima destacadas acima dela e as de baixo, abaixo; faixas de estribo cotadas; à direita, em
+/// 1:25, uma seção para cada seção e bitola de estribo da viga, com o estribo embaixo.
 /// </summary>
 public static class BeamSheet
 {
@@ -28,54 +28,76 @@ public static class BeamSheet
     internal static PieceSheets.Kind Kind(Document doc) => new("V", "A viga", "da viga", "das vigas",
         (sheet, area, assembly, bar, beam, rebars, warnings) => Draw(doc, sheet, area, assembly, bar, beam, rebars, warnings));
 
+    /// <summary>
+    /// Os trechos da viga inteira, na ordem do eixo: os que têm a marca dela (V101) na mesma reta. O Revit tem um elemento por seção, e o
+    /// modelo pode dividir a viga em cada apoio. Sem marca de viga, só o próprio elemento.
+    /// </summary>
+    internal static List<FamilyInstance> Pieces(Document doc, FamilyInstance beam)
+    {
+        static string MarkOf(Element b) => b.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.AsString() ?? "";
+        var mark = MarkOf(beam);
+        if (mark.Length < 2 || mark[0] != 'V' || !char.IsAsciiDigit(mark[1]) || beam.Location is not LocationCurve { Curve: Line line } || NumberOf(beam) is null)
+            return [beam];
+        var (along, from) = (line.Direction, line.GetEndPoint(0));
+        if (along.X + along.Y < 0)
+            along = -along;
+        double At(FamilyInstance b) => (((LocationCurve)b.Location).Curve.GetEndPoint(0) + ((LocationCurve)b.Location).Curve.GetEndPoint(1)).DotProduct(along);
+        bool Aligned(Line other)
+        {
+            var away = other.GetEndPoint(0) - from;
+            return Math.Abs(other.Direction.DotProduct(along)) > 0.9999 && (away - along * away.DotProduct(along)).GetLength() < ModelReader.ToFeet(0.5);
+        }
+
+        return ModelReader.Bars(doc).Where(b => NumberOf(b) is not null && MarkOf(b) == mark && b.Location is LocationCurve { Curve: Line other } && Aligned(other)).OrderBy(At).ToList();
+    }
+
     private static void Draw(Document doc, ViewSheet sheet, RevitSheetArea area, ElementId assembly, int bar, Element beam, List<Rebar> rebars, List<string> warnings)
     {
         if (beam.Location is not LocationCurve { Curve: Line line } || Math.Abs(line.Direction.Z) > 1e-3)
             throw new InvalidOperationException($"A viga {bar} não é reta e horizontal: a folha ainda não atende esse caso.");
-        const double Left = 30, SectionMargin = 8;
-        var corners = beam is FamilyInstance whole ? WholeCorners(whole, line.Direction) : Corners(beam);
+        const double Left = 30, SectionMargin = 8, Label = 38;
+        var pieces = beam is FamilyInstance one ? Pieces(doc, one) : [];
+        var corners = pieces.SelectMany(p => WholeCorners(p, line.Direction)).ToList();
         var stirrups = rebars.Where(IsTransverse).ToList();
         var middle = Middle(corners);
-        var marks = rebars.Except(stirrups).GroupBy(MarkOf).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => g.First()).ToList();
-        var above = marks.Where(r => Height(r) > middle.Z).ToList();
-        var below = marks.Except(above).ToList();
-        var ends = marks.SelectMany(r => Axis(r)).ToList();
+        var bars = rebars.Except(stirrups).OrderBy(r => MarkOf(r).Length).ThenBy(MarkOf, StringComparer.Ordinal).ToList();
+        var above = bars.Where(r => Height(r) > middle.Z).ToList();
+        var below = bars.Except(above).ToList();
+        var ends = bars.SelectMany(r => Axis(r)).ToList();
         var name = $"Viga {bar}";
         var along = line.Direction;
-        View Facing(string title, int scale, ViewDetailLevel level, IEnumerable<XYZ> crop, double margin, Func<View, bool> fits, params AssemblyDetailViewOrientation[] options) =>
-            RebarSheet.Facing(doc, assembly, name, title, scale, level, beam, rebars, crop, margin, fits, options);
+        // Um corte por seção e bitola de estribo, no meio da faixa mais comprida; o Revit só desdobra o estribo que aparece no corte.
+        var cuts = stirrups.GroupBy(s => (doc.GetElement(s.GetHostId()).GetTypeId(), s.GetTypeId())).Select(g => (Bands: g.ToList(), Band: g.MaxBy(s => Range(s, along) is var (from, to) ? to - from : 0)!)).ToList();
+        View Facing(string title, int scale, ViewDetailLevel level, IEnumerable<XYZ> crop, double margin, Func<View, bool> fits, params AssemblyDetailViewOrientation[] options)
+        {
+            var view = RebarSheet.Facing(doc, assembly, name, title, scale, level, beam, rebars, crop, margin, fits, options);
+            pieces.ForEach(p => Paint(doc, view, p, level));
+            return view;
+        }
 
-        var scale = ScaleFor(Extent(corners, along), area.Width - Left - 125, 50, 75, 100, 125, 150);
+        var scale = ScaleFor(Extent(corners, along), area.Width - Left - 70 - 55 * cuts.Count, 50, 75, 100, 125, 150);
         var side = Facing("Elevação", scale, ViewDetailLevel.Coarse, [.. corners, .. ends], 1, v => Math.Abs(v.RightDirection.DotProduct(along)) > 0.99,
             AssemblyDetailViewOrientation.ElevationFront, AssemblyDetailViewOrientation.ElevationRight);
         side.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set($"V{bar}");
         along = side.RightDirection;
-        var section = Facing("Seção A-A", ScaleFor(Extent(corners, XYZ.BasisZ), 100, 25, 50), ViewDetailLevel.Fine, corners, SectionMargin,
-            v => Math.Abs(v.ViewDirection.DotProduct(along)) > 0.99, AssemblyDetailViewOrientation.DetailSectionA, AssemblyDetailViewOrientation.DetailSectionB);
-        var letter = CutLetter(doc, sheet);
-        section.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set($"SEÇÃO {letter}-{letter}");
-        var cut = new ElementId(BuiltInCategory.OST_Sections);
-        if (section.CanCategoryBeHidden(cut))
-            section.SetCategoryHidden(cut, true);
-        // Só o que passa no corte e o estribo seguinte; sem isso a seção mostra as barras e os ganchos até a ponta da viga.
-        section.get_Parameter(BuiltInParameter.VIEWER_BOUND_FAR_CLIPPING)?.Set(1);
-        section.get_Parameter(BuiltInParameter.VIEWER_BOUND_OFFSET_FAR)?.Set(ModelReader.ToFeet(0.20));
         // Na elevação, só o primeiro e o último estribo de cada faixa: a cota da faixa sai de um ao outro, e não de um em um.
         foreach (var set in stirrups.Where(r => r.CanApplyPresentationMode(side)))
             set.SetPresentationMode(side, RebarPresentationMode.FirstLast);
         doc.Regenerate();
 
         double PaperOf(double feet, View view) => Millimeters(feet) / view.Scale;
-        var faces = Faces(beam);
+        var faces = pieces.SelectMany(Faces).ToList();
         var style = DimensionStyle(doc, "Reação cm", 0.1);
         var details = DetailType(doc, warnings);
         var tag = TagType(doc, "viga", warnings);
         var (length, height) = (PaperOf(Extent(corners, along), side), PaperOf(Extent(corners, XYZ.BasisZ), side));
 
+        // Lugar da barra destacada na linha dela, ou o da etiqueta, se for mais comprida.
         (double From, double To) Span(Rebar rebar)
         {
             var at = Axis(rebar).Select(p => p.DotProduct(along)).ToList();
-            return (at.Min(), at.Max());
+            var (center, half) = ((at.Min() + at.Max()) / 2, Math.Max(at.Max() - at.Min(), Paper(Label) * side.Scale) / 2);
+            return (center - half, center + half);
         }
 
         // A barra mais comprida fica na linha mais longe da viga; as que não se cruzam dividem a mesma linha.
@@ -97,7 +119,10 @@ public static class BeamSheet
         var (upper, lower) = (Rows(above), Rows(below));
         // Acima do balão do corte, que passa uns 16 mm da viga.
         var over = height / 2 + 27 + Row * Math.Max(0, upper.Count - 1);
-        var (x, y) = (Left + length / 2, area.Height - 50 - over);
+        // Papel que barras e etiquetas passam da viga em cada ponta.
+        var spans = bars.ConvertAll(Span);
+        var (before, after) = spans.Count == 0 ? (0, 0) : (PaperOf(Math.Max(0, corners.Min(p => p.DotProduct(along)) - spans.Min(p => p.From)), side), PaperOf(Math.Max(0, spans.Max(p => p.To) - corners.Max(p => p.DotProduct(along))), side));
+        var (x, y) = (Left + before + length / 2, area.Height - 50 - over);
         var place = Place(doc, sheet, area, side, middle, x, y, $"V{bar}", length / 2, -(over + 12));
         void Lay(Rebar rebar, double up)
         {
@@ -108,40 +133,64 @@ public static class BeamSheet
             var axis = Axis(rebar);
             var straight = Height(rebar) - (axis.Min(p => p.Z) + axis.Max(p => p.Z)) / 2;
             var legsUp = straight < -ModelReader.ToFeet(0.02);
-            // Posição em vários conjuntos: a etiqueta diria só a quantidade do primeiro.
-            Tag(doc, side, rebar, rebars.Count(r => MarkOf(r) == MarkOf(rebar)) == 1 ? tag : TagType(doc, "chamada", warnings), at + XYZ.BasisZ * (straight + Paper(legsUp ? 3.5 : -4.5) * side.Scale), TagOrientation.Horizontal, warnings);
+            // Cada conjunto tem o desenho dele, com a quantidade dele; o total da posição está na tabela.
+            Tag(doc, side, rebar, tag, at + XYZ.BasisZ * (straight + Paper(legsUp ? 3.5 : -4.5) * side.Scale), TagOrientation.Horizontal, warnings);
         }
 
         for (var i = 0; i < upper.Count; i++)
             upper[i].ForEach(b => Lay(b, over - Row * i));
         // Abaixo da seta do corte.
-        Dimension(doc, side, beam, corners, faces, along, -XYZ.BasisZ, 21, style, "comprimento", warnings);
-        Zones(doc, side, corners, stirrups, along, -XYZ.BasisZ, 29, style, warnings, length: true);
+        Dimension(doc, side, beam, corners, faces, along, -XYZ.BasisZ, 21, style, "comprimento", warnings, pieces);
+        var labels = Zones(doc, side, corners, stirrups, along, -XYZ.BasisZ, 29, style, warnings, length: true);
         // A de baixo mais comprida fecha o desenho: as linhas descem da mais curta para ela.
         for (var i = 0; i < lower.Count; i++)
-            lower[i].ForEach(b => Lay(b, -(height / 2 + 47 + Row * (lower.Count - 1 - i))));
+            lower[i].ForEach(b => Lay(b, -(height / 2 + 47 + labels + Row * (lower.Count - 1 - i))));
         side.CropBoxActive = false;
         doc.Regenerate();
         place();
 
-        // À direita, a seção com as cotas e, embaixo dela, o estribo.
-        var (wide, high) = (PaperOf(Extent(corners, section.RightDirection), section), PaperOf(Extent(corners, XYZ.BasisZ), section));
-        var across = Left + length + 45 + wide / 2;
-        var center = y;
-        Place(doc, sheet, area, section, middle, across, center, letter, wide / 2, -(high / 2 + 12));
-        Dimension(doc, section, beam, corners, faces, section.RightDirection, -XYZ.BasisZ, 7, style, "largura", warnings);
-        Dimension(doc, section, beam, corners, faces, XYZ.BasisZ, -section.RightDirection, 7, style, "altura", warnings);
-        var next = high / 2 + 18;
-        foreach (var group in stirrups.GroupBy(MarkOf).OrderBy(g => g.Key, StringComparer.Ordinal))
+        // À direita, as seções com as cotas e, embaixo de cada uma, o estribo.
+        var across = Left + before + length + after + 45;
+        var sections = new List<(View View, XYZ At)>();
+        foreach (var (bands, band) in cuts.OrderBy(c => Range(c.Band, along).From))
         {
-            // A faixa que passa no corte: o Revit só desenha a dobra de barra visível na vista.
-            var shape = group.MinBy(s => Range(s, along) is var (from, to) && middle.DotProduct(along) is var at ? Math.Max(0, Math.Max(from - at, at - to)) : 0)!;
-            var half = PaperOf(Extent(Axis(shape), XYZ.BasisZ), section) / 2;
-            var at = InPlane(section, middle) - XYZ.BasisZ * (Paper(next + half) * section.Scale);
-            Bend(doc, section, shape, details, at, warnings);
+            var piece = pieces.Find(p => p.Id == band.GetHostId())!;
+            var (own, sides) = (WholeCorners(piece, line.Direction), Faces(piece));
+            var (from, to) = Range(band, along);
+            var station = Middle(own) + along * ((from + to) / 2 - Middle(own).DotProduct(along));
+            // O corte da montagem passa pela origem dela.
+            var origin = (AssemblyInstance)doc.GetElement(assembly);
+            using (var moved = origin.GetTransform())
+            {
+                moved.Origin = station;
+                origin.SetTransform(moved);
+            }
+
+            doc.Regenerate();
+            var letter = CutLetter(doc, sheet);
+            var section = Facing($"Seção {letter}-{letter}", ScaleFor(Extent(own, XYZ.BasisZ), 100, 25, 50), ViewDetailLevel.Fine, own, SectionMargin,
+                v => Math.Abs(v.ViewDirection.DotProduct(along)) > 0.99, AssemblyDetailViewOrientation.DetailSectionA, AssemblyDetailViewOrientation.DetailSectionB);
+            sections.Add((section, station));
+            var cut = new ElementId(BuiltInCategory.OST_Sections);
+            if (section.CanCategoryBeHidden(cut))
+                section.SetCategoryHidden(cut, true);
+            // Só o que passa no corte e o estribo seguinte; sem isso a seção mostra as barras e os ganchos até a ponta da viga.
+            section.get_Parameter(BuiltInParameter.VIEWER_BOUND_FAR_CLIPPING)?.Set(1);
+            section.get_Parameter(BuiltInParameter.VIEWER_BOUND_OFFSET_FAR)?.Set(ModelReader.ToFeet(0.20));
+            doc.Regenerate();
+            var (wide, high) = (PaperOf(Extent(own, section.RightDirection), section), PaperOf(Extent(own, XYZ.BasisZ), section));
+            Place(doc, sheet, area, section, station, across + wide / 2, y, letter, wide / 2, -(high / 2 + 12));
+            Dimension(doc, section, piece, own, sides, section.RightDirection, -XYZ.BasisZ, 7, style, "largura", warnings);
+            Dimension(doc, section, piece, own, sides, XYZ.BasisZ, -section.RightDirection, 7, style, "altura", warnings);
+            var half = PaperOf(Extent(Axis(band), XYZ.BasisZ), section) / 2;
+            var at = InPlane(section, station) - XYZ.BasisZ * (Paper(high / 2 + 18 + half) * section.Scale);
+            Bend(doc, section, band, details, at, warnings);
             // Com mais de uma faixa, a quantidade da etiqueta seria só a da primeira; o total está na tabela.
-            Tag(doc, section, shape, group.Count() == 1 ? tag : TagType(doc, "chamada", warnings), at - XYZ.BasisZ * (Paper(half + 10) * section.Scale), TagOrientation.Horizontal, warnings);
-            next += 2 * half + 24;
+            Tag(doc, section, band, bands.Count == 1 ? tag : TagType(doc, "chamada", warnings), at - XYZ.BasisZ * (Paper(half + 10) * section.Scale), TagOrientation.Horizontal, warnings);
+            across += wide + 45;
         }
+
+        foreach (var (view, at) in sections.Where(s => Math.Abs((s.View.Origin - s.At).DotProduct(along)) > ModelReader.ToFeet(0.02)))
+            warnings.Add($"{view.Name}: o corte ficou a {Math.Abs(Millimeters((view.Origin - at).DotProduct(along))):0} mm do meio da faixa de estribos dela. Confira.");
     }
 }

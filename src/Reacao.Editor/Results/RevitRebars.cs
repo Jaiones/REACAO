@@ -24,7 +24,7 @@ public static class RevitRebars
         if (forces is null)
             return package with { Warnings = [.. package.Warnings, "Sem armaduras no pacote: calcule o modelo antes de exportar para o Revit."] };
 
-        var (rebars, without) = (new List<RevitRebar>(), new List<int>());
+        var (pieces, without) = (new List<(int Element, bool Column, IReadOnlyList<RebarPlacement> Bars)>(), new List<int>());
         foreach (var m in concrete)
         {
             var column = model.EffectiveDesign(m).Role == MemberRole.Column;
@@ -38,16 +38,45 @@ public static class RevitRebars
             }
 
             // O trecho de uma peça arma o elemento do Revit, que tem o menor número dela.
-            var element = RevitExchange.ElementOf(package, model, m.Id);
-            rebars.AddRange((column ? found.Bars : Together(found.Bars)).Select(b => RebarOf(element, b)));
+            pieces.Add((RevitExchange.ElementOf(package, model, m.Id), column, found.Bars));
         }
 
+        var marks = BeamMarks(package, pieces.Where(p => !p.Column).Select(p => (p.Element, p.Bars)));
         return package with
         {
-            Rebars = rebars,
+            Rebars = [.. pieces.SelectMany(p => (p.Column ? p.Bars : Together([.. p.Bars.Select(b => b with { Mark = marks[(p.Element, KeyOf(b))] })])).Select(b => RebarOf(p.Element, b)))],
             Warnings = without.Count == 0 ? package.Warnings
                 : [.. package.Warnings, $"Barras de concreto sem detalhamento, sem armadura no pacote: {string.Join(", ", without)}."],
         };
+    }
+
+    /// <summary>
+    /// O detalhamento recomeça em N1 a cada vão. Na viga inteira, que é a marca dela (V101) num nível, a posição é uma só para as barras
+    /// iguais e nenhuma se repete com outra bitola ou medida; os estribos vêm depois das longitudinais.
+    /// </summary>
+    private static Dictionary<(int Element, (RebarKind, double, string) Bar), string> BeamMarks(RevitPackage package, IEnumerable<(int Element, IReadOnlyList<RebarPlacement> Bars)> beams)
+    {
+        var bars = package.Bars.ToDictionary(b => b.Id);
+        var marks = new Dictionary<(int, (RebarKind, double, string)), string>();
+        foreach (var beam in beams.GroupBy(p => bars[p.Element] is { Mark.Length: > 0 } b ? (b.Mark, Math.Round(b.Start.Z, 2)) : ($"{p.Element}", 0)))
+        {
+            var numbers = beam.SelectMany(p => p.Bars).OrderBy(b => b.Kind != RebarKind.Longitudinal).Select(KeyOf).Distinct().Select((k, i) => (k, i)).ToDictionary(p => p.k, p => $"N{p.i + 1}");
+            foreach (var (element, placed) in beam)
+            {
+                foreach (var key in placed.Select(KeyOf))
+                    marks[(element, key)] = numbers[key];
+            }
+        }
+
+        return marks;
+    }
+
+    /// <summary>Tipo, bitola e trechos em centímetros inteiros, iguais nos dois sentidos da barra. O aço sai da bitola.</summary>
+    private static (RebarKind, double, string) KeyOf(RebarPlacement b)
+    {
+        var sides = b.Points.Zip(b.Points.Skip(1), (p, q) => Math.Round((q - p).Length * 100)).ToList();
+        var (there, back) = (string.Join("-", sides), string.Join("-", Enumerable.Reverse(sides)));
+        return (b.Kind, b.Diameter, string.CompareOrdinal(there, back) <= 0 ? there : back);
     }
 
     /// <summary>Sem resultados as malhas adotadas vão do mesmo jeito; só as esperas dependem da armadura calculada do pilar.</summary>

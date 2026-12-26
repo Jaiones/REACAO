@@ -112,10 +112,11 @@ Falta conferir vergalhão acrescentado depois da folha. As chamadas usam a famí
 add-in carrega do arquivo `Reação Vergalhão.rfa` ao lado da `Reacao.Revit.dll`; sem ela, saem com a etiqueta padrão do projeto.
 A família não vai no repositório, porque foi feita a partir da biblioteca do Revit.
 
-A folha da viga segue a mesma regra, no arranjo escolhido pelo João: elevação do vão em 1:50 com as barras de cima destacadas
+A folha da viga segue a mesma regra, no arranjo escolhido pelo João: elevação da viga em 1:50 com as barras de cima destacadas
 acima e as de baixo abaixo, faixas de estribo cotadas, seção em 1:25 com o estribo embaixo. As barras iguais e
 igualmente espaçadas vão ao Revit como um conjunto, e a etiqueta mostra a quantidade dele e a camada
-("2 N3 ø25.0 C=744 (1c)"; a camada vai nos Comentários do vergalhão). Um desenho por vão, só para viga reta e
+("2 N3 ø25.0 C=744 (1c)"; a camada vai nos Comentários do vergalhão). Os trechos com a mesma marca (V101) na mesma reta saem num desenho só, com um
+corte para cada seção e bitola de estribo, e as barras são numeradas na viga inteira. Só para viga reta e
 horizontal; os pilares de apoio não aparecem, porque a vista mostra só a montagem. O exemplo `docs/exemplos/viga-revit.rvtreacao`
 é uma viga de 20 × 50 cm com dois vãos de 6 m, com carga só de demonstração. Conferido no Revit 2026 em cópias de teste: as barras ficam a menos de 1 mm do pacote, e
 mudando a quantidade ou o espaçamento a folha acompanha, também ao desfazer.
