@@ -1241,10 +1241,8 @@ public static class BracingDesign
             return trail;
         }
 
-        // Maior compressão nos dois lados do banzo (as barras do nó com a seção do banzo).
-        var chordCompression = model.Members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && m.Section.Name == chord.Section.Name
-                && BracingTemplates.Angle(m, chord, c.Node) <= BracingTemplates.Kink + 1e-9)
-            .Max(m => GoverningAxial(forces, m, c.Node).Compression);
+        // Maior compressão nos dois lados do banzo (as barras do nó com a seção do banzo), com o momento dele (σ = N/A + M/W).
+        var chordCompression = ChordCompression(model, forces, chord, c.Node, cs, BracingTemplates.Kink);
         var webs = braces.Select(b => (Brace: b, F: GoverningAxial(forces, b.Brace, c.Node))).ToList();
         var name = webs.OrderByDescending(x => Math.Max(x.F.Tension, x.F.Compression)).First().F.Combination;
         var group = braces.Select(b => b.Brace).ToList();
@@ -1536,9 +1534,7 @@ public static class BracingDesign
         var lever = (circular ? cs.Width : BracingTemplates.Breadth(cs)) / 2;
         var fy0 = ConnectionMaterials.Steel(chord.Material).Fy;
         var (h1, t1, t0) = (weld.Weld.Length, c.Operations.OfType<PlateOperation>().FirstOrDefault(o => o.Id == weld.Part)?.Thickness ?? 0, cs.Thickness);
-        var chordCompression = model.Members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && m.Section.Name == chord.Section.Name
-                && BracingTemplates.Angle(m, chord, c.Node) <= BracingTemplates.Kink + 1e-9)
-            .Max(m => GoverningAxial(forces, m, c.Node).Compression);
+        var chordCompression = ChordCompression(model, forces, chord, c.Node, cs, BracingTemplates.Kink);
         var n = chordCompression / cs.Area / fy0;
         var reinforced = !circular && plate > 0;
         var (tf, bf, fyf) = reinforced
@@ -1710,6 +1706,37 @@ public static class BracingDesign
     }
 
     /// <summary>Maior tração e maior compressão (kN, positivas) na ponta da barra no nó, nas combinações últimas, e a combinação de maior |N|.</summary>
+    /// <summary>
+    /// Compressão equivalente no banzo de tubo no nó, para n_p (EN 1993-1-8:2005, tabela 7.2) e n (tabela 7.10): maior
+    /// σ = N/A + M/W_el dos dois lados do banzo nas combinações últimas, vezes A. O momento soma |M_y| + |M_z| sobre o menor
+    /// W_el da seção (a favor da segurança, sem olhar o eixo); com o banzo tracionado e sem momento, zero.
+    /// </summary>
+    internal static double ChordCompression(StructuralModel model, IDesignForces forces, Member chord, int node, BraceSection cs, double kink)
+    {
+        var (d, t) = (cs.Width, cs.Thickness);
+        var w = cs.Shape == BraceShape.CircularTube
+            ? Math.PI * (Math.Pow(d, 4) - Math.Pow(d - 2 * t, 4)) / (32 * d)
+            : new[] { (B: cs.Depth, H: cs.Width), (B: cs.Width, H: cs.Depth) }.Min(x => (x.B * Math.Pow(x.H, 3) - (x.B - 2 * t) * Math.Pow(x.H - 2 * t, 3)) / (6 * x.H));
+        var worst = 0.0;
+        foreach (var m in model.Members.Where(m => (m.Start.Id == node || m.End.Id == node) && m.Section.Name == chord.Section.Name
+            && BracingTemplates.Angle(m, chord, node) <= kink + 1e-9))
+        {
+            foreach (var k in forces.Combinations.Where(k => k.Ultimate))
+            {
+                var st = forces.Stations(m.Id, k.Name);
+                if (st.Count == 0)
+                {
+                    continue;
+                }
+
+                var f = m.Start.Id == node ? st[0] : st[^1];
+                worst = Math.Max(worst, -f.N + (Math.Abs(f.My) + Math.Abs(f.Mz)) * cs.Area / w);
+            }
+        }
+
+        return worst;
+    }
+
     public static (string Combination, double Tension, double Compression) GoverningAxial(IDesignForces forces, Member m, int node)
     {
         ArgumentNullException.ThrowIfNull(forces);
@@ -2047,9 +2074,7 @@ public static class BracingDesign
             if (BracingTemplates.ReadTubePurlin(model, c) is { } tp)
             {
                 var cs = Section(tp.Chord)!;
-                var chordCompression = model.Members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && m.Section.Name == tp.Chord.Section.Name
-                        && BracingTemplates.Angle(m, tp.Chord, c.Node) < 0.01)
-                    .Max(m => GoverningAxial(forces, m, c.Node).Compression);
+                var chordCompression = ChordCompression(model, forces, tp.Chord, c.Node, cs, 0.01);
                 var f = tp.Purlins.Select(p => PurlinDesign.Governing(forces, p, c.Node)).ToList();
                 return (f.OrderByDescending(x => x.VWeb).First().Combination is { Length: > 0 } name ? name : null,
                     TubePurlinDesign.Check(cs.Width, cs.Thickness, cs.Area, tp.Chord.Material, chordCompression, tp.Layout,
