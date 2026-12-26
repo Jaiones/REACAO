@@ -30,10 +30,11 @@ public static partial class SlabChecks
     public static IReadOnlyList<SlabServiceRow> Serviceability(StructuralModel document, ResultSet set)
     {
         var ultimate = Flexure(document, set).ToDictionary(r => r.Plate);
-        return Reinforced(document).Select(p => ServiceOf(document, set, p, ultimate.GetValueOrDefault(p.Id))).ToList();
+        var beams = BeamCorrections(document, set, null);
+        return Reinforced(document).Select(p => ServiceOf(document, set, p, ultimate.GetValueOrDefault(p.Id), beams)).ToList();
     }
 
-    private static SlabServiceRow ServiceOf(StructuralModel document, ResultSet set, Plate plate, SlabFlexureRow? flexure)
+    private static SlabServiceRow ServiceOf(StructuralModel document, ResultSet set, Plate plate, SlabFlexureRow? flexure, Func<int, double?> beams)
     {
         var name = plate.Name ?? "";
         SlabServiceRow Fail(string error) => new(plate.Id, name, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, error);
@@ -45,7 +46,7 @@ public static partial class SlabChecks
         var (qpStates, frStates) = (States(CombinationKind.ServiceQuasiPermanent), States(CombinationKind.ServiceFrequent));
         if (qpStates.Count == 0 || frStates.Count == 0)
             return Fail("Faltam as combinações quase permanente e frequente calculadas: gere as combinações de serviço e calcule de novo.");
-        var rows = qpStates.SelectMany(q => frStates.Select(f => ServiceOf(document, plate, flexure, fck, set, q, f))).ToList();
+        var rows = qpStates.SelectMany(q => frStates.Select(f => ServiceOf(document, plate, flexure, fck, set, q, f, beams))).ToList();
         if (rows.FirstOrDefault(r => r.Error is not null) is { } failed)
             return failed;
         var (flecha, fissura) = (rows.MaxBy(r => r.Deflection)!, rows.MaxBy(r => r.Wk)!);
@@ -53,7 +54,7 @@ public static partial class SlabChecks
     }
 
     private static SlabServiceRow ServiceOf(StructuralModel document, Plate plate, SlabFlexureRow flexure, double fck, ResultSet set,
-        Reacao.Solver.IResultState qpState, Reacao.Solver.IResultState frState)
+        Reacao.Solver.IResultState qpState, Reacao.Solver.IResultState frState, Func<int, double?> beams)
     {
         var name = plate.Name ?? "";
         SlabServiceRow Fail(string error) => new(plate.Id, name, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, error);
@@ -69,7 +70,7 @@ public static partial class SlabChecks
             shells.Select(s => Along(state.Shell(s.Id), s, axisX)).Select(f => (x ? f.Mx : f.My) + (skew ? Math.Abs(f.Mxy) : 0)).DefaultIfEmpty(0).Max();
         var (qx, qy, fx, fy) = (MaxPositive(qpState, true), MaxPositive(qpState, false), MaxPositive(frState, true), MaxPositive(frState, false));
         var support = SupportPlane(document, plate, qpState);
-        var deflection = Integral(document, plate, shells.SelectMany(s => s.Nodes).Distinct().ToList(), n => Math.Abs(qpState.Displacement(n.Id).Uz - support(n.X, n.Y)));
+        var parts = Integral(document, plate, shells.SelectMany(s => s.Nodes).Distinct().ToList(), n => Math.Abs(qpState.Displacement(n.Id).Uz - support(n.X, n.Y)));
 
         var (bx, by, _, _) = ConcreteMemberDesigner.SlabLayers(document, plate.Id, (flexure.AsBottomX, flexure.AsBottomY, flexure.AsTopX, flexure.AsTopY));
         if (bx is null || by is null)
@@ -92,7 +93,7 @@ public static partial class SlabChecks
         var (fl, fd, fm) = fx >= fy ? (bx, h - cover - bx.Diameter / 2, fx) : (by, h - cover - bx.Diameter - by.Diameter / 2, fy);
         var acr = Math.Min(h - fd + 7.5 * fl.Diameter, h / 2);
         var wk = fm <= 0 ? 0 : BeamCracking.Width(fl.Diameter, BeamCracking.SteelStress(1, fd, fl.AreaPerMeter, fm), fl.AreaPerMeter / acr, concrete).Wk;
-        return new SlabServiceRow(plate.Id, name, lx, deflection, factor, creep, deflection * factor * (1 + creep), lx / 250,
+        return new SlabServiceRow(plate.Id, name, lx, parts.Slab + parts.Beam, factor, creep, Total(parts, factor, creep, beams), lx / 250,
             Math.Max(qx, qy), Math.Max(fx, fy), fl.Diameter, wk, BeamCracking.Limit(criteria.Exposure), null);
     }
 
@@ -109,7 +110,7 @@ public static partial class SlabChecks
     /// shortcut: a nervura mais solicitada governa a correção da flecha inteira; As = a necessária no ELU (sem armadura adotada da nervura).
     /// </summary>
     private static SlabServiceRow RibbedServiceOf(StructuralModel document, ResultSet set, Plate plate, RibbedSlabRow row, IReadOnlyList<int>? ribIds,
-        StructuralModel? ribModel, double topping)
+        StructuralModel? ribModel, double topping, Func<int, double?> beams)
     {
         var name = plate.Name ?? "";
         SlabServiceRow Fail(string error) => new(plate.Id, name, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, error);
@@ -152,11 +153,12 @@ public static partial class SlabChecks
             foreach (var (qpName, qp) in qps)
             {
                 var support = SupportPlane(document, plate, qp);
-                var elastic = Integral(document, plate, nodes, n => Math.Abs(qp.Displacement(n.Id).Uz - support(n.X, n.Y)));
+                var parts = Integral(document, plate, nodes, n => Math.Abs(qp.Displacement(n.Id).Uz - support(n.X, n.Y)));
+                var elastic = parts.Slab + parts.Beam;
                 var ma = MaxPositive(qpName, qp);
                 var st = BeamDeflection.TeeStiffness(s, hf, bw, h, d, asPos, Math.Max(ma, 1e-9), concrete, ecs, flangeCompressed: true);
                 var factor = ecs * st.Ic / st.EI;
-                var total = elastic * factor * (1 + creep);
+                var total = Total(parts, factor, creep, beams);
                 if (worstDeflection is null || total > worstDeflection.Deflection)
                     worstDeflection = new SlabServiceRow(plate.Id, name, lx, elastic, factor, creep, total, lx / 250, ma, 0, 0, 0, 0, null);
             }
@@ -184,27 +186,66 @@ public static partial class SlabChecks
     // Deslocamento vertical dos apoios sob a laje: plano de mínimos quadrados pelos topos dos pilares (barras verticais que
     // chegam ao nível da laje, até 0,5 m fora do contorno); média com um ou dois pilares; zero sem pilar.
     /// <summary>
-    /// Flecha elástica de longa duração na rigidez integral (antes de Branson, senão a fissuração conta duas vezes): com os
-    /// fatores de 15.7.3 na análise, cada parcela volta com o seu. A parcela das vigas de apoio é a maior flecha nos nós sobre
-    /// uma viga do nível (0,4·EcIc); o resto, da laje (fator dela). Tirar da laje a borda mais funda leva parcela à viga, de fator maior: a
-    /// favor da segurança.
+    /// Flecha elástica na rigidez integral (antes de Branson, senão a fissuração conta duas vezes), em duas parcelas: a das
+    /// vigas de apoio, que é a maior flecha nos nós sobre uma viga do nível (com o fator de 15.7.3 da própria viga desfeito),
+    /// e a da laje, o resto (com o fator da laje desfeito). Tirar da laje a borda mais funda leva parcela à viga: a favor
+    /// da segurança quando a viga fissura mais que a laje.
     /// </summary>
-    private static double Integral(StructuralModel document, Plate plate, IReadOnlyList<Node> nodes, Func<Node, double> w)
+    private static (double Slab, double Beam, int? BeamId) Integral(StructuralModel document, Plate plate, IReadOnlyList<Node> nodes, Func<Node, double> w)
     {
         var peak = nodes.Select(w).DefaultIfEmpty(0).Max();
-        if (plate.StiffnessFactor >= 1)
-            return peak;
         var z = plate.Outline.Average(p => p.Z);
         var beams = document.Members.Where(m => Math.Abs(m.Start.Z - z) < 0.5 && Math.Abs(m.End.Z - z) < 0.5
             && Math.Abs(m.Start.X - m.End.X) + Math.Abs(m.Start.Y - m.End.Y) > 1e-6).ToList();
-        bool OnBeam(Node n) => beams.Any(m =>
+        Member? BeamOf(Node n) => beams.FirstOrDefault(m =>
         {
             var (ab, an) = (new Vector3(m.End.X - m.Start.X, m.End.Y - m.Start.Y, 0), new Vector3(n.X - m.Start.X, n.Y - m.Start.Y, 0));
             var t = Math.Clamp(Vector3.Dot(an, ab) / Vector3.Dot(ab, ab), 0, 1);
             return (an - ab * t).Length < 1e-3;
         });
-        var edge = Math.Min(nodes.Where(OnBeam).Select(w).DefaultIfEmpty(0).Max(), peak);
-        return (peak - edge) * plate.StiffnessFactor + edge * Math.Max(plate.StiffnessFactor, 0.4);
+        var (edge, beam) = nodes.Select(n => (W: w(n), Beam: BeamOf(n))).Where(x => x.Beam is not null).DefaultIfEmpty((W: 0.0, Beam: (Member?)null)).MaxBy(x => x.W);
+        edge = Math.Min(edge, peak);
+        var slabFactor = Math.Min(plate.StiffnessFactor, 1);
+        var beamFactor = beam?.Modifiers?.BendingY is > 0 and < 1 ? beam.Modifiers.BendingY : 1;
+        return ((peak - edge) * slabFactor, edge * beamFactor, beam?.Id);
+    }
+
+    /// <summary>
+    /// Flecha total (17.3.2.1): a parcela da laje com a fissuração (Branson) e a fluência da laje; a das vigas com a correção
+    /// da própria viga (Branson e fluência dela, lidas da verificação de flecha da viga). Antes as duas levavam a fissuração
+    /// da laje, que na vigota chega a 3 vezes e não é a da viga. Sem a verificação da viga, fica a da laje.
+    /// </summary>
+    private static double Total((double Slab, double Beam, int? BeamId) parts, double factor, double creep, Func<int, double?> beams) =>
+        parts.Slab * factor * (1 + creep) + parts.Beam * (parts.BeamId is { } id && beams(id) is { } own ? own : factor * (1 + creep));
+
+    /// <summary>
+    /// δ/δel da verificação de flecha da viga de concreto (17.3.2.1: Branson ponderado e fluência dela), por barra, calculada
+    /// uma vez; nulo quando a viga não tem essa verificação.
+    /// </summary>
+    internal static Func<int, double?> BeamCorrections(StructuralModel document, ResultSet set, ResultDesignForces? forces)
+    {
+        var cache = new Dictionary<int, double?>();
+        return id =>
+        {
+            if (cache.TryGetValue(id, out var known))
+                return known;
+            double? ratio = null;
+            try
+            {
+                forces ??= new ResultDesignForces(set);
+                var trail = new ConcreteMemberDesigner().Check(document, forces, [id]).FirstOrDefault()?.Checks.FirstOrDefault(c => c.Id == "FLECHA")?.Trail;
+                var symbols = trail is null ? [] : Flatten(trail).SelectMany(t => t.Symbols).ToList();
+                if (symbols.FirstOrDefault(x => x.Name == "δel")?.Value is > 0 and var el && symbols.FirstOrDefault(x => x.Name == "δ")?.Value is { } total)
+                    ratio = total / el;
+            }
+            catch (Exception e) when (e is ArgumentException or KeyNotFoundException or InvalidOperationException)
+            {
+            }
+
+            return cache[id] = ratio;
+        };
+
+        static IEnumerable<Reacao.Codes.Trail.CalcStep> Flatten(Reacao.Codes.Trail.CalcStep step) => step.Steps.SelectMany(Flatten).Prepend(step);
     }
 
     private static Func<double, double, double> SupportPlane(StructuralModel document, Plate plate, Reacao.Solver.IResultState state)

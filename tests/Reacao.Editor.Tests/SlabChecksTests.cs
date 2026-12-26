@@ -827,6 +827,42 @@ public sealed class SlabChecksTests
     }
 
     [Fact]
+    public void Ribbed_slab_on_beams_takes_the_beam_descent_with_the_beam_own_correction()
+    {
+        // A nervurada de 6 m do teste acima apoiada em duas vigas de concreto 20 × 50 de 4 m (y = 0 a 4, apoios nas pontas).
+        // A flecha elástica no meio da nervura soma a descida da viga (a maior flecha nos nós dela) e a flexão da nervura
+        // entre as vigas. 17.3.2.1: cada peça com a sua correção. A nervura fissura (Branson da T); a viga, com Ma bem abaixo
+        // de Mr (Ma ≈ 0,4·10·3·4²/8 = 24 contra 1,5·fctm·I/(h/2) ≈ 36 kN·m), fica com a rigidez bruta (17.3.2.1.1) e só a fluência (17.3.2.1.2). Antes, a descida da viga levava o fator
+        // da nervura (cerca de 3), que não é o dela.
+        const double L = 6, B = 4;
+        var (m, q) = Slab(L, B);
+        var system = new SlabSystem(SlabType.Ribbed) { Direction = new Vector3(1, 0, 0), RibSpacing = 0.5, RibWidth = 0.10, TotalHeight = 0.30, Topping = 0.05 };
+        m.SetPlate(m.Plates.Single() with { System = system });
+        var beam = new Section("V 20x50", 0.10, 0.2 * 0.125 / 12, 0.5 * 0.008 / 12, 1.03e-3) { Bounds = new SectionBounds(-0.1, 0.1, -0.25, 0.25) };
+        var id = 1;
+        foreach (var x in new[] { 0.0, L })
+        {
+            var (a, b) = (m.AddNode(id++, x, 0, 0), m.AddNode(id++, x, B, 0));
+            m.AddSupport(new Support(a, [true, true, true, false, false, false]));
+            m.AddSupport(new Support(b, [x == 0, true, true, false, false, false]));
+            m.AddMember(new Member(id++, a, b, beam, C30));
+        }
+
+        m.AddCombination(new LoadCombination("QP", [(q, 0.4)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        m.AddCombination(new LoadCombination("FREQ", [(q, 0.6)]) { Kind = CombinationKind.ServiceFrequent });
+        var set = Run(m);
+        Assert.DoesNotContain(set.Messages, x => x.Severity == MessageSeverity.Error);
+        var sv = Assert.IsType<SlabServiceRow>(Assert.Single(SlabChecks.Ribbed(m, set)).Service);
+        Assert.Null(sv.Error);
+        var qp = set.States.Single(s => s.Name == "QP" && s.Kind == ResultKind.Combination).State!;
+        var edge = set.Model!.Nodes.Where(n => Math.Abs(n.Z) < 1e-6 && (n.X < 1e-6 || n.X > L - 1e-6)).Max(n => Math.Abs(qp.Displacement(n.Id).Uz));
+        Assert.InRange(edge, 0.05 * sv.ElasticDeflection, 0.95 * sv.ElasticDeflection);
+        Assert.True(sv.StiffnessFactor > 1.5);
+        var expected = (sv.ElasticDeflection - edge) * sv.StiffnessFactor * (1 + sv.CreepFactor) + edge * (1 + sv.CreepFactor);
+        Assert.Equal(expected, sv.Deflection, 0.02 * expected);
+    }
+
+    [Fact]
     public void Lattice_slab_calculated_with_fixed_joists_is_pending()
     {
         // Treliçada calculada com a nervura engastada nas vigas: a positiva sai menor que a da vigota biapoiada e o negativo

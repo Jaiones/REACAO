@@ -323,13 +323,14 @@ public static partial class SlabChecks
         // A grelha do modelo calculado (sem ela, refeita do documento: mesma malha e mesmos números).
         var (ribs, ribModel) = AnalysisRunner.RibsOf(set.Model) is { } known ? (known, set.Model)
             : AnalysisModel.Build(document) is var built ? (built.PlateRibs, built.Model) : default;
+        var beams = BeamCorrections(document, set, forces);
         return plates.Select(p =>
         {
             var topping = ribs.GetValueOrDefault(p.Id) is [var first, ..] && !p.System!.PinnedRibs ? WithTopping(ribModel.GetMember(first), p.System!.RibSpacing ?? 0, p.System.Topping ?? 0) : 1;
             var row = RibbedOf(document, set, forces, ultimate, p, ribs.GetValueOrDefault(p.Id), topping);
             if (row.Error is not null)
                 return row;
-            var service = RibbedServiceOf(document, set, p, row, ribs.GetValueOrDefault(p.Id), ribModel, topping);
+            var service = RibbedServiceOf(document, set, p, row, ribs.GetValueOrDefault(p.Id), ribModel, topping, beams);
             return row with { Service = service, Pending = RibbedPending(p, service) };
         }).ToList();
     }

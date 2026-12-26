@@ -73,6 +73,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 59. #1471: Chapa de topo de montante sobre pilar, toco de diagonal I e mão-francesa: gere de novo (a solda de fora da chapa de topo e, no topo do pilar, metade da do toco ficavam sem onde apoiar; o parafuso da mão-francesa ficava na ponta da cantoneira, sem a distância à borda que a conta usa).
 60. #1479: Sapatas com força horizontal, momento ou pilar tracionado: verifique de novo (o deslizamento usava fator 1,5 em serviço e o arrancamento e o tombamento contavam 0,9 do peso; pela NBR 6122:2019, 6.2.1.1.2, o ELU com o peso dividido por 1,2 e o atrito por 1,4). No galpão IBLab, 6 das 10 sapatas passam a reprovar no deslizamento e o ajuste automático as resolve com 15 a 18 cm a mais na base.
 61. #1477: Sapatas com pilar retangular: confira a posição do pilar (a geração de sapatas punha o lado maior do pilar sempre na direção a, girando a sapata em 90° quando o lado maior estava em Y).
+62. #0: Lajes de concreto (maciças, nervuradas e de vigota) sobre vigas: verifique a flecha de novo (a descida das vigas levava a fissuração e a fluência da laje, e não as da viga; com a não linearidade de 15.7.3, a flecha elástica voltava à rigidez integral pelo 0,4 das vigas em vez do 0,3 da laje). Na vigota sobre vigas, a flecha cai; na laje maciça sobre viga fissurada, pode subir.
 
 ### Aço e estabilidade (v0.4)
 
