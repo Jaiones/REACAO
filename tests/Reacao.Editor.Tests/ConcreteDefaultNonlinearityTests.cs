@@ -1,0 +1,48 @@
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
+using Reacao.Editor.Scene;
+using Xunit;
+
+namespace Reacao.Editor.Tests;
+
+// 15.7.3 da NBR 6118:2023 por padrão no que nasce no modelo: 0,8·EcIc no pilar, 0,4 na viga e 0,3 na laje.
+public sealed class ConcreteDefaultNonlinearityTests
+{
+    private static readonly Material C25 = new("C25", 24_150_000, 25, 10_062_500) { Kind = MaterialKind.CastInPlaceConcrete };
+    private static readonly Section Rect = new("20x50", 0.1, 0.1 * 0.25 / 12, 0.1 * 0.04 / 12, 1e-3);
+
+    private static ModelDocument Column(ModelDocument d) =>
+        DrawEdits.AddMember(new Vec3(0, 0, 0), new Vec3(0, 0, 3), Rect, C25, role: MemberRole.Column).Apply(d);
+
+    [Fact]
+    public void New_project_gets_the_factors_on_columns_beams_and_slabs()
+    {
+        var d = Column(ModelDocument.Empty());
+        d = DrawEdits.AddMember(new Vec3(0, 0, 3), new Vec3(5, 0, 3), Rect, C25, role: MemberRole.Beam).Apply(d);
+        d = PlateEdits.AddPlate([new Vec3(0, 0, 3), new Vec3(5, 0, 3), new Vec3(5, 4, 3), new Vec3(0, 4, 3)], new PlateSpec(0.10, C25, 0.5)).Apply(d);
+
+        Assert.Equal((0.8, 0.8), (d.Members[1].Modifiers!.BendingY, d.Members[1].Modifiers!.BendingZ));
+        Assert.Equal(0.4, d.Members[2].Modifiers!.BendingY);
+        Assert.Equal(ConcreteSettingsEdits.SlabFactor, d.Plates.Values.Single().StiffnessFactor);
+        Assert.True(ConcreteSettingsEdits.HasPhysicalNonlinearity(d));
+    }
+
+    [Fact]
+    public void Old_model_with_an_unfactored_concrete_piece_stays_as_it_is()
+    {
+        var old = Column(ModelDocument.Empty());
+        old = old with { Members = old.Members.SetItem(1, old.Members[1].WithModifiers(null)) };
+        var d = DrawEdits.AddMember(new Vec3(0, 0, 3), new Vec3(5, 0, 3), Rect, C25, role: MemberRole.Beam).Apply(old);
+        Assert.Null(d.Members[2].Modifiers);
+    }
+
+    [Fact]
+    public void Steel_and_generic_members_are_left_alone()
+    {
+        var steel = C25 with { Name = "A572", Kind = MaterialKind.Steel };
+        var d = DrawEdits.AddMember(new Vec3(0, 0, 0), new Vec3(0, 0, 3), Rect, steel, role: MemberRole.Column).Apply(ModelDocument.Empty());
+        d = DrawEdits.AddMember(new Vec3(0, 0, 3), new Vec3(5, 0, 3), Rect, C25).Apply(d);
+        Assert.All(d.Members.Values, m => Assert.Null(m.Modifiers));
+    }
+}

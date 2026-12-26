@@ -96,6 +96,7 @@ public static partial class DrawEdits
             var (behavior, axial) = MemberKinds.Of(kind);
             var design = role == MemberRole.Generic ? null : new MemberDesign { Role = role };
             var d3 = d2 with { Members = d2.Members.Add(id, new Member(id, na, nb, section, material, behavior) { AxialLimit = axial, Design = design }) };
+            d3 = ConcreteSettingsEdits.WithDefaultNonlinearity(d, d3, [id], []);
             return nodeAtCrossings ? SplitAtCrossings(d3, d3.Members[id]) : d3;
         });
 

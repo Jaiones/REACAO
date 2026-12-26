@@ -105,4 +105,26 @@ public static class ConcreteSettingsEdits
 
             return members == d.Members && plates == d.Plates ? d : d with { Members = members, Plates = plates };
         });
+
+    /// <summary>
+    /// 15.7.3 por padrão no que nasce no modelo (pedido da frente Motor, 26/12): a viga, o pilar ou a laje de concreto
+    /// novos já levam os fatores 0,4, 0,8 e 0,3 quando nenhuma peça de concreto que já estava no modelo está sem eles.
+    /// Projeto novo nasce assim; arquivo antigo com peças sem os fatores fica como está, com o aviso, e a chave da janela
+    /// do concreto liga ou desliga tudo. <paramref name="before"/> é o documento antes da peça nova.
+    /// </summary>
+    public static ModelDocument WithDefaultNonlinearity(ModelDocument before, ModelDocument after, IEnumerable<int> members, IEnumerable<int> plates)
+    {
+        var unfactored = NonlinearityTargets(before).Any(t => t.Member.Modifiers is not { } f || f.BendingY != t.Factor || f.BendingZ != t.Factor)
+            || NonlinearitySlabs(before).Any(p => p.StiffnessFactor != SlabFactor);
+        if (unfactored)
+            return after;
+        var (memberIds, plateIds) = (members.ToHashSet(), plates.ToHashSet());
+        var list = after.Members;
+        foreach (var (m, factor) in NonlinearityTargets(after).Where(t => memberIds.Contains(t.Member.Id) && t.Member.Modifiers is null))
+            list = list.SetItem(m.Id, m.WithModifiers(new StiffnessModifiers { BendingY = factor, BendingZ = factor }));
+        var slabs = after.Plates;
+        foreach (var p in NonlinearitySlabs(after).Where(p => plateIds.Contains(p.Id) && p.StiffnessFactor == 1))
+            slabs = slabs.SetItem(p.Id, p with { StiffnessFactor = SlabFactor });
+        return list == after.Members && slabs == after.Plates ? after : after with { Members = list, Plates = slabs };
+    }
 }
