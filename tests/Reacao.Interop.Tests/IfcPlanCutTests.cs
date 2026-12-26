@@ -6,7 +6,7 @@ namespace Reacao.Interop.Tests;
 /// <summary>
 /// IFC de arquitetura como planta de referência (máscara): corte horizontal 1,20 m acima do piso de cada pavimento.
 /// O arquivo de teste foi escrito à mão (milímetros, dois pavimentos, extrusão, item mapeado, malha de triângulos, móvel
-/// num ambiente e uma forma que o Reação não corta); as medidas esperadas saem dele direto.
+/// num ambiente, uma porta e uma janela alta na parede do térreo e uma forma que o Reação não corta); as medidas esperadas saem dele direto.
 /// </summary>
 public sealed class IfcPlanCutTests
 {
@@ -21,12 +21,14 @@ public sealed class IfcPlanCutTests
         Assert.Equal([("Térreo", 0.0), ("Pavimento 1", 3.0)], plan.Storeys.Select(s => (s.Name, s.Elevation)));
         var by = plan.Lines.ToLookup(l => l.Layer);
 
-        // Parede de 4 m × 0,20 m (perfil retangular extrudado): o contorno no corte tem 2·(4 + 0,2) m.
-        Assert.Equal(8.4, Length(by["Térreo · IfcWall"]), 9);
+        // Parede de 4 m × 0,20 m (perfil retangular extrudado) com uma porta de 0,90 m: o contorno no corte tem 2·(4 + 0,2) m,
+        // menos o vão nas duas faces, mais os dois batentes (2·0,2 m). A janela de peitoril 1,50 m fica acima do corte.
+        Assert.Equal(8.4 - 2 * 0.9 + 2 * 0.2, Length(by["Térreo · IfcWall"]), 9);
+        Assert.DoesNotContain(by["Térreo · IfcWall"], l => l.Y1 is < 1e-9 && Math.Min(l.X1, l.X2) < 1.9 - 1e-9 && Math.Max(l.X1, l.X2) > 1 + 1e-9);
         Assert.All(by["Térreo · IfcWall"], l => Assert.InRange(l.Y1, -1e-9, 0.2 + 1e-9));
 
         // A mesma parede por item mapeado, deslocada 3 m em y, no pavimento de cima.
-        Assert.Equal(8.4, Length(by["Pavimento 1 · IfcWall"]), 9);
+        Assert.Equal(8.4, Length(by["Pavimento 1 · IfcWall"]), 9); // sem abertura
         Assert.All(by["Pavimento 1 · IfcWall"], l => Assert.InRange(l.Y1, 3 - 1e-9, 3.2 + 1e-9));
 
         // Laje toda abaixo do corte: cortada no meio da espessura, contorno 4 × 3 m.
