@@ -114,16 +114,7 @@ public sealed partial class ViewDocumentViewModel : Document
     {
         Results = results;
         if (results is not null)
-            results.PropertyChanged += (_, e) =>
-            {
-                if (e.PropertyName is nameof(ResultsDisplay.Overlay) or nameof(ResultsDisplay.WindMap))
-                    Invalidate();
-                if (e.PropertyName is nameof(ResultsDisplay.IsActive) or nameof(ResultsDisplay.DesignView))
-                {
-                    OnPropertyChanged(nameof(ShowResultsBar));
-                    Invalidate();
-                }
-            };
+            results.PropertyChanged += OnResultsChanged;
         _l = l;
         Kind = kind;
         Number = number;
@@ -975,6 +966,26 @@ public sealed partial class ViewDocumentViewModel : Document
             ? Math.Abs(a.StartY - a.EndY) < 1e-6 && Math.Abs(a.StartY - v) < 1e-3
             : Math.Abs(a.StartX - a.EndX) < 1e-6 && Math.Abs(a.StartX - v) < 1e-3);
         return axis is null ? text : _l.Format("plane.axis", axis.Name, text);
+    }
+
+    /// <summary>Vista fechada: o que é comum a todas as vistas deixa de avisá-la, senão ela fica na memória e se refaz a cada mudança.</summary>
+    public void Detach()
+    {
+        if (Results is not null)
+            Results.PropertyChanged -= OnResultsChanged;
+        Display.PropertyChanged -= OnDisplayChanged;
+        Interaction.PropertyChanged -= OnInteractionChanged;
+    }
+
+    private void OnResultsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ResultsDisplay.Overlay) or nameof(ResultsDisplay.WindMap))
+            Invalidate();
+        if (e.PropertyName is nameof(ResultsDisplay.IsActive) or nameof(ResultsDisplay.DesignView))
+        {
+            OnPropertyChanged(nameof(ShowResultsBar));
+            Invalidate();
+        }
     }
 
     private void OnDisplayChanged(object? sender, PropertyChangedEventArgs e)

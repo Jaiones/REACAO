@@ -17,6 +17,12 @@ public sealed record TubeBrace(int Member, double Diameter, double Thickness, do
 
     /// <summary>Há outra diagonal do outro lado do banzo, no mesmo plano (nó X): a face também é limitada pela linha do nó X da tabela 7.2.</summary>
     public bool Crossed { get; init; }
+
+    /// <summary>
+    /// Fator μ do nó multiplano (EN 1993-1-8:2005, 7.4.3 e tabela 7.9): diagonais soldadas no mesmo banzo em outros planos
+    /// reduzem a resistência deste plano (KK com afastamento 0,9; XX 1 + 0,33·N₂/N₁ com N₂/N₁ de sinal contrário). 1 no nó plano.
+    /// </summary>
+    public double Multiplanar { get; init; } = 1;
 }
 
 /// <summary>
@@ -246,6 +252,14 @@ public static class TubeJointDesign
                 }
             }
 
+            // Nó multiplano: a resistência do plano vezes μ (tabela 7.9).
+            var mu = b.Multiplanar;
+            if (mu < 1)
+            {
+                face *= mu;
+                formula += " × μ (nó multiplano, tabela 7.9)";
+            }
+
             root.Add(new CalcStep
             {
                 Id = Prefix + ".face",
@@ -255,6 +269,7 @@ public static class TubeJointDesign
                 {
                     new TrailSymbol("γ", gamma, "", "d₀/(2·t₀)"), new TrailSymbol("k_p", kp, "", $"n_p = {np:0.000}"),
                     new TrailSymbol("k_g", kg, "", k ? $"g = {gap * 1000:0.0} mm{(lap is null ? "" : " (sobreposição)")}" : "só no nó K/N"), new TrailSymbol("N_Sd", demand, "kN", "diagonal"),
+                    new TrailSymbol("μ", mu, "", mu < 1 ? "nó multiplano (EN 1993-1-8, tabela 7.9)" : "nó plano"),
                 },
                 Value = face,
                 Unit = "kN",
@@ -265,12 +280,12 @@ public static class TubeJointDesign
             // Punção: só se a diagonal cabe dentro do banzo (d_i ≤ d₀ − 2·t₀); a tabela 7.2 não a pede no nó com sobreposição.
             if (b.Diameter <= d0 - 2 * t0 && lap is null)
             {
-                var punch = fy0 * t0 * Math.PI * b.Diameter * (1 + sin) / (2 * sin * sin) / Math.Sqrt(3) / g;
+                var punch = mu * fy0 * t0 * Math.PI * b.Diameter * (1 + sin) / (2 * sin * sin) / Math.Sqrt(3) / g;
                 root.Add(new CalcStep
                 {
                     Id = Prefix + ".puncao",
                     Title = $"Punção da parede do banzo (barra {b.Member})",
-                    Formula = "N_i,Rd = f_y0·t₀·π·d_i·(1 + sen θ_i)/(2·sen² θ_i)/(√3·γ_a1)",
+                    Formula = "N_i,Rd = μ·f_y0·t₀·π·d_i·(1 + sen θ_i)/(2·sen² θ_i)/(√3·γ_a1)",
                     Symbols = new[] { new TrailSymbol("d_i", b.Diameter, "m", "diagonal"), new TrailSymbol("N_Sd", demand, "kN", "diagonal") },
                     Value = punch,
                     Unit = "kN",
@@ -322,7 +337,9 @@ public static class TubeJointDesign
         var dm = braces.Average(b => b.Diameter);
         var kp = Kp(chordCompression / chordArea / fy0);
         var kg = Kg(gamma, gap, t0);
-        var resist = kg * kp * fy0 * t0 * t0 * (1.8 + 10.2 * dm / d0) / g;
+        // Nó multiplano: vezes μ (tabela 7.9), o menor das diagonais.
+        var mu = braces.Min(b => b.Multiplanar);
+        var resist = mu * kg * kp * fy0 * t0 * t0 * (1.8 + 10.2 * dm / d0) / g;
         foreach (var (name, sum) in new[]
         {
             ("compressões", braces.Sum(b => b.Compression * Math.Sin(b.Angle))),
@@ -338,6 +355,7 @@ public static class TubeJointDesign
                 {
                     new TrailSymbol("d_m", dm, "m", "média das diagonais"), new TrailSymbol("k_g", kg, "", $"g = {gap * 1000:0.0} mm (o maior)"),
                     new TrailSymbol("k_p", kp, "", "compressão no banzo"), new TrailSymbol("Σ N·sen θ", sum, "kN", name),
+                    new TrailSymbol("μ", mu, "", mu < 1 ? "nó multiplano (EN 1993-1-8, tabela 7.9)" : "nó plano"),
                 },
                 Value = resist,
                 Unit = "kN",

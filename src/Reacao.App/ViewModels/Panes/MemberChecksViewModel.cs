@@ -126,6 +126,9 @@ public sealed partial class MemberChecksViewModel : Document
     /// <summary>Abre o detalhamento do elemento de concreto (duplo clique nas abas Vigas e Pilares).</summary>
     public Action<int>? OpenElement { get; set; }
 
+    /// <summary>Abre a folha da barra (duplo clique na tabela do aço e da madeira).</summary>
+    public Action<int>? OpenSheet { get; set; }
+
     /// <summary>Abre a troca de perfil da barra (só no aço; a janela é do shell).</summary>
     public Func<int, Task>? SwapProfile { get; set; }
 

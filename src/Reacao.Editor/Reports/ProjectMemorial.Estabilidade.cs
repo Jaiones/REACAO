@@ -116,6 +116,7 @@ public static partial class ProjectMemorial
                         ? "Imperfeições iniciais pelos casos de imperfeição do modelo, nas combinações últimas que os incluem."
                         // A opção "Imperfeições globais nas combinações últimas" dos critérios só liga casos de imperfeição que existam.
                         : "Sem as imperfeições iniciais no cálculo: o modelo não tem casos de imperfeição e o desaprumo da análise está desligado.",
+                .. SecondOrderMethod(set),
                 .. Order(document, set, maxGammaZ) is { } order ? [order] : Array.Empty<string>(),
                 .. repeated.Count == 0 ? Array.Empty<string>()
                     : [$"Mais {repeated.Count} combinação(ões) com a mesma observação de uma linha do quadro: {string.Join(", ", repeated.Take(12).Select(i => $"{rowsAll[i][0]} ({rowsAll[i][1]})"))}{(repeated.Count > 12 ? $" e mais {repeated.Count - 12}" : "")}."], // a lista inteira ocupava meia página
@@ -162,6 +163,26 @@ public static partial class ProjectMemorial
         return members.Count + slabs.Count > 0
             && members.All(t => t.m.Modifiers is { } f && f.BendingY == t.Item2 && f.BendingZ == t.Item2)
             && slabs.All(p => p.StiffnessFactor == ConcreteSettingsEdits.SlabFactor);
+    }
+
+    /// <summary>
+    /// Método de 2ª ordem do cálculo: 1ª ordem, P-Delta em cada combinação ou P-Delta com rigidez geométrica única (opção
+    /// do Motor, #1312), com as mensagens dele: a combinação de referência, o aviso da barra mais comprimida que na
+    /// referência (PDELTA_RIGIDEZ_UNICA_COMPRESSAO) e a nota de quando a opção não valeu.
+    /// </summary>
+    internal static IReadOnlyList<string> SecondOrderMethod(ResultSet set)
+    {
+        var single = set.Messages.Where(m => m.Code.StartsWith("PDELTA_RIGIDEZ_UNICA", StringComparison.Ordinal)).ToList();
+        string? Text(string code) => single.FirstOrDefault(m => m.Code == code)?.Text;
+        if (set.SecondOrder is null)
+            return ["Resultados de outro motor ou importados: a ordem da análise não é informada."];
+        if (set.SecondOrder == false)
+            return ["Análise de 1ª ordem (linear); os efeitos globais de 2ª ordem são avaliados pelo γz e pelo B2 abaixo."];
+        var method = single.Any(m => m.Code is "PDELTA_RIGIDEZ_UNICA" or "PDELTA_RIGIDEZ_UNICA_COMPRESSAO")
+            ? "Análise de 2ª ordem: " + (Text("PDELTA_RIGIDEZ_UNICA") ?? "P-Delta com uma rigidez geométrica só, a da combinação de maior carga vertical, usada em todas as combinações.")
+                + " Cada caso é resolvido com essa rigidez e cada combinação é a soma dos casos."
+            : "Análise de 2ª ordem por P-Delta, iterado em cada combinação." + (Text("PDELTA_RIGIDEZ_UNICA_IGNORADA") is { } ignored ? " " + ignored : "");
+        return Text("PDELTA_RIGIDEZ_UNICA_COMPRESSAO") is { } warning ? [method, "Atenção: " + warning] : [method];
     }
 
     /// <summary>

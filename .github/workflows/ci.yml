@@ -25,8 +25,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      motor: Reacao.Solver.Tests Reacao.Connections.Tests
-      aplicativo: Reacao.App.Tests Reacao.Mcp.Tests
+      motor: Reacao.Solver.Tests Reacao.Connections.Tests Reacao.Mcp.Tests
+      aplicativo: Reacao.App.Tests
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4

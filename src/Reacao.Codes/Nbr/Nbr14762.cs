@@ -126,7 +126,7 @@ public static class Nbr14762
             Id = "nbr14762.compressao.chi",
             Title = "Fator de redução da flambagem global",
             Formula = lambda0 <= 1.5 ? "χ = 0,658^(λ0²), λ0 = √(A·f_y/N_e)" : "χ = 0,877 / λ0², λ0 = √(A·f_y/N_e)",
-            Symbols = new[] { S("λ0", lambda0, "", "índice de esbeltez reduzido") },
+            Symbols = new[] { S("λ0", lambda0, "", "índice de esbeltez reduzido"), S("A", section.Area, "m²", "área bruta"), S("f_y", steel.Fy, "kN/m²", "escoamento"), S("N_e", ne, "kN", "força de flambagem global elástica") },
             Value = chi,
             Norm = Ref("9.7.2"),
         });
@@ -136,6 +136,8 @@ public static class Nbr14762
         root.Symbols = new[] { S("χ", chi, "", "fator de redução"), S("A_ef", aef, "m²", "área efetiva (MLE)"), S("f_y", steel.Fy, "kN/m²", "escoamento"), S("γ", Gamma, "", "coeficiente de ponderação") };
         root.Value = resistance;
         root.Verdict = axialForce is { } n ? Nbr8800.Verdict(n, resistance) : null;
+        if (axialForce is { } nc)
+            root.Symbols = [.. root.Symbols, S("N_c,Sd", nc, "kN", "força axial de compressão de cálculo")];
 
         var overall = Math.Max(l.Lx / section.Rx, l.Ly / section.Ry);
         var slendernessOk = overall <= CompressionLimit;

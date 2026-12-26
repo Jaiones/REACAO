@@ -26,6 +26,7 @@
   "tip.analysis.steps": "Lista as etapas do projeto (dados da obra, estrutura, apoios, cargas, vento, combinações, cálculo, verificação e memorial), o que já foi feito e um botão para a tela de cada uma.",
   "steps.title": "O que falta",
   "steps.refresh": "Atualizar",
+  "steps.next": "Estrutura aprovada. Próximo passo: {0}. {1}",
   "steps.go": "Abrir",
   "steps.summary": "Faltam {0} de {1} etapas antes do memorial.",
   "steps.summary.ready": "Tudo pronto: gere o memorial.",

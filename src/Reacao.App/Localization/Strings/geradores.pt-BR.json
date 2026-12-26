@@ -37,5 +37,18 @@
   "gen.walkway.done": "Passarela gerada: {0} barras, com os casos de peso e de multidão. Dá para desfazer (Ctrl+Z).",
   "gen.shed.truss": "Tesouras treliçadas de tubo no lugar das vigas (uma nave, sem pilaretes de oitão)",
   "gen.shed.truss.depth": "Altura da tesoura no apoio (m)",
-  "gen.shed.truss.invalid": "Tesoura treliçada: só no galpão de duas águas e uma nave, sem pilaretes de oitão, mezanino nem ponte, com altura no apoio positiva e menor que o pé-direito."
+  "gen.shed.truss.invalid": "Tesoura treliçada: até duas naves, sem mezanino nem ponte, com altura no apoio positiva e menor que o pé-direito.",
+  "edit.generateSpaceTruss": "gerar treliça espacial ({0} barras)",
+  "gen.kind.spaceTruss": "Treliça espacial",
+  "gen.spaceTruss.intro": "Treliça espacial de duas camadas, quadrado sobre quadrado defasado: malha de cima em módulos quadrados, malha de baixo deslocada meio módulo e quatro diagonais de cada nó de baixo aos cantos do módulo, todas rotuladas. Apoios nos nós de cima do contorno (ou só nos cantos). Cria o caso permanente (peso próprio e telhado) e o de sobrecarga de cobertura nos nós de cima, e a flecha L/250 pelas linhas do meio. O vento entra pela ferramenta de vento. Gerar é um passo do desfazer.",
+  "gen.spaceTruss.nx": "Módulos em X",
+  "gen.spaceTruss.ny": "Módulos em Y",
+  "gen.spaceTruss.module": "Módulo (m)",
+  "gen.spaceTruss.depth": "Altura (m)",
+  "gen.spaceTruss.roof": "Telhado (kN/m²)",
+  "gen.spaceTruss.live": "Sobrecarga (kN/m²)",
+  "gen.spaceTruss.corners": "Apoiar só nos quatro cantos",
+  "gen.spaceTruss.summary": "{0} barras, {1} nós, {2} apoios nos nós de cima.",
+  "gen.spaceTruss.invalid": "Medidas da treliça espacial: módulos inteiros a partir de 1, módulo e altura positivos, telhado e sobrecarga positivos ou nulos.",
+  "gen.spaceTruss.done": "Treliça espacial gerada: {0} barras, com os casos de peso e de sobrecarga. Dá para desfazer (Ctrl+Z)."
 }

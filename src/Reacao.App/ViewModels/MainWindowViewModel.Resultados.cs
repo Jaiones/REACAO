@@ -73,6 +73,7 @@ public sealed partial class MainWindowViewModel
                 Interaction.Tool = ToolMode.Select;
                 Interaction.Selection = Reacao.Editor.Editing.SelectionSet.Of(members: [id]);
             };
+            checks.OpenSheet = id => Track(OpenMemberSheetAsync(id));
             if (checks.IsConcrete)
                 checks.OpenElement = OpenConcreteElement;
             else if (!checks.IsTimber)

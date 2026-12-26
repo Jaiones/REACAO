@@ -451,17 +451,23 @@ internal sealed class ShellMatrices : IShellMatrices
 
     public double[,] GeometricIntegrals(double nx, double ny, double nxy)
     {
+        var g = new double[4, 4];
+        GeometricIntegrals(nx, ny, nxy, g);
+        return g;
+    }
+
+    /// <summary><see cref="GeometricIntegrals(double, double, double)"/> em <paramref name="g"/> (4×4), sem alocar.</summary>
+    public void GeometricIntegrals(double nx, double ny, double nxy, double[,] g)
+    {
         // As funções de forma somam 1: o esforço constante é o mesmo valor nos quatro nós.
         var basis = GeometricBasis();
-        var g = new double[4, 4];
+        Array.Clear(g);
         for (var k = 0; k < 4; k++)
         {
             Add(g, basis[3 * k], nx);
             Add(g, basis[3 * k + 1], ny);
             Add(g, basis[3 * k + 2], nxy);
         }
-
-        return g;
     }
 
     /// <summary>
@@ -471,16 +477,22 @@ internal sealed class ShellMatrices : IShellMatrices
     /// </summary>
     public double[,] GeometricIntegrals(IReadOnlyList<ShellForces> atNodes)
     {
-        var basis = GeometricBasis();
         var g = new double[4, 4];
+        GeometricIntegrals(atNodes, g);
+        return g;
+    }
+
+    /// <summary><see cref="GeometricIntegrals(IReadOnlyList{ShellForces})"/> em <paramref name="g"/> (4×4), sem alocar.</summary>
+    public void GeometricIntegrals(IReadOnlyList<ShellForces> atNodes, double[,] g)
+    {
+        var basis = GeometricBasis();
+        Array.Clear(g);
         for (var k = 0; k < 4; k++)
         {
             Add(g, basis[3 * k], atNodes[k].Nx);
             Add(g, basis[3 * k + 1], atNodes[k].Ny);
             Add(g, basis[3 * k + 2], atNodes[k].Nxy);
         }
-
-        return g;
     }
 
     private static void Add(double[,] g, double[,] term, double factor)

@@ -61,6 +61,14 @@ public sealed class ProposeStructureButtonTests
         var message = w.FindControl<SelectableTextBlock>("StatusMessage")!;
         Assert.True(message.IsEffectivelyVisible);
         Assert.Equal(vm.Message, message.Text); // texto inteiro, em faixa própria
+        // Próximo passo encadeado: 3D na frente, "O que falta" ao lado com a primeira etapa por fazer destacada.
+        Assert.Same(vm.Dock.View3D, vm.Dock.Views!.ActiveDockable);
+        var steps = vm.ProjectSteps!;
+        Assert.Same(pane.Owner, steps.Owner);
+        var next = Assert.Single(steps.Rows, r => r.IsNext);
+        Assert.False(next.Done);
+        Assert.All(steps.Rows.TakeWhile(r => !r.IsNext), r => Assert.True(r.Done));
+        Assert.StartsWith($"Estrutura aprovada. Próximo passo: {next.Title}.", vm.Message, StringComparison.Ordinal);
         var d = vm.Session.Document;
         Assert.True(d.Members.Count > members);
         Assert.All(d.Members.Values.Skip(members), m => Assert.NotEqual(m.Start.Z, m.End.Z)); // só pilares entraram

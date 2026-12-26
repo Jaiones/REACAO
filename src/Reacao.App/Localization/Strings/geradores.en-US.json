@@ -37,5 +37,18 @@
   "gen.walkway.done": "Footbridge generated: {0} members, with the dead and crowd cases. Undo with Ctrl+Z.",
   "gen.shed.truss": "Tubular lattice trusses instead of rafters (single bay, no gable posts)",
   "gen.shed.truss.depth": "Truss depth at the support (m)",
-  "gen.shed.truss.invalid": "Lattice truss: single-span, double-pitch shed only, without gable posts, mezzanine or crane, with a positive depth at the support below the eave height."
+  "gen.shed.truss.invalid": "Lattice truss: up to two spans, without mezzanine or crane, with a positive depth at the support below the eave height.",
+  "edit.generateSpaceTruss": "generate space truss ({0} members)",
+  "gen.kind.spaceTruss": "Space truss",
+  "gen.spaceTruss.intro": "Double-layer space truss, square on offset square: top grid in square modules, bottom grid shifted half a module and four diagonals from each bottom node to the module corners, all pinned. Supports at the top boundary nodes (or only at the corners). Creates the permanent case (self-weight and roofing) and the roof live load at the top nodes, and the L/250 deflection along the middle lines. Wind comes from the wind tool. Generating is one undo step.",
+  "gen.spaceTruss.nx": "Modules in X",
+  "gen.spaceTruss.ny": "Modules in Y",
+  "gen.spaceTruss.module": "Module (m)",
+  "gen.spaceTruss.depth": "Depth (m)",
+  "gen.spaceTruss.roof": "Roofing (kN/m²)",
+  "gen.spaceTruss.live": "Live load (kN/m²)",
+  "gen.spaceTruss.corners": "Support only at the four corners",
+  "gen.spaceTruss.summary": "{0} members, {1} nodes, {2} supports at the top nodes.",
+  "gen.spaceTruss.invalid": "Space truss dimensions: whole module counts from 1, positive module and depth, roofing and live load positive or zero.",
+  "gen.spaceTruss.done": "Space truss generated: {0} members, with the weight and live load cases. You can undo it (Ctrl+Z)."
 }
