@@ -98,7 +98,7 @@ public class CoreShapeGuardTests
         Assert.Equal("Limits,Members,Name", Shape(typeof(DeflectionGroup)));
         Assert.Equal("Gravity,Mass,MassFromLoads,MaterialMass,Modes,RotaryInertia,StiffnessCase", Shape(typeof(ModalSettings)));
         Assert.Equal("Case,Combination,Modes", Shape(typeof(BucklingSettings)));
-        Assert.Equal("Enabled,MaxIterations,Tolerance", Shape(typeof(PDeltaSettings)));
+        Assert.Equal("Enabled,MaxIterations,SingleGeometricStiffness,Tolerance", Shape(typeof(PDeltaSettings)));
     }
 
     [Fact]
