@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Reacao.Core.Diagnostics;
 using Reacao.Core.Preprocessing;
 using Reacao.Core.Model;
@@ -230,7 +231,7 @@ public static class AnalysisRunner
     {
         var each = 110L * model.Nodes.Count + 300L * model.Members.Count + 820L * model.Shells.Count + 50_000;
         var need = each * combinations;
-        if (need <= 0.8 * freeBytes)
+        if (need <= SmallNeed || need <= 0.8 * freeBytes)
             return null;
         return new ResultMessage(MessageSeverity.Error, MemoryShortCode,
             $"As {combinations} combinações, resolvidas uma a uma (tirantes, base que descola ou 2ª ordem), precisam de cerca de " +
@@ -238,17 +239,24 @@ public static class AnalysisRunner
             "programas ou reduza as combinações (menos posições da ponte rolante, casos reunidos em grupos de cargas).", []);
     }
 
-    /// <summary>Código do erro de <see cref="CombinationMemory"/>: combinações que não cabem na memória livre, nada calculado.</summary>
+    /// <summary>Antes de recusar, libera o que o cálculo anterior já soltou (o número da última coleta ainda o conta) e confere de novo.</summary>
+    internal static ResultMessage? CombinationMemory(StructuralModel model, int combinations, Func<bool, long> freeMemory) =>
+        CombinationMemory(model, combinations, freeMemory(false)) is null ? null : CombinationMemory(model, combinations, freeMemory(true));
+
+    // Pedido pequeno nunca é recusado: com o computador cheio, um galpão de 50 MB cabe do mesmo jeito que o resto do programa.
+    private const long SmallNeed = 500_000_000;
+
+    /// <summary>Código do erro de <see cref="CombinationMemory(StructuralModel, int, long)"/>: combinações que não cabem na memória livre, nada calculado.</summary>
     public const string MemoryShortCode = "MEMORIA_INSUFICIENTE";
 
-    /// <summary>Memória física livre agora (bytes).</summary>
-    private static long FreeMemory()
+    /// <summary>Memória física livre (bytes) na última coleta, ou agora se <paramref name="collect"/>.</summary>
+    private static long FreeMemory(bool collect)
     {
         // Os números são os da última coleta: sem nenhuma ainda, viriam zerados.
         var info = GC.GetGCMemoryInfo();
-        if (info.Index == 0)
+        if (collect || info.Index == 0)
         {
-            GC.Collect(0);
+            GC.Collect(collect ? 2 : 0);
             info = GC.GetGCMemoryInfo();
         }
 
@@ -359,6 +367,11 @@ public static class AnalysisRunner
     public static (StructuralModel? Model, List<ResultMessage> Messages, bool CanRun) Prepare(ModelDocument document)
     {
         using var profileScope = Catalog.ProfileScope.For(document);
+        // Casos de imperfeição global (desaprumo como força nocional): as forças gravadas ficam velhas quando a troca muda os
+        // perfis ou o usuário muda uma carga. Entram vazios e são refeitos no fim, com o modelo de análise já preparado.
+        var notional = document.LoadCases.Any(c => c.Imperfection is not null);
+        if (notional)
+            document = document with { LoadCases = document.LoadCases.Select(c => c.Imperfection is null ? c : c with { Loads = [] }).ToImmutableList() };
         StructuralModel model;
         try
         {
@@ -450,10 +463,19 @@ public static class AnalysisRunner
                 }));
             }
 
-            return (analysis.Model, messages, true);
+            return (Notional(analysis.Model), messages, true);
         }
 
-        return (model, messages, true);
+        return (Notional(model), messages, true);
+
+        // Cargas da origem já repartidas (panos nas barras, barras divididas) e peso próprio com os perfis da hora.
+        StructuralModel Notional(StructuralModel m)
+        {
+            if (notional)
+                foreach (var c in m.LoadCases.Where(c => c.Imperfection is not null))
+                    messages.AddRange(Reacao.Codes.Imperfections.NotionalLoads.Fill(m, c).Select(n => new ResultMessage(MessageSeverity.Note, "IMPERFEICAO", n, [])));
+            return m;
+        }
     }
 
     /// <param name="secondOrder">
@@ -494,7 +516,7 @@ public static class AnalysisRunner
         // sozinho pode deixar as diagonais todas frouxas e virar mecanismo (o peso sem a protensão dos tirantes, por exemplo).
         var oneWay = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both });
         if ((oneWay || secondOrder) && model.Combinations.Count > 0 &&
-            CombinationMemory(model, model.Combinations.Count, FreeMemory()) is { } tooBig)
+            CombinationMemory(model, model.Combinations.Count, FreeMemory) is { } tooBig)
         {
             messages.Add(tooBig);
             return new ResultSet(version, model, [], messages) { Sway = sway, Plumb = prepared };
@@ -683,6 +705,10 @@ public static class AnalysisRunner
             };
             var r = ModalAnalysis.Run(model, s.Modes, cancel, null, options);
             messages.AddRange(r.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Note, d, "Modal")));
+            if (WalkwayVibration.Check(model, r) is { } walk)
+                messages.Add(new ResultMessage(walk.Verdict!.Ok ? MessageSeverity.Ok : MessageSeverity.Warning, "VIBRACAO_PASSARELA",
+                    string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                        $"Vibração da passarela (NBR 8800:2024, I.2.4, pelo modo vertical): f₀ = {walk.Symbols![0].Value:0.00} Hz, a_p = {walk.Value:0.000} m/s² para a_lim = {walk.Symbols[4].Value:0.00} m/s² (β = {walk.Symbols[3].Value:0.###}), {walk.Verdict.Utilization * 100:0} %{(walk.Verdict.Ok ? "" : ": não atende")}."), []));
             var states = r.Modes.Select(m => new ResultState($"Modo {m.Number}", ResultKind.Mode, new ModeShapeState(m.Shape, model))
             {
                 Mode = new ModeInfo(m.Number, m.Frequency, m.Period, m.MassRatio),

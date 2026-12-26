@@ -129,19 +129,7 @@ public sealed partial class ConcreteMemberDesigner
         double bottom = 0, top = 0;
         // Os nós da corrida toda: barra que passa pelo apoio (negativa única, traspasse) cruza também os nós dos vizinhos,
         // e a corrida inteira fica na mesma altura.
-        var nodes = new List<Node> { m.Start, m.End };
-        foreach (var from in new[] { m.Start, m.End })
-        {
-            var (current, node) = (m, from);
-            var seen = new HashSet<int> { m.Id };
-            while (ContinuesAt(model, current, node) is { } id && seen.Add(id))
-            {
-                current = model.GetMember(id);
-                node = current.Start == node ? current.End : current.Start;
-                nodes.Add(node);
-            }
-        }
-
+        var nodes = RunNodes(model, m);
         foreach (var n in nodes)
             foreach (var k in model.Members.Where(o => o.Id != m.Id && (o.Start == n || o.End == n) && IsConcrete(o.Material)
                          && model.EffectiveDesign(o).Role == MemberRole.Beam && !Inner(o)
@@ -164,6 +152,25 @@ public sealed partial class ConcreteMemberDesigner
             }
 
         return (bottom, top);
+    }
+
+    // Nós da corrida de vigas alinhadas a que a viga pertence (os dela e os dos vizinhos, andando pelos dois lados).
+    private static List<Node> RunNodes(StructuralModel model, Member m)
+    {
+        var nodes = new List<Node> { m.Start, m.End };
+        foreach (var from in new[] { m.Start, m.End })
+        {
+            var (current, node) = (m, from);
+            var seen = new HashSet<int> { m.Id };
+            while (ContinuesAt(model, current, node) is { } id && seen.Add(id))
+            {
+                current = model.GetMember(id);
+                node = current.Start == node ? current.End : current.Start;
+                nodes.Add(node);
+            }
+        }
+
+        return nodes;
     }
 
     // Seção circular: caixa quadrada com área πD²/4 (1 %); devolve D.

@@ -30,14 +30,19 @@ public static class PendingChecks
         "ESFORCOS_SEM_2A_ORDEM", // análise linear em estrutura de média ou grande deslocabilidade (4.10.7)
         "FADIGA_PONTE_NAO_VERIFICADA", // barra de caminho de ponte sem as chaves da fadiga (Anexo H)
         "ENRIJECEDOR_NECESSARIO", // forças localizadas (5.7): atende só com o par de enrijecedores indicado
-        "MALHA_LAJE_GROSSA", // viga sob laje com malha acima de ℓ/12: parte da carga desce direto no pilar
+        "FURO_SECAO_REMANESCENTE", // furo na alma de viga de concreto sem a dispensa da 13.2.5.1
+        "MALHA_LAJE_GROSSA", // viga sob laje de triângulos ou cascas à mão acima de 0,25 m: parte da carga desce direto no pilar
         "ARMADURA_SUSPENSAO", // apoio indireto (18.3.6): atende só com os estribos de suspensão, que não entram no detalhamento
         "COMPOSTA_PRESILHAS_DIMENSIONAMENTO", // coluna com presilhas: presilhas e ligações não dimensionadas
         "COMPOSTA_FLUXO_CISALHAMENTO", // composta com presilhas ou solda intermitente fletida no eixo de simetria
         "MADEIRA_LIGACAO_ESPACAMENTOS", // ligação por pinos sem espaçamentos e bordas da NBR 7190-1
         "MADEIRA_AREA_LIQUIDA_PENDENTE", // ligação de madeira na ponta sem os dados para a área líquida
         WebOpeningsNote, // barra com furo na alma que a norma da barra ainda não verifica
+        PreliminaryBaseNote, // base de apoio pré-dimensionada pelo programa, não gravada no modelo
     };
+
+    /// <summary>Base de pilar sem ligação gravada, verificada com a base que o gerador faria (pré-dimensionamento).</summary>
+    public const string PreliminaryBaseNote = "BASE_PRE_DIMENSIONADA";
 
     /// <summary>Nota de pendência da barra com furo na alma (formato 47) sem verificação do furo.</summary>
     public const string WebOpeningsNote = "FURO_NA_ALMA_NAO_VERIFICADO";

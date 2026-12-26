@@ -411,7 +411,7 @@ public sealed class AnalysisModel
             Math.Abs(Vector3.Dot(o[(i + 1) % 4] - o[i], o[(i + 2) % 4] - o[(i + 1) % 4])) <= tolerance * (o[(i + 1) % 4] - o[i]).Length);
         if (rectangle)
         {
-            return PanelMesher.Rectilinear(model, o, plate.MeshSize, properties, through: inPlate, tolerance: tolerance).Shells;
+            return PanelMesher.Rectilinear(model, o, plate.MeshSize, properties, through: inPlate, tolerance: tolerance, refine: ColumnRefinement(model, plate, tolerance)).Shells;
         }
 
         return inPlate.All(p => o.Any(c => (c - p).Length <= tolerance))
@@ -457,7 +457,7 @@ public sealed class AnalysisModel
                 && (InsidePlate(plate, p, tolerance) || OnSides(o, p, tolerance) || openings.Any(h => OnSides(h, p, tolerance))))
             .Concat(RegionCorners(plate, tolerance))
             .ToList();
-        return PanelMesher.Rectilinear(model, o, plate.MeshSize, properties, openings, through, tolerance).Shells;
+        return PanelMesher.Rectilinear(model, o, plate.MeshSize, properties, openings, through, tolerance, ColumnRefinement(model, plate, tolerance)).Shells;
     }
 
     /// <summary>
@@ -953,6 +953,79 @@ public sealed class AnalysisModel
 
         notes.Add($"Placa {plate.Id}: {count} elementos no rebaixo, deslocados na normal; {steps} nós ligados ao plano da laje por corpo rígido no degrau.");
         return result;
+    }
+
+    /// <summary>
+    /// A malha da placa sai em quadriláteros com as linhas de refino junto aos pilares (contorno e aberturas com lados
+    /// paralelos ou perpendiculares ao primeiro, laje e não parede). Senão, triângulos sem refino: a viga que chega ao
+    /// pilar pode perder cortante com malha grossa, e a verificação deixa pendência.
+    /// </summary>
+    public static bool RefinesAtColumns(Plate plate, double tolerance = 1e-6)
+    {
+        var o = plate.Outline;
+        if (plate.Kind == PlateKind.Wall || o.Count < 4)
+        {
+            return false;
+        }
+
+        var u = (o[1] - o[0]).Normalized();
+        var v = Vector3.Cross(PlaneGeometry.Normal(o), u);
+        bool Orthogonal(IReadOnlyList<Vector3> polygon) => Enumerable.Range(0, polygon.Count).All(i =>
+        {
+            var side = polygon[(i + 1) % polygon.Count] - polygon[i];
+            return Math.Abs(Vector3.Dot(side, u)) <= tolerance || Math.Abs(Vector3.Dot(side, v)) <= tolerance;
+        });
+        return Orthogonal(o) && (plate.Openings ?? Array.Empty<IReadOnlyList<Vector3>>()).All(Orthogonal);
+    }
+
+    /// <summary>
+    /// Linhas de refino da malha de quadriláteros de uma laje em volta de cada pilar (barra que sai do plano): a h/4,
+    /// h/8, ... até 12,5 cm do pilar nos dois eixos da placa, somadas à grade regular sem mudá-la. Com a malha uniforme, a
+    /// laje em volta do pilar leva a carga direto ao nó dele e a viga que chega ao pilar perde cortante: no teste de
+    /// 12 x 12 m com vigas a cada 6 m, −43% com passo de 1 m e −12% com 0,5 m; com as linhas, menos de 5% de 0,25 a 2 m
+    /// (SlabBeamShearMeshTests). A malha de triângulos (contorno inclinado) não refina.
+    /// </summary>
+    private static IReadOnlyList<Vector3> ColumnRefinement(StructuralModel model, Plate plate, double tolerance)
+    {
+        var points = new List<Vector3>();
+        if (plate.Kind == PlateKind.Wall || plate.MeshSize <= 0 || plate.Outline.Count < 3)
+        {
+            return points;
+        }
+
+        var o = plate.Outline;
+        var normal = PlaneGeometry.Normal(o);
+        var u = (o[1] - o[0]).Normalized();
+        var v = Vector3.Cross(normal, u);
+        bool InPlane(Node n) => Math.Abs(Vector3.Dot(new Vector3(n.X, n.Y, n.Z) - o[0], normal)) <= tolerance;
+        bool OnOutline(Node n) => Enumerable.Range(0, o.Count).Any(i =>
+        {
+            var (a, ab, p) = (o[i], o[(i + 1) % o.Count] - o[i], new Vector3(n.X, n.Y, n.Z));
+            var t = Math.Clamp(Vector3.Dot(p - a, ab) / Vector3.Dot(ab, ab), 0, 1);
+            return (a + ab * t - p).Length <= tolerance;
+        });
+        var columns = model.Members
+            .SelectMany(m => new[] { (At: m.Start, Other: m.End), (At: m.End, Other: m.Start) })
+            .Where(e => InPlane(e.At) && !InPlane(e.Other) && (InsidePlate(plate, new Vector3(e.At.X, e.At.Y, e.At.Z), tolerance) || OnOutline(e.At)))
+            .Select(e => e.At)
+            .DistinctBy(n => n.Id);
+        // h/4, h/8, ... até 12,5 cm (pelo menos uma linha): a malha de 2 m ainda perdia 12% só com h/4.
+        var steps = new List<double> { plate.MeshSize / 4 };
+        while (steps[^1] / 2 >= 0.125 - 1e-9)
+        {
+            steps.Add(steps[^1] / 2);
+        }
+
+        foreach (var n in columns)
+        {
+            var p = new Vector3(n.X, n.Y, n.Z);
+            foreach (var d in steps)
+            {
+                points.AddRange(new[] { p + u * d, p - u * d, p + v * d, p - v * d });
+            }
+        }
+
+        return points;
     }
 
     /// <summary>

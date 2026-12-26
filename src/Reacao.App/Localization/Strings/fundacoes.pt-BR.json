@@ -107,5 +107,5 @@
   "foundations.lever.h": "Viga alavanca: altura h (m)",
   "foundations.lever.item": "Viga alavanca: armadura de cima e estribos",
   "foundations.lever.value": "As = {0}; Asw/s = {1}",
-  "foundations.lever.trail": "Viga alavanca {0} × {1}, com os esforços de cálculo da verificação junto ao pilar: Md = {2} (tração em cima, NBR 6118 17.2.2) e Vd = {3} (modelo I, 17.4.2.2). Armadura de cima As = {4}; estribos Asw/s = {5}; VRd2 = {6}. Não atende quando a armadura passa da máxima ou a biela esmaga."
+  "foundations.lever.trail": "Viga alavanca {0} × {1}, com os esforços de cálculo da verificação junto ao pilar: Md = {2} (tração em cima, NBR 6118 17.2.2) e Vd = {3} (modelo I, 17.4.2.2). Armadura de cima As = {4}; estribos Asw/s = {5}; VRd2 = {6}. Não atende quando a seção pede armadura de compressão (14.6.4.3: aumente a altura), quando a armadura passa da máxima ou quando a biela esmaga."
 }

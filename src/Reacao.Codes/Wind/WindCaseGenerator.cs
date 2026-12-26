@@ -334,6 +334,10 @@ public static class WindCaseGenerator
             try
             {
                 roofCe = oneSlope ? code.Coefficients.OneSlopeRoof(eave, b, a, Math.Round(theta, 6)) : code.Coefficients.TwoSlopeRoof(eave, b, a, Math.Round(theta, 6));
+                // Túnel virtual (malha grossa, 26/12): a água de sotavento de galpão comprido passa da tabela com vento
+                // perpendicular à cumeeira (15 × 70 m: −0,6 contra −0,4). Só aviso até a malha média confirmar.
+                if (!oneSlope && Math.Max(a, b) > 2 * Math.Min(a, b))
+                    warnings.AddPt($"Galpão comprido (a/b = {Math.Max(a, b) / Math.Min(a, b):0.##}): com vento perpendicular à cumeeira, o túnel virtual deu na água de sotavento mais sucção que a Tabela 7 (até −0,6 contra −0,4 em 15 × 70 m, malha grossa). Confira pelo túnel virtual as terças e as vigas do lado de sotavento.");
             }
             catch (ArgumentOutOfRangeException ex)
             {
@@ -836,7 +840,8 @@ public static class WindCaseGenerator
     /// <summary>
     /// Cobertura isolada (7.2, panos sem paredes): uma água pela Tabela 24 e duas águas simétricas pela Tabela 25, só com o
     /// vento perpendicular à geratriz. Dois casos por direção (carregamentos 1 e 2), com Cpi zero na origem; o terreno é a
-    /// menor cota dos nós do modelo e q vale no topo. Fora das condições de 7.2.1 a direção fica sem caso, com aviso.
+    /// menor cota dos nós do modelo e q vale no topo. Inclinação fora de 7.2.1 deixa a cobertura sem caso, com aviso; altura livre abaixo do
+    /// mínimo usa a tabela mesmo assim, com aviso (sem levantamento seria contra a segurança).
     /// </summary>
     private static WindGeneration IsolatedRoof(
         StructuralModel model, Nbr6123 code, double v0, double s1, TerrainCategory category, BuildingClass? buildingClass, int s3Group,
@@ -908,11 +913,10 @@ public static class WindCaseGenerator
             }
             var along = points.Select(p => Vector3.Dot(p, w)).ToList();
             var (start, depth) = (along.Min(), along.Max() - along.Min());
+            // Cobertura baixa: a tabela não vale, mas ficar sem levantamento seria contra a segurança (o atrito a 0° esconderia
+            // o pano da pendência de pano sem vento). Usa os coeficientes da tabela, com aviso para conferir pelo túnel.
             if (free < d.AlturaMinima * depth - 1e-9)
-            {
-                warnings.AddPt($"Vento a {direction:0}°: altura livre {free:0.##} m < {d.AlturaMinima:0.##}·ℓ2 = {d.AlturaMinima * depth:0.##} m; a Tabela {(oneSlope ? "24" : "25")} não vale (7.2.1), sem caso.");
-                continue;
-            }
+                warnings.AddPt($"Vento a {direction:0}°: altura livre {free:0.##} m < {d.AlturaMinima:0.##}·ℓ2 = {d.AlturaMinima * depth:0.##} m, fora da Tabela {(oneSlope ? "24" : "25")} (7.2.1): usados os coeficientes da tabela por aproximação; confira pelo túnel virtual.");
             for (var loading = 1; loading <= 2; loading++)
             {
                 // Coeficiente positivo empurra a face de cima para baixo.

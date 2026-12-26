@@ -140,7 +140,9 @@ public static partial class GeneratorEdits
             if (d.Space != ModelSpace.Space)
                 return d;
             // No modelo espacial, a treliça de barras rotuladas não tem rigidez nenhuma fora do próprio plano (mecanismo em cada
-            // nó): os nós ficam travados fora do plano, como pelas terças e pelo contraventamento que a seguram na obra.
+            // nó): os nós ficam travados fora do plano, como pelas terças e pelo contraventamento que a seguram na obra. O modelo
+            // continua espacial: passar a plano XZ travava o cálculo quando a treliça era copiada ou girada para fora do plano, e
+            // as cópias levam os apoios.
             var outOfPlane = lines.SelectMany(l => new[] { l.Start, l.End }).Select(p => DrawEdits.NodeAt(d, p)!.Id).Distinct()
                 .Where(id => !d.Supports.ContainsKey(id)).ToList();
             bool[] fixes = [alongY, !alongY, false, false, false, false];

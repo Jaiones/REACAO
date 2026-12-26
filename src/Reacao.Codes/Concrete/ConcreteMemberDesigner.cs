@@ -36,19 +36,39 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
-        return MemberChecksRunner.Each(model, memberIds, cancellationToken, m => CheckMember(model, m, forces, ultimate));
+        return MemberChecksRunner.Each(model, memberIds, cancellationToken, m => CheckMember(model, m, forces, ultimate) is var r && ClassNote(m.Material) is { } note
+            ? r with { Notes = r.Notes.Append(note).ToList() }
+            : r);
     }
 
-    /// <summary>Material de concreto: pelo tipo ou, sem tipo, pelo nome Cxx.</summary>
+    /// <summary>Material de concreto: pelo tipo ou, sem tipo, pela classe Cxx no campo de classe ou no nome.</summary>
     public static bool IsConcrete(Material material) =>
         material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete
-        || (material.Kind == MaterialKind.Unspecified && Fck(material) is not null);
+        || (material.Kind == MaterialKind.Unspecified && (NamedFck(material.Grade, ClassName()) ?? NamedFck(material.Name, ClassName())) is not null);
 
-    // Sem o tipo, só o nome que começa pela classe conta como concreto ("C30"); com o tipo de concreto, a classe vale em
-    // qualquer palavra do nome ("Concreto C30", "Bloco C 35").
-    private static double? Fck(Material material) =>
-        (material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete ? AnyClassName() : ClassName()).Match(material.Name) is { Success: true } match
-            ? double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+    /// <summary>
+    /// f_ck (MPa): o campo <see cref="Material.Fck"/> (kN/m², formato 48), depois a classe do campo
+    /// <see cref="Material.Grade"/> e, sem eles, a do nome. Sem o tipo, só o nome que começa pela classe conta ("C30"); com o
+    /// tipo de concreto, a classe vale em qualquer palavra do nome ("Concreto C30", "Bloco C 35").
+    /// </summary>
+    private static double? Fck(Material material) => FieldFck(material) ?? NameFck(material);
+
+    /// <summary>f_ck (MPa) do material de concreto pela mesma ordem da verificação das barras; nulo sem classe.</summary>
+    public static double? FckOf(Material material) => Fck(material);
+
+    private static double? FieldFck(Material material) => material.Fck is > 0 and var f ? f / 1000 : NamedFck(material.Grade, AnyClassName());
+
+    private static double? NameFck(Material material) =>
+        NamedFck(material.Name, material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete ? AnyClassName() : ClassName());
+
+    private static double? NamedFck(string? text, Regex regex) =>
+        text is not null && regex.Match(text.Trim()) is { Success: true } match ? double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+
+    /// <summary>Aviso quando o f_ck ou a classe dos dados do material discorda da classe no nome: vale o dado.</summary>
+    private static CriteriaIssue? ClassNote(Material material) =>
+        FieldFck(material) is { } field && NameFck(material) is { } named && Math.Abs(field - named) > 0.05
+            ? new(CriteriaIssueKind.Note, "CONCRETO_CLASSE_DIVERGE", $"O material \"{material.Name}\" tem f_ck = {field.ToString("0.#", CultureInfo.InvariantCulture)} MPa nos dados, diferente do C{named.ToString("0", CultureInfo.InvariantCulture)} do nome: a verificação usa os dados. Corrija o nome ou os dados do material.", new NormReference("ABNT NBR 6118", "2023", "8.2.1"))
+            : null;
 
     [GeneratedRegex(@"^C(\d{2})\b")]
     private static partial Regex ClassName();
@@ -67,7 +87,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (!IsConcrete(m.Material))
             return Refuse(m, "MATERIAL_NAO_CONCRETO", $"O material \"{m.Material.Name}\" não é concreto.");
         if (Fck(m.Material) is not { } fck || fck < 20 || fck > 90)
-            return Refuse(m, "CONCRETO_SEM_FCK", $"O nome do concreto \"{m.Material.Name}\" não diz a classe (C20 a C90), então falta o f_ck. Ponha a classe no nome do material, por exemplo \"Concreto C30\".");
+            return Refuse(m, "CONCRETO_SEM_FCK", $"O concreto \"{m.Material.Name}\" não tem f_ck entre C20 e C90: informe o f_ck ou a classe nos dados do material, ou ponha a classe no nome, por exemplo \"Concreto C30\".");
         if (m.Section.Bounds is not { } bounds || !m.IsPrismatic)
             return Refuse(m, "SECAO_SEM_DIMENSOES", "A seção não tem as dimensões gravadas (só seções retangulares, T e L).");
         var (b, h) = (bounds.YMax - bounds.YMin, bounds.ZMax - bounds.ZMin);
@@ -240,6 +260,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         notes.AddRange(Suspension(model, m, h, forces));
         notes.AddRange(CoarseSlabMesh(model, m));
+        checks.AddRange(WebHoles(m, h, criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn), stations, notes));
 
         // Compressão relevante pede flexo-compressão (17.2.5), que a viga não faz: não verificada, em vez de "atende".
         if (-stations.Min(s => s.F.N) > 0.1 * concrete.Fcd * ac)
@@ -359,13 +380,57 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     }
 
     /// <summary>
-    /// Laje maciça apoiada na viga com malha grossa: a carga da casca junto ao pilar desce direto no nó, e a viga perde
-    /// esforço (prédio de 16 pavimentos da UFRJ, contra a malha de 0,25 m: malha de 0,5 m, −3 % no momento e −9 % na
-    /// cortante da ponta; 1 m, −20 % e −39 %). Pendência quando a malha passa de ℓ/12 da viga. shortcut: só a laje com
-    /// uma borda colinear à viga; trocar por uma medida pela reação da casca se aparecer viga dentro da laje.
+    /// Furos na alma (formato 47) pela 13.2.5.1: distância mínima à face (5 cm e 2·c, obrigatória) e as condições a, b e
+    /// c que dispensam a verificação da seção remanescente. Furo que não cumpre a distância reprova; furo dispensado
+    /// atende; os outros ficam com a pendência FURO_SECAO_REMANESCENTE, porque a seção furada não é verificada. A zona
+    /// tracionada vem do sinal do maior momento na seção do furo. shortcut: distância ao apoio medida do nó, e não da face
+    /// do pilar; a condição d (armadura não cortada) fica com quem detalha, como em <see cref="BeamHoles.Check"/>.
+    /// </summary>
+    private static IEnumerable<MemberCheck> WebHoles(Member m, double h, double cover, List<(string Combination, SectionForces F)> stations,
+        List<CriteriaIssue> notes)
+    {
+        var holes = m.WebOpenings.OrderBy(o => o.Position).ToList();
+        var face = Math.Max(0.05, 2 * cover);
+        var pending = new List<string>();
+        for (var k = 0; k < holes.Count; k++)
+        {
+            var o = holes[k];
+            var gap = holes.Where((_, j) => j != k).Select(n => Math.Abs(n.Position - o.Position) - (n.Width + o.Width) / 2)
+                .DefaultIfEmpty(double.PositiveInfinity).Min();
+            var x = stations.MinBy(s => Math.Abs(s.F.X - o.Position)).F.X;
+            var at = stations.Where(s => Math.Abs(s.F.X - x) < 1e-9).MaxBy(s => Math.Abs(s.F.My));
+            var tension = at.F.My >= 0 ? o.Offset < 0 : o.Offset > 0;  // My positivo traciona a face de baixo
+            var toFace = Math.Max(h / 2 - Math.Abs(o.Offset) - o.Height / 2, 0);
+            var toSupport = Math.Max(Math.Min(o.Position, m.Length - o.Position) - o.Width / 2, 0);
+            var r = BeamHoles.Check(new BeamHole(Math.Max(o.Width, o.Height), toFace, toSupport, Math.Max(gap, 1e-9), tension), h, cover);
+            var u = toFace > 0 ? face / toFace : double.PositiveInfinity;
+            if (!r.Allowed || r.Exempt)
+                yield return new MemberCheck("FURO.nbr6118", $"Furo na alma em x = {o.Position:0.##} m", Norm with { Item = "13.2.5.1" }, at.Combination, o.Position, u,
+                    Step("FURO.nbr6118", r.Allowed ? "Furo dispensado da verificação da seção remanescente" : "Distância do furo à face", "dface ≥ máx(5 cm; 2·c)", u,
+                        Sym("dface", toFace, "m", "da borda do furo à face mais próxima"), Sym("c", cover, "m", "cobrimento nominal"),
+                        Sym("ϕfuro", Math.Max(o.Width, o.Height), "m", "maior medida do furo"), Sym("dapoio", toSupport, "m", "do furo ao nó do apoio")))
+                { Forces = at.F };
+            else
+                pending.Add($"x = {o.Position:0.##} m (falha {string.Join(", ", r.Failed)})");
+        }
+
+        if (pending.Count > 0)
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "FURO_SECAO_REMANESCENTE",
+                $"Furo(s) na alma sem a dispensa da 13.2.5.1 ({string.Join("; ", pending)}): a seção remanescente não foi verificada."));
+    }
+
+    /// <summary>
+    /// Laje apoiada na viga com malha grossa: a carga da casca junto ao pilar desce direto no nó, e a viga perde esforço
+    /// (prédio de 16 pavimentos da UFRJ, contra a malha de 0,25 m: malha de 0,5 m, −3 % no momento e −9 % na cortante da
+    /// ponta; 1 m, −20 % e −39 %). A malha de quadriláteros da laje-objeto refina sozinha junto aos pilares e não precisa
+    /// de aviso (Reacao.Solver.Tests.SlabBeamShearMeshTests); a de triângulos (contorno torto) e as cascas lançadas à mão
+    /// não refinam: pendência quando o elemento ao longo da viga passa de 0,25 m, que fica a 3 % da cortante. shortcut: a
+    /// laje-objeto só conta com uma borda colinear à viga; trocar por uma medida pela reação da casca se aparecer viga
+    /// dentro de laje de contorno torto.
     /// </summary>
     private static IEnumerable<CriteriaIssue> CoarseSlabMesh(StructuralModel model, Member m)
     {
+        const double fine = 0.25;
         var (a, b) = (m.StartPoint, m.EndPoint);
         var dir = (b - a).Normalized();
         static double ToSegment(Vector3 x, Vector3 p, Vector3 q)
@@ -375,15 +440,34 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             return (x - (p + pq * t)).Length;
         }
 
-        var coarse = model.Plates.Where(p => p.Kind == PlateKind.Slab && p.MeshSize > m.Length / 12 + 1e-9).FirstOrDefault(p =>
+        var coarse = model.Plates.Where(p => p.Kind == PlateKind.Slab && p.MeshSize > fine + 1e-9 && !Reacao.Core.Preprocessing.AnalysisModel.RefinesAtColumns(p)).FirstOrDefault(p =>
             Enumerable.Range(0, p.Outline.Count).Any(e =>
             {
                 var (p0, p1) = (p.Outline[e], p.Outline[(e + 1) % p.Outline.Count]);
                 return Math.Abs(Vector3.Dot((p1 - p0).Normalized(), dir)) > 0.999 && ToSegment((a + b) * 0.5, p0, p1) < 0.01;
             }));
         if (coarse is not null)
+        {
             yield return new CriteriaIssue(CriteriaIssueKind.Note, "MALHA_LAJE_GROSSA",
-                $"A laje {coarse.Id} apoiada nesta viga tem malha de {coarse.MeshSize:0.##} m, acima de ℓ/12 = {m.Length / 12:0.##} m: parte da carga da laje desce direto no pilar, e o momento e a cortante da viga podem estar abaixo do real. Refine a malha da laje.");
+                $"A laje {coarse.Id} apoiada nesta viga tem malha de triângulos de {coarse.MeshSize:0.##} m, acima de {fine:0.##} m, que não refina junto aos pilares: parte da carga da laje desce direto no pilar, e o momento e a cortante da viga podem estar abaixo do real. Refine a malha da laje ou deixe o contorno em esquadro.");
+            yield break;
+        }
+
+        // Cascas de laje lançadas à mão (não as da malha das placas) com um lado sobre a viga saindo de uma ponta dela.
+        static Vector3 P(Node n) => new(n.X, n.Y, n.Z);
+        bool Flat(ShellElement s) => Math.Abs(Vector3.Cross(P(s.Nodes[1]) - P(s.Nodes[0]), P(s.Nodes[2]) - P(s.Nodes[0])).Normalized().Z) > 0.7;
+        bool AtEnd(Vector3 x) => (x - a).Length < 0.01 || (x - b).Length < 0.01;
+        var longest = model.Shells.Where(s => s.Id < Reacao.Core.Preprocessing.AnalysisModel.PlateShellBlock && Flat(s))
+            .SelectMany(s => s.Nodes.Select((n, i) => (P: P(n), Q: P(s.Nodes[(i + 1) % s.Nodes.Count]))))
+            .Where(e => ToSegment(e.P, a, b) < 0.01 && ToSegment(e.Q, a, b) < 0.01 && (AtEnd(e.P) || AtEnd(e.Q)))
+            .Select(e => (e.Q - e.P).Length)
+            .DefaultIfEmpty(0)
+            .Max();
+        if (longest > fine + 1e-9)
+        {
+            yield return new CriteriaIssue(CriteriaIssueKind.Note, "MALHA_LAJE_GROSSA",
+                $"As cascas lançadas sobre esta viga têm lado de {longest:0.##} m ao longo dela, acima de {fine:0.##} m, e não refinam junto aos pilares: parte da carga desce direto no pilar, e o momento e a cortante da viga podem estar abaixo do real. Refine as cascas junto aos pilares ou lance a laje como laje.");
+        }
     }
 
     /// <summary>

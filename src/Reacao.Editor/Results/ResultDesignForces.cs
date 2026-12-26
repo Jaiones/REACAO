@@ -26,6 +26,12 @@ public sealed class ResultDesignForces : IDesignForces
 
     // Redução da NBR 6120 (6.12): por trecho de pilar do cálculo, quanto sai da força normal de cada caso variável de uso.
     private readonly Dictionary<int, (string Case, double Cut)[]> _reduction;
+
+    /// <summary>
+    /// Redução da NBR 6120 aplicada (vazia sem <c>Analysis.LoadReduction</c>): por trecho de pilar do cálculo, a parcela tirada
+    /// da força normal de cada caso redutível (kN, no sinal da força normal: negativa = compressão a menos).
+    /// </summary>
+    public IReadOnlyDictionary<int, (string Case, double Cut)[]> Reduction => _reduction;
     private readonly Dictionary<string, Dictionary<string, double>> _factors;
 
     // Barras que chegam a cada nó e nós presos por outra coisa, para achar a ponta livre do balanço.
@@ -43,7 +49,8 @@ public sealed class ResultDesignForces : IDesignForces
     /// <inheritdoc/>
     /// <remarks>
     /// Os mesmos pavimentos e B_2 da aba Estabilidade global e do memorial, em X e Y de cada combinação última; uma vez por
-    /// resultado. Só na análise linear do Reação: com P-Delta os deslocamentos já são de 2ª ordem.
+    /// resultado. Só na análise linear do Reação: com P-Delta os deslocamentos já são de 2ª ordem. Combinação em que o B_2
+    /// é recusado (instável em 1ª ordem) dá B_2 infinito e grande deslocabilidade.
     /// </remarks>
     public (double B2, Reacao.Codes.Stability.SwayClass Class)? Displaceability => Set.SecondOrder == false
         ? SwayCache.GetValue(Set, s => new(Sway(s, _model, Combinations))).Value
@@ -63,9 +70,11 @@ public sealed class ResultDesignForces : IDesignForces
                 }
                 catch (ArgumentException)
                 {
-                    return null;
+                    // Com força horizontal no andar (o Build já tirou o resto), a recusa é instabilidade de 1ª ordem ou
+                    // deslocamento contra a força: largar a combinação deixava o pior B_2 das outras dizer "pequena".
+                    return ((double, Reacao.Codes.Stability.SwayClass)?)(double.PositiveInfinity, Reacao.Codes.Stability.SwayClass.Large);
                 }
-            }).Where(r => r is { Item1: var b } && double.IsFinite(b)).ToList();
+            }).Where(r => r is not null).ToList();
         return all.Count == 0 ? null : all.MaxBy(r => r!.Value.Item1);
     }
 
@@ -170,8 +179,12 @@ public sealed class ResultDesignForces : IDesignForces
         if (combination is not null && _reduction.TryGetValue(piece, out var cuts) && _factors.TryGetValue(combination, out var factors))
             foreach (var (name, cut) in cuts)
                 n -= factors.GetValueOrDefault(name) * cut;
-        return new SectionForces(x, n, f.Vy, f.Vz, f.T, f.My, f.Mz);
+        return new SectionForces(x, Clean(n), Clean(f.Vy), Clean(f.Vz), Clean(f.T), Clean(f.My), Clean(f.Mz));
     }
+
+    // Resíduo de arredondamento do motor (milésimo de newton) não é esforço: um N de −10⁻¹⁷ kN fazia da barra só fletida
+    // ou tracionada uma barra comprimida, com o limite de esbeltez de 200 no lugar de 300.
+    private static double Clean(double v) => Math.Abs(v) < 1e-6 ? 0 : v;
 
     public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
     {

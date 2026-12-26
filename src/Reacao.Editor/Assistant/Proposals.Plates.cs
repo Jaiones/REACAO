@@ -133,7 +133,7 @@ public sealed record PlateLoadOp(string Caso, IReadOnlyList<int> Lajes, double V
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
         var c = Check(d);
-        return [.. Lajes.Distinct().Select(id => new ProposalChange($"caso {c.Name}, laje {id}, carga por área", "—", $"{F(Valor)} kN/m² em Z" + (Math.Abs(Valor) > 100 ? " (valor alto para kN/m²: confira se não veio em N/m² ou kgf/m²)" : "")))];
+        return [.. Lajes.Distinct().Select(id => new ProposalChange($"caso {c.Name}, laje {id}, carga por área", "—", $"{F(Valor)} kN/m² em Z" + (Math.Abs(Valor) > 100 ? " (valor alto para kN/m²: confira se não veio em N/m² ou kgf/m²)" : "") + UpwardWarning(c, Valor)))];
     }
 
     internal override EditCommand ToEdit(ModelDocument d)

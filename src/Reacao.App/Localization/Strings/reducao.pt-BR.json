@@ -1,6 +1,6 @@
 {
   "cmd.results.loadReduction": "Redução NBR 6120",
-  "tip.results.loadReduction": "Redução das cargas variáveis nos pilares pelo número de pisos (NBR 6120:2019, 6.12 e Tabela 19). Só consulta.",
+  "tip.results.loadReduction": "Redução das cargas variáveis nos pilares pelo número de pisos (NBR 6120:2019, 6.12 e Tabela 19). Pode entrar na força normal de dimensionamento dos pilares.",
   "reduction.title": "Redução de cargas (NBR 6120)",
   "reduction.case": "Caso variável",
   "reduction.floors": "Uso dos pisos",
@@ -17,7 +17,10 @@
   "reduction.use.default": "uso redutível",
   "reduction.noColumns": "Nenhum pilar vertical no modelo.",
   "reduction.noCase": "Escolha o caso variável calculado.",
-  "reduction.summary": "{0} prumadas, caso {1}. Pisos com o mesmo uso contam juntos; não redutível fica com αₙ = 1. A redução não entra nas combinações.",
+  "reduction.summary": "{0} prumadas, caso {1}. Pisos com o mesmo uso contam juntos; não redutível fica com αₙ = 1. A redução não muda as combinações nem os diagramas: com a opção ligada, entra só na força normal de dimensionamento dos pilares.",
   "edit.reductionFloors": "usos dos pisos da redução",
-  "reduction.consultOnly": "Só consulta: a força reduzida não entra nas combinações, na verificação dos pilares, nas fundações nem no memorial. Eles usam a carga variável inteira, a favor da segurança."
+  "reduction.consultOnly": "Só consulta: a força reduzida não entra nas combinações, na verificação dos pilares, nas fundações nem no memorial. Eles usam a carga variável inteira, a favor da segurança. Marque a caixa para aplicar nos pilares.",
+  "edit.setLoadReduction": "aplicar a redução da NBR 6120",
+  "reduction.apply": "Aplicar no dimensionamento dos pilares",
+  "reduction.applied": "Aplicada: a força normal de dimensionamento dos pilares usa a carga variável reduzida (vale no próximo cálculo e no memorial). Momentos, cortantes, reações, fundações e os diagramas seguem com a carga inteira."
 }

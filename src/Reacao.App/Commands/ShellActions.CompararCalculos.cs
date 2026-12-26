@@ -5,4 +5,7 @@ public partial interface IShellActions
 {
     /// <summary>Mostra lado a lado massa, maior deslocamento e maior aproveitamento do cálculo anterior e do atual.</summary>
     void CompareRuns() { }
+
+    /// <summary>Compara o projeto aberto com outra revisão gravada: modelo e aproveitamento, na tela e no memorial.</summary>
+    void CompareRevision() { }
 }

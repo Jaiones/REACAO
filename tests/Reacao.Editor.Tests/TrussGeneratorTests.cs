@@ -1,3 +1,5 @@
+using Reacao.Editor.Scene;
+using Reacao.Editor.Results;
 using Reacao.Core.Model;
 using Reacao.Editor.Assistant;
 using Reacao.Editor.Document;
@@ -96,5 +98,24 @@ public sealed class TrussGeneratorTests
         Assert.Equal(25, s.Document.Members.Count);
         Assert.True(s.History.Undo());
         Assert.Empty(s.Document.Members);
+    }
+
+    [Fact]
+    public void Trelica_copiada_para_fora_do_plano_calcula()
+    {
+        // Relato dos Bugs (26/12): com a treliça passada a modelo plano XZ, a matriz de 5 m em Y travava o cálculo. No modelo
+        // espacial, com os nós travados fora do plano, as cópias levam os apoios e calculam.
+        var d = Truss("pratt", 6, 1.5, 1.5);
+        Assert.Equal(ModelSpace.Space, d.Space);
+        var all = SelectionSet.Of(members: [.. d.Members.Keys], nodes: [.. d.Nodes.Keys]);
+        d = DrawEdits.Array(all, new Vec3(0, 5, 0), 2).Apply(d);
+        d = d with
+        {
+            LoadCases = d.LoadCases.Add(new LoadCaseEntry(d.NextLoadCaseKey, "G", true, 1.0, []) { Nature = LoadNature.Permanent }),
+            NextLoadCaseKey = d.NextLoadCaseKey + 1,
+        };
+        var set = AnalysisRunner.Run(d, 1, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(set.Messages, m => m.Severity == MessageSeverity.Error);
+        Assert.Equal(3 * 2, d.Supports.Values.Count(s => s.Fixes[2]));
     }
 }

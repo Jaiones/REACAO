@@ -1,0 +1,10 @@
+{
+  "cmd.results.compareRevision": "Compare with revision…",
+  "tip.results.compareRevision": "Pick another saved revision of the project (.reacao). The program analyses and checks it and shows what changed in the model (nodes, members, supports, cases, combinations, sections, foundations) and in each element's utilization. The comparison goes into the report while the model stays the same.",
+  "revision.needResults": "Run the analysis before comparing with another revision.",
+  "revision.stage": "Analysing the previous revision",
+  "revision.title": "{0} × current project",
+  "revision.utilization": "Utilization: {0}",
+  "revision.same": "No difference in the model or in utilization",
+  "revision.done": "{0} change(s) in the model and {1} in utilization. The comparison goes into the report while the model stays the same."
+}

@@ -347,5 +347,17 @@
   "connections.alike.done": "A mudança entrou também em {0} ligações iguais. Ctrl+Z desfaz todas.",
   "edit.connectionAlike": "editar {0} ligações iguais",
   "connections.generate.empty": "O modelo ainda não tem barras: lance a estrutura (Modelo › Geradores ou Barra) e calcule antes de gerar as ligações.",
-  "connections.generate.noClassic": "Nenhuma ligação clássica para gerar: só liga vigas e pilares de perfil I de pórtico, com a viga cabendo no apoio. Ligações de outras barras se criam pelos nós escolhidos (Criar)."
+  "connections.generate.noClassic": "Nenhuma ligação clássica para gerar: só liga vigas e pilares de perfil I de pórtico, com a viga cabendo no apoio. Ligações de outras barras se criam pelos nós escolhidos (Criar).",
+  "connections.rank.button": "Escolher pelo cálculo",
+  "connections.rank.tip": "Verifica todos os tipos que cabem neste encontro com os esforços do cálculo e lista os que atendem, do mais leve ao mais pesado.",
+  "connections.rank.noJunction": "Escolha uma ligação viga–apoio (base e emenda não entram).",
+  "connections.rank.running": "Verificando os tipos com os esforços do cálculo…",
+  "connections.rank.ok": "atende ({0}), {1} kg",
+  "connections.rank.done": "{0} de {1} tipo(s) atendem. Clique em Usar no que quiser.",
+  "connections.rank.use": "Usar",
+  "connections.rank.used": "Ligação trocada. Não há outros encontros iguais sem ligação.",
+  "connections.rank.alike": "Ligação trocada. {0} encontro(s) igual(is) sem ligação: confirme abaixo.",
+  "connections.rank.alikeRow": "Nó {0}: apoio {1}, viga {2}",
+  "connections.rank.apply": "Montar nos marcados",
+  "connections.rank.copied": "Montada em mais {0} encontro(s), num só passo de desfazer."
 }

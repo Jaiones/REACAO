@@ -156,9 +156,11 @@ public class Nbr6123BenchmarkTests
     /// </summary>
     internal static Dictionary<int, double> NormCe(StructuralModel m, double direction)
     {
-        var g = WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, [0.0, 1.0], [direction]);
-        var at1 = g.Cases[1].Case.PanelLoads.ToDictionary(l => l.Panel, l => l.Value);
-        return g.Cases[0].Case.PanelLoads.ToDictionary(l => l.Panel, l => -l.Value / (at1[l.Panel] - l.Value));
+        // Um Cpi por chamada: com os dois juntos, o caso " canto" das plantas L/T/U (ADR 0120 dec. 11) entra entre eles.
+        Dictionary<int, double> Loads(double cpi) => WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, [cpi], [direction])
+            .Cases[0].Case.PanelLoads.ToDictionary(l => l.Panel, l => l.Value);
+        var (at0, at1) = (Loads(0), Loads(1));
+        return at0.ToDictionary(l => l.Key, l => -l.Value / (at1[l.Key] - l.Value));
     }
 
     /// <summary>
