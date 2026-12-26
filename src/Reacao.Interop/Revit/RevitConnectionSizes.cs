@@ -16,6 +16,26 @@ public static class RevitConnectionSizes
         void Size(string name, string key) => Set(name, c.Values[key] * 1000);
         void Count(string name, double value) => list.Add((name, (int)Math.Round(value)));
         void Text(string name, string value) => list.Add((name, value));
+        // Os três textos andam juntos. Só o A325 tem os diâmetros métricos no catálogo; o A307 começa em 12,7 mm.
+        void Bolts(string prefix)
+        {
+            if (c.Texts.GetValueOrDefault("bolt.grade")?.Contains("A325", StringComparison.Ordinal) != true)
+                return;
+            Text($"{prefix}BoltsStandard", "ASTM A325M");
+            Text($"{prefix}BoltsMaterial", "10.9");
+            Text($"{prefix}BoltsSet", "Mu2S");
+        }
+
+        void Vertical()
+        {
+            Count("NumBolts", c.Values["bolt.rows"]);
+            // Sem isto o passo gravado não vale: o Revit reparte as linhas pela altura da terça.
+            Count("VertLayout", 1);
+            if (c.Values["bolt.rows"] > 1)
+                Size("VertIntermDist", "bolt.pitch");
+            Size("VertEdgeDist", "bolt.end");
+        }
+
         void Welds(params string[] names)
         {
             foreach (var name in names.Where(_ => Has("weld.leg")))
@@ -52,6 +72,7 @@ public static class RevitConnectionSizes
                 break;
 
             case "Single side end plate" when Has("plate.thickness", "plate.height", "plate.above", "bolt.diameter", "bolt.gauge", "bolt.edge", "bolt.end") && Rows(c) is { } rows:
+                Bolts("");
                 Size("PlateThickness", "plate.thickness");
                 Size("BoltsDiameter", "bolt.diameter");
                 Size("LayoutDist", "plate.above");
@@ -75,6 +96,7 @@ public static class RevitConnectionSizes
                 break;
 
             case "Gusset plate at one diagonal" when Has("plate.thickness", "bolt.diameter", "bolt.rows", "bolt.columns", "bolt.gauge", "bolt.end"):
+                Bolts("GD");
                 Size("PlateThickness", "plate.thickness");
                 Size("GDDiameter", "bolt.diameter");
                 Count("GDNoLines", c.Values["bolt.columns"]);
@@ -88,18 +110,16 @@ public static class RevitConnectionSizes
                 Welds("BeamGussetWeldTh");
                 break;
 
-            case "Purlin connection" when Has("plate.thickness", "bolt.diameter", "bolt.rows", "bolt.pitch"):
-                // Chapa dobrada em vez da cantoneira laminada, que não muda de espessura.
-                Count("UseFoldedBeam", 1);
-                Size("ShoeThick", "plate.thickness");
-                Size("BoltsDiameter", "bolt.diameter");
-                if (c.Values["bolt.rows"] > 1)
-                {
-                    Size("IntermDist", "bolt.pitch");
-                    Size("IntermDistMain", "bolt.pitch");
-                }
-
-                Welds("ShoeWeldThick");
+            case "Single purlin plate" when Has("plate.thickness", "plate.width", "bolt.diameter", "bolt.rows", "bolt.pitch", "bolt.end"):
+                Size("CleatThick", "plate.thickness");
+                Count("CreateRib", 0);
+                Size("BoltDiameter1", "bolt.diameter");
+                // Uma coluna no meio da chapa.
+                Count("HorizLayout", 1);
+                Set("HorizontalDistance", 0);
+                Set("HorizEdgeDistance", c.Values["plate.width"] * 500);
+                Vertical();
+                Welds("WeldSize1");
                 break;
 
             case "Lap purlin plate" when Has("plate.thickness", "bolt.diameter", "bolt.rows", "bolt.pitch", "bolt.edge", "bolt.end") && Along(c) is { Count: > 0 } along:
@@ -108,11 +128,8 @@ public static class RevitConnectionSizes
                 Size("BoltDiameter1", "bolt.diameter");
                 Count("noBolts", 2);
                 Set("HorizontalDistance", 2000 * along[0]);
-                Count("NumBolts", c.Values["bolt.rows"]);
-                if (c.Values["bolt.rows"] > 1)
-                    Size("VertIntermDist", "bolt.pitch");
                 Size("HorizEdgeDistance", "bolt.edge");
-                Size("VertEdgeDist", "bolt.end");
+                Vertical();
                 if (along.Count > 1)
                 {
                     Set("DistanceGroup1", 1000 * along[^1]);
@@ -126,16 +143,18 @@ public static class RevitConnectionSizes
         return list;
     }
 
-    /// <summary>O que a ligação do Revit não mostra igual ao cálculo mesmo com as medidas gravadas, fora os aços; nulo quando nada.</summary>
+    /// <summary>O que o Revit não mostra igual ao cálculo mesmo com as medidas gravadas; nulo quando nada.</summary>
     public static string? Difference(RevitConnection c)
     {
         ArgumentNullException.ThrowIfNull(c);
         var list = new List<string>();
+        if (c.Texts.TryGetValue("anchor.grade", out var anchor))
+            list.Add($"o chumbador de {anchor} aparece com a classe do catálogo do Revit (10.9)");
         if (c.Values.ContainsKey("lug.depth"))
-            list.Add("o dente de cisalhamento não vai");
-        if (c.Type == "Purlin connection")
-            list.Add("os parafusos ficam lado a lado, e não um sobre o outro, porque o tipo do Revit é assim");
-        return list.Count == 0 ? null : $"{c.Type}: {string.Join("; ", list)}";
+            list.Add("o dente de cisalhamento não vai: detalhe à mão");
+        if (c.Texts.TryGetValue("bolt.grade", out var bolt) && !bolt.Contains("A325", StringComparison.Ordinal))
+            list.Add($"o parafuso {bolt} aparece com a classe do catálogo do Revit (10.9)");
+        return list.Count == 0 ? null : $"{c.Type}: {string.Join("; ", list)}. Valem os do memorial.";
     }
 
     /// <summary>Alturas das linhas de parafusos, de cima para baixo, em até três grupos: a de cima, as do meio com passo igual e a de baixo.</summary>

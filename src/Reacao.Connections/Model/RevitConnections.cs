@@ -52,7 +52,7 @@ public static partial class RevitConnections
         (nameof(BracingTemplates.RailPost), "Railing post connection", null),
         (nameof(BracingTemplates.ChannelJoint), null, "nó de treliça só com solda, sem chapa nem parafuso, e o Revit não tem ligação padrão dele; as barras vão"),
         (nameof(BracingTemplates.ChannelEnd), null, "banzo U soldado direto no pilar, sem chapa nem parafuso, e o Revit não tem ligação padrão dele; as barras vão"),
-        (nameof(PurlinTemplates.Cleat), "Purlin connection", null),
+        (nameof(PurlinTemplates.Cleat), "Single purlin plate", null),
         (nameof(PurlinTemplates.Lap), "Lap purlin plate", null),
         (nameof(PurlinTemplates.Splice), null, TopSplice),
         (nameof(PurlinTemplates.SagRod), null, "o Revit não tem ligação padrão de corrente de terça; a barra vai, a porca e o furo da terça não"),
@@ -221,6 +221,7 @@ public static partial class RevitConnections
 
             case nameof(BracingTemplates.Crossing):
                 return 2 + (c.OtherMembers?.Count ?? 0) == 4 ? ("Four diagonals - middle gusset plate", null) : ("Gusset plate in center", null);
+            // "Purlin connection" é cantoneira ou chapa dobrada, com os parafusos lado a lado: a chapa em pé soldada é "Single purlin plate" (conferido no Revit 2026 em 26/12).
             case nameof(PurlinTemplates.Cleat):
             {
                 var reads = PurlinTemplates.Read(model, c);
@@ -241,7 +242,7 @@ public static partial class RevitConnections
                     return (reads.Count == 2 ? $"Double purlin splice {what} connection" : $"Single purlin {what}", null);
                 }
 
-                return reads.Count == 2 ? (reads[0].Layout.Welded ? "Two purlins with welds" : "Two purlins with bolts", null) : ("Purlin connection", null);
+                return reads.Count == 2 ? (reads[0].Layout.Welded ? "Two purlins with welds" : "Two purlins with bolts", null) : ("Single purlin plate", null);
             }
 
             // Conferido no Revit 2026 em 26/12: entre vigas a ligação nasce sem peças.

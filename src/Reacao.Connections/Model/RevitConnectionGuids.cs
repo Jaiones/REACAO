@@ -57,6 +57,7 @@ public static partial class RevitConnections
         ["Purlin connection"] = new("fc161613-6b09-4300-a2a3-e62899f255f1"),
         ["Two purlins with bolts"] = new("8951f31c-bec5-4278-913f-b04315adbdc3"),
         ["Two purlins with welds"] = new("f0b49018-c179-46ad-9d5b-371428bd2d69"),
+        ["Single purlin plate"] = new("3d7f8c72-a82c-4baf-94e3-507609b66d75"),
         ["Single purlin angle"] = new("9cb323b4-673e-4cae-a668-a29eb0dc4aa1"),
         ["Single purlin folded plate"] = new("4c65cadd-9fd0-4076-ac6c-2e766f056a27"),
         ["Double purlin splice angle connection"] = new("7c3223de-b323-4b8e-9d41-bfc2e6c8fd7f"),

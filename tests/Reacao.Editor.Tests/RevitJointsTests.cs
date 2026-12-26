@@ -147,6 +147,31 @@ public class RevitJointsTests
     }
 
     /// <summary>Dois Ue costas com costas: o template não tem a família, então o contorno vai no pacote, com a área das duas peças.</summary>
+    [Theory]
+    [InlineData(false, 0.155)] // meia altura do W 310 x 38,7
+    [InlineData(true, 0.0029)] // meia alma de 5,8 mm
+    public void Chord_welded_to_the_column_stops_at_its_face(bool web, double cut)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.All.First(g => g.Name == "ASTM A36").ToCoreMaterial();
+        Section Of(string name) => RevitExchange.ProfileOf(name)!.ToCoreSection();
+        var top = model.AddNode(2, 0, 0, 5);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), top, Of("W 310 x 38,7"), steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        // O banzo chega pela ponta final.
+        model.AddMember(new Member(2, web ? model.AddNode(3, 0, 4, 5) : model.AddNode(3, 4, 0, 5), top, Of("U 150 x 50 x 4,75"), steel));
+        model.Connections = [Reacao.Connections.Model.BracingTemplates.ChannelEnd(model, 1, 2, 1, 2, 0.005)];
+
+        var package = RevitPackage.FromJson(RevitJoints.AddTo(RevitExchange.Export(model).Package, model).ToJson());
+        var chord = package.Bars.Single(b => b.Id == 2);
+        Assert.Equal((0.0, cut), (chord.CutAtStart, Math.Round(chord.CutAtEnd, 6)));
+        Assert.Equal(0, package.Bars.Single(b => b.Id == 1).CutAtEnd);
+
+        // Sem o recuo no Revit a barra é atualizada (meia alma cabe na tolerância); com ele, e com o sentido trocado, é a mesma.
+        RevitPackage With(RevitBar bar) => package with { Bars = package.Bars.Select(b => b.Id == 2 ? bar : b).ToList() };
+        Assert.Equal(cut < RevitPlan.Tolerance ? 2 : 1, RevitPlan.Compare(With(chord with { CutAtEnd = 0 }), package, _ => true).Unchanged);
+        Assert.Equal(2, RevitPlan.Compare(With(chord with { Start = chord.End, End = chord.Start, CutAtStart = chord.CutAtEnd, CutAtEnd = 0 }), package, _ => true).Unchanged);
+    }
+
     [Fact]
     public void Section_without_family_goes_with_its_contour()
     {

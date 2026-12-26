@@ -10,6 +10,9 @@ namespace Reacao.Revit;
 /// </summary>
 internal sealed class ConnectionWriter(Document doc)
 {
+    /// <summary>"Purlin connection", que entra no Reação como a chapa em pé e volta como "Single purlin plate".</summary>
+    private static readonly Guid PurlinConnection = new("fc161613-6b09-4300-a2a3-e62899f255f1");
+
     private readonly List<string> _warnings = [];
 
     /// <summary>Ligações que esta entrega criou, para gravar as medidas quando o Revit montar as peças.</summary>
@@ -43,7 +46,7 @@ internal sealed class ConnectionWriter(Document doc)
             }
 
             // A que nasceu no Revit e foi ao Reação volta com número: é a mesma, não outra por cima.
-            if (handlers.Find(h => BarNumbers.Of(h) is null && h.GetTypeId() == types.GetValueOrDefault(c.TypeId) && h.GetConnectedElementIds().ToHashSet().SetEquals(bars)
+            if (handlers.Find(h => BarNumbers.Of(h) is null && (h.GetTypeId() == types.GetValueOrDefault(c.TypeId) || (c.Type == "Single purlin plate" && h.GetTypeId() == types.GetValueOrDefault(PurlinConnection))) && h.GetConnectedElementIds().ToHashSet().SetEquals(bars)
                 && (bars.Count > 1 || EndOf(bars[0], ModelReader.Meters(h.GetOrigin())) == EndOf(bars[0], c.Point))) is { } born)
             {
                 BarNumbers.Set(born, c.Number);

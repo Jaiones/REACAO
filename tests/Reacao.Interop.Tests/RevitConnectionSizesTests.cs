@@ -44,6 +44,26 @@ public class RevitConnectionSizesTests
     }
 
     [Fact]
+    public void Purlin_plate_stands_with_one_bolt_over_the_other()
+    {
+        // Chapa 6,3 x 100 x 140 com 2 parafusos a 40 mm: como ficou no Revit 2026 em 26/12/2026.
+        var p = Of("Single purlin plate", new() { ["plate.thickness"] = 0.0063, ["plate.width"] = 0.1, ["bolt.diameter"] = 0.012, ["bolt.rows"] = 2, ["bolt.pitch"] = 0.04, ["bolt.end"] = 0.05 });
+        Assert.Equal((0, 6.3, 12.0, 50.0), (p["CreateRib"], p["CleatThick"], p["BoltDiameter1"], p["HorizEdgeDistance"]));
+        Assert.Equal((2, 1, 40.0, 1), (p["NumBolts"], p["VertLayout"], p["VertIntermDist"], p["HorizLayout"]));
+    }
+
+    [Fact]
+    public void A325_goes_to_the_metric_bolts_and_the_other_steels_are_reported()
+    {
+        Dictionary<string, double> values = new() { ["plate.thickness"] = 0.0063, ["bolt.diameter"] = 0.016, ["bolt.rows"] = 1, ["bolt.columns"] = 2, ["bolt.gauge"] = 0.05, ["bolt.end"] = 0.03 };
+        RevitConnection Brace(string grade) => new(1, "Gusset plate at one diagonal", [1, 2], new RevitPoint(0, 0, 0), values, new Dictionary<string, string> { ["bolt.grade"] = grade });
+        Assert.Contains(("GDBoltsStandard", (object)"ASTM A325M"), RevitConnectionSizes.Of(Brace("ASTM F3125 A325")));
+        Assert.Null(RevitConnectionSizes.Difference(Brace("ASTM F3125 A325")));
+        Assert.DoesNotContain(RevitConnectionSizes.Of(Brace("ASTM A307")), p => p.Name == "GDBoltsStandard");
+        Assert.Contains("A307", RevitConnectionSizes.Difference(Brace("ASTM A307")), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Without_sizes_the_connection_keeps_the_revit_ones()
     {
         Assert.Empty(Of("Base plate", []));

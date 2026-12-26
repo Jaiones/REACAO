@@ -41,7 +41,7 @@ public static class RevitJoints
         // Um aviso por motivo: o galpão de exemplo tem dezenas de correntes iguais.
         var warnings = left.GroupBy(l => l.Reason, l => l.Id).Select(g => g.Count() == 1 ? $"Ligação {g.First()} não vai para o Revit: {g.Key}."
             : $"Ligações que não vão para o Revit ({g.Count()}): {g.Key}. São as de número {string.Join(", ", g)}.");
-        return Seat(package, model) with { Sections = Contours(package, model), Connections = connections, Warnings = [.. package.Warnings, .. warnings] };
+        return Seat(Ends(package, model), model) with { Sections = Contours(package, model), Connections = connections, Warnings = [.. package.Warnings, .. warnings] };
     }
 
     /// <summary>Seção dupla que o template não tem (dois Ue costas com costas) leva o contorno, e o add-in cria a família dela.</summary>
@@ -95,6 +95,32 @@ public static class RevitJoints
         return raised.Count == 0 ? package : package with { Bars = package.Bars.Select(b => raised.TryGetValue(b.Id, out var by) ? b with { Offset = by } : b).ToList() };
     }
 
+    /// <summary>O banzo soldado na ponta para na face do pilar. Como o Revit não tem essa ligação, ninguém o corta lá: o corte vai na barra.</summary>
+    private static RevitPackage Ends(RevitPackage package, StructuralModel model)
+    {
+        var bars = package.Bars.ToDictionary(b => b.Id);
+        foreach (var c in model.Connections.OfType<GenericConnection>().Where(c => c.Template == nameof(BracingTemplates.ChannelEnd)))
+        {
+            var (node, column) = (model.GetNode(c.Node), model.GetMember(c.SupportingMember));
+            var id = RevitExchange.ElementOf(package, model, c.SupportedMember);
+            if (bars.GetValueOrDefault(id) is not { } bar)
+                continue;
+            var at = new RevitPoint(node.X, node.Y, node.Z);
+            var (start, end) = (bar.Start.DistanceTo(at) < RevitPlan.Tolerance, bar.End.DistanceTo(at) < RevitPlan.Tolerance);
+            // O nó no meio da peça contínua não tem ponta.
+            if (!start && !end)
+                continue;
+            var (dx, dy) = ((bar.End.X - bar.Start.X) / bar.Length, (bar.End.Y - bar.Start.Y) / bar.Length);
+            var flat = Math.Sqrt(dx * dx + dy * dy);
+            if (flat < 0.1)
+                continue;
+            var half = c.Face == SupportFace.ColumnWeb ? (ConnectionChecks.Dimension(column, "tw") ?? 0) / 2 : HalfAlong(column, new RevitPoint(dx / flat, dy / flat, 0));
+            bars[id] = start ? bar with { CutAtStart = half / flat } : bar with { CutAtEnd = half / flat };
+        }
+
+        return package with { Bars = package.Bars.Select(b => bars[b.Id]).ToList() };
+    }
+
     /// <summary>Metade da seção na direção dada (m), pelo retângulo que a envolve.</summary>
     private static double HalfAlong(Member member, RevitPoint direction)
     {
@@ -118,6 +144,9 @@ public static class RevitJoints
         foreach (var c in package.Connections)
         {
             var type = RevitConnections.Guids.FirstOrDefault(g => g.Value == c.TypeId).Key ?? c.Type;
+            // A terça parafusada na cantoneira do Revit entra como a chapa em pé, o modelo pronto mais perto dela.
+            if (type == "Purlin connection")
+                type = "Single purlin plate";
             if (c.Number > 0 && model.Connections.FirstOrDefault(x => x.Id == c.Number) is { } here)
             {
                 if (RevitConnections.Map(model, here).RevitType != type)

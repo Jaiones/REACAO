@@ -76,9 +76,37 @@ internal static class ConnectionSizer
             }
 
             app.Idling -= Tick;
-            report[waiting] = $"{sized} ligação(ões) com as medidas do Reação. Os aços das chapas, dos parafusos e dos chumbadores aparecem com os do catálogo do Revit: valem os do memorial.";
+            report[waiting] = $"{sized} ligação(ões) com as medidas do Reação.";
+            Steel(doc, connections, report);
             report.AddRange(connections.Select(RevitConnectionSizes.Difference).OfType<string>().Distinct());
         }
+    }
+
+    /// <summary>Aço das chapas: o material do projeto com esse nome. A ligação não tem esse parâmetro; cada chapa dela tem.</summary>
+    private static void Steel(Document doc, IReadOnlyList<RevitConnection> connections, List<string> report)
+    {
+        var steels = connections.Where(c => c.Texts.ContainsKey("plate.steel")).ToDictionary(c => c.Number, c => c.Texts["plate.steel"]);
+        using var materials = new FilteredElementCollector(doc);
+        var named = materials.OfClass(typeof(Material)).Cast<Material>().ToList();
+        var found = steels.Values.Distinct().ToDictionary(s => s, s => named.Find(m => RevitNames.MaterialKey(m.Name).Contains(RevitNames.MaterialKey(s)))?.Id);
+        if (found.Where(f => f.Value is null).Select(f => f.Key).ToList() is { Count: > 0 } missing)
+            report.Add($"O projeto não tem o material {string.Join(", ", missing)}: as chapas ficaram com o do Revit.");
+        using var collector = new FilteredElementCollector(doc);
+        var material = new ElementId(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM);
+        using var transaction = new Transaction(doc, "Aço das chapas");
+        transaction.Start();
+        foreach (var handler in collector.OfClass(typeof(StructuralConnectionHandler)).Cast<StructuralConnectionHandler>().ToList())
+        {
+            if (BarNumbers.Of(handler) is not { } n || !steels.TryGetValue(n, out var steel) || found[steel] is not { } id)
+                continue;
+            foreach (var plate in handler.GetSubelements().Where(s => s.Category?.Id == new ElementId(BuiltInCategory.OST_StructConnectionPlates) && s.HasParameter(material) && s.IsParameterModifiable(material)))
+            {
+                using var value = new ElementIdParameterValue(id);
+                plate.SetParameterValue(material, value);
+            }
+        }
+
+        transaction.Commit();
     }
 
     /// <summary>Grava as medidas numa ligação com peças; devolve o problema, ou nulo.</summary>
@@ -95,11 +123,18 @@ internal static class ConnectionSizer
             if (joint is null)
                 return "o Revit não abriu os parâmetros dela; ficou com as medidas padrão.";
 
-            var filer = joint.Save();
-            foreach (var (name, value) in RevitConnectionSizes.Of(c))
-                filer.WriteItem((dynamic)value, name);
-            joint.Load(filer);
-            joint.UpdateDrivenConstruction();
+            // O diâmetro novo do parafuso desfaz medidas gravadas junto com ele: o que não ficou é gravado de novo.
+            var left = RevitConnectionSizes.Of(c);
+            for (var pass = 0; pass < 3 && left.Count > 0; pass++)
+            {
+                var filer = joint.Save();
+                foreach (var (name, value) in left)
+                    filer.WriteItem((dynamic)value, name);
+                joint.Load(filer);
+                joint.UpdateDrivenConstruction();
+                var now = (System.Collections.IDictionary)joint.Save().GetItems();
+                left = [.. RevitConnectionSizes.Of(c).Where(p => now[p.Name] is not { } kept || (p.Value is double d ? kept is not double k || Math.Abs(k - d) > 0.05 : !p.Value.Equals(kept)))];
+            }
 
             // Diâmetro fora do catálogo passa sem erro e deixa um chumbador de poucos centímetros.
             var stub = false;
@@ -113,7 +148,8 @@ internal static class ConnectionSizer
             if (parts == 0)
                 return "o Revit apagou as peças com as medidas do Reação; ficou com as medidas padrão.";
             ((dynamic)transaction).Commit();
-            return stub ? "o catálogo do Revit não tem esse chumbador: acerte o diâmetro e o comprimento." : null;
+            return stub ? "o catálogo do Revit não tem esse chumbador: acerte o diâmetro e o comprimento."
+                : left.Count > 0 ? $"o Revit não aceitou {string.Join(", ", left.Select(p => p.Name))}: confira as medidas." : null;
         }
         catch (Exception e) when (e is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or TargetInvocationException or MissingMemberException or TypeLoadException or InvalidOperationException
             or NullReferenceException or System.Runtime.InteropServices.ExternalException or Autodesk.Revit.Exceptions.ApplicationException)

@@ -149,5 +149,5 @@ uma ligação de terça, ou com o uso estrutural "Terça" no Revit, entra como t
 
 Já conferidos nele: o material que falta criado com as propriedades do Reação (com escoamento e ruptura do aço) e as oito ligações do exemplo. As ligações nascem com as
 medidas padrão do Revit e, quando ele termina de montar as peças (alguns segundos com o programa parado), o add-in grava as do Reação: chapas, parafusos,
-chumbadores e soldas da placa de base, da chapa de topo, da cartela de uma diagonal e das duas ligações de terça. Compare o pacote de novo para ver quantas foram e quais
+chumbadores e soldas da placa de base, da chapa de topo, da cartela de uma diagonal e das duas ligações de terça, com o aço da chapa e o parafuso A325. Compare o pacote de novo para ver quantas foram e quais
 ficaram com as padrão. A ligação que já estava no projeto não muda: para levar as medidas de um cálculo novo, apague-a no Revit e receba de novo.
