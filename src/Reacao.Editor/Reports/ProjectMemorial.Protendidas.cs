@@ -37,8 +37,8 @@ public static partial class ProjectMemorial
             yield return new MemorialTable("Lajes protendidas: flexão no ELU por faixa (17.2.2 e 17.2.4.1), estação que governa",
                 ["Laje", "Direção", "Faixa", "Estação (m)", "Face", "Combinação", "Md hiper. (kN·m)", "Miso (kN·m)", "σpd (MPa)", "As (cm²/m)", "x/d", "Situação"],
                 ultimate.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), r.Direction.ToString(), Strip(r.Strip, r.From, r.To), N(r.Station), r.Top ? "superior" : "inferior",
-                    r.Combination, N(r.Md), N(r.Miso), N(r.Result.SigmaPd / 1000, "0"), N(r.AsPerMeter * 1e4), N(r.Result.XOverD, "0.00"),
-                    r.Result.Error ?? "atende"]).ToList())
+                    r.Combination, N(r.Md), N(r.Miso), r.Ap > 0 ? N(r.Result.SigmaPd / 1000, "0") : "sem cabo", N(r.AsPerMeter * 1e4), N(r.Result.XOverD, "0.00"),
+                    r.Result.Error ?? (r.Ok ? "atende" : "NÃO ATENDE: a malha gravada é menor que a As")]).ToList())
             {
                 Failing = ultimate.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
             };

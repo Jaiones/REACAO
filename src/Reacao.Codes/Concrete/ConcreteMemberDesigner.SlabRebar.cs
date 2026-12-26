@@ -205,12 +205,8 @@ public sealed partial class ConcreteMemberDesigner
 
     private static (Vector3 Origin, Vector3 Ex, Vector3 Ey, Vector3 Ez) Frame(Plate plate)
     {
-        var ez = PlaneGeometry.Normal(plate.Outline);
-        var guess = plate.LocalAxisX ?? new Vector3(1, 0, 0);
-        var ex = guess - ez * Vector3.Dot(guess, ez);
-        if (ex.Length < 1e-6) ex = Vector3.Cross(new Vector3(0, 1, 0), ez);
-        ex = ex.Normalized();
-        return (plate.Outline[0], ex, Vector3.Cross(ez, ex), ez);
+        var (ex, ey, ez) = plate.DesignAxes();
+        return (plate.Outline[0], ex, ey, ez);
     }
 
     private static (double X, double Y) Local((Vector3 Origin, Vector3 Ex, Vector3 Ey, Vector3 Ez) f, Vector3 p) =>
