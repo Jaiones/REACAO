@@ -114,7 +114,18 @@ public static class RevitRebars
     }
 
     private static RevitRebar RebarOf(int element, RebarPlacement b) => new(element, b.Mark, b.Kind != RebarKind.Longitudinal, b.Diameter, b.Steel,
-        b.Points.Select(PointOf).ToList(), PointOf(b.Direction), b.Count, b.Spacing, b.HookAngle * Math.PI / 180, b.Radius, b.Layer);
+        Uncranked(b).Select(PointOf).ToList(), PointOf(b.Direction), b.Count, b.Spacing, b.HookAngle * Math.PI / 180, b.Radius, b.Layer);
+
+    /// <summary>
+    /// Desvio de emenda que dobra em menos de 1 cm (1 ou 2 mm de lado): o Revit devolve a barra sem linha de eixo, então ela vai reta, no eixo do pé.
+    /// </summary>
+    internal static IReadOnlyList<Vector3> Uncranked(RebarPlacement b)
+    {
+        if (b.Kind != RebarKind.Longitudinal || b.Points.Count != 4 || (b.Points[2] - b.Points[1]).Length >= 0.01)
+            return b.Points;
+        var along = (b.Points[1] - b.Points[0]).Normalized();
+        return [b.Points[0], b.Points[0] + along * Vector3.Dot(b.Points[3] - b.Points[0], along)];
+    }
 
     /// <summary>
     /// Junta as barras soltas iguais, lado a lado e igualmente espaçadas num conjunto: a etiqueta do Revit mostra a quantidade

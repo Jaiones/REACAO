@@ -471,8 +471,12 @@ internal sealed class RebarWriter(Document doc)
         // A posição do Revit separa barras iguais espelhadas; a marca de tabela leva a do Reação.
         RebarMarks.Receive(rebar, r.Mark);
         if (rebar.Document.GetElement(rebar.GetHostId()) is Floor floor && !ModelReader.IsFoundation(floor))
-            rebar.get_Parameter(BuiltInParameter.NUMBER_PARTITION_PARAM)?.Set(SlabSheet.Partition(floor, top: ModelWriter.Feet(r.Points[^1]).Z > RebarSheet.Middle(RebarSheet.Corners(floor)).Z));
+            rebar.get_Parameter(BuiltInParameter.NUMBER_PARTITION_PARAM)?.Set(SlabSheet.Partition(floor, top: ModelWriter.Feet(r.Points[^1]).Z > MiddleOf(floor)));
     }
+
+    /// <summary>Meia altura do piso, pelos parâmetros: logo depois de criado ele pode estar sem sólidos, e a conta se repete a cada barra.</summary>
+    private static double MiddleOf(Floor floor) => ((Level)floor.Document.GetElement(floor.LevelId)).ProjectElevation
+        + (floor.get_Parameter(BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM)?.AsDouble() ?? 0) - floor.FloorType.GetCompoundStructure().GetWidth() / 2;
 
     private Rebar? Create(RevitRebar r, Element host, string name, RebarBarType type, RebarHookType? hook)
     {

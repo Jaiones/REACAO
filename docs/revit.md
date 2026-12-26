@@ -36,7 +36,8 @@ O perfil precisa ter a família carregada no Revit. O nome casa sem diferenciar 
 "W310X38.7" são o mesmo perfil. Falta só o tipo? O add-in o cria, duplicando outro da mesma família, e avisa antes de aplicar:
 
 - Concreto retangular ou circular: qualquer família de concreto da mesma forma com os parâmetros `b` e `h` (só `b` na de
-  pilar quadrado e na redonda). O tipo novo se chama "300 x 450 mm".
+  pilar quadrado e na redonda). O tipo novo se chama "300 x 450 mm". Sem família de pilar retangular no projeto, o add-in carrega a da
+  biblioteca do Revit ("Concreto-Retangular-Coluna").
 - Perfis formados a frio U, C, Z enrijecido, U duplo em caixão e cantoneira de abas iguais: as famílias do template do
   Supermercado Dubairro ("Perfil Tipo U - Simples", "Cantoneira - Simples" e as outras), com raios e centroide do catálogo.
 

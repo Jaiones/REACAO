@@ -1,3 +1,4 @@
+using Reacao.Catalogs;
 using Reacao.Catalogs.Profiles;
 using Reacao.Connections.Design;
 using Reacao.Connections.Model;
@@ -19,6 +20,18 @@ public class RevitConnectionsTests
         Assert.Equal(new[] { 3, 7 }, s.Members);
         Assert.Equal((0.0095, 0.220, 0.019, 3.0, 0.006), (s.Values["plate.thickness"], s.Values["plate.height"], s.Values["bolt.diameter"], s.Values["bolt.rows"], s.Values["weld.leg"]));
         Assert.Equal("ASTM F3125 A325", s.Texts["bolt.grade"]);
+    }
+
+    [Fact]
+    public void Base_com_dente_leva_as_medidas_e_o_filete_dele()
+    {
+        var model = new StructuralModel();
+        var section = ProfileCatalogs.FindAll("W 200 x 26,6").First().ToCoreSection();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 0, 0, 5), section, new Material("Aço", 200e6, 77)));
+        var s = RevitConnections.Map(model, new ColumnBaseConnection(1, 1, 1, 1, 4, 0.019, 0.04, 0.103, 0.025, "ASTM A36", "ASTM A36", 25e3) { ShearLug = new ShearLug(0.1, 0.133, 0.016) });
+        Assert.Equal("Base plate", s.RevitType);
+        // NBR 8800:2024, 6.2.6.2.2: na borda de 16 mm o filete vai até 14,5 mm, e aqui em milímetro inteiro.
+        Assert.Equal((0.1, 0.133, 0.016, 0.014), (s.Values["lug.depth"], s.Values["lug.width"], s.Values["lug.thickness"], s.Values["lug.weld"]));
     }
 
     [Fact]
