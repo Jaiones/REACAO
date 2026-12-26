@@ -46,6 +46,25 @@ public class SpliceBaseSizingTests
         Assert.Equal(sized, Assert.IsType<SpliceConnection>(Assert.Single(generated.Connections)));
     }
 
+    /// <summary>
+    /// Colapso por rasgamento (NBR 8800 6.5.6) na emenda padrão da VS 450 × 51 (b_f = 200, t_f = 9,5 mm): quatro parafusos
+    /// de 16 mm por lado (furo de 18 mm, 20 mm com os 2 mm de 5.2.4), linhas a 130 mm, 70 mm entre colunas, 35 mm às bordas e 40 mm
+    /// à junta; tala A36 de 9,5 × 200 × 290. Os blocos de fora governam: A_nt = 2·(35 − 10)·9,5 = 475 mm². Tala: A_gv =
+    /// 2·105·9,5 = 1995 mm², A_nv = 2·(105 − 1,5·20)·9,5 = 1425 mm² (0,6·400·1425 &gt; 0,6·250·1995), (0,6·250·1995 + 400·475)/1,35 = 362,4 kN. Mesa
+    /// (MR250): A_gv = 2·110·9,5 = 2090 mm², (0,6·250·2090 + 400·475)/1,35 = 373,0 kN.
+    /// </summary>
+    [Fact]
+    public void Emenda_verifica_o_rasgamento_da_tala_e_da_mesa()
+    {
+        var model = new StructuralModel();
+        var n1 = model.AddNode(1, 3, 0, 3);
+        Add(model, 1, model.AddNode(2, 0, 0, 3), n1, "VS 450 x 51");
+        Add(model, 2, n1, model.AddNode(3, 6, 0, 3), "VS 450 x 51");
+        var trail = SpliceDesign.Governing(model, new Forces(0, 50), ConnectionDefaults.Splice(model, 1, 1, 1, 2)).Trail!;
+        Assert.Equal(362.4, trail.All().Single(x => x.Title == "Colapso por rasgamento da tala da mesa").Value, 0.2);
+        Assert.Equal(373.0, trail.All().Single(x => x.Title == "Colapso por rasgamento da mesa da barra").Value, 0.2);
+    }
+
     [Fact]
     public void Base_do_CS_250_sobe_ate_aguentar_o_momento()
     {

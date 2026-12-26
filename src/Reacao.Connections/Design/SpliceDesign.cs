@@ -79,6 +79,22 @@ public static class SpliceDesign
         // A mesa da barra leva a mesma força na seção dos furos (NBR 8800, 5.2.2 e 5.2.3; achado da ponte OpenSees, 22/12).
         root.Add(Nbr8800Tension.Resistance(bf * tf, (bf - fb.Rows * hole) * tf, 1, steel, flange).Trail
             .Titled("Tração na mesa da barra, seção dos furos"));
+        // Colapso por rasgamento (6.5.6) da tala e da mesa: dois planos de corte ao longo das linhas de parafusos e a tração
+        // entre as linhas (bloco do meio) ou das linhas às bordas (dois blocos de fora), o menor. Faltava (26/12).
+        // Na tala o bloco sai pela ponta de fora (metade do comprimento menos a distância à junta); na mesa da barra, pela
+        // ponta na junta. shortcut: sem descontar a folga da junta na mesa; ler a folga se apertar.
+        CalcStep Block(double along, double width, double t, Codes.Nbr.SteelGrade grade, string title)
+        {
+            var gv = 2 * along * t;
+            var nv = 2 * (along - (fb.Columns - 0.5) * hole) * t;
+            var inner = (fb.Rows - 1) * (fb.Pitch - hole) * t;
+            var outer = 2 * ((width - (fb.Rows - 1) * fb.Pitch) / 2 - hole / 2) * t;
+            var nt = inner > 0 && (outer <= 0 || inner < outer) ? inner : outer;
+            return Nbr8800Connections.BlockShear(gv, nv, nt, grade, force: flange).Trail.Titled(title);
+        }
+
+        root.Add(Block(fp.Width / 2 - fb.EndDistance, fp.Height, fp.Thickness, plate, "Colapso por rasgamento da tala da mesa"));
+        root.Add(Block(fb.EndDistance + (fb.Columns - 1) * fb.Gauge, bf, tf, steel, "Colapso por rasgamento da mesa da barra"));
 
         // Alma: duas talas, corte duplo; momento que sobra mais V·a, com a do centro do grupo à junta.
         var wp = c.WebPlate;

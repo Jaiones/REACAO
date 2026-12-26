@@ -55,7 +55,7 @@ public static partial class RevitTypeMap
             ["Perfil Tipo Z - Simples"] = Map(("bw", "H"), ("bf", "B"), ("D", "d"), ("t", "t"), ("ri", "r"), ("re", "R")),
             ["Cantoneira - Simples"] = Map(("b", "b"), ("b", "d"), ("t", "t")),
             ["Cantoneira - Dupla"] = Map(("b", "b"), ("b", "d"), ("t", "t")),
-            ["CFT - Redondo - Coluna"] = Map(("D", "OD"), ("t", "t")),
+            ["CFT - Redondo - Coluna"] = Map(("d", "OD"), ("t", "t")),
         };
 
     private static Dictionary<string, string> Map(params (string Dimension, string Parameter)[] pairs)
@@ -76,13 +76,10 @@ public static partial class RevitTypeMap
 
     private static IEnumerable<CatalogProfile> ByName(string typeName)
     {
-        var name = typeName.Replace("▢", "").Replace("└", "").Replace("┘", "").Trim();
-        name = TrailingMm().Replace(name, "");
+        var name = BaseName(typeName);
         if ((name.Contains('"') || name.Contains('/')) && Inches().Match(name) is { Success: true } inch)
             return InchAngle(inch);
-        // Dobrados do template: C = U enrijecido, H = tubo retangular (metalon), caixão sem letra = U simples.
-        if (typeName.Contains('▢') && name.Length > 0 && char.IsDigit(name[0]))
-            name = "U " + name;
+        // Dobrados do template: C = U enrijecido, H = tubo retangular (metalon).
         name = LippedOrTube().Replace(name, m => (m.Groups[1].Value.ToUpperInvariant() == "C" ? "UE " : "Tubo ") + m.Groups[2].Value);
         var found = Index.Value[ProfileCatalog.Key(name)];
         return found.Any() ? found : Index.Value[ProfileCatalog.Key(typeName)];
@@ -100,8 +97,15 @@ public static partial class RevitTypeMap
             .OrderBy(p => Math.Abs(p.Dimensions["t"] / 1000 - t) + Math.Abs(p.Dimensions["b"] / 1000 - b));
     }
 
+    /// <summary>Nome do perfil de cada peça, sem o símbolo da disposição nem o "mm"; o caixão sem letra é de U simples ("▢127x50x3.00" → "U127x50x3.00").</summary>
+    public static string BaseName(string typeName)
+    {
+        var name = TrailingMm().Replace(typeName.Replace("▢", "").Replace("└", "").Replace("┘", "").Trim(), "");
+        return typeName.Contains('▢') && name.Length > 0 && char.IsDigit(name[0]) ? "U" + name : name;
+    }
+
     /// <summary>Polegadas em mm: "2", "3/16", "1.1/2" ou "1 1/2" (inteiro e fração).</summary>
-    internal static double Inch(string text)
+    public static double Inch(string text)
     {
         var parts = text.Trim().Split(['.', ' ', '-'], StringSplitOptions.RemoveEmptyEntries);
         var total = 0.0;

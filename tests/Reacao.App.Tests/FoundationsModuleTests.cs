@@ -15,7 +15,7 @@ public sealed class FoundationsModuleTests : IDisposable
 
     public void Dispose() => _s.Dispose();
 
-    private FoundationsViewModel Open()
+    private FoundationsViewModel Open(Action<StructuralModel>? setup = null)
     {
         var m = new StructuralModel();
         var steel = new Material("S", 200e6, 0.3, 78.5);
@@ -34,6 +34,7 @@ public sealed class FoundationsModuleTests : IDisposable
         m.AddLoadCase(q);
         m.AddCombination("ELS", (q, 1.0));
         m.AddCombination("ELU", (q, 1.4));
+        setup?.Invoke(m);
         _s.Vm.Session.OpenJson(ModelFile.ToJson(m));
         _s.Vm.Interaction.Selection = SelectionSet.Empty with { Nodes = [1] };
         Assert.True(_s.Vm.Registry.Run("model.foundations"));
@@ -111,6 +112,26 @@ public sealed class FoundationsModuleTests : IDisposable
 
     // Cobrimento contra a Tabela 7.2 da NBR 6118 (contato com o solo): vem do FoundationDesigner.Check, não da fachada da sapata.
     private const string Cover = "Cobrimento em contato com o solo";
+
+    [Fact]
+    public void Cover_check_uses_the_exposure_class_of_the_model()
+    {
+        // Antes a janela verificava sempre com a CAA II; o cálculo do projeto usava a do critério de concreto.
+        var f = Open(m => m.SetDesignCriterion(new DesignCriterion("Concreto", MaterialKind.CastInPlaceConcrete, new MemberDesign())
+        {
+            Options = new Dictionary<string, string> { [Reacao.Codes.Concrete.ConcreteCriteriaKeys.Exposure] = "4" },
+        }));
+        _s.Vm.RunAnalysisNow();
+        f.FromModelCommand.Execute(null);
+        f.CheckCommand.Execute(null);
+        var need = Reacao.Codes.Concrete.Nbr6118.NominalCover(Reacao.Codes.Concrete.ConcreteKind.Reinforced, Reacao.Codes.Concrete.CoverElement.SoilContact,
+            Reacao.Codes.Concrete.ExposureClass.IV, false);
+        var row = Assert.Single(f.Checks, c => c.Item == Cover);
+        Assert.Equal((need / 0.05).ToString("0.00", _s.L.Culture), row.Utilization);
+        var caa2 = Reacao.Codes.Concrete.Nbr6118.NominalCover(Reacao.Codes.Concrete.ConcreteKind.Reinforced, Reacao.Codes.Concrete.CoverElement.SoilContact,
+            Reacao.Codes.Concrete.ExposureClass.II, false);
+        Assert.True(need > caa2); // a CAA IV pede mais que a II, então o número da linha mudou
+    }
 
     [Fact]
     public void Typed_loads_flag_soil_overload_flexible_footing_and_bad_input()

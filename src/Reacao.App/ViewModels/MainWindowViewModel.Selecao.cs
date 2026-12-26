@@ -85,6 +85,12 @@ public sealed partial class MainWindowViewModel
     public void NodeTool() => StartTool(ToolMode.Node);
 
     /// <summary>Liga uma ferramenta; as de carga também ligam a exibição das cargas.</summary>
+    public void StartTemperatureLoad()
+    {
+        StartTool(ToolMode.MemberLoad);
+        Tools.Options.LoadType = Reacao.Editor.Editing.MemberLoadType.Temperature;
+    }
+
     public void StartTool(ToolMode tool)
     {
         // O corte se desenha na planta: fora dela, vai para uma planta aberta ou abre uma.

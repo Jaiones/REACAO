@@ -57,4 +57,19 @@ public class StairBaseTests
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
             new[] { new SectionForces(0, n, v, 0, 0, 0, 0), new SectionForces(1, n, v, 0, 0, 0, 0) };
     }
+
+    /// <summary>
+    /// Tração e corte no mesmo chumbador (NBR 8800 6.3.3.4). Banzo a 45°, tração de 100 kN e cortante de 20 kN, chumbador
+    /// ASTM A36 de 16 mm (f_ub = 400 MPa, A_b = 201,06 mm²): F_t,Sd = 100·0,7071/4 = 17,68 kN e F_v,Sd = (100 + 20)·0,7071/4 =
+    /// 21,21 kN. F_t,Rd = 0,75·A_b·f_ub/1,35 = 44,68 kN (6.3.3.1) e F_v,Rd = 0,45·A_b·f_ub/1,35 = 26,81 kN (6.3.3.2, rosca no
+    /// plano): (17,68/44,68)² + (21,21/26,81)² = 0,783, maior que cada verificação sozinha (0,40 e 0,79).
+    /// </summary>
+    [Fact]
+    public void Chumbador_tracionado_e_cortado_pela_interacao()
+    {
+        var layout = new StairBaseLayout(0.40, 0.25, 0.019, 0.016, 0.05, 0.006, 25e3);
+        var trail = StairBaseDesign.Check(0.15, 0.10, Math.PI / 4, layout, 0, 100, 20);
+        var step = trail.All().Single(x => x.Id == "nbr8800.ligacao.parafuso.interacao");
+        Assert.Equal(0.783, step.Value, 0.003);
+    }
 }

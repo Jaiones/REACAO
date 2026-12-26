@@ -1,5 +1,9 @@
 {
   "cmd.criteria.concrete": "Concrete",
+  "tip.criteria.steel": "Steel design criteria (NBR 8800 and, for cold-formed sections, NBR 14762): materials, buckling, bracing and limits. Opens the Steel page of the settings.",
+  "tip.criteria.wind": "Wind data (NBR 6123): basic speed, terrain, factors and directions. Opens the wind window.",
+  "tip.criteria.seismic": "Seismic data (NBR 15421): zone, site class and use category. Opens the seismic window.",
+  "tip.loads.windTunnel": "Virtual wind tunnel with the OpenFOAM installed on the computer: builds the case, runs it and brings the Cp of each panel. Same as Analysis > Modules.",
   "tip.criteria.concrete": "Concrete settings (NBR 6118), separate from steel: analysis, design, detailing and bar library. Opens the Concrete module.",
   "cmd.design.concreteElement": "Detail concrete",
   "tip.design.concreteElement": "Opens the Concrete module with the selected beam or column: section with forces, editable reinforcement, cut-offs, bends and bar schedule.",
@@ -31,6 +35,8 @@
   "concreteModule.forces.beam": "ULS envelope: Md+ = {0} kN·m, Md− = {1} kN·m, Vd = {2} kN; shift aℓ = {3} cm",
   "concreteModule.forces.column": "Nd = {0} kN, Md,tot,y = {1} kN·m, Md,tot,z = {2} kN·m ({3}); utilization {4} %",
   "concreteModule.column.bars": "Adopted bars: {0} (required As {1} cm²); ties {2}.",
+  "concreteModule.spacing.title": "Clear spacing between bars",
+  "concreteModule.spacing.message": "{0} stretches with bars closer than the minimum clear spacing; the first: {1}",
   "concreteModule.fails": "Some check fails: increase the reinforcement or the stirrups.",
   "concreteModule.error.noResults": "Calculate the model (Analysis › Run, F5) to see the forces and the detailing.",
   "concreteModule.error.beam": "This beam cannot be detailed: rectangular, T or L section in C20 to C90 concrete with forces in the ultimate combinations.",

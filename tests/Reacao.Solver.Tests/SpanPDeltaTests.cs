@@ -76,4 +76,34 @@ public class SpanPDeltaTests
 
         Near(11.498, r.InternalForcesAt(1, 150).My, relative: 1e-3);
     }
+
+    /// <summary>
+    /// Pilar em balanço (L = 4 m) com força lateral H no topo e compressão P: a 2ª ordem amplia o deslocamento do topo por
+    /// cerca de 1/(1 − P/P_cr), P_cr = π²EI/(4L²) (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., art. 1.11).
+    /// A 0,3·P_cr (×1,4) nada é dito; a 0,6·P_cr (×2,5) sai PDELTA_PERTO_DA_CRITICA, com o fator de flambagem perto de 1/0,6.
+    /// </summary>
+    [Theory]
+    [InlineData(0.3, false)]
+    [InlineData(0.6, true)]
+    public void Perto_da_carga_critica_sai_aviso(double ratio, bool warned)
+    {
+        const double l = 4;
+        var critical = Math.PI * Math.PI * EI / (4 * l * l);
+        var model = StructuralModel.Plane();
+        var nodes = Enumerable.Range(0, 5).Select(i => model.AddPlaneNode(i + 1, 0, l * i / 4)).ToArray();
+        for (var i = 0; i < 4; i++)
+        {
+            model.AddMember(Frame(i + 1, nodes[i], nodes[i + 1]));
+        }
+
+        model.AddSupport(Support.Fixed(nodes[0]));
+        var lc = new LoadCase("P + H").Add(new NodalLoad(nodes[^1], Fx: 1, Fz: -ratio * critical));
+        var r = PDeltaAnalysis.Run(model, lc);
+        var note = r.Diagnostics.SingleOrDefault(d => d.Code == "PDELTA_PERTO_DA_CRITICA");
+        Assert.Equal(warned, note is not null);
+        if (note is not null)
+        {
+            Near(1 / ratio, Convert.ToDouble(note.Arguments.Single(a => a.Name == "fatorCritico").Value), relative: 0.05);
+        }
+    }
 }
