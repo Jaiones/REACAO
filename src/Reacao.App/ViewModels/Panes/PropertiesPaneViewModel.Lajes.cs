@@ -55,7 +55,7 @@ public sealed partial class PropertiesPaneViewModel
         new(id, SlabTypeNames[s.Type], s.Direction is { } v ? [v.X, v.Y, v.Z] : null, s.TwoWay,
             s.Type == SlabType.Ribbed && s.Filler is not null ? null : s.RibSpacing,
             s.Type == SlabType.Ribbed && s.Filler is not null ? null : s.RibWidth,
-            s.TotalHeight, s.Topping, s.Filler, s.Product, s.Composite || s.Type != SlabType.SteelDeck, s.StripWidth);
+            s.TotalHeight, s.Topping, s.Filler, s.Product, s.Composite || s.Type != SlabType.SteelDeck, s.StripWidth, s.PinnedRibs);
 
     private string? _slabError;
 
@@ -177,6 +177,16 @@ public sealed partial class PropertiesPaneViewModel
 
         if (type == SlabType.SteelDeck && systems.All(s => s.Composite))
             AddCompositeRebarFields(ids, systems);
+
+        // Vigota biapoiada (formato 54) ou contínua sobre as vigas; a contínua pede armadura negativa no apoio.
+        if (type is SlabType.Lattice or SlabType.PrecastJoist)
+        {
+            var pinned = Common(systems, s => s.PinnedRibs ? "pinned" : "continuous");
+            Fields.Add(new ChoiceField(_l["plate.ribSupport"], [new(_l["plate.ribSupport.pinned"], "pinned"), new(_l["plate.ribSupport.continuous"], "continuous")],
+                pinned, v => Message(Edit(o => o with { Biapoiada = (string)v == "pinned" })), Many));
+            if (pinned == "continuous")
+                Fields.Add(new ReadOnlyField("", _l["plate.ribSupport.continuousHint"]));
+        }
 
         // Direção global X ou Y (laje horizontal); nervurada e treliçada também em duas direções.
         var directions = new List<Choice<object>> { new(_l["plate.slabDirection.x"], "x"), new(_l["plate.slabDirection.y"], "y") };
