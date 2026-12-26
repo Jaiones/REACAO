@@ -16,7 +16,9 @@ public class Nbr8800CompositeSlabStripTests
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true), new("ELS", false)];
 
-        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => combination == "ELU" ? stations : [];
+        public SectionForces[] Service { get; init; } = [];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => combination == "ELU" ? stations : combination == "ELS" ? Service : [];
 
         public Dictionary<string, double> CaseDeflections { get; } = [];
 
@@ -126,5 +128,41 @@ public class Nbr8800CompositeSlabStripTests
         Assert.Equal(40 / Nbr8800CompositeSlab.Punching(section, slab, 0.2, 0.2).Resistance, r.Checks.Single(c => c.Id == "nbr8800.lajemista.puncao").Utilization, 9);
         var blind = Nbr8800CompositeSlabStrip.Check(7, Deck, data, 3.0, Strip, concentrated: [load with { Forces = new Dictionary<string, double?> { ["ELU"] = null } }]);
         Assert.Contains(blind.Pending(), n => n.Id == PendingChecks.CompositeSlabPunching);
+    }
+
+    [Fact]
+    public void Laje_continua_com_armadura_negativa_verifica_momento_negativo_e_fissuracao()
+    {
+        // Conta à mão (NBR 8800:2024, N.3.1.1.1 e N.3.2.1.1 com a Tabela L.5; E_cs pela NBR 6118:2023, 8.2.8): Ø10 c/15 =
+        // 5,24 cm²/m, cobrimento 25 mm, CA-50; concreto comprimido no fundo das nervuras, (passo − base da nervura da chapa)
+        // por passo. ELU: −4 kN·m em 0,40 m = 10 kN·m/m; ELS: −3 kN·m = 7,5 kN·m/m.
+        var deck = (SteelDeck)SlabCatalog.Embedded.Find("MF-50")!;
+        var section = DeckSection.FromCatalog(deck, 0.80);
+        const double As = 5.24e-4;
+        var d = 0.10 + section.Height - 0.025 - 0.005;
+        var bc = (deck.Pitch!.Value - deck.RibBaseWidth!.Value) / deck.Pitch.Value;
+        var fyd = 500e3 / 1.15;
+        var y = As * fyd / (0.85 * 25e3 / 1.4 * bc);
+        var mrd = As * fyd * (d - y / 2);
+        var ecs = 0.85 * 5600 * 5 * (0.8 + 0.2 * 25 / 80.0);
+        var n = 210000 / ecs * As;
+        var x = (-n + Math.Sqrt(n * n + 2 * bc * n * d)) / bc;
+        var sigma = 7.5 / (As * (d - x / 3)) / 1000;
+
+        var system = Deck with { NegativeRebar = As, NegativeCover = 0.025, TransverseRebar = As };
+        var forces = new Forces(new SectionForces(0, 0, 0, 6, 0, -4, 0), new SectionForces(1.5, 0, 0, 0, 0, 3, 0), new SectionForces(3, 0, 0, -6, 0, 0, 0))
+        {
+            Service = [new SectionForces(0, 0, 0, 4, 0, -3, 0), new SectionForces(1.5, 0, 0, 0, 0, 2, 0)],
+        };
+        var r = Nbr8800CompositeSlabStrip.Check(7, system, new DeckSlabData(0.80, 25e3, 280e3), 3.0, forces);
+        Assert.Equal(10 / mrd, r.Checks.Single(c => c.Id == "nbr8800.lajemista.negativo").Utilization, 9);
+        var crack = r.Checks.Single(c => c.Id == "nbr8800.lajemista.fissuracao");
+        Assert.Equal(sigma / 400, crack.Utilization, 9);
+        Assert.Contains("Tabela L.5", crack.Trail.Comment, StringComparison.Ordinal);
+        Assert.DoesNotContain(r.Pending(), p => p.Id == PendingChecks.CompositeSlabHogging);
+
+        // Sem combinação de serviço com momento negativo, a fissuração fica pendente.
+        var blind = Nbr8800CompositeSlabStrip.Check(7, system, new DeckSlabData(0.80, 25e3, 280e3), 3.0, new Forces(forces.Stations(7, "ELU").ToArray()));
+        Assert.Contains(blind.Pending(), p => p.Id == PendingChecks.CompositeSlabHogging);
     }
 }
