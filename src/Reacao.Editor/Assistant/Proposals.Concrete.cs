@@ -16,7 +16,8 @@ public sealed record PilarFundacao(int No, double Ap, double Bp);
 /// </summary>
 public sealed record FoundationOp(string Elemento, PilarFundacao[] Pilares, double A, double B, double Altura, double Fck, double Cobrimento = 0.05,
     double? Solo = null, double Rotacao = 0, double[]? Deslocamento = null, int? NoAlavanca = null, double[][]? Estacas = null,
-    double? DiametroEstaca = null, double? CargaEstaca = null, string? Aco = null, int? Fundacao = null) : ProposalOperation
+    double? DiametroEstaca = null, double? CargaEstaca = null, string? Aco = null, int? Fundacao = null, double? Aterro = null,
+    double? PesoAterro = null) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
@@ -31,7 +32,8 @@ public sealed record FoundationOp(string Elemento, PilarFundacao[] Pilares, doub
         $"{Name(f.Kind)} {F(f.A)} × {F(f.B)} × {F(f.H)} m no(s) nó(s) {string.Join(", ", f.Columns.Select(c => c.Node))}" +
         (f.Piles is { Count: > 0 } p ? $", {p.Count} estacas" : "") +
         (f.Rotation != 0 ? $", lado a girado {F(Math.Round(f.Rotation * 180 / Math.PI, 3))}° a partir de +X" : "") +
-        (f.OffsetX != 0 || f.OffsetY != 0 ? $", centro deslocado ({F(f.OffsetX)}; {F(f.OffsetY)}) m do pilar" : "");
+        (f.OffsetX != 0 || f.OffsetY != 0 ? $", centro deslocado ({F(f.OffsetX)}; {F(f.OffsetY)}) m do pilar" : "") +
+        (f.FillHeight is { } h ? $", aterro {F(h)} m" + (f.FillUnitWeight is { } w ? $" a {F(w)} kN/m³" : "") : "");
 
     private static string Name(FoundationKind k) => k switch
     {
@@ -73,6 +75,12 @@ public sealed record FoundationOp(string Elemento, PilarFundacao[] Pilares, doub
         if (Deslocamento is not (null or { Length: 2 }) || Estacas?.Any(e => e.Length != 2) == true)
             throw new ProposalException("Deslocamento e estacas são [x, y].");
         var id = Fundacao ?? FoundationEdits.NextId(d);
+        var old = d.Foundations.FirstOrDefault(x => x.Id == id);
+        // Aterro em m (terra sobre a sapata); peso em kN/m³. Altura em cm ou peso em kgf/m³ dariam números absurdos.
+        if (Aterro is { } fill && !(fill >= 0 && fill < 10))
+            throw new ProposalException($"Aterro {F(fill)} m: é a altura de terra sobre a fundação, em metros (0 se não houver).");
+        if (PesoAterro is { } w && !(w >= 10 && w <= 25))
+            throw new ProposalException($"Peso do aterro {F(w)} kN/m³ fora de 10 a 25: confira a unidade (18 kN/m³ é o usual; 1800 kgf/m³ = 17,7 kN/m³).");
         var f = new Foundation(id, kind, [.. (Pilares ?? []).Select(p => new FoundationColumn(p.No, p.Ap, p.Bp))], A, B, Altura, Cobrimento, Fck * 1000)
         {
             Rotation = Rotacao * Math.PI / 180,
@@ -84,6 +92,8 @@ public sealed record FoundationOp(string Elemento, PilarFundacao[] Pilares, doub
             PileDiameter = DiametroEstaca,
             PileCapacity = CargaEstaca,
             Steel = Aco,
+            FillHeight = Aterro ?? old?.FillHeight,
+            FillUnitWeight = PesoAterro ?? old?.FillUnitWeight,
         };
         if (f.Validate() is { Count: > 0 } errors)
             throw new ProposalException(string.Join(" ", errors));

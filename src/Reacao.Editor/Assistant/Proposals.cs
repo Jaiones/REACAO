@@ -75,6 +75,10 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(RemoveOp), "remover")]
 [JsonDerivedType(typeof(ProjectConnectionsOp), "ligacoes_projeto")]
 [JsonDerivedType(typeof(WalkwayOp), "gerar_passarela")]
+[JsonDerivedType(typeof(SecondOrderOp), "segunda_ordem")]
+[JsonDerivedType(typeof(SizeFootingsOp), "dimensionar_sapatas")]
+[JsonDerivedType(typeof(FloorVibrationOp), "vibracao_piso")]
+[JsonDerivedType(typeof(UnderlayOp), "mascara")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>
@@ -1210,6 +1214,10 @@ public sealed class Proposal
         ["gerar_ligacoes"] = "Análise > Ligações",
         ["ligacoes_projeto"] = "Análise > Ligações (Ligações do projeto)",
         ["gerar_passarela"] = "Modelo > Geradores",
+        ["segunda_ordem"] = "Análise > Critérios do cálculo (P-Delta)",
+        ["dimensionar_sapatas"] = "Análise > Fundações (Ajustar sapatas)",
+        ["vibracao_piso"] = "Modelo > Tipo de barra (vibração do piso)",
+        ["mascara"] = "Arquivo > Máscara",
         ["modelo_ligacao"] = "Análise > Ligações",
         ["fundacao"] = "Análise > Fundações",
         ["armadura"] = "Resultados > Detalhar concreto",
