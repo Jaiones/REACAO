@@ -29,6 +29,12 @@ public static class ConcreteCriteriaKeys
 
     /// <summary>Bitolas longitudinais da biblioteca, em mm separadas por ponto e vírgula (por exemplo "10;12.5;16;20").</summary>
     public const string BarDiameters = "concrete.barDiameters";
+
+    /// <summary>
+    /// Acréscimo da tensão admissível do solo nas combinações de serviço com o vento como ação variável principal, em
+    /// porcentagem (0 a 30): NBR 6122:2019, 6.3.2. Ausente ou 0 = sem acréscimo. Quem fez o laudo diz se cabe.
+    /// </summary>
+    public const string WindSoilIncrease = "concrete.windSoilIncrease";
 }
 
 /// <summary>
@@ -121,7 +127,16 @@ public static class ConcreteCriteriaFields
             new("Verifica a seção sem trocá-la por outra no dimensionamento.",
                 "Checks the section without replacing it during design.", null));
 
-        var common = new[] { exposure, cover, rigorous };
+        var windSoil = new CriteriaField(
+            ConcreteCriteriaKeys.WindSoilIncrease,
+            new("Acréscimo da tensão do solo com vento principal", "Soil pressure increase with leading wind", null),
+            CriteriaFieldKind.Number,
+            "%",
+            0.0,
+            new("Só nas combinações de serviço com o vento como ação variável principal; as demais seguem com a tensão admissível. Até 15 % em geral e até 30 % só nas estruturas que a norma lista (galpões, torres, silos e outras), mantido o fator de segurança global de pelo menos 1,6. 0 = sem acréscimo. Vale para todo o projeto e é lido do primeiro critério de concreto.",
+                "Only in service combinations with wind as the leading variable action; the others keep the allowable pressure. Up to 15 % in general and up to 30 % only for the structures the code lists (sheds, towers, silos and others), keeping a global safety factor of at least 1.6. 0 = no increase. Project-wide, read from the first concrete criterion.",
+                new("ABNT NBR 6122", "2019", "6.3.2")));
+        var common = new[] { exposure, cover, rigorous, windSoil };
         return role switch
         {
             MemberRole.Column => [.. common, Length(CriteriaKeys.BucklingY, "y"), Length(CriteriaKeys.BucklingZ, "z"), humidity, loadingAge, checkOnly],

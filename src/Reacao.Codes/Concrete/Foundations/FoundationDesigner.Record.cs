@@ -181,7 +181,8 @@ public static partial class FoundationDesigner
                 mAcross += r1 * (alongA ? p1b : p1a);
                 // Com descolamento (e⊥ > b/6) o diagrama é triangular: a soma N/A + 6M/(a·b²) ficaria abaixo da tensão real.
                 var sigma = r is null ? double.NaN : SpreadFooting.SoilPressureUniaxial(r1 + weight, mAcross, width, length)?.Max ?? double.PositiveInfinity;
-                var u = r is null ? double.PositiveInfinity : sigma / soil;
+                var (limit, text) = l.Allowable(soil);
+                var u = r is null ? double.PositiveInfinity : sigma / limit;
                 return new MemberCheck("SOLO", "Tensão no solo da sapata de divisa", Norm with { Item = "22.6" }, l.Combination, 0, u,
                     Step("SOLO", "Tensão máxima com a reação da viga alavanca, o peso e o momento transversal", "σmáx ≤ σadm", u,
                         Sym("N1", l.N, "kN", "força normal de serviço do pilar de divisa"), Sym("ℓ", span, "m", "vão da viga alavanca"),
@@ -189,7 +190,7 @@ public static partial class FoundationDesigner
                         Sym("M", mAlong, "kN·m", "momento do pilar no plano da viga"),
                         Sym("R1", r1, "kN", "reação do solo, (N1·ℓ + |M|)/(ℓ − e)"), Sym("ΔN", r1 - l.N, "kN", "alívio no pilar interno"),
                         Sym("W", weight, "kN", "peso da sapata e do aterro"), Sym("M⊥", mAcross, "kN·m", "momento transversal, na sapata"),
-                        Sym("σmáx", sigma, "kPa", "maior tensão"), Sym("σadm", soil, "kPa", "tensão admissível"),
+                        Sym("σmáx", sigma, "kPa", "maior tensão"), Sym("σadm", limit, "kPa", text),
                         Sym("bnec", r?.Width ?? double.NaN, "m", "largura necessária só com N1"), Sym("b", width, "m", "largura adotada")));
             })));
             if (Contact(service.Select(l =>
@@ -263,14 +264,15 @@ public static partial class FoundationDesigner
                 // Resultante fora do centro gera momento N·posição nas duas direções.
                 var (ma, mb) = (m1a + m2a + p.L1.N * p1a + p.L2.N * p2a, m1b + m2b + p.L1.N * p1b + p.L2.N * p2b);
                 var q = n > 0 ? SpreadFooting.SoilPressureBiaxial(n, ma, mb, f.A, f.B) : null;
-                var u = q is { } x ? x.Max / soil : double.PositiveInfinity;
+                var (limit, text) = p.L1.Allowable(soil);
+                var u = q is { } x ? x.Max / limit : double.PositiveInfinity;
                 return new MemberCheck("SOLO", "Tensão no solo da sapata associada", Norm with { Item = "22.6" }, p.L1.Combination, 0, u,
                     Step("SOLO", "Tensão máxima no solo com os dois pilares", "σmáx ≤ σadm", u,
                         Sym("N1", p.L1.N, "kN", "pilar 1"), Sym("N2", p.L2.N, "kN", "pilar 2"), Sym("W", weight, "kN", "peso da sapata e do aterro"),
                         Sym("s1", s1, "m", "pilar 1 a partir do centro"),
                         Sym("s2", s2, "m", "pilar 2 a partir do centro"), Sym("Ma,base", ma, "kN·m", "momento na base no plano de a"),
                         Sym("Mb,base", mb, "kN·m", "momento na base no plano de b"), Sym("σmáx", q?.Max ?? double.NaN, "kPa", "maior tensão"),
-                        Sym("σadm", soil, "kPa", "tensão admissível"), Sym("contato", q?.ContactRatio ?? 0, "", "fração da base em contato com o solo")));
+                        Sym("σadm", limit, "kPa", text), Sym("contato", q?.ContactRatio ?? 0, "", "fração da base em contato com o solo")));
             })));
         if (Contact(pairs.Select(p =>
             {
