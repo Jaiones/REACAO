@@ -183,6 +183,24 @@ public sealed partial class ConcreteMemberDesigner
         return nodes;
     }
 
+    // Vigas da corrida (esta e as alinhadas que continuam dos dois lados).
+    private static List<int> RunMembers(StructuralModel model, Member m)
+    {
+        var ids = new List<int> { m.Id };
+        foreach (var from in new[] { m.Start, m.End })
+        {
+            var (current, node) = (m, from);
+            while (ContinuesAt(model, current, node) is { } id && !ids.Contains(id))
+            {
+                ids.Add(id);
+                current = model.GetMember(id);
+                node = current.Start == node ? current.End : current.Start;
+            }
+        }
+
+        return ids;
+    }
+
     // Seção circular: caixa quadrada com área πD²/4 (1 %); devolve D.
     private static double? CircleOf(Member m) =>
         m.Section.Bounds is { } r && r.YMax - r.YMin is var d && d > 0 && Math.Abs(r.ZMax - r.ZMin - d) <= 1e-3 * d

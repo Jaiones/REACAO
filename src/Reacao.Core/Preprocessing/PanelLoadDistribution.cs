@@ -66,8 +66,10 @@ public static class PanelLoadDistribution
                 continue;
             }
 
-            var a2 = To2D(a);
-            var b2 = To2D(b);
+            // Na planta do pano vale o eixo físico (nó + trecho rígido), o mesmo do comprimento em que a carga é posta:
+            // com o pilar fora do eixo da viga, a linha dos nós cruzava o pano.
+            var a2 = To2D(m.StartPoint);
+            var b2 = To2D(m.EndPoint);
             if (wanted is not null || Touches(polygon, a2, b2, tol))
             {
                 bars.Add((m, a2, b2));

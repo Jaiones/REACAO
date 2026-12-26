@@ -371,15 +371,22 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
         // Resumido: tudo o que as verificações anotaram, já que ele não traz as verificações por extenso.
         if (Level == ApostilaLevel.Summary)
         {
-            var notes = Elements.SelectMany(e => e.Notes.Distinct()).GroupBy(n => n).OrderByDescending(g => g.Key.Kind != CriteriaIssueKind.Note).ThenByDescending(g => g.Count()).ToList();
+            // Um código com mais de 3 textos diferentes (um por peça, como o espaçamento livre de cada viga) vira uma linha só,
+            // com o texto mais comum de exemplo; senão ele enchia a lista e as outras ressalvas caíam no técnico.
+            var all = Elements.SelectMany(e => e.Notes.Distinct().Select(n => (e, n))).ToList();
+            var perPiece = all.GroupBy(x => x.n.Id).Where(g => g.Select(x => x.n.Message).Distinct().Count() > 3).Select(g => g.Key).ToHashSet();
+            var notes = all.GroupBy(x => perPiece.Contains(x.n.Id) ? x.n with { Message = string.Empty, Reference = null } : x.n)
+                .Select(g => (Note: g.Key, Example: g.GroupBy(x => x.n).OrderByDescending(m => m.Count()).First().Key, Names: g.Select(x => x.e.Name).Distinct().ToList()))
+                .OrderByDescending(g => g.Note.Kind != CriteriaIssueKind.Note).ThenByDescending(g => g.Names.Count).ToList();
             if (notes.Count > 0)
             {
                 h.Append(Heading("Ressalvas das verificações")).Append("<p>Tudo o que as verificações anotaram, como no memorial técnico (a contagem diz em quantos elementos):</p><ul>");
                 // As 15 primeiras (avisos antes das notas); o resto está no técnico, que pode ir como anexo.
-                foreach (var g in notes.Take(15))
-                    h.Append(g.Key.Kind == CriteriaIssueKind.Note ? "<li>" : "<li class=\"falha\">")
-                        .Append(E($"{g.Key.Message}{(g.Key.Reference is null ? string.Empty : $" ({g.Key.Reference})")} — {g.Count()} {(g.Count() == 1 ? "elemento" : "elementos")}" +
-                                  (g.Count() <= 5 ? $": {string.Join(", ", Elements.Where(e => e.Notes.Contains(g.Key)).Select(e => e.Name))}." : ".")))
+                foreach (var (note, example, names) in notes.Take(15))
+                    h.Append(note.Kind == CriteriaIssueKind.Note ? "<li>" : "<li class=\"falha\">")
+                        .Append(E((note.Message.Length == 0 ? "Uma ressalva diferente em cada elemento. Por exemplo: " : string.Empty)
+                                  + $"{example.Message}{(example.Reference is null ? string.Empty : $" ({example.Reference})")} — {names.Count} {(names.Count == 1 ? "elemento" : "elementos")}" +
+                                  (names.Count <= 5 ? $": {string.Join(", ", names)}." : ".")))
                         .Append("</li>");
                 h.Append("</ul>");
                 if (notes.Count > 15)

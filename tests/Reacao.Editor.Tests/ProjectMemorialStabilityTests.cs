@@ -88,7 +88,9 @@ public sealed class ProjectMemorialStabilityTests
         var doc = ProjectMemorial.Build(model, set, ApostilaLevel.Technical);
 
         var rows = Assert.Single(doc.Chapters, c => c.Title == "Quantitativos e taxas").Tables[0].Rows;
-        var q = Reacao.Codes.Concrete.ConcreteMemberDesigner.Quantities(model, new ResultDesignForces(set), TestContext.Current.CancellationToken);
+        // Com a armadura das lajes, como a tela do concreto (#1454 em diante).
+        var q = Reacao.Codes.Concrete.ConcreteMemberDesigner.Quantities(model, new ResultDesignForces(set), TestContext.Current.CancellationToken,
+            SlabChecks.Flexure(model, set).ToDictionary(s => s.Plate, s => (s.AsBottomX, s.AsBottomY, s.AsTopX, s.AsTopY)), SlabChecks.Moments(model, set));
         Assert.True(q.Rate > 0);
         Assert.Equal(q.Rate.ToString("0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) + " kg/m³", rows.Single(r => r[0] == "Armadura do concreto")[3]);
     }

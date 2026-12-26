@@ -226,8 +226,9 @@ public static partial class ProjectMemorial
     /// Quantitativos e taxas: aço das barras e das ligações por área em planta (kg/m²) e, no concreto, volume, fôrma e
     /// aço das armaduras por volume (kg/m³), com as barras do detalhamento (<see cref="ConcreteMemberDesigner.Quantities"/>).
     /// </summary>
-    internal static MemorialChapter? Rates(StructuralModel document, IDesignForces? forces)
+    internal static MemorialChapter? Rates(StructuralModel document, IDesignForces? forces, ResultSet? set = null)
     {
+        var notes = new List<string>();
         var rows = new List<IReadOnlyList<string>>();
         var takeoff = ConnectionQuantities.Of(document);
         var steel = Quantities.SteelMass(document.Members) + takeoff.SteelMass;
@@ -240,14 +241,26 @@ public static partial class ProjectMemorial
 
         if (forces is not null && document.Members.Any(m => ConcreteMemberDesigner.IsConcrete(m.Material)))
         {
-            var q = ConcreteMemberDesigner.Quantities(document, forces);
+            // Lajes com a armadura da flexão, como na tela do concreto e no assistente; sem elas o total saía sem o aço das lajes.
+            var flexure = set is null ? null : SlabChecks.Flexure(document, set);
+            var q = ConcreteMemberDesigner.Quantities(document, forces,
+                slabSteel: flexure?.ToDictionary(s => s.Plate, s => (s.AsBottomX, s.AsBottomY, s.AsTopX, s.AsTopY)),
+                slabMoments: set is null ? null : SlabChecks.Moments(document, set));
             rows.Add(["Concreto", N(q.Volume, "0.##") + " m³", N(q.Formwork, "0.#") + " m² de fôrma", "—"]);
             if (q.SteelMass > 0) // sem peça detalhada não há taxa
-                rows.Add(["Armadura do concreto", N(q.SteelMass, "#,##0") + " kg", N(q.Volume, "0.##") + " m³", N(q.Rate, "0") + " kg/m³"]);
+            {
+                rows.Add(["Armadura do concreto", N(q.SteelMass, "#,##0") + " kg", N(q.DetailedVolume, "0.##") + " m³ das peças com barras", N(q.Rate, "0") + " kg/m³"]);
+                rows.AddRange(q.Rates.Select(r => (IReadOnlyList<string>)[$"  {r.Kind}", "—", "—", N(r.Rate, "0") + " kg/m³" + (r.Unusual ? $" (fora da faixa usual {N(r.Low, "0")}–{N(r.High, "0")})" : "")]));
+            }
+
+            if (q.Undetailed is { Count: > 0 } outside)
+                notes.Add("Fora da armadura: sem barras no detalhamento automático, o aço destas peças não está na armadura do concreto acima: "
+                    + string.Join("; ", outside.Select(u => $"{u.Kind.ToLowerInvariant()}, {u.Count} peça(s) com {N(u.Volume, "0.##")} m³"))
+                    + ". Some o aço delas antes de orçar.");
         }
 
         return rows.Count == 0 ? null : new MemorialChapter("Quantitativos e taxas",
-            ["Massas pelos perfis e pelas peças das ligações. A taxa do aço é por m² de laje (todos os pavimentos) quando o modelo tem lajes; sem lajes, pela área em planta, o contorno das barras (num prédio em L conta o canto vazio). A armadura do concreto é a do detalhamento automático (ou a adotada na tela), das peças com barras."],
+            ["Massas pelos perfis e pelas peças das ligações. A taxa do aço é por m² de laje (todos os pavimentos) quando o modelo tem lajes; sem lajes, pela área em planta, o contorno das barras (num prédio em L conta o canto vazio). A armadura do concreto é a do detalhamento automático (ou a adotada na tela), das peças com barras.", .. notes],
             [new MemorialTable("Taxas", ["Item", "Quantidade", "Base", "Taxa"], rows), .. Fabrication(takeoff)]);
     }
 

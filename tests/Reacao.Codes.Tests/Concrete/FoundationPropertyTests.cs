@@ -96,6 +96,7 @@ public class FoundationPropertyTests
         var f = c.Footing;
         var smaller = f with { A = Math.Max(0.9 * f.A, f.Ap + 0.01) };
         return Worse(FoundationDesigner.Footing(1, f, c.Loads), FoundationDesigner.Footing(1, smaller with { Weight = FoundationDesigner.ConcreteUnitWeight * smaller.A * f.B * f.H }, c.Loads),
-            id => !id.StartsWith("BIELA", StringComparison.Ordinal));
+            // A aba mais curta tem menos peso em balanço: a face de cima melhora com a base menor.
+            id => !id.StartsWith("BIELA", StringComparison.Ordinal) && id != "FLEXAO_FACE_SUPERIOR");
     });
 }

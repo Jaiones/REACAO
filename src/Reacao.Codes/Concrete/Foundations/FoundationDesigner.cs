@@ -226,6 +226,34 @@ public static partial class FoundationDesigner
                         Sym("As,b", tb is { } y ? Math.Max(StrutAndTie.TieSteel(y), minB) * 1e4 : double.NaN, "cm²", "tirante na direção de b, com a mínima na largura a")));
             })));
 
+        // Base que descola no ELU: na aba do lado que sobe não há pressão do solo embaixo, e o peso da sapata e do aterro a
+        // flexiona para baixo, com tração na face de cima. O modelo de bielas (22.6.3) só vê a face de baixo. Em cada
+        // direção, distribuição plana numa direção (triangular no trecho em contato) e a aba do lado de menor pressão como
+        // balanço a partir da face do pilar: Md = ∫(γ·w − σ)·s ds por metro, com γ = 0,9 e 1,4 no peso (o pior). Com Md > 0
+        // a face de cima precisa de armadura de flexão (22.6.4.1.3, que manda a sapata seguir as lajes, e 17.3.5.2.1 para a
+        // mínima): o detalhamento não a desenha, então fica a pendência com Md e As.
+        var lifted1 = loads.Where(l => l.Ultimate && l.N + 0.9 * f.Weight > 0 && Eccentricity(f, l) < 1
+                && l.AtBase(f.H) is var (ma0, mb0) && SpreadFooting.SoilPressureBiaxial(l.N + 0.9 * f.Weight, ma0, mb0, f.A, f.B) is { ContactRatio: < 1 - 1e-9 }).Select(l =>
+        {
+            var (ma, mb) = l.AtBase(f.H);
+            return new[] { (Dir: "a", M: ma, Len: f.A, Wid: f.B, Col: f.Ap), (Dir: "b", M: mb, Len: f.B, Wid: f.A, Col: f.Bp) }
+                .Select(d => (l.Combination, d.Dir, Md: new[] { 0.9, 1.4 }.Max(g => TopMoment(l.N, g * f.Weight, d.M, d.Len, d.Wid, d.Col))))
+                .MaxBy(x => x.Md);
+        }).Where(x => x.Md > 1e-6).OrderByDescending(x => x.Md).Take(1).ToList();
+        foreach (var lifted in lifted1)
+        {
+            var asTop = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.DesignSingly(1, f.H, f.D, lifted.Md, concrete);
+            var need = Math.Max(asTop.AsRequired, asTop.AsMin);
+            checks.Add(new MemberCheck("FLEXAO_FACE_SUPERIOR", "Face de cima da aba sem solo embaixo", Norm with { Item = "22.6.4.1.3 e 17.3.5.2.1" }, lifted.Combination, 0,
+                asTop.X / asTop.XLimit,
+                Step("FLEXAO_FACE_SUPERIOR", $"Aba na direção de {lifted.Dir} do lado que descola, em balanço da face do pilar", "x ≤ x,lim", asTop.X / asTop.XLimit,
+                    Sym("Md", lifted.Md, "kN·m/m", "peso da sapata e do aterro (γ 0,9 ou 1,4) menos a pressão do solo na aba"),
+                    Sym("d", f.D, "m", "altura útil"), Sym("As,sup", need * 1e4, "cm²/m", "armadura da face de cima, com a mínima"))));
+            notes.Add(new(CriteriaIssueKind.Note, "SAPATA_FACE_SUPERIOR", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                $"A base descola em {lifted.Combination} e a aba na direção de {lifted.Dir} fica com tração em cima (Md = {lifted.Md:0.0} kN·m/m): arme a face de cima com {need * 1e4:0.00} cm²/m; o detalhamento automático não desenha essa armadura."),
+                Norm with { Item = "22.6.4.1.3" }));
+        }
+
         // Pilar tracionado que a sapata segura pelo peso (0,9·W ≥ Nd, senão reprova no arrancamento): a sapata trabalha
         // invertida, com o peso para baixo e o pilar puxando para cima. Mesmo modelo de bielas com |Nd|: compressão junto
         // ao pilar e tirantes na face de cima (22.6.2.2 e 22.6.3). Antes essas combinações ficavam sem verificação.
@@ -251,6 +279,31 @@ public static partial class FoundationDesigner
         if (f.SoilFriction is { } mu && Sliding(loads, f.Weight, mu) is { } sliding)
             checks.Add(sliding);
         return WithSliding(new(nodeId, null, checks, notes), loads);
+    }
+
+    /// <summary>
+    /// Momento de cálculo (kN·m/m, positivo com tração em cima) na face do pilar da aba de menor pressão, numa direção:
+    /// carga para baixo w = W/(a·b) menos a pressão plana do solo (triangular com descolamento), em balanço de (a − ap)/2.
+    /// </summary>
+    internal static double TopMoment(double nd, double weight, double m, double a, double b, double ap)
+    {
+        var n = nd + weight;
+        if (!(n > 0) || SpreadFooting.SoilPressureUniaxial(n, m, a, b) is not { } p)
+            return 0;
+        var e = Math.Abs(m) / n;
+        // Pressão a t do bordo mais comprimido: triangular no contato, ou trapezoidal com a base toda em contato.
+        double Sigma(double t) => p.ContactLength < a - 1e-12
+            ? Math.Max(0, p.Max * (1 - t / p.ContactLength))
+            : p.Max - (p.Max - n / (a * b) * (1 - 6 * e / a)) * t / a;
+        var (w, len, steps) = (weight / (a * b), (a - ap) / 2, 400);
+        var md = 0.0;
+        for (var i = 0; i < steps; i++)
+        {
+            var s = (i + 0.5) * len / steps; // distância à face do pilar
+            md += (w - Sigma(a - len + s)) * s * len / steps;
+        }
+
+        return md;
     }
 
     public static MemberCheckResult PileCapCheck(int nodeId, PileCapData c, IReadOnlyList<FoundationLoad> loads)

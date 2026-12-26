@@ -466,4 +466,27 @@ public class ConcreteBeamDetailTests
         var perFace = skin.Count / 2 * Math.PI * 0.008 * 0.008 / 4;
         Assert.True(perFace >= 0.001 * 0.20 * 0.70 - 1e-12);
     }
+
+    [Fact]
+    public void Neighbour_spans_with_different_bars_share_the_slots_and_lap_in_contact()
+    {
+        // Duas vigas 20 × 60 alinhadas, em cima 4 φ10 no vão 1 e 3 φ16 no vão 2: as barras que passam o apoio entram ℓb no
+        // vizinho. Cada vão com a própria grade punha a φ16 do meio entre duas φ10 de lá, a menos da folga de 18.3.2.2
+        // (achado do prédio de Paiva). Com a grade da corrida, cada uma encosta numa barra do vizinho ou cai livre.
+        var m = new Reacao.Core.Model.StructuralModel();
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 5, 0, 0);
+        m.AddNode(3, 10, 0, 0);
+        Reacao.Core.Model.Member Beam(int id, int a, int b) => new(id, m.GetNode(a), m.GetNode(b),
+            Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.60)),
+            Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30)))
+        { Design = new Reacao.Core.Model.MemberDesign { Role = Reacao.Core.Model.MemberRole.Beam } };
+        m.AddMember(Beam(1, 1, 2));
+        m.AddMember(Beam(2, 2, 3));
+        m.Reinforcements = [new(1) { Top = new(4, 0.010), Bottom = new(2, 0.010) }, new(2) { Top = new(3, 0.016), Bottom = new(2, 0.010) }];
+        var stations = Enumerable.Range(0, 11).Select(i => 0.5 * i)
+            .Select(x => new Reacao.Codes.Design.SectionForces(x, 0, 0, 20 * (2.5 - x), 0, 10 * x * (5 - x) - 40, 0)).ToArray();
+        var forces = new Forces(stations);
+        Assert.DoesNotContain(ConcreteMemberDesigner.SpacingIssues(m, forces), i => i.Member != i.OtherMember);
+    }
 }
