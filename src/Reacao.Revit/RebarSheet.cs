@@ -535,7 +535,7 @@ internal static class RebarSheet
     /// <summary>Sólidos da peça; <paramref name="options"/> precisa continuar vivo enquanto as faces e arestas são lidas.</summary>
     internal static List<(Solid Solid, Transform At)> Solids(Element host, Options options) => Solids(host.get_Geometry(options), Transform.Identity);
 
-    private static List<(Solid Solid, Transform At)> Solids(GeometryElement drawn, Transform placed)
+    internal static List<(Solid Solid, Transform At)> Solids(GeometryElement drawn, Transform placed)
     {
         IEnumerable<(Solid, Transform)> In(GeometryElement geometry, Transform at) => geometry.SelectMany(g => g switch
         {
