@@ -58,6 +58,21 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
     /// <summary>Cabos de pós-tração (formato 35, ADR 0259), só na laje; nulo = nenhum.</summary>
     public IReadOnlyList<SlabTendon>? Tendons { get; init; }
 
+    /// <summary>
+    /// Onde o plano da placa (o dos nós) fica na espessura, só para o desenho (formato 52, ADR 0276): no meio (padrão), na
+    /// face de cima (a peça desce, como a laje com o topo no nível do pavimento) ou na de baixo, pelo lado da normal do
+    /// contorno. O cálculo segue com a casca no plano dos nós.
+    /// </summary>
+    public PlateAlignment Alignment { get; init; }
+
+    /// <summary>Deslocamento (m) do plano médio da peça em relação ao plano dos nós, no sentido da normal do contorno.</summary>
+    public double MidPlaneOffset => Alignment switch
+    {
+        PlateAlignment.Top => -Thickness / 2,
+        PlateAlignment.Bottom => Thickness / 2,
+        _ => 0,
+    };
+
     /// <summary>Limite de elementos da malha de uma placa (estimado pela área e pelo perímetro).</summary>
     public const int MaximumElements = 200_000;
 
@@ -178,6 +193,19 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
 
     /// <summary>Verdadeiro quando o plano do contorno é vertical (normal sem componente Z, tolerância de 0,1%).</summary>
     public static bool IsVertical(IReadOnlyList<Vector3> outline) => Math.Abs(PlaneGeometry.Normal(outline).Z) < 1e-3;
+}
+
+/// <summary>Posição do plano da placa na espessura, só para o desenho (formato 52, ADR 0276).</summary>
+public enum PlateAlignment
+{
+    /// <summary>Plano dos nós no meio da espessura.</summary>
+    Middle,
+
+    /// <summary>Plano dos nós na face de cima (lado da normal): a peça fica abaixo dele.</summary>
+    Top,
+
+    /// <summary>Plano dos nós na face de baixo: a peça fica acima dele.</summary>
+    Bottom,
 }
 
 /// <summary>Papel da placa no modelo (formato 17, ADR 0241). O cálculo trata as duas igualmente, como casca.</summary>

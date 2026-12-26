@@ -94,7 +94,8 @@ public static class IfcStructureProposal
         foreach (var s in slabs ? layout.Slabs : [])
         {
             var h = fck is null ? choice.SlabThickness : PreDesign.Slab(s.ShortSpan, s.LongSpan, fixedEdges: 0, roof: s.Z >= top - 1e-6);
-            ops.Add(new PlateOp(s.Outline.Select(p => new[] { p.X, p.Y, s.Z }).ToList(), h, choice.SlabMaterial));
+            // a laje da arquitetura tem o topo no nível do pavimento: o contorno fica na face de cima, como a viga (só desenho)
+            ops.Add(new PlateOp(s.Outline.Select(p => new[] { p.X, p.Y, s.Z }).ToList(), h, choice.SlabMaterial, Alinhamento: "topo"));
             items.Add((s.Storey, "laje"));
         }
 
