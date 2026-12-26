@@ -17,7 +17,7 @@ Os itens citados são da ABNT NBR 8800:2024, da NBR 14762:2010, da NBR 7190-1:20
 | Estado-limite | Item | Situação |
 |---|---|---|
 | Tração: escoamento da seção bruta | 5.2.2-a | verificado (`nbr8800.tracao`) |
-| Tração: ruptura da seção líquida efetiva | 5.2.2-b, 5.2.4, 5.2.5 | verificado com os furos da ligação do modelo ou do critério; sem eles, pendência `TRACAO_SEM_FUROS` |
+| Tração: ruptura da seção líquida efetiva | 5.2.2-b, 5.2.4, 5.2.5 | verificado com os furos da ligação do modelo ou do critério; sem eles, pendência `TRACAO_SEM_FUROS`, só nota abaixo de 5% do escoamento da seção bruta |
 | Esbeltez da barra tracionada | 5.2.8 | verificado (`nbr8800.esbeltez`); em viga com tração desprezível, nota (decisão de 22/12) |
 | Compressão: flambagem por flexão, torção e flexo-torção | 5.3.2, 5.3.3 | verificado (`nbr8800.compressao`, N_e nos três modos) |
 | Compressão: flambagem local (Q) | 5.3.4, Anexo F | verificado (A_ef) |
@@ -54,13 +54,13 @@ Os itens citados são da ABNT NBR 8800:2024, da NBR 14762:2010, da NBR 7190-1:20
 | Estado-limite | Item | Situação |
 |---|---|---|
 | Tração: escoamento da seção bruta | 9.6.2 | verificado |
-| Tração: ruptura da seção líquida | 9.6.2 | pendência `TRACAO_SEM_FUROS` **(corrigido)**: a seção líquida era tomada igual à bruta, sem aviso |
+| Tração: ruptura da seção líquida | 9.6.2 | verificado com os furos da ligação do modelo (chapa de apoio e transpasse da terça, cartela do contravento: A_n com 0,9 e C_t da chapa equivalente, da cantoneira ou do U soldado) ou com A_n/A_g e C_t do critério (`tension.netRatio`, `tension.ct`); sem eles, pendência `TRACAO_SEM_FUROS` **(corrigido)**: a seção líquida era tomada igual à bruta, sem aviso. Abaixo de 5% da resistência bruta fica só a nota, porque nem com C_t·A_n/A_g = 0,2 a ruptura passa de uns 25% |
 | Compressão: global, local (MLE ou largura efetiva) e distorcional | 9.7 | verificado |
 | Flexão: FLT, local e distorcional | 9.8.2 | verificado (Anexo F com a telha na mesa) |
 | Cortante e momento com cortante | 9.8.3, 9.8.4 | verificado |
 | Interação | 9.9 | verificado |
 | Enrugamento da alma no apoio de extremidade | Anexo D | verificado com o comprimento de apoio; barra apoiada pela alma: não se aplica (nota) |
-| Enrugamento da alma no apoio interno de terça contínua | Anexo D | pendência `NBR14762_ENRUGAMENTO_APOIO_INTERNO` **(corrigido)**: a ponta com momento era verificada com a fórmula de extremidade, sem a interação com o momento, e saía "atende" com nota |
+| Enrugamento da alma no apoio interno de terça contínua | Anexo D | verificado pela força interna das Tabelas D.2 a D.4 com a reação dos dois lados, quando a barra continua numa barra alinhada da mesma seção **(corrigido)**: antes a ponta com momento usava a fórmula de extremidade com a cortante de um lado só. Ponta com momento sem a vizinha (transpasse, peça): pendência `NBR14762_ENRUGAMENTO_APOIO_INTERNO`. A NBR 14762:2010 não pede a interação com o momento |
 | Torção | — | desprezada até 10% da resistência ao cisalhamento (nota); acima disso, erro |
 | Esbeltez | 9.6.3, 9.7.4 | verificado |
 

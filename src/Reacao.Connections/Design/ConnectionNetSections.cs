@@ -41,6 +41,11 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
         }
 
         var c = model.Connections.FirstOrDefault(x => x.Node == node && Carries(x, member));
+        if (c is GenericConnection { Template: nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) } pc)
+        {
+            return Purlin(pc, m);
+        }
+
         // Nó soldado de tubo: a diagonal é soldada em todo o contorno no banzo, todos os elementos ligados (5.2.5, C_t = 1).
         if (c is GenericConnection tj && BracingTemplates.ReadTubeJoint(model, tj) is { } joint && joint.Braces.Any(b => b.Brace.Id == member))
         {
@@ -151,6 +156,33 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
         var chains = Enumerable.Repeat(new NetChain([s.Thickness], []), l.Bolts).ToList();
         return new NetSectionData(Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width, chains,
             l.Bolts > 1 ? (l.Bolts - 1) * l.Pitch : null, ec, s.Width * s.Thickness) { SpaceTruss = space };
+    }
+
+    /// <summary>
+    /// Terça na chapa de apoio ou no transpasse (<see cref="PurlinTemplates"/>): os parafusos da alma ficam numa seção
+    /// transversal (uma coluna, linhas pela altura da alma), então a pior seção leva a linha com mais furos e o C_t sai da
+    /// chapa equivalente da NBR 14762 (9.6.2), com g = passo das linhas. Soldada na chapa: só a alma ligada, com ℓ_c = filete
+    /// e x = da face da alma ao centroide. Nulo quando a terça não é de catálogo.
+    /// </summary>
+    private static NetSectionData? Purlin(GenericConnection c, Member m)
+    {
+        if (PurlinDesign.Section(m) is not { } s)
+        {
+            return null;
+        }
+
+        var bolts = c.Operations.OfType<BoltOperation>().Where(b => b.Parts.Contains(-m.Id)).ToList();
+        if (bolts.Count == 0)
+        {
+            var weld = c.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember && w.Target == m.Id);
+            return weld is null ? null : new NetSectionData(0, [], weld.Weld.Length, s.Eccentricity, Welded: true);
+        }
+
+        var worst = bolts.MaxBy(b => b.Layout.Rows * b.Layout.Columns)!.Layout;
+        var hole = Nbr14762Connections.Hole(worst.Diameter, HoleKind.Standard).Width;
+        return worst.Columns > 1
+            ? new NetSectionData(hole, [new NetChain(Enumerable.Repeat(s.Thickness, worst.Rows).ToList(), [])], (worst.Columns - 1) * worst.Gauge, s.Eccentricity) { BoltDiameter = worst.Diameter }
+            : new NetSectionData(hole, [new NetChain(Enumerable.Repeat(s.Thickness, worst.Rows).ToList(), [])]) { BoltDiameter = worst.Diameter, Gauge = worst.Rows > 1 ? worst.Pitch : null };
     }
 
     /// <summary>A barra leva a força pela ligação: a apoiada, as adicionais e, na emenda (barras alinhadas), a que apoia.</summary>

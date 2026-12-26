@@ -36,6 +36,43 @@ public sealed record NetSectionData(
     /// </summary>
     public bool SpaceTruss { get; init; }
 
+    /// <summary>Diâmetro nominal do parafuso (m), para o C_t do perfil formado a frio (NBR 14762, 9.6.2); nulo = furo − 1,5 mm.</summary>
+    public double? BoltDiameter { get; init; }
+
+    /// <summary>
+    /// Espaçamento g entre os furos de uma mesma seção, perpendicular à força (m), quando todos os parafusos ficam numa
+    /// seção transversal (ligação sem ℓ_c); nulo com um furo só.
+    /// </summary>
+    public double? Gauge { get; init; }
+
+    /// <summary>
+    /// A_n e C_t do perfil formado a frio (NBR 14762:2010, 9.6.2). Furada: A_n = 0,9·(A − Σ d_f·t + Σ t·s²/(4g)) na pior
+    /// linha, com d_f = <see cref="HoleDimension"/> (Tabela 15, ou o furo da NBR 8800, que não é menor). C_t: todos
+    /// os parafusos numa seção (sem ℓ_c), o perfil vira chapa equivalente, 2,5·d/g até 1, com g não menor que a largura
+    /// desenvolvida (A/t) menos os espaçamentos (e_1 + e_2) e igual a ela com um furo; dois ou mais parafusos na direção da
+    /// força, 1 com todos os elementos ligados e 1 − 1,2·x/ℓ_c, até 0,9, na cantoneira e no U ligados por parte da seção.
+    /// Soldada, A_n = A e C_t = 1 − 1,2·x/ℓ_c na cantoneira e 1 − 0,36·x/ℓ_c no U, até 0,9. No tubo, os valores da NBR 8800.
+    /// </summary>
+    public (double An, double Ct) ColdFormed(double area, double thickness, bool angle)
+    {
+        if (Tube)
+            return (NetArea(area), Ct(area));
+        double Reduced(double k) => Eccentricity is { } x && ConnectionLength is { } lc && lc > 0 ? Math.Clamp(1 - k * x / lc, 0, 0.9) : 1.0;
+        if (Welded || Chains.Count == 0)
+            return (area, Welded ? Reduced(angle ? 1.2 : 0.36) : 1.0);
+        var worst = Chains.MinBy(c => area - c.HoleThicknesses.Sum(t => HoleDimension * t) + c.Diagonals.Sum(d => d.S * d.S / (4 * d.G) * d.T))!;
+        var an = Math.Min(area, 0.9 * (area - worst.HoleThicknesses.Sum(t => HoleDimension * t) + worst.Diagonals.Sum(d => d.S * d.S / (4 * d.G) * d.T)));
+        if (ConnectionLength is not > 0)
+        {
+            var n = worst.HoleThicknesses.Count;
+            var g = Gauge ?? 0;
+            var width = Math.Max(g, area / thickness - (n - 1) * g);
+            return (an, Math.Min(1, 2.5 * (BoltDiameter ?? HoleDimension - 0.0015) / width));
+        }
+
+        return (an, Reduced(1.2));
+    }
+
     /// <summary>A_n (5.2.4.1): A_g menos os furos da linha mais s²/(4g)·t de cada diagonal, na pior linha; até A_g.</summary>
     public double NetArea(double grossArea)
     {
