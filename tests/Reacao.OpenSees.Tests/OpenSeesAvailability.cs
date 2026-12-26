@@ -21,6 +21,9 @@ internal static class OpenSeesAvailability
     public const string TclVariable = "REACAO_OPENSEES_TCL";
     public const string TclPythonVariable = "REACAO_OPENSEES_TCL_PYTHON";
 
+    /// <summary>Verdadeiro com um OpenSees.exe indicado em <c>REACAO_OPENSEES_TCL</c>; falso com o executável simulado.</summary>
+    public static bool OfficialTcl => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(TclVariable));
+
     private static readonly Lazy<LocateResult?> LocatedTcl = new(LocateTcl);
 
     /// <summary>

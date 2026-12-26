@@ -1,4 +1,5 @@
 {
   "catalogLink.linked": "Seções ligadas ao catálogo pelo nome e pelas propriedades: {0}.",
-  "catalogLink.unmatched": "Sem par no catálogo (não geram ligações nem trocam de perfil): {0}."
+  "catalogLink.unmatched": "Sem par no catálogo (não geram ligações nem trocam de perfil): {0}.",
+  "open.recheckPunching": "A punção de pilar que nasce na laje ou no radier, ou lançado de cima para baixo, usava força zero na versão que gravou este arquivo. Calcule e confira a punção de novo."
 }

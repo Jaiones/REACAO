@@ -46,7 +46,8 @@ public sealed partial class ConcreteMemberDesigner
         var concrete = new ConcreteDesignParameters(fck);
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         var phiT = stirrups?.Diameter ?? criteria.StirrupDiameter;
-        var d = h - cover - phiT - 0.01;
+        var cross = CrossOffsets(model, m, forces);
+        var d = h - cover - phiT - 0.01 - Math.Max(cross.Bottom, cross.Top);
 
         // Escolha com d de uma barra de 20 mm e, se a bitola achada der d menor, de novo com o d dela.
         AdoptedBars Choose(double moment)
@@ -59,7 +60,7 @@ public sealed partial class ConcreteMemberDesigner
             }
 
             var first = For(d);
-            var again = For(h - cover - phiT - first.Diameter / 2);
+            var again = For(h - cover - phiT - first.Diameter / 2 - Math.Max(cross.Bottom, cross.Top));
             return again.Area >= first.Area ? again : first;
         }
 
@@ -78,12 +79,91 @@ public sealed partial class ConcreteMemberDesigner
             }
 
             return new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups,
-                BeamDetailing.Detail(m.Length, b, h, cover, envelope, bottom, top, stirrups, concrete));
+                BeamDetailing.Detail(m.Length, b, h, cover, envelope, bottom, top, stirrups, concrete,
+                    ColumnSupport(model, m, m.Start, forces), ColumnSupport(model, m, m.End, forces), cross.Bottom, cross.Top));
         }
         catch (ArgumentException)
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Pilar de concreto no apoio extremo da viga (nenhuma viga alinhada continua do outro lado): distâncias do nó às
+    /// faces de fora e de dentro ao longo do eixo da viga, com a seção girada e o ponto de inserção do pilar. A face de fora
+    /// fica recuada do estribo e da barra mais grossa do pilar, para a ponta da viga ficar dentro da gaiola dele. Zero sem pilar.
+    /// </summary>
+    internal static EndSupport ColumnSupport(StructuralModel model, Member m, Node node, IDesignForces forces)
+    {
+        if (ContinuesAt(model, m, node) is not null)
+            return default;
+        var column = model.Members.FirstOrDefault(o => (o.Start == node || o.End == node) && IsConcrete(o.Material)
+            && model.EffectiveDesign(o).Role == MemberRole.Column && o.Section.Bounds is not null);
+        if (column is null)
+            return default;
+        var into = (node == m.Start ? m.EndPoint - m.StartPoint : m.StartPoint - m.EndPoint).Normalized();
+        var axes = column.LocalAxes();
+        var (ey, ez) = (new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]), new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]));
+        var r = column.Section.Bounds!;
+        var half = (Math.Abs(Vector3.Dot(into, ey)) * (r.YMax - r.YMin) + Math.Abs(Vector3.Dot(into, ez)) * (r.ZMax - r.ZMin)) / 2;
+        var (offStart, offEnd) = AxisOffsets(column);
+        var shift = Vector3.Dot(column.Start == node ? offStart : offEnd, into);
+        var cage = ColumnRebars(model, column.Id, forces)?.Bars is { } bars
+            ? bars.Where(x => x.Kind == RebarKind.Longitudinal).Select(x => x.Diameter).DefaultIfEmpty(0).Max()
+              + bars.Where(x => x.Kind == RebarKind.Stirrup).Select(x => x.Diameter).DefaultIfEmpty(0).Max()
+            : 0;
+        return new EndSupport(Math.Max(half - shift - cage, 0), Math.Max(half + shift, 0));
+    }
+
+    /// <summary>
+    /// Vigas que se cruzam num nó: as barras de uma direção passam por baixo (em cima) e por cima (embaixo) das da outra.
+    /// Passa por dentro a viga mais alinhada com Y global; a de X fica junto às faces. Devolve quanto as camadas de baixo e
+    /// de cima desta viga descem/sobem: o maior φ da face correspondente das vigas de X que a cruzam nos nós da corrida dela.
+    /// </summary>
+    internal static (double Bottom, double Top) CrossOffsets(StructuralModel model, Member m, IDesignForces forces)
+    {
+        static bool Inner(Member o) => Math.Abs(o.EndPoint.Y - o.StartPoint.Y) > Math.Abs(o.EndPoint.X - o.StartPoint.X) + 1e-9;
+        if (!Inner(m))
+            return (0, 0);
+        var dir = (m.EndPoint - m.StartPoint).Normalized();
+        double bottom = 0, top = 0;
+        // Os nós da corrida toda: barra que passa pelo apoio (negativa única, traspasse) cruza também os nós dos vizinhos,
+        // e a corrida inteira fica na mesma altura.
+        var nodes = new List<Node> { m.Start, m.End };
+        foreach (var from in new[] { m.Start, m.End })
+        {
+            var (current, node) = (m, from);
+            var seen = new HashSet<int> { m.Id };
+            while (ContinuesAt(model, current, node) is { } id && seen.Add(id))
+            {
+                current = model.GetMember(id);
+                node = current.Start == node ? current.End : current.Start;
+                nodes.Add(node);
+            }
+        }
+
+        foreach (var n in nodes)
+            foreach (var k in model.Members.Where(o => o.Id != m.Id && (o.Start == n || o.End == n) && IsConcrete(o.Material)
+                         && model.EffectiveDesign(o).Role == MemberRole.Beam && !Inner(o)
+                         && Math.Abs(Vector3.Dot((o.EndPoint - o.StartPoint).Normalized(), dir)) < 0.5))
+            {
+                if (SavedBeamDetail(model, k.Id, forces) is not { } other)
+                    continue;
+                // A viga de X que leva o traspasse por contato (posição ímpar na corrida) pode ter descido a barra um passo
+                // (o maior φ dela e dos vizinhos) por falta de espaço ao lado: conta esse passo também.
+                var (kb, kt) = (other.Bottom.Diameter, other.Top?.Diameter ?? 0.008);
+                if (RunPosition(model, k) % 2 == 1)
+                {
+                    var near = new[] { ContinuesAt(model, k, k.Start), ContinuesAt(model, k, k.End) }.OfType<int>()
+                        .Select(id => SavedBeamDetail(model, id, forces)).OfType<ConcreteBeamDetail>().ToList();
+                    (kb, kt) = (kb + near.Select(o => o.Bottom.Diameter).Append(kb).Max(), kt + near.Select(o => o.Top?.Diameter ?? 0.008).Append(kt).Max());
+                }
+
+                bottom = Math.Max(bottom, kb);
+                top = Math.Max(top, kt);
+            }
+
+        return (bottom, top);
     }
 
     // Seção circular: caixa quadrada com área πD²/4 (1 %); devolve D.

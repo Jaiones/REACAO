@@ -41,6 +41,12 @@ public sealed record WindSettings
     /// </summary>
     public double? Friction { get; init; }
 
+    /// <summary>
+    /// Coeficiente de atrito das coberturas isoladas (NBR 6123:2023, 7.2.2; formato 46, ADR 0270); nulo = o valor da
+    /// edição (0,5 na de 2023). 0 desliga o atrito.
+    /// </summary>
+    public double? IsolatedFriction { get; init; }
+
     /// <summary>Gera também os casos com a excentricidade da NBR 6123 6.1.4 (e+ e e−; formato 33, ADR 0257).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Eccentric { get; init; }
@@ -54,7 +60,7 @@ public sealed record WindSettings
     // Igualdade pelo conteúdo das listas (o record compararia por referência).
     public bool Equals(WindSettings? other) =>
         other is not null && Edition == other.Edition && V0.Equals(other.V0) && S1.Equals(other.S1) && Category == other.Category
-        && BuildingClass == other.BuildingClass && S3Group == other.S3Group && Friction.Equals(other.Friction) && Eccentric == other.Eccentric && DominantOpening == other.DominantOpening && Cpi.SequenceEqual(other.Cpi)
+        && BuildingClass == other.BuildingClass && S3Group == other.S3Group && Friction.Equals(other.Friction) && IsolatedFriction.Equals(other.IsolatedFriction) && Eccentric == other.Eccentric && DominantOpening == other.DominantOpening && Cpi.SequenceEqual(other.Cpi)
         && Directions.SequenceEqual(other.Directions)
         && (Panels is null ? other.Panels is null : other.Panels is not null && Panels.SequenceEqual(other.Panels));
 
@@ -80,6 +86,8 @@ public sealed record WindSettings
             errors.Add("Vento: Cpi inválido.");
         if (Friction is { } cf && !(cf >= 0 && cf < 1))
             errors.Add("Vento: o coeficiente de atrito vai de 0 a 1 (exclusive).");
+        if (IsolatedFriction is { } ci && !(ci >= 0 && ci < 1))
+            errors.Add("Vento: o coeficiente de atrito da cobertura isolada vai de 0 a 1 (exclusive).");
         if (DominantOpening is { } o && !(o.Ratio > 0 && double.IsFinite(o.Ratio)))
             errors.Add("Vento: a razão de áreas da abertura dominante precisa ser maior que zero.");
         return errors;

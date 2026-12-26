@@ -40,5 +40,8 @@
   "openfoam.iterations.tip": "More iterations when Cp shows “still varying”: Cp is the mean of the last 40%.",
   "openfoam.residual": "Pressure residual",
   "openfoam.residual.axes": "Horizontal: iterations of the direction. Vertical: initial pressure residual on a log scale, from 1 (top) to 0.00001 (bottom). In the wake of a steady RANS it usually stalls near 0.01; what matters is Cp settling.",
-  "openfoam.resume": "{0} of {1} directions were saved to the file and unchecked; click Run to continue with the rest."
+  "openfoam.resume": "{0} of {1} directions were saved to the file and unchecked; click Run to continue with the rest.",
+  "openfoam.closeGaps": "Close gaps in the tunnel only",
+  "openfoam.closeGaps.tip": "Moves each gap vertex onto the neighboring panel in the tunnel geometry only. The model is unchanged, and the result records what was closed.",
+  "openfoam.outdated": "Outdated Cp ({0}): {1} Run these directions again."
 }

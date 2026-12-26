@@ -6,9 +6,9 @@ using static Reacao.Revit.RebarSheet;
 namespace Reacao.Revit;
 
 /// <summary>
-/// Folha de uma sapata ou bloco já armado (ADR 0180, 10.1f), no arranjo das pranchas do João, em 1:25. Sapata: planta com as
+/// Sapata ou bloco já armado (ADR 0180, 10.1f), no arranjo das pranchas do João, em 1:25; <see cref="PieceSheets"/> põe várias na mesma folha. Sapata: planta com as
 /// barras destacadas embaixo e à direita dela, e um corte com as esperas. Bloco: planta, corte A-A e corte B-B lado a lado, com
-/// as barras de cima acima do corte e as de baixo, abaixo. E a tabela de ferros.
+/// as barras de cima acima do corte e as de baixo, abaixo.
 /// </summary>
 public static class FoundationSheet
 {
@@ -24,31 +24,37 @@ public static class FoundationSheet
     /// <summary>Cria a folha da fundação; abre as próprias transações e, se algo falhar, desfaz todas.</summary>
     /// <param name="titleBlock">Nome do tipo ou da família do carimbo; sem ele, o mais usado nas folhas do projeto.</param>
     /// <returns>A folha e o que ficou para conferir.</returns>
-    public static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Create(Document doc, int foundation, string number, string titleBlock = "")
-    {
-        ArgumentNullException.ThrowIfNull(doc);
-        var footing = ModelReader.Foundation(doc, foundation);
-        using var axes = Transform.Identity;
-        if (footing is not null)
-        {
-            // O Revit reordena os lados do contorno; as barras de baixo são sempre as da direção a.
-            var lowest = RebarWriter.Existing(doc, [footing.Id]).Select(doc.GetElement).Cast<Rebar>()
-                .Where(r => !IsTransverse(r) && !Parallel(r, XYZ.BasisZ)).MinBy(Height);
-            if (lowest is not null)
-                axes.BasisX = (Longest(lowest).GetEndPoint(1) - Longest(lowest).GetEndPoint(0)).Normalize();
-            (axes.BasisY, axes.Origin) = (XYZ.BasisZ.CrossProduct(axes.BasisX), Middle(Corners(footing)));
-        }
+    public static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Create(Document doc, int foundation, string number, string titleBlock = "") =>
+        PieceSheets.CreateOne(doc, Kind(), foundation, number, titleBlock);
 
-        var a = axes.BasisX;
-        return Build(doc, "A fundação", "da fundação", footing, foundation, number, titleBlock,
-            (sheet, area, assembly, host, rebars, warnings) => Draw(doc, sheet, area, assembly, foundation, host, a, rebars, warnings),
-            ModelReader.Piles(doc, foundation).Select(p => p.Id), axes);
+    internal static PieceSheets.Kind Kind() => new("F", "A fundação", "da fundação", "das fundações",
+        (sheet, area, assembly, foundation, host, rebars, warnings) => Draw(host.Document, sheet, area, assembly, foundation, host, rebars, warnings))
+    {
+        Find = ModelReader.Foundation,
+        Named = NameOf,
+        With = (doc, foundation) => ModelReader.Piles(doc, foundation).Select(p => p.Id),
+        Axes = AxesOf,
+    };
+
+    /// <summary>S5 na sapata e B5 no bloco.</summary>
+    private static string NameOf(Document doc, int foundation) => $"{(ModelReader.Piles(doc, foundation).Count > 0 ? "B" : "S")}{foundation}";
+
+    /// <summary>Eixos da fundação, com o x na direção a. O Revit reordena os lados do contorno; as barras de baixo são sempre as da direção a.</summary>
+    internal static Transform AxesOf(Document doc, Element footing)
+    {
+        var axes = Transform.Identity;
+        var lowest = RebarWriter.Existing(doc, [footing.Id]).Select(doc.GetElement).Cast<Rebar>()
+            .Where(r => !IsTransverse(r) && !Parallel(r, XYZ.BasisZ)).MinBy(Height);
+        if (lowest is not null)
+            axes.BasisX = (Longest(lowest).GetEndPoint(1) - Longest(lowest).GetEndPoint(0)).Normalize();
+        (axes.BasisY, axes.Origin) = (XYZ.BasisZ.CrossProduct(axes.BasisX), Middle(Corners(footing)));
+        return axes;
     }
 
-    /// <returns>O canto da tabela de ferros na folha.</returns>
-    private static XYZ Draw(Document doc, ViewSheet sheet, RevitSheetArea area, ElementId assembly, int foundation, Element host, XYZ a, List<Rebar> rebars, List<string> warnings)
+    private static void Draw(Document doc, ViewSheet sheet, RevitSheetArea area, ElementId assembly, int foundation, Element host, List<Rebar> rebars, List<string> warnings)
     {
-        const double Left = 35, Between = 60, Margin = 24, Top = 60, Table = 105;
+        const double Left = 35, Between = 60, Margin = 24, Top = 60;
+        var a = AxesOf(doc, host).BasisX;
         var b = XYZ.BasisZ.CrossProduct(a);
         var corners = Corners(host);
         var middle = Middle(corners);
@@ -77,7 +83,7 @@ public static class FoundationSheet
             foreach (var (size, bars, first) in cap ? [(sizeA, alongA, true), (sizeB, [.. alongB, .. upright], false)] : new[] { (sizeA, new List<Rebar>(), true) })
             {
                 var (over, under) = Heights(On, bars, first && upright.Count > 0);
-                (var low, end) = (line - Math.Max(0, over - On(depth) / 2 - 10) - On(depth) / 2 - under, Math.Max(end, start + 20 + On(size) + 25));
+                (var low, end) = (line - Math.Max(0, over - On(depth) / 2 - 10) - On(depth) / 2 - under, Math.Max(end, start + 20 + On(size) + 30));
                 foot = Math.Min(foot, low);
                 if (stacked)
                     line = low - Under;
@@ -106,7 +112,7 @@ public static class FoundationSheet
         // Na maior escala que couber; no bloco, com o corte B-B ao lado do A-A ou, se faltar largura, embaixo dele.
         int[] scales = [25, 50, 75, 100];
         var options = from s in scales from under in cap ? new[] { false, true } : [false] select (Scale: s, Stacked: under);
-        var (scale, stacked) = options.Where(o => Taken(o.Scale, o.Stacked) is var (right, low) && right <= area.Width && low - 15 >= (o.Stacked ? 0 : TableHeight(rebars)))
+        var (scale, stacked) = options.Where(o => Taken(o.Scale, o.Stacked) is var (right, low) && right <= area.Width && low >= 0)
             .DefaultIfEmpty((scales[^1], false)).First();
         var name = $"Fundação {foundation}";
         View Facing(string title, IEnumerable<XYZ> crop, double margin, Func<View, bool> fits, params AssemblyDetailViewOrientation[] options) =>
@@ -127,7 +133,7 @@ public static class FoundationSheet
                 view.SetCategoryHidden(cuts, true);
         }
 
-        plan.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set($"{(cap ? "B" : "S")}{foundation} - PLANTA");
+        plan.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set(NameOf(doc, foundation));
 
         // Com as esperas e as estacas, o meio da montagem cai fora do concreto: o plano da planta sobe para cima dele.
         ColumnSheet.Approach(doc, plan, corners, 5, warnings);
@@ -182,9 +188,9 @@ public static class FoundationSheet
             aside += Row + 6;
         }
 
-        Place(doc, sheet, area, plan, middle, x, y, "1", halfA, -(halfB + (cap ? 38 : 20)));
-        var (next, foot) = (x + aside + 25, y - below);
-        var (planFoot, sectionTop) = (foot, area.Height - Top);
+        Place(doc, sheet, area, plan, middle, x, y, NameOf(doc, foundation), halfA, -(halfB + (cap ? 38 : 20)));
+        var next = x + aside + 25;
+        var sectionTop = area.Height - Top;
         var firstSection = next;
 
         // Os cortes à direita da planta, com o topo do concreto na mesma linha.
@@ -208,7 +214,7 @@ public static class FoundationSheet
             var sloped = host is FamilyInstance;
             // No Corte B-B, uma faixa de estribos de cada lado: do mesmo lado, as linhas de uma passariam sobre o texto da outra.
             var rows = Marks(i == 1 ? level : []);
-            Dimension(doc, view, host, corners, faces, XYZ.BasisZ, view.RightDirection, sloped ? 17 : 9 + 13 * (rows.Count / 2), style, "altura", warnings);
+            Dimension(doc, view, host, corners, faces, XYZ.BasisZ, view.RightDirection, sloped ? 17 : 9 + 17 * (rows.Count / 2), style, "altura", warnings);
             if (sloped)
                 EdgeHeight(doc, view, corners, (FamilyInstance)host, faces, style, warnings);
             var center = next + 20 + half;
@@ -226,10 +232,12 @@ public static class FoundationSheet
                 // A faixa de fora só tem linhas nas pontas; uma por estribo passaria sobre o texto da faixa de dentro.
                 foreach (var set in mark.Where(r => k > 1 && r.CanApplyPresentationMode(view)))
                     set.SetPresentationMode(view, RebarPresentationMode.FirstLast);
-                Zones(doc, view, corners, [.. mark], XYZ.BasisZ, view.RightDirection * (k % 2 == 0 ? -1 : 1), 9 + 13 * (k / 2), style, warnings);
+                Zones(doc, view, corners, [.. mark], XYZ.BasisZ, view.RightDirection * (k % 2 == 0 ? -1 : 1), 9 + 17 * (k / 2), style, warnings);
             }
 
-            var place = Place(doc, sheet, area, view, middle, center, line, i == 0 ? "A" : "B", half, -over);
+            var letter = CutLetter(doc, sheet);
+            view.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set(cap ? $"CORTE {letter}-{letter}" : "CORTE");
+            var place = Place(doc, sheet, area, view, middle, center, line, letter, half, -over);
             if (!cap)
             {
                 // Só o nome de cada posição, apontando a barra: a bitola e a quantidade estão na planta.
@@ -257,14 +265,9 @@ public static class FoundationSheet
                 place();
             }
 
-            foot = Math.Min(foot, line - under);
             if (stacked)
                 sectionTop = line - under - Under;
         }
-
-        // Com um corte embaixo do outro, a tabela vai logo abaixo da planta, na coluna dela.
-        var table = (stacked && Left + Table <= firstSection ? planFoot : foot) - 15;
-        return At(area, Left, table);
     }
 
     /// <summary>Cota de eixo a eixo das estacas, presa a elas; uma por posição na direção.</summary>

@@ -39,7 +39,7 @@ public class WindPlanShapeTests
     {
         var model = Building(U);
         var g = Run(model);
-        var load = g.Cases.Single().Case;
+        var load = g.Cases.First().Case;
 
         // Vento para +Y: o fundo do vão (painel 3, y = 12) é de barlavento como a fachada (painel 1): mesma pressão C0.
         Assert.True(Force(model, load, 3).Y > 0);
@@ -49,6 +49,82 @@ public class WindPlanShapeTests
         Assert.True(left.X > 0 && right.X < 0);
         Assert.Equal(left.X, -right.X, 9);
         Assert.Contains(g.Warnings, w => w.StartsWith("Planta não retangular") && w.Contains("túnel virtual"));
+    }
+
+    /// <summary>
+    /// Cobertura plana do U a 90°: o retângulo envolvente dá −0,8 na metade de barlavento (EFI) e −0,4 na de sotavento
+    /// (GHJ), média −0,6 (h/b = 0,3, Tabela 7); o túnel virtual deu −0,82 na cobertura do U. Toda a cobertura leva −0,8.
+    /// </summary>
+    [Fact]
+    public void NonRectangularRoofGetsTheWorstSuction()
+    {
+        var model = Building(U);
+        var g = Run(model);
+        var roof = g.Cases.First().Case.PanelLoads.Single(l => l.Panel == 100).Value;
+        var rect = Run(Building([(0, 0), (30, 0), (30, 20), (0, 20)])).Cases.Single().Case.PanelLoads.Single(l => l.Panel == 100).Value;
+        Assert.Equal(-0.8 * g.DynamicPressure, -Math.Abs(roof), 6);
+        Assert.True(Math.Abs(roof) > Math.Abs(rect) + 0.1 * g.DynamicPressure, $"{roof} x {rect}");
+        Assert.Contains("planta não retangular", g.Memorial!.ToText());
+    }
+
+    /// <summary>
+    /// Paredes do vão do U que não olham para o vento: o túnel virtual (Ponte OpenFOAM, entrada a 10H, malha grossa) deu
+    /// −0,43 a −0,55 nas faces do pátio contra −0,30 da tabela no retângulo envolvente; elas levam a maior sucção das
+    /// paredes da Tabela 6 nessa direção, e a de barlavento do vão (fundo, painel 3) fica com C.
+    /// </summary>
+    [Fact]
+    public void ReentrantWallsNotFacingTheWindGetTheWorstWallSuction()
+    {
+        var g = Run(Building(U));
+        var main = g.Memorial!.Panels.Where(t => !t.Kind.Contains("alternativo")).ToList();
+        var ce = main.ToDictionary(t => t.Panel, t => t.Ce);
+        var walls = Enumerable.Range(1, U.Length).ToList();
+        var worst = walls.Min(i => ce[i]);
+        Assert.Equal(worst, ce[2], 9);
+        Assert.Equal(worst, ce[4], 9);
+        Assert.True(ce[8] > worst + 0.05, $"lateral externa {ce[8]} x {worst}"); // x = 0, fora do vão: zonas da tabela
+        Assert.True(ce[3] > 0);
+        Assert.Contains("canto reentrante", main.Single(t => t.Panel == 2).Zones);
+    }
+
+    /// <summary>
+    /// U a 90°: o fundo do vão (painel 3) olha para o vento e as laterais do vão (2 e 4) são paralelas a ele. O caso
+    /// alternativo "canto" troca o sinal só nelas, com o Ce de sotavento no fundo e o de barlavento nas laterais (Tabela 6),
+    /// porque o túnel virtual deu sucção na face do vão voltada para o vento (U, −0,20) e pressão na paralela junto à
+    /// ala (T, +0,16). O retângulo não ganha caso alternativo.
+    /// </summary>
+    [Fact]
+    public void ReentrantCornerGetsAnAlternativeCaseWithTheOtherSign()
+    {
+        var model = Building(U);
+        var g = Run(model);
+        Assert.Equal(2, g.Cases.Count);
+        var (main, alt) = (g.Cases[0].Case, g.Cases[1].Case);
+        Assert.EndsWith(" canto", alt.Name);
+        Assert.Equal(main.WindOrigin, alt.WindOrigin);
+        double V(LoadCase c, int p) => c.PanelLoads.Single(l => l.Panel == p).Value;
+        Assert.True(Force(model, main, 3).Y > 0 && Force(model, alt, 3).Y < 0, "fundo do vão: pressão no principal, sucção no alternativo");
+        Assert.True(Force(model, main, 2).X > 0 && Force(model, alt, 2).X < 0, "lateral do vão: sucção no principal, pressão no alternativo");
+        foreach (var p in new[] { 1, 5, 6, 7, 8, 100 }) Assert.Equal(V(main, p), V(alt, p), 12);
+        var trace = g.Memorial!.Panels.Where(t => t.Kind.Contains("canto reentrante")).ToList();
+        Assert.Equal([2, 3, 4], trace.Select(t => t.Panel).Order());
+        Assert.All(trace, t => Assert.Contains("túnel virtual", t.Source));
+        Assert.Single(Run(Building([(0, 0), (30, 0), (30, 20), (0, 20)])).Cases);
+    }
+
+    /// <summary>
+    /// Galpão de 15 × 70 m (a/b = 4,67): a tabela das paredes só vai até a/b = 4. O gerador segue com a linha de a/b = 4,
+    /// com aviso, e as paredes recebem os mesmos coeficientes do galpão de 15 × 60 m (a/b = 4), pelo mesmo q.
+    /// </summary>
+    [Fact]
+    public void LongPlanUsesTheLastRowOfTheWallTable()
+    {
+        var g = Run(Building([(0, 0), (70, 0), (70, 15), (0, 15)]));
+        Assert.Contains(g.Warnings, w => w.StartsWith("Planta alongada") && w.Contains("a/b = 4,67"));
+        var at4 = Run(Building([(0, 0), (60, 0), (60, 15), (0, 15)]));
+        var ce = g.Memorial!.Panels.Single(t => t.Panel == 1).Ce;   // barlavento a 90° (vento para +Y)
+        Assert.Equal(at4.Memorial!.Panels.Single(t => t.Panel == 1).Ce, ce, 9);
+        Assert.DoesNotContain(at4.Warnings, w => w.StartsWith("Planta alongada"));
     }
 
     [Fact]

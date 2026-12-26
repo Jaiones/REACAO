@@ -22,7 +22,8 @@ de interação ξ e, opcional, a carga admissível de uma estaca (para a verific
 - r_m e ξ são dados de entrada: dependem do solo e do comprimento da estaca, que o arquivo não guarda.
 - A verificação do modelo recusa grupo sem mola vertical igual em todas as estacas, nó repetido ou nó em dois grupos, e
   avisa (`ESTACAS_SEM_GRUPO`) quando há duas ou mais molas verticais sob laje ou casca fora de grupo.
-- Fibras com plasticidade, grandes deslocamentos e a ponte OpenSees recusam o modelo com grupo, em vez de ignorá-lo.
+- Fibras com plasticidade e grandes deslocamentos recusam o modelo com grupo, em vez de ignorá-lo. A ponte OpenSees monta a
+  mesma rigidez com molas entre os nós e os terrenos das estacas.
 
 Arquivo do formato 43 ou anterior abre sem grupos, com o mesmo resultado de antes.
 

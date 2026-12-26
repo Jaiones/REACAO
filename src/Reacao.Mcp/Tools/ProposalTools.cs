@@ -15,6 +15,54 @@ public sealed class ProposalTools
     /// <summary>Leitura dos argumentos: o "tipo" da operação pode vir fora de ordem, porque clientes MCP reordenam as chaves do JSON.</summary>
     public static System.Text.Json.JsonSerializerOptions JsonOptions { get; } = new(McpJsonUtilities.DefaultOptions) { AllowOutOfOrderMetadataProperties = true };
 
+    /// <summary>Como <see cref="JsonOptions"/>, mas campo que a operação não tem é erro.</summary>
+    public static System.Text.Json.JsonSerializerOptions Strict { get; } = new(JsonOptions)
+    {
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+    };
+
+    /// <summary>
+    /// Confere as operações antes do servidor ler os argumentos. Sem isto, operação ou campo que não existe voltava ao
+    /// cliente só como "An error occurred invoking", e o assistente tentava de outro jeito em vez de dizer ao usuário
+    /// que o Reação não faz aquilo. Campo a mais também é recusado: lido em silêncio, ele sumia sem aviso.
+    /// </summary>
+    public static ModelContextProtocol.Protocol.CallToolResult? CheckOperations(ModelContextProtocol.Protocol.CallToolRequestParams? request)
+    {
+        if (request?.Name is not ("reacao_propor" or "reacao_analisar_proposta") || request.Arguments?.TryGetValue("operacoes", out var ops) != true)
+            return null;
+        try
+        {
+            System.Text.Json.JsonSerializer.Deserialize<ProposalOperation[]>(ops, Strict);
+            return null;
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or NotSupportedException)
+        {
+            // Sem "tipo", a leitura tenta criar a classe abstrata e falha com NotSupportedException.
+            var text = e is System.Text.Json.JsonException json ? Refusal(json) : "Toda operação precisa do campo \"tipo\", o primeiro de cada uma.";
+            return new ModelContextProtocol.Protocol.CallToolResult { IsError = true, Content = [new ModelContextProtocol.Protocol.TextContentBlock { Text = text }] };
+        }
+    }
+
+    internal static string Refusal(System.Text.Json.JsonException e)
+    {
+        const string Tell = " Diga ao usuário que o Reação ainda não faz isso por proposta; não monte uma aproximação com outras operações sem ele pedir.";
+        var at = e.Path is { } path ? $" (em {path})" : "";
+        var unknown = System.Text.RegularExpressions.Regex.Match(e.Message, "type discriminator id '([^']*)'");
+        if (unknown.Success)
+        {
+            var known = typeof(ProposalOperation).GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonDerivedTypeAttribute), false)
+                .Cast<System.Text.Json.Serialization.JsonDerivedTypeAttribute>().Select(a => (string)a.TypeDiscriminator!).Order();
+            return $"Operação \"{unknown.Groups[1].Value}\" não existe{at}. As que existem: {string.Join(", ", known)}." + Tell;
+        }
+
+        var field = System.Text.RegularExpressions.Regex.Match(e.Message, "JSON property '([^']*)' could not be mapped");
+        if (field.Success)
+            return $"Campo \"{field.Groups[1].Value}\" não existe nesta operação{at}; os campos de cada operação estão na descrição de reacao_propor." + Tell;
+        if (e.Message.Contains("discriminator", StringComparison.OrdinalIgnoreCase))
+            return $"Toda operação precisa do campo \"tipo\"{at}.";
+        return $"Valor com formato errado{at}: confira número, texto ou lista na descrição de reacao_propor.";
+    }
+
     [McpServerTool(Name = "reacao_propor", Destructive = false, Idempotent = false)]
     [Description("Propõe alterações ao modelo aberto no aplicativo. A proposta aparece na tela como diferença e só entra no modelo se o usuário aprovar. " +
         "Use só dados de entrada vindos do pedido do usuário (geometria, cargas, escolha de seção): nunca resultado de cálculo ou de verificação, que é do solver. " +
@@ -23,18 +71,22 @@ public sealed class ProposalTools
         "acrescentar_carga_nodal {caso,nos,fx,fy,fz,mx,my,mz} em kN e kN·m, eixos globais; " +
         "acrescentar_carga_barra {caso, barras, valor em kN/m, direcao X|Y|Z globais (padrão Z, para cima: peso é negativo) ou x|y|z locais}: carga uniforme; " +
         "armadura_laje {laje, inferiorX, inferiorY, superiorX, superiorY {diametro, espacamento em m}, nos eixos locais da placa}: malha adotada da laje de concreto; o que faltar fica automático; sem nada, volta à automática; " +
-        "acrescentar_pano {contorno [[x,y,z],...] em m, vao [x,y,z] (opcional: pano numa direção), caso e valor em kN/m² (opcionais, vertical, peso negativo)}: pano de carga sem rigidez; o gerar_vento põe as pressões nos panos, então feche paredes e cobertura com panos antes; " +
+        "acrescentar_pano {contorno [[x,y,z],...] em m, vao [x,y,z] (opcional: pano numa direção), caso e valor em kN/m² (opcionais, vertical, peso negativo), barras (opcional: só estas barras do plano recebem a carga, como o oitão pendurado no banzo)}: pano de carga sem rigidez; o gerar_vento põe as pressões nos panos, então feche paredes e cobertura com panos antes; " +
         "carga_laje {caso, lajes [números], valor em kN/m² na vertical (peso negativo)}; abertura {contorno [[x,y,z],...]}: abertura na laje que contém o contorno; " +
         "gerar_combinacoes {}: combinações da NBR 8681 pelas naturezas dos casos, como o botão Gerar da tabela (troca as geradas, mantém as do usuário); " +
         "acrescentar_barra {xi,yi,zi,xf,yf,zf,secao,material, opcionais tipoBarra: portico|trelica|contraventamento|escora, funcao: generica|pilar|viga|diagonal|terca|tirante, rotacao em graus} por coordenadas; liga-se ao que toca (barras de pórtico se dividem nos nós e cruzamentos); " +
         "perfil {designacao, forma (U-dobrado, UE-dobrado, tubo-circular, tubo-retangular, I, L, chata, redondo...), cotas em mm com os nomes do cadastro (U-dobrado: bw, bf, t, ri; tubo-circular: d, t)}: perfil fora do catálogo, como o cadastro de perfis do usuário; depois vale como secao; " +
         "criterio_aco {barras, opcionais flambagemY e flambagemZ (m) ou ky e kz, lb (m) ou travamentos (posições em m a partir do nó inicial), flecha (L/n: n), preTensionado (tirante sem limite de esbeltez), semFlambagem}: critérios da janela Tipo de barra; o que faltar fica como está; " +
         "acrescentar_combinacao {nome, fatores {\"nome do caso\": fator}}: combinação do usuário (a do memorial que ele trouxe), mantida por gerar_combinacoes; nome começando por ELS é de serviço; " +
-        "alterar_barras {barras, e só o que muda: secao, material, tipoBarra, funcao, rotacao}; " +
+        "alterar_barras {barras, e só o que muda: secao, material, tipoBarra, funcao, rotacao, rotulas (ambas, inicio, fim ou nenhuma: flexão solta nas pontas, torção presa)}; " +
+        "diafragma {cotas (m)}: diafragma rígido no plano de cada piso, com os nós da cota (a laje trava o piso); " +
+        "viga_mista {barras, criterio (nome; criado se não existir), espessura (m, acima da fôrma), fck (MPa), distancia (m entre a viga e as vizinhas), conectores (do apoio ao meio do vão), opcionais laje (perpendicular, paralela ou macica), alturaForma (m, obrigatória com fôrma), diametroConector (m, 0.019), fuConector (MPa, 415), escorada (false)}: viga mista do Anexo L da NBR 8800, como o gerador de prédio grava; " +
         "seção composta em trocar_secao, acrescentar_barra e alterar_barras (em vez de secao, composta) e em gerar_portico (compostaPilar e compostaViga, em vez de secaoPilar e secaoViga): {perfil, disposicao (nome do catálogo ou do código, ex. \"Dupla em T\" ou DoubleTee), ligacao (ex. soldada, presilhas), dados em mm (ex. separation), segundoPerfil}; " +
         "as propriedades da composta saem do catálogo, nunca calcule; se a disposição ou o dado estiver errado, a resposta lista as opções; material: do modelo, aço do catálogo (MR250) ou concreto pela classe (C30, ou C30 pré-moldado) ou madeira pela classe da NBR 7190 com o G dado pelo engenheiro (D30 G=750 MPa; pergunte o G, nunca estime). Sem limite de operações; " +
         "definir_apoio {pontos:[[x,y,z]],apoio: engaste|rotula|livre}; gerar_portico {vaos,alturas,secaoPilar,secaoViga,material,apoio,direcao: X|Y,x,y,z}; " +
         "gerar_galpao {vao (ao longo de X), modulos (ao longo de Y), alturaPilar, alturaCumeeira, tercas (trechos por água), secaoPilar, secaoViga, secaoTerca, secaoContraventamento, material, apoio, x,y,z, ponte (opcional) {altura (eixo da viga de rolamento), secaoViga, distanciaRodas, cargaMaxRoda, cargaMinRoda (kN por roda, sem impacto), cargaIcada, pesoTrole, pesoTotal (só cabine), operacao pendente|cabine, afastamento (0.5 m do pilar), passo (opcional, m entre posições; sem ele só as posições críticas de cada vão)}: os dados são da ponte do usuário; impacto e forças horizontais saem da NBR 6120; naves (1; iguais, lado a lado em X), mezanino (opcional, na 1ª nave junto da parede esquerda) {largura, altura, secaoViga, secaoPilar}}: pórticos de duas águas, terças e contraventamento em X nos módulos das pontas; " +
+        "gerar_torre {lados (3 triangular, 4 quadrada), larguraBase, larguraTopo (face, m; menor no topo = afunilada), altura, paineis, diagonal: x|simples|k, secaoMontante, secaoDiagonal, secaoHorizontal (vazio = a da diagonal), material, x,y,z (centro da base), apoio rotula|engaste|livre}: torre treliçada, montantes e horizontais de pórtico e diagonais rotuladas; " +
+        "copia_polar {barras [números], copias, angulo (graus entre cópias), centro [x,y,z] (origem), eixo [x,y,z] (vertical)}: matriz polar das barras, com nós e apoios; nós que caem sobre nós existentes se fundem (galhos de árvore, faces de torre, cúpulas); " +
         "gerar_trelica {modelo: pratt|howe|warren, vao, paineis (par; na warren cada painel é meio módulo), alturaApoio, alturaMeio (igual: banzos paralelos; maior: banzo curvo; alturaApoio 0: triangular), secaoBanzo, secaoDiagonal, material, direcao: X|Y, x,y,z, banzo curvo|reto (reto: duas águas retas), apoios (true; false para a tesoura sobre pilares: sem apoio, ligada às barras que passam pelos nós, banzos contínuos), rigida (false; true: todas as barras de pórtico, nós soldados)}: barras rotuladas, rótula fixa no início e móvel no fim (num modelo espacial, a treliça e o pórtico planos ficam sem travamento fora do plano e o cálculo acusa mecanismo: trave com barras ou apoios, ou peça ao usuário um modelo plano); " +
         "gerar_portico_espacial {vaosX, vaosY, alturas, secaoPilar, secaoViga, material, apoio, x,y,z}: pilares em cada cruzamento de eixos e vigas nas duas direções em cada nível; " +
         "gerar_predio_aco {vaosX, vaosY, alturas, secaoPilar, secaoViga (principais em X e vigas em Y), secaoSecundaria, secaoContraventamento, material, apoio (padrão rotula), secundarias (por vão, padrão 2), vaosContraventadosX, vaosContraventadosY (índices dos vãos com X nas fachadas; padrão o do meio), laje {alturaForma, espessuraCapa (m), fck (MPa), diametroPino, fuPino, espacamentoPinos} para viga mista, x,y,z}: prédio de aço com vigas rotuladas, diafragma e um pano de carga por vão em cada piso, apoiado nas secundárias; carga_pano {caso, valor (kN/m² em Z, negativo para baixo), panos (ids; sem eles, todos os panos horizontais)}; " +
@@ -57,7 +109,8 @@ public sealed class ProposalTools
         "dimensionar_aco {grupos tipo|usuario (tipo)}: troca cada grupo de barras de aço pelo perfil mais leve da família do catálogo que atende, pelo verificador do Reação, com o cálculo refeito até os grupos pararem de mudar (o botão Mais leve por grupo); a diferença traz perfil e massa antes e depois e os grupos que nenhum perfil atende; um passo só de desfazer; " +
         "vento_dinamico {edificacao, ca, direcao 0|90|180|270 (0), largura?}: caso de vento dinâmico da NBR 6123:2023 (9.4, método discreto) pelo mesmo cálculo da tela Carregamentos > Vento dinâmico, com V0, S1, S3 e categoria do vento do projeto (exige vento definido) e a modal com as massas da configuração ou dos casos permanentes; edificacao é o id da Tabela 31 (concreto-aporticado, concreto-com-cortinas, torre-concreto-variavel, torre-concreto-uniforme, edificio-aco-soldado, torre-aco-uniforme, madeira), de onde sai ζ; ca é o coeficiente de arrasto, que o usuário informa (não invente); a diferença traz modo, frequência, ξ, forças por cota e avisos; só um modo, sem resposta transversal, e as combinações não mudam. " +
         "vento_barras {barras, arranjo trelicas|torre_quadrada|torre_triangular|isoladas (trelicas), direcoes em graus ([0, 90]), acrescimo (m, só isoladas: largura que a seção não tem, como cordão de luzes ou cabos) e barrasAcrescimo (padrão todas)}: vento direto nas barras (NBR 6123, Seção 8) pelo mesmo cálculo da tela de cálculos do vento, com a pressão do vento do projeto (exige vento definido); um caso por direção no grupo alternativo Vento nas barras; a diferença traz área de sombra e avisos (cantoneira, T, Z e cartola têm limites na norma). " +
-        "criterio_madeira {barras (de madeira), carregamento 1 a 5 (permanente, longa, média, curta, instantânea), umidade 1 a 4, colada (MLC)}: critérios da NBR 7190-1 na barra; o que faltar fica como está.")]
+        "criterio_madeira {barras (de madeira), carregamento 1 a 5 (permanente, longa, média, curta, instantânea), umidade 1 a 4, colada (MLC)}: critérios da NBR 7190-1 na barra; o que faltar fica como está. " +
+        "Se nenhuma operação faz o que o usuário pediu, diga que o Reação ainda não faz isso; não monte uma aproximação com outras operações sem ele pedir.")]
     public static ProposalReply Propose(
         McpServer server,
         [Description("O pedido do usuário de onde vêm os valores, mostrado na tela junto da diferença")] string justificativa,

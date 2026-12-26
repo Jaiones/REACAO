@@ -34,6 +34,11 @@ public static class SpliceDesign
             return (null, $"Ligação {c.Id}: a barra {member.Id} não tem perfil I de catálogo.");
         }
 
+        if (Misaligned(model, c) is { } problem)
+        {
+            return (null, problem);
+        }
+
         var steel = ConnectionMaterials.Steel(member.Material);
         var (n, v, m) = (Math.Abs(axial), Math.Abs(shear), Math.Abs(moment));
         var af = bf * tf;
@@ -104,6 +109,47 @@ public static class SpliceDesign
         root.Add(Nbr8800Connections.ElementShear(2 * wp.Height * wp.Thickness, 2 * (wp.Height - wb.Rows * webHole) * wp.Thickness, webPlate, v).Trail
             .Titled("Cisalhamento das talas da alma"));
         return (Parts.Close(root), null);
+    }
+
+    /// <summary>
+    /// A emenda com talas só vale entre duas barras alinhadas (até 1°), de mesmo perfil e com a alma no mesmo plano (até 1°)
+    /// que se encontram no nó; senão diz por quê.
+    /// </summary>
+    public static string? Misaligned(StructuralModel model, SpliceConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        var (a, b) = (model.Members.FirstOrDefault(m => m.Id == c.MemberA), model.Members.FirstOrDefault(m => m.Id == c.MemberB));
+        if (a is null || b is null)
+        {
+            return $"Ligação {c.Id}: barra {(a is null ? c.MemberA : c.MemberB)} fora do modelo.";
+        }
+
+        if (!new[] { a, b }.All(m => m.Start.Id == c.Node || m.End.Id == c.Node))
+        {
+            return $"Ligação {c.Id}: as barras {a.Id} e {b.Id} não se encontram no nó {c.Node}.";
+        }
+
+        var cos1 = Math.Cos(Math.PI / 180);
+        var (ra, rb) = (a.LocalAxes(), b.LocalAxes());
+        double Dot(int i, int j) => Math.Abs(ra[i, 0] * rb[j, 0] + ra[i, 1] * rb[j, 1] + ra[i, 2] * rb[j, 2]);
+        if (Dot(0, 0) < cos1)
+        {
+            return $"Ligação {c.Id}: as barras {a.Id} e {b.Id} não estão alinhadas (ângulo de {Math.Acos(Math.Min(1, Dot(0, 0))) * 180 / Math.PI:F1}°); a emenda com talas pede barras no mesmo eixo.";
+        }
+
+        if (a.Section.AxisOnLocalY != b.Section.AxisOnLocalY || Dot(1, 1) < cos1)
+        {
+            return $"Ligação {c.Id}: as barras {a.Id} e {b.Id} estão giradas uma em relação à outra; a emenda com talas pede a alma no mesmo plano.";
+        }
+
+        var names = new[] { "d", "bf", "tf", "tw" };
+        if (names.Any(n => ConnectionChecks.Dimension(a, n) is not { } x || ConnectionChecks.Dimension(b, n) is not { } y || Math.Abs(x - y) > 0.0005))
+        {
+            return $"Ligação {c.Id}: as barras {a.Id} ({a.Section.Name}) e {b.Id} ({b.Section.Name}) têm perfis diferentes; a emenda com talas pede o mesmo perfil.";
+        }
+
+        return null;
     }
 
     /// <summary>A emenda na combinação última de maior aproveitamento, com os esforços da barra A no nó.</summary>

@@ -94,7 +94,7 @@ public sealed class InvalidInputTests
     }
 
     private static Proposal Propose(DocumentSession s, string op) =>
-        Proposal.Create(s.Document, "teste", "", JsonSerializer.Deserialize<ProposalOperation[]>("[" + op + "]", ProposalTools.JsonOptions)!);
+        Proposal.Create(s.Document, "teste", "", JsonSerializer.Deserialize<ProposalOperation[]>("[" + op + "]", ProposalTools.Strict)!);
 
     [Fact]
     public void Pedido_errado_e_recusado_com_mensagem_e_o_modelo_fica_como_estava()
@@ -147,7 +147,7 @@ public sealed class InvalidInputTests
             Assert.Throws<McpException>(() => ReadTools.Results(path, "Nada"));
             Assert.Throws<McpException>(() => DesignTools.Checks(path, barra: 999));
             Assert.Throws<McpException>(() => ConnectionTools.Connections(path, ligacao: 999));
-            Assert.Throws<McpException>(() => ExportTools.Export("pdf", dir, path: path));
+            Assert.Throws<McpException>(() => ExportTools.Export("docx", dir, path: path));
             Assert.Throws<McpException>(() => ExportTools.Export("memorial", dir, path: path, nivel: "xx"));
 
             // Sem apoio: nada calcula, e nenhuma resposta dá a entender que atende.

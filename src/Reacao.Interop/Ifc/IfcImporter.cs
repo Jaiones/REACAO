@@ -11,7 +11,11 @@ namespace Reacao.Interop.Ifc;
 internal sealed record IfcUnits(double Length, double Force, double Mass, double Stress, double Density, double LinearForce, double PlanarForce);
 
 /// <summary>Resultado de uma importação IFC: o modelo e o que não pôde ser lido.</summary>
-public sealed record IfcImportResult(StructuralModel Model, IReadOnlyList<string> Warnings);
+/// <param name="NodesOnMembers">
+/// Nós ligados a uma barra que caem no meio dela sem dividi-la (como a grelha do IfcOpenShell grava as vigas): a tela
+/// pergunta se divide, com <c>PanelMesher.SplitMembersAtNodes</c>.
+/// </param>
+public sealed record IfcImportResult(StructuralModel Model, IReadOnlyList<string> Warnings, int NodesOnMembers = 0);
 
 /// <summary>
 /// Lê o modelo analítico de um arquivo IFC (ADR 0150), o inverso do <see cref="IfcExporter"/>: o primeiro
@@ -91,7 +95,7 @@ public static class IfcImporter
         var warnings = new List<string>();
         var analysis = db.OfType<IfcStructuralAnalysisModel>().FirstOrDefault()
             ?? throw new InvalidDataException(Physical(db) is > 0 and var n
-                ? $"O IFC tem {n} elemento(s) físico(s) (vigas, pilares, lajes, paredes), mas não tem modelo analítico (IfcStructuralAnalysisModel). O Reação lê só o modelo analítico: exporte-o do programa de origem, ou use o IFC como referência."
+                ? $"O IFC tem {n} elemento(s) físico(s) (vigas, pilares, lajes, paredes), mas não tem modelo analítico (IfcStructuralAnalysisModel). O Reação lê só o modelo analítico: exporte-o do programa de origem, ou abra o IFC como máscara de fundo (painel Máscaras > Importar), para lançar a estrutura por cima."
                 : "O arquivo IFC não tem modelo analítico (IfcStructuralAnalysisModel).");
         if (db.OfType<IfcStructuralAnalysisModel>().Count() > 1)
         {
@@ -230,8 +234,34 @@ public static class IfcImporter
                 AxialLimit = limit,
                 ConnectionAtStart = Connection(start),
                 ConnectionAtEnd = Connection(end),
-                Design = IfcNames.FromJson<MemberDesign>(Text(c.IsDefinedBy.SelectMany(r => r.RelatingPropertyDefinition).OfType<IfcPropertySet>().Select(x => ((string?)x.Name, (IEnumerable<IfcProperty>)x.HasProperties.Values)), IfcNames.MemberSet, IfcNames.Design)),
+                Design = IfcNames.FromJson<MemberDesign>(Text(OwnSets(c), IfcNames.MemberSet, IfcNames.Design)),
+                WebOpenings = IfcNames.FromJson<List<MemberWebOpening>>(Text(OwnSets(c), IfcNames.MemberSet, IfcNames.WebOpenings)) is { } holes
+                    && holes.All(o => o is not null && o.Problem(double.PositiveInfinity, null) is null) ? holes : [],
             });
+        }
+
+        static IEnumerable<(string?, IEnumerable<IfcProperty>)> OwnSets(IfcStructuralCurveMember c) =>
+            c.IsDefinedBy.SelectMany(r => r.RelatingPropertyDefinition).OfType<IfcPropertySet>().Select(x => ((string?)x.Name, (IEnumerable<IfcProperty>)x.HasProperties.Values));
+
+        // Nós ligados à barra que caem no meio dela: a barra não passa por eles no cálculo enquanto não for dividida.
+        var onMembers = new HashSet<Node>();
+        foreach (var (c, m) in members)
+        {
+            var a = new Vector3(m.Start.X, m.Start.Y, m.Start.Z);
+            var axis = new Vector3(m.End.X, m.End.Y, m.End.Z) - a;
+            var l2 = Vector3.Dot(axis, axis);
+            foreach (var joint in c.ConnectedBy.Select(r => r.RelatedStructuralConnection).OfType<IfcStructuralPointConnection>().Where(nodes.ContainsKey).Select(x => nodes[x]))
+            {
+                var d = new Vector3(joint.X, joint.Y, joint.Z) - a;
+                var t = l2 > 0 ? Vector3.Dot(d, axis) / l2 : 0;
+                if (t > 1e-6 && t < 1 - 1e-6 && (d - axis * t).Length <= OnAxis)
+                    onMembers.Add(joint);
+            }
+        }
+
+        if (onMembers.Count > 0)
+        {
+            warnings.Add($"{onMembers.Count} nó(s) ligado(s) a barras caem no meio delas sem dividi-las: a barra não passa por eles no cálculo até ser dividida nesses nós.");
         }
 
         if (eccentric > 0)
@@ -303,7 +333,7 @@ public static class IfcImporter
             warnings.Add($"{skipped} combinação(ões) com termo que não é caso de carga: não lida(s).");
         }
 
-        return new IfcImportResult(model, warnings);
+        return new IfcImportResult(model, warnings, onMembers.Count);
     }
 
     /// <summary>Numeração pelos nomes do arquivo quando são inteiros livres; os demais recebem o próximo livre.</summary>
@@ -415,8 +445,6 @@ public static class IfcImporter
                 }
 
                 c.Add(new PlatePressure(plate.Id, Moment(value) * area, direction));
-                if (Math.Abs(Moment(value) * area) > 1e3)
-                    warnings.Add($"Caso \"{c.Name}\", placa {plate.Id}: {Math.Abs(Moment(value) * area):0.#} kN/m², fora da escala de uma carga de laje; confira a unidade de força por área do arquivo.");
             }
             else
             {
@@ -424,7 +452,28 @@ public static class IfcImporter
             }
         }
 
+        // Carga fora de qualquer escala de projeto: quase sempre a unidade declarada no arquivo. Fica como está, com o
+        // fator que a traria à escala usual, para o usuário conferir (o programa não corrige sozinho).
+        var linearLoads = c.UniformLoads.Select(l => Math.Abs(l.Value))
+            .Concat(c.DistributedLoads.SelectMany(l => new[] { Math.Abs(l.StartValue), Math.Abs(l.EndValue) })).Where(v => v > 1e4).ToList();
+        if (linearLoads.Count > 0)
+            warnings.Add($"Caso \"{c.Name}\": {linearLoads.Count} carga(s) de barra de até {linearLoads.Max():0.#} kN/m, fora da escala de projeto; {ScaleHint(linearLoads.Max(), 10, "força por comprimento")}");
+        var areaLoads = c.PlatePressures.Select(l => Math.Abs(l.Value)).Where(v => v > 1e3).ToList();
+        if (areaLoads.Count > 0)
+            warnings.Add($"Caso \"{c.Name}\": {areaLoads.Count} carga(s) de placa de até {areaLoads.Max():0.#} kN/m², fora da escala de projeto; {ScaleHint(areaLoads.Max(), 10, "força por área")}");
+
         return c;
+    }
+
+    /// <summary>
+    /// Texto do aviso de escala: o fator, potência de 1000, que leva <paramref name="value"/> para perto de
+    /// <paramref name="usual"/>, e a unidade a conferir. Só sugere: nada é multiplicado.
+    /// </summary>
+    internal static string ScaleHint(double value, double usual, string unit)
+    {
+        var k = (int)Math.Round(Math.Log10(value / usual) / 3);
+        var factor = Math.Pow(1000, -k);
+        return $"multiplicada por {factor.ToString("0.#########", CultureInfo.GetCultureInfo("pt-BR"))} ficaria na escala usual: confira a unidade de {unit} declarada no arquivo. Lida como está.";
     }
 
     private static void CurveLoad(LoadCase c, Member member, IfcStructuralCurveAction action, Func<double, double, double, double[]>? turn, double length, double force, IfcUnits units, List<string> warnings)
@@ -438,8 +487,6 @@ public static class IfcImporter
                 foreach (var (d, v) in Components(turn, q.LinearForceX, q.LinearForceY, q.LinearForceZ))
                 {
                     c.Add(new MemberUniformLoad(member, d, v * linear, projected && turn is not null));
-                    if (Math.Abs(v * linear) > 1e4)
-                        warnings.Add($"Caso \"{c.Name}\", barra {member.Id}: {Math.Abs(v * linear):0.#} kN/m, fora da escala de uma carga de barra; confira a unidade de força por comprimento do arquivo.");
                 }
 
                 Unread(q.LinearMomentX, q.LinearMomentY, q.LinearMomentZ, "momento distribuído", c, member, warnings);
@@ -495,6 +542,9 @@ public static class IfcImporter
             warnings.Add($"Caso \"{c.Name}\", barra {member.Id}: {what} não lido.");
         }
     }
+
+    /// <summary>Distância ao eixo (m) até a qual um nó ligado conta como sobre a barra.</summary>
+    public const double OnAxis = 1e-4;
 
     /// <summary>A GeometryGym devolve NaN para atributo opcional ausente.</summary>
     private static double Moment(double v) => double.IsNaN(v) ? 0 : v;
@@ -677,14 +727,14 @@ public static class IfcImporter
             LocalAxisX = axisX,
         };
         var own = s.IsDefinedBy.SelectMany(r => r.RelatingPropertyDefinition).OfType<IfcPropertySet>().Select(x => ((string?)x.Name, (IEnumerable<IfcProperty>)x.HasProperties.Values)).ToList();
-        if (own.Any(x => x.Item1 == IfcNames.PlateSet))
+        if (own.Any(x => IfcNames.Is(x.Item1, IfcNames.PlateSet)))
         {
             plate = plate with
             {
                 System = IfcNames.FromJson<SlabSystem>(Text(own, IfcNames.PlateSet, IfcNames.SlabSystem)),
                 Regions = IfcNames.FromJson<List<SlabRegion>>(Text(own, IfcNames.PlateSet, IfcNames.Regions)),
                 Tendons = IfcNames.FromJson<List<SlabTendon>>(Text(own, IfcNames.PlateSet, IfcNames.Tendons)),
-                StiffnessFactor = own.Where(x => x.Item1 == IfcNames.PlateSet).SelectMany(x => x.Item2).OfType<IfcPropertySingleValue>()
+                StiffnessFactor = own.Where(x => IfcNames.Is(x.Item1, IfcNames.PlateSet)).SelectMany(x => x.Item2).OfType<IfcPropertySingleValue>()
                     .FirstOrDefault(p => p.Name == IfcNames.Stiffness)?.NominalValue?.Value is double f && f is > 0 and <= 1 ? f : 1,
             };
         }
@@ -709,7 +759,7 @@ public static class IfcImporter
             var gamma = Get(IfcNames.UnitWeight) is { } w ? w * force / Math.Pow(length, 3) : rho * StandardGravity;
             if (rho > 0 && rho < 0.1 && Get(IfcNames.UnitWeight) is null)
             {
-                warnings.Add($"Material \"{ifc.Name}\": massa específica de {rho * IfcExporter.Kilo:0.###} kg/m³, fora da escala de um material de estrutura; confira a unidade de massa do arquivo (o peso próprio sai dela).");
+                warnings.Add($"Material \"{ifc.Name}\": massa específica de {rho * IfcExporter.Kilo:0.###} kg/m³, fora da escala de um material de estrutura; {ScaleHint(rho, 5, "massa (o peso próprio sai dela)")}");
             }
 
             materials[ifc] = material = new Material(ifc.Name ?? "material", e, gamma, g, Get("ThermalExpansionCoefficient") ?? 0, rho)
@@ -718,6 +768,9 @@ public static class IfcImporter
                     .FirstOrDefault(x => x.Name == IfcNames.Kind)?.NominalValue?.Value is string k && Enum.TryParse<MaterialKind>(k, out var kind) ? kind : MaterialKind.Unspecified,
                 Fy = p.TryGetValue(IfcNames.Fy, out var fy) ? fy * stress : null,
                 Fu = p.TryGetValue(IfcNames.Fu, out var fu) ? fu * stress : null,
+                Fck = p.TryGetValue(IfcNames.Fck, out var fck) ? fck * stress : null,
+                Grade = ifc.HasProperties.SelectMany(x => x.Properties.Values).OfType<IfcPropertySingleValue>()
+                    .FirstOrDefault(x => x.Name == IfcNames.Grade)?.NominalValue?.Value as string,
             };
         }
 
@@ -726,7 +779,7 @@ public static class IfcImporter
 
     /// <summary>Texto de uma propriedade do conjunto com o nome dado.</summary>
     private static string? Text(IEnumerable<(string? Set, IEnumerable<IfcProperty> Properties)> sets, string set, string name) =>
-        sets.Where(x => x.Set == set).SelectMany(x => x.Properties).OfType<IfcPropertySingleValue>()
+        sets.Where(x => IfcNames.Is(x.Set, set)).SelectMany(x => x.Properties).OfType<IfcPropertySingleValue>()
             .FirstOrDefault(p => p.Name == name)?.NominalValue?.Value as string;
 
     private static IEnumerable<(string?, IEnumerable<IfcProperty>)> Sets(IfcProfileDef p) => p.HasProperties.Select(x => ((string?)x.Name, (IEnumerable<IfcProperty>)x.Properties.Values));
@@ -842,7 +895,7 @@ public static class IfcImporter
     /// Fatores do arquivo para m, kN e kg, pelas unidades de comprimento, força e massa do projeto: SI com prefixo ou
     /// convertidas (polegada, libra-força...). As unidades derivadas (pressão, inércia...) saem dessas três.
     /// </summary>
-    private static IfcUnits Units(DatabaseIfc db, List<string> warnings)
+    internal static IfcUnits Units(DatabaseIfc db, List<string> warnings)
     {
         var units = db.Project?.UnitsInContext?.Units.OfType<IfcNamedUnit>().ToList() ?? new List<IfcNamedUnit>();
         double Scale(IfcUnitEnum type, string name)

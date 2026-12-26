@@ -3,6 +3,7 @@ using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
 using Reacao.Codes.Nbr;
+using Reacao.Codes.Trail;
 using Reacao.Connections.Design;
 using Reacao.Connections.Model;
 using Reacao.Core.Model;
@@ -75,9 +76,11 @@ public class ColumnBaseDesignTests
 
     /// <summary>
     /// Cortante maior que o atrito (NBR 8800:2024, 6.7.2.3) vai para o dente de cisalhamento (6.7.2.4): com b_v = 150 mm,
-    /// b_h = 250 mm, e_n = 25 mm e f_ck = 25 MPa, V_Rd = 1,7·25/1,4·(0,150 − 0,025)·0,250 = 948,7 kN e
-    /// t_pv,min = √(2·50·(0,150 + 0,025)/(0,250·250/1,1)) = 17,5 mm. Sem dente a base não passa; o dimensionamento
-    /// mantém a placa de 25 mm e põe o dente, em vez de subir a placa.
+    /// b_h = 250 mm, e_n = 25 mm e f_ck = 25 MPa, V_Rd = 1,7·25/1,4·(0,150 − 0,025)·0,250 = 948,7 kN. O dente fica no plano
+    /// x–z do pilar: V_y = 30 kN na face, t_pv,min = √(2·30·(0,150 + 0,025)/(0,250·250/1,1)) = 13,6 mm; V_z = 40 kN na borda,
+    /// σ_c,Rd·0,125·0,019 = 72,1 kN, 30/948,7 + 40/72,1 = 0,59. Filete de 17 mm (19 − 1,5, 6.2.6.2) dos dois lados, com o
+    /// binário de M = 30·(0,025 + 0,0625) = 2,625 kN·m no braço t + 2·d_w/3 e a cortante de 50 kN. Sem dente a base não
+    /// passa; o dimensionamento mantém a placa de 25 mm e põe o dente, em vez de subir a placa.
     /// </summary>
     [Fact]
     public void Cortante_acima_do_atrito_vai_para_o_dente()
@@ -86,15 +89,24 @@ public class ColumnBaseDesignTests
         var (bare, _) = ColumnBaseDesign.Governing(model, new Sliding(), c);
         Assert.False(bare!.Result.Ok);
         Assert.True(bare.Shear > bare.Result.ShearResistance);
+        Assert.Equal(bare.Shear / bare.Result.ShearResistance, bare.Result.Trail.Verdict!.Utilization, 9); // antes "não atende" com menos de 1,00
+        Assert.Contains(bare.Result.Trail.Steps, x => x.Verdict is { Ok: false } && x.Title.Contains("atrito", StringComparison.Ordinal));
 
         var lug = new ShearLug(0.150, 0.250, 0.019);
         var with = new ColumnBaseConnection(1, 1, 1, 1, 4, 0.019, 0.04, 0.2, 0.025, "MR250", "ASTM A36", 25e3) { ShearLug = lug };
         var (check, _) = ColumnBaseDesign.Governing(model, new Sliding(), with);
         Assert.True(check!.Result.Ok, check.Result.Trail.Comment);
+        Assert.DoesNotContain(check.Result.Trail.Steps, x => x.Verdict is { Ok: false });
         var step = check.Result.Trail.Steps.Single(x => x.Title == "Placa de cisalhamento");
         Assert.Equal(1.7 * 25e3 / 1.4 * 0.125 * 0.25, step.Value, 6);
         Assert.Equal(948.7, step.Value, 1);
-        Assert.Equal(Math.Sqrt(2 * 50 * 0.175 / (0.25 * 250e3 / 1.1)), step.Symbols.Single(x => x.Name == "t_pv,min").Value, 9);
+        Assert.Equal(Math.Sqrt(2 * 30 * 0.175 / (0.25 * 250e3 / 1.1)), step.Symbols.Single(x => x.Name == "t_pv,min").Value, 9);
+        var edge = check.Result.Trail.Steps.Single(x => x.Id == "nbr8800.base.dente.borda");
+        Assert.Equal(1.7 * 25e3 / 1.4 * 0.125 * 0.019, edge.Value, 6);
+        Assert.Equal(30 / step.Value + 40 / edge.Value, edge.Verdict!.Utilization, 9);
+        var weld = check.Result.Trail.Steps.Single(x => x.Id == "nbr8800.base.soldadente");
+        var (qm, qv) = (30 * (0.025 + 0.0625) / ((0.019 + 2 * 0.017 / 3) * 0.25), 50 / 0.5);
+        Assert.Equal(Math.Sqrt(qm * qm + qv * qv) * 0.5 / Nbr8800Connections.FilletWeld(0.017, 0.5, 485e3).Resistance, weld.Verdict!.Utilization, 9);
 
         var sized = SpliceBaseSizing.Size(model, new Sliding(), c);
         Assert.NotNull(sized.ShearLug);
@@ -141,18 +153,60 @@ public class ColumnBaseDesignTests
     }
 
     /// <summary>
-    /// Com tração no pilar não há atrito (6.7.2.3) e a cortante vai toda para o dente. O dente mais raso da escada
-    /// (b_v = 100 mm) pede t_pv,min = √(2·50·0,125/(0,250·250/1,1)) = 14,8 mm, então sai com 16 mm. Um dente fundo pediria
-    /// chapa mais grossa que a placa de 25 mm, por isso a escada vai do mais raso ao mais fundo.
+    /// Com tração no pilar não há atrito (6.7.2.3) e a cortante vai toda para o dente. No dente mais raso da escada
+    /// (b_v = 100 mm), a cortante no plano dele (V_z = 40 kN) é a que manda: pela borda, σ_c,Rd·0,075·t_pv dá 36,4 kN com
+    /// 16 mm (30/569,2 + 40/36,4 = 1,15) e 43,3 kN com 19 mm (0,98), então sai com 19 mm. Um dente fundo pediria chapa mais
+    /// grossa que a placa de 25 mm, por isso a escada vai do mais raso ao mais fundo.
     /// </summary>
     [Fact]
     public void Com_tracao_no_pilar_o_dente_mais_raso_que_passa()
     {
         var (model, c) = Model();
         var sized = SpliceBaseSizing.Size(model, new Uplift(), c);
-        Assert.Equal(new ShearLug(0.10, 0.25, 0.016), sized.ShearLug);
+        Assert.Equal(new ShearLug(0.10, 0.25, 0.019), sized.ShearLug);
         Assert.Equal(0.025, sized.PlateThickness, 9);
         Assert.True(ColumnBaseDesign.Governing(model, new Uplift(), sized).Check!.Result.Ok);
+    }
+
+    private sealed class SlidingNotGoverning : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("Peso", true), new DesignCombination("Vento", true) };
+
+        // Peso: 3000 kN esmagam o concreto e governam a base; Vento: tração de 10 kN com cortante de 5 kN, sem atrito.
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => combination == "Peso"
+            ? new[] { new SectionForces(0, -3000, 0, 0, 0, 0, 0), new SectionForces(3, -3000, 0, 0, 0, 0, 0) }
+            : new[] { new SectionForces(0, 10, 0, 5, 0, 0, 0), new SectionForces(3, 10, 0, 5, 0, 0, 0) };
+    }
+
+    /// <summary>
+    /// A verificação diz sozinha que falta o dente, com as medidas, também quando a combinação que governa a base é outra
+    /// (6.7.2.3 e 6.7.2.4). Com o dente sugerido, o aviso some.
+    /// </summary>
+    [Fact]
+    public void A_verificacao_sugere_o_dente_que_falta()
+    {
+        var (model, c) = Model();
+        CalcStep? Step(IDesignForces forces, ColumnBaseConnection b)
+        {
+            model.Connections = new SteelConnection[] { b };
+            return Assert.Single(ConnectionChecks.Run(model, forces)).Trail!.All().SingleOrDefault(x => x.Id == "ligacao.base.dente");
+        }
+
+        // Tração: o mesmo dente da escada (19 mm, pela solda e pela borda; V_y = 30 kN na face, V_z = 40 kN na borda).
+        Assert.Contains("100 × 250 × 19 mm", Step(new Uplift(), c)!.Title);
+        Assert.Null(Step(new Uplift(), SpliceBaseSizing.WithLug(c, new ShearLug(0.10, 0.25, 0.019))));
+
+        var hidden = Step(new SlidingNotGoverning(), c)!;
+        Assert.Contains("Vento", hidden.Comment);
+        Assert.Contains("5,0 kN", hidden.Comment);
+
+        // Placa de 12,5 mm: só V_y apoia na face, t_pv,min fica abaixo dela e a sugestão não engrossa a placa.
+        var thin = new ColumnBaseConnection(1, 1, 1, 1, 4, 0.019, 0.04, 0.2, 0.0125, "MR250", "ASTM A36", 25e3);
+        var need = SpliceBaseSizing.SuggestLug(model, new Uplift(), thin)!.Value;
+        Assert.Equal((new ShearLug(0.10, 0.25, 0.019), 0.0125), (need.Lug!, need.PlateThickness));
+        Assert.DoesNotContain("placa de base", Step(new Uplift(), thin)!.Title);
+
+        Assert.Null(SpliceBaseSizing.SuggestLug(model, new Forces(), c)); // o atrito basta
     }
 
     private sealed class Biaxial(double weak) : IDesignForces
@@ -189,6 +243,14 @@ public class ColumnBaseDesignTests
         var fem = ConnectionFem.Analyze(model, ConnectionTemplates.ToGeneric(model, c), new[] { new MemberLoad(1, new Vector3(0, 0, -100), default) }, 0.05);
         var mean = 100 / (0.41 * 0.28);
         Assert.InRange(fem.ConcretePressure, mean, 6 * mean);
+
+        // A verificação pelos elementos finitos confere essa pressão contra σ_c,Rd = 0,85·f_ck/1,4·√(A_2/A_1) (6.6.5):
+        // f_ck de 25 MPa da base com A_2/A_1 = 2 e, sem f_ck informado, 20 MPa com A_2/A_1 = 1.
+        var g = ConnectionTemplates.ToGeneric(model, c);
+        var given = Assert.Single(ConnectionFem.Check(model, g, fem, concreteFck: 25e3, concreteAreaRatio: 2), x => x.Title.StartsWith("Contato no concreto", StringComparison.Ordinal));
+        Assert.Equal(fem.ConcretePressure / (0.85 * 25e3 / 1.4 * Math.Sqrt(2)), given.Utilization, 9);
+        var bare = Assert.Single(ConnectionFem.Check(model, g, fem), x => x.Title.StartsWith("Contato no concreto", StringComparison.Ordinal));
+        Assert.Equal(fem.ConcretePressure / (0.85 * 20e3 / 1.4), bare.Utilization, 9);
     }
 
     /// <summary>Pilar com N = −200 kN e M_y = 12 kN·m; diagonal com N = +400 kN; baldrame de concreto com cortante de 50 kN.</summary>

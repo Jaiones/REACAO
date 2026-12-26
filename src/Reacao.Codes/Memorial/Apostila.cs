@@ -91,6 +91,9 @@ public sealed record MemorialChapter(string Title, IReadOnlyList<string> Paragra
 {
     /// <summary>Itens de norma citados no capítulo, que vão para as referências.</summary>
     public IReadOnlyList<NormReference> Norms { get; init; } = [];
+
+    /// <summary>Figuras do capítulo em SVG inline, geradas pelo programa (croqui do vento), depois dos parágrafos.</summary>
+    public IReadOnlyList<string> Figures { get; init; } = [];
 }
 
 /// <summary>
@@ -120,6 +123,9 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
 
     /// <summary>Capítulos de abertura (resumo dos resultados), antes das pendências.</summary>
     public IReadOnlyList<MemorialChapter> Opening { get; init; } = [];
+
+    /// <summary>Dados gerais da obra (capa e assinatura); em branco, a capa diz o que falta preencher.</summary>
+    public ProjectInfo Project { get; init; } = ProjectInfo.Empty;
 
     /// <summary>Capítulos de fora do Codes (vento, sismo, lajes, punção), depois das ações e antes do quadro.</summary>
     public IReadOnlyList<MemorialChapter> Chapters { get; init; } = [];
@@ -162,8 +168,8 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
     /// <summary>Trilha da análise explicada, quando há barra de exemplo e o nível é apostila.</summary>
     public CalcStep? AnalysisTrail => Level == ApostilaLevel.Tutorial && Analysis is { } w ? AnalysisExplanation.Trail(w) : null;
 
-    /// <summary>Casos e combinações com a origem dos coeficientes entram nos níveis técnico e apostila.</summary>
-    public bool ShowActions => Level != ApostilaLevel.Summary;
+    /// <summary>Casos e combinações com a origem dos coeficientes (no resumido, só as combinações que governam).</summary>
+    public bool ShowActions => true;
 
     /// <summary>Comentários didáticos dos passos só entram na apostila.</summary>
     public bool ShowComments => Level == ApostilaLevel.Tutorial;
@@ -221,10 +227,20 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
             .Append("th{background:#eee}caption{text-align:left;font-weight:bold;padding:.3em 0}.num{text-align:right;white-space:nowrap}")
             .Append(".falha{color:#b00}.pendente{color:#a65f00}details{margin-left:1em}.formula{font-family:serif;font-style:italic}.comentario{color:#555}")
             // Na impressão: tabela sem linha partida, cabeçalho repetido em cada página e título preso ao que vem depois.
-            .Append("figure.fig{margin:6px 0;break-inside:avoid}figure.fig svg{max-width:100%;height:auto}@media print{body{max-width:none;font-size:10pt}tr,summary,.formula{break-inside:avoid}thead{display:table-header-group}h2,h3{break-after:avoid}}</style>")
+            .Append("figure.fig{margin:6px 0;break-inside:avoid}.capa{margin:2em 0;break-after:page}.assinatura{break-inside:avoid;margin-top:2em}figure.fig svg{max-width:100%;height:auto}@media print{body{max-width:none;font-size:10pt}tr,summary,.formula{break-inside:avoid}thead{display:table-header-group}h2,h3{break-after:avoid}}</style>")
             // Os passos fechados somem no papel: abre todos antes de imprimir.
             .Append("<script>addEventListener('beforeprint',()=>document.querySelectorAll('details').forEach(d=>d.open=true))</script></head><body>");
         h.Append("<h1>").Append(E(title)).Append("</h1>");
+        // Capa (memorial para entregar ao cliente): obra, cliente, local, responsável, revisão e data, como o usuário digitou.
+        var p = Project;
+        string Or(string v) => string.IsNullOrWhiteSpace(v) ? "(não informado em Configuração > Dados do projeto)" : v;
+        h.Append("<section class=\"capa\">");
+        foreach (var (label, value) in new[] { ("Obra", p.Work), ("Cliente", p.Client), ("Local", p.Location), ("Responsável técnico", p.Engineer),
+                     ("Registro profissional", p.Registration), ("Revisão", p.Revision), ("Data", p.Date) })
+            h.Append("<p><b>").Append(E(label)).Append(":</b> ").Append(E(Or(value))).Append("</p>");
+        if (!string.IsNullOrWhiteSpace(p.Description))
+            h.Append("<p>").Append(E(p.Description)).Append("</p>");
+        h.Append("<p class=\"comentario\">Calculado com o Reação (software aberto de análise estrutural). Os números são do programa; a responsabilidade pelo projeto é do responsável técnico.</p></section>");
         var section = 0;
         string Heading(string text) => $"<h2>{++section}. {E(text)}</h2>";
 
@@ -302,8 +318,14 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
                     .Append("</td><td>").Append(string.Join("<br>", lc.Coefficients.Select(Coef))).Append("</td></tr>");
             }
 
-            h.Append("</tbody></table><table><caption>Combinações</caption><thead><tr><th>Combinação</th><th>Expressão</th><th>Origem</th></tr></thead><tbody>");
-            foreach (var cb in Data.Combinations)
+            // No resumido, só as combinações que governam alguma verificação (o galpão com ponte tem mais de mil).
+            var governing = Elements.Select(e => e.Governing?.Combination).OfType<string>().ToHashSet();
+            var shown = Level == ApostilaLevel.Summary ? Data.Combinations.Where(cb => governing.Contains(cb.Name)).ToList() : Data.Combinations;
+            h.Append("</tbody></table>");
+            if (shown.Count < Data.Combinations.Count)
+                h.Append("<p>").Append(E($"{Data.Combinations.Count} combinações no cálculo; abaixo só as {shown.Count} que governam alguma verificação (todas no memorial técnico).")).Append("</p>");
+            h.Append("<table><caption>Combinações</caption><thead><tr><th>Combinação</th><th>Expressão</th><th>Origem</th></tr></thead><tbody>");
+            foreach (var cb in shown)
             {
                 h.Append("<tr><td>").Append(E(cb.Name)).Append("</td><td>").Append(E(cb.Description)).Append("</td><td>")
                     .Append(E(cb.Rule?.ToString() ?? (cb.Kind == CombinationKind.User ? "do usuário" : "gerada"))).Append("</td></tr>");
@@ -332,6 +354,22 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         foreach (var chapter in Chapters)
         {
             Chapter(h, Heading(chapter.Title), chapter);
+        }
+
+        // Resumido: tudo o que as verificações anotaram, já que ele não traz as verificações por extenso.
+        if (Level == ApostilaLevel.Summary)
+        {
+            var notes = Elements.SelectMany(e => e.Notes.Distinct()).GroupBy(n => n).OrderByDescending(g => g.Key.Kind != CriteriaIssueKind.Note).ThenByDescending(g => g.Count()).ToList();
+            if (notes.Count > 0)
+            {
+                h.Append(Heading("Ressalvas das verificações")).Append("<p>Tudo o que as verificações anotaram, como no memorial técnico (a contagem diz em quantos elementos):</p><ul>");
+                foreach (var g in notes)
+                    h.Append(g.Key.Kind == CriteriaIssueKind.Note ? "<li>" : "<li class=\"falha\">")
+                        .Append(E($"{g.Key.Message}{(g.Key.Reference is null ? string.Empty : $" ({g.Key.Reference})")} — {g.Count()} {(g.Count() == 1 ? "elemento" : "elementos")}" +
+                                  (g.Count() <= 5 ? $": {string.Join(", ", Elements.Where(e => e.Notes.Contains(g.Key)).Select(e => e.Name))}." : ".")))
+                        .Append("</li>");
+                h.Append("</ul>");
+            }
         }
 
         // Quadro de aproveitamentos, uma tabela por grupo (aço, concreto, madeira, ligações, fundações).
@@ -396,6 +434,10 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
             h.Append("</ul>");
         }
 
+        // Assinatura no fim, como nos memoriais entregues.
+        h.Append(Heading("Responsável técnico")).Append("<section class=\"assinatura\"><p>").Append(E(string.IsNullOrWhiteSpace(p.Location) ? "" : p.Location + ", "))
+            .Append(E(string.IsNullOrWhiteSpace(p.Date) ? "____ de ____________ de ______" : p.Date)).Append(".</p><p>&nbsp;</p><p>______________________________________</p><p>")
+            .Append(E(Or(p.Engineer))).Append("</p><p>").Append(E(string.IsNullOrWhiteSpace(p.Registration) ? "Registro profissional:" : p.Registration)).Append("</p></section>");
         return h.Append("</body></html>").ToString();
     }
 
@@ -456,6 +498,9 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         {
             h.Append("<p>").Append(E(p)).Append("</p>");
         }
+
+        foreach (var f in chapter.Figures)
+            h.Append("<figure class=\"fig\">").Append(f).Append("</figure>");
 
         foreach (var t in chapter.Tables)
         {

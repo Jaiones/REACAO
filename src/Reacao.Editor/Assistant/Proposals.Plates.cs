@@ -167,19 +167,38 @@ public sealed record PlateLoadOp(string Caso, IReadOnlyList<int> Lajes, double V
 /// da tela. <c>Vao</c> [x, y, z] faz o pano numa direção; sem ele, duas direções. É onde o gerar_vento põe as pressões; a
 /// carga por área opcional vai em <c>Caso</c> com <c>Valor</c> em kN/m² na vertical global (peso negativo).
 /// </summary>
-public sealed record PanelOp(IReadOnlyList<double[]> Contorno, double[]? Vao = null, string? Caso = null, double Valor = 0) : ProposalOperation
+public sealed record PanelOp(IReadOnlyList<double[]> Contorno, double[]? Vao = null, string? Caso = null, double Valor = 0,
+    IReadOnlyList<int>? Barras = null) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
         var (outline, span, c) = Check(d);
-        return [new ProposalChange("pano de carga novo", "—", $"{outline.Count} cantos {string.Join(" ", outline.Select(P))}; " +
-            (span is { } v ? $"numa direção {P(v)}" : "duas direções") + (c is null ? "" : $"; caso {c.Name}: {F(Valor)} kN/m² em Z"))];
+        List<ProposalChange> changes = [new ProposalChange("pano de carga novo", "—", $"{outline.Count} cantos {string.Join(" ", outline.Select(P))}; " +
+            (span is { } v ? $"numa direção {P(v)}" : "duas direções") + (c is null ? "" : $"; caso {c.Name}: {F(Valor)} kN/m² em Z") +
+            (Barras is { Count: > 0 } b ? $"; carga só nas barras {SteelCriterionOp.Ranges(b)}" : ""))];
+        if (Barras is { Count: > 0 })
+            return changes; // com a lista, quem escolhe as barras é o usuário
+        // Canto digitado na altura do pilar, e não na da terça: as terças ficam fora do plano e a carga vai toda para uma só.
+        var off = Reacao.Core.Preprocessing.PanelLoadDistribution.OffPlane(ModelBridge.ToModel(d),
+            new LoadPanel(0, [.. outline.Select(p => new Vector3(p.X, p.Y, p.Z))]));
+        if (off.Count > 0)
+            changes.Add(new ProposalChange("aviso", "—", $"{off.Count} barra(s) dentro do contorno ficam fora do plano do pano (até {off.Max(o => o.Offset) * 1000:0} mm) e não recebem carga: confira a altura dos cantos (barras {string.Join(", ", off.Take(8).Select(o => o.Member.Id))})"));
+        return changes;
     }
 
     internal override EditCommand ToEdit(ModelDocument d)
     {
         var (outline, span, c) = Check(d);
-        return PanelEdits.Add(outline, span is null ? PanelDistribution.TwoWay : PanelDistribution.OneWay, span, c?.Key, Valor);
+        var add = PanelEdits.Add(outline, span is null ? PanelDistribution.TwoWay : PanelDistribution.OneWay, span, c?.Key, Valor);
+        if (Barras is not { Count: > 0 } members)
+            return add;
+        var list = members.Distinct().ToList();
+        return new EditCommand(add.NameKey, doc =>
+        {
+            var next = add.Apply(doc);
+            var id = next.LoadPanels.Keys.Max();
+            return next with { LoadPanels = next.LoadPanels.SetItem(id, next.LoadPanels[id] with { Members = list }) };
+        }, add.Args);
     }
 
     private (List<Vec3> Outline, Vec3? Span, LoadCaseEntry? Case) Check(ModelDocument d)
@@ -193,6 +212,10 @@ public sealed record PanelOp(IReadOnlyList<double[]> Contorno, double[]? Vao = n
         Vec3? span = Vao is { } v ? new Vec3(v[0], v[1], v[2]) : null;
         if (PanelEdits.Problems(outline, span is null ? PanelDistribution.TwoWay : PanelDistribution.OneWay, span) is { Count: > 0 } problems)
             throw new ProposalException(problems[0]);
+        if (Barras is { Count: > 0 } && Barras.Where(id => !d.Members.ContainsKey(id)).ToList() is { Count: > 0 } missing)
+            throw new ProposalException($"Barras inexistentes: {SteelCriterionOp.Ranges(missing)}.");
+        if (Barras is { Count: 0 })
+            throw new ProposalException("A lista de barras do pano está vazia: deixe-a de fora para a carga ir às barras do plano.");
         LoadCaseEntry? c = null;
         if (Caso is not null || Valor != 0)
         {

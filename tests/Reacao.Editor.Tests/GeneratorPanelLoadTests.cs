@@ -40,11 +40,20 @@ public sealed class GeneratorPanelLoadTests(ITestOutputHelper output)
         // em Y do eixo, 1 m × 8 m = 8 kN; as principais em X, paralelas à fôrma, nada direto (recebem das secundárias).
         var d = GeneratorEdits.SteelBuilding(new Vec3(0, 0, 0), [6], [8], [3.5], S("HP 310 x 110,0"), S("W 460 x 60,0"), S("W 360 x 51,0"),
             S("W 200 x 26,6"), SteelGrades.A572Grade50.ToCoreMaterial(), SupportType.Pinned, secondaries: 2).Apply(ModelDocument.Empty());
-        var t = Totals(d, Assert.Single(d.LoadPanels.Values), Criterion);
+        var t = Totals(d, Assert.Single(d.LoadPanels.Values, p => p.Outline.All(v => Math.Abs(v.Z - 3.5) < 1e-9)), Criterion);
         Assert.Equal(2 * 16, t.GetValueOrDefault("Prédio · vigas secundárias"), 1);
         Assert.Equal(2 * 8, t.GetValueOrDefault("Prédio · vigas em Y"), 1);
         Assert.Equal(0, t.GetValueOrDefault("Prédio · vigas principais"), 6);
         Assert.Equal(48, t.Values.Sum(), 6);
+
+        // Fachada y = 0 (6 m × 3,5 m = 21 kN), com o X de contraventamento no plano: a pressão vai só aos pilares e à viga
+        // principal do topo; o X e as secundárias, nada. Quatro fachadas, um pano cada, entram no vento.
+        Assert.Equal(5, d.LoadPanels.Count);
+        Assert.Contains(d.Members.Values, m => m.Design?.Role == MemberRole.Brace && Math.Abs(m.Start.Y) < 1e-9 && Math.Abs(m.End.Y) < 1e-9);
+        var f = Totals(d, d.LoadPanels.Values.Single(p => p.Outline.All(v => Math.Abs(v.Y) < 1e-9)), Role);
+        Assert.Equal(21, f.GetValueOrDefault("Column") + f.GetValueOrDefault("Beam"), 6);
+        Assert.Equal(0, f.GetValueOrDefault("Brace"), 9);
+        Assert.Equal(21, f.Values.Sum(), 6);
     }
 
     [Fact]

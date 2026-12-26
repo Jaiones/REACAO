@@ -46,6 +46,8 @@ public sealed class ModelExchangeTests : IDisposable
         Assert.StartsWith($"Importado: {_s.Vm.Session.Document.Nodes.Count} nós e {members} barras", _s.Vm.Message);
         if (extension == "csv")
             Assert.Equal(cases, _s.Vm.Session.Document.LoadCases.Count); // o CSV leva as cargas
+        if (extension == "dxf")
+            Assert.Contains("A572", _s.Vm.Message); // o material suposto vem no primeiro aviso, não em silêncio
     }
 
     [Fact]

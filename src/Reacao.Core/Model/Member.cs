@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Reacao.Core.Model;
 
 /// <summary>Comportamento estrutural da barra.</summary>
@@ -12,6 +14,60 @@ public enum MemberBehavior
 
 /// <summary>Seção numa posição da barra deformável (distância ao início, na unidade do modelo).</summary>
 public sealed record SectionStation(double Position, Section Section);
+
+/// <summary>Forma do furo na alma (formato 47, ADR 0271).</summary>
+public enum WebOpeningShape
+{
+    /// <summary>Furo redondo: largura = altura = diâmetro.</summary>
+    Circle,
+
+    /// <summary>Furo retangular, com raio opcional nos cantos.</summary>
+    Rectangle,
+}
+
+/// <summary>
+/// Reforço do furo na alma por barras chatas horizontais acima e abaixo dele (formato 47, ADR 0271). Medidas em m.
+/// </summary>
+/// <param name="Width">Largura da barra chata (na altura da seção).</param>
+/// <param name="Thickness">Espessura da barra chata (na espessura da alma).</param>
+/// <param name="Extension">Quanto a barra passa da borda do furo, de cada lado, ao longo da barra.</param>
+/// <param name="BothSides">Barras dos dois lados da alma; falso = de um lado só.</param>
+public sealed record WebOpeningReinforcement(double Width, double Thickness, double Extension, bool BothSides);
+
+/// <summary>
+/// Furo que atravessa a alma da barra (formato 47, ADR 0271): na viga de concreto, na direção da largura. Medidas em m.
+/// Não muda a rigidez nem o peso na análise: quem usa é a verificação.
+/// </summary>
+/// <param name="Position">Distância do início da barra deformável ao centro do furo, ao longo do eixo.</param>
+/// <param name="Offset">Centro do furo em relação ao eixo da barra, no z local (positivo para cima na viga em pé).</param>
+/// <param name="Width">Medida ao longo da barra (diâmetro no furo redondo).</param>
+/// <param name="Height">Medida na altura da seção, no z local (diâmetro no furo redondo).</param>
+/// <param name="Shape">Redondo ou retangular.</param>
+/// <param name="CornerRadius">Raio dos cantos do furo retangular; 0 = canto vivo.</param>
+/// <param name="Reinforcement">Barras de reforço acima e abaixo; nulo = sem reforço.</param>
+public sealed record MemberWebOpening(double Position, double Offset, double Width, double Height, WebOpeningShape Shape,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double CornerRadius = 0,
+    WebOpeningReinforcement? Reinforcement = null)
+{
+    /// <summary>Problema nas medidas para uma barra de comprimento <paramref name="length"/> (nulo quando estão certas).</summary>
+    public string? Problem(double length, SectionBounds? bounds)
+    {
+        static bool Pos(double v) => v > 0 && double.IsFinite(v);
+        if (!Pos(Width) || !Pos(Height) || !double.IsFinite(Position) || !double.IsFinite(Offset))
+            return "as medidas do furo precisam ser maiores que zero";
+        if (Shape == WebOpeningShape.Circle && Math.Abs(Width - Height) > 1e-9)
+            return "o furo redondo tem largura igual à altura (o diâmetro)";
+        if (!(CornerRadius >= 0 && CornerRadius <= Math.Min(Width, Height) / 2) || (Shape == WebOpeningShape.Circle && CornerRadius != 0))
+            return "o raio do canto vai de 0 à metade da menor medida do furo retangular";
+        if (Position - Width / 2 < -1e-9 || Position + Width / 2 > length + 1e-9)
+            return "o furo sai da barra";
+        if (bounds is { } b && (Offset + Height / 2 >= b.ZMax || Offset - Height / 2 <= b.ZMin))
+            return "o furo é mais alto que a seção";
+        if (Reinforcement is { } r && (!Pos(r.Width) || !Pos(r.Thickness) || !(r.Extension >= 0 && double.IsFinite(r.Extension))))
+            return "as medidas do reforço precisam ser maiores que zero";
+        return null;
+    }
+}
 
 /// <summary>Lei de variação do momento de inércia numa barra de seção variável.</summary>
 public enum InertiaVariation
@@ -331,13 +387,33 @@ public sealed class Member
     /// </summary>
     public SectionPlacement? Placement { get; init; }
 
+    /// <summary>
+    /// Largura somada à da seção só na área exposta ao vento (m, ≥ 0; formato 45, ADR 0269): cordão de luzes, cabos
+    /// presos, revestimento. Não muda rigidez nem peso.
+    /// </summary>
+    public double WindExtraWidth { get; init; }
+
+    /// <summary>Furos na alma (formato 47, ADR 0271), pela posição ao longo da barra; vazio = sem furos.</summary>
+    public IReadOnlyList<MemberWebOpening> WebOpenings { get; init; } = [];
+
+    /// <summary>
+    /// Furos com o centro entre <paramref name="x0"/> e <paramref name="x1"/> (o último trecho leva também o da ponta),
+    /// com a posição medida a partir de <paramref name="x0"/>: o que fica num trecho quando a barra é dividida.
+    /// </summary>
+    public IReadOnlyList<MemberWebOpening> WebOpeningsBetween(double x0, double x1, bool last) =>
+        WebOpenings.Count == 0 ? [] : WebOpenings.Where(o => o.Position >= x0 && (o.Position < x1 || last))
+            .Select(o => o with { Position = o.Position - x0 }).ToList();
+
     /// <summary>Cópia da barra com outras ligações nas pontas (o resto igual).</summary>
     public Member WithConnections(EndConnection atStart, EndConnection atEnd) => Copy(atStart, atEnd, Modifiers);
 
     /// <summary>Cópia da barra com outros fatores de rigidez (o resto igual).</summary>
     public Member WithModifiers(StiffnessModifiers? modifiers) => Copy(ConnectionAtStart, ConnectionAtEnd, modifiers);
 
-    private Member Copy(EndConnection atStart, EndConnection atEnd, StiffnessModifiers? modifiers) =>
+    /// <summary>Cópia da barra com outros furos na alma (o resto igual).</summary>
+    public Member WithWebOpenings(IReadOnlyList<MemberWebOpening> openings) => Copy(ConnectionAtStart, ConnectionAtEnd, Modifiers, openings);
+
+    private Member Copy(EndConnection atStart, EndConnection atEnd, StiffnessModifiers? modifiers, IReadOnlyList<MemberWebOpening>? openings = null) =>
         new(Id, Start, End, Section, Material, Behavior)
         {
             RollAngle = RollAngle,
@@ -355,6 +431,8 @@ public sealed class Member
             Design = Design,
             Criterion = Criterion,
             Placement = Placement,
+            WindExtraWidth = WindExtraWidth,
+            WebOpenings = openings ?? WebOpenings,
         };
 
     /// <summary>Posição da extremidade inicial da barra deformável (nó + trecho rígido).</summary>

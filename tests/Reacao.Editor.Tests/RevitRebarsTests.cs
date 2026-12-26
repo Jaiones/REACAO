@@ -119,6 +119,33 @@ public class RevitRebarsTests
     }
 
     [Fact]
+    public void Lightened_slab_goes_as_a_floor_of_two_layers()
+    {
+        var model = new StructuralModel();
+        static Vector3[] Box(double x, double y, double a, double b) => [new(x, y, 3), new(x + a, y, 3), new(x + a, y + b, 3), new(x, y + b, 3)];
+        var concrete = Concrete.FromFck(30).ToCoreMaterial();
+        model.SetPlate(new Plate(1, Box(0, 0, 6, 6), 0.20, concrete, 0.5)
+        {
+            System = new SlabSystem(SlabType.Ribbed) { Direction = new(1, 0, 0), RibSpacing = 0.5, RibWidth = 0.1, TotalHeight = 0.25, Topping = 0.05 },
+        });
+        model.SetPlate(new Plate(2, Box(6, 0, 6, 6), 0.20, concrete, 0.5) { System = new SlabSystem(SlabType.HollowCore) { Direction = new(1, 0, 0), Product = "PA 15", Topping = 0.05 } });
+        model.SetPlate(new Plate(3, Box(12, 0, 6, 6), 0.20, concrete, 0.5) { System = new SlabSystem(SlabType.HollowCore) { Direction = new(1, 0, 0), Product = "PA 20" } });
+        model.SetPlate(new Plate(4, Box(18, 0, 6, 6), 0.18, concrete, 0.5) { System = new SlabSystem(SlabType.PostTensioned) });
+
+        var package = RevitPackage.FromJson(RevitExchange.Export(model).Package.ToJson());
+
+        Assert.Equal([(0.25, 0.20, "Nervuras 10/50 cm"), (0.20, 0.15, "Painel alveolar PA 15"), (0.20, 0, ""), (0.18, 0, "")],
+            package.Slabs.Select(l => (Math.Round(l.Thickness, 9), Math.Round(l.LowerThickness, 9), l.LowerMaterial)));
+        Assert.Contains(package.Warnings, w => w.Contains("duas camadas") && w.Contains("1, 2"));
+        Assert.Contains(package.Warnings, w => w.Contains("como maciças: 3."));
+
+        // A placa tem a espessura equivalente (20 cm), e o piso, os 25 cm: a malha fica junto da face de baixo do piso.
+        model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new(0.008, 0.15), BottomY = new(0.008, 0.15) }];
+        var rebars = RevitRebars.AddTo(RevitExchange.Export(model).Package, model, null).Slabs[0].Rebars;
+        Assert.InRange(rebars.Min(r => r.Points[0].Z) - (3.10 - 0.25), 0.02, 0.04);
+    }
+
+    [Fact]
     public void Slabs_of_a_floor_share_the_marks_of_equal_bars()
     {
         // Duas lajes de 4 × 3 m lado a lado, a segunda com abertura, no plano médio z = 3; e uma parede, que não vai.

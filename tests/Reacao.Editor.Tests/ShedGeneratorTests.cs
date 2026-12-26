@@ -1,3 +1,5 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
 using Reacao.Core.Model;
 using Reacao.Editor.Assistant;
 using Reacao.Editor.Document;
@@ -80,6 +82,39 @@ public sealed class ShedGeneratorTests
         var model = ModelBridge.ToModel(d with { Wind = new WindSettings { V0 = 30, Cpi = [0.2, -0.3] } });
         var g = Reacao.Codes.Wind.WindCaseGenerator.Generate(model);
         Assert.NotEmpty(g.Cases);
+    }
+
+    // Pedido do coordenador (25/12, contra a segurança): os travamentos das longarinas iam na mesa "de cima" (z local
+    // positivo) sem conferir o giro; na parede da direita e no oitão do fim essa mesa era a de dentro. Agora a mesa travada
+    // de pilares e pilaretes e a mesa da telha nas longarinas ficam do lado de fora do galpão.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Mesa_travada_pelas_longarinas_fica_do_lado_de_fora(int naves)
+    {
+        var d = GeneratorEdits.Shed(new Reacao.Editor.Scene.Vec3(0, 0, 0), 15, [6, 6, 6], 6, 7, 4, ShedSweepTests.S("W 310 x 38,7"), ShedSweepTests.S("W 310 x 32,7"),
+            ShedSweepTests.S("Ue 200 x 75 x 20 x 2,00"), ShedSweepTests.S("Redondo 12,70"), SteelGrades.A572Grade50.ToCoreMaterial(), SupportType.Pinned,
+            sagRods: 1, girtSpaces: 3, gableEnds: true, gablePost: ShedSweepTests.S("W 200 x 15,0"), naves: naves).Apply(ModelDocument.Empty());
+        var (cx, cy) = (15.0 * naves / 2, 9.0);
+        var walls = d.Members.Values.Where(m => m.Design?.Role == MemberRole.Column || m.Design?.Role == MemberRole.Purlin && m.RollAngle != 0).ToList();
+        var checkedCount = 0;
+        foreach (var m in walls)
+        {
+            var (mx, my) = ((m.Start.X + m.End.X) / 2 - cx, (m.Start.Y + m.End.Y) / 2 - cy);
+            // Só conta a mesa virada para a parede onde a barra está; a fila do meio (2 naves) não tem lado de fora.
+            var z = m.LocalAxes();
+            var side = Math.Abs(z[2, 0]) > 0.99 ? Math.Abs(Math.Abs(mx) - 15.0 * naves / 2) < 1e-6 : Math.Abs(z[2, 1]) > 0.99 && Math.Abs(Math.Abs(my) - 9) < 1e-6;
+            if (!side)
+                continue;
+            // Mesa travada: a de z positivo na longarina (onde está a telha); no pilar, a que tem os travamentos.
+            var sign = m.Design?.LateralBuckling?.Bottom?.BracePositions is { Count: > 0 } ? -1 : 1;
+            Assert.True(sign * (z[2, 0] * mx + z[2, 1] * my) > 0, $"barra {m.Id} {m.Design?.Role} em ({m.Start.X}, {m.Start.Y}): z local ({z[2, 0]:0.##}, {z[2, 1]:0.##})");
+            checkedCount++;
+        }
+
+        Assert.True(checkedCount > 20);
+        Assert.Contains(walls, m => m.Design?.LateralBuckling?.Top?.BracePositions is { Count: > 0 } && m.Design.Role == MemberRole.Column);
+        Assert.Contains(walls, m => m.Design?.LateralBuckling?.Bottom?.BracePositions is { Count: > 0 } && m.Design.Role == MemberRole.Column);
     }
 
     private static double Area(IReadOnlyList<Vector3> o)

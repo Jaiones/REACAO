@@ -206,7 +206,10 @@ public class TclBridgeTests : BridgeTestBase
         }
     }
 
-    /// <summary>O mesmo modelo pelo Tcl e pelo Python: resultados iguais até o arredondamento da escrita dos números.</summary>
+    /// <summary>
+    /// O mesmo modelo pelo Tcl e pelo Python: resultados iguais até o arredondamento da escrita dos números. O OpenSees.exe
+    /// oficial (3.8.0) escreve a matriz da flambagem com 10 decimais, e os fatores saem com até 3,5·10⁻⁵ de diferença.
+    /// </summary>
     [Theory]
     [MemberData(nameof(Models))]
     public async Task Tcl_e_Python_dao_o_mesmo_resultado(string name)
@@ -223,11 +226,18 @@ public class TclBridgeTests : BridgeTestBase
         Assert.DoesNotContain(byTcl.Results.Diagnostics, d => d.Code is BridgeDiagnostics.AnalysisFailed or BridgeDiagnostics.ResultInvalid or BridgeDiagnostics.ProcessFailed);
         Assert.DoesNotContain(byTcl.Results.Diagnostics, d => d.Code == BridgeDiagnostics.ReducedPrecision);
 
-        var report = EngineComparer.Compare(byPython.Results, byTcl.Results, new ComparisonOptions { RelativeTolerance = 1e-10 });
+        var report = EngineComparer.Compare(byPython.Results, byTcl.Results, new ComparisonOptions
+        {
+            RelativeTolerance = 1e-10,
+            Tolerances = new Dictionary<ComparedQuantity, double> { [ComparedQuantity.BucklingFactor] = OpenSeesAvailability.OfficialTcl ? 1e-4 : 1e-10 },
+        });
         Print(report);
         Assert.False(report.IsEmpty);
         Assert.DoesNotContain(report.Diagnostics, d => d.Code == BridgeDiagnostics.NotCompared);
-        Assert.True(report.Agrees, string.Join(" | ", report.LargestDeviations.Take(4).Select(i => $"{i.Analysis}: {i.Location} {i.Reference:G12} × {i.Other:G12}")));
+
+        // 1e-9 kN ou m: grandezas nulas (escala só de arredondamento) não têm diferença relativa.
+        var wrong = report.Items.Where(i => !i.WithinTolerance && i.AbsoluteDifference > 1e-9).ToList();
+        Assert.True(wrong.Count == 0, string.Join(" | ", wrong.Take(4).Select(i => $"{i.Analysis}: {i.Location} {i.Reference:G12} × {i.Other:G12}")));
     }
 
     /// <summary>Pelo Tcl, as análises coincidem com o Reação.</summary>
@@ -260,6 +270,7 @@ public class TclBridgeTests : BridgeTestBase
     public async Task Flambagem_sem_printA_ret_avisa_precisao_reduzida()
     {
         var tcl = OpenSeesAvailability.RequireTcl();
+        Assert.SkipWhen(OpenSeesAvailability.OfficialTcl, "Só o executável simulado sabe fingir a versão antiga; o oficial tem printA -ret.");
         var python = OpenSeesAvailability.Require();
         var (model, analyses) = Case("flambagem");
         var byPython = await OpenSeesBridge.RunAsync(model, analyses, python, cancellationToken: Token);
