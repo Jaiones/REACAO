@@ -775,7 +775,7 @@ Motor auxiliar e opcional de CFD do vento (`Reacao.OpenFoam`, ADR 0230), com o O
 
 | Item | Situação |
 | --- | --- |
-| Só Cp médio | RANS permanente (k-ω SST): sem pico de pressão nem LES. Tende a subestimar a sucção nas zonas de separação (beirais, cantos, cobertura); por isso a ponte avisa quando der carga menor que a tabela da NBR 6123. |
+| Só Cp médio | RANS permanente (k-ω SST): sem pico de pressão nem LES. Contra ensaio real (prédios em H), a sucção sai a mais a sotavento e na cobertura de prédio baixo (até 0,26) e a menos nas faces laterais e cantos reentrantes (até 0,27). A tela e o memorial mostram essa margem junto do Cp, e o memorial destaca onde o túnel dá carga menor que a tabela da NBR 6123. |
 | macOS | Sem suporte: as duas linhas do OpenFOAM só oferecem Docker no Mac. Bloqueia com diagnóstico. |
 | Sem relevo | Só terreno plano, com a rugosidade pela categoria da NBR 6123. Vizinhos entram como blocos (linha "Vizinho só como obstáculo"). |
 | Continuar o cálculo só na mesma sessão | "Continuar cálculo" segue a última rodada da direção a partir da última iteração, sem refazer a malha, com mais as iterações escolhidas. Precisa da pasta da rodada, que fica na pasta temporária até a próxima rodada ou até 12 h depois. No WSL também precisa da pasta de trabalho em /tmp, que some quando o WSL reinicia. O caso é refeito pelo modelo atual: se o modelo mudou, a continuação mistura os dois, e é melhor rodar de novo. |

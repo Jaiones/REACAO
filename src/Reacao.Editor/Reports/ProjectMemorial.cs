@@ -461,8 +461,12 @@ public static partial class ProjectMemorial
             "permanente com k-ω SST, edificação isolada em terreno plano, domínio com 10H a montante e 15H a jusante (COST 732, com a entrada no dobro do mínimo). " +
             "O perfil de entrada é o Vk(z) da NBR 6123 pela categoria de rugosidade, com z0 equivalente. O Cp de cada pano é a " +
             "média da pressão nas últimas 40% das iterações sobre ½·Vk(h)², com o desvio padrão (σ) nessas iterações.",
-            "O RANS permanente tende a dar menos sucção que a real nas zonas de separação (beirais, cantos e cobertura). Por isso o " +
-            "Cp é mostrado ao lado do Ce da norma no mesmo pano. A NBR 6123:2023 não fixa um limite mínimo para coeficientes de " +
+            // Margem medida no túnel do Reação contra ensaios abertos (docs/benchmarks.md, 25 e 26/12/2026).
+            "O Cp do túnel não é exato. Contra ensaios em túnel de vento real, a diferença média por face foi de 0,16 (prédios em " +
+            "planta H, Carvalho et al. 2023, CC BY, malha grossa). O barlavento bateu, mas a sotavento e na cobertura de prédio baixo " +
+            "o túnel deu até 0,26 a mais de sucção, e nas faces laterais e cantos reentrantes até 0,27 a menos. No centro da face de " +
+            "barlavento do cubo de Silsoe (Gough et al. 2019) deu +1,00 contra 0,85. Por isso o Cp é mostrado ao lado do Ce da norma " +
+            "no mesmo pano. A NBR 6123:2023 não fixa um limite mínimo para coeficientes de " +
             "estudos especiais em relação às suas tabelas. Ela os aceita para formas que não cobre, desde que reproduzam as " +
             "características do vento natural (Seção 1, Nota 4).",
         };
