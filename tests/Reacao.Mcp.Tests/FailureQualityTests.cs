@@ -18,9 +18,11 @@ public sealed class FailureQualityTests
         var cases = EngineerRequestsTests.Cases().Concat(EngineerRequestsNewTests.Cases()).Concat(EngineerRequestsThirdTests.Cases())
             .Concat(EngineerRequestsFourthTests.Cases()).ToList();
         var refusals = new List<(string Request, string Text)>();
+        var times = new List<double>();
         foreach (var (request, session, json) in cases)
         {
             var before = session.History.Current;
+            var w = System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 Proposal.Create(session.Document, "teste", request, ProposalTools.Read(json));
@@ -29,6 +31,8 @@ public sealed class FailureQualityTests
             {
                 refusals.Add((request, e.Message));
             }
+
+            times.Add(w.Elapsed.TotalMilliseconds);
 
             Assert.Same(before, session.History.Current); // nada pela metade: recusar ou propor não toca no modelo
         }
@@ -43,7 +47,8 @@ public sealed class FailureQualityTests
         var unchanged = refusals.Count(r => Unchanged(r.Text));
         var screen = refusals.Count(r => Screen(r.Text));
         var report = $"{cases.Count} pedidos, {refusals.Count} recusas; dizem o que não deu: {says}; dizem que nada mudou: {unchanged}; apontam a tela: {screen}";
-        TestContext.Current.TestOutputHelper?.WriteLine(report);
+        times.Sort();
+        TestContext.Current.TestOutputHelper?.WriteLine(report + $"; tempo por pedido: mediana {times[times.Count / 2]:0.0} ms, máximo {times[^1]:0} ms");
         var bad = refusals.Where(r => !Good(r.Text)).Select(r => $"- {r.Request}: {r.Text}").ToList();
         Assert.True(bad.Count == 0, report + "\n" + string.Join("\n", bad));
     }
