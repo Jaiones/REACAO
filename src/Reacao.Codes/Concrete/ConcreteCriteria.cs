@@ -27,6 +27,12 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Bitolas longitudinais da biblioteca, m, em ordem crescente.</summary>
     public IReadOnlyList<double> BarDiameters { get; init; } = Detailing.BarChoice.Standard;
 
+    /// <summary>
+    /// Acréscimo da tensão admissível do solo com o vento como ação variável principal (fração, 0 a 0,30; NBR 6122:2019,
+    /// 6.3.2): vale só nessas combinações de serviço; 0 = sem acréscimo, o padrão.
+    /// </summary>
+    public double WindSoilIncrease { get; init; }
+
     /// <summary>Critério efetivo da barra: o do critério com os ajustes da própria barra por cima.</summary>
     public static ConcreteCriteria For(StructuralModel model, Member member) =>
         FromOptions(model.EffectiveDesignOptions(member));
@@ -90,6 +96,13 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             if (bars.Count == 0 || bars.Any(x => !(x >= 0.005 && x <= 0.040)))
                 throw new FormatException($"\"{ConcreteCriteriaKeys.BarDiameters}\" deve listar bitolas de 5 a 40 mm separadas por ponto e vírgula.");
             c = c with { BarDiameters = bars };
+        }
+        if (options.TryGetValue(ConcreteCriteriaKeys.WindSoilIncrease, out var w))
+        {
+            var percent = Number(ConcreteCriteriaKeys.WindSoilIncrease, w);
+            if (!(percent >= 0 && percent <= 30 + 1e-9))
+                throw new FormatException($"\"{ConcreteCriteriaKeys.WindSoilIncrease}\" deve ficar entre 0 e 30 % (NBR 6122:2019, 6.3.2).");
+            c = c with { WindSoilIncrease = percent / 100 };
         }
         return c;
     }

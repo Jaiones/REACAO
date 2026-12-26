@@ -26,7 +26,7 @@ public static class FoundationChecks
         var overlaps = Overlaps(model);
         return model.Foundations.OrderBy(f => f.Id)
             .Select(f => new FoundationCheck(f, f.Columns.Count > 0 ? f.Columns[0].Node : 0, WithOverlaps(f.Id,
-                FoundationDesigner.Check(f, Loads(f, set, forces), XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f), HasSeismic(model)), overlaps)))
+                FoundationDesigner.Check(f, Loads(model, f, set, forces), XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f), HasSeismic(model)), overlaps)))
             .ToList();
     }
 
@@ -84,7 +84,7 @@ public static class FoundationChecks
         var forces = new ResultDesignForces(set);
         return model.Foundations.Where(f => f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && f.SoilPressure is not null)
             .OrderBy(f => f.Id)
-            .Select(f => (f, loads: Loads(f, set, forces)))
+            .Select(f => (f, loads: Loads(model, f, set, forces)))
             .Where(x => FoundationDesigner.Check(x.f, x.loads, XY(model)).Status == CheckStatus.Fails)
             .Select(x => FoundationDesigner.Resize(x.f, x.loads, XY(model)))
             .ToList();
@@ -123,8 +123,24 @@ public static class FoundationChecks
     private static Func<int, (double X, double Y)> XY(StructuralModel model) =>
         n => model.Nodes.FirstOrDefault(x => x.Id == n) is { } p ? (p.X, p.Y) : (0, 0);
 
-    private static Func<int, IReadOnlyList<FoundationLoad>> Loads(Foundation f, ResultSet set, ResultDesignForces forces)
+    /// <summary>
+    /// Fator sobre a tensão admissível do solo numa combinação de serviço: 1 + o acréscimo do critério
+    /// (<see cref="ConcreteCriteria.WindSoilIncrease"/>) quando o vento é a ação variável principal, ou seja, quando um caso
+    /// de vento tem o maior coeficiente entre as ações variáveis (NBR 6122:2019, 6.3.2); 1 nas demais.
+    /// </summary>
+    public static double SoilFactor(StructuralModel model, string combination, double increase)
     {
+        if (!(increase > 0) || model.Combinations.FirstOrDefault(c => c.Name == combination) is not { } c)
+            return 1;
+        var variable = c.Terms.Where(t => t.Factor > 0 && t.Case.Nature is not (LoadNature.Permanent or LoadNature.Unspecified)).ToList();
+        var wind = variable.Where(t => t.Case.Nature == LoadNature.Wind).Select(t => t.Factor).DefaultIfEmpty(0).Max();
+        var other = variable.Where(t => t.Case.Nature != LoadNature.Wind).Select(t => t.Factor).DefaultIfEmpty(0).Max();
+        return wind > 0 && wind >= other - 1e-9 ? 1 + increase : 1;
+    }
+
+    private static Func<int, IReadOnlyList<FoundationLoad>> Loads(StructuralModel model, Foundation f, ResultSet set, ResultDesignForces forces)
+    {
+        var increase = Criteria(model.DesignCriteria).WindSoilIncrease;
         var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
         return node =>
         {
@@ -146,7 +162,7 @@ public static class FoundationChecks
                 // O pilar age na fundação com o oposto da reação (ver FoundationsViewModel), girado para a e b.
                 double ma = -r.My, mb = r.Mx, ha = -r.Fx, hb = -r.Fy;
                 loads.Add(new FoundationLoad(c.Name, c.Ultimate, r.Fz, ma * cos + mb * sin, -ma * sin + mb * cos,
-                    ha * cos + hb * sin, -ha * sin + hb * cos));
+                    ha * cos + hb * sin, -ha * sin + hb * cos) { SoilFactor = c.Ultimate ? 1 : SoilFactor(model, c.Name, increase) });
             }
 
             return loads;
