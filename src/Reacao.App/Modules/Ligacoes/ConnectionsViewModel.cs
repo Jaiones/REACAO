@@ -972,8 +972,9 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
         // Primeiro o cache do resultado (ligação que já estava no modelo analisado); senão, a ligação gerada depois do cálculo
         // é verificada no modelo do documento (as ligações não invalidam o resultado, CurrentResults; primeiro uso, 26/12).
+        var model = ModelBridge.ToModel(_document);
         if ((forces.ConnectionChecks().FirstOrDefault(r => r.Connection == c)
-                ?? ConnectionChecks.Run(ModelBridge.ToModel(_document), forces).FirstOrDefault(r => r.Connection == c)) is not { } r)
+                ?? ConnectionChecks.Run(model, forces).FirstOrDefault(r => r.Connection == c)) is not { } r)
         {
             Error = _l["connections.error.stale"];
             return;
