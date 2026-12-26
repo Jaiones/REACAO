@@ -458,8 +458,13 @@ public sealed class Member
     /// <summary>
     /// Matriz de rotação 3×3 (global → local). Cada linha traz os cossenos diretores de um eixo local
     /// (x, y, z) em relação aos eixos globais.
+    /// Guardada na barra (que não muda depois de criada) e compartilhada: só para leitura.
     /// </summary>
-    public double[,] LocalAxes()
+    public double[,] LocalAxes() => _axes ??= ComputeLocalAxes();
+
+    private double[,]? _axes;
+
+    private double[,] ComputeLocalAxes()
     {
         var a = StartPoint;
         var b = EndPoint;

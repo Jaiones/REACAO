@@ -66,7 +66,7 @@ public sealed record ProfileOp(string Designacao, string Forma, IReadOnlyDiction
 /// </summary>
 public sealed record SteelCriterionOp(IReadOnlyList<int> Barras, double? FlambagemY = null, double? FlambagemZ = null, double? Ky = null,
     double? Kz = null, double? Lb = null, IReadOnlyList<double>? Travamentos = null, double? Flecha = null, bool? PreTensionado = null,
-    bool? SemFlambagem = null) : ProposalOperation
+    bool? SemFlambagem = null, string? Mesa = null) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
@@ -81,6 +81,7 @@ public sealed record SteelCriterionOp(IReadOnlyList<int> Barras, double? Flambag
         if (Kz is { } kz) parts.Add($"K em z {F(kz)}");
         if (Lb is { } lb) parts.Add($"L_b {F(lb)} m{Long(lb)}");
         if (Travamentos is { Count: > 0 } t) parts.Add($"travamentos em {string.Join("; ", t.Select(F))} m");
+        if (Mesa is not null && (Lb is not null || Travamentos is not null)) parts.Add($"na mesa {Flanges()}");
         if (Flecha is { } f) parts.Add($"flecha L/{F(f)}");
         if (PreTensionado is { } pt) parts.Add(pt ? "pré-tensionado (sem limite de esbeltez)" : "sem pré-tensão");
         if (SemFlambagem is { } sf) parts.Add(sf ? "sem verificar flambagem" : "verifica flambagem");
@@ -140,6 +141,9 @@ public sealed record SteelCriterionOp(IReadOnlyList<int> Barras, double? Flambag
             throw new ProposalException("Informe L_b ou as posições dos travamentos, não os dois.");
         if (new[] { FlambagemY, FlambagemZ, Ky, Kz, Lb, Flecha }.Any(v => v is { } x && !(x > 0 && double.IsFinite(x))))
             throw new ProposalException("Comprimentos, K e flecha precisam ser números positivos.");
+        if (Mesa is not null && Lb is null && Travamentos is null)
+            throw new ProposalException("Mesa diz qual mesa o L_b ou os travamentos seguram: informe um deles.");
+        Flanges();
         if (FlambagemY is null && FlambagemZ is null && Ky is null && Kz is null && Lb is null && Travamentos is null && Flecha is null
             && PreTensionado is null && SemFlambagem is null)
             throw new ProposalException("Nada a mudar: informe ao menos um critério.");
@@ -157,7 +161,13 @@ public sealed record SteelCriterionOp(IReadOnlyList<int> Barras, double? Flambag
             {
                 BucklingY = Axis(FlambagemY, Ky, x.BucklingY),
                 BucklingZ = Axis(FlambagemZ, Kz, x.BucklingZ),
-                LateralBuckling = flange is null ? x.LateralBuckling : (x.LateralBuckling ?? new LateralBuckling()) with { Top = flange, Bottom = flange },
+                LateralBuckling = flange is null ? x.LateralBuckling : Flanges() switch
+                {
+                    // A laje trava só a mesa em contato com ela (NBR 8800 5.4.2): a outra fica como estava.
+                    "superior" => (x.LateralBuckling ?? new LateralBuckling()) with { Top = flange },
+                    "inferior" => (x.LateralBuckling ?? new LateralBuckling()) with { Bottom = flange },
+                    _ => (x.LateralBuckling ?? new LateralBuckling()) with { Top = flange, Bottom = flange },
+                },
                 Deflection = Flecha is { } f ? (x.Deflection ?? new DeflectionLimits()) with { Total = new DeflectionLimit(f) } : x.Deflection,
                 Pretensioned = PreTensionado ?? x.Pretensioned,
                 SkipBuckling = SemFlambagem ?? x.SkipBuckling,
@@ -169,6 +179,14 @@ public sealed record SteelCriterionOp(IReadOnlyList<int> Barras, double? Flambag
             throw new ProposalException(string.Join(" ", p.Take(3)));
         return changes;
     }
+
+    private string Flanges() => ProposalNames.Plain(Mesa ?? "") switch
+    {
+        "" or "ambas" or "asduas" => "ambas",
+        "superior" or "decima" or "topo" => "superior",
+        "inferior" or "debaixo" or "base" => "inferior",
+        _ => throw new ProposalException($"Mesa \"{Mesa}\": use ambas, superior ou inferior."),
+    };
 
     internal static string Ranges(IEnumerable<int> ids)
     {
