@@ -547,6 +547,12 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
             if (crane is not null)
                 d = CraneRunways(d, crane, material, brackets, runways);
 
+            // P-Delta ligada, como no prédio de aço gerado (decisão da coordenação, 26/12). Com ponte rolante fica linear: o galpão
+            // da galeria com ponte e vento tem 12 mil combinações; na 2ª ordem, mesmo com o teto de memória do #1334, cálculo e
+            // verificação levaram ~12 min com pico de 8,4 GB (linear: ~3 min), e com a rigidez geométrica única passou de 10 min.
+            // shortcut: galpão com ponte segue linear; ligar quando a 2ª ordem dessas combinações sair em poucos minutos (Motor).
+            if (crane is null)
+                d = d with { Analysis = d.Analysis with { PDelta = d.Analysis.PDelta with { Enabled = true } } };
             var baseNodes = ShedBase(lines).Select(p => DrawEdits.NodeAt(d, p)!.Id).ToList();
             d = DrawEdits.SetSupports(baseNodes, baseSupport).Apply(d);
             if (loadPanels)
