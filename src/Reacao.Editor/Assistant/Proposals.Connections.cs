@@ -46,7 +46,7 @@ public sealed record ConnectionOp(string Ligacao, int No, int Apoio, int Apoiada
     internal override EditCommand ToEdit(ModelDocument d)
     {
         var c = Build(d);
-        return new EditCommand("edit.addConnection", doc => doc with { Connections = doc.Connections.Add(c) }, c.Id, c.Node);
+        return new EditCommand("edit.addConnection", doc => doc with { Connections = doc.Connections.Add(ConnectionStamp.Stamp(ModelBridge.ToModel(doc), c)) }, c.Id, c.Node);
     }
 
     private SteelConnection Build(ModelDocument d)

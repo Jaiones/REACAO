@@ -244,6 +244,21 @@ public static class ConnectionChecks
             }
         }
 
+        // Ligação gerada antes de mover nós ou girar barras: as peças são as da geometria antiga (formato 53).
+        foreach (var r in results.Where(r => r.Trail is not null))
+        {
+            if (ConnectionStamp.Changed(model, r.Connection) is { } why)
+            {
+                r.Trail!.Add(new CalcStep
+                {
+                    Id = PendingPrefix + ".geometria",
+                    Title = "Pendência: a geometria mudou desde a geração da ligação",
+                    Formula = "peças da geometria antiga, não conferidas",
+                    Comment = $"Desde que a ligação foi gerada, {why}. Gere ou refaça a ligação para as peças seguirem as barras de agora.",
+                });
+            }
+        }
+
         Assembly(model, results);
         return results;
     }

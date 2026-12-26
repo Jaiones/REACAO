@@ -185,7 +185,100 @@ public abstract record SteelConnection
     /// que chega ao nó dela). A fundação (0) fica como está.
     /// </summary>
     public virtual SteelConnection WithMembers(Func<int, int> map) =>
-        this with { SupportingMember = SupportingMember == 0 ? 0 : map(SupportingMember), SupportedMember = map(SupportedMember) };
+        this with { SupportingMember = SupportingMember == 0 ? 0 : map(SupportingMember), SupportedMember = map(SupportedMember), Generated = MapGenerated(map) };
+
+    /// <summary>
+    /// Direção e giro de cada barra da ligação quando ela foi gerada ou refeita (formato 53, ADR 0277); nula = ligação de
+    /// arquivo antigo ou montada sem a marca. A verificação compara com as barras de agora (<see cref="ConnectionStamp"/>).
+    /// </summary>
+    public IReadOnlyList<GeneratedMember>? Generated { get; init; }
+
+    /// <summary>A marca com os números das barras trocados por <paramref name="map"/>.</summary>
+    protected IReadOnlyList<GeneratedMember>? MapGenerated(Func<int, int> map) => Generated?.Select(g => g with { Member = map(g.Member) }).ToList();
+}
+
+/// <summary>Uma barra da ligação na geração (formato 53): direção saindo do nó (unitária) e giro em torno do eixo (rad).</summary>
+public sealed record GeneratedMember(int Member, double X, double Y, double Z, double Roll);
+
+/// <summary>
+/// Marca da geometria na geração e a conferência depois (pedido do coordenador, 26/12): ligação gerada guardava a
+/// geometria antiga quando o usuário movia nós, e nada avisava. A conferência usa só os ângulos entre as barras da
+/// ligação e o giro de cada uma, que não mudam ao mover, copiar, girar ou espelhar a estrutura inteira.
+/// </summary>
+public static class ConnectionStamp
+{
+    /// <summary>Tolerância do ângulo entre duas barras e do giro (graus).</summary>
+    public const double Tolerance = 0.5;
+
+    /// <summary>A ligação com a marca da geometria de agora.</summary>
+    public static SteelConnection Stamp(StructuralModel model, SteelConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        var marks = Members(c).Select(id => Current(model, c.Node, id)).OfType<GeneratedMember>().ToList();
+        return marks.Count == 0 ? c : c with { Generated = marks };
+    }
+
+    /// <summary>O que mudou desde a geração, em português, ou nulo se nada mudou (ou se a ligação não tem marca).</summary>
+    public static string? Changed(StructuralModel model, SteelConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        if (c.Generated is not { Count: > 0 } then)
+        {
+            return null;
+        }
+
+        var now = then.Select(g => (Then: g, Now: Current(model, c.Node, g.Member))).Where(x => x.Now is not null).ToList();
+        static double Angle(GeneratedMember a, GeneratedMember b) =>
+            Math.Acos(Math.Clamp(a.X * b.X + a.Y * b.Y + a.Z * b.Z, -1, 1)) * 180 / Math.PI;
+        for (var i = 0; i < now.Count; i++)
+        {
+            for (var j = i + 1; j < now.Count; j++)
+            {
+                var (before, after) = (Angle(now[i].Then, now[j].Then), Angle(now[i].Now!, now[j].Now!));
+                if (Math.Abs(before - after) > Tolerance)
+                {
+                    return string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                        $"o ângulo entre as barras {now[i].Then.Member} e {now[j].Then.Member} passou de {before:F1}° para {after:F1}°");
+                }
+            }
+        }
+
+        foreach (var (a, b) in now)
+        {
+            // Espelhar a estrutura pode trocar o sinal do giro: só conta a mudança que não é isso.
+            double Turn(double x) => Math.Abs(Math.IEEERemainder(x, 2 * Math.PI)) * 180 / Math.PI;
+            if (Math.Min(Turn(b!.Roll - a.Roll), Turn(b.Roll + a.Roll)) > Tolerance)
+            {
+                return string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                    $"a barra {a.Member} girou em torno do eixo ({a.Roll * 180 / Math.PI:F1}° para {b.Roll * 180 / Math.PI:F1}°)");
+            }
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<int> Members(SteelConnection c) => c switch
+    {
+        ColumnBaseConnection b => [b.Column],
+        SpliceConnection s => [s.MemberA, s.MemberB],
+        GenericConnection g => new[] { g.SupportingMember, g.SupportedMember }.Concat(g.OtherMembers ?? []).Where(x => x != 0).Distinct(),
+        _ => [c.SupportingMember, c.SupportedMember],
+    };
+
+    private static GeneratedMember? Current(StructuralModel model, int node, int id)
+    {
+        if (model.Members.FirstOrDefault(m => m.Id == id) is not { } m || (m.Start.Id != node && m.End.Id != node))
+        {
+            return null;
+        }
+
+        var (a, b) = m.Start.Id == node ? (m.Start, m.End) : (m.End, m.Start);
+        var (x, y, z) = (b.X - a.X, b.Y - a.Y, b.Z - a.Z);
+        var l = Math.Sqrt(x * x + y * y + z * z);
+        return l < 1e-12 ? null : new GeneratedMember(id, x / l, y / l, z / l, m.RollAngle);
+    }
 }
 
 /// <summary>
