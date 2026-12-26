@@ -53,10 +53,12 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
     /// </summary>
     public static IReadOnlyList<ShedLine> ShedLines(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge, int purlinSpaces,
         int sagRods = 0, int girtSpaces = 0, bool gableEnds = false, int gablePosts = 0, int naves = 1, double mezzanineWidth = 0, double mezzanineHeight = 0,
-        double craneHeight = 0, double craneOffset = 0.5)
+        double craneHeight = 0, double craneOffset = 0.5, bool monoSlope = false)
     {
         if (naves < 1)
             throw new ArgumentException("O galpão precisa de pelo menos uma nave.");
+        if (monoSlope && naves > 1)
+            throw new ArgumentException("O galpão de uma água tem uma nave só.");
         var mezzanine = mezzanineWidth > 0;
         if (mezzanine && (!(mezzanineWidth < span - DrawEdits.MergeTolerance) || !(mezzanineHeight > DrawEdits.MergeTolerance) || !(mezzanineHeight < eave - DrawEdits.MergeTolerance)))
             throw new ArgumentException("O mezanino precisa de largura menor que o vão e altura entre a base e o topo dos pilares.");
@@ -71,7 +73,7 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
         {
             var nave = ShedNave(origin + new Vec3(span * k, 0, 0), span, bays, eave, ridge, purlinSpaces, sagRods, girtSpaces, gableEnds, gablePosts,
                 leftWall: k == 0, rightWall: k == naves - 1, mezzanineHeight: k == 0 && mezzanine ? mezzanineHeight : 0, craneHeight: craneHeight,
-                craneOffset: craneOffset);
+                craneOffset: craneOffset, monoSlope: monoSlope);
             foreach (var l in nave)
             {
                 // Fila de pilares e terça do beiral comuns a duas naves entram uma vez.
@@ -141,9 +143,9 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
 
     private static List<ShedLine> ShedNave(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge, int purlinSpaces,
         int sagRods, int girtSpaces, bool gableEnds, int gablePosts, bool leftWall, bool rightWall, double mezzanineHeight, double craneHeight,
-        double craneOffset = 0)
+        double craneOffset = 0, bool monoSlope = false)
     {
-        if (gableEnds && (gablePosts < 0 || gablePosts % 2 == 1))
+        if (gableEnds && (gablePosts < 0 || !monoSlope && gablePosts % 2 == 1))
             throw new ArgumentException("O número de pilaretes do oitão precisa ser par: com número ímpar, um pilarete cai sob a cumeeira e interfere na junta das vigas.");
         if (sagRods < 0)
             throw new ArgumentException("O número de linhas de corrente não pode ser negativo.");
@@ -161,11 +163,14 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
         var n = purlinSpaces;
         var frames = Cumulative(bays).Select(y => origin + new Vec3(0, y, 0)).ToList();
         Vec3 Base(Vec3 f, bool right) => f + new Vec3(right ? span : 0, 0, 0);
-        Vec3 Top(Vec3 f, bool right) => f + new Vec3(right ? span : 0, 0, eave);
-        // Pontos da cobertura de um pórtico, do beiral esquerdo ao direito, passando pela cumeeira (2n + 1 pontos).
+        // Uma água: o pilar da direita sobe até a cumeeira (o beiral alto) e a cobertura é um plano só.
+        double TopZ(bool right) => monoSlope && right ? ridge : eave;
+        Vec3 Top(Vec3 f, bool right) => f + new Vec3(right ? span : 0, 0, TopZ(right));
+        // Pontos da cobertura de um pórtico, do beiral esquerdo ao direito, passando pela cumeeira (2n + 1 pontos). Na de uma
+        // água, os mesmos 2n trechos vão de beiral a beiral: as terças ficam no mesmo espaçamento do galpão de duas águas.
         Vec3[] Roof(Vec3 f)
         {
-            Vec3 peak = f + new Vec3(span / 2, 0, ridge);
+            Vec3 peak = monoSlope ? (Top(f, false) + Top(f, true)) * 0.5 : f + new Vec3(span / 2, 0, ridge);
             return Enumerable.Range(0, 2 * n + 1).Select(i => i <= n
                 ? Top(f, false) + (peak - Top(f, false)) * ((double)i / n)
                 : peak + (Top(f, true) - peak) * ((double)(i - n) / n)).ToArray();
@@ -176,6 +181,12 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
         var piece = 0;
         // Alturas das longarinas, sem a base e sem o beiral (lá já há a terça).
         var girts = Enumerable.Range(1, Math.Max(0, girtSpaces - 1)).Select(i => eave * i / girtSpaces).ToList();
+        // Parede alta da uma água: acima do beiral baixo, mais longarinas no mesmo espaçamento até meio espaço abaixo do topo, no
+        // máximo (a terça do beiral alto leva no máximo meio espaço de parede, como a do beiral baixo).
+        var highGirts = girtSpaces > 0 && monoSlope
+            ? girts.Concat(Enumerable.Range(girtSpaces, 1000).Select(i => eave * i / girtSpaces).TakeWhile(z => z <= ridge - eave / girtSpaces / 2 + 1e-9)).ToList()
+            : girts;
+        List<double> WallGirts(bool right) => right ? highGirts : girts;
         for (var k = 0; k < frames.Count; k++)
         {
             foreach (var right in new[] { false, true })
@@ -185,8 +196,8 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                 var outer = right ? rightWall : leftWall;
                 var wall = outer || gableEnds && (k == 0 || k == frames.Count - 1);
                 // O pilar da esquerda se divide também na viga do mezanino; os dois, no consolo da ponte rolante.
-                var heights = (wall ? girts : []).Concat(outer ? [] : [eave / 2]).Concat(!right && mezzanineHeight > 0 ? [mezzanineHeight] : []).Concat(craneHeight > 0 ? [craneHeight] : [])
-                    .Distinct().Order().Prepend(0.0).Append(eave).ToList();
+                var heights = (wall ? outer ? WallGirts(right) : girts : []).Concat(outer ? [] : [eave / 2]).Concat(!right && mezzanineHeight > 0 ? [mezzanineHeight] : []).Concat(craneHeight > 0 ? [craneHeight] : [])
+                    .Distinct().Order().Prepend(0.0).Append(TopZ(right)).ToList();
                 for (var h = 0; h + 1 < heights.Count; h++)
                     lines.Add(new(Base(frames[k], right) + new Vec3(0, 0, heights[h]), Base(frames[k], right) + new Vec3(0, 0, heights[h + 1]),
                         MemberRole.Column, heights.Count > 2 ? piece : -1));
@@ -205,7 +216,7 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                 {
                     var x = span * i / (posts + 1);
                     var foot = frames[k] + new Vec3(x, 0, 0);
-                    var top = foot + new Vec3(0, 0, eave + (ridge - eave) * (1 - Math.Abs(x - span / 2) / (span / 2)));
+                    var top = foot + new Vec3(0, 0, monoSlope ? eave + (ridge - eave) * x / span : eave + (ridge - eave) * (1 - Math.Abs(x - span / 2) / (span / 2)));
                     var heights = girts.Select(z => foot + new Vec3(0, 0, z)).Prepend(foot).Append(top).ToList();
                     for (var h = 0; h + 1 < heights.Count; h++)
                         lines.Add(new(heights[h], heights[h + 1], MemberRole.Column, girts.Count > 0 ? piece : -1, Post: true));
@@ -232,10 +243,10 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
             Vec3 At(int i, int j) => roofs[k][i] + (roofs[k + 1][i] - roofs[k][i]) * ((double)j / (sagRods + 1));
             // Terça com a alma perpendicular à água, como é montada: a pressão do vento, normal à telha, vai toda ao eixo forte.
             // Em pé (sem giro), 15 % dela caía no eixo fraco, com a terça inteira de vão (flecha 5 vezes o limite no galpão da galeria).
-            var tilt = Math.Atan2(ridge - eave, span / 2);
+            var tilt = Math.Atan2(ridge - eave, monoSlope ? span : span / 2);
             for (var i = 0; i <= 2 * n; i++, piece++)
                 for (var j = 0; j <= sagRods; j++)
-                    lines.Add(new(At(i, j), At(i, j + 1), MemberRole.Purlin, sagRods > 0 ? piece : -1, Roll: i < n ? -tilt : i > n ? tilt : 0));
+                    lines.Add(new(At(i, j), At(i, j + 1), MemberRole.Purlin, sagRods > 0 ? piece : -1, Roll: monoSlope || i < n ? -tilt : i > n ? tilt : 0));
             for (var j = 1; j <= sagRods; j++)
                 for (var i = 0; i < 2 * n; i++)
                     lines.Add(new(At(i, j), At(i + 1, j), MemberRole.Tie, SagRod: true));
@@ -243,16 +254,17 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
             foreach (var right in new[] { false, true }.Where(r => r ? rightWall : leftWall))
             {
                 Vec3 Wall(double z, int j) => Base(frames[k], right) + (frames[k + 1] - frames[k]) * ((double)j / (sagRods + 1)) + new Vec3(0, 0, z);
-                foreach (var z in girts)
+                var zs = WallGirts(right);
+                foreach (var z in zs)
                 {
                     for (var j = 0; j <= sagRods; j++)
                         lines.Add(new(Wall(z, j), Wall(z, j + 1), MemberRole.Purlin, sagRods > 0 ? piece : -1, Girt: true));
                     piece++;
                 }
 
-                for (var j = 1; j <= sagRods && girts.Count > 0; j++)
-                    for (var g = 0; g < girts.Count; g++)
-                        lines.Add(new(Wall(girts[g], j), Wall(g + 1 < girts.Count ? girts[g + 1] : eave, j), MemberRole.Tie, SagRod: true));
+                for (var j = 1; j <= sagRods && zs.Count > 0; j++)
+                    for (var g = 0; g < zs.Count; g++)
+                        lines.Add(new(Wall(zs[g], j), Wall(g + 1 < zs.Count ? zs[g + 1] : TopZ(right), j), MemberRole.Tie, SagRod: true));
             }
         }
 
@@ -286,11 +298,22 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
     /// Panos de carga do galpão, para o vento e as cargas de cobertura: as duas paredes laterais, as duas de oitão (com a
     /// ponta da cumeeira) e as duas águas, no contorno externo dos pórticos das pontas.
     /// </summary>
-    public static IReadOnlyList<IReadOnlyList<Vec3>> ShedPanels(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge)
+    public static IReadOnlyList<IReadOnlyList<Vec3>> ShedPanels(Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double ridge,
+        bool monoSlope = false)
     {
         var length = bays.Sum();
         Vec3 P(double x, double y, double z) => origin + new Vec3(x, y, z);
         var half = span / 2;
+        // Uma água: parede direita até o beiral alto, oitões trapezoidais e a cobertura num plano só (na mesma ordem, sem a 6ª).
+        if (monoSlope)
+            return
+            [
+                [P(0, 0, 0), P(0, length, 0), P(0, length, eave), P(0, 0, eave)],
+                [P(span, 0, 0), P(span, 0, ridge), P(span, length, ridge), P(span, length, 0)],
+                [P(0, 0, 0), P(0, 0, eave), P(span, 0, ridge), P(span, 0, 0)],
+                [P(0, length, 0), P(span, length, 0), P(span, length, ridge), P(0, length, eave)],
+                [P(0, 0, eave), P(0, length, eave), P(span, length, ridge), P(span, 0, ridge)],
+            ];
         return
         [
             [P(0, 0, 0), P(0, length, 0), P(0, length, eave), P(0, 0, eave)],
@@ -338,10 +361,10 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
         Section column, Section rafter, Section purlin, Section brace, Material material, SupportType baseSupport, bool loadPanels = false,
         int sagRods = 0, Section? sagRod = null, int girtSpaces = 0, Section? girt = null, bool gableEnds = false, Section? gablePost = null,
         bool simplySupportedPurlins = false, int gablePosts = 0, int naves = 1, double mezzanineWidth = 0, double mezzanineHeight = 0,
-        Section? mezzanineBeam = null, Section? mezzanineColumn = null, bool steelSheeting = false, ShedCrane? crane = null)
+        Section? mezzanineBeam = null, Section? mezzanineColumn = null, bool steelSheeting = false, ShedCrane? crane = null, bool monoSlope = false)
     {
         var lines = ShedLines(origin, span, bays, eave, ridge, purlinSpaces, sagRods, girtSpaces, gableEnds, gablePosts, naves, mezzanineWidth, mezzanineHeight,
-            crane?.Height ?? 0, crane?.Offset ?? 0.5);
+            crane?.Height ?? 0, crane?.Offset ?? 0.5, monoSlope);
         static bool Round(Section s) => Catalog.ProfileFamilies.Of(s)?.Current.Shape == Reacao.Catalogs.Profiles.ProfileShape.RoundBar;
         var center = lines.Count == 0 ? origin : new Vec3((lines.Min(l => Math.Min(l.Start.X, l.End.X)) + lines.Max(l => Math.Max(l.Start.X, l.End.X))) / 2,
             (lines.Min(l => Math.Min(l.Start.Y, l.End.Y)) + lines.Max(l => Math.Max(l.Start.Y, l.End.Y))) / 2, 0);
@@ -528,7 +551,7 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
             d = DrawEdits.SetSupports(baseNodes, baseSupport).Apply(d);
             if (loadPanels)
                 for (var k = 0; k < naves; k++)
-                    foreach (var (outline, i) in ShedPanels(origin + new Vec3(span * k, 0, 0), span, bays, eave, ridge).Select((o, i) => (o, i)))
+                    foreach (var (outline, i) in ShedPanels(origin + new Vec3(span * k, 0, 0), span, bays, eave, ridge, monoSlope).Select((o, i) => (o, i)))
                         if (!(i == 0 && k > 0) && !(i == 1 && k < naves - 1)) // sem pano de parede entre naves
                         {
                             // A telha vence o vão entre terças (ou longarinas) e só se apoia nelas: numa direção, ao longo da
@@ -537,7 +560,7 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                             Vec3? along = i >= 4 ? outline[3] - outline[0] : girtSpaces > 0 ? new Vec3(0, 0, 1) : null;
                             d = PanelEdits.Add(outline, along is null ? PanelDistribution.TwoWay : PanelDistribution.OneWay, along, null, 0).Apply(d);
                             var id = d.LoadPanels.Keys.Max();
-                            var label = new[] { "Parede esquerda", "Parede direita", "Oitão frontal", "Oitão do fundo", "Cobertura, água esquerda", "Cobertura, água direita" }[i];
+                            var label = monoSlope && i == 4 ? "Cobertura" : new[] { "Parede esquerda", "Parede direita", "Oitão frontal", "Oitão do fundo", "Cobertura, água esquerda", "Cobertura, água direita" }[i];
                             // Parede e oitão com longarinas: só elas, a terça do beiral e (no oitão) as vigas inclinadas do pórtico
                             // da ponta recebem; viga do mezanino e consolo da ponte no plano da parede não seguram o fechamento.
                             var only = i < 4 && girtSpaces > 0 ? InPlane(d, outline).Where(m => m.Design?.Role == MemberRole.Purlin
