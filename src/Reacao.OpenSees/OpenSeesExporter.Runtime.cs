@@ -153,6 +153,8 @@ def _modal(indice, nome, modos, massas):
     massas()
     ops.constraints('Transformation')
     ops.numberer('RCM')
+    # SuperLU: aproveita a fatoração entre as iterações do Arnoldi (o padrão do OpenSees leva 11 vezes mais com 33 mil equações).
+    ops.system('SparseGeneral')
     avisos = []
     try:
         autovalores = ops.eigen(modos)
@@ -623,6 +625,7 @@ proc autovalores {indice modos massas} {
     $massas
     constraints Transformation
     numberer RCM
+    system SparseGeneral
     set avisos {}
     if {[catch {eigen $modos} autovalores] || ![positivos $autovalores $modos]} {
         lappend avisos "\"solver_completo\""

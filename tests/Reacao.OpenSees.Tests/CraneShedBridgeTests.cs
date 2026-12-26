@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
@@ -77,6 +78,42 @@ public class CraneShedBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
         var ties = model.Members.Where(m => m.Behavior == MemberBehavior.Truss).Select(m => m.Id).ToHashSet();
         var wrong = report.Items.Where(i => !i.WithinTolerance && !(secondOrder && i.Quantity == ComparedQuantity.DiagramMoment && ties.Contains(i.Entity!.Value.Number))).ToList();
         Assert.True(!report.IsEmpty && wrong.Count == 0, string.Join(" | ", wrong.Take(5).Select(i => $"{i.Analysis}: {i.Location} {i.Reference:G9} × {i.Other:G9}")));
+    }
+
+    /// <summary>
+    /// Sismo (espectro de resposta em X e em Y, CQC) e grandes deslocamentos do mesmo galpão, preparado como o programa
+    /// prepara, com massa concentrada e as pontas das barras contínuas: a ponte não exporta liberação com massa nem com
+    /// carga de barra em grandes deslocamentos. O arquivo de fora usa o caso sísmico, os modos e a massa gravados nele; sem caso sísmico, um espectro de teste.
+    /// </summary>
+    [Theory]
+    [InlineData("sismo")]
+    [InlineData("grandes deslocamentos")]
+    public async Task Sismo_e_grandes_deslocamentos(string kind)
+    {
+        var path = Environment.GetEnvironmentVariable("REACAO_OPENSEES_GALPAO_PONTE");
+        var document = ModelBridge.FromModel(path is null ? Shed() : ModelFile.FromJson(File.ReadAllText(path)));
+        document = document with
+        {
+            BracingPairs = [],
+            Members = document.Members.ToImmutableSortedDictionary(m => m.Key, m => m.Value.With(connectionAtStart: EndConnection.Rigid, connectionAtEnd: EndConnection.Rigid)),
+        };
+        var model = AnalysisRunner.RunModal(document, 1, Token).Model!;
+        var s = model.Analysis.Modal;
+        var options = new ModalOptions
+        {
+            Mass = MassFormulation.Lumped,
+            MaterialMass = s.MaterialMass,
+            NodalMasses = s.MassFromLoads.Count == 0 ? [] : MassSource.FromLoads(model, s.MassFromLoads.Select(t => (t.Case, t.Factor)), s.Gravity),
+        };
+        var spectrum = model.SeismicCases.FirstOrDefault()?.Spectrum is { } design
+            ? new ResponseSpectrum(Enumerable.Range(0, 401).Select(i => 0.02 * i).ToArray(), Enumerable.Range(0, 401).Select(i => design.Acceleration(0.02 * i)).ToArray())
+            : SpectrumBridgeTests.Spectrum;
+        var analyses = kind == "sismo"
+            ? new EngineAnalysis[] { new SpectrumRequest(s.Modes, spectrum, GroundDirection.X, Options: options), new SpectrumRequest(s.Modes, spectrum, GroundDirection.Y, Options: options) }
+            : [new LargeDisplacementRequest(LoadCase.FromCombination(model.Combinations[0]))];
+        Output.WriteLine($"{model.Nodes.Count()} nós, {model.Members.Count()} barras, {model.Shells.Count()} cascas, {s.Modes} modos");
+        // Grandes deslocamentos: só as rotações passam de 1,3·10⁻⁶ (medido: 4·10⁻⁴; deslocamentos, reações e esforços até 1,2·10⁻⁶).
+        await AssertAgreesAsync(model, analyses, tolerance: kind == "sismo" ? 1e-6 : 1e-3);
     }
 
     /// <summary>Galpão de 20 × 24 m, pé-direito de 8 m, com viga de rolamento a 6 m e ponte de 100 kN em cinco posições (valores de teste).</summary>
