@@ -180,7 +180,7 @@ public static class ConnectionTemplates
             c = c.Without(e.Id);
         }
 
-        return c.With(new ExtendOperation(next, support.Id, Math.Ceiling(top / 0.010 - 1e-9) * 0.010) { Name = "Prolongamento do pilar" });
+        return c.With(new ExtendOperation(next, support.Id, Math.Ceiling(top / 0.010 - 1e-9) * 0.010));
     }
 
     /// <summary>
