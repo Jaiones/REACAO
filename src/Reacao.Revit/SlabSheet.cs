@@ -143,6 +143,14 @@ public static class SlabSheet
             Only(doc, view, Partition(floors[0], top));
         }
 
+        // A estrutura que não veio do Reação, como a de outro prédio no mesmo nível, sairia por cima da planta.
+        var structure = ModelReader.Bars(doc);
+        if (structure.Exists(b => BarNumbers.Of(b) is not null))
+        {
+            var strange = structure.Where(b => BarNumbers.Of(b) is null).Select(b => b.Id).ToHashSet();
+            views.ForEach(v => FormSheet.Hide(v, strange));
+        }
+
         // Na maior escala que couber, lado a lado ou uma sobre a outra: em 1:50 o texto de uma laje pequena ocupa metade dela.
         int[] scales = [25, 50, 75, 100, 125, 200];
         doc.Regenerate();

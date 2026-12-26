@@ -21,9 +21,9 @@ public static class RevitFormLabels
         if (Math.Abs(dy) > Math.Abs(dx) ? nx > 0 : ny < 0)
             (nx, ny) = (-nx, -ny);
         var away = thickness / 2 + Beside + (width * Math.Abs(nx) + height * Math.Abs(ny)) / 2;
-        var steps = (int)(Math.Max(0, length - width * Math.Abs(dx) - height * Math.Abs(dy)) / 2 / 3);
+        var steps = (int)(Math.Max(0, length - width * Math.Abs(dx) - height * Math.Abs(dy)) / 2);
         return new(width, height, [.. from step in Enumerable.Range(-steps, 2 * steps + 1) from side in new[] { 1, -1 }
-            select (x + dx * step * 3 + nx * away * side, y + dy * step * 3 + ny * away * side, Math.Abs(step) * 0.3 + (side < 0 ? 5 : 0))]);
+            select (x + dx * step + nx * away * side, y + dy * step + ny * away * side, Math.Abs(step) * 0.1 + (side < 0 ? 5 : 0))]);
     }
 
     /// <summary>Etiqueta do pilar num dos quatro cantos, de preferência o de cima à direita.</summary>
