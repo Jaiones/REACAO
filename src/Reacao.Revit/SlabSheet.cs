@@ -134,21 +134,19 @@ public static class SlabSheet
             .Select(f => (f.Top, f.Title, Bars: rebars.Where(r => IsTop(r) == f.Top).ToList())).Where(f => f.Bars.Count > 0).ToList();
         var (tag, slabTag) = (TagType(doc, "malha", warnings), SlabTag(doc, warnings));
 
+        var level = (Level)doc.GetElement(floors[0].LevelId);
+        // A estrutura metálica no meio da de concreto e a que não veio do Reação sairiam por cima da planta.
+        var others = FormSheet.Structure(doc, level, []).Others;
         var views = new List<ViewPlan>();
         foreach (var (top, title, bars) in faces)
         {
             var heights = corners.ConvertAll(p => p.Z);
-            var view = Plan(doc, (Level)doc.GetElement(floors[0].LevelId), heights.Min(), heights.Max(), $"{name} - {title}", title);
+            var view = Plan(doc, level, heights.Min(), heights.Max(), $"{name} - {title}", title);
             views.Add(view);
+            FormSheet.OnlyStructure(view);
+            foreach (var category in new[] { BuiltInCategory.OST_Rebar, BuiltInCategory.OST_StructuralFoundation })
+                view.SetCategoryHidden(new ElementId(category), false);
             Only(doc, view, Partition(floors[0], top));
-        }
-
-        // A estrutura que não veio do Reação, como a de outro prédio no mesmo nível, sairia por cima da planta.
-        var structure = ModelReader.Bars(doc);
-        if (structure.Exists(b => BarNumbers.Of(b) is not null))
-        {
-            var strange = structure.Where(b => BarNumbers.Of(b) is null).Select(b => b.Id).ToHashSet();
-            views.ForEach(v => FormSheet.Hide(v, strange));
         }
 
         // Na maior escala que couber, lado a lado ou uma sobre a outra: em 1:50 o texto de uma laje pequena ocupa metade dela.
@@ -166,6 +164,9 @@ public static class SlabSheet
             var view = views[i];
             view.Scale = scale;
             Crop(view, corners, 12);
+            // Antes de regenerar, a vista nova não diz o que aparece nela.
+            doc.Regenerate();
+            FormSheet.Hide(view, others);
             Grids(doc, view, corners, warnings);
             foreach (var bar in faces[i].Bars)
                 bar.SetUnobscuredInView(view, true);
