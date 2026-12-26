@@ -155,6 +155,30 @@ public static partial class ProjectMemorial
 
     private static string E(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
+    /// <summary>
+    /// Como refazer à mão os coeficientes do projeto (pedido do coordenador, 26/12): de onde vem q(z), qual tabela e qual
+    /// zona cada pano usa, como o Ce médio sai da área do pano, a pressão q·(Ce − Cpi) e um pano de exemplo com números.
+    /// </summary>
+    internal static IReadOnlyList<string> WindHowTo(StructuralModel model)
+    {
+        if (WindMemorialOf(model) is not { } m || m.Panels.Count == 0)
+            return [];
+        var (a, b) = (Math.Max(m.PlanA, m.PlanB), Math.Min(m.PlanA, m.PlanB));
+        var text = new List<string>
+        {
+            $"Como refazer à mão. 1) Pressão dinâmica: q(z) = 0,613·Vk², com Vk = V0·S1·S2(z)·S3 = {N(m.V0, "0.#")}·{N(m.S1, "0.##")}·S2(z)·{N(m.S3, "0.##")} m/s, S2 da categoria {m.Category} e da classe {m.Class} ({m.Code}, 5.3); a tabela do perfil traz q em cada cota.",
+            $"2) Geometria das tabelas: retângulo envolvente dos panos de {N(a)} × {N(b)} m (a × b), h = {N(m.Eave)} m até o topo das paredes (topo da edificação a {N(m.Height)} m), h/b = {N(m.Eave / b, "0.##")} e a/b = {N(a / b, "0.##")}. Com esses números se lê, em cada direção, a linha da Tabela 6 (paredes) e da tabela do telhado indicada na coluna \"Tabela\"; a coluna \"Zona\" diz quais zonas da tabela o pano toca.",
+            "3) Ce médio: o pano recebe a média do coeficiente na sua área, ponderada pela área de cada zona e, nas paredes, por q(z) na altura; o q médio da tabela é essa média de q. Quando a coluna \"Zona\" traz um ajuste do Reação (canto reentrante, cumeeira paralela ao lado menor, túnel virtual), ele está descrito nas limitações e na ADR 0120 e é a favor da segurança em relação à tabela pura.",
+            $"4) Pressão no pano: p = q médio·(Ce médio − Cpi), positiva empurrando para dentro, em cada caso de Cpi ({string.Join("; ", m.Cpi.Select(c => N(c)))}).",
+        };
+        if (m.Panels.FirstOrDefault(t => t.Kind.StartsWith("parede", StringComparison.Ordinal) && t.Ce > 0) is { } ex && m.Cpi.Count > 0)
+        {
+            var cpi = m.Cpi.Min();
+            text.Add($"Exemplo: pano {ex.Panel} a {N(ex.Direction, "0")}°, {ex.Kind}, {ex.Source}, zona {ex.Zones}: Ce médio {N(ex.Ce, "0.###")} e q médio {N(ex.Q, "0.###")} kN/m²; com Cpi = {N(cpi)}, p = {N(ex.Q, "0.###")}·({N(ex.Ce, "0.###")} − ({N(cpi)})) = {N(ex.Q * (ex.Ce - cpi), "0.###")} kN/m² para dentro.");
+        }
+        return text;
+    }
+
     internal static IEnumerable<MemorialTable> WindTrace(StructuralModel model)
     {
         if (WindMemorialOf(model) is not { } memorial)
