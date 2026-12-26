@@ -213,7 +213,7 @@ public sealed class UnderlayWorkflowTests : IDisposable
         Assert.False(pane.HasPendingStoreys);
         var only = Assert.Single(_s.Vm.Session.Document.Underlays);
         Assert.Equal(3.0, only.Origin[2]);
-        Assert.Equal(["Térreo · IfcSlab", "Térreo · IfcWall"], only.HiddenLayers!);
+        Assert.Equal(["Pavimento 1 · Eixos das paredes", "Térreo · Eixos das paredes", "Térreo · IfcSlab", "Térreo · IfcWall"], only.HiddenLayers!.Order(StringComparer.Ordinal));
 
         // Nenhum marcado: nada entra, e a tela diz.
         _s.Vm.Registry.Run("edit.undo");
