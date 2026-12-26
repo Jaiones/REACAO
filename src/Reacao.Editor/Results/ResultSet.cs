@@ -690,6 +690,10 @@ public static class AnalysisRunner
             };
             var r = ModalAnalysis.Run(model, s.Modes, cancel, null, options);
             messages.AddRange(r.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Note, d, "Modal")));
+            if (WalkwayVibration.Check(model, r) is { } walk)
+                messages.Add(new ResultMessage(walk.Verdict!.Ok ? MessageSeverity.Ok : MessageSeverity.Warning, "VIBRACAO_PASSARELA",
+                    string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                        $"Vibração da passarela (NBR 8800:2024, I.2.4, pelo modo vertical): f₀ = {walk.Symbols![0].Value:0.00} Hz, a_p = {walk.Value:0.000} m/s² para a_lim = {walk.Symbols[4].Value:0.00} m/s² (β = {walk.Symbols[3].Value:0.###}), {walk.Verdict.Utilization * 100:0} %{(walk.Verdict.Ok ? "" : ": não atende")}."), []));
             var states = r.Modes.Select(m => new ResultState($"Modo {m.Number}", ResultKind.Mode, new ModeShapeState(m.Shape, model))
             {
                 Mode = new ModeInfo(m.Number, m.Frequency, m.Period, m.MassRatio),

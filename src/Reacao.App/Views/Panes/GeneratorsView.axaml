@@ -77,7 +77,8 @@
           </CheckBox>
         </StackPanel>
         <StackPanel Spacing="6" IsVisible="{Binding IsTruss}">
-          <TextBlock Text="{l:Tr gen.truss.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" />
+          <TextBlock Text="{l:Tr gen.truss.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" IsVisible="{Binding IsPlainTruss}" />
+          <TextBlock Text="{l:Tr gen.walkway.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" IsVisible="{Binding IsWalkway}" />
           <TextBlock Text="{l:Tr gen.truss.pattern}" Classes="mute" FontSize="11.5" />
           <ComboBox ItemsSource="{Binding Patterns}" SelectedItem="{Binding Pattern}" HorizontalAlignment="Stretch" FontSize="12"
                     DisplayMemberBinding="{Binding Label}" />
@@ -86,10 +87,19 @@
             <TextBox Grid.Row="1" Classes="field inspector" Text="{Binding TrussSpanText}" FontSize="12" />
             <TextBlock Grid.Column="2" Text="{l:Tr gen.truss.panels}" Classes="mute" FontSize="11.5" />
             <TextBox Grid.Row="1" Grid.Column="2" Classes="field inspector" Text="{Binding TrussPanelsText}" FontSize="12" />
-            <TextBlock Grid.Row="2" Text="{l:Tr gen.truss.end}" Classes="mute" FontSize="11.5" />
-            <TextBox Grid.Row="3" Classes="field inspector" Text="{Binding TrussEndText}" FontSize="12" />
-            <TextBlock Grid.Row="2" Grid.Column="2" Text="{l:Tr gen.truss.mid}" Classes="mute" FontSize="11.5" />
+            <TextBlock Grid.Row="2" Text="{l:Tr gen.truss.end}" Classes="mute" FontSize="11.5" IsVisible="{Binding IsPlainTruss}" />
+            <TextBox Grid.Row="3" Classes="field inspector" Text="{Binding TrussEndText}" FontSize="12" IsVisible="{Binding IsPlainTruss}" />
+            <TextBlock Grid.Row="2" Grid.Column="2" Text="{l:Tr gen.truss.mid}" Classes="mute" FontSize="11.5" IsVisible="{Binding IsPlainTruss}" />
+            <TextBlock Grid.Row="2" Grid.Column="2" Text="{l:Tr gen.walkway.height}" Classes="mute" FontSize="11.5" IsVisible="{Binding IsWalkway}" />
             <TextBox Grid.Row="3" Grid.Column="2" Classes="field inspector" Text="{Binding TrussMidText}" FontSize="12" />
+          </Grid>
+          <Grid ColumnDefinitions="*,8,*,8,*" RowDefinitions="Auto,Auto" RowSpacing="4" IsVisible="{Binding IsWalkway}">
+            <TextBlock Text="{l:Tr gen.walkway.width}" Classes="mute" FontSize="11.5" />
+            <TextBox Grid.Row="1" Classes="field inspector" Text="{Binding WalkwayWidthText}" FontSize="12" />
+            <TextBlock Grid.Column="2" Text="{l:Tr gen.walkway.deck}" Classes="mute" FontSize="11.5" />
+            <TextBox Grid.Row="1" Grid.Column="2" Classes="field inspector" Text="{Binding WalkwayDeckText}" FontSize="12" />
+            <TextBlock Grid.Column="4" Text="{l:Tr gen.walkway.crowd}" Classes="mute" FontSize="11.5" />
+            <TextBox Grid.Row="1" Grid.Column="4" Classes="field inspector" Text="{Binding WalkwayCrowdText}" FontSize="12" />
           </Grid>
         </StackPanel>
         <StackPanel Spacing="6" IsVisible="{Binding IsTower}">
@@ -193,6 +203,7 @@
         </Grid>
         <TextBlock Text="{l:Tr gen.shed.purlin}" Classes="mute" FontSize="11.5" IsVisible="{Binding IsShed}" />
         <TextBlock Text="{l:Tr gen.steel.secondary}" Classes="mute" FontSize="11.5" IsVisible="{Binding IsSteel}" />
+        <TextBlock Text="{l:Tr gen.walkway.floor}" Classes="mute" FontSize="11.5" IsVisible="{Binding IsWalkway}" />
         <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasPurlin}">
           <ComboBox ItemsSource="{Binding Sections}" SelectedItem="{Binding PurlinSection}" HorizontalAlignment="Stretch" FontSize="12" MaxDropDownHeight="420">
             <ComboBox.ItemTemplate>

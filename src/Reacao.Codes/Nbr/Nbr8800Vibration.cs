@@ -102,5 +102,35 @@ public static class Nbr8800Vibration
         return root;
     }
 
+    /// <summary>
+    /// Aceleração de pico de um modo vertical calculado pelo solver (passarela em treliça, piso fora do modo A): a expressão
+    /// de I.2.4 com a frequência <paramref name="frequency"/> (Hz) e a massa modal <paramref name="modalMass"/> (kg) do modo
+    /// com o maior deslocamento vertical igual a 1, no lugar das estimativas de I.2.2 e I.2.3; f_0 ≥ 3 Hz como em I.2.2.
+    /// </summary>
+    public static CalcStep Mode(double frequency, double modalMass, double damping, double peakLimit)
+    {
+        Nbr8800.Positive(frequency, modalMass, damping, peakLimit);
+        var ap = 0.55 * PersonWeight * Math.Exp(-0.35 * frequency) / (2 * modalMass * damping);
+        var u = Math.Max(ap / peakLimit, 3 / frequency);
+        return new CalcStep
+        {
+            Id = "nbr8800.vibracao.modo",
+            Title = "Vibração pelo caminhar de pessoas (modo vertical do cálculo modal)",
+            Formula = "a_p = 0,55 · P_0 · e^(−0,35·f_0) / (2 · M · β) ≤ a_lim; f_0 ≥ 3 Hz",
+            Symbols = new[]
+            {
+                S("f_0", frequency, "Hz", "frequência do modo vertical"), S("M", modalMass, "kg", "massa modal, deslocamento vertical máximo 1"),
+                S("P_0", PersonWeight, "N", "peso de uma pessoa"), S("β", damping, "", "amortecimento crítico (Tabela I.2)"),
+                S("a_lim", peakLimit, "m/s²", "aceleração-limite"),
+            },
+            Value = ap,
+            Unit = "m/s²",
+            Norm = Nbr8800.Ref("I.2.2", "I.2.4"),
+            Comment = frequency < 3 ? "Abaixo de 3 Hz o piso pode entrar em ressonância com o caminhar: exige a avaliação precisa (I.3)."
+                : frequency > 9 ? "Acima de 9 Hz o método simplificado não se aplica; a aceleração é só indicativa." : null,
+            Verdict = new TrailVerdict(u <= 1, u),
+        };
+    }
+
     private static TrailSymbol S(string name, double value, string unit, string meaning) => new(name, value, unit, meaning);
 }
