@@ -29,6 +29,21 @@ public static class RevitContour
         return points.Count == loops.Count ? loops : points.ConvertAll(p => (IReadOnlyList<double>)p.SelectMany(v => new[] { v.Y, v.Z }).ToList());
     }
 
+    /// <summary>Espessuras da mesa e da alma de dois perfis encostados pelo dorso, já unidos: um I com a alma no meio.</summary>
+    public static (double Flange, double Web) Thickness(IReadOnlyList<double> loop)
+    {
+        ArgumentNullException.ThrowIfNull(loop);
+        var (y, z) = (Range(0), Range(1));
+        // A linha do meio da altura corta a alma; a de um quarto da largura, as duas mesas.
+        var (web, flange) = (Cuts(1, (z.Min + z.Max) / 2), Cuts(0, y.Min + (y.Max - y.Min) / 4));
+        return (flange.Count < 2 ? 0 : flange[1] - flange[0], web.Count < 2 ? 0 : web[^1] - web[0]);
+
+        (double Min, double Max) Range(int from) => loop.Where((_, i) => i % 2 == from) is var v ? (v.Min(), v.Max()) : default;
+        List<double> Cuts(int across, double at) => [.. Enumerable.Range(0, loop.Count / 2).Select(i => (A: 2 * i, B: (2 * i + 2) % loop.Count))
+            .Where(e => loop[e.A + across] < at != loop[e.B + across] < at)
+            .Select(e => loop[e.A + 1 - across] + (at - loop[e.A + across]) / (loop[e.B + across] - loop[e.A + across]) * (loop[e.B + 1 - across] - loop[e.A + 1 - across])).Order()];
+    }
+
     private static List<(double Y, double Z)>? Stitch(List<(double Y, double Z)> one, List<(double Y, double Z)> other)
     {
         for (var i = 0; i < one.Count; i++)

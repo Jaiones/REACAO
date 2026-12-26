@@ -298,8 +298,8 @@ public static partial class SteelSheet
         Frame(doc, view, steel, near, corners, 30, warnings, heightMarks: true);
         var columns = near.Where(b => b.StructuralType == StructuralType.Column).ToList();
         Tag(doc, view, columns, BuiltInCategory.OST_StructuralColumnTags, "Reação Pilar", false, 0.5, warnings);
-        // O contraventamento da cobertura, visto de topo aqui, tem a marca na planta.
-        Tag(doc, view, near.Where(b => steel.Pieces.Roles[BarNumbers.Of(b)!.Value] is var role && (role == RevitSteelRole.Beam || (role == RevitSteelRole.Bracing && Steep(b)))).ToList(), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.35, warnings);
+        // O contraventamento da cobertura tem a marca na planta, e a viga vista de topo, na outra elevação.
+        Tag(doc, view, near.Where(b => steel.Pieces.Roles[BarNumbers.Of(b)!.Value] is var role && ((role == RevitSteelRole.Beam && !Across(b, along)) || (role == RevitSteelRole.Bracing && Steep(b)))).ToList(), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.35, warnings);
         Chain(doc, view, columns, corners, along, -XYZ.BasisZ, warnings);
         Heights(doc, view, corners, warnings);
         return view;

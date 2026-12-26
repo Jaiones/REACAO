@@ -1,6 +1,7 @@
 using System.IO;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
+using Autodesk.Revit.DB.Structure.StructuralSections;
 using Reacao.Interop.Revit;
 
 namespace Reacao.Revit;
@@ -78,7 +79,8 @@ internal static class FamilyMaker
         using var plane = Plane.CreateByNormalAndOrigin(XYZ.BasisX, new XYZ(left, 0, 0));
         using var sketch = SketchPlane.Create(family, plane);
         var solids = new List<Extrusion>();
-        foreach (var loop in RevitContour.Join(section.Contour))
+        var joined = RevitContour.Join(section.Contour);
+        foreach (var loop in joined)
         {
             using var profile = new CurveArrArray();
             using var curves = Closed(loop, left, family.Application.ShortCurveTolerance);
@@ -93,6 +95,8 @@ internal static class FamilyMaker
         }
 
         family.Regenerate();
+        if (section.Contour.Count == 2 && joined.Count == 1)
+            Attempt(() => AsI(family, section, RevitContour.Thickness(joined[0])));
         if (manager.get_Parameter(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM) is not { } material)
             return;
         // O tipo novo nasce sem material, e o Revit não liga o do sólido a um parâmetro vazio. Se ainda recusar, a barra só perde a cor do material: o
@@ -118,6 +122,31 @@ internal static class FamilyMaker
                 attempt.RollBack();
             }
         }
+    }
+
+    /// <summary>Diz ao Revit que a seção é um I, com as medidas dela: sem a forma da seção ele não põe ligação na barra ("formato do elemento conectado desconhecido").</summary>
+    private static void AsI(Document family, RevitSection section, (double Flange, double Web) thickness)
+    {
+        family.OwnerFamily.StructuralSectionShape = StructuralSectionShape.IParallelFlange;
+        family.Regenerate();
+        var manager = family.FamilyManager;
+        void Set(BuiltInParameter id, double value, ForgeTypeId unit)
+        {
+            if (manager.get_Parameter(id) is { IsReadOnly: false, IsDeterminedByFormula: false } p)
+                manager.Set(p, UnitUtils.ConvertToInternalUnits(value, unit));
+        }
+
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_HEIGHT, section.Height, UnitTypeId.Meters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_WIDTH, section.Width, UnitTypeId.Meters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_ISHAPE_FLANGETHICKNESS, thickness.Flange, UnitTypeId.Meters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_ISHAPE_WEBTHICKNESS, thickness.Web, UnitTypeId.Meters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_CENTROID_HORIZ, section.Width / 2, UnitTypeId.Meters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_CENTROID_VERTICAL, section.Height / 2, UnitTypeId.Meters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_AREA, section.Area, UnitTypeId.SquareMeters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_MOMENT_OF_INERTIA_STRONG_AXIS, section.StrongInertia, UnitTypeId.MetersToTheFourthPower);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_MOMENT_OF_INERTIA_WEAK_AXIS, section.WeakInertia, UnitTypeId.MetersToTheFourthPower);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_TORSIONAL_MOMENT_OF_INERTIA, section.Torsion, UnitTypeId.MetersToTheFourthPower);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_WARPING_CONSTANT, section.Warping, UnitTypeId.MetersToTheSixthPower);
     }
 
     private static Reference FaceAt(Extrusion solid, double x)

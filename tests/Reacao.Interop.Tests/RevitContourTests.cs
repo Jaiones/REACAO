@@ -18,6 +18,8 @@ public class RevitContourTests
         var joined = Assert.Single(RevitContour.Join([right, left]));
         Assert.Equal(Area(right) + Area(left), Area(joined), 1e-9);
         Assert.True(Area(right) > 0);
+        var (flange, web) = RevitContour.Thickness(joined);
+        Assert.Equal((0.004, 0.008), (Math.Round(flange, 9), Math.Round(web, 9)));
 
         // Afastados, continuam dois.
         Assert.Equal(2, RevitContour.Join([right, [.. left.Select((v, i) => i % 2 == 0 ? v - 0.01 : v)]]).Count);
