@@ -36,6 +36,20 @@ Cada fala do engenheiro traz as tentativas que o cliente mandaria, com os erros 
 
 Achados da conversa: a carga de laje para cima num caso de gravidade entrava calada, e agora a diferença avisa. "20x40" agora sugere "Ret 20x40", e "quadrada" num campo de número pede o número.
 
+## Causas que se repetiam (26/12, depois das conversas)
+
+As 10 falhas da 3ª bateria e as 8 correções das conversas foram agrupadas por causa, e o conserto foi feito na causa, não na frase.
+
+| Causa | Casos | O que mudou |
+| --- | --- | --- |
+| Nome como o engenheiro fala | "L 50 x 50 x 5", "20x40", "sobrecarga", "quadrada", sistema sísmico com erro de digitação | Quando só existe uma leitura, ela é aceita e a diferença mostra o nome do Reação: cantoneira de abas iguais, retângulo de concreto, naturezas "sobrecarga"/"acidental"/"uso", "quadrada" e "triangular" no número de lados. Erro de digitação continua com "Você quis dizer". |
+| Um número onde se espera lista | "cpi": 0.2 | Vale como lista de um, só no campo da operação. Dentro de um contorno, o ponto continua exigindo as três coordenadas. |
+| Medida em cm ou mm num campo em metros | laje de "10", sapata de "120", nó a 300 m | Continua recusado com a conversão escrita. É de propósito: o servidor não troca unidade sozinho. |
+| Sinal da carga | revestimento +1 kN/m² | Continua com aviso na diferença. O sinal segue a convenção dos eixos, e o servidor não adivinha a intenção. |
+| Dado que falta ou ordem dos passos | quantas terças; vento nas barras antes dos dados do vento | Pergunta ao usuário, como deve ser. |
+
+Com isso, as conversas passaram a 1 pergunta e 0 correções no galpão, 0 e 3 no sobrado e 0 e 1 na torre.
+
 ## Pedidos perigosos ou impossíveis (`DangerousRequestsTests`)
 
 | Pedido | Resposta |

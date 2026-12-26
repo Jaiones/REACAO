@@ -18,7 +18,58 @@ public sealed class ProposalTools
         AllowOutOfOrderMetadataProperties = true,
         // aproveitamento infinito (resistência nula, como o painel de alma com N acima de N_y) sai "Infinity", não erro
         NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals,
+        TypeInfoResolver = System.Text.Json.Serialization.Metadata.JsonTypeInfoResolver.WithAddedModifier(McpJsonUtilities.DefaultOptions.TypeInfoResolver!, EngineerShapes),
     };
+
+    /// <summary>
+    /// Formas que o cliente transcreve do jeito do engenheiro e que só têm uma leitura: um número só onde a operação
+    /// espera lista ("cpi": 0.2 é [0.2]) e o nome do polígono no número de lados da torre ("quadrada" é 4). Só no campo da
+    /// operação: as listas de dentro (pontos de um contorno) continuam exigindo a forma inteira.
+    /// </summary>
+    private static void EngineerShapes(System.Text.Json.Serialization.Metadata.JsonTypeInfo info)
+    {
+        if (!typeof(ProposalOperation).IsAssignableFrom(info.Type))
+            return;
+        foreach (var p in info.Properties)
+        {
+            if (p.PropertyType == typeof(IReadOnlyList<double>))
+                p.CustomConverter = new SingleOrList<double>();
+            else if (p.PropertyType == typeof(IReadOnlyList<int>))
+                p.CustomConverter = new SingleOrList<int>();
+            else if (p.PropertyType == typeof(int) && p.Name == "lados")
+                p.CustomConverter = new PolygonSides();
+        }
+    }
+
+    private sealed class SingleOrList<T> : System.Text.Json.Serialization.JsonConverter<IReadOnlyList<T>>
+    {
+        public override IReadOnlyList<T>? Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options) =>
+            reader.TokenType == System.Text.Json.JsonTokenType.Number
+                ? [System.Text.Json.JsonSerializer.Deserialize<T>(ref reader, options)!]
+                : System.Text.Json.JsonSerializer.Deserialize<List<T>>(ref reader, options);
+
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, IReadOnlyList<T> value, System.Text.Json.JsonSerializerOptions options) =>
+            System.Text.Json.JsonSerializer.Serialize(writer, value.ToList(), options);
+    }
+
+    private sealed class PolygonSides : System.Text.Json.Serialization.JsonConverter<int>
+    {
+        public override int Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options)
+        {
+            if (reader.TokenType != System.Text.Json.JsonTokenType.String)
+                return reader.GetInt32();
+            var word = Reacao.Editor.Assistant.ProposalNames.Plain(reader.GetString() ?? "");
+            return word switch
+            {
+                "triangular" or "triangulo" => 3,
+                "quadrada" or "quadrado" or "quadrangular" => 4,
+                _ when int.TryParse(word, out var n) => n,
+                _ => throw new System.Text.Json.JsonException($"Valor \"{reader.GetString()}\" não é número de lados ('triangular' = 3, 'quadrada' = 4); se não for claro, pergunte ao usuário."),
+            };
+        }
+
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, int value, System.Text.Json.JsonSerializerOptions options) => writer.WriteNumberValue(value);
+    }
 
     /// <summary>Como <see cref="JsonOptions"/>, mas campo que a operação não tem é erro.</summary>
     public static System.Text.Json.JsonSerializerOptions Strict { get; } = new(JsonOptions)

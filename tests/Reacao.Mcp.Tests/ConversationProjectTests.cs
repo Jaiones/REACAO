@@ -87,17 +87,14 @@ public sealed class ConversationProjectTests
         [
             new("Galpão de 20 × 30 m em Belém, pé-direito 6 m, cumeeira a 8 m, pórticos a cada 5 m, pilares e vigas W 360 x 32,9, terças W 150 x 13,0, contraventamento L 50 x 50 x 5, MR250, bases rotuladas",
                 _ => "{" + shed + ""","secaoContraventamento":"L 50 x 50 x 5"}""",                        // não disse quantas terças
-                _ => "{" + shed + ""","tercas":3,"secaoContraventamento":"L 50 x 50 x 5"}""",             // "3 por água"
-                _ => "{" + shed + ""","tercas":3,"secaoContraventamento":"L 50 x 5"}"""),                 // "a L 50 x 5"
+                _ => "{" + shed + ""","tercas":3,"secaoContraventamento":"L 50 x 50 x 5"}"""),            // "3 por água"; a cantoneira de abas iguais é a "L 50 x 5"
             new("Peso próprio, telha 0,3 kN/m e sobrecarga de 0,5 kN/m nas terças",
-                x => $$"""{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},{"tipo":"acrescentar_caso","nome":"Q","natureza":"sobrecarga"}""",
                 x => $$"""
-                    {"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},{"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
+                    {"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},{"tipo":"acrescentar_caso","nome":"Q","natureza":"sobrecarga"},
                     {"tipo":"acrescentar_carga_barra","caso":"G","barras":[{{Ids(x, m => m.Section.Name == "W 150 x 13,0")}}],"valor":-0.3},
                     {"tipo":"acrescentar_carga_barra","caso":"Q","barras":[{{Ids(x, m => m.Section.Name == "W 150 x 13,0")}}],"valor":-0.5}
                     """),
             new("Vento de Belém, Cpi 0,2, só a 0° e 90°",
-                _ => """{"tipo":"gerar_vento","v0":0,"latitude":-1.4558,"longitude":-48.4902,"cpi":0.2,"direcoes":[0,90]}""",
                 _ => """
                     {"tipo":"acrescentar_pano","contorno":[[0,0,0],[20,0,0],[20,0,6],[10,0,8],[0,0,6]]},
                     {"tipo":"acrescentar_pano","contorno":[[0,30,0],[20,30,0],[20,30,6],[10,30,8],[0,30,6]]},
@@ -105,7 +102,7 @@ public sealed class ConversationProjectTests
                     {"tipo":"acrescentar_pano","contorno":[[20,0,0],[20,30,0],[20,30,6],[20,0,6]]},
                     {"tipo":"acrescentar_pano","contorno":[[0,0,6],[0,30,6],[10,30,8],[10,0,8]],"vao":[1,0,0.2]},
                     {"tipo":"acrescentar_pano","contorno":[[10,0,8],[10,30,8],[20,30,6],[20,0,6]],"vao":[1,0,-0.2]},
-                    {"tipo":"gerar_vento","v0":0,"latitude":-1.4558,"longitude":-48.4902,"cpi":[0.2],"direcoes":[0,90]}
+                    {"tipo":"gerar_vento","v0":0,"latitude":-1.4558,"longitude":-48.4902,"cpi":0.2,"direcoes":[0,90]}
                     """),
             new("Gere as combinações", _ => """{"tipo":"gerar_combinacoes"}"""),
         ]);
@@ -114,7 +111,7 @@ public sealed class ConversationProjectTests
         try
         {
             Report("galpao", c, path, folder);
-            Assert.Equal((2, 2), (c.Perguntas, c.Correcoes));
+            Assert.Equal((1, 0), (c.Perguntas, c.Correcoes));
         }
         finally
         {
@@ -140,8 +137,7 @@ public sealed class ConversationProjectTests
         var c = Talk(s,
         [
             new("Sobrado de concreto de 8 × 5 m, dois pavimentos de 2,8 m, pilares 20x40 nos cantos e no meio do lado de 8 m, vigas 15x40, C25, bases engastadas",
-                _ => Frame("20x40", "15x40"),
-                _ => Frame("Ret 20x40", "Ret 15x40")),
+                _ => Frame("20x40", "15x40")),
             new("Lajes maciças de 10 cm nos dois pisos",
                 _ => Slabs(10),
                 _ => Slabs(0.1)),
@@ -165,7 +161,7 @@ public sealed class ConversationProjectTests
         {
             Report("sobrado", c, path, folder);
             Assert.Equal(s.Document.Supports.Count, FoundationTools.Foundations(path).Fundacoes.Count);
-            Assert.Equal((0, 4), (c.Perguntas, c.Correcoes));
+            Assert.Equal((0, 3), (c.Perguntas, c.Correcoes));
         }
         finally
         {
@@ -185,8 +181,7 @@ public sealed class ConversationProjectTests
         var c = Talk(s,
         [
             new("Torre quadrada de 30 m, base de 3 m e topo de 1 m, 15 painéis, diagonais em X, montantes L 75 x 8, diagonais L 50 x 5, MR250, bases rotuladas",
-                _ => Tower("\"quadrada\""),
-                _ => Tower("4")),
+                _ => Tower("\"quadrada\"")),
             new("Vento de V0 30 m/s, categoria II, direto nas barras da torre",
                 x => $$"""{"tipo":"vento_barras","barras":[{{Ids(x, _ => true)}}],"arranjo":"torre_quadrada"}""",
                 _ => """{"tipo":"gerar_vento","v0":30,"cpi":[0],"categoria":"II"}"""),
@@ -204,7 +199,7 @@ public sealed class ConversationProjectTests
         try
         {
             Report("torre", c, path, folder);
-            Assert.Equal((0, 2), (c.Perguntas, c.Correcoes));
+            Assert.Equal((0, 1), (c.Perguntas, c.Correcoes));
         }
         finally
         {

@@ -156,9 +156,26 @@ public abstract record ProposalOperation
         d.SectionsInUse.FirstOrDefault(s => s.Name == name)
         ?? ProfileCatalogs.FindAll(name ?? "").FirstOrDefault()?.ToCoreSection()
         ?? ProfileOp.Section(d, name)
+        ?? (EngineerSpelling(name) is { } catalog ? ProfileCatalogs.FindAll(catalog).FirstOrDefault()?.ToCoreSection() : null)
         ?? throw new ProposalException(string.IsNullOrWhiteSpace(name)
             ? "Falta a seção: pergunte ao usuário qual perfil usar (o dimensionar_aco troca depois pelo mais leve que atende)."
             : $"Seção \"{name}\" não está no modelo nem no catálogo.{SectionGuess(name)} Um perfil fora do catálogo entra antes pela operação perfil.");
+
+    /// <summary>
+    /// Designação como o engenheiro escreve, levada à do catálogo quando só há uma leitura: "20x40" é o retângulo
+    /// "Ret 20x40" (cm) e a cantoneira de abas iguais "L 50 x 50 x 5" é a "L 50 x 5". A diferença mostra o nome do catálogo.
+    /// </summary>
+    private static string? EngineerSpelling(string? name)
+    {
+        if (name is null)
+            return null;
+        if (System.Text.RegularExpressions.Regex.Match(name, @"^\s*(\d+(?:[.,]\d+)?)\s*[xX×]\s*(\d+(?:[.,]\d+)?)\s*$") is { Success: true } r)
+            return $"Ret {r.Groups[1].Value}x{r.Groups[2].Value}";
+        if (System.Text.RegularExpressions.Regex.Match(name, @"^\s*L\s*(\d+(?:[.,]\d+)?)\s*[xX×]\s*(\d+(?:[.,]\d+)?)\s*[xX×]\s*(\d+(?:[.,]\d+)?)\s*$") is { Success: true } l
+            && l.Groups[1].Value == l.Groups[2].Value)
+            return $"L {l.Groups[1].Value} x {l.Groups[3].Value}";
+        return null;
+    }
 
     /// <summary>
     /// Perfis do catálogo da mesma família e da mesma primeira medida ("L 50 x 50 x 5": os L 50), os mais parecidos
