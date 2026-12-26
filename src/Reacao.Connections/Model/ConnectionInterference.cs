@@ -172,7 +172,7 @@ public static class ConnectionInterference
     {
         try
         {
-            return ConnectionGeometry.Plates(model, c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c));
+            return ConnectionGeometry.ConvexPlates(model, c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c));
         }
         catch (ArgumentException)
         {

@@ -157,18 +157,67 @@ public static class PurlinTemplates
             var purlin = model.Members.First(m => m.Id == p);
             var side = Vector3.Dot(BracingTemplates.Away(purlin, node), ry) >= 0 ? 1.0 : -1.0;
             var at = (inner + outer) / 2;
+            var (y, tilt, finAt, gauge) = FlyFace(r, node, purlin, l);
             var plate = ops.Count + 1;
             ops.Add(new PlateOperation(plate, [(side * inner, low), (side * outer, low), (side * outer, low + 0.08), (side * inner, low + 0.08)],
-                FlyBraceLayout.Fin, BracingDesign.Steel, new PartPlacement(rafter, -FlyBraceLayout.Fin / 2, 0, 0, PartPlane.YZ)) { Name = "Chapa da mão-francesa" });
+                FlyBraceLayout.Fin, BracingDesign.Steel, new PartPlacement(rafter, finAt, 0, 0, PartPlane.YZ)) { Name = "Chapa da mão-francesa" });
             ops.Add(new WeldOperation(ops.Count + 1, plate, rafter, true, new FilletWeld(0.005, outer - inner + 0.08, BracingDesign.Fw)) { Name = "Solda da chapa na tesoura" });
             var angle = ops.Count + 1;
-            ops.Add(new ProfileOperation(angle, l.Angle, BracingDesign.Steel, reach * Math.Sqrt(2), new PartPlacement(p, at + reach, 0, 0, PartPlane.XZ, -0.75 * Math.PI)) { Name = "Mão-francesa" });
+            // A cantoneira passa l.Edge de cada parafuso (distância à ponta), ao longo do eixo a 45°.
+            var e = l.Edge / Math.Sqrt(2);
+            ops.Add(new ProfileOperation(angle, l.Angle, BracingDesign.Steel, reach * Math.Sqrt(2) + 2 * l.Edge,
+                new PartPlacement(p, at + reach + e, y, e, PartPlane.XZ, -0.75 * Math.PI) { Tilt = tilt }) { Name = "Mão-francesa" });
+            // Os parafusos na linha de furação da aba encostada: a v do plano da cantoneira (girada, e invertida com a inclinação).
+            var (gx, gz) = (gauge * Math.Sin(-0.75 * Math.PI), -gauge * Math.Cos(-0.75 * Math.PI));
+            (gx, gz) = tilt == 0 ? (-gx, -gz) : (gx, gz);
             var group = new BoltGroup(l.Bolt, BracingDesign.Grade, 1, 1, 0, 0, l.Edge, l.Edge);
-            ops.Add(new BoltOperation(ops.Count + 1, group, new PartPlacement(p, at + reach, 0, 0, PartPlane.XZ), [angle, -p]) { Name = "Parafuso na terça" });
-            ops.Add(new BoltOperation(ops.Count + 1, group, new PartPlacement(p, at, 0, low + 0.04, PartPlane.XZ), [angle, plate]) { Name = "Parafuso na chapa" });
+            ops.Add(new BoltOperation(ops.Count + 1, group, new PartPlacement(p, at + reach + gx, 0, gz, PartPlane.XZ), [angle, -p]) { Name = "Parafuso na terça" });
+            ops.Add(new BoltOperation(ops.Count + 1, group, new PartPlacement(p, at + gx, 0, low + 0.04 + gz, PartPlane.XZ), [angle, plate]) { Name = "Parafuso na chapa" });
         }
 
         return new GenericConnection(id, node, rafter, purlins[0], SupportFace.ColumnWeb, ops, purlins.Skip(1).ToList()) { Template = nameof(FlyBrace) };
+    }
+
+    /// <summary>
+    /// Onde a cantoneira encosta na terça de U: costas da aba na face de fora da alma, a outra aba para fora, e a chapa da
+    /// tesoura com a face no mesmo plano da alma, do lado de dentro. Devolve o y local da cantoneira na terça, a
+    /// inclinação (π com a alma do lado −y), o x da chapa na tesoura e a posição da linha de furação (gramil a meia aba)
+    /// em relação ao centro de gravidade, na v do contorno. Terça simétrica (I, Z) ou tesoura fora do esquadro: como antes,
+    /// no eixo da terça (a vista cruza a cantoneira com a alma).
+    /// </summary>
+    private static (double Y, double Tilt, double Fin, double Gauge) FlyFace(Member rafter, int node, Member purlin, FlyBraceLayout l)
+    {
+        var none = (0.0, 0.0, -FlyBraceLayout.Fin / 2, 0.0);
+        if (purlin.Section.AxisOnLocalY == SectionAxis.Y || ConnectionGeometry.Outline(purlin) is not { } po || ConnectionGeometry.Outline(l.Angle) is not { } ao)
+        {
+            return none;
+        }
+
+        var (u0, u1) = (po.Min(q => q.U), po.Max(q => q.U));
+        if (Math.Abs(u0 + u1) < 0.001)
+        {
+            return none;
+        }
+
+        // U: a alma é a borda mais perto do centro de gravidade.
+        var web = Math.Abs(u0) <= Math.Abs(u1) ? u0 : u1;
+        var ra = rafter.LocalAxes();
+        var pa = purlin.LocalAxes();
+        var sign = rafter.Start.Id == node ? 1.0 : -1.0;
+        var k = sign * (ra[0, 0] * pa[1, 0] + ra[0, 1] * pa[1, 1] + ra[0, 2] * pa[1, 2]);
+        if (Math.Abs(k) < 0.9)
+        {
+            return none;
+        }
+
+        var lo = web < 0 ? web : web - FlyBraceLayout.Fin;
+        var fin = k > 0 ? lo : -(lo + FlyBraceLayout.Fin);
+        var a0 = ao.Min(q => q.U);
+        var (v0, v1) = (ao.Min(q => q.V), ao.Max(q => q.V));
+        var heel = ao.MaxBy(q => q.U).V;
+        var (back, toe) = Math.Abs(heel - v0) <= Math.Abs(heel - v1) ? (v0, 1.0) : (v1, -1.0);
+        var gauge = back + toe * (v1 - v0) / 2;
+        return web < 0 ? (web + a0, Math.PI, fin, gauge) : (web - a0, 0.0, fin, gauge);
     }
 
     /// <summary>
@@ -200,7 +249,11 @@ public static class PurlinTemplates
         }
 
         var purlins = new[] { c.SupportedMember }.Concat(c.OtherMembers ?? []).Select(i => model.Members.FirstOrDefault(m => m.Id == i)).OfType<Member>().ToList();
-        return (rafter, purlins, new FlyBraceLayout(angle.Profile, bolt.Layout.Diameter), angle.Length, angle.Length / Math.Sqrt(2), h0);
+        // Comprimento entre parafusos: a cantoneira passa de cada um o recuo da ponta ao parafuso no eixo (zero nos arquivos antigos).
+        var (cos, sin) = (Math.Cos(angle.At.Rotation), Math.Sin(angle.At.Rotation));
+        var edge = Math.Max(0, (bolt.At.X - angle.At.X) * cos + (bolt.At.Z - angle.At.Z) * sin);
+        var length = angle.Length - 2 * edge;
+        return (rafter, purlins, new FlyBraceLayout(angle.Profile, bolt.Layout.Diameter), length, length / Math.Sqrt(2), h0);
     }
 
     /// <summary>

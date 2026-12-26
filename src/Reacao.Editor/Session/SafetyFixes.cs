@@ -109,12 +109,16 @@ public static class SafetyFixes
         new(1459, 54, UpsideDownSteel, "barras de aço giradas de 180° com travamento de mesa, correntes ou telha: verifique de novo (a mesa de cima era tomada como a de baixo, e a gravidade como sucção)"),
         new(1460, 54, m => m.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is null && m.Plates.Count(o => o.Kind == PlateKind.Slab) > 1).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes maciças vizinhas: refaça as barras e as folhas de laje (o negativo da borda comum saía com a armadura da laje de menor número, menor que a da sacada ao lado)"),
         new(1466, 54, LibraryConnections, "ligações de topo de pilar (tê, assento, console, chapas ou tês de momento, dupla cantoneira), joelho e cumeeira com mísula, console enrijecido e cartela: verifique de novo (parafusos acima do pilar, solda da ponta da mísula e da cartela contada onde não encostava)"),
+        new(1469, 54, m => Templated(m, "TubeCap", "IStub", "FlyBrace"), "chapa de topo de montante sobre pilar, toco de diagonal I e mão-francesa: gere de novo (a solda de fora da chapa de topo e, no topo do pilar, metade da do toco ficavam sem onde apoiar; o parafuso da mão-francesa ficava na ponta da cantoneira, sem a distância à borda que a conta usa)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
     private static readonly HashSet<string> Library = ["Tee", "SeatedAngle", "StiffenedSeat", "SeatTee", "MomentFlangePlates", "MomentFlangeTees", "HaunchedKnee", "ApexHaunch", "Gusset", "Brace"];
     private static IEnumerable<EntityRef> LibraryConnections(StructuralModel m) =>
         m.Connections.Where(c => c is DoubleAngleConnection || c is GenericConnection { Template: { } t } && Library.Contains(t)).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct();
+
+    private static IEnumerable<EntityRef> Templated(StructuralModel m, params string[] templates) =>
+        m.Connections.Where(c => c is GenericConnection { Template: { } t } && templates.Contains(t)).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct();
 
     // Terça ou viga com o z local para baixo e algum travamento ou telha que diz qual é a mesa de cima.
     private static IEnumerable<EntityRef> UpsideDownSteel(StructuralModel m) => m.Members.Where(x => Is(x.Material, MaterialKind.Steel) && SteelMemberDesigner.UpsideDown(x)

@@ -368,7 +368,7 @@ public class TubeTrussTests
     }
 
     /// <summary>Nó K isolado: banzo 1–2 contínuo no nó 2, diagonais 3 (tracionada, +f) e 4 (comprimida, −f) a 53,13°, banzo comprimido a 2·f.</summary>
-    private static (StructuralModel Model, Axial Forces) KNode(string chordName, string webName, double f)
+    internal static (StructuralModel Model, Axial Forces) KNode(string chordName, string webName, double f)
     {
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
@@ -443,7 +443,7 @@ public class TubeTrussTests
         Assert.Empty(TubeJoints.Check(model, new Axial(m => m switch { 3 => 20, 4 => -20, _ => -40 }), remedies: true).SelectMany(x => x.Remedies));
     }
 
-    private sealed class Axial(Func<int, double> n) : IDesignForces
+    internal sealed class Axial(Func<int, double> n) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true), new DesignCombination("ELU2", true) };
 

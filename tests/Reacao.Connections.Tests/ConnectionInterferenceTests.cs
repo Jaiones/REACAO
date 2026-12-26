@@ -58,4 +58,18 @@ public class ConnectionInterferenceTests
         model.Connections = [ClassicTemplates.ExtendedEndPlate(model, 1, 1, 1, 2, SupportFace.ColumnFlange), ClassicTemplates.ExtendedEndPlate(model, 2, 1, 1, 3, SupportFace.ColumnFlange)];
         Assert.Empty(ConnectionInterference.Find(model));
     }
+
+    /// <summary>
+    /// Chapa entalhada (côncava) vai ao teste de interferência em triângulos: a soma das áreas é a do contorno (quadrado de
+    /// 130 mm menos o entalhe de 12 × 17 mm) e todos saem anti-horários.
+    /// </summary>
+    [Fact]
+    public void Chapa_entalhada_vira_triangulos_com_a_mesma_area()
+    {
+        (double U, double V)[] notched = [(-0.065, -0.065), (-0.014, -0.065), (-0.014, -0.048), (-0.002, -0.048), (-0.002, -0.065), (0.065, -0.065), (0.065, 0.065), (-0.065, 0.065)];
+        var triangles = ConnectionGeometry.Triangles(notched);
+        static double Area((double U, double V)[] t) => ((t[1].U - t[0].U) * (t[2].V - t[0].V) - (t[1].V - t[0].V) * (t[2].U - t[0].U)) / 2;
+        Assert.All(triangles, t => Assert.True(Area(t) > 0));
+        Assert.Equal(0.130 * 0.130 - 0.012 * 0.017, triangles.Sum(Area), 9);
+    }
 }

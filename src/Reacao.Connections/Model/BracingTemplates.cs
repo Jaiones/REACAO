@@ -1188,9 +1188,26 @@ public static partial class BracingTemplates
         {
             var b = model.Members.First(m => m.Id == brace);
             var s = BracingDesign.Section(b)!;
-            // shortcut: corte reto no ponto em que o eixo fura a parede; a boca de lobo (sela) fica para a vista de fabricação.
             var angle = Foot(model, b, c, node).Angle;
-            ops.Add(new CutOperation(ops.Count + 1, brace, d0 / 2 / Math.Sin(angle)) { Name = $"Corte da barra {brace} no banzo" });
+            if (cs.Shape == BraceShape.CircularTube)
+            {
+                // shortcut: corte reto no ponto em que o eixo fura a parede; a boca de lobo (sela) fica para a vista de fabricação.
+                ops.Add(new CutOperation(ops.Count + 1, brace, d0 / 2 / Math.Sin(angle)) { Name = $"Corte da barra {brace} no banzo" });
+            }
+            else
+            {
+                // Banzo retangular: a diagonal é cortada em esquadro pelo plano da face do banzo voltada para ela (formato 32).
+                var axes = c.LocalAxes();
+                var away = Direction(b, node);
+                var (dy, dz) = (away.X * axes[1, 0] + away.Y * axes[1, 1] + away.Z * axes[1, 2], away.X * axes[2, 0] + away.Y * axes[2, 1] + away.Z * axes[2, 2]);
+                var face = Math.Abs(dz) >= Math.Abs(dy)
+                    ? new PartPlacement(chord, 0, 0, Math.Sign(dz) * d0 / 2, PartPlane.XY)
+                    : new PartPlacement(chord, 0, Math.Sign(dy) * d0 / 2, 0, PartPlane.XZ);
+                var plane = ops.Count + 1;
+                ops.Add(new ReferencePlaneOperation(plane, face) { Name = $"Face do banzo para a barra {brace}" });
+                ops.Add(new CutOperation(ops.Count + 1, brace, 0) { Part = plane, Name = $"Corte da barra {brace} no banzo" });
+            }
+
             ops.Add(new WeldOperation(ops.Count + 1, -brace, chord, true, new FilletWeld(leg, FootWeld(s, angle), BracingDesign.Fw)) { Name = $"Solda da barra {brace} no banzo" });
         }
 
@@ -2029,8 +2046,89 @@ public static partial class BracingTemplates
             }
         }
 
+        NotchCaps(model, created, keys);
         var groups = created.GroupBy(c => keys[c.Id]).Select(g => (IReadOnlyList<int>)g.Select(c => c.Id).ToList()).ToList();
         return new GeneratedConnections(created, groups);
+    }
+
+    /// <summary>
+    /// A chapa de topo (<see cref="TubeCap"/>) passa do pilar; a chapa de outra ligação do mesmo nó que cruza a borda dela
+    /// (a cartela do banzo, soldada na face do pilar) ganha um entalhe na chapa de topo, com 2 mm de folga de cada lado.
+    /// </summary>
+    private static void NotchCaps(StructuralModel model, List<SteelConnection> created, Dictionary<int, string> keys)
+    {
+        const double gap = 0.002;
+        for (var i = 0; i < created.Count; i++)
+        {
+            if (created[i] is not GenericConnection { Template: nameof(TubeCap) } cap || cap.Operations.OfType<PlateOperation>().FirstOrDefault() is not { } top)
+            {
+                continue;
+            }
+
+            var f = ConnectionGeometry.Frame(model, cap.Node, top.At);
+            var half = top.Width / 2;
+            var notches = new List<(double U0, double U1, double V0, double V1)>();
+            foreach (var other in created.OfType<GenericConnection>().Where(c => c.Node == cap.Node && c != cap))
+            {
+                foreach (var solid in ConnectionGeometry.Plates(model, other))
+                {
+                    var q = solid.Faces.SelectMany(x => x).Select(p => p - f.Origin)
+                        .Select(p => (U: Vector3.Dot(p, f.U), V: Vector3.Dot(p, f.V), N: Vector3.Dot(p, f.N))).ToList();
+                    var (u0, u1, v0, v1) = (q.Min(x => x.U), q.Max(x => x.U), q.Min(x => x.V), q.Max(x => x.V));
+                    const double touch = 0.001;
+                    if (q.Max(x => x.N) <= touch || q.Min(x => x.N) >= top.Thickness - touch
+                        || u1 <= -half + touch || u0 >= half - touch || v1 <= -half + touch || v0 >= half - touch)
+                    {
+                        continue;
+                    }
+
+                    notches.Add((Math.Max(u0 - gap, -half), Math.Min(u1 + gap, half), Math.Max(v0 - gap, -half), Math.Min(v1 + gap, half)));
+                }
+            }
+
+            if (notches.Count == 0)
+            {
+                continue;
+            }
+
+            var notched = top with { Outline = Notched(half, notches), Shape = PlateShape.Polygon };
+            created[i] = new GenericConnection(cap.Id, cap.Node, cap.SupportingMember, cap.SupportedMember, cap.Face,
+                cap.Operations.Select(o => o.Id == top.Id ? notched : o).ToList(), cap.OtherMembers) { MemberModels = cap.MemberModels, Template = cap.Template };
+            keys[cap.Id] += "|entalhe|" + string.Join("|", notches.Select(n => $"{n.U0:F3},{n.U1:F3},{n.V0:F3},{n.V1:F3}"));
+        }
+    }
+
+    /// <summary>Quadrado de meia largura <paramref name="half"/>, anti-horário, com os entalhes que chegam a uma borda (os outros ficam de fora).</summary>
+    private static IReadOnlyList<(double U, double V)> Notched(double half, IReadOnlyList<(double U0, double U1, double V0, double V1)> notches)
+    {
+        var e = 1e-9;
+        // Lados anti-horários: baixo (v = −h), direita (u = h), cima (v = h), esquerda (u = −h); em cada um, os entalhes que o tocam, na ordem do percurso.
+        var points = new List<(double U, double V)>();
+        points.Add((-half, -half));
+        foreach (var n in notches.Where(n => n.V0 <= -half + e).OrderBy(n => n.U0))
+        {
+            points.AddRange([(n.U0, -half), (n.U0, n.V1), (n.U1, n.V1), (n.U1, -half)]);
+        }
+
+        points.Add((half, -half));
+        foreach (var n in notches.Where(n => n.U1 >= half - e && n.V0 > -half + e).OrderBy(n => n.V0))
+        {
+            points.AddRange([(half, n.V0), (n.U0, n.V0), (n.U0, n.V1), (half, n.V1)]);
+        }
+
+        points.Add((half, half));
+        foreach (var n in notches.Where(n => n.V1 >= half - e && n.V0 > -half + e && n.U1 < half - e).OrderByDescending(n => n.U1))
+        {
+            points.AddRange([(n.U1, half), (n.U1, n.V0), (n.U0, n.V0), (n.U0, half)]);
+        }
+
+        points.Add((-half, half));
+        foreach (var n in notches.Where(n => n.U0 <= -half + e && n.V0 > -half + e && n.V1 < half - e && n.U1 < half - e).OrderByDescending(n => n.V1))
+        {
+            points.AddRange([(-half, n.V1), (n.U1, n.V1), (n.U1, n.V0), (-half, n.V0)]);
+        }
+
+        return points;
     }
 
     /// <summary>
