@@ -1298,8 +1298,13 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             else
             {
                 _vm.Click(V(e.GetPosition(this)), _frame, modifier);
-                if (_pressClicks == 2 && !_vm.Interaction.IsPointTool && _vm.Interaction.Selection.Members.Count == 1)
-                    _vm.Interaction.OpenMember?.Invoke(_vm.Interaction.Selection.Members.First());
+                if (_pressClicks == 2 && !_vm.Interaction.IsPointTool && _vm.Interaction.Selection is { Count: 1 } one)
+                {
+                    if (one.Members.Count == 1)
+                        _vm.Interaction.OpenMember?.Invoke(one.Members.First());
+                    else if (one.Plates.Count == 1)
+                        _vm.Interaction.OpenPlate?.Invoke(one.Plates.First());
+                }
             }
             _pressAt = null;
             _bandEnd = null;

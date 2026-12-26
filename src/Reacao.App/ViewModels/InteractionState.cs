@@ -123,6 +123,9 @@ public sealed partial class InteractionState : ObservableObject
     /// <summary>Duplo clique numa barra no desenho (a janela principal abre a folha da barra quando há resultado).</summary>
     public Action<int>? OpenMember { get; set; }
 
+    /// <summary>Duplo clique numa laje no desenho (a janela principal abre a folha da laje quando há resultado).</summary>
+    public Action<int>? OpenPlate { get; set; }
+
     /// <summary>Quem recebe os elementos clicados com uma ferramenta de clique (apoio e cargas).</summary>
     public Action<SelectionSet>? PickElements { get; set; }
 

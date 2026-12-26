@@ -116,6 +116,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
             if (HasResults)
                 Track(OpenMemberSheetAsync(id));
         };
+        Interaction.OpenPlate = id =>
+        {
+            if (HasResults)
+                Track(OpenSlabSheetAsync(id));
+        };
         Dock.Properties.Execute = edit => Session.History.Execute(edit);
         Dock.Properties.ActiveCaseKey = () => ActiveCaseKey;
         Dock.Properties.OpenMemberDesign = OpenMemberDesign;
