@@ -405,6 +405,23 @@ public sealed class SlabChecksTests
     }
 
     [Fact]
+    public void Prestressed_ultimate_negative_moment_is_taken_from_the_column_face_out()
+    {
+        // Laje lisa 4 × 4, pilar 30 × 30 no centro, malha de 0,10 m: filas de cascas a menos de 15 cm do eixo do pilar ficam
+        // dentro dele. O momento negativo da faixa de pilar vale da face para fora, como nas tensões de serviço (a seção de
+        // dimensionamento junto ao apoio é a face, 14.6.3); dentro do pilar a conta pediria armadura a mais.
+        var m = FlatSlab(p => p with
+        {
+            MeshSize = 0.10,
+            Tendons = [new SlabTendon("C1", [new(0, 2, 0), new(4, 2, 0)], [0, 0], 1, "P") { Area = 1e-4 }],
+        });
+        m.AddLoadCase(new LoadCase("P"));
+        var rows = SlabChecks.PrestressedUltimate(m, Run(m)).Where(r => r.Direction == 'x' && r.Combination == "ELU" && r.Strip == "pilar").ToList();
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r => Assert.True(Math.Abs(r.Station - 2) >= 0.15 - 1e-9, $"fila em {r.Station}"));
+    }
+
+    [Fact]
     public void Prestressed_service_stresses_use_the_mean_of_the_strip_and_not_the_peak_over_the_column()
     {
         // Laje lisa 4 × 4 com pilar no centro, malha de 0,25 m e quase permanente = Q: a pior tensão sai de N e M médios

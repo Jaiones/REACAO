@@ -241,6 +241,12 @@ public static partial class SlabChecks
                 // Linhas de pilares na direção do vão: ℓ de cada estação é a distância entre as linhas que a cercam (17.2.2 c).
                 var supports = document.Nodes.Where(n => OnPlane(plate, n) && document.Members.Any(m => (m.Start == n || m.End == n) && IsColumn(document, m)))
                     .Select(n => Math.Round(direction == 'x' ? n.X : n.Y, 6)).Distinct().Order().ToList();
+                // Fila de cascas dentro de um pilar da faixa fica de fora, como nas tensões (Prestressed): o momento negativo
+                // vale da face do pilar para fora (malha refinada junto ao pilar põe filas a poucos cm do eixo).
+                var faces = document.Nodes.Where(n => OnPlane(plate, n) && document.Members.Any(m => (m.Start == n || m.End == n) && IsColumn(document, m)))
+                    .Select(n => (Along: direction == 'x' ? n.X : n.Y, Across: direction == 'x' ? n.Y : n.X,
+                        Half: document.Members.Where(m => (m.Start == n || m.End == n) && IsColumn(document, m))
+                            .Select(m => m.Section.Bounds is { } b ? Math.Min(b.YMax - b.YMin, b.ZMax - b.ZMin) / 2 : 0).DefaultIfEmpty(0).Max())).ToList();
                 foreach (var combination in ultimate)
                 {
                     if (set.States.FirstOrDefault(s => s.Name == combination && s.Kind == ResultKind.Combination)?.State is not { } state)
@@ -254,6 +260,8 @@ public static partial class SlabChecks
                     foreach (var (bandIndex, band) in bands.Index())
                     {
                         bool InBand(double v) => v >= band.From - 1e-9 && (v < band.To - 1e-9 || bandIndex == bands.Count - 1);
+                        if (faces.Any(c => Math.Abs(c.Along - station) < c.Half - 1e-9 && c.Across >= band.From - 1e-9 && c.Across <= band.To + 1e-9))
+                            continue;
                         // Cabo na divisa de duas faixas: metade para cada uma (inteiro numa só, faixas simétricas saíam diferentes).
                         double Share(double v) => v < band.From - 1e-6 || v > band.To + 1e-6 ? 0
                             : (bandIndex > 0 && v < band.From + 1e-6) || (bandIndex < bands.Count - 1 && v > band.To - 1e-6) ? 0.5 : 1;
