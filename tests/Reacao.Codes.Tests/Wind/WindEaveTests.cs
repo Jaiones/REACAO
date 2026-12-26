@@ -58,4 +58,31 @@ public class WindEaveTests
             Assert.Equal(reference.PanelLoads.Single(l => l.Panel == panel).Value, load.PanelLoads.Single(l => l.Panel == panel).Value, 9);
         Assert.Contains(g.Warnings, w => w.StartsWith("Beiral"));
     }
+    /// <summary>
+    /// Galpão de uma água (Tabela 8) com beirais de 1 m no plano da cobertura, nos lados alto e baixo: em toda direção
+    /// as paredes, a cobertura e os dois beirais recebem carga, e o memorial marca a face de baixo do beiral (Nota 1 da
+    /// Tabela 7). Parede alta em y = 0 (4 + 10·tg 10° m), baixa em y = 10 (4 m), planta 20 × 10 m.
+    /// </summary>
+    [Fact]
+    public void MonoPitchWithEavesLoadsEveryPanelInEveryDirection()
+    {
+        var t = Math.Tan(10 * Math.PI / 180);
+        double Z(double y) => 4 + (10 - y) * t;
+        var m = new StructuralModel();
+        m.SetLoadPanel(new LoadPanel(1, [P(0, 0, 0), P(20, 0, 0), P(20, 0, Z(0)), P(0, 0, Z(0))]));
+        m.SetLoadPanel(new LoadPanel(2, [P(0, 10, 0), P(0, 10, 4), P(20, 10, 4), P(20, 10, 0)]));
+        m.SetLoadPanel(new LoadPanel(3, [P(0, 0, 0), P(0, 0, Z(0)), P(0, 10, 4), P(0, 10, 0)]));
+        m.SetLoadPanel(new LoadPanel(4, [P(20, 0, 0), P(20, 10, 0), P(20, 10, 4), P(20, 0, Z(0))]));
+        m.SetLoadPanel(new LoadPanel(5, [P(0, 0, Z(0)), P(20, 0, Z(0)), P(20, 10, 4), P(0, 10, 4)]));
+        m.SetLoadPanel(new LoadPanel(6, [P(0, -1, Z(-1)), P(20, -1, Z(-1)), P(20, 0, Z(0)), P(0, 0, Z(0))]));
+        m.SetLoadPanel(new LoadPanel(7, [P(0, 10, 4), P(20, 10, 4), P(20, 11, Z(11)), P(0, 11, Z(11))]));
+        var g = WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, [0.2, -0.3], [0, 90, 180, 270]);
+        foreach (var d in g.Cases.GroupBy(c => c.Direction))
+        {
+            var loaded = d.SelectMany(c => c.Case.PanelLoads).Where(l => Math.Abs(l.Value) > 1e-9).Select(l => l.Panel).ToHashSet();
+            Assert.True(Enumerable.Range(1, 7).All(loaded.Contains), $"vento a {d.Key}°: {string.Join(", ", loaded.Order())}");
+        }
+        Assert.All(g.Memorial!.Panels.Where(p => p.Panel is 6 or 7), p => Assert.Contains("beiral", p.Zones));
+        Assert.All(g.Memorial!.Panels.Where(p => p.Panel == 5), p => Assert.Contains("Tabela 8", p.Source));
+    }
 }

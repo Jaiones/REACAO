@@ -22,6 +22,19 @@ public sealed record ConnectionCheckResult(SteelConnection Connection, string? C
 public static class ConnectionChecks
 {
     /// <summary>
+    /// Pré-dimensionamento das bases: gera, dimensiona e verifica uma base para cada apoio com pilar de aço que ainda não
+    /// tem ligação, como "Gerar ligações" faria, sem gravar nada no modelo.
+    /// </summary>
+    public static IReadOnlyList<ConnectionCheckResult> PreliminaryBases(StructuralModel model, IDesignForces forces)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(forces);
+        var free = model.Supports.Select(s => s.Node.Id).Except(model.Connections.Select(c => c.Node)).ToHashSet();
+        var bases = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), forces, nodes: free).Connections.OfType<ColumnBaseConnection>().ToList();
+        return Run(model.WithConnections(bases), forces);
+    }
+
+    /// <summary>
     /// Verifica todas as ligações do modelo na combinação última de maior cortante na ponta da barra apoiada que fica
     /// no nó da ligação.
     /// </summary>

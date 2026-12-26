@@ -1,0 +1,36 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Profiles;
+using Xunit;
+
+namespace Reacao.App.Tests;
+
+// Pedido do coordenador (25/12): o gerador de galpão avisa na tela quando o módulo longo com terça leve faz a P-Delta perder
+// combinações. Bateria de galpões gerados (Reacao.Editor, 25/12): 30 m × 7,5 m com Ue 200 × 75 × 20 × 2,00 perdeu de 22 a
+// 32 das 96 combinações (a terça flamba de lado com as correntes frouxas); com Ue 300 × 100 × 25 × 3,00 fechou todas, e com
+// módulos de 6 m fecharam de 12 a 30 m.
+public sealed class ShedLongBayWarningTests : IDisposable
+{
+    private readonly Shell _s = new();
+
+    public void Dispose() => _s.Dispose();
+
+    [Theory]
+    [InlineData("5x7,5", "Ue 200 x 75 x 20 x 2,00", true)]
+    [InlineData("5x7,5", "Ue 300 x 100 x 25 x 3,00", false)]
+    [InlineData("6x6", "Ue 200 x 75 x 20 x 2,00", false)]
+    public void Long_bay_with_a_light_purlin_is_flagged_before_generating(string bays, string purlin, bool warned)
+    {
+        var vm = _s.Vm;
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        g.ShedSpanText = "30";
+        g.ShedBaysText = bays;
+        g.ShedEaveText = "10";
+        g.ShedRidgeText = "11,5";
+        g.PurlinSection = ProfileCatalogs.FindAll(purlin).First(p => p.Designation == purlin).ToCoreSection();
+        var warning = _s.L["gen.shed.warn.longBay"][..20];
+        Assert.True(warned == g.Summary.Contains(warning), g.Summary);
+    }
+}

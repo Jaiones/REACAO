@@ -123,7 +123,8 @@ public static partial class ProjectMemorial
     internal static MemorialChapter? Rates(StructuralModel document, IDesignForces? forces)
     {
         var rows = new List<IReadOnlyList<string>>();
-        var steel = Quantities.SteelMass(document.Members) + ConnectionQuantities.Of(document).SteelMass;
+        var takeoff = ConnectionQuantities.Of(document);
+        var steel = Quantities.SteelMass(document.Members) + takeoff.SteelMass;
         var (plan, slabs) = RateArea(document);
         if (steel > 0)
         {
@@ -141,7 +142,20 @@ public static partial class ProjectMemorial
 
         return rows.Count == 0 ? null : new MemorialChapter("Quantitativos e taxas",
             ["Massas pelos perfis e pelas peças das ligações. A taxa do aço é por m² de laje (todos os pavimentos) quando o modelo tem lajes; sem lajes, pela área em planta, o contorno das barras (num prédio em L conta o canto vazio). A armadura do concreto é a do detalhamento automático (ou a adotada na tela), das peças com barras."],
-            [new MemorialTable("Taxas", ["Item", "Quantidade", "Base", "Taxa"], rows)]);
+            [new MemorialTable("Taxas", ["Item", "Quantidade", "Base", "Taxa"], rows), .. Fabrication(takeoff)]);
+    }
+
+    /// <summary>Lista de fabricação das ligações: peças, parafusos, chumbadores, solda e massa de cada uma, com o total.</summary>
+    private static IEnumerable<MemorialTable> Fabrication(ConnectionTakeoff takeoff)
+    {
+        if (takeoff.PerConnection is not { Count: > 0 } each)
+            yield break;
+        IReadOnlyList<string> Row(string id, int plates, int bolts, int anchors, double weld, double mass) =>
+            [id, plates.ToString(PtBr), bolts.ToString(PtBr), anchors.ToString(PtBr), N(weld, "0.00") + " m", N(mass, "0.0") + " kg"];
+        yield return new MemorialTable("Ligações: lista de fabricação (chapas e solda em kg; parafusos e chumbadores em unidades)",
+            ["Ligação", "Chapas", "Parafusos", "Chumbadores", "Solda", "Massa"],
+            [.. each.Select(l => Row(l.Connection.ToString(PtBr), l.Plates, l.Bolts, l.Anchors, l.WeldLength, l.Mass)),
+                Row("Total", each.Sum(l => l.Plates), each.Sum(l => l.Bolts), each.Sum(l => l.Anchors), each.Sum(l => l.WeldLength), each.Sum(l => l.Mass))]);
     }
 
     /// <summary>

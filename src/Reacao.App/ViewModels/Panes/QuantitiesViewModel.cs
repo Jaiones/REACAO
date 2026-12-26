@@ -34,7 +34,7 @@ public sealed partial class QuantitiesViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["quantities.title"];
-        l.LanguageChanged += (_, _) => Title = _l["quantities.title"];
+        l.OnLanguageChange(this, () => Title = _l["quantities.title"]);
     }
 
     public ObservableCollection<QuantityRow> Members { get; } = [];

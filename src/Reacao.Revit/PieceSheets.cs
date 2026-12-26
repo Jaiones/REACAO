@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
@@ -382,7 +383,6 @@ internal static class PieceSheets
             Claim(doc, key, RebarsOf(doc, pieces.Select(p => kind.Find(doc, p)).OfType<Element>().Select(e => e.Id)));
             Renumber(doc, sheet, warnings);
             pieces.Sort();
-            // Curto: no carimbo do projeto cabem uns 25 caracteres numa linha.
             sheet.Name = pieces.Count == 1 ? $"Armação {kind.Of} {pieces[0]}" : $"{char.ToUpperInvariant(kind.Many[4])}{kind.Many[5..]} {Names(pieces, p => kind.NameOf(doc, p))}";
         });
         Do(doc, "Lugar das etiquetas", () =>
@@ -430,6 +430,10 @@ internal static class PieceSheets
 
     private static string Names(List<int> pieces, Func<int, string> name) => pieces.Count > 2 && pieces[^1] - pieces[0] == pieces.Count - 1 && pieces.All(p => name(p)[0] == name(pieces[0])[0])
         ? $"{name(pieces[0])} a {name(pieces[^1])}" : string.Join(", ", pieces.Take(pieces.Count > 3 ? 2 : 3).Select(name)) + (pieces.Count > 3 ? $" e mais {pieces.Count - 2}" : "");
+
+    /// <summary>"Lajes Térreo" ou, com nome de nível comprido, "Lajes nível 3,00": no carimbo do projeto cabem uns 25 caracteres numa linha.</summary>
+    internal static string LevelSheet(string what, Level level) => $"{what} {level.Name}" is { Length: <= 25 } name ? name
+        : string.Create(CultureInfo.GetCultureInfo("pt-BR"), $"{what} nível {ModelReader.ToMeters(level.ProjectElevation):0.00}");
 
     /// <summary>O número seguinte ao maior das folhas do projeto que são só número.</summary>
     internal static string NextNumber(Document doc, ViewSheet but)
