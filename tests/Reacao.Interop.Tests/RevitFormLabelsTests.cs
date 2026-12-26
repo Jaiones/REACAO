@@ -34,4 +34,21 @@ public class RevitFormLabelsTests
         Assert.DoesNotContain(strip, s => RevitSheetLayout.Touches(s, new(5, 40, 15, 10), 0));
         Assert.Contains(strip, s => RevitSheetLayout.Touches(s, new(29, 29, 2, 2), 0));
     }
+
+    [Fact]
+    public void Name_of_a_beam_goes_to_another_span_only_when_a_line_crosses_it_in_the_longest()
+    {
+        List<((double, double) From, (double, double) To, double Thickness)> spans = [((0, 0), (0, 40), 3), ((0, 50), (0, 80), 3), ((0, 90), (0, 100), 3)];
+
+        Assert.InRange(Place([OfBeam(4, 20, spans)], [], []).Single().Y, 10, 30);
+        Assert.InRange(Place([OfBeam(4, 20, spans)], [], [new(-10, 15, 20, 0), new(-10, 28, 20, 0)]).Single().Y, 60, 70);
+    }
+
+    [Fact]
+    public void Spans_on_both_sides_of_a_column_are_one_run()
+    {
+        List<((double, double) From, (double, double) To, double Thickness)> spans = [((0, 50), (0, 80), 3), ((0, 42), (0, 10), 3), ((0, 120), (0, 140), 3)];
+
+        Assert.Equal([((0, 10), (0, 80), 3), ((0, 120), (0, 140), 3)], Joined(spans));
+    }
 }

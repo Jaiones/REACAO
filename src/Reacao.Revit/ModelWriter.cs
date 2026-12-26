@@ -75,7 +75,11 @@ internal sealed partial class ModelWriter(Document doc, RevitPackage package)
         foreach (var g in package.Grids.Where(g => !grids.ContainsKey(g.Name)))
         {
             using var line = Line.CreateBound(Feet(new(g.StartX, g.StartY, 0)), Feet(new(g.EndX, g.EndY, 0)));
-            Grid.Create(doc, line).Name = g.Name;
+            using var grid = Grid.Create(doc, line);
+            grid.Name = g.Name;
+            // O eixo nasce com a altura do primeiro pavimento, e só aparece nas plantas que ele atravessa.
+            if (package.Levels.Count > 0)
+                grid.SetVerticalExtents(ModelReader.ToFeet(package.Levels.Min(l => l.Elevation) - 2), ModelReader.ToFeet(package.Levels.Max(l => l.Elevation) + 2));
         }
     }
 

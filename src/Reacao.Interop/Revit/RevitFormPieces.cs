@@ -30,10 +30,11 @@ public static class RevitFormPieces
     /// uma viga nem de um pilar, e fora do meio dele, onde ficam os números das cotas e o nome da laje. Sem vão livre, o centro.
     /// </summary>
     /// <param name="blocked">Trechos ocupados por vigas paralelas ao corte e por pilares.</param>
-    public static double CutAt(double from, double to, IEnumerable<(double From, double To)> blocked)
+    /// <param name="roomy">Vão em que o corte ainda deixa lugar para o nome das vigas que ele atravessa; só se não houver, serve um menor.</param>
+    public static double CutAt(double from, double to, IEnumerable<(double From, double To)> blocked, double roomy = 0)
     {
         var center = (from + to) / 2;
-        return Free(from, to, blocked).OrderBy(f => Math.Abs((f.From + f.To) / 2 - center)).Select(f => f.From + 0.65 * (f.To - f.From)).Append(center).First();
+        return Free(from, to, blocked).OrderBy(f => f.To - f.From < roomy).ThenBy(f => Math.Abs((f.From + f.To) / 2 - center)).Select(f => f.From + 0.65 * (f.To - f.From)).Append(center).First();
     }
 
     /// <summary>Vãos livres, de mais de 30 cm em metros, entre os trechos ocupados.</summary>
