@@ -182,6 +182,15 @@ public static class RevitJoints
 
         foreach (var braces in Layouts(others))
             yield return () => ids.Count == 1 ? BracingTemplates.Brace(model, id, node, ids[0], support, braces[0].Layout) : BracingTemplates.Gusset(model, id, node, support, braces);
+        foreach (var braces in Layouts(others).Where(b => b.Count == 1 && !b[0].Layout.Welded && !b[0].Layout.Sandwich))
+            yield return () => BracingTemplates.AngleCleat(model, id, node, ids[0], support, braces[0].Layout, BracingDesign.CleatDefault(braces[0].Layout));
+        foreach (var braces in Layouts(others).Where(b => b.Count == 1 && !b[0].Layout.Welded))
+            if (BracingDesign.Section(others[0]) is { Shape: BraceShape.ISection } ib && BracingDesign.FlangeAngleDefault(ib, braces[0].Layout) is { } fa)
+                yield return () => BracingTemplates.IAngleSplice(model, id, node, ids[0], support, braces[0].Layout, fa);
+        if (ids.Count == 1 && BracingDesign.Section(others[0]) is { Shape: BraceShape.ISection })
+            yield return () => BracingTemplates.IStub(model, id, node, ids[0], support, BracingTemplates.IStubDefault(model, ids[0]));
+        if (ids.Count == 1 && BracingDesign.Section(others[0]) is { Shape: BraceShape.Flat } flat)
+            yield return () => BracingTemplates.TensionBolt(model, id, node, ids[0], support, TensionBoltDesign.Default(flat.Width));
         if (ids.Count > 2 || PurlinDesign.Section(others[0]) is not { } purlin)
             yield break;
         foreach (var layout in new[] { PurlinDesign.Ladder(purlin), PurlinDesign.Ladder(purlin, true), PurlinDesign.Ladder(purlin, false, PurlinSeat.Angle), PurlinDesign.Ladder(purlin, false, PurlinSeat.Folded), PurlinDesign.Ladder(purlin, false, PurlinSeat.Tee) })

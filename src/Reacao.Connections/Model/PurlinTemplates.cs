@@ -478,7 +478,8 @@ public static class PurlinTemplates
         var purlins = here.Where(m => m.Design?.Role == MemberRole.Purlin && PurlinDesign.Section(m) is not null && !existing.Contains((node, m.Id))).ToList();
         // No beiral (pilar e tesoura no nó) a terça se apoia na tesoura: a barra mais deitada primeiro.
         // Apoio: perfil I, ou banzo de treliça em cantoneira (simples ou 2L) ou tubo, com a chapa na face de cima.
-        var support = here.Where(m => m.Design?.Role != MemberRole.Purlin
+        // Diagonal ou tirante (a mão-francesa que trava o banzo de baixo e chega na terça) não apoia a terça: a ligação dela é a cartela.
+        var support = here.Where(m => m.Design?.Role is not (MemberRole.Purlin or MemberRole.Brace or MemberRole.Tie)
                 && (ConnectionChecks.Dimension(m, "d") is not null
                     || (m.Section.Bounds is not null && BracingDesign.Section(m) is { Shape: BraceShape.Angle or BraceShape.DoubleAngle or BraceShape.Channel } or { Tube: true })))
             // Longarina (terça de fechamento lateral): sem barra deitada, apoia no pilar.
