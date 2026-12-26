@@ -193,6 +193,22 @@ public static class Nbr8800CompositeSlabStrip
             }
         }
 
+        // Fase inicial (N.2): a fôrma sozinha leva o próprio peso, o concreto fresco e 1,0 kN/m² de construção. O arquivo não diz se há
+        // escora nem se a fôrma passa contínua sobre as vigas, então a biapoiada que não passa é pendência, e não reprovação.
+        // M_Rd = W_ef·f_y/1,10 (NBR 14762, 9.8.2.1) com o W_ef do fabricante; chapa sem propriedades no catálogo fica sem a conta.
+        if (span > 0 && deck.Properties?.FirstOrDefault(x => Math.Abs(x.DesignThickness / 1000 - section.Thickness) < 1e-9) is { } sheet)
+        {
+            var dead = 78.5e-6 * sheet.Area + 25 * (slab.Thickness + section.Height * ribWidth / ribSpacing);
+            var demand = (1.4 * dead + 1.5 * 1.0) * span * span / 8;
+            var capacity = sheet.SectionModulus * 1e-9 * data.Fy / 1.10;
+            var sag = 5 * dead * Math.Pow(span, 4) / (384 * 200e6 * sheet.Inertia * 1e-12);
+            var sagLimit = Nbr8800CompositeSlab.InitialDeflectionLimit(span);
+            if (demand > capacity || sag > sagLimit)
+                notes.Add(new(CriteriaIssueKind.Note, PendingChecks.DeckPropping,
+                    $"Concretagem: a fôrma sozinha, biapoiada em {span:0.##} m e sem escora, não leva o concreto fresco (momento {demand:0.##} de {capacity:0.##} kN·m/m; "
+                    + $"flecha {sag * 1000:0.#} de {sagLimit * 1000:0.#} mm). Escore a laje na concretagem ou confira o vão sem escora na tabela do fabricante.", Nbr8800.Ref("N.2")));
+        }
+
         // Flecha das ações variáveis (N.3.2.2): soma das flechas dos casos variáveis, em módulo (a favor da segurança).
         if (variableCases is { Count: > 0 } && span > 0)
         {

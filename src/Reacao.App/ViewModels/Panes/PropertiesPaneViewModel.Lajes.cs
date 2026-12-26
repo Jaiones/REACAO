@@ -75,7 +75,12 @@ public sealed partial class PropertiesPaneViewModel
         {
             try
             {
-                systems[id] = change(id, _document.Plates[id].System)?.ToSystem(_document);
+                var old = _document.Plates[id].System;
+                var made = change(id, old)?.ToSystem(_document);
+                // A proposta não tem as armaduras da laje mista (formato 51): mudar a capa ou o produto não as apaga.
+                systems[id] = made is not null && old is not null && old.Type == made.Type
+                    ? made with { NegativeRebar = old.NegativeRebar, NegativeCover = old.NegativeCover, TransverseRebar = old.TransverseRebar }
+                    : made;
             }
             catch (ProposalException e)
             {
@@ -88,6 +93,39 @@ public sealed partial class PropertiesPaneViewModel
             Plates = systems.Aggregate(d.Plates, (p, s) => p.SetItem(s.Key, p[s.Key] with { System = s.Value })),
         }, ids.Count);
         return Run(edit) ? null : _l["properties.error.number"];
+    }
+
+    /// <summary>
+    /// Armaduras da laje mista (formato 51, ADR 0275) direto no tipo gravado: negativa sobre os apoios e transversal em
+    /// cm²/m, cobrimento da negativa em cm; vazio = não informada (a verificação do momento negativo fica pendente).
+    /// </summary>
+    private void AddCompositeRebarFields(IReadOnlyCollection<int> ids, IReadOnlyList<SlabSystem> systems)
+    {
+        string Text(double? v, double scale) => v is { } x ? (x * scale).ToString("0.##", _l.Culture) : "";
+        Func<string, string?> Set(double scale, Func<SlabSystem, double?, SlabSystem> with) => text =>
+        {
+            double? value = null;
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                if (Number(text, out var v) is { } error)
+                    return error;
+                if (!(v > 0))
+                    return _l["properties.error.number"];
+                value = v / scale;
+            }
+
+            var edit = new EditCommand("edit.setSlabSystem", d => d with
+            {
+                Plates = ids.Aggregate(d.Plates, (p, id) => p.SetItem(id, p[id] with { System = with(p[id].System!, value) })),
+            }, ids.Count);
+            return Run(edit) ? null : _l["properties.error.number"];
+        };
+        Fields.Add(new TextField(_l["plate.negativeRebar"], Common(systems, s => Text(s.NegativeRebar, 1e4)) ?? "", Many,
+            Set(1e4, (s, v) => s with { NegativeRebar = v }), "cm²/m"));
+        Fields.Add(new TextField(_l["plate.negativeCover"], Common(systems, s => Text(s.NegativeCover, 100)) ?? "", Many,
+            Set(100, (s, v) => s with { NegativeCover = v }), "cm"));
+        Fields.Add(new TextField(_l["plate.transverseRebar"], Common(systems, s => Text(s.TransverseRebar, 1e4)) ?? "", Many,
+            Set(1e4, (s, v) => s with { TransverseRebar = v }), "cm²/m"));
     }
 
     private void AddSlabSystemFields(IReadOnlyCollection<int> ids, IReadOnlyList<Plate> plates)
@@ -136,6 +174,9 @@ public sealed partial class PropertiesPaneViewModel
             AddTendonFields(ids, plates);
             return;
         }
+
+        if (type == SlabType.SteelDeck && systems.All(s => s.Composite))
+            AddCompositeRebarFields(ids, systems);
 
         // Direção global X ou Y (laje horizontal); nervurada e treliçada também em duas direções.
         var directions = new List<Choice<object>> { new(_l["plate.slabDirection.x"], "x"), new(_l["plate.slabDirection.y"], "y") };

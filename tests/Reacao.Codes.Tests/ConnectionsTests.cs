@@ -232,6 +232,10 @@ public class ConnectionsTests
         Assert.Equal("C2", c2.Case);
         Assert.Equal(0.024563235, c2.MinPlateThickness, 8);
         Assert.Equal(9216.59, c2.BearingStress, 1);
+        // O contato no concreto (6.7.1.5-d) tem o próprio passo, senão o memorial mostra menos que o aproveitamento da base.
+        var contact = Assert.Single(c2.Trail.All(), s => s.Id == "nbr8800.base.contato");
+        Assert.Equal(c2.BearingStress / contact.Symbols[0].Value, contact.Verdict!.Utilization, 9);
+        Assert.DoesNotContain(Nbr8800ColumnBase.Check(b, 300, 90).Trail.All(), s => s.Id == "nbr8800.base.contato"); // C3: σ_c = σ_c,Rd é hipótese
 
         var c3 = Nbr8800ColumnBase.Check(b, 300, 90);
         Assert.Equal("C3", c3.Case);

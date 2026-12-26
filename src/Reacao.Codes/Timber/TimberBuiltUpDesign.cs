@@ -15,6 +15,25 @@ internal static class TimberBuiltUpDesign
 {
     private const double Noise = 1e-6;
 
+    /// <summary>Viga composta pelo método γ (6.7.2): K_u nos estados-limite últimos, K_ser na flecha; nula sem o espaçamento dos pinos.</summary>
+    internal static CompositeBeam? GammaBeam(MemberTimberBuiltUp b, TimberClass timber, double length, bool service)
+    {
+        double spacing = 0, slip = 1;
+        if (b.Fastener.Type != TimberFastenerType.Glued)
+        {
+            if (b.SpacingMin is not { } min)
+                return null;
+            spacing = Nbr7190Composite.EffectiveSpacing(min, b.SpacingMax ?? min);
+            slip = Nbr7190Composite.SlipModulus(timber.Density, b.Fastener.Diameter,
+                b.Fastener.Type == TimberFastenerType.Nail ? SlipConnector.NailWithoutPredrilling : SlipConnector.Dowel);
+            if (!service)
+                slip = Nbr7190Composite.UltimateSlip(slip);
+        }
+
+        CompositeLayer Layer(TimberLayer l, bool flange) => new(timber.E0Mean, l.B, l.H, flange ? spacing : 0, slip);
+        return Nbr7190Composite.GammaMethod(Layer(b.Layers[0], true), Layer(b.Layers[1], false), b.Layers.Count > 2 ? Layer(b.Layers[2], true) : null, length);
+    }
+
     /// <summary>
     /// Viga composta (6.7.2): tensões normais de cada camada pelo momento M_y, cisalhamento na alma pela cortante V_z e a
     /// força num conector da mesa superior (nota). L_ef = comprimento da barra (biapoiada); E = E_0,med da classe e
@@ -25,23 +44,8 @@ internal static class TimberBuiltUpDesign
     {
         var checks = new List<MemberCheck>();
         var notes = new List<CriteriaIssue>();
-        var glued = b.Fastener.Type == TimberFastenerType.Glued;
-        double spacing = 0, slip = 1;
-        if (!glued)
-        {
-            if (b.SpacingMin is not { } min)
-                return (checks, [new(CriteriaIssueKind.Error, "MADEIRA_COMPOSTA_DADOS", $"Viga composta da barra {b.Member}: falta o espaçamento dos pinos.")]);
-            spacing = Nbr7190Composite.EffectiveSpacing(min, b.SpacingMax ?? min);
-            var connector = b.Fastener.Type == TimberFastenerType.Nail ? SlipConnector.NailWithoutPredrilling : SlipConnector.Dowel;
-            slip = Nbr7190Composite.UltimateSlip(Nbr7190Composite.SlipModulus(timber.Density, b.Fastener.Diameter, connector));
-        }
-
-        var e = timber.E0Mean;
-        CompositeLayer Layer(TimberLayer l, bool flange) => new(e, l.B, l.H, flange ? spacing : 0, slip);
-        var top = Layer(b.Layers[0], true);
-        var web = Layer(b.Layers[1], false);
-        var bottom = b.Layers.Count > 2 ? Layer(b.Layers[2], true) : null;
-        var beam = Nbr7190Composite.GammaMethod(top, web, bottom, length);
+        if (GammaBeam(b, timber, length, service: false) is not { } beam)
+            return (checks, [new(CriteriaIssueKind.Error, "MADEIRA_COMPOSTA_DADOS", $"Viga composta da barra {b.Member}: falta o espaçamento dos pinos.")]);
 
         void Add(string title, (string C, SectionForces F) at, CalcStep trail) =>
             checks.Add(new MemberCheck(trail.Id, title, trail.Norm!, at.C, at.F.X, trail.Verdict!.Utilization, trail) { Forces = at.F });
@@ -60,13 +64,13 @@ internal static class TimberBuiltUpDesign
         {
             Add("Cisalhamento na alma", sheared, Nbr7190.Stress("nbr7190.composta.cisalhamento", "Viga composta: cisalhamento na alma", "τ_2,máx ≤ f_v0,d",
                 "6.7.2 e 6.4.2", beam.WebShear(sheared.F.Vz), s.Fvd, "τ_2,máx", "f_v0,d", [.. Common(), new("V_d", Math.Abs(sheared.F.Vz), "kN", "cortante")]));
-            if (!glued)
+            if (b.Fastener.Type != TimberFastenerType.Glued)
                 notes.Add(new(CriteriaIssueKind.Note, "MADEIRA_COMPOSTA_CONECTOR",
                     $"Força num conector da mesa superior: F_1 = γ_1·E_1·A_1·a_1·s_ef·V_d/(EI)_ef = {beam.ConnectorForce(1, sheared.F.Vz):0.##} kN; verifique o pino pela 7.2.", Nbr7190.Ref("6.7.2")));
         }
 
-        if (all.Any(t => Math.Abs(t.F.N) > Noise || Math.Abs(t.F.Mz) > Noise || Math.Abs(t.F.Vy) > Noise))
-            notes.Add(new(CriteriaIssueKind.Error, "MADEIRA_COMPOSTA_ESFORCOS", "Viga composta verificada só para M_y e V_z: força normal, M_z e V_y ainda não."));
+        if (all.Any(t => Math.Abs(t.F.N) > Noise || Math.Abs(t.F.Mz) > Noise || Math.Abs(t.F.Vy) > Noise || Math.Abs(t.F.T) > Noise))
+            notes.Add(new(CriteriaIssueKind.Error, "MADEIRA_COMPOSTA_ESFORCOS", "Viga composta verificada só para M_y e V_z: força normal, M_z, V_y e torção ainda não."));
         notes.Add(new(CriteriaIssueKind.Note, "MADEIRA_COMPOSTA_VIGA",
             "Viga composta pelo método γ com L_ef igual ao comprimento da barra (biapoiada), E_0,med da classe e K_u = 2/3·K_ser com a densidade da classe; a cola é ligação rígida.", Nbr7190.Ref("6.7.2 e 7.1.12")));
         return (checks, notes);

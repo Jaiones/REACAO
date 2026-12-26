@@ -92,4 +92,19 @@ public class GlobalStabilityTests
         Assert.Equal(SwayClass.Large, GlobalStability.Sway([new(3, 0.02, 3000, 60)]).Class);
         Assert.Throws<ArgumentException>(() => GlobalStability.Sway([new(3, 0.005, 3000, 60, 4000)]));
     }
+
+    /// <summary>
+    /// Andar da altura da treliça da cobertura no galpão IBLab (0,5 m): Δh = −0,009 mm contra ΣH = 2,07 kN, com
+    /// ΣN = 41,4 kN, dá (Δh/h)·(ΣN/ΣH) = 3,6·10⁻⁴ e B2 = 1 (Anexo C, C.2.3: sem amplificação); ΣN = 0 também. Com o
+    /// termo grande (carga vertical que vence a rigidez), o deslocamento contra a força continua recusado.
+    /// </summary>
+    [Fact]
+    public void B2_com_deslocamento_contra_a_forca_desprezivel_e_1()
+    {
+        var r = GlobalStability.Sway([new(5.5, 0.010, 26, 12.8), new(0.5, -0.000009, 41.4, 2.07), new(0.5, -0.000017, 0, 0.96)]);
+        Assert.Equal(1.0 / (1.0 - 0.010 / 5.5 * 26 / 12.8), r.B2[0], 12);
+        Assert.Equal(1.0, r.B2[1], 12);
+        Assert.Equal(1.0, r.B2[2], 12);
+        Assert.Throws<ArgumentException>(() => GlobalStability.Sway([new(3, -0.01, 50000, 10)]));
+    }
 }
