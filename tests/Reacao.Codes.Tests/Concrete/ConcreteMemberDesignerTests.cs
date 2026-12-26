@@ -528,7 +528,7 @@ public class ConcreteMemberDesignerTests
     public void BeamCrackWidthIsCheckedOnTheFrequentCombinationAndMissingServiceIsPending()
     {
         // Viga 20 × 50, C30, CAA II (wk,lim = 0,3 mm, Tabela 13.4): ELU +120 kN·m no meio, frequente +70 kN·m. Conta de
-        // 17.3.3.2 à mão: As do ELU, bitola da BarChoice, σs no estádio II e Acr até 7,5φ do eixo.
+        // 17.3.3.2 à mão: As das barras da BarChoice para a As do ELU, σs no estádio II e Acr até 7,5φ do eixo.
         var model = Model(0.20, 0.50, MemberRole.Beam);
         model.AddCombination(new LoadCombination("FREQ", []) { Kind = CombinationKind.ServiceFrequent });
         var r = Assert.Single(new ConcreteMemberDesigner().Check(model,
@@ -536,12 +536,36 @@ public class ConcreteMemberDesignerTests
         var check = r.Checks.Single(k => k.Id == "FISSURACAO");
         var c = new ConcreteDesignParameters(30);
         var steel = RectangularBeamFlexure.Design(0.20, 0.50, 0.455, 0.045, 120, c).As;
-        var phi = Reacao.Codes.Concrete.Detailing.BarChoice.ForArea(steel, 0.20, 0.03, 0.005, 0.019).Diameter;
-        var sigma = BeamCracking.SteelStress(0.20, 0.455, steel, 70);
-        var wk = BeamCracking.Width(phi, sigma, steel / (0.20 * Math.Min(0.045 + 7.5 * phi, 0.25)), c).Wk;
+        var bars = Reacao.Codes.Concrete.Detailing.BarChoice.ForArea(steel, 0.20, 0.03, 0.005, 0.019);
+        var (phi, area) = (bars.Diameter, bars.Area);
+        var sigma = BeamCracking.SteelStress(0.20, 0.455, area, 70);
+        var wk = BeamCracking.Width(phi, sigma, area / (0.20 * Math.Min(0.045 + 7.5 * phi, 0.25)), c).Wk;
         Assert.Equal(wk / 0.3e-3, check.Utilization, 9);
         // Sem a quase permanente, a flecha fica como pendência declarada (atende com pendência), nunca some.
         Assert.Contains(r.Pending(), n => n.Id == "SEM_SERVICO" && n.Message.Contains("flecha"));
+    }
+
+    [Fact]
+    public void BeamCrackWidthJustOverTheLimitRaisesTheBarsInsteadOfFailing()
+    {
+        // Viga 20 × 50, C30, ELU 150 kN·m, frequente 120 kN·m, limite de 0,2 mm (CAA III e IV, Tabela 13.4): as barras da
+        // As do ELU (3 φ 20) dão wk ≈ 0,23 mm. CrackBars acha a menor armadura das bitolas que fecha, como o projetista faria
+        // (desce a bitola ou aumenta a área); a verificação e o detalhamento usam essas barras e só reprovam sem nenhuma.
+        var c = new ConcreteDesignParameters(30);
+        var criteria = ConcreteCriteria.Default;
+        var steel = RectangularBeamFlexure.Design(0.20, 0.50, 0.455, 0.045, 150, c).As;
+        var first = Reacao.Codes.Concrete.Detailing.BarChoice.ForArea(steel, 0.20, 0.03, 0.005, 0.019);
+        double Wk(Reacao.Codes.Concrete.Detailing.ChosenBars b) =>
+            BeamCracking.Width(b.Diameter, BeamCracking.SteelStress(0.20, 0.455, b.Area, 120), b.Area / (0.20 * Math.Min(0.045 + 7.5 * b.Diameter, 0.25)), c).Wk;
+        Assert.True(Wk(first) > 0.2e-3);
+        var raised = ConcreteMemberDesigner.CrackBars(steel, 120, 0.20, 0.20, 0.50, 0.455, 0.045, 0.03, criteria, c, 0.2e-3)!;
+        Assert.True(Wk(raised) <= 0.2e-3);
+        Assert.True(raised.Area >= steel && raised != first); // pode ser menos área que 3 φ 20 com bitola menor
+        // Nenhuma combinação de menos área das bitolas do critério fecha (até 2 camadas).
+        Assert.DoesNotContain(criteria.BarDiameters.SelectMany(phi => Enumerable.Range(2, 12).Select(n => new Reacao.Codes.Concrete.Detailing.ChosenBars(n, phi, 1))),
+            b => b.Area >= steel && b.Area < raised.Area - 1e-12 && Wk(b) <= 0.2e-3
+                && Reacao.Codes.Concrete.Detailing.BarChoice.ForArea(b.Area * (1 - 1e-9), 0.20, 0.03, 0.005, 0.019, [b.Diameter]).Layers <= 2);
+        Assert.Null(ConcreteMemberDesigner.CrackBars(steel, 120, 0.20, 0.20, 0.50, 0.455, 0.045, 0.03, criteria, c, 0.02e-3));
     }
 
     [Fact]

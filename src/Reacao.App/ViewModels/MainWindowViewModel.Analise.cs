@@ -322,6 +322,9 @@ public sealed partial class MainWindowViewModel
             Message += " " + _l["analysis.pdelta.single.warning"] + " " + squeezed.Text;
         else if (set.Messages.Any(m => m.Code == "PDELTA_RIGIDEZ_UNICA"))
             Message += " " + _l["analysis.pdelta.single.used"];
+        // Projeto gravado antes de correções contra a segurança: o cálculo novo já as usa, mas o gerado e o entregue não.
+        if (set.HasResults && SafetyRedoMessage() is { Length: > 0 } redo)
+            Message += " " + redo;
         if (set.HasResults)
         {
             Ribbon.Select(RibbonTab.Results);

@@ -36,7 +36,7 @@
   "concreteModule.forces.column": "Nd = {0} kN, Md,tot,y = {1} kN·m, Md,tot,z = {2} kN·m ({3}); utilization {4} %",
   "concreteModule.column.bars": "Adopted bars: {0} (required As {1} cm²); ties {2}.",
   "concreteModule.spacing.title": "Clear spacing between bars",
-  "concreteModule.spacing.message": "{0} stretches with bars closer than the minimum clear spacing; the first: {1}",
+  "concreteModule.spacing.message": "{0} stretch(es) with bars closer than the minimum clear spacing; the first: {1} To fix it, in the reinforcement tab use a larger diameter with fewer bars or move bars to a second layer, or widen the member; where it crosses another member, shift the bars of one of them.",
   "concreteModule.fails": "Some check fails: increase the reinforcement or the stirrups.",
   "concreteModule.error.noResults": "Calculate the model (Analysis › Run, F5) to see the forces and the detailing.",
   "concreteModule.error.beam": "This beam cannot be detailed: rectangular, T or L section in C20 to C90 concrete with forces in the ultimate combinations.",

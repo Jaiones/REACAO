@@ -13,7 +13,7 @@ using Reacao.OpenFoam;
 namespace Reacao.App.ViewModels.Panes;
 
 /// <summary>Cp médio de um pano numa direção, para a tabela da tela.</summary>
-public sealed record OpenFoamCpRow(int Panel, string Direction, string Cp, string Deviation, bool Stable);
+public sealed record OpenFoamCpRow(int Panel, string Direction, string Cp, string Deviation, bool Stable, string Ce = "", bool BelowTable = false);
 
 /// <summary>
 /// Túnel virtual pelo OpenFOAM do usuário (F.6, ADR 0230): acha a instalação, gera um caso por direção marcada sobre os
@@ -327,16 +327,39 @@ public sealed partial class OpenFoamViewModel : Document
     private void ShowTunnel()
     {
         Results.Clear();
+        var model = _document.WindTunnel.Count > 0 && _document.Wind is not null ? ModelBridge.ToModel(_document) : null;
         foreach (var t in _document.WindTunnel)
         {
             // Pano a pano pelas mensagens; arquivo sem elas marca a direção inteira.
             var unconverged = OpenFoamRunner.UnconvergedPanels(t.Messages);
+            var table = NormCe(model, t);
             foreach (var cp in t.Panels)
+            {
+                var ce = double.NaN;
+                var hasCe = table?.TryGetValue(cp.Panel, out ce) == true;
                 Results.Add(new OpenFoamCpRow(cp.Panel, Angle(t.Direction), cp.Cp.ToString("+0.00;-0.00;0.00", _l.Culture),
                     cp.StandardDeviation.ToString("0.000", _l.Culture),
-                    t.Stable || (unconverged.Count > 0 && !unconverged.Contains(cp.Panel))));
+                    t.Stable || (unconverged.Count > 0 && !unconverged.Contains(cp.Panel)),
+                    hasCe ? ce.ToString("+0.00;-0.00;0.00", _l.Culture) : "—",
+                    hasCe && Math.Abs(cp.Cp) < Math.Abs(ce) - OpenFoamWindCases.TableTolerance));
+            }
         }
         ShowFlowDirections();
+    }
+
+    /// <summary>Ce da tabela da norma ao lado do Cp (o mesmo do aviso de carga menor); nulo quando a norma não cobre.</summary>
+    private IReadOnlyDictionary<int, double>? NormCe(StructuralModel? model, WindTunnelDirection t)
+    {
+        if (model is null || _document.Wind is not { } wind) return null;
+        try
+        {
+            var code = wind.Edition == "NBR6123:1988" ? Nbr6123.Edition1988 : Nbr6123.Edition2023;
+            return OpenFoamWindCases.TableCe(model, code, t.Direction, t.Panels.Select(p => p.Panel).ToList());
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or FormatException)
+        {
+            return null; // forma que as tabelas não cobrem: a coluna fica com traço
+        }
     }
 
     /// <summary>O projeto guarda direções rodadas para virar casos de carga.</summary>

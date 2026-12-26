@@ -29,6 +29,7 @@ public static partial class AssistantReports
         var model = ModelBridge.ToModel(document);
         var notChecked = new List<int>();
         var pending = new List<string>();
+        var tubeJoints = new List<string>();
         string? checksNotice = null;
         if (result.Model is null)
             checksNotice = "O modelo não calculou: as verificações não rodaram (veja as mensagens).";
@@ -37,6 +38,7 @@ public static partial class AssistantReports
         else
         {
             var (results, _) = Design(model, forces, null);
+            tubeJoints = TubeJointPendencies(model, forces);
             notChecked.AddRange(results.Where(r => r.Status == CheckStatus.NotChecked).Select(r => r.MemberId).Order());
             // Uma linha por pendência, com as barras dela: barra a barra, a árvore de Natal de teste passava de 150 kB.
             pending.AddRange(results.Where(r => r.Pending().Count > 0)
@@ -55,7 +57,7 @@ public static partial class AssistantReports
         var used = lost.Concat(loose).Select(m => m.Codigo).Append("PANO_SEM_VENTO").ToHashSet();
         var others = messages.Where(m => !used.Contains(m.Codigo) && !IsLostByAnalysis(m)
             && m.Severidade is nameof(MessageSeverity.Error) or nameof(MessageSeverity.Warning)).ToList();
-        var omitted = new ReviewChecks(DesignCoverage.Outside(model), notChecked, pending, checksNotice)
+        var omitted = new ReviewChecks([.. DesignCoverage.Outside(model), .. tubeJoints], notChecked, pending, checksNotice)
         {
             LigacoesNaoVerificadas = connections,
             FundacoesNaoVerificadas = foundations,

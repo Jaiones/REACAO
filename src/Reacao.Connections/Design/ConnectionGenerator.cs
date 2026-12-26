@@ -67,7 +67,10 @@ public static class ConnectionGenerator
     /// têm nós com duas barras alinhadas.</param>
     /// <param name="nodes">Só estes nós (os escolhidos na janela de Ligações); nulo, todos.</param>
     public static GeneratedConnections Generate(StructuralModel model, ConnectionKind kind = ConnectionKind.ShearPlate, bool splices = false,
-        IReadOnlySet<int>? nodes = null)
+        IReadOnlySet<int>? nodes = null) => Generate(model, kind, splices, nodes, null);
+
+    /// <summary>A geração, que avisa em <paramref name="skipped"/> cada viga de perfil I que chega a um apoio e fica sem ligação, com o motivo.</summary>
+    internal static GeneratedConnections Generate(StructuralModel model, ConnectionKind kind, bool splices, IReadOnlySet<int>? nodes, Action<UnresolvedJunction>? skipped)
     {
         ArgumentNullException.ThrowIfNull(model);
         return Generate(model, splices, nodes, (id, node, support, beam, face, top) =>
@@ -77,7 +80,7 @@ public static class ConnectionGenerator
             var wanted = top ? ConnectionKind.EndPlate : kind == ConnectionKind.EndPlate && face == SupportFace.GirderWeb ? ConnectionKind.ShearPlate : kind;
             var chosen = top ? options.FirstOrDefault(o => o.Kind == wanted) : options.FirstOrDefault(o => o.Kind == wanted) ?? options.FirstOrDefault();
             return chosen?.Connection;
-        });
+        }, skipped: skipped);
     }
 
     /// <summary>
@@ -360,20 +363,32 @@ public static class ConnectionGenerator
     /// Emendas e bases pela escolha: emenda de viga articulada vira talas só na alma (<see cref="ClassicTemplates.ShearSplice"/>);
     /// com os esforços, as engastadas sobem pelo momento (<see cref="SpliceBaseSizing"/>).
     /// </summary>
-    private static GeneratedConnections Finished(this GeneratedConnections g, StructuralModel model, ConnectionPreference preference, IDesignForces? forces) => g with
+    private static GeneratedConnections Finished(this GeneratedConnections g, StructuralModel model, ConnectionPreference preference, IDesignForces? forces)
     {
-        Connections = g.Connections.Select(c => c switch
+        SteelConnection Finish(SteelConnection c) => c switch
         {
             SpliceConnection s when !(Rigid(model.Members.First(m => m.Id == s.MemberA), s.Node, preference.Rigid) && Rigid(model.Members.First(m => m.Id == s.MemberB), s.Node, preference.Rigid)) && Math.Abs(Direction(model.Members.First(m => m.Id == s.MemberA), s.Node).Z) <= Math.Sin(25 * Math.PI / 180) =>
                 ClassicTemplates.ShearSplice(model, s.Id, s.Node, s.MemberA, s.MemberB),
             SpliceConnection s when forces is not null => SpliceBaseSizing.Size(model, forces, s),
             ColumnBaseConnection b when forces is not null => (SteelConnection)SpliceBaseSizing.Size(model, forces, b),
             _ => c,
-        }).ToList(),
-    };
+        };
+        try
+        {
+            // Cada base confere a escada em todas as combinações, sem depender das outras. Uma por vez para cada thread: elas vêm
+            // juntas na lista, e em faixas iguais caíam todas na mesma.
+            return g with { Connections = [.. System.Collections.Concurrent.Partitioner.Create(g.Connections, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering).AsParallel().AsOrdered().Select(Finish)] };
+        }
+        catch (AggregateException e) when (e.InnerExceptions.Count > 0)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerExceptions[0]);
+            throw;
+        }
+    }
 
     private static GeneratedConnections Generate(StructuralModel model, bool splices, IReadOnlySet<int>? nodes,
-        Func<int, int, Member, Member, SupportFace, bool, SteelConnection?> choose, Func<List<SteelConnection>, List<SteelConnection>>? finish = null)
+        Func<int, int, Member, Member, SupportFace, bool, SteelConnection?> choose, Func<List<SteelConnection>, List<SteelConnection>>? finish = null,
+        Action<UnresolvedJunction>? skipped = null)
     {
         var next = model.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max() + 1;
         var existing = model.Connections.Select(c => (c.Node, c.SupportedMember)).ToHashSet();
@@ -400,6 +415,7 @@ public static class ConnectionGenerator
                     // Pé do pilar (nenhum pilar desce do nó): a ligação ficaria abaixo do pilar; sem ligação.
                     if (!columns.Any(c => Direction(c, node.Id).Z < 0))
                     {
+                        skipped?.Invoke(new(node.Id, beam.Id, "viga no pé do pilar: sem modelo pronto"));
                         continue;
                     }
 
@@ -417,6 +433,7 @@ public static class ConnectionGenerator
                         if (depth is null || !beams.Any(b => b != beam && Classic(b) && Face(s, Direction(b, node.Id)) == SupportFace.ColumnFlange
                             && Fits(b, s, SupportFace.ColumnFlange) && ConnectionChecks.Dimension(b, "d") >= depth - 1e-9))
                         {
+                            skipped?.Invoke(new(node.Id, beam.Id, "viga na alma do topo do pilar, sem outra ao menos tão alta na mesa: o pilar acaba na altura da ligação; suba o pilar ou modele a ligação"));
                             continue;
                         }
 
@@ -455,11 +472,14 @@ public static class ConnectionGenerator
 
                 if (support is null || !Classic(support) || !Fits(beam, support, face))
                 {
+                    if (support is not null)
+                        skipped?.Invoke(new(node.Id, beam.Id, !Classic(support) ? $"o apoio {support.Id} não é perfil I de catálogo" : $"a viga {beam.Section.Name} não cabe no apoio {support.Section.Name}"));
                     continue;
                 }
 
                 if (choose(next, node.Id, support, beam, face, top) is not { } c)
                 {
+                    skipped?.Invoke(new(node.Id, beam.Id, $"nenhum modelo pronto cabe na alma da viga {beam.Section.Name}"));
                     continue;
                 }
 

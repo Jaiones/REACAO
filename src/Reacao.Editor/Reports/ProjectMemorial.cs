@@ -83,7 +83,7 @@ public static partial class ProjectMemorial
                 var ids = document.Members.Where(which).Select(m => m.Id).ToList();
                 if (ids.Count == 0)
                     return;
-                var checks = CheckInChunks(designer, document, forces, ids, n => Step(group, n), cancellationToken);
+                var checks = CheckWithProgress(designer, document, forces, ids, n => Step(group, n), cancellationToken);
                 results.AddRange(checks);
                 elements.AddRange(checks.OrderBy(r => r.MemberId).Select(r => ApostilaDocument.Named(document, r) with { Group = group }));
             }
@@ -203,20 +203,26 @@ public static partial class ProjectMemorial
     }
 
     /// <summary>
-    /// Verifica as barras em pedaços, para dar andamento e parar no Cancelar entre um pedaço e outro (galpão com ponte: minutos).
-    /// Cada pedaço ainda roda em paralelo dentro do verificador.
+    /// Verifica as barras com andamento (galpão com ponte: minutos), avisado de 40 em 40 avos. Todas de uma vez: em pedaços,
+    /// as threads esperavam a barra mais demorada de cada um (um quarto do tempo no prédio de aço).
     /// </summary>
-    public static IReadOnlyList<MemberCheckResult> CheckInChunks(IMemberDesigner designer, StructuralModel model, IDesignForces forces,
+    /// <param name="checkedCount">Quantas barras ficaram prontas desde o aviso anterior; nunca dois avisos ao mesmo tempo.</param>
+    public static IReadOnlyList<MemberCheckResult> CheckWithProgress(IMemberDesigner designer, StructuralModel model, IDesignForces forces,
         IReadOnlyList<int> ids, Action<int>? checkedCount = null, CancellationToken cancellationToken = default)
     {
-        var all = new List<MemberCheckResult>(ids.Count);
-        foreach (var chunk in ids.Chunk(Math.Max(64, ids.Count / 40)))
+        var (gate, ready, step) = (new object(), 0, Math.Max(1, ids.Count / 40));
+        var all = designer.Check(model, forces, ids, cancellationToken, () =>
         {
-            all.AddRange(designer.Check(model, forces, chunk, cancellationToken));
-            cancellationToken.ThrowIfCancellationRequested();
-            checkedCount?.Invoke(chunk.Length);
-        }
-
+            lock (gate)
+            {
+                if (++ready < step)
+                    return;
+                checkedCount?.Invoke(ready);
+                ready = 0;
+            }
+        });
+        if (ready > 0)
+            checkedCount?.Invoke(ready);
         return all;
     }
 

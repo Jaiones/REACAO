@@ -49,13 +49,23 @@ public sealed partial class ConcreteMemberDesigner
         var cross = CrossOffsets(model, m, forces);
         var d = h - cover - phiT - 0.01 - Math.Max(cross.Bottom, cross.Top);
 
+        // Momento da combinação frequente por face, para as barras atenderem também a abertura de fissuras (como a verificação).
+        var frequent = model.Combinations.FirstOrDefault(c => c.Kind == CombinationKind.ServiceFrequent
+            && forces.Combinations.Any(f => !f.Ultimate && f.Name == c.Name)) is { } fc ? forces.Stations(m.Id, fc.Name) : [];
+        var limit = Beams.BeamCracking.Limit(criteria.Exposure);
+
         // Escolha com d de uma barra de 20 mm e, se a bitola achada der d menor, de novo com o d dela.
-        AdoptedBars Choose(double moment)
+        AdoptedBars Choose(double moment, int sign)
         {
+            var ms = frequent.Count > 0 ? frequent.Max(f => sign * f.My) : 0;
             AdoptedBars For(double dd)
             {
                 var steel = RectangularBeamFlexure.Design(b, h, dd, cover + phiT + 0.01, moment, concrete).As;
                 var c = BarChoice.ForArea(steel, b, cover, phiT, criteria.Aggregate, criteria.BarDiameters);
+                var edge = cover + phiT + c.Diameter / 2;
+                if (ms > 0 && CrackWidth(c, ms, b, b, h, dd, edge, concrete) > limit
+                    && CrackBars(steel, ms, b, b, h, dd, edge, cover, criteria, concrete, limit) is { } better)
+                    c = better;
                 return new AdoptedBars(Math.Max(2, c.Count), c.Diameter);
             }
 
@@ -66,9 +76,9 @@ public sealed partial class ConcreteMemberDesigner
 
         try
         {
-            bottom ??= Choose(envelope.Max(p => p.MPositive));
+            bottom ??= Choose(envelope.Max(p => p.MPositive), 1);
             var negative = -envelope.Min(p => p.MNegative);
-            top ??= negative > 1e-6 ? Choose(negative) : null;
+            top ??= negative > 1e-6 ? Choose(negative, -1) : null;
             if (stirrups is null)
             {
                 var vMax = envelope.Max(p => Math.Abs(p.V));
