@@ -7,7 +7,7 @@
         x:Class="Reacao.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding WindowTitle}"
-        Width="1600" Height="940" MinWidth="1100" MinHeight="680"
+        Width="1600" Height="940" MinWidth="860" MinHeight="480"
         WindowStartupLocation="CenterScreen"
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaTitleBarHeightHint="44">
@@ -112,6 +112,10 @@
     <!-- Abas pelo fluxo de trabalho -->
     <Border DockPanel.Dock="Top" Height="36" Background="{DynamicResource R.Bg0}" BorderThickness="0,0,0,1"
             BorderBrush="{DynamicResource R.Line}" Padding="14,0">
+      <DockPanel>
+      <!-- Recolher a faixa (tela baixa: ela recolhe sozinha abaixo de 640 pontos de altura) -->
+      <Button DockPanel.Dock="Right" Classes="flat" Padding="8,2" VerticalAlignment="Center" Command="{Binding Ribbon.ToggleCollapsedCommand}"
+              ToolTip.Tip="{l:Tr ribbon.collapse.tip}" Content="{Binding Ribbon.CollapseGlyph}" FontSize="12" />
       <ItemsControl ItemsSource="{Binding Ribbon.Tabs}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate>
@@ -127,10 +131,11 @@
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
+      </DockPanel>
     </Border>
 
     <!-- Faixa de comandos da aba ativa -->
-    <Border DockPanel.Dock="Top" Height="82" Background="{DynamicResource R.Bg1}" BorderThickness="0,0,0,1"
+    <Border DockPanel.Dock="Top" Height="82" IsVisible="{Binding Ribbon.IsBandVisible}" Background="{DynamicResource R.Bg1}" BorderThickness="0,0,0,1"
             BorderBrush="{DynamicResource R.Line}" Padding="10,0">
       <ItemsControl ItemsSource="{Binding Ribbon.SelectedTab.Groups}" VerticalAlignment="Center">
         <ItemsControl.ItemsPanel>

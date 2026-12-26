@@ -34,12 +34,22 @@ public partial class MainWindow : Window
 
     private Avalonia.Threading.DispatcherTimer? _autoSaveTimer;
 
+    // Tela baixa: a faixa de comandos recolhe sozinha pela altura útil, também quando o Windows maximiza.
+    protected override void OnPropertyChanged(Avalonia.AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == ClientSizeProperty)
+            Vm?.Ribbon.FitHeight(ClientSize.Height);
+    }
+
     /// <summary>Liga os diálogos de verdade e os atalhos do registro de comandos.</summary>
     private void Attach()
     {
         if (Vm is not { } vm)
             return;
         vm.StatusBar.UpdateMemory(Environment.WorkingSet);
+        if (ClientSize.Height > 0)
+            vm.Ribbon.FitHeight(ClientSize.Height);
         // Cópia automática (5.4h): zero minutos desliga.
         _autoSaveTimer?.Stop();
         _autoSaveTimer = vm.AutoSaveMinutes > 0
