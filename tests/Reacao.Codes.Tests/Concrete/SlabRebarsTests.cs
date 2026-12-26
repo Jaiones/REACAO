@@ -106,6 +106,24 @@ public class SlabRebarsTests
     }
 
     [Fact]
+    public void Negative_stops_at_the_outer_edges_of_the_two_slabs()
+    {
+        // Sacada de 1 m (x 0 a 1) ao lado de laje de 4 m (x 1 a 5), como as do prédio de Paiva com vazio além da laje
+        // grande: com momento negativo na laje toda, o diagrama manda o negativo além das bordas; ele para a um cobrimento
+        // da borda de fora de cada laje. A borda livre da sacada (x = 0) também não passa do contorno para dentro.
+        var model = new StructuralModel();
+        model.SetPlate(Slab(1, 0, 1));
+        model.SetPlate(Slab(2, 1, 5));
+        model.SlabReinforcements = [.. new[] { 1, 2 }.Select(i => new SlabReinforcement(i) { TopX = new SlabBars(0.008, 0.20) })];
+        var moments = Enumerable.Range(0, 20).Select(k => new SlabMoment(new Vector3(0.125 + 0.25 * k, 2.5, 3), -10, 0)).ToList();
+        var r = ConcreteMemberDesigner.SlabRebars(model, 1, moments: moments)!;
+        var shared = r.Bars.Single(b => b.Mark == "N3");
+        Assert.Equal(r.Cover, shared.Points[0].X, 9);
+        Assert.Equal(5 - r.Cover, shared.Points[1].X, 9);
+        Assert.InRange(r.Bars.Single(b => b.Mark == "N4").Points[2].X, 0, 1 - r.Cover + 1e-9);
+    }
+
+    [Fact]
     public void Openings_cut_the_mesh_and_get_edge_bars()
     {
         // Abertura de 1 × 1 m em (1,5…2,5; 2…3), inferior em x φ10 c/10: as barras com y entre 2 e 3 param a um

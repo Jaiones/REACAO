@@ -349,13 +349,39 @@ public class ConcreteMemberDesignerTests
         walled.AddShell(new ShellElement(1, top, w1, w2, w3, 0.20, walled.Members.First().Material));
         Assert.Contains(Check(walled).Notes, n => n.Id == "VIGA_PAREDE");
 
-        // Viga transversal no nó do meio pode ser apoio indireto: não encerra o vão, mas o trecho de 2 m vira pendência.
-        var crossed = Two(false);
-        crossed.AddNode(4, 2, 3, 0);
-        crossed.AddMember(new Member(3, crossed.GetNode(2), crossed.GetNode(4), crossed.Members.First().Section, crossed.Members.First().Material) { Design = new MemberDesign { Role = MemberRole.Beam } });
-        var indirect = Check(crossed);
+        // Viga transversal de mesma altura que atravessa o nó do meio pode ser apoio indireto: não encerra o vão, mas o
+        // trecho de 2 m vira pendência. A que só morre no nó é apoiada por esta: sem pendência.
+        StructuralModel Crossed(bool through)
+        {
+            var c = Two(false);
+            var (sec, mat) = (c.Members.First().Section, c.Members.First().Material);
+            c.AddNode(4, 2, 3, 0);
+            c.AddMember(new Member(3, c.GetNode(2), c.GetNode(4), sec, mat) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            if (through)
+            {
+                c.AddNode(8, 2, -3, 0);
+                c.AddMember(new Member(4, c.GetNode(8), c.GetNode(2), sec, mat) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            }
+            return c;
+        }
+
+        var indirect = Check(Crossed(true));
         Assert.DoesNotContain(indirect.Notes, n => n.Id == "VIGA_PAREDE");
         Assert.Contains(indirect.Notes, n => n.Id == "VIGA_PAREDE_APOIO_INDIRETO" && PendingChecks.IsPending(n));
+        Assert.DoesNotContain(Check(Crossed(false)).Notes, n => n.Id == "VIGA_PAREDE_APOIO_INDIRETO");
+
+        // Balanço de 1 m, h = 0,40, depois de um vão, com viga de borda na ponta (sacada): a ponta é solta, não apoio, e o
+        // balanço (ℓ > d) não é viga-parede contínua (ℓ/h = 2,5 < 3 saía viga-parede).
+        var balcony = Model(0.20, 0.40, MemberRole.Beam, 2);
+        balcony.AddSupport(Support.Pinned(balcony.GetNode(1)));
+        balcony.AddSupport(Support.Pinned(balcony.GetNode(2)));
+        var (bs, bm) = (balcony.Members.First().Section, balcony.Members.First().Material);
+        balcony.AddNode(3, 3, 0, 0);
+        balcony.AddNode(4, 3, 2, 0);
+        balcony.AddMember(new Member(2, balcony.GetNode(2), balcony.GetNode(3), bs, bm) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        balcony.AddMember(new Member(3, balcony.GetNode(3), balcony.GetNode(4), bs, bm) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        Assert.DoesNotContain(new ConcreteMemberDesigner().Check(balcony, new Forces([new(1, 0, 0, 10, 0, 10, 0)])).First(r => r.MemberId == 2).Notes,
+            n => n.Id == "VIGA_PAREDE");
 
         // Balanço mais curto que a altura útil é consolo (22.5.1.1).
         Assert.Contains(Check(Simple(0.80, 0.5, end: false)).Notes, n => n.Id == "VIGA_PAREDE" && n.Message.Contains("consolo"));

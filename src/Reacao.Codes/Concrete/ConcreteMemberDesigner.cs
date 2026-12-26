@@ -520,7 +520,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var supported = model.Supports.Select(s => s.Node.Id).ToHashSet();
         var span = m.Length;
         // Free: ponta solta; Continues: a viga segue além do apoio; Run: o que a corrida somou além da barra; Indirect: o que
-        // somou até o primeiro nó com viga transversal (apoio indireto possível, que não encerra o vão).
+        // somou até o primeiro nó cruzado por viga transversal pelo menos tão alta (apoio indireto possível, que não encerra o vão).
         (bool Free, bool Continues, double Run, double? Indirect) Follow(Member at, Node n)
         {
             double run = 0;
@@ -533,9 +533,14 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 // Parede de cascas embaixo do nó apoia a viga como um pilar.
                 if (supported.Contains(n.Id) || here.Any(o => IsRole(model, o, MemberRole.Column) || Math.Abs(Along(o, n).Z) > 0.7) || WallBelow(model, n))
                     return (false, next is not null, run, indirect);
+                // Ponta sem pilar: solta, ou só com a viga de borda que morre nela (balanço que carrega a viga da ponta, como na
+                // sacada); viga que atravessa o nó é apoio indireto e encerra o vão.
                 if (next is null || !seen.Add(next.Id))
-                    return (here.Count == 0, false, run, indirect);
-                if (indirect is null && here.Any(o => o.Id != next.Id && IsConcrete(o.Material) && Math.Abs(Vector3.Dot(Along(o, n), dir)) < 0.98))
+                    return (here.Count == 0 || next is null && here.Count == 1 && Math.Abs(Vector3.Dot(Along(here[0], n), dir)) < 0.98, false, run, indirect);
+                // Só viga transversal que atravessa o nó e não é mais baixa: a que morre nele, ou a mais baixa, é apoiada por esta.
+                var cross = here.Where(o => o.Id != next.Id && IsConcrete(o.Material) && Math.Abs(Vector3.Dot(Along(o, n), dir)) < 0.98
+                    && WebOf(o) is { } web && web.H >= h - 1e-6).ToList();
+                if (indirect is null && cross.Any(o => cross.Any(q => Vector3.Dot(Along(o, n), Along(q, n)) < -0.98)))
                     indirect = run;
                 span += next.Length;
                 run += next.Length;
@@ -550,7 +555,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 : new CriteriaIssue(CriteriaIssueKind.Error, "VIGA_PAREDE",
                     $"Balanço de {span:0.##} m com altura útil de {d:0.##} m: é consolo (22.5), e a conta de viga esbelta não vale (barra não verificada). Use o cálculo de consolo do módulo Concreto."), false);
         var limit = a.Continues || b.Continues ? 3 : 2;
-        if (ratio >= limit)
+        if (ratio >= limit - 1e-9) // 1,2/0,4 dá 2,9999...: ℓ/h igual ao limite não é viga-parede
         {
             // Medido até as vigas transversais, o vão pode cair abaixo de ℓ/h = 3: se elas apoiam esta viga, ela é viga-parede.
             var shortSpan = m.Length + (a.Indirect ?? a.Run) + (b.Indirect ?? b.Run);

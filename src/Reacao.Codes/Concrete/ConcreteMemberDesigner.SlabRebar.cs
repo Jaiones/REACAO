@@ -168,15 +168,20 @@ public sealed partial class ConcreteMemberDesigner
                 var otherRect = Rect(Frame(plate), other.Outline);
                 var reach = NegativeReach * Math.Max(lx, Math.Min(otherRect.X1 - otherRect.X0, otherRect.Y1 - otherRect.Y0));
                 var n = (int)Math.Floor((o1 - o0 - 2 * cover) / layer.Spacing + 1e-9) + 1;
-                list.Add(Bar("N3", phi, parallelToY, line - Math.Max(reach, Diagram(parallelToY, line, o0, o1, -1, phi)),
-                    line + Math.Max(reach, Diagram(parallelToY, line, o0, o1, 1, phi)), o0 + cover, z, n, layer.Spacing));
+                // O negativo não passa da borda de fora das duas lajes: além dela pode não haver laje (vazio entre sacadas).
+                var (lo, hi) = parallelToY
+                    ? (Math.Min(rect.X0, otherRect.X0) + cover, Math.Max(rect.X1, otherRect.X1) - cover)
+                    : (Math.Min(rect.Y0, otherRect.Y0) + cover, Math.Max(rect.Y1, otherRect.Y1) - cover);
+                list.Add(Bar("N3", phi, parallelToY, Math.Max(lo, line - Math.Max(reach, Diagram(parallelToY, line, o0, o1, -1, phi))),
+                    Math.Min(hi, line + Math.Max(reach, Diagram(parallelToY, line, o0, o1, 1, phi))), o0 + cover, z, n, layer.Spacing));
             }
             else
             {
                 // Sem continuidade: do apoio (4 cm além do eixo) para dentro, com gancho para baixo no apoio.
                 var n = (int)Math.Floor((s1 - s0 - 2 * cover) / layer.Spacing + 1e-9) + 1;
                 var outer = line - inward * SlabDetailing.SupportExtension;
-                var inner = line + inward * Math.Max(EdgeReach * lx, Diagram(parallelToY, line, s0, s1, inward, phi));
+                var (far0, far1) = parallelToY ? (rect.X0 + cover, rect.X1 - cover) : (rect.Y0 + cover, rect.Y1 - cover);
+                var inner = Math.Clamp(line + inward * Math.Max(EdgeReach * lx, Diagram(parallelToY, line, s0, s1, inward, phi)), far0, far1);
                 var bar = Bar("N4", phi, parallelToY, Math.Min(outer, inner), Math.Max(outer, inner), s0 + cover, z, n, layer.Spacing);
                 var leg = h - 2 * cover - phi;
                 var hookAt = inward > 0 ? bar.Points[0] : bar.Points[1];
