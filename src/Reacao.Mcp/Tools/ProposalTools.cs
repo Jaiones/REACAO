@@ -13,7 +13,12 @@ namespace Reacao.Mcp.Tools;
 public sealed class ProposalTools
 {
     /// <summary>Leitura dos argumentos: o "tipo" da operação pode vir fora de ordem, porque clientes MCP reordenam as chaves do JSON.</summary>
-    public static System.Text.Json.JsonSerializerOptions JsonOptions { get; } = new(McpJsonUtilities.DefaultOptions) { AllowOutOfOrderMetadataProperties = true };
+    public static System.Text.Json.JsonSerializerOptions JsonOptions { get; } = new(McpJsonUtilities.DefaultOptions)
+    {
+        AllowOutOfOrderMetadataProperties = true,
+        // aproveitamento infinito (resistência nula, como o painel de alma com N acima de N_y) sai "Infinity", não erro
+        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals,
+    };
 
     /// <summary>Como <see cref="JsonOptions"/>, mas campo que a operação não tem é erro.</summary>
     public static System.Text.Json.JsonSerializerOptions Strict { get; } = new(JsonOptions)
@@ -28,6 +33,13 @@ public sealed class ProposalTools
     /// cliente só como "An error occurred invoking", e o assistente tentava de outro jeito em vez de dizer ao usuário
     /// que o Reação não faz aquilo. Campo a mais também é recusado: lido em silêncio, ele sumia sem aviso.
     /// </summary>
+    /// <summary>Resposta ao pedido que o cliente cancelou no meio: o cálculo parou e o modelo não mudou.</summary>
+    public static ModelContextProtocol.Protocol.CallToolResult Cancelled() => new()
+    {
+        IsError = true,
+        Content = [new ModelContextProtocol.Protocol.TextContentBlock { Text = "Cancelado: o cálculo parou no meio e nada mudou no modelo. Diga isso ao usuário e espere o próximo pedido." }],
+    };
+
     public static ModelContextProtocol.Protocol.CallToolResult? CheckOperations(ModelContextProtocol.Protocol.CallToolRequestParams? request) =>
         request?.Name is ("reacao_propor" or "reacao_analisar_proposta") && request.Arguments?.TryGetValue("operacoes", out var ops) == true
             && Problem(ops) is { } text
@@ -121,42 +133,7 @@ public sealed class ProposalTools
     }
 
     /// <summary>O nome conhecido mais perto (sem acento, maiúscula, espaço ou hífen, e até 3 letras trocadas), ou nulo.</summary>
-    internal static string? Nearest(string name, IEnumerable<string> known)
-    {
-        static string Plain(string s) => new string(s.Normalize(System.Text.NormalizationForm.FormD)
-            .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark && c is not ('_' or ' ' or '-'))
-            .ToArray()).ToLowerInvariant();
-
-        static int Distance(string a, string b)
-        {
-            var d = new int[b.Length + 1];
-            var previous = new int[b.Length + 1];
-            var before = new int[b.Length + 1];
-            for (var j = 0; j <= b.Length; j++) d[j] = j;
-            for (var i = 1; i <= a.Length; i++)
-            {
-                (previous, before) = (before, previous);
-                Array.Copy(d, before, d.Length);
-                var diagonal = d[0];
-                d[0] = i;
-                for (var j = 1; j <= b.Length; j++)
-                {
-                    var up = d[j];
-                    d[j] = Math.Min(Math.Min(d[j] + 1, d[j - 1] + 1), diagonal + (a[i - 1] == b[j - 1] ? 0 : 1));
-                    // duas letras trocadas de lugar ("valro") contam como um erro só
-                    if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1])
-                        d[j] = Math.Min(d[j], previous[j - 2] + 1);
-                    diagonal = up;
-                }
-            }
-
-            return d[b.Length];
-        }
-
-        var plain = Plain(name);
-        return known.Select(k => (k, d: Distance(plain, Plain(k)))).Where(x => x.d <= Math.Min(3, Math.Max(1, plain.Length / 4)))
-            .OrderBy(x => x.d).Select(x => x.k).FirstOrDefault();
-    }
+    internal static string? Nearest(string name, IEnumerable<string> known) => ProposalNames.Nearest(name, known);
 
     private static Type? OperationAt(System.Text.Json.JsonElement? operations, string? path)
     {

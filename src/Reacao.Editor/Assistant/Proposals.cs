@@ -14,7 +14,7 @@ namespace Reacao.Editor.Assistant;
 
 /// <summary>Proposta recusada na validação: o texto diz o motivo, em português.</summary>
 public sealed class ProposalException(string message)
-    : Exception(System.Text.RegularExpressions.Regex.Replace(message, @" \(Parameter '[^']*'\)", ""));
+    : Exception(ProposalNames.WithGuess(System.Text.RegularExpressions.Regex.Replace(message, @" \(Parameter '[^']*'\)", "")));
 
 /// <summary>Uma linha da diferença mostrada na tela: o alvo, o valor de agora e o proposto.</summary>
 public sealed record ProposalChange(string Alvo, string Antes, string Depois);
@@ -89,6 +89,17 @@ public abstract record ProposalOperation
     /// <summary>Aviso para uma barra só: 5 m digitados em cm dão 500 m, abaixo do limite de 1 km das coordenadas.</summary>
     private protected static string MemberLengthWarning(double meters) =>
         meters > 1000 ? LengthWarning(meters) : meters > 100 ? " (barra com mais de 100 m: confira se não veio em cm)" : "";
+
+    /// <summary>
+    /// Recusa medida em metros grande demais para o que ela é (ϕ 12,5 "m", sapata de 180 m): o mais comum é ter vindo em
+    /// mm ou cm. O cliente converte e mostra a conversão.
+    /// </summary>
+    private protected static void Small(string what, double meters, double max, string unit)
+    {
+        if (Math.Abs(meters) > max)
+            throw new ProposalException($"{what} {F(meters)} m: parece ter vindo em {unit} ({F(meters)} {unit} = {F(meters / (unit == "mm" ? 1000 : 100))} m). " +
+                "Escreva em metros e mostre a conversão na justificativa.");
+    }
 
     private protected static void Finite(string what, params double[] values)
     {
@@ -828,8 +839,19 @@ public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1,
             : throw new ProposalException($"Latitude {F(lat)}°, longitude {F(lon)}° fica fora do mapa de isopletas: informe V0.");
     }
 
+    /// <summary>"III", "iii", "3", "Cat. III" ou "categoria 3" dão "III".</summary>
+    private static string CategoryName(string? text)
+    {
+        var t = System.Text.RegularExpressions.Regex.Replace(text?.Trim().ToUpperInvariant() ?? "", @"^(CATEGORIA|CAT\.?)\s*", "");
+        return t switch { "1" => "I", "2" => "II", "3" => "III", "4" => "IV", "5" => "V", _ => t };
+    }
+
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
+        // Acima do mapa (50 m/s) e na faixa de 30 a 50 m/s em km/h (108 a 180) o mais comum é o V0 ter vindo em km/h.
+        if (V0 is > 50 and <= 180 && V0 / 3.6 is >= 30 and <= 50)
+            throw new ProposalException($"V0 {F(V0)} m/s passa do mapa de isopletas (30 a 50 m/s): se veio em km/h, {F(V0)} km/h = {F(Math.Round(V0 / 3.6, 1))} m/s. " +
+                "Escreva em m/s e mostre a conversão na justificativa.");
         var settings = Settings(d);
         if (settings.Validate() is { Count: > 0 } errors)
             throw new ProposalException(string.Join(" ", errors));
@@ -899,7 +921,7 @@ public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1,
         Edition = Edicao,
         V0 = BasicSpeed().V0,
         S1 = S1,
-        Category = Categoria?.Trim().ToUpperInvariant() ?? "",
+        Category = CategoryName(Categoria),
         BuildingClass = string.IsNullOrWhiteSpace(Classe) ? null : Classe.Trim().ToUpperInvariant(),
         S3Group = GrupoS3,
         Cpi = Cpi is { Count: > 0 } ? Cpi : OnlySettings(d) ? [0] : [],
