@@ -140,7 +140,7 @@ public sealed partial class ProfileSwapViewModel : ObservableObject
         var ok = result.Status == CheckStatus.Ok;
         var mass = composite ? section.Area * CatalogProfile.SteelDensity : profile.MassPerMeter;
         return new SwapRow(profile.Designation, mass, result.Status == CheckStatus.NotChecked ? null : result.Utilization,
-            _l["checks.status." + result.Status], ok, isCurrent, section);
+            _l[result.Pending().Count > 0 ? "checks.status.Pending" : "checks.status." + result.Status], ok, isCurrent, section); // pendência não vira "atende"
     }
 
     private static Section? Composite(CatalogReference reference) =>
