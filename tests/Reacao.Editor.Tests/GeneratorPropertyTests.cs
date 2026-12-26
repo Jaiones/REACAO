@@ -53,7 +53,8 @@ public sealed class GeneratorPropertyTests(ITestOutputHelper output)
             sagRods: sag, sagRod: S("Redondo 12,70"), girtSpaces: girts, girt: light, gableEnds: gable, gablePost: S("W 200 x 15,0"),
             simplySupportedPurlins: simple, naves: naves, steelSheeting: sheeting).Apply(ModelDocument.Empty());
         // Com longarina no oitão a planta não é simétrica: ela é fixa no pilar da esquerda e chega ao da direita em furo oblongo.
-        return (doc, span * naves, bays.Sum(), !(gable && girts > 1), $"galpão {naves}×{span} m, módulos {string.Join("+", bays)}, {eave}/{ridge} m, terças {purlins}, longarinas {girts}, correntes {sag}, oitão {gable}, biapoiadas {simple}, telha {sheeting}, {support}");
+        // Com duas ou três naves também não: a terça da calha fica deitada numa das duas águas.
+        return (doc, span * naves, bays.Sum(), naves == 1 && !(gable && girts > 1), $"galpão {naves}×{span} m, módulos {string.Join("+", bays)}, {eave}/{ridge} m, terças {purlins}, longarinas {girts}, correntes {sag}, oitão {gable}, biapoiadas {simple}, telha {sheeting}, {support}");
     }
 
     internal static (ModelDocument Doc, double X, double Y, bool Sides, string Text) Building(int seed)
@@ -69,8 +70,35 @@ public sealed class GeneratorPropertyTests(ITestOutputHelper output)
         return (doc, xs.Sum(), ys.Sum(), true, $"prédio {string.Join("+", xs)} × {string.Join("+", ys)}, {string.Join("+", hs)} m, {secondaries} secundárias");
     }
 
+    /// <summary>Galpão com tesoura treliçada de tubo no lugar da viga: duas águas ou uma, uma a três naves, oitão de pilaretes ou não.</summary>
+    internal static (ModelDocument Doc, double X, double Y, bool Sides, string Text) RoofTruss(int seed)
+    {
+        var r = new Random(seed);
+        double U(double a, double b, int digits = 1) => Math.Round(a + (b - a) * r.NextDouble(), digits);
+        var (span, mono, eave) = (U(10, 24), r.Next(4) == 0, U(4, 8));
+        var naves = mono ? 1 : Pick(r, 1, 1, 2, 3);
+        var bays = Mirrored(r, r.Next(2, 5), 4, 7);
+        while (Math.Max(bays.Sum(), span * naves) > 4 * Math.Min(bays.Sum(), span * naves))
+            bays = [.. bays, .. bays];
+        var ridge = Math.Round(eave + (mono ? span : span / 2) * U(mono ? 0.1 : 0.06, 0.25, 2), 2); // uma água abaixo de 5° não tem coeficiente na NBR 6123
+        var (purlins, girts, gable, depth) = (r.Next(2, 7), r.Next(0, 4), r.Next(2) == 0, U(0.6, 1.5));
+        var pattern = Pick(r, TrussPattern.Pratt, TrussPattern.Howe, TrussPattern.Warren);
+        var (light, steel, post) = (S("Ue 200 x 75 x 20 x 2,00"), Reacao.Catalogs.Materials.SteelGrades.A572Grade50.ToCoreMaterial(), S("W 200 x 15,0"));
+        var shed = GeneratorEdits.Shed(new Vec3(0, 0, 0), span, bays, eave, ridge, purlins, S("W 310 x 38,7"), S("W 310 x 32,7"), light, S("Redondo 15,88"), steel,
+            Pick(r, SupportType.Fixed, SupportType.Pinned), loadPanels: true, girtSpaces: girts, girt: light, gableEnds: gable, gablePost: post, naves: naves, monoSlope: mono);
+        var doc = GeneratorEdits.TrussRafters(shed, new Vec3(0, 0, 0), span, bays, eave, depth, pattern, S("Tubo 100 x 100 x 6,35"), S("Tubo 60 x 60 x 3,00"), steel, naves, post)
+            .Apply(ModelDocument.Empty());
+        // Painéis de sentido alternado na Warren, longarina do oitão fixa num lado só e a terça da calha entre naves, deitada
+        // numa das águas: a planta não é simétrica.
+        return (doc, span * naves, bays.Sum(), !mono && naves == 1 && pattern != TrussPattern.Warren && !(gable && girts > 1),
+            $"tesoura {pattern} {naves}×{span} m, módulos {string.Join("+", bays)}, {eave}/{ridge} m, altura {depth}, terças {purlins}, longarinas {girts}, oitão {gable}, uma água {mono}");
+    }
+
     [Fact]
     public void Galpao_sorteado() => Each(Shed);
+
+    [Fact]
+    public void Tesoura_trelicada_sorteada() => Each(RoofTruss);
 
     [Fact]
     public void Predio_sorteado() => Each(Building);
