@@ -143,6 +143,8 @@ public static partial class ProjectMemorial
             chapters.Add(piles);
         if (FoundationSteel(document, ultimate ? forces : null) is { } steel)
             chapters.Add(steel);
+        if (ultimate && BarSpacing(document, forces) is { } spacing)
+            chapters.Add(spacing);
         if (ultimate && Stability(document, set, forces) is { } stability)
             chapters.Add(stability);
         Step("Estabilidade global");
@@ -312,6 +314,27 @@ public static partial class ProjectMemorial
                     "Pré-dimensionamento: base gerada e verificada pelo programa, mas não gravada no modelo; grave as ligações (Gerar ligações) para que ela faça parte do projeto."));
             yield return new ApostilaElement(name, norm.Code, verdicts.Count == 0 ? [] : [check], warnings) { Group = ConnectionGroup, Figure = Figure(model, c), Node = c.Node };
         }
+    }
+
+    /// <summary>
+    /// Trechos do detalhamento automático das vigas com barras paralelas a menos do espaçamento livre de 18.3.2.2 (que vale
+    /// também nas emendas), com o local; sem trechos, o capítulo não sai.
+    /// </summary>
+    private static MemorialChapter? BarSpacing(StructuralModel model, IDesignForces forces)
+    {
+        if (!model.Members.Any(m => ConcreteMemberDesigner.IsConcrete(m.Material)))
+            return null;
+        var issues = ConcreteMemberDesigner.SpacingIssues(model, forces);
+        if (issues.Count == 0)
+            return null;
+        return new MemorialChapter("Espaçamento livre das barras",
+            [$"Pendência: {issues.Count} trechos do detalhamento automático das vigas ficam com barras paralelas a menos do espaçamento livre mínimo entre faces (NBR 6118:2023, 18.3.2.2, que vale também nas emendas por traspasse). Confira a montagem desses trechos ou ajuste as barras na tela do concreto."],
+            [new MemorialTable("Trechos abaixo do espaçamento livre", ["Viga", "Barra", "Com", "x (m)", "Trecho (m)", "Livre (mm)", "Mínimo (mm)"],
+                issues.Select(i => (IReadOnlyList<string>)[i.Member.ToString(PtBr), i.Mark, i.OtherMember == i.Member ? i.OtherMark : $"{i.OtherMark} ({i.OtherMember})",
+                    N(i.X), N(i.Length), N(i.Clear * 1000, "0.#"), N(i.Required * 1000, "0.#")]).ToList())])
+        {
+            Norms = [new NormReference("ABNT NBR 6118", "2023", "18.3.2.2")],
+        };
     }
 
     /// <summary>
