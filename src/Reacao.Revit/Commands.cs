@@ -163,6 +163,28 @@ public sealed class FormSheetCommand : IExternalCommand
     }
 }
 
+/// <summary>Cria as folhas da estrutura metálica do projeto.</summary>
+[Transaction(TransactionMode.Manual)]
+public sealed class SteelSheetCommand : IExternalCommand
+{
+    public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+    {
+        var ui = commandData.Application.ActiveUIDocument;
+        try
+        {
+            var (sheets, warnings) = SteelSheet.Create(ui.Document);
+            ui.RequestViewChange(sheets[0]);
+            Messages.Show("Folhas de aço", $"{sheets.Count} folha(s) criada(s).", "O peso é pelo comprimento de eixo a eixo, sem perdas nem ligações.", warnings);
+            return Result.Succeeded;
+        }
+        catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
+        {
+            message = e.Message;
+            return Result.Failed;
+        }
+    }
+}
+
 internal static class Messages
 {
     public static void Show(string title, string instruction, string content, IReadOnlyList<string> notes)
