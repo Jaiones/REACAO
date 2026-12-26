@@ -145,10 +145,23 @@ public class FoundationDesignerTests
         var f = new FootingData(2.0, 1.2, 0.6, 0.3, 0.2, 0.04, 30, 400) { Weight = 1.2 * 2.0 * 40.2 };
         Assert.Equal(13.07, FoundationDesigner.TopMoment(40, 0.9 * f.Weight, 85, 2.0, 1.2, 0.3), 2);
         Assert.Equal(19.09, FoundationDesigner.TopMoment(40, 1.4 * f.Weight, 85, 2.0, 1.2, 0.3), 1);
+        // Sem armadura em cima, a face é concreto simples (NBR 6118:2023, 24.5.2.1 e 24.5.2.2): σct,Rd = 0,85·fctk,inf/1,68,
+        // fctk,inf = 0,7·0,3·30^(2/3) = 2,0275 MPa, σct,Rd = 1,0258 MPa e Mrd = 1025,8·0,6²/6 = 61,55 kN·m/m: 19,09 passa sem armadura.
         var r = FoundationDesigner.Footing(1, f, [new("ELU", true, 40, 85), new("Rara", false, 30, 60)]);
         var k = r.Checks.Single(c => c.Id == "FLEXAO_FACE_SUPERIOR");
         Assert.Equal(19.09, k.Trail.All().SelectMany(x => x.Symbols).Single(x => x.Name == "Md").Value, 1);
-        Assert.Contains(r.Notes, n => n.Id == "SAPATA_FACE_SUPERIOR");
+        Assert.Equal(61.55, k.Trail.All().SelectMany(x => x.Symbols).Single(x => x.Name == "Mrd").Value, 2);
+        Assert.Equal(19.09 / 61.55, k.Utilization, 2);
+        Assert.Equal("24.5.2.1 e 24.5.2.2", k.Reference.Item);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "SAPATA_FACE_SUPERIOR");
+
+        // Com sismo no modelo o concreto simples não vale (24.2): volta a armadura da face de cima, com a pendência.
+        var seismic = FoundationDesigner.Footing(1, f with { PlainConcreteAllowed = false }, [new("ELU", true, 40, 85), new("Rara", false, 30, 60)]);
+        Assert.Equal("22.6.4.1.3 e 17.3.5.2.1", seismic.Checks.Single(c => c.Id == "FLEXAO_FACE_SUPERIOR").Reference.Item);
+        Assert.Contains(seismic.Notes, n => n.Id == "SAPATA_FACE_SUPERIOR");
+
+        // fck acima de 40 MPa fica fora do concreto simples (24.3).
+        Assert.Contains(FoundationDesigner.Footing(1, f with { FckMPa = 45 }, [new("ELU", true, 40, 85), new("Rara", false, 30, 60)]).Notes, n => n.Id == "SAPATA_FACE_SUPERIOR");
 
         // Base toda em contato: sem a verificação.
         Assert.DoesNotContain(FoundationDesigner.Footing(1, Footing, [new("ELU", true, 400, 20), new("Rara", false, 300, 10)]).Checks, c => c.Id == "FLEXAO_FACE_SUPERIOR");

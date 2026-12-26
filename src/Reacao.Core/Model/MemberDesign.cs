@@ -77,10 +77,10 @@ public sealed record FlangeBracing
 /// <summary>Flambagem lateral com torção: travamentos das duas mesas e o Cb (nulo = calculado pela norma).</summary>
 public sealed record LateralBuckling
 {
-    /// <summary>Mesa superior (lado do z local positivo).</summary>
+    /// <summary>Mesa superior: a que fica em cima, também na barra girada de 180°. Onde não há em cima (pilar, longarina), o lado do z local positivo.</summary>
     public FlangeBracing? Top { get; init; }
 
-    /// <summary>Mesa inferior (lado do z local negativo).</summary>
+    /// <summary>Mesa inferior: a oposta à <see cref="Top"/>.</summary>
     public FlangeBracing? Bottom { get; init; }
 
     /// <summary>Fator de modificação para diagrama de momento não uniforme; nulo = automático.</summary>
