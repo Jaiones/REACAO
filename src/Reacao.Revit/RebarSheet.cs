@@ -62,9 +62,10 @@ internal static class RebarSheet
     /// A laje unida tira o topo da viga, e o corte sairia com o estribo fora do concreto. Invertida a ordem da junção, a viga fica
     /// inteira e a laje perde o encontro.
     /// </summary>
-    private static void Whole(Document doc, Element host, List<string> warnings)
+    /// <param name="whole">Falso devolve o encontro à laje.</param>
+    internal static void Whole(Document doc, Element host, List<string> warnings, bool whole = true)
     {
-        foreach (var floor in JoinGeometryUtils.GetJoinedElements(doc, host).Select(doc.GetElement).OfType<Floor>().Where(f => JoinGeometryUtils.IsCuttingElementInJoin(doc, f, host)).ToList())
+        foreach (var floor in JoinGeometryUtils.GetJoinedElements(doc, host).Select(doc.GetElement).OfType<Floor>().Where(f => JoinGeometryUtils.IsCuttingElementInJoin(doc, f, host) == whole).ToList())
             Try(warnings, "Junção com a laje", () => JoinGeometryUtils.SwitchJoinOrder(doc, floor, host));
     }
 

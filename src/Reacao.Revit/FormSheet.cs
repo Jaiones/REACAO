@@ -12,7 +12,7 @@ namespace Reacao.Revit;
 public static class FormSheet
 {
     /// <summary>Papel (mm) em volta do desenho, com as cotas e as bolas dos eixos, e coluna das tabelas à direita.</summary>
-    private const double Around = 38, Title = 26, Tables = 110;
+    private const double Around = 46, Title = 26, Tables = 110;
 
     /// <summary>Do desenho às linhas de cota (mm de papel): a cadeia entre os eixos e o total.</summary>
     private const double FirstChain = 9, SecondChain = 18;
@@ -51,7 +51,7 @@ public static class FormSheet
         using (var views = new FilteredElementCollector(doc))
         {
             if (views.OfClass(typeof(ViewPlan)).Any(v => v.Name == name))
-                throw new InvalidOperationException($"{name}: a folha já existe e acompanha o modelo. Para refazer, apague a folha, a planta, o corte e as tabelas dela.");
+                throw new InvalidOperationException($"{name}: a folha já existe e acompanha o modelo. Para refazer, apague a folha, as plantas, o corte e as tabelas dela.");
         }
 
         var block = TitleBlock(doc, titleBlock) ?? throw new InvalidOperationException("Não há carimbo carregado no projeto.");
@@ -146,6 +146,9 @@ public static class FormSheet
 
     private static string NameOf(Level level) => $"Forma {level.Name}";
 
+    /// <summary>Fim do nome da planta só dos pilares, que vai por cima da outra.</summary>
+    internal const string OnTop = " - pilares";
+
     /// <summary>Refaz, depois de receber o pacote, o que as plantas de forma já criadas mostram e o Revit não calcula; precisa de transação aberta.</summary>
     internal static void Refresh(Document doc, List<string> warnings)
     {
@@ -153,11 +156,11 @@ public static class FormSheet
         var plans = collector.OfClass(typeof(ViewPlan)).Cast<ViewPlan>().Where(v => !v.IsTemplate).ToLookup(v => v.Name);
         foreach (var level in Levels(doc))
         {
-            if (plans[NameOf(level)].FirstOrDefault() is { } view)
+            foreach (var view in plans[NameOf(level)].Concat(plans[NameOf(level) + OnTop]))
                 Try(warnings, $"Planta de forma {level.Name}", () =>
                 {
                     var p = PiecesOf(doc, level, []);
-                    FormData.Write(view, level, p.Beams, p.Columns, p.Floors, p.Runs);
+                    FormData.Write(view, level, p.Beams, p.Columns, p.Floors, p.Runs, warnings);
                 });
         }
     }
@@ -204,7 +207,7 @@ public static class FormSheet
         var aside = Math.Max(ScaleFor(2 * width, (freeWidth - 2 * Around - 2 * CutMark) * part, scales), ScaleFor(height, freeHeight * part, scales));
         var (beside, scale) = (aside < under || (aside == under && height > width), Math.Min(aside, under));
         view.Scale = scale;
-        Crop(view, corners, CutMark + 6);
+        Crop(view, corners, CutMark + 16);
         doc.Regenerate();
         Hide(view, others);
 
@@ -212,7 +215,7 @@ public static class FormSheet
         doc.Regenerate();
 
         var born = false;
-        Try(warnings, "Situação dos pilares e área de forma", () => born = FormData.Write(view, level, beams, columns, floors, runs));
+        Try(warnings, "Situação dos pilares e área de forma", () => born = FormData.Write(view, level, beams, columns, floors, runs, warnings));
         ViewSection? section = null;
         var cutAt = RevitFormPieces.CutAt(corners.Min(p => p.DotProduct(view.UpDirection)), corners.Max(p => p.DotProduct(view.UpDirection)), columns
             .Concat(beams.Where(b => ModelReader.EndsOf(b) is var (a, z) && Math.Abs((z - a).DotProduct(view.UpDirection)) < Math.Abs((z - a).DotProduct(view.RightDirection)))).Select(b => Span(Corners(b), view.UpDirection)));
@@ -276,8 +279,8 @@ public static class FormSheet
             foreach (var away in new[] { FirstChain, SecondChain })
                 lines.AddRange([new(left, top + away, all.Width, 0), new(left - away, all.Y, 0, all.Height)]);
             // O número fica em cima da linha de cota ou, na vertical, à esquerda dela.
-            lines.AddRange(rows.Select(y => new RevitSheetArea(all.X, Millimeters(y) / scale, all.Width, 3.5)));
-            lines.AddRange(files.Select(x => new RevitSheetArea(-Millimeters(x) / scale - 3.5, all.Y, 3.5, all.Height)));
+            lines.AddRange(rows.Select(y => new RevitSheetArea(all.X - 6, Millimeters(y) / scale, all.Width + 12, 5)));
+            lines.AddRange(files.Select(x => new RevitSheetArea(-Millimeters(x) / scale - 5, all.Y - 6, 5, all.Height + 12)));
             if (section is not null)
                 lines.Add(new(all.X - CutMark, Millimeters(cutAt) / scale, all.Width + 2 * CutMark, 0));
 
@@ -320,7 +323,34 @@ public static class FormSheet
             });
         }
 
+        if (columns.Count > 0 && beams.SelectMany(Corners).Select(p => p.Z).DefaultIfEmpty(low).Max() > columns.Min(c => Corners(c).Max(p => p.Z)) + ModelReader.ToFeet(0.001))
+            Try(warnings, "Pilares por cima das vigas", () => ColumnsOnTop(doc, sheet, view, port, middle, warnings));
         return born;
+    }
+
+    /// <summary>
+    /// A viga mais alta que o pilar cobre o preenchimento dele, e o Revit não troca a ordem das peças numa vista. Uma cópia da planta, só com os
+    /// pilares e sem título, vai por cima da primeira no mesmo lugar.
+    /// </summary>
+    private static void ColumnsOnTop(Document doc, ViewSheet sheet, View plan, Viewport below, XYZ middle, List<string> warnings)
+    {
+        var view = (View)doc.GetElement(plan.Duplicate(ViewDuplicateOption.Duplicate));
+        view.Name = plan.Name + OnTop;
+        var kept = new ElementId(BuiltInCategory.OST_StructuralColumns);
+        foreach (var category in doc.Settings.Categories.Cast<Category>().Where(c => c.CategoryType is CategoryType.Model or CategoryType.Annotation && c.Id != kept).Select(c => c.Id).Where(view.CanCategoryBeHidden))
+            view.SetCategoryHidden(category, true);
+        doc.Regenerate();
+        XYZ On(Viewport port, View seen) => port.GetProjectionToSheetTransform().OfPoint(seen.GetModelToProjectionTransforms()[0].GetModelToProjectionTransform().OfPoint(middle));
+        var top = Viewport.Create(doc, sheet.Id, view.Id, below.GetBoxCenter());
+        doc.Regenerate();
+        var (wanted, now) = (On(below, plan), On(top, view));
+        top.SetBoxCenter(top.GetBoxCenter() + new XYZ(wanted.X - now.X, wanted.Y - now.Y, 0));
+        PieceSheets.ChangeTitle(doc, top, "Sem título", warnings);
+        var type = doc.GetElement(top.GetTypeId());
+        type.get_Parameter(BuiltInParameter.VIEWPORT_ATTR_SHOW_LABEL)?.Set(0);
+        type.get_Parameter(BuiltInParameter.VIEWPORT_ATTR_SHOW_EXTENSION_LINE)?.Set(0);
+        // Fixadas na folha, para um arrasto não separar as duas.
+        (below.Pinned, top.Pinned) = (true, true);
     }
 
     private static (double From, double To) Span(List<XYZ> points, XYZ along) => (points.Min(p => p.DotProduct(along)), points.Max(p => p.DotProduct(along)));
@@ -556,7 +586,7 @@ public static class FormSheet
                 // O número que não cabe entre as linhas sobe para não cobrir o vizinho.
                 foreach (var segment in segments.Where(s => Millimeters(s.Value ?? 0) / view.Scale < 1.4 * s.ValueString.Length && s.IsTextPositionAdjustable()))
                     segment.TextPosition += side * (Paper(2.4) * view.Scale);
-                if (dimension.HasLeader)
+                if (segments.Count > 0 && dimension.HasLeader)
                     dimension.HasLeader = false;
                 attempt.Commit();
                 return true;
@@ -667,6 +697,7 @@ public static class FormSheet
             header.MergeCells(title);
         }
 
+        header.SetCellText(header.FirstRowNumber, first, "Legenda");
         var words = header.LastColumnNumber;
         (string Text, Color Color)[] rows = [("Pilar que morre", FormData.Green), ("Pilar que passa (hachura)", FormData.Orange), ("Pilar que nasce (vazio)", new(255, 255, 255)), ("Viga", FormData.Tan)];
         foreach (var (text, color) in rows)

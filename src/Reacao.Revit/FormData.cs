@@ -26,7 +26,7 @@ internal static class FormData
     /// <summary>Grava os parâmetros das peças e o preenchimento dos pilares da planta; precisa de transação aberta.</summary>
     /// <param name="all">Todos os pilares da mesma estrutura, de todos os níveis.</param>
     /// <returns>Se algum pilar nasce no pavimento.</returns>
-    internal static bool Write(View view, Level level, List<FamilyInstance> beams, List<FamilyInstance> columns, List<Floor> floors, List<FamilyInstance> all)
+    internal static bool Write(View view, Level level, List<FamilyInstance> beams, List<FamilyInstance> columns, List<Floor> floors, List<FamilyInstance> all, List<string> warnings)
     {
         var doc = view.Document;
         SharedParameter.Bind(doc, Top, "Topo do pilar", "Se o pilar passa ou morre no pavimento em que chega. Gravado pelo Reação na planta de forma.", SpecTypeId.String.Text, BuiltInCategory.OST_StructuralColumns);
@@ -56,8 +56,15 @@ internal static class FormData
                 view.SetElementOverrides(next.Key, look);
         }
 
-        foreach (var piece in columns.Concat<Element>(beams).Concat(floors.Where(IsCast)))
+        // O lado da viga que a laje encosta não leva forma, e o fundo da laje em cima da viga também não: cada um se mede com o encontro no outro.
+        beams.ForEach(b => Whole(doc, b, warnings, false));
+        doc.Regenerate();
+        foreach (var piece in columns.Concat(beams))
             piece.get_Parameter(Area)?.Set(FormOf(piece));
+        beams.ForEach(b => Whole(doc, b, warnings));
+        doc.Regenerate();
+        foreach (var floor in floors.Where(IsCast))
+            floor.get_Parameter(Area)?.Set(FormOf(floor));
         foreach (var bar in columns.Concat(beams))
         {
             var section = RevitFormPieces.SectionText(ModelReader.SectionOf(bar.Symbol)) ?? bar.Symbol.Name;
@@ -102,12 +109,10 @@ internal static class FormData
         using Color red = new(200, 0, 0), tan = Tan, orange = Orange;
         using OverrideGraphicSettings beam = new(), column = new(), floor = new();
         // A laje transparente deixa as vigas em linha cheia embaixo dela, e sai lisa, sem o desenho do concreto; no corte, da cor da viga.
-        view.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_Floors), floor.SetSurfaceTransparency(100).SetSurfaceForegroundPatternVisible(false).SetSurfaceBackgroundPatternVisible(false)
+        view.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_Floors), floor.SetSurfaceTransparency(view is ViewPlan ? 100 : 0).SetSurfaceForegroundPatternVisible(false).SetSurfaceBackgroundPatternVisible(false)
             .SetCutForegroundPatternId(solid).SetCutForegroundPatternColor(tan));
         view.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_StructuralFraming), beam.SetProjectionLineColor(red).SetCutLineColor(red).SetProjectionLineWeight(3).SetCutLineWeight(4)
-            .SetSurfaceForegroundPatternId(solid).SetSurfaceForegroundPatternColor(tan).SetCutForegroundPatternId(solid).SetCutForegroundPatternColor(tan)
-            // A viga que passa por cima do pilar deixa ver a situação dele.
-            .SetSurfaceTransparency(50));
+            .SetSurfaceForegroundPatternId(solid).SetSurfaceForegroundPatternColor(tan).SetCutForegroundPatternId(solid).SetCutForegroundPatternColor(tan));
         view.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_StructuralColumns), Outline(column, orange));
     }
 
@@ -123,8 +128,11 @@ internal static class FormData
             return look.SetCutForegroundPatternVisible(false).SetCutBackgroundPatternVisible(false).SetSurfaceForegroundPatternVisible(false).SetSurfaceBackgroundPatternVisible(false);
         using var color = state == Dies ? Green : Orange;
         var pattern = PatternOf(doc, state == Dies);
+        // O fundo branco da hachura cobre as linhas da viga que passa embaixo dela na folha.
+        using var white = new Color(255, 255, 255);
+        var solid = PatternOf(doc, true);
         return look.SetCutForegroundPatternId(pattern).SetCutForegroundPatternColor(color).SetSurfaceForegroundPatternId(pattern).SetSurfaceForegroundPatternColor(color)
-            .SetCutBackgroundPatternVisible(false).SetSurfaceBackgroundPatternVisible(false);
+            .SetCutBackgroundPatternId(solid).SetCutBackgroundPatternColor(white).SetSurfaceBackgroundPatternId(solid).SetSurfaceBackgroundPatternColor(white);
     }
 
     private static ElementId PatternOf(Document doc, bool solid)
