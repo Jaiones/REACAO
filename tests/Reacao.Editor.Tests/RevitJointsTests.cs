@@ -94,6 +94,7 @@ public class RevitJointsTests
     [InlineData("Single purlin tee", "terça")]
     [InlineData("Double purlin splice tee connection", "terças")]
     [InlineData("Tube angle bracing", "tubo")]
+    [InlineData("Flat bracing with tension bolt", "chata")]
     public void Connection_of_several_bars_made_in_revit_comes_back(string type, string what)
     {
         const string I = "W 310 x 38,7", Small = "W 200 x 26,6", L = "L 76,20 x 6,35", C = "Ue 200 x 75 x 20 x 2,00";
@@ -108,6 +109,7 @@ public class RevitJointsTests
             "vigas" => [Bar(1, RevitBarKind.Beam, new(0, -4, 0), new(0, 4, 0), "W 530 x 72,0"), Beam(2, 5, 0, 0, Small), Beam(3, -5, 0, 0, Small)],
             "diagonais" => [Bar(1, RevitBarKind.Beam, new(-4, 0, 0), new(4, 0, 0), I), Brace(2, 3, -3), Brace(3, -3, -3)],
             "diagonal" => [Bar(1, RevitBarKind.Beam, new(-4, 0, 0), new(4, 0, 0), I), Brace(2, 3, -3)],
+            "chata" => [Bar(1, RevitBarKind.Column, new(0, 0, -4), new(0, 0, 4), Small), Bar(2, RevitBarKind.Brace, O, new(3, 0, 3), "Chata 50,80 x 6,35")],
             "tubo" => [Bar(1, RevitBarKind.Column, new(0, 0, -4), new(0, 0, 4), Small), Bar(2, RevitBarKind.Brace, O, new(3, 0, 3), "Tubo Ø 88,90 x 4,75")],
             "canto" => [Brace(1, 3, 0), Brace(2, 0, -3), Brace(3, 3, -3)],
             "x" => [Brace(1, 3, 3), Brace(2, -3, 3), Brace(3, -3, -3), Brace(4, 3, -3)],

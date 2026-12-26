@@ -1783,6 +1783,13 @@ public static class BracingDesign
                     fly.Purlins.Select(p => PurlinDesign.Section(p)?.Depth).Min()), null);
             }
 
+            if (BracingTemplates.ReadTensionBolt(model, c) is { } bolt)
+            {
+                var (name, tension, compression) = GoverningAxial(forces, bolt.Brace, c.Node);
+                return (name.Length > 0 ? name : null, Flag(TensionBoltDesign.Check(bolt.Layout, bolt.Section.Width, bolt.Section.Thickness, bolt.SupportWeld,
+                    bolt.Brace.Material, tension, compression, c.Id), forces, bolt.Brace, c.Node), null);
+            }
+
             if (BracingTemplates.ReadSplice(model, c) is { } splice)
             {
                 var (name, tension, _) = GoverningAxial(forces, splice.Tube, c.Node);

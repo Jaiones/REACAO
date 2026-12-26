@@ -28,7 +28,7 @@ public sealed record BoxSpliceRead(Member Tube, BraceSection Section, BoxSpliceL
 /// face), e cresce até depois da ligação da diagonal. Peças nos eixos locais da diagonal, com x a partir do nó. O rasgo
 /// do tubo não é uma operação do formato: a vista o desenha a partir das chapas soldadas no tubo (ConnectionGeometry.Members).
 /// </summary>
-public static class BracingTemplates
+public static partial class BracingTemplates
 {
     /// <summary>Folga entre a face do apoio e a ponta da peça ligada, e entre a cartela e a ponta do tubo (m).</summary>
     public const double Gap = 0.015;
