@@ -197,7 +197,7 @@ public class RevitExchangeTests
         // Inércia errada de propósito, como nos tipos do modelo de exemplo do Revit: vale a do catálogo.
         var sent = new RevitPackage
         {
-            Sections = [new("W18x55", Width: 0.191, Height: 0.46, Area: 1, StrongInertia: 1, WeakInertia: 1, Torsion: 1)],
+            Sections = [new("W18x55", Width: 0.191, Height: 0.46, Area: 0.0104, StrongInertia: 1, WeakInertia: 1, Torsion: 1)],
             Materials = [Steel],
             Bars = [Beam(1, new(0, 0, 0), new(5, 0, 0), "W18x55")],
         };
