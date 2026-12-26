@@ -27,12 +27,12 @@ public class HandCheckedElementsTests
         Near(108.44, r.MaxPressure);
         Near(126.93, r.StemMd);
         Near(12.30e-4, r.StemSteel);
-        Near(40.50, r.ToeMd);
-        Near(127.44, r.HeelMd);
+        Near(40.50, r.ToeMd); // pesos e sobrecarga sobre o talão × 1,4
+        Near(106.51, r.HeelMd); // pesos × 1,0, sem a sobrecarga sobre o talão, base descolada em 16 cm
         Near(85.87, r.StemVd);
         Near(153.17, r.StemVRd1);
         Near(97.80, r.ToeVd);
-        Near(110.79, r.HeelVd);
+        Near(87.15, r.HeelVd); // pesos e sobrecarga sobre o talão × 1,4
     }
 
     [Fact]
