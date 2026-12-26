@@ -67,9 +67,21 @@ public class TubeTrussTests
         var steel = SteelGrades.MR250.ToCoreMaterial();
         var bars = ends.Select((e, i) => m.AddMember(new Member(i + 1, c, e, i < 2 ? chord : other, steel))).ToList();
         var forces = new AxialForces(new Dictionary<int, double> { [3] = -40, [4] = -40, [5] = 40, [6] = 40 });
-        Assert.Equal(1 - 0.33, BracingDesign.Multiplanar(m, forces, 1, bars[0], [bars[2]], bars[2]), 9);
+        Assert.Equal(1 - 0.33, BracingDesign.Multiplanar(m, forces, 1, bars[0], [bars[2]], bars[2]).Mu, 9);
         // Os dois planos empurrando (mesmo sinal): μ = 1 (fica no máximo 1, a favor da segurança).
-        Assert.Equal(1, BracingDesign.Multiplanar(m, new AxialForces(new Dictionary<int, double> { [3] = -40, [4] = -40, [5] = -40, [6] = -40 }), 1, bars[0], [bars[2]], bars[2]), 9);
+        Assert.Equal(1, BracingDesign.Multiplanar(m, new AxialForces(new Dictionary<int, double> { [3] = -40, [4] = -40, [5] = -40, [6] = -40 }), 1, bars[0], [bars[2]], bars[2]).Mu, 9);
+        // Banzo retangular (tabela 7.20): o mesmo XX vezes 0,9.
+        Assert.Equal(0.9 * (1 - 0.33), BracingDesign.Multiplanar(m, forces, 1, bars[0], [bars[2]], bars[2], rectangular: true).Mu, 9);
+        Assert.Null(BracingDesign.Multiplanar(m, forces, 1, bars[0], [bars[2]], bars[2]).Outside);
+
+        // K num plano com X noutro (tipos diferentes): fora das tabelas, o nó fica pendente.
+        var k = new StructuralModel();
+        var o = k.AddNode(1, 0, 0, 0);
+        var arms = new[] { k.AddNode(2, -1, 0, 0), k.AddNode(3, 1, 0, 0), k.AddNode(4, 0.6, 0, 0.8), k.AddNode(5, -0.6, 0, 0.8), k.AddNode(6, 0, 1, 0), k.AddNode(7, 0, -1, 0) };
+        var kb = arms.Select((e, i) => k.AddMember(new Member(i + 1, o, e, i < 2 ? chord : other, steel))).ToList();
+        var mixed = BracingDesign.Multiplanar(k, forces, 1, kb[0], [kb[2], kb[3]], kb[2]);
+        Assert.NotNull(mixed.Outside);
+        Assert.Contains("K neste plano com X", mixed.Outside);
     }
 
     /// <summary>Esforço normal constante por barra numa combinação última só (N &gt; 0 tração).</summary>

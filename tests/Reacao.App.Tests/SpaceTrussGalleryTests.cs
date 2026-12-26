@@ -31,6 +31,7 @@ public sealed class SpaceTrussGalleryTests : IDisposable
         var failing = vm.MemberChecks!.Rows.Where(r => r.Result.Status != CheckStatus.Ok).Select(r => $"{r.Member} {r.Section} {r.Result.Status} {r.Result.Utilization:P0} {r.Result.Governing?.Title}").ToList();
         Assert.True(failing.Count == 0, string.Join(" · ", failing));
 
+        Assert.Contains("vários planos", vm.MemberChecks.Pendencies); // nós de tipos misturados: pendência dita na tela
         Assert.True(vm.Registry.Run("model.connections"));
         await vm.Connections!.GenerateCommand.ExecuteAsync(null);
         await vm.RunAnalysisAsync();
@@ -38,7 +39,8 @@ public sealed class SpaceTrussGalleryTests : IDisposable
         var checks = ConnectionChecks.Run(model, new ResultDesignForces(vm.LastResults));
         var loose = model.Nodes.Where(n => model.Members.Count(m => m.Start == n || m.End == n) > 1 && !checks.Any(c => c.Connection.Node == n.Id)).Select(n => n.Id).ToList();
         Assert.True(loose.Count == 0, $"nós sem ligação: {loose.Count} de {model.Nodes.Count}: {string.Join(",", loose.Take(20))}");
-        var bad = checks.Where(r => r.Problem is not null || r.Trail?.Verdict?.Ok != true)
+        MultiplanarPending.Dump("trelica-espacial", checks, model);
+        var bad = checks.Where(r => (r.Problem is not null || r.Trail?.Verdict?.Ok != true) && !MultiplanarPending.Only(r))
             .Select(r => $"{r.Connection.Node} {(r.Connection as GenericConnection)?.Template}: {r.Problem} {r.Trail?.Verdict?.Utilization:0.00} "
                 + string.Join("; ", r.Trail?.All().Where(x => x.Verdict is { Ok: false } && x.Steps.Count == 0).Select(x => $"{x.Title} {x.Verdict!.Utilization:0.00} {x.Comment}") ?? []) + $" @{model.Nodes.First(n => n.Id == r.Connection.Node).X},{model.Nodes.First(n => n.Id == r.Connection.Node).Y},{model.Nodes.First(n => n.Id == r.Connection.Node).Z} s{r.Connection.SupportingMember} " + string.Join("+", (r.Connection as GenericConnection)?.OtherMembers ?? [])).ToList();
         Assert.True(bad.Count == 0, $"{bad.Count} de {checks.Count}: " + string.Join(" · ", bad.Take(12)));
