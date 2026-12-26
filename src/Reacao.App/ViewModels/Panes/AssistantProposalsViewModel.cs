@@ -250,7 +250,7 @@ public sealed partial class AssistantProposalsViewModel : Document
     public ObservableCollection<ProposalCard> Cards { get; } = [];
 
     /// <summary>Chamado quando a última proposta pendente foi aprovada: a tela mostra o modelo, em vez do quadro vazio.</summary>
-    public Action? AllApproved { get; init; }
+    public Action<Proposal>? AllApproved { get; init; }
 
     public bool NothingPending => Cards.Count == 0;
 
@@ -291,7 +291,7 @@ public sealed partial class AssistantProposalsViewModel : Document
         Cards.Remove(card);
         _report(L.Format("assistant.applied", card.Proposal.Client, items.Count));
         if (Cards.Count == 0)
-            AllApproved?.Invoke();
+            AllApproved?.Invoke(card.Proposal);
     }
 
     internal void Reject(ProposalCard card)
