@@ -65,7 +65,7 @@ public static class SafetyFixes
         new(1319, 49, m => m.Connections.Count > 0, "bases engastadas de pilar de perfil I: verifique de novo (solda do pilar na placa)"),
         new(1348, 50, m => m.Plates.Count > 0 && m.Wind is not null, "lajes por faixas em plano inclinado com pressão normal (vento no telhado): calcule de novo"),
         new(1348, 50, m => m.Plates.Count > 0, "laje nervurada em grelha com fator de rigidez abaixo de 1: refaça a estabilidade global"),
-        new(1400, 50, m => Concrete(m) && m.Plates.Any(SlabAxesDiffer), "lajes com o contorno começando por um lado em Y, com lado inclinado ou com cabos: verifique de novo (armaduras de x e y trocadas)"),
+        new(1387, 50, m => Concrete(m) && m.Plates.Any(SlabAxesDiffer), "lajes com o contorno começando por um lado em Y, com lado inclinado ou com cabos: verifique de novo (armaduras de x e y trocadas)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     /// <summary>O que refazer, filtrado pelo que o modelo tem. Com o nível gravado (formato 50), as correções acima dele;
