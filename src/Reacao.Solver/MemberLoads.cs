@@ -129,7 +129,7 @@ internal sealed class LocalLoadSet
     }
 
     /// <summary>A mesma resultante, somada em <paramref name="r"/> (zerado por quem chama), sem alocar a cada seção.</summary>
-    public void Before(double x, double[] r, bool inclusive = false)
+    public void Before(double x, Span<double> r, bool inclusive = false)
     {
         if (_distributed.Count > SummedFrom)
         {
@@ -177,7 +177,7 @@ internal sealed class LocalLoadSet
 
     private static double Component(Vector3 v, int i) => i == 0 ? v.X : i == 1 ? v.Y : v.Z;
 
-    private void AddPoints(double x, bool inclusive, double[] r)
+    private void AddPoints(double x, bool inclusive, Span<double> r)
     {
         foreach (var (a, v, isMoment) in _points)
         {
@@ -263,7 +263,7 @@ internal sealed class LocalLoadSet
             return new Summed(cuts, c0, c1, f, g);
         }
 
-        public void Add(double x, double[] r)
+        public void Add(double x, Span<double> r)
         {
             if (_cuts.Length < 2 || x <= _cuts[0])
                 return;
