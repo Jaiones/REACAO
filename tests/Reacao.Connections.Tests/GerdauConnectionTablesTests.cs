@@ -124,4 +124,24 @@ public class GerdauConnectionTablesTests
         Assert.InRange(r.Moment / 401, 0.96, 0.99);
         Assert.True(r.Moment < 4 * t * (0.463 - 0.0177));
     }
+
+    /// <summary>
+    /// Soldas da viga na chapa pelo método elástico das linhas de solda: a mesma ligação da LMPA com filetes de 8 mm nas
+    /// mesas e 6 mm na alma, M = 300 kN·m e V = 100 kN. Gargantas 0,7071·a; I_w = 2·b_f·a_f·d²/4 + 2·a_w·L³/12 com
+    /// L = d − 2·t_f = 427,6 mm: 1,717·10⁻⁴ m⁴. Mesa: 300·0,2315/I_w = 404 MPa; f_w,Rd = 0,6·485/1,35 = 215,6 MPa
+    /// (NBR 8800 6.2.5.1, Tabela 8): 1,88. A Gerdau usa penetração total, que esta conta não cobre.
+    /// </summary>
+    [Fact]
+    public void Soldas_de_filete_da_chapa_estendida_pela_linha_de_solda()
+    {
+        var t = 0.75 * Math.PI * 0.0254 * 0.0254 / 4 * 825e3 / 1.35;
+        var j = new EndPlateMomentDesign.Joint(Depth: 0.463, BeamWidth: 0.192, BeamFlange: 0.0177, BeamWeb: 0.0105, BeamFy: 345e3,
+            BeamMoment: 627, PlateWidth: 0.220, PlateThickness: 0.0315, PlateFy: 250e3, Extension: 0.080, Below: 0.020,
+            FlangeWeld: 0.008, WebWeld: 0.006, Gauge: 0.110, BoltTension: t, HeadWidth: EndPlateMomentDesign.Washer(0.0254),
+            Rows: [-0.040, 0.040, 0.463 - 0.0177 - 0.040], Column: null, BoltDiameter: 0.0254, WeldStrength: 485e3);
+        var weld = EndPlateMomentDesign.Resistance(j, 300, shear: 100).Trail.All().Single(s => s.Id == "ligacao.momento.solda");
+        Assert.Equal(1.877, weld.Value, 0.005);
+        Assert.StartsWith("Soldas da viga na chapa: filete da mesa", weld.Title, StringComparison.Ordinal);
+        Assert.False(weld.Verdict!.Ok);
+    }
 }
