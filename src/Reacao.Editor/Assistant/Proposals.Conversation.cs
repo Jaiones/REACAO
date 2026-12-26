@@ -63,7 +63,7 @@ public sealed record SizeFootingsOp(double Solo, double Fck, double? Aterro = nu
     internal override EditCommand ToEdit(ModelDocument d)
     {
         var (made, _) = Run(d);
-        return new EditCommand("edit.setFoundation", doc =>
+        return new EditCommand("edit.sizeFootings", doc =>
         {
             foreach (var f in made)
                 doc = FoundationEdits.Set(f).Apply(doc);
