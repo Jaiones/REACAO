@@ -276,6 +276,8 @@
   "connections.opname.BoltOperation": "PARAFUSOS",
   "connections.opname.AnchorOperation": "CHUMBADORES",
   "connections.opname.WeldOperation": "SOLDA",
+  "connections.opname.ProfileOperation": "PERFIL",
+  "connections.opname.ReferencePlaneOperation": "PLANO",
   "connections.opname.CutOperation": "CORTE",
   "connections.opname.ExtendOperation": "PROLONGAMENTO",
   "connections.opname.CopeOperation": "RECORTE",

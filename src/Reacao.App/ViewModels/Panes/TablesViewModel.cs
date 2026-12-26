@@ -395,7 +395,7 @@ public sealed partial class TablesViewModel : Document
         MemberUniformLoad l => (L["tables.load.uniform"], L.Format("tables.element.member", l.Member.Id), L["direction." + l.Direction]),
         MemberDistributedLoad l => (L["tables.load.distributed"], L.Format("tables.element.member", l.Member.Id), L["direction." + l.Direction]),
         MemberPointLoad l => (L["tables.load.point"], L.Format("tables.element.member", l.Member.Id), L["direction." + l.Direction]),
-        _ => (load.GetType().Name, "", ""),
+        _ => (LoadText.Describe(load, L), "", ""),
     };
 
     // Ações das tabelas
