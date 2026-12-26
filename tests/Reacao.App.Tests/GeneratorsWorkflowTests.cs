@@ -200,7 +200,8 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         Assert.True(g.Generate());
         var d = _s.Vm.Session.Document;
         Assert.Equal(lines.Count, d.Members.Count);
-        Assert.Equal(2, d.Supports.Count);
+        Assert.Equal(2, d.Supports.Values.Count(x => x.Fixes[2])); // rótula e rótula móvel; os demais nós só travados fora do plano
+        Assert.Equal(d.Nodes.Count, d.Supports.Count);
         Assert.Contains(d.Members.Values, m => m.Section.Name == g.BraceSection!.Name);
         _s.Vm.Registry.Run("edit.undo");
         Assert.Empty(_s.Vm.Session.Document.Members);

@@ -43,6 +43,8 @@ public static class Nbr8800Tension
             Verdict = force is { } n ? Nbr8800.Verdict(n, Math.Min(yield, rupture)) : null,
             Comment = yield <= rupture ? "Governa o escoamento da seção bruta." : "Governa a ruptura da seção líquida efetiva.",
         };
+        if (force is { } nt)
+            root.Symbols = [S("N_t,Sd", nt, "kN", "força axial de tração de cálculo")];
         root.Add(new CalcStep
         {
             Id = "nbr8800.tracao.escoamento",

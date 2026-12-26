@@ -93,6 +93,34 @@ public class Format7Tests
     }
 
     /// <summary>
+    /// Pilar de 3 m em balanço com o topo deslocado 1 mm: o eixo deixa de ser vertical, mas a seção segue virada como foi
+    /// desenhada. H = 10 kN em X flete a inércia em torno do y local: δ = H·L³/(3EI) = 10·27/(3·200e6·Iy). O pilar já
+    /// desenhado com 1 cm de inclinação em Y tem o y local em −X, e a mesma força flete Iz, também quando o deslocamento o põe a prumo.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 0.001, 0, 3.6e-3)]
+    [InlineData(0, 0, 0.001, 3.6e-3)]
+    [InlineData(0, -0.001, -0.001, 3.6e-3)]
+    [InlineData(0.01, 0, -0.01, 4e-4)]
+    [InlineData(0.01, 0.01, -0.005, 4e-4)]
+    public void ColumnWithDifferentEndOffsetsKeepsItsSectionTurned(double lean, double x, double y, double inertia)
+    {
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 0, lean, 3);
+        model.AddMember(new Member(1, a, b, new Section("20x60", 0.12, 3.6e-3, 4e-4, 1e-3), Steel)
+        {
+            Placement = new SectionPlacement { GlobalOffsetAtEnd = new Vector3(x, y, 0), AffectsAnalysis = true },
+        });
+        model.AddSupport(Support.Fixed(a));
+        model.AddLoadCase(new LoadCase("H")).Add(new NodalLoad(b, 10, 0, 0, 0, 0, 0));
+        var analysis = AnalysisModel.Build(model);
+        var ux = LinearStaticAnalysis.Run(analysis.Model, analysis.Model.LoadCases[0]).Displacement(2).Ux;
+        var expected = 10 * 27 / (3 * 200e6 * inertia);
+        Assert.Equal(expected, ux, 0.02 * expected);
+    }
+
+    /// <summary>
     /// "Considerar no cálculo": balanço de 4 m engastado, força horizontal H = 10 kN no nó da ponta e perfil com o
     /// topo no nível dos nós (ponto 8). O eixo fica e = 0,20 m abaixo dos nós, e a força excêntrica dá o momento
     /// constante M = H·e = 2 kN·m. Flecha da ponta de balanço com momento na ponta (solução fechada): δ = M·L²/(2EI)

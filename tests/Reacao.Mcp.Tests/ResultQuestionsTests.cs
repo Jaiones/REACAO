@@ -37,6 +37,33 @@ public sealed class ResultQuestionsTests
         return Save(s);
     });
 
+    /// <summary>
+    /// Tempo de cada pergunta, como o cliente faz em sequência no mesmo arquivo: a primeira leitura calcula; as seguintes
+    /// usam o cálculo guardado. Os números (máquina de 4 núcleos da nuvem) estão em docs/assistente-baterias.md.
+    /// </summary>
+    [Fact]
+    public void Perguntas_em_sequencia_reaproveitam_o_calculo()
+    {
+        var path = Shed.Value;
+        var times = new List<(string What, double Ms)>();
+        T Timed<T>(string what, Func<T> run)
+        {
+            var w = System.Diagnostics.Stopwatch.StartNew();
+            var r = run();
+            times.Add((what, w.Elapsed.TotalMilliseconds));
+            return r;
+        }
+
+        var column = Timed("pilar mais crítico (calcula)", () => DesignTools.Checks(path, limite: 1, funcao: "pilar")).Barras.Single();
+        Timed("de onde veio o momento", () => DesignTools.ForceOrigin(column.No, path: path));
+        Timed("todas as verificações", () => DesignTools.Checks(path, limite: 40));
+        Timed("vento de 40 m/s", () => ProposalTools.Analyze(ProposalTools.Read("[" + Wind.Replace("{v0}", "40") + "]"), path));
+        foreach (var (what, ms) in times)
+            TestContext.Current.TestOutputHelper?.WriteLine($"{what}: {ms:0} ms");
+        // com o cálculo guardado, a segunda pergunta não refaz a análise: fica bem abaixo da primeira
+        Assert.True(times[1].Ms < times[0].Ms, string.Join("; ", times.Select(t => $"{t.What} {t.Ms:0} ms")));
+    }
+
     [Fact]
     public void Pilar_mais_critico_vem_com_o_porque()
     {

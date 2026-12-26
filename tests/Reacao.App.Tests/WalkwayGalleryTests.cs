@@ -1,4 +1,5 @@
 using Reacao.Codes.Design;
+using Reacao.Connections.Design;
 using Reacao.Core.Model;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Results;
@@ -8,9 +9,10 @@ namespace Reacao.App.Tests;
 
 // Passarela em treliça de tubo da galeria do começo ao fim (fila do coordenador, 26/12): gerar com os valores da tela (12 m,
 // 6 painéis, 2 m de altura, 2,5 m de largura, piso 1 kN/m² e multidão 5 kN/m² da NBR 7188), vento de 35 m/s nos reticulados
-// planos (NBR 6123:2023, 8.3 e 8.4) a 90° e 270°, calcular com as combinações que o programa gera, verificar as barras e rodar o
-// modal: a vibração pelo caminhar (NBR 8800:2024, Anexo I, pelo modo vertical) atende. Nada reprovado. Os nós soldados dos
-// planos de contraventamento ainda não fecham (docs/limitacoes.md, "Passarela em treliça").
+// planos (NBR 6123:2023, 8.3 e 8.4) a 90° e 270°, calcular com as combinações que o programa gera, verificar as barras, gerar as
+// ligações (nós soldados de tubo, também nos planos de contraventamento) e verificá-las, e rodar o modal: a vibração pelo
+// caminhar (NBR 8800:2024, Anexo I, pelo modo vertical) atende, e o modo lateral fica fora da
+// faixa de 0,5 a 1,2 Hz (Sétra 2006). Nada reprovado.
 public sealed class WalkwayGalleryTests : IDisposable
 {
     private readonly Shell _s = new();
@@ -18,7 +20,7 @@ public sealed class WalkwayGalleryTests : IDisposable
     public void Dispose() => _s.Dispose();
 
     [Fact]
-    public async Task Walkway_with_gallery_defaults_passes_members_and_vibration()
+    public async Task Walkway_with_gallery_defaults_passes_members_joints_and_vibration()
     {
         var vm = _s.Vm;
         vm.Registry.Run("file.new");
@@ -46,10 +48,28 @@ public sealed class WalkwayGalleryTests : IDisposable
         Assert.NotEmpty(rows);
         var failing = rows.Where(r => r.Result.Status != CheckStatus.Ok).Select(r => $"{r.Section} {r.Result.Status} {r.Result.Utilization:P0} {r.Result.Governing?.Title}").Distinct().ToList();
         Assert.True(failing.Count == 0, string.Join(" · ", failing));
+        Assert.DoesNotContain("soldado(s) de tubo", vm.MemberChecks.Pendencies);
+
+        Assert.True(vm.Registry.Run("model.connections"));
+        await vm.Connections!.GenerateCommand.ExecuteAsync(null);
+        await vm.RunAnalysisAsync();
+        var model = vm.LastResults.Model!;
+        var forces = new ResultDesignForces(vm.LastResults);
+        var checks = ConnectionChecks.Run(model, forces);
+        // Todo nó da passarela fica numa ligação verificada (nós soldados de tubo e apoios).
+        Assert.All(model.Nodes.Where(n => model.Members.Count(m => m.Start == n || m.End == n) > 1),
+            n => Assert.Contains(checks, c => c.Connection.Node == n.Id));
+        var bad = checks.Where(r => r.Problem is not null || r.Trail?.Verdict?.Ok != true)
+            .Select(r => $"{r.Connection.Node} {(r.Connection as GenericConnection)?.Template}: {r.Problem} {r.Trail?.Verdict?.Utilization:0.00} "
+                + string.Join("; ", r.Trail?.All().Where(x => x.Verdict is { Ok: false } && x.Steps.Count == 0).Select(x => $"{x.Title} {x.Verdict!.Utilization:0.00} {x.Comment}") ?? [])
+                + " | " + string.Join(",", model.Members.Where(m => m.Start.Id == r.Connection.Node || m.End.Id == r.Connection.Node).Select(m => $"{m.Id}:{m.Design?.Role}:{m.Section.Name}"))).ToList();
+        Assert.True(bad.Count == 0, string.Join(" · ", bad));
 
         await vm.RunModeAnalysisAsync(ResultKind.Mode);
         var note = vm.LastResults.Messages.SingleOrDefault(m => m.Code == "VIBRACAO_PASSARELA");
         Assert.True(note is not null, string.Join(" · ", vm.LastResults.Messages.Select(m => m.Text)));
         Assert.True(note.Severity == MessageSeverity.Ok, note.Text);
+        var lateral = vm.LastResults.Messages.Single(m => m.Code == "VIBRACAO_LATERAL_PASSARELA");
+        Assert.True(lateral.Severity == MessageSeverity.Ok, lateral.Text);
     }
 }

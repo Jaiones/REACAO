@@ -99,7 +99,7 @@ public static partial class GeneratorEdits
     /// que passam pelos nós dela se dividem ali); os banzos ficam contínuos (pórtico), para segurar o giro das terças e
     /// das barras que chegam neles, e só as diagonais e montantes ficam rotulados. Com <paramref name="rigid"/> todas as
     /// barras ficam de pórtico (nós soldados, como modelam muitos projetos de treliça de perfil formado a frio). O banzo inferior vira um grupo de flecha com L/250, para a flecha da
-    /// treliça inteira.
+    /// treliça inteira. Com apoios, no modelo espacial, os demais nós ficam travados fora do plano da treliça.
     /// </summary>
     public static EditCommand Truss(Vec3 origin, TrussPattern pattern, double span, int panels, double endHeight, double midHeight,
         bool alongY, Section chord, Section web, Material material, bool straightTop = false, bool supports = true, bool rigid = false)
@@ -137,10 +137,16 @@ public static partial class GeneratorEdits
                 return d;
             d = DrawEdits.SetSupports([DrawEdits.NodeAt(d, first)!.Id], SupportType.Pinned).Apply(d);
             d = DrawEdits.SetSupports([DrawEdits.NodeAt(d, last)!.Id], alongY ? SupportType.RollerY : SupportType.RollerX).Apply(d);
-            // Treliça sozinha no plano XZ: no modelo espacial ela vira mecanismo fora do plano e o cálculo não roda (teste da
-            // galeria, 26/12); passa a pórtico plano XZ, como pede a mensagem da conferência.
-            return d.Space == ModelSpace.Space && d.Nodes.Values.All(n => Math.Abs(n.Y) <= 1e-6) && d.Shells.Count + d.Plates.Count + d.Solids.Count == 0
-                ? d with { Space = ModelSpace.PlaneXZ } : d;
+            if (d.Space != ModelSpace.Space)
+                return d;
+            // No modelo espacial, a treliça de barras rotuladas não tem rigidez nenhuma fora do próprio plano (mecanismo em cada
+            // nó): os nós ficam travados fora do plano, como pelas terças e pelo contraventamento que a seguram na obra. O modelo
+            // continua espacial: passar a plano XZ travava o cálculo quando a treliça era copiada ou girada para fora do plano, e
+            // as cópias levam os apoios.
+            var outOfPlane = lines.SelectMany(l => new[] { l.Start, l.End }).Select(p => DrawEdits.NodeAt(d, p)!.Id).Distinct()
+                .Where(id => !d.Supports.ContainsKey(id)).ToList();
+            bool[] fixes = [alongY, !alongY, false, false, false, false];
+            return DrawEdits.SetSupportsCustom(outOfPlane, fixes, new double[6]).Apply(d);
         }, lines.Count);
     }
 

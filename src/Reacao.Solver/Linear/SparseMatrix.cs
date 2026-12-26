@@ -94,6 +94,13 @@ internal sealed class SparseMatrix
     public double[] Multiply(double[] x)
     {
         var y = new double[Size];
+        Multiply(x, y);
+        return y;
+    }
+
+    /// <summary>y = A·x, sem alocar.</summary>
+    public void Multiply(double[] x, double[] y)
+    {
         for (var i = 0; i < Size; i++)
         {
             var sum = 0.0;
@@ -106,8 +113,6 @@ internal sealed class SparseMatrix
 
             y[i] = sum;
         }
-
-        return y;
     }
 
     public static SparseMatrix FromDense(double[,] dense)

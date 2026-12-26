@@ -1,5 +1,6 @@
 {
   "edit.generateShed": "gerar galpão ({0} barras)",
+  "edit.generateRoofTruss": "gerar galpão com tesouras treliçadas",
   "edit.generateTruss": "gerar treliça ({0} barras)",
   "edit.rigidDiaphragm": "diafragma rígido em {0} piso(s)",
   "edit.generateTower": "gerar torre treliçada ({0} barras)",
@@ -33,5 +34,8 @@
   "gen.walkway.floor": "Seção das transversinas de piso",
   "gen.walkway.summary": "{0} barras; {1} m de largura, multidão de {2} kN/m²; apoio fixo num canto e móveis em X nos outros.",
   "gen.walkway.invalid": "Medidas da passarela: digite números (largura positiva; piso e multidão positivos ou nulos).",
-  "gen.walkway.done": "Passarela gerada: {0} barras, com os casos de peso e de multidão. Dá para desfazer (Ctrl+Z)."
+  "gen.walkway.done": "Passarela gerada: {0} barras, com os casos de peso e de multidão. Dá para desfazer (Ctrl+Z).",
+  "gen.shed.truss": "Tesouras treliçadas de tubo no lugar das vigas (uma nave, sem pilaretes de oitão)",
+  "gen.shed.truss.depth": "Altura da tesoura no apoio (m)",
+  "gen.shed.truss.invalid": "Tesoura treliçada: só no galpão de duas águas e uma nave, sem pilaretes de oitão, mezanino nem ponte, com altura no apoio positiva e menor que o pé-direito."
 }

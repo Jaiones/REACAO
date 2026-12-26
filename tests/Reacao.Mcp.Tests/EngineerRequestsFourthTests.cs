@@ -107,8 +107,18 @@ public sealed class EngineerRequestsFourthTests
         // depois dos consertos: sim/não e palavra no número de lados
         { "a", "ligações soldadas com \"talvez\"", """{"tipo":"gerar_ligacoes","soldada":"talvez"}""", "true ou false" },
         { "v", "torre \"redonda\"", """{"tipo":"gerar_torre","lados":"redonda","larguraBase":2,"larguraTopo":1,"altura":20,"paineis":10,"diagonal":"x","secaoMontante":"L 75 x 6","secaoDiagonal":"L 50 x 5","material":"MR250"}""", "pergunte ao usuário" },
+        // campo no lugar errado: a cota fora de "cotas" não é algo que o Reação não faça
+        { "a", "perfil com as cotas soltas", """{"tipo":"perfil","designacao":"UD 100","forma":"U-dobrado","bw":100,"bf":50,"t":2,"ri":2}""", "vai dentro de \"cotas\"" },
         { "v", "combinações sem casos", """{"tipo":"gerar_combinacoes"}""", "caso" },
     };
+
+    /// <summary>Os pedidos prontos para mandar, para a medida de "falhar bem" (<see cref="FailureQualityTests"/>).</summary>
+    internal static IEnumerable<(string Request, DocumentSession Session, string Json)> Cases() => Requests.Select(r =>
+    {
+        var (model, request, operation) = ((string)((Xunit.ITheoryDataRow)r).GetData()[0]!, (string)((Xunit.ITheoryDataRow)r).GetData()[1]!, (string)((Xunit.ITheoryDataRow)r).GetData()[2]!);
+        var s = model switch { "a" => Steel.Value, "c" => Concrete.Value, _ => Empty.Value };
+        return (request, s, "[" + Fill(s, operation) + "]");
+    });
 
     [Theory]
     [MemberData(nameof(Requests))]

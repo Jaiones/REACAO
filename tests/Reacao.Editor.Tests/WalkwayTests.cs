@@ -18,7 +18,8 @@ namespace Reacao.Editor.Tests;
 /// painéis, piso de 1 kN/m² e multidão de 5 kN/m² (ABNT NBR 7188, passarelas), vento de reticulados planos paralelos
 /// (NBR 6123:2023, 8.3 e 8.4, V0 35 m/s, categoria III, classe B) perpendicular às treliças, combinações da NBR 8681:2025
 /// geradas pelo programa. Todas as barras atendem e a vibração pelo caminhar (NBR 8800:2024, Anexo I, com o modo vertical
-/// do cálculo modal) fica abaixo de 0,49 m/s².
+/// do cálculo modal) fica abaixo de 0,49 m/s²; o modo lateral (3,9 Hz) fica acima da faixa de 0,5 a 1,2 Hz do
+/// caminhar (Sétra 2006).
 /// </summary>
 public class WalkwayTests
 {
@@ -44,8 +45,9 @@ public class WalkwayTests
     public void Gera_caixao_com_casos_e_massa_do_modal()
     {
         var d = Walkway();
-        // 2 × (8 + 8 banzos, 9 montantes, 8 diagonais) + 9 transversinas + 9 travessas + 2 × 8 do contraventamento.
-        Assert.Equal(2 * 33 + 9 + 9 + 16, d.Members.Count);
+        // 2 × (8 + 8 banzos, 9 montantes, 8 diagonais) + 9 transversinas e 9 travessas em trechos (as das pontas em 2, as do meio
+        // em 3, partidas onde chegam as diagonais de planta) + 2 × 8 diagonais de planta.
+        Assert.Equal(2 * 33 + 2 * (2 * 2 + 7 * 3) + 16, d.Members.Count);
         Assert.Equal(4, d.Supports.Count);
         var crowd = d.LoadCases.Single(c => c.Name == "Q multidão");
         Assert.Equal(GeneratorEdits.WalkwayPsiClass, crowd.PsiClass);
@@ -70,6 +72,8 @@ public class WalkwayTests
         var note = modal.Messages.SingleOrDefault(x => x.Code == "VIBRACAO_PASSARELA");
         Assert.True(note is not null, string.Join(" · ", modal.Messages.Select(x => x.Text)));
         Assert.True(note.Severity == MessageSeverity.Ok, note.Text);
+        var lateral = modal.Messages.Single(x => x.Code == "VIBRACAO_LATERAL_PASSARELA");
+        Assert.True(lateral.Severity == MessageSeverity.Ok, lateral.Text);
     }
 
     /// <summary>
@@ -101,5 +105,10 @@ public class WalkwayTests
         var ei = steel.ElasticModulus * Math.Max(section.InertiaY, section.InertiaZ);
         Assert.Equal(Math.PI / 2 * Math.Sqrt(ei / 1.0) / 100, step.Symbols[0].Value, 0.01 * step.Symbols[0].Value);
         Assert.Equal(1000 * 10 / 2.0, step.Symbols[1].Value, 0.01 * 5000);
+
+        // O modo lateral é a mesma senoide no eixo fraco.
+        var side = WalkwayVibration.Lateral(m, modal)!;
+        Assert.Equal(Math.PI / 2 * Math.Sqrt(steel.ElasticModulus * Math.Min(section.InertiaY, section.InertiaZ) / 1.0) / 100, side.Value, 0.01 * side.Value);
+        Assert.Equal(1000 * 10 / 2.0, side.Symbols[1].Value, 0.01 * 5000);
     }
 }

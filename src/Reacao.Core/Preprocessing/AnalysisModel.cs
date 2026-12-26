@@ -247,7 +247,17 @@ public sealed class AnalysisModel
         foreach (var m in model.Members.Where(m => m.Placement is { AffectsAnalysis: true, IsNeutral: false }).ToList())
         {
             var (start, end) = m.Placement!.AxisOffsets(m, m.Section.Bounds);
-            var placed = Copy(m, m.Id, m.Start, m.End, m.ConnectionAtStart, m.ConnectionAtEnd, m.OffsetAtStart + start, m.OffsetAtEnd + end, m.Foundation);
+            Member Placed(double? roll) =>
+                Copy(m, m.Id, m.Start, m.End, m.ConnectionAtStart, m.ConnectionAtEnd, m.OffsetAtStart + start, m.OffsetAtEnd + end, m.Foundation, roll: roll);
+            var placed = Placed(null);
+            if (start != end)
+            {
+                // O pilar deixa de ser vertical e a convenção dos eixos muda: o giro mantém a seção virada como foi desenhada.
+                var (wanted, plain) = (m.LocalAxes(), Placed(0).LocalAxes());
+                double Dot(int row) => wanted[2, 0] * plain[row, 0] + wanted[2, 1] * plain[row, 1] + wanted[2, 2] * plain[row, 2];
+                placed = Placed(Math.Atan2(-Dot(1), Dot(2)));
+            }
+
             Replace(model, m, new[] { (placed, 0.0, 1.0) });
         }
     }
@@ -1255,10 +1265,10 @@ public sealed class AnalysisModel
 
     private static Member Copy(
         Member m, int id, Node start, Node end, EndConnection atStart, EndConnection atEnd, Vector3 offsetAtStart, Vector3 offsetAtEnd,
-        ElasticFoundation? foundation, IReadOnlyList<MemberWebOpening>? openings = null) =>
+        ElasticFoundation? foundation, IReadOnlyList<MemberWebOpening>? openings = null, double? roll = null) =>
         new(id, start, end, m.Section, m.Material, m.Behavior)
         {
-            RollAngle = m.RollAngle,
+            RollAngle = roll ?? m.RollAngle,
             ConnectionAtStart = atStart,
             ConnectionAtEnd = atEnd,
             OffsetAtStart = offsetAtStart,

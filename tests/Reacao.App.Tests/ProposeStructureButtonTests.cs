@@ -36,6 +36,25 @@ public sealed class ProposeStructureButtonTests
         Assert.Equal("", pane.Error);
         Assert.StartsWith("Proposta com", pane.Notice, StringComparison.Ordinal);
         Assert.Equal(members, vm.Session.Document.Members.Count); // nada entra sem aprovar
+
+        // Pré-dimensionado (padrão): as seções não são todas a mesma do campo fixo.
+        var proposal = Assert.Single(vm.Assistant.Pending);
+        Assert.Contains(proposal.Operations, o => o is Reacao.Editor.Assistant.AddMemberOp { Funcao: "pilar" } m && m.Secao != pane.ColumnSection);
+
+        // Aprovar por pavimento e por tipo: desmarcar "Vigas" tira todas as vigas, e o grupo de cada pavimento acompanha.
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        var card = Assert.Single(vm.Proposals!.Cards);
+        Assert.Contains(card.Facets, f => f.Label.StartsWith("Pilares (", StringComparison.Ordinal));
+        Assert.Contains(card.Facets, f => f.Label.StartsWith("Térreo (", StringComparison.Ordinal));
+        var beams = card.Facets.Single(f => f.Label.StartsWith("Vigas (", StringComparison.Ordinal));
+        beams.IsChecked = false;
+        Assert.All(card.Items.Where(i => proposal.Operations[i.Index] is Reacao.Editor.Assistant.AddMemberOp { Funcao: "viga" }), i => Assert.False(i.IsChecked));
+        Assert.Contains(card.Facets, f => f.IsChecked is null); // o pavimento com vigas ficou em parte
+        Assert.Contains(w.GetVisualDescendants().OfType<CheckBox>(), c => Equals(c.Content, beams.Label));
+        card.ApproveCommand.Execute(null);
+        var d = vm.Session.Document;
+        Assert.True(d.Members.Count > members);
+        Assert.All(d.Members.Values.Skip(members), m => Assert.NotEqual(m.Start.Z, m.End.Z)); // só pilares entraram
         w.Close();
     }
 }

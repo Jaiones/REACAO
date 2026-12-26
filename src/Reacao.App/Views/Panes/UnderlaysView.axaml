@@ -17,13 +17,23 @@
         <StackPanel Spacing="6">
           <TextBlock Text="{l:Tr underlays.structure.title}" FontSize="13" FontWeight="SemiBold" />
           <TextBlock Text="{l:Tr underlays.structure.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+          <WrapPanel>
+            <CheckBox Content="{l:Tr underlays.structure.steel}" IsChecked="{Binding SteelStructure}" Margin="0,0,14,4" />
+            <CheckBox Content="{l:Tr underlays.structure.slabs}" IsChecked="{Binding ProposeSlabs}" Margin="0,0,14,4" />
+            <CheckBox Content="{l:Tr underlays.structure.fixed}" IsChecked="{Binding FixedSections}" IsVisible="{Binding !SteelStructure}" Margin="0,0,14,4" />
+            <TextBlock Text="{l:Tr underlays.structure.maxSpan}" VerticalAlignment="Center" FontSize="12" Margin="0,0,6,4" />
+            <NumericUpDown Value="{Binding MaxSpan}" Minimum="1" Maximum="20" Increment="0.5" FormatString="0.0" Width="110" Margin="0,0,14,4" />
+          </WrapPanel>
+          <WrapPanel IsVisible="{Binding ShowSections}">
+            <TextBlock Text="{l:Tr underlays.structure.column}" VerticalAlignment="Center" FontSize="12" Margin="0,0,6,4" />
+            <TextBox Text="{Binding ColumnSection}" Width="130" Margin="0,0,14,4" />
+            <TextBlock Text="{l:Tr underlays.structure.beam}" VerticalAlignment="Center" FontSize="12" Margin="0,0,6,4" />
+            <TextBox Text="{Binding BeamSection}" Width="130" Margin="0,0,14,4" />
+          </WrapPanel>
+          <TextBlock Text="{l:Tr underlays.structure.steelNote}" IsVisible="{Binding SteelStructure}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <TextBlock Text="{l:Tr underlays.structure.column}" VerticalAlignment="Center" FontSize="12" />
-            <TextBox Text="{Binding ColumnSection}" Width="110" />
-            <TextBlock Text="{l:Tr underlays.structure.beam}" VerticalAlignment="Center" FontSize="12" />
-            <TextBox Text="{Binding BeamSection}" Width="110" />
             <TextBlock Text="{l:Tr underlays.structure.material}" VerticalAlignment="Center" FontSize="12" />
-            <TextBox Text="{Binding StructureMaterial}" Width="70" />
+            <TextBox Text="{Binding StructureMaterial}" Width="150" />
             <Button Content="{l:Tr underlays.structure.propose}" Command="{Binding ProposeStructureCommand}" />
           </StackPanel>
         </StackPanel>

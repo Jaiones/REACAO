@@ -244,6 +244,9 @@ public static class Nbr8800Compression
         root.Value = resistance;
         root.Unit = "kN";
         root.Verdict = axialForce is { } n ? Nbr8800.Verdict(n, resistance) : null;
+        // A força de cálculo vai na tabela do passo: o aproveitamento se confere com o que o memorial mostra.
+        if (axialForce is { } force)
+            root.Symbols = [.. root.Symbols, S("N_c,Sd", force, "kN", "força axial de compressão de cálculo")];
         return new CompressionResult(ne, mode, lambda0, chi, aef, resistance, builtUpCheck, root);
     }
 

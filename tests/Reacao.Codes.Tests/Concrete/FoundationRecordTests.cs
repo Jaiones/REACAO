@@ -195,6 +195,8 @@ public class FoundationRecordTests
         var odd = f with { Piles = [new(0.8, 0), new(-0.4, 0), new(-0.4, 1.2)] };
         var g = FoundationDesigner.Check(odd, _ => loads, At);
         var expected = PileCap.Reactions([(0.8, 0), (-0.4, 0), (-0.4, 1.2)], 1200 + 72.9, -1200 * 0.4, -1200 * 0);
+        // Pela estática (três apoios): em torno de y = 0, R3 = 0; 0,8·R1 = 0,4·R2 com R1 + R2 = 1200; mais 24,3 do peso em cada.
+        Assert.Equal([424.3, 824.3, 24.3], expected.Select(x => Math.Round(x, 9)));
         Assert.Equal(expected.Max() / 400, g.Checks.Single(k => k.Id == "ESTACAS").Utilization, 9);
         Assert.Contains(g.Checks, k => k.Id == "BIELA_ESTACA");
     }
