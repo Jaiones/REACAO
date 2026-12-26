@@ -172,7 +172,7 @@ internal static class MemberChecksRunner
         try
         {
             return model.Members.Where(m => wanted is null || wanted.Contains(m.Id)).OrderBy(m => m.Id).ToList()
-                .AsParallel().AsOrdered().WithCancellation(cancellationToken).Select(check).ToList();
+                .AsParallel().AsOrdered().WithCancellation(cancellationToken).Select(m => PendingChecks.WithWebOpenings(m, check(m))).ToList();
         }
         catch (AggregateException e)
         {

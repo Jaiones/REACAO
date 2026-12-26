@@ -103,6 +103,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         // Cobrimento + estribo de 5 mm + meia barra de 20 mm até o eixo da armadura.
         var edge = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
+        // Viga que passa por dentro das barras da que a cruza nos nós perde esse φ de altura útil (CrossOffsets).
+        var cross = design.Role == MemberRole.Column ? 0 : CrossOffsets(model, m, forces) is var (crossBottom, crossTop) ? Math.Max(crossBottom, crossTop) : 0;
+        edge += cross;
         var stations = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
         if (stations.Count == 0)
             return Refuse(m, "SEM_ESFORCOS", "A barra não tem esforços nas combinações últimas.");
@@ -111,7 +114,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             ? Columns.GetOrCreateValue(forces).GetOrAdd(new(model, m, design.BucklingY, design.BucklingZ, edge, criteria.Humidity, criteria.LoadingAge,
                     string.Join('|', model.Combinations.Where(c => c.Kind == CombinationKind.ServiceQuasiPermanent).Select(c => c.Name))),
                 _ => new(() => Column(model, m, design, b, h, edge, concrete, criteria, combinations, forces, circle))).Value
-            : Beam(m, b, h, flange, edge, concrete, stations, model, forces, criteria, flexures);
+            : Beam(m, b, h, flange, edge, concrete, stations, model, forces, criteria, flexures, cross);
         return WithAdopted(model, m, result, flexures);
     }
 
@@ -127,7 +130,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     private sealed record Flange(double Width, double Thickness, bool OneSide);
 
     private static MemberCheckResult Beam(Member m, double b, double h, Flange? flange, double edge, ConcreteDesignParameters concrete,
-        List<(string Combination, SectionForces F)> stations, StructuralModel model, IDesignForces forces, ConcreteCriteria criteria, List<MemberCheck> flexures)
+        List<(string Combination, SectionForces F)> stations, StructuralModel model, IDesignForces forces, ConcreteCriteria criteria, List<MemberCheck> flexures, double cross = 0)
     {
         var d = h - edge;
         var ac = flange is null ? b * h : b * h + (flange.Width - b) * flange.Thickness;
@@ -207,7 +210,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var share = flange is null ? 1
                 : BeamTorsion.Share(1, flange.OneSide ? [(b, h), (flange.Width - b, flange.Thickness)]
                     : BeamTorsion.TeeRectangles(flange.Width, flange.Thickness, b, h))[0];
-            var torsion = BeamTorsion.Design(b, h, edge, share * tMax, concrete);
+            var torsion = BeamTorsion.Design(b, h, edge - cross, share * tMax, concrete);
             // A pior soma, e não o maior TSd: a torção costuma ser constante na barra e a cortante não.
             var vRd2 = shear.VRd2;
             var twistAt = stations.MaxBy(s => BeamTorsion.StrutUtilization(s.F.Vz, vRd2, share * s.F.T, torsion.TRd2));

@@ -8,7 +8,8 @@ quem calcula é o solver.
 
 Pelo assistente dá para ir do gerador ao memorial numa conversa: gerar um galpão ou um prédio (de concreto ou de aço
 com laje mista), gerar o vento pelo local da obra (V0 pelas isopletas), lançar cargas nos pisos, trocar os perfis pelo
-mais leve que atende e pedir o memorial. Cada passo chega como proposta; **Comparar antes e depois**, no cartão da
+mais leve que atende e pedir o memorial, em HTML ou em PDF. O roteiro de demonstração está no
+[capítulo 12](12-demonstracao-do-assistente.md). Cada passo chega como proposta; **Comparar antes e depois**, no cartão da
 proposta, mostra os maiores valores calculados pelo solver com e sem ela, sem mudar o modelo. Aprovar
 uma proposta é um passo só do desfazer.
 

@@ -152,6 +152,9 @@ public sealed record RevitBar(int Id, RevitBarKind Kind, RevitPoint Start, Revit
     /// <summary>Liberações no fim, na mesma ordem.</summary>
     public IReadOnlyList<bool>? ReleasesAtEnd { get; init; }
 
+    /// <summary>Terça ou longarina: a viga leva esse uso estrutural no Revit, e as ligações de terça dependem dele.</summary>
+    public bool Purlin { get; init; }
+
     [JsonIgnore]
     public double Length => Start.DistanceTo(End);
 }

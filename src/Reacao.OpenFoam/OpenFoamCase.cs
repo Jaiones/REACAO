@@ -68,7 +68,7 @@ public sealed record OpenFoamCase(
 
 /// <summary>
 /// Gera o caso de vento do OpenFOAM a partir dos panos de carga (F.2, ADR 0230): STL com um sólido por pano, malha de
-/// fundo por <c>blockMesh</c> com o domínio das diretrizes COST 732 e AIJ (5H a montante, 15H a jusante, 5H nas
+/// fundo por <c>blockMesh</c> com o domínio das diretrizes COST 732 e AIJ (10H a montante, 15H a jusante, 5H nas
 /// laterais e acima, obstrução até 3%), ajuste por <c>snappyHexMesh</c>, perfil de entrada da NBR 6123 e RANS
 /// permanente k-ω SST. Os dicionários são escritos aqui, sem copiar tutoriais do OpenFOAM.
 /// </summary>
@@ -291,7 +291,7 @@ public static class OpenFoamCaseBuilder
     private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
     // Ponto do polígono (triângulos do recorte de orelhas) mais próximo de p.
-    private static Vector3 ClosestOn(IReadOnlyList<Vector3> outline, Vector3 p)
+    internal static Vector3 ClosestOn(IReadOnlyList<Vector3> outline, Vector3 p)
     {
         var best = outline[0];
         foreach (var (a, b, c) in Triangles(outline))
@@ -396,9 +396,15 @@ public static class OpenFoamCaseBuilder
     }
 
     /// <summary>
-    /// Domínio pelas diretrizes (Franke et al., 2007; Tominaga et al., 2008): 5H a montante, 15H a jusante, 5H acima
-    /// e nas laterais, alargadas até a obstrução ficar em 3%. Células cúbicas de H/4, H/6 ou H/8 pelo nível.
+    /// Domínio pelas diretrizes (Franke et al., 2007; Tominaga et al., 2008): 15H a jusante, 5H acima e nas laterais,
+    /// alargadas até a obstrução ficar em 3%, e 10H a montante, o dobro do mínimo das diretrizes: com a entrada a 5H
+    /// a pressão da edificação ainda chega nela (+0,155·q no galpão IBLab), a velocidade fixa da entrada põe pressão
+    /// total a mais no escoamento e o Cp de barlavento sobe 0,13 a 0,15 (docs/benchmarks.md, "Entrada do túnel").
+    /// Células cúbicas de H/4, H/6 ou H/8 pelo nível.
     /// </summary>
+    /// <summary>Distância da entrada à face de barlavento, em alturas da edificação.</summary>
+    public const double Upstream = 10;
+
     internal static CaseDomain Domain(double bx0, double bx1, double by0, double by1, double h, MeshLevel level)
     {
         var width = by1 - by0;
@@ -407,7 +413,7 @@ public static class OpenFoamCaseBuilder
         var lateral = Math.Max(5 * h, (width / (6 * MaxBlockage) - width) / 2);
         var (n, surface) = level switch { MeshLevel.Coarse => (4, 2), MeshLevel.Medium => (6, 3), _ => (8, 3) };
         var cell = h / n;
-        var (x0, x1, y0, y1) = (bx0 - 5 * h, bx1 + 15 * h, by0 - lateral, by1 + lateral);
+        var (x0, x1, y0, y1) = (bx0 - Upstream * h, bx1 + 15 * h, by0 - lateral, by1 + lateral);
         int Count(double length) => (int)Math.Ceiling(length / cell - 1e-9);
         return new CaseDomain(x0, x1, y0, y1, zTop, cell, Count(x1 - x0), Count(y1 - y0), Count(zTop), surface, h,
             width * h / ((y1 - y0) * zTop));

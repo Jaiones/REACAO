@@ -168,8 +168,8 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
     /// <summary>Trilha da análise explicada, quando há barra de exemplo e o nível é apostila.</summary>
     public CalcStep? AnalysisTrail => Level == ApostilaLevel.Tutorial && Analysis is { } w ? AnalysisExplanation.Trail(w) : null;
 
-    /// <summary>Casos e combinações com a origem dos coeficientes entram nos níveis técnico e apostila.</summary>
-    public bool ShowActions => Level != ApostilaLevel.Summary;
+    /// <summary>Casos e combinações com a origem dos coeficientes (no resumido, só as combinações que governam).</summary>
+    public bool ShowActions => true;
 
     /// <summary>Comentários didáticos dos passos só entram na apostila.</summary>
     public bool ShowComments => Level == ApostilaLevel.Tutorial;
@@ -318,8 +318,14 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
                     .Append("</td><td>").Append(string.Join("<br>", lc.Coefficients.Select(Coef))).Append("</td></tr>");
             }
 
-            h.Append("</tbody></table><table><caption>Combinações</caption><thead><tr><th>Combinação</th><th>Expressão</th><th>Origem</th></tr></thead><tbody>");
-            foreach (var cb in Data.Combinations)
+            // No resumido, só as combinações que governam alguma verificação (o galpão com ponte tem mais de mil).
+            var governing = Elements.Select(e => e.Governing?.Combination).OfType<string>().ToHashSet();
+            var shown = Level == ApostilaLevel.Summary ? Data.Combinations.Where(cb => governing.Contains(cb.Name)).ToList() : Data.Combinations;
+            h.Append("</tbody></table>");
+            if (shown.Count < Data.Combinations.Count)
+                h.Append("<p>").Append(E($"{Data.Combinations.Count} combinações no cálculo; abaixo só as {shown.Count} que governam alguma verificação (todas no memorial técnico).")).Append("</p>");
+            h.Append("<table><caption>Combinações</caption><thead><tr><th>Combinação</th><th>Expressão</th><th>Origem</th></tr></thead><tbody>");
+            foreach (var cb in shown)
             {
                 h.Append("<tr><td>").Append(E(cb.Name)).Append("</td><td>").Append(E(cb.Description)).Append("</td><td>")
                     .Append(E(cb.Rule?.ToString() ?? (cb.Kind == CombinationKind.User ? "do usuário" : "gerada"))).Append("</td></tr>");
@@ -348,6 +354,22 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         foreach (var chapter in Chapters)
         {
             Chapter(h, Heading(chapter.Title), chapter);
+        }
+
+        // Resumido: tudo o que as verificações anotaram, já que ele não traz as verificações por extenso.
+        if (Level == ApostilaLevel.Summary)
+        {
+            var notes = Elements.SelectMany(e => e.Notes.Distinct()).GroupBy(n => n).OrderByDescending(g => g.Key.Kind != CriteriaIssueKind.Note).ThenByDescending(g => g.Count()).ToList();
+            if (notes.Count > 0)
+            {
+                h.Append(Heading("Ressalvas das verificações")).Append("<p>Tudo o que as verificações anotaram, como no memorial técnico (a contagem diz em quantos elementos):</p><ul>");
+                foreach (var g in notes)
+                    h.Append(g.Key.Kind == CriteriaIssueKind.Note ? "<li>" : "<li class=\"falha\">")
+                        .Append(E($"{g.Key.Message}{(g.Key.Reference is null ? string.Empty : $" ({g.Key.Reference})")} — {g.Count()} {(g.Count() == 1 ? "elemento" : "elementos")}" +
+                                  (g.Count() <= 5 ? $": {string.Join(", ", Elements.Where(e => e.Notes.Contains(g.Key)).Select(e => e.Name))}." : ".")))
+                        .Append("</li>");
+                h.Append("</ul>");
+            }
         }
 
         // Quadro de aproveitamentos, uma tabela por grupo (aço, concreto, madeira, ligações, fundações).

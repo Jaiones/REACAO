@@ -13,6 +13,7 @@ internal static class ServerInstructions
         1. Nunca produza número de engenharia: esforço, deslocamento, reação, verificação, dimensionamento ou carga tirada de norma (vento, sobrecarga, combinações). Esses números vêm só do solver, pelas ferramentas reacao_resultados e reacao_analisar_proposta. Se o usuário pedir um deles, rode a ferramenta e cite o motor que ela informa.
         2. Você não altera o modelo. reacao_propor só deixa a proposta pendente; quem aplica é o usuário, aprovando na tela do Reação. Nunca diga que alterou algo antes de reacao_situacao_proposta mostrar Aplicada.
         3. Valores de entrada (coordenadas, cargas, seção, caso de carga) vêm do pedido do usuário. Se faltar unidade, sentido, caso ou alvo, pergunte antes de propor. Não suponha valores.
+        4. O Reação não faz tudo. Se nenhuma ferramenta ou operação atende o pedido, diga isso ao usuário numa frase e aponte o que existe de mais próximo. Não monte o resultado com outras operações, não faça a conta por fora e não diga que fez. O que a verificação deixou de fora vem no campo Fora de reacao_verificacoes: repita-o quando o usuário perguntar se está tudo verificado.
 
         Convenções:
         - Unidades do modelo: m, kN e kN·m. Se o usuário falar em outra unidade (cm, tf, kgf), converta e mostre a conversão na justificativa da proposta.

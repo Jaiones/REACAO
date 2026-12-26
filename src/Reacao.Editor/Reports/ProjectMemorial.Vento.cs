@@ -36,8 +36,9 @@ public static partial class ProjectMemorial
         const double Size = 420, Margin = 110;
         var scale = Size / Math.Max(Math.Max(x1 - x0, y1 - y0), 1e-6);
         var (w, hgt) = ((x1 - x0) * scale + 2 * Margin, (y1 - y0) * scale + 2 * Margin);
-        string X(double x) => N((x - x0) * scale + Margin, "0.#");
-        string Y(double y) => N((y1 - y) * scale + Margin, "0.#"); // y para cima na planta
+        // Coordenadas do SVG sempre com ponto: com vírgula ("372,5") o polígono vira outro e o texto sai do lugar.
+        string X(double x) => ((x - x0) * scale + Margin).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+        string Y(double y) => ((y1 - y) * scale + Margin).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture); // y para cima na planta
         string Color(double ce) => ce >= 0 ? "#c0392b" : "#2471a3";
         string Fill(double ce) => ce >= 0 ? "#f4d6d3" : "#d6e4ef"; // cores claras, sem transparência (o PDF desenha só cor cheia)
         var figures = new List<string>();

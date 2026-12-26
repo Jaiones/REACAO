@@ -1,0 +1,54 @@
+using Reacao.Interop.Ifc;
+using Xunit;
+
+namespace Reacao.Interop.Tests;
+
+/// <summary>
+/// IFC de arquitetura como planta de referência (máscara): corte horizontal 1,20 m acima do piso de cada pavimento.
+/// O arquivo de teste foi escrito à mão (milímetros, dois pavimentos, extrusão, item mapeado, malha de triângulos, móvel
+/// num ambiente e uma forma que o Reação não corta); as medidas esperadas saem dele direto.
+/// </summary>
+public sealed class IfcPlanCutTests
+{
+    private static IfcPlan Plan() => IfcPlanCut.Read(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc")));
+
+    private static double Length(IEnumerable<IfcPlanLine> lines) => lines.Sum(l => double.Hypot(l.X2 - l.X1, l.Y2 - l.Y1));
+
+    [Fact]
+    public void Each_storey_is_cut_at_its_own_level_in_meters()
+    {
+        var plan = Plan();
+        Assert.Equal([("Térreo", 0.0), ("Pavimento 1", 3.0)], plan.Storeys.Select(s => (s.Name, s.Elevation)));
+        var by = plan.Lines.ToLookup(l => l.Layer);
+
+        // Parede de 4 m × 0,20 m (perfil retangular extrudado): o contorno no corte tem 2·(4 + 0,2) m.
+        Assert.Equal(8.4, Length(by["Térreo · IfcWall"]), 9);
+        Assert.All(by["Térreo · IfcWall"], l => Assert.InRange(l.Y1, -1e-9, 0.2 + 1e-9));
+
+        // A mesma parede por item mapeado, deslocada 3 m em y, no pavimento de cima.
+        Assert.Equal(8.4, Length(by["Pavimento 1 · IfcWall"]), 9);
+        Assert.All(by["Pavimento 1 · IfcWall"], l => Assert.InRange(l.Y1, 3 - 1e-9, 3.2 + 1e-9));
+
+        // Laje toda abaixo do corte: cortada no meio da espessura, contorno 4 × 3 m.
+        Assert.Equal(14, Length(by["Térreo · IfcSlab"]), 9);
+
+        // Mesa num ambiente do pavimento de cima: vai para o pavimento pelo ambiente; círculo de raio 0,5 m em (1; 1,5).
+        var table = by["Pavimento 1 · IfcFurniture"].ToList();
+        Assert.Equal(24, table.Count);
+        Assert.All(table, l => Assert.Equal(0.5, double.Hypot(l.X1 - 1, l.Y1 - 1.5), 9));
+
+        Assert.Contains(plan.Warnings, w => w.Contains("IFCSWEPTDISKSOLID", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(plan.Lines, l => l.Layer.EndsWith("IfcBuildingElementProxy", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Non_convex_face_gives_one_segment_per_crossing_pair()
+    {
+        // Face em U no plano xz (vista de frente de uma parede com recorte em cima): o corte acima do fundo do U dá dois trechos.
+        double[][] u = [[0, 0, 0], [3, 0, 0], [3, 0, 2], [2, 0, 2], [2, 0, 1], [1, 0, 1], [1, 0, 2], [0, 0, 2]];
+        var cut = IfcPlanCut.Cut([u], 1.5).Select(s => (s.A[0], s.B[0])).ToList();
+        Assert.Equal([(0.0, 1.0), (2.0, 3.0)], cut);
+        Assert.Equal([(0.0, 3.0)], IfcPlanCut.Cut([u], 0.5).Select(s => (s.A[0], s.B[0])));
+        Assert.Empty(IfcPlanCut.Cut([[[0, 0, 1], [1, 0, 1], [1, 1, 1]]], 1)); // face horizontal no plano
+    }
+}
