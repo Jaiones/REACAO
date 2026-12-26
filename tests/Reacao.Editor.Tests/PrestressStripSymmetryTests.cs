@@ -39,7 +39,7 @@ public sealed class PrestressStripSymmetryTests
         m.AddCombination(new LoadCombination("ELU", [(g, 1.4), (p, 1.2)]) { Kind = CombinationKind.UltimateNormal });
         var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
 
-        var rows = SlabChecks.PrestressedUltimate(m, set);
+        var rows = SlabChecks.PrestressedUltimate(m, set).Where(r => r.Direction == 'x').ToList();
         var first = Assert.Single(rows, r => r.Strip == "pilar" && r.From == 0 && !r.Top);
         var last = Assert.Single(rows, r => r.Strip == "pilar" && r.To == L && !r.Top);
         var middle = Assert.Single(rows, r => r.Strip == "central" && !r.Top);
