@@ -54,7 +54,7 @@ public static class CombinationAnalysis
     /// casos e combinações do modelo, também em paralelo.
     /// </summary>
     public static AnalysisResult RunAsSingleCase(StructuralModel model, LoadCombination combination, LinearStaticAnalysis.FactorCache factors) =>
-        LinearStaticAnalysis.Run(model, LoadCase.FromCombination(combination), factors);
+        LinearStaticAnalysis.Run(model, LoadCase.FromCombination(combination), factors, out _, combination.Terms);
 
     /// <summary>
     /// Faz a combinação <paramref name="combination"/>, resolvida como caso único (tirantes, P-Delta), ler as cargas das
