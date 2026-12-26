@@ -275,6 +275,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         notes.AddRange(Suspension(model, m, h, forces));
         notes.AddRange(CoarseSlabMesh(model, m));
+        notes.AddRange(BeamProportions(model, m, b, h, flange));
         if (DeepBeam(model, m, h, d).Issue is { } deep)
             notes.Add(deep);
         checks.AddRange(WebHoles(m, h, criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn), stations, notes));
@@ -626,6 +627,40 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             yield return new CriteriaIssue(CriteriaIssueKind.Note, "MALHA_LAJE_GROSSA",
                 $"As cascas lançadas sobre esta viga têm lado de {longest:0.##} m ao longo dela, acima de {fine:0.##} m, e não refinam junto aos pilares: parte da carga desce direto no pilar, e o momento e a cortante da viga podem estar abaixo do real. Refine as cascas junto aos pilares ou lance a laje como laje.");
         }
+    }
+
+    /// <summary>
+    /// Largura mínima de 12 cm (13.2.2) e instabilidade lateral pelo critério aproximado de 15.10 (b ≥ ℓ0/50 e b ≥ βfl·h,
+    /// βfl = 0,40 na seção retangular, Tabela 15.1), com ℓ0 = vão inteiro quando nenhuma laje do modelo tem borda ao longo
+    /// da viga nem casca lançada sobre ela: a face comprimida pode estar solta. Viga T ou L do catálogo tem a mesa e fica de
+    /// fora. Pendências, porque o travamento real (laje fora do modelo, escoras) o programa não vê.
+    /// </summary>
+    private static IEnumerable<CriteriaIssue> BeamProportions(StructuralModel model, Member m, double b, double h, Flange? flange)
+    {
+        if (b < 0.12 - 1e-9)
+            yield return new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_ESTREITA",
+                $"Largura de {b * 100:0.#} cm abaixo dos 12 cm da 13.2.2 (até 10 cm só em casos excepcionais, com as condições do item): aumente a largura ou confira as condições.",
+                Norm with { Item = "13.2.2" });
+        if (flange is not null || b >= Math.Max(m.Length / 50, 0.40 * h) - 1e-9)
+            yield break;
+        var (a, e) = (m.StartPoint, m.EndPoint);
+        var (dir, mid) = ((e - a).Normalized(), (a + e) * 0.5);
+        static double ToSegment(Vector3 x, Vector3 p, Vector3 q)
+        {
+            var pq = q - p;
+            var t = Math.Clamp(Vector3.Dot(x - p, pq) / Vector3.Dot(pq, pq), 0, 1);
+            return (x - (p + pq * t)).Length;
+        }
+        static Vector3 P(Node n) => new(n.X, n.Y, n.Z);
+        var slab = model.Plates.Any(p => p.Kind == PlateKind.Slab && Enumerable.Range(0, p.Outline.Count).Any(k =>
+                Math.Abs(Vector3.Dot((p.Outline[(k + 1) % p.Outline.Count] - p.Outline[k]).Normalized(), dir)) > 0.999
+                && ToSegment(mid, p.Outline[k], p.Outline[(k + 1) % p.Outline.Count]) < 0.01))
+            || model.Shells.Any(s => s.Nodes.Select((n, i) => (P(n), P(s.Nodes[(i + 1) % s.Nodes.Count])))
+                .Any(x => ToSegment(x.Item1, a, e) < 0.01 && ToSegment(x.Item2, a, e) < 0.01 && (x.Item2 - x.Item1).Length > 1e-6));
+        if (!slab)
+            yield return new CriteriaIssue(CriteriaIssueKind.Note, "INSTABILIDADE_LATERAL",
+                $"Viga sem laje no modelo travando a face comprimida: pelo critério aproximado da 15.10, b ≥ ℓ0/50 = {m.Length / 50 * 100:0.#} cm e b ≥ 0,4·h = {0.40 * h * 100:0.#} cm, com ℓ0 = vão de {m.Length:0.##} m; a viga tem b = {b * 100:0.#} cm. Confira o travamento lateral ou aumente a largura.",
+                Norm with { Item = "15.10" });
     }
 
     /// <summary>
