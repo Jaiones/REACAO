@@ -56,6 +56,22 @@ public class ColumnBaseDesignTests
         Assert.Equal(check.Combination == "C1" ? 100 : 0, check.Shear, 1e-9); // √(60² + 80²)
     }
 
+    /// <summary>
+    /// Solda do pilar na placa (NBR 8800 6.2.5.1), filete de 6 mm em todo o contorno do CS 250 × 52 (t_f = 9,5 mm): garganta
+    /// 4,24 mm, A_w = 4,24·(4·250 + 2·231) = 6203 mm², I_w = 4,24·(2·250·125² + 2·250·115,5² + 2·231³/12) = 7,016·10⁷ mm⁴.
+    /// C2 (N_c = 300 kN, M = 90 kN·m): σ_mesa = 90·0,125/I_w − 300/A_w = 112,0 MPa contra f_w,Rd = 0,6·485/1,35 =
+    /// 215,6 MPa, 0,52. C1 (só compressão e V = 100 kN): σ = 0, τ = 100/(2·231·4,24) = 51,0 MPa, 0,24.
+    /// </summary>
+    [Fact]
+    public void Solda_do_pilar_na_placa_pelas_linhas_de_solda()
+    {
+        var (model, c) = Model();
+        var each = ColumnBaseDesign.Each(model, new Forces(), c).Checks.ToDictionary(x => x.Combination,
+            x => x.Result.Trail.All().Single(s => s.Id == "nbr8800.base.soldapilar").Value);
+        Assert.Equal(0.520, each["C2"], 0.002);
+        Assert.Equal(0.237, each["C1"], 0.002);
+    }
+
     [Fact]
     public void Tipo_2_sem_braco_diz_por_que()
     {

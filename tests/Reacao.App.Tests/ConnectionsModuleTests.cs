@@ -763,6 +763,34 @@ public class ConnectionsWindowTests
         main.Close();
     }
 
+    // A janela guardada era estática: uma esquecida aberta por outra principal (outro teste) era trazida à frente e esta
+    // não travava (CI do #1305 e do #1309, conforme a ordem dos testes).
+    [AvaloniaFact]
+    public void Window_left_open_by_another_main_does_not_skip_the_lock()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "reacao-ui-" + Guid.NewGuid().ToString("N"));
+        MainWindow Open()
+        {
+            var vm = new MainWindowViewModel(Localizer.Instance, new UserSettingsStore(Path.Combine(dir, "settings.json")), (App)Application.Current!);
+            var w = new MainWindow { DataContext = vm, Width = 1200, Height = 800 };
+            w.Show();
+            vm.Session.OpenJson(ConnectionsModuleTests.Frame());
+            vm.Interaction.Selection = SelectionSet.Empty with { Members = [1, 2] };
+            vm.Registry.Run("model.connections");
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            return w;
+        }
+
+        var first = Open();
+        var second = Open();
+        Assert.False(second.IsEnabled);
+        Assert.Single(second.OwnedWindows).Close();
+        Assert.True(second.IsEnabled);
+        Assert.Single(first.OwnedWindows).Close();
+        first.Close();
+        second.Close();
+    }
+
     // Chaves dos modelos prontos gerados (GenericConnection.Template, formato 32) que a janela nomeia e desenha.
     internal static readonly string[] Templates =
     [
