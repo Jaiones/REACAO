@@ -154,6 +154,8 @@ public static partial class DrawEdits
             Pieces = d.Pieces.Select(p => p with { Members = All(p.Members) }).ToImmutableList(),
             MemberGroups = d.MemberGroups.Select(g => g with { Members = All(g.Members) }).ToImmutableList(),
             DeflectionGroups = d.DeflectionGroups.Select(g => g with { Members = All(g.Members) }).ToImmutableList(),
+            // Pano restrito a algumas barras: os trechos também recebem (senão a carga não acha barra).
+            LoadPanels = d.LoadPanels.ToImmutableSortedDictionary(p => p.Key, p => p.Value.Members is { } ms ? p.Value with { Members = All(ms) } : p.Value),
             Reinforcements = d.Reinforcements.SelectMany(r => Each(r, r.Member, id => r with { Member = id })).ToImmutableList(),
             TimberBuiltUps = d.TimberBuiltUps.SelectMany(t => Each(t, t.Member, id => t with { Member = id })).ToImmutableList(),
             Connections = d.Connections.Select(c => c.WithMembers(At(c.Node))).ToImmutableList(),

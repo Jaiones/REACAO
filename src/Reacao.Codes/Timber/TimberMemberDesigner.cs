@@ -166,7 +166,9 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         if (builtUp?.Kind == TimberBuiltUpKind.Beam)
         {
             var (bc, bn) = TimberBuiltUpDesign.Beam(builtUp, timber, s, length, all);
-            if (Deflection(model, m, forces, criteria, length) is { } bd)
+            // O cálculo usa a seção da barra, maciça; os pinos escorregam: a flecha cresce na razão E·I/(EI)_ef, com K_ser (6.7.2 e 7.1.12).
+            var flexible = TimberBuiltUpDesign.GammaBeam(builtUp, timber, length, service: true)?.Stiffness;
+            if (Deflection(model, m, forces, criteria, length, flexible) is { } bd)
                 bc.Add(bd);
             return new MemberCheckResult(m.Id, null, bc, bn);
         }
@@ -302,31 +304,35 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         var torsion = all.MaxBy(t => Math.Abs(t.F.T));
         if (Math.Abs(torsion.F.T) > 1e-6)
         {
-            var tq = Math.Abs(torsion.F.T);
-            var (big, small) = (Math.Max(sec.B, sec.H), Math.Min(sec.B, sec.H));
+            // Peças afastadas: cada uma torce sozinha com a sua parte, sem contar com os espaçadores.
+            var tq = Math.Abs(torsion.F.T) / (spaced?.N ?? 1);
+            var width = spaced?.B ?? sec.B;
+            var (big, small) = (Math.Max(width, sec.H), Math.Min(width, sec.H));
             var r = small / big;
             var tau = sec.Circle
                 ? 16 * tq / (Math.PI * Math.Pow(sec.B, 3))
                 : 3 * tq / (big * small * small) * (1 + 0.6095 * r + 0.8865 * r * r - 1.8023 * r * r * r + 0.9100 * r * r * r * r);
             Add("Torção", torsion, Nbr7190.Stress("nbr7190.torcao", "Torção", sec.Circle ? "τ_T,d = 16·T_d/(π·d³) ≤ f_v0,d" : "τ_T,d = 3·T_d/(a·b²)·k(b/a) ≤ f_v0,d", "6.4.5",
-                tau, s.Fvd, "τ_T,d", "f_v0,d", Sym("T_d", tq, "kN·m", "momento de torção")));
+                tau, s.Fvd, "τ_T,d", "f_v0,d", Sym("T_d", tq, "kN·m", spaced is null ? "momento de torção" : "momento de torção por peça")));
             notes.Add(new(CriteriaIssueKind.Note, "MADEIRA_TORCAO", "A norma recomenda evitar a torção de equilíbrio na madeira (tração normal às fibras no estado múltiplo de tensões).", Nbr7190.Ref("6.4.5")));
         }
 
-        // Compressão normal às fibras nos apoios (6.3.3 e 6.2.4): a reação vem da cortante V_z nas pontas e é aplicada a
+        // Compressão normal às fibras nos apoios (6.3.3 e 6.2.4): a reação vem da cortante nas pontas e é aplicada a
         // menos de 7,5 cm da extremidade, então α_n = 1 e f_c90,d = 0,25·f_c0,d; área de apoio b·a'.
         var tol = 1e-6 * m.Length;
         var ends = all.Where(t => t.F.X <= tol || t.F.X >= m.Length - tol).ToList();
-        if (!sec.Circle && ends.Count > 0 && ends.MaxBy(t => Math.Abs(t.F.Vz)) is var support && support.F.Vz != 0)
+        if (!sec.Circle && ends.Count > 0 && ends.MaxBy(t => Math.Max(Math.Abs(t.F.Vz) / sec.B, Math.Abs(t.F.Vy) / sec.H)) is var support && (support.F.Vz != 0 || support.F.Vy != 0))
         {
-            var r = Math.Abs(support.F.Vz);
+            // V_z apoia na face de largura b e V_y (carga fora do plano, barra girada) na de largura h: vale a de maior tensão.
+            var side = Math.Abs(support.F.Vy) / sec.H > Math.Abs(support.F.Vz) / sec.B;
+            var (r, face) = side ? (Math.Abs(support.F.Vy), sec.H) : (Math.Abs(support.F.Vz), sec.B);
             var fc90 = 0.25 * s.Fc0d;
             if (criteria.Bearing is { } bearing)
                 Add("Compressão normal às fibras", support, Nbr7190.Stress("nbr7190.compressao.normal", "Compressão normal às fibras no apoio", "σ_c90,d = R_d/(b·a') ≤ f_c90,d = 0,25·f_c0,d·α_n", "6.3.3",
-                    r / (sec.B * bearing), fc90, "σ_c90,d", "f_c90,d", Sym("R_d", r, "kN", "reação: cortante na ponta"), Sym("b", sec.B, "m", "largura"),
+                    r / (face * bearing), fc90, "σ_c90,d", "f_c90,d", Sym("R_d", r, "kN", "reação: cortante na ponta"), Sym("b", face, "m", "largura da face apoiada"),
                     Sym("a'", bearing, "m", "extensão do apoio"), Sym("α_n", 1.0, "", "força a menos de 7,5 cm da ponta (6.2.4)")));
             else
-                notes.Add(new(CriteriaIssueKind.Note, "MADEIRA_APOIO_MINIMO", $"Compressão normal às fibras: comprimento de apoio mínimo a' = {r / (sec.B * fc90) * 100:0.0} cm (R_d = {r:0.##} kN, f_c90,d = 0,25·f_c0,d). Informe a' no critério para verificar.", Nbr7190.Ref("6.3.3")));
+                notes.Add(new(CriteriaIssueKind.Note, "MADEIRA_APOIO_MINIMO", $"Compressão normal às fibras: comprimento de apoio mínimo a' = {r / (face * fc90) * 100:0.0} cm (R_d = {r:0.##} kN, f_c90,d = 0,25·f_c0,d). Informe a' no critério para verificar.", Nbr7190.Ref("6.3.3")));
         }
 
         // Estabilidade lateral da viga retangular (6.5.6): L_1 entre travamentos da borda comprimida. Dispensada quando
@@ -375,7 +381,7 @@ public sealed class TimberMemberDesigner : IMemberDesigner
     /// Flecha final com fluência (8.1 e 8.2): δ_fin = δ_inst·(1 + ϕ), com ϕ da Tabela 20 pela classe de umidade e δ_inst a
     /// maior flecha das combinações de serviço; limite do critério da barra ou do grupo de flecha (Tabela 21 como guia).
     /// </summary>
-    private static MemberCheck? Deflection(StructuralModel model, Member m, IDesignForces forces, TimberCriteria criteria, double length)
+    private static MemberCheck? Deflection(StructuralModel model, Member m, IDesignForces forces, TimberCriteria criteria, double length, double? stiffness = null)
     {
         var group = model.DeflectionGroupOf(m.Id);
         // Sem limite nos critérios, viga e terça usam L/300, o lado mais rigoroso da faixa de δ_fin da Tabela 21 (L/150 a L/300).
@@ -392,6 +398,9 @@ public sealed class TimberMemberDesigner : IMemberDesigner
             .MaxBy(t => Math.Abs(t.D ?? 0));
         if (worst.D is not { } d)
             return null;
+        var solidStiffness = m.Material.ElasticModulus * m.Section.InertiaY;
+        if (stiffness is { } ei)
+            d *= solidStiffness / ei;
         var phi = Nbr7190.Creep(criteria.Moisture);
         var fin = Math.Abs(d) * (1 + phi);
         var reference = Nbr7190.Ref("8.1 e 8.2", "Tabelas 20 e 21");
@@ -402,7 +411,8 @@ public sealed class TimberMemberDesigner : IMemberDesigner
             Formula = "δ_fin = δ_inst·(1 + ϕ) ≤ δ_lim",
             Symbols = new[]
             {
-                new TrailSymbol("δ_inst", Math.Abs(d), "m", "maior flecha das combinações de serviço"),
+                new TrailSymbol("δ_inst", Math.Abs(d), "m", "maior flecha das combinações de serviço" + (stiffness is { } k
+                    ? $", vezes E·I da barra sobre (EI)_ef da viga composta com K_ser: {solidStiffness:0.#}/{k:0.#} kN·m²" : "")),
                 new TrailSymbol("ϕ", phi, "", $"coeficiente de fluência, classe de umidade {criteria.Moisture}"),
                 new TrailSymbol("L", span, "m", overhang ? "vão: dobro do comprimento do balanço" : group is not null ? "vão do grupo de flecha" : "comprimento da barra ou da peça"),
                 new TrailSymbol("δ_lim", allowed, "m", "flecha limite"),

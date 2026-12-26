@@ -87,6 +87,7 @@ public static class SafetyFixes
         new(1365, 51, m => m.SeismicCases.Count > 0 ? m.Members.Select(x => new EntityRef(EntityKind.Member, x.Id)) : [], "sismo por espectro com modos abaixo de 90 % da massa: aumente os modos e calcule de novo"),
         new(1313, 49, Steel, "vigas I com carga concentrada no meio do vão: verifique de novo (alma sob a carga, NBR 8800 5.7)"),
         new(1405, 50, m => m.Members.Where(x => m.EffectiveDesignOptions(x).ContainsKey(Reacao.Codes.Design.CompositeBeamKeys.SlabThickness)).Select(x => new EntityRef(EntityKind.Member, x.Id)), "vigas mistas: verifique a flecha de novo (saía de 2 a 3 vezes menor)"),
+        new(1419, 50, m => m.TimberBuiltUps.Select(b => new EntityRef(EntityKind.Member, b.Member)), "peças compostas de madeira: verifique de novo (flecha da viga com pinos até 4 vezes menor, torção sem conta)"),
         new(1372, 51, Connections, "ligações de vigas que apoiam laje: verifique de novo e refaça o memorial (saíam não verificadas e escondiam reprovações)"),
         new(1379, 51, Steel, "pilares mistos com sucção do vento e barras de aço com carga localizada, torção ou formado a frio: verifique de novo (flexão do misto sem verificação; o resto passa a pendência)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();

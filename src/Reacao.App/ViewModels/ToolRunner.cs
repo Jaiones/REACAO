@@ -322,6 +322,10 @@ public sealed partial class ToolOptions : ObservableObject
     [NotifyPropertyChangedFor(nameof(LoadSpec))]
     private double _loadValue = 5;
 
+    /// <summary>Carga em barra na viga inteira: o clique num trecho leva os trechos alinhados (viga contínua de nó em nó).</summary>
+    [ObservableProperty]
+    private bool _wholeBeam;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LoadSpec))]
     private double _loadEndValue = 5;
@@ -861,6 +865,36 @@ public sealed partial class ToolRunner : ObservableObject
         _i.Prompt = "";
     }
 
+    // Nó ou cruzamento de eixos: o clique ali é canto de contorno, não "dentro do vão".
+    private bool OnReference(Vec3 p)
+    {
+        const double tol = 1e-3;
+        var d = _session.Document;
+        if (d.Nodes.Values.Any(n => Math.Abs(n.X - p.X) < tol && Math.Abs(n.Y - p.Y) < tol && Math.Abs(n.Z - p.Z) < tol))
+            return true;
+        var axes = d.GridAxes;
+        for (var i = 0; i < axes.Count; i++)
+            for (var j = i + 1; j < axes.Count; j++)
+            {
+                var (a, b) = (axes[i], axes[j]);
+                double dx1 = a.EndX - a.StartX, dy1 = a.EndY - a.StartY, dx2 = b.EndX - b.StartX, dy2 = b.EndY - b.StartY;
+                var den = dx1 * dy2 - dy1 * dx2;
+                if (Math.Abs(den) < 1e-12)
+                    continue;
+                var t = ((b.StartX - a.StartX) * dy2 - (b.StartY - a.StartY) * dx2) / den;
+                if (Math.Abs(a.StartX + t * dx1 - p.X) < tol && Math.Abs(a.StartY + t * dy1 - p.Y) < tol)
+                    return true;
+            }
+
+        return false;
+    }
+
+    private double? NextLevel(double z)
+    {
+        var above = _session.Document.Levels.Select(l => l.Elevation).Where(e => e > z + 1e-3).ToList();
+        return above.Count > 0 ? above.Min() : null;
+    }
+
     /// <summary>Ponto dado na vista (já atraído) ou digitado.</summary>
     public bool Point(Vec3 p, WorkPlane plane)
     {
@@ -868,6 +902,11 @@ public sealed partial class ToolRunner : ObservableObject
         {
             case ToolMode.Node:
                 return PlaceNode(p);
+
+            case ToolMode.Plate when _outline.Count == 0 && !OnReference(p) && DrawEdits.FaceAt(_session.Document, p) is { Count: >= 3 } face:
+                // Clique dentro do vão fechado pelas vigas (fora de nó e de cruzamento de eixos): a laje sai do contorno delas.
+                _outline.AddRange(face);
+                return FinishPlate();
 
             case ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Opening:
                 // Clique no primeiro canto (com três ou mais) fecha o contorno e gera a placa, o pano ou a abertura.
@@ -887,6 +926,19 @@ public sealed partial class ToolRunner : ObservableObject
                 return Step == 0 ? Begin(p) : PlaceWall(p);
 
             case ToolMode.Member:
+                // Pilar com níveis no modelo: um clique na planta lança o lance até o nível de cima (planta do Paiva, 26/12).
+                if (Step == 0 && Options.Role == MemberRole.Column && NextLevel(p.Z) is { } top && Options.Section is not null && Options.Material is not null)
+                {
+                    var had = _session.Document.Members.Count;
+                    _session.History.Execute(DrawEdits.AddMember(p, p with { Z = top }, Options.Section, Options.Material,
+                        Options.MemberKind?.Value ?? MemberKind.Frame, Options.Role, Options.NodeAtCrossings));
+                    var made = _session.Document.Members.Count > had;
+                    Message = made ? _l.Format("tool.member.column", _session.Document.Members.Keys.Max(), Options.Section.Name, top.ToString("0.###", _l.Culture))
+                        : _l["tool.member.skipped"];
+                    RefreshPrompt();
+                    return made;
+                }
+
                 if (Step == 0)
                     return Begin(p);
                 var count = _session.Document.Members.Count;
@@ -1076,9 +1128,12 @@ public sealed partial class ToolRunner : ObservableObject
                 Message = _l.Format("tool.load.done", picked.Nodes.Count);
                 break;
             case ToolMode.MemberLoad when _activeCase() is { } key:
-                _session.History.Execute(DrawEdits.AddMemberLoads(key, picked.Members, Options.LoadSpec));
-                Message = _l.Format("tool.load.done", picked.Members.Count);
+            {
+                var members = Options.WholeBeam ? picked.Members.SelectMany(id => DrawEdits.Aligned(_session.Document, id)).Distinct().ToList() : [.. picked.Members];
+                _session.History.Execute(DrawEdits.AddMemberLoads(key, members, Options.LoadSpec));
+                Message = _l.Format("tool.load.done", members.Count);
                 break;
+            }
         }
 
         // Diz em que caso a carga entrou: no arquivo novo o ativo é o peso próprio, e a sobrecarga ia para ele calada.

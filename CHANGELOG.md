@@ -48,8 +48,9 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 34. #1365: Sismo por espectro com modos abaixo de 90 % da massa: aumente os modos e calcule de novo.
 35. #1313: Vigas I com carga concentrada no meio do vão: verifique de novo (alma sob a carga, NBR 8800 5.7).
 36. #1405: Vigas mistas: verifique a flecha de novo (saía de 2 a 3 vezes menor).
-37. #1372: Ligações de vigas que apoiam laje: verifique de novo e refaça o memorial (saíam não verificadas e escondiam reprovações).
-38. #1379: Pilares mistos com sucção do vento e barras de aço com carga localizada, torção ou formado a frio: verifique de novo (flexão do misto sem verificação; o resto passa a pendência).
+37. #1419: Peças compostas de madeira: verifique de novo (flecha da viga com pinos até 4 vezes menor, torção sem conta).
+38. #1372: Ligações de vigas que apoiam laje: verifique de novo e refaça o memorial (saíam não verificadas e escondiam reprovações).
+39. #1379: Pilares mistos com sucção do vento e barras de aço com carga localizada, torção ou formado a frio: verifique de novo (flexão do misto sem verificação; o resto passa a pendência).
 
 ### Aço e estabilidade (v0.4)
 

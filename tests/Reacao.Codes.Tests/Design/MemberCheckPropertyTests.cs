@@ -241,4 +241,38 @@ public class MemberCheckPropertyTests
 
         return null;
     });
+
+    /// <summary>
+    /// Formados a frio com carga nos dois planos: a NBR 14762 não passa do início de escoamento (9.6 a 9.9), então o aproveitamento
+    /// nunca fica abaixo da tensão elástica da seção bruta, (|N|/A + |M_x|/W_x + |M_y|/W_y)·γ/f_y, em nenhuma seção.
+    /// </summary>
+    [Fact]
+    public void Formado_a_frio_nao_fica_abaixo_da_tensao_elastica()
+    {
+        var families = ProfileLibrary.Embedded.Groups.Where(g => g.Fabrication == Fabrication.ColdFormed)
+            .SelectMany(g => g.Shapes).SelectMany(s => s.Series).Select(x => x.Family.Profiles).Where(p => p.Count > 0).ToList();
+        var bars = Enumerable.Range(1, Seeds).AsParallel().Select<int, (bool Checked, string? Error)>(seed =>
+        {
+            var r = new Random(seed);
+            var bar = Bar.Random("aço", seed);
+            var family = families[r.Next(families.Count)];
+            var p = family[r.Next(family.Count)];
+            var q = p.Properties;
+            const double stress = 1.2e5;
+            double Around(double x) => r.NextDouble() < 0.25 ? 0 : x * (r.NextDouble() * 2 - 1);
+            var length = Math.Round(Math.Sqrt(q.Ix / q.Area) * (10 + 100 * r.NextDouble()), 2);
+            (double, double, double) Moments(double w) => (Around(w * stress), Around(w * stress), r.Next(2) * Around(8 * w * stress / length / length));
+            bar = bar with { Family = family, Profile = p, Axis = SectionAxis.X, Length = length, Loads = [new Load(Around(q.Area * stress), 0, Moments(q.Wx), Moments(q.Wy))], Design = new MemberDesign { Role = MemberRole.Beam } };
+            var check = bar.Check();
+            // Os tubos vão pela NBR 8800 (seção plástica).
+            if (Refused(check) || !check.Checks.Any(c => c.Id.StartsWith("nbr14762", StringComparison.Ordinal)))
+                return (false, null);
+            var fy = SteelGrades.Of(bar.Material)!.Fy;
+            var worst = bar.Stations(1, "0").Max(f => Math.Abs(f.N) / q.Area + Math.Abs(f.My) / q.Wx + Math.Abs(f.Mz) / q.Wy) * 1.10 / fy;
+            return (true, check.Utilization < worst * (1 - 1e-6) ? $"{seed} {p.Designation}: {check.Governing!.Id} {check.Utilization:0.000} contra {worst:0.000} elástico" : null);
+        }).ToList();
+        Assert.True(bars.Count(b => b.Checked) > bars.Count / 5, $"só {bars.Count(b => b.Checked)} de {bars.Count} verificadas");
+        var errors = bars.Select(b => b.Error).OfType<string>().ToList();
+        Assert.True(errors.Count == 0, $"{errors.Count} de {bars.Count}:\n{string.Join("\n", errors.Take(40))}");
+    }
 }
