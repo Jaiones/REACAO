@@ -40,6 +40,7 @@ public static partial class RevitConnections
         ["Shear splice plate"] = new("69b2fccb-342a-4187-9cd1-a79943535193"),
         ["Gusset plate at one diagonal"] = new("2f697476-9381-4471-abab-682cf3dd810e"),
         ["Single tube brace gusset"] = new("8b8ae862-2989-4d2b-be49-a69f8a01811c"),
+        ["Tube angle bracing"] = new("164188f4-017d-4c9d-82ef-8b2e67299923"),
         ["Double tube brace gusset"] = new("80d3eade-881b-41bc-b430-a5019811fb62"),
         ["Triple tube brace gusset"] = new("58197b4c-d614-4e01-b3ba-255f694d1c39"),
         ["Gusset plate for 2 diagonals"] = new("8b2486ff-0152-462c-93ef-077cfa4d2af6"),

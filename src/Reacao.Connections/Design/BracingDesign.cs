@@ -51,6 +51,15 @@ public sealed record BraceSection(BraceShape Shape, double Area, double Width, d
     public bool Tube => Shape is BraceShape.CircularTube or BraceShape.RectangularTube;
 }
 
+/// <summary>Cantoneira de apoio da diagonal de tubo (<see cref="Model.BracingTemplates.AngleCleat"/>): a aba na face do apoio.</summary>
+/// <param name="Bolts">Parafusos em linha ao longo da face do apoio.</param>
+/// <param name="Diameter">d_b.</param>
+/// <param name="Pitch">Espaçamento entre eles.</param>
+/// <param name="EndDistance">Do furo extremo à ponta da aba, ao longo da face.</param>
+/// <param name="Gauge">Do dorso da cantoneira (face de fora da aba da diagonal) à linha de parafusos.</param>
+/// <param name="Leg">Largura da aba no apoio, a partir do dorso.</param>
+public sealed record CleatLayout(int Bolts, double Diameter, double Pitch, double EndDistance, double Gauge, double Leg);
+
 /// <summary>
 /// Dimensões da ligação da diagonal na cartela (m). Parafusos numa linha ao longo da diagonal; sem parafusos, soldada.
 /// Na diagonal tubular parafusada, uma chapa entra no rasgo do tubo (soldada) e é parafusada na cartela; na soldada, a
@@ -517,6 +526,118 @@ public static class BracingDesign
         root.Add(Nbr8800Connections.Bearing(clear, g.Diameter, gusset, ConnectionMaterials.Steel(Steel), force: bolt).Trail.Titled("Pressão de contato na chapa de nó"));
         root.Add(Nbr8800Connections.Bearing(clear, g.Diameter, leg, ConnectionMaterials.Steel(legSteel), force: bolt).Trail.Titled("Pressão de contato na aba da perna"));
         return Parts.Close(root);
+    }
+
+    /// <summary>
+    /// Aba da cantoneira de apoio na face do apoio (<see cref="Model.BracingTemplates.AngleCleat"/>). A força da diagonal N chega
+    /// pela aba da diagonal: N_⊥ = N·cos (só a tração puxa os parafusos; a compressão encosta a aba na face) e N_∥ = N·sen ao
+    /// longo da face, a e = g − t/2 da linha de parafusos. Parafusos: corte pela resultante de N_∥/n e do momento N_∥·e na linha
+    /// (método elástico), tração N_⊥/n e a interação (6.3.3.1, 6.3.3.2, 6.3.3.4); pressão de contato na aba e no apoio
+    /// (6.3.3.3); cisalhamento da aba ao longo da face (6.5.5); efeito alavanca (6.3.5) na aba (b = g − t, a = aba − g) e na
+    /// mesa do apoio de perfil I (<paramref name="wall"/>: espessura, b até a face da alma e a até a borda). Sem
+    /// <paramref name="wall"/> (alma de perfil I, parede de tubo), a flexão da parede fica pendente quando há tração.
+    /// </summary>
+    /// <param name="across">Cosseno do ângulo entre a diagonal e a normal da face.</param>
+    public static CalcStep CheckCleat(CleatLayout k, double t, ConnectionSteel supportSteel, (double Thickness, double B, double A)? wall, double tension, double compression, double across)
+    {
+        ArgumentNullException.ThrowIfNull(k);
+        if (k.Bolts < 2 || !(t > 0) || !(tension >= 0) || !(compression >= 0) || !(across is >= 0 and <= 1 + 1e-9))
+        {
+            throw new ArgumentException("Cantoneira de apoio com ao menos dois parafusos, espessura positiva e forças positivas.");
+        }
+
+        var root = new CalcStep { Id = $"{Prefix}.cantoneira", Title = "Cantoneira de apoio na face do apoio" };
+        var n = k.Bolts;
+        var along = Math.Sqrt(Math.Max(0, 1 - across * across));
+        var (pull, slide) = (tension * across, Math.Max(tension, compression) * along);
+        var e = k.Gauge - t / 2;
+        var sumX2 = k.Pitch * k.Pitch * n * (n * n - 1) / 12.0;
+        var shear = Math.Sqrt(Math.Pow(slide / n, 2) + Math.Pow(slide * e * (n - 1) * k.Pitch / 2 / sumX2, 2));
+        var tb = pull / n;
+        var bolt = ConnectionMaterials.Bolt(Grade);
+        var fv = Nbr8800Connections.BoltShear(k.Diameter, bolt, true, 1, force: shear);
+        root.Add(fv.Trail.Titled("Parafuso da cantoneira no apoio, corte (N_∥ e o momento N_∥·e na linha)"));
+        var ft = Nbr8800Connections.BoltTension(k.Diameter, bolt, force: tb);
+        if (tb > 0)
+        {
+            root.Add(ft.Trail.Titled("Parafuso da cantoneira no apoio, tração"));
+            root.Add(Nbr8800Connections.BoltInteraction(tb, ft.Resistance, shear, fv.Resistance));
+        }
+
+        var group = new BoltGroup(k.Diameter, Grade, 1, n, 0, k.Pitch, k.Leg - k.Gauge, k.EndDistance);
+        Parts.Spacing(root, group, t, Prefix);
+        var hole = Nbr8800Connections.Hole(k.Diameter, HoleKind.Standard).Width;
+        var clear = Math.Min(k.Pitch - hole, k.EndDistance - hole / 2);
+        var plate = ConnectionMaterials.Steel(Steel);
+        var support = ConnectionMaterials.Steel(supportSteel);
+        root.Add(Nbr8800Connections.Bearing(clear, k.Diameter, t, plate, force: shear).Trail.Titled("Pressão de contato na aba da cantoneira"));
+        if (wall is { } w)
+        {
+            root.Add(Nbr8800Connections.Bearing(clear, k.Diameter, w.Thickness, support, force: shear).Trail.Titled("Pressão de contato na parede do apoio"));
+        }
+
+        var length = (n - 1) * k.Pitch + 2 * k.EndDistance;
+        root.Add(Nbr8800Connections.ElementShear(length * t, (length - n * Nbr8800Tension.HoleWidth(hole)) * t, plate, force: slide).Trail
+            .Titled("Aba da cantoneira no apoio ao cisalhamento, ao longo da face"));
+        if (tb > 0 && tb < ft.Resistance)
+        {
+            var p = length / n;
+            root.Add(Nbr8800Connections.Prying(k.Gauge - t, k.Leg - k.Gauge, k.Diameter, hole, p, t, ft.Resistance, tb, plate).Trail.Titled("Efeito alavanca na aba da cantoneira"));
+            if (wall is { } w2 && w2.B > k.Diameter / 2 && w2.A > 0)
+            {
+                root.Add(Nbr8800Connections.Prying(w2.B, w2.A, k.Diameter, hole, p, w2.Thickness, ft.Resistance, tb, support).Trail.Titled("Efeito alavanca na parede do apoio"));
+            }
+            else
+            {
+                root.Add(new CalcStep
+                {
+                    Id = $"{Prefix}.cantoneira.parede.aviso",
+                    Title = "Flexão da parede do apoio sob a tração dos parafusos",
+                    Norm = Nbr8800.Ref("6.3.5"),
+                    Comment = wall is null
+                        ? "Parafusos numa parede sem borda rígida junto deles (alma de perfil I ou parede de tubo): a flexão dela pela tração não é verificada. Use cartela soldada ou verifique à parte."
+                        : "Parafuso fora da mesa do apoio (sem borda além dele): mude o gabarito ou a cantoneira.",
+                    Verdict = new TrailVerdict(false, 99),
+                });
+            }
+        }
+
+        return Parts.Close(root);
+    }
+
+    /// <summary>
+    /// Medidas usuais da cantoneira de apoio (editáveis): o d dos parafusos da diagonal, dois parafusos a 3·d, ponta a 2·d,
+    /// gabarito t + 1,75·d (folga da chave junto à aba) e aba gabarito + 1,5·d, arredondados a 5 mm.
+    /// </summary>
+    public static CleatLayout CleatDefault(BraceLayout l)
+    {
+        ArgumentNullException.ThrowIfNull(l);
+        static double Up(double x) => Math.Ceiling(x * 200 - 1e-6) / 200;
+        var d = l.Diameter;
+        var gauge = Up(l.Gusset + 1.75 * d);
+        return new CleatLayout(2, d, Up(3 * d), Up(2 * d), gauge, Up(gauge + 1.5 * d));
+    }
+
+    /// <summary>A verificação da cantoneira de apoio da ligação, com a força da diagonal; nula se a ligação não tiver uma.</summary>
+    private static CalcStep? Cleat(StructuralModel model, IDesignForces forces, GenericConnection c, BraceRead brace)
+    {
+        if (BracingTemplates.ReadCleat(c) is not { } k || model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } support
+            || BracingTemplates.PlaneOf(model, c.Node, brace.Brace, support) is not { } p)
+        {
+            return null;
+        }
+
+        var (_, tension, compression) = GoverningAxial(forces, brace.Brace, c.Node);
+        (double, double, double)? wall = null;
+        // Face na mesa do perfil I (cartela no plano da alma): parafuso a |dorso + g| do plano da alma.
+        if (ConnectionChecks.Dimension(support, "tf") is { } tf && ConnectionChecks.Dimension(support, "tw") is { } tw && ConnectionChecks.Dimension(support, "bf") is { } bf
+            && p.Face > tw / 2 + 1e-4)
+        {
+            var at = Math.Abs(k.Back + k.Layout.Gauge);
+            wall = (tf, at - tw / 2, bf / 2 - at);
+        }
+
+        return CheckCleat(k.Layout, k.Thickness, support.Material, wall, tension, compression, p.Nu);
     }
 
     /// <summary>
@@ -1837,6 +1958,7 @@ public static class BracingDesign
                     ? LegEccentricity(model, forces, c, legBar, braces.Zip(checks).Select(z => (z.First.Brace, z.Second.Force)).ToList(), braces[0].Layout.Gusset,
                         BracingTemplates.LegBoltsOf(c)!.Layout.Diameter)
                     : null;
+                legBolts ??= Cleat(model, forces, c, braces[0]);
                 if (legMoment is not null)
                 {
                     var both = new CalcStep { Id = Prefix + ".perna-chapa", Title = "Chapa de nó na perna" };
@@ -1858,7 +1980,7 @@ public static class BracingDesign
 
                 if (checks.Count == 1)
                 {
-                    var one = new CalcStep { Id = Prefix, Title = $"Ligação {c.Id}: chapa de nó na perna" };
+                    var one = new CalcStep { Id = Prefix, Title = $"Ligação {c.Id}: {(legBolts!.Id.EndsWith(".cantoneira", StringComparison.Ordinal) ? "diagonal na cantoneira de apoio" : "chapa de nó na perna")}" };
                     (worst.Trail.Title, worst.Trail.Id) = ($"Diagonal {braces[0].Brace.Id}", $"{Prefix}.diagonal{braces[0].Brace.Id}");
                     one.Add(worst.Trail);
                     one.Add(legBolts!);
