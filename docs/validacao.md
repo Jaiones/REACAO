@@ -50,8 +50,8 @@ Estes itens têm testes com conta fechada ou de coerência interna, mas nenhum n
 1. **Radier sobre estacas e recalque de grupo.** Só o memorial da árvore de Natal, no projeto, sem fonte pública.
 2. **Laje mista com fôrma de aço (NBR 8800, anexo Q):** o trabalho encontrado usa a tabela do fabricante.
 3. **Pilar misto e ligação mista.**
-4. **Consolos (NBR 9062), furos em vigas, pilar-parede e viga de divisa com alavanca.** Não achei, nos repositórios da UFMG e da UFRJ, consolo com a conta completa.
-5. **Muros de arrimo e escadas:** conferidos só em conta fechada. Os trabalhos encontrados na UFMG e na UFRJ dão a carga ou a estabilidade, sem as medidas e a armadura.
+4. **Consolos (NBR 9062), furos em vigas, pilar-parede e viga de divisa com alavanca.** Não achei, nos repositórios da UFMG e da UFRJ, consolo com a conta completa; o consolo tem só uma conta própria, passo a passo (quinta rodada).
+5. **Muros de arrimo e escadas:** conferidos só em conta própria, passo a passo (quinta rodada). Os trabalhos encontrados na UFMG e na UFRJ dão a carga ou a estabilidade, sem as medidas e a armadura.
 6. **Viga de rolamento:** fadiga, enrugamento da alma e contato do trilho. O galpão com ponte compara as reações e os pilares, não a viga.
 7. **Vibração de pisos e fadiga (NBR 8800, anexos).**
 8. **Vento em pontes, vórtices, muros, torres e barras isoladas (NBR 6123, seções 8, 10 e 11).** O túnel virtual cobre parte dos prédios, não estes.
@@ -477,7 +477,7 @@ Com um trecho rígido de 60 × 60 cm no lugar do ponto e malha de 0,2 m, o mesmo
 | Face do 2º pilar, faixa x de borda | −352 | −350 | −317 |
 | Flecha (mm) | 6,6 | 8,2 | 4,8 |
 
-O publicado fica entre os dois. A armadura não sai menor: o dimensionamento não usa o valor da face, e sim o maior da fileira de cascas, que fica sobre o pilar e passa do publicado (o teste confere nas quatro faixas). Só a tensão de serviço nessa face fica 0,1 a 0,3 MPa menor, sem governar nos casos testados.
+O publicado fica entre os dois. A armadura não sai menor: o dimensionamento não usa o valor da face, e sim o maior da fileira de cascas, que fica sobre o pilar e passa do publicado (o teste confere nas quatro faixas). A tensão de serviço nessa face fica até 0,7 MPa menor, mas não é ela que governa: ver a quinta rodada.
 
 ### Malha refinada junto aos pilares (#1228)
 
@@ -520,7 +520,93 @@ Sem exemplo completo nas duas universidades, a conferência foi refazer cada con
 | Escada | A flecha não levava o comprimento inclinado do lance (1/cos α) | 15% a 18% a menos |
 | Consolo e dente Gerber | O contato sob o aparelho de apoio, Fd/(b·ℓp), não era comparado com fcd3; e a inclinação da biela ignorava a força horizontal | Aparelho curto podia passar; tensão 2% a 8% a menos |
 | Muro de arrimo | A pressão na base não contava a sobrecarga sobre o talão | Importa no muro de talão comprido e sem ponta |
+| Ponta e talão do muro | No ELU os pesos entravam só majorados; o peso segura o tombamento e também entra com γg = 1,0 (NBR 8681) | Momento da ponta até 16% maior nos muros estáveis sorteados |
 | Parede de reservatório | A cortante aparecia na tela sem veredito | Parede fina e alta podia passar despercebida |
+
+## Quinta rodada: contas próprias
+
+### Laje protendida: o que o pilar como ponto muda nas verificações
+
+A mesma laje de Faria (UFMG, 2004), com três vãos, e uma variante com um vão só, com malha de 0,2 m, calculadas com o pilar como ponto e com um trecho rígido de 60 × 60 cm. O pilar real fica entre os dois. Os valores são os que o Reação leva à verificação:
+
+| Verificação | Três vãos: ponto | Três vãos: rígido | Um vão: ponto | Um vão: rígido |
+|---|---|---|---|---|
+| Armadura de cima, faixa de pilar da borda, x e y (cm²/m) | 7,52 e 7,12 | 3,78 e 2,42 | 5,23 e 4,02 | 3,55 e 2,28 |
+| Armadura de baixo, faixa central, y (cm²/m) | 3,13 | 2,33 | 3,89 | 2,26 |
+| Maior tração na frequente (MPa) | 2,84 | 2,62 | 2,79 | 2,58 |
+| Aproveitamento das tensões, ato e frequente | 0,81 e 0,94 | 0,77 e 0,86 | 0,82 e 0,92 | 0,77 e 0,85 |
+| Flecha elástica na quase permanente (mm) | 5,3 | 3,3 | 7,4 | 3,5 |
+
+O ponto dá valores maiores em tudo que governa. Duas exceções, sem efeito nesses casos: a tração na face interna do primeiro pilar é 0,3 a 0,7 MPa menor, abaixo da que governa em outra seção, e a armadura de cima da faixa central em alguns trechos sai 0,02 a 0,7 cm²/m menor, toda abaixo de 2 cm²/m. A abertura de fissuras não é calculada na laje lisa com protensão parcial, em que a norma se contenta com a formação (Tabela 13.4, nota 2); por isso a tensão é o que protege. São duas geometrias, não uma prova geral.
+
+### Muro, consolo e escada à mão
+
+**Conta própria, e não memorial de terceiros.** Não achei exemplo completo dessas peças na UFMG nem na UFRJ. Um caso de cada foi calculado à mão, pela NBR 6118:2023, pela NBR 6122:2019 e pela estática, e depois comparado com o Reação. Quem refez a conta é o mesmo autor da comparação: um exemplo de livro ainda vale mais. Teste: `HandCheckedElementsTests`.
+
+#### Muro de arrimo
+
+Fuste de 4,00 × 0,30 m, ponta de 0,80, talão de 1,90, base de 3,00 × 0,45 m; solo com γ = 18 kN/m³, φ = 30°, μ = 0,55, σadm = 200 kPa; sobrecarga de 10 kPa; C25, d = espessura − 4,5 cm.
+
+| Passo | Conta | À mão | Reação |
+|---|---|---|---|
+| Empuxo ativo | Ka = tg²(45° − 30°/2) | 0,333 | 0,333 |
+| Empuxos em H = 4,45 m | 0,333·18·4,45²/2 e 0,333·10·4,45 | 59,41 e 14,83 kN/m | |
+| Momento de tombamento | 59,41·4,45/3 + 14,83·4,45/2 | 121,13 kN·m/m | |
+| Pesos | fuste 30,00; base 33,75; terra 136,80 | 200,55 kN/m | |
+| Momento estabilizante | 30·0,95 + 33,75·1,50 + 136,8·2,05 | 359,56 kN·m/m | |
+| Tombamento | 359,56/121,13 ≥ 2,0 | 2,97 | 2,97 |
+| Deslizamento | 0,55·200,55/74,24 ≥ 1,5 | 1,486, não passa | 1,486, não passa |
+| Excentricidade | 1,50 − (359,56 − 121,13)/200,55 ≤ 3,00/6 | 0,311 m, base toda comprimida | |
+| Pressão na base | 200,55/3·(1 ± 6·0,311/3) | 108,4 e 25,3 kPa | 108,4 |
+| Fuste, Md | 1,4·(6·4³/6 + 3,33·4²/2) | 126,9 kN·m/m | 126,9 |
+| Fuste, As | d = 0,255 m, x/d = 0,173 | 12,30 cm²/m | 12,30 |
+| Base no ELU, empuxo × 1,4 | pesos × 1,4 e sobrecarga no talão × 1,4: ΣV = 307,4 kN/m, e = 0,237 m | 150,9 a 54,0 kPa | |
+| Base no ELU, pesos favoráveis | pesos × 1,0, sem a sobrecarga no talão: ΣV = 200,55 kN/m, e = 0,553 > 0,50 m, contato de 2,84 m | 141,1 kPa a zero | |
+| Ponta, Md, pesos × 1,4 | pressão de 150,9 a 125,1 menos 15,75 | 40,5 kN·m/m | 40,5 |
+| Talão, Md, pesos × 1,0 | 83,25 menos a pressão de 86,5 a zero | 106,5 kN·m/m | 106,5 |
+| Cortantes, fuste, ponta e talão | na face do fuste, o pior dos quatro casos | 85,9; 97,8; 87,1 kN/m | iguais |
+| Fuste, VRd1 | item 19.4.1, k = 1,345 | 153,2 kN/m | 153,2 |
+
+A primeira versão desta conta dava 127,4 kN·m/m no talão, porque punha a sobrecarga como carga sobre o talão e a tirava da pressão embaixo dele. Os quatro casos do ELU são pesos × 1,4 ou × 1,0 (ação favorável, NBR 8681), com e sem a sobrecarga sobre o talão nos dois lados da conta.
+
+Fora do que o Reação calcula: com φ12,5 c/10 no fuste e a carga toda como frequente, a tensão no aço dá 324 MPa e a fissura, 0,26 mm, abaixo de 0,3 mm. Passa com pouca folga, então confira a fissuração do muro à parte.
+
+#### Consolo
+
+Fd = 300 kN a 25 cm da face, Hd = 60 kN, seção de 30 × 50 cm com d = 45 cm, aparelho de 15 cm, C30, a/d = 0,56 (consolo curto).
+
+| Passo | Conta | À mão | Reação |
+|---|---|---|---|
+| Limites dos nós | 0,85 e 0,72·(1 − 30/250)·fcd | 16,0 e 13,6 MPa | 13,6 |
+| Tirante | (T − 60)·(0,45 − T/(2·0,30·16029)) = 300·0,25 + 60·0,05, equação do 2º grau | 243,7 kN | 243,7 |
+| Braço | 0,45 − 243,7/(2·0,30·16029) | 0,425 m | 0,425 |
+| Inclinação da biela | 0,425/(0,25 + 0,2·0,05), entre 0,57 e 2 | 1,633 (58,5°) | 1,633 |
+| Tensão na biela sob o aparelho | 351,8/(0,30·0,180) | 6,51 MPa | |
+| Contato sob o aparelho | 300/(0,30·0,15), governa | 6,67 MPa | 6,67 |
+| Tirante, As | 243,7/43,48, acima do mínimo de 3,24 | 5,60 cm² | 5,60 |
+| Costura | 40% do tirante | 2,24 cm² | 2,24 |
+
+#### Escada
+
+Lance de 2,80 m na horizontal, com espelho de 17,5 e piso de 28 cm, e patamar de 1,20 m, biapoiada em 4,00 m; h = 14 cm, revestimento de 1,0 e uso de 3,0 kN/m², C25, d = 11 cm.
+
+| Passo | Conta | À mão | Reação |
+|---|---|---|---|
+| Carga no lance | 25·0,14/0,848 + 25·0,175/2 + 1 + 3 | 10,31 kN/m² | 10,31 |
+| Carga no patamar | 25·0,14 + 1 + 3 | 7,50 kN/m² | |
+| Reações | equilíbrio | 20,12 e 17,76 kN/m | |
+| Momento máximo, em 1,95 m | 20,12·1,951/2, com γf = 1,4 | 27,48 kN·m/m | 27,48 |
+| Armadura | 17.2.2 | 6,26 cm²/m | 6,26 |
+| Cortante contra VRd1 | 19.4.1 | 28,2 contra 75,0 kN/m | iguais |
+| Rigidez fissurada, φ10 c/10 | Branson, Mr = 12,57 e M = 15,43 kN·m/m | 0,646·Ic | |
+| Flecha total | integral de M·m/EI, com o comprimento inclinado só no lance, vezes 2,32 da fluência | 19,2 mm, acima do limite de 16 | 19,8 mm, não passa |
+| Fissura na frequente | σs = 212 MPa | 0,089 mm | 0,089 |
+
+A flecha do Reação fica 3% acima porque ele toma a inclinação também no patamar. A armadura passa no estado-limite último e a peça reprova na flecha: a espessura de 14 cm não basta.
+
+### Sapata: área comprimida da base
+
+A conta à mão do muro pediu uma verificação que o Reação não fazia: pelo menos dois terços da base comprimidos com as cargas características (NBR 6122:2019, item 7.6.2, como citado por D. M. L. de Oliveira, UFMG, 2025, capítulo 6). A norma em si não foi lida, só a citação. A sapata isolada, a de divisa e a associada podiam sair "atende" com menos de dois terços em contato, desde que a pressão passasse. Agora saem com a verificação `AREA_COMPRIMIDA`. No muro ela não acrescenta nada: em 2.250 geometrias, nenhuma com tombamento, deslizamento e pressão em ordem ficou abaixo de dois terços.
 
 ## Omissões silenciosas
 

@@ -11,7 +11,11 @@ using Reacao.Editor.Results;
 namespace Reacao.App.ViewModels.Panes;
 
 /// <summary>Uma etapa do projeto: feita ou não, o que se sabe dela e o botão que leva à tela onde se faz.</summary>
-public sealed record ProjectStepRow(int Number, string Title, string Detail, bool Done, string Action, IRelayCommand Go);
+public sealed record ProjectStepRow(int Number, string Title, string Detail, bool Done, string Action, IRelayCommand Go)
+{
+    /// <summary>Primeira etapa por fazer: destacada no painel e dita na mensagem depois de aprovar a estrutura.</summary>
+    public bool IsNext { get; init; }
+}
 
 /// <summary>
 /// "O que falta" (pedido do coordenador, 26/12): dados da obra, estrutura, apoios, cargas, vento, combinações, cálculo,
@@ -41,6 +45,9 @@ public sealed partial class ProjectStepsViewModel : Document
 
     [ObservableProperty]
     private string _summary = "";
+
+    /// <summary>A primeira etapa por fazer, ou nula com tudo feito.</summary>
+    public ProjectStepRow? Next => Rows.FirstOrDefault(r => r.IsNext);
 
     [RelayCommand]
     public void Refresh()
@@ -82,10 +89,11 @@ public sealed partial class ProjectStepsViewModel : Document
 
         Rows.Clear();
         var n = 0;
+        var next = Array.FindIndex(steps, s => !s.Done);
         foreach (var s in steps)
         {
             var command = s.Command;
-            Rows.Add(new ProjectStepRow(++n, _l["steps." + s.Key], s.Detail, s.Done, _l["steps.go"], new RelayCommand(() => _run(command))));
+            Rows.Add(new ProjectStepRow(++n, _l["steps." + s.Key], s.Detail, s.Done, _l["steps.go"], new RelayCommand(() => _run(command))) { IsNext = n - 1 == next });
         }
 
         var missing = steps.Take(steps.Length - 1).Count(s => !s.Done);

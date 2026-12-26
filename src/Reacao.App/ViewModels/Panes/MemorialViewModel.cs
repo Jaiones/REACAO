@@ -39,9 +39,16 @@ public sealed partial class MemorialViewModel : Document
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsTutorial))]
+    [NotifyPropertyChangedFor(nameof(IsSummary))]
     private Choice<ApostilaLevel>? _level;
 
     public bool IsTutorial => Level?.Value == ApostilaLevel.Tutorial;
+
+    public bool IsSummary => Level?.Value == ApostilaLevel.Summary;
+
+    /// <summary>No resumido, o memorial técnico completo vai junto, como anexo depois da assinatura.</summary>
+    [ObservableProperty]
+    private bool _withAnnex;
 
     /// <summary>Barra de exemplo da análise no nível apostila; vazia escolhe a de maior aproveitamento.</summary>
     [ObservableProperty]
@@ -150,6 +157,7 @@ public sealed partial class MemorialViewModel : Document
             return;
         }
 
+        doc = doc with { Annex = WithAnnex && doc.Level == ApostilaLevel.Summary };
         var path = await pick(_l["memorial.fileName." + doc.Level]);
         if (path is null)
         {

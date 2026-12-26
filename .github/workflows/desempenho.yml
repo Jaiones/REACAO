@@ -31,6 +31,14 @@ jobs:
         run: >
           dotnet test tests/Reacao.App.Tests --no-build -c Release --filter "FullyQualifiedName~PerformanceWatch"
           --logger "console;verbosity=detailed" -- xUnit.Explicit=only | tee medida.log
+      - name: Sessão longa, com um sorteio novo a cada dia
+        if: always()
+        shell: bash
+        env:
+          REACAO_SESSAO: ${{ github.run_number }}:600:galpao-20x18
+        run: >
+          dotnet test tests/Reacao.App.Tests --no-build -c Release --filter "FullyQualifiedName~LongSession"
+          --logger "console;verbosity=detailed" | tee sessao.log
       - name: Abrir issue se passou do teto
         if: failure()
         env:
@@ -41,6 +49,7 @@ jobs:
           corpo="A medição diária de desempenho falhou no commit ${GITHUB_SHA::8}.
 
           $(grep -E 'limite [0-9]' medida.log | grep -vF '[xUnit' | sort -u | sed 's/^ */- /' || true)
+          $(grep -m1 -A1 'Error Message' sessao.log | tail -1 | sed "s/^ */- Sessão longa ${GITHUB_RUN_NUMBER}:600:galpao-20x18. /" || true)
 
           Execução, com a tabela inteira: ${EXECUCAO}"
           aberto=$(gh issue list --repo "$GITHUB_REPOSITORY" --label desempenho --state open --json number --jq '.[0].number')

@@ -175,7 +175,7 @@ public sealed partial class MainWindowViewModel
             },
         };
         Underlays.Refresh(Session.Document);
-        Dock.AddDocument(Underlays);
+        Dock.AddBeside(Underlays);
     }
 
     public void OpenLayers()

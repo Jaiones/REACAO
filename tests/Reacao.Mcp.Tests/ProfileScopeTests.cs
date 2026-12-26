@@ -92,14 +92,14 @@ public sealed class ProfileScopeTests
         int Node(double x, double y, double z) => d.Nodes.Values.Single(n => n.X == x && n.Y == y && n.Z == z).Id;
         int Bar(double x, double y) => d.Members.Values.Single(m => m.Start.Z == 3 && m.End.X == x && m.End.Y == y && m.End.Z == 3).Id;
         var column = d.Members.Values.Single(m => m.Start.Z != m.End.Z && m.Start.X == 0).Id;
-        var b = "{" + $"\"diametro\":{N(v.Bolt)},\"material\":\"ASTM F3125 A325\",\"linhas\":3,\"colunas\":1,\"espacamento\":0.075,\"gabarito\":0.06,\"borda\":0.035,\"extremidade\":0.035" + "}";
+        var b = "{" + $"\"diametro\":{N(v.Bolt)},\"material\":\"ASTM F3125 A325\",\"linhas\":2,\"colunas\":1,\"espacamento\":0.075,\"gabarito\":0.06,\"borda\":0.035,\"extremidade\":0.035" + "}";
         Approve(s, $$"""
             [{"tipo":"acrescentar_carga_nodal","nos":[{{Node(5, 0, 3)}}],"caso":"G","fx":0,"fy":0,"fz":-1},
              {"tipo":"acrescentar_carga_barra","barras":[{{Bar(5, 0)}}],"caso":"G","valor":-20},
              {"tipo":"acrescentar_carga_nodal","nos":[{{Node(0, 2, 3)}}],"caso":"G","fx":0,"fy":0,"fz":-1},
              {"tipo":"acrescentar_carga_nodal","nos":[{{Node(-4, 0, 3)}}],"caso":"G","fx":0,"fy":0,"fz":-8},
              {"tipo":"acrescentar_ligacao","ligacao":"cantoneiras","no":{{Node(0, 0, 3)}},"apoio":{{column}},"apoiada":{{Bar(5, 0)}},"face":"mesa",
-              "cantoneiras":{"abaViga":0.076,"abaApoio":0.076,"espessura":0.0064,"comprimento":0.215,"aco":"MR250"},
+              "cantoneiras":{"abaViga":0.076,"abaApoio":0.076,"espessura":0.0064,"comprimento":0.150,"aco":"MR250"},
               "parafusos":{{b}},"parafusosApoio":{{b}} },
              {"tipo":"fundacao","elemento":"sapata","pilares":[{"no":{{Node(0, 0, 0)}},"ap":0.25,"bp":0.25}],"a":1.6,"b":1.6,"altura":0.5,"fck":25,"solo":{{N(v.Soil)}}},
              {"tipo":"gerar_combinacoes"}]
