@@ -315,6 +315,8 @@ public static partial class ProjectMemorial
                 governing?.Verdict?.Utilization ?? 0, r.Trail);
             var warnings = r.Trail.All().Where(s => s.Id.EndsWith(".aviso", StringComparison.Ordinal))
                 .Select(s => new CriteriaIssue(CriteriaIssueKind.Note, "LIGACAO_AVISO", $"{s.Title}. {s.Comment}", s.Norm)).ToList();
+            // Modo de falha que a verificação não cobre: com o veredito "atende", a ligação atende com pendência.
+            warnings.AddRange(r.Pending.Select(p => new CriteriaIssue(CriteriaIssueKind.Note, PendingChecks.ConnectionPendingNote, $"{p} (não verificado nesta ligação).")));
             if (preliminary)
                 warnings.Insert(0, new CriteriaIssue(CriteriaIssueKind.Note, PendingChecks.PreliminaryBaseNote,
                     "Pré-dimensionamento: base gerada e verificada pelo programa, mas não gravada no modelo; grave as ligações (Gerar ligações) para que ela faça parte do projeto."));

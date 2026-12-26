@@ -65,7 +65,7 @@ public static partial class AssistantReports
             return info with
             {
                 // Sem veredito (sem esforço, problema de geometria) é "não verificada", como na tela; nunca "atende".
-                Situacao = verdict is null || check.Problem is not null || multiplanar ? "não verificada" : verdict.Ok ? "atende" : "não atende",
+                Situacao = verdict is null || check.Problem is not null || multiplanar ? "não verificada" : verdict.Ok ? (check.Pending.Count > 0 ? "atende com pendência" : "atende") : "não atende",
                 Combinacao = check.Combination,
                 Cortante = check.Combination is null ? null : Math.Round(check.Shear, 3),
                 Aproveitamento = verdict?.Utilization,
@@ -97,7 +97,7 @@ public sealed record ConnectionInfo(int Ligacao, string Tipo, int No, int Apoio,
     public string? Problema { get; init; }
     public string? Trilha { get; init; }
 
-    /// <summary>atende, não atende ou não verificada (sem cálculo, sem esforço ou com problema que impediu verificar).</summary>
+    /// <summary>atende, atende com pendência, não atende ou não verificada (sem cálculo, sem esforço ou com problema que impediu verificar).</summary>
     public string Situacao { get; init; } = "não verificada";
 }
 
