@@ -1,0 +1,14 @@
+{
+  "memorial.cover.title": "Capa incompleta",
+  "memorial.cover.missing": "A capa do memorial vai sair sem: {0}. Preencha em Configuração > Dados do projeto antes de entregar.",
+  "memorial.cover.fill": "Preencher agora",
+  "memorial.cover.anyway": "Gerar assim mesmo",
+  "memorial.cover.opened": "Preencha os dados do projeto e gere o memorial de novo.",
+  "memorial.cover.work": "obra",
+  "memorial.cover.client": "cliente",
+  "memorial.cover.location": "local",
+  "memorial.cover.engineer": "responsável técnico",
+  "memorial.cover.registration": "registro profissional",
+  "memorial.cover.revision": "revisão",
+  "memorial.cover.date": "data"
+}

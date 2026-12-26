@@ -78,6 +78,7 @@
   "edit.physicalNonlinearity": "Physical nonlinearity (15.7.3)",
   "concreteModule.tab.quantity": "Quantities",
   "concreteModule.quantity.note": "Concrete beams and columns with the saved or automatic reinforcement, slabs (area without openings × thickness, bottom formwork, no steel) and saved foundations (a × b × h, side formwork, saved bars as straight bars). Member volume and formwork from the web, without deducting joints; columns include the lap length to the storey above (9.5.2.3).",
+  "concreteModule.quantity.export": "Export spreadsheet…",
   "concreteModule.quantity.compute": "Compute",
   "concreteModule.quantity.member": "Member",
   "concreteModule.quantity.kind": "Type",

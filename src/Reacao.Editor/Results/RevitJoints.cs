@@ -71,7 +71,8 @@ public static class RevitJoints
             }
 
             var members = pieces.ConvertAll(p => p.Where(m => m.Start.Id == node.Id || m.End.Id == node.Id).MaxBy(m => m.Id)!);
-            if (model.Connections.Concat(added).Any(x => x.Node == node.Id && x.SupportedMember == members[^1].Id))
+            if (model.Connections.Concat(added).Any(x => x.Node == node.Id
+                && (x.SupportedMember == members[^1].Id || (x as GenericConnection)?.OtherMembers?.Contains(members[^1].Id) == true)))
                 continue;
             var id = c.Number > 0 ? c.Number : next++;
             if (Candidates(model, id, node.Id, members).FirstOrDefault(x => RevitConnections.Map(model, x).RevitType == type) is { } made)
@@ -85,20 +86,74 @@ public static class RevitJoints
         return (added, warnings);
     }
 
-    /// <summary>Modelos prontos para as barras no nó. O apoio é a primeira no catálogo do Revit; se não servir, a outra ordem.</summary>
+    /// <summary>Modelos prontos para as barras no nó. O apoio é a primeira no catálogo do Revit; se não servir, uma das outras.</summary>
     private static IEnumerable<SteelConnection> Candidates(StructuralModel model, int id, int node, List<Member> members)
     {
         if (members.Count == 1)
             return [ConnectionDefaults.ColumnBase(model, id, node, members[0].Id)];
-        if (members.Count != 2)
-            return [];
-        return new[] { (members[0], members[1]), (members[1], members[0]) }.SelectMany(p =>
+        var orders = members.Select(s => (Support: s, Others: members.Where(m => m != s).ToList())).ToList();
+        var two = members.Count != 2 ? [] : orders.SelectMany(p =>
         {
-            var (support, beam) = (p.Item1.Id, p.Item2.Id);
-            var face = ConnectionGenerator.FaceAt(p.Item1, p.Item2, node);
+            var (support, beam) = (p.Support.Id, p.Others[0].Id);
+            var face = ConnectionGenerator.FaceAt(p.Support, p.Others[0], node);
             return ConnectionLibrary.Options(model, id, node, support, beam, face).Where(o => o.Fits).Select(o => o.Connection).OfType<SteelConnection>()
                 .Concat(ClassicTemplates.Options(model, id, node, support, beam, face).Select(o => o.Connection))
                 .Append(ConnectionDefaults.Splice(model, id, node, support, beam));
         });
+        return two.Concat(orders.SelectMany(p => Shared(model, id, node, p.Support.Id, p.Others)).Concat(Crossings(model, id, node, members)).Select(Try).OfType<SteelConnection>());
+    }
+
+    /// <summary>Modelos em que a primeira barra apoia as outras: duas vigas numa alma, diagonais numa cartela, terças na mesa.</summary>
+    private static IEnumerable<Func<SteelConnection>> Shared(StructuralModel model, int id, int node, int support, List<Member> others)
+    {
+        var ids = others.ConvertAll(m => m.Id);
+        if (ids.Count == 2)
+        {
+            yield return () => ClassicTemplates.DoubleSidedEndPlate(model, id, node, support, ids[0], ids[1]);
+            yield return () => ClassicTemplates.DoubleSidedClipAngles(model, id, node, support, ids[0], ids[1]);
+            yield return () => ClassicTemplates.ThroughPlate(model, id, node, support, ids[0], ids[1]);
+            yield return () => ClassicTemplates.MomentBeamToBeam(model, id, node, support, ids[0], ids[1]);
+        }
+
+        foreach (var braces in Layouts(others))
+            yield return () => ids.Count == 1 ? BracingTemplates.Brace(model, id, node, ids[0], support, braces[0].Layout) : BracingTemplates.Gusset(model, id, node, support, braces);
+        if (ids.Count > 2 || PurlinDesign.Section(others[0]) is not { } purlin)
+            yield break;
+        foreach (var layout in new[] { PurlinDesign.Ladder(purlin), PurlinDesign.Ladder(purlin, true), PurlinDesign.Ladder(purlin, false, PurlinSeat.Angle), PurlinDesign.Ladder(purlin, false, PurlinSeat.Folded) })
+            yield return () => PurlinTemplates.Cleat(model, id, node, support, ids, layout.First());
+        if (ids.Count == 2)
+            yield return () => PurlinTemplates.Lap(model, id, node, support, ids[0], ids[1], PurlinDesign.Ladder(purlin).First(), PurlinDesign.Laps[0], 2);
+    }
+
+    /// <summary>Três ou mais diagonais numa chapa no meio, sem barra de apoio.</summary>
+    private static IEnumerable<Func<SteelConnection>> Crossings(StructuralModel model, int id, int node, List<Member> members) =>
+        members.Count < 3 ? [] : Layouts(members).Select(b => (Func<SteelConnection>)(() => BracingTemplates.Crossing(model, id, node, b)));
+
+    /// <summary>As medidas iniciais das diagonais: parafusadas, soldadas e entre duas chapas. Vazio se alguma não é perfil de diagonal.</summary>
+    private static IEnumerable<IReadOnlyList<(int Brace, BraceLayout Layout)>> Layouts(List<Member> braces)
+    {
+        var sections = braces.ConvertAll(BracingDesign.Section);
+        if (sections.Contains(null))
+            yield break;
+        foreach (var pick in new Func<BraceSection, BraceLayout?>[]
+            { s => BracingDesign.Ladder(s, false).First(), s => BracingDesign.Ladder(s, true).First(), s => BracingDesign.Ladder(s, false).FirstOrDefault(l => l.Sandwich) })
+        {
+            var layouts = sections.ConvertAll(s => pick(s!));
+            if (!layouts.Contains(null))
+                yield return braces.Zip(layouts, (m, l) => (m.Id, l!)).ToList();
+        }
+    }
+
+    /// <summary>Os modelos prontos recusam barras que não servem (perfil, ângulo, plano) com exceção: aqui é só passar ao próximo.</summary>
+    private static SteelConnection? Try(Func<SteelConnection> make)
+    {
+        try
+        {
+            return make();
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 }

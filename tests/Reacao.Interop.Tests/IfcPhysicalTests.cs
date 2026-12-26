@@ -88,6 +88,13 @@ public sealed class IfcPhysicalTests
         Assert.Equal("C25", MaterialOf(footing));
         Assert.Equal("steel", ((IfcMaterial)elements["Barra 1"].HasAssociations.OfType<IfcRelAssociatesMaterial>().Single().RelatingMaterial).Category);
 
+        // Tipo predefinido em cada classe, e contorno fechado pelo mesmo ponto (regra GEM111 do validador da buildingSMART).
+        Assert.Equal(IfcColumnTypeEnum.COLUMN, ((IfcColumn)elements["Barra 1"]).PredefinedType);
+        Assert.Equal(IfcBeamTypeEnum.BEAM, ((IfcBeam)elements["Barra 2"]).PredefinedType);
+        Assert.Equal(IfcSlabTypeEnum.FLOOR, ((IfcSlab)elements["Laje L1"]).PredefinedType);
+        Assert.Equal(IfcWallTypeEnum.SOLIDWALL, ((IfcWall)elements["Parede 2"]).PredefinedType);
+        Assert.All(db.OfType<IfcPolyline>(), l => Assert.Same(l.Points[0], l.Points[^1]));
+
         // O analítico não muda: nenhuma peça física nele.
         Assert.DoesNotContain("IFCBEAM(", IfcExporter.Export(Frame()).Text, StringComparison.Ordinal);
     }
@@ -214,5 +221,71 @@ public sealed class IfcPhysicalTests
         var solid = (IfcExtrudedAreaSolid)beam.Representation.Representations.Single().Items.Single();
         Assert.Equal(6 - 0.02, solid.Depth, 12);
         Assert.Equal(0.02, ((IfcAxis2Placement3D)((IfcLocalPlacement)beam.ObjectPlacement).RelativePlacement).Location.Coordinates[0], 12);
+    }
+
+    /// <summary>
+    /// Função da barra decide a classe (a diagonal inclinada com função de viga é viga), e a armadura adotada vai como texto
+    /// no elemento, com aviso: o modelo não guarda a posição das barras.
+    /// </summary>
+    [Fact]
+    public void Role_sets_the_class_and_adopted_reinforcement_goes_as_text()
+    {
+        var model = Frame();
+        var rafter = model.FindMember(3)!;
+        model.ReplaceMember(new Member(3, rafter.Start, rafter.End, rafter.Section, rafter.Material) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.Reinforcements = [new MemberReinforcement(2) { Bottom = new BarSet(3, 0.016), Stirrups = new StirrupSet(0.0063, 0.15) }];
+        model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.008, 0.15) }];
+        var export = IfcPhysicalExporter.Export(model, I);
+        Assert.Contains(export.Warnings, w => w.StartsWith("2 armadura(s) adotada(s) vão só como texto", StringComparison.Ordinal));
+        var db = new DatabaseIfc(new StringReader(export.Text));
+        var elements = db.OfType<IfcBuiltElement>().ToDictionary(e => e.Name);
+        Assert.IsType<IfcBeam>(elements["Barra 3"]);
+
+        string? Value(string element, string name) => elements[element].IsDefinedBy.SelectMany(r => r.RelatingPropertyDefinition).OfType<IfcPropertySet>()
+            .Where(x => x.Name == IfcNames.ReinforcementSet).SelectMany(x => x.HasProperties.Values).OfType<IfcPropertySingleValue>()
+            .FirstOrDefault(p => p.Name == name)?.NominalValue?.Value as string;
+        Assert.Equal("3 Ø 16 mm", Value("Barra 2", "Inferior"));
+        Assert.Equal("Ø 6,3 mm c/ 15 cm, 2 ramos", Value("Barra 2", "Estribos"));
+        Assert.Equal("Ø 8 mm c/ 15 cm", Value("Laje L1", "Inferior X"));
+    }
+
+    /// <summary>
+    /// Armadura com posição (a do pacote do Revit) vira IfcReinforcingBar dentro do elemento: uma por posição, um tubo por barra
+    /// repetida; a laje e a sapata também. Com barras desenhadas, o aviso de "só texto" não conta o elemento.
+    /// </summary>
+    [Fact]
+    public void Rebars_with_position_become_reinforcing_bars_inside_the_element()
+    {
+        var model = Frame();
+        model.Reinforcements = [new MemberReinforcement(2) { Bottom = new BarSet(3, 0.016) }];
+        Revit.RevitPoint P(double x, double y, double z) => new(x, y, z);
+        var package = Revit.RevitExchange.Export(model).Package;
+        package = package with
+        {
+            Rebars =
+            [
+                new Revit.RevitRebar(2, "N1", false, 0.016, "CA-50", [P(0, -0.03, 2.95), P(6, -0.03, 2.95)], P(0, 1, 0), Count: 3, Spacing: 0.03),
+                new Revit.RevitRebar(2, "N2", true, 0.005, "CA-60", [P(0, -0.04, 2.92), P(0, 0.04, 2.92), P(0, 0.04, 3.08), P(0, -0.04, 3.08)], P(1, 0, 0), Count: 40, Spacing: 0.15),
+            ],
+            Slabs = package.Slabs.Select(sl => sl.Foundation
+                ? sl with { Rebars = [new Revit.RevitRebar(1, "N3", false, 0.01, "CA-50", [P(-0.55, -0.4, -0.45), P(0.55, -0.4, -0.45)], P(0, 1, 0), Count: 6, Spacing: 0.15)] }
+                : sl).ToList(),
+        };
+        var export = IfcPhysicalExporter.Export(model, I, rebars: package);
+        Assert.DoesNotContain(export.Warnings, w => w.Contains("só como texto", StringComparison.Ordinal));
+        var db = new DatabaseIfc(new StringReader(export.Text));
+        var bars = db.OfType<IfcReinforcingBar>().ToDictionary(b => b.Name);
+        Assert.Equal(["N1", "N2", "N3"], bars.Keys.Order());
+        Assert.Equal(3, bars["N1"].Representation.Representations[0].Items.Count);
+        Assert.Equal(40, bars["N2"].Representation.Representations[0].Items.Count);
+        Assert.Equal(IfcReinforcingBarTypeEnum.LIGATURE, bars["N2"].PredefinedType);
+        Assert.Equal(6.0, bars["N1"].BarLength, 9);
+        Assert.Equal(2 * (0.08 + 0.16), bars["N2"].BarLength, 9); // estribo fechado: perímetro do eixo
+        Assert.Equal("Barra 2", ((IfcProduct)bars["N1"].Decomposes!.RelatingObject).Name);
+        Assert.Equal("Fundação 1", ((IfcProduct)bars["N3"].Decomposes!.RelatingObject).Name);
+        Assert.All(bars["N2"].Representation.Representations[0].Items.OfType<IfcSweptDiskSolid>(), d => Assert.Equal(0.0025, d.Radius, 12));
+
+        // Sem posição (nenhum pacote), a armadura adotada da barra 2 segue só como texto, com o aviso.
+        Assert.Contains(IfcPhysicalExporter.Export(model, I).Warnings, w => w.StartsWith("1 armadura(s) adotada(s) vão só como texto", StringComparison.Ordinal));
     }
 }

@@ -307,9 +307,15 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                 return;
             }
 
-            // N também (a chapa de cisalhamento lê); campo vazio ou inválido conta como zero.
-            _ = double.TryParse(r.N.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n);
-            var (trail, problem) = ConnectionChecks.Check(model, c, Math.Abs(v), double.IsFinite(n) ? Math.Abs(n) : 0);
+            // N também (a chapa de cisalhamento lê): vazio conta como zero, mas texto inválido não pode sumir da verificação.
+            var n = 0.0;
+            if (r.N.Trim().Length > 0 && (!double.TryParse(r.N.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out n) || !double.IsFinite(n)))
+            {
+                Error = _l.Format("connections.error.forceRow", r.Combination);
+                return;
+            }
+
+            var (trail, problem) = ConnectionChecks.Check(model, c, Math.Abs(v), Math.Abs(n));
             if (problem is not null)
             {
                 Error = problem;

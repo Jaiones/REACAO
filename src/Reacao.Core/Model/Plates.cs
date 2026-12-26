@@ -43,6 +43,9 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
     /// <summary>Cabos de pós-tração (formato 35, ADR 0259), só na laje; nulo = nenhum.</summary>
     public IReadOnlyList<SlabTendon>? Tendons { get; init; }
 
+    /// <summary>Limite de elementos da malha de uma placa (estimado pela área e pelo perímetro).</summary>
+    public const int MaximumElements = 200_000;
+
     /// <summary>Confere a geometria e os valores; devolve os problemas (vazio quando a placa está certa).</summary>
     public IReadOnlyList<string> Validate()
     {
@@ -77,6 +80,17 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
         if (Kind != PlateKind.Slab && Tendons is { Count: > 0 })
         {
             errors.Add($"Placa {Id}: cabo de protensão só vale na laje.");
+        }
+
+        // Contorno ou malha na unidade errada: sem este limite, o cálculo fica sem memória em vez de avisar.
+        if (geometry.Count == 0 && MeshSize > 0)
+        {
+            var perimeter = Outline.Select((p, i) => (Outline[(i + 1) % Outline.Count] - p).Length).Sum();
+            if (!(Math.Max(PlaneGeometry.Area(Outline) / MeshSize, perimeter) / MeshSize <= MaximumElements))
+            {
+                errors.Add($"Placa {Id}: a malha de {MeshSize:G4} m daria elementos demais (mais de {MaximumElements}). Aumente a malha ou confira a unidade do contorno.");
+                return errors;
+            }
         }
 
         if (geometry.Count == 0)

@@ -78,6 +78,7 @@
   "edit.physicalNonlinearity": "Não linearidade física (15.7.3)",
   "concreteModule.tab.quantity": "Quantitativo",
   "concreteModule.quantity.note": "Vigas e pilares de concreto com as armaduras gravadas ou as automáticas, lajes (área sem as aberturas × espessura, fôrma do fundo, sem aço) e fundações gravadas (a × b × h, fôrma lateral, barras gravadas retas). Volume e fôrma das barras pela alma, sem descontar encontros; pilares com a espera para a emenda com o lance de cima (9.5.2.3).",
+  "concreteModule.quantity.export": "Exportar planilha…",
   "concreteModule.quantity.compute": "Calcular",
   "concreteModule.quantity.member": "Barra",
   "concreteModule.quantity.kind": "Tipo",

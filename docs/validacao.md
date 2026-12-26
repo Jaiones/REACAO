@@ -25,7 +25,9 @@ Como ler a coluna "Causa":
 | Bases de pilar | SCI P460, exemplo 1 | Placa 6% mais grossa no Reação | Nenhum |
 | Ligações de momento | SCI P398, exemplo C.1 (pela malha) | Reação reprova no M_j,Rd do livro (linha 1 a 1,20) | Nenhum (lado seguro) |
 | Tubos (emendas e bases) | SCI P358, exemplos 3, 4 e 5 | Iguais | Nenhum |
-| Madeira NBR 7190:2022 | Sem exemplo público resolvido de flexocompressão pela edição de 2022 | Pendente | Pendente |
+| Projetos completos (galpão, prédio de aço e prédio de concreto) | Três monografias de acesso aberto da UFMG e da UFRJ | Esforços até 4%; cada diferença maior tem causa | **Sim**, uma: seção composta com perfil do usuário saía "não verificada", corrigida |
+| Ligações, fundações e vigas mistas de acesso aberto | Quatro trabalhos da UFMG | Iguais com os dados da fonte; cada diferença tem causa | Nenhum |
+| Madeira NBR 7190:2022 | Ponte em arco de madeira colada (UFRJ Macaé, 2023) | Iguais depois da correção | **Sim**: as resistências da madeira colada saíam sem o k_mod3 de 6.7.4.9 (5% a mais), corrigido |
 
 ## Concreto armado (NBR 6118:2023)
 
@@ -192,6 +194,120 @@ Detalhes em [benchmarks.md](benchmarks.md), na seção "Vento: exemplos resolvid
 ## Estabilidade global
 
 Teste: `GlobalStabilityTests`. Os casos são γz de três pavimentos e do pilar em balanço, comparado com a solução fechada u = H·h³/(3·EI), α com o pilar equivalente e B2 com a classificação da NBR 8800:2024. O P-Delta confere com o fator k/(k − ΣP/h) (ver "Estabilidade e dinâmica" em [benchmarks.md](benchmarks.md)). Não há, nos arquivos do projeto, um edifício publicado com γz e P-Delta resolvidos para comparar de ponta a ponta.
+
+## Projetos completos de acesso aberto
+
+Três trabalhos acadêmicos com todos os números, escolhidos por serem bem diferentes entre si, foram refeitos no Reação do carregamento à verificação. Cada um é um teste do CI; a tolerância de cada número está no teste. Aqui ficam só os números necessários à comparação.
+
+### Galpão de perfis formados a frio
+
+Fonte: J. M. Maia, monografia de especialização, UFMG (repositorio.ufmg.br). Pórtico em dois Ue em caixão, NBR 14762:2010. Teste: `OpenAccessShedTests`.
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| Análise elástica da 1ª iteração | reação 2,56 / 34,25 / 12,82 kN | iguais | Nenhuma |
+| 2ª ordem em FD1 (kN·m) | 81,97 e 83,90 | 80,97 e 82,60 | Método: B1 e B2 lá, P-Delta aqui (até 2%) |
+| M_Rd (kN·m) e χ | 146,26 e 0,669 | 145,92 e 0,669 | Arredondamento: inércia até 0,25% menor, com os cantos arredondados |
+| Flecha e deslocamento lateral (mm) | 39,46 e 12,83 | 39,55 e 12,86 | Arredondamento |
+| N_c,Rd do pilar (kN) | 391,25 | 592 | Erro da fonte: divide por π, e não por π², na força elástica N_ℓ (a favor da segurança) |
+| Momento em FD2 (kN·m) | 138,33 | 125,99 | Erro da fonte: B2 maior que 1 com os pilares tracionados (a favor da segurança) |
+| Estrutura deslocável na 2ª iteração | reação de 34,25 kN | 32,93 kN | Erro da fonte: usa a reação da iteração anterior (4%) |
+| Cortante resistente (kN) | 120,52 | o dobro | Erro da fonte: conta uma das duas almas (a favor da segurança) |
+| Interação N + M | soma dos quadrados | soma linear (9.9) | Erro da fonte, contra a segurança: 0,95 vira 0,98, ainda atende |
+
+### Prédio de aço de dois pavimentos
+
+Fonte: W. G. F. da Silva, monografia de especialização, UFMG, 2011 (repositorio.ufmg.br). Pórtico de 12 m com tesoura, NBR 8800:2008. Teste: `OpenAccessSteelBuildingTests`.
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| Momentos em 5 combinações | 40 valores | média abaixo de 2%, pior 4,1% | A rigidez da tesoura não foi publicada |
+| 2ª ordem em C6 (kN·m) | 293,57; 522,01; 650,12 | até 0,5% | Método: MAES lá, P-Delta aqui |
+| Tesoura | 6 forças | até 0,2% | Arredondamento |
+| Dupla cantoneira (kN) | 106,93 e 20,85 | 108,45 e 20,98 | Arredondamento do catálogo (até 1,6%) |
+| Seções da análise | W 250 × 62 e PS 550 × 64 | as mesmas, para comparar | Erro da fonte: dimensiona W 310 × 79 e PS 600 × 111 com esforços das seções preliminares; com as finais o momento no vão sobe 4% a 5% |
+| Normal do pilar em C10 (kN) | 473,86 | 408 | Erro da fonte: repete o valor de C4 (a favor da segurança) |
+| Compressão do pilar | Q = 2,00 | Q = 1 | Erro da fonte, contra a segurança: dobra a resistência |
+| M_Rd do pilar (kN·m) | 376 | 338,2 | Erro da fonte, contra a segurança: C_b multiplica também a flambagem da mesa. A interação passa de 0,81 a 0,95, ainda atende |
+| Viga sem travamento, C_b | 2,39 | 1,27 | Erro da fonte, contra a segurança: C_b tirado das pontas. A viga só atende (0,70) com a trava das vigas secundárias a cada 3 m |
+
+### Prédio residencial de concreto
+
+Fonte: R. F. Paiva, trabalho de conclusão de curso, UFRJ Macaé, 2023 (pantheon.ufrj.br/handle/11422/20060). Nove níveis, C25, pórticos nas duas direções, NBR 6118:2014. Teste: `OpenAccessConcreteBuildingTests`.
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| Deslocamento do topo com 1 kN (mm) | 0,0790 e 0,1166 | 0,0789 e 0,1166 | Nenhuma |
+| Vento frequente, 18 valores (cm) | 0,06 a 0,60 | iguais na casa publicada | Nenhuma |
+| γz (x e y) | 1,07 e 1,10 | 1,070 e 1,098 com o módulo da edição de 2014 | Edição: em 2014 os fatores 0,4 e 0,8 valem sobre E_ci. Em 2023 valem sobre E_cs, que pode crescer 10% (15.5.1): y passa a 1,103, ou 1,114 sem os 10%, e deixa de ser de nós fixos |
+| Vento no pilar P2 e na viga V1 | 57,04 e 50,10 kN·m; 17,89 kN | até 0,5% | A fonte põe a fundação 0,50 m abaixo do térreo nesta conta e não no γz |
+| V1, carga vertical (kN·m) | 24,34 no vão; 38,57 no apoio | iguais com os pilares da fonte | Erro da fonte: usa a inércia fraca dos pilares, mas a planta tem 50 cm no plano. Com a certa, o momento da ponta vai de 10,4 a 24,0, contra a segurança, e o do vão cai a 18,8 |
+| Flecha da V1 (mm) | 0,4222 e 0,1581 nos dois vãos | 0,437 e 0,164 | A fonte calcula esta flecha com E = 25 000 MPa, e não com os 24 150 que declara; com 25 000 o Reação dá 0,4222 e 0,1581 |
+| V1, armaduras (cm²) | 1,87 e 5,62; V_Rd2 477,32 kN | iguais | Nenhuma |
+| Laje nervurada, M e flecha | 19,18 e 14,95 kN·m/m; 0,705 cm | até 1% | Método: tabela de placa lá, elementos finitos aqui |
+| Laje nervurada, armadura (cm²/nervura) | 1,67 e 1,29 | iguais | Nenhuma |
+| Laje em balanço | 14,16 kN·m/m; 7,74 cm²/m | iguais com os dados da fonte | Erro da fonte, contra a segurança: esquece o γn = 1,45 dos balanços de 10 cm (13.2.4.1). Também aplica 2,0 em vez de 1,1 kN·m/m na borda. Com os dois acertos, 10 cm não bastam com armadura simples |
+| P2, menor dimensão (kN·m) | 48,2 | 51,8 | Erro da fonte: a excentricidade de 2ª ordem dela dá 1,39 cm, e não 1,1 cm. Precisaria de 18,5 cm², e não 16,4; os 6 φ 20 adotados (18,85 cm²) atendem |
+| P2, maior dimensão (kN·m) | 44,91 | 79,86 | Erro da fonte, contra a segurança: deixa de fora o momento do vento na base. Os 6 φ 20 atendem |
+
+## Ligações, fundações, vigas mistas e madeira de acesso aberto
+
+Cinco trabalhos acadêmicos com as contas abertas, um por assunto, em `OpenAccessConnectionsTests`, `OpenAccessFoundationsTests`, `OpenAccessCompositeBeamTests` e `OpenAccessTimberTests`.
+
+### Ligações parafusadas e soldadas e base de pilar
+
+Fonte: J. A. P. Barbosa, monografia de especialização, UFMG, 2016, p. 10 a 56 (repositorio.ufmg.br). NBR 8800:2008, aço A36, parafusos A325.
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| Pressão de contato, tração, cisalhamento do enrijecedor, dois rasgamentos e filete | 10 valores | iguais até 0,2% | Nenhuma |
+| Cortante do parafuso (kN) | 98,3 e 185,8 | 110,6 e 209,0 | Edição: 0,45·f_ub na de 2024, contra 0,40 (12,5%). No nó 13 a fonte imprime 982,96, dez vezes mais |
+| Rasgamento da cantoneira da V1 (kN) | 211,56 | 230,8 | Erro de conta da fonte (a favor da segurança) |
+| Solda da cantoneira, aproveitamento | 0,184 | 0,134 | Método: centro instantâneo aqui, elástico lá. A fonte erra o centroide do grupo (28,8 em vez de 13,2 mm), contra a segurança; atende com folga |
+| Chapa de topo (mm) | 25 | 15,3 sem alavanca, 11,8 com | Método: a fonte usa f_y e o braço inteiro. A chapa de 11 mm não passa em nenhuma conta |
+| Base: tração nos chumbadores (kN) | 111,42 | 111,7 | Com a tensão no concreto da edição de 2024: 104,6 |
+| Base: espessura mínima da placa (mm) | 51 | 68,3 (74,5 com a de 2024) | Erro da fonte, contra a segurança: esquece o balanço lateral de 22,8 cm. A placa de 60 mm adotada não atende |
+
+### Sapata com flexão nos dois eixos e blocos sobre estacas
+
+Fontes, as duas da UFMG (repositorio.ufmg.br): D. M. L. de Oliveira, 2025, quadros 4 a 6 (sapata de 1,80 m, N = 34,5 tf), e T. A. R. Costa, 2018, p. 34 a 43 (estacas de 30 cm a cada 90 cm, C30).
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| Tensão máxima no solo, 4 hipóteses (kgf/cm²) | 1,888; 2,787; 3,07; 3,292 | 1,888; 2,784; 3,073; 3,292 | Nenhuma |
+| Área em contato, 5 hipóteses | 100; 92; 72,5; 67,8; 65,8% | 100; 91,6; 72,6; 67,8; 65,8% | Nenhuma |
+| Blocos: ângulo e tensões nas bielas (kgf/cm²) | 53,13° e 52,96°; 30,70, 78,16, 68,78 e 116,76 | iguais | Nenhuma |
+| Bloco de 2 estacas, tirante (cm²) | 5,0 | 5,98 | Erro da fonte, contra a segurança: armadura sem o γ_f = 1,4. A fonte ainda soma os 15% de Blévot, que a NBR 6118 não pede |
+| Bloco de 3 estacas, tirante por lado (cm²) | 5,27 | 5,17 | Arredondamento: f_yk de 5000 kgf/cm² (490 MPa) na fonte |
+| Bloco de 3 estacas, biela junto à estaca | 11,45 de 33,1 MPa, passa | 11,45 de 11,31 MPa, reprova por 1,2% | Método: a fonte usa o limite de ensaio de Blévot (1,75·0,9·f_cd) e o Reação, o do nó com dois tirantes da NBR 6118 (22.3.2) |
+
+### Vigas mistas com fôrma de aço
+
+Fonte: E. D. de Paula Junior, monografia de especialização, UFMG, 2016 (repositorio.ufmg.br). PS 350 em 8 m e PS 600 em 9 m, fôrma de 75 mm, NBR 8800:2008.
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| M_Rd com interação completa (kN·m) | 453,49 e 1148,33 | 453,50 e 1148,33 | Nenhuma |
+| M_Rd com interação parcial (kN·m) | 357,00 e 1002,99 | 357,01 e 1003,03 | Nenhuma |
+| Inércia homogeneizada e efetiva, longa duração (cm⁴) | 33 430 e 26 272; 119 726 e 99 728 | iguais | Nenhuma |
+| Flechas da PS 350 (cm) | 3,56; 0,46; 0,43; 0,37 | 3,56; 0,46; 0,44; 0,37 | A de curta duração fica 2,6% maior; a fonte não mostra a inércia dela |
+| Resistência de um conector (kN) | 70,97 e 94,63 | 70,6 | Edição: R_p = 0,75 também na viga paralela às nervuras em 2024, contra 1,0. Pedem-se mais conectores na PS 600 |
+| Costura da laje (cm²/m) | 0,57 (adota o mínimo, 1,5) | o mínimo também governa | Método: o Reação desconta a laje sobre a mesa. A armadura informada é a soma dos dois lados |
+
+A laje mista da fonte foi escolhida pela tabela de cargas do fabricante, sem conta, e o pilar misto é parcialmente revestido, que o Reação não calcula: os dois ficaram fora.
+
+### Madeira lamelada colada
+
+Fonte: L. G. Gonçalves, trabalho de conclusão de curso, UFRJ Macaé, 2023, seções 2.3.2 e 5.2 (pantheon.ufrj.br/handle/11422/21674). Ponte em arco, C30, NBR 7190-1:2022.
+
+| Grandeza | Publicado | Reação | Causa |
+|---|---|---|---|
+| f_m,d, f_t0,d, f_c0,d e f_v0,d (MPa) | 11,4; 6,84; 8,74; 1,18 | iguais; antes 12,0; 7,2; 9,2; 1,24 | Falta no Reação, contra a segurança: k_mod3 = 0,95 das emendas dentadas (6.7.4.9). Corrigido |
+| Arco 70 × 140, estabilidade e cisalhamento | 108% e 47% | 108% e 47% | Nenhuma |
+| Arco 70 × 140, flexocompressão | 104% | 77% | Erro de conta da fonte: os números dela dão 77% |
+| Arco 80 × 160, estabilidade, flexocompressão e cisalhamento | 73; 53; 38% | 73; 53; 38% | Nenhuma |
+| Transversina, cisalhamento | 86% | 86% | Nenhuma |
+| Transversina, flexão | 85% | 65% | Erro da fonte (a favor da segurança): usa f_c0,d no lugar de f_m,d |
 
 ## Omissões silenciosas
 

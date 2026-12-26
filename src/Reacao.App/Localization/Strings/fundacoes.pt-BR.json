@@ -102,5 +102,10 @@
   "foundations.generate.done": "{0} sapata(s) gerada(s) e ajustada(s). Dá para desfazer (Ctrl+Z).",
   "foundations.generate.failing": "Não chegaram a atender nem com 6 m de lado: sapatas {0}. Confira as cargas ou use bloco sobre estacas.",
   "foundations.resize.bars": "Sapata {0}: {1}, armadura {2} → {3}",
-  "foundations.note.secondOnlyN": "O pilar 2 entrou só com a força normal N2 digitada, sem momentos nem cortantes: calcule o modelo para trazer os esforços dele por combinação."
+  "foundations.note.secondOnlyN": "O pilar 2 entrou só com a força normal N2 digitada, sem momentos nem cortantes: calcule o modelo para trazer os esforços dele por combinação.",
+  "foundations.lever.bw": "Viga alavanca: largura bw (m)",
+  "foundations.lever.h": "Viga alavanca: altura h (m)",
+  "foundations.lever.item": "Viga alavanca: armadura de cima e estribos",
+  "foundations.lever.value": "As = {0}; Asw/s = {1}",
+  "foundations.lever.trail": "Viga alavanca {0} × {1}, com os esforços de cálculo da verificação junto ao pilar: Md = {2} (tração em cima, NBR 6118 17.2.2) e Vd = {3} (modelo I, 17.4.2.2). Armadura de cima As = {4}; estribos Asw/s = {5}; VRd2 = {6}. Não atende quando a armadura passa da máxima ou a biela esmaga."
 }

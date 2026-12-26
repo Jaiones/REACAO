@@ -157,6 +157,9 @@ public sealed partial class FoundationsViewModel : ObservableObject
     /// <summary>Segundo pilar da associada: nó (para trazer a reação) e carga de serviço, kN.</summary>
     [ObservableProperty] private string _node2 = "";
     [ObservableProperty] private string _n2 = "0";
+    /// <summary>Seção da viga alavanca da divisa (bw × h, m): com ela a tela dá a armadura de cima e os estribos.</summary>
+    [ObservableProperty] private string _leverBw = "0,25";
+    [ObservableProperty] private string _leverH = "0,60";
     [ObservableProperty] private string _summary = "";
     [ObservableProperty] private string _error = "";
 
@@ -645,12 +648,45 @@ public sealed partial class FoundationsViewModel : ObservableObject
         ShowRequired(result);
         foreach (var c in result.Checks)
             Checks.Add(new FootingCheckRow(c.Title, c.Combination, double.IsFinite(c.Utilization) ? c.Utilization.ToString("0.00", _l.Culture) : "∞", c.Ok, c.Trail.ToText()));
-        foreach (var n in result.Notes)
+        foreach (var n in result.Notes.Where(n => !(IsEdge && n.Id == "VIGA_ALAVANCA" && LeverBeamRow(result) is not null)))
             Notes.Add(n.Message);
+        if (IsEdge && LeverBeamRow(result) is { } lever)
+            Checks.Add(lever);
         SelectedCheck = Checks.FirstOrDefault(c => !c.Ok) ?? Checks.FirstOrDefault();
         var errors = result.Notes.Count(n => n.Kind == CriteriaIssueKind.Error);
         var fails = Checks.Count(c => !c.Ok);
         Summary = errors + fails == 0 ? _l[IsPair ? "foundations.pair.done" : "foundations.ok"] : _l.Format("foundations.fail", errors + fails);
+    }
+
+    /// <summary>
+    /// Viga alavanca da divisa com a seção digitada (<see cref="AssociatedFootings.LeverBeam"/>): Md,viga e Vd,viga da
+    /// verificação BIELA_PILAR que governa, armadura de cima, estribos e bielas. Nulo sem a verificação ou sem a seção,
+    /// e aí fica a pendência VIGA_ALAVANCA do Concreto.
+    /// </summary>
+    private FootingCheckRow? LeverBeamRow(MemberCheckResult result)
+    {
+        if (result.Checks.FirstOrDefault(c => c.Id == "BIELA_PILAR") is not { } strut || Read(LeverBw, LeverH, Cover, Fck) is not { } v)
+            return null;
+        double? Of(string name) => strut.Trail.All().SelectMany(t => t.Symbols).FirstOrDefault(x => x.Name == name)?.Value;
+        if (Of("Md,viga") is not { } md || Of("Vd,viga") is not { } vd || !(v[0] > 0 && v[1] > v[2] && v[3] is >= 20 and <= 90))
+            return null;
+        (double As, double Asw, double VRd2, bool Ok) r;
+        try
+        {
+            r = AssociatedFootings.LeverBeam(Math.Abs(md), vd, v[0], v[1], v[2], new Reacao.Codes.Concrete.ConcreteDesignParameters(v[3]));
+        }
+        catch (ArgumentException e)
+        {
+            // Seção que não fecha a flexão (linha neutra fora do limite): não atende, com o motivo na trilha.
+            return new FootingCheckRow(_l["foundations.lever.item"], strut.Combination, "—", false, e.Message);
+        }
+
+        var (asTop, asw, vrd2, ok) = r;
+        string F(double x, string unit) => x.ToString("0.00", _l.Culture) + " " + unit;
+        var trail = _l.Format("foundations.lever.trail", F(v[0] * 100, "cm"), F(v[1] * 100, "cm"), F(Math.Abs(md), "kN·m"), F(Math.Abs(vd), "kN"),
+            F(asTop * 1e4, "cm²"), F(asw * 1e4, "cm²/m"), F(vrd2, "kN"));
+        return new FootingCheckRow(_l["foundations.lever.item"], strut.Combination,
+            _l.Format("foundations.lever.value", F(asTop * 1e4, "cm²"), F(asw * 1e4, "cm²/m")), ok, trail);
     }
 
     /// <summary>
