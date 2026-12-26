@@ -47,6 +47,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 33. #1356: Chapa de extremidade estendida, joelho e cumeeira: verifique de novo (pressão de contato na cortante).
 34. #1365: Sismo por espectro com modos abaixo de 90 % da massa: aumente os modos e calcule de novo.
 35. #1313: Vigas I com carga concentrada no meio do vão: verifique de novo (alma sob a carga, NBR 8800 5.7).
+36. #1331: Treliças de tubo com barras soldadas no banzo em mais de um plano: verifique de novo os nós (fator μ e tipos misturados).
+37. #1416: Nós soldados de tubo com o banzo fletido no nó: verifique de novo (momento do banzo em n_p, EN 1993-1-8).
 
 ### Aço e estabilidade (v0.4)
 

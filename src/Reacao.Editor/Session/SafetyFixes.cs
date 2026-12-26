@@ -37,6 +37,8 @@ public static class SafetyFixes
     private static IEnumerable<EntityRef> Wind(StructuralModel m) => m.Wind is null ? []
         : m.LoadPanels.Count > 0 ? m.LoadPanels.Select(p => new EntityRef(EntityKind.Panel, p.Id)) : m.Members.Select(x => new EntityRef(EntityKind.Member, x.Id));
     private static IEnumerable<EntityRef> Footings(StructuralModel m) => m.Foundations.SelectMany(f => f.Columns).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct();
+    private static IEnumerable<EntityRef> Tubes(StructuralModel m) =>
+        m.Members.Where(x => x.Section.Name.StartsWith("Tubo", StringComparison.Ordinal)).Select(x => new EntityRef(EntityKind.Member, x.Id));
     private static IEnumerable<EntityRef> Connections(StructuralModel m) => m.Connections.Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct();
 
     // Formato que passou a gravar o nível: arquivo desse formato em diante sem nível veio de um antigo aberto e salvo.
@@ -86,6 +88,8 @@ public static class SafetyFixes
         new(1356, 50, Connections, "chapa de extremidade estendida, joelho e cumeeira: verifique de novo (pressão de contato na cortante)"),
         new(1365, 51, m => m.SeismicCases.Count > 0 ? m.Members.Select(x => new EntityRef(EntityKind.Member, x.Id)) : [], "sismo por espectro com modos abaixo de 90 % da massa: aumente os modos e calcule de novo"),
         new(1313, 49, Steel, "vigas I com carga concentrada no meio do vão: verifique de novo (alma sob a carga, NBR 8800 5.7)"),
+        new(1331, 50, Tubes, "treliças de tubo com barras soldadas no banzo em mais de um plano: verifique de novo os nós (fator μ e tipos misturados)"),
+        new(1416, 52, Tubes, "nós soldados de tubo com o banzo fletido no nó: verifique de novo (momento do banzo em n_p, EN 1993-1-8)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     /// <summary>O que refazer, filtrado pelo que o modelo tem. Com o nível gravado (formato 50), as correções acima dele;
