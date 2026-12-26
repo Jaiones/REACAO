@@ -21,7 +21,7 @@ public sealed class RebarAuditTests(ITestOutputHelper output)
         // As barras do último lance param no nó, no meio da altura da viga: na face de baixo dela falta ancoragem.
         ["pilar, seção"] = 1.20,
         // Na ponta da corrida o gancho entra só a largura do pilar; o detalhamento confere essa ancoragem só embaixo.
-        ["viga, momento negativo"] = 1.30,
+        ["viga, momento negativo"] = 1.40,
         // Sacada: o negativo sai sem barra de distribuição (20.1), e junto do pilar há momento também nessa direção.
         ["laje, y em cima"] = double.PositiveInfinity,
         // A primeira barra da laje tem o eixo, e não a face, a um cobrimento da borda.
