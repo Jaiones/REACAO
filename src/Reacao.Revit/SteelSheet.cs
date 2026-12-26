@@ -98,6 +98,9 @@ public static partial class SteelSheet
                 }
 
                 Do(doc, $"{what} fora da folha", () => doc.Delete(item!.Id));
+                // O que não cabe numa folha vazia não abre outra.
+                if (box.Width > area.Width || box.Height > area.Height)
+                    break;
             }
 
             warnings.Add($"{what}: {TooBig}");
@@ -223,9 +226,16 @@ public static partial class SteelSheet
         var view = SlabSheet.Plan(doc, level, low, high, Prefix + title, title);
         doc.Regenerate();
         view.Scale = ScaleFor(Extent(corners, view.RightDirection), wide - 50, 25, 50, 75, 100, 125, 150, 200, 250);
+        if (!roof)
+        {
+            // As cotas passam por fora das sapatas.
+            corners.AddRange(ModelReader.Slabs(doc).Where(ModelReader.IsFoundation).Concat<Element>(Pyramids(doc)).SelectMany(Corners));
+        }
+
         Frame(doc, view, steel, shown, corners, 30, warnings);
         if (!roof)
         {
+            view.SetCategoryHidden(new ElementId(BuiltInCategory.OST_StructuralFoundation), false);
             Tag(doc, view, columns, BuiltInCategory.OST_StructuralColumnTags, "Reação Pilar", false, 0.5, warnings);
             Chain(doc, view, columns, corners, view.RightDirection, -view.UpDirection, warnings);
             Chain(doc, view, columns, corners, view.UpDirection, -view.RightDirection, warnings);
@@ -251,6 +261,12 @@ public static partial class SteelSheet
         return view;
     }
 
+    private static List<FamilyInstance> Pyramids(Document doc)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        return collector.OfCategory(BuiltInCategory.OST_StructuralFoundation).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>().Where(f => ModelReader.IsPyramid(f.Symbol) && BarNumbers.Of(f) is not null).ToList();
+    }
+
     /// <summary>Elevação da estrutura toda, vista de fora.</summary>
     /// <param name="along">Direção que fica na horizontal da folha.</param>
     private static View? Elevation(Document doc, Structure steel, XYZ along, double wide, List<string> warnings)
@@ -265,7 +281,7 @@ public static partial class SteelSheet
         var near = shown.Where(b => Corners(b).Min(p => p.DotProduct(look)) < face + ModelReader.ToFeet(1)).ToList();
         var title = along.IsAlmostEqualTo(XYZ.BasisX) ? "Elevação frontal" : "Elevação lateral";
         var view = Section(doc, title, along, corners, face, ModelReader.ToFeet(1.2));
-        view.Scale = ScaleFor(Extent(corners, along), wide - 50, 25, 50, 75, 100, 125, 150, 200, 250);
+        view.Scale = ScaleFor(Extent(corners, along), wide - 70, 25, 50, 75, 100, 125, 150, 200, 250);
         Frame(doc, view, steel, near, corners, 30, warnings, heightMarks: true);
         var columns = near.Where(b => b.StructuralType == StructuralType.Column).ToList();
         Tag(doc, view, columns, BuiltInCategory.OST_StructuralColumnTags, "Reação Pilar", false, 0.5, warnings);
@@ -288,7 +304,10 @@ public static partial class SteelSheet
         var view = Section(doc, title, along, corners, corners.Min(p => p.DotProduct(look)), Extent(corners, look) + ModelReader.ToFeet(0.1));
         view.Scale = ScaleFor(Extent(corners, along), wide - 40, 10, 20, 25, 50, 75, 100, 125, 150);
         Frame(doc, view, steel, shown, corners, 26, warnings);
-        Tag(doc, view, shown, BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings);
+        // As dos banzos por fora da treliça.
+        var low = truss.Bars.Where(b => steel.Pieces.Roles[b] == RevitSteelRole.BottomChord).Select(b => steel.Bars[b]).ToList();
+        Tag(doc, view, shown.Except(low).ToList(), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings);
+        Tag(doc, view, low, BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings, below: true);
         var posts = truss.Bars.Where(b => steel.Pieces.Roles[b] == RevitSteelRole.Vertical).Select(b => steel.Bars[b]).ToList();
         Chain(doc, view, posts, corners, along, -XYZ.BasisZ, warnings);
         return view;
@@ -414,7 +433,7 @@ public static partial class SteelSheet
             view.HideElements(strange);
     }
 
-    private static void Tag(Document doc, View view, List<FamilyInstance> bars, BuiltInCategory category, string own, bool markOnly, double at, List<string> warnings)
+    private static void Tag(Document doc, View view, List<FamilyInstance> bars, BuiltInCategory category, string own, bool markOnly, double at, List<string> warnings, bool below = false)
     {
         if (bars.Count == 0)
             return;
@@ -422,8 +441,20 @@ public static partial class SteelSheet
         foreach (var bar in bars)
         {
             var (from, to) = ModelReader.EndsOf(bar)!.Value;
-            // O pilar visto em planta é o ponto do pé, e a etiqueta sai ao lado dele.
-            var beside = Math.Abs((to - from).Normalize().DotProduct(view.ViewDirection)) > 0.9 ? (view.RightDirection + view.UpDirection) * Paper(6) * view.Scale : XYZ.Zero;
+            var run = InPlane(view, to) - InPlane(view, from);
+            // O pilar visto em planta é o ponto do pé, e a etiqueta sai ao lado dele; na elevação, à direita. Na barra, acima da linha dela.
+            var beside = run.GetLength() < 0.1 * from.DistanceTo(to) ? (view.RightDirection + view.UpDirection) * Paper(6) * view.Scale
+                : category == BuiltInCategory.OST_StructuralColumnTags ? view.RightDirection * Paper(14) * view.Scale
+                : Above(run.Normalize());
+            XYZ Above(XYZ along)
+            {
+                var out_ = view.ViewDirection.CrossProduct(along);
+                var (up, right) = (out_.DotProduct(view.UpDirection), out_.DotProduct(view.RightDirection));
+                // Na barra em pé, o lado de cima do texto girado é a esquerda.
+                out_ = up < -1e-3 || (Math.Abs(up) <= 1e-3 && right > 0) ? -out_ : out_;
+                return out_ * ((below ? -1 : 1) * (Extent(Corners(bar), out_) / 2 + Paper(1.8) * view.Scale));
+            }
+
             FormSheet.Mark(doc, view, bar, type, from + (to - from) * at + beside, TagOrientation.Horizontal, warnings);
         }
     }
@@ -524,8 +555,7 @@ public static partial class SteelSheet
                 level.SetDatumExtentType(DatumEnds.End0, view, DatumExtentType.ViewSpecific);
                 level.SetDatumExtentType(DatumEnds.End1, view, DatumExtentType.ViewSpecific);
                 var at = InPlane(view, new XYZ(middle.X, middle.Y, level.ProjectElevation));
-                var out_ = view.RightDirection * (half + Paper(20) * view.Scale);
-                using var line = Line.CreateBound(at - out_, at + out_);
+                using var line = Line.CreateBound(at - view.RightDirection * (half + Paper(20) * view.Scale), at + view.RightDirection * (half + Paper(34) * view.Scale));
                 level.SetCurveInView(DatumExtentType.ViewSpecific, view, line);
             });
         }
