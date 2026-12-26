@@ -14,8 +14,10 @@ public static partial class FoundationDesigner
     /// <param name="loadsAt">Esforços no topo de cada pilar, por nó, já nos eixos a e b da fundação.</param>
     /// <param name="nodeXY">Posição em planta (X, Y) de cada nó, m; usada na divisa e na associada.</param>
     /// <param name="criteria">Critério do concreto do modelo, pela classe de agressividade do cobrimento; nulo = CAA II.</param>
+    /// <param name="concreteColumn">Falso quando o pilar que chega é de aço ou de outro material sem armadura (sem a pendência do cobrimento do pilar).</param>
+    /// <param name="columnCover">Cobrimento nominal gravado no pilar que chega (m), pelo critério da barra; nulo = o do <paramref name="criteria"/>.</param>
     public static MemberCheckResult Check(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY,
-        ConcreteCriteria? criteria = null)
+        ConcreteCriteria? criteria = null, bool concreteColumn = true, double? columnCover = null)
     {
         ArgumentNullException.ThrowIfNull(f);
         var result = CheckRecord(f, loadsAt, nodeXY);
@@ -23,7 +25,7 @@ public static partial class FoundationDesigner
             result = result with { Checks = [.. result.Checks, CoverCheck(f, criteria ?? ConcreteCriteria.Default)] };
         // O pilar enterrado no aterro pede 45 mm de cobrimento nesse trecho (nota da Tabela 7.2); a barra do pilar é
         // detalhada com o cobrimento do critério, então fica como pendência visível.
-        if (f.FillHeight is > 0 && result.Checks.Count > 0 && (criteria ?? ConcreteCriteria.Default).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) < 0.045 - 1e-9)
+        if (concreteColumn && f.FillHeight is > 0 && result.Checks.Count > 0 && (columnCover ?? (criteria ?? ConcreteCriteria.Default).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn)) < 0.045 - 1e-9)
             result = result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "COBRIMENTO_PILAR_SOLO",
                 $"Pilar em contato com o aterro ({f.FillHeight.Value * 100:0} cm acima da fundação): nesse trecho a armadura do pilar pede cobrimento nominal de pelo menos 4,5 cm. Confira o cobrimento do pilar ou aumente a seção no trecho enterrado.",
                 Norm with { Item = "7.4.7.2 e Tabela 7.2" })] };
