@@ -88,8 +88,16 @@ public static class StairBaseDesign
         root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, 2 * (depth + width), BracingDesign.Fw, force: resultant).Trail.Titled("Solda do banzo na placa"));
 
         var rod = BoltMaterial.Rod(ConnectionMaterials.Steel(AnchorSteel));
-        root.Add(Nbr8800Connections.BoltTension(l.Anchor, rod, anchorRod: true, force: tension * sin / 4).Trail.Titled("Chumbador à tração"));
-        root.Add(Nbr8800Connections.BoltShear(l.Anchor, rod, force: horizontal / 4).Trail.Titled("Chumbador ao corte"));
+        var pulled = Nbr8800Connections.BoltTension(l.Anchor, rod, anchorRod: true, force: tension * sin / 4);
+        var sheared = Nbr8800Connections.BoltShear(l.Anchor, rod, force: horizontal / 4);
+        root.Add(pulled.Trail.Titled("Chumbador à tração"));
+        root.Add(sheared.Trail.Titled("Chumbador ao corte"));
+        // Tração e corte no mesmo chumbador (6.3.3.4), como na base de tubo e na de cantoneira; faltava aqui (26/12).
+        if (tension * sin > 0 && horizontal > 0)
+        {
+            root.Add(Nbr8800Connections.BoltInteraction(tension * sin / 4, pulled.Resistance, horizontal / 4, sheared.Resistance).Titled("Chumbador à tração e ao corte"));
+        }
+
         return Parts.Close(root);
     }
 
