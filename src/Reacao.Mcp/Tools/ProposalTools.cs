@@ -15,6 +15,54 @@ public sealed class ProposalTools
     /// <summary>Leitura dos argumentos: o "tipo" da operação pode vir fora de ordem, porque clientes MCP reordenam as chaves do JSON.</summary>
     public static System.Text.Json.JsonSerializerOptions JsonOptions { get; } = new(McpJsonUtilities.DefaultOptions) { AllowOutOfOrderMetadataProperties = true };
 
+    /// <summary>Como <see cref="JsonOptions"/>, mas campo que a operação não tem é erro.</summary>
+    public static System.Text.Json.JsonSerializerOptions Strict { get; } = new(JsonOptions)
+    {
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+    };
+
+    /// <summary>
+    /// Confere as operações antes do servidor ler os argumentos. Sem isto, operação ou campo que não existe voltava ao
+    /// cliente só como "An error occurred invoking", e o assistente tentava de outro jeito em vez de dizer ao usuário
+    /// que o Reação não faz aquilo. Campo a mais também é recusado: lido em silêncio, ele sumia sem aviso.
+    /// </summary>
+    public static ModelContextProtocol.Protocol.CallToolResult? CheckOperations(ModelContextProtocol.Protocol.CallToolRequestParams? request)
+    {
+        if (request?.Name is not ("reacao_propor" or "reacao_analisar_proposta") || request.Arguments?.TryGetValue("operacoes", out var ops) != true)
+            return null;
+        try
+        {
+            System.Text.Json.JsonSerializer.Deserialize<ProposalOperation[]>(ops, Strict);
+            return null;
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or NotSupportedException)
+        {
+            // Sem "tipo", a leitura tenta criar a classe abstrata e falha com NotSupportedException.
+            var text = e is System.Text.Json.JsonException json ? Refusal(json) : "Toda operação precisa do campo \"tipo\", o primeiro de cada uma.";
+            return new ModelContextProtocol.Protocol.CallToolResult { IsError = true, Content = [new ModelContextProtocol.Protocol.TextContentBlock { Text = text }] };
+        }
+    }
+
+    internal static string Refusal(System.Text.Json.JsonException e)
+    {
+        const string Tell = " Diga ao usuário que o Reação ainda não faz isso por proposta; não monte uma aproximação com outras operações sem ele pedir.";
+        var at = e.Path is { } path ? $" (em {path})" : "";
+        var unknown = System.Text.RegularExpressions.Regex.Match(e.Message, "type discriminator id '([^']*)'");
+        if (unknown.Success)
+        {
+            var known = typeof(ProposalOperation).GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonDerivedTypeAttribute), false)
+                .Cast<System.Text.Json.Serialization.JsonDerivedTypeAttribute>().Select(a => (string)a.TypeDiscriminator!).Order();
+            return $"Operação \"{unknown.Groups[1].Value}\" não existe{at}. As que existem: {string.Join(", ", known)}." + Tell;
+        }
+
+        var field = System.Text.RegularExpressions.Regex.Match(e.Message, "JSON property '([^']*)' could not be mapped");
+        if (field.Success)
+            return $"Campo \"{field.Groups[1].Value}\" não existe nesta operação{at}; os campos de cada operação estão na descrição de reacao_propor." + Tell;
+        if (e.Message.Contains("discriminator", StringComparison.OrdinalIgnoreCase))
+            return $"Toda operação precisa do campo \"tipo\"{at}.";
+        return $"Valor com formato errado{at}: confira número, texto ou lista na descrição de reacao_propor.";
+    }
+
     [McpServerTool(Name = "reacao_propor", Destructive = false, Idempotent = false)]
     [Description("Propõe alterações ao modelo aberto no aplicativo. A proposta aparece na tela como diferença e só entra no modelo se o usuário aprovar. " +
         "Use só dados de entrada vindos do pedido do usuário (geometria, cargas, escolha de seção): nunca resultado de cálculo ou de verificação, que é do solver. " +
@@ -23,7 +71,7 @@ public sealed class ProposalTools
         "acrescentar_carga_nodal {caso,nos,fx,fy,fz,mx,my,mz} em kN e kN·m, eixos globais; " +
         "acrescentar_carga_barra {caso, barras, valor em kN/m, direcao X|Y|Z globais (padrão Z, para cima: peso é negativo) ou x|y|z locais}: carga uniforme; " +
         "armadura_laje {laje, inferiorX, inferiorY, superiorX, superiorY {diametro, espacamento em m}, nos eixos locais da placa}: malha adotada da laje de concreto; o que faltar fica automático; sem nada, volta à automática; " +
-        "acrescentar_pano {contorno [[x,y,z],...] em m, vao [x,y,z] (opcional: pano numa direção), caso e valor em kN/m² (opcionais, vertical, peso negativo)}: pano de carga sem rigidez; o gerar_vento põe as pressões nos panos, então feche paredes e cobertura com panos antes; " +
+        "acrescentar_pano {contorno [[x,y,z],...] em m, vao [x,y,z] (opcional: pano numa direção), caso e valor em kN/m² (opcionais, vertical, peso negativo), barras (opcional: só estas barras do plano recebem a carga, como o oitão pendurado no banzo)}: pano de carga sem rigidez; o gerar_vento põe as pressões nos panos, então feche paredes e cobertura com panos antes; " +
         "carga_laje {caso, lajes [números], valor em kN/m² na vertical (peso negativo)}; abertura {contorno [[x,y,z],...]}: abertura na laje que contém o contorno; " +
         "gerar_combinacoes {}: combinações da NBR 8681 pelas naturezas dos casos, como o botão Gerar da tabela (troca as geradas, mantém as do usuário); " +
         "acrescentar_barra {xi,yi,zi,xf,yf,zf,secao,material, opcionais tipoBarra: portico|trelica|contraventamento|escora, funcao: generica|pilar|viga|diagonal|terca|tirante, rotacao em graus} por coordenadas; liga-se ao que toca (barras de pórtico se dividem nos nós e cruzamentos); " +
@@ -61,7 +109,8 @@ public sealed class ProposalTools
         "dimensionar_aco {grupos tipo|usuario (tipo)}: troca cada grupo de barras de aço pelo perfil mais leve da família do catálogo que atende, pelo verificador do Reação, com o cálculo refeito até os grupos pararem de mudar (o botão Mais leve por grupo); a diferença traz perfil e massa antes e depois e os grupos que nenhum perfil atende; um passo só de desfazer; " +
         "vento_dinamico {edificacao, ca, direcao 0|90|180|270 (0), largura?}: caso de vento dinâmico da NBR 6123:2023 (9.4, método discreto) pelo mesmo cálculo da tela Carregamentos > Vento dinâmico, com V0, S1, S3 e categoria do vento do projeto (exige vento definido) e a modal com as massas da configuração ou dos casos permanentes; edificacao é o id da Tabela 31 (concreto-aporticado, concreto-com-cortinas, torre-concreto-variavel, torre-concreto-uniforme, edificio-aco-soldado, torre-aco-uniforme, madeira), de onde sai ζ; ca é o coeficiente de arrasto, que o usuário informa (não invente); a diferença traz modo, frequência, ξ, forças por cota e avisos; só um modo, sem resposta transversal, e as combinações não mudam. " +
         "vento_barras {barras, arranjo trelicas|torre_quadrada|torre_triangular|isoladas (trelicas), direcoes em graus ([0, 90]), acrescimo (m, só isoladas: largura que a seção não tem, como cordão de luzes ou cabos) e barrasAcrescimo (padrão todas)}: vento direto nas barras (NBR 6123, Seção 8) pelo mesmo cálculo da tela de cálculos do vento, com a pressão do vento do projeto (exige vento definido); um caso por direção no grupo alternativo Vento nas barras; a diferença traz área de sombra e avisos (cantoneira, T, Z e cartola têm limites na norma). " +
-        "criterio_madeira {barras (de madeira), carregamento 1 a 5 (permanente, longa, média, curta, instantânea), umidade 1 a 4, colada (MLC)}: critérios da NBR 7190-1 na barra; o que faltar fica como está.")]
+        "criterio_madeira {barras (de madeira), carregamento 1 a 5 (permanente, longa, média, curta, instantânea), umidade 1 a 4, colada (MLC)}: critérios da NBR 7190-1 na barra; o que faltar fica como está. " +
+        "Se nenhuma operação faz o que o usuário pediu, diga que o Reação ainda não faz isso; não monte uma aproximação com outras operações sem ele pedir.")]
     public static ProposalReply Propose(
         McpServer server,
         [Description("O pedido do usuário de onde vêm os valores, mostrado na tela junto da diferença")] string justificativa,

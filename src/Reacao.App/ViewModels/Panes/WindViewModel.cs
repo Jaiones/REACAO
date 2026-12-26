@@ -45,7 +45,7 @@ public sealed partial class WindViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["wind.title"];
-        l.LanguageChanged += (_, _) => Title = _l["wind.title"];
+        l.OnLanguageChange(this, () => Title = _l["wind.title"]);
         Editions = [new("ABNT NBR 6123:2023", "NBR6123:2023"), new("ABNT NBR 6123:1988", "NBR6123:1988")];
         Categories = Enum.GetNames<TerrainCategory>().Select(c => new Choice<string>(l["wind.category." + c], c)).ToList();
         Classes = [new(l["wind.class.auto"], null), .. Enum.GetNames<BuildingClass>().Select(c => new Choice<string?>(l["wind.class." + c], c))];
@@ -69,6 +69,13 @@ public sealed partial class WindViewModel : Document
     public Func<IReadOnlyCollection<int>>? SelectedMembers { get; init; }
 
     private WindToolsViewModel? _tools;
+
+    /// <summary>
+    /// Coeficiente de atrito da cobertura isolada (7.2.2), gravado em <see cref="WindSettings.IsolatedFriction"/>
+    /// (formato 46); vazio usa o da edição (0,5 impresso na de 2023), de 0 a 1.
+    /// </summary>
+    [ObservableProperty]
+    private string _isolatedFriction = "";
 
     /// <summary>Cf de atrito (6.1.5): 0 desliga; gravado em <see cref="WindSettings.Friction"/> (formato 33).</summary>
     public IReadOnlyList<Choice<double>> Frictions { get; }
@@ -193,6 +200,7 @@ public sealed partial class WindViewModel : Document
         var cf = w.Friction ?? WindCaseGenerator.DefaultFriction;
         Friction = Frictions.FirstOrDefault(x => Math.Abs(x.Value - cf) < 1e-9) ?? Frictions[^1];
         Eccentric = w.Eccentric;
+        IsolatedFriction = w.IsolatedFriction is { } fi ? fi.ToString("0.0##", c) : "";
         OpeningPanel = OpeningPanels.FirstOrDefault(x => x.Value == w.DominantOpening?.Panel) ?? OpeningPanels.FirstOrDefault();
         OpeningRatio = w.DominantOpening is { } o ? o.Ratio.ToString("0.##", c) : "";
         foreach (var row in Directions)
@@ -228,6 +236,14 @@ public sealed partial class WindViewModel : Document
         var directions = Directions.Where(r => r.IsChecked).Select(r => r.Angle).ToList();
         if (directions.Count == 0)
             return Fail("wind.error.directions");
+        double? isolated = null;
+        if (!string.IsNullOrWhiteSpace(IsolatedFriction))
+        {
+            if (!TryNumber(IsolatedFriction, out var fi) || !(fi >= 0 && fi < 1))
+                return Fail("wind.error.isolatedFriction");
+            isolated = fi;
+        }
+
         Reacao.Core.Model.WindDominantOpening? opening = null;
         if (OpeningPanel?.Value is { } panel)
         {
@@ -242,7 +258,7 @@ public sealed partial class WindViewModel : Document
             Panels = _document.Wind?.Panels ?? WindEdits.EnvelopePanels(_document), // 0,04 é o padrão: fica nulo para o arquivo não mudar à toa.
             Friction = Friction is { } f && Math.Abs(f.Value - WindCaseGenerator.DefaultFriction) > 1e-9 ? f.Value : null, Eccentric = Eccentric,
             DominantOpening = opening,
-            IsolatedFriction = _document.Wind?.IsolatedFriction, // sem campo na tela: mantém o que veio do arquivo
+            IsolatedFriction = isolated,
         };
 
         WindSettings? Fail(string key)

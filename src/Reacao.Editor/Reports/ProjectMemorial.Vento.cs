@@ -36,8 +36,9 @@ public static partial class ProjectMemorial
         const double Size = 420, Margin = 110;
         var scale = Size / Math.Max(Math.Max(x1 - x0, y1 - y0), 1e-6);
         var (w, hgt) = ((x1 - x0) * scale + 2 * Margin, (y1 - y0) * scale + 2 * Margin);
-        string X(double x) => N((x - x0) * scale + Margin, "0.#");
-        string Y(double y) => N((y1 - y) * scale + Margin, "0.#"); // y para cima na planta
+        // Coordenadas do SVG sempre com ponto: com vírgula ("372,5") o polígono vira outro e o texto sai do lugar.
+        string X(double x) => ((x - x0) * scale + Margin).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+        string Y(double y) => ((y1 - y) * scale + Margin).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture); // y para cima na planta
         string Color(double ce) => ce >= 0 ? "#c0392b" : "#2471a3";
         string Fill(double ce) => ce >= 0 ? "#f4d6d3" : "#d6e4ef"; // cores claras, sem transparência (o PDF desenha só cor cheia)
         var figures = new List<string>();
@@ -82,8 +83,74 @@ public static partial class ProjectMemorial
             sb.Append(System.FormattableString.Invariant($"<text x=\"8\" y=\"{hgt + 20:0.#}\">")).Append(E("Vermelho empurra para dentro, azul é sucção; a interna Cpi·q soma-se em cada caso.")).Append("</text>");
             sb.Append("</svg>");
             figures.Add(sb.ToString());
+            if (WindElevation(model, d.Key, d.GroupBy(t => t.Panel).Select(g => g.First()).ToList(), Color) is { Length: > 0 } cut)
+                figures.Add(cut);
         }
         return figures;
+    }
+
+    /// <summary>
+    /// Corte no plano do vento: os panos projetados na direção do vento (horizontal) e na cota z, com o vento da esquerda
+    /// para a direita. Paredes paralelas ao vento ficam de fora (vistas de frente, cobririam o desenho).
+    /// </summary>
+    private static string WindElevation(StructuralModel model, double angle, IReadOnlyList<WindPanelTrace> traces, Func<double, string> color)
+    {
+        var rad = angle * Math.PI / 180;
+        var (ux, uy) = (Math.Cos(rad), Math.Sin(rad));
+        var shapes = traces
+            .Select(t => (t, panel: model.FindLoadPanel(t.Panel)))
+            .Where(x => x.panel is not null)
+            .Select(x => (x.t, n: PlaneGeometry.Normal(x.panel!.Outline), pts: x.panel!.Outline.Select(p => (u: p.X * ux + p.Y * uy, z: p.Z)).ToList()))
+            .Where(x => Math.Abs(x.n.Z) > 0.05 || Math.Abs(x.n.X * ux + x.n.Y * uy) > 0.5)
+            .ToList();
+        if (shapes.Count == 0)
+            return "";
+        var all = shapes.SelectMany(s => s.pts).ToList();
+        var (u0, u1, z0, z1) = (all.Min(p => p.u), all.Max(p => p.u), all.Min(p => p.z), all.Max(p => p.z));
+        const double Size = 420, Margin = 110;
+        var scale = Size / Math.Max(Math.Max(u1 - u0, z1 - z0), 1e-6);
+        var (w, h) = ((u1 - u0) * scale + 2 * Margin, (z1 - z0) * scale + 2 * Margin);
+        double U(double u) => (u - u0) * scale + Margin;
+        double Z(double z) => (z1 - z) * scale + Margin;
+        var (cu, cz) = ((u0 + u1) / 2, (z0 + z1) / 2);
+        var arrowY = Z(z0 + 0.2 * (z1 - z0));
+        var sb = new System.Text.StringBuilder();
+        sb.Append(System.FormattableString.Invariant($"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w:0.#} {h + 30:0.#}\" width=\"{w:0.#}\" font-size=\"10\">"));
+        sb.Append("<text x=\"8\" y=\"16\" font-size=\"13\">").Append(E($"Vento a {N(angle, "0")}° — corte no plano do vento")).Append("</text>");
+        sb.Append(System.FormattableString.Invariant($"<line x1=\"{Margin - 70:0.#}\" y1=\"{arrowY:0.#}\" x2=\"{Margin - 30:0.#}\" y2=\"{arrowY:0.#}\" stroke=\"black\" stroke-width=\"2\"/><polygon points=\"{Margin - 24:0.#},{arrowY:0.#} {Margin - 32:0.#},{arrowY - 4:0.#} {Margin - 32:0.#},{arrowY + 4:0.#}\" fill=\"black\"/><text x=\"{Margin - 50:0.#}\" y=\"{arrowY - 8:0.#}\" text-anchor=\"middle\">vento</text>"));
+        sb.Append(System.FormattableString.Invariant($"<line x1=\"{U(u0) - 20:0.#}\" y1=\"{Z(z0):0.#}\" x2=\"{U(u1) + 20:0.#}\" y2=\"{Z(z0):0.#}\" stroke=\"#555\" stroke-width=\"0.6\"/>"));
+        // cada pano projetado vira um traço, do ponto mais baixo-à-esquerda ao mais alto-à-direita no corte;
+        // panos que caem no mesmo traço (águas em fila, oitões) dividem um rótulo
+        var lines = shapes.Select(x =>
+        {
+            var a = x.pts.MinBy(p => p.u * 1e3 + p.z); var b = x.pts.MaxBy(p => p.u * 1e3 + p.z);
+            if (Math.Abs(b.u - a.u) < 1e-6) { a = x.pts.MinBy(p => p.z); b = x.pts.MaxBy(p => p.z); }
+            return (x.t, x.n, a, b, key: System.FormattableString.Invariant($"{U(a.u):0} {Z(a.z):0} {U(b.u):0} {Z(b.z):0} {x.t.Ce >= 0}"));
+        }).GroupBy(x => x.key);
+        foreach (var g in lines)
+        {
+            var (_, n, a, b, _) = g.First();
+            var ce = g.First().t.Ce;
+            sb.Append(System.FormattableString.Invariant($"<line x1=\"{U(a.u):0.#}\" y1=\"{Z(a.z):0.#}\" x2=\"{U(b.u):0.#}\" y2=\"{Z(b.z):0.#}\" stroke=\"{color(ce)}\" stroke-width=\"4\"/>"));
+            var (mu, mz) = ((a.u + b.u) / 2, (a.z + b.z) / 2);
+            var (nu, nz) = (n.X * ux + n.Y * uy, n.Z);
+            var len = Math.Max(Math.Sqrt(nu * nu + nz * nz), 1e-9);
+            (nu, nz) = (nu / len, nz / len);
+            if ((mu - cu) * nu + (mz - cz) * nz < 0) (nu, nz) = (-nu, -nz); // rótulo do lado de fora
+            var anchor = Math.Abs(nu) < 0.5 ? "middle" : nu > 0 ? "start" : "end";
+            var row = 0;
+            foreach (var t in g.Select(x => x.t))
+            {
+                var (lx, ly) = (U(mu) + nu * 10, Z(mz) - nz * 16 + 3 + (Math.Abs(nu) < 0.5 ? -nz * row * 12 : row * 12));
+                sb.Append(System.FormattableString.Invariant($"<text x=\"{lx:0.#}\" y=\"{ly:0.#}\" text-anchor=\"{anchor}\" fill=\"{color(t.Ce)}\">"))
+                  .Append(E($"P{t.Panel}: {N(t.Ce, "0.00")} · {N(t.Ce * t.Q, "0.00")}")).Append("</text>");
+                row++;
+            }
+        }
+        sb.Append(System.FormattableString.Invariant($"<text x=\"8\" y=\"{h + 6:0.#}\">")).Append(E("Pano: Ce médio · Ce·q (kN/m²), visto de lado; paredes paralelas ao vento ficam só na planta.")).Append("</text>");
+        sb.Append(System.FormattableString.Invariant($"<text x=\"8\" y=\"{h + 20:0.#}\">")).Append(E("Panos que caem no mesmo traço (águas em fila, oitões) aparecem com os rótulos empilhados.")).Append("</text>");
+        sb.Append("</svg>");
+        return sb.ToString();
     }
 
     private static string E(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");

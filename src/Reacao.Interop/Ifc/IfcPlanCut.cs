@@ -1,0 +1,543 @@
+using GeometryGym.Ifc;
+
+namespace Reacao.Interop.Ifc;
+
+/// <summary>Pavimento do IFC de arquitetura: nome, cota (m) e prefixo das camadas das linhas dele.</summary>
+public sealed record IfcPlanStorey(string Name, double Elevation);
+
+/// <summary>Linha da planta cortada (m, no sistema do projeto), com a camada "pavimento · classe" e a cor 0xRRGGBB.</summary>
+public sealed record IfcPlanLine(double X1, double Y1, double X2, double Y2, string Layer, uint Color)
+{
+    /// <summary>Identificador do elemento no IFC (GlobalId), para comparar duas versões do arquivo.</summary>
+    public string? Element { get; init; }
+
+    /// <summary>Nome do elemento ("Parede 3") ou, sem nome, a classe.</summary>
+    public string? ElementName { get; init; }
+}
+
+/// <summary>Elemento que mudou entre duas versões do IFC: classe, nome e o pavimento (na versão nova; na antiga, se saiu).</summary>
+public sealed record IfcPlanChange(string Storey, string Class, string Name);
+
+/// <summary>
+/// Comparação de duas versões do IFC de arquitetura pelo GlobalId: elementos novos, que saíram e que mudaram de forma ou
+/// de lugar no corte. As linhas vão em camadas próprias "pavimento · Revisão: novo/alterado/removido" para a máscara.
+/// </summary>
+public sealed record IfcPlanRevision(IReadOnlyList<IfcPlanChange> Added, IReadOnlyList<IfcPlanChange> Removed, IReadOnlyList<IfcPlanChange> Changed,
+    IReadOnlyList<IfcPlanLine> Lines)
+{
+    public bool IsEmpty => Added.Count == 0 && Removed.Count == 0 && Changed.Count == 0;
+
+    /// <summary>Camadas das linhas da revisão (com o pavimento na frente).</summary>
+    public const string NewLayer = "Revisão: novo", ChangedLayer = "Revisão: alterado", RemovedLayer = "Revisão: removido";
+
+    /// <summary>Compara a versão anterior com a nova; elementos sem GlobalId ficam fora.</summary>
+    public static IfcPlanRevision Compare(IfcPlan before, IfcPlan after)
+    {
+        static Dictionary<string, List<IfcPlanLine>> ById(IfcPlan p) => p.Lines.Where(l => l.Element is not null)
+            .GroupBy(l => l.Element!).ToDictionary(g => g.Key, g => g.ToList());
+        // Forma no corte, ao milímetro e sem depender do sentido nem da ordem dos trechos.
+        static string Shape(List<IfcPlanLine> lines) => string.Join("|", lines.Select(l =>
+        {
+            var (a, b) = ((Math.Round(l.X1, 3), Math.Round(l.Y1, 3)), (Math.Round(l.X2, 3), Math.Round(l.Y2, 3)));
+            return a.CompareTo(b) <= 0 ? $"{a}{b}" : $"{b}{a}";
+        }).Order(StringComparer.Ordinal));
+        static IfcPlanChange Change(List<IfcPlanLine> lines)
+        {
+            var parts = lines[0].Layer.Split(" · ");
+            return new IfcPlanChange(parts[0], parts.Length > 1 ? parts[1] : "", lines[0].ElementName ?? "");
+        }
+
+        static IEnumerable<IfcPlanLine> Mark(List<IfcPlanLine> lines, string kind, uint color) =>
+            lines.Select(l => l with { Layer = IfcPlan.Layer(l.Layer.Split(" · ")[0], kind), Color = color });
+
+        var (old, now) = (ById(before), ById(after));
+        var (added, removed, changed, marked) = (new List<IfcPlanChange>(), new List<IfcPlanChange>(), new List<IfcPlanChange>(), new List<IfcPlanLine>());
+        foreach (var (id, lines) in now)
+        {
+            if (!old.TryGetValue(id, out var was))
+            {
+                added.Add(Change(lines));
+                marked.AddRange(Mark(lines, NewLayer, 0x2E9E44));
+            }
+            else if (Shape(was) != Shape(lines))
+            {
+                changed.Add(Change(lines));
+                marked.AddRange(Mark(lines, ChangedLayer, 0xE08A00));
+            }
+        }
+
+        foreach (var (id, lines) in old.Where(x => !now.ContainsKey(x.Key)))
+        {
+            removed.Add(Change(lines));
+            marked.AddRange(Mark(lines, RemovedLayer, 0xD03030));
+        }
+
+        return new IfcPlanRevision(added, removed, changed, marked);
+    }
+}
+
+/// <summary>
+/// Eixo de uma parede reta no corte (m): a linha do meio da espessura, de ponta a ponta, sem descontar portas e janelas.
+/// </summary>
+public sealed record IfcPlanWall(string Storey, string? Element, double X1, double Y1, double X2, double Y2, double Thickness)
+{
+    public double Length => double.Hypot(X2 - X1, Y2 - Y1);
+}
+
+/// <summary>Planta cortada do IFC: pavimentos em ordem de cota, linhas e avisos do que não foi desenhado.</summary>
+public sealed record IfcPlan(IReadOnlyList<IfcPlanStorey> Storeys, IReadOnlyList<IfcPlanLine> Lines, IReadOnlyList<string> Warnings)
+{
+    /// <summary>Camada dos eixos das paredes (com o pavimento na frente); a máscara a importa oculta.</summary>
+    public const string AxesLayer = "Eixos das paredes";
+
+    /// <summary>Eixos das paredes retas, por pavimento (também desenhados na camada <see cref="AxesLayer"/>).</summary>
+    public IReadOnlyList<IfcPlanWall> Walls { get; init; } = [];
+
+    /// <summary>Camada de uma linha do pavimento: "pavimento · classe".</summary>
+    public static string Layer(string storey, string ifcClass) => storey + " · " + ifcClass;
+}
+
+/// <summary>
+/// Lê um IFC de arquitetura (ou de outra disciplina) como planta de referência para lançar a estrutura por cima: cada
+/// elemento é cortado por um plano horizontal 1,20 m acima do piso do pavimento dele (no meio da altura, quando o
+/// elemento fica todo abaixo ou acima do corte, como lajes e vigas), como na planta de arquitetura. Só desenho: nada vira
+/// barra, nó ou carga.
+/// </summary>
+public static class IfcPlanCut
+{
+    /// <summary>Altura do corte acima do piso do pavimento (m), a usual das plantas de arquitetura.</summary>
+    public const double CutHeight = 1.2;
+
+    private const string NoStorey = "Sem pavimento";
+
+    public static IfcPlan Read(string text)
+    {
+        DatabaseIfc db;
+        using (var reader = new StringReader(IfcImporter.Normalized(text)))
+            db = new DatabaseIfc(reader);
+        var warnings = new List<string>();
+        var length = IfcImporter.Units(db, warnings).Length;
+
+        // Pavimento de cada elemento: o que o contém, ou o do elemento de que ele é parte (parede-cortina, escada).
+        var storeys = db.OfType<IfcBuildingStorey>().Select(s => (Storey: s, Elevation: Elevation(s) * length))
+            .OrderBy(s => s.Elevation).ToList();
+        string Name(IfcBuildingStorey s) => string.IsNullOrWhiteSpace(s.Name) ? $"Pavimento {storeys.FindIndex(x => x.Storey == s) + 1}" : s.Name.Trim();
+        IfcBuildingStorey? StoreyOf(IfcObjectDefinition o)
+        {
+            for (var guard = 0; o is not null && guard < 32; guard++)
+            {
+                if (o is IfcBuildingStorey s)
+                    return s;
+                // Contido num ambiente ou no terreno: sobe por ele até o pavimento.
+                if (o is IfcElement { ContainedInStructure.RelatingStructure: { } container })
+                    o = container;
+                else if (o.Decomposes?.RelatingObject is { } parent)
+                    o = parent;
+                else
+                    return null;
+            }
+
+            return null;
+        }
+
+        var lines = new List<IfcPlanLine>();
+        var walls = new List<IfcPlanWall>();
+        var skipped = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        foreach (var element in db.OfType<IfcElement>())
+        {
+            if (element is IfcFeatureElementSubtraction or IfcVirtualElement || element.Representation is null)
+                continue;
+            var faces = new List<List<List<double[]>>>();
+            var place = IfcImporter.Placement(element.ObjectPlacement);
+            foreach (var rep in element.Representation.Representations.Where(r => r.RepresentationIdentifier is "Body" or "Facetation" or null or ""))
+                foreach (var item in rep.Items)
+                    Collect(item, p => Scale(place(p), length), faces, skipped);
+            if (faces.Count == 0)
+                continue;
+
+            var storey = StoreyOf(element);
+            var floor = storey is null ? 0 : storeys.First(s => s.Storey == storey).Elevation;
+            var zs = faces.SelectMany(f => f).SelectMany(l => l).Select(p => p[2]).ToList();
+            var (zMin, zMax) = (zs.Min(), zs.Max());
+            var cut = floor + CutHeight;
+            // Elemento todo abaixo ou acima do corte (laje, viga, sapata): corte no meio da altura dele, para aparecer.
+            if (cut <= zMin || cut >= zMax)
+                cut = (zMin + zMax) / 2;
+            var layer = IfcPlan.Layer(storey is null ? NoStorey : Name(storey), element.StepClassName);
+            var color = Color(element);
+            var segments = faces.SelectMany(f => Cut(f, cut)).ToList();
+            if (element is IfcWall && Axis(segments) is { } axis)
+            {
+                var wall = new IfcPlanWall(storey is null ? NoStorey : Name(storey), element.GlobalId, axis.X1, axis.Y1, axis.X2, axis.Y2, axis.Thickness);
+                walls.Add(wall);
+                lines.Add(new IfcPlanLine(wall.X1, wall.Y1, wall.X2, wall.Y2, IfcPlan.Layer(wall.Storey, IfcPlan.AxesLayer), 0x6080C0));
+            }
+
+            // Aberturas (porta, janela) cortadas no mesmo plano: a parede para no vão e fecha nos batentes.
+            foreach (var opening in element.HasOpenings.Select(v => v.RelatedOpeningElement).Where(o => o?.Representation is not null))
+            {
+                var holeFaces = new List<List<List<double[]>>>();
+                var at = IfcImporter.Placement(opening.ObjectPlacement);
+                foreach (var rep in opening.Representation.Representations)
+                    foreach (var item in rep.Items)
+                        Collect(item, p => Scale(at(p), length), holeFaces, skipped);
+                var hole = holeFaces.SelectMany(f => Cut(f, cut)).ToList();
+                if (hole.Count > 0)
+                    segments = Subtract(segments, hole);
+            }
+
+            foreach (var (a, b) in segments)
+                lines.Add(new IfcPlanLine(a[0], a[1], b[0], b[1], layer, color)
+                {
+                    Element = element.GlobalId,
+                    ElementName = string.IsNullOrWhiteSpace(element.Name) ? element.StepClassName : element.Name.Trim(),
+                });
+        }
+
+        foreach (var (kind, count) in skipped)
+            warnings.Add($"{count} forma(s) {kind} não desenhada(s) na planta de referência.");
+        if (lines.Count == 0)
+            warnings.Add("O arquivo não tem elementos com forma que o Reação saiba cortar (extrusão, malha de faces ou B-rep facetado).");
+        return new IfcPlan(storeys.Select(s => new IfcPlanStorey(Name(s.Storey), s.Elevation)).ToList(), lines, warnings) { Walls = walls };
+    }
+
+    /// <summary>Faixa de espessura que conta como parede (m): abaixo é revestimento ou shaft, acima o corte não tem eixo único.</summary>
+    private const double MinWallThickness = 0.06, MaxWallThickness = 0.6;
+
+    /// <summary>
+    /// Eixo de parede reta pelo contorno do corte: direção do maior trecho, extensão das pontas nela e meio da espessura.
+    /// Nulo quando o contorno não é de parede reta (espessura grande, ou contorno mais largo que comprido).
+    /// shortcut: parede curva ou em L numa peça só fica sem eixo; dividir pelo contorno quando aparecer em modelo real.
+    /// </summary>
+    internal static (double X1, double Y1, double X2, double Y2, double Thickness)? Axis(List<(double[] A, double[] B)> segments)
+    {
+        if (segments.Count == 0)
+            return null;
+        var (a0, b0) = segments.MaxBy(x => double.Hypot(x.B[0] - x.A[0], x.B[1] - x.A[1]));
+        var len = double.Hypot(b0[0] - a0[0], b0[1] - a0[1]);
+        if (len < 1e-6)
+            return null;
+        var (ux, uy) = ((b0[0] - a0[0]) / len, (b0[1] - a0[1]) / len);
+        var pts = segments.SelectMany(x => new[] { x.A, x.B }).ToList();
+        var s = pts.Select(p => (p[0] - a0[0]) * ux + (p[1] - a0[1]) * uy).ToList();
+        var t = pts.Select(p => -(p[0] - a0[0]) * uy + (p[1] - a0[1]) * ux).ToList();
+        var (sMin, sMax, tMin, tMax) = (s.Min(), s.Max(), t.Min(), t.Max());
+        var thickness = tMax - tMin;
+        if (thickness < MinWallThickness || thickness > MaxWallThickness || sMax - sMin <= thickness)
+            return null;
+        var tMid = (tMin + tMax) / 2;
+        return (a0[0] + ux * sMin - uy * tMid, a0[1] + uy * sMin + ux * tMid, a0[0] + ux * sMax - uy * tMid, a0[1] + uy * sMax + ux * tMid, thickness);
+    }
+
+#pragma warning disable CS0618 // Elevation saiu no IFC4.3, mas os arquivos IFC2x3/IFC4 de arquitetura ainda o gravam.
+    private static double Elevation(IfcBuildingStorey s) =>
+        !double.IsNaN(s.Elevation) ? s.Elevation : IfcImporter.Placement(s.ObjectPlacement)([0, 0, 0])[2];
+#pragma warning restore CS0618
+
+    private static double[] Scale(double[] p, double f) => [p[0] * f, p[1] * f, p[2] * f];
+
+    private static uint Color(IfcElement e) => e switch
+    {
+        IfcWall or IfcCurtainWall => 0x404040,
+        IfcColumn => 0x8B0000,
+        IfcBeam or IfcMember => 0xB22222,
+        IfcSlab or IfcRoof or IfcCovering => 0x909090,
+        IfcDoor or IfcWindow => 0x1E64C8,
+        IfcStair or IfcStairFlight or IfcRamp or IfcRampFlight or IfcRailing => 0x2E8B57,
+        _ => 0x707070,
+    };
+
+    /// <summary>Faces (laços de pontos já no sistema do projeto, em m) de um item da forma.</summary>
+    private static void Collect(IfcRepresentationItem item, Func<double[], double[]> place, List<List<List<double[]>>> faces, SortedDictionary<string, int> skipped)
+    {
+        switch (item)
+        {
+            case IfcExtrudedAreaSolid x when Profile(x.SweptArea) is { Count: > 0 } loops:
+            {
+                var at = Axis(x.Position, place);
+                var d = x.ExtrudedDirection;
+                var dir = new[] { d.DirectionRatioX, d.DirectionRatioY, double.IsNaN(d.DirectionRatioZ) ? 0 : d.DirectionRatioZ };
+                var n = Math.Sqrt(dir.Sum(v => v * v));
+                var step = dir.Select(v => v / n * x.Depth).ToArray();
+                var bottoms = loops.Select(loop => loop.Select(p => at([p[0], p[1], 0])).ToList()).ToList();
+                var tops = loops.Select(loop => loop.Select(p => at([p[0] + step[0], p[1] + step[1], step[2]])).ToList()).ToList();
+                faces.Add(bottoms);
+                faces.Add(tops);
+                for (var k = 0; k < loops.Count; k++)
+                {
+                    var (bottom, top) = (bottoms[k], tops[k]);
+                    for (var i = 0; i < bottom.Count; i++)
+                    {
+                        var j = (i + 1) % bottom.Count;
+                        faces.Add([[bottom[i], bottom[j], top[j], top[i]]]);
+                    }
+                }
+
+                break;
+            }
+
+            case IfcTriangulatedFaceSet t:
+            {
+                var points = Points(t.Coordinates, place);
+                foreach (var tri in t.CoordIndex)
+                    faces.Add([[points[tri.Item1 - 1], points[tri.Item2 - 1], points[tri.Item3 - 1]]]);
+                break;
+            }
+
+            case IfcPolygonalFaceSet ps:
+            {
+                var points = Points(ps.Coordinates, place);
+                foreach (var f in ps.Faces)
+                    faces.Add([f.CoordIndex.Select(i => points[i - 1]).ToList()]);
+                break;
+            }
+
+            case IfcFacetedBrep b:
+                foreach (var f in b.Outer.CfsFaces)
+                    faces.Add(Loops(f, place));
+                break;
+
+            case IfcShellBasedSurfaceModel s:
+                foreach (var shell in s.SbsmBoundary.OfType<IfcConnectedFaceSet>())
+                    foreach (var f in shell.CfsFaces)
+                        faces.Add(Loops(f, place));
+                break;
+
+            case IfcBooleanResult r when r.FirstOperand is IfcRepresentationItem first:
+                // Recortes (abertura, telhado): a peça sem o recorte, para não sumir com ela.
+                Collect(first, place, faces, skipped);
+                break;
+
+            case IfcMappedItem m when m.MappingSource is { } source:
+            {
+                var origin = Inverse(source.MappingOrigin as IfcAxis2Placement3D);
+                var target = Operator(m.MappingTarget as IfcCartesianTransformationOperator3D);
+                foreach (var inner in source.MappedRepresentation.Items)
+                    Collect(inner, p => place(target(origin(p))), faces, skipped);
+                break;
+            }
+
+            default:
+                var name = item.StepClassName;
+                skipped[name] = skipped.TryGetValue(name, out var c) ? c + 1 : 1;
+                break;
+        }
+    }
+
+    private static List<List<double[]>> Loops(IfcFace f, Func<double[], double[]> place) =>
+        f.Bounds.Select(b => b.Bound).OfType<IfcPolyLoop>().Select(l => l.Polygon.Select(p => place(Point(p))).ToList()).ToList();
+
+    private static double[] Point(IfcCartesianPoint p) => [p.CoordinateX, p.CoordinateY, double.IsNaN(p.CoordinateZ) ? 0 : p.CoordinateZ];
+
+    private static List<double[]> Points(IfcCartesianPointList list, Func<double[], double[]> place) => list switch
+    {
+        IfcCartesianPointList3D l => l.CoordList.Select(c => place([c.Item1, c.Item2, c.Item3])).ToList(),
+        IfcCartesianPointList2D l => l.CoordList.Select(c => place([c.Item1, c.Item2, 0])).ToList(),
+        _ => [],
+    };
+
+    /// <summary>Laços (contorno e furos) do perfil no plano xy do perfil; vazio quando o tipo de perfil não é lido.</summary>
+    private static List<List<double[]>> Profile(IfcProfileDef profile)
+    {
+        switch (profile)
+        {
+            case IfcRectangleProfileDef r:
+            {
+                var (a, b) = (r.XDim / 2, r.YDim / 2);
+                return [Place2D(r.Position, [[-a, -b], [a, -b], [a, b], [-a, b]])];
+            }
+
+            case IfcCircleProfileDef c:
+            {
+                var points = Enumerable.Range(0, 24).Select(i => new[] { c.Radius * Math.Cos(i * Math.PI / 12), c.Radius * Math.Sin(i * Math.PI / 12) }).ToList();
+                return [Place2D(c.Position, points)];
+            }
+
+            case IfcArbitraryProfileDefWithVoids v:
+            {
+                var loops = new List<List<double[]>> { Curve(v.OuterCurve) };
+                loops.AddRange(v.InnerCurves.Select(Curve));
+                return loops.Where(l => l.Count >= 3).ToList();
+            }
+
+            case IfcArbitraryClosedProfileDef a:
+                return Curve(a.OuterCurve) is { Count: >= 3 } outer ? [outer] : [];
+
+            default:
+                return [];
+        }
+    }
+
+    private static List<double[]> Place2D(IfcAxis2Placement2D? at, List<double[]> points)
+    {
+        if (at is null)
+            return points;
+        var o = at.Location is { } l ? new[] { l.CoordinateX, l.CoordinateY } : [0.0, 0.0];
+        var x = at.RefDirection is { } d ? new[] { d.DirectionRatioX, d.DirectionRatioY } : [1.0, 0.0];
+        var n = Math.Sqrt(x[0] * x[0] + x[1] * x[1]);
+        x = [x[0] / n, x[1] / n];
+        return points.Select(p => new[] { o[0] + x[0] * p[0] - x[1] * p[1], o[1] + x[1] * p[0] + x[0] * p[1] }).ToList();
+    }
+
+    /// <summary>Pontos da curva do perfil (trechos curvos entram pelos pontos que os definem); o último igual ao primeiro sai.</summary>
+    private static List<double[]> Curve(IfcCurve curve)
+    {
+        var points = curve switch
+        {
+            IfcPolyline p => p.Points.Select(Point).ToList(),
+            IfcIndexedPolyCurve ip when ip.Points is IfcCartesianPointList2D l => l.CoordList.Select(c => new[] { c.Item1, c.Item2, 0 }).ToList(),
+            IfcIndexedPolyCurve ip when ip.Points is IfcCartesianPointList3D l => l.CoordList.Select(c => new[] { c.Item1, c.Item2, c.Item3 }).ToList(),
+            IfcCompositeCurve cc => cc.Segments.SelectMany(s => s is IfcCompositeCurveSegment { ParentCurve: IfcCurve inner } ? Curve(inner) : []).ToList(),
+            _ => [],
+        };
+        if (points.Count > 1 && points[0][0] == points[^1][0] && points[0][1] == points[^1][1])
+            points.RemoveAt(points.Count - 1);
+        return points;
+    }
+
+    private static Func<double[], double[]> Axis(IfcAxis2Placement3D? a, Func<double[], double[]> parent)
+    {
+        if (a is null)
+            return parent;
+        var (o, x, y, z) = Frame(a);
+        return p => parent([o[0] + x[0] * p[0] + y[0] * p[1] + z[0] * p[2], o[1] + x[1] * p[0] + y[1] * p[1] + z[1] * p[2], o[2] + x[2] * p[0] + y[2] * p[1] + z[2] * p[2]]);
+    }
+
+    private static Func<double[], double[]> Inverse(IfcAxis2Placement3D? a)
+    {
+        if (a is null)
+            return p => p;
+        var (o, x, y, z) = Frame(a);
+        return p =>
+        {
+            var d = new[] { p[0] - o[0], p[1] - o[1], p[2] - o[2] };
+            return [Dot(x, d), Dot(y, d), Dot(z, d)];
+        };
+    }
+
+    private static Func<double[], double[]> Operator(IfcCartesianTransformationOperator3D? t)
+    {
+        if (t is null)
+            return p => p;
+        var o = t.LocalOrigin is { } l ? Point(l) : new double[3];
+        var s = double.IsNaN(t.Scale) || t.Scale == 0 ? 1 : t.Scale;
+        var z = Unit(t.Axis3, [0, 0, 1]);
+        var x = Unit(t.Axis1, [1, 0, 0]);
+        x = Unit(Sub(x, Mul(z, Dot(x, z))), [1, 0, 0]);
+        var y = Cross(z, x);
+        return p => [o[0] + s * (x[0] * p[0] + y[0] * p[1] + z[0] * p[2]), o[1] + s * (x[1] * p[0] + y[1] * p[1] + z[1] * p[2]), o[2] + s * (x[2] * p[0] + y[2] * p[1] + z[2] * p[2])];
+    }
+
+    private static (double[] O, double[] X, double[] Y, double[] Z) Frame(IfcAxis2Placement3D a)
+    {
+        var o = a.Location is { } l ? Point(l) : new double[3];
+        var z = Unit(a.Axis, [0, 0, 1]);
+        var x = Unit(a.RefDirection, Math.Abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]);
+        x = Unit(Sub(x, Mul(z, Dot(x, z))), [1, 0, 0]);
+        return (o, x, Cross(z, x), z);
+    }
+
+    private static double[] Unit(IfcDirection? d, double[] fallback) =>
+        d is null ? fallback : Unit([d.DirectionRatioX, d.DirectionRatioY, double.IsNaN(d.DirectionRatioZ) ? 0 : d.DirectionRatioZ], fallback);
+
+    private static double[] Unit(double[] v, double[] fallback)
+    {
+        var n = Math.Sqrt(Dot(v, v));
+        return n > 1e-12 ? Mul(v, 1 / n) : fallback;
+    }
+
+    private static double Dot(double[] a, double[] b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    private static double[] Sub(double[] a, double[] b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    private static double[] Mul(double[] a, double s) => [a[0] * s, a[1] * s, a[2] * s];
+    private static double[] Cross(double[] a, double[] b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+    /// <summary>
+    /// Trechos da face plana (contorno e furos) dentro do plano z = <paramref name="z"/>: os pontos onde as arestas cruzam o plano, em ordem
+    /// ao longo da reta de corte, ligados dois a dois (vale para face não convexa). Face horizontal não dá linha.
+    /// </summary>
+    internal static IEnumerable<(double[] A, double[] B)> Cut(IReadOnlyList<IReadOnlyList<double[]>> face, double z)
+    {
+        var hits = new List<double[]>();
+        foreach (var loop in face.Where(l => l.Count >= 3))
+        for (var i = 0; i < loop.Count; i++)
+        {
+            var (a, b) = (loop[i], loop[(i + 1) % loop.Count]);
+            // Ponto no plano conta como acima: cada travessia é contada uma vez.
+            var (sa, sb) = (a[2] >= z, b[2] >= z);
+            if (sa == sb)
+                continue;
+            var t = (z - a[2]) / (b[2] - a[2]);
+            hits.Add([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+        }
+
+        if (hits.Count < 2)
+            yield break;
+        var dx = hits.Max(h => h[0]) - hits.Min(h => h[0]);
+        var dy = hits.Max(h => h[1]) - hits.Min(h => h[1]);
+        var ordered = dx >= dy ? hits.OrderBy(h => h[0]).ThenBy(h => h[1]).ToList() : hits.OrderBy(h => h[1]).ThenBy(h => h[0]).ToList();
+        for (var i = 0; i + 1 < ordered.Count; i += 2)
+            if (Math.Abs(ordered[i][0] - ordered[i + 1][0]) + Math.Abs(ordered[i][1] - ordered[i + 1][1]) > 1e-9)
+                yield return (ordered[i], ordered[i + 1]);
+    }
+
+    /// <summary>
+    /// Contorno do elemento menos a abertura, os dois já cortados (trechos que fecham laços): fica o que está fora da
+    /// abertura, mais o contorno da abertura que está dentro do elemento (os batentes).
+    /// </summary>
+    internal static List<(double[] A, double[] B)> Subtract(List<(double[] A, double[] B)> solid, List<(double[] A, double[] B)> hole) =>
+        [.. Clip(solid, hole, keepInside: false), .. Clip(hole, solid, keepInside: true)];
+
+    /// <summary>Partes dos trechos dentro (ou fora) da região fechada pelos trechos de <paramref name="region"/> (par-ímpar).</summary>
+    private static IEnumerable<(double[] A, double[] B)> Clip(List<(double[] A, double[] B)> lines, List<(double[] A, double[] B)> region, bool keepInside)
+    {
+        foreach (var (a, b) in lines)
+        {
+            var ts = new List<double> { 0, 1 };
+            foreach (var (c, d) in region)
+                if (Cross(a, b, c, d) is { } t)
+                    ts.Add(t);
+            ts.Sort();
+            for (var i = 0; i + 1 < ts.Count; i++)
+            {
+                if (ts[i + 1] - ts[i] < 1e-9)
+                    continue;
+                double[] At(double t) => [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+                var mid = At((ts[i] + ts[i + 1]) / 2);
+                // Trecho sobre a borda da região (batente rente à face) conta como fora: a face da parede fica.
+                if (Inside(mid, region) == keepInside && !OnEdge(mid, region))
+                    yield return (At(ts[i]), At(ts[i + 1]));
+            }
+        }
+    }
+
+    /// <summary>Parâmetro em ab onde ab cruza cd (estritamente dentro de cd); nulo se paralelos ou sem cruzar.</summary>
+    private static double? Cross(double[] a, double[] b, double[] c, double[] d)
+    {
+        var (rx, ry, sx, sy) = (b[0] - a[0], b[1] - a[1], d[0] - c[0], d[1] - c[1]);
+        var den = rx * sy - ry * sx;
+        if (Math.Abs(den) < 1e-14)
+            return null;
+        var t = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / den;
+        var u = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / den;
+        return t > 1e-12 && t < 1 - 1e-12 && u >= -1e-12 && u <= 1 + 1e-12 ? t : null;
+    }
+
+    private static bool Inside(double[] p, List<(double[] A, double[] B)> region)
+    {
+        var inside = false;
+        foreach (var (a, b) in region)
+            if ((a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]))
+                inside = !inside;
+        return inside;
+    }
+
+    private static bool OnEdge(double[] p, List<(double[] A, double[] B)> region) => region.Any(e =>
+    {
+        var (dx, dy) = (e.B[0] - e.A[0], e.B[1] - e.A[1]);
+        var len = Math.Sqrt(dx * dx + dy * dy);
+        if (len < 1e-12)
+            return false;
+        var t = ((p[0] - e.A[0]) * dx + (p[1] - e.A[1]) * dy) / (len * len);
+        return t >= -1e-9 && t <= 1 + 1e-9 && Math.Abs((p[0] - e.A[0]) * dy - (p[1] - e.A[1]) * dx) / len < 1e-7;
+    });
+}

@@ -66,4 +66,13 @@ public sealed record Material(
 
     /// <summary>Resistência à ruptura f_u (kN/m²), com <see cref="Fy"/>; nula = pelo nome do catálogo.</summary>
     public double? Fu { get; init; }
+
+    /// <summary>
+    /// Resistência característica à compressão f_ck (kN/m²) do concreto, ou f_c0,k da madeira (formato 48, ADR 0272);
+    /// nula = a norma acha pela classe no nome.
+    /// </summary>
+    public double? Fck { get; init; }
+
+    /// <summary>Classe do material como texto, por exemplo "C30" ou "D40" (formato 48); nula = pela classe no nome.</summary>
+    public string? Grade { get; init; }
 }

@@ -178,6 +178,7 @@
           <TextBlock Text="{l:Tr concreteModule.quantity.note}" TextWrapping="Wrap" Classes="text2" FontSize="12" />
           <StackPanel Orientation="Horizontal" Spacing="8">
             <Button Content="{l:Tr concreteModule.quantity.compute}" Command="{Binding ComputeQuantitiesCommand}" Classes="accent" />
+            <Button Content="{l:Tr concreteModule.quantity.export}" Command="{Binding ExportQuantitiesCommand}" />
             <TextBlock Text="{Binding QuantityText}" VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" />
           </StackPanel>
           <Border BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Padding="8" Margin="0,4,0,4">

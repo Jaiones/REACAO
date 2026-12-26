@@ -19,13 +19,13 @@ public sealed class BracingPairScreenTests : IDisposable
         _s.Vm.Session.History.Execute(MemberKinds.Set(ids, MemberKind.Bracing));
         _s.Vm.Interaction.Selection = SelectionSet.Of(members: ids);
 
-        var add = _s.Vm.Dock.Properties.Fields.OfType<ActionField>().Single();
-        Assert.Equal("Declarar par", add.Action);
+        // Outras ações do inspetor (cargas das barras, por exemplo) podem aparecer junto: pega a do par.
+        var add = _s.Vm.Dock.Properties.Fields.OfType<ActionField>().Single(f => f.Action == "Declarar par");
         add.RunCommand.Execute(null);
         Assert.Contains(_s.Vm.Session.Document.BracingPairs, p => p.Contains(ids[0]) && p.Contains(ids[1])); // além dos 4 pares do exemplo
 
         _s.Vm.Interaction.Selection = SelectionSet.Of(members: [ids[1]]);
-        var remove = _s.Vm.Dock.Properties.Fields.OfType<ActionField>().Single();
+        var remove = _s.Vm.Dock.Properties.Fields.OfType<ActionField>().Single(f => f.Value.StartsWith("barras "));
         Assert.Equal($"barras {ids[0]} e {ids[1]}", remove.Value);
         bool NewPair() => _s.Vm.Session.Document.BracingPairs.Any(p => p.Contains(ids[0]) && p.Contains(ids[1]));
         remove.RunCommand.Execute(null);

@@ -283,11 +283,11 @@ public sealed partial class TablesViewModel : Document
         CanFloat = true;
         Rules = Nbr8681.Edition2025;
         RefreshTexts();
-        L.LanguageChanged += (_, _) =>
+        L.OnLanguageChange(this, () =>
         {
             RefreshTexts();
             Refresh(Document, _activeCase);
-        };
+        });
     }
 
     public Localizer L { get; }

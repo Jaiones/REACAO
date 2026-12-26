@@ -102,5 +102,10 @@
   "foundations.generate.done": "{0} footing(s) generated and resized. Undo with Ctrl+Z.",
   "foundations.generate.failing": "Still failing even at 6 m sides: footings {0}. Check the loads or use a pile cap.",
   "foundations.resize.bars": "Footing {0}: {1}, bars {2} → {3}",
-  "foundations.note.secondOnlyN": "Column 2 entered only with the typed axial force N2, without moments or shears: run the analysis to bring its forces per combination."
+  "foundations.note.secondOnlyN": "Column 2 entered only with the typed axial force N2, without moments or shears: run the analysis to bring its forces per combination.",
+  "foundations.lever.bw": "Strap beam: width bw (m)",
+  "foundations.lever.h": "Strap beam: depth h (m)",
+  "foundations.lever.item": "Strap beam: top reinforcement and stirrups",
+  "foundations.lever.value": "As = {0}; Asw/s = {1}",
+  "foundations.lever.trail": "Strap beam {0} × {1}, with the design forces of the check at the column: Md = {2} (tension at the top, NBR 6118 17.2.2) and Vd = {3} (model I, 17.4.2.2). Top reinforcement As = {4}; stirrups Asw/s = {5}; VRd2 = {6}. Fails when the reinforcement exceeds the maximum or the strut crushes."
 }

@@ -358,12 +358,10 @@ public sealed class SceneMesh
         public void Cap(SceneMember m, IReadOnlyList<OutlineLoop> loops, Vec3 at, Vec3 normal)
         {
             Vec3 W((double U, double V) q) => at + m.LocalY * q.U + m.LocalZ * q.V;
-            var outers = loops.Where(l => !l.IsHole && l.Points.Count >= 3).ToList();
-            var holes = loops.Where(l => l.IsHole && l.Points.Count >= 3).ToList();
-            foreach (var outer in outers)
+            if (!_caps.TryGetValue(loops, out var cap))
+                _caps[loops] = cap = Triangles(loops);
+            foreach (var (points, tris) in cap)
             {
-                var mine = holes.Where(h => Contains(outer.Points, h.Points[0])).Select(h => h.Points).ToList();
-                var (points, tris) = Triangulator.Triangulate(outer.Points, mine);
                 for (var i = 0; i + 2 < tris.Count; i += 3)
                     Tri(W(points[tris[i]]), normal, W(points[tris[i + 1]]), normal, W(points[tris[i + 2]]), normal);
             }
@@ -371,6 +369,19 @@ public sealed class SceneMesh
             foreach (var loop in loops)
                 for (var i = 0; i < loop.Points.Count; i++)
                     Edge(W(loop.Points[i]), W(loop.Points[(i + 1) % loop.Points.Count]));
+        }
+
+        // Tampa de cada perfil, recortada uma vez: num prédio de milhares de barras são poucos perfis.
+        private readonly Dictionary<IReadOnlyList<OutlineLoop>, List<(IReadOnlyList<(double U, double V)> Points, IReadOnlyList<int> Triangles)>> _caps =
+            new(ReferenceEqualityComparer.Instance);
+
+        private static List<(IReadOnlyList<(double U, double V)> Points, IReadOnlyList<int> Triangles)> Triangles(IReadOnlyList<OutlineLoop> loops)
+        {
+            var holes = loops.Where(l => l.IsHole && l.Points.Count >= 3).ToList();
+            return loops.Where(l => !l.IsHole && l.Points.Count >= 3)
+                .Select(outer => Triangulator.Triangulate(outer.Points,
+                    holes.Where(h => Contains(outer.Points, h.Points[0])).Select(h => h.Points).ToList()))
+                .ToList();
         }
 
         /// <summary>Normal de Newell: vale para polígono côncavo e com cantos alinhados.</summary>

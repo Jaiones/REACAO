@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <None Include="Historico\*.zip" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Reacao.Interop.Tests\Amostras\*.ifc" Link="Amostras\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="Modelos\*.gz" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 

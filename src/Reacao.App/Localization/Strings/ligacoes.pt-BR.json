@@ -117,6 +117,7 @@
   "connections.template.TubeSplice": "Emenda de tubo circular",
   "connections.template.BoxSplice": "Emenda de tubo retangular",
   "connections.template.TubeBase": "Base de pilar tubular",
+  "connections.template.AngleBase": "Base de perna de cantoneira",
   "connections.template.Cleat": "Terça na chapa de apoio",
   "connections.template.Lap": "Terças transpassadas",
   "connections.template.Splice": "Emenda de terça",

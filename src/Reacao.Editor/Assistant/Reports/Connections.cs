@@ -31,7 +31,7 @@ public static partial class AssistantReports
                 notice = NoUltimate(document, result) + " Só os dados das ligações.";
             else
             {
-                checks = ConnectionChecks.Run(result.Model!, forces).ToDictionary(r => r.Connection.Id);
+                checks = forces.ConnectionChecks().ToDictionary(r => r.Connection.Id);
                 notice = "Verificação pela NBR 8800 na combinação última de maior cortante na ponta da barra apoiada.";
             }
         }

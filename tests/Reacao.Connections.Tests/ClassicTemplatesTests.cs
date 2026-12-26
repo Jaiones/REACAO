@@ -408,6 +408,20 @@ public class ClassicTemplatesTests
     }
 
     [Fact]
+    public void Solda_que_nao_encosta_nas_pecas_reprova_como_nao_verificada()
+    {
+        // Mesa da mísula (op. 3) "soldada" no pilar: a chapa de extremidade fica entre as duas, então nenhum nó encosta.
+        var model = Portal();
+        var knee = ClassicTemplates.HaunchedKnee(model, 1, 1, 1, 2);
+        var c = knee.With(new WeldOperation(99, 3, 1, true, new FilletWeld(0.006, 0.2, 485e3)));
+        var r = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(2, new Vector3(0, 0, -20), new Vector3(0, 30, 0)) }, 0.06);
+        Assert.DoesNotContain(r.WeldLinks, w => w.Operation == 99);
+        var check = Assert.Single(ConnectionFem.Check(model, c, r), x => x.Part == 99);
+        Assert.False(check.Ok);
+        Assert.Contains("não verificada", check.Title);
+    }
+
+    [Fact]
     public void Gerador_rigido_no_portico_poe_joelhos_com_misula_e_cumeeira()
     {
         var model = Portal();

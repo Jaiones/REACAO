@@ -138,20 +138,28 @@ public sealed record BoxSection(double B, double H, double Tf, double Tw, bool T
     /// <summary>Tubo retangular de parede t.</summary>
     public static BoxSection RectangularTube(double b, double h, double t) => new(b, h, t, t, true);
 
+    /// <summary>
+    /// Propriedades reais do tubo com os cantos arredondados (catálogo); nulo = as do retângulo de cantos vivos, que
+    /// superestimam Z e I nos tubos pequenos (7 % no Z do 40 x 30 x 2,30; conferência à mão, 25/12).
+    /// </summary>
+    public (double Area, double Ix, double Iy, double J, double Zx)? Actual { get; init; }
+
     /// <summary>Área.</summary>
-    public double Area => B * H - (B - 2 * Tw) * (H - 2 * Tf);
+    public double Area => Actual?.Area ?? B * H - (B - 2 * Tw) * (H - 2 * Tf);
 
     /// <summary>Inércia em relação a x.</summary>
-    public double Ix => (B * Math.Pow(H, 3) - (B - 2 * Tw) * Math.Pow(H - 2 * Tf, 3)) / 12;
+    public double Ix => Actual?.Ix ?? (B * Math.Pow(H, 3) - (B - 2 * Tw) * Math.Pow(H - 2 * Tf, 3)) / 12;
 
     /// <summary>Inércia em relação a y.</summary>
-    public double Iy => (H * Math.Pow(B, 3) - (H - 2 * Tf) * Math.Pow(B - 2 * Tw, 3)) / 12;
+    public double Iy => Actual?.Iy ?? (H * Math.Pow(B, 3) - (H - 2 * Tf) * Math.Pow(B - 2 * Tw, 3)) / 12;
 
     /// <summary>Constante de torção de seção fechada de parede fina: 4·A0²/∮(ds/t).</summary>
     public double J
     {
         get
         {
+            if (Actual is { } actual)
+                return actual.J;
             var (b0, h0) = (B - Tw, H - Tf);
             return 4 * b0 * b0 * h0 * h0 / (2 * b0 / Tf + 2 * h0 / Tw);
         }
@@ -161,7 +169,7 @@ public sealed record BoxSection(double B, double H, double Tf, double Tw, bool T
     public double W => 2 * Ix / H;
 
     /// <summary>Módulo plástico em relação a x.</summary>
-    public double Zx => (B * H * H - (B - 2 * Tw) * Math.Pow(H - 2 * Tf, 2)) / 4;
+    public double Zx => Actual?.Zx ?? (B * H * H - (B - 2 * Tw) * Math.Pow(H - 2 * Tf, 2)) / 4;
 
     /// <summary>b da mesa (D.2.8-h): parte plana no tubo (b − 2·raio externo), distância livre entre almas no caixão.</summary>
     public double FlangeFlat => Tube ? B - 2 * (CornerRadius ?? 1.5 * Tf) : B - 2 * Tw;

@@ -16,6 +16,17 @@ public abstract record LayerMaterial
     internal abstract (double[] Stress, double[,] Tangent) Update(double[] strain, double[] committed, double[] trial);
 
     /// <summary>
+    /// O mesmo, gravando em matrizes de quem chama (tamanho das deformações): o laço das camadas passa aqui milhões de
+    /// vezes, e criar as matrizes tomava um quarto do tempo da ligação elastoplástica.
+    /// </summary>
+    internal virtual void Update(double[] strain, double[] committed, double[] trial, double[] stress, double[,] tangent)
+    {
+        var (s, t) = Update(strain, committed, trial);
+        Array.Copy(s, stress, s.Length);
+        Array.Copy(t, tangent, t.Length);
+    }
+
+    /// <summary>
     /// O material aceita também as distorções transversais da camada ([εx, εy, γxy, γxz, γyz]) e devolve 5 tensões e
     /// a tangente 5×5. As camadas que não aceitam ficam com o cortante transversal elástico do modelo linear.
     /// </summary>
@@ -119,53 +130,70 @@ public abstract record LayerMaterial
 
         internal override bool TransverseShear => true;
 
+        // Componentes de cortante: γxy e, com 5 deformações, γxz e γyz (plásticas nos índices 2, 4 e 5 do estado).
+        private static readonly (int Strain, int State)[] InPlane = [(2, 2)], WithTransverse = [(2, 2), (3, 4), (4, 5)];
+
         internal override (double[], double[,]) Update(double[] strain, double[] committed, double[] trial)
+        {
+            var stress = new double[strain.Length];
+            var tangent = new double[strain.Length, strain.Length];
+            Update(strain, committed, trial, stress, tangent);
+            return (stress, tangent);
+        }
+
+        private static double Mises(double a, double b, ReadOnlySpan<double> tau, double divisor = 1)
+        {
+            var sum = 0.0;
+            foreach (var t in tau)
+            {
+                var x = t / divisor;
+                sum += x * x;
+            }
+
+            return Math.Sqrt(a * a - a * b + b * b + 3 * sum);
+        }
+
+        internal override void Update(double[] strain, double[] committed, double[] trial, double[] stress, double[,] tangent)
         {
             var m = strain.Length;
             var c = Modulus / (1 - Poisson * Poisson);
             var g = Modulus / (2 * (1 + Poisson));
-            // Componentes de cortante: γxy e, com 5 deformações, γxz e γyz (plásticas nos índices 2, 4 e 5 do estado).
-            var shearSlots = m == 5 ? new[] { (2, 2), (3, 4), (4, 5) } : new[] { (2, 2) };
-            double[] e = { strain[0] - committed[0], strain[1] - committed[1] };
-            double sx = c * (e[0] + Poisson * e[1]), sy = c * (e[1] + Poisson * e[0]);
-            var tau = shearSlots.Select(sl => g * (strain[sl.Item1] - committed[sl.Item2])).ToArray();
-            var elastic = new double[m, m];
-            elastic[0, 0] = elastic[1, 1] = c;
-            elastic[0, 1] = elastic[1, 0] = c * Poisson;
-            foreach (var (i, _) in shearSlots)
+            var shearSlots = m == 5 ? WithTransverse : InPlane;
+            double ex = strain[0] - committed[0], ey = strain[1] - committed[1];
+            double sx = c * (ex + Poisson * ey), sy = c * (ey + Poisson * ex);
+            Span<double> tau = stackalloc double[shearSlots.Length];
+            for (var k = 0; k < tau.Length; k++)
             {
-                elastic[i, i] = g;
+                tau[k] = g * (strain[shearSlots[k].Strain] - committed[shearSlots[k].State]);
             }
 
+            Array.Clear(tangent);
             committed.CopyTo(trial, 0);
-            double Mises(double a, double b, IEnumerable<double> t) => Math.Sqrt(a * a - a * b + b * b + 3 * t.Sum(x => x * x));
-            double[] Pack(double a, double b, double[] t)
-            {
-                var r = new double[m];
-                r[0] = a;
-                r[1] = b;
-                for (var k = 0; k < shearSlots.Length; k++)
-                {
-                    r[shearSlots[k].Item1] = t[k];
-                }
-
-                return r;
-            }
-
             var yieldNow = YieldStress + Hardening * committed[3];
             if (Mises(sx, sy, tau) <= yieldNow * (1 + 1e-12))
             {
-                return (Pack(sx, sy, tau), elastic);
+                stress[0] = sx;
+                stress[1] = sy;
+                tangent[0, 0] = tangent[1, 1] = c;
+                tangent[0, 1] = tangent[1, 0] = c * Poisson;
+                for (var k = 0; k < tau.Length; k++)
+                {
+                    var i = shearSlots[k].Strain;
+                    stress[i] = tau[k];
+                    tangent[i, i] = g;
+                }
+
+                return;
             }
 
             // Componentes desacopladas: p = (σx + σy)/2, q = (σx − σy)/2 e os τ, com fatores de retorno próprios.
             double p = (sx + sy) / 2, q = (sx - sy) / 2;
             double a1 = Modulus / (3 * (1 - Poisson)), a2 = 2 * g;
-            double Yield(double gamma)
+            double Yield(double gamma, ReadOnlySpan<double> tau)
             {
                 var pp = p / (1 + a1 * gamma);
                 var qq = q / (1 + a2 * gamma);
-                var mises = Mises(pp + qq, pp - qq, tau.Select(t => t / (1 + a2 * gamma)));
+                var mises = Mises(pp + qq, pp - qq, tau, 1 + a2 * gamma);
                 // Encruamento: Δε̄p = (2/3)·Δγ·σ̄ (Simo e Taylor, com P acima).
                 return mises - yieldNow - Hardening * 2.0 / 3 * gamma * mises;
             }
@@ -173,7 +201,7 @@ public abstract record LayerMaterial
             double lo = 0, hi = 1e-12;
             // Busca do intervalo com limite: f(Δγ) decresce de f(0) > 0 até negativo para Δγ grande; se não cruzar
             // em 2²⁰⁰ vezes o ponto de partida, os parâmetros são inválidos (resistência não positiva, NaN).
-            for (var doubling = 0; Yield(hi) > 0; doubling++)
+            for (var doubling = 0; Yield(hi, tau) > 0; doubling++)
             {
                 if (doubling > 1000 || !double.IsFinite(hi))
                 {
@@ -186,7 +214,7 @@ public abstract record LayerMaterial
             for (var i = 0; i < 100; i++)
             {
                 var mid = (lo + hi) / 2;
-                if (Yield(mid) > 0)
+                if (Yield(mid, tau) > 0)
                 {
                     lo = mid;
                 }
@@ -199,10 +227,16 @@ public abstract record LayerMaterial
             var gm = (lo + hi) / 2;
             var p1 = p / (1 + a1 * gm);
             var q1 = q / (1 + a2 * gm);
-            var tau1 = tau.Select(t => t / (1 + a2 * gm)).ToArray();
-            var stress = Pack(p1 + q1, p1 - q1, tau1);
+            stress[0] = p1 + q1;
+            stress[1] = p1 - q1;
+            for (var k = 0; k < tau.Length; k++)
+            {
+                tau[k] /= 1 + a2 * gm;
+                stress[shearSlots[k].Strain] = tau[k];
+            }
+
             // Fluxo Δεp = Δγ·P·σ, com P = (1/3)·[2 −1; −1 2] no plano e 2 em cada cortante (de engenharia).
-            var flow = new double[m];
+            Span<double> flow = stackalloc double[m];
             flow[0] = (2 * stress[0] - stress[1]) / 3;
             flow[1] = (2 * stress[1] - stress[0]) / 3;
             foreach (var (i, _) in shearSlots)
@@ -218,14 +252,14 @@ public abstract record LayerMaterial
             }
 
             // Acréscimo equivalente √(2/3·Δεp:Δεp) = (2/3)·Δγ·σ̄, com Δεz = −(Δεx + Δεy) (fluxo sem variação de volume).
-            var equivalent = Mises(stress[0], stress[1], tau1);
+            var equivalent = Mises(stress[0], stress[1], tau);
             trial[3] = committed[3] + 2.0 / 3 * gm * equivalent;
 
             // Tangente consistente: Ξ = (C⁻¹ + Δγ·P)⁻¹ e D = Ξ − (Ξ·n)(Ξ·n)ᵀ/(nᵀ·Ξ·n + β), com n = P·σ e, com o
             // encruamento, β = (4/9)·σ̄²·H/(1 − (2/3)·H·Δγ) (linearização da consistência com κ = fy + H·ε̄p).
             double c00 = 1 / Modulus + 2 * gm / 3, c01 = -Poisson / Modulus - gm / 3;
             var det = c00 * c00 - c01 * c01;
-            var xi = new double[m, m];
+            var xi = tangent;
             xi[0, 0] = xi[1, 1] = c00 / det;
             xi[0, 1] = xi[1, 0] = -c01 / det;
             foreach (var (i, _) in shearSlots)
@@ -233,7 +267,7 @@ public abstract record LayerMaterial
                 xi[i, i] = 1 / (1 / g + 2 * gm);
             }
 
-            var xn = new double[m];
+            Span<double> xn = stackalloc double[m];
             var denominator = 4.0 / 9 * equivalent * equivalent * Hardening / (1 - 2.0 / 3 * Hardening * gm);
             for (var i = 0; i < m; i++)
             {
@@ -252,8 +286,6 @@ public abstract record LayerMaterial
                     xi[i, j] -= xn[i] * xn[j] / denominator;
                 }
             }
-
-            return (stress, xi);
         }
     }
 
