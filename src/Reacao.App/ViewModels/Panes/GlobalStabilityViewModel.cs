@@ -126,7 +126,9 @@ public sealed partial class GlobalStabilityViewModel : Document
                 IsBusy = false;
         }
 
-        var imperfection = " " + _l[set.Sway is null ? "stability.withoutImperfection" : "stability.withImperfection"];
+        // Casos de imperfeição do modelo (forças nocionais nas combinações últimas) também atendem 4.10.7, como no memorial.
+        var imperfection = " " + _l[set.Sway is not null ? "stability.withImperfection"
+            : model.LoadCases.Any(c => c.Imperfection is not null) ? "stability.withImperfectionCases" : "stability.withoutImperfection"];
         // A redução de 80% das rigidezes da NBR 8800 (4.10.7) não é automática: a tela avisa quando ela é pedida.
         if (Rows.Any(r => r.SwayClass == _l["stability.sway." + Codes.Stability.SwayClass.Medium] || r.SwayClass == _l["stability.sway." + Codes.Stability.SwayClass.Large]))
             imperfection += " " + _l["stability.reducedStiffness"];
