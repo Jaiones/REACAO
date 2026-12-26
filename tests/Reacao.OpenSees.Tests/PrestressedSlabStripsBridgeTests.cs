@@ -51,7 +51,7 @@ public class PrestressedSlabStripsBridgeTests(ITestOutputHelper output) : Bridge
 
     [Theory]
     [InlineData(8, 8, 6, 6, 0.5, 0.5, 1e-3)] // mesma malha: confere a conta das faixas
-    [InlineData(8, 8, 6, 6, 0.5, 0.25, 0.04)] // malha fina: confere a malha de 0,5 m
+    [InlineData(8, 8, 6, 6, 0.5, 0.25, 0.05)] // malha fina: confere a malha de 0,5 m (sobre o pilar, até 4,2% a mais)
     [InlineData(8, 6, 6, 5, 0.5, 0.25, 0.10)] // divisa da faixa no meio de uma casca, que entra inteira
     public async Task Faixas_de_pilar_e_central(double x1, double x2, double y1, double y2, double mesh, double fine, double tolerance)
     {
@@ -73,13 +73,17 @@ public class PrestressedSlabStripsBridgeTests(ITestOutputHelper output) : Bridge
             .Select(c => c.EnumerateArray().Select(r => r.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToArray()).ToArray();
 
         Assert.Contains(rows, r => r.Strip == "central");
+        var grid = set.Model!.Shells.SelectMany(s => s.Nodes).ToList();
+        var lines = new[] { 0, 1 }.Select(axis => grid.Select(n => Math.Round(axis == 0 ? n.X : n.Y, 6)).Distinct().Order().ToArray()).ToArray();
         foreach (var row in rows.OrderBy(r => r.Direction).ThenBy(r => r.From))
         {
             var (along, across) = row.Direction == 'x' ? (0, 1) : (1, 0);
-            // Na malha fina, a média das filas que cabem na casca do Reação.
+            // A fila de cascas do Reação em volta da estação (a malha refina junto aos pilares) e a média das filas da malha
+            // fina dentro dela.
+            var (low, high) = (lines[along].Last(v => v < row.Station), lines[along].First(v => v > row.Station));
             double Moment(double[][] state) => state
-                .Where(s => Math.Abs(s[along] - row.Station) < mesh / 2 && s[across] > row.From && s[across] < row.To)
-                .Sum(s => s[4 + along] * s[2 + across]) * fine / mesh;
+                .Where(s => s[across] > row.From && s[across] < row.To)
+                .Sum(s => s[4 + along] * s[2 + across] * Math.Max(0, Math.Min(high, s[along] + s[2 + along] / 2) - Math.Max(low, s[along] - s[2 + along] / 2))) / (high - low);
             // Cabo na divisa de duas faixas: metade para cada uma.
             var edge = (row.Direction == 'x' ? ys : xs)[^1];
             double Share(double c) => c < row.From - 1e-6 || c > row.To + 1e-6 ? 0

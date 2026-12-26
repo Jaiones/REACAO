@@ -72,6 +72,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(TowerOp), "gerar_torre")]
 [JsonDerivedType(typeof(PolarCopyOp), "copia_polar")]
 [JsonDerivedType(typeof(LoadReductionOp), "pisos_reducao")]
+[JsonDerivedType(typeof(RemoveOp), "remover")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>
@@ -1235,5 +1236,31 @@ public sealed class Proposal
         if (Status != ProposalStatus.Pendente)
             throw new InvalidOperationException("A proposta não está mais pendente.");
         Status = ProposalStatus.Recusada;
+    }
+}
+
+/// <summary>
+/// Remove barras e lajes (com as cargas delas; os nós ficam). Serve a quem lançou e agora tira, como a revisão da
+/// arquitetura que apagou uma parede; o usuário aprova item a item como qualquer proposta.
+/// </summary>
+public sealed record RemoveOp(IReadOnlyList<int>? Barras = null, IReadOnlyList<int>? Lajes = null) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        var (members, plates) = (Barras ?? [], Lajes ?? []);
+        if (members.Count + plates.Count == 0)
+            throw new ProposalException("A remoção precisa de pelo menos uma barra ou laje.");
+        if (members.FirstOrDefault(id => !d.Members.ContainsKey(id)) is var m and not 0)
+            throw new ProposalException($"Não existe a barra {m}.");
+        if (plates.FirstOrDefault(id => !d.Plates.ContainsKey(id)) is var p and not 0)
+            throw new ProposalException($"Não existe a laje {p}.");
+        return [.. members.Distinct().Select(id => new ProposalChange($"barra {id}", d.Members[id].Section.Name, "removida")),
+            .. plates.Distinct().Select(id => new ProposalChange($"laje {id}", F(d.Plates[id].Thickness) + " m", "removida"))];
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var (members, plates) = (ModelEdits.DeleteMembers([.. (Barras ?? []).Distinct()]), PlateEdits.DeletePlates([.. (Lajes ?? []).Distinct()]));
+        return new EditCommand("edit.deleteMembers", x => plates.Apply(members.Apply(x)), (Barras?.Count ?? 0) + (Lajes?.Count ?? 0));
     }
 }

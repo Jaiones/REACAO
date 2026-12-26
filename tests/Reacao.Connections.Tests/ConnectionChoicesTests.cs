@@ -14,15 +14,16 @@ namespace Reacao.Connections.Tests;
 /// </summary>
 public class ConnectionChoicesTests
 {
-    private sealed class Forces(double v) : IDesignForces
+    private sealed class Forces(double v, double? second = null) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("C1", true) };
 
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
-            new[] { new SectionForces(0, 0, 0, v, 0, 0, 0), new SectionForces(6, 0, 0, v, 0, 0, 0) };
+            memberId == 12 && second is { } w ? [new(0, 0, 0, w, 0, 0, 0), new(6, 0, 0, w, 0, 0, 0)]
+            : new[] { new SectionForces(0, 0, 0, v, 0, 0, 0), new SectionForces(6, 0, 0, v, 0, 0, 0) };
     }
 
-    private static StructuralModel TwoFrames(bool rigid = false)
+    private static StructuralModel TwoFrames(bool rigid = false, string beam = "VS 450 x 51")
     {
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
@@ -31,7 +32,7 @@ public class ConnectionChoicesTests
         {
             var top = model.AddNode(10 * i + 1, 0, 5 * i, 3);
             model.AddMember(new Member(10 * i + 1, model.AddNode(10 * i + 2, 0, 5 * i, 0), top, P("CS 300 x 62"), steel));
-            model.AddMember(new Member(10 * i + 2, top, model.AddNode(10 * i + 3, 6, 5 * i, 3), P("VS 450 x 51"), steel) { ConnectionAtStart = rigid ? EndConnection.Rigid : EndConnection.Pinned });
+            model.AddMember(new Member(10 * i + 2, top, model.AddNode(10 * i + 3, 6, 5 * i, 3), P(beam), steel) { ConnectionAtStart = rigid ? EndConnection.Rigid : EndConnection.Pinned });
         }
 
         return model;
@@ -59,6 +60,71 @@ public class ConnectionChoicesTests
         Assert.Equal(new Junction(11, 11, 12, SupportFace.ColumnFlange), alike);
         var copy = Assert.Single(ConnectionChoices.CopyTo(model, ok[0].Name, [alike]));
         Assert.Equal((11, 12), (copy.Node, copy.SupportedMember));
+    }
+
+    /// <summary>
+    /// Perfil trocado depois da ligação pronta: a chapa escolhida para o VS 450 não cabe na alma do VS 200 e a ligação vira
+    /// pendência (sem veredito, com o motivo), em vez de passar com a conta do perfil antigo.
+    /// </summary>
+    [Fact]
+    public void Ligacao_que_nao_cabe_no_perfil_novo_vira_pendencia()
+    {
+        var plate = ConnectionChoices.Rank(TwoFrames(), new Forces(80), new Junction(1, 1, 2, SupportFace.ColumnFlange))
+            .First(r => r.Ok && r.Connection is ShearPlateConnection).Connection.WithId(1);
+        var swapped = TwoFrames(beam: "VS 200 x 19");
+        var r = Assert.Single(ConnectionChecks.Run(swapped.WithConnections([plate]), new Forces(80)));
+        Assert.Null(r.Trail);
+        Assert.Contains("não cabe na alma da viga VS 200 x 19", r.Problem, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Padronização: o segundo pórtico, com cortante maior, pede chapa mais pesada. Com limite zero de peso a mais os dois
+    /// detalhes ficam; com limite folgado o primeiro leva a chapa do segundo (a mais leve não passa no segundo).
+    /// </summary>
+    [Fact]
+    public void Padronizacao_junta_detalhes_dentro_do_limite_de_peso()
+    {
+        var model = TwoFrames();
+        var forces = new Forces(80, 160);
+        SteelConnection Plate(Junction j) => ConnectionChoices.Rank(model, forces, j).First(r => r.Ok && r.Connection is ShearPlateConnection).Connection;
+        var proposal = new ConnectionProposal([Plate(new Junction(1, 1, 2, SupportFace.ColumnFlange)).WithId(1), Plate(new Junction(11, 11, 12, SupportFace.ColumnFlange)).WithId(2)], []);
+        Assert.Equal(2, proposal.Connections.Select(ConnectionChoices.Detail).Distinct().Count());
+
+        Assert.Equal(proposal.Connections, ConnectionChoices.Standardize(model, forces, proposal, 0, TestContext.Current.CancellationToken).Connections);
+        var one = ConnectionChoices.Standardize(model, forces, proposal, 1, TestContext.Current.CancellationToken).Connections;
+        Assert.Single(one.Select(ConnectionChoices.Detail).Distinct());
+        Assert.Equal([(1, 1), (2, 11)], one.Select(c => (c.Id, c.Node)));
+        Assert.Equal(proposal.Connections[1], one[1]);
+    }
+
+    /// <summary>
+    /// Refazer as pendentes: a chapa do VS 450 gravada no VS 200 (perfil trocado) vira pendência, e Redo devolve outra
+    /// ligação no mesmo encontro, com o mesmo id, que cabe e passa; a do outro pórtico, que passa, fica de fora.
+    /// </summary>
+    [Fact]
+    public void Refazer_troca_so_a_pendente_pelo_mesmo_id()
+    {
+        var plate = ConnectionChoices.Rank(TwoFrames(), new Forces(80), new Junction(1, 1, 2, SupportFace.ColumnFlange))
+            .First(r => r.Ok && r.Connection is ShearPlateConnection).Connection;
+        var swapped = TwoFrames(beam: "VS 200 x 19");
+        var fine = ConnectionChoices.Rank(swapped, new Forces(80), new Junction(11, 11, 12, SupportFace.ColumnFlange)).First(r => r.Ok).Connection;
+        var model = swapped.WithConnections([plate.WithId(7), fine.WithId(8)]);
+
+        var redo = ConnectionChoices.Redo(model, new Forces(80), cancel: TestContext.Current.CancellationToken);
+
+        var c = Assert.Single(redo.Connections);
+        Assert.Equal((7, 1, 2), (c.Id, c.Node, c.SupportedMember));
+        Assert.Empty(redo.Unresolved);
+        var checks = ConnectionChecks.Run(model.WithConnections([c, fine.WithId(8)]), new Forces(80));
+        Assert.All(checks, r => Assert.True(r.Trail?.Verdict?.Ok, r.Problem));
+    }
+
+    private sealed class SyncProgress(Action<double> report) : IProgress<double>
+    {
+        public void Report(double value)
+        {
+            lock (this) report(value);
+        }
     }
 
     private sealed class MomentForces : IDesignForces
@@ -106,7 +172,11 @@ public class ConnectionChoicesTests
             model.AddSupport(Support.Pinned(n));
 
         var forces = new AxialForces();
-        var p = ConnectionChoices.Propose(model, forces);
+        var steps = new List<double>();
+        var p = ConnectionChoices.Propose(model, forces, new SyncProgress(steps.Add), TestContext.Current.CancellationToken);
+        Assert.Equal(1, steps[^1]);
+        Assert.Equal(steps.Order(), steps);
+        Assert.Throws<OperationCanceledException>(() => ConnectionChoices.Propose(model, forces, cancel: new CancellationToken(true)));
 
         Assert.Empty(model.Connections);
         Assert.True(p.Unresolved.Count == 0, string.Join(" | ", p.Unresolved));

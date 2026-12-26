@@ -10,12 +10,17 @@ using Xunit;
 
 namespace Reacao.Editor.Tests;
 
+/// <summary>Sem rodar junto com os outros testes: a opção da rigidez é uma só para o processo, e os cálculos deles sairiam sem as molas.</summary>
+[CollectionDefinition(nameof(ConnectionStiffnessRunTests), DisableParallelization = true)]
+public sealed class ConnectionStiffnessOption;
+
 /// <summary>
 /// 8.3, parte 2b: a ligação gravada entra no cálculo da tela como mola. Balanço de IPE 300 com 6 m preso ao HE 200 B por
 /// chapa de extremidade rente, carga P na ponta: a mola de rigidez S abre no nó um giro P·L/S, que a viga leva à ponta,
 /// e a flecha cresce P·L²/S (Martha, Análise de Estruturas, 2ª ed., cap. 4, ligação elástica). Desligada a opção, o
 /// cálculo fica com a ponta rígida que o usuário lançou.
 /// </summary>
+[Collection(nameof(ConnectionStiffnessRunTests))]
 public class ConnectionStiffnessRunTests
 {
     private const double P = 10, L = 6;

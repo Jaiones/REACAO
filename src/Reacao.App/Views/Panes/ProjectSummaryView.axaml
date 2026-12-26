@@ -25,7 +25,7 @@
       </DataGrid>
       <DockPanel Grid.Row="1">
         <TextBlock DockPanel.Dock="Top" Text="{l:Tr summary.items}" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,4" />
-        <DataGrid ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" x:CompileBindings="False" AutoGenerateColumns="False" IsReadOnly="True"
+        <DataGrid x:Name="ItemGrid" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" x:CompileBindings="False" AutoGenerateColumns="False" IsReadOnly="True"
                   CanUserReorderColumns="False" GridLinesVisibility="Horizontal" FontSize="12" RowHeight="24">
           <DataGrid.Columns>
             <DataGridTextColumn Header="{l:Tr summary.col.status}" Binding="{Binding Status}" Width="120" />

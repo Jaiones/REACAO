@@ -5,7 +5,8 @@ namespace Reacao.App.Tests;
 
 // Demais geradores da galeria com os valores que ela já traz: gerar, calcular e verificar, sem nada reprovado (o galpão e o
 // prédio de aço estão em GalleryDefaultsTests e GalleryBuildingDefaultsTests). A treliça plana sozinha no modelo espacial era
-// mecanismo fora do plano e não calculava.
+// mecanismo fora do plano e não calculava. No pórtico, o pilar padrão é W 200 x 26,6 e a viga
+// W 200 x 35,9: em W 310 x 32,7, sem travamento no modelo, passavam do L/r 200 no eixo fraco (105 % e 187 %).
 public sealed class GalleryOtherDefaultsTests : IDisposable
 {
     private readonly Shell _s = new();
@@ -13,6 +14,8 @@ public sealed class GalleryOtherDefaultsTests : IDisposable
     public void Dispose() => _s.Dispose();
 
     [Theory]
+    [InlineData("frame")]
+    [InlineData("space")]
     [InlineData("truss")]
     [InlineData("tower")]
     public async Task Generator_with_gallery_defaults_passes_every_check(string kind)

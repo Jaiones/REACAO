@@ -237,6 +237,11 @@ public static class Nbr8800CompositeBeam
         root.Value = mrd;
         root.Norm = Nbr8800.Ref(kind == 'e' ? "L.6.3.1.2" : $"L.6.3.1.1.1-{kind})");
         root.Verdict = moment is { } m ? Nbr8800.Verdict(m, mrd) : null;
+        if (kind != 'e')
+            root.Symbols = [.. root.Symbols, S("β_vm", beam.BetaVm, "", "viga contínua ou biapoiada"), S("d", d, "m", "altura do perfil"), S("t_c", tc, "m", "espessura da laje"), S("h_F", hf, "m", "altura da fôrma"),
+                S("η_c", eta, "", "fragilidade do concreto"), S("f_cd", fcd, "kN/m²", "f_ck/γ_c"), S("b", b, "m", "largura efetiva"), S("ΣQ_Rd", sumQ, "kN", "conectores entre o momento máximo e o apoio")];
+        if (moment is { } ms)
+            root.Symbols = [.. root.Symbols, S("M_Sd", ms, "kN·m", "momento fletor de cálculo")];
 
         // Grau mínimo de interação (L.6.3.1.1.2), só com interação parcial.
         var minimum = 0.0;
