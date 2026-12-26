@@ -60,7 +60,9 @@ public static class ConnectionOperations
             throw new ArgumentException($"Ligação {g.Id}: a chapa {byPlate.Plate.Id} do corte {byPlate.Cut.Id} é paralela à barra {member}.");
         }
 
-        return (u, v) => Math.Max(straight, (Vector3.Dot(face - axis.Origin - axis.U * u - axis.V * v, n) + byPlate.Cut.Distance) / cos) - extend;
+        // Sem corte reto, só a chapa limita: a parte da seção além do nó vai até ela (cumeeira, pé de escada).
+        var least = g.Operations.OfType<CutOperation>().Any(o => o.Member == member && !(o.Part > 0)) ? straight : double.NegativeInfinity;
+        return (u, v) => Math.Max(least, (Vector3.Dot(face - axis.Origin - axis.U * u - axis.V * v, n) + byPlate.Cut.Distance) / cos) - extend;
     }
 
     /// <summary>

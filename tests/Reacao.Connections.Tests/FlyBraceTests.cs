@@ -21,7 +21,7 @@ public class FlyBraceTests
 
     private static readonly Material Steel = SteelGrades.MR250.ToCoreMaterial();
 
-    private sealed class Hogging(double my) : IDesignForces
+    internal sealed class Hogging(double my) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];
 
@@ -29,7 +29,7 @@ public class FlyBraceTests
             memberId <= 2 ? [new(0, 0, 0, 0, 0, my, 0), new(2, 0, 0, 0, 0, my, 0), new(4, 0, 0, 0, 0, my, 0)] : [new(0, 0, 0, 0, 0, 0, 0), new(6, 0, 0, 0, 0, 0, 0)];
     }
 
-    private static StructuralModel Shed()
+    internal static StructuralModel Shed()
     {
         var m = new StructuralModel();
         var (rafter, purlin) = (S("W 250 x 25,3"), S("Ue 150 x 60 x 20 x 2,25"));

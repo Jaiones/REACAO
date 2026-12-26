@@ -387,7 +387,7 @@ public class ClassicTemplatesTests
         Assert.Contains(ConnectionFem.Check(model, c, r), x => x.Part == 2); // chumbadores
     }
 
-    private static StructuralModel Portal()
+    internal static StructuralModel Portal()
     {
         // Pilar CS 300 × 62 até 6 m e duas vigas VS 450 × 51 a 10% até a cumeeira em x = 10 m.
         var model = new StructuralModel();
@@ -626,7 +626,7 @@ public class ClassicTemplatesTests
     }
 
     /// <summary>Viga quebrada: VS 450 × 51 reta até x = 5 m e depois subindo a 20%.</summary>
-    private static StructuralModel Cranked()
+    internal static StructuralModel Cranked()
     {
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
