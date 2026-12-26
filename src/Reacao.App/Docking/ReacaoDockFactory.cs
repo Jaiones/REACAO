@@ -134,15 +134,45 @@ public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPa
         }
     }
 
+    private DocumentDock? _side;
+
+    /// <summary>
+    /// Abre <paramref name="pane"/> num grupo à direita das vistas, para o 3D continuar à mostra (percurso de novato, 26/12:
+    /// Máscaras e Propostas abriam como aba por cima do 3D e escondiam a estrutura proposta). O grupo é um só e é reaproveitado.
+    /// </summary>
+    public void AddBeside(IDockable pane)
+    {
+        if (pane.Owner is IDock owner)
+        {
+            SetActiveDockable(pane);
+            SetFocusedDockable(owner, pane);
+            return;
+        }
+
+        if (_side is { Owner: IDock, VisibleDockables: not null })
+        {
+            AddDockable(_side, pane);
+            SetActiveDockable(pane);
+            SetFocusedDockable(_side, pane);
+            return;
+        }
+
+        _side = SplitBeside(pane, Views!);
+        if (_side is null)
+            AddDocument(pane);
+    }
+
     /// <summary>Põe <paramref name="view"/> num grupo novo à direita do grupo de <paramref name="beside"/>.</summary>
     public void SplitRight(ViewDocumentViewModel view, ViewDocumentViewModel beside)
     {
-        var dock = beside.Owner as IDock ?? Views!;
-        if (dock.Owner is not IDock parent || parent.VisibleDockables is null)
-        {
+        if (SplitBeside(view, beside.Owner as IDock ?? Views!) is null)
             AddView(view, beside);
-            return;
-        }
+    }
+
+    private DocumentDock? SplitBeside(IDockable view, IDock dock)
+    {
+        if (dock.Owner is not IDock parent || parent.VisibleDockables is null)
+            return null;
 
         // Grupo de abas novo, com a mesma aparência do central, logo à direita do atual.
         var group = new DocumentDock
@@ -162,5 +192,6 @@ public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPa
         InitDockable(group, parent);
         SetActiveDockable(view);
         SetFocusedDockable(group, view);
+        return group;
     }
 }

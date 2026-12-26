@@ -44,6 +44,11 @@ public sealed class ProposeStructureButtonTests
         // Aprovar por pavimento e por tipo: desmarcar "Vigas" tira todas as vigas, e o grupo de cada pavimento acompanha.
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         var card = Assert.Single(vm.Proposals!.Cards);
+        // Percurso de novato (26/12): Propostas e Máscaras ficam ao lado do 3D, não por cima, e o item diz o que é.
+        Assert.Same(vm.Dock.View3D, vm.Dock.Views!.ActiveDockable);
+        Assert.NotSame(vm.Dock.Views, vm.Proposals.Owner);
+        Assert.Same(vm.Proposals.Owner, pane.Owner);
+        Assert.All(card.Items, i => Assert.Matches(@"^Item \d+ · .+", i.Label));
         Assert.Contains(card.Facets, f => f.Label.StartsWith("Pilares (", StringComparison.Ordinal));
         Assert.Contains(card.Facets, f => f.Label.StartsWith("Térreo (", StringComparison.Ordinal));
         var beams = card.Facets.Single(f => f.Label.StartsWith("Vigas (", StringComparison.Ordinal));
@@ -52,6 +57,10 @@ public sealed class ProposeStructureButtonTests
         Assert.Contains(card.Facets, f => f.IsChecked is null); // o pavimento com vigas ficou em parte
         Assert.Contains(w.GetVisualDescendants().OfType<CheckBox>(), c => Equals(c.Content, beams.Label));
         card.ApproveCommand.Execute(null);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        var message = w.FindControl<SelectableTextBlock>("StatusMessage")!;
+        Assert.True(message.IsEffectivelyVisible);
+        Assert.Equal(vm.Message, message.Text); // texto inteiro, em faixa própria
         var d = vm.Session.Document;
         Assert.True(d.Members.Count > members);
         Assert.All(d.Members.Values.Skip(members), m => Assert.NotEqual(m.Start.Z, m.End.Z)); // só pilares entraram

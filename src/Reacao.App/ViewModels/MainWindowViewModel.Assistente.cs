@@ -35,7 +35,7 @@ public sealed partial class MainWindowViewModel
     {
         Proposals ??= new AssistantProposalsViewModel(_l, Assistant, m => Message = m);
         Proposals.Refresh();
-        Dock.AddDocument(Proposals);
+        Dock.AddBeside(Proposals);
     }
 
     private void OnProposalReceived()
