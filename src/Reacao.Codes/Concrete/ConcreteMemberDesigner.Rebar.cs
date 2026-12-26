@@ -884,12 +884,17 @@ public sealed partial class ConcreteMemberDesigner
     {
         var plate = model.Plates.First(p => p.Id == plateId);
         var saved = model.SlabReinforcements.FirstOrDefault(r => r.Plate == plateId);
+        var criteria = ConcreteCriteria.ForSlabs(model);
         SlabLayer? Pick(SlabBars? bars, double? area) =>
             bars is not null ? new SlabLayer(bars.Diameter, bars.Spacing)
-            : area is { } a && double.IsFinite(a) ? SlabDetailing.Choose(a, plate.Thickness, main: true) : null;
+            : area is { } a && double.IsFinite(a) ? ChooseLayer(criteria, a, plate.Thickness, main: true) : null;
         return (Pick(saved?.BottomX, required?.BottomX), Pick(saved?.BottomY, required?.BottomY),
             Pick(saved?.TopX, required?.TopX), Pick(saved?.TopY, required?.TopY));
     }
+
+    // Quando nenhuma bitola escolhida cobre a área, vale a série inteira: laje sem barra seria pior que bitola fora da lista.
+    private static SlabLayer? ChooseLayer(ConcreteCriteria criteria, double required, double h, bool main) =>
+        SlabDetailing.Choose(required, h, main, criteria.SlabBarDiameters) ?? SlabDetailing.Choose(required, h, main);
 
     // Do nó ao centroide em cada ponta: ponto de inserção e deslocamentos da disposição (ADR 0050), mesmo quando a
     // disposição é só desenho, porque a armadura vai onde o concreto está.

@@ -190,6 +190,101 @@ public sealed class ConcreteModuleTests : IDisposable
     }
 
     /// <summary>
+    /// Bitolas, estribo e cobrimento por tipo de peça: cada critério guarda o seu, a laje tem chaves próprias e o cálculo lê
+    /// o de cada uma. Torção das vigas a 15 % (NBR 6118:2023, 14.6.6.2) e limite de flecha gravado no critério de viga.
+    /// </summary>
+    [Avalonia.Headless.XUnit.AvaloniaFact]
+    public void Settings_are_separate_for_beams_columns_and_slabs()
+    {
+        var c30 = Concrete.FromFck(30).ToCoreMaterial();
+        var m = ModelFile.FromJson(Model());
+        m.AddNode(3, 0, 0, -3);
+        m.AddMember(new Member(2, m.GetNode(3), m.GetNode(1), new RectangleSection(0.25, 0.25).ToCoreSection(), c30)
+            { Design = new MemberDesign { Role = MemberRole.Column } });
+        Vector3 V(double x, double y) => new(x, y, 0);
+        m.SetPlate(new Plate(1, [V(0, 0), V(6, 0), V(6, 4), V(0, 4)], 0.12, c30, 0.5));
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(m));
+        _s.Vm.OpenConcreteSettings();
+        var vm = _s.Vm.ConcreteModule!;
+        vm.LinkCriteriaCommand.Execute(null);
+        vm.Cover = "30";
+        vm.ColumnCover = "40";
+        vm.ColumnStirrup = "6.3";
+        vm.Deflection = "350";
+        vm.ReducedTorsion = true;
+        foreach (var row in vm.LibraryRows)
+            (row.Beam, row.Column, row.Slab) = (row.Diameter is 0.010 or 0.0125, row.Diameter is 0.020, row.Diameter is 0.008);
+        vm.ApplySettingsCommand.Execute(null);
+
+        var model = ModelBridge.ToModel(_s.Vm.Session.Document);
+        var (beam, column) = (ConcreteCriteria.For(model, model.GetMember(1)), ConcreteCriteria.For(model, model.GetMember(2)));
+        Assert.Equal((0.030, 0.005), (beam.Cover, beam.StirrupDiameter));
+        Assert.Equal((0.040, 0.0063), (column.Cover, column.StirrupDiameter));
+        Assert.Equal([0.010, 0.0125], beam.BarDiameters);
+        Assert.Equal([0.020], column.BarDiameters);
+        // Laje em branco: Tabela 7.2, CAA II = 25 mm, e não o cobrimento das barras; malha só com φ8.
+        Assert.Equal(0.025, ConcreteCriteria.ForSlabs(model).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab), 6);
+        Assert.Equal(0.008, ConcreteMemberDesigner.SlabLayers(model, 1, (1.5e-4, 1.5e-4, 0, 0)).BottomX!.Diameter);
+        // 40 cm²/m não cabe em φ8 (nem na laje de 12 cm com φ ≤ h/8 = 15 mm a cada 10 cm): sem camada, como antes.
+        Assert.Null(ConcreteMemberDesigner.SlabLayers(model, 1, (40e-4, 0, 0, 0)).BottomX);
+        // 8 cm²/m não cabe em φ8 c/10 (5,03): usa a série inteira em vez de deixar a laje sem barra.
+        Assert.Equal(0.0125, ConcreteMemberDesigner.SlabLayers(model, 1, (8e-4, 0, 0, 0)).BottomX!.Diameter);
+        Assert.Equal(0.15, model.GetMember(1).Modifiers!.Torsion);
+        Assert.Null(model.GetMember(2).Modifiers);
+        Assert.Equal(350, model.EffectiveDesign(model.GetMember(1)).Deflection!.Total!.Ratio);
+
+        var shots = Environment.GetEnvironmentVariable("REACAO_SCREENSHOTS");
+        if (!string.IsNullOrEmpty(shots))
+        {
+            var view = new ConcreteModuleView { DataContext = vm };
+            var w = new Avalonia.Controls.Window { Width = 1000, Height = 620, Content = view };
+            w.Show();
+            var tabs = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(view).OfType<Avalonia.Controls.TabControl>().Last();
+            for (var i = 0; i < 4; i++)
+            {
+                tabs.SelectedIndex = i;
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(w)!.Save(Path.Combine(shots, $"config-concreto-{i}.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            }
+
+            w.Close();
+        }
+
+        // De volta à tela, e gravar sem mudar nada não mexe no documento.
+        Assert.Equal(("30", "40", "", "350", true), (vm.Cover, vm.ColumnCover, vm.SlabCover, vm.Deflection, vm.ReducedTorsion));
+        var before = _s.Vm.Session.Document;
+        vm.ApplySettingsCommand.Execute(null);
+        Assert.Same(before, _s.Vm.Session.Document);
+
+        vm.ReducedTorsion = false;
+        vm.Deflection = "";
+        vm.ApplySettingsCommand.Execute(null);
+        Assert.Null(_s.Vm.Session.Document.Members[1].Modifiers);
+        Assert.Null(ConcreteSettingsEdits.BeamDeflection(_s.Vm.Session.Document));
+    }
+
+    /// <summary>
+    /// Arquivo de antes da separação: a laje seguia o cobrimento das barras. Mudar só o das vigas não pode mudar o da laje sem
+    /// a tela dizer: ela fica com o que a tela mostrava.
+    /// </summary>
+    [Fact]
+    public void Slab_cover_of_an_old_file_is_kept_when_only_the_beams_change()
+    {
+        _s.Vm.Session.OpenJson(Model());
+        _s.Vm.OpenConcreteSettings();
+        var vm = _s.Vm.ConcreteModule!;
+        vm.LinkCriteriaCommand.Execute(null);
+        _s.Vm.Session.History.Execute(ConcreteSettingsEdits.SetOptions(new Dictionary<string, string?> { [ConcreteCriteriaKeys.Cover] = "0.035" }));
+        vm.Refresh(_s.Vm.Session.Document);
+        Assert.Equal("35", vm.SlabCover);
+        vm.Cover = "30";
+        vm.ApplySettingsCommand.Execute(null);
+        var model = ModelBridge.ToModel(_s.Vm.Session.Document);
+        Assert.Equal(0.035, ConcreteCriteria.ForSlabs(model).Cover);
+        Assert.Equal(0.030, ConcreteCriteria.For(model, model.GetMember(1)).Cover);
+    }
+
+    /// <summary>
     /// Planilha do quantitativo do concreto (pedido do coordenador, 25/12): cada elemento numa linha e os totais batendo
     /// com o modelo. Pórtico com dois pilares 25 × 25 × 3 m e viga 20 × 50 × 5 m: volume 2·0,1875 + 0,5 = 0,875 m³; fôrma
     /// dos pilares 4 faces (2·0,5·3 m² cada) e da viga fundo e lados ((0,2 + 2·0,5)·5 = 6 m²), 12 m² ao todo.

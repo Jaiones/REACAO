@@ -31,6 +31,15 @@ public static class ConcreteCriteriaKeys
     public const string BarDiameters = "concrete.barDiameters";
 
     /// <summary>
+    /// Cobrimento nominal das lajes em m; 0 = Tabela 7.2. Ausente = o de <see cref="Cover"/> (arquivos anteriores à
+    /// separação por tipo de peça). As lajes não têm critério próprio: a chave vai em todos os critérios de concreto.
+    /// </summary>
+    public const string SlabCover = "concrete.slab.cover";
+
+    /// <summary>Bitolas das lajes, no formato de <see cref="BarDiameters"/>; ausente = a série de lajes (φ5 a φ16).</summary>
+    public const string SlabBarDiameters = "concrete.slab.barDiameters";
+
+    /// <summary>
     /// Acréscimo da tensão admissível do solo nas combinações de serviço com o vento como ação variável principal, em
     /// porcentagem (0 a 30): NBR 6122:2019, 6.3.2. Ausente ou 0 = sem acréscimo. Quem fez o laudo diz se cabe.
     /// </summary>
