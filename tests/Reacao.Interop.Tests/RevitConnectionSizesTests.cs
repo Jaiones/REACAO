@@ -46,10 +46,11 @@ public class RevitConnectionSizesTests
     [Fact]
     public void Purlin_plate_stands_with_one_bolt_over_the_other()
     {
-        // Chapa 6,3 x 100 x 140 com 2 parafusos a 40 mm: como ficou no Revit 2026 em 26/12/2026.
-        var p = Of("Single purlin plate", new() { ["plate.thickness"] = 0.0063, ["plate.width"] = 0.1, ["bolt.diameter"] = 0.012, ["bolt.rows"] = 2, ["bolt.pitch"] = 0.04, ["bolt.end"] = 0.05 });
-        Assert.Equal((0, 6.3, 12.0, 50.0), (p["CreateRib"], p["CleatThick"], p["BoltDiameter1"], p["HorizEdgeDistance"]));
-        Assert.Equal((2, 1, 40.0, 1), (p["NumBolts"], p["VertLayout"], p["VertIntermDist"], p["HorizLayout"]));
+        // Chapa 6,3 x 120 x 145 com 2 parafusos a 40 mm, a 35 mm do eixo do banzo: como ficou no Revit 2026 em 26/12/2026.
+        var p = Of("Single purlin plate", new() { ["plate.thickness"] = 0.0063, ["plate.width"] = 0.12, ["plate.height"] = 0.145, ["bolt.diameter"] = 0.012, ["bolt.rows"] = 2, ["bolt.pitch"] = 0.04,
+            ["bolt.end"] = 0.025, ["bolt.1.x"] = 0.035 });
+        Assert.Equal((0, 6.3, 12.0, 60.0, 25.0), (p["CreateRib"], p["CleatThick"], p["BoltDiameter1"], p["EdgeDist"], p["EdgeDist2"]));
+        Assert.Equal((2, 1, 40.0, 1, 80.0, -35.0), (p["NumBolts"], p["VertLayout"], p["VertIntermDist"], p["HorizLayout"], Math.Round((double)p["VertStartDistGr1"], 6), p["CleatOffsetHor"]));
     }
 
     [Fact]

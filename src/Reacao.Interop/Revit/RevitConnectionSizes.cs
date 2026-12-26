@@ -33,7 +33,9 @@ public static class RevitConnectionSizes
             Count("VertLayout", 1);
             if (c.Values["bolt.rows"] > 1)
                 Size("VertIntermDist", "bolt.pitch");
-            Size("VertEdgeDist", "bolt.end");
+            // Da mesa à primeira linha.
+            if (Has("plate.height"))
+                Set("VertStartDistGr1", 1000 * (c.Values["plate.height"] - c.Values["bolt.end"] - (c.Values["bolt.rows"] - 1) * c.Values["bolt.pitch"]));
         }
 
         void Welds(params string[] names)
@@ -76,6 +78,8 @@ public static class RevitConnectionSizes
                 Size("PlateThickness", "plate.thickness");
                 Size("BoltsDiameter", "bolt.diameter");
                 Size("LayoutDist", "plate.above");
+                // Com 1, o Revit fica com o gabarito do perfil e recusa a distância.
+                Count("BoltsOnGaugeLines", 0);
                 Size("CenterDistance", "bolt.gauge");
                 Size("EdgeDist1", "bolt.edge");
                 Size("EdgeDist2", "bolt.edge");
@@ -114,10 +118,13 @@ public static class RevitConnectionSizes
                 Size("CleatThick", "plate.thickness");
                 Count("CreateRib", 0);
                 Size("BoltDiameter1", "bolt.diameter");
-                // Uma coluna no meio da chapa.
+                // Uma coluna no meio da chapa, que anda com ela: o parafuso fica onde o cálculo o pôs na terça, e a borda sai maior.
                 Count("HorizLayout", 1);
                 Set("HorizontalDistance", 0);
-                Set("HorizEdgeDistance", c.Values["plate.width"] * 500);
+                Set("EdgeDist", c.Values["plate.width"] * 500);
+                Size("EdgeDist2", "bolt.end");
+                if (Along(c) is { Count: > 0 } at)
+                    Set("CleatOffsetHor", -1000 * at[0]);
                 Vertical();
                 Welds("WeldSize1");
                 break;
@@ -129,6 +136,7 @@ public static class RevitConnectionSizes
                 Count("noBolts", 2);
                 Set("HorizontalDistance", 2000 * along[0]);
                 Size("HorizEdgeDistance", "bolt.edge");
+                Size("VertEdgeDist", "bolt.end");
                 Vertical();
                 if (along.Count > 1)
                 {
@@ -143,6 +151,17 @@ public static class RevitConnectionSizes
         return list;
     }
 
+    /// <summary>Nome curto da ligação nas listas de chapas e parafusos do Revit.</summary>
+    public static string NameOf(string type) => type switch
+    {
+        "Base plate" => "Base",
+        "Single side end plate" => "Chapa de topo",
+        "Gusset plate at one diagonal" => "Cartela",
+        "Single purlin plate" => "Terça",
+        "Lap purlin plate" => "Emenda de terça",
+        _ => type,
+    };
+
     /// <summary>O que o Revit não mostra igual ao cálculo mesmo com as medidas gravadas; nulo quando nada.</summary>
     public static string? Difference(RevitConnection c)
     {
@@ -150,6 +169,8 @@ public static class RevitConnectionSizes
         var list = new List<string>();
         if (c.Texts.TryGetValue("anchor.grade", out var anchor))
             list.Add($"o chumbador de {anchor} aparece com a classe do catálogo do Revit (10.9)");
+        if (c.Type == "Single purlin plate" && Along(c) is { Count: > 0 } along && along[0] > 0.001)
+            list.Add($"a chapa sai {along[0] * 1000:0} mm para o lado da terça, porque o Revit põe os parafusos no meio dela");
         if (c.Values.ContainsKey("lug.depth"))
             list.Add("o dente de cisalhamento não vai: detalhe à mão");
         if (c.Texts.TryGetValue("bolt.grade", out var bolt) && !bolt.Contains("A325", StringComparison.Ordinal))

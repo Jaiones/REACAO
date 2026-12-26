@@ -168,14 +168,14 @@ public static partial class SteelSheet
         if (parts.Contains(BuiltInCategory.OST_StructConnectionPlates))
         {
             List("Chapas das ligações", () => PartTable(doc, BuiltInCategory.OST_StructConnectionPlates, "Chapas das ligações",
-                [(BuiltInParameter.STEEL_ELEM_PLATE_THICKNESS, "Espessura (mm)", 20, 0.1), (BuiltInParameter.STEEL_ELEM_PLATE_WIDTH, "Largura (mm)", 18, 1), (BuiltInParameter.STEEL_ELEM_PLATE_LENGTH, "Comprimento (mm)", 24, 1),
+                [(BuiltInParameter.ALL_MODEL_MARK, "Ligação", 30, 0), (BuiltInParameter.STEEL_ELEM_PLATE_THICKNESS, "Espessura (mm)", 20, 0.1), (BuiltInParameter.STEEL_ELEM_PLATE_WIDTH, "Largura (mm)", 18, 1), (BuiltInParameter.STEEL_ELEM_PLATE_LENGTH, "Comprimento (mm)", 24, 1),
                     (BuiltInParameter.STRUCTURAL_MATERIAL_PARAM, "Aço", 34, 0)]));
         }
 
         if (parts.Contains(BuiltInCategory.OST_StructConnectionBolts))
         {
             List("Parafusos das ligações", () => PartTable(doc, BuiltInCategory.OST_StructConnectionBolts, "Parafusos das ligações",
-                [(BuiltInParameter.STEEL_ELEM_BOLT_DIAMETER, "Diâmetro (mm)", 20, 0.1), (BuiltInParameter.STEEL_ELEM_BOLT_LENGTH, "Comprimento (mm)", 24, 1), (BuiltInParameter.STEEL_ELEM_BOLT_STANDARD, "Norma", 30, 0),
+                [(BuiltInParameter.ALL_MODEL_MARK, "Ligação", 30, 0), (BuiltInParameter.STEEL_ELEM_BOLT_DIAMETER, "Diâmetro (mm)", 20, 0.1), (BuiltInParameter.STEEL_ELEM_BOLT_LENGTH, "Comprimento (mm)", 24, 1), (BuiltInParameter.STEEL_ELEM_BOLT_STANDARD, "Norma", 30, 0),
                     (BuiltInParameter.STEEL_ELEM_PATTERN_NUMBER, "Por grupo", 16, 0)]));
         }
 

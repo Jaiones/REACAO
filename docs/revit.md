@@ -78,7 +78,7 @@ A viga ou o lance de pilar que no Reação está numa peça ou num grupo com nom
 essa marca, e as folhas usam esse nome; se a marca se repete em outro pavimento, vai o nível junto ("V1 2º pavimento").
 
 O botão **Folhas de aço** cria as folhas da estrutura metálica: locação dos pilares e bases, planta de cobertura, elevação frontal e lateral, vista
-3D, uma elevação para cada treliça diferente, o detalhe de cada mão-francesa num pórtico e a lista de peças com perfil, quantidade, comprimento e peso. O add-in acha a função de cada barra
+3D, uma elevação para cada treliça diferente, o detalhe de cada mão-francesa num pórtico, cada base diferente em planta e vista (1:10), a lista de peças com perfil, quantidade, comprimento e peso, e as listas de chapas, parafusos e chumbadores das ligações. O add-in acha a função de cada barra
 pelo que ela toca e dá a marca: P (pilar), V (viga), BS e BI (banzos), M (montante), D (diagonal), TR (terça), AG (corrente), MF (mão-francesa) e CV
 (contraventamento). Peças de mesma função, perfil e comprimento levam a mesma marca, e treliças iguais, também as espelhadas, saem num desenho só, como "Treliça TS1 (5x)". A
 marca que você já deu à peça fica. O comprimento e o peso são de eixo a eixo, sem perdas nem ligações, em parâmetros de projeto que a tabela lê e que são refeitos ao receber um pacote. Dos eixos e níveis
