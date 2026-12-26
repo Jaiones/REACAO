@@ -64,7 +64,7 @@ public static class SpliceBaseSizing
     {
         ArgumentNullException.ThrowIfNull(c);
         var worst = ColumnBaseDesign.Each(model, forces, c).Checks.Where(x => x.Shear > x.Result.ShearResistance).MaxBy(x => x.Shear);
-        if (worst is null || c.ShearLug is { } own && ColumnBaseDesign.LugHolds(c, own, c.PlateThickness, worst.Shear))
+        if (worst is null || c.ShearLug is { } own && ColumnBaseDesign.LugHolds(c, own, c.PlateThickness, worst.Vy, worst.Vz))
         {
             return null;
         }
@@ -72,7 +72,7 @@ public static class SpliceBaseSizing
         var bf = ConnectionChecks.Dimension(model.Members.First(m => m.Id == c.Column), "bf")!.Value;
         var fit = (from t in BasePlates.Where(x => x > c.PlateThickness + 1e-9).Prepend(c.PlateThickness)
                    from lug in Lugs(bf)
-                   where ColumnBaseDesign.LugHolds(c, lug, t, worst.Shear)
+                   where ColumnBaseDesign.LugHolds(c, lug, t, worst.Vy, worst.Vz)
                    select ((ShearLug Lug, double Plate)?)(lug, t)).FirstOrDefault();
         return (worst.Combination, worst.Shear, worst.Result.ShearResistance, fit?.Lug, fit?.Plate ?? c.PlateThickness);
     }

@@ -66,6 +66,8 @@
       </StackPanel>
       <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
       <TextBlock Text="{l:Tr openfoam.results}" FontSize="13" FontWeight="SemiBold" />
+      <TextBlock Text="{Binding Outdated}" IsVisible="{Binding Outdated, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                 Foreground="{DynamicResource R.Warn}" FontSize="12.5" TextWrapping="Wrap" />
       <Grid ColumnDefinitions="90,90,90,90,*">
         <TextBlock Text="{l:Tr openfoam.col.panel}" Classes="text2" FontSize="12" />
         <TextBlock Grid.Column="1" Text="{l:Tr openfoam.col.direction}" Classes="text2" FontSize="12" />

@@ -43,6 +43,7 @@
   "openfoam.resume": "{0} of {1} directions were saved to the file and unchecked; click Run to continue with the rest.",
   "openfoam.closeGaps": "Close gaps in the tunnel only",
   "openfoam.closeGaps.tip": "Moves each gap vertex onto the neighboring panel in the tunnel geometry only. The model is unchanged, and the result records what was closed.",
+  "openfoam.outdated": "Outdated Cp ({0}): {1} Run these directions again.",
   "openfoam.continue": "Continue calculation",
   "openfoam.continue.tip": "Continues the ticked directions of the last run from the last iteration, with the chosen number of extra iterations, without remeshing. The mean Cp uses the iterations from before and now.",
   "openfoam.error.nothingToContinue": "There is no run to continue in this session: click Run."

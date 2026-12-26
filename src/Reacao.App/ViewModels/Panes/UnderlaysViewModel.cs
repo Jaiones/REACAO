@@ -147,13 +147,13 @@ public sealed partial class UnderlayRow : ObservableObject
 
     partial void OnScaleTextChanged(string value)
     {
-        if (!_loading && double.TryParse(value, NumberStyles.Float, _owner.L.Culture, out var s) && s > 0 && double.IsFinite(s))
+        if (!_loading && double.TryParse(value.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var s) && s > 0 && double.IsFinite(s))
             Set(Underlay with { Scale = s });
     }
 
     partial void OnElevationTextChanged(string value)
     {
-        if (!_loading && double.TryParse(value, NumberStyles.Float, _owner.L.Culture, out var z) && double.IsFinite(z))
+        if (!_loading && double.TryParse(value.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var z) && double.IsFinite(z))
             Set(Underlay.AtElevation(z));
     }
 
@@ -174,7 +174,7 @@ public sealed partial class UnderlayRow : ObservableObject
     [RelayCommand]
     private void ApplyMeasure()
     {
-        if (Measure is not { } m || !double.TryParse(RealLength, NumberStyles.Float, _owner.L.Culture, out var meters) || !(meters > 0))
+        if (Measure is not { } m || !double.TryParse(RealLength.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var meters) || !(meters > 0))
         {
             _owner.Error = _owner.L["underlays.error.length"];
             return;
