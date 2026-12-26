@@ -158,7 +158,8 @@ public class Nbr8681Tests
     /// <summary>
     /// Serviço, mesmo caso pequeno, à mão (NBR 8681:2025, 5.1.5.2 a 5.1.5.4): quase permanente G + ψ2·Q;
     /// frequente G + ψ1·Q1 + ψ2·Qj; rara G + Q1 + ψ1·Qj. Com ψ2 do vento igual a zero, o vento some das parcelas
-    /// secundárias e as combinações repetidas são eliminadas.
+    /// secundárias e as combinações repetidas são eliminadas. Só as permanentes (as variáveis todas aliviando) também é
+    /// frequente e rara: a variável que alivia fica de fora, como no ELU.
     /// </summary>
     [Fact]
     public void SmallCaseServiceByHand()
@@ -176,13 +177,15 @@ public class Nbr8681Tests
         Assert.True(Has(quasi, CombinationKind.ServiceQuasiPermanent, all, 1, 0, 0));
 
         var frequent = set.Where(c => c.Kind == CombinationKind.ServiceFrequent).ToList();
-        Assert.Equal(3, frequent.Count);
+        Assert.Equal(4, frequent.Count);
+        Assert.True(Has(frequent, CombinationKind.ServiceFrequent, all, 1, 0, 0));
         Assert.True(Has(frequent, CombinationKind.ServiceFrequent, all, 1, 0.4, 0));
         Assert.True(Has(frequent, CombinationKind.ServiceFrequent, all, 1, 0, 0.3));
         Assert.True(Has(frequent, CombinationKind.ServiceFrequent, all, 1, 0.3, 0.3));
 
         var rare = set.Where(c => c.Kind == CombinationKind.ServiceRare).ToList();
-        Assert.Equal(4, rare.Count);
+        Assert.Equal(5, rare.Count);
+        Assert.True(Has(rare, CombinationKind.ServiceRare, all, 1, 0, 0));
         Assert.True(Has(rare, CombinationKind.ServiceRare, all, 1, 1, 0));
         Assert.True(Has(rare, CombinationKind.ServiceRare, all, 1, 0, 1));
         Assert.True(Has(rare, CombinationKind.ServiceRare, all, 1, 1, 0.3));

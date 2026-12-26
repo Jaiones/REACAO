@@ -951,7 +951,9 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                 foreach (var mask in masks)
                 {
                     var subset = Subset(mask);
-                    foreach (var leading in subset)
+                    // Sem variáveis (todas aliviam), a combinação só das permanentes também é rara e frequente, como no ELU
+                    // (achado do sorteio contra a enumeração completa: o pior da família ficava de fora).
+                    foreach (var leading in subset.Count == 0 ? new ActionUnit?[] { null } : subset.Cast<ActionUnit?>())
                     {
                         Emit(kind, prefix, rule, permanent.Concat(subset).ToList(), false, (u, c) =>
                         {
