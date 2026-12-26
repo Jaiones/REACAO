@@ -11,8 +11,6 @@ namespace Reacao.Revit;
 /// </summary>
 public static class FormSheet
 {
-    private const string BeamTag = "Reação Viga", ColumnTag = "Reação Pilar";
-
     /// <summary>Papel (mm) em volta do desenho, com as cotas e as bolas dos eixos, e coluna das tabelas à direita.</summary>
     private const double Around = 32, Title = 26, Tables = 85;
 
@@ -150,8 +148,8 @@ public static class FormSheet
         SlabSheet.Grids(doc, view, corners, warnings, 22);
         doc.Regenerate();
 
-        var beamTag = TagOf(doc, BuiltInCategory.OST_StructuralFramingTags, BeamTag, warnings);
-        var columnTag = TagOf(doc, BuiltInCategory.OST_StructuralColumnTags, ColumnTag, warnings);
+        var beamTag = TagOf(doc, BuiltInCategory.OST_StructuralFramingTags);
+        var columnTag = TagOf(doc, BuiltInCategory.OST_StructuralColumnTags);
         foreach (var beam in beams)
         {
             var (from, to) = ModelReader.EndsOf(beam)!.Value;
@@ -196,13 +194,12 @@ public static class FormSheet
         IndependentTag.Create(doc, tag, view.Id, reference, false, orientation, InPlane(view, at));
     });
 
-    private static ElementId TagOf(Document doc, BuiltInCategory category, string family, List<string> warnings)
+    /// <summary>A etiqueta ativa do Revit na categoria.</summary>
+    private static ElementId TagOf(Document doc, BuiltInCategory category)
     {
-        var types = TagTypes(doc, category, family);
-        var own = types.Find(t => t.FamilyName == family);
-        if (own is null)
-            warnings.Add($"A etiqueta \"{family}\" não está no projeto: a planta de forma sai com a etiqueta padrão.");
-        var type = own ?? types.Find(t => t.Id == doc.GetDefaultFamilyTypeId(new ElementId(category))) ?? types.FirstOrDefault() ?? throw new InvalidOperationException($"Não há no projeto etiqueta para {family}.");
+        using var collector = new FilteredElementCollector(doc);
+        var types = collector.OfCategory(category).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().ToList();
+        var type = types.Find(t => t.Id == doc.GetDefaultFamilyTypeId(new ElementId(category))) ?? types.FirstOrDefault() ?? throw new InvalidOperationException("Falta no projeto uma etiqueta de viga ou de pilar.");
         if (!type.IsActive)
             type.Activate();
         return type.Id;

@@ -398,7 +398,6 @@ internal static class PieceSheets
     internal static void Prepare(Document doc, List<string> warnings)
     {
         Titles(doc, warnings);
-        Try(warnings, "Tabelas do aço", () => CopyTables(doc));
     }
 
     /// <summary>Põe as barras na folha <paramref name="key"/>. De uma folha apagada antes, outra ainda pode ter o mesmo nome.</summary>
@@ -515,36 +514,6 @@ internal static class PieceSheets
             .Where(t => !t.IsTemplate && t.Name is List or Summary && t.Definition.CategoryId == new ElementId(BuiltInCategory.OST_Rebar) && t.Definition.IsFilteredBySheet).ToList();
     }
 
-    /// <summary>
-    /// Traz as tabelas do arquivo que fica ao lado do add-in. O peso + 10 % é um valor calculado, e a API não cria a fórmula: só a tabela
-    /// feita no Revit a tem.
-    /// </summary>
-    private static void CopyTables(Document doc)
-    {
-        var file = Path.Combine(Path.GetDirectoryName(typeof(PieceSheets).Assembly.Location) ?? "", "Reação Tabelas.rvt");
-        var here = ModelTablesOf(doc).Select(t => t.Name).ToHashSet();
-        if ((here.Contains(List) && here.Contains(Summary)) || !File.Exists(file))
-            return;
-        var source = doc.Application.OpenDocumentFile(file);
-        try
-        {
-            var tables = ModelTablesOf(source).Where(t => !here.Contains(t.Name)).Select(t => t.Id).ToList();
-            using var options = new CopyPasteOptions();
-            options.SetDuplicateTypeNamesHandler(new KeepTypes());
-            if (tables.Count > 0)
-                Do(doc, "Tabelas do aço", () => ElementTransformUtils.CopyElements(source, tables, doc, Transform.Identity, options));
-        }
-        finally
-        {
-            source.Close(false);
-        }
-    }
-
-    private sealed class KeepTypes : IDuplicateTypeNamesHandler
-    {
-        public DuplicateTypeAction OnDuplicateTypeNamesFound(DuplicateTypeNamesHandlerArgs args) => DuplicateTypeAction.UseDestinationTypes;
-    }
-
     /// <summary>A tabela desta folha, tirada da tabela-modelo do projeto; sem ela, criada aqui.</summary>
     private static ViewSchedule ScheduleOf(Document doc, string name, string key, List<string> warnings)
     {
@@ -566,8 +535,6 @@ internal static class PieceSheets
         {
             table = ViewSchedule.CreateSchedule(doc, new ElementId(BuiltInCategory.OST_Rebar));
             Fill(table, full, warnings, summary: name == Summary, width: Tables);
-            if (name == Summary)
-                warnings.Add("Resumo do aço sem o peso + 10 %: falta o arquivo \"Reação Tabelas.rvt\" ao lado do add-in.");
         }
 
         var definition = table.Definition;

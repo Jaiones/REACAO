@@ -60,13 +60,14 @@ Selecione vigas, pilares ou fundações e clique em **Folha de armação**: as p
 (V37), cuja linha pega todo o desenho dela; as vistas levam títulos pequenos. As peças iguais (mesma seção, medidas e barras, com até 5 mm de
 diferença) saem num desenho só, com o título "V37 = V45". As barras são numeradas em sequência na folha (N1, N2...), com o mesmo número nas iguais, e
 a **Relação do aço** e o **Resumo do aço** à direita somam todas as peças da folha, também as iguais que não têm desenho próprio: as barras delas levam
-a folha no parâmetro de projeto "Folha do Reação". O peso com 10 % é um valor calculado, que a API do Revit não cria: vem das tabelas do arquivo
-`Reação Tabelas.rvt`, ao lado da `Reacao.Revit.dll`. Sem ele, o resumo sai só com os comprimentos, e o add-in avisa.
+a folha no parâmetro de projeto "Folha do Reação". O resumo sai com os comprimentos; o peso com 10 % é um valor
+calculado, que a API do Revit não cria. Para tê-lo, faça no projeto ou no template uma tabela de vergalhões chamada **Resumo do aço**, com esse campo e
+com **Filtrar por folha** ligado: as folhas criadas depois saem dela.
 
-O botão **Planta de forma** cria uma folha por pavimento com viga ou laje: planta com o nome e a seção das vigas e dos pilares, cotas entre os eixos
+O botão **Planta de forma** cria uma folha por pavimento com viga ou laje: planta com as vigas e os pilares etiquetados, cotas entre os eixos
 (ou entre os centros dos pilares, se não há eixos) e as tabelas de vigas e de pilares. Entram só as peças com número do Reação e, se o nível tem
-concreto, só as de concreto. A marca do Revit recebe o nome da peça (V7, P3) quando está vazia. O nome aparece na planta pelas etiquetas
-`Reação Viga.rfa` e `Reação Pilar.rfa`, ao lado da DLL; sem elas, sai a etiqueta padrão do projeto.
+concreto, só as de concreto. A marca do Revit recebe o nome da peça (V7, P3) quando está vazia. A planta usa a
+etiqueta ativa do Revit para vigas e para pilares: se ela mostra só o tipo, o nome fica nas tabelas; para tê-lo na planta, troque a etiqueta ativa.
 
 A folha do pilar é feita só de elementos do Revit ligados ao modelo, a partir de uma montagem do pilar com os vergalhões: seção
 em 1:20, Vista H e Vista B em 1:25, detalhe de dobra e etiqueta de cada posição, anotação das faixas de estribo, cotas em cm e
