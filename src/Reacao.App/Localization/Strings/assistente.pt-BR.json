@@ -102,6 +102,7 @@
   "assistant.op.AddCombinationOp": "Combinações novas",
   "assistant.op.TowerOp": "Torre gerada",
   "assistant.op.PolarCopyOp": "Cópia polar",
+  "assistant.op.LoadReductionOp": "Usos dos pisos (redução da NBR 6120)",
   "edit.addSeismicCase": "acrescentar caso sísmico {0}",
   "edit.importCsv": "importar modelo de CSV ({0} barras)",
   "edit.setCaseColor": "cor do caso {0}",

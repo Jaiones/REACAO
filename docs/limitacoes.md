@@ -895,6 +895,8 @@ Linhas da frente Formato, dona do `ModelFile.cs` (roadmap das versões, 0.4). De
 
 | Limitação | Peso | Detalhe |
 | --- | --- | --- |
+| Como passar: só perfis da família | Prática | `reacao_como_passar` procura na família do catálogo da barra (W com W, U com U) e refaz o cálculo de até 8 perfis; não sugere outra família, travamento, contraventamento nem mudança no concreto ou na madeira. |
+| Pedido do engenheiro: o que o cliente transcreve | Inerente | A bateria de pedidos (`EngineerRequestsTests`) confere o que o servidor devolve para o texto que o cliente de IA manda; a conversão de unidade e a pergunta pelo dado que falta continuam sendo do cliente, guiado pelas instruções e pela recusa com o motivo. |
 | Seleção pela diferença | Interface | O painel de propostas não seleciona na vista os elementos citados na diferença (issue #89, opcional). |
 | Console de scripts | Prática | Não há console de scripts dentro do aplicativo; os scripts rodam fora, pelo cliente Python. |
 | Pacotes publicados | Sem dados | O cliente Python instala do repositório com pip. Publicar no PyPI (e a API em C# no NuGet) depende de conta e token do João e de a API estabilizar (ADR 0094; roteiro 10.5). |
