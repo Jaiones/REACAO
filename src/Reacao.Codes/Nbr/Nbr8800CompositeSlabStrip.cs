@@ -75,6 +75,12 @@ public static class Nbr8800CompositeSlabStrip
         var concreteArea = ribWidth * dF;
         var ribSpacing = pitch / 1000;
 
+        // Momento negativo (formato 51): d até o centro da armadura, com o cobrimento da laje ou 25 mm (ABNT NBR 6118,
+        // Tabela 7.2, laje na classe II) e bitola de 10 mm; b_c é o fundo das nervuras de concreto por metro.
+        // shortcut: bitola de 10 mm e aço CA-50 adotados, porque o arquivo não os guarda; ler quando o formato tiver.
+        var negativeDepth = slab.Thickness + section.Height - (system.NegativeCover ?? 0.025) - 0.005;
+        var compressedWidth = (pitch - baseW) / pitch;
+
         if (data.M is null || data.K is null)
             notes.Add(new(CriteriaIssueKind.Note, "SEM_MK", "Sem m e k do fabricante: o cisalhamento longitudinal não foi verificado.", Nbr8800.Ref("N.3.1.2")));
 
@@ -101,6 +107,12 @@ public static class Nbr8800CompositeSlabStrip
             var m = both ? stations.MaxBy(s => s.My)! : stations.MaxBy(s => Math.Abs(s.My))!;
             if (both && -stations.Min(s => s.My) / width > hogging.Value)
                 hogging = (-stations.Min(s => s.My) / width, c.Name);
+            if (both && system.NegativeRebar is { } negative)
+            {
+                var h = stations.MinBy(s => s.My)!;
+                Keep("nbr8800.lajemista.negativo", "Laje mista: momento negativo", "N.3.1.1.1", c.Name, h.X, -h.My / width,
+                    d => Nbr8800CompositeSlab.NegativeMoment(negative, negativeDepth, compressedWidth, data.Fck, moment: d));
+            }
             var v = stations.MaxBy(s => Math.Abs(s.Vz))!;
             Keep("nbr8800.lajemista.momento", "Laje mista: momento positivo", "N.3.1.1.2", c.Name, m.X, Math.Abs(m.My) / width,
                 d => Nbr8800CompositeSlab.PositiveMoment(section, slab, data.Fy, d));
@@ -117,10 +129,30 @@ public static class Nbr8800CompositeSlabStrip
             notes.Add(new(CriteriaIssueKind.Error, "SEM_ESFORCOS", "Não há esforços de combinação última para a faixa."));
         else
         {
-            if (hogging.Value > 0)
+            if (hogging.Value > 0 && system.NegativeRebar is { } negative)
+            {
+                // Fissuração (N.3.2.1.1): pela pior combinação de serviço, que não é menor que a frequente pedida (a favor da segurança).
+                var service = forces.Combinations.Where(c => !c.Ultimate)
+                    .Select(c => (c.Name, Stations: forces.Stations(memberId, c.Name)))
+                    .Where(t => t.Stations.Count > 0)
+                    .Select(t => (t.Name, Station: t.Stations.MinBy(s => s.My)!))
+                    .Where(t => t.Station.My < 0)
+                    .ToList();
+                if (service.Count == 0)
+                    notes.Add(new(CriteriaIssueKind.Note, PendingChecks.CompositeSlabHogging,
+                        "Laje contínua: não há combinação de serviço com momento negativo nos resultados; a fissuração sobre o apoio não foi verificada.", Nbr8800.Ref("N.3.2.1.1")));
+                else
+                {
+                    var worst = service.MinBy(t => t.Station.My);
+                    var crack = Nbr8800CompositeSlab.NegativeCracking(negative, negativeDepth, compressedWidth, data.Fck, -worst.Station.My / width);
+                    checks["nbr8800.lajemista.fissuracao"] = new MemberCheck("nbr8800.lajemista.fissuracao", "Laje mista: fissuração sobre o apoio",
+                        Nbr8800.Ref("N.3.2.1.1"), worst.Name, worst.Station.X, crack.Trail.Value / crack.Resistance, crack.Trail);
+                }
+            }
+            else if (hogging.Value > 0)
                 notes.Add(new(CriteriaIssueKind.Note, PendingChecks.CompositeSlabHogging,
                     $"Laje contínua: momento negativo de {hogging.Value:0.##} kN·m/m sobre o apoio (combinação {hogging.Combination}). A armadura negativa "
-                    + "e a fissuração do concreto nessa região (pela ABNT NBR 6118) não são verificadas.", Nbr8800.Ref("N.3.2.1.1")));
+                    + "e a fissuração do concreto nessa região não são verificadas: informe a armadura negativa da laje.", Nbr8800.Ref("N.3.2.1.1")));
             else
                 notes.Add(new(CriteriaIssueKind.Note, "LAJE_MISTA_RETRACAO",
                     $"Laje biapoiada: armadura de retração e temperatura de no mínimo 0,1 % do concreto sobre a chapa, A_s ≥ {system.Topping.Value * 1000:0} mm²/m, "
@@ -145,7 +177,7 @@ public static class Nbr8800CompositeSlabStrip
 
                         if (f <= 0)
                             continue;
-                        var r = Nbr8800CompositeSlab.Punching(section, slab, load.LoadWidth, load.LoadLength, force: f);
+                        var r = Nbr8800CompositeSlab.Punching(section, slab, load.LoadWidth, load.LoadLength, transverseRebar: system.TransverseRebar ?? 0, force: f);
                         var u = f / r.Resistance;
                         if (!checks.TryGetValue("nbr8800.lajemista.puncao", out var old) || u > old.Utilization)
                         {
