@@ -213,6 +213,10 @@ public static partial class MemorialPdf
         return blocks;
     }
 
+    /// <summary>Atributos de uma forma do SVG como a figura do PDF os lê (para os testes).</summary>
+    internal static IReadOnlyDictionary<string, string> SvgAttributes(string tag) =>
+        Writer.Attributes().Matches(tag).ToDictionary(x => x.Groups[1].Value, x => x.Groups[2].Value);
+
     private sealed partial class Writer(SKDocument document, string header, string revision, IReadOnlyList<string> chapters,
         IReadOnlyList<int>? chapterPages, int totalPages)
     {
@@ -418,8 +422,9 @@ public static partial class MemorialPdf
         [GeneratedRegex(@"<(rect|polygon|line|circle|text)\b([^>]*?)(?:/>|>(.*?)</text>)", RegexOptions.Singleline)]
         private static partial Regex Shapes();
 
-        [GeneratedRegex(@"([a-zA-Z-]+)=""([^""]*)""")]
-        private static partial Regex Attributes();
+        // Nome com dígito (x1, y2 da linha): sem ele as linhas saíam todas no canto, de comprimento zero.
+        [GeneratedRegex(@"([a-zA-Z][a-zA-Z0-9-]*)=""([^""]*)""")]
+        internal static partial Regex Attributes();
 
         // Figura inteira na página (nunca cortada): reduz para caber na largura e em meia página, e passa de página se preciso.
         private static double D(string? v) =>
