@@ -35,6 +35,36 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void Furo_na_alma_da_viga_pela_13_2_5_1()
+    {
+        // Viga 20 × 50 de 5 m, cobrimento 3 cm (distância mínima à face: máx(5 cm; 2·3 cm) = 6 cm), momento positivo no vão.
+        var forces = new Forces([new(0, 0, 0, 100, 0, -60, 0), new(2.5, 0, 0, 0, 0, 120, 0), new(5, 0, 0, -100, 0, -60, 0)]);
+        MemberCheckResult Run(params MemberWebOpening[] holes)
+        {
+            var model = new StructuralModel();
+            model.AddNode(1, 0, 0, 0);
+            model.AddNode(2, 5, 0, 0);
+            model.AddMember(new Member(1, model.GetNode(1), model.GetNode(2), new RectangleSection(0.20, 0.50).ToCoreSection(),
+                Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam }, WebOpenings = holes });
+            return new ConcreteMemberDesigner().Check(model, forces).Single();
+        }
+
+        // Ø10 cm no meio do vão, 10 cm abaixo do eixo (zona tracionada), a 2,45 m do apoio (≥ 2h): dispensado (a, b, c),
+        // e a borda fica a 0,25 − 0,10 − 0,05 = 10 cm da face de baixo: aproveitamento 6/10.
+        var ok = Run(new MemberWebOpening(2.5, -0.10, 0.10, 0.10, WebOpeningShape.Circle));
+        Assert.Equal(0.6, ok.Checks.Single(k => k.Id == "FURO.nbr6118").Utilization, 9);
+        Assert.DoesNotContain(ok.Notes, n => n.Id is "FURO_SECAO_REMANESCENTE" or PendingChecks.WebOpeningsNote);
+        // 17 cm abaixo do eixo: borda a 3 cm da face, abaixo dos 6 cm, reprova (6/3 = 2).
+        Assert.Equal(2, Run(new MemberWebOpening(2.5, -0.17, 0.10, 0.10, WebOpeningShape.Circle)).Checks.Single(k => k.Id == "FURO.nbr6118").Utilization, 9);
+        // Ø15 cm no eixo: maior que 12 cm (b) e fora da zona tracionada (a): seção remanescente pendente.
+        var big = Run(new MemberWebOpening(2.5, 0, 0.15, 0.15, WebOpeningShape.Circle));
+        Assert.DoesNotContain(big.Checks, k => k.Id == "FURO.nbr6118");
+        var note = Assert.Single(big.Notes, n => n.Id == "FURO_SECAO_REMANESCENTE");
+        Assert.Contains("a, b", note.Message);
+        Assert.True(PendingChecks.IsPending(note));
+    }
+
+    [Fact]
     public void Viga_sob_laje_de_malha_grossa_fica_com_pendencia()
     {
         // Viga de 6 m na borda de uma laje 6 × 4: malha de 1 m (> ℓ/12 = 0,5 m) deixa a viga com esforço a menos
@@ -364,10 +394,10 @@ public class ConcreteMemberDesignerTests
     {
         var forces = new Forces([new(0, 0, 0, 150, 0, 0, 0), new(2.5, 0, 0, 0, 0, 120, 0), new(5, 0, 0, -150, 0, 0, 0)]);
         var reference = Assert.Single(new ConcreteMemberDesigner().Check(Model(0.20, 0.50, MemberRole.Beam), forces));
-        StructuralModel Renamed(string name)
+        StructuralModel Renamed(string name, double? fck = null, string? grade = null)
         {
             var model = new StructuralModel();
-            var mat = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial() with { Name = name, Kind = MaterialKind.CastInPlaceConcrete };
+            var mat = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial() with { Name = name, Kind = MaterialKind.CastInPlaceConcrete, Fck = fck, Grade = grade };
             model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 5, 0, 0), new RectangleSection(0.20, 0.50).ToCoreSection(), mat)
             {
                 Design = new MemberDesign { Role = MemberRole.Beam },
@@ -381,6 +411,14 @@ public class ConcreteMemberDesignerTests
         var nameless = Assert.Single(new ConcreteMemberDesigner().Check(Renamed("Concreto da obra"), forces));
         Assert.Equal(CheckStatus.NotChecked, nameless.Status);
         Assert.Contains("Concreto C30", Assert.Single(nameless.Notes, n => n.Id == "CONCRETO_SEM_FCK").Message, StringComparison.Ordinal);
+
+        // Formato 48: o f_ck ou a classe dos dados do material vêm antes do nome; se discordam do nome, vale o dado, com aviso.
+        foreach (var (name, fck, grade, diverges) in new[] { ("Concreto da obra", (double?)30e3, (string?)null, false), ("Concreto da obra", null, "C30", false), ("Concreto C25", 30e3, null, true) })
+        {
+            var r = Assert.Single(new ConcreteMemberDesigner().Check(Renamed(name, fck, grade), forces));
+            Assert.Equal(reference.Checks.Single(k => k.Id == "FLEXAO").Utilization, r.Checks.Single(k => k.Id == "FLEXAO").Utilization, 12);
+            Assert.Equal(diverges, r.Notes.Any(n => n.Id == "CONCRETO_CLASSE_DIVERGE"));
+        }
     }
 
     [Fact]

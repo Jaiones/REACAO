@@ -218,8 +218,9 @@ public sealed class PlateEditsTests
         h.Execute(PlateEdits.AddPlate(Square, new PlateSpec(0.001, SampleModels.Concrete, 1)));
         var set = Reacao.Editor.Results.AnalysisRunner.Run(h.Current, 1, TestContext.Current.CancellationToken);
         var state = set.States.First(s => s.Kind == Reacao.Editor.Results.ResultKind.Case);
-        Assert.Equal(4, state.Pieces[11].Count); // 4 m em trechos de 1 m
-        Assert.Equal((state.Pieces[11][2].Member, 0.5), state.Locate(11, 2.5));
+        // 4 m em trechos de 1 m mais as linhas de refino a 0,25 e 0,125 m de cada pilar (SlabBeamShearMeshTests).
+        Assert.Equal(8, state.Pieces[11].Count);
+        Assert.Equal((state.Pieces[11][4].Member, 0.5), state.Locate(11, 2.5));
         Assert.Contains(2.0, state.LoadBreakpoints(11)); // divisa entre trechos
 
         // A laje fina ainda trava a viga no plano (membrana), o que tira ~0,13 kN·m dos engastes: tolerância de 3% do

@@ -347,5 +347,17 @@
   "connections.alike.done": "The change also went into {0} identical connections. Ctrl+Z undoes them all.",
   "edit.connectionAlike": "edit {0} identical connections",
   "connections.generate.empty": "The model has no members yet: lay out the structure (Model › Generators or Member) and calculate before generating connections.",
-  "connections.generate.noClassic": "No classic connection to generate: only I-section frame beams and columns are joined, with the beam fitting the support. Connections of other members are created from chosen nodes (Create)."
+  "connections.generate.noClassic": "No classic connection to generate: only I-section frame beams and columns are joined, with the beam fitting the support. Connections of other members are created from chosen nodes (Create).",
+  "connections.rank.button": "Choose by analysis",
+  "connections.rank.tip": "Checks every type that fits this junction with the analysis forces and lists those that pass, lightest first.",
+  "connections.rank.noJunction": "Choose a beam-to-support connection (bases and splices are not included).",
+  "connections.rank.running": "Checking the types with the analysis forces…",
+  "connections.rank.ok": "passes ({0}), {1} kg",
+  "connections.rank.done": "{0} of {1} type(s) pass. Click Use on the one you want.",
+  "connections.rank.use": "Use",
+  "connections.rank.used": "Connection replaced. No other equal junction without a connection.",
+  "connections.rank.alike": "Connection replaced. {0} equal junction(s) without a connection: confirm below.",
+  "connections.rank.alikeRow": "Node {0}: support {1}, beam {2}",
+  "connections.rank.apply": "Build on the ticked ones",
+  "connections.rank.copied": "Built on {0} more junction(s), as a single undo step."
 }

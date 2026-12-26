@@ -609,5 +609,11 @@
   "stories.copied": "{0} copied to {1} story(ies) ({2}): from {3} to {4} members.",
   "stories.propagated": "{0} propagated to {1} story(ies) ({2}): {4} members in the model (before {3}).",
   "edit.copyStory": "copy story {0}",
-  "edit.propagateStory": "propagate story {0}"
+  "edit.propagateStory": "propagate story {0}",
+  "underlays.storey": "{0} (level {1:0.00} m)",
+  "underlays.storeys.title": "IFC storeys: tick the ones to use as underlays (one per storey, at its level).",
+  "underlays.storeys.confirm": "Import ticked",
+  "underlays.storeys.cancel": "Cancel",
+  "underlays.storeys.none": "No storey ticked: nothing was imported.",
+  "underlays.warnings": "IFC read with {0} warning(s): {1}"
 }

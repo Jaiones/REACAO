@@ -6,7 +6,7 @@ namespace Reacao.Solver.Tests;
 public class MeshedMemberDivisionsTests
 {
     /// <summary>
-    /// A viga que a malha da laje já partiu em 8 trechos não é partida de novo por "2 divisões"; o pilar, sem malha, é.
+    /// A viga que a malha da laje já partiu em 10 trechos não é partida de novo por "2 divisões"; o pilar, sem malha, é.
     /// Na análise linear a barra é exata com qualquer número de trechos, então a carga nas reações não muda.
     /// </summary>
     [Fact]
@@ -38,7 +38,8 @@ public class MeshedMemberDivisionsTests
         var analysis = AnalysisModel.Build(model);
 
         Assert.All(Enumerable.Range(1, 4), id => Assert.Equal(2, analysis.MemberPieces[id].Count));
-        Assert.All(Enumerable.Range(5, 4), id => Assert.Equal(8, analysis.MemberPieces[id].Count));
+        // 8 trechos de 0,5 m mais as linhas da malha a 12,5 cm de cada pilar (SlabBeamShearMeshTests).
+        Assert.All(Enumerable.Range(5, 4), id => Assert.Equal(10, analysis.MemberPieces[id].Count));
         var result = LinearStaticAnalysis.Run(analysis.Model, analysis.Model.LoadCases[0]);
         Assert.Equal(5 * 16, analysis.Model.Supports.Sum(s => result.Reaction(s.Node.Id).Fz), 1e-6);
     }
