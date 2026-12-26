@@ -40,7 +40,7 @@
         <DataGridTextColumn Header="{l:Tr optgroups.col.massBefore}" Binding="{Binding MassBefore}" Width="90" IsReadOnly="True" />
         <DataGridTextColumn Header="{l:Tr optgroups.col.massAfter}" Binding="{Binding MassAfter}" Width="90" IsReadOnly="True" />
         <DataGridTextColumn Header="{l:Tr optgroups.col.utilization}" Binding="{Binding Percent}" Width="90" IsReadOnly="True" />
-        <DataGridTextColumn Header="{l:Tr optgroups.col.status}" Binding="{Binding Status}" Width="120" IsReadOnly="True" />
+        <DataGridTextColumn Header="{l:Tr optgroups.col.status}" Binding="{Binding Status}" Width="2*" IsReadOnly="True" />
       </DataGrid.Columns>
     </DataGrid>
   </DockPanel>

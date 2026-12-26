@@ -54,6 +54,40 @@ public static partial class ProjectMemorial
             tables), outside);
     }
 
+    /// <summary>
+    /// Redução da NBR 6120 (6.12) aplicada: o que ela muda (só a força normal de dimensionamento dos pilares) e os pisos com
+    /// o uso e o αₙ da Tabela 19, de cima para baixo, numa prumada que passa por todos eles. Nulo sem a opção ou sem piso redutível.
+    /// </summary>
+    internal static (string Text, MemorialTable Table, MemorialTable? Cuts)? LoadReductionApplied(StructuralModel document, ResultDesignForces? forces = null)
+    {
+        if (!document.Analysis.LoadReduction || !document.LoadReductionFloors.Any(f => f.Reducible))
+            return null;
+        var floors = document.LoadReductionFloors.OrderByDescending(f => f.Elevation).ToList();
+        var alphas = Reacao.Codes.Nbr.Nbr6120.Edition2019.Rules.ReductionMultipliers(floors.Select(f => new Reacao.Codes.Nbr.FloorUse(f.Use, f.Reducible)).ToList());
+        var cases = document.LoadCases.Where(ResultDesignForces.Reducible).Select(c => c.Name).ToList();
+        var text = "Redução das cargas variáveis da ABNT NBR 6120:2019 (6.12 e Tabela 19) aplicada: a força normal de dimensionamento dos trechos de pilar usa a parcela " +
+                   $"dos casos variáveis de uso ({(cases.Count == 0 ? "nenhum caso redutível" : string.Join(", ", cases))}) reduzida piso a piso, N = N da combinação − Σ γ·(N do caso − Σ αₙ·ΔNₙ). " +
+                   "Vento, temperatura, ponte rolante e ações excepcionais não reduzem. Momentos, cortantes, reações de apoio, fundações e os diagramas seguem com a carga variável inteira.";
+        var table = new MemorialTable("Pisos da redução (de cima para baixo)", ["Cota (m)", "Uso", "Redutível", "αₙ"],
+            floors.Select((f, i) => (IReadOnlyList<string>)[N(f.Elevation), f.Use, f.Reducible ? "sim" : "não", N(alphas[i], "0.00")]).ToList());
+        // O que saiu de cada trecho de pilar (o mesmo que a tela da redução mostra), por caso: o valor aplicado.
+        MemorialTable? cuts = null;
+        if (forces?.Reduction is { Count: > 0 } reduction)
+        {
+            var model = forces.Set.Model ?? document;
+            var rows = reduction.OrderBy(kv => kv.Key).SelectMany(kv => kv.Value.Select(c =>
+            {
+                var m = model.Members.FirstOrDefault(x => x.Id == kv.Key);
+                var where = m is null ? "—" : $"{N(m.Start.X)}; {N(m.Start.Y)}; {N(Math.Min(m.Start.Z, m.End.Z))} a {N(Math.Max(m.Start.Z, m.End.Z))}";
+                return (IReadOnlyList<string>)[kv.Key.ToString(PtBr), where, c.Case, N(Math.Abs(c.Cut), "0.00")];
+            })).ToList();
+            cuts = new MemorialTable("Força normal tirada de cada trecho de pilar, por caso (antes do coeficiente da combinação)",
+                ["Trecho", "x; y; z (m)", "Caso", "Redução de N (kN)"], rows);
+        }
+
+        return (text, table, cuts);
+    }
+
     private static string Label(PanelShare s) => string.IsNullOrEmpty(s.Name) ? s.Panel.ToString(PtBr) : $"{s.Panel} ({s.Name})";
 
     private static string Ids(IReadOnlyList<int> ids) =>

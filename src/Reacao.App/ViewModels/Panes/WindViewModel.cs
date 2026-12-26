@@ -275,7 +275,10 @@ public sealed partial class WindViewModel : Document
         Error = "";
         if (Read() is not { } wind)
             return;
-        if (!HasPanels)
+        // Prédio lançado à mão, sem panos: os panos das fachadas saem junto, no mesmo passo do desfazer (percurso de 25/12).
+        var facades = HasPanels ? null : WindEdits.FacadePanels();
+        var doc = facades is null ? _document : facades.Apply(_document);
+        if (doc.LoadPanels.Count == 0)
         {
             Error = _l["wind.error.panels"];
             return;
@@ -284,7 +287,7 @@ public sealed partial class WindViewModel : Document
         WindGeneration g;
         try
         {
-            var model = ModelBridge.ToModel(_document with { Wind = wind });
+            var model = ModelBridge.ToModel(doc with { Wind = wind });
             g = WindCaseGenerator.Generate(model);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
@@ -293,8 +296,12 @@ public sealed partial class WindViewModel : Document
             return;
         }
 
-        _run(WindEdits.ApplyGenerated(wind, g.Cases.Select(c => c.Case).ToList()));
+        var made = doc.LoadPanels.Count - _document.LoadPanels.Count;
+        var cases = WindEdits.ApplyGenerated(wind, g.Cases.Select(c => c.Case).ToList());
+        _run(facades is null ? cases : cases with { Apply = d => cases.Apply(facades.Apply(d)) });
         Summary = string.Join(Environment.NewLine,
-            new[] { _l.Format("wind.summary", g.Cases.Count, g.DynamicPressure.ToString("0.###", _l.Culture)) }.Concat(g.Warnings));
+            new[] { _l.Format("wind.summary", g.Cases.Count, g.DynamicPressure.ToString("0.###", _l.Culture)) }
+                .Concat(made > 0 ? [_l.Format("wind.facadePanels", made)] : [])
+                .Concat(g.Warnings));
     }
 }

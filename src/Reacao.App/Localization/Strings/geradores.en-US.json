@@ -21,5 +21,6 @@
   "gen.tower.brace": "Diagonal section",
   "gen.tower.summary": "{0} members: {1} legs, {2} horizontals and {3} diagonals on {4} faces.",
   "gen.tower.invalid": "Tower dimensions: type numbers (whole sides and panels).",
-  "gen.tower.done": "Tower generated: {0} members. You can undo (Ctrl+Z)."
+  "gen.tower.done": "Tower generated: {0} members. You can undo (Ctrl+Z).",
+  "gen.truss.warn.tubeAngle": "A tube web meets the chord at {0}°: below 30° the welded joint is outside the verification range; use parallel chords or more panels."
 }

@@ -12,8 +12,9 @@ namespace Reacao.App.Views.Controls;
 /// Milhares de trechos de reta de uma cor e espessura num desenho só, direto no Skia. Uma geometria com caneta obriga o
 /// Avalonia a medir o contorno do traço (centenas de milissegundos com dezenas de milhares de trechos), e um DrawLine por
 /// trecho custa o mesmo na gravação do quadro; aqui o limite é a área da vista.
+/// <c>fast</c>: um pixel sem suavização, para a câmera em movimento.
 /// </summary>
-internal sealed class StrokeBatch(Rect bounds, uint argb, double thickness, float[] segments) : ICustomDrawOperation
+internal sealed class StrokeBatch(Rect bounds, uint argb, double thickness, float[] segments, bool fast = false) : ICustomDrawOperation
 {
     public Rect Bounds => bounds;
 
@@ -40,9 +41,9 @@ internal sealed class StrokeBatch(Rect bounds, uint argb, double thickness, floa
         using var paint = new SKPaint
         {
             Color = new SKColor(argb),
-            StrokeWidth = (float)thickness,
-            StrokeCap = SKStrokeCap.Round,
-            IsAntialias = true,
+            StrokeWidth = fast ? 0 : (float)thickness, // zero: um pixel, o traço mais barato
+            StrokeCap = fast ? SKStrokeCap.Butt : SKStrokeCap.Round,
+            IsAntialias = !fast,
             Style = SKPaintStyle.Stroke,
         };
         var points = new SKPoint[segments.Length / 2];

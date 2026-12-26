@@ -22,6 +22,12 @@ public sealed record GroupChoice(string Name, IReadOnlyList<int> Members, string
 {
     /// <summary>Seção proposta (o perfil escolhido, no mesmo eixo da barra).</summary>
     public required Section Section { get; init; }
+
+    /// <summary>
+    /// Com <see cref="Ok"/> falso, por que nenhum perfil atendeu: o que reprova no mais pesado da família, com os esforços
+    /// da última análise, e em qual barra; ou que o cálculo não fechou.
+    /// </summary>
+    public string? Reason { get; init; }
 }
 
 /// <summary>Proposta da troca pelo mais leve: um passo de desfazer em <see cref="Edit"/>.</summary>
@@ -259,7 +265,11 @@ public static class GroupOptimizer
             ? new GroupChoice(w.Group.Name, w.Group.Members, MixedName(document, w.Group), chosen[i].Designation,
                 Mass(document, w.Group.Members), Mass(current, w.Group.Members), utilization[i], true) { Section = Make(chosen[i], w.Axis, document.Members[w.Group.Members[0]].Section)! }
             : new GroupChoice(w.Group.Name, w.Group.Members, MixedName(document, w.Group), MixedName(document, w.Group),
-                Mass(document, w.Group.Members), Mass(document, w.Group.Members), 0, false) { Section = document.Members[w.Group.Members[0]].Section }).ToList();
+                Mass(document, w.Group.Members), Mass(document, w.Group.Members), 0, false)
+            {
+                Section = document.Members[w.Group.Members[0]].Section,
+                Reason = Why(current, w.Group.Members, w.Profiles[^1], w.Axis, lastForces, designer, cancellationToken),
+            }).ToList();
         var changed = choices.Where(g => g.Ok && g.Before != g.After).ToList();
         var edit = Accept(changed);
         return new OptimizeResult(choices, analyses, converged, edit, skipped)
@@ -443,6 +453,21 @@ public static class GroupOptimizer
             .Select(r => r.Connection.Id).ToHashSet();
         var was = Failing(before, beforeForces);
         return Failing(after, afterForces).Where(id => !was.Contains(id)).Order().ToList();
+    }
+
+    /// <summary>Motivo de nenhum perfil atender: a verificação que mais reprova no mais pesado da família (Reason).</summary>
+    private static string Why(ModelDocument current, IReadOnlyList<int> members, CatalogProfile heaviest, BendingAxis axis, IDesignForces? forces,
+        Func<StructuralModel, IMemberDesigner> designer, CancellationToken cancellationToken)
+    {
+        if (forces is null)
+            return "o cálculo não fechou com os perfis em teste";
+        var failing = Trial(current, members, heaviest, axis, forces, designer, cancellationToken).Where(r => !Passes(r)).ToList();
+        if (failing.Count == 0)
+            return $"o mais pesado da família ({heaviest.Designation}) atende com os esforços da última análise, mas não com os dos outros grupos trocados: aplique o que atende e rode de novo";
+        var worst = failing.MaxBy(r => r.Utilization)!;
+        return worst.Checks.Where(c => !c.Ok).MaxBy(c => c.Utilization) is { } c
+            ? $"nem o mais pesado da família ({heaviest.Designation}) atende: {c.Title} a {c.Utilization * 100:0} % na barra {worst.MemberId}"
+            : $"o mais pesado da família ({heaviest.Designation}) não é verificado na barra {worst.MemberId}: {worst.Notes.FirstOrDefault()?.Message ?? "sem motivo dado"}";
     }
 
     private static bool Passes(MemberCheckResult r) =>

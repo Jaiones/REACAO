@@ -291,9 +291,8 @@ public class TubeJointBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
         var last = await Collapse("colapso", data);
         Output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"nó {(k ? "K" : "T")} {(round ? "circular" : "retangular")}: norma {norm:F0} kN, colapso {last:F0} kN, razão {last / norm:F2}"));
 
-        // Diagonal estreita (β < 0,6) em banzo esbelto (b₀/t₀ > 15): a fórmula da tabela 7.10 passa da carga a 3% de b₀, até 0,76
-        // (docs/limitacoes.md, "Nó soldado de treliça em tubo").
-        Assert.InRange(last / norm, k && !round && b < 0.6 * b0 ? 0.75 : 1.0, 2.0);
+        // No K retangular com β < 0,6 e b₀/t₀ > 15 a verificação usa (N_7.10 + 2·N_7.11)/3; só a tabela 7.10 daria 0,82 no caso de β 0,45.
+        Assert.InRange(last / norm, 1.0, 2.0);
     }
 
     /// <summary>

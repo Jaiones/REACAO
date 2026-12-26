@@ -25,6 +25,53 @@ public static class WindEdits
         return d.LoadPanels.Values.Any(Interior) ? d.LoadPanels.Values.Where(p => !Interior(p)).Select(p => p.Id).Order().ToList() : null;
     }
 
+    /// <summary>
+    /// Panos nas quatro fachadas do retângulo envolvente dos nós, um por vão e por andar: cada retângulo da fachada com
+    /// nó nos quatro cantos. É o que o vento precisa num prédio lançado à mão (barras e lajes, sem panos).
+    /// shortcut: só fachadas no contorno retangular (planta em L ou recortada fica sem os panos recuados); desenhe esses à mão.
+    /// </summary>
+    public static EditCommand FacadePanels() => new("edit.facadePanels", d =>
+    {
+        const double tol = 1e-3;
+        if (d.Nodes.Count < 4)
+            return d;
+        var nodes = d.Nodes.Values.ToList();
+        var (x0, x1, y0, y1) = (nodes.Min(n => n.X), nodes.Max(n => n.X), nodes.Min(n => n.Y), nodes.Max(n => n.Y));
+        if (x1 - x0 < tol || y1 - y0 < tol)
+            return d;
+        // Cada fachada: o plano (x ou y fixo) e o eixo horizontal ao longo dela.
+        var sides = new (Func<Node, bool> On, Func<Node, double> U, Func<double, double, Reacao.Editor.Scene.Vec3> At)[]
+        {
+            (n => Math.Abs(n.Y - y0) < tol, n => n.X, (u, z) => new(u, y0, z)),
+            (n => Math.Abs(n.X - x1) < tol, n => n.Y, (u, z) => new(x1, u, z)),
+            (n => Math.Abs(n.Y - y1) < tol, n => n.X, (u, z) => new(u, y1, z)),
+            (n => Math.Abs(n.X - x0) < tol, n => n.Y, (u, z) => new(x0, u, z)),
+        };
+        foreach (var (on, u, at) in sides)
+        {
+            var face = nodes.Where(on).ToList();
+            bool Has(double uu, double z) => face.Any(n => Math.Abs(u(n) - uu) < tol && Math.Abs(n.Z - z) < tol);
+            var us = Distinct(face.Select(u));
+            var zs = Distinct(face.Select(n => n.Z));
+            for (var i = 0; i + 1 < us.Count; i++)
+                for (var j = 0; j + 1 < zs.Count; j++)
+                    if (Has(us[i], zs[j]) && Has(us[i + 1], zs[j]) && Has(us[i + 1], zs[j + 1]) && Has(us[i], zs[j + 1]))
+                        d = PanelEdits.Add([at(us[i], zs[j]), at(us[i + 1], zs[j]), at(us[i + 1], zs[j + 1]), at(us[i], zs[j + 1])],
+                            PanelDistribution.TwoWay, null, null, 0).Apply(d);
+        }
+
+        return d;
+
+        static List<double> Distinct(IEnumerable<double> values)
+        {
+            var list = new List<double>();
+            foreach (var v in values.Order())
+                if (list.Count == 0 || v - list[^1] > tol)
+                    list.Add(v);
+            return list;
+        }
+    });
+
     /// <summary>Troca os dados de vento do projeto (nulo = sem vento). Os casos já gerados ficam.</summary>
     public static EditCommand Set(WindSettings? wind) =>
         new("edit.setWind", d => Equals(d.Wind, wind) ? d : d with { Wind = wind });

@@ -41,6 +41,8 @@ public sealed class GalleryBuildingDefaultsTests : IDisposable
         Assert.Equal("", vm.Wind.Error);
         // P-Delta ligada pelo gerador (NBR 8800:2024, 4.10.7.1.4 a): sem ela, os pilares mais carregados ficam com pendência.
         Assert.True(vm.Session.Document.Analysis.PDelta.Enabled);
+        // Desaprumo h/333 em X e Y para o peso próprio e a sobrecarga (4.10.7.1.1), refeito a cada cálculo.
+        Assert.Equal(4, vm.Session.Document.LoadCases.Count(c => c.Imperfection is { Angle: 1.0 / 333 }));
         await vm.RunAnalysisAsync();
         Assert.True(vm.HasResults);
 
