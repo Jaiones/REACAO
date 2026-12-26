@@ -502,6 +502,11 @@ public static class AnalysisRunner
 
             Ribs.AddOrUpdate(analysis.Model, analysis.PlateRibs);
             Solids.AddOrUpdate(analysis.Model, analysis.PlateSolidShells);
+            var locked = model.Plates.Where(p => SlabChecks.TwistLocked(analysis.Model, p)).ToList();
+            if (locked.Count > 0)
+                messages.Add(new ResultMessage(MessageSeverity.Warning, "NERVURADA_EM_TRIANGULOS",
+                    $"Lajes {string.Join(", ", locked.Select(p => p.Name ?? p.Id.ToString()))}: {SlabChecks.TwistLockedText}",
+                    locked.Select(p => new EntityRef(EntityKind.Plate, p.Id)).ToList()));
             messages.AddRange(analysis.Notes.Select(n => new ResultMessage(MessageSeverity.Note, "MODELO_DE_ANALISE", n, [])));
             messages.AddRange(analysis.LostLoads.Select(n => new ResultMessage(MessageSeverity.Warning, "CARGA_FORA_DO_CALCULO", n, [])));
             if (analysis.MemberPieces.Count > 0)

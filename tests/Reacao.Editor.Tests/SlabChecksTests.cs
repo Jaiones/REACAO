@@ -764,6 +764,43 @@ public sealed class SlabChecksTests
         Assert.Empty(SlabChecks.Flexure(m, set)); // a nervurada não entra na aba das maciças
     }
 
+    /// <summary>
+    /// Nervurada em duas direções com um canto cortado (malha com triângulos): o triângulo prende a torção reduzida da casca
+    /// equivalente (ShellFeatureTests, Fator_de_torcao_...), o momento positivo da nervura sairia baixo, então o cálculo avisa e
+    /// a laje sai sem verificação em vez de "atende". A mesma laje retangular (só quadriláteros) é verificada.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ribbed_two_way_slab_meshed_with_triangles_is_not_verified(bool triangles)
+    {
+        var m = new StructuralModel();
+        Vector3[] outline = triangles
+            ? [new(0, 0, 0), new(4, 0, 0), new(4, 3, 0), new(3, 4, 0), new(0, 4, 0)]
+            : [new(0, 0, 0), new(4, 0, 0), new(4, 4, 0), new(0, 4, 0)];
+        var system = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.6, RibWidth = 0.10, TotalHeight = 0.30, Topping = 0.05 };
+        m.SetPlate(new Plate(1, outline, 0.30, C30, 0.5) { Name = "L1", LocalAxisX = new Vector3(1, 0, 0), System = system });
+        var q = new LoadCase("Q");
+        q.Add(new PlatePressure(1, -Q));
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.0));
+        var id = 1;
+        foreach (var c in outline)
+            m.AddSupport(new Support(m.AddNode(id++, c.X, c.Y, 0), [true, true, true, false, false, false]));
+        var post = m.AddNode(100, 0, 0, -1); // o cálculo recusa modelo sem barras
+        m.AddSupport(new Support(post, [true, true, true, false, false, false]));
+        m.AddMember(new Member(100, post, m.GetNode(1), new Section("fio", 1e-4, 1e-10, 1e-10, 1e-10), C30));
+
+        var set = Run(m);
+        Assert.DoesNotContain(set.Messages, x => x.Severity == MessageSeverity.Error);
+        var row = Assert.Single(SlabChecks.Ribbed(m, set));
+        Assert.Equal(triangles, set.Messages.Any(x => x.Code == "NERVURADA_EM_TRIANGULOS"));
+        if (triangles)
+            Assert.Equal(SlabChecks.TwistLockedText, row.Error);
+        else
+            Assert.Null(row.Error);
+    }
+
     [Fact]
     public void Unbonded_increase_uses_the_span_between_the_column_lines_around_the_station()
     {

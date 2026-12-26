@@ -310,6 +310,23 @@ public static partial class SlabChecks
             ribs.GetValueOrDefault(p.Id) is [var first, ..] ? WithTopping(ribModel.GetMember(first), p.System!.RibSpacing ?? 0, p.System.Topping ?? 0) : 1)).ToList();
     }
 
+    /// <summary>Por que a nervurada bidirecional com triângulos na malha fica sem verificação.</summary>
+    internal const string TwistLockedText = "A malha desta nervurada em duas direções tem triângulos (contorno torto ou abertura fora do esquadro), "
+        + "e o triângulo não deixa a casca torcer como a nervurada: o momento positivo da nervura sairia baixo, contra a segurança. "
+        + "Use contorno e aberturas com lados paralelos ou perpendiculares, para a malha sair em quadriláteros.";
+
+    /// <summary>
+    /// Nervurada bidirecional cuja casca equivalente tem triângulos com a torção reduzida (<see cref="ShellModifiers.Twist"/>):
+    /// o triângulo de w linear prende a torção pelo cortante parasita e o fator quase não vale (docs/limitacoes.md).
+    /// </summary>
+    internal static bool TwistLocked(StructuralModel analysis, Plate plate)
+    {
+        if (plate.System is not { Type: SlabType.Ribbed, TwoWay: true })
+            return false;
+        var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
+        return analysis.Shells.Any(x => x.Id > first && x.Id <= first + AnalysisModel.PlateShellBlock && x.IsTriangle && x.Modifiers is { Twist: < 1 });
+    }
+
     private static RibbedSlabRow RibbedOf(StructuralModel document, ResultSet set, ResultDesignForces forces, IReadOnlyList<string> ultimate,
         Plate plate, IReadOnlyList<int>? ribIds, double topping)
     {
@@ -324,6 +341,8 @@ public static partial class SlabChecks
             return Fail("Faltam o entre-eixo, a nervura, a altura total ou a capa.");
         if (ultimate.Count == 0)
             return Fail("Não há combinações últimas nos resultados.");
+        if (TwistLocked(set.Model!, plate))
+            return Fail(TwistLockedText);
         var cover = Criteria(document).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         var d = h - cover - Bar / 2;
         if (!(d > hf))
