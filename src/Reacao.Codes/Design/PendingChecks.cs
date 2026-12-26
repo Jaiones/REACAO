@@ -26,7 +26,7 @@ public static class PendingChecks
         "ATERRO_NAO_INFORMADO", // fundação sem a altura do aterro: solo e arrancamento só com o peso do concreto
         "VIGA_ALAVANCA", // sapata de divisa: a viga alavanca tem os esforços, mas a seção não está na fundação
         "CORTANTE_PILAR_CIRCULAR",
-        CompositeSlabOmissions, // laje mista: momento negativo, punção, fissuração e flecha final
+        CompositeSlabHogging, // laje mista contínua: armadura negativa e fissuração sobre o apoio (N.3.2.1.1)
         "VIGA_MISTA_OMISSOES", // viga mista sem o cisalhamento longitudinal da laje e sem a fissuração
         "ESFORCOS_SEM_2A_ORDEM", // análise linear em estrutura de média ou grande deslocabilidade (4.10.7)
         "FADIGA_PONTE_NAO_VERIFICADA", // barra de caminho de ponte sem as chaves da fadiga (Anexo H)
@@ -44,8 +44,8 @@ public static class PendingChecks
         PreliminaryBaseNote, // base de apoio pré-dimensionada pelo programa, não gravada no modelo
     };
 
-    /// <summary>Laje mista (Anexo N) com o que a faixa ainda não verifica.</summary>
-    public const string CompositeSlabOmissions = "LAJE_MISTA_OMISSOES";
+    /// <summary>Laje mista contínua (Anexo N): momento negativo sem a armadura negativa e a fissuração verificadas.</summary>
+    public const string CompositeSlabHogging = "LAJE_MISTA_MOMENTO_NEGATIVO";
 
     /// <summary>Base de pilar sem ligação gravada, verificada com a base que o gerador faria (pré-dimensionamento).</summary>
 
