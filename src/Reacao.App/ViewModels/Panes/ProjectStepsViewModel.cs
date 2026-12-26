@@ -49,6 +49,8 @@ public sealed partial class ProjectStepsViewModel : Document
     /// <summary>A primeira etapa por fazer, ou nula com tudo feito.</summary>
     public ProjectStepRow? Next => Rows.FirstOrDefault(r => r.IsNext);
 
+    public bool HasNext => Next is not null;
+
     [RelayCommand]
     public void Refresh()
     {
@@ -89,7 +91,10 @@ public sealed partial class ProjectStepsViewModel : Document
 
         Rows.Clear();
         var n = 0;
-        var next = Array.FindIndex(steps, s => !s.Done);
+        // Os dados da obra só vão para o memorial: não são o próximo passo enquanto falta cargas, cálculo ou verificação.
+        var next = Array.FindIndex(steps, s => !s.Done && s.Key != "work");
+        if (next < 0)
+            next = Array.FindIndex(steps, s => !s.Done);
         foreach (var s in steps)
         {
             var command = s.Command;
@@ -97,6 +102,8 @@ public sealed partial class ProjectStepsViewModel : Document
         }
 
         var missing = steps.Take(steps.Length - 1).Count(s => !s.Done);
+        OnPropertyChanged(nameof(Next));
+        OnPropertyChanged(nameof(HasNext));
         Summary = missing == 0 ? _l["steps.summary.ready"] : _l.Format("steps.summary", missing, steps.Length - 1);
     }
 }

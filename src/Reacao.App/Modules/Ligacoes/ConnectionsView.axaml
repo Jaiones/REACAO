@@ -62,12 +62,18 @@
                 </ComboBox>
                 <Button Content="{l:Tr connections.new}" Command="{Binding CreateCommand}" Classes="accent" />
                 <Button Content="{l:Tr connections.generate}" Command="{Binding GenerateCommand}" ToolTip.Tip="{l:Tr connections.generate.tip}" />
-                <Button Content="{l:Tr connections.project.button}" Command="{Binding ProposeProjectCommand}" ToolTip.Tip="{l:Tr connections.project.tip}" />
-                <Button Content="{l:Tr connections.project.redo}" Command="{Binding RedoProjectCommand}" ToolTip.Tip="{l:Tr connections.project.redo.tip}" />
-                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" ToolTip.Tip="{l:Tr connections.project.maxExtra.tip}">
-                  <TextBlock Text="{l:Tr connections.project.maxExtra}" FontSize="12" VerticalAlignment="Center" />
-                  <NumericUpDown Value="{Binding MaxExtraPercent}" Minimum="0" Maximum="50" Increment="5" FormatString="0" Width="96" />
-                  <TextBlock Text="%" FontSize="12" VerticalAlignment="Center" />
+                <!-- Projeto inteiro em duas linhas, para a faixa caber na janela (percurso de novato, 26/12: "Rígida" saía cortada). -->
+                <StackPanel Spacing="4" VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Button Content="{l:Tr connections.project.button}" Command="{Binding ProposeProjectCommand}" ToolTip.Tip="{l:Tr connections.project.tip}" Padding="8,2" />
+                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" ToolTip.Tip="{l:Tr connections.project.maxExtra.tip}">
+                      <TextBlock Text="{l:Tr connections.project.maxExtra}" FontSize="12" VerticalAlignment="Center" />
+                      <NumericUpDown Value="{Binding MaxExtraPercent}" Minimum="0" Maximum="50" Increment="5" FormatString="0" Width="52"
+                                     ShowButtonSpinner="False" MinHeight="24" Padding="4,0" VerticalContentAlignment="Center" />
+                      <TextBlock Text="%" FontSize="12" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </StackPanel>
+                  <Button Content="{l:Tr connections.project.redo}" Command="{Binding RedoProjectCommand}" ToolTip.Tip="{l:Tr connections.project.redo.tip}" Padding="8,2" />
                 </StackPanel>
                 <Button Content="{l:Tr connections.project.board}" Command="{Binding OpenProjectBoardCommand}" IsVisible="{Binding HasProjectProposal}" />
                 <!-- Duas escolhas da geração (João, 21/12): parafusada ou soldada, articulada ou rígida. -->
@@ -475,6 +481,8 @@
             <TextBlock Text="{l:Tr connections.project.title}" FontSize="14" FontWeight="SemiBold" />
             <TextBlock Text="{l:Tr connections.project.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
             <TextBlock Text="{Binding ProjectStatus}" FontSize="12.5" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ProjectOutside}" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource R.Warn}"
+                       IsVisible="{Binding ProjectOutside, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             <ProgressBar IsIndeterminate="{Binding !ProgressKnown}" Value="{Binding ProjectProgress}" Minimum="0" Maximum="1"
                          IsVisible="{Binding IsProposingProject}" Height="4" />
           </StackPanel>

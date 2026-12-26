@@ -16,6 +16,20 @@
         <TextBlock Text="{Binding Summary}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
         <Button Content="{l:Tr steps.refresh}" Command="{Binding RefreshCommand}" FontSize="12" />
       </StackPanel>
+      <!-- O próximo passo em cima, sem rolar a lista (percurso de novato, 26/12: no painel ao lado do 3D ele ficava abaixo da dobra). -->
+      <Border Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Accent}" BorderThickness="2" CornerRadius="6" Padding="12,8"
+              IsVisible="{Binding HasNext}">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="2">
+            <TextBlock FontSize="13" FontWeight="SemiBold">
+              <Run Text="{l:Tr steps.nextTitle}" /><Run Text=" " /><Run Text="{Binding Next.Title, FallbackValue=''}" />
+            </TextBlock>
+            <TextBlock Text="{Binding Next.Detail, FallbackValue=''}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+          </StackPanel>
+          <Button Grid.Column="1" Content="{Binding Next.Action, FallbackValue=''}" Command="{Binding Next.Go, FallbackValue={x:Null}}" Classes="accent"
+                  FontSize="12" VerticalAlignment="Center" Margin="10,0,0,0" />
+        </Grid>
+      </Border>
       <ItemsControl ItemsSource="{Binding Rows}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="p:ProjectStepRow">

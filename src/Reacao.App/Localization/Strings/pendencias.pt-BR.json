@@ -4,7 +4,7 @@
   "checks.summaryPending": "{0} atendem com pendência (a nota diz o que falta).",
   "pend.title": "Pendências:",
   "pend.notChecked": "{0} barra(s) não verificada(s).",
-  "pend.pending": "{0} barra(s) atendem com pendência: parte da verificação não foi feita.",
+  "pend.pendingWhich": "{0} barra(s) atendem com pendência, parte da verificação não foi feita (barras {1}). A mais comum: {2}.",
   "pend.messages": "{0} aviso(s) do cálculo no painel Mensagens.",
   "pend.multiplanar": "{0} nó(s) de tubo em vários planos com tipos diferentes ou ângulo fora das tabelas 7.9/7.20 da EN 1993-1-8: a norma não os cobre e eles ficam pendentes (nós {1}). Resolva por ensaio, elementos finitos ou outro detalhe.",
   "pend.tubeJoints": "{0} nó(s) soldado(s) de tubo não fecham (reprovam ou ficam fora do domínio da verificação): nós {1}. Veja a janela de Ligações."

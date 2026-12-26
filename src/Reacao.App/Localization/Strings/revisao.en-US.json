@@ -27,6 +27,7 @@
   "steps.title": "What's missing",
   "steps.refresh": "Refresh",
   "steps.next": "Structure approved. Next step: {0}. {1}",
+  "steps.nextTitle": "Next step:",
   "steps.go": "Open",
   "steps.summary": "{0} of {1} steps missing before the report.",
   "steps.summary.ready": "All set: generate the report.",
