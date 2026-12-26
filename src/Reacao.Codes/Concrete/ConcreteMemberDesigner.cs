@@ -239,6 +239,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação frequente calculada: a abertura de fissuras (17.3.3) não foi verificada."));
 
         notes.AddRange(Suspension(model, m, h, forces));
+        notes.AddRange(CoarseSlabMesh(model, m));
 
         // Compressão relevante pede flexo-compressão (17.2.5), que a viga não faz: não verificada, em vez de "atende".
         if (-stations.Min(s => s.F.N) > 0.1 * concrete.Fcd * ac)
@@ -355,6 +356,34 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     {
         var (a, b) = o.Start.Id == from.Id ? (o.Start, o.End) : (o.End, o.Start);
         return new Vector3((b.X - a.X) / o.Length, (b.Y - a.Y) / o.Length, (b.Z - a.Z) / o.Length);
+    }
+
+    /// <summary>
+    /// Laje maciça apoiada na viga com malha grossa: a carga da casca junto ao pilar desce direto no nó, e a viga perde
+    /// esforço (prédio de 16 pavimentos da UFRJ, contra a malha de 0,25 m: malha de 0,5 m, −3 % no momento e −9 % na
+    /// cortante da ponta; 1 m, −20 % e −39 %). Pendência quando a malha passa de ℓ/12 da viga. shortcut: só a laje com
+    /// uma borda colinear à viga; trocar por uma medida pela reação da casca se aparecer viga dentro da laje.
+    /// </summary>
+    private static IEnumerable<CriteriaIssue> CoarseSlabMesh(StructuralModel model, Member m)
+    {
+        var (a, b) = (m.StartPoint, m.EndPoint);
+        var dir = (b - a).Normalized();
+        static double ToSegment(Vector3 x, Vector3 p, Vector3 q)
+        {
+            var pq = q - p;
+            var t = Math.Clamp(Vector3.Dot(x - p, pq) / Vector3.Dot(pq, pq), 0, 1);
+            return (x - (p + pq * t)).Length;
+        }
+
+        var coarse = model.Plates.Where(p => p.Kind == PlateKind.Slab && p.MeshSize > m.Length / 12 + 1e-9).FirstOrDefault(p =>
+            Enumerable.Range(0, p.Outline.Count).Any(e =>
+            {
+                var (p0, p1) = (p.Outline[e], p.Outline[(e + 1) % p.Outline.Count]);
+                return Math.Abs(Vector3.Dot((p1 - p0).Normalized(), dir)) > 0.999 && ToSegment((a + b) * 0.5, p0, p1) < 0.01;
+            }));
+        if (coarse is not null)
+            yield return new CriteriaIssue(CriteriaIssueKind.Note, "MALHA_LAJE_GROSSA",
+                $"A laje {coarse.Id} apoiada nesta viga tem malha de {coarse.MeshSize:0.##} m, acima de ℓ/12 = {m.Length / 12:0.##} m: parte da carga da laje desce direto no pilar, e o momento e a cortante da viga podem estar abaixo do real. Refine a malha da laje.");
     }
 
     /// <summary>
