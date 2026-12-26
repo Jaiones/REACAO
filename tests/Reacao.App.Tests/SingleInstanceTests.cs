@@ -23,6 +23,20 @@ public sealed class SingleInstanceTests
     }
 
     [Fact]
+    public void O_pipe_ja_atende_quando_Listen_volta()
+    {
+        // Máquina ocupada (CI em 26/12): a tarefa que atende só começa depois; a segunda instância não pode desistir.
+        for (var i = 0; i < 50; i++)
+        {
+            var name = "ReacaoTeste-" + Guid.NewGuid().ToString("N");
+            using var first = new SingleInstance(name);
+            first.Listen();
+            using var second = new SingleInstance(name);
+            Assert.True(second.Send("x", timeoutMs: 0));
+        }
+    }
+
+    [Fact]
     public void Sem_primeira_instancia_respondendo_a_segunda_abre_a_propria_janela()
     {
         using var alone = new SingleInstance("ReacaoTeste-" + Guid.NewGuid().ToString("N"));
