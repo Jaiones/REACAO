@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Reacao.Core.Model;
 using Reacao.Editor.Assistant;
 using Reacao.Editor.Session;
 using Reacao.Mcp.Tools;
@@ -77,6 +78,32 @@ public sealed class MidwayFailureTests
             Assert.Null(line.Deslocabilidade);
             Assert.Contains(line.Notas, n => n.Contains("ΔM negativo"));
             Assert.Contains(line.Notas, n => n.Contains("contra a força horizontal"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// Imperfeição inicial por casos de forças nocionais (h/333, NBR 8800 4.10.7) também atende: o aviso de "sem imperfeição"
+    /// só sai quando não há desaprumo na análise nem caso de imperfeição no modelo (galpão IBLab da v1.0, 26/12).
+    /// </summary>
+    [Fact]
+    public void Casos_de_imperfeicao_tiram_o_aviso_de_sem_imperfeicao()
+    {
+        var path = Frame("engaste", """
+            ,{"tipo":"acrescentar_carga_nodal","caso":"Q","nos":[2,3],"fz":-100,"fx":5},
+             {"tipo":"acrescentar_combinacao","nome":"ELU 1","fatores":{"Q":1.5}}
+            """);
+        try
+        {
+            Assert.Contains("Sem imperfeição inicial", StabilityTools.Stability(path).Aviso);
+            var model = Reacao.Core.IO.ModelFile.Load(path);
+            var q = model.LoadCases.Single(c => c.Name == "Q");
+            model.AddLoadCase(new LoadCase("Imperfeição X (Q)") { Imperfection = new ImperfectionLink(q, LoadDirection.GlobalX, 1 / 333.0) });
+            Reacao.Core.IO.ModelFile.Save(model, path);
+            Assert.DoesNotContain("Sem imperfeição inicial", StabilityTools.Stability(path).Aviso ?? string.Empty);
         }
         finally
         {
