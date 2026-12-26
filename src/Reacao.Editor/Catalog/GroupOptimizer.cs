@@ -453,6 +453,9 @@ public static class GroupOptimizer
 
         public double DeflectionSpanFactor(int memberId) => inner.DeflectionSpanFactor(memberId);
 
+        // O fator é o do perfil calculado, que está na flecha lida.
+        public double CompositeStiffness(int memberId) => inner.CompositeStiffness(memberId);
+
         // Sem NodeDisplacement: o topo do pilar depende da estrutura inteira, não do perfil em teste; quem o limita é driftRatio.
 
         // Na flecha separada, a vertical cresce com I_y e a horizontal com I_z do perfil em teste.

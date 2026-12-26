@@ -103,6 +103,15 @@ public sealed partial class StoriesViewModel : Document
     [RelayCommand]
     private void Copy() => Run(replace: false);
 
+    /// <summary>Marca todos os destinos (ou desmarca, se já estão todos): o tipo para os outros oito num clique.</summary>
+    [RelayCommand]
+    private void PickAll()
+    {
+        var all = Targets.All(t => t.Picked);
+        foreach (var t in Targets)
+            t.Picked = !all;
+    }
+
     /// <summary>Substitui o conteúdo dos marcados pela cópia da origem (propagar a mudança para os iguais).</summary>
     [RelayCommand]
     private void Propagate() => Run(replace: true);
