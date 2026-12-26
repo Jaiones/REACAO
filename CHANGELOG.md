@@ -119,6 +119,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Verificar as ligações rígidas pelos elementos finitos ficou mais rápido (prédio de aço com 382 ligações: de 129 s para 99 s), com os mesmos resultados.
 - Gerar e verificar as ligações do galpão ficou um terço mais rápido (8,5 para 5,6 s e 16,2 para 10,4 s), com o mesmo relatório: o contato entre as chapas é achado com uma fatoração em vez de cinco.
 - Gerar as ligações do prédio de aço em 9 s, com o mesmo resultado: a conferência da solda do pilar na placa de base tinha levado de 13 para 29 s, porque procurava o perfil em todos os catálogos a cada combinação; e as bases são dimensionadas em paralelo.
+- Verificar as barras de aço de um galpão com ponte rolante (12 mil combinações) caiu de 76 para 44 s, e calcular, de 56 para 49 s, com os mesmos aproveitamentos: os pavimentos e pórticos são achados uma vez para todas as combinações, a trilha de cálculo é montada só para a pior seção e o engastamento das cargas é somado do de cada caso.
 - Verificar as ligações do galpão gerado (20 × 30 m, 366 barras) caiu de 18 para 11 s, e o PDF do memorial dele, com 743 páginas, de 8,5 para 6,5 s, com o mesmo conteúdo.
 - Linhas de influência com a matriz fatorada uma vez só e sem saltos falsos de arredondamento (viga com 800 barras: de 19 s para 5 s); cascas em camadas até três vezes mais rápidas, com os mesmos resultados.
 - O memorial aproveita a verificação das ligações já feita na tela, sem repetir os elementos finitos.

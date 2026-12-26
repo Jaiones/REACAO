@@ -121,7 +121,8 @@ public sealed class TrussOptimizeTests(ITestOutputHelper output)
             output.WriteLine($"{g.Name}: {g.Before} -> {g.After} {g.Utilization:P0}");
         output.WriteLine($"grupos limitados pelos nós: {string.Join(", ", r.JointGroups)}; análises {r.Analyses}, convergiu {r.Converged}");
         Assert.All(r.Groups, g => Assert.True(g.Ok, g.Name));
-        Assert.NotEmpty(r.JointGroups);
+        // Desde a fila 6 a troca já não escolhe parede fora do domínio do nó (d/t, b/t) nem diagonal mais larga que o banzo:
+        // o banzo pode sair certo sem passar pela guarda (JointGroups vazio). O que vale é o nó que atendia continuar atendendo.
 
         var after = new DocumentHistory(doc);
         Assert.True(after.Execute(r.Edit));
@@ -129,5 +130,11 @@ public sealed class TrussOptimizeTests(ITestOutputHelper output)
         foreach (var j in joints.Where(j => j.Utilization > 1))
             output.WriteLine($"  nó {j.Node} banzo {j.Chord}: {j.Utilization:P0}");
         Assert.All(joints.Where(j => passing.Contains(j.Node)), j => Assert.True(j.Utilization <= 1 + 1e-9, $"nó {j.Node}: {j.Utilization:P0}"));
+
+        // Domínio do nó soldado de tubo retangular (EN 1993-1-8, tabela 7.8): b/t ≤ 35 no banzo e na diagonal, b_i ≤ b₀.
+        var tubes = after.Current.Members.Values.Select(m => (m.Design?.Role, P: Reacao.Editor.Catalog.ProfileFamilies.Of(m.Section)!.Value.Current)).ToList();
+        Assert.All(tubes, t => Assert.True(t.P["b"] <= 35 * t.P["t"], t.P.Designation));
+        var chord = tubes.Where(t => t.Role == MemberRole.Beam).Min(t => t.P["b"]);
+        Assert.All(tubes.Where(t => t.Role == MemberRole.Brace), t => Assert.True(t.P["b"] <= chord, $"{t.P.Designation} mais largo que o banzo ({chord} mm)"));
     }
 }

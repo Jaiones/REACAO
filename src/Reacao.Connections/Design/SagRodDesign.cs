@@ -18,6 +18,13 @@ public static class SagRodDesign
     /// <summary>Diâmetro externo da arruela lisa, 2·d (próximo da ISO 7089 nos diâmetros de corrente, 10 a 16 mm).</summary>
     public static double Washer(double diameter) => 2 * diameter;
 
+    /// <summary>
+    /// Espessura mínima da alma (m) para a tração <paramref name="force"/> (kN) da corrente de diâmetro
+    /// <paramref name="diameter"/> (m) não rasgar a alma sob a arruela, aço de f_u <paramref name="fu"/> (kN/m²): a conta
+    /// de <see cref="Check"/> ao contrário. A troca pelo mais leve usa como piso da espessura da terça.
+    /// </summary>
+    public static double MinimumWeb(double diameter, double force, double fu) => force * 2.00 / (1.5 * Washer(diameter) * fu);
+
     /// <summary>Diâmetro da barra redonda de catálogo; nulo para outras seções.</summary>
     public static double? Diameter(Member m)
     {
