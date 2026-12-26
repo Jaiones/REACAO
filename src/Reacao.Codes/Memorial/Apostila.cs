@@ -396,9 +396,10 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
             if (Level == ApostilaLevel.Summary)
             {
                 var top = rows.Where(e => e.Governing is not null && e.Status == CheckStatus.Ok).OrderByDescending(e => e.Governing!.Utilization).Take(SummaryTopElements).ToHashSet();
-                // Prédio com centenas que não atendem: os 20 piores de cada grupo; a lista inteira está no técnico.
-                var kept = rows.Where(e => e.Status != CheckStatus.Ok || e.Pending || top.Contains(e)).OrderByDescending(e => e.Governing?.Utilization ?? double.MaxValue)
-                    .Take(SummaryTableRows).ToList();
+                // O que não atende ou não foi verificado sai sempre, item por item; das pendências e dos mais solicitados, os 20 piores.
+                var kept = rows.Where(e => e.Status != CheckStatus.Ok)
+                    .Concat(rows.Where(e => e.Status == CheckStatus.Ok && (e.Pending || top.Contains(e))).OrderByDescending(e => e.Governing!.Utilization).Take(SummaryTableRows))
+                    .OrderByDescending(e => e.Governing?.Utilization ?? double.MaxValue).ToList();
                 if (kept.Count < rows.Count)
                 {
                     var rest = rows.Except(kept).ToList();
@@ -429,6 +430,16 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
                 Failing = rows.Select((e, i) => (e, i)).Where(t => t.e.Status == CheckStatus.Fails).Select(t => t.i).ToHashSet(),
                 Pending = rows.Select((e, i) => (e, i)).Where(t => t.e.Pending).Select(t => t.i).ToHashSet(),
             });
+        }
+
+        // Resumido: a conta por extenso só do elemento que governa cada grupo (a dos demais está no técnico).
+        if (Level == ApostilaLevel.Summary && groups.Select(g => g.Where(e => e.Governing is not null).MaxBy(e => e.Governing!.Utilization)).OfType<ApostilaElement>().ToList() is { Count: > 0 } governingElements)
+        {
+            h.Append(Heading("Verificação do elemento que governa cada grupo"))
+                .Append("<p>A conta por extenso do elemento mais solicitado de cada grupo; a de todos os elementos está no memorial técnico.</p>");
+            var technical = this with { Level = ApostilaLevel.Technical };
+            foreach (var e in governingElements)
+                technical.Element(h, e, groups.Count > 1 ? $"{e.Group}: {e.Name}" : e.Name, e.Notes);
         }
 
         // 4. Verificações por extenso.
@@ -565,14 +576,24 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
     // da pior para a melhor, e diz quantas ficaram no técnico.
     private static MemorialChapter Cut(MemorialChapter chapter) => chapter with
     {
-        Tables = chapter.Tables.Select(t => t.Rows.Count <= SummaryTableRows ? t : t with
-        {
-            Title = $"{t.Title} — as {SummaryTableRows} primeiras de {t.Rows.Count} (todas no memorial técnico)",
-            Rows = t.Rows.Take(SummaryTableRows).ToList(),
-            Failing = t.Failing.Where(i => i < SummaryTableRows).ToHashSet(),
-            Pending = t.Pending.Where(i => i < SummaryTableRows).ToHashSet(),
-        }).ToList(),
+        Tables = chapter.Tables.Select(Cut).ToList(),
     };
+
+    // Linha que não atende nunca some do resumido: ficam todas elas e as primeiras das outras.
+    private static MemorialTable Cut(MemorialTable t)
+    {
+        var keep = Enumerable.Range(0, t.Rows.Count).Where(i => i < SummaryTableRows || t.Failing.Contains(i)).ToList();
+        if (keep.Count == t.Rows.Count)
+            return t;
+        var at = keep.Select((old, i) => (old, i)).ToDictionary(x => x.old, x => x.i);
+        return t with
+        {
+            Title = $"{t.Title} — {keep.Count} de {t.Rows.Count}, todas as que não atendem (as demais no memorial técnico)",
+            Rows = keep.Select(i => t.Rows[i]).ToList(),
+            Failing = t.Failing.Where(at.ContainsKey).Select(i => at[i]).ToHashSet(),
+            Pending = t.Pending.Where(at.ContainsKey).Select(i => at[i]).ToHashSet(),
+        };
+    }
 
     // Anexo: o corpo do memorial técnico (sem capa nem assinatura), com os capítulos numerados A.1, A.2...
     private string AnnexHtml()

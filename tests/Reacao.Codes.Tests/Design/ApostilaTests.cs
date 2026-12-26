@@ -64,7 +64,9 @@ public sealed class ApostilaTests
         Assert.Contains("0,48", html); // 1500 / 3136,4
         Assert.Contains("não verificado", html);
         Assert.Contains("Ações e combinações", html); // o resumido também traz casos e combinações (as que governam)
-        Assert.DoesNotContain("<details", html);
+        // por extenso, só a conta do elemento que governa o grupo (coordenador, 26/12: memorial de entrega)
+        Assert.Equal(1, html.Split("<h3>").Length - 1);
+        Assert.Contains("Verificação do elemento que governa cada grupo", html);
     }
 
     [Fact]
