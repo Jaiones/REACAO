@@ -121,14 +121,50 @@ public static class GroupOptimizer
     /// Maior largura que a diagonal de tubo do grupo pode ter: a do banzo de tubo mais estreito nos nós dela (EN 1993-1-8,
     /// tabelas 7.1 e 7.8: d_i ≤ d₀, b_i ≤ b₀). Diagonal mais larga que o banzo não forma nó soldado. Nulo sem banzo de tubo.
     /// </summary>
-    private static double? Cap(ModelDocument d, IReadOnlyCollection<int> group)
+    private static double? Cap(ModelDocument d, IReadOnlyCollection<int> group) => Chords(d, group) is { Count: > 0 } c ? c.Min(x => x.Outer) : null;
+
+    /// <summary>
+    /// Os banzos de tubo onde as diagonais do grupo soldam: nos nós delas, as barras Beam que seguem retas pelo nó (um par
+    /// oposto). A transversina, que chega de um lado só, não é banzo da diagonal.
+    /// </summary>
+    private static List<(int Member, double Outer)> Chords(ModelDocument d, IReadOnlyCollection<int> group)
     {
-        var caps = group.Select(id => d.Members[id]).Where(m => m.Design?.Role == MemberRole.Brace)
-            .SelectMany(m => new[] { m.Start.Id, m.End.Id })
-            .SelectMany(n => d.Members.Values.Where(c => (c.Start.Id == n || c.End.Id == n) && !group.Contains(c.Id) && c.Design?.Role == MemberRole.Beam))
-            .Select(c => ProfileFamilies.Of(c.Section)?.Current is { } p ? Outer(p) : null).OfType<double>().ToList();
-        return caps.Count == 0 ? null : caps.Min();
+        static System.Numerics.Vector3 Dir(Member m, int node) => (m.Start.Id == node ? m.End : m.Start) is var o && (m.Start.Id == node ? m.Start : m.End) is var n
+            ? System.Numerics.Vector3.Normalize(new System.Numerics.Vector3((float)(o.X - n.X), (float)(o.Y - n.Y), (float)(o.Z - n.Z))) : default;
+        var found = new List<(int, double)>();
+        foreach (var n in group.Select(id => d.Members[id]).Where(m => m.Design?.Role == MemberRole.Brace).SelectMany(m => new[] { m.Start.Id, m.End.Id }).Distinct())
+        {
+            var beams = d.Members.Values.Where(c => (c.Start.Id == n || c.End.Id == n) && !group.Contains(c.Id) && c.Design?.Role == MemberRole.Beam).ToList();
+            foreach (var c in beams.Where(c => beams.Any(o => o != c && System.Numerics.Vector3.Dot(Dir(c, n), Dir(o, n)) < -0.99)))
+                if (ProfileFamilies.Of(c.Section)?.Current is { } p && Outer(p) is { } w)
+                    found.Add((c.Id, w));
+        }
+
+        return found;
     }
+
+    /// <summary>
+    /// Espessura mínima da alma (mm) das terças do grupo para as correntes (barras redondas) que as furam não rasgarem a alma
+    /// sob a arruela (<see cref="SagRodDesign.MinimumWeb"/>): a ligação é gerada depois, e sem esse piso a troca escolhia a
+    /// terça de 2,00 mm que a corrente rasga (tesoura de 28 m do sorteio). Zero fora das terças.
+    /// </summary>
+    private static double MinimumWeb(StructuralModel model, IReadOnlyCollection<int> group, IDesignForces forces)
+    {
+        var need = 0.0;
+        foreach (var m in model.Members.Where(m => group.Contains(m.Id) && m.Design?.Role == MemberRole.Purlin))
+        {
+            var fu = Reacao.Connections.Model.ConnectionMaterials.Steel(m.Material).Fu;
+            foreach (var node in new[] { m.Start.Id, m.End.Id })
+                foreach (var r in model.Members.Where(r => r.Id != m.Id && (r.Start.Id == node || r.End.Id == node)))
+                    if (SagRodDesign.Diameter(r) is { } d && BracingDesign.GoverningAxial(forces, r, node).Tension is var t and > 0)
+                        need = Math.Max(need, SagRodDesign.MinimumWeb(d, t, fu) * 1000);
+        }
+
+        return need;
+    }
+
+    private static double Web(CatalogProfile p) =>
+        p.Dimensions.TryGetValue("tw", out var tw) ? tw : p.Dimensions.TryGetValue("t", out var t) ? t : double.PositiveInfinity;
 
     /// <summary>Grupos de barras definidos pelo usuário (formato 29).</summary>
     public static IReadOnlyList<OptimizeGroup> ByUserGroups(ModelDocument document) =>
@@ -180,6 +216,13 @@ public static class GroupOptimizer
         var current = document;
         var chosen = work.Select(w => w.Before).ToArray();
         var seen = new List<string>();
+        // Perfil que reprovou num cálculo completo: anotado em failed; ao detectar vai e volta (a troca alternava entre
+        // diagonal e banzo na passarela), os anotados passam a rejected e não voltam mais.
+        var rejected = work.Select(_ => new HashSet<string>()).ToArray();
+        var failed = work.Select(_ => new HashSet<string>()).ToArray();
+        var cycleBroken = false;
+        // Largura mínima do banzo de tubo: a da diagonal que precisa ser mais larga do que ele é hoje (d_i ≤ d₀).
+        var minOuter = new double[work.Count];
         var analyses = 0;
         var converged = false;
         var utilization = new double[work.Count];
@@ -230,17 +273,34 @@ public static class GroupOptimizer
                 var demand = Demand(current, model, group.Members, forces);
                 var cap = Cap(current, group.Members);
                 var truss = InTubeTruss(current, group.Members);
+                var web = MinimumWeb(model, group.Members, forces);
                 next[i] = chosen[i];
                 ok[i] = false;
                 // Do mais leve ao mais pesado, em lotes paralelos; vale o mais leve do primeiro lote com algum que atende.
                 var batch = Math.Max(4, 2 * Environment.ProcessorCount);
                 for (var k = 0; k < profiles.Count && !ok[i]; k += batch)
                 {
-                    var found = profiles.Skip(k).Take(batch).Where(p => demand.Fits(p, axis, like) && !(Outer(p) > cap + 1e-6) && InJointDomain(p, truss) && Make(p, axis, like) is { } t && t.InertiaY >= minInertia[i] * (1 - 1e-9)).AsParallel().AsOrdered().WithCancellation(cancellationToken)
+                    var tried = profiles.Skip(k).Take(batch).Where(p => !rejected[i].Contains(p.Designation) && demand.Fits(p, axis, like) && !(Outer(p) > cap + 1e-6)
+                            && !(Outer(p) < minOuter[i] - 1e-6) && InJointDomain(p, truss) && Web(p) >= web - 1e-9 && Make(p, axis, like) is { } t && t.InertiaY >= minInertia[i] * (1 - 1e-9))
+                        .AsParallel().AsOrdered().WithCancellation(cancellationToken)
                         .Select(p => (p, Results: Screened(current, group.Members, p, axis, forces, designer, leads, i, cancellationToken)))
-                        .FirstOrDefault(x => x.Results.Count == group.Members.Count && x.Results.All(Passes));
+                        .Select(x => (x.p, x.Results, Ok: x.Results.Count == group.Members.Count && x.Results.All(Passes))).ToList();
+                    var found = tried.FirstOrDefault(x => x.Ok);
+                    if (!firstOrderStep)
+                        failed[i].UnionWith(tried.TakeWhile(x => !x.Ok).Select(x => x.p.Designation));
                     if (found.p is not null)
                         (next[i], ok[i], utilization[i]) = (found.p, true, found.Results.Max(r => r.Utilization));
+                }
+
+                // Diagonal sem perfil por causa da largura do banzo: o banzo passa a ter pelo menos a largura da que atende.
+                if (!ok[i] && cap is not null && truss)
+                {
+                    var wide = profiles.Where(p => !rejected[i].Contains(p.Designation) && demand.Fits(p, axis, like) && InJointDomain(p, truss) && Outer(p) > cap)
+                        .FirstOrDefault(p => Screened(current, group.Members, p, axis, forces, designer, leads, i, cancellationToken) is var r
+                            && r.Count == group.Members.Count && r.All(Passes));
+                    if (wide is not null && Outer(wide) is { } need)
+                        foreach (var c in Chords(current, group.Members).Select(c => work.FindIndex(w => w.Group.Members.Contains(c.Member))).Where(j => j >= 0).Distinct())
+                            minOuter[c] = Math.Max(minOuter[c], need);
                 }
             }
 
@@ -249,6 +309,17 @@ public static class GroupOptimizer
             {
                 converged = true;
                 break;
+            }
+
+            if (!firstOrderStep && seen.Contains(key) && !cycleBroken)
+            {
+                cycleBroken = true;
+                for (var i = 0; i < work.Count; i++)
+                    rejected[i].UnionWith(failed[i]);
+                seen.Clear();
+                chosen = next;
+                current = ApplyAll(document, work, chosen);
+                continue;
             }
 
             if (!firstOrderStep && seen.Contains(key))
