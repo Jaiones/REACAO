@@ -93,6 +93,8 @@ public static class SafetyFixes
         new(1420, 50, Stretched, "vão ou pé-direito mudado depois de lançado: confira K·L, Lb e travamentos digitados em metros e o contorno dos panos de fechamento (ficavam nas medidas antigas)"),
         new(1331, 50, Tubes, "treliças de tubo com barras soldadas no banzo em mais de um plano: verifique de novo os nós (fator μ e tipos misturados)"),
         new(1416, 52, Tubes, "nós soldados de tubo com o banzo fletido no nó: verifique de novo (momento do banzo em n_p, EN 1993-1-8)"),
+        new(1372, 51, Connections, "ligações de vigas que apoiam laje: verifique de novo e refaça o memorial (saíam não verificadas e escondiam reprovações)"),
+        new(1379, 51, Steel, "pilares mistos com sucção do vento e barras de aço com carga localizada, torção ou formado a frio: verifique de novo (flexão do misto sem verificação; o resto passa a pendência)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Barras com comprimento digitado em metros e, com vento, os panos de fechamento.
