@@ -1,0 +1,43 @@
+namespace Reacao.Codes.Concrete;
+
+/// <summary>
+/// Esforços de serviço num trecho da laje: área (m²) e momentos por metro (kN·m/m) nas direções das barras. Na nervura, o
+/// comprimento no lugar da área e o momento da nervura em <paramref name="Mx"/>.
+/// </summary>
+public readonly record struct SlabPatch(double Area, double Mx, double My = 0, double Mxy = 0);
+
+/// <summary>
+/// Efeito da fissuração na flecha da laje, trecho a trecho. Cada trecho tem a rigidez equivalente de Branson do momento dele
+/// (ABNT NBR 6118:2023, 17.3.2.1.1), em cada direção, e a flecha elástica cresce na razão das energias de flexão: pelo
+/// trabalho virtual, δ/δel = ∫ m·C·m dA / ∫ m·Cel·m dA, com C a flexibilidade do trecho e m os momentos do cálculo (a carga
+/// real como virtual). Na torção vale a média geométrica das duas direções.
+/// shortcut: os momentos não se redistribuem com a fissuração, o que aumenta a flecha (placa apoiada em quatro lados: de 6 %
+/// a 30 % sobre a conta com iteração); iterar a rigidez na malha se a diferença governar.
+/// </summary>
+public static class SlabCracking
+{
+    /// <param name="patches">Trechos da laje na combinação.</param>
+    /// <param name="stiffness">(EI)eq/(Ecs·Ic), de 0 a 1, para o momento (com sinal; positivo traciona embaixo) e a direção (verdadeiro = x).</param>
+    /// <param name="poisson">Coeficiente de Poisson da análise.</param>
+    /// <param name="critical">0 = trecho a trecho; 1 = a rigidez da seção mais fissurada do vão (momento positivo) na laje
+    /// inteira; −1 = a do apoio (momento negativo), para o balanço.</param>
+    /// <returns>Fator da flecha elástica, 1 ou mais.</returns>
+    public static double Factor(IEnumerable<SlabPatch> patches, Func<double, bool, double> stiffness, double poisson, int critical = 0)
+    {
+        var (elastic, cracked, worst) = (0.0, 0.0, 1.0);
+        foreach (var p in patches)
+        {
+            var (rx, ry) = (p.Mx == 0 ? 1 : stiffness(p.Mx, true), p.My == 0 ? 1 : stiffness(p.My, false));
+            if (!(rx > 0 && ry > 0))
+                throw new ArgumentException("A rigidez equivalente do trecho deve ser maior que zero.");
+            var mean = Math.Sqrt(rx * ry);
+            double Energy(double x, double y, double xy) =>
+                p.Area * (p.Mx * p.Mx / x + p.My * p.My / y + (2 * (1 + poisson) * p.Mxy * p.Mxy - 2 * poisson * p.Mx * p.My) / xy);
+            elastic += Energy(1, 1, 1);
+            cracked += Energy(rx, ry, mean);
+            worst = Math.Max(worst, 1 / Math.Min(p.Mx * critical > 0 ? rx : 1, p.My * critical > 0 ? ry : 1));
+        }
+
+        return critical != 0 ? worst : elastic > 0 ? Math.Max(cracked / elastic, 1) : 1;
+    }
+}

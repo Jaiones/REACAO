@@ -57,6 +57,18 @@ public static class ConcreteCriteriaKeys
     /// <summary>Maior espaçamento das barras das lajes em m; ausente = o da norma (20.1).</summary>
     public const string SlabMaxSpacing = "concrete.slab.maxSpacing";
 
+    /// <summary>Idade média da carga de longa duração, em meses (t0 de 17.3.2.1.2), na flecha de vigas e lajes; ausente = <see cref="LoadingAge"/>.</summary>
+    public const string LongTermLoadingMonths = "concrete.longTermLoadingMonths";
+
+    /// <summary>Denominador do limite da flecha total das lajes (Tabela 13.3); ausente = 250.</summary>
+    public const string SlabDeflection = "concrete.slab.deflection";
+
+    /// <summary>Denominador do limite da flecha das lajes depois da parede (Tabela 13.3); ausente = não verifica.</summary>
+    public const string SlabWallDeflection = "concrete.slab.wallDeflection";
+
+    /// <summary>"true" = a seção mais fissurada dá a rigidez da laje inteira na flecha; ausente = trecho a trecho.</summary>
+    public const string SlabCriticalSection = "concrete.slab.criticalSection";
+
     /// <summary>Camadas preferidas das barras das vigas, de 1 a 4; ausente = sem preferência.</summary>
     public const string MaxLayers = "concrete.maxLayers";
 

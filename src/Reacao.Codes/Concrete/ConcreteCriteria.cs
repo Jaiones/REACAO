@@ -45,6 +45,23 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Espaçamento das barras das lajes.</summary>
     public Detailing.SpacingRule SlabSpacing { get; init; } = Detailing.SlabDetailing.Practice;
 
+    /// <summary>
+    /// Idade t0, em meses, da carga de longa duração na flecha diferida (17.3.2.1.2): com as parcelas em idades diferentes, a
+    /// média ponderada pelas cargas, t0 = ΣPi·t0i/ΣPi. Sem o valor, a de <see cref="LoadingAge"/>.
+    /// </summary>
+    public double LongTermLoadingMonths { get => _longTerm ?? LoadingAge / 30.0; init => _longTerm = value; }
+
+    private readonly double? _longTerm;
+
+    /// <summary>Denominador do limite da flecha total das lajes (Tabela 13.3).</summary>
+    public double SlabDeflection { get; init; } = 250;
+
+    /// <summary>Denominador do limite da flecha das lajes depois da parede; nulo = não verifica.</summary>
+    public double? SlabWallDeflection { get; init; }
+
+    /// <summary>Flecha das lajes com a rigidez da seção mais fissurada na laje inteira, em vez de trecho a trecho.</summary>
+    public bool SlabCriticalSection { get; init; }
+
     /// <summary>Camadas preferidas nas vigas; nulo = sem preferência.</summary>
     public int? MaxLayers { get; init; }
 
@@ -148,6 +165,21 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
         {
             StirrupSpacing = Spacing(options, c.StirrupSpacing, ConcreteCriteriaKeys.StirrupSpacingStep, ConcreteCriteriaKeys.StirrupMinSpacing, ConcreteCriteriaKeys.StirrupMaxSpacing),
             SlabSpacing = Spacing(options, c.SlabSpacing, ConcreteCriteriaKeys.SlabSpacingStep, ConcreteCriteriaKeys.SlabMinSpacing, ConcreteCriteriaKeys.SlabMaxSpacing),
+        };
+        if (options.TryGetValue(ConcreteCriteriaKeys.LongTermLoadingMonths, out var months))
+            c = c with
+            {
+                LongTermLoadingMonths = Number(ConcreteCriteriaKeys.LongTermLoadingMonths, months) is > 0 and <= 70 and var t0 ? t0
+                    : throw new FormatException($"\"{ConcreteCriteriaKeys.LongTermLoadingMonths}\" deve ir de 0 a 70 meses."),
+            };
+        double? Ratio(string key) => !options.TryGetValue(key, out var text) ? null
+            : Number(key, text) is >= 100 and <= 5000 and var ratio ? ratio
+            : throw new FormatException($"\"{key}\" deve ser o denominador do limite da flecha, de 100 a 5000.");
+        c = c with
+        {
+            SlabDeflection = Ratio(ConcreteCriteriaKeys.SlabDeflection) ?? c.SlabDeflection,
+            SlabWallDeflection = Ratio(ConcreteCriteriaKeys.SlabWallDeflection),
+            SlabCriticalSection = options.TryGetValue(ConcreteCriteriaKeys.SlabCriticalSection, out var cs) && cs == "true",
         };
         if (options.TryGetValue(ConcreteCriteriaKeys.MaxLayers, out var ly))
         {
