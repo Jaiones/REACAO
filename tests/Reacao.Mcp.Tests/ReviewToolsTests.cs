@@ -48,7 +48,7 @@ public sealed class ReviewToolsTests
             Assert.False(r.Limpo);
             Assert.Contains(r.CargasSemDestino, m => m.Codigo == "CASO_FORA_DAS_COMBINACOES");
             Assert.Contains(r.PanosSemVento, w => w.Contains("nenhum caso de vento"));
-            Assert.Contains(1, r.VerificacoesOmitidas.BarrasNaoVerificadas); // flexão oblíqua de viga de concreto não é verificada
+            Assert.DoesNotContain(1, r.VerificacoesOmitidas.BarrasNaoVerificadas); // a flexão oblíqua da viga retangular de concreto é verificada (17.2.5)
             Assert.Contains(r.VerificacoesOmitidas.Fora, f => f.Contains("sem fundação"));
         }
         finally

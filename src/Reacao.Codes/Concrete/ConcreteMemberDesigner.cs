@@ -236,7 +236,12 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 Sym("Vc", shear.Vc, "kN", "parcela do concreto"), Sym("Asw/s", shear.AswPerS * 1e4, "cm²/m", "estribos (já com a mínima)"))) { Forces = shearAt.F });
 
         if (stations.Max(s => Math.Abs(s.F.Mz)) > 0.05 * Math.Max(md, 1e-9))
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Error, "FLEXAO_OBLIQUA_VIGA", "A viga tem momento no plano de menor inércia: a flexão oblíqua de viga ainda não é verificada (barra não verificada)."));
+        {
+            if (flange is not null)
+                notes.Add(new CriteriaIssue(CriteriaIssueKind.Error, "FLEXAO_OBLIQUA_VIGA", "A viga T ou L tem momento no plano de menor inércia: a flexão oblíqua só é verificada na seção retangular (barra não verificada)."));
+            else
+                checks.Add(BeamOblique(b, h, edge, concrete, stations, BeamSteel(stations, 1, null, b, h, d, edge, concrete), BeamSteel(stations, -1, null, b, h, d, edge, concrete)));
+        }
         var tMax = stations.Max(s => Math.Abs(s.F.T));
         if (tMax > 1e-3)
         {
@@ -336,6 +341,27 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 Sym("(EI)eq,2", a2 > 0 ? right.EI : double.NaN, "kN·m²", "rigidez no trecho negativo final (a2 = 0,15·ℓ)"),
                 Sym("(EI)eq", ei, "kN·m²", a1 + a2 > 0 ? "rigidez ponderada (Figura 17.3)" : "rigidez equivalente"),
                 Sym("αf", creep, "", "fator da flecha diferida"), Sym("δ", total, "m", "flecha total"), Sym("δlim", allowed, "m", "flecha limite")));
+    }
+
+    /// <summary>
+    /// Flexão oblíqua da viga retangular (17.2.5 e 17.2.2): a seção com a armadura de flexão de cada face (a de baixo, do
+    /// My positivo, e a de cima, do negativo, já com a mínima) em três barras iguais por face, cantos e meio, contra (N, My,
+    /// Mz) de cada seção pelo diagrama parábola-retângulo integrado por fibras, a mesma conta do pilar. Sem as barras de
+    /// pele, a favor da segurança.
+    /// </summary>
+    private static MemberCheck BeamOblique(double b, double h, double edge, ConcreteDesignParameters concrete,
+        List<(string Combination, SectionForces F)> stations, double bottom, double top)
+    {
+        var (x, y) = (b / 2 - edge, h / 2 - edge);
+        var section = new RectangularColumnSection(b, h,
+            [new(-x, -y, bottom / 3), new(0, -y, bottom / 3), new(x, -y, bottom / 3), new(-x, y, top / 3), new(0, y, top / 3), new(x, y, top / 3)], concrete);
+        // Seção: compressão positiva, Mx positivo comprime a face de cima (o My positivo da viga, que traciona a de baixo).
+        var worst = stations.Select(s => (At: s, U: section.Utilization(-s.F.N, s.F.My, s.F.Mz))).MaxBy(t => t.U);
+        return new MemberCheck("FLEXAO_OBLIQUA_VIGA", "Flexão oblíqua", Norm with { Item = "17.2.5 e 17.2.2" }, worst.At.Combination, worst.At.F.X, worst.U,
+            Step("FLEXAO_OBLIQUA_VIGA", "Momentos nos dois planos com a armadura das faces", "Md ≤ MRd na mesma direção", worst.U,
+                Sym("My,d", worst.At.F.My, "kN·m", "momento no plano de maior inércia"), Sym("Mz,d", worst.At.F.Mz, "kN·m", "momento no plano de menor inércia"),
+                Sym("Nd", worst.At.F.N, "kN", "normal (tração positiva)"), Sym("As,inf", bottom * 1e4, "cm²", "armadura de baixo"),
+                Sym("As,sup", top * 1e4, "cm²", "armadura de cima"))) { Forces = worst.At.F };
     }
 
     // As do ELU na face tracionada pelo momento de sinal dado (com a mínima); T e L com a mesa no positivo.
