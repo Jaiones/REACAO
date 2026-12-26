@@ -33,8 +33,10 @@ public static class IfcExporter
             name,
             model.Space == ModelSpace.PlaneXZ ? IfcAnalysisModelTypeEnum.IN_PLANE_LOADING_2D : IfcAnalysisModelTypeEnum.LOADING_3D);
 
+        // Só os nós das barras: o IFC exige que o nó analítico ligue ao menos uma barra (os de cascas e sólidos não vão).
+        var used = model.Members.SelectMany(m => new[] { m.Start.Id, m.End.Id }).ToHashSet();
         var nodes = new Dictionary<int, IfcStructuralPointConnection>();
-        foreach (var n in model.Nodes.OrderBy(n => n.Id))
+        foreach (var n in model.Nodes.Where(n => used.Contains(n.Id)).OrderBy(n => n.Id))
         {
             nodes[n.Id] = new IfcStructuralPointConnection(analysis, new IfcVertexPoint(new IfcCartesianPoint(db, n.X, n.Y, n.Z)))
             {
@@ -42,7 +44,9 @@ public static class IfcExporter
             };
         }
 
-        foreach (var s in model.Supports)
+        if (model.Supports.Count(s => !nodes.ContainsKey(s.Node.Id)) is > 0 and var loose)
+            warnings.Add($"{loose} apoio(s) em nó sem barra não vão (o IFC analítico só leva os nós das barras).");
+        foreach (var s in model.Supports.Where(s => nodes.ContainsKey(s.Node.Id)))
         {
             if (s.Axes is not null)
             {
@@ -94,11 +98,14 @@ public static class IfcExporter
                 },
             };
             members[m.Id] = member;
+            // Dados de projeto do Reação (tipo da barra, flambagem, flechas) e furos na alma, para a volta: outros programas ignoram.
+            var ownMember = new List<IfcProperty>();
             if (m.Design is { IsDefault: false } design)
-            {
-                // Dados de projeto do Reação (tipo da barra, flambagem, flechas), para a volta: outros programas ignoram.
-                _ = new IfcPropertySet(member, IfcNames.MemberSet, [new IfcPropertySingleValue(db, IfcNames.Design, new IfcText(IfcNames.Json(design)))]);
-            }
+                ownMember.Add(new IfcPropertySingleValue(db, IfcNames.Design, new IfcText(IfcNames.Json(design))));
+            if (m.WebOpenings.Count > 0)
+                ownMember.Add(new IfcPropertySingleValue(db, IfcNames.WebOpenings, new IfcText(IfcNames.Json(m.WebOpenings))));
+            if (ownMember.Count > 0)
+                _ = new IfcPropertySet(member, IfcNames.MemberSet, ownMember);
         }
 
         // Lajes e paredes: superfície do modelo analítico (contorno, aberturas, espessura e material).
@@ -129,7 +136,7 @@ public static class IfcExporter
         // Um aviso por tipo de perda: a barra de mensagens mostra só os primeiros, e um por laje esconderia os outros.
         warnings.AddRange(solid.GroupBy(x => x.Lost).Select(g => (g.Count() == 1 ? $"Placa {g.First().Plate}: exportada como superfície maciça"
             : $"Placas {string.Join(", ", g.Take(10).Select(x => x.Plate))}{(g.Count() > 10 ? $" e mais {g.Count() - 10}" : "")}: exportadas como superfície maciça")
-            + $"; {g.Key} vão só no conjunto Pset_ReacaoPlate, que outros programas não leem."));
+            + $"; {g.Key} vão só no conjunto Reacao_Plate, que outros programas não leem."));
 
         var cases = new Dictionary<LoadCase, IfcStructuralLoadCase>(ReferenceEqualityComparer.Instance);
         foreach (var c in model.LoadCases)
@@ -209,7 +216,9 @@ public static class IfcExporter
             lc.SelfWeightCoefficients = Tuple.Create(0.0, 0.0, -c.SelfWeightFactor);
         }
 
-        foreach (var l in c.NodalLoads)
+        if (c.NodalLoads.Count(l => !nodes.ContainsKey(l.Node.Id)) is > 0 and var loose)
+            warnings.Add($"Caso {c.Name}: {loose} carga(s) em nó sem barra não vão (o IFC analítico só leva os nós das barras).");
+        foreach (var l in c.NodalLoads.Where(l => nodes.ContainsKey(l.Node.Id)))
         {
             var f = new IfcStructuralLoadSingleForce(db, l.Fx * Kilo, l.Fy * Kilo, l.Fz * Kilo) { MomentX = l.Mx * Kilo, MomentY = l.My * Kilo, MomentZ = l.Mz * Kilo };
             _ = new IfcStructuralPointAction(lc, nodes[l.Node.Id], f, true);
@@ -401,6 +410,10 @@ public static class IfcExporter
             own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Fy, new IfcPressureMeasure(fy * Kilo)));
         if (m.Fu is { } fu)
             own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Fu, new IfcPressureMeasure(fu * Kilo)));
+        if (m.Fck is { } fck)
+            own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Fck, new IfcPressureMeasure(fck * Kilo)));
+        if (m.Grade is { } grade)
+            own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Grade, new IfcLabel(grade)));
         return material;
     }
 
@@ -488,17 +501,27 @@ public static class IfcExporter
 
 internal static class IfcNames
 {
-    public const string MaterialSet = "Pset_ReacaoMaterial";
+    public const string MaterialSet = "Reacao_Material";
     public const string UnitWeight = "UnitWeight";
     public const string Kind = "Kind";
     public const string Fy = "Fy";
     public const string Fu = "Fu";
-    public const string ProfileSet = "Pset_ReacaoProfile";
+    public const string Fck = "Fck";
+    public const string Grade = "Grade";
+    public const string ProfileSet = "Reacao_Profile";
     public const string Catalog = "Catalog";
     public const string Axis = "AxisOnLocalY";
-    public const string MemberSet = "Pset_ReacaoMember";
+    public const string MemberSet = "Reacao_Member";
     public const string Design = "Design";
-    public const string PlateSet = "Pset_ReacaoPlate";
+    public const string WebOpenings = "WebOpenings";
+    public const string PlateSet = "Reacao_Plate";
+    public const string ReinforcementSet = "Reacao_Reinforcement";
+
+    /// <summary>
+    /// Conjunto do Reação com este nome, também no nome antigo "Pset_Reacao..." (até 25/12/2026): o prefixo "Pset_" é
+    /// reservado aos conjuntos da buildingSMART (regra PSE001 do validador).
+    /// </summary>
+    public static bool Is(string? actual, string set) => actual == set || actual == "Pset_" + set.Replace("_", "", StringComparison.Ordinal);
     public const string SlabSystem = "System";
     public const string Regions = "Regions";
     public const string Tendons = "Tendons";

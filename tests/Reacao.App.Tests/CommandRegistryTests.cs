@@ -61,6 +61,8 @@ public class CommandRegistryTests
 
         public void OpenReleases() => Calls.Add("releases");
 
+        public void OpenStories() => Calls.Add("stories");
+
         public void AssignSection() => Calls.Add("section");
         public void OpenComparison() => Calls.Add("comparison");
         public bool HasComparison => false;

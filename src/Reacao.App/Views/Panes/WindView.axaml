@@ -26,7 +26,7 @@
           <TextBlock Text="{Binding V0Hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
         </StackPanel>
       </Grid>
-      <Grid ColumnDefinitions="220,360,300" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8" ColumnSpacing="10">
+      <Grid ColumnDefinitions="220,360,300" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8" ColumnSpacing="10">
         <TextBlock Text="{l:Tr wind.s1.situation}" VerticalAlignment="Top" Margin="0,6,0,0" />
         <StackPanel Grid.Column="1" Spacing="6">
           <ComboBox ItemsSource="{Binding S1Modes}" SelectedItem="{Binding S1Mode}" HorizontalAlignment="Stretch" />
@@ -100,6 +100,10 @@
           <TextBox Text="{Binding OpeningRatio}" Width="80" Watermark="{l:Tr wind.opening.ratio}" IsVisible="{Binding HasOpening}" />
         </StackPanel>
         <TextBlock Grid.Row="10" Grid.Column="2" Text="{l:Tr wind.opening.hint}" Classes="text2" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+
+        <TextBlock Grid.Row="11" Text="{l:Tr wind.isolatedFriction}" VerticalAlignment="Center" />
+        <TextBox Grid.Row="11" Grid.Column="1" Text="{Binding IsolatedFriction}" Watermark="{l:Tr wind.isolatedFriction.empty}" />
+        <TextBlock Grid.Row="11" Grid.Column="2" Text="{l:Tr wind.isolatedFriction.hint}" Classes="text2" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
       </Grid>
       <TextBlock Text="{l:Tr wind.neighbors}" FontSize="13" FontWeight="SemiBold" Margin="0,6,0,0" />
       <TextBlock Text="{l:Tr wind.neighbors.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />

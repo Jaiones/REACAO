@@ -100,6 +100,21 @@ public class TowerConnectionsTests
         Assert.All(checks, r => Assert.Null(r.Problem));
         Assert.All(checks, r => Assert.True(r.Trail!.Verdict!.Ok, $"ligação {r.Connection.Id}: {r.Trail.Verdict.Utilization:0.00}"));
         Assert.All(checks, r => Assert.Contains(r.Trail!.All(), s => s.Id == "ligacao.contraventamento.perna"));
+        // A chapa na face interna da aba fica fora do centroide da perna: o momento F_∥·e entra na seção da perna no nó (5.5.1.2).
+        // e = x̄ − t_aba − t_chapa/2: o vértice a x̄ do centroide, a face interna da aba a t_aba dele e a chapa encostada.
+        Assert.All(checks, r =>
+        {
+            var e = r.Trail!.All().Single(s => s.Id == "ligacao.contraventamento.perna-excentricidade").Symbols!.Single(x => x.Name == "e").Value;
+            var plate = ((GenericConnection)r.Connection).Operations.OfType<PlateOperation>().First().Thickness;
+            Assert.Equal(-leg.Bounds!.ZMin - 0.00794 - plate / 2, e, 4);
+        });
+        // Perna comprimida: a N_Rd da interação é a N_c,Rd com flambagem da verificação da barra (5.5.1.2).
+        var legChecks = new SteelMemberDesigner().Check(m, forces, cancellationToken: TestContext.Current.CancellationToken)
+            .ToDictionary(r => r.MemberId, r => r.Checks.FirstOrDefault(k => k.Id == "nbr8800.compressao")?.Trail.Value);
+        var compressed = checks.Select(r => r.Trail!.All().Single(s => s.Id == "ligacao.contraventamento.perna-excentricidade"))
+            .Where(s => s.Symbols!.Single(x => x.Name == "N_Rd").Meaning.StartsWith("N_c,Rd", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(compressed);
+        Assert.All(compressed, s => Assert.Contains(legChecks.Values, v => v is { } x && Math.Abs(x - s.Symbols!.Single(y => y.Name == "N_Rd").Value) < 1e-6));
 
         // Barras: diagonal comprimida pela treliça espacial (5.3.5.4.3), perna pelos eixos principais.
         var members = new SteelMemberDesigner(new ConnectionNetSections(m)).Check(m, forces, cancellationToken: TestContext.Current.CancellationToken);

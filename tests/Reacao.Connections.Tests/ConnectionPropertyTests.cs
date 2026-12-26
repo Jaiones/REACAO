@@ -104,12 +104,33 @@ public class ConnectionPropertyTests
                     [.. new[] { new TubeBrace(2, d1, 0.004, a1, k * n, 0, 0.005), new TubeBrace(3, d1, 0.004, a2, 0, k * n, 0.005) }.Take(braces)], "AR350");
             }
 
+            case "nó de tubo retangular":
+            {
+                var b0 = Between(r, 0.1, 0.25);
+                var (h0, t0) = (b0 * Between(r, 1, 1.5), b0 / Between(r, 12, 30));
+                var b1 = b0 * Between(r, 0.35, 0.7);
+                var (a1, a2, n, chord) = (Between(r, 0.7, 1.1), Between(r, 0.7, 1.1), Between(r, 5, 200), r.Next(2) * Between(r, 0, 300));
+                var braces = r.Next(1, 3);
+                return (k, p) => RhsJointDesign.Check(h0, b0, p * t0, 2 * (h0 + b0) * t0, "AR350", k * chord,
+                    [.. new[] { new RhsBrace(2, b1, b1, 0.004, false, a1, 0, k * n, 0, 0.005), new RhsBrace(3, b1, b1, 0.004, false, a2, 0, 0, k * n, 0.005) }.Take(braces)], "AR350");
+            }
+
+            case "base de tubo":
+            {
+                var round = r.Next(2) == 0;
+                var (w, t) = (Between(r, 0.1, 0.3), Between(r, 0.004, 0.01));
+                var s = new BraceSection(round ? BraceShape.CircularTube : BraceShape.RectangularTube, (round ? Math.PI * w : 4 * w) * t, w, t, 0, w);
+                var (plate, compression, tension, shear) = (Pick(r, Plates), Between(r, 0, 600), r.Next(2) * Between(r, 0, 150), Between(r, 0, 60));
+                var (anchor, edge) = (Pick(r, Bolts), Between(r, 0.035, 0.06));
+                return (k, p) => TubeBaseDesign.Check(s, new TubeBaseLayout(w + 2 * edge + 0.1, w + 2 * edge + 0.1, p * plate, anchor, edge, 0.005, 25e3), k * compression, k * tension, k * shear);
+            }
+
             default:
                 throw new ArgumentOutOfRangeException(nameof(kind));
         }
     }
 
-    public static TheoryData<string> Kinds => ["chapa de cisalhamento", "chapa de topo", "cantoneiras", "emenda", "base de pilar", "nó de tubo circular"];
+    public static TheoryData<string> Kinds => ["chapa de cisalhamento", "chapa de topo", "cantoneiras", "emenda", "base de pilar", "nó de tubo circular", "nó de tubo retangular", "base de tubo"];
 
     /// <summary>
     /// Passos que pioram com a chapa mais grossa, por regra: a garganta da solda proporcional à chapa e a punção da alma do apoio.

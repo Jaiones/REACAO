@@ -66,6 +66,15 @@ public interface IDesignForces
     /// </summary>
     double? Deflection(int memberId, string combination) => null;
 
+    /// <summary>Esforços de 2ª ordem (P-Delta nas combinações); falso na análise linear; nulo quando a fonte não diz.</summary>
+    bool? SecondOrder => null;
+
+    /// <summary>
+    /// Pior B_2 das combinações últimas e a classe de deslocabilidade (NBR 8800:2024, 4.10.4), na análise linear; nulo
+    /// sem pavimentos ou sem a informação.
+    /// </summary>
+    (double B2, Reacao.Codes.Stability.SwayClass Class)? Displaceability => null;
+
     /// <summary>
     /// A mesma flecha de <see cref="Deflection"/> separada nos eixos locais da barra: a maior componente em z (vertical
     /// na viga em pé) e a maior em y (horizontal); nula quando a fonte não separa.
@@ -172,7 +181,7 @@ internal static class MemberChecksRunner
         try
         {
             return model.Members.Where(m => wanted is null || wanted.Contains(m.Id)).OrderBy(m => m.Id).ToList()
-                .AsParallel().AsOrdered().WithCancellation(cancellationToken).Select(check).ToList();
+                .AsParallel().AsOrdered().WithCancellation(cancellationToken).Select(m => PendingChecks.WithWebOpenings(m, check(m))).ToList();
         }
         catch (AggregateException e)
         {

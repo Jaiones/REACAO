@@ -9,6 +9,7 @@ using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Scene;
 using Reacao.Editor.Underlays;
+using Reacao.Interop.Ifc;
 
 namespace Reacao.App.ViewModels.Panes;
 
@@ -146,13 +147,13 @@ public sealed partial class UnderlayRow : ObservableObject
 
     partial void OnScaleTextChanged(string value)
     {
-        if (!_loading && double.TryParse(value, NumberStyles.Float, _owner.L.Culture, out var s) && s > 0 && double.IsFinite(s))
+        if (!_loading && double.TryParse(value.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var s) && s > 0 && double.IsFinite(s))
             Set(Underlay with { Scale = s });
     }
 
     partial void OnElevationTextChanged(string value)
     {
-        if (!_loading && double.TryParse(value, NumberStyles.Float, _owner.L.Culture, out var z) && double.IsFinite(z))
+        if (!_loading && double.TryParse(value.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var z) && double.IsFinite(z))
             Set(Underlay.AtElevation(z));
     }
 
@@ -173,7 +174,7 @@ public sealed partial class UnderlayRow : ObservableObject
     [RelayCommand]
     private void ApplyMeasure()
     {
-        if (Measure is not { } m || !double.TryParse(RealLength, NumberStyles.Float, _owner.L.Culture, out var meters) || !(meters > 0))
+        if (Measure is not { } m || !double.TryParse(RealLength.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var meters) || !(meters > 0))
         {
             _owner.Error = _owner.L["underlays.error.length"];
             return;
@@ -197,6 +198,8 @@ public sealed partial class UnderlayRow : ObservableObject
 public sealed class UnderlayLibrary
 {
     private readonly Dictionary<string, (DateTime Stamp, DwgDrawing Drawing)> _cache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IfcPlan> _plans = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IfcPlanRevision> _revisions = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Pasta do projeto aberto (para achar o desenho ao lado dele).</summary>
     public Func<string?> ProjectFolder { get; init; } = () => null;
@@ -217,9 +220,47 @@ public sealed class UnderlayLibrary
         var stamp = File.GetLastWriteTimeUtc(found);
         if (_cache.TryGetValue(found, out var c) && c.Stamp == stamp)
             return c.Drawing;
-        var drawing = DwgDrawing.Read(found);
+        var drawing = Path.GetExtension(found).Equals(".ifc", StringComparison.OrdinalIgnoreCase) ? Ifc(found) : DwgDrawing.Read(found);
         _cache[found] = (stamp, drawing);
         return drawing;
+    }
+
+    /// <summary>Pavimentos do IFC de arquitetura já lido por <see cref="Load"/>; vazio para DWG, DXF e PDF.</summary>
+    public IReadOnlyList<IfcPlanStorey> Storeys(string path) =>
+        _plans.TryGetValue(Path.GetFullPath(path), out var plan) ? plan.Storeys : [];
+
+    /// <summary>
+    /// IFC de outra disciplina como planta cortada (m), com as camadas "pavimento · classe". Se o mesmo arquivo já foi lido
+    /// nesta sessão e mudou no disco (revisão do arquiteto), a comparação com a leitura anterior vai junto.
+    /// </summary>
+    private DwgDrawing Ifc(string path)
+    {
+        var key = Path.GetFullPath(path);
+        var plan = IfcPlanCut.Read(File.ReadAllText(path));
+        if (_plans.TryGetValue(key, out var before))
+            _revisions[key] = IfcPlanRevision.Compare(before, plan);
+        _plans[key] = plan;
+        return Drawing(path, plan, _revisions.GetValueOrDefault(key));
+    }
+
+    private static DwgDrawing Drawing(string path, IfcPlan plan, IfcPlanRevision? revision) =>
+        new(Path.GetFileNameWithoutExtension(path), plan.Lines.Concat(revision?.Lines ?? [])
+            .Select(l => new DwgLine(new Vec2(l.X1, l.Y1), new Vec2(l.X2, l.Y2), l.Layer, l.Color)).ToList(), 1);
+
+    /// <summary>Comparação da última leitura deste IFC com a anterior (mesmo arquivo revisado, ou <see cref="CompareWith"/>).</summary>
+    public IfcPlanRevision? Revision(string path) => _revisions.GetValueOrDefault(Path.GetFullPath(path));
+
+    /// <summary>Compara o IFC <paramref name="path"/> com a versão anterior em outro arquivo e põe as camadas da revisão no desenho dele.</summary>
+    public IfcPlanRevision? CompareWith(string path, string previous)
+    {
+        Load(previous, out var missing);
+        var (key, old) = (Path.GetFullPath(path), Path.GetFullPath(previous));
+        if (missing is not null || !_plans.TryGetValue(old, out var before) || !_plans.TryGetValue(key, out var plan))
+            return null;
+        var revision = _revisions[key] = IfcPlanRevision.Compare(before, plan);
+        if (_cache.TryGetValue(path, out var c))
+            _cache[path] = (c.Stamp, Drawing(path, plan, revision));
+        return revision;
     }
 
     /// <summary>Máscaras do documento com os desenhos; um desenho que não abre fica vazio, com a mensagem.</summary>
@@ -291,6 +332,13 @@ public sealed partial class UnderlaysViewModel : Document
     [ObservableProperty]
     private string _error = "";
 
+    /// <summary>Redesenha as máscaras sem mudar o documento (o arquivo do desenho mudou no disco).</summary>
+    public Action? Redraw { get; init; }
+
+    /// <summary>Resumo da revisão do IFC de arquitetura (o que mudou desde a versão anterior); vazio fora disso.</summary>
+    [ObservableProperty]
+    private string _notice = "";
+
     public bool HasNoRows => Rows.Count == 0;
 
     /// <summary>Refaz a lista pelas máscaras e pelos níveis do documento.</summary>
@@ -335,8 +383,34 @@ public sealed partial class UnderlaysViewModel : Document
     {
         try
         {
+            // IFC revisado: o mesmo arquivo já é máscara (relê e compara com a leitura anterior) ou outro IFC já é (compara com ele).
+            var isIfc = Path.GetExtension(path).Equals(".ifc", StringComparison.OrdinalIgnoreCase);
+            var same = isIfc && Rows.Any(r => Path.GetFullPath(r.Underlay.Path).Equals(Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase));
+            var previous = isIfc && !same
+                ? Rows.Select(r => r.Underlay.Path).LastOrDefault(p => Path.GetExtension(p).Equals(".ifc", StringComparison.OrdinalIgnoreCase))
+                : null;
             var drawing = _library.Load(path, out _);
-            if (!_execute(UnderlayEdits.Add(Underlay.Create(Rows.Count + 1, path, drawing, _defaultElevation()).ToModel())))
+            var revision = same ? _library.Revision(path) : previous is not null ? _library.CompareWith(path, previous) : null;
+            Notice = revision is null ? "" : revision.IsEmpty ? L["underlays.revision.none"]
+                : L.Format("underlays.revision", revision.Added.Count, revision.Changed.Count, revision.Removed.Count);
+            if (same)
+            {
+                Redraw?.Invoke();
+                Error = "";
+                return Rows.LastOrDefault(r => Path.GetFullPath(r.Underlay.Path).Equals(Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase));
+            }
+
+            drawing = _library.Load(path, out _);
+            // IFC com pavimentos: uma máscara por pavimento, na cota dele, só com as camadas dele (as sem pavimento vão na de baixo).
+            var storeys = _library.Storeys(path).Where(s => drawing.Layers.Any(l => l.StartsWith(IfcPlan.Layer(s.Name, ""), StringComparison.Ordinal))).ToList();
+            var added = storeys.Count == 0
+                ? [Underlay.Create(Rows.Count + 1, path, drawing, _defaultElevation()).ToModel()]
+                : storeys.Select((s, i) => (Underlay.Create(Rows.Count + 1 + i, path, drawing, s.Elevation) with
+                {
+                    HiddenLayers = drawing.Layers.Where(l => !l.StartsWith(IfcPlan.Layer(s.Name, ""), StringComparison.Ordinal)
+                        && (i > 0 || storeys.Any(o => l.StartsWith(IfcPlan.Layer(o.Name, ""), StringComparison.Ordinal)))).ToHashSet(StringComparer.OrdinalIgnoreCase),
+                }).ToModel()).ToList();
+            if (!_execute(UnderlayEdits.AddMany(added)))
                 return null;
             Error = drawing.Segments.Count == 0 ? L["underlays.error.empty"] : "";
             return Rows.LastOrDefault();

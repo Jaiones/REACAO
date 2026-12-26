@@ -78,4 +78,34 @@ public sealed class MemberWindScreenTests : IDisposable
         _s.Vm.Registry.Run("edit.undo");
         Assert.Equal(before, _s.Vm.Session.Document.LoadCases.Count);
     }
+
+    // Acréscimo de largura ao vento (formato 45): gravado nas barras pela tela, com desfazer, e somado na carga das barras isoladas.
+    [Fact]
+    public void Extra_width_is_saved_on_the_members_and_raises_the_isolated_bar_load()
+    {
+        _s.Vm.Registry.Run("file.new");
+        _s.Vm.Registry.Run("model.generators");
+        Assert.True(_s.Vm.Generators!.Generate());
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        var t = _s.Vm.Wind!.Tools;
+        _s.Vm.Session.History.Execute(WindEdits.Set(new WindSettings { V0 = 30, Category = "III", S3Group = 3, Cpi = [0.2, -0.3] }));
+        var columns = _s.Vm.Session.Document.Members.Values.Where(m => m.Start.Z != m.End.Z).Select(m => m.Id).ToList();
+        _s.Vm.Interaction.Selection = SelectionSet.Of(members: columns);
+        t.MemberWindKind = t.MemberWindKinds.Single(k => k.Value == 3);
+        t.MemberWindDirections = "0";
+        double Total() => _s.Vm.Session.Document.LoadCases.Single(c => c.Name.StartsWith("Vento nas barras", StringComparison.Ordinal))
+            .Loads.OfType<MemberUniformLoad>().Sum(l => Math.Abs(l.Value));
+        t.GenerateMemberWindCommand.Execute(null);
+        var before = Total();
+
+        t.MemberExtraWidth = "100";
+        t.ApplyMemberExtraWidthCommand.Execute(null);
+        Assert.All(columns, id => Assert.Equal(0.1, _s.Vm.Session.Document.Members[id].WindExtraWidth, 12));
+        t.GenerateMemberWindCommand.Execute(null);
+        Assert.True(Total() > before * 1.05, $"{Total()} x {before}");
+
+        _s.Vm.Registry.Run("edit.undo"); // desfaz a geração
+        _s.Vm.Registry.Run("edit.undo"); // desfaz o acréscimo
+        Assert.All(columns, id => Assert.Equal(0, _s.Vm.Session.Document.Members[id].WindExtraWidth));
+    }
 }

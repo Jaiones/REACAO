@@ -15,9 +15,18 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build-test:
+  # Os testes são quase todo o tempo do CI, então vão em três máquinas (em 25/12 eram 9 dos 10 min de uma só). "resto" roda
+  # todo projeto de teste que não está nas outras listas: projeto novo entra sozinho.
+  testes:
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [motor, aplicativo, resto]
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      motor: Reacao.Solver.Tests Reacao.Connections.Tests
+      aplicativo: Reacao.App.Tests Reacao.Mcp.Tests
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -25,18 +34,38 @@ jobs:
           global-json-file: global.json
       - run: dotnet restore
       - run: dotnet build --no-restore -c Release
-      # Add-in do Revit (ADR 0180): fora da solução; aqui só compila contra as referências da API.
-      - run: dotnet build src/Reacao.Revit -c Release
-      # Nenhum teste passa de 2 min hoje. O que segurar 5 min sozinho derruba a execução com o nome dele, em vez de
-      # prender a fila, e o que passar de 2 min vira aviso no PR.
+      # Os servidores do compilador seguem com até 4 GB dos 16 da máquina, e o coletor de memória atrasa os testes.
+      - run: dotnet build-server shutdown
+      # O que segurar 5 min sozinho derruba a execução com o nome dele, em vez de prender a fila, e o que passar de 2 min
+      # vira aviso no PR.
       - name: Testes
         shell: bash # liga o pipefail
-        run: dotnet test --no-build -c Release --verbosity normal --blame-hang-timeout 5m --blame-hang-dump-type none | tee test.log
+        run: |
+          case ${{ matrix.parte }} in
+            motor) projetos=$motor ;;
+            aplicativo) projetos=$aplicativo ;;
+            resto) projetos=$(ls tests | grep '\.Tests$' | grep -vxF -f <(tr ' ' '\n' <<< "$motor $aplicativo")) ;;
+          esac
+          echo $projetos
+          xargs -n1 -P8 bash -c 'dotnet test "tests/$0" --no-build -c Release --verbosity normal \
+            --blame-hang-timeout 5m --blame-hang-dump-type none > "$0.log" 2>&1; s=$?; cat "$0.log"; exit $s' <<< "$projetos" | tee test.log
       - name: Testes lentos
         if: always()
         run: sed -nE 's/^ *(Passed|Failed) (.*\[([2-9]|[1-9][0-9]+) m( .*)?\]).*$/::warning title=Teste com mais de 2 min::\2/p' test.log
+      # Add-in do Revit (ADR 0180): fora da solução; aqui só compila contra as referências da API.
+      - if: matrix.parte == 'resto'
+        run: dotnet build src/Reacao.Revit -c Release
       # Validação pública (roteiro 10.3): falha se algum caso de referência sair da tolerância.
-      - run: dotnet run --project tests/Reacao.Benchmarks --no-build -c Release -- --sem-opensees
+      - if: matrix.parte == 'resto'
+        run: dotnet run --project tests/Reacao.Benchmarks --no-build -c Release -- --sem-opensees
+
+  # O check obrigatório do main: verde só com as três partes verdes.
+  build-test:
+    needs: testes
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.testes.result }}" = success
 
   # Cliente Python no Windows (named pipe), ADR 0094: roda o exemplo contra o canal real do App de teste.
   # REACAO_EXIGIR_PYTHON faz o teste falhar, e não ser pulado, se o Python não estiver no caminho.

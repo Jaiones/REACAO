@@ -54,10 +54,12 @@ public sealed partial class MainWindowViewModel
             else if (extension == "dxf")
             {
                 // A camada diz a seção pelo catálogo, também o dos perfis do usuário; o material é um só (A572 grau 50), trocado depois na tela.
+                var steel = SteelGrades.A572Grade50;
                 var r = DxfModel.Import(text, name => (ProfileCatalogs.FindAll(name).FirstOrDefault()
                         ?? (ProfileCatalogs.User is { } user && user.TryFind(name, out var own) ? own : null))?.ToCoreSection(),
-                    SteelGrades.A572Grade50.ToCoreMaterial());
-                (model, warnings) = (r.Model, r.Warnings);
+                    steel.ToCoreMaterial());
+                // Primeiro aviso: um f_y maior que o real verificaria contra a segurança sem que o usuário perceba.
+                (model, warnings) = (r.Model, [_l.Format("exchange.dxf.material", steel.Name, Math.Round(steel.Fy / 1000)), .. r.Warnings]);
             }
             else if (extension == RevitPackage.Extension)
             {
@@ -142,9 +144,12 @@ public sealed partial class MainWindowViewModel
             else if (physical)
             {
                 var (connections, skipped) = PhysicalConnections.Of(model);
+                // Barras com posição, as mesmas que vão ao Revit: detalhamento do Concreto (precisa do cálculo) ou armadura gravada.
+                var set = CurrentResults();
+                var bars = RevitRebars.AddTo(RevitExchange.Export(model).Package, model, set.HasResults ? new ResultDesignForces(set) : null, set);
                 var r = IfcPhysicalExporter.Export(model,
                     s => CatalogOutlineSource.Instance.Find(s)?.Loops.Select(l => new SectionLoop(l.Points, l.IsHole)).ToList(),
-                    Session.FileName ?? ExampleName ?? "Reação", connections);
+                    Session.FileName ?? ExampleName ?? "Reação", connections, bars);
                 (text, warnings) = (r.Text, skipped > 0 ? [.. r.Warnings, _l.Format("exchange.physical.skipped", skipped)] : r.Warnings);
             }
             else if (extension == "dxf")

@@ -18,7 +18,8 @@ public static class LoadEdits
     public static bool Touches(object load, SelectionSet selection) =>
         (ModelEdits.MemberOf(load) is { } m && selection.Members.Contains(m))
         || (ModelEdits.NodeOf(load) is { } n && selection.Nodes.Contains(n))
-        || (load is PanelLoad p && selection.Panels.Contains(p.Panel));
+        || (load is PanelLoad p && selection.Panels.Contains(p.Panel))
+        || (load is PlatePressure pp && selection.Plates.Contains(pp.Plate));
 
     /// <summary>Cargas nos elementos da seleção, num caso ou em todos (nulo).</summary>
     public static IReadOnlyList<LoadRef> On(ModelDocument d, SelectionSet selection, int? caseKey = null) =>
@@ -44,6 +45,50 @@ public static class LoadEdits
             }).ToImmutableList();
             return changed ? d with { LoadCases = cases } : d;
         }, selection.Count);
+
+    /// <summary>
+    /// Muda cargas já lançadas, achadas pela referência (as selecionadas na vista): cada uma passa por
+    /// <paramref name="change"/> (valor, direção) e, com <paramref name="toCase"/>, sai do seu caso e vai para o fim
+    /// daquele. Tudo num passo do desfazer; nada muda se nenhuma carga mudou.
+    /// </summary>
+    public static EditCommand Change(IReadOnlyCollection<object> loads, Func<object, object>? change, int? toCase = null) =>
+        new("edit.changeLoads", d =>
+        {
+            var picked = SelectionSet.LoadSet(loads);
+            var moved = new List<object>();
+            var changed = false;
+            var cases = d.LoadCases.Select(c =>
+            {
+                if (!c.Loads.Any(picked.Contains))
+                    return c;
+                var list = ImmutableList.CreateBuilder<object>();
+                foreach (var l in c.Loads)
+                {
+                    if (!picked.Contains(l))
+                    {
+                        list.Add(l);
+                        continue;
+                    }
+
+                    var next = change?.Invoke(l) ?? l;
+                    changed |= !Equals(next, l);
+                    if (toCase is { } k && k != c.Key)
+                    {
+                        moved.Add(next);
+                        changed = true;
+                    }
+                    else
+                        list.Add(next);
+                }
+
+                return c with { Loads = list.ToImmutable() };
+            }).ToImmutableList();
+            if (moved.Count > 0 && cases.FindIndex(c => c.Key == toCase) is var i and >= 0)
+                cases = cases.SetItem(i, cases[i] with { Loads = cases[i].Loads.AddRange(moved) });
+            else if (moved.Count > 0)
+                return d; // caso de destino não existe: nada muda
+            return changed ? d with { LoadCases = cases } : d;
+        }, loads.Count);
 
     /// <summary>
     /// Copia as cargas de um caso para outro: todas, ou só as dos elementos selecionados. As cargas já existentes no

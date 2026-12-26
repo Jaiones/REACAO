@@ -84,7 +84,7 @@ public static class FormSheet
                 Name(beams, "V");
                 Name(columns, "P");
                 sheet = ViewSheet.Create(doc, block.Id);
-                sheet.Name = name;
+                sheet.Name = PieceSheets.LevelSheet("Forma", level);
                 sheet.SheetNumber = number.Length > 0 ? number : PieceSheets.NextNumber(doc, sheet);
                 doc.Regenerate();
                 area = AreaOf(sheet, lines);

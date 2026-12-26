@@ -138,6 +138,11 @@ public class RevitRebarsTests
             package.Slabs.Select(l => (Math.Round(l.Thickness, 9), Math.Round(l.LowerThickness, 9), l.LowerMaterial)));
         Assert.Contains(package.Warnings, w => w.Contains("duas camadas") && w.Contains("1, 2"));
         Assert.Contains(package.Warnings, w => w.Contains("como maciças: 3."));
+
+        // A placa tem a espessura equivalente (20 cm), e o piso, os 25 cm: a malha fica junto da face de baixo do piso.
+        model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new(0.008, 0.15), BottomY = new(0.008, 0.15) }];
+        var rebars = RevitRebars.AddTo(RevitExchange.Export(model).Package, model, null).Slabs[0].Rebars;
+        Assert.InRange(rebars.Min(r => r.Points[0].Z) - (3.10 - 0.25), 0.02, 0.04);
     }
 
     [Fact]

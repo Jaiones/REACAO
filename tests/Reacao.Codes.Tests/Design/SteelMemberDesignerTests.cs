@@ -26,6 +26,10 @@ public class SteelMemberDesignerTests
 
         public IReadOnlyList<DesignCombination> Combinations => combinations;
 
+        public bool? SecondOrder { get; init; }
+
+        public (double B2, Reacao.Codes.Stability.SwayClass Class)? Displaceability { get; init; }
+
         public double? Deflection(int memberId, string combination) => Deflections?.Invoke(combination);
 
         public Func<string, (double Z, double Y)?>? Local { get; init; }
@@ -110,6 +114,51 @@ public class SteelMemberDesignerTests
     }
 
     /// <summary>
+    /// Nota da ordem da análise (NBR 8800:2024, 4.9.4 e Anexo D): com P-Delta não há nota; na análise linear, a nota diz o
+    /// que conferir; sem a informação da fonte, fica a nota genérica.
+    /// </summary>
+    [Fact]
+    public void Nota_da_ordem_da_analise_depende_de_como_os_esforcos_foram_calculados()
+    {
+        var (model, _) = Beam(W460, new MemberDesign { Role = MemberRole.Beam });
+        var data = new Dictionary<(int, string), SectionForces[]> { [(1, "ELU")] = [new(0, 0, 0, 10, 0, 0, 0), new(3, 0, 0, 0, 0, 15, 0), new(6, 0, 0, -10, 0, 0, 0)] };
+        string[] Ids(bool? order) => new SteelMemberDesigner().Check(model, new Forces(data, new DesignCombination("ELU", true)) { SecondOrder = order })
+            .Single().Notes.Select(n => n.Id).ToArray();
+
+        Assert.DoesNotContain(Ids(true), id => id is "ESFORCOS_DA_ANALISE" or "ESFORCOS_DE_1A_ORDEM");
+        Assert.Contains("ESFORCOS_DE_1A_ORDEM", Ids(false));
+        Assert.DoesNotContain("ESFORCOS_DA_ANALISE", Ids(false));
+        Assert.Contains("ESFORCOS_DA_ANALISE", Ids(null));
+        // Viga horizontal de piso sem laje: vibração pendente; fadiga genérica não aparece mais.
+        Assert.Contains("VIBRACAO_NAO_VERIFICADA", Ids(null));
+        Assert.DoesNotContain("FADIGA_NAO_VERIFICADA", Ids(null));
+
+        // Com a deslocabilidade calculada (4.10.4): média vira pendência; pequena fica em nota com o valor.
+        IReadOnlyList<CriteriaIssue> NotesOf((double, Reacao.Codes.Stability.SwayClass) sway) =>
+            new SteelMemberDesigner().Check(model, new Forces(data, new DesignCombination("ELU", true)) { SecondOrder = false, Displaceability = sway }).Single().Notes;
+        var medium = NotesOf((1.25, Reacao.Codes.Stability.SwayClass.Medium));
+        Assert.Contains(medium, n => n.Id == "ESFORCOS_SEM_2A_ORDEM" && PendingChecks.IsPending(n) && n.Message.Contains("1,25"));
+        var small = NotesOf((1.05, Reacao.Codes.Stability.SwayClass.Small));
+        Assert.Contains(small, n => n.Id == "ESFORCOS_DE_1A_ORDEM" && !PendingChecks.IsPending(n) && n.Message.Contains("1,05"));
+        Assert.DoesNotContain(small, n => n.Id == "ESFORCOS_SEM_2A_ORDEM");
+
+        // Pilar de pequena deslocabilidade com N_Sd acima de 0,5·A·f_y (4.10.7.1.4 a): pendência.
+        var (cm, _) = Beam(W460, new MemberDesign { Role = MemberRole.Column });
+        var squash = W460.Properties.Area * 345e3;
+        var col = new Dictionary<(int, string), SectionForces[]> { [(1, "ELU")] = [new(0, -0.6 * squash, 0, 0, 0, 0, 0), new(6, -0.6 * squash, 0, 0, 0, 0, 0)] };
+        var heavy = new SteelMemberDesigner().Check(cm, new Forces(col, new DesignCombination("ELU", true)) { SecondOrder = false, Displaceability = (1.05, Reacao.Codes.Stability.SwayClass.Small) }).Single();
+        Assert.Contains(heavy.Notes, n => n.Id == "ESFORCOS_SEM_2A_ORDEM" && n.Message.Contains("0,60"));
+
+        // Viga inclinada (cobertura): sem a nota de vibração de piso.
+        var roof = new StructuralModel();
+        var a = roof.AddNode(1, 0, 0, 0);
+        var b = roof.AddNode(2, 6, 0, 0.6);
+        roof.AddMember(new Member(1, a, b, W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var rafter = new SteelMemberDesigner().Check(roof, new Forces(data, new DesignCombination("ELU", true))).Single();
+        Assert.DoesNotContain(rafter.Notes, n => n.Id == "VIBRACAO_NAO_VERIFICADA");
+    }
+
+    /// <summary>
     /// Rigidez da viga mista na análise: I_ef/I_a com o I_ef de curta duração da mesma conta da verificação
     /// (NBR 8800:2024, L.5.2.2.1). Sem o critério, ou com o perfil deitado, fica a rigidez do perfil.
     /// </summary>
@@ -173,7 +222,7 @@ public class SteelMemberDesignerTests
         // Estados-limite que a barra não verifica aparecem na ficha, em vez de sumir.
         Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_OMISSOES");
         Assert.DoesNotContain(r.Notes, n => n.Id == "FORCAS_LOCALIZADAS_NAO_VERIFICADAS"); // sem nós de apoio nem cargas concentradas no vão
-        Assert.Contains(r.Notes, n => n.Id == "FADIGA_NAO_VERIFICADA");
+        Assert.DoesNotContain(r.Notes, n => n.Id == "FADIGA_NAO_VERIFICADA"); // sem ponte nem chaves fatigue.*, viga de prédio não leva a nota genérica
     }
 
     [Fact]
@@ -242,6 +291,35 @@ public class SteelMemberDesignerTests
         var check = r.Checks.Single(c => c.Id == "nbr8800.flecha.total");
         Assert.Equal(delta * W460.Properties.Ix / mixed.EffectiveInertiaLongTerm / (9.0 / 350), check.Utilization, 4); // E_c do livro arredondado
         Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_FLECHA");
+    }
+
+    [Fact]
+    public void Limite_de_esbeltez_da_tracao_pode_vir_do_responsavel_tecnico()
+    {
+        // NBR 8800:2024, 5.2.8.1 recomenda L/r ≤ 300 e 5.2.8.3 deixa outro limite ao responsável técnico. W 460 x 52 tracionado
+        // de 12 m: L/r = 12/r_y passa de 300; com o limite de 400 do critério, o aproveitamento é (12/r_y)/400 (5.2.8.3).
+        StructuralModel Tie(Dictionary<string, string>? options)
+        {
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 12, 0, 0), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+            {
+                Design = new MemberDesign { Role = MemberRole.Tie },
+                Criterion = options is null ? null : new CriterionLink("contravento") { Options = options },
+            });
+            return model;
+        }
+
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 50, 0, 0, 0, 0, 0), new(12, 50, 0, 0, 0, 0, 0)] }, new DesignCombination("ELU", true));
+        var ratio = 12 / Math.Sqrt(W460.Properties.Iy / W460.Properties.Area);
+        Assert.InRange(ratio, 300, 400);
+
+        var standard = Assert.Single(new SteelMemberDesigner().Check(Tie(null), forces)).Checks.Single(c => c.Id == "nbr8800.esbeltez");
+        Assert.Equal(ratio / 300, standard.Utilization, 6);
+        Assert.Equal("5.2.8.1", standard.Reference.Item);
+
+        var adopted = Assert.Single(new SteelMemberDesigner().Check(Tie(new() { [SlendernessKeys.Tension] = "400" }), forces)).Checks.Single(c => c.Id == "nbr8800.esbeltez");
+        Assert.Equal(ratio / 400, adopted.Utilization, 6);
+        Assert.Equal("5.2.8.3", adopted.Reference.Item);
     }
 
     [Fact]
@@ -474,6 +552,27 @@ public class SteelMemberDesignerTests
         var pending = new SteelMemberDesigner().Check(bare, forces).Single();
         Assert.Contains(pending.Pending(), n => n.Id == "FADIGA_PONTE_NAO_VERIFICADA");
         Assert.DoesNotContain(pending.Checks, c => c.Id == "nbr8800.fadiga");
+    }
+
+    /// <summary>
+    /// Furo na alma (formato 47): enquanto a fachada não verifica o furo, a barra que atende fica com a pendência, e a
+    /// mesma barra sem furo sai limpa.
+    /// </summary>
+    [Fact]
+    public void Member_with_web_opening_is_pending_until_the_opening_is_checked()
+    {
+        var model = new StructuralModel();
+        var beam = model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+        });
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 0, 0, 20, 0), new(6, 0, 0, 0, 0, 20, 0)] }, new DesignCombination("ELU", true));
+        Assert.DoesNotContain(new SteelMemberDesigner().Check(model, forces).Single().Notes, n => n.Id == PendingChecks.WebOpeningsNote);
+
+        model.ReplaceMember(beam.WithWebOpenings([new MemberWebOpening(3, 0, 0.15, 0.15, WebOpeningShape.Circle)]));
+        var r = new SteelMemberDesigner().Check(model, forces).Single();
+        Assert.Equal(CheckStatus.Ok, r.Status);
+        Assert.Contains(r.Pending(), n => n.Id == PendingChecks.WebOpeningsNote);
     }
 
     /// <summary>

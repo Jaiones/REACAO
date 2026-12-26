@@ -32,8 +32,9 @@ public sealed record PDeltaSettings
     /// <summary>Verdadeiro para analisar as combinações com P-Delta.</summary>
     public bool Enabled { get; init; }
 
-    /// <summary>Variação relativa do esforço normal aceita entre duas iterações (padrão do motor: 10⁻⁹).</summary>
-    public double Tolerance { get; init; } = 1e-9;
+    /// <summary>Variação relativa do esforço normal aceita entre duas iterações (padrão 10⁻⁶: no prédio de 8 pavimentos muda
+    /// deslocamentos e esforços menos de 10⁻⁸ em relação a 10⁻⁹ e poupa ~20% do tempo).</summary>
+    public double Tolerance { get; init; } = 1e-6;
 
     /// <summary>Máximo de iterações (1 ou mais); o padrão é o do motor (<c>PDeltaAnalysis.DefaultMaxIterations</c>).</summary>
     public int MaxIterations { get; init; } = 50;
@@ -119,6 +120,13 @@ public sealed record AnalysisSettings
     /// estrutura construída até ele) em vez de agir de uma vez sobre o prédio pronto. Falso = carga de uma vez.
     /// </summary>
     public bool ConstructionSequence { get; init; }
+
+    /// <summary>
+    /// Redução das cargas variáveis de uso nos pilares (NBR 6120:2019, 6.12): a força normal de dimensionamento dos
+    /// trechos de pilar usa a dos casos variáveis de uso reduzida pelos pisos de <see cref="StructuralModel.LoadReductionFloors"/>.
+    /// Falso = sem redução (a tela de redução segue só como consulta).
+    /// </summary>
+    public bool LoadReduction { get; init; }
 
     private static readonly PDeltaSettings DefaultPDelta = new();
     private static readonly ModalSettings DefaultModal = new();
