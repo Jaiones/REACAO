@@ -208,6 +208,10 @@ public sealed class FirstUseWalkthroughTests
         Assert.Equal("", f.Error);
         Assert.NotEmpty(f.Checks);
         Shot(w, "modulos-10-fundacoes-verificadas");
+        // A janela do módulo é única (estática): fechar aqui, senão o próximo teste reencontra esta, presa a outra janela principal.
+        foreach (var o in w.OwnedWindows.ToList())
+            o.Close();
+        Dispatch();
         w.Close();
     }
 
