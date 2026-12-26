@@ -185,5 +185,19 @@
   "gen.crane.total": "Total crane weight (kN, optional)",
   "gen.crane.beam": "Runway beam section",
   "gen.crane.invalid": "Check the crane data: positive sizes and loads, minimum load up to the maximum and rail below the eave.",
-  "assistant.facets": "Check by storey and by type:"
+  "assistant.facets": "Check by storey and by type:",
+  "gen.study.title": "Study the whole shed",
+  "gen.study.intro": "Compares the frame spacing (5 to 8 m) and the roof (solid web or truss), optimizing each variant to the lightest sections, and shows the three with the lowest steel rate where every member passes. Takes a few minutes.",
+  "gen.study.v0Label": "Wind V0 (m/s)",
+  "gen.study.run": "Study",
+  "gen.study.v0": "Enter the basic wind speed (m/s).",
+  "gen.study.running": "Studying: {0}…",
+  "gen.study.done": "{0} variants studied. The best, lowest steel rate first:",
+  "gen.study.none": "No variant closed with every member passing.",
+  "gen.study.row": "{0}: {1} kg/m² ({2} kg)",
+  "gen.study.web": "{0} bays of {1} m, solid web",
+  "gen.study.truss": "{0} bays of {1} m, truss",
+  "gen.study.use": "Use",
+  "gen.study.used": "Shed from the study in the model: {0}.",
+  "gen.study.notEmpty": "The shed from the study only goes into an empty project. Open a new project and use it again."
 }
