@@ -5,7 +5,12 @@ using Reacao.Connections.Model;
 namespace Reacao.Connections.Design;
 
 /// <summary>Barra de alma do nó de treliça de U, com o seno do ângulo com o banzo e as forças normais de cálculo.</summary>
-public sealed record ChannelWebForce(int Id, BraceSection Section, ConnectionSteel Steel, double Sin, ChannelWeb Web, double Tension, double Compression);
+/// <remarks>
+/// <see cref="Eccentricity"/>: distância do centro do cordão ao eixo da barra (m), no plano da treliça; <see cref="Modulus"/>:
+/// módulo elástico da seção da barra à flexão nesse plano (m³). Com os dois, a ponta leva M = N·e (9.9).
+/// </remarks>
+public sealed record ChannelWebForce(int Id, BraceSection Section, ConnectionSteel Steel, double Sin, ChannelWeb Web, double Tension, double Compression,
+    double Eccentricity = 0, double Modulus = 0);
 
 /// <summary>
 /// Nó soldado de treliça leve de U formado a frio (<see cref="BracingTemplates.ChannelJoint"/>), pela NBR 14762:2010: cada
@@ -51,6 +56,28 @@ public static class ChannelJointDesign
             {
                 var connected = 2 * w.Section.Depth * w.Section.Thickness;
                 side.Add(Nbr14762Members.Tension(w.Section.Area, w.Section.Area, connected, 1, bst, w.Tension).Titled("Barra à tração na ligação (só as abas soldadas)"));
+            }
+
+            if (w.Eccentricity > 1e-4 && w.Modulus > 0)
+            {
+                // Seção da ponta, sem flambagem (a barra inteira é verificada à parte), com M = N·e da mesma combinação.
+                // shortcut: módulo bruto e sem reserva inelástica; usar W_ef das abas comprimidas se a folga ficar curta.
+                var tension = w.Tension >= w.Compression;
+                var (gamma, nrd) = tension ? (1.10, w.Section.Area * bst.Fy / 1.10) : (1.20, w.Section.Area * bst.Fy / 1.20);
+                var mrd = w.Modulus * bst.Fy / 1.10;
+                var m = n * w.Eccentricity;
+                var u = n / nrd + m / mrd;
+                side.Add(new CalcStep
+                {
+                    Id = $"{Prefix}.excentricidade",
+                    Title = "Ponta da barra com o momento do cordão fora do eixo (M = N·e)",
+                    Formula = "N_Sd/N_Rd + N_Sd·e/M_Rd ≤ 1; N_Rd = A·f_y/γ; M_Rd = W·f_y/1,10",
+                    Symbols = [new("e", w.Eccentricity, "m", "do centro do cordão ao eixo da barra"), new("M_Sd", m, "kN·m", "N·e"),
+                        new("N_Rd", nrd, "kN", $"seção bruta, γ = {gamma:0.00}"), new("M_Rd", mrd, "kN·m", "módulo elástico no plano da treliça")],
+                    Value = u,
+                    Norm = Nbr14762.Ref("9.9"),
+                    Verdict = new TrailVerdict(u <= 1, u),
+                });
             }
 
             root.Add(Parts.Close(side));

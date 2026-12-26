@@ -147,6 +147,27 @@ public class ColumnBaseDesignTests
     }
 
     /// <summary>
+    /// Com 0,60 m de aterro a placa assenta no pilarete de 0,30 × 0,30 m: a borda é a face dele, 0,15 − 0,212 < 0, e o cone
+    /// cai para 24,5 kN como no topo plano acima (ACI 318-19, 17.6.2.1.2). Contra 200 kN, a armadura de suspensão leva a
+    /// tração inteira (17.5.2.1(a), φ = 0,75): A_s = 200/(0,75·500 000) = 5,33 cm² de CA-50.
+    /// </summary>
+    [Fact]
+    public void Com_aterro_o_cone_fica_no_pilarete_e_pede_armadura_de_suspensao()
+    {
+        var (model, c) = Model();
+        model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(c.Node, 0.3, 0.3)], 2.0, 2.0, 0.6, 0.05, 25e3) { FillHeight = 0.6 }];
+        Assert.Equal((0.15, 0.15), AnchorBreakout.Edges(model, c.Node));
+        var root = new CalcStep { Id = "base", Title = "Base" };
+        root.Add(ConnectionChecks.ConePending(50, 0.30, 0.30));
+        ConnectionChecks.Cone(model, c.Node, root);
+        var tie = Assert.Single(root.Steps);
+        Assert.Equal("cm²", tie.Unit);
+        Assert.Equal(5.333, tie.Value, 3);
+        Assert.Equal(24.5, tie.Symbols!.Single(x => x.Name == "φ·N_cbg").Value, 1);
+        Assert.True(tie.Verdict!.Ok);
+    }
+
+    /// <summary>
     /// A₂/A₁ de 6.6.5 vindo da fundação: sapata de 1,0 × 1,0 m com o pilar no centro, maior lado da placa ℓ: a maior
     /// área homotética tem semilado 0,5 m, A₂/A₁ = (0,5/(ℓ/2))², até 4; o valor informado na ligação vale.
     /// </summary>
