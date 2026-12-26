@@ -75,6 +75,23 @@ public static partial class BracingTemplates
             (len, o) => len - Math.Max(0, Math.Min(s.Hi, o.Hi) - Math.Max(s.Lo, o.Lo)) / 2), 4))).ToList();
     }
 
+    /// <summary>
+    /// A barra chega ao banzo U pelo lado da alma: encaixada, ela a atravessaria, e não haveria aba onde soldar (banzo de cima
+    /// com as abas para cima; conferência pelo sólido, 26/12). O lado aberto vem do retângulo envolvente; sem ele, falso.
+    /// </summary>
+    public static bool ThroughWeb(Member chord, Member web, int node)
+    {
+        ArgumentNullException.ThrowIfNull(chord);
+        ArgumentNullException.ThrowIfNull(web);
+        if (chord.Section.Bounds is not { } b)
+        {
+            return false;
+        }
+
+        var sum = chord.Section.AxisOnLocalY == SectionAxis.Y ? b.ZMax + b.ZMin : b.YMax + b.YMin;
+        return Math.Abs(sum) > 1e-4 && Math.Sign(sum) * Vector3.Dot(Direction(web, node), WebNormal(chord)) < 0.1;
+    }
+
     /// <summary>Barra U formado a frio que cabe entre as abas do banzo U e está no plano da treliça dele.</summary>
     internal static bool Nests(Member chord, Member web, int node)
     {
@@ -85,6 +102,11 @@ public static partial class BracingTemplates
         }
 
         var side = FlangeNormal(chord);
+        if (ThroughWeb(chord, web, node))
+        {
+            return false;
+        }
+
         return ws.Width <= cs.Width - 2 * cs.Thickness + 1e-4
             && Math.Abs(Vector3.Dot(Direction(web, node), side)) < 0.1
             && Math.Abs(Vector3.Dot(WebNormal(web), side)) < 0.1
@@ -176,6 +198,20 @@ public static partial class BracingTemplates
         }
 
         var face = Math.Abs(Vector3.Dot(Direction(c, node), WebNormal(col))) > 0.7 ? SupportFace.ColumnWeb : SupportFace.ColumnFlange;
+        // O U é cortado pelo plano da face do pilar voltada para ele (formato 32): em esquadro no banzo, em viés na diagonal.
+        if (ConnectionChecks.Dimension(col, "d") is { } d && ConnectionChecks.Dimension(col, "tw") is { } tw)
+        {
+            var axes = col.LocalAxes();
+            var away = Direction(c, node);
+            double Along(int k) => away.X * axes[k, 0] + away.Y * axes[k, 1] + away.Z * axes[k, 2];
+            var plane = face == SupportFace.ColumnWeb
+                ? new PartPlacement(column, 0, Math.Sign(Along(1)) * tw / 2, 0, PartPlane.XZ)
+                : new PartPlacement(column, 0, 0, Math.Sign(Along(2)) * d / 2, PartPlane.XY);
+            var at = ops.Count + 1;
+            ops.Add(new ReferencePlaneOperation(at, plane) { Name = "Face do pilar" });
+            ops.Add(new CutOperation(at + 1, chord, 0) { Part = at, Name = "Corte do U na face do pilar" });
+        }
+
         return new GenericConnection(id, node, column, chord, face, ops) { Template = nameof(ChannelEnd) };
     }
 

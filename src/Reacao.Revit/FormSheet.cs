@@ -111,10 +111,11 @@ public static class FormSheet
     /// <param name="Runs">Todos os pilares da estrutura, de todos os níveis.</param>
     private sealed record Pieces(List<FamilyInstance> Beams, List<FamilyInstance> Arriving, List<FamilyInstance> Columns, List<Floor> Floors, HashSet<ElementId> Others, List<FamilyInstance> Runs);
 
-    private static Pieces PiecesOf(Document doc, Level level, List<string> warnings)
+    /// <summary>As barras que entram na planta do nível, todos os pilares da estrutura e o que fica escondido.</summary>
+    internal static (List<FamilyInstance> Bars, List<FamilyInstance> Runs, HashSet<ElementId> Others) Structure(Document doc, Level level, List<string> warnings)
     {
         var all = ModelReader.Bars(doc);
-        // Forma é do concreto; a estrutura metálica do mesmo nível fica escondida. No projeto sem concreto, a planta é de tudo.
+        // No prédio de concreto a planta é dele; a estrutura metálica do mesmo nível fica escondida. No projeto sem concreto, a planta é de tudo.
         var bars = all.Where(b => b.StructuralMaterialType is StructuralMaterialType.Concrete or StructuralMaterialType.PrecastConcrete).ToList();
         var others = bars.Exists(b => LevelOf(b)?.Id == level.Id) ? all.Except(bars).Select(b => b.Id).ToHashSet() : [];
         if (others.Count == 0)
@@ -130,6 +131,12 @@ public static class FormSheet
                 warnings.Add($"{level.Name}: {left} viga(s) ou pilar(es) do nível sem número do Reação ficaram fora da planta de forma.");
         }
 
+        return (bars, runs, others);
+    }
+
+    private static Pieces PiecesOf(Document doc, Level level, List<string> warnings)
+    {
+        var (bars, runs, others) = Structure(doc, level, warnings);
         // A viga inclinada (escada, rampa) aparece se estiver na altura do pavimento, mas não manda na altura do corte.
         var beams = bars.Where(b => b.StructuralType == StructuralType.Beam && LevelOf(b)?.Id == level.Id && ModelReader.EndsOf(b) is var (a, z) && Math.Abs(a.Z - z.Z) < 0.1 * a.DistanceTo(z)).ToList();
         var floors = SlabSheet.OnLevel(doc, level.Id);
@@ -218,7 +225,7 @@ public static class FormSheet
         Try(warnings, "Situação dos pilares e área de forma", () => born = FormData.Write(view, level, beams, columns, floors, runs, warnings));
         ViewSection? section = null;
         var cutAt = RevitFormPieces.CutAt(corners.Min(p => p.DotProduct(view.UpDirection)), corners.Max(p => p.DotProduct(view.UpDirection)), columns
-            .Concat(beams.Where(b => ModelReader.EndsOf(b) is var (a, z) && Math.Abs((z - a).DotProduct(view.UpDirection)) < Math.Abs((z - a).DotProduct(view.RightDirection)))).Select(b => Span(Corners(b), view.UpDirection)));
+            .Concat(beams.Where(b => ModelReader.EndsOf(b) is var (a, z) && Math.Abs((z - a).DotProduct(view.UpDirection)) < Math.Abs((z - a).DotProduct(view.RightDirection)))).Select(b => Span(Corners(b), view.UpDirection)), ModelReader.ToFeet(0.052 * scale));
         Try(warnings, "Corte do pavimento", () => section = Cut(doc, view, level, corners, cutAt, bottom, ceiling, others));
         var beamTag = TagOf(doc, view, BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", beams.FirstOrDefault(), warnings);
         var columnTag = TagOf(doc, view, BuiltInCategory.OST_StructuralColumnTags, "Reação Pilar", columns.FirstOrDefault(), warnings);
@@ -227,22 +234,26 @@ public static class FormSheet
         // Todas nascem no meio da peça: o tamanho de cada etiqueta só existe depois de regenerar, e é por ele que ela acha o lugar.
         var tags = new List<(IndependentTag Tag, Func<double, double, RevitFormLabel> Spots)>();
         var pieces = new List<RevitSheetArea>();
-        // A viga de vários tramos leva o nome uma vez, no maior tramo de cada seção.
-        var named = beams.GroupBy(b => b.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.AsString() is { Length: > 0 } mark ? $"{mark}/{b.GetTypeId()}" : b.Id.ToString())
-            .Select(g => g.MaxBy(b => ModelReader.EndsOf(b) is var (a, z) ? a.DistanceTo(z) : 0)!.Id).ToHashSet();
-        foreach (var beam in beams)
+        // O trecho entre os apoios, e não o eixo, que entra nos pilares.
+        ((double X, double Y) From, (double X, double Y) To, double Thickness) Run(FamilyInstance beam)
         {
             var points = Corners(beam);
             var (start, end) = ModelReader.EndsOf(beam)!.Value;
             var along = new XYZ(end.X - start.X, end.Y - start.Y, 0).Normalize();
             var across = along.CrossProduct(XYZ.BasisZ);
-            // O trecho entre os apoios, e não o eixo, que entra nos pilares.
             var line = across * ((points.Min(p => p.DotProduct(across)) + points.Max(p => p.DotProduct(across))) / 2);
-            var (from, to) = (On(line + along * points.Min(p => p.DotProduct(along))), On(line + along * points.Max(p => p.DotProduct(along))));
-            var thickness = Millimeters(Extent(points, across)) / scale;
-            pieces.AddRange(RevitFormLabels.Strip(from, to, thickness));
-            if (named.Contains(beam.Id) && Mark(doc, view, beam, beamTag, Middle(points), Math.Abs(to.Y - from.Y) > Math.Abs(to.X - from.X) ? TagOrientation.Vertical : TagOrientation.Horizontal, warnings) is { } tag)
-                tags.Add((tag, (w, h) => RevitFormLabels.OfBeam(w, h, from, to, thickness)));
+            return (On(line + along * points.Min(p => p.DotProduct(along))), On(line + along * points.Max(p => p.DotProduct(along))), Millimeters(Extent(points, across)) / scale);
+        }
+
+        // A viga de vários tramos leva o nome uma vez em cada seção: no maior tramo ou, se ali uma linha corta o nome, onde ele couber.
+        foreach (var beam in beams.GroupBy(b => b.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.AsString() is { Length: > 0 } mark ? $"{mark}/{b.GetTypeId()}" : b.Id.ToString())
+            .Select(g => g.OrderByDescending(b => ModelReader.EndsOf(b) is var (a, z) ? a.DistanceTo(z) : 0).ToList()))
+        {
+            var spans = beam.ConvertAll(Run);
+            pieces.AddRange(spans.SelectMany(r => RevitFormLabels.Strip(r.From, r.To, r.Thickness)));
+            var (from, to, _) = spans[0];
+            if (Mark(doc, view, beam[0], beamTag, Middle(Corners(beam[0])), Math.Abs(to.Y - from.Y) > Math.Abs(to.X - from.X) ? TagOrientation.Vertical : TagOrientation.Horizontal, warnings) is { } tag)
+                tags.Add((tag, (w, h) => RevitFormLabels.OfBeam(w, h, [spans[0], .. RevitFormLabels.Joined(spans)])));
         }
 
         foreach (var column in columns)
@@ -278,7 +289,7 @@ public static class FormSheet
             // Eixos e as duas cadeias de cota, em cima e à esquerda.
             using var collector = new FilteredElementCollector(doc, view.Id);
             var lines = collector.OfClass(typeof(Grid)).Cast<Grid>().SelectMany(g => g.GetCurvesInView(DatumExtentType.ViewSpecific, view)).OfType<Line>()
-                .SelectMany(l => RevitFormLabels.Strip(On(l.GetEndPoint(0)), On(l.GetEndPoint(1)), 0)).ToList();
+                .SelectMany(l => RevitFormLabels.Strip(On(l.GetEndPoint(0)), On(l.GetEndPoint(1)), 1)).ToList();
             foreach (var away in new[] { FirstChain, SecondChain })
                 lines.AddRange([new(left, top + away, all.Width, 0), new(left - away, all.Y, 0, all.Height)]);
             // O número fica em cima da linha de cota ou, na vertical, à esquerda dela.
@@ -534,7 +545,9 @@ public static class FormSheet
             foreach (var (from, to) in RevitFormPieces.Free(low, high, square.Where(Runs).Select(b => Span(Corners(b), side)), ModelReader.ToFeet(0.6)))
             {
                 // A um quarto da faixa: no meio ficam o nome da laje e o corte.
-                var at = from + (to - from) / 4;
+                var quarter = Millimeters(to - from) / 4 / view.Scale;
+                // Em pé e na faixa estreita, onde o nome da viga ao lado já não cabe, a cadeia encosta nela para deixar o lugar do nome da que ela cruza.
+                var at = from + ModelReader.ToFeet((quarter is > 5 and < 10.6 && along.DotProduct(view.UpDirection) > 0.5 ? 5 : quarter) * view.Scale / 1000);
                 var stops = FacesOf([.. square.Where(b => !Runs(b) && Span(Corners(b), side) is var (start, end) && start < at && at < end)], along, side);
                 if (stops.Count < 2)
                     continue;

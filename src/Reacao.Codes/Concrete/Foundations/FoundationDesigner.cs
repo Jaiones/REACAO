@@ -14,6 +14,18 @@ public sealed record FoundationLoad(string Combination, bool Ultimate, double N,
 {
     // Momentos na base do elemento de fundação (altura h), com as horizontais aplicadas no topo.
     internal (double Ma, double Mb) AtBase(double h) => (Ma + Ha * h, Mb + Hb * h);
+
+    /// <summary>
+    /// Fator sobre a tensão admissível do solo nesta combinação de serviço: 1 + o acréscimo do critério quando o vento é a
+    /// ação variável principal (NBR 6122:2019, 6.3.2); 1 nas demais.
+    /// </summary>
+    public double SoilFactor { get; init; } = 1;
+
+    /// <summary>Tensão (ou carga de estaca) admissível desta combinação e o texto da trilha.</summary>
+    internal (double Limit, string Text) Allowable(double value, string what = "tensão admissível") => SoilFactor > 1 + 1e-9
+        ? (value * SoilFactor, string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+            $"{what} com {(SoilFactor - 1) * 100:0.#} % a mais, vento como ação variável principal (ABNT NBR 6122:2019, 6.3.2)"))
+        : (value, what);
 }
 
 /// <summary>Sapata isolada retangular com pilar centrado. Dimensões em m, σadm em kN/m², fck em MPa.</summary>
@@ -114,11 +126,11 @@ public static partial class FoundationDesigner
         var worst = loads.Where(l => l.Ultimate && l.N < 0).MinBy(l => l.N);
         if (worst is null)
             return null;
-        var u = weight > 0 ? -worst.N / (0.9 * weight) : double.PositiveInfinity;
-        return new MemberCheck("ARRANCAMENTO", "Arrancamento", new NormReference("ABNT NBR 8681", "2025") { Item = "5.1.4.1" }, worst.Combination, 0, u,
-            Step("ARRANCAMENTO", $"Pilar tracionando {what}", "−Nd ≤ 0,9·W", u,
+        var u = weight > 0 ? -worst.N / (FavorableWeight * weight) : double.PositiveInfinity;
+        return new MemberCheck("ARRANCAMENTO", "Arrancamento", Geotechnical with { Item = "6.2.1.1.2" }, worst.Combination, 0, u,
+            Step("ARRANCAMENTO", $"Pilar tracionando {what}", "−Nd ≤ W/1,2", u,
                 Sym("Nd", worst.N, "kN", "força normal de cálculo (negativa: tração)"), Sym("W", weight, "kN", "peso da sapata e do aterro"),
-                Sym("0,9·W", 0.9 * weight, "kN", "peso como ação favorável")));
+                Sym("W/1,2", FavorableWeight * weight, "kN", "peso favorável minorado por γm = 1,2")));
     }
 
     /// <summary>
@@ -131,36 +143,45 @@ public static partial class FoundationDesigner
         if (ratio > 1 - 1e-9)
             return null;
         var u = ratio > 0 ? SpreadFooting.MinimumContact / ratio : double.PositiveInfinity;
-        return new MemberCheck("AREA_COMPRIMIDA", "Área comprimida da base", new NormReference("ABNT NBR 6122", "2019") { Item = "7.6.2" }, combination, 0, u,
+        return new MemberCheck("AREA_COMPRIMIDA", "Área comprimida da base", Geotechnical with { Item = "7.6.2" }, combination, 0, u,
             Step("AREA_COMPRIMIDA", "Base em contato com o solo", "Ac ≥ 2/3·A", u,
                 Sym("Ac/A", ratio, "", "fração da base em contato com o solo"), Sym("2/3", SpreadFooting.MinimumContact, "", "fração mínima")));
     }
 
+    /// <summary>Peso favorável na tração, no deslizamento e no tombamento: minorado por γm = 1,2 (ABNT NBR 6122:2019, 6.2.1.1.2).</summary>
+    internal const double FavorableWeight = 1 / 1.2;
+
+    /// <summary>Minoração da resistência do solo no deslizamento: γm = 1,4 (ABNT NBR 6122:2019, 6.2.1.1.2).</summary>
+    internal const double SoilResistanceFactor = 1.4;
+
+    internal static readonly NormReference Geotechnical = new("ABNT NBR 6122", "2019");
+
+
     /// <summary>
-    /// Tombamento da sapata isolada no ELU: a resultante de Nd com o peso favorável 0,9·W (ABNT NBR 8681:2025, 5.1.4.1, com 0,9 abaixo do 1,0 das Tabelas 1 e 2, a favor da segurança)
+    /// Tombamento da sapata isolada no ELU: a resultante de Nd com o peso favorável W/1,2 (ABNT NBR 6122:2019, 6.2.1.1.2)
     /// fica dentro da base, e ≤ a/2 e e ≤ b/2. Entram também as combinações que tracionam o pilar sem levantar a sapata; as que
-    /// a levantam (Nd + 0,9·W ≤ 0) ficam com o arrancamento. Nulo sem momento na base.
+    /// a levantam (Nd + W/1,2 ≤ 0) ficam com o arrancamento. Nulo sem momento na base.
     /// </summary>
     private static MemberCheck? Overturning(FootingData f, IReadOnlyList<FoundationLoad> loads)
     {
-        var worst = loads.Where(l => l.Ultimate && l.N + 0.9 * f.Weight > 0).MaxBy(l => Eccentricity(f, l));
+        var worst = loads.Where(l => l.Ultimate && l.N + FavorableWeight * f.Weight > 0).MaxBy(l => Eccentricity(f, l));
         if (worst is null || Eccentricity(f, worst) is var u && u < 1e-9)
             return null;
         var (ma, mb) = worst.AtBase(f.H);
-        var n = worst.N + 0.9 * f.Weight;
-        return new MemberCheck("TOMBAMENTO", "Tombamento da sapata", new NormReference("ABNT NBR 8681", "2025") { Item = "5.1.4.1" }, worst.Combination, 0, u,
+        var n = worst.N + FavorableWeight * f.Weight;
+        return new MemberCheck("TOMBAMENTO", "Tombamento da sapata", Geotechnical with { Item = "6.2.1.1.2" }, worst.Combination, 0, u,
             Step("TOMBAMENTO", "Resultante dentro da base", "e ≤ a/2 e e ≤ b/2", u,
-                Sym("Nd", worst.N, "kN", "força normal de cálculo (negativa: tração)"), Sym("0,9·W", 0.9 * f.Weight, "kN", "peso da sapata e do aterro como ação favorável"),
+                Sym("Nd", worst.N, "kN", "força normal de cálculo (negativa: tração)"), Sym("W/1,2", FavorableWeight * f.Weight, "kN", "peso da sapata e do aterro, favorável, minorado por γm = 1,2"),
                 Sym("Ma,base", ma, "kN·m", "momento na base no plano de a"), Sym("Mb,base", mb, "kN·m", "momento na base no plano de b"),
                 Sym("ea", Math.Abs(ma) / n, "m", "excentricidade na direção de a"), Sym("a/2", f.A / 2, "m", "limite na direção de a"),
                 Sym("eb", Math.Abs(mb) / n, "m", "excentricidade na direção de b"), Sym("b/2", f.B / 2, "m", "limite na direção de b")));
     }
 
-    // Excentricidade da resultante no ELU como fração da meia base, a maior das duas direções: 1 é a borda. Exige Nd + 0,9·W > 0.
+    // Excentricidade da resultante no ELU como fração da meia base, a maior das duas direções: 1 é a borda. Exige Nd + W/1,2 > 0.
     private static double Eccentricity(FootingData f, FoundationLoad l)
     {
         var (ma, mb) = l.AtBase(f.H);
-        return 2 / (l.N + 0.9 * f.Weight) * Math.Max(Math.Abs(ma) / f.A, Math.Abs(mb) / f.B);
+        return 2 / (l.N + FavorableWeight * f.Weight) * Math.Max(Math.Abs(ma) / f.A, Math.Abs(mb) / f.B);
     }
 
     public static MemberCheckResult Footing(int nodeId, FootingData f, IReadOnlyList<FoundationLoad> loads)
@@ -184,13 +205,14 @@ public static partial class FoundationDesigner
             {
                 var (ma, mb) = l.AtBase(f.H);
                 var p = l.N + f.Weight > 0 ? SpreadFooting.SoilPressureBiaxial(l.N + f.Weight, ma, mb, f.A, f.B) : null;
-                var u = p is { } q ? q.Max / f.AllowableSoilPressure : double.PositiveInfinity;
+                var (limit, text) = l.Allowable(f.AllowableSoilPressure);
+                var u = p is { } q ? q.Max / limit : double.PositiveInfinity;
                 return new MemberCheck("SOLO", "Tensão no solo", Norm with { Item = "22.6" }, l.Combination, 0, u,
                     Step("SOLO", "Tensão máxima no solo com descolamento", "σmáx ≤ σadm", u,
                         Sym("N", l.N, "kN", "força normal de serviço"), Sym("W", f.Weight, "kN", "peso da sapata e do aterro"),
                         Sym("Ma,base", ma, "kN·m", "momento na base no plano de a"),
                         Sym("Mb,base", mb, "kN·m", "momento na base no plano de b"), Sym("σmáx", p?.Max ?? double.NaN, "kPa", "maior tensão, num canto"),
-                        Sym("σadm", f.AllowableSoilPressure, "kPa", "tensão admissível"),
+                        Sym("σadm", limit, "kPa", text),
                         Sym("contato", p?.ContactRatio ?? 0, "", "fração da base em contato com o solo")));
             })));
         if (Contact(service.Select(l => (l.Combination, l.AtBase(f.H) is var (ma, mb) && l.N + f.Weight > 0
@@ -356,11 +378,12 @@ public static partial class FoundationDesigner
                 double[]? r = null;
                 try { r = PileCap.Reactions(positions, l.N + c.Weight, mb, ma); }
                 catch (ArgumentException) { } // duas estacas e momento fora da linha delas
-                var u = r is null || r.Min() < 0 ? double.PositiveInfinity : r.Max() / c.PileCapacity;
+                var (limit, text) = l.Allowable(c.PileCapacity, "carga admissível");
+                var u = r is null || r.Min() < 0 ? double.PositiveInfinity : r.Max() / limit;
                 return new MemberCheck("ESTACAS", "Carga nas estacas", Norm with { Item = "22.7" }, l.Combination, 0, u,
                     Step("ESTACAS", "Estaca mais carregada", "Rmáx ≤ Radm, sem tração", u,
                         Sym("N", l.N, "kN", "força normal de serviço"), Sym("W", c.Weight, "kN", "peso do bloco e do aterro"), Sym("Rmáx", r?.Max() ?? double.NaN, "kN", "maior reação"),
-                        Sym("Rmín", r?.Min() ?? double.NaN, "kN", "menor reação (negativa: estaca tracionada)"), Sym("Radm", c.PileCapacity, "kN", "carga admissível")));
+                        Sym("Rmín", r?.Min() ?? double.NaN, "kN", "menor reação (negativa: estaca tracionada)"), Sym("Radm", limit, "kN", text)));
             })));
 
         var ultimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
@@ -414,28 +437,27 @@ public static partial class FoundationDesigner
             : r with { Notes = [.. r.Notes, new(CriteriaIssueKind.Note, "DESLIZAMENTO",
                 $"Força horizontal na base (até {Math.Sqrt(h.Ha * h.Ha + h.Hb * h.Hb):0.##} kN em {h.Combination}): o deslizamento no solo e o esforço lateral nas estacas não foram verificados (NBR 6122).")] };
 
-    /// <summary>Fator de segurança ao deslizamento usado na prática da NBR 6122 (combinações de serviço).</summary>
-    public const double SlidingSafetyFactor = 1.5;
-
     /// <summary>
-    /// Deslizamento da base em serviço: FS·H ≤ μ·(N + W), H a resultante de Ha e Hb e W o peso da sapata e do aterro.
-    /// Nulo sem força horizontal; base tracionada (N + W ≤ 0) dá aproveitamento infinito.
+    /// Deslizamento da base no ELU (ABNT NBR 6122:2019, 6.2.1.1.2): Hd ≤ μ·(Nd + W/1,2)/1,4, com Hd a resultante de Ha e
+    /// Hb de cálculo, Nd já de cálculo (sem outro coeficiente), o peso da sapata e do aterro minorado por γm = 1,2 e a
+    /// resistência do solo por γm = 1,4. Nulo sem força horizontal; base tracionada dá aproveitamento infinito.
     /// </summary>
     internal static MemberCheck? Sliding(IReadOnlyList<FoundationLoad> loads, double weight, double mu)
     {
-        var pushed = loads.Where(l => !l.Ultimate && Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).ToList();
+        var pushed = loads.Where(l => l.Ultimate && Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).ToList();
         if (pushed.Count == 0)
             return null;
         return Worst(pushed.Select(l =>
         {
             var h = Math.Sqrt(l.Ha * l.Ha + l.Hb * l.Hb);
-            var resist = mu * (l.N + weight);
-            var u = resist > 0 ? SlidingSafetyFactor * h / resist : double.PositiveInfinity;
-            return new MemberCheck("DESLIZAMENTO", "Deslizamento da base", new NormReference("ABNT NBR 6122", "2019"), l.Combination, 0, u,
-                Step("DESLIZAMENTO", "Deslizamento da base", "FS·H ≤ μ·(N + W)", u,
-                    Sym("H", h, "kN", "força horizontal de serviço"), Sym("N", l.N, "kN", "força normal de serviço"),
+            var resist = mu * (l.N + FavorableWeight * weight) / SoilResistanceFactor;
+            var u = resist > 0 ? h / resist : double.PositiveInfinity;
+            return new MemberCheck("DESLIZAMENTO", "Deslizamento da base", Geotechnical with { Item = "6.2.1.1.2" }, l.Combination, 0, u,
+                Step("DESLIZAMENTO", "Deslizamento da base", "Hd ≤ μ·(Nd + W/1,2)/1,4", u,
+                    Sym("Hd", h, "kN", "força horizontal de cálculo"), Sym("Nd", l.N, "kN", "força normal de cálculo"),
                     Sym("W", weight, "kN", "peso da sapata e do aterro"), Sym("μ", mu, "", "atrito base–solo"),
-                    Sym("FS", SlidingSafetyFactor, "", "fator de segurança")));
+                    Sym("γm,peso", 1 / FavorableWeight, "", "minoração do peso favorável"), Sym("γm,solo", SoilResistanceFactor, "", "minoração da resistência do solo"),
+                    Sym("Rd", resist, "kN", "resistência ao deslizamento")));
         }));
     }
 

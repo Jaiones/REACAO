@@ -21,9 +21,40 @@ public static class RevitFormLabels
         if (Math.Abs(dy) > Math.Abs(dx) ? nx > 0 : ny < 0)
             (nx, ny) = (-nx, -ny);
         var away = thickness / 2 + Beside + (width * Math.Abs(nx) + height * Math.Abs(ny)) / 2;
-        var steps = (int)(Math.Max(0, length - width * Math.Abs(dx) - height * Math.Abs(dy)) / 2 / 3);
+        var steps = (int)(Math.Max(0, length - width * Math.Abs(dx) - height * Math.Abs(dy)) / 2);
         return new(width, height, [.. from step in Enumerable.Range(-steps, 2 * steps + 1) from side in new[] { 1, -1 }
-            select (x + dx * step * 3 + nx * away * side, y + dy * step * 3 + ny * away * side, Math.Abs(step) * 0.3 + (side < 0 ? 5 : 0))]);
+            select (x + dx * step + nx * away * side, y + dy * step + ny * away * side, Math.Abs(step) * 0.1 + (side < 0 ? 5 : 0))]);
+    }
+
+    /// <summary>Tramos seguidos da mesma viga num só, mesmo com um pilar no meio.</summary>
+    public static IReadOnlyList<((double X, double Y) From, (double X, double Y) To, double Thickness)> Joined(IReadOnlyList<((double X, double Y) From, (double X, double Y) To, double Thickness)> spans)
+    {
+        const double Column = 15, Aligned = 0.5;
+        var (dx, dy) = (spans[0].To.X - spans[0].From.X, spans[0].To.Y - spans[0].From.Y);
+        var length = Math.Max(Math.Sqrt(dx * dx + dy * dy), 1e-6);
+        double Along((double X, double Y) p) => (p.X * dx + p.Y * dy) / length;
+        double Across((double X, double Y) p) => (p.Y * dx - p.X * dy) / length;
+        var joined = new List<((double X, double Y) From, (double X, double Y) To, double Thickness)>();
+        foreach (var span in spans.Select(s => Along(s.From) <= Along(s.To) ? s : (From: s.To, To: s.From, s.Thickness)).OrderBy(s => Along(s.From)))
+        {
+            if (joined is [.., var last] && Along(span.From) - Along(last.To) < Column && Math.Abs(Across(span.From) - Across(last.To)) < Aligned && Math.Abs(Across(span.To) - Across(last.From)) < Aligned)
+                joined[^1] = last with { To = span.To };
+            else
+                joined.Add(span);
+        }
+
+        return joined;
+    }
+
+    /// <summary>Etiqueta da viga de vários tramos: a do primeiro ou, se ali não dá, a de outro em que o nome caiba.</summary>
+    public static RevitFormLabel OfBeam(double width, double height, IReadOnlyList<((double X, double Y) From, (double X, double Y) To, double Thickness)> spans)
+    {
+        var first = OfBeam(width, height, spans[0].From, spans[0].To, spans[0].Thickness);
+        return first with
+        {
+            Spots = [.. first.Spots, .. spans.Skip(1).Where(s => Math.Max(Math.Abs(s.To.X - s.From.X), Math.Abs(s.To.Y - s.From.Y)) >= Math.Max(width, height))
+                .SelectMany(s => OfBeam(width, height, s.From, s.To, s.Thickness).Spots).Select(s => (s.X, s.Y, s.Cost + 10))]
+        };
     }
 
     /// <summary>Etiqueta do pilar num dos quatro cantos, de preferência o de cima à direita.</summary>

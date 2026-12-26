@@ -24,6 +24,20 @@ public static partial class FoundationDesigner
         var result = CheckRecord(f, loadsAt, nodeXY, seismic);
         if (result.Checks.Count > 0)
             result = result with { Checks = [.. result.Checks, CoverCheck(f, criteria ?? ConcreteCriteria.Default)] };
+        // Sapata isolada com lado abaixo de 60 cm em planta (NBR 6122:2019, 7.7.1).
+        if (result.Checks.Count > 0 && f.Kind == FoundationKind.Footing)
+        {
+            var side = Math.Min(f.A, f.B);
+            var u = side > 0 ? 0.60 / side : double.PositiveInfinity;
+            result = result with { Checks = [.. result.Checks, new MemberCheck("DIMENSAO_MINIMA", "Dimensão mínima em planta", Geotechnical with { Item = "7.7.1" }, "", 0, u,
+                Step("DIMENSAO_MINIMA", "Menor lado da sapata em planta", "min(a, b) ≥ 60 cm", u,
+                    Sym("a", f.A, "m", "lado na direção a"), Sym("b", f.B, "m", "lado na direção b"), Sym("mín", 0.60, "m", "menor lado permitido")))] };
+        }
+        // Na divisa, a profundidade de apoio pede pelo menos 1,5 m, salvo rocha ou obra de sapatas pequenas (7.7.2).
+        if (result.Checks.Count > 0 && f.Kind == FoundationKind.EdgeFooting && f.FillHeight is { } fill && fill + f.H < 1.5 - 1e-9)
+            result = result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "PROFUNDIDADE_DIVISA",
+                $"Sapata de divisa apoiada a {fill + f.H:0.##} m abaixo do topo do aterro (altura da sapata mais o aterro): nas divisas a profundidade de apoio pede pelo menos 1,5 m, salvo sobre rocha ou em obra com sapatas, na maioria, menores que 1,0 m.",
+                Geotechnical with { Item = "7.7.2" })] };
         // O pilar enterrado no aterro pede 45 mm de cobrimento nesse trecho (nota da Tabela 7.2); a barra do pilar é
         // detalhada com o cobrimento do critério, então fica como pendência visível.
         if (concreteColumn && f.FillHeight is > 0 && result.Checks.Count > 0 && (columnCover ?? (criteria ?? ConcreteCriteria.Default).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn)) < 0.045 - 1e-9)
@@ -35,7 +49,27 @@ public static partial class FoundationDesigner
         if (f.FillHeight is null && result.Checks.Count > 0)
             result = result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "ATERRO_NAO_INFORMADO",
                 "Altura do aterro sobre a fundação não informada: o solo e o arrancamento foram verificados só com o peso do concreto. Informe a altura (0 se não houver aterro).")] };
+        if (result.Checks.Count > 0 && f.Columns.Count > 0 && WindIncrease(loadsAt(f.Columns[0].Node)) is { } wind)
+            result = result with { Notes = [.. result.Notes, wind] };
         return WithBars(f, f.Columns.Count > 0 ? WithSliding(result, loadsAt(f.Columns[0].Node)) : result);
+    }
+
+    /// <summary>
+    /// Nota do acréscimo da tensão ou da carga admissível com o vento principal (NBR 6122:2019, 6.3.2): o fator de
+    /// segurança global não pode ficar abaixo de 1,6, e acima de 15 % só nas obras que o item lista. Nulo sem acréscimo.
+    /// </summary>
+    internal static CriteriaIssue? WindIncrease(IEnumerable<FoundationLoad> loads)
+    {
+        var factor = loads.Where(l => !l.Ultimate).Select(l => l.SoilFactor).DefaultIfEmpty(1).Max();
+        if (!(factor > 1 + 1e-9))
+            return null;
+        var percent = (factor - 1) * 100;
+        var text = string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+            $"Tensão ou carga admissível com {percent:0.#} % a mais nas combinações de serviço com o vento como ação variável principal; nas demais, sem acréscimo. Use só se o fator de segurança global da tensão ou da carga admissível não ficar abaixo de 1,6.");
+        if (percent > 15 + 1e-9)
+            text += " Acima de 15 %, só em galpões industriais, torres de linhas de transmissão, reservatórios elevados, silos graneleiros, torres eólicas, torres de telecomunicações e tanques de produtos químicos.";
+        return new CriteriaIssue(CriteriaIssueKind.Note, "SOLO_VENTO", text,
+            new NormReference("ABNT NBR 6122", "2019", "6.3.2"));
     }
 
     /// <summary>
@@ -181,7 +215,8 @@ public static partial class FoundationDesigner
                 mAcross += r1 * (alongA ? p1b : p1a);
                 // Com descolamento (e⊥ > b/6) o diagrama é triangular: a soma N/A + 6M/(a·b²) ficaria abaixo da tensão real.
                 var sigma = r is null ? double.NaN : SpreadFooting.SoilPressureUniaxial(r1 + weight, mAcross, width, length)?.Max ?? double.PositiveInfinity;
-                var u = r is null ? double.PositiveInfinity : sigma / soil;
+                var (limit, text) = l.Allowable(soil);
+                var u = r is null ? double.PositiveInfinity : sigma / limit;
                 return new MemberCheck("SOLO", "Tensão no solo da sapata de divisa", Norm with { Item = "22.6" }, l.Combination, 0, u,
                     Step("SOLO", "Tensão máxima com a reação da viga alavanca, o peso e o momento transversal", "σmáx ≤ σadm", u,
                         Sym("N1", l.N, "kN", "força normal de serviço do pilar de divisa"), Sym("ℓ", span, "m", "vão da viga alavanca"),
@@ -189,7 +224,7 @@ public static partial class FoundationDesigner
                         Sym("M", mAlong, "kN·m", "momento do pilar no plano da viga"),
                         Sym("R1", r1, "kN", "reação do solo, (N1·ℓ + |M|)/(ℓ − e)"), Sym("ΔN", r1 - l.N, "kN", "alívio no pilar interno"),
                         Sym("W", weight, "kN", "peso da sapata e do aterro"), Sym("M⊥", mAcross, "kN·m", "momento transversal, na sapata"),
-                        Sym("σmáx", sigma, "kPa", "maior tensão"), Sym("σadm", soil, "kPa", "tensão admissível"),
+                        Sym("σmáx", sigma, "kPa", "maior tensão"), Sym("σadm", limit, "kPa", text),
                         Sym("bnec", r?.Width ?? double.NaN, "m", "largura necessária só com N1"), Sym("b", width, "m", "largura adotada")));
             })));
             if (Contact(service.Select(l =>
@@ -263,14 +298,15 @@ public static partial class FoundationDesigner
                 // Resultante fora do centro gera momento N·posição nas duas direções.
                 var (ma, mb) = (m1a + m2a + p.L1.N * p1a + p.L2.N * p2a, m1b + m2b + p.L1.N * p1b + p.L2.N * p2b);
                 var q = n > 0 ? SpreadFooting.SoilPressureBiaxial(n, ma, mb, f.A, f.B) : null;
-                var u = q is { } x ? x.Max / soil : double.PositiveInfinity;
+                var (limit, text) = p.L1.Allowable(soil);
+                var u = q is { } x ? x.Max / limit : double.PositiveInfinity;
                 return new MemberCheck("SOLO", "Tensão no solo da sapata associada", Norm with { Item = "22.6" }, p.L1.Combination, 0, u,
                     Step("SOLO", "Tensão máxima no solo com os dois pilares", "σmáx ≤ σadm", u,
                         Sym("N1", p.L1.N, "kN", "pilar 1"), Sym("N2", p.L2.N, "kN", "pilar 2"), Sym("W", weight, "kN", "peso da sapata e do aterro"),
                         Sym("s1", s1, "m", "pilar 1 a partir do centro"),
                         Sym("s2", s2, "m", "pilar 2 a partir do centro"), Sym("Ma,base", ma, "kN·m", "momento na base no plano de a"),
                         Sym("Mb,base", mb, "kN·m", "momento na base no plano de b"), Sym("σmáx", q?.Max ?? double.NaN, "kPa", "maior tensão"),
-                        Sym("σadm", soil, "kPa", "tensão admissível"), Sym("contato", q?.ContactRatio ?? 0, "", "fração da base em contato com o solo")));
+                        Sym("σadm", limit, "kPa", text), Sym("contato", q?.ContactRatio ?? 0, "", "fração da base em contato com o solo")));
             })));
         if (Contact(pairs.Select(p =>
             {
@@ -384,12 +420,13 @@ public static partial class FoundationDesigner
             checks.Add(Worst(service.Select(l =>
             {
                 var r = Reactions(l);
-                var u = r is null || r.Min() < 0 ? double.PositiveInfinity : r.Max() / f.PileCapacity!.Value;
+                var (limit, text) = l.Allowable(f.PileCapacity!.Value, "carga admissível");
+                var u = r is null || r.Min() < 0 ? double.PositiveInfinity : r.Max() / limit;
                 return new MemberCheck("ESTACAS", "Carga nas estacas", Norm with { Item = "22.7" }, l.Combination, 0, u,
                     Step("ESTACAS", "Estaca mais carregada", "Rmáx ≤ Radm, sem tração", u,
                         Sym("N", l.N, "kN", "força normal de serviço"), Sym("Rmáx", r?.Max() ?? double.NaN, "kN", "maior reação"),
                         Sym("Rmín", r?.Min() ?? double.NaN, "kN", "menor reação (negativa: estaca tracionada)"),
-                        Sym("Radm", f.PileCapacity!.Value, "kN", "carga admissível")));
+                        Sym("Radm", limit, "kN", text)));
             })));
 
         if (UpliftNote(loads) is { } uplift)

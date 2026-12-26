@@ -75,11 +75,12 @@ public static partial class BracingTemplates
         ops.Add(minus);
         var plus = PlateOperation.Rectangle(Next(), wp.Width, wp.Height, wp.Thickness, wp.Steel, new PartPlacement(brace, joint, tw / 2 + wp.Thickness, 0, PartPlane.XZ)) with { Name = WebSplice };
         Bolted(plus, k.WebBolts, x => new PartPlacement(brace, x, 0, 0, PartPlane.XZ), "Parafusos da alma", minus.Id, plus.Id);
-        return new GenericConnection(id, node, support, brace, SupportFace.ColumnFlange, ops)
+        // No topo do pilar o toco passa da ponta: o pilar sobe até cobri-lo, senão metade da solda fica no ar.
+        return ConnectionTemplates.CoverColumnTop(model, new GenericConnection(id, node, support, brace, SupportFace.ColumnFlange, ops)
         {
             MemberModels = [new ConnectionMemberModel(brace, ForceComponents.N)],
             Template = nameof(IStub),
-        };
+        });
     }
 
     /// <summary>O toco emendado de <see cref="IStub"/>, com as medidas lidas; nulo se não for um.</summary>
