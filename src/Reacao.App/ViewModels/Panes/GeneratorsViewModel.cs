@@ -50,7 +50,7 @@ public sealed partial class GeneratorsViewModel : Document
         Patterns = [new(l["gen.truss.howe"], TrussPattern.Howe), new(l["gen.truss.pratt"], TrussPattern.Pratt), new(l["gen.truss.warren"], TrussPattern.Warren)];
         _pattern = Patterns[0];
         Bracings = [new(l["gen.tower.x"], TowerBracing.X), new(l["gen.tower.single"], TowerBracing.Single), new(l["gen.tower.k"], TowerBracing.K)];
-        _bracing = Bracings[0];
+        _bracing = Bracings[2]; // K: o X sem nó no cruzamento deixa a diagonal comprimida inteira (esbeltez acima de 200)
         _direction = Directions[0];
         _support = Supports[0];
         Refresh();
@@ -252,6 +252,34 @@ public sealed partial class GeneratorsViewModel : Document
     private (int Sides, double Base, double Top, double Height, int Panels)? TowerInput =>
         int.TryParse(TowerSidesText.Trim(), out var n) && Num(TowerBaseText) is { } b && Num(TowerTopText) is { } t && Num(TowerHeightText) is { } h
         && int.TryParse(TowerPanelsText.Trim(), out var p) ? (n, b, t, h, p) : null;
+
+    // Torre: montantes, horizontais e diagonais de cantoneira, que atendem com os valores da galeria (quadrada de 15 m, faces de
+    // 3 e 1,5 m, 6 painéis em K, vento V0 30 m/s na torre reticulada) com as ligações e as bases (TowerGalleryTests). O padrão
+    // de pórtico (perna W 310 e diagonal L 50,8 em X) reprovava as diagonais a 192 % na esbeltez.
+    private const string TowerLeg = "L 101,60 x 9,53", TowerBrace = "L 76,20 x 6,35";
+
+    /// <summary>Troca só os padrões (nunca a escolha do usuário) ao entrar na torre ou sair dela.</summary>
+    private void ApplyTowerDefaults()
+    {
+        Section? Catalog(string name) => ProfileCatalogs.FindAll(name).FirstOrDefault() is { } p ? Add(p.ToCoreSection()) : null;
+        if (IsTower)
+        {
+            if (ColumnSection == DefaultSection() && Catalog(TowerLeg) is { } leg)
+                ColumnSection = leg;
+            if (BeamSection == DefaultSection() && Catalog(TowerBrace) is { } h)
+                BeamSection = h;
+            if (BraceSection == DefaultBrace() && Catalog(TowerBrace) is { } b)
+                BraceSection = b;
+            return;
+        }
+
+        if (ColumnSection?.Name == TowerLeg)
+            ColumnSection = DefaultSection();
+        if (BeamSection?.Name == TowerBrace)
+            BeamSection = DefaultSection();
+        if (BraceSection?.Name == TowerBrace)
+            BraceSection = DefaultBrace();
+    }
 
     private IReadOnlyList<GeneratorEdits.TrussLine> TowerLines()
     {
@@ -502,7 +530,11 @@ public sealed partial class GeneratorsViewModel : Document
             BraceSection = DefaultBrace();
     }
 
-    partial void OnKindChanged(GeneratorKind value) => ApplyKindDefaults();
+    partial void OnKindChanged(GeneratorKind value)
+    {
+        ApplyKindDefaults();
+        ApplyTowerDefaults();
+    }
 
     // Prédio de aço com laje mista: perfis que atendem com os valores da galeria (vãos 3×6 8 por 2×5, pavimentos 4,5 e 3,5,
     // sobrecarga de escritório e vento V0 30 m/s), achados pela troca pelo mais leve (GalleryBuildingDefaultsTests). A
@@ -615,6 +647,7 @@ public sealed partial class GeneratorsViewModel : Document
         CraneMode ??= CraneOperations[0];
         Material = Materials.FirstOrDefault(m => m.Name == _chosenMaterial?.Name) ?? Materials.FirstOrDefault();
         ApplyKindDefaults();
+        ApplyTowerDefaults();
     }
 
     private Section? Kept(string field) => _chosen.TryGetValue(field, out var s) ? Add(s) : null;

@@ -20,4 +20,8 @@
     <ProjectReference Include="..\..\src\Reacao.Mcp\Reacao.Mcp.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="..\Reacao.Interop.Tests\Amostras\arquitetura-2-pavimentos.ifc" Link="Amostras\arquitetura-2-pavimentos.ifc" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

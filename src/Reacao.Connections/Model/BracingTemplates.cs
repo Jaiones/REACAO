@@ -970,6 +970,55 @@ public static class BracingTemplates
     }
 
     /// <summary>
+    /// Placa de base da perna de cantoneira <paramref name="leg"/> (torre treliçada): placa quadrada centrada no centroide,
+    /// quatro chumbadores nos cantos, além das pontas das abas, e filete em volta da cantoneira.
+    /// </summary>
+    public static GenericConnection AngleBase(StructuralModel model, int id, int node, int leg, TubeBaseLayout l)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(l);
+        var member = model.Members.FirstOrDefault(m => m.Id == leg) ?? throw new ArgumentException($"Barra {leg} fora do modelo.");
+        if (BracingDesign.Section(member) is not { Shape: BraceShape.Angle } s)
+        {
+            throw new ArgumentException($"A barra {leg} não é cantoneira simples de catálogo.");
+        }
+
+        var under = new PartPlacement(leg, -l.Plate, 0, 0, PartPlane.YZ);
+        var ops = new ConnectionOperation[]
+        {
+            PlateOperation.Rectangle(1, l.Width, l.Length, l.Plate, BracingDesign.Steel, under) with { Name = "Placa de base" },
+            new AnchorOperation(2, new BoltGroup(l.Anchor, "ASTM A36", 2, 2, l.Length - 2 * l.Edge, l.Width - 2 * l.Edge, l.Edge, l.Edge), under, new[] { 1 }, 12 * l.Anchor)
+                { Name = "Chumbadores" },
+            new WeldOperation(3, 1, leg, true, new FilletWeld(l.WeldLeg, 2 * (s.Width + s.Depth), BracingDesign.Fw)) { Name = "Solda da cantoneira na placa" },
+        };
+        return new GenericConnection(id, node, 0, leg, SupportFace.ColumnFlange, ops) { Template = nameof(AngleBase) };
+    }
+
+    /// <summary>A base montada por <see cref="AngleBase"/> (f_ck padrão de 25 MPa); nula se não for uma.</summary>
+    public static (Member Leg, BraceSection Section, TubeBaseLayout Layout)? ReadAngleBase(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        var leg = model.Members.FirstOrDefault(m => m.Id == c.SupportedMember);
+        if (c.SupportingMember != 0 || leg is null || BracingDesign.Section(leg) is not { Shape: BraceShape.Angle } s)
+        {
+            return null;
+        }
+
+        var ops = c.Operations.Where(o => o.Enabled).ToList();
+        var plate = ops.OfType<PlateOperation>().FirstOrDefault(p => p.At.Plane == PartPlane.YZ);
+        var anchors = ops.OfType<AnchorOperation>().FirstOrDefault();
+        var weld = ops.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember && w.Target == leg.Id);
+        if (plate is null || anchors is null || weld is null)
+        {
+            return null;
+        }
+
+        var fck = ops.OfType<ConcreteBlockOperation>().FirstOrDefault()?.Fck ?? 25e3;
+        return (leg, s, new TubeBaseLayout(plate.Height, plate.Width, plate.Thickness, anchors.Layout.Diameter, anchors.Layout.EdgeDistance, weld.Weld.Leg, fck));
+    }
+
+    /// <summary>
     /// A base de tubo montada por <see cref="TubeBase"/> (e o f_ck padrão de 25 MPa, que o formato não guarda); nula se
     /// não for uma.
     /// </summary>
@@ -1552,6 +1601,20 @@ public static class BracingTemplates
                 }
             }
 
+            // Pé da perna de cantoneira (torre treliçada): placa de base com a reação do nó inteiro; as diagonais do pé seguem
+            // para a cartela na perna.
+            if (supported.Contains(node.Id) && !existing.Contains((node.Id, 0)) && TubeFoot(here, node.Id, BraceShape.Angle) is { } angleFoot)
+            {
+                var leg = BracingDesign.Section(angleFoot)!;
+                var layout = forces is null ? AngleBaseDesign.Ladder(leg).First() : AngleBaseDesign.Size(leg, TubeBaseDesign.AtSupport(model, forces, angleFoot, node.Id));
+                created.Add(AngleBase(model, next, node.Id, angleFoot.Id, layout));
+                keys[next++] = $"base-cantoneira|{angleFoot.Section.Name}|{layout}";
+                if (here.Count == 1)
+                {
+                    continue;
+                }
+            }
+
             // Treliça de tubos (todas as barras do nó, fora as terças, são tubos): banzo contínuo e diagonais soldadas direto
             // nele, sem chapa. Duas diagonais do mesmo lado do banzo formam um nó K/N, três um KT; as demais, nós T/Y.
             var frame = here.Where(m => m.Design?.Role != MemberRole.Purlin).ToList();
@@ -1880,7 +1943,7 @@ public static class BracingTemplates
     /// O pilar tubular que apoia no nó: a única barra em pé (até 25° da vertical) ou, com mais de uma, a única marcada como
     /// pilar. Diagonal quase vertical ao lado de outras barras não conta.
     /// </summary>
-    private static Member? TubeFoot(IReadOnlyList<Member> here, int node)
+    private static Member? TubeFoot(IReadOnlyList<Member> here, int node, BraceShape? shape = null)
     {
         var upright = here.Where(m => Math.Abs(Direction(m, node).Z) >= Math.Cos(25 * Math.PI / 180)
             && (here.Count == 1 || m.Design?.Role is not (MemberRole.Brace or MemberRole.Tie))).ToList();
@@ -1889,7 +1952,7 @@ public static class BracingTemplates
             upright = upright.Where(m => m.Design?.Role == MemberRole.Column).ToList();
         }
 
-        return upright is [var foot] && BracingDesign.Section(foot) is { Tube: true } ? foot : null;
+        return upright is [var foot] && BracingDesign.Section(foot) is { } s && (shape is null ? s.Tube : s.Shape == shape) ? foot : null;
     }
 
     /// <summary>Diagonal: perfil aceito, não terça, e marcada como contraventamento ou tirante, ou inclinada entre 25° e 65°.</summary>

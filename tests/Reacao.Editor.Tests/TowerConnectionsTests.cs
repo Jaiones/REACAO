@@ -87,7 +87,11 @@ public class TowerConnectionsTests
             Assert.Contains((b.Start.Id, b.Id), covered);
             Assert.Contains((b.End.Id, b.Id), covered);
         });
-        var generic = made.Connections.OfType<GenericConnection>().ToList();
+        // Cada pé de perna ganha a placa de base de cantoneira (AngleBase); o resto são chapas de nó.
+        var bases = made.Connections.OfType<GenericConnection>().Where(c => c.Template == nameof(BracingTemplates.AngleBase)).ToList();
+        Assert.Equal(m.Supports.Select(x => x.Node.Id).Order(), bases.Select(c => c.Node).Order());
+        Assert.All(bases, c => Assert.Equal(0, c.SupportingMember));
+        var generic = made.Connections.OfType<GenericConnection>().Except(bases).ToList();
         Assert.All(generic, c => Assert.Equal(nameof(BracingTemplates.Gusset), c.Template));
         Assert.All(generic, c => Assert.Equal(MemberRole.Column, m.Members.First(x => x.Id == c.SupportingMember).Design!.Role));
         // Aparafusada na perna, sem solda; duas faces por nó (no pé do K, só a face com diagonal).
@@ -96,9 +100,10 @@ public class TowerConnectionsTests
         Assert.Equal(kBrace ? 52 : 56, generic.Count);
         Assert.Empty(ConnectionInterference.Find(m));
 
-        var checks = ConnectionChecks.Run(m, forces);
-        Assert.All(checks, r => Assert.Null(r.Problem));
-        Assert.All(checks, r => Assert.True(r.Trail!.Verdict!.Ok, $"ligação {r.Connection.Id}: {r.Trail.Verdict.Utilization:0.00}"));
+        var all = ConnectionChecks.Run(m, forces);
+        Assert.All(all, r => Assert.Null(r.Problem));
+        Assert.All(all, r => Assert.True(r.Trail!.Verdict!.Ok, $"ligação {r.Connection.Id}: {r.Trail.Verdict.Utilization:0.00}"));
+        var checks = all.Where(r => r.Connection.SupportingMember != 0).ToList();
         Assert.All(checks, r => Assert.Contains(r.Trail!.All(), s => s.Id == "ligacao.contraventamento.perna"));
         // A chapa na face interna da aba fica fora do centroide da perna: o momento F_∥·e entra na seção da perna no nó (5.5.1.2).
         // e = x̄ − t_aba − t_chapa/2: o vértice a x̄ do centroide, a face interna da aba a t_aba dele e a chapa encostada.

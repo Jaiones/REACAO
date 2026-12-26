@@ -39,6 +39,8 @@ public sealed class GalleryBuildingDefaultsTests : IDisposable
         vm.Wind!.V0 = "30";
         vm.Wind.GenerateCommand.Execute(null);
         Assert.Equal("", vm.Wind.Error);
+        // P-Delta ligada pelo gerador (NBR 8800:2024, 4.10.7.1.4 a): sem ela, os pilares mais carregados ficam com pendência.
+        Assert.True(vm.Session.Document.Analysis.PDelta.Enabled);
         await vm.RunAnalysisAsync();
         Assert.True(vm.HasResults);
 
@@ -50,5 +52,6 @@ public sealed class GalleryBuildingDefaultsTests : IDisposable
         // Vibração do piso verificada (Anexo I): escritório com forro, sem divisórias, gravado pelo gerador nas vigas de piso.
         Assert.Contains(rows, r => r.Result.Checks.Any(c => c.Id.Contains("vibracao", StringComparison.Ordinal)));
         Assert.DoesNotContain(rows, r => r.Result.Notes.Any(n => n.Id == "VIBRACAO_NAO_VERIFICADA"));
+        Assert.DoesNotContain(rows, r => r.Result.Notes.Any(n => n.Id == "ESFORCOS_SEM_2A_ORDEM"));
     }
 }

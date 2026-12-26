@@ -1591,6 +1591,12 @@ public static class BracingDesign
                     StairBaseDesign.Check(stairBase.Depth, stairBase.Width, stairBase.Slope, stairBase.Layout, f.Compression, f.Tension, f.Shear, c.Id), null);
             }
 
+            if (BracingTemplates.ReadAngleBase(model, c) is { } angleBase)
+            {
+                var f = TubeBaseDesign.AtSupport(model, forces, angleBase.Leg, c.Node);
+                return (f.Combination.Length > 0 ? f.Combination : null, AngleBaseDesign.Check(angleBase.Section, angleBase.Layout, f, c.Id), null);
+            }
+
             if (BracingTemplates.ReadTubeBase(model, c) is { } tubeBase)
             {
                 var f = TubeBaseDesign.AtSupport(model, forces, tubeBase.Column, c.Node);
