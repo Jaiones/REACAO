@@ -163,6 +163,25 @@ public class ConnectionChoicesTests
             : new[] { new SectionForces(0, 0, 0, 80, 0, 0, 0), new SectionForces(6, 0, 0, 80, 0, 0, 0) };
     }
 
+    /// <summary>
+    /// Encontros de mesma geometria sobem os degraus pela malha uma vez: o outro começa no degrau já confirmado do primeiro,
+    /// nunca abaixo do seu, e só quando é o mesmo modelo pronto (a verificação completa de cada um continua).
+    /// </summary>
+    [Fact]
+    public void Encontro_de_mesma_geometria_parte_do_degrau_ja_confirmado()
+    {
+        var model = TwoFrames(rigid: true);
+        var j = new Junction(1, 1, 2, SupportFace.ColumnFlange);
+        var plate = (GenericConnection)ConnectionChoices.CopyTo(model, "ExtendedEndPlate", [j]).Single();
+        var knee = (GenericConnection)ConnectionChoices.CopyTo(model, "HaunchedKnee", [j]).Single();
+        var rungs = ConnectionChoices.Rungs(model, plate)!;
+        Assert.Equal(16, rungs.Count);
+        Assert.Equal(5, ConnectionChoices.StartRung(rungs, rungs[2], rungs[5]));
+        Assert.Equal(5, ConnectionChoices.StartRung(rungs, rungs[5], rungs[2]));
+        Assert.Equal(2, ConnectionChoices.StartRung(rungs, rungs[2], ConnectionChoices.Rungs(model, knee)![9]));
+        Assert.Equal(2, ConnectionChoices.StartRung(rungs, rungs[2], null));
+    }
+
     /// <summary>O projeto inteiro: o tipo mais leve em cada encontro e a base pré-dimensionada em cada apoio, sem gravar.</summary>
     [Fact]
     public void Proposta_liga_encontros_e_bases_sem_gravar()
