@@ -52,7 +52,8 @@ public static partial class AssistantReports
 
     private static (ResultSet Now, ResultSet Then, List<StateComparison> States) Run(ModelDocument before, ModelDocument after)
     {
-        var now = AnalysisRunner.Run(before, version: 0, Cancel.Value);
+        // o antes quase sempre já foi calculado pela leitura anterior (mesmo documento): vem do último cálculo guardado
+        var now = Analyze(before);
         var then = AnalysisRunner.Run(after, version: 0, Cancel.Value);
         var nowScene = SceneModel.Build(before);
         var thenScene = SceneModel.Build(after);

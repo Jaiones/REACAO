@@ -41,6 +41,17 @@ public class WindMemorialTraceTests
         var inCut = figures[1].Split("P", StringSplitOptions.None).Count(x => x.Length > 0 && char.IsDigit(x[0]));
         Assert.Equal(4, inCut);
         Assert.Empty(ProjectMemorial.WindFigures(ModelBridge.ToModel(d)));
+
+        // Texto para o revisor refazer à mão: q(z), a geometria das tabelas, o Ce médio, p = q·(Ce − Cpi) e um exemplo
+        // cujo número sai da própria linha da tabela de coeficientes.
+        var howTo = ProjectMemorial.WindHowTo(model);
+        Assert.Equal(5, howTo.Count);
+        Assert.StartsWith("Como refazer à mão", howTo[0]);
+        Assert.Contains("20 × 18 m", howTo[1]);
+        var ex = memorial.Panels.First(t => t.Kind.StartsWith("parede", StringComparison.Ordinal) && t.Ce > 0);
+        Assert.Contains($"pano {ex.Panel} a ", howTo[4]);
+        Assert.Contains($"= {(ex.Q * (ex.Ce + 0.3)).ToString("0.###", PtBr)} kN/m²", howTo[4]);
+        Assert.Empty(ProjectMemorial.WindHowTo(ModelBridge.ToModel(d)));
     }
 
     private static readonly System.Globalization.CultureInfo PtBr = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");

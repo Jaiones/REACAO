@@ -156,11 +156,11 @@ public sealed partial class MainWindowViewModel
             UnderlayLibrary)
         {
             Document = () => Session.Document,
-            Propose = (ops, why) =>
+            Propose = (ops, why, tags) =>
             {
                 try
                 {
-                    Assistant.Submit(Reacao.Editor.Assistant.IfcStructureProposal.Client, why, ops);
+                    Assistant.Submit(Reacao.Editor.Assistant.IfcStructureProposal.Client, why, ops, tags);
                     return null;
                 }
                 catch (Reacao.Editor.Assistant.ProposalException e)

@@ -104,7 +104,7 @@ public sealed record MemorialChapter(string Title, IReadOnlyList<string> Paragra
 /// <param name="Level">Nível.</param>
 /// <param name="Data">Dados do memorial (modelo, critérios, casos e combinações; <see cref="MemorialBuilder"/>).</param>
 /// <param name="Elements">Elementos verificados.</param>
-public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IReadOnlyList<ApostilaElement> Elements)
+public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IReadOnlyList<ApostilaElement> Elements)
 {
     private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
@@ -400,8 +400,14 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
             if (common.Count > 0)
             {
                 h.Append("<p>Notas que valem para vários elementos (a contagem diz quantos):</p><ul>");
-                foreach (var (n, count) in common.OrderByDescending(kv => kv.Value))
-                    h.Append("<li>").Append(E($"{n.Message}{(n.Reference is null ? string.Empty : $" ({n.Reference})")} — {count} elementos.")).Append("</li>");
+                // A mesma nota com outro nome entre aspas (uma por laje do prédio) vira um item só, com os nomes no fim.
+                foreach (var g in common.GroupBy(kv => (Text: Quoted().Count(kv.Key.Message) == 1 ? Quoted().Replace(kv.Key.Message, "\"…\"") : kv.Key.Message, kv.Key.Reference)).OrderByDescending(g => g.Sum(kv => kv.Value)))
+                {
+                    var names = g.Select(kv => Quoted().Match(kv.Key.Message)).Where(m => m.Success).Select(m => m.Value).Distinct().ToList();
+                    var text = g.Count() > 1 && names.Count == g.Count() ? $"{g.Key.Text}{(g.Key.Reference is null ? string.Empty : $" ({g.Key.Reference})")} — {g.Sum(kv => kv.Value)} elementos; \"…\" = {string.Join(", ", names)}."
+                        : string.Join(" ", g.Select(kv => $"{kv.Key.Message}{(kv.Key.Reference is null ? string.Empty : $" ({kv.Key.Reference})")} — {kv.Value} elementos."));
+                    h.Append("<li>").Append(E(text)).Append("</li>");
+                }
                 h.Append("</ul>");
             }
 
@@ -603,11 +609,20 @@ public sealed record ApostilaDocument(ApostilaLevel Level, MemorialData Data, IR
         var a = Math.Abs(v);
         if (a == 0)
             return "0";
-        if (a >= 1e10 || a < 1e-4)
+        // Abaixo de 1e-8 é resto de arredondamento do cálculo (excentricidade de 1e-16 m, momento de 1e-10 kN·m): sai 0.
+        // Até 1e-4, três algarismos significativos sem notação científica, que o revisor estranhava ("9,9962E-5 m").
+        if (a < 1e-8)
+            return "0";
+        if (a < 1e-4)
+            return v.ToString("0." + new string('#', 2 - (int)Math.Floor(Math.Log10(a))), PtBr);
+        if (a >= 1e10)
             return v.ToString("0.####E+0", PtBr);
         var decimals = Math.Clamp(4 - (int)Math.Floor(Math.Log10(a)), 0, 8);
         return v.ToString("#,##0." + new string('#', decimals), PtBr);
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex("\"[^\"]*\"")]
+    private static partial System.Text.RegularExpressions.Regex Quoted();
 
     // Só os caracteres de marcação: acentos e símbolos (γ, ψ, ²) ficam legíveis no UTF-8.
     private static string E(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");

@@ -1,4 +1,5 @@
 using Reacao.Codes.Concrete.Beams;
+using Reacao.Codes.Concrete.Slabs;
 
 namespace Reacao.Codes.Concrete.Tanks;
 
@@ -47,6 +48,10 @@ public static class WaterTankWall
             ? new TankWallForces(g * h * h * h / 6, 0, g * h * h / 2)
             : new TankWallForces(g * h * h * h / 15, g * h * h * h / (15 * Math.Sqrt(5)), 2 * g * h * h / 5);
     }
+
+    /// <summary>Cortante no fundo da parede sem estribos (19.4.1): Vd = 1,2·V da água e VRd1 com a armadura dada, kN/m.</summary>
+    public static (double Vd, double VRd1) Shear(double baseShear, double d, double steel, ConcreteDesignParameters concrete) =>
+        (WaterGammaF * baseShear, SlabShear.VRd1(1, d, steel, concrete));
 
     /// <summary>
     /// Menor armadura por metro (m²/m) que atende o ELU (Md = γf·M) e deixa wk ≤ <paramref name="crackLimit"/> com o

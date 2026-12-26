@@ -52,10 +52,14 @@ public static class PileCap
             StrutAndTie.StrutStrength(piles == 2 ? StrutNode.Cct : StrutNode.Ctt, concrete));
     }
 
+    /// <summary>Excentricidade da carga para fora da linha das estacas que se despreza, m.</summary>
+    private const double InLineTolerance = 1e-3;
+
     /// <summary>
-    /// Reações das estacas de bloco rígido (estacas iguais e verticais): Ri = N/n + Mx·yi/Σy² + My·xi/Σx², com a origem
-    /// no centroide das estacas. Mx gira em torno de x e comprime o lado +y; My gira em torno de y e comprime o lado +x.
-    /// Reação negativa é estaca tracionada.
+    /// Reações das estacas de bloco rígido (estacas iguais e verticais), com a origem no centroide: o bloco gira como um
+    /// plano, Ri = N/n + α·xi + β·yi, com α e β do equilíbrio α·Σx² + β·Σxy = My e α·Σxy + β·Σy² = Mx. Com Σxy = 0 (arranjo
+    /// simétrico) fica Mx·yi/Σy² + My·xi/Σx². Mx gira em torno de x e comprime o lado +y; My gira em torno de y e
+    /// comprime o lado +x. Reação negativa é estaca tracionada.
     /// </summary>
     public static double[] Reactions(IReadOnlyList<(double X, double Y)> piles, double n, double mx = 0, double my = 0)
     {
@@ -63,10 +67,25 @@ public static class PileCap
         var (cx, cy) = (piles.Average(p => p.X), piles.Average(p => p.Y));
         var sxx = piles.Sum(p => (p.X - cx) * (p.X - cx));
         var syy = piles.Sum(p => (p.Y - cy) * (p.Y - cy));
-        if ((mx != 0 && syy == 0) || (my != 0 && sxx == 0))
-            throw new ArgumentException("As estacas em linha não resistem a momento nessa direção.");
-        return piles.Select(p => n / piles.Count
-            + (mx == 0 ? 0 : mx * (p.Y - cy) / syy) + (my == 0 ? 0 : my * (p.X - cx) / sxx)).ToArray();
+        var sxy = piles.Sum(p => (p.X - cx) * (p.Y - cy));
+        var (det, trace) = (sxx * syy - sxy * sxy, sxx + syy);
+        double alpha = 0, beta = 0;
+        if (det > 1e-9 * trace * trace)
+            (alpha, beta) = ((my * syy - mx * sxy) / det, (mx * sxx - my * sxy) / det);
+        else
+        {
+            // Estacas em linha: só o momento no plano da linha tem braço; o resto dele é resíduo de conta ou não tem quem resista.
+            var (ux, uy) = sxx >= syy ? (sxx, sxy) : (sxy, syy);
+            var size = Math.Sqrt(ux * ux + uy * uy);
+            (ux, uy) = size > 0 ? (ux / size, uy / size) : (1, 0);
+            var (along, across) = (my * ux + mx * uy, mx * ux - my * uy);
+            if (Math.Abs(across) > InLineTolerance * Math.Abs(n) || (size == 0 && Math.Abs(along) > InLineTolerance * Math.Abs(n)))
+                throw new ArgumentException("As estacas em linha não resistem a momento nessa direção.");
+            if (size > 0)
+                (alpha, beta) = (along * ux / trace, along * uy / trace);
+        }
+
+        return piles.Select(p => n / piles.Count + alpha * (p.X - cx) + beta * (p.Y - cy)).ToArray();
     }
 
     /// <summary>

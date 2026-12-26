@@ -88,6 +88,8 @@ public sealed partial class ConcreteModuleViewModel
             var limit = Read(TankCrack) / 1000;
             var wet = WaterTankWall.Steel(f.BaseMoment, t, d, phi, concrete, limit);
             var text = _l.Format("concreteModule.tank.result", N(f.BaseMoment), N(f.BaseShear), N(wet.As * 1e4), N(wet.Wk * 1000, "0.###"));
+            var (vd, vrd1) = WaterTankWall.Shear(f.BaseShear, d, wet.As, concrete);
+            text += " " + _l.Format("concreteModule.tank.shear", N(vd), N(vrd1), _l[vd <= vrd1 ? "concreteModule.calc.ok" : "concreteModule.wall.shearFails"]);
             if (f.SpanMoment > 0)
             {
                 var dry = WaterTankWall.Steel(f.SpanMoment, t, d, phi, concrete, limit);

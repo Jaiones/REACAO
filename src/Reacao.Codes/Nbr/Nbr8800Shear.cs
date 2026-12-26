@@ -23,8 +23,11 @@ public static class Nbr8800Shear
         {
             Id = "nbr8800.cortante",
             Title = "Força cortante resistente de cálculo",
-            Formula = (lambda <= lp ? "V_Rd = V_pl / γ_a1" : lambda <= lr ? "V_Rd = (λ_p/λ) · V_pl / γ_a1" : "V_Rd = 1,24 · (λ_p/λ)² · V_pl / γ_a1") + ", " + vplFormula,
-            Symbols = new[] { S("λ", lambda, "", "h/t_w"), S("λ_p", lp, "", "1,10·√(k_v·E/f_y)"), S("λ_r", lr, "", "1,37·√(k_v·E/f_y)"), S("k_v", kv, "", "coeficiente de flambagem"), S("A_w", aw, "m²", "área efetiva de cisalhamento"), S("V_pl", vpl, "kN", "plastificação por cisalhamento") },
+            // V_pl pela A_w da tabela (a fórmula da seção fica no significado de A_w), para a conta sair do que o memorial mostra.
+            Formula = (lambda <= lp ? "V_Rd = V_pl / γ_a1" : lambda <= lr ? "V_Rd = (λ_p/λ) · V_pl / γ_a1" : "V_Rd = 1,24 · (λ_p/λ)² · V_pl / γ_a1") + ", V_pl = 0,60 · A_w · f_y",
+            Symbols = [S("λ", lambda, "", "h/t_w"), S("λ_p", lp, "", "1,10·√(k_v·E/f_y)"), S("λ_r", lr, "", "1,37·√(k_v·E/f_y)"), S("k_v", kv, "", "coeficiente de flambagem"),
+                S("A_w", aw, "m²", "área efetiva de cisalhamento (" + vplFormula + ")"), S("f_y", steel.Fy, "kN/m²", "escoamento"), S("V_pl", vpl, "kN", "plastificação por cisalhamento"),
+                S("γ_a1", Nbr8800.GammaA1, "", "coeficiente de ponderação"), .. shear is { } vsd ? new[] { S("V_Sd", vsd, "kN", "força cortante de cálculo") } : []],
             Value = resistance,
             Unit = "kN",
             Norm = Nbr8800.Ref(item),

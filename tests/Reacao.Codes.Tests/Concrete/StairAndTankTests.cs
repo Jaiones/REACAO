@@ -36,7 +36,8 @@ public class StairAndTankTests
     public void Stair_flight_service_deflection_and_cracks()
     {
         // O mesmo lance, ψ1 = 0,4 e ψ2 = 0,3: Mqp = (g + 0,3·3)·ℓ²/8 e Mfreq = (g + 0,4·3)·ℓ²/8, g = laje + degraus +
-        // revestimento; Ecs do C25 com granito = 0,8625·5600·√25 MPa (8.2.8). Flecha do biapoiado 5·M·ℓ²/(48·EI) com a
+        // revestimento; Ecs do C25 com granito = 0,8625·5600·√25 MPa (8.2.8). Flecha vertical do lance inclinado biapoiado 5·M·ℓ²/(48·EI·cos α)
+        // (trabalhos virtuais no comprimento ℓ/cos α, com M(x) da projeção horizontal) com a
         // rigidez de Branson e (1 + αf), αf = 2 − ξ(1 mês) (17.3.2.1.2); fissura pelo 17.3.3.2 com φ 10.
         var segments = new[] { new StairSegment(3.6, 0.175, 0.28) };
         var cos = 0.28 / Math.Sqrt(0.28 * 0.28 + 0.175 * 0.175);
@@ -46,7 +47,7 @@ public class StairAndTankTests
         var steel = Stair.Design(segments, 0.12, 1, 3, C25).Main.As;
         var s = Stair.Service(segments, 0.12, 1, 3, C25, ecs, steel, 0.010);
         var ei = BeamDeflection.Stiffness(1, 0.12, 0.09, steel, mqp, C25, ecs).EI;
-        Assert.Equal(5 * mqp * 3.6 * 3.6 / (48 * ei) * (1 + 2 - 0.68 * 0.996 * 1), s.Deflection, 9);
+        Assert.Equal(5 * mqp * 3.6 * 3.6 / (48 * ei * cos) * (1 + 2 - 0.68 * 0.996 * 1), s.Deflection, 9);
         Assert.Equal(3.6 / 250, s.DeflectionLimit, 12);
         var sigma = BeamCracking.SteelStress(1, 0.09, steel, mfr);
         Assert.Equal(BeamCracking.Width(0.010, sigma, steel / 0.06, C25).Wk, s.CrackWidth, 12);
@@ -70,6 +71,20 @@ public class StairAndTankTests
         Assert.Equal(80 / (15 * Math.Sqrt(5)), p.SpanMoment, 12);
         // Equilíbrio do engaste-apoio: a tampa leva γw·H²/10 e o fundo o resto da resultante γw·H²/2.
         Assert.Equal(10 * 4 / 2.0 - 10 * 4 / 10.0, p.BaseShear, 12);
+    }
+
+    [Fact]
+    public void Tank_wall_base_shear_without_stirrups()
+    {
+        // Parede de 10 cm (d = 7 cm) com 4 m de água, apoiada na tampa: V = 2·10·16/5 = 64, Vd = 76,8 kN/m (γf = 1,2),
+        // acima do VRd1 de 19.4.1; com 2 m, Vd = 19,2 kN/m, passa.
+        var c = new ConcreteDesignParameters(30);
+        var deep = WaterTankWall.Shear(WaterTankWall.Forces(4, TankWallSupport.Propped).BaseShear, 0.07, 10e-4, c);
+        Assert.Equal(76.8, deep.Vd, 9);
+        Assert.Equal(SlabShear.VRd1(1, 0.07, 10e-4, c), deep.VRd1, 12);
+        Assert.True(deep.Vd > deep.VRd1);
+        var shallow = WaterTankWall.Shear(WaterTankWall.Forces(2, TankWallSupport.Propped).BaseShear, 0.07, 10e-4, c);
+        Assert.True(shallow.Vd <= shallow.VRd1);
     }
 
     [Fact]

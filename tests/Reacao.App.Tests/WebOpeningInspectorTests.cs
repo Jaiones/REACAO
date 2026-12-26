@@ -66,3 +66,62 @@ public sealed class WebOpeningInspectorTests : IDisposable
         Assert.Single(_s.Vm.Session.Document.Members[beam.Id].WebOpenings);
     }
 }
+
+// Furo na alma da viga de concreto (verificação pela NBR 6118, 13.2.5.1, no #1234): lançar em várias vigas de uma vez pelo
+// inspetor, ver o aviso de que a verificação do concreto confere, e o furo de h/3 no meio do vão sair dispensado.
+public sealed class ConcreteWebOpeningTests : IDisposable
+{
+    private readonly Shell _s = new();
+
+    public void Dispose() => _s.Dispose();
+
+    private IEnumerable<InspectorField> Fields => _s.Vm.Dock.Properties.Fields;
+
+    [Fact]
+    public async Task Openings_go_into_several_concrete_beams_at_once_and_the_concrete_check_covers_them()
+    {
+        var vm = _s.Vm;
+        vm.Registry.Run("file.new");
+        var p = vm.Assistant.Submit("teste", "dois pórticos", [
+            new Reacao.Editor.Assistant.AddMemberOp(0, 0, 0, 0, 0, 3, "Ret 20x30", "C25", Funcao: "pilar"),
+            new Reacao.Editor.Assistant.AddMemberOp(5, 0, 0, 5, 0, 3, "Ret 20x30", "C25", Funcao: "pilar"),
+            new Reacao.Editor.Assistant.AddMemberOp(10, 0, 0, 10, 0, 3, "Ret 20x30", "C25", Funcao: "pilar"),
+            new Reacao.Editor.Assistant.AddMemberOp(0, 0, 3, 5, 0, 3, "Ret 15x45", "C25", Funcao: "viga"),
+            new Reacao.Editor.Assistant.AddMemberOp(5, 0, 3, 10, 0, 3, "Ret 15x45", "C25", Funcao: "viga"),
+            new Reacao.Editor.Assistant.SetSupportOp([[0, 0, 0], [5, 0, 0], [10, 0, 0]], "engaste"),
+        ]);
+        Assert.True(vm.Assistant.Approve(p.Id, [0, 1, 2, 3, 4, 5]));
+        var d = vm.Session.Document;
+        var beams = d.Members.Values.Where(m => m.Start.Z == m.End.Z).Select(m => m.Id).ToList();
+        Assert.Equal(2, beams.Count);
+
+        vm.Interaction.Selection = SelectionSet.Of(members: beams);
+        Fields.OfType<ActionField>().Single(f => f.Action == "Acrescentar furo").RunCommand.Execute(null);
+        foreach (var id in beams)
+        {
+            // h = 45 cm: furo de 12 cm (mín(12 cm; h/3), condição b da 13.2.5.1), no meio do vão de 5 m, no eixo da seção.
+            var o = Assert.Single(vm.Session.Document.Members[id].WebOpenings);
+            Assert.Equal((2.5, 0.12, WebOpeningShape.Circle, 0.0), (o.Position, o.Width, o.Shape, o.Offset));
+        }
+
+        vm.Registry.Run("edit.undo"); // um passo só para as duas
+        Assert.All(beams, id => Assert.Empty(vm.Session.Document.Members[id].WebOpenings));
+        vm.Registry.Run("edit.redo");
+
+        vm.Interaction.Selection = SelectionSet.Of(members: [beams[0]]);
+        Assert.Contains(Fields, f => f is ReadOnlyField r && r.Value.Contains("13.2.5.1", StringComparison.Ordinal));
+
+        var perm = vm.Session.Document.LoadCases.First(c => c.Nature == LoadNature.Permanent).Name;
+        var loads = vm.Assistant.Submit("teste", "carga", [new Reacao.Editor.Assistant.AddMemberLoadOp(perm, beams, -10)]);
+        Assert.True(vm.Assistant.Approve(loads.Id, [0]));
+        await vm.RunAnalysisAsync();
+        Assert.True(vm.HasResults, vm.Message);
+        Assert.True(vm.Registry.Run("design.concrete"));
+        await vm.LastOperation;
+        var row = vm.ConcreteChecks!.Rows.Single(r => r.Member == beams[0]);
+        // O furo no eixo cumpre a distância à face (16,5 cm ≥ 5 cm) e a medida (b), mas não está na zona tracionada nem a 2h
+        // do apoio (a): fica a pendência da seção remanescente.
+        Assert.Contains(row.Result.Notes, n => n.Id == "FURO_SECAO_REMANESCENTE");
+        Assert.DoesNotContain(row.Result.Checks, c => c.Id == "FURO.nbr6118" && !c.Ok);
+    }
+}

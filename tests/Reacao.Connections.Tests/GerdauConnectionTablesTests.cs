@@ -100,4 +100,28 @@ public class GerdauConnectionTablesTests
         Assert.InRange(v / table, min, max);
         Assert.Equal(["Pressão de contato na chapa"], Failing(Check(v * 1.001)));
     }
+
+    /// <summary>
+    /// Gerdau, tabela LMPA (p. 131), W 460 × 89,0: chapa de cabeça estendida A36 de 31,5 × 220 × 563 mm, seis parafusos de
+    /// 1" A325 (gabarito 110 mm; duas linhas tracionadas a 40 mm da mesa, por fora e por dentro, e a terceira junto da mesa
+    /// comprimida), soldas de penetração total, sem força normal: M_R,d = 401 kN·m. O exemplo 6.3.1 do manual (p. 113) usa a
+    /// mesma linha. O manual leva os quatro parafusos tracionados com o braço H − t_f (até 4·T·(H − t_f) = 414 kN·m, item
+    /// 6.4). O Reação usa o método dos componentes (6.2.7.2): a linha de fora rompe nos parafusos (2·F_t,Rd) e a de dentro
+    /// fica limitada à distribuição triangular a partir dela, F_1·h_2/h_1, por isso dá 391 kN·m, 0,975 da tabela. Só o lado
+    /// da viga: o pilar fica de fora, como na nota 3 da tabela.
+    /// </summary>
+    [Fact]
+    public void Chapa_estendida_fica_perto_da_tabela_LMPA()
+    {
+        var t = 0.75 * Math.PI * 0.0254 * 0.0254 / 4 * 825e3 / 1.35; // 6.3.3.1, A325 de 1"
+        var j = new EndPlateMomentDesign.Joint(Depth: 0.463, BeamWidth: 0.192, BeamFlange: 0.0177, BeamWeb: 0.0105, BeamFy: 345e3,
+            BeamMoment: 627, PlateWidth: 0.220, PlateThickness: 0.0315, PlateFy: 250e3, Extension: 0.080, Below: 0.020,
+            FlangeWeld: 0.0177, WebWeld: 0.0105, Gauge: 0.110, BoltTension: t, HeadWidth: EndPlateMomentDesign.Washer(0.0254),
+            Rows: [-0.040, 0.040, 0.463 - 0.0177 - 0.040], Column: null, BoltDiameter: 0.0254);
+        var r = EndPlateMomentDesign.Resistance(j);
+        Assert.Equal(2 * t, r.RowForces[0], 0.5);
+        Assert.Equal(r.RowForces[0] * r.Levers[1] / r.Levers[0], r.RowForces[1], 0.5);
+        Assert.InRange(r.Moment / 401, 0.96, 0.99);
+        Assert.True(r.Moment < 4 * t * (0.463 - 0.0177));
+    }
 }

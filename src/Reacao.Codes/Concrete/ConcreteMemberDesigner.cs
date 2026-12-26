@@ -126,6 +126,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // Viga que passa por dentro das barras da que a cruza nos nós perde esse φ de altura útil (CrossOffsets).
         var cross = design.Role == MemberRole.Column ? 0 : CrossOffsets(model, m, forces) is var (crossBottom, crossTop) ? Math.Max(crossBottom, crossTop) : 0;
         edge += cross;
+        // Viga baixa demais para as duas faces de armadura (d' ≥ d): reprova só esta barra, com o motivo.
+        if (design.Role != MemberRole.Column && h <= 2 * edge + 1e-9)
+            return Refuse(m, "SECAO_BAIXA", $"Altura de {h * 100:0.#} cm não comporta o cobrimento, o estribo e a armadura nas duas faces (precisa passar de {2 * edge * 100:0.#} cm): aumente a altura da viga.");
         var stations = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
         if (stations.Count == 0)
             return Refuse(m, "SEM_ESFORCOS", "A barra não tem esforços nas combinações últimas.");
@@ -260,6 +263,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         notes.AddRange(Suspension(model, m, h, forces));
         notes.AddRange(CoarseSlabMesh(model, m));
+        if (DeepBeam(model, m, h, d) is { } deep)
+            notes.Add(deep);
         checks.AddRange(WebHoles(m, h, criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn), stations, notes));
 
         // Compressão relevante pede flexo-compressão (17.2.5), que a viga não faz: não verificada, em vez de "atende".
@@ -372,6 +377,40 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     }
 
     private static bool IsRole(StructuralModel model, Member o, MemberRole role) => IsConcrete(o.Material) && model.EffectiveDesign(o).Role == role;
+
+    // Viga-parede (22.4): ℓ/h < 2 na biapoiada e < 3 na contínua; balanço com ℓ ≤ d é consolo (22.5). A flexão e a cortante
+    // de viga esbelta dão armadura a menos nelas, então a barra sai não verificada. O vão segue pelas barras alinhadas até um
+    // apoio ou pilar. shortcut: nó sobre parede de cascas ou sobre viga transversal não encerra o vão de quem continua.
+    private static CriteriaIssue? DeepBeam(StructuralModel model, Member m, double h, double d)
+    {
+        var supported = model.Supports.Select(s => s.Node.Id).ToHashSet();
+        var span = m.Length;
+        (bool Free, bool Continues) Follow(Member at, Node n)
+        {
+            for (var seen = new HashSet<int> { at.Id }; ;)
+            {
+                var here = model.Members.Where(o => o.Id != at.Id && (o.Start.Id == n.Id || o.End.Id == n.Id)).ToList();
+                var dir = Along(at, n);
+                var next = here.FirstOrDefault(o => IsConcrete(o.Material) && Vector3.Dot(Along(o, n), dir) < -0.98);
+                if (supported.Contains(n.Id) || here.Any(o => IsRole(model, o, MemberRole.Column) || Math.Abs(Along(o, n).Z) > 0.7))
+                    return (false, next is not null);
+                if (next is null || !seen.Add(next.Id))
+                    return (here.Count == 0, false);
+                span += next.Length;
+                (at, n) = (next, next.Start.Id == n.Id ? next.End : next.Start);
+            }
+        }
+
+        var (a, b) = (Follow(m, m.Start), Follow(m, m.End));
+        var ratio = span / h;
+        if (a.Free || b.Free)
+            return a.Free && b.Free || span > d ? null
+                : new CriteriaIssue(CriteriaIssueKind.Error, "VIGA_PAREDE",
+                    $"Balanço de {span:0.##} m com altura útil de {d:0.##} m: é consolo (22.5), e a conta de viga esbelta não vale (barra não verificada). Use o cálculo de consolo do módulo Concreto.");
+        var limit = a.Continues || b.Continues ? 3 : 2;
+        return ratio >= limit ? null : new CriteriaIssue(CriteriaIssueKind.Error, "VIGA_PAREDE",
+            $"Vão de {span:0.##} m com altura de {h:0.##} m: ℓ/h = {ratio:0.##}, abaixo de {limit}, é viga-parede (22.4). A flexão e a cortante de viga esbelta dão armadura a menos, e o modelo de bielas e tirantes não foi feito (barra não verificada).");
+    }
 
     private static Vector3 Along(Member o, Node from)
     {
