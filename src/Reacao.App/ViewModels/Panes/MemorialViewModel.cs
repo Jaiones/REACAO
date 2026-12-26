@@ -30,7 +30,7 @@ public sealed partial class MemorialViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["memorial.title"];
-        l.LanguageChanged += (_, _) => Title = _l["memorial.title"];
+        l.OnLanguageChange(this, () => Title = _l["memorial.title"]);
         Levels = Enum.GetValues<ApostilaLevel>().Select(v => new Choice<ApostilaLevel>(l["memorial.level." + v], v)).ToList();
         Level = Levels[1];
     }

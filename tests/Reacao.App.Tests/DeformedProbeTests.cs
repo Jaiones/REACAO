@@ -37,6 +37,7 @@ public sealed class DeformedProbeTests : IDisposable
         // Longe da deformada, a sonda sai.
         v.PointerMoved(new Reacao.Editor.Scene.Vec2(3, 3), f);
         Assert.Null(v.DeformedProbe);
+        Assert.Same(f, v.BuildFrame(1200, 800)); // passar o mouse não refaz o quadro
 
         // Sem a escala de cores, a deformada volta à cor única; a sonda continua.
         v.Results.ColorScale = false;

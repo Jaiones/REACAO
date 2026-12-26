@@ -202,7 +202,7 @@ public sealed partial class ProjectPaneViewModel : Tool
         _selectedSegment = Segments[0];
         _selectedSegment.IsSelected = true;
         Refresh();
-        _l.LanguageChanged += (_, _) => Refresh();
+        _l.OnLanguageChange(this, () => Refresh());
     }
 
     public IReadOnlyList<ProjectSegmentViewModel> Segments { get; }

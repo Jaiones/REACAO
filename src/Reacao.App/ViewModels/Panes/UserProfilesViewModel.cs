@@ -65,13 +65,13 @@ public sealed partial class UserProfilesViewModel : Document
         foreach (var s in UserProfiles.Shapes)
             Shapes.Add(new Choice<UserShape>(ShapeLabel(s), s));
         BuildMaterials();
-        L.LanguageChanged += (_, _) =>
+        L.OnLanguageChange(this, () =>
         {
             Title = L["userProfiles.title"];
             BuildMaterials();
             Refresh();
             BuildInputs(keep: true);
-        };
+        });
         Refresh();
         NewProfile();
     }

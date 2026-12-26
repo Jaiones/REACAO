@@ -33,7 +33,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
         Id = "Properties";
         CanClose = false;
         Refresh();
-        _l.LanguageChanged += (_, _) => Refresh();
+        _l.OnLanguageChange(this, () => Refresh());
     }
 
     /// <summary>Filtro de seleção (ligado às caixas do painel).</summary>
