@@ -50,8 +50,12 @@ public sealed class CommandRegistry
         if (!_byId.TryGetValue(id, out var command) || !CanRun(command))
             return false;
         command.Execute!();
+        Ran?.Invoke(id);
         return true;
     }
+
+    /// <summary>Depois de cada comando executado (a faixa recolhida se fecha de novo).</summary>
+    public event Action<string>? Ran;
 
     /// <summary>Compara duas versões no formato "maior.menor".</summary>
     public static int CompareVersions(string a, string b)
