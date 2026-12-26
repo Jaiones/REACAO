@@ -249,6 +249,14 @@ Fonte: R. F. Paiva, trabalho de conclusão de curso, UFRJ Macaé, 2023 (pantheon
 | P2, menor dimensão (kN·m) | 48,2 | 51,8 | Erro da fonte: a excentricidade de 2ª ordem dela dá 1,39 cm, e não 1,1 cm. Precisaria de 18,5 cm², e não 16,4; os 6 φ 20 adotados (18,85 cm²) atendem |
 | P2, maior dimensão (kN·m) | 44,91 | 79,86 | Erro da fonte, contra a segurança: deixa de fora o momento do vento na base. Os 6 φ 20 atendem |
 
+## Análise: casos de referência publicados (cascas, dinâmica, não linear, flambagem)
+
+Casos clássicos de teste de elementos finitos, com valor de referência publicado e aberto. Cada linha tem um teste.
+
+| Caso | Fonte | Referência | Reação | Teste |
+|---|---|---|---|---|
+| Cilindro beliscado com diafragmas rígidos (R = 300, L = 600, t = 3, E = 3×10⁶, ν = 0,3, P = 1), um oitavo com simetria | MacNeal e Harder (1985), Finite Elements in Analysis and Design 1, p. 3–20 | Deslocamento radial sob a carga 1,8248×10⁻⁵ | 0,753 (8×8), 0,932 (16×16), 0,973 (24×24) da referência, convergindo por baixo, como os quadriláteros de 4 nós da literatura | `PinchedCylinderTests` |
+
 ## Omissões silenciosas
 
 Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verificação que a norma pede, ou perdia carga, barra ou ligação sem aviso. Cada caso tem um teste de regressão em `tests/Reacao.Mcp.Tests/OmissionRegressionTests.cs`. O teste falha se a barra sair "atende" sem a verificação ou sem a nota de pendência. Os casos que esperam a correção da frente dona estão com `Skip`, e o `Skip` é tirado quando a correção entra no main.
