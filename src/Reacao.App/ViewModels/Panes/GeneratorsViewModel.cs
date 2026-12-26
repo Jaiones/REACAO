@@ -216,6 +216,11 @@ public sealed partial class GeneratorsViewModel : Document
             ShedRidgeText = "9";
         else if (!value && ShedRidgeText == "9")
             ShedRidgeText = "7,5";
+        // Tesoura de uma água com banzos paralelos: com 1,5 m a diagonal fica a menos de 30° do banzo (domínio do nó de tubo).
+        if (value && ShedTrussDepthText == "1,5")
+            ShedTrussDepthText = "2,5";
+        else if (!value && ShedTrussDepthText == "2,5")
+            ShedTrussDepthText = "1,5";
         void Swap(string from, string to, Func<Section?> get, Action<Section> set)
         {
             if (get()?.Name == (value ? from : to) && Catalogued(value ? to : from) is { } x)
@@ -527,7 +532,7 @@ public sealed partial class GeneratorsViewModel : Document
         {
             GeneratorEdits.ShedLines(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, i.SagRods, i.Girts, ShedGableEnds, i.Posts, i.Naves, i.MezzW, i.MezzH,
                 CraneHeight, monoSlope: ShedMonoSlope);
-            if (ShedTruss && (i.Naves > 1 || ShedGableEnds || ShedMonoSlope || i.MezzW > 0 || ShedCrane || Num(ShedTrussDepthText) is not (> 0 and var depth) || depth >= i.Eave))
+            if (ShedTruss && (i.Naves > 2 || i.MezzW > 0 || ShedCrane || Num(ShedTrussDepthText) is not (> 0 and var depth) || depth >= i.Eave))
                 return L["gen.shed.truss.invalid"];
             return ShedCrane && CraneInput is null ? L["gen.crane.invalid"] : null;
         }
@@ -717,7 +722,6 @@ public sealed partial class GeneratorsViewModel : Document
         Section? Catalog(string name) => ProfileCatalogs.FindAll(name).FirstOrDefault(p => p.Designation == name) is { } p ? Add(p.ToCoreSection()) : null;
         if (value)
         {
-            ShedGableEnds = false;
             if (BeamSection?.Name != RoofChord && Catalog(RoofChord) is { } c)
                 BeamSection = c;
             if (WebSection is null && Catalog(RoofWeb) is { } w)
@@ -886,7 +890,7 @@ public sealed partial class GeneratorsViewModel : Document
                     ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts, i.Naves, i.MezzW, i.MezzH, steelSheeting: ShedSteelSheeting, crane: CraneInput, monoSlope: ShedMonoSlope);
                 if (ShedTruss)
                     shed = GeneratorEdits.TrussRafters(shed, Origin!.Value, i.Span, i.Bays, i.Eave, Num(ShedTrussDepthText)!.Value, TrussPattern.Pratt,
-                        BeamSection!, WebSection ?? BraceSection!, Material!);
+                        BeamSection!, WebSection ?? BraceSection!, Material!, i.Naves, GablePostSection ?? ColumnSection);
                 var roofLoad = false;
                 var done = _execute(shed with { Apply = d =>
                 {
