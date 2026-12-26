@@ -58,12 +58,15 @@ public sealed class RoofTrussGalleryTests : IDisposable
         var failing = rows.Where(r => r.Result.Status != CheckStatus.Ok).Select(r => $"{r.Member} {r.Section} {r.Result.Status} {r.Result.Utilization:P0} {r.Result.Governing?.Title} {r.Combination} @{d.Members[r.Member].Start.X:0.#},{d.Members[r.Member].Start.Y:0.#},{d.Members[r.Member].Start.Z:0.##}>{d.Members[r.Member].End.X:0.#},{d.Members[r.Member].End.Y:0.#},{d.Members[r.Member].End.Z:0.##}").Distinct().ToList();
         Assert.True(failing.Count == 0, string.Join(" · ", failing));
 
+        Assert.Contains("vários planos", vm.MemberChecks.Pendencies); // nós de tipos misturados: pendência dita na tela
         Assert.True(vm.Registry.Run("model.connections"));
         await vm.Connections!.GenerateCommand.ExecuteAsync(null);
         await vm.RunAnalysisAsync();
         var model = vm.LastResults.Model!;
         var forces = new ResultDesignForces(vm.LastResults);
-        var bad = ConnectionChecks.Run(model, forces).Where(r => r.Problem is not null || r.Trail?.Verdict?.Ok != true)
+        var checks = ConnectionChecks.Run(model, forces);
+        MultiplanarPending.Dump("tesoura", checks, model);
+        var bad = checks.Where(r => (r.Problem is not null || r.Trail?.Verdict?.Ok != true) && !MultiplanarPending.Only(r))
             .Select(r => $"{r.Connection.Node} {(r.Connection as GenericConnection)?.Template} s{r.Connection.SupportingMember}>{r.Connection.SupportedMember}+{string.Join("+", (r.Connection as GenericConnection)?.OtherMembers ?? [])}: {r.Problem} {r.Trail?.Verdict?.Utilization:0.00} "
                 + string.Join("; ", r.Trail?.All().Where(x => x.Verdict is { Ok: false } && x.Steps.Count == 0).Select(x => $"{x.Title} {x.Verdict!.Utilization:0.00} [{string.Join(", ", x.Symbols.Select(y => y.Name + "=" + y.Value.ToString("0.###") + " " + y.Meaning))}]") ?? [])
                 + " | " + string.Join(",", model.Members.Where(m => m.Start.Id == r.Connection.Node || m.End.Id == r.Connection.Node).Select(m => $"{m.Id}:{m.Design?.Role}:{m.Section.Name}"))).ToList();

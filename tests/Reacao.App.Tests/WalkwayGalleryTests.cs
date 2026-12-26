@@ -48,7 +48,9 @@ public sealed class WalkwayGalleryTests : IDisposable
         Assert.NotEmpty(rows);
         var failing = rows.Where(r => r.Result.Status != CheckStatus.Ok).Select(r => $"{r.Section} {r.Result.Status} {r.Result.Utilization:P0} {r.Result.Governing?.Title}").Distinct().ToList();
         Assert.True(failing.Count == 0, string.Join(" · ", failing));
+        // Nós do banzo com a transversina (K + T a 90°) ficam fora das tabelas da EN 1993-1-8: pendência com o motivo, não reprovação.
         Assert.DoesNotContain("soldado(s) de tubo", vm.MemberChecks.Pendencies);
+        Assert.Contains("vários planos", vm.MemberChecks.Pendencies);
 
         Assert.True(vm.Registry.Run("model.connections"));
         await vm.Connections!.GenerateCommand.ExecuteAsync(null);
@@ -59,7 +61,8 @@ public sealed class WalkwayGalleryTests : IDisposable
         // Todo nó da passarela fica numa ligação verificada (nós soldados de tubo e apoios).
         Assert.All(model.Nodes.Where(n => model.Members.Count(m => m.Start == n || m.End == n) > 1),
             n => Assert.Contains(checks, c => c.Connection.Node == n.Id));
-        var bad = checks.Where(r => r.Problem is not null || r.Trail?.Verdict?.Ok != true)
+        MultiplanarPending.Dump("passarela", checks, model);
+        var bad = checks.Where(r => (r.Problem is not null || r.Trail?.Verdict?.Ok != true) && !MultiplanarPending.Only(r))
             .Select(r => $"{r.Connection.Node} {(r.Connection as GenericConnection)?.Template}: {r.Problem} {r.Trail?.Verdict?.Utilization:0.00} "
                 + string.Join("; ", r.Trail?.All().Where(x => x.Verdict is { Ok: false } && x.Steps.Count == 0).Select(x => $"{x.Title} {x.Verdict!.Utilization:0.00} {x.Comment}") ?? [])
                 + " | " + string.Join(",", model.Members.Where(m => m.Start.Id == r.Connection.Node || m.End.Id == r.Connection.Node).Select(m => $"{m.Id}:{m.Design?.Role}:{m.Section.Name}"))).ToList();
