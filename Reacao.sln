@@ -51,6 +51,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Reacao.Connections", "src\R
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Reacao.Connections.Tests", "tests\Reacao.Connections.Tests\Reacao.Connections.Tests.csproj", "{51779F7C-195E-4224-B171-24059A8DA026}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Reacao.Exercicios.Tests", "tests\Reacao.Exercicios.Tests\Reacao.Exercicios.Tests.csproj", "{826E2093-A365-4654-B28A-A70CAB15E9F8}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -325,6 +327,18 @@ Global
 		{51779F7C-195E-4224-B171-24059A8DA026}.Release|x64.Build.0 = Release|Any CPU
 		{51779F7C-195E-4224-B171-24059A8DA026}.Release|x86.ActiveCfg = Release|Any CPU
 		{51779F7C-195E-4224-B171-24059A8DA026}.Release|x86.Build.0 = Release|Any CPU
+		{826E2093-A365-4654-B28A-A70CAB15E9F8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{826E2093-A365-4654-B28A-A70CAB15E9F8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{826E2093-A365-4654-B28A-A70CAB15E9F8}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{826E2093-A365-4654-B28A-A70CAB15E9F8}.Debug|x64.Build.0 = Debug|Any CPU
+		{826E2093-A365-4654-B28A-A70CAB15E9F8}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{826E2093-A365-4654-B28A-A70CAB15E9F8}.Debug|x86.Build.0 = Debug|Any CPU
+		{826E2093-A365-4654-B28A-A70CAB15E9F8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{826E2093-A365-4654-B28A-A70CAB15E9F8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{826E2093-A365-4654-B28A-A70CAB15E9F8}.Release|x64.ActiveCfg = Release|Any CPU
+		{826E2093-A365-4654-B28A-A70CAB15E9F8}.Release|x64.Build.0 = Release|Any CPU
+		{826E2093-A365-4654-B28A-A70CAB15E9F8}.Release|x86.ActiveCfg = Release|Any CPU
+		{826E2093-A365-4654-B28A-A70CAB15E9F8}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -352,5 +366,6 @@ Global
 		{B931F232-0055-4E5D-9D0E-CFEA85DE4D5A} = {9167768D-CF91-4CEB-B6A2-3C997A45E59C}
 		{3DD60923-A464-4884-A7E9-6BA255297019} = {D01DC6A3-ECDA-4548-952D-FDAF9EFA1A69}
 		{51779F7C-195E-4224-B171-24059A8DA026} = {9167768D-CF91-4CEB-B6A2-3C997A45E59C}
+		{826E2093-A365-4654-B28A-A70CAB15E9F8} = {9167768D-CF91-4CEB-B6A2-3C997A45E59C}
 	EndGlobalSection
 EndGlobal

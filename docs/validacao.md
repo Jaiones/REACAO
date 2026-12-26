@@ -26,6 +26,7 @@ Quadro único do que já foi comparado com número publicado por outra pessoa. "
 | Concreto: vigas (flexão e cortante) | Bastos (UNESP); Trajano (UFRJ, 2009); Paiva (UFRJ, 2023) | 0,05 cm² | Arredondamento | Nenhum |
 | Concreto: pilares em flexão oblíqua | Bastos; Trajano (UFRJ, 2009), com CYPECAD | 0,1% em Bastos; 3 cm² contra o ábaco ou o CYPECAD | Leitura de ábaco; o CYPECAD arredonda para barras comerciais | Nenhum |
 | Concreto: lajes maciças e nervuradas | Trajano (UFRJ, 2009), com SAP2000; Paiva (UFRJ, 2023) | 3% no apoio, 1% no vão (malha de 0,5 m) | Malha | **Sim**: a armadura negativa lia o centro da casca, 26% abaixo com malha de 0,5 m e 47% com 1 m; e a laje fina que pede armadura de compressão saía "atende"; corrigidos |
+| Concreto: flecha de laje maciça | Arruda (UFMG, 2018); Pinto (UFMG, 2015), com a flecha medida na obra; MacGregor 9-5 (ACI 318, só a parte comum) | 1% na rigidez e na flecha elástica; 2,5% na total | Arredondamento da fonte | Contra a medida, 2,5 para 3,5 cm numa laje e 10,4 para 5,0 cm na outra (ver a sexta rodada) |
 | Concreto: prédio inteiro (cargas nos pilares e vigas) | Trajano (UFRJ, 2009), 16 pavimentos, SAP2000 e CYPECAD | 6% na carga dos pilares; 5% na viga | Método: as três ferramentas divergem entre si em até 5% | Nenhum |
 | Lajes protendidas por faixas (momentos e tensões) | Faria (UFMG, 2004), ADAPT-Floor | 5% no momento, 9% na face interna do 1º pilar; 0,7 MPa na tensão | Método: pilar como ponto, sem a zona rígida de 60 × 60 cm (confirmado) | Nenhum. A armadura usa o pico sobre o pilar, maior que o publicado na face; a flecha sai 18% maior (lado seguro) |
 | Reservatório: placas das paredes, da tampa e do fundo | Pacheco (UFRJ, 2005), tabelas de lajes e SAP2000 | 5% nos apoios; no vão do fundo e da tampa, 10% acima | A tabela da fonte dá o momento no centro da placa, e o maior fica fora dele | **Sim**, na parede do módulo Concreto: a cortante não era comparada com VRd1; corrigido |
@@ -607,6 +608,37 @@ A flecha do Reação fica 3% acima porque ele toma a inclinação também no pat
 ### Sapata: área comprimida da base
 
 A conta à mão do muro pediu uma verificação que o Reação não fazia: pelo menos dois terços da base comprimidos com as cargas características (NBR 6122:2019, item 7.6.2, como citado por D. M. L. de Oliveira, UFMG, 2025, capítulo 6). A norma em si não foi lida, só a citação. A sapata isolada, a de divisa e a associada podiam sair "atende" com menos de dois terços em contato, desde que a pressão passasse. Agora saem com a verificação `AREA_COMPRIMIDA`. No muro ela não acrescenta nada: em 2.250 geometrias, nenhuma com tombamento, deslizamento e pressão em ordem ficou abaixo de dois terços.
+
+## Sexta rodada: exercícios de livro refeitos em 26/12/2026
+
+### Barras pelo caminho do usuário
+
+Os exercícios de livro do motor (Hibbeler, McKenzie, Martha, Pfeil, Logan, AFNOR, SAP2000, Castillo e Advance Design) rodam duas vezes nos testes: em `Reacao.Solver.Tests`, direto no motor, e em `Reacao.Exercicios.Tests`, pelo caminho do usuário. Nele cada modelo vira projeto, é salvo num `.reacao`, aberto de novo e calculado como no botão Calcular, com o caso e a combinação 1,0 × caso, que têm de dar o mesmo. São os mesmos arquivos de teste, com os mesmos gabaritos. Resultado na versão de 26/12: 383 testes no motor e 311 pelo caminho do usuário, todos dentro da tolerância de cada um. Os que usam outra análise (colapso plástico, carga de Euler, cargas móveis e alguns de casca) rodam só no motor.
+
+### Flecha de laje maciça contra a conta publicada e a medida na obra
+
+`FlechaConcretoTests`. As duas lajes foram tomadas pelas fontes como apoiadas nas quatro bordas; carga quase permanente, carga aos 15 dias (αf = 1,46).
+
+| Laje | Grandeza | Publicado | Reação |
+|---|---|---|---|
+| L3, 9,60 × 8,50 m, h = 15 cm (Pinto, 2015) | Flecha elástica (cm) | 2,18 | 2,18 |
+| | Ma (kN·m/m) | 23,5 | 23,3 |
+| | (EI)eq/EI, com o d da fonte | 0,50 | 0,505 |
+| | Flecha total (cm) | 10,7 | 10,4 |
+| | Medida na obra (cm) | 5,0 | |
+| L14, 9,64 × 9,14 m, h = 22 cm (Arruda, 2018) | Flecha elástica (cm) | 1,02 | 1,01 |
+| | (EI)eq/EI, com o Ma da fonte | 0,51 | 0,515 |
+| | Flecha total (cm) | 4,92 | 2,35 com 30 dias; 2,48 com 15 |
+| | TQS, grelha não linear (cm) | 3,64 | |
+| | Medida na obra (cm) | 3,5 | |
+
+- **L14.** A fonte usa Ma = 48,3 kN·m/m na quase permanente. O valor coincide com o momento de cálculo, 1,4·(g + q); em serviço o momento é 32, abaixo do Mr de 35, e a laje não fissura pela conta.
+- **L3.** A rigidez da seção mais solicitada, aplicada à laje inteira, dá o dobro da flecha medida, na fonte e no Reação. Uma placa ortótropa por diferenças finitas, fora do repositório, com o Branson em cada ponto e direção, dá 5,9 cm na L3 e 2,5 cm na L14; com 60% da rigidez à torção, 8,1 e 3,0 cm.
+- A flecha medida depende também da deformação das vigas, do escoramento e da carga real, que as fontes não informam.
+
+### Vigas de aço e de madeira
+
+`FlechaVigasTests`: Pfeil 6.5.4 (W 360 × 44, 7,5 m) 2,54 cm nos dois; terça de Calil e Molina em flexão oblíqua, 0,70 e 0,75 cm nos dois.
 
 ## Omissões silenciosas
 
