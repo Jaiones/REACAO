@@ -27,6 +27,11 @@ public static class SafetyFixes
     private static bool Wind(StructuralModel m) => m.Wind is not null;
     private static bool Footings(StructuralModel m) => m.Foundations.Count > 0;
 
+    // A malha segue o primeiro lado do contorno; as barras, o eixo x da placa.
+    private static bool SlabAxesDiffer(Plate p) => p.Kind == PlateKind.Slab && (p.Tendons is { Count: > 0 } || p.DesignAxes().X is var x
+        && p.Outline.Select((a, i) => (Side: p.Outline[(i + 1) % p.Outline.Count] - a, First: i == 0)).Any(e => Math.Abs(Vector3.Dot(e.Side, x)) / Math.Max(e.Side.Length, 1e-9)
+            is var c && (e.First ? c < 0.999 : c is > 0.001 and < 0.999)));
+
     /// <summary>Em ordem de entrada na lista: nunca inserir no meio, só no fim (o nível N quer dizer "as N primeiras").</summary>
     public static IReadOnlyList<Fix> All { get; } = new Fix[]
     {
@@ -60,6 +65,7 @@ public static class SafetyFixes
         new(1319, 49, m => m.Connections.Count > 0, "bases engastadas de pilar de perfil I: verifique de novo (solda do pilar na placa)"),
         new(1348, 50, m => m.Plates.Count > 0 && m.Wind is not null, "lajes por faixas em plano inclinado com pressão normal (vento no telhado): calcule de novo"),
         new(1348, 50, m => m.Plates.Count > 0, "laje nervurada em grelha com fator de rigidez abaixo de 1: refaça a estabilidade global"),
+        new(1400, 50, m => Concrete(m) && m.Plates.Any(SlabAxesDiffer), "lajes com o contorno começando por um lado em Y, com lado inclinado ou com cabos: verifique de novo (armaduras de x e y trocadas)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     /// <summary>O que refazer, filtrado pelo que o modelo tem. Com o nível gravado (formato 50), as correções acima dele;
