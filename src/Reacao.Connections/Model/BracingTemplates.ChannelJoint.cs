@@ -176,6 +176,20 @@ public static partial class BracingTemplates
         }
 
         var face = Math.Abs(Vector3.Dot(Direction(c, node), WebNormal(col))) > 0.7 ? SupportFace.ColumnWeb : SupportFace.ColumnFlange;
+        // O U é cortado pelo plano da face do pilar voltada para ele (formato 32): em esquadro no banzo, em viés na diagonal.
+        if (ConnectionChecks.Dimension(col, "d") is { } d && ConnectionChecks.Dimension(col, "tw") is { } tw)
+        {
+            var axes = col.LocalAxes();
+            var away = Direction(c, node);
+            double Along(int k) => away.X * axes[k, 0] + away.Y * axes[k, 1] + away.Z * axes[k, 2];
+            var plane = face == SupportFace.ColumnWeb
+                ? new PartPlacement(column, 0, Math.Sign(Along(1)) * tw / 2, 0, PartPlane.XZ)
+                : new PartPlacement(column, 0, 0, Math.Sign(Along(2)) * d / 2, PartPlane.XY);
+            var at = ops.Count + 1;
+            ops.Add(new ReferencePlaneOperation(at, plane) { Name = "Face do pilar" });
+            ops.Add(new CutOperation(at + 1, chord, 0) { Part = at, Name = "Corte do U na face do pilar" });
+        }
+
         return new GenericConnection(id, node, column, chord, face, ops) { Template = nameof(ChannelEnd) };
     }
 

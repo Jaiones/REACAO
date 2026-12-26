@@ -19,7 +19,6 @@ public class ConnectionSolidAuditTests
     private const string Mirrored = "Place() no plano XZ usa Y = -o: em perfil sem simetria a chapa sai do lado oposto ao da alma ou da aba";
     private const string Butted = "as duas diagonais de cantoneira saem cortadas retas na mesma cartela e as pontas se cruzam uns 3 mm, sem recorte entre elas";
     private const string ChordRoll = "banzo de cima com as abas para fora: a diagonal atravessa a alma, e não há aba onde soldar";
-    private const string NoCut = "o banzo U não é cortado na face do pilar";
     private const string FlatChord = "a chapa parte da altura do U em pé, e ele está deitado";
     // Só desenho: a conta do parafuso da mão-francesa (FlyBraceDesign) não depende de onde ele aparece na aba.
     private const string FlyBraceLeg = "os parafusos vão no eixo do centro de gravidade da cantoneira e pegam a outra aba, que entra na chapa";
@@ -29,7 +28,6 @@ public class ConnectionSolidAuditTests
     {
         ["treliça de U | ChannelJoint | solda"] = ChordRoll,
         ["treliça de U | ChannelJoint | peças se cruzam"] = ChordRoll,
-        ["treliça de U | ChannelEnd | ponta sem corte na face do apoio"] = NoCut,
         ["diagonal de cantoneira | Gusset | peças se cruzam"] = Butted,
         ["terça sobre viga I | Cleat | peças afastadas no parafuso"] = Mirrored,
         ["terça sobre viga I | Cleat | peças se cruzam"] = Mirrored,

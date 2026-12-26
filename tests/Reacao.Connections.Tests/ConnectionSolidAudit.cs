@@ -122,7 +122,7 @@ internal static class ConnectionSolidAudit
 
     /// <summary>
     /// A ligação como fica montada: com os cortes e prolongamentos que as outras do mesmo nó dão às barras dela, sem a
-    /// continuação do apoio (já desenhada através do nó) e com o banzo U cortado na face do pilar, que o modelo não diz.
+    /// continuação do apoio (já desenhada através do nó).
     /// </summary>
     private static GenericConnection AsBuilt(StructuralModel model, GenericConnection c, List<Finding> found)
     {
@@ -135,13 +135,6 @@ internal static class ConnectionSolidAudit
             {
                 ops.Add(o with { Id = next++ });
             }
-        }
-
-        if (c.Template == nameof(BracingTemplates.ChannelEnd) && !ops.OfType<CutOperation>().Any(o => o.Member == c.SupportedMember))
-        {
-            found.Add(new("ponta sem corte na face do apoio", $"{-c.SupportedMember}×{-c.SupportingMember}", 0, 0));
-            var column = model.Members.First(m => m.Id == c.SupportingMember);
-            ops.Add(new CutOperation(next, c.SupportedMember, ConnectionChecks.Dimension(column, c.Face == SupportFace.ColumnWeb ? "tw" : "d")!.Value / 2));
         }
 
         var through = ConnectionGeometry.Continuation(model, c);
