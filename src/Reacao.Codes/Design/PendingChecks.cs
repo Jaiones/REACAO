@@ -37,7 +37,11 @@ public static class PendingChecks
         "MADEIRA_LIGACAO_ESPACAMENTOS", // ligação por pinos sem espaçamentos e bordas da NBR 7190-1
         "MADEIRA_AREA_LIQUIDA_PENDENTE", // ligação de madeira na ponta sem os dados para a área líquida
         WebOpeningsNote, // barra com furo na alma que a norma da barra ainda não verifica
+        PreliminaryBaseNote, // base de apoio pré-dimensionada pelo programa, não gravada no modelo
     };
+
+    /// <summary>Base de pilar sem ligação gravada, verificada com a base que o gerador faria (pré-dimensionamento).</summary>
+    public const string PreliminaryBaseNote = "BASE_PRE_DIMENSIONADA";
 
     /// <summary>Nota de pendência da barra com furo na alma (formato 47) sem verificação do furo.</summary>
     public const string WebOpeningsNote = "FURO_NA_ALMA_NAO_VERIFICADO";
