@@ -142,6 +142,10 @@ public class SteelMemberDesignerTests
         Assert.Contains(small, n => n.Id == "ESFORCOS_DE_1A_ORDEM" && !PendingChecks.IsPending(n) && n.Message.Contains("1,05"));
         Assert.DoesNotContain(small, n => n.Id == "ESFORCOS_SEM_2A_ORDEM");
 
+        // B_2 recusado numa combinação (instável em 1ª ordem): pendência, nunca "1ª ordem aceita".
+        var refused = NotesOf((double.PositiveInfinity, Reacao.Codes.Stability.SwayClass.Large));
+        Assert.Contains(refused, n => n.Id == "ESFORCOS_SEM_2A_ORDEM" && PendingChecks.IsPending(n) && n.Message.Contains("sem valor finito"));
+
         // Pilar de pequena deslocabilidade com N_Sd acima de 0,5·A·f_y (4.10.7.1.4 a): pendência.
         var (cm, _) = Beam(W460, new MemberDesign { Role = MemberRole.Column });
         var squash = W460.Properties.Area * 345e3;
