@@ -91,7 +91,7 @@ public class RevitRebarsTests
         // A direção a (2,0 m) aponta para +Y: o primeiro lado vai de (0,75; −0,7) a (0,75; 1,3), na face de cima.
         Assert.Equal([(0.75, -0.7, 0.0), (0.75, 1.3, 0.0), (-0.75, 1.3, 0.0), (-0.75, -0.7, 0.0)],
             slab.Outline.Select(p => (Math.Round(p.X, 9), Math.Round(p.Y, 9), Math.Round(p.Z, 9))));
-        Assert.Equal([("F1.1", 8), ("F1.2", 10), ("F1.E", 1), ("F1.T", 3)], slab.Rebars.Select(r => (r.Mark, r.Count)).Distinct());
+        Assert.Equal([("F1.1", 8), ("F1.2", 10), ("F1.E", 1), ("F1.T", 4)], slab.Rebars.Select(r => (r.Mark, r.Count)).Distinct());
         // Barras "a" dentro do contorno, com o cobrimento de 5 cm.
         Assert.All(slab.Rebars[0].Points, p => Assert.InRange(p.Y, -0.65, 1.25));
         Assert.Equal([1, 2], package.Rebars.Select(r => r.Bar).Distinct());

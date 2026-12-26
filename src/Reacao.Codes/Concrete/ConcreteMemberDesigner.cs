@@ -775,7 +775,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         MemberCheck? worst = null;
         double? worstSteel = null;
-        var demands = new List<(string Combination, double Nd, Func<double, (double Y, double Z)?> Moments)>();
+        var demands = new List<(string Combination, double Nd, Func<double, (double Y, double Z)[]?> Moments)>();
         var notes = new List<CriteriaIssue>();
         if (ColumnOnBeam(model, m, concrete, criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn)) is { } onBeam)
             notes.Add(onBeam);
@@ -793,15 +793,32 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var s = gammaN > 1 ? raw.Select(f => f with { N = gammaN * f.N, Vy = gammaN * f.Vy, Vz = gammaN * f.Vz, My = gammaN * f.My, Mz = gammaN * f.Mz }).ToList() : raw;
             var nd = -s.Min(f => f.N); // compressão positiva, a maior ao longo da barra
             var (myMax, mzMax) = (s.Max(f => Math.Abs(f.My)), s.Max(f => Math.Abs(f.Mz)));
-            Func<double, (double Y, double Z)?> moments;
+            Func<double, (double Y, double Z)[]?> moments;
             string method;
             try
             {
                 if (nd > 0)
                 {
-                    var y = Direction(h, b, leY, lambdaY, nd, s[^1].My, s[0].My, myMax, eccY, edge, concrete, circle);
-                    var z = Direction(b, h, leZ, lambdaZ, nd, s[^1].Mz, s[0].Mz, mzMax, eccZ, edge, concrete, circle);
-                    moments = total => y(total) is { } my && z(total) is { } mz ? (my, mz) : null;
+                    var y = Direction(h, b, leY, lambdaY, nd, s[^1].My, s[0].My, myMax, eccY, edge, concrete, circle, minimumFloor: false);
+                    var z = Direction(b, h, leZ, lambdaZ, nd, s[^1].Mz, s[0].Mz, mzMax, eccZ, edge, concrete, circle, minimumFloor: false);
+                    if (Math.Max(lambdaY, lambdaZ) <= 90)
+                    {
+                        // 15.3.2 e Figura 15.2: a oblíqua leva os momentos da análise (com 2ª ordem); o mínimo de 11.3.3.4.3,
+                        // com 2ª ordem, entra pela envoltória mínima, elipse que passa pelas duas flexões compostas normais
+                        // isoladas, conferida nelas e em mais três pontos por quadrante (22,5°, 45° e 67,5°).
+                        var real = (y(0)!.Value, z(0)!.Value);
+                        var minY = Direction(h, b, leY, lambdaY, nd, 0, 0, 0, 0, edge, concrete, circle)(0)!.Value;
+                        var minZ = Direction(b, h, leZ, lambdaZ, nd, 0, 0, 0, 0, edge, concrete, circle)(0)!.Value;
+                        var cases = new[] { 0.0, 22.5, 45, 67.5, 90 }.Select(deg => deg * Math.PI / 180)
+                            .Select(t => (minY * Math.Cos(t), minZ * Math.Sin(t))).Prepend(real).ToArray();
+                        moments = _ => cases;
+                    }
+                    else
+                    {
+                        // shortcut: com λ > 90 os dois mínimos seguem juntos na oblíqua (a favor da segurança); separar como acima
+                        // quando o método geral aceitar M1 abaixo do mínimo.
+                        moments = total => y(total) is { } my && z(total) is { } mz ? [(my, mz)] : null;
+                    }
                     method = Math.Max(lambdaY, lambdaZ) switch
                     {
                         <= 90 => "pilar-padrão com curvatura aproximada",
@@ -811,7 +828,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 }
                 else
                 {
-                    moments = _ => (myMax, mzMax);
+                    moments = _ => [(myMax, mzMax)];
                     method = "sem 2ª ordem (tração)";
                 }
             }
@@ -832,7 +849,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             if (worst is not null && !(u > worst.Utilization))
                 continue;
             worstSteel = reached ? asReq : null;
-            var final = reached ? moments(asReq) : null;
+            var final = reached && moments(asReq) is { } fc ? (Y: fc.Max(c => c.Y), Z: fc.Max(c => c.Z)) : ((double Y, double Z)?)null;
             worst = new MemberCheck("FLEXO_COMPRESSAO", "Flexo-compressão oblíqua", Norm with { Item = "17.2.5, 15.8.3 e 17.3.5.3" }, combination, 0, u,
                 Step("FLEXO_COMPRESSAO", "Armadura longitudinal (8 barras iguais)", "As ≤ 0,04·Ac e (Nd, Md,tot) dentro da resistência com As", u,
                     Sym("Nd", nd, "kN", "compressão de cálculo"),
@@ -856,7 +873,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (worstSteel is { } adopted && adopted <= 0.04 * ac * (1 + 1e-9))
         {
             var section = Section(b, h, edge, adopted, concrete, circle);
-            var effort = demands.Select(d => (d.Combination, U: d.Moments(adopted) is { } mm ? section.Utilization(d.Nd, mm.Y, mm.Z) : double.PositiveInfinity))
+            var effort = demands.Select(d => (d.Combination, U: d.Moments(adopted) is { } mm ? mm.Max(c => section.Utilization(d.Nd, c.Y, c.Z)) : double.PositiveInfinity))
                 .MaxBy(x => x.U);
             worst.Trail.Value = effort.U;
             worst.Trail.Verdict = new TrailVerdict(effort.U <= 1, effort.U);
@@ -927,7 +944,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var share = strip.Width / length;
             var moment = ColumnSecondOrder.Design(strip.Width, t, le, strip.Nd, outOf(s[^1]) * share, outOf(s[0]) * share, concrete);
             var total = Math.Max(moment.MdTotal, s.Max(f => Math.Abs(outOf(f))) * share);
-            var steel = RequiredSteel(strip.Width, t, edge, strip.Nd, _ => (total, 0), concrete, out var reached);
+            var steel = RequiredSteel(strip.Width, t, edge, strip.Nd, _ => [(total, 0)], concrete, out var reached);
             var asMin = ColumnDetailing.MinimumSteel(strip.Nd, strip.Width * t);
             var asReq = Math.Max(steel, asMin);
             var u = !reached ? double.PositiveInfinity
@@ -959,12 +976,12 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     /// pelo método geral; null quando o pilar perde estabilidade com essa armadura.
     /// </summary>
     private static Func<double, double?> Direction(double side, double other, double le, double lambda, double nd, double mTop, double mBottom,
-        double mMax, double ecc, double edge, ConcreteDesignParameters concrete, bool circle = false)
+        double mMax, double ecc, double edge, ConcreteDesignParameters concrete, bool circle = false, bool minimumFloor = true)
     {
         if (lambda <= 90)
         {
             var total = Math.Max(ColumnSecondOrder.Design(other, side, le, nd, mTop, mBottom, concrete,
-                area: circle ? Math.PI * side * side / 4 : null, gyration: circle ? side / 4 : null).MdTotal, mMax);
+                area: circle ? Math.PI * side * side / 4 : null, gyration: circle ? side / 4 : null, minimumFloor: minimumFloor).MdTotal, mMax);
             return _ => total;
         }
 
@@ -1004,13 +1021,17 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             [new(-x, -y, a), new(x, -y, a), new(x, y, a), new(-x, y, a), new(0, -y, a), new(0, y, a), new(-x, 0, a), new(x, 0, a)], concrete);
     }
 
-    private static bool Passes(double b, double h, double edge, double nd, Func<double, (double Y, double Z)?> moments,
-        ConcreteDesignParameters concrete, double total, int directions = 72, bool circle = false) =>
-        moments(total) is { } mm && Section(b, h, edge, total, concrete, circle).Utilization(nd, mm.Y, mm.Z, directions) <= 1;
+    private static bool Passes(double b, double h, double edge, double nd, Func<double, (double Y, double Z)[]?> moments,
+        ConcreteDesignParameters concrete, double total, int directions = 72, bool circle = false)
+    {
+        if (moments(total) is not { } cases) return false;
+        var section = Section(b, h, edge, total, concrete, circle);
+        return cases.All(c => section.Utilization(nd, c.Y, c.Z, directions) <= 1);
+    }
 
     // Área total de 8 barras iguais para utilização ≤ 1, por bissecção até 8 % de Ac (passo de 8 %/1024); os momentos
     // podem depender dela.
-    private static double RequiredSteel(double b, double h, double edge, double nd, Func<double, (double Y, double Z)?> moments,
+    private static double RequiredSteel(double b, double h, double edge, double nd, Func<double, (double Y, double Z)[]?> moments,
         ConcreteDesignParameters concrete, out bool reached, bool circle = false)
     {
         double lo = 0, hi = 0.08 * (circle ? Math.PI * b * b / 4 : b * h);
