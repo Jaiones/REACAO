@@ -14,7 +14,7 @@ internal static class FormData
     internal const string Born = "Nasce (vazio)", Passes = "Passa (hachura)", Dies = "Morre (cheio)";
     private const string FromBelow = "Vem de baixo", Hatch = "Reação pilar que passa";
     internal static readonly Guid Top = new("5b1f7c0e-92a5-4a0c-9d1b-3f6a4c7e2d10"), Base = new("a2c94d6b-0c7f-4b53-8f0d-71e5b8d3f6a4"), Area = new("e83d5a17-6f4e-4c29-b6a8-0d92c1f7b35e"),
-        Section = new("4d0e9c52-71b8-4f36-8a95-c2e6b30f7d18"), Height = new("9b7a3f64-25dc-4e81-b0c9-168f5ea2d743");
+        Section = new("4d0e9c52-71b8-4f36-8a95-c2e6b30f7d18"), Height = new("9b7a3f64-25dc-4e81-b0c9-168f5ea2d743"), Above = new("c61d2e08-4a7f-4d95-a3be-5f0b97c4182d");
 
     internal static Color Green => new(0, 150, 60);
     internal static Color Orange => new(230, 120, 0);
@@ -37,6 +37,9 @@ internal static class FormData
             BuiltInCategory.OST_StructuralFraming);
         SharedParameter.Bind(doc, Height, "Nível do topo", "Altura do topo da peça no projeto. Gravada pelo Reação na planta de forma.", SpecTypeId.Length, BuiltInCategory.OST_StructuralColumns,
             BuiltInCategory.OST_StructuralFraming, BuiltInCategory.OST_Floors);
+        SharedParameter.Bind(doc, Above, "Elevação do topo", "Altura do topo da peça em relação ao nível dela. Gravada pelo Reação na planta de forma.", SpecTypeId.Length,
+            BuiltInCategory.OST_StructuralColumns, BuiltInCategory.OST_StructuralFraming, BuiltInCategory.OST_Floors);
+
         var born = false;
         var runs = all.ToDictionary(c => c.Id, RunOf);
         foreach (var column in columns)
@@ -64,11 +67,25 @@ internal static class FormData
                 mark.Set(section);
         }
 
-        // A altura do nível pode ser contada de outro ponto do projeto que não a origem.
         foreach (var piece in columns.Concat<Element>(beams).Concat(floors))
-            piece.get_Parameter(Height)?.Set((piece is Floor floor ? SlabSheet.OutlineOf(floor) : Corners(piece)).Max(p => p.Z) + level.Elevation - level.ProjectElevation);
+        {
+            var above = AboveLevel(piece, level);
+            piece.get_Parameter(Above)?.Set(above);
+            piece.get_Parameter(Height)?.Set(level.Elevation + above);
+        }
+
         return born;
     }
+
+    /// <summary>Do nível ao topo da peça inteira, sem o recorte das unidas a ela; no pilar que nasce no nível, ao pé dele.</summary>
+    private static double AboveLevel(Element piece, Level level) => piece switch
+    {
+        Floor floor => floor.get_Parameter(BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM).AsDouble(),
+        FamilyInstance { StructuralType: StructuralType.Column } column => column.get_Parameter(FormSheet.LevelOf(column)?.Id == level.Id
+            ? BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM : BuiltInParameter.FAMILY_BASE_LEVEL_OFFSET_PARAM)?.AsDouble() ?? 0,
+        FamilyInstance beam when ModelReader.EndsOf(beam) is var (from, to) => WholeCorners(beam, (to - from).Normalize()).Max(p => p.Z) - level.ProjectElevation,
+        _ => Corners(piece).Max(p => p.Z) - level.ProjectElevation,
+    };
 
     internal static RevitColumnRun RunOf(FamilyInstance column)
     {
@@ -83,7 +100,10 @@ internal static class FormData
     {
         var solid = PatternOf(view.Document, true);
         using Color red = new(200, 0, 0), tan = Tan, orange = Orange;
-        using OverrideGraphicSettings beam = new(), column = new();
+        using OverrideGraphicSettings beam = new(), column = new(), floor = new();
+        // A laje transparente deixa as vigas em linha cheia embaixo dela, e sai lisa, sem o desenho do concreto; no corte, da cor da viga.
+        view.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_Floors), floor.SetSurfaceTransparency(100).SetSurfaceForegroundPatternVisible(false).SetSurfaceBackgroundPatternVisible(false)
+            .SetCutForegroundPatternId(solid).SetCutForegroundPatternColor(tan));
         view.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_StructuralFraming), beam.SetProjectionLineColor(red).SetCutLineColor(red).SetProjectionLineWeight(3).SetCutLineWeight(4)
             .SetSurfaceForegroundPatternId(solid).SetSurfaceForegroundPatternColor(tan).SetCutForegroundPatternId(solid).SetCutForegroundPatternColor(tan)
             // A viga que passa por cima do pilar deixa ver a situação dele.

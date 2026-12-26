@@ -12,13 +12,13 @@ namespace Reacao.Revit;
 public static class FormSheet
 {
     /// <summary>Papel (mm) em volta do desenho, com as cotas e as bolas dos eixos, e coluna das tabelas à direita.</summary>
-    private const double Around = 32, Title = 26, Tables = 110;
+    private const double Around = 38, Title = 26, Tables = 110;
 
     /// <summary>Do desenho às linhas de cota (mm de papel): a cadeia entre os eixos e o total.</summary>
     private const double FirstChain = 9, SecondChain = 18;
 
     /// <summary>Papel (mm) para o título do corte e a folga em volta dele, e do desenho até a marca dele, depois das cotas.</summary>
-    private const double CutSpace = 22, CutMark = 23;
+    private const double CutSpace = 22, CutMark = 30;
 
     /// <summary>Pavimento da viga, do pilar que chega nele ou da laje; nulo se o elemento não é da estrutura.</summary>
     internal static Level? LevelOf(Element element) => element switch
@@ -80,17 +80,13 @@ public static class FormSheet
             Do(doc, "Tabelas da forma", () =>
             {
                 if (beams.Count > 0)
-                    Try(warnings, "Tabela de vigas", () => tables.Add(Table(doc, BuiltInCategory.OST_StructuralFraming, $"Vigas - {level.Name}", BuiltInParameter.INSTANCE_REFERENCE_LEVEL_PARAM, level,
-                        BuiltInParameter.STRUCTURAL_BEAM_END0_ELEVATION, warnings)));
+                    Try(warnings, "Tabela de vigas", () => tables.Add(Table(doc, BuiltInCategory.OST_StructuralFraming, $"Vigas - {level.Name}", BuiltInParameter.INSTANCE_REFERENCE_LEVEL_PARAM, level, warnings)));
                 if (arriving.Count > 0)
-                    Try(warnings, "Tabela de pilares", () => tables.Add(Table(doc, BuiltInCategory.OST_StructuralColumns, $"Pilares - {level.Name}", BuiltInParameter.SCHEDULE_TOP_LEVEL_PARAM, level,
-                        BuiltInParameter.SCHEDULE_TOP_LEVEL_OFFSET_PARAM, warnings, FormData.Top)));
+                    Try(warnings, "Tabela de pilares", () => tables.Add(Table(doc, BuiltInCategory.OST_StructuralColumns, $"Pilares - {level.Name}", BuiltInParameter.SCHEDULE_TOP_LEVEL_PARAM, level, warnings, FormData.Top)));
                 if (born)
-                    Try(warnings, "Tabela de pilares que nascem", () => tables.Add(Table(doc, BuiltInCategory.OST_StructuralColumns, $"Pilares que nascem - {level.Name}", BuiltInParameter.SCHEDULE_BASE_LEVEL_PARAM, level,
-                        BuiltInParameter.SCHEDULE_BASE_LEVEL_OFFSET_PARAM, warnings, FormData.Base, FormData.Born)));
+                    Try(warnings, "Tabela de pilares que nascem", () => tables.Add(Table(doc, BuiltInCategory.OST_StructuralColumns, $"Pilares que nascem - {level.Name}", BuiltInParameter.SCHEDULE_BASE_LEVEL_PARAM, level, warnings, FormData.Base, FormData.Born)));
                 if (floors.Count > 0)
-                    Try(warnings, "Tabela de lajes", () => tables.Add(Table(doc, BuiltInCategory.OST_Floors, $"Lajes - {level.Name}", BuiltInParameter.SCHEDULE_LEVEL_PARAM, level,
-                        BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM, warnings, form: floors.Exists(FormData.IsCast))));
+                    Try(warnings, "Tabela de lajes", () => tables.Add(Table(doc, BuiltInCategory.OST_Floors, $"Lajes - {level.Name}", BuiltInParameter.SCHEDULE_LEVEL_PARAM, level, warnings, form: floors.Exists(FormData.IsCast))));
             });
             Do(doc, "Legenda da forma", () => Try(warnings, "Legenda da forma", () => tables.Add(Legend(doc, level))));
             var top = area.Y + area.Height - 6;
@@ -195,24 +191,20 @@ public static class FormSheet
         var (low, high) = (here.Min(p => p.Z), here.Max(p => p.Z));
         var corners = here.Concat(columns.SelectMany(Corners).Select(p => new XYZ(p.X, p.Y, high))).ToList();
         var middle = Middle(corners);
-        var view = SlabSheet.Plan(doc, level, low, high, name, $"Forma do pavimento {level.Name} (nível {Millimeters(level.Elevation) / 10:0})");
+        var view = SlabSheet.Plan(doc, level, low, high, name, $"Forma do {(level.Name.Contains("pavimento", StringComparison.OrdinalIgnoreCase) ? "" : "pavimento ")}{level.Name} (nível {Millimeters(level.Elevation) / 10:0})");
         OnlyStructure(view);
         FormData.Paint(view);
-        // Com a laje transparente, as vigas saem em linha cheia embaixo dela, como na planta de forma.
-        using (var clear = new OverrideGraphicSettings())
-            view.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_Floors), clear.SetSurfaceTransparency(100));
-
         int[] scales = [25, 50, 75, 100, 125, 150, 200, 250];
         doc.Regenerate();
         var (width, height) = (Extent(corners, view.RightDirection), Extent(corners, view.UpDirection));
         // O corte vai na mesma escala, embaixo da planta ou ao lado dela, onde o desenho sai maior.
         var (freeWidth, freeHeight) = (area.Width - Tables - 12, area.Height - Title - 2 * Around);
-        var (bottom, ceiling) = (low - ModelReader.ToFeet(0.6), high + ModelReader.ToFeet(0.6));
+        var (bottom, ceiling) = (low - ModelReader.ToFeet(0.3), high + ModelReader.ToFeet(0.3));
         var under = Math.Max(ScaleFor(width, (freeWidth - 2 * Around) * part, scales), ScaleFor(height + ceiling - bottom, (freeHeight - CutSpace) * part, scales));
-        var aside = Math.Max(ScaleFor(2 * width, (freeWidth - 2 * Around - CutSpace) * part, scales), ScaleFor(height, freeHeight * part, scales));
+        var aside = Math.Max(ScaleFor(2 * width, (freeWidth - 2 * Around - 2 * CutMark) * part, scales), ScaleFor(height, freeHeight * part, scales));
         var (beside, scale) = (aside < under || (aside == under && height > width), Math.Min(aside, under));
         view.Scale = scale;
-        Crop(view, corners, 24);
+        Crop(view, corners, CutMark + 6);
         doc.Regenerate();
         Hide(view, others);
 
@@ -296,11 +288,13 @@ public static class FormSheet
         });
 
         var (w, h) = (Millimeters(width) / scale, Millimeters(height) / scale);
-        // O título, de uns 4,9 mm por letra, fica centrado embaixo da planta, e o conjunto, no meio do espaço que as tabelas deixam.
+        // O título, de uns 5,1 mm por letra, fica centrado embaixo da planta, e o conjunto, no meio do espaço que as tabelas deixam.
         var tall = Millimeters(ceiling - bottom) / scale;
-        var label = Math.Max(w, 4.9 * (view.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.AsString()?.Length ?? 25));
-        var left = Math.Clamp(label, w + 2 * Around, Math.Max(w + 2 * Around, freeWidth - (beside ? w + CutSpace : 0)));
-        var x = Math.Max(0, (freeWidth - left - (beside ? w + CutSpace : 0)) / 2) + left / 2;
+        var label = Math.Max(w, 5.1 * (view.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.AsString()?.Length ?? 25));
+        // O corte ao lado leva o espaço da marca dele nas duas pontas.
+        var room = beside ? w + 2 * CutMark : 0;
+        var left = Math.Clamp(label, w + 2 * Around, Math.Max(w + 2 * Around, freeWidth - room));
+        var x = Math.Max(0, (freeWidth - left - room) / 2) + left / 2;
         var y = area.Height - Math.Max(0, (freeHeight - h - (beside ? 0 : tall + CutSpace)) / 2) - Around - h / 2;
         Place(doc, sheet, area, view, middle, x, y, "1", Math.Min(label / 2, x), h / 2 + Around + 4);
         var port = sheet.GetAllViewports().Select(doc.GetElement).Cast<Viewport>().Single();
@@ -318,8 +312,11 @@ public static class FormSheet
                         Mark(doc, section, beam, beamTag, Middle(points) - XYZ.BasisZ * (Extent(points, XYZ.BasisZ) / 2 + Paper(4) * scale), TagOrientation.Horizontal, warnings);
                 }
 
+                var letter = CutLetter(doc, sheet);
                 Place(doc, sheet, area, section, new XYZ(middle.X, middle.Y, (bottom + ceiling) / 2) + view.UpDirection * (cutAt - middle.DotProduct(view.UpDirection)),
-                    beside ? x + (left + w) / 2 + CutSpace / 2 : x, beside ? y : y - h / 2 - Around - Title - tall / 2, CutLetter(doc, sheet), w / 2, tall / 2 + 8);
+                    beside ? x + (left + room) / 2 : x, beside ? y : y - h / 2 - Around - Title - tall / 2, letter, w / 2, tall / 2 + 8);
+                section.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set($"Corte {letter}-{letter}");
+                PieceSheets.ChangeTitle(doc, sheet.GetAllViewports().Select(doc.GetElement).Cast<Viewport>().Single(p => p.ViewId == section.Id), "Vista", warnings);
             });
         }
 
@@ -547,6 +544,8 @@ public static class FormSheet
             // Linha de chamada curta, presa à de cota: a que vai até a face cobriria o contorno das peças e as etiquetas.
             style.get_Parameter(BuiltInParameter.DIM_WITNS_LINE_CNTRL)?.Set(1);
             style.get_Parameter(BuiltInParameter.DIM_WITNS_LINE_EXTENSION_BELOW)?.Set(Paper(2));
+            style.get_Parameter(BuiltInParameter.TEXT_SIZE)?.Set(Paper(2));
+            style.get_Parameter(BuiltInParameter.DIM_TEXT_BACKGROUND)?.Set(1);
             var dimension = doc.Create.NewDimension(view, line, references, style);
             doc.Regenerate();
             var wanted = stops.Zip(stops.Skip(1), (a, b) => b.At - a.At).ToList();
@@ -555,8 +554,10 @@ public static class FormSheet
             if (values.Count == wanted.Count && values.Zip(wanted).All(v => v.First is { } value && Math.Abs(value - v.Second) < ModelReader.ToFeet(0.001)))
             {
                 // O número que não cabe entre as linhas sobe para não cobrir o vizinho.
-                foreach (var segment in segments.Where(s => Millimeters(s.Value ?? 0) / view.Scale < 5 && s.IsTextPositionAdjustable()))
-                    segment.TextPosition += side * (Paper(2.8) * view.Scale);
+                foreach (var segment in segments.Where(s => Millimeters(s.Value ?? 0) / view.Scale < 1.4 * s.ValueString.Length && s.IsTextPositionAdjustable()))
+                    segment.TextPosition += side * (Paper(2.4) * view.Scale);
+                if (dimension.HasLeader)
+                    dimension.HasLeader = false;
                 attempt.Commit();
                 return true;
             }
@@ -574,7 +575,7 @@ public static class FormSheet
     /// <param name="state">Nos pilares, o parâmetro que diz se ele nasce, passa ou morre.</param>
     /// <param name="only">Mostra só as peças com este valor nele.</param>
     /// <param name="form">Se entra a coluna da área de forma, que a laje pré-moldada não tem.</param>
-    private static ViewSchedule Table(Document doc, BuiltInCategory category, string name, BuiltInParameter levelParameter, Level level, BuiltInParameter offset, List<string> warnings, Guid? state = null, string? only = null, bool form = true)
+    private static ViewSchedule Table(Document doc, BuiltInCategory category, string name, BuiltInParameter levelParameter, Level level, List<string> warnings, Guid? state = null, string? only = null, bool form = true)
     {
         var table = ViewSchedule.CreateSchedule(doc, new ElementId(category));
         table.Name = name;
@@ -606,7 +607,7 @@ public static class FormSheet
         else
             Column(FormData.IdOf(doc, FormData.Section), "Seção (cm)", state is null ? 38 : 16);
         var situation = state is { } parameter ? Column(FormData.IdOf(doc, parameter), "Situação", 22) : null;
-        Column(new(offset), "Elevação (cm)", 15, UnitTypeId.Centimeters);
+        Column(FormData.IdOf(doc, FormData.Above), "Elevação (cm)", 15, UnitTypeId.Centimeters);
         Column(FormData.IdOf(doc, FormData.Height), "Nível (cm)", 15, UnitTypeId.Centimeters);
         foreach (var total in new[] { Column(new(BuiltInParameter.HOST_VOLUME_COMPUTED), "Volume (m³)", 15, UnitTypeId.CubicMeters, 0.01), form ? Column(FormData.IdOf(doc, FormData.Area), "Forma (m²)", 15, UnitTypeId.SquareMeters, 0.01) : null })
         {
