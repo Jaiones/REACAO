@@ -1,0 +1,62 @@
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Catalogs;
+using Reacao.Codes.Design;
+using Reacao.Core.Model;
+
+namespace Reacao.Codes.Tests;
+
+/// <summary>
+/// Terça girada de 180° para abrir para a cumeeira (água esquerda do galpão IBLab da v1.0, 26/12/2026): a mesa que a
+/// corrente (de cima) e a mão-francesa (de baixo) travam é a de verdade, não a do z local. Conferência por simetria: a barra
+/// girada com os esforços de sinal trocado é a mesma barra física, e o resultado tem de ser o mesmo.
+/// </summary>
+public class UpsideDownPurlinTests
+{
+    private sealed class Braces(bool rods) : INetSections, IFlangeBraces
+    {
+        public NetSectionData? At(int member, bool atStart) => null;
+
+        public IReadOnlyList<double> TopBraces(int member) => rods ? [member == 1 ? 2.5 : 0] : [];
+
+        public IReadOnlyList<double> BottomBraces(int member) => rods ? [] : [member == 1 ? 2.5 : 0];
+    }
+
+    // Meio vão de 5 m com momento uniforme: o sinal diz qual mesa está comprimida.
+    private sealed class Uniform(double my) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            [new(0, 0, 0, 0, 0, my, 0), new(1.25, 0, 0, 0, 0, my, 0), new(2.5, 0, 0, 0, 0, my, 0)];
+    }
+
+    private static double Worst(string profile, double roll, double my, bool rods)
+    {
+        var model = new StructuralModel();
+        var section = ProfileCatalogs.FindAll(profile).First(p => p.Designation == profile).ToCoreSection();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var role = new MemberDesign { Role = MemberRole.Purlin };
+        var mid = model.AddNode(2, 0, 2.5, 6);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 6), mid, section, steel) { Design = role, RollAngle = roll });
+        model.AddMember(new Member(2, mid, model.AddNode(3, 0, 5, 6), section, steel) { Design = role, RollAngle = roll });
+        model.SetPiece(new MemberPiece("Terça", [1, 2]));
+        return new SteelMemberDesigner(new Braces(rods)).Check(model, new Uniform(my), [1]).Single().Checks.Max(c => c.Utilization);
+    }
+
+    [Theory]
+    [InlineData("Ue 200 x 75 x 20 x 2,00", true)]
+    [InlineData("W 200 x 15,0", true)]
+    [InlineData("W 200 x 15,0", false)]
+    public void Barra_girada_de_180_graus_da_o_mesmo_que_a_original(string profile, bool rods)
+    {
+        var (gravity, uplift) = (Worst(profile, 0, 5, rods), Worst(profile, 0, -5, rods));
+        // A corrente ajuda na gravidade e a mão-francesa na sucção.
+        Assert.True(rods ? gravity < 0.95 * uplift : uplift < 0.95 * gravity, $"{gravity} {uplift}");
+        foreach (var roll in new[] { Math.PI, Math.PI - 0.0997 })
+        {
+            Assert.Equal(gravity, Worst(profile, roll, -5, rods), 6);
+            Assert.Equal(uplift, Worst(profile, roll, 5, rods), 6);
+        }
+    }
+}

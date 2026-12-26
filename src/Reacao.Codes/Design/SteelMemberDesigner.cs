@@ -75,7 +75,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "TIRANTE_SO_TRACAO", "Barra só de tração: a compressão das combinações (par de contraventamento frouxo mantido com metade da rigidez) não é verificada; N < 0 entra como zero.")).ToList() };
             if (pieceNote is not null)
                 result = result with { Notes = result.Notes.Append(pieceNote).ToList() };
-            if (result.Checks.Count > 0 && SagRods(model.EffectiveDesign(member), piece, net, piece?.Length ?? member.Length) is { Count: > 0 } sag)
+            if (result.Checks.Count > 0 && SagRods(member, model.EffectiveDesign(member), piece, net, piece?.Length ?? member.Length) is { Count: > 0 } sag)
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "CORRENTES", $"Mesa superior travada pelas correntes das ligações em {string.Join("; ", sag.Select(x => x.ToString("0.###", CultureInfo.InvariantCulture)))} m da peça: K·L do eixo fraco e L_b na gravidade entre elas; na sucção a mesa de baixo continua destravada.")).ToList() };
             // Tubo certificado por edição antiga da A500 pode ter f_y menor no circular (290 e 315 MPa na A500-07).
             if (SteelGrades.Of(member.Material) is { Standard: "ASTM A500" } a500 && result.Checks.Count > 0)
@@ -638,9 +638,13 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     {
         // Peça (ADR 00197): K·L, L_b padrão e vão da flecha pela peça inteira; trecho de X, pelo cruzamento (CrossedLength).
         var length = crossedLength ?? piece?.Length ?? m.Length;
-        var sagRods = SagRods(design, piece, net, length);
+        var sagRods = SagRods(m, design, piece, net, length);
         if (sagRods.Count > 0)
-            design = design with { LateralBuckling = (design.LateralBuckling ?? new LateralBuckling()) with { Top = new FlangeBracing { BracePositions = sagRods } } };
+        {
+            var braced = new FlangeBracing { BracePositions = sagRods };
+            var lateral = design.LateralBuckling ?? new LateralBuckling();
+            design = design with { LateralBuckling = UpsideDown(m) ? lateral with { Bottom = braced } : lateral with { Top = braced } };
+        }
         if (design.ExcludeFromDesign)
             return Refuse(m, null, "FORA_DO_DIMENSIONAMENTO", "Barra fora do dimensionamento.", CriteriaIssueKind.Note);
         // Sem tipo (arquivos antigos e o exemplo do galpão gravam só o nome): o aço do catálogo pelo nome vale como aço,
@@ -827,18 +831,20 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         // inferior para M_y < 0. Correntes só na mesa de cima não ajudam na sucção, e a mesa de baixo destravada não
         // pesa na gravidade.
         // Mão-francesa nas ligações: trava a mesa inferior nos nós de dentro da peça (nas pontas da barra, já é trecho).
-        var flyBraces = net is IFlangeBraces fb && piece is not null && design.LateralBuckling?.Bottom?.UnbracedLength is null
+        var upsideDown = UpsideDown(m);
+        var (lbTop, lbBottom) = (design.LateralBuckling?.Top, design.LateralBuckling?.Bottom);
+        var lower = upsideDown ? lbTop : lbBottom;
+        var flyBraces = net is IFlangeBraces fb && piece is not null && lower?.UnbracedLength is null
             ? piece.Parts.SelectMany(p => fb.BottomBraces(p.Id).Select(x => p.Offset + (p.Reversed ? p.Length - x : x)))
                 .Where(x => x > 1e-6 && x < length - 1e-6).Select(x => Math.Round(x, 6)).Distinct().ToList()
             : [];
-        var bottom = flyBraces.Count == 0 ? design.LateralBuckling?.Bottom
-            : (design.LateralBuckling?.Bottom ?? new FlangeBracing()) with
-            {
-                BracePositions = (design.LateralBuckling?.Bottom?.BracePositions ?? []).Concat(flyBraces).Distinct().Order().ToList(),
-            };
         if (flyBraces.Count > 0)
+        {
+            lower = (lower ?? new FlangeBracing()) with { BracePositions = (lower?.BracePositions ?? []).Concat(flyBraces).Distinct().Order().ToList() };
+            (lbTop, lbBottom) = upsideDown ? (lower, lbBottom) : (lbTop, lower);
             notes.Add(new(CriteriaIssueKind.Note, "MAO_FRANCESA", $"Mesa inferior travada pelas mãos-francesas das ligações em {string.Join("; ", flyBraces.Select(x => x.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)))} m da peça.", Aisc360.Ref("Apêndice 6, 6.3.2a")));
-        var segments = new[] { (Top: true, F: design.LateralBuckling?.Top), (Top: false, F: bottom) }
+        }
+        var segments = new[] { (Top: true, F: lbTop), (Top: false, F: lbBottom) }
             .SelectMany(t =>
             {
                 var f = t.F;
@@ -2083,11 +2089,18 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// superior, e com isso K·L do eixo fraco (decisão do João, 22/12/2026) e L_b na gravidade. Na sucção a mesa comprimida
     /// é a de baixo, que elas não travam.
     /// </summary>
-    private static List<double> SagRods(MemberDesign design, DesignPiece? piece, INetSections? net, double length) =>
-        design.Role == MemberRole.Purlin && design.LateralBuckling?.Top is null && design.BucklingZ is null && net is IFlangeBraces fb && piece is not null
+    private static List<double> SagRods(Member m, MemberDesign design, DesignPiece? piece, INetSections? net, double length) =>
+        design.Role == MemberRole.Purlin && (UpsideDown(m) ? design.LateralBuckling?.Bottom : design.LateralBuckling?.Top) is null && design.BucklingZ is null && net is IFlangeBraces fb && piece is not null
             ? piece.Parts.SelectMany(p => fb.TopBraces(p.Id).Select(x => p.Offset + (p.Reversed ? p.Length - x : x)))
                 .Where(x => x > 1e-6 && x < length - 1e-6).Select(x => Math.Round(x, 6)).Distinct().Order().ToList()
             : [];
+
+    /// <summary>
+    /// Barra girada com o z local para baixo (terça que abre para o outro lado): <see cref="LateralBuckling.Top"/> é a mesa do
+    /// z local positivo, e os travamentos das ligações são da mesa de cima ou de baixo de verdade. A longarina, com o z local
+    /// na horizontal, fica como está.
+    /// </summary>
+    private static bool UpsideDown(Member m) => m.LocalAxes()[2, 2] < -1e-6;
 
     private static CriteriaIssue PieceNote(DesignPiece piece) =>
         new(CriteriaIssueKind.Note, "PECA", $"Barra da peça \"{piece.Name}\": K·L, L_b padrão e vão da flecha pelo comprimento da peça, L = {piece.Length.ToString("0.###", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} m.");
