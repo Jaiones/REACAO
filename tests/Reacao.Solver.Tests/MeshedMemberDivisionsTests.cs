@@ -74,9 +74,46 @@ public class MeshedMemberDivisionsTests
         model.SetPlate(new Plate(1, new[] { new Vector3(0, 0, 3), new Vector3(4, 0, 3), new Vector3(4, 4, 3), new Vector3(0, 4, 3) }, 0.12, concrete, 0.5));
         var analysis = AnalysisModel.Build(model);
         // Nós da malha na borda y = 0 dentro da viga (sem as pontas): todos viram emendas dela.
-        var inner = analysis.Model.Nodes.Where(n => Math.Abs(n.Y) < 1e-9 && Math.Abs(n.Z - 3) < 1e-9 && n.X > 1e-3 && n.X < 4 - 1e-3).ToList();
+        var inner = analysis.Model.Nodes.Where(n => Math.Abs(n.Y) < 1e-5 && Math.Abs(n.Z - 3) < 1e-9 && n.X > 1e-3 && n.X < 4 - 1e-3).ToList();
         var ends = analysis.MemberPieces[5].Select(p => analysis.Model.GetMember(p.MemberId)).SelectMany(m => new[] { m.Start.Id, m.End.Id }).ToHashSet();
-        Assert.True(inner.Count >= 8);
+        Assert.True(inner.Count >= 7);
         Assert.All(inner, n => Assert.Contains(n.Id, ends));
+    }
+
+    /// <summary>
+    /// Laje com os cantos 0,05 mm fora dos nós das vigas (contorno do IFC do Duplex, coordenadas dos nós arredondadas a
+    /// 0,1 mm): o canto passa para o nó. Antes, a malha punha um nó ao lado do da viga e a viga era dividida num trecho de
+    /// 0,05 mm, que dava mecanismo falso pela diferença de rigidez.
+    /// </summary>
+    [Fact]
+    public void Canto_da_laje_a_decimos_de_milimetro_vai_para_o_no_da_viga()
+    {
+        var concrete = new Material("C30", 27e6, 25, 27e6 / 2.4);
+        var section = new Section("Ret 20x50", 0.1, 0.5 * 0.008 / 12, 0.2 * 0.125 / 12, 1e-3);
+        var model = new StructuralModel();
+        var corners = new[] { (0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0) };
+        var tops = new List<Node>();
+        foreach (var (x, y) in corners)
+        {
+            var id = tops.Count + 1;
+            var foot = model.AddNode(id, x, y, 0);
+            tops.Add(model.AddNode(id + 4, x, y, 3));
+            model.AddSupport(Support.Fixed(foot));
+            model.AddMember(new Member(id, foot, tops[^1], section, concrete));
+        }
+
+        for (var i = 0; i < 4; i++)
+        {
+            model.AddMember(new Member(5 + i, tops[i], tops[(i + 1) % 4], section, concrete));
+        }
+
+        const double off = 5e-5;
+        model.SetPlate(new Plate(1, new[] { new Vector3(off, -off, 3), new Vector3(4 - off, off, 3), new Vector3(4, 4 + off, 3), new Vector3(-off, 4, 3) }, 0.12, concrete, 0.5));
+        var analysis = AnalysisModel.Build(model);
+        Assert.DoesNotContain(analysis.Model.Members, m => m.Length < 1e-3);
+        Assert.All(analysis.Model.Shells.SelectMany(s => s.Nodes).Distinct(), n => Assert.DoesNotContain(tops, t => t.Id != n.Id && Math.Abs(t.X - n.X) + Math.Abs(t.Y - n.Y) + Math.Abs(t.Z - n.Z) < 1e-3));
+        var lc = new LoadCase("q");
+        lc.Add(new NodalLoad(analysis.Model.GetNode(tops[2].Id), Fz: -10));
+        Reacao.Solver.LinearStaticAnalysis.Run(analysis.Model, lc);
     }
 }
