@@ -72,6 +72,21 @@ public class ColumnBaseDesignTests
         Assert.Equal(0.237, each["C1"], 0.002);
     }
 
+    /// <summary>
+    /// Chumbador tracionado (C2, caso C3) deixa o arrancamento do cone como pendência: atende com pendência, não só uma
+    /// linha de limitações. Sem tração (só compressão e cortante) não há pendência.
+    /// </summary>
+    [Fact]
+    public void Chumbador_tracionado_deixa_o_cone_como_pendencia()
+    {
+        var (model, c) = Model();
+        model.Connections = [c];
+        var pulled = Assert.Single(ConnectionChecks.Run(model, new Forces()));
+        Assert.Contains("Pendência: arrancamento do cone de concreto dos chumbadores", pulled.Pending);
+        var pressed = Assert.Single(ConnectionChecks.Run(model, new Sliding()));
+        Assert.Empty(pressed.Pending);
+    }
+
     [Fact]
     public void Tipo_2_sem_braco_diz_por_que()
     {

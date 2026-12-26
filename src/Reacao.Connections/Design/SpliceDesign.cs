@@ -76,6 +76,10 @@ public static class SpliceDesign
         var hole = Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(fb.Diameter, HoleKind.Standard).Width);
         root.Add(Nbr8800Tension.Resistance(fp.Height * fp.Thickness, (fp.Height - fb.Rows * hole) * fp.Thickness, 1, plate, flange).Trail
             .Titled("Tração na tala da mesa"));
+        // A tala da outra mesa vai comprimida (6.5.4): flamba entre as primeiras colunas de parafusos dos dois lados da junta,
+        // L_e = 2·(distância à junta), com K = 1 (a favor da segurança) e r = t/√12. Faltava (pedido de 26/12).
+        root.Add(Nbr8800Connections.ElementCompression(fp.Height * fp.Thickness, 2 * fb.EndDistance, fp.Thickness / Math.Sqrt(12), plate, flange).Trail
+            .Titled("Compressão na tala da mesa"));
         // A mesa da barra leva a mesma força na seção dos furos (NBR 8800, 5.2.2 e 5.2.3; achado da ponte OpenSees, 22/12).
         root.Add(Nbr8800Tension.Resistance(bf * tf, (bf - fb.Rows * hole) * tf, 1, steel, flange).Trail
             .Titled("Tração na mesa da barra, seção dos furos"));

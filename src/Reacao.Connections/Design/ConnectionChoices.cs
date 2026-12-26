@@ -152,7 +152,7 @@ public static class ConnectionChoices
             }
             else
                 unresolved.Add(new UnresolvedJunction(j.Node, j.Supported, ranked.FirstOrDefault(r => r.Ok) is { } r
-                    ? $"{r.Name} passa na conta fechada e não nos elementos finitos" : ranked.FirstOrDefault()?.Reason ?? "nenhum modelo pronto cabe no encontro"));
+                    ? $"{r.Name} passa na conta fechada e não nos elementos finitos" : Why(ranked, j)));
         }
 
         cancel.ThrowIfCancellationRequested();
@@ -307,6 +307,24 @@ public static class ConnectionChoices
         root.All().Where(x => x.Steps.Count == 0 && x.Verdict is not null).MaxBy(x => x.Verdict!.Utilization)?.Title ?? root.Title;
 
     /// <summary>Os degraus de chapa e parafuso do gerador para a chapa estendida e o joelho, do mais leve ao mais pesado; nulo nos outros tipos.</summary>
+    /// <summary>
+    /// Motivo do encontro sem tipo. Quando só sobram as articuladas recusadas pela ponta contínua, diz que falta modelo pronto
+    /// rígido naquela face (viga contínua chegando na alma do pilar, na galeria do pórtico espacial), em vez do motivo da
+    /// primeira articulada.
+    /// </summary>
+    internal static string Why(IReadOnlyList<RankedConnection> ranked, Junction j)
+    {
+        const string continuous = "a ponta da viga é contínua no cálculo; esta ligação é articulada";
+        var tested = ranked.Where(r => !r.Reason?.StartsWith("só pelos elementos finitos", StringComparison.Ordinal) ?? true).ToList();
+        if (tested.Count > 0 && tested.All(r => r.Reason == continuous))
+        {
+            var face = j.Face switch { SupportFace.ColumnWeb => "na alma do pilar", SupportFace.GirderWeb => "na alma da viga de apoio", _ => "na mesa do pilar" };
+            return $"a ponta da viga é contínua no cálculo e não há modelo pronto rígido {face}; solte a ponta (articulada) ou use a ligação genérica";
+        }
+
+        return ranked.FirstOrDefault()?.Reason ?? "nenhum modelo pronto cabe no encontro";
+    }
+
     /// <summary>
     /// Chave dos encontros de mesma geometria: face e, para cada barra do nó, papel, perfil, aço, giro, excentricidade e
     /// direção em valor absoluto (pórtico transladado ou espelhado). Os esforços ficam de fora: cada um é verificado.
