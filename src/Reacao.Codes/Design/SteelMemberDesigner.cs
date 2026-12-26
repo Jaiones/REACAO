@@ -75,6 +75,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "TIRANTE_SO_TRACAO", "Barra só de tração: a compressão das combinações (par de contraventamento frouxo mantido com metade da rigidez) não é verificada; N < 0 entra como zero.")).ToList() };
             if (pieceNote is not null)
                 result = result with { Notes = result.Notes.Append(pieceNote).ToList() };
+            if (result.Checks.Count > 0 && SagRods(model.EffectiveDesign(member), piece, net, piece?.Length ?? member.Length) is { Count: > 0 } sag)
+                result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "CORRENTES", $"Mesa superior travada pelas correntes das ligações em {string.Join("; ", sag.Select(x => x.ToString("0.###", CultureInfo.InvariantCulture)))} m da peça: K·L do eixo fraco e L_b na gravidade entre elas; na sucção a mesa de baixo continua destravada.")).ToList() };
             // Tubo certificado por edição antiga da A500 pode ter f_y menor no circular (290 e 315 MPa na A500-07).
             if (SteelGrades.Of(member.Material) is { Standard: "ASTM A500" } a500 && result.Checks.Count > 0)
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "ACO_A500_EDICAO_2023", $"{a500.Name}: f_y = {a500.Fy / 1000:0} MPa e f_u = {a500.Fu / 1000:0} MPa, mínimos da ASTM A500/A500M-23 (Tabela 2). Confira o certificado: edições antigas davam f_y menor no tubo circular.")).ToList() };
@@ -636,6 +638,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     {
         // Peça (ADR 00197): K·L, L_b padrão e vão da flecha pela peça inteira; trecho de X, pelo cruzamento (CrossedLength).
         var length = crossedLength ?? piece?.Length ?? m.Length;
+        var sagRods = SagRods(design, piece, net, length);
+        if (sagRods.Count > 0)
+            design = design with { LateralBuckling = (design.LateralBuckling ?? new LateralBuckling()) with { Top = new FlangeBracing { BracePositions = sagRods } } };
         if (design.ExcludeFromDesign)
             return Refuse(m, null, "FORA_DO_DIMENSIONAMENTO", "Barra fora do dimensionamento.", CriteriaIssueKind.Note);
         // Sem tipo (arquivos antigos e o exemplo do galpão gravam só o nome): o aço do catálogo pelo nome vale como aço,
@@ -2060,6 +2065,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
         public IReadOnlyList<double> BottomBraces(int member) => inner is IFlangeBraces fb ? fb.BottomBraces(member) : [];
 
+        public IReadOnlyList<double> TopBraces(int member) => inner is IFlangeBraces fb ? fb.TopBraces(member) : [];
+
         private static (double, double, double) Direction(Node to, Node from)
         {
             var (x, y, z) = (to.X - from.X, to.Y - from.Y, to.Z - from.Z);
@@ -2070,6 +2077,17 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
     private static string LyingNote(string bending, double lb, MemberDesign design) =>
         $"Perfil deitado: {bending}, com L_b = {lb.ToString("0.###", CultureInfo.InvariantCulture)} m (maior trecho entre travamentos das duas faces) e C_b = {(design.LateralBuckling?.Cb is { } cb ? cb.ToString("0.###", CultureInfo.InvariantCulture) : "1")}.";
+
+    /// <summary>
+    /// Correntes das ligações nos nós de dentro da peça da terça, sem travamento da mesa superior informado: travam a mesa
+    /// superior, e com isso K·L do eixo fraco (decisão do João, 22/12/2026) e L_b na gravidade. Na sucção a mesa comprimida
+    /// é a de baixo, que elas não travam.
+    /// </summary>
+    private static List<double> SagRods(MemberDesign design, DesignPiece? piece, INetSections? net, double length) =>
+        design.Role == MemberRole.Purlin && design.LateralBuckling?.Top is null && design.BucklingZ is null && net is IFlangeBraces fb && piece is not null
+            ? piece.Parts.SelectMany(p => fb.TopBraces(p.Id).Select(x => p.Offset + (p.Reversed ? p.Length - x : x)))
+                .Where(x => x > 1e-6 && x < length - 1e-6).Select(x => Math.Round(x, 6)).Distinct().Order().ToList()
+            : [];
 
     private static CriteriaIssue PieceNote(DesignPiece piece) =>
         new(CriteriaIssueKind.Note, "PECA", $"Barra da peça \"{piece.Name}\": K·L, L_b padrão e vão da flecha pelo comprimento da peça, L = {piece.Length.ToString("0.###", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} m.");
