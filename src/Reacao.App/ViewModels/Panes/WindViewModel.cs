@@ -26,6 +26,9 @@ public sealed partial class WindDirectionRow(double angle) : ObservableObject
 /// <summary>Caso gerado, para a lista da tela.</summary>
 public sealed record WindCaseRow(string Name, string Description);
 
+/// <summary>Coeficiente de um pano numa direção, como a geração usou (memorial do gerador): para o novato ver o Ce sem abrir o memorial.</summary>
+public sealed record WindCoefficientRow(string Direction, string Panel, string Kind, string Ce, string Q, string Source);
+
 /// <summary>
 /// Assistente de vento (5.1d): dados da NBR 6123 do projeto (formato 15, ADR 0059) e o botão que gera os casos de vento
 /// sobre os panos de carga (<see cref="WindCaseGenerator"/>, 5.1c). Gerar grava os dados e troca os casos gerados antes
@@ -117,6 +120,11 @@ public sealed partial class WindViewModel : Document
     public ObservableCollection<WindDirectionRow> Directions { get; }
 
     public ObservableCollection<WindCaseRow> Cases { get; } = [];
+
+    /// <summary>Ce e q de cada pano em cada direção da última geração.</summary>
+    public ObservableCollection<WindCoefficientRow> Coefficients { get; } = [];
+
+    public bool HasCoefficients => Coefficients.Count > 0;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(V0Hint))]
@@ -297,6 +305,12 @@ public sealed partial class WindViewModel : Document
         }
 
         var made = doc.LoadPanels.Count - _document.LoadPanels.Count;
+        var where = PanelWhere.For(doc, _l);
+        Coefficients.Clear();
+        foreach (var t in g.Memorial?.Panels ?? [])
+            Coefficients.Add(new WindCoefficientRow($"{t.Direction:0}°", $"{t.Panel} {where(t.Panel)}", t.Kind,
+                t.Ce.ToString("+0.00;-0.00;0.00", _l.Culture), t.Q.ToString("0.###", _l.Culture), $"{t.Source}, {t.Zones}"));
+        OnPropertyChanged(nameof(HasCoefficients));
         var cases = WindEdits.ApplyGenerated(wind, g.Cases.Select(c => c.Case).ToList());
         _run(facades is null ? cases : cases with { Apply = d => cases.Apply(facades.Apply(d)) });
         Summary = string.Join(Environment.NewLine,

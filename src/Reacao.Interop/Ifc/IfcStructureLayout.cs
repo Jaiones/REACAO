@@ -389,7 +389,7 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
             // Pontas a menos de Merge uma da outra (paredes desencontradas, linha da grade que para rente à parede) viram a
             // mesma; sem isso a viga ficava solta, em balanço, a milímetros da outra. Valem primeiro os pilares de baixo.
             var reps = new List<(double X, double Y)>(below);
-            (double X, double Y) Rep((double X, double Y) p)
+            (double X, double Y) Merged((double X, double Y) p)
             {
                 foreach (var q in reps)
                     if (Near(q.X, q.Y, p.X, p.Y))
@@ -398,6 +398,20 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                 return p;
             }
 
+            // Coordenada a menos de 2 mm de outra vira a mesma (prefere a do pilar de baixo): o encontro de eixos quase
+            // paralelos deixava a viga torta décimos de milímetro, e a malha da laje não caía sobre ela.
+            var ends = storeyBeams.SelectMany(b => new[] { (X: b.X1, Y: b.Y1), (X: b.X2, Y: b.Y2) }).Concat(points).ToList();
+            Func<double, double> Straight(IEnumerable<double> anchors, IEnumerable<double> values)
+            {
+                var keys = anchors.Distinct().ToList();
+                foreach (var v in values.Distinct().Order())
+                    if (!keys.Any(k => Math.Abs(k - v) < 0.002))
+                        keys.Add(v);
+                return v => keys.Where(k => Math.Abs(k - v) < 0.002).DefaultIfEmpty(v).MinBy(k => Math.Abs(k - v));
+            }
+
+            var (sx, sy) = (Straight(below.Select(q => q.X), ends.Select(q => q.X)), Straight(below.Select(q => q.Y), ends.Select(q => q.Y)));
+            (double X, double Y) Rep((double X, double Y) p) => Merged((sx(p.X), sy(p.Y)));
             points = points.Select(Rep).Distinct().ToList();
             splits = splits.Select(Rep).Distinct().ToList();
             storeyBeams = storeyBeams.Select(x => (A: Rep((x.X1, x.Y1)), B: Rep((x.X2, x.Y2)), Beam: x))
@@ -541,6 +555,25 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
             }
 
             var cols = points.Where(p => !Thinned(p)).ToList();
+            // Nó sem pilar entre só duas vigas alinhadas (paredes emendadas na mesma linha): as duas viram uma; o nó solto
+            // no meio não tem o que o segure de lado e fica fora do contorno da laje.
+            for (var joint = points.FirstOrDefault(p => Thinned(p) && Collinear(p)); points.Any(p => Thinned(p) && Collinear(p)); joint = points.FirstOrDefault(p => Thinned(p) && Collinear(p)))
+            {
+                var pair = At(joint);
+                var (o1, o2) = (Other(pair[0], joint), Other(pair[1], joint));
+                storeyBeams.Remove(pair[0]);
+                storeyBeams.Remove(pair[1]);
+                storeyBeams.Add(pair[0] with
+                {
+                    X1 = o1.X, Y1 = o1.Y, X2 = o2.X, Y2 = o2.Y, WallThickness = Math.Max(pair[0].WallThickness, pair[1].WallThickness),
+                    Clearance = Math.Min(pair[0].Clearance, pair[1].Clearance),
+                });
+                points.Remove(joint);
+            }
+
+            bool Collinear((double X, double Y) p) => At(p) is { Count: 2 } two && !below.Any(q => Near(q.X, q.Y, p.X, p.Y))
+                && Dir(two[0], p) is var d1 && Dir(two[1], p) is var d2 && d1.X * d2.X + d1.Y * d2.Y < -0.99999;
+
             // Ponta de viga sem nada (nem outra viga, nem pilar) e longe demais para balanço: ganha pilar.
             foreach (var b in storeyBeams.Where(b => b.Length > MinStub).ToList())
                 foreach (var e in new[] { (X: b.X1, Y: b.Y1), (X: b.X2, Y: b.Y2) })

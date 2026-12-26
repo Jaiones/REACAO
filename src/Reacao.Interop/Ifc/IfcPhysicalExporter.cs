@@ -107,7 +107,12 @@ public static class IfcPhysicalExporter
             if (length <= 0)
                 continue;
             // Placement: z ao longo da barra (direção da extrusão), x no y local; o v do perfil cai então no z local.
-            var placement = Place(new Vector3(m.Start.X, m.Start.Y, m.Start.Z) + x * start, x, y);
+            // Disposição da seção (ponto de inserção, deslocamentos): a peça vai para onde ela está de fato, como no Revit (viga
+            // com o topo no nível da laje). shortcut: deslocamento da ponta inicial nas duas pontas; o eixo inclinado por
+            // deslocamentos diferentes nas pontas fica paralelo à linha dos nós.
+            var shift = m.Placement is { IsNeutral: false } sp && (sp.Point == InsertionPoint.Centroid || m.Section.Bounds is not null)
+                ? sp.AxisOffsets(m, m.Section.Bounds).Start : Vector3.Zero;
+            var placement = Place(new Vector3(m.Start.X, m.Start.Y, m.Start.Z) + shift + x * start, x, y);
             var shape = Extrusion(Profile(db, m.Section.Name, loops), length);
             // Classe pela função da barra; sem função, pela direção (vertical = pilar, horizontal = viga).
             var role = m.Design?.Role ?? MemberRole.Generic;

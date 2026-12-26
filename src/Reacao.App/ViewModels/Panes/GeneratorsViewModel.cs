@@ -963,6 +963,23 @@ public sealed partial class GeneratorsViewModel : Document
     [RelayCommand]
     private void GenerateFrame() => Generate();
 
+    /// <summary>
+    /// Galpão da tela, sem a sobrecarga de cobertura (posta ao gerar); <paramref name="bays"/> e <paramref name="sagRods"/>
+    /// trocam os da tela (estudo do galpão).
+    /// </summary>
+    private EditCommand ShedCommand(IReadOnlyList<double>? bays = null, int? sagRods = null)
+    {
+        var i = ShedInput!.Value;
+        bays ??= i.Bays;
+        var shed = GeneratorEdits.Shed(Origin!.Value, i.Span, bays, i.Eave, i.Ridge, i.Purlins, ColumnSection!, BeamSection!,
+            PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, ShedPanels, sagRods ?? i.SagRods, SagRodSection, i.Girts, GirtSection,
+            ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts, i.Naves, i.MezzW, i.MezzH, steelSheeting: ShedSteelSheeting, crane: CraneInput, monoSlope: ShedMonoSlope);
+        if (ShedTruss)
+            shed = GeneratorEdits.TrussRafters(shed, Origin!.Value, i.Span, bays, i.Eave, Num(ShedTrussDepthText)!.Value, TrussPattern.Pratt,
+                BeamSection!, WebSection ?? BraceSection!, Material!, i.Naves, GablePostSection ?? ColumnSection);
+        return shed;
+    }
+
     public bool Generate()
     {
         if (!CanGenerate)
@@ -975,14 +992,8 @@ public sealed partial class GeneratorsViewModel : Document
         {
             if (IsShed)
             {
-                var i = ShedInput!.Value;
                 var n = 0;
-                var shed = GeneratorEdits.Shed(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, ColumnSection!, BeamSection!,
-                    PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, ShedPanels, i.SagRods, SagRodSection, i.Girts, GirtSection,
-                    ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts, i.Naves, i.MezzW, i.MezzH, steelSheeting: ShedSteelSheeting, crane: CraneInput, monoSlope: ShedMonoSlope);
-                if (ShedTruss)
-                    shed = GeneratorEdits.TrussRafters(shed, Origin!.Value, i.Span, i.Bays, i.Eave, Num(ShedTrussDepthText)!.Value, TrussPattern.Pratt,
-                        BeamSection!, WebSection ?? BraceSection!, Material!, i.Naves, GablePostSection ?? ColumnSection);
+                var shed = ShedCommand();
                 var roofLoad = false;
                 var done = _execute(shed with { Apply = d =>
                 {
