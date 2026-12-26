@@ -27,7 +27,7 @@ public static class SafetyFixes
     private static bool Wind(StructuralModel m) => m.Wind is not null;
     private static bool Footings(StructuralModel m) => m.Foundations.Count > 0;
 
-    /// <summary>Em ordem de entrada no main.</summary>
+    /// <summary>Em ordem de entrada na lista: nunca inserir no meio, só no fim (o nível N quer dizer "as N primeiras").</summary>
     public static IReadOnlyList<Fix> All { get; } = new Fix[]
     {
         new(1029, 43, m => m.Connections.Count > 0, "emendas parafusadas: verifique de novo (mesa na seção dos furos)"),
@@ -56,6 +56,10 @@ public static class SafetyFixes
         new(1294, 49, Footings, "sapatas: verifique de novo (área comprimida mínima da base)"),
         new(1301, 49, Concrete, "muros de arrimo: verifique de novo (peso como ação favorável)"),
         new(1322, 49, m => m.Members.Count > 0, "cargas em posição relativa lançadas depois de mover um nó: confira a posição"),
+        // Daqui em diante, na ordem em que entram na lista (o nível gravado conta por ela, não pela data do merge).
+        new(1319, 49, m => m.Connections.Count > 0, "bases engastadas de pilar de perfil I: verifique de novo (solda do pilar na placa)"),
+        new(1348, 50, m => m.Plates.Count > 0 && m.Wind is not null, "lajes por faixas em plano inclinado com pressão normal (vento no telhado): calcule de novo"),
+        new(1348, 50, m => m.Plates.Count > 0, "laje nervurada em grelha com fator de rigidez abaixo de 1: refaça a estabilidade global"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     /// <summary>O que refazer, filtrado pelo que o modelo tem. Com o nível gravado (formato 50), as correções acima dele;
