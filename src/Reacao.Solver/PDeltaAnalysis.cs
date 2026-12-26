@@ -304,7 +304,7 @@ public static class PDeltaAnalysis
             // sentido saindo, base que descola. Mantém o nó e o grau de liberdade do mecanismo e a exceção original.
             var changedState = limited.Count > 0 || oneSided;
             return new InvalidOperationException(
-                $"A estrutura perdeu a rigidez na iteração {iteration} da análise de 2ª ordem ({mechanism.Message}) "
+                $"A estrutura perdeu a rigidez na iteração {iteration} da análise de 2ª ordem ({mechanism.Plain}) "
                 + (changedState
                     ? "Pode ser flambagem (a compressão passa da carga crítica) ou um mecanismo criado por barras de um só sentido que saíram ou por base que descolou; confira a análise de flambagem e o estado dessas partes."
                     : "Na 1ª ordem a estrutura era estável: a compressão passa da carga crítica de flambagem."),

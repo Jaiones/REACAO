@@ -77,6 +77,56 @@ public sealed class SlabChecksTests
         Assert.All(moments, x => Assert.True(x.Point.X is > 0 and < L && x.Point.Y is > 0 and < B && x.Mx <= 0 && x.Mx > -1.0));
     }
 
+    [Theory]
+    [InlineData(1.0, 0.0)]
+    [InlineData(0.5, 0.0)]
+    [InlineData(1.0, 0.2)]
+    public void Negative_moment_at_the_support_does_not_depend_on_the_mesh(double mesh, double beam)
+    {
+        // Dois painéis quadrados contínuos: por simetria, cada um é a placa com um lado engastado e três apoiados,
+        // M = −0,084·q·a² no engaste (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells, 2. ed., 1959, cap. 6,
+        // placas com um lado engastado, b/a = 1). No centro da casca de 1 m, a 0,5 m do apoio, saía 47% menor.
+        const double A = 6;
+        var m = new StructuralModel();
+        var id = 1;
+        foreach (var (plate, x0) in new[] { (1, 0.0), (2, A) })
+            m.SetPlate(new Plate(plate, [new(x0, 0, 0), new(x0 + A, 0, 0), new(x0 + A, A, 0), new(x0, A, 0)], 0.10, C30, mesh) { LocalAxisX = new Vector3(1, 0, 0) });
+        var line = new List<Node>();
+        for (var x = 0.0; x <= 2 * A + 1e-9; x += mesh)
+        {
+            for (var y = 0.0; y <= A + 1e-9; y += mesh)
+            {
+                if (x % A > 1e-9 && y % A > 1e-9)
+                    continue;
+                var n = m.AddNode(id++, x, y, 0);
+                m.AddSupport(new Support(n, [true, true, true, false, false, true]));
+                if (Math.Abs(x - A) < 1e-9)
+                    line.Add(n);
+            }
+        }
+
+        // Viga de largura b na linha do meio: o momento vale na face dela, e não no eixo.
+        var section = new Section("viga", 0.1, 1e-10, 1e-10, 1e-10) { Bounds = new SectionBounds(-0.1, 0.1, -0.25, 0.25) };
+        for (var i = 1; i < line.Count; i++)
+            m.AddMember(new Member(i, line[i - 1], line[i], beam > 0 ? section : new Section("fio", 1e-4, 1e-10, 1e-10, 1e-10), C30));
+        var q = new LoadCase("Q");
+        q.Add(new PlatePressure(1, -2.5));
+        q.Add(new PlatePressure(2, -2.5));
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.0));
+
+        var rows = SlabChecks.Flexure(m, Run(m));
+        Assert.All(rows, r =>
+        {
+            Assert.True(r.Ok, r.Error);
+            var axis = -0.084 * 2.5 * A * A;
+            if (beam == 0)
+                Assert.Equal(axis, r.MdTopX, 0.02 * -axis);
+            else
+                Assert.InRange(r.MdTopX, 0.94 * axis, 0.88 * axis);
+        });
+    }
+
     [Fact]
     public void Service_deflection_and_cracks_of_a_one_way_slab()
     {

@@ -6,6 +6,7 @@ using Avalonia.Media.Imaging;
 using Reacao.App.Localization;
 using Reacao.App.Settings;
 using Reacao.App.ViewModels;
+using Reacao.App.ViewModels.Panes;
 using Reacao.App.Views;
 using Xunit;
 
@@ -59,9 +60,9 @@ public sealed class ProjectStepsTests
         Assert.False(Done("Verificação"));
         Pump(vm.OpenMemberChecksAsync());
         s.Refresh();
-        // Verificação aberta não é aprovada: o galpão padrão tem barras que não atendem, e a etapa diz quantas.
+        // Verificação aberta não é aprovada enquanto houver barra que não atende, com pendência ou não verificada, e a etapa diz
+        // quantas. Com os padrões da galeria nenhuma reprova (GalleryDefaultsTests).
         var failing = vm.MemberChecks!.Rows.Count(r => r.Result.Status == Reacao.Codes.Design.CheckStatus.Fails);
-        Assert.True(failing > 0);
         Assert.False(Done("Verificação"));
         Assert.Contains($", {failing} não atendem,", s.Rows.Single(r => r.Title == "Verificação").Detail);
         Assert.False(Done("Dados da obra"));
@@ -79,5 +80,40 @@ public sealed class ProjectStepsTests
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         w.CaptureRenderedFrame()?.Save(Path.Combine(dir, name + ".png"), new PngBitmapEncoderOptions());
+    }
+
+    // Pano escolhido para o vento que nenhum caso carrega (pedido do coordenador e do Vento, 26/12): a etapa fica pendente.
+    [Fact]
+    public void Panel_without_wind_keeps_the_wind_step_open()
+    {
+        static Reacao.Core.Model.StructuralModel Model(bool loaded)
+        {
+            var m = new Reacao.Core.Model.StructuralModel();
+            var steel = new Reacao.Core.Model.Material("Aço", 200e6, 0.3, 78.5);
+            var section = new Reacao.Core.Model.Section("P", 0.01, 1e-4, 1e-4, 1e-6);
+            var n = new[] { m.AddNode(1, 0, 0, 3), m.AddNode(2, 4, 0, 3), m.AddNode(3, 4, 4, 3), m.AddNode(4, 0, 4, 3) };
+            for (var i = 0; i < 4; i++)
+                m.AddMember(new Reacao.Core.Model.Member(i + 1, n[i], n[(i + 1) % 4], section, steel));
+            m.SetLoadPanel(new Reacao.Core.Model.LoadPanel(7, n.Select(p => new Reacao.Core.Model.Vector3(p.X, p.Y, p.Z)).ToList()));
+            var wind = new Reacao.Core.Model.LoadCase("Vento 0°") { WindOrigin = new Reacao.Core.Model.WindCaseOrigin(0, 0.2) };
+            if (loaded)
+                wind.Add(new Reacao.Core.Model.PanelLoad(7, -0.5));
+            else
+                wind.Add(new Reacao.Core.Model.NodalLoad(n[0], 1, 0, 0));
+            m.AddLoadCase(wind);
+            return m;
+        }
+
+        ProjectStepRow Wind(bool loaded)
+        {
+            var d = Reacao.Editor.Document.ModelBridge.FromModel(Model(loaded));
+            var s = new Reacao.App.ViewModels.Panes.ProjectStepsViewModel(Localizer.Instance, () => d, () => ResultsState.None, () => null, _ => true);
+            return s.Rows.Single(r => r.Title == "Vento (NBR 6123)");
+        }
+
+        var bare = Wind(loaded: false);
+        Assert.False(bare.Done);
+        Assert.Equal("Pano(s) P7 sem vento: informe a pressão à mão ou rode o túnel virtual.", bare.Detail);
+        Assert.True(Wind(loaded: true).Done);
     }
 }

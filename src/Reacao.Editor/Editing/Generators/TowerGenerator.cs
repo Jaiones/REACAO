@@ -7,7 +7,10 @@ namespace Reacao.Editor.Editing;
 /// <summary>Desenho das diagonais em cada face da torre treliçada.</summary>
 public enum TowerBracing
 {
-    /// <summary>Duas diagonais por painel, cruzadas sem nó no cruzamento (X).</summary>
+    /// <summary>
+    /// Duas diagonais por painel, cruzadas e ligadas no cruzamento (X): cada diagonal vai em dois trechos contínuos no nó do
+    /// meio e rotulados nos cantos, para o nó do cruzamento ter rigidez fora da face.
+    /// </summary>
     X,
 
     /// <summary>Uma diagonal por painel, alternando o sentido de um painel para o outro (zigue-zague).</summary>
@@ -75,8 +78,12 @@ public static partial class GeneratorEdits
                 switch (bracing)
                 {
                     case TowerBracing.X:
-                        Add(a, c, MemberRole.Brace);
-                        Add(b, e, MemberRole.Brace);
+                        // Os trechos saem dos cantos e chegam ao cruzamento (Tower rotula a ponta do canto).
+                        var x = DrawEdits.Crossing(a, c, b, e) ?? (a + c) * 0.5;
+                        Add(a, x, MemberRole.Brace);
+                        Add(c, x, MemberRole.Brace);
+                        Add(b, x, MemberRole.Brace);
+                        Add(e, x, MemberRole.Brace);
                         break;
                     case TowerBracing.Single:
                         if (k % 2 == 0)
@@ -97,7 +104,7 @@ public static partial class GeneratorEdits
 
     /// <summary>
     /// Torre treliçada: barras de <see cref="TowerLines"/>. Montantes e horizontais de pórtico, diagonais rotuladas
-    /// (treliça), cada grupo com a sua seção; os pés das montantes recebem <paramref name="support"/>. As horizontais de
+    /// (treliça; no X, trechos de pórtico rotulados no canto e contínuos no cruzamento), cada grupo com a sua seção; os pés das montantes recebem <paramref name="support"/>. As horizontais de
     /// pórtico seguram o giro da montante em torno do próprio eixo (com tudo rotulado, a montante de pé rotulado gira solta)
     /// e, no K, o nó do meio da horizontal, que só tem barras no plano da face, para fora dela.
     /// </summary>
@@ -107,13 +114,19 @@ public static partial class GeneratorEdits
         var lines = TowerLines(baseCenter, sides, baseWidth, topWidth, height, panels, bracing);
         return new EditCommand("edit.generateTower", d =>
         {
+            var crossed = bracing == TowerBracing.X;
             foreach (var l in lines)
+            {
+                var id = d.NextMemberId;
                 d = DrawEdits.AddMember(l.Start, l.End, l.Role switch
                 {
                     MemberRole.Column => leg,
                     MemberRole.Beam => horizontal,
                     _ => brace,
-                }, material, l.Role == MemberRole.Brace ? MemberKind.Truss : MemberKind.Frame, l.Role).Apply(d);
+                }, material, l.Role == MemberRole.Brace && !crossed ? MemberKind.Truss : MemberKind.Frame, l.Role).Apply(d);
+                if (crossed && l.Role == MemberRole.Brace && d.Members.TryGetValue(id, out var half))
+                    d = d with { Members = d.Members.SetItem(id, half.WithConnections(EndConnection.Pinned, half.ConnectionAtEnd)) };
+            }
             var feet = lines.Where(l => l.Role == MemberRole.Column && Math.Abs(l.Start.Z - baseCenter.Z) < DrawEdits.MergeTolerance)
                 .Select(l => DrawEdits.NodeAt(d, l.Start)!.Id).ToList();
             return support == SupportType.None ? d : DrawEdits.SetSupports(feet, support).Apply(d);

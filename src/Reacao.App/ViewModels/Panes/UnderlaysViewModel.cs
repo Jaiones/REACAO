@@ -519,27 +519,40 @@ public sealed partial class UnderlaysViewModel : Document
             .SelectMany(r => plan.Storeys.Where(s => r.Underlay.Drawing.Layers.Any(l => l.StartsWith(IfcPlan.Layer(s.Name, ""), StringComparison.Ordinal)
                 && !r.Underlay.HiddenLayers.Contains(l)))).Select(s => s.Name).ToHashSet();
         var layout = IfcStructureLayout.Propose(plan, storeys: shown.Count > 0 ? shown : null);
-        var ops = Reacao.Editor.Assistant.IfcStructureProposal.Operations(Document(), layout, ColumnSection, BeamSection, StructureMaterial);
+        var choice = new Reacao.Editor.Assistant.IfcStructureChoice(ColumnSection, BeamSection, StructureMaterial,
+            Reacao.Editor.Assistant.IfcStructureChoice.Concrete.SlabThickness, Reacao.Editor.Assistant.IfcStructureChoice.Concrete.SlabMaterial);
+        var ops = Reacao.Editor.Assistant.IfcStructureProposal.Operations(Document(), layout, choice);
         if (layout.Columns.Count == 0 || ops.Count == 0)
         {
             Error = L["underlays.structure.none"];
             return;
         }
 
-        var error = Propose(ops, L.Format("underlays.structure.why", layout.Columns.Count, layout.Beams.Count, ColumnSection, BeamSection, StructureMaterial));
+        var error = Propose(ops, L.Format("underlays.structure.why", layout.Columns.Count, layout.Beams.Count, layout.Slabs.Count, ColumnSection, BeamSection, StructureMaterial));
         Error = error ?? "";
-        Notice = error is null ? L.Format("underlays.structure.sent", layout.Columns.Count, layout.Beams.Count) : Notice;
+        if (error is null)
+            Notice = string.Join(" ", [L.Format("underlays.structure.sent", layout.Columns.Count, layout.Beams.Count, layout.Slabs.Count), .. layout.Warnings]);
     }
 
     /// <summary>Seções e material da proposta de estrutura (a tela pode trocar antes de propor).</summary>
     [ObservableProperty]
-    private string _columnSection = "Ret 20x40";
+    private string _columnSection = Reacao.Editor.Assistant.IfcStructureChoice.Concrete.Column;
 
     [ObservableProperty]
-    private string _beamSection = "Ret 15x40";
+    private string _beamSection = Reacao.Editor.Assistant.IfcStructureChoice.Concrete.Beam;
 
     [ObservableProperty]
-    private string _structureMaterial = "C25";
+    private string _structureMaterial = Reacao.Editor.Assistant.IfcStructureChoice.Concrete.Material;
+
+    /// <summary>Estrutura em aço: troca seções e material de partida pelos perfis W do catálogo (a troca pelo mais leve vem depois de calcular).</summary>
+    [ObservableProperty]
+    private bool _steelStructure;
+
+    partial void OnSteelStructureChanged(bool value)
+    {
+        var c = value ? Reacao.Editor.Assistant.IfcStructureChoice.Steel : Reacao.Editor.Assistant.IfcStructureChoice.Concrete;
+        (ColumnSection, BeamSection, StructureMaterial) = (c.Column, c.Beam, c.Material);
+    }
 
     internal void Start(UnderlayRow row, ToolMode tool)
     {

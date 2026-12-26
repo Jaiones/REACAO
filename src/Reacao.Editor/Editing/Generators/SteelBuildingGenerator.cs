@@ -196,6 +196,9 @@ public static partial class GeneratorEdits
             if (round)
                 foreach (var (a, b) in xPairs.Where(x => BracingEdits.IsValidPair(d, x.Item1, x.Item2)))
                     d = BracingEdits.Pair(a, b).Apply(d);
+            else // cantoneira ou perfil que comprime: diagonais ligadas no cruzamento (flambagem pela regra do X no dimensionamento)
+                foreach (var (a, b) in xPairs)
+                    d = BracingEdits.JoinCrossing(a, b).Apply(d);
             foreach (var p in pieces.Where(p => p.Count > 1))
                 d = PieceEdits.Create(PieceEdits.NextName(d), p).Apply(d);
 
@@ -231,6 +234,8 @@ public static partial class GeneratorEdits
             }
 
             var bases = ys.SelectMany(y => xs.Select(x => DrawEdits.NodeAt(d, P(x, y, 0))!.Id)).ToList();
+            // P-Delta ligada: sem ela, pilar com N_Sd acima de 0,5·A·f_y fica com a pendência de 1ª ordem (NBR 8800:2024, 4.10.7.1.4 a).
+            d = d with { Analysis = d.Analysis with { PDelta = d.Analysis.PDelta with { Enabled = true } } };
             return DrawEdits.SetSupports(bases, baseSupport).Apply(d);
         }, spansX.Count * spansY.Count * heights.Count);
     }

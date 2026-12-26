@@ -42,6 +42,11 @@ public sealed record SlabSystemOp(int Laje, string Sistema, double[]? Direcao = 
         Finite("Laje", [.. Direcao ?? [], EntreEixo ?? 0, LarguraNervura ?? 0, AlturaTotal ?? 0, Capa ?? 0, Faixa ?? 0]);
         if (Direcao is not (null or { Length: 3 }))
             throw new ProposalException("A direção é [x, y, z].");
+        // Entre-eixo, nervura, altura e capa em m: acima disto é cm.
+        Small("Entre-eixo", EntreEixo ?? 0, 2, "cm");
+        Small("Largura da nervura", LarguraNervura ?? 0, 1, "cm");
+        Small("Altura total", AlturaTotal ?? 0, 2, "cm");
+        Small("Capa", Capa ?? 0, 0.5, "cm");
 
         var type = Plain(Sistema).Replace(' ', '_') switch
         {

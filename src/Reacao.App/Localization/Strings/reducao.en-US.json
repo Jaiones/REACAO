@@ -1,6 +1,6 @@
 {
   "cmd.results.loadReduction": "NBR 6120 reduction",
-  "tip.results.loadReduction": "Live load reduction on columns by number of floors (NBR 6120:2019, 6.12 and Table 19). Read only.",
+  "tip.results.loadReduction": "Live load reduction on columns by number of floors (NBR 6120:2019, 6.12 and Table 19). Can be applied to the column design axial force.",
   "reduction.title": "Load reduction (NBR 6120)",
   "reduction.case": "Live load case",
   "reduction.floors": "Floor uses",
@@ -17,7 +17,10 @@
   "reduction.use.default": "reducible use",
   "reduction.noColumns": "No vertical columns in the model.",
   "reduction.noCase": "Choose the computed live load case.",
-  "reduction.summary": "{0} column lines, case {1}. Floors with the same use count together; non-reducible ones keep αₙ = 1. The reduction does not enter the combinations.",
+  "reduction.summary": "{0} column lines, case {1}. Floors with the same use count together; non-reducible keeps αₙ = 1. The reduction does not change the combinations or the diagrams: when applied, it enters only the column design axial force.",
   "edit.reductionFloors": "floor uses for load reduction",
-  "reduction.consultOnly": "For reference only: the reduced axial force does not enter the combinations, the column checks, the foundations or the report. They use the full live load, on the safe side."
+  "reduction.consultOnly": "Reference only: the reduced force does not enter the combinations, the column checks, the foundations or the report. They use the full live load, on the safe side. Tick the box to apply it to the columns.",
+  "edit.setLoadReduction": "apply the NBR 6120 reduction",
+  "reduction.apply": "Apply to column design",
+  "reduction.applied": "Applied: the column design axial force uses the reduced live load (from the next analysis and in the report). Moments, shears, reactions, foundations and the diagrams keep the full load."
 }

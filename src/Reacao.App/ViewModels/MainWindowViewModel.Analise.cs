@@ -312,7 +312,13 @@ public sealed partial class MainWindowViewModel
         if (set.Messages.Any(m => m.Code == Reacao.Editor.Results.AnalysisRunner.CombinationsMissingCode))
             Message += " " + _l["checks.combinationsNotGenerated"];
         if (set.HasResults)
+        {
             Ribbon.Select(RibbonTab.Results);
+            // Com uma tela de dados na frente (vento, geradores), o resultado só aparecia ao clicar na aba da vista.
+            if (Dock.Views?.ActiveDockable is not ViewDocumentViewModel)
+                Dock.ActivateView(Dock.View3D);
+        }
+
         Ribbon.RefreshState();
     }
 

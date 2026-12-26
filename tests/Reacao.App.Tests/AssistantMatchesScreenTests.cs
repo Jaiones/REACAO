@@ -21,6 +21,7 @@ public sealed class AssistantMatchesScreenTests : IDisposable
     {
         _s.Vm.Session.OpenJson(Examples.Read(example));
         _s.Vm.RunAnalysisNow();
+        Assert.True(_s.Vm.HasResults, string.Join("\n", _s.Vm.LastResults.Messages.Select(m => m.Text)));
         await _s.Vm.OpenMemberChecksAsync();
         await _s.Vm.OpenConcreteChecksAsync();
         await _s.Vm.OpenTimberChecksAsync();

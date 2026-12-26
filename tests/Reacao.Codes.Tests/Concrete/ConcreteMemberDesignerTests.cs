@@ -35,6 +35,24 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void Viga_sob_laje_de_malha_grossa_fica_com_pendencia()
+    {
+        // Viga de 6 m na borda de uma laje 6 × 4: malha de 1 m (> ℓ/12 = 0,5 m) deixa a viga com esforço a menos
+        // (comparação com o prédio de 16 pavimentos da UFRJ, frente de memoriais); 0,4 m não.
+        var forces = new Forces([new(0, 0, 0, 100, 0, -60, 0), new(3, 0, 0, 0, 0, 60, 0), new(6, 0, 0, -100, 0, -60, 0)]);
+        Assert.DoesNotContain(new ConcreteMemberDesigner().Check(Model(0.20, 0.50, MemberRole.Beam, 6), forces).Single().Notes,
+            n => n.Id == "MALHA_LAJE_GROSSA");
+        foreach (var (mesh, coarse) in new[] { (1.0, true), (0.4, false) })
+        {
+            var model = Model(0.20, 0.50, MemberRole.Beam, 6);
+            var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+            model.SetPlate(new Plate(1, [new(0, 0, 0), new(6, 0, 0), new(6, 4, 0), new(0, 4, 0)], 0.12, concrete, mesh));
+            var r = new ConcreteMemberDesigner().Check(model, forces).Single();
+            Assert.Equal(coarse, r.Notes.Any(n => n.Id == "MALHA_LAJE_GROSSA" && PendingChecks.IsPending(n)));
+        }
+    }
+
+    [Fact]
     public void BeamMatchesFlexureAndShear()
     {
         // Viga 20 × 50, C30, CAA II: cobrimento 3 cm (Tabela 7.2) + 1,5 cm → d = 0,455 m.
@@ -346,10 +364,10 @@ public class ConcreteMemberDesignerTests
     {
         var forces = new Forces([new(0, 0, 0, 150, 0, 0, 0), new(2.5, 0, 0, 0, 0, 120, 0), new(5, 0, 0, -150, 0, 0, 0)]);
         var reference = Assert.Single(new ConcreteMemberDesigner().Check(Model(0.20, 0.50, MemberRole.Beam), forces));
-        StructuralModel Renamed(string name)
+        StructuralModel Renamed(string name, double? fck = null, string? grade = null)
         {
             var model = new StructuralModel();
-            var mat = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial() with { Name = name, Kind = MaterialKind.CastInPlaceConcrete };
+            var mat = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial() with { Name = name, Kind = MaterialKind.CastInPlaceConcrete, Fck = fck, Grade = grade };
             model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 5, 0, 0), new RectangleSection(0.20, 0.50).ToCoreSection(), mat)
             {
                 Design = new MemberDesign { Role = MemberRole.Beam },
@@ -363,6 +381,14 @@ public class ConcreteMemberDesignerTests
         var nameless = Assert.Single(new ConcreteMemberDesigner().Check(Renamed("Concreto da obra"), forces));
         Assert.Equal(CheckStatus.NotChecked, nameless.Status);
         Assert.Contains("Concreto C30", Assert.Single(nameless.Notes, n => n.Id == "CONCRETO_SEM_FCK").Message, StringComparison.Ordinal);
+
+        // Formato 48: o f_ck ou a classe dos dados do material vêm antes do nome; se discordam do nome, vale o dado, com aviso.
+        foreach (var (name, fck, grade, diverges) in new[] { ("Concreto da obra", (double?)30e3, (string?)null, false), ("Concreto da obra", null, "C30", false), ("Concreto C25", 30e3, null, true) })
+        {
+            var r = Assert.Single(new ConcreteMemberDesigner().Check(Renamed(name, fck, grade), forces));
+            Assert.Equal(reference.Checks.Single(k => k.Id == "FLEXAO").Utilization, r.Checks.Single(k => k.Id == "FLEXAO").Utilization, 12);
+            Assert.Equal(diverges, r.Notes.Any(n => n.Id == "CONCRETO_CLASSE_DIVERGE"));
+        }
     }
 
     [Fact]
