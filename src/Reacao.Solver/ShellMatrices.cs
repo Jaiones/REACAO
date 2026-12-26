@@ -614,7 +614,7 @@ internal sealed class ShellMatrices : IShellMatrices
 
         var alpha = _material.Alpha;
         var membrane = _material.Stress(new[] { ex - alpha[0] * _temperature - _free, ey - alpha[1] * _temperature - _free, gxy - alpha[2] * _temperature });
-        var moment = _material.Stress(new[] { kx - alpha[0] * _gradient, ky - alpha[1] * _gradient, kxy - alpha[2] * _gradient });
+        var moment = _material.Moment(new[] { kx - alpha[0] * _gradient, ky - alpha[1] * _gradient, kxy - alpha[2] * _gradient }, mod.Twist);
         var bend = (mod.Bending * tb * tb * tb / 12);
         var shear = ShearRows(xi, eta);
         double gxz = 0, gyz = 0;
@@ -821,7 +821,7 @@ internal sealed class ShellMatrices : IShellMatrices
 
         // ----- Flexão (Mindlin) e cortante (MITC4) -----
         var bend = (mod.Bending * tb * tb * tb / 12);
-        var db = ShellConstitutive.Scale(_material.Q, bend);
+        var db = _material.Bending(bend, mod.Twist);
         var shearFactor = ShearFactor * mod.Shear * tb * (_shell.ThinPlate ? 1000.0 : 1.0);
         var ds = ShellConstitutive.Scale(_material.G, shearFactor);
         var kb = new double[12, 12];

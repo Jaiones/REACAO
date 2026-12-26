@@ -26,9 +26,12 @@ public class SlabTypeAnalysisTests
     /// <summary>
     /// Nervurada bidirecional (entre-eixo 0,60, nervura 0,10, altura 0,30, mesa 0,05 m). Seção T de uma nervura, à mão:
     /// centro de gravidade a 0,09318 m do topo, I = 4,4328·10⁻⁴ m⁴, h_eq = ∛(12·I/0,60) = 0,20697 m. Concreto por área:
-    /// 0,05 + 0,25·(2·0,10·0,60 − 0,10²)/0,60² = 0,12639 m. Simplesmente apoiada em quadrado de 8 m (h_eq/a ≈ 1/39, para o cortante transversal pesar pouco), a flecha no centro
-    /// confere com w = 0,00406·q·a⁴/D, D pela h_eq (ν = 0,3; Timoshenko e Woinowsky-Krieger, Theory of Plates and
-    /// Shells, 2ª ed., art. 30, tabela 8), em 1%.
+    /// 0,05 + 0,25·(2·0,10·0,60 − 0,10²)/0,60² = 0,12639 m. Torção: a nervurada só tem a da mesa e a das almas,
+    /// D_xy = G·(h_f³/12 + J/(2s)), J da alma de 0,25 × 0,10 = 0,25·0,10³·(1/3 − 0,21·0,4·(1 − 0,4⁴/12)) = 6,2381·10⁻⁵ m⁴
+    /// (Young e Budynas, Roark, 7ª ed., tabela 10.7, caso 4), e o fator sobre a casca é (h_f³ + 6J/s)/h_eq³ = 0,08446.
+    /// Simplesmente apoiada em quadrado de 8 m, a flecha no centro confere em 1% com a série de Navier da placa
+    /// ortotrópica, D_x = D_y = D e H = ν·D + f·(1 − ν)·D (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells,
+    /// 2ª ed., art. 87, eq. 213 e art. 86); com f = 1 a série volta a 0,00406·q·a⁴/D da maciça (art. 30, tabela 8).
     /// </summary>
     [Fact]
     public void Nervurada_bidirecional_vira_casca_com_espessura_equivalente()
@@ -43,14 +46,113 @@ public class SlabTypeAnalysisTests
         {
             Near(0.126389, s.Thickness, relative: 1e-5);
             Near(0.206967, s.BendingThickness!.Value, relative: 1e-5);
+            Near(0.084460, s.Modifiers!.Twist, relative: 1e-4);
         });
 
         SimplySupport(analysis);
         var r = LinearStaticAnalysis.Run(analysis, analysis.LoadCases[0]);
         var centre = analysis.Nodes.Single(n => Math.Abs(n.X - A / 2) < 1e-9 && Math.Abs(n.Y - A / 2) < 1e-9);
         var h = 0.206967;
-        var expected = 0.00406 * Q * Math.Pow(A, 4) / (Ev * h * h * h / (12 * (1 - Nu * Nu)));
-        Near(expected, -r.Displacement(centre.Id).Uz, relative: 0.01);
+        var d = Ev * h * h * h / (12 * (1 - Nu * Nu));
+        Near(0.00406 * Q * Math.Pow(A, 4) / d, Navier(d, d), relative: 0.005);
+        Near(Navier(d, Nu * d + 0.084460 * (1 - Nu) * d), -r.Displacement(centre.Id).Uz, relative: 0.01);
+    }
+
+    /// <summary>
+    /// Nervurada do prédio de Paiva (UFRJ, 2023: entre-eixo 0,61, nervura 0,096, altura 0,26, mesa 0,05 m) em 12 × 14
+    /// entre-eixos, simplesmente apoiada, 6,68 kN/m², contra a grelha das nervuras: barras T a cada 0,61 m com a inércia da
+    /// seção T e a torção da alma mais meia faixa de mesa, J = J_alma + s·h_f³/6. A grelha dá 20,18 kN·m por nervura no
+    /// centro (33,09 kN·m/m) e 16,39 mm, iguais na OpenSees 3.8 (elasticBeamColumn). A casca equivalente com a torção da
+    /// nervurada fica a 5% do momento da grelha; com a torção de placa maciça (como era) ficava uns 38% abaixo.
+    /// </summary>
+    [Fact]
+    public void Casca_da_nervurada_bidirecional_bate_com_a_grelha_das_nervuras()
+    {
+        const double s = 0.61, bw = 0.096, h = 0.26, hf = 0.05, q = 6.68, e = 24150e3;
+        const int nx = 12, ny = 14;
+        double lx = nx * s, ly = ny * s;
+        var c = new Material("C25", e, 0, e / 2.4);
+        var system = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = s, RibWidth = bw, TotalHeight = h, Topping = hf };
+        var model = new StructuralModel();
+        model.SetPlate(new Plate(1, [new(0, 0, 0), new(lx, 0, 0), new(lx, ly, 0), new(0, ly, 0)], h, c, s / 2) { System = system });
+        model.AddLoadCase(new LoadCase("q")).Add(new PlatePressure(1, -q, ShellLoadDirection.GlobalZ));
+        var shell = AnalysisModel.Build(model).Model;
+        bool Edge(Node n) => n.X < 1e-9 || n.Y < 1e-9 || n.X > lx - 1e-9 || n.Y > ly - 1e-9;
+        foreach (var n in shell.Nodes.Where(Edge))
+            shell.AddSupport(new Support(n, [n.X < 1e-9 && n.Y < 1e-9, n.Y < 1e-9 && (n.X < 1e-9 || n.X > lx - 1e-9), true, false, false, false]));
+        var plate = LinearStaticAnalysis.Run(shell, shell.LoadCases[0]);
+        var centre = shell.Nodes.Single(n => Math.Abs(n.X - lx / 2) < 1e-9 && Math.Abs(n.Y - ly / 2) < 1e-9);
+        var mx = plate.ShellAverageAtNode(centre.Id).Mx;
+
+        // Grelha das nervuras.
+        var (aFlange, aWeb, web) = (s * hf, bw * (h - hf), h - hf);
+        var y = (aFlange * hf / 2 + aWeb * (hf + web / 2)) / (aFlange + aWeb);
+        var inertia = s * hf * hf * hf / 12 + aFlange * (y - hf / 2) * (y - hf / 2) + bw * web * web * web / 12 + aWeb * Math.Pow(hf + web / 2 - y, 2);
+        var jWeb = web * bw * bw * bw * (1.0 / 3 - 0.21 * bw / web * (1 - Math.Pow(bw / web, 4) / 12));
+        var tee = new Section("T", aFlange + aWeb, inertia, inertia, jWeb + s * hf * hf * hf / 6);
+        var grid = new StructuralModel();
+        int Id(int i, int j) => 1 + i + (nx + 1) * j;
+        for (var j = 0; j <= ny; j++)
+            for (var i = 0; i <= nx; i++)
+                grid.AddNode(Id(i, j), i * s, j * s, 0);
+        var member = 1;
+        var central = 0;
+        for (var j = 0; j <= ny; j++)
+            for (var i = 0; i <= nx; i++)
+            {
+                if (i < nx)
+                {
+                    if (i == nx / 2 && j == ny / 2)
+                        central = member;
+                    grid.AddMember(new Member(member++, grid.GetNode(Id(i, j)), grid.GetNode(Id(i + 1, j)), tee, c));
+                }
+
+                if (j < ny)
+                    grid.AddMember(new Member(member++, grid.GetNode(Id(i, j)), grid.GetNode(Id(i, j + 1)), tee, c));
+            }
+
+        foreach (var n in grid.Nodes.Where(Edge))
+            grid.AddSupport(new Support(n, [n.X < 1e-9 && n.Y < 1e-9, n.Y < 1e-9 && (n.X < 1e-9 || n.X > lx - 1e-9), true, false, false, false]));
+        var load = grid.AddLoadCase(new LoadCase("q"));
+        foreach (var n in grid.Nodes)
+            load.Add(new NodalLoad(n, Fz: -q * s * s));
+        var ribs = LinearStaticAnalysis.Run(grid, load);
+        var rib = Math.Abs(ribs.InternalForcesAt(central, 0).My);
+        Near(20.18, rib, relative: 0.002);
+        Near(16.385e-3, -ribs.Displacement(Id(nx / 2, ny / 2)).Uz, relative: 0.002);
+        Near(rib / s, Math.Abs(mx), relative: 0.05);
+    }
+
+    /// <summary>Flecha no centro da placa ortotrópica quadrada (lado <see cref="A"/>) simplesmente apoiada, carga q, série de Navier (D_x = D_y = d).</summary>
+    private static double Navier(double d, double hRigidity)
+    {
+        var w = 0.0;
+        for (var m = 1; m < 200; m += 2)
+            for (var n = 1; n < 200; n += 2)
+                w += 16 * Q / (Math.Pow(Math.PI, 6) * m * n) * Math.Sin(m * Math.PI / 2) * Math.Sin(n * Math.PI / 2)
+                    / ((d * Math.Pow(m, 4) + 2 * hRigidity * m * m * n * n + d * Math.Pow(n, 4)) / Math.Pow(A, 4));
+        return w;
+    }
+
+    /// <summary>
+    /// Região maciça de 0,30 m numa nervurada bidirecional (2 × 2 m no canto de 8 × 8 m, malha de 0,5 m): os 16 elementos
+    /// dela ficam maciços, sem espessura de flexão própria e com a torção de placa (sem o fator da nervurada), e
+    /// saem no mapa das cascas maciças da placa; os demais seguem com a casca equivalente (geometria, sem fonte).
+    /// </summary>
+    [Fact]
+    public void Regiao_macica_da_nervurada_fica_macica_e_sai_no_mapa()
+    {
+        var model = new StructuralModel();
+        var system = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.60, RibWidth = 0.10, TotalHeight = 0.30, Topping = 0.05 };
+        var corner = new[] { new Vector3(0, 0, 0), new Vector3(2, 0, 0), new Vector3(2, 2, 0), new Vector3(0, 2, 0) };
+        model.SetPlate(new Plate(1, Square, 0.30, Concrete, 0.5) { System = system, Regions = [new SlabRegion(SlabRegionKind.Solid, corner) { Thickness = 0.30 }] });
+
+        var built = AnalysisModel.Build(model);
+        var solid = built.Model.Shells.Where(s => s.Thickness == 0.30).ToList();
+        Assert.Equal(16, solid.Count);
+        Assert.All(solid, s => { Assert.Null(s.BendingThickness); Assert.Null(s.Modifiers); });
+        Assert.Equal(solid.Select(s => s.Id).Order(), built.PlateSolidShells[1].Order());
+        Assert.All(built.Model.Shells.Except(solid), s => Assert.True(s.Modifiers!.Twist < 1));
     }
 
     /// <summary>

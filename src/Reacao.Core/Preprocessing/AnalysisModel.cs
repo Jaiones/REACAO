@@ -33,12 +33,14 @@ public sealed class AnalysisModel
         IReadOnlyDictionary<int, IReadOnlyList<int>> plateShells,
         IReadOnlyDictionary<int, IReadOnlyList<MemberPiece>> memberPieces,
         IReadOnlyDictionary<int, IReadOnlyList<int>> plateRibs,
+        IReadOnlyDictionary<int, IReadOnlyList<int>> plateSolidShells,
         IReadOnlyList<string> notes,
         IReadOnlyList<string> lostLoads)
     {
         Model = model;
         PlateShells = plateShells;
         PlateRibs = plateRibs;
+        PlateSolidShells = plateSolidShells;
         MemberPieces = memberPieces;
         Notes = notes;
         LostLoads = lostLoads;
@@ -55,6 +57,12 @@ public sealed class AnalysisModel
     /// da divisão nos nós da malha (os trechos estão em <see cref="MemberPieces"/>).
     /// </summary>
     public IReadOnlyDictionary<int, IReadOnlyList<int>> PlateRibs { get; }
+
+    /// <summary>
+    /// Elementos de casca de cada placa que caem numa região maciça ou num capitel (com a espessura da região e a torção de
+    /// placa maciça), pelo número da placa; só as placas que têm algum. A laje nervurada verifica esses como maciça.
+    /// </summary>
+    public IReadOnlyDictionary<int, IReadOnlyList<int>> PlateSolidShells { get; }
 
     /// <summary>
     /// Barras do modelo de análise que vieram de cada barra dividida: número da barra original → trechos, do início
@@ -103,10 +111,11 @@ public sealed class AnalysisModel
         ApplyPlacements(copy);
         var plateShells = new Dictionary<int, IReadOnlyList<int>>();
         var plateRibs = new Dictionary<int, IReadOnlyList<int>>();
+        var plateSolid = new Dictionary<int, IReadOnlyList<int>>();
         var pieces = new Dictionary<int, IReadOnlyList<MemberPiece>>();
         if (copy.Plates.Count > 0)
         {
-            MeshPlates(copy, plateShells, plateRibs, tolerance, notes);
+            MeshPlates(copy, plateShells, plateRibs, plateSolid, tolerance, notes);
             if (deckLoadWidth is not null)
             {
                 SpreadDeckPointLoads(copy, plateRibs, deckLoadWidth, tolerance, notes);
@@ -124,7 +133,7 @@ public sealed class AnalysisModel
             c.ClearAreaLoads();
         }
 
-        return new AnalysisModel(copy, plateShells, pieces, plateRibs, notes, lost);
+        return new AnalysisModel(copy, plateShells, pieces, plateRibs, plateSolid, notes, lost);
     }
 
     /// <summary>
@@ -297,7 +306,8 @@ public sealed class AnalysisModel
     public const int PlateShellBlock = 100_000;
 
     private static void MeshPlates(
-        StructuralModel model, Dictionary<int, IReadOnlyList<int>> plateShells, Dictionary<int, IReadOnlyList<int>> plateRibs, double tolerance, List<string> notes)
+        StructuralModel model, Dictionary<int, IReadOnlyList<int>> plateShells, Dictionary<int, IReadOnlyList<int>> plateRibs,
+        Dictionary<int, IReadOnlyList<int>> plateSolid, double tolerance, List<string> notes)
     {
         // Numeração estável: cada placa tem a sua faixa, que não depende das outras placas nem da ordem de malha.
         var stable = model.Shells.All(s => s.Id < PlateShellBlock) && model.Nodes.All(n => n.Id < PlateShellBlock)
@@ -351,7 +361,8 @@ public sealed class AnalysisModel
             var properties = new PanelProperties(membrane, plate.Material)
             {
                 BendingThickness = bending, MaterialDirection = plate.LocalAxisX,
-                Modifiers = ribs is not null && plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck ? new ShellModifiers(Bending: 0.001, Shear: 0.001) : null,
+                Modifiers = ribs is not null && plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck ? new ShellModifiers(Bending: 0.001, Shear: 0.001)
+                    : ribs is null && RibbedTwist(plate) is { } twist ? new ShellModifiers { Twist = twist } : null,
             };
             var shells = QuadMesh(model, plate, properties, tolerance)
                 ?? OrthogonalMesh(model, plate, properties, tolerance)
@@ -385,8 +396,13 @@ public sealed class AnalysisModel
                 notes.Add($"Placa {plate.Id}: a malha passa de {RibBlock - 1} nós ou de {PlateShellBlock - 1} elementos e fica com a numeração da malha.");
             }
 
-            shells = SlabRegions(model, plate, shells, notes);
+            var solidShells = new List<int>();
+            shells = SlabRegions(model, plate, shells, solidShells, notes);
             plateShells[plate.Id] = shells.Select(s => s.Id).ToList();
+            if (solidShells.Count > 0)
+            {
+                plateSolid[plate.Id] = solidShells;
+            }
             if (plate.Kind == PlateKind.Wall)
             {
                 SupportWallBase(model, plate, tolerance, notes);
@@ -577,6 +593,26 @@ public sealed class AnalysisModel
                 return (plate.Thickness, null); // a nota sai em Ribs
 
         }
+    }
+
+    /// <summary>
+    /// Fator da rigidez à torção da casca equivalente da nervurada bidirecional (<see cref="ShellModifiers.Twist"/>): a casca
+    /// de espessura h_eq torceria como placa maciça, D_xy = G·h_eq³/12, mas a nervurada só tem a mesa e a torção das almas,
+    /// D_xy = G·(h_f³/12 + J/(2·s)), com J da alma retangular abaixo da mesa (Timoshenko e Woinowsky-Krieger, Theory of
+    /// Plates and Shells, 2ª ed., art. 86, 2H = C₁/b₁ + C₂/a₁; J pela tabela 10.7, caso 4, de Young e Budynas, Roark's
+    /// Formulas for Stress and Strain, 7ª ed.). Nulo fora da nervurada bidirecional com os dados completos.
+    /// </summary>
+    internal static double? RibbedTwist(Plate plate)
+    {
+        if (plate.System is not { Type: SlabType.Ribbed, TwoWay: true, RibSpacing: { } s, RibWidth: { } bw, TotalHeight: { } h, Topping: { } hf }
+            || !(bw < s && hf < h) || SlabThickness(plate, []).Bending is not { } heq)
+        {
+            return null;
+        }
+
+        var (a, b) = (Math.Max(h - hf, bw), Math.Min(h - hf, bw));
+        var j = a * b * b * b * (1.0 / 3 - 0.21 * b / a * (1 - Math.Pow(b / a, 4) / 12));
+        return Math.Min(1, (hf * hf * hf + 6 * j / s) / (heq * heq * heq));
     }
 
     /// <summary>
@@ -897,7 +933,7 @@ public sealed class AnalysisModel
     /// dela, cheia na flexão; o do rebaixo é deslocado na normal (<see cref="Recess"/>). A malha passa pelos cantos das
     /// regiões, e a região é tomada pelo centro do elemento.
     /// </summary>
-    private static IReadOnlyList<ShellElement> SlabRegions(StructuralModel model, Plate plate, IReadOnlyList<ShellElement> shells, List<string> notes)
+    private static IReadOnlyList<ShellElement> SlabRegions(StructuralModel model, Plate plate, IReadOnlyList<ShellElement> shells, List<int> solidShells, List<string> notes)
     {
         var regions = plate.Regions ?? Array.Empty<SlabRegion>();
         var normal = PlaneGeometry.Normal(plate.Outline);
@@ -936,7 +972,16 @@ public sealed class AnalysisModel
             }
 
             model.RemoveShell(shell.Id);
-            result.Add(model.AddShell(shell.WithThickness(hit.Thickness!.Value, Reduced(plate, hit.Thickness!.Value))));
+            var t = hit.Thickness!.Value;
+            // Maciça: torce como placa, sem o fator da nervurada.
+            var solid = shell.WithThickness(t, Reduced(plate, t));
+            if (solid.Modifiers is { Twist: not 1 } m)
+            {
+                solid = solid.WithModifiers(m with { Twist = 1 } == new ShellModifiers() ? null : m with { Twist = 1 });
+            }
+
+            result.Add(model.AddShell(solid));
+            solidShells.Add(solid.Id);
             changed++;
         }
 
