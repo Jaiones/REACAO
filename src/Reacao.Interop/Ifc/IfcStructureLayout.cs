@@ -98,13 +98,99 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                     .MaxBy(w => w.Length))
                 .OfType<IfcPlanWall>().Distinct().ToList();
             if (added.Count == 0)
-                return layout;
+                return Grid(plan, used, layout, maxSpan, topHeight, storeys, align, maxSlabSpan, spanFor, minColumnSpacing);
             used.UnionWith(added);
         }
     }
 
+    /// <summary>
+    /// Pano aberto (a estrutura não está nas paredes: divisória leve, pano de vidro) ou largo demais mesmo com as vedações:
+    /// grade de vigas e pilares no pavimento, nas linhas dos pilares que já existem (em todos os pavimentos, para a prumada) e,
+    /// onde elas ficam a mais de <paramref name="maxSpan"/>, em linhas igualmente espaçadas, só dentro da área dos cômodos
+    /// (panos fechados por todas as paredes) que nenhuma laje proposta cobre.
+    /// </summary>
+    private static IfcStructureLayout Grid(IfcPlan plan, HashSet<object?> used, IfcStructureLayout layout, double maxSpan, double topHeight,
+        IReadOnlyCollection<string>? storeys, double align, double maxSlabSpan, Func<double, double>? spanFor, double minColumnSpacing)
+    {
+        var all = plan.Walls.Cast<object?>().ToHashSet(ReferenceEqualityComparer.Instance);
+        var rooms = all.SetEquals(used) ? layout.Slabs : Layout(plan, all, maxSpan, topHeight, storeys, align, maxSlabSpan, spanFor, minColumnSpacing).Slabs;
+        static double Area(IReadOnlyList<(double X, double Y)> o) =>
+            Math.Abs(Enumerable.Range(0, o.Count).Sum(i => o[i].X * o[(i + 1) % o.Count].Y - o[(i + 1) % o.Count].X * o[i].Y)) / 2;
+        var good = layout.Slabs.Where(f => f.ShortSpan <= maxSlabSpan).ToList();
+        // só pavimento com pano aberto grande (100 m² e metade da área dos cômodos): cômodo solto fica como está
+        var open = rooms.GroupBy(r => r.Storey).SelectMany(g =>
+        {
+            var lone = g.Where(r => !good.Any(f => f.Storey == r.Storey && Inside(Centroid(r.Outline), f.Outline))).ToList();
+            var area = lone.Sum(r => Area(r.Outline));
+            return area >= 100 && area >= 0.5 * g.Sum(r => Area(r.Outline)) ? lone : [];
+        }).ToList();
+        if (open.Count == 0)
+            return layout;
+        var boxes = open.Select(r => (r, X0: r.Outline.Min(q => q.X), X1: r.Outline.Max(q => q.X), Y0: r.Outline.Min(q => q.Y), Y1: r.Outline.Max(q => q.Y))).ToList();
+        bool Open(string storey, (double X, double Y) p) =>
+            boxes.Any(b => b.r.Storey == storey && p.X >= b.X0 && p.X <= b.X1 && p.Y >= b.Y0 && p.Y <= b.Y1 && Inside(p, b.r.Outline));
+
+        // direção da grade: a das paredes (comprimento somado por ângulo, módulo 90°)
+        var angle = plan.Walls.GroupBy(w => Math.Round(((Math.Atan2(w.Y2 - w.Y1, w.X2 - w.X1) % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2), 2))
+            .MaxBy(g => g.Sum(w => w.Length))!.Key;
+        var (cu, su) = (Math.Cos(angle), Math.Sin(angle));
+        (double U, double V) ToGrid((double X, double Y) p) => (p.X * cu + p.Y * su, -p.X * su + p.Y * cu);
+        (double X, double Y) ToPlan(double u, double v) => (u * cu - v * su, u * su + v * cu);
+        var pts = open.SelectMany(r => r.Outline).Select(ToGrid).ToList();
+        var (u0, u1, v0, v1) = (pts.Min(p => p.U), pts.Max(p => p.U), pts.Min(p => p.V), pts.Max(p => p.V));
+        // linhas igualmente espaçadas até maxSpan, cada uma puxada para a linha de pilares existente mais perto (até 1/4 do vão)
+        List<double> Lines(List<double> existing, double lo, double hi)
+        {
+            var n = Math.Max(1, (int)Math.Ceiling((hi - lo) / maxSpan - 1e-9));
+            return Enumerable.Range(1, n - 1).Select(j => lo + (hi - lo) * j / n)
+                .Select(x => existing.Where(e => Math.Abs(e - x) <= maxSpan / 4).OrderBy(e => Math.Abs(e - x)).Select(e => (double?)e).FirstOrDefault() ?? x)
+                .Distinct().ToList();
+        }
+
+        var cols = layout.Columns.Select(c => ToGrid((c.X, c.Y))).ToList();
+        var us = Lines(cols.Select(c => c.U).ToList(), u0, u1);
+        var vs = Lines(cols.Select(c => c.V).ToList(), v0, v1);
+        const double step = 0.25, overshoot = 0.3;
+        var extra = new List<IfcPlanWall>();
+        foreach (var storey in open.Select(r => r.Storey).Distinct())
+        {
+            var height = plan.Walls.Where(w => w.Storey == storey).Select(w => w.Height).DefaultIfEmpty(0).Max();
+            void Along(bool alongU, double c, double lo, double hi)
+            {
+                double? start = null;
+                for (var t = lo; t <= hi + step / 2; t += step)
+                {
+                    var p = alongU ? ToPlan(t, c) : ToPlan(c, t);
+                    var inside = t <= hi && Open(storey, p);
+                    if (inside && start is null)
+                        start = t;
+                    else if (!inside && start is { } s0)
+                    {
+                        var (a, b) = (s0 - overshoot, t - step + overshoot);
+                        var (pa, pb) = alongU ? (ToPlan(a, c), ToPlan(b, c)) : (ToPlan(c, a), ToPlan(c, b));
+                        if (b - a > MinStub)
+                            extra.Add(new IfcPlanWall(storey, null, pa.X, pa.Y, pb.X, pb.Y, 0.2) { Height = height });
+                        start = null;
+                    }
+                }
+            }
+
+            foreach (var v in vs)
+                Along(true, v, u0, u1);
+            foreach (var u in us)
+                Along(false, u, v0, v1);
+        }
+
+        if (extra.Count == 0)
+            return layout;
+        var grid = Layout(plan, used, maxSpan, topHeight, storeys, align, maxSlabSpan, spanFor, minColumnSpacing, extra);
+        return grid with { Warnings = [.. grid.Warnings, $"{extra.Count} trecho(s) de viga em grade nos panos sem parede estrutural (linhas a até {F(maxSpan)} m, alinhadas aos pilares dos outros pavimentos)."] };
+    }
+
+    private static (double X, double Y) Centroid(IReadOnlyList<(double X, double Y)> p) => (p.Average(q => q.X), p.Average(q => q.Y));
+
     private static IfcStructureLayout Layout(IfcPlan plan, HashSet<object?> keep, double maxSpan, double topHeight, IReadOnlyCollection<string>? storeys,
-        double align, double maxSlabSpan, Func<double, double>? spanFor, double minColumnSpacing)
+        double align, double maxSlabSpan, Func<double, double>? spanFor, double minColumnSpacing, IReadOnlyList<IfcPlanWall>? extra = null)
     {
         var columns = new List<IfcProposedColumn>();
         var beams = new List<IfcProposedBeam>();
@@ -119,6 +205,7 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
         var used = plan.Walls.Where(keep.Contains).ToList();
         var skipped = plan.Walls.Where(w => !keep.Contains(w)).ToList();
         used.AddRange(Bridges(used, maxSpan));
+        used.AddRange(extra ?? []);
         if (skipped.Count > 0)
             warnings.Add($"{skipped.Count} parede(s) de vedação fora da estrutura (sem pilar nem viga; ficam como carga): "
                 + string.Join(", ", skipped.GroupBy(w => w.TypeName ?? $"{F(w.Thickness * 100)} cm").OrderByDescending(g => g.Count()).Take(5).Select(g => $"{g.Key} ×{g.Count()}"))
