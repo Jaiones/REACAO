@@ -89,13 +89,16 @@ public class RibbonViewModelTests
     }
 
     [Fact]
-    public void In_development_commands_explain_why_they_are_disabled()
+    public async Task Temperature_button_starts_the_member_load_tool_with_temperature()
     {
+        // Antes ficava apagado como "Em desenvolvimento", embora a carga de temperatura em barra já existisse.
         using var s = new Shell();
-        var node = s.Vm.Ribbon.Tabs.Single(t => t.Tab == Reacao.App.Commands.RibbonTab.Loads).Groups.SelectMany(g => g.Items).Single(b => b.Id == "loads.thermal");
-        Assert.False(node.IsEnabled);
-        Assert.Null(node.VersionTag);
-        Assert.EndsWith("\nEm desenvolvimento para a v0.2.", node.Tooltip);
+        await s.Vm.OpenExampleAsync();
+        var button = s.Vm.Ribbon.Tabs.Single(t => t.Tab == Reacao.App.Commands.RibbonTab.Loads).Groups.SelectMany(g => g.Items).Single(b => b.Id == "loads.thermal");
+        Assert.True(button.IsEnabled);
+        Assert.True(s.Vm.Registry.Run("loads.thermal"));
+        Assert.Equal(Reacao.App.ViewModels.ToolMode.MemberLoad, s.Vm.Interaction.Tool);
+        Assert.Equal(Reacao.Editor.Editing.MemberLoadType.Temperature, s.Vm.Tools.Options.LoadType);
     }
 
     [Fact]

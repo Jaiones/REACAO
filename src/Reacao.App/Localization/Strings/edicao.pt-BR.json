@@ -231,7 +231,7 @@
   "steel.title": "Estruturas de aço",
   "steel.note": "O dimensionamento pela ABNT NBR 8800 está previsto para a v0.4 e pela NBR 14762 (formados a frio) para a v0.6. As configurações de verificação (coeficientes de flambagem, travamentos, limites de esbeltez) entram aqui.",
   "concrete.title": "Estruturas de concreto",
-  "concrete.note": "A frente de concreto (ABNT NBR 6118) está prevista para a vC1: cobrimentos, classe de agressividade, fissuração e armaduras entram aqui. A lista abaixo mostra as classes de concreto do catálogo.",
+  "concrete.note": "Cobrimentos, classe de agressividade, fissuração e armaduras (ABNT NBR 6118) ficam nas configurações do módulo Concreto, no botão abaixo. A lista mostra as classes de concreto do catálogo.",
   "materials.title": "Materiais do catálogo",
   "materials.inUse": "em uso",
   "materials.steel": "Aços",

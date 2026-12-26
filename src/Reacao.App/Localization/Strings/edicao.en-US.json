@@ -231,7 +231,7 @@
   "steel.title": "Steel structures",
   "steel.note": "Design to ABNT NBR 8800 is planned for v0.4 and NBR 14762 (cold-formed) for v0.6. Check settings (buckling factors, bracing, slenderness limits) come here.",
   "concrete.title": "Concrete structures",
-  "concrete.note": "The concrete front (ABNT NBR 6118) is planned for vC1: cover, exposure class, cracking and reinforcement come here. The list below shows the catalogue concrete classes.",
+  "concrete.note": "Cover, exposure class, cracking and reinforcement (ABNT NBR 6118) are in the Concrete module settings, from the button below. The list shows the catalogue concrete classes.",
   "materials.title": "Catalogue materials",
   "materials.inUse": "in use",
   "materials.steel": "Steels",
