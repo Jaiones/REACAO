@@ -196,9 +196,6 @@ public static class GlobalStability
         return new AlphaResult(alpha, limit, ok, root);
     }
 
-    /// <summary>Termo (Δh/h)·(ΣN_Sd/ΣH_Sd) até o qual o deslocamento contra a força não amplifica nada (B2 = 1).</summary>
-    public const double NegligibleSway = 0.05;
-
     /// <summary>
     /// B2 de cada andar, B2 = 1 / (1 − (1/R_s)·(Δh/h)·(ΣN_Sd/ΣH_Sd)) com R_s = 1 − 0,15·ΣN_pr/ΣN_Sd (Anexo C, C.2.3), e
     /// a classificação pela maior razão entre os deslocamentos de 2ª e 1ª ordem, aproximada pelo maior B2 (4.10.4.8).
@@ -222,12 +219,12 @@ public static class GlobalStability
         foreach (var (given, i) in storeys.Select((s, i) => (s, i + 1)))
         {
             Nbr8800.Positive(given.Height, given.StoreyShear);
-            // Deslocamento contra a força com (Δh/h)·(ΣN_Sd/ΣH_Sd) desprezível (até 0,05): não há amplificação, e o B2 é 1.
-            // É o andar da altura da treliça na cobertura do galpão (Δh de centésimos de mm, ou ΣN_Sd = 0 na sucção);
-            // recusar dava B2 infinito sem carga para instabilizar. Na instabilidade de 1ª ordem, o termo passa de 1.
-            var s = given.Drift < 0 && given.Height > 0 && given.StoreyShear > 0
-                && -given.Drift / given.Height * given.AxialLoad / given.StoreyShear <= NegligibleSway ? given with { Drift = 0 } : given;
-            if (s.Drift < 0 && s.AxialLoad >= 0)
+            // Deslocamento contra a força (o andar da altura da treliça da cobertura do galpão, puxado pelas cargas verticais):
+            // o C.2.3 supõe o Δh da força horizontal; o momento ΣN_Sd·|Δh| existe para qualquer lado, então o B2 sai com |Δh|,
+            // a favor da segurança (≥ 1). Com o termo a partir de 1 (carga vertical que vence a rigidez), continua recusado.
+            var against = given.Drift < 0 && given.AxialLoad >= 0;
+            var s = against ? given with { Drift = -given.Drift } : given;
+            if (against && s.Drift / s.Height * s.AxialLoad / s.StoreyShear >= 1)
                 throw new ArgumentException($"Andar {i}: o deslocamento de 1ª ordem está contra a força horizontal, e o B2 não se aplica. Confira as cargas verticais e use a análise de 2ª ordem (P-Delta).");
             if (s.Drift < 0 || s.AxialLoad < 0 || s.FrameAxialLoad < 0 || s.FrameAxialLoad > s.AxialLoad)
                 throw new ArgumentException("Δh, ΣN_Sd e ΣN_pr não podem ser negativos, e ΣN_pr não passa de ΣN_Sd.");
