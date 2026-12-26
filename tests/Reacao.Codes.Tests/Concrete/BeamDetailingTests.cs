@@ -357,6 +357,40 @@ public class ConcreteBeamDetailTests
     }
 
     [Fact]
+    public void BeamBarsPassBetweenTheColumnBars()
+    {
+        // Viga 20 × 50 de 6 m (M = 90 kN·m, V = 60 kN; Martha, Análise de Estruturas, 2. ed., 2017, cap. 3) entre dois
+        // pilares 45 × 45 com 8 barras (cantos e meio das faces). A barra do meio das 3 de baixo cairia sobre a do meio da
+        // face do pilar: anda de lado até ficar a (φ + φ')/2 dela, e a camada mantém a folga de 18.3.2.2
+        // (máx(20 mm, φ, 1,2 dmáx) entre as barras).
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 6, 0, 0);
+        m.AddNode(3, 0, 0, -3);
+        m.AddNode(4, 6, 0, -3);
+        m.AddMember(new(1, m.GetNode(1), m.GetNode(2), Rect(0.20, 0.50), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        m.AddMember(new(2, m.GetNode(3), m.GetNode(1), Rect(0.45, 0.45), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+        m.AddMember(new(3, m.GetNode(4), m.GetNode(2), Rect(0.45, 0.45), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+        m.Reinforcements =
+        [
+            new Reacao.Core.Model.MemberReinforcement(1) { Bottom = new Reacao.Core.Model.BarSet(3, 0.016) },
+            new Reacao.Core.Model.MemberReinforcement(2) { Longitudinal = new Reacao.Core.Model.BarSet(8, 0.0125) },
+            new Reacao.Core.Model.MemberReinforcement(3) { Longitudinal = new Reacao.Core.Model.BarSet(8, 0.0125) },
+        ];
+        var forces = new SpanForces((id, x) => id == 1 ? (20 * (3 - x), 20 * x * (6 - x) / 2) : (0, 0));
+        static bool Long(Reacao.Codes.Concrete.RebarPlacement b) => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal;
+        var columnY = new[] { 2, 3 }.SelectMany(id => ConcreteMemberDesigner.ColumnRebars(m, id, forces)!.Bars.Where(Long)).SelectMany(b => b.Points.Select(p => p.Y)).ToList();
+        Assert.Contains(columnY, y => Math.Abs(y) < 1e-6);
+        var bottom = ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars.Where(b => Long(b) && Seat(b).Z < 0).Select(b => Seat(b).Y).Distinct().Order().ToList();
+        Assert.Equal(3, bottom.Count);
+        Assert.All(bottom, y => Assert.All(columnY, c => Assert.True(Math.Abs(y - c) >= (0.016 + 0.0125) / 2 - 1e-4, $"{y} contra {c}")));
+        var gap = Math.Max(Math.Max(0.020, 0.016), 1.2 * 0.019);
+        Assert.All(bottom.Zip(bottom.Skip(1)), p => Assert.True(p.Second - p.First - 0.016 >= gap - 1e-9));
+    }
+
+    [Fact]
     public void SingleNegativeBarNeverPassesTheStockLength()
     {
         // Três vãos de 6 m, 20 × 50, q = 20 kN/m de cálculo: M = −0,1·qL² = −72 kN·m nos apoios internos, reações 0,4qL e
