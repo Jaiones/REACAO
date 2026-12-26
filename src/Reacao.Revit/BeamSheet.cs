@@ -158,19 +158,19 @@ public static class BeamSheet
             var (own, sides) = (WholeCorners(piece, line.Direction), Faces(piece));
             var (from, to) = Range(band, along);
             var station = Middle(own) + along * ((from + to) / 2 - Middle(own).DotProduct(along));
-            // O corte da montagem passa pela origem dela.
-            var origin = (AssemblyInstance)doc.GetElement(assembly);
-            using (var moved = origin.GetTransform())
-            {
-                moved.Origin = station;
-                origin.SetTransform(moved);
-            }
-
-            doc.Regenerate();
             var letter = CutLetter(doc, sheet);
             var section = Facing($"Seção {letter}-{letter}", ScaleFor(Extent(own, XYZ.BasisZ), 100, 25, 50), ViewDetailLevel.Fine, own, SectionMargin,
                 v => Math.Abs(v.ViewDirection.DotProduct(along)) > 0.99, AssemblyDetailViewOrientation.DetailSectionA, AssemblyDetailViewOrientation.DetailSectionB);
             sections.Add((section, station));
+            // O corte nasce no meio da montagem, mesmo com a origem dela em outro lugar; o que anda é a marca dele, que tem o nome da vista.
+            doc.Regenerate();
+            using (var viewers = new FilteredElementCollector(doc))
+            {
+                var axis = section.ViewDirection;
+                if (viewers.OfCategory(BuiltInCategory.OST_Viewers).WhereElementIsNotElementType().FirstOrDefault(e => e.Name == section.Name && e.Id != section.Id) is { } viewer)
+                    ElementTransformUtils.MoveElement(doc, viewer.Id, axis * (station - section.Origin).DotProduct(axis));
+            }
+
             var cut = new ElementId(BuiltInCategory.OST_Sections);
             if (section.CanCategoryBeHidden(cut))
                 section.SetCategoryHidden(cut, true);

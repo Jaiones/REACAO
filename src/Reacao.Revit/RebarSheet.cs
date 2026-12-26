@@ -249,13 +249,21 @@ internal static class RebarSheet
     /// <returns>Papel (mm) a mais que as etiquetas descem, em faixas curtas em que elas não cabem lado a lado.</returns>
     internal static double Zones(Document doc, View view, List<XYZ> corners, List<Rebar> stirrups, XYZ along, XYZ side, double away, DimensionType style, List<string> warnings, bool length = false)
     {
-        var name = length ? "Reação faixa cotada" : "Reação faixa";
-        using var collector = new FilteredElementCollector(doc);
-        var types = collector.OfClass(typeof(MultiReferenceAnnotationType)).Cast<MultiReferenceAnnotationType>().ToList();
-        if (types.FirstOrDefault(t => t.Name == name) is not { } type)
+        var tag = TagType(doc, "faixa", warnings);
+        MultiReferenceAnnotationType TypeOf(bool cota)
         {
-            type = (MultiReferenceAnnotationType)(types.FirstOrDefault(t => t.ReferenceCategoryId == new ElementId(BuiltInCategory.OST_Rebar)) ?? MultiReferenceAnnotationType.CreateDefault(doc)).Duplicate(name);
-            (type.DimensionStyleId, type.ShowDimensionText, type.GroupTagHeads) = (style.Id, length, true);
+            var name = cota ? "Reação faixa cotada" : "Reação faixa";
+            using var collector = new FilteredElementCollector(doc);
+            var types = collector.OfClass(typeof(MultiReferenceAnnotationType)).Cast<MultiReferenceAnnotationType>().ToList();
+            if (types.FirstOrDefault(t => t.Name == name) is not { } type)
+            {
+                type = (MultiReferenceAnnotationType)(types.FirstOrDefault(t => t.ReferenceCategoryId == new ElementId(BuiltInCategory.OST_Rebar)) ?? MultiReferenceAnnotationType.CreateDefault(doc)).Duplicate(name);
+                (type.DimensionStyleId, type.ShowDimensionText, type.GroupTagHeads) = (style.Id, cota, true);
+            }
+
+            if (type.IsAllowedTagType(tag))
+                type.TagTypeId = tag;
+            return type;
         }
 
         // O texto de vãos iguais sai da fórmula de igualdade do estilo, que ignora a unidade dele e escrevia em mm.
@@ -269,9 +277,6 @@ internal static class RebarSheet
             });
         }
 
-        var tag = TagType(doc, "faixa", warnings);
-        if (type.IsAllowedTagType(tag))
-            type.TagTypeId = tag;
         var origin = InPlane(view, Middle(corners)) + side * (Extent(corners, side) / 2 + Paper(away) * view.Scale);
         // Etiqueta que não cabe ao lado da anterior desce uma linha; só na viga, que tem as faixas em fila.
         const double Label = 30, Line = 5;
@@ -284,6 +289,8 @@ internal static class RebarSheet
             if (row == ends.Count)
                 ends.Add(0);
             ends[row] = center + half;
+            // Na faixa curta a cota encostaria na vizinha, e a quantidade e o espaçamento da etiqueta já a dão.
+            var type = TypeOf(length && to - from > Paper(8) * view.Scale);
             Try(warnings, $"Faixa de {MarkOf(set)}", () =>
             {
                 using var options = new MultiReferenceAnnotationOptions(type)
