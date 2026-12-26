@@ -262,6 +262,37 @@ public sealed class AnalysisModel
         }
     }
 
+    /// <summary>
+    /// Canto da placa a menos de 1 mm de um nó do modelo, no plano da placa, passa para o nó. Contorno vindo de IFC ou
+    /// DXF costuma ficar a décimos de milímetro dos nós das vigas; sem isso, a malha cria um nó ao lado do da viga, a
+    /// viga é dividida nele e o trecho de 0,05 mm dá mecanismo falso pela diferença de rigidez.
+    /// </summary>
+    private static Plate SnapCorners(StructuralModel model, Plate plate, double tolerance)
+    {
+        var normal = PlaneGeometry.Normal(plate.Outline);
+        var origin = plate.Outline[0];
+        var snap = Math.Max(tolerance, PanelLoadDistribution.PlaneTolerance);
+        var moved = false;
+        var outline = plate.Outline.ToList();
+        for (var i = 0; i < outline.Count; i++)
+        {
+            Vector3? best = null;
+            var distance = snap;
+            foreach (var n in model.Nodes)
+            {
+                var q = new Vector3(n.X, n.Y, n.Z);
+                var d = (q - outline[i]).Length;
+                if (d <= distance && Math.Abs(Vector3.Dot(q - origin, normal)) <= tolerance)
+                    (best, distance) = (q, d);
+            }
+
+            if (best is { } point && distance > Validation.ModelValidator.GeometricTolerance)
+                (outline[i], moved) = (point, true);
+        }
+
+        return moved && outline.Distinct().Count() == outline.Count ? plate with { Outline = outline } : plate;
+    }
+
     /// <summary>Elementos reservados a cada placa: a placa n fica com os números n·<see cref="PlateShellBlock"/> + 1 em diante.</summary>
     public const int PlateShellBlock = 100_000;
 
@@ -281,6 +312,7 @@ public sealed class AnalysisModel
             // Canto repetido no contorno: o lado de comprimento nulo não tem direção para a malha.
             var corners = drawn.Outline.Where((p, i) => (p - drawn.Outline[(i + 1) % drawn.Outline.Count]).Length > tolerance).ToList();
             var plate = corners.Count == drawn.Outline.Count ? drawn : drawn with { Outline = corners };
+            plate = SnapCorners(model, plate, tolerance);
             var ribs = Ribs(model, plate, tolerance, notes);
             if (ribs is not null)
             {
