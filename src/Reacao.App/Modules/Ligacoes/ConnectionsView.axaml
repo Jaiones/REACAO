@@ -62,6 +62,8 @@
                 </ComboBox>
                 <Button Content="{l:Tr connections.new}" Command="{Binding CreateCommand}" Classes="accent" />
                 <Button Content="{l:Tr connections.generate}" Command="{Binding GenerateCommand}" ToolTip.Tip="{l:Tr connections.generate.tip}" />
+                <Button Content="{l:Tr connections.project.button}" Command="{Binding ProposeProjectCommand}" ToolTip.Tip="{l:Tr connections.project.tip}" />
+                <Button Content="{l:Tr connections.project.board}" Command="{Binding OpenProjectBoardCommand}" IsVisible="{Binding HasProjectProposal}" />
                 <!-- Duas escolhas da geração (João, 21/12): parafusada ou soldada, articulada ou rígida. -->
                 <StackPanel VerticalAlignment="Center">
                   <CheckBox Content="{l:Tr connections.generate.welded}" IsChecked="{Binding GenerateWelded}" />
@@ -433,7 +435,7 @@
         <TextBlock DockPanel.Dock="Top" Text="{l:Tr connections.view3d.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6"
                    IsVisible="{Binding ShowConnection3d}" />
         <TextBlock DockPanel.Dock="Top" Text="{l:Tr connections.structure.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6"
-                   IsVisible="{Binding ShowStructure}" />
+                   IsVisible="{Binding ShowStructureView}" />
         <!-- Escala do mapa da malha de elementos finitos (mesmas cores dos mapas da janela principal). -->
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,6,0,0" IsVisible="{Binding HasFemMap}">
           <TextBlock Text="{Binding FemMap}" Classes="text2" FontSize="12" VerticalAlignment="Center" />
@@ -461,12 +463,61 @@
             <Border Width="64" Height="18" Background="{x:Static m:ConnectionsView.Band5}"><TextBlock Text="{l:Tr connections.legend.over}" FontSize="11.5" FontWeight="SemiBold" Foreground="Black" Margin="4,0" VerticalAlignment="Center" /></Border>
             <TextBlock Text="{l:Tr connections.results.scale.selected}" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="{x:Static m:ConnectionsView.SelectedBrush}" />
         </StackPanel>
+        <!-- Quadro das ligações do projeto inteiro: cobre a vista até aprovar ou cancelar; "Ver na estrutura" mostra o grupo. -->
+        <DockPanel MinHeight="320" IsVisible="{Binding ShowProjectBoard}">
+          <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,6">
+            <TextBlock Text="{l:Tr connections.project.title}" FontSize="14" FontWeight="SemiBold" />
+            <TextBlock Text="{l:Tr connections.project.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ProjectStatus}" FontSize="12.5" TextWrapping="Wrap" />
+            <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsProposingProject}" Height="4" />
+          </StackPanel>
+          <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,6,0,0">
+            <Button Content="{l:Tr connections.project.approve}" Command="{Binding ApproveProjectCommand}" Classes="accent" IsEnabled="{Binding !IsProposingProject}" />
+            <Button Content="{l:Tr connections.project.cancel}" Command="{Binding CancelProjectCommand}" />
+          </StackPanel>
+          <ScrollViewer>
+            <StackPanel Spacing="2">
+              <Grid ColumnDefinitions="28,220,*,110,200,130" Margin="0,0,0,2">
+                <TextBlock Grid.Column="1" Text="{l:Tr connections.project.col.kind}" Classes="text2" FontSize="12" />
+                <TextBlock Grid.Column="2" Text="{l:Tr connections.project.col.where}" Classes="text2" FontSize="12" />
+                <TextBlock Grid.Column="3" Text="{l:Tr connections.project.col.u}" Classes="text2" FontSize="12" />
+                <TextBlock Grid.Column="4" Text="{l:Tr connections.project.col.swap}" Classes="text2" FontSize="12" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding ProjectGroups}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="m:ProjectConnectionGroup">
+                    <Grid ColumnDefinitions="28,220,*,110,200,130" Margin="0,2">
+                      <CheckBox IsChecked="{Binding Chosen}" VerticalAlignment="Center" MinWidth="0" />
+                      <TextBlock Grid.Column="1" Text="{Binding Label}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                      <TextBlock Grid.Column="2" Text="{Binding Detail}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" Classes="text2" Margin="4,0" />
+                      <TextBlock Grid.Column="3" Text="{Binding Utilization}" FontSize="12" VerticalAlignment="Center"
+                                 Foreground="{DynamicResource R.Danger}" IsVisible="{Binding !Ok}" />
+                      <TextBlock Grid.Column="3" Text="{Binding Utilization}" FontSize="12" VerticalAlignment="Center" IsVisible="{Binding Ok}" />
+                      <ComboBox Grid.Column="4" ItemsSource="{Binding Alternatives}" SelectedItem="{Binding Alternative}" IsEnabled="{Binding CanSwap}"
+                                HorizontalAlignment="Stretch" FontSize="12" Margin="0,0,6,0" />
+                      <Button Grid.Column="5" Content="{l:Tr connections.project.show}" HorizontalAlignment="Left"
+                              Command="{Binding $parent[ItemsControl].((m:ConnectionsViewModel)DataContext).ShowGroupCommand}" CommandParameter="{Binding}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="{l:Tr connections.project.unresolvedTitle}" FontSize="12.5" FontWeight="SemiBold" Margin="0,10,0,0" IsVisible="{Binding HasProjectUnresolved}" />
+              <ItemsControl ItemsSource="{Binding ProjectUnresolved}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="m:ProjectUnresolvedRow">
+                    <TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource R.Danger}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
         <Panel MinHeight="320" IsVisible="{Binding ShowConnection3d}">
           <m:ConnectionPiecesView Pieces="{Binding Pieces}" />
           <m:ConnectionGlView Pieces="{Binding Pieces}" PickedPart="{Binding PickedPart}" />
         </Panel>
         <!-- A estrutura inteira, com a mesma seleção da janela principal (que fica travada com o módulo aberto). -->
-        <c:ModelViewport DataContext="{Binding Structure}" IsVisible="{Binding $parent[UserControl].((m:ConnectionsViewModel)DataContext).ShowStructure}"
+        <c:ModelViewport DataContext="{Binding Structure}" IsVisible="{Binding $parent[UserControl].((m:ConnectionsViewModel)DataContext).ShowStructureView}"
                          MinHeight="320" />
       </DockPanel>
     </Grid>

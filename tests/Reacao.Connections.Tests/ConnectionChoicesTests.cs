@@ -90,11 +90,41 @@ public class ConnectionChoicesTests
         var proposal = new ConnectionProposal([Plate(new Junction(1, 1, 2, SupportFace.ColumnFlange)).WithId(1), Plate(new Junction(11, 11, 12, SupportFace.ColumnFlange)).WithId(2)], []);
         Assert.Equal(2, proposal.Connections.Select(ConnectionChoices.Detail).Distinct().Count());
 
-        Assert.Equal(proposal.Connections, ConnectionChoices.Standardize(model, forces, proposal, 0).Connections);
-        var one = ConnectionChoices.Standardize(model, forces, proposal, 1).Connections;
+        Assert.Equal(proposal.Connections, ConnectionChoices.Standardize(model, forces, proposal, 0, TestContext.Current.CancellationToken).Connections);
+        var one = ConnectionChoices.Standardize(model, forces, proposal, 1, TestContext.Current.CancellationToken).Connections;
         Assert.Single(one.Select(ConnectionChoices.Detail).Distinct());
         Assert.Equal([(1, 1), (2, 11)], one.Select(c => (c.Id, c.Node)));
         Assert.Equal(proposal.Connections[1], one[1]);
+    }
+
+    /// <summary>
+    /// Refazer as pendentes: a chapa do VS 450 gravada no VS 200 (perfil trocado) vira pendência, e Redo devolve outra
+    /// ligação no mesmo encontro, com o mesmo id, que cabe e passa; a do outro pórtico, que passa, fica de fora.
+    /// </summary>
+    [Fact]
+    public void Refazer_troca_so_a_pendente_pelo_mesmo_id()
+    {
+        var plate = ConnectionChoices.Rank(TwoFrames(), new Forces(80), new Junction(1, 1, 2, SupportFace.ColumnFlange))
+            .First(r => r.Ok && r.Connection is ShearPlateConnection).Connection;
+        var swapped = TwoFrames(beam: "VS 200 x 19");
+        var fine = ConnectionChoices.Rank(swapped, new Forces(80), new Junction(11, 11, 12, SupportFace.ColumnFlange)).First(r => r.Ok).Connection;
+        var model = swapped.WithConnections([plate.WithId(7), fine.WithId(8)]);
+
+        var redo = ConnectionChoices.Redo(model, new Forces(80), cancel: TestContext.Current.CancellationToken);
+
+        var c = Assert.Single(redo.Connections);
+        Assert.Equal((7, 1, 2), (c.Id, c.Node, c.SupportedMember));
+        Assert.Empty(redo.Unresolved);
+        var checks = ConnectionChecks.Run(model.WithConnections([c, fine.WithId(8)]), new Forces(80));
+        Assert.All(checks, r => Assert.True(r.Trail?.Verdict?.Ok, r.Problem));
+    }
+
+    private sealed class SyncProgress(Action<double> report) : IProgress<double>
+    {
+        public void Report(double value)
+        {
+            lock (this) report(value);
+        }
     }
 
     private sealed class MomentForces : IDesignForces
@@ -142,7 +172,11 @@ public class ConnectionChoicesTests
             model.AddSupport(Support.Pinned(n));
 
         var forces = new AxialForces();
-        var p = ConnectionChoices.Propose(model, forces);
+        var steps = new List<double>();
+        var p = ConnectionChoices.Propose(model, forces, new SyncProgress(steps.Add), TestContext.Current.CancellationToken);
+        Assert.Equal(1, steps[^1]);
+        Assert.Equal(steps.Order(), steps);
+        Assert.Throws<OperationCanceledException>(() => ConnectionChoices.Propose(model, forces, cancel: new CancellationToken(true)));
 
         Assert.Empty(model.Connections);
         Assert.True(p.Unresolved.Count == 0, string.Join(" | ", p.Unresolved));

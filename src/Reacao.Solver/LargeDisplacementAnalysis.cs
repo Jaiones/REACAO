@@ -2771,7 +2771,10 @@ public static class LargeDisplacementAnalysis
             }
 
             StabilizeFreeRotations((i, j) => symmetric[i, j], (i, j, value) => symmetric[i, j] += value);
-            return SkylineLdl.Factor(symmetric).Solve(rhs);
+            // Positiva definida: fatoração esparsa multifrontal, em paralelo (laje de 9 216 cascas, 2 passos: 109 → 24 s; a de
+            // perfil, num núcleo só, não terminava o prédio de 8 pavimentos em 45 min). Com tolerância 100 vezes a do perfil,
+            // só passa o que o perfil também aceitaria; o resto (perto da flambagem, pós-flambagem) segue pelo L·D·Lᵀ.
+            return Cholesky.TryFactor(symmetric, out _, 1e-9)?.Solve(rhs) ?? SkylineLdl.Factor(symmetric).Solve(rhs);
         }
 
         /// <summary>

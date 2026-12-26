@@ -259,7 +259,7 @@ public class ConcreteMemberDesignerTests
         // R. B. G. da Silva, "Vigas-parede: uma abordagem sobre métodos de análise e critérios de definição", trabalho de
         // especialização, UFMG, 2024 (repositorio.ufmg.br), itens 6.1 e 6.2: viga de 2 m, b = 30 cm, C30. Com h = 2 m e
         // qd = 1000 kN/m (Md = 500 kN·m) as bielas e tirantes pedem 11,52 cm² (16,59 com γn = 1,44); a viga esbelta, só a
-        // mínima de 9 cm². Abaixo de ℓ/h = 2 (22.4) a barra sai não verificada; com h = 0,80 (ℓ/h = 2,5) segue viga.
+        // mínima de 9 cm². Abaixo de ℓ/h = 2 (22.4) a biapoiada vai para bielas e tirantes; com h = 0,80 (ℓ/h = 2,5) segue viga.
         StructuralModel Simple(double h, double length = 2, bool end = true)
         {
             var m = Model(0.30, h, MemberRole.Beam, length);
@@ -270,9 +270,17 @@ public class ConcreteMemberDesignerTests
         }
 
         MemberCheckResult Check(StructuralModel m) => new ConcreteMemberDesigner().Check(m, new Forces([new(1, 0, 0, 500, 0, 500, 0)])).First(r => r.MemberId == 1);
-        var deep = Check(Simple(2));
-        Assert.Equal(CheckStatus.NotChecked, deep.Status);
-        Assert.Contains(deep.Notes, n => n.Id == "VIGA_PAREDE" && n.Kind == CriteriaIssueKind.Error);
+        // Biapoiada abaixo de ℓ/h = 2: bielas e tirantes no lugar da flexão de viga esbelta. R = qd·ℓ/2 = 1000 kN e a = ℓ/4:
+        // a biela fica no limite tg θ = 2 (22.3.1), z = 2a = 1 m e FSd = 500 kN, As = 500/(50/1,15) = 11,50 cm² (Silva
+        // dá 11,52, com fyd arredondado). Sem pilar, o apoio conta com a espessura e fica a pendência do detalhamento.
+        var deepForces = new Forces([new(0, 0, 0, 1000, 0, 0, 0), new(1, 0, 0, 0, 0, 500, 0), new(2, 0, 0, -1000, 0, 0, 0)]);
+        var deep = new ConcreteMemberDesigner().Check(Simple(2), deepForces).Single();
+        var stm = deep.Checks.Single(c => c.Id == "VIGA_PAREDE");
+        Assert.DoesNotContain(deep.Checks, c => c.Id is "FLEXAO" or "CORTANTE");
+        Assert.Equal(11.52, stm.Trail.All().SelectMany(t => t.Symbols).Single(x => x.Name == "As").Value * 1e4, 1);
+        Assert.Equal(CheckStatus.Ok, deep.Status);
+        Assert.Contains(deep.Pending(), n => n.Id == "VIGA_PAREDE_DETALHAMENTO");
+        Assert.Contains(deep.Pending(), n => n.Id == "VIGA_PAREDE_APOIO");
         Assert.True(RectangularBeamFlexure.Design(0.30, 2, 1.94, 0.06, 500, new ConcreteDesignParameters(30)).As * 1e4 < 0.8 * 11.52);
         Assert.DoesNotContain(Check(Simple(0.80)).Notes, n => n.Id == "VIGA_PAREDE");
 
