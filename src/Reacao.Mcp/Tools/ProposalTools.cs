@@ -312,7 +312,7 @@ public sealed class ProposalTools
         return new ProposalAnalysis(source, then.Engine.Name, then.Engine.Version, proposal.Changes, states, ReadTools.Messages(then));
     }
 
-    private static ChannelResponse Send(ChannelRequest request)
+    internal static ChannelResponse Send(ChannelRequest request)
     {
         var r = AssistantChannel.SendAsync(request, ReadTools.PipeName).GetAwaiter().GetResult()
             ?? throw new McpException("O aplicativo Reação não está aberto: propostas só valem para o modelo aberto, e a aprovação é na tela.");
