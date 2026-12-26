@@ -97,7 +97,15 @@ public static class SafetyFixes
         new(1379, 51, Steel, "pilares mistos com sucção do vento e barras de aço com carga localizada, torção ou formado a frio: verifique de novo (flexão do misto sem verificação; o resto passa a pendência)"),
         new(1423, 52, m => m.Plates.Where(p => p.System is { Type: SlabType.Ribbed, TwoWay: true }).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes nervuradas em duas direções: calcule e verifique de novo (a casca torcia como laje maciça; momento positivo da nervura até uns 35 % menor)"),
         new(1443, 52, m => m.Analysis.PDelta.Enabled ? m.Members.Select(x => new EntityRef(EntityKind.Member, x.Id)) : [], "projetos com P-Delta ligado (galpões e prédios gerados saem assim): memoriais, verificações e trocas de perfil pedidos ao assistente saíam em 1ª ordem; refaça-os (o botão Calcular já fazia a 2ª ordem)"),
+        new(1448, 52, BasesAtDifferentLevels, "fundações em cotas diferentes: refaça a estabilidade global (γz, B2 e α viam só os pilares da base mais funda e saíam errados, para mais ou para menos)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
+
+    // Apoios do primeiro andar acima da base mais funda (StoreyBuilder cortava o primeiro andar só na cota dela).
+    private static IEnumerable<EntityRef> BasesAtDifferentLevels(StructuralModel m)
+    {
+        var (z0, levels) = Reacao.Codes.Stability.StoreyLevels.Of(m);
+        return levels.Count == 0 ? [] : m.Supports.Where(s => s.Node.Z > z0 + 1e-3 && s.Node.Z < levels[0] - 1e-3).Select(s => new EntityRef(EntityKind.Node, s.Node.Id));
+    }
 
     // Barras com comprimento digitado em metros e, com vento, os panos de fechamento.
     private static IEnumerable<EntityRef> Stretched(StructuralModel m) => m.Members.Where(x => TypedLengths(m.EffectiveDesign(x))).Select(x => new EntityRef(EntityKind.Member, x.Id))

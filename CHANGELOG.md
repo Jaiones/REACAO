@@ -56,6 +56,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 42. #1379: Pilares mistos com sucção do vento e barras de aço com carga localizada, torção ou formado a frio: verifique de novo (flexão do misto sem verificação; o resto passa a pendência).
 43. #1423: Lajes nervuradas em duas direções: calcule e verifique de novo (a casca torcia como laje maciça; momento positivo da nervura até uns 35 % menor).
 44. #1443: Projetos com P-Delta ligado (galpões e prédios gerados saem assim): memoriais, verificações e trocas de perfil pedidos ao assistente saíam em 1ª ordem; refaça-os (o botão Calcular já fazia a 2ª ordem).
+45. #1448: Fundações em cotas diferentes: refaça a estabilidade global (γz, B2 e α viam só os pilares da base mais funda e saíam errados, para mais ou para menos).
 
 ### Aço e estabilidade (v0.4)
 
