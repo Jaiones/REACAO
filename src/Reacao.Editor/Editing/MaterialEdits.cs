@@ -29,22 +29,32 @@ public static class MaterialEdits
 
     /// <summary>Troca o tipo do material em todo o modelo (um passo do desfazer).</summary>
     public static EditCommand SetKind(Material material, MaterialKind kind) =>
-        new("edit.materialKind", d =>
+        new("edit.materialKind", d => material.Kind == kind ? d : Replace(d, material, material with { Kind = kind }), material.Name);
+
+    /// <summary>
+    /// Resistências do material em todo o modelo (formatos 37 e 48, um passo do desfazer): f_y e f_u do aço ou alumínio,
+    /// f_ck do concreto (f_c0,k da madeira) em kN/m² e a classe ("C30"); nulo = a norma acha pelo nome.
+    /// </summary>
+    public static EditCommand SetStrength(Material material, double? fy, double? fu, double? fck, string? grade) =>
+        new("edit.materialStrength", d =>
         {
-            if (material.Kind == kind)
-                return d;
-            var replacement = material with { Kind = kind };
-            var members = d.Members;
-            foreach (var m in d.Members.Values.Where(m => m.Material == material))
-                members = members.SetItem(m.Id, m.With(material: replacement));
-            var shells = d.Shells;
-            foreach (var s in d.Shells.Values.Where(s => s.Material == material))
-                shells = shells.SetItem(s.Id, s.WithMaterial(replacement));
-            var solids = d.Solids;
-            foreach (var s in d.Solids.Values.Where(s => s.Material == material))
-                solids = solids.SetItem(s.Id, new SolidElement(s.Id, s.Nodes, replacement));
-            return members == d.Members && shells == d.Shells && solids == d.Solids
-                ? d
-                : d with { Members = members, Shells = shells, Solids = solids };
+            var replacement = material with { Fy = fy, Fu = fu, Fck = fck, Grade = string.IsNullOrWhiteSpace(grade) ? null : grade.Trim() };
+            return replacement == material ? d : Replace(d, material, replacement);
         }, material.Name);
+
+    private static ModelDocument Replace(ModelDocument d, Material material, Material replacement)
+    {
+        var members = d.Members;
+        foreach (var m in d.Members.Values.Where(m => m.Material == material))
+            members = members.SetItem(m.Id, m.With(material: replacement));
+        var shells = d.Shells;
+        foreach (var s in d.Shells.Values.Where(s => s.Material == material))
+            shells = shells.SetItem(s.Id, s.WithMaterial(replacement));
+        var solids = d.Solids;
+        foreach (var s in d.Solids.Values.Where(s => s.Material == material))
+            solids = solids.SetItem(s.Id, new SolidElement(s.Id, s.Nodes, replacement));
+        return members == d.Members && shells == d.Shells && solids == d.Solids
+            ? d
+            : d with { Members = members, Shells = shells, Solids = solids };
+    }
 }

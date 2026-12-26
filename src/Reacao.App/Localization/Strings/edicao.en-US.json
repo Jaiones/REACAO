@@ -340,6 +340,7 @@
   "materials.model.suggestion": "suggestion: {0}",
   "materials.model.catalog": "Catalogue materials still arrive without a type; pick it here (steel, cast-in-place or precast concrete).",
   "edit.materialKind": "change type of material \"{0}\"",
+  "edit.materialStrength": "change strengths of material \"{0}\"",
   "tool.nodal.force": "Force and moment",
   "tool.nodal.prescribed": "Prescribed displacement",
   "tool.nodal.prescribed.tip": "Settlement or imposed displacement at a support, in the support axes. Only on supported nodes.",
@@ -650,5 +651,11 @@
   "underlays.structure.fixed": "Fixed sections",
   "underlays.structure.slabs": "Slabs",
   "underlays.structure.maxSpan": "Largest span (m)",
-  "underlays.structure.steelNote": "In steel the pieces use the sections in the fields; run the analysis and use the lighter-section swap."
+  "underlays.structure.steelNote": "In steel the pieces use the sections in the fields; run the analysis and use the lighter-section swap.",
+  "materials.model.strength.metal": "fy; fu (MPa), empty = by name",
+  "materials.model.strength.fck": "fck (MPa), empty = by name",
+  "materials.model.strength.tip": "Material strengths for the codes. Empty, the code reads the grade in the name (\"A572 Grade 50\", \"C30\"). Applies to every part with this material and is saved when leaving the field.",
+  "materials.model.grade": "grade",
+  "materials.model.grade.tip": "Material grade as text, for example C30 or D40; empty = by name.",
+  "materials.model.strength.error": "Type positive numbers in MPa: \"fy; fu\" for steel (fu not below fy), \"fck\" for concrete and timber."
 }

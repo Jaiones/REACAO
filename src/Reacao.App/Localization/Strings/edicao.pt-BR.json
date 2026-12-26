@@ -340,6 +340,7 @@
   "materials.model.suggestion": "sugestão: {0}",
   "materials.model.catalog": "Materiais vindos do catálogo ainda chegam sem tipo; escolha aqui (aço, concreto moldado no local ou pré-moldado).",
   "edit.materialKind": "trocar o tipo do material \"{0}\"",
+  "edit.materialStrength": "mudar as resistências do material \"{0}\"",
   "tool.nodal.force": "Força e momento",
   "tool.nodal.prescribed": "Deslocamento prescrito",
   "tool.nodal.prescribed.tip": "Recalque ou deslocamento imposto num apoio, nos eixos do apoio. Só vale em nós com apoio.",
@@ -650,5 +651,11 @@
   "underlays.structure.fixed": "Seções fixas",
   "underlays.structure.slabs": "Lajes",
   "underlays.structure.maxSpan": "Vão máximo (m)",
-  "underlays.structure.steelNote": "Em aço as peças saem com os perfis dos campos; calcule e use a troca pelo mais leve."
+  "underlays.structure.steelNote": "Em aço as peças saem com os perfis dos campos; calcule e use a troca pelo mais leve.",
+  "materials.model.strength.metal": "fy; fu (MPa), vazio = pelo nome",
+  "materials.model.strength.fck": "fck (MPa), vazio = pelo nome",
+  "materials.model.strength.tip": "Resistências do material para as normas. Vazio, a norma lê a classe no nome (\"A572 Grau 50\", \"C30\"). Vale para todas as peças com este material e grava ao sair do campo.",
+  "materials.model.grade": "classe",
+  "materials.model.grade.tip": "Classe do material como texto, por exemplo C30 ou D40; vazio = pelo nome.",
+  "materials.model.strength.error": "Digite números positivos em MPa: \"fy; fu\" no aço (fu maior ou igual a fy), \"fck\" no concreto e na madeira."
 }
