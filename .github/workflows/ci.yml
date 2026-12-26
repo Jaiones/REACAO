@@ -15,13 +15,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Os testes são quase todo o tempo do CI, então vão em três máquinas (em 25/12 eram 9 dos 10 min de uma só). "resto" roda
+  # Os testes são quase todo o tempo do CI, então vão em quatro máquinas (em 25/12 eram 9 dos 10 min de uma só). "resto" roda
   # todo projeto de teste que não está nas outras listas: projeto novo entra sozinho.
   testes:
     strategy:
       fail-fast: false
       matrix:
-        parte: [motor, aplicativo, resto]
+        parte: [motor, aplicativo, galeria, resto]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -43,11 +43,13 @@ jobs:
         run: |
           case ${{ matrix.parte }} in
             motor) projetos=$motor ;;
-            aplicativo) projetos=$aplicativo ;;
+            # O aplicativo vai em duas máquinas: as classes com "Gallery" no nome (as mais demoradas) e as outras.
+            aplicativo) projetos=$aplicativo; export filtro='--filter FullyQualifiedName!~Gallery' ;;
+            galeria) projetos=$aplicativo; export filtro='--filter FullyQualifiedName~Gallery' ;;
             resto) projetos=$(ls tests | grep '\.Tests$' | grep -vxF -f <(tr ' ' '\n' <<< "$motor $aplicativo")) ;;
           esac
           echo $projetos
-          xargs -n1 -P8 bash -c 'dotnet test "tests/$0" --no-build -c Release --verbosity normal \
+          xargs -n1 -P8 bash -c 'dotnet test "tests/$0" --no-build -c Release $filtro --verbosity normal \
             --blame-hang-timeout 5m --blame-hang-dump-type none > "$0.log" 2>&1; s=$?; cat "$0.log"; exit $s' <<< "$projetos" | tee test.log
       - name: Testes lentos
         if: always()
@@ -59,7 +61,7 @@ jobs:
       - if: matrix.parte == 'resto'
         run: dotnet run --project tests/Reacao.Benchmarks --no-build -c Release -- --sem-opensees
 
-  # O check obrigatório do main: verde só com as três partes verdes.
+  # O check obrigatório do main: verde só com as quatro partes verdes.
   build-test:
     needs: testes
     if: always()
