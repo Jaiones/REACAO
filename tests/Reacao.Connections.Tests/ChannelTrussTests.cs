@@ -136,6 +136,19 @@ public class ChannelTrussTests
         Assert.Equal([1, 2, 3, 4], made.Where(c => c.Template == nameof(BracingTemplates.ChannelEnd) && c.SupportingMember == 7).Select(c => c.SupportedMember).Order());
     }
 
+    /// <summary>
+    /// Perna do filete: a espessura da mais fina arredondada para cima (2,25 → 3 mm); com a barra acima de 2,5 mm, em que a
+    /// garganta limita o filete (NBR 14762:2010, 10.2.3-c), a perna vai até a espessura da borda da aba do banzo, sem passar
+    /// dela (NBR 8800:2024, 6.2.6.2): banzo 4,75 → 4 mm.
+    /// </summary>
+    [Theory]
+    [InlineData(0.00475, 0.00225, 0.003)]
+    [InlineData(0.00475, 0.003, 0.004)]
+    [InlineData(0.003, 0.003, 0.003)]
+    [InlineData(0.00225, 0.003, 0.003)]
+    public void Perna_do_filete_na_borda_da_aba(double chord, double web, double leg) =>
+        Assert.Equal(leg, BracingTemplates.ChannelLeg(chord, web), 9);
+
     /// <summary>Duas barras que se sobrepõem na borda da aba dividem a sobreposição: montante (90°) e diagonal a 45°.</summary>
     [Fact]
     public void Sobreposicao_sai_metade_de_cada()

@@ -219,6 +219,17 @@ public static partial class BracingTemplates
             : new PartPlacement(m.Id, offset * gx, offset * gn, 0, PartPlane.XZ, Math.PI / 2) { Tilt = Math.Atan2(gx, -gn) };
     }
 
+    /// <summary>
+    /// Perna do filete na borda da aba do banzo (m), em milímetro inteiro: a espessura da parte mais fina arredondada para
+    /// cima. Com a barra acima de 2,5 mm, a garganta passa a limitar o filete (NBR 14762:2010, 10.2.3-c), e a perna vai até
+    /// a espessura da aba do banzo, que é a borda soldada (perna máxima na borda, NBR 8800:2024, 6.2.6.2): galpão IBLab, nó junto ao apoio com montante e diagonal de 3,00 mm.
+    /// </summary>
+    internal static double ChannelLeg(double chord, double web)
+    {
+        var thin = Math.Ceiling(Math.Min(chord, web) * 1000 - 1e-9);
+        return (web > 0.0025 ? Math.Max(thin, Math.Floor(chord * 1000 + 1e-9)) : thin) / 1000;
+    }
+
     /// <summary>Raio interno de dobra do perfil formado a frio (m), do catálogo; nulo sem ele.</summary>
     private static double? InnerRadius(Member m) => m.Section.Profile is { } r
         && ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == r.Catalog) is { } catalog && catalog.TryFind(r.Designation, out var p)
@@ -317,8 +328,7 @@ public static partial class BracingTemplates
             var weights = forces is null ? null : webs.ToDictionary(w => w.Id, w => BracingDesign.GoverningAxial(forces, w, node) is var g ? Math.Max(g.Tension, g.Compression) : 0);
             var feet = ChannelFootprints(model, a, node, webs, weights);
             var cs = BracingDesign.Section(a)!;
-            var list = feet.Select(f => new ChannelWeb(f.Brace.Id, f.Length,
-                Math.Ceiling(Math.Min(cs.Thickness, BracingDesign.Section(f.Brace)!.Thickness) * 1000 - 1e-9) / 1000)).ToList();
+            var list = feet.Select(f => new ChannelWeb(f.Brace.Id, f.Length, ChannelLeg(cs.Thickness, BracingDesign.Section(f.Brace)!.Thickness))).ToList();
             int? through = b is not null && !existing.Contains((node, b.Id)) ? b.Id : null;
             created.Add(ChannelJoint(model, next, node, a.Id, list, through, weights));
             keys[next++] = $"no-u|{a.Section.Name}|{through is not null}|{string.Join("|", webs.Zip(list).Select(z => $"{z.First.Section.Name}|{z.Second.WeldLength}"))}";
