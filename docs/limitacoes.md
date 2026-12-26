@@ -1001,6 +1001,10 @@ Já feito (C1, parte 1): agressividade, classe mínima, água/cimento, cobriment
 
 | Item | Situação |
 | --- | --- |
+| Bloco com estaca sob o pilar (1, 5 e 7 estacas) | Prática. `PileCapGeneral` não resolve a estaca sob o pilar e a verificação sai reprovada, com aproveitamento infinito e sem nota (achado no prédio de Araújo, cap. 9). |
+| Bloco: biela junto à estaca | Prática. A tensão usa a área da estaca, sem a ampliação até o tirante que Araújo e outros autores adotam; blocos usuais em C25 reprovam (P3 do livro: 0,95 contra 2,3). |
+| Opções que o prédio de Araújo usa e o Reação não tem | Prática. Contraflecha descontada da flecha, borda de laje rotulada na viga, φ de fluência digitado e força de arrasto global (Ca) no vento estático. |
+| Sequência construtiva sem caso permanente | Prática. Com a opção ligada e nenhum caso de natureza permanente, o cálculo ignora a opção sem avisar. |
 | Dados não conferidos com o texto | A NBR 6118:2023 não estava na pasta; o arquivo `nbr6118-2023.json` está `pendente` (Tabelas 6.1, 7.1, 7.2 e 12.1 lançadas pela edição de 2014). |
 | Retângulo equivalente de 2023 | αc = 0,85·ηc e λ = 0,8 − (fck − 50)/400 acima de C50 tirados de resumo de terceiros; conferir no item 17.2.2 de 2023. |
 | Nota da Tabela 7.2 | O cobrimento menor nas faces superiores com revestimento seco não foi lançado. |
