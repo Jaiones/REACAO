@@ -359,9 +359,10 @@ public sealed partial class ConcreteMemberDesigner
             var phiMax = Math.Max(face.Max(bar => bar.Diameter), runFace.Select(o => o.Diameter).DefaultIfEmpty(0).Max());
             var gap = Math.Max(Math.Max(0.020, phiMax), 1.2 * aggregate);
             // Maior φ da mesma face nos vizinhos alinhados: o deslocamento do traspasse por contato encosta na barra mais grossa.
-            var phiNeighbour = new[] { neighbourStart, neighbourEnd }.OfType<int>()
-                .Select(id => SavedBeamDetail(model, id, forces)?.Result.Bars.Where(o => o.Bottom == bottom).Select(o => o.Diameter).DefaultIfEmpty(0).Max() ?? 0)
-                .DefaultIfEmpty(0).Max();
+            // Por ponta: a barra que passa no início encosta na do vizinho de lá, não na mais grossa dos dois lados.
+            double PhiNeighbour(int? id) => id is { } k
+                ? SavedBeamDetail(model, k, forces)?.Result.Bars.Where(o => o.Bottom == bottom).Select(o => o.Diameter).DefaultIfEmpty(0).Max() ?? 0 : 0;
+            var (phiNeighbourStart, phiNeighbourEnd) = (PhiNeighbour(neighbourStart), PhiNeighbour(neighbourEnd));
             var free = b - 2 * (c + t) - phiMax; // entre os eixos das barras dos cantos
             // Quantas cabem: n·φ + (n − 1)·folga ≤ largura livre entre estribos, como na BarChoice (verificação CAMADAS).
             var perLayer = Math.Max(2, (int)Math.Floor((free + phiMax + gap) / (phiMax + gap) + 1e-9));
@@ -484,14 +485,15 @@ public sealed partial class ConcreteMemberDesigner
                     {
                         // Encostada na barra do vizinho (a mais grossa da face dele): ao lado anda a soma dos raios; na altura,
                         // o φ dela (a profundidade já conta o raio desta). Ao lado cairia sobre a barra do pilar: também na altura.
-                        var partner = Math.Max(phiNeighbour, 1e-3);
+                        var partner = Math.Max(Math.Max(barFrom < 0 ? phiNeighbourStart : 0, barTo > m.Length ? phiNeighbourEnd : 0), 1e-3);
                         var step = (phi + partner) / 2;
                         var pitch = ys.Length > 1 ? ys.Zip(ys.Skip(1), (p, q) => q - p).Min() : double.MaxValue;
                         // Nem sobre outra barra desta camada já deslocada (a do meio, tirada do pilar, pode ter passado do meio).
                         var aside = y + (y <= b / 2 + 1e-9 ? step : -step);
                         bool Touches(double y2) => shiftedBars.Any(o => o.Layer == layer && o.From < barTo - 1e-9 && o.To > barFrom + 1e-9
                             && Math.Abs(o.Depth - depth) < 1e-9 && Math.Abs(o.Y - y2) < (o.Phi + phi) / 2 - 1e-9);
-                        if (pitch < 2 * step + phi - 1e-9 || HitsColumn(aside, phi) || Touches(aside))
+                        // Ao lado ela corre o vão inteiro: precisa da folga de 18.3.2.2 até a posição vizinha, não só caber.
+                        if (pitch - step < phi + gap - 1e-9 || HitsColumn(aside, phi) || Touches(aside))
                             depth += partner;
                         else
                             y = aside;
@@ -616,7 +618,10 @@ public sealed partial class ConcreteMemberDesigner
         var dir = (m.EndPoint - m.StartPoint).Normalized();
         return model.Members.Where(o => o.Id != m.Id && (o.Start == node || o.End == node) && IsConcrete(o.Material)
             && model.EffectiveDesign(o).Role != MemberRole.Column
-            && Math.Abs(Math.Abs(Vector3.Dot((o.EndPoint - o.StartPoint).Normalized(), dir)) - 1) < 1e-6).Select(o => (int?)o.Id).Min();
+            && Math.Abs(Math.Abs(Vector3.Dot((o.EndPoint - o.StartPoint).Normalized(), dir)) - 1) < 1e-6
+            // Mudança de largura: as barras da mais larga não cabem na grade da mais estreita (o canto fica fora da gaiola
+            // dela); cada uma para no pilar com gancho, verificada como apoio extremo (ANCORAGEM_APOIO).
+            && (WebOf(o) is not var (bo, _) || WebOf(m) is not var (bm, _) || Math.Abs(bo - bm) < 1e-6)).Select(o => (int?)o.Id).Min();
     }
 
     /// <summary>
