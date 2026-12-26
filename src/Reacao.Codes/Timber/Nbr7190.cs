@@ -13,7 +13,7 @@ public enum TimberLoadClass
     Instantaneous,
 }
 
-/// <summary>Produto de madeira: define o βc da estabilidade (6.5.5). As duas colunas usam o mesmo k_mod (Tabelas 4 e 5).</summary>
+/// <summary>Produto de madeira: define o βc da estabilidade (6.5.5) e o k_mod3 da madeira colada (6.7.4.9). As duas colunas usam os mesmos k_mod1 e k_mod2 (Tabelas 4 e 5).</summary>
 public enum TimberProduct
 {
     /// <summary>Madeira serrada ou roliça (βc = 0,2).</summary>
@@ -31,7 +31,7 @@ public enum TimberProduct
 /// <param name="E005">Módulo característico E_0,05 (5.8.7): 0,7·E_0,med na Tabela 2, da Tabela 3 nas coníferas.</param>
 /// <param name="E0ef">Módulo efetivo k_mod·E_0,med, para a estabilidade lateral das vigas (5.8.7).</param>
 /// <param name="Fc0k">Resistência característica à compressão, para a esbeltez relativa (6.5.4).</param>
-/// <param name="Kmod">k_mod = k_mod1·k_mod2 (5.8.4).</param>
+/// <param name="Kmod">k_mod = k_mod1·k_mod2 (5.8.4), vezes k_mod3 na madeira colada (6.7.4.9).</param>
 /// <param name="BetaC">βc da curva de estabilidade (6.5.5).</param>
 public sealed record TimberStrengths(double Fc0d, double Ft0d, double Fmd, double Fvd, double E005, double E0ef, double Fc0k, double Kmod, double BetaC);
 
@@ -50,6 +50,9 @@ public static class Nbr7190
 
     /// <summary>γ_w para tensões de cisalhamento (5.8.5).</summary>
     public const double GammaShear = 1.8;
+
+    /// <summary>k_mod3 = C_e·C_c·C_t (6.7.4.9) da MLC reta com emendas dentadas nas lamelas (C_e = 0,95) e até 38 °C.</summary>
+    public const double GluedKmod3 = 0.95;
 
     /// <summary>Índice de esbeltez máximo de peças comprimidas (6.5.3).</summary>
     public const double MaxSlenderness = 140;
@@ -99,18 +102,22 @@ public static class Nbr7190
         ["C35"] = (35, 21, 8_700), ["C40"] = (40, 24, 9_400), ["C45"] = (45, 27, 10_000), ["C50"] = (50, 30, 11_000),
     };
 
-    /// <summary>Valores de cálculo da classe (6.2.6 e 5.8.7).</summary>
-    public static TimberStrengths Strengths(TimberClass timber, TimberLoadClass load, int moistureClass, TimberProduct product)
+    /// <summary>
+    /// Valores de cálculo da classe (6.2.6 e 5.8.7). Na madeira colada as resistências levam também o k_mod3 de 6.7.4.9
+    /// (<paramref name="kmod3"/>, ou <see cref="GluedKmod3"/> quando nulo); E_0,ef é só k_mod1·k_mod2·E_0,med (5.8.7).
+    /// </summary>
+    public static TimberStrengths Strengths(TimberClass timber, TimberLoadClass load, int moistureClass, TimberProduct product, double? kmod3 = null)
     {
         ArgumentNullException.ThrowIfNull(timber);
-        var kmod = Kmod1(load) * Kmod2(moistureClass);
+        var stiffness = Kmod1(load) * Kmod2(moistureClass);
+        var kmod = product == TimberProduct.Glued ? stiffness * (kmod3 ?? GluedKmod3) : stiffness;
         var fc0d = kmod * timber.Fc0k / GammaNormal;
         var fvd = kmod * timber.Fv0k / GammaShear;
         var betaC = product == TimberProduct.Solid ? 0.2 : 0.1;
         const double MPa = 1000;
         return Structural.TryGetValue(timber.Name, out var t)
-            ? new(fc0d, kmod * t.Ft0k * MPa / GammaNormal, kmod * t.Fmk * MPa / GammaNormal, fvd, t.E005 * MPa, kmod * timber.E0Mean, timber.Fc0k, kmod, betaC)
-            : new(fc0d, fc0d, fc0d, fvd, 0.7 * timber.E0Mean, kmod * timber.E0Mean, timber.Fc0k, kmod, betaC);
+            ? new(fc0d, kmod * t.Ft0k * MPa / GammaNormal, kmod * t.Fmk * MPa / GammaNormal, fvd, t.E005 * MPa, stiffness * timber.E0Mean, timber.Fc0k, kmod, betaC)
+            : new(fc0d, fc0d, fc0d, fvd, 0.7 * timber.E0Mean, stiffness * timber.E0Mean, timber.Fc0k, kmod, betaC);
     }
 
     /// <summary>Esbeltez relativa λ_rel = (λ/π)·√(f_c0,k/E_0,05) (6.5.4).</summary>
