@@ -32,7 +32,7 @@ public sealed record SlabFlexureRow(int Plate, string Name, double Thickness, do
 
 /// <summary>Punção num pilar que apoia a laje sem vigas (NBR 6118:2023, 19.5), na combinação que governa.</summary>
 /// <param name="Plate">A placa, ou a primeira delas quando várias se encontram no pilar.</param>
-/// <param name="Position">Interno, borda ou canto, pelo ângulo de laje em volta do nó, somadas as placas que se encontram nele.</param>
+/// <param name="Position">Interno, borda ou canto, pelo ângulo de laje em volta do nó, somadas as placas que se encontram nele, e pelas bordas livres a menos de 2d do pilar.</param>
 /// <param name="Fsd">Força de punção: o normal do pilar de baixo menos o do de cima, kN; no pilar que nasce na laje (radier), o normal dele.</param>
 /// <param name="TendonLift">Σ Pk,inf·sen α dos cabos que atravessam C' (19.5.5), kN; a conta usa FSd − ela.</param>
 /// <param name="Utilization">O maior entre τSd/τRd2 no contorno C e τSd/τRd1 no C' (acima de 1 no C' pede armadura de punção).</param>
@@ -139,22 +139,23 @@ public static partial class SlabChecks
                 continue;
             }
 
-            // shortcut: c1 = largura (y local) e c2 = altura (z local) da seção, sem girar para a borda; com pilar girado em relação à borda, informar no memorial.
+            // c1 = largura (y local) e c2 = altura (z local) da seção; planta nos eixos dela, com o pilar girado ou não.
             var (c1, c2) = (b.YMax - b.YMin, b.ZMax - b.ZMin);
-            var position = PositionOf(around.Sum(s => AngleAt(s.Plate, node)));
+            var plan = PlanOf(node, column);
+            var (position, edges) = PositionOf(around.Select(s => s.Plate).ToList(), node, plan, c1, c2, 2 * (dx + dy) / 2);
             var perShell = around.SelectMany(s => s.PerShell).ToDictionary(kv => kv.Key, kv => kv.Value);
             var (rhoTop, rhoBottom) = (Rho(set.Model, node, perShell, thinnest.Flexure, dx, dy, false), Rho(set.Model, node, perShell, thinnest.Flexure, dx, dy, true));
             var piles = below is null ? document.PileGroups.SelectMany(g => g.Nodes, (g, id) => (g.Diameter, Node: document.Nodes.FirstOrDefault(n => n.Id == id)))
                 .Where(p => p.Node is not null && around.Any(s => OnPlane(s.Plate, p.Node))).ToList() : [];
             // Capitel ou ábaco em volta do pilar interno; senão, aberturas a menos de 8d do contorno C (só pilar interno).
             // shortcut: capitel só quando está inteiro numa placa; repartido entre placas fica de fora, a favor da segurança.
-            var capital = position == PunchingPosition.Interior && around.Count == 1 ? Capital(document, plate, node, c1, c2, dx) : null;
+            var capital = position == PunchingPosition.Interior && around.Count == 1 ? Capital(plate, node, plan, c1, c2, dx) : null;
             var openings = position == PunchingPosition.Interior && capital is null
-                ? around.SelectMany(s => Openings(s.Plate, node, c1, c2, (dx + dy) / 2)).ToArray() : [];
+                ? around.SelectMany(s => Openings(s.Plate, plan, c1, c2, (dx + dy) / 2)).ToArray() : [];
             var kind = capital is not null ? PunchingCase.Capital : openings.Length > 0 ? PunchingCase.Openings : PunchingCase.Plain;
             // Laje protendida: os cabos inclinados que atravessam C' aliviam a força (19.5.5). Só no pilar interno; na borda
             // e no canto o contorno reduzido e a ancoragem perto pedem outro traçado, e a conta fica a favor da segurança.
-            var lift = position == PunchingPosition.Interior ? around.Sum(s => TendonLift(s.Plate, node, c1, c2, (dx + dy) / 2)) : 0;
+            var lift = position == PunchingPosition.Interior ? around.Sum(s => TendonLift(s.Plate, plan, c1, c2, (dx + dy) / 2)) : 0;
             PunchingRow? worst = null;
             string? missing = ultimate.Count == 0 ? "Não há combinações últimas nos resultados: punção não verificada." : null;
             foreach (var combination in ultimate)
@@ -173,22 +174,35 @@ public static partial class SlabChecks
                 var reaction = Math.Abs(upward);
                 var (rhoX, rhoY) = upward < 0 ? rhoBottom : rhoTop;
                 var tendons = upward < 0 ? 0 : lift; // o cabo que sobe junto ao pilar só alivia a laje que apoia nele
-                var relief = piles.Count == 0 || upward >= 0 ? 0 : PiledRaft.InsideC1(new RaftColumn(node.X, node.Y, c1, c2, reaction),
-                    piles.Select(p => new RaftPile(p.Node!.X, p.Node.Y, p.Diameter, 0, PileReaction(set, combination, p.Node.Id) ?? 0, 0)),
+                var relief = piles.Count == 0 || upward >= 0 ? 0 : PiledRaft.InsideC1(new RaftColumn(0, 0, c1, c2, reaction),
+                    piles.Select(p => (At: plan(new(p.Node!.X, p.Node.Y, p.Node.Z)), p.Diameter, p.Node)).Select(p => new RaftPile(p.At.X, p.At.Y, p.Diameter, 0, PileReaction(set, combination, p.Node.Id) ?? 0, 0)),
                     (dx + dy) / 2).Sum(p => Math.Max(p.Design, 0));
                 var fsd = Math.Max(0, reaction - tendons - relief);
                 var msd1 = Math.Abs((bottom?.Mz ?? 0) - (top?.Mz ?? 0));
                 var msd2 = Math.Abs((bottom?.My ?? 0) - (top?.My ?? 0));
-                var (result, u) = position switch
+                (PunchingResult Result, double Utilization) At(double force) => position switch
                 {
-                    PunchingPosition.Corner => Plain(Punching.Corner(c1, c2, dx, dy, rhoX, rhoY, fsd, concrete, msd1, thickness)),
-                    PunchingPosition.Edge => Plain(Punching.Edge(c1, c2, dx, dy, rhoX, rhoY, fsd, concrete, msd1, msd2, thickness)),
+                    // C1 é o lado perpendicular à borda livre, com o momento desse plano; no canto, cada borda é a adotada na sua vez.
+                    PunchingPosition.Corner => edges.Select(along => Plain(along
+                        ? Punching.Corner(c1, c2, dx, dy, rhoX, rhoY, force, concrete, msd1, thickness)
+                        : Punching.Corner(c2, c1, dx, dy, rhoX, rhoY, force, concrete, msd2, thickness))).MaxBy(x => x.Item2),
+                    PunchingPosition.Edge => edges.Select(along => Plain(along
+                        ? Punching.Edge(c1, c2, dx, dy, rhoX, rhoY, force, concrete, msd1, msd2, thickness)
+                        : Punching.Edge(c2, c1, dx, dy, rhoX, rhoY, force, concrete, msd2, msd1, thickness))).MaxBy(x => x.Item2),
                     _ when capital is { } cap => WithCapital(Punching.InteriorWithCapital(c1, c2, cap.Lc, cap.Dc, cap.Dc, (dx + dy) / 2,
-                        rhoX, rhoY, fsd, concrete, msd1, msd2, cap.Thickness)),
-                    _ when openings.Length > 0 => Plain(Punching.InteriorWithOpenings(c1, c2, dx, dy, rhoX, rhoY, fsd, concrete, openings,
+                        rhoX, rhoY, force, concrete, msd1, msd2, cap.Thickness)),
+                    _ when openings.Length > 0 => Plain(Punching.InteriorWithOpenings(c1, c2, dx, dy, rhoX, rhoY, force, concrete, openings,
                         msd1, msd2, thickness)),
-                    _ => Plain(Punching.Interior(c1, c2, dx, dy, rhoX, rhoY, fsd, concrete, msd1, msd2, thickness)),
+                    _ => Plain(Punching.Interior(c1, c2, dx, dy, rhoX, rhoY, force, concrete, msd1, msd2, thickness)),
                 };
+                var (result, u) = At(fsd);
+                if (relief > 0)
+                {
+                    // A estaca fora do pilar alivia C', não o contorno C na face: ali passa a força inteira.
+                    var (face, _) = At(Math.Max(0, reaction - tendons));
+                    (result, u) = (result with { TauSdC = face.TauSdC }, Math.Max(u, face.TauSdC / face.TauRd2));
+                }
+
                 if (worst is null || u > worst.Utilization)
                     worst = new PunchingRow(column.Id, plate.Id, position, combination, reaction, msd1, msd2, result, u, kind, tendons) { PileRelief = relief };
             }
@@ -223,8 +237,19 @@ public static partial class SlabChecks
         return (worst with { TauSdC = r.AtColumn.TauSdC, TauRd2 = r.AtColumn.TauRd2 }, Math.Max(r.AtColumn.TauSdC / r.AtColumn.TauRd2, u));
     }
 
-    // Capitel (região Drop) que contém o pilar: ℓc é o menor balanço da face do pilar à borda (eixos X e Y globais).
-    private static (double Lc, double Dc, double Thickness)? Capital(StructuralModel document, Plate plate, Node node, double c1, double c2, double d)
+    // Planta com origem no nó e eixos nos lados do pilar: X ao longo de c1 (y local) e Y ao longo de c2 (z local).
+    private static Func<Vector3, (double X, double Y)> PlanOf(Node node, Member column)
+    {
+        var a = column.LocalAxes();
+        return p =>
+        {
+            var (x, y, z) = (p.X - node.X, p.Y - node.Y, p.Z - node.Z);
+            return (x * a[1, 0] + y * a[1, 1] + z * a[1, 2], x * a[2, 0] + y * a[2, 1] + z * a[2, 2]);
+        };
+    }
+
+    // Capitel (região Drop) que contém o pilar: ℓc é o menor balanço da face do pilar à borda, nos eixos do pilar.
+    private static (double Lc, double Dc, double Thickness)? Capital(Plate plate, Node node, Func<Vector3, (double X, double Y)> plan, double c1, double c2, double d)
     {
         var p = new Vector3(node.X, node.Y, node.Z);
         var normal = PlaneGeometry.Normal(plate.Outline);
@@ -232,8 +257,8 @@ public static partial class SlabChecks
         {
             if (r.Kind != SlabRegionKind.Drop || r.Thickness is not { } t || t <= plate.Thickness || !Inside(r.Outline, p, normal))
                 continue;
-            var lc = Math.Min(Math.Min(r.Outline.Max(v => v.X) - node.X, node.X - r.Outline.Min(v => v.X)) - c1 / 2,
-                Math.Min(r.Outline.Max(v => v.Y) - node.Y, node.Y - r.Outline.Min(v => v.Y)) - c2 / 2);
+            var o = r.Outline.Select(plan).ToList();
+            var lc = Math.Min(Math.Min(o.Max(v => v.X), -o.Min(v => v.X)) - c1 / 2, Math.Min(o.Max(v => v.Y), -o.Min(v => v.Y)) - c2 / 2);
             if (lc > 0)
                 return (lc, d + (t - plate.Thickness), t);
         }
@@ -241,9 +266,10 @@ public static partial class SlabChecks
         return null;
     }
 
-    // Aberturas da laje como retângulos com origem no centro do pilar (x global paralelo a c1); a conta descarta as longe.
-    private static SlabOpening[] Openings(Plate plate, Node node, double c1, double c2, double d) =>
-        (plate.Openings ?? []).Select(o => new SlabOpening(o.Min(v => v.X) - node.X, o.Min(v => v.Y) - node.Y, o.Max(v => v.X) - node.X, o.Max(v => v.Y) - node.Y))
+    // Aberturas da laje como retângulos nos eixos do pilar, com origem no centro dele; a conta descarta as longe.
+    private static SlabOpening[] Openings(Plate plate, Func<Vector3, (double X, double Y)> plan, double c1, double c2, double d) =>
+        (plate.Openings ?? []).Select(x => x.Select(plan).ToList())
+            .Select(o => new SlabOpening(o.Min(v => v.X), o.Min(v => v.Y), o.Max(v => v.X), o.Max(v => v.Y)))
             .Where(o =>
             {
                 var gx = Math.Max(0, Math.Max(o.MinX - c1 / 2, -c1 / 2 - o.MaxX));
@@ -495,8 +521,48 @@ public static partial class SlabChecks
     }
 
     // Volta inteira de laje é interno; metade ou mais (inclusive canto reentrante, a favor da segurança) é borda; menos é canto.
-    private static PunchingPosition PositionOf(double angle) =>
-        angle > 2 * Math.PI - 0.01 ? PunchingPosition.Interior : angle > Math.PI - 0.01 ? PunchingPosition.Edge : PunchingPosition.Corner;
+    // A borda livre a menos de 2d da face corta o contorno C' e também vale, mesmo com o nó para dentro da laje. Edges: cada
+    // borda livre pelo lado do pilar perpendicular a ela (true: c1).
+    // shortcut: borda enviesada em relação ao pilar usa o lado mais perto da perpendicular.
+    private static (PunchingPosition Position, bool[] Edges) PositionOf(IReadOnlyList<Plate> plates, Node node,
+        Func<Vector3, (double X, double Y)> plan, double c1, double c2, double reach)
+    {
+        var angle = plates.Sum(p => AngleAt(p, node));
+        var center = new Vector3(node.X, node.Y, node.Z);
+        var edges = new HashSet<bool>();
+        foreach (var plate in plates)
+        {
+            var o = plate.Outline;
+            var normal = PlaneGeometry.Normal(o);
+            for (var i = 0; i < o.Count; i++)
+            {
+                var (a, b) = (o[i], o[(i + 1) % o.Count]);
+                var along = b - a;
+                var length = along.Length;
+                if (length <= Tolerance)
+                    continue;
+                var t = Math.Clamp(Vector3.Dot(center - a, along) / (length * length), 0, 1);
+                var near = a + along * t;
+                var (x, y) = plan(near);
+                var gap = Math.Sqrt(Math.Pow(Math.Max(Math.Abs(x) - c1 / 2, 0), 2) + Math.Pow(Math.Max(Math.Abs(y) - c2 / 2, 0), 2));
+                if (gap >= reach)
+                    continue;
+                // Livre: logo depois da borda, a 1 cm da ponta para dentro dela, não há laje.
+                var inner = a + along * Math.Clamp(t, Math.Min(0.01 / length, 0.5), Math.Max(1 - 0.01 / length, 0.5));
+                var outside = inner + Vector3.Cross(along, normal) * (0.01 / length);
+                if (plates.Any(p => p != plate && Inside(p.Outline, outside, normal)))
+                    continue;
+                var (ax, ay) = (plan(b).X - plan(a).X, plan(b).Y - plan(a).Y);
+                edges.Add(Math.Abs(ax) <= Math.Abs(ay));
+            }
+        }
+
+        var position = angle < Math.PI - 0.01 ? PunchingPosition.Corner
+            : angle > Math.PI + 0.01 && angle < 2 * Math.PI - 0.01 ? PunchingPosition.Edge
+            : edges.Count switch { 0 => PunchingPosition.Interior, 1 => PunchingPosition.Edge, _ => PunchingPosition.Corner };
+        // Sem borda achada (laje fina junto a outra de fora da conta): os dois lados, valendo o pior. No canto, sempre os dois.
+        return (position, edges.Count == 0 || position == PunchingPosition.Corner ? [true, false] : [.. edges]);
+    }
 
     // Ângulo em volta do ponto coberto pela placa, rad: 2π dentro dela, π num lado e o ângulo interno num vértice.
     private static double AngleAt(Plate plate, Node n)

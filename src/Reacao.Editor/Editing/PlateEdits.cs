@@ -102,7 +102,7 @@ public static class PlateEdits
             var plate = new Plate(id, outline.Select(v => new Vector3(v.X, v.Y, v.Z)).ToList(), spec.Thickness, spec.Material, spec.MeshSize) { Kind = kind };
             if (plate.Validate() is { Count: > 0 } errors)
                 throw new InvalidOperationException(errors[0]);
-            var next = d with { Plates = d.Plates.Add(id, plate) };
+            var next = ModelBridge.SlabsFacingUp(d with { Plates = d.Plates.Add(id, plate) });
             if (report is not null)
             {
                 var mesh = Mesh(next, id);
@@ -185,7 +185,7 @@ public static class PlateEdits
     /// <summary>Troca o contorno da placa (uma edição); contorno que não passa na validação não muda nada.</summary>
     public static EditCommand SetOutline(int plateId, IReadOnlyList<Vec3> outline) =>
         new("edit.plateOutline", d => OutlineProblem(d, plateId, outline) is null && d.Plates.TryGetValue(plateId, out var p)
-            ? d with { Plates = d.Plates.SetItem(plateId, p with { Outline = outline.Select(v => new Vector3(v.X, v.Y, v.Z)).ToList() }) }
+            ? ModelBridge.SlabsFacingUp(d with { Plates = d.Plates.SetItem(plateId, p with { Outline = outline.Select(v => new Vector3(v.X, v.Y, v.Z)).ToList() }) })
             : d, plateId);
 
     /// <summary>Troca o papel (laje ou parede) das placas; parede fora de plano vertical não muda.</summary>
