@@ -262,4 +262,26 @@ public class IfcStructureLayoutTests
         Assert.DoesNotContain(layout.Columns, c => Math.Abs(c.X - 5) < 0.2 && c.Y > 4.4 && c.Y < 5.6);
         Assert.Contains(layout.Columns, c => Math.Abs(c.X - 10) < 1e-6 && Math.Abs(c.Y - 5.75) < 1e-6);
     }
+
+    /// <summary>
+    /// Mesmo salão do teste da porta, com a divisória em x = 5 de vidro pelo tipo ("Storefront") e sem aberturas: ela não leva
+    /// viga (vidro nunca é estrutural), e a grade do pano de 15 × 10 m não põe pilar sobre ela calado: a linha mais perto
+    /// (x = 5) sai do vidro.
+    /// </summary>
+    [Fact]
+    public void Grid_keeps_columns_off_glass_walls()
+    {
+        static IfcPlanWall W(double x1, double y1, double x2, double y2, double t = 0.2) => new("Térreo", null, x1, y1, x2, y2, t) { Height = 3 };
+        var glass = W(5, 0.1, 5, 9.9, 0.2) with { TypeName = "Storefront" };
+        var plan = new IfcPlan([new IfcPlanStorey("Térreo", 0)], [], [])
+        {
+            Walls = [W(0, 0, 15, 0), W(0, 10, 15, 10), W(0, 0.1, 0, 9.9), W(15, 0.1, 15, 9.9), glass],
+        };
+
+        Assert.False(IfcStructureLayout.Structural(plan)(glass));
+        var layout = IfcStructureLayout.Propose(plan);
+
+        Assert.DoesNotContain(layout.Beams, b => Math.Abs(b.X1 - 5) < 0.01 && Math.Abs(b.X2 - 5) < 0.01);
+        Assert.DoesNotContain(layout.Columns, c => Math.Abs(c.X - 5) < 0.2 && c.Y > 0.5 && c.Y < 9.5);
+    }
 }

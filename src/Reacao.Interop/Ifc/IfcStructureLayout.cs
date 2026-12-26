@@ -42,8 +42,9 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
     public static Func<IfcPlanWall, bool> Structural(IfcPlan plan)
     {
         var declared = plan.Walls.Any(w => w.IsExternal != true && w.LoadBearing == true);
+        // parede de vidro (pelo tipo) não leva viga nem pilar, mesmo grossa
         return w => w.LoadBearing == true
-            || (w.Thickness >= MinStructuralThickness - 1e-9 && (w.IsExternal == true || !declared || w.LoadBearing is null));
+            || (w.Thickness >= MinStructuralThickness - 1e-9 && (w.IsExternal == true || !declared || w.LoadBearing is null) && !IsGlass(w));
     }
 
     /// <summary>Distância (m) abaixo da qual dois pontos de pilar viram um só.</summary>
@@ -51,6 +52,12 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
 
     /// <summary>Comprimento (m) abaixo do qual uma viga some e as duas pontas viram uma.</summary>
     private const double MinBeam = 0.3;
+
+    /// <summary>Nome de tipo de parede que é vidro (pano de vidro, vitrine, fachada-cortina), em português ou inglês.</summary>
+    private static bool IsGlass(IfcPlanWall w) => w.TypeName is { } t && GlassType.IsMatch(t);
+
+    private static readonly System.Text.RegularExpressions.Regex GlassType =
+        new(@"vidro|glass|glaz|curtain|storefront|cortina|vitrine", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     /// <summary>Distância (m) abaixo da qual dois pilares do mesmo pavimento viram um só, mesmo sem viga entre eles.</summary>
     private const double ColumnGap = 1.5;
@@ -94,7 +101,7 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
         {
             var layout = Layout(plan, used, maxSpan, topHeight, storeys, align, maxSlabSpan, spanFor, minColumnSpacing);
             var added = round >= 30 ? [] : layout.Slabs.Where(f => f.ShortSpan > maxSlabSpan)
-                .Select(f => plan.Walls.Where(w => !used.Contains(w) && w.Storey == f.Storey && Inside(((w.X1 + w.X2) / 2, (w.Y1 + w.Y2) / 2), f.Outline))
+                .Select(f => plan.Walls.Where(w => !used.Contains(w) && !IsGlass(w) && w.Storey == f.Storey && Inside(((w.X1 + w.X2) / 2, (w.Y1 + w.Y2) / 2), f.Outline))
                     .MaxBy(w => w.Length))
                 .OfType<IfcPlanWall>().Distinct().ToList();
             if (added.Count == 0)
@@ -154,6 +161,12 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
         // Pilar da grade fora de porta e janela: a linha anda (até 1/4 do vão) até nenhum cruzamento dela, com as outras
         // linhas ou com as paredes, cair num vão de abertura (batentes com 10 cm de folga).
         var holes = plan.Walls.Where(w => w.Openings.Count > 0 && w.Length > Merge).ToList();
+        // vidro: fachada-cortina (IfcCurtainWall) e parede cujo tipo diz vidro; pilar não cai nele, como na porta
+        var glass = plan.Lines.Where(l => l.Layer.EndsWith(" · IfcCurtainWall", StringComparison.Ordinal))
+            .Select(l => ((l.X1, l.Y1), (l.X2, l.Y2)))
+            .Concat(plan.Walls.Where(IsGlass).Select(w => ((w.X1, w.Y1), (w.X2, w.Y2))))
+            .ToList();
+        bool Bad((double X, double Y) p) => InOpening(p) || glass.Any(g => Distance(p, g.Item1, g.Item2) < 0.15);
         bool InOpening((double X, double Y) p) => holes.Any(w =>
         {
             var (ux, uy) = ((w.X2 - w.X1) / w.Length, (w.Y2 - w.Y1) / w.Length);
@@ -176,17 +189,22 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
             {
                 var x = c + shift;
                 var crossings = others.Select(o => alongU ? ToPlan(o, x) : ToPlan(x, o)).Concat(WallCrossings(alongU, x));
-                if (!crossings.Any(InOpening))
+                if (!crossings.Any(Bad))
                     return x;
             }
 
             return c;
         }
 
-        if (holes.Count > 0)
+        var doubtful = new List<(double X, double Y)>();
+        if (holes.Count > 0 || glass.Count > 0)
         {
             us = us.Select(u => Clear(u, false, vs)).ToList();
             vs = vs.Select(v => Clear(v, true, us)).ToList();
+            // o que nem assim saiu do vão vira aviso, em vez de pilar calado na porta ou no vidro
+            doubtful = us.SelectMany(u => vs.Select(v => ToPlan(u, v)))
+                .Concat(us.SelectMany(u => WallCrossings(false, u))).Concat(vs.SelectMany(v => WallCrossings(true, v)))
+                .Where(p => Bad(p) && boxes.Any(b => p.X >= b.X0 - 0.5 && p.X <= b.X1 + 0.5 && p.Y >= b.Y0 - 0.5 && p.Y <= b.Y1 + 0.5)).Distinct().ToList();
         }
         const double step = 0.25, overshoot = 0.3;
         var extra = new List<IfcPlanWall>();
@@ -222,7 +240,14 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
         if (extra.Count == 0)
             return layout;
         var grid = Layout(plan, used, maxSpan, topHeight, storeys, align, maxSlabSpan, spanFor, minColumnSpacing, extra);
-        return grid with { Warnings = [.. grid.Warnings, $"{extra.Count} trecho(s) de viga em grade nos panos sem parede estrutural (linhas a até {F(maxSpan)} m, alinhadas aos pilares dos outros pavimentos)."] };
+        // só pilar novo da grade (o que já estava nas paredes não muda)
+        var notes = doubtful.Where(p => grid.Columns.Any(c => Near(c.X, c.Y, p.X, p.Y)) && !layout.Columns.Any(c => Near(c.X, c.Y, p.X, p.Y)))
+            .DistinctBy(p => (Math.Round(p.X, 2), Math.Round(p.Y, 2)))
+            .Select(p => $"Pilar da grade em ({F(p.X)}; {F(p.Y)}) cai em porta, janela ou vidro mesmo depois de mover a linha: confira a posição.");
+        return grid with
+        {
+            Warnings = [.. grid.Warnings, $"{extra.Count} trecho(s) de viga em grade nos panos sem parede estrutural (linhas a até {F(maxSpan)} m, alinhadas aos pilares dos outros pavimentos).", .. notes],
+        };
     }
 
     private static (double X, double Y) Centroid(IReadOnlyList<(double X, double Y)> p) => (p.Average(q => q.X), p.Average(q => q.Y));
@@ -356,6 +381,23 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
             storeyBeams = storeyBeams.Select(x => (A: Plumb((x.X1, x.Y1)), B: Plumb((x.X2, x.Y2)), Beam: x))
                 .Where(x => double.Hypot(x.B.X - x.A.X, x.B.Y - x.A.Y) >= Merge)
                 .Select(x => x.Beam with { X1 = x.A.X, Y1 = x.A.Y, X2 = x.B.X, Y2 = x.B.Y }).ToList();
+            // Pontas a menos de Merge uma da outra (paredes desencontradas, linha da grade que para rente à parede) viram a
+            // mesma; sem isso a viga ficava solta, em balanço, a milímetros da outra. Valem primeiro os pilares de baixo.
+            var reps = new List<(double X, double Y)>(below);
+            (double X, double Y) Rep((double X, double Y) p)
+            {
+                foreach (var q in reps)
+                    if (Near(q.X, q.Y, p.X, p.Y))
+                        return q;
+                reps.Add(p);
+                return p;
+            }
+
+            points = points.Select(Rep).Distinct().ToList();
+            splits = splits.Select(Rep).Distinct().ToList();
+            storeyBeams = storeyBeams.Select(x => (A: Rep((x.X1, x.Y1)), B: Rep((x.X2, x.Y2)), Beam: x))
+                .Where(x => double.Hypot(x.B.X - x.A.X, x.B.Y - x.A.Y) >= Merge)
+                .Select(x => x.Beam with { X1 = x.A.X, Y1 = x.A.Y, X2 = x.B.X, Y2 = x.B.Y }).ToList();
             storeyBeams = Unique(storeyBeams, points);
             // Viga de poucos centímetros entre pontos de paredes diferentes (espessuras desencontradas): as duas pontas viram
             // uma, a que tem pilar embaixo ou recebe mais vigas.
@@ -466,6 +508,11 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                 }
 
             var cols = points.Where(p => !Thinned(p)).ToList();
+            // Ponta de viga sem nada (nem outra viga, nem pilar) e longe demais para balanço: ganha pilar.
+            foreach (var b in storeyBeams.Where(b => b.Length > MinStub).ToList())
+                foreach (var e in new[] { (X: b.X1, Y: b.Y1), (X: b.X2, Y: b.Y2) })
+                    if (At(e).Count == 1 && !cols.Any(c => Near(c.X, c.Y, e.X, e.Y)))
+                        cols.Add(e);
             if (below.Count > 0)
                 foreach (var p in cols.Where(p => !below.Any(q => double.Hypot(q.X - p.X, q.Y - p.Y) < Merge)))
                 {
@@ -492,7 +539,8 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
 
             columns.AddRange(cols.Select(p => new IfcProposedColumn(group.Key, p.X, p.Y, bottom, top)));
             beams.AddRange(storeyBeams);
-            foreach (var face in Faces(storeyBeams))
+            var nodes = storeyBeams.SelectMany(b => new[] { (X: b.X1, Y: b.Y1), (X: b.X2, Y: b.Y2) }).Distinct().ToList();
+            foreach (var face in Faces(storeyBeams).Select(f => WithNodes(f, nodes)))
             {
                 var (shortSpan, longSpan) = Spans(face);
                 // Fresta entre paredes paralelas (shaft, parede dupla) não é laje.
@@ -512,8 +560,8 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
         var merged = new List<IfcProposedColumn>();
         foreach (var c in columns.OrderBy(c => c.Bottom))
         {
-            var k = merged.FindIndex(m => Near(m.X, m.Y, c.X, c.Y) && Math.Abs(m.Top - c.Bottom) < 1e-9
-                && !beams.Any(b => Math.Abs(b.Z - c.Bottom) < 1e-9 && OnSegment((c.X, c.Y), (b.X1, b.Y1), (b.X2, b.Y2))));
+            var k = merged.FindIndex(m => Near(m.X, m.Y, c.X, c.Y) && Math.Abs(m.Top - c.Bottom) < 1e-3
+                && !beams.Any(b => Math.Abs(b.Z - c.Bottom) < 1e-3 && OnSegment((c.X, c.Y), (b.X1, b.Y1), (b.X2, b.Y2))));
             if (k >= 0)
                 merged[k] = merged[k] with { Top = c.Top };
             else
@@ -566,14 +614,12 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
         foreach (var b in beams)
         {
             var (ux, uy) = ((b.X2 - b.X1) / b.Length, (b.Y2 - b.Y1) / b.Length);
+            // o corte vai no próprio ponto, não na projeção dele no eixo: a uns centímetros do ponto sobrava uma ponta solta
             var cuts = points.Where(p => OnSegment(p, (b.X1, b.Y1), (b.X2, b.Y2)))
-                .Select(p => (p.X - b.X1) * ux + (p.Y - b.Y1) * uy).Where(t => t > Merge && t < b.Length - Merge)
-                .Append(0).Append(b.Length).Order().ToList();
+                .Select(p => (T: (p.X - b.X1) * ux + (p.Y - b.Y1) * uy, P: p)).Where(c => c.T > Merge && c.T < b.Length - Merge)
+                .Append((T: 0.0, P: (X: b.X1, Y: b.Y1))).Append((T: b.Length, P: (X: b.X2, Y: b.Y2))).OrderBy(c => c.T).ToList();
             for (var k = 1; k < cuts.Count; k++)
-                pieces.Add(b with
-                {
-                    X1 = b.X1 + ux * cuts[k - 1], Y1 = b.Y1 + uy * cuts[k - 1], X2 = b.X1 + ux * cuts[k], Y2 = b.Y1 + uy * cuts[k],
-                });
+                pieces.Add(b with { X1 = cuts[k - 1].P.X, Y1 = cuts[k - 1].P.Y, X2 = cuts[k].P.X, Y2 = cuts[k].P.Y });
         }
 
         bool Same(IfcProposedBeam a, IfcProposedBeam b) =>
@@ -687,6 +733,29 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
     }
 
     /// <summary>Distância (m) do ponto ao segmento, com as pontas.</summary>
+    /// <summary>
+    /// Contorno com todo nó de viga que cai sobre um lado dele (a menos de <see cref="Merge"/>) como vértice: a volta pelos
+    /// panos tira o vértice quase alinhado, e a malha da laje ficava a décimos de milímetro do nó da viga, sem ligação.
+    /// </summary>
+    private static List<(double X, double Y)> WithNodes(List<(double X, double Y)> outline, List<(double X, double Y)> nodes)
+    {
+        var result = new List<(double X, double Y)>();
+        for (var i = 0; i < outline.Count; i++)
+        {
+            var (a, b) = (outline[i], outline[(i + 1) % outline.Count]);
+            var len = double.Hypot(b.X - a.X, b.Y - a.Y);
+            result.Add(a);
+            if (len < Merge)
+                continue;
+            result.AddRange(nodes
+                .Select(p => (P: p, T: ((p.X - a.X) * (b.X - a.X) + (p.Y - a.Y) * (b.Y - a.Y)) / len))
+                .Where(x => x.T > Merge && x.T < len - Merge && Distance(x.P, a, b) < Merge)
+                .OrderBy(x => x.T).Select(x => x.P));
+        }
+
+        return result;
+    }
+
     private static double Distance((double X, double Y) p, (double X, double Y) a, (double X, double Y) b)
     {
         var (dx, dy) = (b.X - a.X, b.Y - a.Y);
