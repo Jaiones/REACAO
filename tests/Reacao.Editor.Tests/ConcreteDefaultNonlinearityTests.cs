@@ -29,6 +29,24 @@ public sealed class ConcreteDefaultNonlinearityTests
     }
 
     [Fact]
+    public void Typed_factors_are_read_back_and_inherited_by_new_pieces()
+    {
+        // NBR 6118:2023, 15.7.3: 0,5 na viga com As' = As é o maior aceito; 0,9 no pilar não é.
+        var d = DrawEdits.AddMember(new Vec3(0, 0, 3), new Vec3(5, 0, 3), Rect, C25, role: MemberRole.Beam).Apply(Column(ModelDocument.Empty()));
+        d = ConcreteSettingsEdits.SetPhysicalNonlinearity(true, new(Beam: 0.5, Column: 0.7)).Apply(d);
+        Assert.Equal(new ConcreteStiffness(0.5, 0.7), ConcreteSettingsEdits.Stiffness(d));
+        Assert.True(ConcreteSettingsEdits.HasPhysicalNonlinearity(d));
+        d = DrawEdits.AddMember(new Vec3(5, 0, 3), new Vec3(9, 0, 3), Rect, C25, role: MemberRole.Beam).Apply(d);
+        Assert.Equal(StiffnessModifiers.Bending(0.5), d.Members[3].Modifiers);
+
+        var stiff = ConcreteSettingsEdits.SetPhysicalNonlinearity(true, new(Column: 0.9)).Apply(d);
+        Assert.False(ConcreteSettingsEdits.HasPhysicalNonlinearity(stiff));
+        Assert.NotNull(Reacao.Editor.Results.AnalysisRunner.MissingPhysicalNonlinearity(stiff));
+        // Peças do mesmo tipo com fatores diferentes: não há um fator do projeto.
+        Assert.Null(ConcreteSettingsEdits.Stiffness(d with { Members = d.Members.SetItem(3, d.Members[3].WithModifiers(StiffnessModifiers.Bending(0.3))) }));
+    }
+
+    [Fact]
     public void Old_model_with_an_unfactored_concrete_piece_stays_as_it_is()
     {
         var old = Column(ModelDocument.Empty());

@@ -183,6 +183,16 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Equal(0.3, doc.Plates[1].StiffnessFactor);
         Assert.True(vm.PhysicalNonlinearity);
 
+        // Fatores digitados por tipo de peça; em branco vale o da norma.
+        Assert.Equal(("", ""), (vm.BeamStiffness, vm.SlabStiffness));
+        vm.BeamStiffness = "1.2";
+        vm.ApplySettingsCommand.Execute(null);
+        Assert.Equal("Os fatores de rigidez vão de 0 a 1.", vm.SettingsMessage);
+        (vm.BeamStiffness, vm.SlabStiffness) = ("0.5", "0.25");
+        vm.ApplySettingsCommand.Execute(null);
+        Assert.Equal((0.5, 0.25), (_s.Vm.Session.Document.Members[1].Modifiers!.BendingY, _s.Vm.Session.Document.Plates[1].StiffnessFactor));
+        Assert.Equal(("0.5", "0.25", true), (vm.BeamStiffness.Replace(',', '.'), vm.SlabStiffness.Replace(',', '.'), vm.PhysicalNonlinearity));
+
         vm.PhysicalNonlinearity = false;
         vm.ApplySettingsCommand.Execute(null);
         Assert.Null(_s.Vm.Session.Document.Members[1].Modifiers);

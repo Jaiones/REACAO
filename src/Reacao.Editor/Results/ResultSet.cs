@@ -907,7 +907,7 @@ public static class AnalysisRunner
             return null;
         return new ResultMessage(MessageSeverity.Warning, "CONCRETO_SEM_NAO_LINEARIDADE_FISICA",
             "Pórtico de concreto sem a não linearidade física aproximada (NBR 6118:2023, 15.7.3: 0,8 nos pilares, 0,4 nas vigas e 0,3 nas lajes) em todas as peças: "
-            + "o γz, os deslocamentos e os esforços saíram com a rigidez integral, contra a segurança. Ligue-a na aba Concreto e calcule de novo.", []);
+            + "o γz, os deslocamentos e os esforços saíram com rigidez acima da que a norma aceita, contra a segurança. Ligue-a na aba Concreto e calcule de novo.", []);
     }
 
     public static ResultSet RunModal(ModelDocument document, long version, CancellationToken cancel = default)

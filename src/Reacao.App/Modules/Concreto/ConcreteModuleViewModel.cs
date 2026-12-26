@@ -193,6 +193,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _columnSteelRatio = "";
     [ObservableProperty] private bool _pDelta;
     [ObservableProperty] private bool _physicalNonlinearity;
+    [ObservableProperty] private string _beamStiffness = "";
+    [ObservableProperty] private string _columnStiffness = "";
+    [ObservableProperty] private string _slabStiffness = "";
     [ObservableProperty] private bool _reducedTorsion;
     [ObservableProperty] private bool _imperfection;
     [ObservableProperty] private int _imperfectionDirection;
@@ -272,7 +275,12 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             LevelRows.Add(new LevelRow(level, _document, _l));
 
         PDelta = _document.Analysis.PDelta.Enabled;
-        PhysicalNonlinearity = ConcreteSettingsEdits.HasPhysicalNonlinearity(_document);
+        var stiffness = ConcreteSettingsEdits.Stiffness(_document);
+        PhysicalNonlinearity = stiffness is not null;
+        var standard = new ConcreteStiffness();
+        string Factor(double? value, double usual) => value is { } v && v != usual ? v.ToString("0.###", CultureInfo.CurrentCulture) : "";
+        (BeamStiffness, ColumnStiffness, SlabStiffness) = (Factor(stiffness?.Beam, standard.Beam), Factor(stiffness?.Column, standard.Column), Factor(stiffness?.Slab, standard.Slab));
+        _loadedStiffness = (PhysicalNonlinearity, BeamStiffness, ColumnStiffness, SlabStiffness);
         ReducedTorsion = ConcreteSettingsEdits.HasReducedBeamTorsion(_document);
         SlabTwist = _loadedTwist = ConcreteSettingsEdits.SlabTwist(_document) is { } twist && twist < 1 ? twist.ToString("0.##", CultureInfo.CurrentCulture) : "";
         Imperfection = _document.Analysis.Imperfection is not null;
@@ -285,6 +293,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     // O que a tela mostrava ao abrir: gravar sem mudar nada não reescreve o critério nem o desaprumo do arquivo.
     private SettingsSet _loadedValues = new([], [], []);
     private string _loadedTwist = "";
+    private (bool On, string Beam, string Column, string Slab) _loadedStiffness;
     private (string Total, string Wall) _loadedDeflection = ("", "");
     private (bool On, int Direction) _loadedImperfection;
 
@@ -359,6 +368,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         var values = SettingsValues();
         double? deflection = null, wall = null, twist = null;
         List<ConcreteLevelChange> levels;
+        ConcreteStiffness stiffness = new();
         double? Ratio(string text) => string.IsNullOrWhiteSpace(text) ? null
             : double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && n > 0 && double.IsFinite(n)
                 ? n : throw new FormatException(_l["concreteModule.error.number"]);
@@ -379,6 +389,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             (deflection, wall) = (Ratio(Deflection), Ratio(WallDeflection));
             if (SlabTwist != _loadedTwist && (twist = Ratio(SlabTwist) ?? 1) > 1)
                 throw new FormatException(_l["concreteModule.slabTwist.error"]);
+            double Factor(string text, double usual) => (Ratio(text) ?? usual) is <= 1 and var f ? f : throw new FormatException(_l["concreteModule.stiffness.error"]);
+            stiffness = new(Factor(BeamStiffness, stiffness.Beam), Factor(ColumnStiffness, stiffness.Column), Factor(SlabStiffness, stiffness.Slab));
             levels = [.. LevelRows.Select(r => r.Change(_l["concreteModule.levels.error"])).OfType<ConcreteLevelChange>()];
         }
         catch (FormatException e)
@@ -397,6 +409,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         var (pDelta, nonlinearity, torsion, newDeflection, newWall, imperfection, direction, ratio) =
             (PDelta, PhysicalNonlinearity, ReducedTorsion, Deflection != _loadedDeflection.Total, WallDeflection != _loadedDeflection.Wall, Imperfection, ImperfectionDirection, Math.Round(ImperfectionRatio()));
         var (loaded, loadedImperfection) = (_loadedValues, _loadedImperfection);
+        var newStiffness = (PhysicalNonlinearity, BeamStiffness, ColumnStiffness, SlabStiffness) != _loadedStiffness && (nonlinearity || _loadedStiffness.On);
         static Dictionary<string, string?> Changed(Dictionary<string, string?> now, Dictionary<string, string?> before) =>
             now.Where(kv => !before.TryGetValue(kv.Key, out var was) || was != kv.Value).ToDictionary();
         var (common, columns, others) = (Changed(values.Common, loaded.Common), Changed(values.Columns, loaded.Columns), Changed(values.Others, loaded.Others));
@@ -415,8 +428,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             _run(ConcreteSettingsEdits.SetBeamDeflection(wall, afterWall: true));
         if (pDelta != _document.Analysis.PDelta.Enabled)
             _run(CriteriaEdits.SetPDelta(enabled: pDelta));
-        if (nonlinearity != ConcreteSettingsEdits.HasPhysicalNonlinearity(_document))
-            _run(ConcreteSettingsEdits.SetPhysicalNonlinearity(nonlinearity));
+        if (newStiffness)
+            _run(ConcreteSettingsEdits.SetPhysicalNonlinearity(nonlinearity, stiffness));
         if (torsion != ConcreteSettingsEdits.HasReducedBeamTorsion(_document))
             _run(ConcreteSettingsEdits.SetReducedBeamTorsion(torsion));
         if ((imperfection, direction) != loadedImperfection)
