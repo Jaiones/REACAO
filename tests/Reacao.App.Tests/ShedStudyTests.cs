@@ -1,4 +1,5 @@
 using Reacao.Codes.Design;
+using Reacao.Editor.Results;
 using Xunit;
 
 namespace Reacao.App.Tests;
@@ -54,7 +55,7 @@ public sealed class ShedStudyTests : IDisposable
         var failing = vm.MemberChecks!.Rows.Where(r => r.Result.Status == CheckStatus.Fails).Select(r => $"{r.Section} {r.Result.Utilization:P0}").Distinct().ToList();
         Assert.True(failing.Count == 0, string.Join(" · ", failing));
         Assert.Equal(best.Option.Document.Connections.Count, vm.Session.Document.Connections.Count);
-        var checks = ConnectionChecks.Run(vm.LastResults.Whole!, new ResultDesignForces(vm.LastResults));
+        var checks = new ResultDesignForces(vm.LastResults).ConnectionChecks();
         var bad = checks.Where(r => (r.Problem is not null || r.Trail?.Verdict?.Ok != true) && !MultiplanarPending.Only(r))
             .Select(r => $"{r.Connection.Node} {r.Problem} {r.Trail?.Verdict?.Utilization:0.00}").ToList();
         Assert.True(bad.Count == 0, string.Join(" · ", bad));

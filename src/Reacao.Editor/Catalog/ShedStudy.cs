@@ -75,7 +75,10 @@ public static class ShedStudy
 
         var mass = Catalogs.Quantities.Quantities.Of(after.Members.Values).Sum(l => l.Mass);
         var braced = after.BracingPairs.SelectMany(p => new[] { p.MemberA, p.MemberB }).ToHashSet();
-        var bracing = Catalogs.Quantities.Quantities.Of(after.Members.Values.Where(m => m.Design?.Role == MemberRole.Brace || braced.Contains(m.Id))).Sum(l => l.Mass);
+        // Contraventamento: os X e as barras de travamento entre pórticos (escoras, travamento do banzo); as diagonais da
+        // tesoura também têm o papel Brace, mas ficam no plano do pórtico (y constante).
+        var bracing = Catalogs.Quantities.Quantities.Of(after.Members.Values.Where(m => braced.Contains(m.Id)
+            || m.Design?.Role == MemberRole.Brace && Math.Abs(m.Start.Y - m.End.Y) > 1e-6)).Sum(l => l.Mass);
         return new ShedOption(candidate.Label, after, mass, candidate.Area, r, bracing, ConnectionQuantities.Of(joined).SteelMass);
     }
 
