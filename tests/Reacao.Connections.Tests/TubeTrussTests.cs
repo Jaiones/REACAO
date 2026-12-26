@@ -74,14 +74,26 @@ public class TubeTrussTests
         Assert.Equal(0.9 * (1 - 0.33), BracingDesign.Multiplanar(m, forces, 1, bars[0], [bars[2]], bars[2], rectangular: true).Mu, 9);
         Assert.Null(BracingDesign.Multiplanar(m, forces, 1, bars[0], [bars[2]], bars[2]).Outside);
 
-        // K num plano com X noutro (tipos diferentes): fora das tabelas, o nó fica pendente.
+        // K num plano com X noutro (tipos diferentes): fora das tabelas; calibração do Reação pela OpenSees (decisão do João, 26/12):
+        // μ = 0,9 no circular e 0,75 no retangular, com aviso e sem pendência.
         var k = new StructuralModel();
         var o = k.AddNode(1, 0, 0, 0);
         var arms = new[] { k.AddNode(2, -1, 0, 0), k.AddNode(3, 1, 0, 0), k.AddNode(4, 0.6, 0, 0.8), k.AddNode(5, -0.6, 0, 0.8), k.AddNode(6, 0, 1, 0), k.AddNode(7, 0, -1, 0) };
         var kb = arms.Select((e, i) => k.AddMember(new Member(i + 1, o, e, i < 2 ? chord : other, steel))).ToList();
         var mixed = BracingDesign.Multiplanar(k, forces, 1, kb[0], [kb[2], kb[3]], kb[2]);
-        Assert.NotNull(mixed.Outside);
-        Assert.Contains("K neste plano com X", mixed.Outside);
+        Assert.Null(mixed.Outside);
+        Assert.Equal(0.9, mixed.Mu, 9);
+        Assert.Contains("K neste plano com X", mixed.Calibrated);
+        Assert.Equal(0.75, BracingDesign.Multiplanar(k, forces, 1, kb[0], [kb[2], kb[3]], kb[2], rectangular: true).Mu, 9);
+
+        // O mesmo XX com as barras do diâmetro do banzo (β = 1): cada pé cobre meia volta (asen 1 = 90°) e os planos estão a
+        // 90°, então os pés se cruzam (90 + 90 > 90) e o nó fica pendente; com Ø 60,3 o meio ângulo é asen(60,3/114,3) = 31,8° e
+        // 2·31,8° < 90° (acima, sem pendência).
+        var wide = new StructuralModel();
+        var w0 = wide.AddNode(1, 0, 0, 0);
+        var wb = ends.Select((e, i) => wide.AddMember(new Member(i + 1, w0, wide.AddNode(e.Id, e.X, e.Y, e.Z), chord, steel))).ToList();
+        var crossing = BracingDesign.Multiplanar(wide, forces, 1, wb[0], [wb[2]], wb[2]);
+        Assert.Contains("se cruzam", crossing.Outside);
     }
 
     /// <summary>Esforço normal constante por barra numa combinação última só (N &gt; 0 tração).</summary>

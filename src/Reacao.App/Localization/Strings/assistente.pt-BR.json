@@ -189,5 +189,19 @@
   "gen.crane.total": "Peso total da ponte (kN, opcional)",
   "gen.crane.beam": "Seção da viga de rolamento",
   "gen.crane.invalid": "Confira os dados da ponte rolante: medidas e cargas positivas, carga mínima até a máxima e trilho abaixo do beiral.",
-  "assistant.facets": "Marcar por pavimento e por tipo:"
+  "assistant.facets": "Marcar por pavimento e por tipo:",
+  "gen.study.title": "Estudar o galpão inteiro",
+  "gen.study.intro": "Compara o módulo entre pórticos (5 a 8 m) e a cobertura (alma cheia ou tesoura), com a troca pelo mais leve em cada variante, gera e verifica as ligações, e mostra as três de menor taxa de aço (barras e ligações) em que todas as barras e ligações atendem. Leva alguns minutos.",
+  "gen.study.v0Label": "Vento V0 (m/s)",
+  "gen.study.run": "Estudar",
+  "gen.study.v0": "Informe a velocidade básica do vento (m/s).",
+  "gen.study.running": "Estudando: {0}…",
+  "gen.study.done": "{0} variantes estudadas. As melhores, da menor taxa de aço:",
+  "gen.study.none": "Nenhuma variante fechou com todas as barras e ligações atendendo.",
+  "gen.study.row": "{0}: {1} kg/m² (barras {2} kg, das quais contraventamento {3} kg; ligações {4} kg)",
+  "gen.study.web": "{0} módulos de {1} m, alma cheia",
+  "gen.study.truss": "{0} módulos de {1} m, tesoura",
+  "gen.study.use": "Usar",
+  "gen.study.used": "Galpão do estudo no modelo: {0}.",
+  "gen.study.notEmpty": "O galpão do estudo entra só num projeto vazio. Abra um projeto novo e use de novo."
 }

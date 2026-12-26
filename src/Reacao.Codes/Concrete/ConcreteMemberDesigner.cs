@@ -587,7 +587,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     /// laje-objeto só conta com uma borda colinear à viga; trocar por uma medida pela reação da casca se aparecer viga
     /// dentro de laje de contorno torto.
     /// </summary>
-    private static IEnumerable<CriteriaIssue> CoarseSlabMesh(StructuralModel model, Member m)
+    internal static IEnumerable<CriteriaIssue> CoarseSlabMesh(StructuralModel model, Member m)
     {
         const double fine = 0.25;
         var (a, b) = (m.StartPoint, m.EndPoint);
@@ -599,7 +599,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             return (x - (p + pq * t)).Length;
         }
 
-        var coarse = model.Plates.Where(p => p.Kind == PlateKind.Slab && p.MeshSize > fine + 1e-9 && !Reacao.Core.Preprocessing.AnalysisModel.RefinesAtColumns(p)).FirstOrDefault(p =>
+        var coarse = model.Plates.Where(p => p.Kind == PlateKind.Slab && p.MeshSize > fine + 1e-9 && !Reacao.Core.Preprocessing.AnalysisModel.RefinesAtColumns(p)
+            // Faixas sem capa (alveolar, steel deck) não viram cascas: a carga vai às vigas pelas faixas.
+            && !(p.System is { Type: SlabType.HollowCore or SlabType.SteelDeck } strips && !(strips.Topping > 0))).FirstOrDefault(p =>
             Enumerable.Range(0, p.Outline.Count).Any(e =>
             {
                 var (p0, p1) = (p.Outline[e], p.Outline[(e + 1) % p.Outline.Count]);

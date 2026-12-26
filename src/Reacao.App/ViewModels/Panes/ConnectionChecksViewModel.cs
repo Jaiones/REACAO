@@ -129,6 +129,7 @@ public sealed partial class ConnectionChecksViewModel : Document
         var ok = verdicts.All(v => v.Ok);
         return new(c.Id, kind, c.Node, r.Combination ?? "", r.Shear > 0 ? r.Shear.ToString("0.0", _l.Culture) : "", u,
             _l[u is null ? "checks.status.NotChecked" : !ok ? "checks.status.Fails"
+                : r.Pending.Count > 0 ? "checks.status.Pending" // pendência nunca sai como "atende"
                 : r.Trail.All().Any(s => s.Id.EndsWith(".aviso", StringComparison.Ordinal)) ? "checks.status.OkWarning" : "checks.status.Ok"], r.Trail.ToText());
     }
 }

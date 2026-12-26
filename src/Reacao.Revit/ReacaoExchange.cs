@@ -29,6 +29,8 @@ public static class ReacaoExchange
             notes.Add($"Carregue estas famílias e receba de novo; as barras delas ficam de fora: {string.Join(", ", plan.MissingSections)}.");
         if (types.ToCreate(plan.Create.Concat(plan.Update)) is { Count: > 0 } created)
             notes.Add($"Tipos que serão criados no projeto: {string.Join(", ", created)}.");
+        if (types.ToMake(plan.Create.Concat(plan.Update)) is { Count: > 0 } made)
+            notes.Add($"Famílias que serão criadas no projeto pelo contorno do perfil: {string.Join(", ", made.Select(s => s.Name))}.");
         if (plan.OnlyInRevit.Count > 0)
             notes.Add($"Barras que só existem no Revit, mantidas: {string.Join(", ", plan.OnlyInRevit)}.");
         var rebuilt = RebarWriter.Existing(doc, RebarHost.Of(doc, package)).Count;
@@ -63,6 +65,8 @@ public static class ReacaoExchange
             outside.UnionWith(refused.Outside);
         }
 
+        foreach (var section in new FamilyTypes(doc, incoming.Package).ToMake(incoming.Plan.Create.Concat(incoming.Plan.Update)))
+            FamilyMaker.Load(doc, section);
         var model = new ModelWriter(doc, incoming.Package);
         var writer = new RebarWriter(doc);
         writer.Remember(RebarHost.Of(doc, incoming.Package));
@@ -91,6 +95,7 @@ public static class ReacaoExchange
         }
 
         Step("Plantas de forma do Reação", () => FormSheet.Refresh(doc, warnings));
+        SteelSheet.Refresh(doc);
         if (incoming.Package.Connections.Count > 0)
             Step("Ligações do Reação", () => warnings.AddRange(new ConnectionWriter(doc).Apply(incoming.Package.Connections)));
 
@@ -123,6 +128,10 @@ internal sealed class Refused : IFailuresPreprocessor
             Outside.UnionWith(warning.GetFailingElementIds());
             failuresAccessor.DeleteWarning(warning);
         }
+
+        // Peças iguais de propósito com a mesma marca, como a V1 de cada pavimento.
+        foreach (var same in failuresAccessor.GetFailureMessages().Where(f => f.GetFailureDefinitionId() == BuiltInFailures.GeneralFailures.DuplicateValue))
+            failuresAccessor.DeleteWarning(same);
 
         return errors.Count > 0 ? FailureProcessingResult.ProceedWithRollBack : FailureProcessingResult.Continue;
     }

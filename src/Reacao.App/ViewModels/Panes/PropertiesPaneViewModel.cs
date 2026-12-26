@@ -328,23 +328,9 @@ public sealed partial class PropertiesPaneViewModel : Tool
                 _ => PanelEdits.SetDistribution(ids, Reacao.Core.Model.PanelDistribution.OneWay, new Reacao.Editor.Scene.Vec3(0, 1, 0)),
             }), Many));
 
-        if (ids.Count == 1)
-        {
-            AddPanelLoads(ids.Min);
-            return;
-        }
-
-        if (ActiveCaseKey?.Invoke() is { } key)
-        {
-            var loads = ids.Select(id => PanelEdits.LoadIn(_document, id, key)).Distinct().ToList();
-            Fields.Add(new TextField(_l["properties.panel.load"], loads.Count == 1 ? loads[0].ToString("0.###", _l.Culture) : "", Many, text =>
-            {
-                if (Number(text, out var q) is { } error)
-                    return error;
-                Run(PanelEdits.SetLoad(ids, key, q));
-                return null;
-            }, "kN/m²"));
-        }
+        // Com vários panos a lista fica vazia (cada um tem as suas) e acrescentar põe a carga em todos; antes era um "q no caso
+        // ativo" com sinal, e 0,12 digitado pelo novato virava carga para cima (passeio do galpão IBLab, 26/12).
+        AddPanelLoads(ids);
     }
 
     /// <summary>Direções das cargas de pano: (eixo global, sinal) na ordem da lista.</summary>
@@ -358,12 +344,13 @@ public sealed partial class PropertiesPaneViewModel : Tool
     ];
 
     /// <summary>Cargas de um pano em todos os casos, com acrescentar, inverter e apagar (item 2 de 05/12).</summary>
-    private void AddPanelLoads(int panelId)
+    private void AddPanelLoads(IReadOnlyCollection<int> panelIds)
     {
+        var panelId = panelIds.Min();
         string DirectionLabel(Reacao.Core.Model.LoadDirection axis, double value) =>
             _l["panel.dir." + Array.IndexOf(PanelDirections, (axis, value < 0 ? -1 : 1))];
         var rows = new List<PanelLoadRow>();
-        foreach (var c in _document.LoadCases)
+        foreach (var c in panelIds.Count == 1 ? _document.LoadCases : [])
         {
             for (var i = 0; i < c.Loads.Count; i++)
             {
@@ -382,7 +369,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
             ActiveCaseKey?.Invoke(), directions, (caseKey, magnitude, dir) =>
             {
                 var (axis, sign) = PanelDirections[dir];
-                return Run(PanelEdits.AddLoad(panelId, caseKey, sign * magnitude, axis)) ? null : _l["panel.loads.failed"];
+                return Run(PanelEdits.AddLoad(panelIds, caseKey, sign * magnitude, axis)) ? null : _l["panel.loads.failed"];
             }, _l["panel.loads.invalid"]));
     }
 

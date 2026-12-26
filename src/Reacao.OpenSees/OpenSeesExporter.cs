@@ -809,8 +809,8 @@ public static partial class OpenSeesExporter
         /// <summary>
         /// Rótula com carga concentrada ou em trecho: a liberação do <c>elasticBeamColumn</c> não libera os momentos de
         /// engastamento dessas cargas (OpenSees 3.8). A barra vai contínua até um nó auxiliar na ponta rotulada, preso ao
-        /// nó do modelo por <c>equalDOF</c> em todos os graus menos a rotação liberada. Exato, desde que a rotação
-        /// liberada (eixo y ou z local) seja um eixo global e o nó não dependa de outra restrição. Nulo = bloqueado.
+        /// nó do modelo por <c>equalDOF</c> em todos os graus menos a rotação liberada; se o eixo dela não é global, pela
+        /// ligação geral (<see cref="Link"/>). O nó não pode depender de outra restrição. Nulo = bloqueado.
         /// </summary>
         private MemberPlan? Detach(MemberPlan plan)
         {
@@ -832,6 +832,23 @@ public static partial class OpenSeesExporter
                 return 0;
             }
 
+            // Eixo inclinado: o equalDOF só libera graus globais, então a rótula vai pelo zeroLength nos eixos locais.
+            if (!_plane && ((plan.ReleaseY != 0 && GlobalRotation(1) == 0) || (plan.ReleaseZ != 0 && GlobalRotation(2) == 0)))
+            {
+                if (ConsistentMass)
+                {
+                    Block(
+                        "rótula com carga concentrada ou em trecho em barra fora dos eixos globais, com massa consistente",
+                        "A massa consistente da barra tem termos de rotação, que ficariam no nó duplicado em vez de no nó do Reação.",
+                        me);
+                    return null;
+                }
+
+                double[] Stiffness(int bit) => Enumerable.Range(0, 6)
+                    .Select(d => (d == 4 && (plan.ReleaseY & bit) != 0) || (d == 5 && (plan.ReleaseZ & bit) != 0) ? 0 : double.PositiveInfinity).ToArray();
+                return Link(plan with { ReleaseY = 0, ReleaseZ = 0 }, Stiffness(1), Stiffness(2));
+            }
+
             var failed = false;
             (int Tag, int[] Dofs)? End(Node node, bool releaseY, bool releaseZ)
             {
@@ -849,16 +866,6 @@ public static partial class OpenSeesExporter
                 if (releaseZ && !_plane)
                 {
                     released.Add(GlobalRotation(2));
-                }
-
-                if (released.Contains(0))
-                {
-                    Block(
-                        "rótula com carga concentrada ou em trecho em barra fora dos eixos globais",
-                        "A rótula com essas cargas vai por nó duplicado, que só libera rotações em torno de eixos globais; nesta barra o eixo da rotação liberada é inclinado.",
-                        me);
-                    failed = true;
-                    return null;
                 }
 
                 if (_slaveDofs.ContainsKey(node.Id))

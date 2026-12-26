@@ -47,8 +47,13 @@ public static partial class SlabChecks
 
         var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
         var shells = set.Model!.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).ToList();
+        // Nas direções das barras. Laje sem nenhum lado paralelo a elas: a torção entra como em Wood e Armer, porque o maior
+        // momento cai entre as duas direções.
+        var (axisX, axisY, _) = plate.DesignAxes();
+        var skew = !plate.Outline.Where((p, i) => (plate.Outline[(i + 1) % plate.Outline.Count] - p) is var side
+            && Math.Min(Math.Abs(Vector3.Dot(side, axisX)), Math.Abs(Vector3.Dot(side, axisY))) <= 0.01 * side.Length).Any();
         double MaxPositive(Reacao.Solver.IResultState state, bool x) =>
-            shells.Select(s => state.Shell(s.Id)).Select(f => x ? f.Mx : f.My).DefaultIfEmpty(0).Max();
+            shells.Select(s => Along(state.Shell(s.Id), s, axisX)).Select(f => (x ? f.Mx : f.My) + (skew ? Math.Abs(f.Mxy) : 0)).DefaultIfEmpty(0).Max();
         var (qx, qy, fx, fy) = (MaxPositive(qpState, true), MaxPositive(qpState, false), MaxPositive(frState, true), MaxPositive(frState, false));
         var deflection = shells.SelectMany(s => s.Nodes).Select(n => Math.Abs(qpState.Displacement(n.Id).Uz)).DefaultIfEmpty(0).Max();
 

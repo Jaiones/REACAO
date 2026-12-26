@@ -56,6 +56,31 @@ public class SpanPDeltaTests
     }
 
     /// <summary>
+    /// Viga-coluna biapoiada numa barra só com compressão bem pequena, abaixo de 1/1000 da carga de Euler (P = 0,0008·Pcr):
+    /// a linha elástica do vão não é refeita (fica a cúbica das pontas) e o momento no meio continua a 0,1% do exato de
+    /// Timoshenko e Gere (Theory of Elastic Stability, 2ª ed., seção 1.11). Logo acima (0,002·Pcr), a linha elástica volta.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0008)]
+    [InlineData(0.002)]
+    public void Compressao_desprezivel_fica_com_a_cubica_dentro_de_0_1_porcento(double ratio)
+    {
+        const double l = 6, q = 4;
+        var p = ratio * Math.PI * Math.PI * EI / (l * l);
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var b = model.AddPlaneNode(2, l, 0);
+        var m = model.AddMember(Frame(1, a, b));
+        model.AddSupport(Support.Pinned(a));
+        model.AddSupport(Support.RollerZ(b));
+        var r = PDeltaAnalysis.Run(model, new LoadCase("q + P").Add(new NodalLoad(b, Fx: -p)).Add(new MemberUniformLoad(m, LoadDirection.GlobalZ, -q)));
+
+        var u = l / 2 * Math.Sqrt(p / EI);
+        var exact = q * EI / p * (1 / Math.Cos(u) - 1);
+        Near(exact, r.InternalForcesAt(1, l / 2).My, relative: ratio < 1e-3 ? 1e-3 : 1e-4);
+    }
+
+    /// <summary>
     /// SAP2000, Exemplo 1-016 (tirante tracionado com carga transversal), numa barra só: o momento no meio fica no
     /// valor de Timoshenko (Strength of Materials, Part II, 1956, p. 43), 11,498 kip·in, em vez dos 22,5 da 1ª ordem.
     /// </summary>

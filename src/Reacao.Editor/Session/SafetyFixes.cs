@@ -1,3 +1,4 @@
+using Reacao.Core.Diagnostics;
 using Reacao.Core.Model;
 
 namespace Reacao.Editor.Session;
@@ -14,52 +15,77 @@ namespace Reacao.Editor.Session;
 /// SafetyFixLevel.Current junto.</remarks>
 public static class SafetyFixes
 {
-    /// <summary>Uma correção: PR, formato do arquivo quando entrou, a quem se aplica e o que refazer.</summary>
-    public sealed record Fix(int Pr, int Format, Func<StructuralModel, bool> Applies, string Redo)
+    /// <summary>Uma correção: PR, formato do arquivo quando entrou, os elementos do modelo que ela toca e o que refazer.</summary>
+    public sealed record Fix(int Pr, int Format, Func<StructuralModel, IEnumerable<EntityRef>> Targets, string Redo)
     {
-        /// <summary>Posição na lista (ordem de entrada no main).</summary>
+        /// <summary>Posição na lista (ordem de entrada na lista).</summary>
         public int Level { get; init; }
+
+        /// <summary>O modelo tem algo que a correção toca.</summary>
+        public bool Applies(StructuralModel model) => Targets(model).Any();
     }
 
-    private static bool Kind(StructuralModel m, MaterialKind kind) => m.Members.Any(x => x.Material.Kind == kind) || m.Plates.Any(p => p.Material.Kind == kind);
-    private static bool Steel(StructuralModel m) => Kind(m, MaterialKind.Steel);
-    private static bool Concrete(StructuralModel m) => Kind(m, MaterialKind.CastInPlaceConcrete) || Kind(m, MaterialKind.PrecastConcrete);
-    private static bool Wind(StructuralModel m) => m.Wind is not null;
-    private static bool Footings(StructuralModel m) => m.Foundations.Count > 0;
+    private static bool Is(Material m, MaterialKind kind) => m.Kind == kind;
+    private static bool IsConcrete(Material m) => m.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete;
+    private static IEnumerable<EntityRef> Members(StructuralModel m, Func<Material, bool> material) =>
+        m.Members.Where(x => material(x.Material)).Select(x => new EntityRef(EntityKind.Member, x.Id));
+    private static IEnumerable<EntityRef> Plates(StructuralModel m, Func<Material, bool>? material = null) =>
+        m.Plates.Where(p => material?.Invoke(p.Material) ?? true).Select(p => new EntityRef(EntityKind.Plate, p.Id));
+    private static IEnumerable<EntityRef> Steel(StructuralModel m) => Members(m, x => Is(x, MaterialKind.Steel));
+    private static IEnumerable<EntityRef> Concrete(StructuralModel m) => Members(m, IsConcrete).Concat(Plates(m, IsConcrete));
+    // Vento gerado: os panos que recebem a pressão (sem panos, as barras).
+    private static IEnumerable<EntityRef> Wind(StructuralModel m) => m.Wind is null ? []
+        : m.LoadPanels.Count > 0 ? m.LoadPanels.Select(p => new EntityRef(EntityKind.Panel, p.Id)) : m.Members.Select(x => new EntityRef(EntityKind.Member, x.Id));
+    private static IEnumerable<EntityRef> Footings(StructuralModel m) => m.Foundations.SelectMany(f => f.Columns).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct();
+    private static IEnumerable<EntityRef> Connections(StructuralModel m) => m.Connections.Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct();
+
+    // Formato que passou a gravar o nível: arquivo desse formato em diante sem nível veio de um antigo aberto e salvo.
+    private const int LevelFormat = 50;
+
+    // A malha segue o primeiro lado do contorno; as barras, o eixo x da placa.
+    private static bool SlabAxesDiffer(Plate p) => p.Kind == PlateKind.Slab && (p.Tendons is { Count: > 0 } || p.DesignAxes().X is var x
+        && p.Outline.Select((a, i) => (Side: p.Outline[(i + 1) % p.Outline.Count] - a, First: i == 0)).Any(e => Math.Abs(Vector3.Dot(e.Side, x)) / Math.Max(e.Side.Length, 1e-9)
+            is var c && (e.First ? c < 0.999 : c is > 0.001 and < 0.999)));
 
     /// <summary>Em ordem de entrada na lista: nunca inserir no meio, só no fim (o nível N quer dizer "as N primeiras").</summary>
     public static IReadOnlyList<Fix> All { get; } = new Fix[]
     {
-        new(1029, 43, m => m.Connections.Count > 0, "emendas parafusadas: verifique de novo (mesa na seção dos furos)"),
+        new(1029, 43, Connections, "emendas parafusadas: verifique de novo (mesa na seção dos furos)"),
         new(1034, 43, Steel, "galpões gerados: gere de novo (terças e longarinas com carga a menos)"),
-        new(1055, 43, m => m.Connections.Count > 0, "bases de pilar tubular engastadas: verifique de novo (momento ignorado)"),
+        new(1055, 43, Connections, "bases de pilar tubular engastadas: verifique de novo (momento ignorado)"),
         new(1059, 43, Footings, "sapatas de galpão leve: verifique de novo (tombamento com pilar tracionado)"),
         new(1119, 46, Wind, "vento em planta L, T ou U: gere de novo (cobertura)"),
         new(1139, 46, Concrete, "vigas de concreto com torção, flexo-tração ou armadura editada: verifique de novo"),
         new(1140, 46, Steel, "galpões gerados: gere de novo (mesa interna travada onde não devia)"),
         new(1105, 47, Steel, "tubos retangulares e oblongos à flexão: verifique de novo (até 17 % e 31 % contra a segurança)"),
         new(1169, 47, Wind, "vento em planta L, T ou U: gere de novo (paredes do pátio e canto reentrante)"),
-        new(1178, 48, m => Kind(m, MaterialKind.Timber), "madeira colada: verifique de novo (k_mod3 das emendas dentadas)"),
+        new(1178, 48, m => Members(m, x => Is(x, MaterialKind.Timber)), "madeira colada: verifique de novo (k_mod3 das emendas dentadas)"),
         new(1191, 49, Steel, "galpões gerados: gere de novo (terça sem girar com o telhado)"),
-        new(1197, 49, m => m.LoadPanels.Count > 0 || m.Plates.Count > 0, "cargas de pano, punção de borda e de canto e lajes desenhadas no sentido horário: verifique de novo"),
-        new(1206, 49, m => m.Plates.Count > 0, "lajes contínuas: verifique de novo (armadura negativa até 47 % menor)"),
+        new(1197, 49, m => m.LoadPanels.Select(p => new EntityRef(EntityKind.Panel, p.Id)).Concat(Plates(m)), "cargas de pano, punção de borda e de canto e lajes desenhadas no sentido horário: verifique de novo"),
+        new(1206, 49, m => Plates(m), "lajes contínuas: verifique de novo (armadura negativa até 47 % menor)"),
         new(1220, 49, Steel, "cantoneiras simples: verifique de novo (cortante não verificada)"),
-        new(1228, 49, m => Concrete(m) && m.Plates.Count > 0, "vigas que recebem laje: verifique de novo (cortante junto ao pilar)"),
+        new(1228, 49, m => m.Plates.Count > 0 ? Members(m, IsConcrete) : [], "vigas que recebem laje: verifique de novo (cortante junto ao pilar)"),
         new(1245, 49, Concrete, "lajes finas, muros, escadas, reservatórios e vigas de alavanca: verifique de novo (armadura de compressão)"),
         new(1258, 49, Footings, "blocos sobre estacas e sapatas de divisa ou associadas: verifique de novo"),
         new(1261, 49, Wind, "vento em prédio de vários pavimentos: gere de novo (torção da excentricidade)"),
         new(1263, 49, Concrete, "pilares com excentricidade diferente no pé e no topo: verifique de novo"),
-        new(1275, 49, m => m.Levels.Count > 1, "pavimentos copiados para outro pé-direito com carga nos pilares: confira a altura das cargas"),
+        new(1275, 49, m => m.Levels.Count > 1 ? m.Members.Select(x => new EntityRef(EntityKind.Member, x.Id)) : [], "pavimentos copiados para outro pé-direito com carga nos pilares: confira a altura das cargas"),
         new(1278, 49, Concrete, "vigas-parede, balanços curtos, escadas, consolos, muros e reservatórios: verifique de novo"),
-        new(1282, 49, m => m.Connections.Count > 0, "torres de cantoneira com pé engastado: verifique de novo as bases"),
+        new(1282, 49, Connections, "torres de cantoneira com pé engastado: verifique de novo as bases"),
         new(1288, 49, Steel, "galpões com ponte rolante: gere a ponte de novo (cortante até 31 % menor)"),
         new(1294, 49, Footings, "sapatas: verifique de novo (área comprimida mínima da base)"),
         new(1301, 49, Concrete, "muros de arrimo: verifique de novo (peso como ação favorável)"),
-        new(1322, 49, m => m.Members.Count > 0, "cargas em posição relativa lançadas depois de mover um nó: confira a posição"),
+        new(1322, 49, m => m.Members.Select(x => new EntityRef(EntityKind.Member, x.Id)), "cargas em posição relativa lançadas depois de mover um nó: confira a posição"),
         // Daqui em diante, na ordem em que entram na lista (o nível gravado conta por ela, não pela data do merge).
-        new(1319, 49, m => m.Connections.Count > 0, "bases engastadas de pilar de perfil I: verifique de novo (solda do pilar na placa)"),
-        new(1348, 50, m => m.Plates.Count > 0 && m.Wind is not null, "lajes por faixas em plano inclinado com pressão normal (vento no telhado): calcule de novo"),
-        new(1348, 50, m => m.Plates.Count > 0, "laje nervurada em grelha com fator de rigidez abaixo de 1: refaça a estabilidade global"),
+        new(1319, 49, Connections, "bases engastadas de pilar de perfil I: verifique de novo (solda do pilar na placa)"),
+        new(1348, 50, m => m.Wind is null ? [] : Plates(m), "lajes por faixas em plano inclinado com pressão normal (vento no telhado): calcule de novo"),
+        new(1348, 50, m => Plates(m), "laje nervurada em grelha com fator de rigidez abaixo de 1: refaça a estabilidade global"),
+        new(1387, 50, m => m.Plates.Where(p => IsConcrete(p.Material) && SlabAxesDiffer(p)).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes com o contorno começando por um lado em Y, com lado inclinado ou com cabos: verifique de novo (armaduras de x e y trocadas)"),
+        new(1356, 50, Connections, "emendas com talas: verifique de novo (rasgamento da tala e da mesa)"),
+        new(1356, 50, Connections, "pés de escada: verifique de novo (tração com corte no chumbador)"),
+        new(1356, 50, Connections, "chapa de extremidade estendida, joelho e cumeeira: verifique de novo (pressão de contato na cortante)"),
+        new(1365, 51, m => m.SeismicCases.Count > 0 ? m.Members.Select(x => new EntityRef(EntityKind.Member, x.Id)) : [], "sismo por espectro com modos abaixo de 90 % da massa: aumente os modos e calcule de novo"),
+        new(1313, 49, Steel, "vigas I com carga concentrada no meio do vão: verifique de novo (alma sob a carga, NBR 8800 5.7)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     /// <summary>O que refazer, filtrado pelo que o modelo tem. Com o nível gravado (formato 50), as correções acima dele;
@@ -71,5 +97,5 @@ public static class SafetyFixes
     /// delas (aviso mais brando). Arquivo antigo aberto e salvo no formato 50 continua sem nível: aí todas ficam em dúvida.</summary>
     public static IReadOnlyList<Fix> Uncertain(int fileFormat, StructuralModel model) =>
         model.SavedFixLevel is not null ? []
-            : All.Where(f => (fileFormat == f.Format || fileFormat > All[^1].Format) && f.Applies(model)).ToList();
+            : All.Where(f => (fileFormat == f.Format || fileFormat >= LevelFormat) && f.Applies(model)).ToList();
 }

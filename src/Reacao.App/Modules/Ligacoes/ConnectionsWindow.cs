@@ -22,8 +22,8 @@ public static class ConnectionsWindow
             Title = Localizer.Instance["connections.title"],
             Width = 1440,
             Height = 820,
-            MinWidth = 800,
-            MinHeight = 480,
+            MinWidth = 760,
+            MinHeight = 440,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new ConnectionsView { DataContext = vm },
         };
@@ -36,6 +36,7 @@ public static class ConnectionsWindow
             owner.IsEnabled = true;
         };
         _open = window;
+        Reacao.App.Views.WindowFit.ToScreen(window);
         window.Show(owner);
         return window;
     }

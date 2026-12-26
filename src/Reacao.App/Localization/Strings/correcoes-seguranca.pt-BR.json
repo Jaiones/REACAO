@@ -1,4 +1,6 @@
 {
+  "open.safetyRedo.row": "Correção contra a segurança: refaça {0}. Clique para selecionar no modelo.",
+  "open.safetyMaybe.row": "Pode ter sido gravado antes desta correção contra a segurança: {0}. Clique para selecionar no modelo.",
   "open.safetyRedo.title": "Correções contra a segurança",
   "open.safetyRedo.done": "Já refiz",
   "open.safetyRedo.later": "Lembrar depois",

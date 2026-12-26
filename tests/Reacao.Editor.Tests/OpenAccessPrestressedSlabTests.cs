@@ -100,8 +100,8 @@ public sealed class OpenAccessPrestressedSlabTests
         var service = set.States.First(s => s.Name == "ELS").State!;
 
         // Md (sem o isostático), N e M de serviço de uma fila de cascas entre a e b. A casca cortada pela divisa entra pela
-        // parte dentro da faixa; com whole, inteira na faixa do seu centro, como no dimensionamento do Reação.
-        (double Md, double N, double M) Row(char direction, double station, double a, double b, bool whole = false)
+        // parte dentro da faixa, como no dimensionamento do Reação.
+        (double Md, double N, double M) Row(char direction, double station, double a, double b)
         {
             var alongX = direction == 'x';
             double md = 0, n = 0, ms = 0;
@@ -110,9 +110,8 @@ public sealed class OpenAccessPrestressedSlabTests
                 var (x, y) = (s.Nodes.Average(k => k.X), s.Nodes.Average(k => k.Y));
                 if (Math.Abs((alongX ? x : y) - station) > 1e-4)
                     continue;
-                var (from, to, center) = (s.Nodes.Min(k => alongX ? k.Y : k.X), s.Nodes.Max(k => alongX ? k.Y : k.X), alongX ? y : x);
-                var width = !whole ? Math.Min(to, b) - Math.Max(from, a)
-                    : center >= a - 1e-9 && (center < b - 1e-9 || b > W - 1e-6) ? to - from : 0;
+                var (from, to) = (s.Nodes.Min(k => alongX ? k.Y : k.X), s.Nodes.Max(k => alongX ? k.Y : k.X));
+                var width = Math.Min(to, b) - Math.Max(from, a);
                 if (width <= 0)
                     continue;
                 var (fu, fs) = (ultimate.Shell(s.Id), service.Shell(s.Id));
@@ -171,7 +170,7 @@ public sealed class OpenAccessPrestressedSlabTests
         // O dimensionamento por faixas usa estes mesmos momentos: Md da linha = Md somado aqui, na estação que governa.
         var rows = SlabChecks.PrestressedUltimate(m, set);
         Assert.NotEmpty(rows);
-        Assert.All(rows, r => Assert.Equal(r.Top ? -r.Md : r.Md, Row(r.Direction, r.Station, r.From, r.To, whole: true).Md, 1e-6 * r.Md + 1e-6));
+        Assert.All(rows, r => Assert.Equal(r.Top ? -r.Md : r.Md, Row(r.Direction, r.Station, r.From, r.To).Md, 1e-6 * r.Md + 1e-6));
 
         // O negativo da face interna do 1º pilar sai menor que o publicado, mas o dimensionamento percorre todas as fileiras de
         // cascas: a que fica sobre cada pilar passa do maior negativo publicado nas faces dele, nas quatro faixas.

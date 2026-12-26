@@ -29,7 +29,6 @@ public sealed class SafetyFixesTests
         Assert.Empty(SafetyFixes.Missing(ModelFile.FormatVersion, model));
         Assert.All(SafetyFixes.All, f => Assert.InRange(f.Format, 1, ModelFile.FormatVersion));
         Assert.Equal(Enumerable.Range(1, SafetyFixes.All.Count), SafetyFixes.All.Select(f => f.Level));
-        Assert.True(SafetyFixes.All.Zip(SafetyFixes.All.Skip(1)).All(p => p.First.Format <= p.Second.Format));
     }
 
     [Fact]

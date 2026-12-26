@@ -26,7 +26,7 @@
   "openfoam.col.panel": "Panel",
   "openfoam.col.direction": "Direction",
   "openfoam.col.ce": "Ce (NBR 6123)",
-  "openfoam.belowTable": "load below the code table",
+  "openfoam.belowTable": "below the code: generating with these Cp gives this panel less load than NBR 6123",
   "openfoam.unstable": "not converged: the mean Cp was still changing at the end",
   "openfoam.error.notFound": "OpenFOAM not found. Enter the installation folder or its etc/bashrc (on Windows, use WSL).",
   "openfoam.error.notReady": "The project lacks load panels or wind data.",
