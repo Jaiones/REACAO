@@ -127,6 +127,63 @@ public sealed class SlabChecksTests
         });
     }
 
+    // Placa quadrada de lado A com três lados apoiados e o lado y = A livre.
+    private static void AddFreeEdgeSlab(StructuralModel m, int id, double x0, double thickness, double mesh, double pressure, LoadCase q)
+    {
+        const double A = 6;
+        m.SetPlate(new Plate(id, [new(x0, 0, 0), new(x0 + A, 0, 0), new(x0 + A, A, 0), new(x0, A, 0)], thickness, C30, mesh) { LocalAxisX = new Vector3(1, 0, 0) });
+        var n = id * 1000;
+        for (var x = 0.0; x <= A + 1e-9; x += mesh)
+        for (var y = 0.0; y <= A + 1e-9; y += mesh)
+        {
+            if (x < 1e-9 || x > A - 1e-9 || y < 1e-9)
+                m.AddSupport(new Support(m.AddNode(n++, x0 + x, y, 0), [true, true, true, false, false, true]));
+        }
+
+        // O cálculo do Editor pede ao menos uma barra: um pendural sem carga.
+        var foot = m.AddNode(n, x0, 0, -1);
+        m.AddSupport(new Support(foot, [true, true, true, false, false, false]));
+        m.AddMember(new Member(id, foot, m.GetNode(id * 1000), new Section("fio", 1e-4, 1e-10, 1e-10, 1e-10), C30));
+        q.Add(new PlatePressure(id, -pressure));
+    }
+
+    [Theory]
+    [InlineData(0.5, 0.03)]
+    [InlineData(0.25, 0.015)]
+    public void Free_edge_moment_matches_the_closed_solution(double mesh, double tolerance)
+    {
+        // Três lados apoiados e um livre, b/a = 1: M = 0,112·q·a² no meio da borda livre (Timoshenko e Woinowsky-Krieger,
+        // Theory of Plates and Shells, 2. ed., 1959, cap. 6, ν = 0,3). Lido no centro da casca, a meia malha da borda.
+        var m = new StructuralModel();
+        var q = new LoadCase("Q");
+        AddFreeEdgeSlab(m, 1, 0, 0.20, mesh, 10, q);
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.0));
+        var row = Assert.Single(SlabChecks.Flexure(m, Run(m)));
+        Assert.Equal(0.112 * 10 * 36, row.MdBottomX, tolerance * 0.112 * 10 * 36);
+        Assert.True(row.MeshOk);
+    }
+
+    [Fact]
+    public void A_slab_beyond_its_thickness_fails_without_hiding_the_others()
+    {
+        // Md ≈ 40 kN·m/m. h = 9 cm: x/d não cabe e nem a armadura de compressão trabalharia (antes a exceção derrubava
+        // todas as lajes). h = 11 cm: x passa de 0,45·d e pede armadura de compressão (antes saía "atende"). h = 20 cm passa.
+        var m = new StructuralModel();
+        var q = new LoadCase("Q");
+        AddFreeEdgeSlab(m, 1, 0, 0.09, 0.5, 10, q);
+        AddFreeEdgeSlab(m, 2, 10, 0.11, 0.5, 10, q);
+        AddFreeEdgeSlab(m, 3, 20, 0.20, 0.5, 10, q);
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.0));
+        var rows = SlabChecks.Flexure(m, Run(m)).ToDictionary(r => r.Plate);
+        Assert.Contains("14.6.4.3", rows[1].Error);
+        Assert.True(rows[2].Ok);
+        Assert.True(rows[2].NeedsCompressionSteel);
+        Assert.False(rows[2].MeshOk);
+        Assert.True(rows[3].MeshOk);
+    }
+
     [Fact]
     public void Service_deflection_and_cracks_of_a_one_way_slab()
     {

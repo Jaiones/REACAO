@@ -37,6 +37,7 @@
   "slab.status.punching": "Punching: the strut at the column face fails",
   "slab.status.punchingSteel": "Punching: needs reinforcement",
   "slab.status.flexure": "Rib bending fails.",
+  "slab.status.compression": "Bending: the moment needs compression steel (14.6.4.3). Increase the thickness.",
   "slab.status.mesh": "Saved mesh below the required steel: utilization {0}.",
   "slab.status.shear": "Rib shear fails.",
   "slab.status.deflection": "Deflection above the limit.",

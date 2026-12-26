@@ -107,5 +107,5 @@
   "foundations.lever.h": "Strap beam: depth h (m)",
   "foundations.lever.item": "Strap beam: top reinforcement and stirrups",
   "foundations.lever.value": "As = {0}; Asw/s = {1}",
-  "foundations.lever.trail": "Strap beam {0} × {1}, with the design forces of the check at the column: Md = {2} (tension at the top, NBR 6118 17.2.2) and Vd = {3} (model I, 17.4.2.2). Top reinforcement As = {4}; stirrups Asw/s = {5}; VRd2 = {6}. Fails when the reinforcement exceeds the maximum or the strut crushes."
+  "foundations.lever.trail": "Strap beam {0} × {1}, with the design forces of the check at the column: Md = {2} (tension at the top, NBR 6118 17.2.2) and Vd = {3} (model I, 17.4.2.2). Top reinforcement As = {4}; stirrups Asw/s = {5}; VRd2 = {6}. Fails when the section needs compression steel (14.6.4.3: increase the depth), when the reinforcement exceeds the maximum or when the strut crushes."
 }
