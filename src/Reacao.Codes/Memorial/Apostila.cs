@@ -586,16 +586,16 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
         Tables = chapter.Tables.Select(Cut).ToList(),
     };
 
-    // Linha que não atende nunca some do resumido: ficam todas elas e as primeiras das outras.
+    // Linha que não atende ou tem pendência nunca some do resumido: ficam todas elas e as primeiras das outras.
     private static MemorialTable Cut(MemorialTable t)
     {
-        var keep = Enumerable.Range(0, t.Rows.Count).Where(i => i < SummaryTableRows || t.Failing.Contains(i)).ToList();
+        var keep = Enumerable.Range(0, t.Rows.Count).Where(i => i < SummaryTableRows || t.Failing.Contains(i) || t.Pending.Contains(i)).ToList();
         if (keep.Count == t.Rows.Count)
             return t;
         var at = keep.Select((old, i) => (old, i)).ToDictionary(x => x.old, x => x.i);
         return t with
         {
-            Title = $"{t.Title} — {keep.Count} de {t.Rows.Count}, todas as que não atendem (as demais no memorial técnico)",
+            Title = $"{t.Title} — {keep.Count} de {t.Rows.Count}, todas as que não atendem{(t.Pending.Count > 0 ? " ou têm pendência" : "")} (as demais no memorial técnico)",
             Rows = keep.Select(i => t.Rows[i]).ToList(),
             Failing = t.Failing.Where(at.ContainsKey).Select(i => at[i]).ToHashSet(),
             Pending = t.Pending.Where(at.ContainsKey).Select(i => at[i]).ToHashSet(),

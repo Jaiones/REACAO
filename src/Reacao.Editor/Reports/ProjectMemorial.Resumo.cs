@@ -226,7 +226,7 @@ public static partial class ProjectMemorial
         if (loads > 0)
             text.Add($"Cargas: {loads} aviso(s) de carga que não chegou às barras como devia (lista nas pendências). A soma das reações confere mesmo assim, porque a carga foi para outra barra: os esforços dessas barras podem estar errados.");
         var anyFail = elements.Any(e => e.Status == CheckStatus.Fails) || chapterFails.Count > 0;
-        var chapterPending = (chapters ?? []).Where(c => c.Paragraphs.Any(p => p.StartsWith("Pendência", StringComparison.Ordinal))).Select(c => $"\"{c.Title}\"").ToList();
+        var chapterPending = (chapters ?? []).Where(c => c.Paragraphs.Any(p => p.StartsWith("Pendência", StringComparison.Ordinal)) || c.Tables.Any(t => t.Pending.Count > 0)).Select(c => $"\"{c.Title}\"").ToList();
         var notChecked = elements.Count(e => e.Status == CheckStatus.NotChecked);
         text.Add("Conclusão: " + (incomplete is not null ? (incomplete.StartsWith("Nada foi verificado", StringComparison.Ordinal) ? incomplete : "a verificação não está completa. " + incomplete)
             : checkedOnes.Count == 0 ? "nenhum elemento foi verificado."

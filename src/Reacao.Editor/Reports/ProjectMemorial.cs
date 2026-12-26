@@ -681,6 +681,7 @@ public static partial class ProjectMemorial
                         : r.Pending.Count > 0 ? "atende com pendência: " + string.Join(" ", r.Pending.Select(x => x.Message)) : "atende")]).ToList())
             {
                 Failing = ribbed.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
+                Pending = ribbed.Select((r, i) => (r, i)).Where(t => t.r.Ok && t.r.Error is null && t.r.GeometryOk && t.r.Pending.Count > 0).Select(t => t.i).ToHashSet(),
             });
         }
 
