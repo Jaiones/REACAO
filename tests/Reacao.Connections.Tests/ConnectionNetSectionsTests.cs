@@ -1,3 +1,4 @@
+using Reacao.Catalogs;
 using Reacao.Codes.Nbr;
 using Reacao.Connections.Design;
 using Reacao.Connections.Model;
@@ -65,6 +66,32 @@ public class ConnectionNetSectionsTests
         var lc = (l.Bolts - 1) * l.Pitch;
         Assert.Equal(Math.Max(1 - s.Eccentricity / lc, s.Width * s.Thickness / s.Area), net.Ct(s.Area), 12);
         Assert.Null(new ConnectionNetSections(model).At(3, atStart: true));
+
+    }
+
+    /// <summary>
+    /// Diagonal de cobertura parafusada direto na mesa da viga, sem cartela (BracingTemplates.Direct): a mesma linha de
+    /// furos da cartela, um furo por seção (5.2.4.1) e C_t = 1 − e_c/ℓ_c, não menor que A_c/A_g (5.2.5-c).
+    /// </summary>
+    [Fact]
+    public void Cantoneira_parafusada_direto_na_mesa_le_a_linha_de_furos()
+    {
+        var model = new StructuralModel();
+        var steel = Reacao.Catalogs.Materials.SteelGrades.MR250.ToCoreMaterial();
+        var node = model.AddNode(1, 3, 0, 4);
+        var beam = new Section("VS 450 x 51", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(Reacao.Catalogs.Profiles.ProfileCatalogs.Nbr5884.Name, "VS 450 x 51") };
+        model.AddMember(new Member(1, model.AddNode(2, 0, 0, 4), node, beam, steel));
+        model.AddMember(new Member(2, node, model.AddNode(3, 6, 0, 4), beam, steel));
+        model.AddMember(new Member(3, model.AddNode(4, 6, 4, 4), node, BracingDesignTests.Profile(Reacao.Catalogs.Profiles.ProfileShape.Angle, 60, 80, "b"), steel));
+        var l = new BraceLayout(2, 0.016, 0.05, 0.03, 0.008, 0, 0, 0);
+        model.Connections = [BracingTemplates.Direct(model, 1, 1, 3, 1, l)];
+        var s = BracingTemplates.ReadDirect(model, (GenericConnection)model.Connections[0])!.Value.Section;
+
+        var net = new ConnectionNetSections(model).At(3, atStart: false)!;
+        var hole = Nbr8800Connections.Hole(0.016, HoleKind.Standard).Width + 0.002;
+        Assert.Equal(s.Area - hole * s.Thickness, net.NetArea(s.Area), 12);
+        Assert.Equal(Math.Max(1 - s.Eccentricity / 0.05, s.Width * s.Thickness / s.Area), net.Ct(s.Area), 12);
+        Assert.Equal(0.016, net.BoltDiameter);
     }
 
     /// <summary>

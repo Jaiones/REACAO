@@ -57,6 +57,13 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
             return brace;
         }
 
+        // Diagonal parafusada direto na mesa ou na aba da peça (sem cartela): a mesma linha de furos da cartela.
+        if (c is GenericConnection dc && BracingTemplates.ReadDirect(model, dc) is { Section: var ds, Layout: var dl } direct && direct.Brace.Id == member)
+        {
+            return new NetSectionData(Nbr8800Connections.Hole(dl.Diameter, HoleKind.Standard).Width, Enumerable.Repeat(new NetChain([ds.Thickness], []), dl.Bolts).ToList(),
+                dl.Bolts > 1 ? (dl.Bolts - 1) * dl.Pitch : null, ds.Shape == BraceShape.Flat ? null : ds.Eccentricity, ds.Width * ds.Thickness) { BoltDiameter = dl.Diameter };
+        }
+
         if (c is null || ConnectionChecks.Dimension(m, "d") is not { } d || ConnectionChecks.Dimension(m, "bf") is not { } bf
             || ConnectionChecks.Dimension(m, "tf") is not { } tf || ConnectionChecks.Dimension(m, "tw") is not { } tw)
         {
