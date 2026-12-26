@@ -144,3 +144,61 @@ public class TensionBoltTests
             [new SectionForces(0, memberId == 3 ? n : 0, 0, 0, 0, 0, 0), new SectionForces(1, memberId == 3 ? n : 0, 0, 0, 0, 0, 0)];
     }
 }
+
+/// <summary>Diagonal I emendada na cartela com cantoneiras nas mesas ("Bracing I splice angle single" do Revit 2026).</summary>
+public class IAngleSpliceTests
+{
+    private static readonly Section W200 = new("W 200 x 26,6", 0.00341, 1e-6, 1e-6, 1e-8)
+        { Profile = new CatalogReference(ProfileCatalogs.All.First(c => c.Profiles.Any(p => p.Designation == "W 200 x 26,6")).Name, "W 200 x 26,6") };
+
+    /// <summary>
+    /// Conta fechada da repartição: I com A = 16,6 cm², d = 148, t_f = 4,9 e t_w = 4,3 mm (o mesmo do teste da emenda sem
+    /// cantoneiras): A_w = (0,148 − 2·0,0049)·0,0043 = 5,943 cm²; cada mesa leva 200·(16,6 − 5,943)/2/16,6 = 64,20 kN e a alma
+    /// 200·5,943/16,6 = 71,60 kN, 35,80 kN por parafuso em corte duplo; o I fica com C_t = 1 e os furos das mesas:
+    /// A_n = 16,6e−4 − 0,020·0,0043 − 2·0,020·0,0049 = 13,78e−4 m², ruptura 13,78e−4·400e3/1,35 = 408,3 kN (o escoamento, 377,3, governa).
+    /// </summary>
+    [Fact]
+    public void Reparticao_entre_alma_e_cantoneiras()
+    {
+        var fl = 0.1 * 0.0049;
+        var web = (0.148 - 2 * 0.0049) * 0.0043 / 2;
+        var s = new BraceSection(BraceShape.ISection, 16.6e-4, 0.148, 0.0043, (fl * 0.025 + web * 0.0043 / 4) / (fl + web), 0.100, 0.0049);
+        var l = new BraceLayout(2, 0.016, 0.050, 0.035, 0.0095, 0, 0, 0.008, 0.0095, true);
+        var g = new BraceGeometry(0.1, 0.135, 0.22, 0.235, 0.3, 0.06, 0.3, 0.08);
+        var fa = new FlangeAngleLayout(0.040, 0.00635, 2, 0.050, 0.035, 0.022);
+        var trail = BracingDesign.Check(s, l, g, "MR 250", 200, 0, angles: fa);
+        Assert.Equal(64.20, trail.All().Single(x => x.Title == "Força em cada cantoneira").Value, 2);
+        var shear = trail.All().Single(x => x.Title == "Parafuso, corte duplo");
+        Assert.Equal(35.80, shear.Verdict!.Utilization * shear.Value, 2);
+        var angle = trail.All().Single(x => x.Title == "Parafuso da cantoneira, corte simples");
+        Assert.Equal(32.10, angle.Verdict!.Utilization * angle.Value, 2);
+        Assert.Equal(377.3, trail.All().Single(x => x.Title == "Diagonal à tração").Value, 1);
+    }
+
+    /// <summary>W 200 x 26,6 no pilar CS 300 x 62: as peças não se cruzam, a leitura devolve as cantoneiras, atende e vira o tipo do Revit.</summary>
+    [Fact]
+    public void Diagonal_I_com_cantoneiras_no_pilar()
+    {
+        var model = BracingDesignTests.Frame(W200, new MemberDesign { Role = MemberRole.Brace });
+        var s = BracingDesign.Section(model.Members.First(m => m.Id == 3))!;
+        var l = BracingDesign.Ladder(s, false).First();
+        var fa = BracingDesign.FlangeAngleDefault(s, l)!;
+        var c = BracingTemplates.IAngleSplice(model, 1, 1, 3, 1, l, fa);
+        model.Connections = [c];
+        Assert.Equal(fa, Assert.Single(BracingTemplates.ReadAll(model, c)).FlangeAngles);
+        Assert.Empty(ConnectionInterference.Find(model));
+        var result = Assert.Single(ConnectionChecks.Run(model, new Pull(150)));
+        Assert.Null(result.Problem);
+        Assert.True(result.Trail!.Verdict!.Ok, string.Join(" | ", result.Trail.All().Where(x => x.Verdict is { Ok: false }).Select(x => x.Title)));
+        Assert.Contains(result.Trail.All(), x => x.Title == "Cantoneira à tração");
+        Assert.Equal("Bracing I splice angle single", RevitConnections.Map(model, c).RevitType);
+    }
+
+    private sealed class Pull(double n) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new DesignCombination("ELU1", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            [new SectionForces(0, memberId == 3 ? n : 0, 0, 0, 0, 0, 0), new SectionForces(1, memberId == 3 ? n : 0, 0, 0, 0, 0, 0)];
+    }
+}

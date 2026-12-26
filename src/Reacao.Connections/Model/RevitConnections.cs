@@ -166,7 +166,7 @@ public static partial class RevitConnections
                 var reads = BracingTemplates.ReadAll(model, c);
                 if (reads.Any(r => r.Section.Shape == BraceShape.ISection))
                 {
-                    return ("Bracing I splice plates single", null);
+                    return (reads.Any(r => r.FlangeAngles is not null) ? "Bracing I splice angle single" : "Bracing I splice plates single", null);
                 }
 
                 if (reads.Any(r => r.Layout.Sandwich))

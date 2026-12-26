@@ -51,6 +51,15 @@ public sealed record BraceSection(BraceShape Shape, double Area, double Width, d
     public bool Tube => Shape is BraceShape.CircularTube or BraceShape.RectangularTube;
 }
 
+/// <summary>Cantoneiras nas mesas da diagonal I emendada na cartela ("Bracing I splice angle" do Revit), uma por mesa.</summary>
+/// <param name="Leg">Largura de cada aba (cantoneira de abas iguais).</param>
+/// <param name="Thickness">Espessura da cantoneira.</param>
+/// <param name="Bolts">Parafusos em linha em cada aba (na cartela e na mesa), com o d dos parafusos da alma.</param>
+/// <param name="Pitch">Espaçamento entre eles.</param>
+/// <param name="EndDistance">Do furo à ponta da aba.</param>
+/// <param name="Gauge">Do dorso da cantoneira à linha de parafusos, nas duas abas.</param>
+public sealed record FlangeAngleLayout(double Leg, double Thickness, int Bolts, double Pitch, double EndDistance, double Gauge);
+
 /// <summary>Cantoneira de apoio da diagonal de tubo (<see cref="Model.BracingTemplates.AngleCleat"/>): a aba na face do apoio.</summary>
 /// <param name="Bolts">Parafusos em linha ao longo da face do apoio.</param>
 /// <param name="Diameter">d_b.</param>
@@ -237,7 +246,7 @@ public static class BracingDesign
     /// <param name="outMoment">Momento fletor na ponta que dobra a cartela fora do plano (kN·m, valor absoluto).</param>
     /// <param name="torsion">Torção da diagonal na ponta (kN·m, valor absoluto): dobra a cartela em torno do eixo da diagonal.</param>
     public static CalcStep Check(BraceSection s, BraceLayout l, BraceGeometry g, ConnectionSteel braceSteel, double tension, double compression, int id = 0,
-        double shear = 0, double moment = 0, double outShear = 0, double outMoment = 0, double torsion = 0)
+        double shear = 0, double moment = 0, double outShear = 0, double outMoment = 0, double torsion = 0, FlangeAngleLayout? angles = null)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(l);
@@ -254,7 +263,7 @@ public static class BracingDesign
 
         if (s.Shape == BraceShape.ISection)
         {
-            return CheckISplice(s, l, g, braceSteel, tension, compression, id);
+            return CheckISplice(s, l, g, braceSteel, tension, compression, id, angles);
         }
 
         var steel = ConnectionMaterials.Steel(braceSteel);
@@ -458,9 +467,14 @@ public static class BracingDesign
     /// Verificações pela NBR 8800: I à tração com C_t da alma ligada (5.2.5-c), parafusos em corte duplo (6.3.3.2),
     /// espaçamentos, pressão de contato na cartela, na alma e em cada chapa (6.3.3.3), chapas à tração e à compressão
     /// entre as duas linhas de parafusos (6.5), cartela na largura de Whitmore à tração e à compressão (K = 1,2) e solda
-    /// da cartela no apoio.
+    /// da cartela no apoio. Com cantoneiras nas mesas (<paramref name="angles"/>), a força se reparte pelas áreas: a alma leva
+    /// N·A_w/A pelas chapas e cada mesa N·A_f/A pela cantoneira; o I fica com todos os elementos ligados (C_t = 1, 5.2.5-a) e
+    /// os furos da alma e das mesas; cada cantoneira tem parafusos em corte simples na mesa e na cartela, pressão de contato
+    /// nas três peças, tração com C_t da aba ligada (5.2.5-c) e compressão entre as linhas (6.5.4, r = t/√12); a cartela leva
+    /// N na largura de Whitmore da alma somada às das cantoneiras.
     /// </summary>
-    public static CalcStep CheckISplice(BraceSection s, BraceLayout l, BraceGeometry g, ConnectionSteel braceSteel, double tension, double compression, int id = 0)
+    public static CalcStep CheckISplice(BraceSection s, BraceLayout l, BraceGeometry g, ConnectionSteel braceSteel, double tension, double compression, int id = 0,
+        FlangeAngleLayout? angles = null)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(l);
@@ -476,10 +490,49 @@ public static class BracingDesign
         var root = new CalcStep { Id = Prefix + ".emenda-i", Title = $"Ligação {id}: diagonal I emendada na cartela" };
         var hole = Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width);
         var lc = (l.Bolts - 1) * l.Pitch;
-        var ct = Nbr8800Tension.CtOpenSection(s.Eccentricity, lc, (s.Width - 2 * s.Flange) * s.Thickness, s.Area);
-        root.Add(Nbr8800Tension.Resistance(s.Area, s.Area - hole * s.Thickness, ct, steel, tension).Trail.Titled("Diagonal à tração"));
+        var aw = (s.Width - 2 * s.Flange) * s.Thickness;
+        var ct = angles is null ? Nbr8800Tension.CtOpenSection(s.Eccentricity, lc, aw, s.Area) : 1;
+        var net = s.Area - hole * s.Thickness - (angles is null ? 0 : 2 * hole * s.Flange);
+        root.Add(Nbr8800Tension.Resistance(s.Area, net, ct, steel, tension).Trail.Titled("Diagonal à tração"));
+        // Parcela da alma (chapas de emenda); o resto vai às cantoneiras das mesas.
+        var share = angles is null ? 1 : Math.Min(1, aw / s.Area);
+        var whitmoreAngles = 0.0;
+        if (angles is { } fa)
+        {
+            whitmoreAngles = 2 * 2 * (fa.Bolts - 1) * fa.Pitch * Tan30;
+            var f = Math.Max(tension, compression) * (1 - share) / 2;
+            var (ft, fc) = (tension * (1 - share) / 2, compression * (1 - share) / 2);
+            var each = f / fa.Bolts;
+            var bolts = ConnectionMaterials.Bolt(Grade);
+            var stdA = Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width;
+            var clearA = fa.Bolts > 1 ? Math.Min(fa.Pitch - stdA, fa.EndDistance - stdA / 2) : fa.EndDistance - stdA / 2;
+            var plateA = ConnectionMaterials.Steel(Steel);
+            var side = new CalcStep { Id = Prefix + ".emenda-i.cantoneira", Title = "Cantoneira de cada mesa" };
+            side.Add(new CalcStep
+            {
+                Id = Prefix + ".emenda-i.cantoneira.forca",
+                Title = "Força em cada cantoneira",
+                Formula = "F = N·A_f/A, A_f = (A − A_w)/2",
+                Symbols = new[] { new TrailSymbol("A", s.Area, "m²", "perfil"), new TrailSymbol("A_w", aw, "m²", "alma entre as mesas") },
+                Value = f,
+                Unit = "kN",
+            });
+            side.Add(Nbr8800Connections.BoltShear(l.Diameter, bolts, true, 1, force: each).Trail.Titled("Parafuso da cantoneira, corte simples"));
+            Parts.Spacing(side, new BoltGroup(l.Diameter, Grade, 1, fa.Bolts, 0, fa.Pitch, fa.Leg - fa.Gauge, fa.EndDistance), Math.Min(fa.Thickness, s.Flange), Prefix + ".emenda-i.cantoneira");
+            side.Add(Nbr8800Connections.Bearing(clearA, l.Diameter, fa.Thickness, plateA, force: each).Trail.Titled("Pressão de contato na cantoneira"));
+            side.Add(Nbr8800Connections.Bearing(clearA, l.Diameter, s.Flange, steel, force: each).Trail.Titled("Pressão de contato na mesa"));
+            side.Add(Nbr8800Connections.Bearing(clearA, l.Diameter, l.Gusset, plateA, force: each).Trail.Titled("Pressão de contato na cartela, sob a cantoneira"));
+            var gross = (2 * fa.Leg - fa.Thickness) * fa.Thickness;
+            // Centroide da cantoneira de abas iguais a partir da face de fora de uma aba.
+            var xbar = (fa.Leg * fa.Leg + fa.Leg * fa.Thickness - fa.Thickness * fa.Thickness) / (2 * (2 * fa.Leg - fa.Thickness));
+            var ctA = fa.Bolts > 1 ? Nbr8800Tension.CtOpenSection(xbar, (fa.Bolts - 1) * fa.Pitch, fa.Leg * fa.Thickness, gross) : 0.6;
+            side.Add(Nbr8800Tension.Resistance(gross, gross - hole * fa.Thickness, ctA, plateA, ft).Trail.Titled("Cantoneira à tração"));
+            side.Add(Nbr8800Connections.ElementCompression(gross, BracingTemplates.Gap + 2 * fa.EndDistance, fa.Thickness / Math.Sqrt(12), plateA, fc).Trail
+                .Titled("Cantoneira à compressão, entre as linhas de parafusos"));
+            root.Add(Parts.Close(side));
+        }
 
-        var bolt = n / l.Bolts;
+        var bolt = n * share / l.Bolts;
         root.Add(Nbr8800Connections.BoltShear(l.Diameter, ConnectionMaterials.Bolt(Grade), true, 2, force: bolt).Trail.Titled("Parafuso, corte duplo"));
         var group = new BoltGroup(l.Diameter, Grade, 1, l.Bolts, 0, l.Pitch, l.EndDistance, l.EndDistance);
         Parts.Spacing(root, group, Math.Min(Math.Min(l.Gusset, s.Thickness), l.Tab), Prefix + ".emenda-i");
@@ -490,11 +543,11 @@ public static class BracingDesign
         root.Add(Nbr8800Connections.Bearing(clear, l.Diameter, l.Tab, plate, force: bolt / 2).Trail.Titled("Pressão de contato em cada chapa de emenda"));
 
         var h = ISplicePlateHeight(s);
-        root.Add(Nbr8800Connections.ElementTension(h * l.Tab, (h - hole) * l.Tab, plate, boltedSplicePlate: true, force: tension / 2).Trail.Titled("Cada chapa de emenda à tração"));
-        root.Add(Nbr8800Connections.ElementCompression(h * l.Tab, BracingTemplates.Gap + 2 * l.EndDistance, l.Tab / Math.Sqrt(12), plate, compression / 2).Trail
+        root.Add(Nbr8800Connections.ElementTension(h * l.Tab, (h - hole) * l.Tab, plate, boltedSplicePlate: true, force: tension * share / 2).Trail.Titled("Cada chapa de emenda à tração"));
+        root.Add(Nbr8800Connections.ElementCompression(h * l.Tab, BracingTemplates.Gap + 2 * l.EndDistance, l.Tab / Math.Sqrt(12), plate, compression * share / 2).Trail
             .Titled("Cada chapa de emenda à compressão, entre as linhas de parafusos"));
 
-        var whitmore = g.Whitmore * l.Gusset;
+        var whitmore = Math.Min(g.GussetWidth, 2 * (l.Bolts - 1) * l.Pitch * Tan30 + whitmoreAngles) * l.Gusset;
         root.Add(Nbr8800Connections.ElementTension(whitmore, whitmore - hole * l.Gusset, plate, force: tension).Trail.Titled("Cartela à tração (largura de Whitmore)"));
         root.Add(Nbr8800Connections.ElementCompression(whitmore, WhitmoreK * Math.Max(g.Free, 0.001), l.Gusset / Math.Sqrt(12), plate, compression).Trail
             .Titled("Cartela à compressão (Whitmore, K = 1,2)"));
@@ -603,6 +656,21 @@ public static class BracingDesign
         }
 
         return Parts.Close(root);
+    }
+
+    /// <summary>
+    /// Medidas usuais das cantoneiras das mesas (editáveis): 6,35 mm, os parafusos da alma (mesmo d, número, passo e ponta),
+    /// gabarito t + 1,25·d e aba gabarito + distância mínima à borda (Tabela 14), arredondados a 5 mm. Nula se a aba não couber na meia mesa.
+    /// </summary>
+    public static FlangeAngleLayout? FlangeAngleDefault(BraceSection s, BraceLayout l)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        ArgumentNullException.ThrowIfNull(l);
+        static double Up(double x) => Math.Ceiling(x * 200 - 1e-6) / 200;
+        const double t = 0.00635;
+        var gauge = Up(t + 1.25 * l.Diameter);
+        var leg = Up(gauge + Nbr8800Connections.MinEdgeDistance(l.Diameter));
+        return leg + l.Gusset / 2 <= s.Depth / 2 + 1e-9 ? new FlangeAngleLayout(leg, t, l.Bolts, l.Pitch, l.EndDistance, gauge) : null;
     }
 
     /// <summary>
@@ -1942,7 +2010,7 @@ public static class BracingDesign
                     var (v, mo) = planes.TryGetValue(brace.Brace.Id, out var normal) ? InPlane(forces, brace.Brace, c.Node, normal) : (0.0, 0.0);
                     var (vn, mn, tn) = planes.TryGetValue(brace.Brace.Id, out var normal2) ? OutPlane(forces, brace.Brace, c.Node, normal2) : (0.0, 0.0, 0.0);
                     return (Name: name, Force: Math.Max(tension, compression),
-                        Trail: Check(brace.Section, brace.Layout, brace.Geometry, brace.Brace.Material, tension, compression, c.Id, v, mo, vn, mn, tn));
+                        Trail: Check(brace.Section, brace.Layout, brace.Geometry, brace.Brace.Material, tension, compression, c.Id, v, mo, vn, mn, tn, brace.FlangeAngles));
                 }).ToList();
                 if (braces.All(b => !forces.Combinations.Any(k => k.Ultimate && forces.Stations(b.Brace.Id, k.Name).Count > 0)))
                 {
