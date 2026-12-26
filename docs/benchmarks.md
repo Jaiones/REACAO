@@ -1524,6 +1524,16 @@ de 26/12.
 Na malha grossa, a água de sotavento a 90° cresce com o comprimento do galpão (−0,40, −0,52, −0,60), enquanto a
 Tabela 7 dá −0,40 em todos. Nos prédios em H, porém, a mesma malha exagera a sucção a sotavento do prédio baixo.
 
+Para ver se o valor vem da malha, rodei de novo na malha média os galpões de 15 × 40 e 15 × 70 a 90°, também com
+entrada a 10H. Os dois pararam estáveis, na iteração 373 e na 348.
+
+| Caso a 90° | Células | Água de sotavento | Água de barlavento | Tempo e memória (4 núcleos) |
+| --- | --- | --- | --- | --- |
+| 15 × 40, grossa → média | → 1,43 milhão | −0,52 → −0,52 a −0,53 | −0,65 → −0,66 a −0,69 | cerca de 2,4 GB |
+| 15 × 70, grossa → média | → 2,44 milhões | −0,59 a −0,62 → −0,59 a −0,63 | −0,72 a −0,76 → −0,73 a −0,79 | 26 min, pico de 3,9 GB |
+
+A malha não muda a água de sotavento.
+
 ## Ligações simples: SCI P358 (Eurocode 3) contra a NBR 8800
 
 Fonte: SCI P358, *Joints in Steel Construction: Simple Joints to Eurocode 3* (SCI/BCSA, 2014), exemplos resolvidos de chapa de cisalhamento e de chapa de extremidade parcial. O PDF não entra no repositório. O Reação verifica pela NBR 8800, então as resistências diferem pela norma. Esta comparação separa a diferença que vem da norma, que é esperada, da que vem de falta no modelo, que precisa de conserto. O teste é `P358ComparisonTests.cs`. O catálogo não tem S275 (f_y 275, f_u 410), por isso a conta usa MR250 (250 e 400). Os valores do Reação abaixo são a cortante que leva cada verificação ao aproveitamento 1.

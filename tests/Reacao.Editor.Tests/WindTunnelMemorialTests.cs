@@ -43,5 +43,6 @@ public sealed class WindTunnelMemorialTests
         Assert.Equal(["0°", "2", "+0,10", "0,02", "−0,30"], cp.Rows[1]);
         Assert.Equal(new HashSet<int> { 1 }, cp.Failing);
         Assert.Contains(chapter.Paragraphs, p => p.Contains("Seção 1, Nota 4"));
+        Assert.Contains(chapter.Paragraphs, p => p.Contains("diferença média por face foi de 0,16")); // margem contra ensaio real
     }
 }

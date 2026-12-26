@@ -51,7 +51,8 @@ public static partial class AssistantReports
                     var (ma, mb, ha, hb) = (-r.My, r.Mx, -r.Fx, -r.Fy);
                     return new FoundationLoad(x.c.Name, x.c.Ultimate, r.Fz, ma * cos + mb * sin, -ma * sin + mb * cos, ha * cos + hb * sin, -ha * sin + hb * cos);
                 })];
-            var result = FoundationDesigner.Check(f, LoadsAt, n => document.Nodes.TryGetValue(n, out var p) ? (p.X, p.Y) : (0, 0));
+            var result = FoundationDesigner.Check(f, LoadsAt, n => document.Nodes.TryGetValue(n, out var p) ? (p.X, p.Y) : (0, 0),
+                FoundationChecks.Criteria(document.DesignCriteria));
             return info with
             {
                 Verificacoes = [.. result.Checks.Select(c => new FoundationCheckInfo(c.Title, c.Combination,

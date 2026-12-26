@@ -155,7 +155,7 @@
   "comparison.quantity.bucklingfactor": "Buckling factors",
   "analysis.title": "Analysis",
   "analysis.engines": "Open the OpenSees panel",
-  "analysis.pending": "The P-Delta iteration limit and member discretisation already exist in the solver but not in the file format (requested from the core, which this front does not change). Modal masses from loads and the stiffness case are kept in the file and used, but have no field here yet.",
+  "analysis.pending": "Modal masses from loads (cases and factors, such as g + psi2 q) and the case whose axial force enters the modal stiffness are kept in the file and used in the analysis, but have no field here yet.",
   "analysis.modal": "Modal analysis",
   "analysis.modal.modes": "Number of modes",
   "analysis.divisions": "Members in the analysis",

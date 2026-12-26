@@ -383,12 +383,13 @@ public sealed partial class CriteriaViewModel : Document
             Codes.Add(new CodeRow($"{c.Designation}:{c.Edition}", c.Title, Status(c.Status), true));
         var loads = Nbr6120.Edition2019;
         Codes.Add(new CodeRow($"{loads.Designation}:{loads.Edition}", loads.Title, Status(loads.Status), true));
-        foreach (var (designation, key, version) in new[]
+        // Normas de verificação e de cargas que o programa já usa (antes apareciam como "previstas", o que enganava).
+        foreach (var (designation, key) in new[]
                  {
-                     ("ABNT NBR 8800", "steel", "0.4"), ("ABNT NBR 6123", "wind", "0.5"), ("ABNT NBR 14762", "coldFormed", "0.6"),
-                     ("ABNT NBR 15421", "seismic", "0.7"), ("ABNT NBR 6118", "concrete", "C1"),
+                     ("ABNT NBR 8800", "steel"), ("ABNT NBR 14762", "coldFormed"), ("ABNT NBR 6118", "concrete"),
+                     ("ABNT NBR 6123", "wind"), ("ABNT NBR 15421", "seismic"),
                  })
-            Codes.Add(new CodeRow(designation, L["criteria.code." + key], L.Format("criteria.code.planned", version), false));
+            Codes.Add(new CodeRow(designation, L["criteria.code." + key], L["criteria.code.inUse." + key], true));
     }
 
     /// <summary>

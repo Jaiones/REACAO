@@ -104,6 +104,8 @@
   "assistant.op.RemoveOp": "Remover",
   "assistant.op.PolarCopyOp": "Cópia polar",
   "assistant.op.LoadReductionOp": "Usos dos pisos (redução da NBR 6120)",
+  "assistant.op.ProjectConnectionsOp": "Ligações do projeto pelo cálculo",
+  "assistant.op.WalkwayOp": "Passarela em treliça",
   "edit.addSeismicCase": "acrescentar caso sísmico {0}",
   "edit.importCsv": "importar modelo de CSV ({0} barras)",
   "edit.setCaseColor": "cor do caso {0}",

@@ -12,14 +12,17 @@ public sealed class GalleryDefaultsTests : IDisposable
 
     public void Dispose() => _s.Dispose();
 
-    [Fact]
-    public async Task Shed_with_gallery_defaults_passes_every_check()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // com a ponte rolante da tela: consolos, vigas de rolamento e as posições da NBR 6120 (12 mil combinações)
+    public async Task Shed_with_gallery_defaults_passes_every_check(bool crane)
     {
         var vm = _s.Vm;
         vm.Registry.Run("file.new");
         vm.Registry.Run("model.generators");
         var g = vm.Generators!;
         g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        g.ShedCrane = crane;
         Assert.True(g.Generate(), g.Summary);
         Assert.Equal(!g.ShedCrane, vm.Session.Document.Analysis.PDelta.Enabled); // 2ª ordem, menos com ponte (ShedGenerator)
 
@@ -33,7 +36,7 @@ public sealed class GalleryDefaultsTests : IDisposable
         await vm.OpenMemberChecksAsync();
         var rows = vm.MemberChecks!.Rows;
         Assert.NotEmpty(rows);
-        var failing = rows.Where(r => r.Result.Status != CheckStatus.Ok).Select(r => $"{r.Section} {r.Result.Status} {r.Result.Utilization:P0}").Distinct().ToList();
+        var failing = rows.Where(r => r.Result.Status != CheckStatus.Ok).Select(r => $"{r.Section} {r.Result.Status} {r.Result.Utilization:P0} {string.Join(",", r.Result.Checks.Where(c => c.Utilization > 1).Select(c => c.Id))}").Distinct().ToList();
         Assert.True(failing.Count == 0, string.Join(" · ", failing));
     }
 

@@ -391,5 +391,6 @@
   "connections.project.maxExtra.tip": "Repete detalhes iguais (chapa, parafusos e soldas) entre os encontros, aceitando até esta porcentagem de peso a mais nas ligações. 0 deixa cada encontro com o seu detalhe mais leve.",
   "connections.project.stop": "Parar",
   "connections.project.stopped": "Proposta interrompida: nada foi gravado.",
+  "connections.project.outside": "{0} nó(s) com duas ou mais barras ficaram fora deste quadro, que só propõe encontros viga–apoio e bases: nós de treliça e de tubo, diagonais, terças e emendas. Para eles, use \"Gerar ligações em todo o modelo\": monta e verifica também os nós soldados de tubo; os que não fecham aparecem nas pendências da verificação.",
   "connections.project.col.swap": "Trocar o modelo"
 }

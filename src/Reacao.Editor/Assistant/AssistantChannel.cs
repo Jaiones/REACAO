@@ -59,7 +59,8 @@ public sealed class AssistantInbox(DocumentSession session)
 
 /// <summary>Pedido ao App: <c>documento</c>, <c>propor</c>, <c>situacao</c> ou <c>janela</c> (qual modelo esta janela tem aberto).</summary>
 public sealed record ChannelRequest(string Pedido, string? Cliente = null, string? Justificativa = null,
-    IReadOnlyList<ProposalOperation>? Operacoes = null, string? Id = null, int? Barra = null, bool Resultados = false);
+    IReadOnlyList<ProposalOperation>? Operacoes = null, string? Id = null, int? Barra = null, bool Resultados = false,
+    IReadOnlyList<IReadOnlyList<string>>? Etiquetas = null);
 
 /// <summary>Resposta do App. Só os campos do pedido feito vêm preenchidos.</summary>
 public sealed record ChannelResponse(bool Ok, string? Erro = null, string? Json = null, long? Versao = null, string? Arquivo = null,
@@ -89,7 +90,7 @@ public static class AssistantChannel
                     return new ChannelResponse(true, Json: ModelFile.ToJson(ModelBridge.ToModel(session.Document)),
                         Versao: session.History.Version, Arquivo: session.FilePath);
                 case "propor":
-                    var p = inbox.Submit(request.Cliente ?? "", request.Justificativa ?? "", request.Operacoes ?? []);
+                    var p = inbox.Submit(request.Cliente ?? "", request.Justificativa ?? "", request.Operacoes ?? [], request.Etiquetas);
                     return new ChannelResponse(true, Id: p.Id, Alteracoes: p.Changes, Situacao: p.Status.ToString());
                 case "janela":
                     // Leve: quem atende o canal, para a outra janela dizer ao usuário qual modelo o assistente vê.

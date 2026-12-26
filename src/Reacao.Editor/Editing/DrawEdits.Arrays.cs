@@ -87,6 +87,38 @@ public static partial class DrawEdits
         return copy.With(rollAngle: roll, placement: placement);
     }
 
+    /// <summary>
+    /// O apoio da cópia com as restrições e as molas levadas pela parte linear da transformação: o apoio móvel em X de uma
+    /// estrutura girada 90° passa a correr em Y. Fica nos eixos globais sempre que eles bastam (engaste, rótula, apoio que
+    /// só segura o vertical, giro reto); senão leva os eixos próprios.
+    /// </summary>
+    private static Support Turned(Support s, Func<Vec3, Vec3> linear)
+    {
+        Vec3[] unit = [Vec3.UnitX, Vec3.UnitY, Vec3.UnitZ];
+        // Sem giro, ou com o pé-direito esticado (que não é giro): o apoio fica como está.
+        if (unit.All(u => (linear(u) - u).Length < 1e-12) || unit.Any(u => Math.Abs(linear(u).Length - 1) > 1e-9))
+            return s;
+
+        var axes = Enumerable.Range(0, 3).Select(i => linear(s.Axes is { } a ? Row(a, i) : unit[i])).ToArray();
+        if (Vec3.Dot(Vec3.Cross(axes[0], axes[1]), axes[2]) < 0)
+            axes[2] = axes[2] * -1; // espelho: o sentido do eixo não muda o que ele prende
+
+        double Global(IReadOnlyList<double> k, int from, int i, int j) =>
+            Enumerable.Range(0, 3).Sum(a => k[from + a] * Vec3.Dot(axes[a], unit[i]) * Vec3.Dot(axes[a], unit[j]));
+        bool Diagonal(IReadOnlyList<double> k, int from) =>
+            new[] { (0, 1), (0, 2), (1, 2) }.All(p => Math.Abs(Global(k, from, p.Item1, p.Item2)) <= 1e-9 * k.Skip(from).Take(3).Max());
+
+        var fixes = s.Fixes.Select(f => f ? 1.0 : 0).ToArray();
+        if (new[] { 0, 3 }.All(f => Diagonal(fixes, f) && Diagonal(s.Springs, f)))
+            return new Support(s.Node, Enumerable.Range(0, 6).Select(i => Global(fixes, i / 3 * 3, i % 3, i % 3) > 0.5).ToArray(),
+                Enumerable.Range(0, 6).Select(i => Global(s.Springs, i / 3 * 3, i % 3, i % 3) is var k && k > 1e-9 * s.Springs.Skip(i / 3 * 3).Take(3).Max() ? k : 0).ToArray());
+
+        var own = new double[3, 3];
+        for (var i = 0; i < 3; i++)
+            (own[i, 0], own[i, 1], own[i, 2]) = (axes[i].X, axes[i].Y, axes[i].Z);
+        return new Support(s.Node, s.Fixes, s.Springs) { Axes = own };
+    }
+
     /// <summary>Ponto de inserção visto no espelho: esquerda (y+) e direita (y−) trocam.</summary>
     private static InsertionPoint MirrorPoint(InsertionPoint p)
     {

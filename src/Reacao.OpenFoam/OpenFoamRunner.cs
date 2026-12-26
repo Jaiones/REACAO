@@ -122,7 +122,7 @@ public static class OpenFoamRunner
         var resume = "t=$(ls -1 processor0 2>/dev/null | grep -E '^[0-9]+$' | sort -n | tail -1); " +
                      "[ -n \"$t\" ] || t=$(ls -1 | grep -E '^[0-9]+$' | sort -n | tail -1); [ -n \"$t\" ] || exit 1; " +
                      $"sed -i \"s/^startFrom .*/startFrom latestTime;/; s/^endTime .*/endTime $((t + {iterations}));/; s/^stopAt .*/stopAt endTime;/; " +
-                     $"s/^writeControl .*/writeControl runTime;/; s/^writeInterval .*/writeInterval {iterations};/\" system/controlDict && " + Parallel(foamCase.Solver);
+                     $"s/^writeControl .*/writeControl runTime;/; s/^writeInterval .*/writeInterval {OpenFoamCaseBuilder.WriteInterval(iterations)};/\" system/controlDict && " + Parallel(foamCase.Solver);
         await RunSteps(installation, foamCase, directory, work, [(foamCase.Solver, resume, 1.0)], end, timeout, cancellationToken, progress, stopWhenStable, copy: false)
             .ConfigureAwait(false);
         return Read(foamCase, directory, end);

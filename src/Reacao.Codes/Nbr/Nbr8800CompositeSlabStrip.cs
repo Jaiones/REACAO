@@ -6,6 +6,15 @@ using Reacao.Core.Model;
 namespace Reacao.Codes.Nbr;
 
 /// <summary>
+/// Carga concentrada sobre a laje mista (força de nó ou pilar que nasce ou morre nela), para a punção de N.3.1.4.
+/// </summary>
+/// <param name="Where">Onde está, para o texto.</param>
+/// <param name="LoadWidth">b_p, largura da carga perpendicular às nervuras (m); 0 = pontual.</param>
+/// <param name="LoadLength">b_1, largura na direção das nervuras (m).</param>
+/// <param name="Forces">Força de cálculo em cada combinação última (kN), em módulo; nula onde a fonte não a dá.</param>
+public sealed record ConcentratedDeckLoad(string Where, double LoadWidth, double LoadLength, IReadOnlyDictionary<string, double?> Forces);
+
+/// <summary>
 /// Dados da laje mista que o arquivo não guarda (o <see cref="SlabSystem"/> do formato 21 traz só a chapa, a
 /// espessura de concreto e a largura da faixa): espessura nominal da chapa, materiais e o m-k do fabricante.
 /// </summary>
@@ -34,7 +43,7 @@ public static class Nbr8800CompositeSlabStrip
     /// <param name="catalog">Catálogo de lajes; nulo = o embutido.</param>
     /// <param name="variableCases">Casos das ações variáveis, para a flecha de N.3.2.2; nulo = flecha não verificada.</param>
     public static MemberCheckResult Check(int memberId, SlabSystem system, DeckSlabData data, double span, IDesignForces forces, SlabCatalog? catalog = null,
-        IReadOnlyList<string>? variableCases = null)
+        IReadOnlyList<string>? variableCases = null, IReadOnlyList<ConcentratedDeckLoad>? concentrated = null)
     {
         ArgumentNullException.ThrowIfNull(system);
         ArgumentNullException.ThrowIfNull(data);
@@ -116,9 +125,40 @@ public static class Nbr8800CompositeSlabStrip
                 notes.Add(new(CriteriaIssueKind.Note, "LAJE_MISTA_RETRACAO",
                     $"Laje biapoiada: armadura de retração e temperatura de no mínimo 0,1 % do concreto sobre a chapa, A_s ≥ {system.Topping.Value * 1000:0} mm²/m, "
                     + "o mais perto possível da face de cima e com o cobrimento mínimo. O programa não detalha essa armadura.", Nbr8800.Ref("N.3.2.1.2")));
-            notes.Add(new(CriteriaIssueKind.Note, "LAJE_MISTA_PUNCAO",
-                "Punção: só existe sob carga concentrada sobre a laje. O modelo carrega a laje por área; uma carga concentrada posta por outro meio "
-                + "(num nó da malha, por exemplo) não tem a punção verificada.", Nbr8800.Ref("N.3.1.4")));
+            if (concentrated is null)
+                notes.Add(new(CriteriaIssueKind.Note, "LAJE_MISTA_PUNCAO",
+                    "Punção: só existe sob carga concentrada sobre a laje, e as cargas concentradas não foram informadas para esta faixa.", Nbr8800.Ref("N.3.1.4")));
+            else if (concentrated.Count == 0)
+                notes.Add(new(CriteriaIssueKind.Note, "LAJE_MISTA_PUNCAO", "Punção: não há carga concentrada sobre a laje (força em nó ou pilar apoiado nela).", Nbr8800.Ref("N.3.1.4")));
+            else
+            {
+                var missing = new List<string>();
+                foreach (var load in concentrated)
+                {
+                    foreach (var (combination, value) in load.Forces)
+                    {
+                        if (value is not { } f)
+                        {
+                            missing.Add(load.Where);
+                            continue;
+                        }
+
+                        if (f <= 0)
+                            continue;
+                        var r = Nbr8800CompositeSlab.Punching(section, slab, load.LoadWidth, load.LoadLength, force: f);
+                        var u = f / r.Resistance;
+                        if (!checks.TryGetValue("nbr8800.lajemista.puncao", out var old) || u > old.Utilization)
+                        {
+                            r.Trail.Comment = (r.Trail.Comment is { } c ? c + " " : "") + $"Carga: {load.Where}.";
+                            checks["nbr8800.lajemista.puncao"] = new MemberCheck("nbr8800.lajemista.puncao", "Laje mista: punção", Nbr8800.Ref("N.3.1.4"), combination, 0, u, r.Trail);
+                        }
+                    }
+                }
+
+                if (missing.Count > 0)
+                    notes.Add(new(CriteriaIssueKind.Note, PendingChecks.CompositeSlabPunching,
+                        $"Punção não verificada sob {string.Join(", ", missing.Distinct())}: a fonte dos resultados não dá a força nessa carga.", Nbr8800.Ref("N.3.1.4")));
+            }
         }
 
         // Flecha das ações variáveis (N.3.2.2): soma das flechas dos casos variáveis, em módulo (a favor da segurança).

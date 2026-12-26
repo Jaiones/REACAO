@@ -68,7 +68,7 @@
   "cases.help.Wind": "Wind pressures and suctions (NBR 6123). Each wind direction is usually one case; directions are not added together.",
   "cases.help.Temperature": "Uniform temperature change or gradient between faces. A variable action with its own ψ class.",
   "cases.help.Exceptional": "Very short, low-probability actions: vehicle impact, explosion, fire. Only in accidental combinations.",
-  "cases.help.Seismic": "Seismic action (NBR 15421, planned for v0.7). Enters accidental combinations.",
+  "cases.help.Seismic": "Seismic action (NBR 15421, from Loads > Seismic). Enters accidental combinations.",
   "load.type.elongation": "Imposed elongation",
   "loadText.nodal": "Node {0} · {1}",
   "loadText.prescribed": "Node {0} · settlement {1} mm {2}",

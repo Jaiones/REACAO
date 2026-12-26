@@ -247,6 +247,37 @@ public class OneWaySlabGridTests
         Near(expected, -r.Displacement(mid.Id).Uz, relative: 0.02);
     }
 
+    /// <summary>
+    /// Fator de rigidez da laje (NBR 6118:2023, 15.7.3, 0,3·E·I nas lajes para a estabilidade global) na nervurada 1D:
+    /// vale na capa e nas nervuras, e a flecha da viga T (só flexão) fica dividida por 0,3. Antes as nervuras ficavam
+    /// inteiras, a laje ficava mais rígida que o pedido e a 2ª ordem saía menor (contra a segurança).
+    /// </summary>
+    [Fact]
+    public void Fator_de_rigidez_vale_nas_nervuras()
+    {
+        double Mid(double factor)
+        {
+            var model = new StructuralModel();
+            model.SetPlate(new Plate(1, Rectangle, 0.30, Concrete, 0.25) { System = Ribbed(), StiffnessFactor = factor });
+            model.AddLoadCase(new LoadCase("q")).Add(new PlatePressure(1, -Q, ShellLoadDirection.GlobalZ));
+            var built = AnalysisModel.Build(model);
+            var a = built.Model;
+            Assert.DoesNotContain(built.Notes, n => n.Contains("rigidez inteira"));
+            Assert.All(built.PlateRibs[1], id => Assert.Equal(factor, a.GetMember(id).Modifiers?.BendingY ?? 1));
+            foreach (var n in a.Nodes.Where(n => n.X < 1e-9 || n.X > L - 1e-9))
+            {
+                var corner = n.X < 1e-9 && n.Y < 1e-9;
+                a.AddSupport(new Support(n, new[] { n.X < 1e-9, corner, true, false, false, corner }));
+            }
+
+            var r = LinearStaticAnalysis.Run(a, a.LoadCases[0]);
+            return -r.Displacement(a.Nodes.Single(n => Math.Abs(n.X - L / 2) < 1e-9 && Math.Abs(n.Y - 2.7) < 1e-9).Id).Uz;
+        }
+
+        // A cortante das nervuras não muda com o fator: a razão fica perto de 1/0,3, um pouco abaixo.
+        Near(1 / 0.3, Mid(0.3) / Mid(1), relative: 0.03);
+    }
+
     /// <summary>Abertura de 1 × 1 m: as nervuras que a cruzam param nela (duas por nervura cortada).</summary>
     [Fact]
     public void Nervuras_param_na_abertura()
@@ -474,6 +505,36 @@ public class StripSlabTests
         Assert.Equal(6, built.PlateRibs[1].Count);
         var q = LinearStaticAnalysis.Run(a, a.LoadCases[0]);
         Near(Q * L * 2.2, Math.Abs(a.Nodes.Sum(n => q.Reaction(n.Id).Fz)), relative: 1e-9);
+    }
+
+    /// <summary>
+    /// Alveolar inclinado (rampa de 6 m de projeção subindo 1,5 m), sem capa, com pressão normal: a força total é
+    /// p·área ao longo da normal da placa, e as reações fecham com ela nas três direções (equilíbrio). Antes a pressão
+    /// normal ficava fora do cálculo, só com nota (contra a segurança).
+    /// </summary>
+    [Fact]
+    public void Pressao_normal_em_faixas_inclinadas_entra_ao_longo_da_normal()
+    {
+        const double rise = 1.5, width = 2.4;
+        var model = new StructuralModel();
+        var outline = new[] { new Vector3(0, 0, 0), new Vector3(L, 0, rise), new Vector3(L, width, rise), new Vector3(0, width, 0) };
+        model.SetPlate(new Plate(1, outline, 0.2, Concrete, 0.5)
+        {
+            System = new SlabSystem(SlabType.HollowCore) { Direction = new Vector3(L, 0, rise), Product = "LP 20", InertiaPerMeter = Im, SelfWeight = Weight },
+        });
+        model.AddLoadCase(new LoadCase("q")).Add(new PlatePressure(1, -Q, ShellLoadDirection.LocalZ));
+        var built = AnalysisModel.Build(model);
+        var a = built.Model;
+        Assert.DoesNotContain(built.Notes, n => n.Contains("inclinada por faixas"));
+        foreach (var n in a.Nodes.Where(n => n.X < 1e-9 || n.X > L - 1e-9).ToList())
+            a.AddSupport(new Support(n, new[] { true, true, true, true, false, true }));
+        var r = LinearStaticAnalysis.Run(a, a.LoadCases[0]);
+        var normal = Vector3.Cross(outline[1] - outline[0], outline[3] - outline[0]).Normalized();
+        var area = (outline[1] - outline[0]).Length * width;
+        // Aplicada = −Q·área·n (sinal da pressão normal como na laje horizontal); reações = +Q·área·n.
+        Near(Q * area * normal.X, a.Nodes.Sum(n => r.Reaction(n.Id).Fx), relative: 1e-9);
+        Near(Q * area * normal.Z, a.Nodes.Sum(n => r.Reaction(n.Id).Fz), relative: 1e-9);
+        Near(0, a.Nodes.Sum(n => r.Reaction(n.Id).Fy), absolute: 1e-9);
     }
 
     /// <summary>Sem a inércia por metro, a laje fica maciça e a nota diz o que faltou.</summary>
