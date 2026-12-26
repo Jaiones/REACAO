@@ -54,6 +54,11 @@ public sealed partial class GeneratorsViewModel : Document
         _direction = Directions[0];
         _support = Supports[0];
         Refresh();
+        PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(IsSteel))
+                ApplySteelDefaults();
+        };
     }
 
     public Localizer L { get; }
@@ -119,7 +124,10 @@ public sealed partial class GeneratorsViewModel : Document
     /// <summary>Secundárias por vão e a laje (fôrma e concreto em mm, f_ck em MPa); nulo se algum campo não é número válido.</summary>
     private (int Secondaries, DeckSlab Deck)? SteelInput =>
         int.TryParse(SteelSecondariesText.Trim(), out var n) && n >= 0 && Num(DeckFormText) is > 0 and var form && Num(DeckTopText) is > 0 and var top
-        && Num(DeckFckText) is >= 20 and <= 90 and var fck ? (n, new DeckSlab(form / 1000, top / 1000, fck)) : null;
+        && Num(DeckFckText) is >= 20 and <= 90 and var fck
+            // shortcut: vibração para escritório com forro e sem divisórias (β = 0,01 estrutura + 0,01 forro + 0,01 ocupação, Tabela I.2;
+            // a_p,lim = 0,05 m/s², Tabela I.3); pôr a escolha do uso na tela quando pedirem outro uso.
+            ? (n, new DeckSlab(form / 1000, top / 1000, fck) { Damping = 0.03, PeakLimit = 0.05 }) : null;
 
     private EditCommand SteelBuilding() => GeneratorEdits.SteelBuilding(Origin!.Value, Spans, SpansY, Heights, ColumnSection!, BeamSection!,
         PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, SteelInput!.Value.Secondaries, deck: SteelInput.Value.Deck);
@@ -483,6 +491,60 @@ public sealed partial class GeneratorsViewModel : Document
 
     partial void OnKindChanged(GeneratorKind value) => ApplyKindDefaults();
 
+    // Prédio de aço com laje mista: perfis que atendem com os valores da galeria (vãos 3×6 8 por 2×5, pavimentos 4,5 e 3,5,
+    // sobrecarga de escritório e vento V0 30 m/s), achados pela troca pelo mais leve (GalleryBuildingDefaultsTests). A
+    // secundária é I (a viga mista pede I; o U laminado reprovava a 424 %) e o X é de barra redonda só de tração.
+    private const string SteelColumn = "W 360 x 32,9", SteelGirder = "W 360 x 44,6", SteelSecondary = "W 200 x 15,0", SteelBrace = "Redondo 22,22";
+    private bool _steelDefaults;
+
+    /// <summary>Troca só os padrões (nunca a escolha do usuário) ao entrar no prédio de aço ou sair dele.</summary>
+    private void ApplySteelDefaults()
+    {
+        if (IsSteel == _steelDefaults)
+            return;
+        _steelDefaults = IsSteel;
+        if (IsSteel)
+        {
+            var (frame, purlin, brace) = (DefaultSection(), DefaultPurlin(), DefaultBrace());
+            if (ColumnSection == frame && Listed(SteelColumn) is { } c)
+                ColumnSection = c;
+            if (BeamSection == frame && Listed(SteelGirder) is { } g)
+                BeamSection = g;
+            if (PurlinSection == purlin && Listed(SteelSecondary) is { } p)
+                PurlinSection = p;
+            if (BraceSection == brace && Listed(SteelBrace) is { } b)
+                BraceSection = b;
+            return;
+        }
+
+        if (ColumnSection?.Name == SteelColumn)
+            ColumnSection = DefaultSection();
+        if (BeamSection?.Name == SteelGirder)
+            BeamSection = DefaultSection();
+        if (PurlinSection?.Name == SteelSecondary)
+            PurlinSection = DefaultPurlin();
+        if (BraceSection?.Name == SteelBrace)
+            BraceSection = DefaultBrace();
+    }
+
+    /// <summary>
+    /// Perfil do catálogo na lista sem mudar os padrões dos outros geradores: o W entra no começo (o padrão é o último W),
+    /// os demais no fim (os padrões são o primeiro U, L e redondo).
+    /// </summary>
+    private Section? Listed(string name)
+    {
+        if (Sections.FirstOrDefault(s => s.Name == name) is { } known)
+            return known;
+        if (ProfileCatalogs.FindAll(name).FirstOrDefault() is not { } profile)
+            return null;
+        var section = profile.ToCoreSection();
+        if (name.StartsWith('W'))
+            Sections.Insert(0, section);
+        else
+            Sections.Add(section);
+        return section;
+    }
+
     /// <summary>
     /// Sobrecarga de 0,25 kN/m² nos panos novos da cobertura (mínimo para coberturas comuns da ABNT NBR 8800:2008, Anexo B,
     /// B.5.1), no primeiro caso variável ainda vazio que não é de vento; sem caso assim, nada muda. Teste do galpão 10 × 20 m:
@@ -501,6 +563,28 @@ public sealed partial class GeneratorsViewModel : Document
 
         static bool Vertical(IReadOnlyList<Vector3> o) =>
             o.Count < 3 || Math.Abs(Vector3.Cross(o[1] - o[0], o[2] - o[0]).Normalized().Z) < 1e-6;
+    }
+
+    /// <summary>
+    /// Sobrecarga dos pisos novos do prédio de aço, no primeiro caso variável ainda vazio que não é de vento (sem caso assim,
+    /// nada muda): 2,5 kN/m² nos pavimentos (salas de uso geral de escritórios) e 1,0 kN/m² na cobertura (acesso só para
+    /// manutenção, estrutura mista), ABNT NBR 6120:2019, Tabela 10. Percurso de primeiro uso (26/12): os pisos saíam sem
+    /// carga e a verificação rodava só com o peso próprio e o vento.
+    /// </summary>
+    private static Reacao.Editor.Document.ModelDocument FloorLiveLoad(Reacao.Editor.Document.ModelDocument before,
+        Reacao.Editor.Document.ModelDocument after, out bool applied)
+    {
+        applied = false;
+        var floors = after.LoadPanels.Values.Where(p => !before.LoadPanels.ContainsKey(p.Id) && p.Outline.Count >= 3
+            && p.Outline.All(v => Math.Abs(v.Z - p.Outline[0].Z) < 1e-6)).ToList();
+        if (floors.Count == 0
+            || after.LoadCases.FirstOrDefault(c => c.Nature == LoadNature.Variable && c.WindOrigin is null && c.Loads.IsEmpty) is not { } live)
+            return after;
+        applied = true;
+        var top = floors.Max(p => p.Outline[0].Z);
+        var roof = floors.Where(p => Math.Abs(p.Outline[0].Z - top) < 1e-6).Select(p => p.Id).ToList();
+        after = Reacao.Editor.Editing.PanelEdits.SetLoad(floors.Select(p => p.Id).Except(roof).ToList(), live.Key, -2.5).Apply(after);
+        return Reacao.Editor.Editing.PanelEdits.SetLoad(roof, live.Key, -1.0).Apply(after);
     }
 
     /// <summary>Repõe as escolhas nas listas; sem escolha, os padrões: pilar e viga do maior perfil W, o primeiro material.</summary>
@@ -578,8 +662,10 @@ public sealed partial class GeneratorsViewModel : Document
             if (IsSteel)
             {
                 var bars = SteelCount();
-                var steel = _execute(SteelBuilding());
-                (Message, MessageIsError) = steel ? (L.Format("gen.space.done", bars), false) : ("", false);
+                var building = SteelBuilding();
+                var floorLoad = false;
+                var steel = _execute(building with { Apply = d => FloorLiveLoad(d, building.Apply(d), out floorLoad) });
+                (Message, MessageIsError) = steel ? (L.Format("gen.space.done", bars) + (floorLoad ? " " + L["gen.steel.floorLive"] : ""), false) : ("", false);
                 return steel;
             }
 
