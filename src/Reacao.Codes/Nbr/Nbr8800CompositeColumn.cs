@@ -170,6 +170,9 @@ public static class Nbr8800CompositeColumn
             lengthX, lengthY, force, momentX, momentY);
     }
 
+    /// <summary>Teto do expoente m de M.3.3 (e^20 ≈ 5·10⁸): só alcançado com N perto ou acima de N_e/0,45.</summary>
+    private const double MaxCreepExponent = 20;
+
     /// <summary>Modelo de cálculo I (M.5.2) com o M_cc de M.3.3; <paramref name="creep"/> é o numerador de m (0,27 ou 1,08).</summary>
     private static CalcStep InteractionStep(string kind, CalcStep axial, double ea, double creep, double mrx, double mry,
         double lengthX, double lengthY, double force, double momentX, double momentY)
@@ -177,8 +180,11 @@ public static class Nbr8800CompositeColumn
         var lambda = axial.Find("nbr8800.pilarmisto.lambda")!;
         var npr = lambda.Symbols[0].Value;
         var limit = 90 / Math.PI * Math.Sqrt(npr / ea);
+        // Com N ≥ N_e/0,45 o expoente de M.3.3 troca de sinal e o M_cc caía (achado do sorteio): a barra já passou da
+        // flambagem elástica (N_Rd < N_e), então o expoente fica no teto, finito e crescente com N.
         double Creep(double m, double ne, double l) =>
-            lambda.Value <= limit || force <= 0 ? 0 : force * (Math.Abs(m) / force + l / 300) * (Math.Exp(creep / (ne / force - 0.45)) - 1);
+            lambda.Value <= limit || force <= 0 ? 0
+                : force * (Math.Abs(m) / force + l / 300) * (Math.Exp(ne / force > 0.45 ? Math.Min(creep / (ne / force - 0.45), MaxCreepExponent) : MaxCreepExponent) - 1);
         var cx = Creep(momentX, lambda.Symbols[1].Value, lengthX);
         var cy = Creep(momentY, lambda.Symbols[2].Value, lengthY);
         // O L/300 de e_cc é imperfeição: como em M.5.3.2, entra num eixo só, o mais desfavorável.
