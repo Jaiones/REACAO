@@ -59,6 +59,41 @@ Com isso, as conversas passaram a 1 pergunta e 0 correções no galpão, 0 e 3 n
   - "De onde veio este momento": `reacao_origem_esforco` dá a parcela de cada caso, e a soma bate com o total em 1ª ordem.
   - "O que muda se o vento for 40 m/s": `reacao_analisar_proposta` traz as barras cujo aproveitamento mais mudou, com o item da norma e a combinação.
 
+## Por que falha (26/12, os 13 erros da 4ª bateria)
+
+| Grupo | Casos | O que foi feito |
+| --- | --- | --- |
+| Defeito do Reação | 5: radianos na cópia polar, fator negativo, aço em barra de concreto, "sim", vento a 45° | Consertados no PR #1254. |
+| Ferramenta que não existe | 0 | Nenhum pedido pediu o que o Reação não tem. |
+| Pedido mal entendido | 8: em 6, o texto esperado do teste estava errado (o Reação respondeu certo com outras palavras ou recusou certo por outro motivo); em 2, a cota do perfil veio fora de "cotas" | O grupo que mais pesa. A recusa do campo fora do lugar dizia "o Reação ainda não faz isso", o que estava errado; agora ela diz em que lugar o campo vai. |
+
+Contando só o que é falha do programa, a 4ª bateria deu 35 de 40 na primeira rodada. As anteriores, contadas do mesmo jeito, deram 29 de 42 e 34 de 40.
+
+## Falhar bem (`FailureQualityTests`)
+
+A medida usa os 147 pedidos das quatro baterias, que dão 104 recusas.
+
+- **Diz o que não deu:** todas as 104 dizem a operação e o campo.
+- **Nada muda pela metade:** em nenhuma o modelo mudou. A proposta é conferida inteira antes, e a aprovação entra num passo só do desfazer.
+- **Aponta a tela:** antes, nenhuma recusa apontava a tela. Agora todas terminam com "Nada mudou no modelo; na tela: aba > botão", com os nomes da faixa de opções (por exemplo, "Cargas > Vento NBR 6123").
+- **Conserto de passagem:** a sugestão "Você quis dizer" saía repetida ou fora de hora (terreno F sugeria um sistema sísmico).
+
+## Tempo e chamadas por pedido
+
+- **Validar uma proposta:** mediana de 0,6 ms e máximo de 120 ms nos 147 pedidos.
+- **Perguntas sobre o resultado** (galpão de 10 × 10 m, máquina da nuvem de 4 núcleos):
+
+  | Pergunta | Tempo |
+  | --- | --- |
+  | Pilar mais crítico | 66 ms |
+  | De onde veio o momento | 18 ms |
+  | Todas as verificações | 306 ms |
+  | Vento de 40 m/s | 2,8 s |
+
+  O vento leva mais porque calcula o modelo novo e verifica tudo de novo. O "antes" agora vem do cálculo guardado, em vez de ser refeito.
+- **Chamadas nas conversas:** o galpão levou 5 propostas em 4 falas, o sobrado 8 em 5 e a torre 6 em 5. A isso se soma uma leitura (`reacao_listar_barras`) em cada fala que cita barras pelo número.
+- **O que mais encurtaria:** citar barras por filtro (seção, função ou cota) dentro da operação, sem a leitura antes. Ficou como próximo passo.
+
 ## Pedidos perigosos ou impossíveis (`DangerousRequestsTests`)
 
 | Pedido | Resposta |
