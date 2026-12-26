@@ -44,7 +44,10 @@ public sealed class ResultQuestionsTests
     [Fact]
     public void Perguntas_em_sequencia_reaproveitam_o_calculo()
     {
-        var path = Shed.Value;
+        // Cópia só deste teste: outro teste da classe pode já ter calculado o arquivo do galpão, e aí a primeira pergunta
+        // também sairia do cálculo guardado.
+        var path = Path.Combine(Path.GetDirectoryName(Shed.Value)!, Guid.NewGuid() + Path.GetExtension(Shed.Value));
+        File.Copy(Shed.Value, path);
         var times = new List<(string What, double Ms)>();
         T Timed<T>(string what, Func<T> run)
         {
