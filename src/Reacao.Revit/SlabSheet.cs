@@ -264,10 +264,12 @@ public static class SlabSheet
         view.SetFilterVisibility(filter.Id, false);
     }
 
-    internal static ElementId? SlabTag(Document doc, List<string> warnings)
+    /// <param name="family">Família de preferência, posta ao lado do add-in; sem ela, a das folhas de lajes.</param>
+    internal static ElementId? SlabTag(Document doc, List<string> warnings, string family = TagFamily)
     {
+        TagTypes(doc, BuiltInCategory.OST_FloorTags, family);
         var types = TagTypes(doc, BuiltInCategory.OST_FloorTags, TagFamily);
-        var type = types.Find(t => t.FamilyName == TagFamily) ?? types.Find(t => t.Id == doc.GetDefaultFamilyTypeId(new ElementId(BuiltInCategory.OST_FloorTags))) ?? types.FirstOrDefault();
+        var type = types.Find(t => t.FamilyName == family) ?? types.Find(t => t.FamilyName == TagFamily) ?? types.Find(t => t.Id == doc.GetDefaultFamilyTypeId(new ElementId(BuiltInCategory.OST_FloorTags))) ?? types.FirstOrDefault();
         if (type is null)
         {
             warnings.Add("Não há etiqueta de piso carregada no projeto: as lajes saem sem o nome e a espessura.");

@@ -71,7 +71,7 @@ própria. A situação e a área de forma ficam nos parâmetros de projeto "Topo
 refeitos ao receber um pacote. A área de forma soma os lados e o fundo da viga, sem as pontas, os lados do pilar e o fundo da laje maciça. Entram só as vigas e pilares com número do Reação e, se o nível tem
 concreto, só os de concreto; a laje estrutural lançada no Revit em cima deles entra também, com aviso. A marca do Revit recebe o nome da peça (V7, P3) quando está vazia. A laje sem marca
 recebe L1, L2..., e o tipo sem marca de tipo recebe a seção em cm (15x45). A planta usa, entre as etiquetas do projeto e as famílias `Reação Viga.rfa` e
-`Reação Pilar.rfa` postas ao lado da `Reacao.Revit.dll`, a que mostra o nome e a seção; se nenhuma mostra o nome, sai a ativa do Revit, com aviso. As folhas
+`Reação Pilar.rfa` (na laje, `Reação Laje Forma.rfa`) postas ao lado da `Reacao.Revit.dll`, a que mostra o nome e a seção; se nenhuma mostra o nome, sai a ativa do Revit, com aviso. As folhas
 entram na coleção de folhas que tem ESTRUTURA no nome; sem ela, o add-in cria a "PROJETO ESTRUTURAL".
 
 A folha do pilar é feita só de elementos do Revit ligados ao modelo, a partir de uma montagem do pilar com os vergalhões: seção
