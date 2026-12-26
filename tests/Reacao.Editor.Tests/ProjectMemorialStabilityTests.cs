@@ -136,5 +136,14 @@ public sealed class ProjectMemorialStabilityTests
         Assert.Contains("obrigatória", ProjectMemorial.Order(model, set, 1.4), StringComparison.Ordinal);
         Assert.StartsWith("Análise de 2ª ordem", ProjectMemorial.Order(model, new ResultSet(0, set.Model, [], []) { SecondOrder = true }, 1.2), StringComparison.Ordinal);
         Assert.Null(ProjectMemorial.Order(model, new ResultSet(0, set.Model, [], []), 1.2)); // outro motor: não se sabe a ordem
+
+        // Rigidez de 15.7.3 desligada no modelo: o texto avisa; ligada (0,8 pilar, 0,4 viga, 0,3 laje), não.
+        Assert.Contains("15.7.3 está desligada", ProjectMemorial.Order(model, set, 1.08), StringComparison.Ordinal);
+        foreach (var m in model.Members.ToList())
+            if (Reacao.Editor.Editing.ConcreteSettingsEdits.PhysicalNonlinearityFactor(model.EffectiveDesign(m).Role) is { } f)
+                model.ReplaceMember(m.WithModifiers(StiffnessModifiers.Bending(f)));
+        foreach (var p in model.Plates.ToList())
+            model.SetPlate(p with { StiffnessFactor = Reacao.Editor.Editing.ConcreteSettingsEdits.SlabFactor });
+        Assert.DoesNotContain("15.7.3", ProjectMemorial.Order(model, set, 1.08), StringComparison.Ordinal);
     }
 }

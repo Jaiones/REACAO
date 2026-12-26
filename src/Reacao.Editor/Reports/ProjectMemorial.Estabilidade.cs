@@ -6,6 +6,7 @@ using Reacao.Codes.Memorial;
 using Reacao.Codes.Stability;
 using Reacao.Connections.Model;
 using Reacao.Core.Model;
+using Reacao.Editor.Editing;
 using Reacao.Editor.Results;
 
 namespace Reacao.Editor.Reports;
@@ -136,7 +137,8 @@ public static partial class ProjectMemorial
             || !document.Members.Any(m => m.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete))
             return null;
         var gz = N(maxGammaZ, "0.000");
-        const string local = " Os efeitos locais de 2ª ordem dos pilares (15.8) seguem na verificação de cada pilar.";
+        var local = (Reduced(document) ? "" : " Aviso: a não linearidade física de 15.7.3 está desligada (0,8 nos pilares, 0,4 nas vigas e 0,3 nas lajes), e o γz e os esforços saíram com a rigidez integral, contra a segurança: ligue-a na aba Concreto e calcule de novo.")
+            + " Os efeitos locais de 2ª ordem dos pilares (15.8) seguem na verificação de cada pilar.";
         return set.SecondOrder == true
             ? $"Análise de 2ª ordem (P-Delta): os esforços já têm os efeitos globais de 2ª ordem, e o γz (até {gz}) fica só como classificação (NBR 6118, 15.5.3)." + local
             : maxGammaZ <= 1.1
@@ -144,6 +146,22 @@ public static partial class ProjectMemorial
                 : maxGammaZ <= 1.3
                     ? $"Pendência: análise linear com o maior γz = {gz}, entre 1,1 e 1,3 (nós móveis). Os esforços não estão majorados por 0,95·γz nas ações horizontais (NBR 6118, 15.7.2): calcule com P-Delta." + local
                     : $"Pendência: análise linear com o maior γz = {gz} > 1,3. A majoração por 0,95·γz só vale até 1,3 (NBR 6118, 15.7.2) e a análise de 2ª ordem é obrigatória: calcule com P-Delta." + local;
+    }
+
+    /// <summary>
+    /// Verdadeiro quando as vigas, os pilares e as lajes de concreto do modelo calculado estão com os fatores de rigidez
+    /// de 15.7.3 (o mesmo critério de <see cref="ConcreteSettingsEdits.HasPhysicalNonlinearity"/>).
+    /// </summary>
+    private static bool Reduced(StructuralModel document)
+    {
+        static bool Concrete(Material m) => m.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete;
+        var members = document.Members.Where(m => Concrete(m.Material))
+            .Select(m => (m, ConcreteSettingsEdits.PhysicalNonlinearityFactor(document.EffectiveDesign(m).Role)))
+            .Where(t => t.Item2 is not null).ToList();
+        var slabs = document.Plates.Where(p => p.Kind == PlateKind.Slab && Concrete(p.Material)).ToList();
+        return members.Count + slabs.Count > 0
+            && members.All(t => t.m.Modifiers is { } f && f.BendingY == t.Item2 && f.BendingZ == t.Item2)
+            && slabs.All(p => p.StiffnessFactor == ConcreteSettingsEdits.SlabFactor);
     }
 
     /// <summary>
