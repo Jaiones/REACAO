@@ -31,9 +31,10 @@ public static partial class ProjectMemorial
         static double Value(string b2, string gz) =>
             double.TryParse(b2 == "—" ? gz : b2, System.Globalization.NumberStyles.Float, PtBr, out var v) ? v : double.NaN;
         // Os pavimentos de cada combinação e direção saem em paralelo (uma por vez levava ~4 s no prédio de 8 pavimentos).
+        var storeys = new[] { StoreyBuilder.For(model, 0), StoreyBuilder.For(model, 1) };
         var built = forces.Combinations.Where(c => c.Ultimate && states.ContainsKey(c.Name))
             .SelectMany(c => new[] { 0, 1 }.Select(axis => (c, axis))).AsParallel().AsOrdered()
-            .Select(p => (p.c, p.axis, Input: StoreyBuilder.Build(model, states[p.c.Name], p.axis))).ToList();
+            .Select(p => (p.c, p.axis, Input: storeys[p.axis](states[p.c.Name]))).ToList();
         foreach (var group in built.GroupBy(b => b.c))
         {
             var c = group.Key;
