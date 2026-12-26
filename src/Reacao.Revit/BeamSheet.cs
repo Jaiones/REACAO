@@ -117,8 +117,8 @@ public static class BeamSheet
         }
 
         var (upper, lower) = (Rows(above), Rows(below));
-        // Acima do balão do corte, que passa uns 16 mm da viga.
-        var over = height / 2 + 27 + Row * Math.Max(0, upper.Count - 1);
+        // Acima do balão do corte: a caixa dele passa dos 16 mm que se veem, e a etiqueta que a toca sai de baixo da barra.
+        var over = height / 2 + 34 + Row * Math.Max(0, upper.Count - 1);
         // Papel que barras e etiquetas passam da viga em cada ponta.
         var spans = bars.ConvertAll(Span);
         var (before, after) = spans.Count == 0 ? (0, 0) : (PaperOf(Math.Max(0, corners.Min(p => p.DotProduct(along)) - spans.Min(p => p.From)), side), PaperOf(Math.Max(0, spans.Max(p => p.To) - corners.Max(p => p.DotProduct(along))), side));
