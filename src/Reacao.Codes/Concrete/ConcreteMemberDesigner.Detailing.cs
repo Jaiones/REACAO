@@ -50,8 +50,8 @@ public sealed partial class ConcreteMemberDesigner
         var d = h - cover - phiT - 0.01 - Math.Max(cross.Bottom, cross.Top);
 
         // Momento da combinação frequente por face, para as barras atenderem também a abertura de fissuras (como a verificação).
-        var frequent = model.Combinations.FirstOrDefault(c => c.Kind == CombinationKind.ServiceFrequent
-            && forces.Combinations.Any(f => !f.Ultimate && f.Name == c.Name)) is { } fc ? forces.Stations(m.Id, fc.Name) : [];
+        var frequent = model.Combinations.Where(c => c.Kind == CombinationKind.ServiceFrequent
+            && forces.Combinations.Any(f => !f.Ultimate && f.Name == c.Name)).SelectMany(fc => forces.Stations(m.Id, fc.Name)).ToList();
         var limit = Beams.BeamCracking.Limit(criteria.Exposure);
 
         // Escolha com d de uma barra de 20 mm e, se a bitola achada der d menor, de novo com o d dela.

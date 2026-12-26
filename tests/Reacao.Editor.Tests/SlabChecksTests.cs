@@ -787,6 +787,20 @@ public sealed class SlabChecksTests
         Assert.Equal(SlabTypeDesign.RibShear(system, row.D, row.Vd, row.AsPositive, concrete).Utilization, row.ShearUtilization, 12);
         Assert.True(row.GeometryOk);
         Assert.Empty(SlabChecks.Flexure(m, set)); // a nervurada não entra na aba das maciças
+        // Flecha e fissuras da nervurada não são verificadas: nunca sai "atende" limpo.
+        Assert.Equal(["NERVURADA_SEM_ELS"], row.Pending.Select(x => x.Code));
+    }
+
+    [Fact]
+    public void Lattice_slab_calculated_with_fixed_joists_is_pending()
+    {
+        // Treliçada calculada com a nervura engastada nas vigas: a positiva sai menor que a da vigota biapoiada e o negativo
+        // não existe na vigota (frente de comparação com outro programa: 0,49 contra 1,02 a 1,26 cm²). Pendência, não "atende".
+        var m = RibbedOneWay();
+        var plate = m.Plates.Single();
+        m.SetPlate(plate with { System = plate.System! with { Type = SlabType.Lattice, Product = "TR 8644" } });
+        var row = Assert.Single(SlabChecks.Ribbed(m, Run(m)));
+        Assert.Contains(row.Pending, x => x.Code == "VIGOTA_ENGASTADA");
     }
 
     /// <summary>

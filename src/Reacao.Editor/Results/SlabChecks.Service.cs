@@ -39,13 +39,24 @@ public static partial class SlabChecks
         SlabServiceRow Fail(string error) => new(plate.Id, name, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, error);
         if (flexure is not { Ok: true } || Fck(plate.Material) is not { } fck)
             return Fail(flexure?.Error ?? "Sem resultados.");
-        var combos = document.Combinations.ToList();
-        var quasi = combos.FirstOrDefault(c => c.Kind == CombinationKind.ServiceQuasiPermanent)?.Name;
-        var frequent = combos.FirstOrDefault(c => c.Kind == CombinationKind.ServiceFrequent)?.Name;
-        var qpState = set.States.FirstOrDefault(s => s.Name == quasi)?.State;
-        var frState = set.States.FirstOrDefault(s => s.Name == frequent)?.State;
-        if (qpState is null || frState is null)
+        // Todas as quase permanentes e frequentes calculadas: governa a de maior flecha e a de maior fissura, não a primeira.
+        IReadOnlyList<Reacao.Solver.IResultState> States(CombinationKind kind) => [.. document.Combinations.Where(c => c.Kind == kind)
+            .Select(c => set.States.FirstOrDefault(s => s.Name == c.Name)?.State).OfType<Reacao.Solver.IResultState>()];
+        var (qpStates, frStates) = (States(CombinationKind.ServiceQuasiPermanent), States(CombinationKind.ServiceFrequent));
+        if (qpStates.Count == 0 || frStates.Count == 0)
             return Fail("Faltam as combinações quase permanente e frequente calculadas: gere as combinações de serviço e calcule de novo.");
+        var rows = qpStates.SelectMany(q => frStates.Select(f => ServiceOf(document, plate, flexure, fck, set, q, f))).ToList();
+        if (rows.FirstOrDefault(r => r.Error is not null) is { } failed)
+            return failed;
+        var (flecha, fissura) = (rows.MaxBy(r => r.Deflection)!, rows.MaxBy(r => r.Wk)!);
+        return flecha with { MaFrequent = fissura.MaFrequent, Diameter = fissura.Diameter, Wk = fissura.Wk };
+    }
+
+    private static SlabServiceRow ServiceOf(StructuralModel document, Plate plate, SlabFlexureRow flexure, double fck, ResultSet set,
+        Reacao.Solver.IResultState qpState, Reacao.Solver.IResultState frState)
+    {
+        var name = plate.Name ?? "";
+        SlabServiceRow Fail(string error) => new(plate.Id, name, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, error);
 
         var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
         var shells = set.Model!.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).ToList();
@@ -58,7 +69,9 @@ public static partial class SlabChecks
             shells.Select(s => Along(state.Shell(s.Id), s, axisX)).Select(f => (x ? f.Mx : f.My) + (skew ? Math.Abs(f.Mxy) : 0)).DefaultIfEmpty(0).Max();
         var (qx, qy, fx, fy) = (MaxPositive(qpState, true), MaxPositive(qpState, false), MaxPositive(frState, true), MaxPositive(frState, false));
         var support = SupportPlane(document, plate, qpState);
-        var deflection = shells.SelectMany(s => s.Nodes).Select(n => Math.Abs(qpState.Displacement(n.Id).Uz - support(n.X, n.Y))).DefaultIfEmpty(0).Max();
+        // Com 0,3·EcIc de 15.7.3 na análise, a flecha volta à rigidez integral antes de Branson (senão a fissuração conta duas vezes).
+        // shortcut: a parcela das vigas de apoio (0,4·EcIc) entra com o mesmo fator; usa-se o maior dos dois, 0,4, a favor da segurança.
+        var deflection = (plate.StiffnessFactor < 1 ? Math.Max(plate.StiffnessFactor, 0.4) : 1) * shells.SelectMany(s => s.Nodes).Select(n => Math.Abs(qpState.Displacement(n.Id).Uz - support(n.X, n.Y))).DefaultIfEmpty(0).Max();
 
         var (bx, by, _, _) = ConcreteMemberDesigner.SlabLayers(document, plate.Id, (flexure.AsBottomX, flexure.AsBottomY, flexure.AsTopX, flexure.AsTopY));
         if (bx is null || by is null)

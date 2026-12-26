@@ -85,6 +85,12 @@ public sealed record RibbedSlabRow(int Plate, string Name, SlabType Type, int Ri
     double SolidMd = 0, double SolidVd = 0, double SolidAs = 0)
 {
     public bool Ok => Error is null && GeometryOk && FlexureOk && ShearUtilization <= 1;
+
+    /// <summary>
+    /// Verificações que não foram feitas ou que dependem de uma hipótese a conferir: a laje que passa sai "atende com
+    /// pendência", nunca "atende" limpo. Código (para a tela) e texto.
+    /// </summary>
+    public IReadOnlyList<(string Code, string Message)> Pending { get; init; } = [];
 }
 
 /// <summary>
@@ -311,8 +317,24 @@ public static partial class SlabChecks
         var (ribs, ribModel) = AnalysisRunner.RibsOf(set.Model) is { } known ? (known, set.Model)
             : AnalysisModel.Build(document) is var built ? (built.PlateRibs, built.Model) : default;
         return plates.Select(p => RibbedOf(document, set, forces, ultimate, p, ribs.GetValueOrDefault(p.Id),
-            ribs.GetValueOrDefault(p.Id) is [var first, ..] ? WithTopping(ribModel.GetMember(first), p.System!.RibSpacing ?? 0, p.System.Topping ?? 0) : 1)).ToList();
+            ribs.GetValueOrDefault(p.Id) is [var first, ..] ? WithTopping(ribModel.GetMember(first), p.System!.RibSpacing ?? 0, p.System.Topping ?? 0) : 1)
+            is var row && row.Error is null ? row with { Pending = RibbedPending(p) } : row).ToList();
     }
+
+    /// <summary>Texto da pendência da vigota engastada no contorno.</summary>
+    internal const string FixedJoistText = "A vigota foi calculada engastada nas vigas (nervura contínua com a capa): o momento positivo sai menor que o da vigota "
+        + "biapoiada, e o negativo pedido não existe na vigota pré-moldada. Para a armadura da vigota, calcule a laje com as vigotas biapoiadas "
+        + "ou confira o positivo à mão (pℓ²/8) e detalhe o negativo na capa.";
+
+    /// <summary>Texto da pendência de flecha e fissuras da nervurada.</summary>
+    internal const string RibbedServiceText = "A flecha (17.3.2) e a abertura de fissuras (17.3.3) da laje nervurada não são verificadas pelo programa: confira à mão.";
+
+    // shortcut: a opção de vigota biapoiada (rótula na ponta da nervura, frente Motor) ainda não existe; quando existir, a
+    // pendência VIGOTA_ENGASTADA sai para a laje com ela ligada.
+    private static IReadOnlyList<(string Code, string Message)> RibbedPending(Plate plate) =>
+        plate.System!.Type is SlabType.Lattice or SlabType.PrecastJoist
+            ? [("VIGOTA_ENGASTADA", FixedJoistText), ("NERVURADA_SEM_ELS", RibbedServiceText)]
+            : [("NERVURADA_SEM_ELS", RibbedServiceText)];
 
     /// <summary>Por que a nervurada bidirecional com triângulos na malha fica sem verificação.</summary>
     internal const string TwistLockedText = "A malha desta nervurada em duas direções tem triângulos (contorno torto ou abertura fora do esquadro), "

@@ -1,3 +1,4 @@
+using Reacao.Codes.Concrete.Slabs;
 using Reacao.Codes.Design;
 using Reacao.Codes.Trail;
 
@@ -211,13 +212,18 @@ public static partial class FoundationDesigner
                 var ta = SpreadFooting.Tie(ndEq, f.A, f.Ap, f.D);
                 var tb = SpreadFooting.Tie(ndEq, f.B, f.Bp, f.D);
                 var u = ta is null || tb is null ? double.PositiveInfinity : tauSd / tauRd2;
+                // Mínima: a 22.6.4.1.1 não fixa uma para a sapata rígida; a flexível segue as lajes (22.6.4.1.3). Aplica-se a de
+                // laje armada em duas direções (19.3.3.2, Tabela 19.1: 0,67·ρmín·h por metro) também na rígida, a favor da segurança.
+                var perMeter = SlabMinimumSteel.PerMeter(SlabSteelPosition.PositiveTwoWay, f.H, Math.Min(f.D, 0.999 * f.H), concrete);
+                var (minA, minB) = (perMeter * f.B, perMeter * f.A);
                 return new MemberCheck("BIELA_PILAR", "Bielas junto ao pilar e tirantes", Norm with { Item = "22.6.2.2 e 22.6.3" }, l.Combination, 0, u,
                     Step("BIELA_PILAR", "Compressão diagonal junto ao pilar", "τSd ≤ τRd2", u,
                         Sym("Nd", l.N, "kN", "força normal de cálculo"), Sym("Nd,eq", ndEq, "kN", "σmáx·a·b − 0,9·W, com os momentos"),
                         Sym("d", f.D, "m", "altura útil"), Sym("τSd", tauSd, "kPa", "tensão no contorno do pilar"),
                         Sym("τRd2", tauRd2, "kPa", "resistência da biela (19.5.3.1)"),
-                        Sym("As,a", ta is { } x ? StrutAndTie.TieSteel(x) * 1e4 : double.NaN, "cm²", "tirante na direção de a (sem valor com a biela abatida, tg θ < 0,57)"),
-                        Sym("As,b", tb is { } y ? StrutAndTie.TieSteel(y) * 1e4 : double.NaN, "cm²", "tirante na direção de b")));
+                        Sym("As,mín", perMeter * 1e4, "cm²/m", "0,67·ρmín·h (Tabela 19.1, laje em duas direções)"),
+                        Sym("As,a", ta is { } x ? Math.Max(StrutAndTie.TieSteel(x), minA) * 1e4 : double.NaN, "cm²", "tirante na direção de a, com a mínima na largura b (sem valor com a biela abatida, tg θ < 0,57)"),
+                        Sym("As,b", tb is { } y ? Math.Max(StrutAndTie.TieSteel(y), minB) * 1e4 : double.NaN, "cm²", "tirante na direção de b, com a mínima na largura a")));
             })));
 
         // Pilar tracionado que a sapata segura pelo peso (0,9·W ≥ Nd, senão reprova no arrancamento): a sapata trabalha
