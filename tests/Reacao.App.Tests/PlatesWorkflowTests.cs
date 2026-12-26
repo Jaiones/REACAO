@@ -86,6 +86,13 @@ public sealed class PlatesWorkflowTests : IDisposable
         Assert.StartsWith("Pressão em 1 laje(s) inteira(s) no caso ", _s.Vm.Tools.Message, StringComparison.Ordinal); // diz o caso (25/12)
         Assert.Equal(2, _s.Vm.Session.Document.LoadCases.Single(c => c.Key == _s.Vm.ActiveCaseKey).Loads.OfType<PlatePressure>().Count());
         _s.Vm.Registry.Run("edit.undo");
+        // X e Y globais também pela tela (antes só pelo arquivo).
+        _s.Vm.Tools.Options.SurfaceAxis = _s.Vm.Tools.Options.SurfaceAxes.Single(c => c.Value == ShellLoadDirection.GlobalX);
+        _s.Vm.Tools.Pick(SelectionSet.Of(plates: [plate.Id]));
+        Assert.Contains(_s.Vm.Session.Document.LoadCases.Single(c => c.Key == _s.Vm.ActiveCaseKey).Loads.OfType<PlatePressure>(),
+            l => l.Direction == ShellLoadDirection.GlobalX && l.Value == -1.5);
+        _s.Vm.Registry.Run("edit.undo");
+        _s.Vm.Tools.Options.SurfaceAxis = _s.Vm.Tools.Options.SurfaceAxes.Single(c => c.Value == ShellLoadDirection.GlobalZ);
         _s.Vm.Escape();
         Assert.Single(_s.Vm.Session.Document.LoadCases.Single(c => c.Key == _s.Vm.ActiveCaseKey).Loads.OfType<PlatePressure>());
         _s.Vm.Interaction.Selection = SelectionSet.Of(plates: [plate.Id]);

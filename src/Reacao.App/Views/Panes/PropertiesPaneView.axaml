@@ -212,6 +212,8 @@
             <NumericUpDown Grid.Column="1" Value="{Binding Tools.Options.SurfaceLoad}" Increment="0.5" FormatString="0.###" FontSize="12" />
           </Grid>
           <CheckBox Content="{l:Tr shellLoad.normal}" IsChecked="{Binding Tools.Options.SurfaceNormal}" FontSize="12" ToolTip.Tip="{l:Tr shellLoad.normal.tip}" />
+          <ComboBox ItemsSource="{Binding Tools.Options.SurfaceAxes}" SelectedItem="{Binding Tools.Options.SurfaceAxis}" IsEnabled="{Binding !Tools.Options.SurfaceNormal}"
+                    HorizontalAlignment="Stretch" FontSize="12" ToolTip.Tip="{l:Tr shellLoad.axis.tip}" />
         </StackPanel>
 
         <StackPanel IsVisible="{Binding IsMemberLoadTool}" Spacing="6">
