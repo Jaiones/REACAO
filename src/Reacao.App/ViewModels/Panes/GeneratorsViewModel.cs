@@ -349,6 +349,19 @@ public sealed partial class GeneratorsViewModel : Document
             BraceSection = DefaultBrace();
     }
 
+    // Pórtico plano e espacial da galeria: o pilar de 4,5 m em W 310 x 32,7 (r_y 1,9 cm) passava do L/r 200 no eixo fraco
+    // (105 %), que no modelo não tem travamento; o W 200 x 26,6 (r_y 3,3 cm) atende e é mais leve (GalleryOtherDefaultsTests).
+    private const string FrameColumn = "W 200 x 26,6";
+
+    /// <summary>Troca só o padrão do pilar (nunca a escolha do usuário) ao entrar no pórtico ou sair dele.</summary>
+    private void ApplyFrameDefaults()
+    {
+        if ((IsFrame || IsSpace && !IsSteel) && ColumnSection == DefaultSection() && Catalogued(FrameColumn) is { } c)
+            ColumnSection = c;
+        else if (!(IsFrame || IsSpace && !IsSteel) && ColumnSection?.Name == FrameColumn)
+            ColumnSection = DefaultSection();
+    }
+
     private IReadOnlyList<GeneratorEdits.TrussLine> TowerLines()
     {
         var i = TowerInput!.Value;
@@ -715,8 +728,10 @@ public sealed partial class GeneratorsViewModel : Document
 
     partial void OnKindChanged(GeneratorKind value)
     {
+        ApplyFrameDefaults(); // volta o pilar do pórtico antes, para os outros padrões o reconhecerem como padrão
         ApplyKindDefaults();
         ApplyTowerDefaults();
+        ApplyFrameDefaults();
         ApplyWalkwayDefaults();
     }
 
@@ -735,7 +750,7 @@ public sealed partial class GeneratorsViewModel : Document
         if (IsSteel)
         {
             var (frame, purlin, brace) = (DefaultSection(), DefaultPurlin(), DefaultBrace());
-            if (ColumnSection == frame && Listed(SteelColumn) is { } c)
+            if ((ColumnSection == frame || ColumnSection?.Name == FrameColumn) && Listed(SteelColumn) is { } c)
                 ColumnSection = c;
             if (BeamSection == frame && Listed(SteelGirder) is { } g)
                 BeamSection = g;
@@ -754,6 +769,7 @@ public sealed partial class GeneratorsViewModel : Document
             PurlinSection = DefaultPurlin();
         if (BraceSection?.Name == SteelBrace)
             BraceSection = DefaultBrace();
+        ApplyFrameDefaults();
     }
 
     /// <summary>
@@ -830,8 +846,10 @@ public sealed partial class GeneratorsViewModel : Document
         CraneSection = Kept(nameof(CraneSection)) ?? BeamSection;
         CraneMode ??= CraneOperations[0];
         Material = Materials.FirstOrDefault(m => m.Name == _chosenMaterial?.Name) ?? Materials.FirstOrDefault();
+        ApplyFrameDefaults(); // volta o pilar do pórtico antes, para os outros padrões o reconhecerem como padrão
         ApplyKindDefaults();
         ApplyTowerDefaults();
+        ApplyFrameDefaults();
         ApplyWalkwayDefaults();
     }
 
