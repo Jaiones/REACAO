@@ -197,6 +197,13 @@ public static class AnalysisRunner
     public static IReadOnlyDictionary<int, IReadOnlyList<PieceSpan>>? PiecesOf(StructuralModel model) =>
         Pieces.TryGetValue(model, out var p) ? p : null;
 
+    // O modelo de antes da divisão, com as barras inteiras do documento: as ligações olham a barra pela ponta, e a viga
+    // dividida pela malha da laje só tinha o primeiro trecho com o número dela (a outra ponta "não chegava ao nó").
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StructuralModel, StructuralModel> Whole = new();
+
+    /// <summary>Modelo com as barras inteiras, para o modelo dividido que o <see cref="Prepare"/> devolveu (nulo se nada foi dividido).</summary>
+    public static StructuralModel? WholeOf(StructuralModel model) => Whole.TryGetValue(model, out var w) ? w : null;
+
     // As nervuras e faixas de cada laje (AnalysisModel.PlateRibs) do modelo calculado: as verificações das lajes refaziam o
     // modelo de análise inteiro só para achá-las (~9 s no prédio de aço com laje mista).
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StructuralModel, IReadOnlyDictionary<int, IReadOnlyList<int>>> Ribs = new();
@@ -491,6 +498,7 @@ public static class AnalysisRunner
                 var pieces = analysis.Model.Members.ToDictionary(m => m.Id, m => m.Length);
                 double Length(int id, IReadOnlyList<Reacao.Core.Preprocessing.MemberPiece> parts) =>
                     lengths.TryGetValue(id, out var l) ? l : parts.Sum(p => pieces[p.MemberId]) / parts.Sum(p => p.End - p.Start);
+                Whole.AddOrUpdate(analysis.Model, model);
                 Pieces.AddOrUpdate(analysis.Model, analysis.MemberPieces.ToDictionary(kv => kv.Key, kv =>
                 {
                     var length = Length(kv.Key, kv.Value);
@@ -541,6 +549,8 @@ public static class AnalysisRunner
             model = Reacao.Core.Preprocessing.GeometricImperfection.Sway(prepared!, sway.X, sway.Y, sway.Ratio);
             if (PiecesOf(prepared!) is { } pieces)
                 Pieces.AddOrUpdate(model, pieces);
+            if (WholeOf(prepared!) is { } whole)
+                Whole.AddOrUpdate(model, whole);
             if (RibsOf(prepared!) is { } ribs)
                 Ribs.AddOrUpdate(model, ribs);
         }

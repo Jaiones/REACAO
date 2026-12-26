@@ -113,6 +113,10 @@ public sealed record SteelCriterionOp(IReadOnlyList<int> Barras, double? Flambag
             if ((Kz is { } kz ? kz * length : FlambagemZ) is { } lz && lz < Kl(x.BucklingZ) - 1e-9) list.Add("comprimento de flambagem em z menor que o de agora");
             var lbNow = x.LateralBuckling?.Top?.UnbracedLength ?? length;
             if (Lb is { } lb && lb < lbNow - 1e-9) list.Add($"L_b {F(lb)} m, menor que o de agora ({F(Math.Round(lbNow, 3))} m): confirme que o travamento existe");
+            // Travamentos dão o L_b pelo maior trecho entre eles (com as pontas da barra).
+            if (Travamentos is { Count: > 0 } t && t.Where(p => p > 0 && p < length).Append(0).Append(length).Order().ToList() is var stops
+                && stops.Zip(stops.Skip(1), (a, b) => b - a).Max() is var gap && gap < lbNow - 1e-9)
+                list.Add($"travamentos deixam L_b de {F(Math.Round(gap, 3))} m, menor que o de agora ({F(Math.Round(lbNow, 3))} m): confirme que o travamento existe");
         }
 
         return [.. list.Distinct()];
@@ -214,6 +218,10 @@ public sealed record AddCombinationOp(string Nome, IReadOnlyDictionary<string, d
         // excepcional e sismo entram com 1,0 (combinação excepcional): não contam
         if (terms.Any(t => nature[t.CaseKey] is LoadNature.Exceptional or LoadNature.Seismic))
             variable.Clear();
+        // só ações permanentes, todas com fator até 1,0: é a combinação da ação favorável, sem nenhuma desfavorável
+        if (variable.Count == 0 && terms.All(t => nature[t.CaseKey] is LoadNature.Permanent) && terms.Max(t => t.Factor) <= 1.0)
+            yield return new ProposalChange("observação", "—",
+                "combinação última só com ações permanentes a 1,0 ou menos: a NBR 8681 usa 1,0 só para a ação favorável; a combinação fica abaixo da norma; confirme com o usuário");
         if (variable.Count > 0 && variable.Max(t => t.Factor) < 1.2)
             yield return new ProposalChange("observação", "—",
                 $"nenhuma ação variável com γ da NBR 8681 (a principal entra com 1,4, ou 1,2 na combinação especial): a combinação última fica abaixo da norma; confirme com o usuário");
