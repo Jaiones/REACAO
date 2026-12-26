@@ -43,6 +43,9 @@ public sealed partial class ProjectSummaryViewModel : Document
 
     public ObservableCollection<string> Pendencies { get; } = [];
 
+    /// <summary>Pendências iguais juntas (por motivo) da última atualização, contra a segurança primeiro.</summary>
+    public IReadOnlyList<PendingGroups.Group> PendingGroupsFound { get; private set; } = [];
+
     public ObservableCollection<string> Rates { get; } = [];
 
     [ObservableProperty]
@@ -152,6 +155,7 @@ public sealed partial class ProjectSummaryViewModel : Document
 
         foreach (var line in doc.Outside)
             Pendencies.Add(line);
+        PendingGroupsFound = PendingGroups.Of(doc.Elements);
         foreach (var t in doc.Chapters.Where(ch => ch.Title == "Quantitativos e taxas").SelectMany(ch => ch.Tables))
             foreach (var r in t.Rows)
                 Rates.Add(r[3] == "—" ? $"{r[0]}: {r[1]} ({r[2]})" : $"{r[0]}: {r[3]} ({r[1]} / {r[2]})");
