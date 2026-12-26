@@ -101,6 +101,14 @@ public abstract record ProposalOperation
                 "Escreva em metros e mostre a conversão na justificativa.");
     }
 
+    /// <summary>
+    /// Aviso de carga para cima num caso permanente ou variável: o peso é negativo em Z, e "1 kN/m² de revestimento"
+    /// transcrito como +1 levantaria a laje. Vento, sismo e temperatura podem levantar; lá não avisa.
+    /// </summary>
+    private protected static string UpwardWarning(LoadCaseEntry c, double vertical) =>
+        vertical > 0 && c.Nature is LoadNature.Permanent or LoadNature.Variable or LoadNature.Unspecified
+            ? " (para cima num caso de gravidade: o peso é negativo em Z; confira se o sinal não veio trocado)" : "";
+
     private protected static void Finite(string what, params double[] values)
     {
         if (values.Any(v => !double.IsFinite(v)))
@@ -158,6 +166,9 @@ public abstract record ProposalOperation
     /// </summary>
     private static string SectionGuess(string name)
     {
+        // "20x40" do engenheiro de concreto: o retângulo do catálogo é "Ret 20x40" (cm)
+        if (System.Text.RegularExpressions.Regex.Match(name, @"^\s*(\d+(?:[.,]\d+)?)\s*[xX×]\s*(\d+(?:[.,]\d+)?)\s*$") is { Success: true } r)
+            return $" Seção retangular se escreve \"Ret {r.Groups[1].Value}x{r.Groups[2].Value}\" (base x altura em cm).";
         var head = System.Text.RegularExpressions.Regex.Match(ProposalNames.Plain(name), @"^\d*[a-z]+\d+");
         if (!head.Success)
             return "";
@@ -435,7 +446,8 @@ public sealed record AddNodalLoadOp(string Caso, IReadOnlyList<int> Nos, double 
         if (new[] { Fx, Fy, Fz, Mx, My, Mz }.All(v => v == 0))
             throw new ProposalException("Carga nodal com todos os valores nulos.");
         var value = $"F = ({F(Fx)}; {F(Fy)}; {F(Fz)}) kN, M = ({F(Mx)}; {F(My)}; {F(Mz)}) kN·m"
-            + (new[] { Fx, Fy, Fz }.Any(v => Math.Abs(v) > 10_000) ? " (força acima de 10.000 kN: confira se não veio em N ou kgf)" : "");
+            + (new[] { Fx, Fy, Fz }.Any(v => Math.Abs(v) > 10_000) ? " (força acima de 10.000 kN: confira se não veio em N ou kgf)" : "")
+            + (Fx == 0 && Fy == 0 ? UpwardWarning(c, Fz) : "");
         return Nos.Distinct().Select(id => new ProposalChange($"caso {c.Name}, nó {id}, carga nodal", "—", value)).ToList();
     }
 
@@ -581,7 +593,12 @@ public sealed record SetSupportOp(IReadOnlyList<double[]> Pontos, string Apoio) 
         var type = Type(Apoio);
         if (Pontos is null || Pontos.Count == 0)
             throw new ProposalException("O apoio precisa de pelo menos um ponto.");
-        return Nodes(d).Select(n => new ProposalChange($"nó {n.Id}, apoio", Name(d, n.Id), Name(type))).ToList();
+        var nodes = Nodes(d);
+        var changes = nodes.Select(n => new ProposalChange($"nó {n.Id}, apoio", Name(d, n.Id), Name(type))).ToList();
+        // "tire os apoios": o que sobra sem apoio não calcula (mecanismo); a diferença diz, e quem aprova decide
+        if (type == SupportType.None && d.Supports.Count > 0 && d.Supports.Keys.All(nodes.Select(n => n.Id).Contains))
+            changes.Add(new("observação", "—", "o modelo fica sem nenhum apoio e não calcula (mecanismo): confira se é isso mesmo"));
+        return changes;
     }
 
     internal override EditCommand ToEdit(ModelDocument d) => DrawEdits.SetSupports(Nodes(d).Select(n => n.Id).ToList(), Type(Apoio));
@@ -848,7 +865,7 @@ public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1,
             return (V0, null);
         if (Latitude is not { } lat || Longitude is not { } lon)
             throw new ProposalException("Vento: informe V0 ou a latitude e a longitude do local para ler as isopletas.");
-        var edition = Edicao.Split(':').LastOrDefault() ?? "";
+        var edition = EditionName(Edicao).Split(':').Last();
         double? v;
         try
         {
@@ -862,6 +879,22 @@ public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1,
         return v is { } found
             ? (found, $"isopletas da Figura 1 ({Edicao}) em latitude {F(lat)}°, longitude {F(lon)}°")
             : throw new ProposalException($"Latitude {F(lat)}°, longitude {F(lon)}° fica fora do mapa de isopletas: informe V0.");
+    }
+
+    /// <summary>
+    /// Edição da NBR 6123 que o Reação tem: "2023", "NBR 6123:2023" e "NBR6123:2023" dão a de 2023; idem 1988. Outra norma
+    /// (Eurocódigo, ASCE) é recusada: o gerador só calcula pela NBR 6123, e gravar outro nome enganaria o memorial.
+    /// </summary>
+    private static string EditionName(string? text)
+    {
+        var plain = ProposalNames.Plain(text ?? "").Replace(":", "").Replace(".", "").Replace("abnt", "");
+        return plain switch
+        {
+            "" or "2023" or "nbr61232023" => "NBR6123:2023",
+            "1988" or "nbr61231988" => "NBR6123:1988",
+            _ => throw new ProposalException($"Edição \"{text}\": o vento do Reação é só pela NBR 6123 (NBR6123:2023, a padrão, ou NBR6123:1988). " +
+                "Diga ao usuário que outra norma não existe no programa."),
+        };
     }
 
     /// <summary>"III", "iii", "3", "Cat. III" ou "categoria 3" dão "III".</summary>
@@ -943,7 +976,7 @@ public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1,
 
     private WindSettings Settings(ModelDocument d) => new()
     {
-        Edition = Edicao,
+        Edition = EditionName(Edicao),
         V0 = BasicSpeed().V0,
         S1 = S1,
         Category = CategoryName(Categoria),
