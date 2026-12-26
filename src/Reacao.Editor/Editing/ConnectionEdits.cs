@@ -40,12 +40,13 @@ public static class ConnectionEdits
         }, list.Count);
 
     /// <summary>
-    /// Troca a ligação de mesmo número (tipo, face e medidas). A nova, montada agora sem a marca da geometria (refazer,
-    /// trocar o tipo), ganha a marca; a que veio da gravada a mantém, para mudar uma medida não esconder a pendência.
+    /// Troca a ligação de mesmo número (tipo, face e medidas). A troca nunca grava marca nova da geometria: fica a da
+    /// ligação gravada, para mudar uma medida não esconder a pendência; a ligação antiga, sem marca, continua sem ela
+    /// (só gerar de novo marca).
     /// </summary>
     public static EditCommand Replace(SteelConnection c) =>
         new("edit.connection", d => d.Connections.FindIndex(x => x.Id == c.Id) is var i and >= 0 && !Equals(d.Connections[i], c)
-            ? d with { Connections = d.Connections.SetItem(i, c.Generated is null ? Stamped(d, c) : c) } : d, c.Id);
+            ? d with { Connections = d.Connections.SetItem(i, c with { Generated = c.Generated ?? d.Connections[i].Generated }) } : d, c.Id);
 
     /// <summary>A ligação com a marca da geometria do documento (formato 53).</summary>
     private static SteelConnection Stamped(ModelDocument d, SteelConnection c) => ConnectionStamp.Stamp(ModelBridge.ToModel(d), c);
