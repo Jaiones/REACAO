@@ -257,7 +257,7 @@ internal static class RebarAudit
 
         return legs;
 
-        // O que a barra ainda ancora depois do trecho, em ℓb: gancho vale 0,3 (α = 0,7, 9.4.2.5); dobra suave, o comprimento.
+        // O que a barra ainda ancora depois do trecho, em ℓb: gancho vale 0,3 (α = 0,7, 9.4.2.5), perna longa o comprimento dela; dobra suave, o comprimento.
         static double Beyond(Vector3[] points, int at, int step, double lb0)
         {
             var (sum, next) = (0.0, at + step);
@@ -267,8 +267,10 @@ internal static class RebarAudit
             for (var k = at; k + step >= 0 && k + step < points.Length; k += step)
             {
                 var d = points[k + step] - points[k];
+                // Na dobra: gancho (0,3) ou, perna mais longa que isso (negativo que desce pelo pilar de extremidade), a perna
+                // reta ao longo da barra (9.4.2.1), contada até a linha da barra, o que deixa a curva de fora.
                 if (Vector3.Dot(d.Normalized(), along) < 0.5)
-                    return sum + 0.3;
+                    return sum + Math.Max(0.3, d.Length / lb0);
                 sum += d.Length / lb0;
             }
 

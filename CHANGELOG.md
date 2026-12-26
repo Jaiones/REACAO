@@ -76,6 +76,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 62. #1478: Nervuradas com região maciça e sacadas: verifique de novo e refaça as barras e as folhas de laje (as barras de cima da região maciça não tinham gancho nem ancoravam até a face do pilar de borda, o positivo dentro dela não tinha barra embaixo, e a sacada sem viga dos lados saía sem barra de cima na outra direção).
 63. #1483: Lajes de concreto (maciças, nervuradas e de vigota) sobre vigas: verifique a flecha de novo (a descida das vigas levava a fissuração e a fluência da laje, e não as da viga; com a não linearidade de 15.7.3, a flecha elástica voltava à rigidez integral pelo 0,4 das vigas em vez do 0,3 da laje). Na vigota sobre vigas, a flecha cai; na laje maciça sobre viga fissurada, pode subir.
 64. #1481: Nós soldados de treliça de U: gere-os de novo (o cordão contava a borda da aba onde fica a barra vizinha e o lado errado das abas da barra de alma; as pontas não eram recortadas).
+65. #1482: Vigas de concreto com pilar na ponta da corrida e pilares do último lance: refaça as barras e as folhas (a barra de cima da viga parava no pilar com gancho de 8φ, e a do pilar no nó, no meio da altura da viga, sem completar a ancoragem; agora a da viga desce pelo nó, a do pilar sobe até o topo da viga e dobra, e a verificação aponta quando não cabe).
 
 ### Aço e estabilidade (v0.4)
 
@@ -209,6 +210,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Concreto (NBR 6118:2023)
 
+- Configurações do concreto por tipo de peça: cobrimento, estribo e bitolas separados para vigas e pilares, cobrimento e bitolas próprios das lajes, limite de flecha das vigas e rigidez à torção das vigas a 15 % (14.6.6.2) num clique.
 - Quantitativo e memorial: o aço das lajes nervuradas calculadas entra no total (as mesmas barras do Revit); antes ficava em "Fora da armadura"
 - Espaçamento das barras nas vigas: na mudança de largura cada viga para no pilar com gancho; o traspasse por contato encosta no vizinho do próprio lado e só vai para o lado com a folga até a posição seguinte; o memorial conta cada encontro uma vez e separa nó ou emenda de vão (Paiva: 1.087 → 684 avisos, nenhum no vão)
 - Lajes nervuradas, treliçadas e de vigota: flecha e fissuras da nervura como viga T (Branson, fluência, ℓ/250 e wk), na tela e no memorial; a pendência NERVURADA_SEM_ELS fica só quando faltam as combinações de serviço

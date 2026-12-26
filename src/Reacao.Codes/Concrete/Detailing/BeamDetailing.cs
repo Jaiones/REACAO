@@ -26,8 +26,11 @@ public sealed record AdoptedStirrups(double Diameter, double Spacing, int Legs =
 /// Posição de barras iguais na viga: face (inferior ou superior), quantidade, diâmetro, trecho em x (do nó inicial,
 /// m), ganchos nas pontas e comprimento desenvolvido de uma barra.
 /// </summary>
+/// <param name="LegStart">Perna reta depois da dobra no início (0 = ponta de 8φ do gancho); maior quando a barra de cima desce
+/// pelo pilar de extremidade para completar a ancoragem.</param>
+/// <param name="LegEnd">O mesmo no fim.</param>
 public sealed record DetailedBar(string Mark, bool Bottom, int Quantity, double Diameter, double Start, double End, bool HookStart, bool HookEnd,
-    double Length, string Role)
+    double Length, string Role, double LegStart = 0, double LegEnd = 0)
 {
     public BarMark ToMark() => new(Mark, Diameter, Quantity, Length);
 }
@@ -107,6 +110,32 @@ public static class BeamDetailing
             checks.Add(new("AS_SUPERIOR", "Armadura superior adotada cobre a de flexão (já com a mínima)", "17.2.2 e 17.3.5.2", asNeg * 1e4, upper.Area * 1e4, "cm²",
                 upper.Area >= asNeg - 1e-12));
         bars.AddRange(Face(false, upper, 2, x => Shifted(points, x, shift, p => -p.MNegative)));
+
+        // Negativo no apoio extremo com pilar: a barra de cima vai à face de fora, dobra e desce pelo nó. A ancoragem conta ao
+        // longo da barra desde a face de dentro (9.4.2.1 e 9.4.2.5, α = 1), com Fsd = M/z do nó; a perna cabe na altura do nó.
+        var arcTop = Math.PI / 4 * (MandrelDiameter(upper.Diameter) + upper.Diameter);
+        var goodTop = h - cover - stirrups.Diameter - upper.Diameter / 2 < 0.30;
+        var legRoom = h - 2 * cover - 2 * stirrups.Diameter - upper.Diameter / 2 - MandrelDiameter(upper.Diameter) / 2;
+        foreach (var (atStart, support, mEnd) in new[] { (true, startSupport, -points[0].MNegative), (false, endSupport, -points[^1].MNegative) })
+        {
+            var reaching = bars.Where(x => !x.Bottom && (atStart ? x.HookStart : x.HookEnd)).ToList();
+            if (support.Width <= 0 || mEnd <= 0 || reaching.Count == 0)
+                continue;
+            var asEnd = mEnd / (0.9 * dTop * fyd);
+            var provided = reaching.Sum(x => x.Quantity) * upper.Area / upper.Count;
+            var lbTop = Anchorage.Necessary(upper.Diameter, concrete, asEnd, provided, AnchorageEnd.Straight, Fyk, goodTop);
+            var inside = support.Width - cover;
+            var leg = Math.Max(8 * upper.Diameter, lbTop - inside - arcTop);
+            checks.Add(new("ANCORAGEM_APOIO_SUPERIOR", "Ancoragem das barras superiores no pilar de extremidade (dobra e desce pelo nó)",
+                "18.3.2.4.1 e 9.4.2.5", lbTop, inside + arcTop + Math.Max(legRoom, 8 * upper.Diameter), "m", leg <= Math.Max(legRoom, 8 * upper.Diameter) + 1e-9));
+            if (leg <= 8 * upper.Diameter + 1e-9)
+                continue;
+            for (var i = 0; i < bars.Count; i++)
+                if (reaching.Contains(bars[i]))
+                    bars[i] = atStart
+                        ? bars[i] with { LegStart = leg, Length = bars[i].Length + leg - 8 * upper.Diameter }
+                        : bars[i] with { LegEnd = leg, Length = bars[i].Length + leg - 8 * upper.Diameter };
+        }
         for (var i = 0; i < bars.Count; i++)
             bars[i] = bars[i] with { Mark = $"N{i + 1}" };
 

@@ -154,9 +154,24 @@ public sealed partial class ConcreteMemberDesigner
             var lap = ContinuesAbove(model, m) && Fck(m.Material) is { } fck
                 ? Laps.Compression(bars.Diameter, new ConcreteDesignParameters(fck), double.IsFinite(required) ? required : bars.Area, bars.Area)
                 : 0;
-            return new ConcreteColumnDetail(b, h, cover, bars, stirrups, required, check, circle
+            var checks = circle
                 ? ColumnDetailing.CheckCircular(b, cover, required, bars, stirrups, criteria.Aggregate)
-                : ColumnDetailing.Check(b, h, cover, required, bars, stirrups, criteria.Aggregate), lap, circle);
+                : ColumnDetailing.Check(b, h, cover, required, bars, stirrups, criteria.Aggregate);
+            // Último lance sob vigas: as barras sobem até a face de cima delas e dobram para dentro (9.4.2.1, 9.4.2.5); a
+            // ancoragem conta da face de baixo da viga mais funda, onde a seção do pilar ainda pede o aço todo.
+            if (lap <= 0 && !circle && Fck(m.Material) is { } fckTop)
+            {
+                var concrete = new ConcreteDesignParameters(fckTop);
+                var asCalc = double.IsFinite(required) ? Math.Min(required, bars.Area) : bars.Area;
+                var lbNec = Anchorage.Necessary(bars.Diameter, concrete, asCalc, bars.Area);
+                var lbHook = Anchorage.Necessary(bars.Diameter, concrete, asCalc, bars.Area, AnchorageEnd.Hook);
+                if (TopAnchor(model, m, b, h, cover, stirrups.Diameter, bars.Diameter, lbNec) is { } t)
+                    checks = [.. checks, new DetailingCheck("ANCORAGEM_TOPO_PILAR", "Ancoragem das barras no topo do último lance (sobem pela viga e dobram para dentro)",
+                        "9.4.2.1 e 9.4.2.5", lbNec, Math.Max(t.Straight + t.Leg, t.Straight * lbNec / lbHook), "m",
+                        t.Straight >= lbHook - 1e-9 || t.Straight + t.Leg >= lbNec - 1e-9)];
+            }
+
+            return new ConcreteColumnDetail(b, h, cover, bars, stirrups, required, check, checks, lap, circle);
         }
         catch (ArgumentException)
         {
@@ -222,6 +237,36 @@ public sealed partial class ConcreteMemberDesigner
     }
 
     // Outro pilar de concreto sai do nó de cima desta barra e sobe.
+    // Topo do último lance sob vigas: a ponta sobe até a face de cima delas e a perna dobra para dentro do pilar. Rise: do
+    // topo do eixo do pilar à linha da perna de cima; Straight: da face de baixo da viga mais funda ao início da dobra da de baixo.
+    internal readonly record struct ColumnTop(double Rise, double Straight, double Leg);
+
+    // shortcut: estribo da viga de 5 mm e uma camada de barras de cima de até 25 mm acima da perna; vigas com o z local vertical.
+    private static ColumnTop? TopAnchor(StructuralModel model, Member m, double b, double h, double cover, double stirrup, double phi, double lbNec)
+    {
+        var top = m.End.Z >= m.Start.Z ? m.End : m.Start;
+        var (offS, offE) = AxisOffsets(m);
+        var topZ = (top == m.End ? m.EndPoint + offE : m.StartPoint + offS).Z;
+        var beams = model.Members.Where(o => (o.Start == top || o.End == top) && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Beam
+            && o.Section.Bounds is not null).ToList();
+        if (beams.Count == 0)
+            return null;
+        double AxisZ(Member o)
+        {
+            var (s, e) = AxisOffsets(o);
+            return (o.Start == top ? o.StartPoint + s : o.EndPoint + e).Z;
+        }
+
+        var (upper, lower) = (beams.Max(o => AxisZ(o) + o.Section.Bounds!.ZMax), beams.Min(o => AxisZ(o) + o.Section.Bounds!.ZMin));
+        var bend = BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2;
+        var tip = upper - cover - 0.005 - 0.025 - phi / 2;
+        if (tip - topZ <= 1e-3)
+            return null;
+        var core = Math.Min(b, h) - 2 * (cover + stirrup) - phi;
+        var straight = tip - phi - bend - lower; // pela perna de baixo: as de lados opostos ficam um φ abaixo (ColumnRebars)
+        return new(tip - topZ, straight, Math.Clamp(lbNec - straight, 8 * phi, Math.Max(core - bend, 8 * phi)));
+    }
+
     private static bool ContinuesAbove(StructuralModel model, Member m)
     {
         var top = m.End.Z >= m.Start.Z ? m.End : m.Start;

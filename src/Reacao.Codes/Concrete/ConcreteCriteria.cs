@@ -33,6 +33,30 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// </summary>
     public double WindSoilIncrease { get; init; }
 
+    /// <summary>Bitolas das lajes, m, em ordem crescente (<see cref="ConcreteCriteriaKeys.SlabBarDiameters"/>).</summary>
+    public IReadOnlyList<double> SlabBarDiameters { get; init; } = Detailing.SlabDetailing.Standard;
+
+    /// <summary>Cobrimento das lajes, m; 0 = Tabela 7.2; nulo = o de <see cref="Cover"/>.</summary>
+    public double? SlabCover { get; init; }
+
+    /// <summary>
+    /// Critério que vale para as lajes, que não têm critério próprio: o primeiro de concreto do modelo, com o cobrimento das
+    /// lajes no lugar do das barras. O padrão se não houver ou estiver inválido.
+    /// </summary>
+    public static ConcreteCriteria ForSlabs(StructuralModel model)
+    {
+        try
+        {
+            var c = model.DesignCriteria.FirstOrDefault(c => c.Material is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete)?.Options is { } o
+                ? FromOptions(o) : Default;
+            return c.SlabCover is { } s ? c with { Cover = s > 0 ? s : null } : c;
+        }
+        catch (FormatException)
+        {
+            return Default;
+        }
+    }
+
     /// <summary>Critério efetivo da barra: o do critério com os ajustes da própria barra por cima.</summary>
     public static ConcreteCriteria For(StructuralModel model, Member member) =>
         FromOptions(model.EffectiveDesignOptions(member));
@@ -90,12 +114,16 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
         }
         if (options.TryGetValue(ConcreteCriteriaKeys.BarDiameters, out var list))
         {
-            // Lista em mm separada por ponto e vírgula, como "10;12.5;16".
-            var bars = list.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Select(x => Number(ConcreteCriteriaKeys.BarDiameters, x) / 1000).Distinct().Order().ToList();
-            if (bars.Count == 0 || bars.Any(x => !(x >= 0.005 && x <= 0.040)))
-                throw new FormatException($"\"{ConcreteCriteriaKeys.BarDiameters}\" deve listar bitolas de 5 a 40 mm separadas por ponto e vírgula.");
-            c = c with { BarDiameters = bars };
+            c = c with { BarDiameters = Diameters(ConcreteCriteriaKeys.BarDiameters, list) };
+        }
+        if (options.TryGetValue(ConcreteCriteriaKeys.SlabBarDiameters, out var slabList))
+            c = c with { SlabBarDiameters = Diameters(ConcreteCriteriaKeys.SlabBarDiameters, slabList) };
+        if (options.TryGetValue(ConcreteCriteriaKeys.SlabCover, out var sc))
+        {
+            var cover = Number(ConcreteCriteriaKeys.SlabCover, sc);
+            if (!(cover >= 0))
+                throw new FormatException($"\"{ConcreteCriteriaKeys.SlabCover}\" deve ser maior que zero, em metros, ou 0 para a Tabela 7.2.");
+            c = c with { SlabCover = cover };
         }
         if (options.TryGetValue(ConcreteCriteriaKeys.WindSoilIncrease, out var w))
         {
@@ -112,6 +140,16 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
         Cover is { } given
             ? Math.Max(given, barDiameterMm / 1000)
             : Nbr6118.NominalCover(kind, element, Exposure, RigorousControl, barDiameterMm);
+
+    // Lista em mm separada por ponto e vírgula, como "10;12.5;16".
+    private static List<double> Diameters(string key, string list)
+    {
+        var bars = list.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(x => Number(key, x) / 1000).Distinct().Order().ToList();
+        if (bars.Count == 0 || bars.Any(x => !(x >= 0.005 && x <= 0.040)))
+            throw new FormatException($"\"{key}\" deve listar bitolas de 5 a 40 mm separadas por ponto e vírgula.");
+        return bars;
+    }
 
     private static double Number(string key, string text) =>
         double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)

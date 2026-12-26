@@ -123,6 +123,7 @@ public static class SafetyFixes
         new(1478, 54, m => m.Plates.Where(p => p.Kind == PlateKind.Slab && (p.Regions ?? []).Any(r => r.Kind == SlabRegionKind.Solid) || p is { Kind: PlateKind.Slab, System: null } && m.Plates.Count(o => o.Kind == PlateKind.Slab) > 1).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "nervuradas com região maciça e sacadas: verifique de novo e refaça as barras e as folhas de laje (as barras de cima da região maciça não tinham gancho nem ancoravam até a face do pilar de borda, o positivo dentro dela não tinha barra embaixo, e a sacada sem viga dos lados saía sem barra de cima na outra direção)"),
         new(1483, 54, m => m.Plates.Where(p => p.Kind == PlateKind.Slab && IsConcrete(p.Material)).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "flecha das lajes de concreto (maciças, nervuradas e de vigota): verifique de novo (a descida das vigas de apoio levava a fissuração e a fluência da laje, e não as da própria viga, e com a não linearidade de 15.7.3 a flecha elástica voltava à rigidez integral pelo 0,4 das vigas em vez do 0,3 da laje; viga mais fissurada que a laje dava flecha menor)"),
         new(1481, 54, m => m.Connections.OfType<GenericConnection>().Where(c => c.Template == "ChannelJoint").Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "nós soldados de treliça de U: gere-os de novo (o cordão contava a borda da aba onde fica a barra vizinha e o lado errado das abas da barra de alma; as pontas não eram recortadas)"),
+        new(1482, 54, BeamsEndingAtColumns, "vigas de concreto com pilar na ponta da corrida e pilares do último lance: refaça as barras e as folhas (a barra de cima da viga parava no pilar com gancho de 8φ, e a do pilar no nó, no meio da altura da viga, sem completar a ancoragem; agora a da viga desce pelo nó, a do pilar sobe até o topo da viga e dobra, e a verificação aponta quando não cabe)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
@@ -137,6 +138,19 @@ public static class SafetyFixes
     private static IEnumerable<EntityRef> UpsideDownSteel(StructuralModel m) => m.Members.Where(x => Is(x.Material, MaterialKind.Steel) && SteelMemberDesigner.UpsideDown(x)
         && (m.EffectiveDesign(x) is { LateralBuckling: not null } or { Role: MemberRole.Purlin }
             || m.EffectiveDesignOptions(x).ContainsKey(ColdFormedKeys.PanelOnTensionFlange))).Select(x => new EntityRef(EntityKind.Member, x.Id));
+
+    // Viga de concreto (não vertical) com pilar de concreto num nó das pontas, e pilar do último lance sob ela.
+    private static IEnumerable<EntityRef> BeamsEndingAtColumns(StructuralModel m)
+    {
+        static bool Vertical(Member x) => Math.Abs(x.Start.X - x.End.X) < 1e-6 && Math.Abs(x.Start.Y - x.End.Y) < 1e-6;
+        var columnNodes = m.Members.Where(x => IsConcrete(x.Material) && Vertical(x)).SelectMany(x => new[] { x.Start.Id, x.End.Id }).ToHashSet();
+        var beams = m.Members.Where(x => IsConcrete(x.Material) && !Vertical(x) && (columnNodes.Contains(x.Start.Id) || columnNodes.Contains(x.End.Id))).ToList();
+        var beamNodes = beams.SelectMany(x => new[] { x.Start.Id, x.End.Id }).ToHashSet();
+        // Pilar cujo nó de cima tem viga e nenhum pilar subindo.
+        var tops = m.Members.Where(x => IsConcrete(x.Material) && Vertical(x) && (x.End.Z >= x.Start.Z ? x.End : x.Start) is var top && beamNodes.Contains(top.Id)
+            && !m.Members.Any(o => o.Id != x.Id && IsConcrete(o.Material) && Vertical(o) && ((o.Start.Id == top.Id && o.End.Z > top.Z) || (o.End.Id == top.Id && o.Start.Z > top.Z))));
+        return beams.Concat(tops).Select(x => new EntityRef(EntityKind.Member, x.Id));
+    }
 
     // Barras com trecho rígido fora da linha dos nós, num modelo com laje: a borda sob o eixo físico não se ligava a elas.
     private static IEnumerable<EntityRef> OffsetBeamsUnderSlabs(StructuralModel m) => m.Plates.Count == 0 ? [] : m.Members.Where(x =>

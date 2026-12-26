@@ -38,6 +38,17 @@ public sealed class ConcreteDefaultNonlinearityTests
     }
 
     [Fact]
+    public void New_beam_follows_the_reduced_torsion_of_the_others()
+    {
+        var d = DrawEdits.AddMember(new Vec3(0, 0, 3), new Vec3(5, 0, 3), Rect, C25, role: MemberRole.Beam).Apply(Column(ModelDocument.Empty()));
+        Assert.Equal(1, d.Members[2].Modifiers!.Torsion);
+        d = ConcreteSettingsEdits.SetReducedBeamTorsion(true).Apply(d);
+        d = DrawEdits.AddMember(new Vec3(5, 0, 3), new Vec3(9, 0, 3), Rect, C25, role: MemberRole.Beam).Apply(d);
+        Assert.Equal(new StiffnessModifiers(BendingY: 0.4, BendingZ: 0.4, Torsion: 0.15), d.Members[3].Modifiers);
+        Assert.Equal(1, d.Members[1].Modifiers!.Torsion);
+    }
+
+    [Fact]
     public void Steel_and_generic_members_are_left_alone()
     {
         var steel = C25 with { Name = "A572", Kind = MaterialKind.Steel };
