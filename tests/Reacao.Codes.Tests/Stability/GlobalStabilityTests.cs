@@ -44,6 +44,10 @@ public class GlobalStabilityTests
     {
         Assert.Throws<ArgumentException>(() => GlobalStability.GammaZ([new(3, 1000, 1, 0.01)]));
         Assert.Throws<ArgumentException>(() => GlobalStability.GammaZ([]));
+        // Deslocamento contra a força horizontal: ΔM = 1000·(−0,01) = −10 e M₁ = 3, que dariam γz = 1/(1 + 10/3) = 0,23,
+        // "nós fixos". A 15.5.3 da NBR 6118 não prevê γz < 1: recusa.
+        var e = Assert.Throws<ArgumentException>(() => GlobalStability.GammaZ([new(3, 1000, 1, -0.01)]));
+        Assert.Contains("ΔM negativo", e.Message);
     }
 
     /// <summary>

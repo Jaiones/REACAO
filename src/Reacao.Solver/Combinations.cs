@@ -66,6 +66,7 @@ public static class CombinationAnalysis
     public static bool ShareCaseLoads(AnalysisResult combination, LoadCombination terms)
     {
         var model = combination.Model;
+        combination.Pack();
         if (model.Members.Any(m => m.Foundation is not null))
             return false;
         var cases = CaseLoads.GetOrCreateValue(model);

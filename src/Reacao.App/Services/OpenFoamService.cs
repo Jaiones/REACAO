@@ -14,6 +14,13 @@ public interface IOpenFoamService
     /// <param name="progress">Recebe o passo do OpenFOAM que começa (blockMesh, snappyHexMesh, checkMesh, decomposePar, solver) e a fração da direção.</param>
     Task<OpenFoamRun> RunAsync(OpenFoamInstallation installation, OpenFoamCase foamCase, string directory,
         CancellationToken cancellationToken = default, IProgress<OpenFoamProgress>? progress = null);
+
+    /// <summary>Continua a rodada que está em <paramref name="directory"/> com mais <paramref name="iterations"/>, sem refazer a malha.</summary>
+    Task<OpenFoamRun> ContinueAsync(OpenFoamInstallation installation, OpenFoamCase foamCase, string directory, int iterations,
+        CancellationToken cancellationToken = default, IProgress<OpenFoamProgress>? progress = null);
+
+    /// <summary>A pasta guarda uma rodada que pode ser continuada.</summary>
+    bool CanContinue(string directory);
 }
 
 /// <summary>A ponte de verdade.</summary>
@@ -35,4 +42,10 @@ public sealed class OpenFoamService : IOpenFoamService
     public Task<OpenFoamRun> RunAsync(OpenFoamInstallation installation, OpenFoamCase foamCase, string directory,
         CancellationToken cancellationToken = default, IProgress<OpenFoamProgress>? progress = null) =>
         OpenFoamRunner.RunAsync(installation, foamCase, directory, cancellationToken: cancellationToken, progress: progress);
+
+    public Task<OpenFoamRun> ContinueAsync(OpenFoamInstallation installation, OpenFoamCase foamCase, string directory, int iterations,
+        CancellationToken cancellationToken = default, IProgress<OpenFoamProgress>? progress = null) =>
+        OpenFoamRunner.ContinueAsync(installation, foamCase, directory, iterations, cancellationToken: cancellationToken, progress: progress);
+
+    public bool CanContinue(string directory) => OpenFoamRunner.CanContinue(directory);
 }

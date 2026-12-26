@@ -24,4 +24,15 @@ public sealed class StabilityTools
         var (document, source) = ReadTools.Open(path);
         return ReadTools.Report(() => AssistantReports.Stability(document, source, limite));
     }
+
+    [McpServerTool(Name = "reacao_reducao_sobrecarga", ReadOnly = true, Idempotent = true)]
+    [Description("Redução da sobrecarga nos pilares pela NBR 6120:2019 (6.12), a mesma consulta da tela Análise > Redução de sobrecarga: pisos com o uso e se é redutível (Gravado = false quando são os de partida: o mais alto como cobertura e os demais redutíveis) e, em cada trecho de pilar, a força normal do caso pelo solver, o multiplicador e a força reduzida, com a maior redução primeiro até o limite. É consulta: o cálculo e as verificações seguem com a carga cheia; diga isso ao usuário. Para mudar o uso de um piso, proponha pisos_reducao. Repita os números como vierem.")]
+    public static LoadReductionReport LoadReduction(
+        [Description("Caso de carga (o variável primeiro, se faltar)")] string? caso = null,
+        [Description(ReadTools.PathHelp)] string? path = null,
+        [Description("Quantos trechos listar (padrão 40)")] int limite = 40)
+    {
+        var (document, source) = ReadTools.Open(path);
+        return ReadTools.Report(() => AssistantReports.LoadReduction(document, source, caso, limite));
+    }
 }

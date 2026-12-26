@@ -13,12 +13,19 @@ namespace Reacao.Mcp.Tools;
 public sealed class ProposalTools
 {
     /// <summary>Leitura dos argumentos: o "tipo" da operação pode vir fora de ordem, porque clientes MCP reordenam as chaves do JSON.</summary>
-    public static System.Text.Json.JsonSerializerOptions JsonOptions { get; } = new(McpJsonUtilities.DefaultOptions) { AllowOutOfOrderMetadataProperties = true };
+    public static System.Text.Json.JsonSerializerOptions JsonOptions { get; } = new(McpJsonUtilities.DefaultOptions)
+    {
+        AllowOutOfOrderMetadataProperties = true,
+        // aproveitamento infinito (resistência nula, como o painel de alma com N acima de N_y) sai "Infinity", não erro
+        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals,
+    };
 
     /// <summary>Como <see cref="JsonOptions"/>, mas campo que a operação não tem é erro.</summary>
     public static System.Text.Json.JsonSerializerOptions Strict { get; } = new(JsonOptions)
     {
         UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+        RespectRequiredConstructorParameters = true,
+        RespectNullableAnnotations = true,
     };
 
     /// <summary>
@@ -26,41 +33,139 @@ public sealed class ProposalTools
     /// cliente só como "An error occurred invoking", e o assistente tentava de outro jeito em vez de dizer ao usuário
     /// que o Reação não faz aquilo. Campo a mais também é recusado: lido em silêncio, ele sumia sem aviso.
     /// </summary>
-    public static ModelContextProtocol.Protocol.CallToolResult? CheckOperations(ModelContextProtocol.Protocol.CallToolRequestParams? request)
+    /// <summary>Resposta ao pedido que o cliente cancelou no meio: o cálculo parou e o modelo não mudou.</summary>
+    public static ModelContextProtocol.Protocol.CallToolResult Cancelled() => new()
     {
-        if (request?.Name is not ("reacao_propor" or "reacao_analisar_proposta") || request.Arguments?.TryGetValue("operacoes", out var ops) != true)
-            return null;
+        IsError = true,
+        Content = [new ModelContextProtocol.Protocol.TextContentBlock { Text = "Cancelado: o cálculo parou no meio e nada mudou no modelo. Diga isso ao usuário e espere o próximo pedido." }],
+    };
+
+    public static ModelContextProtocol.Protocol.CallToolResult? CheckOperations(ModelContextProtocol.Protocol.CallToolRequestParams? request) =>
+        request?.Name is ("reacao_propor" or "reacao_analisar_proposta") && request.Arguments?.TryGetValue("operacoes", out var ops) == true
+            && Problem(ops) is { } text
+            ? new ModelContextProtocol.Protocol.CallToolResult { IsError = true, Content = [new ModelContextProtocol.Protocol.TextContentBlock { Text = text }] }
+            : null;
+
+    /// <summary>O que impede ler as operações, como o cliente recebe; nulo se estão certas.</summary>
+    public static string? Problem(System.Text.Json.JsonElement operations)
+    {
         try
         {
-            System.Text.Json.JsonSerializer.Deserialize<ProposalOperation[]>(ops, Strict);
+            System.Text.Json.JsonSerializer.Deserialize<ProposalOperation[]>(operations, Strict);
             return null;
         }
-        catch (Exception e) when (e is System.Text.Json.JsonException or NotSupportedException)
+        catch (System.Text.Json.JsonException e) when (OnlyOptionalMissing(e))
+        {
+            return null;
+        }
+        catch (System.Text.Json.JsonException e)
+        {
+            return Refusal(e, operations);
+        }
+        catch (NotSupportedException)
         {
             // Sem "tipo", a leitura tenta criar a classe abstrata e falha com NotSupportedException.
-            var text = e is System.Text.Json.JsonException json ? Refusal(json) : "Toda operação precisa do campo \"tipo\", o primeiro de cada uma.";
-            return new ModelContextProtocol.Protocol.CallToolResult { IsError = true, Content = [new ModelContextProtocol.Protocol.TextContentBlock { Text = text }] };
+            return "Toda operação precisa do campo \"tipo\", o primeiro de cada uma.";
         }
     }
 
-    internal static string Refusal(System.Text.Json.JsonException e)
+    /// <summary>Lê as operações como o servidor: conferidas como em <see cref="CheckOperations"/>, depois lidas.</summary>
+    public static ProposalOperation[] Read(string json)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        return Problem(doc.RootElement) is { } text
+            ? throw new System.Text.Json.JsonException(text)
+            : System.Text.Json.JsonSerializer.Deserialize<ProposalOperation[]>(doc.RootElement, JsonOptions)!;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex MissingRequired = new("for type '([^']*)' was missing required properties including: (.*)\\.");
+
+    /// <summary>Campo que falta mas aceita nulo (seção da composta, horizontal da torre) não é falta: a operação decide.</summary>
+    private static bool OnlyOptionalMissing(System.Text.Json.JsonException e)
+    {
+        var m = MissingRequired.Match(e.Message);
+        if (!m.Success || typeof(ProposalOperation).Assembly.GetType(m.Groups[1].Value) is not { } type)
+            return false;
+        var missing = System.Text.RegularExpressions.Regex.Matches(m.Groups[2].Value, "'([^']*)'").Select(x => x.Groups[1].Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var context = new System.Reflection.NullabilityInfoContext();
+        var parameters = type.GetConstructors().MaxBy(c => c.GetParameters().Length)!.GetParameters().Where(p => missing.Contains(p.Name!)).ToList();
+        return parameters.Count == missing.Count && parameters.All(p => context.Create(p).WriteState == System.Reflection.NullabilityState.Nullable);
+    }
+
+    private static readonly IReadOnlyDictionary<string, Type> Operations = typeof(ProposalOperation)
+        .GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonDerivedTypeAttribute), false)
+        .Cast<System.Text.Json.Serialization.JsonDerivedTypeAttribute>().ToDictionary(a => (string)a.TypeDiscriminator!, a => a.DerivedType);
+
+    internal static string Refusal(System.Text.Json.JsonException e, System.Text.Json.JsonElement? operations = null)
     {
         const string Tell = " Diga ao usuário que o Reação ainda não faz isso por proposta; não monte uma aproximação com outras operações sem ele pedir.";
         var at = e.Path is { } path ? $" (em {path})" : "";
         var unknown = System.Text.RegularExpressions.Regex.Match(e.Message, "type discriminator id '([^']*)'");
         if (unknown.Success)
         {
-            var known = typeof(ProposalOperation).GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonDerivedTypeAttribute), false)
-                .Cast<System.Text.Json.Serialization.JsonDerivedTypeAttribute>().Select(a => (string)a.TypeDiscriminator!).Order();
-            return $"Operação \"{unknown.Groups[1].Value}\" não existe{at}. As que existem: {string.Join(", ", known)}." + Tell;
+            var name = unknown.Groups[1].Value;
+            return Nearest(name, Operations.Keys) is { } guess
+                ? $"Operação \"{name}\" não existe{at}. Você quis dizer \"{guess}\"? Corrija e proponha de novo."
+                : $"Operação \"{name}\" não existe{at}. As que existem: {string.Join(", ", Operations.Keys.Order())}." + Tell;
         }
 
         var field = System.Text.RegularExpressions.Regex.Match(e.Message, "JSON property '([^']*)' could not be mapped");
         if (field.Success)
-            return $"Campo \"{field.Groups[1].Value}\" não existe nesta operação{at}; os campos de cada operação estão na descrição de reacao_propor." + Tell;
+        {
+            var name = field.Groups[1].Value;
+            var fields = OperationAt(operations, e.Path) is { } type
+                ? type.GetConstructors().MaxBy(c => c.GetParameters().Length)!.GetParameters().Select(p => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(p.Name!)).ToList()
+                : [];
+            return Nearest(name, fields) is { } guess
+                ? $"Campo \"{name}\" não existe nesta operação{at}. Você quis dizer \"{guess}\"? Corrija e proponha de novo."
+                : $"Campo \"{name}\" não existe nesta operação{at}" + (fields.Count > 0 ? $"; os campos dela são: {string.Join(", ", fields)}." : ".") + Tell;
+        }
+
+        var missing = MissingRequired.Match(e.Message);
+        if (missing.Success)
+            return $"Falta {missing.Groups[2].Value.Replace("'", "\"")}{at}. Pergunte ao usuário; não suponha o valor.";
         if (e.Message.Contains("discriminator", StringComparison.OrdinalIgnoreCase))
             return $"Toda operação precisa do campo \"tipo\"{at}.";
+        if (ValueAt(operations, e.Path) is { ValueKind: System.Text.Json.JsonValueKind.String } text)
+            return $"Valor \"{text.GetString()}\" com formato errado{at}: escreva só o número, com ponto decimal e na unidade do modelo (m, kN, kN/m, kN/m²). " +
+                "Se o usuário deu outra unidade (cm, tf, kgf), converta e mostre a conversão na justificativa; se não deu unidade, pergunte.";
         return $"Valor com formato errado{at}: confira número, texto ou lista na descrição de reacao_propor.";
+    }
+
+    /// <summary>O nome conhecido mais perto (sem acento, maiúscula, espaço ou hífen, e até 3 letras trocadas), ou nulo.</summary>
+    internal static string? Nearest(string name, IEnumerable<string> known) => ProposalNames.Nearest(name, known);
+
+    private static Type? OperationAt(System.Text.Json.JsonElement? operations, string? path)
+    {
+        var index = path is null ? null : System.Text.RegularExpressions.Regex.Match(path, @"^\$\[(\d+)\]") is { Success: true } m ? int.Parse(m.Groups[1].Value) : (int?)null;
+        return operations is { ValueKind: System.Text.Json.JsonValueKind.Array } ops && index < ops.GetArrayLength()
+            && ops[index.Value].ValueKind == System.Text.Json.JsonValueKind.Object && ops[index.Value].TryGetProperty("tipo", out var tipo)
+            && tipo.ValueKind == System.Text.Json.JsonValueKind.String && Operations.TryGetValue(tipo.GetString()!, out var type) ? type : null;
+    }
+
+    private static System.Text.Json.JsonElement? ValueAt(System.Text.Json.JsonElement? root, string? path)
+    {
+        if (root is not { } node || path is null || !path.StartsWith('$'))
+            return null;
+        foreach (System.Text.RegularExpressions.Match step in System.Text.RegularExpressions.Regex.Matches(path[1..], @"\[(\d+)\]|\.([^.\[]+)|\['([^']+)'\]"))
+        {
+            if (step.Groups[1].Success)
+            {
+                var i = int.Parse(step.Groups[1].Value);
+                if (node.ValueKind != System.Text.Json.JsonValueKind.Array || i >= node.GetArrayLength()) return null;
+                node = node[i];
+            }
+            else
+            {
+                var key = step.Groups[2].Success ? step.Groups[2].Value : step.Groups[3].Value;
+                if (node.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
+                var hit = node.EnumerateObject().FirstOrDefault(p => string.Equals(p.Name, key, StringComparison.OrdinalIgnoreCase));
+                if (hit.Value.ValueKind == System.Text.Json.JsonValueKind.Undefined) return null;
+                node = hit.Value;
+            }
+        }
+
+        return node;
     }
 
     [McpServerTool(Name = "reacao_propor", Destructive = false, Idempotent = false)]
@@ -110,6 +215,7 @@ public sealed class ProposalTools
         "vento_dinamico {edificacao, ca, direcao 0|90|180|270 (0), largura?}: caso de vento dinâmico da NBR 6123:2023 (9.4, método discreto) pelo mesmo cálculo da tela Carregamentos > Vento dinâmico, com V0, S1, S3 e categoria do vento do projeto (exige vento definido) e a modal com as massas da configuração ou dos casos permanentes; edificacao é o id da Tabela 31 (concreto-aporticado, concreto-com-cortinas, torre-concreto-variavel, torre-concreto-uniforme, edificio-aco-soldado, torre-aco-uniforme, madeira), de onde sai ζ; ca é o coeficiente de arrasto, que o usuário informa (não invente); a diferença traz modo, frequência, ξ, forças por cota e avisos; só um modo, sem resposta transversal, e as combinações não mudam. " +
         "vento_barras {barras, arranjo trelicas|torre_quadrada|torre_triangular|isoladas (trelicas), direcoes em graus ([0, 90]), acrescimo (m, só isoladas: largura que a seção não tem, como cordão de luzes ou cabos) e barrasAcrescimo (padrão todas)}: vento direto nas barras (NBR 6123, Seção 8) pelo mesmo cálculo da tela de cálculos do vento, com a pressão do vento do projeto (exige vento definido); um caso por direção no grupo alternativo Vento nas barras; a diferença traz área de sombra e avisos (cantoneira, T, Z e cartola têm limites na norma). " +
         "criterio_madeira {barras (de madeira), carregamento 1 a 5 (permanente, longa, média, curta, instantânea), umidade 1 a 4, colada (MLC)}: critérios da NBR 7190-1 na barra; o que faltar fica como está. " +
+        "pisos_reducao {pisos [{cota (m), uso, reduzivel}]}: uso de cada piso na redução da sobrecarga da NBR 6120:2019 (6.12), como a tabela da tela; só os pisos informados mudam; é consulta (o cálculo segue com a carga cheia), lida por reacao_reducao_sobrecarga; o uso é do usuário: pergunte. " +
         "Se nenhuma operação faz o que o usuário pediu, diga que o Reação ainda não faz isso; não monte uma aproximação com outras operações sem ele pedir.")]
     public static ProposalReply Propose(
         McpServer server,

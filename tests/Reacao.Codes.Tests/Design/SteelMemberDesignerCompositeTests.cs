@@ -168,17 +168,39 @@ public class SteelMemberDesignerCompositeTests
     }
 
     /// <summary>
-    /// Dois I afastados com presilhas são coluna com enlace (NBR 8800:2024, 5.3.6.4), não a composta de 5.3.6.2 (só em
-    /// contato ou com chapa espaçadora): a barra fica não verificada, em vez de usar K_i = 0,86 de 5.3.6.3.
+    /// Dois I afastados com presilhas: coluna com enlace (NBR 8800:2024, 5.3.6.4), com a flambagem no eixo das presilhas
+    /// pelo modelo de cisalhamento de Timoshenko e Gere (Theory of Elastic Stability, 2. ed., 1961, seção 2.18):
+    /// N_e = N_e0/(1 + N_e0·γ1), γ1 = a²/(24·E·I1) + a·b/(12·E·I_b). Conta à mão com W 200 x 46,1 (Q = 1) e presilhas
+    /// esbeltas, para o eixo das presilhas governar; χ por 5.3.3. Sem altura ou espessura das presilhas, fica não verificada.
     /// </summary>
     [Fact]
-    public void Dois_I_afastados_com_presilhas_ficam_nao_verificados()
+    public void Dois_I_afastados_com_presilhas_pela_rigidez_das_presilhas()
     {
-        var apart = Composite("W 460 x 52,0", CompositeArrangement.DoubleBox, CompositeConnection.BattenPlates,
-            new CompositeData { Separation = 200, BattenSpacing = 800 }, new() { ["Separation"] = 200, ["BattenSpacing"] = 800 });
+        const double gap = 0.2, a = 1.0, tb = 0.003, hb = 0.05, E = 200e6, L = 4;
+        var (_, w) = Find("W 200 x 46,1");
+        var i = (Reacao.Catalogs.Sections.ISection)w.Section;
+        var q = w.Properties;
+        var mm = new Dictionary<string, double> { ["Separation"] = gap * 1e3, ["BattenSpacing"] = a * 1e3, ["BattenHeight"] = hb * 1e3, ["BattenThickness"] = tb * 1e3, ["BattenWidth"] = 500 };
+        var apart = Composite("W 200 x 46,1", CompositeArrangement.DoubleBox, CompositeConnection.BattenPlates,
+            new CompositeData { Separation = gap * 1e3, BattenSpacing = a * 1e3, BattenHeight = hb * 1e3, BattenThickness = tb * 1e3, BattenWidth = 500 }, mm);
         var r = Check(apart, [new(0, -100, 0, 0, 0, 0, 0), new(4, -100, 0, 0, 0, 0, 0)]);
-        Assert.Empty(r.Checks);
-        Assert.Contains(r.Notes, n => n.Id == "COMPOSTA_AFASTADA_PENDENTE" && n.Message.Contains("5.3.6.4", StringComparison.Ordinal));
+
+        var b = i.Bf + gap;
+        var izComposite = 2 * (q.Iy + q.Area * b * b / 4);
+        Assert.Equal(1.0, apart.InertiaZ / izComposite, 3); // a seção gravada é a dos eixos paralelos
+        var ne0 = Math.PI * Math.PI * E * apart.InertiaZ / (L * L);
+        var gamma = a * a / (24 * E * q.Iy) + a * b / (12 * E * (2 * tb * hb * hb * hb / 12));
+        var battened = ne0 / (1 + ne0 * gamma);
+        var nex = Math.PI * Math.PI * E * apart.InertiaY / (L * L);
+        Assert.True(battened < nex);
+        var lambda0 = Math.Sqrt(apart.Area * 345e3 / battened);
+        var chi = lambda0 <= 1.5 ? Math.Pow(0.658, lambda0 * lambda0) : 0.877 / (lambda0 * lambda0);
+        Assert.Equal(100 / (chi * apart.Area * 345e3 / 1.10), r.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization, 6);
+        Assert.Contains(r.Notes, n => n.Id == "COMPOSTA_PRESILHAS_DIMENSIONAMENTO" && PendingChecks.IsPending(n));
+
+        mm.Remove("BattenHeight");
+        var noData = Composite("W 200 x 46,1", CompositeArrangement.DoubleBox, CompositeConnection.BattenPlates, new CompositeData { Separation = gap * 1e3, BattenSpacing = a * 1e3 }, mm);
+        Assert.Contains(Check(noData, [new(0, -100, 0, 0, 0, 0, 0)]).Notes, n => n.Id == "COMPOSTA_AFASTADA_PENDENTE");
     }
 
     [Fact]

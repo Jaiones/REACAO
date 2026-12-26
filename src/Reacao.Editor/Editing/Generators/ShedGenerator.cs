@@ -14,7 +14,7 @@ public static partial class GeneratorEdits
     /// os pilaretes de oitão (função de pilar, girados para o vento no oitão).
     /// </summary>
     public readonly record struct ShedLine(Vec3 Start, Vec3 End, MemberRole Role, int Piece = -1, bool SagRod = false, bool Girt = false,
-        bool Post = false, bool Mezzanine = false, bool SlottedEnd = false, bool Crane = false, bool Strut = false);
+        bool Post = false, bool Mezzanine = false, bool SlottedEnd = false, bool Crane = false, bool Strut = false, double Roll = 0);
 
 /// <summary>
 /// Ponte rolante do galpão: em cada nave, um caminho de rolamento junto a cada fila de pilares, na altura
@@ -230,9 +230,12 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
         for (var k = 0; k < bays.Count; k++)
         {
             Vec3 At(int i, int j) => roofs[k][i] + (roofs[k + 1][i] - roofs[k][i]) * ((double)j / (sagRods + 1));
+            // Terça com a alma perpendicular à água, como é montada: a pressão do vento, normal à telha, vai toda ao eixo forte.
+            // Em pé (sem giro), 15 % dela caía no eixo fraco, com a terça inteira de vão (flecha 5 vezes o limite no galpão da galeria).
+            var tilt = Math.Atan2(ridge - eave, span / 2);
             for (var i = 0; i <= 2 * n; i++, piece++)
                 for (var j = 0; j <= sagRods; j++)
-                    lines.Add(new(At(i, j), At(i, j + 1), MemberRole.Purlin, sagRods > 0 ? piece : -1));
+                    lines.Add(new(At(i, j), At(i, j + 1), MemberRole.Purlin, sagRods > 0 ? piece : -1, Roll: i < n ? -tilt : i > n ? tilt : 0));
             for (var j = 1; j <= sagRods; j++)
                 for (var i = 0; i < 2 * n; i++)
                     lines.Add(new(At(i, j), At(i + 1, j), MemberRole.Tie, SagRod: true));
@@ -390,6 +393,8 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                     if (roll != 0)
                         d = d with { Members = d.Members.SetItem(id, added.With(rollAngle: roll)) };
                 }
+                if (l.Roll != 0 && d.Members.TryGetValue(id, out var tilted))
+                    d = d with { Members = d.Members.SetItem(id, tilted.With(rollAngle: l.Roll)) };
                 // Topo do pilarete com furo oblongo vertical, o detalhe usual: só leva à viga a reação horizontal do vento,
                 // sem escorar a viga da ponta (que senão desce menos que os pórticos internos e comprime as terças).
                 if (l.SlottedEnd && d.Members.TryGetValue(id, out var slotted))

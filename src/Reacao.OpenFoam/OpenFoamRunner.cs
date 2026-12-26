@@ -65,9 +65,10 @@ public static class OpenFoamRunner
     // Com mais de um núcleo ($n, contado no script), o caso é dividido logo depois do blockMesh e a malha refinada
     // também roda em paralelo. Cada processor recebe o 0/ original (com o grupo "wall"), que serve aos panos que o snappy
     // cria; o 0/ que o decomposePar escreve lista só os patches do blockMesh.
+    private static string Parallel(string tool) => $"if [ \"$n\" -gt 1 ]; then mpirun -np \"$n\" {tool} -parallel; else {tool}; fi";
+
     internal static (string Log, string Command, double End)[] Steps(string solver)
     {
-        static string Parallel(string tool) => $"if [ \"$n\" -gt 1 ]; then mpirun -np \"$n\" {tool} -parallel; else {tool}; fi";
         return
         [
             ("blockMesh", "blockMesh", 0.02),
@@ -90,21 +91,67 @@ public static class OpenFoamRunner
         ArgumentNullException.ThrowIfNull(installation);
         ArgumentNullException.ThrowIfNull(foamCase);
         foamCase.WriteTo(directory);
-        File.Delete(Path.Combine(directory, StopFile));
+        File.Delete(Path.Combine(directory, ResumeFile));
+        if (Directory.Exists(Path.Combine(directory, "postProcessing"))) // sobra de outra rodada na mesma pasta entraria na média
+            Directory.Delete(Path.Combine(directory, "postProcessing"), recursive: true);
         var work = WorkDirectory(installation, directory);
+        await RunSteps(installation, foamCase, directory, work, Steps(foamCase.Solver), EndTime(foamCase), timeout, cancellationToken, progress, stopWhenStable)
+            .ConfigureAwait(false);
+        File.WriteAllText(Path.Combine(directory, ResumeFile), work ?? "");
+        return Read(foamCase, directory);
+    }
+
+    /// <summary>
+    /// Continua a rodada anterior da direção a partir da última iteração gravada, com mais <paramref name="iterations"/>
+    /// (o "Continuar cálculo" do RWIND): sem refazer a malha, e a média do Cp sai das iterações de antes e de agora.
+    /// Precisa da pasta da rodada (e, no WSL, da pasta de trabalho, que some quando o WSL reinicia).
+    /// </summary>
+    public static async Task<OpenFoamRun> ContinueAsync(
+        OpenFoamInstallation installation, OpenFoamCase foamCase, string directory, int iterations, TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default, IProgress<OpenFoamProgress>? progress = null, bool stopWhenStable = true)
+    {
+        ArgumentNullException.ThrowIfNull(installation);
+        ArgumentNullException.ThrowIfNull(foamCase);
+        ArgumentOutOfRangeException.ThrowIfLessThan(iterations, 1);
+        if (!CanContinue(directory))
+            throw new InvalidOperationException("Não há rodada desta direção para continuar: rode de novo.");
+        var work = File.ReadAllText(Path.Combine(directory, ResumeFile)).Trim() is { Length: > 0 } w ? w : null;
+        var end = Series(foamCase, directory).Min(x => x.Count) + iterations;
+        // Começa da última iteração gravada; a gravação passa a ser pelo tempo, a cada "iterations" a partir do início,
+        // para o fim ser gravado (pelo passo, contaria desde a iteração 0). stopAt volta a endTime depois de uma parada antecipada.
+        var resume = "t=$(ls -1 processor0 2>/dev/null | grep -E '^[0-9]+$' | sort -n | tail -1); " +
+                     "[ -n \"$t\" ] || t=$(ls -1 | grep -E '^[0-9]+$' | sort -n | tail -1); [ -n \"$t\" ] || exit 1; " +
+                     $"sed -i \"s/^startFrom .*/startFrom latestTime;/; s/^endTime .*/endTime $((t + {iterations}));/; s/^stopAt .*/stopAt endTime;/; " +
+                     $"s/^writeControl .*/writeControl runTime;/; s/^writeInterval .*/writeInterval {iterations};/\" system/controlDict && " + Parallel(foamCase.Solver);
+        await RunSteps(installation, foamCase, directory, work, [(foamCase.Solver, resume, 1.0)], end, timeout, cancellationToken, progress, stopWhenStable, copy: false)
+            .ConfigureAwait(false);
+        return Read(foamCase, directory, end);
+    }
+
+    /// <summary>A pasta guarda uma rodada que pode ser continuada (<see cref="ContinueAsync"/>).</summary>
+    public static bool CanContinue(string directory) => File.Exists(Path.Combine(directory, ResumeFile));
+
+    /// <summary>Marca da rodada terminada, com a pasta de trabalho no Linux (vazia quando rodou na própria pasta).</summary>
+    internal const string ResumeFile = "continuar";
+
+    private static async Task RunSteps(
+        OpenFoamInstallation installation, OpenFoamCase foamCase, string directory, string? work, (string Log, string Command, double End)[] steps,
+        int endTime, TimeSpan? timeout, CancellationToken cancellationToken, IProgress<OpenFoamProgress>? progress, bool stopWhenStable, bool copy = true)
+    {
+        File.Delete(Path.Combine(directory, StopFile));
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(timeout ?? DefaultTimeout);
-        var steps = Steps(foamCase.Solver);
         var begin = 0.0;
         for (var k = 0; k < steps.Length; k++)
         {
             var (utility, command, end) = steps[k];
-            var (file, args) = Command(installation, directory, command, work, first: k == 0, last: k == steps.Length - 1, log: utility);
+            // A pasta de trabalho fica depois da rodada, para continuar; a próxima rodada apaga as que passaram de 12 h.
+            var (file, args) = Command(installation, directory, command, work, first: copy && k == 0, log: utility);
             progress?.Report(new OpenFoamProgress(utility, begin, utility));
             int code;
             using var watch = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
             var iterations = utility == foamCase.Solver && progress is not null
-                ? WatchIterations(Path.Combine(directory, "log." + utility), EndTime(foamCase), utility, begin, end, progress, watch.Token)
+                ? WatchIterations(Path.Combine(directory, "log." + utility), endTime, utility, begin, end, progress, watch.Token)
                 : Task.CompletedTask;
             var stability = utility == foamCase.Solver && stopWhenStable
                 ? WatchStability(foamCase, directory, work, watch.Token)
@@ -130,7 +177,6 @@ public static class OpenFoamRunner
         }
 
         progress?.Report(new OpenFoamProgress(foamCase.Solver, 1, foamCase.Solver));
-        return Read(foamCase, directory);
     }
 
     /// <summary>
@@ -229,8 +275,9 @@ public static class OpenFoamRunner
     }
 
     /// <summary>Lê o Cp de cada pano da saída do function object <c>surfaceFieldValue</c> gravada pelo caso.</summary>
-    public static OpenFoamRun Read(OpenFoamCase foamCase, string directory)
+    public static OpenFoamRun Read(OpenFoamCase foamCase, string directory, int? endTime = null)
     {
+        var requested = endTime ?? EndTime(foamCase);
         var q = 0.5 * foamCase.Inlet.ReferenceSpeed * foamCase.Inlet.ReferenceSpeed;
         var list = new List<PanelPressureCoefficient>();
         var messages = new List<string>();
@@ -253,8 +300,8 @@ public static class OpenFoamRunner
         }
 
         var count = all.Count > 0 ? all.Min(s => s.Count) : 0;
-        if (count < EndTime(foamCase))
-            messages.Add($"O solver parou na iteração {count} de {EndTime(foamCase)}: o Cp de todos os panos já estava estável e a média " +
+        if (count < requested)
+            messages.Add($"O solver parou na iteração {count} de {requested}: o Cp de todos os panos já estava estável e a média " +
                          $"mudou no máximo {StopTolerance:0.###} nas últimas {count - (int)(count * (1 - StopLag))} iterações.");
         messages.Add($"Cp pela média das últimas {AveragingWindow:P0} das iterações, com ½·Vk(h)² = {q:0.##} m²/s² (Vk(h) = {foamCase.Inlet.ReferenceSpeed:0.###} m/s).");
         return new OpenFoamRun(list, stable, messages);
@@ -278,13 +325,21 @@ public static class OpenFoamRunner
         var q = 0.5 * foamCase.Inlet.ReferenceSpeed * foamCase.Inlet.ReferenceSpeed;
         List<double> Of(string patch)
         {
-            var file = Path.Combine(directory, "postProcessing", patch, "0", "surfaceFieldValue.dat");
-            if (!File.Exists(file)) throw new FileNotFoundException("O OpenFOAM não gravou a pressão do pano.", file);
-            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(stream);
-            var lines = new List<string>();
-            while (reader.ReadLine() is { } l) lines.Add(l);
-            return ParseSeries(lines).Select(p => p / q).ToList();
+            var root = Path.Combine(directory, "postProcessing", patch);
+            var first = Path.Combine(root, "0", "surfaceFieldValue.dat");
+            if (!File.Exists(first)) throw new FileNotFoundException("O OpenFOAM não gravou a pressão do pano.", first);
+            // Rodada continuada grava em postProcessing/<pano>/<iteração de partida>/; a iteração repetida fica com o arquivo mais novo.
+            var byTime = new SortedDictionary<double, double>();
+            foreach (var file in Directory.EnumerateFiles(root, "surfaceFieldValue*.dat", SearchOption.AllDirectories).OrderBy(File.GetLastWriteTimeUtc))
+            {
+                using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+                var lines = new List<string>();
+                while (reader.ReadLine() is { } l) lines.Add(l);
+                foreach (var (time, p) in ParsePairs(lines)) byTime[time] = p;
+            }
+
+            return byTime.Values.Select(p => p / q).ToList();
         }
 
         return foamCase.Panels.Select(panel =>
@@ -378,11 +433,13 @@ public static class OpenFoamRunner
     }
 
     // Colunas: tempo (iteração) e a pressão cinemática média do patch; linhas com # são cabeçalho.
-    internal static IEnumerable<double> ParseSeries(IEnumerable<string> lines) =>
+    internal static IEnumerable<double> ParseSeries(IEnumerable<string> lines) => ParsePairs(lines).Select(x => x.Value);
+
+    private static IEnumerable<(double Time, double Value)> ParsePairs(IEnumerable<string> lines) =>
         lines.Where(l => l.Length > 0 && !l.StartsWith('#'))
             .Select(l => l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
             .Where(c => c.Length >= 2)
-            .Select(c => double.Parse(c[1], CultureInfo.InvariantCulture));
+            .Select(c => (double.Parse(c[0], CultureInfo.InvariantCulture), double.Parse(c[1], CultureInfo.InvariantCulture)));
 
     /// <summary>
     /// Pasta de trabalho no Linux onde o caso roda, ou nulo para rodar na própria pasta do caso. O OpenFOAM recusa
@@ -417,7 +474,8 @@ public static class OpenFoamRunner
         else
         {
             var w = Quote(work);
-            script += $"src={source}; " +
+            script += (first ? "find /tmp/reacao-openfoam -mindepth 1 -maxdepth 1 -mmin +720 -exec rm -rf {} + 2>/dev/null; " : "") +
+                      $"src={source}; " +
                       (first ? $"rm -rf {w} && mkdir -p {w} && cp -a \"$src\"/. {w}/ || exit 1; " : "") +
                       $"cd {w} || exit 1; {step} > {log} 2>&1 & pid=$!; " +
                       // O log volta à pasta do caso a cada 5 s, para a tela acompanhar a etapa. O laço confere o fim a cada

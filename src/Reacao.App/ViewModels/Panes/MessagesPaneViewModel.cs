@@ -45,7 +45,7 @@ public sealed partial class MessagesPaneViewModel : Tool
         Id = "Messages";
         CanClose = false;
         Refresh();
-        _l.LanguageChanged += (_, _) => Refresh();
+        _l.OnLanguageChange(this, () => Refresh());
     }
 
     public ObservableCollection<MessageRow> Rows { get; } = [];

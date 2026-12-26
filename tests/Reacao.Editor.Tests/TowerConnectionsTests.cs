@@ -87,7 +87,11 @@ public class TowerConnectionsTests
             Assert.Contains((b.Start.Id, b.Id), covered);
             Assert.Contains((b.End.Id, b.Id), covered);
         });
-        var generic = made.Connections.OfType<GenericConnection>().ToList();
+        // Cada pé de perna ganha a placa de base de cantoneira (AngleBase); o resto são chapas de nó.
+        var bases = made.Connections.OfType<GenericConnection>().Where(c => c.Template == nameof(BracingTemplates.AngleBase)).ToList();
+        Assert.Equal(m.Supports.Select(x => x.Node.Id).Order(), bases.Select(c => c.Node).Order());
+        Assert.All(bases, c => Assert.Equal(0, c.SupportingMember));
+        var generic = made.Connections.OfType<GenericConnection>().Except(bases).ToList();
         Assert.All(generic, c => Assert.Equal(nameof(BracingTemplates.Gusset), c.Template));
         Assert.All(generic, c => Assert.Equal(MemberRole.Column, m.Members.First(x => x.Id == c.SupportingMember).Design!.Role));
         // Aparafusada na perna, sem solda; duas faces por nó (no pé do K, só a face com diagonal).
@@ -96,10 +100,26 @@ public class TowerConnectionsTests
         Assert.Equal(kBrace ? 52 : 56, generic.Count);
         Assert.Empty(ConnectionInterference.Find(m));
 
-        var checks = ConnectionChecks.Run(m, forces);
-        Assert.All(checks, r => Assert.Null(r.Problem));
-        Assert.All(checks, r => Assert.True(r.Trail!.Verdict!.Ok, $"ligação {r.Connection.Id}: {r.Trail.Verdict.Utilization:0.00}"));
+        var all = ConnectionChecks.Run(m, forces);
+        Assert.All(all, r => Assert.Null(r.Problem));
+        Assert.All(all, r => Assert.True(r.Trail!.Verdict!.Ok, $"ligação {r.Connection.Id}: {r.Trail.Verdict.Utilization:0.00}"));
+        var checks = all.Where(r => r.Connection.SupportingMember != 0).ToList();
         Assert.All(checks, r => Assert.Contains(r.Trail!.All(), s => s.Id == "ligacao.contraventamento.perna"));
+        // A chapa na face interna da aba fica fora do centroide da perna: o momento F_∥·e entra na seção da perna no nó (5.5.1.2).
+        // e = x̄ − t_aba − t_chapa/2: o vértice a x̄ do centroide, a face interna da aba a t_aba dele e a chapa encostada.
+        Assert.All(checks, r =>
+        {
+            var e = r.Trail!.All().Single(s => s.Id == "ligacao.contraventamento.perna-excentricidade").Symbols!.Single(x => x.Name == "e").Value;
+            var plate = ((GenericConnection)r.Connection).Operations.OfType<PlateOperation>().First().Thickness;
+            Assert.Equal(-leg.Bounds!.ZMin - 0.00794 - plate / 2, e, 4);
+        });
+        // Perna comprimida: a N_Rd da interação é a N_c,Rd com flambagem da verificação da barra (5.5.1.2).
+        var legChecks = new SteelMemberDesigner().Check(m, forces, cancellationToken: TestContext.Current.CancellationToken)
+            .ToDictionary(r => r.MemberId, r => r.Checks.FirstOrDefault(k => k.Id == "nbr8800.compressao")?.Trail.Value);
+        var compressed = checks.Select(r => r.Trail!.All().Single(s => s.Id == "ligacao.contraventamento.perna-excentricidade"))
+            .Where(s => s.Symbols!.Single(x => x.Name == "N_Rd").Meaning.StartsWith("N_c,Rd", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(compressed);
+        Assert.All(compressed, s => Assert.Contains(legChecks.Values, v => v is { } x && Math.Abs(x - s.Symbols!.Single(y => y.Name == "N_Rd").Value) < 1e-6));
 
         // Barras: diagonal comprimida pela treliça espacial (5.3.5.4.3), perna pelos eixos principais.
         var members = new SteelMemberDesigner(new ConnectionNetSections(m)).Check(m, forces, cancellationToken: TestContext.Current.CancellationToken);
