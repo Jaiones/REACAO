@@ -38,7 +38,10 @@ public static class ConnectionChecks
     /// Verifica todas as ligações do modelo na combinação última de maior cortante na ponta da barra apoiada que fica
     /// no nó da ligação.
     /// </summary>
-    public static IReadOnlyList<ConnectionCheckResult> Run(StructuralModel model, IDesignForces forces)
+    /// <param name="closedFormFirst">Chapa estendida, joelho e cumeeira só pela conta fechada (método dos componentes),
+    /// sem os elementos finitos: para comparar muitos tipos depressa (<see cref="ConnectionChoices.Rank"/>). Os modelos
+    /// prontos sem conta fechada seguem pelos elementos finitos.</param>
+    public static IReadOnlyList<ConnectionCheckResult> Run(StructuralModel model, IDesignForces forces, bool closedFormFirst = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
@@ -52,7 +55,8 @@ public static class ConnectionChecks
 
         // Modelos prontos clássicos como genérica (joelho, estendida, soldada...): pelos elementos finitos, em paralelo.
         var fem = model.Connections.OfType<GenericConnection>().Where(g => g.Template != nameof(ClassicTemplates.RunwaySeat) && BracingDesign.Governing(model, forces, g) is null)
-            .AsParallel().Select(g => (g.Id, Result: ByFem(model, forces, g))).ToDictionary(x => x.Id, x => x.Result);
+            .AsParallel().Select(g => (g.Id, Result: closedFormFirst && ClosedForm(model, forces, g) is { } quick ? quick : ByFem(model, forces, g)))
+            .ToDictionary(x => x.Id, x => x.Result);
         ConnectionCheckResult One(SteelConnection c)
         {
             // Barra da ligação sem esforços em nenhuma combinação última (fora do resultado): não verificada, em vez de "atende" com zero.
@@ -318,6 +322,37 @@ public static class ConnectionChecks
                 root.Add(norm);
             }
 
+            return new(g, null, 0, Parts.Close(root), null);
+        }
+        catch (ArgumentException e)
+        {
+            return new(g, null, 0, null, $"Ligação {g.Id}: {e.Message}");
+        }
+    }
+
+    /// <summary>A ligação só se verifica pelos elementos finitos (modelo pronto sem conta fechada).</summary>
+    internal static bool MeshOnly(StructuralModel model, IDesignForces forces, SteelConnection c) =>
+        c is GenericConnection g && g.Template != nameof(ClassicTemplates.RunwaySeat) && BracingDesign.Governing(model, forces, g) is null
+        && EndPlateMomentDesign.Governing(model, forces, g) is null;
+
+    /// <summary>Só o método dos componentes (<see cref="EndPlateMomentDesign.Governing"/>), sem malha; nulo onde ele não se aplica.</summary>
+    private static ConnectionCheckResult? ClosedForm(StructuralModel model, IDesignForces forces, GenericConnection g)
+    {
+        try
+        {
+            if (EndPlateMomentDesign.Governing(model, forces, g) is not { } norm)
+            {
+                return null;
+            }
+
+            var root = new CalcStep { Id = "ligacao.conta-fechada", Title = $"Ligação {g.Id}: conta fechada ({g.Template})" };
+            root.Add(norm);
+            root.Add(new CalcStep
+            {
+                Id = "ligacao.conta-fechada.mef",
+                Title = "Elementos finitos não rodados",
+                Comment = "Escolha rápida: só a conta fechada. A verificação da ligação gravada roda também os elementos finitos.",
+            });
             return new(g, null, 0, Parts.Close(root), null);
         }
         catch (ArgumentException e)
