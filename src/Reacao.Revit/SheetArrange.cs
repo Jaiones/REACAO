@@ -180,6 +180,25 @@ internal static class SheetArrange
             if ((x, y) != (0, 0))
                 tag.TagHeadPosition += (view.RightDirection * Paper(x) + view.UpDirection * Paper(y)) * view.Scale;
         }
+
+        // A inclinada que cai sobre outra etiqueta ou cota passa para o outro lado da barra dela.
+        var slanted = In<IndependentTag>().Where(t => !t.HasLeader && !RebarBendingDetail.IsBendingDetail(t) && Slanted(t)).ToList();
+        if (slanted.Count == 0)
+            return;
+        doc.Regenerate();
+        var taken = texts.Concat(tags.Select(t => Box(t, view)).OfType<RevitSheetArea>()).ToList();
+        foreach (var tag in slanted)
+        {
+            var (from, to) = ModelReader.EndsOf(tag.GetTaggedLocalElements().OfType<FamilyInstance>().First())!.Value;
+            var (start, head) = (InPlane(view, from), InPlane(view, tag.TagHeadPosition));
+            var along = (InPlane(view, to) - start).Normalize();
+            var off = head - start - along * (head - start).DotProduct(along);
+            var half = along * (Paper(tag.TagText.Length * 0.9) * view.Scale);
+            bool Clear(XYZ at) => !new[] { -1, -0.5, 0, 0.5, 1 }.Select(k => at + half * k).Any(p => (Along(p, view.RightDirection, view), Along(p, view.UpDirection, view)) is var (x, y)
+                && taken.Exists(t => x > t.X - 1.3 && x < t.X + t.Width + 1.3 && y > t.Y - 1.3 && y < t.Y + t.Height + 1.3));
+            if (!Clear(head) && Clear(head - off * 2))
+                tag.TagHeadPosition -= off * 2;
+        }
     }
 
     /// <summary>Lugar e texto de cada trecho da cota; o Revit não diz o lugar do texto de vãos iguais.</summary>

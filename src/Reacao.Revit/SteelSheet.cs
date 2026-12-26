@@ -18,7 +18,7 @@ public static partial class SteelSheet
     private const double Gap = 10, Inset = 5;
 
     /// <summary>Do desenho às linhas de cota (mm de papel).</summary>
-    private const double FirstChain = 9, SecondChain = 17;
+    private const double FirstChain = 11, SecondChain = 19;
 
     private static readonly Guid Piece = new("0f6b7a58-3c1d-4f0e-9a57-6d2c84e1b390"), Profile = new("d7a4c1e2-85f9-4b36-b0d8-19e7f3a5c264"), Length = new("61e8f0b3-d24a-47c5-8f19-a3b05c7d9e12"),
         Linear = new("b93d5f27-0a68-4e41-9c7b-f48e12d6a705"), Weight = new("28c5e9a4-f713-4d80-a62e-5b9d07c3f148");
@@ -347,7 +347,15 @@ public static partial class SteelSheet
         // O contraventamento da cobertura tem a marca na planta, e a viga vista de topo, na outra elevação. A viga sob uma treliça leva a marca por baixo.
         List<FamilyInstance> Near(params RevitSteelRole[] roles) => near.FindAll(b => roles.Contains(steel.Pieces.Roles[BarNumbers.Of(b)!.Value]));
         Tag(doc, view, Near(RevitSteelRole.Bracing).FindAll(Steep), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.35, warnings);
-        Tag(doc, view, Near(RevitSteelRole.Beam).FindAll(b => !Across(b, along)), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings, below: Near(RevitSteelRole.BottomChord).Count > 0);
+        foreach (var beam in Near(RevitSteelRole.Beam).FindAll(b => !Across(b, along)))
+        {
+            // Na viga curta o texto encosta no pilar: vai para o lado livre dela.
+            var (from, to) = ModelReader.EndsOf(beam)!.Value;
+            double Gap(XYZ p) => columns.Select(c => Math.Abs((Middle(Corners(c)) - p).DotProduct(along))).DefaultIfEmpty(double.MaxValue).Min();
+            var at = Millimeters(from.DistanceTo(to)) / view.Scale > 15 ? 0.5 : Gap(from) < Gap(to) ? 0.7 : 0.3;
+            Tag(doc, view, [beam], BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, at, warnings, below: Near(RevitSteelRole.BottomChord).Count > 0);
+        }
+
         Chain(doc, view, columns, corners, along, -XYZ.BasisZ, warnings);
         Heights(doc, view, corners, warnings);
         return view;
@@ -555,9 +563,11 @@ public static partial class SteelSheet
             _ => [],
         });
         var anchors = handler.get_Geometry(options) is { } drawn ? Axes(drawn, Transform.Identity).ToList() : [];
-        foreach (var (along, side) in new[] { (view.RightDirection, view.UpDirection), (view.UpDirection, -view.RightDirection) })
+        var middle = Middle(corners);
+        var made = new List<ReferencePlane>();
+        var rows = new[] { (Along: view.RightDirection, Side: view.UpDirection), (Along: view.UpDirection, Side: -view.RightDirection) }.Select(way =>
         {
-            double At(XYZ p) => p.DotProduct(along);
+            double At(XYZ p) => p.DotProduct(way.Along);
             var (low, high) = (edges.Min(At), edges.Max(At));
             var stops = anchors.Select(At).Where(a => a > low && a < high).Order().Aggregate(new List<double> { low }, (kept, a) =>
             {
@@ -566,20 +576,31 @@ public static partial class SteelSheet
                 return kept;
             });
             stops.Add(high);
-            var middle = Middle(corners);
-            var planes = stops.ConvertAll(a =>
+            return (way.Along, way.Side, Planes: stops.ConvertAll(a =>
             {
-                var on = InPlane(view, middle + along * (a - At(middle)));
-                var plane = doc.Create.NewReferencePlane(on - side * ModelReader.ToFeet(0.05), on + side * ModelReader.ToFeet(0.05), view.ViewDirection, view);
-                return (At: a, Reference: plane.GetReference());
-            });
+                var on = InPlane(view, middle + way.Along * (a - At(middle)));
+                made.Add(doc.Create.NewReferencePlane(on - way.Side * ModelReader.ToFeet(0.05), on + way.Side * ModelReader.ToFeet(0.05), view.ViewDirection, view));
+                return (At: a, made[^1].Id);
+            }));
+        }).ToList();
+        // O plano novo só serve de referência depois disso.
+        doc.Regenerate();
+        var used = 0;
+        foreach (var (along, side, planes) in rows)
+        {
+            var stops = planes.ConvertAll(p => (p.At, ((ReferencePlane)doc.GetElement(p.Id)).GetReference()));
             XYZ From(double away) => middle + side * (Extent(corners, side) / 2 + Paper(away) * view.Scale);
-            var done = stops.Count == 2 || FormSheet.Dimension(doc, view, planes, along, side, From(FirstChain - 5), steel: true);
-            if (!FormSheet.Dimension(doc, view, [planes[0], planes[^1]], along, side, From(stops.Count == 2 ? FirstChain - 5 : SecondChain - 5), steel: true) || !done)
+            bool Row(List<(double At, Reference Reference)> of, double away) => FormSheet.Dimension(doc, view, of, along, side, From(away - 7), steel: true);
+            var (chain, total) = (stops.Count == 2 || Row(stops, FirstChain), Row([stops[0], stops[^1]], stops.Count == 2 ? FirstChain : SecondChain));
+            used += (chain && stops.Count > 2 ? 1 : 0) + (total ? 1 : 0);
+            if (!chain || !total)
                 warnings.Add($"{view.Name}: o Revit não aceitou todas as cotas da placa.");
             if (stops.Count == 2)
                 warnings.Add($"{view.Name}: não achei os eixos dos chumbadores; confira os passos na lista.");
         }
+
+        if (used == 0)
+            doc.Delete(made.ConvertAll(p => p.Id));
     }
 
     private static View3D Isometric(Document doc, Structure steel, double wide)
