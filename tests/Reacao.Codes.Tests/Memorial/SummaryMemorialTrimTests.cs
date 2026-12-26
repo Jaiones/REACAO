@@ -27,6 +27,14 @@ public class SummaryMemorialTrimTests
     }
 
     [Fact]
+    public void Cover_shows_each_line_of_the_description_as_its_own_paragraph()
+    {
+        // Lista de premissas a confirmar na capa (pedido do coordenador, 26/12): uma linha da descrição, um parágrafo.
+        var html = (Doc(ApostilaLevel.Summary) with { Project = ProjectInfo.Empty with { Description = "Escolhas a confirmar:\n- vigas 24 × 60\n\n- solo 300 kPa" } }).ToHtml();
+        Assert.Contains("<p>Escolhas a confirmar:</p><p>- vigas 24 × 60</p><p>- solo 300 kPa</p>", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Summary_keeps_the_failing_and_the_five_most_stressed_and_points_to_the_technical()
     {
         var html = Doc(ApostilaLevel.Summary).ToHtml();

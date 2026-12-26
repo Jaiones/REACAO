@@ -247,8 +247,9 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
         foreach (var (label, value) in new[] { ("Obra", p.Work), ("Cliente", p.Client), ("Local", p.Location), ("Responsável técnico", p.Engineer),
                      ("Registro profissional", p.Registration), ("Revisão", p.Revision), ("Data", p.Date) })
             h.Append("<p><b>").Append(E(label)).Append(":</b> ").Append(E(Or(value))).Append("</p>");
-        if (!string.IsNullOrWhiteSpace(p.Description))
-            h.Append("<p>").Append(E(p.Description)).Append("</p>");
+        // Uma quebra de linha da descrição vira parágrafo (lista de premissas legível na capa).
+        foreach (var line in (p.Description ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            h.Append("<p>").Append(E(line)).Append("</p>");
         h.Append("<p class=\"comentario\">Calculado com o Reação (software aberto de análise estrutural). Os números são do programa; a responsabilidade pelo projeto é do responsável técnico.</p></section>");
         var section = 0;
         string Heading(string text) => $"<h2>{++section}. {E(text)}</h2>";
