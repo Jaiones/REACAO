@@ -211,6 +211,10 @@ public sealed class ConcreteModuleTests : IDisposable
         vm.ColumnCover = "40";
         vm.ColumnStirrup = "6.3";
         vm.Deflection = "350";
+        vm.WallDeflection = "500";
+        (vm.StirrupStep, vm.StirrupMin, vm.StirrupMax) = ("2.5", "10", "25");
+        (vm.ColumnStirrupStep, vm.ColumnStirrupMax, vm.SlabStep, vm.SlabMin, vm.SlabMax) = ("5", "15", "2.5", "12.5", "20");
+        (vm.MaxLayers, vm.BeamSteelRatio, vm.ColumnSteelRatio) = ("2", "2.5", "3");
         vm.ReducedTorsion = true;
         foreach (var row in vm.LibraryRows)
             (row.Beam, row.Column, row.Slab) = (row.Diameter is 0.010 or 0.0125, row.Diameter is 0.020, row.Diameter is 0.008);
@@ -220,6 +224,9 @@ public sealed class ConcreteModuleTests : IDisposable
         var (beam, column) = (ConcreteCriteria.For(model, model.GetMember(1)), ConcreteCriteria.For(model, model.GetMember(2)));
         Assert.Equal((0.030, 0.005), (beam.Cover, beam.StirrupDiameter));
         Assert.Equal((0.040, 0.0063), (column.Cover, column.StirrupDiameter));
+        Assert.Equal((new SpacingRule(0.025, 0.10, 0.25), 2, 0.025), (beam.StirrupSpacing, beam.MaxLayers, beam.MaxSteelRatio));
+        Assert.Equal((new SpacingRule(0.05, 0.05, 0.15), null, 0.03), (column.StirrupSpacing, column.MaxLayers, column.MaxSteelRatio));
+        Assert.Equal(new SpacingRule(0.025, 0.125, 0.20), ConcreteCriteria.ForSlabs(model).SlabSpacing);
         Assert.Equal([0.010, 0.0125], beam.BarDiameters);
         Assert.Equal([0.020], column.BarDiameters);
         // Laje em branco: Tabela 7.2, CAA II = 25 mm, e não o cobrimento das barras; malha só com φ8.
@@ -232,6 +239,7 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Equal(0.15, model.GetMember(1).Modifiers!.Torsion);
         Assert.Null(model.GetMember(2).Modifiers);
         Assert.Equal(350, model.EffectiveDesign(model.GetMember(1)).Deflection!.Total!.Ratio);
+        Assert.Equal(500, model.EffectiveDesign(model.GetMember(1)).Deflection!.Active!.Ratio);
 
         var shots = Environment.GetEnvironmentVariable("REACAO_SCREENSHOTS");
         if (!string.IsNullOrEmpty(shots))

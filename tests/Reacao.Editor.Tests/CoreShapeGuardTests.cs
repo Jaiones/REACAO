@@ -29,7 +29,7 @@ public class CoreShapeGuardTests
 
     [Fact]
     public void Load_case_has_known_properties_and_load_lists() =>
-        Assert.Equal("Color,Description,DistributedLoads,DistributedMoments,Elongations,GammaClass,Imperfection,IncludeSelfWeight,Name,Nature,NodalLoads,Occurrence,PanelLoads,PlatePressures,PointLoads,PointMoments,PsiClass,SelfWeightFactor,ShellEdgeLoads,ShellPointLoads,ShellPressures,ShellTemperatures,SolidFaceLoads,SolidPressures,SolidTemperatures,SupportDisplacements,TemperatureLoads,UniformLoads,WindOrigin",
+        Assert.Equal("Color,Description,DistributedLoads,DistributedMoments,Elongations,GammaClass,HasAppliedLoads,Imperfection,IncludeSelfWeight,Name,Nature,NodalLoads,Occurrence,PanelLoads,PlatePressures,PointLoads,PointMoments,PsiClass,SelfWeightFactor,ShellEdgeLoads,ShellPointLoads,ShellPressures,ShellTemperatures,SolidFaceLoads,SolidPressures,SolidTemperatures,SupportDisplacements,TemperatureLoads,UniformLoads,WindOrigin",
             Shape(typeof(LoadCase)));
 
     [Fact]

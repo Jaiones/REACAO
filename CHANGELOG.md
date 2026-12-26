@@ -77,7 +77,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 63. #1483: Lajes de concreto (maciças, nervuradas e de vigota) sobre vigas: verifique a flecha de novo (a descida das vigas levava a fissuração e a fluência da laje, e não as da viga; com a não linearidade de 15.7.3, a flecha elástica voltava à rigidez integral pelo 0,4 das vigas em vez do 0,3 da laje). Na vigota sobre vigas, a flecha cai; na laje maciça sobre viga fissurada, pode subir.
 64. #1481: Nós soldados de treliça de U: gere-os de novo (o cordão contava a borda da aba onde fica a barra vizinha e o lado errado das abas da barra de alma; as pontas não eram recortadas).
 65. #1482: Vigas de concreto com pilar na ponta da corrida e pilares do último lance: refaça as barras e as folhas (a barra de cima da viga parava no pilar com gancho de 8φ, e a do pilar no nó, no meio da altura da viga, sem completar a ancoragem; agora a da viga desce pelo nó, a do pilar sobe até o topo da viga e dobra, e a verificação aponta quando não cabe).
-66. #9999: Bases sobre pilarete (sapata com aterro) e nós soldados de treliça de U: verifique de novo (o cone dos chumbadores usava as bordas da sapata, e não as faces do pilarete, e não pedia a armadura de suspensão; a ponta da barra de alma não levava o momento do cordão fora do eixo).
+66. #1485: Barras com limite de flecha ativa (depois da parede) no critério: verifique de novo (o cálculo não lia esse limite; nas vigas de concreto passa a ser verificado pela Tabela 13.3 da NBR 6118, e nas de aço e de madeira vira pendência).
+67. #9999: Bases sobre pilarete (sapata com aterro) e nós soldados de treliça de U: verifique de novo (o cone dos chumbadores usava as bordas da sapata, e não as faces do pilarete, e não pedia a armadura de suspensão; a ponta da barra de alma não levava o momento do cordão fora do eixo).
 
 ### Aço e estabilidade (v0.4)
 
@@ -217,6 +218,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Lajes nervuradas, treliçadas e de vigota: flecha e fissuras da nervura como viga T (Branson, fluência, ℓ/250 e wk), na tela e no memorial; a pendência NERVURADA_SEM_ELS fica só quando faltam as combinações de serviço
 - Vigas (flexão, T e L, cortante, torção, flecha, fissuração), pilares (até o método geral e pilares-parede), lajes (punção, Wood-Armer, mínimas), ancoragem e emendas; tela em abas e módulo com detalhamento de viga e armaduras editadas (formato 26).
 - Lajes protendidas (ELU e ELS), muro de arrimo, consolo, dente Gerber e furo em viga; elevação da viga no padrão de detalhamento (camadas, faixas de estribo, estribo desdobrado); padronização das armaduras por grupo; quantitativo e taxas de aço por tipo de peça.
+- Configurações do concreto, aba Detalhamento: espaçamento em múltiplos, mínimo e máximo (estribos de vigas e de pilares e malha das lajes), camadas de barras nas vigas e taxa máxima de armadura do projeto em vigas e pilares. Em branco, tudo sai como antes.
+- O espaço entre barras de vigas, pilares e fundações usa o agregado do critério (NBR 6118, 18.3.2.2 e 18.4.2.2). Antes usava sempre 19 mm: quem adota agregado maior deve gerar as armaduras de novo.
 
 ### Assistente de IA
 

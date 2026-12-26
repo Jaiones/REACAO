@@ -19,6 +19,9 @@ public static class SlabDetailing
     /// <summary>Bitolas usuais de laje (CA-60 e CA-50), m.</summary>
     public static IReadOnlyList<double> Standard { get; } = [0.005, 0.0063, 0.008, 0.010, 0.0125, 0.016];
 
+    /// <summary>Espaçamento de execução padrão das lajes: cm inteiros, de 10 cm para cima.</summary>
+    public static SpacingRule Practice { get; } = new(Min: 0.10);
+
     /// <summary>Prolongamento da armadura positiva além do eixo teórico do apoio, m (20.1).</summary>
     public const double SupportExtension = 0.04;
 
@@ -27,21 +30,22 @@ public static class SlabDetailing
         !main ? 0.33 : diameter >= 0.020 - 1e-9 ? 15 * diameter : Math.Min(2 * h, 0.20);
 
     /// <summary>
-    /// A menor bitola com φ ≤ h/8 cujo espaçamento (cm inteiros, até o máximo de 20.1) fica ≥ <paramref name="minSpacing"/>;
+    /// A menor bitola com φ ≤ h/8 cujo espaçamento (no múltiplo, até o máximo de 20.1) fica no mínimo de <paramref name="spacing"/>;
     /// nulo quando nenhuma serve.
     /// </summary>
     /// <param name="required">Área necessária, m²/m (as mínimas de 19.3.3.2 já incluídas por quem chama).</param>
-    /// <param name="minSpacing">Espaçamento mínimo de execução, m (prática de projeto, não é da norma).</param>
-    public static SlabLayer? Choose(double required, double h, bool main, IReadOnlyList<double>? diameters = null, double minSpacing = 0.10)
+    /// <param name="spacing">Espaçamento de execução (prática de projeto, não é da norma); nulo = cm inteiros, de 10 cm para cima.</param>
+    public static SlabLayer? Choose(double required, double h, bool main, IReadOnlyList<double>? diameters = null, SpacingRule? spacing = null)
     {
         if (!(required >= 0 && h > 0)) throw new ArgumentException("Exige área não negativa e espessura positiva.");
+        spacing ??= Practice;
         foreach (var phi in (diameters ?? Standard).Order())
         {
             if (phi > h / 8 + 1e-9) break;
             var area = Math.PI * phi * phi / 4;
             var s = MaxSpacing(h, phi, main);
-            if (required > 0) s = Math.Min(s, Math.Floor(area / required * 100 + 1e-9) / 100);
-            if (s >= minSpacing - 1e-9) return new SlabLayer(phi, s);
+            s = spacing.Preferred(required > 0 ? Math.Min(s, area / required) : s);
+            if (s >= spacing.Min - 1e-9) return new SlabLayer(phi, s);
         }
 
         return null;

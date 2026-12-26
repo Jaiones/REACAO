@@ -55,7 +55,8 @@ public static partial class ModelValidator
         var plane = model.Space == ModelSpace.PlaneXZ;
         var issues = new List<ModelIssue>();
 
-        if (model.Members.Count == 0 && model.Shells.Count == 0 && model.Solids.Count == 0)
+        // A laje desenhada só vira cascas no cálculo: laje sobre apoios, sem barras, é um modelo.
+        if (model.Members.Count == 0 && model.Shells.Count == 0 && model.Solids.Count == 0 && model.Plates.Count == 0)
         {
             issues.Add(Issue(IssueSeverity.Error, "MODELO_VAZIO", "MODELO_VAZIO", "O modelo não tem barras, cascas nem sólidos."));
         }
@@ -261,7 +262,7 @@ public static partial class ModelValidator
 
         ValidateConnectivity(model, connected, issues);
 
-        foreach (var n in nodes.Where(n => !connected.Contains(n.Id)))
+        foreach (var n in nodes.Where(n => !connected.Contains(n.Id) && !model.Plates.Any(p => OnPlate(p, n))))
         {
             issues.Add(Issue(IssueSeverity.Warning, "NO_SOLTO", "NO_SOLTO", $"O nó {n.Id} não está ligado a nenhuma barra nem casca.", EntityRef.Node(n.Id)));
         }
@@ -408,11 +409,7 @@ public static partial class ModelValidator
     }
 
     private static bool HasLoads(LoadCase c) =>
-        c.IncludeSelfWeight || c.NodalLoads.Count + c.UniformLoads.Count + c.DistributedLoads.Count + c.PointLoads.Count
-        + c.PointMoments.Count + c.DistributedMoments.Count + c.SupportDisplacements.Count + c.TemperatureLoads.Count
-        + c.Elongations.Count + c.ShellPressures.Count + c.ShellTemperatures.Count + c.ShellPointLoads.Count
-        + c.ShellEdgeLoads.Count + c.SolidFaceLoads.Count + c.SolidTemperatures.Count + c.SolidPressures.Count
-        + c.PlatePressures.Count + c.PanelLoads.Count > 0;
+        c.IncludeSelfWeight || c.HasAppliedLoads;
 
     private static void ValidateMember(Member m, bool plane, List<ModelIssue> issues)
     {
