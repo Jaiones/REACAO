@@ -25,6 +25,21 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
     /// </summary>
     public Vector3? LocalAxisX { get; init; }
 
+    /// <summary>
+    /// Eixos das armaduras e das verificações da placa: x é <see cref="LocalAxisX"/> projetado no plano ou, sem ele, o X
+    /// global (não o primeiro lado do contorno, que é o x dos elementos da malha).
+    /// </summary>
+    public (Vector3 X, Vector3 Y, Vector3 Z) DesignAxes()
+    {
+        var z = PlaneGeometry.Normal(Outline);
+        var guess = LocalAxisX ?? new Vector3(1, 0, 0);
+        var x = guess - z * Vector3.Dot(guess, z);
+        if (x.Length < 1e-6)
+            x = Vector3.Cross(new Vector3(0, 1, 0), z);
+        x = x.Normalized();
+        return (x, Vector3.Cross(z, x), z);
+    }
+
     /// <summary>Laje (o padrão) ou parede (formato 17, ADR 0241). A parede fica num plano vertical.</summary>
     public PlateKind Kind { get; init; }
 
