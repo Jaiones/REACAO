@@ -837,6 +837,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
             var b = _document.Nodes.GetValueOrDefault(members[0].End.Id) ?? members[0].End;
             AddWebOpeningFields(members[0], Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2) + Math.Pow(b.Z - a.Z, 2)));
         }
+        else
+            AddWebOpeningBatch(members);
     }
 
     /// <summary>Mísulas por cota (4.6c), só quando todas as barras são de concreto com altura h do catálogo.</summary>
