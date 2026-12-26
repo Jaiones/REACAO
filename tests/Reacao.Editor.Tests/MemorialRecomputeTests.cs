@@ -247,7 +247,7 @@ public sealed partial class MemorialRecomputeTests
     }
 
     /// <summary>
-    /// A mesma conferência em 20 peças de outros tipos: 6 vigas mistas do prédio de aço gerado (Anexo O), 6 perfis
+    /// A mesma conferência em 20 peças de outros tipos: 6 vigas mistas do prédio de aço gerado (Anexo L), 6 perfis
     /// formados a frio (Ue das terças e longarinas do galpão), 7 tubos circulares da passarela treliçada e a laje mista
     /// (Anexo N) do modelo de steel deck.
     /// </summary>
