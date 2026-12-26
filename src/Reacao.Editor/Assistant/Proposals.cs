@@ -13,7 +13,8 @@ using Reacao.Editor.Scene;
 namespace Reacao.Editor.Assistant;
 
 /// <summary>Proposta recusada na validação: o texto diz o motivo, em português.</summary>
-public sealed class ProposalException(string message) : Exception(message);
+public sealed class ProposalException(string message)
+    : Exception(System.Text.RegularExpressions.Regex.Replace(message, @" \(Parameter '[^']*'\)", ""));
 
 /// <summary>Uma linha da diferença mostrada na tela: o alvo, o valor de agora e o proposto.</summary>
 public sealed record ProposalChange(string Alvo, string Antes, string Depois);
@@ -125,7 +126,9 @@ public abstract record ProposalOperation
         d.SectionsInUse.FirstOrDefault(s => s.Name == name)
         ?? ProfileCatalogs.FindAll(name ?? "").FirstOrDefault()?.ToCoreSection()
         ?? ProfileOp.Section(d, name)
-        ?? throw new ProposalException($"Seção \"{name}\" não está no modelo nem no catálogo: um perfil fora do catálogo entra antes pela operação perfil.");
+        ?? throw new ProposalException(string.IsNullOrWhiteSpace(name)
+            ? "Falta a seção: pergunte ao usuário qual perfil usar (o dimensionar_aco troca depois pelo mais leve que atende)."
+            : $"Seção \"{name}\" não está no modelo nem no catálogo: um perfil fora do catálogo entra antes pela operação perfil.");
 
     /// <summary>Seção simples pela designação ou composta pelo catálogo; uma das duas, nunca as duas.</summary>
     private protected static Section ResolveSection(ModelDocument d, string? name, CompositeSpec? composite) => composite switch
@@ -628,7 +631,7 @@ public sealed record ShedOp(double Vao, IReadOnlyList<double> Modulos, double Al
     string SecaoPilar, string SecaoViga, string SecaoTerca, string SecaoContraventamento, string Material, string Apoio = "engaste",
     double X = 0, double Y = 0, double Z = 0, PonteRolante? Ponte = null, int Naves = 1, Mezanino? Mezanino = null) : ProposalOperation
 {
-    private static readonly string[] Names = ["pilar", "viga", "terça", "tirante", "viga de rolamento", "pilar do mezanino", "viga do mezanino"];
+    private static readonly string[] Names = ["pilar novo", "viga nova", "terça nova", "tirante novo", "viga de rolamento nova", "pilar do mezanino novo", "viga do mezanino nova"];
 
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
@@ -639,7 +642,7 @@ public sealed record ShedOp(double Vao, IReadOnlyList<double> Modulos, double Al
             .Append(Mezanino is { } mz ? ResolveSection(d, mz.SecaoViga).Name : "").ToArray();
         var material = Label(ResolveMaterial(d, Material));
         var support = SetSupportOp.Name(SetSupportOp.Type(Apoio));
-        return lines.Select(l => new ProposalChange($"{Names[Index(l)]} novo {P(l.Start)} → {P(l.End)} m", "—",
+        return lines.Select(l => new ProposalChange($"{Names[Index(l)]} {P(l.Start)} → {P(l.End)} m", "—",
                 $"{sections[Index(l)]}, {material}"))
             .Concat(GeneratorEdits.ShedBase(lines).Select(p => new ProposalChange($"base {P(p)} m, apoio", "—", support)))
             .Concat(Ponte is { } c ? [new ProposalChange("ponte rolante", "—", c.Describe())] : [])

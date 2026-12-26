@@ -234,6 +234,13 @@ public class TubeTrussTests
         var joint = Assert.Single(made.Connections.OfType<GenericConnection>());
         Assert.Equal(nameof(BracingTemplates.TubeJoint), joint.Template);
         Assert.Equal(3, BracingTemplates.ReadTubeJoint(model, joint)!.Value.Braces.Count);
+
+        // Área líquida: diagonal soldada em todo o contorno, C_t = 1 e A_e = A_g (NBR 8800:2024, 5.2.5).
+        model.Connections = [joint];
+        var net = new ConnectionNetSections(model).At(3, atStart: true)!;
+        Assert.True(net.Welded && net.Tube);
+        Assert.Equal(1.0, net.Ct(5.4e-4));
+        Assert.Equal(5.4e-4, net.NetArea(5.4e-4));
     }
 
     /// <summary>

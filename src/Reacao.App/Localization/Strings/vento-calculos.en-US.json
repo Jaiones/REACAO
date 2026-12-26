@@ -118,5 +118,11 @@
   "windtools.bridge.apply": "Apply to selected members",
   "windtools.bridge.case": "Bridge wind",
   "windtools.bridge.caseDescription": "NBR 6123, 11.3: Fx = {0} kN/m, Fz = {1} / {2} kN/m, torsion = {3} kN·m/m, Fy = {4} kN/m (per metre of deck, shared among the girders)",
-  "windtools.bridge.applied": "{0} cases applied to the selected members, in the member-wind alternative group: {1}"
+  "windtools.bridge.applied": "{0} cases applied to the selected members, in the member-wind alternative group: {1}",
+  "windtools.members.extraLabel": "Extra width for wind (mm)",
+  "windtools.members.extraApply": "Save to selected members",
+  "windtools.members.extraApplied": "Extra {0} mm saved on {1} member(s); used by isolated members (8.2), on the tube diameter and on the face width.",
+  "windtools.members.extraInvalid": "Enter the extra width in mm, zero or positive.",
+  "windtools.members.extraIgnored": "{0} member(s) with extra width: only isolated members (8.2) use it; lattices and towers follow the section.",
+  "wind.extraWidth": "extra wind width on {0} member(s)"
 }

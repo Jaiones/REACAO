@@ -67,7 +67,7 @@ public class OpenFoamCaseTests
     }
 
     /// <summary>
-    /// Domínio pelas diretrizes COST 732 (Franke et al., 2007) e AIJ (Tominaga et al., 2008): 5H a montante, 15H a
+    /// Domínio pelas diretrizes COST 732 (Franke et al., 2007) e AIJ (Tominaga et al., 2008): 10H a montante (o dobro do mínimo), 15H a
     /// jusante, topo a 6H (5H acima da edificação) e laterais de 5H, alargadas até a obstrução ficar em 3%.
     /// </summary>
     [Fact]
@@ -75,7 +75,7 @@ public class OpenFoamCaseTests
     {
         var d = Build(90).Domain; // vento em +Y: frente de 40 m, profundidade de 20 m
         const double h = 8;
-        Assert.Equal(-10 - 5 * h, d.XMin, 9);
+        Assert.Equal(-10 - 10 * h, d.XMin, 9);
         Assert.Equal(10 + 15 * h, d.XMax, 9);
         Assert.Equal(6 * h, d.ZTop, 9);
         // W = 40 m: 5H = 40 m daria 40·8/(120·48) = 5,6%; a lateral cresce até (40/0,18 − 40)/2 = 91,11 m.

@@ -74,6 +74,17 @@ public sealed class StructuralModel
     /// <summary>Ligações de aço entre barras (formato 18, ADR 0242), na ordem de entrada.</summary>
     public IReadOnlyList<SteelConnection> Connections { get; set; } = Array.Empty<SteelConnection>();
 
+    /// <summary>
+    /// Cópia rasa com outras ligações, para verificar ligações propostas sem gravá-las no modelo. Nós, barras, cargas e
+    /// o resto são os mesmos objetos: não edite a cópia.
+    /// </summary>
+    public StructuralModel WithConnections(IReadOnlyList<SteelConnection> connections)
+    {
+        var copy = (StructuralModel)MemberwiseClone();
+        copy.Connections = connections;
+        return copy;
+    }
+
     /// <summary>Resultados do túnel virtual por direção (formato 22, ADR 0246), na ordem de entrada.</summary>
     public IReadOnlyList<WindTunnelDirection> WindTunnel { get; set; } = Array.Empty<WindTunnelDirection>();
 

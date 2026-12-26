@@ -7,7 +7,7 @@ public sealed class AnalysisResult : IResultState
 {
     private readonly IReadOnlyDictionary<int, NodeDisplacement> _displacements;
     private readonly IReadOnlyDictionary<int, SupportReaction> _reactions;
-    private readonly IReadOnlyDictionary<int, MemberEndForces> _endForces;
+    private IReadOnlyDictionary<int, MemberEndForces> _endForces;
     private IReadOnlyDictionary<int, LocalLoadSet> _loads;
     // Cargas das barras dadas pela soma das dos casos (combinação resolvida como caso único), no lugar de _loads.
     private (IReadOnlyDictionary<int, LocalLoadSet> Loads, double Factor)[]? _loadTerms;
@@ -661,7 +661,7 @@ public sealed class AnalysisResult : IResultState
     }
 
     /// <summary>Forças que os nós exercem sobre cada barra (12 valores, eixos globais, aplicadas nos nós).</summary>
-    internal IReadOnlyDictionary<int, double[]> NodeForces { get; init; } = new Dictionary<int, double[]>();
+    internal IReadOnlyDictionary<int, double[]> NodeForces { get; set; } = new Dictionary<int, double[]>();
 
     /// <summary>Deslocamento relativo nas ligações (lado da barra menos lado do nó), em eixos locais, por barra.</summary>
     internal IReadOnlyDictionary<int, double[]> ConnectionJumps { get; init; } = new Dictionary<int, double[]>();
@@ -670,7 +670,18 @@ public sealed class AnalysisResult : IResultState
     /// Análise de 2ª ordem: esforço normal usado na rigidez geométrica e deslocamentos locais das extremidades de
     /// cada barra, para incluir o momento N·δ nos esforços ao longo da barra.
     /// </summary>
-    internal IReadOnlyDictionary<int, (double Axial, double[] Ends)>? SecondOrder { get; init; }
+    internal IReadOnlyDictionary<int, (double Axial, double[] Ends)>? SecondOrder { get; set; }
+
+    /// <summary>
+    /// Guarda os esforços de extremidade, as forças nos nós e a 2ª ordem das barras em vetores únicos
+    /// (<see cref="PackedRows{T}"/>): para o resultado que fica guardado (combinações), cerca de um terço a menos de memória.
+    /// </summary>
+    internal void Pack()
+    {
+        _endForces = PackedRows.EndForces(_endForces);
+        NodeForces = PackedRows.Arrays(NodeForces, 12);
+        SecondOrder = PackedRows.SecondOrder(SecondOrder);
+    }
 
     public string LoadCaseName { get; }
 
@@ -803,8 +814,13 @@ public sealed class AnalysisResult : IResultState
     /// <summary>Esforços de 1ª ordem na seção (eixos locais, convenção interna antes da troca de sinais).</summary>
     private (double Fx, double Fy, double Fz, double Mx, double My, double Mz) FirstOrder(int memberId, double x)
     {
-        var e = _endForces[memberId];
         var b = LoadsBefore(memberId, x);
+        if (_endForces is PackedRows<MemberEndForces> packed && packed.TryGetSpan(memberId, out var p))
+        {
+            return (p[0] + b[0], p[1] + b[1], p[2] + b[2], p[3] + b[3], p[4] + x * p[2] + b[4], p[5] - x * p[1] + b[5]);
+        }
+
+        var e = _endForces[memberId];
 
         // Resultante de tudo que atua à esquerda da seção, com momentos em relação à seção:
         // (−x, 0, 0) × F_I = (0, x·Fz, −x·Fy).

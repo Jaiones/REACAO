@@ -19,6 +19,7 @@ As imagens são capturas do próprio programa, geradas pelos testes da interface
 9. [Módulos auxiliares](09-modulos.md): Ligações, Fundações, Concreto e túnel virtual.
 10. [Assistente, arquivos e memorial](10-assistente-e-arquivos.md).
 11. [Primeiro projeto, passo a passo](11-primeiro-projeto.md): galpão e prédio pelos geradores, pórtico à mão, do vento ao memorial.
+12. [Demonstração do assistente](12-demonstracao-do-assistente.md): galpão e prédio do pedido em português ao memorial em PDF.
 
 ## Convenções do manual
 

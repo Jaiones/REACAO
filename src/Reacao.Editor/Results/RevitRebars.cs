@@ -96,7 +96,11 @@ public static class RevitRebars
             // Laje rebaixada fica na folha do mesmo nível, e a tabela soma por posição.
             var top = s.Outline[0].Z;
             var level = Math.Round(package.Levels.MinBy(l => Math.Abs(l.Elevation - top))?.Elevation ?? top, 2);
-            return s with { Rebars = found is null ? [] : found.Bars.Select(b => RebarOf(s.Number, b) with { Mark = MarkOf(level, b) }).ToList() };
+            // Na laje aliviada a placa tem a espessura equivalente, e o piso do Revit, a altura total: o que falta fica embaixo, e as barras de baixo descem com a face.
+            var plate = model.Plates.First(p => p.Id == s.Number);
+            var (middle, drop) = (top - plate.Thickness / 2, s.Thickness - plate.Thickness);
+            RevitRebar Lowered(RevitRebar r) => r.Points.All(p => p.Z < middle) ? r with { Points = [.. r.Points.Select(p => p with { Z = p.Z - drop })] } : r;
+            return s with { Rebars = found is null ? [] : found.Bars.Select(b => Lowered(RebarOf(s.Number, b) with { Mark = MarkOf(level, b) })).ToList() };
         }).ToList();
         var without = slabs.Where(s => s is { Foundation: false, Rebars.Count: 0 }).Select(s => s.Number).ToList();
         return package with

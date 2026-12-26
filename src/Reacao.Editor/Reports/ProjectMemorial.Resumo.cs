@@ -127,6 +127,18 @@ public static partial class ProjectMemorial
                 (g.Count() > done.Count ? $", {g.Count() - done.Count} não verificados" : string.Empty) + ".");
         }
 
+        // Quem não atende vem primeiro, um por linha: quem recebe o memorial não precisa caçar no quadro.
+        var failing = elements.Where(e => e.Status == CheckStatus.Fails && e.Governing is not null)
+            .OrderByDescending(e => e.Governing!.Utilization).ToList();
+        if (failing.Count > 0)
+        {
+            tables.Add(new MemorialTable($"Elementos que não atendem ({failing.Count})", ["Elemento", "Grupo", "Verificação que governa", "Combinação", "Aproveitamento"],
+                failing.Select(e => (IReadOnlyList<string>)[e.Name, e.Group, CheckName(e.Governing!), e.Governing!.Combination, U(e.Governing!.Utilization)]).ToList())
+            {
+                Failing = Enumerable.Range(0, failing.Count).ToHashSet(),
+            });
+        }
+
         if (checkedOnes.Count > 0)
         {
             (string Label, double Hi)[] bands = [("até 25 %", 0.25), ("25 a 50 %", 0.5), ("50 a 75 %", 0.75), ("75 a 90 %", 0.9), ("90 a 100 %", 1.0), ("acima de 100 %", double.PositiveInfinity)];
