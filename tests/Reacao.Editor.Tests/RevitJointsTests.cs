@@ -148,9 +148,10 @@ public class RevitJointsTests
 
     /// <summary>Dois Ue costas com costas: o template não tem a família, então o contorno vai no pacote, com a área das duas peças.</summary>
     [Theory]
-    [InlineData(false, 0.155)] // meia altura do W 310 x 38,7
-    [InlineData(true, 0.0029)] // meia alma de 5,8 mm
-    public void Chord_welded_to_the_column_stops_at_its_face(bool web, double cut)
+    [InlineData(false, false, 0.155)] // meia altura do W 310 x 38,7
+    [InlineData(true, false, 0.0029)] // meia alma de 5,8 mm
+    [InlineData(false, true, 0.155)]
+    public void Bar_welded_to_the_column_stops_at_its_face(bool web, bool beam, double cut)
     {
         var model = new StructuralModel();
         var steel = SteelGrades.All.First(g => g.Name == "ASTM A36").ToCoreMaterial();
@@ -158,8 +159,8 @@ public class RevitJointsTests
         var top = model.AddNode(2, 0, 0, 5);
         model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), top, Of("W 310 x 38,7"), steel) { Design = new MemberDesign { Role = MemberRole.Column } });
         // O banzo chega pela ponta final.
-        model.AddMember(new Member(2, web ? model.AddNode(3, 0, 4, 5) : model.AddNode(3, 4, 0, 5), top, Of("U 150 x 50 x 4,75"), steel));
-        model.Connections = [Reacao.Connections.Model.BracingTemplates.ChannelEnd(model, 1, 2, 1, 2, 0.005)];
+        model.AddMember(new Member(2, web ? model.AddNode(3, 0, 4, 5) : model.AddNode(3, 4, 0, 5), top, Of(beam ? "W 200 x 26,6" : "U 150 x 50 x 4,75"), steel));
+        model.Connections = [beam ? Reacao.Connections.Model.ClassicTemplates.WeldedBeam(model, 1, 2, 1, 2) : Reacao.Connections.Model.BracingTemplates.ChannelEnd(model, 1, 2, 1, 2, 0.005)];
 
         var package = RevitPackage.FromJson(RevitJoints.AddTo(RevitExchange.Export(model).Package, model).ToJson());
         var chord = package.Bars.Single(b => b.Id == 2);
