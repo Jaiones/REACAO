@@ -39,6 +39,7 @@
   "slab.status.flexure": "Rib bending fails.",
   "slab.status.compression": "Bending: the moment needs compression steel (14.6.4.3). Increase the thickness.",
   "slab.status.mesh": "Saved mesh below the required steel: utilization {0}.",
+  "slab.status.solidShear": "Slab shear without stirrups (19.4.1)",
   "slab.status.shear": "Rib shear fails.",
   "slab.status.deflection": "Deflection above the limit.",
   "slab.status.crack": "Crack width above the limit."

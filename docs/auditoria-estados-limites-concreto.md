@@ -15,7 +15,6 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 
 | Peça | Estado-limite | O que refazer |
 |---|---|---|
-| Laje maciça (tela da NBR 6118 e memorial) | Força cortante sem armadura transversal (19.4.1) | `SlabChecks.Flexure` não compara Qx/Qy das cascas com `SlabShear.VRd1`. Laje fina com carga alta sai "atende". Ligar a cortante de cada faixa ao VRd1 com a armadura adotada; acima de 1, pendência ou armadura transversal (19.4.2). Projetos com laje maciça de vão curto e carga concentrada (casa de máquinas, reservatório sobre laje) devem ser revistos depois disso. |
 | Todas | Resistência ao fogo (NBR 15200) | Nada é verificado. Os cobrimentos e dimensões mínimas do método tabular podem ser menores que os da 6118. Proposta: pendência quando o critério do projeto tiver TRRF informado. |
 
 ## Viga
@@ -62,9 +61,9 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 |---|---|---|
 | Flexão (Wood-Armer) | 14.7, 19.3.3.2 | verificado; malha gravada contra a necessária (`MeshUtilization`) |
 | Armadura mínima | 17.3.5.2.1, Tabela 19.1 | verificado |
-| Força cortante | 19.4.1 | **não verificado** (ver o quadro do início) |
+| Força cortante | 19.4.1 | verificado: cortante pelo equilíbrio dos momentos (a do elemento de casca erra junto aos apoios), fora das cascas dentro da viga de apoio, contra VRd1 com a armadura adotada; acima de 1, não atende (sem armadura transversal) |
 | Punção | 19.5 | verificado nos pilares sem viga, com capitel, aberturas e estacas de radier |
-| Flecha e fissuras | 17.3.2.1, 17.3.3.2 | verificado (`SlabChecks.Serviceability`), faixa de 1 m |
+| Flecha e fissuras | 17.3.2.1, 17.3.3.2 | verificado (`SlabChecks.Serviceability`), faixa de 1 m; flecha medida a partir dos topos dos pilares (sem o encurtamento deles) e balanço (uma borda só apoiada) com ℓ = 2 × comprimento (Tabela 13.3) |
 | Espessura mínima | 13.2.4.1 | verificado no pré-dimensionamento; a tela não avisa: propor nota |
 
 ## Laje nervurada, treliçada e de vigota
@@ -73,7 +72,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 |---|---|---|
 | Geometria (mesa, entre-eixo, nervura) | 13.2.4.2 | verificado (`GeometryOk`) |
 | Flexão da nervura (T) | 17.2.2 | verificado |
-| Cortante da nervura | 13.2.4.2, 19.4.1 ou 17.4 | verificado pelo entre-eixo |
+| Cortante da nervura | 13.2.4.2, 19.4.1 ou 17.4 | verificado pelo entre-eixo; na bidirecional, cortante pelo equilíbrio dos momentos da casca equivalente (picos junto a pilar no meio da borda dependem da torção da casca e da região maciça, com a Motor) |
 | Flexão da mesa entre nervuras | 13.2.4.2 | não verificado: `SlabGeometry` marca `FlangeBendingRequired` com entre-eixo acima de 65 cm, mas ninguém lê a marca. Refazer: mesa como laje entre nervuras, ou pendência |
 | Flecha e fissuras | 17.3 | não verificado na tela de lajes (só a maciça): refazer com a inércia da nervura T e Branson |
 
