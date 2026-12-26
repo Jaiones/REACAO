@@ -34,7 +34,8 @@ public sealed record ReducedAxialRow(int Member, string Position, double Floor, 
 /// Redução de cargas variáveis nos pilares (4.1c; NBR 6120:2019, 6.12 e Tabela 19): o usuário dá o uso de cada piso e
 /// escolhe o caso variável; a tela mostra, por trecho de pilar, a força normal do caso, o αₙ do piso e a força normal
 /// reduzida (<see cref="Nbr6120Reduction"/>). O uso de cada piso fica gravado no projeto (formato 15,
-/// <see cref="ModelDocument.LoadReductionFloors"/>); a força reduzida é só consulta: não muda as combinações.
+/// <see cref="ModelDocument.LoadReductionFloors"/>); a caixa "aplicar" leva a redução à força normal de dimensionamento
+/// dos pilares (<c>Analysis.LoadReduction</c>); combinações e diagramas não mudam.
 /// </summary>
 public sealed partial class LoadReductionViewModel : Document
 {
@@ -73,6 +74,20 @@ public sealed partial class LoadReductionViewModel : Document
     [ObservableProperty]
     private string _message = "";
 
+    /// <summary>Redução aplicada na força normal de dimensionamento dos pilares (<c>Analysis.LoadReduction</c>, gravada no projeto).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Notice))]
+    private bool _applied;
+
+    /// <summary>Aviso do que a redução muda: só consulta, ou aplicada nos pilares.</summary>
+    public string Notice => _l[Applied ? "reduction.applied" : "reduction.consultOnly"];
+
+    partial void OnAppliedChanged(bool value)
+    {
+        if (!_loading)
+            Run?.Invoke(CriteriaEdits.SetLoadReduction(value));
+    }
+
     partial void OnSelectedCaseChanged(string? value) => Recalculate();
 
     public void Show(ResultSet set)
@@ -82,6 +97,7 @@ public sealed partial class LoadReductionViewModel : Document
         var keep = Floors.ToDictionary(f => f.Elevation);
         var saved = Document?.Invoke().LoadReductionFloors ?? [];
         _loading = true;
+        Applied = Document?.Invoke().Analysis.LoadReduction ?? false;
         Floors.Clear();
         var elevations = _stacks.SelectMany(s => s.FloorElevationsTopDown).Distinct().OrderByDescending(z => z).ToList();
         for (var i = 0; i < elevations.Count; i++)
