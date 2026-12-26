@@ -177,7 +177,8 @@ public static class PanelMesher
         PanelProperties properties,
         IReadOnlyList<IReadOnlyList<Vector3>>? openings = null,
         IReadOnlyList<Vector3>? through = null,
-        double tolerance = 1e-6)
+        double tolerance = 1e-6,
+        IReadOnlyList<Vector3>? refine = null)
     {
         if (outline.Count < 4)
         {
@@ -257,6 +258,18 @@ public static class PanelMesher
                 }
             }
 
+            // Linhas de refino entram depois da divisão, sem mexer na grade regular (faixas, linhas de cabos);
+            // a que cair a menos de 1/20 do passo de uma linha que já existe é dispensada.
+            var (first, last) = (stations[0], stations[^1]);
+            foreach (var x in (refine ?? Array.Empty<Vector3>()).Select(p => pick((Vector3.Dot(p - origin, u), Vector3.Dot(p - origin, v)))))
+            {
+                if (x > first + tolerance && x < last - tolerance && stations.All(s => Math.Abs(s - x) > maxSize / 20))
+                {
+                    stations.Add(x);
+                }
+            }
+
+            stations.Sort();
             return stations;
         }
 

@@ -317,10 +317,13 @@ public sealed class SlabChecksTests
         double Coordinate(ShellElement e, bool along) => e.Nodes.Average(n => (row.Direction == 'x') == along ? n.X : n.Y);
         var station = row.Direction == 'x' ? row.X : row.Y;
         var strip = shells.Where(e => Math.Abs(Coordinate(e, true) - station) < 1e-6 && Coordinate(e, false) is > 1.5 and < 2.5).ToList();
-        Assert.Equal(4, strip.Count); // quatro cascas de 0,25 m na faixa de pilar de 1 m
+        // Seis cascas na faixa de pilar de 1 m: as de 0,25 m e as linhas de refino a 6,25 cm do pilar (SlabBeamShearMeshTests).
+        Assert.Equal(6, strip.Count);
         double M(ShellElement e) => row.Direction == 'x' ? qp.Shell(e.Id).Mx : qp.Shell(e.Id).My;
         double N(ShellElement e) => row.Direction == 'x' ? qp.Shell(e.Id).Nx : qp.Shell(e.Id).Ny;
-        var (mean, axial) = (strip.Average(M), strip.Average(N));
+        double W(ShellElement e) => e.Nodes.Max(n => row.Direction == 'x' ? n.Y : n.X) - e.Nodes.Min(n => row.Direction == 'x' ? n.Y : n.X);
+        Assert.Equal(1.0, strip.Sum(W), 9);
+        var (mean, axial) = (strip.Sum(e => M(e) * W(e)), strip.Sum(e => N(e) * W(e)));
         Assert.Equal(axial / H - 6 * mean / (H * H), row.Check.Top, 6);
         Assert.Equal(axial / H + 6 * mean / (H * H), row.Check.Bottom, 6);
         var peak = shells.Max(e => Math.Abs(row.Direction == 'x' ? qp.Shell(e.Id).Mx : qp.Shell(e.Id).My));
