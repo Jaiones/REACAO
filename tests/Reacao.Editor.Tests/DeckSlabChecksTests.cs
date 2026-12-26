@@ -84,4 +84,23 @@ public sealed class DeckSlabChecksTests
         Assert.NotEmpty(element.Checks);
         Assert.Contains("<caption>Lajes mistas (steel deck)</caption>", doc.ToHtml(), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Forca_no_no_dentro_da_laje_tem_a_puncao_verificada()
+    {
+        // Força de 20 kN num nó no meio da laje (caso Q, fator 1,5): a punção sai com F_Sd = 30 kN (N.3.1.4); sem força
+        // concentrada, fica só a nota.
+        var model = Deck();
+        var plain = AnalysisRunner.Run(ModelBridge.FromModel(model), 1, TestContext.Current.CancellationToken);
+        Assert.Contains(Assert.Single(SlabChecks.SteelDeck(model, plain)).Result!.Notes, n => n.Id == "LAJE_MISTA_PUNCAO");
+
+        var node = model.AddNode(9, L / 2, 1.2, 0);
+        model.LoadCases[0].Add(new NodalLoad(node, Fz: -20));
+        var set = AnalysisRunner.Run(ModelBridge.FromModel(model), 1, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(set.Messages, x => x.Severity == MessageSeverity.Error);
+        var result = Assert.Single(SlabChecks.SteelDeck(model, set)).Result!;
+        var punching = result.Checks.Single(c => c.Id == "nbr8800.lajemista.puncao");
+        Assert.Contains(punching.Trail.Symbols, x => x.Name == "F_Sd" && Math.Abs(x.Value - 30) < 1e-9);
+        Assert.Contains("nó 9", punching.Trail.Comment, StringComparison.Ordinal);
+    }
 }

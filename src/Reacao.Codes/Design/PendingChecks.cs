@@ -27,6 +27,7 @@ public static class PendingChecks
         "COBRIMENTO_PILAR_SOLO", // pilar enterrado no aterro: 45 mm de cobrimento nesse trecho, não conferido na barra do pilar
         "VIGA_ALAVANCA", // sapata de divisa: a viga alavanca tem os esforços, mas a seção não está na fundação
         "CORTANTE_PILAR_CIRCULAR",
+        CompositeSlabPunching, // laje mista com carga concentrada sem a força para a punção (N.3.1.4)
         CompositeSlabHogging, // laje mista contínua: armadura negativa e fissuração sobre o apoio (N.3.2.1.1)
         "VIGA_MISTA_OMISSOES", // viga mista sem o cisalhamento longitudinal da laje e sem a fissuração
         "ESFORCOS_SEM_2A_ORDEM", // análise linear em estrutura de média ou grande deslocabilidade (4.10.7)
@@ -47,6 +48,9 @@ public static class PendingChecks
 
     /// <summary>Laje mista contínua (Anexo N): momento negativo sem a armadura negativa e a fissuração verificadas.</summary>
     public const string CompositeSlabHogging = "LAJE_MISTA_MOMENTO_NEGATIVO";
+
+    /// <summary>Laje mista com carga concentrada cuja punção não pôde ser calculada.</summary>
+    public const string CompositeSlabPunching = "LAJE_MISTA_PUNCAO_PENDENTE";
 
     /// <summary>Base de pilar sem ligação gravada, verificada com a base que o gerador faria (pré-dimensionamento).</summary>
 
