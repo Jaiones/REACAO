@@ -69,10 +69,14 @@ public static partial class ConnectionFem
     internal const double PartialContactReach = 0.04;
 
     /// <summary>
-    /// Filete na ponta de uma barra que encosta só em parte (uma mesa sim, a outra não), pela geometria: quando os filetes
-    /// declarados entre a barra e a peça cobrem o contorno da ponta (≥ 90 % das bordas de 5 cm ou mais), cada uma dessas
-    /// bordas precisa de algum elo da malha no trecho do meio dela. Sem isso, a malha só solda parte do cordão e a força
-    /// de cada elo engana: reprova como não verificada, como o filete sem contato nenhum.
+    /// Filete na ponta de uma barra que encosta só em parte (uma mesa sim, a outra não), pela geometria: o comprimento das
+    /// bordas da ponta que têm elo da malha precisa dar para os filetes declarados entre a barra e a peça (90 %, ou do
+    /// contorno inteiro quando o declarado passa dele). Vale também para o filete de parte da ponta (só as mesas) quando ele
+    /// não cabe nas bordas encostadas: a malha solda só parte do cordão e a força de cada elo engana. Reprova como não
+    /// verificada, como o filete sem contato nenhum.
+    /// shortcut: filete de parte da ponta que cabe nas bordas encostadas passa, mesmo que a borda dele seja a sem contato
+    /// (a operação não diz quais bordas solda; avisar todo filete parcial com borda livre alarmava a chapa soldada na alma
+    /// da viga); resolver quando a solda guardar as bordas.
     /// </summary>
     private static IEnumerable<PartCheck> PartialContact(StructuralModel model, GenericConnection c, IReadOnlyList<FemWeldLink> all, IReadOnlySet<int> fillets)
     {
@@ -104,16 +108,17 @@ public static partial class ConnectionFem
                 continue;
             }
 
-            var edges = cap.Select((v, i) => (A: v, B: cap[(i + 1) % cap.Length])).Where(e => (e.B - e.A).Length >= 0.05).ToList();
-            if (edges.Count == 0 || pair.Sum(w => w.Weld.Length) < 0.9 * edges.Sum(e => (e.B - e.A).Length))
+            // Bordas encostadas: a de 5 cm ou mais com algum elo no trecho do meio; a curta (espessura da mesa) com elo perto
+            // do meio dela. O cordão declarado precisa caber nelas: se não cabe, parte dele está numa borda sem contato.
+            var edges = cap.Select((v, i) => (A: v, B: cap[(i + 1) % cap.Length])).Select(e => (e.A, e.B, L: (e.B - e.A).Length)).Where(e => e.L > 1e-9).ToList();
+            bool Touching((Vector3 A, Vector3 B, double L) e) => e.L >= 0.05
+                ? links.Any(p => NearMiddle(e.A, e.B, p))
+                : links.Any(p => (p - (e.A + e.B) * 0.5).Length <= PartialContactReach);
+            var touching = edges.Where(Touching).Sum(e => e.L);
+            var declared = pair.Sum(w => w.Weld.Length);
+            if (touching > 0 && touching < 0.9 * Math.Min(declared, edges.Sum(e => e.L)))
             {
-                continue; // os filetes declarados não dão a volta na ponta (cartela na lateral da barra, cordão curto)
-            }
-
-            var bare = edges.Count(e => !links.Any(p => NearMiddle(e.A, e.B, p)));
-            if (bare > 0 && bare < edges.Count)
-            {
-                yield return new PartCheck(pair.Min(w => w.Id), $"Solda {string.Join(", ", ids.Order())}: a ponta da barra {member} encosta só em parte na malha ({bare} de {edges.Count} bordas sem solda; não verificada)",
+                yield return new PartCheck(pair.Min(w => w.Id), $"Solda {string.Join(", ", ids.Order())}: a ponta da barra {member} encosta só em parte na malha ({touching * 1000:0} de {declared * 1000:0} mm de cordão sobre bordas encostadas; não verificada)",
                     double.PositiveInfinity, false);
             }
         }

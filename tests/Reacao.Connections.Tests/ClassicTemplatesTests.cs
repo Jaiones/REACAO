@@ -89,7 +89,7 @@ public class ClassicTemplatesTests
         Assert.DoesNotContain(Checks(Tilted(0)), x => x.Title.Contains("só em parte"));
         var partial = Assert.Single(Checks(Tilted(0.3)), x => x.Title.Contains("só em parte"));
         Assert.False(partial.Ok);
-        Assert.Contains("bordas sem solda", partial.Title);
+        Assert.Contains("bordas encostadas", partial.Title);
     }
 
     [Fact]
