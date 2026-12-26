@@ -77,12 +77,58 @@ public static class GroupOptimizer
         .Where(x => x.Family is not null)
         .GroupBy(x => (Role: x.m.Design?.Role ?? MemberRole.Generic, x.Family!.Value.Current.Family, x.Family.Value.Axis,
             // Sem tipo, cada seção atual é um grupo: pilar e viga do mesmo W não viram um perfil só.
-            Section: (x.m.Design?.Role ?? MemberRole.Generic) == MemberRole.Generic ? x.m.Section.Name : null, x.m.Section.Profile?.Arrangement,
+            // Tubo: também cada seção atual (banzo, transversina e montante da treliça têm papéis diferentes no nó soldado).
+            Section: (x.m.Design?.Role ?? MemberRole.Generic) == MemberRole.Generic || Tube(x.Family.Value.Current) ? x.m.Section.Name : null, x.m.Section.Profile?.Arrangement,
             // Girado = deitado (longarina, pilarete); a terça inclinada pela água não conta.
             Rolled: Math.Abs(Math.Sin(x.m.RollAngle)) > 0.5, Criterion: x.m.Criterion?.Name))
-        .Select(g => new OptimizeGroup((g.Key.Section ?? $"{g.Key.Role} · {g.Key.Family}") + (g.Key.Rolled ? " · girado" : "")
+        .Select(g => new OptimizeGroup((g.Key.Section is { } name && g.Key.Role != MemberRole.Generic ? $"{g.Key.Role} · {name}" : g.Key.Section ?? $"{g.Key.Role} · {g.Key.Family}") + (g.Key.Rolled ? " · girado" : "")
             + (g.Key.Criterion is { } c ? $" · {c}" : ""), g.Select(x => x.m.Id).ToList()))
         .ToList();
+
+    private static bool Tube(CatalogProfile p) => p.Shape is ProfileShape.CircularTube or ProfileShape.RectangularTube;
+
+    /// <summary>Largura externa do tubo (d do circular, b do retangular), em mm; nulo se não for tubo.</summary>
+    private static double? Outer(CatalogProfile p) => p.Shape switch
+    {
+        ProfileShape.CircularTube => p.Dimensions.GetValueOrDefault("d"),
+        ProfileShape.RectangularTube => p.Dimensions.GetValueOrDefault("b"),
+        _ => null,
+    };
+
+    /// <summary>
+    /// Perfil de tubo dentro do domínio do nó soldado (EN 1993-1-8, tabelas 7.1 e 7.8): banzo d₀/t₀ ≤ 50 no circular e
+    /// b₀/t₀ ≤ 35 no retangular, e a mesma esbeltez na diagonal. Só vale para o grupo que é banzo ou diagonal de treliça de tubo;
+    /// a troca não escolhe parede fina que tiraria o nó soldado do domínio (o gerador passaria a fazer cartela).
+    /// </summary>
+    private static bool InJointDomain(CatalogProfile p, bool truss) =>
+        !truss || p.Shape switch
+        {
+            ProfileShape.CircularTube => p.Dimensions.GetValueOrDefault("d") <= 50 * p.Dimensions.GetValueOrDefault("t"),
+            ProfileShape.RectangularTube => p.Dimensions.GetValueOrDefault("b") <= 35 * p.Dimensions.GetValueOrDefault("t"),
+            _ => true,
+        };
+
+    /// <summary>O grupo é banzo (Beam) ou diagonal (Brace) com tubo do outro papel em algum nó: nó soldado de treliça.</summary>
+    private static bool InTubeTruss(ModelDocument d, IReadOnlyCollection<int> group)
+    {
+        static bool IsTube(Member m) => ProfileFamilies.Of(m.Section)?.Current is { } p && Tube(p);
+        return group.Select(id => d.Members[id]).Where(m => m.Design?.Role is MemberRole.Beam or MemberRole.Brace && IsTube(m)).Any(m =>
+            d.Members.Values.Any(o => o.Id != m.Id && (o.Start.Id == m.Start.Id || o.Start.Id == m.End.Id || o.End.Id == m.Start.Id || o.End.Id == m.End.Id)
+                && IsTube(o) && o.Design?.Role is MemberRole.Beam or MemberRole.Brace && o.Design.Role != m.Design!.Role));
+    }
+
+    /// <summary>
+    /// Maior largura que a diagonal de tubo do grupo pode ter: a do banzo de tubo mais estreito nos nós dela (EN 1993-1-8,
+    /// tabelas 7.1 e 7.8: d_i ≤ d₀, b_i ≤ b₀). Diagonal mais larga que o banzo não forma nó soldado. Nulo sem banzo de tubo.
+    /// </summary>
+    private static double? Cap(ModelDocument d, IReadOnlyCollection<int> group)
+    {
+        var caps = group.Select(id => d.Members[id]).Where(m => m.Design?.Role == MemberRole.Brace)
+            .SelectMany(m => new[] { m.Start.Id, m.End.Id })
+            .SelectMany(n => d.Members.Values.Where(c => (c.Start.Id == n || c.End.Id == n) && !group.Contains(c.Id) && c.Design?.Role == MemberRole.Beam))
+            .Select(c => ProfileFamilies.Of(c.Section)?.Current is { } p ? Outer(p) : null).OfType<double>().ToList();
+        return caps.Count == 0 ? null : caps.Min();
+    }
 
     /// <summary>Grupos de barras definidos pelo usuário (formato 29).</summary>
     public static IReadOnlyList<OptimizeGroup> ByUserGroups(ModelDocument document) =>
@@ -147,7 +193,7 @@ public static class GroupOptimizer
         var minInertia = new double[work.Count];
         // Piso de massa por grupo vindo dos nós soldados de tubo: o banzo não afina além da parede que o nó pede.
         var tubes = work.Any(w => w.Before.Shape is ProfileShape.CircularTube or ProfileShape.RectangularTube);
-        HashSet<int>? passingJoints = null;
+        Dictionary<int, TubeJointResult>? passingJoints = null;
         IDesignForces? lastForces = null;
         double? drift = null;
         var (pDeltaClosed, firstOrderStep, lastClosed) = (false, false, false);
@@ -174,7 +220,7 @@ public static class GroupOptimizer
                 minInertia[i] = frame[i] && drift is { } r ? Make(chosen[i], work[i].Axis, document.Members[work[i].Group.Members[0]].Section)!.InertiaY * r : 0;
             lastForces = forces;
             // Nós soldados de tubo que atendem com os perfis de antes: a troca não pode fazê-los reprovar.
-            passingJoints ??= tubes ? TubeJoints.Check(model, forces, remedies: false).Where(j => j.Calculated <= 1).Select(j => j.Node).ToHashSet() : [];
+            passingJoints ??= tubes ? TubeJoints.Check(model, forces, remedies: false).Where(j => j.Calculated <= 1).GroupBy(j => j.Node).ToDictionary(g => g.Key, g => g.First()) : [];
             var next = new CatalogProfile[work.Count];
             for (var i = 0; i < work.Count; i++)
             {
@@ -182,13 +228,15 @@ public static class GroupOptimizer
                 var (group, profiles, axis, _) = work[i];
                 var like = document.Members[group.Members[0]].Section;
                 var demand = Demand(current, model, group.Members, forces);
+                var cap = Cap(current, group.Members);
+                var truss = InTubeTruss(current, group.Members);
                 next[i] = chosen[i];
                 ok[i] = false;
                 // Do mais leve ao mais pesado, em lotes paralelos; vale o mais leve do primeiro lote com algum que atende.
                 var batch = Math.Max(4, 2 * Environment.ProcessorCount);
                 for (var k = 0; k < profiles.Count && !ok[i]; k += batch)
                 {
-                    var found = profiles.Skip(k).Take(batch).Where(p => demand.Fits(p, axis, like) && Make(p, axis, like) is { } t && t.InertiaY >= minInertia[i] * (1 - 1e-9)).AsParallel().AsOrdered().WithCancellation(cancellationToken)
+                    var found = profiles.Skip(k).Take(batch).Where(p => demand.Fits(p, axis, like) && !(Outer(p) > cap + 1e-6) && InJointDomain(p, truss) && Make(p, axis, like) is { } t && t.InertiaY >= minInertia[i] * (1 - 1e-9)).AsParallel().AsOrdered().WithCancellation(cancellationToken)
                         .Select(p => (p, Results: Screened(current, group.Members, p, axis, forces, designer, leads, i, cancellationToken)))
                         .FirstOrDefault(x => x.Results.Count == group.Members.Count && x.Results.All(Passes));
                     if (found.p is not null)
@@ -396,12 +444,17 @@ public static class GroupOptimizer
     /// </summary>
     private static HashSet<int> KeepJoints(ModelDocument document,
         List<(OptimizeGroup Group, IReadOnlyList<CatalogProfile> Profiles, BendingAxis Axis, CatalogProfile Before)> work, CatalogProfile[] chosen,
-        bool[] ok, double[] utilization, HashSet<int> passing, IDesignForces forces, Func<StructuralModel, IMemberDesigner> designer, int[] leads,
+        bool[] ok, double[] utilization, Dictionary<int, TubeJointResult> passing, IDesignForces forces, Func<StructuralModel, IMemberDesigner> designer, int[] leads,
         CancellationToken cancellationToken)
     {
         // shortcut: esforços da última análise com os perfis subidos (a rigidez muda pouco); a verificação depois confere.
-        IReadOnlyList<TubeJointResult> Failing(ModelDocument d) =>
-            TubeJoints.Check(ModelBridge.ToModel(d), forces, remedies: false).Where(j => passing.Contains(j.Node) && j.Calculated > 1).ToList();
+        // O nó que deixa de sair soldado (o gerador passa à cartela, com o banzo fino ou a diagonal larga demais) também reprova.
+        IReadOnlyList<TubeJointResult> Failing(ModelDocument d)
+        {
+            var now = TubeJoints.Check(ModelBridge.ToModel(d), forces, remedies: false);
+            return now.Where(j => passing.ContainsKey(j.Node) && j.Calculated > 1)
+                .Concat(passing.Values.Where(p => !now.Any(j => j.Node == p.Node))).ToList();
+        }
         int Group(int member) => work.FindIndex(w => w.Group.Members.Contains(member));
         var raised = new HashSet<int>();
         var failing = Failing(ApplyAll(document, work, chosen));
@@ -414,7 +467,9 @@ public static class GroupOptimizer
             if (nodes.Count == 0)
                 continue;
             var start = chosen[i];
-            foreach (var p in work[i].Profiles.Where(p => p.MassPerMeter > start.MassPerMeter).Append(work[i].Before))
+            var applied = ApplyAll(document, work, chosen);
+            var (cap, truss) = (Cap(applied, work[i].Group.Members), InTubeTruss(applied, work[i].Group.Members));
+            foreach (var p in work[i].Profiles.Where(p => p.MassPerMeter > start.MassPerMeter && !(Outer(p) > cap + 1e-6) && InJointDomain(p, truss)).Append(work[i].Before))
             {
                 var results = Screened(ApplyAll(document, work, chosen), work[i].Group.Members, p, work[i].Axis, forces, designer, leads, i, cancellationToken);
                 if (results.Count != work[i].Group.Members.Count || !results.All(Passes))
