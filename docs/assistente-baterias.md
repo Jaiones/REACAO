@@ -88,7 +88,7 @@ A medida usa os 187 pedidos das cinco baterias, que dão 118 recusas.
 
 ## Tempo e chamadas por pedido
 
-- **Validar uma proposta:** mediana de 0,6 ms e máximo de 120 ms nos 147 pedidos.
+- **Validar uma proposta:** mediana de 0,4 ms e máximo de 120 ms nos 187 pedidos.
 - **Perguntas sobre o resultado** (galpão de 10 × 10 m, máquina da nuvem de 4 núcleos):
 
   | Pergunta | Tempo |
