@@ -291,7 +291,7 @@ public sealed partial class MemberChecksViewModel : Document
     public IReadOnlyDictionary<int, string> HoverNotes { get; private set; } = new Dictionary<int, string>();
 
     private string HoverOf(MemberCheckRow row) => _l.Format("checks.hover", row.Member, row.Section,
-        row.Utilization is { } u ? u.ToString("P0", _l.Culture) : row.Status, row.Governing);
+        row.Utilization is { } u ? u.ToString("P0", _l.Culture) + (row.Status == _l["checks.status.Ok"] ? "" : " " + row.Status) : row.Status, row.Governing);
 
     private MemberCheckRow RowOf(MemberCheckResult r, string section) => new(
         r.MemberId,
