@@ -174,6 +174,10 @@ namespace Reacao.Core.IO;
 /// <c>materials[].grade</c>), omitidas quando nulas; sem elas a norma segue pela classe no nome.
 /// </para>
 /// <para>
+/// Versão 49 (ADR 0273): redução das cargas variáveis de uso nos pilares (<c>analysis.loadReduction</c>, NBR 6120:2019,
+/// 6.12), omitida quando é falsa; os pisos continuam em <c>loadReductionFloors</c> (formato 15).
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -181,7 +185,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 48;
+    public const int FormatVersion = 49;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -1516,6 +1520,9 @@ public static class ModelFile
         /// <summary>Efeito construtivo (formato 39); omitido quando é falso.</summary>
         public bool? ConstructionSequence { get; set; }
 
+        /// <summary>Redução das cargas de uso nos pilares (formato 49); omitida quando é falsa.</summary>
+        public bool? LoadReduction { get; set; }
+
         public static AnalysisDto From(StructuralModel model)
         {
             var a = model.Analysis;
@@ -1563,6 +1570,7 @@ public static class ModelFile
                 MemberDivisions = a.MemberDivisions == defaults.MemberDivisions ? null : a.MemberDivisions,
                 Imperfection = a.Imperfection,
                 ConstructionSequence = a.ConstructionSequence ? true : null,
+                LoadReduction = a.LoadReduction ? true : null,
             };
         }
 
@@ -1574,6 +1582,7 @@ public static class ModelFile
             var settings = new AnalysisSettings
             {
                 Engine = engine, MemberDivisions = MemberDivisions ?? 1, Imperfection = Imperfection, ConstructionSequence = ConstructionSequence ?? false,
+                LoadReduction = LoadReduction ?? false,
             };
             if (PDelta is { } p)
             {

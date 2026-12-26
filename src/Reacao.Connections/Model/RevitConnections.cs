@@ -42,6 +42,7 @@ public static partial class RevitConnections
         (nameof(BracingTemplates.TubeSplice), "Tube end to end", null),
         (nameof(BracingTemplates.BoxSplice), "Tube end to end", null),
         (nameof(BracingTemplates.TubeBase), "Tube base plate", null),
+        (nameof(BracingTemplates.AngleBase), "Base plate", null),
         (nameof(BracingTemplates.RailPost), "Railing post connection", null),
         (nameof(PurlinTemplates.Cleat), "Purlin connection", null),
         (nameof(PurlinTemplates.Lap), "Lap purlin plate", null),

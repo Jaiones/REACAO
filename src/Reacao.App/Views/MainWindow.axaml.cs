@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Recycling;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
@@ -54,6 +55,8 @@ public partial class MainWindow : Window
         vm.FoundationsRequested += ShowFoundations;
         vm.ConcreteModuleRequested -= ShowConcreteModule;
         vm.ConcreteModuleRequested += ShowConcreteModule;
+        vm.Dock.DockableClosed -= ForgetClosedPane;
+        vm.Dock.DockableClosed += ForgetClosedPane;
         // F3 liga e desliga o snap, F8 o ortogonal, F7 a grade (como no AutoCAD).
         foreach (var (key, toggle) in new[] { ("F3", "status.snap"), ("F8", "status.ortho"), ("F7", "status.grid") })
             KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse(key), Command = new RelayCommand(() => vm.StatusBar.Toggle(toggle)) });
@@ -77,6 +80,17 @@ public partial class MainWindow : Window
             });
         }
     }
+
+    /// <summary>
+    /// A biblioteca Dock guarda a tela de todo painel já fechado: sem isto, cada projeto aberto deixava megabytes na
+    /// memória. Vai para o fim da fila porque, no aviso, a tela ainda está à vista.
+    /// </summary>
+    private void ForgetClosedPane(object? sender, Dock.Model.Core.Events.DockableClosedEventArgs e) =>
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (e.Dockable is { } pane)
+                (ControlRecyclingDataTemplate.GetControlRecycling(DockHost) as ControlRecycling)?.Remove(pane);
+        }, Avalonia.Threading.DispatcherPriority.Background);
 
     /// <summary>
     /// Cota dinâmica, como no CYPE 3D: com uma ferramenta de ponto ativa, digitar um número fora de uma caixa de texto vai

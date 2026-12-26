@@ -18,7 +18,7 @@ public sealed class UnderlayTools
     internal const int DefaultLimit = 2000;
 
     [McpServerTool(Name = "reacao_ler_mascara", ReadOnly = true, Idempotent = true)]
-    [Description("Lê a máscara DWG/DXF do modelo (a planta de fundo). Sem camadas: só o resumo de cada máscara e de cada camada (quantas linhas e textos). " +
+    [Description("Lê a máscara do modelo (a planta de fundo: DWG, DXF, PDF vetorial ou IFC de arquitetura, este cortado por pavimento com camadas \"pavimento · classe\"). Sem camadas: só o resumo de cada máscara e de cada camada (quantas linhas e textos). " +
         "Com camadas (\"*\" para todas): as linhas e os textos dessas camadas, em metros do modelo (x, y; a cota z é a da máscara), opcionalmente só dentro de uma região. " +
         "Também devolve os contornos fechados (pilares, furos, mesmo encostados em outras linhas da camada, e salas de paredes que se cruzam; os menores primeiro) com forma, centro e medidas, para lançar pilar no centro sem deduzir. " +
         "Use os pontos em acrescentar_barra, definir_apoio etc.; a proposta continua passando pela aprovação na tela. Diga ao usuário de qual camada vieram os pontos.")]
@@ -55,7 +55,12 @@ public sealed class UnderlayTools
             : throw new McpException($"O desenho da máscara não foi encontrado: {path}. Ponha o arquivo na pasta do projeto ou reimporte a máscara.");
         try
         {
-            return DwgDrawing.Read(found);
+            if (!Path.GetExtension(found).Equals(".ifc", StringComparison.OrdinalIgnoreCase))
+                return DwgDrawing.Read(found);
+            // IFC de arquitetura como máscara: a planta cortada por pavimento, camadas "pavimento · classe", como na tela.
+            var plan = Reacao.Interop.Ifc.IfcPlanCut.Read(File.ReadAllText(found));
+            return new DwgDrawing(Path.GetFileNameWithoutExtension(found),
+                plan.Lines.Select(l => new DwgLine(new Vec2(l.X1, l.Y1), new Vec2(l.X2, l.Y2), l.Layer, l.Color)).ToList(), 1);
         }
         catch (Exception e) when (e is not McpException)
         {

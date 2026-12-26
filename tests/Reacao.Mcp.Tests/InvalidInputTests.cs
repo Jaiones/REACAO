@@ -94,7 +94,7 @@ public sealed class InvalidInputTests
     }
 
     private static Proposal Propose(DocumentSession s, string op) =>
-        Proposal.Create(s.Document, "teste", "", JsonSerializer.Deserialize<ProposalOperation[]>("[" + op + "]", ProposalTools.Strict)!);
+        Proposal.Create(s.Document, "teste", "", ProposalTools.Read("[" + op + "]"));
 
     [Fact]
     public void Pedido_errado_e_recusado_com_mensagem_e_o_modelo_fica_como_estava()

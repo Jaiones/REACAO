@@ -51,11 +51,11 @@ public sealed partial class ComparisonViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["comparison.title"];
-        L.LanguageChanged += (_, _) =>
+        L.OnLanguageChange(this, () =>
         {
             Title = L["comparison.title"];
             Refresh();
-        };
+        });
     }
 
     public Localizer L { get; }

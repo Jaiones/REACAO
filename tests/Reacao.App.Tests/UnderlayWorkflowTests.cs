@@ -172,8 +172,11 @@ public sealed class UnderlayWorkflowTests : IDisposable
         var saved = _s.Vm.Session.Document.Underlays;
         Assert.Equal([0.0, 3.0], saved.Select(u => u.Origin[2]));
         Assert.All(saved, u => Assert.Equal(1, u.Scale)); // o IFC já vem em metros
-        Assert.Equal(["Pavimento 1 · IfcFurniture", "Pavimento 1 · IfcWall"], saved[0].HiddenLayers!);
-        Assert.Equal(["Térreo · IfcSlab", "Térreo · IfcWall"], saved[1].HiddenLayers!);
+        // Os eixos das paredes entram ocultos em todas.
+        Assert.Equal(["Pavimento 1 · Eixos das paredes", "Pavimento 1 · IfcFurniture", "Pavimento 1 · IfcWall", "Térreo · Eixos das paredes"],
+            saved[0].HiddenLayers!.Order(StringComparer.Ordinal));
+        Assert.Equal(["Pavimento 1 · Eixos das paredes", "Térreo · Eixos das paredes", "Térreo · IfcSlab", "Térreo · IfcWall"],
+            saved[1].HiddenLayers!.Order(StringComparer.Ordinal));
         Assert.NotEmpty(_s.Vm.Dock.View3D.BuildFrame(800, 600).Underlay);
 
         _s.Vm.Registry.Run("edit.undo");
@@ -253,5 +256,34 @@ public sealed class UnderlayWorkflowTests : IDisposable
         pane.Import(other);
         Assert.Equal(4, _s.Vm.Session.Document.Underlays.Count);
         Assert.Contains("1 alterado(s)", pane.Notice, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Proposta de estrutura pela planta IFC: vai para o quadro de propostas (nada entra no modelo antes de aprovar) com um
+    /// pilar e uma viga por eixo de parede, e o apoio na base; aprovar tudo cria as barras.
+    /// </summary>
+    [Fact]
+    public async Task Structure_from_the_architecture_ifc_is_only_a_proposal()
+    {
+        await _s.Vm.OpenExampleAsync();
+        _s.Vm.Registry.Run("model.underlay");
+        var pane = _s.Vm.Underlays!;
+        var path = Path.Combine(_dir, "arquitetura.ifc");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc"), path);
+        pane.Import(path);
+        Assert.All(pane.Rows, r => Assert.Contains(r.Underlay.HiddenLayers, l => l.EndsWith(Reacao.Interop.Ifc.IfcPlan.AxesLayer, StringComparison.Ordinal)));
+        var members = _s.Vm.Session.Document.Members.Count;
+
+        pane.ProposeStructure();
+
+        Assert.Equal("", pane.Error);
+        Assert.Equal(members, _s.Vm.Session.Document.Members.Count);
+        var proposal = Assert.Single(_s.Vm.Assistant.Pending);
+        Assert.Equal(Reacao.Editor.Assistant.IfcStructureProposal.Client, proposal.Client);
+        Assert.Contains(proposal.Operations, o => o is Reacao.Editor.Assistant.AddMemberOp { Funcao: "pilar" });
+        Assert.Contains(proposal.Operations, o => o is Reacao.Editor.Assistant.AddMemberOp { Funcao: "viga" });
+
+        Assert.True(_s.Vm.Assistant.Approve(proposal.Id, Enumerable.Range(0, proposal.Operations.Count).ToList()));
+        Assert.True(_s.Vm.Session.Document.Members.Count > members);
     }
 }

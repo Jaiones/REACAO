@@ -71,6 +71,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(AddCombinationOp), "acrescentar_combinacao")]
 [JsonDerivedType(typeof(TowerOp), "gerar_torre")]
 [JsonDerivedType(typeof(PolarCopyOp), "copia_polar")]
+[JsonDerivedType(typeof(LoadReductionOp), "pisos_reducao")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>
@@ -84,6 +85,10 @@ public abstract record ProposalOperation
     /// <summary>Aviso para a diferença quando alguma medida passa de 1 km: o mais comum é o valor ter vindo em mm ou cm.</summary>
     private protected static string LengthWarning(params double[] meters) =>
         meters.Any(v => Math.Abs(v) > 1000) ? " (medida acima de 1 km: confira se não veio em mm ou cm)" : "";
+
+    /// <summary>Aviso para uma barra só: 5 m digitados em cm dão 500 m, abaixo do limite de 1 km das coordenadas.</summary>
+    private protected static string MemberLengthWarning(double meters) =>
+        meters > 1000 ? LengthWarning(meters) : meters > 100 ? " (barra com mais de 100 m: confira se não veio em cm)" : "";
 
     private protected static void Finite(string what, params double[] values)
     {
@@ -384,7 +389,7 @@ public sealed record CompositeSpec(string Perfil, string Disposicao, string? Lig
 }
 
 /// <summary>Carga nodal (kN, kN·m, eixos globais) num caso existente, em cada nó.</summary>
-public sealed record AddNodalLoadOp(string Caso, IReadOnlyList<int> Nos, double Fx, double Fy, double Fz,
+public sealed record AddNodalLoadOp(string Caso, IReadOnlyList<int> Nos, double Fx = 0, double Fy = 0, double Fz = 0,
     double Mx = 0, double My = 0, double Mz = 0) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
@@ -429,7 +434,7 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
         var role = Role(Funcao) ?? MemberRole.Generic;
         var roll = Radians(Rotacao) ?? 0;
         var extra = (role == MemberRole.Generic ? "" : $", {Name(role)}") + (roll == 0 ? "" : $", rotação {Degrees(roll)}");
-        return [new($"barra nova {P(a)} → {P(b)} m", "—", $"{section.Name}, {Label(material)}, {Name(kind)}{extra}{LengthWarning((a - b).Length)}")];
+        return [new($"barra nova {P(a)} → {P(b)} m", "—", $"{section.Name}, {Label(material)}, {Name(kind)}{extra}{MemberLengthWarning((a - b).Length)}")];
     }
 
     internal override EditCommand ToEdit(ModelDocument d)
@@ -557,8 +562,8 @@ public sealed record SetSupportOp(IReadOnlyList<double[]> Pontos, string Apoio) 
 
     internal static SupportType Type(string? name) => name?.Trim().ToLowerInvariant() switch
     {
-        "engaste" => SupportType.Fixed,
-        "rotula" or "rótula" => SupportType.Pinned,
+        "engaste" or "engastado" or "engastada" => SupportType.Fixed,
+        "rotula" or "rótula" or "rotulado" or "rotulada" or "articulado" or "articulada" => SupportType.Pinned,
         "livre" => SupportType.None,
         _ => throw new ProposalException($"Tipo de apoio \"{name}\" desconhecido: use engaste, rotula ou livre."),
     };

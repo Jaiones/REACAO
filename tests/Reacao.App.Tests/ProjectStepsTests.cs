@@ -59,7 +59,11 @@ public sealed class ProjectStepsTests
         Assert.False(Done("Verificação"));
         Pump(vm.OpenMemberChecksAsync());
         s.Refresh();
-        Assert.True(Done("Verificação"));
+        // Verificação aberta não é aprovada: o galpão padrão tem barras que não atendem, e a etapa diz quantas.
+        var failing = vm.MemberChecks!.Rows.Count(r => r.Result.Status == Reacao.Codes.Design.CheckStatus.Fails);
+        Assert.True(failing > 0);
+        Assert.False(Done("Verificação"));
+        Assert.Contains($", {failing} não atendem,", s.Rows.Single(r => r.Title == "Verificação").Detail);
         Assert.False(Done("Dados da obra"));
         vm.Registry.Run("analysis.steps");
         Shot(w, "etapas-02-galpao");

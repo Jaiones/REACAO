@@ -49,7 +49,7 @@ public sealed class AssistantRoutesTests
         void T(string what) => TestContext.Current.TestOutputHelper?.WriteLine($"T {what}: {sw.Elapsed.TotalSeconds:0.0} s");
         T("montagem");
         var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
-            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.Strict)!);
+            ProposalTools.Read("""[{"tipo":"dimensionar_aco"}]"""));
         var mass = sizing.Changes[0].Single(c => c.Alvo == "massa de aço dos grupos");
         TestContext.Current.TestOutputHelper?.WriteLine($"massa: {mass.Antes} → {mass.Depois}; " + string.Join("; ", sizing.Changes[0].Take(6).Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
         T("dimensionar");
@@ -208,7 +208,7 @@ public sealed class AssistantRoutesTests
         Assert.InRange(solver, 0.90 * hand, 1.0 * hand + 1e-6); // com passo de 3 m (para o CI) as rodas não caem na posição exata
 
         var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
-            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.Strict)!);
+            ProposalTools.Read("""[{"tipo":"dimensionar_aco"}]"""));
         TestContext.Current.TestOutputHelper?.WriteLine(string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
         Assert.True(sizing.Apply(s.History, [0]));
         // Com a flecha horizontal da viga de rolamento escalada por I_z (Catálogo, #997), a troca converge: sem "os grupos
@@ -296,7 +296,7 @@ public sealed class AssistantRoutesTests
         }
 
         var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
-            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.Strict)!);
+            ProposalTools.Read("""[{"tipo":"dimensionar_aco"}]"""));
         TestContext.Current.TestOutputHelper?.WriteLine(string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
         Assert.DoesNotContain(sizing.Changes[0], c => c.Alvo == "observação");
         Assert.True(sizing.Apply(s.History, [0]));
@@ -369,7 +369,7 @@ public sealed class AssistantRoutesTests
         }
 
         var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
-            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.Strict)!);
+            ProposalTools.Read("""[{"tipo":"dimensionar_aco"}]"""));
         TestContext.Current.TestOutputHelper?.WriteLine(string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
         Assert.True(sizing.Apply(s.History, [0]));
         // À mão, ELU 1,4·(2,5·2,5 + 0,5) + 1,5·5·2,5 = 28,2 kN/m e M = 127 kN·m: o W 310 x 32,7 (Mpl,Rd = 110 kN·m no MR250)
@@ -451,7 +451,7 @@ public sealed class AssistantRoutesTests
         }
 
         var sizing = Reacao.Editor.Assistant.Proposal.Create(d, "e2e", "dimensione",
-            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.Strict)!);
+            ProposalTools.Read("""[{"tipo":"dimensionar_aco"}]"""));
         TestContext.Current.TestOutputHelper?.WriteLine(string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
         // A troca olha os nós soldados (Catálogo, #1026): nenhum nó que atendia deixa de atender.
         Assert.DoesNotContain(sizing.Changes[0], c => c.Alvo == "ligações que deixam de atender");
@@ -573,7 +573,7 @@ public sealed class AssistantRoutesTests
         Assert.Equal(4, g.Loads.OfType<Reacao.Core.Model.PanelLoad>().Count());
 
         var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
-            System.Text.Json.JsonSerializer.Deserialize<Reacao.Editor.Assistant.ProposalOperation[]>("""[{"tipo":"dimensionar_aco"}]""", ProposalTools.Strict)!);
+            ProposalTools.Read("""[{"tipo":"dimensionar_aco"}]"""));
         var mass = sizing.Changes[0].Single(c => c.Alvo == "massa de aço dos grupos");
         TestContext.Current.TestOutputHelper?.WriteLine($"massa: {mass.Antes} → {mass.Depois}; " + string.Join("; ", sizing.Changes[0].Select(c => $"{c.Alvo}: {c.Antes} → {c.Depois}")));
         Assert.True(sizing.Apply(s.History, [0]));
