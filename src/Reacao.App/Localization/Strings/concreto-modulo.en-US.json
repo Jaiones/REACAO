@@ -132,6 +132,7 @@
   "concreteModule.tank.crack": "Crack limit wk (mm)",
   "concreteModule.tank.result": "At the base (wet face): M = {0} kN·m/m, V = {1} kN/m, As = {2} cm²/m, wk = {3} mm.",
   "concreteModule.tank.span": "In the span (dry face): M = {0} kN·m/m, As = {1} cm²/m, wk = {2} mm.",
+  "concreteModule.tank.shear": "Shear at the base (19.4.1): Vd = {0} and VRd1 = {1} kN/m: {2}.",
   "concreteModule.tab.pieces": "Wall, corbel and hole",
   "concreteModule.pieces.intro": "Standalone calculators, without the model, using the fck from the Stair and tank tab.",
   "concreteModule.calc.passes": "passes",
