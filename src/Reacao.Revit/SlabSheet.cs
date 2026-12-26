@@ -293,12 +293,43 @@ public static class SlabSheet
         return LoopsOf(floor)[0].SelectMany(p => new[] { new XYZ(p.X, p.Y, bottom), new XYZ(p.X, p.Y, top) }).ToList();
     }
 
+    /// <summary>Afasta com o cotovelo do próprio eixo a bolha que encostaria na do eixo vizinho.</summary>
+    private static void Apart(View view, List<(Grid Grid, Line Line)> grids, List<string> warnings)
+    {
+        const double Bubble = 11, Out = 5;
+        foreach (var side in new[] { view.RightDirection, view.UpDirection })
+        {
+            var last = double.MinValue;
+            foreach (var (grid, at) in grids.Where(g => Math.Abs(g.Line.Direction.DotProduct(side)) < 0.01).Select(g => (g.Grid, At: Millimeters(g.Line.GetEndPoint(0).DotProduct(side)) / view.Scale)).OrderBy(g => g.At))
+            {
+                var place = Math.Max(at, last + Bubble);
+                last = place;
+                if (place - at < 0.5)
+                    continue;
+                Try(warnings, $"Bolha do eixo {grid.Name}", () =>
+                {
+                    var line = grid.GetCurvesInView(DatumExtentType.ViewSpecific, view).OfType<Line>().First();
+                    foreach (var end in new[] { DatumEnds.End0, DatumEnds.End1 }.Where(e => grid.IsBubbleVisibleInView(e, view) && grid.GetLeader(e, view) is null))
+                    {
+                        var anchor = line.GetEndPoint(end == DatumEnds.End0 ? 0 : 1);
+                        var away = line.Direction * (end == DatumEnds.End0 ? -1 : 1) * (Paper(Out) * view.Scale);
+                        using var leader = grid.AddLeader(end, view);
+                        leader.Elbow = anchor + away + side * (Paper(place - at) * view.Scale);
+                        leader.End = leader.Elbow + away;
+                        grid.SetLeader(end, view, leader);
+                    }
+                });
+            }
+        }
+    }
+
     /// <summary>Encurta os eixos do projeto em volta do desenho, só nesta vista, e esconde os que não passam por ele.</summary>
     internal static void Grids(Document doc, View view, List<XYZ> corners, List<string> warnings, double beyond = 10)
     {
         using var collector = new FilteredElementCollector(doc, view.Id);
         var (middle, margin) = (Middle(corners), Paper(beyond) * view.Scale);
         var hidden = new List<ElementId>();
+        var drawn = new List<(Grid Grid, Line Line)>();
         foreach (var grid in collector.OfClass(typeof(Grid)).Cast<Grid>().ToList())
         {
             if (!grid.CanBeVisibleInView(view))
@@ -337,8 +368,11 @@ public static class SlabSheet
                 grid.SetDatumExtentType(DatumEnds.End1, view, DatumExtentType.ViewSpecific);
                 using var part = Line.CreateBound(origin + direction * from, origin + direction * to);
                 grid.SetCurveInView(DatumExtentType.ViewSpecific, view, part);
+                drawn.Add((grid, line));
             });
         }
+
+        Apart(view, drawn, warnings);
 
         if (hidden.Count > 0)
             view.HideElements(hidden);
