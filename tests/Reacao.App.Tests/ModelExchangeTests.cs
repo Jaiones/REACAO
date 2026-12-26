@@ -1,3 +1,9 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Core.IO;
+using Reacao.Core.Model;
+using Reacao.Editor.Catalog;
 using Xunit;
 
 namespace Reacao.App.Tests;
@@ -65,6 +71,20 @@ public sealed class ModelExchangeTests : IDisposable
         // Perfil de catálogo: contorno real (mais de 4 vértices), não o retângulo dos limites.
         Assert.All(pieces, e => Assert.True(((GeometryGym.Ifc.IfcPolyline)((GeometryGym.Ifc.IfcArbitraryClosedProfileDef)
             ((GeometryGym.Ifc.IfcExtrudedAreaSolid)e.Representation.Representations[0].Items.First()).SweptArea).OuterCurve).Points.Count > 5));
+    }
+
+    [Fact]
+    public async Task Revit_package_says_which_family_makes_the_profile_of_the_document()
+    {
+        var own = new ProfileDefinition("U 141 x 50 x 2,25", "U-dobrado", new Dictionary<string, double> { ["bw"] = 141, ["bf"] = 50, ["t"] = 2.25, ["ri"] = 2.25 });
+        var model = new StructuralModel(ModelSpace.Space) { ProfileDefinitions = [own] };
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 4, 0, 0), UserProfiles.Build(UserProfiles.FromDefinition(own), [], _ => []).Profile!.ToCoreSection() with { Profile = new CatalogReference("Perfis do usuário", own.Designation) }, SteelGrades.Find("ASTM A36")!.ToCoreMaterial()));
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(model));
+
+        var path = Path.Combine(_dir, "perfil.rvtreacao");
+        await _s.Vm.ExportModelAsync("rvtreacao", path);
+        var package = Reacao.Interop.Revit.RevitPackage.FromJson(await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+        Assert.Contains(package.Sections.Single(s => s.Name == own.Designation).Recipes, r => r.Family == "Perfil Tipo U - Simples");
     }
 
     [Fact]

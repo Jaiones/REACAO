@@ -47,6 +47,7 @@ public static partial class RevitConnections
         (nameof(PurlinTemplates.Cleat), "Purlin connection", null),
         (nameof(PurlinTemplates.Lap), "Lap purlin plate", null),
         (nameof(PurlinTemplates.Splice), "Shear splice plate", null),
+        (nameof(PurlinTemplates.SagRod), null, "o Revit não tem ligação padrão de corrente de terça; a barra vai, a porca e o furo da terça não"),
         (nameof(ClassicTemplates.ExtendedEndPlate), "Moment connection", null),
         (nameof(ClassicTemplates.WeldedBeam), "Moment connection", null),
         (nameof(ClassicTemplates.SeatedAngle), "Column beam seat angle", null),

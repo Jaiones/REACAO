@@ -13,20 +13,20 @@ public static class RevitJoints
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentNullException.ThrowIfNull(model);
-        var (connections, warnings) = (new List<RevitConnection>(), new List<string>());
+        var (connections, left) = (new List<RevitConnection>(), new List<(int Id, string Reason)>());
         foreach (var spec in model.Connections.Select(c => RevitConnections.Map(model, c)))
         {
             // Dois trechos da mesma peça são um elemento só no Revit.
             var bars = spec.Members.Select(m => RevitExchange.ElementOf(package, model, m)).Distinct().ToList();
             if (spec.RevitType is null || bars.Count == 0)
             {
-                warnings.Add($"Ligação {spec.Connection} não vai para o Revit: {spec.Missing ?? "sem barras"}.");
+                left.Add((spec.Connection, spec.Missing ?? "sem barras"));
                 continue;
             }
 
             if (bars.Count != RevitConnections.BarsOf(spec.RevitType) && !(spec.RevitType == "Side rail connection bolts" && bars.Count > 2))
             {
-                warnings.Add($"Ligação {spec.Connection} não vai para o Revit: {spec.RevitType} liga {RevitConnections.BarsOf(spec.RevitType)} elemento(s) dele, e aqui são {bars.Count}.");
+                left.Add((spec.Connection, $"{spec.RevitType} liga {RevitConnections.BarsOf(spec.RevitType)} elemento(s) dele, e aqui são {bars.Count}"));
                 continue;
             }
 
@@ -37,6 +37,9 @@ public static class RevitJoints
             });
         }
 
+        // Um aviso por motivo: o galpão de exemplo tem dezenas de correntes iguais.
+        var warnings = left.GroupBy(l => l.Reason, l => l.Id).Select(g => g.Count() == 1 ? $"Ligação {g.First()} não vai para o Revit: {g.Key}."
+            : $"Ligações que não vão para o Revit ({g.Count()}): {g.Key}. São as de número {string.Join(", ", g)}.");
         return package with { Connections = connections, Warnings = [.. package.Warnings, .. warnings] };
     }
 

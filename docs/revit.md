@@ -61,6 +61,7 @@ precisa de uma família de pilar de concreto quadrado ou retangular. Estes ponto
 - O pilar tubular com concreto, que precisa chegar com o diâmetro externo e a espessura.
 - O botão "Folha de armação", que cria a folha de cada pilar ou viga selecionado, e a escala menor para pilar alto ou largo.
 - As ligações além das oito de `docs/exemplos/ligacoes-revit.rvtreacao`.
+- O botão "Folhas de aço": as cotas pelo plano do eixo de cada família, a etiqueta só com a marca e o lugar dos desenhos.
 
 Selecione vigas, pilares ou fundações e clique em **Folha de armação**: as peças vão juntas, com quantas couberem em cada folha. Cada peça tem um título só
 (V37), cuja linha pega todo o desenho dela; as vistas levam títulos pequenos. As peças iguais (mesma seção, medidas e barras, com até 5 mm de
@@ -69,6 +70,13 @@ a **Relação do aço** e o **Resumo do aço** à direita somam todas as peças 
 a folha no parâmetro de projeto "Folha do Reação". O resumo sai com os comprimentos; o peso com 10 % é um valor
 calculado, que a API do Revit não cria. Para tê-lo, faça no projeto ou no template uma tabela de vergalhões chamada **Resumo do aço**, com esse campo e
 com **Filtrar por folha** ligado: as folhas criadas depois saem dela.
+
+O botão **Folhas de aço** cria as folhas da estrutura metálica: locação dos pilares e bases, planta de cobertura, elevação frontal e lateral, vista
+3D, uma elevação para cada treliça diferente, um corte por linha de mãos-francesas e a lista de peças com perfil, quantidade, comprimento e peso. O add-in acha a função de cada barra
+pelo que ela toca e dá a marca: P (pilar), V (viga), BS e BI (banzos), M (montante), D (diagonal), TR (terça), AG (corrente), MF (mão-francesa) e CV
+(contraventamento). Peças de mesma função, perfil e comprimento levam a mesma marca, e treliças iguais, também as espelhadas, saem num desenho só, como "Treliça TS1 (5x)". A
+marca que você já deu à peça fica. O comprimento e o peso são de eixo a eixo, sem perdas nem ligações, em parâmetros de projeto que a tabela lê e que são refeitos ao receber um pacote. Dos eixos e níveis
+do projeto aparecem os que passam pelos pilares da estrutura.
 
 O botão **Planta de forma** cria uma folha por pavimento com viga ou laje: planta com as vigas e os pilares etiquetados, cotas de face a face
 dos pilares e das vigas, por fora e por dentro (entre os eixos, se o Revit não aceita as faces), as tabelas de vigas, de pilares e de lajes, com a seção em cm, o nível do topo, o volume e a área de forma de cada peça e o total.

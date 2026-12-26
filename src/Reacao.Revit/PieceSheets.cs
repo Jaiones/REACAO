@@ -115,7 +115,7 @@ internal static class PieceSheets
 
     /// <summary>
     /// Para quem chama sem seleção, com uma peça e o número da folha, como a ponte do SardoAddin: "12: 38, 39" põe também as peças 38 e
-    /// 39 na folha 12, e "12: forma" faz a planta de forma do pavimento da peça.
+    /// 39 na folha 12, "12: forma" faz a planta de forma do pavimento da peça, e "12: aço", as folhas da estrutura metálica.
     /// </summary>
     internal static (ViewSheet Sheet, IReadOnlyList<string> Warnings) CreateOne(Document doc, Kind kind, int bar, string number, string titleBlock)
     {
@@ -124,6 +124,12 @@ internal static class PieceSheets
         {
             var level = kind.Find(doc, bar) is { } piece ? FormSheet.LevelOf(piece) : null;
             return FormSheet.Create(doc, level ?? throw new InvalidOperationException($"{kind.One} {bar} não está num pavimento."), own, titleBlock);
+        }
+
+        if (parts is [var first, "aço"])
+        {
+            var (steel, notes) = SteelSheet.Create(doc, first, titleBlock);
+            return (steel[0], notes);
         }
 
         List<int> pieces = [bar];
@@ -279,7 +285,7 @@ internal static class PieceSheets
         return Around([drawn, SheetArrange.On(first.GetLabelOutline())]);
     }
 
-    private static RevitSheetArea Around(IEnumerable<RevitSheetArea> boxes)
+    internal static RevitSheetArea Around(IEnumerable<RevitSheetArea> boxes)
     {
         var drawn = boxes.Where(b => b.Width > 0).ToList();
         var (x, y) = (drawn.Min(b => b.X), drawn.Min(b => b.Y));
@@ -287,7 +293,7 @@ internal static class PieceSheets
     }
 
     /// <summary>Põe o título com a linha a partir de <paramref name="x"/> e o texto todo acima de <paramref name="y"/> (mm da folha).</summary>
-    private static void TitleAt(Document doc, Viewport port, double x, double y, double length)
+    internal static void TitleAt(Document doc, Viewport port, double x, double y, double length)
     {
         port.LabelLineLength = Paper(length);
         using (var box = port.GetBoxOutline())

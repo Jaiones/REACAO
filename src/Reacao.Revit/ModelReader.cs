@@ -197,7 +197,7 @@ internal static class ModelReader
         return across.Normalize();
     }
 
-    private static RevitBarKind KindOf(FamilyInstance bar) => bar.StructuralType switch
+    internal static RevitBarKind KindOf(FamilyInstance bar) => bar.StructuralType switch
     {
         StructuralType.Column => RevitBarKind.Column,
         StructuralType.Brace => RevitBarKind.Brace,
