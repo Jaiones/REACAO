@@ -67,7 +67,8 @@ public class BadInputTests
         var all = paths.SelectMany(p => Values(At(root, p)).Select(v => (Path: p, v.Label, v.Value))).ToList();
         var chosen = all.Count <= count ? all : all.OrderBy(_ => random.Next()).Take(count).ToList();
         var failures = new System.Collections.Concurrent.ConcurrentBag<string>();
-        Parallel.ForEach(chosen, c =>
+        // Sem o limite, a espera bloqueia o pool, que abre dezenas de cálculos de uma vez: em máquina carregada, todos passam dos 60 s.
+        Parallel.ForEach(chosen, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, c =>
         {
             var copy = JsonNode.Parse(text)!;
             var parent = At(copy, c.Path[..^1])!;
