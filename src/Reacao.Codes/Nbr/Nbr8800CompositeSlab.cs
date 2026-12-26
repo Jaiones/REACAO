@@ -264,4 +264,67 @@ public static class Nbr8800CompositeSlab
         };
         return new CompositeSlabResult(resistance, step);
     }
+
+    /// <summary>
+    /// Punção sob carga concentrada (N.3.1.4): V_p,Rd = u_cr·d_1·τ_Rd, com d_1 = (d_F + t_c)/2,
+    /// τ_Rd = 0,13·k_p·(100·ρ·f_ck)^(1/3) ≥ 0,30·f_ctd (MPa), k_p = 1 + √(200/d_1) ≤ 2 (d_1 em mm) e ρ = √(ρ_F·ρ_s) ≤ 0,02.
+    /// Perímetro crítico pela Figura N.6: o retângulo carregado (b_p + 2·h_r) × (b_1 + 2·h_r) afastado t_c na direção de
+    /// b_p (perpendicular às nervuras) e d_F na de b_1, com os cantos em quarto de elipse de semieixos t_c e d_F
+    /// (perímetro da elipse pela aproximação de Ramanujan).
+    /// </summary>
+    /// <param name="deck">Seção da fôrma (A_F por metro e centro geométrico).</param>
+    /// <param name="slab">Laje: t_c e f_ck.</param>
+    /// <param name="loadWidth">b_p, largura da carga perpendicular às nervuras (m).</param>
+    /// <param name="loadLength">b_1, largura da carga na direção das nervuras (m).</param>
+    /// <param name="finish">h_r, revestimento (m).</param>
+    /// <param name="longitudinalRebar">A_sℓ por metro na direção das nervuras (m²/m).</param>
+    /// <param name="transverseRebar">A_st por metro na direção transversal (m²/m); zero dá ρ = 0 e τ_Rd = 0,30·f_ctd.</param>
+    /// <param name="force">Força concentrada de cálculo (kN).</param>
+    public static CompositeSlabResult Punching(DeckSection deck, CompositeSlab slab, double loadWidth, double loadLength, double finish = 0,
+        double longitudinalRebar = 0, double transverseRebar = 0, double? force = null)
+    {
+        ArgumentNullException.ThrowIfNull(deck);
+        ArgumentNullException.ThrowIfNull(slab);
+        Nbr8800.Positive(slab.Thickness, slab.Fck);
+        if (loadWidth < 0 || loadLength < 0 || finish < 0 || longitudinalRebar < 0 || transverseRebar < 0)
+            throw new ArgumentOutOfRangeException(nameof(loadWidth), "Larguras, revestimento e armaduras não negativos.");
+        var tc = slab.Thickness;
+        var dF = tc + deck.Height - deck.Centroid;
+        var d1 = (dF + tc) / 2;
+        var fckMpa = slab.Fck / 1000;
+        var fctd = 0.21 * Math.Pow(fckMpa, 2.0 / 3) / Nbr8800.GammaC; // MPa, η = 1 no concreto de densidade normal (L.1.3.4)
+        var kp = Math.Min(1 + Math.Sqrt(200 / (d1 * 1000)), 2.0);
+        var widthF = loadWidth + 2 * finish + 3 * dF;
+        var widthS = loadLength + 2 * finish + 3 * dF;
+        var rhoF = (deck.Area + longitudinalRebar) * widthF / (dF * widthF);
+        var rhoS = transverseRebar * widthS / (tc * widthS);
+        var rho = Math.Min(Math.Sqrt(rhoF * rhoS), 0.02);
+        var tau = Math.Max(0.13 * kp * Math.Pow(100 * rho * fckMpa, 1.0 / 3), 0.30 * fctd); // MPa
+        double a = tc, b = dF;
+        var ellipse = Math.PI * (3 * (a + b) - Math.Sqrt((3 * a + b) * (a + 3 * b)));
+        var ucr = 2 * (loadWidth + 2 * finish) + 2 * (loadLength + 2 * finish) + ellipse;
+        var resistance = ucr * d1 * tau * 1000; // m · m · kN/m²
+        var step = new CalcStep
+        {
+            Id = "nbr8800.lajemista.puncao",
+            Title = "Punção da laje mista sob carga concentrada",
+            Formula = "V_p,Rd = u_cr·d_1·τ_Rd; d_1 = (d_F + t_c)/2; τ_Rd = 0,13·k_p·(100·ρ·f_ck)^(1/3) ≥ 0,30·f_ctd; k_p = 1 + √(200/d_1) ≤ 2; ρ = √(ρ_F·ρ_s) ≤ 0,02",
+            Symbols =
+            [
+                S("b_p", loadWidth, "m", "carga, perpendicular às nervuras"), S("b_1", loadLength, "m", "carga, na direção das nervuras"), S("h_r", finish, "m", "revestimento"),
+                S("t_c", tc, "m", "concreto acima da fôrma"), S("d_F", dF, "m", "topo da laje ao centro geométrico da fôrma"), S("d_1", d1, "m", "(d_F + t_c)/2"),
+                S("u_cr", ucr, "m", "perímetro crítico (Figura N.6, cantos em quarto de elipse de semieixos t_c e d_F)"),
+                S("k_p", kp, "", "1 + √(200/d_1), d_1 em mm, ≤ 2"), S("ρ_F", rhoF, "", "(A_F + A_sℓ)/(d_F·(b_p + 2·h_r + 3·d_F))"),
+                S("ρ_s", rhoS, "", "A_st/(t_c·(b_1 + 2·h_r + 3·d_F))"), S("ρ", rho, "", "√(ρ_F·ρ_s) ≤ 0,02"),
+                S("f_ctd", fctd, "MPa", "0,21·f_ck^(2/3)/γ_c"), S("τ_Rd", tau, "MPa", "tensão resistente"), S("f_ck", fckMpa, "MPa", "em MPa nesta fórmula"),
+                .. force is { } f ? new[] { S("F_Sd", f, "kN", "carga concentrada de cálculo") } : [],
+            ],
+            Value = resistance,
+            Unit = "kN",
+            Norm = Nbr8800.Ref("N.3.1.4"),
+            Verdict = force is { } v ? Nbr8800.Verdict(v, resistance) : null,
+            Comment = transverseRebar == 0 ? "Sem armadura transversal informada: ρ_s = 0, ρ = 0 e τ_Rd = 0,30·f_ctd (a favor da segurança)." : null,
+        };
+        return new CompositeSlabResult(resistance, step);
+    }
 }
