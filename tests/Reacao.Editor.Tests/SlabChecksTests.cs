@@ -801,6 +801,11 @@ public sealed class SlabChecksTests
         m.SetPlate(plate with { System = plate.System! with { Type = SlabType.Lattice, Product = "TR 8644" } });
         var row = Assert.Single(SlabChecks.Ribbed(m, Run(m)));
         Assert.Contains(row.Pending, x => x.Code == "VIGOTA_ENGASTADA");
+
+        // Vigota biapoiada (formato 54, rótula na ponta da nervura): sem a pendência; flecha e fissura seguem pendentes.
+        var pinned = m.Plates.Single();
+        m.SetPlate(pinned with { System = pinned.System! with { PinnedRibs = true } });
+        Assert.Equal(["NERVURADA_SEM_ELS"], Assert.Single(SlabChecks.Ribbed(m, Run(m))).Pending.Select(x => x.Code));
     }
 
     /// <summary>
@@ -838,6 +843,64 @@ public sealed class SlabChecksTests
             Assert.Equal(SlabChecks.TwistLockedText, row.Error);
         else
             Assert.Null(row.Error);
+    }
+
+    /// <summary>
+    /// Treliçada em dois vãos de 6 m (duas lajes), nervuras de 0,5 m com apoio a cada nervura nas três linhas. Engastada na
+    /// viga (padrão), a nervura é contínua: M⁻ = q·s·L²/8 = 22,5 kN·m no apoio do meio e M⁺ = 9/128·q·s·L² = 12,7 kN·m.
+    /// Com a vigota biapoiada (PinnedRibs, ADR 00200), cada vão é biapoiado: M⁺ = q·s·L²/8 = 22,5 kN·m (média) e nada de M⁻
+    /// (Martha, Análise de Estruturas, 2. ed., 2017, cap. 3 e 7).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Lattice_slab_with_pinned_ribs_is_simply_supported(bool pinned)
+    {
+        const double L = 6, B = 2;
+        var m = new StructuralModel();
+        var q = new LoadCase("Q");
+        foreach (var k in new[] { 0, 1 })
+        {
+            var outline = new[] { new Vector3(k * L, 0, 0), new Vector3((k + 1) * L, 0, 0), new Vector3((k + 1) * L, B, 0), new Vector3(k * L, B, 0) };
+            var system = new SlabSystem(SlabType.Lattice)
+            {
+                Direction = new Vector3(1, 0, 0), RibSpacing = 0.5, RibWidth = 0.10, TotalHeight = 0.30, Topping = 0.05, Product = "TR 8644", PinnedRibs = pinned,
+            };
+            m.SetPlate(new Plate(k + 1, outline, H, C30, 0.5) { Name = $"L{k + 1}", LocalAxisX = new Vector3(1, 0, 0), System = system });
+            q.Add(new PlatePressure(k + 1, -Q));
+        }
+
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.0));
+        var id = 1;
+        foreach (var y in new[] { 0.25, 0.75, 1.25, 1.75 })
+        {
+            foreach (var x in new[] { 0.0, L, 2 * L })
+                m.AddSupport(new Support(m.AddNode(id++, x, y, 0), [x == 0, true, true, false, false, false]));
+        }
+
+        var post = m.AddNode(100, 0, 0.25, -1); // o cálculo recusa modelo sem barras
+        m.AddSupport(new Support(post, [true, true, true, false, false, false]));
+        m.AddMember(new Member(100, post, m.GetNode(1), new Section("fio", 1e-4, 1e-10, 1e-10, 1e-10), C30));
+
+        var set = Run(m);
+        Assert.DoesNotContain(set.Messages, x => x.Severity == MessageSeverity.Error);
+        var rows = SlabChecks.Ribbed(m, set);
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, r => Assert.Null(r.Error));
+        var (mPos, mNeg) = (rows.Max(r => r.MdPositive), rows.Min(r => r.MdNegative));
+        if (pinned)
+        {
+            // A capa quase sem flexão divide a carga entre as nervuras só pela malha: com a malha refinada junto ao apoio,
+            // a nervura da borda leva até uns 15 % a mais e a do meio a menos (a soma fecha). A linha da laje fica com a maior.
+            Assert.InRange(mPos, 0.97 * 22.5, 1.2 * 22.5);
+            Assert.InRange(-mNeg, 0, 0.03 * 22.5);
+        }
+        else
+        {
+            Assert.InRange(mPos, 0.9 * 12.66, 1.1 * 12.66);
+            Assert.InRange(-mNeg, 0.85 * 22.5, 1.05 * 22.5);
+        }
     }
 
     [Fact]

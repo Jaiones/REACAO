@@ -317,7 +317,7 @@ public static partial class SlabChecks
         var (ribs, ribModel) = AnalysisRunner.RibsOf(set.Model) is { } known ? (known, set.Model)
             : AnalysisModel.Build(document) is var built ? (built.PlateRibs, built.Model) : default;
         return plates.Select(p => RibbedOf(document, set, forces, ultimate, p, ribs.GetValueOrDefault(p.Id),
-            ribs.GetValueOrDefault(p.Id) is [var first, ..] ? WithTopping(ribModel.GetMember(first), p.System!.RibSpacing ?? 0, p.System.Topping ?? 0) : 1)
+            ribs.GetValueOrDefault(p.Id) is [var first, ..] && !p.System!.PinnedRibs ? WithTopping(ribModel.GetMember(first), p.System!.RibSpacing ?? 0, p.System.Topping ?? 0) : 1)
             is var row && row.Error is null ? row with { Pending = RibbedPending(p) } : row).ToList();
     }
 
@@ -329,10 +329,9 @@ public static partial class SlabChecks
     /// <summary>Texto da pendência de flecha e fissuras da nervurada.</summary>
     internal const string RibbedServiceText = "A flecha (17.3.2) e a abertura de fissuras (17.3.3) da laje nervurada não são verificadas pelo programa: confira à mão.";
 
-    // shortcut: a opção de vigota biapoiada (rótula na ponta da nervura, frente Motor) ainda não existe; quando existir, a
-    // pendência VIGOTA_ENGASTADA sai para a laje com ela ligada.
+    // Vigota contínua (sem PinnedRibs, formato 54): a positiva é a da nervura engastada e o negativo não existe na vigota.
     private static IReadOnlyList<(string Code, string Message)> RibbedPending(Plate plate) =>
-        plate.System!.Type is SlabType.Lattice or SlabType.PrecastJoist
+        plate.System is { Type: SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: false }
             ? [("VIGOTA_ENGASTADA", FixedJoistText), ("NERVURADA_SEM_ELS", RibbedServiceText)]
             : [("NERVURADA_SEM_ELS", RibbedServiceText)];
 
