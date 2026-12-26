@@ -347,7 +347,12 @@ public static partial class ConnectionFem
             // Até 1/8 do passo: acima da resistência a análise só rasteja (passos de 1/64 com dez iterações cada). E para
             // no primeiro trecho em que alguma peça passa de 5%: daí em diante a resposta é "não atende" de qualquer jeito
             // (a chapa vira mecanismo e só o encruamento E/1000 segura; achado da ponte OpenSees).
-            var last = LayeredShellAnalysis.Run(linear.Mesh, linear.Load, sections, new LayeredShellOptions { Steps = steps, MaxHalvings = 3, StopAtPlasticStrain = PlasticLimit })[^1];
+            // Enquanto nada escoa a resposta é a linear, que já se conhece: os passos até 90% do começo do escoamento vão num só.
+            var yields = linear.Parts.Select(p => p.MaxVonMises / p.Fy).DefaultIfEmpty(0).Max();
+            var elastic = Math.Clamp((int)(0.9 * steps / Math.Max(yields, 1e-9)), 1, steps);
+            var path = Enumerable.Range(elastic, steps - elastic + 1).Select(i => (double)i / steps).ToList();
+            var last = LayeredShellAnalysis.Run(linear.Mesh, linear.Load, sections,
+                new LayeredShellOptions { Path = path, Steps = 1, MaxHalvings = 3, StopAtPlasticStrain = PlasticLimit })[^1];
             var parts = linear.ShellPart.GroupBy(p => p.Value).Select(g =>
             {
                 var ep = g.Max(p => last.PlasticStrain.GetValueOrDefault(p.Key));

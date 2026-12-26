@@ -7,7 +7,7 @@ namespace Reacao.Revit;
 
 /// <summary>
 /// Folha das lajes de um pavimento (ADR 0180, 10.1f), no arranjo das pranchas do João, em 1:50: uma planta com a armadura inferior
-/// e outra com a superior, só com a barra do meio de cada conjunto, e a tabela de ferros. As plantas são do Revit, com filtro pela
+/// e outra com a superior, só com a barra do meio de cada conjunto, com as barras numeradas em sequência, a relação e o resumo do aço. As plantas são do Revit, com filtro pela
 /// partição do vergalhão, e não montagem: assim a barra ou a laje que chega depois também aparece.
 /// </summary>
 public static class SlabSheet
@@ -68,8 +68,18 @@ public static class SlabSheet
         }
     }
 
-    /// <summary>Tabela de ferros de uma folha de lajes.</summary>
-    internal static bool IsTable(ViewSchedule table, IEnumerable<Floor> hosts) => hosts.Any(h => table.Name == TableName(NameOf(h)));
+    /// <summary>Numera de novo as barras da folha <paramref name="key"/>, com as que chegaram depois ao nível; precisa de transação aberta.</summary>
+    internal static void Renumber(Document doc, string key)
+    {
+        if (SheetKey.BarsOf(doc, key).Select(b => doc.GetElement(b.GetHostId())).OfType<Floor>().FirstOrDefault() is not { } floor)
+            return;
+        var bars = RebarsOf(doc, OnLevel(doc, floor.LevelId));
+        SheetKey.Set(doc, key, bars);
+        PieceSheets.Number(doc, bars);
+    }
+
+    private static List<Rebar> RebarsOf(Document doc, List<Floor> floors) => RebarWriter.Existing(doc, floors.Select(f => f.Id).ToHashSet()).Select(doc.GetElement).Cast<Rebar>()
+        .OrderBy(r => BarNumbers.Of(doc.GetElement(r.GetHostId()))).ThenBy(MarkOf, StringComparer.Ordinal).ToList();
 
     /// <summary>Cria a folha do pavimento desta laje; abre as próprias transações e, se algo falhar, desfaz todas.</summary>
     /// <param name="titleBlock">Nome do tipo ou da família do carimbo; sem ele, o mais usado nas folhas do projeto.</param>
@@ -80,57 +90,42 @@ public static class SlabSheet
         var before = new List<string>();
         var chosen = ModelReader.Slabs(doc).Find(f => !ModelReader.IsFoundation(f) && BarNumbers.Of(f) == slab) ?? throw new InvalidOperationException($"A laje {slab} não está no projeto.");
         var floors = OnLevel(doc, chosen.LevelId);
-        var rebars = RebarWriter.Existing(doc, floors.Select(f => f.Id).ToHashSet()).Select(doc.GetElement).Cast<Rebar>().ToList();
+        var rebars = RebarsOf(doc, floors);
         if (rebars.Count == 0)
             throw new InvalidOperationException($"As lajes do nível da laje {slab} não têm armadura do Reação. Receba o pacote com armadura antes.");
         var name = NameOf(chosen);
-        using (var tables = new FilteredElementCollector(doc))
-        {
-            if (tables.OfClass(typeof(ViewSchedule)).Any(t => t.Name == TableName(name)))
-                throw new InvalidOperationException($"{name}: a folha já existe e acompanha o modelo. Para refazer, apague a folha, as plantas e a tabela dela.");
-        }
+        if (floors.Select(f => PieceSheets.SheetOf(doc, f)).OfType<ViewSheet>().FirstOrDefault() is { } drawn)
+            throw new InvalidOperationException($"{name}: a folha {drawn.SheetNumber} já existe e acompanha o modelo. Para refazer, apague a folha, as plantas e as tabelas dela.");
 
         var block = TitleBlock(doc, titleBlock) ?? throw new InvalidOperationException("Não há carimbo carregado no projeto.");
         var lines = LinesOf(doc, block, before);
+        PieceSheets.Prepare(doc, before);
         return SheetArrange.Compose(doc, $"Folha: {name}", before, (part, warnings) =>
         {
             ViewSheet? sheet = null;
-            var (area, tableAt) = (default(RevitSheetArea), XYZ.Zero);
+            var (area, free) = (default(RevitSheetArea), default(RevitSheetArea));
             Do(doc, "Vistas", () =>
             {
                 sheet = ViewSheet.Create(doc, block.Id);
-                (sheet.SheetNumber, sheet.Name) = (number, $"Armação - {name}");
+                sheet.Name = name;
+                sheet.SheetNumber = number.Length > 0 ? number : PieceSheets.NextNumber(doc, sheet);
                 doc.Regenerate();
                 area = AreaOf(sheet, lines);
-                tableAt = Draw(doc, sheet, SheetArrange.Part(area, part), name, floors, rebars, warnings);
+                free = new(area.X + 6, area.Y + 6, area.Width - PieceSheets.Tables - 26, area.Height - 12);
+                // Antes das etiquetas, que escolhem o lugar pelo tamanho do texto.
+                PieceSheets.Claim(doc, name, rebars);
+                PieceSheets.Number(doc, rebars);
+                Draw(doc, sheet, SheetArrange.Part(free, part), name, floors, rebars, warnings);
             });
 
-            ViewSchedule? table = null;
-            Do(doc, "Tabela de ferros", () => Try(warnings, "Tabela de ferros", () =>
-            {
-                table = ViewSchedule.CreateSchedule(doc, new ElementId(BuiltInCategory.OST_Rebar));
-                Fill(table, TableName(name), warnings);
-                var partition = table.Definition.AddField(table.Definition.GetSchedulableFields().First(f => f.ParameterId == new ElementId(BuiltInParameter.NUMBER_PARTITION_PARAM)));
-                partition.IsHidden = true;
-                table.Definition.AddFilter(new ScheduleFilter(partition.FieldId, ScheduleFilterType.BeginsWith, name + " "));
-            }));
-            if (table is not null)
-            {
-                Do(doc, "Tabela na folha", () =>
-                {
-                    table.RefreshData();
-                    ScheduleSheetInstance.Create(doc, sheet!.Id, table.Id, tableAt);
-                });
-            }
-
+            PieceSheets.PutTables(doc, sheet!, free, name, warnings);
             return (sheet!, area);
         });
     }
 
-    /// <returns>O canto da tabela de ferros na folha.</returns>
-    private static XYZ Draw(Document doc, ViewSheet sheet, RevitSheetArea area, string name, List<Floor> floors, List<Rebar> rebars, List<string> warnings)
+    private static void Draw(Document doc, ViewSheet sheet, RevitSheetArea area, string name, List<Floor> floors, List<Rebar> rebars, List<string> warnings)
     {
-        const double Left = 25, Between = 45, Top = 46, Table = 125, Title = 31, TitleWidth = 105;
+        const double Left = 25, Between = 45, Top = 46, Title = 31, TitleWidth = 105;
         var corners = floors.SelectMany(OutlineOf).ToList();
         var middle = Middle(corners);
         bool IsTop(Rebar r) => Height(r) > Middle(OutlineOf((Floor)doc.GetElement(r.GetHostId()))).Z;
@@ -141,7 +136,8 @@ public static class SlabSheet
         var views = new List<ViewPlan>();
         foreach (var (top, title, bars) in faces)
         {
-            var view = Plan(doc, floors, $"{name} - {title}", title);
+            var heights = corners.ConvertAll(p => p.Z);
+            var view = Plan(doc, (Level)doc.GetElement(floors[0].LevelId), heights.Min(), heights.Max(), $"{name} - {title}", title);
             views.Add(view);
             Only(doc, view, Partition(floors[0], top));
         }
@@ -151,8 +147,8 @@ public static class SlabSheet
         doc.Regenerate();
         var (width, height) = (Extent(corners, views[0].RightDirection), Extent(corners, views[0].UpDirection));
         var (freeWidth, freeHeight) = (area.Width - Left - 15, area.Height - Top - 50);
-        var row = Math.Max(ScaleFor(views.Count * width, freeWidth - Table - Between * views.Count, scales), ScaleFor(height, freeHeight, scales));
-        var column = Math.Max(ScaleFor(width, freeWidth - Table - Between, scales), ScaleFor(views.Count * height, freeHeight - (Between + 10) * (views.Count - 1), scales));
+        var row = Math.Max(ScaleFor(views.Count * width, freeWidth - Between * (views.Count - 1), scales), ScaleFor(height, freeHeight, scales));
+        var column = Math.Max(ScaleFor(width, freeWidth, scales), ScaleFor(views.Count * height, freeHeight - (Between + 10) * (views.Count - 1), scales));
         var (beside, scale) = (row <= column, Math.Min(row, column));
         var (w, h) = (Millimeters(width) / scale, Millimeters(height) / scale);
         var slot = Math.Max(w, TitleWidth);
@@ -211,20 +207,19 @@ public static class SlabSheet
 
             var (x, y) = beside ? (Left + w / 2 + i * (slot + Between), area.Height - Top - h / 2) : (Left + w / 2, area.Height - Top - h / 2 - i * (h + Between + 10));
             Place(doc, sheet, area, view, middle, x, y, $"{i + 1}", w / 2, -(h / 2 + Title));
+            var port = sheet.GetAllViewports().Select(doc.GetElement).Cast<Viewport>().Single(p => p.ViewId == view.Id);
+            PieceSheets.ChangeTitle(doc, port, "Peça", warnings);
+            port.LabelLineLength = Paper(slot);
         }
-
-        var right = Left + (beside ? views.Count : 1) * (slot + Between);
-        return At(area, right, area.Height - Top);
     }
 
     /// <summary>Planta estrutural do nível, cortada logo acima da laje: os pilares que seguem aparecem cortados e as vigas, tracejadas.</summary>
-    private static ViewPlan Plan(Document doc, List<Floor> floors, string name, string title)
+    internal static ViewPlan Plan(Document doc, Level level, double low, double high, string name, string title)
     {
         using var collector = new FilteredElementCollector(doc);
         var types = collector.OfClass(typeof(ViewFamilyType)).Cast<ViewFamilyType>().ToList();
         var type = types.Find(t => t.ViewFamily == ViewFamily.StructuralPlan) ?? types.Find(t => t.ViewFamily == ViewFamily.FloorPlan)
             ?? throw new InvalidOperationException("O projeto não tem tipo de vista de planta.");
-        var level = (Level)doc.GetElement(floors[0].LevelId);
         var view = ViewPlan.Create(doc, type.Id, level.Id);
         view.ViewTemplateId = ElementId.InvalidElementId;
         (view.Name, view.DetailLevel, view.Discipline) = (name, ViewDetailLevel.Fine, ViewDiscipline.Structural);
@@ -234,12 +229,11 @@ public static class SlabSheet
         var cuts = new ElementId(BuiltInCategory.OST_Sections);
         if (view.CanCategoryBeHidden(cuts))
             view.SetCategoryHidden(cuts, true);
-        var heights = floors.SelectMany(OutlineOf).Select(p => p.Z).ToList();
         using var range = view.GetViewRange();
         foreach (var plane in new[] { PlanViewPlane.TopClipPlane, PlanViewPlane.CutPlane, PlanViewPlane.BottomClipPlane, PlanViewPlane.ViewDepthPlane })
         {
             range.SetLevelId(plane, level.Id);
-            var at = plane is PlanViewPlane.TopClipPlane or PlanViewPlane.CutPlane ? heights.Max() + ModelReader.ToFeet(0.10) : heights.Min() - ModelReader.ToFeet(0.10);
+            var at = plane is PlanViewPlane.TopClipPlane or PlanViewPlane.CutPlane ? high + ModelReader.ToFeet(0.10) : low - ModelReader.ToFeet(0.10);
             range.SetOffset(plane, at - level.ProjectElevation);
         }
 
@@ -268,7 +262,7 @@ public static class SlabSheet
         view.SetFilterVisibility(filter.Id, false);
     }
 
-    private static ElementId? SlabTag(Document doc, List<string> warnings)
+    internal static ElementId? SlabTag(Document doc, List<string> warnings)
     {
         var types = TagTypes(doc, BuiltInCategory.OST_FloorTags, TagFamily);
         var type = types.Find(t => t.FamilyName == TagFamily) ?? types.Find(t => t.Id == doc.GetDefaultFamilyTypeId(new ElementId(BuiltInCategory.OST_FloorTags))) ?? types.FirstOrDefault();
@@ -288,7 +282,7 @@ public static class SlabSheet
         .Select(l => l.Cast<Curve>().SelectMany(c => c.Tessellate()).ToList()).OrderByDescending(l => Extent(l, XYZ.BasisX) * Extent(l, XYZ.BasisY)).ToList();
 
     /// <summary>Cantos do contorno na face de baixo e na de cima.</summary>
-    private static List<XYZ> OutlineOf(Floor floor)
+    internal static List<XYZ> OutlineOf(Floor floor)
     {
         var top = ((Level)floor.Document.GetElement(floor.LevelId)).ProjectElevation + floor.get_Parameter(BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM).AsDouble();
         var bottom = top - floor.get_Parameter(BuiltInParameter.FLOOR_ATTR_THICKNESS_PARAM).AsDouble();
@@ -296,10 +290,10 @@ public static class SlabSheet
     }
 
     /// <summary>Encurta os eixos do projeto em volta do desenho, só nesta vista, e esconde os que não passam por ele.</summary>
-    private static void Grids(Document doc, View view, List<XYZ> corners, List<string> warnings)
+    internal static void Grids(Document doc, View view, List<XYZ> corners, List<string> warnings, double beyond = 10)
     {
         using var collector = new FilteredElementCollector(doc, view.Id);
-        var (middle, margin) = (Middle(corners), Paper(10) * view.Scale);
+        var (middle, margin) = (Middle(corners), Paper(beyond) * view.Scale);
         var hidden = new List<ElementId>();
         foreach (var grid in collector.OfClass(typeof(Grid)).Cast<Grid>().ToList())
         {
@@ -479,9 +473,8 @@ public static class SlabSheet
         }
     }
 
-    private static List<Floor> OnLevel(Document doc, ElementId level) => ModelReader.Slabs(doc).Where(f => !ModelReader.IsFoundation(f) && f.LevelId == level).ToList();
+    internal static List<Floor> OnLevel(Document doc, ElementId level) => ModelReader.Slabs(doc).Where(f => !ModelReader.IsFoundation(f) && f.LevelId == level).ToList();
 
     private static string NameOf(Floor floor) => $"Lajes {floor.Document.GetElement(floor.LevelId).Name}";
 
-    private static string TableName(string name) => $"{name} - Ferros";
 }

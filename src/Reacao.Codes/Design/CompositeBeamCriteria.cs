@@ -120,6 +120,12 @@ public static class DeflectionKeys
 
     /// <summary>n de H/n do deslocamento horizontal do topo do pilar em relação à base. Vazio: 300 com um pavimento, 400 com mais.</summary>
     public const string ColumnTopRatio = "deflection.columnTopRatio";
+
+    /// <summary>
+    /// "true": deslocamento do topo do pilar também nas combinações raras (alvenaria ou outro elemento sujeito à fissuração,
+    /// NBR 8800:2024, B.2.4). Vazio: só as frequentes, quando o modelo as tem (estado-limite reversível, B.2.3).
+    /// </summary>
+    public const string ColumnTopRare = "deflection.columnTopRare";
 }
 
 /// <summary>Chaves da fadiga (Anexo H da NBR 8800:2024).</summary>

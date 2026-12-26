@@ -1,6 +1,25 @@
 {
   "edit.generateShed": "generate shed ({0} members)",
   "edit.generateTruss": "generate truss ({0} members)",
+  "edit.rigidDiaphragm": "rigid diaphragm on {0} floor(s)",
+  "edit.generateTower": "generate lattice tower ({0} members)",
   "edit.generateSpaceFrame": "generate space frame ({0} members)",
-  "edit.generateGrid": "generate grid ({0} members)"
+  "edit.generateGrid": "generate grid ({0} members)",
+  "gen.kind.tower": "Lattice tower",
+  "gen.tower.intro": "Lattice tower with a regular polygonal section and its vertical axis at the origin: face width at the base and at the top (equal: straight tower), height in equal panels. Frame legs, horizontals closing each level and pinned diagonals; the feet get the chosen support. Generate is one undo step.",
+  "gen.tower.bracing": "Face bracing",
+  "gen.tower.x": "X (two per panel, no node at the crossing)",
+  "gen.tower.single": "Single (zigzag)",
+  "gen.tower.k": "K (to the middle of the upper horizontal)",
+  "gen.tower.sides": "Sides (3 = triangular, 4 = square)",
+  "gen.tower.height": "Height (m)",
+  "gen.tower.base": "Face width at the base (m)",
+  "gen.tower.top": "Face width at the top (m)",
+  "gen.tower.panels": "Panels",
+  "gen.tower.leg": "Leg section",
+  "gen.tower.horizontal": "Horizontal section",
+  "gen.tower.brace": "Diagonal section",
+  "gen.tower.summary": "{0} members: {1} legs, {2} horizontals and {3} diagonals on {4} faces.",
+  "gen.tower.invalid": "Tower dimensions: type numbers (whole sides and panels).",
+  "gen.tower.done": "Tower generated: {0} members. You can undo (Ctrl+Z)."
 }

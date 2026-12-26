@@ -160,6 +160,20 @@ namespace Reacao.Core.IO;
 /// Versão 44 (ADR 0268): estacas em grupo (<c>pileGroups</c>); sem a lista, as molas das estacas são independentes.
 /// </para>
 /// <para>
+/// Versão 45 (ADR 0269): largura extra da barra só ao vento (<c>members[].windExtraWidth</c>, m), omitida quando zero.
+/// </para>
+/// <para>
+/// Versão 46 (ADR 0270): atrito das coberturas isoladas (<c>wind.isolatedFriction</c>), nulo = o valor da edição.
+/// </para>
+/// <para>
+/// Versão 47 (ADR 0271): furos na alma da barra (<c>members[].webOpenings</c>: posição, deslocamento no z local, largura,
+/// altura, forma, raio do canto e reforço), omitidos quando não há.
+/// </para>
+/// <para>
+/// Versão 48 (ADR 0272): resistência característica e classe do material (<c>materials[].fck</c> em kN/m² e
+/// <c>materials[].grade</c>), omitidas quando nulas; sem elas a norma segue pela classe no nome.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -167,7 +181,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 44;
+    public const int FormatVersion = 48;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -240,6 +254,8 @@ public static class ModelFile
                 Design = m.Design is { IsDefault: false } d ? d : null,
                 Criterion = LinkDto(model, m.Criterion),
                 Placement = PlacementDto.From(m.Placement),
+                WindExtraWidth = m.WindExtraWidth > 0 ? m.WindExtraWidth : null,
+                WebOpenings = m.WebOpenings.Count > 0 ? m.WebOpenings : null,
             }).ToList(),
             Supports = model.Supports.OrderBy(s => s.Node.Id).Select(s => new SupportDto
             {
@@ -482,12 +498,18 @@ public static class ModelFile
         // Lista gravada como null (arquivo editado à mão) é recusada com a lista nomeada, em vez de cair mais adiante.
         if (file.Sections is null || file.Nodes is null || file.Members is null || file.Materials is null)
             throw new InvalidDataException("O arquivo está danificado: falta a lista de nós, barras, seções ou materiais.");
+        if (file.Sections.Any(x => x is null) || file.Materials.Any(x => x is null))
+            throw new InvalidDataException("O arquivo está danificado: há seção ou material vazio na lista.");
         foreach (var mat in file.Materials)
         {
             if (mat.Fy is { } fy && !(fy > 0 && double.IsFinite(fy)) || mat.Fu is { } fu && !(fu > 0 && double.IsFinite(fu)))
                 throw new InvalidDataException($"Material \"{mat.Name}\": f_y e f_u precisam ser maiores que zero.");
             if (mat.Fu < mat.Fy)
                 throw new InvalidDataException($"Material \"{mat.Name}\": f_u não pode ser menor que f_y.");
+            if (mat.Fck is { } fck && !(fck > 0 && double.IsFinite(fck)))
+                throw new InvalidDataException($"Material \"{mat.Name}\": f_ck precisa ser maior que zero.");
+            if (mat.Grade is { } grade && string.IsNullOrWhiteSpace(grade))
+                throw new InvalidDataException($"Material \"{mat.Name}\": a classe está em branco.");
         }
 
         // Seção composta (formato 11): disposição e ligação vêm juntas, e os dados são finitos e não negativos.
@@ -540,6 +562,9 @@ public static class ModelFile
                     linked++;
                 }
 
+                if (m.WindExtraWidth is { } extra && !(extra >= 0 && double.IsFinite(extra)))
+                    throw new InvalidDataException($"Barra {m.Id}: a largura extra ao vento precisa ser um número maior ou igual a zero.");
+
                 model.AddMember(new Member(
                     m.Id, model.GetNode(m.Start), model.GetNode(m.End), file.Sections[m.Section], file.Materials[m.Material], m.Behavior)
                 {
@@ -558,7 +583,16 @@ public static class ModelFile
                     Design = m.Design,
                     Criterion = link,
                     Placement = m.Placement?.ToPlacement(),
+                    WindExtraWidth = m.WindExtraWidth ?? 0,
+                    WebOpenings = m.WebOpenings ?? [],
                 });
+                if (m.WebOpenings is { Count: > 0 } openings)
+                {
+                    var added = model.GetMember(m.Id);
+                    foreach (var o in openings)
+                        if (o?.Problem(added.Length, added.Section.Bounds) is { } problem)
+                            throw new InvalidDataException($"Barra {m.Id}: {(o is null ? "furo vazio" : problem)}.");
+                }
             }
 
             foreach (var s in file.Supports)
@@ -2138,6 +2172,12 @@ public static class ModelFile
         /// <summary>Critério de projeto e campos próprios (formato 14).</summary>
         public CriterionLink? Criterion { get; set; }
         public PlacementDto? Placement { get; set; }
+
+        /// <summary>Largura extra só ao vento, em m (formato 45).</summary>
+        public double? WindExtraWidth { get; set; }
+
+        /// <summary>Furos na alma (formato 47).</summary>
+        public IReadOnlyList<MemberWebOpening>? WebOpenings { get; set; }
     }
 
     private sealed record StationDto(double Position, int Section);

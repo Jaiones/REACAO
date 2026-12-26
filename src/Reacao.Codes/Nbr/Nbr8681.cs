@@ -108,7 +108,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
             new(OptionKeys.EffectivePsiExceptional, "ψ0 efetivo nas combinações excepcionais", new[] { "psi2", "psi0" }, "psi2", CriteriaLevel.Advanced),
             new(OptionKeys.Imperfections, "Imperfeições globais nas combinações últimas", new[] { "elu", "nao" }, "elu", CriteriaLevel.Advanced),
             new(OptionKeys.FirePsi2Reduction, "Reduzir ψ2 por 0,7 nas combinações excepcionais de incêndio", new[] { "nao", "sim" }, "nao", CriteriaLevel.Advanced),
-            new(OptionKeys.Limit, "Número máximo de combinações geradas", Array.Empty<string>(), "2000", CriteriaLevel.Advanced),
+            new(OptionKeys.Limit, "Número máximo de combinações geradas", Array.Empty<string>(), "20000", CriteriaLevel.Advanced),
         };
         Options = Options.Select(o => o with { Help = OptionHelp(o.Key) }).ToList();
         OverridableCoefficients = BuildOverridable().Select(c => c with { Help = CoefficientHelp(c) }).ToList();

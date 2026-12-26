@@ -368,5 +368,13 @@
   "start.locked": "Start a new project, open a file or the example from the File tab.",
   "project.eye.tip": "Show or hide in the views (display only; the model does not change)",
   "file.olderBackup": "The file was in an older format: the original was kept as {0}, in the same folder.",
-  "wind.staleOnOpen": "The stored wind differs from what the generator gives today (cases {0}): generate it again in the wind window."
+  "wind.staleOnOpen": "The stored wind differs from what the generator gives today (cases {0}): generate it again in the wind window.",
+  "scan.nearNodes": "{0} pair(s) of nodes less than 10 mm apart and not tied: they look like the same point placed twice and are not connected in the analysis ({1}).",
+  "scan.looseEnds": "{0} member(s) with an end that touches nothing (no member, support, slab or constraint): check that it really is a cantilever ({1}).",
+  "scan.baseWithoutSupport": "{0} node(s) at base level without a support where other nodes have one: missing column support? ({1}).",
+  "scan.unloadedSlabs": "{0} slab(s) with no load in any case, only self-weight: missing live load or finishes? ({1}).",
+  "scan.unloadedPanels": "{0} load panel(s) with no load in any case ({1}).",
+  "scan.escapes": "Check: {0} item(s) to look at in the messages pane.",
+  "scan.element.plate": "slab {0}",
+  "scan.element.panel": "panel {0}"
 }

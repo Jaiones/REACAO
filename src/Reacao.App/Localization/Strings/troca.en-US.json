@@ -23,5 +23,11 @@
   "exchange.dxf.lost": "DXF carries only the member wireframe and the section as the layer name: material, roll angle, end connections, supports and loads are left out.",
   "cmd.file.exportIfcPhysical": "Export physical IFC",
   "tip.file.exportIfcPhysical": "Writes the pieces as solids (members with their real profile, slabs, walls and footings, with material and name) to a separate IFC, for coordination with architecture and services.",
-  "exchange.physical.skipped": "{0} connection(s) whose pieces could not be built (missing member or part) were left out of the physical IFC."
+  "exchange.physical.skipped": "{0} connection(s) whose pieces could not be built (missing member or part) were left out of the physical IFC.",
+  "exchange.ifc.split.title": "Split members at nodes",
+  "exchange.ifc.split.message": "{0} node(s) connected to members lie in the middle of them without splitting them. As it is, the member passes over the node and the analysis may stop as a mechanism. Split these members at the nodes? Loads are shared among the pieces.",
+  "exchange.ifc.split.yes": "Split",
+  "exchange.ifc.split.no": "Keep as in the file",
+  "exchange.ifc.split.done": "{0} member(s) split at the middle nodes, into {1} pieces.",
+  "exchange.dxf.material": "All members got steel {0} (f_y = {1} MPa), because DXF does not store the material: change it on screen before checking if the steel is different."
 }

@@ -201,6 +201,26 @@ public static partial class FoundationDesigner
                         Sym("As,b", tb is { } y ? StrutAndTie.TieSteel(y) * 1e4 : double.NaN, "cm²", "tirante na direção de b")));
             })));
 
+        // Pilar tracionado que a sapata segura pelo peso (0,9·W ≥ Nd, senão reprova no arrancamento): a sapata trabalha
+        // invertida, com o peso para baixo e o pilar puxando para cima. Mesmo modelo de bielas com |Nd|: compressão junto
+        // ao pilar e tirantes na face de cima (22.6.2.2 e 22.6.3). Antes essas combinações ficavam sem verificação.
+        var pulled = loads.Where(l => l.Ultimate && l.N < 0 && -l.N <= 0.9 * f.Weight).ToList();
+        if (pulled.Count > 0)
+            checks.Add(Worst(pulled.Select(l =>
+            {
+                var nt = -l.N;
+                var (tauSd, tauRd2) = SpreadFooting.ColumnFaceShear(nt, f.A, f.B, f.Ap, f.Bp, f.D, concrete);
+                var ta = SpreadFooting.Tie(nt, f.A, f.Ap, f.D);
+                var tb = SpreadFooting.Tie(nt, f.B, f.Bp, f.D);
+                var u = ta is null || tb is null ? double.PositiveInfinity : tauSd / tauRd2;
+                return new MemberCheck("BIELA_TRACAO", "Pilar tracionado: bielas e tirantes de cima", Norm with { Item = "22.6.2.2 e 22.6.3" }, l.Combination, 0, u,
+                    Step("BIELA_TRACAO", "Sapata invertida, segura pelo peso", "τSd ≤ τRd2", u,
+                        Sym("Nd", l.N, "kN", "força normal de cálculo (tração)"), Sym("0,9·W", 0.9 * f.Weight, "kN", "peso que segura a sapata"),
+                        Sym("τSd", tauSd, "kPa", "tensão no contorno do pilar"), Sym("τRd2", tauRd2, "kPa", "resistência da biela (19.5.3.1)"),
+                        Sym("As,sup,a", ta is { } x ? StrutAndTie.TieSteel(x) * 1e4 : double.NaN, "cm²", "tirante de cima na direção de a"),
+                        Sym("As,sup,b", tb is { } y ? StrutAndTie.TieSteel(y) * 1e4 : double.NaN, "cm²", "tirante de cima na direção de b")));
+            })));
+
         if (Uplift(loads, f.Weight, "a sapata") is { } uplift)
             checks.Add(uplift);
         if (f.SoilFriction is { } mu && Sliding(loads, f.Weight, mu) is { } sliding)
