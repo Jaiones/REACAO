@@ -264,6 +264,8 @@ public static class TubeBaseDesign
         var pulled = Nbr8800Connections.BoltTension(l.Anchor, rod, anchorRod: true, force: tension / 4);
         var sheared = Nbr8800Connections.BoltShear(l.Anchor, rod, force: shear / 4);
         root.Add(pulled.Trail.Titled("Chumbador à tração"));
+        if (tension / 4 > 1e-6)
+            root.Add(ConnectionChecks.ConePending(tension / 4));
         root.Add(sheared.Trail.Titled("Chumbador ao corte"));
         if (tension > 0 && shear > 0)
         {

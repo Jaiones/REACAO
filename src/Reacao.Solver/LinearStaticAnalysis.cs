@@ -58,15 +58,22 @@ public static class LinearStaticAnalysis
     public static AnalysisResult Run(StructuralModel model, LoadCase loadCase, FactorCache? factors) => Run(model, loadCase, factors, out _);
 
     /// <summary>A mesma análise, com a última fatoração usada, de onde a 2ª ordem parte.</summary>
-    internal static AnalysisResult Run(StructuralModel model, LoadCase loadCase, FactorCache? factors, out Cholesky? nearby)
+    /// <param name="model">Modelo.</param>
+    /// <param name="loadCase">Caso, ou a combinação com as ações já majoradas.</param>
+    /// <param name="factors">Fatorações compartilhadas.</param>
+    /// <param name="nearby">A última fatoração usada.</param>
+    /// <param name="terms">Os casos e fatores de que <paramref name="loadCase"/> é a soma, quando ele é uma combinação.</param>
+    internal static AnalysisResult Run(StructuralModel model, LoadCase loadCase, FactorCache? factors, out Cholesky? nearby,
+        IReadOnlyList<(LoadCase Case, double Factor)>? terms = null)
     {
+        CaseData Data(FactorCache? cache) => Check(model, loadCase, cache) with { Terms = cache is null ? null : terms?.Select(t => (cache.CaseEnds(model, t.Case), t.Factor)).ToList() };
         var limited = model.Members.Where(m => m.AxialLimit != AxialLimit.None).ToList();
         var oneSided = model.Members.Any(m => m.Foundation is { IsActive: true } f && f.Contact != FoundationContact.Both)
             || model.Shells.Any(sh => sh.FoundationModulus > 0 && sh.FoundationContact != FoundationContact.Both);
         if (limited.Count == 0 && !oneSided)
         {
             // Outra carga ou outro conjunto de contatos na mesma malha: a ordem de eliminação da anterior serve.
-            var once = new SolveOptions { Factors = factors, Ordering = factors?.Latest };
+            var once = new SolveOptions { Factors = factors, Ordering = factors?.Latest, Case = Data(factors) };
             var single = RunOnce(model, loadCase, once, out _);
             nearby = once.Nearby;
             single.Factor = nearby is null ? null : new WeakReference<Cholesky>(nearby);
@@ -85,7 +92,7 @@ public static class LinearStaticAnalysis
         // Fatoração reaproveitada quando a matriz reduzida se repete (a mesma de outra tentativa ou da combinação
         // anterior): conferida termo a termo, então só vale quando é a mesma.
         factors ??= new FactorCache();
-        var data = Check(model, loadCase, factors);
+        var data = Data(factors);
         var turns = new OneSidedTurns();
         for (var iteration = 0; iteration < MaxAxialLimitIterations + 2 * limited.Count; iteration++)
         {
@@ -303,7 +310,8 @@ public static class LinearStaticAnalysis
         /// <summary>Coeficientes guardados ao todo (400 MB): num modelo grande ficam poucas fatorações.</summary>
         private const long MaxStored = 50_000_000;
 
-        private readonly LinkedList<(SparseMatrix Matrix, long Print, Cholesky Factor)> _entries = new();
+        private readonly LinkedList<(SparseMatrix Matrix, long Print, Cholesky Factor, long Stored)> _entries = new();
+        private long _stored;
 
         /// <summary>Quantas vezes uma fatoração foi reaproveitada.</summary>
         internal int Hits { get; private set; }
@@ -312,7 +320,7 @@ public static class LinearStaticAnalysis
         internal Cholesky? Find(SparseMatrix matrix)
         {
             var print = matrix.Fingerprint();
-            (SparseMatrix Matrix, long Print, Cholesky Factor)[] candidates;
+            (SparseMatrix Matrix, long Print, Cholesky Factor, long Stored)[] candidates;
             lock (_entries)
             {
                 candidates = _entries.Where(e => e.Print == print).ToArray();
@@ -357,16 +365,26 @@ public static class LinearStaticAnalysis
         internal void Keep(SparseMatrix matrix, Cholesky factor)
         {
             var print = matrix.Fingerprint();
+            var stored = factor.Stored;
             lock (_entries)
             {
                 Factored++;
-                _entries.AddFirst((matrix, print, factor));
-                while (_entries.Count > 1 && (_entries.Count > Capacity || _entries.Sum(e => e.Factor.Stored) > MaxStored))
+                _entries.AddFirst((matrix, print, factor, stored));
+                _stored += stored;
+                while (_entries.Count > 1 && (_entries.Count > Capacity || _stored > MaxStored))
                 {
+                    _stored -= _entries.Last!.Value.Stored;
                     _entries.RemoveLast();
                 }
+
             }
         }
+
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<(StructuralModel, LoadCase), CaseFixedEnds> _caseEnds = new();
+
+        /// <summary>Cargas de um caso nas barras, montadas uma vez para todas as combinações.</summary>
+        internal CaseFixedEnds CaseEnds(StructuralModel model, LoadCase loadCase) =>
+            _caseEnds.GetOrAdd((model, loadCase), k => new CaseFixedEnds(BuildLocalLoads(k.Item1, k.Item2)));
 
         private readonly object _checkGate = new();
         private (StructuralModel Model, IReadOnlyList<ModelIssue> Issues)? _checked;
@@ -423,6 +441,8 @@ public static class LinearStaticAnalysis
             lock (_entries)
             {
                 _entries.Clear();
+                _stored = 0;
+                _caseEnds.Clear();
             }
 
             lock (_checkGate)
@@ -854,6 +874,12 @@ public static class LinearStaticAnalysis
     {
         private readonly Dictionary<int, double[]> _fixedEnd = new();
 
+        /// <summary>
+        /// Combinação resolvida como caso único: o engastamento perfeito de cada barra é a soma do de cada caso (é linear na
+        /// carga), calculado uma vez por caso. Com milhares de combinações, refazê-lo em cada uma era um quarto da análise.
+        /// </summary>
+        public IReadOnlyList<(CaseFixedEnds Case, double Factor)>? Terms { get; init; }
+
         /// <summary>Cargas nodais equivalentes de cada casca sem temperatura nem deformação imposta (só leitura).</summary>
         public Dictionary<int, double[]> ShellLoads { get; } = new();
 
@@ -861,11 +887,40 @@ public static class LinearStaticAnalysis
         {
             if (!_fixedEnd.TryGetValue(m.Id, out var f))
             {
-                _fixedEnd[m.Id] = f = MemberMatrices.FixedEndForces(cache.Stiffness, cache.Local, MemberLoads[m.Id]);
+                _fixedEnd[m.Id] = f = Terms is null ? MemberMatrices.FixedEndForces(cache.Stiffness, cache.Local, MemberLoads[m.Id]) : Sum(m, cache, Terms);
             }
 
             return (double[])f.Clone();
         }
+
+        private static double[] Sum(Member m, MemberCache cache, IReadOnlyList<(CaseFixedEnds Case, double Factor)> terms)
+        {
+            var f = new double[MemberMatrices.Size];
+            foreach (var (c, factor) in terms)
+            {
+                if (c.Of(m, cache) is not { } part)
+                {
+                    continue;
+                }
+
+                for (var i = 0; i < f.Length; i++)
+                {
+                    f[i] += factor * part[i];
+                }
+            }
+
+            return f;
+        }
+    }
+
+    /// <summary>Cargas de um caso nas barras, com o engastamento perfeito de cada uma guardado (várias threads leem).</summary>
+    internal sealed class CaseFixedEnds(Dictionary<int, LocalLoadSet> loads)
+    {
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<int, double[]> _fixedEnd = new();
+
+        /// <summary>Engastamento perfeito da barra (só leitura); nulo sem carga nela.</summary>
+        public double[]? Of(Member m, MemberCache cache) => !loads.TryGetValue(m.Id, out var l) ? null
+            : _fixedEnd.GetOrAdd(m.Id, _ => MemberMatrices.FixedEndForces(cache.Stiffness, cache.Local, l));
     }
 
     /// <summary>Graus de liberdade da estrutura em cada grau da casca.</summary>

@@ -40,7 +40,7 @@ public sealed class GroupOptimizeTests : IDisposable
         return ModelFile.ToJson(m);
     }
 
-    private sealed class ApplyAll : IDialogs
+    internal sealed class ApplyAll : IDialogs
     {
         public GroupOptimizeViewModel? Seen { get; private set; }
 

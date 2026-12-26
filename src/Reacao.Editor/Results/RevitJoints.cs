@@ -119,7 +119,7 @@ public static class RevitJoints
             yield return () => ids.Count == 1 ? BracingTemplates.Brace(model, id, node, ids[0], support, braces[0].Layout) : BracingTemplates.Gusset(model, id, node, support, braces);
         if (ids.Count > 2 || PurlinDesign.Section(others[0]) is not { } purlin)
             yield break;
-        foreach (var layout in new[] { PurlinDesign.Ladder(purlin), PurlinDesign.Ladder(purlin, true), PurlinDesign.Ladder(purlin, false, PurlinSeat.Angle), PurlinDesign.Ladder(purlin, false, PurlinSeat.Folded) })
+        foreach (var layout in new[] { PurlinDesign.Ladder(purlin), PurlinDesign.Ladder(purlin, true), PurlinDesign.Ladder(purlin, false, PurlinSeat.Angle), PurlinDesign.Ladder(purlin, false, PurlinSeat.Folded), PurlinDesign.Ladder(purlin, false, PurlinSeat.Tee) })
             yield return () => PurlinTemplates.Cleat(model, id, node, support, ids, layout.First());
         if (ids.Count == 2)
             yield return () => PurlinTemplates.Lap(model, id, node, support, ids[0], ids[1], PurlinDesign.Ladder(purlin).First(), PurlinDesign.Laps[0], 2);

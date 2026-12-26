@@ -63,6 +63,10 @@ public class SpliceBaseSizingTests
         var trail = SpliceDesign.Governing(model, new Forces(0, 50), ConnectionDefaults.Splice(model, 1, 1, 1, 2)).Trail!;
         Assert.Equal(362.4, trail.All().Single(x => x.Title == "Colapso por rasgamento da tala da mesa").Value, 0.2);
         Assert.Equal(373.0, trail.All().Single(x => x.Title == "Colapso por rasgamento da mesa da barra").Value, 0.2);
+
+        // Tala comprimida (6.5.4): L_e = 2·40 = 80 mm, r = 9,5/√12 = 2,742 mm, L_e/r = 29,2 > 25; λ_0 = 29,2/π·√(250/200000) =
+        // 0,328, χ = 0,658^(0,328²) = 0,956; 0,956·250·(200·9,5)/1,10 = 412,8 kN.
+        Assert.Equal(412.8, trail.All().Single(x => x.Title == "Compressão na tala da mesa").Value, 0.5);
     }
 
     [Fact]
