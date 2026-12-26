@@ -245,7 +245,7 @@ public static partial class ProjectMemorial
             var flexure = set is null ? null : SlabChecks.Flexure(document, set);
             var q = ConcreteMemberDesigner.Quantities(document, forces,
                 slabSteel: flexure?.ToDictionary(s => s.Plate, s => (s.AsBottomX, s.AsBottomY, s.AsTopX, s.AsTopY)),
-                slabMoments: set is null ? null : SlabChecks.Moments(document, set));
+                slabMoments: set is null ? null : SlabChecks.Moments(document, set), ribbedSteel: set is null ? null : SlabChecks.RibbedSteel(document, set));
             rows.Add(["Concreto", N(q.Volume, "0.##") + " m³", N(q.Formwork, "0.#") + " m² de fôrma", "—"]);
             if (q.SteelMass > 0) // sem peça detalhada não há taxa
             {

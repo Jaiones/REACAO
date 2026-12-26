@@ -173,6 +173,25 @@ public class ConcreteBeamDetailTests
     }
 
     [Fact]
+    public void Ribbed_slab_steel_enters_the_quantities()
+    {
+        // Nervurada com a nervura calculada: o quantitativo leva as barras de RibbedRebars (as mesmas do Revit); sem a
+        // armadura dela, a laje fica sem barras (fora do total, como antes).
+        var (model, forces) = Beam();
+        var c30 = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Vector3 V(double x, double y) => new(x, y, 3);
+        model.SetPlate(new Reacao.Core.Model.Plate(1, [V(0, 0), V(4, 0), V(4, 5), V(0, 5)], 0.30, c30, 0.5)
+        {
+            System = new Reacao.Core.Model.SlabSystem(Reacao.Core.Model.SlabType.Ribbed) { Direction = new(1, 0, 0), RibSpacing = 0.5, RibWidth = 0.1, TotalHeight = 0.3, Topping = 0.05 },
+        });
+        Assert.Empty(Assert.Single(ConcreteMemberDesigner.Quantities(model, forces).Slabs).Marks);
+        var q = ConcreteMemberDesigner.Quantities(model, forces, ribbedSteel: new Dictionary<int, (double, double, double)> { [1] = (1.2e-4, 0, 0) });
+        var expected = ConcreteMemberDesigner.ScheduleOf(ConcreteMemberDesigner.RibbedRebars(model, 1, 1.2e-4, 0)!);
+        Assert.NotEmpty(expected);
+        Assert.Equal(expected, Assert.Single(q.Slabs).Marks);
+    }
+
+    [Fact]
     public void ModelQuantitiesIncludeSlabsAndFoundations()
     {
         var (model, forces) = Beam();
