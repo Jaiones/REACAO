@@ -163,6 +163,7 @@ public static class SlabSheet
             doc.Regenerate();
             // Primeiro o que ocupa a planta: as aberturas e a barra que aparece de cada conjunto. Depois as etiquetas, as das barras curtas antes.
             var labels = new Labels(view, middle, floors.Select(f => LoopsOf(f)[0]), floors.SelectMany(f => LoopsOf(f).Skip(1)));
+            Try(warnings, "Eixos em volta das etiquetas", () => labels.Avoid(GridsOf(doc, view)));
             var shown = new List<(Rebar Bar, XYZ From, XYZ To)>();
             foreach (var bar in faces[i].Bars)
             {
@@ -177,7 +178,7 @@ public static class SlabSheet
             {
                 var along = b.To - b.From;
                 var vertical = Math.Abs(along.DotProduct(view.UpDirection)) > Math.Abs(along.DotProduct(view.RightDirection));
-                return (b.From, b.To, Tag: Tag(doc, view, b.Bar, tag, InPlane(view, (b.From + b.To) / 2), vertical ? TagOrientation.Vertical : TagOrientation.Horizontal, warnings, index: Shown(b.Bar.NumberOfBarPositions)));
+                return (b.From, b.To, Tag: Tag(doc, view, b.Bar, tag, InPlane(view, (b.From + b.To) / 2), vertical ? TagOrientation.Vertical : TagOrientation.Horizontal, warnings, index: Shown(b.Bar.NumberOfBarPositions)), Host: (Floor)doc.GetElement(b.Bar.GetHostId()));
             }).ToList();
             var names = (slabTag is null ? [] : floors).Select(floor =>
             {
@@ -191,10 +192,10 @@ public static class SlabSheet
             }).ToList();
             // O tamanho de cada etiqueta só existe depois de regenerar.
             doc.Regenerate();
-            foreach (var (from, to, label) in tags)
+            foreach (var (from, to, label, host) in tags)
             {
                 if (label is not null)
-                    Try(warnings, "Lugar das etiquetas", () => labels.Beside(label, from, to));
+                    Try(warnings, "Lugar das etiquetas", () => labels.Beside(label, from, to, LoopsOf(host)[0]));
             }
 
             foreach (var (floor, label) in names)
@@ -340,6 +341,15 @@ public static class SlabSheet
             view.HideElements(hidden);
     }
 
+    /// <summary>Eixos que aparecem na vista, com as pontas que têm a bola do nome.</summary>
+    private static List<(XYZ From, XYZ To, bool AtFrom, bool AtTo)> GridsOf(Document doc, View view)
+    {
+        using var collector = new FilteredElementCollector(doc, view.Id);
+        return collector.OfClass(typeof(Grid)).Cast<Grid>().Where(g => !g.IsHidden(view))
+            .SelectMany(g => g.GetCurvesInView(DatumExtentType.ViewSpecific, view).OfType<Line>()
+                .Select(l => (l.GetEndPoint(0), l.GetEndPoint(1), g.IsBubbleVisibleInView(DatumEnds.End0, view), g.IsBubbleVisibleInView(DatumEnds.End1, view)))).ToList();
+    }
+
     /// <summary>O que já ocupa a planta, em milímetros de papel a partir do meio do desenho, e o melhor lugar para as etiquetas.</summary>
     private sealed class Labels(View view, XYZ middle, IEnumerable<List<XYZ>> slabs, IEnumerable<List<XYZ>> openings)
     {
@@ -355,6 +365,8 @@ public static class SlabSheet
         private readonly List<Box> _slabs = slabs.Select(l => Around(view, middle, l)).ToList();
         private readonly List<Box> _openings = openings.Select(l => Around(view, middle, l)).ToList();
         private readonly List<Box> _bars = [];
+        private readonly List<Box> _grids = [];
+        private readonly List<Box> _bubbles = [];
         private readonly List<(IndependentTag Tag, Box Size, List<Place> Places)> _labels = [];
 
         private readonly record struct Box(double X, double Y, double Width, double Height)
@@ -369,10 +381,25 @@ public static class SlabSheet
 
         public void Avoid(XYZ from, XYZ to) => _bars.Add(Around(view, middle, [from, to]));
 
-        /// <summary>Ao lado da barra, sem sair da laje nem cobrir viga, abertura ou barra; longe dela, com linha de chamada.</summary>
-        public void Beside(IndependentTag tag, XYZ from, XYZ to)
+        public void Avoid(List<(XYZ From, XYZ To, bool AtFrom, bool AtTo)> grids)
         {
-            var (size, bar) = (SizeOf(tag), Around(view, middle, [from, to]));
+            const double Bubble = 10;
+            foreach (var (from, to, atFrom, atTo) in grids)
+            {
+                _grids.Add(Around(view, middle, [from, to]));
+                foreach (var (end, other, shown) in new[] { (from, to, atFrom), (to, from, atTo) })
+                {
+                    var center = Around(view, middle, [end + (end - other).Normalize() * (Paper(Bubble / 2) * view.Scale)]);
+                    if (shown)
+                        _bubbles.Add(center with { Width = Bubble, Height = Bubble });
+                }
+            }
+        }
+
+        /// <summary>Ao lado da barra, sem sair da laje nem cobrir viga, abertura ou barra; longe dela, com linha de chamada.</summary>
+        public void Beside(IndependentTag tag, XYZ from, XYZ to, List<XYZ> outline)
+        {
+            var (size, bar, slab) = (SizeOf(tag), Around(view, middle, [from, to]), Around(view, middle, outline));
             var vertical = bar.Height > bar.Width;
             var (length, wide, thick) = vertical ? (bar.Height, size.Height, size.Width) : (bar.Width, size.Width, size.Height);
             Box At(double along, double away, double width, double height) => vertical ? new(bar.X - away, bar.Y + along, height, width) : new(bar.X + along, bar.Y + away, width, height);
@@ -392,7 +419,7 @@ public static class SlabSheet
                         var box = At(along, side * away, wide, thick);
                         if (!far)
                         {
-                            places.Add(new(box, [], cost + Alone(box, [], _slabs)));
+                            places.Add(new(box, [], cost + Alone(box, [], slab)));
                             continue;
                         }
 
@@ -406,7 +433,7 @@ public static class SlabSheet
                             if ((on - start) * end < 1)
                                 continue;
                             var line = Enumerable.Range(0, 13).Select(i => At(start + (on - start) * i / 12, side * away * (1 - i / 12.0), 0, 0)).ToList();
-                            places.Add(new(box, line, cost + 15 + (on - start) * end / 2 + Alone(box, line, _slabs)));
+                            places.Add(new(box, line, cost + 15 + (on - start) * end / 2 + Alone(box, line, slab)));
                         }
                     }
                 }
@@ -421,7 +448,7 @@ public static class SlabSheet
             var (size, slab) = (SizeOf(tag), Around(view, middle, outline));
             var steps = Enumerable.Range(-9, 19).Select(i => i / 20.0).ToList();
             _labels.Add((tag, size, steps.SelectMany(u => steps.Select(v => new Box(slab.X + u * slab.Width, slab.Y + v * slab.Height, size.Width, size.Height)))
-                .Select(b => new Place(b, [], Alone(b, [], [slab]) + (Math.Abs(b.X - slab.X) + Math.Abs(b.Y - slab.Y)) / 10)).ToList()));
+                .Select(b => new Place(b, [], Alone(b, [], slab) + (Math.Abs(b.X - slab.X) + Math.Abs(b.Y - slab.Y)) / 10)).ToList()));
         }
 
         /// <summary>Escolhe o lugar de cada etiqueta e repassa todas, porque as primeiras não sabiam das seguintes.</summary>
@@ -461,8 +488,16 @@ public static class SlabSheet
         private bool OnPaper(Box box) => _slabs.TrueForAll(s => !s.Touches(box, Beam)) && box.X - box.Width / 2 >= _slabs.Min(s => s.X - s.Width / 2) - Outside && box.X + box.Width / 2 <= _slabs.Max(s => s.X + s.Width / 2) + Outside
             && box.Y - box.Height / 2 >= _slabs.Min(s => s.Y - s.Height / 2) - Outside && box.Y + box.Height / 2 <= _slabs.Max(s => s.Y + s.Height / 2) + Outside;
 
-        private double Alone(Box box, List<Box> leader, List<Box> rooms) => (rooms.Exists(r => r.Holds(box, Beam)) ? 0 : leader.Count > 0 && OnPaper(box) ? 60 : 400) + 400 * _openings.Count(o => o.Touches(box, 1))
-            + 150 * _bars.Count(b => b.Touches(box, 0.5)) + 200 * _openings.Count(o => leader.Exists(p => o.Touches(p, 0))) + 10 * _bars.Count(b => leader.SkipLast(1).Any(p => b.Touches(p, 0.5)));
+        /// <param name="own">A laje da etiqueta: dentro de outra, a barra parece ser da outra.</param>
+        private double Alone(Box box, List<Box> leader, Box own)
+        {
+            var room = own.Holds(box, Beam) ? 0 : _slabs.Exists(s => s.Holds(box, Beam)) ? 80 : leader.Count > 0 && OnPaper(box) ? 60 : 400;
+            var crossed = 200 * _openings.Count(o => leader.Exists(p => o.Touches(p, 0))) + 10 * _bars.Count(b => leader.SkipLast(1).Any(p => b.Touches(p, 0.5)));
+            // Perto do cruzamento não se sabe qual das barras a linha aponta.
+            var end = leader is [.., var on] ? 60 * Math.Max(0, _bars.Count(b => b.Touches(on, 2)) - 1) : 0;
+            return room + crossed + end + 400 * _openings.Count(o => o.Touches(box, 1)) + 100 * _bars.Count(b => b.Touches(box, 0.5))
+                + 60 * _grids.Count(g => g.Touches(box, 0.5)) + 300 * _bubbles.Count(b => b.Touches(box, 0.5));
+        }
 
         private static double Clash(Place a, Place b) => (a.Box.Touches(b.Box, 1.5) ? 800 : 0) + (a.Leader.Exists(p => b.Box.Touches(p, 1)) ? 600 : 0)
             + (b.Leader.Exists(p => a.Box.Touches(p, 1)) ? 600 : 0) + (a.Leader.Exists(p => b.Leader.Exists(q => q.Touches(p, 1.5))) ? 100 : 0);
