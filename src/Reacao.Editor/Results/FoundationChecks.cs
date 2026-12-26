@@ -1,3 +1,4 @@
+using Reacao.Codes;
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Design;
@@ -22,9 +23,54 @@ public static class FoundationChecks
         if (model.Foundations.Count == 0)
             return [];
         var forces = new ResultDesignForces(set);
+        var overlaps = Overlaps(model);
         return model.Foundations.OrderBy(f => f.Id)
-            .Select(f => new FoundationCheck(f, f.Columns.Count > 0 ? f.Columns[0].Node : 0, FoundationDesigner.Check(f, Loads(f, set, forces), XY(model), Criteria(model.DesignCriteria))))
+            .Select(f => new FoundationCheck(f, f.Columns.Count > 0 ? f.Columns[0].Node : 0, WithOverlaps(f.Id,
+                FoundationDesigner.Check(f, Loads(f, set, forces), XY(model), Criteria(model.DesignCriteria)), overlaps)))
             .ToList();
+    }
+
+    // Duas fundações que se invadem em planta não podem ser construídas assim: as duas ficam não verificadas.
+    private static MemberCheckResult WithOverlaps(int id, MemberCheckResult result, IReadOnlyList<(int A, int B, double Depth)> overlaps) =>
+        overlaps.Where(o => o.A == id || o.B == id).Select(o => new CriteriaIssue(CriteriaIssueKind.Error, "FUNDACOES_SOBREPOSTAS",
+                $"A fundação {o.A} invade a {o.B} em {(o.Depth * 100).ToString("0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} cm em planta: afaste, diminua ou junte numa sapata associada."))
+            .ToList() is { Count: > 0 } issues ? result with { Notes = [.. result.Notes, .. issues] } : result;
+
+    /// <summary>
+    /// Pares de fundações cujos retângulos em planta (a × b, centro no primeiro pilar mais o deslocamento, eixo a girado de
+    /// <see cref="Foundation.Rotation"/>) se invadem, com a menor penetração entre os eixos dos dois (m). Encostar não conta.
+    /// </summary>
+    public static IReadOnlyList<(int A, int B, double Depth)> Overlaps(StructuralModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var boxes = model.Foundations.Where(f => f.Columns.Count > 0 && f.A > 0 && f.B > 0 && model.FindNode(f.Columns[0].Node) is not null)
+            .Select(f =>
+            {
+                var n = model.GetNode(f.Columns[0].Node);
+                var (ux, uy) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+                var (cx, cy) = (n.X + f.OffsetX, n.Y + f.OffsetY);
+                (double X, double Y)[] corners = [.. new[] { (-1, -1), (1, -1), (1, 1), (-1, 1) }
+                    .Select(k => (cx + k.Item1 * f.A / 2 * ux - k.Item2 * f.B / 2 * uy, cy + k.Item1 * f.A / 2 * uy + k.Item2 * f.B / 2 * ux))];
+                return (f.Id, Corners: corners, Axes: new[] { (ux, uy), (-uy, ux) });
+            }).OrderBy(b => b.Id).ToList();
+        var list = new List<(int, int, double)>();
+        for (var i = 0; i < boxes.Count; i++)
+        {
+            for (var j = i + 1; j < boxes.Count; j++)
+            {
+                // Eixos separadores dos dois retângulos: a menor sobreposição das projeções é a penetração.
+                var depth = boxes[i].Axes.Concat(boxes[j].Axes).Min(axis =>
+                {
+                    double Lo((double X, double Y)[] c) => c.Min(p => p.X * axis.Item1 + p.Y * axis.Item2);
+                    double Hi((double X, double Y)[] c) => c.Max(p => p.X * axis.Item1 + p.Y * axis.Item2);
+                    return Math.Min(Hi(boxes[i].Corners), Hi(boxes[j].Corners)) - Math.Max(Lo(boxes[i].Corners), Lo(boxes[j].Corners));
+                });
+                if (depth > 1e-3)
+                    list.Add((boxes[i].Id, boxes[j].Id, depth));
+            }
+        }
+
+        return list;
     }
 
     /// <summary>
