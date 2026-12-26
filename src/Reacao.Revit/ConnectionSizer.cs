@@ -235,9 +235,12 @@ internal static class ConnectionSizer
             made = Plate();
         }
 
-        if (Math.Abs(made.Width - width) <= Close && Math.Abs(made.Length - length) > 0.1)
+        // Perto o bastante para as iguais saírem numa linha só da lista, que arredonda ao milímetro.
+        var trim = 0.0;
+        for (var pass = 0; pass < 3 && Math.Abs(made.Width - width) <= Close && Math.Abs(made.Length - length) > 0.02; pass++)
         {
-            Set(("Projection4", length - made.Length));
+            trim += length - made.Length;
+            Set(("Projection4", trim));
             made = Plate();
         }
 
