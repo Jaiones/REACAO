@@ -628,7 +628,12 @@ public sealed partial class FoundationsViewModel : ObservableObject
                 return;
             }
 
-            loads.Add(new FoundationLoad(row.Name, row.Ultimate, n, ma, mb, ha, hb));
+            loads.Add(new FoundationLoad(row.Name, row.Ultimate, n, ma, mb, ha, hb)
+            {
+                // Acréscimo do solo com vento principal (NBR 6122:2019, 6.3.2) pela combinação de mesmo nome do último cálculo.
+                SoilFactor = row.Ultimate || _results().Model is not { } calc ? 1
+                    : Reacao.Editor.Results.FoundationChecks.SoilFactor(calc, row.Name, Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria).WindSoilIncrease),
+            });
         }
 
         if (_loadsFrom is { } from && !(from.Results.TryGetTarget(out var used) && ReferenceEquals(used, _results())))

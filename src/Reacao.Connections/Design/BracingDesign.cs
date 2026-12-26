@@ -1998,6 +1998,12 @@ public static class BracingDesign
 
             if (BracingTemplates.ReadChannelJoint(model, c) is { } uj)
             {
+                if (uj.Webs.FirstOrDefault(x => BracingTemplates.ThroughWeb(uj.Chord, x.Brace, c.Node)) is { Brace: { } across })
+                {
+                    return (null, null, $"Ligação {c.Id}: a barra {across.Id} chega ao banzo {uj.Chord.Id} pelo lado da alma, sem aba onde soldar. "
+                        + "Gire o banzo 180° (abas para as barras de alma) e gere a ligação de novo.");
+                }
+
                 var axis = BracingTemplates.Direction(uj.Chord, c.Node);
                 var webs = uj.Webs.Select(x =>
                 {

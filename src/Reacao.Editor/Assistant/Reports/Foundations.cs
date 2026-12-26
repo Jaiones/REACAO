@@ -49,7 +49,10 @@ public static partial class AssistantReports
                     // O pilar age na fundação com o oposto da reação (como FoundationsViewModel.FromModel), já nos eixos a e b.
                     var r = x.State!.Reaction(node);
                     var (ma, mb, ha, hb) = (-r.My, r.Mx, -r.Fx, -r.Fy);
-                    return new FoundationLoad(x.c.Name, x.c.Ultimate, r.Fz, ma * cos + mb * sin, -ma * sin + mb * cos, ha * cos + hb * sin, -ha * sin + hb * cos);
+                    return new FoundationLoad(x.c.Name, x.c.Ultimate, r.Fz, ma * cos + mb * sin, -ma * sin + mb * cos, ha * cos + hb * sin, -ha * sin + hb * cos)
+                    {
+                        SoilFactor = x.c.Ultimate ? 1 : FoundationChecks.SoilFactor(set!.Model!, x.c.Name, FoundationChecks.Criteria(document.DesignCriteria).WindSoilIncrease),
+                    };
                 })];
             var result = FoundationDesigner.Check(f, LoadsAt, n => document.Nodes.TryGetValue(n, out var p) ? (p.X, p.Y) : (0, 0),
                 FoundationChecks.Criteria(document.DesignCriteria), seismic: document.SeismicCases.Count > 0 || document.LoadCases.Any(c => c.Nature == Reacao.Core.Model.LoadNature.Seismic));

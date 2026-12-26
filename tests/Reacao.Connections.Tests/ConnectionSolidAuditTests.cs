@@ -88,7 +88,7 @@ public class ConnectionSolidAuditTests
                 ("viga quebrada", ClassicTemplatesTests.Cranked),
                 ("vigas dos dois lados", ClassicTemplatesTests.TwoSidesModel),
                 ("prédio de aço", () => SteelBuildingTests.Building()),
-                ("treliça de U", ChannelTrussTests.Truss),
+                ("treliça de U", () => ChannelTrussTests.Truss()),
                 ("diagonal de cantoneira", () => BracingDesignTests.Frame(P("L 63,50 x 6,35"), new MemberDesign { Role = MemberRole.Brace })),
                 ("diagonal de tubo", () => BracingDesignTests.Frame(P("Tubo Ø 101,60 x 4,25"), new MemberDesign { Role = MemberRole.Brace })),
                 ("terça sobre viga I", () => Purlin(P("VS 450 x 51"), P("Ue 200 x 75 x 20 x 2,00"), 0)),

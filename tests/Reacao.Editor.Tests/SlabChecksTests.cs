@@ -939,10 +939,14 @@ public sealed class SlabChecksTests
     // físico da viga (nó + trecho rígido) e precisa ligar-se a ela como na viga sem trecho. Antes a borda ficava solta:
     // flecha de 54 mm para 7 m e os pilares desse lado com 7 de 28 kN, sem aviso. Equilíbrio: metade da carga em cada
     // viga (laje armada numa direção apoiada em dois lados, Martha, Análise de Estruturas, 2. ed., 2017, cap. 3).
+    // Com os dois pilares recuados para dentro da laje (viga paralela à linha dos nós), a malha tem nós na linha dos nós e
+    // na borda no mesmo ponto da barra: antes dava "barra de comprimento nulo" e o cálculo parava.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Slab_edge_connects_to_a_beam_with_a_transverse_rigid_offset(bool lattice)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Slab_edge_connects_to_a_beam_with_a_transverse_rigid_offset(bool lattice, bool parallel)
     {
         (double Uz, double Side) Solve(double e)
         {
@@ -956,7 +960,7 @@ public sealed class SlabChecksTests
         StructuralModel Model(double e)
         {
             var m = new StructuralModel();
-            Node[] top = [m.AddNode(1, 0, 0, 3), m.AddNode(2, 4, 0, 3), m.AddNode(3, 0, 2 + e, 3), m.AddNode(4, 4, 2, 3)];
+            Node[] top = [m.AddNode(1, 0, 0, 3), m.AddNode(2, 4, 0, 3), m.AddNode(3, 0, parallel ? 2 - e : 2 + e, 3), m.AddNode(4, 4, parallel ? 2 - e : 2, 3)];
             var column = new Section("P 30x30", 0.09, 6.75e-4, 6.75e-4, 1.14e-3);
             var beam = new Section("V 15x40", 0.06, 8e-4, 1.125e-4, 3.6e-4);
             var id = 1;
@@ -968,7 +972,7 @@ public sealed class SlabChecksTests
             }
 
             m.AddMember(new Member(id++, top[0], top[1], beam, C30));
-            m.AddMember(new Member(id++, top[2], top[3], beam, C30) { OffsetAtStart = new Vector3(0, -e, 0) });
+            m.AddMember(new Member(id++, top[2], top[3], beam, C30) { OffsetAtStart = new Vector3(0, parallel ? e : -e, 0), OffsetAtEnd = new Vector3(0, parallel ? e : 0, 0) });
             var dir = new Vector3(0, 1, 0);
             m.SetPlate(new Plate(1, [new(0, 0, 3), new(4, 0, 3), new(4, 2, 3), new(0, 2, 3)], 0.14, C30, 0.4)
             {
