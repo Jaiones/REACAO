@@ -97,6 +97,7 @@ public sealed class BarPreferenceTests
     [InlineData(ConcreteCriteriaKeys.MaxLayers, "1.5")]
     [InlineData(ConcreteCriteriaKeys.SlabDeflection, "0")]
     [InlineData(ConcreteCriteriaKeys.LongTermLoadingMonths, "90")]
+    [InlineData(ConcreteCriteriaKeys.FixedCreep, "-1")]
     [InlineData(ConcreteCriteriaKeys.MaxSteelRatio, "5")]
     public void Invalid_value_is_refused(string key, string value) =>
         Assert.Contains(key, Assert.Throws<FormatException>(() => ConcreteCriteria.FromOptions(new Dictionary<string, string> { [key] = value })).Message);

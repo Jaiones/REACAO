@@ -345,14 +345,15 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var (m1, m2, m0) = (service[0].My, service[^1].My, service.Max(s => s.My));
         var (span, left, right, a1, a2, ei) = Equivalent(m1, m0, m2);
         var factor = ecs * span.Ic / ei;
-        var creep = BeamDeflection.CreepFactor(criteria.LongTermLoadingMonths);
+        var creep = criteria.Creep;
         var total = Math.Abs(elastic) * factor * (1 + creep);
         // Balanço: o vão equivalente é o dobro do comprimento (Tabela 13.3).
         var spanL = L * forces.DeflectionSpanFactor(m.Id);
         var allowed = model.EffectiveDesign(m).Deflection?.Total?.Allowed(spanL) ?? spanL / 250;
-        var u = total / allowed;
-        List<MemberCheck> checks = [new MemberCheck("FLECHA", "Flecha total", Norm with { Item = "17.3.2.1 e Tabela 13.3" }, qp, L / 2, u,
-            Step("FLECHA", "Flecha total com fissuração e fluência", "δ = δel·Ecs·Ic/(EI)eq·(1 + αf) ≤ δlim", u,
+        var camber = criteria.Camber ? BeamDeflection.Camber(total, allowed, spanL) : 0;
+        var u = (total - camber) / allowed;
+        List<MemberCheck> checks = [new MemberCheck("FLECHA", camber > 0 ? $"Flecha total, com contraflecha de {(camber * 1000).ToString("0.#", CultureInfo.GetCultureInfo("pt-BR"))} mm" : "Flecha total", Norm with { Item = "17.3.2.1 e Tabela 13.3" }, qp, L / 2, u,
+            Step("FLECHA", "Flecha total com fissuração e fluência", camber > 0 ? "δ = δel·Ecs·Ic/(EI)eq·(1 + αf); δ − δc ≤ δlim" : "δ = δel·Ecs·Ic/(EI)eq·(1 + αf) ≤ δlim", u,
                 Sym("δel", Math.Abs(elastic), "m", bending < 1 ? $"flecha elástica com EcIc integral (a do cálculo, com {bending:0.##}·EcIc de 15.7.3, vezes {bending:0.##})" : "flecha elástica do cálculo (quase permanente)"),
                 Sym("M1", m1, "kN·m", "momento no apoio inicial"), Sym("M0", m0, "kN·m", "maior momento positivo"), Sym("M2", m2, "kN·m", "momento no apoio final"),
                 Sym("Mr", span.Mr, "kN·m", "momento de fissuração"),
@@ -360,7 +361,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 Sym("(EI)eq,1", a1 > 0 ? left.EI : double.NaN, "kN·m²", "rigidez no trecho negativo inicial (a1 = 0,15·ℓ)"),
                 Sym("(EI)eq,2", a2 > 0 ? right.EI : double.NaN, "kN·m²", "rigidez no trecho negativo final (a2 = 0,15·ℓ)"),
                 Sym("(EI)eq", ei, "kN·m²", a1 + a2 > 0 ? "rigidez ponderada (Figura 17.3)" : "rigidez equivalente"),
-                Sym("αf", creep, "", "fator da flecha diferida"), Sym("δ", total, "m", "flecha total"), Sym("δlim", allowed, "m", "flecha limite")))];
+                Sym("αf", creep, "", criteria.FixedCreep is null ? "fator da flecha diferida" : "fator da flecha diferida, digitado no critério"), Sym("δ", total, "m", "flecha total"),
+                Sym("δc", camber > 0 ? camber : double.NaN, "m", "contraflecha, até ℓ/350 (Tabela 13.3)"), Sym("δlim", allowed, "m", "flecha limite")))];
 
         // Depois da parede (Tabela 13.3, efeitos em elementos não estruturais): da flecha final sai só o que com certeza veio
         // antes, a imediata do caso que tem apenas o peso próprio, com a rigidez do momento dele (a maior, desconta menos).

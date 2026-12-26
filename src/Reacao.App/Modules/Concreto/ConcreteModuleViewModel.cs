@@ -167,6 +167,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _wallDeflection = "";
     [ObservableProperty] private string _slabDeflection = "";
     [ObservableProperty] private string _longTermAge = "";
+    [ObservableProperty] private string _fixedCreep = "";
+    [ObservableProperty] private bool _camber;
+    [ObservableProperty] private bool _slabCamber;
     [ObservableProperty] private string _slabTwist = "";
     [ObservableProperty] private string _slabWallDeflection = "";
     [ObservableProperty] private bool _slabCriticalSection;
@@ -248,6 +251,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         (SlabDeflection, SlabWallDeflection) = (V(ConcreteCriteriaKeys.SlabDeflection) ?? "", V(ConcreteCriteriaKeys.SlabWallDeflection) ?? "");
         LongTermAge = V(ConcreteCriteriaKeys.LongTermLoadingMonths) ?? "";
         SlabCriticalSection = V(ConcreteCriteriaKeys.SlabCriticalSection) == "true";
+        FixedCreep = V(ConcreteCriteriaKeys.FixedCreep) ?? "";
+        (Camber, SlabCamber) = (ByRole(ConcreteCriteriaKeys.Camber, columns: false) == "true", V(ConcreteCriteriaKeys.SlabCamber) == "true");
         MaxLayers = ByRole(ConcreteCriteriaKeys.MaxLayers, columns: false) ?? "";
         (BeamSteelRatio, ColumnSteelRatio) = (ByRole(ConcreteCriteriaKeys.MaxSteelRatio, columns: false) ?? "", ByRole(ConcreteCriteriaKeys.MaxSteelRatio, columns: true) ?? "");
         static IReadOnlyList<double> Bars(string? list, IReadOnlyList<double> standard) => list is null ? standard
@@ -304,6 +309,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         var beams = Role(Cover, Stirrup, LibraryRows.Where(r => r.Beam), StirrupStep, StirrupMax, BeamSteelRatio);
         beams[ConcreteCriteriaKeys.StirrupMinSpacing] = Text(Read(StirrupMin, 0.01));
         beams[ConcreteCriteriaKeys.MaxLayers] = Text(Read(MaxLayers));
+        beams[ConcreteCriteriaKeys.Camber] = Camber ? "true" : null;
         static string List(IEnumerable<LibraryRow> rows) => string.Join(";", rows.Select(r => (r.Diameter * 1000).ToString("0.#", CultureInfo.InvariantCulture)));
         return new(new Dictionary<string, string?>
         {
@@ -318,6 +324,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.SlabDeflection] = Text(Read(SlabDeflection)),
             [ConcreteCriteriaKeys.SlabWallDeflection] = Text(Read(SlabWallDeflection)),
             [ConcreteCriteriaKeys.SlabCriticalSection] = SlabCriticalSection ? "true" : null,
+            [ConcreteCriteriaKeys.FixedCreep] = Text(Read(FixedCreep)),
+            [ConcreteCriteriaKeys.SlabCamber] = SlabCamber ? "true" : null,
             [ConcreteCriteriaKeys.SlabSpacingStep] = Text(Read(SlabStep, 0.01)),
             [ConcreteCriteriaKeys.SlabMinSpacing] = Text(Read(SlabMin, 0.01)),
             [ConcreteCriteriaKeys.SlabMaxSpacing] = Text(Read(SlabMax, 0.01)),

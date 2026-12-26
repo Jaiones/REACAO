@@ -129,7 +129,7 @@
             </StackPanel>
           </TabItem>
           <TabItem Header="{l:Tr concreteModule.settings.design}">
-            <Grid ColumnDefinitions="300,130,130,130" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" Margin="12,0,0,0">
+            <Grid ColumnDefinitions="300,130,130,130" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" Margin="12,0,0,0">
               <TextBlock Text="{l:Tr concreteModule.exposure}" VerticalAlignment="Center" />
               <ComboBox Grid.Column="1" Grid.ColumnSpan="3" ItemsSource="{Binding Exposures}" SelectedIndex="{Binding Exposure}" HorizontalAlignment="Stretch" Margin="2" />
               <TextBlock Grid.Row="1" Grid.Column="1" Text="{l:Tr concreteModule.for.beams}" Classes="text2" FontSize="12" Margin="4,0" />
@@ -153,7 +153,12 @@
               <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding LoadingAge}" Margin="2" />
               <TextBlock Grid.Row="8" Text="{l:Tr concreteModule.longTermAge}" ToolTip.Tip="{l:Tr concreteModule.longTermAge.note}" VerticalAlignment="Center" />
               <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding LongTermAge}" PlaceholderText="1" ToolTip.Tip="{l:Tr concreteModule.longTermAge.note}" Margin="2" />
-              <CheckBox Grid.Row="9" Grid.ColumnSpan="4" IsChecked="{Binding SlabCriticalSection}" Content="{l:Tr concreteModule.slabCritical}" ToolTip.Tip="{l:Tr concreteModule.slabCritical.note}" Margin="0,2" />
+              <TextBlock Grid.Row="9" Text="{l:Tr concreteModule.fixedCreep}" ToolTip.Tip="{l:Tr concreteModule.fixedCreep.note}" VerticalAlignment="Center" />
+              <TextBox Grid.Row="9" Grid.Column="1" Text="{Binding FixedCreep}" PlaceholderText="{l:Tr concreteModule.fixedCreep.auto}" ToolTip.Tip="{l:Tr concreteModule.fixedCreep.note}" Margin="2" />
+              <TextBlock Grid.Row="10" Text="{l:Tr concreteModule.camber}" ToolTip.Tip="{l:Tr concreteModule.camber.note}" VerticalAlignment="Center" />
+              <CheckBox Grid.Row="10" Grid.Column="1" IsChecked="{Binding Camber}" IsEnabled="{Binding HasBeamCriteria}" ToolTip.Tip="{l:Tr concreteModule.camber.note}" Margin="2" />
+              <CheckBox Grid.Row="10" Grid.Column="3" IsChecked="{Binding SlabCamber}" ToolTip.Tip="{l:Tr concreteModule.camber.note}" Margin="2" />
+              <CheckBox Grid.Row="11" Grid.ColumnSpan="4" IsChecked="{Binding SlabCriticalSection}" Content="{l:Tr concreteModule.slabCritical}" ToolTip.Tip="{l:Tr concreteModule.slabCritical.note}" Margin="0,2" />
             </Grid>
           </TabItem>
           <TabItem Header="{l:Tr concreteModule.settings.detailing}">

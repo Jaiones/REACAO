@@ -626,6 +626,7 @@ public static partial class ProjectMemorial
     }
 
     private static string DeflectionText(SlabServiceRow r) => $"{N(r.Deflection * 1000, "0.0")} / {N(r.DeflectionLimit * 1000, "0.0")}"
+        + (r.Camber > 0 ? $"; contraflecha {N(r.Camber * 1000, "0.#")}" : "")
         + (r.WallDeflection is { } wall ? $"; depois da parede {N(wall * 1000, "0.0")} / {N(r.WallLimit!.Value * 1000, "0.0")}" : "");
 
     /// <summary>Lajes maciças, nervuradas e punção (as mesmas contas da tela do concreto, <see cref="SlabChecks"/>).</summary>
