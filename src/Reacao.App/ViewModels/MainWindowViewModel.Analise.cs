@@ -317,6 +317,11 @@ public sealed partial class MainWindowViewModel
         Message = set.HasResults ? _l.Format("analysis.done", set.States.Count) : _l.Format("analysis.failed", errors);
         if (set.Messages.Any(m => m.Code == Reacao.Editor.Results.AnalysisRunner.CombinationsMissingCode))
             Message += " " + _l["checks.combinationsNotGenerated"];
+        // P-Delta com rigidez única (#1312): o aviso vai para a mensagem, com o texto inteiro do de compressão (contra a segurança).
+        if (set.Messages.FirstOrDefault(m => m.Code == "PDELTA_RIGIDEZ_UNICA_COMPRESSAO") is { } squeezed)
+            Message += " " + _l["analysis.pdelta.single.warning"] + " " + squeezed.Text;
+        else if (set.Messages.Any(m => m.Code == "PDELTA_RIGIDEZ_UNICA"))
+            Message += " " + _l["analysis.pdelta.single.used"];
         if (set.HasResults)
         {
             Ribbon.Select(RibbonTab.Results);

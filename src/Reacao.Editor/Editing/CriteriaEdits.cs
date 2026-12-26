@@ -52,7 +52,7 @@ public static class CriteriaEdits
     /// P-Delta das combinações (formato 7, ADR 0050): ligado ou não, a tolerância do esforço normal entre iterações e o
     /// máximo de iterações (formato 13, ADR 0057).
     /// </summary>
-    public static EditCommand SetPDelta(bool? enabled = null, double? tolerance = null, int? maxIterations = null) =>
+    public static EditCommand SetPDelta(bool? enabled = null, double? tolerance = null, int? maxIterations = null, bool? singleGeometricStiffness = null) =>
         new("edit.setPDelta", d =>
         {
             if (tolerance is { } t && !(t > 0 && double.IsFinite(t)))
@@ -64,6 +64,7 @@ public static class CriteriaEdits
                 Enabled = enabled ?? d.Analysis.PDelta.Enabled,
                 Tolerance = tolerance ?? d.Analysis.PDelta.Tolerance,
                 MaxIterations = maxIterations ?? d.Analysis.PDelta.MaxIterations,
+                SingleGeometricStiffness = singleGeometricStiffness ?? d.Analysis.PDelta.SingleGeometricStiffness,
             };
             return p == d.Analysis.PDelta ? d : d with { Analysis = d.Analysis with { PDelta = p } };
         });
