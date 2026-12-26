@@ -41,11 +41,12 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 27. #1319: Bases engastadas de pilar de perfil I: verifique de novo (solda do pilar na placa).
 28. #1348: Lajes por faixas em plano inclinado com pressão normal (vento no telhado): calcule de novo.
 29. #1348: Laje nervurada em grelha com fator de rigidez abaixo de 1: refaça a estabilidade global.
-30. #1356: Emendas com talas: verifique de novo (rasgamento da tala e da mesa).
-31. #1356: Pés de escada: verifique de novo (tração com corte no chumbador).
-32. #1356: Chapa de extremidade estendida, joelho e cumeeira: verifique de novo (pressão de contato na cortante).
-33. #1365: Sismo por espectro com modos abaixo de 90 % da massa: aumente os modos e calcule de novo.
-34. #1313: Vigas I com carga concentrada no meio do vão: verifique de novo (alma sob a carga, NBR 8800 5.7).
+30. #1387: Lajes com o contorno começando por um lado em Y, com lado inclinado ou com cabos: verifique de novo (armaduras de x e y trocadas).
+31. #1356: Emendas com talas: verifique de novo (rasgamento da tala e da mesa).
+32. #1356: Pés de escada: verifique de novo (tração com corte no chumbador).
+33. #1356: Chapa de extremidade estendida, joelho e cumeeira: verifique de novo (pressão de contato na cortante).
+34. #1365: Sismo por espectro com modos abaixo de 90 % da massa: aumente os modos e calcule de novo.
+35. #1313: Vigas I com carga concentrada no meio do vão: verifique de novo (alma sob a carga, NBR 8800 5.7).
 
 ### Aço e estabilidade (v0.4)
 

@@ -42,6 +42,11 @@ public static class SafetyFixes
     // Formato que passou a gravar o nível: arquivo desse formato em diante sem nível veio de um antigo aberto e salvo.
     private const int LevelFormat = 50;
 
+    // A malha segue o primeiro lado do contorno; as barras, o eixo x da placa.
+    private static bool SlabAxesDiffer(Plate p) => p.Kind == PlateKind.Slab && (p.Tendons is { Count: > 0 } || p.DesignAxes().X is var x
+        && p.Outline.Select((a, i) => (Side: p.Outline[(i + 1) % p.Outline.Count] - a, First: i == 0)).Any(e => Math.Abs(Vector3.Dot(e.Side, x)) / Math.Max(e.Side.Length, 1e-9)
+            is var c && (e.First ? c < 0.999 : c is > 0.001 and < 0.999)));
+
     /// <summary>Em ordem de entrada na lista: nunca inserir no meio, só no fim (o nível N quer dizer "as N primeiras").</summary>
     public static IReadOnlyList<Fix> All { get; } = new Fix[]
     {
@@ -75,6 +80,7 @@ public static class SafetyFixes
         new(1319, 49, Connections, "bases engastadas de pilar de perfil I: verifique de novo (solda do pilar na placa)"),
         new(1348, 50, m => m.Wind is null ? [] : Plates(m), "lajes por faixas em plano inclinado com pressão normal (vento no telhado): calcule de novo"),
         new(1348, 50, m => Plates(m), "laje nervurada em grelha com fator de rigidez abaixo de 1: refaça a estabilidade global"),
+        new(1387, 50, m => m.Plates.Where(p => IsConcrete(p.Material) && SlabAxesDiffer(p)).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes com o contorno começando por um lado em Y, com lado inclinado ou com cabos: verifique de novo (armaduras de x e y trocadas)"),
         new(1356, 50, Connections, "emendas com talas: verifique de novo (rasgamento da tala e da mesa)"),
         new(1356, 50, Connections, "pés de escada: verifique de novo (tração com corte no chumbador)"),
         new(1356, 50, Connections, "chapa de extremidade estendida, joelho e cumeeira: verifique de novo (pressão de contato na cortante)"),

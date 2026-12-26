@@ -37,15 +37,28 @@ public static class PendingChecks
         "FURO_SECAO_REMANESCENTE", // furo na alma de viga de concreto sem a dispensa da 13.2.5.1
         "VIGA_PAREDE_DETALHAMENTO", // viga-parede por bielas e tirantes: a armadura própria não sai no detalhamento
         "VIGA_PAREDE_APOIO", // viga-parede sem pilar no apoio: tensão no apoio com a espessura como largura
-                "MALHA_LAJE_GROSSA", // viga sob laje de triângulos ou cascas à mão acima de 0,25 m: parte da carga desce direto no pilar
+        "MALHA_LAJE_GROSSA", // viga sob laje de triângulos ou cascas à mão acima de 0,25 m: parte da carga desce direto no pilar
         "ARMADURA_SUSPENSAO", // apoio indireto (18.3.6): atende só com os estribos de suspensão, que não entram no detalhamento
         "COMPOSTA_PRESILHAS_DIMENSIONAMENTO", // coluna com presilhas: presilhas e ligações não dimensionadas
         "COMPOSTA_FLUXO_CISALHAMENTO", // composta com presilhas ou solda intermitente fletida no eixo de simetria
         "MADEIRA_LIGACAO_ESPACAMENTOS", // ligação por pinos sem espaçamentos e bordas da NBR 7190-1
         "MADEIRA_AREA_LIQUIDA_PENDENTE", // ligação de madeira na ponta sem os dados para a área líquida
         WebOpeningsNote, // barra com furo na alma que a norma da barra ainda não verifica
+        LocalForcesUnchecked, // forças localizadas (5.7) fora do que a fachada verifica
+        TorsionWarpingUnchecked, // torção de perfil aberto com empenamento (U, I monossimétrico, composta) só por Saint-Venant
+        ColdFormedInteriorCrippling, // enrugamento da alma no apoio interno de terça contínua (NBR 14762, Anexo D)
+        "COMPOSTA_SOLDA_SEM_DADOS", // solda intermitente sem trecho ou perna: trecho mínimo não conferido
         PreliminaryBaseNote, // base de apoio pré-dimensionada pelo programa, não gravada no modelo
     };
+
+    /// <summary>Forças localizadas na alma e na mesa (5.7) não verificadas na barra.</summary>
+    public const string LocalForcesUnchecked = "FORCAS_LOCALIZADAS_NAO_VERIFICADAS";
+
+    /// <summary>Torção de perfil aberto em que o empenamento conta, verificada só por Saint-Venant (5.5.2).</summary>
+    public const string TorsionWarpingUnchecked = "TORCAO_SAINT_VENANT";
+
+    /// <summary>Enrugamento da alma no apoio interno de barra formada a frio contínua (NBR 14762, Anexo D).</summary>
+    public const string ColdFormedInteriorCrippling = "NBR14762_ENRUGAMENTO_APOIO_INTERNO";
 
     /// <summary>Laje mista contínua (Anexo N): momento negativo sem a armadura negativa e a fissuração verificadas.</summary>
     public const string CompositeSlabHogging = "LAJE_MISTA_MOMENTO_NEGATIVO";
