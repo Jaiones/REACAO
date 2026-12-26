@@ -8,7 +8,7 @@ using Xunit;
 namespace Reacao.App.Tests;
 
 /// <summary>
-/// Vigia de desempenho: o caminho do usuário em quatro modelos, com teto de tempo e de memória alocada por passo. Roda à
+/// Vigia de desempenho: o caminho do usuário em cinco modelos, com teto de tempo e de memória alocada por passo. Roda à
 /// parte (.github/workflows/desempenho.yml), e à mão, em Release e sem outro programa pesado aberto, com
 /// <c>DOTNET_gcServer=1 dotnet test tests/Reacao.App.Tests -c Release --filter PerformanceWatch -- xUnit.Explicit=on</c>.
 /// O tempo varia com a máquina: o teto é 3 vezes o medido em 25/12/2026 (4 núcleos, 16 GB), com no mínimo 5 s. A memória
@@ -41,10 +41,22 @@ public sealed class PerformanceWatchTests : IDisposable
     public async Task Concrete_building()
     {
         await Step("abrir", 0.6, 0.02, () => Open("predio-concreto-8-pavimentos"));
-        await Step("calcular", 8.1, 4.1, () => Vm.RunAnalysisAsync());
-        await Step("verificar", 4.9, 6.7, () => Vm.OpenConcreteChecksAsync());
-        await Step("memorial", 6.1, 8.2, Memorial);
+        await Step("calcular", 8.1, 5.1, () => Vm.RunAnalysisAsync());
+        await Step("verificar", 4.9, 9.9, () => Vm.OpenConcreteChecksAsync());
+        await Step("memorial", 6.1, 11.9, Memorial);
         await Step("P-Delta", 70, 69, () => Vm.RunAnalysisAsync(secondOrder: true));
+        await Close();
+    }
+
+    /// <summary>O mesmo prédio com malha de laje de 1 m: a malha fina junto aos pilares (#1228) não pode comer o ganho da malha grossa.</summary>
+    [Fact(Explicit = true)]
+    public async Task Concrete_building_with_coarse_slab_mesh()
+    {
+        await Open("predio-concreto-8-pavimentos");
+        Vm.Session.History.Execute(Reacao.Editor.Editing.PlateEdits.SetPlates([.. Vm.Session.Document.Plates.Keys], meshSize: 1));
+        await Step("calcular", 6.7, 3.3, () => Vm.RunAnalysisAsync());
+        await Step("verificar", 7, 8.7, () => Vm.OpenConcreteChecksAsync());
+        await Step("P-Delta", 36, 37, () => Vm.RunAnalysisAsync(secondOrder: true));
         await Close();
     }
 

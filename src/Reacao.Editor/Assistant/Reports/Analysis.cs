@@ -9,7 +9,9 @@ public static partial class AssistantReports
     private static readonly object AnalysisLock = new();
 
     // Presa ao documento: em outro projeto o cálculo anterior (centenas de megabytes) sai da memória com ele.
-    private static readonly ConditionalWeakTable<ModelDocument, ResultSet> LastAnalysis = [];
+    private static readonly ConditionalWeakTable<ModelDocument, Kept> LastAnalysis = [];
+
+    private sealed record Kept(ResultSet Result, bool ConnectionStiffness);
 
     /// <summary>
     /// Cancelamento do pedido em curso (o cliente de IA desistiu): o servidor põe aqui o token da chamada, e os cálculos
@@ -21,18 +23,27 @@ public static partial class AssistantReports
     /// O cálculo do <see cref="AnalysisRunner.Run"/> para as leituras do assistente, guardando o último: numa conversa a IA
     /// lê resultados, verificações, revisão e ligações do mesmo arquivo em seguida, e cada leitura refazia a análise
     /// inteira (110 s cada no galpão com ponte rolante de 1.296 combinações). O documento é imutável, então o mesmo
-    /// objeto dá o mesmo resultado.
+    /// objeto dá o mesmo resultado, enquanto a opção da rigidez das ligações, que fica fora dele, for a mesma.
     /// </summary>
     public static ResultSet Analyze(ModelDocument document)
     {
         lock (AnalysisLock)
         {
-            if (LastAnalysis.TryGetValue(document, out var last))
-                return last;
+            if (LastAnalysis.TryGetValue(document, out var last) && last.ConnectionStiffness == AnalysisRunner.UseConnectionStiffness)
+                return last.Result;
             var result = AnalysisRunner.Run(document, version: 0, Cancel.Value);
-            LastAnalysis.Clear();
-            LastAnalysis.Add(document, result);
+            Reuse(document, result);
             return result;
+        }
+    }
+
+    /// <summary>Guarda um cálculo já feito (a análise linear do Reação deste documento, com as opções de agora) para as leituras seguintes.</summary>
+    public static void Reuse(ModelDocument document, ResultSet result)
+    {
+        lock (AnalysisLock)
+        {
+            LastAnalysis.Clear();
+            LastAnalysis.Add(document, new Kept(result, AnalysisRunner.UseConnectionStiffness));
         }
     }
 }

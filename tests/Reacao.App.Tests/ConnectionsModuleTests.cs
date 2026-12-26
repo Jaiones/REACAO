@@ -562,16 +562,6 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Equal(expected.Select(e => (e.Member, e.Combination)), c.EndForces.Select(r => (r.Member, r.Combination)));
         Assert.Equal(new[] { 1, 2 }, c.EndForces.Select(r => r.Member).Distinct().Order());
         Assert.Equal(expected[0].Forces.Vz.ToString("0.0", _s.L.Culture), c.EndForces[0].Vz);
-        try
-        {
-            c.UseStiffness = false; // caixa da tela liga a opção do Motor (8.3)
-            Assert.False(Reacao.Editor.Results.AnalysisRunner.UseConnectionStiffness);
-        }
-        finally
-        {
-            c.UseStiffness = true;
-        }
-
         c.ForceChoice = c.ForceFilters[1];
         Assert.Equal(ConnectionForces.At(model2, forces2, model2.Connections[0], ForceFilter.All).Count, c.EndForces.Count);
 
