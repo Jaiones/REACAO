@@ -115,6 +115,30 @@ public sealed class OtherAnalysesTests
         Assert.Equal(stat.States.Count + set.States.Count, both.States.Count);
     }
 
+    /// <summary>
+    /// Espectro com modos de menos (NBR 15421:2006, 10.1, pede 90% da massa em cada direção do sismo): com um modo só, o
+    /// programa dobra os modos sozinho até os 90% em X e diz quantos usou; sem tempo para isso, fica o aviso.
+    /// </summary>
+    [Fact]
+    public void Seismic_case_raises_the_modes_until_the_mass_is_reached()
+    {
+        var d = Example();
+        d = d with { SeismicCases = [new SeismicCase("Sismo X", new TabulatedSpectrum([0, 0.5, 2], [2, 2, 0.5])) { FactorY = 0 }] };
+        d = d with { Analysis = d.Analysis with { Modal = d.Analysis.Modal with { Modes = 1 } } };
+        double Captured(ResultSet set) => set.States.Where(s => s.Mode is not null).Sum(s => s.Mode!.MassRatio![0]);
+
+        var set = AnalysisRunner.RunModal(d, 1, TestContext.Current.CancellationToken);
+        Assert.True(Captured(set) >= AnalysisRunner.SeismicMassRatio, Captured(set).ToString());
+        Assert.Contains(set.Messages, m => m.Code == "ESPECTRO_MODOS_AUMENTADOS" && m.Text.Contains("de 1 para"));
+        Assert.DoesNotContain(set.Messages, m => m.Code == "ESPECTRO_MASSA_INSUFICIENTE");
+
+        var model = ModelBridge.ToModel(d);
+        var one = ModalAnalysis.Run(model, 1);
+        Assert.True(one.Modes.Sum(m => m.MassRatio[0]) < AnalysisRunner.SeismicMassRatio);
+        var messages = new List<ResultMessage>();
+        Assert.Same(one, AnalysisRunner.MoreModesForSeismic(model, one, new ModalOptions(), messages, TestContext.Current.CancellationToken, TimeSpan.Zero));
+    }
+
     [Fact]
     public void Buckling_uses_the_first_combination_by_default_and_gives_the_factors()
     {

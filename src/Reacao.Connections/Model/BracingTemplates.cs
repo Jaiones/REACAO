@@ -1803,7 +1803,8 @@ public static class BracingTemplates
 
                 // O apoio cujo plano com a diagonal contém outra barra do nó (o painel do contraventamento: pilar e escora na
                 // parede, viga e escora na cobertura) vem antes; senão a diagonal de parede iria para a viga do beiral.
-                var choice = here.Except(braces.Except(cutChords)).Where(m => m != brace && m.Design?.Role != MemberRole.Purlin)
+                // Tirante (redondo) não apoia cartela: com o banzo de tubo afinado pela troca, a cartela ia para ele (solda NaN).
+                var choice = here.Except(braces.Except(cutChords)).Where(m => m != brace && m.Design?.Role is not (MemberRole.Purlin or MemberRole.Tie))
                     .Select(m => (Member: m, Plane: PlaneOf(model, node.Id, brace, m)))
                     .Where(x => x.Plane is not null)
                     .OrderByDescending(x => Panel(here, brace, x.Member, node.Id))

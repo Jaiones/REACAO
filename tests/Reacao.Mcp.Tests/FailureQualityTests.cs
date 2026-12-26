@@ -16,7 +16,7 @@ public sealed class FailureQualityTests
     public void Recusas_das_baterias_dizem_o_que_nao_deu_nao_mudam_nada_e_apontam_a_tela()
     {
         var cases = EngineerRequestsTests.Cases().Concat(EngineerRequestsNewTests.Cases()).Concat(EngineerRequestsThirdTests.Cases())
-            .Concat(EngineerRequestsFourthTests.Cases()).Concat(EngineerRequestsFifthTests.Cases()).Concat(EngineerRequestsSixthTests.Cases()).ToList();
+            .Concat(EngineerRequestsFourthTests.Cases()).Concat(EngineerRequestsFifthTests.Cases()).Concat(EngineerRequestsSixthTests.Cases()).Concat(EngineerRequestsSeventhTests.Cases()).ToList();
         var refusals = new List<(string Request, string Text)>();
         var times = new List<double>();
         foreach (var (request, session, json) in cases)

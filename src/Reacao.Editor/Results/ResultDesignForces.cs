@@ -15,14 +15,15 @@ namespace Reacao.Editor.Results;
 public sealed class ResultDesignForces : IDesignForces
 {
     private readonly StructuralModel _model;
-    private readonly Dictionary<string, ResultState> _states;
+    private readonly Dictionary<string, (ResultState Result, int Index)> _states;
     private readonly Dictionary<string, ResultState> _cases;
     private readonly Dictionary<int, Member> _members;
     private readonly IReadOnlyDictionary<int, IReadOnlyList<PieceSpan>> _pieces;
     // As seções só dependem do resultado e a mesma barra é lida mais de uma vez na mesma conta (o memorial verifica e
     // depois refaz a verificação ao detalhar as armaduras); com o vento repartido pelos panos são centenas de seções por
     // combinação. Ficam com esta instância: guardar com o resultado custava ~300 MB no prédio de 8 pavimentos.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string), SectionForces[]> _stations = new();
+    // Por barra, na ordem das combinações: um dicionário só para todas parava as threads a cada vez que crescia.
+    private System.Collections.Concurrent.ConcurrentDictionary<int, SectionForces[]?[]> _stations = new();
 
     // Redução da NBR 6120 (6.12): por trecho de pilar do cálculo, quanto sai da força normal de cada caso variável de uso.
     private readonly Dictionary<int, (string Case, double Cut)[]> _reduction;
@@ -59,8 +60,9 @@ public sealed class ResultDesignForces : IDesignForces
     private static (double, Reacao.Codes.Stability.SwayClass)? Sway(ResultSet set, StructuralModel model, IReadOnlyList<DesignCombination> combinations)
     {
         var states = set.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null).ToDictionary(s => s.Name, s => s.State!);
+        var storeys = new[] { StoreyBuilder.For(model, 0), StoreyBuilder.For(model, 1) };
         var all = combinations.Where(c => c.Ultimate && states.ContainsKey(c.Name)).SelectMany(c => new[] { 0, 1 }.Select(axis => (c, axis)))
-            .AsParallel().Select(p => StoreyBuilder.Build(model, states[p.c.Name], p.axis)).Where(i => i is not null)
+            .AsParallel().Select(p => storeys[p.axis](states[p.c.Name])).Where(i => i is not null)
             .Select(i =>
             {
                 try
@@ -85,7 +87,7 @@ public sealed class ResultDesignForces : IDesignForces
     /// repetiam os elementos finitos dos nós (no galpão do teste, 70 s cada).
     /// </summary>
     public IReadOnlyList<Reacao.Connections.Design.ConnectionCheckResult> ConnectionChecks() =>
-        ConnectionChecksCache.GetValue(Set, _ => Reacao.Connections.Design.ConnectionChecks.Run(_model, this));
+        ConnectionChecksCache.GetValue(Set, _ => Reacao.Connections.Design.ConnectionChecks.Run(AnalysisRunner.WholeOf(_model) ?? _model, this));
 
     public ResultDesignForces(ResultSet set)
     {
@@ -96,7 +98,7 @@ public sealed class ResultDesignForces : IDesignForces
         _members = set.Plumb!.Members.ToDictionary(m => m.Id);
         _pieces = AnalysisRunner.PiecesOf(_model) ?? new Dictionary<int, IReadOnlyList<PieceSpan>>();
         var combinations = set.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null).ToList();
-        _states = combinations.ToDictionary(s => s.Name);
+        _states = combinations.Select((s, i) => (s, i)).ToDictionary(p => p.s.Name, p => p);
         _cases = set.States.Where(s => s.Kind == ResultKind.Case && s.State is not null).GroupBy(s => s.Name).ToDictionary(g => g.Key, g => g.First());
         _touching = new(() => _model.Members.SelectMany(m => new[] { (Node: m.Start.Id, m.Id), (Node: m.End.Id, m.Id) }).ToLookup(t => t.Node, t => t.Id));
         _held = new(() => _model.Supports.Select(s => s.Node.Id)
@@ -188,30 +190,35 @@ public sealed class ResultDesignForces : IDesignForces
 
     public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
     {
-        if (_stations.TryGetValue((memberId, combination), out var known))
-            return known;
+        if (!_states.TryGetValue(combination, out var state))
+            return [];
+        var known = _stations.GetOrAdd(memberId, static (_, n) => new SectionForces[]?[n], _states.Count);
+        if (known[state.Index] is { } stations)
+            return stations;
         // shortcut: passando do teto, esquece tudo e recomeça (as seções são refeitas se pedidas de novo). Com milhares de
         // combinações (galpão com ponte rolante: ~0,9 MB por combinação) a lembrança crescia sem fim; trocar por LRU se a
         // releitura pesar.
         if (Interlocked.Increment(ref _stored) > MaxStored)
         {
-            _stations.Clear();
+            _stations = new();
             Interlocked.Exchange(ref _stored, 1);
         }
 
-        return _stations.GetOrAdd((memberId, combination), Sample(memberId, combination));
+        return known[state.Index] = Sample(memberId, combination, state.Result);
     }
 
     // Barra × combinação guardadas (~1,6 kB cada no galpão com ponte; ~400 MB no teto).
     internal const int MaxStored = 250_000;
     private int _stored;
 
-    private SectionForces[] Sample(int memberId, string combination)
+    private SectionForces[] Sample(int memberId, string combination, ResultState result)
     {
-        if (!_states.TryGetValue(combination, out var result) || Span(memberId) is not { } span)
+        if (Span(memberId) is not { } span)
             return [];
         var length = span.Length;
-        var xs = new SortedSet<double>(Enumerable.Range(0, ResultSampler.Divisions + 1).Select(i => length * i / ResultSampler.Divisions));
+        var xs = new List<double>(ResultSampler.Divisions + 1);
+        for (var i = 0; i <= ResultSampler.Divisions; i++)
+            xs.Add(length * i / ResultSampler.Divisions);
         foreach (var b in result.LoadBreakpoints(memberId))
         {
             if (b > 0 && b < length)
@@ -221,15 +228,20 @@ public sealed class ResultDesignForces : IDesignForces
             }
         }
 
-        return xs.Select(x => At(result, memberId, x, combination)).ToArray();
+        if (xs.Count > ResultSampler.Divisions + 1)
+            xs = xs.Distinct().Order().ToList();
+        var stations = new SectionForces[xs.Count];
+        for (var i = 0; i < stations.Length; i++)
+            stations[i] = At(result, memberId, xs[i], combination);
+        return stations;
     }
 
     /// <summary>Esforços numa posição qualquer da barra, para os pontos do Cb (NBR 8800, 5.4.2.3).</summary>
     public SectionForces? ForcesAt(int memberId, string combination, double x)
     {
-        if (!_states.TryGetValue(combination, out var result) || Span(memberId) is null)
+        if (!_states.TryGetValue(combination, out var state) || Span(memberId) is null)
             return null;
-        return At(result, memberId, x, combination);
+        return At(state.Result, memberId, x, combination);
     }
 
     public SectionForces? CaseForcesAt(int memberId, string loadCase, double x) =>
@@ -244,10 +256,10 @@ public sealed class ResultDesignForces : IDesignForces
     /// entre as pontas do grupo (ou da peça, ADR 00197): deslocamento menos o da corda no mesmo ponto, sem a parcela ao longo da corda.
     /// Amostra a linha elástica em L/20 de cada barra.
     /// </summary>
-    public double? Deflection(int memberId, string combination) => Measure(memberId, _states.GetValueOrDefault(combination))?.Total;
+    public double? Deflection(int memberId, string combination) => Measure(memberId, _states.GetValueOrDefault(combination).Result)?.Total;
 
     /// <summary>A flecha de <see cref="Deflection"/> projetada nos eixos locais z e y da barra (maior de cada um).</summary>
-    public (double Z, double Y)? DeflectionLocal(int memberId, string combination) => Measure(memberId, _states.GetValueOrDefault(combination))?.Local;
+    public (double Z, double Y)? DeflectionLocal(int memberId, string combination) => Measure(memberId, _states.GetValueOrDefault(combination).Result)?.Local;
 
     /// <summary>A flecha de <see cref="DeflectionLocal"/> num caso de carga.</summary>
     public (double Z, double Y)? CaseDeflectionLocal(int memberId, string loadCase) => Measure(memberId, _cases.GetValueOrDefault(loadCase))?.Local;
@@ -256,9 +268,8 @@ public sealed class ResultDesignForces : IDesignForces
     {
         if (result is null || Span(memberId) is null)
             return null;
-        var (members, ends) = Chain(memberId)!.Value;
         // Balanço: a flecha é contra a ponta presa, e não contra a corda, que esconderia o deslocamento da ponta livre.
-        var free = FreeEnd(ends, members.Select(m => m.Id));
+        var (members, ends, free) = Chain(memberId)!.Value;
 
         var a = new Vec3(ends[0].X, ends[0].Y, ends[0].Z);
         var b = new Vec3(ends[1].X, ends[1].Y, ends[1].Z);
@@ -302,10 +313,18 @@ public sealed class ResultDesignForces : IDesignForces
     }
 
     public double DeflectionSpanFactor(int memberId) =>
-        Chain(memberId) is var (members, ends) && FreeEnd(ends, members.Select(m => m.Id)) is not null ? 2 : 1;
+        Chain(memberId) is { FreeEnd: not null } ? 2 : 1;
 
-    /// <summary>Barras em que a flecha é medida (a barra, o grupo de flecha ou a peça) e os dois nós das pontas.</summary>
-    private (List<(int Id, (Node Start, Node End, double Length) Span)> Members, List<Node> Ends)? Chain(int memberId)
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, (List<(int Id, (Node Start, Node End, double Length) Span)> Members, List<Node> Ends, int? FreeEnd)?> _chains = new();
+
+    /// <summary>
+    /// Barras em que a flecha é medida (a barra, o grupo de flecha ou a peça), os dois nós das pontas e a ponta livre; só
+    /// depende do modelo e é pedida em cada combinação.
+    /// </summary>
+    private (List<(int Id, (Node Start, Node End, double Length) Span)> Members, List<Node> Ends, int? FreeEnd)? Chain(int memberId) =>
+        _chains.GetOrAdd(memberId, FindChain);
+
+    private (List<(int Id, (Node Start, Node End, double Length) Span)> Members, List<Node> Ends, int? FreeEnd)? FindChain(int memberId)
     {
         if (Span(memberId) is not { } member)
             return null;
@@ -319,7 +338,7 @@ public sealed class ResultDesignForces : IDesignForces
             members = [(memberId, member)]; // grupo que não forma cadeia: mede só a barra
             ends = [member.Start, member.End];
         }
-        return (members, ends);
+        return (members, ends, FreeEnd(ends, members.Select(m => m.Id)));
     }
 
     /// <summary>Índice da ponta livre quando só uma das duas é: nada mais chega ao nó, nem barra, apoio, casca, sólido ou vínculo.</summary>
@@ -332,7 +351,7 @@ public sealed class ResultDesignForces : IDesignForces
 
     /// <summary>Deslocamento do nó (m) na combinação; nulo quando a combinação ou o nó não existem.</summary>
     public Vec3? NodeDisplacement(int nodeId, string combination) =>
-        _states.TryGetValue(combination, out var result) ? NodeDisplacement(result, nodeId) : null;
+        _states.TryGetValue(combination, out var state) ? NodeDisplacement(state.Result, nodeId) : null;
 
     (double X, double Y, double Z)? IDesignForces.NodeDisplacement(int nodeId, string combination) =>
         NodeDisplacement(nodeId, combination) is { } u ? (u.X, u.Y, u.Z) : null;

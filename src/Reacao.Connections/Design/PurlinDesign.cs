@@ -34,7 +34,10 @@ public sealed record PurlinLayout(int Bolts, double Diameter, double Pitch, doub
     PurlinSeat Seat = PurlinSeat.Welded, double Leg = 0)
 {
     /// <summary>Cantoneira ou chapa dobrada parafusada na mesa (dois parafusos numa linha ao longo da terça).</summary>
-    public bool BoltedSeat => Seat != PurlinSeat.Welded;
+    public bool BoltedSeat => Seat is PurlinSeat.Angle or PurlinSeat.Folded;
+
+    /// <summary>Tê soldado na mesa: a alma é a chapa de apoio, a mesa (largura 2·Leg) é soldada pelas duas bordas.</summary>
+    public bool Tee => Seat == PurlinSeat.Tee;
 
     /// <summary>Do centro dos parafusos da mesa à face da aba em pé: meia aba livre.</summary>
     public double SeatGauge => (Leg - Cleat) / 2;
@@ -69,6 +72,12 @@ public enum PurlinSeat
 
     /// <summary>Chapa dobrada em L parafusada na mesa ("Single purlin folded plate").</summary>
     Folded,
+
+    /// <summary>
+    /// Tê soldado na mesa ("Single purlin tee"): a alma do tê recebe a terça e a mesa do tê, de largura 2·Leg ao longo da
+    /// tesoura, é soldada na mesa da tesoura pelas duas bordas. A captura do Revit não mostra parafusos na mesa (leitura).
+    /// </summary>
+    Tee,
 }
 
 /// <summary>
@@ -146,7 +155,7 @@ public static class PurlinDesign
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(l);
-        if (l.Bolts < 0 || (!l.Welded && !(l.Diameter > 0)) || !(l.EndDistance > 0) || !(l.Cleat > 0) || (!l.BoltedSeat && !(l.WeldLeg > 0)) || (l.BoltedSeat && (l.Welded || !(l.Leg > 2 * l.Cleat))) || (l.Bolts > 1 && !(l.Pitch > 0)))
+        if (l.Bolts < 0 || (!l.Welded && !(l.Diameter > 0)) || !(l.EndDistance > 0) || !(l.Cleat > 0) || (!l.BoltedSeat && !(l.WeldLeg > 0)) || (l.BoltedSeat && (l.Welded || !(l.Leg > 2 * l.Cleat))) || (l.Tee && !(l.Leg > l.Cleat)) || (l.Bolts > 1 && !(l.Pitch > 0)))
         {
             throw new ArgumentException("Ligação da terça com medida inválida.");
         }
@@ -233,6 +242,12 @@ public static class PurlinDesign
             return Parts.Close(root);
         }
 
+        if (l.Tee)
+        {
+            TeeSeat(root, l, plate, n, vWeb, m, b);
+            return Parts.Close(root);
+        }
+
         // Solda: dois filetes de comprimento b; o momento vira binário entre eles.
         var cord = Math.Sqrt(Math.Pow(n / 2, 2) + Math.Pow(vWeb / 2 + m / l.Cleat, 2));
         root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, Nbr8800Connections.FilletEffectiveLength(b, l.WeldLeg), BracingDesign.Fw, force: cord).Trail
@@ -300,6 +315,38 @@ public static class PurlinDesign
         root.Add(Nbr8800Connections.Bearing(Math.Min(l.EndDistance, g) - hole / 2, l.Diameter, t, plate, force: shear).Trail.Titled("Pressão de contato na aba deitada"));
     }
 
+    /// <summary>
+    /// Mesa do tê soldada na mesa da tesoura pelas duas bordas (largura B = 2·Leg): o momento V_lat·h da alma vira o binário
+    /// M/B entre as bordas, somado à metade da cortante da alma; N corre ao longo dos filetes. A mesa do tê, engastada na alma,
+    /// leva a força da borda com braço até a face da alma (Z = b·t²/4). Filete pela NBR 8800 (6.2.5), chapa por 5.4.2.2.
+    /// </summary>
+    private static void TeeSeat(CalcStep root, PurlinLayout l, SteelGrade plate, double n, double vWeb, double moment, double b)
+    {
+        var width = 2 * l.Leg;
+        var edge = moment / width + vWeb / 2;
+        var cord = Math.Sqrt(Math.Pow(n / 2, 2) + edge * edge);
+        root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, Nbr8800Connections.FilletEffectiveLength(b, l.WeldLeg), BracingDesign.Fw, force: cord).Trail
+            .Titled("Solda da mesa do tê na mesa da tesoura, por borda"));
+        var arm = l.Leg - l.Cleat / 2;
+        var mf = moment / width * arm;
+        var mRd = b * l.Cleat * l.Cleat / 4 * plate.Fy / Nbr8800.GammaA1;
+        root.Add(new CalcStep
+        {
+            Id = $"{Prefix}.te.mesa",
+            Title = "Mesa do tê à flexão, junto à alma",
+            Formula = "M_Sd = (M/B)·(B/2 − t/2), M_Rd = b·t²/4·f_y/γ_a1",
+            Value = mRd,
+            Unit = "kN·m",
+            Norm = Nbr8800.Ref("5.4.2.2"),
+            Symbols = new[]
+            {
+                new TrailSymbol("M", moment, "kN·m", "V_lat × altura dos parafusos"), new TrailSymbol("B", width, "m", "largura da mesa do tê"),
+                new TrailSymbol("M_Sd", mf, "kN·m", "força da borda × braço até a alma"), new TrailSymbol("t", l.Cleat, "m", "espessura da mesa do tê"),
+            },
+            Verdict = new TrailVerdict(mf <= mRd, mf / mRd),
+        });
+    }
+
     /// <summary>Os maiores N, V na alma e V lateral na ponta da terça, nas combinações últimas, e a combinação da maior resultante.</summary>
     public static (string Combination, double N, double VWeb, double VLat) Governing(IDesignForces forces, Member m, int node)
     {
@@ -335,6 +382,20 @@ public static class PurlinDesign
     public static IEnumerable<PurlinLayout> Ladder(PurlinSection s, bool welded = false, PurlinSeat seat = PurlinSeat.Welded)
     {
         ArgumentNullException.ThrowIfNull(s);
+        if (seat == PurlinSeat.Tee)
+        {
+            // Mesa do tê de 100 ou 150 mm, da mesma chapa da alma, com os filetes da chapa soldada.
+            foreach (var l in Ladder(s))
+            {
+                foreach (var leg in new[] { 0.050, 0.075 })
+                {
+                    yield return l with { Seat = seat, Leg = leg };
+                }
+            }
+
+            yield break;
+        }
+
         if (seat != PurlinSeat.Welded)
         {
             // Aba deitada de 75 mm (parafuso de 12) ou 90 mm (16): borda livre ≥ 1,5·d com a chapa mais grossa.

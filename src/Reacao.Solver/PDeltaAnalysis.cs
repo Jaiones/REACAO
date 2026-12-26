@@ -137,6 +137,52 @@ public static class PDeltaAnalysis
         return Solve(model, loadCase, tolerance, out _, out _, maxIterations, factors);
     }
 
+    /// <summary>
+    /// Amplificação acima da qual sai PDELTA_PERTO_DA_CRITICA: 2 = fator de flambagem 2 (B2 de 2, bem acima do 1,55 que a
+    /// NBR 8800:2024, 4.10.4, aceita na análise simplificada).
+    /// </summary>
+    internal const double CriticalAmplification = 2.0;
+
+    /// <summary>
+    /// Maior deslocamento horizontal da 2ª ordem dividido pelo da 1ª ordem (zero sem 1ª ordem conhecida). Só o horizontal:
+    /// a flecha das lajes, que quase não se amplia, esconderia o deslocamento lateral.
+    /// </summary>
+    private static double Amplification(StructuralModel model, AnalysisResult second, AnalysisResult? first,
+        IReadOnlyList<(AnalysisResult Result, double Factor)>? terms)
+    {
+        static double Size(NodeDisplacement d) => Math.Sqrt(d.Ux * d.Ux + d.Uy * d.Uy);
+        double FirstAt(int node)
+        {
+            if (first is not null)
+            {
+                return Size(first.Displacement(node));
+            }
+
+            double x = 0, y = 0;
+            foreach (var (r, f) in terms ?? [])
+            {
+                var d = r.Displacement(node);
+                (x, y) = (x + f * d.Ux, y + f * d.Uy);
+            }
+
+            return Math.Sqrt(x * x + y * y);
+        }
+
+        if (first is null && terms is null)
+        {
+            return 0;
+        }
+
+        double max1 = 0, max2 = 0;
+        foreach (var n in model.Nodes)
+        {
+            max1 = Math.Max(max1, FirstAt(n.Id));
+            max2 = Math.Max(max2, Size(second.Displacement(n.Id)));
+        }
+
+        return max1 > 0 ? max2 / max1 : 0;
+    }
+
     internal static AnalysisResult Solve(
         StructuralModel model, LoadCase loadCase, double tolerance, out IReadOnlyDictionary<int, double> axialForces) =>
         Solve(model, loadCase, tolerance, out axialForces, out _);
@@ -189,6 +235,7 @@ public static class PDeltaAnalysis
             inactive = state.Inactive.ToHashSet();
         }
 
+        var firstOrder = result;
         var axial = summed?.Axial ?? AxialForces(model, result!);
         var membrane = summed?.Membrane ?? ShellMembrane(model, result!);
         var solids = result is null ? null : SolidStresses(model, result);
@@ -305,6 +352,15 @@ public static class PDeltaAnalysis
                     ("iteracoes", iteration)));
                 LinearStaticAnalysis.AddSlackNotes(model, inactive, notes);
                 turns.AddNotes(limited, snapshot, notes);
+                if (Amplification(model, result, firstOrder, linearTerms) is var amp and > CriticalAmplification)
+                {
+                    // Deslocamento amplificado por 1/(1 − 1/α_cr): α_cr = A/(A − 1).
+                    notes.Add(Diagnostic.Create(
+                        "PDELTA_PERTO_DA_CRITICA",
+                        $"A 2ª ordem multiplicou o maior deslocamento horizontal por {amp:0.0}: a carga está perto da crítica (fator de flambagem ≈ {amp / (amp - 1):0.00}). O P-Delta perde precisão aí e o resultado depende muito das imperfeições e da rigidez adotada; confira a flambagem e enrijeça a estrutura.",
+                        ("amplificacao", amp), ("fatorCritico", amp / (amp - 1))));
+                }
+
                 if (held.Count > 0)
                 {
                     var ids = held.Order().ToList();

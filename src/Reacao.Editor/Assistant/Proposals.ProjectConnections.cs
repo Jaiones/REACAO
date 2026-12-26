@@ -73,6 +73,7 @@ public sealed record ProjectConnectionsOp(string Modo = "escolher", double Folga
             if (set.Model is not { } model || !set.States.Any(s => s.Kind == ResultKind.Combination))
                 throw new ProposalException("O modelo não calcula ou não tem combinações: gere as combinações e confira as mensagens antes de escolher as ligações.");
             var forces = new ResultDesignForces(set);
+            model = ModelBridge.ToModel(d); // barras inteiras, como a janela de Ligações (o modelo calculado divide as vigas sob a laje)
             var p = mode == "refazer" ? ConnectionChoices.Redo(model, forces, cancel: AssistantReports.Cancel.Value)
                 : ConnectionChoices.Propose(model, forces, cancel: AssistantReports.Cancel.Value);
             if (mode == "padronizar")

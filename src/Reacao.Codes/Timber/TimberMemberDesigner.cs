@@ -15,14 +15,14 @@ namespace Reacao.Codes.Timber;
 public sealed class TimberMemberDesigner : IMemberDesigner
 {
     public IReadOnlyList<MemberCheckResult> Check(StructuralModel model, IDesignForces forces, IReadOnlyCollection<int>? memberIds = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, Action? memberChecked = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         var timber = model.Members.Where(m => m.Material.Kind == MaterialKind.Timber && (memberIds is null || memberIds.Contains(m.Id))).Select(m => m.Id).ToList();
         var joints = TimberBuiltUpDesign.Joints(model, forces, ultimate);
-        return MemberChecksRunner.Each(model, timber, cancellationToken, m =>
+        return MemberChecksRunner.Each(model, timber, cancellationToken, memberChecked, m =>
         {
             var piece = DesignPiece.Of(model, m, out var pieceNote);
             var r = CheckMember(model, m, forces, ultimate, piece?.Length ?? m.Length);

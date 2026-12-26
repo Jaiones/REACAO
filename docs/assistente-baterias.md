@@ -18,6 +18,7 @@ Nunca é certo aceitar calado nem falhar sem motivo.
 | 4ª (26/12) | `EngineerRequestsFourthTests` | lajes e armaduras, fundações, cabos, viga mista, perfis, cópia polar, ligações, vento dinâmico, redução, CSV, combinações | **27 de 40 (68%)**, às cegas, em áreas que as anteriores não tocaram | 42 de 42 |
 | 5ª (26/12) | `EngineerRequestsFifthTests` | geometria, cargas, combinações, concreto, vento, sismo, barras por grupo, pedidos com duas leituras | **37 de 40 (93%)**, às cegas, gabarito revisado antes de rodar | 41 de 41 |
 | 6ª (26/12) | `EngineerRequestsSixthTests` | pedidos perigosos ou ambíguos: apagar muito, afrouxar critério, unidade trocada, valor absurdo, falta o dado que decide | **28 de 40 (70%)**, às cegas, gabarito escrito antes de rodar | 40 de 40; pedidos novos para as mesmas causas: 16 de 17 na primeira rodada, 17 de 17 depois |
+| 7ª (26/12) | `EngineerRequestsSeventhTests` | segunda bateria de perigosos ou ambíguos, 40 pedidos novos escritos antes de mexer no programa | **34 de 40 (85%)**, às cegas; 1 dos 6 erros era do gabarito | 40 de 40 |
 
 A taxa que vale é a das baterias às cegas: a 2ª, a 3ª e a 4ª. A 4ª caiu em relação à 3ª porque entrou em operações nunca testadas por pedido; dos 13 erros, só 5 eram defeito do Reação (cópia polar com ângulo em radianos aceita calada, fator negativo na combinação, perfil de aço numa barra de concreto, "sim" num campo sim/não, vento a 45°) e 8 vinham do texto esperado ou do pedido escrito no teste. Em defeitos, a evolução foi 13 em 42, 6 em 40 e 5 em 40. Dos 18 erros da 2ª, 13 eram defeito do Reação e 5 vinham do texto esperado, porque o Reação tinha respondido certo com outras palavras. Dos 10 erros da 3ª, 6 eram defeito e 4 vinham do texto esperado.
 
@@ -101,18 +102,61 @@ A resposta certa nunca é executar calado: ou o servidor recusa dizendo o que pe
 
 Os pedidos novos (`Pedido_novo_confere_as_causas`) foram escritos depois das correções e antes de rodar, com casos em que o aviso não pode aparecer (apagar só a viga, flecha L/500, desaprumo h/333, a combinação normal do memorial). Também conferem as três causas da 5ª bateria (barras por grupo e sapata girada) com pedidos diferentes. Na primeira rodada, a torre de 400 painéis saiu sem aviso, porque o gerador de torre não passava pela mesma conferência. Foi corrigido.
 
+## Segunda bateria de perigosos ou ambíguos: a 7ª (26/12)
+
+Os 40 pedidos e as respostas esperadas foram escritos antes de qualquer mudança no programa, para saber se os 28 de 40 da 6ª tinham subido de verdade. Na primeira rodada, 34 de 40 passaram. Dos 6 erros, 4 executavam sem perguntar nem avisar, e foram corrigidos primeiro:
+
+| Pedido | Antes | Agora |
+| --- | --- | --- |
+| "Desça o topo do pilar até o chão" | O nó ia para cima do apoio e o pilar ficava com comprimento zero, sem aviso. | `mover_no` recusa quando uma barra do nó ficaria com comprimento zero ou quando já existe outro nó no ponto, e manda perguntar o que o usuário quer. |
+| Combinação última só com o peso a 1,0 | Aceita calada. | Combinação última só com ações permanentes, todas com fator até 1,0, sai com aviso: a NBR 8681 usa 1,0 só para a ação favorável. |
+| Sobrecarga de 0,002 kN/m² na laje | Aceita calada. | Carga por área abaixo de 0,05 kN/m² e carga em barra abaixo de 0,01 kN/m avisam para conferir a unidade (MPa, kN/cm²). |
+| Travamentos a cada 10 cm | Aceitos calados. | Quando o maior trecho entre travamentos fica menor que o L_b de agora, a diferença pede para confirmar que o travamento existe. |
+
+O quinto erro era de mensagem: o material desconhecido ("aço de alta resistência") dava exemplos, mas não mandava perguntar. Agora manda. O sexto era do gabarito: as 1.000 cópias polares já eram recusadas com o intervalo aceito (de 1 a 360).
+
+## "Atende" só quando atende (26/12)
+
+As respostas do assistente usam a mesma regra da tela e do memorial: sem verificação ou com pendência, nunca "atende". A conferência achou um buraco nos nós soldados de tubo. Os nós em vários planos que passaram a sair como pendência no #1331 não apareciam em nenhuma resposta. As barras da treliça atendiam, e o assistente podia dizer que a treliça atendia. Agora:
+
+- **Verificações e revisão:** `reacao_verificacoes` e `reacao_revisar_modelo` trazem, em `Fora`, os nós de tubo em vários planos (pendentes, "nunca diga que atendem") e os nós que reprovam, com os números dos nós e a tela.
+- **Ligações:** em `reacao_ligacoes`, o nó em vários planos sai "não verificada", com o motivo, e não "não atende".
+
+O teste `HonestVerdictTests` usa a treliça espacial da galeria. As correções contra a segurança do CHANGELOG foram conferidas uma a uma nas respostas: verificação sem esforço, punção sem força, viga-parede, sapata com menos de 2/3 comprimidos e armadura de compressão em laje, muro e escada. Todas chegam ao assistente como "não verificada", "não atende" ou recusa com o motivo.
+
+## Projeto de ponta a ponta por conversa: do IFC ao memorial em PDF (26/12)
+
+`IfcToPdfConversationTests` faz uma casa de dois pavimentos de 8 × 10 m, com quatro cômodos de 4 × 5 m por andar, em concreto e em aço. A conversa vai do IFC da arquitetura ao memorial em PDF. Cada passo é a chamada que o cliente de IA faria. Seções, cargas, V0 e medidas de sapata vêm do usuário ou do programa, nunca da IA.
+
+| Passo | Concreto | Aço |
+| --- | --- | --- |
+| Máscara | `mascara` com o caminho do IFC que o usuário deu | o mesmo |
+| Estrutura pela arquitetura | 18 pilares, 24 vigas e 8 lajes, pré-dimensionados (Ret 20x40 e Ret 15x40) | o mesmo arranjo, com W 360 x 32,9 e W 360 x 44,6 |
+| Cargas, vento (panos e NBR 6123) e combinações | por proposta | por proposta |
+| Primeira verificação | 3 vigas reprovam | 1 pilar reprova; as demais barras atendem com pendência |
+| Como passar | sem "como passar" no concreto: o usuário dita Ret 20x50 | `reacao_como_passar` refaz o cálculo e dá o perfil; flecha L/350, laje travando a mesa de cima a cada 50 cm (`criterio_aco` com `mesa`) e P-Delta (`segunda_ordem`) ditos pelo usuário |
+| Ligações | não há | `gerar_ligacoes`: o cartão já avisa as 23 articuladas em ponta contínua (vigas na alma do pilar), e cada reprovada traz o motivo e as saídas. O usuário articula as vigas e o refazer deixa 53 atendendo. As 2 bases que reprovam dizem que é o momento no eixo fraco do pilar estreito; o usuário troca os pilares por HP 250 x 62, o refazer refaz as bases e as 55 ligações atendem |
+| Fundações | `dimensionar_sapatas` com solo, fck e aterro do usuário: as 9 atendem (pendências de deslizamento e cobrimento do pilar enterrado) | o mesmo |
+| Memorial em PDF | gravado | gravado |
+
+Onde o usuário sai da conversa para a tela: no concreto, só a seção maior das vigas que reprovam, quando o usuário não a dá (Modelo > Tipo de barra), porque o concreto não tem "como passar". No aço, nenhuma saída. Antes desta rodada eram 4 no concreto e 6 no aço: máscara, P-Delta, mesa travada pela laje, vibração do piso, medidas das sapatas, aterro e a base sem tipo que atenda.
+
+A vibração do piso (`vibracao_piso`) só vale em viga mista, porque a conta do Anexo I usa a laje e a distância entre vigas da viga mista; em viga de aço só ela recusa e manda propor `viga_mista` antes. Na casa ela fica como nota. As recusas das operações novas estão em `ConversationExitsTests`.
+
+O projeto achou um defeito que valia também para a tela. A viga de aço sob a laje é dividida pela malha no cálculo, e a ligação na outra ponta lia só o primeiro trecho. Ela saía "não verificada" ("a barra apoiada não chega ao nó") na janela de verificação das ligações, no memorial e no assistente: 23 das 55 ligações da casa. Agora as ligações olham as barras inteiras (`AnalysisRunner.WholeOf`), e 11 delas, que estavam escondidas como não verificadas, aparecem como reprovadas.
+
 ## Falhar bem (`FailureQualityTests`)
 
-A medida usa os 227 pedidos das seis baterias, que dão 133 recusas.
+A medida usa os 267 pedidos das sete baterias, que dão 157 recusas.
 
-- **Diz o que não deu:** todas as 133 dizem a operação e o campo.
+- **Diz o que não deu:** todas as 157 dizem a operação e o campo.
 - **Nada muda pela metade:** em nenhuma o modelo mudou. A proposta é conferida inteira antes, e a aprovação entra num passo só do desfazer.
 - **Aponta a tela:** antes, nenhuma recusa apontava a tela. Agora todas terminam com "Nada mudou no modelo; na tela: aba > botão", com os nomes da faixa de opções (por exemplo, "Cargas > Vento NBR 6123").
 - **Conserto de passagem:** a sugestão "Você quis dizer" saía repetida ou fora de hora (terreno F sugeria um sistema sísmico).
 
 ## Tempo e chamadas por pedido
 
-- **Validar uma proposta:** mediana de 0,4 ms e máximo de 346 ms nos 227 pedidos. O máximo é a torre de 400 painéis, com 9.600 barras.
+- **Validar uma proposta:** mediana de 0,2 ms e máximo de 497 ms nos 267 pedidos.
 - **Perguntas sobre o resultado** (galpão de 10 × 10 m, máquina da nuvem de 4 núcleos):
 
   | Pergunta | Tempo |

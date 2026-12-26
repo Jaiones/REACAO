@@ -75,6 +75,10 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(RemoveOp), "remover")]
 [JsonDerivedType(typeof(ProjectConnectionsOp), "ligacoes_projeto")]
 [JsonDerivedType(typeof(WalkwayOp), "gerar_passarela")]
+[JsonDerivedType(typeof(SecondOrderOp), "segunda_ordem")]
+[JsonDerivedType(typeof(SizeFootingsOp), "dimensionar_sapatas")]
+[JsonDerivedType(typeof(FloorVibrationOp), "vibracao_piso")]
+[JsonDerivedType(typeof(UnderlayOp), "mascara")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>
@@ -226,7 +230,7 @@ public abstract record ProposalOperation
         if (TimberFrom(name) is { } timber)
             return d.MaterialsInUse.FirstOrDefault(m => m == timber) ?? timber;
         return SteelGrades.Find(name ?? "")?.ToCoreMaterial()
-            ?? throw new ProposalException($"Material \"{name}\" não está no modelo nem no catálogo (aço como MR250 ou A572-50; concreto como C30 ou C30 pré-moldado; madeira como D30 G=750 MPa).");
+            ?? throw new ProposalException($"Material \"{name}\" não está no modelo nem no catálogo (aço como MR250 ou A572-50; concreto como C30 ou C30 pré-moldado; madeira como D30 G=750 MPa). Se o usuário não disse qual, pergunte.");
     }
 
     /// <summary>
@@ -366,6 +370,14 @@ public sealed record SetNodeOp(int No, double X, double Y, double Z) : ProposalO
         NodesExist(d, [No]);
         Finite($"Nó {No}", X, Y, Z);
         var n = d.Nodes[No];
+        // Nó levado até a outra ponta de uma barra (o topo do pilar descido ao chão) ou para cima de outro nó: a barra some
+        // ou os dois nós ficam no mesmo ponto. Não é edição que se aprove sem saber.
+        var target = new Vec3(X, Y, Z);
+        if (d.Members.Values.FirstOrDefault(m => (m.Start.Id == No || m.End.Id == No)
+                && DrawEdits.NodeAt(d, target) is { } at && (at.Id == m.Start.Id || at.Id == m.End.Id) && at.Id != No) is { } collapsed)
+            throw new ProposalException($"A barra {collapsed.Id} ficaria com comprimento zero: o nó {No} iria para cima da outra ponta dela. Pergunte ao usuário o que ele quer (apagar a barra, outra posição).");
+        if (DrawEdits.NodeAt(d, target) is { } other && other.Id != No)
+            throw new ProposalException($"Já existe o nó {other.Id} em ({F(X)}; {F(Y)}; {F(Z)}) m: pergunte ao usuário se é para unir os dois nós ou usar outra posição.");
         // 3 m digitados como 300: a barra que chega no nó passa de 100 m e o aviso pergunta pelo cm
         var longest = d.Members.Values.Where(m => m.Start.Id == No || m.End.Id == No)
             .Select(m => m.Start.Id == No ? m.End : m.Start).Select(o => Math.Sqrt(Math.Pow(X - o.X, 2) + Math.Pow(Y - o.Y, 2) + Math.Pow(Z - o.Z, 2)))
@@ -1185,6 +1197,10 @@ public sealed class Proposal
         ["gerar_ligacoes"] = "Análise > Ligações",
         ["ligacoes_projeto"] = "Análise > Ligações (Ligações do projeto)",
         ["gerar_passarela"] = "Modelo > Geradores",
+        ["segunda_ordem"] = "Análise > Critérios do cálculo (P-Delta)",
+        ["dimensionar_sapatas"] = "Análise > Fundações (Ajustar sapatas)",
+        ["vibracao_piso"] = "Modelo > Tipo de barra (vibração do piso)",
+        ["mascara"] = "Arquivo > Máscara",
         ["modelo_ligacao"] = "Análise > Ligações",
         ["fundacao"] = "Análise > Fundações",
         ["armadura"] = "Resultados > Detalhar concreto",

@@ -91,6 +91,8 @@ public class RevitJointsTests
     [InlineData("Lap purlin plate", "terças")]
     [InlineData("Gusset plate at one diagonal", "diagonal")]
     [InlineData("Single purlin angle", "terça")]
+    [InlineData("Single purlin tee", "terça")]
+    [InlineData("Double purlin splice tee connection", "terças")]
     public void Connection_of_several_bars_made_in_revit_comes_back(string type, string what)
     {
         const string I = "W 310 x 38,7", Small = "W 200 x 26,6", L = "L 76,20 x 6,35", C = "Ue 200 x 75 x 20 x 2,00";

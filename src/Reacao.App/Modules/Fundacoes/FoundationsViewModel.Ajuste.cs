@@ -118,10 +118,11 @@ public sealed partial class FoundationsViewModel
         _run(new EditCommand("edit.foundation", d => final.Aggregate(d, (x, f) => FoundationEdits.Set(f).Apply(x)), final.Count));
         var failing = resized.Values.Where(r => !r.Ok).Select(r => r.Before.Id).ToList();
         Error = failing.Count == 0 ? "" : _l.Format("foundations.generate.failing", string.Join(", ", failing));
-        Summary = _l.Format("foundations.generate.done", final.Count);
         // A primeira sapata gerada fica escolhida, já com as reações: Verificar logo em seguida funciona (primeiro uso, 26/12).
         if (Saved.FirstOrDefault(x => x.Value.Id == final[0].Id) is { } first)
             SelectedSaved = first;
+        // Depois da escolha, que limpa o resumo: antes o "geradas e ajustadas" nunca aparecia (percurso de novato, 26/12).
+        Summary = _l.Format("foundations.generate.done", final.Count);
     }
 
     [RelayCommand(CanExecute = nameof(CanApplyResize))]

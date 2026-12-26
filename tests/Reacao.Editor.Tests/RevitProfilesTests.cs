@@ -1,8 +1,12 @@
+using Reacao.Catalogs.Profiles;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Design;
 using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.Editor.Catalog;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
+using Reacao.Editor.Results;
 using Reacao.Interop.Revit;
 using Xunit;
 
@@ -77,12 +81,115 @@ public class RevitProfilesTests
         var file = ModelFile.FromJson(ModelFile.ToJson(model));
 
         Assert.Equal(["U190x50x2.65", "C150x70x30x3.00"], file.ProfileDefinitions.Select(p => p.Designation));
-        Assert.Contains(warnings, w => w.Contains("U190x50x2.65") && w.Contains("3.04"));
+        Assert.Contains(warnings, w => w.Contains("U190x50x2.65") && w.Contains("espessura"));
         Assert.Equal("DoubleTee", file.GetMember(3).Section.Profile!.Arrangement);
         Assert.Equal(3, RevitPlan.Compare(sent, RevitExchange.Export(file).Package, _ => true).Unchanged);
 
         var again = RevitEdits.Update(ModelBridge.FromModel(file), sent);
         Assert.Equal((0, 0, 3), (again.Added, again.Changed, again.Unchanged));
+    }
+
+    // Todos os tipos de barra do template do Dubairro (nomes e cotas dos parâmetros): área do que entra contra a das cotas.
+    [Theory]
+    [InlineData("200 MM", "CFT - Redondo - Coluna", 24.63, "tubo preenchido", "OD", 200, "t", 4)]
+    [InlineData("400 x 800mm", "Concreto-Viga retangular", 1125, "250 x 450", "b", 250, "h", 450)]
+    [InlineData("300 x 600mm", "Concreto-Viga retangular", 1800, null, "b", 300, "h", 600)]
+    [InlineData("250 x 250 mm", "Concreto-Quadrado-Coluna", 625, null, "b", 250)]
+    [InlineData("W200X35.9", "W Formas", 45.7, null)]
+    [InlineData("UC305x305x97", "UC-Colunas universais-Coluna", 123, null)]
+    [InlineData("3/8\"", "Barras redondas", 0.713, null)]
+    [InlineData("H40x20x0.95", "Metalon Retangular", 1.08, null)]
+    [InlineData("H80x40x2.00", "Metalon Retangular", 4.54, null)]
+    [InlineData("└ ┘ 1 x 3/16\"", "Cantoneira - Dupla", 4.40, null, "b", 25, "d", 25, "t", 4.8)]
+    [InlineData("└ ┘ 2  x 3/16\"", "Cantoneira - Dupla", 9.32, null, "b", 50.8, "d", 50.8, "t", 4.8)]
+    [InlineData("L 2 x 1/8\"", "Cantoneira - Simples", 3.19, null, "b", 50.8, "d", 50.8, "t", 3.2)]
+    [InlineData("C150x60x20x3.00", "Perfil Tipo C - Simples", 8.71, null, "D", 150, "B", 60, "d", 20, "t", 3)]
+    [InlineData("U150x50x2.65", "Perfil Tipo U - Simples", 6.39, null, "D", 150, "B", 50, "t", 2.7)]
+    [InlineData("▢127x50x3.00", "Perfil Tipo U- Duplo Caixão", 13.03, null, "D", 127, "B", 50, "t", 3.04)]
+    [InlineData("▢150x50x4.75", "Perfil Tipo U- Duplo Caixão", 22.27, "B 40", "D", 150, "B", 40, "t", 4.8)]
+    [InlineData("▢ C150x70x35x4.75 mm", "Perfil Tipo C - Duplo Caixão", 31.23, "espessura 3", "D", 350, "B", 70, "d", 35, "t", 3)]
+    public void Type_of_the_template_gets_the_right_area_and_a_warning_when_drawn_differently(string name, string family, double area, string? warning, params object[] dimensions)
+    {
+        var values = dimensions.Chunk(2).ToDictionary(p => (string)p[0], p => Convert.ToDouble(p[1]) / 1000);
+        double Of(string key) => values.GetValueOrDefault(key);
+        var rectangle = family.StartsWith("Concreto", StringComparison.Ordinal);
+        // O Revit dá ao CFT a forma redonda, só com o diâmetro: é o que o fazia entrar como círculo cheio.
+        var tube = family.StartsWith("CFT", StringComparison.Ordinal);
+        var type = new RevitSection(name, family, rectangle ? RevitShape.Rectangle : tube ? RevitShape.Round : RevitShape.Other,
+            rectangle ? Of("b") : Of("OD"), rectangle ? (Of("h") > 0 ? Of("h") : Of("b")) : Of("OD")) { Parameters = values };
+        var (model, warnings) = RevitProfiles.Import(Package(type));
+
+        Assert.InRange(model.GetMember(1).Section.Area * 1e4 / area, 0.99, 1.01);
+        var drawn = warnings.Where(w => w.StartsWith("Tipo", StringComparison.Ordinal) && !w.Contains("seção dupla")).ToList();
+        if (warning is null)
+            Assert.Empty(drawn);
+        else
+            Assert.Contains(warning, Assert.Single(drawn));
+    }
+
+    // Seção em dúvida não pode sair "atende": nem no aço nem no concreto, até o usuário escolher a seção.
+    [Theory]
+    [InlineData("400 x 800mm", RevitMaterialKind.Concrete, false)]
+    [InlineData("250 x 450mm", RevitMaterialKind.Concrete, true)]
+    [InlineData("200 MM", RevitMaterialKind.Concrete, false)]
+    [InlineData("200 MM", RevitMaterialKind.Steel, false)]
+    public void Doubtful_section_stays_unchecked(string name, RevitMaterialKind kind, bool checkable)
+    {
+        var tube = name == "200 MM";
+        var type = new RevitSection(name, tube ? "CFT - Redondo - Coluna" : "Concreto-Viga retangular", tube ? RevitShape.Round : RevitShape.Rectangle, tube ? 0.2 : 0.25, tube ? 0.2 : 0.45)
+        { Parameters = tube ? new Dictionary<string, double> { ["OD"] = 0.2, ["t"] = 0.004 } : new Dictionary<string, double> { ["b"] = 0.25, ["h"] = 0.45 } };
+        var package = Package(type) with { Materials = [kind == RevitMaterialKind.Steel ? Steel : new RevitMaterial(Steel.Name, kind, Fck: 30)] };
+        var (model, warnings) = RevitProfiles.Import(package);
+        var solved = ModelFile.FromJson(ModelFile.ToJson(model));
+        solved.AddCombination(new LoadCombination("ELU", [(solved.AddLoadCase(new LoadCase("G", includeSelfWeight: true)), 1.4)]) { Kind = CombinationKind.UltimateNormal });
+        // Ao abrir, a seção também não pode ser religada a um perfil.
+        var document = CatalogLinks.Link(ModelBridge.FromModel(solved)).Document;
+        solved = ModelBridge.ToModel(document);
+        var forces = new ResultDesignForces(AnalysisRunner.Run(document, 1, TestContext.Current.CancellationToken));
+        var result = Assert.Single(kind == RevitMaterialKind.Steel
+            ? new SteelMemberDesigner().Check(solved, forces, cancellationToken: TestContext.Current.CancellationToken)
+            : new ConcreteMemberDesigner().Check(solved, forces, cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Equal(checkable, result.Status != CheckStatus.NotChecked);
+        Assert.Equal(!checkable, warnings.Any(w => w.Contains("não verificadas")));
+    }
+
+    [Fact]
+    public void Area_of_the_type_far_from_the_profile_is_reported()
+    {
+        // Metade da área: o que acontecia com o caixão lido como um U só.
+        var half = RevitProfiles.Import(Package(new RevitSection("▢127x50x3.00", Area: 6.52e-4)));
+        var right = RevitProfiles.Import(Package(new RevitSection("▢127x50x3.00", Area: 13.0e-4)));
+
+        Assert.Contains(half.Warnings, w => w.Contains("área"));
+        Assert.DoesNotContain(right.Warnings, w => w.Contains("área"));
+    }
+
+    [Theory]
+    [InlineData("U 150 x 50 x 3,00", CompositeArrangement.DoubleBox, 0, "Perfil Tipo U- Duplo Caixão", "B, D, t")]
+    [InlineData("L 50,80 x 4,76", CompositeArrangement.DoubleTee, 0.008, "Cantoneira - Dupla", "b, d, t")]
+    public void Double_section_goes_to_the_template_family_and_comes_back(string profile, CompositeArrangement arrangement, double gap, string family, string parameters)
+    {
+        var composite = new CompositeSection(RevitExchange.ProfileOf(profile)!, arrangement, CompositeConnection.Welded, new CompositeData { Separation = gap });
+        var section = CompositeReferences.ToSection(composite);
+        var model = RevitProfiles.Import(Package(new RevitSection("U 200 x 50 x 3,00"))).Model;
+        var m = model.GetMember(1);
+        var sent = new StructuralModel();
+        sent.AddMember(new Member(1, sent.AddNode(1, 0, 0, 0), sent.AddNode(2, 5, 0, 0), section, m.Material));
+        var package = RevitPackage.FromJson(RevitExchange.Export(sent).Package.ToJson());
+        var type = package.Sections[0];
+        var recipe = Assert.Single(type.Recipes);
+
+        Assert.Equal(family, recipe.Family);
+        Assert.Equal(parameters, string.Join(", ", recipe.Parameters.Keys.Order(StringComparer.Ordinal)));
+        if (gap > 0)
+            Assert.Equal(gap, recipe.Derived["Distancia entre Perfis"], 9);
+
+        // O tipo criado no Revit volta com o mesmo nome e dá a mesma seção dupla.
+        var back = RevitProfiles.Import(package with { Sections = [new(type.Name, family) { Parameters = recipe.Parameters }] }).Model.GetMember(1).Section;
+        Assert.Equal(arrangement.ToString(), back.Profile!.Arrangement);
+        Assert.Equal(section.Area, back.Area, 9);
+        Assert.Equal((0, 0, 1), RevitEdits.Update(ModelBridge.FromModel(sent), package) is var u ? (u.Added, u.Changed, u.Unchanged) : default);
     }
 
     [Fact]

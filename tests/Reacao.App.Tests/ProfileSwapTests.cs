@@ -71,6 +71,7 @@ public sealed class ProfileSwapTests : IDisposable
 
         checks.Selected = checks.Rows.Single();
         var before = checks.Selected.Utilization!.Value;
+        var beforeSwap = _s.Vm.Session.History.Current;
         var swapping = checks.SwapSelectedCommand.ExecuteAsync(null);
         Assert.NotNull(dialogs.Seen); // a janela abre na hora, sem esperar a família terminar
         await swapping;
@@ -91,7 +92,11 @@ public sealed class ProfileSwapTests : IDisposable
         Assert.Equal(Reacao.App.ViewModels.ResultsState.Available, _s.Vm.Results);
         Assert.Equal(chosen.Designation, checks.Selected!.Section);
         Assert.Equal(1, checks.Selected.Member);
-        _s.Vm.Session.History.Undo();
+        var swapped = _s.Vm.Session.History.Current;
+        Assert.True(_s.Vm.Session.History.Undo());
+        Assert.Same(beforeSwap, _s.Vm.Session.History.Current); // um passo só
         Assert.Equal("W 460 x 52,0", _s.Vm.Session.Document.Members[1].Section.Name);
+        Assert.True(_s.Vm.Session.History.Redo());
+        Assert.Same(swapped, _s.Vm.Session.History.Current);
     }
 }
