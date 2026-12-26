@@ -169,4 +169,56 @@ public class ChannelTrussTests
         Assert.True(net.At(5, false)!.Welded);
         Assert.Empty(net.At(5, false)!.Chains);
     }
+
+    /// <summary>
+    /// Mão-francesa de cantoneira no banzo U deitado (galpão IBLab, achado do Revit em 26/12): saindo pelo lado aberto do U, a
+    /// cartela no plano que contém o banzo encostava só na ponta da aba, com o filete a 46°, fora de 60° a 120° (NBR 8800,
+    /// 6.2.6.1). Agora ela vai no plano da diagonal perpendicular ao banzo, encaixada entre as abas com 2 mm de folga e soldada
+    /// na alma: a solda cabe em 150 − 2·4,75 − 2·2 = 136,5 mm. Saindo pelo lado da alma, a cartela fica no dorso dela.
+    /// O sólido de cada peça é conferido pela conta própria de <see cref="ConnectionSolidAudit"/>.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Mao_francesa_no_banzo_U_vai_encaixada_entre_as_abas(bool open)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        // Deitado com a envolvente girada junto (como no arquivo do galpão): abas no z local.
+        var chord = ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == "U 150 x 50 x 4,75").ToCoreSection(BendingAxis.Y);
+        var o = model.AddNode(1, 0, 0, 0);
+        model.AddMember(new Member(1, model.AddNode(2, -1, 0, 0), o, chord, steel));
+        model.AddMember(new Member(2, o, model.AddNode(3, 1, 0, 0), chord, steel));
+        // Lado das abas: z local da envolvente (barra em X, giro nulo, z local para cima).
+        var up = Math.Sign(chord.Bounds!.ZMax + chord.Bounds.ZMin) * (open ? 1 : -1);
+        var angle = ProfileCatalogs.FindAll("L 50,80 x 4,76").First().ToCoreSection();
+        model.AddMember(new Member(3, o, model.AddNode(4, 0, 0.69, 0.724 * up), angle, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (-8, 0), [1] = (-20, 0), [2] = (-20, 0) });
+        var gusset = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections.OfType<GenericConnection>()
+            .Single(c => c.Template == nameof(BracingTemplates.Gusset));
+        var weld = gusset.Operations.OfType<WeldOperation>().Single(w => w.TargetIsMember && w.Target is 1 or 2);
+        if (open)
+        {
+            Assert.True(weld.Weld.Length <= 0.150 - 2 * 0.00475 - 2 * BracingTemplates.SlotGap + 1e-9);
+            Assert.True(weld.Weld.Length > 0.12);
+        }
+
+        model.Connections = [gusset];
+        Assert.DoesNotContain(ConnectionSolidAudit.Check(model, gusset), f => f.Kind != "solda" || f.Found < 0.95 * f.Declared);
+        Assert.Null(BracingTemplates.OutOfSquare(model, gusset));
+        var result = ConnectionChecks.Run(model, forces).Single();
+        Assert.Null(result.Problem);
+        Assert.True(result.Trail!.Verdict!.Ok);
+
+        // A mesma ligação gravada de viés (cartela no plano que contém o banzo) reprova com o motivo.
+        if (open)
+        {
+            var plate = gusset.Operations.OfType<PlateOperation>().Single();
+            var turned = plate with { At = plate.At with { Plane = plate.At.Plane == PartPlane.XY ? PartPlane.XZ : PartPlane.XY } };
+            var skewed = new GenericConnection(gusset.Id, gusset.Node, gusset.SupportingMember, gusset.SupportedMember, gusset.Face,
+                gusset.Operations.Select(x => x == plate ? turned : x).ToList(), gusset.OtherMembers) { MemberModels = gusset.MemberModels, Template = gusset.Template };
+            model.Connections = [skewed];
+            Assert.Contains("fora de 60° a 120°", ConnectionChecks.Run(model, forces).Single().Problem, StringComparison.Ordinal);
+        }
+    }
 }
