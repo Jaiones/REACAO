@@ -35,7 +35,9 @@ public sealed class ShedCraneTests(ITestOutputHelper output)
         // 5 pórticos × 2 pilares; 4 módulos × 2 caminhos.
         Assert.Equal(10, brackets.Count);
         Assert.Equal(8, runways.Count);
-        Assert.True(doc.Analysis.PDelta.Enabled); // 2ª ordem também com ponte (#1334 pôs teto na memória)
+        // Com ponte o galpão sai na análise linear: na 2ª ordem as 12 mil combinações levavam ~12 min (ShedGenerator).
+        Assert.False(doc.Analysis.PDelta.Enabled);
+        Assert.True(ShedSweepTests.Shed(20, 6, 4, 8, 0.10, 0.5).Analysis.PDelta.Enabled);
         Assert.All(brackets, b => Assert.Equal(0.5, b.Length, 9));
         Assert.All(runways, r => Assert.Equal(6.0, r.Start.Z, 9));
         Assert.All(runways, r => Assert.Equal(0, r.ConnectionAtEnd.My));
