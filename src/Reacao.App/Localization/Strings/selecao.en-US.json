@@ -73,5 +73,22 @@
   "plate.slabDirection.y": "Along Y",
   "plate.slabDirection.both": "Two-way",
   "plate.slabError": "Not applied",
-  "scan.windStale": "Wind was generated for another geometry (the panels changed): open Wind and generate again before trusting the results."
+  "scan.windStale": "Wind was generated for another geometry (the panels changed): open Wind and generate again before trusting the results.",
+  "webOpening.header": "Web openings ({0})",
+  "webOpening.notChecked": "The check does not cover the opening yet: the full section is used, with FURO_NA_ALMA_NAO_VERIFICADO pending in the result.",
+  "webOpening.item": "Opening {0}",
+  "webOpening.circle": "round Ø {0} mm",
+  "webOpening.rect": "rectangular {0} × {1} mm",
+  "webOpening.remove": "Remove",
+  "webOpening.position": "Centre position (from start)",
+  "webOpening.shape": "Shape",
+  "webOpening.shape.Circle": "Round",
+  "webOpening.shape.Rectangle": "Rectangular",
+  "webOpening.diameter": "Diameter",
+  "webOpening.width": "Width (along the member)",
+  "webOpening.height": "Height",
+  "webOpening.corner": "Corner radius",
+  "webOpening.offset": "Offset (above the axis)",
+  "webOpening.add": "Add opening",
+  "edit.setWebOpenings": "web openings of member {0}"
 }

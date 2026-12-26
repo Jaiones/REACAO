@@ -157,6 +157,7 @@
   "gen.steel.fck": "f_ck do concreto (MPa)",
   "gen.steel.secondary": "Seção das vigas secundárias",
   "gen.steel.brace": "Seção do contraventamento",
+  "gen.steel.floorLive": "Sobrecarga de 2,5 kN/m² nos pavimentos e 1,0 kN/m² na cobertura (NBR 6120:2019, Tabela 10, escritórios); ajuste no caso se o uso for outro.",
   "gen.steel.invalid": "Secundárias (inteiro, 0 ou mais), fôrma e concreto positivos e f_ck de 20 a 90 MPa.",
   "gen.steel.summary": "{0} vão(s) em X × {1} em Y × {2} pavimento(s): {3} barras, {4} secundária(s) por vão, laje mista de {5} cm.",
   "gen.shed.naves": "Naves lado a lado",
