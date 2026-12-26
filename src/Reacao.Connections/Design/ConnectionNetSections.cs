@@ -41,6 +41,12 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
         }
 
         var c = model.Connections.FirstOrDefault(x => x.Node == node && Carries(x, member));
+        // Nó soldado de tubo: a diagonal é soldada em todo o contorno no banzo, todos os elementos ligados (5.2.5, C_t = 1).
+        if (c is GenericConnection tj && BracingTemplates.ReadTubeJoint(model, tj) is { } joint && joint.Braces.Any(b => b.Brace.Id == member))
+        {
+            return new NetSectionData(0, [], Welded: true, Tube: true);
+        }
+
         if (c is GenericConnection bc && Brace(bc, member) is { } brace)
         {
             return brace;

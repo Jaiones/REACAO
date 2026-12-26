@@ -38,6 +38,25 @@ internal static class SheetKey
     {
         if (SharedParameterElement.Lookup(doc, Id) is not null)
             return;
+        // O Revit às vezes não consegue gravar no arquivo recém-criado; com outro arquivo, passa.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                Insert(doc);
+                break;
+            }
+            catch (Autodesk.Revit.Exceptions.ApplicationException) when (attempt < 3)
+            {
+                Thread.Sleep(200);
+            }
+        }
+
+        doc.Regenerate();
+    }
+
+    private static void Insert(Document doc)
+    {
         var app = doc.Application;
         var (before, file) = (app.SharedParametersFilename, Path.GetTempFileName());
         try
@@ -55,7 +74,5 @@ internal static class SheetKey
             app.SharedParametersFilename = before;
             File.Delete(file);
         }
-
-        doc.Regenerate();
     }
 }

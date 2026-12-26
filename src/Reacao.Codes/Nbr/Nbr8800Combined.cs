@@ -38,7 +38,7 @@ public static class Nbr8800Combined
                 S("M_y,Sd", momentY, "kN·m", "solicitante"), S("M_y,Rd", resistanceY ?? double.NaN, "kN·m", "resistente (5.4)"),
             },
             Value = value,
-            Norm = Nbr8800.Ref(high ? "5.5.1.2-a)" : "5.5.1.2-b)"),
+            Norm = Nbr8800.Ref(high ? "5.5.1.2-a" : "5.5.1.2-b"),
             Verdict = new TrailVerdict(value <= 1, value),
         };
     }

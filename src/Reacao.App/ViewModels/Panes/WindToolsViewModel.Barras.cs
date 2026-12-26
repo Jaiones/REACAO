@@ -34,6 +34,39 @@ public sealed partial class WindToolsViewModel
     [ObservableProperty]
     private string _memberWindResult = "";
 
+    /// <summary>Acréscimo de largura só para o vento (cordão de luzes, cabos, revestimento), em mm; gravado nas barras.</summary>
+    [ObservableProperty]
+    private string _memberExtraWidth = "0";
+
+    /// <summary>Grava o acréscimo de largura (Member.WindExtraWidth, formato 45) nas barras selecionadas, com desfazer.</summary>
+    [RelayCommand]
+    private void ApplyMemberExtraWidth()
+    {
+        var ids = SelectedMembers?.Invoke() ?? [];
+        if (ids.Count == 0 || Run is null)
+        {
+            MemberWindResult = _l["windtools.members.none"];
+            return;
+        }
+
+        if (!TryNumber(MemberExtraWidth, out var mm) || !(mm >= 0))
+        {
+            MemberWindResult = _l["windtools.members.extraInvalid"];
+            return;
+        }
+
+        var m = mm / 1000;
+        Run(new EditCommand("wind.extraWidth", d =>
+        {
+            var members = d.Members;
+            foreach (var id in ids.Where(d.Members.ContainsKey))
+                if (Math.Abs(d.Members[id].WindExtraWidth - m) > 1e-12)
+                    members = members.SetItem(id, d.Members[id].With(windExtraWidth: m));
+            return members == d.Members ? d : d with { Members = members };
+        }, ids.Count));
+        MemberWindResult = _l.Format("windtools.members.extraApplied", mm.ToString("0.##", _l.Culture), ids.Count);
+    }
+
     [RelayCommand]
     private void GenerateMemberWind()
     {
@@ -78,6 +111,7 @@ public sealed partial class WindToolsViewModel
         var q = MemberWindLoads.Pressure(code, w.V0, w.S1, Enum.Parse<TerrainCategory>(w.Category), cls, w.S3Group);
         var kind = MemberWindKind?.Value ?? 0;
         var c = _l.Culture;
+        var extra = members.Where(m => m.WindExtraWidth > 0).ToDictionary(m => m.Id, m => m.WindExtraWidth);
         try
         {
             var made = directions.Select(a =>
@@ -87,13 +121,14 @@ public sealed partial class WindToolsViewModel
                 {
                     1 => MemberWindLoads.Tower(name, members, code, TowerSection.Square, q, a),
                     2 => MemberWindLoads.Tower(name, members, code, TowerSection.Triangle, q, a),
-                    3 => MemberWindLoads.IsolatedBars(name, members, code, q, a),
+                    3 => MemberWindLoads.IsolatedBars(name, members, code, q, a, extraWidth: extra),
                     _ => MemberWindLoads.PlaneLattices(name, members, code, q, a),
                 };
             }).ToList();
             Run(WindEdits.AddMemberCases(made.Select(m => m.Case).ToList()));
+            var notes = extra.Count > 0 && kind != 3 ? [_l.Format("windtools.members.extraIgnored", extra.Count)] : Array.Empty<string>();
             MemberWindResult = string.Join(Environment.NewLine, made.SelectMany(m =>
-                new[] { _l.Format("windtools.members.line", m.Case.Name, m.ShadowArea.ToString("0.00", c)) }.Concat(m.Warnings)));
+                new[] { _l.Format("windtools.members.line", m.Case.Name, m.ShadowArea.ToString("0.00", c)) }.Concat(m.Warnings)).Concat(notes));
         }
         catch (ArgumentException e)
         {

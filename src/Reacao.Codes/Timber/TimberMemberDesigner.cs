@@ -140,7 +140,7 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         if (all.All(t => t.F.IsZero))
             return Refuse(m, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
 
-        var s = Nbr7190.Strengths(timber, criteria.Load, criteria.Moisture, criteria.Product);
+        var s = Nbr7190.Strengths(timber, criteria.Load, criteria.Moisture, criteria.Product, criteria.Kmod3);
         if (builtUp?.Kind == TimberBuiltUpKind.Beam)
         {
             var (bc, bn) = TimberBuiltUpDesign.Beam(builtUp, timber, s, length, all);
@@ -153,7 +153,7 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         var a = spaced is { } sa ? sa.N * sa.B * sa.H : m.Section.Area;
         var notes = new List<CriteriaIssue>
         {
-            new(CriteriaIssueKind.Note, "MADEIRA_KMOD", $"k_mod = {s.Kmod:0.00} (classe de carregamento {(int)criteria.Load + 1} e de umidade {criteria.Moisture}), γ_w = 1,4 nas tensões normais e 1,8 no cisalhamento.", Nbr7190.Ref("5.8.4 e 5.8.5")),
+            new(CriteriaIssueKind.Note, "MADEIRA_KMOD", $"k_mod = {s.Kmod:0.00#} (classe de carregamento {(int)criteria.Load + 1} e de umidade {criteria.Moisture}{(criteria.Product == TimberProduct.Glued ? $"; k_mod3 = {criteria.Kmod3 ?? Nbr7190.GluedKmod3:0.00##} da madeira colada" : string.Empty)}), γ_w = 1,4 nas tensões normais e 1,8 no cisalhamento.", Nbr7190.Ref(criteria.Product == TimberProduct.Glued ? "5.8.4, 5.8.5 e 6.7.4.9" : "5.8.4 e 5.8.5")),
         };
         // Área líquida (6.3.2 e 6.3.3) pelas ligações de madeira gravadas nas pontas; sem ligação no modelo, a bruta, com nota.
         var (an, netNote) = NetArea(model, m, sec, a, spaced is not null);
@@ -328,7 +328,10 @@ public sealed class TimberMemberDesigner : IMemberDesigner
             notes.Add(new(CriteriaIssueKind.Note, "MADEIRA_ESTABILIDADE_LATERAL", "Estabilidade lateral com as rotações impedidas nos apoios e L_1 igual ao maior trecho entre travamentos das bordas.", Nbr7190.Ref("6.5.6")));
         }
 
-        notes.Add(new(CriteriaIssueKind.Note, "ESFORCOS_DA_ANALISE", "Esforços como vieram da análise: os efeitos de 2ª ordem entram só se a análise os calculou."));
+        if (forces.SecondOrder is null)
+            notes.Add(new(CriteriaIssueKind.Note, "ESFORCOS_DA_ANALISE", "Esforços como vieram da análise: os efeitos de 2ª ordem entram só se a análise os calculou."));
+        else if (forces.SecondOrder == false)
+            notes.Add(new(CriteriaIssueKind.Note, "ESFORCOS_DE_1A_ORDEM", "Esforços de análise linear (1ª ordem): confira a estabilidade global e, se a estrutura for deslocável, calcule com o botão P-Delta da aba Análise."));
         var deflection = Deflection(model, m, forces, criteria, length);
         if (deflection is null)
             notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", forces.Combinations.Any(c => !c.Ultimate)

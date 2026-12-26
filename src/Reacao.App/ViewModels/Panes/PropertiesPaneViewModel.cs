@@ -121,7 +121,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
     {
         if (_settingView)
             return;
-        if (double.TryParse(value, System.Globalization.NumberStyles.Float, _l.Culture, out var depth) && double.IsFinite(depth) && depth >= 0)
+        if (double.TryParse(value.Trim().Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var depth) && double.IsFinite(depth) && depth >= 0)
             SetCutDepth?.Invoke(depth);
     }
 
@@ -295,6 +295,10 @@ public sealed partial class PropertiesPaneViewModel : Tool
             AddShellFields();
         if (!_selection.Loads.IsEmpty)
             AddLoadFields();
+        else if (LoadEdits.On(_document, _selection) is { Count: > 0 } on)
+            // Elementos com carga: um clique seleciona as cargas deles (todos os casos) para editar valor, direção e caso.
+            Fields.Add(new ActionField(_l["properties.loads.on"], _l.Format("properties.loads.onValue", on.Count), _l["properties.loads.select"],
+                () => Interaction.Selection = _selection with { Loads = SelectionSet.LoadSet(on.Select(r => r.Load)) }));
         if (!_selection.Solids.IsEmpty)
             AddSolidFields();
         OnPropertyChanged(nameof(HasMembersSelected));
@@ -420,16 +424,116 @@ public sealed partial class PropertiesPaneViewModel : Tool
         Fields.Add(new ReadOnlyField(_l["plate.material"], Common(shells, x => x.Material.Name) ?? Many));
     }
 
-    /// <summary>Cargas selecionadas na vista: o caso e o texto de cada uma (só leitura; Delete apaga).</summary>
+    /// <summary>
+    /// Cargas selecionadas na vista: a lista (caso e texto) e, para todas de uma vez, o caso, o valor e a direção (e as
+    /// componentes da nodal), com desfazer. Antes era só leitura e mudar uma carga era apagar e lançar de novo.
+    /// </summary>
     private void AddLoadFields()
     {
         if (_selection.Count > _selection.Loads.Count)
             Fields.Add(new HeaderField(_l.Format("properties.header.loads", _selection.Loads.Count)));
+        var picked = new List<(int Case, object Load)>();
         foreach (var c in _document.LoadCases)
         {
             foreach (var load in c.Loads.Where(_selection.Loads.Contains))
+            {
                 Fields.Add(new ReadOnlyField(c.Name, LoadText.Describe(load, _l)));
+                picked.Add((c.Key, load));
+            }
         }
+
+        if (picked.Count == 0)
+            return;
+        var loads = picked.Select(x => x.Load).ToList();
+        var cases = picked.Select(x => x.Case).Distinct().ToList();
+        Fields.Add(new ChoiceField(_l["properties.load.case"], _document.LoadCases.Select(c => new Choice<object>(c.Name, c.Key)),
+            cases.Count == 1 ? cases[0] : null, v => ChangeLoads(loads, null, (int)v), Many));
+
+        // Valor com sinal, como na tabela: pano, laje, barra (distribuída ou concentrada).
+        if (loads.All(l => ValueOf(l) is not null))
+        {
+            var values = loads.Select(l => ValueOf(l)!.Value).Distinct().ToList();
+            Fields.Add(new TextField(_l["properties.load.value"], values.Count == 1 ? values[0].ToString("0.###", _l.Culture) : "", Many, text =>
+            {
+                if (Number(text, out var v) is { } error)
+                    return error;
+                ChangeLoads(loads, l => WithValue(l, v), null);
+                return null;
+            }));
+        }
+
+        if (loads.All(l => l is PanelLoad or MemberUniformLoad or MemberPointLoad))
+        {
+            var dirs = loads.Select(l => (object)DirectionOf(l)!).Distinct().ToList();
+            Fields.Add(new ChoiceField(_l["properties.load.direction"], Enum.GetValues<LoadDirection>().Select(x => new Choice<object>(_l["direction." + x], x)),
+                dirs.Count == 1 ? dirs[0] : null, v => ChangeLoads(loads, l => WithDirection(l, (LoadDirection)v), null), Many));
+        }
+        else if (loads.All(l => l is PlatePressure or ShellPressure))
+        {
+            var dirs = loads.Select(l => (object)(l is PlatePressure pp ? pp.Direction : ((ShellPressure)l).Direction)).Distinct().ToList();
+            Fields.Add(new ChoiceField(_l["properties.load.direction"], Enum.GetValues<ShellLoadDirection>().Select(x => new Choice<object>(_l["direction." + x], x)),
+                dirs.Count == 1 ? dirs[0] : null, v => ChangeLoads(loads, l => l switch
+                {
+                    PlatePressure pp => pp with { Direction = (ShellLoadDirection)v },
+                    ShellPressure sp => sp with { Direction = (ShellLoadDirection)v },
+                    _ => l,
+                }, null), Many));
+        }
+
+        // Nodal: cada componente, comum a todas ou em branco.
+        if (loads.All(l => l is NodalLoad))
+        {
+            var nodal = loads.Cast<NodalLoad>().ToList();
+            void Component(string name, Func<NodalLoad, double> get, Func<NodalLoad, double, NodalLoad> set, string unit)
+            {
+                var values = nodal.Select(get).Distinct().ToList();
+                Fields.Add(new TextField(name, values.Count == 1 ? values[0].ToString("0.###", _l.Culture) : "", Many, text =>
+                {
+                    if (Number(text, out var v) is { } error)
+                        return error;
+                    ChangeLoads(loads, l => set((NodalLoad)l, v), null);
+                    return null;
+                }, unit));
+            }
+
+            Component("Fx", n => n.Fx, (n, v) => n with { Fx = v }, "kN");
+            Component("Fy", n => n.Fy, (n, v) => n with { Fy = v }, "kN");
+            Component("Fz", n => n.Fz, (n, v) => n with { Fz = v }, "kN");
+            Component("Mx", n => n.Mx, (n, v) => n with { Mx = v }, "kN·m");
+            Component("My", n => n.My, (n, v) => n with { My = v }, "kN·m");
+            Component("Mz", n => n.Mz, (n, v) => n with { Mz = v }, "kN·m");
+        }
+    }
+
+    private static double? ValueOf(object l) => l switch
+    {
+        PanelLoad x => x.Value, PlatePressure x => x.Value, ShellPressure x => x.Value,
+        MemberUniformLoad x => x.Value, MemberPointLoad x => x.Value, _ => null,
+    };
+
+    private static object WithValue(object l, double v) => l switch
+    {
+        PanelLoad x => x with { Value = v }, PlatePressure x => x with { Value = v }, ShellPressure x => x with { Value = v },
+        MemberUniformLoad x => x with { Value = v }, MemberPointLoad x => x with { Value = v }, _ => l,
+    };
+
+    private static LoadDirection? DirectionOf(object l) => l switch
+    {
+        PanelLoad x => x.Direction, MemberUniformLoad x => x.Direction, MemberPointLoad x => x.Direction, _ => null,
+    };
+
+    private static object WithDirection(object l, LoadDirection d) => l switch
+    {
+        PanelLoad x => x with { Direction = d }, MemberUniformLoad x => x with { Direction = d }, MemberPointLoad x => x with { Direction = d }, _ => l,
+    };
+
+    /// <summary>Muda as cargas e mantém selecionadas as novas (a seleção de cargas é por referência).</summary>
+    private void ChangeLoads(IReadOnlyCollection<object> loads, Func<object, object>? change, int? toCase)
+    {
+        var made = new List<object>();
+        if (!Run(LoadEdits.Change(loads, l => { var n = change?.Invoke(l) ?? l; made.Add(n); return n; }, toCase)))
+            return;
+        Interaction.Selection = _selection with { Loads = SelectionSet.LoadSet(made) };
     }
 
     /// <summary>Sólidos: tipo e material, só leitura (o sólido se lança pelo gerador ou pelo arquivo).</summary>
