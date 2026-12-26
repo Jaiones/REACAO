@@ -135,6 +135,9 @@ public sealed class LongSessionTests
             TestContext.Current.TestOutputHelper!.WriteLine(last);
             vm.CancelAnalysis();
             window.DataContext = null;
+            // A janela de Ligações e a de Fundações são uma só no processo: aberta, ficaria para o teste seguinte.
+            foreach (var module in window.OwnedWindows.ToList())
+                module.Close();
             Directory.Delete(dir, recursive: true);
         }
     }
