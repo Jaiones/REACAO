@@ -28,6 +28,39 @@ public class ShellFeatureTests
 
     // ---------------------------------------------------------------- malha automática
 
+    /// <summary>A divisão do painel que cairia a 1 mm da linha de um nó já lançado vai para ela, na grade e no lado inclinado.</summary>
+    [Fact]
+    public void Divisao_da_malha_aproveita_a_linha_de_no_quase_no_mesmo_lugar()
+    {
+        var props = new PanelProperties(0.12, Iso(30e6, 0.2));
+        var model = new StructuralModel();
+        model.AddNode(1, 0.975, 5, 0); // fora do painel, no mesmo plano
+        PanelMesher.Rectilinear(model, new[] { V(0, 0, 0), V(1.952, 0, 0), V(1.952, 1, 0), V(0, 1, 0) }, 0.5, props);
+        Assert.Equal(new[] { 0, 0.488, 0.975, 1.464, 1.952 }, model.Nodes.Select(n => Math.Round(n.X, 6)).Distinct().Order());
+        PanelMesher.Polygon(model, new[] { V(0, 0, 0), V(0.3, -1, 0), V(1.952, -1, 0), V(1.952, 0, 0) }, 0.5, props);
+        Assert.DoesNotContain(model.Nodes, n => Math.Abs(n.X - 0.976) < 1e-6);
+    }
+
+    /// <summary>Nó de viga 0,3 mm fora de um lado inclinado (arredondamento das coordenadas): o contorno passa por ele.</summary>
+    [Theory]
+    [InlineData(3e-4)]
+    [InlineData(-3e-4)]
+    public void Contorno_inclinado_passa_pelo_no_da_viga_fora_da_reta_por_arredondamento(double off)
+    {
+        var (c, s) = (Math.Cos(0.4), Math.Sin(0.4));
+        Vector3 P(double x, double y) => V(x * c - y * s, x * s + y * c, 0);
+        var model = new StructuralModel();
+        var p = P(1.7, off);
+        var node = model.AddNode(1, p.X, p.Y, p.Z);
+        var mesh = PanelMesher.Polygon(model, new[] { P(0, 0), P(4, 0), P(4.5, 3), P(0, 3) }, 0.5, new PanelProperties(0.12, Iso(30e6, 0.2)),
+            through: off > 0 ? new[] { p } : null);
+        Assert.Contains(node, mesh.BoundaryNodes);
+        Vector3 At(Node n) => V(n.X, n.Y, n.Z);
+        double Area(ShellElement e) => Vector3.Cross(At(e.Nodes[1]) - At(e.Nodes[0]), At(e.Nodes[2]) - At(e.Nodes[0])).Length / 2;
+        Assert.Equal(12.75, mesh.Shells.Sum(Area), 2);
+        Assert.True(mesh.Shells.Min(Area) > 0.01, "sobrou uma tira sem espessura no contorno");
+    }
+
     /// <summary>
     /// Malha automática: dois painéis vizinhos compartilham os nós do lado comum, a abertura retira os elementos e os
     /// nós soltos, e a barra sobre o lado é dividida nos nós da malha.
