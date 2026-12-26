@@ -334,6 +334,27 @@ public class BracingDesignTests
     }
 
     /// <summary>
+    /// O rasgo do tubo aparece na vista: no trecho do rasgo nenhum vértice do tubo fica dentro da faixa da cartela (a meia
+    /// espessura dela, com 1 mm de folga, do eixo); depois do rasgo o tubo volta inteiro.
+    /// </summary>
+    [Fact]
+    public void Tubo_soldado_mostra_o_rasgo_da_cartela()
+    {
+        var model = Frame(Profile(ProfileShape.CircularTube, 100, 150, "d"));
+        var l = new BraceLayout(0, 0, 0, 0, 0.0125, 0.006, 0.20, 0.009);
+        var c = BracingTemplates.Brace(model, 1, 1, 3, 2, l);
+        var tube = ConnectionGeometry.Members(model, c).Single(x => x.Part == -3);
+        var brace = model.Members.Single(m => m.Id == 3);
+        var axis = new Vector3(brace.Start.X - brace.End.X, brace.Start.Y - brace.End.Y, brace.Start.Z - brace.End.Z).Normalized();
+        var top = new Vector3(brace.End.X, brace.End.Y, brace.End.Z);
+        var normal = new Vector3(0, 1, 0); // a cartela fica no plano x–z do pórtico
+        var points = tube.Faces.SelectMany(f => f).Select(q => (Along: Vector3.Dot(q - top, axis), Across: Vector3.Dot(q - top, normal))).ToList();
+        var start = points.Min(q => q.Along);
+        Assert.DoesNotContain(points, q => q.Along < start + 0.2 - 1e-6 && Math.Abs(q.Across) < 0.0125 / 2 + 0.001 - 1e-6);
+        Assert.Contains(points, q => q.Along > start + 0.2 + 1e-6 && Math.Abs(q.Across) < 0.0125 / 2);
+    }
+
+    /// <summary>
     /// Duas diagonais em V invertido no meio da viga dividem uma cartela (formato 31, barras adicionais). Cada uma é
     /// verificada como se chegasse sozinha, e a solda comum no apoio leva a soma das forças: (120 + 120)/2 = 120 kN por
     /// cordão, conta fechada sobre a resistência do filete (NBR 8800:2024, 6.2.5).

@@ -26,7 +26,7 @@ public sealed record BoxSpliceRead(Member Tube, BraceSection Section, BoxSpliceL
 /// </list>
 /// A cartela fica no plano que contém a diagonal e a barra de apoio, soldada nesta por um lado (filete duplo ao longo da
 /// face), e cresce até depois da ligação da diagonal. Peças nos eixos locais da diagonal, com x a partir do nó. O rasgo
-/// do tubo não é desenhado (o formato não tem essa operação).
+/// do tubo não é uma operação do formato: a vista o desenha a partir das chapas soldadas no tubo (ConnectionGeometry.Members).
 /// </summary>
 public static class BracingTemplates
 {
