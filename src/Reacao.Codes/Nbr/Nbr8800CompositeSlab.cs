@@ -167,7 +167,8 @@ public static class Nbr8800CompositeSlab
                 Id = "nbr8800.lajemista.momento",
                 Title = "Momento fletor positivo resistente da laje mista: linha neutra acima da fôrma",
                 Formula = "M_Rd = N_pa·(d_F − 0,5·a); N_pa = A_F,ef·f_yFd; a = N_pa/(0,85·η_c·f_cd·b)",
-                Symbols = new[] { S("N_pa", npa, "kN/m", "tração na fôrma"), S("N_cf", ncf, "kN/m", "compressão máxima no concreto acima da fôrma"), S("d_F", dF, "m", "face superior ao centro da fôrma"), S("a", a, "m", "altura do bloco comprimido"), S("η_c", eta, "", "fragilidade do concreto") },
+                Symbols = new[] { S("N_pa", npa, "kN/m", "tração na fôrma"), S("N_cf", ncf, "kN/m", "compressão máxima no concreto acima da fôrma"), S("d_F", dF, "m", "face superior ao centro da fôrma"), S("a", a, "m", "altura do bloco comprimido"), S("η_c", eta, "", "fragilidade do concreto"),
+                    S("A_F,ef", deck.Area, "m²/m", "área efetiva da fôrma"), S("f_yFd", fyd, "kN/m²", "f_y/γ_a1 da fôrma"), S("f_cd", fcd, "kN/m²", "f_ck/γ_c"), S("b", 1, "m", "largura de cálculo (por metro)") },
             };
         }
         else
@@ -181,7 +182,8 @@ public static class Nbr8800CompositeSlab
                 Id = "nbr8800.lajemista.momento",
                 Title = "Momento fletor positivo resistente da laje mista: linha neutra na fôrma",
                 Formula = "M_Rd = N_cf·y + M_pr; M_pr = 1,25·M_pa·(1 − N_cf/N_pa) ≤ M_pa; y = h_t − 0,5·t_c − e_p + (e_p − e)·N_cf/N_pa",
-                Symbols = new[] { S("N_pa", npa, "kN/m", "tração na fôrma"), S("N_cf", ncf, "kN/m", "0,85·b·t_c·η_c·f_cd"), S("M_pa", mpa, "kN·m/m", "plastificação da fôrma"), S("M_pr", mpr, "kN·m/m", "reduzido pela força axial"), S("y", y, "m", "braço") },
+                Symbols = new[] { S("N_pa", npa, "kN/m", "tração na fôrma"), S("N_cf", ncf, "kN/m", "0,85·b·t_c·η_c·f_cd"), S("M_pa", mpa, "kN·m/m", "plastificação da fôrma"), S("M_pr", mpr, "kN·m/m", "reduzido pela força axial"), S("y", y, "m", "braço"),
+                    S("h_t", ht, "m", "altura total da laje"), S("t_c", tc, "m", "concreto acima da fôrma"), S("e_p", deck.PlasticAxis, "m", "linha neutra plástica da fôrma, da face inferior"), S("e", deck.Centroid, "m", "centro da fôrma, da face inferior") },
             };
         }
 
@@ -189,6 +191,8 @@ public static class Nbr8800CompositeSlab
         root.Unit = "kN·m/m";
         root.Norm = Nbr8800.Ref("N.3.1.1.2");
         root.Verdict = moment is { } m ? Nbr8800.Verdict(m, resistance) : null;
+        if (moment is { } ms)
+            root.Symbols = [.. root.Symbols, S("M_Sd", ms, "kN·m/m", "momento de cálculo")];
         return new CompositeSlabResult(resistance, root);
     }
 
@@ -212,7 +216,8 @@ public static class Nbr8800CompositeSlab
             Id = "nbr8800.lajemista.longitudinal",
             Title = "Cortante associada ao cisalhamento longitudinal (m-k)",
             Formula = "V_ℓ,Rd = b·d_F/γ_sℓ·[m·A_F,ef/(b·L_s) + k]",
-            Symbols = new[] { S("d_F", dF, "m", "face superior ao centro da fôrma"), S("A_F,ef", deck.Area, "m²/m", "área efetiva da fôrma"), S("L_s", shearSpan, "m", "vão de cisalhamento"), S("m", m, "kN/m²", "ensaio"), S("k", k, "kN/m²", "ensaio"), S("γ_sℓ", gammaSl, "", "ponderação do ensaio") },
+            Symbols = [ S("d_F", dF, "m", "face superior ao centro da fôrma"), S("A_F,ef", deck.Area, "m²/m", "área efetiva da fôrma"), S("L_s", shearSpan, "m", "vão de cisalhamento"), S("m", m, "kN/m²", "ensaio"), S("k", k, "kN/m²", "ensaio"), S("γ_sℓ", gammaSl, "", "ponderação do ensaio"), S("b", 1, "m", "largura de cálculo (por metro)"),
+                .. shear is { } vs ? new[] { S("V_Sd", vs, "kN/m", "cortante de cálculo") } : []],
             Value = resistance,
             Unit = "kN/m",
             Norm = Nbr8800.Ref("N.3.1.2.1"),
@@ -248,8 +253,10 @@ public static class Nbr8800CompositeSlab
         {
             Id = "nbr8800.lajemista.vertical",
             Title = "Cortante vertical resistente da laje mista",
-            Formula = "V_v,Rd = V_v,F,Rd + V_v,c,Rd ≤ V_max; V_v,c,Rd = τ_Rd·k_v·(1,2 + 40·ρ)·A_v/b_n; V_max = 0,285·√f_ck·A_v/b_n",
-            Symbols = new[] { S("f_ctd", fctd, "kN/m²", "η·0,21·f_ck^(2/3)/γ_c"), S("τ_Rd", tau, "kN/m²", "0,25·f_ctd"), S("ρ", rho, "", "A_s/A_v ≤ 0,02"), S("k_v", kv, "", "1,6 − d (m) ≥ 1 com armadura ancorada"), S("V_v,c,Rd", vc, "kN/m", "concreto"), S("V_v,F,Rd", deckShear, "kN/m", "fôrma (NBR 14762)"), S("V_max", vmax, "kN/m", "limite") },
+            Formula = "V_v,Rd = V_v,F,Rd + V_v,c,Rd ≤ V_max; V_v,c,Rd = τ_Rd·k_v·(1,2 + 40·ρ)·A_v/b_n; V_max = 1000·0,285·√f_ck·A_v/b_n",
+            Symbols = [ S("f_ctd", fctd, "kN/m²", "η·0,21·f_ck^(2/3)/γ_c"), S("τ_Rd", tau, "kN/m²", "0,25·f_ctd"), S("ρ", rho, "", "A_s/A_v ≤ 0,02"), S("k_v", kv, "", "1,6 − d (m) ≥ 1 com armadura ancorada"), S("V_v,c,Rd", vc, "kN/m", "concreto"), S("V_v,F,Rd", deckShear, "kN/m", "fôrma (NBR 14762)"), S("V_max", vmax, "kN/m", "limite"),
+                S("A_v", concreteArea, "m²", "área resistente do concreto numa nervura"), S("b_n", ribSpacing, "m", "distância entre nervuras"), S("f_ck", fckMpa, "MPa", "em MPa nesta fórmula"),
+                .. shear is { } vs ? new[] { S("V_Sd", vs, "kN/m", "cortante de cálculo") } : []],
             Value = resistance,
             Unit = "kN/m",
             Norm = Nbr8800.Ref("N.3.1.3"),

@@ -63,7 +63,7 @@ public sealed partial class MemorialRecomputeTests
     /// </summary>
     internal static IEnumerable<(string What, double Again, double Printed)> Checks(string formula, double? value, IReadOnlyList<(string Name, double Value)> symbols)
     {
-        var parts = formula.Split(", ");
+        var parts = formula.Split([", ", "; "], StringSplitOptions.None);
         for (var i = 0; i < parts.Length; i++)
         {
             var part = parts[i];
@@ -200,18 +200,9 @@ public sealed partial class MemorialRecomputeTests
         Assert.Equal(0.5 + 0.25, Checks("N_Sd/(2·N_Rd) + M_Sd/M_Rd ≤ 1,0", 0.75, [("N_Sd", -100), ("N_Rd", 100), ("M_Sd", -1), ("M_Rd", 4)]).Single().Again, 9);
     }
 
-    [Fact]
-    public void Contas_das_barras_sorteadas_saem_do_que_esta_impresso()
+    /// <summary>Refaz as contas dos passos dos elementos escolhidos e lista as que não fecham com o impresso.</summary>
+    private static (List<string> Bad, int Evaluated, int Utilizations) Recompute(List<(string Element, Step Step)> steps, IReadOnlySet<string> picked)
     {
-        var doc = ShedSweepTests.Shed(25, 6, 5, 8, 0.10, 0.6);
-        var set = AnalysisRunner.Run(doc, 0, TestContext.Current.CancellationToken);
-        var memorial = ProjectMemorial.Build(ModelBridge.ToModel(doc), set, ApostilaLevel.Tutorial);
-        var steps = Parse(memorial.ToHtml());
-        var bars = steps.Select(s => s.Element).Where(e => e.StartsWith("Barra", StringComparison.Ordinal) || e.Contains("Barras", StringComparison.Ordinal)).Distinct().ToList();
-        Assert.True(bars.Count >= 20, $"só {bars.Count} barras no memorial");
-        var r = new Random(20261234);
-        var picked = bars.OrderBy(_ => r.Next()).Take(20).ToHashSet();
-
         var bad = new List<string>();
         var (evaluated, utilizations) = (0, 0);
         foreach (var (element, step) in steps.Where(s => picked.Contains(s.Element)))
@@ -234,9 +225,64 @@ public sealed partial class MemorialRecomputeTests
             }
         }
 
+        return (bad, evaluated, utilizations);
+    }
+
+    [Fact]
+    public void Contas_das_barras_sorteadas_saem_do_que_esta_impresso()
+    {
+        var doc = ShedSweepTests.Shed(25, 6, 5, 8, 0.10, 0.6);
+        var set = AnalysisRunner.Run(doc, 0, TestContext.Current.CancellationToken);
+        var memorial = ProjectMemorial.Build(ModelBridge.ToModel(doc), set, ApostilaLevel.Tutorial);
+        var steps = Parse(memorial.ToHtml());
+        var bars = steps.Select(s => s.Element).Where(e => e.StartsWith("Barra", StringComparison.Ordinal) || e.Contains("Barras", StringComparison.Ordinal)).Distinct().ToList();
+        Assert.True(bars.Count >= 20, $"só {bars.Count} barras no memorial");
+        var r = new Random(20261234);
+        var picked = bars.OrderBy(_ => r.Next()).Take(20).ToHashSet();
+
+        var (bad, evaluated, utilizations) = Recompute(steps, picked);
         Assert.True(evaluated >= 80, $"só {evaluated} contas refeitas nas 20 barras");
         Assert.True(utilizations >= 15, $"só {utilizations} aproveitamentos conferidos nas 20 barras");
         Assert.True(bad.Count == 0, $"{bad.Count} contas não fecham (de {evaluated} e {utilizations} aproveitamentos):\n" + string.Join("\n", bad.Take(40)));
+    }
+
+    /// <summary>
+    /// A mesma conferência em 20 peças de outros tipos: 6 vigas mistas do prédio de aço gerado (Anexo O), 6 perfis
+    /// formados a frio (Ue das terças e longarinas do galpão), 7 tubos circulares da passarela treliçada e a laje mista
+    /// (Anexo N) do modelo de steel deck.
+    /// </summary>
+    [Fact]
+    public void Contas_de_mistas_formados_a_frio_e_tubos_saem_do_que_esta_impresso()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var r = new Random(20261226);
+        var bad = new List<string>();
+        var (evaluated, utilizations) = (0, 0);
+        var counts = new List<string>();
+        void Sample(string what, ModelDocument doc, Func<Reacao.Codes.Memorial.ApostilaElement, bool> kind, int take)
+        {
+            var set = AnalysisRunner.Run(doc, 0, ct);
+            var memorial = ProjectMemorial.Build(ModelBridge.ToModel(doc), set, ApostilaLevel.Tutorial);
+            var names = memorial.Elements.Where(kind).Select(e => e.Name).Distinct().ToList();
+            Assert.True(names.Count >= take, $"{what}: só {names.Count} no memorial");
+            // O título do elemento no HTML é o nome, ou "grupo: nome" quando o memorial tem mais de um grupo.
+            var picked = names.OrderBy(_ => r.Next()).Take(take).SelectMany(n => memorial.Elements.Where(e => e.Name == n).SelectMany(e => new[] { n, $"{e.Group}: {n}" })).ToHashSet();
+            var html = memorial.ToHtml();
+            var (b, e, u) = Recompute(Parse(html), picked);
+            Assert.True(e >= 2 * take, $"{what}: só {e} contas refeitas em {take} peças");
+            counts.Add($"{what}: {e} contas, {u} aproveitamentos");
+            bad.AddRange(b);
+            evaluated += e;
+            utilizations += u;
+        }
+
+        Sample("vigas mistas", SteelBuildingTests.Building(), e => e.Checks.Any(c => c.Id == "nbr8800.mista"), 6);
+        Sample("formados a frio", ShedSweepTests.Shed(25, 6, 5, 8, 0.10, 0.6), e => e.Name.Contains("(Ue ", StringComparison.Ordinal) && e.Checks.Count > 0, 6);
+        Sample("tubos", WalkwayTests.Walkway(), e => e.Name.Contains("(Tubo", StringComparison.Ordinal) && e.Checks.Count > 0, 7);
+        Sample("laje mista", ModelBridge.FromModel(DeckSlabChecksTests.Deck()), e => e.Group == ProjectMemorial.DeckGroup, 1);
+
+        Assert.True(evaluated >= 150 && utilizations >= 40, $"poucas contas refeitas: {string.Join("; ", counts)}");
+        Assert.True(bad.Count == 0, $"{bad.Count} contas não fecham ({string.Join("; ", counts)}):\n" + string.Join("\n", bad.Take(60)));
     }
 
     [GeneratedRegex(@"<h3>(?<h3>.*?)</h3>|<summary>(?<summary>.*?)</summary>(?:<p class=""formula"">(?<formula>.*?)</p>)?(?:<table>(?<table>(?:(?!</table>).)*)</table>)?", RegexOptions.Singleline)]
