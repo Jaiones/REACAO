@@ -39,11 +39,15 @@ public sealed partial class MainWindowViewModel : ILongWork
             // shortcut: o que não olha o token (ligações) segue até o fim em segundo plano depois do Cancelar; a tela
             // descarta o resultado. Passar o token à verificação das ligações quando ela aceitar.
             var result = await Task.Run(() => work(progress, cancel.Token), cancel.Token).WaitAsync(cancel.Token);
+            lock (gate)
+                finished = true;
             StatusBar.Analysis = before;
             return result;
         }
         catch (OperationCanceledException)
         {
+            lock (gate)
+                finished = true;
             StatusBar.Analysis = _l["progress.cancelled"];
             throw;
         }
