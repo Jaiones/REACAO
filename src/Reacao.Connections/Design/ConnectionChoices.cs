@@ -89,12 +89,19 @@ public static class ConnectionChoices
             .Select(c => new Junction(c.Node, c.SupportingMember, c.SupportedMember, c.Face)).ToList();
         var chosen = new List<SteelConnection>();
         var unresolved = new List<UnresolvedJunction>();
-        foreach (var (j, ranked) in junctions.Select(j => (j, Rank(model, forces, j))))
+        // A escolha rápida aprova chapa estendida, joelho e cumeeira só pela conta fechada; os elementos finitos podem dar
+        // mais (galpão com cargas ×4: joelho 0,77 na conta e 0,82 na malha), então o tipo escolhido passa pela verificação
+        // completa antes de entrar na proposta, e o próximo da lista entra se ele não passar.
+        bool Confirmed(SteelConnection c) => c is not GenericConnection || ConnectionChecks.MeshOnly(model, forces, c)
+            || ConnectionChecks.Run(model.WithConnections([c]), forces).Single() is { Problem: null, Trail.Verdict.Ok: true };
+        foreach (var (j, ranked, best) in junctions.AsParallel().AsOrdered()
+                     .Select(j => Rank(model, forces, j) is var ranked ? (j, ranked, ranked.Where(r => r.Ok).FirstOrDefault(r => Confirmed(r.Connection))) : default).ToList())
         {
-            if (ranked.FirstOrDefault(r => r.Ok) is { } best)
+            if (best is not null)
                 chosen.Add(best.Connection);
             else
-                unresolved.Add(new UnresolvedJunction(j.Node, j.Supported, ranked.FirstOrDefault()?.Reason ?? "nenhum modelo pronto cabe no encontro"));
+                unresolved.Add(new UnresolvedJunction(j.Node, j.Supported, ranked.FirstOrDefault(r => r.Ok) is { } r
+                    ? $"{r.Name} passa na conta fechada e não nos elementos finitos" : ranked.FirstOrDefault()?.Reason ?? "nenhum modelo pronto cabe no encontro"));
         }
 
         foreach (var b in ConnectionChecks.PreliminaryBases(model, forces))
@@ -109,6 +116,104 @@ public static class ConnectionChoices
         var id = model.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max();
         return new ConnectionProposal([.. chosen.Select(c => c.WithId(++id))], unresolved);
     }
+
+    /// <summary>
+    /// Padronização para a fábrica (pedido de 26/12): junta os detalhes da proposta (chapa, cantoneiras ou chapa de
+    /// extremidade com os mesmos parafusos e soldas) em poucos repetidos. Cada passo leva todos os encontros de um detalhe
+    /// para outro do mesmo tipo que passe em cada um deles (verificação completa, com o encaixe na alma), o que menos pesa a
+    /// mais primeiro, enquanto o peso a mais somado ficar até <paramref name="maxExtra"/> do peso dessas ligações. A chapa
+    /// de extremidade só troca entre vigas do mesmo perfil (a altura da chapa e a solda da alma seguem a viga), e a base,
+    /// entre pilares do mesmo perfil (placa, chumbadores e dente; o bloco fica o de cada um). Modelos prontos ficam como estão.
+    /// </summary>
+    public static ConnectionProposal Standardize(StructuralModel model, IDesignForces forces, ConnectionProposal proposal, double maxExtra = 0.10)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(forces);
+        ArgumentNullException.ThrowIfNull(proposal);
+        var list = proposal.Connections.ToArray();
+        var sections = model.Members.ToDictionary(m => m.Id, m => m.Section.Name);
+        string? Group(SteelConnection c) => c switch
+        {
+            ShearPlateConnection => "chapa",
+            DoubleAngleConnection => "cantoneiras",
+            EndPlateConnection e => "extremidade|" + sections.GetValueOrDefault(e.SupportedMember),
+            ColumnBaseConnection b => "base|" + sections.GetValueOrDefault(b.Column),
+            _ => null,
+        };
+        var items = Enumerable.Range(0, list.Length).Where(i => Group(list[i]) is not null).ToList();
+        var key = items.ToDictionary(i => i, i => Detail(list[i])!);
+        var donors = items.GroupBy(i => key[i]).ToDictionary(g => g.Key, g => list[g.First()]);
+        var mass = new Dictionary<(int, object), double>();
+        var passes = new Dictionary<(int, object), SteelConnection?>();
+        double Mass(int i, SteelConnection c) =>
+            mass.TryGetValue((i, Detail(c)!), out var m) ? m : mass[(i, Detail(c)!)] = ConnectionQuantities.Of(model.WithConnections([c])).SteelMass;
+        SteelConnection? Moved(int i, object detail)
+        {
+            if (passes.TryGetValue((i, detail), out var c))
+                return c;
+            c = Transplant(list[i], donors[detail]);
+            if (c is not null && ConnectionChecks.Run(model.WithConnections([c]), forces).Single() is not { Problem: null, Trail.Verdict.Ok: true })
+                c = null;
+            return passes[(i, detail)] = c;
+        }
+
+        var budget = maxExtra * items.Sum(i => Mass(i, list[i]));
+        var extra = 0.0;
+        while (true)
+        {
+            (object From, object To, double Extra)? best = null;
+            foreach (var group in items.GroupBy(i => Group(list[i])))
+            {
+                var used = group.GroupBy(i => key[i]).ToDictionary(g => g.Key, g => g.ToList());
+                foreach (var (from, users) in used)
+                {
+                    foreach (var to in used.Keys.Where(k => !k.Equals(from)))
+                    {
+                        var moved = users.Select(i => (i, c: Moved(i, to))).ToList();
+                        if (moved.Any(x => x.c is null))
+                            continue;
+                        var delta = moved.Sum(x => Mass(x.i, x.c!) - Mass(x.i, list[x.i]));
+                        if (extra + delta <= budget + 1e-12 && (best is null || delta < best.Value.Extra))
+                            best = (from, to, delta);
+                    }
+                }
+            }
+
+            if (best is not { } move)
+                break;
+            foreach (var i in items.Where(i => key[i].Equals(move.From)).ToList())
+            {
+                list[i] = Moved(i, move.To)!;
+                key[i] = move.To;
+            }
+
+            extra += move.Extra;
+        }
+
+        return proposal with { Connections = list };
+    }
+
+    /// <summary>O detalhe da ligação (peças, parafusos e soldas), sem o encontro; nulo nos tipos que a padronização não troca.</summary>
+    public static object? Detail(SteelConnection c) => c switch
+    {
+        ShearPlateConnection p => (p.Plate, p.Bolts, p.Weld),
+        DoubleAngleConnection a => (a.Angles, a.BeamBolts, a.SupportBolts),
+        EndPlateConnection e => (e.Plate, e.Bolts, e.FlangeWeld, e.WebWeld),
+        ColumnBaseConnection b => (b.Type, b.Anchors, b.AnchorDiameter, b.A1, b.A2, b.PlateThickness, b.PlateSteel, b.AnchorSteel, b.AnchorArm, b.ShearLug),
+        _ => null,
+    };
+
+    /// <summary>O detalhe de <paramref name="donor"/> montado no encontro de <paramref name="c"/>.</summary>
+    private static SteelConnection? Transplant(SteelConnection c, SteelConnection donor) => (c, donor) switch
+    {
+        (ShearPlateConnection p, ShearPlateConnection d) => new ShearPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face, d.Plate, d.Bolts, d.Weld),
+        (DoubleAngleConnection a, DoubleAngleConnection d) => new DoubleAngleConnection(a.Id, a.Node, a.SupportingMember, a.SupportedMember, a.Face, d.Angles, d.BeamBolts, d.SupportBolts),
+        (EndPlateConnection e, EndPlateConnection d) => new EndPlateConnection(e.Id, e.Node, e.SupportingMember, e.SupportedMember, e.Face, d.Plate, d.Bolts, d.FlangeWeld, d.WebWeld),
+        // O bloco (f_ck e A_2/A_1) é da fundação de cada pilar: fica o dele.
+        (ColumnBaseConnection b, ColumnBaseConnection d) => new ColumnBaseConnection(b.Id, b.Node, b.Column, d.Type, d.Anchors, d.AnchorDiameter, d.A1, d.A2,
+            d.PlateThickness, d.PlateSteel, d.AnchorSteel, b.Fck, b.ConcreteAreaRatio) { AnchorArm = d.AnchorArm, ShearLug = d.ShearLug },
+        _ => null,
+    };
 
     /// <summary>Os encontros sem ligação com os mesmos perfis e a mesma face, para levar a escolha a todos de uma vez.</summary>
     public static IReadOnlyList<Junction> Alike(StructuralModel model, Junction j)
