@@ -8,5 +8,5 @@ namespace Reacao.Core.Model;
 public static class SafetyFixLevel
 {
     /// <summary>Nível atual: 38 correções (#1029 ao #1322, depois #1319, duas do #1348, o #1387, três do #1356, o #1365, o #1313, o #1405, o #1419 e o #1420).</summary>
-    public const int Current = 38;
+    public const int Current = 39;
 }
