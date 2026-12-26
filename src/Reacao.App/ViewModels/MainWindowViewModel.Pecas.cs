@@ -33,5 +33,18 @@ public sealed partial class MainWindowViewModel
         Message = _l.Format("piece.removed", string.Join(", ", names));
     }
 
+    /// <summary>Numeração automática por pavimento, como no Eberick; os nomes ficam editáveis no inspetor da barra.</summary>
+    public void NumberPieces()
+    {
+        NumberingReport? r = null;
+        if (!Session.History.Execute(NamingEdits.Number(x => r = x)) || r is null)
+        {
+            Message = _l["piece.numbered.none"];
+            return;
+        }
+
+        Message = _l.Format("piece.numbered", r.Columns, r.Beams, r.Slabs);
+    }
+
     public bool HasPieceSelection => Interaction.Selection.Members.Any(id => PieceEdits.PieceOf(Session.Document, id) is not null);
 }

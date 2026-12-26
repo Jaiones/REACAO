@@ -51,4 +51,16 @@ public sealed class MemberGroupEditsTests
         Assert.True(h.Execute(MemberGroupEdits.Remove("Tudo")));
         Assert.Empty(h.Current.MemberGroups);
     }
+
+    [Fact]
+    public void Group_of_one_member_is_the_piece_name_and_stays()
+    {
+        // Viga de um trecho com nome (V103), como a frente Concreto gravou no arquivo do Paiva: o grupo de uma barra fica.
+        var h = Portico();
+        h.Execute(new EditCommand("edit.test", d => d with { MemberGroups = [new MemberGroup("V103", [3])] }));
+        h.Execute(new EditCommand("edit.test", d => d with { Members = d.Members.Remove(2) }));
+        Assert.Equal("V103", Assert.Single(h.Current.MemberGroups).Name);
+        h.Execute(new EditCommand("edit.test", d => d with { Members = d.Members.Remove(3) }));
+        Assert.Empty(h.Current.MemberGroups); // a barra saiu: o nome vai junto
+    }
 }
