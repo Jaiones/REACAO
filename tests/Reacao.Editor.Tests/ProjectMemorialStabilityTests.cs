@@ -111,6 +111,27 @@ public sealed class ProjectMemorialStabilityTests
     }
 
     /// <summary>
+    /// Pilares que se deslocam contra o vento (momento da carga permanente): o B2 não se aplica. Na análise linear a linha
+    /// reprova; com P-Delta os esforços já são de 2ª ordem, e o memorial não pode concluir "não atende" por ela (galpão da
+    /// v1.0, 26/12: tudo atendia e a conclusão dizia o contrário).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Drift_against_the_wind_fails_only_without_second_order(bool secondOrder)
+    {
+        var (m, g, w) = Frame();
+        foreach (var n in m.Nodes.Where(n => n.Z > 0))
+            g.Add(new NodalLoad(n, My: -40));
+        m.AddCombination("ELU", (g, 1.25), (w, 1.4));
+        var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken, secondOrder: secondOrder);
+        var table = Assert.Single(ProjectMemorial.Build(m, set, ApostilaLevel.Technical).Chapters, c => c.Title == "Estabilidade global").Tables[0];
+        var row = Assert.Single(table.Rows, r => r[1] == "X");
+        Assert.Contains("contra a força horizontal", row[6], StringComparison.Ordinal);
+        Assert.Equal(!secondOrder, table.Failing.Count > 0);
+    }
+
+    /// <summary>
     /// No concreto, o memorial diz por que a linear basta (γz ≤ 1,1, NBR 6118, 15.5.3) ou deixa a pendência (acima de 1,1,
     /// sem os esforços majorados por 0,95·γz de 15.7.2, ou acima de 1,3); com P-Delta, o γz fica só como classificação.
     /// </summary>
