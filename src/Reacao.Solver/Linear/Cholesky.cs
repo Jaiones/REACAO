@@ -95,6 +95,9 @@ public sealed class Cholesky
             maxDiagonal = Math.Max(maxDiagonal, Math.Abs(diagonal[i]));
         }
 
+        // Abaixo da tolerância sobre a maior diagonal, o pivô só é nulo se também caiu em relação à diagonal da própria
+        // linha (perdeu seis algarismos) ou se fica abaixo de 1/100 dela: uma barra de fração de milímetro
+        // (12·E·I/L³ ~ 10¹⁵) não pode tornar "sem rigidez" o giro de casca, que é real mas 10¹³ menor.
         var tolerance = relativeTolerance * Math.Max(maxDiagonal, double.Epsilon);
         var children = new List<int>[fronts.Length];
         var work = new double[fronts.Length]; // contas da frente e de todas as que contribuem para ela
@@ -471,6 +474,9 @@ public sealed class Cholesky
         });
     }
 
+    /// <summary>Queda do pivô em relação à diagonal da linha que, abaixo da tolerância global, caracteriza mecanismo.</summary>
+    private const double LostDigits = 1e-6;
+
     /// <summary>Elimina as colunas da frente e desconta a contribuição delas nas linhas de baixo. Devolve a coluna do pivô que falhou ou −1.</summary>
     private static int Eliminate(Front f, double[] diagonal, double tolerance, ref (double Ratio, int Index) worst, bool parallel)
     {
@@ -484,7 +490,7 @@ public sealed class Cholesky
                 Reduce(f, row, start, i);
                 var head = row[start..i];
                 var s = row[i] - Dot(head, head);
-                if (!(s > tolerance))
+                if (!(s > tolerance) && (!(s > 1e-2 * tolerance) || s <= LostDigits * diagonal[f.First + i]))
                 {
                     return f.First + i;
                 }
