@@ -294,6 +294,14 @@ public sealed class LoadCase
         return merged;
     }
 
+    /// <summary>Verdadeiro quando o caso tem alguma carga além do peso próprio.</summary>
+    public bool HasAppliedLoads =>
+        NodalLoads.Count + UniformLoads.Count + DistributedLoads.Count + PointLoads.Count
+        + PointMoments.Count + DistributedMoments.Count + SupportDisplacements.Count + TemperatureLoads.Count
+        + Elongations.Count + ShellPressures.Count + ShellTemperatures.Count + ShellPointLoads.Count
+        + ShellEdgeLoads.Count + SolidFaceLoads.Count + SolidTemperatures.Count + SolidPressures.Count
+        + PlatePressures.Count + PanelLoads.Count > 0;
+
     public IReadOnlyList<NodalLoad> NodalLoads => _nodalLoads;
     public IReadOnlyList<MemberUniformLoad> UniformLoads => _uniformLoads;
     public IReadOnlyList<MemberDistributedLoad> DistributedLoads => _distributedLoads;

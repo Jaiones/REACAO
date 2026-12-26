@@ -77,6 +77,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 63. #1483: Lajes de concreto (maciças, nervuradas e de vigota) sobre vigas: verifique a flecha de novo (a descida das vigas levava a fissuração e a fluência da laje, e não as da viga; com a não linearidade de 15.7.3, a flecha elástica voltava à rigidez integral pelo 0,4 das vigas em vez do 0,3 da laje). Na vigota sobre vigas, a flecha cai; na laje maciça sobre viga fissurada, pode subir.
 64. #1481: Nós soldados de treliça de U: gere-os de novo (o cordão contava a borda da aba onde fica a barra vizinha e o lado errado das abas da barra de alma; as pontas não eram recortadas).
 65. #1482: Vigas de concreto com pilar na ponta da corrida e pilares do último lance: refaça as barras e as folhas (a barra de cima da viga parava no pilar com gancho de 8φ, e a do pilar no nó, no meio da altura da viga, sem completar a ancoragem; agora a da viga desce pelo nó, a do pilar sobe até o topo da viga e dobra, e a verificação aponta quando não cabe).
+66. #1485: Barras com limite de flecha ativa (depois da parede) no critério: verifique de novo (o cálculo não lia esse limite; nas vigas de concreto passa a ser verificado pela Tabela 13.3 da NBR 6118, e nas de aço e de madeira vira pendência).
 
 ### Aço e estabilidade (v0.4)
 

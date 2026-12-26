@@ -106,26 +106,28 @@ public static class ConcreteSettingsEdits
 
     /// <summary>
     /// Limite da flecha total das vigas (denominador de L/n) nos critérios de viga de concreto; nulo volta ao padrão da
-    /// verificação, L/250 (Tabela 13.3). O limite absoluto do critério fica.
+    /// verificação, L/250 (Tabela 13.3). O limite absoluto do critério fica. Com <paramref name="afterWall"/>, o da flecha
+    /// depois da parede; nulo = não verificada.
     /// </summary>
-    public static EditCommand SetBeamDeflection(double? ratio) =>
+    public static EditCommand SetBeamDeflection(double? ratio, bool afterWall = false) =>
         new("edit.concreteDeflection", d =>
         {
             var list = d.DesignCriteria;
             foreach (var c in Criteria(d).Where(c => c.Design.Role == MemberRole.Beam))
             {
                 var limits = c.Design.Deflection ?? new DeflectionLimits();
-                var total = (limits.Total ?? new DeflectionLimit()) with { Ratio = ratio };
-                limits = limits with { Total = total == new DeflectionLimit() ? null : total };
+                var limit = ((afterWall ? limits.Active : limits.Total) ?? new DeflectionLimit()) with { Ratio = ratio };
+                var kept = limit == new DeflectionLimit() ? null : limit;
+                limits = afterWall ? limits with { Active = kept } : limits with { Total = kept };
                 list = list.Replace(c, c with { Design = c.Design with { Deflection = limits == new DeflectionLimits() ? null : limits } });
             }
 
             return d with { DesignCriteria = list };
         });
 
-    /// <summary>Denominador do limite da flecha total no primeiro critério de viga de concreto que o define.</summary>
-    public static double? BeamDeflection(ModelDocument d) =>
-        Criteria(d).Where(c => c.Design.Role == MemberRole.Beam).Select(c => c.Design.Deflection?.Total?.Ratio).FirstOrDefault(r => r is not null);
+    /// <summary>Denominador do limite da flecha total (ou depois da parede) no primeiro critério de viga de concreto que o define.</summary>
+    public static double? BeamDeflection(ModelDocument d, bool afterWall = false) =>
+        Criteria(d).Where(c => c.Design.Role == MemberRole.Beam).Select(c => (afterWall ? c.Design.Deflection?.Active : c.Design.Deflection?.Total)?.Ratio).FirstOrDefault(r => r is not null);
 
     private static IEnumerable<Plate> NonlinearitySlabs(ModelDocument d) =>
         d.Plates.Values.Where(p => p.Kind == PlateKind.Slab && p.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete);
