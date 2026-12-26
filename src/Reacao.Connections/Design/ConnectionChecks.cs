@@ -166,9 +166,9 @@ public static class ConnectionChecks
     private static void Assembly(StructuralModel model, List<ConnectionCheckResult> results)
     {
         string F(FormattableString s) => s.ToString(Portuguese);
-        foreach (var r in results.Where(r => r.Trail is not null))
+        foreach (var (r, wrench) in results.Where(r => r.Trail is not null).AsParallel().AsOrdered().Select(r => (r, ConnectionAssembly.Wrench(model, r.Connection))).ToList())
         {
-            foreach (var g in ConnectionAssembly.Wrench(model, r.Connection).GroupBy(w => w.Operation))
+            foreach (var g in wrench.GroupBy(w => w.Operation))
             {
                 var worst = g.MinBy(w => w.Free)!;
                 r.Trail!.Add(new CalcStep
@@ -592,6 +592,19 @@ public static class ConnectionChecks
         };
     }
 
+    /// <summary>Altura da chapa, das cantoneiras ou do grupo de parafusos da chapa de extremidade na alma da viga (m).</summary>
+    internal static double Height(SteelConnection c) => c switch
+    {
+        ShearPlateConnection p => p.Plate.Height,
+        DoubleAngleConnection a => a.Angles.Length,
+        EndPlateConnection e => e.Bolts.Rows * e.Bolts.Pitch,
+        _ => 0,
+    };
+
+    /// <summary>Altura livre da alma entre as mesas, d − 2·t_f (m); nula sem perfil I de catálogo.</summary>
+    internal static double? WebHeight(Member beam, SteelConnection c) =>
+        c is ShearPlateConnection or DoubleAngleConnection or EndPlateConnection && Dimension(beam, "d") is { } d && Dimension(beam, "tf") is { } tf ? d - 2 * tf : null;
+
     /// <summary>Verifica a ligação para a cortante dada (kN). Devolve a trilha, ou o motivo de não verificar.</summary>
     /// <param name="axial">|N| da viga apoiada (kN); só a chapa de cisalhamento lê.</param>
     public static (CalcStep? Trail, string? Problem) Check(StructuralModel model, SteelConnection c, double shear, double axial = 0)
@@ -618,6 +631,12 @@ public static class ConnectionChecks
         if (Dimension(support, c.Face == SupportFace.ColumnFlange ? "tf" : "tw") is not { } ts)
         {
             return (null, $"Ligação {c.Id}: a barra {support.Id} não tem perfil I de catálogo.");
+        }
+
+        // Perfil trocado depois da ligação pronta: a peça que não cabe mais vira pendência, em vez de passar com a conta velha.
+        if (WebHeight(beam, c) is { } free && Height(c) > free + 1e-9)
+        {
+            return (null, $"Ligação {c.Id}: a peça de {Height(c) * 1000:0} mm não cabe na alma da viga {beam.Section.Name} ({free * 1000:0} mm entre as mesas); refaça a ligação.");
         }
 
         try

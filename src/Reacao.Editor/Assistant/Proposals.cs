@@ -72,6 +72,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(TowerOp), "gerar_torre")]
 [JsonDerivedType(typeof(PolarCopyOp), "copia_polar")]
 [JsonDerivedType(typeof(LoadReductionOp), "pisos_reducao")]
+[JsonDerivedType(typeof(RemoveOp), "remover")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>
@@ -488,7 +489,7 @@ public sealed record AddNodalLoadOp(string Caso, IReadOnlyList<int> Nos, double 
 /// graus em torno do eixo da barra. A seção vem pela designação (<c>secao</c>) ou composta (<c>composta</c>).
 /// </summary>
 public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, double Yf, double Zf, string? Secao, string Material,
-    string? TipoBarra = null, string? Funcao = null, double? Rotacao = null, CompositeSpec? Composta = null) : ProposalOperation
+    string? TipoBarra = null, string? Funcao = null, double? Rotacao = null, CompositeSpec? Composta = null, double? Torcao = null) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
@@ -504,7 +505,10 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
         var kind = Kind(TipoBarra) ?? MemberKind.Frame;
         var role = Role(Funcao) ?? MemberRole.Generic;
         var roll = Radians(Rotacao) ?? 0;
-        var extra = (role == MemberRole.Generic ? "" : $", {Name(role)}") + (roll == 0 ? "" : $", rotação {Degrees(roll)}");
+        if (Torcao is { } t && !(t > 0 && t <= 1))
+            throw new ProposalException("O fator da rigidez à torção (torcao) vai de 0 (exclusive) a 1.");
+        var extra = (role == MemberRole.Generic ? "" : $", {Name(role)}") + (roll == 0 ? "" : $", rotação {Degrees(roll)}")
+            + (Torcao is { } f && f != 1 ? $", torção com {f.ToString("0.##", CultureInfo.GetCultureInfo("pt-BR"))} da rigidez" : "");
         return [new($"barra nova {P(a)} → {P(b)} m", "—", $"{section.Name}, {Label(material)}, {Name(kind)}{extra}{MemberLengthWarning((a - b).Length)}")];
     }
 
@@ -520,6 +524,8 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
             var next = add.Apply(doc);
             if (roll != 0)
                 next = PropertyEdits.SetMembers([id], new MemberChanges { RollAngle = roll }).Apply(next);
+            if (Torcao is { } t && t != 1 && next.Members.TryGetValue(id, out var added))
+                next = next with { Members = next.Members.SetItem(id, added.WithModifiers((added.Modifiers ?? new StiffnessModifiers()) with { Torsion = t })) };
             return next.Members.TryGetValue(id, out var m) ? DrawEdits.SplitAtNodes(DrawEdits.SplitAtCrossings(next, m), DrawEdits.MergeTolerance).Doc : next;
         });
     }
@@ -1159,13 +1165,16 @@ public sealed class Proposal
 
         // Valida em sequência, como será aplicada: uma operação pode usar o nó criado pela anterior.
         var changes = new List<IReadOnlyList<ProposalChange>>();
+        var resolved = new List<ProposalOperation>();
         var d = document;
         for (var i = 0; i < operations.Count; i++)
         {
             try
             {
-                changes.Add(operations[i].Describe(d));
-                d = operations[i].ToEdit(d).Apply(d);
+                var (op, picked) = Select(operations[i], d);
+                resolved.Add(op);
+                changes.Add([.. picked, .. op.Describe(d)]);
+                d = op.ToEdit(d).Apply(d);
             }
             catch (ProposalException e)
             {
@@ -1180,7 +1189,30 @@ public sealed class Proposal
         }
 
         return new Proposal(Guid.NewGuid().ToString("N")[..12], string.IsNullOrWhiteSpace(client) ? "assistente" : client.Trim(),
-            justification?.Trim() ?? "", operations, changes) { Preview = d, Base = document, Tags = tags ?? [] };
+            justification?.Trim() ?? "", resolved, changes) { Preview = d, Base = document, Tags = tags ?? [] };
+    }
+
+    /// <summary>Alvo da linha da diferença que mostra o filtro de barras e a contagem.</summary>
+    public const string SelectionTarget = "seleção de barras";
+
+    /// <summary>
+    /// Troca cada filtro de barras da operação (<see cref="MemberSelection"/> ainda vazia) pelos números do documento, como
+    /// está neste passo da proposta, e devolve a linha da diferença com o filtro e a contagem.
+    /// </summary>
+    private static (ProposalOperation Op, List<ProposalChange> Lines) Select(ProposalOperation op, ModelDocument d)
+    {
+        var lines = new List<ProposalChange>();
+        foreach (var p in op.GetType().GetProperties().Where(p => p.PropertyType == typeof(IReadOnlyList<int>) && p.CanWrite))
+        {
+            if (p.GetValue(op) is not MemberSelection { Resolved: false } pending)
+                continue;
+            var ids = pending.Filter.Resolve(d);
+            op = (ProposalOperation)op.GetType().GetMethod("<Clone>$")!.Invoke(op, null)!;
+            p.SetValue(op, new MemberSelection(pending.Filter, ids));
+            lines.Add(new(SelectionTarget, pending.Filter.Describe(), $"{ids.Count} barra(s): {SteelCriterionOp.Ranges(ids)}"));
+        }
+
+        return (op, lines);
     }
 
     /// <summary>
@@ -1205,7 +1237,7 @@ public sealed class Proposal
         {
             foreach (var i in items)
             {
-                if (!Operations[i].Describe(d).SequenceEqual(Changes[i]))
+                if (!Operations[i].Describe(d).SequenceEqual(Changes[i].Where(c => c.Alvo != SelectionTarget)))
                     throw new ProposalException("o modelo mudou depois da proposta");
                 d = Operations[i].ToEdit(d).Apply(d);
             }
@@ -1235,5 +1267,31 @@ public sealed class Proposal
         if (Status != ProposalStatus.Pendente)
             throw new InvalidOperationException("A proposta não está mais pendente.");
         Status = ProposalStatus.Recusada;
+    }
+}
+
+/// <summary>
+/// Remove barras e lajes (com as cargas delas; os nós ficam). Serve a quem lançou e agora tira, como a revisão da
+/// arquitetura que apagou uma parede; o usuário aprova item a item como qualquer proposta.
+/// </summary>
+public sealed record RemoveOp(IReadOnlyList<int>? Barras = null, IReadOnlyList<int>? Lajes = null) : ProposalOperation
+{
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        var (members, plates) = (Barras ?? [], Lajes ?? []);
+        if (members.Count + plates.Count == 0)
+            throw new ProposalException("A remoção precisa de pelo menos uma barra ou laje.");
+        if (members.FirstOrDefault(id => !d.Members.ContainsKey(id)) is var m and not 0)
+            throw new ProposalException($"Não existe a barra {m}.");
+        if (plates.FirstOrDefault(id => !d.Plates.ContainsKey(id)) is var p and not 0)
+            throw new ProposalException($"Não existe a laje {p}.");
+        return [.. members.Distinct().Select(id => new ProposalChange($"barra {id}", d.Members[id].Section.Name, "removida")),
+            .. plates.Distinct().Select(id => new ProposalChange($"laje {id}", F(d.Plates[id].Thickness) + " m", "removida"))];
+    }
+
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var (members, plates) = (ModelEdits.DeleteMembers([.. (Barras ?? []).Distinct()]), PlateEdits.DeletePlates([.. (Lajes ?? []).Distinct()]));
+        return new EditCommand("edit.deleteMembers", x => plates.Apply(members.Apply(x)), (Barras?.Count ?? 0) + (Lajes?.Count ?? 0));
     }
 }

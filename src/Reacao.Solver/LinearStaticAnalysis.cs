@@ -16,7 +16,7 @@ namespace Reacao.Solver;
 /// </summary>
 public static class LinearStaticAnalysis
 {
-    private const int DofPerNode = 6;
+    internal const int DofPerNode = 6;
     private static readonly string[] DofNames = { "Ux", "Uy", "Uz", "Rx", "Ry", "Rz" };
 
     /// <summary>Pivô abaixo desta fração da diagonal (dez algarismos perdidos dos ~16 do double) gera o aviso MAL_CONDICIONADO.</summary>
@@ -1169,12 +1169,33 @@ public static class LinearStaticAnalysis
         var shellElastic = new Dictionary<int, (double[,] Stiffness, double[] Load)>();
         var shellLoads = new List<(Node Node, double[] Force, double[] Moment)>();
         var shellFoundations = new List<(ShellElement Shell, double[,] Matrix, double[] Normal)>();
-        var shellGeometric = new List<(ShellElement Shell, double[,] Matrix)>();
+        // Rigidez geométrica de cada casca, refeita onde é usada: guardar um 4×4 por casca e iteração pesava no coletor.
+        var shellGeometric = new List<(ShellElement Shell, IShellMatrices Matrices, ShellForces[]? Nodal, (double Nx, double Ny, double Nxy) Membrane)>();
+        static double[,] Geometric(IShellMatrices matrices, ShellForces[]? nodal, (double Nx, double Ny, double Nxy) membrane, double[,] buffer)
+        {
+            if (matrices is not ShellMatrices quad)
+            {
+                return matrices.GeometricIntegrals(membrane.Nx, membrane.Ny, membrane.Nxy);
+            }
+
+            if (nodal is not null)
+            {
+                quad.GeometricIntegrals(nodal, buffer);
+            }
+            else
+            {
+                quad.GeometricIntegrals(membrane.Nx, membrane.Ny, membrane.Nxy, buffer);
+            }
+
+            return buffer;
+        }
+
         var oneSidedShells = new List<(ShellElement Shell, double[] Normal)>();
         var shellTemperatures = loadCase.ShellTemperatures.ToLookup(x => x.Shell);
         var shellPressures = loadCase.ShellPressures.ToLookup(x => x.Shell);
         var shellEdgeLoads = loadCase.ShellEdgeLoads.ToLookup(x => x.Shell);
         var shellPointLoads = loadCase.ShellPointLoads.ToLookup(x => x.Shell);
+        var quadGeometric = new double[4, 4];
         foreach (var shell in model.Shells)
         {
             var shellCache = ShellCache.Of(shell);
@@ -1236,10 +1257,10 @@ public static class LinearStaticAnalysis
             if (options.ShellMembrane is not null && options.ShellMembrane.TryGetValue(shell.Id, out var membrane))
             {
                 // Rigidez geométrica da casca: o mesmo coeficiente nas três translações (não depende dos eixos).
-                var g = matrices is ShellMatrices quad && options.ShellMembraneNodes is not null
-                    && options.ShellMembraneNodes.TryGetValue(shell.Id, out var nodal) && nodal.Length == 4
-                    ? quad.GeometricIntegrals(nodal)
-                    : matrices.GeometricIntegrals(membrane.Nx, membrane.Ny, membrane.Nxy);
+                var nodal = options.ShellMembraneNodes is not null && options.ShellMembraneNodes.TryGetValue(shell.Id, out var atNodes) && atNodes.Length == 4
+                    ? atNodes : null;
+                var g = Geometric(matrices, nodal, membrane, quadGeometric);
+
                 for (var i = 0; i < count; i++)
                 {
                     for (var j = 0; j < count; j++)
@@ -1260,7 +1281,7 @@ public static class LinearStaticAnalysis
 
                 if (!options.SeparateGeometric)
                 {
-                    shellGeometric.Add((shell, g));
+                    shellGeometric.Add((shell, matrices, nodal, membrane));
                 }
             }
 
@@ -2121,8 +2142,10 @@ public static class LinearStaticAnalysis
         var appliedAcc = AppliedResultant(model, loadCase, ignoredMoment);
         // 2ª ordem nas cascas: as forças da parcela geométrica têm resultante nula e momento N·Δ, que entra na
         // conferência de equilíbrio como momento de 2ª ordem das cargas (como nas barras).
-        foreach (var (shell, g) in shellGeometric)
+        var geometricBuffer = new double[4, 4];
+        foreach (var (shell, matrices, nodal, membrane) in shellGeometric)
         {
+            var g = Geometric(matrices, nodal, membrane, geometricBuffer);
             var count = shell.Nodes.Count;
             for (var i = 0; i < count; i++)
             {

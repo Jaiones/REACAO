@@ -1698,7 +1698,12 @@ public static class BracingTemplates
                     }
 
                     var sides2 = webs.GroupBy(w => webs.First(o => Vector3.Dot(Side(o), Side(w)) > 0.99).Id).Select(g => g.ToList()).ToList();
-                    foreach (var g in sides2.SelectMany(x => x.Count is 2 or 3 ? [x] : x.Select(w => new List<Member> { w })))
+                    var cornerGroups = sides2.SelectMany(x => x.Count is 2 or 3 ? [x] : x.Select(w => new List<Member> { w })).ToList();
+                    // O prolongamento e a tampa do banzo são um só (o da diagonal que pede mais), na ligação do primeiro grupo; com
+                    // um em cada ligação, as tampas se cruzavam (canto da malha de baixo da treliça espacial, 26/12).
+                    double Reach(List<Member> g) => Math.Ceiling(g.Max(w => BracingDesign.Section(w)!.Width / (2 * Math.Sin(Angle(w, chordEnd, node.Id))) + cs.Width / 2) / 0.010 - 1e-9) * 0.010;
+                    var reach = cornerGroups.Max(Reach);
+                    foreach (var g in cornerGroups)
                     {
                         var legs = g.Select(w =>
                         {
@@ -1707,7 +1712,7 @@ public static class BracingTemplates
                             return (w.Id, TubeJointDesign.WeldLeg(FootWeld(ws, Angle(w, chordEnd, node.Id)), ws.Thickness, Math.Max(tension, compression)));
                         }).ToList();
                         // A diagonal assenta toda na parede: o banzo passa do nó meia largura do pé dela mais o raio dele.
-                        var extend = Math.Ceiling(g.Max(w => BracingDesign.Section(w)!.Width / (2 * Math.Sin(Angle(w, chordEnd, node.Id))) + cs.Width / 2) / 0.010 - 1e-9) * 0.010;
+                        var extend = g == cornerGroups[0] ? reach : 0;
                         created.Add(TubeJoint(model, next, node.Id, chordEnd.Id, legs, extend));
                         keys[next++] = $"canto-tubo|{chordEnd.Section.Name}|{extend}|{string.Join("|", g.Zip(legs).Select(z => $"{z.First.Section.Name}|{z.Second.Item2}"))}";
                     }

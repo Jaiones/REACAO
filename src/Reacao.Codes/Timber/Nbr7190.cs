@@ -161,9 +161,11 @@ public static class Nbr7190
     /// <summary>
     /// Flexão oblíqua com força normal (6.3.5 a 6.3.7 e 6.5.5): a mais rigorosa de
     /// n + σ_My/f_md + k_M·σ_Mz/f_md e n + k_M·σ_My/f_md + σ_Mz/f_md, onde n é σ_N/f (tração, linear),
-    /// (σ_N/f_c0,d)² (flexocompressão) ou σ_N/(k_c·f_c0,d) (estabilidade).
+    /// (σ_N/f_c0,d)² (flexocompressão) ou σ_N/(k_c·f_c0,d) (estabilidade). <paramref name="axial"/>: os símbolos do termo
+    /// axial (tensão e resistência).
     /// </summary>
-    public static CalcStep Combined(string id, string title, string item, double axialTerm, string axialFormula, double sMy, double sMz, double fmd, double km)
+    public static CalcStep Combined(string id, string title, string item, double axialTerm, string axialFormula, double sMy, double sMz, double fmd, double km,
+        params TrailSymbol[] axial)
     {
         var a = axialTerm + sMy / fmd + km * sMz / fmd;
         var b = axialTerm + km * sMy / fmd + sMz / fmd;
@@ -175,7 +177,8 @@ public static class Nbr7190
             Formula = $"{axialFormula} + σ_My,d/f_m,d + k_M·σ_Mz,d/f_m,d ≤ 1 e {axialFormula} + k_M·σ_My,d/f_m,d + σ_Mz,d/f_m,d ≤ 1",
             Symbols =
             [
-                new("termo axial", axialTerm, "", axialFormula),
+                // A tensão normal e a resistência do termo axial, para a conta sair do que está impresso.
+                .. axial,
                 new("σ_My,d", sMy, "kN/m²", "tensão de flexão de M_y"),
                 new("σ_Mz,d", sMz, "kN/m²", "tensão de flexão de M_z"),
                 new("f_m,d", fmd, "kN/m²", "resistência de cálculo à flexão"),

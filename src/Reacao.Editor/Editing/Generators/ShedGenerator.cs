@@ -20,7 +20,7 @@ public static partial class GeneratorEdits
 /// Ponte rolante do galpão: em cada nave, um caminho de rolamento junto a cada fila de pilares, na altura
 /// <paramref name="Height"/> (eixo da viga, a partir da base), afastado <paramref name="Offset"/> do eixo do pilar para
 /// dentro da nave, num consolo engastado no pilar. A viga de rolamento é biapoiada em cada módulo. As cargas da ponte
-/// vão em casos por posição, num grupo alternativo (NBR 6120:2019, Anexo C): a cada <paramref name="Step"/> ou, sem ele, só nas posições críticas de cada vão (roda sobre o apoio e momento máximo).
+/// vão em casos por posição, num grupo alternativo (NBR 6120:2019, Anexo C): a cada <paramref name="Step"/> ou, sem ele, só nas posições críticas de cada vão (roda junto do apoio e momento máximo).
 /// </summary>
 /// <param name="Beam">Seção da viga de rolamento.</param>
 /// <param name="Wheels">Rodas e forças da ponte (<see cref="Reacao.Codes.Nbr.CraneWheels"/>).</param>
@@ -547,12 +547,9 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
             if (crane is not null)
                 d = CraneRunways(d, crane, material, brackets, runways);
 
-            // P-Delta ligada, como no prédio de aço gerado (decisão da coordenação, 26/12). Com ponte rolante fica linear: o galpão
-            // da galeria com ponte e vento tem 12.189 combinações, e na 2ª ordem o cálculo foi de 1 min a 5,5 min, guardou 2,8 GB
-            // e a verificação das barras estourou a memória (16 GB).
-            // shortcut: galpão com ponte segue linear; ligar quando a 2ª ordem dessas combinações couber na memória (Motor).
-            if (crane is null)
-                d = d with { Analysis = d.Analysis with { PDelta = d.Analysis.PDelta with { Enabled = true } } };
+            // P-Delta ligada, como no prédio de aço gerado (decisão da coordenação, 26/12), também com ponte rolante: as 12 mil
+            // combinações do galpão da galeria com ponte e vento cabem na memória desde o teto da linha elástica guardada (#1334).
+            d = d with { Analysis = d.Analysis with { PDelta = d.Analysis.PDelta with { Enabled = true } } };
             var baseNodes = ShedBase(lines).Select(p => DrawEdits.NodeAt(d, p)!.Id).ToList();
             d = DrawEdits.SetSupports(baseNodes, baseSupport).Apply(d);
             if (loadPanels)

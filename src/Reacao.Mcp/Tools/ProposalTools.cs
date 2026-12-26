@@ -32,7 +32,9 @@ public sealed class ProposalTools
             return;
         foreach (var p in info.Properties)
         {
-            if (p.PropertyType == typeof(IReadOnlyList<double>))
+            if (p.PropertyType == typeof(IReadOnlyList<int>) && p.Name == "barras")
+                p.CustomConverter = new Bars();
+            else if (p.PropertyType == typeof(IReadOnlyList<double>))
                 p.CustomConverter = new SingleOrList<double>();
             else if (p.PropertyType == typeof(IReadOnlyList<int>))
                 p.CustomConverter = new SingleOrList<int>();
@@ -51,6 +53,36 @@ public sealed class ProposalTools
                 : System.Text.Json.JsonSerializer.Deserialize<List<T>>(ref reader, options);
 
         public override void Write(System.Text.Json.Utf8JsonWriter writer, IReadOnlyList<T> value, System.Text.Json.JsonSerializerOptions options) =>
+            System.Text.Json.JsonSerializer.Serialize(writer, value.ToList(), options);
+    }
+
+    /// <summary>
+    /// "barras": os números, um número só, uma palavra ("vigas", "todas") ou um filtro {funcao, secao, cota, eixoX, eixoY,
+    /// aproveitamentoMin}. Palavra e filtro viram <see cref="MemberSelection"/>, trocada pelos números na proposta.
+    /// </summary>
+    private sealed class Bars : System.Text.Json.Serialization.JsonConverter<IReadOnlyList<int>>
+    {
+        private static readonly System.Text.Json.JsonSerializerOptions Filter = new() { UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow };
+
+        public override IReadOnlyList<int>? Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options)
+        {
+            try
+            {
+                return reader.TokenType switch
+                {
+                    System.Text.Json.JsonTokenType.Number => [reader.GetInt32()],
+                    System.Text.Json.JsonTokenType.String => new MemberSelection(MemberFilter.FromWord(reader.GetString() ?? "")),
+                    System.Text.Json.JsonTokenType.StartObject => new MemberSelection(System.Text.Json.JsonSerializer.Deserialize<MemberFilter>(ref reader, Filter)!),
+                    _ => System.Text.Json.JsonSerializer.Deserialize<List<int>>(ref reader, options),
+                };
+            }
+            catch (ProposalException e)
+            {
+                throw new System.Text.Json.JsonException("Valor " + e.Message["Barras ".Length..]);
+            }
+        }
+
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, IReadOnlyList<int> value, System.Text.Json.JsonSerializerOptions options) =>
             System.Text.Json.JsonSerializer.Serialize(writer, value.ToList(), options);
     }
 
@@ -276,7 +308,7 @@ public sealed class ProposalTools
         "acrescentar_pano {contorno [[x,y,z],...] em m, vao [x,y,z] (opcional: pano numa direção), caso e valor em kN/m² (opcionais, vertical, peso negativo), barras (opcional: só estas barras do plano recebem a carga, como o oitão pendurado no banzo)}: pano de carga sem rigidez; o gerar_vento põe as pressões nos panos, então feche paredes e cobertura com panos antes; " +
         "carga_laje {caso, lajes [números], valor em kN/m² na vertical (peso negativo)}; abertura {contorno [[x,y,z],...]}: abertura na laje que contém o contorno; " +
         "gerar_combinacoes {}: combinações da NBR 8681 pelas naturezas dos casos, como o botão Gerar da tabela (troca as geradas, mantém as do usuário); " +
-        "acrescentar_barra {xi,yi,zi,xf,yf,zf,secao,material, opcionais tipoBarra: portico|trelica|contraventamento|escora, funcao: generica|pilar|viga|diagonal|terca|tirante, rotacao em graus} por coordenadas; liga-se ao que toca (barras de pórtico se dividem nos nós e cruzamentos); " +
+        "acrescentar_barra {xi,yi,zi,xf,yf,zf,secao,material, opcionais tipoBarra: portico|trelica|contraventamento|escora, funcao: generica|pilar|viga|diagonal|terca|tirante, rotacao em graus, torcao (fator da rigidez à torção, 0–1)} por coordenadas; liga-se ao que toca (barras de pórtico se dividem nos nós e cruzamentos); " +
         "perfil {designacao, forma (U-dobrado, UE-dobrado, tubo-circular, tubo-retangular, I, L, chata, redondo...), cotas em mm com os nomes do cadastro (U-dobrado: bw, bf, t, ri; tubo-circular: d, t)}: perfil fora do catálogo, como o cadastro de perfis do usuário; depois vale como secao; " +
         "criterio_aco {barras, opcionais flambagemY e flambagemZ (m) ou ky e kz, lb (m) ou travamentos (posições em m a partir do nó inicial), flecha (L/n: n), preTensionado (tirante sem limite de esbeltez), semFlambagem}: critérios da janela Tipo de barra; o que faltar fica como está; " +
         "acrescentar_combinacao {nome, fatores {\"nome do caso\": fator}}: combinação do usuário (a do memorial que ele trouxe), mantida por gerar_combinacoes; nome começando por ELS é de serviço; " +
@@ -312,7 +344,10 @@ public sealed class ProposalTools
         "vento_dinamico {edificacao, ca, direcao 0|90|180|270 (0), largura?}: caso de vento dinâmico da NBR 6123:2023 (9.4, método discreto) pelo mesmo cálculo da tela Carregamentos > Vento dinâmico, com V0, S1, S3 e categoria do vento do projeto (exige vento definido) e a modal com as massas da configuração ou dos casos permanentes; edificacao é o id da Tabela 31 (concreto-aporticado, concreto-com-cortinas, torre-concreto-variavel, torre-concreto-uniforme, edificio-aco-soldado, torre-aco-uniforme, madeira), de onde sai ζ; ca é o coeficiente de arrasto, que o usuário informa (não invente); a diferença traz modo, frequência, ξ, forças por cota e avisos; só um modo, sem resposta transversal, e as combinações não mudam. " +
         "vento_barras {barras, arranjo trelicas|torre_quadrada|torre_triangular|isoladas (trelicas), direcoes em graus ([0, 90]), acrescimo (m, só isoladas: largura que a seção não tem, como cordão de luzes ou cabos) e barrasAcrescimo (padrão todas)}: vento direto nas barras (NBR 6123, Seção 8) pelo mesmo cálculo da tela de cálculos do vento, com a pressão do vento do projeto (exige vento definido); um caso por direção no grupo alternativo Vento nas barras; a diferença traz área de sombra e avisos (cantoneira, T, Z e cartola têm limites na norma). " +
         "criterio_madeira {barras (de madeira), carregamento 1 a 5 (permanente, longa, média, curta, instantânea), umidade 1 a 4, colada (MLC)}: critérios da NBR 7190-1 na barra; o que faltar fica como está. " +
+        "remover {barras [números], lajes [números]}: apaga barras e lajes com as cargas delas (os nós ficam); só quando o usuário pedir para tirar. " +
         "pisos_reducao {pisos [{cota (m), uso, reduzivel}]}: uso de cada piso na redução da sobrecarga da NBR 6120:2019 (6.12), como a tabela da tela; só os pisos informados mudam; é consulta (o cálculo segue com a carga cheia), lida por reacao_reducao_sobrecarga; o uso é do usuário: pergunte. " +
+        "Em toda operação com \"barras\", em vez dos números vale uma palavra (todas, vigas, pilares, diagonais, tercas, tirantes) ou um filtro {funcao, secao, cota (m), eixoX, eixoY (m), aproveitamentoMin (1 = 100 %)}, critérios somados; a diferença mostra quantas barras o filtro pegou: leia a contagem ao usuário antes de ele aprovar. " +
+        "Se o pedido tiver duas leituras (eixo local ou global, cm ou m, qual grupo de barras), pergunte ao usuário ou diga na justificativa qual leitura adotou. " +
         "Se nenhuma operação faz o que o usuário pediu, diga que o Reação ainda não faz isso; não monte uma aproximação com outras operações sem ele pedir.")]
     public static ProposalReply Propose(
         McpServer server,
@@ -320,10 +355,30 @@ public sealed class ProposalTools
         [Description("Operações, na ordem em que serão aplicadas")] ProposalOperation[] operacoes)
     {
         var client = server.ClientInfo?.Name ?? "assistente";
+        // barras citadas por filtro: trocadas pelos números do modelo aberto, com a contagem junto do pedido na tela
+        if (operacoes.Any(HasSelection))
+        {
+            Proposal resolved;
+            try
+            {
+                resolved = Proposal.Create(ReadTools.OpenWithFile(null).Document, client, justificativa, operacoes);
+            }
+            catch (ProposalException e)
+            {
+                throw new McpException(e.Message);
+            }
+
+            justificativa += " (" + string.Join("; ", resolved.Changes.SelectMany(c => c).Where(c => c.Alvo == Proposal.SelectionTarget).Select(c => $"{c.Antes}: {c.Depois}")) + ")";
+            operacoes = [.. resolved.Operations];
+        }
+
         var r = Send(new ChannelRequest("propor", client, justificativa, operacoes));
         return new ProposalReply(r.Id!, r.Situacao!, r.Alteracoes ?? [],
             "A proposta está pendente: o usuário aprova ou recusa na tela. Consulte com reacao_situacao_proposta.");
     }
+
+    private static bool HasSelection(ProposalOperation op) =>
+        op.GetType().GetProperties().Any(p => p.PropertyType == typeof(IReadOnlyList<int>) && p.GetValue(op) is MemberSelection);
 
     [McpServerTool(Name = "reacao_situacao_proposta", ReadOnly = true, Idempotent = true)]
     [Description("Situação de uma proposta: Pendente, Aplicada, AplicadaEmParte (com os itens aplicados), Recusada ou Desatualizada (o modelo mudou antes da aprovação).")]

@@ -1,3 +1,4 @@
+using Reacao.Catalogs;
 using Reacao.App.ViewModels.Panes;
 using Xunit;
 
@@ -65,5 +66,52 @@ public sealed class PDeltaSettingsTests : IDisposable
         _s.Vm.Registry.Run("edit.undo");
         _s.Vm.Registry.Run("edit.undo");
         Assert.False(_s.Vm.Session.Document.Analysis.PDelta.Enabled);
+    }
+
+    // Rigidez geométrica única (#1312 do Motor): caixa desligada por padrão, com a explicação ao lado; ligada, o cálculo
+    // diz na mensagem que o P-Delta foi aproximado (ou mostra o aviso de compressão inteiro).
+    [Fact]
+    public async Task Single_geometric_stiffness_box_is_off_by_default_and_the_run_says_it_was_used()
+    {
+        // Pórtico simples sem barra de um só sentido (a rigidez única só vale aí), com carga vertical e horizontal.
+        var model = new Reacao.Core.Model.StructuralModel();
+        var steel = Reacao.Catalogs.Materials.SteelGrades.MR250.ToCoreMaterial();
+        var sec = new Reacao.Core.Model.Section("CS 300 x 62", 0.006, 1e-4, 1e-5, 1e-7);
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 0, 0, 4);
+        var c = model.AddNode(3, 6, 0, 4);
+        var d = model.AddNode(4, 6, 0, 0);
+        model.AddMember(new Reacao.Core.Model.Member(1, a, b, sec, steel));
+        var beam = new Reacao.Core.Model.Member(2, b, c, sec, steel);
+        model.AddMember(beam);
+        model.AddMember(new Reacao.Core.Model.Member(3, d, c, sec, steel));
+        model.AddSupport(new Reacao.Core.Model.Support(a, [true, true, true, true, true, true]));
+        model.AddSupport(new Reacao.Core.Model.Support(d, [true, true, true, true, true, true]));
+        var g = new Reacao.Core.Model.LoadCase("G");
+        g.Add(new Reacao.Core.Model.MemberUniformLoad(beam, Reacao.Core.Model.LoadDirection.GlobalZ, -20));
+        var w = new Reacao.Core.Model.LoadCase("W");
+        w.Add(new Reacao.Core.Model.NodalLoad(b, 10, 0, 0, 0, 0, 0));
+        model.AddLoadCase(g);
+        model.AddLoadCase(w);
+        model.AddCombination("ELU1", (g, 1.4), (w, 0.84));
+        model.AddCombination("ELU2", (g, 1.0), (w, 1.4));
+        _s.Vm.Session.OpenJson(Reacao.Core.IO.ModelFile.ToJson(model));
+        _s.Vm.Registry.Run("criteria.analysis");
+        var criteria = _s.Vm.Criteria!;
+        var single = criteria.AnalysisFields.OfType<ChoiceField>().Single(f => f.Label == "Rigidez geométrica");
+        Assert.Equal(false, single.Selected!.Value);
+        Assert.Contains(criteria.AnalysisFields.OfType<ReadOnlyField>(), f => f.Value.Contains("4 a 5 vezes mais rápido", StringComparison.Ordinal));
+
+        single.Selected = single.Items.Single(i => Equals(i.Value, true));
+        Assert.True(_s.Vm.Session.Document.Analysis.PDelta.SingleGeometricStiffness);
+
+        await _s.Vm.RunAnalysisAsync(secondOrder: true);
+        Assert.True(_s.Vm.LastResults!.SecondOrder);
+        Assert.True(_s.Vm.Message.Contains("rigidez geométrica única", StringComparison.Ordinal)
+            || _s.Vm.Message.Contains("Atenção, P-Delta com rigidez única:", StringComparison.Ordinal),
+            _s.Vm.Message + " | " + string.Join(" / ", _s.Vm.LastResults.Messages.Select(m => m.Code + ": " + m.Text)));
+
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.False(_s.Vm.Session.Document.Analysis.PDelta.SingleGeometricStiffness);
     }
 }

@@ -62,13 +62,14 @@ public static partial class AssistantReports
             new("Deslizamento pelo atrito da base (fator ≥ 1,5, prática da NBR 11682)", R(r.Sliding), r.Sliding >= 1.5),
             new("Maior pressão na base (kPa) contra a admissível", double.IsFinite(r.MaxPressure) ? R(r.MaxPressure) : null,
                 r.MaxPressure <= soil.AllowablePressure),
+            new("Cortante sem estribos do fuste, da ponta e do talão, Vd ≤ VRd1 (19.4.1), pior aproveitamento",
+                R(new[] { r.StemVd / r.StemVRd1, r.ToeVd / Math.Max(r.ToeVRd1, 1e-9), r.HeelVd / Math.Max(r.HeelVRd1, 1e-9) }.Max()), r.ShearOk),
         };
         return Element("muro de arrimo", checks,
             [new("Ka (Rankine)", R(r.Ka), ""), new("Md no pé do fuste", R(r.StemMd), "kN·m/m"), new("As do fuste, face da terra (17.2.2)", Cm2(r.StemSteel), "cm²/m"),
              new("Md da ponta", R(r.ToeMd), "kN·m/m"), new("As inferior da ponta (17.2.2)", Cm2(r.ToeSteel), "cm²/m"),
              new("Md do talão (positivo traciona em cima)", R(r.HeelMd), "kN·m/m"), new("As do talão (17.2.2)", Cm2(r.HeelSteel), "cm²/m")],
-            ["cortante do fuste, da ponta e do talão", "empuxo passivo à frente (desprezado, a favor da segurança)",
-             "pressão da base com a sobrecarga sobre o talão (usa a da estabilidade)", "fissuração e ancoragem das barras",
+            ["empuxo passivo à frente (desprezado, a favor da segurança)", "fissuração e ancoragem das barras",
              "estabilidade global do talude e drenagem"]);
     }
 
@@ -81,7 +82,7 @@ public static partial class AssistantReports
         var checks = new List<ElementCheck>
         {
             new("Inclinação da biela, tg θ entre 0,57 e 2 (22.3.1)", R(r.TanTheta), r.AngleOk),
-            new("Biela junto ao apoio contra fcd3 do nó CCT (22.3.2), aproveitamento", R(r.StrutStress / r.StrutLimit), r.StrutStress <= r.StrutLimit),
+            new("Biela e contato sob o apoio contra fcd3 do nó CCT (22.3.2), aproveitamento", R(r.StrutStress / r.StrutLimit), r.StrutStress <= r.StrutLimit),
         };
         if (r.VeryShort)
             checks.Add(new("Consolo muito curto: τwd contra τwu (NBR 9062, 7.3.4.2), aproveitamento", R(r.ShearStress / r.ShearLimit), r.ShearStress <= r.ShearLimit));

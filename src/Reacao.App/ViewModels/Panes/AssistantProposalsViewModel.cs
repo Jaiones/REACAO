@@ -110,7 +110,8 @@ public sealed partial class ProposalCard : ObservableObject
         _owner = owner;
         Proposal = proposal;
         Header = l.Format("assistant.from", proposal.Client);
-        Items = proposal.Changes.Select((c, i) => new ProposalItem(i, l.Format("assistant.item", i + 1), c, l)).ToList();
+        // O número e o que a operação deixa (o "depois" da primeira mudança), em vez de só "Item 1" (percurso de novato, 26/12).
+        Items = proposal.Changes.Select((c, i) => new ProposalItem(i, ItemLabel(l, i, c), c, l)).ToList();
         // Com rótulos (pavimento e tipo), os grupos são por rótulo e cada rótulo vira uma caixa que marca tudo o que o tem.
         var tags = proposal.Tags;
         Groups = tags.Count > 0
@@ -132,6 +133,14 @@ public sealed partial class ProposalCard : ObservableObject
     public IReadOnlyList<ProposalGroup> Facets { get; }
 
     public bool HasFacets => Facets.Count > 0;
+
+    private static string ItemLabel(Localizer l, int i, IReadOnlyList<ProposalChange> changes)
+    {
+        var head = l.Format("assistant.item", i + 1);
+        // Alvo e depois ("barra 12: removida"): o "depois" sozinho não diz o que sai numa remoção (RemoveOp da frente IFC).
+        var what = changes.FirstOrDefault() is { } c ? string.Join(": ", new[] { c.Alvo.Trim(), c.Depois.Trim() }.Where(t => t.Length > 0)) : "";
+        return what.Length == 0 ? head : $"{head} · {(what.Length > 80 ? what[..79] + "…" : what)}";
+    }
 
     private static string OperationName(Localizer l, string type)
     {
@@ -241,6 +250,9 @@ public sealed partial class AssistantProposalsViewModel : Document
 
     public ObservableCollection<ProposalCard> Cards { get; } = [];
 
+    /// <summary>Chamado quando a última proposta pendente foi aprovada: a tela mostra o modelo, em vez do quadro vazio.</summary>
+    public Action<Proposal>? AllApproved { get; init; }
+
     public bool NothingPending => Cards.Count == 0;
 
     /// <summary>Acrescenta as pendentes que ainda não têm cartão, na ordem de chegada.</summary>
@@ -279,6 +291,19 @@ public sealed partial class AssistantProposalsViewModel : Document
 
         Cards.Remove(card);
         _report(L.Format("assistant.applied", card.Proposal.Client, items.Count));
+        if (Cards.Count == 0)
+            AllApproved?.Invoke(card.Proposal);
+    }
+
+    /// <summary>Recusa em silêncio as pendentes de <paramref name="client"/> (uma proposta nova substitui a anterior).</summary>
+    public void Withdraw(string client)
+    {
+        foreach (var p in _inbox.Pending.Where(p => p.Client == client).ToList())
+        {
+            _inbox.Reject(p.Id);
+            if (Cards.FirstOrDefault(c => c.Proposal == p) is { } card)
+                Cards.Remove(card);
+        }
     }
 
     internal void Reject(ProposalCard card)

@@ -33,9 +33,9 @@ public sealed partial class MainWindowViewModel
 
     public void OpenProposals()
     {
-        Proposals ??= new AssistantProposalsViewModel(_l, Assistant, m => Message = m);
+        Proposals ??= new AssistantProposalsViewModel(_l, Assistant, m => Message = m) { AllApproved = p => { if (p.Client == IfcStructureProposal.Client) ChainNextStep(); else ShowGenerated(true); } };
         Proposals.Refresh();
-        Dock.AddDocument(Proposals);
+        Dock.AddBeside(Proposals);
     }
 
     private void OnProposalReceived()

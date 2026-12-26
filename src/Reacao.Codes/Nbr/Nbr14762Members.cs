@@ -56,7 +56,9 @@ public static class Nbr14762Members
             Id = "nbr14762.tracao",
             Title = "Força axial de tração resistente de cálculo (perfil formado a frio)",
             Formula = "N_t,Rd = min(A·f_y/1,10; A_n0·f_u/1,35; C_t·A_n·f_u/1,65)",
-            Symbols = new[] { S("escoamento", a, "kN", "seção bruta"), S("ruptura fora", b, "kN", "seção líquida fora da ligação"), S("ruptura na ligação", c, "kN", "C_t·A_n"), S("C_t", ct, "", "9.6.2") },
+            Symbols = [S("escoamento", a, "kN", "seção bruta"), S("ruptura fora", b, "kN", "seção líquida fora da ligação"), S("ruptura na ligação", c, "kN", "C_t·A_n"), S("C_t", ct, "", "9.6.2"),
+                S("A", area, "m²", "área bruta"), S("A_n0", netAreaOutside, "m²", "área líquida fora da ligação"), S("A_n", netAreaConnection, "m²", "área líquida na ligação"), S("f_y", steel.Fy, "kN/m²", "escoamento"), S("f_u", steel.Fu, "kN/m²", "ruptura"),
+                .. force is { } nt ? new[] { S("N_t,Sd", nt, "kN", "força axial de tração de cálculo") } : []],
             Value = r,
             Unit = "kN",
             Norm = Nbr14762.Ref("9.6.2"),
@@ -219,7 +221,7 @@ public static class Nbr14762Members
             Id = "nbr14762.flexao.escoamento",
             Title = "Início de escoamento da seção efetiva (MSE)",
             Formula = "M_Rd = W_ef·f_y/1,10; W_ef = W·(1 − 0,22/λp)/λp para λp > 0,673, λp = √(W·f_y/M_ℓ)",
-            Symbols = new[] { S("M_ℓ", localMoment, "kN·m", "flambagem local elástica"), S("λp", lp, "", "esbeltez local"), S("W_ef", wef, "m³", "módulo efetivo") },
+            Symbols = new[] { S("M_ℓ", localMoment, "kN·m", "flambagem local elástica"), S("λp", lp, "", "esbeltez local"), S("W_ef", wef, "m³", "módulo efetivo"), S("W", w, "m³", "módulo da seção bruta"), S("f_y", fy, "kN/m²", "escoamento") },
             Value = results[^1].Value,
             Unit = "kN·m",
             Norm = Nbr14762.Ref("9.8.2.1-b)"),
@@ -238,7 +240,7 @@ public static class Nbr14762Members
                 Id = "nbr14762.flexao.flt",
                 Title = "Flambagem lateral com torção",
                 Formula = "M_Rd = χ_FLT·W_c,ef·f_y/1,10; λ0 = √(W_c·f_y/M_e); W_c,ef pelo MSE com λp = √(χ_FLT·W_c·f_y/M_ℓ)",
-                Symbols = new[] { S("M_e", me, "kN·m", "FLT elástica"), S("λ0", l0, "", "esbeltez"), S("χ_FLT", chi, "", "redução"), S("W_c,ef", wcef, "m³", "módulo efetivo comprimido") },
+                Symbols = new[] { S("M_e", me, "kN·m", "FLT elástica"), S("λ0", l0, "", "esbeltez"), S("χ_FLT", chi, "", "redução"), S("W_c,ef", wcef, "m³", "módulo efetivo comprimido"), S("W_c", wc, "m³", "módulo da fibra comprimida (bruta)"), S("f_y", fy, "kN/m²", "escoamento") },
                 Value = results[^1].Value,
                 Unit = "kN·m",
                 Norm = Nbr14762.Ref("9.8.2.2"),
@@ -256,7 +258,7 @@ public static class Nbr14762Members
                 Id = "nbr14762.flexao.distorcional",
                 Title = "Flambagem distorcional",
                 Formula = "M_Rd = χ_dist·W·f_y/1,10; χ_dist = (1 − 0,22/λ_dist)/λ_dist para λ_dist > 0,673, λ_dist = √(W·f_y/M_dist)",
-                Symbols = new[] { S("M_dist", md, "kN·m", "distorcional elástica"), S("λ_dist", ld, "", "esbeltez"), S("χ_dist", chi, "", "redução") },
+                Symbols = new[] { S("M_dist", md, "kN·m", "distorcional elástica"), S("λ_dist", ld, "", "esbeltez"), S("χ_dist", chi, "", "redução"), S("W", w, "m³", "módulo da seção bruta"), S("f_y", fy, "kN/m²", "escoamento") },
                 Value = results[^1].Value,
                 Unit = "kN·m",
                 Norm = Nbr14762.Ref("9.8.2.3"),
@@ -267,6 +269,8 @@ public static class Nbr14762Members
         root.Value = value;
         root.Title += $": governa {name}";
         root.Verdict = moment is { } m ? Nbr8800.Verdict(m, value) : null;
+        if (moment is { } ms)
+            root.Symbols = [S("M_Sd", ms, "kN·m", "momento fletor de cálculo")];
         return new ColdFormedFlexureResult(value, name, root);
     }
 
@@ -310,12 +314,17 @@ public static class Nbr14762Members
             : ratio <= 1.4 * root ? 0.65 * t * t * Math.Sqrt(kv * steel.Fy * steel.E)
             : 0.905 * steel.E * kv * t * t * t / h;
         var vrd = nominal / 1.10;
+        var regime = ratio <= 1.08 * root ? "V_n = 0,6·f_y·h·t; h/t ≤ 1,08·√(E·k_v/f_y)"
+            : ratio <= 1.4 * root ? "V_n = 0,65·t²·√(k_v·f_y·E); 1,08·√(E·k_v/f_y) < h/t ≤ 1,4·√(E·k_v/f_y)"
+            : "V_n = 0,905·E·k_v·t³/h; h/t > 1,4·√(E·k_v/f_y)";
         return new CalcStep
         {
             Id = "nbr14762.cortante",
             Title = "Força cortante resistente de cálculo (perfil formado a frio)",
-            Formula = "V_Rd = 0,6·f_y·h·t; 0,65·t²·√(k_v·f_y·E); 0,905·E·k_v·t³/h (conforme h/t), sobre 1,10",
-            Symbols = new[] { S("h/t", ratio, "", "esbeltez da alma"), S("k_v", kv, "", "coeficiente"), S("1,08·√(E·k_v/f_y)", 1.08 * root, "", "limite"), S("1,4·√(E·k_v/f_y)", 1.4 * root, "", "limite") },
+            Formula = "V_Rd = V_n/1,10; " + regime,
+            Symbols = [S("V_n", nominal, "kN", "força cortante nominal"), S("h", h, "m", "altura plana da alma"), S("t", t, "m", "espessura"), S("f_y", steel.Fy, "kN/m²", "escoamento"), S("E", steel.E, "kN/m²", "módulo de elasticidade"),
+                S("h/t", ratio, "", "esbeltez da alma"), S("k_v", kv, "", "coeficiente"), S("1,08·√(E·k_v/f_y)", 1.08 * root, "", "limite"), S("1,4·√(E·k_v/f_y)", 1.4 * root, "", "limite"),
+                .. shear is { } vs ? new[] { S("V_Sd", vs, "kN", "força cortante de cálculo") } : []],
             Value = vrd,
             Unit = "kN",
             Norm = Nbr14762.Ref("9.8.3"),
@@ -453,6 +462,8 @@ public static class Nbr14762Members
             Id = "nbr14762.flexaocomposta",
             Title = "Flexão composta (perfil formado a frio)",
             Formula = "N_Sd/N_Rd + M_x,Sd/M_x,Rd + M_y,Sd/M_y,Rd ≤ 1,0",
+            Symbols = [S("N_Sd", axialForce, "kN", "força axial de cálculo"), S("N_Rd", axialResistance, "kN", "resistente"), S("M_x,Sd", momentX, "kN·m", "momento de cálculo em x"), S("M_x,Rd", resistanceX, "kN·m", "resistente em x"),
+                .. momentY == 0 ? [] : new[] { S("M_y,Sd", momentY, "kN·m", "momento de cálculo em y"), S("M_y,Rd", resistanceY!.Value, "kN·m", "resistente em y") }],
             Value = value,
             Norm = Nbr14762.Ref("9.9"),
             Verdict = new TrailVerdict(value <= 1, value),

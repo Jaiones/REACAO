@@ -160,6 +160,12 @@ public sealed partial class MainWindowViewModel
             {
                 try
                 {
+                    // Propor de novo (com outras paredes na estrutura, por exemplo) troca o cartão anterior, em vez de somar outro.
+                    if (Proposals is { } board)
+                        board.Withdraw(Reacao.Editor.Assistant.IfcStructureProposal.Client);
+                    else
+                        foreach (var old in Assistant.Pending.Where(x => x.Client == Reacao.Editor.Assistant.IfcStructureProposal.Client).ToList())
+                            Assistant.Reject(old.Id);
                     Assistant.Submit(Reacao.Editor.Assistant.IfcStructureProposal.Client, why, ops, tags);
                     return null;
                 }
@@ -175,7 +181,7 @@ public sealed partial class MainWindowViewModel
             },
         };
         Underlays.Refresh(Session.Document);
-        Dock.AddDocument(Underlays);
+        Dock.AddBeside(Underlays);
     }
 
     public void OpenLayers()

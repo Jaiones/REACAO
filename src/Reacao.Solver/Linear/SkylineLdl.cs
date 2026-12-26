@@ -19,6 +19,9 @@ internal sealed class SkylineLdl
         _order = order;
     }
 
+    /// <summary>Pivôs negativos de D: pela lei da inércia de Sylvester, o número de autovalores negativos de K.</summary>
+    public int NegativePivots => Enumerable.Range(0, _rows.Length).Count(i => _rows[i][i - _first[i]] < 0);
+
     /// <param name="perRow">Pivô nulo relativo ao maior coeficiente da própria linha (padrão: ao maior da matriz).</param>
     /// <exception cref="InvalidOperationException">Pivô nulo: matriz singular.</exception>
     public static SkylineLdl Factor(SparseMatrix a, double relativeTolerance = 1e-11, bool perRow = false)

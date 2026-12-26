@@ -543,8 +543,7 @@ public static class PanelMesher
             }
         }
 
-        var triangles = Delaunay(points);
-        triangles = triangles.Where(t =>
+        List<(int A, int B, int C)> Triangulate() => Delaunay(points).Where(t =>
         {
             var cu = (points[t.A].U + points[t.B].U + points[t.C].U) / 3;
             var cv = (points[t.A].V + points[t.B].V + points[t.C].V) / 3;
@@ -553,18 +552,41 @@ public static class PanelMesher
             return twice > 1e-9 * maxSize * maxSize && InDomain(cu, cv);
         }).ToList();
 
-        var edges = new HashSet<(int, int)>();
-        foreach (var (a, b, c) in triangles)
+        // Trecho de contorno que o Delaunay não fez lado de triângulo (canto reentrante, nó de viga perto do canto):
+        // ganha um ponto no meio e a triangulação é refeita, até todos aparecerem (Delaunay conforme, Ruppert 1995).
+        var triangles = Triangulate();
+        for (var round = 0; ; round++)
         {
-            edges.Add((Math.Min(a, b), Math.Max(a, b)));
-            edges.Add((Math.Min(b, c), Math.Max(b, c)));
-            edges.Add((Math.Min(a, c), Math.Max(a, c)));
-        }
+            var edges = new HashSet<(int, int)>();
+            foreach (var (a, b, c) in triangles)
+            {
+                edges.Add((Math.Min(a, b), Math.Max(a, b)));
+                edges.Add((Math.Min(b, c), Math.Max(b, c)));
+                edges.Add((Math.Min(a, c), Math.Max(a, c)));
+            }
 
-        if (segments.Any(sg => !edges.Contains((Math.Min(sg.A, sg.B), Math.Max(sg.A, sg.B)))))
-        {
-            throw new InvalidOperationException(
-                "A malha não conseguiu respeitar o contorno do painel com este tamanho de elemento. Reduza o tamanho ou divida o painel.");
+            var missing = segments.Where(sg => !edges.Contains((Math.Min(sg.A, sg.B), Math.Max(sg.A, sg.B)))).ToList();
+            if (missing.Count == 0)
+            {
+                break;
+            }
+
+            if (round == 12)
+            {
+                throw new InvalidOperationException(
+                    "A malha não conseguiu respeitar o contorno do painel com este tamanho de elemento. Reduza o tamanho ou divida o painel.");
+            }
+
+            foreach (var sg in missing)
+            {
+                var middle = points.Count;
+                points.Add(((points[sg.A].U + points[sg.B].U) / 2, (points[sg.A].V + points[sg.B].V) / 2));
+                var at = segments.IndexOf(sg);
+                segments[at] = (sg.A, middle);
+                segments.Insert(at + 1, (middle, sg.B));
+            }
+
+            triangles = Triangulate();
         }
 
         var locator = new NodeLocator(model, tolerance);
@@ -611,7 +633,7 @@ public static class PanelMesher
         return new PolygonMesh(
             nodes.Where(n => n is not null).Select(n => n!).ToList(),
             shells,
-            Enumerable.Range(0, boundaryCount).Where(i => nodes[i] is not null).Select(i => nodes[i]!).ToList());
+            segments.Select(sg => sg.A).Where(i => nodes[i] is not null).Select(i => nodes[i]!).ToList());
     }
 
     /// <summary>Triangulação de Delaunay por inserção de pontos (Bowyer e Watson).</summary>

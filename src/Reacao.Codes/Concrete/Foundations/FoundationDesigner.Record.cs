@@ -165,6 +165,18 @@ public static partial class FoundationDesigner
                         Sym("σmáx", sigma, "kPa", "maior tensão"), Sym("σadm", soil, "kPa", "tensão admissível"),
                         Sym("bnec", r?.Width ?? double.NaN, "m", "largura necessária só com N1"), Sym("b", width, "m", "largura adotada")));
             })));
+            if (Contact(service.Select(l =>
+                {
+                    EdgeFootingResult? r = null;
+                    try { r = AssociatedFootings.Edge(l.N, span, length, side, Math.Max(gap, 0), soil); }
+                    catch (ArgumentException) { }
+                    if (r is null)
+                        return (l.Combination, 0);
+                    var (mAlong, mAcross) = Moments(l);
+                    var r1 = (l.N * span + Math.Abs(mAlong)) / (span - r.Eccentricity);
+                    return (l.Combination, SpreadFooting.SoilPressureUniaxial(r1 + weight, mAcross + r1 * (alongA ? p1b : p1a), width, length)?.ContactLength / width ?? 0);
+                })) is { } edgeContact)
+                edgeChecks.Add(edgeContact);
 
             // ELU: R1d como no serviço; a sapata são dois balanços a partir da viga (tirante transversal pelas bielas,
             // 22.6.3, com a largura do pilar no lugar da viga) e a compressão junto ao pilar em três faces (22.6.2.2).
@@ -231,8 +243,17 @@ public static partial class FoundationDesigner
                         Sym("s1", s1, "m", "pilar 1 a partir do centro"),
                         Sym("s2", s2, "m", "pilar 2 a partir do centro"), Sym("Ma,base", ma, "kN·m", "momento na base no plano de a"),
                         Sym("Mb,base", mb, "kN·m", "momento na base no plano de b"), Sym("σmáx", q?.Max ?? double.NaN, "kPa", "maior tensão"),
-                        Sym("σadm", soil, "kPa", "tensão admissível")));
+                        Sym("σadm", soil, "kPa", "tensão admissível"), Sym("contato", q?.ContactRatio ?? 0, "", "fração da base em contato com o solo")));
             })));
+        if (Contact(pairs.Select(p =>
+            {
+                var n = p.L1.N + p.L2!.N + weight;
+                var (m1a, m1b) = p.L1.AtBase(f.H);
+                var (m2a, m2b) = p.L2.AtBase(f.H);
+                return (p.L1.Combination, n > 0 ? SpreadFooting.SoilPressureBiaxial(n, m1a + m2a + p.L1.N * p1a + p.L2.N * p2a,
+                    m1b + m2b + p.L1.N * p1b + p.L2.N * p2b, f.A, f.B)?.ContactRatio ?? 0 : 0);
+            })) is { } contact)
+            checks.Add(contact);
         // ELU como viga invertida ao longo dos pilares (AssociatedFootings.CombinedUltimate), com a largura toda: flexão
         // nas duas faces (17.2.2), cortante sem estribos até VRd1 (19.4.1) e com estribos pelo modelo I acima, bielas
         // junto a cada pilar (22.6.2.2, sem desconto da reação sob o pilar) e tirante transversal de cada pilar (22.6.3).

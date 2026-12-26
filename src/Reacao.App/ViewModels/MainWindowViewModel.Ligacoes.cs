@@ -21,6 +21,7 @@ public sealed partial class MainWindowViewModel
             var structure = new Panes.ViewDocumentViewModel(_l, Panes.ViewKind.ThreeD, Display, 1, Interaction, ResultsView);
             structure.SetDocument(Session.Document, refit: true);
             Connections.Structure = structure;
+            Connections.Select = s => Interaction.Selection = s;
             Session.Changed += (_, _) =>
             {
                 structure.SetDocument(Session.Document, refit: false);

@@ -114,6 +114,21 @@ public static partial class FoundationDesigner
     }
 
     /// <summary>
+    /// Área comprimida da base em serviço: pelo menos 2/3 da área total (<see cref="SpreadFooting.MinimumContact"/>). Nulo com
+    /// a base toda em contato em todas as combinações; resultante fora da base (contato 0) dá aproveitamento infinito.
+    /// </summary>
+    internal static MemberCheck? Contact(IEnumerable<(string Combination, double Ratio)> service)
+    {
+        var (combination, ratio) = service.Append((Combination: "", Ratio: 1)).MinBy(c => c.Ratio);
+        if (ratio > 1 - 1e-9)
+            return null;
+        var u = ratio > 0 ? SpreadFooting.MinimumContact / ratio : double.PositiveInfinity;
+        return new MemberCheck("AREA_COMPRIMIDA", "Área comprimida da base", new NormReference("ABNT NBR 6122", "2019") { Item = "7.6.2" }, combination, 0, u,
+            Step("AREA_COMPRIMIDA", "Base em contato com o solo", "Ac ≥ 2/3·A", u,
+                Sym("Ac/A", ratio, "", "fração da base em contato com o solo"), Sym("2/3", SpreadFooting.MinimumContact, "", "fração mínima")));
+    }
+
+    /// <summary>
     /// Tombamento da sapata isolada no ELU: a resultante de Nd com o peso favorável 0,9·W (ABNT NBR 8681:2003, 5.1.4.2)
     /// fica dentro da base, e ≤ a/2 e e ≤ b/2. Entram também as combinações que tracionam o pilar sem levantar a sapata; as que
     /// a levantam (Nd + 0,9·W ≤ 0) ficam com o arrancamento. Nulo sem momento na base.
@@ -170,6 +185,9 @@ public static partial class FoundationDesigner
                         Sym("σadm", f.AllowableSoilPressure, "kPa", "tensão admissível"),
                         Sym("contato", p?.ContactRatio ?? 0, "", "fração da base em contato com o solo")));
             })));
+        if (Contact(service.Select(l => (l.Combination, l.AtBase(f.H) is var (ma, mb) && l.N + f.Weight > 0
+                ? SpreadFooting.SoilPressureBiaxial(l.N + f.Weight, ma, mb, f.A, f.B)?.ContactRatio ?? 0 : 0))) is { } contact)
+            checks.Add(contact);
 
         if (Overturning(f, loads) is { } overturning)
             checks.Add(overturning);

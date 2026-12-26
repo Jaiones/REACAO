@@ -51,7 +51,8 @@ public class SpliceBaseSizingTests
     {
         var model = new StructuralModel();
         Add(model, 1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 0, 0, 3), "CS 250 x 52");
-        var forces = new Forces(-300, 150);
+        // 130 kN·m: com 150 o filete fixo de 6 mm do pilar na placa já não passa (1,02, ColumnBaseDesignTests).
+        var forces = new Forces(-300, 130);
         var start = ConnectionDefaults.ColumnBase(model, 1, 1, 1);
         Assert.False(Ok(model, forces, start));
 
@@ -70,7 +71,7 @@ public class SpliceBaseSizingTests
         model.AddSupport(Support.Fixed(a));
         model.AddSupport(Support.Fixed(b));
         model.Connections = [ConnectionDefaults.ColumnBase(model, 7, 3, 2)];
-        var forces = new Forces(-300, 150);
+        var forces = new Forces(-300, 130);
 
         var check = Assert.Single(ConnectionChecks.PreliminaryBases(model, forces));
 

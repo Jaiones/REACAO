@@ -73,7 +73,7 @@
   "plate.slabDirection.y": "Ao longo de Y",
   "plate.slabDirection.both": "Duas direções",
   "plate.slabError": "Não aplicado",
-  "scan.windStale": "O vento foi gerado para outra geometria (os panos mudaram): abra Vento e gere de novo antes de confiar nos resultados.",
+  "scan.windStale": "O vento gravado difere do que o gerador dá hoje (panos ou dados do vento mudados, ou cálculo do gerador corrigido depois): abra Vento e gere de novo antes de confiar nos resultados.",
   "webOpening.header": "Furos na alma ({0})",
   "webOpening.notChecked": "A verificação ainda não confere o furo: vale a seção cheia, com a pendência FURO_NA_ALMA_NAO_VERIFICADO no resultado.",
   "webOpening.item": "Furo {0}",

@@ -28,6 +28,7 @@ public sealed partial class MainWindowViewModel
                     Interaction.Tool = ToolMode.Select;
                     Interaction.Selection = Reacao.Editor.Editing.SelectionSet.Of(members: [id]);
                 },
+                OpenMember = id => Track(OpenMemberSheetAsync(id)),
                 SelectNode = id =>
                 {
                     Interaction.Tool = ToolMode.Select;

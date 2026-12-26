@@ -286,7 +286,7 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(PanelsOffPlane(model)).Concat(PlateOverlap.Check(model)).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(StaleWind(model)).Concat(PanelsOffPlane(model)).Concat(PlateOverlap.Check(model)).ToList();
     }
 
     /// <summary>
@@ -323,6 +323,41 @@ public static class AnalysisRunner
         var loaded = cases.SelectMany(c => c.PanelLoads).Where(l => l.Value != 0).Select(l => l.Panel).ToHashSet();
         var chosen = model.Wind?.Panels?.ToHashSet();
         return model.LoadPanels.Where(p => chosen?.Contains(p.Id) != false && !loaded.Contains(p.Id)).Select(p => p.Id).ToList();
+    }
+
+    /// <summary>
+    /// Nomes dos casos de vento gerados que não batem com o que o gerador dá hoje, pela geometria, pelos dados do vento ou
+    /// por correção do próprio gerador depois que o vento foi gerado (arquivo antigo). Se a quantidade de casos mudou ou o
+    /// gerador recusa o modelo, todos. Vazio sem dados de vento ou sem casos gerados.
+    /// </summary>
+    public static IReadOnlyList<string> StaleWindCases(StructuralModel model)
+    {
+        var stored = model.LoadCases.Where(c => c.WindOrigin is not null).ToList();
+        if (model.Wind is null || stored.Count == 0)
+            return [];
+        IReadOnlyList<LoadCase> generated;
+        try
+        {
+            generated = Reacao.Codes.Wind.WindCaseGenerator.Generate(model).Cases.Select(c => c.Case).ToList();
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return [.. stored.Select(c => c.Name)];
+        }
+
+        if (generated.Count != stored.Count)
+            return [.. stored.Select(c => c.Name)];
+        static string Text(LoadCase c) => string.Join(";", c.PanelLoads
+            .OrderBy(l => l.Panel).ThenBy(l => l.Direction).Select(l => $"{l.Panel}:{l.Direction}:{Math.Round(l.Value, 3)}"));
+        return [.. stored.Where(s => generated.FirstOrDefault(g => g.WindOrigin == s.WindOrigin) is not { } g || Text(s) != Text(g)).Select(s => s.Name)];
+    }
+
+    // Vento velho no resultado e no memorial: sem isto, o aviso só aparecia ao abrir o arquivo e no "O que falta".
+    private static IEnumerable<ResultMessage> StaleWind(StructuralModel model)
+    {
+        var stale = StaleWindCases(model);
+        return stale.Count == 0 ? [] : [new ResultMessage(MessageSeverity.Warning, "VENTO_DESATUALIZADO",
+            $"Vento desatualizado: os casos {string.Join(", ", stale.Take(6))}{(stale.Count > 6 ? "…" : "")} diferem do que o gerador dá hoje (geometria ou dados do vento mudados, ou cálculo do gerador corrigido depois que o vento foi gerado). Gere o vento de novo em Cargas > Vento antes de confiar nos resultados.", [])];
     }
 
     /// <summary>
@@ -389,7 +424,7 @@ public static class AnalysisRunner
             return (null, [new ResultMessage(MessageSeverity.Error, "DOCUMENTO", e.Message, [])], false);
         }
 
-        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(PanelsOffPlane(model)).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(StaleWind(model)).Concat(PanelsOffPlane(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)
@@ -523,7 +558,9 @@ public static class AnalysisRunner
         // Com barra de um só sentido (ou base que descola) o que vale é a combinação, resolvida como caso único: um caso
         // sozinho pode deixar as diagonais todas frouxas e virar mecanismo (o peso sem a protensão dos tirantes, por exemplo).
         var oneWay = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both });
-        if ((oneWay || secondOrder) && model.Combinations.Count > 0 &&
+        // Rigidez geométrica única: as combinações saem da soma dos casos e não guardam um resultado inteiro cada.
+        var summable = secondOrder && model.Analysis.PDelta.SingleGeometricStiffness && !oneWay && model.Solids.Count == 0 && !model.Analysis.ConstructionSequence;
+        if ((oneWay || secondOrder) && !summable && model.Combinations.Count > 0 &&
             CombinationMemory(model, model.Combinations.Count, FreeMemory) is { } tooBig)
         {
             messages.Add(tooBig);
@@ -634,7 +671,27 @@ public static class AnalysisRunner
         // Combinações só quando todos os casos foram resolvidos (a superposição precisa de todos); com barra de um só
         // sentido cada combinação é resolvida sozinha.
         var combined = new List<(string Name, IResultState State)>();
-        if (states.Count == model.LoadCases.Count || oneWay)
+        var fixedGeometric = summable && staged.Count == 0 && model.Combinations.Count > 0 && solved.Count == model.LoadCases.Count;
+        if (secondOrder && model.Analysis.PDelta.SingleGeometricStiffness && !fixedGeometric && model.Combinations.Count > 0)
+            messages.Add(new ResultMessage(MessageSeverity.Note, "PDELTA_RIGIDEZ_UNICA_IGNORADA",
+                "P-Delta por combinação: a rigidez geométrica única não vale com barras só de tração ou compressão, base que descola, sólidos, efeito construtivo ou caso sem solução.", []));
+        if (fixedGeometric)
+        {
+            try
+            {
+                foreach (var (name, state, notes) in SingleGeometric(model, solved, factors, messages))
+                {
+                    combined.Add((name, state));
+                    states.Add(new ResultState(name, ResultKind.Combination, state));
+                    messages.AddRange(StateMessages(MessageSeverity.Warning, notes, name));
+                }
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                messages.Add(FromException(e, "P-Delta"));
+            }
+        }
+        else if (states.Count == model.LoadCases.Count || oneWay)
         {
             var results = new (IResultState? State, IReadOnlyList<Diagnostic> Notes, MessageSeverity Severity, Exception? Error)[model.Combinations.Count];
             ForEach(0, results.Length, i => model.Combinations[i].Name, i =>
@@ -695,6 +752,48 @@ public static class AnalysisRunner
 
     private static StructuralModel? WholeOf(ModelDocument document, StructuralModel prepared) =>
         PiecesOf(prepared) is null ? null : ModelBridge.ToModel(document);
+
+    /// <summary>
+    /// P-Delta com uma rigidez geométrica só (<see cref="PDeltaSettings.SingleGeometricStiffness"/>): a referência é a
+    /// combinação de maior carga vertical; os casos são resolvidos com a rigidez dela e somados em cada combinação. Avisa
+    /// onde a compressão de 1ª ordem de uma combinação passa da compressão da referência (ali o P-Delta sai menor).
+    /// </summary>
+    private static List<(string Name, IResultState State, IReadOnlyList<Diagnostic> Notes)> SingleGeometric(
+        StructuralModel model, Dictionary<LoadCase, AnalysisResult> solved, LinearStaticAnalysis.FactorCache factors, List<ResultMessage> messages)
+    {
+        var vertical = new Dictionary<LoadCase, double>(ReferenceEqualityComparer.Instance);
+        foreach (var (lc, r) in solved)
+            vertical[lc] = model.Supports.Sum(s => r.Reaction(s.Node.Id).Fz);
+        var reference = model.Combinations.MaxBy(c => c.Terms.Sum(t => t.Factor * vertical[t.Case]))!;
+        var pdelta = PDeltaAnalysis.FixedGeometric(model, LoadCase.FromCombination(reference), model.LoadCases, model.Analysis.PDelta.Tolerance,
+            model.Analysis.PDelta.MaxIterations, factors, out var axial);
+        var cases = new Dictionary<LoadCase, AnalysisResult>(ReferenceEqualityComparer.Instance);
+        foreach (var (lc, r) in model.LoadCases.Zip(pdelta))
+            cases[lc] = r;
+
+        // Compressão de 1ª ordem de cada combinação contra a da referência em 2ª ordem, nas barras com pelo menos 10% da maior
+        // compressão (as que fazem P-Delta; uma viga quase sem normal dava razões enormes sem efeito nenhum).
+        var largest = axial.Values.Select(Math.Abs).DefaultIfEmpty(0).Max();
+        var compressed = model.Members.Where(m => axial[m.Id] < -0.1 * largest).ToList();
+        (double Ratio, int Member, string Combination) worst = (1, 0, "");
+        foreach (var c in model.Combinations)
+            foreach (var m in compressed)
+            {
+                var n = c.Terms.Sum(t => t.Factor * solved[t.Case].InternalForcesAt(m.Id, m.Length / 2).N);
+                if (n / axial[m.Id] > worst.Ratio)
+                    worst = (n / axial[m.Id], m.Id, c.Name);
+            }
+
+        messages.Add(new ResultMessage(MessageSeverity.Note, "PDELTA_RIGIDEZ_UNICA",
+            $"P-Delta com uma rigidez geométrica só, a da combinação \"{reference.Name}\" (maior carga vertical), usada em todas as combinações (como o caso de P-Delta do SAP2000/ETABS).", []));
+        if (worst.Ratio > 1 + 1e-6)
+            messages.Add(new ResultMessage(MessageSeverity.Warning, "PDELTA_RIGIDEZ_UNICA_COMPRESSAO",
+                $"Na combinação \"{worst.Combination}\", a barra {worst.Member} fica {100 * (worst.Ratio - 1):0.#}% mais comprimida que na de referência: ali o P-Delta com rigidez única sai menor que o da própria combinação (contra a segurança). Para esse caso, use o P-Delta por combinação.",
+                [EntityRef.Member(worst.Member)]));
+
+        return CombinationAnalysis.Run(model, model.Combinations, cases).Zip(model.Combinations)
+            .Select(p => (p.Second.Name, (IResultState)p.First, (IReadOnlyList<Diagnostic>)p.First.Diagnostics)).ToList();
+    }
 
     /// <summary>Análise modal com as configurações do projeto (modos, massas, rigidez): um estado por modo.</summary>
     public static ResultSet RunModal(ModelDocument document, long version, CancellationToken cancel = default)
