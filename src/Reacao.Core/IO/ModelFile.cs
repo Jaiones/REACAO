@@ -186,6 +186,10 @@ namespace Reacao.Core.IO;
 /// só para o desenho; omitida no meio (padrão).
 /// </para>
 /// <para>
+/// Versão 54 (ADR 00200): vigota biapoiada na treliçada e na vigota (<c>slabSystem.pinnedRibs</c>), omitida quando falsa
+/// (nervura engastada na viga, como antes).
+/// </para>
+/// <para>
 /// Versão 51 (ADR 0275): armadura negativa (<c>negativeRebar</c>, m²/m), cobrimento dela (<c>negativeCover</c>, m) e
 /// armadura transversal (<c>transverseRebar</c>, m²/m) no <c>slabSystem</c>, para o momento negativo e a punção da laje
 /// mista; omitidos quando nulos.
@@ -198,7 +202,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 53;
+    public const int FormatVersion = 54;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
