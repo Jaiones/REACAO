@@ -81,6 +81,17 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void Viga_que_nem_com_armadura_dupla_fecha_reprova_so_ela()
+    {
+        // Viga 12 × 14 com 50 kN·m (caso de IFC pré-dimensionado): pede armadura dupla, mas d' passa da linha neutra limite
+        // x = 0,45·d (14.6.4.3) e a armadura de compressão não trabalha. Sai SECAO_INSUFICIENTE, sem exceção.
+        var forces = new Forces([new(0, 0, 0, 30, 0, -50, 0), new(1, 0, 0, -30, 0, -50, 0)]);
+        var r = new ConcreteMemberDesigner().Check(Model(0.12, 0.14, MemberRole.Beam, 1), forces).Single();
+        Assert.Contains(r.Notes, i => i.Id == "SECAO_INSUFICIENTE" && i.Kind == CriteriaIssueKind.Error);
+        Assert.Equal(CheckStatus.NotChecked, r.Status);
+    }
+
+    [Fact]
     public void Viga_sob_laje_de_malha_grossa_fica_com_pendencia()
     {
         // Viga de 6 m na borda de uma laje: com malha grossa a viga fica com esforço a menos (prédio de 16 pavimentos da

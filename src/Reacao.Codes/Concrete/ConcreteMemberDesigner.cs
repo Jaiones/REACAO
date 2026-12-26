@@ -137,7 +137,17 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             ? Columns.GetOrCreateValue(forces).GetOrAdd(new(model, m, design.BucklingY, design.BucklingZ, edge, criteria.Humidity, criteria.LoadingAge,
                     string.Join('|', model.Combinations.Where(c => c.Kind == CombinationKind.ServiceQuasiPermanent).Select(c => c.Name))),
                 _ => new(() => Column(model, m, design, b, h, edge, concrete, criteria, combinations, forces, circle))).Value
-            : Beam(m, b, h, flange, edge, concrete, stations, model, forces, criteria, flexures, cross);
+            : SafeBeam();
+        // A flexão recusa a seção que nem com armadura dupla fecha (d' acima da linha neutra limite, viga baixa com muito
+        // momento): reprova só esta barra, com o motivo, em vez de derrubar a verificação do modelo.
+        MemberCheckResult SafeBeam()
+        {
+            try { return Beam(m, b, h, flange, edge, concrete, stations, model, forces, criteria, flexures, cross); }
+            catch (ArgumentException e)
+            {
+                return Refuse(m, "SECAO_INSUFICIENTE", $"Seção insuficiente para os esforços: {e.Message} Aumente a altura da viga.");
+            }
+        }
         return WithAdopted(model, m, result, flexures);
     }
 
