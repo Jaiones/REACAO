@@ -100,6 +100,19 @@ public static partial class ModelScan
             result.Add(new ResultMessage(MessageSeverity.Note, "scan.unloadedPanels",
                 l.Format("scan.unloadedPanels", barePanels.Count, string.Join(", ", barePanels.Take(8))), barePanels.Select(id => new EntityRef(EntityKind.Panel, id)).ToList()));
 
+        // 6) Mola numa direção travada: o travamento vale e a mola some sem aviso (só vem assim de arquivo ou importação).
+        var springs = d.Supports.Values.Where(s => Enumerable.Range(0, 6).Any(i => s.Fixes[i] && s.Springs[i] > 0)).Select(s => s.Node.Id).ToList();
+        if (springs.Count > 0)
+            result.Add(new ResultMessage(MessageSeverity.Warning, "scan.springOnFixed",
+                l.Format("scan.springOnFixed", springs.Count, string.Join(", ", springs.Take(8))), springs.Select(EntityRef.Node).ToList()));
+
+        // 7) Cp do túnel virtual guardado antes de mudar os panos.
+        var (fresh, moved) = Reacao.Editor.Editing.WindEdits.TunnelStale(d);
+        if (fresh.Count > 0 || moved)
+            result.Add(new ResultMessage(MessageSeverity.Warning, "scan.tunnelStale",
+                fresh.Count > 0 ? l.Format("scan.tunnelStale.new", fresh.Count, string.Join(", ", fresh.Take(8))) : l["scan.tunnelStale.moved"],
+                fresh.Select(id => new EntityRef(EntityKind.Panel, id)).ToList()));
+
         // 5) Caso vazio (sem carga e sem peso próprio); o caso que recebe os cabos da laje protendida não é vazio.
         var tendonCases = d.Plates.Values.SelectMany(p => p.Tendons ?? []).Select(t => t.LoadCase).ToHashSet(StringComparer.Ordinal);
         foreach (var lc in d.LoadCases.Where(x => x.Loads.Count == 0 && !x.IncludeSelfWeight && !tendonCases.Contains(x.Name)))

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 
 namespace Reacao.App.Localization;
@@ -36,6 +37,12 @@ public sealed class Localizer : INotifyPropertyChanged
     /// <summary>Disparado depois da troca de idioma.</summary>
     public event EventHandler? LanguageChanged;
 
+    // Preso a cada painel, e não ao Localizer, que vive até o fim do programa: painel fechado sai da memória.
+    private readonly ConditionalWeakTable<object, List<Action>> _owned = [];
+
+    /// <summary>Roda depois de cada troca de idioma enquanto <paramref name="owner"/> existir. É o jeito dos painéis que fecham.</summary>
+    public void OnLanguageChange(object owner, Action action) => _owned.GetOrCreateValue(owner).Add(action);
+
     /// <summary>Idioma atual.</summary>
     public string Language { get; private set; }
 
@@ -63,6 +70,8 @@ public sealed class Localizer : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item[]"));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Language)));
         LanguageChanged?.Invoke(this, EventArgs.Empty);
+        foreach (var action in _owned.SelectMany(o => o.Value).ToList())
+            action();
     }
 
     /// <summary>Passa para o próximo idioma da lista.</summary>

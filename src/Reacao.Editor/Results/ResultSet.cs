@@ -286,7 +286,7 @@ public static class AnalysisRunner
                 ? PanelLoadDistribution.Concentrated(model, panel) : [];
             if (heavy.Count > 0)
                 yield return new ResultMessage(MessageSeverity.Warning, "PANO_CARGA_CONCENTRADA",
-                    $"Pano {panel.Id}: {heavy.Count} barra(s) recebem bem mais que a faixa delas: {string.Join("; ", heavy.Take(4).Select(h => $"barra {h.Member.Id} com {h.Width:0.##} m de largura de carga para {h.Strip:0.##} m de faixa"))}{(heavy.Count > 4 ? "…" : "")}. Confira se as barras vizinhas estão no plano do pano e se a direção do vão está certa.",
+                    $"Pano {panel.Id}: {heavy.Count} barra(s) recebem bem mais que a faixa delas: {string.Join("; ", heavy.Take(4).Select(h => string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"barra {h.Member.Id} com {h.Width:0.##} m de largura de carga para {h.Strip:0.##} m de faixa")))}{(heavy.Count > 4 ? "…" : "")}. Confira se as barras vizinhas estão no plano do pano e se a direção do vão está certa.",
                     [.. heavy.Select(h => EntityRef.Member(h.Member.Id))]);
             var off = PanelLoadDistribution.OffPlane(model, panel);
             if (off.Count > 0)
@@ -297,19 +297,28 @@ public static class AnalysisRunner
     }
 
     /// <summary>
-    /// Panos escolhidos para o vento que nenhum caso gerado carrega (telhado fora das tabelas da norma, por exemplo): o
-    /// aviso do gerador só aparece na hora de gerar, e sem ele a sucção que falta passa despercebida no resultado.
+    /// Panos escolhidos para o vento que nenhum caso de vento gerado carrega (vazio sem casos de vento). Pendência contra a
+    /// segurança que não some depois da geração: o "O que falta", o resultado e o memorial leem daqui (PANO_SEM_VENTO).
     /// </summary>
-    private static IEnumerable<ResultMessage> PanelsWithoutWind(StructuralModel model)
+    public static IReadOnlyList<int> UnloadedWindPanels(StructuralModel model)
     {
         var cases = model.LoadCases.Where(c => c.WindOrigin is not null).ToList();
         if (cases.Count == 0)
             return [];
         var loaded = cases.SelectMany(c => c.PanelLoads).Where(l => l.Value != 0).Select(l => l.Panel).ToHashSet();
         var chosen = model.Wind?.Panels?.ToHashSet();
-        var bare = model.LoadPanels.Where(p => chosen?.Contains(p.Id) != false && !loaded.Contains(p.Id)).Select(p => p.Id).ToList();
+        return model.LoadPanels.Where(p => chosen?.Contains(p.Id) != false && !loaded.Contains(p.Id)).Select(p => p.Id).ToList();
+    }
+
+    /// <summary>
+    /// Panos escolhidos para o vento que nenhum caso gerado carrega (telhado fora das tabelas da norma, por exemplo): o
+    /// aviso do gerador só aparece na hora de gerar, e sem ele a sucção que falta passa despercebida no resultado.
+    /// </summary>
+    private static IEnumerable<ResultMessage> PanelsWithoutWind(StructuralModel model)
+    {
+        var bare = UnloadedWindPanels(model);
         return bare.Count == 0 ? [] : [new ResultMessage(MessageSeverity.Warning, "PANO_SEM_VENTO",
-            $"Pano(s) sem vento em todos os casos gerados: {string.Join(", ", bare)}. Veja o motivo em Cargas > Vento, ao gerar de novo, e lance a pressão que falta.", [])];
+            $"Pano(s) sem vento em todos os casos gerados: {string.Join(", ", bare.Select(id => $"P{id}"))}. Contra a segurança: a NBR 6123 não dá coeficiente para eles nesta geometria (o motivo aparece em Cargas > Vento ao gerar de novo). Saídas: informe a pressão à mão nos casos de vento desses panos, ou rode o túnel virtual (OpenFOAM) e use os casos dele.", [])];
     }
 
     /// <summary>

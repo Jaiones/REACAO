@@ -86,6 +86,16 @@ public sealed partial class MainWindowViewModel
                 new Reacao.Editor.Editing.MemberChanges { Section = chosen }));
     }
 
+    /// <summary>Reaproveitar pavimento: copiar o andar para outros e propagar mudanças para os iguais.</summary>
+    public StoriesViewModel? Stories { get; private set; }
+
+    public void OpenStories()
+    {
+        Stories ??= new StoriesViewModel(_l, edit => Session.History.Execute(edit));
+        Stories.Refresh(Session.Document);
+        Dock.AddDocument(Stories);
+    }
+
     public void OpenReleases()
     {
         Releases ??= new ReleasesViewModel(_l, edit => Session.History.Execute(edit));
@@ -114,9 +124,15 @@ public sealed partial class MainWindowViewModel
     {
         if (Generators is null)
         {
-            Generators = new GeneratorsViewModel(_l, Tools.Options.Sections, Tools.Options.Materials, edit => Session.History.Execute(edit),
+            // Gerou: a vista 3D vem para a frente, enquadrada, para quem começa ver o modelo (caminho do zero, 26/12).
+            Generators = new GeneratorsViewModel(_l, Tools.Options.Sections, Tools.Options.Materials, edit => ShowGenerated(Session.History.Execute(edit)),
                 Dock.Properties.PickSection);
             Tools.Options.Refreshed += Generators.Refresh;
+            Generators.PropertyChanged += (_, e) =>
+            {
+                if (_generatedNote && e.PropertyName == nameof(GeneratorsViewModel.Message) && Generators.Message.Length > 0)
+                    (Message, _generatedNote) = (Generators.Message, false);
+            };
         }
 
         Generators.Refresh();
@@ -139,6 +155,19 @@ public sealed partial class MainWindowViewModel
             () => ActiveView is { Kind: ViewKind.Plan, SelectedPlane.Value: { } z } ? z : Session.Document.Levels.Select(l => l.Elevation).DefaultIfEmpty(0).Min(),
             UnderlayLibrary)
         {
+            Document = () => Session.Document,
+            Propose = (ops, why) =>
+            {
+                try
+                {
+                    Assistant.Submit(Reacao.Editor.Assistant.IfcStructureProposal.Client, why, ops);
+                    return null;
+                }
+                catch (Reacao.Editor.Assistant.ProposalException e)
+                {
+                    return e.Message;
+                }
+            },
             Redraw = () =>
             {
                 Underlays?.Refresh(Session.Document);
@@ -196,5 +225,19 @@ public sealed partial class MainWindowViewModel
         Tables.Refresh(Session.Document, ActiveCaseKey);
         Tables.Show(tab);
         Dock.AddDocument(Tables);
+    }
+
+    private bool _generatedNote;
+
+    private bool ShowGenerated(bool done)
+    {
+        if (done && Dock.View3D is { } view)
+        {
+            Dock.ActivateView(view);
+            view.FitAll();
+            _generatedNote = true; // a mensagem do gerador (com a sobrecarga lançada) vem logo depois, e vai para a barra
+        }
+
+        return done;
     }
 }

@@ -316,6 +316,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         LoadCases?.Refresh(d);
         AxesPane?.Refresh(d);
         LevelsPane?.Refresh(d);
+        Stories?.Refresh(d);
         Layers?.Refresh(d);
         Underlays?.Refresh(d);
         // A máscara vem do arquivo (formato 10): aparece mesmo sem o painel aberto.

@@ -101,11 +101,11 @@ public sealed partial class LayersViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["layers.title"];
-        L.LanguageChanged += (_, _) =>
+        L.OnLanguageChange(this, () =>
         {
             Title = L["layers.title"];
             Refresh(_document);
-        };
+        });
     }
 
     public Localizer L { get; }

@@ -1949,6 +1949,20 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
         if (bending)
             AngleBending(m, profile, a, steel, design, length, all, nt, nc, Add, notes);
+
+        // Cortante: cada componente na aba paralela a ele (A em pé no z local; deitada, no y), achado do sorteio de 26/12.
+        var lyingAngle = m.Section.AxisOnLocalY == SectionAxis.Y;
+        foreach (var (id, leg, pick) in new (string, double, Func<SectionForces, double>)[]
+            {
+                ("nbr8800.cortante.z", lyingAngle ? a.B : a.A, f => f.Vz),
+                ("nbr8800.cortante.y", lyingAngle ? a.A : a.B, f => f.Vy),
+            })
+        {
+            var v = all.MaxBy(t => Math.Abs(pick(t.F)));
+            if (Math.Abs(pick(v.F)) > 1e-9)
+                Add(id, "Força cortante na aba", v, Nbr8800Shear.AngleLeg(leg, a.T, steel, Math.Abs(pick(v.F))).Trail);
+        }
+
         return new MemberCheckResult(m.Id, SteelDesignCode.Nbr8800, checks, notes);
     }
 

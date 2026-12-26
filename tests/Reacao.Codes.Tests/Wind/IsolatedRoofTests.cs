@@ -72,6 +72,11 @@ public class IsolatedRoofTests
         Assert.Equal(0.05 * q * 20 * 10, lowTotal, 6);
         Assert.DoesNotContain(low.Warnings, w => w.StartsWith("Atrito da cobertura isolada com coeficiente"));
         Assert.Contains("Ft = 0,05·q·a·b (coeficiente informado)", low.Memorial!.ToText());
+
+        // Pelo arquivo (formato 46): Generate(model) lê WindSettings.IsolatedFriction.
+        model.Wind = new WindSettings { V0 = 30, Category = "III", S3Group = 3, Cpi = [0.0], Directions = [0.0], IsolatedFriction = 0.05 };
+        var fromFile = WindCaseGenerator.Generate(model);
+        Assert.Equal(lowTotal, fromFile.Cases[0].Case.PanelLoads.Sum(l => l.Value * PlaneGeometry.Area(model.FindLoadPanel(l.Panel)!.Outline)), 6);
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
 using Reacao.Connections.Design;
@@ -71,7 +72,8 @@ public static class GroupOptimizer
         .GroupBy(x => (Role: x.m.Design?.Role ?? MemberRole.Generic, x.Family!.Value.Current.Family, x.Family.Value.Axis,
             // Sem tipo, cada seção atual é um grupo: pilar e viga do mesmo W não viram um perfil só.
             Section: (x.m.Design?.Role ?? MemberRole.Generic) == MemberRole.Generic ? x.m.Section.Name : null, x.m.Section.Profile?.Arrangement,
-            Rolled: x.m.RollAngle != 0, Criterion: x.m.Criterion?.Name))
+            // Girado = deitado (longarina, pilarete); a terça inclinada pela água não conta.
+            Rolled: Math.Abs(Math.Sin(x.m.RollAngle)) > 0.5, Criterion: x.m.Criterion?.Name))
         .Select(g => new OptimizeGroup((g.Key.Section ?? $"{g.Key.Role} · {g.Key.Family}") + (g.Key.Rolled ? " · girado" : "")
             + (g.Key.Criterion is { } c ? $" · {c}" : ""), g.Select(x => x.m.Id).ToList()))
         .ToList();
@@ -173,13 +175,14 @@ public static class GroupOptimizer
                 cancellationToken.ThrowIfCancellationRequested();
                 var (group, profiles, axis, _) = work[i];
                 var like = document.Members[group.Members[0]].Section;
+                var demand = Demand(current, model, group.Members, forces);
                 next[i] = chosen[i];
                 ok[i] = false;
                 // Do mais leve ao mais pesado, em lotes paralelos; vale o mais leve do primeiro lote com algum que atende.
                 var batch = Math.Max(4, 2 * Environment.ProcessorCount);
                 for (var k = 0; k < profiles.Count && !ok[i]; k += batch)
                 {
-                    var found = profiles.Skip(k).Take(batch).Where(p => Make(p, axis, like) is { } t && t.InertiaY >= minInertia[i] * (1 - 1e-9)).AsParallel().AsOrdered().WithCancellation(cancellationToken)
+                    var found = profiles.Skip(k).Take(batch).Where(p => demand.Fits(p, axis, like) && Make(p, axis, like) is { } t && t.InertiaY >= minInertia[i] * (1 - 1e-9)).AsParallel().AsOrdered().WithCancellation(cancellationToken)
                         .Select(p => (p, Results: Screened(current, group.Members, p, axis, forces, designer, leads, i, cancellationToken)))
                         .FirstOrDefault(x => x.Results.Count == group.Members.Count && x.Results.All(Passes));
                     if (found.p is not null)
@@ -476,6 +479,58 @@ public static class GroupOptimizer
 
     private static ModelDocument Apply(ModelDocument d, IReadOnlyList<int> members, CatalogProfile profile, BendingAxis axis) =>
         PropertyEdits.SetMembers(members.ToList(), new MemberChanges { Section = Make(profile, axis, d.Members[members[0]].Section) }).Apply(d);
+
+    /// <summary>
+    /// Maiores |N|, |M_y| e |M_z| do grupo nas combinações últimas, com o f_y do aço (o maior entre o do material e o do
+    /// nome). A resistência nunca passa de A·f_y nem de Z·f_y (sem γ, sem flambagem, sem área líquida), então o perfil
+    /// que não passa nisso reprova de qualquer jeito: <see cref="Fits"/> o recusa antes da verificação, que é cara nos
+    /// formados a frio (faixas finitas). Não muda o resultado da troca.
+    /// </summary>
+    private readonly record struct GroupDemand(double N, double My, double Mz, double Fy)
+    {
+        public bool Fits(CatalogProfile p, BendingAxis axis, Section like)
+        {
+            // Composta: a resistência é a da seção montada, não a do perfil-base.
+            if (Fy <= 0 || like.Profile?.Arrangement is not null)
+                return true;
+            var pr = p.Properties;
+            var (zy, zz) = axis == BendingAxis.Y ? (pr.Zy, pr.Zx) : (pr.Zx, pr.Zy);
+            const double slack = 1 + 1e-6;
+            return N <= pr.Area * Fy * slack && My <= zy * Fy * slack && Mz <= zz * Fy * slack;
+        }
+    }
+
+    private static GroupDemand Demand(ModelDocument document, StructuralModel model, IReadOnlyList<int> members, IDesignForces forces)
+    {
+        double n = 0, my = 0, mz = 0, fy = double.PositiveInfinity;
+        foreach (var id in members)
+        {
+            var m = document.Members[id];
+            // Viga ou pilar misto: a laje ou o concreto somam resistência além de Z·f_y do aço.
+            if (model.FindMember(id) is { } sm && model.EffectiveDesignOptions(sm) is var o
+                && (Filled(o, CompositeBeamKeys.SlabThickness) || Filled(o, CompositeColumnKeys.Fck)))
+                return default;
+            var grade = SteelGrades.Of(m.Material);
+            var f = Math.Max(m.Material.Fy ?? 0, grade?.Fy ?? 0);
+            if (f <= 0 || m.Material.Kind is not (MaterialKind.Steel or MaterialKind.Unspecified))
+                return default;
+            fy = Math.Min(fy, f);
+            var tensionOnly = m.AxialLimit == AxialLimit.TensionOnly;
+            foreach (var c in forces.Combinations.Where(c => c.Ultimate))
+                foreach (var st in forces.Stations(id, c.Name))
+                {
+                    // Tirante só de tração: a compressão da análise vira zero na verificação.
+                    n = Math.Max(n, tensionOnly ? Math.Max(0, st.N) : Math.Abs(st.N));
+                    my = Math.Max(my, Math.Abs(st.My));
+                    mz = Math.Max(mz, Math.Abs(st.Mz));
+                }
+        }
+
+        return new GroupDemand(n, my, mz, double.IsFinite(fy) ? fy : 0);
+
+        static bool Filled(IReadOnlyDictionary<string, string> o, string key) =>
+            o.TryGetValue(key, out var t) && !string.IsNullOrWhiteSpace(t) && t.Trim() is not ("0" or "0.0");
+    }
 
     /// <summary>
     /// Seção do núcleo com <paramref name="profile"/> no lugar do perfil de <paramref name="like"/>: na composta, a mesma
