@@ -79,10 +79,12 @@ public enum PunchingCase { Plain, Capital, Openings }
 /// <param name="ShearUtilization">VSd/VRd1 (critério de laje) ou VSd/VRd2 (de viga, com <paramref name="AswPerS"/>).</param>
 /// <param name="SolidMd">Maior momento por metro (kN·m/m) nas regiões maciças, verificadas como maciça de h = altura total; 0 sem região.</param>
 /// <param name="SolidVd">Maior cortante por metro (kN/m) nas regiões maciças.</param>
-/// <param name="SolidAs">Armadura de cima por metro da região maciça (m²/m), para <see cref="ConcreteMemberDesigner.RibbedRebars"/>.</param>
+/// <param name="SolidAs">Armadura de cima por metro da região maciça (m²/m), para <see cref="ConcreteMemberDesigner.RibbedRebars"/>: com
+/// gancho na borda, aumentada para ancorar até a face do pilar de borda (9.4.2.5).</param>
+/// <param name="SolidAsBottom">Armadura de baixo por metro da região maciça (m²/m), pelo momento positivo dentro dela.</param>
 public sealed record RibbedSlabRow(int Plate, string Name, SlabType Type, int Ribs, double D, double MdPositive, double AsPositive,
     double MdNegative, double AsNegative, double Vd, double ShearUtilization, double? AswPerS, bool GeometryOk, bool FlexureOk, string? Error,
-    double SolidMd = 0, double SolidVd = 0, double SolidAs = 0)
+    double SolidMd = 0, double SolidVd = 0, double SolidAs = 0, double SolidAsBottom = 0)
 {
     public bool Ok => Error is null && GeometryOk && FlexureOk && ShearUtilization <= 1 && Service is not { Error: null, Ok: false };
 
@@ -308,8 +310,8 @@ public static partial class SlabChecks
             .ToArray();
 
     /// <summary>Armadura das nervuradas calculadas (sem erro e com a flexão atendida), para o quantitativo e o Revit.</summary>
-    public static IReadOnlyDictionary<int, (double AsPerRib, double AsTopPerRib, double SolidTop)> RibbedSteel(StructuralModel document, ResultSet set) =>
-        Ribbed(document, set).Where(r => r is { Error: null, FlexureOk: true }).ToDictionary(r => r.Plate, r => (r.AsPositive, r.AsNegative, r.SolidAs));
+    public static IReadOnlyDictionary<int, (double AsPerRib, double AsTopPerRib, double SolidTop, double SolidBottom)> RibbedSteel(StructuralModel document, ResultSet set) =>
+        Ribbed(document, set).Where(r => r is { Error: null, FlexureOk: true }).ToDictionary(r => r.Plate, r => (r.AsPositive, r.AsNegative, r.SolidAs, r.SolidAsBottom));
 
     /// <summary>Lajes nervuradas, treliçadas e de vigota de concreto armado (as protendidas e alveolares vão pela tabela do fabricante).</summary>
     public static IReadOnlyList<RibbedSlabRow> Ribbed(StructuralModel document, ResultSet set)
@@ -387,7 +389,7 @@ public static partial class SlabChecks
         if (!(d > hf))
             return Fail("Nervura baixa demais para o cobrimento.");
 
-        double mPos = 0, mNeg = 0, v = 0, solidM = 0, solidV = 0;
+        double mPos = 0, mNeg = 0, v = 0, solidTop = 0, solidBottom = 0, solidV = 0;
         HashSet<int> solid = [];
         var count = ribIds?.Count ?? 0;
         if (count > 0)
@@ -434,7 +436,7 @@ public static partial class SlabChecks
                         var m = WoodArmer.Moments(g.Mx, g.My, g.Mxy);
                         if (solid.Contains(sh.Id))
                         {
-                            solidM = Math.Max(solidM, new[] { m.BottomX, m.BottomY, -m.TopX, -m.TopY }.Max());
+                            (solidBottom, solidTop) = (Math.Max(solidBottom, Math.Max(m.BottomX, m.BottomY)), Math.Max(solidTop, Math.Max(-m.TopX, -m.TopY)));
                             continue;
                         }
 
@@ -477,15 +479,24 @@ public static partial class SlabChecks
         }
 
         var (shear, _, aswPerS) = SlabTypeDesign.RibShear(sys, d, v, Math.Max(positive.As, 1e-6), concrete);
-        var (solidOk, solidAs) = (true, 0.0);
+        var (solidOk, solidAs, solidAsBottom) = (true, 0.0, 0.0);
+        var solidM = Math.Max(solidTop, solidBottom);
         if (solid.Count > 0 && (solidM > 0 || solidV > 0))
         {
             // Faixa de 1 m da região maciça: flexão com a mesma altura útil e cortante sem estribos (19.4.1) com a armadura dela.
+            // Em cima e embaixo separados: antes só saía a de cima, com o maior dos dois, e o positivo dentro da região ficava
+            // só com as barras das nervuras (cobertura do prédio de Paiva: 20,4 pedidos contra 15,8 kN·m/m).
             try
             {
-                var strip = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(1, h, d, h - d, solidM, concrete);
-                (solidOk, solidAs) = (!strip.ExceedsMaximum && !strip.DoubleReinforced, strip.As);
-                shear = Math.Max(shear, solidV / SlabShear.VRd1(1, d, Math.Max(strip.As, 1e-6), concrete));
+                var top = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(1, h, d, h - d, solidTop, concrete);
+                var bottom = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(1, h, d, h - d, solidBottom, concrete);
+                (solidOk, solidAs, solidAsBottom) = (!top.ExceedsMaximum && !top.DoubleReinforced && !bottom.ExceedsMaximum && !bottom.DoubleReinforced, top.As, bottom.As);
+                shear = Math.Max(shear, solidV / SlabShear.VRd1(1, d, Math.Max(Math.Max(top.As, bottom.As), 1e-6), concrete));
+                if (solidAs > 0 && SolidEdgeAnchorage(document, plate, cover) is var room && double.IsFinite(room))
+                {
+                    var (anchored, fits) = ConcreteMemberDesigner.HookedSolidTop(solidAs, h, room, concrete);
+                    (solidAs, solidOk) = (anchored, solidOk && fits);
+                }
             }
             catch (ArgumentException)
             {
@@ -495,7 +506,55 @@ public static partial class SlabChecks
 
         return new RibbedSlabRow(plate.Id, name, sys.Type, count, d, mPos, positive.As, mNeg, negative?.As ?? 0, v, shear, aswPerS,
             SlabTypeDesign.Geometry(sys).Ok, solidOk && !positive.ExceedsMaximum && !positive.DoubleReinforced && negative is not { ExceedsMaximum: true } and not { DoubleReinforced: true }, null,
-            solidM, solidV, solidAs);
+            solidM, solidV, solidAs, solidAsBottom);
+    }
+
+    // O que as barras de cima da região maciça têm para ancorar, da ponta (um cobrimento da borda) à face de dentro do pilar
+    // de borda sob a região, pela dimensão do pilar perpendicular à borda; infinito sem pilar de borda.
+    private static double SolidEdgeAnchorage(StructuralModel document, Plate plate, double cover)
+    {
+        var (ex, ey, ez) = plate.DesignAxes();
+        var o = plate.Outline[0];
+        (double X, double Y) L(Vector3 p) => (Vector3.Dot(p - o, ex), Vector3.Dot(p - o, ey));
+        var outline = plate.Outline.Select(L).ToList();
+        var room = double.PositiveInfinity;
+        foreach (var region in (plate.Regions ?? []).Where(r => r.Kind == SlabRegionKind.Solid))
+        {
+            var r = region.Outline.Select(L).ToList();
+            var (x0, x1, y0, y1) = (r.Min(q => q.X), r.Max(q => q.X), r.Min(q => q.Y), r.Max(q => q.Y));
+            foreach (var m in document.Members.Where(m => document.EffectiveDesign(m).Role == MemberRole.Column && ConcreteMemberDesigner.IsConcrete(m.Material)))
+            {
+                if (m.Section.Bounds is not { } b)
+                    continue;
+                var axes = m.LocalAxes();
+                var (ly, lz) = (new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]), new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]));
+                foreach (var n in new[] { m.Start, m.End })
+                {
+                    var p = new Vector3(n.X, n.Y, n.Z);
+                    if (Math.Abs(Vector3.Dot(p - o, ez)) > 1.0)
+                        continue;
+                    var q = L(p);
+                    if (q.X < x0 - 1e-6 || q.X > x1 + 1e-6 || q.Y < y0 - 1e-6 || q.Y > y1 + 1e-6)
+                        continue;
+                    var (edge, i) = outline.Select((a, i) => (Distance(q, a, outline[(i + 1) % outline.Count]), i)).Min();
+                    var (a0, a1) = (outline[i], outline[(i + 1) % outline.Count]);
+                    var normal = ey * (a1.X - a0.X) - ex * (a1.Y - a0.Y);
+                    normal = normal * (1 / Math.Max(normal.Length, 1e-12));
+                    var c = Math.Abs(Vector3.Dot(normal, ly)) * (b.YMax - b.YMin) + Math.Abs(Vector3.Dot(normal, lz)) * (b.ZMax - b.ZMin);
+                    if (edge <= c / 2 + 0.05)
+                        room = Math.Min(room, edge + c / 2 - cover);
+                }
+            }
+        }
+
+        return room;
+
+        static double Distance((double X, double Y) p, (double X, double Y) a, (double X, double Y) b)
+        {
+            var (dx, dy) = (b.X - a.X, b.Y - a.Y);
+            var t = Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / Math.Max(dx * dx + dy * dy, 1e-12), 0, 1);
+            return Math.Sqrt(Math.Pow(p.X - a.X - t * dx, 2) + Math.Pow(p.Y - a.Y - t * dy, 2));
+        }
     }
 
     /// <summary>

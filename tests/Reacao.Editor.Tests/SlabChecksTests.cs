@@ -668,6 +668,43 @@ public sealed class SlabChecksTests
     }
 
     [Fact]
+    public void Solid_region_over_an_edge_column_anchors_its_top_bars_with_a_hook()
+    {
+        // Nervurada em duas direções apoiada nos cantos, com pilar de borda em (2; 0) e região maciça em volta dele. As barras
+        // de cima saem com gancho na borda e precisam ancorar até a face de dentro do pilar (9.4.2.5, ℓb,nec = 0,7·ℓb·As,calc/As,ef):
+        // com o pilar de 30 cm há 15 cm menos o cobrimento, e a armadura cresce; com 1 m de pilar (só a medida muda, o
+        // cálculo é o mesmo) fica a da flexão. Antes a barra começava reta na borda e não ancorava (prédio de Paiva).
+        var system = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.6, RibWidth = 0.12, TotalHeight = 0.30, Topping = 0.05 };
+        RibbedSlabRow Row(double depth)
+        {
+            var (m, _) = Slab(4, 4);
+            m.SetPlate(m.Plates.Single() with
+            {
+                System = system,
+                Regions = [new SlabRegion(SlabRegionKind.Solid, [new(1.4, 0, 0), new(2.6, 0, 0), new(2.6, 0.9, 0), new(1.4, 0.9, 0)]) { Thickness = 0.30 }],
+            });
+            var id = 1;
+            foreach (var (x, y) in new[] { (0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0) })
+                m.AddSupport(new Support(m.AddNode(id++, x, y, 0), [true, true, true, false, false, false]));
+            var (top, bottom) = (m.AddNode(10, 2, 0, 0), m.AddNode(11, 2, 0, -3));
+            m.AddSupport(new Support(bottom, [true, true, true, true, true, true]));
+            const double c = 0.3;
+            var section = new Section("pilar", c * c, Math.Pow(c, 4) / 12, Math.Pow(c, 4) / 12, 0.141 * Math.Pow(c, 4))
+                { Bounds = new SectionBounds(-depth / 2, depth / 2, -depth / 2, depth / 2) };
+            m.AddMember(new Member(1, bottom, top, section, C30) { Design = new MemberDesign { Role = MemberRole.Column } });
+            return Assert.Single(SlabChecks.Ribbed(m, Run(m)));
+        }
+
+        var (narrow, wide) = (Row(0.30), Row(1.0));
+        Assert.True(wide.SolidAs > 0);
+        var cover = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+        var (expected, fits) = ConcreteMemberDesigner.HookedSolidTop(wide.SolidAs, 0.30, 0.15 - cover, new ConcreteDesignParameters(30));
+        Assert.True(narrow.SolidAs > 1.2 * wide.SolidAs);
+        Assert.Equal(expected, narrow.SolidAs, 9);
+        Assert.Equal(fits, narrow.FlexureOk || !wide.FlexureOk);
+    }
+
+    [Fact]
     public void Column_under_a_flat_slab_gets_punching_with_its_axial_force()
     {
         const double L = 4;
