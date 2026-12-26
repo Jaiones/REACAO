@@ -363,17 +363,28 @@ public static class ConnectionGenerator
     /// Emendas e bases pela escolha: emenda de viga articulada vira talas só na alma (<see cref="ClassicTemplates.ShearSplice"/>);
     /// com os esforços, as engastadas sobem pelo momento (<see cref="SpliceBaseSizing"/>).
     /// </summary>
-    private static GeneratedConnections Finished(this GeneratedConnections g, StructuralModel model, ConnectionPreference preference, IDesignForces? forces) => g with
+    private static GeneratedConnections Finished(this GeneratedConnections g, StructuralModel model, ConnectionPreference preference, IDesignForces? forces)
     {
-        Connections = g.Connections.Select(c => c switch
+        SteelConnection Finish(SteelConnection c) => c switch
         {
             SpliceConnection s when !(Rigid(model.Members.First(m => m.Id == s.MemberA), s.Node, preference.Rigid) && Rigid(model.Members.First(m => m.Id == s.MemberB), s.Node, preference.Rigid)) && Math.Abs(Direction(model.Members.First(m => m.Id == s.MemberA), s.Node).Z) <= Math.Sin(25 * Math.PI / 180) =>
                 ClassicTemplates.ShearSplice(model, s.Id, s.Node, s.MemberA, s.MemberB),
             SpliceConnection s when forces is not null => SpliceBaseSizing.Size(model, forces, s),
             ColumnBaseConnection b when forces is not null => (SteelConnection)SpliceBaseSizing.Size(model, forces, b),
             _ => c,
-        }).ToList(),
-    };
+        };
+        try
+        {
+            // Cada base confere a escada em todas as combinações, sem depender das outras. Uma por vez para cada thread: elas vêm
+            // juntas na lista, e em faixas iguais caíam todas na mesma.
+            return g with { Connections = [.. System.Collections.Concurrent.Partitioner.Create(g.Connections, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering).AsParallel().AsOrdered().Select(Finish)] };
+        }
+        catch (AggregateException e) when (e.InnerExceptions.Count > 0)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerExceptions[0]);
+            throw;
+        }
+    }
 
     private static GeneratedConnections Generate(StructuralModel model, bool splices, IReadOnlySet<int>? nodes,
         Func<int, int, Member, Member, SupportFace, bool, SteelConnection?> choose, Func<List<SteelConnection>, List<SteelConnection>>? finish = null,

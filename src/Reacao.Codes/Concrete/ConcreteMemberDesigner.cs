@@ -31,12 +31,12 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     private static readonly NormReference Norm = new("ABNT NBR 6118", "2023");
 
     public IReadOnlyList<MemberCheckResult> Check(StructuralModel model, IDesignForces forces, IReadOnlyCollection<int>? memberIds = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, Action? memberChecked = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
-        return MemberChecksRunner.Each(model, memberIds, cancellationToken, m => CheckMember(model, m, forces, ultimate) is var r && ClassNote(m.Material) is { } note
+        return MemberChecksRunner.Each(model, memberIds, cancellationToken, memberChecked, m => CheckMember(model, m, forces, ultimate) is var r && ClassNote(m.Material) is { } note
             ? r with { Notes = r.Notes.Append(note).ToList() }
             : r);
     }

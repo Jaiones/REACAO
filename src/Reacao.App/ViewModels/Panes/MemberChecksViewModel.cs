@@ -256,7 +256,7 @@ public sealed partial class MemberChecksViewModel : Document
             var results = await Work.RunAsync(_l["progress.stage.members"], (progress, token) =>
             {
                 var done = 0;
-                return Reacao.Editor.Reports.ProjectMemorial.CheckInChunks(designer, model, forces, ids,
+                return Reacao.Editor.Reports.ProjectMemorial.CheckWithProgress(designer, model, forces, ids,
                     n => progress.Report(new AnalysisProgress(done += n, ids.Count, "")), token);
             });
             if (run != _run)
