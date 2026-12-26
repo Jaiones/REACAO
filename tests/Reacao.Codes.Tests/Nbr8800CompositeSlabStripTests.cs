@@ -48,8 +48,13 @@ public class Nbr8800CompositeSlabStripTests
         Assert.Contains(r.Checks, c => c.Id == "nbr8800.lajemista.cortante");
         Assert.Equal(CheckStatus.Ok, r.Status);
         Assert.Equal("ELU", moment.Combination);
-        // Biapoiada: sem pendência; a armadura de retração (0,1 % de 100 mm × 1000 mm = 100 mm²/m) e a punção ficam como nota.
-        Assert.Empty(r.Pending());
+        // Fase inicial (N.2), à mão, MF-50 de 0,80 mm: g = 78,5·997e-6 + 25·(0,10 + 0,05·b_n/p) kN/m²; M_Rd = 14.599 mm³/m·280 MPa/1,10 =
+        // 3,72 kN·m/m contra (1,4·g + 1,5)·3²/8 ≈ 6,4 em 3 m (não passa sem escora) e 2,9 em 2 m (passa).
+        var propping = Assert.Single(r.Pending());
+        Assert.Equal(PendingChecks.DeckPropping, propping.Id);
+        Assert.Contains("3,72 kN·m/m", propping.Message.Replace('.', ','), StringComparison.Ordinal);
+        Assert.DoesNotContain(Nbr8800CompositeSlabStrip.Check(7, Deck, data, 2.0, Strip).Notes, n => n.Id == PendingChecks.DeckPropping);
+        // Biapoiada: a armadura de retração (0,1 % de 100 mm × 1000 mm = 100 mm²/m) e a punção ficam como nota.
         Assert.Contains("A_s ≥ 100 mm²/m", r.Notes.Single(n => n.Id == "LAJE_MISTA_RETRACAO").Message, StringComparison.Ordinal);
         Assert.Contains(r.Notes, n => n.Id == "LAJE_MISTA_PUNCAO");
     }

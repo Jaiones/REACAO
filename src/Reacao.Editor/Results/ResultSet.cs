@@ -205,6 +205,12 @@ public static class AnalysisRunner
     /// <summary>Modelo com as barras inteiras, para o modelo dividido que o <see cref="Prepare"/> devolveu (nulo se nada foi dividido).</summary>
     public static StructuralModel? WholeOf(StructuralModel model) => Whole.TryGetValue(model, out var w) ? w : null;
 
+    // I_ef/I_a que o Prepare pôs em cada viga mista: a verificação da flecha precisa saber, senão divide pela inércia mista duas vezes.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StructuralModel, IReadOnlyDictionary<int, double>> Composite = new();
+
+    /// <summary>Fator da rigidez mista de cada barra do modelo preparado; nulo quando não há viga mista.</summary>
+    public static IReadOnlyDictionary<int, double>? CompositeOf(StructuralModel prepared) => Composite.TryGetValue(prepared, out var c) ? c : null;
+
     // As nervuras e faixas de cada laje (AnalysisModel.PlateRibs) do modelo calculado: as verificações das lajes refaziam o
     // modelo de análise inteiro só para achá-las (~9 s no prédio de aço com laje mista).
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StructuralModel, IReadOnlyDictionary<int, IReadOnlyList<int>>> Ribs = new();
@@ -515,6 +521,8 @@ public static class AnalysisRunner
         // Cargas da origem já repartidas (panos nas barras, barras divididas) e peso próprio com os perfis da hora.
         StructuralModel Notional(StructuralModel m)
         {
+            if (composite.Count > 0)
+                Composite.AddOrUpdate(m, composite.ToDictionary(x => x.Member.Id, x => x.Factor!.Value));
             if (notional)
                 foreach (var c in m.LoadCases.Where(c => c.Imperfection is not null))
                     messages.AddRange(Reacao.Codes.Imperfections.NotionalLoads.Fill(m, c).Select(n => new ResultMessage(MessageSeverity.Note, "IMPERFEICAO", n, [])));
