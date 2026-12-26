@@ -219,8 +219,8 @@ public static class TubeJointDesign
             Verdict = new TrailVerdict(worst == 0, worst == 0 ? 0 : worst),
         });
 
-        // k_p pela maior compressão no banzo (sem descontar as componentes das diagonais: a favor da segurança).
-        // shortcut: o momento no banzo (M₀) fica fora de n_p; somar quando o banzo tiver flexão relevante.
+        // k_p pela maior compressão no banzo (sem descontar as componentes das diagonais: a favor da segurança); quem chama já
+        // soma o momento do banzo (σ = N/A + M/W_el, BracingDesign.ChordCompression).
         var np = chordCompression / chordArea / fy0;
         var kp = Kp(np);
         var kg = k ? Kg(gamma, gap, t0) : 0;
