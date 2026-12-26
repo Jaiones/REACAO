@@ -1,3 +1,4 @@
+using System.IO;
 using Autodesk.Revit.DB;
 using Reacao.Interop.Revit;
 
@@ -100,6 +101,15 @@ public static class ReacaoExchange
         SteelSheet.Refresh(doc);
         if (incoming.Package.Connections.Count > 0)
             Step("Ligações do Reação", () => warnings.AddRange(connections.Apply(incoming.Package.Connections)));
+        // O dente que falhar não pode desfazer o resto da entrega.
+        try
+        {
+            ShearLugs.Apply(doc, incoming.Package.Connections, warnings);
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or Autodesk.Revit.Exceptions.ApplicationException)
+        {
+            warnings.Add($"Os dentes de cisalhamento das bases não foram criados: detalhe à mão. {e.Message}");
+        }
 
         all.Assimilate();
         ConnectionSizer.Watch(doc, connections.Created);
