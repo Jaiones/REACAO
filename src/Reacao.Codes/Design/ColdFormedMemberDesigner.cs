@@ -149,7 +149,7 @@ internal static class ColdFormedMemberDesigner
     /// com k_v = 1,2 (borda livre); flexão composta por 9.9 nos eixos principais.
     /// </summary>
     private static void AngleFlexure(Shape shape, SectionProperties p, SteelGrade steel, MemberDesign design, double length,
-        IReadOnlyList<(string Combination, SectionForces F)> all, double? nt, double? nc, AddCheck add, List<CriteriaIssue> notes)
+        IReadOnlyList<(string Combination, SectionForces F)> all, double? nt, double? nt0, double? nc, AddCheck add, List<CriteriaIssue> notes)
     {
         var (c, s) = (Math.Abs(Math.Cos(p.PrincipalAngle)), Math.Abs(Math.Sin(p.PrincipalAngle)));
         (double M1, double M2) Principal(SectionForces f) => (Math.Abs(f.My) * c + Math.Abs(f.Mz) * s, Math.Abs(f.My) * s + Math.Abs(f.Mz) * c);
@@ -191,7 +191,7 @@ internal static class ColdFormedMemberDesigner
         foreach (var t in all)
         {
             var (q1, q2) = Principal(t.F);
-            var nRd = t.F.N == 0 ? 1.0 : t.F.N > 0 ? nt : nc;
+            var nRd = t.F.N == 0 ? 1.0 : t.F.N > 0 ? (t.F.X <= 1e-6 || t.F.X >= length - 1e-6 ? nt : nt0) : nc;
             if (nRd is null || (q1 == 0 && q2 == 0) || (t.F.N == 0 && (q1 == 0 || q2 == 0)))
                 continue;
             var step = q1 > 0
@@ -219,7 +219,11 @@ internal static class ColdFormedMemberDesigner
         bool panel = false,
         Func<string, double, SectionForces?>? forcesAt = null,
         Func<double, double>? toPiece = null,
-        double? memberLength = null)
+        double? memberLength = null,
+        Func<bool, string, double?>? interiorReaction = null,
+        double? netRatio = null,
+        double? netCt = null,
+        string? netSource = null)
     {
         (string C, SectionForces F) Max(Func<SectionForces, double> pick) => all.MaxBy(t => pick(t.F));
         var (bw, bf, d, t) = (shape.Bw, shape.Bf, shape.D, shape.T);
@@ -238,15 +242,26 @@ internal static class ColdFormedMemberDesigner
 
         var tension = Max(f => f.N);
         var compression = Max(f => -f.N);
-        double? nt = null, nc = null;
+        double? nt = null, nt0 = null, nc = null;
         if (tension.F.N > 0)
         {
-            // shortcut: área líquida = bruta e C_t = 1 (sem furos), até a barra guardar as ligações das pontas.
-            var step = Nbr14762Members.Tension(p.Area, p.Area, p.Area, 1.0, steel, tension.F.N);
+            // A_n/A_g e C_t da ligação das pontas pelo critério (tension.netRatio, tension.ct); sem eles, A_n = A_g e C_t = 1.
+            var given = netRatio is not null || netCt is not null;
+            var an = (netRatio ?? 1) * p.Area;
+            var step = Nbr14762Members.Tension(p.Area, an, an, netCt ?? 1.0, steel, tension.F.N);
             nt = step.Value;
+            nt0 = given ? Nbr14762Members.Tension(p.Area, p.Area, p.Area, 1.0, steel, tension.F.N).Value : nt;
             add("nbr14762.tracao", "Tração", Nbr14762.Ref("9.6"), tension, step);
-            // Sem os furos das pontas, a ruptura da seção líquida (9.6.2) não foi conferida: pendência, como no laminado.
-            notes.Add(new(CriteriaIssueKind.Note, "TRACAO_SEM_FUROS", "Tração com área líquida igual à bruta e C_t = 1: os furos das ligações das pontas não foram conferidos.", Nbr14762.Ref("9.6.2")));
+            if (given)
+                notes.Add(netSource is null
+                    ? new(CriteriaIssueKind.Note, "TRACAO_PELO_CRITERIO", $"Tração com A_n/A_g = {netRatio ?? 1:0.###} e C_t = {netCt ?? 1:0.###} do critério da barra.", Nbr14762.Ref("9.6.2"))
+                    : new(CriteriaIssueKind.Note, "TRACAO_PELA_LIGACAO", $"Tração com A_n/A_g = {netRatio ?? 1:0.###} e C_t = {netCt ?? 1:0.###} {netSource}.", Nbr14762.Ref("9.6.2")));
+            // Sem os furos, a ruptura da seção líquida (9.6.2) fica por conferir. Abaixo de 5% da resistência bruta, nem com
+            // C_t·A_n/A_g = 0,2 a ruptura passa de uns 25% (f_u/1,65 contra f_y/1,10 nos aços do catálogo): só nota.
+            else if (tension.F.N / step.Value >= SteelMemberDesigner.NegligibleAxial)
+                notes.Add(new(CriteriaIssueKind.Note, "TRACAO_SEM_FUROS", "Tração com área líquida igual à bruta e C_t = 1: os furos das ligações das pontas não foram conferidos. Informe A_n/A_g e C_t no critério (tension.netRatio e tension.ct).", Nbr14762.Ref("9.6.2")));
+            else
+                notes.Add(new(CriteriaIssueKind.Note, "TRACAO_SEM_FUROS_DESPREZIVEL", "Tração abaixo de 5% da resistência da seção bruta: os furos das pontas não foram conferidos, mas não governam.", Nbr14762.Ref("9.6.2")));
             add("nbr14762.esbeltez.tracao", "Esbeltez da barra tracionada", Nbr14762.Ref("9.6"), tension,
                 TensionSlenderness());
         }
@@ -303,7 +318,7 @@ internal static class ColdFormedMemberDesigner
                 if (section.Symmetry != SectionSymmetry.MonoX || p.W1 is null || p.W2 is null)
                     notes.Add(new(CriteriaIssueKind.Error, "NBR14762_CANTONEIRA_FLEXAO", $"Flexão e cortante na {shape.Name} de abas desiguais ainda não verificados pela fachada (só força axial).", Nbr14762.Ref("9.8")));
                 else
-                    AngleFlexure(shape, p, steel, design, length, all, nt, nc, add, notes);
+                    AngleFlexure(shape, p, steel, design, length, all, nt, nt0, nc, add, notes);
             }
 
             return;
@@ -450,26 +465,47 @@ internal static class ColdFormedMemberDesigner
         var own = memberLength ?? length;
         var tol = 1e-6 * own;
         var ends = all.Where(a => a.F.X <= tol || a.F.X >= own - tol).ToList();
-        if (ends.Count > 0 && ends.MaxBy(a => Math.Abs(a.F.Vz)) is var support && support.F.Vz != 0)
+        if (ends.Count > 0 && ends.Max(a => Math.Abs(a.F.Vz)) > 0)
         {
             if (bearing is { } c)
             {
                 var kind = shape.Hat is not null ? Nbr14762Members.CripplingSection.Hat
                     : shape.Lateral == LateralBucklingShape.PointSymmetricZ ? (d > 0 ? Nbr14762Members.CripplingSection.LippedZee : Nbr14762Members.CripplingSection.Zee)
                     : d > 0 ? Nbr14762Members.CripplingSection.LippedChannel : Nbr14762Members.CripplingSection.Channel;
+                // Cada ponta em cada combinação: apoio interno de barra contínua (reação dada, soma das cortantes dos dois
+                // lados) pelos coeficientes de força interna; ponta livre pela reação da própria cortante.
+                (CalcStep Step, (string Combination, SectionForces F) At)? worst = null;
+                var interiorSeen = false;
+                var unknownInterior = false;
+                var peakMy = all.Max(a => Math.Abs(a.F.My));
                 try
                 {
-                    var step = Nbr14762Members.WebCrippling(kind, webFlat, t, shape.InnerRadius, c, steel, Math.Abs(support.F.Vz) / shape.Webs);
-                    if (shape.Webs > 1)
-                        step.Comment += $" {shape.Webs} almas: F_Sd e F_Rd por alma.";
-                    add("nbr14762.enrugamento", "Força concentrada no apoio", Nbr14762.Ref("Anexo D"), support, step);
-                    // Ponta com momento é apoio interno de terça contínua: a fórmula de extremidade e a falta da interação com o
-                    // momento ficam contra a segurança, então vira pendência; na ponta sem momento (biapoiada) é só nota.
-                    var peakMy = all.Max(a => Math.Abs(a.F.My));
-                    var continuous = ends.Any(a => Math.Abs(a.F.My) > 0.05 * peakMy && Math.Abs(a.F.My) > 1e-6);
-                    notes.Add(continuous
-                        ? new(CriteriaIssueKind.Note, PendingChecks.ColdFormedInteriorCrippling, "Apoio interno de barra contínua (momento na ponta): o enrugamento da alma foi verificado com a fórmula de apoio de extremidade, sem a interação com o momento negativo; a força concentrada no apoio interno fica por conferir.", Nbr14762.Ref("Anexo D"))
-                        : new(CriteriaIssueKind.Note, "NBR14762_ENRUGAMENTO_SO_PONTAS", "Força concentrada verificada só nos apoios de extremidade: cargas concentradas no vão não são verificadas.", Nbr14762.Ref("Anexo D")));
+                    foreach (var at in ends)
+                    {
+                        var atStart = at.F.X <= tol;
+                        var reaction = interiorReaction?.Invoke(atStart, at.Combination);
+                        interiorSeen |= reaction is not null;
+                        // Ponta com momento e sem vizinha conhecida (transpasse, peça): apoio interno não identificado.
+                        unknownInterior |= reaction is null && Math.Abs(at.F.My) > 0.05 * peakMy && Math.Abs(at.F.My) > 1e-6;
+                        var f = reaction ?? Math.Abs(at.F.Vz);
+                        if (f <= 0)
+                            continue;
+                        var step = Nbr14762Members.WebCrippling(kind, webFlat, t, shape.InnerRadius, c, steel, f / shape.Webs, reaction is not null);
+                        if (worst is null || step.Verdict!.Utilization > worst.Value.Step.Verdict!.Utilization)
+                            worst = (step, at);
+                    }
+
+                    if (worst is { } w)
+                    {
+                        if (shape.Webs > 1)
+                            w.Step.Comment += $" {shape.Webs} almas: F_Sd e F_Rd por alma.";
+                        add("nbr14762.enrugamento", "Força concentrada no apoio", Nbr14762.Ref("Anexo D"), w.At, w.Step);
+                    }
+                    notes.Add(unknownInterior
+                        ? new(CriteriaIssueKind.Note, PendingChecks.ColdFormedInteriorCrippling, "Ponta com momento sem a barra vizinha alinhada (transpasse ou peça): o apoio interno não foi identificado e o enrugamento da alma ficou com a fórmula de extremidade; a força no apoio interno fica por conferir.", Nbr14762.Ref("Anexo D"))
+                        : new(CriteriaIssueKind.Note, "NBR14762_ENRUGAMENTO_SO_PONTAS", interiorSeen
+                            ? "Força concentrada verificada nos apoios, os internos pela força interna da Tabela com a reação dos dois lados; cargas concentradas no vão não são verificadas."
+                            : "Força concentrada verificada só nos apoios de extremidade: cargas concentradas no vão não são verificadas.", Nbr14762.Ref("Anexo D")));
                 }
                 catch (ArgumentOutOfRangeException e)
                 {
@@ -504,7 +540,10 @@ internal static class ColdFormedMemberDesigner
         double? worstMv = null, worstNm = null;
         (string C, SectionForces F) atMv = (string.Empty, default!), atNm = (string.Empty, default!);
         CalcStep MomentShear(SectionForces f) => Nbr14762Members.MomentShear(Math.Abs(f.My), (f.My >= 0 ? m0Pos : m0Neg)!.Value, Math.Abs(f.Vz), vRd!.Value);
-        double? AxialRd(double n) => n == 0 ? 1.0 : n > 0 ? nt : nc;
+        // Na flexo-tração (9.9), a área líquida da ligação (A_n) vale nas seções das pontas; fora da região da ligação, sem
+        // furos, A_n0 = A (9.6.2), e o N_t,Rd é o da seção bruta.
+        bool End(double x) => x <= 1e-6 || x >= length - 1e-6;
+        double? AxialRd(SectionForces f) => f.N == 0 ? 1.0 : f.N > 0 ? (End(f.X) ? nt : nt0) : nc;
         double? MajorRd(double my) => my == 0 ? 1.0 : MxRd(my);
         foreach (var (c, f) in all)
         {
@@ -518,7 +557,7 @@ internal static class ColdFormedMemberDesigner
             }
 
             // 9.9 com M_x e M_y; sem força axial, vale para a flexão oblíqua.
-            var nRd = AxialRd(f.N);
+            var nRd = AxialRd(f);
             var mxr = MajorRd(f.My);
             var mzr = f.Mz == 0 ? (double?)null : mzRd;
             var bending = (f.My != 0 ? 1 : 0) + (f.Mz != 0 ? 1 : 0);
@@ -534,7 +573,7 @@ internal static class ColdFormedMemberDesigner
             add("nbr14762.momento-cortante", "Momento e cortante", Nbr14762.Ref("9.8.4"), atMv, MomentShear(atMv.F));
         if (worstNm is not null)
             add("nbr14762.interacao", "Força axial e flexão", Nbr14762.Ref("9.9"), atNm,
-                Nbr14762Members.Combined(atNm.F.N, AxialRd(atNm.F.N)!.Value, atNm.F.My, MajorRd(atNm.F.My)!.Value, atNm.F.Mz, atNm.F.Mz == 0 ? null : mzRd));
+                Nbr14762Members.Combined(atNm.F.N, AxialRd(atNm.F)!.Value, atNm.F.My, MajorRd(atNm.F.My)!.Value, atNm.F.Mz, atNm.F.Mz == 0 ? null : mzRd));
         // M_z (9.8.2 em torno do eixo vertical): o sinal do M_z local não diz de que lado do perfil é a compressão sem a
         // orientação da seção na barra; os dois sentidos são calculados e vale o menor M_Rd, a favor da segurança. M_ℓ e
         // M_dist das faixas finitas sob essa flexão; M_e do Anexo E no U (eixo vertical perpendicular ao de simetria) e de

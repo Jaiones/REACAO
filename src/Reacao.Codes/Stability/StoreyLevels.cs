@@ -14,7 +14,8 @@ public static class StoreyLevels
     /// Cota da base e cotas dos pavimentos acima dela, de baixo para cima. Pavimento é onde há diafragma (casca plana)
     /// ou uma cota escolhida (nível do modelo) com nós. Sem nenhum dos dois, valem as cotas das barras horizontais que
     /// chegam a um pilar: as terças de um telhado, apoiadas nas tesouras e não nos pilares, não viram pavimento. Cotas a
-    /// menos de <see cref="MinStorey"/> da de cima (banzo inferior e superior de uma treliça) são um pavimento só, na de cima.
+    /// menos de <see cref="MinStorey"/> da de cima (banzo inferior e superior de uma treliça), escolhidas ou não, são um
+    /// pavimento só, na de cima.
     /// </summary>
     public static (double Base, IReadOnlyList<double> Levels) Of(StructuralModel model)
     {
@@ -29,13 +30,16 @@ public static class StoreyLevels
             var columnNodes = Columns(model).SelectMany(m => new[] { m.Start.Id, m.End.Id }).ToHashSet();
             chosen = model.Members.Where(m => Math.Abs(m.Start.Z - m.End.Z) < Tolerance && (columnNodes.Contains(m.Start.Id) || columnNodes.Contains(m.End.Id)))
                 .Select(m => m.Start.Z).Where(z => z > z0 + Tolerance).ToList();
-            chosen = chosen.OrderDescending().Aggregate(new List<double>(), (kept, z) =>
-            {
-                if (kept.Count == 0 || kept[^1] - z >= MinStorey)
-                    kept.Add(z);
-                return kept;
-            });
         }
+
+        // Também nas cotas escolhidas: o nível no topo do pilar e o da cumeeira da treliça a 0,5 m dele não são dois andares
+        // (o "andar" da treliça media a deformação dela, não o deslocamento lateral dos pilares, e dava B_2 recusado).
+        chosen = chosen.OrderDescending().Aggregate(new List<double>(), (kept, z) =>
+        {
+            if (kept.Count == 0 || kept[^1] - z >= MinStorey)
+                kept.Add(z);
+            return kept;
+        });
 
         var levels = new List<double>();
         foreach (var z in chosen.Order())

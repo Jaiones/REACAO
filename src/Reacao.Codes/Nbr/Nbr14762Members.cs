@@ -360,10 +360,19 @@ public static class Nbr14762Members
     /// <param name="webFlat">h, parte plana da alma (m).</param>
     /// <param name="bearing">c, comprimento de apoio (m); vale no mínimo 20 mm.</param>
     /// <param name="force">F_Sd por alma (kN), para a conclusão.</param>
-    public static CalcStep WebCrippling(CripplingSection section, double webFlat, double thickness, double innerRadius, double bearing, SteelGrade steel, double? force = null)
+    /// <param name="interior">Força interna (apoio interno de barra contínua, a mais de 1,5·h da ponta da barra contínua),
+    /// com os coeficientes de força interna, uma mesa carregada e mesa não conectada.</param>
+    public static CalcStep WebCrippling(CripplingSection section, double webFlat, double thickness, double innerRadius, double bearing, SteelGrade steel, double? force = null, bool interior = false)
     {
         Nbr8800.Positive(webFlat, thickness);
-        var (c, cr, cc, ch, riMax, table) = section switch
+        var (c, cr, cc, ch, riMax, table) = interior ? section switch
+        {
+            CripplingSection.LippedChannel => (15.8, 0.23, 0.14, 0.01, 5.0, "D.2"),
+            CripplingSection.Channel => (14.9, 0.32, 0.10, 0.01, 1.0, "D.2"),
+            CripplingSection.LippedZee => (15.8, 0.23, 0.14, 0.01, 5.0, "D.3"),
+            CripplingSection.Zee => (14.9, 0.32, 0.10, 0.01, 1.0, "D.3"),
+            _ => (19.5, 0.13, 0.13, 0.04, 4.0, "D.4"),
+        } : section switch
         {
             CripplingSection.LippedChannel => (4.3, 0.14, 0.35, 0.02, 5.0, "D.2"),
             CripplingSection.Channel => (4.6, 0.40, 0.60, 0.03, 2.0, "D.2"),
@@ -388,7 +397,9 @@ public static class Nbr14762Members
             Value = frd,
             Unit = "kN",
             Norm = Nbr14762.Ref("Anexo D", "Tabela " + table),
-            Comment = "Apoio de extremidade, uma mesa carregada, mesa não conectada ao apoio (a favor da segurança quando a mesa é parafusada).",
+            Comment = interior
+                ? "Apoio interno de barra contínua (força interna), uma mesa carregada, mesa não conectada ao apoio; F_Sd é a reação, soma das cortantes dos dois lados."
+                : "Apoio de extremidade, uma mesa carregada, mesa não conectada ao apoio (a favor da segurança quando a mesa é parafusada).",
             Verdict = force is { } f ? Nbr8800.Verdict(f, frd) : null,
         };
     }

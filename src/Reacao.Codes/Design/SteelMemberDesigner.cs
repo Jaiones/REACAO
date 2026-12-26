@@ -58,7 +58,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             try
             {
                 var crossed = piece is null ? CrossedLength(model, member, forces, ultimate) : null;
-                result = CheckMember(member, model.EffectiveDesign(member), model.EffectiveDesignOptions(member), slack ? new TensionOnlyForces(forces) : forces, ultimate, piece, net, crossed?.Length);
+                result = CheckMember(member, model.EffectiveDesign(member), model.EffectiveDesignOptions(member), slack ? new TensionOnlyForces(forces) : forces, ultimate, piece, net, crossed?.Length,
+                    piece is null ? InteriorReaction(model, member, forces) : null);
                 if (crossed is { } x && result.Checks.Count > 0)
                     result = result with { Notes = result.Notes.Append(x.Note).ToList() };
             }
@@ -497,6 +498,27 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     "Torção do perfil aberto só por Saint-Venant: as tensões normais de empenamento (que aparecem com a ponta impedida e também com as pontas livres quando o torque varia no vão) não entram e ficam por verificar. Use o empenamento por Vlasov à parte.", Nbr8800.Ref("5.5.2.3")));
     }
 
+    /// <summary>
+    /// Reação no apoio interno de barra contínua (NBR 14762, Anexo D, força interna): na ponta com momento que continua
+    /// numa barra alinhada da mesma seção, a soma das cortantes dos dois lados na combinação; nula na ponta livre.
+    /// </summary>
+    private static Func<bool, string, double?> InteriorReaction(StructuralModel model, Member m, IDesignForces forces) => (atStart, combination) =>
+    {
+        var node = atStart ? m.Start : m.End;
+        var mine = forces.Stations(m.Id, combination);
+        if (mine.Count == 0)
+            return null;
+        var here = atStart ? mine[0] : mine[^1];
+        if (Math.Abs(here.My) <= 0.05 * mine.Max(f => Math.Abs(f.My)) || Math.Abs(here.My) <= 1e-6)
+            return null;
+        var dir = (m.EndPoint - m.StartPoint).Normalized();
+        var next = model.Members.FirstOrDefault(o => o.Id != m.Id && (o.Start.Id == node.Id || o.End.Id == node.Id) && o.Section.Name == m.Section.Name
+            && Math.Abs(Vector3.Dot(dir, (o.EndPoint - o.StartPoint).Normalized())) > 0.999);
+        if (next is null || forces.Stations(next.Id, combination) is not { Count: > 0 } theirs)
+            return null;
+        return Math.Abs(here.Vz) + Math.Abs((next.Start.Id == node.Id ? theirs[0] : theirs[^1]).Vz);
+    };
+
     /// <summary>Só as seções sem compressão (N ≥ 0), para o pilar misto verificar pelo aço o que o Anexo M não cobre.</summary>
     private sealed class NonCompressionForces(IDesignForces inner) : IDesignForces
     {
@@ -609,7 +631,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         return null;
     }
 
-    private static MemberCheckResult CheckMember(Member m, MemberDesign design, IReadOnlyDictionary<string, string> options, IDesignForces forces, IReadOnlyList<string> combinations, DesignPiece? piece, INetSections? net, double? crossedLength = null)
+    private static MemberCheckResult CheckMember(Member m, MemberDesign design, IReadOnlyDictionary<string, string> options, IDesignForces forces, IReadOnlyList<string> combinations, DesignPiece? piece, INetSections? net, double? crossedLength = null,
+        Func<bool, string, double?>? interiorReaction = null)
     {
         // Peça (ADR 00197): K·L, L_b padrão e vão da flecha pela peça inteira; trecho de X, pelo cruzamento (CrossedLength).
         var length = crossedLength ?? piece?.Length ?? m.Length;
@@ -629,7 +652,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var tube = profile.Shape is ProfileShape.CircularTube or ProfileShape.RectangularTube && m.Section.Profile?.Arrangement is null
             && family.Fabrication is Fabrication.Rolled or Fabrication.Welded or Fabrication.ColdFormed;
         if (family.Fabrication == Fabrication.ColdFormed && !tube)
-            return WithPiece(ColdFormed(m, profile, grade, design, options, forces, combinations, length, piece), piece);
+            return WithPiece(ColdFormed(m, profile, grade, design, options, forces, combinations, length, piece, interiorReaction, net), piece);
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
         var composite = CompositeOf(m.Section, profile, family);
         if (composite is null && m.Section.Profile is { Connection: nameof(CompositeConnection.BattenPlates) or nameof(CompositeConnection.IntermittentWeld) } loose
@@ -1838,7 +1861,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     }
 
     /// <summary>Perfil formado a frio pela NBR 14762 (<see cref="ColdFormedMemberDesigner"/>); U, Z, cartola e cantoneira simples em pé.</summary>
-    private static MemberCheckResult ColdFormed(Member m, CatalogProfile profile, Reacao.Catalogs.Materials.SteelGrade grade, MemberDesign design, IReadOnlyDictionary<string, string> options, IDesignForces forces, IReadOnlyList<string> combinations, double length, DesignPiece? piece)
+    private static MemberCheckResult ColdFormed(Member m, CatalogProfile profile, Reacao.Catalogs.Materials.SteelGrade grade, MemberDesign design, IReadOnlyDictionary<string, string> options, IDesignForces forces, IReadOnlyList<string> combinations, double length, DesignPiece? piece,
+        Func<bool, string, double?>? interiorReaction = null, INetSections? net = null)
     {
         double? bearing = null;
         if (options.TryGetValue(ColdFormedKeys.BearingLength, out var bl) && !string.IsNullOrWhiteSpace(bl))
@@ -1893,6 +1917,31 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             notes.Add(new(CriteriaIssueKind.Note, "PERFIL_DEITADO_LB", LyingNote("flexão em torno do eixo x do perfil (M_z local) nos dois sentidos", lyingLb, design)));
         }
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
+        double? Ratio(string key)
+        {
+            if (!options.TryGetValue(key, out var t) || string.IsNullOrWhiteSpace(t))
+                return null;
+            if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v is > 0 and <= 1)
+                return v;
+            notes.Add(new(CriteriaIssueKind.Error, "CRITERIO_INVALIDO", $"\"{key}\" deve ser um número maior que 0 e até 1, não \"{t}\"."));
+            return null;
+        }
+        // Furos das ligações das pontas (9.6.2): com as duas no modelo vale a pior; com uma só, o critério dá a outra.
+        var (netRatio, netCt) = (Ratio(TensionKeys.NetRatio), Ratio(TensionKeys.Ct));
+        string? netSource = null;
+        var ends = net is null || TwinChannels(m.Section) ? []
+            : new[] { net.At(m.Id, true), net.At(m.Id, false) }.OfType<NetSectionData>()
+                .Select(d => d.ColdFormed(profile.Properties.Area, shape.T, shape.Name == "cantoneira dobrada")).ToList();
+        if (ends.Count == 2 || ends.Count == 1 && (netRatio ?? netCt) is not null)
+        {
+            var known = ends.MinBy(e => e.An * e.Ct);
+            var ag = profile.Properties.Area;
+            if (ends.Count == 1 && (netRatio ?? 1) * (netCt ?? 1) * ag < known.An * known.Ct)
+                known = ((netRatio ?? 1) * ag, netCt ?? 1);
+            (netRatio, netCt) = (known.An / ag, known.Ct);
+            netSource = ends.Count == 2 ? "da ligação do modelo, na pior ponta" : "da pior ponta (ligação do modelo numa, critério da barra na outra)";
+        }
+
         try
         {
             ColdFormedMemberDesigner.Check(shape, profile.Properties, steel, design, length, all,
@@ -1905,7 +1954,11 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 m.Section.AxisOnLocalY == SectionAxis.Y ? null
                     : (c, x) => (piece is null ? forces.ForcesAt(m.Id, c, x) : piece.At(x) is { } q ? forces.ForcesAt(q.Id, c, q.X) : null) is { } f ? Share(f) : null,
                 piece is null ? null : piece.ToPiece,
-                m.Length);
+                m.Length,
+                interiorReaction,
+                netRatio,
+                netCt,
+                netSource);
         }
         catch (ArgumentOutOfRangeException e)
         {
@@ -1946,8 +1999,13 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
         if (ends.Count == 0)
         {
-            notes.Add(new(CriteriaIssueKind.Note, "TRACAO_SEM_FUROS", "Tração com área líquida igual à bruta e C_t = 1 (ligações não informadas).", Nbr8800.Ref("5.2.4")));
-            return Nbr8800Tension.Resistance(ag, ag, 1.0, steel, force);
+            var gross = Nbr8800Tension.Resistance(ag, ag, 1.0, steel, force);
+            // Abaixo de 5% do escoamento da seção bruta, a ruptura só governaria com A_e abaixo de uns 5% de A_g (f_y/f_u até 0,8 e
+            // γ_a2/γ_a1 = 1,23), que nenhuma ligação real dá: os furos não precisam ficar pendentes.
+            notes.Add(Math.Abs(force) < NegligibleAxial * gross.Yield
+                ? new(CriteriaIssueKind.Note, "TRACAO_SEM_FUROS_DESPREZIVEL", "Tração abaixo de 5% do escoamento da seção bruta: os furos das ligações não foram conferidos, mas não governam.", Nbr8800.Ref("5.2.4"))
+                : new(CriteriaIssueKind.Note, "TRACAO_SEM_FUROS", "Tração com área líquida igual à bruta e C_t = 1 (ligações não informadas).", Nbr8800.Ref("5.2.4")));
+            return gross;
         }
 
         var known = ends.Select(d => (An: d.NetArea(ag), Ct: d.Ct(ag))).MinBy(e => e.An * e.Ct);
@@ -1989,6 +2047,11 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             if (m is null)
                 return null;
             var (node, other) = atStart ? (m.Start, m.End) : (m.End, m.Start);
+            // Ponta livre de balanço (sem barra, apoio nem ligação no nó, com a outra ponta presa): nada passa por ela, sem furos.
+            bool Bare(Node n) => !model.Members.Any(x => x.Id != member && (x.Start.Id == n.Id || x.End.Id == n.Id))
+                && !model.Supports.Any(s => s.Node.Id == n.Id) && !model.Connections.Any(c => c.Node == n.Id);
+            if (Bare(node) && !Bare(other))
+                return Plain;
             var away = Direction(other, node);
             return model.Members.Any(x => x.Id != member && x.Section.Name == m.Section.Name
                 && (x.Start.Id == node.Id ? Direction(x.End, node) : x.End.Id == node.Id ? Direction(x.Start, node) : (0.0, 0.0, 0.0)) is var d

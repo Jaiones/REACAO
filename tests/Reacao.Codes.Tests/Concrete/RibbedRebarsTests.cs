@@ -1,0 +1,67 @@
+using Reacao.Catalogs;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Detailing;
+using Reacao.Core.Model;
+using Xunit;
+
+namespace Reacao.Codes.Tests.Concrete;
+
+/// <summary>
+/// Barras da nervurada para o Revit: nervuras no meio de cada entre-eixo, positivas 4 cm além do contorno (20.1 da ABNT
+/// NBR 6118:2023), negativos como na maciça e superior da região maciça. Contas à mão.
+/// </summary>
+public class RibbedRebarsTests
+{
+    private static StructuralModel Model()
+    {
+        var m = new StructuralModel();
+        var system = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.60, RibWidth = 0.13, TotalHeight = 0.26, Topping = 0.05 };
+        m.SetPlate(new Plate(1, [new(0, 0, 3), new(6, 0, 3), new(6, 4.8, 3), new(0, 4.8, 3)], 0.26,
+            Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial(), 0.5)
+        {
+            LocalAxisX = new Vector3(1, 0, 0),
+            System = system,
+            Regions = [new SlabRegion(SlabRegionKind.Solid, [new(0, 0, 3), new(1.2, 0, 3), new(1.2, 1.2, 3), new(0, 1.2, 3)]) { Thickness = 0.26 }],
+        });
+        return m;
+    }
+
+    [Fact]
+    public void Ribs_regions_and_topping_get_bar_sets()
+    {
+        // 1,2 cm² por nervura: φ8 pede 3 barras (0,50 cm² cada), φ10 duas (1,57 cm²). Em y (4,8 m) cabem 8 nervuras de x,
+        // no meio dos entre-eixos (0,30 a 4,50 m); em x (6 m), 10 nervuras de y.
+        var r = ConcreteMemberDesigner.RibbedRebars(Model(), 1, 1.2e-4, 1.0e-4, 10e-4)!;
+        var n1 = r.Bars.Where(b => b.Mark == "N1").ToList();
+        Assert.Equal(2, n1.Count);
+        Assert.All(n1, b => Assert.Equal((0.010, 8, 0.60), (b.Diameter, b.Count, b.Spacing)));
+        Assert.Equal(-0.04, n1[0].Points[0].X, 9);
+        Assert.Equal(6.04, n1[0].Points[1].X, 9);
+        // As duas barras ficam a bw/2 − c − φ/2 do eixo da primeira nervura (y = 0,30).
+        var c = r.Cover;
+        Assert.Equal(0.30 - (0.065 - c - 0.005), n1.Min(b => b.Points[0].Y), 9);
+        Assert.Equal(10, r.Bars.First(b => b.Mark == "N2").Count);
+        // Negativos com 1,0 cm² por entre-eixo de 0,60 = 1,67 cm²/m, e a malha da mesa.
+        Assert.Contains(r.Bars, b => b.Mark.StartsWith("N4", StringComparison.Ordinal));
+        Assert.Contains(r.Bars, b => b.Mark == "N5");
+        // Região maciça: 10 cm²/m na menor bitola que cabe (φ12,5 c/ 12: 10,2 cm²/m), dentro de 0 a 1,2 m.
+        var n7 = r.Bars.Single(b => b.Mark == "N7");
+        var layer = SlabDetailing.Choose(10e-4, 0.26, main: true, [.. SlabDetailing.Standard, 0.020])!;
+        Assert.Equal((layer.Diameter, layer.Spacing), (n7.Diameter, n7.Spacing));
+        Assert.True(layer.AreaPerMeter >= 10e-4);
+        Assert.All(n7.Points, p => Assert.InRange(p.X, 0, 1.2));
+    }
+
+    [Fact]
+    public void Solid_slab_is_not_a_ribbed_slab() =>
+        Assert.Null(ConcreteMemberDesigner.RibbedRebars(SolidModel(), 1, 1e-4, 1e-4));
+
+
+    private static StructuralModel SolidModel()
+    {
+        var m = new StructuralModel();
+        m.SetPlate(new Plate(1, [new(0, 0, 0), new(4, 0, 0), new(4, 4, 0), new(0, 4, 0)], 0.10,
+            Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial(), 0.5));
+        return m;
+    }
+}

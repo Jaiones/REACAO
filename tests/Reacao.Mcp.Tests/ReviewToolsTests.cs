@@ -48,7 +48,7 @@ public sealed class ReviewToolsTests
             Assert.False(r.Limpo);
             Assert.Contains(r.CargasSemDestino, m => m.Codigo == "CASO_FORA_DAS_COMBINACOES");
             Assert.Contains(r.PanosSemVento, w => w.Contains("nenhum caso de vento"));
-            Assert.Contains(1, r.VerificacoesOmitidas.BarrasNaoVerificadas); // flexão oblíqua de viga de concreto não é verificada
+            Assert.DoesNotContain(1, r.VerificacoesOmitidas.BarrasNaoVerificadas); // a flexão oblíqua da viga retangular de concreto é verificada (17.2.5)
             Assert.Contains(r.VerificacoesOmitidas.Fora, f => f.Contains("sem fundação"));
         }
         finally
@@ -102,7 +102,7 @@ public sealed class ReviewToolsTests
 public sealed class PendingChecksToolTests
 {
     /// <summary>
-    /// Tirante W 460 × 52 de 6 m tracionado com 50 kN, sem ligação gravada: a tração usa a área bruta, com a nota
+    /// Tirante W 460 × 52 de 6 m tracionado com 200 kN (13% do escoamento; abaixo de 5% fica só a nota), sem ligação gravada: a tração usa a área bruta, com a nota
     /// TRACAO_SEM_FUROS (NBR 8800, 5.2), e a barra atende com pendência, como na tela (PendingChecks), nunca só "atende".
     /// </summary>
     [Fact]
@@ -117,7 +117,7 @@ public sealed class PendingChecksToolTests
         m.AddSupport(new Reacao.Core.Model.Support(a, [true, true, true, true, false, false]));
         m.AddSupport(new Reacao.Core.Model.Support(b, [false, true, true, false, false, false]));
         var q = m.AddLoadCase(new Reacao.Core.Model.LoadCase("Q"));
-        q.Add(new Reacao.Core.Model.NodalLoad(b, 50, 0, 0, 0, 0, 0));
+        q.Add(new Reacao.Core.Model.NodalLoad(b, 200, 0, 0, 0, 0, 0));
         m.AddCombination("ELU", (q, 1.4));
         var path = Path.Combine(Path.GetTempPath(), "reacao-pendencia-" + Guid.NewGuid().ToString("N") + ".reacao");
         Reacao.Core.IO.ModelFile.Save(m, path);
@@ -153,7 +153,7 @@ public sealed class PendingChecksToolTests
             m.AddMember(new Reacao.Core.Model.Member(m.Members.Count + 1, a, b, Of("W 460 x 52,0"), Reacao.Catalogs.Materials.SteelGrades.A572Grade50.ToCoreMaterial()));
             m.AddSupport(new Reacao.Core.Model.Support(a, [true, true, true, true, false, false]));
             m.AddSupport(new Reacao.Core.Model.Support(b, [false, true, true, false, false, false]));
-            q.Add(new Reacao.Core.Model.NodalLoad(b, 50, 0, 0, 0, 0, 0));
+            q.Add(new Reacao.Core.Model.NodalLoad(b, 200, 0, 0, 0, 0, 0));
         }
 
         m.AddCombination("ELU", (q, 1.4));

@@ -40,7 +40,17 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
                 [new NetChain(legBolts.Select(_ => leg.Thickness).ToList(), [])]);
         }
 
-        var c = model.Connections.FirstOrDefault(x => x.Node == node && Carries(x, member));
+        // O banzo U do nó soldado da treliça (que apoia as barras de alma) leva a força pelo nó, também sem ser "levado".
+        var c = model.Connections.FirstOrDefault(x => x.Node == node && Carries(x, member))
+            ?? model.Connections.OfType<GenericConnection>().FirstOrDefault(x => x.Node == node && x.SupportingMember == member && x.Template == nameof(BracingTemplates.ChannelJoint))
+            // Ponta em que a barra termina apoiando as outras (topo do pilar com o banzo e a cartela soldados nele): a força
+            // dela passa por essas ligações, com os furos e as soldas que elas põem nela.
+            ?? (Continues(m, node) ? null : model.Connections.FirstOrDefault(x => x.Node == node && x.SupportingMember == member && !Attached(x)));
+        if (c is GenericConnection { Template: nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) } pc)
+        {
+            return Purlin(pc, m);
+        }
+
         // Nó soldado de tubo: a diagonal é soldada em todo o contorno no banzo, todos os elementos ligados (5.2.5, C_t = 1).
         if (c is GenericConnection tj && BracingTemplates.ReadTubeJoint(model, tj) is { } joint && joint.Braces.Any(b => b.Brace.Id == member))
         {
@@ -50,6 +60,28 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
         if (c is GenericConnection bc && Brace(bc, member) is { } brace)
         {
             return brace;
+        }
+
+        // Diagonal parafusada direto na mesa ou na aba da peça (sem cartela): a mesma linha de furos da cartela.
+        if (c is GenericConnection dc && BracingTemplates.ReadDirect(model, dc) is { Section: var ds, Layout: var dl } direct && direct.Brace.Id == member)
+        {
+            return new NetSectionData(Nbr8800Connections.Hole(dl.Diameter, HoleKind.Standard).Width, Enumerable.Repeat(new NetChain([ds.Thickness], []), dl.Bolts).ToList(),
+                dl.Bolts > 1 ? (dl.Bolts - 1) * dl.Pitch : null, ds.Shape == BraceShape.Flat ? null : ds.Eccentricity, ds.Width * ds.Thickness) { BoltDiameter = dl.Diameter };
+        }
+
+        // Nó soldado de treliça de U: a barra de alma passa a força pelas duas abas soldadas na borda das abas do banzo,
+        // soldas transversais a ela, como em ChannelJointDesign (NBR 14762, 9.6.2: A_n das abas, C_t = 1); o banzo, que segue
+        // pelo nó, e a ponta do banzo soldada em todo o contorno no pilar ficam sem furo e com todos os elementos ligados.
+        if (c is GenericConnection cj && BracingTemplates.ReadChannelJoint(model, cj) is { } nest)
+        {
+            return nest.Webs.Any(w => w.Brace.Id == member) && BracingDesign.Section(m) is { } ws
+                ? new NetSectionData(0, [], ConnectedArea: 2 * ws.Depth * ws.Thickness, Welded: true)
+                : new NetSectionData(0, [], Welded: true);
+        }
+
+        if (c is GenericConnection ce && BracingTemplates.ReadChannelEnd(model, ce) is { } end && end.Chord.Id == member)
+        {
+            return new NetSectionData(0, [], Welded: true);
         }
 
         if (c is null || ConnectionChecks.Dimension(m, "d") is not { } d || ConnectionChecks.Dimension(m, "bf") is not { } bf
@@ -153,9 +185,61 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
             l.Bolts > 1 ? (l.Bolts - 1) * l.Pitch : null, ec, s.Width * s.Thickness) { SpaceTruss = space };
     }
 
+    /// <summary>
+    /// Terça na chapa de apoio ou no transpasse (<see cref="PurlinTemplates"/>): os parafusos da alma ficam numa seção
+    /// transversal (uma coluna, linhas pela altura da alma), então a pior seção leva a linha com mais furos e o C_t sai da
+    /// chapa equivalente da NBR 14762 (9.6.2), com g = passo das linhas. Soldada na chapa: só a alma ligada, com ℓ_c = filete
+    /// e x = da face da alma ao centroide. Nulo quando a terça não é de catálogo.
+    /// </summary>
+    private static NetSectionData? Purlin(GenericConnection c, Member m)
+    {
+        if (PurlinDesign.Section(m) is not { } s)
+        {
+            return null;
+        }
+
+        var bolts = c.Operations.OfType<BoltOperation>().Where(b => b.Parts.Contains(-m.Id)).ToList();
+        if (bolts.Count == 0)
+        {
+            var weld = c.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember && w.Target == m.Id);
+            return weld is null ? null : new NetSectionData(0, [], weld.Weld.Length, s.Eccentricity, Welded: true);
+        }
+
+        var worst = bolts.MaxBy(b => b.Layout.Rows * b.Layout.Columns)!.Layout;
+        var hole = Nbr14762Connections.Hole(worst.Diameter, HoleKind.Standard).Width;
+        return worst.Columns > 1
+            ? new NetSectionData(hole, [new NetChain(Enumerable.Repeat(s.Thickness, worst.Rows).ToList(), [])], (worst.Columns - 1) * worst.Gauge, s.Eccentricity) { BoltDiameter = worst.Diameter }
+            : new NetSectionData(hole, [new NetChain(Enumerable.Repeat(s.Thickness, worst.Rows).ToList(), [])]) { BoltDiameter = worst.Diameter, Gauge = worst.Rows > 1 ? worst.Pitch : null };
+    }
+
+    /// <summary>
+    /// Peça presa na barra sem levar a força normal dela (corrente, mão-francesa, terça na chapa ou no transpasse, terça de
+    /// tubo, montante de guarda-corpo): na viga da cumeeira, a ligação da ponta é a outra (cumeeira, emenda).
+    /// </summary>
+    private static bool Attached(SteelConnection c) => c is GenericConnection
+    {
+        Template: nameof(PurlinTemplates.SagRod) or nameof(PurlinTemplates.FlyBrace) or nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap)
+            or nameof(BracingTemplates.TubePurlin) or nameof(BracingTemplates.RailPost) or nameof(BracingTemplates.RailPostSide),
+    };
+
+    /// <summary>Outra barra segue alinhada com esta pelo nó.</summary>
+    private bool Continues(Member m, int node)
+    {
+        static Vector3 P(Node n) => new(n.X, n.Y, n.Z);
+        Vector3 Away(Member x) => (x.Start.Id == node ? P(x.End) - P(x.Start) : P(x.Start) - P(x.End)).Normalized();
+        return model.Members.Any(x => x.Id != m.Id && (x.Start.Id == node || x.End.Id == node) && Vector3.Dot(Away(m), Away(x)) < -0.99);
+    }
+
     /// <summary>A barra leva a força pela ligação: a apoiada, as adicionais e, na emenda (barras alinhadas), a que apoia.</summary>
     private bool Carries(SteelConnection c, int member)
     {
+        // A corrente e a mão-francesa listam nas outras a continuação da terça ou da viga que as apoia: essa não passa por elas.
+        if (c is GenericConnection { Template: nameof(PurlinTemplates.SagRod) or nameof(PurlinTemplates.FlyBrace) } a && member != a.SupportedMember
+            && model.Members.FirstOrDefault(x => x.Id == member)?.Section.Name == model.Members.FirstOrDefault(x => x.Id == a.SupportingMember)?.Section.Name)
+        {
+            return false;
+        }
+
         if (member == c.SupportedMember || (c as GenericConnection)?.OtherMembers?.Contains(member) == true || c is SpliceConnection && member == c.SupportingMember)
         {
             return true;
