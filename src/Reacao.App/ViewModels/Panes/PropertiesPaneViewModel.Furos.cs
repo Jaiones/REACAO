@@ -19,6 +19,9 @@ public sealed partial class PropertiesPaneViewModel
         var c = _l.Culture;
         var id = m.Id;
         var list = m.WebOpenings;
+        // Só barra de pórtico (viga, pilar) ou que já tem furo: diagonais, tirantes e treliças não ganham o grupo.
+        if (list.Count == 0 && MemberKinds.KindOf(m) != MemberKind.Frame)
+            return;
         Fields.Add(new HeaderField(_l.Format("webOpening.header", list.Count)));
         if (list.Count > 0)
             Fields.Add(new ReadOnlyField("", _l["webOpening.notChecked"]));
