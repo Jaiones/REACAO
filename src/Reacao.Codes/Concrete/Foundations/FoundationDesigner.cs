@@ -14,6 +14,18 @@ public sealed record FoundationLoad(string Combination, bool Ultimate, double N,
 {
     // Momentos na base do elemento de fundação (altura h), com as horizontais aplicadas no topo.
     internal (double Ma, double Mb) AtBase(double h) => (Ma + Ha * h, Mb + Hb * h);
+
+    /// <summary>
+    /// Fator sobre a tensão admissível do solo nesta combinação de serviço: 1 + o acréscimo do critério quando o vento é a
+    /// ação variável principal (NBR 6122:2019, 6.3.2); 1 nas demais.
+    /// </summary>
+    public double SoilFactor { get; init; } = 1;
+
+    /// <summary>Tensão (ou carga de estaca) admissível desta combinação e o texto da trilha.</summary>
+    internal (double Limit, string Text) Allowable(double value, string what = "tensão admissível") => SoilFactor > 1 + 1e-9
+        ? (value * SoilFactor, string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+            $"{what} com {(SoilFactor - 1) * 100:0.#} % a mais, vento como ação variável principal (ABNT NBR 6122:2019, 6.3.2)"))
+        : (value, what);
 }
 
 /// <summary>Sapata isolada retangular com pilar centrado. Dimensões em m, σadm em kN/m², fck em MPa.</summary>
@@ -184,13 +196,14 @@ public static partial class FoundationDesigner
             {
                 var (ma, mb) = l.AtBase(f.H);
                 var p = l.N + f.Weight > 0 ? SpreadFooting.SoilPressureBiaxial(l.N + f.Weight, ma, mb, f.A, f.B) : null;
-                var u = p is { } q ? q.Max / f.AllowableSoilPressure : double.PositiveInfinity;
+                var (limit, text) = l.Allowable(f.AllowableSoilPressure);
+                var u = p is { } q ? q.Max / limit : double.PositiveInfinity;
                 return new MemberCheck("SOLO", "Tensão no solo", Norm with { Item = "22.6" }, l.Combination, 0, u,
                     Step("SOLO", "Tensão máxima no solo com descolamento", "σmáx ≤ σadm", u,
                         Sym("N", l.N, "kN", "força normal de serviço"), Sym("W", f.Weight, "kN", "peso da sapata e do aterro"),
                         Sym("Ma,base", ma, "kN·m", "momento na base no plano de a"),
                         Sym("Mb,base", mb, "kN·m", "momento na base no plano de b"), Sym("σmáx", p?.Max ?? double.NaN, "kPa", "maior tensão, num canto"),
-                        Sym("σadm", f.AllowableSoilPressure, "kPa", "tensão admissível"),
+                        Sym("σadm", limit, "kPa", text),
                         Sym("contato", p?.ContactRatio ?? 0, "", "fração da base em contato com o solo")));
             })));
         if (Contact(service.Select(l => (l.Combination, l.AtBase(f.H) is var (ma, mb) && l.N + f.Weight > 0
@@ -356,11 +369,12 @@ public static partial class FoundationDesigner
                 double[]? r = null;
                 try { r = PileCap.Reactions(positions, l.N + c.Weight, mb, ma); }
                 catch (ArgumentException) { } // duas estacas e momento fora da linha delas
-                var u = r is null || r.Min() < 0 ? double.PositiveInfinity : r.Max() / c.PileCapacity;
+                var (limit, text) = l.Allowable(c.PileCapacity, "carga admissível");
+                var u = r is null || r.Min() < 0 ? double.PositiveInfinity : r.Max() / limit;
                 return new MemberCheck("ESTACAS", "Carga nas estacas", Norm with { Item = "22.7" }, l.Combination, 0, u,
                     Step("ESTACAS", "Estaca mais carregada", "Rmáx ≤ Radm, sem tração", u,
                         Sym("N", l.N, "kN", "força normal de serviço"), Sym("W", c.Weight, "kN", "peso do bloco e do aterro"), Sym("Rmáx", r?.Max() ?? double.NaN, "kN", "maior reação"),
-                        Sym("Rmín", r?.Min() ?? double.NaN, "kN", "menor reação (negativa: estaca tracionada)"), Sym("Radm", c.PileCapacity, "kN", "carga admissível")));
+                        Sym("Rmín", r?.Min() ?? double.NaN, "kN", "menor reação (negativa: estaca tracionada)"), Sym("Radm", limit, "kN", text)));
             })));
 
         var ultimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
