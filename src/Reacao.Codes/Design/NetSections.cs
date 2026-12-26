@@ -105,6 +105,9 @@ public interface IFlangeBraces
 {
     /// <summary>Posições x locais (m) da barra em que a mesa inferior é travada (pontas com mão-francesa).</summary>
     IReadOnlyList<double> BottomBraces(int member);
+
+    /// <summary>Posições x locais (m) da barra em que a mesa superior é travada pelas correntes (pontas com corrente).</summary>
+    IReadOnlyList<double> TopBraces(int member) => [];
 }
 
 /// <summary>Fonte dos furos nas pontas das barras (frente Ligações); nulo = ponta sem ligação conhecida.</summary>

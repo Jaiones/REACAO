@@ -21,6 +21,13 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
                 .Select(c => c.Node == m.Start.Id ? 0.0 : m.Length).Distinct().ToList();
 
     /// <inheritdoc/>
+    public IReadOnlyList<double> TopBraces(int member) =>
+        model.Members.FirstOrDefault(x => x.Id == member) is not { } m ? []
+            : model.Connections.OfType<GenericConnection>()
+                .Where(c => c.Template == nameof(PurlinTemplates.SagRod) && (c.SupportingMember == member || c.OtherMembers?.Contains(member) == true) && (c.Node == m.Start.Id || c.Node == m.End.Id))
+                .Select(c => c.Node == m.Start.Id ? 0.0 : m.Length).Distinct().ToList();
+
+    /// <inheritdoc/>
     public NetSectionData? At(int member, bool atStart)
     {
         var m = model.Members.FirstOrDefault(x => x.Id == member);
@@ -48,7 +55,7 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
             ?? (Continues(m, node) ? null : model.Connections.FirstOrDefault(x => x.Node == node && x.SupportingMember == member && !Attached(x)));
         if (c is GenericConnection { Template: nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) } pc)
         {
-            return Purlin(pc, m);
+            return Purlin(model, pc, m);
         }
 
         // Nó soldado de tubo: a diagonal é soldada em todo o contorno no banzo, todos os elementos ligados (5.2.5, C_t = 1).
@@ -191,7 +198,7 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
     /// chapa equivalente da NBR 14762 (9.6.2), com g = passo das linhas. Soldada na chapa: só a alma ligada, com ℓ_c = filete
     /// e x = da face da alma ao centroide. Nulo quando a terça não é de catálogo.
     /// </summary>
-    private static NetSectionData? Purlin(GenericConnection c, Member m)
+    private static NetSectionData? Purlin(StructuralModel model, GenericConnection c, Member m)
     {
         if (PurlinDesign.Section(m) is not { } s)
         {
@@ -207,6 +214,11 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
 
         var worst = bolts.MaxBy(b => b.Layout.Rows * b.Layout.Columns)!.Layout;
         var hole = Nbr14762Connections.Hole(worst.Diameter, HoleKind.Standard).Width;
+        // Transpasse: a força passa de uma terça à outra pelas linhas de parafusos ao longo do transpasse (na chapa e nas
+        // duas pontas), com só a alma ligada (NBR 14762, 9.6.2, perfis parafusados): C_t = 1 − 1,2·x/L, L entre as linhas
+        // das pontas. Não é o caso dos parafusos numa seção só, que vale na terça que termina na chapa.
+        if (c.Template == nameof(PurlinTemplates.Lap) && PurlinTemplates.ReadLap(model, c) is { } lap && lap.Lap - 2 * lap.Cleat.EndDistance > 0)
+            return new NetSectionData(hole, [new NetChain(Enumerable.Repeat(s.Thickness, worst.Rows).ToList(), [])], lap.Lap - 2 * lap.Cleat.EndDistance, s.Eccentricity) { BoltDiameter = worst.Diameter };
         return worst.Columns > 1
             ? new NetSectionData(hole, [new NetChain(Enumerable.Repeat(s.Thickness, worst.Rows).ToList(), [])], (worst.Columns - 1) * worst.Gauge, s.Eccentricity) { BoltDiameter = worst.Diameter }
             : new NetSectionData(hole, [new NetChain(Enumerable.Repeat(s.Thickness, worst.Rows).ToList(), [])]) { BoltDiameter = worst.Diameter, Gauge = worst.Rows > 1 ? worst.Pitch : null };
