@@ -7,7 +7,8 @@ namespace Reacao.Codes.Tests.Wind;
 /// <summary>
 /// Excentricidade das forças de arrasto (6.1.4 da ABNT NBR 6123:2023, p. 29): edificação de 20 × 10 × 6 m, vento a 0° (+X)
 /// batendo na face de 10 m: e = 0,075·10 = 0,75 m (0,15·10 = 1,5 m com vizinhos). As fachadas de barlavento e sotavento
-/// estão em 10 faixas de 1 m; com carga uniforme por faixa, o deslocamento da resultante é e·(1 − 1/N²) = 0,99·e.
+/// estão em 10 faixas de 1 m. Com carga uniforme por faixa, a média da pressão linear daria e·(1 − 1/N²) = 0,99·e; o
+/// gerador reescala a parcela da excentricidade em cada face para a resultante cair exatamente em e.
 /// </summary>
 public class WindEccentricityTests
 {
@@ -58,12 +59,12 @@ public class WindEccentricityTests
         var minus = Thrust(m, g.Cases[1].Case);
         Assert.Equal(centered.Force, plus.Force, 1e-4); // a média por pontos de integração deixa ~1e-7
         Assert.Equal(centered.Force, minus.Force, 1e-4);
-        Assert.Equal(0.75 * 0.99, plus.Offset, 1e-5);
-        Assert.Equal(-0.75 * 0.99, minus.Offset, 1e-5);
+        Assert.Equal(0.75, plus.Offset, 1e-5);
+        Assert.Equal(-0.75, minus.Offset, 1e-5);
         Assert.DoesNotContain(g.Warnings, w => w.Contains("excentricidade obtida"));
 
         var near = Run(m, true, [new WindNeighbor(new Vector3(0, 1, 0), 8, 10)]);
-        Assert.Equal(1.5 * 0.99, Thrust(m, near.Cases[0].Case).Offset, 1e-5);
+        Assert.Equal(1.5, Thrust(m, near.Cases[0].Case).Offset, 1e-5);
     }
 
     [Fact]
