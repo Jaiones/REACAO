@@ -514,4 +514,33 @@ public class TubeTrussTests
         model.AddMember(new Member(5, node, model.AddNode(6, 0, 0, -1), tube, steel));
         Assert.True(BracingDesign.Crossed(model, 1, chord, up));
     }
+
+    /// <summary>
+    /// Nó K retangular com sobreposição (EN 1993-1-8, tabelas 7.8 e 7.10): banzo 100 × 100 × 5, diagonais 90 × 90 × 4 a 60°.
+    /// Afastar o nó pediria e ≈ 47 mm (acima de 0,25·h₀); com os eixos no eixo do banzo os pés se sobrepõem em
+    /// λ_ov = −g/(h_i/sen θ_i) ≈ 44 %. Ruptura da diagonal que sobrepõe, com λ_ov &lt; 50 %:
+    /// N_i,Rd = f_y·t_i·(b_eff + b_e,ov + 2·h_i·λ_ov/50 − 4·t_i)/1,10, b_eff = 10/(b₀/t₀)·t₀/t_i·b_i = 56,25 mm e
+    /// b_e,ov = 10/(b_j/t_j)·b_i = 40 mm; a sobreposta tem a mesma resistência (mesma seção).
+    /// </summary>
+    [Fact]
+    public void No_K_retangular_com_sobreposicao()
+    {
+        var a = Math.PI / 3;
+        var braces = new[]
+        {
+            new RhsBrace(1, 0.09, 0.09, 0.004, false, a, -Math.Cos(a), 60, 0, 0.005),
+            new RhsBrace(2, 0.09, 0.09, 0.004, false, a, Math.Cos(a), 0, 60, 0.005),
+        };
+        var g = RhsJointDesign.Gaps(0.1, braces)[0];
+        var lov = -g / (0.09 / Math.Sin(a)) * 100;
+        Assert.InRange(lov, 25, 50);
+        var trail = RhsJointDesign.Check(0.1, 0.1, 0.005, 0.0019, "MR250", 0, braces, "MR250").All().ToList();
+        var range = trail.Single(x => x.Title == "Domínio de validade do nó");
+        Assert.True(range.Verdict!.Ok, range.Comment);
+        Assert.Equal(lov, range.Symbols!.Single(x => x.Name == "λ_ov (%)").Value, 6);
+        var expected = 250e3 * 0.004 * (0.05625 + 0.04 + 2 * 0.09 * lov / 50 - 0.016) / 1.10;
+        Assert.Equal(expected, trail.Single(x => x.Title == "Ruptura da diagonal, nó com sobreposição (barra 1)").Value, 6);
+        Assert.Equal(expected, trail.Single(x => x.Title == "Ruptura da diagonal, nó com sobreposição (barra 2)").Value, 6);
+        Assert.DoesNotContain(trail, x => x.Title.StartsWith("Plastificação", StringComparison.Ordinal));
+    }
 }

@@ -535,10 +535,10 @@ public static class BracingDesign
     }
 
     /// <summary>
-    /// Perna de cantoneira da torre na linha de parafusos da chapa de nó: a chapa fica na face interna da aba, fora do
-    /// centroide, e a soma das forças das barras ao longo da perna dá na perna o momento M = F_∥·e. Verificação da seção
-    /// (sem flambagem, que fica na barra) pela interação da NBR 8800:2024, 5.5.1.2, com N_Rd = A_n·f_y/γ_a1 (um furo) e
-    /// M_Rd = W·f_y/γ_a1 elástico. O momento inteiro na seção do nó, sem repartir entre a perna de cima e a de baixo.
+    /// Perna de cantoneira da torre com a chapa de nó: a chapa fica na face interna da aba, fora do centroide, e a soma das
+    /// forças das barras ao longo da perna dá na perna o momento M = F_∥·e. Interação da NBR 8800:2024, 5.5.1.2: na
+    /// compressão com a N_c,Rd da verificação da barra (flambagem entre nós), na tração com A_n·f_y/γ_a1 (um furo), e
+    /// M_Rd = W·f_y/γ_a1 elástico. O momento inteiro em cada perna, sem repartir entre a de cima e a de baixo.
     /// </summary>
     // shortcut: forças máximas de cada barra com o sinal que mais soma (envoltória, a favor da segurança); casar combinações se pesar.
     internal static CalcStep? LegEccentricity(StructuralModel model, IDesignForces forces, GenericConnection c, Member leg,
@@ -552,27 +552,54 @@ public static class BracingDesign
         var axis = BracingTemplates.Away(leg, c.Node);
         var along = bars.Sum(x => x.Force * Math.Abs(Vector3.Dot(BracingTemplates.Away(x.Brace, c.Node), axis)));
         var m = along * bend.Eccentricity;
-        var f = GoverningAxial(forces, leg, c.Node);
-        var n = Math.Max(f.Tension, f.Compression);
+        // Pernas do nó (a que apoia e a que segue em linha, mesma seção): maior tração e maior compressão, e a menor N_c,Rd
+        // com flambagem, da verificação da barra (5.3.2 e 5.3.5.3 nos eixos principais, comprimento entre nós).
+        var legs = model.Members.Where(x => (x.Start.Id == c.Node || x.End.Id == c.Node) && x.Section.Name == leg.Section.Name
+            && Math.Abs(Vector3.Dot(BracingTemplates.Away(x, c.Node), axis)) > 0.99).ToList();
+        var axial = legs.Select(x => GoverningAxial(forces, x, c.Node)).ToList();
+        var (nt, nc) = (axial.Max(x => x.Tension), axial.Max(x => x.Compression));
         var fy = ConnectionMaterials.Steel(leg.Material).Fy;
         var hole = Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(bolt, HoleKind.Standard).Width);
-        var nrd = (s.Area - hole * s.Thickness) * fy / Nbr8800.GammaA1;
+        var ntrd = (s.Area - hole * s.Thickness) * fy / Nbr8800.GammaA1;
+        var ncrd = nc > 0
+            ? new SteelMemberDesigner().Check(model, forces, legs.Select(x => x.Id).ToList())
+                .SelectMany(r => r.Checks).Where(k => k.Id == "nbr8800.compressao").Select(k => k.Trail.Value).DefaultIfEmpty(double.NaN).Min()
+            : double.PositiveInfinity;
+        if (double.IsNaN(ncrd))
+        {
+            // Sem a compressão da barra (perfil fora da fachada): a perna fica como pendência, nunca como "atende".
+            return new CalcStep
+            {
+                Id = Prefix + ".perna-excentricidade",
+                Title = $"Perna {leg.Id}: flambagem com o momento da excentricidade da chapa não verificada",
+                Symbols = new[] { new TrailSymbol("M_Sd", m, "kN·m", "F_∥·e"), new TrailSymbol("N_c,Sd", nc, "kN", "perna") },
+                Value = double.NaN,
+                Norm = Nbr8800.Ref("5.5.1.2"),
+                Comment = "A verificação da barra não deu a força de compressão resistente da perna.",
+                Verdict = new TrailVerdict(false, 99),
+            };
+        }
+
         var mrd = bend.Inertia / bend.Fiber * fy / Nbr8800.GammaA1;
-        var ratio = n / nrd >= 0.2 ? n / nrd + 8.0 / 9 * m / mrd : n / (2 * nrd) + m / mrd;
+        static double Ratio(double n, double nrd, double m, double mrd) => n / nrd >= 0.2 ? n / nrd + 8.0 / 9 * m / mrd : n / (2 * nrd) + m / mrd;
+        var (rc, rt) = (Ratio(nc, ncrd, m, mrd), Ratio(nt, ntrd, m, mrd));
+        var compressed = rc >= rt;
+        var (nsd, nrd) = compressed ? (nc, ncrd) : (nt, ntrd);
+        var ratio = Math.Max(rc, rt);
         return new CalcStep
         {
             Id = Prefix + ".perna-excentricidade",
-            Title = $"Perna {leg.Id} na linha de parafusos: normal e momento da excentricidade da chapa",
-            Formula = n / nrd >= 0.2 ? "N_Sd/N_Rd + 8/9·M_Sd/M_Rd ≤ 1, M_Sd = F_∥·e" : "N_Sd/(2·N_Rd) + M_Sd/M_Rd ≤ 1, M_Sd = F_∥·e",
+            Title = $"Perna {leg.Id}: normal e momento da excentricidade da chapa",
+            Formula = nsd / nrd >= 0.2 ? "N_Sd/N_Rd + 8/9·M_Sd/M_Rd ≤ 1, M_Sd = F_∥·e" : "N_Sd/(2·N_Rd) + M_Sd/M_Rd ≤ 1, M_Sd = F_∥·e",
             Symbols = new[]
             {
                 new TrailSymbol("F_∥", along, "kN", "soma das barras ao longo da perna"), new TrailSymbol("e", bend.Eccentricity, "m", "plano médio da chapa ao centroide"),
-                new TrailSymbol("M_Sd", m, "kN·m", "na seção do nó"), new TrailSymbol("N_Sd", n, "kN", "perna"),
-                new TrailSymbol("N_Rd", nrd, "kN", "A_n·f_y/γ_a1"), new TrailSymbol("M_Rd", mrd, "kN·m", "W·f_y/γ_a1"),
+                new TrailSymbol("M_Sd", m, "kN·m", "na seção do nó"), new TrailSymbol("N_Sd", nsd, "kN", compressed ? "compressão da perna" : "tração da perna"),
+                new TrailSymbol("N_Rd", nrd, "kN", compressed ? "N_c,Rd com flambagem (verificação da barra)" : "A_n·f_y/γ_a1"), new TrailSymbol("M_Rd", mrd, "kN·m", "W·f_y/γ_a1"),
             },
             Value = ratio,
             Norm = Nbr8800.Ref("5.5.1.2"),
-            Comment = "Só a seção da perna no nó; a flambagem da perna com esse momento fica na verificação da barra.",
+            Comment = "Flexocompressão da perna com o momento da chapa: N_c,Rd com a flambagem da barra entre nós e M_Rd elástico em torno do eixo paralelo à aba encostada, com o momento inteiro na perna (a favor da segurança).",
             Verdict = new TrailVerdict(ratio <= 1, ratio),
         };
     }
