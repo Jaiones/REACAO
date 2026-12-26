@@ -13,6 +13,8 @@ public class PreDesignTests
         Assert.Equal((0.20, 0.65), PreDesign.Beam(6, peripheral: true, carriesBeams: false));   // 0,63 → 0,65
         // Largura de Cunha (2014) pelo vão e mínimo de 12 cm da NBR 6118, 13.2.2, mesmo com parede mais fina.
         Assert.Equal(0.12, PreDesign.Beam(3.5, true, false).B);
+        Assert.Equal(0.25, PreDesign.Beam(0.4, true, false).H); // 0,042 → piso de 25 cm
+        Assert.Equal(0.25, PreDesign.Beam(2.3, true, false).H); // 0,2415 → 0,25
         Assert.Equal(0.25, PreDesign.Beam(9, true, false).B);
         Assert.Equal(0.12, PreDesign.Beam(5, true, false, width: 0.09).B);
     }

@@ -126,6 +126,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // Viga que passa por dentro das barras da que a cruza nos nós perde esse φ de altura útil (CrossOffsets).
         var cross = design.Role == MemberRole.Column ? 0 : CrossOffsets(model, m, forces) is var (crossBottom, crossTop) ? Math.Max(crossBottom, crossTop) : 0;
         edge += cross;
+        // Viga baixa demais para as duas faces de armadura (d' ≥ d): reprova só esta barra, com o motivo.
+        if (design.Role != MemberRole.Column && h <= 2 * edge + 1e-9)
+            return Refuse(m, "SECAO_BAIXA", $"Altura de {h * 100:0.#} cm não comporta o cobrimento, o estribo e a armadura nas duas faces (precisa passar de {2 * edge * 100:0.#} cm): aumente a altura da viga.");
         var stations = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
         if (stations.Count == 0)
             return Refuse(m, "SEM_ESFORCOS", "A barra não tem esforços nas combinações últimas.");

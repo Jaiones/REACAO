@@ -24,10 +24,16 @@ public enum ColumnPosition
 /// </summary>
 public static class PreDesign
 {
+    /// <summary>Menor altura de viga do pré-dimensionamento, m (prática de projeto; ver <see cref="Beam"/>).</summary>
+    public const double MinBeamHeight = 0.25;
+
     /// <summary>
     /// Viga: h = 10,5 % a 13,5 % do vão (Tabela 15: central ou periférica, apoiando outras vigas ou não). Largura
     /// pedida (a espessura da parede) ou, sem ela, 12 cm até 4 m de vão, 20 cm até 8 m e 25 cm acima; nunca abaixo de
-    /// 12 cm (13.2.2). shortcut: sem balanço (a fonte não trata); para balanço passe o dobro do comprimento como vão.
+    /// 12 cm (13.2.2). Altura nunca abaixo de 25 cm: a NBR 6118 não fixa altura mínima de viga, e o vão curto daria
+    /// uma viga baixa demais para os estribos e as duas camadas de barras (o h de 5 cm de uma viga curta de IFC derrubava a
+    /// verificação). shortcut: 25 cm é prática de projeto, não item de norma; trocar se o João der outra referência.
+    /// shortcut: sem balanço (a fonte não trata); para balanço passe o dobro do comprimento como vão.
     /// </summary>
     public static (double B, double H) Beam(double span, bool peripheral, bool carriesBeams, double? width = null)
     {
@@ -40,7 +46,7 @@ public static class PreDesign
             (true, false) => 0.105,
         };
         var b = Math.Max(width ?? (span <= 4 ? 0.12 : span <= 8 ? 0.20 : 0.25), 0.12);
-        return (b, Up(ratio * span, 0.05));
+        return (b, Math.Max(Up(ratio * span, 0.05), MinBeamHeight));
     }
 
     /// <summary>
