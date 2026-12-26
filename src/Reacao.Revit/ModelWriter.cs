@@ -29,6 +29,8 @@ internal sealed partial class ModelWriter(Document doc, RevitPackage package)
         {
             var instance = Create(bar, _types.Get(bar, _warnings));
             BarNumbers.Set(instance, bar.Id);
+            if (bar.Mark.Length > 0)
+                instance.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.Set(bar.Mark);
             Finish(instance, bar);
         }
 

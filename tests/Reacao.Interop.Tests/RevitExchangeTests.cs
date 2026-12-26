@@ -415,4 +415,30 @@ public class RevitExchangeTests
         Assert.Equal(margins, RevitSheetArea.Free(a1, []));
         Assert.Equal(margins, RevitSheetArea.Free(a1, Enumerable.Range(1, 8).Select(i => new RevitSheetArea.Edge(0, 66 * i, 841, 66 * i)).ToList()));
     }
+
+    [Fact]
+    public void Name_of_the_piece_or_of_the_group_becomes_the_mark()
+    {
+        var steel = new RevitMaterial("C25", RevitMaterialKind.Concrete, 24e6, 10e6, 25);
+        var section = new RevitSection("Ret 20x50", "", RevitShape.Rectangle, 0.2, 0.5);
+        var model = RevitExchange.Import(new RevitPackage
+        {
+            Materials = [steel],
+            Sections = [section],
+            Bars =
+            [
+                new(1, RevitBarKind.Column, new(0, 0, 0), new(0, 0, 3), new(1, 0, 0), section.Name, steel.Name),
+                new(2, RevitBarKind.Column, new(0, 0, 3), new(0, 0, 6), new(1, 0, 0), section.Name, steel.Name),
+                new(3, RevitBarKind.Beam, new(0, 0, 3), new(5, 0, 3), new(0, 0, 1), section.Name, steel.Name),
+                new(4, RevitBarKind.Beam, new(5, 0, 3), new(9, 0, 3), new(0, 0, 1), section.Name, steel.Name),
+                new(5, RevitBarKind.Beam, new(0, 0, 6), new(5, 0, 6), new(0, 0, 1), section.Name, steel.Name),
+            ],
+        }).Model;
+        model.SetMemberGroup(new MemberGroup("P7", [1, 2]));
+        model.SetPiece(new MemberPiece("V101", [3, 4]));
+        model.SetMemberGroup(new MemberGroup("Vigas da cobertura", [5]));
+
+        var bars = RevitPackage.FromJson(RevitExchange.Export(model).Package.ToJson()).Bars;
+        Assert.Equal([(1, "P7"), (2, "P7"), (3, "V101"), (5, "")], bars.Select(b => (b.Id, b.Mark)));
+    }
 }

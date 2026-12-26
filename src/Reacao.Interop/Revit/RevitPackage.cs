@@ -155,6 +155,9 @@ public sealed record RevitBar(int Id, RevitBarKind Kind, RevitPoint Start, Revit
     /// <summary>Terça ou longarina: a viga leva esse uso estrutural no Revit, e as ligações de terça dependem dele.</summary>
     public bool Purlin { get; init; }
 
+    /// <summary>Nome da barra no projeto (V12, P3), que vira a marca no Revit; vazio se o modelo não a nomeia.</summary>
+    public string Mark { get; init; } = "";
+
     [JsonIgnore]
     public double Length => Start.DistanceTo(End);
 }

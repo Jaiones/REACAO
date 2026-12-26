@@ -71,6 +71,9 @@ a folha no parâmetro de projeto "Folha do Reação". O resumo sai com os compri
 calculado, que a API do Revit não cria. Para tê-lo, faça no projeto ou no template uma tabela de vergalhões chamada **Resumo do aço**, com esse campo e
 com **Filtrar por folha** ligado: as folhas criadas depois saem dela.
 
+A viga ou o lance de pilar que no Reação está numa peça ou num grupo com nome de prancha (uma ou duas letras e um número: V12, P3, V101) chega ao Revit com
+essa marca, e as folhas usam esse nome; se a marca se repete em outro pavimento, vai o nível junto ("V1 2º pavimento").
+
 O botão **Folhas de aço** cria as folhas da estrutura metálica: locação dos pilares e bases, planta de cobertura, elevação frontal e lateral, vista
 3D, uma elevação para cada treliça diferente, um corte por linha de mãos-francesas e a lista de peças com perfil, quantidade, comprimento e peso. O add-in acha a função de cada barra
 pelo que ela toca e dá a marca: P (pilar), V (viga), BS e BI (banzos), M (montante), D (diagonal), TR (terça), AG (corrente), MF (mão-francesa) e CV

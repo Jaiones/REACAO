@@ -400,10 +400,22 @@ public static partial class RevitExchange
                 _ => RevitJustification.Centroid,
             },
             Purlin = role == MemberRole.Purlin,
+            Mark = MarkOf(model, m.Id),
             ReleasesAtStart = ReleasesOf(atStart, m.Behavior),
             ReleasesAtEnd = ReleasesOf(atEnd, m.Behavior),
         };
     }
+
+    /// <summary>
+    /// Nome da peça ou, sem ele, do grupo da barra, quando é nome de prancha: uma ou duas letras e um número ("V12", "P3", "V101a"). Lances do
+    /// mesmo pilar ficam num grupo, porque cada um é uma barra só.
+    /// </summary>
+    private static string MarkOf(StructuralModel model, int member) =>
+        new[] { model.PieceOf(member)?.Name, model.MemberGroupOf(member)?.Name }
+            .FirstOrDefault(n => n is not null && Mark().IsMatch(n)) ?? "";
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Z]{1,2}\d{1,4}[A-Za-z]?$")]
+    private static partial System.Text.RegularExpressions.Regex Mark();
 
     private static bool Uses(Member m, Node n) => m.Start.Id == n.Id || m.End.Id == n.Id;
 

@@ -125,6 +125,10 @@ internal sealed class Refused : IFailuresPreprocessor
             failuresAccessor.DeleteWarning(warning);
         }
 
+        // Peças iguais de propósito com a mesma marca, como a V1 de cada pavimento.
+        foreach (var same in failuresAccessor.GetFailureMessages().Where(f => f.GetFailureDefinitionId() == BuiltInFailures.GeneralFailures.DuplicateValue))
+            failuresAccessor.DeleteWarning(same);
+
         return errors.Count > 0 ? FailureProcessingResult.ProceedWithRollBack : FailureProcessingResult.Continue;
     }
 }
