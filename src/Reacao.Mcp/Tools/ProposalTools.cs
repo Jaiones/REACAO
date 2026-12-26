@@ -36,6 +36,8 @@ public sealed class ProposalTools
                 p.CustomConverter = new SingleOrList<double>();
             else if (p.PropertyType == typeof(IReadOnlyList<int>))
                 p.CustomConverter = new SingleOrList<int>();
+            else if (p.PropertyType == typeof(bool))
+                p.CustomConverter = new YesNo();
             else if (p.PropertyType == typeof(int) && p.Name == "lados")
                 p.CustomConverter = new PolygonSides();
         }
@@ -50,6 +52,25 @@ public sealed class ProposalTools
 
         public override void Write(System.Text.Json.Utf8JsonWriter writer, IReadOnlyList<T> value, System.Text.Json.JsonSerializerOptions options) =>
             System.Text.Json.JsonSerializer.Serialize(writer, value.ToList(), options);
+    }
+
+    /// <summary>Sim ou não como o engenheiro escreve: "sim"/"não" valem true/false; o resto pede true ou false.</summary>
+    private sealed class YesNo : System.Text.Json.Serialization.JsonConverter<bool>
+    {
+        public override bool Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options) => reader.TokenType switch
+        {
+            System.Text.Json.JsonTokenType.True => true,
+            System.Text.Json.JsonTokenType.False => false,
+            System.Text.Json.JsonTokenType.String => Reacao.Editor.Assistant.ProposalNames.Plain(reader.GetString() ?? "") switch
+            {
+                "sim" or "s" or "true" or "verdadeiro" => true,
+                "nao" or "n" or "false" or "falso" => false,
+                _ => throw new System.Text.Json.JsonException($"Valor \"{reader.GetString()}\" não é sim ou não: escreva true ou false; se não for claro, pergunte ao usuário."),
+            },
+            _ => throw new System.Text.Json.JsonException("Este campo é sim ou não: escreva true ou false."),
+        };
+
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, bool value, System.Text.Json.JsonSerializerOptions options) => writer.WriteBooleanValue(value);
     }
 
     private sealed class PolygonSides : System.Text.Json.Serialization.JsonConverter<int>
@@ -177,6 +198,9 @@ public sealed class ProposalTools
             return $"Falta {missing.Groups[2].Value.Replace("'", "\"")}{at}. Pergunte ao usuário; não suponha o valor.";
         if (e.Message.Contains("discriminator", StringComparison.OrdinalIgnoreCase))
             return $"Toda operação precisa do campo \"tipo\"{at}.";
+        // recusa já escrita por um dos conversores de EngineerShapes
+        if (e.Message.StartsWith("Valor \"", StringComparison.Ordinal) || e.Message.StartsWith("Este campo", StringComparison.Ordinal))
+            return e.Message.Replace(";", at + ";", StringComparison.Ordinal);
         if (ValueAt(operations, e.Path) is { ValueKind: System.Text.Json.JsonValueKind.String } word && !(word.GetString() ?? "").Any(char.IsDigit))
             return $"Valor \"{word.GetString()}\" não é número{at}: escreva o número que o usuário quis dizer (\"quadrada\" = 4 lados); se não for claro, pergunte ao usuário.";
         if (ValueAt(operations, e.Path) is { ValueKind: System.Text.Json.JsonValueKind.String } text)

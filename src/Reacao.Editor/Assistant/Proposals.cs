@@ -380,7 +380,14 @@ public sealed record SetSectionOp(IReadOnlyList<int> Barras, string? Secao = nul
             if (!d.Members.ContainsKey(id))
                 throw new ProposalException($"Não existe a barra {id}.");
         var name = ResolveSection(d, Secao, Composta).Name;
-        return Barras.Distinct().Select(id => new ProposalChange($"barra {id}, seção", d.Members[id].Section.Name, name)).ToList();
+        var changes = Barras.Distinct().Select(id => new ProposalChange($"barra {id}, seção", d.Members[id].Section.Name, name)).ToList();
+        // perfil de aço do catálogo numa barra de concreto (ou o contrário): a seção entra, mas o material fica errado
+        var profile = ProfileCatalogs.FindAll(name).FirstOrDefault();
+        var concreteSection = profile is not null && ConcreteSections.IsConcrete(profile.Shape);
+        var mismatch = Barras.Distinct().Where(id => profile is not null && Reacao.Codes.Concrete.ConcreteMemberDesigner.IsConcrete(d.Members[id].Material) != concreteSection).ToList();
+        if (mismatch.Count > 0)
+            changes.Add(new("observação", "—", $"barra(s) {SteelCriterionOp.Ranges(mismatch)} de {d.Members[mismatch[0]].Material.Name} com seção {(concreteSection ? "de concreto" : "de aço")}: confira se é isso mesmo; o material muda pelo alterar_barras"));
+        return changes;
     }
 
     internal override EditCommand ToEdit(ModelDocument d) => ModelEdits.SetSection(Barras.Distinct().ToList(), ResolveSection(d, Secao, Composta));
@@ -1000,7 +1007,9 @@ public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1,
         BuildingClass = string.IsNullOrWhiteSpace(Classe) ? null : Classe.Trim().ToUpperInvariant(),
         S3Group = GrupoS3,
         Cpi = Cpi is { Count: > 0 } ? Cpi : OnlySettings(d) ? [0] : [],
-        Directions = Direcoes ?? [0, 90, 180, 270],
+        Directions = Direcoes is { } dirs && dirs.FirstOrDefault(x => Math.Abs(x / 90 - Math.Round(x / 90)) > 1e-9) is var odd && dirs.Any(x => Math.Abs(x / 90 - Math.Round(x / 90)) > 1e-9)
+            ? throw new ProposalException($"Direção do vento {F(odd)}°: a NBR 6123 dá os coeficientes das edificações só a 0° e 90° (use múltiplos de 90). Diga isso ao usuário; para torre ou barras inclinadas, vento_barras aceita outros ângulos.")
+            : Direcoes ?? [0, 90, 180, 270],
         Panels = Panos is { Count: 0 } ? null : Panos,
         Friction = Atrito,
         Eccentric = Excentricidade,
