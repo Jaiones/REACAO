@@ -269,8 +269,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         }
 
         // ELS de flecha e de fissuras: sem a combinação de serviço, pendência declarada em vez de sumir.
-        if (BeamDeflectionCheck(m, b, h, flange, d, edge, concrete, stations, model, forces, criteria) is { } deflection)
-            checks.Add(deflection);
+        if (BeamDeflectionCheck(m, b, h, flange, d, edge, concrete, stations, model, forces, criteria) is { Count: > 0 } deflection)
+            checks.AddRange(deflection);
         else
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação quase permanente calculada: a flecha (17.3.2) não foi verificada."));
         if (BeamCrackCheck(m, b, h, flange, d, edge, concrete, stations, model, forces, criteria) is { } crack)
@@ -296,21 +296,22 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     // Branson (ponderada na contínua, Figura 17.3) e pela fluência; As de cada trecho é a do ELU (com a mínima). Na T e na L
     // o vão tem a mesa comprimida e os apoios, a alma.
     // shortcut: o trecho negativo é 0,15·ℓ fixo, como a norma admite.
-    private static MemberCheck? BeamDeflectionCheck(Member m, double b, double h, Flange? flange, double d, double edge, ConcreteDesignParameters concrete,
+    private static List<MemberCheck> BeamDeflectionCheck(Member m, double b, double h, Flange? flange, double d, double edge, ConcreteDesignParameters concrete,
         List<(string Combination, SectionForces F)> stations, StructuralModel model, IDesignForces forces, ConcreteCriteria criteria)
     {
         // Todas as quase permanentes (vento, sobrecargas diferentes): governa a de maior flecha relativa, não a primeira da lista.
         var available = forces.Combinations.Where(c => !c.Ultimate).Select(c => c.Name).ToHashSet();
         return model.Combinations.Where(c => c.Kind == CombinationKind.ServiceQuasiPermanent && available.Contains(c.Name))
-            .Select(c => BeamDeflectionCheck(m, b, h, flange, d, edge, concrete, stations, model, forces, criteria, c.Name))
-            .Where(c => c is not null).MaxBy(c => c!.Utilization);
+            .SelectMany(c => BeamDeflectionCheck(m, b, h, flange, d, edge, concrete, stations, model, forces, criteria, c))
+            .GroupBy(c => c.Id).Select(g => g.MaxBy(c => c.Utilization)!).ToList();
     }
 
-    private static MemberCheck? BeamDeflectionCheck(Member m, double b, double h, Flange? flange, double d, double edge, ConcreteDesignParameters concrete,
-        List<(string Combination, SectionForces F)> stations, StructuralModel model, IDesignForces forces, ConcreteCriteria criteria, string qp)
+    private static List<MemberCheck> BeamDeflectionCheck(Member m, double b, double h, Flange? flange, double d, double edge, ConcreteDesignParameters concrete,
+        List<(string Combination, SectionForces F)> stations, StructuralModel model, IDesignForces forces, ConcreteCriteria criteria, LoadCombination combination)
     {
+        var qp = combination.Name;
         if (forces.Deflection(m.Id, qp) is not { } reduced)
-            return null;
+            return [];
         // A análise com o fator de 15.7.3 (0,4·EcIc) já dá a flecha de peça fissurada; Branson entra sobre a elástica com a
         // rigidez integral, senão a fissuração conta duas vezes (frente de comparação com outro programa: 1,9 a 2,7 vezes).
         // shortcut: desfaz só o fator da própria viga; o giro dos pilares (0,8) nos apoios fica como saiu.
@@ -318,7 +319,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var elastic = reduced * bending;
         var service = forces.Stations(m.Id, qp);
         if (service.Count == 0)
-            return null;
+            return [];
         var (L, ecs) = (m.Length, m.Material.ElasticModulus);
         double AsFor(double mdSign)
         {
@@ -331,12 +332,16 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         EquivalentStiffness Stiff(double ma, double As, bool positive) => flange is null
             ? BeamDeflection.Stiffness(b, h, d, As, ma, concrete, ecs)
             : BeamDeflection.TeeStiffness(flange.Width, flange.Thickness, b, h, d, As, ma, concrete, ecs, positive);
+        (EquivalentStiffness Span, EquivalentStiffness Left, EquivalentStiffness Right, double A1, double A2, double EI) Equivalent(double start, double positive, double end)
+        {
+            var middle = Stiff(Math.Max(positive, 0), AsFor(1), true);
+            var (s1, s2) = (start < 0 ? 0.15 * L : 0, end < 0 ? 0.15 * L : 0);
+            var (first, last) = (s1 > 0 ? Stiff(start, AsFor(-1), false) : middle, s2 > 0 ? Stiff(end, AsFor(-1), false) : middle);
+            return (middle, first, last, s1, s2, BeamDeflection.WeightedStiffness(L, first.EI, s1, middle.EI, last.EI, s2));
+        }
+
         var (m1, m2, m0) = (service[0].My, service[^1].My, service.Max(s => s.My));
-        var span = Stiff(Math.Max(m0, 0), AsFor(1), true);
-        var (a1, a2) = (m1 < 0 ? 0.15 * L : 0, m2 < 0 ? 0.15 * L : 0);
-        var left = a1 > 0 ? Stiff(m1, AsFor(-1), false) : span;
-        var right = a2 > 0 ? Stiff(m2, AsFor(-1), false) : span;
-        var ei = BeamDeflection.WeightedStiffness(L, left.EI, a1, span.EI, right.EI, a2);
+        var (span, left, right, a1, a2, ei) = Equivalent(m1, m0, m2);
         var factor = ecs * span.Ic / ei;
         var creep = BeamDeflection.CreepFactor(criteria.LoadingAge / 30.0);
         var total = Math.Abs(elastic) * factor * (1 + creep);
@@ -344,7 +349,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var spanL = L * forces.DeflectionSpanFactor(m.Id);
         var allowed = model.EffectiveDesign(m).Deflection?.Total?.Allowed(spanL) ?? spanL / 250;
         var u = total / allowed;
-        return new MemberCheck("FLECHA", "Flecha total", Norm with { Item = "17.3.2.1 e Tabela 13.3" }, qp, L / 2, u,
+        List<MemberCheck> checks = [new MemberCheck("FLECHA", "Flecha total", Norm with { Item = "17.3.2.1 e Tabela 13.3" }, qp, L / 2, u,
             Step("FLECHA", "Flecha total com fissuração e fluência", "δ = δel·Ecs·Ic/(EI)eq·(1 + αf) ≤ δlim", u,
                 Sym("δel", Math.Abs(elastic), "m", bending < 1 ? $"flecha elástica com EcIc integral (a do cálculo, com {bending:0.##}·EcIc de 15.7.3, vezes {bending:0.##})" : "flecha elástica do cálculo (quase permanente)"),
                 Sym("M1", m1, "kN·m", "momento no apoio inicial"), Sym("M0", m0, "kN·m", "maior momento positivo"), Sym("M2", m2, "kN·m", "momento no apoio final"),
@@ -353,7 +358,36 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 Sym("(EI)eq,1", a1 > 0 ? left.EI : double.NaN, "kN·m²", "rigidez no trecho negativo inicial (a1 = 0,15·ℓ)"),
                 Sym("(EI)eq,2", a2 > 0 ? right.EI : double.NaN, "kN·m²", "rigidez no trecho negativo final (a2 = 0,15·ℓ)"),
                 Sym("(EI)eq", ei, "kN·m²", a1 + a2 > 0 ? "rigidez ponderada (Figura 17.3)" : "rigidez equivalente"),
-                Sym("αf", creep, "", "fator da flecha diferida"), Sym("δ", total, "m", "flecha total"), Sym("δlim", allowed, "m", "flecha limite")));
+                Sym("αf", creep, "", "fator da flecha diferida"), Sym("δ", total, "m", "flecha total"), Sym("δlim", allowed, "m", "flecha limite")))];
+
+        // Depois da parede (Tabela 13.3, efeitos em elementos não estruturais): da flecha final sai só o que com certeza veio
+        // antes, a imediata do caso que tem apenas o peso próprio, com a rigidez do momento dele (a maior, desconta menos).
+        // shortcut: sem a idade da parede no critério, toda a fluência conta depois dela; e a rotação de 0,0017 rad não é verificada.
+        // Só com a relativa no critério, vale também a absoluta da tabela: 10 mm sob alvenaria, 25 mm sob divisória leve (ℓ/250).
+        var active = model.EffectiveDesign(m).Deflection?.Active ?? model.DeflectionGroupOf(m.Id)?.Limits.Active;
+        if (active is { Absolute: null, Ratio: { } n })
+            active = active with { Absolute = n > 250 ? 0.010 : 0.025 };
+        if (active?.Allowed(spanL) is not { } after)
+            return checks;
+        var before = 0.0;
+        foreach (var (weight, f) in combination.Terms.Where(t => t.Case is { IncludeSelfWeight: true, HasAppliedLoads: false } && t.Factor > 0))
+        {
+            var own = service.Select(s => forces.CaseForcesAt(m.Id, weight.Name, s.X)?.My ?? 0).ToList();
+            // A flecha do caso vem sem sinal: só desconta quando ele flete a viga no mesmo sentido da combinação.
+            if (forces.CaseDeflectionLocal(m.Id, weight.Name) is { } w && own.Zip(service, (x, s) => x * s.My).Sum() > 0)
+            {
+                var stiff = Equivalent(f * own[0], f * own.Max(), f * own[^1]);
+                before += f * w.Z * bending * ecs * stiff.Span.Ic / stiff.EI;
+            }
+        }
+
+        var late = Math.Max(total - before, 0);
+        checks.Add(new MemberCheck("FLECHA_PAREDE", "Flecha depois da parede", Norm with { Item = "17.3.2.1 e Tabela 13.3" }, qp, L / 2, late / after,
+            Step("FLECHA_PAREDE", "Flecha depois da construção da parede", "δp = δ − δ0,pp ≤ δp,lim", late / after,
+                Sym("δ", total, "m", "flecha total com fissuração e fluência"),
+                Sym("δ0,pp", before, "m", before > 0 ? "flecha imediata só do peso próprio, anterior à parede" : "nada descontado: sem caso de carga só com o peso próprio nesta combinação"),
+                Sym("δp", late, "m", "flecha depois da parede (com toda a fluência)"), Sym("δp,lim", after, "m", "limite do critério, com o absoluto da Tabela 13.3 quando só há o relativo"))));
+        return checks;
     }
 
     /// <summary>

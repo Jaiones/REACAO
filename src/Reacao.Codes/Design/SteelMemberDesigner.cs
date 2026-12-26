@@ -101,7 +101,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 && total.Symbols.FirstOrDefault(s => s.Name == "δ_lim") is { } allowed
                 && Math.Abs(total.Value) + fresh.Value * (1 - ms.Factor) is var sum && sum > allowed.Value)
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, PendingChecks.UnshoredCamber, $"Viga mista não escorada: com o peso próprio e o concreto fresco no perfil sozinho ({fresh.Value * 1000:0.#} mm), a flecha total chega a {sum * 1000:0.#} mm, acima do limite de {allowed.Value * 1000:0.#} mm. Preveja contraflecha de pelo menos {Math.Ceiling((sum - allowed.Value) * 1000 - 1e-6):0} mm, ou escore a viga na concretagem e marque isso no critério.", Nbr8800.Ref("L.5.2.3"))).ToList() };
-            var notes = result.Notes.ToList();
+            var notes = result.Notes.Concat(PendingChecks.ActiveDeflectionNote(model, member)).ToList();
             // Sem combinação de serviço a flecha também some: a nota diz o motivo em vez de calar (achado da frente IA).
             // Contravento, tirante e pilar não têm flecha na Tabela B.1 (o pilar tem o deslocamento lateral, ColumnDrift): a nota
             // neles só poluía a lista (centenas no galpão treliçado de teste, 25/12).

@@ -211,6 +211,7 @@ public sealed class ConcreteModuleTests : IDisposable
         vm.ColumnCover = "40";
         vm.ColumnStirrup = "6.3";
         vm.Deflection = "350";
+        vm.WallDeflection = "500";
         vm.ReducedTorsion = true;
         foreach (var row in vm.LibraryRows)
             (row.Beam, row.Column, row.Slab) = (row.Diameter is 0.010 or 0.0125, row.Diameter is 0.020, row.Diameter is 0.008);
@@ -232,6 +233,7 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Equal(0.15, model.GetMember(1).Modifiers!.Torsion);
         Assert.Null(model.GetMember(2).Modifiers);
         Assert.Equal(350, model.EffectiveDesign(model.GetMember(1)).Deflection!.Total!.Ratio);
+        Assert.Equal(500, model.EffectiveDesign(model.GetMember(1)).Deflection!.Active!.Ratio);
 
         var shots = Environment.GetEnvironmentVariable("REACAO_SCREENSHOTS");
         if (!string.IsNullOrEmpty(shots))

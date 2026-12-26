@@ -408,11 +408,7 @@ public static partial class ModelValidator
     }
 
     private static bool HasLoads(LoadCase c) =>
-        c.IncludeSelfWeight || c.NodalLoads.Count + c.UniformLoads.Count + c.DistributedLoads.Count + c.PointLoads.Count
-        + c.PointMoments.Count + c.DistributedMoments.Count + c.SupportDisplacements.Count + c.TemperatureLoads.Count
-        + c.Elongations.Count + c.ShellPressures.Count + c.ShellTemperatures.Count + c.ShellPointLoads.Count
-        + c.ShellEdgeLoads.Count + c.SolidFaceLoads.Count + c.SolidTemperatures.Count + c.SolidPressures.Count
-        + c.PlatePressures.Count + c.PanelLoads.Count > 0;
+        c.IncludeSelfWeight || c.HasAppliedLoads;
 
     private static void ValidateMember(Member m, bool plane, List<ModelIssue> issues)
     {

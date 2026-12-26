@@ -97,6 +97,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private bool _hasBeamCriteria;
     [ObservableProperty] private bool _hasColumnCriteria;
     [ObservableProperty] private string _deflection = "";
+    [ObservableProperty] private string _wallDeflection = "";
     [ObservableProperty] private bool _rigorous;
     [ObservableProperty] private string _humidity = "70";
     [ObservableProperty] private string _loadingAge = "30";
@@ -145,6 +146,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         SlabCover = V(ConcreteCriteriaKeys.SlabCover) is { } own ? (own == "0" ? "" : Mm(own))
             : Mm(criteria.FirstOrDefault()?.Options?.GetValueOrDefault(ConcreteCriteriaKeys.Cover));
         Deflection = ConcreteSettingsEdits.BeamDeflection(_document)?.ToString("0.#", CultureInfo.CurrentCulture) ?? "";
+        WallDeflection = ConcreteSettingsEdits.BeamDeflection(_document, afterWall: true)?.ToString("0.#", CultureInfo.CurrentCulture) ?? "";
         Rigorous = bool.TryParse(V(ConcreteCriteriaKeys.RigorousControl), out var r) && r;
         Humidity = V(ConcreteCriteriaKeys.Humidity) ?? "70";
         LoadingAge = V(ConcreteCriteriaKeys.LoadingAge) ?? "30";
@@ -169,13 +171,13 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         Imperfection = _document.Analysis.Imperfection is not null;
         ImperfectionDirection = _document.Analysis.Imperfection is { } imp && Math.Abs(imp.Y) > Math.Abs(imp.X) ? 1 : 0;
         OnPropertyChanged(nameof(ImperfectionText));
-        (_loadedValues, _loadedDeflection, _loadedImperfection) = (SettingsValues(), Deflection, (Imperfection, ImperfectionDirection));
+        (_loadedValues, _loadedDeflection, _loadedImperfection) = (SettingsValues(), (Deflection, WallDeflection), (Imperfection, ImperfectionDirection));
         _loading = false;
     }
 
     // O que a tela mostrava ao abrir: gravar sem mudar nada não reescreve o critério nem o desaprumo do arquivo.
     private SettingsSet _loadedValues = new([], [], []);
-    private string _loadedDeflection = "";
+    private (string Total, string Wall) _loadedDeflection = ("", "");
     private (bool On, int Direction) _loadedImperfection;
 
     // Opções de todos os critérios de concreto, as só dos pilares e as só das vigas e demais barras.
@@ -231,7 +233,10 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         if (_run is null || _loading)
             return;
         var values = SettingsValues();
-        double? deflection = null;
+        double? deflection = null, wall = null;
+        double? Ratio(string text) => string.IsNullOrWhiteSpace(text) ? null
+            : double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && n > 0 && double.IsFinite(n)
+                ? n : throw new FormatException(_l["concreteModule.error.number"]);
 
         // Confere com a mesma leitura do cálculo antes de gravar: valor inválido não entra no arquivo.
         try
@@ -246,9 +251,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
                 ConcreteCriteria.FromOptions(all.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value!));
             }
 
-            if (!string.IsNullOrWhiteSpace(Deflection))
-                deflection = double.TryParse(Deflection.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && n > 0 && double.IsFinite(n)
-                    ? n : throw new FormatException(_l["concreteModule.error.number"]);
+            (deflection, wall) = (Ratio(Deflection), Ratio(WallDeflection));
         }
         catch (FormatException e)
         {
@@ -263,8 +266,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         }
 
         // Cada edição recarrega a tela pelo documento: lê tudo o que foi digitado antes da primeira.
-        var (pDelta, nonlinearity, torsion, newDeflection, imperfection, direction, ratio) =
-            (PDelta, PhysicalNonlinearity, ReducedTorsion, Deflection != _loadedDeflection, Imperfection, ImperfectionDirection, Math.Round(ImperfectionRatio()));
+        var (pDelta, nonlinearity, torsion, newDeflection, newWall, imperfection, direction, ratio) =
+            (PDelta, PhysicalNonlinearity, ReducedTorsion, Deflection != _loadedDeflection.Total, WallDeflection != _loadedDeflection.Wall, Imperfection, ImperfectionDirection, Math.Round(ImperfectionRatio()));
         var (loaded, loadedImperfection) = (_loadedValues, _loadedImperfection);
         static Dictionary<string, string?> Changed(Dictionary<string, string?> now, Dictionary<string, string?> before) =>
             now.Where(kv => !before.TryGetValue(kv.Key, out var was) || was != kv.Value).ToDictionary();
@@ -276,6 +279,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             _run(ConcreteSettingsEdits.SetOptions(common, columns, others));
         if (newDeflection)
             _run(ConcreteSettingsEdits.SetBeamDeflection(deflection));
+        if (newWall)
+            _run(ConcreteSettingsEdits.SetBeamDeflection(wall, afterWall: true));
         if (pDelta != _document.Analysis.PDelta.Enabled)
             _run(CriteriaEdits.SetPDelta(enabled: pDelta));
         if (nonlinearity != ConcreteSettingsEdits.HasPhysicalNonlinearity(_document))
