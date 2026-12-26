@@ -185,6 +185,13 @@ public sealed partial class ConcreteMemberDesigner
         var above = detail.Lap > 0 && !detail.Circle ? Above(model, m) is { } up ? ColumnFrame(model, up.Id, forces) : null : null;
         var upper = above is { } u && !u.Detail.Circle ? u.Positions.Select(p => u.At(u.Bottom, p.Y, p.Z)).ToList() : null;
         var phiUp = above?.Detail.Bars.Diameter ?? phi;
+        // Ao lado da barra de cima, encostada nela, para dentro do lance de cima: do lado de fora ela sairia do estribo dele.
+        Vector3 Beside(Vector3 bar)
+        {
+            var v = Flat(above!.At(above.Bottom, above.Detail.Width / 2, above.Detail.Height / 2) - bar);
+            return bar + (v.Length > 1e-9 ? v.Normalized() : Inward(bar)) * ((phi + phiUp) / 2);
+        }
+
         var match = new int?[feet.Count];
         var served = new bool[upper?.Count ?? 0];
         if (upper is not null)
@@ -200,13 +207,10 @@ public sealed partial class ConcreteMemberDesigner
                 points = [At(bottom, p.Y, p.Z), foot];
             else
             {
-                // Desvio até encostar na barra de cima (centros a (φ + φ')/2), ou um φ para dentro na mesma posição.
+                // Desvio até encostar por dentro na barra de cima, ou um φ para dentro sem lance em cima.
                 var shift = Inward(foot) * phi;
                 if (upper is not null && match[i] is { } j)
-                {
-                    var gap = Flat(upper[j] - foot);
-                    shift = gap.Length > 1e-6 ? gap - gap.Normalized() * ((phi + phiUp) / 2) : shift;
-                }
+                    shift = Flat(Beside(upper[j]) - foot);
                 else if (upper is not null)
                     shift = new Vector3(double.NaN, 0, 0); // sem barra em cima: termina no topo
 
@@ -227,8 +231,7 @@ public sealed partial class ConcreteMemberDesigner
                 var i = Array.IndexOf(match, j);
                 if (i >= 0 && list[i].Points.Count > 2)
                     continue;
-                // Ao lado da barra de cima, para dentro, encostada nela.
-                var spot = upper[j] + Inward(upper[j]) * ((phi + phiUp) / 2);
+                var spot = Beside(upper[j]);
                 list.Add(new RebarPlacement("N4", RebarKind.Longitudinal, phiUp, [spot - ex * lb, spot + ex * detail.Lap], 0, 0, BeamDetailing.MandrelDiameter(phiUp)));
             }
         }
@@ -236,7 +239,7 @@ public sealed partial class ConcreteMemberDesigner
         var t = stirrups.Diameter;
         var e = c + t / 2;
         var count = ColumnDetailing.StirrupCount(m.Length, stirrups.Spacing);
-        var first = bottom + ex * (stirrups.Spacing / 2);
+        var first = bottom + ex * ((m.Length - (count - 1) * stirrups.Spacing) / 2);
         var hook = Math.Max(5 * t, 0.05);
         // Pino dos estribos (Tabela 9.2): 3φt até 10 mm, 4φt até 20 mm.
         var pin = (t <= 0.010 + 1e-9 ? 3 : 4) * t;
@@ -531,11 +534,41 @@ public sealed partial class ConcreteMemberDesigner
         IReadOnlyList<(double From, double To, double Spacing)> bands = saved?.Stirrups is null && Fck(m.Material) is { } fck
             ? StirrupBands(detail, m.Length, new ConcreteDesignParameters(fck))
             : [(0, m.Length, detail.Stirrups.Spacing)];
-        foreach (var (from, to, s) in bands)
+        // Uma faixa só: centrada, com a contagem do detalhamento. Com faixas de ponta, cada uma parte a s/2 do nó e a do meio
+        // preenche o que sobra entre o último estribo de uma e o primeiro da outra: nenhum vão passa do passo da faixa.
+        var sets = new List<(double X0, int Count, double Spacing)>();
+        if (bands.Count == 1)
         {
-            // Um conjunto por faixa, centrado nela; a faixa única guarda a contagem do detalhamento.
-            var n = bands.Count == 1 ? detail.Result.StirrupCount : Math.Max(1, (int)Math.Floor((to - from) / s + 1e-9));
-            var x0 = from + Math.Max(0, (to - from - (n - 1) * s) / 2);
+            var (n, s) = (detail.Result.StirrupCount, bands[0].Spacing);
+            sets.Add((Math.Max(0, (m.Length - (n - 1) * s) / 2), n, s));
+        }
+        else
+        {
+            static int Fill((double From, double To, double Spacing) band) => Math.Max(1, (int)Math.Ceiling((band.To - band.From) / band.Spacing - 1e-9));
+            // As faixas das pontas têm o mesmo passo, o do detalhamento; a do meio é a outra.
+            var middle = bands.MaxBy(x => x.Spacing);
+            var (left, right) = (-middle.Spacing / 2, m.Length + middle.Spacing / 2);
+            if (bands[0] != middle)
+            {
+                var (n, s) = (Fill(bands[0]), bands[0].Spacing);
+                sets.Add((s / 2, n, s));
+                left = s / 2 + (n - 1) * s;
+            }
+
+            if (bands[^1] != middle)
+            {
+                var (n, s) = (Fill(bands[^1]), bands[^1].Spacing);
+                right = m.Length - s / 2 - (n - 1) * s;
+                sets.Add((right, n, s));
+            }
+
+            var count = (int)Math.Ceiling((right - left) / middle.Spacing - 1e-9) - 1;
+            if (count > 0)
+                sets.Add(((left + right - (count - 1) * middle.Spacing) / 2, count, middle.Spacing));
+        }
+
+        foreach (var (x0, n, s) in sets.OrderBy(x => x.X0))
+        {
             list.Add(new RebarPlacement(mark, RebarKind.Stirrup, t,
                 [At(x0, e, e), At(x0, b - e, e), At(x0, b - e, h - e), At(x0, e, h - e)], 135, Math.Max(5 * t, 0.05),
                 (t <= 0.010 + 1e-9 ? 3 : 4) * t, n, s, ex));
@@ -660,6 +693,8 @@ public sealed partial class ConcreteMemberDesigner
         // Nenhum ponto pede o passo da ponta (o d daqui não desconta as vigas cruzadas): fica o do detalhamento, com a
         // contagem dele; o passo do meio com a contagem da ponta punha o último estribo além do nó.
         if (left <= 1e-9 && right >= length - 1e-9)
+            return whole;
+        if (right - left < mid)
             return whole;
         var bands = new List<(double, double, double)>();
         if (left > 1e-9) bands.Add((0, left, end));
