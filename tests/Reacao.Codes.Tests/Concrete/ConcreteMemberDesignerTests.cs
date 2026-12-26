@@ -37,18 +37,30 @@ public class ConcreteMemberDesignerTests
     [Fact]
     public void Viga_sob_laje_de_malha_grossa_fica_com_pendencia()
     {
-        // Viga de 6 m na borda de uma laje 6 × 4: malha de 1 m (> ℓ/12 = 0,5 m) deixa a viga com esforço a menos
-        // (comparação com o prédio de 16 pavimentos da UFRJ, frente de memoriais); 0,4 m não.
+        // Viga de 6 m na borda de uma laje: com malha grossa a viga fica com esforço a menos (prédio de 16 pavimentos da
+        // UFRJ, frente de memoriais). A laje em esquadro sai em quadriláteros refinados junto aos pilares e não precisa de
+        // aviso (Reacao.Solver.Tests.SlabBeamShearMeshTests); a de lado torto sai em triângulos sem refino, e as cascas
+        // lançadas à mão também não refinam: pendência acima de 0,25 m.
         var forces = new Forces([new(0, 0, 0, 100, 0, -60, 0), new(3, 0, 0, 0, 0, 60, 0), new(6, 0, 0, -100, 0, -60, 0)]);
-        Assert.DoesNotContain(new ConcreteMemberDesigner().Check(Model(0.20, 0.50, MemberRole.Beam, 6), forces).Single().Notes,
-            n => n.Id == "MALHA_LAJE_GROSSA");
-        foreach (var (mesh, coarse) in new[] { (1.0, true), (0.4, false) })
+        bool Pending(StructuralModel model) => new ConcreteMemberDesigner().Check(model, forces).Single().Notes.Any(n => n.Id == "MALHA_LAJE_GROSSA" && PendingChecks.IsPending(n));
+        var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        Assert.False(Pending(Model(0.20, 0.50, MemberRole.Beam, 6)));
+        foreach (var (mesh, skewed, expected) in new[] { (1.0, false, false), (1.0, true, true), (0.25, true, false) })
         {
             var model = Model(0.20, 0.50, MemberRole.Beam, 6);
-            var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
-            model.SetPlate(new Plate(1, [new(0, 0, 0), new(6, 0, 0), new(6, 4, 0), new(0, 4, 0)], 0.12, concrete, mesh));
-            var r = new ConcreteMemberDesigner().Check(model, forces).Single();
-            Assert.Equal(coarse, r.Notes.Any(n => n.Id == "MALHA_LAJE_GROSSA" && PendingChecks.IsPending(n)));
+            model.SetPlate(new Plate(1, [new(0, 0, 0), new(6, 0, 0), new(skewed ? 7 : 6, 4, 0), new(0, 4, 0)], 0.12, concrete, mesh));
+            Assert.Equal(expected, Pending(model));
+        }
+
+        foreach (var (size, expected) in new[] { (1.0, true), (0.25, false) })
+        {
+            var model = Model(0.20, 0.50, MemberRole.Beam, 6);
+            var n = (int)Math.Round(6 / size);
+            var row = Enumerable.Range(0, n + 1).Select(i => i == 0 ? model.GetNode(1) : i == n ? model.GetNode(2) : model.AddNode(10 + i, i * size, 0, 0)).ToArray();
+            var back = Enumerable.Range(0, n + 1).Select(i => model.AddNode(100 + i, i * size, size, 0)).ToArray();
+            for (var i = 0; i < n; i++)
+                model.AddShell(new ShellElement(i + 1, row[i], row[i + 1], back[i + 1], back[i], 0.12, concrete));
+            Assert.Equal(expected, Pending(model));
         }
     }
 
