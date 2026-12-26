@@ -367,12 +367,19 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var steel = BeamSteel(stations, sign, flange, b, h, d, edge, concrete);
             if (ms <= 0 || steel <= 0)
                 continue;
-            double phi;
-            try { phi = Detailing.BarChoice.ForArea(steel, b, cover, criteria.StirrupDiameter, criteria.Aggregate, criteria.BarDiameters).Diameter; }
-            catch (ArgumentException) { phi = criteria.BarDiameters.Max(); }
             var width = flange is not null && sign > 0 ? flange.Width : b;
-            var sigma = BeamCracking.SteelStress(width, d, steel, ms);
-            var rho = steel / (b * Math.Min(edge + 7.5 * phi, h / 2));
+            // As das barras desenhadas (a BarChoice arredonda para cima); se não atende, as barras que atendem
+            // (CrackBars), que o detalhamento também usa. Só reprova quando nem assim fecha.
+            Detailing.ChosenBars chosen;
+            try { chosen = Detailing.BarChoice.ForArea(steel, b, cover, criteria.StirrupDiameter, criteria.Aggregate, criteria.BarDiameters); }
+            catch (ArgumentException) { chosen = new(2, criteria.BarDiameters.Max(), 1); }
+            var raised = false;
+            if (CrackWidth(chosen, ms, width, b, h, d, edge, concrete) > limit
+                && CrackBars(steel, ms, width, b, h, d, edge, cover, criteria, concrete, limit) is { } better)
+                (chosen, raised) = (better, true);
+            var (phi, area) = (chosen.Diameter, Math.Max(steel, chosen.Area));
+            var sigma = BeamCracking.SteelStress(width, d, area, ms);
+            var rho = area / (b * Math.Min(edge + 7.5 * phi, h / 2));
             var wk = BeamCracking.Width(phi, sigma, rho, concrete).Wk;
             var u = wk / limit;
             if (worst is not null && u <= worst.Utilization)
@@ -380,12 +387,40 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             worst = new MemberCheck("FISSURACAO", "Abertura de fissuras", Norm with { Item = "17.3.3.2 e Tabela 13.4" }, frequent, at.X, u,
                 Step("FISSURACAO", sign > 0 ? "Abertura de fissuras na face de baixo" : "Abertura de fissuras na face de cima", "wk ≤ wk,lim", u,
                     Sym("Mfreq", ms, "kN·m", "momento da combinação frequente"), Sym("As", steel * 1e4, "cm²", "armadura do ELU"),
+                    Sym("As,adot", area * 1e4, "cm²", raised ? $"{chosen}, aumentada para a abertura de fissuras" : $"{chosen}, barras adotadas"),
                     Sym("φ", phi, "m", "bitola das barras"), Sym("σs", sigma, "kN/m²", "tensão no aço no estádio II (αe = 15)"),
                     Sym("ρr", rho, "", "taxa na área de envolvimento"), Sym("wk", wk, "m", "abertura característica"),
                     Sym("wk,lim", limit, "m", "limite da Tabela 13.4"))) { Forces = at };
         }
 
         return worst;
+    }
+
+    // wk (17.3.3.2) com as barras dadas, σs no estádio II e Acr até 7,5φ do eixo.
+    private static double CrackWidth(Detailing.ChosenBars bars, double ms, double width, double b, double h, double d, double edge,
+        ConcreteDesignParameters concrete) =>
+        BeamCracking.Width(bars.Diameter, BeamCracking.SteelStress(width, d, bars.Area, ms), bars.Area / (b * Math.Min(edge + 7.5 * bars.Diameter, h / 2)), concrete).Wk;
+
+    /// <summary>
+    /// Menor armadura (área, depois menor bitola) das bitolas do critério que atende wk ≤ limite no momento frequente,
+    /// a partir da As do ELU, até 2 camadas e o dobro da As; nula se nenhuma atende. Como o projetista faz quando passa
+    /// pouco do limite: desce a bitola ou aumenta a área.
+    /// </summary>
+    internal static Detailing.ChosenBars? CrackBars(double steel, double ms, double width, double b, double h, double d, double edge, double cover,
+        ConcreteCriteria criteria, ConcreteDesignParameters concrete, double limit)
+    {
+        var free = b - 2 * (cover + criteria.StirrupDiameter);
+        return criteria.BarDiameters.SelectMany(phi =>
+            {
+                var gap = Math.Max(Math.Max(0.020, phi), 1.2 * criteria.Aggregate);
+                var perLayer = (int)Math.Floor((free + gap) / (phi + gap) + 1e-9);
+                var a = Math.PI * phi * phi / 4;
+                var first = Math.Max(2, (int)Math.Ceiling(steel / a - 1e-9));
+                return perLayer < 2 ? [] : Enumerable.Range(first, Math.Max(0, Math.Min(2 * perLayer, (int)Math.Floor(2 * steel / a)) - first + 1))
+                    .Select(n => new Detailing.ChosenBars(n, phi, (int)Math.Ceiling((double)n / perLayer)));
+            })
+            .Where(c => CrackWidth(c, ms, width, b, h, d, edge, concrete) <= limit)
+            .OrderBy(c => c.Area).ThenBy(c => c.Diameter).FirstOrDefault();
     }
 
     private static bool IsRole(StructuralModel model, Member o, MemberRole role) => IsConcrete(o.Material) && model.EffectiveDesign(o).Role == role;
