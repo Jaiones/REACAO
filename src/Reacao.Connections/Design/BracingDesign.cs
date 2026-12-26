@@ -1303,6 +1303,47 @@ public static class BracingDesign
             return (1, null);
         }
 
+        // Banzo circular: o pé de cada barra na parede, como elipse em (posição ao longo do eixo, ângulo em volta): centro onde o
+        // eixo da barra fura a parede, x = d₀/(2·tg θ), meio comprimento d/(2·sen θ) e meio ângulo asen(d/d₀). Pés de planos
+        // diferentes que se cruzam não formam nó em vários planos de tabela nenhuma (achado da ponte OpenSees, 26/12).
+        // shortcut: só no banzo circular; no retangular os planos caem em faces diferentes, conferir os cantos se aparecer caso.
+        if (!rectangular && Section(chord) is { Shape: BraceShape.CircularTube } cs)
+        {
+            var across = Vector3.Cross(axis, own);
+            (double X, double Psi, double L, double A)? Foot(Member m)
+            {
+                if (Section(m) is not { } bs)
+                {
+                    return null;
+                }
+
+                var d = BracingTemplates.Direction(m, node);
+                var c = Vector3.Dot(d, axis);
+                var sin = Math.Sqrt(Math.Max(1e-9, 1 - c * c));
+                var side = Side(m);
+                return (cs.Width / 2 * c / sin, Math.Atan2(Vector3.Dot(side, across), Vector3.Dot(side, own)), bs.Width / (2 * sin), Math.Asin(Math.Min(1, bs.Width / cs.Width)));
+            }
+
+            if (Foot(brace) is { } f0)
+            {
+                foreach (var o in others)
+                {
+                    if (Foot(o) is not { } f)
+                    {
+                        continue;
+                    }
+
+                    var dpsi = Math.Abs(Math.IEEERemainder(f.Psi - f0.Psi, 2 * Math.PI));
+                    if (Math.Pow((f.X - f0.X) / (f.L + f0.L), 2) + Math.Pow(dpsi / (f.A + f0.A), 2) < 1)
+                    {
+                        return (1, $"Pés das barras {brace.Id} e {o.Id}, em planos diferentes, se cruzam na parede do banzo (meio ângulo dos pés "
+                            + $"{f0.A * 180 / Math.PI:0.0}° e {f.A * 180 / Math.PI:0.0}°, {dpsi * 180 / Math.PI:0}° entre os planos): nenhuma tabela da EN 1993-1-8 "
+                            + "cobre esse nó, que fica pendente (afaste as barras, use cartela ou chapa de nó).");
+                    }
+                }
+            }
+        }
+
         var crossed = group.Count == 1 && Crossed(model, node, chord, brace);
         var type = group.Count switch { 2 => "K", 3 => "KT", _ => crossed ? "X" : "T" };
         string TypeOf(Member o) => others.Any(p => p.Id != o.Id && Vector3.Dot(Side(o), Side(p)) < -0.99) ? "X"

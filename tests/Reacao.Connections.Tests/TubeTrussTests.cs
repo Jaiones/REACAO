@@ -82,6 +82,15 @@ public class TubeTrussTests
         var mixed = BracingDesign.Multiplanar(k, forces, 1, kb[0], [kb[2], kb[3]], kb[2]);
         Assert.NotNull(mixed.Outside);
         Assert.Contains("K neste plano com X", mixed.Outside);
+
+        // O mesmo XX com as barras do diâmetro do banzo (β = 1): cada pé cobre meia volta (asen 1 = 90°) e os planos estão a
+        // 90°, então os pés se cruzam (90 + 90 > 90) e o nó fica pendente; com Ø 60,3 o meio ângulo é asen(60,3/114,3) = 31,8° e
+        // 2·31,8° < 90° (acima, sem pendência).
+        var wide = new StructuralModel();
+        var w0 = wide.AddNode(1, 0, 0, 0);
+        var wb = ends.Select((e, i) => wide.AddMember(new Member(i + 1, w0, wide.AddNode(e.Id, e.X, e.Y, e.Z), chord, steel))).ToList();
+        var crossing = BracingDesign.Multiplanar(wide, forces, 1, wb[0], [wb[2]], wb[2]);
+        Assert.Contains("se cruzam", crossing.Outside);
     }
 
     /// <summary>Esforço normal constante por barra numa combinação última só (N &gt; 0 tração).</summary>
