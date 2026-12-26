@@ -184,6 +184,10 @@ internal sealed class RebarWriter(Document doc)
 
             if (moved.Count > 0)
                 _warnings.Add($"Armadura {bar.Key}: o Revit não manteve a posição de {string.Join(", ", moved)}.");
+            // Nas pontas certas a dobra ainda pode estar fora.
+            var bent = bar.Where(h => h.Source.Points.Count > 2 && !h.Source.Stirrup && Distance(h.Rebar, h.Source) > 5 * millimeter).DistinctBy(h => h.Rebar.Id).ToList();
+            if (bent.Count > 0)
+                _warnings.Add($"Armadura {bar.Key}: a dobra de {string.Join(", ", bent.Select(h => h.Source.Mark).Distinct())} saiu até {ModelReader.ToMeters(bent.Max(h => Distance(h.Rebar, h.Source))) * 1000:0} mm do lugar do Reação.");
         }
 
         return _warnings;
@@ -545,6 +549,16 @@ internal sealed class RebarWriter(Document doc)
         if (r.Count > 1)
             rebar.GetShapeDrivenAccessor().SetLayoutAsNumberWithSpacing(r.Count, ModelReader.ToFeet(r.Spacing), barsOnNormalSide: true, includeFirstBar: true, includeLastBar: true);
         Label(rebar, r);
+        // Antes de regenerar: aí o Revit encosta cada trecho da barra dobrada do pilar no cobrimento ou na barra vizinha, e a dobra sai até 70 mm do lugar.
+        if (!r.Stirrup && points.Count > 2 && host is FamilyInstance { StructuralType: StructuralType.Column })
+        {
+            RebarSheet.Try(_warnings, $"Armadura {r.Mark} {name}, lugar da dobra", () =>
+            {
+                using var manager = rebar.GetRebarConstraintsManager();
+                manager.SetPreferredConstraintsToSurfaceForHandles(manager.GetAllHandles().Where(h => h.GetHandleType() != RebarHandleType.OutOfPlaneExtent).ToList());
+            });
+        }
+
         return rebar;
     }
 
