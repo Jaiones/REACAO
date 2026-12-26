@@ -957,8 +957,8 @@ public sealed class SlabChecksTests
         Assert.InRange(side0, 0.45 * 40, 0.55 * 40);
         Assert.InRange(side, 0.9 * side0, 1.1 * side0);
         Assert.InRange(uz, 0, 1.5 * uz0);
-        Assert.Contains(Reacao.Editor.Session.SafetyFixes.All, f => f.Pr == 0 && f.Applies(Model(0.075))); // aviso ao abrir
-        Assert.DoesNotContain(Reacao.Editor.Session.SafetyFixes.All, f => f.Pr == 0 && f.Applies(Model(0)));
+        Assert.Contains(Reacao.Editor.Session.SafetyFixes.All, f => f.Pr == 1455 && f.Applies(Model(0.075))); // aviso ao abrir
+        Assert.DoesNotContain(Reacao.Editor.Session.SafetyFixes.All, f => f.Pr == 1455 && f.Applies(Model(0)));
     }
 
     [Fact]
