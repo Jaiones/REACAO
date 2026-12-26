@@ -17,10 +17,19 @@ public static partial class FoundationDesigner
     /// <param name="concreteColumn">Falso quando o pilar que chega é de aço ou de outro material sem armadura (sem a pendência do cobrimento do pilar).</param>
     /// <param name="columnCover">Cobrimento nominal gravado no pilar que chega (m), pelo critério da barra; nulo = o do <paramref name="criteria"/>.</param>
     /// <param name="seismic">Verdadeiro quando o modelo tem sismo: a face de cima da sapata não conta com o concreto simples (24.2).</param>
+    /// <param name="pedestal">Pilarete sob pilar de aço (<see cref="Foundation.Pedestal"/>): os esforços do nó (topo do
+    /// pilarete) descem até a fundação com H·hp e o peso dele, e entra a verificação da armadura do pilarete.</param>
     public static MemberCheckResult Check(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY,
-        ConcreteCriteria? criteria = null, bool concreteColumn = true, double? columnCover = null, bool seismic = false)
+        ConcreteCriteria? criteria = null, bool concreteColumn = true, double? columnCover = null, bool seismic = false,
+        (double Height, bool PlateBuried) pedestal = default)
     {
         ArgumentNullException.ThrowIfNull(f);
+        if (pedestal.Height > 0 && f.Columns.Count == 1)
+        {
+            var (top, c) = (loadsAt, f.Columns[0]);
+            loadsAt = n => n == c.Node ? [.. top(n).Select(l => BelowPedestal(l, c.Ap, c.Bp, pedestal.Height))] : top(n);
+        }
+
         var result = CheckRecord(f, loadsAt, nodeXY, seismic);
         if (result.Checks.Count > 0)
             result = result with { Checks = [.. result.Checks, CoverCheck(f, criteria ?? ConcreteCriteria.Default)] };
@@ -51,6 +60,8 @@ public static partial class FoundationDesigner
                 "Altura do aterro sobre a fundação não informada: o solo e o arrancamento foram verificados só com o peso do concreto. Informe a altura (0 se não houver aterro).")] };
         if (result.Checks.Count > 0 && f.Columns.Count > 0 && WindIncrease(loadsAt(f.Columns[0].Node)) is { } wind)
             result = result with { Notes = [.. result.Notes, wind] };
+        if (f.Columns.Count > 0)
+            result = WithPedestal(f, result, pedestal, loadsAt(f.Columns[0].Node));
         return WithBars(f, f.Columns.Count > 0 ? WithSliding(result, loadsAt(f.Columns[0].Node)) : result);
     }
 
@@ -154,14 +165,14 @@ public static partial class FoundationDesigner
                 // shortcut: sapata isolada só centrada no pilar; deslocada vira divisa ou associada; tratar a excentricidade quando a tela pedir.
                 if (Math.Abs(oa) > 1e-6 || Math.Abs(ob) > 1e-6)
                     return new(node, null, [], [new(CriteriaIssueKind.Error, "SAPATA_DESLOCADA", "Sapata isolada fora do centro do pilar: use sapata de divisa ou associada.")]);
-                return Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value) { Weight = WeightOf(f), SoilFriction = f.SoilFriction, PlainConcreteAllowed = !seismic }, loads);
+                return Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value) { Weight = WeightOf(f) + Pedestal(loads), SoilFriction = f.SoilFriction, PlainConcreteAllowed = !seismic }, loads);
 
             case FoundationKind.PileCap:
                 // Estacas a partir do centro do pilar (o centro do bloco fica a (oa, ob) dele).
                 var piles = f.Piles!.Select(p => (X: p.X + oa, Y: p.Y + ob)).ToArray();
                 return Regular(piles) is { } polygon
                     ? PileCapCheck(node, new PileCapData(piles.Length, polygon.Radius, polygon.Start, f.H, column.Ap, column.Bp, f.PileDiameter!.Value,
-                        f.PileCapacity!.Value, f.Cover, fck) { Weight = WeightOf(f) }, loads)
+                        f.PileCapacity!.Value, f.Cover, fck) { Weight = WeightOf(f) + Pedestal(loads) }, loads)
                     : PileCapAnyLayout(node, f, piles, column, fck, loads);
         }
 
@@ -180,7 +191,7 @@ public static partial class FoundationDesigner
         var (p1a, p1b) = (-oa, -ob);
         var (p2a, p2b) = (p1a + (p2.X - p1.X) * cos + (p2.Y - p1.Y) * sin, p1b - (p2.X - p1.X) * sin + (p2.Y - p1.Y) * cos);
         var soil = f.SoilPressure!.Value;
-        var weight = WeightOf(f);
+        var weight = WeightOf(f) + Pedestal(loads);
         // A associada fica com todas: o pilar 1 tracionado com o 2 comprimido é o caso de maior excentricidade.
         var combined = f.Kind == FoundationKind.CombinedFooting;
         var service = loads.Where(l => !l.Ultimate && (combined || l.N > 0)).ToList();
@@ -243,7 +254,7 @@ public static partial class FoundationDesigner
             // ELU: R1d como no serviço; a sapata são dois balanços a partir da viga (tirante transversal pelas bielas,
             // 22.6.3, com a largura do pilar no lugar da viga) e a compressão junto ao pilar em três faces (22.6.2.2).
             // A viga alavanca leva Md = N1d·e + |M| e Vd = R1d − N1d (fica como pendência: a seção dela não está aqui).
-            var edgeUltimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
+            var edgeUltimate = loads.Where(l => l.Ultimate).Select(OnStruts).Where(l => l.N > 0).ToList();
             var edgeNotes = new List<CriteriaIssue>();
             if (edgeUltimate.Count == 0)
                 edgeNotes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão: a sapata e a viga alavanca não foram verificadas."));
@@ -408,7 +419,7 @@ public static partial class FoundationDesigner
             var (ma, mb) = l.AtBase(f.H);
             // N no pilar (origem) e não no centroide: Mx += −N·cy, My += −N·cx.
             // O peso do bloco atua no centroide das estacas; só em serviço (no ELU as bielas levam só a carga do pilar).
-            var w = l.Ultimate ? 0 : WeightOf(f);
+            var w = l.Ultimate ? 0 : WeightOf(f) + l.PedestalWeight;
             try { return PileCap.Reactions(piles, l.N + w, mb - l.N * cy, ma - l.N * cx); }
             catch (ArgumentException) { return null; }
         }
@@ -431,7 +442,7 @@ public static partial class FoundationDesigner
 
         if (UpliftNote(loads) is { } uplift)
             notes.Add(uplift);
-        var ultimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
+        var ultimate = loads.Where(l => l.Ultimate).Select(OnStruts).Where(l => l.N > 0).ToList();
         if (ultimate.Count == 0)
         {
             notes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));

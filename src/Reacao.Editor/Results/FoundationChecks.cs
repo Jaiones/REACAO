@@ -26,7 +26,7 @@ public static class FoundationChecks
         var overlaps = Overlaps(model);
         return model.Foundations.OrderBy(f => f.Id)
             .Select(f => new FoundationCheck(f, f.Columns.Count > 0 ? f.Columns[0].Node : 0, WithOverlaps(f.Id,
-                FoundationDesigner.Check(f, Loads(model, f, set, forces), XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f), HasSeismic(model)), overlaps)))
+                FoundationDesigner.Check(f, Loads(model, f, set, forces), XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f), HasSeismic(model), f.Pedestal(model)), overlaps)))
             .ToList();
     }
 
@@ -85,8 +85,8 @@ public static class FoundationChecks
         return model.Foundations.Where(f => f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && f.SoilPressure is not null)
             .OrderBy(f => f.Id)
             .Select(f => (f, loads: Loads(model, f, set, forces)))
-            .Where(x => FoundationDesigner.Check(x.f, x.loads, XY(model)).Status == CheckStatus.Fails)
-            .Select(x => FoundationDesigner.Resize(x.f, x.loads, XY(model)))
+            .Where(x => FoundationDesigner.Check(x.f, x.loads, XY(model), pedestal: x.f.Pedestal(model)).Status == CheckStatus.Fails)
+            .Select(x => FoundationDesigner.Resize(x.f, x.loads, XY(model), pedestal: x.f.Pedestal(model)))
             .ToList();
     }
 
