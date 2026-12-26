@@ -10,6 +10,12 @@ namespace Reacao.Codes.Concrete.Foundations;
 /// </summary>
 public static class SpreadFooting
 {
+    /// <summary>
+    /// Fração mínima da base comprimida com as cargas características: 2/3 (ABNT NBR 6122:2019, 7.6.2, como citado por
+    /// D. M. L. de Oliveira, trabalho de conclusão da especialização, UFMG, 2025, capítulo 6).
+    /// </summary>
+    public const double MinimumContact = 2.0 / 3;
+
     /// <summary>Rígida quando h ≥ (a − ap)/3 nas duas direções (22.6.1).</summary>
     public static bool IsRigid(double a, double b, double ap, double bp, double h) => h >= (a - ap) / 3 && h >= (b - bp) / 3;
 
@@ -31,7 +37,7 @@ public static class SpreadFooting
     /// Flexão numa direção com descolamento (e = M/N &gt; a/6): diagrama triangular no trecho comprimido, de comprimento
     /// 3·(a/2 − e), com σmáx = 2·N/(3·b·(a/2 − e)). Dentro do núcleo, o diagrama trapezoidal de
     /// <see cref="SoilPressure"/> com a sapata toda em contato. Null se e ≥ a/2 (resultante fora da base).
-    /// Contato mínimo (por exemplo 2/3 da base) é critério de projeto geotécnico e fica com quem chama.
+    /// O contato mínimo é <see cref="MinimumContact"/>.
     /// </summary>
     public static (double Max, double ContactLength)? SoilPressureUniaxial(double n, double m, double a, double b)
     {
