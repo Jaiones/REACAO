@@ -126,6 +126,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // Viga que passa por dentro das barras da que a cruza nos nós perde esse φ de altura útil (CrossOffsets).
         var cross = design.Role == MemberRole.Column ? 0 : CrossOffsets(model, m, forces) is var (crossBottom, crossTop) ? Math.Max(crossBottom, crossTop) : 0;
         edge += cross;
+        // Viga baixa demais para as duas faces de armadura (d' ≥ d): reprova só esta barra, com o motivo.
+        if (design.Role != MemberRole.Column && h <= 2 * edge + 1e-9)
+            return Refuse(m, "SECAO_BAIXA", $"Altura de {h * 100:0.#} cm não comporta o cobrimento, o estribo e a armadura nas duas faces (precisa passar de {2 * edge * 100:0.#} cm): aumente a altura da viga.");
         var stations = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
         if (stations.Count == 0)
             return Refuse(m, "SEM_ESFORCOS", "A barra não tem esforços nas combinações últimas.");
@@ -260,6 +263,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         notes.AddRange(Suspension(model, m, h, forces));
         notes.AddRange(CoarseSlabMesh(model, m));
+        checks.AddRange(WebHoles(m, h, criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn), stations, notes));
 
         // Compressão relevante pede flexo-compressão (17.2.5), que a viga não faz: não verificada, em vez de "atende".
         if (-stations.Min(s => s.F.N) > 0.1 * concrete.Fcd * ac)
@@ -379,13 +383,57 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     }
 
     /// <summary>
-    /// Laje maciça apoiada na viga com malha grossa: a carga da casca junto ao pilar desce direto no nó, e a viga perde
-    /// esforço (prédio de 16 pavimentos da UFRJ, contra a malha de 0,25 m: malha de 0,5 m, −3 % no momento e −9 % na
-    /// cortante da ponta; 1 m, −20 % e −39 %). Pendência quando a malha passa de ℓ/12 da viga. shortcut: só a laje com
-    /// uma borda colinear à viga; trocar por uma medida pela reação da casca se aparecer viga dentro da laje.
+    /// Furos na alma (formato 47) pela 13.2.5.1: distância mínima à face (5 cm e 2·c, obrigatória) e as condições a, b e
+    /// c que dispensam a verificação da seção remanescente. Furo que não cumpre a distância reprova; furo dispensado
+    /// atende; os outros ficam com a pendência FURO_SECAO_REMANESCENTE, porque a seção furada não é verificada. A zona
+    /// tracionada vem do sinal do maior momento na seção do furo. shortcut: distância ao apoio medida do nó, e não da face
+    /// do pilar; a condição d (armadura não cortada) fica com quem detalha, como em <see cref="BeamHoles.Check"/>.
+    /// </summary>
+    private static IEnumerable<MemberCheck> WebHoles(Member m, double h, double cover, List<(string Combination, SectionForces F)> stations,
+        List<CriteriaIssue> notes)
+    {
+        var holes = m.WebOpenings.OrderBy(o => o.Position).ToList();
+        var face = Math.Max(0.05, 2 * cover);
+        var pending = new List<string>();
+        for (var k = 0; k < holes.Count; k++)
+        {
+            var o = holes[k];
+            var gap = holes.Where((_, j) => j != k).Select(n => Math.Abs(n.Position - o.Position) - (n.Width + o.Width) / 2)
+                .DefaultIfEmpty(double.PositiveInfinity).Min();
+            var x = stations.MinBy(s => Math.Abs(s.F.X - o.Position)).F.X;
+            var at = stations.Where(s => Math.Abs(s.F.X - x) < 1e-9).MaxBy(s => Math.Abs(s.F.My));
+            var tension = at.F.My >= 0 ? o.Offset < 0 : o.Offset > 0;  // My positivo traciona a face de baixo
+            var toFace = Math.Max(h / 2 - Math.Abs(o.Offset) - o.Height / 2, 0);
+            var toSupport = Math.Max(Math.Min(o.Position, m.Length - o.Position) - o.Width / 2, 0);
+            var r = BeamHoles.Check(new BeamHole(Math.Max(o.Width, o.Height), toFace, toSupport, Math.Max(gap, 1e-9), tension), h, cover);
+            var u = toFace > 0 ? face / toFace : double.PositiveInfinity;
+            if (!r.Allowed || r.Exempt)
+                yield return new MemberCheck("FURO.nbr6118", $"Furo na alma em x = {o.Position:0.##} m", Norm with { Item = "13.2.5.1" }, at.Combination, o.Position, u,
+                    Step("FURO.nbr6118", r.Allowed ? "Furo dispensado da verificação da seção remanescente" : "Distância do furo à face", "dface ≥ máx(5 cm; 2·c)", u,
+                        Sym("dface", toFace, "m", "da borda do furo à face mais próxima"), Sym("c", cover, "m", "cobrimento nominal"),
+                        Sym("ϕfuro", Math.Max(o.Width, o.Height), "m", "maior medida do furo"), Sym("dapoio", toSupport, "m", "do furo ao nó do apoio")))
+                { Forces = at.F };
+            else
+                pending.Add($"x = {o.Position:0.##} m (falha {string.Join(", ", r.Failed)})");
+        }
+
+        if (pending.Count > 0)
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "FURO_SECAO_REMANESCENTE",
+                $"Furo(s) na alma sem a dispensa da 13.2.5.1 ({string.Join("; ", pending)}): a seção remanescente não foi verificada."));
+    }
+
+    /// <summary>
+    /// Laje apoiada na viga com malha grossa: a carga da casca junto ao pilar desce direto no nó, e a viga perde esforço
+    /// (prédio de 16 pavimentos da UFRJ, contra a malha de 0,25 m: malha de 0,5 m, −3 % no momento e −9 % na cortante da
+    /// ponta; 1 m, −20 % e −39 %). A malha de quadriláteros da laje-objeto refina sozinha junto aos pilares e não precisa
+    /// de aviso (Reacao.Solver.Tests.SlabBeamShearMeshTests); a de triângulos (contorno torto) e as cascas lançadas à mão
+    /// não refinam: pendência quando o elemento ao longo da viga passa de 0,25 m, que fica a 3 % da cortante. shortcut: a
+    /// laje-objeto só conta com uma borda colinear à viga; trocar por uma medida pela reação da casca se aparecer viga
+    /// dentro de laje de contorno torto.
     /// </summary>
     private static IEnumerable<CriteriaIssue> CoarseSlabMesh(StructuralModel model, Member m)
     {
+        const double fine = 0.25;
         var (a, b) = (m.StartPoint, m.EndPoint);
         var dir = (b - a).Normalized();
         static double ToSegment(Vector3 x, Vector3 p, Vector3 q)
@@ -395,15 +443,34 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             return (x - (p + pq * t)).Length;
         }
 
-        var coarse = model.Plates.Where(p => p.Kind == PlateKind.Slab && p.MeshSize > m.Length / 12 + 1e-9).FirstOrDefault(p =>
+        var coarse = model.Plates.Where(p => p.Kind == PlateKind.Slab && p.MeshSize > fine + 1e-9 && !Reacao.Core.Preprocessing.AnalysisModel.RefinesAtColumns(p)).FirstOrDefault(p =>
             Enumerable.Range(0, p.Outline.Count).Any(e =>
             {
                 var (p0, p1) = (p.Outline[e], p.Outline[(e + 1) % p.Outline.Count]);
                 return Math.Abs(Vector3.Dot((p1 - p0).Normalized(), dir)) > 0.999 && ToSegment((a + b) * 0.5, p0, p1) < 0.01;
             }));
         if (coarse is not null)
+        {
             yield return new CriteriaIssue(CriteriaIssueKind.Note, "MALHA_LAJE_GROSSA",
-                $"A laje {coarse.Id} apoiada nesta viga tem malha de {coarse.MeshSize:0.##} m, acima de ℓ/12 = {m.Length / 12:0.##} m: parte da carga da laje desce direto no pilar, e o momento e a cortante da viga podem estar abaixo do real. Refine a malha da laje.");
+                $"A laje {coarse.Id} apoiada nesta viga tem malha de triângulos de {coarse.MeshSize:0.##} m, acima de {fine:0.##} m, que não refina junto aos pilares: parte da carga da laje desce direto no pilar, e o momento e a cortante da viga podem estar abaixo do real. Refine a malha da laje ou deixe o contorno em esquadro.");
+            yield break;
+        }
+
+        // Cascas de laje lançadas à mão (não as da malha das placas) com um lado sobre a viga saindo de uma ponta dela.
+        static Vector3 P(Node n) => new(n.X, n.Y, n.Z);
+        bool Flat(ShellElement s) => Math.Abs(Vector3.Cross(P(s.Nodes[1]) - P(s.Nodes[0]), P(s.Nodes[2]) - P(s.Nodes[0])).Normalized().Z) > 0.7;
+        bool AtEnd(Vector3 x) => (x - a).Length < 0.01 || (x - b).Length < 0.01;
+        var longest = model.Shells.Where(s => s.Id < Reacao.Core.Preprocessing.AnalysisModel.PlateShellBlock && Flat(s))
+            .SelectMany(s => s.Nodes.Select((n, i) => (P: P(n), Q: P(s.Nodes[(i + 1) % s.Nodes.Count]))))
+            .Where(e => ToSegment(e.P, a, b) < 0.01 && ToSegment(e.Q, a, b) < 0.01 && (AtEnd(e.P) || AtEnd(e.Q)))
+            .Select(e => (e.Q - e.P).Length)
+            .DefaultIfEmpty(0)
+            .Max();
+        if (longest > fine + 1e-9)
+        {
+            yield return new CriteriaIssue(CriteriaIssueKind.Note, "MALHA_LAJE_GROSSA",
+                $"As cascas lançadas sobre esta viga têm lado de {longest:0.##} m ao longo dela, acima de {fine:0.##} m, e não refinam junto aos pilares: parte da carga desce direto no pilar, e o momento e a cortante da viga podem estar abaixo do real. Refine as cascas junto aos pilares ou lance a laje como laje.");
+        }
     }
 
     /// <summary>

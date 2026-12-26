@@ -213,7 +213,7 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
         {
             Title = title,
             Width = 640,
-            Height = 220,
+            Height = Math.Clamp(120 + 26 * rows.Count, 220, 640), // a comparação entre revisões tem uma linha por mudança
             ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = grid,

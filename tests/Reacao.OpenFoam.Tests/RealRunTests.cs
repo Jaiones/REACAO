@@ -92,9 +92,38 @@ public class RealRunTests
         }
     }
 
-    private sealed class Steps : IProgress<OpenFoamProgress>
+    /// <summary>Cancelar durante o solver, pela pasta de trabalho: nenhum processo do caso sobra e a pasta de trabalho some.</summary>
+    [Fact]
+    public async Task Cancel_during_the_solver_leaves_no_process_behind()
+    {
+        var bashrc = Environment.GetEnvironmentVariable("REACAO_OPENFOAM");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(bashrc), "OpenFOAM não indicado (REACAO_OPENFOAM).");
+        var installation = OpenFoamLocator.Locate(bashrc)!;
+        var foamCase = OpenFoamCaseBuilder.Build(OpenFoamCaseTests.Shed(), Reacao.Codes.Nbr.Nbr6123.Edition2023, 30, 1,
+            Reacao.Codes.Nbr.TerrainCategory.III, null, 3, 0, installation.Line, MeshLevel.Coarse);
+        var dir = Path.Combine(Path.GetTempPath(), "Ambiente de Trabalho " + Guid.NewGuid().ToString("N"));
+        var before = Directory.Exists("/tmp/reacao-openfoam") ? Directory.GetDirectories("/tmp/reacao-openfoam").ToHashSet() : [];
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var steps = new Steps(p => { if (p.Step == foamCase.Solver && p.Fraction > 0.3) cancel.Cancel(); });
+        try
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                OpenFoamRunner.RunAsync(installation, foamCase, dir, TimeSpan.FromMinutes(20), cancel.Token, steps));
+            await Task.Delay(2000, TestContext.Current.CancellationToken);
+            Assert.False(File.Exists(Path.Combine(dir, OpenFoamRunner.ResumeFile)));
+            Assert.DoesNotContain(Directory.GetDirectories("/tmp/reacao-openfoam"), d => !before.Contains(d)); // pasta de trabalho apagada
+            // Roda sozinho: nenhum outro caso aberto nesta máquina durante o teste.
+            Assert.DoesNotContain(System.Diagnostics.Process.GetProcesses(), p => p.ProcessName is "simpleFoam" or "foamRun" or "mpirun");
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
+
+    private sealed class Steps(Action<OpenFoamProgress>? onReport = null) : IProgress<OpenFoamProgress>
     {
         public List<OpenFoamProgress> All { get; } = [];
-        public void Report(OpenFoamProgress value) { lock (All) All.Add(value); }
+        public void Report(OpenFoamProgress value) { lock (All) All.Add(value); onReport?.Invoke(value); }
     }
 }

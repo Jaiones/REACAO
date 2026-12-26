@@ -158,7 +158,8 @@ public class Nbr8681Tests
     /// <summary>
     /// Serviço, mesmo caso pequeno, à mão (NBR 8681:2025, 5.1.5.2 a 5.1.5.4): quase permanente G + ψ2·Q;
     /// frequente G + ψ1·Q1 + ψ2·Qj; rara G + Q1 + ψ1·Qj. Com ψ2 do vento igual a zero, o vento some das parcelas
-    /// secundárias e as combinações repetidas são eliminadas.
+    /// secundárias e as combinações repetidas são eliminadas. Só as permanentes (as variáveis todas aliviando) também é
+    /// frequente e rara: a variável que alivia fica de fora, como no ELU.
     /// </summary>
     [Fact]
     public void SmallCaseServiceByHand()
@@ -176,17 +177,42 @@ public class Nbr8681Tests
         Assert.True(Has(quasi, CombinationKind.ServiceQuasiPermanent, all, 1, 0, 0));
 
         var frequent = set.Where(c => c.Kind == CombinationKind.ServiceFrequent).ToList();
-        Assert.Equal(3, frequent.Count);
+        Assert.Equal(4, frequent.Count);
+        Assert.True(Has(frequent, CombinationKind.ServiceFrequent, all, 1, 0, 0));
         Assert.True(Has(frequent, CombinationKind.ServiceFrequent, all, 1, 0.4, 0));
         Assert.True(Has(frequent, CombinationKind.ServiceFrequent, all, 1, 0, 0.3));
         Assert.True(Has(frequent, CombinationKind.ServiceFrequent, all, 1, 0.3, 0.3));
 
         var rare = set.Where(c => c.Kind == CombinationKind.ServiceRare).ToList();
-        Assert.Equal(4, rare.Count);
+        Assert.Equal(5, rare.Count);
+        Assert.True(Has(rare, CombinationKind.ServiceRare, all, 1, 0, 0));
         Assert.True(Has(rare, CombinationKind.ServiceRare, all, 1, 1, 0));
         Assert.True(Has(rare, CombinationKind.ServiceRare, all, 1, 0, 1));
         Assert.True(Has(rare, CombinationKind.ServiceRare, all, 1, 1, 0.3));
         Assert.True(Has(rare, CombinationKind.ServiceRare, all, 1, 0.4, 1));
+    }
+
+    /// <summary>
+    /// Vento na montagem (ação de construção, natureza vento): nas combinações especiais o vento do prédio pronto não o
+    /// acompanha (só um vento de cada vez); a sobrecarga continua com ψ0. Fora delas, o vento de montagem não entra.
+    /// </summary>
+    [Fact]
+    public void ErectionWindIsNotAccompaniedByTheFinishedBuildingWind()
+    {
+        var (model, criteria) = Start();
+        criteria.Options[Nbr8681.OptionKeys.FavorablePermanent] = "nao";
+        var g = Case(model, "G", LoadNature.Permanent, "pp-metalica");
+        var q = Case(model, "Q", LoadNature.Variable, psi: "uso-com-predominancia");
+        var w = Case(model, "Vento", LoadNature.Wind);
+        var m = Case(model, "Vento montagem 0°", LoadNature.Wind);
+        m.Occurrence = LoadOccurrence.SpecialOrConstruction;
+        var set = Code.Generate(model, criteria);
+        var special = set.Combinations.Where(c => c.Kind == CombinationKind.UltimateSpecial).ToList();
+        Assert.NotEmpty(special);
+        Assert.All(special, c => Assert.Contains(c.Terms, t => ReferenceEquals(t.Case, m)));
+        Assert.All(special, c => Assert.DoesNotContain(c.Terms, t => ReferenceEquals(t.Case, w) && t.Factor != 0));
+        Assert.Contains(special, c => c.Terms.Any(t => ReferenceEquals(t.Case, q) && t.Factor > 0));
+        Assert.DoesNotContain(set.Combinations, c => c.Kind is not CombinationKind.UltimateSpecial && c.Terms.Any(t => ReferenceEquals(t.Case, m)));
     }
 
     /// <summary>

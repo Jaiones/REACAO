@@ -238,9 +238,10 @@ public static partial class FoundationDesigner
         var concrete = new ConcreteDesignParameters(c.FckMPa);
         var positions = Enumerable.Range(0, c.Piles).Select(i => c.StartAngle + 2 * Math.PI * i / c.Piles)
             .Select(t => (c.Radius * Math.Cos(t), c.Radius * Math.Sin(t))).ToArray();
-        // Blévot: a biela parte a ap/4 do centro com duas estacas e a ap·√2/4 com mais (pilar tomado pelo maior lado).
-        var side = Math.Max(c.Ap, c.Bp);
-        var offset = c.Piles == 2 ? side / 4 : side * Math.Sqrt(2) / 4;
+        // Blévot: a biela parte a ap/4 do centro com duas estacas (ap medido na linha delas) e a ap·√2/4 com mais. O pilar
+        // retangular entra pelo menor lado: pelo maior, os tirantes da outra direção não fechavam o equilíbrio.
+        var (across, along) = (Math.Abs(Math.Sin(c.StartAngle)), Math.Abs(Math.Cos(c.StartAngle)));
+        var offset = c.Piles == 2 ? Math.Min(c.Ap / 4 / Math.Max(along, 1e-9), c.Bp / 4 / Math.Max(across, 1e-9)) : Math.Min(c.Ap, c.Bp) * Math.Sqrt(2) / 4;
         var pileArea = Math.PI * c.PileDiameter * c.PileDiameter / 4;
 
         var service = loads.Where(l => !l.Ultimate).ToList();
@@ -250,12 +251,14 @@ public static partial class FoundationDesigner
             checks.Add(Worst(service.Select(l =>
             {
                 var (ma, mb) = l.AtBase(c.H);
-                var r = PileCap.Reactions(positions, l.N + c.Weight, mb, ma);
-                var u = r.Min() < 0 ? double.PositiveInfinity : r.Max() / c.PileCapacity;
+                double[]? r = null;
+                try { r = PileCap.Reactions(positions, l.N + c.Weight, mb, ma); }
+                catch (ArgumentException) { } // duas estacas e momento fora da linha delas
+                var u = r is null || r.Min() < 0 ? double.PositiveInfinity : r.Max() / c.PileCapacity;
                 return new MemberCheck("ESTACAS", "Carga nas estacas", Norm with { Item = "22.7" }, l.Combination, 0, u,
                     Step("ESTACAS", "Estaca mais carregada", "Rmáx ≤ Radm, sem tração", u,
-                        Sym("N", l.N, "kN", "força normal de serviço"), Sym("W", c.Weight, "kN", "peso do bloco e do aterro"), Sym("Rmáx", r.Max(), "kN", "maior reação"),
-                        Sym("Rmín", r.Min(), "kN", "menor reação (negativa: estaca tracionada)"), Sym("Radm", c.PileCapacity, "kN", "carga admissível")));
+                        Sym("N", l.N, "kN", "força normal de serviço"), Sym("W", c.Weight, "kN", "peso do bloco e do aterro"), Sym("Rmáx", r?.Max() ?? double.NaN, "kN", "maior reação"),
+                        Sym("Rmín", r?.Min() ?? double.NaN, "kN", "menor reação (negativa: estaca tracionada)"), Sym("Radm", c.PileCapacity, "kN", "carga admissível")));
             })));
 
         var ultimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
@@ -267,13 +270,17 @@ public static partial class FoundationDesigner
             var results = ultimate.Select(l =>
             {
                 var (ma, mb) = l.AtBase(c.H);
-                return (Load: l, R: PileCap.DesignWithMoments(c.Piles, c.Radius, offset, l.N, mb, ma, c.D, columnArea, pileArea, concrete, c.StartAngle));
+                PileCapResult? cap = null;
+                try { cap = PileCap.DesignWithMoments(c.Piles, c.Radius, offset, l.N, mb, ma, c.D, columnArea, pileArea, concrete, c.StartAngle).Cap; }
+                catch (ArgumentException) { notes.RemoveAll(n => n.Id == "ESTACAS_EM_LINHA"); notes.Add(InLine); }
+                return (Load: l, Cap: cap);
             }).ToList();
-            var first = results[0].R.Cap;
+            // O ângulo não depende da carga.
+            var first = PileCap.Design(c.Piles, c.Radius, offset, 1, c.D, columnArea, pileArea, concrete);
             if (!first.AngleOk)
                 notes.Add(new(CriteriaIssueKind.Error, "ANGULO_BIELA", $"tg θ = {first.TanTheta:0.00} fora de 0,57 a 2 (22.3.1): mude a altura ou o espaçamento.", Norm with { Item = "22.3.1" }));
-            checks.Add(Worst(results.Select(x => Strut("BIELA_PILAR", "Biela junto ao pilar", x.Load, x.R.Cap.StressAtColumn, x.R.Cap.LimitAtColumn, x.R.Cap))));
-            checks.Add(Worst(results.Select(x => Strut("BIELA_ESTACA", "Biela junto às estacas", x.Load, x.R.Cap.StressAtPile, x.R.Cap.LimitAtPile, x.R.Cap))));
+            checks.Add(Worst(results.Select(x => Strut("BIELA_PILAR", "Biela junto ao pilar", x.Load, x.Cap?.StressAtColumn, x.Cap?.LimitAtColumn, x.Cap))));
+            checks.Add(Worst(results.Select(x => Strut("BIELA_ESTACA", "Biela junto às estacas", x.Load, x.Cap?.StressAtPile, x.Cap?.LimitAtPile, x.Cap))));
         }
 
         if (UpliftNote(loads) is { } note)
@@ -281,12 +288,15 @@ public static partial class FoundationDesigner
         return WithSliding(new(nodeId, null, checks, notes), loads);
     }
 
-    private static MemberCheck Strut(string id, string title, FoundationLoad l, double stress, double limit, PileCapResult cap) =>
-        new(id, title, Norm with { Item = "22.7 e 22.3.2" }, l.Combination, 0, stress / limit,
-            Step(id, title, "σ ≤ fcd,lim", stress / limit,
-                Sym("Nd", l.N, "kN", "força normal de cálculo"), Sym("tg θ", cap.TanTheta, "", "inclinação da biela"),
-                Sym("σ", stress, "kPa", "tensão na biela"), Sym("fcd,lim", limit, "kPa", "limite do nó (22.3.2)"),
-                Sym("FSd", cap.TieForce, "kN", "força em cada tirante"), Sym("As", cap.TieSteel * 1e4, "cm²", "armadura de cada tirante")));
+    private static readonly CriteriaIssue InLine = new(CriteriaIssueKind.Error, "ESTACAS_EM_LINHA",
+        "Estacas em linha com momento fora da linha delas: o bloco sozinho não resiste. Preveja viga de travamento ou estacas fora da linha.", Norm with { Item = "22.7" });
+
+    private static MemberCheck Strut(string id, string title, FoundationLoad l, double? stress, double? limit, PileCapResult? cap) =>
+        new(id, title, Norm with { Item = "22.7 e 22.3.2" }, l.Combination, 0, stress / limit ?? double.PositiveInfinity,
+            Step(id, title, "σ ≤ fcd,lim", stress / limit ?? double.PositiveInfinity,
+                Sym("Nd", l.N, "kN", "força normal de cálculo"), Sym("tg θ", cap?.TanTheta ?? double.NaN, "", "inclinação da biela"),
+                Sym("σ", stress ?? double.NaN, "kPa", "tensão na biela"), Sym("fcd,lim", limit ?? double.NaN, "kPa", "limite do nó (22.3.2)"),
+                Sym("FSd", cap?.TieForce ?? double.NaN, "kN", "força em cada tirante"), Sym("As", (cap?.TieSteel ?? double.NaN) * 1e4, "cm²", "armadura de cada tirante")));
 
     // Bloco tracionado no ELU: as estacas trabalham à tração, o que esta verificação não cobre; erro com a combinação.
     internal static CriteriaIssue? UpliftNote(IReadOnlyList<FoundationLoad> loads) =>

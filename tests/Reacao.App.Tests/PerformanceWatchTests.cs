@@ -8,7 +8,7 @@ using Xunit;
 namespace Reacao.App.Tests;
 
 /// <summary>
-/// Vigia de desempenho: o caminho do usuário em três modelos, com teto de tempo e de memória alocada por passo. Roda à
+/// Vigia de desempenho: o caminho do usuário em quatro modelos, com teto de tempo e de memória alocada por passo. Roda à
 /// parte (.github/workflows/desempenho.yml), e à mão, em Release e sem outro programa pesado aberto, com
 /// <c>DOTNET_gcServer=1 dotnet test tests/Reacao.App.Tests -c Release --filter PerformanceWatch -- xUnit.Explicit=on</c>.
 /// O tempo varia com a máquina: o teto é 3 vezes o medido em 25/12/2026 (4 núcleos, 16 GB), com no mínimo 5 s. A memória
@@ -57,6 +57,36 @@ public sealed class PerformanceWatchTests : IDisposable
         await Step("gerar ligações", 14, 28, GenerateConnections);
         await Step("calcular com as ligações", 46, 49, () => Vm.RunAnalysisAsync());
         await Step("memorial", 83, 133, Memorial);
+        await Close();
+    }
+
+    /// <summary>Galpão 20 × 30 m do gerador ao PDF, só pela tela.</summary>
+    [Fact(Explicit = true)]
+    public async Task Shed_from_generator_to_pdf()
+    {
+        Vm.Registry.Run("file.new");
+        Vm.Registry.Run("model.generators");
+        var g = Vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        g.ShedSagRodsText = "1";
+        g.ShedGirtsText = "3";
+        g.ShedGableEnds = true;
+        Assert.True(g.Generate(), g.Message);
+        Vm.Registry.Run("loads.wind");
+        Vm.Wind!.V0 = "30";
+        Vm.Wind.GenerateCommand.Execute(null);
+        await Step("calcular", 2.8, 0.8, () => Vm.RunAnalysisAsync());
+        await Step("verificar", 2.9, 1.8, () => Vm.OpenMemberChecksAsync());
+        await Step("gerar ligações", 7, 3.3, GenerateConnections);
+        await Step("calcular com as ligações", 0.8, 0.8, () => Vm.RunAnalysisAsync());
+        await Step("verificar ligações", 11, 20, () => Vm.OpenConnectionChecksAsync());
+        var html = "";
+        await Step("memorial", 2.5, 2.2, async () =>
+        {
+            Vm.OpenMemorial();
+            html = (await Vm.Memorial!.BuildAsync())!.ToHtml();
+        });
+        await Step("PDF", 6.5, 1.5, () => Task.Run(() => Reacao.App.Services.MemorialPdf.Write(html, Stream.Null)));
         await Close();
     }
 

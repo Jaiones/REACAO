@@ -16,7 +16,7 @@ public sealed class GlobalStabilityTests : IDisposable
 
     public void Dispose() => _s.Dispose();
 
-    private static string Frame()
+    private static string Frame(double gravity = 1)
     {
         var m = new StructuralModel();
         var steel = new Material("aço", 200e6, 0, 77e6);
@@ -34,7 +34,7 @@ public sealed class GlobalStabilityTests : IDisposable
         m.AddSupport(new Support(m.GetNode(2), [true, true, true, true, true, true]));
         var lc = new LoadCase("F");
         foreach (var (n, fx, fz) in new[] { (3, 10.0, -100.0), (4, 0, -100), (5, 5, -50), (6, 0, -50) })
-            lc.Add(new NodalLoad(m.GetNode(n), Fx: fx, Fz: fz));
+            lc.Add(new NodalLoad(m.GetNode(n), Fx: fx, Fz: gravity * fz));
         m.AddLoadCase(lc);
         m.AddCombination("ELU", (lc, 1.0));
         return ModelFile.ToJson(m);
@@ -61,6 +61,29 @@ public sealed class GlobalStabilityTests : IDisposable
         vm.Selected = row;
         Assert.Contains("γz", vm.Trail);
         Assert.Contains("B2", vm.Trail);
+    }
+
+    /// <summary>
+    /// Carga vertical enorme com a mesma força horizontal: (Δh/h)·(ΣN/ΣH) passa de 1 e o B2 é recusado (instável em 1ª
+    /// ordem). A verificação linear não pode tirar dessa combinação um "pequena deslocabilidade": a deslocabilidade dos
+    /// esforços vem infinita e grande, e a tela mostra a recusa.
+    /// </summary>
+    [Fact]
+    public async Task Refused_B2_is_large_displaceability_not_fixed_nodes()
+    {
+        _s.Vm.Session.OpenJson(Frame(gravity: 5000));
+        _s.Vm.RunAnalysisNow();
+        var set = _s.Vm.ResultsView.Set;
+        var input = StoreyBuilder.Build(set.Model!, set.States.Single(s => s.Name == "ELU").State!, 0)!;
+        Assert.Throws<ArgumentException>(() => GlobalStability.Sway(input.Drifts));
+
+        var sway = new ResultDesignForces(set).Displaceability;
+        Assert.NotNull(sway);
+        Assert.True(double.IsPositiveInfinity(sway.Value.B2));
+        Assert.Equal(SwayClass.Large, sway.Value.Class);
+
+        await _s.Vm.OpenGlobalStabilityAsync();
+        Assert.Contains("B2", Assert.Single(_s.Vm.GlobalStability!.Rows).Note);
     }
 
     [Fact]

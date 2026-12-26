@@ -58,7 +58,7 @@ public static class WaterTankWall
     {
         if (!(t > 0 && d > 0 && d < t && diameter > 0 && crackLimit > 0 && serviceMoment >= 0 && !(ultimateMoment < 0)))
             throw new ArgumentException("Exige espessura, d < t, φ e limite maiores que zero e momentos não negativos.");
-        var uls = RectangularBeamFlexure.Design(1, t, d, t - d, ultimateMoment ?? WaterGammaF * serviceMoment, concrete).As;
+        var uls = RectangularBeamFlexure.DesignSingly(1, t, d, ultimateMoment ?? WaterGammaF * serviceMoment, concrete).As;
         var acr = Math.Min(t - d + 7.5 * diameter, t / 2);
         var steel = uls;
         for (var i = 0; i < 2000; i++, steel *= 1.01)

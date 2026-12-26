@@ -11,7 +11,8 @@ namespace Reacao.Connections.Design;
 /// </summary>
 public sealed record TubeBrace(int Member, double Diameter, double Thickness, double Angle, double Tension, double Compression, double WeldLeg)
 {
-    /// <summary>Cosseno com sinal entre a diagonal e o sentido do banzo (só o nó KT usa, para ordenar os pés ao longo do banzo).</summary>
+    /// <summary>Cosseno com sinal entre a diagonal e o sentido do banzo (o nó KT ordena os pés por ele, e o K/N
+    /// vê se as duas se inclinam para o mesmo lado, como o montante a prumo num banzo inclinado).</summary>
     public double Lean { get; init; }
 
     /// <summary>Há outra diagonal do outro lado do banzo, no mesmo plano (nó X): a face também é limitada pela linha do nó X da tabela 7.2.</summary>
@@ -95,7 +96,7 @@ public static class TubeJointDesign
     internal static (TubeBrace Over, TubeBrace Under, double Ratio)? Overlap(double d0, IReadOnlyList<TubeBrace> braces)
     {
         var g0 = Gap(d0, braces[0], braces[1]);
-        if (g0 >= 0)
+        if (g0 >= 0 || braces[0].Lean * braces[1].Lean > 0) // as duas para o mesmo lado: a conta de pés opostos não vale
         {
             return null;
         }
@@ -174,14 +175,15 @@ public static class TubeJointDesign
         // Domínio de validade (tabela 7.1). Pés sobrepostos: o fabricante afasta o nó (excentricidade até 0,25·d₀); se nem
         // assim, e os pés se sobrepõem de 25 % a 60 % com os eixos no eixo do banzo, fica nó com sobreposição (a diagonal menor
         // apoiada na maior, k_g com g negativo).
-        var e = k ? Offset(x => [Gap(d0 + 2 * x, braces[0], braces[1])], braces[0].Thickness + braces[1].Thickness) : 0;
-        var lap = k && (e > 0.25 * d0 || (e == 0 && Gap(d0, braces[0], braces[1]) < braces[0].Thickness + braces[1].Thickness)) ? Overlap(d0, braces) : null;
+        double Between(double d) => braces[0].Lean * braces[1].Lean > 0 ? Gaps(d, braces)[0] : Gap(d, braces[0], braces[1]);
+        var e = k ? Offset(x => [Between(d0 + 2 * x)], braces[0].Thickness + braces[1].Thickness) : 0;
+        var lap = k && (e > 0.25 * d0 || (e == 0 && Between(d0) < braces[0].Thickness + braces[1].Thickness)) ? Overlap(d0, braces) : null;
         if (lap is not null)
         {
             e = 0;
         }
 
-        var gap = k ? Gap(d0 + 2 * e, braces[0], braces[1]) : double.NaN;
+        var gap = k ? Between(d0 + 2 * e) : double.NaN;
         var limits = new List<(string Name, double Value, double Min, double Max)> { ("d₀/t₀", d0 / t0, 10, 50) };
         limits.AddRange(braces.Select(b => ($"d_{b.Member}/d₀", b.Diameter / d0, 0.2, 1.0d)));
         limits.AddRange(braces.Select(b => ($"θ_{b.Member} (°)", b.Angle * 180 / Math.PI, 30d, 90d)));

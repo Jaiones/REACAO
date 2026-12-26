@@ -90,19 +90,21 @@ public static class AssociatedFootings
                 return t <= c ? 2 * n / c * (1 - t / c) : 0;
             };
         const int steps = 4000;
-        var dx = length / steps;
+        // Os pilares entram como pontos da divisão: o momento do balanço não perde o último trecho.
+        var stations = Enumerable.Range(0, steps + 1).Select(i => length * ((double)i / steps - 0.5)).Concat(new[] { s1, s2 }.Where(x => Math.Abs(x) < length / 2)).Order().ToArray();
         double v = 0, m = 0, vMax = 0, mPos = 0, mNeg = 0;
         var loads = new[] { (S: s1, N: n1, M: m1), (S: s2, N: n2, M: m2) };
-        for (var i = 0; i < steps; i++)
+        for (var i = 0; i < stations.Length - 1; i++)
         {
-            var x0 = -length / 2 + i * dx;
-            var x1 = x0 + dx;
+            var (x0, x1) = (stations[i], stations[i + 1]);
+            var dx = x1 - x0;
             foreach (var l in loads.Where(l => l.S >= x0 && l.S < x1))
             {
                 vMax = Math.Max(vMax, Math.Abs(v));
                 v -= l.N;
                 m += l.M;
                 vMax = Math.Max(vMax, Math.Abs(v));
+                (mPos, mNeg) = (Math.Max(mPos, m), Math.Min(mNeg, m));
             }
             var q = (p(x0) + p(x1)) / 2;
             m += v * dx + q * dx * dx / 2;
@@ -117,7 +119,7 @@ public static class AssociatedFootings
 
     /// <summary>
     /// Viga alavanca da sapata de divisa com a seção dada (bw × h): armadura de cima para Md (tração em cima, 17.2.2),
-    /// estribos pelo modelo I para Vd (17.4.2.2) e a verificação das bielas. Esforços de cálculo da verificação da
+    /// estribos pelo modelo I para Vd (17.4.2.2) e a verificação das bielas; seção que pede armadura de compressão não atende. Esforços de cálculo da verificação da
     /// fundação (Md,viga e Vd,viga, ou o aviso VIGA_ALAVANCA). Unidades kN, m; áreas em m² e m²/m.
     /// </summary>
     public static (double As, double AswPerS, double VRd2, bool Ok) LeverBeam(double md, double vd, double bw, double h, double cover,
@@ -126,6 +128,6 @@ public static class AssociatedFootings
         var d = h - cover - stirrup - 0.01;
         var flexure = Beams.RectangularBeamFlexure.Design(bw, h, d, cover + stirrup + 0.01, md, concrete);
         var shear = Beams.BeamShear.ModelI(bw, d, Math.Abs(vd), concrete);
-        return (flexure.As, shear.AswPerS, shear.VRd2, !flexure.ExceedsMaximum && shear.CrushingOk);
+        return (flexure.As, shear.AswPerS, shear.VRd2, !flexure.ExceedsMaximum && !flexure.DoubleReinforced && shear.CrushingOk);
     }
 }

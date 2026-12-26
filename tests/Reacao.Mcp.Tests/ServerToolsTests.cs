@@ -59,7 +59,7 @@ public sealed class ServerToolsTests
         Assert.Contains("Diga ao usuário que o Reação ainda não faz isso", stair);
         Assert.Contains("Campo \"cor\" não existe", await Call("reacao_analisar_proposta", """[{"tipo":"acrescentar_no","x":1,"y":0,"z":0,"cor":"azul"}]"""));
         Assert.Contains("campo \"tipo\"", await Call("reacao_propor", """[{"x":1}]"""));
-        Assert.Contains("formato errado (em $[0].x)", await Call("reacao_propor", """[{"tipo":"acrescentar_no","x":"um","y":0,"z":0}]"""));
+        Assert.Contains("não é número (em $[0].x)", await Call("reacao_propor", """[{"tipo":"acrescentar_no","x":"um","y":0,"z":0}]"""));
         // Pedido certo passa pela conferência e só para porque o aplicativo não está aberto neste teste.
         Assert.Contains("não está aberto", await Call("reacao_propor", """[{"tipo":"acrescentar_no","x":1,"y":0,"z":0}]"""));
     }

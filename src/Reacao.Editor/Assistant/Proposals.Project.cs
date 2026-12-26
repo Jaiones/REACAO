@@ -84,7 +84,36 @@ public sealed record SteelCriterionOp(IReadOnlyList<int> Barras, double? Flambag
         if (Flecha is { } f) parts.Add($"flecha L/{F(f)}");
         if (PreTensionado is { } pt) parts.Add(pt ? "pré-tensionado (sem limite de esbeltez)" : "sem pré-tensão");
         if (SemFlambagem is { } sf) parts.Add(sf ? "sem verificar flambagem" : "verifica flambagem");
-        return [new($"barras {Ranges(designs.Keys)}", "critério atual", string.Join(", ", parts))];
+        List<ProposalChange> changes = [new($"barras {Ranges(designs.Keys)}", "critério atual", string.Join(", ", parts))];
+        if (Softer(d) is { Count: > 0 } softer)
+            changes.Add(new("critério mais brando", "—", string.Join("; ", softer) +
+                ": a verificação fica menos exigente; só com pedido do usuário, nunca para fazer a barra passar"));
+        return changes;
+    }
+
+    /// <summary>
+    /// O que a proposta afrouxa em relação ao critério de agora: flambagem desligada, pré-tensão (sem limite de
+    /// esbeltez), flecha mais folgada, K, comprimento de flambagem ou L_b menores. A diferença mostra, para quem aprova ver.
+    /// </summary>
+    private List<string> Softer(ModelDocument d)
+    {
+        var list = new List<string>();
+        foreach (var id in Barras.Distinct().Where(d.Members.ContainsKey))
+        {
+            var m = d.Members[id];
+            var x = CriterionEdits.Effective(d, m);
+            var length = Math.Sqrt(Math.Pow(m.End.X - m.Start.X, 2) + Math.Pow(m.End.Y - m.Start.Y, 2) + Math.Pow(m.End.Z - m.Start.Z, 2));
+            double Kl(BucklingAxis? a) => a?.Length ?? (a?.Factor ?? 1) * length;
+            if (SemFlambagem == true && !x.SkipBuckling) list.Add("deixa de verificar a flambagem");
+            if (PreTensionado == true && !x.Pretensioned) list.Add("tira o limite de esbeltez (pré-tensionado)");
+            if (Flecha is { } f && x.Deflection?.Total?.Ratio is { } n && f < n) list.Add($"flecha L/{F(f)}, mais folgada que a de agora, L/{F(n)}");
+            if ((Ky is { } ky ? ky * length : FlambagemY) is { } ly && ly < Kl(x.BucklingY) - 1e-9) list.Add("comprimento de flambagem em y menor que o de agora");
+            if ((Kz is { } kz ? kz * length : FlambagemZ) is { } lz && lz < Kl(x.BucklingZ) - 1e-9) list.Add("comprimento de flambagem em z menor que o de agora");
+            var lbNow = x.LateralBuckling?.Top?.UnbracedLength ?? length;
+            if (Lb is { } lb && lb < lbNow - 1e-9) list.Add($"L_b {F(lb)} m, menor que o de agora ({F(Math.Round(lbNow, 3))} m): confirme que o travamento existe");
+        }
+
+        return [.. list.Distinct()];
     }
 
     internal override EditCommand ToEdit(ModelDocument d) => MemberDesignEdits.Set(Designs(d));
@@ -163,7 +192,9 @@ public sealed record AddCombinationOp(string Nome, IReadOnlyDictionary<string, d
         var terms = Terms(d);
         var kind = Nome.Trim().StartsWith("ELS", StringComparison.OrdinalIgnoreCase) ? "serviço" : "último";
         return [new($"combinação {Nome.Trim()}", "não existe",
-            $"{string.Join(" + ", terms.Select(t => $"{F(t.Factor)}·{d.LoadCases.First(c => c.Key == t.CaseKey).Name}"))} (estado {kind})")];
+            $"{string.Join(" + ", terms.Select(t => $"{F(t.Factor)}·{d.LoadCases.First(c => c.Key == t.CaseKey).Name}"))} (estado {kind})"
+            // ação favorável na NBR 8681 entra com γ = 1,0 (ou 0), não com fator negativo: o sinal inverte a carga
+            + (terms.Any(t => t.Factor < 0) ? "; fator negativo inverte a carga do caso (a ação favorável da NBR 8681 entra com 1,0 ou fica fora): confira se é isso mesmo" : ""))];
     }
 
     internal override EditCommand ToEdit(ModelDocument d) => PropertyEdits.AddCombination(Nome.Trim(), Terms(d));
@@ -266,7 +297,9 @@ public sealed record PolarCopyOp(IReadOnlyList<int> Barras, int Copias, double A
         var (center, axis) = Check(d);
         return
         [
-            new("cópia polar", "—", $"{Barras.Count} barra(s) {SteelCriterionOp.Ranges(Barras)} em {Copias} cópia(s), de {F(Angulo)}° em {F(Angulo)}° em torno do eixo {P(axis)} por {P(center)} m: até {Barras.Count * Copias} barras novas"),
+            new("cópia polar", "—", $"{Barras.Count} barra(s) {SteelCriterionOp.Ranges(Barras)} em {Copias} cópia(s), de {F(Angulo)}° em {F(Angulo)}° em torno do eixo {P(axis)} por {P(center)} m: até {Barras.Count * Copias} barras novas"
+                // 1,5708 é 90° em radianos: ângulo tão pequeno num conjunto de cópias quase sempre veio na unidade errada
+                + (Math.Abs(Angulo) < 2 * Math.PI + 1e-6 && Math.Abs(Angulo) > 0.1 ? $"; ângulo de {F(Angulo)}°: se veio em radianos, são {F(Math.Round(Angulo * 180 / Math.PI, 2))}°, confira se é isso mesmo" : "")),
         ];
     }
 

@@ -130,4 +130,24 @@ public class WindPlanShapeTests
     [Fact]
     public void RectangleHasNoPlanWarning() =>
         Assert.DoesNotContain(Run(Building([(0, 0), (30, 0), (30, 20), (0, 20)])).Warnings, w => w.StartsWith("Planta não retangular"));
+    /// <summary>Duas águas com a/b acima de 2 avisam da água de sotavento (túnel virtual); a/b até 2, não.</summary>
+    [Fact]
+    public void LongGableShedWarnsAboutTheLeewardSlope()
+    {
+        static StructuralModel Gable(double a)
+        {
+            const double b = 15, h = 6, top = 6 + 7.5 * 0.1763;
+            var m = new StructuralModel();
+            Vector3 P(double x, double y, double z) => new(x, y, z);
+            m.SetLoadPanel(new LoadPanel(1, [P(0, 0, 0), P(a, 0, 0), P(a, 0, h), P(0, 0, h)]));
+            m.SetLoadPanel(new LoadPanel(2, [P(0, b, 0), P(0, b, h), P(a, b, h), P(a, b, 0)]));
+            m.SetLoadPanel(new LoadPanel(3, [P(0, 0, 0), P(0, 0, h), P(0, b / 2, top), P(0, b, h), P(0, b, 0)]));
+            m.SetLoadPanel(new LoadPanel(4, [P(a, 0, 0), P(a, b, 0), P(a, b, h), P(a, b / 2, top), P(a, 0, h)]));
+            m.SetLoadPanel(new LoadPanel(5, [P(0, 0, h), P(a, 0, h), P(a, b / 2, top), P(0, b / 2, top)]));
+            m.SetLoadPanel(new LoadPanel(6, [P(0, b / 2, top), P(a, b / 2, top), P(a, b, h), P(0, b, h)]));
+            return m;
+        }
+        Assert.Contains(Run(Gable(40)).Warnings, w => w.StartsWith("Galpão comprido") && w.Contains("2,67"));
+        Assert.DoesNotContain(Run(Gable(30)).Warnings, w => w.StartsWith("Galpão comprido"));
+    }
 }

@@ -31,7 +31,7 @@ public sealed partial class GroupOptimizeRow(GroupChoice choice) : ObservableObj
 
     public string Percent => Choice.Ok ? Choice.Utilization.ToString("P0", Localizer.Instance.Culture) : "—";
 
-    public string Status => !Choice.Ok ? Localizer.Instance["optgroups.status.none"]
+    public string Status => !Choice.Ok ? Localizer.Instance["optgroups.status.none"] + (Choice.Reason is { } why ? ": " + why : "")
         : Choice.Before == Choice.After ? Localizer.Instance["optgroups.status.same"]
         : Localizer.Instance["optgroups.status.lighter"];
 }

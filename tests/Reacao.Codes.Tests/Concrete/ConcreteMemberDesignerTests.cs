@@ -35,20 +35,72 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void Furo_na_alma_da_viga_pela_13_2_5_1()
+    {
+        // Viga 20 × 50 de 5 m, cobrimento 3 cm (distância mínima à face: máx(5 cm; 2·3 cm) = 6 cm), momento positivo no vão.
+        var forces = new Forces([new(0, 0, 0, 100, 0, -60, 0), new(2.5, 0, 0, 0, 0, 120, 0), new(5, 0, 0, -100, 0, -60, 0)]);
+        MemberCheckResult Run(params MemberWebOpening[] holes)
+        {
+            var model = new StructuralModel();
+            model.AddNode(1, 0, 0, 0);
+            model.AddNode(2, 5, 0, 0);
+            model.AddMember(new Member(1, model.GetNode(1), model.GetNode(2), new RectangleSection(0.20, 0.50).ToCoreSection(),
+                Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam }, WebOpenings = holes });
+            return new ConcreteMemberDesigner().Check(model, forces).Single();
+        }
+
+        // Ø10 cm no meio do vão, 10 cm abaixo do eixo (zona tracionada), a 2,45 m do apoio (≥ 2h): dispensado (a, b, c),
+        // e a borda fica a 0,25 − 0,10 − 0,05 = 10 cm da face de baixo: aproveitamento 6/10.
+        var ok = Run(new MemberWebOpening(2.5, -0.10, 0.10, 0.10, WebOpeningShape.Circle));
+        Assert.Equal(0.6, ok.Checks.Single(k => k.Id == "FURO.nbr6118").Utilization, 9);
+        Assert.DoesNotContain(ok.Notes, n => n.Id is "FURO_SECAO_REMANESCENTE" or PendingChecks.WebOpeningsNote);
+        // 17 cm abaixo do eixo: borda a 3 cm da face, abaixo dos 6 cm, reprova (6/3 = 2).
+        Assert.Equal(2, Run(new MemberWebOpening(2.5, -0.17, 0.10, 0.10, WebOpeningShape.Circle)).Checks.Single(k => k.Id == "FURO.nbr6118").Utilization, 9);
+        // Ø15 cm no eixo: maior que 12 cm (b) e fora da zona tracionada (a): seção remanescente pendente.
+        var big = Run(new MemberWebOpening(2.5, 0, 0.15, 0.15, WebOpeningShape.Circle));
+        Assert.DoesNotContain(big.Checks, k => k.Id == "FURO.nbr6118");
+        var note = Assert.Single(big.Notes, n => n.Id == "FURO_SECAO_REMANESCENTE");
+        Assert.Contains("a, b", note.Message);
+        Assert.True(PendingChecks.IsPending(note));
+    }
+
+    [Fact]
+    public void Viga_baixa_demais_reprova_so_ela()
+    {
+        // Viga de 5 cm (caso de IFC pré-dimensionado): d' ≥ d com cobrimento 2,5 cm + 1,5 cm até o eixo; a verificação
+        // não pode derrubar o modelo inteiro, só reprovar esta barra.
+        var forces = new Forces([new(0, 0, 0, 10, 0, -5, 0), new(1, 0, 0, -10, 0, -5, 0)]);
+        var r = new ConcreteMemberDesigner().Check(Model(0.20, 0.05, MemberRole.Beam, 1), forces).Single();
+        Assert.Contains(r.Notes, i => i.Id == "SECAO_BAIXA" && i.Kind == CriteriaIssueKind.Error);
+    }
+
+    [Fact]
     public void Viga_sob_laje_de_malha_grossa_fica_com_pendencia()
     {
-        // Viga de 6 m na borda de uma laje 6 × 4: malha de 1 m (> ℓ/12 = 0,5 m) deixa a viga com esforço a menos
-        // (comparação com o prédio de 16 pavimentos da UFRJ, frente de memoriais); 0,4 m não.
+        // Viga de 6 m na borda de uma laje: com malha grossa a viga fica com esforço a menos (prédio de 16 pavimentos da
+        // UFRJ, frente de memoriais). A laje em esquadro sai em quadriláteros refinados junto aos pilares e não precisa de
+        // aviso (Reacao.Solver.Tests.SlabBeamShearMeshTests); a de lado torto sai em triângulos sem refino, e as cascas
+        // lançadas à mão também não refinam: pendência acima de 0,25 m.
         var forces = new Forces([new(0, 0, 0, 100, 0, -60, 0), new(3, 0, 0, 0, 0, 60, 0), new(6, 0, 0, -100, 0, -60, 0)]);
-        Assert.DoesNotContain(new ConcreteMemberDesigner().Check(Model(0.20, 0.50, MemberRole.Beam, 6), forces).Single().Notes,
-            n => n.Id == "MALHA_LAJE_GROSSA");
-        foreach (var (mesh, coarse) in new[] { (1.0, true), (0.4, false) })
+        bool Pending(StructuralModel model) => new ConcreteMemberDesigner().Check(model, forces).Single().Notes.Any(n => n.Id == "MALHA_LAJE_GROSSA" && PendingChecks.IsPending(n));
+        var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        Assert.False(Pending(Model(0.20, 0.50, MemberRole.Beam, 6)));
+        foreach (var (mesh, skewed, expected) in new[] { (1.0, false, false), (1.0, true, true), (0.25, true, false) })
         {
             var model = Model(0.20, 0.50, MemberRole.Beam, 6);
-            var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
-            model.SetPlate(new Plate(1, [new(0, 0, 0), new(6, 0, 0), new(6, 4, 0), new(0, 4, 0)], 0.12, concrete, mesh));
-            var r = new ConcreteMemberDesigner().Check(model, forces).Single();
-            Assert.Equal(coarse, r.Notes.Any(n => n.Id == "MALHA_LAJE_GROSSA" && PendingChecks.IsPending(n)));
+            model.SetPlate(new Plate(1, [new(0, 0, 0), new(6, 0, 0), new(skewed ? 7 : 6, 4, 0), new(0, 4, 0)], 0.12, concrete, mesh));
+            Assert.Equal(expected, Pending(model));
+        }
+
+        foreach (var (size, expected) in new[] { (1.0, true), (0.25, false) })
+        {
+            var model = Model(0.20, 0.50, MemberRole.Beam, 6);
+            var n = (int)Math.Round(6 / size);
+            var row = Enumerable.Range(0, n + 1).Select(i => i == 0 ? model.GetNode(1) : i == n ? model.GetNode(2) : model.AddNode(10 + i, i * size, 0, 0)).ToArray();
+            var back = Enumerable.Range(0, n + 1).Select(i => model.AddNode(100 + i, i * size, size, 0)).ToArray();
+            for (var i = 0; i < n; i++)
+                model.AddShell(new ShellElement(i + 1, row[i], row[i + 1], back[i + 1], back[i], 0.12, concrete));
+            Assert.Equal(expected, Pending(model));
         }
     }
 

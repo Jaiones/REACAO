@@ -34,7 +34,7 @@ public sealed partial class MainWindowViewModel
         IProgress<Reacao.Editor.Results.AnalysisProgress>? progress, CancellationToken cancellationToken)
     {
         if (level == ApostilaLevel.Tutorial)
-            return ProjectMemorial.BuildWithProgress(model, set, level, exampleMember, progress, cancellationToken);
+            return WithRevision(ProjectMemorial.BuildWithProgress(model, set, level, exampleMember, progress, cancellationToken), model, set);
         Lazy<ApostilaDocument> doc;
         lock (_memorialLock)
         {
@@ -45,7 +45,7 @@ public sealed partial class MainWindowViewModel
 
         try
         {
-            return doc.Value with { Level = level };
+            return WithRevision(doc.Value with { Level = level }, model, set);
         }
         catch
         {

@@ -3,6 +3,7 @@
   "edit.generateTruss": "generate truss ({0} members)",
   "edit.rigidDiaphragm": "rigid diaphragm on {0} floor(s)",
   "edit.generateTower": "generate lattice tower ({0} members)",
+  "edit.generateWalkway": "generate truss footbridge ({0} members)",
   "edit.generateSpaceFrame": "generate space frame ({0} members)",
   "edit.generateGrid": "generate grid ({0} members)",
   "gen.kind.tower": "Lattice tower",
@@ -21,5 +22,16 @@
   "gen.tower.brace": "Diagonal section",
   "gen.tower.summary": "{0} members: {1} legs, {2} horizontals and {3} diagonals on {4} faces.",
   "gen.tower.invalid": "Tower dimensions: type numbers (whole sides and panels).",
-  "gen.tower.done": "Tower generated: {0} members. You can undo (Ctrl+Z)."
+  "gen.tower.done": "Tower generated: {0} members. You can undo (Ctrl+Z).",
+  "gen.truss.warn.tubeAngle": "A tube web meets the chord at {0}°: below 30° the welded joint is outside the verification range; use parallel chords or more panels.",
+  "gen.kind.walkway": "Truss footbridge",
+  "gen.walkway.intro": "Open-top box footbridge: two parallel-chord trusses along X, floor beams at the bottom nodes, struts at the top nodes and zigzag bracing in both planes. Creates the permanent case (self-weight and deck), the crowd case (NBR 7188, NBR 8681 footbridge ψ class) and the modal mass (G + 0.1·Q). Wind comes from the member wind tool (plane lattices); walking vibration is reported by the modal analysis. Generating is one undo step.",
+  "gen.walkway.height": "Height (m)",
+  "gen.walkway.width": "Width (m)",
+  "gen.walkway.deck": "Deck (kN/m²)",
+  "gen.walkway.crowd": "Crowd (kN/m²)",
+  "gen.walkway.floor": "Floor beam section",
+  "gen.walkway.summary": "{0} members; {1} m wide, crowd {2} kN/m²; pinned at one corner, rollers along X at the others.",
+  "gen.walkway.invalid": "Footbridge dimensions: type numbers (positive width; deck and crowd positive or zero).",
+  "gen.walkway.done": "Footbridge generated: {0} members, with the dead and crowd cases. Undo with Ctrl+Z."
 }

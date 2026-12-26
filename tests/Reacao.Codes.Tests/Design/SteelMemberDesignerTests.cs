@@ -142,6 +142,10 @@ public class SteelMemberDesignerTests
         Assert.Contains(small, n => n.Id == "ESFORCOS_DE_1A_ORDEM" && !PendingChecks.IsPending(n) && n.Message.Contains("1,05"));
         Assert.DoesNotContain(small, n => n.Id == "ESFORCOS_SEM_2A_ORDEM");
 
+        // B_2 recusado numa combinação (instável em 1ª ordem): pendência, nunca "1ª ordem aceita".
+        var refused = NotesOf((double.PositiveInfinity, Reacao.Codes.Stability.SwayClass.Large));
+        Assert.Contains(refused, n => n.Id == "ESFORCOS_SEM_2A_ORDEM" && PendingChecks.IsPending(n) && n.Message.Contains("sem valor finito"));
+
         // Pilar de pequena deslocabilidade com N_Sd acima de 0,5·A·f_y (4.10.7.1.4 a): pendência.
         var (cm, _) = Beam(W460, new MemberDesign { Role = MemberRole.Column });
         var squash = W460.Properties.Area * 345e3;
@@ -309,7 +313,7 @@ public class SteelMemberDesignerTests
             return model;
         }
 
-        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 50, 0, 0, 0, 0, 0), new(12, 50, 0, 0, 0, 0, 0)] }, new DesignCombination("ELU", true));
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 500, 0, 0, 0, 0, 0), new(12, 500, 0, 0, 0, 0, 0)] }, new DesignCombination("ELU", true));
         var ratio = 12 / Math.Sqrt(W460.Properties.Iy / W460.Properties.Area);
         Assert.InRange(ratio, 300, 400);
 
@@ -320,6 +324,37 @@ public class SteelMemberDesignerTests
         var adopted = Assert.Single(new SteelMemberDesigner().Check(Tie(new() { [SlendernessKeys.Tension] = "400" }), forces)).Checks.Single(c => c.Id == "nbr8800.esbeltez");
         Assert.Equal(ratio / 400, adopted.Utilization, 6);
         Assert.Equal("5.2.8.3", adopted.Reference.Item);
+    }
+
+    /// <summary>
+    /// NBR 8800:2024, 5.3.7.1 e 5.2.8.1: os limites de 200 e 300 são recomendações para barras que trabalham comprimidas ou
+    /// tracionadas. A viga de pórtico de 12 m (W 460 x 52, L/r_y ≈ 392) com N = −3 kN da ação de pórtico (bem abaixo de 5%
+    /// de N_c,Rd) não reprova pela esbeltez: fica a nota com o L/r. Com o limite posto no critério (5.3.7.2), reprova.
+    /// </summary>
+    [Fact]
+    public void Esbeltez_recomendada_vira_nota_com_forca_axial_desprezivel()
+    {
+        StructuralModel Frame(Dictionary<string, string>? options)
+        {
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 12, 0, 0), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+            {
+                Design = new MemberDesign { Role = MemberRole.Beam },
+                Criterion = options is null ? null : new CriterionLink("viga") { Options = options },
+            });
+            return model;
+        }
+
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, -3, 0, 5, 0, 0, 0), new(6, -3, 0, 0, 0, 15, 0), new(12, -3, 0, -5, 0, 0, 0)] }, new DesignCombination("ELU", true));
+        var r = Assert.Single(new SteelMemberDesigner().Check(Frame(null), forces));
+        Assert.True(r.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization < SteelMemberDesigner.NegligibleAxial);
+        Assert.DoesNotContain(r.Checks, c => c.Id == "nbr8800.esbeltez");
+        var note = Assert.Single(r.Notes, n => n.Id == "ESBELTEZ_FORCA_AXIAL_DESPREZIVEL");
+        Assert.Contains((12 / W460.Properties.Ry).ToString("0.#", System.Globalization.CultureInfo.CurrentCulture), note.Message);
+        Assert.NotEqual(CheckStatus.Fails, r.Status);
+
+        var adopted = Assert.Single(new SteelMemberDesigner().Check(Frame(new() { [SlendernessKeys.Compression] = "200" }), forces));
+        Assert.True(adopted.Checks.Single(c => c.Id == "nbr8800.esbeltez").Utilization > 1);
     }
 
     [Fact]
@@ -344,8 +379,13 @@ public class SteelMemberDesignerTests
         var forces = new Forces(new() { [(1, "ELU")] = [new(0, -2, 0, 136, 0, 0, 0), new(4.5, -2, 0, 0, 0, 306, 0), new(9, -2, 0, -136, 0, 0, 0)] }, new DesignCombination("ELU", true));
 
         var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+        // N = −2 kN é desprezível (5.3.7.1 é recomendação): a esbeltez fica em nota, sem reprovar.
+        Assert.DoesNotContain(r.Checks, c => c.Id == "nbr8800.esbeltez");
+        Assert.Contains(r.Notes, n => n.Id == "ESBELTEZ_FORCA_AXIAL_DESPREZIVEL");
 
-        var slender = r.Checks.Single(c => c.Id == "nbr8800.esbeltez");
+        // Com compressão de verdade, a esbeltez da viga mista é só a do eixo forte.
+        var squeezed = new Forces(new() { [(1, "ELU")] = [new(0, -300, 0, 136, 0, 0, 0), new(4.5, -300, 0, 0, 0, 306, 0), new(9, -300, 0, -136, 0, 0, 0)] }, new DesignCombination("ELU", true));
+        var slender = Assert.Single(new SteelMemberDesigner().Check(model, squeezed)).Checks.Single(c => c.Id == "nbr8800.esbeltez");
         var rx = Math.Sqrt(W460.Properties.Ix / W460.Properties.Area);
         Assert.Equal(9 / rx / 200, slender.Utilization, 6);
     }
@@ -673,7 +713,7 @@ public class SteelMemberDesignerTests
     public void Viga_com_mesa_travada_usa_o_trecho_entre_travamentos_no_eixo_fraco()
     {
         var braced = new MemberDesign { LateralBuckling = new() { Top = new() { BracePositions = [2.0, 4.0] } } };
-        var forces = new Forces(new() { [(1, "ELU")] = [new(0, -5, 0, 10, 0, 0, 0), new(6, -5, 0, -10, 0, 0, 0)] }, new DesignCombination("ELU", true));
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, -150, 0, 10, 0, 0, 0), new(6, -150, 0, -10, 0, 0, 0)] }, new DesignCombination("ELU", true));
         var p = W460.Properties;
 
         var r = Assert.Single(new SteelMemberDesigner().Check(Beam(W460, braced).Model, forces));

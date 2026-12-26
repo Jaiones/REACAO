@@ -492,7 +492,7 @@ public static class Nbr8800CompositeBeam
         var tension = plates * fyd - compressed;
         var mrd = tds * d3 + tension * d4 + compressed * d5;
 
-        var hp = 2 * Math.Max(0, yp - steel.Tf);
+        var hp = 2 * Math.Clamp(yp - steel.Tf, 0, steel.D - 2 * steel.Tf);
         var flangeOk = steel.Bf / (2 * steel.Tf) <= 0.38 * grade.RootEOverFy;
         var webOk = hp / steel.Tw <= 3.76 * grade.RootEOverFy;
         var studsOk = connectorForce >= tds;
@@ -831,6 +831,14 @@ public static class Nbr8800CompositeBeam
             yp = cad / (aaf * fyd) * s.Tf;
             compressedArea = s.Bf * yp;
             compressedMoment = compressedArea * yp / 2;
+        }
+        else if (cad > (aaf + aaw) * fyd)
+        {
+            // Linha neutra na outra mesa: só no momento negativo, com armadura que resiste a mais que a alma.
+            var flangeDepth = (cad / fyd - aaf - aaw) / s.Bf;
+            yp = s.Tf + hw + flangeDepth;
+            compressedArea = cad / fyd;
+            compressedMoment = aaf * s.Tf / 2 + aaw * s.D / 2 + s.Bf * flangeDepth * (s.Tf + hw + flangeDepth / 2);
         }
         else
         {

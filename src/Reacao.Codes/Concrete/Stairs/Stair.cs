@@ -82,7 +82,7 @@ public static class Stair
         var md = gammaF * moment;
         var vd = gammaF * Math.Max(ra, rb);
         var d = h - edge;
-        var main = RectangularBeamFlexure.Design(1, h, d, edge, md, concrete);
+        var main = RectangularBeamFlexure.DesignSingly(1, h, d, md, concrete);
         var distribution = SlabMinimumSteel.PerMeter(SlabSteelPosition.PositiveOneWaySecondary, h, d, concrete, mainSteel: main.As);
         return new StairFlight(alpha, loads.Max(), md, vd, main, distribution, SlabShear.VRd1(1, d, main.As, concrete));
     }
