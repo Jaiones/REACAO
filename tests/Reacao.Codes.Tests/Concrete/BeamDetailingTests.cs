@@ -173,6 +173,25 @@ public class ConcreteBeamDetailTests
     }
 
     [Fact]
+    public void Ribbed_slab_steel_enters_the_quantities()
+    {
+        // Nervurada com a nervura calculada: o quantitativo leva as barras de RibbedRebars (as mesmas do Revit); sem a
+        // armadura dela, a laje fica sem barras (fora do total, como antes).
+        var (model, forces) = Beam();
+        var c30 = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Vector3 V(double x, double y) => new(x, y, 3);
+        model.SetPlate(new Reacao.Core.Model.Plate(1, [V(0, 0), V(4, 0), V(4, 5), V(0, 5)], 0.30, c30, 0.5)
+        {
+            System = new Reacao.Core.Model.SlabSystem(Reacao.Core.Model.SlabType.Ribbed) { Direction = new(1, 0, 0), RibSpacing = 0.5, RibWidth = 0.1, TotalHeight = 0.3, Topping = 0.05 },
+        });
+        Assert.Empty(Assert.Single(ConcreteMemberDesigner.Quantities(model, forces).Slabs).Marks);
+        var q = ConcreteMemberDesigner.Quantities(model, forces, ribbedSteel: new Dictionary<int, (double, double, double)> { [1] = (1.2e-4, 0, 0) });
+        var expected = ConcreteMemberDesigner.ScheduleOf(ConcreteMemberDesigner.RibbedRebars(model, 1, 1.2e-4, 0)!);
+        Assert.NotEmpty(expected);
+        Assert.Equal(expected, Assert.Single(q.Slabs).Marks);
+    }
+
+    [Fact]
     public void ModelQuantitiesIncludeSlabsAndFoundations()
     {
         var (model, forces) = Beam();
@@ -498,6 +517,29 @@ public class ConcreteBeamDetailTests
         var stations = Enumerable.Range(0, 11).Select(i => 0.5 * i)
             .Select(x => new Reacao.Codes.Design.SectionForces(x, 0, 0, 20 * (2.5 - x), 0, 10 * x * (5 - x) - 40, 0)).ToArray();
         var forces = new Forces(stations);
+        Assert.DoesNotContain(ConcreteMemberDesigner.SpacingIssues(m, forces), i => i.Member != i.OtherMember);
+    }
+
+    [Fact]
+    public void Bars_do_not_pass_into_a_narrower_neighbour()
+    {
+        // Vigas alinhadas de 24 e 20 cm: a barra da mais larga que entrasse ℓb na mais estreita não cabe na grade dela (a de
+        // canto fica fora da gaiola; prédio de Paiva, ~190 encontros). Cada uma para no apoio, como apoio extremo.
+        var m = new Reacao.Core.Model.StructuralModel();
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 5, 0, 0);
+        m.AddNode(3, 10, 0, 0);
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Member Beam(int id, int a, int b, double width) => new(id, m.GetNode(a), m.GetNode(b),
+            Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(width, 0.60)), concrete)
+        { Design = new Reacao.Core.Model.MemberDesign { Role = Reacao.Core.Model.MemberRole.Beam } };
+        m.AddMember(Beam(1, 1, 2, 0.24));
+        m.AddMember(Beam(2, 2, 3, 0.20));
+        var stations = Enumerable.Range(0, 11).Select(i => 0.5 * i)
+            .Select(x => new Reacao.Codes.Design.SectionForces(x, 0, 0, 20 * (2.5 - x), 0, 10 * x * (5 - x) - 40, 0)).ToArray();
+        var forces = new Forces(stations);
+        Assert.All(ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars.SelectMany(b => b.Points), p => Assert.InRange(p.X, -1e-9, 5 + 1e-9));
+        Assert.All(ConcreteMemberDesigner.BeamRebars(m, 2, forces)!.Bars.SelectMany(b => b.Points), p => Assert.InRange(p.X, 5 - 1e-9, 10 + 1e-9));
         Assert.DoesNotContain(ConcreteMemberDesigner.SpacingIssues(m, forces), i => i.Member != i.OtherMember);
     }
 }

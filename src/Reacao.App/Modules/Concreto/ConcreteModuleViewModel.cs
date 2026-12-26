@@ -501,7 +501,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         var model = ModelBridge.ToModel(_document);
         var q = ConcreteMemberDesigner.Quantities(model, new ResultDesignForces(set),
             slabSteel: Reacao.Editor.Results.SlabChecks.Flexure(model, set).ToDictionary(s => s.Plate, s => (s.AsBottomX, s.AsBottomY, s.AsTopX, s.AsTopY)),
-            slabMoments: Reacao.Editor.Results.SlabChecks.Moments(model, set));
+            slabMoments: Reacao.Editor.Results.SlabChecks.Moments(model, set), ribbedSteel: Reacao.Editor.Results.SlabChecks.RibbedSteel(model, set));
         string Num(double v, string f = "0.##") => v.ToString(f, _l.Culture);
         foreach (var m in q.Members)
             QuantityRows.Add(new QuantityRow(m.MemberId, _l[m.Role == MemberRole.Column ? "concreteModule.quantity.column" : "concreteModule.quantity.beam"],

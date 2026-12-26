@@ -21,16 +21,16 @@ public class ChannelTrussTests
         ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == designation).ToCoreSection() with { AxisOnLocalY = SectionAxis.Y };
 
     /// <summary>Nó 1 no banzo (barras 1 e 2), diagonais 3 e 4 a 45°, pilar 5 sob a ponta esquerda do banzo (nó 2).</summary>
-    internal static StructuralModel Truss()
+    internal static StructuralModel Truss(Section? lying = null, double roll = 0)
     {
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
-        var chord = Profile("U 150 x 50 x 4,75");
-        var web = Profile("U 125 x 50 x 2,25");
+        var chord = lying ?? Profile("U 150 x 50 x 4,75");
+        var web = lying is null ? Profile("U 125 x 50 x 2,25") : ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == "U 125 x 50 x 2,25").ToCoreSection(BendingAxis.Y);
         var o = model.AddNode(1, 0, 0, 0);
         var left = model.AddNode(2, -1, 0, 0);
-        model.AddMember(new Member(1, left, o, chord, steel));
-        model.AddMember(new Member(2, o, model.AddNode(3, 1, 0, 0), chord, steel));
+        model.AddMember(new Member(1, left, o, chord, steel) { RollAngle = roll });
+        model.AddMember(new Member(2, o, model.AddNode(3, 1, 0, 0), chord, steel) { RollAngle = roll });
         model.AddMember(new Member(3, o, model.AddNode(4, -0.5, 0, -0.5), web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
         model.AddMember(new Member(4, o, model.AddNode(5, 0.5, 0, -0.5), web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
         var column = new Section("CS 300 x 62", 0.0079, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "CS 300 x 62") };
@@ -168,5 +168,84 @@ public class ChannelTrussTests
         // Topo do pilar, onde ele termina apoiando a ponta do banzo: a força passa pela solda do banzo nele, sem furo.
         Assert.True(net.At(5, false)!.Welded);
         Assert.Empty(net.At(5, false)!.Chains);
+    }
+
+    /// <summary>
+    /// Mão-francesa de cantoneira no banzo U deitado (galpão IBLab, achado do Revit em 26/12): saindo pelo lado aberto do U, a
+    /// cartela no plano que contém o banzo encostava só na ponta da aba, com o filete a 46°, fora de 60° a 120° (NBR 8800,
+    /// 6.2.6.1). Agora ela vai no plano da diagonal perpendicular ao banzo, encaixada entre as abas com 2 mm de folga e soldada
+    /// na alma: a solda cabe em 150 − 2·4,75 − 2·2 = 136,5 mm. Saindo pelo lado da alma, a cartela fica no dorso dela.
+    /// O sólido de cada peça é conferido pela conta própria de <see cref="ConnectionSolidAudit"/>.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Mao_francesa_no_banzo_U_vai_encaixada_entre_as_abas(bool open)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        // Deitado com a envolvente girada junto (como no arquivo do galpão): abas no z local.
+        var chord = ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == "U 150 x 50 x 4,75").ToCoreSection(BendingAxis.Y);
+        var o = model.AddNode(1, 0, 0, 0);
+        model.AddMember(new Member(1, model.AddNode(2, -1, 0, 0), o, chord, steel));
+        model.AddMember(new Member(2, o, model.AddNode(3, 1, 0, 0), chord, steel));
+        // Lado das abas: z local da envolvente (barra em X, giro nulo, z local para cima).
+        var up = Math.Sign(chord.Bounds!.ZMax + chord.Bounds.ZMin) * (open ? 1 : -1);
+        var angle = ProfileCatalogs.FindAll("L 50,80 x 4,76").First().ToCoreSection();
+        model.AddMember(new Member(3, o, model.AddNode(4, 0, 0.69, 0.724 * up), angle, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (-8, 0), [1] = (-20, 0), [2] = (-20, 0) });
+        var gusset = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections.OfType<GenericConnection>()
+            .Single(c => c.Template == nameof(BracingTemplates.Gusset));
+        var weld = gusset.Operations.OfType<WeldOperation>().Single(w => w.TargetIsMember && w.Target is 1 or 2);
+        if (open)
+        {
+            Assert.True(weld.Weld.Length <= 0.150 - 2 * 0.00475 - 2 * BracingTemplates.SlotGap + 1e-9);
+            Assert.True(weld.Weld.Length > 0.12);
+        }
+
+        model.Connections = [gusset];
+        Assert.DoesNotContain(ConnectionSolidAudit.Check(model, gusset), f => f.Kind != "solda" || f.Found < 0.95 * f.Declared);
+        Assert.Null(BracingTemplates.OutOfSquare(model, gusset));
+        var result = ConnectionChecks.Run(model, forces).Single();
+        Assert.Null(result.Problem);
+        Assert.True(result.Trail!.Verdict!.Ok);
+
+        // A mesma ligação gravada de viés (cartela no plano que contém o banzo) reprova com o motivo.
+        if (open)
+        {
+            var plate = gusset.Operations.OfType<PlateOperation>().Single();
+            var turned = plate with { At = plate.At with { Plane = plate.At.Plane == PartPlane.XY ? PartPlane.XZ : PartPlane.XY } };
+            var skewed = new GenericConnection(gusset.Id, gusset.Node, gusset.SupportingMember, gusset.SupportedMember, gusset.Face,
+                gusset.Operations.Select(x => x == plate ? turned : x).ToList(), gusset.OtherMembers) { MemberModels = gusset.MemberModels, Template = gusset.Template };
+            model.Connections = [skewed];
+            Assert.Contains("fora de 60° a 120°", ConnectionChecks.Run(model, forces).Single().Problem, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// Banzo de cima com as abas para cima e as diagonais vindo de baixo (galpão IBLab, conferência pelo sólido de 26/12): a
+    /// diagonal atravessaria a alma, sem aba onde soldar, e o nó soldado não é montado. Com o banzo girado de 180° (abas para
+    /// as diagonais), ele é montado.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0, false)]
+    [InlineData(Math.PI, true)]
+    public void Diagonal_so_encaixa_pelo_lado_das_abas(double roll, bool nests)
+    {
+        // Envolvente girada junto com o perfil deitado, como no arquivo do galpão: abas no +z local com giro nulo.
+        var model = Truss(ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == "U 150 x 50 x 4,75").ToCoreSection(BendingAxis.Y), roll);
+
+        var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (30, 0), [4] = (-30, 0), [1] = (-50, 5), [2] = (-50, 0) });
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections.OfType<GenericConnection>().ToList();
+        var joint = made.SingleOrDefault(c => c.Template == nameof(BracingTemplates.ChannelJoint) && c.Node == 1);
+        Assert.Equal(nests, joint is not null);
+
+        // O mesmo nó gravado com o banzo de abas para cima (arquivo antigo do galpão) reprova, pedindo para girar o banzo.
+        if (joint is not null)
+        {
+            var up = Truss(ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == "U 150 x 50 x 4,75").ToCoreSection(BendingAxis.Y));
+            up.Connections = [joint];
+            Assert.Contains("pelo lado da alma", ConnectionChecks.Run(up, forces).Single().Problem, StringComparison.Ordinal);
+        }
     }
 }

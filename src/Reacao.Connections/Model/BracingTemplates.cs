@@ -46,7 +46,17 @@ public static partial class BracingTemplates
     /// dimensão da outra barra mais a folga); (<paramref name="Su"/>, <paramref name="Sv"/>) é a direção do apoio no plano.
     /// Zero quando o apoio passa pelo nó.
     /// </remarks>
-    internal sealed record GussetPlane(PartPlane Kind, double Nu, double Nv, double Face, double Back = 0, double Su = 0, double Sv = 0);
+    internal sealed record GussetPlane(PartPlane Kind, double Nu, double Nv, double Face, double Back = 0, double Su = 0, double Sv = 0)
+    {
+        /// <summary>Cartela encaixada entre as abas do U de apoio, perpendicular a ele (<see cref="IntoChannel"/>).</summary>
+        public bool IntoChannel { get; init; }
+
+        /// <summary>Altura da ponta das abas do U, na mesma medida de <see cref="Face"/>.</summary>
+        public double Tip { get; init; }
+
+        /// <summary>Meia largura livre entre as abas, já com a folga de montagem.</summary>
+        public double Slot { get; init; }
+    }
 
     /// <summary>Normal ao plano da cartela entre a diagonal e o apoio (o mesmo critério de <see cref="PlaneOf"/>).</summary>
     internal static Vector3 GussetNormal(StructuralModel model, int node, Member brace, Member support)
@@ -99,6 +109,12 @@ public static partial class BracingTemplates
             var across = Math.Abs(Vector3.Dot(n3, support.Section.AxisOnLocalY == SectionAxis.Y ? zs : ys));
             if (across > Math.Sin(15 * Math.PI / 180))
             {
+                // Chapa a mais de 30° do esquadro com a alma: filete fora de 60° a 120° (NBR 8800, 6.2.6.1); não cabe cartela.
+                if (across < Math.Cos(30 * Math.PI / 180))
+                {
+                    return null;
+                }
+
                 face = tw / 2 / across;
             }
         }
@@ -118,6 +134,32 @@ public static partial class BracingTemplates
             face = 0;
         }
 
+        // Chapa que sai pelo lado aberto do U (só a ponta das abas para soldar): vai no plano perpendicular ao U, encaixada
+        // entre as abas e soldada na alma. Chapa que encontra a face do apoio de viés (o retângulo envolvente encosta só na
+        // quina): o filete fica fora de 60° a 120° (NBR 8800, 6.2.6.1) e não cabe cartela.
+        if (face > 0 && support.Section.Bounds is { } sb && BracingDesign.Section(support) is not { Shape: BraceShape.CircularTube }
+            && ConnectionChecks.Dimension(support, "tw") is null)
+        {
+            var oblique = Math.Max(Math.Abs(Vector3.Dot(n3, ys)), Math.Abs(Vector3.Dot(n3, zs))) < Math.Cos(30 * Math.PI / 180);
+            if (ChannelOpening(sb, ys, zs) is { } open && (Vector3.Dot(n3, open) > 0.5 || (oblique && Vector3.Dot(n3, open) < -0.5)))
+            {
+                // Do lado da alma, a mesma chapa perpendicular ao U fica soldada no dorso dela.
+                return IntoChannel(f, d, support, sb, ys, zs, Vector3.Dot(n3, open) < 0);
+            }
+
+            if (oblique)
+            {
+                return null;
+            }
+
+            // Chapa até 30° fora do esquadro: a borda encosta na face plana do lado para onde ela vai (e não na quina do
+            // retângulo envolvente, que a deixava 2 a 6 mm afastada da mesa da terça girada; achado da Testes, 26/12).
+            var (cy, cz) = (Vector3.Dot(n3, ys), Vector3.Dot(n3, zs));
+            face = Math.Abs(cy) >= Math.Abs(cz)
+                ? (cy > 0 ? sb.YMax : -sb.YMin) / Math.Abs(cy)
+                : (cz > 0 ? sb.ZMax : -sb.ZMin) / Math.Abs(cz);
+        }
+
         var back = Setback(model, node, brace, support, d);
         if (back > 0 && sx <= 0.2)
         {
@@ -129,6 +171,60 @@ public static partial class BracingTemplates
             ? new GussetPlane(xy ? PartPlane.XY : PartPlane.XZ, nu, nv, face, back + EndPlateAllowance + Gap, sx, sv)
             : new GussetPlane(xy ? PartPlane.XY : PartPlane.XZ, nu, nv, face);
     }
+
+    /// <summary>
+    /// Cartela no plano da diagonal perpendicular ao U de apoio, encaixada entre as abas e soldada na face de dentro da alma
+    /// (mão-francesa no banzo de baixo da tesoura de U). Nulo se o apoio não for U, se a diagonal não sair perpendicular a ele
+    /// (até 20°) ou se não sair para o lado das abas (ao menos 30° da alma).
+    /// </summary>
+    private static GussetPlane? IntoChannel((Vector3 Origin, Vector3 U, Vector3 V, Vector3 N) f, Vector3 d, Member support, SectionBounds b, Vector3 ys, Vector3 zs, bool back = false)
+    {
+        var t = PurlinDesign.Section(support)?.Thickness ?? (BracingDesign.Section(support) is { Shape: BraceShape.Channel } c ? c.Thickness : 0);
+        if (t <= 0 || Math.Abs(Vector3.Dot(d, f.U)) > Math.Sin(20 * Math.PI / 180))
+        {
+            return null;
+        }
+
+        // Lado das abas: o eixo da seção com envolvente assimétrica, para o lado maior. Alma na outra ponta. O Z (simétrico
+        // pelo centro) fica de fora.
+        var (onY, sum) = Math.Abs(b.YMax + b.YMin) >= Math.Abs(b.ZMax + b.ZMin) ? (true, b.YMax + b.YMin) : (false, b.ZMax + b.ZMin);
+        if (Math.Abs(sum) < 1e-4 || Math.Abs(onY ? b.ZMax + b.ZMin : b.YMax + b.YMin) > 1e-6)
+        {
+            return null;
+        }
+
+        var w = (onY ? ys : zs) * Math.Sign(sum) * (back ? -1 : 1);
+        var web = (sum > 0 ? (onY ? b.YMin : b.ZMin) : -(onY ? b.YMax : b.ZMax)) + t;
+        // Plano da cartela: o da diagonal que não contém o apoio (o apoio fica na normal dele).
+        var xy = Math.Abs(Vector3.Dot(d, f.N)) >= Math.Abs(Vector3.Dot(d, f.V));
+        var axis = xy ? f.V : f.N;
+        var (nu, nv) = (Vector3.Dot(w, f.U), Vector3.Dot(w, axis));
+        var length = Math.Sqrt(nu * nu + nv * nv);
+        var tip = sum > 0 ? (onY ? b.YMax : b.ZMax) : -(onY ? b.YMin : b.ZMin);
+        var half = (onY ? Math.Max(Math.Abs(b.ZMin), Math.Abs(b.ZMax)) : Math.Max(Math.Abs(b.YMin), Math.Abs(b.YMax))) - t - SlotGap;
+        if (back)
+        {
+            // Dorso da alma: a face fica do outro lado da espessura, e a solda vai até as quinas da alma (sem abas em volta).
+            (web, tip, half) = (-(web - t), -(web - t) + 1e-6, half + t + SlotGap);
+        }
+
+        return nu / Math.Max(length, 1e-12) < 0.5 || half <= 0
+            ? null
+            : new GussetPlane(xy ? PartPlane.XY : PartPlane.XZ, nu / length, nv / length, web / length) { IntoChannel = true, Tip = tip / length, Slot = half };
+    }
+
+    /// <summary>
+    /// Para que lado apontam as abas de uma seção de U (envolvente assimétrica num eixo e simétrica no outro); nulo fora do
+    /// U (o Z é simétrico pelo centro; a cantoneira, assimétrica nos dois).
+    /// </summary>
+    private static Vector3? ChannelOpening(SectionBounds b, Vector3 ys, Vector3 zs)
+    {
+        var (sy, sz) = (b.YMax + b.YMin, b.ZMax + b.ZMin);
+        return Math.Abs(sy) >= 1e-4 && Math.Abs(sz) < 1e-6 ? ys * Math.Sign(sy) : Math.Abs(sz) >= 1e-4 && Math.Abs(sy) < 1e-6 ? zs * Math.Sign(sz) : null;
+    }
+
+    /// <summary>Folga de cada lado entre a cartela encaixada no U e a face de dentro da aba.</summary>
+    public const double SlotGap = 0.002;
 
     /// <summary>
     /// Chapa de topo ou de extremidade que pode haver entre o apoio e a outra barra (a mais grossa da escada de
@@ -187,6 +283,17 @@ public static partial class BracingTemplates
             start = Math.Max(start, Math.Max((p.Back - s.Width / 2 * p.Sv) / p.Su, (p.Back + s.Width / 2 * p.Sv) / p.Su));
         }
 
+        if (p.IntoChannel)
+        {
+            // Cartela encaixada no U: a ponta da diagonal começa depois de sair do vão entre as abas (sem entrar nelas).
+            var strip = new[] { (-1.0, -s.Width / 2), (1.0, -s.Width / 2), (1.0, s.Width / 2), (-1.0, s.Width / 2) };
+            foreach (var side in new[] { 1, -1 })
+            {
+                var inFlange = HalfPlane(HalfPlane(strip, -p.Nu, -p.Nv, -p.Tip), -side * p.Nv, side * p.Nu, p.Slot);
+                start = inFlange.Count > 0 ? Math.Max(start, inFlange.Max(c => c.Item1) + Gap) : start;
+            }
+        }
+
         double first = 0, end, tube = start, whitmore;
         if (l.Welded)
         {
@@ -207,6 +314,7 @@ public static partial class BracingTemplates
         var width = Math.Ceiling(Math.Max(s.Width + 0.04, whitmore) / 0.01 - 1e-9) * 0.01;
         end = Math.Max(end, Math.Max(At(-width / 2), At(width / 2)) + 0.02);
         var weld = Math.Sqrt(Math.Pow(At(-width / 2) - At(width / 2), 2) + width * width);
+        weld = p.IntoChannel ? Math.Min(weld, 2 * p.Slot) : weld;
         return new BraceGeometry(start, first, end, tube, width, Math.Min(whitmore, width), weld, start - At(0));
     }
 
@@ -337,7 +445,7 @@ public static partial class BracingTemplates
         var legLap = legBolts is not null && support is { } lapOn
             ? LegLap(model, node, model.Members.First(m => m.Id == first.Id), model.Members.First(m => m.Id == lapOn), t)
             : null;
-        var o0 = legLap?.Offset ?? GussetOffset(first.Section, first.Layout);
+        var o0 = legLap?.Offset ?? GussetOffset(first.Section, first.Layout, model.Members.First(m => m.Id == first.Id), first.Plane.Kind);
         (double U, double V) InFirst(Vector3 point) => (Vector3.Dot(point - first.Frame.Origin, first.Frame.U), Vector3.Dot(point - first.Frame.Origin, first.Frame.V));
         var corners = new List<(double U, double V)>();
         foreach (var x in items)
@@ -387,6 +495,15 @@ public static partial class BracingTemplates
         }
 
         var outline = items.Count == 1 && items[0].Plane.Back == 0 && lap is null ? corners : Hull(corners);
+        if (support is not null && legBolts is null && cleat is null)
+        {
+            // Nada da cartela além da face do apoio: o contorno convexo levava um canto da faixa da diagonal para dentro da
+            // viga, e a borda soldada deixava de correr junto da mesa (a solda contada não existia).
+            var (nu0, nv0, f0) = (first.Plane.Nu, first.Plane.Nv, first.Plane.Face);
+            outline = Clip(outline.Select(c => (c.U - f0 * nu0, c.V - f0 * nv0)).ToList(), nu0, nv0)
+                .Select(c => (c.U + f0 * nu0, c.V + f0 * nv0)).ToList();
+        }
+
         if (legLap is { } cut)
         {
             // Nada da chapa antes do início da faixa livre da aba: a chapa da outra face da perna fica ali.
@@ -417,6 +534,11 @@ public static partial class BracingTemplates
             outline = Clip(outline, Vector3.Dot(up0, first.Frame.U), Vector3.Dot(up0, first.Frame.V));
         }
 
+        if (first.Plane.IntoChannel)
+        {
+            outline = IntoSlot(outline, first.Plane);
+        }
+
         // Comprimento da solda no apoio: extensão, ao longo da face, dos cantos da cartela que estão nela. Os cantos de outra
         // diagonal chegam projetados no plano da primeira e podem passar a face por pouco (plano da cobertura levemente
         // diferente); 2 mm de tolerância.
@@ -433,7 +555,7 @@ public static partial class BracingTemplates
                 baseUp is { } b ? Clip(r, Vector3.Dot(b, x.Frame.U), Vector3.Dot(b, x.Frame.V)) : r;
             // Leva o empilhamento próprio da diagonal (cartela em GussetOffset) para a cartela comum; espelha se a normal vira.
             var flip = Vector3.Dot(x.Frame.N, first.Frame.N) < 0;
-            var shift = o0 - GussetOffset(s, l);
+            var shift = o0 - GussetOffset(s, l, model.Members.First(m => m.Id == brace), p.Kind);
             double Off(double o, double thickness) => flip ? -o - thickness - shift : o + shift;
             var spliced = s.Shape == BraceShape.ISection;
             var tabbed = (s.Tube || spliced) && !l.Welded;
@@ -567,10 +689,24 @@ public static partial class BracingTemplates
 
     /// <summary>Onde a cartela fica ao longo da normal, no empilhamento próprio de cada tipo de diagonal.</summary>
     // shortcut: a cartela fica do lado −normal do elemento ligado, sem olhar para que lado o catálogo vira a aba de fora; ler o giro da seção quando o desenho pedir.
-    private static double GussetOffset(BraceSection s, BraceLayout l)
+    private static double GussetOffset(BraceSection s, BraceLayout l, Member? brace = null, PartPlane kind = PartPlane.XY)
     {
         var tabbed = (s.Tube || s.Shape == BraceShape.ISection) && !l.Welded;
-        return tabbed && l.Sandwich ? -l.Gusset / 2 : tabbed ? l.Tab / 2 : s.Tube || s.Shape == BraceShape.DoubleAngle ? -l.Gusset / 2 : -s.Eccentricity - l.Gusset;
+        if (tabbed || s.Tube || s.Shape == BraceShape.DoubleAngle)
+        {
+            return tabbed && l.Sandwich ? -l.Gusset / 2 : tabbed ? l.Tab / 2 : -l.Gusset / 2;
+        }
+
+        // Cantoneira ou U: a chapa encosta no dorso da aba (ou da alma) no plano dela, do lado oposto à outra aba. O dorso é o
+        // lado da envolvente mais perto do centro, ao longo da normal da cartela (z local no plano XY, −y no XZ). Achado da
+        // Testes, 26/12: no XZ a chapa saía do lado da outra aba, 24 mm afastada dos parafusos.
+        if (brace?.Section.Bounds is { } b)
+        {
+            var (lo, hi) = kind == PartPlane.XZ ? (-b.YMax, -b.YMin) : (b.ZMin, b.ZMax);
+            return Math.Abs(lo) <= Math.Abs(hi) ? lo - l.Gusset : hi;
+        }
+
+        return -s.Eccentricity - l.Gusset;
     }
 
     /// <summary>Corta o polígono no semiplano u·a + v·b ≥ 0 (Sutherland–Hodgman com uma aresta).</summary>
@@ -594,6 +730,63 @@ public static partial class BracingTemplates
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Cartela encaixada no U (<see cref="GussetPlane.IntoChannel"/>): abaixo da ponta das abas, a chapa fica entre elas, com
+    /// folga; acima, segue o contorno. O resultado é a união das duas partes, que têm em comum o trecho na altura da ponta.
+    /// </summary>
+    private static List<(double U, double V)> IntoSlot(IReadOnlyList<(double U, double V)> outline, GussetPlane p)
+    {
+        // (h, a): altura a partir do eixo do apoio, para o lado das abas, e posição entre as abas.
+        var (nu, nv) = (p.Nu, p.Nv);
+        var ha = outline.Select(c => (c.U * nu + c.V * nv, -c.U * nv + c.V * nu)).ToList();
+        bool OnTip((double H, double A) c) => Math.Abs(c.H - p.Tip) < 1e-9;
+        var above = HalfPlane(ha, 1, 0, p.Tip);
+        var below = HalfPlane(HalfPlane(HalfPlane(ha, -1, 0, -p.Tip), 0, -1, -p.Slot), 0, 1, -p.Slot);
+        List<(double, double)> union;
+        var i0 = Enumerable.Range(0, above.Count).FirstOrDefault(i => OnTip(above[i]) && OnTip(above[(i + 1) % above.Count]), -1);
+        var k0 = Enumerable.Range(0, below.Count).FirstOrDefault(k => OnTip(below[k]) && OnTip(below[(k + 1) % below.Count]), -1);
+        if (above.Count < 3 || i0 < 0)
+        {
+            union = below;
+        }
+        else if (below.Count < 3 || k0 < 0)
+        {
+            union = above;
+        }
+        else
+        {
+            // Borda de cima da parte de baixo corre ao contrário da borda de baixo da parte de cima: emenda nela.
+            union = [.. above.Take(i0 + 1), .. Enumerable.Range(1, below.Count).Select(j => below[(k0 + j) % below.Count]), .. above.Skip(i0 + 1)];
+        }
+
+        // Cantos repetidos (a parte de baixo já cabia entre as abas na altura da ponta) saem.
+        var back = union.Select(c => (U: c.Item1 * nu - c.Item2 * nv, V: c.Item1 * nv + c.Item2 * nu)).ToList();
+        return back.Where((c, i) => Math.Abs(c.U - back[(i + 1) % back.Count].U) + Math.Abs(c.V - back[(i + 1) % back.Count].V) > 1e-9).ToList();
+    }
+
+    /// <summary>Parte do polígono com a·x + b·y ≥ c (Sutherland–Hodgman com um lado).</summary>
+    private static List<(double, double)> HalfPlane(IReadOnlyList<(double X, double Y)> poly, double a, double b, double c)
+    {
+        var r = new List<(double, double)>();
+        for (var i = 0; i < poly.Count; i++)
+        {
+            var (x, y) = (poly[i], poly[(i + 1) % poly.Count]);
+            var (fx, fy) = (x.X * a + x.Y * b - c, y.X * a + y.Y * b - c);
+            if (fx >= 0)
+            {
+                r.Add(x);
+            }
+
+            if ((fx < 0) != (fy < 0))
+            {
+                var t = fx / (fx - fy);
+                r.Add((x.X + t * (y.X - x.X), x.Y + t * (y.Y - x.Y)));
+            }
+        }
+
+        return r;
     }
 
     /// <summary>Contorno convexo (cadeia monótona), no sentido anti-horário.</summary>
@@ -1351,6 +1544,43 @@ public static partial class BracingTemplates
         }
 
         return (chord, braces);
+    }
+
+    /// <summary>
+    /// Cartela gravada de viés na face do U de apoio, antes de ela ir encaixada entre as abas (achado do Revit, 26/12: a chapa da
+    /// mão-francesa no banzo de baixo encostava só na ponta da aba, com o filete fora de 60° a 120°, NBR 8800 6.2.6.1). A ligação
+    /// gravada assim reprova: a solda passa da largura entre as abas, ou a diagonal começa dentro delas. Nulo se estiver certa.
+    /// </summary>
+    public static string? OutOfSquare(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        var ops = c.Operations.Where(o => o.Enabled).ToList();
+        if (model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } support
+            || ops.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember && w.Target == support.Id) is not { } weld)
+        {
+            return null;
+        }
+
+        foreach (var id in new[] { c.SupportedMember }.Concat(c.OtherMembers ?? []))
+        {
+            if (model.Members.FirstOrDefault(m => m.Id == id) is not { } brace || BracingDesign.Section(brace) is not { } s
+                || PlaneOf(model, c.Node, brace, support) is not { IntoChannel: true } p)
+            {
+                continue;
+            }
+
+            var cut = ops.OfType<CutOperation>().FirstOrDefault(x => x.Member == id);
+            var start = Geometry(p, s, new BraceLayout(2, 0.016, 0.05, 0.03, 0.008, 0, 0, weld.Weld.Leg)).Start;
+            var plate = ops.OfType<PlateOperation>().FirstOrDefault(x => x.Id == weld.Part);
+            if ((plate is not null && plate.At.Plane != p.Kind) || weld.Weld.Length > 2 * p.Slot + 0.001 || (cut is not null && cut.Distance < start - 0.001))
+            {
+                return $"Ligação {c.Id}: a cartela da barra {id} está soldada de viés na face do banzo {support.Id}, encostando só na ponta da aba "
+                    + "(filete fora de 60° a 120°, NBR 8800, 6.2.6.1). Gere a ligação de novo: a cartela passa a ir encaixada entre as abas do U, soldada na alma.";
+            }
+        }
+
+        return null;
     }
 
     /// <summary>A diagonal, a seção, as dimensões e as medidas de uma ligação montada por <see cref="Brace"/>; nulo se não for uma delas.</summary>

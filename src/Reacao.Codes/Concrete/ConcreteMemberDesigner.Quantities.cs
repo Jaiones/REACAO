@@ -239,7 +239,8 @@ public sealed partial class ConcreteMemberDesigner
     /// <param name="slabMoments">Momentos das lajes, para os negativos sobre os apoios, como na tela das lajes.</param>
     public static ConcreteQuantities Quantities(StructuralModel model, IDesignForces forces, CancellationToken cancellationToken = default,
         IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? slabSteel = null,
-        IReadOnlyList<SlabMoment>? slabMoments = null)
+        IReadOnlyList<SlabMoment>? slabMoments = null,
+        IReadOnlyDictionary<int, (double AsPerRib, double AsTopPerRib, double SolidTop)>? ribbedSteel = null)
     {
         // Em paralelo como as verificações (MemberChecksRunner): o detalhe de cada pilar refaz a verificação dele.
         ConcreteMemberQuantity? Member(Member m)
@@ -283,8 +284,11 @@ public sealed partial class ConcreteMemberDesigner
         var slabs = model.Plates.Where(p => p.Kind == PlateKind.Slab && IsConcrete(p.Material)).OrderBy(p => p.Id).Select(p =>
         {
             var area = PlaneGeometry.Area(p.Outline) - (p.Openings ?? []).Sum(o => PlaneGeometry.Area(o));
-            return new ConcreteElementQuantity(p.Id, SlabConcreteVolume(p, area), area, SlabRebars(model, p.Id,
-                slabSteel?.TryGetValue(p.Id, out var need) == true ? need : null, slabMoments, slabSteel) is { } r ? ScheduleOf(r) : []);
+            // Nervurada com a nervura calculada: as barras de RibbedRebars, como no Revit (sem isso o aço dela ficava fora do total).
+            var bars = ribbedSteel?.TryGetValue(p.Id, out var rib) == true
+                ? RibbedRebars(model, p.Id, rib.AsPerRib, rib.AsTopPerRib, rib.SolidTop, slabMoments, slabSteel)
+                : SlabRebars(model, p.Id, slabSteel?.TryGetValue(p.Id, out var need) == true ? need : null, slabMoments, slabSteel);
+            return new ConcreteElementQuantity(p.Id, SlabConcreteVolume(p, area), area, bars is { } r ? ScheduleOf(r) : []);
         }).ToList();
 
         // Fundações: volume (tronco de pirâmide na piramidal), fôrma das faces laterais até h0 e as mesmas barras que vão para o Revit (sem as esperas,
