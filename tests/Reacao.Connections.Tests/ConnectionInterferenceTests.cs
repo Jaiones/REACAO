@@ -1,3 +1,6 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
 using Reacao.Connections.Model;
 using Reacao.Core.Model;
 using Xunit;
@@ -35,5 +38,24 @@ public class ConnectionInterferenceTests
         Assert.Null(ConnectionInterference.Penetration(flat.Faces, flat.Vertices, onTop.Faces, onTop.Vertices));
         var apart = Box(0.3, 0, 0, 0.4, 0.2, 0.010);
         Assert.Null(ConnectionInterference.Penetration(flat.Faces, flat.Vertices, apart.Faces, apart.Vertices));
+    }
+
+    /// <summary>
+    /// Chapa estendida dos dois lados do pilar: os enrijecedores das duas ligações ficam na mesma altura e são a mesma chapa
+    /// de continuidade (os elementos finitos já contam assim), então não há interferência. Antes a proposta de pórtico com
+    /// vigas dos dois lados saía reprovada por "Interferência" nos três enrijecedores (galeria, 26/12).
+    /// </summary>
+    [Fact]
+    public void Enrijecedores_na_mesma_altura_dos_dois_lados_sao_a_mesma_chapa()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section P(string d) => new(d, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, d) };
+        var top = model.AddNode(1, 0, 0, 3);
+        model.AddMember(new Member(1, model.AddNode(2, 0, 0, 0), top, P("CS 300 x 62"), steel));
+        model.AddMember(new Member(2, top, model.AddNode(3, 6, 0, 3), P("VS 450 x 51"), steel));
+        model.AddMember(new Member(3, model.AddNode(4, -6, 0, 3), top, P("VS 450 x 51"), steel));
+        model.Connections = [ClassicTemplates.ExtendedEndPlate(model, 1, 1, 1, 2, SupportFace.ColumnFlange), ClassicTemplates.ExtendedEndPlate(model, 2, 1, 1, 3, SupportFace.ColumnFlange)];
+        Assert.Empty(ConnectionInterference.Find(model));
     }
 }

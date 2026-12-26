@@ -13,7 +13,14 @@ namespace Reacao.Connections.Design;
 /// <param name="Shear">V_Sd (kN) dessa combinação.</param>
 /// <param name="Trail">Trilha com o veredito; nula se a verificação não rodou.</param>
 /// <param name="Problem">Por que a verificação não rodou; nulo quando rodou.</param>
-public sealed record ConnectionCheckResult(SteelConnection Connection, string? Combination, double Shear, CalcStep? Trail, string? Problem);
+public sealed record ConnectionCheckResult(SteelConnection Connection, string? Combination, double Shear, CalcStep? Trail, string? Problem)
+{
+    /// <summary>
+    /// Modos de falha possíveis nesta ligação que a verificação não cobre (passos <see cref="ConnectionChecks.PendingPrefix"/>):
+    /// com veredito "atende", a ligação atende com pendência.
+    /// </summary>
+    public IReadOnlyList<string> Pending => Trail?.All().Where(s => s.Id.StartsWith(ConnectionChecks.PendingPrefix, StringComparison.Ordinal)).Select(s => s.Title).ToList() ?? [];
+}
 
 /// <summary>
 /// Ponto de entrada no nível do modelo (ADR 0160): tira das barras ligadas as espessuras e o aço, e dos esforços de
@@ -21,6 +28,24 @@ public sealed record ConnectionCheckResult(SteelConnection Connection, string? C
 /// </summary>
 public static class ConnectionChecks
 {
+    /// <summary>Prefixo dos passos sem veredito que marcam um modo de falha possível e não verificado (atende com pendência).</summary>
+    public const string PendingPrefix = "ligacao.pendencia";
+
+    /// <summary>
+    /// Arrancamento do cone de concreto dos chumbadores tracionados: depende do bloco (bordas, armadura) e da ancoragem, que
+    /// são da fundação; fica como pendência sempre que algum chumbador é tracionado (pedido de 26/12).
+    /// </summary>
+    internal static CalcStep ConePending(double perAnchor) => new()
+    {
+        Id = PendingPrefix + ".cone",
+        Title = "Pendência: arrancamento do cone de concreto dos chumbadores",
+        Formula = "não verificado (bloco e ancoragem são da fundação)",
+        Symbols = [new TrailSymbol("F_t,Sd", perAnchor, "kN", "maior tração num chumbador")],
+        Value = perAnchor,
+        Unit = "kN",
+        Comment = "Os chumbadores tracionam: confira a ancoragem e o cone de concreto no bloco (por exemplo ACI 318-19, 17.6, ou EN 1992-4), com as bordas e a armadura do bloco.",
+    };
+
     /// <summary>
     /// Pré-dimensionamento das bases: gera, dimensiona e verifica uma base para cada apoio com pilar de aço que ainda não
     /// tem ligação, como "Gerar ligações" faria, sem gravar nada no modelo.
@@ -93,6 +118,11 @@ public static class ConnectionChecks
             if (c is ColumnBaseConnection columnBase)
             {
                 var (check, why) = ColumnBaseDesign.Governing(model, forces, columnBase);
+                if (check is not null && ColumnBaseDesign.Each(model, forces, columnBase).Checks.Select(x => x.Result.AnchorTension).DefaultIfEmpty(0).Max() is > 1e-6 and var pull)
+                {
+                    check.Result.Trail.Add(ConePending(pull));
+                }
+
                 NeedsLug(model, forces, columnBase, check?.Result.Trail);
                 WeakMoment(model, forces, c, columnBase.Column, check?.Result.Trail);
                 Uncovered(model, forces, c, columnBase.Column, check?.Result.Trail, axial: true, flat: true);

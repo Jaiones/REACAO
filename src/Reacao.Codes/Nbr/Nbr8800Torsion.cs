@@ -91,11 +91,7 @@ public static class Nbr8800Torsion
     /// <param name="criticalShear">τ_e, tensão crítica de cisalhamento (kN/m²).</param>
     public static CalcStep Stresses(double normalStress, double shearStress, SteelGrade steel, double? criticalNormal = null, double? criticalShear = null)
     {
-        var chiN = criticalNormal is { } se ? Chi(Math.Sqrt(steel.Fy / se)) : 1.0;
-        var chiT = criticalShear is { } te ? Chi(Math.Sqrt(0.60 * steel.Fy / te)) : 1.0;
-        var sigmaRd = chiN * steel.Fy / Nbr8800.GammaA1;
-        var tauRd = 0.60 * chiT * steel.Fy / Nbr8800.GammaA1;
-        var ratio = Math.Max(Math.Abs(normalStress) / sigmaRd, Math.Abs(shearStress) / tauRd);
+        var ratio = StressRatio(normalStress, shearStress, steel, out var chiN, out var chiT, criticalNormal, criticalShear);
         return new CalcStep
         {
             Id = "nbr8800.torcao.tensoes",
@@ -106,6 +102,19 @@ public static class Nbr8800Torsion
             Norm = Nbr8800.Ref("5.5.2.3"),
             Verdict = new TrailVerdict(ratio <= 1, ratio),
         };
+    }
+
+    /// <summary>O aproveitamento de <see cref="Stresses"/>, sem montar a trilha, para achar a pior de muitas seções.</summary>
+    public static double StressRatio(double normalStress, double shearStress, SteelGrade steel) =>
+        StressRatio(normalStress, shearStress, steel, out _, out _, null, null);
+
+    private static double StressRatio(double normalStress, double shearStress, SteelGrade steel, out double chiN, out double chiT, double? criticalNormal, double? criticalShear)
+    {
+        chiN = criticalNormal is { } se ? Chi(Math.Sqrt(steel.Fy / se)) : 1.0;
+        chiT = criticalShear is { } te ? Chi(Math.Sqrt(0.60 * steel.Fy / te)) : 1.0;
+        var sigmaRd = chiN * steel.Fy / Nbr8800.GammaA1;
+        var tauRd = 0.60 * chiT * steel.Fy / Nbr8800.GammaA1;
+        return Math.Max(Math.Abs(normalStress) / sigmaRd, Math.Abs(shearStress) / tauRd);
     }
 
     private static CalcStep Step(string title, string formula, double value, string item, double? torque, params TrailSymbol[] symbols) => new()

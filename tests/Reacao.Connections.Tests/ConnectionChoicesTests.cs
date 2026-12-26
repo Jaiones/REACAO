@@ -205,4 +205,21 @@ public class ConnectionChoicesTests
         model.Connections = [.. p.Connections];
         Assert.All(ConnectionChecks.Run(model, forces), r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok, r.Problem));
     }
+
+    /// <summary>
+    /// Viga contínua chegando na alma do pilar: não há modelo pronto rígido nessa face, e o motivo diz isso (antes repetia
+    /// a recusa da primeira articulada; galeria do pórtico espacial, 26/12).
+    /// </summary>
+    [Fact]
+    public void Viga_continua_na_alma_do_pilar_diz_que_falta_modelo_rigido()
+    {
+        var model = TwoFrames(rigid: true);
+        var j = new Junction(1, 1, 2, SupportFace.ColumnWeb);
+        var plate = ConnectionChoices.CopyTo(model, "ExtendedEndPlate", [new Junction(1, 1, 2, SupportFace.ColumnFlange)]).Single();
+        const string continuous = "a ponta da viga é contínua no cálculo; esta ligação é articulada";
+        RankedConnection[] onlyPinned = [new("ShearPlate", plate, false, null, continuous, 1), new("DoubleAngle", plate, false, null, continuous, 1)];
+        Assert.Contains("não há modelo pronto rígido na alma do pilar", ConnectionChoices.Why(onlyPinned, j));
+        RankedConnection[] other = [new("ShearPlate", plate, false, null, "não cabe", 1), .. onlyPinned];
+        Assert.Equal("não cabe", ConnectionChoices.Why(other, j));
+    }
 }

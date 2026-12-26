@@ -111,26 +111,28 @@ public sealed class AnalysisResult : IResultState
             ? 0
             : _loadTerms!.Sum(t => t.Loads.TryGetValue(memberId, out var l) ? t.Factor * value(l) : 0);
 
-    /// <summary>Resultante das cargas da barra antes da seção (ver <see cref="LocalLoadSet.Before(double, bool)"/>).</summary>
-    private double[] LoadsBefore(int memberId, double x)
+    /// <summary>Resultante das cargas da barra antes da seção (ver <see cref="LocalLoadSet.Before(double, bool)"/>), somada em <paramref name="r"/>.</summary>
+    private void LoadsBefore(int memberId, double x, Span<double> r)
     {
         if (_loadTerms is null)
-            return _loads.TryGetValue(memberId, out var loads) ? loads.Before(x) : new double[6];
-        var r = new double[6];
+        {
+            if (_loads.TryGetValue(memberId, out var own))
+                own.Before(x, r);
+            return;
+        }
+
         if (_loadsOff?.Contains(memberId) == true)
-            return r;
-        var b = new double[6];
+            return;
+        Span<double> b = stackalloc double[6];
         foreach (var (loads, factor) in _loadTerms)
         {
             if (!loads.TryGetValue(memberId, out var l))
                 continue;
-            Array.Clear(b);
+            b.Clear();
             l.Before(x, b);
             for (var i = 0; i < 6; i++)
                 r[i] += factor * b[i];
         }
-
-        return r;
     }
 
     private IEnumerable<double> Breakpoints(int memberId) =>
@@ -814,7 +816,8 @@ public sealed class AnalysisResult : IResultState
     /// <summary>Esforços de 1ª ordem na seção (eixos locais, convenção interna antes da troca de sinais).</summary>
     private (double Fx, double Fy, double Fz, double Mx, double My, double Mz) FirstOrder(int memberId, double x)
     {
-        var b = LoadsBefore(memberId, x);
+        Span<double> b = stackalloc double[6];
+        LoadsBefore(memberId, x, b);
         if (_endForces is PackedRows<MemberEndForces> packed && packed.TryGetSpan(memberId, out var p))
         {
             return (p[0] + b[0], p[1] + b[1], p[2] + b[2], p[3] + b[3], p[4] + x * p[2] + b[4], p[5] - x * p[1] + b[5]);
