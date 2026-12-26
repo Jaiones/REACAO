@@ -9,6 +9,7 @@
   "review.members": "Members {0}",
   "review.col.group": "Group",
   "review.col.item": "What to check",
+  "review.group.findings": "Reviewer",
   "review.group.lost": "Load with no target",
   "review.group.loose": "Loose node or unsupported part",
   "review.group.wind": "Panel without wind",

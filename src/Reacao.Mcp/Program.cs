@@ -12,18 +12,32 @@ builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
 builder.Services
     .AddMcpServer(o => o.ServerInstructions = Reacao.Mcp.ServerInstructions.Text)
     .WithStdioServerTransport()
-    .WithRequestFilters(f => f.AddCallToolFilter(next => async (context, ct) => ProposalTools.CheckOperations(context.Params) ?? await next(context, ct)))
-    .WithTools<ReadTools>()
+    .WithRequestFilters(f => f.AddCallToolFilter(next => async (context, ct) =>
+    {
+        if (ProposalTools.CheckOperations(context.Params) is { } refused)
+            return refused;
+        // o pedido cancelado pelo cliente para o cálculo em curso (nada é gravado: as ferramentas de leitura não mudam o modelo)
+        Reacao.Editor.Assistant.AssistantReports.Cancel.Value = ct;
+        try
+        {
+            return await next(context, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return ProposalTools.Cancelled();
+        }
+    }))
+    .WithTools<ReadTools>(ProposalTools.JsonOptions)
     .WithTools<ProposalTools>(ProposalTools.JsonOptions)
-    .WithTools<UnderlayTools>()
-    .WithTools<DesignTools>()
-    .WithTools<QuantityTools>()
-    .WithTools<StabilityTools>()
-    .WithTools<ModalTools>()
-    .WithTools<CsvTools>()
-    .WithTools<ConnectionTools>()
-    .WithTools<ConcreteTools>()
-    .WithTools<FoundationTools>()
-    .WithTools<ExportTools>();
+    .WithTools<UnderlayTools>(ProposalTools.JsonOptions)
+    .WithTools<DesignTools>(ProposalTools.JsonOptions)
+    .WithTools<QuantityTools>(ProposalTools.JsonOptions)
+    .WithTools<StabilityTools>(ProposalTools.JsonOptions)
+    .WithTools<ModalTools>(ProposalTools.JsonOptions)
+    .WithTools<CsvTools>(ProposalTools.JsonOptions)
+    .WithTools<ConnectionTools>(ProposalTools.JsonOptions)
+    .WithTools<ConcreteTools>(ProposalTools.JsonOptions)
+    .WithTools<FoundationTools>(ProposalTools.JsonOptions)
+    .WithTools<ExportTools>(ProposalTools.JsonOptions);
 
 await builder.Build().RunAsync();
