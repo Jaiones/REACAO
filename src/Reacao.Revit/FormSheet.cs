@@ -227,6 +227,9 @@ public static class FormSheet
         // Todas nascem no meio da peça: o tamanho de cada etiqueta só existe depois de regenerar, e é por ele que ela acha o lugar.
         var tags = new List<(IndependentTag Tag, Func<double, double, RevitFormLabel> Spots)>();
         var pieces = new List<RevitSheetArea>();
+        // A viga de vários tramos leva o nome uma vez, no maior tramo de cada seção.
+        var named = beams.GroupBy(b => b.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.AsString() is { Length: > 0 } mark ? $"{mark}/{b.GetTypeId()}" : b.Id.ToString())
+            .Select(g => g.MaxBy(b => ModelReader.EndsOf(b) is var (a, z) ? a.DistanceTo(z) : 0)!.Id).ToHashSet();
         foreach (var beam in beams)
         {
             var points = Corners(beam);
@@ -238,7 +241,7 @@ public static class FormSheet
             var (from, to) = (On(line + along * points.Min(p => p.DotProduct(along))), On(line + along * points.Max(p => p.DotProduct(along))));
             var thickness = Millimeters(Extent(points, across)) / scale;
             pieces.AddRange(RevitFormLabels.Strip(from, to, thickness));
-            if (Mark(doc, view, beam, beamTag, Middle(points), Math.Abs(to.Y - from.Y) > Math.Abs(to.X - from.X) ? TagOrientation.Vertical : TagOrientation.Horizontal, warnings) is { } tag)
+            if (named.Contains(beam.Id) && Mark(doc, view, beam, beamTag, Middle(points), Math.Abs(to.Y - from.Y) > Math.Abs(to.X - from.X) ? TagOrientation.Vertical : TagOrientation.Horizontal, warnings) is { } tag)
                 tags.Add((tag, (w, h) => RevitFormLabels.OfBeam(w, h, from, to, thickness)));
         }
 
@@ -263,8 +266,8 @@ public static class FormSheet
             }
         }
 
-        Chain(doc, view, corners, columns, view.RightDirection, view.UpDirection, warnings);
-        Chain(doc, view, corners, columns, view.UpDirection, -view.RightDirection, warnings);
+        Chain(doc, view, corners, columns, floors, view.RightDirection, view.UpDirection, warnings);
+        Chain(doc, view, corners, columns, floors, view.UpDirection, -view.RightDirection, warnings);
         var rows = Inside(doc, view, corners, beams, view.RightDirection, view.UpDirection, warnings);
         var files = Inside(doc, view, corners, beams, view.UpDirection, -view.RightDirection, warnings);
         doc.Regenerate();
@@ -475,13 +478,18 @@ public static class FormSheet
     /// Cotas ao longo de <paramref name="along"/>, do lado <paramref name="side"/>: a cadeia de face a face dos pilares, com a largura deles, e o
     /// total. Se o Revit não aceita as faces, entre os eixos do projeto ou os centros dos pilares.
     /// </summary>
-    private static void Chain(Document doc, View view, List<XYZ> corners, List<FamilyInstance> columns, XYZ along, XYZ side, List<string> warnings) => Try(warnings, "Cotas da forma", () =>
+    private static void Chain(Document doc, View view, List<XYZ> corners, List<FamilyInstance> columns, List<Floor> floors, XYZ along, XYZ side, List<string> warnings) => Try(warnings, "Cotas da forma", () =>
     {
         var (middle, half) = (Middle(corners), Extent(corners, side) / 2);
         XYZ From(double away) => middle + side * (half + Paper(away) * view.Scale);
         var stops = FacesOf([.. columns.Where(c => IsSquare(c, along))], along, side);
         if (stops.Count > 1 && Dimension(doc, view, stops, along, side, From(FirstChain)))
         {
+            // A laje em balanço passa dos pilares: a segunda cadeia vai até a borda dela.
+            var edges = floors.SelectMany(Faces).Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999).Select(f => (At: f.Origin.DotProduct(along), f.Reference)).OrderBy(f => f.At).ToList();
+            var beyond = edges.Where(e => e.At < stops[0].At - ModelReader.ToFeet(0.05)).Take(1).Concat([stops[0], stops[^1]]).Concat(edges.Where(e => e.At > stops[^1].At + ModelReader.ToFeet(0.05)).TakeLast(1)).ToList();
+            if (beyond.Count > 2 && Dimension(doc, view, beyond, along, side, From(SecondChain)))
+                return;
             if (stops.Count > 2)
                 Dimension(doc, view, [stops[0], stops[^1]], along, side, From(SecondChain));
             return;

@@ -12,13 +12,13 @@ namespace Reacao.Editor.Tests;
 // como foram aplicadas.
 public sealed class StoreyBuilderTests
 {
-    private static (StructuralModel Model, CombinedResult Result) Frame(bool brace = false)
+    private static (StructuralModel Model, CombinedResult Result) Frame(bool brace = false, double base2 = 0)
     {
         var m = new StructuralModel();
         var steel = new Material("aço", 200e6, 0, 77e6);
         var section = new Section("pilar", 0.01, 2e-4, 2e-4, 1e-6);
         m.AddNode(1, 0, 0, 0);
-        m.AddNode(2, 6, 0, 0);
+        m.AddNode(2, 6, 0, base2);
         m.AddNode(3, 0, 0, 3);
         m.AddNode(4, 6, 0, 3);
         m.AddNode(5, 0, 0, 6);
@@ -70,6 +70,53 @@ public sealed class StoreyBuilderTests
         var expected = 1 / (1 - (200 * u1 + 100 * u2) / (10 * 3 + 5 * 6.0));
         Assert.Equal(expected, GlobalStability.GammaZ(input.Storeys).GammaZ, 9);
         Assert.Null(StoreyBuilder.Build(model, result, axis: 1)); // nenhuma força em Y
+    }
+
+    /// <summary>
+    /// O mesmo pórtico com a base do segundo pilar 0,40 m mais funda: o primeiro andar continua levando ΣN = 300 kN e
+    /// ΣH = 15 kN pela estática, e não só o pilar mais fundo. Antes o corte ficava na cota da base mais funda, com
+    /// ΣN = 150 e ΣH pela metade, e o γz e o B2 saíam errados (até "instável").
+    /// </summary>
+    [Theory]
+    [InlineData(-0.4)]
+    [InlineData(0.4)]
+    public void Bases_at_different_levels_all_enter_the_first_storey(double base2)
+    {
+        var (model, result) = Frame(base2: base2);
+        var input = StoreyBuilder.Build(model, result, axis: 0)!;
+
+        Assert.Equal(300, input.VerticalLoad, 6);
+        Assert.Equal(15, input.HorizontalForce, 6);
+        Assert.Equal(200, input.Storeys[0].VerticalLoad, 6);
+        Assert.Equal(10, input.Storeys[0].HorizontalForce, 6);
+        Assert.Equal(300, input.Drifts[0].AxialLoad, 6);
+        Assert.Equal(15, input.Drifts[0].StoreyShear, 6);
+        Assert.Equal(100, input.Drifts[1].AxialLoad, 6);
+        var u1 = (result.Displacement(3).Ux + result.Displacement(4).Ux) / 2;
+        Assert.Equal(u1, input.Drifts[0].Drift, 12); // pés engastados não andam
+        var gz = GlobalStability.GammaZ(input.Storeys).GammaZ;
+        Assert.InRange(gz, 1, 1.05);
+        Assert.Contains(Reacao.Editor.Session.SafetyFixes.All, f => f.Pr == 1448 && f.Applies(model)); // aviso ao abrir
+        Assert.DoesNotContain(Reacao.Editor.Session.SafetyFixes.All, f => f.Pr == 1448 && f.Applies(Frame().Model));
+    }
+
+    /// <summary>
+    /// O α da NBR 6118 (15.5.2) usa a carga vertical característica N_k: na combinação 1,4·F o primeiro andar leva
+    /// ΣN_d = 420 kN e o α recebe 300 kN, a soma do caso com fator 1.
+    /// </summary>
+    [Fact]
+    public void Alpha_gets_the_characteristic_vertical_load()
+    {
+        var (model, unit) = Frame();
+        var lc = model.LoadCases.Single();
+        var design = model.AddCombination("ELU 1,4", (lc, 1.4));
+        var combined = CombinationAnalysis.Run(model, design);
+        var input = StoreyBuilder.Build(model, combined, axis: 0)!;
+
+        Assert.Equal(420, input.VerticalLoad, 6);
+        var cases = new Dictionary<string, IResultState> { [lc.Name] = unit };
+        Assert.Equal(300, StoreyBuilder.CharacteristicVerticalLoad(model, input, design.Name, combined, cases), 6);
+        Assert.Equal(420, StoreyBuilder.CharacteristicVerticalLoad(model, input, design.Name, combined, new Dictionary<string, IResultState>()), 6);
     }
 
     [Fact]

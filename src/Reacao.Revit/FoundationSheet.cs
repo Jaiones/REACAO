@@ -37,6 +37,13 @@ public static class FoundationSheet
     };
 
     /// <summary>S5 na sapata e B5 no bloco.</summary>
+    /// <summary>
+    /// O Revit deita a barra de pé sempre com o alto à esquerda do +X ou do +Y, para onde quer que ela dobre: só a que corre no sentido negativo fica com o gancho
+    /// embaixo quando a corrida vira para a esquerda da folha. As esperas dobram para os dois lados, e serve qualquer uma da posição.
+    /// </summary>
+    private static Rebar Upright(IEnumerable<Rebar> mark) => mark.FirstOrDefault(r => Axis(r) is var axis && axis[^1] - axis[0] is var runs
+        && (Math.Abs(runs.X) > Math.Abs(runs.Y) ? runs.X : runs.Y) < -1e-6) ?? mark.First();
+
     private static string NameOf(Document doc, int foundation) => $"{(ModelReader.Piles(doc, foundation).Count > 0 ? "B" : "S")}{foundation}";
 
     /// <summary>Eixos da fundação, com o x na direção a. O Revit reordena os lados do contorno; as barras de baixo são sempre as da direção a.</summary>
@@ -183,7 +190,7 @@ public static class FoundationSheet
         foreach (var (mark, along) in Marks(cap ? [] : alongB).Select(m => (m, up)).Concat(Marks(starters).Select(m => (m, -right))))
         {
             var at = InPlane(plan, middle) + right * (Paper(aside) * scale);
-            BendAlong(doc, plan, mark.First(), details, at, along, warnings);
+            BendAlong(doc, plan, starters.Contains(mark.First()) ? Upright(mark) : mark.First(), details, at, along, warnings);
             Tag(doc, plan, mark.First(), TagOf(mark), at + right * (Paper(12) * scale), TagOrientation.Vertical, warnings);
             aside += Row + 6;
         }
@@ -222,7 +229,7 @@ public static class FoundationSheet
             next = stacked ? firstSection : center + half + Between;
             if (i == 0)
             {
-                ColumnSheet.Elevations(doc, view, corners, faces, warnings);
+                ColumnSheet.Elevations(doc, view, corners, host, warnings);
                 Zones(doc, view, corners, upright, view.RightDirection, XYZ.BasisZ, zone, style, warnings);
             }
 
