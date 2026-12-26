@@ -588,6 +588,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
     {
         Error = "";
         ClearChecks();
+        AutoLoads(); // sem esforços na tabela e com o nó de um apoio calculado, Verificar já traz as reações
         if (Loads.Count == 0)
         {
             Error = _l["foundations.error.noLoads"];

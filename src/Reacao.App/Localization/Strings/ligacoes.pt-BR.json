@@ -75,9 +75,9 @@
   "connections.checkModel": "Verificar pelas combinações do modelo",
   "connections.model.ok": "Atende na combinação {0} (V_Sd = {1} kN): aproveitamento máximo {2}.",
   "connections.model.fail": "Não atende na combinação {0} (V_Sd = {1} kN): aproveitamento máximo {2}.",
-  "connections.error.noResults": "Rode a análise antes de verificar pelas combinações do modelo.",
-  "connections.error.noCombinations": "O resultado não tem combinação última. Gere as combinações e rode a análise.",
-  "connections.error.stale": "A ligação mudou depois da análise. Rode a análise de novo.",
+  "connections.error.noResults": "Calcule o modelo (Análise › Calcular, F5) antes de verificar pelas combinações.",
+  "connections.error.noCombinations": "O resultado não tem combinação última. Gere as combinações (Cargas › Combinações) e calcule de novo (F5).",
+  "connections.error.stale": "A estrutura mudou depois do cálculo. Calcule de novo (F5) para verificar a ligação.",
   "connections.generate": "Gerar ligações em todo o modelo",
   "connections.generate.tip": "Em cada nó, cada viga que termina nele ganha uma ligação no pilar ou na viga principal, parafusada ou soldada pela opção ao lado. O tipo segue a ponta da barra no cálculo: ponta contínua sai rígida, ponta liberada sai articulada; a opção Rígida só decide as pontas semirrígidas. Com o último cálculo, cada uma sai dimensionada pelos esforços que governam. Vigas que já têm ligação ficam como estão. Um passo do desfazer.",
   "connections.generate.welded": "Soldada",
@@ -342,5 +342,7 @@
   "connections.mismatch.ContinuousWithoutConnection": "{0} ponta(s) contínua(s) sem ligação (nós {1}): o cálculo conta com um engaste que nenhuma ligação faz.",
   "connections.alike": "Aplicar também às {0} ligações iguais",
   "connections.alike.done": "A mudança entrou também em {0} ligações iguais. Ctrl+Z desfaz todas.",
-  "edit.connectionAlike": "editar {0} ligações iguais"
+  "edit.connectionAlike": "editar {0} ligações iguais",
+  "connections.generate.empty": "O modelo ainda não tem barras: lance a estrutura (Modelo › Geradores ou Barra) e calcule antes de gerar as ligações.",
+  "connections.generate.noClassic": "Nenhuma ligação clássica para gerar: só liga vigas e pilares de perfil I de pórtico, com a viga cabendo no apoio. Ligações de outras barras se criam pelos nós escolhidos (Criar)."
 }
