@@ -90,6 +90,7 @@ public static class ReacaoExchange
             warnings.AddRange(RebarWriter.Outside(doc, RebarHost.Of(doc, incoming.Package), outside));
         }
 
+        Step("Plantas de forma do Reação", () => FormSheet.Refresh(doc, warnings));
         if (incoming.Package.Connections.Count > 0)
             Step("Ligações do Reação", () => warnings.AddRange(new ConnectionWriter(doc).Apply(incoming.Package.Connections)));
 

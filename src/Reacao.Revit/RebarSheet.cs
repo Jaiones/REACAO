@@ -62,7 +62,7 @@ internal static class RebarSheet
     /// A laje unida tira o topo da viga, e o corte sairia com o estribo fora do concreto. Invertida a ordem da junção, a viga fica
     /// inteira e a laje perde o encontro.
     /// </summary>
-    private static void Whole(Document doc, Element host, List<string> warnings)
+    internal static void Whole(Document doc, Element host, List<string> warnings)
     {
         foreach (var floor in JoinGeometryUtils.GetJoinedElements(doc, host).Select(doc.GetElement).OfType<Floor>().Where(f => JoinGeometryUtils.IsCuttingElementInJoin(doc, f, host)).ToList())
             Try(warnings, "Junção com a laje", () => JoinGeometryUtils.SwitchJoinOrder(doc, floor, host));
@@ -361,9 +361,8 @@ internal static class RebarSheet
     {
         var (low, high) = (corners.Min(p => p.DotProduct(along)), corners.Max(p => p.DotProduct(along)));
         // A face de recorte não tem referência, mas a aresta dela com uma face da peça pode ter.
-        var edges = Edges(host).Where(e => Math.Abs(e.Direction.DotProduct(along)) < 1e-4).ToList();
-        List<Reference> At(double end) => faces.Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999 && Math.Abs(f.Origin.DotProduct(along) - end) < ModelReader.ToFeet(0.001))
-            .Select(f => f.Reference).Take(1).Concat(edges.Where(e => Math.Abs(e.At.DotProduct(along) - end) < ModelReader.ToFeet(0.001)).Select(e => e.Reference).Take(4)).ToList();
+        var edges = Edges(host);
+        List<Reference> At(double end) => ReferencesAt(faces, edges, along, end);
         List<Reference> Planes(params FamilyInstanceReferenceType[] types) => host is FamilyInstance f ? types.SelectMany(f.GetReferences).ToList() : [];
         IEnumerable<(Reference From, Reference To)> Pairs(List<Reference> from, List<Reference> to) => from.SelectMany(a => to.Select(b => (a, b)));
 
@@ -387,6 +386,11 @@ internal static class RebarSheet
         else
             warnings.Add($"Cota de {name} em {view.Name}: nenhuma referência da peça dá os {whole:0} mm dela. Ponha essa cota à mão. {(tried.Count > 0 ? "O Revit respondeu: " + string.Join("; ", tried.Take(3)) + "." : "Não há face nem plano nas pontas.")}");
     }
+
+    /// <summary>Face da peça em <paramref name="at"/> ao longo da direção e, se for de recorte, as arestas dela.</summary>
+    internal static List<Reference> ReferencesAt(List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, List<(XYZ Direction, XYZ At, Reference Reference)> edges, XYZ along, double at) =>
+        faces.Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999 && Math.Abs(f.Origin.DotProduct(along) - at) < ModelReader.ToFeet(0.001)).Select(f => f.Reference).Take(1)
+            .Concat(edges.Where(e => Math.Abs(e.Direction.DotProduct(along)) < 1e-4 && Math.Abs(e.At.DotProduct(along) - at) < ModelReader.ToFeet(0.001)).Select(e => e.Reference).Take(4)).ToList();
 
     /// <summary>Cria a cota entre as duas referências, só se ela der a medida pedida.</summary>
     internal static bool Measures(Document doc, View view, Line line, Reference from, Reference to, DimensionType style, double wanted, HashSet<string>? tried = null)
@@ -418,8 +422,9 @@ internal static class RebarSheet
         return false;
     }
 
-    /// <summary>Estilo de cota em cm e cinza, copiado do padrão do projeto na primeira vez.</summary>
-    internal static DimensionType DimensionStyle(Document doc, string name, double accuracy)
+    /// <summary>Estilo de cota em cm, copiado do padrão do projeto na primeira vez.</summary>
+    /// <param name="color">Cor das linhas, como o Revit guarda (azul, verde e vermelho); cinza se não vier.</param>
+    internal static DimensionType DimensionStyle(Document doc, string name, double accuracy, int color = 0x808080)
     {
         using var collector = new FilteredElementCollector(doc);
         var types = collector.OfClass(typeof(DimensionType)).Cast<DimensionType>().Where(t => t.StyleType == DimensionStyleType.Linear).ToList();
@@ -429,7 +434,7 @@ internal static class RebarSheet
         var style = (DimensionType)source.Duplicate(name);
         using var centimeters = new FormatOptions(UnitTypeId.Centimeters) { Accuracy = accuracy, SuppressTrailingZeros = accuracy < 1 };
         style.SetUnitsFormatOptions(centimeters);
-        style.get_Parameter(BuiltInParameter.LINE_COLOR)?.Set(0x808080);
+        style.get_Parameter(BuiltInParameter.LINE_COLOR)?.Set(color);
         style.get_Parameter(BuiltInParameter.TEXT_SIZE)?.Set(Paper(2.5));
         return style;
     }
@@ -530,7 +535,7 @@ internal static class RebarSheet
     /// <summary>Sólidos da peça; <paramref name="options"/> precisa continuar vivo enquanto as faces e arestas são lidas.</summary>
     internal static List<(Solid Solid, Transform At)> Solids(Element host, Options options) => Solids(host.get_Geometry(options), Transform.Identity);
 
-    private static List<(Solid Solid, Transform At)> Solids(GeometryElement drawn, Transform placed)
+    internal static List<(Solid Solid, Transform At)> Solids(GeometryElement drawn, Transform placed)
     {
         IEnumerable<(Solid, Transform)> In(GeometryElement geometry, Transform at) => geometry.SelectMany(g => g switch
         {
@@ -553,7 +558,7 @@ internal static class RebarSheet
     }
 
     /// <summary>Arestas retas da peça no modelo que aceitam cota.</summary>
-    private static List<(XYZ Direction, XYZ At, Reference Reference)> Edges(Element host)
+    internal static List<(XYZ Direction, XYZ At, Reference Reference)> Edges(Element host)
     {
         using var options = new Options { ComputeReferences = true, DetailLevel = ViewDetailLevel.Fine };
         return Solids(host, options).SelectMany(s => s.Solid.Edges.Cast<Edge>().Where(e => e.Reference is not null && e.AsCurve() is Line)
