@@ -147,10 +147,43 @@ public static partial class SteelSheet
 
         if (ConnectionWriter.Empty(doc) is { Count: > 0 } empty)
             warnings.Add($"{empty.Count} ligação(ões) que o Revit não montou, sem chapa nem parafuso, não aparecem nas folhas: {string.Join(", ", empty)}.");
-        ViewSchedule? list = null;
-        Try(warnings, "Lista de peças", () => Do(doc, "Lista de peças", () => list = Table(doc)));
-        if (list is not null)
-            Put("Lista de peças", sheet => (ScheduleSheetInstance.Create(doc, sheet.Id, list.Id, At(area, 0, area.Height)), default), (table, by) => ((ScheduleSheetInstance)table).Point += by);
+        foreach (var foot in Bases(doc, steel))
+        {
+            Draw($"{foot.Title}, planta", () => Foot(doc, steel, foot, plan: true, warnings));
+            Draw($"{foot.Title}, vista", () => Foot(doc, steel, foot, plan: false, warnings));
+        }
+
+        void List(string what, Func<ViewSchedule> make)
+        {
+            ViewSchedule? list = null;
+            Try(warnings, what, () => Do(doc, what, () => list = make()));
+            if (list is not null)
+                Put(what, sheet => (ScheduleSheetInstance.Create(doc, sheet.Id, list.Id, At(area, 0, area.Height)), default), (table, by) => ((ScheduleSheetInstance)table).Point += by);
+        }
+
+        List("Lista de peças", () => Table(doc));
+        var parts = Parts(doc);
+        if (parts.Contains(BuiltInCategory.OST_StructConnectionPlates))
+        {
+            List("Chapas das ligações", () => PartTable(doc, BuiltInCategory.OST_StructConnectionPlates, "Chapas das ligações",
+                [(BuiltInParameter.STEEL_ELEM_PLATE_THICKNESS, "Espessura (mm)", 20, 0.1), (BuiltInParameter.STEEL_ELEM_PLATE_WIDTH, "Largura (mm)", 18, 1), (BuiltInParameter.STEEL_ELEM_PLATE_LENGTH, "Comprimento (mm)", 24, 1),
+                    (BuiltInParameter.STRUCTURAL_MATERIAL_PARAM, "Aço", 34, 0)]));
+        }
+
+        if (parts.Contains(BuiltInCategory.OST_StructConnectionBolts))
+        {
+            List("Parafusos das ligações", () => PartTable(doc, BuiltInCategory.OST_StructConnectionBolts, "Parafusos das ligações",
+                [(BuiltInParameter.STEEL_ELEM_BOLT_DIAMETER, "Diâmetro (mm)", 20, 0.1), (BuiltInParameter.STEEL_ELEM_BOLT_LENGTH, "Comprimento (mm)", 24, 1), (BuiltInParameter.STEEL_ELEM_BOLT_STANDARD, "Norma", 30, 0),
+                    (BuiltInParameter.STEEL_ELEM_PATTERN_NUMBER, "Por grupo", 16, 0)]));
+        }
+
+        if (parts.Contains(BuiltInCategory.OST_StructConnectionAnchors))
+        {
+            List("Chumbadores", () => PartTable(doc, BuiltInCategory.OST_StructConnectionAnchors, "Chumbadores",
+                [(BuiltInParameter.STEEL_ELEM_ANCHOR_DIAMETER, "Diâmetro (mm)", 20, 0.1), (BuiltInParameter.STEEL_ELEM_ANCHOR_LENGTH, "Comprimento (mm)", 24, 1), (BuiltInParameter.STEEL_ELEM_PATTERN_NUMBER, "Por base", 14, 0),
+                    (BuiltInParameter.STEEL_ELEM_PATTERN_INTERMEDIATE_DISTANCE_X, "Passo X (mm)", 18, 1), (BuiltInParameter.STEEL_ELEM_PATTERN_INTERMEDIATE_DISTANCE_Y, "Passo Y (mm)", 18, 1)]));
+        }
+
         all.Assimilate();
         return (sheets, warnings.Distinct().ToList());
     }
@@ -422,6 +455,54 @@ public static partial class SteelSheet
         return view;
     }
 
+    /// <summary>Uma base de cada: pilares de mesmo perfil com a mesma placa e os mesmos chumbadores saem uma vez, com a quantidade.</summary>
+    private static List<(string Title, FamilyInstance Column, List<XYZ> Corners)> Bases(Document doc, Structure steel)
+    {
+        ElementId[] sizes = [.. new[] { BuiltInParameter.STEEL_ELEM_PLATE_THICKNESS, BuiltInParameter.STEEL_ELEM_PLATE_WIDTH, BuiltInParameter.STEEL_ELEM_PLATE_LENGTH, BuiltInParameter.STEEL_ELEM_ANCHOR_DIAMETER,
+            BuiltInParameter.STEEL_ELEM_ANCHOR_LENGTH, BuiltInParameter.STEEL_ELEM_PATTERN_INTERMEDIATE_DISTANCE_X, BuiltInParameter.STEEL_ELEM_PATTERN_INTERMEDIATE_DISTANCE_Y }.Select(p => new ElementId(p))];
+        var columns = steel.With(RevitSteelRole.Column).ToDictionary(c => c.Id);
+        using var collector = new FilteredElementCollector(doc);
+        // Ligação de uma barra só, no pilar, é a placa de base.
+        return collector.OfClass(typeof(StructuralConnectionHandler)).Cast<StructuralConnectionHandler>()
+            .Where(h => h.GetConnectedElementIds() is { Count: 1 } one && columns.ContainsKey(one.First()))
+            .Select(h => (Column: columns[h.GetConnectedElementIds().First()], Parts: h.GetSubelements())).Where(b => b.Parts.Count > 0)
+            .GroupBy(b => $"{b.Column.Symbol.Name} {string.Join(" ", b.Parts.Select(p => string.Join("x", sizes.Where(p.HasParameter)
+                .Select(s => p.GetParameterValue(s) is DoubleParameterValue v ? Math.Round(Millimeters(v.Value), 1) : 0))).Order(StringComparer.Ordinal))}")
+            .Select(g =>
+            {
+                var marks = string.Join(", ", g.Select(b => steel.Pieces.Marks[BarNumbers.Of(b.Column)!.Value]).Distinct().Order(StringComparer.Ordinal));
+                var corners = g.First().Parts.Select(p => p.GetBoundingBox(null)).Where(b => b is not null).SelectMany(b => new[] { b.Transform.OfPoint(b.Min), b.Transform.OfPoint(b.Max) }).ToList();
+                return ($"Base {marks}{(g.Count() > 1 ? $" ({g.Count()}x)" : "")}", g.First().Column, corners);
+            }).Where(b => b.corners.Count > 0).ToList();
+    }
+
+    /// <summary>A base em 1:10: planta logo acima da placa ou vista de frente para a alma do pilar.</summary>
+    private static View Foot(Document doc, Structure steel, (string Title, FamilyInstance Column, List<XYZ> Corners) foot, bool plan, List<string> warnings)
+    {
+        var (title, column, parts) = foot;
+        var (from, to) = ModelReader.EndsOf(column)!.Value;
+        var corners = parts.ToList();
+        var bottom = Math.Min(from.Z, to.Z);
+        View view;
+        if (plan)
+        {
+            var level = ModelReader.Levels(doc).MinBy(l => Math.Abs(l.ProjectElevation - bottom)) ?? throw new InvalidOperationException("o projeto não tem nível");
+            view = SlabSheet.Plan(doc, level, corners.Min(p => p.Z), bottom + ModelReader.ToFeet(0.05), $"{Prefix}{title}, planta", $"{title}, planta");
+        }
+        else
+        {
+            // Um pedaço do pilar acima da placa.
+            corners.Add(new XYZ(from.X, from.Y, bottom + ModelReader.ToFeet(0.35)));
+            var along = ModelReader.UpOf(column, XYZ.BasisZ);
+            view = Section(doc, $"{title}, vista", along, corners, corners.Min(p => p.DotProduct(XYZ.BasisZ.CrossProduct(along))), Extent(corners, XYZ.BasisZ.CrossProduct(along)));
+        }
+
+        doc.Regenerate();
+        view.Scale = 10;
+        Frame(doc, view, steel, [column], corners, 14, warnings);
+        return view;
+    }
+
     private static View3D Isometric(Document doc, Structure steel, double wide)
     {
         var view = View3D.CreateIsometric(doc, TypeOf(doc, ViewFamily.ThreeDimensional));
@@ -669,6 +750,37 @@ public static partial class SteelSheet
             FormSheet.Dimension(doc, view, levels.ConvertAll(l => (l.ProjectElevation, l.GetPlaneReference())), XYZ.BasisZ, -view.RightDirection, middle - view.RightDirection * (half + Paper(FirstChain) * view.Scale), steel: true);
     }
 
+    /// <summary>Categorias das peças das ligações que o projeto tem.</summary>
+    private static HashSet<BuiltInCategory> Parts(Document doc)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        return collector.OfClass(typeof(StructuralConnectionHandler)).Cast<StructuralConnectionHandler>().SelectMany(h => h.GetSubelements()).Select(s => s.Category?.BuiltInCategory ?? BuiltInCategory.INVALID).ToHashSet();
+    }
+
+    /// <summary>Lista nativa das peças de uma categoria das ligações: uma linha por tamanho, com a unidade própria, sem o arredondamento do projeto.</summary>
+    /// <param name="columns">Parâmetro, título, largura (mm) e precisão em mm; 0 no que não é medida.</param>
+    private static ViewSchedule PartTable(Document doc, BuiltInCategory category, string title, (BuiltInParameter Parameter, string Heading, double Width, double Accuracy)[] columns)
+    {
+        var table = ViewSchedule.CreateSchedule(doc, new ElementId(category));
+        table.Name = Prefix + title;
+        var definition = table.Definition;
+        definition.ClearFields();
+        var available = definition.GetSchedulableFields();
+        foreach (var (parameter, heading, width, accuracy) in columns)
+        {
+            var source = available.FirstOrDefault(f => f.ParameterId == new ElementId(parameter)) ?? throw new InvalidOperationException($"o Revit não tem o campo {heading}");
+            var field = Set(definition.AddField(source), heading, width, accuracy > 0 ? UnitTypeId.Millimeters : null, accuracy);
+            // O Revit agrupa por até quatro campos.
+            if (definition.GetSortGroupFieldCount() < 4)
+                definition.AddSortGroupField(new ScheduleSortGroupField(field.FieldId));
+        }
+
+        Set(definition.AddField(ScheduleFieldType.Count), "Qtd.", 12);
+        definition.IsItemized = false;
+        Letter(table);
+        return table;
+    }
+
     /// <summary>Lista de peças do Revit: uma linha por marca, com o total da estrutura.</summary>
     private static ViewSchedule Table(Document doc)
     {
@@ -682,18 +794,6 @@ public static partial class SteelSheet
         {
             var source = available.FirstOrDefault(f => f.ParameterId == parameter) ?? throw new InvalidOperationException($"o Revit não tem o campo {heading}");
             return Set(definition.AddField(source), heading, width, unit, accuracy);
-        }
-
-        static ScheduleField Set(ScheduleField field, string heading, double width, ForgeTypeId? unit = null, double accuracy = 1)
-        {
-            (field.ColumnHeading, field.SheetColumnWidth, field.HorizontalAlignment) = (heading, Paper(width), ScheduleHorizontalAlignment.Center);
-            if (unit is not null)
-            {
-                using var format = new FormatOptions(unit) { Accuracy = accuracy };
-                field.SetFormatOptions(format);
-            }
-
-            return field;
         }
 
         Column(new(BuiltInParameter.ALL_MODEL_MARK), "Marca", 13);
@@ -713,6 +813,18 @@ public static partial class SteelSheet
         (definition.ShowGrandTotal, definition.ShowGrandTotalTitle) = (true, true);
         Letter(table);
         return table;
+    }
+
+    private static ScheduleField Set(ScheduleField field, string heading, double width, ForgeTypeId? unit = null, double accuracy = 1)
+    {
+        (field.ColumnHeading, field.SheetColumnWidth, field.HorizontalAlignment) = (heading, Paper(width), ScheduleHorizontalAlignment.Center);
+        if (unit is not null)
+        {
+            using var format = new FormatOptions(unit) { Accuracy = accuracy };
+            field.SetFormatOptions(format);
+        }
+
+        return field;
     }
 
     /// <summary>Uma transação; com <paramref name="quiet"/>, sem o aviso de marca repetida, que aqui é de propósito.</summary>
