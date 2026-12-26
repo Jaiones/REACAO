@@ -16,6 +16,9 @@ public sealed class AssistantRoutesTests
     // Belém (PA), centro: coordenadas geográficas que o cliente de IA traz do nome da cidade; o V0 sai do mapa.
     private const double Lat = -1.4558, Lon = -48.4902;
 
+    // No JSON sempre com ponto: interpolar o double sai "-1,4558" num Windows em português.
+    private const string LatJson = "-1.4558", LonJson = "-48.4902";
+
     [Fact]
     public void Galpao_20_x_40_em_Belem_dimensionado_ate_o_memorial()
     {
@@ -37,7 +40,7 @@ public sealed class AssistantRoutesTests
              {"tipo":"acrescentar_pano","contorno":[[20,0,0],[20,40,0],[20,40,6],[20,0,6]]},
              {"tipo":"acrescentar_pano","contorno":[[0,0,6],[0,40,6],[10,40,8],[10,0,8]],"vao":[1,0,0.2]},
              {"tipo":"acrescentar_pano","contorno":[[10,0,8],[10,40,8],[20,40,6],[20,0,6]],"vao":[1,0,-0.2]},
-             {"tipo":"gerar_vento","v0":0,"latitude":{{Lat}},"longitude":{{Lon}},"cpi":[0.2],"direcoes":[0,90]},
+             {"tipo":"gerar_vento","v0":0,"latitude":{{LatJson}},"longitude":{{LonJson}},"cpi":[0.2],"direcoes":[0,90]},
              {"tipo":"gerar_combinacoes"}]
             """);
         Assert.Equal(Reacao.Codes.Nbr.Nbr6123.Edition2023.BasicSpeedAt(Lon, Lat), s.Document.Wind!.V0);
@@ -105,7 +108,7 @@ public sealed class AssistantRoutesTests
              {"tipo":"acrescentar_pano","contorno":[[0,10,0],[15,10,0],[15,10,15],[0,10,15]]},
              {"tipo":"acrescentar_pano","contorno":[[0,0,0],[0,10,0],[0,10,15],[0,0,15]]},
              {"tipo":"acrescentar_pano","contorno":[[15,0,0],[15,10,0],[15,10,15],[15,0,15]]},
-             {"tipo":"gerar_vento","v0":0,"latitude":{{Lat}},"longitude":{{Lon}},"cpi":[0],"categoria":"IV","grupoS3":2},
+             {"tipo":"gerar_vento","v0":0,"latitude":{{LatJson}},"longitude":{{LonJson}},"cpi":[0],"categoria":"IV","grupoS3":2},
              {"tipo":"gerar_combinacoes"}]
             """);
 
@@ -562,7 +565,7 @@ public sealed class AssistantRoutesTests
              {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
              {"tipo":"carga_pano","caso":"G","valor":-3.5},
              {"tipo":"carga_pano","caso":"Q","valor":-3},
-             {"tipo":"gerar_vento","v0":0,"latitude":{{Lat}},"longitude":{{Lon}},"cpi":[0],"categoria":"IV","grupoS3":2,"direcoes":[0,90]},
+             {"tipo":"gerar_vento","v0":0,"latitude":{{LatJson}},"longitude":{{LonJson}},"cpi":[0],"categoria":"IV","grupoS3":2,"direcoes":[0,90]},
              {"tipo":"gerar_combinacoes"}]
             """);
         // Os panos de fachada ficam sem a carga dos pisos.

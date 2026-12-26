@@ -130,6 +130,9 @@ public partial interface IShellActions
     /// <summary>Liberações das extremidades das barras selecionadas.</summary>
     void OpenReleases();
 
+    /// <summary>Reaproveitar pavimento (copiar o andar e propagar mudanças).</summary>
+    void OpenStories();
+
     /// <summary>Escolhe no catálogo a seção das barras selecionadas (um passo do desfazer).</summary>
     void AssignSection();
 

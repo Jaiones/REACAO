@@ -111,4 +111,26 @@ public class GussetSupportTests
         Assert.DoesNotContain(BracingDesign.Check(s, l, g, steel, min + 1, 0, 1).All(), x => x.Id.EndsWith(".forca-minima", StringComparison.Ordinal));
         Assert.DoesNotContain(BracingDesign.Check(s with { ColdFormed = false }, l, g, steel, 5, 0, 1).All(), x => x.Id.EndsWith(".forca-minima", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    /// Esforços fora do plano da cartela de 9,5 mm (MR250), conta fechada: V_n = 1 kN, M = 0,3 kN·m e T = 0,1 kN·m na ponta,
+    /// N = 60 kN. Na largura de Whitmore b_w = 0,15 m, a u = 0,1 m do nó: 60/(0,15·0,0095·250 000/1,10) +
+    /// (0,3 + 1·0,1)/(0,15·0,0095²/4·250 000/1,10); torção na sobreposição L_s = 0,155 m: 0,1/(0,155·0,0095²/4·250 000/1,10).
+    /// </summary>
+    [Fact]
+    public void Cartela_verifica_esforcos_fora_do_plano_e_torcao()
+    {
+        var angle = new Member(1, new Node(1, 0, 0, 0), new Node(2, 1, 0, 0), BracingDesignTests.Profile(ProfileShape.Angle, 60, 80, "b"),
+            Reacao.Catalogs.Materials.SteelGrades.MR250.ToCoreMaterial());
+        var s = BracingDesign.Section(angle)!;
+        var l = new BraceLayout(3, 0.016, 0.06, 0.035, 0.0095, 0, 0, 0.006);
+        var g = new BraceGeometry(0.065, 0.1, 0.22, 0.22, 0.2, 0.15, 0.3, 0.05);
+        var trail = BracingDesign.Check(s, l, g, angle.Material, 60, 0, 1, outShear: 1, outMoment: 0.3, torsion: 0.1).All().ToList();
+        double Mrd(double b) => b * 0.0095 * 0.0095 / 4 * 250e3 / 1.10;
+        var whitmore = 60 / (0.15 * 0.0095 * 250e3 / 1.10) + (0.3 + 1 * 0.1) / Mrd(0.15);
+        Assert.Equal(whitmore, trail.Single(x => x.Id.EndsWith(".fora-whitmore", StringComparison.Ordinal)).Value, 6);
+        Assert.Equal(0.1 / Mrd(0.155), trail.Single(x => x.Id.EndsWith(".fora-torcao", StringComparison.Ordinal)).Value, 6);
+        Assert.Contains(trail, x => x.Title == "Parafuso mais solicitado: tração fora do plano e corte");
+        Assert.DoesNotContain(BracingDesign.Check(s, l, g, angle.Material, 60, 0, 1).All(), x => x.Id.Contains(".fora-", StringComparison.Ordinal));
+    }
 }

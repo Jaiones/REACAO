@@ -108,6 +108,12 @@ public sealed class ResultSet
     /// <summary>Direção do desaprumo h/333 com que se calculou (imperfeição geométrica inicial); nula sem ela.</summary>
     public SwayImperfection? Sway { get; init; }
 
+    /// <summary>
+    /// Combinações resolvidas com P-Delta (2ª ordem); falso na análise linear do Reação; nulo quando os números vêm de
+    /// outro motor ou de fora, que não dizem a ordem.
+    /// </summary>
+    public bool? SecondOrder { get; init; }
+
     /// <summary>Modelo no prumo, com os comprimentos do documento; é o próprio <see cref="Model"/> sem imperfeição.</summary>
     public StructuralModel? Plumb { get => field ?? Model; init; }
 
@@ -136,7 +142,7 @@ public sealed class ResultSet
             return other;
         var kinds = other.States.Select(s => s.Kind).ToHashSet();
         return new ResultSet(Version, Model, States.Where(s => !kinds.Contains(s.Kind)).Concat(other.States).ToList(),
-            Messages.Concat(other.Messages).ToList(), Engine) { Sway = Sway, Plumb = Plumb };
+            Messages.Concat(other.Messages).ToList(), Engine) { Sway = Sway, Plumb = Plumb, SecondOrder = kinds.Contains(ResultKind.Combination) ? other.SecondOrder : SecondOrder };
     }
 }
 
@@ -280,7 +286,7 @@ public static class AnalysisRunner
                 ? PanelLoadDistribution.Concentrated(model, panel) : [];
             if (heavy.Count > 0)
                 yield return new ResultMessage(MessageSeverity.Warning, "PANO_CARGA_CONCENTRADA",
-                    $"Pano {panel.Id}: {heavy.Count} barra(s) recebem bem mais que a faixa delas: {string.Join("; ", heavy.Take(4).Select(h => $"barra {h.Member.Id} com {h.Width:0.##} m de largura de carga para {h.Strip:0.##} m de faixa"))}{(heavy.Count > 4 ? "…" : "")}. Confira se as barras vizinhas estão no plano do pano e se a direção do vão está certa.",
+                    $"Pano {panel.Id}: {heavy.Count} barra(s) recebem bem mais que a faixa delas: {string.Join("; ", heavy.Take(4).Select(h => string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"barra {h.Member.Id} com {h.Width:0.##} m de largura de carga para {h.Strip:0.##} m de faixa")))}{(heavy.Count > 4 ? "…" : "")}. Confira se as barras vizinhas estão no plano do pano e se a direção do vão está certa.",
                     [.. heavy.Select(h => EntityRef.Member(h.Member.Id))]);
             var off = PanelLoadDistribution.OffPlane(model, panel);
             if (off.Count > 0)
@@ -645,7 +651,7 @@ public static class AnalysisRunner
         if (combined.Count > 1)
             states.Add(new ResultState("", ResultKind.Envelope, null, new ResultEnvelope(combined)));
         progress?.Report(new AnalysisProgress(total, total, ""));
-        return new ResultSet(version, model, states, messages) { Sway = sway, Plumb = prepared };
+        return new ResultSet(version, model, states, messages) { Sway = sway, Plumb = prepared, SecondOrder = secondOrder };
     }
 
     /// <summary>Análise modal com as configurações do projeto (modos, massas, rigidez): um estado por modo.</summary>

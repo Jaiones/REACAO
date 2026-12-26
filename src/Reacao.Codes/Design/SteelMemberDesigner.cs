@@ -3,6 +3,7 @@ using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Aisc;
 using Reacao.Codes.Nbr;
+using Reacao.Codes.Stability;
 using Reacao.Codes.Trail;
 using Reacao.Core.Model;
 using AngleSection = Reacao.Catalogs.Sections.AngleSection;
@@ -131,9 +132,11 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             else if (result.Code == SteelDesignCode.Nbr8800 && model.LoadGroups.Any(g => g.Relation == LoadGroupRelation.Alternative
                 && g.Cases.Any(c => c.PointLoads.Any(l => l.Member.Id == member.Id))))
                 notes.Add(new(CriteriaIssueKind.Note, "FADIGA_PONTE_NAO_VERIFICADA", "Fadiga não verificada numa barra carregada pelas posições de uma ponte: informe a categoria, os ciclos e os grupos de cargas nos critérios (fatigue.*).", Nbr8800.Ref("Anexo H")));
-            else if (result.Code == SteelDesignCode.Nbr8800 && model.EffectiveDesign(member).Role == MemberRole.Beam && floorBeam)
-                notes.Add(new(CriteriaIssueKind.Note, "FADIGA_NAO_VERIFICADA", "Fadiga não verificada: necessária quando há ações variáveis repetidas muitas vezes (vigas de rolamento, apoios de máquinas).", Nbr8800.Ref("Anexo H")));
-            if (model.EffectiveDesign(member).Role == MemberRole.Beam && result.Code == SteelDesignCode.Nbr8800 && floorBeam)
+            // Fadiga sem ponte nem chaves fatigue.*: a nota genérica saía em todas as vigas de prédio e de cobertura, onde as
+            // ações variáveis não se repetem a ponto de pedir o Anexo H; apoio de máquina fica com as chaves no critério.
+            // Vibração de piso só em viga horizontal: viga inclinada é de cobertura.
+            if (model.EffectiveDesign(member).Role == MemberRole.Beam && result.Code == SteelDesignCode.Nbr8800 && floorBeam
+                && Math.Abs(member.EndPoint.Z - member.StartPoint.Z) <= 0.02 * member.Length)
             {
                 var (vibration, why) = Vibration(model, loaded, member, model.EffectiveDesignOptions(member), piece?.Length ?? member.Length);
                 if (vibration is not null)
@@ -832,8 +835,36 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             Add("nbr8800.interacao", "Força axial e flexão", worst.Norm!, worstAt, worst);
         if (design.SkipBuckling && compression.F.N < 0)
             notes.Add(new(CriteriaIssueKind.Note, "FLAMBAGEM_DESLIGADA", "Flambagem por compressão desligada na barra: compressão e interação não verificadas."));
-        notes.Add(new(CriteriaIssueKind.Note, "ESFORCOS_DA_ANALISE", "Esforços como vieram da análise: os efeitos de 2ª ordem entram só se a análise os calculou."));
+        // 4.10.7.1.4 a): na pequena deslocabilidade, a 1ª ordem só vale com N_Sd ≤ 0,5·A·f_y nos pilares.
+        var axialRatio = design.Role == MemberRole.Column && compression.F.N < 0 ? -compression.F.N / ((composite?.Area ?? p.Area) * steel.Fy) : (double?)null;
+        if (SecondOrderNote(forces, axialRatio) is { } order)
+            notes.Add(order);
         return new MemberCheckResult(m.Id, SteelDesignCode.Nbr8800, checks, notes);
+    }
+
+    /// <summary>
+    /// Nota da ordem da análise (NBR 8800:2024, 4.10.4 e 4.10.7). Com P-Delta, nenhuma. Na análise linear, pela
+    /// deslocabilidade que o programa calcula (B_2 pelo Anexo C): pequena, nota com o valor e as condições de 4.10.7.1.4
+    /// (pendência quando o pilar passa de 0,5·A·f_y); média ou grande, pendência, porque os esforços pedem 2ª ordem.
+    /// Sem pavimentos para o B_2, nota de 1ª ordem; fonte que não diz a ordem, nota genérica.
+    /// </summary>
+    /// <param name="axialRatio">N_Sd/(A·f_y) do pilar comprimido; nulo nas outras barras.</param>
+    internal static CriteriaIssue? SecondOrderNote(IDesignForces forces, double? axialRatio = null)
+    {
+        if (forces.SecondOrder is null)
+            return new(CriteriaIssueKind.Note, "ESFORCOS_DA_ANALISE", "Esforços como vieram da análise: os efeitos de 2ª ordem entram só se a análise os calculou.");
+        if (forces.SecondOrder == true)
+            return null;
+        static string F(double v) => v.ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
+        const string Fix = "Calcule com o botão P-Delta da aba Análise ou amplifique os esforços por B_1 e B_2 (Anexo C), com a rigidez reduzida a 80% (4.10.7.1.2).";
+        return forces.Displaceability switch
+        {
+            null => new(CriteriaIssueKind.Note, "ESFORCOS_DE_1A_ORDEM", "Esforços de análise linear (1ª ordem), sem pavimentos para calcular a deslocabilidade (B_2): confira a estabilidade global; se a estrutura for de média ou grande deslocabilidade, " + char.ToLowerInvariant(Fix[0]) + Fix[1..], Nbr8800.Ref("4.10.7", "Anexo C")),
+            ({ } b2, SwayClass.Small) when axialRatio > 0.5 => new(CriteriaIssueKind.Note, "ESFORCOS_SEM_2A_ORDEM", $"Pequena deslocabilidade (B_2 máximo {F(b2)}), mas o pilar tem N_Sd = {F(axialRatio.Value)}·A·f_y, acima de 0,5·A·f_y: a 1ª ordem não vale para ele. " + Fix, Nbr8800.Ref("4.10.7.1.4")),
+            ({ } b2, SwayClass.Small) => new(CriteriaIssueKind.Note, "ESFORCOS_DE_1A_ORDEM", $"Análise linear aceita: pequena deslocabilidade (B_2 máximo {F(b2)}, até 1,10). Confira que as imperfeições iniciais estão em todas as combinações últimas, inclusive as com vento, e que os momentos dos pilares e vigas-pilares comprimidos foram amplificados por B_1 (Anexo C).", Nbr8800.Ref("4.10.7.1.4")),
+            ({ } b2, SwayClass.Medium) => new(CriteriaIssueKind.Note, "ESFORCOS_SEM_2A_ORDEM", $"Média deslocabilidade (B_2 máximo {F(b2)}, de 1,10 a 1,40) com esforços de 1ª ordem: a verificação usa esforços sem os efeitos de 2ª ordem. " + Fix, Nbr8800.Ref("4.10.7.1.3")),
+            ({ } b2, _) => new(CriteriaIssueKind.Note, "ESFORCOS_SEM_2A_ORDEM", $"Grande deslocabilidade (B_2 máximo {F(b2)}, acima de 1,40) com esforços de 1ª ordem: a norma pede análise com não linearidade geométrica e de material; no mínimo, calcule com o botão P-Delta da aba Análise, com as imperfeições em todas as combinações com vento, e enrijeça a estrutura se puder.", Nbr8800.Ref("4.10.7.2")),
+        };
     }
 
     private sealed record ShearCheck(string Id, string Title, Func<double?, ShearResult> Check);

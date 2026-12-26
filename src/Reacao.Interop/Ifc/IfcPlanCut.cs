@@ -6,7 +6,75 @@ namespace Reacao.Interop.Ifc;
 public sealed record IfcPlanStorey(string Name, double Elevation);
 
 /// <summary>Linha da planta cortada (m, no sistema do projeto), com a camada "pavimento · classe" e a cor 0xRRGGBB.</summary>
-public sealed record IfcPlanLine(double X1, double Y1, double X2, double Y2, string Layer, uint Color);
+public sealed record IfcPlanLine(double X1, double Y1, double X2, double Y2, string Layer, uint Color)
+{
+    /// <summary>Identificador do elemento no IFC (GlobalId), para comparar duas versões do arquivo.</summary>
+    public string? Element { get; init; }
+
+    /// <summary>Nome do elemento ("Parede 3") ou, sem nome, a classe.</summary>
+    public string? ElementName { get; init; }
+}
+
+/// <summary>Elemento que mudou entre duas versões do IFC: classe, nome e o pavimento (na versão nova; na antiga, se saiu).</summary>
+public sealed record IfcPlanChange(string Storey, string Class, string Name);
+
+/// <summary>
+/// Comparação de duas versões do IFC de arquitetura pelo GlobalId: elementos novos, que saíram e que mudaram de forma ou
+/// de lugar no corte. As linhas vão em camadas próprias "pavimento · Revisão: novo/alterado/removido" para a máscara.
+/// </summary>
+public sealed record IfcPlanRevision(IReadOnlyList<IfcPlanChange> Added, IReadOnlyList<IfcPlanChange> Removed, IReadOnlyList<IfcPlanChange> Changed,
+    IReadOnlyList<IfcPlanLine> Lines)
+{
+    public bool IsEmpty => Added.Count == 0 && Removed.Count == 0 && Changed.Count == 0;
+
+    /// <summary>Camadas das linhas da revisão (com o pavimento na frente).</summary>
+    public const string NewLayer = "Revisão: novo", ChangedLayer = "Revisão: alterado", RemovedLayer = "Revisão: removido";
+
+    /// <summary>Compara a versão anterior com a nova; elementos sem GlobalId ficam fora.</summary>
+    public static IfcPlanRevision Compare(IfcPlan before, IfcPlan after)
+    {
+        static Dictionary<string, List<IfcPlanLine>> ById(IfcPlan p) => p.Lines.Where(l => l.Element is not null)
+            .GroupBy(l => l.Element!).ToDictionary(g => g.Key, g => g.ToList());
+        // Forma no corte, ao milímetro e sem depender do sentido nem da ordem dos trechos.
+        static string Shape(List<IfcPlanLine> lines) => string.Join("|", lines.Select(l =>
+        {
+            var (a, b) = ((Math.Round(l.X1, 3), Math.Round(l.Y1, 3)), (Math.Round(l.X2, 3), Math.Round(l.Y2, 3)));
+            return a.CompareTo(b) <= 0 ? $"{a}{b}" : $"{b}{a}";
+        }).Order(StringComparer.Ordinal));
+        static IfcPlanChange Change(List<IfcPlanLine> lines)
+        {
+            var parts = lines[0].Layer.Split(" · ");
+            return new IfcPlanChange(parts[0], parts.Length > 1 ? parts[1] : "", lines[0].ElementName ?? "");
+        }
+
+        static IEnumerable<IfcPlanLine> Mark(List<IfcPlanLine> lines, string kind, uint color) =>
+            lines.Select(l => l with { Layer = IfcPlan.Layer(l.Layer.Split(" · ")[0], kind), Color = color });
+
+        var (old, now) = (ById(before), ById(after));
+        var (added, removed, changed, marked) = (new List<IfcPlanChange>(), new List<IfcPlanChange>(), new List<IfcPlanChange>(), new List<IfcPlanLine>());
+        foreach (var (id, lines) in now)
+        {
+            if (!old.TryGetValue(id, out var was))
+            {
+                added.Add(Change(lines));
+                marked.AddRange(Mark(lines, NewLayer, 0x2E9E44));
+            }
+            else if (Shape(was) != Shape(lines))
+            {
+                changed.Add(Change(lines));
+                marked.AddRange(Mark(lines, ChangedLayer, 0xE08A00));
+            }
+        }
+
+        foreach (var (id, lines) in old.Where(x => !now.ContainsKey(x.Key)))
+        {
+            removed.Add(Change(lines));
+            marked.AddRange(Mark(lines, RemovedLayer, 0xD03030));
+        }
+
+        return new IfcPlanRevision(added, removed, changed, marked);
+    }
+}
 
 /// <summary>Planta cortada do IFC: pavimentos em ordem de cota, linhas e avisos do que não foi desenhado.</summary>
 public sealed record IfcPlan(IReadOnlyList<IfcPlanStorey> Storeys, IReadOnlyList<IfcPlanLine> Lines, IReadOnlyList<string> Warnings)
@@ -97,7 +165,11 @@ public static class IfcPlanCut
             }
 
             foreach (var (a, b) in segments)
-                lines.Add(new IfcPlanLine(a[0], a[1], b[0], b[1], layer, color));
+                lines.Add(new IfcPlanLine(a[0], a[1], b[0], b[1], layer, color)
+                {
+                    Element = element.GlobalId,
+                    ElementName = string.IsNullOrWhiteSpace(element.Name) ? element.StepClassName : element.Name.Trim(),
+                });
         }
 
         foreach (var (kind, count) in skipped)

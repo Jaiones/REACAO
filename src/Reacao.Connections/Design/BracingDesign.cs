@@ -224,8 +224,11 @@ public static class BracingDesign
     /// <param name="shear">Cortante na ponta, no plano da cartela (kN, valor absoluto): vai aos parafusos ou aos cordões do tubo soldado no rasgo.</param>
     /// <param name="moment">Momento na ponta, no plano da cartela (kN·m, valor absoluto): com o da cortante até o centro dos
     /// parafusos, vai a eles pelo método elástico.</param>
+    /// <param name="outShear">Cortante na ponta normal à cartela (kN, valor absoluto).</param>
+    /// <param name="outMoment">Momento fletor na ponta que dobra a cartela fora do plano (kN·m, valor absoluto).</param>
+    /// <param name="torsion">Torção da diagonal na ponta (kN·m, valor absoluto): dobra a cartela em torno do eixo da diagonal.</param>
     public static CalcStep Check(BraceSection s, BraceLayout l, BraceGeometry g, ConnectionSteel braceSteel, double tension, double compression, int id = 0,
-        double shear = 0, double moment = 0)
+        double shear = 0, double moment = 0, double outShear = 0, double outMoment = 0, double torsion = 0)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(l);
@@ -426,6 +429,11 @@ public static class BracingDesign
             }
         }
 
+        if (outShear > 0 || outMoment > 0 || torsion > 0)
+        {
+            OutOfPlane(root, s, l, g, plate, n, compression > 0, outShear, outMoment, torsion);
+        }
+
         // Sem perna de solda no apoio: chapa central do cruzamento, sem barra de apoio.
         if (l.SupportWeldLeg > 0)
         {
@@ -532,6 +540,87 @@ public static class BracingDesign
         }
 
         return last ?? new BoltGroup(0.016, Grade, 1, 2, 0, 0.05, 0.035, 0.035);
+    }
+
+    /// <summary>
+    /// Esforços da ponta fora do plano da cartela: a cartela fletida no eixo fraco, com M_Rd = Z·f_y/γ_a1 da chapa
+    /// (Z = b·t²/4, NBR 8800:2024 5.4.2 e Anexo G, M_pl ≤ 1,5·M_y já respeitado na chapa), na largura de Whitmore (no primeiro
+    /// parafuso ou no início da solda) e junto ao apoio (no comprimento da solda), com o momento crescendo da ponta até a seção
+    /// pela cortante (|M| + |V|·u, u medido do nó, a favor da segurança), somado linearmente à normal na largura de Whitmore;
+    /// a torção dobra a cartela em torno do eixo da diagonal no comprimento da sobreposição. Nos parafusos, a cortante normal
+    /// à cartela e o momento viram tração (o momento como binário entre o primeiro e o último parafuso), com a interação de 6.3.3.4.
+    /// </summary>
+    private const string Weak = "A cartela é fina no eixo fraco e não segura esse esforço fora do plano. Se a ponta da barra é rígida só no modelo, "
+        + "solte-a (rótula fora do plano da cartela); se o momento é real, use ligação que o leve (chapa de topo ou ligação genérica pelos elementos finitos).";
+
+    // shortcut: momento fora do plano e normal somados linearmente (sem a 5.5.1.2 com flambagem da cartela); afinar se reprovar à toa.
+    private static void OutOfPlane(CalcStep root, BraceSection s, BraceLayout l, BraceGeometry g, Codes.Nbr.SteelGrade plate, double n, bool compressed,
+        double v, double m, double t)
+    {
+        var mrd = (double width) => width * l.Gusset * l.Gusset / 4 * plate.Fy / Nbr8800.GammaA1;
+        var uw = l.Welded ? g.Start : g.FirstBolt;
+        var us = Math.Max(g.Start - g.Free, 0);
+        var whitmore = g.Whitmore * l.Gusset;
+        var nrd = whitmore * plate.Fy / Nbr8800.GammaA1;
+        var (mw, ms) = (m + v * uw, m + v * us);
+        var rw = n / nrd + mw / mrd(g.Whitmore);
+        root.Add(new CalcStep
+        {
+            Id = Prefix + ".fora-whitmore",
+            Title = "Cartela fora do plano na largura de Whitmore (normal e flexão no eixo fraco)",
+            Formula = "N_Sd/(b_w·t·f_y/γ_a1) + M_Sd/(b_w·t²/4·f_y/γ_a1) ≤ 1, M_Sd = |M| + |V_n|·u",
+            Symbols = new[]
+            {
+                new TrailSymbol("N_Sd", n, "kN", compressed ? "maior normal (compressão inclusive)" : "maior normal"), new TrailSymbol("V_n", v, "kN", "normal à cartela"),
+                new TrailSymbol("M", m, "kN·m", "fora do plano, no nó"), new TrailSymbol("u", uw, "m", "do nó à seção"),
+                new TrailSymbol("b_w", g.Whitmore, "m", "largura de Whitmore"), new TrailSymbol("M_Sd", mw, "kN·m", "na seção"),
+            },
+            Value = rw,
+            Norm = Nbr8800.Ref("5.5.1.2"),
+            Comment = rw > 1 ? Weak : null,
+            Verdict = new TrailVerdict(rw <= 1, rw),
+        });
+        if (g.SupportWeld > 0)
+        {
+            var rs = ms / mrd(g.SupportWeld) + v / (0.6 * plate.Fy * g.SupportWeld * l.Gusset / Nbr8800.GammaA1);
+            root.Add(new CalcStep
+            {
+                Id = Prefix + ".fora-apoio",
+                Title = "Cartela fora do plano junto ao apoio (flexão no eixo fraco e cortante)",
+                Formula = "M_Sd/(L·t²/4·f_y/γ_a1) + V_n/(0,6·f_y·L·t/γ_a1) ≤ 1",
+                Symbols = new[] { new TrailSymbol("L", g.SupportWeld, "m", "cartela no apoio"), new TrailSymbol("M_Sd", ms, "kN·m", "|M| + |V_n|·u no apoio") },
+                Value = rs,
+                Norm = Nbr8800.Ref("5.4.3"),
+                Comment = rs > 1 ? Weak : null,
+                Verdict = new TrailVerdict(rs <= 1, rs),
+            });
+        }
+
+        if (t > 0 && g.Lap > 0)
+        {
+            var tr = t / mrd(g.Lap);
+            root.Add(new CalcStep
+            {
+                Id = Prefix + ".fora-torcao",
+                Title = "Torção da diagonal: cartela fletida em torno do eixo da diagonal",
+                Formula = "T_Sd ≤ L_s·t²/4·f_y/γ_a1",
+                Symbols = new[] { new TrailSymbol("T_Sd", t, "kN·m", "torção na ponta"), new TrailSymbol("L_s", g.Lap, "m", "sobreposição") },
+                Value = tr,
+                Norm = Nbr8800.Ref("5.4.2"),
+                Comment = tr > 1 ? Weak : null,
+                Verdict = new TrailVerdict(tr <= 1, tr),
+            });
+        }
+
+        if (!l.Welded && l.Bolts >= 2)
+        {
+            var bolt = ConnectionMaterials.Bolt(Grade);
+            var ft = v / l.Bolts + m / ((l.Bolts - 1) * l.Pitch) + t / Math.Max(s.Width / 2, 0.01) / l.Bolts;
+            var ftrd = Nbr8800Connections.BoltTension(l.Diameter, bolt).Resistance;
+            var fvrd = Nbr8800Connections.BoltShear(l.Diameter, bolt, true, 1).Resistance;
+            var shearEach = root.All().FirstOrDefault(x => x.Id == Prefix + ".parafuso-resultante")?.Value ?? n / l.Bolts;
+            root.Add(Nbr8800Connections.BoltInteraction(ft, ftrd, shearEach, fvrd).Titled("Parafuso mais solicitado: tração fora do plano e corte"));
+        }
     }
 
     /// <summary>
@@ -1174,12 +1263,12 @@ public static class BracingDesign
     /// que trabalha à flexão). N_ref é a maior normal da barra no nó, e não menos que 25 kN: a menor ligação da escada
     /// (dois parafusos de 16 mm) resiste a bem mais, então o peso próprio de uma diagonal pouco carregada não reprova.
     /// </summary>
-    /// <param name="planes">Barras cujos parafusos já levam a cortante e o momento no plano da cartela (normal do plano):
-    /// nelas só contam as partes fora do plano.</param>
+    /// <param name="planes">Barras cuja ligação na cartela já verifica todos os esforços da ponta (no plano e fora dele, e a
+    /// torção): ficam de fora.</param>
     internal static CalcStep? AxialOnly(IDesignForces forces, IEnumerable<Member> braces, int node, IReadOnlyDictionary<int, Vector3>? planes = null)
     {
         var found = new Dictionary<string, (double Value, string Unit, string Combination, int Member)>();
-        foreach (var m in braces)
+        foreach (var m in braces.Where(b => planes is null || !planes.ContainsKey(b.Id)))
         {
             var ends = forces.Combinations.Where(k => k.Ultimate).Select(k => (k.Name, S: forces.Stations(m.Id, k.Name))).Where(x => x.S.Count > 0)
                 .Select(x => (x.Name, F: m.Start.Id == node ? x.S[0] : x.S[^1])).ToList();
@@ -1187,12 +1276,6 @@ public static class BracingDesign
             foreach (var (combination, f) in ends)
             {
                 var (v, mo, t) = (Math.Max(Math.Abs(f.Vy), Math.Abs(f.Vz)), Math.Max(Math.Abs(f.My), Math.Abs(f.Mz)), Math.Abs(f.T));
-                if (planes is not null && planes.TryGetValue(m.Id, out var normal))
-                {
-                    var (vv, mm) = Vectors(m, f);
-                    (v, mo) = (Math.Abs(Vector3.Dot(vv, normal)), (mm - normal * Vector3.Dot(mm, normal)).Length);
-                }
-
                 foreach (var (name, value, unit, relevant) in new[]
                 {
                     ("cortante", v, "kN", v > 0.2 * n),
@@ -1244,6 +1327,26 @@ public static class BracingDesign
         }
 
         return (v, mo);
+    }
+
+    /// <summary>Maiores cortante normal à cartela, momento que a dobra fora do plano e torção na ponta, nas combinações últimas.</summary>
+    internal static (double Shear, double Moment, double Torsion) OutPlane(IDesignForces forces, Member m, int node, Vector3 normal)
+    {
+        var (v, mo, t) = (0.0, 0.0, 0.0);
+        foreach (var k in forces.Combinations.Where(k => k.Ultimate))
+        {
+            var st = forces.Stations(m.Id, k.Name);
+            if (st.Count == 0)
+            {
+                continue;
+            }
+
+            var f = m.Start.Id == node ? st[0] : st[^1];
+            var (vv, mm) = Vectors(m, f);
+            (v, mo, t) = (Math.Max(v, Math.Abs(Vector3.Dot(vv, normal))), Math.Max(mo, (mm - normal * Vector3.Dot(mm, normal)).Length), Math.Max(t, Math.Abs(f.T)));
+        }
+
+        return (v, mo, t);
     }
 
     /// <summary>Maior tração e maior compressão (kN, positivas) na ponta da barra no nó, nas combinações últimas, e a combinação de maior |N|.</summary>
@@ -1602,8 +1705,9 @@ public static class BracingDesign
                 {
                     var (name, tension, compression) = GoverningAxial(forces, brace.Brace, c.Node);
                     var (v, mo) = planes.TryGetValue(brace.Brace.Id, out var normal) ? InPlane(forces, brace.Brace, c.Node, normal) : (0.0, 0.0);
+                    var (vn, mn, tn) = planes.TryGetValue(brace.Brace.Id, out var normal2) ? OutPlane(forces, brace.Brace, c.Node, normal2) : (0.0, 0.0, 0.0);
                     return (Name: name, Force: Math.Max(tension, compression),
-                        Trail: Check(brace.Section, brace.Layout, brace.Geometry, brace.Brace.Material, tension, compression, c.Id, v, mo));
+                        Trail: Check(brace.Section, brace.Layout, brace.Geometry, brace.Brace.Material, tension, compression, c.Id, v, mo, vn, mn, tn));
                 }).ToList();
                 if (braces.All(b => !forces.Combinations.Any(k => k.Ultimate && forces.Stations(b.Brace.Id, k.Name).Count > 0)))
                 {
