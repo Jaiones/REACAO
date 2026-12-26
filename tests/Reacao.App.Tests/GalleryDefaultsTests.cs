@@ -21,7 +21,7 @@ public sealed class GalleryDefaultsTests : IDisposable
         var g = vm.Generators!;
         g.Kind = g.Kinds.Single(k => k.Key == "shed");
         Assert.True(g.Generate(), g.Summary);
-        Assert.True(vm.Session.Document.Analysis.PDelta.Enabled);
+        Assert.Equal(!g.ShedCrane, vm.Session.Document.Analysis.PDelta.Enabled); // 2ª ordem, menos com ponte (ShedGenerator)
 
         Assert.True(vm.Registry.Run("loads.wind"));
         vm.Wind!.V0 = "30";
