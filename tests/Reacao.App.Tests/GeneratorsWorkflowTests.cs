@@ -93,12 +93,13 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         g.Kind = g.Kinds.Single(k => k.Key == "shed");
         Assert.True(g.IsShed);
         Assert.StartsWith("U", g.PurlinSection!.Name, StringComparison.Ordinal);
-        Assert.Equal("Redondo 12,70", g.BraceSection!.Name); // X de barra redonda no galpão (a cantoneira reprovava na esbeltez)
+        Assert.Equal("Redondo 15,88", g.BraceSection!.Name); // X de barra redonda no galpão (a cantoneira reprovava na esbeltez)
 
-        // 20 m de vão, 5 módulos de 6 m, pilar 6 m, cumeeira 7,5 m, 4 trechos por água: as mesmas linhas do Editor.
-        var lines = GeneratorEdits.ShedLines(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4);
-        Assert.Equal($"6 pórtico(s): {lines.Count} barras, {lines.Count(l => l.Role == MemberRole.Purlin)} terças e {lines.Count(l => l.Role == MemberRole.Tie)} tirantes.", g.Summary);
-        Assert.Equal(2 + 8, g.Lines.Count); // esboço: pilares e as duas águas do primeiro pórtico
+        // 20 m de vão, 5 módulos de 6 m, pilar 6 m, cumeeira 7,5 m, 4 trechos por água, 1 linha de correntes e 3 trechos de
+        // longarina (padrões da galeria que atendem, GalleryDefaultsTests): as mesmas linhas do Editor.
+        var lines = GeneratorEdits.ShedLines(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, 1, 3);
+        Assert.StartsWith($"6 pórtico(s): {lines.Count} barras,", g.Summary, StringComparison.Ordinal);
+        Assert.Equal(2 + 8 + 4, g.Lines.Count); // esboço: pilares, as duas águas e as longarinas do primeiro pórtico
         Assert.True(g.Generate());
         var d = _s.Vm.Session.Document;
         Assert.Equal(lines.Count, d.Members.Count);
@@ -124,6 +125,9 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         _s.Vm.Registry.Run("model.generators");
         var g = _s.Vm.Generators!;
         g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        Assert.True(g.HasSagRods && g.HasGirts); // a galeria já traz 1 linha de correntes e 3 trechos de longarina
+        g.ShedSagRodsText = "0";
+        g.ShedGirtsText = "0";
         Assert.False(g.HasSagRods);
 
         g.ShedSagRodsText = "x";
@@ -143,7 +147,7 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         // Longarinas: 3 trechos por parede dão duas linhas (1/3 e 2/3 da altura), com a seção da terça por padrão.
         g.ShedGirtsText = "3";
         Assert.True(g.HasGirts);
-        Assert.Equal(g.PurlinSection, g.GirtSection);
+        Assert.Equal("Ue 250 x 85 x 25 x 3,00", g.GirtSection!.Name);
         lines = GeneratorEdits.ShedLines(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, 1, 3);
         Assert.Contains($"Mais {lines.Count(l => l.Girt)} longarinas de fechamento.", g.Summary, StringComparison.Ordinal);
         Assert.True(g.Generate());

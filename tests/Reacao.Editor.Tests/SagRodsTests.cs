@@ -73,7 +73,7 @@ public sealed class SagRodsTests
         var plain = Shed(0);
         var shed = Shed(2, girtSpaces: 3); // longarinas a 2 m e 4 m (a de 6 m é a terça do beiral)
 
-        var girts = shed.Members.Values.Where(m => m.Design?.Role == MemberRole.Purlin && m.RollAngle != 0).ToList();
+        var girts = shed.Members.Values.Where(m => m.Design?.Role == MemberRole.Purlin && Math.Abs(Math.Sin(m.RollAngle)) > 0.5).ToList();
         Assert.Equal(3 * 2 * 2 * 3, girts.Count); // 3 módulos × 2 paredes × 2 alturas × 3 partes
         Assert.All(girts, g => Assert.Equal(Math.PI / 2, g.RollAngle));
         Assert.Equal(new[] { 2.0, 4.0 }, girts.Select(g => g.Start.Z).Distinct().Order());
