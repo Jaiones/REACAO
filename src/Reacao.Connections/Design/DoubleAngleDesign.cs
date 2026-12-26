@@ -30,7 +30,8 @@ public static class DoubleAngleDesign
     /// <param name="support">Espessura da parte do apoio onde as cantoneiras se parafusam (m).</param>
     /// <param name="supportSteel">Aço do apoio (nome do catálogo).</param>
     /// <param name="shear">V_Sd (kN).</param>
-    public static CalcStep Check(DoubleAngleConnection c, double beamWeb, ConnectionSteel beamSteel, double support, ConnectionSteel supportSteel, double shear)
+    /// <param name="beamDepth">Altura d da viga (m); zero não verifica a alma da viga na linha dos parafusos.</param>
+    public static CalcStep Check(DoubleAngleConnection c, double beamWeb, ConnectionSteel beamSteel, double support, ConnectionSteel supportSteel, double shear, double beamDepth = 0)
     {
         ArgumentNullException.ThrowIfNull(c);
         if (!(beamWeb > 0) || !(support > 0) || !(shear >= 0))
@@ -55,6 +56,14 @@ public static class DoubleAngleDesign
         side.Add(Parts.Bearing(b, a.Thickness, angle, perPlane, "Pressão de contato na cantoneira", edge: true));
         side.Add(Parts.Bearing(b, beamWeb, ConnectionMaterials.Steel(beamSteel), 2 * perPlane, "Pressão de contato na alma da viga", edge: false));
         Parts.Element(side, a.Length, a.Thickness, b, angle, shear / 2, e2, "aba na viga", Prefix);
+        if (beamDepth > 0)
+        {
+            // Alma da viga na linha dos parafusos, bruta d·t_w e líquida sem os furos (6.5.5), como na chapa de cisalhamento;
+            // faltava nas cantoneiras (revisão dos modos de falha, 26/12).
+            var hole = Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(b.Diameter, HoleKind.Standard).Width);
+            side.Add(Nbr8800Connections.ElementShear(beamDepth * beamWeb, (beamDepth - b.Rows * hole) * beamWeb, ConnectionMaterials.Steel(beamSteel), shear).Trail
+                .Titled("Cisalhamento da alma da viga"));
+        }
 
         // Lado do apoio.
         var s = c.SupportBolts;
