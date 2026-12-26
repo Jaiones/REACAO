@@ -45,7 +45,7 @@ public static class FoundationChecks
     }
 
     /// <summary>Critério do concreto do modelo (CAA do cobrimento); o padrão se não houver ou estiver inválido.</summary>
-    internal static ConcreteCriteria Criteria(IEnumerable<DesignCriterion> criteria)
+    public static ConcreteCriteria Criteria(IEnumerable<DesignCriterion> criteria)
     {
         var criterion = criteria.FirstOrDefault(c => c.Material is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete);
         try
