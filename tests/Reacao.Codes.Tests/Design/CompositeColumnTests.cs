@@ -75,4 +75,17 @@ public class CompositeColumnTests
 
         Assert.True(full.Checks.Single(x => x.Id == "nbr8800.pilarmisto.compressao").Utilization < empty.Checks.Single(x => x.Id == "nbr8800.compressao").Utilization);
     }
+
+    [Fact]
+    public void Secao_tracionada_do_pilar_misto_e_verificada_pelo_tubo_de_aco()
+    {
+        // O Anexo M só trata a compressão. A seção com tração e momento (sucção do vento) sai pelo tubo de aço só, com o
+        // concreto desprezado (5.5.1.2), e não fica sem verificação.
+        var tension = new SectionForces(3, 20, 0, 0, 0, 8, 0);
+        var r = Check("30", new(0, -300, 0, 0, 0, 0, 0), tension);
+        var steel = Check(null, tension);
+
+        Assert.Contains(r.Checks, x => x.Id == "nbr8800.pilarmisto.interacao");
+        Assert.Equal(steel.Checks.Single(x => x.Id == "nbr8800.interacao").Utilization, r.Checks.Single(x => x.Id == "nbr8800.interacao").Utilization, 9);
+    }
 }

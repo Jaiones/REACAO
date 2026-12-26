@@ -245,6 +245,8 @@ internal static class ColdFormedMemberDesigner
             var step = Nbr14762Members.Tension(p.Area, p.Area, p.Area, 1.0, steel, tension.F.N);
             nt = step.Value;
             add("nbr14762.tracao", "Tração", Nbr14762.Ref("9.6"), tension, step);
+            // Sem os furos das pontas, a ruptura da seção líquida (9.6.2) não foi conferida: pendência, como no laminado.
+            notes.Add(new(CriteriaIssueKind.Note, "TRACAO_SEM_FUROS", "Tração com área líquida igual à bruta e C_t = 1: os furos das ligações das pontas não foram conferidos.", Nbr14762.Ref("9.6.2")));
             add("nbr14762.esbeltez.tracao", "Esbeltez da barra tracionada", Nbr14762.Ref("9.6"), tension,
                 TensionSlenderness());
         }
@@ -461,7 +463,13 @@ internal static class ColdFormedMemberDesigner
                     if (shape.Webs > 1)
                         step.Comment += $" {shape.Webs} almas: F_Sd e F_Rd por alma.";
                     add("nbr14762.enrugamento", "Força concentrada no apoio", Nbr14762.Ref("Anexo D"), support, step);
-                    notes.Add(new(CriteriaIssueKind.Note, "NBR14762_ENRUGAMENTO_SO_PONTAS", "Força concentrada verificada só nos apoios de extremidade: apoio interno (terça contínua ou com transpasse), cargas concentradas no vão e a interação com o momento não são verificados.", Nbr14762.Ref("Anexo D")));
+                    // Ponta com momento é apoio interno de terça contínua: a fórmula de extremidade e a falta da interação com o
+                    // momento ficam contra a segurança, então vira pendência; na ponta sem momento (biapoiada) é só nota.
+                    var peakMy = all.Max(a => Math.Abs(a.F.My));
+                    var continuous = ends.Any(a => Math.Abs(a.F.My) > 0.05 * peakMy && Math.Abs(a.F.My) > 1e-6);
+                    notes.Add(continuous
+                        ? new(CriteriaIssueKind.Note, PendingChecks.ColdFormedInteriorCrippling, "Apoio interno de barra contínua (momento na ponta): o enrugamento da alma foi verificado com a fórmula de apoio de extremidade, sem a interação com o momento negativo; a força concentrada no apoio interno fica por conferir.", Nbr14762.Ref("Anexo D"))
+                        : new(CriteriaIssueKind.Note, "NBR14762_ENRUGAMENTO_SO_PONTAS", "Força concentrada verificada só nos apoios de extremidade: cargas concentradas no vão não são verificadas.", Nbr14762.Ref("Anexo D")));
                 }
                 catch (ArgumentOutOfRangeException e)
                 {
