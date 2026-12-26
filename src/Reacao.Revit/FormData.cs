@@ -169,7 +169,7 @@ internal static class FormData
                     FamilyInstance { StructuralType: StructuralType.Column } => Math.Abs(normal.Z) < 0.7,
                     _ => normal.Z < 0.1 && (ends is null || Math.Abs(normal.DotProduct(ends)) < 0.7),
                 };
-                if (counts && (normal.Z > -0.9 || under?.Exists(c => Rests(PointsOf(face, at), c)) != true))
+                if (counts && (normal.Z > -0.9 || under is null || !LoopsOf(face, at).All(l => under.Exists(c => Rests(l, c)))))
                     total += face.Area;
             }
         }
@@ -177,9 +177,12 @@ internal static class FormData
         return total;
     }
 
-    private static List<XYZ> PointsOf(Face face, Transform at) => [.. face.GetEdgesAsCurveLoops().SelectMany(l => l).SelectMany(c => c.Tessellate()).Select(at.OfPoint)];
+    private static List<XYZ> PointsOf(Face face, Transform at) => [.. LoopsOf(face, at).SelectMany(l => l)];
 
-    /// <summary>Se a face do fundo da viga está toda em cima do topo do pilar.</summary>
+    /// <summary>Contornos da face: o Revit junta numa face só os apoios da viga contínua em vários pilares.</summary>
+    private static List<List<XYZ>> LoopsOf(Face face, Transform at) => [.. face.GetEdgesAsCurveLoops().Select(l => l.SelectMany(c => c.Tessellate()).Select(at.OfPoint).ToList())];
+
+    /// <summary>Se o contorno do fundo da viga está todo em cima do topo do pilar.</summary>
     private static bool Rests(List<XYZ> face, List<XYZ> column)
     {
         var slack = ModelReader.ToFeet(0.002);
