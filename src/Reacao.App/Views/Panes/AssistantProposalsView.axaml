@@ -20,6 +20,21 @@
                 <TextBlock Text="{Binding Header}" FontSize="13.5" FontWeight="SemiBold" />
                 <TextBlock Text="{Binding Justification}" IsVisible="{Binding HasJustification}" Classes="text2" FontSize="12"
                            TextWrapping="Wrap" />
+                <StackPanel IsVisible="{Binding HasFacets}" Spacing="2">
+                  <TextBlock Text="{l:Tr assistant.facets}" Classes="text2" FontSize="12" />
+                  <ItemsControl ItemsSource="{Binding Facets}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="p:ProposalGroup">
+                        <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" FontSize="12.5" Margin="0,0,14,0" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
                 <ItemsControl ItemsSource="{Binding Groups}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="p:ProposalGroup">

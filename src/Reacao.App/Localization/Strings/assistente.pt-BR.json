@@ -181,5 +181,6 @@
   "gen.crane.step": "Passo das posições do trem de rodas (m; vazio = posições críticas)",
   "gen.crane.total": "Peso total da ponte (kN, opcional)",
   "gen.crane.beam": "Seção da viga de rolamento",
-  "gen.crane.invalid": "Confira os dados da ponte rolante: medidas e cargas positivas, carga mínima até a máxima e trilho abaixo do beiral."
+  "gen.crane.invalid": "Confira os dados da ponte rolante: medidas e cargas positivas, carga mínima até a máxima e trilho abaixo do beiral.",
+  "assistant.facets": "Marcar por pavimento e por tipo:"
 }
