@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Reacao.Codes.Stability;
 using Reacao.Core.Diagnostics;
 using Reacao.Core.Preprocessing;
 using Reacao.Core.Model;
@@ -547,6 +548,8 @@ public static class AnalysisRunner
         if (divided)
             messages.Add(new ResultMessage(MessageSeverity.Note, "SEGUNDA_ORDEM_DIVISOES",
                 $"2ª ordem: cada barra de pórtico foi dividida em {SecondOrderDivisions} trechos só nesta análise, para pegar o efeito P-δ dentro da barra.", []));
+        if (MissingPhysicalNonlinearity(document) is { } nlf)
+            messages.Add(nlf);
         if (!canRun)
             return new ResultSet(version, prepared, [], messages);
         var model = prepared!;
@@ -754,6 +757,8 @@ public static class AnalysisRunner
         }
 
         factors.Clear();
+        if (!secondOrder && SwayWarning(model, combined, sway is not null, cancel) is { } warning)
+            messages.Add(warning);
         if (combined.Count > 1)
             states.Add(new ResultState("", ResultKind.Envelope, null, new ResultEnvelope(combined)));
         progress?.Report(new AnalysisProgress(total, total, ""));
@@ -802,7 +807,95 @@ public static class AnalysisRunner
             .Select(p => (p.Second.Name, (IResultState)p.First, (IReadOnlyList<Diagnostic>)p.First.Diagnostics)).ToList();
     }
 
+    /// <summary>
+    /// Aço calculado só em 1ª ordem com deslocabilidade média ou grande (u₂/u₁ acima de 1,10, ou 1,13 com as imperfeições
+    /// no modelo; NBR 8800:2024, 4.10.4): os efeitos globais de 2ª ordem não podem ser desprezados, e o cálculo avisa em
+    /// vez de seguir calado. O B2 de cada combinação última (C.2.3), nas duas direções, só aponta as candidatas: o B2 supõe
+    /// o deslocamento causado pela força horizontal e passa muito do real quando a carga vertical desloca o pórtico (ponte
+    /// rolante no consolo: B2 sem valor finito com u₂/u₁ = 1,02). As três piores vão à P-Delta, e vale a razão medida.
+    /// </summary>
+    private static ResultMessage? SwayWarning(StructuralModel model, IReadOnlyList<(string Name, IResultState State)> combined, bool imperfection,
+        CancellationToken cancel)
+    {
+        if (!model.Members.Any(m => m.Material.Kind == MaterialKind.Steel))
+            return null;
+        var ultimate = model.Combinations.Where(c => c.Kind == CombinationKind.User
+                ? !c.Name.StartsWith("ELS", StringComparison.OrdinalIgnoreCase)
+                : c.Kind is CombinationKind.UltimateNormal or CombinationKind.UltimateSpecial or CombinationKind.UltimateExceptional)
+            .ToDictionary(c => c.Name, StringComparer.Ordinal);
+        if (ultimate.Count == 0 || StoreyBuilder.Levels(model).Levels.Count == 0)
+            return null;
+        var candidates = combined.Where(c => ultimate.ContainsKey(c.Name)).AsParallel()
+            .SelectMany(c => new[] { 0, 1 }.Select(axis => (c.Name, c.State, Axis: axis, Input: StoreyBuilder.Build(model, c.State, axis))))
+            .Where(x => x.Input is not null)
+            .Select(x =>
+            {
+                try
+                {
+                    var r = GlobalStability.Sway(x.Input!.Drifts, imperfection);
+                    return (x.Name, x.State, x.Axis, r.Ratio, Sway: r.Class != SwayClass.Small);
+                }
+                catch (ArgumentException e) when (e.Message.Contains("instável", StringComparison.Ordinal))
+                {
+                    return (x.Name, x.State, x.Axis, Ratio: double.PositiveInfinity, Sway: true);
+                }
+                catch (ArgumentException)
+                {
+                    return default;
+                }
+            })
+            .Where(x => x.Sway).OrderByDescending(x => x.Ratio).ThenBy(x => x.Name, StringComparer.Ordinal).Take(3).ToList();
+        var (small, large) = imperfection ? (1.13, 1.55) : (1.10, 1.40);
+        var tops = model.Members.Where(m => m.Design?.Role == MemberRole.Column || Math.Abs(m.Start.X - m.End.X) + Math.Abs(m.Start.Y - m.End.Y) < 1e-6)
+            .Select(m => m.Start.Z > m.End.Z ? m.Start.Id : m.End.Id).Distinct().ToList();
+        (string Name, int Axis, double Ratio)? worst = null;
+        foreach (var c in candidates)
+        {
+            double ratio;
+            try
+            {
+                var second = PDeltaAnalysis.Run(model, LoadCase.FromCombination(ultimate[c.Name]), cancel, null,
+                    model.Analysis.PDelta.Tolerance, model.Analysis.PDelta.MaxIterations);
+                double U(IResultState s, int n) => c.Axis == 0 ? s.Displacement(n).Ux : s.Displacement(n).Uy;
+                // u₂/u₁ no topo de pilar que mais anda em 1ª ordem, na direção estudada.
+                var node = tops.MaxBy(n => Math.Abs(U(c.State, n)));
+                var u1 = U(c.State, node);
+                ratio = Math.Abs(u1) < 1e-9 ? 1 : U(second, node) / u1;
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                ratio = double.PositiveInfinity; // a P-Delta não fecha: instável em 2ª ordem
+            }
+
+            if (ratio > small && (worst is null || ratio > worst.Value.Ratio))
+                worst = (c.Name, c.Axis, ratio);
+        }
+
+        if (worst is not { } w)
+            return null;
+        var value = double.IsInfinity(w.Ratio) ? "sem valor (a P-Delta não converge: instável)" : w.Ratio.ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
+        return new ResultMessage(MessageSeverity.Warning, "SEGUNDA_ORDEM_NECESSARIA",
+            $"Cálculo só em 1ª ordem, mas a estrutura é de {(w.Ratio > large ? "grande" : "média")} deslocabilidade: u₂/u₁ chega a {value} na combinação \"{w.Name}\", direção {(w.Axis == 0 ? "X" : "Y")} " +
+            $"(NBR 8800:2024, 4.10.4, limite {small.ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))}). Os efeitos globais de 2ª ordem não podem ser desprezados: calcule pelo botão P-Delta ou ligue \"Combinações com P-Delta\" na configuração da análise.", []);
+    }
+
     /// <summary>Análise modal com as configurações do projeto (modos, massas, rigidez): um estado por modo.</summary>
+    /// <summary>
+    /// Pórtico de concreto (pilar de concreto) sem a não linearidade física aproximada da NBR 6118:2023, 15.7.3, em
+    /// todas as vigas, pilares e lajes de concreto: o γz, os deslocamentos e os esforços saem com a rigidez integral, contra a
+    /// segurança. O modelo não muda: o aviso diz onde ligar.
+    /// </summary>
+    internal static ResultMessage? MissingPhysicalNonlinearity(ModelDocument document)
+    {
+        var concrete = document.Members.Values.Where(m => m.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete);
+        if (!concrete.Any(m => Editing.CriterionEdits.Effective(document, m).Role == MemberRole.Column)
+            || Editing.ConcreteSettingsEdits.HasPhysicalNonlinearity(document))
+            return null;
+        return new ResultMessage(MessageSeverity.Warning, "CONCRETO_SEM_NAO_LINEARIDADE_FISICA",
+            "Pórtico de concreto sem a não linearidade física aproximada (NBR 6118:2023, 15.7.3: 0,8 nos pilares, 0,4 nas vigas e 0,3 nas lajes) em todas as peças: "
+            + "o γz, os deslocamentos e os esforços saíram com a rigidez integral, contra a segurança. Ligue-a na aba Concreto e calcule de novo.", []);
+    }
+
     public static ResultSet RunModal(ModelDocument document, long version, CancellationToken cancel = default)
     {
         var (prepared, messages, canRun) = Prepare(document);

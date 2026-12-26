@@ -130,6 +130,8 @@ public sealed partial class MainWindowViewModel
             return;
         try
         {
+            // Contorno e família de Revit do perfil do usuário saem do cadastro do documento.
+            using var profiles = ProfileScope.For(Session.Document);
             var model = ModelBridge.ToModel(Session.Document);
             IReadOnlyList<string> warnings = [];
             string text;

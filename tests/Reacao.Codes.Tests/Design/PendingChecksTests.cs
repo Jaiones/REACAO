@@ -46,4 +46,25 @@ public sealed class PendingChecksTests
         Assert.Contains("atende com pendência", html, StringComparison.Ordinal);
         Assert.DoesNotContain("<tr class=\"pendente\"><td>Barra 2</td>", html, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// Viga de aço na borda de uma laje de lado torto (triângulos sem refino junto aos pilares): com malha de 1 m a viga
+    /// fica com a pendência MALHA_LAJE_GROSSA, como a de concreto (ConcreteMemberDesignerTests); com 0,25 m, não.
+    /// </summary>
+    [Fact]
+    public void Viga_de_aco_sob_laje_de_malha_grossa_fica_com_pendencia()
+    {
+        var concrete = new Material("C30", 27e6, 25, 27e6 / 2.4) { Kind = MaterialKind.CastInPlaceConcrete };
+        var steel = new Material("A572", 200e6, 77, 77e6) { Kind = MaterialKind.Steel };
+        foreach (var (mesh, expected) in new[] { (1.0, true), (0.25, false) })
+        {
+            var model = new StructuralModel();
+            var a = model.AddNode(1, 0, 0, 0);
+            var b = model.AddNode(2, 6, 0, 0);
+            var beam = model.AddMember(new Member(1, a, b, new Section("W 310 x 32,7", 4.2e-3, 6.6e-5, 7.3e-6, 1e-7), steel));
+            model.SetPlate(new Plate(1, [new(0, 0, 0), new(6, 0, 0), new(7, 4, 0), new(0, 4, 0)], 0.12, concrete, mesh));
+            var result = PendingChecks.WithCoarseSlab(model, beam, Result(1, 0.5));
+            Assert.Equal(expected, result.Pending().Any(n => n.Id == "MALHA_LAJE_GROSSA"));
+        }
+    }
 }

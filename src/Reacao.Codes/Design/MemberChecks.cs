@@ -197,7 +197,7 @@ internal static class MemberChecksRunner
             return System.Collections.Concurrent.Partitioner.Create(members, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering)
                 .AsParallel().AsOrdered().WithCancellation(cancellationToken).Select(m =>
                 {
-                    var result = PendingChecks.WithWebOpenings(m, check(m));
+                    var result = PendingChecks.WithCoarseSlab(model, m, PendingChecks.WithWebOpenings(m, check(m)));
                     memberChecked?.Invoke();
                     return result;
                 }).ToList();

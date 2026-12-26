@@ -94,6 +94,31 @@
               <Button Grid.Column="1" Content="{l:Tr tool.option.section.catalog}" Command="{Binding PickWebSectionCommand}" Margin="4,0,0,0" FontSize="12" />
             </Grid>
           </StackPanel>
+          <Border Padding="0,6,0,0">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{l:Tr gen.study.title}" FontWeight="SemiBold" FontSize="12" />
+              <TextBlock Text="{l:Tr gen.study.intro}" Classes="text2" FontSize="11.5" TextWrapping="Wrap" />
+              <Grid ColumnDefinitions="*,8,Auto">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{l:Tr gen.study.v0Label}" Classes="mute" FontSize="11.5" />
+                  <TextBox Classes="field inspector" Text="{Binding StudyV0Text}" FontSize="12" />
+                </StackPanel>
+                <Button Grid.Column="2" VerticalAlignment="Bottom" Content="{l:Tr gen.study.run}" Command="{Binding StudyShedCommand}" FontSize="12" />
+              </Grid>
+              <TextBlock Text="{Binding StudyStatus}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+              <ItemsControl ItemsSource="{Binding StudyRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="p:ShedStudyRow">
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                      <TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
+                      <Button Grid.Column="1" Content="{l:Tr gen.study.use}" FontSize="12" Margin="6,0,0,0"
+                              Command="{Binding $parent[ItemsControl].((p:GeneratorsViewModel)DataContext).UseStudyRowCommand}" CommandParameter="{Binding}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
         </StackPanel>
         <StackPanel Spacing="6" IsVisible="{Binding IsTruss}">
           <TextBlock Text="{l:Tr gen.truss.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" IsVisible="{Binding IsPlainTruss}" />

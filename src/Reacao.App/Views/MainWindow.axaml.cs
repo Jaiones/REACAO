@@ -14,6 +14,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        WindowFit.ToScreen(this, maximize: true);
         FocusSearchCommand = new RelayCommand(() => SearchBox.Focus());
         KeyBindings.Add(new KeyBinding { Gesture = KeyGesture.Parse("Ctrl+K"), Command = FocusSearchCommand });
         TitleBar.PointerPressed += OnTitleBarPressed;

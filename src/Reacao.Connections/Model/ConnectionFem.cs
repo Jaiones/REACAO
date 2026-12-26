@@ -431,6 +431,9 @@ public static partial class ConnectionFem
         private readonly Dictionary<int, List<Node>> _partNodes = new();
         private readonly Dictionary<int, List<ShellElement>> _partShells = new();
         private readonly Dictionary<int, (Node Master, Vector3 Node)> _ends = new();
+
+        /// <summary>Corte da barra (face do apoio) e os eixos locais de momento liberados no nó (ponta rotulada no cálculo).</summary>
+        private readonly Dictionary<int, (Vector3 Face, Vector3[] Released)> _pins = new();
         private readonly HashSet<Node> _tied = new();
         private readonly HashSet<int> _fixed = new();
         private readonly List<(Vector3 Point, Vector3 Axis, IReadOnlyList<int> Parts)> _bolts = new();
@@ -550,6 +553,20 @@ public static partial class ConnectionFem
                 // Leva a carga do nó para a ponta do trecho sem mudar a resultante em relação ao nó.
                 var arm = new Vector3(master.X, master.Y, master.Z) - node;
                 var m = l.Moment - Vector3.Cross(arm, l.Force);
+                // Ponta rotulada no cálculo: a rótula do modelo de barras fica no eixo do apoio, mas a da ligação é na face
+                // dele. Com a resultante no nó, a cortante vezes meia altura do pilar (e mais) virava momento na ligação
+                // articulada (varredura de 26/12: tê, cantoneira de assento e chapa de cisalhamento reprovavam com
+                // parafusos tracionados sob cortante pura). Momento liberado nulo na face.
+                if (_pins.TryGetValue(id, out var pin))
+                {
+                    var atFace = l.Moment - Vector3.Cross(pin.Face - node, l.Force);
+                    foreach (var axis in pin.Released)
+                    {
+                        atFace -= axis * Vector3.Dot(atFace, axis);
+                    }
+
+                    m = atFace - Vector3.Cross(new Vector3(master.X, master.Y, master.Z) - pin.Face, l.Force);
+                }
                 load.Add(new NodalLoad(master, l.Force.X, l.Force.Y, l.Force.Z, m.X, m.Y, m.Z));
             }
 
@@ -720,6 +737,13 @@ public static partial class ConnectionFem
             _mesh.AddRigidBody($"ponta {id}", ring.Prepend(master).ToArray());
             var node = model.Nodes.First(n => n.Id == c.Node);
             _ends[id] = (master, new Vector3(node.X, node.Y, node.Z));
+            var member = model.Members.First(x => x.Id == id);
+            var end = member.Start.Id == c.Node ? member.ConnectionAtStart : member.End.Id == c.Node ? member.ConnectionAtEnd : null;
+            if (end is not null && (end.My == 0 || end.Mz == 0))
+            {
+                var r = member.LocalAxes();
+                _pins[id] = (f.Origin, [.. new[] { (end.My == 0, new Vector3(r[1, 0], r[1, 1], r[1, 2])), (end.Mz == 0, new Vector3(r[2, 0], r[2, 1], r[2, 2])) }.Where(x => x.Item1).Select(x => x.Item2)]);
+            }
         }
 
         private void Plate(PlateOperation p, IReadOnlyList<(int Op, int Index, Vector3 Point, Vector3 Axis, IReadOnlyList<int> Parts, BoltGroup Layout)> bolts)

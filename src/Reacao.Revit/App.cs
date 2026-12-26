@@ -43,6 +43,10 @@ public static class ReacaoRibbon
         {
             ToolTip = "Cria a planta de forma dos pavimentos das peças selecionadas ou, sem seleção, de todos: vigas, pilares e lajes com nome e seção, cotas e as tabelas de vigas e pilares.",
         });
-        return [send, receive, sheet, form];
+        var steel = (PushButton)panel.AddItem(new PushButtonData("ReacaoSteelSheet", "Folhas\nde aço", path, typeof(SteelSheetCommand).FullName)
+        {
+            ToolTip = "Cria as folhas da estrutura metálica que veio do Reação: locação dos pilares, planta de cobertura, elevações, treliças, vista 3D e lista de peças com peso.",
+        });
+        return [send, receive, sheet, form, steel];
     }
 }

@@ -798,4 +798,17 @@ public class SteelMemberDesignerTests
         var (bare, _) = Beam(W460, material: own with { Fy = null, Fu = null });
         Assert.Contains(Assert.Single(new SteelMemberDesigner().Check(bare, forces)).Notes, n => n.Id == "ACO_SEM_FY");
     }
+
+    [Fact]
+    public void Torcao_do_U_so_por_Saint_Venant_fica_pendente()
+    {
+        // U laminado com torque: o empenamento conta (C_w > 0, paredes que não se cruzam num ponto) e a fachada só faz
+        // Saint-Venant (5.5.2.3), então a barra não sai "atende" sem a pendência.
+        var u = ProfileCatalogs.All.SelectMany(c => c.Profiles).First(x => x.Designation == "U 152 x 12,2");
+        var (model, _) = Beam(u, new MemberDesign { LateralBuckling = new() { Top = new() { UnbracedLength = 1 }, Bottom = new() { UnbracedLength = 1 } } });
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 0, 0.05, 0, 0), new(6, 0, 0, 0, 0.05, 0, 0)] }, new DesignCombination("ELU", true));
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+        Assert.Contains(r.Checks, c => c.Id == "nbr8800.torcao");
+        Assert.Contains(r.Pending(), n => n.Id == PendingChecks.TorsionWarpingUnchecked);
+    }
 }

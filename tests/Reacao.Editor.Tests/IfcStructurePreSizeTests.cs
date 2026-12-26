@@ -73,11 +73,33 @@ public sealed class IfcStructurePreSizeTests
     [Fact]
     public void Fixed_sections_and_steel_keep_the_fields()
     {
-        var (ops, _) = IfcStructureProposal.Build(ModelDocument.Empty(), Grid(), IfcStructureChoice.Steel, preSize: true, slabs: false);
-        Assert.All(ops.OfType<AddMemberOp>().Where(o => o.Funcao == "pilar"), o => Assert.Equal(IfcStructureChoice.Steel.Column, o.Secao));
+        // aço com seção escolhida pelo usuário fica com ela (o de partida é dimensionado: teste abaixo)
+        var mine = IfcStructureChoice.Steel with { Column = "W 250 x 73,0" };
+        var (ops, _) = IfcStructureProposal.Build(ModelDocument.Empty(), Grid(), mine, preSize: true, slabs: false);
+        Assert.All(ops.OfType<AddMemberOp>().Where(o => o.Funcao == "pilar"), o => Assert.Equal(mine.Column, o.Secao));
         Assert.DoesNotContain(ops, o => o is PlateOp);
 
         var fixedOps = IfcStructureProposal.Build(ModelDocument.Empty(), Grid(), IfcStructureChoice.Concrete, preSize: false).Operations;
         Assert.All(fixedOps.OfType<AddMemberOp>().Where(o => o.Funcao == "pilar"), o => Assert.Equal("Ret 20x40", o.Secao));
+    }
+
+    /// <summary>
+    /// Aço com as seções de partida: pilar do térreo intermediário (Ai = 36 m², dois pavimentos acima), γcorr·Nd = 1,4 ·
+    /// 1,4·36·(12·2,7 + 1,5) = 2392 kN. Pela NBR 8800:2024 (5.3.3, Q = 1, fy = 345 MPa, γa1 = 1,10), com as propriedades do
+    /// catálogo Gerdau: W 200 x 71,0 (A = 91,0 cm², ry = 5,28 cm, L/r = 57, χ ≈ 0,78) dá 2,2 MN e não basta; W 250 x 73,0
+    /// (A = 92,7 cm², ry = 6,46 cm, L/r = 46, χ ≈ 0,86) dá 2,5 MN e é o mais leve que passa. Viga de 6 m fica na de partida
+    /// (W 360 x 44,6: d = 352 mm ≥ 6/20 e L/ry = 600/3,76 = 160 > 150 → troca).
+    /// </summary>
+    [Fact]
+    public void Steel_columns_and_beams_come_from_length_and_load()
+    {
+        var (ops, _) = IfcStructureProposal.Build(ModelDocument.Empty(), Grid(), IfcStructureChoice.Steel, preSize: false);
+        Assert.Equal("W 250 x 73,0", Section(ops, 6, 6, 0, 3));
+        var beam = ops.OfType<AddMemberOp>().First(o => o.Funcao == "viga").Secao!;
+        var p = Reacao.Catalogs.Profiles.ProfileCatalogs.Gerdau.Find(beam);
+        Assert.True(p.Properties.Height >= 6.0 / 20 && 6.0 / Math.Sqrt(Math.Min(p.Properties.Ix, p.Properties.Iy) / p.Properties.Area) <= 150, beam);
+        // seções trocadas pelo usuário ficam como estão
+        var (fixedOps, _) = IfcStructureProposal.Build(ModelDocument.Empty(), Grid(), IfcStructureChoice.Steel with { Column = "W 310 x 97,0" }, preSize: false);
+        Assert.All(fixedOps.OfType<AddMemberOp>().Where(o => o.Funcao == "pilar"), o => Assert.Equal("W 310 x 97,0", o.Secao));
     }
 }
