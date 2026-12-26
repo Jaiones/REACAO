@@ -14,6 +14,9 @@ public static class FormSheet
     /// <summary>Papel (mm) em volta do desenho, com as cotas e as bolas dos eixos, e coluna das tabelas à direita.</summary>
     private const double Around = 32, Title = 26, Tables = 85;
 
+    /// <summary>Do desenho às linhas de cota (mm de papel): a cadeia entre os eixos e o total.</summary>
+    private const double FirstChain = 8, SecondChain = 15;
+
     /// <summary>Pavimento da viga, do pilar que chega nele ou da laje; nulo se o elemento não é da estrutura.</summary>
     internal static Level? LevelOf(Element element) => element switch
     {
@@ -63,6 +66,7 @@ public static class FormSheet
         var arriving = bars.Where(b => b.StructuralType == StructuralType.Column && LevelOf(b)?.Id == level.Id).ToList();
         var columns = arriving.Concat(bars.Where(b => b.StructuralType == StructuralType.Column && LevelIn(b, BuiltInParameter.FAMILY_BASE_LEVEL_PARAM)?.Id == level.Id
             && !arriving.Exists(c => Flat(c).DistanceTo(Flat(b)) < ModelReader.ToFeet(0.05)))).ToList();
+        floors.AddRange(Unnumbered(doc, level, [.. beams, .. columns], others, before));
         var name = $"Forma {level.Name}";
         using (var views = new FilteredElementCollector(doc))
         {
@@ -117,6 +121,25 @@ public static class FormSheet
         });
     }
 
+    /// <summary>
+    /// Lajes do nível lançadas no Revit, sem número do Reação, em cima das vigas e pilares do desenho: sem elas faltariam a laje e o concreto
+    /// que ela tira das vigas. Os outros pisos do nível, como o revestimento, ficam em <paramref name="hidden"/>.
+    /// </summary>
+    private static List<Floor> Unnumbered(Document doc, Level level, List<FamilyInstance> bars, HashSet<ElementId> hidden, List<string> warnings)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        var floors = collector.OfClass(typeof(Floor)).Cast<Floor>().Where(f => BarNumbers.Of(f) is null && !ModelReader.IsFoundation(f) && f.LevelId == level.Id).ToList();
+        var corners = bars.SelectMany(Corners).ToList();
+        bool Over(XYZ p) => corners.Count > 0 && p.X > corners.Min(c => c.X) && p.X < corners.Max(c => c.X) && p.Y > corners.Min(c => c.Y) && p.Y < corners.Max(c => c.Y);
+        var here = floors.Where(f => f.get_Parameter(BuiltInParameter.FLOOR_PARAM_IS_STRUCTURAL)?.AsInteger() == 1 && doc.GetElement(f.SketchId) is Sketch && Over(Middle(SlabSheet.OutlineOf(f)))).ToList();
+        hidden.UnionWith(floors.Except(here).Select(f => f.Id));
+        if (here.Count > 0)
+            warnings.Add($"{level.Name}: {here.Count} laje(s) sem número do Reação entraram na planta de forma e na tabela.");
+        if (floors.Count > here.Count)
+            warnings.Add($"{level.Name}: {floors.Count - here.Count} piso(s) sem a marca Estrutural ou fora das vigas do desenho ficaram fora da planta de forma.");
+        return here;
+    }
+
     private static void Draw(Document doc, ViewSheet sheet, RevitSheetArea area, double part, string name, Level level, List<FamilyInstance> beams, List<FamilyInstance> columns, List<Floor> floors, HashSet<ElementId> others, List<string> warnings)
     {
         // Os pilares passam do pavimento: deles só vale o lugar em planta.
@@ -144,8 +167,8 @@ public static class FormSheet
         doc.Regenerate();
         using (var seen = new FilteredElementCollector(doc, view.Id))
         {
-            if (seen.OfClass(typeof(FamilyInstance)).Where(e => others.Contains(e.Id) && e.CanBeHidden(view)).Select(e => e.Id).ToList() is { Count: > 0 } steel)
-                view.HideElements(steel);
+            if (seen.WhereElementIsNotElementType().Where(e => others.Contains(e.Id) && e.CanBeHidden(view)).Select(e => e.Id).ToList() is { Count: > 0 } left)
+                view.HideElements(left);
         }
 
         SlabSheet.Grids(doc, view, corners, warnings, 22);
@@ -181,7 +204,16 @@ public static class FormSheet
         Chain(doc, view, corners, columns, view.RightDirection, view.UpDirection, warnings);
         Chain(doc, view, corners, columns, view.UpDirection, -view.RightDirection, warnings);
         doc.Regenerate();
-        Try(warnings, "Lugar das etiquetas", () => SheetArrange.Labels(doc, view));
+        Try(warnings, "Lugar das etiquetas", () =>
+        {
+            // As linhas das duas cadeias de cota, em cima e à esquerda.
+            var lines = new[] { (Along: view.RightDirection, Side: view.UpDirection), (Along: view.UpDirection, Side: -view.RightDirection) }.SelectMany(d => new[] { FirstChain, SecondChain }.Select(away =>
+            {
+                var (at, half) = (middle + d.Side * (Extent(corners, d.Side) / 2 + Paper(away) * scale), d.Along * (Extent(corners, d.Along) / 2));
+                return new List<XYZ> { at - half, at + half };
+            }));
+            SheetArrange.Labels(doc, view, [.. beams.Select(Corners), .. columns.Select(Corners), .. floors.SelectMany(f => SlabSheet.LoopsOf(f).Skip(1)), .. lines]);
+        });
 
         var (w, h) = (Millimeters(width) / scale, Millimeters(height) / scale);
         Place(doc, sheet, area, view, middle, Around + w / 2, area.Height - Around - h / 2, "1", w / 2, h / 2 + Around + 4);
@@ -241,9 +273,9 @@ public static class FormSheet
             doc.Create.NewDimension(view, line, array, style);
         }
 
-        Add(stops.Select(s => s.Reference), 8);
+        Add(stops.Select(s => s.Reference), FirstChain);
         if (stops.Count > 2)
-            Add([stops[0].Reference, stops[^1].Reference], 15);
+            Add([stops[0].Reference, stops[^1].Reference], SecondChain);
     });
 
     /// <summary>Tabela do Revit com nome, seção, elevação em relação ao nível e volume, somado no fim, das peças do pavimento.</summary>

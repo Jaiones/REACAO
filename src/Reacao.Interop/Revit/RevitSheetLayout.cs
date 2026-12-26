@@ -53,7 +53,8 @@ public static class RevitSheetLayout
     /// </summary>
     /// <param name="texts">Textos e marcas que não andam.</param>
     /// <param name="drawings">Desenhos em volta dos quais a etiqueta pode já estar, mas em que não deve entrar.</param>
-    public static IReadOnlyList<(double X, double Y)> Separate(IReadOnlyList<(RevitSheetArea Box, bool Vertical)> labels, IReadOnlyList<RevitSheetArea> texts, IReadOnlyList<RevitSheetArea> drawings, double gap)
+    /// <param name="pieces">Peças e linhas de cota da planta de forma, de que a etiqueta sai mesmo que nasça em cima.</param>
+    public static IReadOnlyList<(double X, double Y)> Separate(IReadOnlyList<(RevitSheetArea Box, bool Vertical)> labels, IReadOnlyList<RevitSheetArea> texts, IReadOnlyList<RevitSheetArea> drawings, double gap, IReadOnlyList<RevitSheetArea>? pieces = null)
     {
         ArgumentNullException.ThrowIfNull(labels);
         var shifts = new (double X, double Y)[labels.Count];
@@ -68,7 +69,7 @@ public static class RevitSheetLayout
                 var others = labels.Select((l, k) => Moved(l.Box, shifts[k].X, shifts[k].Y)).Where((_, k) => k != i).Concat(texts).ToList();
                 // Do desenho em que a etiqueta já nasce, evita só o lado mais cheio, que é o da barra com a medida dela.
                 var around = drawings.Select(d => Touches(box, d, 0) ? Fuller(d, box, vertical) : d).ToList();
-                double Cost((double X, double Y) shift) => Moved(box, shift.X, shift.Y) is var at ? 1000 * others.Count(o => Touches(at, o, gap)) + 200 * around.Count(d => Touches(at, d, 0)) : 0;
+                double Cost((double X, double Y) shift) => Moved(box, shift.X, shift.Y) is var at ? 1000 * others.Count(o => Touches(at, o, gap)) + 200 * (around.Count(d => Touches(at, d, 0)) + (pieces?.Count(p => Touches(at, p, gap)) ?? 0)) : 0;
                 if (Cost(shifts[i]) == 0)
                     continue;
                 var best = tries.Select(t => vertical ? (X: t.Away, Y: t.Along) : (X: t.Along, Y: t.Away)).MinBy(Cost);

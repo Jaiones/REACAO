@@ -102,7 +102,8 @@ internal static class SheetArrange
     }
 
     /// <summary>Afasta as etiquetas de cima dos textos de cota, das marcas de corte e umas das outras.</summary>
-    internal static void Labels(Document doc, View view)
+    /// <param name="pieces">Na planta de forma, os pontos de cada peça, abertura ou linha de cota de que as etiquetas também se afastam.</param>
+    internal static void Labels(Document doc, View view, List<List<XYZ>>? pieces = null)
     {
         List<T> In<T>() where T : Element
         {
@@ -159,7 +160,7 @@ internal static class SheetArrange
         using var all = new FilteredElementCollector(doc, view.Id);
         var drawings = all.ToList().Where(RebarBendingDetail.IsBendingDetail).Select(d => Box(d, view)).OfType<RevitSheetArea>().ToList();
 
-        foreach (var (tag, (x, y)) in tags.Zip(RevitSheetLayout.Separate(labels, texts, drawings, 0.5)))
+        foreach (var (tag, (x, y)) in tags.Zip(RevitSheetLayout.Separate(labels, texts, drawings, 0.5, pieces?.ConvertAll(p => Around(p, view)))))
         {
             if ((x, y) != (0, 0))
                 tag.TagHeadPosition += (view.RightDirection * Paper(x) + view.UpDirection * Paper(y)) * view.Scale;
@@ -190,7 +191,12 @@ internal static class SheetArrange
             return null;
         // A caixa é paralela aos eixos do modelo, e a vista pode ser girada: contam os oito cantos.
         var corners = new[] { box.Min.X, box.Max.X }.SelectMany(x => new[] { box.Min.Y, box.Max.Y }.SelectMany(y => new[] { box.Min.Z, box.Max.Z }.Select(z => box.Transform.OfPoint(new XYZ(x, y, z))))).ToList();
-        var (across, up) = (corners.ConvertAll(c => Along(c, view.RightDirection, view)), corners.ConvertAll(c => Along(c, view.UpDirection, view)));
+        return Around(corners, view);
+    }
+
+    private static RevitSheetArea Around(List<XYZ> points, View view)
+    {
+        var (across, up) = (points.ConvertAll(c => Along(c, view.RightDirection, view)), points.ConvertAll(c => Along(c, view.UpDirection, view)));
         return new(across.Min(), up.Min(), across.Max() - across.Min(), up.Max() - up.Min());
     }
 
