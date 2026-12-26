@@ -219,6 +219,12 @@ public static class AnalysisRunner
     public static IReadOnlyDictionary<int, IReadOnlyList<int>>? RibsOf(StructuralModel model) =>
         Ribs.TryGetValue(model, out var r) ? r : null;
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StructuralModel, IReadOnlyDictionary<int, IReadOnlyList<int>>> Solids = new();
+
+    /// <summary>Cascas das regiões maciças de cada laje (AnalysisModel.PlateSolidShells) no modelo calculado pelo <see cref="Prepare"/>; nulo se o modelo não veio dele.</summary>
+    public static IReadOnlyDictionary<int, IReadOnlyList<int>>? SolidShellsOf(StructuralModel model) =>
+        Solids.TryGetValue(model, out var r) ? r : null;
+
     /// <summary>
     /// Memória da máquina acima de 3/4 da disponível (conferida depois de uma coleta): o cálculo não começa outro
     /// caso ou combinação enquanto houver um rodando. Trocável nos testes.
@@ -495,6 +501,12 @@ public static class AnalysisRunner
             }
 
             Ribs.AddOrUpdate(analysis.Model, analysis.PlateRibs);
+            Solids.AddOrUpdate(analysis.Model, analysis.PlateSolidShells);
+            var locked = model.Plates.Where(p => SlabChecks.TwistLocked(analysis.Model, p)).ToList();
+            if (locked.Count > 0)
+                messages.Add(new ResultMessage(MessageSeverity.Warning, "NERVURADA_EM_TRIANGULOS",
+                    $"Lajes {string.Join(", ", locked.Select(p => p.Name ?? p.Id.ToString()))}: {SlabChecks.TwistLockedText}",
+                    locked.Select(p => new EntityRef(EntityKind.Plate, p.Id)).ToList()));
             messages.AddRange(analysis.Notes.Select(n => new ResultMessage(MessageSeverity.Note, "MODELO_DE_ANALISE", n, [])));
             messages.AddRange(analysis.LostLoads.Select(n => new ResultMessage(MessageSeverity.Warning, "CARGA_FORA_DO_CALCULO", n, [])));
             if (analysis.MemberPieces.Count > 0)

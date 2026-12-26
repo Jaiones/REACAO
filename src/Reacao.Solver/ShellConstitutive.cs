@@ -80,6 +80,22 @@ internal sealed class ShellConstitutive
         Q[2, 0] * strain[0] + Q[2, 1] * strain[1] + Q[2, 2] * strain[2],
     };
 
+    /// <summary>Rigidez de flexão: Q·t³/12·<paramref name="bending"/>, com o termo de torção (3, 3) também vezes <paramref name="twist"/>.</summary>
+    public double[,] Bending(double bending, double twist)
+    {
+        var d = Scale(Q, bending);
+        d[2, 2] *= twist;
+        return d;
+    }
+
+    /// <summary>Momentos por unidade de curvatura (<see cref="Stress"/>) com o termo de torção vezes <paramref name="twist"/>.</summary>
+    public double[] Moment(double[] curvature, double twist)
+    {
+        var m = Stress(curvature);
+        m[2] -= (1 - twist) * Q[2, 2] * curvature[2];
+        return m;
+    }
+
     public static double[,] Scale(double[,] m, double factor)
     {
         var r = (double[,])m.Clone();

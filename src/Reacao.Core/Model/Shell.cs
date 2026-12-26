@@ -32,6 +32,8 @@ public sealed class ShellElement
     /// <summary>Cópia com outras espessuras (regiões da laje no modelo de análise).</summary>
     internal ShellElement WithThickness(double thickness, double? bendingThickness) => new(Id, this, Nodes, thickness, bendingThickness);
 
+    internal ShellElement WithModifiers(ShellModifiers? modifiers) => new(Id, this, Nodes, Thickness, BendingThickness) { Modifiers = modifiers };
+
     private ShellElement(int id, ShellElement o, IReadOnlyList<Node> nodes, double thickness, double? bendingThickness)
     {
         Id = id;
@@ -243,4 +245,12 @@ public sealed record ShellEdgeLoad(ShellElement Shell, int Edge, Vector3 Force)
 /// Fatores que multiplicam as rigidezes de uma casca (1 = sem mudança): laje fissurada na análise global, parede
 /// com rigidez reduzida fora do plano. Não mudam o peso nem a massa.
 /// </summary>
-public sealed record ShellModifiers(double Membrane = 1.0, double Bending = 1.0, double Shear = 1.0);
+public sealed record ShellModifiers(double Membrane = 1.0, double Bending = 1.0, double Shear = 1.0)
+{
+    /// <summary>
+    /// Fator só da rigidez à torção da placa (o termo de Mxy da flexão), sobre o de <see cref="Bending"/>: a casca
+    /// equivalente da laje nervurada, que torce bem menos que a maciça. Só do modelo de análise; não vai ao arquivo.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double Twist { get; init; } = 1.0;
+}

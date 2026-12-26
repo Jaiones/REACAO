@@ -74,6 +74,16 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
             "rebaixo" => p with { Regions = new[] { new SlabRegion(SlabRegionKind.Recess, Box(3, 2, 5, 4, 3)) { Offset = -0.10 } } },
             _ => p,
         });
+        // Nervurada em duas direções: a casca equivalente torce como a nervurada (ShellModifiers.Twist), que a seção
+        // isotrópica do OpenSees não tem; a ponte recusa e a conferência é pela grelha das nervuras (SlabTypeAnalysisTests).
+        if (kind == "nervurada nas duas direções")
+        {
+            var export = OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(load) });
+            Assert.False(export.Supported);
+            Assert.Contains(export.Blocking, d => d.Code == BridgeDiagnostics.NoEquivalent && ((string)d["recurso"]!).Contains("torção reduzida"));
+            return;
+        }
+
         // 1ª ordem e modal: só a diferença da casca (catálogo, "casca"), que aqui fica na rotação em torno da normal.
         await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(load) }, 1e-3);
         await AssertAgreesAsync(model, new[] { Modal }, 1e-4);
@@ -81,10 +91,6 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
         // 2ª ordem com os pilares carregados. Com a carga na laje, o OpenSees acrescenta a membrana da laje fletida
         // (flecha não desprezível diante da espessura), que o P-Delta do Reação não tem (docs/limitacoes.md).
         await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(model.LoadCases[1], SecondOrder: true) }, 1e-3);
-        if (kind == "nervurada nas duas direções")
-        {
-            await AssertAgreesAsync(model, new EngineAnalysis[] { new BucklingRequest(model.LoadCases[1], 3) }, 1e-2);
-        }
     }
 
     /// <summary>

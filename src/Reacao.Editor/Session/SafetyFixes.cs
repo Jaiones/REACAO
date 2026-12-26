@@ -95,6 +95,7 @@ public static class SafetyFixes
         new(1416, 52, Tubes, "nós soldados de tubo com o banzo fletido no nó: verifique de novo (momento do banzo em n_p, EN 1993-1-8)"),
         new(1372, 51, Connections, "ligações de vigas que apoiam laje: verifique de novo e refaça o memorial (saíam não verificadas e escondiam reprovações)"),
         new(1379, 51, Steel, "pilares mistos com sucção do vento e barras de aço com carga localizada, torção ou formado a frio: verifique de novo (flexão do misto sem verificação; o resto passa a pendência)"),
+        new(1423, 52, m => m.Plates.Where(p => p.System is { Type: SlabType.Ribbed, TwoWay: true }).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes nervuradas em duas direções: calcule e verifique de novo (a casca torcia como laje maciça; momento positivo da nervura até uns 35 % menor)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Barras com comprimento digitado em metros e, com vento, os panos de fechamento.

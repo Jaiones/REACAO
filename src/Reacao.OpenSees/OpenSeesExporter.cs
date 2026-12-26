@@ -1125,6 +1125,11 @@ public static partial class OpenSeesExporter
                     Block("casca com fator de rigidez nulo", "A seção elástica de casca do OpenSees precisa das rigidezes de membrana, flexão e cortante positivas.", me);
                 }
 
+                if (f.Twist != 1)
+                {
+                    Block("casca com torção reduzida (laje nervurada em duas direções)", "A seção elástica de casca do OpenSees é isotrópica na flexão; confira a nervurada pela grelha das nervuras.", me);
+                }
+
                 if (s.FoundationModulus > 0 && s.FoundationContact != FoundationContact.Both)
                 {
                     Block("casca sobre base elástica de um só sentido", "O Reação descola o elemento inteiro pelo deslocamento médio; a ponte exporta só a base que age nos dois sentidos.", me);

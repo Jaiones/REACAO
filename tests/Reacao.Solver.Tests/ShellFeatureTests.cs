@@ -18,6 +18,52 @@ public class ShellFeatureTests
 
     public ShellFeatureTests(ITestOutputHelper output) => _out = output;
 
+    /// <summary>
+    /// Placa quadrada em torção pura: apoiada em três cantos e com a carga P no quarto, w = c·x·y e M_xy = P/2, então a
+    /// flecha do canto carregado é P·a²/(2·D·(1 − ν)) (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells, 2ª
+    /// ed., art. 11). O fator de torção da casca (laje nervurada) multiplica só D_xy = D·(1 − ν)/2: a flecha fica
+    /// dividida por ele no quadrilátero. O triângulo (w linear) só fecha com a torção inteira: com fator 0,1 o cortante
+    /// parasita dele pesa e a flecha sai uns 5 vezes menor (limitação anotada).
+    /// </summary>
+    [Theory]
+    [InlineData(false, 1.0)]
+    [InlineData(false, 0.1)]
+    [InlineData(true, 1.0)]
+    public void Fator_de_torcao_divide_a_flecha_da_placa_em_torcao_pura(bool triangles, double twist)
+    {
+        const double a = 2, t = 0.05, e = 30e6, nu = 0.2, p = 1;
+        var material = Iso(e, nu);
+        var model = new StructuralModel();
+        int Id(int i, int j) => 1 + i + 5 * j;
+        for (var j = 0; j <= 4; j++)
+            for (var i = 0; i <= 4; i++)
+                model.AddNode(Id(i, j), a * i / 4, a * j / 4, 0);
+        var modifiers = twist == 1 ? null : new ShellModifiers { Twist = twist };
+        var id = 1;
+        for (var j = 0; j < 4; j++)
+            for (var i = 0; i < 4; i++)
+            {
+                Node N(int di, int dj) => model.GetNode(Id(i + di, j + dj));
+                if (triangles)
+                {
+                    model.AddShell(new ShellElement(id++, N(0, 0), N(1, 0), N(1, 1), t, material) { Modifiers = modifiers });
+                    model.AddShell(new ShellElement(id++, N(0, 0), N(1, 1), N(0, 1), t, material) { Modifiers = modifiers });
+                }
+                else
+                    model.AddShell(new ShellElement(id++, N(0, 0), N(1, 0), N(1, 1), N(0, 1), t, material) { Modifiers = modifiers });
+            }
+
+        model.AddSupport(new Support(model.GetNode(Id(0, 0)), [true, true, true, false, false, true]));
+        model.AddSupport(new Support(model.GetNode(Id(4, 0)), [false, true, true, false, false, false]));
+        model.AddSupport(new Support(model.GetNode(Id(0, 4)), [false, false, true, false, false, false]));
+        var load = model.AddLoadCase(new LoadCase("P"));
+        load.Add(new NodalLoad(model.GetNode(Id(4, 4)), Fz: -p));
+        var r = LinearStaticAnalysis.Run(model, load);
+        var d = e * t * t * t / (12 * (1 - nu * nu));
+        Near(p * a * a / (2 * d * (1 - nu)) / twist, -r.Displacement(Id(4, 4)).Uz, relative: 0.01);
+        Near(p / 2, Math.Abs(r.ShellAverageAtNode(Id(2, 2)).Mxy), relative: 0.01);
+    }
+
     private static Material Iso(double e, double nu, double density = 0, double alpha = 0) =>
         new("isotrópico", e, 0, e / (2 * (1 + nu)), alpha, density);
 
