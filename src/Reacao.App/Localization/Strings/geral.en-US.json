@@ -376,5 +376,8 @@
   "scan.unloadedPanels": "{0} load panel(s) with no load in any case ({1}).",
   "scan.escapes": "Check: {0} item(s) to look at in the messages pane.",
   "scan.element.plate": "slab {0}",
-  "scan.element.panel": "panel {0}"
+  "scan.element.panel": "panel {0}",
+  "scan.springOnFixed": "{0} support(s) with a spring in a fixed direction: the restraint governs and the spring is ignored; free the direction for the spring to act ({1}).",
+  "scan.tunnelStale.new": "{0} panel(s) without a virtual tunnel Cp: they were created after the tunnel ran and are left out of the tunnel cases; run the tunnel again ({1}).",
+  "scan.tunnelStale.moved": "The panels moved or changed size after the virtual tunnel ran: the stored Cp belongs to the old geometry; run the tunnel again."
 }
