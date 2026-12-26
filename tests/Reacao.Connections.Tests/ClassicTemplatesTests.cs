@@ -172,6 +172,33 @@ public class ClassicTemplatesTests
         Assert.Empty(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Welded: true)).Connections);
     }
 
+    /// <summary>
+    /// Viga articulada no cálculo: a rótula do modelo de barras fica no eixo do pilar, a da ligação na face dele. Com a
+    /// resultante tomada no nó, a cortante de 125 kN vezes meia altura do pilar e mais virava momento no tê, e os
+    /// parafusos saíam tracionados a 5× (varredura de 26/12). Com o momento liberado nulo na face, a mesma cortante dá
+    /// menos da metade do aproveitamento da viga contínua com a mesma carga no nó.
+    /// </summary>
+    [Fact]
+    public void Viga_articulada_nao_poe_momento_no_te_pelos_elementos_finitos()
+    {
+        double Worst(EndConnection start)
+        {
+            var model = new StructuralModel();
+            var steel = SteelGrades.MR250.ToCoreMaterial();
+            Section P(string d) => new(d, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, d) };
+            var n1 = model.AddNode(1, 0, 0, 3);
+            model.AddMember(new Member(1, model.AddNode(10, 0, 0, 0), n1, P("CS 300 x 62"), steel));
+            model.AddMember(new Member(7, n1, model.AddNode(11, 0, 0, 6), P("CS 300 x 62"), steel));
+            model.AddMember(new Member(2, n1, model.AddNode(2, 6, 0, 3), P("VS 450 x 51"), steel) { ConnectionAtStart = start });
+            var c = ClassicTemplates.Tee(model, 1, 1, 1, 2, SupportFace.ColumnFlange);
+            var r = ConnectionFem.Analyze(model, c, [new MemberLoad(2, new Vector3(0, 0, -125), new Vector3(0, 0, 0))], 0.05);
+            return ConnectionFem.Check(model, c, r).Max(x => x.Utilization);
+        }
+
+        var (pinned, rigid) = (Worst(EndConnection.Pinned), Worst(EndConnection.Rigid));
+        Assert.True(pinned < rigid / 2, $"{pinned:F2} contra {rigid:F2}");
+    }
+
     [Fact]
     public void Te_parafusado_no_pilar_e_na_alma_da_viga()
     {
