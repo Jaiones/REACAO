@@ -76,6 +76,7 @@
   "edit.removePileGroups": "remove {0} pile group(s)",
   "edit.foundation": "save foundation {0}",
   "edit.removeFoundations": "delete {0} foundation(s)",
+  "edit.sizeFootings": "size {0} footing(s)",
   "foundations.tab.bars": "Reinforcement",
   "foundations.bars.suggest": "Suggest from required As",
   "foundations.bars.add": "Add position",

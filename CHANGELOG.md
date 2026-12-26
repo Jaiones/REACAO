@@ -8,6 +8,48 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 
 > **Aviso técnico.** Ferramenta em desenvolvimento, de caráter educacional. Os resultados devem ser verificados por profissional legalmente habilitado antes de qualquer uso em projeto.
 
+### Correções contra a segurança (o programa avisa ao abrir)
+
+Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o que refazer e seleciona no modelo os elementos tocados (lista em `src/Reacao.Editor/Session/SafetyFixes.cs`; nível gravado no arquivo desde o formato 50). Correção nova contra a segurança entra no fim desta lista, na do código e com +1 em `SafetyFixLevel.Current`: um teste cobra os três juntos.
+
+1. #1029: Emendas parafusadas: verifique de novo (mesa na seção dos furos).
+2. #1034: Galpões gerados: gere de novo (terças e longarinas com carga a menos).
+3. #1055: Bases de pilar tubular engastadas: verifique de novo (momento ignorado).
+4. #1059: Sapatas de galpão leve: verifique de novo (tombamento com pilar tracionado).
+5. #1119: Vento em planta L, T ou U: gere de novo (cobertura).
+6. #1139: Vigas de concreto com torção, flexo-tração ou armadura editada: verifique de novo.
+7. #1140: Galpões gerados: gere de novo (mesa interna travada onde não devia).
+8. #1105: Tubos retangulares e oblongos à flexão: verifique de novo (até 17 % e 31 % contra a segurança).
+9. #1169: Vento em planta L, T ou U: gere de novo (paredes do pátio e canto reentrante).
+10. #1178: Madeira colada: verifique de novo (k_mod3 das emendas dentadas).
+11. #1191: Galpões gerados: gere de novo (terça sem girar com o telhado).
+12. #1197: Cargas de pano, punção de borda e de canto e lajes desenhadas no sentido horário: verifique de novo.
+13. #1206: Lajes contínuas: verifique de novo (armadura negativa até 47 % menor).
+14. #1220: Cantoneiras simples: verifique de novo (cortante não verificada).
+15. #1228: Vigas que recebem laje: verifique de novo (cortante junto ao pilar).
+16. #1245: Lajes finas, muros, escadas, reservatórios e vigas de alavanca: verifique de novo (armadura de compressão).
+17. #1258: Blocos sobre estacas e sapatas de divisa ou associadas: verifique de novo.
+18. #1261: Vento em prédio de vários pavimentos: gere de novo (torção da excentricidade).
+19. #1263: Pilares com excentricidade diferente no pé e no topo: verifique de novo.
+20. #1275: Pavimentos copiados para outro pé-direito com carga nos pilares: confira a altura das cargas.
+21. #1278: Vigas-parede, balanços curtos, escadas, consolos, muros e reservatórios: verifique de novo.
+22. #1282: Torres de cantoneira com pé engastado: verifique de novo as bases.
+23. #1288: Galpões com ponte rolante: gere a ponte de novo (cortante até 31 % menor).
+24. #1294: Sapatas: verifique de novo (área comprimida mínima da base).
+25. #1301: Muros de arrimo: verifique de novo (peso como ação favorável).
+26. #1322: Cargas em posição relativa lançadas depois de mover um nó: confira a posição.
+27. #1319: Bases engastadas de pilar de perfil I: verifique de novo (solda do pilar na placa).
+28. #1348: Lajes por faixas em plano inclinado com pressão normal (vento no telhado): calcule de novo.
+29. #1348: Laje nervurada em grelha com fator de rigidez abaixo de 1: refaça a estabilidade global.
+30. #1387: Lajes com o contorno começando por um lado em Y, com lado inclinado ou com cabos: verifique de novo (armaduras de x e y trocadas).
+31. #1356: Emendas com talas: verifique de novo (rasgamento da tala e da mesa).
+32. #1356: Pés de escada: verifique de novo (tração com corte no chumbador).
+33. #1356: Chapa de extremidade estendida, joelho e cumeeira: verifique de novo (pressão de contato na cortante).
+34. #1365: Sismo por espectro com modos abaixo de 90 % da massa: aumente os modos e calcule de novo.
+35. #1313: Vigas I com carga concentrada no meio do vão: verifique de novo (alma sob a carga, NBR 8800 5.7).
+36. #1405: Vigas mistas: verifique a flecha de novo (saía de 2 a 3 vezes menor).
+37. #1419: Peças compostas de madeira: verifique de novo (flecha da viga com pinos até 4 vezes menor, torção sem conta).
+
 ### Aço e estabilidade (v0.4)
 
 - Verificação por barra na tela, pela NBR 8800:2024 e NBR 14762: I/H em pé e deitado, tubos, U laminado e enrijecido, cantoneira, T, área líquida pelos furos das ligações; Cb pelo diagrama, flechas, ficha de verificação por barra e trilha de cálculo em folha.
@@ -80,6 +122,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Verificar as ligações rígidas pelos elementos finitos ficou mais rápido (prédio de aço com 382 ligações: de 129 s para 99 s), com os mesmos resultados.
 - Gerar e verificar as ligações do galpão ficou um terço mais rápido (8,5 para 5,6 s e 16,2 para 10,4 s), com o mesmo relatório: o contato entre as chapas é achado com uma fatoração em vez de cinco.
 - Gerar as ligações do prédio de aço em 9 s, com o mesmo resultado: a conferência da solda do pilar na placa de base tinha levado de 13 para 29 s, porque procurava o perfil em todos os catálogos a cada combinação; e as bases são dimensionadas em paralelo.
+- Verificar as barras de aço de um galpão com ponte rolante (12 mil combinações) caiu de 76 para 44 s, e calcular, de 56 para 49 s, com os mesmos aproveitamentos: os pavimentos e pórticos são achados uma vez para todas as combinações, a trilha de cálculo é montada só para a pior seção e o engastamento das cargas é somado do de cada caso.
 - Verificar as ligações do galpão gerado (20 × 30 m, 366 barras) caiu de 18 para 11 s, e o PDF do memorial dele, com 743 páginas, de 8,5 para 6,5 s, com o mesmo conteúdo.
 - Linhas de influência com a matriz fatorada uma vez só e sem saltos falsos de arredondamento (viga com 800 barras: de 19 s para 5 s); cascas em camadas até três vezes mais rápidas, com os mesmos resultados.
 - O memorial aproveita a verificação das ligações já feita na tela, sem repetir os elementos finitos.

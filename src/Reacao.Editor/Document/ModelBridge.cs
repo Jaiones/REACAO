@@ -121,6 +121,7 @@ public static class ModelBridge
             Plates = d.Plates.SetItems(down.Select(id => d.Plates[id]).Select(p => KeyValuePair.Create(p.Id, p with
             {
                 Outline = p.Outline.Reverse().ToList(),
+                Alignment = p.Alignment switch { PlateAlignment.Top => PlateAlignment.Bottom, PlateAlignment.Bottom => PlateAlignment.Top, var x => x },
                 Tendons = p.Tendons?.Select(t => t with { Eccentricities = t.Eccentricities.Select(e => -e).ToList() }).ToList(),
             }))),
             LoadCases = d.LoadCases.Select(c => c.Loads.Any(Flips)

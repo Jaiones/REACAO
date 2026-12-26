@@ -76,6 +76,7 @@
   "edit.removePileGroups": "desfazer {0} grupo(s) de estacas",
   "edit.foundation": "gravar fundação {0}",
   "edit.removeFoundations": "apagar {0} fundação(ões)",
+  "edit.sizeFootings": "dimensionar {0} sapata(s)",
   "foundations.tab.bars": "Armadura",
   "foundations.bars.suggest": "Sugerir pela As necessária",
   "foundations.bars.add": "Adicionar posição",

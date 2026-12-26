@@ -139,6 +139,38 @@ public sealed class OtherAnalysesTests
         Assert.Same(one, AnalysisRunner.MoreModesForSeismic(model, one, new ModalOptions(), messages, TestContext.Current.CancellationToken, TimeSpan.Zero));
     }
 
+    /// <summary>
+    /// Pórtico de concreto calculado com a rigidez integral (NBR 6118:2023, 15.7.3 desligada): o γz e os esforços saem
+    /// contra a segurança, e o resultado avisa. Com 0,8 no pilar e 0,4 na viga, o aviso some; pórtico de aço não avisa.
+    /// </summary>
+    [Fact]
+    public void Portico_de_concreto_sem_15_7_3_sai_com_aviso()
+    {
+        static ModelDocument Frame(MaterialKind kind)
+        {
+            var c = new Material("C25", 24_150_000, 25, 10_062_500) { Kind = kind };
+            var column = new Section("P 20x50", 0.1, 0.1 * 0.25 / 12, 0.1 * 0.04 / 12, 1e-3);
+            var m = new StructuralModel();
+            m.AddNode(1, 0, 0, 0); m.AddNode(2, 0, 0, 3); m.AddNode(3, 5, 0, 3); m.AddNode(4, 5, 0, 0);
+            m.AddMember(new Member(1, m.GetNode(1), m.GetNode(2), column, c) { Design = new MemberDesign { Role = MemberRole.Column } });
+            m.AddMember(new Member(2, m.GetNode(2), m.GetNode(3), column, c) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            m.AddMember(new Member(3, m.GetNode(4), m.GetNode(3), column, c) { Design = new MemberDesign { Role = MemberRole.Column } });
+            m.AddSupport(Support.Fixed(m.GetNode(1)));
+            m.AddSupport(Support.Fixed(m.GetNode(4)));
+            var w = m.AddLoadCase(new LoadCase("V"));
+            w.Add(new NodalLoad(m.GetNode(2), Fx: 10));
+            m.AddCombination(new LoadCombination("ELU", [(w, 1.4)]));
+            return ModelBridge.FromModel(m);
+        }
+
+        const string code = "CONCRETO_SEM_NAO_LINEARIDADE_FISICA";
+        var concrete = Frame(MaterialKind.CastInPlaceConcrete);
+        Assert.Contains(AnalysisRunner.Run(concrete, 1, TestContext.Current.CancellationToken).Messages, m => m.Code == code && m.Severity == MessageSeverity.Warning);
+        var reduced = Reacao.Editor.Editing.ConcreteSettingsEdits.SetPhysicalNonlinearity(true).Apply(concrete);
+        Assert.DoesNotContain(AnalysisRunner.Run(reduced, 1, TestContext.Current.CancellationToken).Messages, m => m.Code == code);
+        Assert.DoesNotContain(AnalysisRunner.Run(Frame(MaterialKind.Steel), 1, TestContext.Current.CancellationToken).Messages, m => m.Code == code);
+    }
+
     [Fact]
     public void Buckling_uses_the_first_combination_by_default_and_gives_the_factors()
     {

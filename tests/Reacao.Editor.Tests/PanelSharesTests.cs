@@ -47,6 +47,26 @@ public sealed class PanelSharesTests
         Assert.Empty(share.Unloaded);
     }
 
+    // Pano numa direção ao longo de y (a água do galpão gerado, #1034): as terças levam as mesmas faixas, e a viga do pórtico em
+    // x = 3, no plano e paralela à direção do vão, não pega carga nenhuma e não é listada como esquecida (no galpão de 10 x 20 m
+    // do estudo, as 24 vigas dos pórticos internos saíam no memorial como "sem carga do pano; confira").
+    [Fact]
+    public void Beam_along_the_span_of_a_one_way_panel_is_not_listed_as_unloaded()
+    {
+        var m = Roof(0);
+        var first = m.Members.First();
+        var steel = first.Material;
+        var mid0 = m.AddNode(21, 3, 0, 0);
+        var mid1 = m.AddNode(22, 3, 4, 0);
+        m.AddMember(new Member(9, mid0, mid1, first.Section, steel));
+        m.SetLoadPanel(new LoadPanel(1, m.LoadPanels.Single().Outline, PanelDistribution.OneWay) { Name = "cobertura", SpanDirection = new Vector3(0, 1, 0) });
+        var share = Assert.Single(PanelShares.Of(m));
+        Assert.False(share.Shares.ContainsKey(9));
+        Assert.Equal(6, share.Shares[1], 0.1);
+        Assert.Equal(12, share.Shares[2], 0.1);
+        Assert.Empty(share.Unloaded);
+    }
+
     [Fact]
     public void Purlin_a_few_millimetres_off_the_roof_is_listed_and_the_memorial_says_so()
     {

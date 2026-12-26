@@ -75,6 +75,10 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(RemoveOp), "remover")]
 [JsonDerivedType(typeof(ProjectConnectionsOp), "ligacoes_projeto")]
 [JsonDerivedType(typeof(WalkwayOp), "gerar_passarela")]
+[JsonDerivedType(typeof(SecondOrderOp), "segunda_ordem")]
+[JsonDerivedType(typeof(SizeFootingsOp), "dimensionar_sapatas")]
+[JsonDerivedType(typeof(FloorVibrationOp), "vibracao_piso")]
+[JsonDerivedType(typeof(UnderlayOp), "mascara")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>
@@ -506,8 +510,19 @@ public sealed record AddNodalLoadOp(string Caso, IReadOnlyList<int> Nos, double 
 /// graus em torno do eixo da barra. A seção vem pela designação (<c>secao</c>) ou composta (<c>composta</c>).
 /// </summary>
 public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, double Yf, double Zf, string? Secao, string Material,
-    string? TipoBarra = null, string? Funcao = null, double? Rotacao = null, CompositeSpec? Composta = null, double? Torcao = null) : ProposalOperation
+    string? TipoBarra = null, string? Funcao = null, double? Rotacao = null, CompositeSpec? Composta = null, double? Torcao = null,
+    string? Insercao = null) : ProposalOperation
 {
+    /// <summary>Ponto de inserção pelo nome (<c>topo</c>: topo da seção na linha dos nós, como viga sob a laje); só desenho.</summary>
+    private InsertionPoint? Point => Insercao switch
+    {
+        null => null,
+        "topo" => InsertionPoint.TopCenter,
+        "centro" => InsertionPoint.Centroid,
+        "base" => InsertionPoint.BottomCenter,
+        _ => throw new ProposalException($"Inserção \"{Insercao}\" desconhecida: use topo, centro ou base."),
+    };
+
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
         Finite("Barra nova", Xi, Yi, Zi, Xf, Yf, Zf);
@@ -524,6 +539,7 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
         var roll = Radians(Rotacao) ?? 0;
         if (Torcao is { } t && !(t > 0 && t <= 1))
             throw new ProposalException("O fator da rigidez à torção (torcao) vai de 0 (exclusive) a 1.");
+        _ = Point;
         var extra = (role == MemberRole.Generic ? "" : $", {Name(role)}") + (roll == 0 ? "" : $", rotação {Degrees(roll)}")
             + (Torcao is { } f && f != 1 ? $", torção com {f.ToString("0.##", CultureInfo.GetCultureInfo("pt-BR"))} da rigidez" : "");
         return [new($"barra nova {P(a)} → {P(b)} m", "—", $"{section.Name}, {Label(material)}, {Name(kind)}{extra}{MemberLengthWarning((a - b).Length)}")];
@@ -543,6 +559,11 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
                 next = PropertyEdits.SetMembers([id], new MemberChanges { RollAngle = roll }).Apply(next);
             if (Torcao is { } t && t != 1 && next.Members.TryGetValue(id, out var added))
                 next = next with { Members = next.Members.SetItem(id, added.WithModifiers((added.Modifiers ?? new StiffnessModifiers()) with { Torsion = t })) };
+            if (Point is { } point && point != InsertionPoint.Centroid && next.Members.TryGetValue(id, out var placed))
+                next = MemberDesignEdits.Set(new Dictionary<int, (MemberDesign, SectionPlacement)>
+                {
+                    [id] = (placed.Design ?? new MemberDesign(), (placed.Placement ?? new SectionPlacement()) with { Point = point }),
+                }).Apply(next);
             return next.Members.TryGetValue(id, out var m) ? DrawEdits.SplitAtNodes(DrawEdits.SplitAtCrossings(next, m), DrawEdits.MergeTolerance).Doc : next;
         });
     }
@@ -1193,6 +1214,10 @@ public sealed class Proposal
         ["gerar_ligacoes"] = "Análise > Ligações",
         ["ligacoes_projeto"] = "Análise > Ligações (Ligações do projeto)",
         ["gerar_passarela"] = "Modelo > Geradores",
+        ["segunda_ordem"] = "Análise > Critérios do cálculo (P-Delta)",
+        ["dimensionar_sapatas"] = "Análise > Fundações (Ajustar sapatas)",
+        ["vibracao_piso"] = "Modelo > Tipo de barra (vibração do piso)",
+        ["mascara"] = "Arquivo > Máscara",
         ["modelo_ligacao"] = "Análise > Ligações",
         ["fundacao"] = "Análise > Fundações",
         ["armadura"] = "Resultados > Detalhar concreto",

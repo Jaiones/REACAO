@@ -130,19 +130,18 @@ O teste `HonestVerdictTests` usa a treliça espacial da galeria. As correções 
 
 | Passo | Concreto | Aço |
 | --- | --- | --- |
+| Máscara | `mascara` com o caminho do IFC que o usuário deu | o mesmo |
 | Estrutura pela arquitetura | 18 pilares, 24 vigas e 8 lajes, pré-dimensionados (Ret 20x40 e Ret 15x40) | o mesmo arranjo, com W 360 x 32,9 e W 360 x 44,6 |
 | Cargas, vento (panos e NBR 6123) e combinações | por proposta | por proposta |
 | Primeira verificação | 3 vigas reprovam | 1 pilar reprova; as demais barras atendem com pendência |
-| Como passar | sem "como passar" no concreto: o usuário dita Ret 20x50 | `reacao_como_passar` refaz o cálculo e dá o perfil; flecha L/350 dita pelo usuário |
-| Ligações | não há | `gerar_ligacoes`: 32 atendem e 23 reprovam. As vigas rígidas na alma do pilar recebem chapa articulada, e o refazer explica por quê. O usuário decide articular as vigas, e o refazer deixa 53 atendendo e 2 bases sem tipo clássico |
-| Fundações | sapatas ditadas: 8 com pendência (aterro não informado) e 1 reprovada | o mesmo |
+| Como passar | `reacao_como_passar` no concreto retangular: mesma largura, altura de 5 em 5 cm com o cálculo refeito | `reacao_como_passar` refaz o cálculo e dá o perfil; flecha L/350, laje travando a mesa de cima a cada 50 cm (`criterio_aco` com `mesa`) e P-Delta (`segunda_ordem`) ditos pelo usuário |
+| Ligações | não há | `gerar_ligacoes`: o cartão já avisa as 23 articuladas em ponta contínua (vigas na alma do pilar), e cada reprovada traz o motivo e as saídas. O usuário articula as vigas e o refazer deixa 53 atendendo. As 2 bases que reprovam dizem que é o momento no eixo fraco do pilar estreito; o usuário troca os pilares por HP 250 x 62, o refazer refaz as bases e as 55 ligações atendem |
+| Fundações | `dimensionar_sapatas` com solo, fck e aterro do usuário: as 9 atendem (pendências de deslizamento e cobrimento do pilar enterrado) | o mesmo |
 | Memorial em PDF | gravado | gravado |
 
-Onde o usuário sai da conversa para a tela:
+Onde o usuário sai da conversa para a tela: em nenhum passo, no concreto e no aço. Antes desta rodada eram 4 no concreto e 6 no aço: máscara, P-Delta, mesa travada pela laje, vibração do piso, medidas das sapatas, aterro, a base sem tipo que atenda e a seção maior do concreto.
 
-- **Os dois:** importar o IFC como máscara (Arquivo > Máscara); as medidas das sapatas, se o usuário não as der (Análise > Fundações, que pré-dimensiona); a altura do aterro sobre as sapatas, que a proposta `fundacao` não tem (Análise > Fundações).
-- **Concreto:** a seção maior das vigas que reprovam, se o usuário não a der (Modelo > Tipo de barra).
-- **Aço:** o P-Delta, que não tem proposta (Análise > P-Delta); a vibração do piso e o travamento só da mesa de cima pela laje, porque `criterio_aco` trava as duas mesas (Modelo > Tipo de barra); a base de pilar que nenhum tipo clássico atende (Análise > Ligações).
+A vibração do piso (`vibracao_piso`) só vale em viga mista, porque a conta do Anexo I usa a laje e a distância entre vigas da viga mista; em viga de aço só ela recusa e manda propor `viga_mista` antes. Na casa ela fica como nota. As recusas das operações novas estão em `ConversationExitsTests`.
 
 O projeto achou um defeito que valia também para a tela. A viga de aço sob a laje é dividida pela malha no cálculo, e a ligação na outra ponta lia só o primeiro trecho. Ela saía "não verificada" ("a barra apoiada não chega ao nó") na janela de verificação das ligações, no memorial e no assistente: 23 das 55 ligações da casa. Agora as ligações olham as barras inteiras (`AnalysisRunner.WholeOf`), e 11 delas, que estavam escondidas como não verificadas, aparecem como reprovadas.
 

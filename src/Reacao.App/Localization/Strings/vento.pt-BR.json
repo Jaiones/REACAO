@@ -30,5 +30,13 @@
   "wind.error.s1": "Informe o S1, maior que zero.",
   "wind.error.cpi": "Cpi inválido: use números entre -2 e 2 separados por ponto e vírgula.",
   "wind.error.directions": "Marque ao menos uma direção.",
-  "wind.error.panels": "O modelo não tem panos de carga para receber o vento."
+  "wind.error.panels": "O modelo não tem panos de carga para receber o vento.",
+  "wind.coef.title": "Coeficientes usados em cada pano",
+  "wind.coef.note": "Ce médio na área do pano, já com a vizinhança; a pressão de cada caso é q·(Ce − Cpi). Para ver o pico de uma zona, divida o pano.",
+  "wind.coef.kind": "Tipo",
+  "wind.coef.q": "q (kN/m²)",
+  "wind.coef.source": "Origem (tabela, zona)",
+  "wind.applied": "Vento gerado: {0} caso(s) de vento e {1} combinação(ões) refeitas. O resumo, os avisos e o Ce de cada pano estão no fim do painel do vento.",
+  "panel.where.roof": "cobertura",
+  "panel.where.wall": "parede em {0}"
 }

@@ -450,13 +450,19 @@ public static class Nbr14762Members
         return Math.Min(2 * gauge * connectorResistance / (shearCenterOffset * referenceLoad), length / 6);
     }
 
-    /// <summary>Flexão composta (9.9): N_Sd/N_Rd + M_x,Sd/M_x,Rd + M_y,Sd/M_y,Rd ≤ 1,0.</summary>
-    public static CalcStep Combined(double axialForce, double axialResistance, double momentX, double resistanceX, double momentY = 0, double? resistanceY = null)
+    /// <summary>O valor de <see cref="Combined"/>, sem montar a trilha, para achar a pior de muitas seções.</summary>
+    public static double CombinedValue(double axialForce, double axialResistance, double momentX, double resistanceX, double momentY, double? resistanceY)
     {
         Nbr8800.Positive(axialResistance, resistanceX);
         if (momentY != 0 && resistanceY is not > 0)
             throw new ArgumentException("Com M_y,Sd diferente de zero, informe M_y,Rd.");
-        var value = Math.Abs(axialForce) / axialResistance + Math.Abs(momentX) / resistanceX + (momentY == 0 ? 0 : Math.Abs(momentY) / resistanceY!.Value);
+        return Math.Abs(axialForce) / axialResistance + Math.Abs(momentX) / resistanceX + (momentY == 0 ? 0 : Math.Abs(momentY) / resistanceY!.Value);
+    }
+
+    /// <summary>Flexão composta (9.9): N_Sd/N_Rd + M_x,Sd/M_x,Rd + M_y,Sd/M_y,Rd ≤ 1,0.</summary>
+    public static CalcStep Combined(double axialForce, double axialResistance, double momentX, double resistanceX, double momentY = 0, double? resistanceY = null)
+    {
+        var value = CombinedValue(axialForce, axialResistance, momentX, resistanceX, momentY, resistanceY);
         return new CalcStep
         {
             Id = "nbr14762.flexaocomposta",

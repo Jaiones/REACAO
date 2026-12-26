@@ -47,6 +47,54 @@ public class TimberModelBuiltUpTests
         Assert.Contains(r.Notes, n => n.Id == "MADEIRA_COMPOSTA_VIGA");
     }
 
+    private sealed class Service(SectionForces[] stations, double deflection) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true), new("QP", false)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => stations;
+
+        public double? Deflection(int memberId, string combination) => deflection;
+    }
+
+    /// <summary>
+    /// Viga de duas tábuas b × h/2 empilhadas: colada, a flecha é a da maciça b × h; com pinos tão frouxos que não ligam nada, a
+    /// das duas tábuas soltas, I/4, 4 vezes maior; com pinos comuns, a do método γ com K_ser refeito aqui, entre as duas.
+    /// Vigas sorteadas; a torção, que o método não cobre, não pode sair "atende".
+    /// </summary>
+    [Fact]
+    public void Flecha_da_viga_composta_conta_o_escorregamento_dos_pinos()
+    {
+        foreach (var seed in Enumerable.Range(1, 60))
+        {
+            var random = new Random(seed);
+            double b = 0.05 + 0.01 * random.Next(10), h = 0.16 + 0.02 * random.Next(12), length = 3 + 0.5 * random.Next(7), spacing = 0.05 + 0.01 * random.Next(20);
+            var wood = TimberClasses.D30.ToCoreMaterial(TimberClasses.D30.E0Mean / 16);
+            double Ratio(TimberFastener fastener, double step, double torsion = 0, CheckStatus? status = null)
+            {
+                var model = new StructuralModel();
+                model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, length, 0, 0), Rectangle(b, h), wood)
+                {
+                    Design = new MemberDesign { Role = MemberRole.Beam, Deflection = new() { Total = new(Ratio: 300) } },
+                });
+                model.TimberBuiltUps = [new MemberTimberBuiltUp(1, TimberBuiltUpKind.Beam, [new(b, h / 2), new(b, h / 2)], fastener) { SpacingMin = step }];
+                var r = Assert.Single(new TimberMemberDesigner().Check(model, new Service([new(0, 0, 0, 0.1, torsion, 0, 0), new(length / 2, 0, 0, 0, torsion, 0.1, 0)], 1e-3)));
+                if (status is { } expected)
+                    Assert.Equal(expected, r.Status);
+                return r.Checks.Single(c => c.Id == "nbr7190.flecha.final").Trail.Value / (1e-3 * 1.6);
+            }
+
+            Assert.Equal(1, Ratio(new(TimberFastenerType.Glued, 0, 0), 0.1), 9);
+            Assert.Equal(4, Ratio(new(TimberFastenerType.Bolt, 1e-9, 400e3), 0.1), 3);
+            var kser = Math.Pow(TimberClasses.D30.Density, 1.5) * 12 / 23; // Tabela 17, pino de 12 mm
+            var (e, a) = (TimberClasses.D30.E0Mean, b * h / 2);
+            var gamma = 1 / (1 + Math.PI * Math.PI * e * a * spacing / (kser * length * length));
+            // Dois elementos iguais com braço h/2 e só o de cima com γ: I = 2·b·(h/2)³/12 + A·(h/2)²·γ/(1 + γ).
+            var ef = 2 * b * Math.Pow(h / 2, 3) / 12 + a * h * h / 4 * gamma / (1 + gamma);
+            Assert.Equal(b * h * h * h / 12 / ef, Ratio(new(TimberFastenerType.Bolt, 0.012, 400e3), spacing), 6);
+            Ratio(new(TimberFastenerType.Bolt, 0.012, 400e3), spacing, torsion: 0.5, status: CheckStatus.NotChecked);
+        }
+    }
+
     [Fact]
     public void Coluna_de_pecas_afastadas_usa_a_esbeltez_efetiva()
     {

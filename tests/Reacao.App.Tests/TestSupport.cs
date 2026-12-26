@@ -10,13 +10,13 @@ internal sealed class Shell : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "reacao-tests-" + Guid.NewGuid().ToString("N"));
 
-    public Shell(UserSettings? initial = null, Localizer? localizer = null)
+    public Shell(UserSettings? initial = null, Localizer? localizer = null, Reacao.Editor.Catalog.UserProfileRegistry? profiles = null)
     {
         Store = new UserSettingsStore(Path.Combine(_dir, "settings.json"));
         if (initial is not null)
             Store.Save(initial);
         L = localizer ?? new Localizer();
-        Vm = new MainWindowViewModel(L, Store, Theme);
+        Vm = new MainWindowViewModel(L, Store, Theme, profiles);
     }
 
     public UserSettingsStore Store { get; }

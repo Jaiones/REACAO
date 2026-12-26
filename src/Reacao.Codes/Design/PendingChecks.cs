@@ -14,6 +14,7 @@ public static class PendingChecks
     public static readonly IReadOnlySet<string> Codes = new HashSet<string>(StringComparer.Ordinal)
     {
         "SEM_SERVICO", // flecha, solo ou estacas sem combinação de serviço
+        ConnectionPendingNote, // ligação: modo de falha possível que a verificação não cobre (ConnectionCheckResult.Pending)
         "SEM_ELU", // bielas e tirantes sem combinação última
         "FLEXAO_OBLIQUA_VIGA",
         "NORMAL_NA_VIGA", // viga de concreto com normal alta, sem flexo-compressão
@@ -30,21 +31,38 @@ public static class PendingChecks
         CompositeSlabPunching, // laje mista com carga concentrada sem a força para a punção (N.3.1.4)
         CompositeSlabHogging, // laje mista contínua: armadura negativa e fissuração sobre o apoio (N.3.2.1.1)
         "VIGA_MISTA_OMISSOES", // viga mista sem o cisalhamento longitudinal da laje e sem a fissuração
+        UnshoredCamber, // viga mista não escorada: atende só com contraflecha (ou escorada)
+        DeckPropping, // laje mista: a fôrma sozinha não leva o concreto fresco sem escora
         "ESFORCOS_SEM_2A_ORDEM", // análise linear em estrutura de média ou grande deslocabilidade (4.10.7)
         "FADIGA_PONTE_NAO_VERIFICADA", // barra de caminho de ponte sem as chaves da fadiga (Anexo H)
         "ENRIJECEDOR_NECESSARIO", // forças localizadas (5.7): atende só com o par de enrijecedores indicado
         "FURO_SECAO_REMANESCENTE", // furo na alma de viga de concreto sem a dispensa da 13.2.5.1
         "VIGA_PAREDE_DETALHAMENTO", // viga-parede por bielas e tirantes: a armadura própria não sai no detalhamento
         "VIGA_PAREDE_APOIO", // viga-parede sem pilar no apoio: tensão no apoio com a espessura como largura
-                "MALHA_LAJE_GROSSA", // viga sob laje de triângulos ou cascas à mão acima de 0,25 m: parte da carga desce direto no pilar
+        "VIGA_ESTREITA", // viga com menos de 12 cm de largura (13.2.2)
+        "INSTABILIDADE_LATERAL", // viga sem laje no modelo e larga de menos para o critério aproximado da 15.10
+        "MALHA_LAJE_GROSSA", // viga sob laje de triângulos ou cascas à mão acima de 0,25 m: parte da carga desce direto no pilar
         "ARMADURA_SUSPENSAO", // apoio indireto (18.3.6): atende só com os estribos de suspensão, que não entram no detalhamento
         "COMPOSTA_PRESILHAS_DIMENSIONAMENTO", // coluna com presilhas: presilhas e ligações não dimensionadas
         "COMPOSTA_FLUXO_CISALHAMENTO", // composta com presilhas ou solda intermitente fletida no eixo de simetria
         "MADEIRA_LIGACAO_ESPACAMENTOS", // ligação por pinos sem espaçamentos e bordas da NBR 7190-1
         "MADEIRA_AREA_LIQUIDA_PENDENTE", // ligação de madeira na ponta sem os dados para a área líquida
         WebOpeningsNote, // barra com furo na alma que a norma da barra ainda não verifica
+        LocalForcesUnchecked, // forças localizadas (5.7) fora do que a fachada verifica
+        TorsionWarpingUnchecked, // torção de perfil aberto com empenamento (U, I monossimétrico, composta) só por Saint-Venant
+        ColdFormedInteriorCrippling, // enrugamento da alma no apoio interno de terça contínua (NBR 14762, Anexo D)
+        "COMPOSTA_SOLDA_SEM_DADOS", // solda intermitente sem trecho ou perna: trecho mínimo não conferido
         PreliminaryBaseNote, // base de apoio pré-dimensionada pelo programa, não gravada no modelo
     };
+
+    /// <summary>Forças localizadas na alma e na mesa (5.7) não verificadas na barra.</summary>
+    public const string LocalForcesUnchecked = "FORCAS_LOCALIZADAS_NAO_VERIFICADAS";
+
+    /// <summary>Torção de perfil aberto em que o empenamento conta, verificada só por Saint-Venant (5.5.2).</summary>
+    public const string TorsionWarpingUnchecked = "TORCAO_SAINT_VENANT";
+
+    /// <summary>Enrugamento da alma no apoio interno de barra formada a frio contínua (NBR 14762, Anexo D).</summary>
+    public const string ColdFormedInteriorCrippling = "NBR14762_ENRUGAMENTO_APOIO_INTERNO";
 
     /// <summary>Laje mista contínua (Anexo N): momento negativo sem a armadura negativa e a fissuração verificadas.</summary>
     public const string CompositeSlabHogging = "LAJE_MISTA_MOMENTO_NEGATIVO";
@@ -52,9 +70,18 @@ public static class PendingChecks
     /// <summary>Laje mista com carga concentrada cuja punção não pôde ser calculada.</summary>
     public const string CompositeSlabPunching = "LAJE_MISTA_PUNCAO_PENDENTE";
 
+    /// <summary>Viga mista não escorada cuja flecha, com a parcela do concreto fresco no perfil sozinho, pede contraflecha.</summary>
+    public const string UnshoredCamber = "VIGA_MISTA_CONTRAFLECHA";
+
+    /// <summary>Laje mista cuja fôrma, biapoiada e sem escora, não passa na fase inicial (N.2).</summary>
+    public const string DeckPropping = "LAJE_MISTA_ESCORAMENTO";
+
     /// <summary>Base de pilar sem ligação gravada, verificada com a base que o gerador faria (pré-dimensionamento).</summary>
 
     public const string PreliminaryBaseNote = "BASE_PRE_DIMENSIONADA";
+
+    /// <summary>Nota da ligação com um modo de falha que a verificação não cobre (o cone dos chumbadores sem a fundação, por exemplo).</summary>
+    public const string ConnectionPendingNote = "LIGACAO_PENDENCIA";
 
     /// <summary>Nota de pendência da barra com furo na alma (formato 47) sem verificação do furo.</summary>
     public const string WebOpeningsNote = "FURO_NA_ALMA_NAO_VERIFICADO";
@@ -74,6 +101,19 @@ public static class PendingChecks
                 Notes = [.. result.Notes, new(CriteriaIssueKind.Note, WebOpeningsNote,
                     $"{member.WebOpenings.Count} furo(s) na alma não verificado(s): as demais verificações valem para a seção cheia.")],
             };
+
+    /// <summary>
+    /// Viga de aço sob laje de malha grossa que não refina junto aos pilares (triângulos ou cascas à mão acima de 0,25 m):
+    /// a mesma pendência MALHA_LAJE_GROSSA da viga de concreto, porque parte da carga da laje desce direto no pilar e o
+    /// momento e a cortante da viga saem abaixo do real (até 43% na cortante com 1 m).
+    /// </summary>
+    internal static MemberCheckResult WithCoarseSlab(StructuralModel model, Member member, MemberCheckResult result) =>
+        member.Material.Kind != MaterialKind.Steel || (model.Plates.Count == 0 && model.Shells.Count == 0)
+        || result.Notes.Any(n => n.Id == "MALHA_LAJE_GROSSA")
+            ? result
+            : Concrete.ConcreteMemberDesigner.CoarseSlabMesh(model, member).ToList() is { Count: > 0 } coarse
+                ? result with { Notes = [.. result.Notes, .. coarse] }
+                : result;
 
     public static bool IsPending(CriteriaIssue note) => note.Kind == CriteriaIssueKind.Note && Codes.Contains(note.Id);
 

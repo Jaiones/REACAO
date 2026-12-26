@@ -204,22 +204,28 @@ public static class ResultSampler
         try
         {
             // Os pontos de cada trecho calculado de uma vez (a integral até a ponta do trecho sai uma vez só).
-            var located = Enumerable.Range(0, DeformedSamples + 1).Select(i => state.Locate(memberId, length * i / DeformedSamples)).ToArray();
-            foreach (var group in located.Select((p, i) => (p.Member, p.X, I: i)).GroupBy(p => p.Member))
+            // A posição cresce ao longo da barra: os pontos de um trecho são seguidos.
+            var located = new (int Member, double X)[DeformedSamples + 1];
+            for (var i = 0; i < located.Length; i++)
+                located[i] = state.Locate(memberId, length * i / DeformedSamples);
+            for (int from = 0, to; from < located.Length; from = to)
             {
-                var xs = group.Select(p => p.X).ToArray();
+                var piece = located[from].Member;
+                for (to = from + 1; to < located.Length && located[to].Member == piece; to++)
+                {
+                }
+
+                var xs = new double[to - from];
+                for (var i = from; i < to; i++)
+                    xs[i - from] = located[i].X;
                 IReadOnlyList<MemberPointDisplacement>? along = state.State switch
                 {
-                    AnalysisResult r => r.DeflectionsAlong(group.Key, xs),
-                    CombinedResult r => r.DeflectionsAlong(group.Key, xs),
+                    AnalysisResult r => r.DeflectionsAlong(piece, xs),
+                    CombinedResult r => r.DeflectionsAlong(piece, xs),
                     _ => null,
                 };
-                var k = 0;
-                foreach (var p in group)
-                {
-                    us[p.I] = along is not null ? Of(along[k]) : DeflectionAt(state.State!, p.Member, p.X) ?? Vec3.Zero;
-                    k++;
-                }
+                for (var i = from; i < to; i++)
+                    us[i] = along is not null ? Of(along[i - from]) : DeflectionAt(state.State!, piece, located[i].X) ?? Vec3.Zero;
             }
         }
         catch (Exception e) when (e is KeyNotFoundException or ArgumentException or InvalidOperationException)

@@ -41,6 +41,9 @@ public static partial class AssistantReports
         static string Weld(FilletWeld w) => $"filete {Mm(w.Leg)} mm × {Mm(w.Length)} mm, f_w {w.ElectrodeStrength / 1000:0.#} MPa";
         static string Plate(ConnectionPlate p) => $"{Mm(p.Thickness)} × {Mm(p.Width)} × {Mm(p.Height)} mm, {p.Steel}";
 
+        var mismatch = document.Connections.IsEmpty ? new Dictionary<int, ConnectionMismatch>()
+            : ConnectionGenerator.Mismatches(ModelBridge.ToModel(document), document.Connections).Where(x => x.Connection is not null)
+                .GroupBy(x => x.Connection!.Value).ToDictionary(g => g.Key, g => g.First());
         var rows = document.Connections.Where(c => ligacao is null || c.Id == ligacao).OrderBy(c => c.Id).Select(c =>
         {
             var face = c.Face switch { SupportFace.ColumnFlange => "mesa do pilar", SupportFace.ColumnWeb => "alma do pilar", _ => "alma da viga" };
@@ -55,6 +58,8 @@ public static partial class AssistantReports
                     Plate(e.Plate), null, [Bolts(e.Bolts)], [Weld(e.FlangeWeld), Weld(e.WebWeld)]),
                 _ => new ConnectionInfo(c.Id, c is GenericConnection { Template: { } t } ? $"genérica, modelo {t}" : c.GetType().Name, c.Node, c.SupportingMember, c.SupportedMember, face, null, null, [], []),
             };
+            if (mismatch.TryGetValue(c.Id, out var mm))
+                info = info with { Motivo = Mismatch(mm) };
             if (!checks.TryGetValue(c.Id, out var check))
                 return info with { Situacao = "não verificada" };
             var verdict = check.Trail?.Verdict;
@@ -65,17 +70,37 @@ public static partial class AssistantReports
             return info with
             {
                 // Sem veredito (sem esforço, problema de geometria) é "não verificada", como na tela; nunca "atende".
-                Situacao = verdict is null || check.Problem is not null || multiplanar ? "não verificada" : verdict.Ok ? "atende" : "não atende",
+                Situacao = verdict is null || check.Problem is not null || multiplanar ? "não verificada" : verdict.Ok ? (check.Pending.Count > 0 ? "atende com pendência" : "atende") : "não atende",
                 Combinacao = check.Combination,
                 Cortante = check.Combination is null ? null : Math.Round(check.Shear, 3),
                 Aproveitamento = verdict?.Utilization,
                 Atende = verdict?.Ok,
                 Problema = check.Problem ?? (multiplanar ? "nó de tubo em vários planos com tipos diferentes ou ângulo fora das tabelas 7.9/7.20 da EN 1993-1-8: a norma não o cobre e ele fica pendente (ensaio, elementos finitos ou outro detalhe)" : null),
                 Trilha = ligacao is null ? null : check.Trail?.ToText(1),
+                Motivo = info.Motivo ?? (c is ColumnBaseConnection && check.Trail is { } wt
+                    && wt.All().Any(x => x.Id == WeakMomentId && x.Verdict is { Ok: false }) ? WeakBase : null),
             };
         }).ToList();
         return new ConnectionReport(source, rows, messages, notice);
     }
+
+    private const string WeakMomentId = "ligacao.momento-eixo-fraco";
+
+    // A base tem filete fixo de 6 mm do pilar na placa: com momento no eixo fraco, só as mesas o levam e a largura delas decide.
+    private const string WeakBase = "o momento no eixo fraco do pilar reprova a base (pelos elementos finitos; a solda do pilar na placa é o filete de 6 mm do modelo da base, "
+        + "e no eixo fraco só as mesas a levam). Saídas, que o usuário escolhe: pilar de mesas mais largas (perfil H, trocar_secao) e refazer as ligações (ligacoes_projeto refazer), "
+        + "travar a estrutura nesse plano (contraventamento) ou a base como genérica com solda maior na janela de Ligações.";
+
+    /// <summary>A contradição da ligação com a ponta da barra no cálculo, dita como a janela de Ligações diz, com as saídas.</summary>
+    internal static string Mismatch(ConnectionMismatch m) => m.Kind switch
+    {
+        ConnectionMismatchKind.PinnedOnContinuousEnd =>
+            $"ligação articulada na ponta contínua da barra {m.Member} no nó {m.Node}: o cálculo passa momento por ela e a ligação não o leva. " +
+            "Pergunte ao usuário: soltar a ponta (alterar_barras com rotulas, se a viga é mesmo articulada, e refazer a verificação), girar o pilar para a viga chegar na mesa, onde há ligação rígida pronta, ou fazer a ligação rígida genérica na janela de Ligações (na alma do pilar não há modelo rígido pronto).",
+        ConnectionMismatchKind.RigidOnReleasedEnd =>
+            $"ligação rígida na ponta liberada da barra {m.Member} no nó {m.Node}: o cálculo não passa momento por ela. Pergunte ao usuário se a ponta é rígida (alterar_barras com rotulas nenhuma) ou se a ligação deve ser articulada.",
+        _ => $"ponta contínua da barra {m.Member} no nó {m.Node} sem ligação.",
+    };
 }
 
 /// <summary>Grupo de parafusos (mm). Nas cantoneiras, o primeiro grupo é o da viga e o segundo o do apoio.</summary>
@@ -97,7 +122,13 @@ public sealed record ConnectionInfo(int Ligacao, string Tipo, int No, int Apoio,
     public string? Problema { get; init; }
     public string? Trilha { get; init; }
 
-    /// <summary>atende, não atende ou não verificada (sem cálculo, sem esforço ou com problema que impediu verificar).</summary>
+    /// <summary>
+    /// Quando o tipo contradiz a ponta da barra no cálculo (articulada em ponta contínua ou rígida em ponta liberada): por
+    /// que reprova e o que o usuário escolhe. Nulo quando não há contradição.
+    /// </summary>
+    public string? Motivo { get; init; }
+
+    /// <summary>atende, atende com pendência, não atende ou não verificada (sem cálculo, sem esforço ou com problema que impediu verificar).</summary>
     public string Situacao { get; init; } = "não verificada";
 }
 

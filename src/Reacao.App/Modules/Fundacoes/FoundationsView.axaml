@@ -51,7 +51,7 @@
 
     <TabControl Grid.Column="1">
       <TabItem Header="{l:Tr foundations.tab.loads}">
-        <ScrollViewer>
+        <ScrollViewer HorizontalScrollBarVisibility="Auto">
           <StackPanel Spacing="8" Margin="4,12,0,8">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Content="{l:Tr foundations.fromModel}" Command="{Binding FromModelCommand}" />
@@ -89,7 +89,7 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <TextBlock Text="{l:Tr foundations.loads.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+            <TextBlock Text="{l:Tr foundations.loads.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left" />
           </StackPanel>
         </ScrollViewer>
       </TabItem>
