@@ -383,6 +383,14 @@ public class ConcreteMemberDesignerTests
         Assert.DoesNotContain(new ConcreteMemberDesigner().Check(balcony, new Forces([new(1, 0, 0, 10, 0, 10, 0)])).First(r => r.MemberId == 2).Notes,
             n => n.Id == "VIGA_PAREDE");
 
+        // A mesma sacada com a viga de borda atravessando a ponta (dos dois lados): não se sabe quem apoia quem. Pendência
+        // para conferir, não barra não verificada (achado da comparação com o Eberick, balanço de 1,05 m com h 0,40).
+        balcony.AddNode(5, 3, -2, 0);
+        balcony.AddMember(new Member(4, balcony.GetNode(5), balcony.GetNode(3), bs, bm) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var tip = new ConcreteMemberDesigner().Check(balcony, new Forces([new(1, 0, 0, 10, 0, 10, 0)])).First(r => r.MemberId == 2);
+        Assert.DoesNotContain(tip.Notes, n => n.Id == "VIGA_PAREDE");
+        Assert.Contains(tip.Notes, n => n.Id == "VIGA_PAREDE_APOIO_INDIRETO" && PendingChecks.IsPending(n));
+
         // Balanço mais curto que a altura útil é consolo (22.5.1.1).
         Assert.Contains(Check(Simple(0.80, 0.5, end: false)).Notes, n => n.Id == "VIGA_PAREDE" && n.Message.Contains("consolo"));
     }

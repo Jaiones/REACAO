@@ -344,25 +344,75 @@ public sealed partial class ConcreteMemberDesigner
         // número de barras da face numa mesma seção, até o que cabe com o espaçamento livre de 18.3.2.2, pelo maior φ);
         // cada barra, na ordem das marcas, fica na primeira posição livre no trecho dela, cantos primeiro, camada 1
         // (junto à face) antes da 2. Assim duas marcas que se sobrepõem no comprimento nunca caem no mesmo lugar.
+        // A grade de posições é a da corrida toda (vigas alinhadas de mesma largura e cobrimento): maior φ e maior número de
+        // barras da face entre elas. Assim a barra que passa do apoio e entra ℓb no vizinho cai numa posição dele, e o
+        // traspasse por contato encosta nela em vez de cair entre duas barras de lá.
+        var run = RunMembers(model, m).Select(id => SavedBeamDetail(model, id, forces))
+            .Where(d => d is not null && Math.Abs(d.Width - b) < 1e-9 && Math.Abs(d.Cover - c) < 1e-9 && Math.Abs(d.Stirrups.Diameter - t) < 1e-9)
+            .Select(d => d!).DefaultIfEmpty(detail).ToList();
+        static int Most(IReadOnlyCollection<DetailedBar> face) =>
+            face.SelectMany(bar => new[] { bar.Start, bar.End }).Select(x => face.Where(o => o.Start <= x + 1e-9 && o.End >= x - 1e-9).Sum(o => o.Quantity)).DefaultIfEmpty(0).Max();
         foreach (var face in detail.Result.Bars.GroupBy(bar => bar.Bottom))
         {
             var bottom = face.Key;
-            var phiMax = face.Max(bar => bar.Diameter);
+            var runFace = run.SelectMany(d => d.Result.Bars.Where(o => o.Bottom == bottom)).ToList();
+            var phiMax = Math.Max(face.Max(bar => bar.Diameter), runFace.Select(o => o.Diameter).DefaultIfEmpty(0).Max());
             var gap = Math.Max(Math.Max(0.020, phiMax), 1.2 * aggregate);
-            // Maior φ da mesma face nos vizinhos alinhados: o deslocamento do traspasse por contato cobre a barra mais grossa.
+            // Maior φ da mesma face nos vizinhos alinhados: o deslocamento do traspasse por contato encosta na barra mais grossa.
             var phiNeighbour = new[] { neighbourStart, neighbourEnd }.OfType<int>()
                 .Select(id => SavedBeamDetail(model, id, forces)?.Result.Bars.Where(o => o.Bottom == bottom).Select(o => o.Diameter).DefaultIfEmpty(0).Max() ?? 0)
                 .DefaultIfEmpty(0).Max();
             var free = b - 2 * (c + t) - phiMax; // entre os eixos das barras dos cantos
             // Quantas cabem: n·φ + (n − 1)·folga ≤ largura livre entre estribos, como na BarChoice (verificação CAMADAS).
             var perLayer = Math.Max(2, (int)Math.Floor((free + phiMax + gap) / (phiMax + gap) + 1e-9));
-            var most = face.SelectMany(bar => new[] { bar.Start, bar.End }).Max(x => face.Where(o => o.Start <= x + 1e-9 && o.End >= x - 1e-9).Sum(o => o.Quantity));
+            var most = Math.Max(Most([.. face]), run.Select(d => Most(d.Result.Bars.Where(o => o.Bottom == bottom).ToList())).DefaultIfEmpty(0).Max());
             var taken = new List<(int Layer, int Slot, double From, double To)>();
-            var placed = new List<(int Layer, double Y, double Phi, double From, double To)>();
             var shiftedBars = new List<(int Layer, double Y, double Depth, double Phi, double From, double To)>();
             int SlotsIn(int layer) => Math.Max(1, Math.Min(perLayer, most - layer * perLayer));
             // Cantos primeiro e depois de fora para dentro: 0, n−1, 1, n−2, …
             static IEnumerable<int> Order(int n) => Enumerable.Range(0, n).Select(i => i % 2 == 0 ? i / 2 : n - 1 - i / 2);
+            // Posições de cada camada fora das barras dos pilares: os cantos andam para o meio até sair delas (até 3 cm, de mm
+            // em mm), as do meio se redistribuem entre os cantos e depois desviam sem chegar mais perto das outras que a
+            // folga. A corrida toda vê os mesmos pilares e a mesma grade, e acha as mesmas posições.
+            var layerYs = new Dictionary<int, double[]>();
+            double[] Ys(int layer)
+            {
+                if (layerYs.TryGetValue(layer, out var cached))
+                    return cached;
+                var n = SlotsIn(layer);
+                var lo = c + t + phiMax / 2;
+                var ys = Enumerable.Range(0, n).Select(k => lo + (n == 1 ? free / 2 : free * k / (n - 1))).ToArray();
+                double Avoid(double y, Func<double, bool> crowds)
+                {
+                    if (!HitsColumn(y, phiMax))
+                        return y;
+                    var toMiddle = y <= b / 2 ? 1 : -1;
+                    return Enumerable.Range(1, 30).SelectMany(k => new[] { y + toMiddle * k * 0.001, y - toMiddle * k * 0.001 })
+                        .Where(y2 => y2 >= lo - 1e-9 && y2 <= b - lo + 1e-9 && !crowds(y2) && !HitsColumn(y2, phiMax))
+                        .DefaultIfEmpty(y).First();
+                }
+
+                if (n > 1)
+                {
+                    var (y0, yn) = (Avoid(ys[0], _ => false), Avoid(ys[n - 1], _ => false));
+                    // Os cantos só saem da barra do pilar se as do meio continuam com a folga de 18.3.2.2; senão ficam no
+                    // lugar (cruzam a barra do pilar, o que a folga da viga não vê) em vez de apertar a camada toda.
+                    if ((yn - y0) / (n - 1) >= phiMax + gap - 1e-9)
+                        (ys[0], ys[n - 1]) = (y0, yn);
+                    for (var k = 1; k < n - 1; k++)
+                        ys[k] = ys[0] + (ys[n - 1] - ys[0]) * k / (n - 1);
+                    for (var k = 1; k < n - 1; k++)
+                    {
+                        var k0 = k;
+                        ys[k] = Avoid(ys[k], y2 => ys.Where((_, j) => j != k0).Any(o => Math.Abs(o - y2) < phiMax + gap - 1e-9 && Math.Abs(o - y2) < Math.Abs(o - ys[k0]) - 1e-9));
+                    }
+                }
+                else
+                    ys[0] = Avoid(ys[0], _ => false);
+
+                return layerYs[layer] = ys;
+            }
+
             var (countStart, countEnd) = (0, 0);
             foreach (var bar in face)
             {
@@ -412,8 +462,8 @@ public sealed partial class ConcreteMemberDesigner
 
                     if (skip)
                         continue;
-                    var n0 = SlotsIn(layer);
-                    var y = c + t + phiMax / 2 + (n0 == 1 ? free / 2 : free * slot / (n0 - 1));
+                    var ys = Ys(layer);
+                    var y = ys[slot];
                     var depth = c + t + phi / 2 + layer * (phiMax + gap) + (bottom ? cross.Bottom : cross.Top);
                     List<Vector3> Points(double y, double depth)
                     {
@@ -426,38 +476,23 @@ public sealed partial class ConcreteMemberDesigner
                         ];
                     }
 
-                    // Contra a barra do pilar: até 3 cm para cada lado, de mm em mm, primeiro para o meio da seção. Sem
-                    // lugar, fica onde está.
-                    double Avoid(double y)
-                    {
-                        if (!HitsColumn(y, phi))
-                            return y;
-                        var (lo, toMiddle) = (c + t + phi / 2, y <= b / 2 ? 1 : -1);
-                        bool Crowds(double y2) => placed.Any(o => o.Layer == layer && o.From < barTo - 1e-9 && o.To > barFrom + 1e-9
-                            && Math.Abs(o.Y - y2) < (o.Phi + phi) / 2 + gap - 1e-9 && Math.Abs(o.Y - y2) < Math.Abs(o.Y - y) - 1e-9);
-                        return Enumerable.Range(1, 30).SelectMany(k => new[] { y + toMiddle * k * 0.001, y - toMiddle * k * 0.001 })
-                            .Where(y2 => y2 >= lo - 1e-9 && y2 <= b - lo + 1e-9 && !Crowds(y2) && !HitsColumn(y2, phi))
-                            .DefaultIfEmpty(y).First();
-                    }
-
-                    // A posição livre do pilar vem antes do traspasse: o vizinho, com o mesmo pilar, acha a mesma.
-                    y = Avoid(y);
-                    // A folga da camada conta antes do traspasse por contato, que anda com a camada toda.
-                    placed.Add((layer, y, phi, barFrom, barTo));
                     // Traspasse por contato com a barra do vizinho: uma viga sim, outra não, ao longo da corrida (pela
                     // posição dela), para o meio da seção, o maior φ entre o dela e o dos vizinhos. As duas metades andam em
                     // sentidos opostos e duas posições vizinhas se aproximam o dobro disso: sem espaço, o mesmo deslocamento
                     // para dentro na altura, na folga até a camada seguinte.
                     if (shifted && (barFrom < 0 || barTo > m.Length))
                     {
-                        // Ao lado cairia sobre a barra do pilar: também na altura.
-                        var step = Math.Max(phi, phiNeighbour);
+                        // Encostada na barra do vizinho (a mais grossa da face dele): ao lado anda a soma dos raios; na altura,
+                        // o φ dela (a profundidade já conta o raio desta). Ao lado cairia sobre a barra do pilar: também na altura.
+                        var partner = Math.Max(phiNeighbour, 1e-3);
+                        var step = (phi + partner) / 2;
+                        var pitch = ys.Length > 1 ? ys.Zip(ys.Skip(1), (p, q) => q - p).Min() : double.MaxValue;
                         // Nem sobre outra barra desta camada já deslocada (a do meio, tirada do pilar, pode ter passado do meio).
                         var aside = y + (y <= b / 2 + 1e-9 ? step : -step);
                         bool Touches(double y2) => shiftedBars.Any(o => o.Layer == layer && o.From < barTo - 1e-9 && o.To > barFrom + 1e-9
                             && Math.Abs(o.Depth - depth) < 1e-9 && Math.Abs(o.Y - y2) < (o.Phi + phi) / 2 - 1e-9);
-                        if ((n0 > 1 && free / (n0 - 1) < 2 * step + phi - 1e-9) || HitsColumn(aside, phi) || Touches(aside))
-                            depth += step;
+                        if (pitch < 2 * step + phi - 1e-9 || HitsColumn(aside, phi) || Touches(aside))
+                            depth += partner;
                         else
                             y = aside;
                     }

@@ -132,4 +132,25 @@ public class FoundationDesignerTests
         Assert.Equal(direct.StressAtPile / direct.LimitAtPile, r.Checks.Single(k => k.Id == "BIELA_ESTACA").Utilization, 9);
         Assert.Equal(CheckStatus.Ok, r.Status);
     }
+
+    [Fact]
+    public void Base_that_lifts_puts_tension_on_the_top_of_the_overhang()
+    {
+        // Sapata 2,0 × 1,2 × 0,6 m, pilar 30 × 20, aterro de 1,4 m: w = 0,6·25 + 1,4·18 = 40,2 kN/m², W = 96,48 kN. ELU com
+        // Nd = 40 kN e Md = 85 kN·m na direção de a. Distribuição plana numa direção com descolamento (equilíbrio da
+        // resultante no terço do triângulo: contato 3·(a/2 − e), σmáx = 2N/(3·b·(a/2 − e)), como em SoilPressureUniaxial). Aba de 0,85 m do lado que sobe:
+        // γ = 0,9: N = 126,83, contato 0,99 m &lt; 1,15 m, aba sem solo: Md = 0,9·40,2·0,85²/2 = 13,07 kN·m/m.
+        // γ = 1,4: N = 175,07, e = 0,4855, contato 1,543 m, σmáx = 189,0; solo nos 0,393 m junto ao pilar:
+        // Md = 1,4·40,2·0,85²/2 − 189,0/1,543·0,393³/6 = 20,33 − 1,24 = 19,09 kN·m/m (o pior).
+        var f = new FootingData(2.0, 1.2, 0.6, 0.3, 0.2, 0.04, 30, 400) { Weight = 1.2 * 2.0 * 40.2 };
+        Assert.Equal(13.07, FoundationDesigner.TopMoment(40, 0.9 * f.Weight, 85, 2.0, 1.2, 0.3), 2);
+        Assert.Equal(19.09, FoundationDesigner.TopMoment(40, 1.4 * f.Weight, 85, 2.0, 1.2, 0.3), 1);
+        var r = FoundationDesigner.Footing(1, f, [new("ELU", true, 40, 85), new("Rara", false, 30, 60)]);
+        var k = r.Checks.Single(c => c.Id == "FLEXAO_FACE_SUPERIOR");
+        Assert.Equal(19.09, k.Trail.All().SelectMany(x => x.Symbols).Single(x => x.Name == "Md").Value, 1);
+        Assert.Contains(r.Notes, n => n.Id == "SAPATA_FACE_SUPERIOR");
+
+        // Base toda em contato: sem a verificação.
+        Assert.DoesNotContain(FoundationDesigner.Footing(1, Footing, [new("ELU", true, 400, 20), new("Rara", false, 300, 10)]).Checks, c => c.Id == "FLEXAO_FACE_SUPERIOR");
+    }
 }
