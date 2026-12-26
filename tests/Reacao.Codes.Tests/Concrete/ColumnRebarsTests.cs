@@ -79,7 +79,7 @@ public class ColumnRebarsTests
             b => Assert.Equal(radius, Math.Sqrt(Math.Pow(b.Points[0].X - 2, 2) + Math.Pow(b.Points[0].Y - 5, 2)), 9));
         var hoop = r.Bars.Single(b => b.Kind == RebarKind.Stirrup);
         Assert.Equal(0.20 - r.Cover - 0.0025, hoop.Radius, 9);
-        Assert.Equal(new Vector3(2, 5, 0.075), hoop.Points.Single()); // primeiro a s/2 do pé
+        Assert.True((hoop.Points.Single() - new Vector3(2, 5, 0.075)).Length < 1e-9); // primeiro a s/2 do pé
     }
 
     [Fact]
@@ -241,19 +241,29 @@ public class ColumnRebarsTests
     [Fact]
     public void Column_bars_bend_to_the_smaller_section_above_or_stop_and_get_starter_bars()
     {
-        // 40 × 40 sob 30 × 30, concêntricos, 8 φ12,5: a barra de baixo se desvia 1:6 até encostar na de cima (entre eixos
-        // = φ); desvio do canto √2·5 cm − φ = 5,8 cm e do meio da face 5 cm − φ, ambos até 7,5 cm.
+        // 40 × 40 sob 30 × 30, concêntricos, 8 φ12,5: a barra de baixo fica encostada por dentro na de cima (entre eixos = φ),
+        // para caber no estribo do lance de cima. A do meio da face anda 5 cm + φ = 6,25 cm e se desvia a 1:6; a do canto
+        // andaria √2·5 cm + φ = 8,3 cm, mais que 7,5: termina no topo e a de cima ganha espera própria.
         var (lower, upper) = Narrowing(0.40);
         var above = upper.Bars.Where(b => b.Kind == RebarKind.Longitudinal).Select(b => b.Points[0]).ToList();
-        foreach (var bar in lower.Bars.Where(b => b.Kind == RebarKind.Longitudinal))
+        var center = above.Aggregate(new Vector3(0, 0, 0), (p, q) => p + q) * (1.0 / above.Count);
+        var bent = lower.Bars.Where(b => b.Mark == "N1" && b.Points.Count == 4).ToList();
+        Assert.Equal(4, bent.Count);
+        foreach (var bar in bent)
         {
-            Assert.Equal(4, bar.Points.Count);
             var shift = Plan(bar.Points[2], bar.Points[1]);
+            Assert.Equal(0.0625, shift, 9);
             Assert.Equal(3 - 6 * shift, bar.Points[1].Z, 9);
-            Assert.Equal(0.0125, above.Min(p => Plan(p, bar.Points[2])), 9);
-            Assert.InRange(shift, 0.03, ConcreteMemberDesigner.MaxColumnBarOffset);
         }
-        Assert.DoesNotContain(lower.Bars, b => b.Mark == "N4");
+
+        var inner = lower.Bars.Where(b => b.Mark == "N4").Select(b => b.Points[0]).ToList();
+        Assert.Equal(4, inner.Count);
+        Assert.All(inner.Concat(bent.Select(b => b.Points[2])), p =>
+        {
+            var mate = above.MinBy(q => Plan(p, q));
+            Assert.Equal(0.0125, Plan(p, mate), 9);
+            Assert.Equal(Plan(mate, center) - 0.0125, Plan(p, center), 9);
+        });
 
         // 60 × 60 sob 30 × 30: o canto teria de andar √2·15 cm; a barra de baixo termina no topo e cada barra de cima
         // ganha uma espera N4 ao lado dela, de ℓb abaixo do nó até o traspasse acima.

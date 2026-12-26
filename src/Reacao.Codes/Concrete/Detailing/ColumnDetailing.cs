@@ -173,8 +173,9 @@ public static class ColumnDetailing
         bool Protected(double distance, int order) => distance <= limit + 1e-9 && order <= 2;
     }
 
-    /// <summary>Estribos do lance: ⌊ℓ/s⌋, o primeiro a s/2 do pé e o último a s/2 do topo, sem repetir o do lance de cima.</summary>
-    public static int StirrupCount(double length, double spacing) => Math.Max(1, (int)Math.Floor(length / spacing + 1e-9));
+    /// <summary>Estribos do lance: ⌈ℓ/s⌉, centrados nele: o primeiro e o último a até s/2 do pé e do topo, para o passo não passar de s na
+    /// troca de lance; sobra de até 3 cm não pede mais um, que cairia encostado no do lance vizinho.</summary>
+    public static int StirrupCount(double length, double spacing) => Math.Max(1, (int)Math.Ceiling((length - 0.03) / spacing));
 
     /// <summary>
     /// Lista de ferros do lance: N1 com as barras longitudinais no comprimento da barra mais a espera
