@@ -187,6 +187,33 @@ public sealed partial class GeneratorsViewModel : Document
 
     /// <summary>Pilaretes nos oitões (com longarinas de pilar a pilarete).</summary>
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private bool _shedGableEnds;
+    /// <summary>Galpão de uma água: a "cumeeira" é o topo do pilar da direita (o beiral alto).</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private bool _shedMonoSlope;
+
+    // Mesma inclinação do galpão padrão de duas águas (1,5 m em meio vão de 10 m): a cumeeira da uma água sobe para 9 m, enquanto
+    // o usuário não mexeu nela. A Tabela 8 da NBR 6123 vale de 5° a 30°; 7,5 m dariam 4,3°.
+    // Pórtico de uma água: o pilar alto leva mais momento e o I de mesa estreita reprova na FLT (W 460 x 52,0 a 109 % com vento
+    // de 30 m/s); o X da parede alta passa da barra de 15,88. Perfis da troca pelo mais leve nesse galpão, só enquanto são os padrões.
+    private const string MonoColumn = "W 360 x 51,0", MonoRafter = "W 360 x 32,9", MonoBrace = "Redondo 19,05";
+
+    partial void OnShedMonoSlopeChanged(bool value)
+    {
+        if (value && ShedRidgeText == "7,5")
+            ShedRidgeText = "9";
+        else if (!value && ShedRidgeText == "9")
+            ShedRidgeText = "7,5";
+        void Swap(string from, string to, Func<Section?> get, Action<Section> set)
+        {
+            if (get()?.Name == (value ? from : to) && Catalogued(value ? to : from) is { } x)
+                set(x);
+        }
+
+        if (GablePostSection?.Name == ColumnSection?.Name)
+            Swap(ShedFrame, MonoColumn, () => GablePostSection, x => GablePostSection = x);
+        Swap(ShedFrame, MonoColumn, () => ColumnSection, x => ColumnSection = x);
+        Swap(ShedFrame, MonoRafter, () => BeamSection, x => BeamSection = x);
+        Swap(ShedBrace, MonoBrace, () => BraceSection, x => BraceSection = x);
+    }
     [ObservableProperty] private Section? _gablePostSection;
 
     /// <summary>Pilaretes por oitão: par (o do meio cairia sob a cumeeira); vazio ou 0 = o gerador escolhe.</summary>
@@ -248,7 +275,7 @@ public sealed partial class GeneratorsViewModel : Document
                 return [];
             try
             {
-                return GeneratorEdits.ShedLines(o, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, i.SagRods, i.Girts, ShedGableEnds, i.Posts, i.Naves, i.MezzW, i.MezzH, CraneHeight);
+                return GeneratorEdits.ShedLines(o, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, i.SagRods, i.Girts, ShedGableEnds, i.Posts, i.Naves, i.MezzW, i.MezzH, CraneHeight, monoSlope: ShedMonoSlope);
             }
             catch (ArgumentException)
             {
@@ -454,7 +481,7 @@ public sealed partial class GeneratorsViewModel : Document
         try
         {
             GeneratorEdits.ShedLines(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, i.SagRods, i.Girts, ShedGableEnds, i.Posts, i.Naves, i.MezzW, i.MezzH,
-                CraneHeight);
+                CraneHeight, monoSlope: ShedMonoSlope);
             return ShedCrane && CraneInput is null ? L["gen.crane.invalid"] : null;
         }
         catch (ArgumentException e)
@@ -525,25 +552,27 @@ public sealed partial class GeneratorsViewModel : Document
         ShedBrace = "Redondo 15,88";
 
     /// <summary>Troca só os padrões (nunca a escolha do usuário) ao entrar no galpão ou sair dele.</summary>
+    /// <summary>
+    /// Perfil do catálogo posto na lista sem mudar os padrões dos outros geradores: o W entra no começo (o padrão é o último W),
+    /// os demais no fim (os padrões são o primeiro U, L e redondo).
+    /// </summary>
+    private Section? Catalogued(string name)
+    {
+        if (Sections.FirstOrDefault(s => s.Name == name) is { } known)
+            return known;
+        if (ProfileCatalogs.FindAll(name).FirstOrDefault() is not { } p)
+            return null;
+        var s = p.ToCoreSection();
+        if (name.StartsWith('W'))
+            Sections.Insert(0, s);
+        else
+            Sections.Add(s);
+        return s;
+    }
+
     private void ApplyKindDefaults()
     {
-        Section? Named(string name) => Sections.FirstOrDefault(s => s.Name == name);
-        // Perfil do catálogo posto na lista sem mudar os padrões dos outros geradores: o W entra no começo (o padrão é o
-        // último W), os demais no fim (os padrões são o primeiro U, L e redondo).
-        Section? Shed(string name)
-        {
-            if (Named(name) is { } known)
-                return known;
-            if (ProfileCatalogs.FindAll(name).FirstOrDefault() is not { } p)
-                return null;
-            var s = p.ToCoreSection();
-            if (name.StartsWith('W'))
-                Sections.Insert(0, s);
-            else
-                Sections.Add(s);
-            return s;
-        }
-
+        Section? Shed(string name) => Catalogued(name);
         Section? Rod() => Sections.FirstOrDefault(s => s.Name.StartsWith("Redondo", StringComparison.OrdinalIgnoreCase));
         if (IsShed)
         {
@@ -571,16 +600,18 @@ public sealed partial class GeneratorsViewModel : Document
                     BraceSection = b;
             }
 
+            if (ShedMonoSlope)
+                OnShedMonoSlopeChanged(true);
             return;
         }
 
-        if (ColumnSection?.Name == ShedFrame)
+        if (ColumnSection?.Name is ShedFrame or MonoColumn)
         {
-            if (GablePostSection?.Name == ShedFrame)
+            if (GablePostSection?.Name is ShedFrame or MonoColumn)
                 GablePostSection = DefaultSection();
             ColumnSection = DefaultSection();
         }
-        if (BeamSection?.Name == ShedFrame)
+        if (BeamSection?.Name is ShedFrame or MonoRafter)
             BeamSection = DefaultSection();
         if (PurlinSection?.Name == ShedPurlin && DefaultPurlin() is { } u)
         {
@@ -589,7 +620,7 @@ public sealed partial class GeneratorsViewModel : Document
             PurlinSection = u;
         }
 
-        if (BraceSection?.Name == ShedBrace)
+        if (BraceSection?.Name is ShedBrace or MonoBrace)
             BraceSection = DefaultBrace();
     }
 
@@ -735,7 +766,7 @@ public sealed partial class GeneratorsViewModel : Document
                 var n = 0;
                 var shed = GeneratorEdits.Shed(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, ColumnSection!, BeamSection!,
                     PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, ShedPanels, i.SagRods, SagRodSection, i.Girts, GirtSection,
-                    ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts, i.Naves, i.MezzW, i.MezzH, steelSheeting: ShedSteelSheeting, crane: CraneInput);
+                    ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts, i.Naves, i.MezzW, i.MezzH, steelSheeting: ShedSteelSheeting, crane: CraneInput, monoSlope: ShedMonoSlope);
                 var roofLoad = false;
                 var done = _execute(shed with { Apply = d =>
                 {
