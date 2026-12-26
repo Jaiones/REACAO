@@ -1470,6 +1470,60 @@ Tabela 6. Com 10H, as paredes de barlavento das formas largas ficam entre +0,72 
 ordem da aceleração do perfil no terreno (3% a 7% de q) e da diferença entre malhas. As conclusões de canto reentrante
 das plantas em T e U não mudaram. A sucção a mais na cobertura do L e do U a 90° caiu de 0,15 para 0,06 a 0,09.
 
+### Prédios em H contra ensaio em túnel de vento (26/12/2026)
+
+Fonte: Carvalho, Silva, Bre, Gimenez e Labaki, "Experimental wind pressure database of low-rise and H-shaped
+buildings", Zenodo (2023), DOI 10.5281/zenodo.8257276, CC BY 4.0. Ensaio no túnel do LNEC com camada limite suburbana.
+São três modelos com planta em H de 0,334 m de lado; aqui foram usados na escala 1:100:
+
+- M1: 33,4 × 33,4 m com 33,4 m de altura;
+- M2: 33,4 × 33,4 m com 8,3 m de altura;
+- M3: 33,4 × 83,5 m com 33,4 m de altura.
+
+Condições: categoria III, malha grossa, v2506, entrada a 10H. O túnel do Reação dá o Cp médio do pano, que foi
+comparado com a média simples das tomadas da face no ensaio. Teste: `HShapeBuildingTests`. Cada célula traz o túnel
+do Reação primeiro e o ensaio depois.
+
+| Modelo, direção | Barlavento | Cobertura M | Sotavento | Faces da reentrância | Diferença média (13 faces) |
+| --- | --- | --- | --- | --- | --- |
+| M1, 0° (contra A) | A +0,69 / +0,69 | −0,51 / −0,52 | G −0,33 / −0,14 | −0,48 a −0,50 / −0,14 a −0,32 | 0,18 |
+| M1, 90° (contra B, F) | B, F +0,60 / +0,55; D +0,82 / +0,62 | −0,50 / −0,57 | H, L −0,36 / −0,34 | I, K −0,33 / −0,13 | 0,10 |
+| M1, 45° | A +0,34 / +0,47; B +0,59 / +0,48 | −0,55 / −0,59 | H −0,44 / −0,63 | J −0,44 / −0,56 | 0,09 |
+| M2, 0° | A +0,69 / +0,65 | −0,54 / −0,40 | G −0,20 / −0,16 | E, I −0,60 / +0,12 | 0,31 |
+| M2, 90° | B, F +0,75 / +0,70 | −0,49 / −0,42 | A, G −0,47 / −0,21 | J −0,34 / −0,28 | 0,13 |
+| M2, 45° | A +0,36 / +0,40; B +0,59 / +0,53 | −0,56 / −0,49 | H −0,46 / −0,30 | I −0,55 / −0,33 | 0,10 |
+| M3, 0° | A +0,62 / +0,42 | −0,55 / −0,52 | G −0,40 / −0,38 | C, K −0,52 / −0,79 | 0,19 |
+| M3, 90° | B, F +0,64 / +0,70 | −0,39 / −0,17 | A, G −0,36 / −0,39 | C, E +0,51 / +0,16 | 0,15 |
+
+Nas 104 faces, a diferença média é de 0,16: 47 faces ficam a até 0,10 do ensaio e 73 a até 0,20.
+
+- **Barlavento principal:** bate, salvo no M3 a 0°. Ali o ensaio dá só +0,42 na face longa.
+- **Prédio baixo (M2):** o túnel dá mais sucção que o ensaio na cobertura (0,07 a 0,14) e nas paredes de sotavento
+  (até 0,26).
+- **Faces laterais e da reentrância:** o túnel fica com menos sucção que o ensaio, sobretudo a 45° e no M3 (até 0,27).
+  São 13 faces que passam de 0,10 nesse lado.
+
+### Galpões que o gerador passou a cobrir: comprido e uma água (26/12/2026)
+
+Condições: malha grossa, entrada a 10H, V0 30 m/s, categoria III. Os modelos são `RidgeShortSideTests.Gable(cumeeira, 15)`
+(duas águas, θ = 10°, beiral a 6 m) e uma água de 40 × 20 m, θ = 10°, subindo para +y. A Ce é a do gerador do main
+de 26/12.
+
+| Caso | Pano | Túnel | Gerador |
+| --- | --- | --- | --- |
+| Duas águas 15 × 70 m (a/b 4,7), 0° | Paredes; águas | −0,19 / +0,72 (barlavento); −0,07 a −0,65 | −0,30 a −0,37 / +0,70; −0,20 a −0,80 |
+| Duas águas 15 × 70 m, 90° | Água de barlavento; água de sotavento | −0,72 a −0,76; −0,59 a −0,62 | −1,20; −0,40 |
+| Duas águas 15 × 40 m, 90° | Água de barlavento; água de sotavento | −0,65 a −0,66; −0,52 | −1,20; −0,40 |
+| Duas águas 15 × 20 m, 90° | Água de barlavento; água de sotavento | −0,65; −0,39 a −0,41 | −1,20; −0,40 |
+| Uma água, 0° | Cobertura | −0,09 a −0,77 | −0,20 a −1,00 |
+| Uma água, 90° (vento no lado baixo) | Barlavento; cobertura | +0,61; −0,24 a −0,58 | +0,70; −0,40 a −1,00 |
+| Uma água, 270° (vento no lado alto) | Metade baixa da cobertura (sotavento) | −0,56 a −0,60 | −0,50 |
+| L 40 × 20, 0° | Oitão de barlavento; demais | +0,74; −0,12 a −0,59 | +0,70; −0,30 a −0,80 |
+| T, 90° | Parede de barlavento; demais | +0,79; −0,24 a −0,68 | +0,70; −0,40 a −0,80 |
+
+Na malha grossa, a água de sotavento a 90° cresce com o comprimento do galpão (−0,40, −0,52, −0,60), enquanto a
+Tabela 7 dá −0,40 em todos. Nos prédios em H, porém, a mesma malha exagera a sucção a sotavento do prédio baixo.
+
 ## Ligações simples: SCI P358 (Eurocode 3) contra a NBR 8800
 
 Fonte: SCI P358, *Joints in Steel Construction: Simple Joints to Eurocode 3* (SCI/BCSA, 2014), exemplos resolvidos de chapa de cisalhamento e de chapa de extremidade parcial. O PDF não entra no repositório. O Reação verifica pela NBR 8800, então as resistências diferem pela norma. Esta comparação separa a diferença que vem da norma, que é esperada, da que vem de falta no modelo, que precisa de conserto. O teste é `P358ComparisonTests.cs`. O catálogo não tem S275 (f_y 275, f_u 410), por isso a conta usa MR250 (250 e 400). Os valores do Reação abaixo são a cortante que leva cada verificação ao aproveitamento 1.
