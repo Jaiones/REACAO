@@ -22,7 +22,7 @@ public class RevitProfilesTests
     {
         Materials = [Steel],
         Sections = sections,
-        Bars = [.. sections.Select((s, i) => new RevitBar(i + 1, RevitBarKind.Beam, new(0, 2 * i, 0), new(5, 2 * i, 0), new(0, 0, 1), s.Name, Steel.Name))],
+        Bars = [.. sections.Select((s, i) => new RevitBar(i + 1, RevitBarKind.Beam, new(0, 2 * i, 0), new(5, 2 * i, 0), new(0, 0, 1), s.Name, Steel.Name) { Justification = RevitJustification.Center })],
         Supports = [new(new(0, 0, 0), [true, true, true, true, true, true])],
     };
 

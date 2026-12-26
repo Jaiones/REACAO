@@ -64,6 +64,15 @@ public class RevitConnectionSizesTests
         Assert.Contains("A307", RevitConnectionSizes.Difference(Brace("ASTM A307")), StringComparison.Ordinal);
     }
 
+    /// <summary>Conferido no Revit 2026: com estes valores a chapa da ligação 569 do galpão sai com os 190 x 100 mm do cálculo.</summary>
+    [Fact]
+    public void Gusset_takes_the_width_of_the_design()
+    {
+        var g = Of("Gusset plate at one diagonal", new() { ["plate.thickness"] = 0.008, ["bolt.diameter"] = 0.016, ["bolt.rows"] = 1, ["bolt.columns"] = 2, ["bolt.gauge"] = 0.05, ["bolt.end"] = 0.035,
+            ["plate.side"] = 0.0246, ["plate.gap"] = 0.012083 });
+        Assert.Equal((3, 24.6, 24.6, 12.083), (g["Chamfer"], g["Projection1"], g["Projection2"], g["DistBtwBeams"]));
+    }
+
     [Fact]
     public void Beam_welded_to_the_flange_goes_without_backing_bars_and_the_weld_is_reported()
     {
