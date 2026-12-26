@@ -200,8 +200,9 @@ internal sealed partial class ModelWriter(Document doc, RevitPackage package)
         if (bar.Offset != 0 && instance.get_Parameter(BuiltInParameter.Z_OFFSET_VALUE) is { IsReadOnly: false } offset)
             offset.Set(ModelReader.ToFeet(bar.Offset));
 
+        // Na viga o Revit só aceita o contraventamento horizontal; os outros dois viram "Outro".
         if ((bar.Purlin || bar.Kind == RevitBarKind.Brace) && instance.get_Parameter(BuiltInParameter.INSTANCE_STRUCT_USAGE_PARAM) is { IsReadOnly: false } usage)
-            usage.Set((int)(bar.Purlin ? StructuralInstanceUsage.Purlin : StructuralInstanceUsage.KickerBracing));
+            usage.Set((int)(bar.Purlin ? StructuralInstanceUsage.Purlin : StructuralInstanceUsage.HorizontalBracing));
 
         doc.Regenerate();
         Turn(instance, bar);

@@ -78,10 +78,9 @@ internal static class FamilyMaker
         using var plane = Plane.CreateByNormalAndOrigin(XYZ.BasisX, new XYZ(left, 0, 0));
         using var sketch = SketchPlane.Create(family, plane);
         var solids = new List<Extrusion>();
-        foreach (var loop in section.Contour)
+        foreach (var (loop, curves) in OneSolid(section.Contour, left, family.Application.ShortCurveTolerance))
         {
             using var profile = new CurveArrArray();
-            using var curves = Closed(loop, left, family.Application.ShortCurveTolerance);
             profile.Append(curves);
 
             // Furo (laço no sentido horário) é uma extrusão de vazio.
@@ -117,6 +116,34 @@ internal static class FamilyMaker
             {
                 attempt.RollBack();
             }
+        }
+    }
+
+    /// <summary>
+    /// Os laços da seção; os perfis que se encostam (dois Ue costas com costas) viram um só pela união dos sólidos, porque o Revit recusa ligação na
+    /// barra com mais de um sólido.
+    /// </summary>
+    private static List<(IReadOnlyList<double> Loop, CurveArray Curves)> OneSolid(IReadOnlyList<IReadOnlyList<double>> contour, double x, double shortest)
+    {
+        var loops = contour.Select(l => (Loop: l, Curves: Closed(l, x, shortest))).ToList();
+        if (contour.Count < 2 || contour.Any(IsHole))
+            return loops;
+        try
+        {
+            var whole = loops.Select(l => GeometryCreationUtilities.CreateExtrusionGeometry([CurveLoop.Create([.. l.Curves.Cast<Curve>()])], XYZ.BasisX, 1))
+                .Aggregate((a, b) => BooleanOperationsUtils.ExecuteBooleanOperation(a, b, BooleanOperationsType.Union));
+            var ends = whole.Faces.OfType<PlanarFace>().Where(f => f.FaceNormal.X < -0.999).ToList();
+            if (ends.Count != 1 || ends[0].GetEdgesAsCurveLoops() is not [var outline])
+                return loops;
+            var joined = new CurveArray();
+            foreach (var curve in outline)
+                joined.Append(curve);
+            return [(contour[0], joined)];
+        }
+        catch (Autodesk.Revit.Exceptions.ApplicationException)
+        {
+            // Sem a união, a família sai com um sólido por perfil.
+            return loops;
         }
     }
 

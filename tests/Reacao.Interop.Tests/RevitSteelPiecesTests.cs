@@ -67,6 +67,10 @@ public class RevitSteelPiecesTests
         Assert.Equal(2, truss.Equal.Count);
         Assert.Empty(truss.Equal[0].Intersect(truss.Equal[1]));
 
+        // O nó no meio centímetro, com o ruído da ida e volta em pés, continua o mesmo desenho.
+        RevitPoint Off(RevitPoint p) => p.X == 1 ? p with { X = p.Y == 5 ? 1.005 + 1e-9 : 1.005 } : p;
+        Assert.Equal(2, Assert.Single(RevitSteelPieces.Of(bars.ConvertAll(b => b with { Start = Off(b.Start), End = Off(b.End) })).Trusses).Equal.Count);
+
         // Um montante de outro perfil já faz outra treliça.
         var changed = bars.ConvertAll(b => b.Id == bars.Last(v => v.Section == "u").Id ? b with { Section = "u2" } : b);
         Assert.Equal(["TS1", "TS2"], RevitSteelPieces.Of(changed).Trusses.Select(t => t.Mark));

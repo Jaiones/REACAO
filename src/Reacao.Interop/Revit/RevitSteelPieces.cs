@@ -158,12 +158,14 @@ public sealed record RevitSteelPieces(IReadOnlyDictionary<int, RevitSteelRole> R
         var (from, to, floor) = (points.Min(On), points.Max(On), points.Min(p => p.Z));
         string Side(Func<RevitPoint, double> at) => string.Join(";", truss.Select(b =>
         {
-            // Centímetro: o desenho é o mesmo com a diferença de arredondamento dos nós.
-            var (a, z) = ((At: Math.Round(at(b.Start), 2), Up: Math.Round(b.Start.Z - floor, 2)), (At: Math.Round(at(b.End), 2), Up: Math.Round(b.End.Z - floor, 2)));
+            var (a, z) = ((At: Step(at(b.Start)), Up: Step(b.Start.Z - floor)), (At: Step(at(b.End)), Up: Step(b.End.Z - floor)));
             return FormattableString.Invariant($"{marks[b.Id]}:{(a.CompareTo(z) <= 0 ? (a, z) : (z, a))}");
         }).Order(StringComparer.Ordinal));
         var (one, other) = (Side(p => On(p) - from), Side(p => to - On(p)));
         return string.CompareOrdinal(one, other) <= 0 ? one : other;
+
+        // Centímetro: o desenho é o mesmo com a diferença de arredondamento dos nós. O décimo de milímetro antes tira o ruído do nó que cai no meio centímetro.
+        static double Step(double at) => Math.Round(Math.Round(at, 4), 2);
     }
 
     private static RevitSteelRole RoleOf(RevitSteelBar bar, (List<RevitSteelBar> AtStart, List<RevitSteelBar> AtEnd) ends)
