@@ -10,8 +10,8 @@ namespace Reacao.App.Services;
 /// gera (<c>ApostilaDocument.ToHtml</c>), para o PDF dizer exatamente o mesmo que o HTML, e o diagrama em páginas A4 pelo
 /// Skia: títulos, parágrafos, listas, tabelas com o cabeçalho repetido em cada página e as linhas em vermelho ou laranja.
 /// </summary>
-/// <remarks>shortcut: as figuras (SVG das ligações) ficam só no HTML e o PDF põe uma linha no lugar; desenhar o SVG quando
-/// houver leitor de SVG para o Skia no projeto.</remarks>
+/// <remarks>As figuras (ligações, fundações) são SVG feitos pelo próprio Reação, só com rect, polygon, line, circle e text:
+/// o PDF desenha esse subconjunto e ignora o resto.</remarks>
 public static partial class MemorialPdf
 {
     private const float PageWidth = 595, PageHeight = 842, Margin = 48, Bottom = PageHeight - Margin;
@@ -24,13 +24,36 @@ public static partial class MemorialPdf
 
     private sealed record Table(string? Caption, List<string[]> Head, List<(string[] Cells, string? Class)> Rows) : Block;
 
+    private sealed record Figure(string Svg) : Block;
+
+    /// <summary>Fim da capa: o que vem depois começa em outra página, depois do sumário.</summary>
+    private sealed record CoverEnd : Block;
+
+    /// <summary>Bloco que não se parte (assinatura): começa noutra página se não couber a altura dada.</summary>
+    private sealed record Keep(float Height) : Block;
+
     /// <summary>Grava o PDF do HTML do memorial.</summary>
     public static void Write(string html, Stream output)
     {
         var blocks = Parse(html);
+        var title = blocks.OfType<Heading>().FirstOrDefault(h => h.Level == 1)?.Text ?? "Memorial";
+        var work = blocks.OfType<Para>().Select(p => p.Text).FirstOrDefault(t => t.StartsWith("Obra:", StringComparison.Ordinal))?["Obra:".Length..].Trim();
+        var revision = blocks.OfType<Para>().Select(p => p.Text).FirstOrDefault(t => t.StartsWith("Revisão:", StringComparison.Ordinal))?["Revisão:".Length..].Trim();
+        var header = work is null || work.StartsWith('(') ? title : $"{work} — {title}";
+        var rev = revision is null || revision.StartsWith('(') ? "" : "Rev. " + revision;
+        var chapters = blocks.OfType<Heading>().Where(h => h.Level == 2).Select(h => h.Text).ToList();
+        // Duas passadas: a primeira só conta em que página cai cada capítulo e o total, para o sumário e o "Página n de N".
+        Writer dry;
+        using (var counting = SKDocument.CreatePdf(Stream.Null))
+        {
+            dry = new Writer(counting, header, rev, chapters, null, 0);
+            dry.Run(blocks);
+            counting.Close();
+        }
+
         using var stream = new SKManagedWStream(output);
-        using var document = SKDocument.CreatePdf(stream, new SKDocumentPdfMetadata { Title = "Memorial técnico", Creator = "Reação", Producer = "Reação" });
-        new Writer(document).Run(blocks);
+        using var document = SKDocument.CreatePdf(stream, new SKDocumentPdfMetadata { Title = header, Creator = "Reação", Producer = "Reação" });
+        new Writer(document, header, rev, chapters, dry.ChapterPages, dry.Pages).Run(blocks);
         document.Close();
     }
 
@@ -50,6 +73,9 @@ public static partial class MemorialPdf
         List<string>? row = null;
         string? rowClass = null;
         var headRow = false;
+        var svgStart = -1;
+        string? section = null;
+        var redItem = false;
 
         void Flush()
         {
@@ -58,6 +84,7 @@ public static partial class MemorialPdf
             if (t.Length == 0)
                 return;
             blocks.Add(heading > 0 ? new Heading(heading, t) : new Para(t, bold, bullet, red));
+            red = redItem;
         }
 
         foreach (Match m in Tokens().Matches(html))
@@ -81,10 +108,18 @@ public static partial class MemorialPdf
                     if (!closing)
                     {
                         Flush();
-                        blocks.Add(new Para("[figura: veja o memorial em HTML]", false, false, false));
+                        svgStart = m.Index;
+                        if (m.Groups[3].Value.TrimEnd().EndsWith('/'))
+                            break; // figura vazia
+                        skip = true;
+                    }
+                    else if (svgStart >= 0)
+                    {
+                        blocks.Add(new Figure(html[svgStart..(m.Index + m.Length)]));
+                        svgStart = -1;
+                        skip = false;
                     }
 
-                    skip = !closing;
                     break;
                 case "h1" or "h2" or "h3":
                     Flush();
@@ -105,15 +140,33 @@ public static partial class MemorialPdf
                     }
 
                     break;
+                case "section":
+                    Flush();
+                    if (!closing)
+                    {
+                        section = cls;
+                        if (cls == "assinatura")
+                            blocks.Add(new Keep(130));
+                    }
+                    else
+                    {
+                        if (section == "capa")
+                            blocks.Add(new CoverEnd());
+                        section = null;
+                    }
+
+                    break;
                 case "li":
                     Flush();
                     bullet = !closing;
+                    redItem = !closing && cls == "falha";
+                    red = redItem;
                     break;
                 case "br":
                     text.Append('\n');
                     break;
-                case "span" when cls == "falha":
-                    red = !closing;
+                case "span" when !closing && cls == "falha":
+                    red = true; // vale para o parágrafo; Flush desliga (a tag de fechamento não traz a classe)
                     break;
                 case "table":
                     Flush();
@@ -160,48 +213,116 @@ public static partial class MemorialPdf
         return blocks;
     }
 
-    private sealed class Writer(SKDocument document)
+    private sealed partial class Writer(SKDocument document, string header, string revision, IReadOnlyList<string> chapters,
+        IReadOnlyList<int>? chapterPages, int totalPages)
     {
         private readonly SKTypeface _regular = Face(SKFontStyle.Normal);
         private readonly SKTypeface _boldFace = Face(SKFontStyle.Bold);
         private SKCanvas? _canvas;
         private float _y;
         private int _page;
+        private readonly List<int> _chapterPages = [];
+
+        /// <summary>Página de cada capítulo (h2), na ordem.</summary>
+        public IReadOnlyList<int> ChapterPages => _chapterPages;
+
+        /// <summary>Total de páginas.</summary>
+        public int Pages => _page;
+
+        // Sumário: 40 capítulos por página.
+        private int TocPages => chapters.Count == 0 ? 0 : (chapters.Count + 39) / 40;
 
         // Fonte com acentos, gregas (γ, α, φ) e ≤: Arial no Windows, DejaVu no Linux, a padrão no resto.
         private static SKTypeface Face(SKFontStyle style) =>
             new[] { "Arial", "DejaVu Sans", "Liberation Sans", "Helvetica" }.Select(n => SKTypeface.FromFamilyName(n, style))
                 .FirstOrDefault(t => t is not null && t.ContainsGlyph('γ')) ?? SKTypeface.FromFamilyName(null, style);
 
-        public void Run(IEnumerable<Block> blocks)
+        public void Run(IReadOnlyList<Block> blocks)
         {
             NewPage();
-            foreach (var b in blocks)
+            var cover = blocks.Any(x => x is CoverEnd); // HTML sem capa começa direto no texto
+            for (var i = 0; i < blocks.Count; i++)
             {
+                var b = blocks[i];
                 switch (b)
                 {
                     case Heading h:
+                        if (h.Level == 1 && cover)
+                        {
+                            // Título da capa, mais abaixo e maior.
+                            _y = 220;
+                            Text(h.Text, Margin, PageWidth - Margin, new SKFont(_boldFace, 24), SKColors.Black);
+                            _y += 24;
+                            break;
+                        }
+
                         var size = h.Level switch { 1 => 17f, 2 => 13.5f, _ => 11f };
-                        Space(h.Level == 3 ? 6 : 12, size * 2.6f); // título não fica sozinho no pé da página
+                        // Título não fica sozinho no pé da página, nem separado da figura que vem logo depois.
+                        Space(h.Level == 3 ? 6 : 12, size * 2.6f + (i + 1 < blocks.Count && blocks[i + 1] is Figure next ? FigureHeight(next.Svg) : 0));
+                        if (h.Level == 2)
+                            _chapterPages.Add(_page);
                         Text(h.Text, Margin, PageWidth - Margin, new SKFont(_boldFace, size), SKColors.Black);
                         _y += 3;
                         break;
                     case Para p:
                         var indent = p.Bullet ? 12f : 0f;
-                        var font = new SKFont(p.Bold ? _boldFace : _regular, 9f);
-                        Space(2, 12);
+                        var font = new SKFont(p.Bold ? _boldFace : _regular, cover ? 11f : 9f);
+                        Space(cover ? 6 : 2, 12);
                         if (p.Bullet)
                             _canvas!.DrawText("•", Margin + 2, _y + 9, SKTextAlign.Left, font, Paint(SKColors.Black));
                         Text(p.Text, Margin + indent, PageWidth - Margin, font, p.Red ? new SKColor(0xC6, 0x28, 0x28) : SKColors.Black);
                         break;
+                    case CoverEnd:
+                        cover = false;
+                        Contents();
+                        NewPage();
+                        break;
+                    case Keep k:
+                        Space(0, k.Height);
+                        break;
                     case Table t:
                         DrawTable(t);
+                        break;
+                    case Figure f:
+                        DrawFigure(f.Svg);
                         break;
                 }
             }
 
             Footer();
             document.EndPage();
+        }
+
+        // Sumário com o número da página de cada capítulo (da primeira passada; nela os números ficam em branco).
+        private void Contents()
+        {
+            for (var page = 0; page < TocPages; page++)
+            {
+                NewPage();
+                if (page == 0)
+                {
+                    Text("Sumário", Margin, PageWidth - Margin, new SKFont(_boldFace, 15), SKColors.Black);
+                    _y += 6;
+                }
+
+                var font = new SKFont(_regular, 10);
+                using var ink = Paint(SKColors.Black);
+                using var dots = Paint(SKColors.Gray);
+                foreach (var (title, i) in chapters.Select((t, i) => (t, i)).Skip(page * 40).Take(40))
+                {
+                    var number = chapterPages is { } pages && i < pages.Count ? pages[i].ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+                    var shown = title;
+                    while (font.MeasureText(shown) > PageWidth - 2 * Margin - 60 && shown.Length > 4)
+                        shown = shown[..^4] + "…";
+                    _canvas!.DrawText(shown, Margin, _y + 10, SKTextAlign.Left, font, ink);
+                    var from = Margin + font.MeasureText(shown) + 4;
+                    var to = PageWidth - Margin - 24;
+                    for (var x = from; x < to; x += 4)
+                        _canvas.DrawText(".", x, _y + 10, SKTextAlign.Left, font, dots);
+                    _canvas.DrawText(number, PageWidth - Margin, _y + 10, SKTextAlign.Right, font, ink);
+                    _y += 15;
+                }
+            }
         }
 
         private static SKPaint Paint(SKColor color) => new() { Color = color, IsAntialias = true };
@@ -217,10 +338,28 @@ public static partial class MemorialPdf
             _canvas = document.BeginPage(PageWidth, PageHeight);
             _page++;
             _y = Margin;
+            if (_page == 1)
+                return; // capa sem cabeçalho
+            // Cabeçalho: obra e título à esquerda, revisão à direita, com um traço embaixo.
+            var font = new SKFont(_regular, 8);
+            using var gray = Paint(SKColors.Gray);
+            var shown = header;
+            while (font.MeasureText(shown) > PageWidth - 2 * Margin - 80 && shown.Length > 4)
+                shown = shown[..^4] + "…";
+            _canvas.DrawText(shown, Margin, Margin - 18, SKTextAlign.Left, font, gray);
+            _canvas.DrawText(revision, PageWidth - Margin, Margin - 18, SKTextAlign.Right, font, gray);
+            using var rule = new SKPaint { Color = SKColors.LightGray, StrokeWidth = 0.5f };
+            _canvas.DrawLine(Margin, Margin - 12, PageWidth - Margin, Margin - 12, rule);
         }
 
-        private void Footer() =>
-            _canvas!.DrawText($"Página {_page}", PageWidth - Margin, PageHeight - Margin / 2, SKTextAlign.Right, new SKFont(_regular, 8), Paint(SKColors.Gray));
+        private void Footer()
+        {
+            using var gray = Paint(SKColors.Gray);
+            var font = new SKFont(_regular, 8);
+            _canvas!.DrawText(totalPages > 0 ? $"Página {_page} de {totalPages}" : $"Página {_page}", PageWidth - Margin, PageHeight - Margin / 2, SKTextAlign.Right, font, gray);
+            if (_page > 1)
+                _canvas.DrawText("Reação — memorial gerado pelo programa", Margin, PageHeight - Margin / 2, SKTextAlign.Left, font, gray);
+        }
 
         private void Space(float before, float need)
         {
@@ -276,6 +415,98 @@ public static partial class MemorialPdf
             }
         }
 
+        [GeneratedRegex(@"<(rect|polygon|line|circle|text)\b([^>]*?)(?:/>|>(.*?)</text>)", RegexOptions.Singleline)]
+        private static partial Regex Shapes();
+
+        [GeneratedRegex(@"([a-zA-Z-]+)=""([^""]*)""")]
+        private static partial Regex Attributes();
+
+        // Figura inteira na página (nunca cortada): reduz para caber na largura e em meia página, e passa de página se preciso.
+        private static double D(string? v) =>
+            double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 0;
+
+        // Caixa da figura e a escala para caber na largura e em meia página.
+        private static (double[] Box, float Scale)? Fit(string svg)
+        {
+            var root = Attributes().Matches(svg[..svg.IndexOf('>')]).ToDictionary(a => a.Groups[1].Value, a => a.Groups[2].Value);
+            var box = root.TryGetValue("viewBox", out var vb) ? vb.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(D).ToArray() : [0, 0, D(root.GetValueOrDefault("width")), D(root.GetValueOrDefault("height"))];
+            if (box.Length < 4 || box[2] <= 0 || box[3] <= 0)
+                return null;
+            return (box, (float)Math.Min(1, Math.Min((PageWidth - 2 * Margin) / box[2], (PageHeight - 2 * Margin) / 2 / box[3])));
+        }
+
+        // Nomes de cor que as figuras usam (o Skia só lê #rrggbb).
+        private static SKColor? Named(string c) => c switch
+        {
+            "black" => SKColors.Black, "white" => SKColors.White, "red" => SKColors.Red, "blue" => SKColors.Blue,
+            "gray" or "grey" => SKColors.Gray, "green" => SKColors.Green, "orange" => SKColors.Orange,
+            _ => null,
+        };
+
+        /// <summary>Altura que a figura ocupa na página (o título antes dela não fica sozinho no pé).</summary>
+        public static float FigureHeight(string svg) => Fit(svg) is { } fit ? (float)fit.Box[3] * fit.Scale + 6 : 0;
+
+        private void DrawFigure(string svg)
+        {
+            if (Fit(svg) is not { } fit)
+                return;
+            var (box, scale) = fit;
+            var h = (float)box[3] * scale;
+            Space(6, h);
+            var canvas = _canvas!;
+            canvas.Save();
+            canvas.Translate(Margin, _y);
+            canvas.Scale(scale);
+            canvas.Translate((float)-box[0], (float)-box[1]);
+            foreach (Match shape in Shapes().Matches(svg))
+            {
+                var a = Attributes().Matches(shape.Groups[2].Value).ToDictionary(x => x.Groups[1].Value, x => x.Groups[2].Value);
+                float V(string key) => (float)D(a.GetValueOrDefault(key));
+                SKColor? Color(string key) => a.TryGetValue(key, out var c) && c != "none" ? Named(c) ?? (SKColor.TryParse(c, out var color) ? color : null) : null;
+                using var fill = Color("fill") is { } fc ? new SKPaint { Color = fc, IsAntialias = true } : null;
+                using var stroke = Color("stroke") is { } sc ? new SKPaint { Color = sc, IsStroke = true, StrokeWidth = Math.Max(0.3f, a.ContainsKey("stroke-width") ? V("stroke-width") : 1), IsAntialias = true } : null;
+                switch (shape.Groups[1].Value)
+                {
+                    case "rect":
+                        var r = SKRect.Create(V("x"), V("y"), V("width"), V("height"));
+                        if (fill is not null) canvas.DrawRect(r, fill);
+                        if (stroke is not null) canvas.DrawRect(r, stroke);
+                        break;
+                    case "polygon":
+                        var pts = a.GetValueOrDefault("points", "").Split([' ', ','], StringSplitOptions.RemoveEmptyEntries).Select(p => (float)D(p)).ToArray();
+                        if (pts.Length < 6)
+                            break;
+                        using (var path = new SKPath())
+                        {
+                            path.MoveTo(pts[0], pts[1]);
+                            for (var i = 2; i + 1 < pts.Length; i += 2)
+                                path.LineTo(pts[i], pts[i + 1]);
+                            path.Close();
+                            if (fill is not null) canvas.DrawPath(path, fill);
+                            if (stroke is not null) canvas.DrawPath(path, stroke);
+                        }
+
+                        break;
+                    case "line":
+                        if (stroke is not null) canvas.DrawLine(V("x1"), V("y1"), V("x2"), V("y2"), stroke);
+                        break;
+                    case "circle":
+                        if (fill is not null) canvas.DrawCircle(V("cx"), V("cy"), V("r"), fill);
+                        if (stroke is not null) canvas.DrawCircle(V("cx"), V("cy"), V("r"), stroke);
+                        break;
+                    case "text":
+                        var size = a.ContainsKey("font-size") ? V("font-size") : 10;
+                        var align = a.GetValueOrDefault("text-anchor") switch { "middle" => SKTextAlign.Center, "end" => SKTextAlign.Right, _ => SKTextAlign.Left };
+                        using (var ink = Paint(Color("fill") ?? SKColors.Black))
+                            canvas.DrawText(WebUtility.HtmlDecode(shape.Groups[3].Value), V("x"), V("y"), align, new SKFont(_regular, size), ink);
+                        break;
+                }
+            }
+
+            canvas.Restore();
+            _y += h + 4;
+        }
+
         private void DrawTable(Table t)
         {
             var font = new SKFont(_regular, 7.5f);
@@ -311,7 +542,9 @@ public static partial class MemorialPdf
                 if (_y + h > Bottom)
                 {
                     NewPage();
-                    foreach (var head in t.Head) // cabeçalho repetido, como na impressão do HTML
+                    if (t.Caption is { Length: > 0 } title) // título e cabeçalho repetidos na página seguinte
+                        Text(title + " (continuação)", Margin, PageWidth - Margin, new SKFont(_boldFace, 9), SKColors.Black);
+                    foreach (var head in t.Head)
                         Row(head, headFont, new SKColor(0xEE, 0xEE, 0xEE));
                 }
 

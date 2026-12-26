@@ -7,7 +7,7 @@ using static Reacao.Revit.RebarSheet;
 namespace Reacao.Revit;
 
 /// <summary>
-/// Folhas de vigas e de pilares no padrão que o João mandou (ADR 0180, 10.1f): várias peças por folha, cada uma com um título só, cuja
+/// Folhas de vigas, de pilares e de fundações no padrão que o João mandou (ADR 0180, 10.1f): várias peças por folha, cada uma com um título só, cuja
 /// linha pega todo o desenho dela; barras numeradas em sequência na folha; e a relação e o resumo do aço da folha à direita.
 /// </summary>
 internal static class PieceSheets
@@ -17,10 +17,27 @@ internal static class PieceSheets
 
     /// <param name="One">A peça com artigo, para as mensagens: "O pilar".</param>
     /// <param name="Many">Para o nome da folha: "dos pilares".</param>
-    internal sealed record Kind(string Code, string One, string Of, string Many, Drawing Draw);
+    internal sealed record Kind(string Code, string One, string Of, string Many, Drawing Draw)
+    {
+        /// <summary>A peça do projeto com o número do Reação.</summary>
+        public Func<Document, int, Element?> Find { get; init; } = (doc, bar) => ModelReader.Bars(doc).Find(b => BarNumbers.Of(b) == bar);
+
+        /// <summary>Nome da peça na folha: V37.</summary>
+        public Func<Document, int, string>? Named { get; init; }
+
+        /// <summary>Outros elementos da montagem, como as estacas do bloco.</summary>
+        public Func<Document, int, IEnumerable<ElementId>>? With { get; init; }
+
+        /// <summary>Orientação da montagem e das vistas dela; nula = a que o Revit escolher.</summary>
+        public Func<Document, Element, Transform>? Axes { get; init; }
+
+        public string NameOf(Document doc, int bar) => Named?.Invoke(doc, bar) ?? $"{Code}{bar}";
+    }
 
     /// <summary>Papel (mm) entre uma peça e outra, e coluna das tabelas à direita.</summary>
-    private const double Gap = 14, Inset = 4, Tables = 85;
+    private const double Gap = 14, Inset = 4;
+
+    internal const double Tables = 85;
 
     private const string TitleFamily = "Reação Título ";
 
@@ -34,8 +51,7 @@ internal static class PieceSheets
         var block = TitleBlock(doc, titleBlock) ?? throw new InvalidOperationException("Não há carimbo carregado no projeto.");
         var lines = LinesOf(doc, block, warnings);
         var sheets = new List<ViewSheet>();
-        Titles(doc, warnings);
-        Try(warnings, "Tabelas do aço", () => CopyTables(doc));
+        Prepare(doc, warnings);
         var (pieces, area, shelves) = (new List<int>(), default(RevitSheetArea), new RevitSheetShelves(0, 0, Gap));
         using var all = new TransactionGroup(doc, $"Folhas {kind.Many}");
         all.Start();
@@ -52,7 +68,7 @@ internal static class PieceSheets
             pieces.Clear();
         });
 
-        foreach (var bar in Twins(doc, bars))
+        foreach (var bar in Twins(doc, kind, bars))
         {
             try
             {
@@ -75,7 +91,7 @@ internal static class PieceSheets
             }
             catch (Exception e) when (bars.Count > 1 && e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
             {
-                warnings.Add($"{Title(kind, bar)} ficou sem folha: {e.Message}");
+                warnings.Add($"{Title(doc, kind, bar)} ficou sem folha: {e.Message}");
             }
         }
 
@@ -104,7 +120,7 @@ internal static class PieceSheets
         var parts = number.Split(':', 2, StringSplitOptions.TrimEntries);
         if (parts is [var own, "forma"])
         {
-            var level = ModelReader.Bars(doc).Find(b => BarNumbers.Of(b) == bar) is { } piece ? FormSheet.LevelOf(piece) : null;
+            var level = kind.Find(doc, bar) is { } piece ? FormSheet.LevelOf(piece) : null;
             return FormSheet.Create(doc, level ?? throw new InvalidOperationException($"{kind.One} {bar} não está num pavimento."), own, titleBlock);
         }
 
@@ -122,13 +138,13 @@ internal static class PieceSheets
     /// <summary>
     /// Junta as peças iguais, na ordem dada: elas saem num desenho só, "V37 = V45". O Revit também não dá vistas próprias a montagens iguais.
     /// </summary>
-    private static List<List<int>> Twins(Document doc, IReadOnlyList<int> bars)
+    private static List<List<int>> Twins(Document doc, Kind kind, IReadOnlyList<int> bars)
     {
-        var (hosts, groups) = (ModelReader.Bars(doc), new List<(RevitPieceShape? Shape, List<int> Bars)>());
+        var groups = new List<(RevitPieceShape? Shape, List<int> Bars)>();
         foreach (var bar in bars)
         {
             // A que já tem montagem ou folha fica sozinha, para o aviso ser só dela.
-            var host = hosts.Find(b => BarNumbers.Of(b) == bar);
+            var host = kind.Find(doc, bar);
             var shape = host is null || host.AssemblyInstanceId != ElementId.InvalidElementId || SheetOf(doc, host) is not null ? null : ShapeOf(doc, host);
             if (shape is not null && groups.Find(g => g.Shape?.SameAs(shape) == true) is { Bars: { } equal })
                 equal.Add(bar);
@@ -139,28 +155,34 @@ internal static class PieceSheets
         return groups.ConvertAll(g => g.Bars);
     }
 
-    private static string Title(Kind kind, IEnumerable<int> bars) => string.Join(" = ", bars.Select(b => $"{kind.Code}{b}"));
+    private static string Title(Document doc, Kind kind, IEnumerable<int> bars) => string.Join(" = ", bars.Select(b => kind.NameOf(doc, b)));
 
     private static List<Rebar> RebarsOf(Document doc, IEnumerable<ElementId> hosts) => RebarWriter.Existing(doc, hosts.ToHashSet()).Select(doc.GetElement).Cast<Rebar>().ToList();
 
     /// <summary>A peça e as barras dela no eixo da própria peça, para comparar com as outras.</summary>
-    private static RevitPieceShape ShapeOf(Document doc, FamilyInstance host)
+    private static RevitPieceShape ShapeOf(Document doc, Element host)
     {
-        using var own = host.GetTransform().Inverse;
-        var corners = (host.Location is LocationCurve { Curve: Line line } && host.StructuralType == StructuralType.Beam ? WholeCorners(host, line.Direction) : Corners(host)).ConvertAll(own.OfPoint);
+        var foundation = ModelReader.IsFoundation(host);
+        using var own = foundation ? FoundationSheet.AxesOf(doc, host).Inverse : ((FamilyInstance)host).GetTransform().Inverse;
+        var corners = (host is FamilyInstance { StructuralType: StructuralType.Beam, Location: LocationCurve { Curve: Line line } } beam ? WholeCorners(beam, line.Direction) : Corners(host)).ConvertAll(own.OfPoint);
         var middle = Middle(corners);
         double[] Values(XYZ p) => [Millimeters(p.X), Millimeters(p.Y), Millimeters(p.Z)];
         double[] At(Rebar bar, int index) => Values(Middle(Axis(bar, index).ConvertAll(own.OfPoint)) - middle);
         var size = new[] { XYZ.BasisX, XYZ.BasisY, XYZ.BasisZ }.Select(a => Millimeters(Extent(corners, a)));
-        // A folha do pilar cota o nível do pé e do topo.
-        if (host.StructuralType == StructuralType.Column)
+        // As folhas do pilar e da fundação cotam o nível do pé e do topo.
+        if (foundation || host is FamilyInstance { StructuralType: StructuralType.Column })
             size = size.Append(Millimeters(Corners(host).Min(p => p.Z)));
-        return new(host.GetTypeId().ToString(), size.ToList(), RebarsOf(doc, [host.Id]).ConvertAll(b => new RevitPieceBars($"{MarkOf(b)}/{b.GetTypeId()}/{b.NumberOfBarPositions}",
-            [.. At(b, 0), .. At(b, b.NumberOfBarPositions - 1), Millimeters(b.get_Parameter(BuiltInParameter.REBAR_ELEM_LENGTH)?.AsDouble() ?? 0)])));
+        var number = BarNumbers.Of(host);
+        var piles = foundation && number is { } id ? ModelReader.Piles(doc, id) : [];
+        // A marca da fundação leva o número dela ("F3.1"), e as iguais têm números diferentes.
+        string Mark(Rebar bar) => MarkOf(bar) is var mark && foundation && mark.StartsWith($"F{number}.", StringComparison.Ordinal) ? mark[(mark.IndexOf('.', StringComparison.Ordinal) + 1)..] : mark;
+        return new(host.GetTypeId().ToString(), size.ToList(), [.. piles.Select(p => new RevitPieceBars($"estaca/{p.GetTypeId()}", Values(own.OfPoint(((LocationPoint)p.Location).Point) - middle))),
+            .. RebarsOf(doc, [host.Id]).Select(b => new RevitPieceBars($"{Mark(b)}/{b.GetTypeId()}/{b.NumberOfBarPositions}",
+            [.. At(b, 0), .. At(b, b.NumberOfBarPositions - 1), Millimeters(b.get_Parameter(BuiltInParameter.REBAR_ELEM_LENGTH)?.AsDouble() ?? 0)]))]);
     }
 
     /// <summary>Folha que já conta as barras desta peça; nula se não há.</summary>
-    private static ViewSheet? SheetOf(Document doc, Element host)
+    internal static ViewSheet? SheetOf(Document doc, Element host)
     {
         var key = RebarsOf(doc, [host.Id]).Select(SheetKey.Of).FirstOrDefault(k => k.Length > 0);
         if (key is null)
@@ -175,7 +197,7 @@ internal static class PieceSheets
     private static bool Add(Document doc, Kind kind, ViewSheet sheet, RevitSheetArea area, RevitSheetShelves shelves, List<int> twins, List<string> warnings, double[] parts)
     {
         var bar = twins[0];
-        var host = ModelReader.Bars(doc).Find(b => BarNumbers.Of(b) == bar) ?? throw new InvalidOperationException($"{kind.One} {bar} não está no projeto.");
+        var host = kind.Find(doc, bar) ?? throw new InvalidOperationException($"{kind.One} {bar} não está no projeto.");
         if (SheetOf(doc, host) is { } drawn)
             throw new InvalidOperationException($"{kind.One} {bar} já está na folha {drawn.SheetNumber}. Para refazer, apague a folha, as tabelas e as montagens dela.");
         foreach (var part in parts)
@@ -183,7 +205,9 @@ internal static class PieceSheets
             var own = new List<string>();
             using var one = new TransactionGroup(doc, $"{kind.One} {bar}");
             one.Start();
-            var assembly = Assemble(doc, kind.One, host, bar, own);
+            var assembly = Assemble(doc, kind.One, host, bar, own, kind.With?.Invoke(doc, bar));
+            if (kind.Axes is { } axes)
+                Do(doc, "Orientação da montagem", () => ((AssemblyInstance)doc.GetElement(assembly)).SetTransform(axes(doc, host)));
             var ports = new List<Viewport>();
             Do(doc, "Vistas", () =>
             {
@@ -193,7 +217,7 @@ internal static class PieceSheets
                 doc.Regenerate();
                 ports = sheet.GetAllViewports().Where(p => !before.Contains(p)).OrderBy(p => p.Value).Select(doc.GetElement).Cast<Viewport>().ToList();
                 if (twins.Count > 1)
-                    doc.GetElement(ports[0].ViewId).get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set(Title(kind, twins));
+                    doc.GetElement(ports[0].ViewId).get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set(Title(doc, kind, twins));
             });
 
             var fits = false;
@@ -352,17 +376,14 @@ internal static class PieceSheets
     /// <summary>Numera as barras, afasta as etiquetas, põe as tabelas e dá nome à folha.</summary>
     private static void Close(Document doc, Kind kind, ViewSheet sheet, RevitSheetArea area, List<int> pieces, List<string> warnings)
     {
-        var key = $"{kind.Code}{pieces[0]}";
+        var key = kind.NameOf(doc, pieces[0]);
         Do(doc, "Números das barras", () =>
         {
-            var hosts = ModelReader.Bars(doc).Where(b => BarNumbers.Of(b) is { } n && pieces.Contains(n)).Select(b => b.Id);
-            // De uma folha apagada antes, a barra ainda pode ter o mesmo nome.
-            SheetKey.Set(doc, "", SheetKey.BarsOf(doc, key));
-            SheetKey.Set(doc, key, RebarsOf(doc, hosts));
+            Claim(doc, key, RebarsOf(doc, pieces.Select(p => kind.Find(doc, p)).OfType<Element>().Select(e => e.Id)));
             Renumber(doc, sheet, warnings);
             pieces.Sort();
             // Curto: no carimbo do projeto cabem uns 25 caracteres numa linha.
-            sheet.Name = pieces.Count == 1 ? $"Armação {kind.Of} {pieces[0]}" : $"{char.ToUpperInvariant(kind.Many[4])}{kind.Many[5..]} {Names(kind.Code, pieces)}";
+            sheet.Name = pieces.Count == 1 ? $"Armação {kind.Of} {pieces[0]}" : $"{char.ToUpperInvariant(kind.Many[4])}{kind.Many[5..]} {Names(pieces, p => kind.NameOf(doc, p))}";
         });
         Do(doc, "Lugar das etiquetas", () =>
         {
@@ -370,6 +391,26 @@ internal static class PieceSheets
                 Try(warnings, $"Lugar das etiquetas em {view.Name}", () => SheetArrange.Labels(doc, view));
         });
 
+        PutTables(doc, sheet, area, key, warnings);
+    }
+
+    /// <summary>Títulos e tabelas-modelo no projeto, antes da folha: eles abrem as próprias transações.</summary>
+    internal static void Prepare(Document doc, List<string> warnings)
+    {
+        Titles(doc, warnings);
+        Try(warnings, "Tabelas do aço", () => CopyTables(doc));
+    }
+
+    /// <summary>Põe as barras na folha <paramref name="key"/>. De uma folha apagada antes, outra ainda pode ter o mesmo nome.</summary>
+    internal static void Claim(Document doc, string key, IEnumerable<Rebar> bars)
+    {
+        SheetKey.Set(doc, "", SheetKey.BarsOf(doc, key));
+        SheetKey.Set(doc, key, bars);
+    }
+
+    /// <summary>A relação e o resumo do aço da folha, na coluna à direita do campo dos desenhos.</summary>
+    internal static void PutTables(Document doc, ViewSheet sheet, RevitSheetArea area, string key, List<string> warnings)
+    {
         var tables = new List<ViewSchedule>();
         Do(doc, "Tabelas do aço", () => Try(warnings, "Tabelas do aço", () => tables.AddRange([ScheduleOf(doc, List, key, warnings), ScheduleOf(doc, Summary, key, warnings)])));
         var top = area.Y + area.Height;
@@ -387,8 +428,8 @@ internal static class PieceSheets
             warnings.Add($"Folha {sheet.SheetNumber}: as tabelas do aço passam do campo livre. Crie as folhas com menos peças de cada vez.");
     }
 
-    private static string Names(string code, List<int> pieces) => pieces.Count > 2 && pieces[^1] - pieces[0] == pieces.Count - 1 ? $"{code}{pieces[0]} a {code}{pieces[^1]}"
-        : string.Join(", ", pieces.Take(pieces.Count > 3 ? 2 : 3).Select(p => $"{code}{p}")) + (pieces.Count > 3 ? $" e mais {pieces.Count - 2}" : "");
+    private static string Names(List<int> pieces, Func<int, string> name) => pieces.Count > 2 && pieces[^1] - pieces[0] == pieces.Count - 1 && pieces.All(p => name(p)[0] == name(pieces[0])[0])
+        ? $"{name(pieces[0])} a {name(pieces[^1])}" : string.Join(", ", pieces.Take(pieces.Count > 3 ? 2 : 3).Select(name)) + (pieces.Count > 3 ? $" e mais {pieces.Count - 2}" : "");
 
     /// <summary>O número seguinte ao maior das folhas do projeto que são só número.</summary>
     internal static string NextNumber(Document doc, ViewSheet but)
@@ -415,19 +456,40 @@ internal static class PieceSheets
     {
         var drawn = sheet.GetAllViewports().OrderBy(p => p.Value).Select(p => (doc.GetElement(((Viewport)doc.GetElement(p)).ViewId) as View)?.AssociatedAssemblyInstanceId).OfType<ElementId>().Distinct()
             .Select(doc.GetElement).OfType<AssemblyInstance>().SelectMany(a => a.GetMemberIds().Select(doc.GetElement).OfType<Rebar>().OrderBy(MarkOf, StringComparer.Ordinal)).ToList();
+        if (drawn.Count == 0)
+        {
+            // A folha das lajes não tem montagem: vale o nível das barras dela.
+            SlabSheet.Renumber(doc, KeyOn(doc, sheet));
+            return;
+        }
+
         // As iguais às desenhadas entram depois delas, e a barra que chegou por último ainda não tem a folha gravada.
         var key = drawn.Select(SheetKey.Of).FirstOrDefault(k => k.Length > 0) ?? "";
         var hosts = SheetKey.BarsOf(doc, key).Select(b => b.GetHostId()).Concat(drawn.Select(b => b.GetHostId())).ToHashSet();
-        var others = hosts.Except(drawn.Select(b => b.GetHostId())).Select(doc.GetElement).OfType<FamilyInstance>().ToList();
+        var others = hosts.Except(drawn.Select(b => b.GetHostId())).Select(doc.GetElement).OfType<Element>().ToList();
         List<Rebar> bars = [.. drawn, .. RebarsOf(doc, others.Select(o => o.Id)).OrderBy(MarkOf, StringComparer.Ordinal)];
         SheetKey.Set(doc, key, bars);
         if (others.Count > 0)
         {
-            var shapes = drawn.Select(b => b.GetHostId()).Distinct().Select(doc.GetElement).OfType<FamilyInstance>().Select(h => ShapeOf(doc, h)).ToList();
+            var shapes = drawn.Select(b => b.GetHostId()).Distinct().Select(doc.GetElement).OfType<Element>().Select(h => ShapeOf(doc, h)).ToList();
             warnings.AddRange(others.Where(o => ShapeOf(doc, o) is var shape && !shapes.Exists(shape.SameAs))
-                .Select(o => $"{(o.StructuralType == StructuralType.Beam ? "A viga" : "O pilar")} {BarNumbers.Of(o)} deixou de ser igual ao desenho da folha {sheet.SheetNumber}. As tabelas estão certas; refaça a folha para o desenho."));
+                .Select(o => $"{(ModelReader.IsFoundation(o) ? "A fundação" : o is FamilyInstance { StructuralType: StructuralType.Beam } ? "A viga" : "O pilar")} {BarNumbers.Of(o)} deixou de ser igual ao desenho da folha {sheet.SheetNumber}. As tabelas estão certas; refaça a folha para o desenho."));
         }
 
+        Number(doc, bars);
+    }
+
+    /// <summary>A folha, como está gravada nas barras, pelo nome das tabelas dela.</summary>
+    private static string KeyOn(Document doc, ViewSheet sheet)
+    {
+        using var collector = new FilteredElementCollector(doc, sheet.Id);
+        var name = collector.OfClass(typeof(ScheduleSheetInstance)).Cast<ScheduleSheetInstance>().Select(c => doc.GetElement(c.ScheduleId)).OfType<ViewSchedule>().FirstOrDefault(IsSheetTable)?.Name ?? "";
+        return name.Split(" - ", 2) is [_, var key] ? key : "";
+    }
+
+    /// <summary>Numera em sequência as barras de uma folha, na ordem dada.</summary>
+    internal static void Number(Document doc, List<Rebar> bars)
+    {
         var numbers = RevitBarNumbering.Assign(bars.ConvertAll(b => Describe(doc, b)));
         foreach (var (bar, number) in bars.Zip(numbers))
             RebarMarks.Show(bar, $"N{number}");

@@ -111,6 +111,80 @@ public class SteelMemberDesignerDoubleAngleTests
         Assert.Equal(50 / expected, r.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization, 9);
     }
 
+    /// <summary>
+    /// O espaçamento das presilhas reprova a barra, não só aparece na trilha. NBR 8800:2024, 5.3.6.1: ℓ/r_min de uma
+    /// cantoneira até 3/4 da maior esbeltez da composta e pelo menos duas ligações intermediárias (ℓ ≤ L/3); na tração,
+    /// 5.2.8.2: ℓ/r_min ≤ 300. Conta à mão com as propriedades do catálogo.
+    /// </summary>
+    [Fact]
+    public void Espacamento_das_presilhas_e_verificacao_propria()
+    {
+        var section = BuiltUpSections.DoubleAngleT(Angle, Gap);
+        var overall = Math.Max(2 / section.Rx, 2 / section.Ry);
+
+        var ok = Check(CompositeConnection.BattenPlates, [new(0, -50, 0, 0, 0, 0, 0), new(2, -50, 0, 0, 0, 0, 0)], new() { ["BattenSpacing"] = 500 });
+        var u = ok.Checks.Single(c => c.Id == "nbr8800.composta.espacamento").Utilization;
+        Assert.Equal(Math.Max(0.5 / Angle.MinRadius / (0.75 * overall), 0.5 / (2.0 / 3)), u, 9);
+
+        // Uma presilha só no meio de 2 m: faltam ligações (ℓ = 1 m > L/3).
+        var few = Check(CompositeConnection.BattenPlates, [new(0, -50, 0, 0, 0, 0, 0), new(2, -50, 0, 0, 0, 0, 0)], new() { ["BattenSpacing"] = 1000 });
+        Assert.True(few.Checks.Single(c => c.Id == "nbr8800.composta.espacamento").Utilization >= 1.5 - 1e-9);
+
+        // Tracionada, 6 m com solda a cada 5 m: ℓ/r_min acima de 300.
+        var pulled = Check(CompositeConnection.IntermittentWeld, [new(0, 50, 0, 0, 0, 0, 0), new(6, 50, 0, 0, 0, 0, 0)], new() { ["WeldSpacing"] = 5000, ["WeldLength"] = 50, ["WeldLeg"] = 5 }, length: 6);
+        var t = pulled.Checks.Single(c => c.Id == "nbr8800.composta.espacamento");
+        Assert.Equal(5 / Angle.MinRadius / 300, t.Utilization, 9);
+        Assert.Equal("5.2.8.2", t.Reference.Item);
+        // Trecho de 50 mm com perna de 5 mm: mínimo max(4 · 5; 40) = 40 mm (6.2.6.2.4).
+        Assert.Equal(40.0 / 50, pulled.Checks.Single(c => c.Id == "nbr8800.composta.solda").Utilization, 9);
+        var shortWeld = Check(CompositeConnection.IntermittentWeld, [new(0, 50, 0, 0, 0, 0, 0), new(2, 50, 0, 0, 0, 0, 0)], new() { ["WeldSpacing"] = 500, ["WeldLength"] = 30, ["WeldLeg"] = 8 });
+        Assert.Equal(40.0 / 30, shortWeld.Checks.Single(c => c.Id == "nbr8800.composta.solda").Utilization, 9);
+        Assert.Contains(ok.Notes, n => n.Id == "COMPOSTA_LIGACAO_PONTAS");
+
+    }
+
+    /// <summary>
+    /// Fluxo de cisalhamento entre as cantoneiras com V_y (NBR 8800:2024, Tabela 9 e 6.5.5), conta à mão: q = V·Q/I com
+    /// Q = A·(g/2 + x̄) de uma cantoneira e I = 2·(I_0 + A·(g/2 + x̄)²) (Timoshenko e Gere, Mecânica dos Sólidos, v. 1,
+    /// cap. 5, fluxo de cisalhamento); cada trecho de solda leva q·ℓ contra o filete 0,6·0,707·w·ℓ_w·485 MPa/1,35 e o
+    /// metal-base 0,6·f_y·t·ℓ_w/1,10. Com presilhas, a força vai na pendência.
+    /// </summary>
+    [Fact]
+    public void Fluxo_de_cisalhamento_entre_as_cantoneiras()
+    {
+        MemberCheckResult Run(CompositeConnection c, Dictionary<string, double> mm)
+        {
+            var data = new CompositeData { Separation = Gap * 1e3, WeldSpacing = mm.GetValueOrDefault("WeldSpacing"), WeldLength = mm.GetValueOrDefault("WeldLength"), WeldLeg = mm.GetValueOrDefault("WeldLeg"), BattenSpacing = mm.GetValueOrDefault("BattenSpacing") };
+            mm["Separation"] = Gap * 1e3;
+            var section = new CompositeSection(L.Profile, CompositeArrangement.DoubleTee, c, data).ToCoreSection() with
+            {
+                Profile = new CatalogReference(L.Catalog.Name, L.Profile.Designation) { Arrangement = "DoubleTee", Connection = c.ToString(), Data = mm },
+            };
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 2, 0, 0), section, SteelGrades.A36.ToCoreMaterial())
+            {
+                Design = new MemberDesign { LateralBuckling = new() { Top = new() { UnbracedLength = 2 }, Bottom = new() { UnbracedLength = 2 } } },
+            });
+            return Assert.Single(new SteelMemberDesigner().Check(model, new Forces([new(0, -20, 15, 0, 0, 0, 0), new(1, -20, 0, 0, 0, 0, 7.5), new(2, -20, -15, 0, 0, 0, 0)])));
+        }
+
+        var d = Gap / 2 + Angle.Xc;
+        var q = Angle.Area * d;
+        var inertia = 2 * (L.Profile.Properties.Iy + Angle.Area * d * d);
+        var force = 15 * q / inertia * 0.5;
+        var weld = 0.6 * Math.Sqrt(0.5) * 0.005 * 0.06 * 485e3 / 1.35;
+        var basePlate = 0.6 * 250e3 * Angle.Thickness * 0.06 / 1.10;
+        var welded = Run(CompositeConnection.IntermittentWeld, new() { ["WeldSpacing"] = 500, ["WeldLength"] = 60, ["WeldLeg"] = 5 });
+        // I pelo contorno do catálogo contra os eixos paralelos: diferença de arredondamento só.
+        Assert.Equal(1.0, welded.Checks.Single(c => c.Id == "nbr8800.composta.fluxo").Utilization / (force / Math.Min(weld, basePlate)), 3);
+        Assert.DoesNotContain(welded.Notes, n => n.Id == "COMPOSTA_FLUXO_CISALHAMENTO");
+
+        var battens = Run(CompositeConnection.BattenPlates, new() { ["BattenSpacing"] = 500 });
+        var note = Assert.Single(battens.Notes, n => n.Id == "COMPOSTA_FLUXO_CISALHAMENTO");
+        Assert.True(PendingChecks.IsPending(note));
+        Assert.Contains(force.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), note.Message, StringComparison.Ordinal);
+    }
+
     // Sem o espaçamento, o aviso diz o que falta, não que a disposição não é verificada.
     [Theory]
     [InlineData(CompositeConnection.BattenPlates, "presilhas")]

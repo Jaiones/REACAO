@@ -188,4 +188,57 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Null(_s.Vm.Session.Document.Members[1].Modifiers);
         Assert.Equal(1, _s.Vm.Session.Document.Plates[1].StiffnessFactor);
     }
+
+    /// <summary>
+    /// Planilha do quantitativo do concreto (pedido do coordenador, 25/12): cada elemento numa linha e os totais batendo
+    /// com o modelo. Pórtico com dois pilares 25 × 25 × 3 m e viga 20 × 50 × 5 m: volume 2·0,1875 + 0,5 = 0,875 m³; fôrma
+    /// dos pilares 4 faces (2·0,5·3 m² cada) e da viga fundo e lados ((0,2 + 2·0,5)·5 = 6 m²), 12 m² ao todo.
+    /// </summary>
+    [Fact]
+    public void Concrete_quantities_spreadsheet_matches_the_model()
+    {
+        var c30 = Concrete.FromFck(30).ToCoreMaterial();
+        var m = new StructuralModel();
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 0, 0, 3);
+        m.AddNode(3, 5, 0, 3);
+        m.AddNode(4, 5, 0, 0);
+        var column = new RectangleSection(0.25, 0.25).ToCoreSection();
+        foreach (var (id, a, b) in new[] { (1, 1, 2), (3, 4, 3) })
+            m.AddMember(new Member(id, m.GetNode(a), m.GetNode(b), column, c30) { Design = new MemberDesign { Role = MemberRole.Column } });
+        m.AddMember(new Member(2, m.GetNode(2), m.GetNode(3), new RectangleSection(0.2, 0.5).ToCoreSection(), c30) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        m.AddSupport(new Support(m.GetNode(1), [true, true, true, true, true, true]));
+        m.AddSupport(new Support(m.GetNode(4), [true, true, true, true, true, true]));
+        var q = new LoadCase("Q");
+        q.Add(new MemberUniformLoad(m.GetMember(2), LoadDirection.GlobalZ, -20));
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.4));
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(m));
+        _s.Vm.RunAnalysisNow();
+        _s.Vm.OpenConcreteElement(2);
+        var vm = _s.Vm.ConcreteModule!;
+        Assert.False(vm.ExportQuantitiesCommand.CanExecute(null)); // nada calculado ainda
+        vm.ComputeQuantitiesCommand.Execute(null);
+        Assert.True(vm.ExportQuantitiesCommand.CanExecute(null));
+
+        var tables = vm.QuantitiesCsv()!.Split('#', StringSplitOptions.RemoveEmptyEntries)
+            .ToDictionary(t => t[..t.IndexOf('\n')].Trim(), t => t.Split('\n', StringSplitOptions.RemoveEmptyEntries).Skip(2).Select(r => r.Split(';')).ToList());
+        var br = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+        double N(string cell) => cell.Length == 0 ? 0 : double.Parse(cell, br);
+        var elements = tables["Concreto por elemento"];
+        var total = elements.Single(r => r[0] == "total");
+        var rows = elements.Where(r => r[0] != "total").ToList();
+        Assert.Equal(["pilar", "viga", "pilar"], rows.Select(r => r[0]));
+        Assert.Equal(0.875, N(total[2]), 9);
+        Assert.Equal(12, N(total[3]), 9);
+        Assert.Equal(rows.Sum(r => N(r[2])), N(total[2]), 9);
+        Assert.Equal(rows.Sum(r => N(r[3])), N(total[3]), 9);
+        Assert.Equal(rows.Sum(r => N(r[4])), N(total[4]), 6);
+        Assert.True(N(total[4]) > 0, "o aço dos elementos detalhados entra na planilha");
+
+        // O aço por bitola soma o mesmo que os elementos.
+        var bars = tables["Aço por bitola"];
+        Assert.Equal(bars.Where(r => r[0] != "total").Sum(r => N(r[2])), N(bars.Single(r => r[0] == "total")[2]), 6);
+        Assert.Equal(N(total[4]), N(bars.Single(r => r[0] == "total")[2]), 6);
+    }
 }

@@ -159,7 +159,7 @@ public static partial class ProjectMemorial
             .Where(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning && m.Code != AnalysisRunner.CombinationsMissingCode && m.Code != memoryShort)
             .Select(m => $"Cálculo: {m.Text}").Distinct()).ToList();
         data = data with { Criteria = data.Criteria with { Options = data.Criteria.Options.Select(o => o with { Value = OptionLabel(o.Value) }).ToList() } };
-        var doc = new ApostilaDocument(level, data, elements) { Chapters = chapters, Outside = outside };
+        var doc = new ApostilaDocument(level, data, elements) { Chapters = chapters, Outside = outside, Project = document.Project };
         var conclusion = incomplete ?? (ultimate || document.Members.Count == 0 ? null : "Nada foi verificado: o cálculo não tem combinação última (ELU). Gere as combinações e calcule de novo.");
         doc = doc with { Opening = [Summary(document, elements, ultimateNames, supports, doc.PendingSummary().Count, conclusion, chapters, loadsOutside)] };
         if (level != ApostilaLevel.Tutorial)
@@ -245,7 +245,10 @@ public static partial class ProjectMemorial
     {
         if (model.Connections.Count == 0)
             yield break;
-        foreach (var r in ConnectionChecks.Run(model, forces))
+        // Do mesmo cálculo, a verificação já feita pela leitura das ligações (sobre o modelo calculado) vale aqui.
+        var checks = forces is Results.ResultDesignForces rd && rd.Set.Model?.Connections.Count == model.Connections.Count
+            ? rd.ConnectionChecks() : ConnectionChecks.Run(model, forces);
+        foreach (var r in checks)
         {
             var c = r.Connection;
             var name = $"Ligação {c.Id} ({Kind(c)}, nó {c.Node})";
@@ -317,6 +320,7 @@ public static partial class ProjectMemorial
             Group = FoundationGroup,
             Member = null,
             Node = r.Node,
+            Figure = FoundationFigure.Svg(r.Foundation, id => model.Nodes.FirstOrDefault(n => n.Id == id) is { } n ? (n.X, n.Y) : null),
         }).Concat(SlabChecks.PileGroups(model, set).Select(r => ApostilaElement.From(r.Result) with
         {
             Name = $"Grupo de estacas {r.Group.Id} ({r.Piles.Count} estacas de {N(r.Group.Diameter)} m)",
@@ -416,7 +420,7 @@ public static partial class ProjectMemorial
         var paragraphs = new List<string>
         {
             "Coeficientes de pressão externa calculados pelo túnel virtual, com o OpenFOAM instalado pelo usuário: RANS " +
-            "permanente com k-ω SST, edificação isolada em terreno plano, domínio com 5H a montante e 15H a jusante (COST 732). " +
+            "permanente com k-ω SST, edificação isolada em terreno plano, domínio com 10H a montante e 15H a jusante (COST 732, com a entrada no dobro do mínimo). " +
             "O perfil de entrada é o Vk(z) da NBR 6123 pela categoria de rugosidade, com z0 equivalente. O Cp de cada pano é a " +
             "média da pressão nas últimas 40% das iterações sobre ½·Vk(h)², com o desvio padrão (σ) nessas iterações.",
             "O RANS permanente tende a dar menos sucção que a real nas zonas de separação (beirais, cantos e cobertura). Por isso o " +
@@ -476,8 +480,8 @@ public static partial class ProjectMemorial
             foreach (var d in directions)
             {
                 var at = g.Cases.Where(c => c.Case.WindOrigin!.Direction == d).ToList();
-                var zero = at.Single(c => c.Case.WindOrigin!.Cpi == 0).Case.PanelLoads.ToDictionary(l => l.Panel, l => l.Value);
-                foreach (var l in at.Single(c => c.Case.WindOrigin!.Cpi == 1).Case.PanelLoads)
+                var zero = at.First(c => c.Case.WindOrigin!.Cpi == 0).Case.PanelLoads.ToDictionary(l => l.Panel, l => l.Value);
+                foreach (var l in at.First(c => c.Case.WindOrigin!.Cpi == 1).Case.PanelLoads) // o da norma vem antes do "canto"
                     if (zero.TryGetValue(l.Panel, out var l0) && Math.Abs(l.Value - l0) > 1e-12)
                         result[(d, l.Panel)] = -l0 / (l.Value - l0);
             }

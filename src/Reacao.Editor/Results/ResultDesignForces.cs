@@ -32,8 +32,21 @@ public sealed class ResultDesignForces : IDesignForces
     private readonly Lazy<ILookup<int, int>> _touching;
     private readonly Lazy<HashSet<int>> _held;
 
+    /// <summary>Resultado de onde vêm os esforços.</summary>
+    public ResultSet Set { get; }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ResultSet, IReadOnlyList<Reacao.Connections.Design.ConnectionCheckResult>> ConnectionChecksCache = new();
+
+    /// <summary>
+    /// Verificação das ligações deste resultado, feita uma vez: a leitura das ligações e o memorial do mesmo cálculo
+    /// repetiam os elementos finitos dos nós (no galpão do teste, 70 s cada).
+    /// </summary>
+    public IReadOnlyList<Reacao.Connections.Design.ConnectionCheckResult> ConnectionChecks() =>
+        ConnectionChecksCache.GetValue(Set, _ => Reacao.Connections.Design.ConnectionChecks.Run(_model, this));
+
     public ResultDesignForces(ResultSet set)
     {
+        Set = set;
         _model = set.Model ?? throw new ArgumentException("Resultado sem modelo de análise.", nameof(set));
         // Comprimentos do documento: com desaprumo a barra calculada é um pouco mais longa, e a seção da ponta cairia fora
         // do trecho destravado (a norma ficava com C_b = 1 justo no maior momento).
