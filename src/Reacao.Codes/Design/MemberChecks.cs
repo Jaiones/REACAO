@@ -166,11 +166,13 @@ public sealed record MemberCheckResult(
 public interface IMemberDesigner
 {
     /// <summary>Verifica as barras pedidas (todas quando <paramref name="memberIds"/> é nulo).</summary>
+    /// <param name="memberChecked">Chamado a cada barra pronta, de várias threads ao mesmo tempo.</param>
     IReadOnlyList<MemberCheckResult> Check(
         StructuralModel model,
         IDesignForces forces,
         IReadOnlyCollection<int>? memberIds = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        Action? memberChecked = null);
 }
 
 /// <summary>Percurso comum das fachadas: as barras não dependem umas das outras e são verificadas em paralelo.</summary>
@@ -178,13 +180,21 @@ internal static class MemberChecksRunner
 {
     /// <summary>Verifica as barras pedidas (todas quando <paramref name="memberIds"/> é nulo), na ordem do número.</summary>
     public static IReadOnlyList<MemberCheckResult> Each(
-        StructuralModel model, IReadOnlyCollection<int>? memberIds, CancellationToken cancellationToken, Func<Member, MemberCheckResult> check)
+        StructuralModel model, IReadOnlyCollection<int>? memberIds, CancellationToken cancellationToken, Action? memberChecked, Func<Member, MemberCheckResult> check)
     {
         var wanted = memberIds?.ToHashSet();
         try
         {
-            return model.Members.Where(m => wanted is null || wanted.Contains(m.Id)).OrderBy(m => m.Id).ToList()
-                .AsParallel().AsOrdered().WithCancellation(cancellationToken).Select(m => PendingChecks.WithWebOpenings(m, check(m))).ToList();
+            // Uma barra por vez para cada thread: barras vizinhas custam parecido, e repartir a lista em faixas iguais deixava
+            // uma thread com todas as demoradas.
+            var members = model.Members.Where(m => wanted is null || wanted.Contains(m.Id)).OrderBy(m => m.Id).ToList();
+            return System.Collections.Concurrent.Partitioner.Create(members, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering)
+                .AsParallel().AsOrdered().WithCancellation(cancellationToken).Select(m =>
+                {
+                    var result = PendingChecks.WithWebOpenings(m, check(m));
+                    memberChecked?.Invoke();
+                    return result;
+                }).ToList();
         }
         catch (AggregateException e)
         {
