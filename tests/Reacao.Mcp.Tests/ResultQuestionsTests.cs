@@ -10,6 +10,8 @@ namespace Reacao.Mcp.Tests;
 /// momento" e "o que muda se o vento for 40 m/s". Cada resposta traz a barra, a combinação e o item da norma, com os
 /// números da aba de verificações; nada é calculado pelo assistente. Galpão pequeno de 10 × 10 m com vento da NBR 6123.
 /// </summary>
+// sem rodar junto com os outros: o cálculo guardado é um só para o processo, e outro teste em paralelo o trocaria
+[Collection(nameof(AnalysisCacheTests))]
 public sealed class ResultQuestionsTests
 {
     private const string Wind = """{"tipo":"gerar_vento","v0":{v0},"cpi":[0],"direcoes":[0,90],"categoria":"II"}""";
@@ -38,30 +40,20 @@ public sealed class ResultQuestionsTests
     });
 
     /// <summary>
-    /// Tempo de cada pergunta, como o cliente faz em sequência no mesmo arquivo: a primeira leitura calcula; as seguintes
-    /// usam o cálculo guardado. Os números (máquina de 4 núcleos da nuvem) estão em docs/assistente-baterias.md.
+    /// Perguntas em sequência no mesmo arquivo, como o cliente faz: a primeira calcula, as seguintes usam o cálculo
+    /// guardado. Conta as análises, não o tempo: o relógio do CI varia mais que a diferença (80 contra 52 ms).
     /// </summary>
     [Fact]
     public void Perguntas_em_sequencia_reaproveitam_o_calculo()
     {
         var path = Shed.Value;
-        var times = new List<(string What, double Ms)>();
-        T Timed<T>(string what, Func<T> run)
-        {
-            var w = System.Diagnostics.Stopwatch.StartNew();
-            var r = run();
-            times.Add((what, w.Elapsed.TotalMilliseconds));
-            return r;
-        }
-
-        var column = Timed("pilar mais crítico (calcula)", () => DesignTools.Checks(path, limite: 1, funcao: "pilar")).Barras.Single();
-        Timed("de onde veio o momento", () => DesignTools.ForceOrigin(column.No, path: path));
-        Timed("todas as verificações", () => DesignTools.Checks(path, limite: 40));
-        Timed("vento de 40 m/s", () => ProposalTools.Analyze(ProposalTools.Read("[" + Wind.Replace("{v0}", "40") + "]"), path));
-        foreach (var (what, ms) in times)
-            TestContext.Current.TestOutputHelper?.WriteLine($"{what}: {ms:0} ms");
-        // com o cálculo guardado, a segunda pergunta não refaz a análise: fica bem abaixo da primeira
-        Assert.True(times[1].Ms < times[0].Ms, string.Join("; ", times.Select(t => $"{t.What} {t.Ms:0} ms")));
+        var column = DesignTools.Checks(path, limite: 1, funcao: "pilar").Barras.Single();
+        var runs = Reacao.Editor.Assistant.AssistantReports.AnalysisRuns;
+        DesignTools.ForceOrigin(column.No, path: path);
+        DesignTools.Checks(path, limite: 40);
+        // o "antes" do vento de 40 m/s também vem do cálculo guardado; o "depois" é um modelo novo, calculado à parte
+        ProposalTools.Analyze(ProposalTools.Read("[" + Wind.Replace("{v0}", "40") + "]"), path);
+        Assert.Equal(runs, Reacao.Editor.Assistant.AssistantReports.AnalysisRuns);
     }
 
     [Fact]

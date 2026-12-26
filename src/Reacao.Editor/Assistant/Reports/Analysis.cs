@@ -20,6 +20,9 @@ public static partial class AssistantReports
     /// </summary>
     public static readonly AsyncLocal<CancellationToken> Cancel = new();
 
+    /// <summary>Quantas análises o <see cref="Analyze"/> rodou de fato (sem as que vieram do cálculo guardado).</summary>
+    public static int AnalysisRuns { get; private set; }
+
     public static ResultSet Analyze(ModelDocument document)
     {
         lock (AnalysisLock)
@@ -27,6 +30,7 @@ public static partial class AssistantReports
             if (lastAnalysis is { } last && ReferenceEquals(last.Document, document))
                 return last.Result;
             var result = AnalysisRunner.Run(document, version: 0, Cancel.Value);
+            AnalysisRuns++;
             lastAnalysis = (document, result);
             return result;
         }
