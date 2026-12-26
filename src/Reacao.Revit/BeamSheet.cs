@@ -55,7 +55,7 @@ public static class BeamSheet
     {
         if (beam.Location is not LocationCurve { Curve: Line line } || Math.Abs(line.Direction.Z) > 1e-3)
             throw new InvalidOperationException($"A viga {bar} não é reta e horizontal: a folha ainda não atende esse caso.");
-        const double Left = 30, SectionMargin = 8, Label = 38;
+        const double Left = 30, SectionMargin = 8, Label = 48;
         var pieces = beam is FamilyInstance one ? Pieces(doc, one) : [];
         var corners = pieces.SelectMany(p => WholeCorners(p, line.Direction)).ToList();
         var stirrups = rebars.Where(IsTransverse).ToList();
