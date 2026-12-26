@@ -76,9 +76,23 @@ public sealed record IfcPlanRevision(IReadOnlyList<IfcPlanChange> Added, IReadOn
     }
 }
 
+/// <summary>
+/// Eixo de uma parede reta no corte (m): a linha do meio da espessura, de ponta a ponta, sem descontar portas e janelas.
+/// </summary>
+public sealed record IfcPlanWall(string Storey, string? Element, double X1, double Y1, double X2, double Y2, double Thickness)
+{
+    public double Length => double.Hypot(X2 - X1, Y2 - Y1);
+}
+
 /// <summary>Planta cortada do IFC: pavimentos em ordem de cota, linhas e avisos do que não foi desenhado.</summary>
 public sealed record IfcPlan(IReadOnlyList<IfcPlanStorey> Storeys, IReadOnlyList<IfcPlanLine> Lines, IReadOnlyList<string> Warnings)
 {
+    /// <summary>Camada dos eixos das paredes (com o pavimento na frente); a máscara a importa oculta.</summary>
+    public const string AxesLayer = "Eixos das paredes";
+
+    /// <summary>Eixos das paredes retas, por pavimento (também desenhados na camada <see cref="AxesLayer"/>).</summary>
+    public IReadOnlyList<IfcPlanWall> Walls { get; init; } = [];
+
     /// <summary>Camada de uma linha do pavimento: "pavimento · classe".</summary>
     public static string Layer(string storey, string ifcClass) => storey + " · " + ifcClass;
 }
@@ -127,6 +141,7 @@ public static class IfcPlanCut
         }
 
         var lines = new List<IfcPlanLine>();
+        var walls = new List<IfcPlanWall>();
         var skipped = new SortedDictionary<string, int>(StringComparer.Ordinal);
         foreach (var element in db.OfType<IfcElement>())
         {
@@ -151,6 +166,13 @@ public static class IfcPlanCut
             var layer = IfcPlan.Layer(storey is null ? NoStorey : Name(storey), element.StepClassName);
             var color = Color(element);
             var segments = faces.SelectMany(f => Cut(f, cut)).ToList();
+            if (element is IfcWall && Axis(segments) is { } axis)
+            {
+                var wall = new IfcPlanWall(storey is null ? NoStorey : Name(storey), element.GlobalId, axis.X1, axis.Y1, axis.X2, axis.Y2, axis.Thickness);
+                walls.Add(wall);
+                lines.Add(new IfcPlanLine(wall.X1, wall.Y1, wall.X2, wall.Y2, IfcPlan.Layer(wall.Storey, IfcPlan.AxesLayer), 0x6080C0));
+            }
+
             // Aberturas (porta, janela) cortadas no mesmo plano: a parede para no vão e fecha nos batentes.
             foreach (var opening in element.HasOpenings.Select(v => v.RelatedOpeningElement).Where(o => o?.Representation is not null))
             {
@@ -176,7 +198,35 @@ public static class IfcPlanCut
             warnings.Add($"{count} forma(s) {kind} não desenhada(s) na planta de referência.");
         if (lines.Count == 0)
             warnings.Add("O arquivo não tem elementos com forma que o Reação saiba cortar (extrusão, malha de faces ou B-rep facetado).");
-        return new IfcPlan(storeys.Select(s => new IfcPlanStorey(Name(s.Storey), s.Elevation)).ToList(), lines, warnings);
+        return new IfcPlan(storeys.Select(s => new IfcPlanStorey(Name(s.Storey), s.Elevation)).ToList(), lines, warnings) { Walls = walls };
+    }
+
+    /// <summary>Faixa de espessura que conta como parede (m): abaixo é revestimento ou shaft, acima o corte não tem eixo único.</summary>
+    private const double MinWallThickness = 0.06, MaxWallThickness = 0.6;
+
+    /// <summary>
+    /// Eixo de parede reta pelo contorno do corte: direção do maior trecho, extensão das pontas nela e meio da espessura.
+    /// Nulo quando o contorno não é de parede reta (espessura grande, ou contorno mais largo que comprido).
+    /// shortcut: parede curva ou em L numa peça só fica sem eixo; dividir pelo contorno quando aparecer em modelo real.
+    /// </summary>
+    internal static (double X1, double Y1, double X2, double Y2, double Thickness)? Axis(List<(double[] A, double[] B)> segments)
+    {
+        if (segments.Count == 0)
+            return null;
+        var (a0, b0) = segments.MaxBy(x => double.Hypot(x.B[0] - x.A[0], x.B[1] - x.A[1]));
+        var len = double.Hypot(b0[0] - a0[0], b0[1] - a0[1]);
+        if (len < 1e-6)
+            return null;
+        var (ux, uy) = ((b0[0] - a0[0]) / len, (b0[1] - a0[1]) / len);
+        var pts = segments.SelectMany(x => new[] { x.A, x.B }).ToList();
+        var s = pts.Select(p => (p[0] - a0[0]) * ux + (p[1] - a0[1]) * uy).ToList();
+        var t = pts.Select(p => -(p[0] - a0[0]) * uy + (p[1] - a0[1]) * ux).ToList();
+        var (sMin, sMax, tMin, tMax) = (s.Min(), s.Max(), t.Min(), t.Max());
+        var thickness = tMax - tMin;
+        if (thickness < MinWallThickness || thickness > MaxWallThickness || sMax - sMin <= thickness)
+            return null;
+        var tMid = (tMin + tMax) / 2;
+        return (a0[0] + ux * sMin - uy * tMid, a0[1] + uy * sMin + ux * tMid, a0[0] + ux * sMax - uy * tMid, a0[1] + uy * sMax + ux * tMid, thickness);
     }
 
 #pragma warning disable CS0618 // Elevation saiu no IFC4.3, mas os arquivos IFC2x3/IFC4 de arquitetura ainda o gravam.
