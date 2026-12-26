@@ -196,6 +196,9 @@ public static class GlobalStability
         return new AlphaResult(alpha, limit, ok, root);
     }
 
+    /// <summary>Termo (Δh/h)·(ΣN_Sd/ΣH_Sd) até o qual o deslocamento contra a força não amplifica nada (B2 = 1).</summary>
+    public const double NegligibleSway = 0.05;
+
     /// <summary>
     /// B2 de cada andar, B2 = 1 / (1 − (1/R_s)·(Δh/h)·(ΣN_Sd/ΣH_Sd)) com R_s = 1 − 0,15·ΣN_pr/ΣN_Sd (Anexo C, C.2.3), e
     /// a classificação pela maior razão entre os deslocamentos de 2ª e 1ª ordem, aproximada pelo maior B2 (4.10.4.8).
@@ -219,9 +222,11 @@ public static class GlobalStability
         foreach (var (given, i) in storeys.Select((s, i) => (s, i + 1)))
         {
             Nbr8800.Positive(given.Height, given.StoreyShear);
-            // Andar sem compressão (a sucção tirou a carga vertical, ou só a cobertura acima): ΣN_Sd·Δh = 0 e B2 = 1, para
-            // qualquer Δh; recusar o deslocamento contra a força dava B2 infinito sem carga para instabilizar.
-            var s = given.AxialLoad == 0 && given.Drift < 0 ? given with { Drift = 0 } : given;
+            // Deslocamento contra a força com (Δh/h)·(ΣN_Sd/ΣH_Sd) desprezível (até 0,05): não há amplificação, e o B2 é 1.
+            // É o andar da altura da treliça na cobertura do galpão (Δh de centésimos de mm, ou ΣN_Sd = 0 na sucção);
+            // recusar dava B2 infinito sem carga para instabilizar. Na instabilidade de 1ª ordem, o termo passa de 1.
+            var s = given.Drift < 0 && given.Height > 0 && given.StoreyShear > 0
+                && -given.Drift / given.Height * given.AxialLoad / given.StoreyShear <= NegligibleSway ? given with { Drift = 0 } : given;
             if (s.Drift < 0 && s.AxialLoad >= 0)
                 throw new ArgumentException($"Andar {i}: o deslocamento de 1ª ordem está contra a força horizontal, e o B2 não se aplica. Confira as cargas verticais e use a análise de 2ª ordem (P-Delta).");
             if (s.Drift < 0 || s.AxialLoad < 0 || s.FrameAxialLoad < 0 || s.FrameAxialLoad > s.AxialLoad)
