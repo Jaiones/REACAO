@@ -99,6 +99,10 @@
   "properties.loads.on": "Cargas",
   "properties.loads.onValue": "{0} carga(s) nestes elementos",
   "properties.loads.select": "Selecionar para editar",
+  "shellLoad.axis.GlobalZ": "Ao longo de Z global (vertical)",
+  "shellLoad.axis.GlobalX": "Ao longo de X global",
+  "shellLoad.axis.GlobalY": "Ao longo de Y global",
+  "shellLoad.axis.tip": "Eixo global da pressão quando ela não é normal à placa; q positivo no sentido do eixo.",
   "load.wholeBeam": "Viga inteira",
   "load.wholeBeam.tip": "O clique num trecho põe a carga em todos os trechos alinhados com ele (a viga contínua de ponta a ponta)."
 }

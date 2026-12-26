@@ -226,6 +226,16 @@ public sealed partial class ToolOptions : ObservableObject
     [ObservableProperty]
     private bool _surfaceNormal;
 
+    /// <summary>Direção da pressão quando não é normal à placa: Z (padrão), X ou Y globais.</summary>
+    public ObservableCollection<Choice<Core.Model.ShellLoadDirection>> SurfaceAxes { get; } = [];
+
+    [ObservableProperty]
+    private Choice<Core.Model.ShellLoadDirection>? _surfaceAxis;
+
+    /// <summary>Direção da pressão na casca: normal (z local) ou o eixo global escolhido.</summary>
+    public Core.Model.ShellLoadDirection SurfaceDirection =>
+        SurfaceNormal ? Core.Model.ShellLoadDirection.LocalZ : SurfaceAxis?.Value ?? Core.Model.ShellLoadDirection.GlobalZ;
+
     /// <summary>Tipo da barra nova: pórtico, treliça, contraventamento (só tração) ou escora (só compressão).</summary>
     public ObservableCollection<Choice<MemberKind>> MemberKindChoices { get; } = [];
 
@@ -697,6 +707,12 @@ public sealed partial class ToolOptions : ObservableObject
         foreach (var r in Enum.GetValues<MemberRole>())
             RoleTiles.Add(new LoadTile(l["role." + r + ".short"], r) { Icon = "role." + r.ToString().ToLowerInvariant(), IsSelected = r == Role });
 
+        var axis = SurfaceAxis?.Value ?? Core.Model.ShellLoadDirection.GlobalZ;
+        SurfaceAxes.Clear();
+        foreach (var a in new[] { Core.Model.ShellLoadDirection.GlobalZ, Core.Model.ShellLoadDirection.GlobalX, Core.Model.ShellLoadDirection.GlobalY })
+            SurfaceAxes.Add(new(l["shellLoad.axis." + a], a));
+        SurfaceAxis = SurfaceAxes.First(c => c.Value == axis);
+
         var support = SupportType?.Value ?? Editor.Editing.SupportType.Pinned;
         SupportTypes.Clear();
         foreach (var t in Enum.GetValues<SupportType>())
@@ -1097,7 +1113,7 @@ public sealed partial class ToolRunner : ObservableObject
                 break;
             case ToolMode.ShellLoad when _activeCase() is { } key:
                 var shells = PlateEdits.ShellsWithin(_session.Document, picked.Nodes.ToHashSet());
-                var direction = Options.SurfaceNormal ? Core.Model.ShellLoadDirection.LocalZ : Core.Model.ShellLoadDirection.GlobalZ;
+                var direction = Options.SurfaceDirection;
                 if (picked.Plates.Count > 0)
                 {
                     var edit = PlateEdits.AddPressure(key, shells, Options.SurfaceLoad, direction);

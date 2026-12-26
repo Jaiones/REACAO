@@ -110,5 +110,9 @@
   "foundations.lever.h": "Viga alavanca: altura h (m)",
   "foundations.lever.item": "Viga alavanca: armadura de cima e estribos",
   "foundations.lever.value": "As = {0}; Asw/s = {1}",
-  "foundations.lever.trail": "Viga alavanca {0} × {1}, com os esforços de cálculo da verificação junto ao pilar: Md = {2} (tração em cima, NBR 6118 17.2.2) e Vd = {3} (modelo I, 17.4.2.2). Armadura de cima As = {4}; estribos Asw/s = {5}; VRd2 = {6}. Não atende quando a seção pede armadura de compressão (14.6.4.3: aumente a altura), quando a armadura passa da máxima ou quando a biela esmaga."
+  "foundations.lever.trail": "Viga alavanca {0} × {1}, com os esforços de cálculo da verificação junto ao pilar: Md = {2} (tração em cima, NBR 6118 17.2.2) e Vd = {3} (modelo I, 17.4.2.2). Armadura de cima As = {4}; estribos Asw/s = {5}; VRd2 = {6}. Não atende quando a seção pede armadura de compressão (14.6.4.3: aumente a altura), quando a armadura passa da máxima ou quando a biela esmaga.",
+  "foundations.edgeHeight": "Altura na borda h0 (m, piramidal)",
+  "foundations.edgeHeight.hint": "Vazio = altura constante. Com valor, a sapata fica piramidal: a altura acima vale junto ao pilar e h0 na borda.",
+  "foundations.topMargin": "Folga do topo além do pilar (m)",
+  "foundations.error.sloped": "Sapata piramidal: h0 fica entre o cobrimento e a altura, a folga não é negativa (e só vale com h0) e o topo precisa caber na base."
 }
