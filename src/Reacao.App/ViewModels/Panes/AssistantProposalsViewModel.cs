@@ -110,7 +110,8 @@ public sealed partial class ProposalCard : ObservableObject
         _owner = owner;
         Proposal = proposal;
         Header = l.Format("assistant.from", proposal.Client);
-        Items = proposal.Changes.Select((c, i) => new ProposalItem(i, l.Format("assistant.item", i + 1), c, l)).ToList();
+        // O número e o que a operação deixa (o "depois" da primeira mudança), em vez de só "Item 1" (percurso de novato, 26/12).
+        Items = proposal.Changes.Select((c, i) => new ProposalItem(i, ItemLabel(l, i, c), c, l)).ToList();
         // Com rótulos (pavimento e tipo), os grupos são por rótulo e cada rótulo vira uma caixa que marca tudo o que o tem.
         var tags = proposal.Tags;
         Groups = tags.Count > 0
@@ -132,6 +133,13 @@ public sealed partial class ProposalCard : ObservableObject
     public IReadOnlyList<ProposalGroup> Facets { get; }
 
     public bool HasFacets => Facets.Count > 0;
+
+    private static string ItemLabel(Localizer l, int i, IReadOnlyList<ProposalChange> changes)
+    {
+        var head = l.Format("assistant.item", i + 1);
+        var what = changes.FirstOrDefault()?.Depois.Trim() ?? "";
+        return what.Length == 0 ? head : $"{head} · {(what.Length > 80 ? what[..79] + "…" : what)}";
+    }
 
     private static string OperationName(Localizer l, string type)
     {
