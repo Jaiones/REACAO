@@ -1534,6 +1534,19 @@ entrada a 10H. Os dois pararam estáveis, na iteração 373 e na 348.
 
 A malha não muda a água de sotavento.
 
+Para ver o papel da inclinação, rodei os galpões de 15 m de vão (pé-direito 6 m) a 90° com telhado a 5° e a 20°, malha
+grossa, cada água como um pano só. Todos pararam estáveis; o 15 × 70 a 5° precisou de 800 iterações. O Ce é o da
+Tabela 7 para a água inteira.
+
+| Água a 90°, comprimento 20 / 40 / 70 m | 5° | 10° (tabela acima) | 20° |
+| --- | --- | --- | --- |
+| Sotavento (Ce −0,40) | −0,48 / −0,58 / −0,68 | −0,40 / −0,52 / −0,60 | −0,39 / −0,46 / −0,51 |
+| Barlavento (Ce −0,90 a 5°, −0,40 a 20°) | −0,57 / −0,67 / −0,77 | −0,65 / −0,65 / −0,74 | −0,43 / −0,49 / −0,55 |
+
+A sucção a mais na água de sotavento cresce com o comprimento e cai com a inclinação. A 20° as duas águas passam do
+−0,40 da tabela a partir de 40 m; a 5° a água de barlavento fica com menos sucção que a tabela. Como nos prédios em H
+o RANS exagerou a sucção da cobertura em 0,07 a 0,14, só o excesso acima disso pesa (5° a 70 m: 0,28).
+
 ## Ligações simples: SCI P358 (Eurocode 3) contra a NBR 8800
 
 Fonte: SCI P358, *Joints in Steel Construction: Simple Joints to Eurocode 3* (SCI/BCSA, 2014), exemplos resolvidos de chapa de cisalhamento e de chapa de extremidade parcial. O PDF não entra no repositório. O Reação verifica pela NBR 8800, então as resistências diferem pela norma. Esta comparação separa a diferença que vem da norma, que é esperada, da que vem de falta no modelo, que precisa de conserto. O teste é `P358ComparisonTests.cs`. O catálogo não tem S275 (f_y 275, f_u 410), por isso a conta usa MR250 (250 e 400). Os valores do Reação abaixo são a cortante que leva cada verificação ao aproveitamento 1.
