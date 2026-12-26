@@ -270,7 +270,8 @@ public static partial class MemorialPdf
 
                         var size = h.Level switch { 1 => 17f, 2 => 13.5f, _ => 11f };
                         // Título não fica sozinho no pé da página, nem separado da figura que vem logo depois.
-                        Space(h.Level == 3 ? 6 : 12, size * 2.6f + (i + 1 < blocks.Count && blocks[i + 1] is Figure next ? FigureHeight(next.Svg) : 0));
+                        // Sem figura, o título do elemento leva junto o começo do que vem (linha de texto e as primeiras da tabela).
+                        Space(h.Level == 3 ? 6 : 12, size * 2.6f + (i + 1 < blocks.Count && blocks[i + 1] is Figure next ? FigureHeight(next.Svg) : h.Level == 3 ? 90 : 0));
                         if (h.Level == 2)
                         {
                             _chapterPages.Add(_page);
