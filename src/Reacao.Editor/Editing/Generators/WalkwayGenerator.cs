@@ -7,13 +7,17 @@ namespace Reacao.Editor.Editing;
 
 public static partial class GeneratorEdits
 {
+    /// <summary>Distância (m) do banzo ao ponto da transversina onde chega a diagonal de planta.</summary>
+    public const double BraceOffset = 0.3;
+
     /// <summary>Classe de ψ das passarelas de pedestres (ABNT NBR 8681:2025, Tabela 6), a chave do caso de multidão.</summary>
     public const string WalkwayPsiClass = Reacao.Codes.Nbr.Nbr8681.FootbridgePsi;
 
     /// <summary>
     /// Passarela em treliça (caixão aberto em cima): duas treliças de banzos paralelos de <see cref="TrussLines"/> ao longo de
     /// X, afastadas <paramref name="width"/> em Y, transversinas de piso em cada nó de baixo, travessas em cada nó de cima e
-    /// contraventamento em zigue-zague nos planos de baixo e de cima. Banzos, montantes, transversinas e travessas de pórtico (pórticos
+    /// contraventamento de planta nos planos de baixo e de cima (diagonais num sentido só, saindo das transversinas e travessas a
+    /// <see cref="BraceOffset"/> do banzo). Banzos, montantes, transversinas e travessas de pórtico (pórticos
     /// transversais); diagonais e contraventamento rotulados. Apoios nos quatro cantos de baixo: fixo num, rótulas móveis em X nos outros.
     /// Cria o caso permanente (peso próprio e piso, <paramref name="deck"/> kN/m²), o de multidão (<paramref name="crowd"/>
     /// kN/m², classe de ψ das passarelas) e a massa do modal pela combinação frequente da vibração do Anexo I da
@@ -36,12 +40,24 @@ public static partial class GeneratorEdits
         var lines = new List<TrussLine>();
         lines.AddRange(near);
         lines.AddRange(far);
-        var floors = bottom.Select(x => new TrussLine(At(x, origin.Z), At(x, origin.Z) + across, MemberRole.Beam)).ToList();
-        var struts = top.Select(x => new TrussLine(At(x, origin.Z + height), At(x, origin.Z + height) + across, MemberRole.Beam)).ToList();
-        // Zigue-zague: cada painel do plano com uma diagonal, alternando o lado; com as transversinas forma a treliça horizontal.
-        IEnumerable<TrussLine> Plan(List<double> xs, double z) => xs.Zip(xs.Skip(1), (a, b) => (a, b)).Select((p, k) => k % 2 == 0
-            ? new TrussLine(At(p.a, z), At(p.b, z) + across, MemberRole.Brace)
-            : new TrussLine(At(p.a, z) + across, At(p.b, z), MemberRole.Brace));
+        // Contraventamento de planta: uma diagonal por painel, todas no mesmo sentido, saindo da transversina (ou da travessa) a
+        // uma distância a do banzo. No nó do banzo ficariam a transversina e uma ou duas diagonais, que se sobrepõem (afastá-las
+        // pede excentricidade acima de 0,25·d₀); afastadas, cada nó é um T ou Y de tubo.
+        var offset = Math.Min(BraceOffset, width / 4);
+        IEnumerable<TrussLine> Plan(List<double> xs, double z) => xs.Zip(xs.Skip(1), (a, b) => new TrussLine(
+            At(a, z) + new Vec3(0, offset, 0), At(b, z) + new Vec3(0, width - offset, 0), MemberRole.Brace));
+        // Transversina (ou travessa) em trechos, partida onde chegam as diagonais.
+        IEnumerable<TrussLine> Across(List<double> xs, double z) => xs.SelectMany((x, k) =>
+        {
+            var ys = new List<double> { 0 };
+            if (k > 0) ys.Add(width - offset);
+            if (k + 1 < xs.Count) ys.Add(offset);
+            ys.Add(width);
+            ys = [.. ys.Distinct().Order()];
+            return ys.Zip(ys.Skip(1), (a, b) => new TrussLine(At(x, z) + new Vec3(0, a, 0), At(x, z) + new Vec3(0, b, 0), MemberRole.Beam));
+        });
+        var floors = Across(bottom, origin.Z).ToList();
+        var struts = Across(top, origin.Z + height).ToList();
         var bracing = Plan(bottom, origin.Z).Concat(Plan(top, origin.Z + height)).ToList();
 
         return new EditCommand("edit.generateWalkway", d =>
@@ -53,10 +69,11 @@ public static partial class GeneratorEdits
                 d = DrawEdits.AddMember(l.Start, l.End, l.Role == MemberRole.Beam ? chord : web, material,
                     l.Role == MemberRole.Beam || Math.Abs(l.Start.X - l.End.X) < DrawEdits.MergeTolerance ? MemberKind.Frame : MemberKind.Truss, l.Role).Apply(d);
             var floorIds = new List<(int Id, double Tributary)>();
-            for (var k = 0; k < floors.Count; k++)
+            foreach (var l in floors)
             {
                 var id = d.NextMemberId;
-                d = DrawEdits.AddMember(floors[k].Start, floors[k].End, floor, material, MemberKind.Frame, MemberRole.Beam).Apply(d);
+                var k = bottom.FindIndex(x => Math.Abs(x - l.Start.X) < DrawEdits.MergeTolerance);
+                d = DrawEdits.AddMember(l.Start, l.End, floor, material, MemberKind.Frame, MemberRole.Beam).Apply(d);
                 floorIds.Add((id, ((k + 1 < bottom.Count ? bottom[k + 1] : bottom[k]) - (k > 0 ? bottom[k - 1] : bottom[k])) / 2));
             }
             foreach (var l in struts)

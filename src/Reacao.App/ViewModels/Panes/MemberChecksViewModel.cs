@@ -83,6 +83,11 @@ public sealed partial class MemberChecksViewModel : Document
             // As mesmas linhas do resumo e do memorial: sem os nomes das ferramentas da IA, e as lajes contam como verificadas
             // (aba Lajes do concreto e memorial), senão a tela do aço mandava o usuário a "reacao_concreto".
             lines.AddRange(Reacao.Editor.Reports.DesignCoverage.Outside(model, slabsChecked: true).Select(Reacao.Editor.Reports.ProjectMemorial.WithoutTools));
+        // Nó soldado de tubo que não fecha (reprova ou fica fora do domínio da tabela) é pendência da estrutura, mesmo antes de
+        // abrir a janela de Ligações: as barras atendem, mas o nó não monta como está.
+        if (_model is { } tubes && !IsConcrete && tubes.Members.Count(m => Reacao.Editor.Catalog.ProfileFamilies.Of(m.Section)?.Current.Shape is Reacao.Catalogs.Profiles.ProfileShape.CircularTube or Reacao.Catalogs.Profiles.ProfileShape.RectangularTube) > 1
+            && TubeJoints.Check(tubes, new Reacao.Editor.Results.ResultDesignForces(set), remedies: false).Where(j => j.Utilization > 1).Select(j => j.Node).Distinct().Order().ToList() is { Count: > 0 } open)
+            lines.Add(_l.Format("pend.tubeJoints", open.Count, string.Join(", ", open.Take(12)) + (open.Count > 12 ? "…" : "")));
         if (set.Messages.Count(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning) is > 0 and var w)
             lines.Add(_l.Format("pend.messages", w));
         Pendencies = lines.Count == 0 ? "" : _l["pend.title"] + " " + string.Join(" ", lines);
