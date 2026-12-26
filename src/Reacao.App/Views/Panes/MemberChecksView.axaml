@@ -18,7 +18,7 @@
                Foreground="#E08A1E" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" />
     <!-- Faixa de baixo (pedido do João, 20/12): lista à esquerda, verificações da barra no meio e a conta à direita; o 3D,
          em cima, fica com as cores do aproveitamento. -->
-    <Grid ColumnDefinitions="*,6,220,8,*">
+    <Grid ColumnDefinitions="3*,6,220,8,2*">
       <DataGrid x:Name="CheckGrid" IsVisible="{Binding !IsConcrete}" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" x:CompileBindings="False"
                 AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False" GridLinesVisibility="Horizontal"
                 FontSize="12" RowHeight="24">
@@ -26,7 +26,7 @@
           <DataGridTextColumn Header="{l:Tr checks.col.member}" Binding="{Binding Member}" Width="56" />
           <DataGridTextColumn Header="{l:Tr checks.col.section}" Binding="{Binding Section}" Width="*" MinWidth="96" />
           <DataGridTextColumn Header="{l:Tr checks.col.utilization}" Binding="{Binding Utilization, StringFormat={}{0:P0}}" Width="106" />
-          <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="106" />
+          <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="170" />
         </DataGrid.Columns>
       </DataGrid>
       <TabControl IsVisible="{Binding IsConcrete}">
