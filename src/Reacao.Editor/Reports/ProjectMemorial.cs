@@ -634,7 +634,8 @@ public static partial class ProjectMemorial
                 flexure.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), N(r.Thickness * 100, "0.#"),
                     $"{N(r.MdBottomX)} / {N(r.MdBottomY)}", $"{N(-r.MdTopX)} / {N(-r.MdTopY)}",
                     $"{Cm2(r.AsBottomX)} / {Cm2(r.AsBottomY)}", $"{Cm2(r.AsTopX)} / {Cm2(r.AsTopY)}", $"{Cm2(r.AsMinBottom)} / {Cm2(r.AsMinTop)}",
-                    r.Error ?? (r.MeshOk ? "atende" : r.NeedsCompressionSteel ? "NÃO ATENDE: pede armadura de compressão (14.6.4.3)" : $"NÃO ATENDE: malha gravada ({N(r.MeshUtilization, "0.00")})")]).ToList())
+                    r.Error ?? (r.MeshOk ? "atende" : r.NeedsCompressionSteel ? "NÃO ATENDE: pede armadura de compressão (14.6.4.3)"
+                        : r.ShearUtilization > 1 + 1e-9 ? $"NÃO ATENDE: cortante sem estribos ({N(r.ShearUtilization, "0.00")} em {r.ShearCombination}, 19.4.1)" : $"NÃO ATENDE: malha gravada ({N(r.MeshUtilization, "0.00")})")]).ToList())
             {
                 Failing = flexure.Select((r, i) => (r, i)).Where(t => !t.r.MeshOk).Select(t => t.i).ToHashSet(),
             });

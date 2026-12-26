@@ -42,7 +42,8 @@ public static partial class AssistantReports
         var slabs = flexure.Select(s => new SlabInfo(s.Plate, s.Name, R(s.Thickness * 1000, 1),
             R(s.MdBottomX, 2), R(s.MdBottomY, 2), R(s.MdTopX, 2), R(s.MdTopY, 2),
             Cm2(s.AsBottomX), Cm2(s.AsBottomY), Cm2(s.AsTopX), Cm2(s.AsTopY), Cm2(s.AsMinBottom), Cm2(s.AsMinTop),
-            s.Error ?? (s.NeedsCompressionSteel ? "Não atende: pede armadura de compressão (14.6.4.3); aumente a espessura." : null))
+            s.Error ?? (s.NeedsCompressionSteel ? "Não atende: pede armadura de compressão (14.6.4.3); aumente a espessura."
+                : s.ShearUtilization > 1 + 1e-9 ? $"Não atende: cortante sem estribos VSd/VRd1 = {s.ShearUtilization:0.00} (19.4.1); aumente a espessura." : null))
         {
             Adotadas = s.Error is null ? Adopted(model, s) : [],
         }).ToList();
