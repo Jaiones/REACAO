@@ -29,7 +29,7 @@ public sealed partial class ModelReviewViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["review.title"];
-        l.LanguageChanged += (_, _) => Title = _l["review.title"];
+        l.OnLanguageChange(this, () => Title = _l["review.title"]);
     }
 
     public ObservableCollection<ReviewRow> Rows { get; } = [];
