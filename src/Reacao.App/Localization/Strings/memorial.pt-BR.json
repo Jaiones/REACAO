@@ -5,7 +5,7 @@
   "memorial.level.Summary": "Resumo (cliente e prefeitura)",
   "memorial.level.Technical": "Técnico (revisor)",
   "memorial.level.Tutorial": "Apostila (para estudar)",
-  "memorial.levels.hint": "Resumo: dados, critérios e quadro de aproveitamentos. Técnico: mais ações e combinações e a verificação que governa cada barra por extenso. Apostila: todas as verificações por extenso, comentários e a barra de exemplo da análise (matriz de rigidez, deslocamentos e esforços).",
+  "memorial.levels.hint": "Resumido: o essencial em poucas páginas (resumo, pendências, critérios, figuras e só os elementos que não atendem, têm pendência ou são os mais solicitados), com o técnico como anexo se quiser. Técnico: mais ações e combinações e a verificação que governa cada barra por extenso. Apostila: todas as verificações por extenso, comentários e a barra de exemplo da análise (matriz de rigidez, deslocamentos e esforços).",
   "memorial.example": "Barra de exemplo",
   "memorial.example.hint": "Número da barra explicada na análise; vazio usa a de maior aproveitamento.",
   "memorial.generate": "Gerar e abrir",
