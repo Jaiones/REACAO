@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Dock.Model.Mvvm.Controls;
 using Reacao.App.Localization;
+using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 
@@ -21,12 +22,12 @@ public sealed partial class ProjectStepsViewModel : Document
     private readonly Localizer _l;
     private readonly Func<ModelDocument> _document;
     private readonly Func<ResultsState> _results;
-    private readonly Func<bool> _checked;
+    private readonly Func<IReadOnlyList<MemberCheckResult>?> _checks;
     private readonly Func<string, bool> _run;
 
-    public ProjectStepsViewModel(Localizer l, Func<ModelDocument> document, Func<ResultsState> results, Func<bool> isChecked, Func<string, bool> run)
+    public ProjectStepsViewModel(Localizer l, Func<ModelDocument> document, Func<ResultsState> results, Func<IReadOnlyList<MemberCheckResult>?> checks, Func<string, bool> run)
     {
-        (_l, _document, _results, _checked, _run) = (l, document, results, isChecked, run);
+        (_l, _document, _results, _checks, _run) = (l, document, results, checks, run);
         Id = "ProjectSteps";
         CanClose = true;
         CanFloat = true;
@@ -49,6 +50,16 @@ public sealed partial class ProjectStepsViewModel : Document
         var loaded = d.LoadCases.Count(c => c.WindOrigin is null && !c.Loads.IsEmpty);
         var wind = d.Wind is not null || d.LoadCases.Any(c => c.WindOrigin is not null);
         var concrete = d.Members.Values.Count(m => m.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete) > d.Members.Count / 2 || (d.Members.Count == 0 && d.Plates.Count > 0);
+        // "Feito" só quando tudo atende sem pendência: aberta com barras que não atendem não conta como aprovada (coordenador, 26/12).
+        var checks = results == ResultsState.Available ? _checks() : null;
+        var fails = checks?.Count(r => r.Status == CheckStatus.Fails) ?? 0;
+        var pending = checks?.Count(r => r.Status != CheckStatus.Fails && r.Pending().Count > 0) ?? 0;
+        var notChecked = checks?.Count(r => r.Status == CheckStatus.NotChecked) ?? 0;
+        var checksDone = checks is { Count: > 0 } && fails == 0 && pending == 0 && notChecked == 0;
+        var checksDetail = results != ResultsState.Available ? _l["steps.checks.needsAnalysis"]
+            : checks is not { Count: > 0 } ? _l["steps.checks.todo"]
+            : checksDone ? _l.Format("steps.checks.done", checks.Count)
+            : _l.Format("steps.checks.open", checks.Count - fails - pending - notChecked, fails, pending, notChecked);
         var steps = new (string Key, bool Done, string Detail, string Command)[]
         {
             ("work", d.Project.Work.Trim().Length > 0, d.Project.Work.Trim().Length > 0 ? d.Project.Work : _l["steps.work.todo"], "criteria.project"),
@@ -61,8 +72,7 @@ public sealed partial class ProjectStepsViewModel : Document
             ("combinations", d.Combinations.Count > 0, d.Combinations.Count > 0 ? _l.Format("steps.combinations.done", d.Combinations.Count) : _l["steps.combinations.todo"], "loads.combinations"),
             ("analysis", results == ResultsState.Available,
                 results switch { ResultsState.Available => _l["steps.analysis.done"], ResultsState.Outdated => _l["steps.analysis.outdated"], _ => _l["steps.analysis.todo"] }, "analysis.run"),
-            ("checks", results == ResultsState.Available && _checked(), results == ResultsState.Available && _checked() ? _l["steps.checks.done"]
-                : results == ResultsState.Available ? _l["steps.checks.todo"] : _l["steps.checks.needsAnalysis"], concrete ? "design.concrete" : "design.steel"),
+            ("checks", checksDone, checksDetail, concrete ? "design.concrete" : "design.steel"),
             ("memorial", false, _l["steps.memorial.todo"], "report.memorial"),
         };
 
