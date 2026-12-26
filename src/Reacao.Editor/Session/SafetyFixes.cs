@@ -98,6 +98,10 @@ public static class SafetyFixes
         new(1423, 52, m => m.Plates.Where(p => p.System is { Type: SlabType.Ribbed, TwoWay: true }).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes nervuradas em duas direções: calcule e verifique de novo (a casca torcia como laje maciça; momento positivo da nervura até uns 35 % menor)"),
         new(1443, 52, m => m.Analysis.PDelta.Enabled ? m.Members.Select(x => new EntityRef(EntityKind.Member, x.Id)) : [], "projetos com P-Delta ligado (galpões e prédios gerados saem assim): memoriais, verificações e trocas de perfil pedidos ao assistente saíam em 1ª ordem; refaça-os (o botão Calcular já fazia a 2ª ordem)"),
         new(1447, 53, m => m.Connections.Where(c => c.Generated is null).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "ligações gravadas antes de o arquivo guardar a geometria da geração: se algum nó foi movido ou alguma barra girada depois de gerar as ligações, gere-as de novo (as peças seguiam a geometria antiga, sem aviso)"),
+        new(1446, 53, m => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column).Select(x => new EntityRef(EntityKind.Member, x.Id)), "pilares de concreto sem viga ou laje travando uma direção num nível: verifique de novo (o comprimento de flambagem era o do lance, não o até o travamento)"),
+        new(1446, 53, Concrete, "vigas e lajes de concreto com mais de uma combinação frequente ou quase permanente (vento): verifique de novo fissuras e flechas (só a primeira da lista entrava)"),
+        new(1446, 53, Footings, "sapatas: verifique de novo (o tirante não tinha armadura mínima)"),
+        new(1446, 53, m => m.Plates.Where(p => p.System is { Type: SlabType.Lattice or SlabType.PrecastJoist }).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes treliçadas e de vigota: a armadura positiva saía da vigota engastada, menor que a da biapoiada; confira a vigota"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Barras com comprimento digitado em metros e, com vento, os panos de fechamento.

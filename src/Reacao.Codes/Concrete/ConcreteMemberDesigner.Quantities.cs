@@ -181,6 +181,26 @@ public sealed partial class ConcreteMemberDesigner
         return first;
     }
 
+    /// <summary>
+    /// Volume de concreto da laje: maciça, área × espessura; nervurada, treliçada e de vigota, a capa mais as nervuras
+    /// (hf + (h − hf)·bw/s numa direção; nas duas, sem contar o cruzamento duas vezes: hf + (h − hf)·(2·bw/s − (bw/s)²)),
+    /// com as regiões maciças na altura delas. Sem entre-eixo ou largura da nervura, ou em alveolar e protendida (peça
+    /// pronta), fica área × espessura.
+    /// shortcut: a nervura vale com a largura média (sem a inclinação da fôrma); a vigota pré-moldada entra como concreto da obra.
+    /// </summary>
+    internal static double SlabConcreteVolume(Plate p, double area)
+    {
+        if (p.System is not { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist, RibSpacing: > 0, RibWidth: > 0 } sys)
+            return area * p.Thickness;
+        var h = sys.TotalHeight ?? p.Thickness;
+        var hf = Math.Min(sys.Topping ?? 0, h);
+        var r = Math.Min(1, sys.RibWidth!.Value / sys.RibSpacing!.Value);
+        var equivalent = hf + (h - hf) * (sys.TwoWay ? 2 * r - r * r : r);
+        var solid = (p.Regions ?? []).Where(x => x.Kind == SlabRegionKind.Solid)
+            .Sum(x => PlaneGeometry.Area(x.Outline) * ((x.Thickness ?? h) - equivalent));
+        return area * equivalent + solid;
+    }
+
     private static int RectangularCount(double b, double h, double stirrup, double cover)
     {
         var spacing = Reacao.Codes.Concrete.Columns.ColumnDetailing.MaxAxisSpacing(Math.Min(b, h));
@@ -254,7 +274,7 @@ public sealed partial class ConcreteMemberDesigner
         var slabs = model.Plates.Where(p => p.Kind == PlateKind.Slab && IsConcrete(p.Material)).OrderBy(p => p.Id).Select(p =>
         {
             var area = PlaneGeometry.Area(p.Outline) - (p.Openings ?? []).Sum(o => PlaneGeometry.Area(o));
-            return new ConcreteElementQuantity(p.Id, area * p.Thickness, area, SlabRebars(model, p.Id,
+            return new ConcreteElementQuantity(p.Id, SlabConcreteVolume(p, area), area, SlabRebars(model, p.Id,
                 slabSteel?.TryGetValue(p.Id, out var need) == true ? need : null, slabMoments) is { } r ? ScheduleOf(r) : []);
         }).ToList();
 

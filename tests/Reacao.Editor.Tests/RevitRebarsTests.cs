@@ -20,7 +20,11 @@ public class RevitRebarsTests
         var nodes = Enumerable.Range(0, 3).Select(i => model.AddNode(i + 1, 0, 0, 3 * i)).ToList();
         var (section, material) = (new RectangleSection(0.30, 0.30).ToCoreSection(), Concrete.FromFck(30).ToCoreMaterial());
         for (var i = 0; i < 2; i++)
-            model.AddMember(new Member(i + 1, nodes[i], nodes[i + 1], section, material) { Design = new MemberDesign { Role = MemberRole.Column } });
+            // Sem vigas no modelo, o nó do meio não trava o pilar: ℓe = lance informado (K = 1), como se as vigas existissem.
+            model.AddMember(new Member(i + 1, nodes[i], nodes[i + 1], section, material)
+            {
+                Design = new MemberDesign { Role = MemberRole.Column, BucklingY = new BucklingAxis { Factor = 1 }, BucklingZ = new BucklingAxis { Factor = 1 } },
+            });
         model.AddSupport(Support.Fixed(nodes[0]));
         var load = new LoadCase("G", includeSelfWeight: true);
         load.Add(new NodalLoad(nodes[1], Fz: -300));

@@ -149,3 +149,25 @@ public class SlabRebarsTests
         Assert.Equal(1.0 + 2 * lb, (edges[0].Points[1] - edges[0].Points[0]).Length, 9);
     }
 }
+
+public class SlabConcreteVolumeTests
+{
+    private static Plate Slab(SlabSystem? system, double thickness = 0.26) =>
+        new(1, [new(0, 0, 3), new(6, 0, 3), new(6, 5, 3), new(0, 5, 3)], thickness, Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial(), 0.5) { System = system };
+
+    [Fact]
+    public void Ribbed_slab_counts_topping_and_ribs_not_the_full_height()
+    {
+        // Nervurada em duas direções como a L2 do prédio de Paiva: h = 26, capa 5, nervura 13 a cada 61 cm. Por m²:
+        // 0,05 + 0,21·(2·13/61 − (13/61)²) = 0,1300 m³ (o cruzamento conta uma vez), metade do maciço de 26 cm.
+        var r = 0.13 / 0.61;
+        var two = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.61, RibWidth = 0.13, TotalHeight = 0.26, Topping = 0.05 };
+        Assert.Equal(30 * (0.05 + 0.21 * (2 * r - r * r)), ConcreteMemberDesigner.SlabConcreteVolume(Slab(two), 30), 9);
+        Assert.Equal(30 * (0.05 + 0.21 * r), ConcreteMemberDesigner.SlabConcreteVolume(Slab(two with { TwoWay = false }), 30), 9);
+        // Região maciça de 1,2 × 1,2 na altura total soma o que falta até 26 cm.
+        var withRegion = Slab(two) with { Regions = [new SlabRegion(SlabRegionKind.Solid, [new(0, 0, 3), new(1.2, 0, 3), new(1.2, 1.2, 3), new(0, 1.2, 3)]) { Thickness = 0.26 }] };
+        Assert.Equal(30 * (0.05 + 0.21 * (2 * r - r * r)) + 1.44 * (0.26 - (0.05 + 0.21 * (2 * r - r * r))), ConcreteMemberDesigner.SlabConcreteVolume(withRegion, 30), 9);
+        // Maciça: área × espessura.
+        Assert.Equal(30 * 0.12, ConcreteMemberDesigner.SlabConcreteVolume(Slab(null, 0.12), 30), 12);
+    }
+}

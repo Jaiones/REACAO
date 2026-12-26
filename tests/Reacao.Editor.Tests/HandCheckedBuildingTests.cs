@@ -122,6 +122,8 @@ public sealed class HandCheckedBuildingTests
         var strut = footing.Checks.Single(c => c.Id == "BIELA_PILAR");
         Assert.Equal(700 * (1 - 0.09 / 2.56) / (4 * 0.30 * 0.39), Sym(strut, "τSd"), 6);
         Assert.Equal(0.27 * 0.9 * 25_000 / 1.4, Sym(strut, "τRd2"), 6);
-        Assert.Equal(700 * 1.3 / (8 * 0.39) / Fyd * 1e4, Sym(strut, "As,a"), 6);
+        // Tirante 6,71 cm² abaixo da mínima de laje em duas direções (19.3.3.2, Tabela 19.1, ρmín = 0,150 % no C25):
+        // 0,67·0,0015·0,45 m·1,60 m = 7,24 cm², que governa.
+        Assert.Equal(Math.Max(700 * 1.3 / (8 * 0.39) / Fyd, 0.67 * 0.0015 * 0.45 * 1.6) * 1e4, Sym(strut, "As,a"), 6);
     }
 }
