@@ -989,6 +989,27 @@ public sealed class ProjectConnectionsBoardTests : IDisposable
         Assert.Equal(2, saved.Count);
         Assert.Equal([1, 11], saved.Select(x => x.Node).Order());
         Assert.False(c.HasProjectProposal);
+
+        // Refazer pendentes (ConnectionChoices.Redo do #1305): as gravadas atendem, nada a refazer e nada muda.
+        await c.RedoProjectCommand.ExecuteAsync(null);
+        Assert.Equal(_s.L["connections.project.redoNone"], c.ProjectStatus);
+        Assert.False(c.ShowProjectBoard);
+        Assert.Equal(saved, _s.Vm.Session.Document.Connections);
+
+        // Parar: a proposta para sem gravar, e o andamento chega à barra enquanto roda.
+        var progress = new List<double>();
+        c.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(c.ProjectProgress)) progress.Add(c.ProjectProgress); };
+        var run = c.ProposeProjectCommand.ExecuteAsync(null);
+        Assert.True(c.IsProposingProject);
+        c.StopProjectCommand.Execute(null);
+        await run;
+        Assert.Equal(_s.L["connections.project.stopped"], c.ProjectStatus);
+        Assert.False(c.HasProjectProposal);
+        Assert.Equal(saved, _s.Vm.Session.Document.Connections);
+        await c.ProposeProjectCommand.ExecuteAsync(null); // padroniza com 10 % (padrão)
+        Assert.Contains(progress, v => v > 0);
+        Assert.True(c.HasProjectProposal);
+        c.CancelProjectCommand.Execute(null);
         _s.Vm.Session.History.Undo();
         Assert.Empty(_s.Vm.Session.Document.Connections);
     }

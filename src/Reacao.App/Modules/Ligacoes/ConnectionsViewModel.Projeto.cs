@@ -111,6 +111,22 @@ public sealed partial class ConnectionsViewModel
     [ObservableProperty]
     private string _projectStatus = "";
 
+    /// <summary>Andamento da proposta (0 a 1, um passo por encontro); zero = sem medida (barra contínua).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ProgressKnown))]
+    private double _projectProgress;
+
+    public bool ProgressKnown => ProjectProgress > 0;
+
+    /// <summary>Padronização: peso a mais aceito, em % do peso das ligações, para repetir detalhes (0 = sem padronizar).</summary>
+    [ObservableProperty]
+    private double _maxExtraPercent = 10;
+
+    private CancellationTokenSource? _cancel;
+
+    /// <summary>A proposta à espera é a de "Refazer pendentes": aprovar troca as gravadas pelo mesmo número.</summary>
+    private bool _redo;
+
     /// <summary>Seleção na janela principal (a estrutura do módulo mostra a mesma), para "Ver na estrutura".</summary>
     public Action<SelectionSet>? Select { get; set; }
 
@@ -119,8 +135,20 @@ public sealed partial class ConnectionsViewModel
 
     /// <summary>Propõe as ligações de todos os encontros sem ligação e as bases, fora do fio da tela, e abre o quadro.</summary>
     [RelayCommand]
-    private async Task ProposeProject()
+    private Task ProposeProject() => RunProject(redo: false);
+
+    /// <summary>Refaz só as ligações gravadas que reprovam ou ficaram pendentes (ConnectionChoices.Redo), com o mesmo número.</summary>
+    [RelayCommand]
+    private Task RedoProject() => RunProject(redo: true);
+
+    /// <summary>Para a proposta em curso: o encontro cuja malha já roda termina antes (alguns segundos).</summary>
+    [RelayCommand]
+    private void StopProject() => _cancel?.Cancel();
+
+    private async Task RunProject(bool redo)
     {
+        if (IsProposingProject)
+            return;
         Error = "";
         var set = _results();
         if (set.Model is null)
@@ -131,18 +159,38 @@ public sealed partial class ConnectionsViewModel
 
         var model = ModelBridge.ToModel(_document);
         var forces = new ResultDesignForces(set);
+        ClearProject();
         IsProposingProject = true;
-        ProjectStatus = _l["connections.project.running"];
+        ProjectProgress = 0;
+        ProjectStatus = _l[redo ? "connections.project.redoRunning" : "connections.project.running"];
         ShowProjectBoard = true;
+        using var cancel = _cancel = new CancellationTokenSource();
+        var progress = new Progress<double>(v => ProjectProgress = Math.Max(v, 0.001));
+        var extra = MaxExtraPercent / 100;
         try
         {
             var (proposal, checks) = await Task.Run(() =>
             {
-                var p = ConnectionChoices.Propose(model, forces);
-                return (p, ConnectionChecks.Run(model.WithConnections([.. model.Connections, .. p.Connections]), forces, closedFormFirst: true));
-            });
-            (_projectModel, _projectForces) = (model, forces);
+                var p = redo ? ConnectionChoices.Redo(model, forces, progress, cancel.Token) : ConnectionChoices.Propose(model, forces, progress, cancel.Token);
+                if (!redo && extra > 0 && p.Connections.Count > 1)
+                    p = ConnectionChoices.Standardize(model, forces, p, extra, cancel.Token);
+                // Refazer troca as gravadas de mesmo número; propor acrescenta às gravadas.
+                var ids = p.Connections.Select(c => c.Id).ToHashSet();
+                var kept = redo ? model.Connections.Where(c => !ids.Contains(c.Id)) : model.Connections;
+                return (p, ConnectionChecks.Run(model.WithConnections([.. kept, .. p.Connections]), forces, closedFormFirst: true));
+            }, cancel.Token);
+            (_projectModel, _projectForces, _redo) = (model, forces, redo);
             Fill(model, proposal, checks);
+            if (redo && proposal.Connections.Count + proposal.Unresolved.Count == 0)
+            {
+                ShowProjectBoard = false;
+                ProjectStatus = _l["connections.project.redoNone"];
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            ClearProject();
+            ProjectStatus = _l["connections.project.stopped"];
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {
@@ -151,6 +199,8 @@ public sealed partial class ConnectionsViewModel
         }
         finally
         {
+            _cancel = null;
+            ProjectProgress = 0;
             IsProposingProject = false;
         }
     }
@@ -237,7 +287,9 @@ public sealed partial class ConnectionsViewModel
             }
 
             var others = ProjectGroups.Where(g => g != group).SelectMany(g => g.Connections);
-            var checks = await Task.Run(() => ConnectionChecks.Run(model.WithConnections([.. model.Connections, .. others, .. made!]), forces, closedFormFirst: true));
+            var mine = ProjectGroups.SelectMany(g => g.Connections).Select(c => c.Id).ToHashSet();
+            var kept = _redo ? model.Connections.Where(c => !mine.Contains(c.Id)) : model.Connections;
+            var checks = await Task.Run(() => ConnectionChecks.Run(model.WithConnections([.. kept, .. others, .. made!]), forces, closedFormFirst: true));
             group.Connections = made!;
             group.Name = to.Name;
             group.Label = to.Label;
@@ -276,8 +328,11 @@ public sealed partial class ConnectionsViewModel
         }
 
         var id = _document.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max();
-        var numbered = chosen.Select(c => c.WithId(++id)).ToList();
-        if (!Execute(() => ConnectionEdits.AddAll(numbered)))
+        var numbered = _redo ? chosen : chosen.Select(c => c.WithId(++id)).ToList();
+        // Refazer: cada uma troca a gravada de mesmo número, tudo num passo só do desfazer.
+        if (!Execute(() => _redo
+                ? new EditCommand("edit.connection", d => numbered.Aggregate(d, (x, c) => ConnectionEdits.Replace(c).Apply(x)), numbered.Count)
+                : ConnectionEdits.AddAll(numbered)))
             return;
         var left = ProjectUnresolved.Count;
         ClearProject();
@@ -295,7 +350,7 @@ public sealed partial class ConnectionsViewModel
     {
         ProjectGroups.Clear();
         ProjectUnresolved.Clear();
-        (_projectModel, _projectForces) = (null, null);
+        (_projectModel, _projectForces, _redo) = (null, null, false);
         ShowProjectBoard = false;
         OnPropertyChanged(nameof(HasProjectUnresolved));
         OnPropertyChanged(nameof(HasProjectProposal));

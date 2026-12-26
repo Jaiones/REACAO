@@ -383,5 +383,13 @@
   "connections.project.col.kind": "Type",
   "connections.project.col.where": "Joint",
   "connections.project.col.u": "Utilization",
+  "connections.project.redo": "Redo pending",
+  "connections.project.redo.tip": "Redoes only the saved connections that fail or became pending (for example after a section change), at the same joint and with the same number. Nothing changes before you approve.",
+  "connections.project.redoRunning": "Redoing the saved connections that fail or became pending…",
+  "connections.project.redoNone": "No saved connection fails: nothing to redo.",
+  "connections.project.maxExtra": "Standardize up to",
+  "connections.project.maxExtra.tip": "Repeats identical details (plate, bolts and welds) across joints, accepting up to this percentage of extra connection weight. 0 keeps each joint with its lightest detail.",
+  "connections.project.stop": "Stop",
+  "connections.project.stopped": "Proposal stopped: nothing was saved.",
   "connections.project.col.swap": "Swap type"
 }
