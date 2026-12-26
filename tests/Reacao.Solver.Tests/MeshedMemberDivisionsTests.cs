@@ -43,4 +43,40 @@ public class MeshedMemberDivisionsTests
         var result = LinearStaticAnalysis.Run(analysis.Model, analysis.Model.LoadCases[0]);
         Assert.Equal(5 * 16, analysis.Model.Supports.Sum(s => result.Reaction(s.Node.Id).Fz), 1e-6);
     }
+
+    /// <summary>
+    /// Viga da borda alguns micrômetros fora do contorno da laje (arredondamento de coordenadas vindas do IFC): a ponta
+    /// em (4; 4·10⁻⁶) deixa os nós da malha na borda até 4 µm do eixo. Todos se ligam à viga, com a mesma folga relativa
+    /// do aviso NO_SOBRE_BARRA (10⁻⁶ do comprimento); antes, com 10⁻⁶ m fixo, só os do primeiro metro.
+    /// </summary>
+    [Fact]
+    public void Viga_quase_no_contorno_se_liga_a_toda_a_borda()
+    {
+        var concrete = new Material("C30", 27e6, 25, 27e6 / 2.4);
+        var section = new Section("Ret 20x50", 0.1, 0.5 * 0.008 / 12, 0.2 * 0.125 / 12, 1e-3);
+        var model = new StructuralModel();
+        var corners = new[] { (0.0, 0.0), (4.0, 4e-6), (4.0, 4.0), (0.0, 4.0) };
+        var tops = new List<Node>();
+        foreach (var (x, y) in corners)
+        {
+            var id = tops.Count + 1;
+            var foot = model.AddNode(id, x, y, 0);
+            tops.Add(model.AddNode(id + 4, x, y, 3));
+            model.AddSupport(Support.Fixed(foot));
+            model.AddMember(new Member(id, foot, tops[^1], section, concrete));
+        }
+
+        for (var i = 0; i < 4; i++)
+        {
+            model.AddMember(new Member(5 + i, tops[i], tops[(i + 1) % 4], section, concrete));
+        }
+
+        model.SetPlate(new Plate(1, new[] { new Vector3(0, 0, 3), new Vector3(4, 0, 3), new Vector3(4, 4, 3), new Vector3(0, 4, 3) }, 0.12, concrete, 0.5));
+        var analysis = AnalysisModel.Build(model);
+        // Nós da malha na borda y = 0 dentro da viga (sem as pontas): todos viram emendas dela.
+        var inner = analysis.Model.Nodes.Where(n => Math.Abs(n.Y) < 1e-9 && Math.Abs(n.Z - 3) < 1e-9 && n.X > 1e-3 && n.X < 4 - 1e-3).ToList();
+        var ends = analysis.MemberPieces[5].Select(p => analysis.Model.GetMember(p.MemberId)).SelectMany(m => new[] { m.Start.Id, m.End.Id }).ToHashSet();
+        Assert.True(inner.Count >= 8);
+        Assert.All(inner, n => Assert.Contains(n.Id, ends));
+    }
 }

@@ -9,13 +9,13 @@ public static partial class BuiltInCommands
         Ready(r, "loads.nodal", RibbonTab.Loads, "apply", "loadNode", () => shell.StartTool(ViewModels.ToolMode.NodalLoad));
         Ready(r, "loads.member", RibbonTab.Loads, "apply", "loadMember", () => shell.StartTool(ViewModels.ToolMode.MemberLoad));
         Ready(r, "loads.surface", RibbonTab.Loads, "apply", "loadSurface", () => shell.StartTool(ViewModels.ToolMode.ShellLoad));
-        Dev(r, "loads.thermal", RibbonTab.Loads, "apply", "thermal");
+        Ready(r, "loads.thermal", RibbonTab.Loads, "apply", "thermal", shell.StartTemperatureLoad);
         Ready(r, "loads.manager", RibbonTab.Loads, "cases", "loadCase", shell.OpenLoadCases);
         Ready(r, "loads.cases", RibbonTab.Loads, "cases", "loadCase", () => shell.OpenTables(ViewModels.Panes.TableTab.Cases));
         Ready(r, "loads.combinations", RibbonTab.Loads, "cases", "combination", () => shell.OpenTables(ViewModels.Panes.TableTab.Combinations));
         Ready(r, "loads.wind", RibbonTab.Loads, "generate", "wind", shell.OpenWind);
         Ready(r, "loads.seismic", RibbonTab.Loads, "generate", "seismic", shell.OpenSeismic);
         Ready(r, "loads.dynamicWind", RibbonTab.Loads, "generate", "wind", shell.OpenDynamicWind);
-        Plan(r, "loads.windTunnel", RibbonTab.Loads, "generate", "tunnel", "0.9");
+        Ready(r, "loads.windTunnel", RibbonTab.Loads, "generate", "tunnel", shell.OpenOpenFoam);
     }
 }

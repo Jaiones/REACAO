@@ -4,4 +4,7 @@ namespace Reacao.App.Commands;
 public partial interface IShellActions
 {
     void OpenSeismic() { }
+
+    /// <summary>Carga de temperatura em barra: a ferramenta de carga em barra já com o tipo temperatura.</summary>
+    void StartTemperatureLoad() { }
 }
