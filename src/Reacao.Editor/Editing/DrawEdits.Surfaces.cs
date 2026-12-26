@@ -49,6 +49,48 @@ public static partial class DrawEdits
     }
 
     /// <summary>
+    /// A barra que mudou de comprimento leva junto, na mesma proporção, a posição das cargas e dos furos dela. Sem isso, a
+    /// carga passava da ponta da barra encurtada e o modelo não calculava nem gravava; na barra alongada, a carga de ponta a
+    /// ponta deixava de cobrir o fim.
+    /// </summary>
+    internal static ModelDocument LoadsFollowMembers(ModelDocument before, ModelDocument after)
+    {
+        static double Length(ModelDocument d, Member m)
+        {
+            var (a, b) = (d.Nodes[m.Start.Id], d.Nodes[m.End.Id]);
+            return new Vec3(b.X - a.X, b.Y - a.Y, b.Z - a.Z).Length;
+        }
+
+        var ratio = new Dictionary<int, double>();
+        foreach (var m in after.Members.Values)
+        {
+            if (!before.Members.TryGetValue(m.Id, out var old))
+                continue;
+            var (l0, l1) = (Length(before, old), Length(after, m));
+            if (l0 > 0 && l1 > 0 && Math.Abs(l1 - l0) > 1e-9)
+                ratio[m.Id] = l1 / l0;
+        }
+
+        if (ratio.Count == 0)
+            return after;
+        double K(Member m) => ratio.GetValueOrDefault(m.Id, 1);
+        object Scaled(object load) => load switch
+        {
+            MemberDistributedLoad l when K(l.Member) is var k && k != 1 => l with { StartPosition = l.StartPosition * k, EndPosition = l.EndPosition * k },
+            MemberDistributedMoment l when K(l.Member) is var k && k != 1 => l with { StartPosition = l.StartPosition * k, EndPosition = l.EndPosition * k },
+            MemberPointLoad l when K(l.Member) is var k && k != 1 => l with { Position = l.Position * k },
+            MemberPointMoment l when K(l.Member) is var k && k != 1 => l with { Position = l.Position * k },
+            _ => load,
+        };
+        return after with
+        {
+            LoadCases = after.LoadCases.Select(c => c with { Loads = c.Loads.Select(Scaled).ToImmutableList() }).ToImmutableList(),
+            Members = after.Members.SetItems(after.Members.Values.Where(m => m.WebOpenings.Count > 0 && K(m) != 1)
+                .Select(m => KeyValuePair.Create(m.Id, m.WithWebOpenings(m.WebOpenings.Select(o => o with { Position = o.Position * K(m) }).ToList())))),
+        };
+    }
+
+    /// <summary>
     /// Lajes e panos acompanham os nós que andaram: o vértice que estava sobre um nó movido vai junto (o pano de parede
     /// estica quando o pórtico da ponta se afasta; a laje inteira anda se todos os cantos andaram). Sem isso, alongar um
     /// módulo ou subir o pé-direito deixava a carga de área e o vento no contorno antigo, sem aviso (revisão do galpão,
@@ -56,6 +98,7 @@ public static partial class DrawEdits
     /// </summary>
     internal static ModelDocument SurfacesFollowNodes(ModelDocument before, ModelDocument after, SelectionSet? alreadyMoved = null)
     {
+        after = LoadsFollowMembers(before, after);
         static (long, long, long) Key(double x, double y, double z) => ((long)Math.Round(x * 1000), (long)Math.Round(y * 1000), (long)Math.Round(z * 1000));
         var still = new HashSet<(long, long, long)>();
         var moved = new Dictionary<(long, long, long), Vec3>();
