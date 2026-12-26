@@ -88,6 +88,19 @@ public static class PendingChecks
                     $"{member.WebOpenings.Count} furo(s) na alma não verificado(s): as demais verificações valem para a seção cheia.")],
             };
 
+    /// <summary>
+    /// Viga de aço sob laje de malha grossa que não refina junto aos pilares (triângulos ou cascas à mão acima de 0,25 m):
+    /// a mesma pendência MALHA_LAJE_GROSSA da viga de concreto, porque parte da carga da laje desce direto no pilar e o
+    /// momento e a cortante da viga saem abaixo do real (até 43% na cortante com 1 m).
+    /// </summary>
+    internal static MemberCheckResult WithCoarseSlab(StructuralModel model, Member member, MemberCheckResult result) =>
+        member.Material.Kind != MaterialKind.Steel || (model.Plates.Count == 0 && model.Shells.Count == 0)
+        || result.Notes.Any(n => n.Id == "MALHA_LAJE_GROSSA")
+            ? result
+            : Concrete.ConcreteMemberDesigner.CoarseSlabMesh(model, member).ToList() is { Count: > 0 } coarse
+                ? result with { Notes = [.. result.Notes, .. coarse] }
+                : result;
+
     public static bool IsPending(CriteriaIssue note) => note.Kind == CriteriaIssueKind.Note && Codes.Contains(note.Id);
 
     /// <summary>Notas de pendência de um resultado que atende; vazio quando não atende ou não foi verificado.</summary>
