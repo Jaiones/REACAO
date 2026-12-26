@@ -127,6 +127,24 @@ public static partial class ProjectMemorial
                 (g.Count() > done.Count ? $", {g.Count() - done.Count} não verificados" : string.Empty) + ".");
         }
 
+        // Quadro curto da situação, antes de tudo: atende, atende com pendência, não atende e não verificado, por grupo.
+        if (elements.Count > 0)
+        {
+            var byGroup = elements.GroupBy(e => e.Group).ToList();
+            string Count(IEnumerable<ApostilaElement> es, Func<ApostilaElement, bool> f) => es.Count(f).ToString(PtBr);
+            IReadOnlyList<string> Line(string name, IReadOnlyList<ApostilaElement> es) =>
+                [name, Count(es, e => e.Status == CheckStatus.Ok && !e.Pending), Count(es, e => e.Pending), Count(es, e => e.Status == CheckStatus.Fails),
+                    Count(es, e => e.Status == CheckStatus.NotChecked), es.Count.ToString(PtBr)];
+            var rows = byGroup.Select(g => Line(g.Key, g.ToList())).ToList();
+            if (byGroup.Count > 1)
+                rows.Add(Line("Total", elements));
+            tables.Add(new MemorialTable("Situação dos elementos", ["Grupo", "Atende", "Atende com pendência", "Não atende", "Não verificado", "Total"], rows)
+            {
+                Failing = rows.Select((r, i) => (r, i)).Where(x => x.r[3] != "0").Select(x => x.i).ToHashSet(),
+                Pending = rows.Select((r, i) => (r, i)).Where(x => x.r[3] == "0" && (x.r[2] != "0" || x.r[4] != "0")).Select(x => x.i).ToHashSet(),
+            });
+        }
+
         // Quem não atende vem primeiro, um por linha: quem recebe o memorial não precisa caçar no quadro.
         var failing = elements.Where(e => e.Status == CheckStatus.Fails && e.Governing is not null)
             .OrderByDescending(e => e.Governing!.Utilization).ToList();
@@ -136,6 +154,18 @@ public static partial class ProjectMemorial
                 failing.Select(e => (IReadOnlyList<string>)[e.Name, e.Group, CheckName(e.Governing!), e.Governing!.Combination, U(e.Governing!.Utilization)]).ToList())
             {
                 Failing = Enumerable.Range(0, failing.Count).ToHashSet(),
+            });
+        }
+
+        // Pendências iguais juntas: quantas peças, se pode ser contra a segurança e o que fazer; contra a segurança primeiro.
+        if (PendingGroups.Of(elements) is { Count: > 0 } pendingGroups)
+        {
+            tables.Add(new MemorialTable($"Pendências por motivo ({pendingGroups.Sum(g => g.Elements.Count)} ocorrências)", ["Motivo", "Peças", "Natureza", "O que fazer", "Peças (as primeiras)"],
+                pendingGroups.Select(g => (IReadOnlyList<string>)[g.Message.TrimEnd('.'), g.Elements.Count.ToString(PtBr),
+                    g.Reason.Unsafe ? "pode ser contra a segurança" : "falta um dado ou detalhe", g.Reason.Action,
+                    string.Join(", ", g.Elements.Take(5).Select(e => e.Name)) + (g.Elements.Count > 5 ? $" e mais {g.Elements.Count - 5}" : "")]).ToList())
+            {
+                Pending = pendingGroups.Select((g, i) => (g, i)).Where(x => x.g.Reason.Unsafe).Select(x => x.i).ToHashSet(),
             });
         }
 

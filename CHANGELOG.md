@@ -50,7 +50,9 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 36. #1405: Vigas mistas: verifique a flecha de novo (saía de 2 a 3 vezes menor).
 37. #1419: Peças compostas de madeira: verifique de novo (flecha da viga com pinos até 4 vezes menor, torção sem conta).
 38. #1420: Vão ou pé-direito mudado depois de lançado: confira K·L, Lb e travamentos digitados em metros e o contorno dos panos de fechamento (ficavam nas medidas antigas).
-39. #1423: Lajes nervuradas em duas direções: calcule e verifique de novo (a casca torcia como laje maciça; momento positivo da nervura até uns 35 % menor).
+39. #1331: Treliças de tubo com barras soldadas no banzo em mais de um plano: verifique de novo os nós (fator μ e tipos misturados).
+40. #1416: Nós soldados de tubo com o banzo fletido no nó: verifique de novo (momento do banzo em n_p, EN 1993-1-8).
+41. #1423: Lajes nervuradas em duas direções: calcule e verifique de novo (a casca torcia como laje maciça; momento positivo da nervura até uns 35 % menor).
 
 ### Aço e estabilidade (v0.4)
 
