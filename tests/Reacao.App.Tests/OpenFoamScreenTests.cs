@@ -236,4 +236,25 @@ public sealed class OpenFoamScreenTests : IDisposable
         Assert.Contains("0°: Frestas fechadas", f.Messages);
         Assert.Equal(0.25, _s.Vm.Session.Document.LoadPanels[5].Outline[0].Y, 12);
     }
+
+    /// <summary>Cp guardado de um modelo que mudou depois (V0 de 30 para 35 m/s): a tela avisa quais direções rodar de novo.</summary>
+    [Fact]
+    public async Task Saved_cp_is_flagged_when_the_model_changes()
+    {
+        _s.Vm.OpenFoamBridge = new FakeBridge { AllStable = true };
+        _s.Vm.Session.OpenJson(ShedWithWind());
+        Assert.True(_s.Vm.Registry.Run("loads.openfoam"));
+        var f = _s.Vm.OpenFoam!;
+        f.CaseFolder = _dir;
+        f.Path = "/opt/of";
+        await f.RunCommand.ExecuteAsync(null);
+        Assert.Equal("", f.Outdated);
+
+        var model = Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document);
+        model.Wind = model.Wind! with { V0 = 35 };
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(model));
+        Assert.True(_s.Vm.Registry.Run("loads.openfoam"));
+
+        Assert.StartsWith("Cp desatualizado (0°, 90°): Vk(h) mudou", _s.Vm.OpenFoam!.Outdated, StringComparison.Ordinal);
+    }
 }
