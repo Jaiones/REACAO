@@ -50,37 +50,32 @@ public static class ConnectionChecks
                 .Select(c => new ConnectionCheckResult(c, null, 0, null, "Sem combinação última com resultados: rode a análise e corrija os erros dela antes de verificar as ligações.")).ToList();
         }
 
-        var results = new List<ConnectionCheckResult>();
         // Modelos prontos clássicos como genérica (joelho, estendida, soldada...): pelos elementos finitos, em paralelo.
         var fem = model.Connections.OfType<GenericConnection>().Where(g => g.Template != nameof(ClassicTemplates.RunwaySeat) && BracingDesign.Governing(model, forces, g) is null)
             .AsParallel().Select(g => (g.Id, Result: ByFem(model, forces, g))).ToDictionary(x => x.Id, x => x.Result);
-        foreach (var c in model.Connections.OrderBy(c => c.Id))
+        ConnectionCheckResult One(SteelConnection c)
         {
             // Barra da ligação sem esforços em nenhuma combinação última (fora do resultado): não verificada, em vez de "atende" com zero.
             if (Unread(model, forces, c) is { } unread)
             {
-                results.Add(new(c, null, 0, null, $"Ligação {c.Id}: a barra {unread} não tem esforços nas combinações últimas; calcule de novo."));
-                continue;
+                return new(c, null, 0, null, $"Ligação {c.Id}: a barra {unread} não tem esforços nas combinações últimas; calcule de novo.");
             }
 
             if (fem.TryGetValue(c.Id, out var byFem))
             {
-                results.Add(byFem);
-                continue;
+                return byFem;
             }
 
             // Viga de rolamento no consolo: pela reação da viga, em forma fechada (a malha não tem a viga acima do consolo).
             if (c is GenericConnection seat && RunwaySeatDesign.Governing(model, forces, seat) is { } bySeat)
             {
-                results.Add(new(c, bySeat.Combination, 0, bySeat.Trail, null));
-                continue;
+                return new(c, bySeat.Combination, 0, bySeat.Trail, null);
             }
 
             // Contraventamento com cartela e emenda de tubo (ADR 0165): pela força axial da diagonal.
             if (c is GenericConnection generic && BracingDesign.Governing(model, forces, generic) is { } brace)
             {
-                results.Add(new(c, brace.Combination, 0, brace.Trail, brace.Problem));
-                continue;
+                return new(c, brace.Combination, 0, brace.Trail, brace.Problem);
             }
 
             if (c is SpliceConnection splice)
@@ -88,8 +83,7 @@ public static class ConnectionChecks
                 var (combination, spliceTrail, why) = SpliceDesign.Governing(model, forces, splice);
                 WeakMoment(model, forces, c, splice.MemberA, spliceTrail);
                 Uncovered(model, forces, c, splice.MemberA, spliceTrail, axial: true, flat: false);
-                results.Add(new(c, combination, 0, spliceTrail, why));
-                continue;
+                return new(c, combination, 0, spliceTrail, why);
             }
 
             if (c is ColumnBaseConnection columnBase)
@@ -98,15 +92,13 @@ public static class ConnectionChecks
                 NeedsLug(model, forces, columnBase, check?.Result.Trail);
                 WeakMoment(model, forces, c, columnBase.Column, check?.Result.Trail);
                 Uncovered(model, forces, c, columnBase.Column, check?.Result.Trail, axial: true, flat: true);
-                results.Add(new(c, check?.Combination, check?.Shear ?? 0, check?.Result.Trail, why));
-                continue;
+                return new(c, check?.Combination, check?.Shear ?? 0, check?.Result.Trail, why);
             }
 
             var beam = model.Members.FirstOrDefault(m => m.Id == c.SupportedMember);
             if (beam is null || (beam.Start.Id != c.Node && beam.End.Id != c.Node))
             {
-                results.Add(new(c, null, 0, null, $"A barra apoiada {c.SupportedMember} não chega ao nó {c.Node}."));
-                continue;
+                return new(c, null, 0, null, $"A barra apoiada {c.SupportedMember} não chega ao nó {c.Node}.");
             }
 
             var governing = GoverningShear(model, forces, c, beam);
@@ -121,7 +113,19 @@ public static class ConnectionChecks
 
             Uncovered(model, forces, c, beam.Id, trail, axial: c is ShearPlateConnection, flat: false, weak: true);
 
-            results.Add(new(c, governing.Name.Length > 0 ? governing.Name : null, governing.V, trail, problem));
+            return new(c, governing.Name.Length > 0 ? governing.Name : null, governing.V, trail, problem);
+        }
+
+        List<ConnectionCheckResult> results;
+        try
+        {
+            // Em paralelo: emenda e base com momento no eixo fraco também passam pelos elementos finitos.
+            results = [.. model.Connections.OrderBy(c => c.Id).AsParallel().AsOrdered().Select(One)];
+        }
+        catch (AggregateException e) when (e.InnerExceptions.Count > 0)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerExceptions[0]);
+            throw;
         }
 
         // Peças de ligações diferentes no mesmo nó que se cruzam: a ligação não monta, mesmo passando nas contas.
@@ -147,7 +151,51 @@ public static class ConnectionChecks
             }
         }
 
+        Assembly(model, results);
         return results;
+    }
+
+    /// <summary>
+    /// Avisos de montagem, sem reprovar: parafuso sem folga para a chave nos dois lados e parafusos de ligações vizinhas a
+    /// menos de 3·d (<see cref="ConnectionAssembly"/>).
+    /// </summary>
+    private static void Assembly(StructuralModel model, List<ConnectionCheckResult> results)
+    {
+        string F(FormattableString s) => s.ToString(Portuguese);
+        foreach (var r in results.Where(r => r.Trail is not null))
+        {
+            foreach (var g in ConnectionAssembly.Wrench(model, r.Connection).GroupBy(w => w.Operation))
+            {
+                var worst = g.MinBy(w => w.Free)!;
+                r.Trail!.Add(new CalcStep
+                {
+                    Id = $"montagem.chave.{g.Key}",
+                    Title = "Aviso de montagem: pouca folga para a chave",
+                    Comment = F($"{g.Count()} parafuso(s) da peça {g.Key} com {worst.Free * 1000:0} mm livres em volta do eixo, dos dois lados; a chave de impacto pede {worst.Required * 1000:0} mm. Aperto com chave manual, ou afaste o parafuso da parede."),
+                    Value = worst.Free,
+                    Unit = "m",
+                    Books = [new BookReference("tamboli-2017", "item 1.2.7, Tab. 1.6")],
+                });
+            }
+        }
+
+        foreach (var x in ConnectionAssembly.Crowding(model))
+        {
+            foreach (var (own, other) in new[] { (x.ConnectionA, x.ConnectionB), (x.ConnectionB, x.ConnectionA) })
+            {
+                if (results.FirstOrDefault(r => r.Connection.Id == own)?.Trail is { } t && !t.Steps.Any(s => s.Id == $"montagem.vizinha.{other}"))
+                {
+                    t.Add(new CalcStep
+                    {
+                        Id = $"montagem.vizinha.{other}",
+                        Title = "Aviso de montagem: parafusos da ligação vizinha perto demais",
+                        Comment = F($"Um parafuso fica a {x.Distance * 1000:0} mm de um parafuso da ligação {other}, na mesma chapa ou alma; o recomendado é {x.Required * 1000:0} mm (3·d, NBR 8800 6.3.9). Alinhe os furos das duas ligações ou afaste-os."),
+                        Value = x.Distance,
+                        Unit = "m",
+                    });
+                }
+            }
+        }
     }
 
     /// <summary>

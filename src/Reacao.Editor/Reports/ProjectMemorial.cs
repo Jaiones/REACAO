@@ -67,7 +67,7 @@ public static partial class ProjectMemorial
         var ultimate = forces.Combinations.Any(c => c.Ultimate);
         var results = new List<MemberCheckResult>();
         var elements = new List<ApostilaElement>();
-        var total = (ultimate ? document.Members.Count : 0) + 5;
+        var total = (ultimate ? document.Members.Count : 0) + 6;
         var done = 0;
         void Step(string what, int count = 1)
         {
@@ -136,6 +136,9 @@ public static partial class ProjectMemorial
 
         if (loads is not null)
             chapters.Add(loads);
+        if (MemorialFigures.Chapter(document, set, elements) is { } figures)
+            chapters.Add(figures);
+        Step("Figuras");
         if (Piles(document, set) is { } piles)
             chapters.Add(piles);
         if (FoundationSteel(document, ultimate ? forces : null) is { } steel)

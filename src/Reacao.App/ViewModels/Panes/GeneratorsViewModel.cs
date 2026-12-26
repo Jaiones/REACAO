@@ -143,6 +143,26 @@ public sealed partial class GeneratorsViewModel : Document
         Num(TrussSpanText) is { } span && int.TryParse(TrussPanelsText.Trim(), out var n) && Num(TrussEndText) is { } end && Num(TrussMidText) is { } mid
             ? (span, n, end, mid) : null;
 
+    /// <summary>
+    /// Treliça de tubos com diagonal chegando ao banzo a menos de 30°: o menor ângulo (graus), fora do domínio dos nós soldados
+    /// (NBR 16239, tabela 7.2) e da verificação deles; nulo nos outros casos.
+    /// </summary>
+    private double? TubeAngle()
+    {
+        static bool Tube(Section? s) => s is not null && Reacao.Editor.Catalog.ProfileFamilies.Of(s)?.Current.Shape is ProfileShape.CircularTube or ProfileShape.RectangularTube;
+        if (!Tube(BeamSection) || !Tube(BraceSection))
+            return null;
+        var lines = TrussLines();
+        var low = lines.Where(w => w.Role != MemberRole.Beam).SelectMany(w => lines.Where(c => c.Role == MemberRole.Beam)
+            .Where(c => c.Start == w.Start || c.Start == w.End || c.End == w.Start || c.End == w.End)
+            .Select(c =>
+            {
+                var (a, b) = ((w.End - w.Start).Normalized(), (c.End - c.Start).Normalized());
+                return Math.Acos(Math.Clamp(Math.Abs(Vec3.Dot(a, b)), 0, 1)) * 180 / Math.PI;
+            })).DefaultIfEmpty(90).Min();
+        return low < 30 - 1e-6 ? low : null;
+    }
+
     private IReadOnlyList<GeneratorEdits.TrussLine> TrussLines()
     {
         var i = TrussInput!.Value;
@@ -331,6 +351,7 @@ public sealed partial class GeneratorsViewModel : Document
         : IsTower ? L.Format("gen.tower.summary", Lines.Count, Lines.Count(l => l.IsColumn), TowerLines().Count(l => l.Role == MemberRole.Beam),
             TowerLines().Count(l => l.Role == MemberRole.Brace), TowerInput!.Value.Sides)
         : IsTruss ? L.Format("gen.truss.summary", Lines.Count, Lines.SelectMany(l => new[] { l.Start, l.End }).Distinct().Count())
+            + (TubeAngle() is { } low ? " " + L.Format("gen.truss.warn.tubeAngle", low.ToString("0", L.Culture)) : "")
         : IsShed ? L.Format("gen.shed.summary", ShedInput!.Value.Bays.Count + 1, ShedLines.Count,
             ShedLines.Count(l => l.Role == MemberRole.Purlin && !l.Girt), ShedLines.Count(l => l.Role == MemberRole.Tie && !l.SagRod))
             + (HasGirts ? " " + L.Format("gen.shed.summary.girts", ShedLines.Count(l => l.Girt)) : "")

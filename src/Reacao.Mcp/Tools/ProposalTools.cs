@@ -126,6 +126,8 @@ public sealed class ProposalTools
             return $"Falta {missing.Groups[2].Value.Replace("'", "\"")}{at}. Pergunte ao usuário; não suponha o valor.";
         if (e.Message.Contains("discriminator", StringComparison.OrdinalIgnoreCase))
             return $"Toda operação precisa do campo \"tipo\"{at}.";
+        if (ValueAt(operations, e.Path) is { ValueKind: System.Text.Json.JsonValueKind.String } word && !(word.GetString() ?? "").Any(char.IsDigit))
+            return $"Valor \"{word.GetString()}\" não é número{at}: escreva o número que o usuário quis dizer (\"quadrada\" = 4 lados); se não for claro, pergunte ao usuário.";
         if (ValueAt(operations, e.Path) is { ValueKind: System.Text.Json.JsonValueKind.String } text)
             return $"Valor \"{text.GetString()}\" com formato errado{at}: escreva só o número, com ponto decimal e na unidade do modelo (m, kN, kN/m, kN/m²). " +
                 "Se o usuário deu outra unidade (cm, tf, kgf), converta e mostre a conversão na justificativa; se não deu unidade, pergunte.";

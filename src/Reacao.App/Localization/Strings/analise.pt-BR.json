@@ -186,5 +186,6 @@
   "results.state.mode": "Modo {0} — {1} Hz (T = {2} s, massa {3}%)",
   "results.state.buckling": "Modo {0} — λ = {1}",
   "results.bar.group": "Tipo de resultado: casos isolados, combinações de ELU ou ELS, ou a envoltória.",
-  "analysis.foundationsFail": "{0} sapata(s) não atende(m) mais com as reações novas: abra Fundações e use Ajustar."
+  "analysis.foundationsFail": "{0} sapata(s) não atende(m) mais com as reações novas: abra Fundações e use Ajustar.",
+  "results.changed": "O modelo mudou depois do cálculo: os resultados estão desatualizados. Calcule de novo (F5)."
 }

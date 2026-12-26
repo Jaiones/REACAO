@@ -121,14 +121,20 @@ public class IsolatedRoofTests
         Assert.Equal(-1.0 * q, Down(model, g.Cases[1].Case, 2), 6);
     }
 
-    /// <summary>Altura livre de 4 m &lt; 0,5·ℓ2 = 5 m: a Tabela 24 não vale (7.2.1) e a direção fica sem caso.</summary>
+    /// <summary>
+    /// Altura livre de 4 m &lt; 0,5·ℓ2 = 5 m: fora da Tabela 24 (7.2.1). Sem caso, a cobertura ficaria sem levantamento
+    /// (contra a segurança), então entram os mesmos coeficientes da tabela que a cobertura 1 m mais alta recebe, com aviso.
+    /// </summary>
     [Fact]
-    public void LowCanopyIsRefused()
+    public void LowCanopyUsesTheTableWithAWarning()
     {
-        var model = Canopy(new LoadPanel(1, [P(0, 0, 4), P(20, 0, 4), P(20, 10, 5), P(0, 10, 5)]));
-        var g = Run(model, 90);
-        Assert.Empty(g.Cases);
-        Assert.Contains(g.Warnings, w => w.Contains("altura livre"));
+        var low = Run(Canopy(new LoadPanel(1, [P(0, 0, 4), P(20, 0, 4), P(20, 10, 5), P(0, 10, 5)])), 90);
+        var high = Run(Canopy(new LoadPanel(1, [P(0, 0, 5), P(20, 0, 5), P(20, 10, 6), P(0, 10, 6)])), 90);
+        Assert.NotEmpty(low.Cases);
+        Assert.Contains(low.Warnings, w => w.Contains("altura livre") && w.Contains("túnel"));
+        Assert.Equal(high.Memorial!.Panels.Count, low.Memorial!.Panels.Count);
+        foreach (var (h, l) in high.Memorial.Panels.Zip(low.Memorial.Panels))
+            Assert.Equal(h.Ce, l.Ce, 1e-9);
     }
 
     /// <summary>Águas em V (cumeeira embaixo) ficam sem vento, com aviso.</summary>

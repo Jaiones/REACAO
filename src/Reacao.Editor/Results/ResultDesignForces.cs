@@ -49,7 +49,8 @@ public sealed class ResultDesignForces : IDesignForces
     /// <inheritdoc/>
     /// <remarks>
     /// Os mesmos pavimentos e B_2 da aba Estabilidade global e do memorial, em X e Y de cada combinação última; uma vez por
-    /// resultado. Só na análise linear do Reação: com P-Delta os deslocamentos já são de 2ª ordem.
+    /// resultado. Só na análise linear do Reação: com P-Delta os deslocamentos já são de 2ª ordem. Combinação em que o B_2
+    /// é recusado (instável em 1ª ordem) dá B_2 infinito e grande deslocabilidade.
     /// </remarks>
     public (double B2, Reacao.Codes.Stability.SwayClass Class)? Displaceability => Set.SecondOrder == false
         ? SwayCache.GetValue(Set, s => new(Sway(s, _model, Combinations))).Value
@@ -69,9 +70,11 @@ public sealed class ResultDesignForces : IDesignForces
                 }
                 catch (ArgumentException)
                 {
-                    return null;
+                    // Com força horizontal no andar (o Build já tirou o resto), a recusa é instabilidade de 1ª ordem ou
+                    // deslocamento contra a força: largar a combinação deixava o pior B_2 das outras dizer "pequena".
+                    return ((double, Reacao.Codes.Stability.SwayClass)?)(double.PositiveInfinity, Reacao.Codes.Stability.SwayClass.Large);
                 }
-            }).Where(r => r is { Item1: var b } && double.IsFinite(b)).ToList();
+            }).Where(r => r is not null).ToList();
         return all.Count == 0 ? null : all.MaxBy(r => r!.Value.Item1);
     }
 

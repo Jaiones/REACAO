@@ -35,6 +35,9 @@ public abstract record LayerMaterial
     /// <summary>Deformação plástica equivalente acumulada guardada no estado (zero nos materiais sem plasticidade).</summary>
     internal virtual double PlasticStrain(double[] state) => 0;
 
+    /// <summary>Tensão de von Mises até a qual o material virgem é elástico linear; nulo quando não é esse o critério.</summary>
+    internal virtual double? ElasticLimit => null;
+
     /// <summary>O material ajustado a um elemento de tamanho <paramref name="size"/> (regularização do amolecimento).</summary>
     internal virtual LayerMaterial ForLength(double size) => this;
 
@@ -130,6 +133,8 @@ public abstract record LayerMaterial
 
         internal override bool TransverseShear => true;
 
+        internal override double? ElasticLimit => YieldStress;
+
         // Componentes de cortante: γxy e, com 5 deformações, γxz e γyz (plásticas nos índices 2, 4 e 5 do estado).
         private static readonly (int Strain, int State)[] InPlane = [(2, 2)], WithTransverse = [(2, 2), (3, 4), (4, 5)];
 
@@ -214,6 +219,11 @@ public abstract record LayerMaterial
             for (var i = 0; i < 100; i++)
             {
                 var mid = (lo + hi) / 2;
+                if (mid == lo || mid == hi)
+                {
+                    break; // precisão da máquina: as voltas seguintes não mudam nada
+                }
+
                 if (Yield(mid, tau) > 0)
                 {
                     lo = mid;

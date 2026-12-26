@@ -21,5 +21,6 @@
   "gen.tower.brace": "Seção das diagonais",
   "gen.tower.summary": "{0} barras: {1} montantes, {2} horizontais e {3} diagonais em {4} faces.",
   "gen.tower.invalid": "Medidas da torre: digite números (lados e painéis inteiros).",
-  "gen.tower.done": "Torre gerada: {0} barras. Dá para desfazer (Ctrl+Z)."
+  "gen.tower.done": "Torre gerada: {0} barras. Dá para desfazer (Ctrl+Z).",
+  "gen.truss.warn.tubeAngle": "Diagonal de tubo chega ao banzo a {0}°: abaixo de 30° o nó soldado fica fora do domínio da verificação; use banzos paralelos ou mais painéis."
 }

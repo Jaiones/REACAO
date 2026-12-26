@@ -33,7 +33,13 @@ public sealed partial class MainWindowViewModel
 
     public void InvertSelection() => Interaction.Selection = Interaction.Selection.Invert(Session.Document, Interaction.Filter);
 
-    public void SelectSameSection() => Interaction.Selection = Interaction.Selection.SameSection(Session.Document);
+    public void SelectSameSection()
+    {
+        Interaction.Selection = Interaction.Selection.SameSection(Session.Document);
+        // Diz quantas entraram: terças e longarinas com o mesmo Ue vêm juntas, e a troca em lote pega todas.
+        var names = Interaction.Selection.Members.Where(Session.Document.Members.ContainsKey).Select(id => Session.Document.Members[id].Section.Name).Distinct();
+        Message = _l.Format("select.similar.done", Interaction.Selection.Members.Count, string.Join(", ", names));
+    }
 
     public void Escape()
     {

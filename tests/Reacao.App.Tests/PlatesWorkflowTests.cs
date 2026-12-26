@@ -83,7 +83,7 @@ public sealed class PlatesWorkflowTests : IDisposable
         _s.Vm.Registry.Run("loads.surface");
         _s.Vm.Tools.Options.SurfaceLoad = -1.5;
         _s.Vm.Tools.Pick(SelectionSet.Of(plates: [plate.Id]));
-        Assert.Equal("Pressão em 1 laje(s) inteira(s).", _s.Vm.Tools.Message);
+        Assert.StartsWith("Pressão em 1 laje(s) inteira(s) no caso ", _s.Vm.Tools.Message, StringComparison.Ordinal); // diz o caso (25/12)
         Assert.Equal(2, _s.Vm.Session.Document.LoadCases.Single(c => c.Key == _s.Vm.ActiveCaseKey).Loads.OfType<PlatePressure>().Count());
         _s.Vm.Registry.Run("edit.undo");
         _s.Vm.Escape();

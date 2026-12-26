@@ -45,6 +45,7 @@ public sealed class LatticePropertyTests(ITestOutputHelper output)
             doc = GeneratorEdits.Truss(new Vec3(0, 0, 6), pattern, span, panels, end, mid, false, S(chord), S(web), steel, straightTop: r.Next(2) == 0, rigid: rigid).Apply(ModelDocument.Empty());
             var free = doc.Nodes.Keys.Where(id => !doc.Supports.ContainsKey(id)).ToList();
             doc = DrawEdits.SetSupportsCustom(free, [false, true, false, false, false, false], [0, 0, 0, 0, 0, 0]).Apply(doc);
+            doc = doc with { Space = ModelSpace.Space }; // as cópias saem do plano XZ da treliça gerada
             text = $"treliça {pattern} {span} m, {panels} painéis, {end}/{mid} m, rígida {rigid}";
         }
         else

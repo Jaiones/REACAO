@@ -71,7 +71,7 @@ public interface IDesignForces
 
     /// <summary>
     /// Pior B_2 das combinações últimas e a classe de deslocabilidade (NBR 8800:2024, 4.10.4), na análise linear; nulo
-    /// sem pavimentos ou sem a informação.
+    /// sem pavimentos ou sem a informação. B_2 infinito: recusado em alguma combinação (instável em 1ª ordem).
     /// </summary>
     (double B2, Reacao.Codes.Stability.SwayClass Class)? Displaceability => null;
 

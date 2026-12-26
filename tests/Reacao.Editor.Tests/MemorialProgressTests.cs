@@ -49,7 +49,7 @@ public sealed class MemorialProgressTests
         var doc = ProjectMemorial.BuildWithProgress(m, set, ApostilaLevel.Technical, null, progress, TestContext.Current.CancellationToken);
 
         Assert.Equal(3, doc.Elements.Count(e => e.Group == ProjectMemorial.SteelGroup));
-        Assert.Equal(3 + 5, progress.Seen[^1].Total); // 3 barras + ligações, fundações, lajes, estabilidade, quantitativos
+        Assert.Equal(3 + 6, progress.Seen[^1].Total); // 3 barras + ligações, fundações, lajes, figuras, estabilidade, quantitativos
         Assert.Equal(progress.Seen[^1].Total, progress.Seen[^1].Done);
         Assert.Equal(ProjectMemorial.SteelGroup, progress.Seen[0].Current);
         Assert.True(progress.Seen.Select(p => p.Done).SequenceEqual(progress.Seen.Select(p => p.Done).Order()));
