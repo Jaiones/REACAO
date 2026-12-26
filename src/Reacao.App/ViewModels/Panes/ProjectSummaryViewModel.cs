@@ -73,6 +73,16 @@ public sealed partial class ProjectSummaryViewModel : Document
     /// <summary>Leva o 3D até o nó (ligação, fundação).</summary>
     public Action<int>? SelectNode { get; init; }
 
+    /// <summary>Abre a folha da barra (duplo clique numa linha com barra).</summary>
+    public Action<int>? OpenMember { get; init; }
+
+    /// <summary>Duplo clique na linha: a folha da barra, se a linha for de uma barra.</summary>
+    public void OpenSelected()
+    {
+        if (Selected?.Member is { } m)
+            OpenMember?.Invoke(m);
+    }
+
     partial void OnSelectedChanged(SummaryItemRow? value)
     {
         if (value?.Member is { } m)

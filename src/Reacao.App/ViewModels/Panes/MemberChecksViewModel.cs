@@ -85,9 +85,17 @@ public sealed partial class MemberChecksViewModel : Document
             lines.AddRange(Reacao.Editor.Reports.DesignCoverage.Outside(model, slabsChecked: true).Select(Reacao.Editor.Reports.ProjectMemorial.WithoutTools));
         // Nó soldado de tubo que não fecha (reprova ou fica fora do domínio da tabela) é pendência da estrutura, mesmo antes de
         // abrir a janela de Ligações: as barras atendem, mas o nó não monta como está.
-        if (_model is { } tubes && !IsConcrete && tubes.Members.Count(m => Reacao.Editor.Catalog.ProfileFamilies.Of(m.Section)?.Current.Shape is Reacao.Catalogs.Profiles.ProfileShape.CircularTube or Reacao.Catalogs.Profiles.ProfileShape.RectangularTube) > 1
-            && TubeJoints.Check(tubes, new Reacao.Editor.Results.ResultDesignForces(set), remedies: false).Where(j => j.Utilization > 1).Select(j => j.Node).Distinct().Order().ToList() is { Count: > 0 } open)
-            lines.Add(_l.Format("pend.tubeJoints", open.Count, string.Join(", ", open.Take(12)) + (open.Count > 12 ? "…" : "")));
+        if (_model is { } tubes && !IsConcrete && tubes.Members.Count(m => Reacao.Editor.Catalog.ProfileFamilies.Of(m.Section)?.Current.Shape is Reacao.Catalogs.Profiles.ProfileShape.CircularTube or Reacao.Catalogs.Profiles.ProfileShape.RectangularTube) > 1)
+        {
+            static string Nodes(List<int> n) => string.Join(", ", n.Take(12)) + (n.Count > 12 ? "…" : "");
+            var joints = TubeJoints.Check(tubes, new Reacao.Editor.Results.ResultDesignForces(set), remedies: false).Where(j => j.Utilization > 1).ToList();
+            // Nó em vários planos fora das tabelas da norma: linha própria, com o motivo (não é reprovação de conta).
+            var planes = joints.Where(j => j.Trail.All().Any(x => x.Id == BracingDesign.MultiplanarId)).Select(j => j.Node).Distinct().Order().ToList();
+            if (planes.Count > 0)
+                lines.Add(_l.Format("pend.multiplanar", planes.Count, Nodes(planes)));
+            if (joints.Select(j => j.Node).Distinct().Except(planes).Order().ToList() is { Count: > 0 } open)
+                lines.Add(_l.Format("pend.tubeJoints", open.Count, Nodes(open)));
+        }
         if (set.Messages.Count(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning) is > 0 and var w)
             lines.Add(_l.Format("pend.messages", w));
         Pendencies = lines.Count == 0 ? "" : _l["pend.title"] + " " + string.Join(" ", lines);
@@ -125,6 +133,9 @@ public sealed partial class MemberChecksViewModel : Document
 
     /// <summary>Abre o detalhamento do elemento de concreto (duplo clique nas abas Vigas e Pilares).</summary>
     public Action<int>? OpenElement { get; set; }
+
+    /// <summary>Abre a folha da barra (duplo clique na tabela do aço e da madeira).</summary>
+    public Action<int>? OpenSheet { get; set; }
 
     /// <summary>Abre a troca de perfil da barra (só no aço; a janela é do shell).</summary>
     public Func<int, Task>? SwapProfile { get; set; }

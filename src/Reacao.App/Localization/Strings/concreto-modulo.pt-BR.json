@@ -132,6 +132,7 @@
   "concreteModule.tank.crack": "Limite de fissura wk (mm)",
   "concreteModule.tank.result": "No fundo (face molhada): M = {0} kN·m/m, V = {1} kN/m, As = {2} cm²/m, wk = {3} mm.",
   "concreteModule.tank.span": "No vão (face seca): M = {0} kN·m/m, As = {1} cm²/m, wk = {2} mm.",
+  "concreteModule.tank.shear": "Cortante no fundo (19.4.1): Vd = {0} e VRd1 = {1} kN/m: {2}.",
   "concreteModule.tab.pieces": "Muro, consolo e furo",
   "concreteModule.pieces.intro": "Calculadoras avulsas, sem o modelo, com o fck da aba Escada e reservatório.",
   "concreteModule.calc.passes": "atende",

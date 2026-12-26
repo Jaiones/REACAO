@@ -27,31 +27,58 @@ public class RetainingWallTests
         Assert.Equal(0.5 * v / (pa + pq), r.Sliding, 9);
         var e = 1.125 - (mr - mo) / v;
         Assert.True(Math.Abs(e) <= 2.25 / 6);
+        // Com os 14 kN/m de sobrecarga sobre o talão (a 1,55 m da ponta) a excentricidade cai e a pressão também.
+        Assert.True(((mr - mo) + 14 * 1.55) / (v + 14) > (mr - mo) / v);
         Assert.Equal(v / 2.25 * (1 + 6 * Math.Abs(e) / 2.25), r.MaxPressure, 9);
         var md = 1.4 * (18 * 27 / 18.0 + 10 * 9 / 6.0);
         Assert.Equal(md, r.StemMd, 9);
         Assert.Equal(RectangularBeamFlexure.Design(1, 0.25, 0.205, 0.045, md, new ConcreteDesignParameters(25)).As, r.StemSteel, 12);
 
-        // Ponta e talão como balanços sob a pressão trapezoidal σ(x) = V/B + 12·V·e·(B/2 − x)/B³ (x da ponta), em conta
-        // fechada: ∫(σ − 25·hb)(a − x) dx de 0 a a = 0,6 e ∫(γ·H + q + 25·hb − σ)(x − 0,85) dx de 0,85 a 2,25.
-        double s0 = v / 2.25 + 12 * v * e * 1.125 / Math.Pow(2.25, 3), k = -12 * v * e / Math.Pow(2.25, 3);
-        // σ = s0 + k·x; ∫0^a (s0 + k x − w)(a − x) dx = (s0 − w)a²/2 + k a³/6.
-        var toe = 1.4 * ((s0 - 10) * 0.36 / 2 + k * 0.216 / 6);
-        Assert.Equal(toe, r.ToeMd, 6);
-        // ∫ de x0 a B de (p − s0 − k x)(x − x0) dx com L = B − x0: (p − s0 − k x0)L²/2 − k L³/3.
-        double p0 = 18 * 3 + 10 + 10, x0 = 0.85, l = 1.4;
-        var heel = 1.4 * ((p0 - s0 - k * x0) * l * l / 2 - k * l * l * l / 3);
+        // Ponta: governa tudo majorado, com a sobrecarga sobre o talão. Pressão trapezoidal σ(x) = s0 + k·x (x da ponta), em
+        // conta fechada: ∫(σ − w)(a − x) dx de 0 a a = 0,6 é (s0 − w)a²/2 + k·a³/6, com w = 1,4·25·hb.
+        double n = 1.4 * (v + 14), en = 1.125 - 1.4 * (mr + 14 * 1.55 - mo) / n;
+        Assert.True(en <= 2.25 / 6);
+        double s0 = n / 2.25 + 12 * n * en * 1.125 / Math.Pow(2.25, 3), k = -12 * n * en / Math.Pow(2.25, 3);
+        Assert.Equal((s0 - 14) * 0.36 / 2 + k * 0.216 / 6, r.ToeMd, 6);
+        // Talão: governa o peso favorável (γg = 1) com a sobrecarga 1,4·q em cima: ∫(p − σ)(x − 0,85) dx em L = 1,4, com
+        // p = 18·3 + 25·0,4 + 14 = 78, é (p − s0 − 0,85·k)L²/2 − k·L³/3.
+        double nh = v + 1.4 * 14, eh = 1.125 - (mr + 1.4 * 14 * 1.55 - 1.4 * mo) / nh;
+        Assert.True(eh <= 2.25 / 6);
+        double h0 = nh / 2.25 + 12 * nh * eh * 1.125 / Math.Pow(2.25, 3), kh = -12 * nh * eh / Math.Pow(2.25, 3);
+        var heel = (78 - h0 - 0.85 * kh) * 1.4 * 1.4 / 2 - kh * 1.4 * 1.4 * 1.4 / 3;
         Assert.Equal(heel, r.HeelMd, 6);
-        Assert.Equal(RectangularBeamFlexure.Design(1, 0.4, 0.355, 0.045, heel, new ConcreteDesignParameters(25)).As, r.HeelSteel, 12);
+        Assert.Equal(RectangularBeamFlexure.Design(1, 0.4, 0.355, 0.045, r.HeelMd, new ConcreteDesignParameters(25)).As, r.HeelSteel, 12);
 
         // Cortante na face do fuste contra VRd1 sem estribos (19.4.1): fuste γf·(Ka·γ·H²/2 + Ka·q·H); ponta
-        // ∫(σ − 25·hb) dx = (s0 − w)·a + k·a²/2; talão ∫(p − σ) dx = (p − s0 − k·x0)·L − k·L²/2.
+        // ∫(σ − w) dx = (s0 − w)·a + k·a²/2; talão ∫(p − σ) dx = (p − s0 − k·x0)·L − k·L²/2, os dois com tudo majorado.
         var c25 = new ConcreteDesignParameters(25);
         Assert.Equal(1.4 * (18 * 9 / 6.0 + 10 * 3 / 3.0), r.StemVd, 9);
         Assert.Equal(Reacao.Codes.Concrete.Slabs.SlabShear.VRd1(1, 0.205, r.StemSteel, c25), r.StemVRd1, 9);
-        Assert.Equal(1.4 * ((s0 - 10) * 0.6 + k * 0.36 / 2), r.ToeVd, 6);
-        Assert.Equal(1.4 * ((p0 - s0 - k * x0) * l - k * l * l / 2), r.HeelVd, 6);
+        Assert.Equal((s0 - 14) * 0.6 + k * 0.36 / 2, r.ToeVd, 6);
+        Assert.Equal((1.4 * (64 + 10) - s0 - k * 0.85) * 1.4 - k * 1.4 * 1.4 / 2, r.HeelVd, 6);
         Assert.Equal(Reacao.Codes.Concrete.Slabs.SlabShear.VRd1(1, 0.355, r.HeelSteel, c25), r.HeelVRd1, 9);
         Assert.Equal(r.StemVd <= r.StemVRd1 && r.ToeVd <= r.ToeVRd1 && r.HeelVd <= r.HeelVRd1, r.ShearOk);
+    }
+
+    [Fact]
+    public void Surcharge_over_a_long_heel_raises_the_base_pressure()
+    {
+        // Muro em L sem ponta, B = 4 m com talão de 3,7 m, fuste 3 × 0,30, base 0,40, solo γ = 18 e φ = 35°, q = 20 kPa: a
+        // resultante fica do lado do talão, e a sobrecarga sobre ele aumenta a pressão máxima.
+        var g = new RetainingWallGeometry(3, 0.30, 0, 3.7, 0.4);
+        var r = RetainingWall.Check(g, new RetainingSoil(18, 35, 0.5, 200, 20), new ConcreteDesignParameters(25));
+        var ka = Math.Pow(Math.Tan(27.5 * Math.PI / 180), 2);
+        var mo = ka * (18 * Math.Pow(3.4, 3) / 6 + 20 * 3.4 * 3.4 / 2);
+        double Pressure(double q)
+        {
+            double ws = 22.5, wb = 40, we = 18 * 3 * 3.7 + q * 3.7;
+            var w = ws + wb + we;
+            var e = 2 - (ws * 0.15 + wb * 2 + we * 2.15 - mo) / w;
+            Assert.True(Math.Abs(e) <= 4 / 6.0);
+            return w / 4 * (1 + 6 * Math.Abs(e) / 4);
+        }
+
+        Assert.Equal(Pressure(20), r.MaxPressure, 6);
+        Assert.True(Pressure(20) > 1.1 * Pressure(0));
     }
 }

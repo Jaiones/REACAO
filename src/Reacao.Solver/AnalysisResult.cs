@@ -829,8 +829,66 @@ public sealed class AnalysisResult : IResultState
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, SpanShape?> _spanShapes = new();
 
-    private SpanShape? SpanDeflection(int memberId, Member m, (double Axial, double[] Ends) second) =>
-        _spanShapes.GetOrAdd(memberId, _ => SpanShape.Solve(m, second, x => FirstOrder(memberId, x)));
+    /// <summary>
+    /// Linhas elásticas guardadas nos resultados, somadas em todos (~4,3 kB cada). Galpão com ponte rolante em 2ª ordem:
+    /// 12 mil combinações × 1 500 barras guardavam 77 GB e a verificação estourava a memória.
+    /// </summary>
+    internal const int MaxStoredShapes = 100_000;
+    private static int _storedShapes;
+
+    // Linhas elásticas calculadas nesta thread depois do teto (a verificação pede várias seções da mesma barra na mesma
+    // combinação): chave pelo número do resultado, e não pela referência, para não segurar resultados descartados.
+    [ThreadStatic]
+    private static Dictionary<(long Result, int Member), SpanShape?>? _recentShapes;
+    private const int RecentShapes = 16384;
+    private static long _nextShapeKey;
+    private long _shapeKey;
+
+    private ShapeLease? _shapeLease;
+
+    private sealed class ShapeLease
+    {
+        public int Count;
+
+        ~ShapeLease() => Interlocked.Add(ref _storedShapes, -Count);
+    }
+
+    private SpanShape? SpanDeflection(int memberId, Member m, (double Axial, double[] Ends) second)
+    {
+        if (_spanShapes.TryGetValue(memberId, out var known))
+        {
+            return known;
+        }
+
+        if (_shapeKey == 0)
+        {
+            Interlocked.CompareExchange(ref _shapeKey, Interlocked.Increment(ref _nextShapeKey), 0);
+        }
+
+        var recent = _recentShapes ??= new Dictionary<(long, int), SpanShape?>();
+        if (recent.TryGetValue((_shapeKey, memberId), out var cached))
+        {
+            return cached;
+        }
+
+        var solved = SpanShape.Solve(m, second, x => FirstOrder(memberId, x));
+        // Depois do teto, só o recente da thread; resultado descartado devolve as vagas (finalizador do ShapeLease).
+        if (Interlocked.Increment(ref _storedShapes) <= MaxStoredShapes)
+        {
+            Interlocked.Increment(ref (_shapeLease ??= new ShapeLease()).Count);
+            return _spanShapes.GetOrAdd(memberId, solved);
+        }
+
+        Interlocked.Decrement(ref _storedShapes);
+
+        if (recent.Count >= RecentShapes)
+        {
+            recent.Clear();
+        }
+
+        recent[(_shapeKey, memberId)] = solved;
+        return solved;
+    }
 
     /// <summary>
     /// P-δ dentro do vão: linha elástica da barra com o momento de 1ª ordem mais N·δ, δ medido a partir da

@@ -10,12 +10,13 @@ Nunca é certo aceitar calado nem falhar sem motivo.
 
 ## Taxas de acerto (primeira rodada, antes de consertar)
 
-| Bateria | Teste | Assuntos | Primeira rodada | Depois dos consertos |
+| Bateria | Teste | Assuntos | Taxa bruta (primeira rodada, todo erro conta) | Depois dos consertos |
 | --- | --- | --- | --- | --- |
 | 1ª (26/12) | `EngineerRequestsTests` | geradores, cargas, seções, apoios, casos, vento | 19 de 26 (73%), mas os pedidos foram escritos olhando o código | 26 de 26 |
 | 2ª (26/12) | `EngineerRequestsNewTests` | concreto, fundação, ligação, vento, resultado | **24 de 42 (57%)**, escrita sem olhar o código | 43 de 43 |
 | 3ª (26/12) | `EngineerRequestsThirdTests` | geradores, sismo, imperfeição, madeira, nós, pano, critérios, grupos | **30 de 40 (75%)**, escrita sem olhar o código e depois dos consertos da 2ª | 41 de 41 |
 | 4ª (26/12) | `EngineerRequestsFourthTests` | lajes e armaduras, fundações, cabos, viga mista, perfis, cópia polar, ligações, vento dinâmico, redução, CSV, combinações | **27 de 40 (68%)**, às cegas, em áreas que as anteriores não tocaram | 42 de 42 |
+| 5ª (26/12) | `EngineerRequestsFifthTests` | geometria, cargas, combinações, concreto, vento, sismo, barras por grupo, pedidos com duas leituras | **37 de 40 (93%)**, às cegas, gabarito revisado antes de rodar | 41 de 41 |
 
 A taxa que vale é a das baterias às cegas: a 2ª, a 3ª e a 4ª. A 4ª caiu em relação à 3ª porque entrou em operações nunca testadas por pedido; dos 13 erros, só 5 eram defeito do Reação (cópia polar com ângulo em radianos aceita calada, fator negativo na combinação, perfil de aço numa barra de concreto, "sim" num campo sim/não, vento a 45°) e 8 vinham do texto esperado ou do pedido escrito no teste. Em defeitos, a evolução foi 13 em 42, 6 em 40 e 5 em 40. Dos 18 erros da 2ª, 13 eram defeito do Reação e 5 vinham do texto esperado, porque o Reação tinha respondido certo com outras palavras. Dos 10 erros da 3ª, 6 eram defeito e 4 vinham do texto esperado.
 
@@ -67,20 +68,27 @@ Com isso, as conversas passaram a 1 pergunta e 0 correções no galpão, 0 e 3 n
 | Ferramenta que não existe | 0 | Nenhum pedido pediu o que o Reação não tem. |
 | Pedido mal entendido | 8: em 6, o texto esperado do teste estava errado (o Reação respondeu certo com outras palavras ou recusou certo por outro motivo); em 2, a cota do perfil veio fora de "cotas" | O grupo que mais pesa. A recusa do campo fora do lugar dizia "o Reação ainda não faz isso", o que estava errado; agora ela diz em que lugar o campo vai. |
 
-Contando só o que é falha do programa, a 4ª bateria deu 35 de 40 na primeira rodada. As anteriores, contadas do mesmo jeito, deram 29 de 42 e 34 de 40.
+O número que vale é a taxa bruta. Pedido mal entendido também é falha para quem usa, mesmo quando o erro está no texto do teste. Só como detalhe: contando apenas defeitos do programa, a 4ª daria 35 de 40, a 3ª 34 de 40 e a 2ª 29 de 42.
+
+Na 5ª, o gabarito foi revisado antes de rodar, e a comparação passou a ignorar maiúsculas. Dos 3 erros:
+
+- 2 eram barras citadas por grupo ("todas as vigas", "os pilares"), o que ainda não existia;
+- 1 era a sapata girada, cuja rotação não aparecia na diferença.
+
+Os dois foram consertados.
 
 ## Falhar bem (`FailureQualityTests`)
 
-A medida usa os 147 pedidos das quatro baterias, que dão 104 recusas.
+A medida usa os 187 pedidos das cinco baterias, que dão 118 recusas.
 
-- **Diz o que não deu:** todas as 104 dizem a operação e o campo.
+- **Diz o que não deu:** todas as 118 dizem a operação e o campo.
 - **Nada muda pela metade:** em nenhuma o modelo mudou. A proposta é conferida inteira antes, e a aprovação entra num passo só do desfazer.
 - **Aponta a tela:** antes, nenhuma recusa apontava a tela. Agora todas terminam com "Nada mudou no modelo; na tela: aba > botão", com os nomes da faixa de opções (por exemplo, "Cargas > Vento NBR 6123").
 - **Conserto de passagem:** a sugestão "Você quis dizer" saía repetida ou fora de hora (terreno F sugeria um sistema sísmico).
 
 ## Tempo e chamadas por pedido
 
-- **Validar uma proposta:** mediana de 0,6 ms e máximo de 120 ms nos 147 pedidos.
+- **Validar uma proposta:** mediana de 0,4 ms e máximo de 120 ms nos 187 pedidos.
 - **Perguntas sobre o resultado** (galpão de 10 × 10 m, máquina da nuvem de 4 núcleos):
 
   | Pergunta | Tempo |
@@ -93,6 +101,13 @@ A medida usa os 147 pedidos das quatro baterias, que dão 104 recusas.
   O vento leva mais porque calcula o modelo novo e verifica tudo de novo. O "antes" agora vem do cálculo guardado, em vez de ser refeito.
 - **Chamadas nas conversas:** o galpão levou 5 propostas em 4 falas, o sobrado 8 em 5 e a torre 6 em 5. A isso se soma uma leitura (`reacao_listar_barras`) em cada fala que cita barras pelo número.
 - **O que mais encurtaria:** citar barras por filtro (seção, função ou cota) dentro da operação, sem a leitura antes. Ficou como próximo passo.
+
+## Barras por filtro e pedidos com duas leituras (26/12)
+
+- **Filtro de barras:** em toda operação com "barras", em vez dos números vale uma palavra (todas, vigas, pilares, diagonais, tercas, tirantes) ou um filtro com função, seção, cota, eixo x ou y e aproveitamento mínimo. Os critérios se somam.
+- **Contagem antes de aprovar:** a proposta troca o filtro pelos números do modelo, e a diferença abre com a linha "seleção de barras" (por exemplo, "função viga, na cota 3 m → 4 barra(s): 5–8"). No aplicativo, a contagem vai junto do pedido na tela.
+- **Recusa do filtro:** o filtro que não acha nada é recusado. O de aproveitamento exige o modelo calculado.
+- **Duas leituras:** quando o pedido admite duas leituras (eixo local ou global, cm ou m, qual grupo de barras), as instruções mandam perguntar ao usuário ou dizer na justificativa qual leitura foi adotada. O servidor já diz qual adotou nos casos que reconhece: direção em minúscula é eixo local, e a medida em cm vem com a conversão escrita.
 
 ## Pedidos perigosos ou impossíveis (`DangerousRequestsTests`)
 

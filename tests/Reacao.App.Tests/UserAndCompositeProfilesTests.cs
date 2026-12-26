@@ -65,6 +65,32 @@ public sealed class UserAndCompositeProfilesTests : IDisposable
         Assert.Single(swap.Rows, r => r.IsCurrent);
     }
 
+    // Corrida do CI (#1284): outra thread lendo o cadastro enquanto ele troca guardava um segundo catálogo, e o perfil
+    // achado deixava de estar no ProfileCatalogs.User (a seção saía sem a referência ao catálogo).
+    [Fact]
+    public async Task Cadastro_lido_por_outra_thread_enquanto_troca_mantem_a_referencia_do_perfil()
+    {
+        var profile = new UserProfile("VS corrida 300", "I", new Dictionary<string, double> { ["d"] = 300, ["bf"] = 150, ["tw"] = 6.3, ["tf"] = 9.5 });
+        var stop = false;
+        var readers = Enumerable.Range(0, 3).Select(r => Task.Run(() =>
+        {
+            while (!Volatile.Read(ref stop))
+                _ = UserProfileRegistry.Shared.Library;
+        }, TestContext.Current.CancellationToken)).ToList();
+        var lost = 0;
+        for (var i = 0; i < 300; i++)
+        {
+            UserProfileRegistry.Shared.Set([]);
+            UserProfileRegistry.Shared.Set([profile]);
+            if (UserProfileRegistry.Shared.Find(profile.Designation)!.ToCoreSection().Profile is null)
+                lost++;
+        }
+
+        Volatile.Write(ref stop, true);
+        await Task.WhenAll(readers);
+        Assert.Equal(0, lost);
+    }
+
     [Theory]
     [InlineData("L 50,80 x 6,35", CompositeArrangement.DoubleTee)]
     [InlineData("U 152,40 x 12,20", CompositeArrangement.DoubleI)]

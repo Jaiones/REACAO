@@ -449,6 +449,11 @@ public sealed partial class CriteriaViewModel : Document
             Run(CriteriaEdits.SetPDelta(maxIterations: n));
             return null;
         }));
+        // Rigidez geométrica única (#1312 do Motor): desligada por padrão; a explicação diz o ganho e o quanto muda.
+        AnalysisFields.Add(new ChoiceField(L["analysis.pdelta.single"],
+            [new Choice<object>(L["analysis.pdelta.single.off"], false), new Choice<object>(L["analysis.pdelta.single.on"], true)],
+            pd.SingleGeometricStiffness, v => Run(CriteriaEdits.SetPDelta(singleGeometricStiffness: (bool)v))));
+        AnalysisFields.Add(new ReadOnlyField("", L["analysis.pdelta.single.note"]));
 
         // Modal e flambagem: o que os botões da aba Análise usam (formato 7).
         TextField Count(string label, int value, int max, Func<int, Reacao.Editor.Editing.EditCommand> edit) =>

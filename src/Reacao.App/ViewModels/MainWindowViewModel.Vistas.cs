@@ -187,7 +187,7 @@ public sealed partial class MainWindowViewModel
         foreach (var v in _views.Where(v => !ReferenceEquals(v, Dock.View3D)).ToList())
         {
             Dock.RemoveDockable(v, collapse: false);
-            _views.Remove(v);
+            Dock.OnDockableClosed(v); // RemoveDockable não avisa que fechou, e a janela guardaria a tela da vista
         }
         foreach (var saved in d.Views)
             OpenSavedView(saved.Name);
@@ -430,6 +430,7 @@ public sealed partial class MainWindowViewModel
         if (dockable is not ViewDocumentViewModel v)
             return;
         _views.Remove(v);
+        v.Detach();
         if (ActiveView == v)
             ActiveView = _views.LastOrDefault();
     }

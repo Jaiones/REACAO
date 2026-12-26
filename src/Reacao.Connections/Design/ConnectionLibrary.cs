@@ -41,16 +41,7 @@ public static class ConnectionLibrary
                 _ => ConnectionDefaults.ShearPlate(model, id, node, supportingMember, supportedMember, face),
             };
             var beam = model.Members.FirstOrDefault(m => m.Id == supportedMember);
-            var depth = beam is null ? null : ConnectionChecks.Dimension(beam, "d");
-            var flange = beam is null ? null : ConnectionChecks.Dimension(beam, "tf");
-            var height = c switch
-            {
-                ShearPlateConnection p => p.Plate.Height,
-                DoubleAngleConnection a => a.Angles.Length,
-                EndPlateConnection e => e.Bolts.Rows * e.Bolts.Pitch,
-                _ => 0,
-            };
-            if (depth is { } d && flange is { } tf && height > d - 2 * tf)
+            if (beam is not null && ConnectionChecks.WebHeight(beam, c) is { } free && ConnectionChecks.Height(c) > free)
             {
                 options.Add(new(kind, false, "não cabe na altura da alma da viga", null, c));
                 continue;

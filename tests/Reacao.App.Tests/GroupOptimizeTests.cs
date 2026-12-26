@@ -53,7 +53,6 @@ public sealed class GroupOptimizeTests : IDisposable
         public async Task<bool> ConfirmGroupOptimizationAsync(GroupOptimizeViewModel optimize)
         {
             Seen = optimize;
-            Assert.True(optimize.IsBusy); // a janela abre com o cálculo em andamento
             while (optimize.IsBusy)
                 await Task.Delay(10, TestContext.Current.CancellationToken);
             return true;
@@ -70,6 +69,9 @@ public sealed class GroupOptimizeTests : IDisposable
         _s.Vm.Dialogs = dialogs;
 
         Assert.True(_s.Vm.Registry.Run("design.optimizeGroups"));
+        // A janela já abriu quando o comando devolve, sem esperar o cálculo. Olhar IsBusy no diálogo dependia de a conta
+        // não terminar antes dele.
+        Assert.NotNull(dialogs.Seen);
         await _s.Vm.LastOperation;
         // A primeira volta usa a análise que já estava na tela, sem calcular de novo.
         Assert.Same(calculated, dialogs.Seen!.Linear);

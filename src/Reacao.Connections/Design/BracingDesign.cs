@@ -1058,6 +1058,7 @@ public static class BracingDesign
             .Max(m => GoverningAxial(forces, m, c.Node).Compression);
         var webs = braces.Select(b => (Brace: b, F: GoverningAxial(forces, b.Brace, c.Node))).ToList();
         var name = webs.OrderByDescending(x => Math.Max(x.F.Tension, x.F.Compression)).First().F.Combination;
+        var group = braces.Select(b => b.Brace).ToList();
         (double Angle, double Lean) Foot(Member b) => BracingTemplates.Foot(model, b, chord, c.Node);
         if (cs.Shape == BraceShape.RectangularTube)
         {
@@ -1066,15 +1067,114 @@ public static class BracingDesign
                     Foot(x.Brace.Brace).Angle, Foot(x.Brace.Brace).Lean,
                     x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
                 : null).ToList();
-            return (name.Length > 0 ? name : null, Spliced(RhsJointDesign.Check(cs.Width, cs.Depth, cs.Thickness, cs.Area, chord.Material, chordCompression,
-                rhs!, braces[0].Brace.Material, c.Id)));
+            var planes = webs.Select(x => Multiplanar(model, forces, c.Node, chord, group, x.Brace.Brace, rectangular: true)).ToList();
+            return (name.Length > 0 ? name : null, Spliced(WithMultiplanar(RhsJointDesign.Check(cs.Width, cs.Depth, cs.Thickness, cs.Area, chord.Material, chordCompression,
+                rhs!, braces[0].Brace.Material, c.Id), planes.Min(p => p.Mu), planes.Select(p => p.Outside).FirstOrDefault(o => o is not null), rectangular: true)));
         }
+
+        var circular = webs.Select(x => Multiplanar(model, forces, c.Node, chord, group, x.Brace.Brace)).ToList();
 
         var tubes = webs.Select(x => new TubeBrace(x.Brace.Brace.Id, Section(x.Brace.Brace)!.Width, Section(x.Brace.Brace)!.Thickness,
             Foot(x.Brace.Brace).Angle, x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
-            { Lean = Foot(x.Brace.Brace).Lean, Crossed = braces.Count == 1 && Crossed(model, c.Node, chord, x.Brace.Brace) }).ToList();
-        return (name.Length > 0 ? name : null, Spliced(TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, chord.Material, chordCompression, tubes,
-            braces[0].Brace.Material, c.Id)));
+            {
+                Lean = Foot(x.Brace.Brace).Lean,
+                Crossed = braces.Count == 1 && Crossed(model, c.Node, chord, x.Brace.Brace),
+                Multiplanar = Multiplanar(model, forces, c.Node, chord, group, x.Brace.Brace).Mu,
+            }).ToList();
+        return (name.Length > 0 ? name : null, Spliced(WithMultiplanar(TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, chord.Material, chordCompression, tubes,
+            braces[0].Brace.Material, c.Id), 1, circular.Select(p => p.Outside).FirstOrDefault(o => o is not null), rectangular: false)));
+    }
+
+    /// <summary>
+    /// Nó em vários planos (multiplano) de tubo, pela EN 1993-1-8:2005, 7.4.3 e tabela 7.9 (banzo circular) e 7.5.3 e
+    /// tabela 7.20 (banzo retangular): com barras de tubo soldadas no banzo fora do plano de <paramref name="brace"/>, a
+    /// resistência do plano vai vezes μ. As tabelas cobrem só o mesmo tipo de nó nos planos (TT, XX ou KK com afastamento) e o
+    /// ângulo φ entre os planos de 60° a 90°; fora disso (K com X, T com K, KT, φ &lt; 60°) a verificação plana não vale e o
+    /// motivo sai em Outside, para o nó ficar pendente. Circular: TT 1, XX 1 + 0,33·N₂/N₁, KK 0,9; retangular: 0,9, 0,9·(1 +
+    /// 0,33·N₂/N₁) e 0,9. N₂/N₁ entra só com sinal contrário (pela pior razão das envoltórias, até −1); μ não passa do valor
+    /// com N₂ = 0. Nó plano: μ = 1 e sem motivo.
+    /// </summary>
+    // shortcut: envoltórias de tração e compressão de combinações diferentes (a favor da segurança); usar a mesma combinação se reprovar à toa.
+    internal static (double Mu, string? Outside) Multiplanar(StructuralModel model, IDesignForces forces, int node, Member chord, IReadOnlyList<Member> group,
+        Member brace, bool rectangular = false)
+    {
+        var axis = BracingTemplates.Direction(chord, node);
+        Vector3 Side(Member m)
+        {
+            var d = BracingTemplates.Direction(m, node);
+            var p = d - axis * Vector3.Dot(d, axis);
+            return p.Length < 1e-6 ? default : p * (1 / p.Length);
+        }
+
+        var own = Side(brace);
+        var others = model.Members.Where(m => (m.Start.Id == node || m.End.Id == node) && m.Id != chord.Id && !group.Any(g => g.Id == m.Id)
+            && m.Design?.Role != MemberRole.Purlin && Section(m) is { Tube: true } && Side(m) is var s && s != default && Math.Abs(Vector3.Dot(s, own)) < 0.99).ToList();
+        if (others.Count == 0 || own == default)
+        {
+            return (1, null);
+        }
+
+        var crossed = group.Count == 1 && Crossed(model, node, chord, brace);
+        var type = group.Count switch { 2 => "K", 3 => "KT", _ => crossed ? "X" : "T" };
+        string TypeOf(Member o) => others.Any(p => p.Id != o.Id && Vector3.Dot(Side(o), Side(p)) < -0.99) ? "X"
+            : others.Count(p => Vector3.Dot(Side(o), Side(p)) > 0.99) switch { 1 => "T", 2 => "K", _ => "KT" };
+        var types = others.Select(TypeOf).Distinct().ToList();
+        var phi = others.Select(o => Math.Acos(Math.Clamp(Math.Abs(Vector3.Dot(Side(o), own)), 0, 1)) * 180 / Math.PI).Min();
+        if (type == "KT" || types.Any(t => t != type) || phi < 60 - 1e-6)
+        {
+            return (1, $"Nó em vários planos ({type} neste plano com {string.Join("/", types)} noutro, φ = {phi:0}°): as tabelas 7.9 e 7.20 da EN 1993-1-8 "
+                + "só cobrem o mesmo tipo nos planos (TT, XX ou KK) com φ de 60° a 90°. A verificação plana não vale para este nó, que fica pendente "
+                + "(ensaio, elementos finitos ou outra disposição).");
+        }
+
+        var factor = rectangular ? 0.9 : 1.0;
+        if (type == "X")
+        {
+            var n1 = GoverningAxial(forces, brace, node);
+            var ratio = others.Select(o => GoverningAxial(forces, o, node)).Max(n2 => Math.Max(
+                n1.Compression > 1e-9 ? n2.Tension / n1.Compression : 0, n1.Tension > 1e-9 ? n2.Compression / n1.Tension : 0));
+            return (factor * (1 - 0.33 * Math.Min(1, ratio)), null);
+        }
+
+        return (type == "K" ? 0.9 : factor, null);
+    }
+
+    /// <summary>
+    /// Nó em vários planos no banzo retangular: as resistências do nó (passos ".modo") vezes μ (tabela 7.20); com o tipo ou o
+    /// ângulo fora da tabela, um passo reprovado com o motivo, para o nó ficar pendente. No circular o μ entra na própria conta
+    /// (<see cref="TubeBrace.Multiplanar"/>) e aqui só o motivo.
+    /// </summary>
+    /// <summary>Passo do nó em vários planos fora das tabelas (termina em ".aviso": o memorial traz o motivo).</summary>
+    public const string MultiplanarId = "ligacao.no-tubo.multiplano.aviso";
+
+    private static CalcStep WithMultiplanar(CalcStep root, double mu, string? outside, bool rectangular)
+    {
+        if (rectangular && mu < 1)
+        {
+            foreach (var step in root.All().Where(x => x != root && x.Id == RhsJointDesign.StepId && x.Unit == "kN" && double.IsFinite(x.Value) && x.Verdict is { } v))
+            {
+                var u = step.Verdict!.Utilization / mu;
+                step.Value *= mu;
+                step.Formula += " × μ (nó em vários planos, tabela 7.20)";
+                step.Symbols = [.. step.Symbols, new TrailSymbol("μ", mu, "", "nó em vários planos (EN 1993-1-8, tabela 7.20)")];
+                step.Verdict = new TrailVerdict(u <= 1, u);
+            }
+        }
+
+        if (outside is not null)
+        {
+            root.Add(new CalcStep
+            {
+                Id = MultiplanarId,
+                Title = "Nó em vários planos fora da norma",
+                Norm = new NormReference("EN 1993-1-8", "2005", rectangular ? "7.5.3" : "7.4.3", rectangular ? "Tabela 7.20" : "Tabela 7.9"),
+                Comment = outside,
+                Verdict = new TrailVerdict(false, 99),
+            });
+        }
+
+        root.Verdict = null;
+        return Parts.Close(root);
     }
 
     /// <summary>

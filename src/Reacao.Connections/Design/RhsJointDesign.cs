@@ -28,6 +28,9 @@ public static class RhsJointDesign
     /// <summary>Id do passo de aviso: resistência limitada por calibração própria, fora do texto da norma.</summary>
     public const string WarningId = Prefix + ".aviso";
 
+    /// <summary>Id dos passos de resistência do nó (face, cisalhamento, ruptura da diagonal, punção).</summary>
+    public const string StepId = Prefix + ".modo";
+
     /// <summary>k_n = 1,3 − 0,4·n/β ≤ 1 com o banzo comprimido (n &gt; 0); 1 tracionado.</summary>
     public static double Kn(double n, double beta) => n > 0 ? Math.Clamp(1.3 - 0.4 * n / beta, TubeJointDesign.MinimumChordFactor, 1) : 1;
 

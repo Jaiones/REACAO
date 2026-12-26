@@ -74,21 +74,26 @@ public static partial class DrawEdits
         if (ratio.Count == 0)
             return after;
         double K(Member m) => ratio.GetValueOrDefault(m.Id, 1);
-        object Scaled(object load) => load switch
-        {
-            MemberDistributedLoad l when K(l.Member) is var k && k != 1 => l with { StartPosition = l.StartPosition * k, EndPosition = l.EndPosition * k },
-            MemberDistributedMoment l when K(l.Member) is var k && k != 1 => l with { StartPosition = l.StartPosition * k, EndPosition = l.EndPosition * k },
-            MemberPointLoad l when K(l.Member) is var k && k != 1 => l with { Position = l.Position * k },
-            MemberPointMoment l when K(l.Member) is var k && k != 1 => l with { Position = l.Position * k },
-            _ => load,
-        };
         return after with
         {
-            LoadCases = after.LoadCases.Select(c => c with { Loads = c.Loads.Select(Scaled).ToImmutableList() }).ToImmutableList(),
+            LoadCases = after.LoadCases.Select(c => c with { Loads = c.Loads.Select(l => Stretched(l, K)).ToImmutableList() }).ToImmutableList(),
             Members = after.Members.SetItems(after.Members.Values.Where(m => m.WebOpenings.Count > 0 && K(m) != 1)
-                .Select(m => KeyValuePair.Create(m.Id, m.WithWebOpenings(m.WebOpenings.Select(o => o with { Position = o.Position * K(m) }).ToList())))),
+                .Select(m => KeyValuePair.Create(m.Id, Stretched(m, K(m))))),
         };
     }
+
+    /// <summary>Posições da carga na barra que mudou de comprimento, multiplicadas pela razão dos comprimentos.</summary>
+    private static object Stretched(object load, Func<Member, double> ratio) => load switch
+    {
+        MemberDistributedLoad l when ratio(l.Member) is var k && k != 1 => l with { StartPosition = l.StartPosition * k, EndPosition = l.EndPosition * k },
+        MemberDistributedMoment l when ratio(l.Member) is var k && k != 1 => l with { StartPosition = l.StartPosition * k, EndPosition = l.EndPosition * k },
+        MemberPointLoad l when ratio(l.Member) is var k && k != 1 => l with { Position = l.Position * k },
+        MemberPointMoment l when ratio(l.Member) is var k && k != 1 => l with { Position = l.Position * k },
+        _ => load,
+    };
+
+    private static Member Stretched(Member m, double ratio) =>
+        ratio == 1 || m.WebOpenings.Count == 0 ? m : m.WithWebOpenings(m.WebOpenings.Select(o => o with { Position = o.Position * ratio }).ToList());
 
     /// <summary>
     /// Lajes e panos acompanham os nós que andaram: o vértice que estava sobre um nó movido vai junto (o pano de parede

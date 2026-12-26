@@ -52,7 +52,6 @@ public sealed class ProfileSwapTests : IDisposable
         public async Task<Section?> PickReplacementAsync(ProfileSwapViewModel swap)
         {
             Seen = swap;
-            Assert.True(swap.IsBusy); // a janela abre antes de a família terminar
             while (swap.IsBusy)
                 await Task.Delay(10, TestContext.Current.CancellationToken);
             return swap.Selected?.Section;
@@ -72,7 +71,9 @@ public sealed class ProfileSwapTests : IDisposable
 
         checks.Selected = checks.Rows.Single();
         var before = checks.Selected.Utilization!.Value;
-        await checks.SwapSelectedCommand.ExecuteAsync(null);
+        var swapping = checks.SwapSelectedCommand.ExecuteAsync(null);
+        Assert.NotNull(dialogs.Seen); // a janela abre na hora, sem esperar a família terminar
+        await swapping;
 
         var swap = dialogs.Seen!;
         Assert.True(swap.Rows.Count > 3);

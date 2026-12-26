@@ -20,7 +20,11 @@ public sealed class LocalForcesAtNodesTests
 
     private sealed class Forces(Dictionary<int, SectionForces[]> data) : IDesignForces
     {
+        public Func<double, SectionForces?>? At { get; init; }
+
         public IReadOnlyList<DesignCombination> Combinations => [new("ELU", true)];
+
+        public SectionForces? ForcesAt(int memberId, string combination, double x) => At?.Invoke(x);
 
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => data.TryGetValue(memberId, out var s) ? s : [];
     }
@@ -203,5 +207,41 @@ public sealed class LocalForcesAtNodesTests
         Assert.DoesNotContain(through.Checks, x => x.Id == "nbr8800.local.compressao");
         Assert.Contains(through.Checks, x => x.Id == "nbr8800.local.enrijecedor");
         Assert.Contains(through.Notes, n => n.Id == "ENRIJECEDOR_NECESSARIO" && n.Message.Contains("vigas dos dois lados", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Carga concentrada no vão (NBR 8800:2024, 5.7): W 460 x 52 biapoiada de 6 m com P = 150 kN a 2 m do início, longe
+    /// das pontas (x ≥ d): F_Sd é o salto do cortante na carga (2P/3 − (−P/3) = P), contra 5.7.3.2-a) com 5k e
+    /// 5.7.4.2-a) com 0,66, ℓ_n = 0. Sem os esforços numa posição qualquer, fica a nota de não verificada.
+    /// </summary>
+    [Fact]
+    public void Carga_concentrada_no_vao_verifica_a_alma_pelo_salto_do_cortante()
+    {
+        const double p = 150, a = 2, l = 6;
+        var model = new StructuralModel();
+        var n1 = model.AddNode(1, 0, 0, 0);
+        var n2 = model.AddNode(2, l, 0, 0);
+        var beam = W("W 460 x 52,0");
+        var member = Add(model, 1, n1, n2, beam, MemberRole.Beam);
+        model.AddSupport(Support.Pinned(n1));
+        model.AddSupport(Support.RollerZ(n2));
+        var q = model.AddLoadCase(new LoadCase("Q") { Nature = LoadNature.Variable });
+        q.Add(new MemberPointLoad(member, LoadDirection.GlobalZ, -p, a));
+        var (ra, rb) = (p * (l - a) / l, p * a / l);
+        SectionForces At(double x) => x < a ? new(x, 0, 0, ra, 0, ra * x, 0) : new(x, 0, 0, -rb, 0, rb * (l - x), 0);
+        var stations = new Dictionary<int, SectionForces[]> { [1] = [At(0), At(a - 1e-9), At(a), At(l)] };
+        var s = Codes(beam);
+        var k = s.Tf + ((Reacao.Catalogs.Sections.ISection)beam.Section).R;
+        var yielding = 1.10 * 5 * k * 250e3 * s.Tw / 1.10;
+        var crippling = 0.66 * s.Tw * s.Tw / 1.10 * Math.Sqrt(200e6 * 250e3 * s.Tf / s.Tw);
+
+        var r = new SteelMemberDesigner().Check(model, new Forces(stations) { At = At }, [1]).Single();
+        Assert.Equal(p / yielding, r.Checks.Single(c => c.Id == "nbr8800.local.escoamento" && Math.Abs(c.X - a) < 1e-9).Utilization, 6);
+        Assert.Equal(p / crippling, r.Checks.Single(c => c.Id == "nbr8800.local.enrugamento" && Math.Abs(c.X - a) < 1e-9).Utilization, 6);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "FORCAS_LOCALIZADAS_NAO_VERIFICADAS");
+
+        var blind = new SteelMemberDesigner().Check(model, new Forces(stations), [1]).Single();
+        Assert.DoesNotContain(blind.Checks, c => c.Id.StartsWith("nbr8800.local", StringComparison.Ordinal) && Math.Abs(c.X - a) < 1e-9);
+        Assert.Contains(blind.Notes, n => n.Id == "FORCAS_LOCALIZADAS_NAO_VERIFICADAS");
     }
 }

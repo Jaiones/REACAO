@@ -378,6 +378,8 @@ public static partial class DrawEdits
 
             // Barras que já ligam os nós de destino e o próximo número: vistos uma vez, e não a cada barra copiada.
             var memberMap = new Dictionary<int, Member>();
+            // Pavimento copiado para outro pé-direito: o pilar estica, e as cargas e os furos dele vão na mesma proporção.
+            var ratio = new Dictionary<int, double>();
             var members = result.Members.ToBuilder();
             var joined = members.Values.Select(x => Pair(x.Start.Id, x.End.Id)).ToHashSet();
             var nid = result.NextMemberId;
@@ -389,6 +391,9 @@ public static partial class DrawEdits
                 if (a.Id == b.Id || !joined.Add(Pair(a.Id, b.Id)))
                     continue;
                 var copy = Oriented(m, m.With(start: a, end: b, id: nid), v => transform(v, k) - transform(Vec3.Zero, k));
+                var (l0, l1) = ((P(d.Nodes[m.End.Id]) - P(d.Nodes[m.Start.Id])).Length, copy.Length);
+                if (l0 > 0 && Math.Abs(l1 - l0) > 1e-9)
+                    copy = Stretched(copy, ratio[id] = l1 / l0);
                 members.Add(nid++, copy);
                 memberMap[id] = copy;
             }
@@ -402,7 +407,7 @@ public static partial class DrawEdits
                     var original = d.LoadCases.FirstOrDefault(o => o.Key == c.Key);
                     if (original is null)
                         return c;
-                    var extra = original.Loads.Select(l => Retarget(l, map, memberMap, selection, mirror)).Where(l => l is not null).Cast<object>().ToList();
+                    var extra = original.Loads.Select(l => Retarget(Stretched(l, m => ratio.GetValueOrDefault(m.Id, 1)), map, memberMap, selection, mirror)).Where(l => l is not null).Cast<object>().ToList();
                     return extra.Count == 0 ? c : c with { Loads = c.Loads.AddRange(extra) };
                 }).ToImmutableList(),
             };
