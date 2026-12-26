@@ -68,13 +68,20 @@ internal sealed partial class ModelWriter(Document doc, RevitPackage package)
         }
 
         using var collector = new FilteredElementCollector(doc);
-        var grids = collector.OfClass(typeof(Grid)).Select(g => g.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var g in package.Grids.Where(g => !grids.Contains(g.Name)))
+        var grids = collector.OfClass(typeof(Grid)).Cast<Grid>().GroupBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var strays = package.Grids.Where(g => grids.TryGetValue(g.Name, out var here) && !Follows(here, g)).Select(g => g.Name).ToList();
+        if (strays.Count > 0)
+            _warnings.Add($"Eixos {string.Join(", ", strays)}: já existem no Revit em outro lugar e ficaram onde estavam, e a estrutura sai sem eles nas folhas. Renomeie os do Revit e receba de novo.");
+        foreach (var g in package.Grids.Where(g => !grids.ContainsKey(g.Name)))
         {
             using var line = Line.CreateBound(Feet(new(g.StartX, g.StartY, 0)), Feet(new(g.EndX, g.EndY, 0)));
             Grid.Create(doc, line).Name = g.Name;
         }
     }
+
+    /// <summary>Se o eixo do Revit passa pelas duas pontas do eixo do pacote.</summary>
+    private static bool Follows(Grid here, RevitGrid grid) => here.Curve is not Line line || new[] { (grid.StartX, grid.StartY), (grid.EndX, grid.EndY) }
+        .All(p => (Feet(new(p.Item1, p.Item2, 0)) - new XYZ(line.Origin.X, line.Origin.Y, 0)).CrossProduct(line.Direction).GetLength() < ModelReader.ToFeet(RevitPlan.Tolerance));
 
     private FamilyInstance Create(RevitBar bar, FamilySymbol type)
     {
@@ -87,12 +94,16 @@ internal sealed partial class ModelWriter(Document doc, RevitPackage package)
         }
 
         using var line = Line.CreateBound(start, end);
-        return doc.Create.NewFamilyInstance(line, type, Nearest(start.Z), bar.Kind switch
+        // A barra do tipo Brace o Revit gruda na peça em que ela encosta e tira do lugar: a diagonal vai como viga com uso de contraventamento.
+        var instance = doc.Create.NewFamilyInstance(line, type, Nearest(start.Z), bar.Kind == RevitBarKind.Column ? StructuralType.Column : StructuralType.Beam);
+        if (bar.Kind == RevitBarKind.Brace)
         {
-            RevitBarKind.Column => StructuralType.Column,
-            RevitBarKind.Brace => StructuralType.Brace,
-            _ => StructuralType.Beam,
-        });
+            // Sem o recuo que o Revit dá à viga que chega noutra: quem corta a diagonal é a ligação.
+            foreach (var tip in new[] { 0, 1 })
+                StructuralFramingUtils.DisallowJoinAtEnd(instance, tip);
+        }
+
+        return instance;
     }
 
     private bool Move(FamilyInstance instance, RevitBar bar)
@@ -189,8 +200,9 @@ internal sealed partial class ModelWriter(Document doc, RevitPackage package)
         if (bar.Offset != 0 && instance.get_Parameter(BuiltInParameter.Z_OFFSET_VALUE) is { IsReadOnly: false } offset)
             offset.Set(ModelReader.ToFeet(bar.Offset));
 
-        if (bar.Purlin && instance.get_Parameter(BuiltInParameter.INSTANCE_STRUCT_USAGE_PARAM) is { IsReadOnly: false } usage)
-            usage.Set((int)StructuralInstanceUsage.Purlin);
+        // Na viga o Revit só aceita o contraventamento horizontal; os outros dois viram "Outro".
+        if ((bar.Purlin || bar.Kind == RevitBarKind.Brace) && instance.get_Parameter(BuiltInParameter.INSTANCE_STRUCT_USAGE_PARAM) is { IsReadOnly: false } usage)
+            usage.Set((int)(bar.Purlin ? StructuralInstanceUsage.Purlin : StructuralInstanceUsage.HorizontalBracing));
 
         doc.Regenerate();
         Turn(instance, bar);

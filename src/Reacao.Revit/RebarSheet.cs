@@ -424,7 +424,7 @@ internal static class RebarSheet
 
     /// <summary>Estilo de cota em cm, copiado do padrão do projeto na primeira vez.</summary>
     /// <param name="color">Cor das linhas, como o Revit guarda (azul, verde e vermelho); cinza se não vier.</param>
-    internal static DimensionType DimensionStyle(Document doc, string name, double accuracy, int color = 0x808080)
+    internal static DimensionType DimensionStyle(Document doc, string name, double accuracy, int color = 0x808080, bool millimeters = false)
     {
         using var collector = new FilteredElementCollector(doc);
         var types = collector.OfClass(typeof(DimensionType)).Cast<DimensionType>().Where(t => t.StyleType == DimensionStyleType.Linear).ToList();
@@ -432,8 +432,8 @@ internal static class RebarSheet
             return ready;
         var source = doc.GetElement(doc.GetDefaultElementTypeId(ElementTypeGroup.LinearDimensionType)) as DimensionType ?? types.First(t => t.FamilyName.Length > 0);
         var style = (DimensionType)source.Duplicate(name);
-        using var centimeters = new FormatOptions(UnitTypeId.Centimeters) { Accuracy = accuracy, SuppressTrailingZeros = accuracy < 1 };
-        style.SetUnitsFormatOptions(centimeters);
+        using var format = new FormatOptions(millimeters ? UnitTypeId.Millimeters : UnitTypeId.Centimeters) { Accuracy = accuracy, SuppressTrailingZeros = accuracy < 1 };
+        style.SetUnitsFormatOptions(format);
         style.get_Parameter(BuiltInParameter.LINE_COLOR)?.Set(color);
         style.get_Parameter(BuiltInParameter.TEXT_SIZE)?.Set(Paper(2.5));
         return style;

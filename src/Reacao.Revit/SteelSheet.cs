@@ -98,6 +98,9 @@ public static partial class SteelSheet
                 }
 
                 Do(doc, $"{what} fora da folha", () => doc.Delete(item!.Id));
+                // O que não cabe numa folha vazia não abre outra.
+                if (box.Width > area.Width || box.Height > area.Height)
+                    break;
             }
 
             warnings.Add($"{what}: {TooBig}");
@@ -127,14 +130,16 @@ public static partial class SteelSheet
         var half = (area.Width - Gap) / 2;
         Draw("Locação dos pilares", () => Plan(doc, steel, half, roof: false, warnings));
         Draw("Planta de cobertura", () => Plan(doc, steel, half, roof: true, warnings));
-        foreach (var along in new[] { XYZ.BasisX, XYZ.BasisY })
-            Draw($"Elevação {(along.IsAlmostEqualTo(XYZ.BasisX) ? "frontal" : "lateral")}", () => Elevation(doc, steel, along, half, warnings));
+        foreach (var along in new[] { XYZ.BasisY, XYZ.BasisX })
+            Draw($"Elevação {(along.IsAlmostEqualTo(XYZ.BasisX) ? "frontal" : "lateral")}", () => Elevation(doc, steel, along, area.Width, warnings));
         Draw("Vista 3D", () => Isometric(doc, steel, half));
         foreach (var truss in steel.Pieces.Trusses)
             Draw($"Treliça {truss.Mark}", () => Truss(doc, steel, truss, area.Width, warnings));
         foreach (var braces in FlyBraces(steel))
             Draw($"Mãos-francesas {braces.Marks}", () => Braces(doc, steel, braces, half, warnings));
 
+        if (ConnectionWriter.Empty(doc) is { Count: > 0 } empty)
+            warnings.Add($"{empty.Count} ligação(ões) que o Revit não montou, sem chapa nem parafuso, não aparecem nas folhas: {string.Join(", ", empty)}.");
         ViewSchedule? list = null;
         Try(warnings, "Lista de peças", () => Do(doc, "Lista de peças", () => list = Table(doc)));
         if (list is not null)
@@ -172,6 +177,8 @@ public static partial class SteelSheet
         SharedParameter.Bind(doc, Length, "Comprimento pelo eixo", "Comprimento da peça de eixo a eixo. Gravado pelo Reação.", SpecTypeId.Length, Categories);
         SharedParameter.Bind(doc, Linear, "Massa por metro", "Área da seção vezes a massa específica do aço. Gravada pelo Reação.", SpecTypeId.MassPerUnitLength, Categories);
         SharedParameter.Bind(doc, Weight, "Massa da peça", "Massa por metro vezes o comprimento pelo eixo. Gravada pelo Reação.", SpecTypeId.Mass, Categories);
+        // A etiqueta de pilar mostra a marca e a seção; no pilar de aço, a seção é o perfil.
+        SharedParameter.Bind(doc, FormData.Section, "Seção (cm)", "Largura x altura em centímetros. Gravada pelo Reação na planta de forma.", SpecTypeId.String.Text, Categories);
         const double Density = 7850;
         foreach (var same in steel.Bars.GroupBy(b => steel.Pieces.Marks[b.Key]))
         {
@@ -184,6 +191,14 @@ public static partial class SteelSheet
                     mark.Set(same.Key);
                 bar.get_Parameter(Piece)?.Set(RevitSteelPieces.NameOf(steel.Pieces.Roles[id]));
                 bar.get_Parameter(Profile)?.Set(bar.Symbol.Name);
+                if (steel.Pieces.Roles[id] == RevitSteelRole.Column)
+                {
+                    bar.get_Parameter(FormData.Section)?.Set(bar.Symbol.Name);
+                    // A etiqueta lê a marca de tipo; a que o projetista já deu fica.
+                    if (bar.Symbol.get_Parameter(BuiltInParameter.ALL_MODEL_TYPE_MARK) is { IsReadOnly: false } type && string.IsNullOrWhiteSpace(type.AsString()))
+                        type.Set(bar.Symbol.Name);
+                }
+
                 bar.get_Parameter(Length)?.Set(ModelReader.ToFeet(length));
                 bar.get_Parameter(Linear)?.Set(UnitUtils.ConvertToInternalUnits(linear, UnitTypeId.KilogramsPerMeter));
                 bar.get_Parameter(Weight)?.Set(UnitUtils.ConvertToInternalUnits(linear * length, UnitTypeId.Kilograms));
@@ -219,9 +234,16 @@ public static partial class SteelSheet
         var view = SlabSheet.Plan(doc, level, low, high, Prefix + title, title);
         doc.Regenerate();
         view.Scale = ScaleFor(Extent(corners, view.RightDirection), wide - 50, 25, 50, 75, 100, 125, 150, 200, 250);
+        if (!roof)
+        {
+            // As cotas passam por fora das sapatas.
+            corners.AddRange(ModelReader.Slabs(doc).Where(ModelReader.IsFoundation).Concat<Element>(Pyramids(doc)).SelectMany(Corners));
+        }
+
         Frame(doc, view, steel, shown, corners, 30, warnings);
         if (!roof)
         {
+            view.SetCategoryHidden(new ElementId(BuiltInCategory.OST_StructuralFoundation), false);
             Tag(doc, view, columns, BuiltInCategory.OST_StructuralColumnTags, "Reação Pilar", false, 0.5, warnings);
             Chain(doc, view, columns, corners, view.RightDirection, -view.UpDirection, warnings);
             Chain(doc, view, columns, corners, view.UpDirection, -view.RightDirection, warnings);
@@ -230,9 +252,14 @@ public static partial class SteelSheet
 
         var purlins = steel.With(RevitSteelRole.Purlin);
         // A um quarto do vão: no meio dele chegam as correntes.
-        Tag(doc, view, purlins, BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.25, warnings);
+        // Sempre para o lado de dentro: do outro, a da ponta cairia sobre a treliça da fachada.
+        var middle = Middle(corners);
+        bool Outer(FamilyInstance bar) => ModelReader.EndsOf(bar) is var (p, q) && (Math.Abs((q - p).DotProduct(view.RightDirection)) > Math.Abs((q - p).DotProduct(view.UpDirection))
+            ? (p - middle).DotProduct(view.UpDirection) > 0 : (p - middle).DotProduct(view.RightDirection) < 0);
+        foreach (var half in purlins.GroupBy(Outer))
+            Tag(doc, view, [.. half], BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.25, warnings, below: half.Key);
         Tag(doc, view, steel.With(RevitSteelRole.SagRod), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings);
-        Tag(doc, view, steel.With(RevitSteelRole.Bracing), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.35, warnings);
+        Tag(doc, view, steel.With(RevitSteelRole.Bracing).Where(b => !Steep(b)).ToList(), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.41, warnings);
         // Entre as terças, na direção que as cruza, e entre os pórticos.
         if (ModelReader.EndsOf(purlins.FirstOrDefault() ?? shown[0]) is var (a, z))
         {
@@ -245,6 +272,12 @@ public static partial class SteelSheet
 
         SheetArrange.Labels(doc, view);
         return view;
+    }
+
+    private static List<FamilyInstance> Pyramids(Document doc)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        return collector.OfCategory(BuiltInCategory.OST_StructuralFoundation).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>().Where(f => ModelReader.IsPyramid(f.Symbol) && BarNumbers.Of(f) is not null).ToList();
     }
 
     /// <summary>Elevação da estrutura toda, vista de fora.</summary>
@@ -261,10 +294,14 @@ public static partial class SteelSheet
         var near = shown.Where(b => Corners(b).Min(p => p.DotProduct(look)) < face + ModelReader.ToFeet(1)).ToList();
         var title = along.IsAlmostEqualTo(XYZ.BasisX) ? "Elevação frontal" : "Elevação lateral";
         var view = Section(doc, title, along, corners, face, ModelReader.ToFeet(1.2));
-        view.Scale = ScaleFor(Extent(corners, along), wide - 50, 25, 50, 75, 100, 125, 150, 200, 250);
-        Frame(doc, view, steel, near, corners, 30, warnings);
+        view.Scale = ScaleFor(Math.Max(Extent(corners, XYZ.BasisX), Extent(corners, XYZ.BasisY)), wide - 80, 50, 75, 100, 125, 150, 200, 250);
+        Frame(doc, view, steel, near, corners, 30, warnings, heightMarks: true);
         var columns = near.Where(b => b.StructuralType == StructuralType.Column).ToList();
         Tag(doc, view, columns, BuiltInCategory.OST_StructuralColumnTags, "Reação Pilar", false, 0.5, warnings);
+        // O contraventamento da cobertura tem a marca na planta, e a viga vista de topo, na outra elevação. A viga sob uma treliça leva a marca por baixo.
+        List<FamilyInstance> Near(params RevitSteelRole[] roles) => near.FindAll(b => roles.Contains(steel.Pieces.Roles[BarNumbers.Of(b)!.Value]));
+        Tag(doc, view, Near(RevitSteelRole.Bracing).FindAll(Steep), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.35, warnings);
+        Tag(doc, view, Near(RevitSteelRole.Beam).FindAll(b => !Across(b, along)), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings, below: Near(RevitSteelRole.BottomChord).Count > 0);
         Chain(doc, view, columns, corners, along, -XYZ.BasisZ, warnings);
         Heights(doc, view, corners, warnings);
         return view;
@@ -284,10 +321,28 @@ public static partial class SteelSheet
         var view = Section(doc, title, along, corners, corners.Min(p => p.DotProduct(look)), Extent(corners, look) + ModelReader.ToFeet(0.1));
         view.Scale = ScaleFor(Extent(corners, along), wide - 40, 10, 20, 25, 50, 75, 100, 125, 150);
         Frame(doc, view, steel, shown, corners, 26, warnings);
-        Tag(doc, view, shown, BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings);
+        // As dos banzos por fora da treliça.
+        var low = truss.Bars.Where(b => steel.Pieces.Roles[b] == RevitSteelRole.BottomChord).Select(b => steel.Bars[b]).ToList();
+        Tag(doc, view, Sparse(steel, shown.Except(low), along, ModelReader.ToFeet(0.024 * view.Scale)), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings);
+        Tag(doc, view, low, BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings, below: true);
         var posts = truss.Bars.Where(b => steel.Pieces.Roles[b] == RevitSteelRole.Vertical).Select(b => steel.Bars[b]).ToList();
         Chain(doc, view, posts, corners, along, -XYZ.BasisZ, warnings);
+        SheetArrange.Labels(doc, view);
         return view;
+    }
+
+    /// <summary>Das peças de mesma marca a menos de <paramref name="apart"/> uma da outra, só a primeira leva etiqueta.</summary>
+    private static List<FamilyInstance> Sparse(Structure steel, IEnumerable<FamilyInstance> bars, XYZ along, double apart)
+    {
+        var last = new Dictionary<string, double>();
+        return [.. bars.Select(b => (Bar: b, At: Middle(Corners(b)).DotProduct(along))).OrderBy(b => b.At).Where(b =>
+        {
+            var mark = steel.Pieces.Marks[BarNumbers.Of(b.Bar)!.Value];
+            if (last.TryGetValue(mark, out var at) && b.At - at < apart)
+                return false;
+            last[mark] = b.At;
+            return true;
+        }).Select(b => b.Bar)];
     }
 
     /// <summary>Planos das mãos-francesas ao longo das terças, um para todos os que têm as mesmas marcas.</summary>
@@ -312,13 +367,18 @@ public static partial class SteelSheet
     private static View Braces(Document doc, Structure steel, (string Marks, List<FamilyInstance> Bars, XYZ Along) braces, double wide, List<string> warnings)
     {
         var (marks, bars, along) = braces;
-        var corners = bars.SelectMany(Corners).ToList();
+        // Um pórtico só: o que tem mais mãos-francesas, com um pedaço da terça de cada lado.
+        var pieces = bars.Where(b => steel.Pieces.Roles[BarNumbers.Of(b)!.Value] == RevitSteelRole.FlyBrace).ToList();
+        double At(FamilyInstance bar) => ModelReader.EndsOf(bar) is var (a, z) ? Math.Min(a.Z, z.Z) == a.Z ? a.DotProduct(along) : z.DotProduct(along) : 0;
+        var one = pieces.GroupBy(b => Math.Round(At(b) / ModelReader.ToFeet(0.05))).MaxBy(g => g.Count())!.ToList();
+        var corners = one.SelectMany(Corners).ToList();
+        corners.AddRange([.. corners.SelectMany(p => new[] { p + along * ModelReader.ToFeet(0.3), p - along * ModelReader.ToFeet(0.3), p + XYZ.BasisZ * ModelReader.ToFeet(0.25) })]);
         var look = XYZ.BasisZ.CrossProduct(along);
         var view = Section(doc, $"Mãos-francesas {marks}", along, corners, corners.Min(p => p.DotProduct(look)), Extent(corners, look));
-        view.Scale = ScaleFor(Extent(corners, along), wide - 50, 25, 50, 75, 100, 125, 150, 200, 250);
+        view.Scale = ScaleFor(Extent(corners, along), wide - 50, 20, 25, 50, 75, 100);
         var chords = steel.With(RevitSteelRole.TopChord, RevitSteelRole.BottomChord).Where(b => Across(b, along)).ToList();
-        Frame(doc, view, steel, [.. bars, .. chords], corners, 26, warnings);
-        Tag(doc, view, bars, BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings);
+        Frame(doc, view, steel, [.. one, .. bars.Except(pieces), .. chords], corners, 26, warnings);
+        Tag(doc, view, one, BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings);
         Chain(doc, view, chords, corners, along, -XYZ.BasisZ, warnings);
         SheetArrange.Labels(doc, view);
         return view;
@@ -331,9 +391,16 @@ public static partial class SteelSheet
         (view.Name, view.DetailLevel, view.Discipline, view.DisplayStyle) = (Prefix + "Vista 3D", ViewDetailLevel.Fine, ViewDiscipline.Structural, DisplayStyle.HLR);
         view.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set("VISTA 3D");
         FormSheet.OnlyStructure(view);
+        // Níveis, eixos e o que estiver longe da estrutura alargam a vista na folha.
+        foreach (var category in new[] { BuiltInCategory.OST_Levels, BuiltInCategory.OST_Grids, BuiltInCategory.OST_SectionBox }.Select(c => new ElementId(c)).Where(view.CanCategoryBeHidden))
+            view.SetCategoryHidden(category, true);
         doc.Regenerate();
         var shown = steel.Bars.Values.ToList();
-        view.Scale = ScaleFor(Extent([.. shown.SelectMany(Corners)], view.RightDirection), wide * 0.7, 25, 50, 75, 100, 125, 150, 200, 250);
+        var points = shown.SelectMany(Corners).ToList();
+        var slack = new XYZ(1, 1, 1);
+        using (var box = new BoundingBoxXYZ { Min = new XYZ(points.Min(p => p.X), points.Min(p => p.Y), points.Min(p => p.Z)) - slack, Max = new XYZ(points.Max(p => p.X), points.Max(p => p.Y), points.Max(p => p.Z)) + slack })
+            view.SetSectionBox(box);
+        view.Scale = ScaleFor(Extent(points, view.RightDirection), wide * 0.7, 25, 50, 75, 100, 125, 150, 200, 250);
         Only(view, shown);
         return view;
     }
@@ -363,7 +430,8 @@ public static partial class SteelSheet
     }
 
     /// <summary>Recorte, peças que aparecem e, dos eixos e níveis do projeto, só os que passam pela estrutura.</summary>
-    private static void Frame(Document doc, View view, Structure steel, List<FamilyInstance> shown, List<XYZ> corners, double margin, List<string> warnings)
+    /// <param name="heightMarks">Mostra os níveis em que chega alguma peça.</param>
+    private static void Frame(Document doc, View view, Structure steel, List<FamilyInstance> shown, List<XYZ> corners, double margin, List<string> warnings, bool heightMarks = false)
     {
         FormSheet.OnlyStructure(view);
         view.SetCategoryHidden(new ElementId(BuiltInCategory.OST_StructConnections), false);
@@ -371,13 +439,17 @@ public static partial class SteelSheet
         doc.Regenerate();
         Only(view, shown);
         var ends = steel.With(RevitSteelRole.Column).Select(c => ModelReader.EndsOf(c)!.Value).ToList();
-        var top = steel.Bars.Values.SelectMany(Corners).Max(p => p.Z);
         var near = ModelReader.ToFeet(0.05);
+        var heights = steel.Bars.Values.Select(b => ModelReader.EndsOf(b)!.Value).SelectMany(e => new[] { e.Start.Z, e.End.Z }).ToList();
+        // Dois níveis na mesma altura são um só na folha: fica o que os pilares usam.
+        var used = steel.With(RevitSteelRole.Column).Select(c => c.LevelId).ToHashSet();
+        var levels = heightMarks ? ModelReader.Levels(doc).Where(l => heights.Exists(z => Math.Abs(z - l.ProjectElevation) < near)).GroupBy(l => Math.Round(l.ProjectElevation / near))
+            .Select(g => g.OrderByDescending(l => used.Contains(l.Id)).First().Id).ToHashSet() : [];
         using var collector = new FilteredElementCollector(doc, view.Id);
         var strange = collector.OfClass(typeof(DatumPlane)).Cast<DatumPlane>().Where(d => d switch
         {
             Grid { Curve: Line line } => !ends.Exists(e => (new XYZ(e.Start.X, e.Start.Y, 0) - new XYZ(line.Origin.X, line.Origin.Y, 0)).CrossProduct(new XYZ(line.Direction.X, line.Direction.Y, 0)).GetLength() < near),
-            Level level => view is ViewPlan || !ends.Exists(e => Math.Abs(e.Start.Z - level.ProjectElevation) < near || Math.Abs(e.End.Z - level.ProjectElevation) < near) && Math.Abs(top - level.ProjectElevation) > 4 * near,
+            Level level => !levels.Contains(level.Id),
             _ => true,
         }).Where(d => d.CanBeHidden(view)).Select(d => d.Id).ToList();
         if (strange.Count > 0)
@@ -386,19 +458,19 @@ public static partial class SteelSheet
         doc.Regenerate();
     }
 
-    /// <summary>Esconde o que não é das peças pedidas; a ligação aparece se todas as peças dela aparecem.</summary>
+    /// <summary>Esconde o que não é das peças pedidas; a ligação aparece se todas as peças dela aparecem. A que o Revit não montou sairia como um círculo vermelho.</summary>
     private static void Only(View view, List<FamilyInstance> shown)
     {
         var keep = shown.Select(b => b.Id).ToHashSet();
         using var seen = new FilteredElementCollector(view.Document, view.Id);
         ElementId[] categories = [.. Categories.Append(BuiltInCategory.OST_StructConnections).Append(BuiltInCategory.OST_Floors).Append(BuiltInCategory.OST_Walls).Append(BuiltInCategory.OST_Stairs).Select(c => new ElementId(c))];
         var strange = seen.WhereElementIsNotElementType().Where(e => e.Category is { } c && categories.Contains(c.Id) && e.CanBeHidden(view)
-            && !(e is StructuralConnectionHandler handler ? handler.GetConnectedElementIds().All(keep.Contains) : keep.Contains(e.Id))).Select(e => e.Id).ToList();
+            && !(e is StructuralConnectionHandler handler ? handler.GetSubelements().Count > 0 && handler.GetConnectedElementIds().All(keep.Contains) : keep.Contains(e.Id))).Select(e => e.Id).ToList();
         if (strange.Count > 0)
             view.HideElements(strange);
     }
 
-    private static void Tag(Document doc, View view, List<FamilyInstance> bars, BuiltInCategory category, string own, bool markOnly, double at, List<string> warnings)
+    private static void Tag(Document doc, View view, List<FamilyInstance> bars, BuiltInCategory category, string own, bool markOnly, double at, List<string> warnings, bool below = false)
     {
         if (bars.Count == 0)
             return;
@@ -406,17 +478,34 @@ public static partial class SteelSheet
         foreach (var bar in bars)
         {
             var (from, to) = ModelReader.EndsOf(bar)!.Value;
-            // O pilar visto em planta é o ponto do pé, e a etiqueta sai ao lado dele.
-            var beside = Math.Abs((to - from).Normalize().DotProduct(view.ViewDirection)) > 0.9 ? (view.RightDirection + view.UpDirection) * Paper(6) * view.Scale : XYZ.Zero;
+            var run = InPlane(view, to) - InPlane(view, from);
+            // O pilar visto em planta é o ponto do pé, e a etiqueta sai ao lado dele; na elevação, à direita. Na barra, acima da linha dela.
+            var beside = run.GetLength() < 0.1 * from.DistanceTo(to) ? (view.RightDirection * Paper(6) + view.UpDirection * Paper(8)) * view.Scale
+                : category == BuiltInCategory.OST_StructuralColumnTags ? view.RightDirection * Paper(14) * view.Scale
+                : Above(run.Normalize());
+            XYZ Above(XYZ along)
+            {
+                var out_ = view.ViewDirection.CrossProduct(along);
+                var (up, right) = (out_.DotProduct(view.UpDirection), out_.DotProduct(view.RightDirection));
+                // Na barra em pé, o lado de cima do texto girado é a esquerda.
+                out_ = up < -1e-3 || (Math.Abs(up) <= 1e-3 && right > 0) ? -out_ : out_;
+                return out_ * ((below ? -1 : 1) * (Extent(Corners(bar), out_) / 2 + Paper(1.8) * view.Scale));
+            }
+
             FormSheet.Mark(doc, view, bar, type, from + (to - from) * at + beside, TagOrientation.Horizontal, warnings);
         }
     }
 
+    /// <summary>Contraventamento de fachada, e não de cobertura.</summary>
+    private static bool Steep(FamilyInstance bar) => ModelReader.EndsOf(bar) is var (a, z) && Math.Abs((z - a).Normalize().Z) > 0.3;
+
     private static bool Across(FamilyInstance bar, XYZ along) => ModelReader.EndsOf(bar) is var (a, z) && Math.Abs((z - a).Normalize().DotProduct(along)) < 0.02;
 
     /// <summary>
-    /// Cotas de eixo a eixo das peças que cruzam <paramref name="along"/>, em cadeia e o total, do lado <paramref name="side"/>. A família diz
-    /// onde fica o plano do eixo dela; na que não diz, vale a mesma face de todas, que dá as mesmas medidas se o perfil é um só.
+    /// Cotas de eixo a eixo das peças que cruzam <paramref name="along"/>, em cadeia e o total, do lado <paramref name="side"/>. Vale a linha do eixo
+    /// que a família desenha ou o plano central dela; na que não tem nenhum dos dois, faces ou arestas a uma mesma distância do eixo, que dão as mesmas
+    /// medidas. Se elas não são as mesmas em todas (terças das duas águas), a cadeia sai em trechos. Os eixos do projeto em que não há peça entram na
+    /// cadeia que passa pelo eixo das peças, e o total vai de um eixo da ponta ao outro.
     /// </summary>
     private static void Chain(Document doc, View view, List<FamilyInstance> bars, List<XYZ> corners, XYZ along, XYZ side, List<string> warnings)
     {
@@ -430,26 +519,76 @@ public static partial class SteelSheet
         if (row.Count < 2)
             return;
         XYZ From(double away) => Middle(corners) + side * (Extent(corners, side) / 2 + Paper(away) * view.Scale);
-        FamilyInstanceReferenceType[] planes = [FamilyInstanceReferenceType.CenterLeftRight, FamilyInstanceReferenceType.CenterFrontBack, FamilyInstanceReferenceType.CenterElevation,
-            FamilyInstanceReferenceType.StrongReference, FamilyInstanceReferenceType.WeakReference, FamilyInstanceReferenceType.NotAReference];
-        var ways = planes.Select(p => (Func<FamilyInstance, double, Reference?>)((bar, _) => bar.GetReferences(p).FirstOrDefault()))
-            .Concat(new[] { true, false }.Select(first => (Func<FamilyInstance, double, Reference?>)((bar, _) =>
-            {
-                var points = Corners(bar);
-                var end = first ? points.Min(p => p.DotProduct(along)) : points.Max(p => p.DotProduct(along));
-                return ReferencesAt(Faces(bar), Edges(bar), along, end).FirstOrDefault();
-            })));
-        foreach (var way in ways)
+        using var seen = new FilteredElementCollector(doc, view.Id);
+        var grids = seen.OfClass(typeof(Grid)).Cast<Grid>().Where(g => g.Curve is Line line && Math.Abs(line.Direction.DotProduct(along)) < 1e-3)
+            .Select(g => (At: ((Line)g.Curve).Origin.DotProduct(along), Reference: new Reference(g))).Where(g => !row.Exists(b => Math.Abs(b.At - g.At) < ModelReader.ToFeet(0.05))).ToList();
+        var tried = new HashSet<string>();
+        bool Try(IReadOnlyList<(FamilyInstance Bar, double At)> part, IEnumerable<Reference?> references, bool onAxis)
         {
-            var stops = row.Select(b => (b.At, Reference: way(b.Bar, b.At))).Where(s => s.Reference is not null).Select(s => (s.At, s.Reference!)).ToList();
-            if (stops.Count < row.Count || !FormSheet.Dimension(doc, view, stops, along, side, From(FirstChain)))
-                continue;
-            if (stops.Count > 2)
-                FormSheet.Dimension(doc, view, [stops[0], stops[^1]], along, side, From(SecondChain));
-            return;
+            var stops = part.Zip(references).Where(s => s.Second is not null).Select(s => (s.First.At, Reference: s.Second!)).ToList();
+            if (stops.Count < part.Count)
+                return false;
+            var all = stops.Concat(part.Count == row.Count ? grids : []).OrderBy(s => s.At).ToList();
+            if (!(onAxis && all.Count > stops.Count && FormSheet.Dimension(doc, view, all, along, side, From(FirstChain), steel: true, tried))
+                && !FormSheet.Dimension(doc, view, stops, along, side, From(FirstChain), steel: true, tried))
+                return false;
+            if (part.Count == row.Count && all.Count > 2
+                && !FormSheet.Dimension(doc, view, [all[0], all[^1]], along, side, From(SecondChain), steel: true) && stops.Count > 2)
+                FormSheet.Dimension(doc, view, [stops[0], stops[^1]], along, side, From(SecondChain), steel: true);
+            return true;
         }
 
-        warnings.Add($"{view.Name}: o Revit não aceitou as cotas entre {row.Count} peças; ponha essa cadeia à mão.");
+        FamilyInstanceReferenceType[] planes = [FamilyInstanceReferenceType.CenterLeftRight, FamilyInstanceReferenceType.CenterFrontBack, FamilyInstanceReferenceType.CenterElevation];
+        if (new[] { ViewDetailLevel.Fine, ViewDetailLevel.Medium, ViewDetailLevel.Coarse }.Any(d => Try(row, row.Select(b => AxisLine(b.Bar, d)), true))
+            || planes.Any(p => Try(row, row.Select(b => b.Bar.GetReferences(p).FirstOrDefault()), true)))
+            return;
+
+        var sides = row.ConvertAll(b => Beside(b.Bar, b.At, along));
+        var (from, cut) = (0, 0);
+        while (from < row.Count)
+        {
+            // O trecho mais comprido que tem faces ou arestas à mesma distância do eixo em todas as peças.
+            var until = row.Count;
+            for (; until - from > 1; until--)
+            {
+                var part = row.GetRange(from, until - from);
+                var common = sides.GetRange(from, until - from);
+                if (common[0].Keys.Where(k => common.TrueForAll(c => c.ContainsKey(k))).OrderBy(Math.Abs).Take(3).Any(k => Try(part, common.Select(c => c[k]), k == 0)))
+                    break;
+            }
+
+            (from, cut) = (until, cut + 1);
+        }
+
+        if (cut > 1)
+            warnings.Add($"{view.Name}: a cadeia de cotas de {row.Count} peças saiu em {cut} trechos, porque o Revit não aceitou uma só; confira os vãos sem cota. O Revit respondeu: {string.Join("; ", tried.Take(3))}.");
+    }
+
+    /// <summary>Linha do eixo que a família desenha para o nível de detalhe simples; nulo se ela não tem.</summary>
+    private static Reference? AxisLine(FamilyInstance bar, ViewDetailLevel detail)
+    {
+        if (ModelReader.EndsOf(bar) is not var (from, to))
+            return null;
+        using var options = new Options { ComputeReferences = true, IncludeNonVisibleObjects = true, DetailLevel = detail };
+        var direction = (to - from).Normalize();
+        IEnumerable<(Line Line, Transform At)> In(GeometryElement geometry, Transform at) => geometry.SelectMany(g => g switch
+        {
+            GeometryInstance i => In(i.GetSymbolGeometry(), at.Multiply(i.Transform)),
+            Line line => [(line, at)],
+            _ => [],
+        });
+        return In(bar.get_Geometry(options), Transform.Identity).Where(l => l.Line.Reference is not null && l.At.OfVector(l.Line.Direction).CrossProduct(direction).GetLength() < 1e-3
+            && (l.At.OfPoint(l.Line.GetEndPoint(0)) - from).CrossProduct(direction).GetLength() < ModelReader.ToFeet(0.0005)).Select(l => l.Line.Reference).FirstOrDefault();
+    }
+
+    /// <summary>Faces e arestas da peça que correm com ela, pela distância (décimos de milímetro) delas ao eixo na direção da cota.</summary>
+    private static Dictionary<double, Reference> Beside(FamilyInstance bar, double axis, XYZ along)
+    {
+        var (from, to) = ModelReader.EndsOf(bar)!.Value;
+        var direction = (to - from).Normalize();
+        return Faces(bar).Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999).Select(f => (At: f.Origin, f.Reference))
+            .Concat(Edges(bar).Where(e => Math.Abs(e.Direction.DotProduct(direction)) > 0.9999).Select(e => (e.At, e.Reference)))
+            .GroupBy(r => Math.Round(Millimeters(r.At.DotProduct(along) - axis) * 2) / 2).ToDictionary(g => g.Key, g => g.First().Reference);
     }
 
     /// <summary>Cotas de altura entre os níveis que a vista mostra, à esquerda do desenho.</summary>
@@ -458,6 +597,16 @@ public static partial class SteelSheet
         using var collector = new FilteredElementCollector(doc, view.Id);
         var levels = collector.OfClass(typeof(Level)).Cast<Level>().OrderBy(l => l.ProjectElevation).ToList();
         var (middle, half) = (Middle(corners), Extent(corners, view.RightDirection) / 2);
+        // O símbolo do nível perto demais do de baixo vai para o outro lado do desenho, para um nome não cobrir o outro.
+        var (left, last) = (new HashSet<ElementId>(), double.MinValue);
+        foreach (var level in levels)
+        {
+            if (Millimeters(level.ProjectElevation - last) / view.Scale < 12)
+                left.Add(level.Id);
+            else
+                last = level.ProjectElevation;
+        }
+
         foreach (var level in levels)
         {
             Try(warnings, $"Nível {level.Name}", () =>
@@ -465,14 +614,21 @@ public static partial class SteelSheet
                 level.SetDatumExtentType(DatumEnds.End0, view, DatumExtentType.ViewSpecific);
                 level.SetDatumExtentType(DatumEnds.End1, view, DatumExtentType.ViewSpecific);
                 var at = InPlane(view, new XYZ(middle.X, middle.Y, level.ProjectElevation));
-                var out_ = view.RightDirection * (half + Paper(20) * view.Scale);
-                using var line = Line.CreateBound(at - out_, at + out_);
+                using var line = Line.CreateBound(at - view.RightDirection * (half + Paper(left.Contains(level.Id) ? 42 : 20) * view.Scale), at + view.RightDirection * (half + Paper(34) * view.Scale));
                 level.SetCurveInView(DatumExtentType.ViewSpecific, view, line);
+                foreach (var (end, x) in new[] { DatumEnds.End0, DatumEnds.End1 }.Zip(level.GetCurvesInView(DatumExtentType.ViewSpecific, view)[0] is var drawn
+                    ? new[] { drawn.GetEndPoint(0), drawn.GetEndPoint(1) } : []))
+                {
+                    if ((x - at).DotProduct(view.RightDirection) < 0 == left.Contains(level.Id))
+                        level.ShowBubbleInView(end, view);
+                    else
+                        level.HideBubbleInView(end, view);
+                }
             });
         }
 
         if (levels.Count > 1)
-            FormSheet.Dimension(doc, view, levels.ConvertAll(l => (l.ProjectElevation, l.GetPlaneReference())), XYZ.BasisZ, -view.RightDirection, middle - view.RightDirection * (half + Paper(FirstChain) * view.Scale));
+            FormSheet.Dimension(doc, view, levels.ConvertAll(l => (l.ProjectElevation, l.GetPlaneReference())), XYZ.BasisZ, -view.RightDirection, middle - view.RightDirection * (half + Paper(FirstChain) * view.Scale), steel: true);
     }
 
     /// <summary>Lista de peças do Revit: uma linha por marca, com o total da estrutura.</summary>

@@ -78,11 +78,11 @@ A viga ou o lance de pilar que no Reação está numa peça ou num grupo com nom
 essa marca, e as folhas usam esse nome; se a marca se repete em outro pavimento, vai o nível junto ("V1 2º pavimento").
 
 O botão **Folhas de aço** cria as folhas da estrutura metálica: locação dos pilares e bases, planta de cobertura, elevação frontal e lateral, vista
-3D, uma elevação para cada treliça diferente, um corte por linha de mãos-francesas e a lista de peças com perfil, quantidade, comprimento e peso. O add-in acha a função de cada barra
+3D, uma elevação para cada treliça diferente, o detalhe de cada mão-francesa num pórtico e a lista de peças com perfil, quantidade, comprimento e peso. O add-in acha a função de cada barra
 pelo que ela toca e dá a marca: P (pilar), V (viga), BS e BI (banzos), M (montante), D (diagonal), TR (terça), AG (corrente), MF (mão-francesa) e CV
 (contraventamento). Peças de mesma função, perfil e comprimento levam a mesma marca, e treliças iguais, também as espelhadas, saem num desenho só, como "Treliça TS1 (5x)". A
 marca que você já deu à peça fica. O comprimento e o peso são de eixo a eixo, sem perdas nem ligações, em parâmetros de projeto que a tabela lê e que são refeitos ao receber um pacote. Dos eixos e níveis
-do projeto aparecem os que passam pelos pilares da estrutura.
+do projeto aparecem os eixos que passam pelos pilares da estrutura e, nas elevações, os níveis em que chega alguma peça. As cotas saem em milímetros.
 
 O botão **Planta de forma** cria uma folha por pavimento com viga ou laje: planta com as vigas e os pilares etiquetados, cotas de face a face
 dos pilares e das vigas, por fora e por dentro (entre os eixos, se o Revit não aceita as faces), as tabelas de vigas, de pilares e de lajes, com a seção em cm, o nível do topo, o volume e a área de forma de cada peça e o total.

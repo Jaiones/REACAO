@@ -202,6 +202,7 @@ internal static class ModelReader
     {
         StructuralType.Column => RevitBarKind.Column,
         StructuralType.Brace => RevitBarKind.Brace,
+        StructuralType.Beam when bar.StructuralUsage is StructuralInstanceUsage.Brace or StructuralInstanceUsage.KickerBracing or StructuralInstanceUsage.HorizontalBracing => RevitBarKind.Brace,
         _ => RevitBarKind.Beam,
     };
 
