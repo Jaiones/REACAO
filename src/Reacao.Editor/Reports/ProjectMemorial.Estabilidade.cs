@@ -26,6 +26,7 @@ public static partial class ProjectMemorial
         var failing = new HashSet<int>();
         var refused = new HashSet<int>();
         var worst = new List<(int Axis, double Value, bool Notes)>();
+        var maxGammaZ = double.NaN;
         static double Value(string b2, string gz) =>
             double.TryParse(b2 == "—" ? gz : b2, System.Globalization.NumberStyles.Float, PtBr, out var v) ? v : double.NaN;
         // Os pavimentos de cada combinação e direção saem em paralelo (uma por vez levava ~4 s no prédio de 8 pavimentos).
@@ -44,6 +45,7 @@ public static partial class ProjectMemorial
                 try
                 {
                     var r = GlobalStability.GammaZ(input.Storeys);
+                    maxGammaZ = double.IsNaN(maxGammaZ) ? r.GammaZ : Math.Max(maxGammaZ, r.GammaZ);
                     (gz, gzClass) = (N(r.GammaZ, "0.000"), r.Class switch
                     {
                         GammaZClass.FixedNodes => "nós fixos",
@@ -67,7 +69,6 @@ public static partial class ProjectMemorial
                     });
                     if (r.Class == SwayClass.Large)
                         failing.Add(rows.Count);
-                    refused.Add(rows.Count);
                 }
                 catch (ArgumentException e)
                 {
@@ -75,6 +76,7 @@ public static partial class ProjectMemorial
                     (b2, sway) = ("—", "recusada");
                     notes.Add("B2: " + e.Message);
                     failing.Add(rows.Count);
+                    refused.Add(rows.Count);
                 }
 
                 rows.Add([c.Name, axis == 0 ? "X" : "Y", gz, gzClass, b2, sway, string.Join(" ", notes)]);
@@ -113,6 +115,7 @@ public static partial class ProjectMemorial
                         ? "Imperfeições iniciais pelos casos de imperfeição do modelo, nas combinações últimas que os incluem."
                         // A opção "Imperfeições globais nas combinações últimas" dos critérios só liga casos de imperfeição que existam.
                         : "Sem as imperfeições iniciais no cálculo: o modelo não tem casos de imperfeição e o desaprumo da análise está desligado.",
+                .. Order(document, set, maxGammaZ) is { } order ? [order] : Array.Empty<string>(),
                 .. repeated.Count == 0 ? Array.Empty<string>()
                     : [$"Mais {repeated.Count} combinação(ões) com a mesma observação de uma linha do quadro: {string.Join(", ", repeated.Take(12).Select(i => $"{rowsAll[i][0]} ({rowsAll[i][1]})"))}{(repeated.Count > 12 ? $" e mais {repeated.Count - 12}" : "")}."], // a lista inteira ocupava meia página
             ],
@@ -120,6 +123,27 @@ public static partial class ProjectMemorial
         {
             Norms = [new NormReference("ABNT NBR 6118", "2023", "15.5.3"), new NormReference("ABNT NBR 8800", "2024", "Anexo C")],
         };
+    }
+
+    /// <summary>
+    /// Por que a análise linear basta ou não no concreto (NBR 6118): γz ≤ 1,1 é nós fixos (15.5.3) e a linear basta; entre
+    /// 1,1 e 1,3 os esforços teriam de sair majorados por 0,95·γz (15.7.2), o que o cálculo não faz; acima de 1,3 só a 2ª
+    /// ordem. Os efeitos locais dos pilares (15.8) seguem na verificação de cada pilar em qualquer caso.
+    /// </summary>
+    internal static string? Order(StructuralModel document, ResultSet set, double maxGammaZ)
+    {
+        if (double.IsNaN(maxGammaZ) || set.SecondOrder is null
+            || !document.Members.Any(m => m.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete))
+            return null;
+        var gz = N(maxGammaZ, "0.000");
+        const string local = " Os efeitos locais de 2ª ordem dos pilares (15.8) seguem na verificação de cada pilar.";
+        return set.SecondOrder == true
+            ? $"Análise de 2ª ordem (P-Delta): os esforços já têm os efeitos globais de 2ª ordem, e o γz (até {gz}) fica só como classificação (NBR 6118, 15.5.3)." + local
+            : maxGammaZ <= 1.1
+                ? $"Análise linear: o maior γz é {gz} ≤ 1,1, a estrutura é de nós fixos e os efeitos globais de 2ª ordem podem ser desprezados (NBR 6118, 15.5.3)." + local
+                : maxGammaZ <= 1.3
+                    ? $"Pendência: análise linear com o maior γz = {gz}, entre 1,1 e 1,3 (nós móveis). Os esforços não estão majorados por 0,95·γz nas ações horizontais (NBR 6118, 15.7.2): calcule com P-Delta." + local
+                    : $"Pendência: análise linear com o maior γz = {gz} > 1,3. A majoração por 0,95·γz só vale até 1,3 (NBR 6118, 15.7.2) e a análise de 2ª ordem é obrigatória: calcule com P-Delta." + local;
     }
 
     /// <summary>

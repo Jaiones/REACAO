@@ -16,8 +16,7 @@ namespace Reacao.Editor.Tests;
 // massa dos perfis sobre a área em planta.
 public sealed class ProjectMemorialStabilityTests
 {
-    [Fact]
-    public void Memorial_has_gamma_z_b2_and_the_steel_rate()
+    private static (StructuralModel Model, LoadCase G, LoadCase W) Frame(double gravity = 150)
     {
         var m = new StructuralModel();
         var steel = new Material("A572", 2.0e8, 78.5, 7.7e7, 1.2e-5, 7.85) { Kind = MaterialKind.Steel };
@@ -47,12 +46,19 @@ public sealed class ProjectMemorialStabilityTests
 
         var g = new LoadCase("G") { Nature = LoadNature.Permanent };
         foreach (var n in nodes.Values.Where(n => n.Z > 0))
-            g.Add(new NodalLoad(n, Fz: -150));
+            g.Add(new NodalLoad(n, Fz: -gravity));
         var w = new LoadCase("V") { Nature = LoadNature.Wind };
         foreach (var n in nodes.Values.Where(n => n.Z > 0 && n.X == 0))
             w.Add(new NodalLoad(n, Fx: 5));
         m.AddLoadCase(g);
         m.AddLoadCase(w);
+        return (m, g, w);
+    }
+
+    [Fact]
+    public void Memorial_has_gamma_z_b2_and_the_steel_rate()
+    {
+        var (m, g, w) = Frame();
         m.AddCombination("ELU", (g, 1.25), (w, 1.4));
 
         var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
@@ -85,5 +91,50 @@ public sealed class ProjectMemorialStabilityTests
         var q = Reacao.Codes.Concrete.ConcreteMemberDesigner.Quantities(model, new ResultDesignForces(set), TestContext.Current.CancellationToken);
         Assert.True(q.Rate > 0);
         Assert.Equal(q.Rate.ToString("0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) + " kg/m³", rows.Single(r => r[0] == "Armadura do concreto")[3]);
+    }
+
+    /// <summary>
+    /// Duas combinações com grande deslocabilidade (B2 &gt; 1,4, NBR 8800, 4.10.4) na mesma direção: as duas ficam no quadro,
+    /// em vermelho, e não só a pior (defeito do #1233, que marcava como recusada toda combinação com B2 calculado).
+    /// </summary>
+    [Fact]
+    public void Large_sway_combinations_all_stay_in_red()
+    {
+        var (m, g, w) = Frame(gravity: 2000);
+        m.AddCombination("ELU 1", (g, 1.25), (w, 1.4));
+        m.AddCombination("ELU 2", (g, 1.2), (w, 1.4));
+        var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
+        var table = Assert.Single(ProjectMemorial.Build(m, set, ApostilaLevel.Technical).Chapters, c => c.Title == "Estabilidade global").Tables[0];
+        var large = table.Rows.Select((r, i) => (r, i)).Where(t => t.r[1] == "X" && t.r[5] == "grande").ToList();
+        Assert.True(2 == large.Count, string.Join("\n", table.Rows.Select(r => string.Join(" | ", r))));
+        Assert.All(large, t => Assert.Contains(t.i, table.Failing));
+    }
+
+    /// <summary>
+    /// No concreto, o memorial diz por que a linear basta (γz ≤ 1,1, NBR 6118, 15.5.3) ou deixa a pendência (acima de 1,1,
+    /// sem os esforços majorados por 0,95·γz de 15.7.2, ou acima de 1,3); com P-Delta, o γz fica só como classificação.
+    /// </summary>
+    [Fact]
+    public void Concrete_memorial_says_why_linear_analysis_is_enough_or_not()
+    {
+        // O pavimento de concreto do memorial, com vento nos topos dos pilares de uma fachada.
+        var model = ProjectMemorialTests.Building();
+        var w = new LoadCase("V") { Nature = LoadNature.Wind };
+        foreach (var n in model.Nodes.Where(n => n.Z > 0 && n.X == 0))
+            w.Add(new NodalLoad(n, Fx: 10));
+        model.AddLoadCase(w);
+        model.AddCombination("ELU V", (model.LoadCases[0], 1.4), (model.LoadCases[1], 1.4), (w, 0.84));
+        var set = AnalysisRunner.Run(ModelBridge.FromModel(model), 1, TestContext.Current.CancellationToken);
+        var chapter = Assert.Single(ProjectMemorial.Build(model, set, ApostilaLevel.Technical).Chapters, c => c.Title == "Estabilidade global");
+        Assert.False(set.SecondOrder);
+        var gz = chapter.Tables[0].Rows.Where(r => r[2] != "—").Max(r => double.Parse(r[2], System.Globalization.CultureInfo.GetCultureInfo("pt-BR")));
+        var text = Assert.Single(chapter.Paragraphs, p => p.Contains("γz", StringComparison.Ordinal) && p.Contains("15.8", StringComparison.Ordinal));
+        Assert.StartsWith(gz <= 1.1 ? "Análise linear" : "Pendência", text, StringComparison.Ordinal);
+
+        Assert.StartsWith("Análise linear", ProjectMemorial.Order(model, set, 1.08), StringComparison.Ordinal);
+        Assert.Contains("0,95·γz", ProjectMemorial.Order(model, set, 1.2), StringComparison.Ordinal);
+        Assert.Contains("obrigatória", ProjectMemorial.Order(model, set, 1.4), StringComparison.Ordinal);
+        Assert.StartsWith("Análise de 2ª ordem", ProjectMemorial.Order(model, new ResultSet(0, set.Model, [], []) { SecondOrder = true }, 1.2), StringComparison.Ordinal);
+        Assert.Null(ProjectMemorial.Order(model, new ResultSet(0, set.Model, [], []), 1.2)); // outro motor: não se sabe a ordem
     }
 }
