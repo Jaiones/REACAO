@@ -50,7 +50,7 @@ public static class OpenFoamWindCases
             var center = Center(panels);
             q = code.DynamicPressure(d.Case.Inlet.ReferenceSpeed);
             var cp = d.Run.Coefficients.ToDictionary(k => k.Panel, k => k.Cp);
-            var table = (tableCe ?? (x => TableCe(model, code, x)))(d);
+            var table = (tableCe ?? (x => TableCe(model, code, x.Case.Direction, x.Case.Panels)))(d);
             if (table is not null)
                 foreach (var (panel, value) in cp)
                     if (table.TryGetValue(panel, out var ce) && Math.Abs(value) < Math.Abs(ce) - TableTolerance)
@@ -89,14 +89,18 @@ public static class OpenFoamWindCases
 
     // Ce da tabela pelo gerador do 5.1c: ele põe q(z)·(Ce − Cpi) médio no pano, então com Cpi = 0 e 1 sai
     // Ce = −L(0)/(L(1) − L(0)), sem depender do q. Nulo quando a forma ou a direção saem das tabelas.
-    private static IReadOnlyDictionary<int, double>? TableCe(StructuralModel model, Nbr6123 code, Direction d)
+    /// <summary>
+    /// Ce da tabela da NBR 6123 de cada pano na direção, pelo gerador do 5.1c com Cpi 0 e 1; nulo sem dados de vento.
+    /// Pano sem Cpi na norma (platibanda) fica de fora.
+    /// </summary>
+    public static IReadOnlyDictionary<int, double>? TableCe(StructuralModel model, Nbr6123 code, double direction, IReadOnlyList<int> panels)
     {
         var w = model.Wind;
         if (w is null) return null;
         try
         {
             var g = WindCaseGenerator.Generate(model, code, w.V0, w.S1, Enum.Parse<TerrainCategory>(w.Category),
-                w.BuildingClass is null ? null : Enum.Parse<BuildingClass>(w.BuildingClass), w.S3Group, [0.0, 1.0], [d.Case.Direction], d.Case.Panels);
+                w.BuildingClass is null ? null : Enum.Parse<BuildingClass>(w.BuildingClass), w.S3Group, [0.0, 1.0], [direction], panels);
             var at1 = g.Cases[1].Case.PanelLoads.ToDictionary(l => l.Panel, l => l.Value);
             // Pano sem Cpi na norma (platibanda: força de muro) não tem Ce por essa conta e fica de fora.
             return g.Cases[0].Case.PanelLoads.Where(l => Math.Abs(at1[l.Panel] - l.Value) > 1e-12)
