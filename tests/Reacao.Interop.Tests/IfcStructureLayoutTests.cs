@@ -197,4 +197,25 @@ public class IfcStructureLayoutTests
             Assert.Single(layout.Columns, c => c.Y == y && c.X is 4 or 5);
         Assert.Equal(10, layout.Beams.Count);
     }
+
+    /// <summary>
+    /// Parede solta de 3 m (y = 0,5, de x = 5 a 8) com a ponta a 1,1 m do canto (4; 0) de uma sala 4 × 4: o pilar da ponta
+    /// fica, senão a viga viraria balanço de 3 m. E duas paredes que chegam à de cima da sala, uma de cada lado, a 15 cm uma
+    /// da outra (x = 2 e 2,15): os dois encontros viram um só, sem viga de 15 cm.
+    /// </summary>
+    [Fact]
+    public void Long_beam_keeps_its_end_column_and_centimeter_beams_vanish()
+    {
+        static IfcPlanWall W(double x1, double y1, double x2, double y2) => new("Térreo", null, x1, y1, x2, y2, 0.2) { Height = 3 };
+        var plan = new IfcPlan([new IfcPlanStorey("Térreo", 0)], [], [])
+        {
+            Walls = [W(0, 0, 4, 0), W(0, 4, 4, 4), W(0, 0.1, 0, 3.9), W(4, 0.1, 4, 3.9), W(5, 0.5, 8, 0.5), W(2, 4.1, 2, 6), W(2.15, 3.9, 2.15, 2)],
+        };
+
+        var layout = IfcStructureLayout.Propose(plan);
+
+        Assert.Contains(layout.Columns, c => Math.Abs(c.X - 5) < 1e-6 && Math.Abs(c.Y - 0.5) < 1e-6);
+        Assert.All(layout.Beams, b => Assert.True(b.Length >= 0.3, $"viga de {b.Length} m"));
+        Assert.Single(layout.Beams.SelectMany(b => new[] { (b.X1, b.Y1), (b.X2, b.Y2) }).Where(p => p.Item2 == 4 && p.Item1 > 1.9 && p.Item1 < 2.3).Distinct());
+    }
 }

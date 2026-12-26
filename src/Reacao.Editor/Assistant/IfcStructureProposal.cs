@@ -39,6 +39,9 @@ public sealed record IfcStructureChoice(string Column, string Beam, string Mater
 /// </summary>
 public static class IfcStructureProposal
 {
+    /// <summary>Fração da rigidez elástica à torção das vigas de concreto propostas (NBR 6118:2023, 14.6.7.2).</summary>
+    public const double CompatibilityTorsion = 0.15;
+
     /// <summary>Nome de quem propõe, no registro da sessão.</summary>
     public const string Client = "planta IFC";
 
@@ -63,6 +66,9 @@ public static class IfcStructureProposal
             (m.Start.Id == na.Id && m.End.Id == nb.Id) || (m.Start.Id == nb.Id && m.End.Id == na.Id));
         var fck = preSize && Regex.Match(choice.Material, @"^C(\d+)$") is { Success: true } mf
             ? double.Parse(mf.Groups[1].Value, CultureInfo.InvariantCulture) : (double?)null;
+        // viga de concreto com a torção de compatibilidade aliviada (NBR 6118:2023, 14.6.7.2): sem isso, viga curta que recebe
+        // viga no meio reprova à torção por um esforço que a fissuração alivia
+        var concrete = Regex.IsMatch(choice.Material, @"^C\d+$");
         var ops = new List<ProposalOperation>();
         var items = new List<(string, string)>();
         foreach (var c in layout.Columns.Where(c => !Exists(new(c.X, c.Y, c.Bottom), new(c.X, c.Y, c.Top))))
@@ -74,7 +80,7 @@ public static class IfcStructureProposal
         foreach (var b in layout.Beams.SelectMany(b => Split(layout, b)).Where(b => !Exists(new(b.X1, b.Y1, b.Z), new(b.X2, b.Y2, b.Z))))
         {
             ops.Add(new AddMemberOp(b.X1, b.Y1, b.Z, b.X2, b.Y2, b.Z, fck is null ? choice.BeamOn(b.WallThickness) : BeamSection(layout, b, warnings),
-                choice.Material, Funcao: "viga"));
+                choice.Material, Funcao: "viga", Torcao: concrete ? CompatibilityTorsion : null));
             items.Add((b.Storey, "viga"));
         }
 
@@ -117,13 +123,41 @@ public static class IfcStructureProposal
         var sides = layout.Slabs.Count(s => Math.Abs(s.Z - b.Z) < Near && OnOutline(s.Outline, mid));
         bool Column(double x, double y) => layout.Columns.Any(c => Math.Abs(c.X - x) < Near && Math.Abs(c.Y - y) < Near
             && (Math.Abs(c.Top - b.Z) < Near || Math.Abs(c.Bottom - b.Z) < Near));
-        var (w, h) = PreDesign.Beam(b.Length, peripheral: sides <= 1, carriesBeams: !Column(b.X1, b.Y1) || !Column(b.X2, b.Y2),
+        var (w, h) = PreDesign.Beam(Run(layout, b), peripheral: sides <= 1, carriesBeams: !Column(b.X1, b.Y1) || !Column(b.X2, b.Y2),
             width: b.WallThickness > 0 ? b.WallThickness : null);
         if (h > b.Clearance + 1e-9)
             warnings?.Add(string.Format(CultureInfo.GetCultureInfo("pt-BR"),
                 "Viga de {0:0} cm do {1} entre ({2:0.##}; {3:0.##}) e ({4:0.##}; {5:0.##}) desce sobre porta ou janela (folga de {6:0} cm).",
                 h * 100, b.Storey, b.X1, b.Y1, b.X2, b.Y2, Math.Max(b.Clearance, 0) * 100));
         return Ret(w, h);
+    }
+
+    /// <summary>
+    /// Vão que a viga vence de fato (m): ela mais as que seguem retas por pontas sem pilar embaixo, até os pilares. O trecho
+    /// curto entre um pilar e o ponto onde chega outra viga é dimensionado pelo vão todo, não pelo próprio comprimento.
+    /// </summary>
+    private static double Run(IfcStructureLayout layout, IfcProposedBeam b)
+    {
+        bool Support((double X, double Y) p) => layout.Columns.Any(c => Math.Abs(c.X - p.X) < Near && Math.Abs(c.Y - p.Y) < Near && Math.Abs(c.Top - b.Z) < Near);
+        bool At(IfcProposedBeam n, (double X, double Y) p) => Math.Abs(n.Z - b.Z) < Near
+            && (Math.Abs(n.X1 - p.X) < Near && Math.Abs(n.Y1 - p.Y) < Near || Math.Abs(n.X2 - p.X) < Near && Math.Abs(n.Y2 - p.Y) < Near);
+        var total = b.Length;
+        foreach (var (start, other) in new[] { ((b.X1, b.Y1), (b.X2, b.Y2)), ((b.X2, b.Y2), (b.X1, b.Y1)) })
+        {
+            var (cur, from, prev) = (start, other, b);
+            for (var guard = 0; guard < 1000 && !Support(cur); guard++)
+            {
+                var (dx, dy) = ((cur.Item1 - from.Item1) / prev.Length, (cur.Item2 - from.Item2) / prev.Length);
+                var next = layout.Beams.FirstOrDefault(n => n != prev && n.Length > Near && At(n, cur)
+                    && (Math.Abs(n.X1 - cur.Item1) < Near && Math.Abs(n.Y1 - cur.Item2) < Near ? ((n.X2 - n.X1) * dx + (n.Y2 - n.Y1) * dy) : ((n.X1 - n.X2) * dx + (n.Y1 - n.Y2) * dy)) / n.Length > 0.999);
+                if (next is null)
+                    break;
+                total += next.Length;
+                (from, cur, prev) = (cur, Math.Abs(next.X1 - cur.Item1) < Near && Math.Abs(next.Y1 - cur.Item2) < Near ? (next.X2, next.Y2) : (next.X1, next.Y1), next);
+            }
+        }
+
+        return total;
     }
 
     /// <summary>

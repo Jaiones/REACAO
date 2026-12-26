@@ -49,6 +49,9 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
     /// <summary>Distância (m) abaixo da qual dois pontos de pilar viram um só.</summary>
     private const double Merge = 0.05;
 
+    /// <summary>Comprimento (m) abaixo do qual uma viga some e as duas pontas viram uma.</summary>
+    private const double MinBeam = 0.3;
+
     /// <summary>Distância (m) abaixo da qual dois pilares do mesmo pavimento viram um só, mesmo sem viga entre eles.</summary>
     private const double ColumnGap = 1.5;
 
@@ -229,6 +232,24 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                 .Where(x => double.Hypot(x.B.X - x.A.X, x.B.Y - x.A.Y) >= Merge)
                 .Select(x => x.Beam with { X1 = x.A.X, Y1 = x.A.Y, X2 = x.B.X, Y2 = x.B.Y }).ToList();
             storeyBeams = Unique(storeyBeams, points);
+            // Viga de poucos centímetros entre pontos de paredes diferentes (espessuras desencontradas): as duas pontas viram
+            // uma, a que tem pilar embaixo ou recebe mais vigas.
+            int Count((double X, double Y) p) => storeyBeams.Count(b => Near(b.X1, b.Y1, p.X, p.Y) || Near(b.X2, b.Y2, p.X, p.Y));
+            for (var tiny = storeyBeams.Where(b => b.Length < MinBeam).MinBy(b => b.Length); tiny is not null;
+                tiny = storeyBeams.Where(b => b.Length < MinBeam).MinBy(b => b.Length))
+            {
+                (double X, double Y) p = (tiny.X1, tiny.Y1), q = (tiny.X2, tiny.Y2);
+                bool Under((double X, double Y) x) => below.Any(c => Near(c.X, c.Y, x.X, x.Y));
+                var (to, from) = Under(q) && !Under(p) || (Under(q) == Under(p) && Count(q) > Count(p)) ? (q, p) : (p, q);
+                (double X, double Y) Move((double X, double Y) x) => Near(x.X, x.Y, from.X, from.Y) ? to : x;
+                storeyBeams = storeyBeams.Select(b => (A: Move((b.X1, b.Y1)), B: Move((b.X2, b.Y2)), b))
+                    .Where(x => double.Hypot(x.B.X - x.A.X, x.B.Y - x.A.Y) >= Merge)
+                    .Select(x => x.b with { X1 = x.A.X, Y1 = x.A.Y, X2 = x.B.X, Y2 = x.B.Y }).ToList();
+                points = points.Where(x => !Near(x.X, x.Y, from.X, from.Y)).ToList();
+                splits = splits.Select(Move).ToList();
+                storeyBeams = Unique(storeyBeams, points);
+            }
+
             // Trecho de parede curto e solto numa ponta (retorno, boneca, ombreira): sem viga nem pilar, a parede fica como carga.
             var stubs = storeyBeams.Where(b => b.Length < MinStub
                 && (storeyBeams.Count(o => Near(o.X1, o.Y1, b.X1, b.Y1) || Near(o.X2, o.Y2, b.X1, b.Y1)) == 1
@@ -290,6 +311,14 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
             // Pavimento inteiro: pilares que sobram a menos de ColumnGap um do outro (núcleo de escada, paredes quase juntas)
             // viram um só. Ficam primeiro o que tem pilar embaixo, o do meio do vão e o que recebe mais vigas; o que sai vira nó
             // das vigas, que seguem apoiadas nos pilares em volta.
+            // sem o pilar, o ponto precisa seguir apoiado: viga que passa reta por ele, ou só balanços curtos
+            bool Carried((double X, double Y) p)
+            {
+                var at = At(p);
+                return at.All(b => b.Length <= MinStub)
+                    || at.Any(b1 => at.Any(b2 => b2 != b1 && Dir(b1, p) is var d1 && Dir(b2, p) is var d2 && d1.X * d2.X + d1.Y * d2.Y < -0.999));
+            }
+
             var kept = new List<(double X, double Y)>(below); // pilar de baixo conta, para o de cima não descer ao lado dele
             foreach (var p in points.Where(p => !Thinned(p))
                 .OrderByDescending(p => below.Any(q => Near(q.X, q.Y, p.X, p.Y)))
@@ -297,7 +326,7 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                 .ThenByDescending(p => At(p).Count).ThenBy(p => p.X).ThenBy(p => p.Y).ToList())
             {
                 if (kept.Any(q => double.Hypot(q.X - p.X, q.Y - p.Y) < ColumnGap) && !below.Any(q => Near(q.X, q.Y, p.X, p.Y))
-                    && !splits.Any(q => Near(q.X, q.Y, p.X, p.Y)))
+                    && !splits.Any(q => Near(q.X, q.Y, p.X, p.Y)) && Carried(p))
                     thinned.Add(p);
                 else
                     kept.Add(p);
