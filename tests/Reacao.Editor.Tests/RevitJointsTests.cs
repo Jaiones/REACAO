@@ -196,6 +196,28 @@ public class RevitJointsTests
         Assert.Equal((0.0, 0.0), end ? (bar.CutAtStart, bar.FaceAtStart) : (bar.CutAtEnd, bar.FaceAtEnd));
     }
 
+    /// <summary>As duas mãos-francesas do banzo U: cada cartela leva o lugar dos parafusos, do nó para fora, com a barra lançada num sentido ou no outro.</summary>
+    [Fact]
+    public void Gussets_of_the_fly_braces_say_where_their_bolts_are()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.All.First(g => g.Name == "ASTM A36").ToCoreMaterial();
+        Section Of(string name) => RevitExchange.ProfileOf(name)!.ToCoreSection();
+        var node = model.AddNode(1, 0, 0, 5);
+        model.AddMember(new Member(1, node, model.AddNode(2, 4, 0, 5), Of("U 150 x 50 x 4,75"), steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(2, node, model.AddNode(3, 0, 0.5, 5.5), Of("L 50,80 x 3,17"), steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddMember(new Member(3, model.AddNode(4, 0, -0.5, 5.5), node, Of("L 50,80 x 3,17"), steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var layout = new Reacao.Connections.Design.BraceLayout(2, 0.016, 0.050, 0.035, 0.008, 0, 0, 0.006);
+        model.Connections = [Reacao.Connections.Model.BracingTemplates.Brace(model, 1, 1, 2, 1, layout), Reacao.Connections.Model.BracingTemplates.Brace(model, 2, 1, 3, 1, layout)];
+
+        var made = RevitPackage.FromJson(RevitJoints.AddTo(RevitExchange.Export(model).Package, model).ToJson()).Connections;
+        Assert.Equal(["Gusset plate at one diagonal", "Gusset plate at one diagonal"], made.Select(c => c.Type));
+        Assert.All(made, c => Assert.Equal((c.Values["bolt.1.x"], 0.0246), (c.Values["bolt.at"], Math.Round(c.Values["plate.side"], 6))));
+        var h = Math.Sqrt(0.5);
+        Assert.Equal([(0.0, h, h), (0.0, -h, h)], made.Select(c => (c.Values["brace.x"], c.Values["brace.y"], c.Values["brace.z"])), (x, y) =>
+            Math.Abs(x.Item1 - y.Item1) + Math.Abs(x.Item2 - y.Item2) + Math.Abs(x.Item3 - y.Item3) < 1e-9);
+    }
+
     [Fact]
     public void Section_without_family_goes_with_its_contour()
     {

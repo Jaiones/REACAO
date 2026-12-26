@@ -197,6 +197,21 @@ internal static class ConnectionSizer
             joint.UpdateDrivenConstruction();
         }
 
+        // Centro dos parafusos ao longo da diagonal, a partir do nó.
+        double? Bolts()
+        {
+            foreach (object part in joint.CreatedObjects)
+            {
+                if (part.GetType().Name.EndsWith("ScrewBoltPattern", StringComparison.Ordinal))
+                {
+                    var at = ((dynamic)part).Center;
+                    return ((double)at.x - c.Point.X * 1000) * c.Values["brace.x"] + ((double)at.y - c.Point.Y * 1000) * c.Values["brace.y"] + ((double)at.z - c.Point.Z * 1000) * c.Values["brace.z"];
+                }
+            }
+
+            return null;
+        }
+
         const double Close = 0.5;
         var made = Plate();
         if (Math.Abs(made.Width - width) > Close)
@@ -205,14 +220,30 @@ internal static class ConnectionSizer
             made = Plate();
         }
 
-        if (Math.Abs(made.Width - width) <= Close && Math.Abs(made.Length - length) > Close)
+        // A folga leva os parafusos junto e a chapa cresce até o apoio; o que sobra sai no comprimento, abaixo.
+        var (away, gap) = (0.0, c.Values["plate.gap"] * 1000);
+        if (c.Values.TryGetValue("bolt.at", out var target))
+        {
+            away = target * 1000 - (Bolts() ?? double.NaN);
+            for (var pass = 0; pass < 5 && Math.Abs(away) > 0.1; pass++)
+            {
+                gap += away;
+                Set(("DistBtwBeams", gap));
+                away = target * 1000 - (Bolts() ?? double.NaN);
+            }
+
+            made = Plate();
+        }
+
+        if (Math.Abs(made.Width - width) <= Close && Math.Abs(made.Length - length) > 0.1)
         {
             Set(("Projection4", length - made.Length));
             made = Plate();
         }
 
         return Math.Abs(made.Width - width) > Close || Math.Abs(made.Length - length) > Close
-            ? $"a cartela saiu com {made.Length:0} x {made.Width:0} mm, e o cálculo pede {length:0} x {width:0}: acerte no Revit." : null;
+            ? $"a cartela saiu com {made.Length:0} x {made.Width:0} mm, e o cálculo pede {length:0} x {width:0}: acerte no Revit."
+            : !(Math.Abs(away) <= Close) ? $"os parafusos da cartela saíram a {Math.Abs(away):0} mm do lugar do cálculo, ao longo da diagonal: acerte no Revit." : null;
     }
 
     /// <summary>Corta na face vertical do pilar a ponta das diagonais soldadas nele, com o encurtamento nativo do aço do Revit; devolve o que aconteceu.</summary>

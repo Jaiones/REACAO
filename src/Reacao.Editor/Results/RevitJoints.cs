@@ -14,6 +14,7 @@ public static class RevitJoints
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentNullException.ThrowIfNull(model);
+        package = Seat(Ends(package, model), model);
         var (connections, left) = (new List<RevitConnection>(), new List<(int Id, string Reason)>());
         foreach (var spec in model.Connections.Select(c => RevitConnections.Map(model, c)))
         {
@@ -33,7 +34,7 @@ public static class RevitJoints
 
             var node = model.GetNode(spec.Node);
             connections.Add(new RevitConnection(spec.Connection, spec.RevitType, bars, new RevitPoint(node.X, node.Y, node.Z),
-                spec.RevitType == "Gusset plate at one diagonal" ? Gusset(package, model, bars, spec.Values) : spec.Values, spec.Texts)
+                spec.RevitType == "Gusset plate at one diagonal" ? Gusset(package, model, bars, node, spec.Values) : spec.Values, spec.Texts)
             {
                 TypeId = RevitConnections.Guids[spec.RevitType],
             });
@@ -42,14 +43,15 @@ public static class RevitJoints
         // Um aviso por motivo: o galpão de exemplo tem dezenas de correntes iguais.
         var warnings = left.GroupBy(l => l.Reason, l => l.Id).Select(g => g.Count() == 1 ? $"Ligação {g.First()} não vai para o Revit: {g.Key}."
             : $"Ligações que não vão para o Revit ({g.Count()}): {g.Key}. São as de número {string.Join(", ", g)}.");
-        return Seat(Ends(package, model), model) with { Sections = Contours(package, model), Connections = connections, Warnings = [.. package.Warnings, .. warnings] };
+        return package with { Sections = Contours(package, model), Connections = connections, Warnings = [.. package.Warnings, .. warnings] };
     }
 
     /// <summary>
     /// Com o que o Revit monta a cartela na medida do cálculo: quanto ela passa da aba de cada lado, e a folga até o apoio, que ele mede na
-    /// perpendicular ao apoio e o Reação, ao longo da diagonal.
+    /// perpendicular ao apoio e o Reação, ao longo da diagonal. Vão também a direção da diagonal e o centro dos parafusos nela: no banzo U o Revit
+    /// encosta a chapa na alma, dentro do U, e as cartelas dos dois lados se cruzam. Na terça que subiu para cima do banzo a distância do nó não vale.
     /// </summary>
-    private static IReadOnlyDictionary<string, double> Gusset(RevitPackage package, StructuralModel model, List<int> bars, IReadOnlyDictionary<string, double> values)
+    private static IReadOnlyDictionary<string, double> Gusset(RevitPackage package, StructuralModel model, List<int> bars, Node node, IReadOnlyDictionary<string, double> values)
     {
         var (support, brace) = (package.Bars.Single(b => b.Id == bars[0]), package.Bars.Single(b => b.Id == bars[1]));
         // Só a cantoneira de abas iguais foi conferida no Revit: nela, a aba na cartela é uma das duas, tanto faz qual.
@@ -57,11 +59,19 @@ public static class RevitJoints
             || BracingDesign.Section(model.GetMember(brace.Id)) is not { Shape: BraceShape.Angle } || Math.Abs(b.YMax - b.YMin - (b.ZMax - b.ZMin)) > 1e-4)
             return values;
         var along = new RevitPoint((brace.End.X - brace.Start.X) / brace.Length, (brace.End.Y - brace.Start.Y) / brace.Length, (brace.End.Z - brace.Start.Z) / brace.Length);
-        return new Dictionary<string, double>(values)
+        var made = new Dictionary<string, double>(values)
         {
             ["plate.side"] = (height - (b.YMax - b.YMin)) / 2,
             ["plate.gap"] = BracingTemplates.Gap * Math.Abs(Dot(along, support.Up)),
         };
+        if (support.Offset == 0 && values.TryGetValue("bolt.1.x", out var at))
+        {
+            var point = new RevitPoint(node.X, node.Y, node.Z);
+            var away = brace.End.DistanceTo(point) < brace.Start.DistanceTo(point) ? -1 : 1;
+            (made["bolt.at"], made["brace.x"], made["brace.y"], made["brace.z"]) = (at, away * along.X, away * along.Y, away * along.Z);
+        }
+
+        return made;
     }
 
     /// <summary>Seção dupla que o template não tem (dois Ue costas com costas) leva o contorno, e o add-in cria a família dela.</summary>
