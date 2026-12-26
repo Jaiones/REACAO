@@ -149,5 +149,14 @@ public class WindPlanShapeTests
         }
         Assert.Contains(Run(Gable(40)).Warnings, w => w.StartsWith("Galpão comprido") && w.Contains("2,67"));
         Assert.DoesNotContain(Run(Gable(30)).Warnings, w => w.StartsWith("Galpão comprido"));
+
+        // Com a/b ≥ 4 (15 × 70 m), a água de sotavento a 90° leva −0,5 (túnel virtual, malha média, 26/12); com
+        // a/b = 2,67 (15 × 40 m), a da Tabela 7.
+        double Leeward(StructuralModel m, double dir, int panel) =>
+            Run(m).Memorial!.Panels.Single(t => t.Direction == dir && t.Panel == panel).Ce;
+        var g70 = Run(Gable(70));
+        Assert.Contains(g70.Warnings, w => w.StartsWith("Galpão comprido (a/b = 4,67)") && w.Contains("Ce = -0,5"));
+        Assert.Equal(WindCaseGenerator.LongShedLeeward, Leeward(Gable(70), 90, 6), 6);
+        Assert.True(Leeward(Gable(40), 90, 6) > WindCaseGenerator.LongShedLeeward);
     }
 }

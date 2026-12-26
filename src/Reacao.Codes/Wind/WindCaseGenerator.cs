@@ -82,6 +82,9 @@ public static class WindCaseGenerator
 {
     private const double Tolerance = 1e-6;
 
+    /// <summary>Ce mínimo da água de sotavento do galpão de duas águas com a/b ≥ 4 e vento perpendicular à cumeeira (túnel virtual, 26/12).</summary>
+    public const double LongShedLeeward = -0.5;
+
     /// <summary>
     /// Coeficiente de atrito (6.1.5) padrão da geração pelos dados do modelo (WindSettings.Friction nulo): 0,04, o de nervuras retangulares transversais
     /// ao vento, a favor da segurança. Na chamada com parâmetros, o atrito só entra
@@ -346,9 +349,16 @@ public static class WindCaseGenerator
             try
             {
                 roofCe = oneSlope ? code.Coefficients.OneSlopeRoof(eave, b, a, Math.Round(theta, 6)) : code.Coefficients.TwoSlopeRoof(eave, b, a, Math.Round(theta, 6));
-                // Túnel virtual (malha grossa, 26/12): a água de sotavento de galpão comprido passa da tabela com vento
-                // perpendicular à cumeeira (15 × 70 m: −0,6 contra −0,4). Só aviso até a malha média confirmar.
-                if (!oneSlope && Math.Max(a, b) > 2 * Math.Min(a, b))
+                // Túnel virtual (malha média, 26/12): a água de sotavento de galpão comprido passa da tabela com vento
+                // perpendicular à cumeeira e cresce com o comprimento (15 × 40 m: −0,52; 15 × 70 m: −0,60, contra −0,40).
+                // Descontado o exagero do RANS no ensaio em H (0,07 a 0,14), com a/b ≥ 4 ainda fica entre −0,46 e −0,53:
+                // ali a água de sotavento leva pelo menos −0,5; abaixo disso, só o aviso.
+                if (!oneSlope && Math.Max(a, b) >= 4 * Math.Min(a, b) - 1e-9 && roofCe.Ce.TryGetValue("90:GHJ", out var leeward) && leeward > LongShedLeeward)
+                {
+                    roofCe = roofCe with { Ce = new Dictionary<string, double>(roofCe.Ce) { ["90:GHJ"] = LongShedLeeward } };
+                    warnings.AddPt($"Galpão comprido (a/b = {Math.Max(a, b) / Math.Min(a, b):0.##}): com vento perpendicular à cumeeira, a água de sotavento leva Ce = {LongShedLeeward:0.0#} em vez de {leeward:0.0#} da Tabela 7, pelo túnel virtual (−0,60 em 15 × 70 m com malha média, −0,46 a −0,53 descontado o exagero do modelo de turbulência).");
+                }
+                else if (!oneSlope && Math.Max(a, b) > 2 * Math.Min(a, b))
                     warnings.AddPt($"Galpão comprido (a/b = {Math.Max(a, b) / Math.Min(a, b):0.##}): com vento perpendicular à cumeeira, o túnel virtual deu na água de sotavento mais sucção que a Tabela 7 (−0,52 contra −0,40 em 15 × 40 m, com malha média; o modelo de turbulência pode exagerar de 0,07 a 0,14, pelo ensaio dos prédios em H). Confira pelo túnel virtual as terças e as vigas do lado de sotavento.");
             }
             catch (ArgumentOutOfRangeException ex)
