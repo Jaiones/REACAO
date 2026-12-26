@@ -55,12 +55,6 @@ public static partial class DrawEdits
     /// </summary>
     internal static ModelDocument LoadsFollowMembers(ModelDocument before, ModelDocument after)
     {
-        static double Length(ModelDocument d, Member m)
-        {
-            var (a, b) = (d.Nodes[m.Start.Id], d.Nodes[m.End.Id]);
-            return new Vec3(b.X - a.X, b.Y - a.Y, b.Z - a.Z).Length;
-        }
-
         var ratio = new Dictionary<int, double>();
         foreach (var m in after.Members.Values)
         {
@@ -74,11 +68,92 @@ public static partial class DrawEdits
         if (ratio.Count == 0)
             return after;
         double K(Member m) => ratio.GetValueOrDefault(m.Id, 1);
-        return after with
+        return BucklingFollowsMembers(before, ratio, after) with
         {
             LoadCases = after.LoadCases.Select(c => c with { Loads = c.Loads.Select(l => Stretched(l, K)).ToImmutableList() }).ToImmutableList(),
-            Members = after.Members.SetItems(after.Members.Values.Where(m => m.WebOpenings.Count > 0 && K(m) != 1)
-                .Select(m => KeyValuePair.Create(m.Id, Stretched(m, K(m))))),
+        };
+    }
+
+    private static double Length(ModelDocument d, Member m)
+    {
+        var (a, b) = (d.Nodes[m.Start.Id], d.Nodes[m.End.Id]);
+        return new Vec3(b.X - a.X, b.Y - a.Y, b.Z - a.Z).Length;
+    }
+
+    /// <summary>
+    /// Furos, comprimentos de flambagem e Lb digitados em metros e posições dos travamentos acompanham a barra (ou a peça)
+    /// que mudou de comprimento: o pilar de 5 m levado a 7 m seguia verificado com K·L = 5 m, sem aviso.
+    /// </summary>
+    private static ModelDocument BucklingFollowsMembers(ModelDocument before, Dictionary<int, double> ratio, ModelDocument after)
+    {
+        var chains = new Dictionary<int, IReadOnlyList<int>>();
+        foreach (var p in after.Pieces.Where(p => p.Members.Any(ratio.ContainsKey) && p.Members.All(before.Members.ContainsKey)))
+            foreach (var id in p.Members)
+                chains[id] = p.Members;
+        var members = after.Members;
+        foreach (var id in ratio.Keys.Union(chains.Keys))
+        {
+            var m = Stretched(after.Members[id], ratio.GetValueOrDefault(id, 1));
+            var chain = chains.GetValueOrDefault(id) ?? [id];
+            // Fronteiras dos trechos da peça antes e depois, medidas do início dela.
+            List<double> from = [0], to = [0];
+            foreach (var part in chain)
+            {
+                var length = Length(before, before.Members[part]);
+                from.Add(from[^1] + length);
+                to.Add(to[^1] + length * ratio.GetValueOrDefault(part, 1));
+            }
+
+            var old = CriterionEdits.Effective(after, m);
+            var next = Stretched(old, from, to);
+            if (next != old)
+            {
+                var fields = old.Differences(next);
+                m = m.With(criterion: m.Criterion is { } link ? (link with { Own = (link.Own ?? []).Union(fields).ToList() }, next) : (null, next));
+            }
+
+            if (!ReferenceEquals(m, after.Members[id]))
+                members = members.SetItem(id, m);
+        }
+
+        return after with { Members = members };
+    }
+
+    private static MemberDesign Stretched(MemberDesign d, List<double> from, List<double> to)
+    {
+        double At(double x)
+        {
+            if (x >= from[^1])
+                return x * to[^1] / from[^1];
+            var i = Math.Max(from.FindLastIndex(v => v <= x), 0);
+            return to[i] + (x - from[i]) / (from[i + 1] - from[i]) * (to[i + 1] - to[i]);
+        }
+
+        // O comprimento digitado que é a distância entre dois nós da peça (folga de 1 %) vale pelo maior desses trechos depois
+        // da edição; sem trecho igual, cresce como a peça..
+        double Longest(double l)
+        {
+            var best = 0.0;
+            for (var i = 0; i < from.Count; i++)
+                for (var j = i + 1; j < from.Count && from[j] - from[i] <= 1.01 * l; j++)
+                    if (from[j] - from[i] >= 0.99 * l)
+                        best = Math.Max(best, l * (to[j] - to[i]) / (from[j] - from[i]));
+            return best > 0 ? best : l * to[^1] / from[^1];
+        }
+
+        BucklingAxis? Axis(BucklingAxis? a) => a?.Length is { } l && Longest(l) is var n && Math.Abs(n - l) > 1e-9 ? a with { Length = n } : a;
+        FlangeBracing? Flange(FlangeBracing? f)
+        {
+            if (f?.UnbracedLength is { } l && Longest(l) is var n && Math.Abs(n - l) > 1e-9)
+                f = f with { UnbracedLength = n };
+            return f?.BracePositions is { Count: > 0 } cuts && cuts.Any(x => Math.Abs(At(x) - x) > 1e-9) ? f with { BracePositions = cuts.Select(At).ToList() } : f;
+        }
+
+        return d with
+        {
+            BucklingY = Axis(d.BucklingY),
+            BucklingZ = Axis(d.BucklingZ),
+            LateralBuckling = d.LateralBuckling is { } lb ? lb with { Top = Flange(lb.Top), Bottom = Flange(lb.Bottom) } : null,
         };
     }
 
@@ -120,15 +195,59 @@ public static partial class DrawEdits
             moved.Remove(key); // um nó parado no mesmo ponto: o vértice fica
         if (moved.Count == 0)
             return after;
-        Vec3? DeltaOf(Vector3 v) => moved.TryGetValue(Key(v.X, v.Y, v.Z), out var dv) ? dv : null;
-        Vector3 Shifted(Vector3 v) => DeltaOf(v) is { } dv ? new Vector3(Exact(v.X + dv.X), Exact(v.Y + dv.Y), Exact(v.Z + dv.Z)) : v;
+
+        // Vértice no meio de uma barra (pano de fechamento que começa à meia altura do pilar): anda com aquele ponto dela.
+        var bars = before.Members.Values.Where(m => after.Nodes.ContainsKey(m.Start.Id) && after.Nodes.ContainsKey(m.End.Id))
+            .Select(m => (A: At(before.Nodes[m.Start.Id]), B: At(before.Nodes[m.End.Id]), A1: At(after.Nodes[m.Start.Id]), B1: At(after.Nodes[m.End.Id]))).ToList();
+        static Vec3 At(Node n) => new(n.X, n.Y, n.Z);
+        Vec3? DeltaOf(Vector3 v) // nulo: o vértice não está em nó nem em barra
+        {
+            var key = Key(v.X, v.Y, v.Z);
+            if (moved.TryGetValue(key, out var dv))
+                return dv;
+            if (still.Contains(key))
+                return Vec3.Zero;
+            var p = new Vec3(v.X, v.Y, v.Z);
+            foreach (var m in bars)
+            {
+                var axis = m.B - m.A;
+                var t = axis.Length > 0 ? Vec3.Dot(p - m.A, axis) / Vec3.Dot(axis, axis) : -1;
+                if (t is >= 0 and <= 1 && (m.A + axis * t - p).Length < 1e-3)
+                    return (m.A1 - m.A) * (1 - t) + (m.B1 - m.B) * t;
+            }
+
+            return null;
+        }
+
+        // Quanto anda cada vértice; nulo quando o contorno fica parado. O vértice solto (ponta da sacada em balanço, beiral)
+        // anda com o vértice preso mais próximo; em parede, sem subir: o pé dela que não chega a um nó fica no chão.
+        IReadOnlyList<Vec3>? Deltas(IReadOnlyList<Vector3> outline)
+        {
+            var own = outline.Select(DeltaOf).ToList();
+            if (!own.Any(x => x is { Length: > 0 }))
+                return null;
+            var wall = Math.Abs(PlaneGeometry.Normal(outline).Z) < 0.5;
+            var held = outline.Zip(own).Where(p => p.Second is not null).Select(p => (At: p.First, By: p.Second!.Value)).ToList();
+            return outline.Zip(own, (v, x) =>
+            {
+                if (x is { } known)
+                    return known;
+                if (held.Count < 2)
+                    return Vec3.Zero;
+                var by = held.MinBy(h => new Vec3(h.At.X - v.X, h.At.Y - v.Y, h.At.Z - v.Z).Length).By;
+                return wall ? new Vec3(by.X, by.Y, 0) : by;
+            }).ToList();
+        }
+
+        static List<Vector3> Shifted(IReadOnlyList<Vector3> outline, IReadOnlyList<Vec3> by) =>
+            outline.Zip(by, (v, dv) => new Vector3(Exact(v.X + dv.X), Exact(v.Y + dv.Y), Exact(v.Z + dv.Z))).ToList();
 
         var panels = after.LoadPanels;
         foreach (var (id, p) in after.LoadPanels)
         {
-            if (alreadyMoved?.Panels.Contains(id) == true || !p.Outline.Any(v => DeltaOf(v) is not null))
+            if (alreadyMoved?.Panels.Contains(id) == true || Deltas(p.Outline) is not { } by)
                 continue;
-            var next = p with { Outline = p.Outline.Select(Shifted).ToList() };
+            var next = p with { Outline = Shifted(p.Outline, by) };
             if (next.Validate() is not { Count: > 0 })
                 panels = panels.SetItem(id, next);
         }
@@ -138,12 +257,11 @@ public static partial class DrawEdits
         {
             if (alreadyMoved?.Plates.Contains(id) == true)
                 continue;
-            var deltas = p.Outline.Select(DeltaOf).ToList();
-            if (deltas.All(x => x is null))
+            if (Deltas(p.Outline) is not { } by)
                 continue;
-            var next = deltas.All(x => x is { } dv && deltas[0] is { } d0 && (dv - d0).Length < 1e-9)
-                ? Transformed(p, v => v + deltas[0]!.Value, v => v, mirror: false)
-                : p with { Outline = p.Outline.Select(Shifted).ToList() };
+            var next = by.All(x => (x - by[0]).Length < 1e-9)
+                ? Transformed(p, v => v + by[0], v => v, mirror: false)
+                : p with { Outline = Shifted(p.Outline, by) };
             if (next.Validate() is not { Count: > 0 })
                 plates = plates.SetItem(id, next);
         }

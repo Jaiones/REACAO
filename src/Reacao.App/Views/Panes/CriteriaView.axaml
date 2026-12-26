@@ -319,6 +319,15 @@
                       <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" Width="230" FontSize="12" HorizontalAlignment="Left" />
                       <TextBlock Text="{Binding Suggestion}" Foreground="{DynamicResource R.Warn}" FontSize="11.5" VerticalAlignment="Center"
                                  IsVisible="{Binding HasSuggestion}" />
+                      <!-- Formatos 37 e 48: resistências e classe do material digitadas, no lugar da leitura pelo nome -->
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBox Text="{Binding Strength, UpdateSourceTrigger=LostFocus}" Watermark="{Binding StrengthHint}" Width="150" FontSize="12"
+                                 ToolTip.Tip="{l:Tr materials.model.strength.tip}" />
+                        <TextBox Text="{Binding Grade, UpdateSourceTrigger=LostFocus}" Watermark="{l:Tr materials.model.grade}" Width="74" FontSize="12"
+                                 IsVisible="{Binding HasGrade}" ToolTip.Tip="{l:Tr materials.model.grade.tip}" />
+                      </StackPanel>
+                      <TextBlock Text="{Binding StrengthError}" Foreground="{DynamicResource R.Danger}" FontSize="11.5"
+                                 IsVisible="{Binding StrengthError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                     </StackPanel>
                   </Grid>
                 </Border>

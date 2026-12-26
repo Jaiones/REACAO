@@ -86,6 +86,21 @@ public sealed class ShedFromScratchTests : IDisposable
         f.GenerateFootingsCommand.Execute(null);
         Assert.Equal(_s.L["foundations.generate.none"], f.Error);
 
+        // Meta da v1.0: do modelo ao PDF, com a conclusão do memorial igual à das telas. As ligações geradas depois do cálculo
+        // entram nele, então calcula de novo, já em 2ª ordem.
+        await vm.RunAnalysisAsync(secondOrder: true);
+        vm.OpenMemorial();
+        var memorial = await vm.Memorial!.BuildAsync();
+        Assert.NotNull(memorial);
+        var open = memorial.Elements.Where(e => e.Status is CheckStatus.Fails or CheckStatus.NotChecked).Select(e => $"{e.Name} {e.Status} {e.Checks.Select(c => c.Utilization).DefaultIfEmpty().Max():0.00}").ToList();
+        Assert.True(open.Count == 0, string.Join(" · ", open.Take(20)));
+        var red = memorial.Chapters.SelectMany(c => c.Tables.SelectMany(t => t.Failing.Select(i => $"{c.Title}: {string.Join(" | ", t.Rows[i])}"))).ToList();
+        Assert.True(red.Count == 0, string.Join("\n", red));
+        Assert.Contains(memorial.Opening.SelectMany(c => c.Paragraphs), p => p.StartsWith("Conclusão: todos os elementos verificados atendem.", StringComparison.Ordinal));
+        using var pdf = new MemoryStream();
+        Reacao.App.Services.MemorialPdf.Write(memorial.ToHtml(), pdf);
+        Assert.True(pdf.Length > 100_000);
+
         vm.Registry.Run("edit.undo");
         Assert.Empty(vm.Session.Document.Foundations);
     }

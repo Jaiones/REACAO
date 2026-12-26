@@ -225,6 +225,20 @@ public static class Nbr8800ColumnBase
             Norm = Nbr8800.Ref("6.7.2.2"),
             Verdict = Nbr8800.Verdict(tmin, b.PlateThickness),
         });
+        // Em C3 e T3 o método impõe σ_c = σ_c,Rd na faixa comprimida, e isso não é aproveitamento.
+        var contact = kase is "C1" or "C2" ? sigma / sigmaRd : 0;
+        if (contact > 0)
+            root.Add(new CalcStep
+            {
+                Id = "nbr8800.base.contato",
+                Title = "Pressão de contato no concreto",
+                Formula = "σ_c,Sd ≤ σ_c,Rd",
+                Symbols = new[] { S("σ_c,Rd", sigmaRd, "kN/m²", "6.6.5") },
+                Value = sigma,
+                Unit = "kN/m²",
+                Norm = Nbr8800.Ref("6.7.1.5"),
+                Verdict = Nbr8800.Verdict(sigma, sigmaRd),
+            });
         var slip = 0.0;
         if (shear > 0)
         {
@@ -245,9 +259,7 @@ public static class Nbr8800ColumnBase
             });
         }
 
-        // O aproveitamento traz também o contato no concreto e a largura mínima, para a base reprovada por eles não aparecer abaixo de 1; em C3
-        // e T3 o método impõe σ_c = σ_c,Rd na faixa comprimida, e isso não é aproveitamento.
-        var contact = kase is "C1" or "C2" ? sigma / sigmaRd : 0;
+        // O aproveitamento traz também o contato no concreto e a largura mínima, para a base reprovada por eles não aparecer abaixo de 1.
         root.Verdict = new TrailVerdict(ok, Math.Max(Math.Max(tmin / b.PlateThickness, dbmin / b.AnchorDiameter), Math.Max(Math.Max(contact, slip), narrow)));
         root.Comment = notes.Count == 0 ? "Condições de 6.7.1.5 atendidas." : string.Join(" ", notes);
         return new ColumnBaseResult(kase, tmin, dbmin, ft, sigma, vrd, ok, root);

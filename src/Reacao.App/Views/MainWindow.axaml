@@ -113,6 +113,10 @@
     <!-- Abas pelo fluxo de trabalho -->
     <Border DockPanel.Dock="Top" Height="36" Background="{DynamicResource R.Bg0}" BorderThickness="0,0,0,1"
             BorderBrush="{DynamicResource R.Line}" Padding="14,0">
+      <DockPanel>
+      <!-- Recolher a faixa (tela baixa: ela recolhe sozinha abaixo de 640 pontos de altura) -->
+      <Button DockPanel.Dock="Right" Classes="flat" Padding="8,2" VerticalAlignment="Center" Command="{Binding Ribbon.ToggleCollapsedCommand}"
+              ToolTip.Tip="{l:Tr ribbon.collapse.tip}" Content="{Binding Ribbon.CollapseGlyph}" FontSize="12" />
       <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
         <ItemsControl ItemsSource="{Binding Ribbon.Tabs}">
         <ItemsControl.ItemsPanel>
@@ -130,10 +134,11 @@
         </ItemsControl.ItemTemplate>
         </ItemsControl>
       </ScrollViewer>
+      </DockPanel>
     </Border>
 
     <!-- Faixa de comandos da aba ativa -->
-    <Border DockPanel.Dock="Top" Height="82" Background="{DynamicResource R.Bg1}" BorderThickness="0,0,0,1"
+    <Border DockPanel.Dock="Top" Height="82" IsVisible="{Binding Ribbon.IsBandVisible}" Background="{DynamicResource R.Bg1}" BorderThickness="0,0,0,1"
             BorderBrush="{DynamicResource R.Line}" Padding="10,0">
       <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
         <ItemsControl ItemsSource="{Binding Ribbon.SelectedTab.Groups}" VerticalAlignment="Center">

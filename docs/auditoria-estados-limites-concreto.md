@@ -1,0 +1,147 @@
+# Auditoria dos estados-limites do concreto
+
+Esta auditoria lista, para cada peça de concreto, os estados-limites que a NBR 6118:2023 pede e o que o programa faz com cada um. Segue o formato de `auditoria-estados-limites-barras.md`. A situação pode ser:
+
+- **verificado**: há uma verificação com o código da tabela;
+- **pendência**: a nota deixa o resultado em "atende com pendência" (`PendingChecks`);
+- **erro**: a peça fica sem verificação, com o motivo;
+- **nota**: só informa, sem mudar o veredito;
+- **não verificado**: o programa não olha, e a linha diz o que refazer;
+- **não se aplica**: com o motivo.
+
+A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(corrigido)** deixavam a peça sair "atende" sem olhar o estado-limite. Os itens citados são da ABNT NBR 6118:2023, salvo indicação. Nenhum texto de norma foi copiado.
+
+## Contra a segurança, ainda abertos
+
+| Peça | Estado-limite | O que refazer |
+|---|---|---|
+| Todas | Resistência ao fogo (NBR 15200) | Nada é verificado. Os cobrimentos e dimensões mínimas do método tabular podem ser menores que os da 6118. Proposta: pendência quando o critério do projeto tiver TRRF informado. |
+
+## Viga
+
+| Estado-limite | Item | Situação |
+|---|---|---|
+| Flexão simples e dupla, T e L | 17.2.2, 14.6.4.3 | verificado (`FLEXAO`); seção que nem com armadura dupla fecha dá erro `SECAO_INSUFICIENTE` |
+| Armadura mínima e máxima | 17.3.5.2 | verificado (mínima na As; máxima 4 % Ac) |
+| Flexão oblíqua e normal na viga | 17.2.5 | pendências `FLEXAO_OBLIQUA_VIGA` e `NORMAL_NA_VIGA` (normal alta sem flexo-compressão) |
+| Força cortante, modelo I | 17.4.2.2 | verificado (`CORTANTE`) |
+| Torção com cortante | 17.5.1, 17.7.2.2 | verificado (`TORCAO`) |
+| Armadura de suspensão (apoio indireto) | 18.3.6 | pendência `ARMADURA_SUSPENSAO` com a área |
+| Armadura de pele | 17.3.5.2.3 | detalhada automaticamente (h > 60 cm) |
+| Flecha | 17.3.2.1, Tabela 13.3 | verificado (`FLECHA`), Branson e fluência; sem combinação quase permanente, erro `SEM_QUASE_PERMANENTE` |
+| Abertura de fissuras | 17.3.3.2, Tabela 13.4 | verificado (`FISSURACAO`) com as barras adotadas; acima do limite as barras sobem (#1376) |
+| Largura mínima | 13.2.2 | pendência `VIGA_ESTREITA` abaixo de 12 cm **(corrigido)**: só o pré-dimensionamento olhava |
+| Instabilidade lateral | 15.10 | pendência `INSTABILIDADE_LATERAL` quando nenhuma laje do modelo trava a viga e b < ℓ/50 ou b < 0,4·h **(corrigido)**: não era olhada. T e L do catálogo ficam de fora (mesa comprimida) |
+| Altura útil mínima | — | erro `SECAO_BAIXA` (d' ≥ d) |
+| Furo na alma | 13.2.5 | verificado (`FURO.nbr6118`); seção remanescente pendente `FURO_SECAO_REMANESCENTE` |
+| Viga-parede biapoiada | 22.4 | verificado (`VIGA_PAREDE`) por bielas e tirantes; detalhamento e apoio pendentes |
+| Viga-parede contínua | 22.4.4.1 | erro `VIGA_PAREDE` (fica sem verificação): sem fonte aberta com exemplo resolvido para o braço de alavanca |
+| Espaçamento livre das barras | 18.3.2.2 | nota com o local (`SpacingIssues`, #1362) |
+| Malha grossa da laje apoiada | — | pendência `MALHA_LAJE_GROSSA` |
+| Vibração | 23.3 | não verificado: só pede conferência em piso com atividade rítmica; propor pendência por uso no critério |
+| Fadiga | 23.5 | não verificado: aplica-se a viga de rolamento e de máquinas; hoje nenhum gerador de concreto cria essas vigas. Quando aparecer, pendência pelo tipo de carga |
+
+## Pilar
+
+| Estado-limite | Item | Situação |
+|---|---|---|
+| Flexo-compressão oblíqua | 17.2.5, 15.8.3, 17.3.5.3 | verificado (`FLEXO_COMPRESSAO`) com As adotada |
+| Efeitos locais de 2ª ordem | 15.8 | verificado (pilar-padrão e método geral acima de λ = 90); λ > 200 dá erro `PILAR_ESBELTO` e carga acima da crítica, `PILAR_INSTAVEL` (15.8.4) |
+| Dimensão mínima | 13.2.3 | γn aplicado (nota `GAMA_N`); abaixo de 14 cm, erro `PILAR_FINO` |
+| Pilar-parede | 15.9 | verificado (`PILAR_PAREDE`, faixa mais comprimida) |
+| Força cortante | 17.4 | verificado no retangular; no circular, pendência `CORTANTE_PILAR_CIRCULAR` |
+| Armadura mínima e máxima | 17.3.5.3 | verificado (máxima 4 % Ac com emenda) |
+| Pilar sobre viga | — | pendência `PILAR_SOBRE_VIGA` |
+| Fissuração e flecha | 17.3 | não se aplica: peça comprimida; o deslocamento horizontal da estrutura é conferido no resultado do Motor |
+| Fogo | NBR 15200 | não verificado (ver o quadro do início) |
+
+## Laje maciça
+
+| Estado-limite | Item | Situação |
+|---|---|---|
+| Flexão (Wood-Armer) | 14.7, 19.3.3.2 | verificado; malha gravada contra a necessária (`MeshUtilization`) |
+| Armadura mínima | 17.3.5.2.1, Tabela 19.1 | verificado |
+| Força cortante | 19.4.1 | verificado: cortante pelo equilíbrio dos momentos (a do elemento de casca erra junto aos apoios), fora das cascas dentro da viga de apoio, contra VRd1 com a armadura adotada; acima de 1, não atende (sem armadura transversal) |
+| Punção | 19.5 | verificado nos pilares sem viga, com capitel, aberturas e estacas de radier |
+| Flecha e fissuras | 17.3.2.1, 17.3.3.2 | verificado (`SlabChecks.Serviceability`), faixa de 1 m; flecha medida a partir dos topos dos pilares (sem o encurtamento deles) e balanço (uma borda só apoiada) com ℓ = 2 × comprimento (Tabela 13.3) |
+| Espessura mínima | 13.2.4.1 | verificado no pré-dimensionamento; a tela não avisa: propor nota |
+
+## Laje nervurada, treliçada e de vigota
+
+| Estado-limite | Item | Situação |
+|---|---|---|
+| Geometria (mesa, entre-eixo, nervura) | 13.2.4.2 | verificado (`GeometryOk`) |
+| Flexão da nervura (T) | 17.2.2 | verificado |
+| Cortante da nervura | 13.2.4.2, 19.4.1 ou 17.4 | verificado pelo entre-eixo; na bidirecional, cortante pelo equilíbrio dos momentos da casca equivalente (picos junto a pilar no meio da borda dependem da torção da casca e da região maciça, com a Motor) |
+| Flexão da mesa entre nervuras | 13.2.4.2 | não verificado: `SlabGeometry` marca `FlangeBendingRequired` com entre-eixo acima de 65 cm, mas ninguém lê a marca. Refazer: mesa como laje entre nervuras, ou pendência |
+| Flecha e fissuras | 17.3 | não verificado na tela de lajes (só a maciça): refazer com a inércia da nervura T e Branson |
+
+## Laje protendida
+
+| Estado-limite | Item | Situação |
+|---|---|---|
+| ELU de flexão com cabos | 17.2.4 | verificado (`PrestressedUltimate`) |
+| Tensões em serviço e ELS-F/ELS-W | 17.2.4.3, 13.4.2 | verificado (média da faixa, #1028) |
+| Flecha | 17.3.2.1 | verificado (elástica × (1 + φ); fissurada por Branson) |
+| Punção com cabos | 19.5.5 | verificado |
+| Perdas de protensão | 9.6 | verificado no Motor (atrito e encunhamento); progressivas pelo critério |
+
+## Sapata
+
+| Estado-limite | Item | Situação |
+|---|---|---|
+| Tensão no solo e área comprimida | NBR 6122 7.6.2 | verificado (`SOLO`, `AREA_COMPRIMIDA`) |
+| Tombamento e deslizamento | NBR 6122 | verificado (`TOMBAMENTO`, `DESLIZAMENTO`) |
+| Bielas e tirantes (rígida) | 22.6.2.2, 22.6.3 | verificado (`BIELA_PILAR`, `BIELA_TRACAO`) |
+| Sapata flexível | 22.6.2.3 | erro `SAPATA_FLEXIVEL`: não é dimensionada |
+| Malha gravada | 22.6.4.1.1 | verificado (`ARMADURA_ADOTADA`) |
+| Cobrimento | 7.4.7.2, Tabela 7.2 | verificado (`COBRIMENTO`), pilar sob aterro pendente `COBRIMENTO_PILAR_SOLO` |
+| Divisa, associada, viga alavanca | 22.6 | verificado (`VIGA_ASSOCIADA`); viga alavanca pendente `VIGA_ALAVANCA` |
+| Arrancamento dos chumbadores (cone) | ACI 318-19 17.6.2 | frente Ligações |
+
+## Bloco sobre estacas
+
+| Estado-limite | Item | Situação |
+|---|---|---|
+| Carga nas estacas | 22.7, NBR 6122 | verificado (`ESTACAS`) |
+| Ângulo das bielas | 22.3.1 | erro `ANGULO_BIELA` fora de 0,57 a 2 |
+| Bielas junto ao pilar e à estaca | 22.7 | verificado (`BIELA_PILAR`, `BIELA_ESTACA`) |
+| Tirantes e malha | 22.7.4 | verificado; triângulo e polígono com malha dão pendência `MALHA_NAO_VERIFICADA` |
+| Estacas tracionadas | 22.7 | erro `ARRANCAMENTO` |
+| Estacas em linha | — | erro `ESTACAS_EM_LINHA` quando o momento transversal não tem viga |
+
+## Escada
+
+| Estado-limite | Item | Situação |
+|---|---|---|
+| Flexão do lance | 17.2.2 | verificado (`Stair.Design`) |
+| Cortante sem estribos | 19.4.1 | verificado (VRd1) |
+| Armadura de distribuição | Tabela 19.1 | verificado |
+| Flecha e fissuras | 17.3.2.1, 17.3.3.2 | verificado (`Stair.Service`) |
+
+## Muro de arrimo
+
+| Estado-limite | Item | Situação |
+|---|---|---|
+| Tombamento, deslizamento e tensão no solo | NBR 11682 / 6122 | verificado (`RetainingWall.Check`) |
+| Flexão de fuste, ponta e talão | 17.2.2 | verificado |
+| Cortante sem estribos | 19.4.1 | verificado |
+| Fissuras no fuste | 17.3.3.2 | não verificado: o fuste fica em contato com o solo (CAA mais severa); refazer com o momento de serviço contra a Tabela 13.4 |
+| Estabilidade global do talude | NBR 11682 | não se aplica: é de geotecnia, fora do programa |
+
+## Reservatório
+
+| Estado-limite | Item | Situação |
+|---|---|---|
+| Flexão de paredes e fundo | 14.7, 17.2.2 | verificado (γf = 1,2 da água, 11.4.1.3) |
+| Cortante sem estribos | 19.4.1 | verificado |
+| Fissuras (estanqueidade) | 13.4.2, 17.3.3.2 | verificado: armadura sobe até o limite do critério |
+| Flecha do fundo | 17.3.2.1 | não verificado: refazer pela laje maciça quando o fundo for lançado como placa |
+
+## Consolo
+
+| Estado-limite | Item | Situação |
+|---|---|---|
+| Tirante e biela | 22.5, NBR 9062:2017 | verificado (`Corbel`), Hd mínimo pelo tipo de apoio |
+| Consolo muito curto | 22.5.1.4 | verificado (atrito e τwu) |
+| Armadura de costura | 22.5.2.4 | verificado |

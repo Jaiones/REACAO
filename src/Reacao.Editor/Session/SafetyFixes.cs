@@ -88,9 +88,19 @@ public static class SafetyFixes
         new(1356, 50, Connections, "chapa de extremidade estendida, joelho e cumeeira: verifique de novo (pressão de contato na cortante)"),
         new(1365, 51, m => m.SeismicCases.Count > 0 ? m.Members.Select(x => new EntityRef(EntityKind.Member, x.Id)) : [], "sismo por espectro com modos abaixo de 90 % da massa: aumente os modos e calcule de novo"),
         new(1313, 49, Steel, "vigas I com carga concentrada no meio do vão: verifique de novo (alma sob a carga, NBR 8800 5.7)"),
+        new(1405, 50, m => m.Members.Where(x => m.EffectiveDesignOptions(x).ContainsKey(Reacao.Codes.Design.CompositeBeamKeys.SlabThickness)).Select(x => new EntityRef(EntityKind.Member, x.Id)), "vigas mistas: verifique a flecha de novo (saía de 2 a 3 vezes menor)"),
+        new(1419, 50, m => m.TimberBuiltUps.Select(b => new EntityRef(EntityKind.Member, b.Member)), "peças compostas de madeira: verifique de novo (flecha da viga com pinos até 4 vezes menor, torção sem conta)"),
+        new(1420, 50, Stretched, "vão ou pé-direito mudado depois de lançado: confira K·L, Lb e travamentos digitados em metros e o contorno dos panos de fechamento (ficavam nas medidas antigas)"),
         new(1331, 50, Tubes, "treliças de tubo com barras soldadas no banzo em mais de um plano: verifique de novo os nós (fator μ e tipos misturados)"),
         new(1416, 52, Tubes, "nós soldados de tubo com o banzo fletido no nó: verifique de novo (momento do banzo em n_p, EN 1993-1-8)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
+
+    // Barras com comprimento digitado em metros e, com vento, os panos de fechamento.
+    private static IEnumerable<EntityRef> Stretched(StructuralModel m) => m.Members.Where(x => TypedLengths(m.EffectiveDesign(x))).Select(x => new EntityRef(EntityKind.Member, x.Id))
+        .Concat(m.Wind is null ? [] : m.LoadPanels.Select(p => new EntityRef(EntityKind.Panel, p.Id)));
+
+    private static bool TypedLengths(MemberDesign d) => d.BucklingY?.Length is not null || d.BucklingZ?.Length is not null
+        || new[] { d.LateralBuckling?.Top, d.LateralBuckling?.Bottom }.Any(f => f?.UnbracedLength is not null || f?.BracePositions is { Count: > 0 });
 
     /// <summary>O que refazer, filtrado pelo que o modelo tem. Com o nível gravado (formato 50), as correções acima dele;
     /// sem ele, as que entraram num formato posterior ao do arquivo (gravado antes delas com certeza).</summary>

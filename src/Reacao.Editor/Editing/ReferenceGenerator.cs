@@ -54,7 +54,7 @@ public static partial class ReferenceGenerator
     {
         var list = new List<double> { origin };
         foreach (var s in spacings)
-            list.Add(list[^1] + s);
+            list.Add(Math.Round(list[^1] + s, 9)); // sem o resto da soma (19,650000000000002): os nós caem na cota digitada
         return list;
     }
 

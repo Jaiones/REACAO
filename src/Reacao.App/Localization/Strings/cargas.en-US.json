@@ -98,5 +98,7 @@
   "properties.load.direction": "Direction",
   "properties.loads.on": "Loads",
   "properties.loads.onValue": "{0} load(s) on these items",
-  "properties.loads.select": "Select to edit"
+  "properties.loads.select": "Select to edit",
+  "load.wholeBeam": "Whole beam",
+  "load.wholeBeam.tip": "A click on one segment loads every segment aligned with it (the continuous beam end to end)."
 }
