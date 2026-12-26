@@ -27,14 +27,15 @@ public sealed partial class ConcreteMemberDesigner
     /// <param name="asPerRib">Armadura de baixo por nervura (RibbedSlabRow.AsPositive), m².</param>
     /// <param name="asTopPerRib">Armadura de cima por nervura sobre os apoios (RibbedSlabRow.AsNegative), m².</param>
     /// <param name="solidTopPerMeter">Armadura de cima da região maciça, m²/m; 0 sem região.</param>
+    /// <param name="neighbours">As de cálculo das lajes vizinhas (como em <see cref="SlabRebars"/>): a borda comum fica com a maior.</param>
     public static MemberRebars? RibbedRebars(StructuralModel model, int plateId, double asPerRib, double asTopPerRib, double solidTopPerMeter = 0,
-        IReadOnlyList<SlabMoment>? moments = null)
+        IReadOnlyList<SlabMoment>? moments = null, IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? neighbours = null)
     {
         if (model.Plates.FirstOrDefault(p => p.Id == plateId) is not { Kind: PlateKind.Slab } plate || !IsConcrete(plate.Material)
             || plate.System is not { Type: SlabType.Ribbed, RibSpacing: { } s, RibWidth: { } bw, Topping: { } hf } system || !(bw < s))
             return null;
         // Negativos como na maciça, com a área por nervura espalhada no entre-eixo.
-        var top = asTopPerRib > 0 ? SlabRebars(model, plateId, (0, 0, asTopPerRib / s, asTopPerRib / s), moments) : null;
+        var top = asTopPerRib > 0 ? SlabRebars(model, plateId, (0, 0, asTopPerRib / s, asTopPerRib / s), moments, neighbours) : null;
         var cover = top?.Cover ?? ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
         var list = top is null ? [] : top.Bars.Where(b => b.Mark.StartsWith("N3", StringComparison.Ordinal) || b.Mark.StartsWith("N4", StringComparison.Ordinal)).ToList();
 
