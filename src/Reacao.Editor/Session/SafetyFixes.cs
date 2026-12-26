@@ -39,6 +39,9 @@ public static class SafetyFixes
     private static IEnumerable<EntityRef> Footings(StructuralModel m) => m.Foundations.SelectMany(f => f.Columns).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct();
     private static IEnumerable<EntityRef> Connections(StructuralModel m) => m.Connections.Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct();
 
+    // Formato que passou a gravar o nível: arquivo desse formato em diante sem nível veio de um antigo aberto e salvo.
+    private const int LevelFormat = 50;
+
     /// <summary>Em ordem de entrada na lista: nunca inserir no meio, só no fim (o nível N quer dizer "as N primeiras").</summary>
     public static IReadOnlyList<Fix> All { get; } = new Fix[]
     {
@@ -75,6 +78,7 @@ public static class SafetyFixes
         new(1356, 50, Connections, "emendas com talas: verifique de novo (rasgamento da tala e da mesa)"),
         new(1356, 50, Connections, "pés de escada: verifique de novo (tração com corte no chumbador)"),
         new(1356, 50, Connections, "chapa de extremidade estendida, joelho e cumeeira: verifique de novo (pressão de contato na cortante)"),
+        new(1365, 51, m => m.SeismicCases.Count > 0 ? m.Members.Select(x => new EntityRef(EntityKind.Member, x.Id)) : [], "sismo por espectro com modos abaixo de 90 % da massa: aumente os modos e calcule de novo"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     /// <summary>O que refazer, filtrado pelo que o modelo tem. Com o nível gravado (formato 50), as correções acima dele;
@@ -86,5 +90,5 @@ public static class SafetyFixes
     /// delas (aviso mais brando). Arquivo antigo aberto e salvo no formato 50 continua sem nível: aí todas ficam em dúvida.</summary>
     public static IReadOnlyList<Fix> Uncertain(int fileFormat, StructuralModel model) =>
         model.SavedFixLevel is not null ? []
-            : All.Where(f => (fileFormat == f.Format || fileFormat > All[^1].Format) && f.Applies(model)).ToList();
+            : All.Where(f => (fileFormat == f.Format || fileFormat >= LevelFormat) && f.Applies(model)).ToList();
 }

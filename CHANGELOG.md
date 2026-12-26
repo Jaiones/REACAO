@@ -44,6 +44,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 30. #1356: Emendas com talas: verifique de novo (rasgamento da tala e da mesa).
 31. #1356: Pés de escada: verifique de novo (tração com corte no chumbador).
 32. #1356: Chapa de extremidade estendida, joelho e cumeeira: verifique de novo (pressão de contato na cortante).
+33. #1365: Sismo por espectro com modos abaixo de 90 % da massa: aumente os modos e calcule de novo.
 
 ### Aço e estabilidade (v0.4)
 
