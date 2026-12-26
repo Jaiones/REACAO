@@ -339,6 +339,17 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
     private static int Pieces(Section section) => TwinChannels(section) ? 2 : 1;
 
+    /// <summary>As seções da barra em todas as combinações, na ordem delas.</summary>
+    private static List<(string Combination, SectionForces F)> StationsOf(IDesignForces forces, int memberId, IReadOnlyList<string> combinations)
+    {
+        // O tamanho sai da primeira combinação: com milhares delas, a lista crescendo copiava megabytes por barra.
+        var all = new List<(string, SectionForces)>(combinations.Count == 0 ? 0 : combinations.Count * forces.Stations(memberId, combinations[0]).Count);
+        foreach (var c in combinations)
+            foreach (var f in forces.Stations(memberId, c))
+                all.Add((c, f));
+        return all;
+    }
+
     /// <summary>
     /// Torção (5.5.2): sem ela a barra saía "atende" com qualquer T. Tubos pelo momento resistente de 5.5.2.1 e a
     /// interação de 5.5.2.2 (com os aproveitamentos já calculados, a favor da segurança); perfis abertos laminados por
@@ -350,7 +361,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     {
         if (result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error))
             return result;
-        var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (C: c, F: f))).ToList();
+        var all = StationsOf(forces, m.Id, combinations);
         if (all.Count == 0 || all.Max(t => Math.Abs(t.F.T)) <= TorqueNoise)
             return result;
         var peak = all.MaxBy(t => Math.Abs(t.F.T));
@@ -444,20 +455,26 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         // No I duplamente simétrico, o empenamento aparece mesmo com as pontas livres quando o torque varia no vão. Sem o
         // bimomento, vale o limite superior B ≤ T_máx/λ (barra longa com torque concentrado): σ_w = T_máx·W_n/(λ·C_w), com
         // λ = √(G·J/(E·C_w)) e W_n = h_o·b_f/4 (Vlasov; conferido contra cascas no OpenSees, ADR 0054).
-        var tmaxBy = all.GroupBy(t => t.C).ToDictionary(g => g.Key, g => g.Max(t => Math.Abs(t.F.T)));
+        var tmaxBy = new Dictionary<string, double>();
+        foreach (var (c, f) in all)
+            tmaxBy[c] = Math.Max(tmaxBy.GetValueOrDefault(c), Math.Abs(f.T));
         // IPN pela espessura média da mesa, como nas tabelas dos fabricantes.
         var flanges = profile.Section switch { CatalogI wi => (wi.D, wi.Tf, wi.Bf), TaperedISection ti => (ti.D, ti.Tf, ti.Bf), _ => default((double D, double Tf, double Bf)?) };
         double warping(string c) => !composite && flanges is var (wd, wtf, wbf) && p.Cw is > 0 and var cw
             ? tmaxBy[c] * ((wd - wtf) * wbf / 4) / (Math.Sqrt(steel.G * p.J / (steel.E * cw)) * cw)
             : 0;
-        var worst = all.Select(t =>
-            {
-                var tau = Math.Abs(t.F.T) * tm / j;
-                var sigma = Math.Abs(t.F.N) / area + Math.Abs(t.F.My) / wx + Math.Abs(t.F.Mz) / wy + warping(t.C);
-                var step = Nbr8800Torsion.Stresses(sigma, tau, steel);
-                return (At: t, Step: step, Tau: tau);
-            })
-            .MaxBy(x => x.Step.Value);
+        // A trilha é montada só para a pior seção.
+        (double Sigma, double Tau) StressesAt((string C, SectionForces F) t) =>
+            (Math.Abs(t.F.N) / area + Math.Abs(t.F.My) / wx + Math.Abs(t.F.Mz) / wy + warping(t.C), Math.Abs(t.F.T) * tm / j);
+        double Ratio((string C, SectionForces F) t)
+        {
+            var (sigma, shear) = StressesAt(t);
+            return Nbr8800Torsion.StressRatio(sigma, shear, steel);
+        }
+
+        (string C, SectionForces F) worstAt = all.MaxBy(Ratio);
+        var governing = StressesAt(worstAt);
+        var worst = (At: worstAt, Step: Nbr8800Torsion.Stresses(governing.Sigma, governing.Tau, steel), governing.Tau);
         var sw = warping(worst.At.C);
         worst.Step.Comment = $"τ_T = T·t_máx/J = {worst.Tau / 1000:0.#} MPa (Saint-Venant, t_máx = {tm * 1000:0.#} mm); σ pela soma dos valores absolutos"
             + (sw > 0 ? $", com σ_w ≤ T_máx·W_n/(λ·C_w) = {sw / 1000:0.#} MPa do empenamento (limite superior)." : ".");
@@ -677,7 +694,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var ly = BucklingLengths.WeakAxis(design, length);
 
         // Envoltória: para cada esforço, o maior valor e onde ocorre.
-        var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
+        var all = StationsOf(forces, m.Id, combinations);
         if (all.All(t => t.F.IsZero))
             return Refuse(m, SteelDesignCode.Nbr8800, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
         if (composite?.AxialOnly is { } axialOnly && all.Any(t => Math.Abs(t.F.My) > 1e-3 || Math.Abs(t.F.Mz) > 1e-3))
@@ -800,38 +817,49 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         double Px(double x) => piece?.ToPiece(x) ?? x;
         SectionForces? ForcesAt(string c, double x) =>
             piece is null ? forces.ForcesAt(m.Id, c, x) : piece.At(x) is { } q ? forces.ForcesAt(q.Id, c, q.X) : null;
-        var lbCbAt = new Dictionary<(string C, int Seg), (double Lb, double Cb)>();
+        var lbCbAt = new Dictionary<string, (double Lb, double Cb)?[]>();
         // M_Rd só depende de L_b, C_b e do sentido; a interação pede em cada estação de cada combinação, e montar a trilha
         // a cada pedido custava ~150 ms por barra (troca de perfil com 99 perfis levava segundos).
         var majorRd = new Dictionary<(double Lb, double Cb, bool Hogging), double>();
         double Major(double lb, double cb, bool hogging) =>
             majorRd.TryGetValue((lb, cb, hogging), out var r) ? r : majorRd[(lb, cb, hogging)] = cap.Major(lb, cb, null, hogging).Resistance;
-        var byCombination = all.ToLookup(t => t.Combination, t => t.F);
         (double U, string C, SectionForces F, double Lb, double Cb)? flex = null;
+        var pts = new SectionForces?[3];
         foreach (var c in combinations)
         {
-            var stations = byCombination[c].ToList();
+            var stations = forces.Stations(m.Id, c);
             for (var i = 0; i < segments.Count; i++)
             {
                 var (a, b, lbi, top) = segments[i];
                 if (b < ownA - 1e-9 || a > ownB + 1e-9)
                     continue;
                 var known = Math.Abs(b - a - lbi) < 1e-9;
-                var xs = new[] { 0.25, 0.5, 0.75 }.Select(k => a + k * lbi).ToList();
-                var pts = xs.Select(x => known ? ForcesAt(c, x) : null).ToList();
-                var ownPts = pts.Where((q, j) => q is not null && xs[j] >= ownA - 1e-9 && xs[j] <= ownB + 1e-9).Select(q => q!);
-                var inside = stations.Where(f => Px(f.X) >= a - 1e-9 && Px(f.X) <= b + 1e-9).Concat(ownPts)
-                    .Where(f => top ? f.My > 0 && mixed is null : f.My < 0).ToList();
-                if (inside.Count == 0)
+                SectionForces? peak = null;
+                bool Leads(SectionForces f) => (top ? f.My > 0 && mixed is null : f.My < 0) && (peak is null || Math.Abs(f.My) > Math.Abs(peak.My));
+                foreach (var f in stations)
+                    if (Px(f.X) >= a - 1e-9 && Px(f.X) <= b + 1e-9 && Leads(f))
+                        peak = f;
+                var mMax = 0.0;
+                for (var j = 0; j < 3; j++)
+                {
+                    var x = a + 0.25 * (j + 1) * lbi;
+                    pts[j] = known ? ForcesAt(c, x) : null;
+                    if (pts[j] is not { } q)
+                        continue;
+                    mMax = Math.Max(mMax, Math.Abs(q.My));
+                    if (x >= ownA - 1e-9 && x <= ownB + 1e-9 && Leads(q))
+                        peak = q;
+                }
+
+                if (peak is null)
                     continue;
-                var peak = inside.MaxBy(f => Math.Abs(f.My))!;
-                var mMax = pts.OfType<SectionForces>().Select(q => Math.Abs(q.My)).Append(Math.Abs(peak.My)).Max();
+                mMax = Math.Max(mMax, Math.Abs(peak.My));
                 var cbi = design.LateralBuckling?.Cb
-                    ?? (pts.All(q => q is not null) && peak.My != 0
+                    ?? (pts[0] is not null && pts[1] is not null && pts[2] is not null && peak.My != 0
                         ? Math.Min(3.0, Nbr8800Flexure.Cb(mMax, pts[0]!.My, pts[1]!.My, pts[2]!.My))
                         : 1.0);
                 var rd = Major(lbi, cbi, peak.My < 0);
-                lbCbAt[(c, i)] = (lbi, cbi);
+                (lbCbAt.TryGetValue(c, out var row) ? row : lbCbAt[c] = new (double, double)?[segments.Count])[i] = (lbi, cbi);
                 var u = Math.Abs(peak.My) / rd;
                 if (peak.My != 0 && (flex is null || u > flex.Value.U))
                     flex = (u, c, peak, lbi, cbi);
@@ -900,11 +928,18 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             notes.Add(new(CriteriaIssueKind.Note, "VIGA_MISTA_OMISSOES", "Viga mista: o cisalhamento longitudinal da laje (armadura transversal), e a fissuração do concreto não são verificados pela barra; o momento negativo usa o perfil sozinho.", Nbr8800.Ref("Anexo L")));
         }
 
-        double MxRd(string c, double x, bool hogging) =>
-            !hogging && mixedRd is { } mr ? mr : Enumerable.Range(0, segments.Count)
-                .Where(i => segments[i].Top == !hogging && Px(x) >= segments[i].A - 1e-9 && Px(x) <= segments[i].B + 1e-9 && lbCbAt.ContainsKey((c, i)))
-                .Select(i => Major(lbCbAt[(c, i)].Lb, lbCbAt[(c, i)].Cb, hogging))
-                .DefaultIfEmpty(Major(length, 1.0, hogging)).Min();
+        double MxRd(string c, double x, bool hogging)
+        {
+            if (!hogging && mixedRd is { } mr)
+                return mr;
+            double? least = null;
+            if (lbCbAt.TryGetValue(c, out var row))
+                for (var i = 0; i < segments.Count; i++)
+                    if (row[i] is var (lb, cb) && segments[i].Top == !hogging && Px(x) >= segments[i].A - 1e-9 && Px(x) <= segments[i].B + 1e-9)
+                        least = Math.Min(least ?? double.PositiveInfinity, Major(lb, cb, hogging));
+            return least ?? Major(length, 1.0, hogging);
+        }
+
         var my = Max(f => Math.Abs(f.Mz));
         double? minorRd = null;
         double MyRd() => minorRd ??= cap.Minor(null).Resistance;
@@ -933,21 +968,29 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         }
 
         // Interação nas seções com força axial e momento, ou momentos nos dois eixos; vale o maior valor.
-        CalcStep? worst = null;
-        (string C, SectionForces F) worstAt = default;
+        // A trilha é montada só para a pior seção: são centenas de milhares num galpão com ponte rolante.
+        double? worst = null;
+        (string C, SectionForces F) worstAt = (string.Empty, default!);
+        double AxialRd(double n) => (n >= 0 ? nt : nc) ?? 1.0;
+        double MinorRd(double mz) => mz != 0 ? MyRd() : 1.0;
         foreach (var t in all)
         {
             var nRd = t.F.N >= 0 ? nt : nc;
             var combined = t.F.N != 0 && (t.F.My != 0 || t.F.Mz != 0) || t.F.My != 0 && t.F.Mz != 0;
             if (!combined || (nRd is null && t.F.N != 0))
                 continue;
-            var step = Nbr8800Combined.Interaction(t.F.N, nRd ?? 1.0, t.F.My, MxRd(t.Combination, t.F.X, t.F.My < 0), t.F.Mz, t.F.Mz != 0 ? MyRd() : 1.0);
-            if (worst is null || step.Value > worst.Value)
-                (worst, worstAt) = (step, t);
+            var value = Nbr8800Combined.InteractionValue(t.F.N, AxialRd(t.F.N), t.F.My, MxRd(t.Combination, t.F.X, t.F.My < 0), t.F.Mz, MinorRd(t.F.Mz), out _);
+            if (worst is null || value > worst.Value)
+                (worst, worstAt) = (value, t);
         }
 
         if (worst is not null)
-            Add("nbr8800.interacao", "Força axial e flexão", worst.Norm!, worstAt, worst);
+        {
+            var f = worstAt.F;
+            var step = Nbr8800Combined.Interaction(f.N, AxialRd(f.N), f.My, MxRd(worstAt.C, f.X, f.My < 0), f.Mz, MinorRd(f.Mz));
+            Add("nbr8800.interacao", "Força axial e flexão", step.Norm!, worstAt, step);
+        }
+
         if (design.SkipBuckling && compression.F.N < 0)
             notes.Add(new(CriteriaIssueKind.Note, "FLAMBAGEM_DESLIGADA", "Flambagem por compressão desligada na barra: compressão e interação não verificadas."));
         // 4.10.7.1.4 a): na pequena deslocabilidade, a 1ª ordem só vale com N_Sd ≤ 0,5·A·f_y nos pilares.
@@ -1796,7 +1839,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (profile.Section is not Reacao.Catalogs.Sections.ColdFormedSectionBase cf || m.Section.Profile?.Arrangement is not null && !TwinChannels(m.Section)
             || ColdFormedMemberDesigner.ShapeOf(cf, profile.Properties) is not { } shape)
             return Refuse(m, SteelDesignCode.Nbr14762, "NBR14762_SECAO_PENDENTE", $"Perfil \"{profile.Designation}\": a fachada verifica pela NBR 14762 o U simples, o U enrijecido, o Z simples, o Z enrijecido, a cartola e a cantoneira simples, isolados, e dois U iguais em I ou em caixão, por enquanto.");
-        var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
+        var all = StationsOf(forces, m.Id, combinations);
         if (all.All(t => t.F.IsZero))
             return Refuse(m, SteelDesignCode.Nbr14762, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
         var checks = new List<MemberCheck>();
@@ -1971,7 +2014,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     {
         if (combinations.Count == 0)
             return Refuse(m, SteelDesignCode.Nbr8800, "SEM_COMBINACAO_ULTIMA", "Não há combinações últimas nos resultados.");
-        var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (C: c, F: f))).ToList();
+        var all = StationsOf(forces, m.Id, combinations);
         if (all.All(t => t.F.IsZero))
             return Refuse(m, SteelDesignCode.Nbr8800, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
         // Na barra só de tração (corrente gerada) o N < 0 já veio zerado, e o peso próprio no vão dá M e V pequenos: a
@@ -2050,7 +2093,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     {
         if (combinations.Count == 0)
             return Refuse(m, SteelDesignCode.Nbr8800, "SEM_COMBINACAO_ULTIMA", "Não há combinações últimas nos resultados.");
-        var all = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (C: c, F: f))).ToList();
+        var all = StationsOf(forces, m.Id, combinations);
         if (all.All(t => t.F.IsZero))
             return Refuse(m, SteelDesignCode.Nbr8800, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
         var notes = new List<CriteriaIssue>();

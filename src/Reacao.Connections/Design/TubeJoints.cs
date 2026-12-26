@@ -16,7 +16,16 @@ public sealed record JointRemedy(string Kind, string Text, double Utilization, s
 
 /// <summary>Aproveitamento de um nó soldado de tubo, com a verificação e as saídas que passam (vazias se o nó passa).</summary>
 public sealed record TubeJointResult(int Node, int Chord, IReadOnlyList<int> Braces, string? Combination, double Utilization, CalcStep Trail,
-    IReadOnlyList<JointRemedy> Remedies);
+    IReadOnlyList<JointRemedy> Remedies)
+{
+    /// <summary>
+    /// Aproveitamento das contas do nó sem a pendência do nó em vários planos fora da norma (<see cref="BracingDesign.MultiplanarId"/>):
+    /// a troca pelo mais leve guarda essas contas, que valem como mínimo, mesmo com o nó pendente.
+    /// </summary>
+    public double Calculated => Trail.All().Any(s => s.Id == BracingDesign.MultiplanarId)
+        ? Trail.All().Where(s => s.Steps.Count == 0 && s.Verdict is not null && s.Id != BracingDesign.MultiplanarId).Select(s => s.Verdict!.Utilization).DefaultIfEmpty().Max()
+        : Utilization;
+}
 
 /// <summary>
 /// Nós soldados de tubo das treliças (ADR 0165): o cálculo único do aproveitamento do nó, usado pela verificação das

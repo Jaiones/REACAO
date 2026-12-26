@@ -57,6 +57,8 @@ public static partial class RevitConnections
         ["Single purlin folded plate"] = new("4c65cadd-9fd0-4076-ac6c-2e766f056a27"),
         ["Double purlin splice angle connection"] = new("7c3223de-b323-4b8e-9d41-bfc2e6c8fd7f"),
         ["Double purlin splice folded plate connection"] = new("9c32479e-c980-4a52-87cc-68abb30b2db0"),
+        ["Single purlin tee"] = new("159d8da3-2b21-413f-b327-900183bb64f0"),
+        ["Double purlin splice tee connection"] = new("da8bf562-e12d-44e9-864f-2825dca2d5b2"),
         ["Lap purlin plate"] = new("71ae95f0-fb56-43fb-aabe-b5683b5e8e6f"),
         ["Stair end plate with cope"] = new("c2d2d196-c40e-4d31-ac34-3f7c8cdf70ab"),
         ["Stair angle at the top"] = new("3f47b7c9-60d6-4135-857c-fd0677afaf8f"),

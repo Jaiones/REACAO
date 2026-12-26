@@ -399,17 +399,19 @@ internal static class ColdFormedMemberDesigner
                 foreach (var byC in byCombination)
                 {
                     var c = byC.Key;
-                    var inside = byC.Where(g => Px(g.F.X) >= a - 1e-9 && Px(g.F.X) <= b + 1e-9).ToList();
-                    if (inside.Count == 0)
+                    SectionForces? peak = null;
+                    foreach (var (_, f) in byC)
+                        if (Px(f.X) >= a - 1e-9 && Px(f.X) <= b + 1e-9 && (peak is null || Math.Abs(f.My) > Math.Abs(peak.My)))
+                            peak = f;
+                    if (peak is null)
                         continue;
-                    var peak = inside.MaxBy(g => Math.Abs(g.F.My));
-                    var q = new[] { 0.25, 0.5, 0.75 }.Select(k => forcesAt(c, a + k * l)).ToList();
-                    var cb = design.LateralBuckling?.Cb ?? (q.All(f => f is not null)
-                        ? Math.Min(3.0, Nbr8800Flexure.Cb(q.Select(f => Math.Abs(f!.My)).Append(Math.Abs(peak.F.My)).Max(), q[0]!.My, q[1]!.My, q[2]!.My))
-                        : 1.0);
-                    var u = Math.Abs(peak.F.My) / Rd(l, cb);
+                    var cb = design.LateralBuckling?.Cb
+                        ?? (forcesAt(c, a + 0.25 * l) is { } qa && forcesAt(c, a + 0.5 * l) is { } qb && forcesAt(c, a + 0.75 * l) is { } qc
+                            ? Math.Min(3.0, Nbr8800Flexure.Cb(Math.Max(Math.Max(Math.Abs(qa.My), Math.Abs(qb.My)), Math.Max(Math.Abs(qc.My), Math.Abs(peak.My))), qa.My, qb.My, qc.My))
+                            : 1.0);
+                    var u = Math.Abs(peak.My) / Rd(l, cb);
                     if (best is null || u > best.Value.U)
-                        best = (u, l, cb, (c, peak.F));
+                        best = (u, l, cb, (c, peak));
                 }
             return best is { } x ? (x.Lb, x.Cb, x.At) : fallback;
         }
@@ -498,34 +500,41 @@ internal static class ColdFormedMemberDesigner
         }
 
         // Momento com cortante (9.8.4) e flexão composta (9.9): o maior valor entre as seções.
-        CalcStep? worstMv = null, worstNm = null;
-        (string C, SectionForces F) atMv = default, atNm = default;
+        // A trilha é montada só para o pior: são centenas de milhares de seções num galpão com ponte rolante.
+        double? worstMv = null, worstNm = null;
+        (string C, SectionForces F) atMv = (string.Empty, default!), atNm = (string.Empty, default!);
+        CalcStep MomentShear(SectionForces f) => Nbr14762Members.MomentShear(Math.Abs(f.My), (f.My >= 0 ? m0Pos : m0Neg)!.Value, Math.Abs(f.Vz), vRd!.Value);
+        double? AxialRd(double n) => n == 0 ? 1.0 : n > 0 ? nt : nc;
+        double? MajorRd(double my) => my == 0 ? 1.0 : MxRd(my);
         foreach (var (c, f) in all)
         {
             if ((f.My >= 0 ? m0Pos : m0Neg) is { } mr && vRd is { } vr && f.My != 0 && f.Vz != 0)
             {
-                var s = Nbr14762Members.MomentShear(Math.Abs(f.My), mr, Math.Abs(f.Vz), vr);
-                if (worstMv is null || s.Value > worstMv.Value)
-                    (worstMv, atMv) = (s, (c, f));
+                Nbr8800.Positive(mr, vr);
+                var (m, v) = (Math.Abs(f.My) / mr, Math.Abs(f.Vz) / vr);
+                var value = m * m + v * v;
+                if (worstMv is null || value > worstMv.Value)
+                    (worstMv, atMv) = (value, (c, f));
             }
 
             // 9.9 com M_x e M_y; sem força axial, vale para a flexão oblíqua.
-            var nRd = f.N == 0 ? 1.0 : f.N > 0 ? nt : nc;
-            var mxr = f.My == 0 ? 1.0 : MxRd(f.My);
+            var nRd = AxialRd(f.N);
+            var mxr = MajorRd(f.My);
             var mzr = f.Mz == 0 ? (double?)null : mzRd;
             var bending = (f.My != 0 ? 1 : 0) + (f.Mz != 0 ? 1 : 0);
             if (nRd is { } nr && mxr is { } mr2 && (f.Mz == 0 || mzr is not null) && (f.N != 0 ? bending >= 1 : bending == 2))
             {
-                var s = Nbr14762Members.Combined(f.N, nr, f.My, mr2, f.Mz, mzr);
-                if (worstNm is null || s.Value > worstNm.Value)
-                    (worstNm, atNm) = (s, (c, f));
+                var value = Nbr14762Members.CombinedValue(f.N, nr, f.My, mr2, f.Mz, mzr);
+                if (worstNm is null || value > worstNm.Value)
+                    (worstNm, atNm) = (value, (c, f));
             }
         }
 
         if (worstMv is not null)
-            add("nbr14762.momento-cortante", "Momento e cortante", Nbr14762.Ref("9.8.4"), atMv, worstMv);
+            add("nbr14762.momento-cortante", "Momento e cortante", Nbr14762.Ref("9.8.4"), atMv, MomentShear(atMv.F));
         if (worstNm is not null)
-            add("nbr14762.interacao", "Força axial e flexão", Nbr14762.Ref("9.9"), atNm, worstNm);
+            add("nbr14762.interacao", "Força axial e flexão", Nbr14762.Ref("9.9"), atNm,
+                Nbr14762Members.Combined(atNm.F.N, AxialRd(atNm.F.N)!.Value, atNm.F.My, MajorRd(atNm.F.My)!.Value, atNm.F.Mz, atNm.F.Mz == 0 ? null : mzRd));
         // M_z (9.8.2 em torno do eixo vertical): o sinal do M_z local não diz de que lado do perfil é a compressão sem a
         // orientação da seção na barra; os dois sentidos são calculados e vale o menor M_Rd, a favor da segurança. M_ℓ e
         // M_dist das faixas finitas sob essa flexão; M_e do Anexo E no U (eixo vertical perpendicular ao de simetria) e de
