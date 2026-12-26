@@ -289,7 +289,7 @@ public static class MemorialFigures
         return figures;
     }
 
-    private static string? Diagram(Member m, ResultState state, string title, string governing)
+    internal static string? Diagram(Member m, ResultState state, string title, string governing)
     {
         const int samples = 40;
         var xs = Enumerable.Range(0, samples + 1).Select(i => m.Length * i / samples).ToArray();

@@ -1,0 +1,7 @@
+{
+  "cmd.results.memberSheet": "Member sheet",
+  "tip.results.memberSheet": "Select a member: opens in the browser, on one sheet, the N, V and M diagrams for the governing combination, the check in full and the connections and foundations at both ends, with the same numbers as the report.",
+  "memberSheet.needResults": "Run the analysis before opening the member sheet.",
+  "memberSheet.select": "Select a member to open its sheet.",
+  "memberSheet.saved": "Sheet of member {0} saved to {1}."
+}

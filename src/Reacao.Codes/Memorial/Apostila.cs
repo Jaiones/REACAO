@@ -444,18 +444,7 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
             }
 
             foreach (var e in Elements)
-            {
-                h.Append("<h3>").Append(E(groups.Count > 1 ? $"{e.Group}: {e.Name}" : e.Name)).Append("</h3>");
-                if (e.Figure is { } figure)
-                    h.Append("<figure class=\"fig\">").Append(figure).Append("</figure>");
-                Notes(h, e.Notes.Where(n => !common.ContainsKey(n)).ToList());
-                foreach (var check in Detailed(e))
-                {
-                    h.Append("<p><b>").Append(E(check.Title)).Append("</b> — ").Append(E(check.Reference.ToString()))
-                        .Append(E($"; combinação {check.Combination}, x = {N(check.X)} m; aproveitamento {check.Utilization.ToString("0.000", PtBr)}")).Append("</p>");
-                    Step(h, check.Trail, open: true);
-                }
-            }
+                Element(h, e, groups.Count > 1 ? $"{e.Group}: {e.Name}" : e.Name, e.Notes.Where(n => !common.ContainsKey(n)).ToList());
 
             // 5. Referências: só o que foi citado.
             h.Append(Heading("Referências")).Append("<ul>");
@@ -479,6 +468,28 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
         if (Level == ApostilaLevel.Summary && Annex)
             h.Append(AnnexHtml());
         return h.Append("</body></html>").ToString();
+    }
+
+    /// <summary>Um elemento como nas verificações por extenso (figura, notas e a verificação que governa no técnico), para a folha da barra.</summary>
+    public string ElementHtml(ApostilaElement e)
+    {
+        var h = new StringBuilder();
+        Element(h, e, $"{e.Group}: {e.Name}", e.Notes);
+        return h.ToString();
+    }
+
+    private void Element(StringBuilder h, ApostilaElement e, string title, IReadOnlyList<CriteriaIssue> notes)
+    {
+        h.Append("<h3>").Append(E(title)).Append("</h3>");
+        if (e.Figure is { } figure)
+            h.Append("<figure class=\"fig\">").Append(figure).Append("</figure>");
+        Notes(h, notes);
+        foreach (var check in Detailed(e))
+        {
+            h.Append("<p><b>").Append(E(check.Title)).Append("</b> — ").Append(E(check.Reference.ToString()))
+                .Append(E($"; combinação {check.Combination}, x = {N(check.X)} m; aproveitamento {check.Utilization.ToString("0.000", PtBr)}")).Append("</p>");
+            Step(h, check.Trail, open: true);
+        }
     }
 
     private void Step(StringBuilder h, CalcStep s, bool open)
