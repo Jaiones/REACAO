@@ -278,7 +278,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         else
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação frequente calculada: a abertura de fissuras (17.3.3) não foi verificada."));
 
-        notes.AddRange(Suspension(model, m, h, forces));
+        notes.AddRange(Suspension(model, m, h, forces, checks));
         notes.AddRange(CoarseSlabMesh(model, m));
         notes.AddRange(BeamProportions(model, m, b, h, flange));
         if (DeepBeam(model, m, h, d).Issue is { } deep)
@@ -669,7 +669,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             yield return new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_ESTREITA",
                 $"Largura de {b * 100:0.#} cm abaixo dos 12 cm da 13.2.2 (até 10 cm só em casos excepcionais, com as condições do item): aumente a largura ou confira as condições.",
                 Norm with { Item = "13.2.2" });
-        if (flange is not null || b >= Math.Max(m.Length / 50, 0.40 * h) - 1e-9)
+        // ℓ0 = trecho da barra: as pontas são pilares ou vigas que cruzam, e as duas travam a viga de lado.
+        var span = m.Length;
+        if (flange is not null || b >= Math.Max(span / 50, 0.40 * h) - 1e-9)
             yield break;
         var (a, e) = (m.StartPoint, m.EndPoint);
         var (dir, mid) = ((e - a).Normalized(), (a + e) * 0.5);
@@ -687,7 +689,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 .Any(x => ToSegment(x.Item1, a, e) < 0.01 && ToSegment(x.Item2, a, e) < 0.01 && (x.Item2 - x.Item1).Length > 1e-6));
         if (!slab)
             yield return new CriteriaIssue(CriteriaIssueKind.Note, "INSTABILIDADE_LATERAL",
-                $"Viga sem laje no modelo travando a face comprimida: pelo critério aproximado da 15.10, b ≥ ℓ0/50 = {m.Length / 50 * 100:0.#} cm e b ≥ 0,4·h = {0.40 * h * 100:0.#} cm, com ℓ0 = vão de {m.Length:0.##} m; a viga tem b = {b * 100:0.#} cm. Confira o travamento lateral ou aumente a largura.",
+                $"Viga sem laje no modelo travando a face comprimida: pelo critério aproximado da 15.10, b ≥ ℓ0/50 = {span / 50 * 100:0.#} cm e b ≥ 0,4·h = {0.40 * h * 100:0.#} cm, com ℓ0 = vão de {span:0.##} m; a viga tem b = {b * 100:0.#} cm. Confira o travamento lateral ou aumente a largura.",
                 Norm with { Item = "15.10" });
     }
 
@@ -696,10 +698,16 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     /// onde <paramref name="m"/> continua. A reação de cálculo Rd da viga apoiada sobe pela de apoio em estribos de
     /// suspensão: As,susp = Rd·(h1/h2)/fyd com h1 ≤ h2 (faces de cima no mesmo nível) e Rd/fyd com h1 &gt; h2 (Leonhardt e
     /// Mönnig, Construções de Concreto, v. 3, Interciência, 1978; Celestino e Horowitz, Rev. IBRACON Estrut. Mater.,
-    /// v. 16, n. 1, 2023, eq. 3 e 4). Sai como aviso com a área, a somar aos estribos da cortante junto ao apoio.
+    /// v. 16, n. 1, 2023, eq. 3 e 4). Sai como aviso com a área, a somar aos estribos da cortante junto ao apoio. Com
+    /// estribos gravados na viga de apoio, a sobra deles sobre os da cortante numa faixa de bw da apoiada mais h1/2 de cada
+    /// lado entra no lugar do aviso, como verificação em <paramref name="checks"/>.
     /// </summary>
-    private static IEnumerable<CriteriaIssue> Suspension(StructuralModel model, Member m, double h2, IDesignForces forces)
+    private static IEnumerable<CriteriaIssue> Suspension(StructuralModel model, Member m, double h2, IDesignForces forces, List<MemberCheck> checks)
     {
+        // shortcut: estribo pedido pela cortante é o da seção que governa a barra (a favor da segurança) e a faixa conta só
+        // com os estribos desta barra; trocar pela cortante no nó se reprovar suspensão boa.
+        var saved = model.Reinforcements.FirstOrDefault(r => r.Member == m.Id)?.Stirrups;
+        var shearNeed = (checks.FirstOrDefault(c => c.Id == "CORTANTE")?.Trail.Symbols.FirstOrDefault(x => x.Name == "Asw/s")?.Value ?? double.NaN) / 1e4;
         var supported = model.Supports.Select(s => s.Node.Id).ToHashSet();
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         foreach (var n in new[] { m.Start, m.End })
@@ -719,13 +727,25 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             foreach (var k in here.Where(o => IsRole(model, o, MemberRole.Beam) && Math.Abs(Vector3.Dot(Along(o, n), dir)) < 0.5))
             {
                 var x = k.Start.Id == n.Id ? 0 : k.Length;
-                var rd = ultimate.Select(c => forces.ForcesAt(k.Id, c, x)?.Vz ?? 0).Select(Math.Abs).DefaultIfEmpty(0).Max();
+                var (rd, combo) = ultimate.Select(c => (Math.Abs(forces.ForcesAt(k.Id, c, x)?.Vz ?? 0), c)).DefaultIfEmpty((0, "")).MaxBy(t => t.Item1);
                 if (rd < 1e-3 || k.Section.Bounds is not { } kb)
                     continue;
                 var h1 = kb.ZMax - kb.ZMin;
                 var factor = h1 <= h2 ? h1 / h2 : 1;
                 var area = rd * factor / (500_000 / 1.15);
                 var pt = CultureInfo.GetCultureInfo("pt-BR");
+                if (saved is { } st && double.IsFinite(shearNeed))
+                {
+                    var zone = (k.Section.Bounds is { } sb ? sb.YMax - sb.YMin : 0) + h1;
+                    var spare = (st.Legs * Math.PI * st.Diameter * st.Diameter / 4 / st.Spacing - shearNeed) * zone;
+                    var u = spare > 0 ? area / spare : double.PositiveInfinity;
+                    checks.Add(new MemberCheck("ARMADURA_SUSPENSAO", $"Suspensão da barra {k.Id} (nó {n.Id})", Norm with { Item = "18.3.6" }, combo, m.Start.Id == n.Id ? 0 : m.Length, u,
+                        Step("ARMADURA_SUSPENSAO", "Estribos gravados contra cortante mais suspensão", "As,susp ≤ (Asw/s,adot − Asw/s,cortante)·faixa", u,
+                            Sym("Rd", rd, "kN", $"reação da barra {k.Id}"), Sym("As,susp", area * 1e4, "cm²", "estribos de suspensão"),
+                            Sym("Asw/s,adot", st.Legs * Math.PI * st.Diameter * st.Diameter / 4 / st.Spacing * 1e4, "cm²/m", "estribos gravados"),
+                            Sym("Asw/s", shearNeed * 1e4, "cm²/m", "estribos da cortante"), Sym("faixa", zone, "m", "bw da apoiada mais h1/2 de cada lado"))));
+                    continue;
+                }
                 yield return new CriteriaIssue(CriteriaIssueKind.Note, "ARMADURA_SUSPENSAO",
                     $"A barra {k.Id} apoia-se nesta viga no nó {n.Id} (apoio indireto, 18.3.6): Rd = {rd.ToString("0.0", pt)} kN, "
                     + $"As,susp = Rd·{(h1 <= h2 ? "h1/h2" : "1")}/fyd = {(area * 1e4).ToString("0.00", pt)} cm² em estribos de suspensão junto ao apoio, "

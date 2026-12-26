@@ -102,7 +102,7 @@ public static class PlateEdits
             var plate = new Plate(id, outline.Select(v => new Vector3(v.X, v.Y, v.Z)).ToList(), spec.Thickness, spec.Material, spec.MeshSize) { Kind = kind };
             if (plate.Validate() is { Count: > 0 } errors)
                 throw new InvalidOperationException(errors[0]);
-            var next = ModelBridge.SlabsFacingUp(d with { Plates = d.Plates.Add(id, plate) });
+            var next = ConcreteSettingsEdits.WithDefaultNonlinearity(d, ModelBridge.SlabsFacingUp(d with { Plates = d.Plates.Add(id, plate) }), [], [id]);
             if (report is not null)
             {
                 var mesh = Mesh(next, id);
