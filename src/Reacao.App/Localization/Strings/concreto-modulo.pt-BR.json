@@ -1,5 +1,9 @@
 {
   "cmd.criteria.concrete": "Concreto",
+  "tip.criteria.steel": "Critérios de verificação do aço (NBR 8800 e, nos formados a frio, NBR 14762): materiais, flambagem, travamentos e limites. Abre a página Aço da Configuração.",
+  "tip.criteria.wind": "Dados do vento (NBR 6123): velocidade básica, terreno, fatores e direções. Abre a tela de vento.",
+  "tip.criteria.seismic": "Dados do sismo (NBR 15421): zona, classe do terreno e categoria de utilização. Abre a tela de sismo.",
+  "tip.loads.windTunnel": "Túnel de vento virtual pelo OpenFOAM instalado no computador: gera o caso, roda e traz o Cp de cada pano. O mesmo de Análise > Módulos.",
   "tip.criteria.concrete": "Configurações do concreto (NBR 6118), separadas das do aço: análise, dimensionamento, detalhamento e biblioteca de bitolas. Abre o módulo Concreto.",
   "cmd.design.concreteElement": "Detalhar concreto",
   "tip.design.concreteElement": "Abre o módulo Concreto com a viga ou o pilar selecionado: seção com os esforços, armaduras editáveis, cortes, dobras e lista de ferros.",

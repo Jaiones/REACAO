@@ -229,7 +229,7 @@
   "edit.setBuckling": "alterar a flambagem",
   "edit.setPDelta": "alterar o P-Delta",
   "steel.title": "Estruturas de aço",
-  "steel.note": "O dimensionamento pela ABNT NBR 8800 está previsto para a v0.4 e pela NBR 14762 (formados a frio) para a v0.6. As configurações de verificação (coeficientes de flambagem, travamentos, limites de esbeltez) entram aqui.",
+  "steel.note": "Materiais e critérios de verificação do aço: a NBR 8800 para perfis laminados e soldados e a NBR 14762 para formados a frio. A verificação sai em Resultados > Aço, depois de calcular.",
   "concrete.title": "Estruturas de concreto",
   "concrete.note": "A frente de concreto (ABNT NBR 6118) está prevista para a vC1: cobrimentos, classe de agressividade, fissuração e armaduras entram aqui. A lista abaixo mostra as classes de concreto do catálogo.",
   "materials.title": "Materiais do catálogo",
