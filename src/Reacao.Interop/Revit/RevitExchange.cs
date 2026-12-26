@@ -34,6 +34,11 @@ public static class RevitExchange
             model.Project = new ProjectInfo { Work = package.Project };
         References(model, package, warnings);
 
+        // Ligação de terça no Revit diz o papel da viga que ela prende, mesmo sem o uso estrutural marcado nela.
+        var purlins = package.Connections.Where(c => c.Type.Contains("purlin", StringComparison.OrdinalIgnoreCase) || c.Type.Contains("terça", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(c => c.Bars.Skip(1)).ToHashSet();
+        package = package with { Bars = [.. package.Bars.Select(b => purlins.Contains(b.Id) ? b with { Purlin = true } : b)] };
+
         // Retângulo e círculo não dizem o material: madeira quando todas as barras da seção são de madeira.
         var timber = package.Bars.GroupBy(b => b.Section).Where(g => g.All(b => package.MaterialOf(b).Kind == RevitMaterialKind.Timber)).Select(g => g.Key).ToHashSet();
         var sections = package.Sections.GroupBy(s => s.Name).ToDictionary(g => g.Key, g => SectionOf(g.First(), timber.Contains(g.Key)));
@@ -328,7 +333,7 @@ public static class RevitExchange
             RollAngle = RollFor(new Member(id, a, b, section, material), bar.Up),
             ConnectionAtStart = start,
             ConnectionAtEnd = end,
-            Design = new MemberDesign { Role = bar.Kind switch { RevitBarKind.Column => MemberRole.Column, RevitBarKind.Brace => MemberRole.Brace, _ => MemberRole.Beam } },
+            Design = new MemberDesign { Role = bar.Kind switch { RevitBarKind.Column => MemberRole.Column, RevitBarKind.Brace => MemberRole.Brace, _ => bar.Purlin ? MemberRole.Purlin : MemberRole.Beam } },
             Placement = section.Bounds is null || bar.Justification == RevitJustification.Centroid
                 ? null
                 : new SectionPlacement
@@ -380,6 +385,7 @@ public static class RevitExchange
                 InsertionPoint.BottomLeft or InsertionPoint.BottomCenter or InsertionPoint.BottomRight => RevitJustification.Bottom,
                 _ => RevitJustification.Centroid,
             },
+            Purlin = role == MemberRole.Purlin,
             ReleasesAtStart = ReleasesOf(atStart, m.Behavior),
             ReleasesAtEnd = ReleasesOf(atEnd, m.Behavior),
         };

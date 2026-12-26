@@ -220,14 +220,15 @@ public static class AnalysisRunner
 
     /// <summary>
     /// Combinações resolvidas uma a uma (tirantes, base que descola, P-Delta) guardam cada uma os seus deslocamentos e
-    /// esforços: ~110 B por nó, ~420 B por barra e ~820 B por casca do modelo calculado, mais ~50 kB fixos (medido no
-    /// galpão com ponte rolante e no prédio de aço com laje mista, já com as cargas dos casos compartilhadas). Se não
+    /// esforços: ~110 B por nó, ~300 B por barra e ~820 B por casca do modelo calculado, mais ~50 kB fixos (medido no
+    /// galpão com ponte rolante em P-Delta, 0,38 MB por combinação, e no prédio de aço com laje mista, já com as cargas
+    /// dos casos compartilhadas e os esforços das barras em vetor único). Se não
     /// couberem em 80% da memória livre, devolve a mensagem que impede o cálculo; senão, nulo. Melhor avisar antes do
     /// que o computador travar no meio do cálculo.
     /// </summary>
     internal static ResultMessage? CombinationMemory(StructuralModel model, int combinations, long freeBytes)
     {
-        var each = 110L * model.Nodes.Count + 420L * model.Members.Count + 820L * model.Shells.Count + 50_000;
+        var each = 110L * model.Nodes.Count + 300L * model.Members.Count + 820L * model.Shells.Count + 50_000;
         var need = each * combinations;
         if (need <= 0.8 * freeBytes)
             return null;

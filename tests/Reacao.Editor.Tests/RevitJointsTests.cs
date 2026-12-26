@@ -72,4 +72,60 @@ public class RevitJointsTests
         Assert.Equal([(8, "Clip angle"), (7, "Base plate")], back.Connections.Select(c => (c.Number, c.Type)));
         Assert.Empty(RevitJoints.Read(package, model).New);
     }
+
+    /// <summary>
+    /// Tipos de três ou mais barras: vigas dos dois lados, cartela com duas e três diagonais, chapa no meio do X e terças. A ligação que o
+    /// Reação montou para o tipo volta do Revit com o mesmo tipo e as mesmas barras.
+    /// </summary>
+    [Theory]
+    [InlineData("Double side end plate with safety bolt", "vigas")]
+    [InlineData("Double side clip angle", "vigas")]
+    [InlineData("Through plate", "vigas")]
+    [InlineData("Gusset plate for 2 diagonals", "diagonais")]
+    [InlineData("Gusset plate in center", "canto")]
+    [InlineData("Four diagonals - middle gusset plate", "x")]
+    [InlineData("Two purlins with bolts", "terças")]
+    [InlineData("Two purlins with welds", "terças")]
+    [InlineData("Double purlin splice angle connection", "terças")]
+    [InlineData("Double purlin splice folded plate connection", "terças")]
+    [InlineData("Lap purlin plate", "terças")]
+    [InlineData("Gusset plate at one diagonal", "diagonal")]
+    [InlineData("Single purlin angle", "terça")]
+    public void Connection_of_several_bars_made_in_revit_comes_back(string type, string what)
+    {
+        const string I = "W 310 x 38,7", Small = "W 200 x 26,6", L = "L 76,20 x 6,35", C = "Ue 200 x 75 x 20 x 2,00";
+        RevitPoint O = new(0, 0, 0), X = new(1, 0, 0), Z = new(0, 0, 1);
+        var steel = new RevitMaterial("ASTM A572 Grau 50", RevitMaterialKind.Steel);
+        RevitBar Bar(int id, RevitBarKind kind, RevitPoint a, RevitPoint b, string section) =>
+            new(id, kind, a, b, kind == RevitBarKind.Column ? X : Z, section, steel.Name);
+        RevitBar Beam(int id, double x, double y, double z, string section) => Bar(id, RevitBarKind.Beam, O, new(x, y, z), section);
+        RevitBar Brace(int id, double x, double z) => Bar(id, RevitBarKind.Brace, O, new(x, 0, z), L);
+        List<RevitBar> bars = what switch
+        {
+            "vigas" => [Bar(1, RevitBarKind.Beam, new(0, -4, 0), new(0, 4, 0), "W 530 x 72,0"), Beam(2, 5, 0, 0, Small), Beam(3, -5, 0, 0, Small)],
+            "diagonais" => [Bar(1, RevitBarKind.Beam, new(-4, 0, 0), new(4, 0, 0), I), Brace(2, 3, -3), Brace(3, -3, -3)],
+            "diagonal" => [Bar(1, RevitBarKind.Beam, new(-4, 0, 0), new(4, 0, 0), I), Brace(2, 3, -3)],
+            "canto" => [Brace(1, 3, 0), Brace(2, 0, -3), Brace(3, 3, -3)],
+            "x" => [Brace(1, 3, 3), Brace(2, -3, 3), Brace(3, -3, -3), Brace(4, 3, -3)],
+            "terças" => [Bar(1, RevitBarKind.Beam, new(0, -4, 0), new(0, 4, 0), I), Beam(2, 5, 0, 0, C), Beam(3, -5, 0, 0, C)],
+            _ => [Bar(1, RevitBarKind.Beam, new(0, -4, 0), new(0, 4, 0), I), Beam(2, 5, 0, 0, C)],
+        };
+        var package = new RevitPackage
+        {
+            Materials = [steel],
+            Bars = bars,
+            Connections = [new(0, type, [.. bars.Select(b => b.Id)], O, new Dictionary<string, double>(), new Dictionary<string, string>()) { TypeId = Reacao.Connections.Model.RevitConnections.Guids[type] }],
+        };
+        var model = RevitExchange.Import(package).Model;
+
+        var (joints, warnings) = RevitJoints.Read(package, model);
+        Assert.True(joints.Count == 1, string.Join("; ", warnings));
+
+        // De volta ao Revit é o mesmo tipo nas mesmas barras, e ler de novo não repete.
+        model.Connections = [.. joints];
+        var back = RevitJoints.AddTo(RevitExchange.Export(model).Package, model);
+        Assert.Equal(type, Assert.Single(back.Connections).Type);
+        Assert.Equal(bars.Select(b => b.Id), back.Connections[0].Bars.Order());
+        Assert.Empty(RevitJoints.Read(package, model).New);
+    }
 }

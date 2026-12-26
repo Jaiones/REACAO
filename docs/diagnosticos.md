@@ -48,7 +48,7 @@ confere que todo código usado no núcleo e no solver está aqui e que todo cód
 | `SEM_APOIOS` | `SEM_APOIOS` | — | — | O modelo não tem apoios. | The model has no supports. |
 | `PARTE_SEM_APOIO` | `PARTE_SEM_APOIO` | `barras` | Member (até 20) | As barras não chegam a nenhum apoio: essa parte fica solta e o cálculo vai acusar mecanismo. | The members do not reach any support: this part is loose and the analysis will report a mechanism. |
 | `CASO_FORA_DAS_COMBINACOES` | `CASO_FORA_DAS_COMBINACOES` | `caso` | — | O caso tem cargas, mas não entra em nenhuma combinação: fica fora das verificações. | The load case has loads but is in no combination: it is left out of the design checks. |
-| `NO_COORDENADA_INVALIDA` | `NO_INVALIDO` | — | Node | O nó tem coordenada que não é um número finito. | The node has a coordinate that is not a finite number. |
+| `NO_COORDENADA_INVALIDA` | `NO_INVALIDO` | — | Node | O nó tem coordenada que não é um número finito ou é maior que 10 000 000 m. | The node has a coordinate that is not a finite number or exceeds 10,000,000 m. |
 | `NO_FORA_DO_PLANO` | `FORA_DO_PLANO` | — | Node | O nó está fora do plano XZ (Y ≠ 0) num modelo plano. | The node is off the XZ plane (Y ≠ 0) in a plane model. |
 | `NOS_COINCIDENTES` | `NOS_COINCIDENTES` | — | Node, Node | Os nós estão na mesma posição. | The nodes are at the same position. |
 | `NO_SOLTO` | `NO_SOLTO` | — | Node | O nó não está ligado a nenhuma barra nem casca. | The node is not connected to any member or shell. |

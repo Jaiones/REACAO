@@ -747,7 +747,7 @@ public static class Nbr8800CompositeBeam
     /// <param name="r">Resultado de <see cref="Resistance"/> (usa b e ΣQ_Rd).</param>
     /// <param name="surface">Superfície de cisalhamento.</param>
     /// <param name="length">L_m, do momento máximo ao momento nulo (m).</param>
-    /// <param name="transverseSteel">A_s/s, armadura de costura por metro (m²/m).</param>
+    /// <param name="transverseSteel">A_s/s, armadura de costura por metro que cruza a superfície inteira (m²/m): nas seções a-a, a soma dos dois lados da mesa, como A_cv.</param>
     /// <param name="rebarFy">f_ys (kN/m²).</param>
     /// <param name="tensionRebar">A_long, armadura longitudinal tracionada entre as seções (m²); 0 no momento positivo usual.</param>
     /// <param name="negativeRegion">Verdadeiro na região de momento negativo.</param>
@@ -787,7 +787,7 @@ public static class Nbr8800CompositeBeam
             {
                 S("v_Sd", vsd, "kN/m", negativeRegion ? "(n·ΣQ − A_long·f_sd)/L_m" : "(n·ΣQ − A_long·f_sd − 0,85·η_c·f_cd·A_blc)/L_m"),
                 S("n", n, "", "assimetria da largura efetiva"), S("η", eta, "", "concreto de densidade normal = 1"), S("f_ctk,inf", fctk, "kN/m²", "0,21·f_ck^(2/3)"),
-                S("A_cv/s", acv, "m²/m", "área de cisalhamento"), S("A_s/s", transverseSteel, "m²/m", "armadura de costura"), S("v_Rd,max", vMax, "kN/m", "limite"),
+                S("A_cv/s", acv, "m²/m", "área de cisalhamento"), S("A_s/s", transverseSteel, "m²/m", "armadura de costura, soma dos dois lados"), S("v_Rd,max", vMax, "kN/m", "limite"),
             },
             Value = vrd,
             Unit = "kN/m",

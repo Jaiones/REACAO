@@ -60,6 +60,28 @@ public class SpliceBaseSizingTests
         Assert.Equal((0.5 * start.Anchors - 1) * start.A2 + 2 * start.A1, (0.5 * sized.Anchors - 1) * sized.A2 + 2 * sized.A1, 1e-12); // mesma largura
     }
 
+    [Fact]
+    public void Pre_dimensionamento_verifica_base_em_cada_apoio_sem_ligacao_sem_gravar_no_modelo()
+    {
+        var model = new StructuralModel();
+        var (a, b) = (model.AddNode(1, 0, 0, 0), model.AddNode(3, 6, 0, 0));
+        Add(model, 1, a, model.AddNode(2, 0, 0, 3), "CS 250 x 52");
+        Add(model, 2, b, model.AddNode(4, 6, 0, 3), "CS 250 x 52");
+        model.AddSupport(Support.Fixed(a));
+        model.AddSupport(Support.Fixed(b));
+        model.Connections = [ConnectionDefaults.ColumnBase(model, 7, 3, 2)];
+        var forces = new Forces(-300, 150);
+
+        var check = Assert.Single(ConnectionChecks.PreliminaryBases(model, forces));
+
+        // Só o apoio 1, que não tinha base; a base sai dimensionada (a inicial não aguenta, teste acima) e o modelo fica igual.
+        var made = Assert.IsType<ColumnBaseConnection>(check.Connection);
+        Assert.Equal(1, made.Node);
+        Assert.Null(check.Problem);
+        Assert.True(check.Trail!.Verdict!.Ok);
+        Assert.Equal(7, Assert.Single(model.Connections).Id);
+    }
+
     private static bool Ok(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
     {
         try

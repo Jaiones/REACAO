@@ -118,5 +118,11 @@
   "windtools.bridge.apply": "Lançar nas barras selecionadas",
   "windtools.bridge.case": "Vento na ponte",
   "windtools.bridge.caseDescription": "NBR 6123, 11.3: Fx = {0} kN/m, Fz = {1} / {2} kN/m, torção = {3} kN·m/m, Fy = {4} kN/m (por metro de tabuleiro, divididos entre as longarinas)",
-  "windtools.bridge.applied": "{0} casos lançados nas barras selecionadas, no grupo alternativo do vento nas barras: {1}"
+  "windtools.bridge.applied": "{0} casos lançados nas barras selecionadas, no grupo alternativo do vento nas barras: {1}",
+  "windtools.members.extraLabel": "Acréscimo de largura ao vento (mm)",
+  "windtools.members.extraApply": "Gravar nas barras selecionadas",
+  "windtools.members.extraApplied": "Acréscimo de {0} mm gravado em {1} barra(s); vale nas barras isoladas (8.2), no diâmetro do tubo e na largura da face.",
+  "windtools.members.extraInvalid": "Informe o acréscimo em mm, zero ou positivo.",
+  "windtools.members.extraIgnored": "{0} barra(s) com acréscimo de largura: só as barras isoladas (8.2) o usam; treliças e torres seguem a seção.",
+  "wind.extraWidth": "acréscimo de largura ao vento em {0} barra(s)"
 }

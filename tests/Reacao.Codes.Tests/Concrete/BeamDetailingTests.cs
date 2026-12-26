@@ -19,6 +19,31 @@ public class BeamDetailingTests
         BeamDetailing.Detail(L, 0.20, 0.50, 0.03, Envelope(), bottom, null, stirrups ?? new(0.005, 0.15), new ConcreteDesignParameters(30));
 
     [Fact]
+    public void Bars_reach_the_far_face_of_the_end_column_and_the_anchorage_is_compared_with_it()
+    {
+        // Pilar 45 cm na direção da viga, centrado no nó, nas duas pontas: a barra corrida vai de −0,225 + 0,03 = −0,195 m
+        // a 6,195 m (face de fora menos o cobrimento) e o trecho reto dentro do pilar é 0,45 − 0,03 = 0,42 m (18.3.2.4.1).
+        var column = new EndSupport(0.225, 0.225);
+        var r = BeamDetailing.Detail(L, 0.20, 0.50, 0.03, Envelope(), new AdoptedBars(4, 0.016), null, new(0.005, 0.15),
+            new ConcreteDesignParameters(30), column, column);
+        var corrida = r.Bars.First(b => b.Bottom);
+        Assert.Equal(-0.195, corrida.Start, 9);
+        Assert.Equal(6.195, corrida.End, 9);
+        Assert.Equal(6.39 + 2 * BeamDetailing.HookExtra(0.016), corrida.Length, 9);
+        var anchorage = r.Checks.Single(c => c.Id == "ANCORAGEM_APOIO");
+        Assert.Equal(0.42, anchorage.Provided, 9);
+        Assert.True(anchorage.Ok);
+
+        // Pilar de 20 cm com inserção na face (nó na face de fora): só 17 cm de trecho reto, abaixo do ℓb,nec com gancho.
+        var thin = BeamDetailing.Detail(L, 0.20, 0.50, 0.03, Envelope(), new AdoptedBars(2, 0.020), null, new(0.005, 0.15),
+            new ConcreteDesignParameters(30), new EndSupport(0, 0.20), new EndSupport(0, 0.20));
+        var tight = thin.Checks.Single(c => c.Id == "ANCORAGEM_APOIO");
+        Assert.Equal(0.17, tight.Provided, 9);
+        Assert.False(tight.Ok);
+        Assert.Equal(0.03, thin.Bars.First(b => b.Bottom).Start, 9);
+    }
+
+    [Fact]
     public void ThirdBarIsCutWhereTheShiftedDiagramNoLongerNeedsIt()
     {
         var r = Detail(new AdoptedBars(3, 0.016));

@@ -555,6 +555,27 @@ public class SteelMemberDesignerTests
     }
 
     /// <summary>
+    /// Furo na alma (formato 47): enquanto a fachada não verifica o furo, a barra que atende fica com a pendência, e a
+    /// mesma barra sem furo sai limpa.
+    /// </summary>
+    [Fact]
+    public void Member_with_web_opening_is_pending_until_the_opening_is_checked()
+    {
+        var model = new StructuralModel();
+        var beam = model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+        });
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 0, 0, 20, 0), new(6, 0, 0, 0, 0, 20, 0)] }, new DesignCombination("ELU", true));
+        Assert.DoesNotContain(new SteelMemberDesigner().Check(model, forces).Single().Notes, n => n.Id == PendingChecks.WebOpeningsNote);
+
+        model.ReplaceMember(beam.WithWebOpenings([new MemberWebOpening(3, 0, 0.15, 0.15, WebOpeningShape.Circle)]));
+        var r = new SteelMemberDesigner().Check(model, forces).Single();
+        Assert.Equal(CheckStatus.Ok, r.Status);
+        Assert.Contains(r.Pending(), n => n.Id == PendingChecks.WebOpeningsNote);
+    }
+
+    /// <summary>
     /// Viga biapoiada de 6 m com carga uniforme e sem travamento intermediário: M(x) = q·x·(L − x)/2, com M_A = M_C =
     /// 0,75·M_max e M_B = M_max nos quartos do vão, e Cb = 12,5/(2,5 + 3·0,75 + 4 + 3·0,75) = 12,5/11 (5.4.2.3).
     /// </summary>

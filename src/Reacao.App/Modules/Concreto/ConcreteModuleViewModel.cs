@@ -508,7 +508,36 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
                 Num(r.Rate, "0"), Num(r.Low, "0"), Num(r.High, "0")), r.Unusual));
         QuantityText = _l.Format("concreteModule.quantity.total", Num(q.Volume, "0.00"), Num(q.Formwork, "0.0"), Num(q.SteelMass, "0.0"),
             Num(q.Rate, "0"));
+        _lastQuantities = q;
+        ExportQuantitiesCommand.NotifyCanExecuteChanged();
     }
+
+    private ConcreteQuantities? _lastQuantities;
+
+    /// <summary>Pergunta onde gravar a planilha do quantitativo (nulo: cancelou).</summary>
+    public Func<Task<string?>>? PickQuantitiesPath { get; set; }
+
+    /// <summary>Planilha do último quantitativo calculado; nula antes de calcular.</summary>
+    public string? QuantitiesCsv() => _lastQuantities is { } q ? Reacao.Editor.Reports.ConcreteQuantitiesCsv.Write(q) : null;
+
+    /// <summary>Grava a planilha (CSV) do quantitativo por elemento: volume, fôrma, aço, aço por bitola e taxas.</summary>
+    [RelayCommand(CanExecute = nameof(HasQuantities))]
+    private async Task ExportQuantities()
+    {
+        if (QuantitiesCsv() is not { } csv || PickQuantitiesPath is null || await PickQuantitiesPath() is not { } path)
+            return;
+        try
+        {
+            await File.WriteAllTextAsync(path, csv, new System.Text.UTF8Encoding(true));
+            QuantityText = _l.Format("results.export.done", path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            QuantityText = e.Message;
+        }
+    }
+
+    private bool HasQuantities() => _lastQuantities is not null;
 
     public ObservableCollection<SummaryRow> Quantities { get; } = [];
 

@@ -54,6 +54,16 @@ public static class QuantitiesCsv
         foreach (var w in connections.Welds)
             Row(w.Leg * 1000, w.Length, w.Volume, w.Mass);
 
+        if (connections.PerConnection is { Count: > 0 } each)
+        {
+            sb.Append("# Ligações: lista de fabricação por ligação\n");
+            Row("ligacao", "chapas", "massa_chapas_kg", "parafusos", "chumbadores", "solda_m", "massa_solda_kg", "massa_kg");
+            foreach (var l in each)
+                Row(l.Connection, l.Plates, l.PlateMass, l.Bolts, l.Anchors, l.WeldLength, l.WeldMass, l.Mass);
+            Row("total_ligacoes", each.Sum(l => l.Plates), each.Sum(l => l.PlateMass), each.Sum(l => l.Bolts), each.Sum(l => l.Anchors),
+                each.Sum(l => l.WeldLength), each.Sum(l => l.WeldMass), each.Sum(l => l.Mass));
+        }
+
         if (planArea > 0)
         {
             var total = steelMass + connections.SteelMass;

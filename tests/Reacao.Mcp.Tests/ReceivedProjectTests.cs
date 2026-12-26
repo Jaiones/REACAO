@@ -19,7 +19,7 @@ namespace Reacao.Mcp.Tests;
 public sealed class ReceivedProjectTests
 {
     private static Proposal Propose(DocumentSession s, string json) =>
-        Proposal.Create(s.Document, "teste", "", JsonSerializer.Deserialize<ProposalOperation[]>(json, ProposalTools.JsonOptions)!);
+        Proposal.Create(s.Document, "teste", "", JsonSerializer.Deserialize<ProposalOperation[]>(json, ProposalTools.Strict)!);
 
     [Fact]
     public void Barra_nova_se_liga_ao_pilar_que_toca_e_ao_no_que_ja_esta_sobre_ela()

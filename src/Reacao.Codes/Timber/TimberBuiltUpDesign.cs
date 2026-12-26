@@ -125,8 +125,8 @@ internal static class TimberBuiltUpDesign
                 continue;
             }
 
-            var s1 = Nbr7190.Strengths(t1, criteria.Load, criteria.Moisture, criteria.Product);
-            var s2 = Nbr7190.Strengths(t2, criteria.Load, criteria.Moisture, criteria.Product);
+            var s1 = Nbr7190.Strengths(t1, criteria.Load, criteria.Moisture, criteria.Product, criteria.Kmod3);
+            var s2 = Nbr7190.Strengths(t2, criteria.Load, criteria.Moisture, criteria.Product, criteria.Kmod3);
             var angle = Angle(first, second, j.Node);
             var atNode = first.Start.Id == j.Node ? 0.0 : first.Length;
             var ends = combinations.SelectMany(c => forces.Stations(first.Id, c).Select(f => (C: c, F: f)))
