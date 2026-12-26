@@ -65,6 +65,16 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void Viga_baixa_demais_reprova_so_ela()
+    {
+        // Viga de 5 cm (caso de IFC pré-dimensionado): d' ≥ d com cobrimento 2,5 cm + 1,5 cm até o eixo; a verificação
+        // não pode derrubar o modelo inteiro, só reprovar esta barra.
+        var forces = new Forces([new(0, 0, 0, 10, 0, -5, 0), new(1, 0, 0, -10, 0, -5, 0)]);
+        var r = new ConcreteMemberDesigner().Check(Model(0.20, 0.05, MemberRole.Beam, 1), forces).Single();
+        Assert.Contains(r.Notes, i => i.Id == "SECAO_BAIXA" && i.Kind == CriteriaIssueKind.Error);
+    }
+
+    [Fact]
     public void Viga_sob_laje_de_malha_grossa_fica_com_pendencia()
     {
         // Viga de 6 m na borda de uma laje: com malha grossa a viga fica com esforço a menos (prédio de 16 pavimentos da
