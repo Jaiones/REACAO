@@ -80,6 +80,24 @@ public class ConcreteMemberDesignerTests
         Assert.Contains(r.Notes, i => i.Id == "SECAO_BAIXA" && i.Kind == CriteriaIssueKind.Error);
     }
 
+    [Theory]
+    [InlineData(5.0, true)]
+    [InlineData(25.0, false)]
+    public void Viga_com_momento_no_plano_fraco_e_verificada_a_flexao_obliqua(double mz, bool passes)
+    {
+        // NBR 6118:2023, 17.2.5 e 17.2.2. Viga 20 × 50, C30, só Mz: faces com a armadura mínima (0,15 %·Ac = 1,5 cm² cada,
+        // 17.3.5.2.1), 0,5 cm² por barra; d no plano fraco = 0,20 − 0,045 = 0,155 m. Limites com o bloco retangular
+        // (Carvalho e Figueiredo Filho, Cálculo e Detalhamento de Estruturas Usuais de Concreto Armado, 4. ed., 2014, cap. 3):
+        // por baixo, só as duas barras do canto tracionado, MRd ≥ 1·43,5·(0,155 − 0,4·0,006) = 6,6 kN·m; por cima, as seis
+        // barras no braço máximo, MRd ≤ 3·43,5·0,155 = 20,2 kN·m. 5 kN·m atende; 25 kN·m não.
+        var forces = new Forces([new(0, 0, 0, 0, 0, 0, mz), new(1, 0, 0, 0, 0, 0, mz)]);
+        var r = new ConcreteMemberDesigner().Check(Model(0.20, 0.50, MemberRole.Beam, 1), forces).Single();
+        Assert.DoesNotContain(r.Notes, i => i.Id == "FLEXAO_OBLIQUA_VIGA");
+        var oblique = r.Checks.Single(k => k.Id == "FLEXAO_OBLIQUA_VIGA");
+        Assert.Equal(passes, oblique.Utilization <= 1);
+        Assert.InRange(oblique.Utilization, mz / 20.2, mz / 6.6);
+    }
+
     [Fact]
     public void Viga_estreita_ou_sem_travamento_lateral_fica_com_pendencia()
     {
@@ -268,13 +286,15 @@ public class ConcreteMemberDesignerTests
     public void BeamWithCompressionOrMinorAxisMomentIsNotChecked()
     {
         // Barra não marcada como pilar com Nd = −300 kN (> 10 % de fcd·Ac = 0,1·30000/1,4·0,08 = 171 kN): sem flexo-compressão,
-        // não verificada; momento no plano de menor inércia também.
+        // não verificada. Momento no plano de menor inércia: verificado pela flexão oblíqua (17.2.5), com a armadura de cada
+        // face do My; com Mz = 6 kN·m sobre a de 30 kN·m, a de baixo (cerca de 2 cm²) não basta.
         var model = Model(0.20, 0.40, MemberRole.Beam);
         var pressed = Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(0, -300, 0, 10, 0, 30, 0)])));
         Assert.Equal(CheckStatus.NotChecked, pressed.Status);
         Assert.Contains(pressed.Notes, n => n.Id == "NORMAL_NA_VIGA" && n.Kind == CriteriaIssueKind.Error);
         var oblique = Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(0, 0, 2, 10, 0, 30, 6)])));
-        Assert.Equal(CheckStatus.NotChecked, oblique.Status);
+        Assert.Equal(CheckStatus.Fails, oblique.Status);
+        Assert.Equal("FLEXAO_OBLIQUA_VIGA", oblique.Checks.MaxBy(k => k.Utilization)!.Id);
         Assert.Equal(CheckStatus.Ok, Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(0, -100, 0, 10, 0, 30, 0)]))).Status);
     }
 
