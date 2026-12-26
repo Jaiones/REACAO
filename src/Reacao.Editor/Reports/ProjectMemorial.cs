@@ -44,6 +44,23 @@ public static partial class ProjectMemorial
     public static ApostilaDocument BuildWithProgress(StructuralModel document, ResultSet set, ApostilaLevel level, int? exampleMember,
         IProgress<Reacao.Editor.Results.AnalysisProgress>? progress, CancellationToken cancellationToken)
     {
+        // O memorial é em português: as notas das verificações formatam números com a cultura corrente, então sem isto o
+        // mesmo projeto saía "6,3 mm" num Windows em português e "6.3 mm" noutro. A cultura segue para as tarefas paralelas.
+        var (culture, ui) = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture = PtBr;
+            return BuildInPortuguese(document, set, level, exampleMember, progress, cancellationToken);
+        }
+        finally
+        {
+            (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture) = (culture, ui);
+        }
+    }
+
+    private static ApostilaDocument BuildInPortuguese(StructuralModel document, ResultSet set, ApostilaLevel level, int? exampleMember,
+        IProgress<Reacao.Editor.Results.AnalysisProgress>? progress, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(set);
         var forces = new ResultDesignForces(set);
@@ -245,7 +262,10 @@ public static partial class ProjectMemorial
     {
         if (model.Connections.Count == 0)
             yield break;
-        foreach (var r in ConnectionChecks.Run(model, forces))
+        // Do mesmo cálculo, a verificação já feita pela leitura das ligações (sobre o modelo calculado) vale aqui.
+        var checks = forces is Results.ResultDesignForces rd && rd.Set.Model?.Connections.Count == model.Connections.Count
+            ? rd.ConnectionChecks() : ConnectionChecks.Run(model, forces);
+        foreach (var r in checks)
         {
             var c = r.Connection;
             var name = $"Ligação {c.Id} ({Kind(c)}, nó {c.Node})";
@@ -417,7 +437,7 @@ public static partial class ProjectMemorial
         var paragraphs = new List<string>
         {
             "Coeficientes de pressão externa calculados pelo túnel virtual, com o OpenFOAM instalado pelo usuário: RANS " +
-            "permanente com k-ω SST, edificação isolada em terreno plano, domínio com 5H a montante e 15H a jusante (COST 732). " +
+            "permanente com k-ω SST, edificação isolada em terreno plano, domínio com 10H a montante e 15H a jusante (COST 732, com a entrada no dobro do mínimo). " +
             "O perfil de entrada é o Vk(z) da NBR 6123 pela categoria de rugosidade, com z0 equivalente. O Cp de cada pano é a " +
             "média da pressão nas últimas 40% das iterações sobre ½·Vk(h)², com o desvio padrão (σ) nessas iterações.",
             "O RANS permanente tende a dar menos sucção que a real nas zonas de separação (beirais, cantos e cobertura). Por isso o " +
@@ -477,8 +497,8 @@ public static partial class ProjectMemorial
             foreach (var d in directions)
             {
                 var at = g.Cases.Where(c => c.Case.WindOrigin!.Direction == d).ToList();
-                var zero = at.Single(c => c.Case.WindOrigin!.Cpi == 0).Case.PanelLoads.ToDictionary(l => l.Panel, l => l.Value);
-                foreach (var l in at.Single(c => c.Case.WindOrigin!.Cpi == 1).Case.PanelLoads)
+                var zero = at.First(c => c.Case.WindOrigin!.Cpi == 0).Case.PanelLoads.ToDictionary(l => l.Panel, l => l.Value);
+                foreach (var l in at.First(c => c.Case.WindOrigin!.Cpi == 1).Case.PanelLoads) // o da norma vem antes do "canto"
                     if (zero.TryGetValue(l.Panel, out var l0) && Math.Abs(l.Value - l0) > 1e-12)
                         result[(d, l.Panel)] = -l0 / (l.Value - l0);
             }

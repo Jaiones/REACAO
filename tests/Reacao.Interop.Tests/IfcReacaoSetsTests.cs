@@ -6,8 +6,8 @@ using Xunit;
 namespace Reacao.Interop.Tests;
 
 /// <summary>
-/// O que o IFC não tem campo próprio vai em conjuntos do Reação (Pset_ReacaoProfile, Pset_ReacaoMember,
-/// Pset_ReacaoPlate) e volta igual; e propriedades de seção calculadas pela forma, para arquivos de outros programas
+/// O que o IFC não tem campo próprio vai em conjuntos do Reação (Reacao_Profile, Reacao_Member,
+/// Reacao_Plate) e volta igual; e propriedades de seção calculadas pela forma, para arquivos de outros programas
 /// que gravam só o perfil paramétrico.
 /// </summary>
 public sealed class IfcReacaoSetsTests
@@ -29,7 +29,7 @@ public sealed class IfcReacaoSetsTests
         model.SetPlate(new Plate(1, [P(a), P(b), P(c), P(d)], 0.05, Concrete, 1) { System = system, StiffnessFactor = 0.5 });
 
         var export = IfcExporter.Export(model);
-        Assert.Contains(export.Warnings, w => w.Contains("Pset_ReacaoPlate", StringComparison.Ordinal));
+        Assert.Contains(export.Warnings, w => w.Contains("Reacao_Plate", StringComparison.Ordinal));
         var back = IfcImporter.Import(export.Text).Model;
 
         Assert.Equal(section.Profile, back.FindMember(1)!.Section.Profile);
@@ -38,6 +38,35 @@ public sealed class IfcReacaoSetsTests
         var plate = Assert.Single(back.Plates);
         Assert.Equal(system, plate.System);
         Assert.Equal(0.5, plate.StiffnessFactor);
+
+        // Arquivo gravado antes de 25/12/2026, com os conjuntos no nome antigo "Pset_Reacao...", volta igual.
+        var old = IfcImporter.Import(export.Text.Replace("'Reacao_", "'Pset_Reacao", StringComparison.Ordinal)).Model;
+        Assert.Equal(section.Profile, old.FindMember(1)!.Section.Profile);
+        Assert.Equal(MemberRole.Beam, old.FindMember(1)!.Design?.Role);
+        Assert.Equal(system, Assert.Single(old.Plates).System);
+    }
+
+    /// <summary>
+    /// Furos na alma (formato 47): o IFC analítico leva em Reacao_Member e volta igual; o físico corta a alma com
+    /// IfcOpeningElement (redondo e retangular de canto arredondado).
+    /// </summary>
+    [Fact]
+    public void Web_openings_come_back_and_cut_the_physical_beam()
+    {
+        var model = new StructuralModel();
+        var (a, b) = (model.AddNode(1, 0, 0, 3), model.AddNode(2, 6, 0, 3));
+        var section = new Section("V 20x40", 0.08, 1.07e-3, 2.7e-4, 7e-4) { Bounds = new SectionBounds(-0.1, 0.1, -0.2, 0.2) };
+        MemberWebOpening[] holes = [new(1.5, 0, 0.1, 0.1, WebOpeningShape.Circle),
+            new(4, -0.02, 0.3, 0.12, WebOpeningShape.Rectangle, 0.016, new WebOpeningReinforcement(0.05, 0.008, 0.075, false))];
+        model.AddMember(new Member(1, a, b, section, Concrete) { WebOpenings = holes });
+
+        Assert.Equal(holes, IfcImporter.Import(IfcExporter.Export(model).Text).Model.FindMember(1)!.WebOpenings);
+
+        var physical = IfcPhysicalExporter.Export(model, _ => null).Text;
+        Assert.Equal(2, physical.Split("IFCOPENINGELEMENT(").Length - 1);
+        Assert.Equal(2, physical.Split("IFCRELVOIDSELEMENT(").Length - 1);
+        Assert.Contains("IFCCIRCLEPROFILEDEF(", physical);
+        Assert.Contains("IFCROUNDEDRECTANGLEPROFILEDEF(", physical);
     }
 
     /// <summary>

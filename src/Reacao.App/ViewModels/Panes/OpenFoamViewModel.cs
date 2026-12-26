@@ -53,6 +53,25 @@ public sealed partial class OpenFoamViewModel : Document
         IterationChoices = new int?[] { null, 1000, 2000, 4000 }
             .Select(n => new Choice<int?>(n is { } k ? k.ToString(l.Culture) : l["openfoam.iterations.default"], n)).ToList();
         _iterations = IterationChoices[0];
+        DeleteOldCaseFolders();
+    }
+
+    // A pasta da rodada fica até a próxima, para "Continuar cálculo"; as de sessões passadas (mais de 12 h) saem aqui.
+    private static void DeleteOldCaseFolders()
+    {
+        var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Reacao", "OpenFoam");
+        if (!System.IO.Directory.Exists(root)) return;
+        foreach (var d in System.IO.Directory.EnumerateDirectories(root).Where(d => System.IO.Directory.GetLastWriteTimeUtc(d) < DateTime.UtcNow.AddHours(-12)))
+        {
+            try
+            {
+                System.IO.Directory.Delete(d, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // presa por outra instância: fica para a próxima
+            }
+        }
     }
 
     public IReadOnlyList<Choice<MeshLevel>> Meshes { get; }
@@ -116,6 +135,10 @@ public sealed partial class OpenFoamViewModel : Document
     [ObservableProperty]
     private bool _closeGaps;
 
+    /// <summary>O que mudou no modelo desde as direções guardadas (Cp desatualizado); vazio quando ainda valem.</summary>
+    [ObservableProperty]
+    private string _outdated = "";
+
     /// <summary>Frestas entre os panos, avisadas antes de rodar; vazio sem frestas.</summary>
     [ObservableProperty]
     private string _gapWarning = "";
@@ -133,7 +156,10 @@ public sealed partial class OpenFoamViewModel : Document
         var first = Directions.Count == 0 || !Equals(d.Wind?.Directions, _document.Wind?.Directions);
         var tunnel = Results.Count == 0 && d.WindTunnel.Count > 0 || !ReferenceEquals(d.WindTunnel, _document.WindTunnel);
         var panels = !ReferenceEquals(d.LoadPanels, _document.LoadPanels) || Directions.Count == 0;
+        var changed = panels || tunnel || !Equals(d.Wind, _document.Wind);
         _document = d;
+        if (changed)
+            Outdated = d.WindTunnel.Count == 0 ? "" : string.Join(Environment.NewLine, Stale(d));
         if (panels)
             GapWarning = OpenFoamCaseBuilder.Gaps(d.LoadPanels.Values.ToList(), close: false) is { Count: > 0 } g ? OpenFoamCaseBuilder.GapText(g.List) : "";
         if (tunnel)
@@ -186,7 +212,35 @@ public sealed partial class OpenFoamViewModel : Document
             await Locate();
         if (Installation is not { } installation || Cases(installation.Line) is not { } cases)
             return;
-        DeleteCaseFolder(); // sobra de uma rodada interrompida
+        DeleteCaseFolder(); // rodada anterior: não dá mais para continuar
+        await RunCases(installation, cases, (c, folder, step) => _service().RunAsync(installation, c, folder, token, step));
+    }
+
+    /// <summary>
+    /// "Continuar cálculo" (como no RWIND): as direções marcadas da última rodada seguem da última iteração, com mais
+    /// as iterações escolhidas, sem refazer a malha. O caso sai do modelo atual; se ele mudou, rode de novo.
+    /// </summary>
+    [RelayCommand(IncludeCancelCommand = true)]
+    private async Task Continue(CancellationToken token)
+    {
+        if (Installation is null)
+            await Locate();
+        if (Installation is not { } installation || Cases(installation.Line) is not { } all)
+            return;
+        var cases = all.Where(c => _service().CanContinue(c.Folder)).ToList();
+        if (cases.Count == 0)
+        {
+            Error = _l["openfoam.error.nothingToContinue"];
+            return;
+        }
+
+        await RunCases(installation, cases, (c, folder, step) => _service().ContinueAsync(installation, c, folder, OpenFoamRunner.EndTime(c), token, step));
+    }
+
+    // Roda cada direção, grava no documento e mostra o andamento. A pasta fica até a próxima rodada, para continuar.
+    private async Task RunCases(OpenFoamInstallation installation, List<(string Folder, OpenFoamCase Case)> cases,
+        Func<OpenFoamCase, string, IProgress<OpenFoamProgress>, Task<OpenFoamRun>> solve)
+    {
         var notes = new List<string>();
         var saved = new List<double>();
         try
@@ -209,7 +263,7 @@ public sealed partial class OpenFoamViewModel : Document
                     chart.AddRange(s.Residuals.Select(r => ResidualPoint(r.Iteration, r.Residual, end)));
                     ResidualChart = chart.ToList();
                 });
-                var run = await _service().RunAsync(installation, c, folder, token, step);
+                var run = await solve(c, folder, step);
                 var direction = OpenFoamWindTunnel.ToDirection(installation, c, run, ReadFlow(c, folder));
                 notes.AddRange((direction.Messages ?? []).Select(m => $"{Angle(c.Direction)}: {m}")); // com as frestas fechadas, se houve
                 _edit(WindEdits.SetTunnel([direction]));
@@ -228,11 +282,6 @@ public sealed partial class OpenFoamViewModel : Document
         {
             Error = e.Message;
             Status = Resume(saved, cases.Count).Trim();
-        }
-
-        finally
-        {
-            DeleteCaseFolder();
         }
 
         Messages = string.Join(Environment.NewLine, notes);
@@ -340,6 +389,15 @@ public sealed partial class OpenFoamViewModel : Document
         OpenFoamCaseBuilder.Build(model, t.Direction, line, Mesh.Value, closeGaps: CloseGaps),
         new OpenFoamRun(t.Panels.Select(p => new PanelPressureCoefficient(p.Panel, t.Direction, p.Cp, p.StandardDeviation)).ToList(), t.Stable, t.Messages ?? []),
         "");
+
+    // Uma linha por mudança, com as direções a que vale.
+    private IEnumerable<string> Stale(ModelDocument d)
+    {
+        var model = ModelBridge.ToModel(d);
+        return d.WindTunnel.SelectMany(t => OpenFoamWindTunnel.Outdated(model, t).Select(r => (t.Direction, r)))
+            .GroupBy(x => x.r)
+            .Select(g => _l.Format("openfoam.outdated", string.Join(", ", g.Select(x => Angle(x.Direction))), g.Key));
+    }
 
     private string Angle(double degrees) => $"{degrees.ToString("0.#", _l.Culture)}°";
 

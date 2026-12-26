@@ -343,12 +343,15 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
         var lines = ShedLines(origin, span, bays, eave, ridge, purlinSpaces, sagRods, girtSpaces, gableEnds, gablePosts, naves, mezzanineWidth, mezzanineHeight,
             crane?.Height ?? 0, crane?.Offset ?? 0.5);
         static bool Round(Section s) => Catalog.ProfileFamilies.Of(s)?.Current.Shape == Reacao.Catalogs.Profiles.ProfileShape.RoundBar;
+        var center = lines.Count == 0 ? origin : new Vec3((lines.Min(l => Math.Min(l.Start.X, l.End.X)) + lines.Max(l => Math.Max(l.Start.X, l.End.X))) / 2,
+            (lines.Min(l => Math.Min(l.Start.Y, l.End.Y)) + lines.Max(l => Math.Max(l.Start.Y, l.End.Y))) / 2, 0);
         return new EditCommand("edit.generateShed", d =>
         {
             var pieces = new Dictionary<int, List<int>>();
             var (mezzanineColumns, mezzanineBeams) = (new List<int>(), new List<int>());
             var (brackets, runways) = (new List<int>(), new List<int>());
             var diagonals = new List<int>();
+            var outerBottom = new HashSet<int>();
             foreach (var l in lines)
             {
                 var bracket = l.Crane && Math.Abs(l.Start.Y - l.End.Y) < 1e-9;
@@ -373,8 +376,23 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                 // Corrente e X de barra redonda são montados apertados: fora do limite de esbeltez 300 (NBR 8800, 5.2.8.1).
                 if (l.Role == MemberRole.Tie && Round(section) && d.Members.TryGetValue(id, out var tie))
                     d = d with { Members = d.Members.SetItem(id, tie.With(design: (tie.Design ?? new MemberDesign { Role = MemberRole.Tie }) with { Pretensioned = true })) };
-                if ((l.Girt || l.Post) && d.Members.TryGetValue(id, out var added))
-                    d = d with { Members = d.Members.SetItem(id, added.With(rollAngle: Math.PI / 2)) };
+                if ((l.Girt || l.Role == MemberRole.Column && !l.Mezzanine && !l.Crane) && d.Members.TryGetValue(id, out var added))
+                {
+                    // A longarina e a telha se apoiam na mesa de fora. A longarina gira até o z local positivo (a mesa "de cima"
+                    // da telha e dos travamentos) ficar para fora; no pilar e no pilarete (I simétrico, o giro muda os grupos da
+                    // troca) os travamentos vão na mesa de baixo quando a de fora é a de z negativo. Sem conferir, a parede da
+                    // direita e o oitão do fim ficavam com a mesa de dentro travada.
+                    var roll = l.Girt || l.Post ? Math.PI / 2 : 0;
+                    var z = added.With(rollAngle: roll).LocalAxes();
+                    var out_ = (l.Start + l.End) / 2 - center;
+                    var inward = z[2, 0] * out_.X + z[2, 1] * out_.Y < -1e-9;
+                    if (inward && l.Girt)
+                        roll += Math.PI;
+                    else if (inward)
+                        outerBottom.Add(id);
+                    if (roll != 0)
+                        d = d with { Members = d.Members.SetItem(id, added.With(rollAngle: roll)) };
+                }
                 if (l.Roll != 0 && d.Members.TryGetValue(id, out var tilted))
                     d = d with { Members = d.Members.SetItem(id, tilted.With(rollAngle: l.Roll)) };
                 // Topo do pilarete com furo oblongo vertical, o detalhe usual: só leva à viga a reação horizontal do vento,
@@ -414,14 +432,16 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
 
             foreach (var ids in pieces.Values.Where(p => p.Count > 1))
             {
-                // Travamentos da mesa superior nas correntes (ou nas longarinas, no pilar), em metros a partir do início da peça.
+                // Travamentos da mesa de fora nas correntes (ou nas longarinas, no pilar), em metros a partir do início da peça.
                 var parts = ids.Select(id => d.Members[id]).ToList();
                 var cuts = parts.Take(parts.Count - 1).Select((_, j) => parts.Take(j + 1).Sum(m => m.Length)).ToList();
                 var members = d.Members;
                 foreach (var m in parts)
                     members = members.SetItem(m.Id, m.With(design: (m.Design ?? new MemberDesign { Role = MemberRole.Purlin }) with
                     {
-                        LateralBuckling = new LateralBuckling { Top = new FlangeBracing { BracePositions = cuts } },
+                        LateralBuckling = outerBottom.Contains(m.Id)
+                            ? new LateralBuckling { Bottom = new FlangeBracing { BracePositions = cuts } }
+                            : new LateralBuckling { Top = new FlangeBracing { BracePositions = cuts } },
                     }));
                 d = d with { Members = members };
                 d = PieceEdits.Create(PieceEdits.NextName(d), ids).Apply(d);

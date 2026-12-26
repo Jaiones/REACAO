@@ -33,6 +33,36 @@ public class SpliceDesignTests
     private static CalcStep Step(CalcStep root, string title) => root.Steps.Single(s => s.Title == title);
 
     [Fact]
+    public void Emenda_so_entre_barras_alinhadas_de_mesmo_perfil()
+    {
+        var (model, c) = Model();
+        Assert.Null(SpliceDesign.Misaligned(model, c));
+        var b = model.GetMember(2);
+
+        StructuralModel With(double z, Section section, double roll)
+        {
+            var m = new StructuralModel();
+            var n1 = m.AddNode(1, 3, 0, 3);
+            m.AddMember(new Member(1, m.AddNode(2, 0, 0, 3), n1, section, b.Material));
+            m.AddMember(new Member(2, n1, m.AddNode(3, 6, 0, z), section == b.Section ? b.Section : section, b.Material) { RollAngle = roll });
+            if (section != b.Section)
+            {
+                m.ReplaceMember(new Member(1, m.GetNode(2), n1, b.Section, b.Material));
+            }
+
+            return m;
+        }
+
+        // Barra B subindo 10% (5,7°): não alinhada.
+        Assert.Contains("não estão alinhadas", SpliceDesign.Check(With(3.3, b.Section, 0), c, 0, 50, 100).Problem);
+        // Alinhada, mas girada de 90° no eixo.
+        Assert.Contains("giradas", SpliceDesign.Misaligned(With(3, b.Section, Math.PI / 2), c));
+        // Alinhada, perfil diferente.
+        var other = new Section("VS 500 x 61", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "VS 500 x 61") };
+        Assert.Contains("perfis diferentes", SpliceDesign.Misaligned(With(3, other, 0), c));
+    }
+
+    [Fact]
     public void Momento_se_reparte_entre_mesas_e_alma()
     {
         var (model, c) = Model();

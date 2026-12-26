@@ -57,6 +57,41 @@ public class RealRunTests
         }
     }
 
+    /// <summary>"Continuar cálculo" (como no RWIND): 120 iterações e mais 60 a partir da última, sem refazer a malha, pela pasta de trabalho.</summary>
+    [Fact]
+    public async Task Run_continues_from_the_last_iteration()
+    {
+        var bashrc = Environment.GetEnvironmentVariable("REACAO_OPENFOAM");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(bashrc), "OpenFOAM não indicado (REACAO_OPENFOAM).");
+        var installation = OpenFoamLocator.Locate(bashrc)!;
+        var foamCase = OpenFoamCaseBuilder.Build(OpenFoamCaseTests.Shed(), Reacao.Codes.Nbr.Nbr6123.Edition2023, 30, 1,
+            Reacao.Codes.Nbr.TerrainCategory.III, null, 3, 0, installation.Line, MeshLevel.Coarse, iterations: 120);
+        var dir = Path.Combine(Path.GetTempPath(), "Ambiente de Trabalho " + Guid.NewGuid().ToString("N"));
+        string? work = null;
+        try
+        {
+            Assert.False(OpenFoamRunner.CanContinue(dir));
+            await OpenFoamRunner.RunAsync(installation, foamCase, dir, TimeSpan.FromMinutes(20), TestContext.Current.CancellationToken, stopWhenStable: false);
+            Assert.True(OpenFoamRunner.CanContinue(dir));
+            work = File.ReadAllText(Path.Combine(dir, OpenFoamRunner.ResumeFile)).Trim();
+            Assert.True(Directory.Exists(work)); // fica para continuar
+
+            var steps = new Steps();
+            var run = await OpenFoamRunner.ContinueAsync(installation, foamCase, dir, 60, TimeSpan.FromMinutes(20), TestContext.Current.CancellationToken, steps,
+                stopWhenStable: false);
+            Assert.Equal([foamCase.Solver], steps.All.Select(p => p.Step).Distinct()); // sem malha
+            Assert.All(OpenFoamRunner.Series(foamCase, dir), s => Assert.Equal(180, s.Count));
+            Assert.DoesNotContain(run.Messages, m => m.StartsWith("O solver parou", StringComparison.Ordinal));
+            Assert.InRange(run.Coefficients.Single(k => k.Panel == 3).Cp, 0.5, 1.0);
+            Assert.NotEmpty(OpenFoamFlowField.Read(foamCase, dir).Building.Points);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            if (work is { Length: > 0 } && Directory.Exists(work)) Directory.Delete(work, true);
+        }
+    }
+
     private sealed class Steps : IProgress<OpenFoamProgress>
     {
         public List<OpenFoamProgress> All { get; } = [];

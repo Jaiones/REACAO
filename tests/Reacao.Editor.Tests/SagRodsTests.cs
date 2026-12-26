@@ -75,7 +75,8 @@ public sealed class SagRodsTests
 
         var girts = shed.Members.Values.Where(m => m.Design?.Role == MemberRole.Purlin && Math.Abs(Math.Sin(m.RollAngle)) > 0.5).ToList();
         Assert.Equal(3 * 2 * 2 * 3, girts.Count); // 3 módulos × 2 paredes × 2 alturas × 3 partes
-        Assert.All(girts, g => Assert.Equal(Math.PI / 2, g.RollAngle));
+        // Deitadas, com a mesa da telha para fora: 90° numa parede e 270° na outra.
+        Assert.Equal(new[] { Math.PI / 2, 3 * Math.PI / 2 }, girts.Select(g => g.RollAngle).Distinct().Order());
         Assert.Equal(new[] { 2.0, 4.0 }, girts.Select(g => g.Start.Z).Distinct().Order());
 
         // Correntes verticais 2→4→6 m em cada linha: 3 módulos × 2 paredes × 2 linhas × 2 trechos.

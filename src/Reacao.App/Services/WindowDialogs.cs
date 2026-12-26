@@ -30,7 +30,7 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
         {
             Title = l["underlays.import"],
             AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType(l["underlays.filter"]) { Patterns = ["*.dwg", "*.dxf", "*.pdf", "*.DWG", "*.DXF", "*.PDF"] }],
+            FileTypeFilter = [new FilePickerFileType(l["underlays.filter"]) { Patterns = ["*.dwg", "*.dxf", "*.pdf", "*.ifc", "*.DWG", "*.DXF", "*.PDF", "*.IFC"] }],
         });
         return files.Count == 0 ? null : files[0].TryGetLocalPath();
     }

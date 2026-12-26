@@ -19,58 +19,6 @@ internal static class RebarSheet
     /// <summary>Família de etiqueta com quantidade, marca, bitola e comprimento; sem ela, vale a padrão do projeto.</summary>
     private const string TagFamily = "Reação Vergalhão";
 
-    /// <summary>Desenha as vistas no campo livre da folha e devolve o canto da tabela de ferros.</summary>
-    internal delegate XYZ Drawing(ViewSheet sheet, RevitSheetArea area, ElementId assembly, Element host, List<Rebar> rebars, List<string> warnings);
-
-    /// <summary>Monta a peça com os vergalhões e cria a folha; abre as próprias transações e, se algo falhar, desfaz todas.</summary>
-    /// <param name="the">A peça com artigo, para as mensagens: "O pilar".</param>
-    /// <param name="of">Para o nome da folha: "do pilar".</param>
-    /// <param name="found">O elemento de número <paramref name="bar"/>, se ele está no projeto.</param>
-    /// <param name="with">Outros elementos da montagem, como as estacas do bloco.</param>
-    /// <param name="axes">Orientação da montagem e das vistas dela; nula = a que o Revit escolher.</param>
-    internal static (ViewSheet Sheet, IReadOnlyList<string> Warnings) Build(Document doc, string the, string of, Element? found, int bar, string number, string titleBlock, Drawing draw,
-        IEnumerable<ElementId>? with = null, Transform? axes = null)
-    {
-        var before = new List<string>();
-        var host = found ?? throw new InvalidOperationException($"{the} {bar} não está no projeto.");
-        var block = TitleBlock(doc, titleBlock) ?? throw new InvalidOperationException("Não há carimbo carregado no projeto.");
-        var lines = LinesOf(doc, block, before);
-
-        return SheetArrange.Compose(doc, $"Folha: {the}", before, (part, warnings) =>
-        {
-            var assembly = Assemble(doc, the, host, bar, warnings, with);
-            if (axes is not null)
-                Do(doc, "Orientação da montagem", () => ((AssemblyInstance)doc.GetElement(assembly)).SetTransform(axes));
-
-            // As vistas só podem ser criadas depois de a montagem existir no modelo.
-            ViewSheet? sheet = null;
-            var (area, tableAt) = (default(RevitSheetArea), XYZ.Zero);
-            Do(doc, "Vistas", () =>
-            {
-                sheet = AssemblyViewUtils.CreateSheet(doc, assembly, block.Id);
-                (sheet.SheetNumber, sheet.Name) = (number, $"Armação {of} {bar}");
-                // Sem regenerar, a folha nova ainda não tem contorno.
-                doc.Regenerate();
-                area = AreaOf(sheet, lines);
-                tableAt = draw(sheet, SheetArrange.Part(area, part), assembly, host, RebarWriter.Existing(doc, [host.Id]).Select(doc.GetElement).Cast<Rebar>().ToList(), warnings);
-            });
-
-            // Criada e posta na folha na mesma transação, a tabela não acompanhava a mudança de quantidade até ser aberta uma vez.
-            ViewSchedule? table = null;
-            Do(doc, "Tabela de ferros", () => table = Table(doc, assembly, $"{the[2..]} {bar}", warnings));
-            if (table is not null)
-            {
-                Do(doc, "Tabela na folha", () =>
-                {
-                    table.RefreshData();
-                    ScheduleSheetInstance.Create(doc, sheet!.Id, table.Id, tableAt);
-                });
-            }
-
-            return (sheet!, area);
-        });
-    }
-
     /// <summary>Monta a peça com os vergalhões dela, em transações próprias.</summary>
     /// <param name="with">Outros elementos da montagem, como as estacas do bloco.</param>
     internal static ElementId Assemble(Document doc, string the, Element host, int bar, List<string> warnings, IEnumerable<ElementId>? with = null)
@@ -209,18 +157,6 @@ internal static class RebarSheet
             tag.TagHeadPosition = at;
         });
         return tag;
-    }
-
-    /// <summary>Tabela de ferros nativa da montagem: uma linha por posição e bitola, com o total de barras somado pelo Revit.</summary>
-    internal static ViewSchedule? Table(Document doc, ElementId assembly, string name, List<string> warnings)
-    {
-        ViewSchedule? table = null;
-        Try(warnings, "Tabela de ferros", () =>
-        {
-            table = AssemblyViewUtils.CreateSingleCategorySchedule(doc, assembly, new ElementId(BuiltInCategory.OST_Rebar));
-            Fill(table, $"{char.ToUpperInvariant(name[0])}{name[1..]} - Ferros", warnings);
-        });
-        return table;
     }
 
     /// <summary>As colunas e a soma por posição de uma tabela de vergalhões; no resumo, por bitola.</summary>
@@ -587,9 +523,6 @@ internal static class RebarSheet
     }
 
     internal const string TooBig = "O desenho passa do campo livre da folha: use um carimbo maior.";
-
-    /// <summary>Altura da tabela de ferros no papel (mm): o cabeçalho e uma linha por posição e bitola.</summary>
-    internal static double TableHeight(List<Rebar> rebars) => 28 + 6.3 * rebars.Select(r => (MarkOf(r), r.GetTypeId())).Distinct().Count();
 
     /// <summary>Ponto da folha, pelos milímetros a partir do canto de baixo do campo livre.</summary>
     internal static XYZ At(RevitSheetArea area, double x, double y) => new(Paper(area.X + x), Paper(area.Y + y), 0);

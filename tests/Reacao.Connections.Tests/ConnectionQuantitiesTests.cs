@@ -45,5 +45,11 @@ public class ConnectionQuantitiesTests
         Assert.Equal(q.Plates.Sum(p => p.Mass) + q.Welds.Sum(w => w.Mass), q.SteelMass, 9);
 
         Assert.Equal(2, Assert.Single(q.Skipped).Connection);
+
+        // Lista de fabricação por ligação: a única lida soma o mesmo que os totais.
+        var line = Assert.Single(q.PerConnection!);
+        Assert.Equal((1, 3, ep.Bolts.Count, 0), (line.Connection, line.Plates, line.Bolts, line.Anchors));
+        Assert.Equal(q.SteelMass, line.Mass, 9);
+        Assert.Equal(q.Welds.Sum(w => w.Length), line.WeldLength, 9);
     }
 }

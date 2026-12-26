@@ -63,7 +63,7 @@ public sealed class ApostilaTests
         Assert.Contains("Tração — item 5.2.2", html);
         Assert.Contains("0,48", html); // 1500 / 3136,4
         Assert.Contains("não verificado", html);
-        Assert.DoesNotContain("Ações e combinações", html);
+        Assert.Contains("Ações e combinações", html); // o resumido também traz casos e combinações (as que governam)
         Assert.DoesNotContain("<details", html);
     }
 

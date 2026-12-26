@@ -109,16 +109,19 @@ public static class GroupOptimizer
         foreach (var g in groups.Where(g => g.Members.Count > 0))
         {
             var sections = g.Members.Select(id => document.Members[id].Section).Distinct().ToList();
-            if (ProfileFamilies.Of(sections[0]) is not { } family || sections[0].Profile?.Arrangement is not null
+            // Composta (U de capa, dupla, caixão...) troca o perfil-base e mantém a disposição, o segundo perfil e os dados.
+            var composite = sections[0].Profile?.Arrangement is not null;
+            if (ProfileFamilies.Of(sections[0]) is not { } family
+                || composite && (CompositeReferences.Build(sections[0].Profile) is null || sections.Any(s => s.Profile != sections[0].Profile))
                 || sections.Any(s => ProfileFamilies.Of(s) is not { } f || f.Current.Family != family.Current.Family))
             {
-                // shortcut: compostas e grupos de famílias misturadas ficam fora; a troca de uma barra já cobre a composta.
+                // shortcut: grupos de famílias misturadas e compostas que não reabrem ficam fora.
                 skipped.Add(g.Name);
                 continue;
             }
 
             var heaviest = sections.Select(s => ProfileFamilies.Of(s)!.Value.Current).MaxBy(p => p.MassPerMeter)!;
-            work.Add((g, family.Profiles.OrderBy(p => p.MassPerMeter).ToList(), family.Axis, heaviest));
+            work.Add((g, family.Profiles.OrderBy(p => p.MassPerMeter).ToList(), composite ? BendingAxis.X : family.Axis, heaviest));
         }
 
         var current = document;
@@ -158,10 +161,10 @@ public static class GroupOptimizer
             var forces = new CachedDesignForces(raw);
             firstForces ??= forces;
             var model = ModelBridge.ToModel(current);
-            drift = driftRatio is { } n ? Drift(model, raw, n) : null;
+            drift = driftRatio is { } n ? Drift(model, raw, n, DriftCombinations(model)) : null;
             for (var i = 0; i < work.Count; i++)
                 // shortcut: deslocamento ∝ 1/I com pilares e vigas mudando juntos; a análise seguinte confere.
-                minInertia[i] = frame[i] && drift is { } r ? chosen[i].ToCoreSection(work[i].Axis).InertiaY * r : 0;
+                minInertia[i] = frame[i] && drift is { } r ? Make(chosen[i], work[i].Axis, document.Members[work[i].Group.Members[0]].Section)!.InertiaY * r : 0;
             lastForces = forces;
             // Nós soldados de tubo que atendem com os perfis de antes: a troca não pode fazê-los reprovar.
             passingJoints ??= tubes ? TubeJoints.Check(model, forces, remedies: false).Where(j => j.Utilization <= 1).Select(j => j.Node).ToHashSet() : [];
@@ -170,13 +173,14 @@ public static class GroupOptimizer
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var (group, profiles, axis, _) = work[i];
+                var like = document.Members[group.Members[0]].Section;
                 next[i] = chosen[i];
                 ok[i] = false;
                 // Do mais leve ao mais pesado, em lotes paralelos; vale o mais leve do primeiro lote com algum que atende.
                 var batch = Math.Max(4, 2 * Environment.ProcessorCount);
                 for (var k = 0; k < profiles.Count && !ok[i]; k += batch)
                 {
-                    var found = profiles.Skip(k).Take(batch).Where(p => p.ToCoreSection(axis).InertiaY >= minInertia[i] * (1 - 1e-9)).AsParallel().AsOrdered().WithCancellation(cancellationToken)
+                    var found = profiles.Skip(k).Take(batch).Where(p => Make(p, axis, like) is { } t && t.InertiaY >= minInertia[i] * (1 - 1e-9)).AsParallel().AsOrdered().WithCancellation(cancellationToken)
                         .Select(p => (p, Results: Screened(current, group.Members, p, axis, forces, designer, leads, i, cancellationToken)))
                         .FirstOrDefault(x => x.Results.Count == group.Members.Count && x.Results.All(Passes));
                     if (found.p is not null)
@@ -209,11 +213,49 @@ public static class GroupOptimizer
         var jointGroups = passingJoints is { Count: > 0 } && lastForces is not null
             ? KeepJoints(document, work, chosen, ok, utilization, passingJoints, lastForces, designer, leads, cancellationToken) : [];
         current = ApplyAll(document, work, chosen);
+        // Os grupos que subiram pelos nós mudam a rigidez: a última análise já não vale para os outros (na Warren o banzo ia de
+        // 96 % a 109 % na P-Delta refeita). Calcula de novo e sobe o grupo que deixar de atender, até a análise confirmar.
+        for (var extra = 0; jointGroups.Count > 0 && extra < 3; extra++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var again = analyze(current) ?? firstOrder?.Invoke(current);
+            if (again is null)
+                break;
+            analyses++;
+            var forces = new CachedDesignForces(again);
+            var raised = false;
+            for (var i = 0; i < work.Count; i++)
+            {
+                if (!ok[i])
+                    continue;
+                var results = Trial(current, work[i].Group.Members, chosen[i], work[i].Axis, forces, designer, cancellationToken);
+                if (results.All(Passes))
+                {
+                    utilization[i] = results.Max(r => r.Utilization);
+                    continue;
+                }
+
+                var up = work[i].Profiles.Where(p => p.MassPerMeter > chosen[i].MassPerMeter)
+                    .Select(p => (p, R: Trial(current, work[i].Group.Members, p, work[i].Axis, forces, designer, cancellationToken)))
+                    .FirstOrDefault(t => t.R.All(Passes));
+                if (up.p is null)
+                {
+                    ok[i] = false;
+                    continue;
+                }
+
+                (chosen[i], utilization[i], raised) = (up.p, up.R.Max(r => r.Utilization), true);
+            }
+
+            current = ApplyAll(document, work, chosen);
+            if (!raised)
+                break;
+        }
 
         // Grupo sem perfil que atenda fica como está (antes = depois), sem entrar na troca.
         var choices = work.Select((w, i) => ok[i]
             ? new GroupChoice(w.Group.Name, w.Group.Members, MixedName(document, w.Group), chosen[i].Designation,
-                Mass(document, w.Group.Members), Mass(current, w.Group.Members), utilization[i], true) { Section = chosen[i].ToCoreSection(w.Axis) }
+                Mass(document, w.Group.Members), Mass(current, w.Group.Members), utilization[i], true) { Section = Make(chosen[i], w.Axis, document.Members[w.Group.Members[0]].Section)! }
             : new GroupChoice(w.Group.Name, w.Group.Members, MixedName(document, w.Group), MixedName(document, w.Group),
                 Mass(document, w.Group.Members), Mass(document, w.Group.Members), 0, false) { Section = document.Members[w.Group.Members[0]].Section }).ToList();
         var changed = choices.Where(g => g.Ok && g.Before != g.After).ToList();
@@ -240,8 +282,9 @@ public static class GroupOptimizer
     private static IReadOnlyList<MemberCheckResult> Trial(ModelDocument current, IReadOnlyList<int> members, CatalogProfile p, BendingAxis axis,
         IDesignForces forces, Func<StructuralModel, IMemberDesigner> designer, CancellationToken cancellationToken, IReadOnlyCollection<int>? check = null)
     {
+        if (Make(p, axis, current.Members[members[0]].Section) is not { } trial)
+            return [];
         var model = ModelBridge.ToModel(Apply(current, members, p, axis));
-        var trial = p.ToCoreSection(axis);
         // A flecha medida é a do perfil calculado: no perfil em teste ela cresce na razão das inércias (das áreas, na barra
         // de treliça, que só tem esforço normal).
         var scaled = new ScaledDeflections(forces, members.ToDictionary(id => id, id => current.Members[id] is { Behavior: MemberBehavior.Truss } t
@@ -289,10 +332,25 @@ public static class GroupOptimizer
     }
 
     /// <summary>
+    /// Combinações de serviço do deslocamento do topo, as mesmas da verificação (<c>ColumnDrift</c>): a Tabela B.1 não
+    /// fixa qual; fechamento em telha é estado-limite reversível (ABNT NBR 8800:2024, B.2.3, e 4.8.7.3) e vale a frequente;
+    /// com a chave <c>deflection.columnTopRare</c> num pilar (alvenaria, B.2.4), todas as de serviço. Sem combinação
+    /// frequente gerada, todas (nulo).
+    /// </summary>
+    private static IReadOnlySet<string>? DriftCombinations(StructuralModel model)
+    {
+        if (model.Members.Any(m => model.EffectiveDesign(m).Role == MemberRole.Column
+            && model.EffectiveDesignOptions(m).TryGetValue(DeflectionKeys.ColumnTopRare, out var t) && bool.TryParse(t, out var rare) && rare))
+            return null;
+        var names = model.Combinations.Where(c => c.Kind == CombinationKind.ServiceFrequent).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        return names.Count > 0 ? names : null;
+    }
+
+    /// <summary>
     /// Maior razão entre o deslocamento horizontal do topo de cada pilar (peça ou barra sozinha) em relação à base e o
     /// limite H/n, nas combinações de serviço (ABNT NBR 8800:2024, Tabela B.1: H/300 no topo dos pilares de galpão).
     /// </summary>
-    private static double? Drift(StructuralModel model, IDesignForces forces, double n)
+    private static double? Drift(StructuralModel model, IDesignForces forces, double n, IReadOnlySet<string>? only)
     {
         if (forces is not ResultDesignForces result)
             return null;
@@ -310,7 +368,7 @@ public static class GroupOptimizer
             var h = top.Z - bottom.Z;
             if (h <= 0)
                 continue;
-            foreach (var c in result.Combinations.Where(c => !c.Ultimate))
+            foreach (var c in result.Combinations.Where(c => !c.Ultimate && (only is null || only.Contains(c.Name))))
                 if (result.NodeDisplacement(top.Id, c.Name) is { } ut && result.NodeDisplacement(bottom.Id, c.Name) is { } ub)
                     worst = Math.Max(worst ?? 0, Math.Sqrt(Math.Pow(ut.X - ub.X, 2) + Math.Pow(ut.Y - ub.Y, 2)) / (h / n));
         }
@@ -418,7 +476,26 @@ public static class GroupOptimizer
     }
 
     private static ModelDocument Apply(ModelDocument d, IReadOnlyList<int> members, CatalogProfile profile, BendingAxis axis) =>
-        PropertyEdits.SetMembers(members.ToList(), new MemberChanges { Section = profile.ToCoreSection(axis) }).Apply(d);
+        PropertyEdits.SetMembers(members.ToList(), new MemberChanges { Section = Make(profile, axis, d.Members[members[0]].Section) }).Apply(d);
+
+    /// <summary>
+    /// Seção do núcleo com <paramref name="profile"/> no lugar do perfil de <paramref name="like"/>: na composta, a mesma
+    /// disposição, ligação, dados e segundo perfil; nula se a composta não se monta com ele (U de capa mais estreito que a
+    /// mesa, por exemplo).
+    /// </summary>
+    private static Section? Make(CatalogProfile profile, BendingAxis axis, Section like)
+    {
+        if (like.Profile?.Arrangement is null || CompositeReferences.Build(like.Profile) is not { } c)
+            return profile.ToCoreSection(axis);
+        try
+        {
+            return CompositeReferences.ToSection(new CompositeSection(profile, c.Arrangement, c.Connection, c.Data, c.Second));
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
 
     // Massa das barras do grupo em kg (área × comprimento × massa específica do material).
     private static double Mass(ModelDocument d, IReadOnlyList<int> members) =>

@@ -55,7 +55,7 @@ public sealed class ExportToolsTests
         var (dir, path) = Saved();
         Assert.Throws<McpException>(() => ExportTools.Export("dxf", "saida", path: path));
         Assert.Throws<McpException>(() => ExportTools.Export("dxf", dir, "../fora", path: path));
-        Assert.Throws<McpException>(() => ExportTools.Export("pdf", dir, path: path));
+        Assert.Throws<McpException>(() => ExportTools.Export("docx", dir, path: path));
 
         ExportTools.Export("dxf", dir, path: path);
         Assert.Throws<McpException>(() => ExportTools.Export("dxf", dir, path: path));

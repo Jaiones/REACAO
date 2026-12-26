@@ -96,4 +96,27 @@ public class BridgeWindTests
         var single = BridgeWind.DeckCases("Ponte", [Bar(1, 0, 0, 10, 0)], loads)[0].Case;
         Assert.Equal(-4, Assert.Single(single.DistributedMoments).StartValue, 9);
     }
+
+    /// <summary>
+    /// Repartição pela rigidez (tabuleiro rígido na seção, método de Courbon; estática fechada): três longarinas em
+    /// y = −3, 0 e +3 m com Iy 1, 1 e 2. Centro de rigidez em 0,75 m; Fz = 1 no meio (y = 0) e torção −4 levadas a ele
+    /// dão −4,75. Com Σk·e² = 24,75: fz = k/Σk + (−4,75)·k·e/24,75 = 0,9697; 0,3939; −0,3636. Soma 1, momento em y = 0 −4.
+    /// Por igual daria 1,0; 0,333; −0,333.
+    /// </summary>
+    [Fact]
+    public void Casos_no_tabuleiro_pela_rigidez_das_longarinas()
+    {
+        Member Girder(int id, double y, double iy) =>
+            new(id, new Node(2 * id, 0, y, 0), new Node(2 * id + 1, 10, y, 0), new Section("v", 1e-2, iy, 1e-4, 1e-6), Steel);
+        var bars = new[] { Girder(1, -3, 1e-4), Girder(2, 0, 1e-4), Girder(3, 3, 2e-4) };
+        var c = BridgeWind.DeckCases("Ponte", bars, new BridgeDeckLoads(0, 0, 0, 3, 1, -3, 4, 0)).First().Case;
+        var fz = c.UniformLoads.Where(l => l.Direction == LoadDirection.GlobalZ).ToDictionary(l => l.Member.Id, l => l.Value);
+        Assert.Equal(0.25 + 4.75 * 3.75 / 24.75, fz[1], 9);
+        Assert.Equal(0.25 + 4.75 * 0.75 / 24.75, fz[2], 9);
+        Assert.Equal(0.5 - 4.75 * 2 * 2.25 / 24.75, fz[3], 9);
+        Assert.Equal(1, fz.Values.Sum(), 9);
+        Assert.Equal(-4, -3 * fz[1] + 3 * fz[3], 9);
+        // Fx 3 pela inércia lateral (iguais): 1 em cada.
+        Assert.All(c.UniformLoads.Where(l => l.Direction == LoadDirection.GlobalY), l => Assert.Equal(1, l.Value, 9));
+    }
 }
