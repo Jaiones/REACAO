@@ -34,8 +34,8 @@ public sealed record QuantityRow(int Id, string Kind, string Volume, string Form
 /// <summary>Taxa de aço de um tipo de peça (kg/m³) com a faixa usual; fora dela pede conferência.</summary>
 public sealed record RateRow(string Text, bool Unusual);
 
-/// <summary>Bitola da biblioteca: diâmetro, área e massa linear, marcada quando está na lista do projeto.</summary>
-public sealed partial class LibraryRow(double diameter, bool used) : ObservableObject
+/// <summary>Bitola da biblioteca: diâmetro, área e massa linear, marcada nos tipos de peça que podem usá-la.</summary>
+public sealed partial class LibraryRow(double diameter, bool beam, bool column, bool slab) : ObservableObject
 {
     public double Diameter { get; } = diameter;
 
@@ -45,7 +45,16 @@ public sealed partial class LibraryRow(double diameter, bool used) : ObservableO
 
     public string Mass => BarSchedule.LinearMass(Diameter).ToString("0.000", CultureInfo.CurrentCulture);
 
-    [ObservableProperty] private bool _used = used;
+    /// <summary>A viga usa de φ8 para cima; o pilar, de φ10 (18.4.2.1); a laje, até φ20.</summary>
+    public bool BeamAllowed => Diameter >= 0.008;
+
+    public bool ColumnAllowed => Diameter >= 0.010;
+
+    public bool SlabAllowed => Diameter <= 0.020;
+
+    [ObservableProperty] private bool _beam = beam;
+    [ObservableProperty] private bool _column = column;
+    [ObservableProperty] private bool _slab = slab;
 }
 
 /// <summary>
@@ -83,13 +92,20 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private int _tabIndex;
     [ObservableProperty] private int _exposure = 1;
     [ObservableProperty] private string _cover = "";
+    [ObservableProperty] private string _columnCover = "";
+    [ObservableProperty] private string _slabCover = "";
+    [ObservableProperty] private bool _hasBeamCriteria;
+    [ObservableProperty] private bool _hasColumnCriteria;
+    [ObservableProperty] private string _deflection = "";
     [ObservableProperty] private bool _rigorous;
     [ObservableProperty] private string _humidity = "70";
     [ObservableProperty] private string _loadingAge = "30";
     [ObservableProperty] private string _aggregate = "19";
     [ObservableProperty] private string _stirrup = "5";
+    [ObservableProperty] private string _columnStirrup = "5";
     [ObservableProperty] private bool _pDelta;
     [ObservableProperty] private bool _physicalNonlinearity;
+    [ObservableProperty] private bool _reducedTorsion;
     [ObservableProperty] private bool _imperfection;
     [ObservableProperty] private int _imperfectionDirection;
     [ObservableProperty] private string _settingsMessage = "";
@@ -119,48 +135,75 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         var o = ConcreteCriteria.Default;
         string? V(string key) => ConcreteSettingsEdits.Value(_document, key);
         Exposure = int.TryParse(V(ConcreteCriteriaKeys.Exposure), out var e) && e is >= 1 and <= 4 ? e - 1 : (int)o.Exposure;
-        Cover = Mm(V(ConcreteCriteriaKeys.Cover));
+        HasBeamCriteria = ConcreteSettingsEdits.Criteria(_document, columns: false).Count > 0;
+        HasColumnCriteria = ConcreteSettingsEdits.Criteria(_document, columns: true).Count > 0;
+        string? ByRole(string key, bool columns) =>
+            (columns ? HasColumnCriteria : HasBeamCriteria) ? ConcreteSettingsEdits.Value(_document, key, columns) : V(key);
+        Cover = Mm(ByRole(ConcreteCriteriaKeys.Cover, columns: false));
+        ColumnCover = Mm(ByRole(ConcreteCriteriaKeys.Cover, columns: true));
+        // Sem a chave das lajes, elas seguem o cobrimento do primeiro critério (ConcreteCriteria.ForSlabs); 0 = Tabela 7.2.
+        SlabCover = V(ConcreteCriteriaKeys.SlabCover) is { } own ? (own == "0" ? "" : Mm(own))
+            : Mm(criteria.FirstOrDefault()?.Options?.GetValueOrDefault(ConcreteCriteriaKeys.Cover));
+        Deflection = ConcreteSettingsEdits.BeamDeflection(_document)?.ToString("0.#", CultureInfo.CurrentCulture) ?? "";
         Rigorous = bool.TryParse(V(ConcreteCriteriaKeys.RigorousControl), out var r) && r;
         Humidity = V(ConcreteCriteriaKeys.Humidity) ?? "70";
         LoadingAge = V(ConcreteCriteriaKeys.LoadingAge) ?? "30";
         Aggregate = Mm(V(ConcreteCriteriaKeys.Aggregate)) is { Length: > 0 } a ? a : "19";
-        Stirrup = Mm(V(ConcreteCriteriaKeys.StirrupDiameter)) is { Length: > 0 } s ? s : "5";
-        var bars = V(ConcreteCriteriaKeys.BarDiameters) is { } list
-            ? list.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(x => double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var mm) ? mm / 1000 : 0).ToHashSet()
-            : BarChoice.Standard.ToHashSet();
+        string StirrupOf(bool columns) => Mm(ByRole(ConcreteCriteriaKeys.StirrupDiameter, columns)) is { Length: > 0 } s ? s : "5";
+        (Stirrup, ColumnStirrup) = (StirrupOf(columns: false), StirrupOf(columns: true));
+        static IReadOnlyList<double> Bars(string? list, IReadOnlyList<double> standard) => list is null ? standard
+            : [.. list.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(x => double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var mm) ? mm / 1000 : 0)];
+        var (beamBars, columnBars, slabBars) = (Bars(ByRole(ConcreteCriteriaKeys.BarDiameters, columns: false), BarChoice.Standard),
+            Bars(ByRole(ConcreteCriteriaKeys.BarDiameters, columns: true), BarChoice.Standard), Bars(V(ConcreteCriteriaKeys.SlabBarDiameters), SlabDetailing.Standard));
         LibraryRows.Clear();
         foreach (var d in Library)
-            LibraryRows.Add(new LibraryRow(d, bars.Any(b => Math.Abs(b - d) < 1e-6)));
+        {
+            bool In(IReadOnlyList<double> bars) => bars.Any(b => Math.Abs(b - d) < 1e-6);
+            LibraryRows.Add(new LibraryRow(d, In(beamBars) && d >= 0.008, In(columnBars) && d >= 0.010, In(slabBars) && d <= 0.020));
+        }
+
         PDelta = _document.Analysis.PDelta.Enabled;
         PhysicalNonlinearity = ConcreteSettingsEdits.HasPhysicalNonlinearity(_document);
+        ReducedTorsion = ConcreteSettingsEdits.HasReducedBeamTorsion(_document);
         Imperfection = _document.Analysis.Imperfection is not null;
         ImperfectionDirection = _document.Analysis.Imperfection is { } imp && Math.Abs(imp.Y) > Math.Abs(imp.X) ? 1 : 0;
         OnPropertyChanged(nameof(ImperfectionText));
-        (_loadedValues, _loadedImperfection) = (SettingsValues(), (Imperfection, ImperfectionDirection));
+        (_loadedValues, _loadedDeflection, _loadedImperfection) = (SettingsValues(), Deflection, (Imperfection, ImperfectionDirection));
         _loading = false;
     }
 
     // O que a tela mostrava ao abrir: gravar sem mudar nada não reescreve o critério nem o desaprumo do arquivo.
-    private Dictionary<string, string?> _loadedValues = [];
+    private SettingsSet _loadedValues = new([], [], []);
+    private string _loadedDeflection = "";
     private (bool On, int Direction) _loadedImperfection;
 
-    private Dictionary<string, string?> SettingsValues()
+    // Opções de todos os critérios de concreto, as só dos pilares e as só das vigas e demais barras.
+    private sealed record SettingsSet(Dictionary<string, string?> Common, Dictionary<string, string?> Columns, Dictionary<string, string?> Others);
+
+    private SettingsSet SettingsValues()
     {
         double? Read(string text, double scale = 1) =>
             string.IsNullOrWhiteSpace(text) ? null
             : double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v * scale : double.NaN;
         string? Text(double? v) => v?.ToString("G6", CultureInfo.InvariantCulture);
-        return new Dictionary<string, string?>
+        Dictionary<string, string?> Role(string cover, string stirrup, IEnumerable<LibraryRow> bars) => new()
+        {
+            [ConcreteCriteriaKeys.Cover] = Text(Read(cover, 0.001)),
+            [ConcreteCriteriaKeys.StirrupDiameter] = Text(Read(stirrup, 0.001)),
+            [ConcreteCriteriaKeys.BarDiameters] = List(bars),
+        };
+        static string List(IEnumerable<LibraryRow> rows) => string.Join(";", rows.Select(r => (r.Diameter * 1000).ToString("0.#", CultureInfo.InvariantCulture)));
+        return new(new Dictionary<string, string?>
         {
             [ConcreteCriteriaKeys.Exposure] = (Exposure + 1).ToString(CultureInfo.InvariantCulture),
-            [ConcreteCriteriaKeys.Cover] = Text(Read(Cover, 0.001)),
             [ConcreteCriteriaKeys.RigorousControl] = Rigorous ? "true" : null,
             [ConcreteCriteriaKeys.Humidity] = Text(Read(Humidity)),
             [ConcreteCriteriaKeys.LoadingAge] = Text(Read(LoadingAge)),
             [ConcreteCriteriaKeys.Aggregate] = Text(Read(Aggregate, 0.001)),
-            [ConcreteCriteriaKeys.StirrupDiameter] = Text(Read(Stirrup, 0.001)),
-            [ConcreteCriteriaKeys.BarDiameters] = string.Join(";", LibraryRows.Where(r => r.Used && r.Diameter >= 0.008).Select(r => (r.Diameter * 1000).ToString("0.#", CultureInfo.InvariantCulture))),
-        };
+            [ConcreteCriteriaKeys.SlabCover] = Text(Read(SlabCover, 0.001)) ?? "0",
+            [ConcreteCriteriaKeys.SlabBarDiameters] = List(LibraryRows.Where(r => r.Slab)),
+        }, Role(ColumnCover, ColumnStirrup, LibraryRows.Where(r => r.Column)), Role(Cover, Stirrup, LibraryRows.Where(r => r.Beam)));
     }
 
     // Opção em m guardada no critério, mostrada em mm.
@@ -188,15 +231,24 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         if (_run is null || _loading)
             return;
         var values = SettingsValues();
+        double? deflection = null;
 
         // Confere com a mesma leitura do cálculo antes de gravar: valor inválido não entra no arquivo.
         try
         {
-            if (values.Values.Any(v => v == "NaN"))
-                throw new FormatException(_l["concreteModule.error.number"]);
-            ConcreteCriteria.FromOptions(values.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value!));
-            if (string.IsNullOrEmpty(values[ConcreteCriteriaKeys.BarDiameters]))
-                throw new FormatException(_l["concreteModule.error.bars"]);
+            foreach (var role in new[] { values.Columns, values.Others })
+            {
+                var all = values.Common.Concat(role).ToDictionary();
+                if (all.Values.Any(v => v == "NaN"))
+                    throw new FormatException(_l["concreteModule.error.number"]);
+                if (all[ConcreteCriteriaKeys.BarDiameters] is "" || all[ConcreteCriteriaKeys.SlabBarDiameters] is "")
+                    throw new FormatException(_l["concreteModule.error.bars"]);
+                ConcreteCriteria.FromOptions(all.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value!));
+            }
+
+            if (!string.IsNullOrWhiteSpace(Deflection))
+                deflection = double.TryParse(Deflection.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && n > 0 && double.IsFinite(n)
+                    ? n : throw new FormatException(_l["concreteModule.error.number"]);
         }
         catch (FormatException e)
         {
@@ -211,16 +263,25 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         }
 
         // Cada edição recarrega a tela pelo documento: lê tudo o que foi digitado antes da primeira.
-        var (pDelta, nonlinearity, imperfection, direction, ratio) =
-            (PDelta, PhysicalNonlinearity, Imperfection, ImperfectionDirection, Math.Round(ImperfectionRatio()));
+        var (pDelta, nonlinearity, torsion, newDeflection, imperfection, direction, ratio) =
+            (PDelta, PhysicalNonlinearity, ReducedTorsion, Deflection != _loadedDeflection, Imperfection, ImperfectionDirection, Math.Round(ImperfectionRatio()));
         var (loaded, loadedImperfection) = (_loadedValues, _loadedImperfection);
-        var changed = values.Where(kv => !loaded.TryGetValue(kv.Key, out var was) || was != kv.Value).ToDictionary();
-        if (changed.Count > 0)
-            _run(ConcreteSettingsEdits.SetOptions(changed));
+        static Dictionary<string, string?> Changed(Dictionary<string, string?> now, Dictionary<string, string?> before) =>
+            now.Where(kv => !before.TryGetValue(kv.Key, out var was) || was != kv.Value).ToDictionary();
+        var (common, columns, others) = (Changed(values.Common, loaded.Common), Changed(values.Columns, loaded.Columns), Changed(values.Others, loaded.Others));
+        // Arquivo antigo: a laje seguia o cobrimento das barras; ao mudar um deles, grava o que a tela mostra para a laje.
+        if (columns.ContainsKey(ConcreteCriteriaKeys.Cover) || others.ContainsKey(ConcreteCriteriaKeys.Cover))
+            common[ConcreteCriteriaKeys.SlabCover] = values.Common[ConcreteCriteriaKeys.SlabCover];
+        if (common.Count + columns.Count + others.Count > 0)
+            _run(ConcreteSettingsEdits.SetOptions(common, columns, others));
+        if (newDeflection)
+            _run(ConcreteSettingsEdits.SetBeamDeflection(deflection));
         if (pDelta != _document.Analysis.PDelta.Enabled)
             _run(CriteriaEdits.SetPDelta(enabled: pDelta));
         if (nonlinearity != ConcreteSettingsEdits.HasPhysicalNonlinearity(_document))
             _run(ConcreteSettingsEdits.SetPhysicalNonlinearity(nonlinearity));
+        if (torsion != ConcreteSettingsEdits.HasReducedBeamTorsion(_document))
+            _run(ConcreteSettingsEdits.SetReducedBeamTorsion(torsion));
         if ((imperfection, direction) != loadedImperfection)
             _run(CriteriaEdits.SetImperfection(imperfection ? new SwayImperfection(direction == 1 ? 0 : 1, direction == 1 ? 1 : 0, ratio) : null));
         SettingsMessage = _l["concreteModule.settings.saved"];

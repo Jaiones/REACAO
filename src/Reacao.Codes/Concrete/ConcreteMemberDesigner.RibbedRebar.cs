@@ -38,7 +38,8 @@ public sealed partial class ConcreteMemberDesigner
             return null;
         // Negativos como na maciça, com a área por nervura espalhada no entre-eixo.
         var top = asTopPerRib > 0 ? SlabRebars(model, plateId, (0, 0, asTopPerRib / s, asTopPerRib / s), moments, neighbours) : null;
-        var cover = top?.Cover ?? ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
+        var criteria = ConcreteCriteria.ForSlabs(model);
+        var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
         var list = top is null ? [] : top.Bars.Where(b => b.Mark.StartsWith("N3", StringComparison.Ordinal) || b.Mark.StartsWith("N4", StringComparison.Ordinal)).ToList();
 
         // As nervuras seguem a direção da laje ou, sem ela, o eixo local da placa (como na verificação).
@@ -77,7 +78,7 @@ public sealed partial class ConcreteMemberDesigner
             Ribs("N2", false, bottom + 1.5 * phi);
 
         // Malha da mesa, no meio da capa.
-        if (SlabDetailing.Choose(0, hf, main: false) is { } mesh)
+        if (ChooseLayer(criteria, 0, hf, main: false) is { } mesh)
         {
             var z = h / 2 - hf / 2;
             var nx = (int)Math.Floor((rect.Y1 - rect.Y0 - 2 * cover) / mesh.Spacing + 1e-9) + 1;

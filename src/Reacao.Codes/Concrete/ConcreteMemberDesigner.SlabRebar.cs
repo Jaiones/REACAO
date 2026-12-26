@@ -41,16 +41,8 @@ public sealed partial class ConcreteMemberDesigner
     {
         if (model.Plates.FirstOrDefault(p => p.Id == plateId) is not { Kind: PlateKind.Slab } plate || !IsConcrete(plate.Material))
             return null;
-        var cover = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
-        try
-        {
-            // Como a verificação das lajes: o primeiro critério de concreto (as configurações do módulo gravam em todos).
-            if (model.DesignCriteria.FirstOrDefault(c => c.Material is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete)?.Options is { } o)
-                cover = ConcreteCriteria.FromOptions(o).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
-        }
-        catch (FormatException)
-        {
-        }
+        var criteria = ConcreteCriteria.ForSlabs(model);
+        var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
 
         var frame = Frame(plate);
         var (origin, ex, ey, ez) = frame;
@@ -254,7 +246,7 @@ public sealed partial class ConcreteMemberDesigner
                 var (own, main) = alongX ? (tx, ty) : (ty, tx);
                 var need = Math.Max(Math.Max(own?.AreaPerMeter ?? 0, 0.2 * (main?.AreaPerMeter ?? 0)), SecondaryMinimum);
                 var layer = own is not null && own.AreaPerMeter >= need - 1e-12 && own.Spacing <= SlabDetailing.MaxSpacing(h, own.Diameter, false)
-                    ? own : SlabDetailing.Choose(need, h, main: false);
+                    ? own : ChooseLayer(criteria, need, h, main: false);
                 if (layer is null) continue;
                 var z = alongX ? top - layer.Diameter / 2 : top - (tx?.Diameter ?? 0) - layer.Diameter / 2;
                 var first = list.Count;
