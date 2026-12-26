@@ -15,10 +15,10 @@ public class FoundationDesignerTests
     [Fact]
     public void ColumnPullingTheFootingIsCheckedAgainstItsWeight()
     {
-        // Pilar tracionado no ELU (Nd = −40 kN): equilíbrio com 0,9·W = 0,9·60 = 54 kN (NBR 8681:2025, 5.1.4.1, 0,9 a favor da segurança), aproveitamento 40/54.
+        // Pilar tracionado no ELU (Nd = −40 kN): equilíbrio com o peso favorável W/1,2 = 60/1,2 = 50 kN (ABNT NBR 6122:2019, 6.2.1.1.2), aproveitamento 40/50.
         // Em serviço N = −80 kN supera o peso (60 kN): a base toda descola e o solo sai infinito, em vez de sumir.
         var r = FoundationDesigner.Footing(1, Footing, [new("ELS", false, -80), new("ELU", true, -40)]);
-        Assert.Equal(40 / 54.0, r.Checks.Single(k => k.Id == "ARRANCAMENTO").Utilization, 9);
+        Assert.Equal(40 / 50.0, r.Checks.Single(k => k.Id == "ARRANCAMENTO").Utilization, 9);
         Assert.True(double.IsPositiveInfinity(r.Checks.Single(k => k.Id == "SOLO").Utilization));
         Assert.Equal(CheckStatus.Fails, r.Status);
 
@@ -58,26 +58,27 @@ public class FoundationDesignerTests
         Assert.Equal(equivalent, strut.Trail.Symbols.Single(s => s.Name == "Nd,eq").Value, 9);
         Assert.Equal(CheckStatus.Ok, r.Status);
 
-        Assert.Equal(30 / 74.0, r.Checks.Single(k => k.Id == "TOMBAMENTO").Utilization, 9);
+        // Tombamento com o peso favorável W/1,2 = 50 kN (ABNT NBR 6122:2019, 6.2.1.1.2): e = 30/70 contra a/2 = 1 m.
+        Assert.Equal(30 / 70.0, r.Checks.Single(k => k.Id == "TOMBAMENTO").Utilization, 9);
     }
 
-    // Equilíbrio de corpo rígido (NBR 8681:2025, 5.1.4.1, 0,9·W = 54 kN): e = M/(Nd + 54) contra a/2 = 1 m. Antes, a sapata que
+    // Equilíbrio de corpo rígido com o peso favorável W/1,2 = 50 kN (ABNT NBR 6122:2019, 6.2.1.1.2): e = M/(Nd + 50) contra a/2 = 1 m. Antes, a sapata que
     // tomba saía como biela infinita, e a combinação com o pilar tracionado não era vista (galpão 10 × 20 m, 25/12).
     [Fact]
     public void OverturningIsItsOwnFiniteCheckAndNotAnInfiniteStrut()
     {
         var over = FoundationDesigner.Footing(1, Footing, [new("ELS", false, 15), new("ELU 1", true, 20, Ma: 80), new("ELU 2", true, 20, Ma: 30)]);
         var check = over.Checks.Single(k => k.Id == "TOMBAMENTO");
-        Assert.Equal(80 / 74.0, check.Utilization, 9);
+        Assert.Equal(80 / 70.0, check.Utilization, 9);
         Assert.Equal("ELU 1", check.Combination);
         Assert.Equal("ELU 2", over.Checks.Single(k => k.Id == "BIELA_PILAR").Combination);
         Assert.All(over.Checks, k => Assert.True(double.IsFinite(k.Utilization)));
         Assert.Equal(CheckStatus.Fails, over.Status);
 
-        // Pilar puxando 14 kN: sobram 40 kN na base; Mb = 30 + 20·0,6 = 42 kN·m tomba, com o arrancamento folgado (14/54).
+        // Pilar puxando 14 kN: sobram 36 kN na base; Mb = 30 + 20·0,6 = 42 kN·m tomba, com o arrancamento folgado (14/50).
         var pulled = FoundationDesigner.Footing(1, Footing, [new("ELS", false, 15), new("ELU", true, -14, Mb: 30, Hb: 20)]);
-        Assert.Equal(42 / 40.0, pulled.Checks.Single(k => k.Id == "TOMBAMENTO").Utilization, 9);
-        Assert.Equal(14 / 54.0, pulled.Checks.Single(k => k.Id == "ARRANCAMENTO").Utilization, 9);
+        Assert.Equal(42 / 36.0, pulled.Checks.Single(k => k.Id == "TOMBAMENTO").Utilization, 9);
+        Assert.Equal(14 / 50.0, pulled.Checks.Single(k => k.Id == "ARRANCAMENTO").Utilization, 9);
         Assert.Equal(CheckStatus.Fails, pulled.Status);
     }
 
@@ -104,9 +105,10 @@ public class FoundationDesignerTests
     [Fact]
     public void SlidingIsCheckedWhenTheSoilFrictionIsGiven()
     {
-        // FS·H ≤ μ·(N + W) em serviço: H = 50 kN (30, 40), N = 200, W = 60, μ = 0,5 → 1,5·50/(0,5·260) = 75/130.
-        var r = FoundationDesigner.Footing(1, Footing with { SoilFriction = 0.5 }, [new("ELS", false, 200, Ha: 30, Hb: 40), new("ELU", true, 280)]);
-        Assert.Equal(75 / 130.0, r.Checks.Single(k => k.Id == "DESLIZAMENTO").Utilization, 9);
+        // ABNT NBR 6122:2019, 6.2.1.1.2, no ELU: Hd ≤ μ·(Nd + W/1,2)/1,4. Hd = 70 kN (42, 56), Nd = 280, W = 60, μ = 0,5
+        // → 70·1,4/(0,5·(280 + 50)) = 98/165. A força horizontal só de serviço não entra.
+        var r = FoundationDesigner.Footing(1, Footing with { SoilFriction = 0.5 }, [new("ELS", false, 200, Ha: 30, Hb: 40), new("ELU", true, 280, Ha: 42, Hb: 56)]);
+        Assert.Equal(98 / 165.0, r.Checks.Single(k => k.Id == "DESLIZAMENTO").Utilization, 9);
         Assert.DoesNotContain(r.Notes, n => n.Id == "DESLIZAMENTO");
         // Sem μ, nota.
         Assert.Contains(FoundationDesigner.Footing(1, Footing, [new("ELS", false, 200, Ha: 30, Hb: 40), new("ELU", true, 280)]).Notes, n => n.Id == "DESLIZAMENTO");
