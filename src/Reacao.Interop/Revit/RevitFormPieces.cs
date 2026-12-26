@@ -26,14 +26,14 @@ public static class RevitFormPieces
     }
 
     /// <summary>
-    /// Posição do corte entre <paramref name="from"/> e <paramref name="to"/>: no meio do vão livre mais perto do centro, para não passar por
-    /// dentro de uma viga nem de um pilar. Sem vão livre, o centro.
+    /// Posição do corte entre <paramref name="from"/> e <paramref name="to"/>: no vão livre mais perto do centro, para não passar por dentro de
+    /// uma viga nem de um pilar, e fora do meio dele, onde ficam os números das cotas e o nome da laje. Sem vão livre, o centro.
     /// </summary>
     /// <param name="blocked">Trechos ocupados por vigas paralelas ao corte e por pilares.</param>
     public static double CutAt(double from, double to, IEnumerable<(double From, double To)> blocked)
     {
         var center = (from + to) / 2;
-        return Free(from, to, blocked).Select(f => (f.From + f.To) / 2).OrderBy(m => Math.Abs(m - center)).Append(center).First();
+        return Free(from, to, blocked).OrderBy(f => Math.Abs((f.From + f.To) / 2 - center)).Select(f => f.From + 0.65 * (f.To - f.From)).Append(center).First();
     }
 
     /// <summary>Vãos livres, de mais de 30 cm em metros, entre os trechos ocupados.</summary>

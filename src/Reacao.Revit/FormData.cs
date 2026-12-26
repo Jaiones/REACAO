@@ -18,7 +18,7 @@ internal static class FormData
 
     internal static Color Green => new(0, 150, 60);
     internal static Color Orange => new(230, 120, 0);
-    internal static Color Tan => new(255, 236, 205);
+    internal static Color Tan => new(255, 214, 150);
 
     /// <summary>O parâmetro no projeto, para as tabelas.</summary>
     internal static ElementId IdOf(Document doc, Guid parameter) => SharedParameterElement.Lookup(doc, parameter)?.Id ?? ElementId.InvalidElementId;
@@ -85,7 +85,9 @@ internal static class FormData
         using Color red = new(200, 0, 0), tan = Tan, orange = Orange;
         using OverrideGraphicSettings beam = new(), column = new();
         view.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_StructuralFraming), beam.SetProjectionLineColor(red).SetCutLineColor(red).SetProjectionLineWeight(3).SetCutLineWeight(4)
-            .SetSurfaceForegroundPatternId(solid).SetSurfaceForegroundPatternColor(tan).SetCutForegroundPatternId(solid).SetCutForegroundPatternColor(tan));
+            .SetSurfaceForegroundPatternId(solid).SetSurfaceForegroundPatternColor(tan).SetCutForegroundPatternId(solid).SetCutForegroundPatternColor(tan)
+            // A viga que passa por cima do pilar deixa ver a situação dele.
+            .SetSurfaceTransparency(50));
         view.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_StructuralColumns), Outline(column, orange));
     }
 
@@ -118,7 +120,7 @@ internal static class FormData
     }
 
     /// <summary>Laje moldada no local de uma camada: a de camadas é a treliçada, a nervurada ou a steel deck, que não leva forma no fundo todo.</summary>
-    private static bool IsCast(Floor floor) => floor.FloorType.GetCompoundStructure() is not { LayerCount: > 1 }
+    internal static bool IsCast(Floor floor) => floor.FloorType.GetCompoundStructure() is not { LayerCount: > 1 }
         && !new[] { "treli", "nervur", "alveolar", "deck", "pré" }.Any(w => floor.FloorType.Name.Contains(w, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Faces que levam forma, em pés quadrados: os lados e o fundo da viga, sem as pontas; os lados do pilar; o fundo da laje.</summary>

@@ -31,9 +31,9 @@ public class RevitFormPiecesTests
     [Fact]
     public void Cut_goes_through_the_free_span_nearest_to_the_middle()
     {
-        Assert.Equal(7, CutAt(0, 10, [(0, 0.2), (4.0, 5.5), (8.5, 10)]), 6);
+        Assert.Equal(7.45, CutAt(0, 10, [(0, 0.2), (4.0, 5.5), (8.5, 10)]), 6);
         Assert.Equal(5, CutAt(0, 10, [(0, 10)]), 6);
-        Assert.Equal(5, CutAt(0, 10, []), 6);
+        Assert.Equal(6.5, CutAt(0, 10, []), 6);
     }
 
     [Fact]

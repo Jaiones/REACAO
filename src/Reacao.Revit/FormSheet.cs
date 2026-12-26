@@ -15,10 +15,10 @@ public static class FormSheet
     private const double Around = 32, Title = 26, Tables = 110;
 
     /// <summary>Do desenho às linhas de cota (mm de papel): a cadeia entre os eixos e o total.</summary>
-    private const double FirstChain = 8, SecondChain = 15;
+    private const double FirstChain = 9, SecondChain = 18;
 
-    /// <summary>Papel (mm) para o título do corte e a folga em volta dele.</summary>
-    private const double CutSpace = 22;
+    /// <summary>Papel (mm) para o título do corte e a folga em volta dele, e do desenho até a marca dele, depois das cotas.</summary>
+    private const double CutSpace = 22, CutMark = 23;
 
     /// <summary>Pavimento da viga, do pilar que chega nele ou da laje; nulo se o elemento não é da estrutura.</summary>
     internal static Level? LevelOf(Element element) => element switch
@@ -90,7 +90,7 @@ public static class FormSheet
                         BuiltInParameter.SCHEDULE_BASE_LEVEL_OFFSET_PARAM, warnings, FormData.Base, FormData.Born)));
                 if (floors.Count > 0)
                     Try(warnings, "Tabela de lajes", () => tables.Add(Table(doc, BuiltInCategory.OST_Floors, $"Lajes - {level.Name}", BuiltInParameter.SCHEDULE_LEVEL_PARAM, level,
-                        BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM, warnings)));
+                        BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM, warnings, form: floors.Exists(FormData.IsCast))));
             });
             Do(doc, "Legenda da forma", () => Try(warnings, "Legenda da forma", () => tables.Add(Legend(doc, level))));
             var top = area.Y + area.Height - 6;
@@ -277,7 +277,7 @@ public static class FormSheet
         {
             var all = BoxOf(corners);
             var (left, top) = (all.X, all.Y + all.Height);
-            // Eixos, as duas cadeias de cota, em cima e à esquerda, e as linhas de chamada delas, que saem dos eixos ou dos pilares.
+            // Eixos e as duas cadeias de cota, em cima e à esquerda.
             using var collector = new FilteredElementCollector(doc, view.Id);
             var lines = collector.OfClass(typeof(Grid)).Cast<Grid>().SelectMany(g => g.GetCurvesInView(DatumExtentType.ViewSpecific, view)).OfType<Line>()
                 .SelectMany(l => RevitFormLabels.Strip(On(l.GetEndPoint(0)), On(l.GetEndPoint(1)), 0)).ToList();
@@ -287,8 +287,7 @@ public static class FormSheet
             lines.AddRange(rows.Select(y => new RevitSheetArea(all.X, Millimeters(y) / scale, all.Width, 3.5)));
             lines.AddRange(files.Select(x => new RevitSheetArea(-Millimeters(x) / scale - 3.5, all.Y, 3.5, all.Height)));
             if (section is not null)
-                lines.Add(new(all.X - 10, Millimeters(cutAt) / scale, all.Width + 20, 0));
-            lines.AddRange(columns.Select(c => On(Flat(c))).SelectMany(at => new RevitSheetArea[] { new(at.X, top, 0, SecondChain), new(left - SecondChain, at.Y, SecondChain, 0) }));
+                lines.Add(new(all.X - CutMark, Millimeters(cutAt) / scale, all.Width + 2 * CutMark, 0));
 
             tags.RemoveAll(t => SheetArrange.Box(t.Tag, view) is null);
             var boxes = tags.ConvertAll(t => SheetArrange.Box(t.Tag, view)!.Value);
@@ -355,7 +354,7 @@ public static class FormSheet
         // A vista olha para o eixo Z do volume; o X dele sai para a esquerda da vista.
         (frame.BasisX, frame.BasisY, frame.BasisZ) = (-plan.RightDirection, XYZ.BasisZ, plan.UpDirection);
         frame.Origin = new XYZ(middle.X, middle.Y, 0) + plan.UpDirection * (at - middle.DotProduct(plan.UpDirection));
-        var half = Extent(corners, plan.RightDirection) / 2 + Paper(6) * plan.Scale;
+        var half = Extent(corners, plan.RightDirection) / 2 + Paper(CutMark) * plan.Scale;
         using var volume = new BoundingBoxXYZ { Transform = frame, Min = new XYZ(-half, bottom, 0), Max = new XYZ(half, ceiling, ModelReader.ToFeet(0.3)) };
         var view = ViewSection.CreateSection(doc, type.Id, volume);
         view.ViewTemplateId = ElementId.InvalidElementId;
@@ -544,7 +543,11 @@ public static class FormSheet
             origin = InPlane(view, origin);
             using var line = Line.CreateBound(origin, origin + along);
             // Azul claro, como as cotas da folha do João.
-            var dimension = doc.Create.NewDimension(view, line, references, DimensionStyle(doc, "Reação forma cm", 0.1, 0xC8A000));
+            var style = DimensionStyle(doc, "Reação forma cm", 0.1, 0xC8A000);
+            // Linha de chamada curta, presa à de cota: a que vai até a face cobriria o contorno das peças e as etiquetas.
+            style.get_Parameter(BuiltInParameter.DIM_WITNS_LINE_CNTRL)?.Set(1);
+            style.get_Parameter(BuiltInParameter.DIM_WITNS_LINE_EXTENSION_BELOW)?.Set(Paper(2));
+            var dimension = doc.Create.NewDimension(view, line, references, style);
             doc.Regenerate();
             var wanted = stops.Zip(stops.Skip(1), (a, b) => b.At - a.At).ToList();
             var segments = dimension.Segments.Cast<DimensionSegment>().ToList();
@@ -570,7 +573,8 @@ public static class FormSheet
     /// <summary>Tabela do Revit com nome, seção, elevação em relação ao nível, volume e área de forma, somados no fim, das peças do pavimento.</summary>
     /// <param name="state">Nos pilares, o parâmetro que diz se ele nasce, passa ou morre.</param>
     /// <param name="only">Mostra só as peças com este valor nele.</param>
-    private static ViewSchedule Table(Document doc, BuiltInCategory category, string name, BuiltInParameter levelParameter, Level level, BuiltInParameter offset, List<string> warnings, Guid? state = null, string? only = null)
+    /// <param name="form">Se entra a coluna da área de forma, que a laje pré-moldada não tem.</param>
+    private static ViewSchedule Table(Document doc, BuiltInCategory category, string name, BuiltInParameter levelParameter, Level level, BuiltInParameter offset, List<string> warnings, Guid? state = null, string? only = null, bool form = true)
     {
         var table = ViewSchedule.CreateSchedule(doc, new ElementId(category));
         table.Name = name;
@@ -604,7 +608,7 @@ public static class FormSheet
         var situation = state is { } parameter ? Column(FormData.IdOf(doc, parameter), "Situação", 22) : null;
         Column(new(offset), "Elevação (cm)", 15, UnitTypeId.Centimeters);
         Column(FormData.IdOf(doc, FormData.Height), "Nível (cm)", 15, UnitTypeId.Centimeters);
-        foreach (var total in new[] { Column(new(BuiltInParameter.HOST_VOLUME_COMPUTED), "Volume (m³)", 15, UnitTypeId.CubicMeters, 0.01), Column(FormData.IdOf(doc, FormData.Area), "Forma (m²)", 15, UnitTypeId.SquareMeters, 0.01) })
+        foreach (var total in new[] { Column(new(BuiltInParameter.HOST_VOLUME_COMPUTED), "Volume (m³)", 15, UnitTypeId.CubicMeters, 0.01), form ? Column(FormData.IdOf(doc, FormData.Area), "Forma (m²)", 15, UnitTypeId.SquareMeters, 0.01) : null })
         {
             if (total?.CanTotal() != true)
                 continue;
@@ -651,18 +655,30 @@ public static class FormSheet
         Letter(table);
         doc.Regenerate();
         var header = table.GetTableData().GetSectionData(SectionType.Header);
+        // O cabeçalho nasce com uma coluna só, a do título; sem outra, a cor vai no fundo do texto.
+        var first = header.FirstColumnNumber;
+        if (header.CanInsertColumn(first + 1))
+        {
+            header.InsertColumn(first + 1);
+            header.SetColumnWidth(first, Paper(14));
+            header.SetColumnWidth(first + 1, Paper(46));
+            using var title = new TableMergedCell(header.FirstRowNumber, first, header.FirstRowNumber, first + 1);
+            header.MergeCells(title);
+        }
+
+        var words = header.LastColumnNumber;
         (string Text, Color Color)[] rows = [("Pilar que morre", FormData.Green), ("Pilar que passa (hachura)", FormData.Orange), ("Pilar que nasce (vazio)", new(255, 255, 255)), ("Viga", FormData.Tan)];
         foreach (var (text, color) in rows)
         {
             var row = header.LastRowNumber + 1;
             header.InsertRow(row);
-            header.SetCellText(row, header.FirstColumnNumber + 1, text);
-            using var style = header.GetTableCellStyle(row, header.FirstColumnNumber);
+            header.SetCellText(row, words, text);
+            using var style = header.GetTableCellStyle(row, first);
             using var changes = style.GetCellStyleOverrideOptions();
             changes.BackgroundColor = true;
             style.SetCellStyleOverrideOptions(changes);
             style.BackgroundColor = color;
-            header.SetCellStyle(row, header.FirstColumnNumber, style);
+            header.SetCellStyle(row, first, style);
             color.Dispose();
         }
 
