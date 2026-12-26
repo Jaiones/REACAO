@@ -144,9 +144,12 @@ public sealed partial class MainWindowViewModel
             else if (physical)
             {
                 var (connections, skipped) = PhysicalConnections.Of(model);
+                // Barras com posição, as mesmas que vão ao Revit: detalhamento do Concreto (precisa do cálculo) ou armadura gravada.
+                var set = CurrentResults();
+                var bars = RevitRebars.AddTo(RevitExchange.Export(model).Package, model, set.HasResults ? new ResultDesignForces(set) : null, set);
                 var r = IfcPhysicalExporter.Export(model,
                     s => CatalogOutlineSource.Instance.Find(s)?.Loops.Select(l => new SectionLoop(l.Points, l.IsHole)).ToList(),
-                    Session.FileName ?? ExampleName ?? "Reação", connections);
+                    Session.FileName ?? ExampleName ?? "Reação", connections, bars);
                 (text, warnings) = (r.Text, skipped > 0 ? [.. r.Warnings, _l.Format("exchange.physical.skipped", skipped)] : r.Warnings);
             }
             else if (extension == "dxf")

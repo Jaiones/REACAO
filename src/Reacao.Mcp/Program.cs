@@ -12,6 +12,7 @@ builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
 builder.Services
     .AddMcpServer(o => o.ServerInstructions = Reacao.Mcp.ServerInstructions.Text)
     .WithStdioServerTransport()
+    .WithRequestFilters(f => f.AddCallToolFilter(next => async (context, ct) => ProposalTools.CheckOperations(context.Params) ?? await next(context, ct)))
     .WithTools<ReadTools>()
     .WithTools<ProposalTools>(ProposalTools.JsonOptions)
     .WithTools<UnderlayTools>()

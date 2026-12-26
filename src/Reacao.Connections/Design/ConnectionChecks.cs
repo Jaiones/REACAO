@@ -22,6 +22,19 @@ public sealed record ConnectionCheckResult(SteelConnection Connection, string? C
 public static class ConnectionChecks
 {
     /// <summary>
+    /// Pré-dimensionamento das bases: gera, dimensiona e verifica uma base para cada apoio com pilar de aço que ainda não
+    /// tem ligação, como "Gerar ligações" faria, sem gravar nada no modelo.
+    /// </summary>
+    public static IReadOnlyList<ConnectionCheckResult> PreliminaryBases(StructuralModel model, IDesignForces forces)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(forces);
+        var free = model.Supports.Select(s => s.Node.Id).Except(model.Connections.Select(c => c.Node)).ToHashSet();
+        var bases = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), forces, nodes: free).Connections.OfType<ColumnBaseConnection>().ToList();
+        return Run(model.WithConnections(bases), forces);
+    }
+
+    /// <summary>
     /// Verifica todas as ligações do modelo na combinação última de maior cortante na ponta da barra apoiada que fica
     /// no nó da ligação.
     /// </summary>
@@ -370,7 +383,7 @@ public static class ConnectionChecks
             var loads = ConnectionFem.LoadsFrom(model, c, ConnectionForces.At(model, forces, c, ForceFilter.All).Where(e => e.Combination == combination));
             var step = new CalcStep { Id = id, Title = $"{title}, pelos elementos finitos ({combination})", Comment = comment, Value = value, Unit = unit };
             var i = 0;
-            foreach (var x in ConnectionFem.Check(model, g, ConnectionFem.Analyze(model, g, loads, 0.05)))
+            foreach (var x in ConnectionFem.Check(model, g, ConnectionFem.Analyze(model, g, loads, 0.05), concreteFck: (c as ColumnBaseConnection)?.Fck, concreteAreaRatio: (c as ColumnBaseConnection)?.ConcreteAreaRatio ?? 1))
             {
                 step.Add(new CalcStep { Id = $"{id}.{i++}", Title = x.Title, Value = x.Utilization, Verdict = new TrailVerdict(x.Ok, x.Utilization) });
             }
@@ -445,23 +458,10 @@ public static class ConnectionChecks
             foreach (var (combination, fem) in names.Zip(fems))
             {
                 var step = new CalcStep { Id = $"{id}.{combination}", Title = combination };
-                foreach (var (x, i) in ConnectionFem.Check(model, g, fem).Select((x, i) => (x, i)))
+                var (fck, ratio) = c is ColumnBaseConnection b ? (b.Fck, b.ConcreteAreaRatio) : ((double?)null, 1.0);
+                foreach (var (x, i) in ConnectionFem.Check(model, g, fem, concreteFck: fck, concreteAreaRatio: ratio).Select((x, i) => (x, i)))
                 {
                     step.Add(new CalcStep { Id = $"{step.Id}.{i}", Title = x.Title, Value = x.Utilization, Verdict = new TrailVerdict(x.Ok, x.Utilization) });
-                }
-
-                if (c is ColumnBaseConnection b)
-                {
-                    var rd = Nbr8800ColumnBase.BearingStrength(b.Fck, b.ConcreteAreaRatio);
-                    step.Add(new CalcStep
-                    {
-                        Id = $"{step.Id}.concreto",
-                        Title = "Contato no concreto (maior pressão sob a placa)",
-                        Value = fem.ConcretePressure,
-                        Unit = "kN/m²",
-                        Norm = Nbr8800.Ref("6.6.5"),
-                        Verdict = new TrailVerdict(fem.ConcretePressure <= rd, fem.ConcretePressure / rd),
-                    });
                 }
 
                 root.Add(Parts.Close(step));

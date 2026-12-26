@@ -33,6 +33,46 @@ public static class OpenFoamWindTunnel
         };
     }
 
+    /// <summary>
+    /// O que mudou no modelo desde a rodada guardada (vazio quando o Cp ainda vale): o caso é refeito pelo modelo atual e
+    /// comparado no Vk(h), nos panos e na geometria. A geometria sai dos pontos das faces guardados (<see
+    /// cref="WindTunnelDirection.Building"/>): ponto longe de todo pano, mais que uma célula de refino, é pano movido.
+    /// shortcut: pano que só cresceu, sem sair do lugar, não aparece; marca exata pede guardar a geometria no arquivo (formato novo).
+    /// </summary>
+    public static IReadOnlyList<string> Outdated(StructuralModel model, WindTunnelDirection saved)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(saved);
+        OpenFoamCase now;
+        try
+        {
+            now = OpenFoamCaseBuilder.Build(model, saved.Direction, OpenFoamLine.OpenCfd, MeshLevel.Coarse);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return [$"O modelo não gera mais o caso: {e.Message}"];
+        }
+
+        var reasons = new List<string>();
+        if (Math.Abs(now.Inlet.ReferenceSpeed - saved.ReferenceSpeed) > 1e-4 * saved.ReferenceSpeed)
+            reasons.Add($"Vk(h) mudou: a rodada usou {saved.ReferenceSpeed:0.##} m/s e o modelo dá {now.Inlet.ReferenceSpeed:0.##} m/s.");
+        var ran = saved.Panels.Select(p => p.Panel).ToHashSet();
+        if (ran.Except(now.Panels).Order().ToList() is { Count: > 0 } gone)
+            reasons.Add($"Panos que saíram do modelo ou do vento: {string.Join(", ", gone)}.");
+        if (now.Panels.Except(ran).Order().ToList() is { Count: > 0 } added)
+            reasons.Add($"Panos novos, sem Cp: {string.Join(", ", added)}.");
+        if (saved.Building is { Points.Count: > 0 } faces)
+        {
+            var tolerance = 1.5 * saved.Mesh.CellSize / Math.Pow(2, saved.Mesh.SurfaceLevel); // pano solto: face a meia espessura
+            var outlines = model.LoadPanels.Where(p => now.Panels.Contains(p.Id)).Select(p => p.Outline).ToList();
+            var off = faces.Points.Count(q => outlines.All(o => (OpenFoamCaseBuilder.ClosestOn(o, q) - q).Length > tolerance));
+            if (off > 0.01 * faces.Points.Count)
+                reasons.Add($"A geometria dos panos mudou desde a rodada ({off} de {faces.Points.Count} pontos das faces fora dos panos).");
+        }
+
+        return reasons;
+    }
+
     private static WindTunnelPlane Plane(FlowPlane plane, int maxPoints) =>
         new(Thin(plane.Points, maxPoints), Thin(plane.Velocities, maxPoints));
 
