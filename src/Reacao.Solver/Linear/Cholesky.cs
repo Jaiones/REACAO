@@ -800,6 +800,11 @@ public sealed class Cholesky
         foreach (var f in _fronts)
         {
             var own = y.AsSpan(f.First, f.Width);
+            if (own.IndexOfAnyExcept(0.0) < 0)
+            {
+                continue; // carga em poucos nós: só passam as frentes acima deles
+            }
+
             for (var i = 0; i < f.Width; i++)
             {
                 var row = f.Row(i);

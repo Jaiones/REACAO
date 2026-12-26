@@ -166,9 +166,9 @@ public static class ConnectionChecks
     private static void Assembly(StructuralModel model, List<ConnectionCheckResult> results)
     {
         string F(FormattableString s) => s.ToString(Portuguese);
-        foreach (var r in results.Where(r => r.Trail is not null))
+        foreach (var (r, wrench) in results.Where(r => r.Trail is not null).AsParallel().AsOrdered().Select(r => (r, ConnectionAssembly.Wrench(model, r.Connection))).ToList())
         {
-            foreach (var g in ConnectionAssembly.Wrench(model, r.Connection).GroupBy(w => w.Operation))
+            foreach (var g in wrench.GroupBy(w => w.Operation))
             {
                 var worst = g.MinBy(w => w.Free)!;
                 r.Trail!.Add(new CalcStep
