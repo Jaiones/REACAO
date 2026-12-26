@@ -1264,6 +1264,12 @@ public static class BracingTemplates
     private static BraceRead? ReadOne(StructuralModel model, GenericConnection c, int braceId, IReadOnlyList<int>? crossing)
     {
         var brace = model.Members.FirstOrDefault(m => m.Id == braceId);
+        // Corte na barra de apoio sem diagonal cruzando (emenda de pilar como genérica): não é cartela, vai aos elementos finitos.
+        if (crossing is not null && !crossing.Any(x => x != braceId && Math.Abs(Vector3.Dot(Direction(model.Members.First(m => m.Id == braceId), c.Node), Direction(model.Members.First(m => m.Id == x), c.Node))) < 0.99))
+        {
+            return null;
+        }
+
         var support = model.Members.FirstOrDefault(m => m.Id == (crossing is null ? c.SupportingMember : Reference(model, c.Node, braceId, crossing)));
         if (brace is null || support is null || BracingDesign.Section(brace) is not { } s)
         {
