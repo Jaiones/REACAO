@@ -235,46 +235,31 @@ public static class Nbr8800CompositeColumn
         var (za, depth, width) = aboutX ? (c.Zx, c.Hc, c.Bc) : (c.Zy, c.Bc, c.Hc);
         var zs = c.Bars.Sum(b => b.Area * E(b));
         var zc = width * depth * depth / 4 - za - zs;
-        double hn = 0, zan = 0, asn = 0;
-        for (var i = 0; i < 5; i++)
+        // Área e módulo plástico do perfil dentro de ±y: linha neutra na alma, na mesa ou fora dele (M.5.5.3).
+        (double A, double Z) Steel(double y)
         {
-            var top = ac * fcd1 - asn * (2 * fsd - fcd1);
-            var k = 2 * fyd - fcd1;
-            // Linha neutra na alma, na mesa ou fora do perfil, nessa ordem (M.5.5.3).
-            if (aboutX)
-            {
-                hn = top / (2 * c.Bc * fcd1 + 2 * c.Tw * k);
-                zan = c.Tw * hn * hn;
-                if (hn > c.D / 2 - c.Tf)
-                {
-                    hn = (top + (c.Bf - c.Tw) * (c.D - 2 * c.Tf) * k) / (2 * c.Bc * fcd1 + 2 * c.Bf * k);
-                    zan = c.Bf * hn * hn - (c.Bf - c.Tw) * Math.Pow(c.D - 2 * c.Tf, 2) / 4;
-                }
-
-                if (hn > c.D / 2)
-                    (hn, zan) = ((top - c.Area * k) / (2 * c.Bc * fcd1), za);
-            }
-            else
-            {
-                hn = top / (2 * c.Hc * fcd1 + 2 * c.D * k);
-                zan = c.D * hn * hn;
-                if (hn > c.Tw / 2)
-                {
-                    hn = (top + c.Tw * (2 * c.Tf - c.D) * k) / (2 * c.Hc * fcd1 + 4 * c.Tf * k);
-                    zan = 2 * c.Tf * hn * hn + (c.D - 2 * c.Tf) * c.Tw * c.Tw / 4;
-                }
-
-                if (hn > c.Bf / 2)
-                    (hn, zan) = ((top - c.Area * k) / (2 * c.Hc * fcd1), za);
-            }
-
-            var next = c.Bars.Where(b => E(b) < hn).Sum(b => b.Area);
-            if (next == asn)
-                break;
-            asn = next;
+            var (web, webHalf, all, half) = aboutX ? (c.Tw, c.D / 2 - c.Tf, c.Bf, c.D / 2) : (c.D, c.Tw / 2, 2 * c.Tf, c.Bf / 2);
+            if (y >= half)
+                return (c.Area, za);
+            var flange = Math.Max(0, y - webHalf);
+            var core = Math.Min(y, webHalf);
+            return (2 * web * core + 2 * all * flange, web * core * core + all * (Math.Max(y, webHalf) * Math.Max(y, webHalf) - webHalf * webHalf));
         }
 
-        var zsn = c.Bars.Where(b => E(b) < hn).Sum(b => b.Area * E(b));
+        // Equilíbrio de M.5.5: a força cresce com h_n, e a barra que fica na própria linha neutra entra só em parte.
+        double Force(double y) => 2 * width * y * fcd1 + Steel(y).A * (2 * fyd - fcd1) + c.Bars.Where(b => E(b) < y).Sum(b => b.Area) * (2 * fsd - fcd1);
+        var (hn, high) = (0.0, depth / 2);
+        for (var i = 0; i < 60; i++)
+        {
+            var mid = (hn + high) / 2;
+            if (Force(mid) < ac * fcd1)
+                hn = mid;
+            else
+                high = mid;
+        }
+
+        var zan = Steel(hn).Z;
+        var zsn = c.Bars.Where(b => E(b) < hn).Sum(b => b.Area * E(b)) + Math.Max(0, ac * fcd1 - Force(hn)) / (2 * fsd - fcd1) * hn;
         var zcn = width * hn * hn - zan - zsn;
         return fyd * (za - zan) + 0.5 * fcd1 * (zc - zcn) + fsd * (zs - zsn);
     }
