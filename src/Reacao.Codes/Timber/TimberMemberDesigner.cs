@@ -328,7 +328,8 @@ public sealed class TimberMemberDesigner : IMemberDesigner
             notes.Add(new(CriteriaIssueKind.Note, "MADEIRA_ESTABILIDADE_LATERAL", "Estabilidade lateral com as rotações impedidas nos apoios e L_1 igual ao maior trecho entre travamentos das bordas.", Nbr7190.Ref("6.5.6")));
         }
 
-        notes.Add(new(CriteriaIssueKind.Note, "ESFORCOS_DA_ANALISE", "Esforços como vieram da análise: os efeitos de 2ª ordem entram só se a análise os calculou."));
+        if (SteelMemberDesigner.SecondOrderNote(forces) is { } order)
+            notes.Add(order with { Message = order.Message.Replace(" (B_1 e B_2)", "", StringComparison.Ordinal) });
         var deflection = Deflection(model, m, forces, criteria, length);
         if (deflection is null)
             notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", forces.Combinations.Any(c => !c.Ultimate)

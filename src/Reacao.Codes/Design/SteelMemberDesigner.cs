@@ -131,9 +131,11 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             else if (result.Code == SteelDesignCode.Nbr8800 && model.LoadGroups.Any(g => g.Relation == LoadGroupRelation.Alternative
                 && g.Cases.Any(c => c.PointLoads.Any(l => l.Member.Id == member.Id))))
                 notes.Add(new(CriteriaIssueKind.Note, "FADIGA_PONTE_NAO_VERIFICADA", "Fadiga não verificada numa barra carregada pelas posições de uma ponte: informe a categoria, os ciclos e os grupos de cargas nos critérios (fatigue.*).", Nbr8800.Ref("Anexo H")));
-            else if (result.Code == SteelDesignCode.Nbr8800 && model.EffectiveDesign(member).Role == MemberRole.Beam && floorBeam)
-                notes.Add(new(CriteriaIssueKind.Note, "FADIGA_NAO_VERIFICADA", "Fadiga não verificada: necessária quando há ações variáveis repetidas muitas vezes (vigas de rolamento, apoios de máquinas).", Nbr8800.Ref("Anexo H")));
-            if (model.EffectiveDesign(member).Role == MemberRole.Beam && result.Code == SteelDesignCode.Nbr8800 && floorBeam)
+            // Fadiga sem ponte nem chaves fatigue.*: a nota genérica saía em todas as vigas de prédio e de cobertura, onde as
+            // ações variáveis não se repetem a ponto de pedir o Anexo H; apoio de máquina fica com as chaves no critério.
+            // Vibração de piso só em viga horizontal: viga inclinada é de cobertura.
+            if (model.EffectiveDesign(member).Role == MemberRole.Beam && result.Code == SteelDesignCode.Nbr8800 && floorBeam
+                && Math.Abs(member.EndPoint.Z - member.StartPoint.Z) <= 0.02 * member.Length)
             {
                 var (vibration, why) = Vibration(model, loaded, member, model.EffectiveDesignOptions(member), piece?.Length ?? member.Length);
                 if (vibration is not null)
@@ -817,9 +819,21 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             Add("nbr8800.interacao", "Força axial e flexão", worst.Norm!, worstAt, worst);
         if (design.SkipBuckling && compression.F.N < 0)
             notes.Add(new(CriteriaIssueKind.Note, "FLAMBAGEM_DESLIGADA", "Flambagem por compressão desligada na barra: compressão e interação não verificadas."));
-        notes.Add(new(CriteriaIssueKind.Note, "ESFORCOS_DA_ANALISE", "Esforços como vieram da análise: os efeitos de 2ª ordem entram só se a análise os calculou."));
+        if (SecondOrderNote(forces) is { } order)
+            notes.Add(order);
         return new MemberCheckResult(m.Id, SteelDesignCode.Nbr8800, checks, notes);
     }
+
+    /// <summary>
+    /// Nota da ordem da análise: nenhuma com P-Delta; na linear, o que conferir (4.9.4 e Anexo D: 2ª ordem pela análise ou
+    /// pelos coeficientes B_1 e B_2); sem a informação, a nota genérica.
+    /// </summary>
+    internal static CriteriaIssue? SecondOrderNote(IDesignForces forces) => forces.SecondOrder switch
+    {
+        true => null,
+        false => new(CriteriaIssueKind.Note, "ESFORCOS_DE_1A_ORDEM", "Esforços de análise linear (1ª ordem): confira a deslocabilidade da estrutura (estabilidade global); se for de média ou grande deslocabilidade, calcule com o botão P-Delta da aba Análise ou amplifique os esforços (B_1 e B_2).", Nbr8800.Ref("4.9.4 e Anexo D")),
+        null => new(CriteriaIssueKind.Note, "ESFORCOS_DA_ANALISE", "Esforços como vieram da análise: os efeitos de 2ª ordem entram só se a análise os calculou."),
+    };
 
     private sealed record ShearCheck(string Id, string Title, Func<double?, ShearResult> Check);
 

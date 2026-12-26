@@ -26,6 +26,8 @@ public class SteelMemberDesignerTests
 
         public IReadOnlyList<DesignCombination> Combinations => combinations;
 
+        public bool? SecondOrder { get; init; }
+
         public double? Deflection(int memberId, string combination) => Deflections?.Invoke(combination);
 
         public Func<string, (double Z, double Y)?>? Local { get; init; }
@@ -110,6 +112,35 @@ public class SteelMemberDesignerTests
     }
 
     /// <summary>
+    /// Nota da ordem da análise (NBR 8800:2024, 4.9.4 e Anexo D): com P-Delta não há nota; na análise linear, a nota diz o
+    /// que conferir; sem a informação da fonte, fica a nota genérica.
+    /// </summary>
+    [Fact]
+    public void Nota_da_ordem_da_analise_depende_de_como_os_esforcos_foram_calculados()
+    {
+        var (model, _) = Beam(W460, new MemberDesign { Role = MemberRole.Beam });
+        var data = new Dictionary<(int, string), SectionForces[]> { [(1, "ELU")] = [new(0, 0, 0, 10, 0, 0, 0), new(3, 0, 0, 0, 0, 15, 0), new(6, 0, 0, -10, 0, 0, 0)] };
+        string[] Ids(bool? order) => new SteelMemberDesigner().Check(model, new Forces(data, new DesignCombination("ELU", true)) { SecondOrder = order })
+            .Single().Notes.Select(n => n.Id).ToArray();
+
+        Assert.DoesNotContain(Ids(true), id => id is "ESFORCOS_DA_ANALISE" or "ESFORCOS_DE_1A_ORDEM");
+        Assert.Contains("ESFORCOS_DE_1A_ORDEM", Ids(false));
+        Assert.DoesNotContain("ESFORCOS_DA_ANALISE", Ids(false));
+        Assert.Contains("ESFORCOS_DA_ANALISE", Ids(null));
+        // Viga horizontal de piso sem laje: vibração pendente; fadiga genérica não aparece mais.
+        Assert.Contains("VIBRACAO_NAO_VERIFICADA", Ids(null));
+        Assert.DoesNotContain("FADIGA_NAO_VERIFICADA", Ids(null));
+
+        // Viga inclinada (cobertura): sem a nota de vibração de piso.
+        var roof = new StructuralModel();
+        var a = roof.AddNode(1, 0, 0, 0);
+        var b = roof.AddNode(2, 6, 0, 0.6);
+        roof.AddMember(new Member(1, a, b, W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var rafter = new SteelMemberDesigner().Check(roof, new Forces(data, new DesignCombination("ELU", true))).Single();
+        Assert.DoesNotContain(rafter.Notes, n => n.Id == "VIBRACAO_NAO_VERIFICADA");
+    }
+
+    /// <summary>
     /// Rigidez da viga mista na análise: I_ef/I_a com o I_ef de curta duração da mesma conta da verificação
     /// (NBR 8800:2024, L.5.2.2.1). Sem o critério, ou com o perfil deitado, fica a rigidez do perfil.
     /// </summary>
@@ -173,7 +204,7 @@ public class SteelMemberDesignerTests
         // Estados-limite que a barra não verifica aparecem na ficha, em vez de sumir.
         Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_OMISSOES");
         Assert.DoesNotContain(r.Notes, n => n.Id == "FORCAS_LOCALIZADAS_NAO_VERIFICADAS"); // sem nós de apoio nem cargas concentradas no vão
-        Assert.Contains(r.Notes, n => n.Id == "FADIGA_NAO_VERIFICADA");
+        Assert.DoesNotContain(r.Notes, n => n.Id == "FADIGA_NAO_VERIFICADA"); // sem ponte nem chaves fatigue.*, viga de prédio não leva a nota genérica
     }
 
     [Fact]

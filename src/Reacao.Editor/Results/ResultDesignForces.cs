@@ -30,6 +30,9 @@ public sealed class ResultDesignForces : IDesignForces
     /// <summary>Resultado de onde vêm os esforços.</summary>
     public ResultSet Set { get; }
 
+    /// <inheritdoc/>
+    public bool? SecondOrder => Set.SecondOrder;
+
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ResultSet, IReadOnlyList<Reacao.Connections.Design.ConnectionCheckResult>> ConnectionChecksCache = new();
 
     /// <summary>
