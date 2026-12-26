@@ -60,6 +60,26 @@ public class TorsionInMemberDesignTests
         Assert.Contains(r.Notes, n => n.Id == "TORCAO_EMPENAMENTO_LIMITE");
     }
 
+    /// <summary>
+    /// I de mesas inclinadas (IPN) com torção: antes voltava não verificado ("sem a espessura das chapas"); agora pela mesma
+    /// conta do I de mesas paralelas, com a espessura média da mesa das tabelas dos fabricantes (achado do sorteio de 26/12).
+    /// </summary>
+    [Fact]
+    public void Perfil_I_de_mesas_inclinadas_com_torcao_pela_espessura_media()
+    {
+        var ipn = ProfileCatalogs.All.SelectMany(c => c.Profiles).First(x => x.Shape == ProfileShape.TaperedFlangeI && x.Properties.Cw is > 0);
+        var r = Steel(ipn, SteelGrades.MR250.ToCoreMaterial(), new SteelMemberDesigner(), new(0, 0, 0, 0, 0.2, 1, 0), new(3, 0, 0, 0, 0.2, 0, 0));
+
+        var i = (Reacao.Catalogs.Sections.TaperedISection)ipn.Section;
+        var q = ipn.Properties;
+        var cw = q.Cw!.Value;
+        var tau = 0.2 * Math.Max(i.Tf, i.Tw) / q.J;
+        var sw = 0.2 * ((i.D - i.Tf) * i.Bf / 4) / (Math.Sqrt(Mr250.G * q.J / (Mr250.E * cw)) * cw);
+        Assert.Equal(Nbr8800Torsion.Stresses(1 / q.Wx + sw, tau, Mr250).Value, r.Checks.Single(c => c.Id == "nbr8800.torcao").Utilization, 9);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "TORCAO_NAO_VERIFICADA");
+        Assert.Contains(r.Notes, n => n.Id == "TORCAO_EMPENAMENTO_LIMITE");
+    }
+
     [Fact]
     public void Ruido_de_torcao_nao_cria_verificacao()
     {

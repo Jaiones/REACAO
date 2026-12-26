@@ -81,6 +81,23 @@ public class SteelMemberDesignerShapesTests
         Assert.Contains(bent.Checks, c => c.Id.StartsWith("aisc360.flexao", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// L_v do tubo circular (5.4.3.6) é a distância entre a cortante máxima e a nula: na viga biapoiada com carga uniforme
+    /// (V = qL/2 nas pontas e zero no meio; Martha, Análise de Estruturas, 2. ed., cap. 3), L_v = L/2. Sem cortante nula
+    /// (cortante constante), o comprimento todo.
+    /// </summary>
+    [Fact]
+    public void Tubo_circular_usa_L_v_entre_cortante_maxima_e_nula()
+    {
+        var tube = ProfileCatalogs.All.SelectMany(c => c.Profiles).First(p => p.Shape == ProfileShape.CircularTube && p.Designation == "Tubo Ø 114,30 x 3,00");
+        var c = (Reacao.Catalogs.Sections.CircularTubeSection)tube.Section;
+        var r = Check(tube.ToCoreSection(), [new(0, 0, 0, 20, 0, 0, 0), new(2, 0, 0, 0, 0, 20, 0), new(4, 0, 0, -20, 0, 0, 0)], 4);
+        Assert.Equal(20 / Nbr8800Shear.CircularTube(c.D, c.T, 2, A36).Resistance, r.Checks.Single(x => x.Id == "nbr8800.cortante.z").Utilization, 9);
+
+        var constant = Check(tube.ToCoreSection(), [new(0, 0, 0, 20, 0, 0, 0), new(4, 0, 0, 20, 0, 80, 0)], 4);
+        Assert.Equal(20 / Nbr8800Shear.CircularTube(c.D, c.T, 4, A36).Resistance, constant.Checks.Single(x => x.Id == "nbr8800.cortante.z").Utilization, 9);
+    }
+
     private sealed class Tower(bool space) : INetSections
     {
         public NetSectionData? At(int member, bool atStart) => new(0.0175, [new NetChain([0.00476], [])], 0.05, 0.014) { SpaceTruss = space && atStart };
