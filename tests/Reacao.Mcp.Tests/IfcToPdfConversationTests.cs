@@ -192,7 +192,8 @@ public sealed class IfcToPdfConversationTests
                 try
                 {
                     var redo = Proposal.Create(s.Document, "conversa", "", ProposalTools.Read("""[{"tipo":"ligacoes_projeto","modo":"refazer"}]"""));
-                    Assert.Contains(redo.Changes.Single(), c => c.Depois.Contains("a ponta da viga é contínua no cálculo; esta ligação é articulada", StringComparison.Ordinal));
+                    // Desde o #1371 da frente Ligações, o refazer diz por que fica sem ligação: não há modelo rígido pronto na alma do pilar.
+                    Assert.Contains(redo.Changes.Single(), c => c.Depois.Contains("não há modelo pronto rígido", StringComparison.Ordinal));
                     log.Add($"refazer: {redo.Changes.Single().Count(c => c.Depois.StartsWith("fica sem ligação", StringComparison.Ordinal))} encontros sem tipo (ponta contínua no cálculo, ligação articulada)");
                 }
                 catch (ProposalException e)
