@@ -84,6 +84,26 @@ public sealed class MembersMaterialsScanTests : IDisposable
     }
 
     [Fact]
+    public async Task Model_materials_page_sets_the_strengths_of_formats_37_and_48_with_undo()
+    {
+        await _s.Vm.OpenExampleAsync();
+        _s.Vm.Registry.Run("model.material");
+        var c = _s.Vm.Criteria!;
+        var row = c.ModelMaterials.First(r => r.Name == "ASTM A36");
+        Assert.False(row.HasGrade); // aço pelo nome: "fy; fu"
+        row.Strength = "250; 200"; // fu abaixo de fy não grava
+        Assert.NotEqual("", row.StrengthError);
+        Assert.All(_s.Vm.Session.Document.MaterialsInUse, m => Assert.Null(m.Fy));
+
+        row.Strength = "345; 450";
+        var a36 = _s.Vm.Session.Document.Members.Values.Select(m => m.Material).Where(m => m.Name == "ASTM A36").Distinct().Single();
+        Assert.Equal((345000.0, 450000.0), (a36.Fy!.Value, a36.Fu!.Value));
+        Assert.Equal("345; 450", c.ModelMaterials.First(r => r.Name == "ASTM A36").Strength);
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.All(_s.Vm.Session.Document.MaterialsInUse, m => Assert.Null(m.Fy));
+    }
+
+    [Fact]
     public async Task Verify_lists_what_was_checked_with_ok_rows_and_notes()
     {
         await _s.Vm.OpenExampleAsync();

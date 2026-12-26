@@ -92,5 +92,8 @@
   "webOpening.add": "Acrescentar furo",
   "edit.setWebOpenings": "furos na alma da barra {0}",
   "webOpening.concrete": "A verificação do concreto confere o furo pela NBR 6118, 13.2.5.1: distância à face (reprova se faltar) e dispensa pelas condições a, b e c; sem a dispensa, fica a pendência FURO_SECAO_REMANESCENTE. A análise usa a seção cheia.",
-  "webOpening.batch": "Um furo redondo no meio de cada uma das {0} barras (h/3; no concreto, até 12 cm)"
+  "webOpening.batch": "Um furo redondo no meio de cada uma das {0} barras (h/3; no concreto, até 12 cm)",
+  "plate.negativeRebar": "Armadura negativa",
+  "plate.negativeCover": "Cobrimento da negativa",
+  "plate.transverseRebar": "Armadura transversal (tela)"
 }
