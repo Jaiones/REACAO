@@ -98,6 +98,92 @@ public static partial class SlabChecks
             Math.Max(qx, qy), Math.Max(fx, fy), fl.Diameter, wk, BeamCracking.Limit(criteria.Exposure), null);
     }
 
+    /// <summary>Texto curto da flecha e da fissura, com os limites (tela e memorial).</summary>
+    public static string ServiceText(SlabServiceRow r) => string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+        $"Flecha {r.Deflection * 1000:0.0} mm (limite {r.DeflectionLimit * 1000:0.0}, 17.3.2.1); fissura {r.Wk * 1000:0.00} mm (limite {r.WkLimit * 1000:0.0}, 17.3.3.2).");
+
+    /// <summary>
+    /// Flecha (17.3.2.1, ℓx/250) e fissuras (17.3.3.2) das lajes nervuradas, treliçadas e de vigota, pela nervura mais
+    /// solicitada como viga T (mesa = entre-eixo × capa): rigidez de Branson com Ma da quase permanente e α = 1,2
+    /// (<see cref="BeamDeflection.TeeStiffness"/>), fluência e a As positiva da nervura; fissura com a frequente. A flecha
+    /// elástica é a dos nós da laje (casca equivalente ou grelha) menos o plano dos topos dos pilares, como na maciça, de
+    /// todas as quase permanentes e frequentes. Vai em RibbedSlabRow.Service.
+    /// shortcut: a nervura mais solicitada governa a correção da flecha inteira; As = a necessária no ELU (sem armadura adotada da nervura).
+    /// </summary>
+    private static SlabServiceRow RibbedServiceOf(StructuralModel document, ResultSet set, Plate plate, RibbedSlabRow row, IReadOnlyList<int>? ribIds,
+        StructuralModel? ribModel, double topping)
+    {
+        var name = plate.Name ?? "";
+        SlabServiceRow Fail(string error) => new(plate.Id, name, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, error);
+        if (Fck(plate.Material) is not { } fck || plate.System is not { RibSpacing: { } s, RibWidth: { } bw, TotalHeight: { } h, Topping: { } hf })
+            return Fail("Laje sem os dados da nervura.");
+        IReadOnlyList<(string Name, Reacao.Solver.IResultState State)> States(CombinationKind kind) => [.. document.Combinations.Where(c => c.Kind == kind)
+            .Select(c => (c.Name, State: set.States.FirstOrDefault(x => x.Name == c.Name)?.State)).Where(x => x.State is not null).Select(x => (x.Name, x.State!))];
+        var (qps, frs) = (States(CombinationKind.ServiceQuasiPermanent), States(CombinationKind.ServiceFrequent));
+        if (qps.Count == 0 || frs.Count == 0)
+            return Fail("Faltam as combinações quase permanente e frequente calculadas: gere as combinações de serviço e calcule de novo.");
+
+        var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
+        var shells = set.Model!.Shells.Where(x => x.Id > first && x.Id <= first + AnalysisModel.PlateShellBlock).ToList();
+        var ribs = (plate with { LocalAxisX = plate.System.Direction ?? plate.LocalAxisX ?? plate.Outline[1] - plate.Outline[0] }).DesignAxes().X;
+        var forces = new ResultDesignForces(set);
+        var gridNodes = ribIds is { Count: > 0 } && ribModel is not null
+            ? ribIds.SelectMany(id => new[] { ribModel.GetMember(id).Start.Id, ribModel.GetMember(id).End.Id }).Distinct().ToList() : [];
+        // Maior momento positivo de uma nervura: grelha pelas estações das nervuras; casca equivalente por metro × entre-eixo.
+        double MaxPositive(string combination, Reacao.Solver.IResultState state) => gridNodes.Count > 0
+            ? ribIds!.SelectMany(id => forces.Stations(id, combination)).Select(f => topping * f.My).DefaultIfEmpty(0).Max()
+            : shells.Select(x => Along(state.Shell(x.Id), x, ribs)).Select(f => Math.Max(f.Mx, f.My) * s).DefaultIfEmpty(0).Max();
+        try
+        {
+            var concrete = new ConcreteDesignParameters(fck);
+            var ecs = plate.Material.ElasticModulus;
+            var criteria = Criteria(document);
+            var d = row.D;
+            var asPos = Math.Max(row.AsPositive, 1e-6);
+            var creep = BeamDeflection.CreepFactor(criteria.LoadingAge / 30.0);
+            // Nervuras numa direção (grelha): o vão é o comprimento ao longo delas, não o menor lado.
+            var alongRibs = plate.Outline.Max(p => Vector3.Dot(p, ribs)) - plate.Outline.Min(p => Vector3.Dot(p, ribs));
+            var lx = CantileverLength(document, plate) is { } overhang ? 2 * overhang
+                : gridNodes.Count > 0 ? alongRibs
+                : Math.Min(plate.Outline.Max(p => p.X) - plate.Outline.Min(p => p.X), plate.Outline.Max(p => p.Y) - plate.Outline.Min(p => p.Y));
+            var analysisFactor = plate.StiffnessFactor < 1 ? Math.Max(plate.StiffnessFactor, 0.4) : 1;
+            // Nós da casca (a capa, na grelha; a casca equivalente, na bidirecional) e as pontas das nervuras.
+            var nodeIds = shells.SelectMany(x => x.Nodes).Select(n => n.Id).Concat(gridNodes).Distinct().ToList();
+            var nodes = nodeIds.Select(id => set.Model.GetNode(id)).ToList();
+
+            SlabServiceRow? worstDeflection = null;
+            foreach (var (qpName, qp) in qps)
+            {
+                var support = SupportPlane(document, plate, qp);
+                var elastic = analysisFactor * nodes.Select(n => Math.Abs(qp.Displacement(n.Id).Uz - support(n.X, n.Y))).DefaultIfEmpty(0).Max();
+                var ma = MaxPositive(qpName, qp);
+                var st = BeamDeflection.TeeStiffness(s, hf, bw, h, d, asPos, Math.Max(ma, 1e-9), concrete, ecs, flangeCompressed: true);
+                var factor = ecs * st.Ic / st.EI;
+                var total = elastic * factor * (1 + creep);
+                if (worstDeflection is null || total > worstDeflection.Deflection)
+                    worstDeflection = new SlabServiceRow(plate.Id, name, lx, elastic, factor, creep, total, lx / 250, ma, 0, 0, 0, 0, null);
+            }
+
+            // Fissura na nervura: σs no estádio II com a mesa comprimida; Acr = bw × (h − d + 7,5φ), sem passar da metade da altura.
+            var (mf, wk) = (0.0, 0.0);
+            foreach (var (frName, fr) in frs)
+            {
+                var m = MaxPositive(frName, fr);
+                if (m <= mf)
+                    continue;
+                var sigma = BeamCracking.SteelStress(s, d, asPos, m);
+                var acr = bw * Math.Min(h - d + 7.5 * Bar, h / 2);
+                (mf, wk) = (m, BeamCracking.Width(Bar, sigma, asPos / acr, concrete).Wk);
+            }
+
+            return worstDeflection! with { MaFrequent = mf, Diameter = Bar, Wk = wk, WkLimit = BeamCracking.Limit(criteria.Exposure) };
+        }
+        catch (Exception e) when (e is ArgumentException or KeyNotFoundException or NotSupportedException)
+        {
+            return Fail("Flecha e fissuras da nervura não calculadas: " + e.Message);
+        }
+    }
+
     // Deslocamento vertical dos apoios sob a laje: plano de mínimos quadrados pelos topos dos pilares (barras verticais que
     // chegam ao nível da laje, até 0,5 m fora do contorno); média com um ou dois pilares; zero sem pilar.
     private static Func<double, double, double> SupportPlane(StructuralModel document, Plate plate, Reacao.Solver.IResultState state)
