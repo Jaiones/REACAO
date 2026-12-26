@@ -119,8 +119,11 @@ public static class ConnectionGenerator
         {
             // A ponta da viga no cálculo decide (João, 22/12): contínua → rígida, liberada → articulada.
             var rigid = Rigid(beam, node, preference.Rigid);
+            var sloped = Math.Abs(Direction(beam, node).Z) > Math.Sin(Math.PI / 180);
             // Rígida soldada na mesa do pilar contínuo: viga soldada direto, com o filete dimensionado pelos elementos finitos.
-            if (rigid && preference.Welded && face == SupportFace.ColumnFlange && !top)
+            // Também quando a chapa estendida cruzaria uma barra de nó vizinho (banzo da tesoura logo acima da viga, galpão IBLab).
+            if (rigid && face == SupportFace.ColumnFlange && !top && (preference.Welded
+                || !sloped && ConnectionInterference.Members(model, ClassicTemplates.ExtendedEndPlate(model, id, node, support.Id, beam.Id, face)).Count > 0))
             {
                 var welded = ClassicTemplates.WeldedBeam(model, id, node, support.Id, beam.Id);
                 return forces is null || ConnectionSizing.GoverningLoads(model, forces, welded) is not { } weldLoads
@@ -134,7 +137,6 @@ public static class ConnectionGenerator
             if (rigid && face == SupportFace.ColumnFlange)
             {
                 // Viga inclinada (pórtico de galpão): joelho com mísula; reta: chapa estendida.
-                var sloped = Math.Abs(Direction(beam, node).Z) > Math.Sin(Math.PI / 180);
                 GenericConnection Make(double t, double d) => sloped
                     ? ClassicTemplates.HaunchedKnee(model, id, node, support.Id, beam.Id, t, d)
                     : ClassicTemplates.ExtendedEndPlate(model, id, node, support.Id, beam.Id, face, t, d);

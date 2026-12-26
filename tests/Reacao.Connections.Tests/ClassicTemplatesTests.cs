@@ -97,6 +97,33 @@ public class ClassicTemplatesTests
     }
 
     [Fact]
+    public void Chapa_estendida_que_cruza_barra_do_no_vizinho_vira_viga_soldada()
+    {
+        // Achado da Revit no galpão IBLab (26/12): a chapa estendida da viga subia pelo banzo da tesoura, 12 cm acima, que
+        // não é da ligação. Aqui a escora 9 (CS 300, nó 12 a 0,40 m acima) desce até 3,25 m, e a chapa estendida da VS 450
+        // sobe até 3 + 0,225 + linha + borda.
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section Profile(string d) => new(d, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, d) };
+        var (n1, n12) = (model.AddNode(1, 0, 0, 3), model.AddNode(12, 0, 0, 3.4));
+        model.AddMember(new Member(1, model.AddNode(10, 0, 0, 0), n1, Profile("CS 300 x 62"), steel));
+        model.AddMember(new Member(7, n1, n12, Profile("CS 300 x 62"), steel));
+        model.AddMember(new Member(8, n12, model.AddNode(11, 0, 0, 6), Profile("CS 300 x 62"), steel));
+        model.AddMember(new Member(2, n1, model.AddNode(2, 6, 0, 3), Profile("VS 450 x 51"), steel));
+        model.AddMember(new Member(9, n12, model.AddNode(13, 6, 0, 3.4), Profile("CS 300 x 62"), steel));
+        Assert.True(3 + H / 2 + ClassicTemplates.RowFromFlange + ClassicTemplates.EndDistance > 3.25);
+
+        var plate = ClassicTemplates.ExtendedEndPlate(model, 1, 1, 1, 2, SupportFace.ColumnFlange);
+        var hit = Assert.Single(ConnectionInterference.Members(model, plate));
+        Assert.Equal((2, 9), (hit.Part, hit.Member));
+        // O gerador solda a viga direto na mesa (nada acima da mesa de cima dela).
+        var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(Rigid: true)).Connections;
+        var welded = Assert.Single(made, x => x.Node == 1 && x.SupportedMember == 2);
+        Assert.Equal(nameof(ClassicTemplates.WeldedBeam), ((GenericConnection)welded).Template);
+        Assert.Empty(ConnectionInterference.Members(model, welded));
+    }
+
+    [Fact]
     public void No_topo_do_pilar_o_pilar_sobe_ate_a_borda_e_ganha_os_dois_enrijecedores()
     {
         var model = Top();
