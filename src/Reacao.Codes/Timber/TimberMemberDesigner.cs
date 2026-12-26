@@ -32,6 +32,14 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         });
     }
 
+    /// <summary>
+    /// Classe da madeira pelo nome do material: o nome inteiro ("D40") ou uma palavra dele ("Eucalipto D40"); nula se
+    /// nenhuma palavra for classe da NBR 7190-1.
+    /// </summary>
+    internal static TimberClass? ClassOf(Material material) =>
+        TimberClasses.Find(material.Name)
+        ?? material.Name.Split([' ', '_', '-', '/', '(', ')', ','], StringSplitOptions.RemoveEmptyEntries).Select(TimberClasses.Find).FirstOrDefault(c => c is not null);
+
     private static MemberCheckResult Refuse(Member m, string id, string message, CriteriaIssueKind kind = CriteriaIssueKind.Error) =>
         new(m.Id, null, [], [new CriteriaIssue(kind, id, message)]);
 
@@ -107,8 +115,8 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         var design = model.EffectiveDesign(m);
         if (design.ExcludeFromDesign)
             return Refuse(m, "FORA_DO_DIMENSIONAMENTO", "Barra fora do dimensionamento.", CriteriaIssueKind.Note);
-        if (TimberClasses.Find(m.Material.Name) is not { } timber)
-            return Refuse(m, "MADEIRA_SEM_CLASSE", $"A madeira \"{m.Material.Name}\" não é uma classe da NBR 7190-1 (D20 a D60, C14 a C50): sem f_c0,k e f_v0,k.");
+        if (ClassOf(m.Material) is not { } timber)
+            return Refuse(m, "MADEIRA_SEM_CLASSE", $"A madeira \"{m.Material.Name}\" não diz a classe da NBR 7190-1 (D20 a D60, C14 a C50), então faltam f_c0,k e f_v0,k. Ponha a classe no nome do material, por exemplo \"Ipê D60\".");
         // Peça composta do modelo (formato 40): a viga vai ao método γ; a coluna de peças afastadas usa a seção das n peças
         // juntas (b = n·b_1, h = h_1, com h na direção z local) e a esbeltez efetiva de 6.8.2 em torno de z.
         var builtUp = model.TimberBuiltUps.FirstOrDefault(b => b.Member == m.Id);
@@ -132,7 +140,7 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         if (all.All(t => t.F.IsZero))
             return Refuse(m, "SEM_ESFORCOS", "Sem esforços da barra nas combinações últimas (ausentes ou todos nulos, como no tirante desligado na compressão).");
 
-        var s = Nbr7190.Strengths(timber, criteria.Load, criteria.Moisture, criteria.Product);
+        var s = Nbr7190.Strengths(timber, criteria.Load, criteria.Moisture, criteria.Product, criteria.Kmod3);
         if (builtUp?.Kind == TimberBuiltUpKind.Beam)
         {
             var (bc, bn) = TimberBuiltUpDesign.Beam(builtUp, timber, s, length, all);
@@ -145,7 +153,7 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         var a = spaced is { } sa ? sa.N * sa.B * sa.H : m.Section.Area;
         var notes = new List<CriteriaIssue>
         {
-            new(CriteriaIssueKind.Note, "MADEIRA_KMOD", $"k_mod = {s.Kmod:0.00} (classe de carregamento {(int)criteria.Load + 1} e de umidade {criteria.Moisture}), γ_w = 1,4 nas tensões normais e 1,8 no cisalhamento.", Nbr7190.Ref("5.8.4 e 5.8.5")),
+            new(CriteriaIssueKind.Note, "MADEIRA_KMOD", $"k_mod = {s.Kmod:0.00#} (classe de carregamento {(int)criteria.Load + 1} e de umidade {criteria.Moisture}{(criteria.Product == TimberProduct.Glued ? $"; k_mod3 = {criteria.Kmod3 ?? Nbr7190.GluedKmod3:0.00##} da madeira colada" : string.Empty)}), γ_w = 1,4 nas tensões normais e 1,8 no cisalhamento.", Nbr7190.Ref(criteria.Product == TimberProduct.Glued ? "5.8.4, 5.8.5 e 6.7.4.9" : "5.8.4 e 5.8.5")),
         };
         // Área líquida (6.3.2 e 6.3.3) pelas ligações de madeira gravadas nas pontas; sem ligação no modelo, a bruta, com nota.
         var (an, netNote) = NetArea(model, m, sec, a, spaced is not null);

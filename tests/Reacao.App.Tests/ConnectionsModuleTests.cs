@@ -53,6 +53,39 @@ public sealed class ConnectionsModuleTests : IDisposable
 
     private SteelConnection Only() => Assert.Single(_s.Vm.Session.Document.Connections);
 
+    // Cortante acima do atrito (NBR 8800, 6.7.2.3): Verificar oferece o dente e o botão o grava; com ele o aviso some.
+    [Fact]
+    public void Checking_a_base_that_slides_offers_the_shear_lug()
+    {
+        var model = ModelFile.FromJson(Frame());
+        model.AddSupport(new Support(model.GetNode(3), [true, true, true, true, true, true]));
+        model.AddSupport(new Support(model.GetNode(2), [true, true, true, true, false, false]));
+        var q = model.AddLoadCase(new LoadCase("Q"));
+        q.Add(new NodalLoad(model.GetNode(1), 5, 0, 60)); // arrancamento: sem compressão não há atrito
+        model.AddCombination("ELU", (q, 1.0));
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(model));
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Members = [1] };
+        Assert.True(_s.Vm.Registry.Run("model.connections"));
+        var c = _s.Vm.Connections!;
+        c.NewKind = c.NewKinds.Single(k => k.Value == "columnBase");
+        c.CreateCommand.Execute(null);
+        Assert.False(c.CanAddLug);
+        _s.Vm.RunAnalysisNow();
+        c.CheckModelCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        Assert.Contains(c.ModelChecks, r => r.Title.StartsWith("Dente de cisalhamento necessário", StringComparison.Ordinal));
+        Assert.True(c.CanAddLug);
+
+        c.AddLugCommand.Execute(null);
+        Assert.Equal("", c.Error);
+        Assert.NotNull(Assert.IsType<ColumnBaseConnection>(Only()).ShearLug);
+        Assert.False(c.CanAddLug);
+        _s.Vm.RunAnalysisNow();
+        c.CheckModelCommand.Execute(null);
+        Assert.False(c.CanAddLug);
+        Assert.DoesNotContain(c.ModelChecks, r => r.Title.StartsWith("Dente de cisalhamento necessário", StringComparison.Ordinal));
+    }
+
     // Base de pilar e emenda (formato 23): criar pela seleção, editar os campos e gravar com Aplicar.
     [Fact]
     public void Creates_and_edits_column_bases_and_splices()
@@ -214,6 +247,31 @@ public sealed class ConnectionsModuleTests : IDisposable
         c.SelectedPart = null;
         Assert.Empty(c.PartSteps);
         Assert.Null(c.Pieces.Selected);
+
+        // Clique na vista: o raio que passa por uma face da chapa escolhe a peça dela na aba Resultados.
+        var plate = c.Pieces.Plates.First(p => c.PartResults.Any(r => r.Part == p.Part));
+        // A face de fora (a de contato fica atrás de outra peça) e perto de um canto, longe dos parafusos.
+        int? Shoot(Vector3[] f, out Vector3 at)
+        {
+            var middle = new Vector3(f.Average(v => v.X), f.Average(v => v.Y), f.Average(v => v.Z));
+            at = f[0] * 0.9 + middle * 0.1;
+            var n = Vector3.Cross(f[1] - f[0], f[2] - f[0]).Normalized();
+            return c.Pieces.PartAt(at + n * 2, n * -1);
+        }
+
+        var center = new Vector3(0, 0, 0);
+        Assert.Contains(plate.Faces.Where(f => f.Length >= 3), f => Shoot(f, out center) == plate.Part);
+        Assert.Null(c.Pieces.PartAt(center + new Vector3(50, 50, 50), new Vector3(0, 0, 1)));
+        c.PickedPart = plate.Part;
+        Assert.Equal(plate.Part, c.SelectedPart?.Part);
+        Assert.Equal(plate.Part, c.Pieces.Selected);
+
+        // Trocar de ligação e voltar não apaga as cores nem a tabela da última conta.
+        var row = c.Selected;
+        c.Selected = null;
+        c.Selected = row;
+        Assert.Equal(parts.Keys.Order(), c.Pieces.Utilization!.Keys.Order());
+        Assert.Equal(parts.Count, c.PartResults.Count);
     }
 
     // Aba Elementos finitos (8.6a, ADR 0162): a rigidez pela malha (ConnectionFem.RotationalStiffness), fora do fio da tela.
@@ -537,6 +595,9 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Equal(trail!.ToText(), c.CheckResult);
 
         typed.Vz = "x";
+        c.CheckForcesCommand.Execute(null);
+        Assert.Equal(_s.L.Format("connections.error.forceRow", typed.Combination), c.Error);
+        (typed.Vz, typed.N) = ("10", "12O"); // letra no lugar do zero: a normal não pode virar zero em silêncio
         c.CheckForcesCommand.Execute(null);
         Assert.Equal(_s.L.Format("connections.error.forceRow", typed.Combination), c.Error);
         c.RemoveForceCommand.Execute(typed);

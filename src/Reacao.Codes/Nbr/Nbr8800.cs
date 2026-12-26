@@ -97,7 +97,10 @@ public static class Nbr8800
     /// </param>
     /// <param name="design">Propriedades de projeto já resolvidas (<c>StructuralModel.EffectiveDesign</c>); nulo = as da própria barra.</param>
     /// <param name="length">Comprimento de referência (m), como o da peça (ADR 00197); nulo = o da barra.</param>
-    public static SlendernessCheck? Slenderness(Member member, bool? compressed = null, double? minRadius = null, MemberDesign? design = null, double? length = null)
+    /// <param name="tensionLimit">Limite de tração do responsável técnico (5.2.8.3); nulo = 300.</param>
+    /// <param name="compressionLimit">Limite de compressão do responsável técnico (5.3.7.2); nulo = 200.</param>
+    public static SlendernessCheck? Slenderness(Member member, bool? compressed = null, double? minRadius = null, MemberDesign? design = null, double? length = null,
+        double? tensionLimit = null, double? compressionLimit = null)
     {
         ArgumentNullException.ThrowIfNull(member);
         design ??= member.Design ?? MemberDesign.Default;
@@ -119,13 +122,13 @@ public static class Nbr8800
         {
             var (ty, tz) = Design.BucklingLengths.Unbraced(design, l);
             var slender = minRadius is { } r ? Math.Max(ty, tz) / r : Math.Max(ty / ry, tz / rz);
-            return new SlendernessCheck(member.Id, false, slender, TensionLimit, design.Pretensioned, Ref("5.2.8.1"));
+            return new SlendernessCheck(member.Id, false, slender, tensionLimit ?? TensionLimit, design.Pretensioned, Ref(tensionLimit is null ? "5.2.8.1" : "5.2.8.3"));
         }
 
         var ly = (design.BucklingY ?? new BucklingAxis()).EffectiveLength(l);
         var lz = Design.BucklingLengths.WeakAxis(design, l);
         var ratio = minRadius is { } rmin ? Math.Max(ly, lz) / rmin : Math.Max(ly / ry, lz / rz);
-        return new SlendernessCheck(member.Id, true, ratio, CompressionLimit, false, Ref("5.3.7.1"));
+        return new SlendernessCheck(member.Id, true, ratio, compressionLimit ?? CompressionLimit, false, Ref(compressionLimit is null ? "5.3.7.1" : "5.3.7.2"));
     }
 
     /// <summary>

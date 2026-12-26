@@ -317,11 +317,40 @@ public sealed class UserProfileRegistry
     private ProfileCatalog? _catalog;
     private ProfileLibrary? _library;
 
-    /// <summary>Registro usado pelo programa.</summary>
+    private readonly UserProfileRegistry? _computer;
+    private IReadOnlyList<UserProfile> _profiles = [];
+    private int _computerVersion;
+
+    /// <summary>Registro do programa: o cadastro do computador e os perfis do arquivo aberto na janela.</summary>
     public static UserProfileRegistry Shared { get; } = new();
 
+    public UserProfileRegistry()
+    {
+    }
+
+    /// <summary>Registro de uma sessão: perfis do arquivo próprios e o cadastro do computador lido de <paramref name="computer"/>.</summary>
+    public UserProfileRegistry(UserProfileRegistry computer)
+    {
+        _computer = computer;
+        _computerVersion = computer.Version;
+    }
+
     /// <summary>Cadastro deste computador (o que a tela de perfis do usuário edita e grava nas preferências).</summary>
-    public IReadOnlyList<UserProfile> Profiles { get; private set; } = [];
+    public IReadOnlyList<UserProfile> Profiles
+    {
+        get
+        {
+            if (_computer is { } c && c.Version != _computerVersion)
+            {
+                _computerVersion = c.Version;
+                _catalog = null;
+                _library = null;
+            }
+
+            return _computer?.Profiles ?? _profiles;
+        }
+        private set => _profiles = value;
+    }
 
     /// <summary>Perfis que vieram no arquivo aberto (formato 37); valem sobre os do computador de mesmo nome.</summary>
     public IReadOnlyList<UserProfile> FromFile { get; private set; } = [];
@@ -336,13 +365,29 @@ public sealed class UserProfileRegistry
     public event EventHandler? Changed;
 
     /// <summary>Catálogo do usuário; nulo sem perfis.</summary>
-    public ProfileCatalog? Catalog => All.Count == 0 ? null : _catalog ??= UserProfiles.ToCatalog(All);
+    public ProfileCatalog? Catalog
+    {
+        get
+        {
+            var all = All; // lê o cadastro do computador antes, que pode limpar o guardado
+            return all.Count == 0 ? null : _catalog ??= UserProfiles.ToCatalog(all);
+        }
+    }
 
     /// <summary>Biblioteca com os catálogos embutidos e, se houver, o do usuário.</summary>
-    public ProfileLibrary Library => _library ??= Catalog is { } c ? new ProfileLibrary(ProfileCatalogs.All.Append(c)) : ProfileLibrary.Embedded;
+    public ProfileLibrary Library
+    {
+        get
+        {
+            var catalog = Catalog;
+            return _library ??= catalog is { } c ? new ProfileLibrary(ProfileCatalogs.All.Append(c)) : ProfileLibrary.Embedded;
+        }
+    }
 
     public void Set(IReadOnlyList<UserProfile> profiles)
     {
+        if (_computer is not null)
+            throw new InvalidOperationException("O cadastro do computador muda no registro do programa, não no da sessão.");
         Profiles = profiles;
         Refresh();
     }

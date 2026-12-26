@@ -11,7 +11,7 @@
   "timber.options.moisture": "Moisture class (k_mod2)",
   "timber.options.moisture.tip": "Service moisture of the member (NBR 7190-1, 5.8.4.2, Table 5).",
   "timber.options.glued": "Glued timber (glulam, CLT, LVL)",
-  "timber.options.glued.tip": "On: βc = 0.1 in the stability of compressed members. Off (sawn or round): βc = 0.2 (NBR 7190-1, 6.5.5).",
+  "timber.options.glued.tip": "On: βc = 0.1 in the stability of compressed members and strengths with k_mod3 = 0.95 (finger joints; 6.7.4.9), editable in the member criterion. Off (sawn or round): βc = 0.2 (NBR 7190-1, 6.5.5).",
   "timber.loadClass.1": "1 — Permanent",
   "timber.loadClass.2": "2 — Long term",
   "timber.loadClass.3": "3 — Medium term",

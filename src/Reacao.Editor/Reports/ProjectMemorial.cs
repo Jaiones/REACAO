@@ -11,6 +11,7 @@ using Reacao.Codes.Trail;
 using Reacao.Connections.Design;
 using Reacao.Connections.Model;
 using Reacao.Core.Model;
+using Reacao.Core.Preprocessing;
 using Reacao.Editor.Results;
 using Reacao.Solver;
 
@@ -87,7 +88,7 @@ public static partial class ProjectMemorial
 
         var chapters = new List<MemorialChapter>();
         if (Wind(document) is { } wind)
-            chapters.Add(wind with { Tables = [.. wind.Tables, .. WindTrace(document)] });
+            chapters.Add(wind with { Tables = [.. wind.Tables, .. WindTrace(document)], Figures = WindFigures(document) });
         if (WindTunnel(document) is { } tunnel)
             chapters.Add(tunnel);
         if (Seismic(document) is { } seismic)
@@ -144,16 +145,23 @@ public static partial class ProjectMemorial
             : [$"Sem combinação última (ELU) no cálculo: as {document.Members.Count} barra(s) não foram verificadas.", .. criteriaErrors];
         if (stale)
             incomplete = string.Join(" ", criteriaErrors.Select(e => e["Critérios: ".Length..]));
+        // Redução da NBR 6120 (6.12): os usos dos pisos ficam gravados, mas a tela da redução é só consulta.
+        if (document.LoadReductionFloors.Any(f => f.Reducible))
+            noUltimate = noUltimate.Append("Redução das cargas variáveis da NBR 6120 (6.12) informada nos pisos e não aplicada: pilares e fundações foram verificados com a carga variável inteira, a favor da segurança.");
         // Barra sem limite de flecha sai "atende" (só com a nota): uma linha com a contagem para não passar despercebido.
         if (results.Count(r => r.Notes.Any(n => n.Id == "FLECHA_NAO_VERIFICADA")) is > 0 and var noDeflection)
             noUltimate = noUltimate.Append($"{noDeflection} barra(s) sem verificação de flecha: sem limite de flecha nos critérios ou sem combinação de serviço (ELS).");
+        // Laje protendida fora do resultado (lançada depois do cálculo) não gera linha nenhuma nas tabelas dela.
+        noUltimate = noUltimate.Concat(document.Plates.Where(p => p.Tendons is { Count: > 0 }
+                && set.Model?.Shells.Any(s => (s.Id - 1) / AnalysisModel.PlateShellBlock == p.Id) != true)
+            .Select(p => $"Laje {Slab(p.Id, p.Name)} (com cabos) sem resultado no último cálculo: não foi verificada. Calcule de novo."));
         var outside = noUltimate.Concat(loadsOutside).Concat(DesignCoverage.Outside(document, slabsChecked: ultimate).Select(WithoutTools)).Concat(set.Messages
             .Where(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning && m.Code != AnalysisRunner.CombinationsMissingCode && m.Code != memoryShort)
             .Select(m => $"Cálculo: {m.Text}").Distinct()).ToList();
         data = data with { Criteria = data.Criteria with { Options = data.Criteria.Options.Select(o => o with { Value = OptionLabel(o.Value) }).ToList() } };
-        var doc = new ApostilaDocument(level, data, elements) { Chapters = chapters, Outside = outside };
+        var doc = new ApostilaDocument(level, data, elements) { Chapters = chapters, Outside = outside, Project = document.Project };
         var conclusion = incomplete ?? (ultimate || document.Members.Count == 0 ? null : "Nada foi verificado: o cálculo não tem combinação última (ELU). Gere as combinações e calcule de novo.");
-        doc = doc with { Opening = [Summary(document, elements, ultimateNames, supports, doc.PendingSummary().Count, conclusion, chapters)] };
+        doc = doc with { Opening = [Summary(document, elements, ultimateNames, supports, doc.PendingSummary().Count, conclusion, chapters, loadsOutside)] };
         if (level != ApostilaLevel.Tutorial)
             return doc;
         var member = exampleMember ?? results.Where(r => r.Checks.Count > 0).MaxBy(r => r.Utilization)?.MemberId ?? document.Members.FirstOrDefault()?.Id;
@@ -237,7 +245,10 @@ public static partial class ProjectMemorial
     {
         if (model.Connections.Count == 0)
             yield break;
-        foreach (var r in ConnectionChecks.Run(model, forces))
+        // Do mesmo cálculo, a verificação já feita pela leitura das ligações (sobre o modelo calculado) vale aqui.
+        var checks = forces is Results.ResultDesignForces rd && rd.Set.Model?.Connections.Count == model.Connections.Count
+            ? rd.ConnectionChecks() : ConnectionChecks.Run(model, forces);
+        foreach (var r in checks)
         {
             var c = r.Connection;
             var name = $"Ligação {c.Id} ({Kind(c)}, nó {c.Node})";
@@ -309,6 +320,7 @@ public static partial class ProjectMemorial
             Group = FoundationGroup,
             Member = null,
             Node = r.Node,
+            Figure = FoundationFigure.Svg(r.Foundation, id => model.Nodes.FirstOrDefault(n => n.Id == id) is { } n ? (n.X, n.Y) : null),
         }).Concat(SlabChecks.PileGroups(model, set).Select(r => ApostilaElement.From(r.Result) with
         {
             Name = $"Grupo de estacas {r.Group.Id} ({r.Piles.Count} estacas de {N(r.Group.Diameter)} m)",
@@ -408,7 +420,7 @@ public static partial class ProjectMemorial
         var paragraphs = new List<string>
         {
             "Coeficientes de pressão externa calculados pelo túnel virtual, com o OpenFOAM instalado pelo usuário: RANS " +
-            "permanente com k-ω SST, edificação isolada em terreno plano, domínio com 5H a montante e 15H a jusante (COST 732). " +
+            "permanente com k-ω SST, edificação isolada em terreno plano, domínio com 10H a montante e 15H a jusante (COST 732, com a entrada no dobro do mínimo). " +
             "O perfil de entrada é o Vk(z) da NBR 6123 pela categoria de rugosidade, com z0 equivalente. O Cp de cada pano é a " +
             "média da pressão nas últimas 40% das iterações sobre ½·Vk(h)², com o desvio padrão (σ) nessas iterações.",
             "O RANS permanente tende a dar menos sucção que a real nas zonas de separação (beirais, cantos e cobertura). Por isso o " +
@@ -468,8 +480,8 @@ public static partial class ProjectMemorial
             foreach (var d in directions)
             {
                 var at = g.Cases.Where(c => c.Case.WindOrigin!.Direction == d).ToList();
-                var zero = at.Single(c => c.Case.WindOrigin!.Cpi == 0).Case.PanelLoads.ToDictionary(l => l.Panel, l => l.Value);
-                foreach (var l in at.Single(c => c.Case.WindOrigin!.Cpi == 1).Case.PanelLoads)
+                var zero = at.First(c => c.Case.WindOrigin!.Cpi == 0).Case.PanelLoads.ToDictionary(l => l.Panel, l => l.Value);
+                foreach (var l in at.First(c => c.Case.WindOrigin!.Cpi == 1).Case.PanelLoads) // o da norma vem antes do "canto"
                     if (zero.TryGetValue(l.Panel, out var l0) && Math.Abs(l.Value - l0) > 1e-12)
                         result[(d, l.Panel)] = -l0 / (l.Value - l0);
             }

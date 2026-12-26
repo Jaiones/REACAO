@@ -70,6 +70,41 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void Armadura_editada_confere_as_duas_faces_e_o_estribo_com_torcao()
+    {
+        // Viga 20 × 50 com 120 kN·m no vão e −100 kN·m no apoio: 4 φ16 embaixo atendem e 2 φ10 em cima não. Antes só a face
+        // da flexão que governa (a de baixo) era comparada, e a viga saía "atende".
+        SectionForces[] stations = [new(0, 0, 0, 100, 0, -100, 0), new(2.5, 0, 0, 0, 0, 120, 0), new(5, 0, 0, -100, 0, 0, 0)];
+        var model = Model(0.20, 0.50, MemberRole.Beam);
+        model.Reinforcements = [new MemberReinforcement(1) { Bottom = new BarSet(4, 0.016), Top = new BarSet(2, 0.010) }];
+        var need = RectangularBeamFlexure.Design(0.20, 0.50, 0.455, 0.045, 100, new ConcreteDesignParameters(30)).As;
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces(stations)));
+        Assert.Equal(need / (2 * Math.PI * 0.01 * 0.01 / 4), r.Checks.Single(k => k.Id == "ARMADURA_ADOTADA").Utilization, 9);
+        Assert.Equal(CheckStatus.Fails, r.Status);
+
+        // Estribo φ6,3 c/ 15 de dois ramos: chega para a cortante e não para ela com 12 kN·m de torção.
+        model.Reinforcements = [new MemberReinforcement(1) { Stirrups = new StirrupSet(0.0063, 0.15) }];
+        double Hoops(double t) => Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces(stations.Select(f => f with { T = t }).ToArray())))
+            .Checks.Single(k => k.Id == "ARMADURA_ADOTADA").Utilization;
+        Assert.True(Hoops(0) < 1);
+        var c = new ConcreteDesignParameters(30);
+        var branch = BeamShear.ModelI(0.20, 0.455, 100, c).AswPerS / 2 + BeamTorsion.Design(0.20, 0.50, 0.045, 12, c).A90PerS;
+        Assert.Equal(branch / (Math.PI * 0.0063 * 0.0063 / 4 / 0.15), Hoops(12), 9);
+        Assert.True(Hoops(12) > 1);
+    }
+
+    [Fact]
+    public void Torcao_soma_com_a_cortante_da_pior_ponta()
+    {
+        // Torção constante e cortante maior na ponta final: V/VRd2 + T/TRd2 vale lá, qualquer que seja o sentido da barra.
+        SectionForces[] stations = [new(0, 0, 0, 40, 10, 0, 0), new(5, 0, 0, -160, 10, 0, 0)];
+        var c = new ConcreteDesignParameters(30);
+        var u = 160 / BeamShear.ModelI(0.20, 0.455, 160, c).VRd2 + 10 / BeamTorsion.Design(0.20, 0.50, 0.045, 10, c).TRd2;
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(Model(0.20, 0.50, MemberRole.Beam), new Forces(stations)));
+        Assert.Equal(u, r.Checks.Single(k => k.Id == "TORCAO").Utilization, 9);
+    }
+
+    [Fact]
     public void TeeBeamUsesTheFlangeForPositiveMomentAndTheWebForNegative()
     {
         // T 20x60 mesa 80x12 do catálogo, C30: M+ = 200 kN·m com a mesa comprimida, M− = −150 kN·m no retângulo 20 × 60.
@@ -286,6 +321,34 @@ public class ConcreteMemberDesignerTests
         Assert.True(Utilization(0.95 * asReq) > 1.0);
         Assert.Equal(phi, k.Trail.Symbols.Single(x => x.Name == "φ").Value, 9);
         Assert.Equal(ecc, k.Trail.Symbols.Single(x => x.Name == "ecc,y").Value, 9);
+    }
+
+    /// <summary>
+    /// Concreto criado fora do catálogo: com o tipo de concreto, a classe vale em qualquer palavra do nome e dá o mesmo
+    /// resultado do C30 do catálogo; sem classe no nome, a barra fica não verificada com a mensagem de como corrigir.
+    /// </summary>
+    [Fact]
+    public void Concreto_fora_do_catalogo_pela_classe_no_nome()
+    {
+        var forces = new Forces([new(0, 0, 0, 150, 0, 0, 0), new(2.5, 0, 0, 0, 0, 120, 0), new(5, 0, 0, -150, 0, 0, 0)]);
+        var reference = Assert.Single(new ConcreteMemberDesigner().Check(Model(0.20, 0.50, MemberRole.Beam), forces));
+        StructuralModel Renamed(string name)
+        {
+            var model = new StructuralModel();
+            var mat = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial() with { Name = name, Kind = MaterialKind.CastInPlaceConcrete };
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 5, 0, 0), new RectangleSection(0.20, 0.50).ToCoreSection(), mat)
+            {
+                Design = new MemberDesign { Role = MemberRole.Beam },
+            });
+            return model;
+        }
+
+        var named = Assert.Single(new ConcreteMemberDesigner().Check(Renamed("Concreto usinado C30"), forces));
+        Assert.Equal(reference.Checks.Single(k => k.Id == "FLEXAO").Utilization, named.Checks.Single(k => k.Id == "FLEXAO").Utilization, 12);
+
+        var nameless = Assert.Single(new ConcreteMemberDesigner().Check(Renamed("Concreto da obra"), forces));
+        Assert.Equal(CheckStatus.NotChecked, nameless.Status);
+        Assert.Contains("Concreto C30", Assert.Single(nameless.Notes, n => n.Id == "CONCRETO_SEM_FCK").Message, StringComparison.Ordinal);
     }
 
     [Fact]

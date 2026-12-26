@@ -12,7 +12,14 @@ namespace Reacao.Connections.Design;
 /// <param name="Moment">M_Sd no eixo de maior inércia do pilar.</param>
 /// <param name="Shear">V_Sd (resultante das duas cortantes).</param>
 /// <param name="Result">Resultado da NBR 8800, 6.7.</param>
-public sealed record ColumnBaseCheck(string Combination, double Axial, double Moment, double Shear, ColumnBaseResult Result);
+public sealed record ColumnBaseCheck(string Combination, double Axial, double Moment, double Shear, ColumnBaseResult Result)
+{
+    /// <summary>|V_y| e |V_z| no eixo do pilar, de que <see cref="Shear"/> é a resultante (o dente leva cada uma de um jeito).</summary>
+    public double Vy { get; init; }
+
+    /// <inheritdoc cref="Vy"/>
+    public double Vz { get; init; }
+}
 
 /// <summary>
 /// Base de pilar montada (roteiro 8.2c, ADR 0161) sobre <see cref="Nbr8800ColumnBase"/>: as cotas do perfil I de
@@ -55,10 +62,17 @@ public static class ColumnBaseDesign
     /// </summary>
     public static (ColumnBaseCheck? Check, string? Problem) Governing(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
     {
+        var (checks, problem) = Each(model, forces, c);
+        return (checks.OrderBy(x => x.Result.Ok ? 1 : 0).ThenByDescending(x => x.Result.Trail.Verdict?.Utilization ?? 0).FirstOrDefault(), problem);
+    }
+
+    /// <summary>A base em cada combinação última, ou o motivo de não verificar (lista vazia).</summary>
+    internal static (IReadOnlyList<ColumnBaseCheck> Checks, string? Problem) Each(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
+    {
         var (b, problem) = Build(model, c);
         if (b is null)
         {
-            return (null, problem);
+            return ([], problem);
         }
 
         var lying = model.Members.First(m => m.Id == c.Column).Section.AxisOnLocalY == SectionAxis.Y;
@@ -70,46 +84,93 @@ public static class ColumnBaseDesign
                 {
                     var f = e.Forces;
                     var (n, m, v) = (-f.N, Math.Abs(lying ? f.Mz : f.My), Math.Sqrt(f.Vy * f.Vy + f.Vz * f.Vz));
-                    return new ColumnBaseCheck(e.Combination, n, m, v, WithLug(c, b, n, m, v, Nbr8800ColumnBase.Check(b, n, m, v)));
+                    return new ColumnBaseCheck(e.Combination, n, m, v, WithLug(c, b, n, m, Math.Abs(f.Vy), Math.Abs(f.Vz), Nbr8800ColumnBase.Check(b, n, m, v))) { Vy = Math.Abs(f.Vy), Vz = Math.Abs(f.Vz) };
                 })
                 .ToList();
         }
         catch (ArgumentException e)
         {
             // Combinação que a 6.7 não cobre (sem força axial): a base fica não verificada, sem derrubar as outras ligações.
-            return (null, $"Ligação {c.Id}: {e.Message}");
+            return ([], $"Ligação {c.Id}: {e.Message}");
         }
 
-        if (checks.Count == 0)
-        {
-            return (null, $"Ligação {c.Id}: sem combinação última com esforços no pilar {c.Column}.");
-        }
-
-        return (checks.OrderBy(x => x.Result.Ok ? 1 : 0).ThenByDescending(x => x.Result.Trail.Verdict?.Utilization ?? 0).First(), null);
+        return (checks, checks.Count == 0 ? $"Ligação {c.Id}: sem combinação última com esforços no pilar {c.Column}." : null);
     }
 
     /// <summary>Espessura da argamassa sob a placa, e_n de 6.7.2.4 (m).</summary>
     // shortcut: 25 mm fixos porque o modelo não grava a argamassa; ler da ligação quando o formato tiver o campo.
     public const double Grout = 0.025;
 
+    /// <summary>Perna do filete de cada lado do dente: o máximo que a borda mais fina permite (NBR 8800, 6.2.6.2), em mm inteiro, ao menos 6 mm.</summary>
+    public static double LugWeldLeg(ShearLug lug, double plateThickness) =>
+        Math.Max(0.006, Math.Floor(Nbr8800Connections.MaxFilletLeg(Math.Min(lug.Thickness, plateThickness)) * 1000 + 1e-6) / 1000);
+
+    /// <summary>O dente com placa de <paramref name="plateThickness"/> atende a V_y e V_z (<see cref="LugCheck"/>).</summary>
+    internal static bool LugHolds(ColumnBaseConnection c, ShearLug lug, double plateThickness, double vy, double vz) =>
+        LugCheck(c, lug, plateThickness, vy, vz).Ok;
+
     /// <summary>
-    /// Com dente de cisalhamento, a cortante que o atrito não leva (6.7.2.3) vai para o dente (6.7.2.4): a base passa se só a
-    /// cortante falhava, o dente resiste a V_Sd e a espessura dele não fica abaixo de t_pv,min.
+    /// Com dente de cisalhamento, a cortante que o atrito não leva (6.7.2.3) vai toda para o dente (6.7.2.4): a base passa se
+    /// só a cortante falhava e o dente atende. O dente fica no plano x–z do pilar (normal y): a cortante y apoia na face dele
+    /// (6.7.2.4, com t_pv,min), a z só na borda (σ_c,Rd·(b_v − e_n)·t_pv), as duas somadas linearmente; o filete dos dois lados
+    /// leva a cortante e o momento V_y·(e_n + (b_v − e_n)/2) como binário entre os dois cordões (6.2.5.1).
     /// </summary>
-    private static ColumnBaseResult WithLug(ColumnBaseConnection c, ColumnBase b, double n, double m, double v, ColumnBaseResult r)
+    private static ColumnBaseResult WithLug(ColumnBaseConnection c, ColumnBase b, double n, double m, double vy, double vz, ColumnBaseResult r)
     {
+        var v = Math.Sqrt(vy * vy + vz * vz);
         if (r.Ok || c.ShearLug is not { } lug || v <= r.ShearResistance || Nbr8800ColumnBase.Check(b, n, m, 0) is not { Ok: true } rest)
         {
             return r;
         }
 
         r = rest; // com o dente, o atrito sai da conta
-        var (shear, tmin, _) = Nbr8800ColumnBase.ShearLug(lug.Depth, lug.Width, Grout, c.Fck, ConnectionMaterials.Steel(c.PlateSteel), v, c.PlateThickness);
-        var ok = shear.Trail.Verdict!.Ok && tmin <= lug.Thickness && tmin <= c.PlateThickness;
-        r.Trail.Add(shear.Trail);
-        r.Trail.Verdict = new TrailVerdict(ok, Math.Max(r.Trail.Verdict?.Utilization ?? 0, Math.Max(shear.Trail.Verdict.Utilization, tmin / lug.Thickness)));
-        r.Trail.Comment = ok ? "Cortante no dente de cisalhamento (6.7.2.4); demais condições de 6.7.1.5 atendidas."
-            : $"Dente de cisalhamento insuficiente (6.7.2.4): V_Rd = {shear.Resistance:F1} kN, t_pv,min = {tmin * 1000:F1} mm.";
-        return r with { Ok = ok };
+        var check = LugCheck(c, lug, c.PlateThickness, vy, vz);
+        foreach (var s in check.Steps)
+        {
+            r.Trail.Add(s);
+        }
+
+        r.Trail.Verdict = new TrailVerdict(check.Ok, Math.Max(r.Trail.Verdict?.Utilization ?? 0, check.Utilization));
+        r.Trail.Comment = check.Ok ? "Cortante no dente de cisalhamento (6.7.2.4); demais condições de 6.7.1.5 atendidas." : check.Comment;
+        return r with { Ok = check.Ok };
+    }
+
+    /// <summary>
+    /// O dente com placa de base de <paramref name="plateThickness"/> sob V_y (na face) e V_z (na borda): concreto, espessura
+    /// mínima (6.7.2.4) e solda (6.2.5.1), como descrito em <see cref="WithLug"/>.
+    /// </summary>
+    internal static (bool Ok, double Utilization, IReadOnlyList<CalcStep> Steps, string Comment) LugCheck(ColumnBaseConnection c, ShearLug lug, double plateThickness, double vy, double vz)
+    {
+        var v = Math.Sqrt(vy * vy + vz * vz);
+        var (face, tmin, _) = Nbr8800ColumnBase.ShearLug(lug.Depth, lug.Width, Grout, c.Fck, ConnectionMaterials.Steel(c.PlateSteel), vy, plateThickness);
+        var edge = face.Resistance / lug.Width * lug.Thickness;
+        var bearing = vy / face.Resistance + vz / edge;
+        var leg = LugWeldLeg(lug, plateThickness);
+        var moment = vy * (Grout + (lug.Depth - Grout) / 2);
+        // Cada cordão: força por metro do binário (braço entre os centros das gargantas, t + 2·d_w/3) e da cortante.
+        var (qm, qv) = (moment / ((lug.Thickness + 2 * leg / 3) * lug.Width), v / (2 * lug.Width));
+        var weld = Nbr8800Connections.FilletWeld(leg, 2 * lug.Width, 485e3, force: Math.Sqrt(qm * qm + qv * qv) * 2 * lug.Width);
+        weld.Trail.Id = "nbr8800.base.soldadente";
+        weld.Trail.Title = "Solda do dente de cisalhamento na placa de base";
+        var steps = new List<CalcStep> { face.Trail };
+        if (vz > 1e-9)
+        {
+            steps.Add(new CalcStep
+            {
+                Id = "nbr8800.base.dente.borda",
+                Title = "Dente de cisalhamento: cortante no plano dele, pela borda",
+                Formula = "V_y/V_Rd,face + V_z/V_Rd,borda ≤ 1; V_Rd,borda = σ_c,Rd·(b_v − e_n)·t_pv",
+                Value = edge,
+                Unit = "kN",
+                Norm = Nbr8800.Ref("6.7.2.4"),
+                Verdict = new TrailVerdict(bearing <= 1 + 1e-9, bearing),
+            });
+        }
+
+        steps.Add(weld.Trail);
+        var ok = bearing <= 1 + 1e-9 && tmin <= lug.Thickness && tmin <= plateThickness && weld.Trail.Verdict!.Ok;
+        var worst = new[] { bearing, tmin / lug.Thickness, weld.Trail.Verdict!.Utilization }.Max();
+        return (ok, worst, steps,
+            $"Dente de cisalhamento insuficiente (6.7.2.4): aproveitamento {bearing:F2} no concreto, t_pv,min = {tmin * 1000:F1} mm, solda {weld.Trail.Verdict.Utilization:F2}.");
     }
 }

@@ -94,6 +94,7 @@ internal static class ModelReader
                     ZJustification.Bottom => RevitJustification.Bottom,
                     _ => RevitJustification.Centroid,
                 },
+                Purlin = bar.StructuralUsage == StructuralInstanceUsage.Purlin,
                 ReleasesAtStart = atStart,
                 ReleasesAtEnd = atEnd,
             });

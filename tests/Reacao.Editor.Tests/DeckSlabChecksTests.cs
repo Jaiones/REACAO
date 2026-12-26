@@ -12,7 +12,7 @@ public sealed class DeckSlabChecksTests
 {
     private const double L = 3, W = 2.4, Q = 5, E = 26_838_405;
 
-    private static StructuralModel Deck()
+    internal static StructuralModel Deck()
     {
         var m = new StructuralModel();
         var c30 = new Material("C30", E, 25, E / 2.4) { Kind = MaterialKind.CastInPlaceConcrete };

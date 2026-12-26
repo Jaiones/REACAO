@@ -16,7 +16,7 @@ public sealed class PunchingColumnsTests
 
     private static readonly Material C30 = new("C30", 26_838_405, 25, 26_838_405 / 2.4) { Kind = MaterialKind.CastInPlaceConcrete };
 
-    private static StructuralModel Slab(bool below, bool above, bool flipped, double onTop, double pressure = 10, Material? material = null, bool bounds = true)
+    internal static StructuralModel Slab(bool below, bool above, bool flipped, double onTop, double pressure = 10, Material? material = null, bool bounds = true)
     {
         var m = new StructuralModel();
         m.SetPlate(new Plate(1, [new(0, 0, 0), new(L, 0, 0), new(L, L, 0), new(0, L, 0)], 0.2, C30, 0.5) { LocalAxisX = new Vector3(1, 0, 0) });

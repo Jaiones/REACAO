@@ -156,7 +156,8 @@ internal sealed partial class ModelWriter(Document doc, RevitPackage package)
                 _warnings.Add($"Material {wanted.Name}: o pacote não traz o módulo de elasticidade; complete no Revit antes de calcular nele.");
             material.SetMaterialAspectByPropertySet(MaterialAspect.Structural, PropertySetElement.Create(doc, asset).Id);
         }
-        else
+        // O que fica sob a capa da laje aliviada é só o nome do sistema, não um material para calcular.
+        else if (package.Slabs.All(l => l.LowerMaterial != wanted.Name))
         {
             _warnings.Add($"Material {wanted.Name}: o pacote não traz as propriedades mecânicas; complete no Revit antes de calcular nele.");
         }
@@ -182,6 +183,9 @@ internal sealed partial class ModelWriter(Document doc, RevitPackage package)
                 _ => ZJustification.Center,
             }));
         }
+
+        if (bar.Purlin && instance.get_Parameter(BuiltInParameter.INSTANCE_STRUCT_USAGE_PARAM) is { IsReadOnly: false } usage)
+            usage.Set((int)StructuralInstanceUsage.Purlin);
 
         doc.Regenerate();
         Turn(instance, bar);

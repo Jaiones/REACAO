@@ -46,6 +46,13 @@ public sealed record BeamDetailingResult(double Shift, IReadOnlyList<DetailedBar
     public bool Ok => Checks.All(c => c.Ok);
 }
 
+/// <summary>Pilar no apoio extremo da viga, medido do nó ao longo do eixo dela: até a face de fora e até a de dentro (m).</summary>
+public readonly record struct EndSupport(double Outer, double Inner)
+{
+    /// <summary>Largura do pilar na direção da viga.</summary>
+    public double Width => Outer + Inner;
+}
+
 /// <summary>
 /// Detalhamento de viga de um tramo pela ABNT NBR 6118:2023 a partir das armaduras adotadas (as que quem projeta escolhe
 /// ou edita): decalagem a_ℓ do modelo I (17.4.2.2-c), cobertura do diagrama de tração com o ponto de corte de cada
@@ -53,22 +60,25 @@ public sealed record BeamDetailingResult(double Shift, IReadOnlyList<DetailedBar
 /// 18.3, com Rsd = Md/z e z = 0,9d), barras que chegam aos apoios (18.3.2.4-c: 1/3 ou 1/4 da do vão, no mínimo duas),
 /// ganchos em ângulo reto com ponta de 8φ e pino da Tabela 9.1 (9.4.2.3), estribos fechados com ganchos a 135° e ponta
 /// de 5φt ≥ 5 cm (9.4.6.1), espaçamento máximo e diâmetro do estribo (18.3.3.2). Aço CA-50.
-/// shortcut: um tramo por barra do modelo, medido entre os nós (largura dos apoios não modelada: as pontas ficam a um
-/// cobrimento do eixo); barras dobradas e emendas por traspasse ficam fora.
+/// Um tramo por barra do modelo, medido entre os nós. Num apoio extremo com pilar (startSupport e endSupport de Detail), a barra vai até a face de fora do pilar menos o cobrimento e a ancoragem é conferida
+/// com o trecho reto dentro dele; sem pilar, a ponta fica a um cobrimento do nó. crossBottom e crossTop descem a camada
+/// de cada face pelo φ da viga que a cruza nos nós (ConcreteMemberDesigner.CrossOffsets). Barras dobradas ficam fora.
 /// </summary>
 public static class BeamDetailing
 {
     private const double Fyk = 500_000;
 
     public static BeamDetailingResult Detail(double length, double b, double h, double cover, IReadOnlyList<BeamEnvelopePoint> envelope,
-        AdoptedBars bottom, AdoptedBars? top, AdoptedStirrups stirrups, ConcreteDesignParameters concrete)
+        AdoptedBars bottom, AdoptedBars? top, AdoptedStirrups stirrups, ConcreteDesignParameters concrete,
+        EndSupport startSupport = default, EndSupport endSupport = default, double crossBottom = 0, double crossTop = 0)
     {
         if (!(length > 0 && b > 0 && h > 0 && cover > 0 && envelope.Count >= 2 && bottom.Count >= 2 && bottom.Diameter > 0 && stirrups.Diameter > 0
               && stirrups.Spacing > 0 && stirrups.Legs >= 2 && (top is null || (top.Count >= 2 && top.Diameter > 0))))
             throw new ArgumentException("Exige vão, seção, cobrimento, envoltória com dois pontos, duas barras ou mais por face e estribo válido.");
         var points = envelope.OrderBy(p => p.X).ToList();
         var fyd = Nbr6118.Fyd(Fyk);
-        var d = h - cover - stirrups.Diameter - bottom.Diameter / 2;
+        // Viga que passa por baixo das barras da viga que a cruza nos nós: cada face perde o φ dela em altura útil.
+        var d = h - cover - stirrups.Diameter - bottom.Diameter / 2 - crossBottom;
         var z = 0.9 * d;
         var vMax = points.Max(p => Math.Abs(p.V));
         var shear = BeamShear.ModelI(b, d, vMax, concrete);
@@ -91,7 +101,7 @@ public static class BeamDetailing
 
         // Face superior: negativas cortadas, duas corridas (porta-estribos); sem negativo, 2 φ 8 construtivas.
         var upper = top ?? new AdoptedBars(2, 0.008);
-        var dTop = h - cover - stirrups.Diameter - upper.Diameter / 2;
+        var dTop = h - cover - stirrups.Diameter - upper.Diameter / 2 - crossTop;
         var asNeg = mNegMax > 0 ? Required(b, h, dTop, cover + stirrups.Diameter + bottom.Diameter / 2, mNegMax, concrete) : 0;
         if (mNegMax > 0)
             checks.Add(new("AS_SUPERIOR", "Armadura superior adotada cobre a de flexão (já com a mínima)", "17.2.2 e 17.3.5.2", asNeg * 1e4, upper.Area * 1e4, "cm²",
@@ -105,8 +115,11 @@ public static class BeamDetailing
         var atSupport = new AdoptedBars(toSupports, bottom.Diameter);
         var lbNec = Anchorage.Necessary(bottom.Diameter, concrete, shift / d * vEnd / fyd, atSupport.Area, AnchorageEnd.Hook, Fyk);
         var anchorage = Math.Max(Math.Max(lbNec, MandrelDiameter(bottom.Diameter) / 2 + 5.5 * bottom.Diameter), 0.060);
+        // Trecho reto dentro do pilar: da face de dentro até a ponta, a um cobrimento da face de fora (o menor dos dois
+        // apoios com pilar); sem pilar, o apoio não tem largura no modelo e fica sem comparação.
+        var room = new[] { startSupport, endSupport }.Where(e => e.Width > 0).Select(e => e.Width - cover).DefaultIfEmpty(double.NaN).Min();
         checks.Add(new("ANCORAGEM_APOIO", "Ancoragem das barras inferiores a partir da face do apoio extremo (com gancho)", "18.3.2.4.1",
-            anchorage, double.NaN, "m", true));
+            anchorage, room, "m", double.IsNaN(room) || room >= anchorage - 1e-9));
 
         // Estribos: Asw/s, diâmetro de 5 mm a bw/10 e espaçamento máximo (18.3.3.2).
         checks.Add(new("ESTRIBOS", "Estribos adotados cobrem Asw/s (modelo I, já com a mínima)", "17.4.2.2 e 17.4.1.1.1",
@@ -129,7 +142,7 @@ public static class BeamDetailing
         // diagrama decalado passa da capacidade das que ficam, com ℓb e 10φ (Figura 18.3).
         IEnumerable<DetailedBar> Face(bool isBottom, AdoptedBars set, int full, Func<double, double> moment)
         {
-            var ends = (Start: cover, End: length - cover);
+            var ends = (Start: cover - startSupport.Outer, End: length - cover + endSupport.Outer);
             var hook = HookExtra(set.Diameter);
             var straight = ends.End - ends.Start;
             yield return new DetailedBar("", isBottom, Math.Min(full, set.Count), set.Diameter, ends.Start, ends.End, true, true, straight + 2 * hook,

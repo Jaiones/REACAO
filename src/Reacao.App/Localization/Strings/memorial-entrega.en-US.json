@@ -1,0 +1,14 @@
+{
+  "memorial.cover.title": "Incomplete cover",
+  "memorial.cover.missing": "The report cover will be missing: {0}. Fill it in under Settings > Project data before delivering.",
+  "memorial.cover.fill": "Fill in now",
+  "memorial.cover.anyway": "Generate anyway",
+  "memorial.cover.opened": "Fill in the project data and generate the report again.",
+  "memorial.cover.work": "project",
+  "memorial.cover.client": "client",
+  "memorial.cover.location": "location",
+  "memorial.cover.engineer": "engineer of record",
+  "memorial.cover.registration": "professional registration",
+  "memorial.cover.revision": "revision",
+  "memorial.cover.date": "date"
+}
