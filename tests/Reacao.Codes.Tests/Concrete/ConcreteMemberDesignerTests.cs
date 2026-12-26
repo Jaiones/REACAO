@@ -35,6 +35,24 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void Viga_sob_laje_de_malha_grossa_fica_com_pendencia()
+    {
+        // Viga de 6 m na borda de uma laje 6 × 4: malha de 1 m (> ℓ/12 = 0,5 m) deixa a viga com esforço a menos
+        // (comparação com o prédio de 16 pavimentos da UFRJ, frente de memoriais); 0,4 m não.
+        var forces = new Forces([new(0, 0, 0, 100, 0, -60, 0), new(3, 0, 0, 0, 0, 60, 0), new(6, 0, 0, -100, 0, -60, 0)]);
+        Assert.DoesNotContain(new ConcreteMemberDesigner().Check(Model(0.20, 0.50, MemberRole.Beam, 6), forces).Single().Notes,
+            n => n.Id == "MALHA_LAJE_GROSSA");
+        foreach (var (mesh, coarse) in new[] { (1.0, true), (0.4, false) })
+        {
+            var model = Model(0.20, 0.50, MemberRole.Beam, 6);
+            var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+            model.SetPlate(new Plate(1, [new(0, 0, 0), new(6, 0, 0), new(6, 4, 0), new(0, 4, 0)], 0.12, concrete, mesh));
+            var r = new ConcreteMemberDesigner().Check(model, forces).Single();
+            Assert.Equal(coarse, r.Notes.Any(n => n.Id == "MALHA_LAJE_GROSSA" && PendingChecks.IsPending(n)));
+        }
+    }
+
+    [Fact]
     public void BeamMatchesFlexureAndShear()
     {
         // Viga 20 × 50, C30, CAA II: cobrimento 3 cm (Tabela 7.2) + 1,5 cm → d = 0,455 m.
