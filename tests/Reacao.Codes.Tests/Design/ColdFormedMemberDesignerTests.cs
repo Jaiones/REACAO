@@ -33,6 +33,11 @@ public class ColdFormedMemberDesignerTests
     private static CatalogProfile Largest(ProfileShape shape) => ProfileCatalogs.All.SelectMany(c => c.Families)
         .First(f => f.Shape == shape).Profiles.MaxBy(p => p["bw"])!;
 
+    private sealed class Ends(NetSectionData data) : INetSections
+    {
+        public NetSectionData? At(int member, bool atStart) => data;
+    }
+
     private static StructuralModel Purlin(CatalogProfile? profile = null, Material? material = null)
     {
         var model = new StructuralModel();
@@ -129,13 +134,13 @@ public class ColdFormedMemberDesignerTests
     {
         // Anexo D da NBR 14762:2010, Tabela D.2 (U enrijecido, mesa não conectada, uma mesa carregada, força de
         // extremidade: C = 4,3, C_r = 0,14, C_c = 0,35, C_h = 0,02), conta à mão com c = 50 mm e reação de 3 kN.
-        StructuralModel Model(string? bearing)
+        StructuralModel Model(string? bearing, Dictionary<string, string>? extra = null)
         {
             var model = new StructuralModel();
             model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), Ue.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
             {
                 Design = new MemberDesign { Role = MemberRole.Purlin, LateralBuckling = new() { Top = new() { BracePositions = [2.0, 4.0] }, Bottom = new() { BracePositions = [2.0, 4.0] } } },
-                Criterion = bearing is null ? null : new CriterionLink("terça") { Options = new Dictionary<string, string> { [ColdFormedKeys.BearingLength] = bearing } },
+                Criterion = bearing is null ? null : new CriterionLink("terça") { Options = new Dictionary<string, string>(extra ?? []) { [ColdFormedKeys.BearingLength] = bearing } },
             });
             return model;
         }
@@ -157,8 +162,34 @@ public class ColdFormedMemberDesignerTests
         Assert.Contains(inner.Notes, n => n.Id == PendingChecks.ColdFormedInteriorCrippling && PendingChecks.IsPending(n));
 
         // Terça tracionada (escora do contraventamento): sem os furos das pontas, a seção líquida fica pendente (9.6.2).
-        var pulled = Assert.Single(new SteelMemberDesigner().Check(Model(null), new Forces([new(0, 10, 0, 0, 0, 0, 0), new(6, 10, 0, 0, 0, 0, 0)])));
+        var pulled = Assert.Single(new SteelMemberDesigner().Check(Model(null), new Forces([new(0, 40, 0, 0, 0, 0, 0), new(6, 40, 0, 0, 0, 0, 0)])));
         Assert.Contains(pulled.Pending(), n => n.Id == "TRACAO_SEM_FUROS");
+
+        // Com A_n/A_g = 0,8 e C_t = 0,9 no critério: N_t,Rd = min(A·f_y/1,10; A_n·f_u/1,35; C_t·A_n·f_u/1,65), sem pendência.
+        var holed = Model("0.05", new() { [TensionKeys.NetRatio] = "0.8", [TensionKeys.Ct] = "0.9" });
+        var given = Assert.Single(new SteelMemberDesigner().Check(holed, new Forces([new(0, 10, 0, 0, 0, 0, 0), new(6, 10, 0, 0, 0, 0, 0)])));
+        var area = Ue.Properties.Area;
+        var ntrd = Math.Min(area * 345e3 / 1.10, Math.Min(0.8 * area * 450e3 / 1.35, 0.9 * 0.8 * area * 450e3 / 1.65));
+        Assert.Equal(10 / ntrd, given.Checks.Single(x => x.Id == "nbr14762.tracao").Utilization, 9);
+        Assert.DoesNotContain(given.Notes, n => n.Id == "TRACAO_SEM_FUROS");
+
+        // Ligação das pontas no modelo (chapa de apoio da terça, dois parafusos de 12 mm na alma, a 60 mm, numa seção só):
+        // A_n = 0,9·(A − 2·d_f·t) e C_t = 2,5·d/g da chapa equivalente, com g = A/t − 60 mm (e_1 + e_2 maior que o passo).
+        var tw = Ue.Dimensions["t"] / 1000;
+        var cleat = new NetSectionData(0.0135, [new NetChain([tw, tw], [])]) { BoltDiameter = 0.012, Gauge = 0.06 };
+        var bolted = Assert.Single(new SteelMemberDesigner(new Ends(cleat)).Check(Model(null), new Forces([new(0, 10, 0, 0, 0, 0, 0), new(6, 10, 0, 0, 0, 0, 0)])));
+        var an = 0.9 * (area - 2 * 0.0135 * tw);
+        var ct = 2.5 * 0.012 / (area / tw - 0.06);
+        Assert.Equal(10 / Math.Min(area * 345e3 / 1.10, Math.Min(an * 450e3 / 1.35, ct * an * 450e3 / 1.65)), bolted.Checks.Single(x => x.Id == "nbr14762.tracao").Utilization, 9);
+        Assert.Contains(bolted.Notes, n => n.Id == "TRACAO_PELA_LIGACAO");
+
+        // Flexo-tração (9.9) com o momento no meio do vão: fora da região da ligação, A_n0 = A (9.6.2), e o N_t,Rd da
+        // interação é o da seção bruta, min(A·f_y/1,10; A·f_u/1,35; A·f_u/1,65); a área líquida só nas pontas.
+        var bent = Assert.Single(new SteelMemberDesigner(new Ends(cleat)).Check(Model(null),
+            new Forces([new(0, 10, 0, 3, 0, 0, 0), new(3, 10, 0, 0, 0, 4.5, 0), new(6, 10, 0, -3, 0, 0, 0)])));
+        var gross = Math.Min(area * 345e3 / 1.10, area * 450e3 / 1.65);
+        Assert.Equal(10 / gross + bent.Checks.Single(x => x.Id == "nbr14762.flexao.x").Utilization, bent.Checks.Single(x => x.Id == "nbr14762.interacao").Utilization, 6);
+        Assert.DoesNotContain(bolted.Notes, n => n.Id == "TRACAO_SEM_FUROS");
 
         var web = Assert.Single(new SteelMemberDesigner().Check(Model(null), forces));
         Assert.DoesNotContain(web.Checks, c => c.Id == "nbr14762.enrugamento");
@@ -744,5 +775,45 @@ public class ColdFormedMemberDesignerTests
         var t = share * 0.6 * 345e3 / Nbr8800.GammaA1 * Ue.Properties.J / ((ColdFormedLippedChannelSection)Ue.Section).T;
         var r = new SteelMemberDesigner().Check(Purlin(), new Forces([new(3, 0, 0, 0, t, 2, 0)])).Single();
         Assert.Equal([note], r.Notes.Select(n => n.Id).Where(id => id.StartsWith("TORCAO", StringComparison.Ordinal)));
+    }
+
+    private sealed class PerMember(Dictionary<int, SectionForces[]> stations) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations => [new("ELU", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => stations.GetValueOrDefault(memberId) ?? [];
+    }
+
+    [Fact]
+    public void Terca_continua_verifica_o_apoio_interno_pela_forca_interna()
+    {
+        // NBR 14762:2010, Anexo D, Tabela D.2 (U enrijecido, mesa não conectada, uma mesa carregada): no apoio interno da
+        // terça contínua de dois vãos de 6 m, a reação é a soma das cortantes dos dois lados (4,5 + 4,5 = 9 kN) e vale a
+        // força interna (C = 15,8; C_r = 0,23; C_c = 0,14; C_h = 0,01); na ponta de fora, a de extremidade com 3 kN.
+        var model = new StructuralModel();
+        var (a, b, c) = (model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), model.AddNode(3, 12, 0, 0));
+        Member Purlin(int id, Node i, Node j) => model.AddMember(new Member(id, i, j, Ue.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Purlin, LateralBuckling = new() { Top = new() { BracePositions = [2.0, 4.0] }, Bottom = new() { BracePositions = [2.0, 4.0] } } },
+            Criterion = new CriterionLink("terça") { Options = new Dictionary<string, string> { [ColdFormedKeys.BearingLength] = "0.05" } },
+        });
+        Purlin(1, a, b);
+        Purlin(2, b, c);
+        var forces = new PerMember(new()
+        {
+            [1] = [new(0, 0, 0, 3, 0, 0, 0), new(2.25, 0, 0, 0, 0, 3.4, 0), new(6, 0, 0, -4.5, 0, -4.5, 0)],
+            [2] = [new(0, 0, 0, 4.5, 0, -4.5, 0), new(3.75, 0, 0, 0, 0, 3.4, 0), new(6, 0, 0, -3, 0, 0, 0)],
+        });
+        var r = new SteelMemberDesigner().Check(model, forces, [1]).Single();
+
+        var ue = (ColdFormedLippedChannelSection)Ue.Section;
+        var h = ue.Bw - 2 * (ue.T + ue.InnerRadius);
+        var steel = new CodeSteel(345e3, 450e3, 200e6, 77e6);
+        var interior = Nbr14762Members.WebCrippling(Nbr14762Members.CripplingSection.LippedChannel, h, ue.T, ue.InnerRadius, 0.05, steel, 9, interior: true);
+        var end = Nbr14762Members.WebCrippling(Nbr14762Members.CripplingSection.LippedChannel, h, ue.T, ue.InnerRadius, 0.05, steel, 3);
+        var frd = 15.8 * ue.T * ue.T * 345e3 * (1 - 0.23 * Math.Sqrt(ue.InnerRadius / ue.T)) * (1 + 0.14 * Math.Sqrt(0.05 / ue.T)) * (1 - 0.01 * Math.Sqrt(h / ue.T)) / 1.35;
+        Assert.Equal(frd, interior.Value, 6);
+        Assert.Equal(Math.Max(9 / interior.Value, 3 / end.Value), r.Checks.Single(x => x.Id == "nbr14762.enrugamento").Utilization, 9);
+        Assert.DoesNotContain(r.Notes, n => n.Id == PendingChecks.ColdFormedInteriorCrippling);
     }
 }

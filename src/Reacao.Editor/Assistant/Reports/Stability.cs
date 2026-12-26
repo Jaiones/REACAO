@@ -38,7 +38,8 @@ public static partial class AssistantReports
         // O que a NBR 8800 (4.10.7) pede dos esforços e a análise não faz sozinha.
         var pending = string.Join(" ", new[]
         {
-            withImperfection ? null : "Sem imperfeição inicial: para os esforços últimos do aço, escolha o desaprumo h/333 (NBR 8800, 4.10.7).",
+            // Casos de imperfeição do modelo (forças nocionais h/333 nas combinações últimas) também atendem 4.10.7, como no memorial.
+            withImperfection || model.LoadCases.Any(c => c.Imperfection is not null) ? null : "Sem imperfeição inicial: para os esforços últimos do aço, escolha o desaprumo h/333 (NBR 8800, 4.10.7).",
             rows.Any(r => r.Deslocabilidade is "média deslocabilidade" or "grande deslocabilidade")
                 ? "Há combinação acima de pequena deslocabilidade: use os esforços da 2ª ordem com EI e EA reduzidos a 80% (modificadores de rigidez das barras); a redução não é automática." : null,
         }.OfType<string>());

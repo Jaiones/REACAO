@@ -106,4 +106,28 @@ public class ChannelTrussTests
         Assert.Equal(0.05 - overlap / 2, feet.Single(f => f.Brace.Id == 6).Length, 4);
         Assert.Equal(0.05 / Math.Sin(Math.PI / 4) - overlap / 2, feet.Single(f => f.Brace.Id == 4).Length, 4);
     }
+
+    /// <summary>
+    /// Área líquida da tração das barras do nó (NBR 14762:2010, 9.6.2): a diagonal soldada só pelas abas, com soldas
+    /// transversais a ela, fica com A_n = 2·50·2,25 = 225 mm² e C_t = 1, como na ruptura da ligação; o banzo que segue pelo
+    /// nó e a ponta dele soldada em todo o contorno no pilar, A_n = A e C_t = 1.
+    /// </summary>
+    [Fact]
+    public void Area_liquida_das_barras_do_no_soldado()
+    {
+        var model = Truss();
+        var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (30, 0), [4] = (-30, 0), [1] = (-50, 5), [2] = (-50, 0) });
+        model.Connections = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections;
+        var net = new ConnectionNetSections(model);
+        var web = net.At(3, true)!;
+        var (an, ct) = web.ColdFormed(0.0005, 0.00225, false);
+        Assert.Equal(2 * 0.05 * 0.00225, an, 9);
+        Assert.Equal(1.0, ct, 12);
+        Assert.Equal((0.0014, 1.0), net.At(1, true)!.ColdFormed(0.0014, 0.00475, false));
+        Assert.Equal((0.0014, 1.0), net.At(1, false)!.ColdFormed(0.0014, 0.00475, false));
+        Assert.Equal((0.0014, 1.0), net.At(2, true)!.ColdFormed(0.0014, 0.00475, false));
+        // Topo do pilar, onde ele termina apoiando a ponta do banzo: a força passa pela solda do banzo nele, sem furo.
+        Assert.True(net.At(5, false)!.Welded);
+        Assert.Empty(net.At(5, false)!.Chains);
+    }
 }

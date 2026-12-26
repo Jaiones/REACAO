@@ -19,11 +19,11 @@ public class SteelMemberDesignerNetSectionTests
 
     private static readonly CodeSteel A572 = new(345e3, 450e3, 200e6, 77e6);
 
-    private sealed class Forces : IDesignForces
+    private sealed class Forces(double n = 500) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];
 
-        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => [new(0, 500, 0, 0, 0, 0, 0), new(6, 500, 0, 0, 0, 0, 0)];
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => [new(0, n, 0, 0, 0, 0, 0), new(6, n, 0, 0, 0, 0, 0)];
     }
 
     private sealed class Holes(NetSectionData? start, NetSectionData? end) : INetSections
@@ -31,7 +31,7 @@ public class SteelMemberDesignerNetSectionTests
         public NetSectionData? At(int member, bool atStart) => atStart ? start : end;
     }
 
-    private static MemberCheckResult Check(INetSections? net, Dictionary<string, string>? options = null)
+    private static MemberCheckResult Check(INetSections? net, Dictionary<string, string>? options = null, double n = 500)
     {
         var model = new StructuralModel();
         var a = model.AddNode(1, 0, 0, 0);
@@ -40,7 +40,7 @@ public class SteelMemberDesignerNetSectionTests
             Design = new MemberDesign { Role = MemberRole.Tie },
             Criterion = options is null ? null : new CriterionLink("tirante") { Options = options },
         });
-        return Assert.Single(new SteelMemberDesigner(net).Check(model, new Forces()));
+        return Assert.Single(new SteelMemberDesigner(net).Check(model, new Forces(n)));
     }
 
     [Fact]
@@ -68,6 +68,37 @@ public class SteelMemberDesignerNetSectionTests
 
         Assert.Equal(500 / Nbr8800Tension.Resistance(W460.Properties.Area, W460.Properties.Area, 1, A572).Resistance, r.Checks.Single(c => c.Id == "nbr8800.tracao").Utilization, 9);
         Assert.Contains(r.Notes, n => n.Id == "TRACAO_SEM_FUROS");
+    }
+
+    [Fact]
+    public void Tracao_desprezivel_sem_ligacao_nao_fica_pendente()
+    {
+        // N_t,Sd abaixo de 5% de A_g·f_y/γ_a1: a ruptura só governaria com A_e < 0,05·(γ_a2/γ_a1)·(f_y/f_u)·A_g ≈ 0,05·A_g.
+        var yield = W460.Properties.Area * 345e3 / 1.10;
+        var small = Check(new Holes(null, null), n: 0.04 * yield);
+        Assert.Contains(small.Notes, n => n.Id == "TRACAO_SEM_FUROS_DESPREZIVEL");
+        Assert.Empty(small.Pending());
+
+        var larger = Check(new Holes(null, null), n: 0.06 * yield);
+        Assert.Contains(larger.Pending(), n => n.Id == "TRACAO_SEM_FUROS");
+    }
+
+    [Fact]
+    public void Formado_a_frio_pela_NBR_14762()
+    {
+        // NBR 14762:2010, 9.6.2, conta à mão: A = 12 cm², t = 4,75 mm.
+        const double a = 0.0012, t = 0.00475;
+        // Cantoneira com três parafusos de 12 mm na direção da força (ℓ_c = 0,10 m, x = 0,015 m): C_t = 1 − 1,2·x/ℓ_c = 0,82.
+        var angle = new NetSectionData(0.0135, [new NetChain([t], [])], 0.10, 0.015) { BoltDiameter = 0.012 };
+        var (an, ct) = angle.ColdFormed(a, t, angle: true);
+        Assert.Equal(0.9 * (a - 0.0135 * t), an, 12);
+        Assert.Equal(0.82, ct, 12);
+        // Um parafuso só: chapa equivalente com g = A/t (largura desenvolvida), C_t = 2,5·0,012/0,2526 = 0,119.
+        Assert.Equal(2.5 * 0.012 / (a / t), new NetSectionData(0.0135, [new NetChain([t], [])]) { BoltDiameter = 0.012 }.ColdFormed(a, t, true).Ct, 12);
+        // U soldado pela alma (ℓ_c = 0,10 m, x = 0,015 m): A_n = A e C_t = 1 − 0,36·x/ℓ_c = 0,946, limitado a 0,9.
+        Assert.Equal((a, 0.9), new NetSectionData(0, [], 0.10, 0.015, Welded: true).ColdFormed(a, t, angle: false));
+        // Cantoneira soldada com ℓ_c = 0,05 m: 1 − 1,2·0,015/0,05 = 0,64.
+        Assert.Equal(0.64, new NetSectionData(0, [], 0.05, 0.015, Welded: true).ColdFormed(a, t, angle: true).Ct, 12);
     }
 
     [Fact]
@@ -151,6 +182,20 @@ public class SteelMemberDesignerNetSectionTests
 
         Assert.Equal(2, results.Count);
         Assert.All(results, r => Assert.Empty(r.Pending()));
+    }
+
+    [Fact]
+    public void Ponta_livre_do_balanco_nao_fica_pendente()
+    {
+        // Balanço de 0,4 m soldado no pilar (nó 1, apoio aqui): no nó 2 não há barra, apoio nem ligação, nada passa por ali.
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        model.AddNode(2, 0.4, 0, 0);
+        model.AddSupport(new Support(a, [true, true, true, true, true, true]));
+        model.AddMember(new Member(1, a, model.Nodes.First(n => n.Id == 2), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Tie } });
+        var welded = new NetSectionData(0, [], Welded: true);
+        var r = Assert.Single(new SteelMemberDesigner(new Holes(welded, null)).Check(model, new Forces()));
+        Assert.Empty(r.Pending());
     }
 
     private sealed class OuterEnds(NetSectionData data) : INetSections

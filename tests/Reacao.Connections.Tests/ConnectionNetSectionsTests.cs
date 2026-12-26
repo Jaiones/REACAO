@@ -1,3 +1,4 @@
+using Reacao.Catalogs;
 using Reacao.Codes.Nbr;
 using Reacao.Connections.Design;
 using Reacao.Connections.Model;
@@ -65,6 +66,57 @@ public class ConnectionNetSectionsTests
         var lc = (l.Bolts - 1) * l.Pitch;
         Assert.Equal(Math.Max(1 - s.Eccentricity / lc, s.Width * s.Thickness / s.Area), net.Ct(s.Area), 12);
         Assert.Null(new ConnectionNetSections(model).At(3, atStart: true));
+
+    }
+
+    /// <summary>
+    /// Diagonal de cobertura parafusada direto na mesa da viga, sem cartela (BracingTemplates.Direct): a mesma linha de
+    /// furos da cartela, um furo por seção (5.2.4.1) e C_t = 1 − e_c/ℓ_c, não menor que A_c/A_g (5.2.5-c).
+    /// </summary>
+    [Fact]
+    public void Cantoneira_parafusada_direto_na_mesa_le_a_linha_de_furos()
+    {
+        var model = new StructuralModel();
+        var steel = Reacao.Catalogs.Materials.SteelGrades.MR250.ToCoreMaterial();
+        var node = model.AddNode(1, 3, 0, 4);
+        var beam = new Section("VS 450 x 51", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(Reacao.Catalogs.Profiles.ProfileCatalogs.Nbr5884.Name, "VS 450 x 51") };
+        model.AddMember(new Member(1, model.AddNode(2, 0, 0, 4), node, beam, steel));
+        model.AddMember(new Member(2, node, model.AddNode(3, 6, 0, 4), beam, steel));
+        model.AddMember(new Member(3, model.AddNode(4, 6, 4, 4), node, BracingDesignTests.Profile(Reacao.Catalogs.Profiles.ProfileShape.Angle, 60, 80, "b"), steel));
+        var l = new BraceLayout(2, 0.016, 0.05, 0.03, 0.008, 0, 0, 0);
+        model.Connections = [BracingTemplates.Direct(model, 1, 1, 3, 1, l)];
+        var s = BracingTemplates.ReadDirect(model, (GenericConnection)model.Connections[0])!.Value.Section;
+
+        var net = new ConnectionNetSections(model).At(3, atStart: false)!;
+        var hole = Nbr8800Connections.Hole(0.016, HoleKind.Standard).Width + 0.002;
+        Assert.Equal(s.Area - hole * s.Thickness, net.NetArea(s.Area), 12);
+        Assert.Equal(Math.Max(1 - s.Eccentricity / 0.05, s.Width * s.Thickness / s.Area), net.Ct(s.Area), 12);
+        Assert.Equal(0.016, net.BoltDiameter);
+    }
+
+    /// <summary>
+    /// Cumeeira com corrente no mesmo nó: as vigas 1 e 2 se encontram na cumeeira (ligação soldada), e a corrente fura a
+    /// alma da 1 e lista a 2 como continuação. A corrente não leva a força normal das vigas: a ponta das duas é a da
+    /// cumeeira (soldada, A_n = A_g e C_t = 1), mesmo para a 1, que termina apoiando a outra.
+    /// </summary>
+    [Fact]
+    public void Corrente_no_no_da_cumeeira_nao_toma_o_lugar_da_ligacao()
+    {
+        var model = new StructuralModel();
+        var steel = Reacao.Catalogs.Materials.SteelGrades.MR250.ToCoreMaterial();
+        var apex = model.AddNode(1, 5, 0, 6);
+        var beam = new Section("VS 450 x 51", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(Reacao.Catalogs.Profiles.ProfileCatalogs.Nbr5884.Name, "VS 450 x 51") };
+        model.AddMember(new Member(1, model.AddNode(2, 0, 0, 5.5), apex, beam, steel));
+        model.AddMember(new Member(2, apex, model.AddNode(3, 10, 0, 5.5), beam, steel));
+        var rod = new Section("Redondo 9,53", 7.1e-5, 4e-10, 4e-10, 8e-10);
+        model.AddMember(new Member(3, apex, model.AddNode(4, 5, 1.5, 6), rod, steel));
+        var sag = new GenericConnection(1, 1, 1, 3, SupportFace.ColumnWeb, [new HoleOperation(1, -1, 0, 0, 0.011)], [2]) { Template = nameof(PurlinTemplates.SagRod) };
+        var ridge = new GenericConnection(2, 1, 1, 2, SupportFace.ColumnFlange, [new WeldOperation(1, -2, 1, true, new FilletWeld(0.006, 0.8, 485e3))]);
+        model.Connections = [sag, ridge];
+
+        var net = new ConnectionNetSections(model);
+        Assert.True(net.At(2, atStart: true)!.Welded);
+        Assert.True(net.At(1, atStart: false)!.Welded);
     }
 
     /// <summary>

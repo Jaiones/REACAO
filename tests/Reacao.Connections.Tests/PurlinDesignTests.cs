@@ -129,6 +129,13 @@ public class PurlinDesignTests
         Assert.Equal(revit, RevitConnections.Map(model, c).RevitType);
         Assert.Equal(3, RevitConnections.BarsOf(revit));
 
+        // Furos da terça para a tração (NBR 14762, 9.6.2): os parafusos da alma numa seção só, g = passo das linhas.
+        var net = new ConnectionNetSections(model.WithConnections([c])).At(3, atStart: false)!;
+        Assert.Equal(l.Bolts, net.Chains.Single().HoleThicknesses.Count);
+        Assert.Null(net.ConnectionLength);
+        Assert.Equal(l.Diameter, net.BoltDiameter);
+        Assert.Equal(l.Bolts > 1 ? l.Pitch : null, net.Gauge);
+
         // A aba deitada encosta na mesa (VS 450: d/2 = 0,225 m acima do eixo) e os parafusos da mesa caem nela.
         var plates = ConnectionGeometry.Plates(model, c).ToList();
         var lying = plates.Single(x => x.Part == 2).Faces.SelectMany(f => f).ToList();
