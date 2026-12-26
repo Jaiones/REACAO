@@ -148,7 +148,7 @@ public sealed record SeismicCaseOp(string Nome, string? EspectroDe = null, IRead
         }
         catch (Exception e) when (e is ArgumentException or NotSupportedException)
         {
-            throw new ProposalException(e.Message);
+            throw new ProposalException(e.Message + (ProposalNames.Nearest(Sistema, SeismicSystem.All.Select(x => x.Id)) is { } g ? $" Você quis dizer \"{g}\"?" : ""));
         }
     }
 }

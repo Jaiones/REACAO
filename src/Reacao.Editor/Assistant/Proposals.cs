@@ -120,7 +120,13 @@ public abstract record ProposalOperation
         lines.Select(l => new ProposalChange($"{(l.IsColumn ? "pilar" : "viga")} novo {P(l.Start)} → {P(l.End)} m", "—",
                 $"{(l.IsColumn ? column : beam)}, {material}"))
             .Concat(supports.Select(p => new ProposalChange($"base {P(p)} m, apoio", "—", support)))
+            .Concat(LongLines(lines.Select(l => (l.Start, l.End))))
             .ToList();
+
+    /// <summary>Observação da diferença quando o gerador faz barra de mais de 100 m: vão ou altura em cm.</summary>
+    private protected static IEnumerable<ProposalChange> LongLines(IEnumerable<(Vec3 Start, Vec3 End)> lines) =>
+        lines.Any(l => Math.Sqrt(Math.Pow(l.End.X - l.Start.X, 2) + Math.Pow(l.End.Y - l.Start.Y, 2) + Math.Pow(l.End.Z - l.Start.Z, 2)) is > 100 and <= 1000)
+            ? [new ProposalChange("observação", "—", "barra com mais de 100 m: confira se os vãos e as alturas não vieram em cm")] : [];
 
     /// <summary>Erro de medida do gerador vira erro da proposta, com a mesma mensagem.</summary>
     private protected static T Checked<T>(Func<T> generate)
@@ -144,7 +150,21 @@ public abstract record ProposalOperation
         ?? ProfileOp.Section(d, name)
         ?? throw new ProposalException(string.IsNullOrWhiteSpace(name)
             ? "Falta a seção: pergunte ao usuário qual perfil usar (o dimensionar_aco troca depois pelo mais leve que atende)."
-            : $"Seção \"{name}\" não está no modelo nem no catálogo: um perfil fora do catálogo entra antes pela operação perfil.");
+            : $"Seção \"{name}\" não está no modelo nem no catálogo.{SectionGuess(name)} Um perfil fora do catálogo entra antes pela operação perfil.");
+
+    /// <summary>
+    /// Perfis do catálogo da mesma família e da mesma primeira medida ("L 50 x 50 x 5": os L 50), os mais parecidos
+    /// primeiro. O engenheiro escreve a cantoneira com as duas abas e o catálogo a guarda com uma; o cliente pergunta qual.
+    /// </summary>
+    private static string SectionGuess(string name)
+    {
+        var head = System.Text.RegularExpressions.Regex.Match(ProposalNames.Plain(name), @"^\d*[a-z]+\d+");
+        if (!head.Success)
+            return "";
+        var near = ProposalNames.Closest(name, ProfileCatalogs.WithUser.SelectMany(c => c.Profiles).Select(p => p.Designation)
+            .Where(x => ProposalNames.Plain(x).StartsWith(head.Value, StringComparison.Ordinal) && !char.IsDigit(ProposalNames.Plain(x).ElementAtOrDefault(head.Value.Length))), 5);
+        return near.Count == 0 ? "" : $" Os mais parecidos no catálogo: {string.Join(", ", near)}. Pergunte ao usuário qual é.";
+    }
 
     /// <summary>Seção simples pela designação ou composta pelo catálogo; uma das duas, nunca as duas.</summary>
     private protected static Section ResolveSection(ModelDocument d, string? name, CompositeSpec? composite) => composite switch
@@ -308,7 +328,11 @@ public sealed record SetNodeOp(int No, double X, double Y, double Z) : ProposalO
         NodesExist(d, [No]);
         Finite($"Nó {No}", X, Y, Z);
         var n = d.Nodes[No];
-        return [new($"nó {No}", $"({F(n.X)}; {F(n.Y)}; {F(n.Z)}) m", $"({F(X)}; {F(Y)}; {F(Z)}) m")];
+        // 3 m digitados como 300: a barra que chega no nó passa de 100 m e o aviso pergunta pelo cm
+        var longest = d.Members.Values.Where(m => m.Start.Id == No || m.End.Id == No)
+            .Select(m => m.Start.Id == No ? m.End : m.Start).Select(o => Math.Sqrt(Math.Pow(X - o.X, 2) + Math.Pow(Y - o.Y, 2) + Math.Pow(Z - o.Z, 2)))
+            .DefaultIfEmpty(0).Max();
+        return [new($"nó {No}", $"({F(n.X)}; {F(n.Y)}; {F(n.Z)}) m", $"({F(X)}; {F(Y)}; {F(Z)}) m{MemberLengthWarning(longest)}{LengthWarning(X, Y, Z)}")];
     }
 
     internal override EditCommand ToEdit(ModelDocument d) => PropertyEdits.SetNodes([No], X, Y, Z);
@@ -662,6 +686,7 @@ public sealed record ShedOp(double Vao, IReadOnlyList<double> Modulos, double Al
                 $"{sections[Index(l)]}, {material}"))
             .Concat(GeneratorEdits.ShedBase(lines).Select(p => new ProposalChange($"base {P(p)} m, apoio", "—", support)))
             .Concat(Ponte is { } c ? [new ProposalChange("ponte rolante", "—", c.Describe())] : [])
+            .Concat(LongLines(lines.Select(l => (l.Start, l.End))))
             .ToList();
     }
 
