@@ -192,7 +192,9 @@ public sealed record AddCombinationOp(string Nome, IReadOnlyDictionary<string, d
         var terms = Terms(d);
         var kind = Nome.Trim().StartsWith("ELS", StringComparison.OrdinalIgnoreCase) ? "serviço" : "último";
         return [new($"combinação {Nome.Trim()}", "não existe",
-            $"{string.Join(" + ", terms.Select(t => $"{F(t.Factor)}·{d.LoadCases.First(c => c.Key == t.CaseKey).Name}"))} (estado {kind})")];
+            $"{string.Join(" + ", terms.Select(t => $"{F(t.Factor)}·{d.LoadCases.First(c => c.Key == t.CaseKey).Name}"))} (estado {kind})"
+            // ação favorável na NBR 8681 entra com γ = 1,0 (ou 0), não com fator negativo: o sinal inverte a carga
+            + (terms.Any(t => t.Factor < 0) ? "; fator negativo inverte a carga do caso (a ação favorável da NBR 8681 entra com 1,0 ou fica fora): confira se é isso mesmo" : ""))];
     }
 
     internal override EditCommand ToEdit(ModelDocument d) => PropertyEdits.AddCombination(Nome.Trim(), Terms(d));
@@ -295,7 +297,9 @@ public sealed record PolarCopyOp(IReadOnlyList<int> Barras, int Copias, double A
         var (center, axis) = Check(d);
         return
         [
-            new("cópia polar", "—", $"{Barras.Count} barra(s) {SteelCriterionOp.Ranges(Barras)} em {Copias} cópia(s), de {F(Angulo)}° em {F(Angulo)}° em torno do eixo {P(axis)} por {P(center)} m: até {Barras.Count * Copias} barras novas"),
+            new("cópia polar", "—", $"{Barras.Count} barra(s) {SteelCriterionOp.Ranges(Barras)} em {Copias} cópia(s), de {F(Angulo)}° em {F(Angulo)}° em torno do eixo {P(axis)} por {P(center)} m: até {Barras.Count * Copias} barras novas"
+                // 1,5708 é 90° em radianos: ângulo tão pequeno num conjunto de cópias quase sempre veio na unidade errada
+                + (Math.Abs(Angulo) < 2 * Math.PI + 1e-6 && Math.Abs(Angulo) > 0.1 ? $"; ângulo de {F(Angulo)}°: se veio em radianos, são {F(Math.Round(Angulo * 180 / Math.PI, 2))}°, confira se é isso mesmo" : "")),
         ];
     }
 

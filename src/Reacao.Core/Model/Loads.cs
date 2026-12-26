@@ -476,28 +476,28 @@ public sealed class LoadCase
     public LoadCase Add(MemberDistributedLoad load)
     {
         EnsureRange(load.Member, load.StartPosition, load.EndPosition);
-        _distributedLoads.Add(load);
+        _distributedLoads.Add(load.EndPosition > load.Member.Length ? load with { EndPosition = null } : load);
         return this;
     }
 
     public LoadCase Add(MemberPointLoad load)
     {
         EnsurePosition(load.Member, load.Position);
-        _pointLoads.Add(load);
+        _pointLoads.Add(load.Position > load.Member.Length ? load with { Position = load.Member.Length } : load);
         return this;
     }
 
     public LoadCase Add(MemberPointMoment load)
     {
         EnsurePosition(load.Member, load.Position);
-        _pointMoments.Add(load);
+        _pointMoments.Add(load.Position > load.Member.Length ? load with { Position = load.Member.Length } : load);
         return this;
     }
 
     public LoadCase Add(MemberDistributedMoment load)
     {
         EnsureRange(load.Member, load.StartPosition, load.EndPosition);
-        _distributedMoments.Add(load);
+        _distributedMoments.Add(load.EndPosition > load.Member.Length ? load with { EndPosition = null } : load);
         return this;
     }
 
@@ -620,9 +620,15 @@ public sealed class LoadCase
         return this;
     }
 
+    /// <summary>
+    /// Folga da carga além da ponta (0,1 mm, a mesma distância em que dois pontos são o mesmo nó): a barra girada ou unida a
+    /// outro nó muda de comprimento nessa ordem, e a carga dela vai até a ponta.
+    /// </summary>
+    private const double EndTolerance = 1e-4;
+
     private static void EnsurePosition(Member member, double position)
     {
-        if (position < 0 || position > member.Length * (1 + 1e-12))
+        if (position < 0 || position > member.Length + EndTolerance)
         {
             throw new ArgumentOutOfRangeException(nameof(position), "A posição da carga precisa estar dentro da barra.");
         }
@@ -632,7 +638,7 @@ public sealed class LoadCase
     {
         var length = member.Length;
         var b = end ?? length;
-        if (start < 0 || b > length * (1 + 1e-12) || b <= start)
+        if (start < 0 || b > length + EndTolerance || Math.Min(b, length) <= start)
         {
             throw new ArgumentOutOfRangeException(nameof(start),
                 "O trecho carregado precisa estar dentro da barra e ter comprimento positivo.");

@@ -173,13 +173,13 @@ public sealed class OpenAccessPrestressedSlabTests
         Assert.NotEmpty(rows);
         Assert.All(rows, r => Assert.Equal(r.Top ? -r.Md : r.Md, Row(r.Direction, r.Station, r.From, r.To, whole: true).Md, 1e-6 * r.Md + 1e-6));
 
-        // O negativo da face interna do 1º pilar sai menor que o publicado, mas o dimensionamento usa o pico sobre os pilares:
-        // em cada faixa, a fileira sobre o 1º pilar e o Md superior que governa cobrem os negativos publicados nas faces.
-        var over = set.Model!.Shells.Select(s => Math.Round(s.Nodes.Average(k => k.X), 5)).Distinct().Where(x => x is > 1.9 and < 2.5).ToList();
-        foreach (var (direction, a, b, first, worst) in new[] { ('x', 0.0, 6.2, 277, 352), ('x', 6.2, 14.2, 333, 424), ('y', 0.0, 6.2, 290, 373), ('y', 6.2, 14.2, 344, 447) })
+        // O negativo da face interna do 1º pilar sai menor que o publicado, mas o dimensionamento percorre todas as fileiras de
+        // cascas: a que fica sobre cada pilar passa do maior negativo publicado nas faces dele, nas quatro faixas.
+        foreach (var (direction, a, b, first, second) in new[] { ('x', 0.0, 6.2, 277, 352), ('x', 6.2, 14.2, 333, 424), ('y', 0.0, 6.2, 290, 373), ('y', 6.2, 14.2, 344, 447) })
+        foreach (var (line, published) in new[] { (2.2, first), (10.2, second) })
         {
-            Assert.InRange(over.Max(x => -Row(direction, x, a, b).Md), first, 1.4 * first);
-            Assert.Contains(rows, r => r.Top && r.Direction == direction && Math.Abs(r.From - a) < 0.5 && r.Md >= worst);
+            var stations = set.Model!.Shells.Select(s => Math.Round(s.Nodes.Average(k => direction == 'x' ? k.X : k.Y), 5)).Distinct().Where(s => Math.Abs(s - line) < 0.3);
+            Assert.InRange(stations.Max(s => -Row(direction, s, a, b).Md), published, 1.4 * published);
         }
     }
 }

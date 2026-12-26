@@ -956,9 +956,28 @@ public sealed class AnalysisModel
     }
 
     /// <summary>
-    /// Cantos das regiões da laje dentro dela: a malha passa por eles (linhas da grade nos quadriláteros, nós nos
-    /// triângulos), e a região de lados alinhados à grade fica com o contorno exato na malha.
+    /// A malha da placa sai em quadriláteros com as linhas de refino junto aos pilares (contorno e aberturas com lados
+    /// paralelos ou perpendiculares ao primeiro, laje e não parede). Senão, triângulos sem refino: a viga que chega ao
+    /// pilar pode perder cortante com malha grossa, e a verificação deixa pendência.
     /// </summary>
+    public static bool RefinesAtColumns(Plate plate, double tolerance = 1e-6)
+    {
+        var o = plate.Outline;
+        if (plate.Kind == PlateKind.Wall || o.Count < 4)
+        {
+            return false;
+        }
+
+        var u = (o[1] - o[0]).Normalized();
+        var v = Vector3.Cross(PlaneGeometry.Normal(o), u);
+        bool Orthogonal(IReadOnlyList<Vector3> polygon) => Enumerable.Range(0, polygon.Count).All(i =>
+        {
+            var side = polygon[(i + 1) % polygon.Count] - polygon[i];
+            return Math.Abs(Vector3.Dot(side, u)) <= tolerance || Math.Abs(Vector3.Dot(side, v)) <= tolerance;
+        });
+        return Orthogonal(o) && (plate.Openings ?? Array.Empty<IReadOnlyList<Vector3>>()).All(Orthogonal);
+    }
+
     /// <summary>
     /// Linhas de refino da malha de quadriláteros de uma laje em volta de cada pilar (barra que sai do plano): a h/4,
     /// h/8, ... até 12,5 cm do pilar nos dois eixos da placa, somadas à grade regular sem mudá-la. Com a malha uniforme, a
@@ -1009,6 +1028,10 @@ public sealed class AnalysisModel
         return points;
     }
 
+    /// <summary>
+    /// Cantos das regiões da laje dentro dela: a malha passa por eles (linhas da grade nos quadriláteros, nós nos
+    /// triângulos), e a região de lados alinhados à grade fica com o contorno exato na malha.
+    /// </summary>
     private static IEnumerable<Vector3> RegionCorners(Plate plate, double tolerance) =>
         (plate.Regions ?? Array.Empty<SlabRegion>()).SelectMany(r => r.Outline)
             .Concat((plate.Tendons ?? Array.Empty<SlabTendon>()).SelectMany(t => t.Path)) // o cabo só quebra nos pontos do traçado

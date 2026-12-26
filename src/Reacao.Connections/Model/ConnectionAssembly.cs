@@ -102,20 +102,23 @@ public static class ConnectionAssembly
         return found;
     }
 
-    /// <summary>Pares de parafusos de ligações diferentes no mesmo nó a menos de 3·d (e não no mesmo furo).</summary>
+    /// <summary>Pares de parafusos de ligações diferentes no mesmo nó que atravessam a mesma barra a menos de 3·d (e não no mesmo furo).</summary>
     public static IReadOnlyList<BoltCrowding> Crowding(StructuralModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
         var found = new List<BoltCrowding>();
         foreach (var node in model.Connections.GroupBy(c => c.Node).Where(x => x.Count() > 1))
         {
-            var bolts = node.SelectMany(c => Generic(model, c) is { } g ? Bolts(model, g).Select(b => (c.Id, b.Op.Layout.Diameter, b.P, b.N)) : []).ToList();
+            // Só os parafusos que atravessam uma barra (parte −id): é a peça que as ligações vizinhas dividem.
+            var bolts = node.SelectMany(c => Generic(model, c) is { } g
+                ? Bolts(model, g).Select(b => (c.Id, b.Op.Layout.Diameter, b.P, b.N, Members: b.Op.Parts.Where(x => x < 0).ToHashSet()))
+                : []).ToList();
             for (var i = 0; i < bolts.Count; i++)
             {
                 for (var j = i + 1; j < bolts.Count; j++)
                 {
                     var (a, b) = (bolts[i], bolts[j]);
-                    if (a.Id == b.Id || Math.Abs(Vector3.Dot(a.N, b.N)) < 0.99)
+                    if (a.Id == b.Id || Math.Abs(Vector3.Dot(a.N, b.N)) < 0.99 || !a.Members.Overlaps(b.Members))
                     {
                         continue;
                     }

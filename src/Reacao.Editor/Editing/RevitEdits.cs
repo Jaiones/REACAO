@@ -59,7 +59,7 @@ public static class RevitEdits
 
         // 1. Nós: cada ponta vai para o nó lido do Revit; onde as pontas de um nó se separam, a que saiu ganha outro nó.
         var nodeOf = new Dictionary<Node, int>(ReferenceEqualityComparer.Instance);
-        d = MoveNodes(d, updates, nodeOf);
+        d = DrawEdits.LoadsFollowMembers(d, MoveNodes(d, updates, nodeOf));
 
         // 2. Propriedades das barras que já existem.
         foreach (var u in updates.Where(u => u.NewSection || u.NewMaterial || u.Turned))

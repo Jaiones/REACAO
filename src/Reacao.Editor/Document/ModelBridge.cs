@@ -41,7 +41,7 @@ public static class ModelBridge
             });
         }
 
-        return new ModelDocument
+        return SlabsFacingUp(new ModelDocument
         {
             Space = model.Space,
             Nodes = model.Nodes.ToImmutableSortedDictionary(n => n.Id, n => n),
@@ -102,7 +102,33 @@ public static class ModelBridge
             Layers = model.Layers.ToImmutableList(),
             LayerAssignments = model.LayerAssignments.ToImmutableDictionary(a => (a.Key.Target, a.Key.Id), a => a.Value),
             NextLoadCaseKey = next,
+        });
+    }
+
+    /// <summary>
+    /// Vira para cima a laje com a normal para baixo (contorno desenhado no sentido horário): "inferior" e "superior" das
+    /// armaduras, das nervuras e da punção são lidos pela normal. Contorno, pressão no z local, excentricidade dos cabos e
+    /// armadura gravada trocam juntos, e a laje física fica a mesma.
+    /// </summary>
+    internal static ModelDocument SlabsFacingUp(ModelDocument d)
+    {
+        var down = d.Plates.Values.Where(p => p.Kind == PlateKind.Slab && PlaneGeometry.Normal(p.Outline).Z < -1e-3).Select(p => p.Id).ToHashSet();
+        if (down.Count == 0)
+            return d;
+        return d with
+        {
+            Plates = d.Plates.SetItems(down.Select(id => d.Plates[id]).Select(p => KeyValuePair.Create(p.Id, p with
+            {
+                Outline = p.Outline.Reverse().ToList(),
+                Tendons = p.Tendons?.Select(t => t with { Eccentricities = t.Eccentricities.Select(e => -e).ToList() }).ToList(),
+            }))),
+            LoadCases = d.LoadCases.Select(c => c.Loads.Any(Flips)
+                ? c with { Loads = c.Loads.Select(l => Flips(l) && l is PlatePressure p ? p with { Value = -p.Value } : l).ToImmutableList() } : c).ToImmutableList(),
+            SlabReinforcements = d.SlabReinforcements.Select(r => down.Contains(r.Plate)
+                ? r with { BottomX = r.TopX, BottomY = r.TopY, TopX = r.BottomX, TopY = r.BottomY } : r).ToImmutableList(),
         };
+
+        bool Flips(object load) => load is PlatePressure { Direction: ShellLoadDirection.LocalZ } p && down.Contains(p.Plate);
     }
 
     /// <summary>

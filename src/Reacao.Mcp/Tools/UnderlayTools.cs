@@ -2,6 +2,8 @@ using System.ComponentModel;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using Reacao.Editor.Scene;
+using Reacao.Editor.Assistant;
+using Reacao.Editor.Document;
 using Reacao.Editor.Underlays;
 
 namespace Reacao.Mcp.Tools;
@@ -47,12 +49,65 @@ public sealed class UnderlayTools
             .ToList();
     }
 
+    [McpServerTool(Name = "reacao_propor_estrutura_ifc", Destructive = false, Idempotent = false)]
+    [Description("Propõe pilares, vigas, lajes e o apoio na base pela planta do IFC de arquitetura importado como máscara, como o botão Propor estrutura da tela: " +
+        "pilares nos cantos e encontros das paredes e onde o vão passaria de 5 m, vigas pelos eixos das paredes (a de concreto com a largura da parede, de 12 cm até a da seção), lajes nos panos fechados. " +
+        "Os pontos saem do IFC, não do assistente. A proposta aparece na tela e o usuário aprova item por item; nada entra antes. " +
+        "O material é do usuário (concreto ou aco): pergunte se ele não disse. Seções de partida: concreto Ret 20x40 e Ret 15x40 em C25, aço W 360 x 32,9 e W 360 x 44,6 em ASTM A572 Grau 50, laje maciça de 12 cm em C25; " +
+        "o usuário pode dar outras, e o dimensionamento confere depois. Repasse os avisos da resposta (pilar que desce sem nada embaixo, pano que não fecha).")]
+    public static IfcStructureReply ProposeFromIfc(
+        McpServer server,
+        [Description("O pedido do usuário, mostrado na tela junto da diferença")] string justificativa,
+        [Description("concreto ou aco, como o usuário disse")] string? material,
+        [Description("Pavimentos do IFC a usar (nomes como em reacao_ler_mascara); vazio = todos")] string[]? pavimentos = null,
+        [Description("Seção dos pilares; vazio = a de partida")] string? secaoPilar = null,
+        [Description("Seção das vigas; vazio = a de partida")] string? secaoViga = null,
+        [Description("Apoio na base dos pilares mais baixos: engaste ou rotula")] string apoio = "engaste")
+    {
+        var (document, _, file) = ReadTools.OpenWithFile(null);
+        var (ops, layout, choice) = IfcStructure(document, file, material, pavimentos, secaoPilar, secaoViga, apoio);
+        var r = ProposalTools.Send(new ChannelRequest("propor", server.ClientInfo?.Name ?? "assistente", justificativa, [.. ops]));
+        return new IfcStructureReply(r.Id!, r.Situacao!, layout.Columns.Count, layout.Beams.Count, layout.Slabs.Count,
+            $"pilares {choice.Column}, vigas {choice.Beam} em {choice.Material}, lajes de {choice.SlabThickness * 100:0} cm em {choice.SlabMaterial}", layout.Warnings,
+            "A proposta está pendente: o usuário aprova ou recusa cada item na tela. Consulte com reacao_situacao_proposta.");
+    }
+
+    /// <summary>As operações da proposta pela planta IFC do modelo, como a tela monta; recusa com o que perguntar.</summary>
+    internal static (IReadOnlyList<ProposalOperation> Ops, Reacao.Interop.Ifc.IfcStructureLayout Layout, IfcStructureChoice Choice) IfcStructure(
+        ModelDocument document, string? file, string? material, string[]? storeys, string? column, string? beam, string support)
+    {
+        var start = ProposalNames.Plain(material ?? "") switch
+        {
+            "concreto" or "concretoarmado" => IfcStructureChoice.Concrete,
+            "aco" or "metalica" or "estruturametalica" => IfcStructureChoice.Steel,
+            "" => throw new McpException("Falta o material da estrutura: pergunte ao usuário se é concreto ou aço."),
+            _ => throw new McpException($"Material \"{material}\" desconhecido: use concreto ou aco. Se não for claro, pergunte ao usuário."),
+        };
+        var ifc = document.Underlays.LastOrDefault(u => Path.GetExtension(u.Path).Equals(".ifc", StringComparison.OrdinalIgnoreCase))
+            ?? throw new McpException("O modelo não tem IFC de arquitetura como máscara. Peça ao usuário para importá-lo pela aba Arquivo (Máscara), como uma planta DWG.");
+        var path = Find(ifc.Path, file is null ? null : Path.GetDirectoryName(file));
+        var plan = Reacao.Interop.Ifc.IfcPlanCut.Read(File.ReadAllText(path));
+        if (storeys is { Length: > 0 } && storeys.FirstOrDefault(n => !plan.Storeys.Any(x => x.Name == n)) is { } missing)
+            throw new McpException($"Pavimento \"{missing}\" não está no IFC. Os que existem: {string.Join(", ", plan.Storeys.Select(x => x.Name))}.");
+        if (ProposalNames.Plain(support) is not ("engaste" or "rotula"))
+            throw new McpException($"Apoio \"{support}\" desconhecido: use engaste ou rotula.");
+        var choice = start with { Column = string.IsNullOrWhiteSpace(column) ? start.Column : column, Beam = string.IsNullOrWhiteSpace(beam) ? start.Beam : beam };
+        var layout = Reacao.Interop.Ifc.IfcStructureLayout.Propose(plan, storeys: storeys is { Length: > 0 } ? storeys : null);
+        var ops = IfcStructureProposal.Operations(document, layout, choice, ProposalNames.Plain(support));
+        if (layout.Columns.Count == 0 || ops.Count == 0)
+            throw new McpException("A planta IFC não deu pilares: confira se o IFC tem paredes (IfcWall) nos pavimentos pedidos. Diga isso ao usuário.");
+        return (ops, layout, choice);
+    }
+
+    private static string Find(string path, string? projectFolder) =>
+        File.Exists(path) ? path
+        : projectFolder is not null && File.Exists(Path.Combine(projectFolder, Path.GetFileName(path))) ? Path.Combine(projectFolder, Path.GetFileName(path))
+        : throw new McpException($"O desenho da máscara não foi encontrado: {path}. Ponha o arquivo na pasta do projeto ou reimporte a máscara.");
+
     /// <summary>Abre o desenho como o aplicativo: o caminho gravado ou, se ele não existe, o mesmo nome na pasta do projeto.</summary>
     internal static DwgDrawing Load(string path, string? projectFolder)
     {
-        var found = File.Exists(path) ? path
-            : projectFolder is not null && File.Exists(Path.Combine(projectFolder, Path.GetFileName(path))) ? Path.Combine(projectFolder, Path.GetFileName(path))
-            : throw new McpException($"O desenho da máscara não foi encontrado: {path}. Ponha o arquivo na pasta do projeto ou reimporte a máscara.");
+        var found = Find(path, projectFolder);
         try
         {
             if (!Path.GetExtension(found).Equals(".ifc", StringComparison.OrdinalIgnoreCase))
@@ -319,3 +374,6 @@ public sealed record SegmentInfo(string Camada, double X1, double Y1, double X2,
 
 /// <summary>Texto do desenho no ponto de inserção, em m do modelo.</summary>
 public sealed record TextInfo(string Camada, double X, double Y, string Texto);
+
+/// <summary>Resposta de <c>reacao_propor_estrutura_ifc</c>: a proposta pendente, o que ela traz e os avisos da planta.</summary>
+public sealed record IfcStructureReply(string Id, string Situacao, int Pilares, int Vigas, int Lajes, string Secoes, IReadOnlyList<string> Avisos, string Aviso);

@@ -1058,11 +1058,12 @@ public static class BracingDesign
             .Max(m => GoverningAxial(forces, m, c.Node).Compression);
         var webs = braces.Select(b => (Brace: b, F: GoverningAxial(forces, b.Brace, c.Node))).ToList();
         var name = webs.OrderByDescending(x => Math.Max(x.F.Tension, x.F.Compression)).First().F.Combination;
+        (double Angle, double Lean) Foot(Member b) => BracingTemplates.Foot(model, b, chord, c.Node);
         if (cs.Shape == BraceShape.RectangularTube)
         {
             var rhs = webs.Select(x => Section(x.Brace.Brace)! is var ws
                 ? new RhsBrace(x.Brace.Brace.Id, ws.Width, BracingTemplates.Breadth(ws), ws.Thickness, ws.Shape == BraceShape.CircularTube,
-                    BracingTemplates.Angle(x.Brace.Brace, chord, c.Node), BracingTemplates.Cos(x.Brace.Brace, chord, c.Node),
+                    Foot(x.Brace.Brace).Angle, Foot(x.Brace.Brace).Lean,
                     x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
                 : null).ToList();
             return (name.Length > 0 ? name : null, Spliced(RhsJointDesign.Check(cs.Width, cs.Depth, cs.Thickness, cs.Area, chord.Material, chordCompression,
@@ -1070,8 +1071,8 @@ public static class BracingDesign
         }
 
         var tubes = webs.Select(x => new TubeBrace(x.Brace.Brace.Id, Section(x.Brace.Brace)!.Width, Section(x.Brace.Brace)!.Thickness,
-            BracingTemplates.Angle(x.Brace.Brace, chord, c.Node), x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
-            { Lean = BracingTemplates.Cos(x.Brace.Brace, chord, c.Node), Crossed = braces.Count == 1 && Crossed(model, c.Node, chord, x.Brace.Brace) }).ToList();
+            Foot(x.Brace.Brace).Angle, x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
+            { Lean = Foot(x.Brace.Brace).Lean, Crossed = braces.Count == 1 && Crossed(model, c.Node, chord, x.Brace.Brace) }).ToList();
         return (name.Length > 0 ? name : null, Spliced(TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, chord.Material, chordCompression, tubes,
             braces[0].Brace.Material, c.Id)));
     }

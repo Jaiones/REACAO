@@ -56,13 +56,25 @@ public static partial class DrawEdits
         return r == 0 ? 0 : r;
     }
 
+    // Copiar, girar, espelhar e mover partem de pontos já certos: arredondar ao décimo de milímetro tirava do plano o
+    // canto de um pano ou de uma laje inclinados, e o modelo não abria mais no cálculo.
+    private static double Exact(double v)
+    {
+        var r = Math.Round(v, 9);
+        return r == 0 ? 0 : r;
+    }
+
     internal static (ModelDocument Doc, Node Node) EnsureNode(ModelDocument d, Vec3 p)
     {
         if (NodeAt(d, p) is { } n)
             return (d, n);
-        var id = d.NextNodeId;
-        var node = new Node(id, Round(p.X), Round(p.Y), Round(p.Z));
-        return (d with { Nodes = d.Nodes.Add(id, node) }, node);
+        return AddNode(d, Round(p.X), Round(p.Y), Round(p.Z));
+    }
+
+    private static (ModelDocument, Node) AddNode(ModelDocument d, double x, double y, double z)
+    {
+        var node = new Node(d.NextNodeId, x, y, z);
+        return (d with { Nodes = d.Nodes.Add(node.Id, node) }, node);
     }
 
     /// <summary>
@@ -309,7 +321,7 @@ public static partial class DrawEdits
             foreach (var id in ids)
             {
                 var n = d.Nodes[id];
-                nodes = nodes.SetItem(id, new Node(id, Round(n.X + delta.X), Round(n.Y + delta.Y), Round(n.Z + delta.Z)));
+                nodes = nodes.SetItem(id, new Node(id, Exact(n.X + delta.X), Exact(n.Y + delta.Y), Exact(n.Z + delta.Z)));
             }
 
             return MergeMovedNodes(SurfacesFollowNodes(d, d with { Nodes = nodes }, selection), ids);
@@ -351,11 +363,13 @@ public static partial class DrawEdits
         var result = d;
         for (var k = 1; k <= count; k++)
         {
+            var mirror = IsMirror(v => transform(v, k) - transform(Vec3.Zero, k));
             var map = new Dictionary<int, Node>();
             foreach (var id in nodeIds)
             {
                 var src = d.Nodes[id];
-                var (next, node) = EnsureNode(result, transform(new Vec3(src.X, src.Y, src.Z), k));
+                var at = transform(new Vec3(src.X, src.Y, src.Z), k);
+                var (next, node) = NodeAt(result, at) is { } there ? (result, there) : AddNode(result, Exact(at.X), Exact(at.Y), Exact(at.Z));
                 result = next;
                 map[id] = node;
                 if (d.Supports.TryGetValue(id, out var sup) && !result.Supports.ContainsKey(node.Id))
@@ -388,7 +402,7 @@ public static partial class DrawEdits
                     var original = d.LoadCases.FirstOrDefault(o => o.Key == c.Key);
                     if (original is null)
                         return c;
-                    var extra = original.Loads.Select(l => Retarget(l, map, memberMap, selection)).Where(l => l is not null).Cast<object>().ToList();
+                    var extra = original.Loads.Select(l => Retarget(l, map, memberMap, selection, mirror)).Where(l => l is not null).Cast<object>().ToList();
                     return extra.Count == 0 ? c : c with { Loads = c.Loads.AddRange(extra) };
                 }).ToImmutableList(),
             };
@@ -417,19 +431,25 @@ public static partial class DrawEdits
 
     private static (int, int) Pair(int a, int b) => a < b ? (a, b) : (b, a);
 
-    /// <summary>A carga apontada para a cópia, se for de um nó selecionado ou de uma barra copiada.</summary>
-    private static object? Retarget(object load, IReadOnlyDictionary<int, Node> nodes, IReadOnlyDictionary<int, Member> members, SelectionSet selection)
+    /// <summary>
+    /// A carga apontada para a cópia, se for de um nó selecionado ou de uma barra copiada. Carga em eixo global fica como
+    /// está (a gravidade, o vento do caso). Na barra espelhada o y local se inverte: a força em y e os momentos em torno
+    /// de x e de z trocam de sinal, senão a cópia seria carregada do outro lado.
+    /// </summary>
+    private static object? Retarget(object load, IReadOnlyDictionary<int, Node> nodes, IReadOnlyDictionary<int, Member> members, SelectionSet selection, bool mirror)
     {
         Member? M(Member m) => members.GetValueOrDefault(m.Id);
+        double F(LoadDirection d) => mirror && d == LoadDirection.LocalY ? -1 : 1;
+        double T(LoadDirection d) => mirror && d is (LoadDirection.LocalX or LoadDirection.LocalZ) ? -1 : 1;
         return load switch
         {
             NodalLoad l when selection.Nodes.Contains(l.Node.Id) && nodes.TryGetValue(l.Node.Id, out var n) => l with { Node = n },
-            MemberUniformLoad l when M(l.Member) is { } m => l with { Member = m },
-            MemberDistributedLoad l when M(l.Member) is { } m => l with { Member = m },
-            MemberPointLoad l when M(l.Member) is { } m => l with { Member = m },
-            MemberPointMoment l when M(l.Member) is { } m => l with { Member = m },
-            MemberDistributedMoment l when M(l.Member) is { } m => l with { Member = m },
-            MemberTemperatureLoad l when M(l.Member) is { } m => l with { Member = m },
+            MemberUniformLoad l when M(l.Member) is { } m => l with { Member = m, Value = l.Value * F(l.Direction) },
+            MemberDistributedLoad l when M(l.Member) is { } m => l with { Member = m, StartValue = l.StartValue * F(l.Direction), EndValue = l.EndValue * F(l.Direction) },
+            MemberPointLoad l when M(l.Member) is { } m => l with { Member = m, Value = l.Value * F(l.Direction) },
+            MemberPointMoment l when M(l.Member) is { } m => l with { Member = m, Value = l.Value * T(l.Direction) },
+            MemberDistributedMoment l when M(l.Member) is { } m => l with { Member = m, StartValue = l.StartValue * T(l.Direction), EndValue = l.EndValue * T(l.Direction) },
+            MemberTemperatureLoad l when M(l.Member) is { } m => l with { Member = m, GradientY = mirror ? -l.GradientY : l.GradientY },
             MemberElongation l when M(l.Member) is { } m => l with { Member = m },
             _ => null,
         };

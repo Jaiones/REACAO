@@ -8,15 +8,15 @@ namespace Reacao.Core.Preprocessing;
 public sealed record PanelDistributionResult(IReadOnlyList<MemberDistributedLoad> Loads, double Unassigned);
 
 /// <summary>
-/// Distribuição da carga de um pano às barras do seu plano (ADR 0050). O pano é dividido numa grade fina; a força de
-/// cada célula vai para uma barra:
+/// Distribuição da carga de um pano às barras do seu plano (ADR 0050):
 /// <list type="bullet">
-/// <item>em duas direções, para a barra mais próxima, o que reparte o pano pelas bissetrizes entre as barras (num
+/// <item>em duas direções, o pano é dividido numa grade fina e a força de cada célula vai para a barra mais próxima, o que reparte o pano pelas bissetrizes entre as barras (num
 /// retângulo apoiado nos quatro lados, triângulos e trapézios com linhas a 45°, a regra das áreas de influência que a
 /// NBR 6118:2023, 14.7.6.1, admite para as reações das lajes);</item>
-/// <item>numa direção, para a barra mais próxima ao longo da direção do vão.</item>
+/// <item>numa direção, para a barra mais próxima ao longo da direção do vão: o pano é cortado em tiras nessa direção, com
+/// cortes nos vértices e nas pontas das barras, e cada tira se reparte pelo meio da distância entre as barras (exato).</item>
 /// </list>
-/// Na barra, as forças das células são somadas em trechos do tamanho da célula e viram cargas distribuídas
+/// Na barra, as forças são somadas em trechos do tamanho da célula e viram cargas distribuídas
 /// constantes por trecho. A soma é corrigida para a área exata do pano, de modo que a força total se conserva.
 /// </summary>
 public static class PanelLoadDistribution
@@ -75,10 +75,9 @@ public static class PanelLoadDistribution
         }
 
         var shares = SharesOf(panel, polygon, bars, u, v, size, resolution);
-        var cellCount = shares.CellCount;
 
-        // Cada célula vale q·(área exata / número de células): a força total é a do pano.
-        var cellForce = cellCount == 0 ? 0 : load.Value * PlaneGeometry.Area(outline) / cellCount;
+        // A parte de cada barra vale q·(área exata / total repartido): a força total é a do pano.
+        var cellForce = shares.Total == 0 ? 0 : load.Value * PlaneGeometry.Area(outline) / shares.Total;
         // Normal do pano: a mesma distribuição, decomposta nas três direções globais.
         var parts = load.Direction == LoadDirection.LocalZ
             ? new[] { (LoadDirection.GlobalX, normal.X), (LoadDirection.GlobalY, normal.Y), (LoadDirection.GlobalZ, normal.Z) }.Where(c => Math.Abs(c.Item2) > 1e-12).ToArray()
@@ -98,7 +97,7 @@ public static class PanelLoadDistribution
             while (k < forces.Length)
             {
                 var start = k;
-                while (k + 1 < forces.Length && forces[k + 1] == forces[start])
+                while (k + 1 < forces.Length && Math.Abs(forces[k + 1] - forces[start]) <= 1e-9 * Math.Abs(forces[start]))
                 {
                     k++;
                 }
@@ -270,7 +269,7 @@ public static class PanelLoadDistribution
     }
 
     /// <summary>Quantas células do pano cada barra recebe, trecho a trecho: só geometria, vale para qualquer carga do pano.</summary>
-    private sealed record Shares(int Resolution, (int Id, (double X, double Y) A, (double X, double Y) B)[] Bars, double[]?[] Bins, double Unassigned, int CellCount);
+    private sealed record Shares(int Resolution, (int Id, (double X, double Y) A, (double X, double Y) B)[] Bars, double[]?[] Bins, double Unassigned, double Total);
 
     // O mesmo pano aparece em todos os casos (vento, sobrecarga) e a cada edição do modelo na tela: a grade só é refeita
     // quando muda uma barra do plano. O pano é imutável; mudou o pano, mudou a chave.
@@ -293,13 +292,15 @@ public static class PanelLoadDistribution
         var hx = (maxX - minX) / nx;
         var hy = (maxY - minY) / ny;
 
-        (double X, double Y) span = default;
         if (panel.Distribution == PanelDistribution.OneWay)
         {
             var d = panel.SpanDirection ?? throw new ArgumentException($"Pano {panel.Id}: falta a direção do vão.", nameof(panel));
             var s = (Vector3.Dot(d, u), Vector3.Dot(d, v));
             var len = Math.Sqrt(s.Item1 * s.Item1 + s.Item2 * s.Item2);
-            span = (s.Item1 / len, s.Item2 / len);
+            var strips = Strips(polygon, bars, (s.Item1 / len, s.Item2 / len), h, size);
+            shares = new Shares(resolution, bars.Select(b => (b.Member.Id, b.A, b.B)).ToArray(), strips.Bins, strips.Unassigned, strips.Total);
+            Cache.AddOrUpdate(panel, shares);
+            return shares;
         }
 
         // Empate (ponto à mesma distância de duas barras, sobre a bissetriz ou no meio do vão): a célula é repartida
@@ -319,7 +320,7 @@ public static class PanelLoadDistribution
                 }
 
                 cellCount++;
-                var targets = panel.Distribution == PanelDistribution.TwoWay ? Nearest(bars, p, tie) : AlongSpan(bars, p, span, tie);
+                var targets = Nearest(bars, p, tie);
                 if (targets.Count == 0)
                 {
                     unassigned += 1;
@@ -371,42 +372,83 @@ public static class PanelLoadDistribution
         return found;
     }
 
-    private static List<(int Index, double T)> AlongSpan(
-        List<(Member Member, (double X, double Y) A, (double X, double Y) B)> bars, (double X, double Y) p, (double X, double Y) s, double tie)
+    /// <summary>
+    /// Pano numa direção, por tiras ao longo do vão <paramref name="s"/>: em cada tira a linha do meio cruza as barras, e
+    /// cada barra leva o pedaço do pano até o meio da distância às vizinhas (barras no mesmo ponto dividem por igual). As
+    /// tiras se cortam nos vértices do pano e nas pontas das barras, onde a repartição muda; entre dois cortes ela varia
+    /// linearmente, e o valor do meio é o exato.
+    /// </summary>
+    private static (double[]?[] Bins, double Unassigned, double Total) Strips((double X, double Y)[] polygon,
+        List<(Member Member, (double X, double Y) A, (double X, double Y) B)> bars, (double X, double Y) s, double h, double size)
     {
-        var found = new List<(int, double, double)>();
-        for (var k = 0; k < bars.Count; k++)
+        (double S, double P) Turn((double X, double Y) q) => (q.X * s.X + q.Y * s.Y, q.Y * s.X - q.X * s.Y);
+        var tol = 1e-6 * Math.Max(1, size);
+        var outline = polygon.Select(Turn).ToArray();
+        // Barra paralela à direção do vão não recebe nada.
+        var lines = bars.Select((b, k) => (Index: k, A: Turn(b.A), B: Turn(b.B))).Where(l => Math.Abs(l.A.P - l.B.P) > tol).ToList();
+        double low = outline.Min(q => q.P), high = outline.Max(q => q.P);
+        var cuts = new List<double> { low };
+        foreach (var c in outline.Select(q => q.P).Concat(lines.SelectMany(l => new[] { l.A.P, l.B.P })).Append(high).Order())
         {
-            var (_, a, b) = bars[k];
-            var e = (X: b.X - a.X, Y: b.Y - a.Y);
-            var det = s.X * -e.Y - s.Y * -e.X;
-            if (Math.Abs(det) < 1e-12 * Math.Max(1, Distance(a, b)))
-            {
-                continue; // barra paralela à direção do vão
-            }
+            if (c > cuts[^1] + tol && c <= high)
+                cuts.Add(c);
+        }
 
-            // p + λ·s = a + t·e
-            var r = (X: a.X - p.X, Y: a.Y - p.Y);
-            var lambda = (r.X * -e.Y - r.Y * -e.X) / det;
-            var t = (s.X * r.Y - s.Y * r.X) / det;
-            if (t >= -1e-9 && t <= 1 + 1e-9)
+        var bins = new double[bars.Count][];
+        double unassigned = 0, total = 0;
+        for (var c = 0; c + 1 < cuts.Count; c++)
+        {
+            var count = Math.Max(1, (int)Math.Ceiling((cuts[c + 1] - cuts[c]) / h - 1e-9));
+            var width = (cuts[c + 1] - cuts[c]) / count;
+            for (var i = 0; i < count; i++)
             {
-                found.Add((k, Math.Clamp(t, 0, 1), Math.Abs(lambda)));
+                var from = cuts[c] + i * width;
+                var middle = from + width / 2;
+                double At((double S, double P) a, (double S, double P) b) => a.S + (middle - a.P) / (b.P - a.P) * (b.S - a.S);
+                var edges = outline.Select((q, j) => (A: q, B: outline[(j + 1) % outline.Length]))
+                    .Where(e => e.A.P > middle != e.B.P > middle).Select(e => At(e.A, e.B)).Order().ToList();
+                var crossings = lines.Where(l => l.A.P > middle != l.B.P > middle).Select(l => (l.Index, l.A, l.B, S: At(l.A, l.B))).OrderBy(l => l.S).ToList();
+                var groups = new List<(double S, int First, int Count)>();
+                for (var k = 0; k < crossings.Count; k++)
+                {
+                    if (groups.Count > 0 && crossings[k].S - groups[^1].S <= tol)
+                        groups[^1] = groups[^1] with { Count = groups[^1].Count + 1 };
+                    else
+                        groups.Add((crossings[k].S, k, 1));
+                }
+
+                for (var e = 0; e + 1 < edges.Count; e += 2)
+                {
+                    total += (edges[e + 1] - edges[e]) * width;
+                    if (groups.Count == 0)
+                        unassigned += (edges[e + 1] - edges[e]) * width;
+                    for (var g = 0; g < groups.Count; g++)
+                    {
+                        var start = g == 0 ? edges[e] : Math.Max(edges[e], (groups[g - 1].S + groups[g].S) / 2);
+                        var end = g == groups.Count - 1 ? edges[e + 1] : Math.Min(edges[e + 1], (groups[g].S + groups[g + 1].S) / 2);
+                        if (end <= start)
+                            continue;
+                        var area = (end - start) * width / groups[g].Count;
+                        foreach (var bar in crossings.Skip(groups[g].First).Take(groups[g].Count))
+                            Spread(bar.Index, (from - bar.A.P) / (bar.B.P - bar.A.P), (from + width - bar.A.P) / (bar.B.P - bar.A.P), area);
+                    }
+                }
             }
         }
 
-        return Closest(found, tie);
-    }
+        return (bins, unassigned, total);
 
-    private static List<(int Index, double T)> Closest(List<(int Index, double T, double Distance)> found, double tie)
-    {
-        if (found.Count == 0)
+        // A força da tira se espalha por igual no trecho t0–t1 da barra, repartida pelos pedaços que ele cobre.
+        void Spread(int index, double t0, double t1, double area)
         {
-            return new List<(int, double)>();
+            var (_, a, b) = bars[index];
+            var forces = bins[index] ??= new double[Math.Max(1, (int)Math.Ceiling(Distance(a, b) / h - 1e-9))];
+            var (lo, hi) = (Math.Clamp(Math.Min(t0, t1), 0, 1) * forces.Length, Math.Clamp(Math.Max(t0, t1), 0, 1) * forces.Length);
+            if (hi - lo <= 1e-12)
+                return;
+            for (var k = (int)lo; k < Math.Min(forces.Length, hi); k++)
+                forces[k] += area * Math.Max(0, Math.Min(hi, k + 1) - Math.Max(lo, k)) / (hi - lo);
         }
-
-        var min = found.Min(f => f.Distance);
-        return found.Where(f => f.Distance <= min + tie).Select(f => (f.Index, f.T)).ToList();
     }
 
     private static double Project((double X, double Y) a, (double X, double Y) b, (double X, double Y) p)

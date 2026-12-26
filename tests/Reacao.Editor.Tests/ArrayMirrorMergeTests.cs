@@ -96,4 +96,51 @@ public class ArrayMirrorMergeTests
         Assert.Equal(3, d.Members.Count);
         Assert.Contains(d.Members.Values, m => (m.Start.Id, m.End.Id) is var e && d.Nodes[e.Item2].X == 0 && d.Nodes[e.Item2].Z == 0 && d.Nodes[e.Item1].X == 5);
     }
+
+    [Fact]
+    public void Mirror_turns_the_local_loads_and_copies_the_links()
+    {
+        var d = Bar(new Vec3(0, 0, 3), new Vec3(6, 0, 3));
+        d = Bar(new Vec3(0, 4, 3), new Vec3(6, 4, 3), d);
+        var (a, b) = (d.Members.Values.First(), d.Members.Values.Last());
+        d = PropertyEdits.AddLoadCase("Q").Apply(d);
+        d = d with
+        {
+            LoadCases = [d.LoadCases[0] with
+            {
+                Loads =
+                [
+                    new MemberUniformLoad(a, LoadDirection.LocalY, 2), new MemberUniformLoad(a, LoadDirection.LocalZ, -3), new MemberUniformLoad(a, LoadDirection.GlobalX, 4),
+                    new MemberPointMoment(b, LoadDirection.LocalX, 5, 1), new MemberPointMoment(b, LoadDirection.LocalY, 6, 1), new MemberTemperatureLoad(b, 10, 7, 8),
+                ],
+            }],
+            Diaphragms = [new RigidDiaphragm("D", [a.Start, a.End, b.Start, b.End])],
+            BracingPairs = [new BracingPair(a.Id, b.Id)],
+        };
+
+        var m = DrawEdits.Mirror(SelectionSet.Of(members: d.Members.Keys), new Vec3(-1, 0, 0), Vec3.UnitX).Apply(d);
+
+        Assert.Equal(
+            [
+                new MemberUniformLoad(m.Members[3], LoadDirection.LocalY, -2), new MemberUniformLoad(m.Members[3], LoadDirection.LocalZ, -3), new MemberUniformLoad(m.Members[3], LoadDirection.GlobalX, 4),
+                new MemberPointMoment(m.Members[4], LoadDirection.LocalX, -5, 1), new MemberPointMoment(m.Members[4], LoadDirection.LocalY, 6, 1), new MemberTemperatureLoad(m.Members[4], 10, -7, 8),
+            ],
+            m.LoadCases[0].Loads.Skip(6));
+        Assert.Equal(new BracingPair(3, 4), m.BracingPairs[1]);
+        Assert.Equal(2, m.Diaphragms.Count);
+
+        // Espelhada pela própria borda, a planta continua um diafragma só.
+        var joined = DrawEdits.Mirror(SelectionSet.Of(members: d.Members.Keys), Vec3.Zero, Vec3.UnitX).Apply(d);
+        Assert.Equal(6, Assert.Single(joined.Diaphragms).Nodes.Count);
+    }
+
+    [Fact]
+    public void Turned_slope_panel_stays_flat()
+    {
+        // Água com cotas que não fecham em décimos de milímetro depois do giro: o contorno saía do plano e o cálculo recusava.
+        var d = PanelEdits.Add([new(0, 0, 5), new(7.3, 0, 6.1), new(7.3, 6.7, 6.1), new(0, 6.7, 5)], PanelDistribution.TwoWay, null, null, 0).Apply(ModelDocument.Empty());
+        d = DrawEdits.PolarArray(SelectionSet.Of(panels: d.LoadPanels.Keys), new Vec3(-20, 3, 0), Vec3.UnitZ, 0.37, 5).Apply(d);
+        Assert.All(d.LoadPanels.Values, p => Assert.Empty(p.Validate()));
+        Assert.Equal(6, d.LoadPanels.Count);
+    }
 }

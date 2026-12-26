@@ -17,7 +17,7 @@ public sealed record ModelCsvImport(StructuralModel? Model, IReadOnlyList<LoadTa
 /// sinais de <c>docs/convencoes.md</c>.
 /// <para>Leva o fio e as propriedades que a análise usa: a seção vai pelas propriedades (área, inércias, torção, áreas de
 /// cisalhamento) e perde a referência ao catálogo, a não ser que quem lê passe <c>sections</c>. Ficam fora
-/// excentricidades, mísulas, critérios de projeto, aberturas, tipo de laje e regiões das placas, barras de apoio dos panos,
+/// excentricidades, mísulas, critérios de projeto, aberturas, tipo de laje e regiões das placas,
 /// propriedades extras das cascas (espessura de flexão, base elástica, ortotropia), sólidos e cargas pontuais e de borda
 /// de casca; o arquivo .reacao guarda tudo. Liberações e molas nas pontas das barras, tirantes/escoras, cascas, placas
 /// (contorno, tipo, espessura, malha e fator de rigidez), panos, peso próprio dos casos e combinações vão.</para>
@@ -56,6 +56,21 @@ public static class ModelCsv
         return points;
     }
 
+    /// <summary>Nome de cada item na tabela: dois diferentes com o mesmo nome (perfil do catálogo e um editado à mão) não se misturam na volta.</summary>
+    private static Dictionary<TItem, string> Names<TItem>(IEnumerable<TItem> items, Func<TItem, string> name) where TItem : notnull
+    {
+        var (names, used) = (new Dictionary<TItem, string>(), new HashSet<string>(StringComparer.Ordinal));
+        foreach (var x in items.Distinct())
+        {
+            var (free, k) = (name(x), 2);
+            while (!used.Add(free))
+                free = $"{name(x)} ({k++})";
+            names[x] = free;
+        }
+
+        return names;
+    }
+
     private static T Valid<T>(T item, IReadOnlyList<string> errors) => errors.Count == 0 ? item : throw new FormatException(errors[0]);
 
     private static string T(string t) => LoadTableCsv.Text(t);
@@ -89,17 +104,19 @@ public static class ModelCsv
         ArgumentNullException.ThrowIfNull(model);
         var sb = new StringBuilder();
         sb.Append(Materials).Append("\nmaterial;e;g;peso;dilatacao;densidade;tipo;fy;fu;fck;classe\n");
-        foreach (var m in model.Members.Select(b => b.Material).Concat(model.Shells.Select(s => s.Material)).Concat(model.Plates.Select(p => p.Material)).Distinct())
-            sb.Append($"{T(m.Name)};{N(m.ElasticModulus)};{N(m.ShearModulus)};{N(m.UnitWeight)};{N(m.ThermalExpansion)};{N(m.MassDensity)};{(m.Kind == default ? "" : m.Kind.ToString())};{N(m.Fy)};{N(m.Fu)};{N(m.Fck)};{(m.Grade is null ? "" : T(m.Grade))}\n");
+        var materials = Names(model.Members.Select(b => b.Material).Concat(model.Shells.Select(s => s.Material)).Concat(model.Plates.Select(p => p.Material)), m => m.Name);
+        var sections = Names(model.Members.Select(b => b.Section), x => x.Name);
+        foreach (var (m, name) in materials)
+            sb.Append($"{T(name)};{N(m.ElasticModulus)};{N(m.ShearModulus)};{N(m.UnitWeight)};{N(m.ThermalExpansion)};{N(m.MassDensity)};{(m.Kind == default ? "" : m.Kind.ToString())};{N(m.Fy)};{N(m.Fu)};{N(m.Fck)};{(m.Grade is null ? "" : T(m.Grade))}\n");
         sb.Append(Sections).Append("\nsecao;area;iy;iz;j;ay;az\n");
-        foreach (var s in model.Members.Select(b => b.Section).Distinct())
-            sb.Append($"{T(s.Name)};{N(s.Area)};{N(s.InertiaY)};{N(s.InertiaZ)};{N(s.TorsionConstant)};{N(s.ShearAreaY)};{N(s.ShearAreaZ)}\n");
+        foreach (var (s, name) in sections)
+            sb.Append($"{T(name)};{N(s.Area)};{N(s.InertiaY)};{N(s.InertiaZ)};{N(s.TorsionConstant)};{N(s.ShearAreaY)};{N(s.ShearAreaZ)}\n");
         sb.Append(Nodes).Append("\nno;x;y;z\n");
         foreach (var n in model.Nodes)
             sb.Append($"{n.Id};{N(n.X)};{N(n.Y)};{N(n.Z)}\n");
         sb.Append(Members).Append("\nbarra;no_inicial;no_final;secao;material;tipo;rotacao;limite;ligacao_inicio;ligacao_fim\n");
         foreach (var b in model.Members)
-            sb.Append($"{b.Id};{b.Start.Id};{b.End.Id};{T(b.Section.Name)};{T(b.Material.Name)};{(b.Behavior == MemberBehavior.Truss ? "trelica" : "portico")};{N(b.RollAngle)};{Limit(b.AxialLimit)};{Ends(b.ConnectionAtStart)};{Ends(b.ConnectionAtEnd)}\n");
+            sb.Append($"{b.Id};{b.Start.Id};{b.End.Id};{T(sections[b.Section])};{T(materials[b.Material])};{(b.Behavior == MemberBehavior.Truss ? "trelica" : "portico")};{N(b.RollAngle)};{Limit(b.AxialLimit)};{Ends(b.ConnectionAtStart)};{Ends(b.ConnectionAtEnd)}\n");
         sb.Append(Supports).Append("\nno;ux;uy;uz;rx;ry;rz;kux;kuy;kuz;krx;kry;krz\n");
         foreach (var s in model.Supports)
             sb.Append(s.Node.Id).Append(';').Append(string.Join(';', s.Fixes.Select(f => f ? "1" : "0")))
@@ -108,21 +125,21 @@ public static class ModelCsv
         {
             sb.Append(Shells).Append("\ncasca;no1;no2;no3;no4;espessura;material\n");
             foreach (var s in model.Shells)
-                sb.Append($"{s.Id};{string.Join(';', s.Nodes.Select(n => n.Id.ToString(CultureInfo.InvariantCulture)))}{(s.IsTriangle ? ";" : "")};{N(s.Thickness)};{T(s.Material.Name)}\n");
+                sb.Append($"{s.Id};{string.Join(';', s.Nodes.Select(n => n.Id.ToString(CultureInfo.InvariantCulture)))}{(s.IsTriangle ? ";" : "")};{N(s.Thickness)};{T(materials[s.Material])}\n");
         }
 
         if (model.Plates.Count > 0)
         {
             sb.Append(Plates).Append("\nplaca;tipo;espessura;material;malha;fator_rigidez;contorno\n");
             foreach (var p in model.Plates)
-                sb.Append($"{p.Id};{(p.Kind == PlateKind.Wall ? "parede" : "laje")};{N(p.Thickness)};{T(p.Material.Name)};{N(p.MeshSize)};{N(p.StiffnessFactor)};{Outline(p.Outline)}\n");
+                sb.Append($"{p.Id};{(p.Kind == PlateKind.Wall ? "parede" : "laje")};{N(p.Thickness)};{T(materials[p.Material])};{N(p.MeshSize)};{N(p.StiffnessFactor)};{Outline(p.Outline)}\n");
         }
 
         if (model.LoadPanels.Count > 0)
         {
-            sb.Append(Panels).Append("\npano;distribuicao;vao_x;vao_y;vao_z;contorno\n");
+            sb.Append(Panels).Append("\npano;distribuicao;vao_x;vao_y;vao_z;contorno;barras\n");
             foreach (var p in model.LoadPanels)
-                sb.Append($"{p.Id};{(p.Distribution == PanelDistribution.OneWay ? "uma" : "duas")};{N(p.SpanDirection?.X)};{N(p.SpanDirection?.Y)};{N(p.SpanDirection?.Z)};{Outline(p.Outline)}\n");
+                sb.Append($"{p.Id};{(p.Distribution == PanelDistribution.OneWay ? "uma" : "duas")};{N(p.SpanDirection?.X)};{N(p.SpanDirection?.Y)};{N(p.SpanDirection?.Z)};{Outline(p.Outline)};{string.Join(' ', p.Members ?? [])}\n");
         }
 
         sb.Append(Loads).Append('\n').Append(LoadTableCsv.Export(model.LoadCases, out var skipped));
@@ -302,6 +319,8 @@ public static class ModelCsv
             {
                 SpanDirection = Cell(c, 2).Length + Cell(c, 3).Length + Cell(c, 4).Length == 0 ? null
                     : new Vector3(Num(c, 2, "vao_x"), Num(c, 3, "vao_y"), Num(c, 4, "vao_z")),
+                Members = Cell(c, 6).Length == 0 ? null
+                    : [.. Cell(c, 6).Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(x => LoadTableCsv.ParseInt(x, "barras"))],
             };
             model.SetLoadPanel(Valid(panel, panel.Validate()));
         });
