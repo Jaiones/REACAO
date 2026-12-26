@@ -114,7 +114,7 @@ public static partial class ProjectMemorial
                         // A opção "Imperfeições globais nas combinações últimas" dos critérios só liga casos de imperfeição que existam.
                         : "Sem as imperfeições iniciais no cálculo: o modelo não tem casos de imperfeição e o desaprumo da análise está desligado.",
                 .. repeated.Count == 0 ? Array.Empty<string>()
-                    : [$"Mais {repeated.Count} combinação(ões) com a mesma observação de uma linha do quadro: {string.Join(", ", repeated.Select(i => $"{rowsAll[i][0]} ({rowsAll[i][1]})"))}."],
+                    : [$"Mais {repeated.Count} combinação(ões) com a mesma observação de uma linha do quadro: {string.Join(", ", repeated.Take(12).Select(i => $"{rowsAll[i][0]} ({rowsAll[i][1]})"))}{(repeated.Count > 12 ? $" e mais {repeated.Count - 12}" : "")}."], // a lista inteira ocupava meia página
             ],
             [new MemorialTable($"γz e B2: a pior combinação em cada direção (de {computed} calculadas)", ["Combinação", "Direção", "γz", "Classificação (NBR 6118)", "B2", "Deslocabilidade (NBR 8800)", "Observação"], rows) { Failing = failing }])
         {

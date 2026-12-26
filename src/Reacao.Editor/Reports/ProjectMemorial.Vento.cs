@@ -54,16 +54,18 @@ public static partial class ProjectMemorial
             sb.Append(System.FormattableString.Invariant($"<line x1=\"{cx - ux * 16:0.#}\" y1=\"{cy - uy * 16:0.#}\" x2=\"{cx + ux * 16:0.#}\" y2=\"{cy + uy * 16:0.#}\" stroke=\"black\" stroke-width=\"2\"/>"));
             var (hx, hy) = (cx + ux * 16, cy + uy * 16); // ponta da seta: triângulo
             sb.Append(System.FormattableString.Invariant($"<polygon points=\"{hx + ux * 6:0.#},{hy + uy * 6:0.#} {hx - uy * 4:0.#},{hy + ux * 4:0.#} {hx + uy * 4:0.#},{hy - ux * 4:0.#}\" fill=\"black\"/><text x=\"{cx:0.#}\" y=\"{cy + 30:0.#}\" text-anchor=\"middle\">vento</text>"));
+            var walls = new List<(string Key, int Panel, string Value, string Color, double X, double Y, string Anchor, double Out)>();
             foreach (var t in d.GroupBy(t => t.Panel).Select(g => g.First()))
             {
                 if (model.FindLoadPanel(t.Panel) is not { } panel) continue;
                 var o = panel.Outline;
-                var label = E($"P{t.Panel}: {N(t.Ce, "0.00")} · {N(t.Ce * t.Q, "0.00")}");
                 if (Math.Abs(PlaneGeometry.Normal(o).Z) > 0.05)
                 {
                     var poly = string.Join(" ", o.Select(p => $"{X(p.X)},{Y(p.Y)}"));
                     sb.Append($"<polygon points=\"{poly}\" fill=\"{Fill(t.Ce)}\" stroke=\"#555\" stroke-width=\"0.6\"/>");
-                    sb.Append($"<text x=\"{X(o.Average(p => p.X))}\" y=\"{Y(o.Average(p => p.Y))}\" text-anchor=\"middle\" fill=\"{Color(t.Ce)}\">{label}</text>");
+                    // Panos horizontais um sobre o outro (pisos escolhidos para o vento) dividem o rótulo como as paredes.
+                    var (px, py) = ((o.Average(p => p.X) - x0) * scale + Margin, (y1 - o.Average(p => p.Y)) * scale + Margin);
+                    walls.Add((System.FormattableString.Invariant($"{px:0}|{py:0}"), t.Panel, $"{N(t.Ce, "0.00")} · {N(t.Ce * t.Q, "0.00")}", Color(t.Ce), px, py, "middle", 1));
                 }
                 else
                 {
@@ -76,7 +78,22 @@ public static partial class ProjectMemorial
                     var side = Math.Abs(n.X) > 0.5;
                     var (lx, ly) = ((mx - x0) * scale + Margin + away * n.X * 8, (y1 - my) * scale + Margin - away * n.Y * 14 + (side ? 3 : 4));
                     var anchor = !side ? "middle" : away * n.X > 0 ? "start" : "end";
-                    sb.Append(System.FormattableString.Invariant($"<text x=\"{lx:0.#}\" y=\"{ly:0.#}\" text-anchor=\"{anchor}\" fill=\"{Color(t.Ce)}\">")).Append(label).Append("</text>");
+                    walls.Add((System.FormattableString.Invariant($"{lx:0}|{ly:0}"), t.Panel, $"{N(t.Ce, "0.00")} · {N(t.Ce * t.Q, "0.00")}", Color(t.Ce), lx, ly, anchor, -away * n.Y));
+                }
+            }
+
+            // Paredes de vários pavimentos caem no mesmo traço da planta: um rótulo por valor, com os panos juntos, em vez de
+            // vários textos um sobre o outro (prédio de 5 pavimentos).
+            foreach (var spot in walls.GroupBy(x => x.Key))
+            {
+                var k = 0;
+                foreach (var same in spot.GroupBy(x => x.Value))
+                {
+                    var ids = same.Select(x => x.Panel).Order().ToList();
+                    var names = ids.Count <= 3 ? string.Join(", ", ids.Select(i => $"P{i}")) : $"P{ids[0]}…P{ids[^1]} ({ids.Count} panos)";
+                    var f = same.First();
+                    var step = Math.Abs(f.Out) > 0.5 ? 11 * Math.Sign(f.Out) : 11; // de cima para cima, de baixo para baixo; nas laterais, para baixo
+                    sb.Append(System.FormattableString.Invariant($"<text x=\"{f.X:0.#}\" y=\"{f.Y + step * k++:0.#}\" text-anchor=\"{f.Anchor}\" fill=\"{f.Color}\">")).Append(E($"{names}: {same.Key}")).Append("</text>");
                 }
             }
             sb.Append(System.FormattableString.Invariant($"<text x=\"8\" y=\"{hgt + 6:0.#}\">")).Append(E("Pano: Ce médio · Ce·q. Cobertura em polígonos, paredes em traços no contorno.")).Append("</text>");
@@ -113,7 +130,7 @@ public static partial class ProjectMemorial
         double U(double u) => (u - u0) * scale + Margin;
         double Z(double z) => (z1 - z) * scale + Margin;
         var (cu, cz) = ((u0 + u1) / 2, (z0 + z1) / 2);
-        var arrowY = Z(z0 + 0.2 * (z1 - z0));
+        var arrowY = Z(z0) + 30; // abaixo da linha do terreno: na altura das paredes a seta cobria os rótulos empilhados
         var sb = new System.Text.StringBuilder();
         sb.Append(System.FormattableString.Invariant($"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w:0.#} {h + 30:0.#}\" width=\"{w:0.#}\" font-size=\"10\">"));
         sb.Append("<text x=\"8\" y=\"16\" font-size=\"13\">").Append(E($"Vento a {N(angle, "0")}° — corte no plano do vento")).Append("</text>");
