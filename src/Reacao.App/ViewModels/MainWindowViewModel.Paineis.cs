@@ -137,7 +137,14 @@ public sealed partial class MainWindowViewModel
     {
         Underlays ??= new UnderlaysViewModel(_l, () => Files.PickDrawingAsync(), StartTool, edit => Session.History.Execute(edit),
             () => ActiveView is { Kind: ViewKind.Plan, SelectedPlane.Value: { } z } ? z : Session.Document.Levels.Select(l => l.Elevation).DefaultIfEmpty(0).Min(),
-            UnderlayLibrary);
+            UnderlayLibrary)
+        {
+            Redraw = () =>
+            {
+                Underlays?.Refresh(Session.Document);
+                Display.Underlay = Session.Document.Underlays.Count == 0 ? Reacao.Editor.Scene.UnderlayGeometry.Empty : UnderlayLibrary.Geometry(Session.Document);
+            },
+        };
         Underlays.Refresh(Session.Document);
         Dock.AddDocument(Underlays);
     }

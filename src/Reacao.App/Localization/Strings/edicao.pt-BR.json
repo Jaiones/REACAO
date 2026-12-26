@@ -499,6 +499,8 @@
   "underlays.apply": "Aplicar escala",
   "underlays.error.length": "Digite a medida real em metros (maior que zero).",
   "underlays.error.empty": "O desenho não tem linhas que a máscara use (retas, polilinhas, arcos, círculos ou blocos).",
+  "underlays.revision": "Revisão do IFC: {0} elemento(s) novo(s), {1} alterado(s) e {2} removido(s), nas camadas \"Revisão\" (verde, laranja e vermelho) de cada pavimento.",
+  "underlays.revision.none": "Revisão do IFC: nada mudou no corte da planta.",
   "underlays.error.read": "Não deu para ler {0}: {1}",
   "tool.underlaymeasure.prompt0": "Medir: clique a primeira ponta do elemento no desenho · Esc sai",
   "tool.underlaymeasure.prompt1": "Medir: clique a segunda ponta · Esc volta",
