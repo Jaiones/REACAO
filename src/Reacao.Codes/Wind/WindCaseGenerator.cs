@@ -329,10 +329,18 @@ public static class WindCaseGenerator
         var upslope = oneSlope ? Unit(new Vector3(-Up(roofs[0].Normal).X, -Up(roofs[0].Normal).Y, 0)) : Vector3.Zero;
         if (roofs.Count > 0 && ridgeOk && oneSlope && theta < 5 - 1e-6)
             warnings.AddPt($"Telhado sem vento: uma água com θ = {theta:0.#}° fica fora da Tabela 8 (de 5° a 30°).");
-        else if (roofs.Count > 0 && ridgeOk && oneSlope)
-            roofCe = code.Coefficients.OneSlopeRoof(eave, b, a, Math.Round(theta, 6));
         else if (roofs.Count > 0 && ridgeOk)
-            roofCe = code.Coefficients.TwoSlopeRoof(eave, b, a, Math.Round(theta, 6));
+        {
+            try
+            {
+                roofCe = oneSlope ? code.Coefficients.OneSlopeRoof(eave, b, a, Math.Round(theta, 6)) : code.Coefficients.TwoSlopeRoof(eave, b, a, Math.Round(theta, 6));
+            }
+            catch (ArgumentOutOfRangeException ex)
+            {
+                // Fora da tabela (uma água acima de 30°, por exemplo): as paredes seguem com vento e o telhado fica sem, com aviso.
+                warnings.AddPt($"Telhado sem vento: {(oneSlope ? "uma água" : "duas águas")} com θ = {theta:0.#}°, h = {eave:0.##} m e planta {Math.Min(a, b):0.##} × {Math.Max(a, b):0.##} m fora da {(oneSlope ? "Tabela 8" : "Tabela 7")} ({ex.Message.Split(" (Parameter")[0]}); lance o vento do telhado à mão ou pelo túnel virtual.");
+            }
+        }
 
         // Vizinhança (6.4.4): fv nas paredes confrontantes (faces paralelas ao vento, voltadas para o vizinho, e a do outro lado) e na
         // cobertura, até a altura do topo do vizinho, quando o vento corre paralelo ao vão entre as duas.

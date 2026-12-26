@@ -68,7 +68,7 @@ public sealed record AddMemberLoadOp(string Caso, IReadOnlyList<int> Barras, dou
         var (c, direction) = Check(d);
         var axis = direction is LoadDirection.GlobalX or LoadDirection.GlobalY or LoadDirection.GlobalZ ? "global" : "local";
         return [.. Barras.Distinct().Select(id => new ProposalChange($"caso {c.Name}, barra {id}, carga distribuída", "—",
-            $"{F(Valor)} kN/m em {Direcao} {axis}" + (Math.Abs(Valor) > 500 ? " (valor alto para kN/m: confira se não veio em N/m ou kgf/m)" : "")))];
+            $"{F(Valor)} kN/m em {Direcao} {axis}" + (Math.Abs(Valor) > 200 ? " (valor alto para kN/m: confira se não veio em N/m ou kgf/m)" : "")))];
     }
 
     internal override EditCommand ToEdit(ModelDocument d)
@@ -100,6 +100,8 @@ public sealed record AddMemberLoadOp(string Caso, IReadOnlyList<int> Barras, dou
             "x" => LoadDirection.LocalX,
             "y" => LoadDirection.LocalY,
             "z" => LoadDirection.LocalZ,
+            _ when Direcao.TrimStart().StartsWith('-') || Direcao.TrimStart().StartsWith('+') =>
+                throw new ProposalException($"Direção \"{Direcao}\" sem sinal: use X, Y ou Z (globais) ou x, y, z (locais); o sentido vem do sinal do valor (peso é Z com valor negativo)."),
             _ => throw new ProposalException($"Direção \"{Direcao}\" desconhecida. Use X, Y ou Z globais ou x, y, z locais."),
         };
         return (c, direction);

@@ -24,9 +24,9 @@ public sealed class ShedFromScratchTests : IDisposable
         vm.Registry.Run("model.generators");
         var g = vm.Generators!;
         g.Kind = g.Kinds.Single(k => k.Key == "shed");
-        Assert.Equal("Ue 200 x 75 x 20 x 2,00", g.PurlinSection!.Name);
-        Assert.Equal("Ue 200 x 75 x 20 x 2,00", g.GirtSection!.Name);
-        Assert.Equal("Redondo 12,70", g.BraceSection!.Name);
+        Assert.Equal("Ue 300 x 100 x 25 x 2,65", g.PurlinSection!.Name);
+        Assert.Equal("Ue 250 x 85 x 25 x 3,00", g.GirtSection!.Name);
+        Assert.Equal("Redondo 15,88", g.BraceSection!.Name);
         g.ShedSpanText = "10";
         g.ShedBaysText = "4x5";
         g.ShedEaveText = "5";
@@ -45,7 +45,7 @@ public sealed class ShedFromScratchTests : IDisposable
         Assert.All(live, l => Assert.Equal(-0.25, l.Value));
         Assert.All(live, l => Assert.Contains(d.LoadPanels[l.Panel].Outline, v => v.Z > 5.01));
         // X de barra redonda montado apertado: fora do limite de esbeltez 300 (NBR 8800, 5.2.8.1).
-        Assert.All(d.Members.Values.Where(m => m.Section.Name == "Redondo 12,70" && m.Design?.Role == MemberRole.Tie),
+        Assert.All(d.Members.Values.Where(m => m.Section.Name == "Redondo 15,88" && m.Design?.Role == MemberRole.Tie),
             m => Assert.True(m.Design!.Pretensioned));
 
         Assert.True(vm.Registry.Run("loads.wind"));
@@ -58,8 +58,7 @@ public sealed class ShedFromScratchTests : IDisposable
         await vm.OpenMemberChecksAsync();
         var rows = vm.MemberChecks!.Rows;
         Assert.DoesNotContain(rows, r => r.Result.Status == CheckStatus.NotChecked);
-        // Só as longarinas (Ue girado) passam um pouco: a troca pelo mais leve resolve com Ue 200 x 75 x 20 x 2,25.
-        Assert.All(rows.Where(r => r.Result.Status == CheckStatus.Fails), r => Assert.Equal("Ue 200 x 75 x 20 x 2,00", r.Section));
+        Assert.DoesNotContain(rows, r => r.Result.Status == CheckStatus.Fails);
         Assert.DoesNotContain(rows, r => r.Section.StartsWith("Redondo", StringComparison.Ordinal) && r.Result.Status == CheckStatus.Fails);
 
         // Gerar ligações não invalida as reações para as fundações.

@@ -24,7 +24,7 @@ public sealed partial class ResultTablesViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["resultTables.title"];
-        l.LanguageChanged += (_, _) => Title = _l["resultTables.title"];
+        l.OnLanguageChange(this, () => Title = _l["resultTables.title"]);
     }
 
     [ObservableProperty]

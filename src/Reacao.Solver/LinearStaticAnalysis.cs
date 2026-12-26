@@ -1880,7 +1880,7 @@ public static class LinearStaticAnalysis
                     catch (SingularDirectionException singular)
                     {
                         var dof = independent[singular.Index];
-                        throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode]);
+                        throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode], () => MechanismMode.Explain(kq, independent, nodes));
                     }
 
                     uq = solution;
@@ -1908,7 +1908,7 @@ public static class LinearStaticAnalysis
                             if (chol is null)
                             {
                                 var dof = independent[failed];
-                                throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode]);
+                                throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode], () => MechanismMode.Explain(kq, independent, nodes));
                             }
 
                             options.Factors?.Keep(kq, chol);
