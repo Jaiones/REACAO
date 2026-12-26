@@ -67,6 +67,14 @@ public sealed class DocumentSession
         SafetyMaybe = SafetyFixes.Uncertain(format, model);
     }
 
+    /// <summary>O usuário diz que já refez o que o aviso pede: o projeto passa ao nível atual (um passo do desfazer; vale ao salvar).</summary>
+    public void MarkSafetyFixesDone()
+    {
+        History.Execute(new EditCommand("edit.safetyFixes.done", d => d with { SavedFixLevel = SafetyFixLevel.Current }));
+        SafetyRedo = [];
+        SafetyMaybe = [];
+    }
+
     /// <summary>Correções do mesmo formato do arquivo aberto: pode ter sido gravado antes delas.</summary>
     public IReadOnlyList<SafetyFixes.Fix> SafetyMaybe { get; private set; } = [];
 

@@ -1,4 +1,8 @@
 {
+  "open.safetyRedo.title": "Fixes on the unsafe side",
+  "open.safetyRedo.done": "Already redone",
+  "open.safetyRedo.later": "Remind me later",
+  "edit.safetyFixes.done": "mark the unsafe-side fixes as redone",
   "open.safetyMaybe": "This project may have been saved before fixes on the unsafe side in the same file format; if so, redo: {0}.",
   "open.safetyRedo": "This project was saved before fixes on the unsafe side. Today's calculation already uses them; redo any delivered report or check and anything generated: {0}.",
   "open.safetyRedo.more": "; and {0} more (list in the CHANGELOG)"

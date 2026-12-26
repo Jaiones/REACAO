@@ -9,8 +9,9 @@ namespace Reacao.Editor.Session;
 /// </summary>
 /// <remarks>Cada correção leva o formato do arquivo no dia em que entrou no main. Arquivo de formato menor foi gravado antes
 /// dela com certeza. No mesmo formato não dá para saber (o formato só muda com o arquivo): vai num aviso mais brando
-/// ("pode ter sido gravado antes"). shortcut: só o formato; quando o arquivo gravar a versão do programa (frente Formato), usar
-/// Fix.Level para o mesmo formato.</remarks>
+/// ("pode ter sido gravado antes"). Desde o formato 50 o arquivo grava o nível (Core.Model.SafetyFixLevel; abrir e
+/// salvar não o sobe): o nível N quer dizer "tem as N primeiras correções desta lista". Ao pôr uma correção aqui, suba
+/// SafetyFixLevel.Current junto.</remarks>
 public static class SafetyFixes
 {
     /// <summary>Uma correção: PR, formato do arquivo quando entrou, a quem se aplica e o que refazer.</summary>
@@ -57,12 +58,14 @@ public static class SafetyFixes
         new(1322, 49, m => m.Members.Count > 0, "cargas em posição relativa lançadas depois de mover um nó: confira a posição"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
-    /// <summary>O que refazer num arquivo lido no formato dado, filtrado pelo que o modelo tem: correções que entraram
-    /// num formato posterior ao do arquivo (gravado antes delas com certeza).</summary>
+    /// <summary>O que refazer, filtrado pelo que o modelo tem. Com o nível gravado (formato 50), as correções acima dele;
+    /// sem ele, as que entraram num formato posterior ao do arquivo (gravado antes delas com certeza).</summary>
     public static IReadOnlyList<Fix> Missing(int fileFormat, StructuralModel model) =>
-        All.Where(f => fileFormat < f.Format && f.Applies(model)).ToList();
+        All.Where(f => (model.SavedFixLevel is { } level ? f.Level > level : fileFormat < f.Format) && f.Applies(model)).ToList();
 
-    /// <summary>Correções do mesmo formato do arquivo: ele pode ter sido gravado antes ou depois delas (aviso mais brando).</summary>
+    /// <summary>Sem o nível gravado, as correções do mesmo formato do arquivo: ele pode ter sido gravado antes ou depois
+    /// delas (aviso mais brando). Arquivo antigo aberto e salvo no formato 50 continua sem nível: aí todas ficam em dúvida.</summary>
     public static IReadOnlyList<Fix> Uncertain(int fileFormat, StructuralModel model) =>
-        All.Where(f => fileFormat == f.Format && f.Applies(model)).ToList();
+        model.SavedFixLevel is not null ? []
+            : All.Where(f => (fileFormat == f.Format || fileFormat > All[^1].Format) && f.Applies(model)).ToList();
 }

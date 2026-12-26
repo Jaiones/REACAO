@@ -43,17 +43,69 @@ public sealed class SafetyFixesTests
     }
 }
 
-// Arquivo no formato atual: não dá para saber se foi gravado antes das correções do mesmo formato; o aviso é mais brando.
+// Arquivo sem nível gravado: não dá para saber se foi gravado antes das correções do mesmo formato; o aviso é mais brando.
 public sealed class SafetyFixesUncertainTests
 {
     [Fact]
-    public void Current_format_file_gets_the_same_format_fixes_as_uncertain()
+    public void File_without_level_gets_the_same_format_fixes_as_uncertain()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Reacao.App", "Examples", "galpao-20x18.reacao");
         var session = new DocumentSession();
         session.Open(path);
         Assert.Empty(session.SafetyRedo);
         Assert.NotEmpty(session.SafetyMaybe);
-        Assert.All(session.SafetyMaybe, f => Assert.Equal(Reacao.Core.IO.ModelFile.FormatVersion, f.Format));
+        Assert.All(session.SafetyMaybe, f => Assert.Equal(49, f.Format)); // o exemplo é do formato 49, sem nível
+    }
+}
+
+// Formato 50 (ADR 0274): o arquivo grava o nível das correções. Abrir e salvar não o sobe; "Já refiz" sobe.
+public sealed class SafetyFixLevelTests
+{
+    private static readonly string Old = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Reacao.App", "Examples", "galpao-mezanino.reacao");
+
+    [Fact]
+    public void Level_constant_matches_the_list()
+    {
+        Assert.Equal(Reacao.Core.Model.SafetyFixLevel.Current, SafetyFixes.All.Count);
+    }
+
+    [Fact]
+    public void Saving_an_old_file_keeps_the_warning_and_marking_done_clears_it()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"nivel-{Guid.NewGuid():N}.reacao");
+        File.Copy(Old, path);
+        try
+        {
+            var session = new DocumentSession();
+            session.Open(path);
+            var before = session.SafetyRedo.Count + session.SafetyMaybe.Count;
+            Assert.True(before > 0);
+
+            session.Save();
+            session.Open(path);
+            Assert.True(session.SafetyRedo.Count + session.SafetyMaybe.Count >= before); // salvar não esconde o aviso
+
+            session.MarkSafetyFixesDone();
+            Assert.Empty(session.SafetyRedo);
+            session.Save();
+            session.Open(path);
+            Assert.Empty(session.SafetyRedo);
+            Assert.Empty(session.SafetyMaybe);
+        }
+        finally
+        {
+            foreach (var f in Directory.GetFiles(Path.GetTempPath(), Path.GetFileNameWithoutExtension(path) + "*"))
+                File.Delete(f);
+        }
+    }
+
+    [Fact]
+    public void Saved_level_lists_exactly_the_fixes_above_it()
+    {
+        var model = ModelFile.Load(Old);
+        model.SavedFixLevel = SafetyFixes.All.Count - 2;
+        var missing = SafetyFixes.Missing(ModelFile.FormatVersion, model);
+        Assert.All(missing, f => Assert.True(f.Level > SafetyFixes.All.Count - 2));
+        Assert.Empty(SafetyFixes.Uncertain(ModelFile.FormatVersion, model));
     }
 }
