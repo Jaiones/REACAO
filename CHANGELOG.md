@@ -68,7 +68,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 54. #1460: Lajes maciças vizinhas: refaça as barras e as folhas de laje (o negativo da borda comum saía com a armadura da laje de menor número, menor que a da sacada ao lado).
 55. #1466: Ligações de topo de pilar (tê, assento, console, chapas ou tês de momento, dupla cantoneira), joelho e cumeeira com mísula, console enrijecido e cartela: verifique de novo (parafusos acima do pilar, solda da ponta da mísula e da cartela contada onde não encostava).
 56. #1468: Cartelas de contraventamento e de mão-francesa: gere-as de novo (no banzo U a chapa podia encostar só na ponta da aba, com o filete fora de 60° a 120°; com cantoneira ou U, em parte dos planos, a chapa ficava do lado da outra aba, longe dos parafusos; na barra girada, a borda ficava afastada da mesa).
-57. #1470: Chapa de topo de montante sobre pilar, toco de diagonal I e mão-francesa: gere de novo (a solda de fora da chapa de topo e, no topo do pilar, metade da do toco ficavam sem onde apoiar; o parafuso da mão-francesa ficava na ponta da cantoneira, sem a distância à borda que a conta usa).
+57. #1471: Chapa de topo de montante sobre pilar, toco de diagonal I e mão-francesa: gere de novo (a solda de fora da chapa de topo e, no topo do pilar, metade da do toco ficavam sem onde apoiar; o parafuso da mão-francesa ficava na ponta da cantoneira, sem a distância à borda que a conta usa).
 
 ### Aço e estabilidade (v0.4)
 
