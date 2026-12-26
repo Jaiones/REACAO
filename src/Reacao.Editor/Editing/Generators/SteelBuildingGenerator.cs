@@ -196,6 +196,9 @@ public static partial class GeneratorEdits
             if (round)
                 foreach (var (a, b) in xPairs.Where(x => BracingEdits.IsValidPair(d, x.Item1, x.Item2)))
                     d = BracingEdits.Pair(a, b).Apply(d);
+            else // cantoneira ou perfil que comprime: diagonais ligadas no cruzamento (flambagem pela regra do X no dimensionamento)
+                foreach (var (a, b) in xPairs)
+                    d = BracingEdits.JoinCrossing(a, b).Apply(d);
             foreach (var p in pieces.Where(p => p.Count > 1))
                 d = PieceEdits.Create(PieceEdits.NextName(d), p).Apply(d);
 
