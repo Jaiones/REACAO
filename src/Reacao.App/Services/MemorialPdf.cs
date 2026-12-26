@@ -458,6 +458,12 @@ public static partial class MemorialPdf
             var (box, scale) = fit;
             var h = (float)box[3] * scale;
             Space(6, h);
+            if (chapterPages is null)
+            {
+                _y += h + 4; // primeira passada: só conta as páginas
+                return;
+            }
+
             var canvas = _canvas!;
             canvas.Save();
             canvas.Translate(Margin, _y);

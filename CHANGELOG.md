@@ -64,6 +64,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Corrigido: abrir outro projeto, fechar a tela ou editar o modelo no meio do cálculo, da verificação, do memorial, do vento dinâmico ou dos elementos finitos da ligação deixava números antigos na tela (cores do projeto anterior no 3D, verificações de dois cálculos misturadas, memorial do modelo antigo gravado sem aviso).
 - Corrigido: com desaprumo ligado, o cálculo parava com "arquivo danificado" quando uma barra inclinada que encurta tinha carga até a ponta (o exemplo completo em P-Delta depois de gerar as ligações).
 - Verificar as ligações rígidas pelos elementos finitos ficou mais rápido (prédio de aço com 382 ligações: de 129 s para 99 s), com os mesmos resultados.
+- Verificar as ligações do galpão gerado (20 × 30 m, 366 barras) caiu de 18 para 11 s, e o PDF do memorial dele, com 743 páginas, de 8,5 para 6,5 s, com o mesmo conteúdo.
 - Linhas de influência com a matriz fatorada uma vez só e sem saltos falsos de arredondamento (viga com 800 barras: de 19 s para 5 s); cascas em camadas até três vezes mais rápidas, com os mesmos resultados.
 - O memorial aproveita a verificação das ligações já feita na tela, sem repetir os elementos finitos.
 - Verificação e troca de perfis de chapa dobrada mais rápidas: a curva de flambagem de cada perfil sai três vezes mais rápido e é calculada uma vez só (85 perfis Ue de 23 para 9 s), com os mesmos resultados.

@@ -724,6 +724,16 @@ public static class LinearStaticAnalysis
     internal sealed class Snapshot
     {
         public required IReadOnlyList<Node> Nodes { get; init; }
+
+        private Dictionary<int, int>? _index;
+
+        /// <summary>Posição do nó em <see cref="Nodes"/>, ou −1 (procurar na lista a cada linha tomava um quarto da ligação elastoplástica).</summary>
+        public int IndexOf(int nodeId)
+        {
+            _index ??= Nodes.Select((n, i) => (n.Id, i)).ToDictionary(x => x.Id, x => x.i);
+            return _index.GetValueOrDefault(nodeId, -1);
+        }
+
         public required int[] Free { get; init; }
         /// <summary>Grau de liberdade global de cada incógnita independente (igual a Free sem diafragmas).</summary>
         public required int[] Independent { get; init; }
