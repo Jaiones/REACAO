@@ -536,7 +536,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var span = m.Length;
         // Free: ponta solta; Continues: a viga segue além do apoio; Run: o que a corrida somou além da barra; Indirect: o que
         // somou até o primeiro nó cruzado por viga transversal pelo menos tão alta (apoio indireto possível, que não encerra o vão).
-        (bool Free, bool Continues, double Run, double? Indirect) Follow(Member at, Node n)
+        (bool Free, bool Continues, double Run, double? Indirect, bool BeamTip) Follow(Member at, Node n)
         {
             double run = 0;
             double? indirect = null;
@@ -547,11 +547,16 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 var next = here.FirstOrDefault(o => IsConcrete(o.Material) && Vector3.Dot(Along(o, n), dir) < -0.98);
                 // Parede de cascas embaixo do nó apoia a viga como um pilar.
                 if (supported.Contains(n.Id) || here.Any(o => IsRole(model, o, MemberRole.Column) || Math.Abs(Along(o, n).Z) > 0.7) || WallBelow(model, n))
-                    return (false, next is not null, run, indirect);
+                    return (false, next is not null, run, indirect, false);
                 // Ponta sem pilar: solta, ou só com a viga de borda que morre nela (balanço que carrega a viga da ponta, como na
                 // sacada); viga que atravessa o nó é apoio indireto e encerra o vão.
+                // BeamTip: ponta sem pilar só com vigas transversais (ex.: balanço com a viga de borda atravessando a ponta):
+                // não se sabe quem apoia quem.
                 if (next is null || !seen.Add(next.Id))
-                    return (here.Count == 0 || next is null && here.Count == 1 && Math.Abs(Vector3.Dot(Along(here[0], n), dir)) < 0.98, false, run, indirect);
+                {
+                    var free = here.Count == 0 || next is null && here.Count == 1 && Math.Abs(Vector3.Dot(Along(here[0], n), dir)) < 0.98;
+                    return (free, false, run, indirect, !free && next is null);
+                }
                 // Só viga transversal que atravessa o nó e não é mais baixa: a que morre nele, ou a mais baixa, é apoiada por esta.
                 var cross = here.Where(o => o.Id != next.Id && IsConcrete(o.Material) && Math.Abs(Vector3.Dot(Along(o, n), dir)) < 0.98
                     && WebOf(o) is { } web && web.H >= h - 1e-6).ToList();
@@ -570,6 +575,11 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 : new CriteriaIssue(CriteriaIssueKind.Error, "VIGA_PAREDE",
                     $"Balanço de {span:0.##} m com altura útil de {d:0.##} m: é consolo (22.5), e a conta de viga esbelta não vale (barra não verificada). Use o cálculo de consolo do módulo Concreto."), false);
         var limit = a.Continues || b.Continues ? 3 : 2;
+        // Ponta apoiada só em viga transversal: se esta viga (em balanço) carrega a transversal, a conta de viga vale; se a
+        // transversal a apoia, é viga-parede. Pendência para conferir em vez de barra não verificada (achado da casa do Eberick).
+        if ((a.BeamTip || b.BeamTip) && ratio < limit - 1e-9)
+            return (new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_PAREDE_APOIO_INDIRETO",
+                $"Ponta sem pilar apoiada só em viga transversal: vão de {span:0.##} m com altura de {h:0.##} m (ℓ/h = {ratio:0.##}, abaixo de {limit}). Se a transversal apoia esta viga, ela é viga-parede (22.4) e a conta de viga esbelta não vale; se esta viga carrega a transversal (balanço), vale. Confira quem apoia quem."), false);
         if (ratio >= limit - 1e-9) // 1,2/0,4 dá 2,9999...: ℓ/h igual ao limite não é viga-parede
         {
             // Medido até as vigas transversais, o vão pode cair abaixo de ℓ/h = 3: se elas apoiam esta viga, ela é viga-parede.
