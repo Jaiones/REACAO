@@ -21,6 +21,12 @@ public sealed record FoundationLoad(string Combination, bool Ultimate, double N,
     /// </summary>
     public double SoilFactor { get; init; } = 1;
 
+    /// <summary>
+    /// Peso do pilarete sobre a fundação, kN (característico; fora de <see cref="N"/>). Entra no peso da fundação, em
+    /// serviço e como favorável (÷ 1,2) no tombamento, no deslizamento e no arrancamento, e com 1,4 em N nas bielas.
+    /// </summary>
+    public double PedestalWeight { get; init; }
+
     /// <summary>Tensão (ou carga de estaca) admissível desta combinação e o texto da trilha.</summary>
     internal (double Limit, string Text) Allowable(double value, string what = "tensão admissível") => SoilFactor > 1 + 1e-9
         ? (value * SoilFactor, string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
@@ -222,7 +228,7 @@ public static partial class FoundationDesigner
         if (Overturning(f, loads) is { } overturning)
             checks.Add(overturning);
 
-        var ultimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
+        var ultimate = loads.Where(l => l.Ultimate).Select(OnStruts).Where(l => l.N > 0).ToList();
         // Combinação que tomba não tem pressão no solo que dê bielas: ela reprova no tombamento, não aqui.
         var standing = ultimate.Where(l => Eccentricity(f, l) < 1).ToList();
         if (ultimate.Count == 0)
@@ -386,7 +392,7 @@ public static partial class FoundationDesigner
                         Sym("Rmín", r?.Min() ?? double.NaN, "kN", "menor reação (negativa: estaca tracionada)"), Sym("Radm", limit, "kN", text)));
             })));
 
-        var ultimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
+        var ultimate = loads.Where(l => l.Ultimate).Select(OnStruts).Where(l => l.N > 0).ToList();
         if (ultimate.Count == 0)
             notes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
         else
