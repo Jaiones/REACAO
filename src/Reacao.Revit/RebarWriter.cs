@@ -1,3 +1,4 @@
+using System.Globalization;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
 using Reacao.Interop.Revit;
@@ -70,7 +71,13 @@ internal sealed class RebarWriter(Document doc)
             var pending = new List<(RevitRebar Source, RebarBarType Type, RebarHookType? Hook)>();
             foreach (var r in target.Rebars)
             {
-                if (TypeOf(types, r) is not { } type)
+                if (TypeOf(types, r) is var type && (type is null || !IsSteel(type, r)) && Make(types, r) is { } made)
+                {
+                    types.Add(made);
+                    type = made;
+                }
+
+                if (type is null)
                 {
                     noType.Add($"{r.Diameter * 1000:0.#} mm {r.Steel}");
                     continue;
@@ -147,7 +154,7 @@ internal sealed class RebarWriter(Document doc)
         if (noHook.Count > 0)
             _warnings.Add($"Falta no projeto o gancho de estribo de {string.Join(", ", noHook)}; os estribos saíram sem gancho.");
         if (otherSteel.Count > 0)
-            _warnings.Add($"O projeto não tem vergalhão desta bitola com o aço pedido: {string.Join(", ", otherSteel)}. Confira a bitola e o nome dos tipos.");
+            _warnings.Add($"AÇO ERRADO NAS LISTAS: o projeto não tem vergalhão desta bitola com o aço pedido, e o Revit não aceitou criar: {string.Join(", ", otherSteel)}. Crie o tipo e receba de novo antes de usar as folhas.");
     }
 
     public IReadOnlyList<string> Warnings => _warnings;
@@ -217,6 +224,43 @@ internal sealed class RebarWriter(Document doc)
         // Os nomes variam com o template ("10.0 CA-50", "ø10 CA50"): o aço decide só entre os do diâmetro certo.
         var same = types.Where(t => Math.Abs(ModelReader.ToMeters(t.BarNominalDiameter) - r.Diameter) < 2e-4).ToList();
         return same.FirstOrDefault(t => IsSteel(t, r)) ?? same.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// O tipo que falta, copiado do mais próximo do mesmo aço, com o pino de dobramento da NBR 6118:2023, Tabela 9.1: a lista de aço sai do nome do tipo, e
+    /// trocar a classe mudaria a compra. Nulo se o Revit não aceita.
+    /// </summary>
+    private RebarBarType? Make(List<RebarBarType> types, RevitRebar r)
+    {
+        var diameter = ModelReader.ToFeet(r.Diameter);
+        var source = types.OrderByDescending(t => IsSteel(t, r)).ThenBy(t => Math.Abs(t.BarNominalDiameter - diameter)).FirstOrDefault();
+        if (source is null)
+            return null;
+        var name = string.Create(CultureInfo.InvariantCulture, $"{r.Diameter * 1000:0.#} {r.Steel}");
+        // O nome pode estar num tipo de outra bitola: há template com "25 CA-50" de 32 mm.
+        if (types.Exists(t => RevitNames.Key(t.Name) == RevitNames.Key(name)))
+            name += " (Reação)";
+        using var attempt = new SubTransaction(doc);
+        attempt.Start();
+        try
+        {
+            var type = (RebarBarType)source.Duplicate(name);
+            var bend = diameter * RevitRebarBends.PinOf(r.Diameter, r.Steel);
+            void Bends() => (type.StandardBendDiameter, type.StandardHookBendDiameter, type.StirrupTieBendDiameter) = (bend, bend, bend);
+            // O Revit não aceita pino menor que a barra em nenhum momento.
+            if (diameter > source.BarNominalDiameter)
+                Bends();
+            (type.BarNominalDiameter, type.BarModelDiameter) = (diameter, diameter);
+            Bends();
+            attempt.Commit();
+            _warnings.Add($"Tipo de vergalhão criado no projeto, que não tinha {r.Diameter * 1000:0.#} mm {r.Steel}: \"{name}\", copiado de \"{source.Name}\".{(IsSteel(source, r) ? "" : " O projeto não tem outra bitola deste aço: confira o material do tipo.")}");
+            return type;
+        }
+        catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
+        {
+            attempt.RollBack();
+            return null;
+        }
     }
 
     private static bool IsSteel(RebarBarType type, RevitRebar r)
