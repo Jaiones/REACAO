@@ -75,6 +75,23 @@ public static partial class BracingTemplates
             (len, o) => len - Math.Max(0, Math.Min(s.Hi, o.Hi) - Math.Max(s.Lo, o.Lo)) / 2), 4))).ToList();
     }
 
+    /// <summary>
+    /// A barra chega ao banzo U pelo lado da alma: encaixada, ela a atravessaria, e não haveria aba onde soldar (banzo de cima
+    /// com as abas para cima; conferência pelo sólido, 26/12). O lado aberto vem do retângulo envolvente; sem ele, falso.
+    /// </summary>
+    public static bool ThroughWeb(Member chord, Member web, int node)
+    {
+        ArgumentNullException.ThrowIfNull(chord);
+        ArgumentNullException.ThrowIfNull(web);
+        if (chord.Section.Bounds is not { } b)
+        {
+            return false;
+        }
+
+        var sum = chord.Section.AxisOnLocalY == SectionAxis.Y ? b.ZMax + b.ZMin : b.YMax + b.YMin;
+        return Math.Abs(sum) > 1e-4 && Math.Sign(sum) * Vector3.Dot(Direction(web, node), WebNormal(chord)) < 0.1;
+    }
+
     /// <summary>Barra U formado a frio que cabe entre as abas do banzo U e está no plano da treliça dele.</summary>
     internal static bool Nests(Member chord, Member web, int node)
     {
@@ -85,6 +102,11 @@ public static partial class BracingTemplates
         }
 
         var side = FlangeNormal(chord);
+        if (ThroughWeb(chord, web, node))
+        {
+            return false;
+        }
+
         return ws.Width <= cs.Width - 2 * cs.Thickness + 1e-4
             && Math.Abs(Vector3.Dot(Direction(web, node), side)) < 0.1
             && Math.Abs(Vector3.Dot(WebNormal(web), side)) < 0.1
