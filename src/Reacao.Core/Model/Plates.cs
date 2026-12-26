@@ -55,6 +55,13 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
     /// </summary>
     public double StiffnessFactor { get; init; } = 1;
 
+    /// <summary>
+    /// Fator da rigidez à torção da casca da laje (o termo de Mxy), sobre o de <see cref="StiffnessFactor"/> (formato 55,
+    /// ADR 0278): entre 0 e 1, padrão 1. A laje com menos torção leva mais momento às direções das barras e desce mais. Não
+    /// vale na laje de nervuras em barras, e a nervurada em duas direções já tem a torção dela.
+    /// </summary>
+    public double TwistFactor { get; init; } = 1;
+
     /// <summary>Cabos de pós-tração (formato 35, ADR 0259), só na laje; nulo = nenhum.</summary>
     public IReadOnlyList<SlabTendon>? Tendons { get; init; }
 
@@ -88,6 +95,11 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
         if (!(StiffnessFactor > 0 && StiffnessFactor <= 1))
         {
             errors.Add($"Placa {Id}: o fator de rigidez à flexão vai de 0 (exclusive) a 1.");
+        }
+
+        if (!(TwistFactor > 0 && TwistFactor <= 1))
+        {
+            errors.Add($"Placa {Id}: o fator de rigidez à torção vai de 0 (exclusive) a 1.");
         }
 
         if (MeshSize <= 0)

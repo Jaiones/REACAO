@@ -118,6 +118,10 @@
               <CheckBox IsChecked="{Binding PDelta}" Content="{l:Tr concreteModule.pDelta}" />
               <CheckBox IsChecked="{Binding PhysicalNonlinearity}" Content="{l:Tr concreteModule.nonlinearity}" />
               <CheckBox IsChecked="{Binding ReducedTorsion}" Content="{l:Tr concreteModule.torsion}" ToolTip.Tip="{l:Tr concreteModule.torsion.note}" />
+              <StackPanel Orientation="Horizontal" Spacing="8" ToolTip.Tip="{l:Tr concreteModule.slabTwist.note}">
+                <TextBlock Text="{l:Tr concreteModule.slabTwist}" VerticalAlignment="Center" />
+                <TextBox Text="{Binding SlabTwist}" PlaceholderText="1" Width="90" />
+              </StackPanel>
               <CheckBox IsChecked="{Binding Imperfection}" Content="{l:Tr concreteModule.imperfection}" />
               <ComboBox ItemsSource="{Binding Directions}" SelectedIndex="{Binding ImperfectionDirection}" IsEnabled="{Binding Imperfection}" Width="200" />
               <TextBlock Text="{Binding ImperfectionText}" Classes="text2" FontSize="12" TextWrapping="Wrap" />

@@ -175,11 +175,29 @@ public static class ConcreteSettingsEdits
             return members == d.Members && plates == d.Plates ? d : d with { Members = members, Plates = plates };
         });
 
+    /// <summary>Fator de torção das lajes de concreto, se todas têm o mesmo; nulo sem lajes ou com fatores diferentes.</summary>
+    public static double? SlabTwist(ModelDocument d) =>
+        NonlinearitySlabs(d).Select(p => p.TwistFactor).Distinct().Take(2).ToList() is [var only] ? only : null;
+
+    /// <summary>Grava o fator de torção (de 0 exclusive a 1) em todas as lajes de concreto (formato 55, ADR 0278).</summary>
+    public static EditCommand SetSlabTwist(double factor)
+    {
+        if (!(factor > 0 && factor <= 1))
+            throw new ArgumentOutOfRangeException(nameof(factor));
+        return new("edit.slabTwist", d =>
+        {
+            var plates = d.Plates;
+            foreach (var p in NonlinearitySlabs(d).Where(p => p.TwistFactor != factor))
+                plates = plates.SetItem(p.Id, p with { TwistFactor = factor });
+            return plates == d.Plates ? d : d with { Plates = plates };
+        });
+    }
+
     /// <summary>
     /// 15.7.3 por padrão no que nasce no modelo (pedido da frente Motor, 26/12): a viga, o pilar ou a laje de concreto
     /// novos já levam os fatores 0,4, 0,8 e 0,3 quando nenhuma peça de concreto que já estava no modelo está sem eles.
     /// Projeto novo nasce assim; arquivo antigo com peças sem os fatores fica como está, com o aviso, e a chave da janela
-    /// do concreto liga ou desliga tudo. A viga nova também leva a torção reduzida quando todas as outras a têm.
+    /// do concreto liga ou desliga tudo. A viga e a laje novas também levam a torção reduzida quando todas as outras a têm.
     /// <paramref name="before"/> é o documento antes da peça nova.
     /// </summary>
     public static ModelDocument WithDefaultNonlinearity(ModelDocument before, ModelDocument after, IEnumerable<int> members, IEnumerable<int> plates)
@@ -187,8 +205,13 @@ public static class ConcreteSettingsEdits
         var unfactored = NonlinearityTargets(before).Any(t => t.Member.Modifiers is not { } f || f.BendingY != t.Factor || f.BendingZ != t.Factor)
             || NonlinearitySlabs(before).Any(p => p.StiffnessFactor != SlabFactor);
         var (memberIds, plateIds) = (members.ToHashSet(), plates.ToHashSet());
-        ModelDocument Torsion(ModelDocument d) =>
-            HasReducedBeamTorsion(before) ? WithBeamTorsion(d, ConcreteBeams(d).Where(m => memberIds.Contains(m.Id)), BeamTorsionFactor) : d;
+        ModelDocument Torsion(ModelDocument d)
+        {
+            if (SlabTwist(before) is < 1 and { } twist)
+                d = d with { Plates = d.Plates.SetItems(NonlinearitySlabs(d).Where(p => plateIds.Contains(p.Id) && p.TwistFactor == 1).Select(p => KeyValuePair.Create(p.Id, p with { TwistFactor = twist }))) };
+            return HasReducedBeamTorsion(before) ? WithBeamTorsion(d, ConcreteBeams(d).Where(m => memberIds.Contains(m.Id)), BeamTorsionFactor) : d;
+        }
+
         if (unfactored)
             return Torsion(after);
         var list = after.Members;

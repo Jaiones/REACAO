@@ -87,9 +87,11 @@ public static partial class SlabChecks
         var worst = DeflectionOf(document, set, plate, quasi, nodes, MinimumSpan(plate), beams, (_, state) =>
         {
             var forces = shells.Select(s => (s.Area, F: Along(state.Shell(s.Id), s, axisX))).ToList();
-            return (SlabCracking.Factor(forces.Select(f => new SlabPatch(f.Area, f.F.Mx, f.F.My, f.F.Mxy)), Stiffness, shells[0].PoissonRatio, critical),
+            return (SlabCracking.Factor(forces.Select(f => new SlabPatch(f.Area, f.F.Mx, f.F.My, f.F.Mxy / Math.Sqrt(plate.TwistFactor))), Stiffness, shells[0].PoissonRatio, critical),
                 forces.Max(f => Math.Max(Math.Abs(f.F.Mx), Math.Abs(f.F.My)) + (skew ? Math.Abs(f.F.Mxy) : 0)));
         });
+
+        // (A flexibilidade à torção cresce com 1/fator de torção da laje: entra no Mxy da energia.)
 
         // Fissuras nas duas faces e direções, com o momento frequente também na face dos apoios (o negativo do centro da casca
         // é menor); Acr até 7,5φ do eixo, sem passar da metade da altura (Figura 17.4). Governa a maior abertura.

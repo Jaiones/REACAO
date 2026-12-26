@@ -44,7 +44,7 @@ public sealed class FlechaConcretoTests(ITestOutputHelper output)
     }
 
     // Laje apoiada nas quatro bordas, com a malha adotada e o cobrimento da fonte (d = h − 2,5 cm), do arquivo à verificação.
-    private static (SlabFlexureRow Flexure, SlabServiceRow Service) Slab(double lx, double ly, double h, double steel, double dead, double live, double ecs, bool critical = false)
+    private static (SlabFlexureRow Flexure, SlabServiceRow Service) Slab(double lx, double ly, double h, double steel, double dead, double live, double ecs, bool critical = false, double twist = 1)
     {
         var m = new StructuralModel();
         var c30 = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial() with { ElasticModulus = ecs };
@@ -54,7 +54,7 @@ public sealed class FlechaConcretoTests(ITestOutputHelper output)
                 if (i is 0 or n || j is 0 or n)
                     m.AddSupport(new Support(m.AddNode(id++, lx * i / n, ly * j / n, 0), [i == 0 && j == 0, j == 0 && i is 0 or n, true, false, false, false]));
         // x local no vão menor: a barra dele fica por baixo, com o d da fonte.
-        m.SetPlate(new Plate(1, [new(0, 0, 0), new(lx, 0, 0), new(lx, ly, 0), new(0, ly, 0)], h, c30, lx / n) { Name = "L", LocalAxisX = new Vector3(0, 1, 0) });
+        m.SetPlate(new Plate(1, [new(0, 0, 0), new(lx, 0, 0), new(lx, ly, 0), new(0, ly, 0)], h, c30, lx / n) { Name = "L", LocalAxisX = new Vector3(0, 1, 0), TwistFactor = twist });
         var bars = new SlabBars(0.010, Math.PI * 0.01 * 0.01 / 4 / (steel * 1e-4));
         m.SlabReinforcements = [new SlabReinforcement(1) { BottomX = bars, BottomY = bars }];
         m.SetDesignCriterion(new DesignCriterion("Lajes", c30.Kind, new MemberDesign())
@@ -111,6 +111,27 @@ public sealed class FlechaConcretoTests(ITestOutputHelper output)
         Assert.InRange(s.MaQuasiPermanent, 0, 35.04);
         Assert.Equal(1, s.StiffnessFactor, 9);
         Assert.Equal(s.ElasticDeflection * (1 + s.CreepFactor), s.Deflection, 12);
+    }
+
+    /// <summary>
+    /// Fator de torção da laje (formato 55) nas duas lajes medidas: com menos torção a L14 passa do momento de fissuração e a
+    /// flecha se aproxima da medida; a L3 se afasta da dela. Nenhum fator serve às duas, e por isso o padrão é 1. Referência:
+    /// placa ortótropa por diferenças finitas com Branson em cada ponto e iteração (docs/validacao.md, sexta rodada); sem
+    /// redistribuir os momentos, o Reação fica igual ou acima dela, até 15 %.
+    /// </summary>
+    [Theory]
+    [InlineData(1.0, 2.5, 5.9)]
+    [InlineData(0.6, 3.0, 8.1)]
+    [InlineData(0.25, 4.0, null)]
+    public void Fator_de_torcao_nas_lajes_medidas(double twist, double l14Iterated, double? l3Iterated)
+    {
+        var (_, l3) = Slab(9.60, 8.50, 0.15, 8.93, 5.33, 2.0, 26072e3, twist: twist);
+        var (_, l14) = Slab(9.64, 9.14, 0.22, 9.11, 7.5, 1.0, 26838e3, twist: twist);
+        output.WriteLine($"torção {twist} | L3 {l3.Deflection * 100:0.00} cm (medida 5,0) | L14 {l14.Deflection * 100:0.00} cm (medida 3,5)");
+        Assert.True(l3.Error is null && l14.Error is null);
+        Assert.InRange(l14.Deflection * 100, 0.97 * l14Iterated, 1.15 * l14Iterated);
+        if (l3Iterated is { } reference)
+            Assert.InRange(l3.Deflection * 100, reference, 1.15 * reference);
     }
 
     [Fact]

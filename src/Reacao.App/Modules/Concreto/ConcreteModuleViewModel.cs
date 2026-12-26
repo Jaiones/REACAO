@@ -100,6 +100,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _wallDeflection = "";
     [ObservableProperty] private string _slabDeflection = "";
     [ObservableProperty] private string _longTermAge = "";
+    [ObservableProperty] private string _slabTwist = "";
     [ObservableProperty] private string _slabWallDeflection = "";
     [ObservableProperty] private bool _slabCriticalSection;
     [ObservableProperty] private bool _rigorous;
@@ -194,6 +195,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         PDelta = _document.Analysis.PDelta.Enabled;
         PhysicalNonlinearity = ConcreteSettingsEdits.HasPhysicalNonlinearity(_document);
         ReducedTorsion = ConcreteSettingsEdits.HasReducedBeamTorsion(_document);
+        SlabTwist = _loadedTwist = ConcreteSettingsEdits.SlabTwist(_document) is { } twist && twist < 1 ? twist.ToString("0.##", CultureInfo.CurrentCulture) : "";
         Imperfection = _document.Analysis.Imperfection is not null;
         ImperfectionDirection = _document.Analysis.Imperfection is { } imp && Math.Abs(imp.Y) > Math.Abs(imp.X) ? 1 : 0;
         OnPropertyChanged(nameof(ImperfectionText));
@@ -203,6 +205,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
 
     // O que a tela mostrava ao abrir: gravar sem mudar nada não reescreve o critério nem o desaprumo do arquivo.
     private SettingsSet _loadedValues = new([], [], []);
+    private string _loadedTwist = "";
     private (string Total, string Wall) _loadedDeflection = ("", "");
     private (bool On, int Direction) _loadedImperfection;
 
@@ -272,7 +275,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         if (_run is null || _loading)
             return;
         var values = SettingsValues();
-        double? deflection = null, wall = null;
+        double? deflection = null, wall = null, twist = null;
         double? Ratio(string text) => string.IsNullOrWhiteSpace(text) ? null
             : double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && n > 0 && double.IsFinite(n)
                 ? n : throw new FormatException(_l["concreteModule.error.number"]);
@@ -291,6 +294,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             }
 
             (deflection, wall) = (Ratio(Deflection), Ratio(WallDeflection));
+            if (SlabTwist != _loadedTwist && (twist = Ratio(SlabTwist) ?? 1) > 1)
+                throw new FormatException(_l["concreteModule.slabTwist.error"]);
         }
         catch (FormatException e)
         {
@@ -316,6 +321,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             common[ConcreteCriteriaKeys.SlabCover] = values.Common[ConcreteCriteriaKeys.SlabCover];
         if (common.Count + columns.Count + others.Count > 0)
             _run(ConcreteSettingsEdits.SetOptions(common, columns, others));
+        if (twist is { } factor)
+            _run(ConcreteSettingsEdits.SetSlabTwist(factor));
         if (newDeflection)
             _run(ConcreteSettingsEdits.SetBeamDeflection(deflection));
         if (newWall)

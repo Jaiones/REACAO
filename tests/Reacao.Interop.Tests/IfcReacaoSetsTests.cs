@@ -26,7 +26,7 @@ public sealed class IfcReacaoSetsTests
         model.AddMember(new Member(1, a, b, section, Concrete) { Design = design });
         model.AddMember(new Member(2, b, c, section, Concrete));
         var system = new SlabSystem(SlabType.Ribbed) { Direction = new Vector3(1, 0, 0), RibSpacing = 0.6, RibWidth = 0.1, TotalHeight = 0.3, Topping = 0.05 };
-        model.SetPlate(new Plate(1, [P(a), P(b), P(c), P(d)], 0.05, Concrete, 1) { System = system, StiffnessFactor = 0.5 });
+        model.SetPlate(new Plate(1, [P(a), P(b), P(c), P(d)], 0.05, Concrete, 1) { System = system, StiffnessFactor = 0.5, TwistFactor = 0.6 });
 
         var export = IfcExporter.Export(model);
         Assert.Contains(export.Warnings, w => w.Contains("Reacao_Plate", StringComparison.Ordinal));
@@ -37,7 +37,7 @@ public sealed class IfcReacaoSetsTests
         Assert.Null(back.FindMember(2)!.Design);
         var plate = Assert.Single(back.Plates);
         Assert.Equal(system, plate.System);
-        Assert.Equal(0.5, plate.StiffnessFactor);
+        Assert.Equal((0.5, 0.6), (plate.StiffnessFactor, plate.TwistFactor));
 
         // Arquivo gravado antes de 25/12/2026, com os conjuntos no nome antigo "Pset_Reacao...", volta igual.
         var old = IfcImporter.Import(export.Text.Replace("'Reacao_", "'Pset_Reacao", StringComparison.Ordinal)).Model;

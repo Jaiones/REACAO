@@ -214,6 +214,7 @@ public sealed class ConcreteModuleTests : IDisposable
         vm.WallDeflection = "500";
         (vm.SlabDeflection, vm.SlabWallDeflection, vm.SlabCriticalSection) = ("300", "500", true);
         vm.LongTermAge = "4";
+        vm.SlabTwist = "0.6";
         (vm.StirrupStep, vm.StirrupMin, vm.StirrupMax) = ("2.5", "10", "25");
         (vm.ColumnStirrupStep, vm.ColumnStirrupMax, vm.SlabStep, vm.SlabMin, vm.SlabMax) = ("5", "15", "2.5", "12.5", "20");
         (vm.MaxLayers, vm.BeamSteelRatio, vm.ColumnSteelRatio) = ("2", "2.5", "3");
@@ -230,6 +231,7 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Equal((new SpacingRule(0.05, 0.05, 0.15), null, 0.03), (column.StirrupSpacing, column.MaxLayers, column.MaxSteelRatio));
         Assert.Equal(new SpacingRule(0.025, 0.125, 0.20), ConcreteCriteria.ForSlabs(model).SlabSpacing);
         Assert.True(ConcreteCriteria.ForSlabs(model) is { SlabDeflection: 300, SlabWallDeflection: 500, SlabCriticalSection: true, LongTermLoadingMonths: 4 });
+        Assert.All(model.Plates, p => Assert.Equal(0.6, p.TwistFactor));
         Assert.Equal([0.010, 0.0125], beam.BarDiameters);
         Assert.Equal([0.020], column.BarDiameters);
         // Laje em branco: Tabela 7.2, CAA II = 25 mm, e não o cobrimento das barras; malha só com φ8.
