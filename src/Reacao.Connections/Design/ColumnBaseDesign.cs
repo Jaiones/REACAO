@@ -66,7 +66,48 @@ public static class ColumnBaseDesign
     public static (ColumnBaseCheck? Check, string? Problem) Governing(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
     {
         var (checks, problem) = Each(model, forces, c);
-        return (checks.OrderBy(x => x.Result.Ok ? 1 : 0).ThenByDescending(x => x.Result.Trail.Verdict?.Utilization ?? 0).FirstOrDefault(), problem);
+        var governing = checks.OrderBy(x => x.Result.Ok ? 1 : 0).ThenByDescending(x => x.Result.Trail.Verdict?.Utilization ?? 0).FirstOrDefault();
+        if (governing is not null && c.ShearLug is { } lug && governing.Result.Trail.Find(LugWeldId) is null)
+        {
+            governing.Result.Trail.Add(LugSummary(c, lug, checks));
+        }
+
+        return (governing, problem);
+    }
+
+    private const string LugWeldId = "nbr8800.base.soldadente";
+
+    /// <summary>
+    /// O dente na trilha da combinação que governa a base, quando ela não é uma das que o usam: o memorial mostrava só o
+    /// atrito, sem dizer por que há dente nem se ele atende (Testes, 26/12, galpão IBLab). Traz a pior combinação em que o
+    /// atrito não basta, com as contas do dente, ou diz que nenhuma o solicita.
+    /// </summary>
+    private static CalcStep LugSummary(ColumnBaseConnection c, ShearLug lug, IReadOnlyList<ColumnBaseCheck> checks)
+    {
+        var size = $"{lug.Width * 1000:F0} × {lug.Depth * 1000:F0} × {lug.Thickness * 1000:F0} mm";
+        var worst = checks.Where(x => x.Result.Trail.Find(LugWeldId) is not null)
+            .Select(x => (x.Combination, Lug: LugCheck(c, lug, c.PlateThickness, x.Vy, x.Vz)))
+            .OrderByDescending(x => x.Lug.Utilization).FirstOrDefault();
+        var step = new CalcStep
+        {
+            Id = "nbr8800.base.dente",
+            Title = worst.Combination is null ? $"Dente de cisalhamento {size}" : $"Dente de cisalhamento {size}, na pior combinação em que o atrito não basta ({worst.Combination})",
+            Norm = Nbr8800.Ref("6.7.2.4"),
+        };
+        if (worst.Combination is null)
+        {
+            step.Comment = "O atrito (6.7.2.3) leva a cortante em todas as combinações: o dente não é solicitado.";
+            return step;
+        }
+
+        foreach (var s in worst.Lug.Steps)
+        {
+            step.Add(s);
+        }
+
+        step.Comment = worst.Lug.Ok ? "Nessas combinações a cortante vai toda para o dente (6.7.2.4), que atende." : worst.Lug.Comment;
+        step.Verdict = new TrailVerdict(worst.Lug.Ok, worst.Lug.Utilization);
+        return step;
     }
 
     /// <summary>A base em cada combinação última, ou o motivo de não verificar (lista vazia).</summary>

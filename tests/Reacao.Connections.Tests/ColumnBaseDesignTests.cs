@@ -285,6 +285,25 @@ public class ColumnBaseDesignTests
     }
 
     /// <summary>
+    /// O dente aparece na trilha da combinação que governa a base mesmo quando só outra o usa (Testes, 26/12: o memorial do
+    /// galpão IBLab mostrava só o atrito). Aqui governa "Peso" e só "Vento" (tração de 10 kN com 5 kN de cortante) passa
+    /// para o dente: as contas dele vêm com o nome dessa combinação.
+    /// </summary>
+    [Fact]
+    public void Dente_aparece_na_trilha_mesmo_quando_outra_combinacao_governa()
+    {
+        var (model, c) = Model();
+        var with = SpliceBaseSizing.WithLug(c, new ShearLug(0.10, 0.25, 0.019));
+        var (check, _) = ColumnBaseDesign.Governing(model, new SlidingNotGoverning(), with);
+        Assert.Equal("Peso", check!.Combination);
+        var lug = check.Result.Trail.Steps.Single(x => x.Id == "nbr8800.base.dente");
+        Assert.Contains("250 × 100 × 19 mm", lug.Title);
+        Assert.Contains("Vento", lug.Title);
+        Assert.Contains(lug.Steps, x => x.Id == "nbr8800.base.soldadente");
+        Assert.True(lug.Verdict!.Ok);
+    }
+
+    /// <summary>
     /// A verificação diz sozinha que falta o dente, com as medidas, também quando a combinação que governa a base é outra
     /// (6.7.2.3 e 6.7.2.4). Com o dente sugerido, o aviso some.
     /// </summary>
