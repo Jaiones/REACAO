@@ -49,30 +49,49 @@ public static class ShedStudy
     {
         var doc = candidate.Document;
         var secondOrder = doc.Analysis.PDelta.Enabled;
-        var r = GroupOptimizer.Run(doc, GroupOptimizer.ByRole(doc), maxAnalyses: secondOrder ? 12 : 8, driftRatio: 300,
-            cancellationToken: cancellationToken, secondOrder: secondOrder);
-        if (!r.Groups.All(g => g.Ok))
-            return null;
-        var after = r.Edit.Apply(doc);
-        // A troca para quando nenhum grupo muda; a verificação final, com os esforços dos perfis escolhidos, é a que vale.
-        if (GroupOptimizer.Analyze(after, secondOrder) is not { } forces)
-            return null;
-        var model = ModelBridge.ToModel(after);
-        using (ProfileScope.For(after))
+        // Duas voltas: a ligação gerada fura a barra e muda o C_t (terça na chapa de apoio, NBR 14762 9.6.2 e 9.9); a barra que
+        // reprova com ela volta à troca já com as ligações no modelo.
+        for (var round = 0; round < 2; round++)
         {
-            var checks = GroupOptimizer.Steel(model).Check(model, forces, after.Members.Keys.ToList(), cancellationToken);
-            if (checks.Any(x => x.Status == CheckStatus.Fails))
+            var r = GroupOptimizer.Run(doc, GroupOptimizer.ByRole(doc), maxAnalyses: secondOrder ? 12 : 8, driftRatio: 300,
+                cancellationToken: cancellationToken, secondOrder: secondOrder);
+            if (!r.Groups.All(g => g.Ok))
                 return null;
+            var after = r.Edit.Apply(doc) with { Connections = [] };
+            // A troca para quando nenhum grupo muda; a verificação final, com os esforços dos perfis escolhidos, é a que vale.
+            if (GroupOptimizer.Analyze(after, secondOrder) is not { } forces)
+                return null;
+            var model = ModelBridge.ToModel(after);
+            if (MemberFails(model, after, forces, cancellationToken))
+                return null;
+
+            // Ligações como "Gerar ligações" faria (pontas do cálculo, parafusadas), dimensionadas e verificadas com os esforços
+            // finais: a variante mais leve que não fecha nas ligações não serve.
+            var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), forces).Connections;
+            var joined = model.WithConnections(made);
+            if (ConnectionChecks.Run(joined, forces).Any(Fails))
+                return null;
+            after = ConnectionEdits.AddAll(made).Apply(after);
+            if (MemberFails(joined, after, forces, cancellationToken))
+            {
+                doc = after;
+                continue;
+            }
+
+            return Option(candidate, after, r, joined);
         }
 
-        // Ligações como "Gerar ligações" faria (pontas do cálculo, parafusadas), dimensionadas e verificadas com os esforços
-        // finais: a variante mais leve que não fecha nas ligações não serve.
-        var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), forces).Connections;
-        var joined = model.WithConnections(made);
-        if (ConnectionChecks.Run(joined, forces).Any(Fails))
-            return null;
-        after = ConnectionEdits.AddAll(made).Apply(after);
+        return null;
+    }
 
+    private static bool MemberFails(StructuralModel model, ModelDocument doc, IDesignForces forces, CancellationToken cancellationToken)
+    {
+        using (ProfileScope.For(doc))
+            return GroupOptimizer.Steel(model).Check(model, forces, doc.Members.Keys.ToList(), cancellationToken).Any(x => x.Status == CheckStatus.Fails);
+    }
+
+    private static ShedOption Option(ShedCandidate candidate, ModelDocument after, OptimizeResult r, StructuralModel joined)
+    {
         var mass = Catalogs.Quantities.Quantities.Of(after.Members.Values).Sum(l => l.Mass);
         var braced = after.BracingPairs.SelectMany(p => new[] { p.MemberA, p.MemberB }).ToHashSet();
         // Contraventamento: os X e as barras de travamento entre pórticos (escoras, travamento do banzo); as diagonais da
