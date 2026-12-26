@@ -605,5 +605,11 @@
   "stories.copied": "{0} copiado para {1} pavimento(s) ({2}): de {3} para {4} barras.",
   "stories.propagated": "{0} propagado para {1} pavimento(s) ({2}): {4} barras no modelo (antes {3}).",
   "edit.copyStory": "copiar o pavimento {0}",
-  "edit.propagateStory": "propagar o pavimento {0}"
+  "edit.propagateStory": "propagar o pavimento {0}",
+  "underlays.storey": "{0} (cota {1:0.00} m)",
+  "underlays.storeys.title": "Pavimentos do IFC: marque os que viram fundo (um fundo por pavimento, na cota dele).",
+  "underlays.storeys.confirm": "Importar marcados",
+  "underlays.storeys.cancel": "Cancelar",
+  "underlays.storeys.none": "Nenhum pavimento marcado: nada foi importado.",
+  "underlays.warnings": "Leitura do IFC com {0} aviso(s): {1}"
 }

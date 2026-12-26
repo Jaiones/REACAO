@@ -225,6 +225,10 @@ public sealed class UnderlayLibrary
         return drawing;
     }
 
+    /// <summary>Avisos da leitura do IFC (elementos sem corte, sem pavimento etc.); vazio para DWG, DXF e PDF.</summary>
+    public IReadOnlyList<string> Warnings(string path) =>
+        _plans.TryGetValue(Path.GetFullPath(path), out var plan) ? plan.Warnings : [];
+
     /// <summary>Pavimentos do IFC de arquitetura já lido por <see cref="Load"/>; vazio para DWG, DXF e PDF.</summary>
     public IReadOnlyList<IfcPlanStorey> Storeys(string path) =>
         _plans.TryGetValue(Path.GetFullPath(path), out var plan) ? plan.Storeys : [];
@@ -374,12 +378,69 @@ public sealed partial class UnderlaysViewModel : Document
     [RelayCommand]
     private async Task Import()
     {
-        if (await _pick() is { } path)
-            Import(path);
+        if (await _pick() is not { } path)
+            return;
+        // IFC com mais de um pavimento: primeiro a escolha dos pavimentos, depois a importação.
+        if (Path.GetExtension(path).Equals(".ifc", StringComparison.OrdinalIgnoreCase)
+            && !Rows.Any(r => Path.GetFullPath(r.Underlay.Path).Equals(Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                _library.Load(path, out _);
+            }
+            catch (Exception e)
+            {
+                Error = L.Format("underlays.error.read", Path.GetFileName(path), e.Message);
+                return;
+            }
+
+            if (_library.Storeys(path) is { Count: > 1 } storeys)
+            {
+                _pendingPath = path;
+                PendingStoreys.Clear();
+                foreach (var st in storeys)
+                    PendingStoreys.Add(new StoreyChoice(st.Name, L.Format("underlays.storey", st.Name, st.Elevation)));
+                OnPropertyChanged(nameof(HasPendingStoreys));
+                return;
+            }
+        }
+
+        Import(path);
+    }
+
+    private string? _pendingPath;
+
+    /// <summary>Pavimentos do IFC escolhido, para marcar quais viram máscara (todos marcados de início).</summary>
+    public ObservableCollection<StoreyChoice> PendingStoreys { get; } = [];
+
+    public bool HasPendingStoreys => _pendingPath is not null;
+
+    [RelayCommand]
+    private void ConfirmStoreys()
+    {
+        if (_pendingPath is not { } path)
+            return;
+        var chosen = PendingStoreys.Where(c => c.Chosen).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        CancelStoreys();
+        if (chosen.Count == 0)
+        {
+            Error = L["underlays.storeys.none"];
+            return;
+        }
+
+        Import(path, chosen);
+    }
+
+    [RelayCommand]
+    private void CancelStoreys()
+    {
+        _pendingPath = null;
+        PendingStoreys.Clear();
+        OnPropertyChanged(nameof(HasPendingStoreys));
     }
 
     /// <summary>Lê o arquivo e acrescenta a máscara no nível padrão (o da planta ativa, ou o térreo).</summary>
-    public UnderlayRow? Import(string path)
+    public UnderlayRow? Import(string path, IReadOnlySet<string>? storeyNames = null)
     {
         try
         {
@@ -403,16 +464,22 @@ public sealed partial class UnderlaysViewModel : Document
             drawing = _library.Load(path, out _);
             // IFC com pavimentos: uma máscara por pavimento, na cota dele, só com as camadas dele (as sem pavimento vão na de baixo).
             var storeys = _library.Storeys(path).Where(s => drawing.Layers.Any(l => l.StartsWith(IfcPlan.Layer(s.Name, ""), StringComparison.Ordinal))).ToList();
+            var all = storeys;
+            if (storeyNames is not null)
+                storeys = storeys.Where(s => storeyNames.Contains(s.Name)).ToList();
             var added = storeys.Count == 0
                 ? [Underlay.Create(Rows.Count + 1, path, drawing, _defaultElevation()).ToModel()]
                 : storeys.Select((s, i) => (Underlay.Create(Rows.Count + 1 + i, path, drawing, s.Elevation) with
                 {
                     HiddenLayers = drawing.Layers.Where(l => !l.StartsWith(IfcPlan.Layer(s.Name, ""), StringComparison.Ordinal)
-                        && (i > 0 || storeys.Any(o => l.StartsWith(IfcPlan.Layer(o.Name, ""), StringComparison.Ordinal)))).ToHashSet(StringComparer.OrdinalIgnoreCase),
+                        && (i > 0 || all.Any(o => l.StartsWith(IfcPlan.Layer(o.Name, ""), StringComparison.Ordinal)))).ToHashSet(StringComparer.OrdinalIgnoreCase),
                 }).ToModel()).ToList();
             if (!_execute(UnderlayEdits.AddMany(added)))
                 return null;
             Error = drawing.Segments.Count == 0 ? L["underlays.error.empty"] : "";
+            // Avisos da leitura do IFC (o que ficou de fora do corte) vão junto do resumo, para o usuário saber o que falta no fundo.
+            if (_library.Warnings(path) is { Count: > 0 } warnings)
+                Notice = (Notice + " " + L.Format("underlays.warnings", warnings.Count, string.Join(" · ", warnings.Take(5)) + (warnings.Count > 5 ? " …" : ""))).Trim();
             return Rows.LastOrDefault();
         }
         catch (Exception e)
@@ -449,4 +516,15 @@ public sealed partial class UnderlaysViewModel : Document
     internal void Remove(UnderlayRow row) => _execute(UnderlayEdits.Remove(Rows.IndexOf(row)));
 
     internal void Replace(UnderlayRow row, Underlay u) => _execute(UnderlayEdits.Replace(Rows.IndexOf(row), u.ToModel()));
+}
+
+/// <summary>Um pavimento do IFC na escolha antes de importar.</summary>
+public sealed partial class StoreyChoice(string name, string label) : ObservableObject
+{
+    public string Name { get; } = name;
+
+    public string Label { get; } = label;
+
+    [ObservableProperty]
+    private bool _chosen = true;
 }
