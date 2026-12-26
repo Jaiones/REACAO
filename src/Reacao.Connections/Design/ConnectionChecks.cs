@@ -225,6 +225,25 @@ public static class ConnectionChecks
             }
         }
 
+        // Chapa que cruza barra de nó vizinho que não é da ligação (banzo de tesoura sobre a chapa estendida): não monta.
+        foreach (var (r, hits) in results.Where(r => r.Trail is not null).AsParallel().AsOrdered()
+            .Select(r => (r, ConnectionInterference.Members(model, r.Connection))).ToList())
+        {
+            foreach (var (part, member, depth) in hits)
+            {
+                r.Trail!.Add(new CalcStep
+                {
+                    Id = $"interferencia.barra.{member}.{part}",
+                    Title = "Interferência",
+                    Comment = $"A peça {part} cruza a barra {member}, que não é desta ligação ({depth * 1000:F0} mm): a ligação não monta.",
+                    Value = depth,
+                    Unit = "m",
+                    Verdict = new TrailVerdict(false, 1),
+                });
+                r.Trail.Verdict = new TrailVerdict(false, Math.Max(1, r.Trail.Verdict?.Utilization ?? 0));
+            }
+        }
+
         Assembly(model, results);
         return results;
     }
