@@ -288,6 +288,20 @@ public sealed partial class GeneratorsViewModel : Document
     }
     [ObservableProperty] private Section? _gablePostSection;
 
+    // Galpão geminado da galeria (2 naves, vento de 30 m/s): o X da fila do meio em Redondo 15,88 reprovava a 138 % na tração
+    // rosqueada (achado dos Contraventamentos, 26/12), e em 19,05 ainda a 100 %; as terças do vale (Ue 300 x 100 x 25 x 2,65)
+    // a 111 % na interação.
+    private const string TwinBrace = "Redondo 22,22", TwinPurlin = "Ue 300 x 100 x 25 x 3,00";
+
+    partial void OnShedNavesTextChanged(string value)
+    {
+        var twin = Num(value) > 1;
+        if (BraceSection?.Name == (twin ? ShedBrace : TwinBrace) && Catalogued(twin ? TwinBrace : ShedBrace) is { } b)
+            BraceSection = b;
+        if (PurlinSection?.Name == (twin ? ShedPurlin : TwinPurlin) && Catalogued(twin ? TwinPurlin : ShedPurlin) is { } p)
+            PurlinSection = p;
+    }
+
     /// <summary>Pilaretes por oitão: par (o do meio cairia sob a cumeeira); vazio ou 0 = o gerador escolhe.</summary>
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedGablePostsText = "0";
 

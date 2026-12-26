@@ -32,7 +32,7 @@ public static class ConnectionInterference
                 for (var j = i + 1; j < plates.Count; j++)
                 {
                     var (a, b) = (plates[i], plates[j]);
-                    if (a.Connection != b.Connection && Penetration(a.Faces, a.Vertices, b.Faces, b.Vertices) is { } depth
+                    if (a.Connection != b.Connection && !Shared(model, node, a.Connection, a.Part, b.Connection, b.Part) && Penetration(a.Faces, a.Vertices, b.Faces, b.Vertices) is { } depth
                         && !found.Any(x => x.ConnectionA == a.Connection && x.PartA == a.Part && x.ConnectionB == b.Connection && x.PartB == b.Part))
                     {
                         found.Add(new Interference(a.Connection, a.Part, b.Connection, b.Part, depth));
@@ -42,6 +42,24 @@ public static class ConnectionInterference
         }
 
         return found;
+    }
+
+    /// <summary>
+    /// Enrijecedores de duas ligações no mesmo pilar e na mesma altura (chapa estendida dos dois lados do pilar) são a mesma
+    /// chapa de continuidade, como os elementos finitos já contam (<c>ConnectionChecks.SharedStiffeners</c>): não é
+    /// interferência. Antes a proposta de pórtico com vigas dos dois lados saía toda reprovada por isso (galeria, 26/12).
+    /// </summary>
+    private static bool Shared(StructuralModel model, IEnumerable<SteelConnection> node, int ca, int pa, int cb, int pb)
+    {
+        static double Extended(GenericConnection c) => c.Operations.OfType<ExtendOperation>().Where(e => e.Member == c.SupportingMember).Sum(e => e.Distance);
+        if (node.FirstOrDefault(c => c.Id == ca) is not GenericConnection ga || node.FirstOrDefault(c => c.Id == cb) is not GenericConnection gb
+            || ga.Operations.OfType<StiffenerOperation>().FirstOrDefault(o => o.Id == pa) is not { } sa
+            || gb.Operations.OfType<StiffenerOperation>().FirstOrDefault(o => o.Id == pb) is not { } sb)
+        {
+            return false;
+        }
+
+        return sa.Member == sb.Member && Math.Abs(sa.Position - Extended(ga) - (sb.Position - Extended(gb))) < (sa.Thickness + sb.Thickness) / 2;
     }
 
     /// <summary>

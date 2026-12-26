@@ -37,7 +37,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         StructuralModel model,
         IDesignForces forces,
         IReadOnlyCollection<int>? memberIds = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action? memberChecked = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
@@ -46,7 +47,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var loaded = new Lazy<Reacao.Core.Preprocessing.AnalysisModel?>(() => Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model) ? Reacao.Core.Preprocessing.AnalysisModel.Build(model) : null);
         var columns = new Lazy<ColumnDrift.Lines>(() => new ColumnDrift.Lines(model));
         var net = netSections is null ? null : new ContinuousEnds(model, netSections);
-        return MemberChecksRunner.Each(model, memberIds, cancellationToken, member =>
+        return MemberChecksRunner.Each(model, memberIds, cancellationToken, memberChecked, member =>
         {
             var piece = DesignPiece.Of(model, member, out var pieceNote);
             // Tirante só de tração: a compressão que sobra (par de contraventamento frouxo mantido com meia rigidez,

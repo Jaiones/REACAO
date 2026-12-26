@@ -96,11 +96,11 @@ public static class ConnectionChoices
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         var taken = model.Connections.Select(c => (c.Node, c.SupportedMember)).ToHashSet();
-        var junctions = ConnectionGenerator.Generate(model).Connections
+        var unresolved = new List<UnresolvedJunction>();
+        var junctions = ConnectionGenerator.Generate(model, ConnectionKind.ShearPlate, false, null, unresolved.Add).Connections
             .Where(c => c.SupportingMember != 0 && c is not ColumnBaseConnection and not SpliceConnection && !taken.Contains((c.Node, c.SupportedMember)))
             .Select(c => new Junction(c.Node, c.SupportingMember, c.SupportedMember, c.Face)).ToList();
         var chosen = new List<SteelConnection>();
-        var unresolved = new List<UnresolvedJunction>();
         // A escolha rápida aprova chapa estendida, joelho e cumeeira só pela conta fechada; os elementos finitos podem dar
         // mais (galpão com cargas ×4: joelho 0,77 na conta e 0,82 na malha), então o tipo escolhido passa pela verificação
         // completa antes de entrar na proposta, e o próximo da lista entra se ele não passar.
@@ -138,10 +138,21 @@ public static class ConnectionChoices
         foreach (var (j, ranked, best) in results.OrderBy(r => order[r.Item1]))
         {
             if (best is not null)
-                chosen.Add(best);
+            {
+                // Peças de duas ligações do nó que se cruzam: cada uma passa sozinha e as duas juntas não montam. Fica o
+                // próximo tipo que atende sem cruzar as que o nó já tem.
+                var around = model.Connections.Concat(chosen).Where(c => c.Node == j.Node).ToList();
+                if (around.Count == 0 || !Crosses(model, around, best))
+                    chosen.Add(best);
+                else if (ranked.Where(r => r.Ok).Select(r => r.Connection).Where(c => !Crosses(model, around, c)).Select(c => Confirmed(c))
+                    .FirstOrDefault(c => c is not null && !Crosses(model, around, c)) is { } other)
+                    chosen.Add(other);
+                else
+                    unresolved.Add(new UnresolvedJunction(j.Node, j.Supported, "as peças de todos os tipos que atendem cruzam as de outra ligação do nó: mude a altura de uma das vigas ou modele a ligação"));
+            }
             else
                 unresolved.Add(new UnresolvedJunction(j.Node, j.Supported, ranked.FirstOrDefault(r => r.Ok) is { } r
-                    ? $"{r.Name} passa na conta fechada e não nos elementos finitos" : ranked.FirstOrDefault()?.Reason ?? "nenhum modelo pronto cabe no encontro"));
+                    ? $"{r.Name} passa na conta fechada e não nos elementos finitos" : Why(ranked, j)));
         }
 
         cancel.ThrowIfCancellationRequested();
@@ -159,6 +170,15 @@ public static class ConnectionChoices
         return new ConnectionProposal([.. chosen.Select(c => c.WithId(++id))], unresolved);
     }
 
+    /// <summary>A ligação cruza peças das outras do mesmo nó (<see cref="ConnectionInterference"/>).</summary>
+    private static bool Crosses(StructuralModel model, IReadOnlyList<SteelConnection> around, SteelConnection c)
+    {
+        var id = around.Max(x => x.Id) + 1;
+        // Os encontros da proposta ainda têm todos o mesmo número.
+        var list = around.Select((x, i) => x.WithId(id + 1 + i)).Append(c.WithId(id)).ToList();
+        return ConnectionInterference.Find(model.WithConnections(list)).Any(x => x.ConnectionA == id || x.ConnectionB == id);
+    }
+
     /// <summary>
     /// Refazer as pendentes (pedido de 26/12, para depois da troca de perfil): as ligações gravadas que não passam na
     /// verificação completa ou viraram pendência (peça que não cabe mais, barra sem esforço) saem, e cada encontro ou apoio
@@ -170,7 +190,7 @@ public static class ConnectionChoices
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         var pending = ConnectionChecks.Run(model, forces).Where(r => r.Problem is not null || r.Trail?.Verdict is not { Ok: true })
-            .Select(r => r.Connection).Where(c => c is ColumnBaseConnection || c.SupportingMember != 0 && c is not SpliceConnection).ToList();
+            .Select(r => r.Connection).ToList();
         if (pending.Count == 0)
             return new ConnectionProposal([], []);
         var gone = pending.Select(c => c.Id).ToHashSet();
@@ -182,7 +202,11 @@ public static class ConnectionChoices
                 redone.Add(c.WithId(old.Id));
         }
 
-        return new ConnectionProposal(redone, [.. fresh.Unresolved.Where(u => pending.Any(p => p.Node == u.Node && p.SupportedMember == u.Member))]);
+        // Toda pendente sai refeita ou apontada: emenda, contraventamento, terça e as outras que a proposta não monta também.
+        var ids = redone.Select(c => c.Id).ToHashSet();
+        return new ConnectionProposal(redone, [.. pending.Where(p => !ids.Contains(p.Id)).Select(p =>
+            fresh.Unresolved.FirstOrDefault(u => p.Node == u.Node && p.SupportedMember == u.Member)
+            ?? new UnresolvedJunction(p.Node, p.SupportedMember, $"a ligação {p.Id} não passa e este tipo não é refeito sozinho: ajuste as medidas ou gere a ligação de novo"))]);
     }
 
     /// <summary>
@@ -225,6 +249,15 @@ public static class ConnectionChoices
             return passes[(i, detail)] = c;
         }
 
+        var crossing = new HashSet<(object, object)>(); // trocas que cruzariam peças de outra ligação do nó
+        bool Mounts(List<int> users, object to)
+        {
+            var nodes = users.Select(i => list[i].Node).ToHashSet();
+            var after = list.Select((c, i) => (i, c: users.Contains(i) ? Moved(i, to)! : c)).Where(x => nodes.Contains(x.c.Node)).ToList();
+            return users.All(i => after.Where(x => x.i != i && x.c.Node == list[i].Node).Select(x => x.c)
+                .Concat(model.Connections.Where(c => c.Node == list[i].Node)).ToList() is not { Count: > 0 } around || !Crosses(model, around, Moved(i, to)!));
+        }
+
         var budget = maxExtra * items.Sum(i => Mass(i, list[i]));
         var extra = 0.0;
         while (true)
@@ -236,7 +269,7 @@ public static class ConnectionChoices
                 var used = group.GroupBy(i => key[i]).ToDictionary(g => g.Key, g => g.ToList());
                 foreach (var (from, users) in used)
                 {
-                    foreach (var to in used.Keys.Where(k => !k.Equals(from)))
+                    foreach (var to in used.Keys.Where(k => !k.Equals(from) && !crossing.Contains((from, k))))
                     {
                         var moved = users.Select(i => (i, c: Moved(i, to))).ToList();
                         if (moved.Any(x => x.c is null))
@@ -250,7 +283,14 @@ public static class ConnectionChoices
 
             if (best is not { } move)
                 break;
-            foreach (var i in items.Where(i => key[i].Equals(move.From)).ToList())
+            var moving = items.Where(i => key[i].Equals(move.From)).ToList();
+            if (!Mounts(moving, move.To))
+            {
+                crossing.Add((move.From, move.To));
+                continue;
+            }
+
+            foreach (var i in moving)
             {
                 list[i] = Moved(i, move.To)!;
                 key[i] = move.To;
@@ -267,6 +307,24 @@ public static class ConnectionChoices
         root.All().Where(x => x.Steps.Count == 0 && x.Verdict is not null).MaxBy(x => x.Verdict!.Utilization)?.Title ?? root.Title;
 
     /// <summary>Os degraus de chapa e parafuso do gerador para a chapa estendida e o joelho, do mais leve ao mais pesado; nulo nos outros tipos.</summary>
+    /// <summary>
+    /// Motivo do encontro sem tipo. Quando só sobram as articuladas recusadas pela ponta contínua, diz que falta modelo pronto
+    /// rígido naquela face (viga contínua chegando na alma do pilar, na galeria do pórtico espacial), em vez do motivo da
+    /// primeira articulada.
+    /// </summary>
+    internal static string Why(IReadOnlyList<RankedConnection> ranked, Junction j)
+    {
+        const string continuous = "a ponta da viga é contínua no cálculo; esta ligação é articulada";
+        var tested = ranked.Where(r => !r.Reason?.StartsWith("só pelos elementos finitos", StringComparison.Ordinal) ?? true).ToList();
+        if (tested.Count > 0 && tested.All(r => r.Reason == continuous))
+        {
+            var face = j.Face switch { SupportFace.ColumnWeb => "na alma do pilar", SupportFace.GirderWeb => "na alma da viga de apoio", _ => "na mesa do pilar" };
+            return $"a ponta da viga é contínua no cálculo e não há modelo pronto rígido {face}; solte a ponta (articulada) ou use a ligação genérica";
+        }
+
+        return ranked.FirstOrDefault()?.Reason ?? "nenhum modelo pronto cabe no encontro";
+    }
+
     /// <summary>
     /// Chave dos encontros de mesma geometria: face e, para cada barra do nó, papel, perfil, aço, giro, excentricidade e
     /// direção em valor absoluto (pórtico transladado ou espelhado). Os esforços ficam de fora: cada um é verificado.
