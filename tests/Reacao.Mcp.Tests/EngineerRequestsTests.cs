@@ -56,6 +56,10 @@ public sealed class EngineerRequestsTests
         return s;
     });
 
+    /// <summary>Os pedidos prontos para mandar, para a medida de "falhar bem" (<see cref="FailureQualityTests"/>).</summary>
+    internal static IEnumerable<(string Request, DocumentSession Session, string Json)> Cases() =>
+        Requests.Select(r => ((string)((Xunit.ITheoryDataRow)r).GetData()[0]!, Frame.Value, "[" + (string)((Xunit.ITheoryDataRow)r).GetData()[1]! + "]"));
+
     [Theory]
     [MemberData(nameof(Requests))]
     public void Pedido_como_o_engenheiro_escreve_e_recusado_com_o_que_corrigir_ou_aceito_com_aviso(string request, string operation, string expected)
