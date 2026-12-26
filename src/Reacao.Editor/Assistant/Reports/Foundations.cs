@@ -55,7 +55,8 @@ public static partial class AssistantReports
                     };
                 })];
             var result = FoundationDesigner.Check(f, LoadsAt, n => document.Nodes.TryGetValue(n, out var p) ? (p.X, p.Y) : (0, 0),
-                FoundationChecks.Criteria(document.DesignCriteria), seismic: document.SeismicCases.Count > 0 || document.LoadCases.Any(c => c.Nature == Reacao.Core.Model.LoadNature.Seismic));
+                FoundationChecks.Criteria(document.DesignCriteria), seismic: document.SeismicCases.Count > 0 || document.LoadCases.Any(c => c.Nature == Reacao.Core.Model.LoadNature.Seismic),
+                pedestal: set!.Model is { } calc ? f.Pedestal(calc) : default);
             return info with
             {
                 Verificacoes = [.. result.Checks.Select(c => new FoundationCheckInfo(c.Title, c.Combination,

@@ -1,0 +1,94 @@
+using Reacao.Catalogs;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Foundations;
+using Reacao.Core.Model;
+using Reacao.Editor.Session;
+using Xunit;
+
+namespace Reacao.Editor.Tests;
+
+// Pilarete sob pilar de aço com aterro (galpão da v1.0: sapata 1,35 × 1,25 × 0,40, pilar 55 × 43 cm, aterro 0,60 m,
+// perfil de 13,3 × 20,7 cm). Contas fechadas de estática e as mínimas da NBR 6118:2023 (17.3.5.3.1 e 18.4).
+public sealed class PedestalTests
+{
+    private static readonly Material Steel = new("A572", 2.0e8, 78.5, 7.7e7, 1.2e-5, 7.85) { Kind = MaterialKind.Steel };
+
+    private static StructuralModel Model(double ap, double bp, double? fill = 0.6)
+    {
+        var model = new StructuralModel();
+        model.AddNode(1, 0, 0, 0);
+        model.AddNode(2, 0, 0, 5);
+        model.AddMember(new Member(1, model.GetNode(1), model.GetNode(2), CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.133, 0.207)), Steel)
+        { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.Foundations = [new Foundation(1, FoundationKind.Footing, [new(1, ap, bp)], 1.35, 1.25, 0.4, 0.05, 25_000)
+            { SoilPressure = 150, FillHeight = fill, Bars = [new("a", 0.010, 9, 0.15), new("b", 0.010, 9, 0.15)] }];
+        return model;
+    }
+
+    [Fact]
+    public void A_steel_column_wider_than_the_profile_over_fill_stands_on_a_pedestal()
+    {
+        Assert.Equal((0.6, false), Model(0.55, 0.43).Foundations[0].Pedestal(Model(0.55, 0.43)));
+        // ap × bp do tamanho do perfil: sem pilarete, a placa fica enterrada.
+        var buried = Model(0.207, 0.133);
+        Assert.Equal((0.0, true), buried.Foundations[0].Pedestal(buried));
+        // Sem aterro, nada.
+        var bare = Model(0.55, 0.43, fill: null);
+        Assert.Equal((0.0, false), bare.Foundations[0].Pedestal(bare));
+    }
+
+    [Fact]
+    public void Loads_reach_the_footing_with_the_horizontal_lever_and_the_pedestal_weight()
+    {
+        var f = Model(0.55, 0.43).Foundations[0];
+        IReadOnlyList<FoundationLoad> top = [new("S", false, 50, Ha: 10), new("U", true, 70, Ha: 14)];
+        // Na mão: peso 25·0,55·0,43·0,60 = 3,5475 kN; Ma = 10·0,60 = 6 kN·m em serviço; no ELU 70 + 1,4·3,5475 e 14·0,6.
+        IReadOnlyList<FoundationLoad> byHand = [new("S", false, 53.5475, 6, Ha: 10), new("U", true, 70 + 1.4 * 3.5475, 8.4, Ha: 14)];
+        var withPedestal = FoundationDesigner.Check(f, _ => top, _ => (0, 0), pedestal: (0.6, false));
+        var plain = FoundationDesigner.Check(f, _ => byHand, _ => (0, 0));
+        foreach (var check in plain.Checks)
+            Assert.Equal(check.Utilization, withPedestal.Checks.Single(c => c.Id == check.Id && c.Title == check.Title).Utilization, 9);
+        Assert.Contains(withPedestal.Checks, c => c.Id == "PILARETE" && c.Ok);
+    }
+
+    [Fact]
+    public void Pedestal_bars_take_the_column_minimum_and_the_anchor_tension()
+    {
+        // 0,4 % de 55 × 43 cm = 9,46 cm²: 8 φ 12,5 (9,82 cm²) é o arranjo de menor área (12 φ 10 = 9,42 não chega).
+        var (bars, minimum, ta, tb, _) = FoundationDesigner.PedestalBars(0.55, 0.43, 0.05, [new("U", true, -41)]);
+        Assert.Equal(9.46e-4, minimum, 6);
+        Assert.Equal((0.0125, 8), (bars.Diameter, bars.Count));
+        // Só tração (chumbadores): metade em cada face, 20,5 kN.
+        Assert.Equal(20.5, ta, 6);
+        Assert.Equal(20.5, tb, 6);
+        // φt 5 mm, s = min(20 cm, 43 cm, 12·1,25 = 15 cm).
+        Assert.Equal((0.005, 0.15), (bars.StirrupDiameter, bars.StirrupSpacing));
+        // Momento grande: a face pede mais que a mínima (T = 60/z com z = 0,55 − 2·(0,05 + 0,005) − φ).
+        var (big, _, tBig, _, _) = FoundationDesigner.PedestalBars(0.55, 0.43, 0.05, [new("U", true, 0, Ma: 60)]);
+        var one = Math.PI * big.Diameter * big.Diameter / 4;
+        Assert.True((2 + big.AlongB) * one * 500e3 / 1.15 >= tBig);
+        Assert.Equal(60 / (0.55 - 0.11 - big.Diameter), tBig, 6);
+    }
+
+    [Fact]
+    public void Foundation_rebars_sit_below_the_pedestal_and_draw_its_bars()
+    {
+        var model = Model(0.55, 0.43);
+        var r = ConcreteMemberDesigner.FoundationRebars(model, 1)!;
+        // Malha na sapata, 0,60 + 0,40 abaixo do nó.
+        Assert.All(r.Bars.Where(b => b.Mark is "F1.1" or "F1.2"), b => Assert.InRange(b.Points[1].Z, -1.0, -0.6 - 0.05));
+        var verticals = r.Bars.Where(b => b.Mark == "F1.P").ToList();
+        Assert.Equal(8, verticals.Count);
+        Assert.All(verticals, b => Assert.Equal(-0.05, b.Points[^1].Z, 9));
+        Assert.Single(r.Bars, b => b.Mark == "F1.PE" && b.Kind == RebarKind.Stirrup);
+    }
+
+    [Fact]
+    public void Opening_warns_about_steel_columns_on_fill()
+    {
+        var fix = SafetyFixes.All.Single(f => f.Redo.StartsWith("fundações de pilar de aço com aterro", StringComparison.Ordinal));
+        Assert.Single(fix.Targets(Model(0.55, 0.43)));
+        Assert.Single(fix.Targets(Model(0.207, 0.133)));
+        Assert.Empty(fix.Targets(Model(0.55, 0.43, fill: null)));
+    }
+}
