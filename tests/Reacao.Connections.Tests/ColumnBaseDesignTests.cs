@@ -147,24 +147,39 @@ public class ColumnBaseDesignTests
     }
 
     /// <summary>
-    /// Com 0,60 m de aterro a placa assenta no pilarete de 0,30 × 0,30 m: a borda é a face dele, 0,15 − 0,212 < 0, e o cone
-    /// cai para 24,5 kN como no topo plano acima (ACI 318-19, 17.6.2.1.2). Contra 200 kN, a armadura de suspensão leva a
-    /// tração inteira (17.5.2.1(a), φ = 0,75): A_s = 200/(0,75·500 000) = 5,33 cm² de CA-50.
+    /// Pilarete de 0,30 × 0,30 m e 0,60 m de altura (aterro): a borda é a face dele, 0,15 − 0,212 < 0, e o cone cai para
+    /// 24,5 kN como no topo plano acima (ACI 318-19, 17.6.2.1.2). Contra 40 kN, a armadura de suspensão leva a tração inteira
+    /// (17.5.2.1(a)): A_s = 40/(0,75·500 000) = 1,067 cm², contra 2 φ10 = 1,571 cm² na face do pilarete (mínima 0,4 % de
+    /// 0,09 m², 6 φ10). Ancoragem (NBR 6118:2023, 9.4.2.4 e 9.4.2.5, C25): f_bd = 2,25·0,7·0,3·25^(2/3)/1,4 = 2,693 MPa,
+    /// ℓ_b = 10/4·434,8/2,693 = 0,377 m; ℓ_b,nec = 0,377·1,067/1,571 = 0,256 m reta e 0,7·… = 0,179 m com gancho. O pé da
+    /// barra fica a 0,60 + 0,60 − 0,05 − 0,005 = 1,145 m: h_ef entre 1,5·(0,256 + 0,05) = 0,459 e 1,5·(1,145 − 0,179) = 1,449 m.
     /// </summary>
     [Fact]
-    public void Com_aterro_o_cone_fica_no_pilarete_e_pede_armadura_de_suspensao()
+    public void Com_pilarete_o_cone_fica_nas_faces_dele_e_pede_armadura_de_suspensao_ancorada()
     {
         var (model, c) = Model();
         model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(c.Node, 0.3, 0.3)], 2.0, 2.0, 0.6, 0.05, 25e3) { FillHeight = 0.6 }];
         Assert.Equal((0.15, 0.15), AnchorBreakout.Edges(model, c.Node));
         var root = new CalcStep { Id = "base", Title = "Base" };
-        root.Add(ConnectionChecks.ConePending(50, 0.30, 0.30));
+        root.Add(ConnectionChecks.ConePending(10, 0.30, 0.30));
         ConnectionChecks.Cone(model, c.Node, root);
         var tie = Assert.Single(root.Steps);
+        double At(string name) => tie.Symbols!.Single(x => x.Name == name).Value;
         Assert.Equal("cm²", tie.Unit);
-        Assert.Equal(5.333, tie.Value, 3);
-        Assert.Equal(24.5, tie.Symbols!.Single(x => x.Name == "φ·N_cbg").Value, 1);
+        Assert.Equal(1.067, tie.Value, 3);
+        Assert.Equal(24.5, At("φ·N_cbg"), 1);
+        Assert.Equal(1.571, At("A_s,face"), 3);
+        Assert.Equal(0.256, At("ℓ_b,nec"), 3);
+        Assert.Equal(0.179, At("ℓ_b,nec,gancho"), 3);
+        Assert.Equal(1.145, At("z_pé"), 3);
         Assert.True(tie.Verdict!.Ok);
+        Assert.Contains("ancoram dos dois lados", tie.Comment, StringComparison.Ordinal);
+
+        // Com 200 kN, 5,33 cm² não cabem nos 2 φ10 da face: reprova.
+        var heavy = new CalcStep { Id = "base", Title = "Base" };
+        heavy.Add(ConnectionChecks.ConePending(50, 0.30, 0.30));
+        ConnectionChecks.Cone(model, c.Node, heavy);
+        Assert.False(Assert.Single(heavy.Steps).Verdict!.Ok);
     }
 
     /// <summary>

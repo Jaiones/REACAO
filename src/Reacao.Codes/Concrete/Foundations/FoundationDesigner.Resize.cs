@@ -19,10 +19,11 @@ public static partial class FoundationDesigner
     /// direções) e h subindo de 5 em 5 cm até ficar rígida (h ≥ (a − ap)/3, 22.6.1), até todas as verificações
     /// atenderem. As barras gravadas mantêm φ e espaçamento, com a quantidade refeita para a nova largura e, se o tirante da nova sapata pedir mais, mais barras do mesmo φ. Não grava
     /// nada; sapata que já atende volta igual. Sem solução até <paramref name="maxSide"/>, devolve a última tentativa
-    /// com <see cref="FootingResize.Ok"/> falso (pede bloco sobre estacas ou outra solução).
+    /// com <see cref="FootingResize.Ok"/> falso (pede bloco sobre estacas ou outra solução). Com pilarete, os esforços
+    /// descem até a sapata como em <see cref="Check"/>.
     /// </summary>
     public static FootingResize Resize(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY,
-        double step = 0.05, double maxSide = 6)
+        double step = 0.05, double maxSide = 6, (double Height, bool PlateBuried) pedestal = default)
     {
         ArgumentNullException.ThrowIfNull(f);
         if (f.Kind != FoundationKind.Footing || f.Columns.Count != 1 || !(step > 0))
@@ -30,14 +31,14 @@ public static partial class FoundationDesigner
         var column = f.Columns[0];
         // Sapata flexível sobe h primeiro: sem isso nem chega a ser verificada pelo modelo de bielas.
         var current = f with { H = Rigid(f.A, f.B, f.H) };
-        var check = Check(current, loadsAt, nodeXY);
+        var check = Check(current, loadsAt, nodeXY, pedestal: pedestal);
         while (Short(check) && current.A + step <= maxSide + 1e-9)
         {
             // Balanço comum: o maior dos dois, mais um passo.
             var overhang = Math.Max(current.A - column.Ap, current.B - column.Bp) + step;
             var (a, b) = (Math.Round(column.Ap + overhang, 6), Math.Round(column.Bp + overhang, 6));
             current = current with { A = a, B = b, H = Rigid(a, b, current.H), Bars = Rebar(current, a, b) };
-            check = Check(current, loadsAt, nodeXY);
+            check = Check(current, loadsAt, nodeXY, pedestal: pedestal);
         }
 
         // A malha gravada que não cobre o tirante da nova sapata ganha barras (mesmo φ, espaçamento menor).
@@ -50,7 +51,7 @@ public static partial class FoundationDesigner
             if (!more.SequenceEqual(bars))
             {
                 current = current with { Bars = more };
-                check = Check(current, loadsAt, nodeXY);
+                check = Check(current, loadsAt, nodeXY, pedestal: pedestal);
             }
         }
 

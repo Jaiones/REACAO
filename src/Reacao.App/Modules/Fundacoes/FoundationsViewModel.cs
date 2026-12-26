@@ -671,7 +671,9 @@ public sealed partial class FoundationsViewModel : ObservableObject
         var result = FoundationDesigner.Check(record, n => n == record.Columns[0].Node ? first : second,
             n => _document.Nodes.TryGetValue(n, out var p) ? (p.X, p.Y) : (0, 0),
             // Agressividade do critério de concreto do modelo, como na verificação depois do cálculo (antes ficava sempre a CAA II).
-            Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria));
+            Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria),
+            // Pilar de aço sobre aterro com ap × bp maior que o perfil: pilarete até a placa (Foundation.Pedestal).
+            pedestal: _results().Model is { } model ? record.Pedestal(model) : default);
 
         ShowRequired(result);
         foreach (var c in result.Checks)

@@ -743,6 +743,8 @@ public sealed partial class ConcreteMemberDesigner
     /// Bloco com estacas numa linha só (22.7.4.1.5): estribos verticais fechados φ6,3 c/15 no plano transversal por fora
     /// ("F{id}.V"; as demais barras ficam um φ para dentro deles), estribos horizontais fechados no contorno ("F{id}.L") e barras
     /// superiores ao longo da linha com ganchos para baixo ("F{id}.S").
+    /// Com pilarete (<see cref="Foundation.Pedestal"/>), a fundação fica hp abaixo do nó e entram as barras verticais
+    /// ("F{id}.P") e os estribos ("F{id}.PE") do pilarete, pela armadura de <see cref="Foundations.FoundationDesigner.PedestalBars"/>.
     /// shortcut: quantidades de prática (lateral φ8 c/20; superior φ10 com 1/5 do tirante), não gravadas no registro;
     /// a malha de distribuição (22.7.4.1.2) também fica de fora. Entram quando a tela de Fundações as gravar.
     /// </summary>
@@ -753,7 +755,9 @@ public sealed partial class ConcreteMemberDesigner
         var node = model.GetNode(first.Node);
         var (ua, ub) = (new Vector3(Math.Cos(f.Rotation), Math.Sin(f.Rotation), 0), new Vector3(-Math.Sin(f.Rotation), Math.Cos(f.Rotation), 0));
         var up = new Vector3(0, 0, 1);
-        var center = new Vector3(node.X + f.OffsetX, node.Y + f.OffsetY, node.Z - f.H);
+        // Com pilarete (pilar de aço sobre aterro), o nó fica no topo dele e a fundação hp abaixo.
+        var hp = f.Pedestal(model).Height;
+        var center = new Vector3(node.X + f.OffsetX, node.Y + f.OffsetY, node.Z - hp - f.H);
         var c = f.Cover;
         var bars = f.Bars ?? [];
         var phiA = bars.Where(x => Is(x, "a") || Is(x, "tirante")).Select(x => x.Diameter).DefaultIfEmpty(0).Max();
@@ -843,6 +847,45 @@ public sealed partial class ConcreteMemberDesigner
             list.Add(new RebarPlacement($"F{f.Id}.V", RebarKind.Stirrup, phiV,
                 [V(-width / 2 + ev, ev), V(width / 2 - ev, ev), V(width / 2 - ev, f.H - ev), V(-width / 2 + ev, f.H - ev)],
                 135, 0.05, 3 * phiV, vertical, run / (vertical - 1), dir));
+        }
+
+        if (hp > 0)
+        {
+            // Pilarete: barras verticais do topo da malha até o topo menos o cobrimento, pé com gancho de 90° para fora
+            // (como as esperas), e estribos do topo da fundação até o topo do pilarete.
+            // shortcut: o desenho leva a armadura mínima (sem os esforços); a verificação PILARETE confere a tração dos
+            // chumbadores e diz se pede mais. Ler os esforços aqui quando o arranjo pela tração passar a ser comum.
+            var col = first;
+            var p = Foundations.FoundationDesigner.PedestalBars(col.Ap, col.Bp, c, []).Bars;
+            var mesh = c + phiA + phiB;
+            var (ea, eb) = (col.Ap / 2 - c - p.StirrupDiameter - p.Diameter / 2, col.Bp / 2 - c - p.StirrupDiameter - p.Diameter / 2);
+            var leg = BeamDetailing.MandrelDiameter(p.Diameter) / 2 + p.Diameter / 2 + 8 * p.Diameter;
+            var foot = center.Z + mesh + p.Diameter / 2;
+            var head = node.Z - c;
+            var axis = new Vector3(node.X, node.Y, 0);
+            IEnumerable<(double A, double B)> Face(double a0, double b0, double a1, double b1, int extra) =>
+                Enumerable.Range(1, extra).Select(k => (a0 + (a1 - a0) * k / (extra + 1), b0 + (b1 - b0) * k / (extra + 1)));
+            (double A, double B)[] spots = [(-ea, -eb), (ea, -eb), (ea, eb), (-ea, eb),
+                .. Face(-ea, -eb, ea, -eb, p.AlongA), .. Face(-ea, eb, ea, eb, p.AlongA),
+                .. Face(-ea, -eb, -ea, eb, p.AlongB), .. Face(ea, -eb, ea, eb, p.AlongB)];
+            foreach (var (sa, sb) in spots)
+            {
+                var outward = Math.Abs(sa) / ea + 1e-9 >= Math.Abs(sb) / eb ? (sa < 0 ? ua * -1 : ua) : (sb < 0 ? ub * -1 : ub);
+                var at = axis + ua * sa + ub * sb;
+                list.Add(new RebarPlacement($"F{f.Id}.P", RebarKind.Longitudinal, p.Diameter,
+                    [new Vector3(at.X, at.Y, foot) + outward * leg, new Vector3(at.X, at.Y, foot), new Vector3(at.X, at.Y, head)],
+                    0, 0, BeamDetailing.MandrelDiameter(p.Diameter)));
+            }
+
+            var es = c + p.StirrupDiameter / 2;
+            var (sa2, sb2) = (col.Ap / 2 - es, col.Bp / 2 - es);
+            var from = node.Z - hp + 0.05;
+            var count = Math.Max(2, (int)Math.Floor((head - from) / p.StirrupSpacing + 1e-9) + 1);
+            var pitch = Math.Min(p.StirrupSpacing, (head - from) / (count - 1));
+            Vector3 S(double a, double b) => axis + ua * a + ub * b + up * from;
+            list.Add(new RebarPlacement($"F{f.Id}.PE", RebarKind.Stirrup, p.StirrupDiameter,
+                [S(-sa2, -sb2), S(sa2, -sb2), S(sa2, sb2), S(-sa2, sb2)],
+                135, Math.Max(5 * p.StirrupDiameter, 0.05), 3 * p.StirrupDiameter, count, pitch, up));
         }
 
         if (forces is not null)

@@ -1,3 +1,6 @@
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Detailing;
+using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes;
 using Reacao.Codes.Trail;
 using Reacao.Core.Model;
@@ -46,15 +49,9 @@ internal static class AnchorBreakout
         var (da, db) = (Math.Abs(dx * cos + dy * sin), Math.Abs(-dx * sin + dy * cos));
         var column = f.Columns.First(c => c.Node == node);
         var margin = f.TopMargin ?? 0.025;
-        return Pedestal(f) ? (column.Ap / 2, column.Bp / 2)
+        return f.Pedestal(model).Height > 0 ? (column.Ap / 2, column.Bp / 2)
             : f.EdgeHeight is null ? (f.A / 2 - da, f.B / 2 - db) : (column.Ap / 2 + margin, column.Bp / 2 + margin);
     }
-
-    /// <summary>
-    /// Com aterro sobre a fundação, a placa assenta no pilarete A_p × B_p que atravessa o aterro (o mesmo que desconta o
-    /// aterro e entra na rigidez): o cone e A₂/A₁ ficam nas faces dele, e o chumbador desce pelo aterro e pela fundação.
-    /// </summary>
-    public static bool Pedestal(Foundation f) => f.FillHeight is > 0;
 
     /// <summary>Aço da armadura de suspensão do pilarete (CA-50, MPa → kN/m²) e o φ do ACI 318-19, 17.5.3(a).</summary>
     public const double TieFy = 500_000, TiePhi = 0.75;
@@ -77,7 +74,9 @@ internal static class AnchorBreakout
             return ConnectionChecks.ConePending(perAnchor);
         }
 
-        var hef = f.H - f.Cover - BottomGap + (Pedestal(f) ? f.FillHeight!.Value : 0);
+        // Com pilarete (Foundation.Pedestal), a placa assenta nele: bordas nas faces dele, e o chumbador desce pela altura dele.
+        var hp = f.Pedestal(model).Height;
+        var hef = f.H - f.Cover - BottomGap + hp;
         var worst = groups.Select(g => (g, r: Resistance(f.Fck, hef, Math.Min(ha, hb) - g.Reach, g)))
             .MaxBy(x => x.g.Tension / Math.Max(x.r.Rd, 1e-9));
         if (worst.g.Tension <= 0 || hef <= 0)
@@ -86,28 +85,9 @@ internal static class AnchorBreakout
         }
 
         var (g, r) = worst;
-        if (Pedestal(f) && g.Tension > Phi * r.Rd)
+        if (hp > 0 && g.Tension > Phi * r.Rd)
         {
-            // 17.5.2.1(a): sem o cone, a armadura vertical do pilarete junto aos chumbadores leva a tração inteira.
-            var steel = g.Tension / (TiePhi * TieFy);
-            return new CalcStep
-            {
-                Id = "ligacao.chumbador.cone",
-                Title = "Armadura de suspensão no pilarete (o cone de concreto sozinho não basta)",
-                Formula = "A_s = N_Sd/(φ·f_y), φ = 0,75; barras a até 0,5·h_ef do chumbador, ancoradas dos dois lados do cone",
-                Symbols =
-                [
-                    new TrailSymbol("N_Sd", g.Tension, "kN", "tração no grupo de chumbadores"),
-                    new TrailSymbol("φ·N_cbg", Phi * r.Rd, "kN", $"cone sem armadura, bordas do pilarete {2 * ha:0.00} × {2 * hb:0.00} m"),
-                    new TrailSymbol("f_y", TieFy / 1000, "MPa", "CA-50"),
-                    new TrailSymbol("A_s", steel * 1e4, "cm²", "armadura vertical do lado tracionado"),
-                ],
-                Value = steel * 1e4,
-                Unit = "cm²",
-                Norm = new NormReference("ACI 318", "2019", "17.5.2.1"),
-                Comment = $"Detalhe do pilarete: {steel * 1e4:0.00} cm² verticais junto aos chumbadores tracionados, além da armadura do pilarete; o chumbador desce h_ef = {r.Hef:0.000} m.",
-                Verdict = new TrailVerdict(true, 1), // A_s dimensionada para a tração inteira
-            };
+            return Suspension(model, f, hp, hef, g.Tension, Phi * r.Rd, 2 * ha, 2 * hb);
         }
 
         return new CalcStep
@@ -130,6 +110,54 @@ internal static class AnchorBreakout
             Norm = new NormReference("ACI 318", "2019", "17.6.2"),
             Comment = $"O chumbador precisa chegar a h_ef = {r.Hef:0.000} m abaixo do topo da fundação, com cabeça ou porca e arruela; arrancamento da cabeça e fendilhamento lateral não verificados.",
             Verdict = new TrailVerdict(g.Tension <= Phi * r.Rd + 1e-9, r.Rd > 1e-9 ? g.Tension / (Phi * r.Rd) : 99),
+        };
+    }
+
+    /// <summary>
+    /// 17.5.2.1(a): sem o cone, as barras verticais do pilarete junto aos chumbadores levam a tração inteira, A_s = N/(φ·f_y),
+    /// se ancoram dos dois lados do cone. A barra mais afastada que conta fica a 0,5·h_ef do chumbador e cruza o cone
+    /// (1,5 : 1) a 2/3·h_ef do topo: acima, ℓ_b,nec reta até o topo menos o cobrimento; abaixo, ℓ_b,nec com gancho até o
+    /// pé da barra, na malha da sapata (NBR 6118:2023, 9.4.2.5). Daí sai a faixa de h_ef do chumbador. Barras do pilarete
+    /// pela mínima de <see cref="FoundationDesigner.PedestalBars"/>, como no pacote de barras; conta só a face com menos barras.
+    /// </summary>
+    internal static CalcStep Suspension(StructuralModel model, Foundation f, double hp, double hef, double tension, double cone, double ap, double bp)
+    {
+        var bars = FoundationDesigner.PedestalBars(ap, bp, f.Cover, []).Bars;
+        var phi = bars.Diameter;
+        var face = 2 + Math.Min(bars.AlongA, bars.AlongB);
+        var provided = face * Math.PI * phi * phi / 4;
+        var steel = tension / (TiePhi * TieFy);
+        var mesh = (f.Bars ?? []).Where(b => b.Position is "a" or "b").Sum(b => b.Diameter);
+        var foot = hp + f.H - f.Cover - mesh - phi / 2;
+        var concrete = new ConcreteDesignParameters(f.Fck / 1000);
+        var ratio = Math.Min(steel, provided);
+        var (top, bottom) = (Anchorage.Necessary(phi, concrete, ratio, provided), Anchorage.Necessary(phi, concrete, ratio, provided, AnchorageEnd.Hook));
+        var (lo, hi) = (1.5 * (top + f.Cover), 1.5 * (foot - bottom));
+        var depth = Math.Clamp(hef, lo, Math.Max(lo, hi));
+        var ok = steel <= provided + 1e-12 && lo <= hi + 1e-9;
+        return new CalcStep
+        {
+            Id = "ligacao.chumbador.cone",
+            Title = "Armadura de suspensão no pilarete (o cone de concreto sozinho não basta)",
+            Formula = "A_s = N_Sd/(φ·f_y) ≤ A_s,face; 1,5·(ℓ_b,nec + c) ≤ h_ef ≤ 1,5·(z_pé − ℓ_b,nec,gancho)",
+            Symbols =
+            [
+                new TrailSymbol("N_Sd", tension, "kN", "tração no grupo de chumbadores"),
+                new TrailSymbol("φ·N_cbg", cone, "kN", $"cone sem armadura, bordas do pilarete {ap:0.00} × {bp:0.00} m"),
+                new TrailSymbol("A_s", steel * 1e4, "cm²", "φ = 0,75, CA-50"),
+                new TrailSymbol("A_s,face", provided * 1e4, "cm²", $"{face} φ{phi * 1000:0.#} na face com menos barras"),
+                new TrailSymbol("ℓ_b,nec", top, "m", "acima do cone, reta"),
+                new TrailSymbol("ℓ_b,nec,gancho", bottom, "m", "abaixo do cone, com gancho"),
+                new TrailSymbol("z_pé", foot, "m", "do topo do pilarete ao pé da barra, na malha da sapata"),
+            ],
+            Value = steel * 1e4,
+            Unit = "cm²",
+            Norm = new NormReference("ACI 318", "2019", "17.5.2.1"),
+            Comment = ok
+                ? $"Chumbador com h_ef entre {lo:0.00} e {hi:0.00} m (adotado {depth:0.00} m): as barras do pilarete ancoram dos dois lados do cone."
+                : steel > provided ? "As barras da face do pilarete não bastam: aumente a bitola ou o pilarete."
+                : "Não há h_ef em que as barras ancorem dos dois lados do cone: aumente a altura da sapata ou use gancho em cima.",
+            Verdict = new TrailVerdict(ok, Math.Max(steel / provided, lo > hi ? lo / hi : 0)),
         };
     }
 
