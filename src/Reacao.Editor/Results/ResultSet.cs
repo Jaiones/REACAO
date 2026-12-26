@@ -540,6 +540,8 @@ public static class AnalysisRunner
         if (divided)
             messages.Add(new ResultMessage(MessageSeverity.Note, "SEGUNDA_ORDEM_DIVISOES",
                 $"2ª ordem: cada barra de pórtico foi dividida em {SecondOrderDivisions} trechos só nesta análise, para pegar o efeito P-δ dentro da barra.", []));
+        if (MissingPhysicalNonlinearity(document) is { } nlf)
+            messages.Add(nlf);
         if (!canRun)
             return new ResultSet(version, prepared, [], messages);
         var model = prepared!;
@@ -870,6 +872,22 @@ public static class AnalysisRunner
     }
 
     /// <summary>Análise modal com as configurações do projeto (modos, massas, rigidez): um estado por modo.</summary>
+    /// <summary>
+    /// Pórtico de concreto (pilar de concreto) sem a não linearidade física aproximada da NBR 6118:2023, 15.7.3, em
+    /// todas as vigas, pilares e lajes de concreto: o γz, os deslocamentos e os esforços saem com a rigidez integral, contra a
+    /// segurança. O modelo não muda: o aviso diz onde ligar.
+    /// </summary>
+    internal static ResultMessage? MissingPhysicalNonlinearity(ModelDocument document)
+    {
+        var concrete = document.Members.Values.Where(m => m.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete);
+        if (!concrete.Any(m => Editing.CriterionEdits.Effective(document, m).Role == MemberRole.Column)
+            || Editing.ConcreteSettingsEdits.HasPhysicalNonlinearity(document))
+            return null;
+        return new ResultMessage(MessageSeverity.Warning, "CONCRETO_SEM_NAO_LINEARIDADE_FISICA",
+            "Pórtico de concreto sem a não linearidade física aproximada (NBR 6118:2023, 15.7.3: 0,8 nos pilares, 0,4 nas vigas e 0,3 nas lajes) em todas as peças: "
+            + "o γz, os deslocamentos e os esforços saíram com a rigidez integral, contra a segurança. Ligue-a na aba Concreto e calcule de novo.", []);
+    }
+
     public static ResultSet RunModal(ModelDocument document, long version, CancellationToken cancel = default)
     {
         var (prepared, messages, canRun) = Prepare(document);
