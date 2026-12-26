@@ -58,7 +58,7 @@ public static class ChannelJointDesign
                 side.Add(Nbr14762Members.Tension(w.Section.Area, w.Section.Area, connected, 1, bst, w.Tension).Titled("Barra à tração na ligação (só as abas soldadas)"));
             }
 
-            if (w.Eccentricity > 1e-4 && w.Modulus > 0)
+            if (w.Modulus > 0)
             {
                 // Seção da ponta, sem flambagem (a barra inteira é verificada à parte), com M = N·e da mesma combinação.
                 // shortcut: módulo bruto e sem reserva inelástica; usar W_ef das abas comprimidas se a folga ficar curta.
