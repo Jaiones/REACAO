@@ -825,6 +825,14 @@ public static class AnalysisRunner
                 {
                     states.Add(new ResultState(sc.Name, ResultKind.Seismic, ResponseSpectrumAnalysis.Run(r, sc)));
                     messages.Add(new ResultMessage(MessageSeverity.Note, "CASO_SISMICO", $"{sc.Name}: {SeismicNote}", []));
+                    // Modos de menos: a resposta espectral sai menor que a real, sem erro nenhum (contra a segurança).
+                    foreach (var d in Enumerable.Range(0, 3).Where(d => sc.Factors[d] != 0))
+                    {
+                        var captured = r.Modes.Sum(m => m.MassRatio[d]);
+                        if (captured < SeismicMassRatio)
+                            messages.Add(new ResultMessage(MessageSeverity.Warning, "ESPECTRO_MASSA_INSUFICIENTE",
+                                $"{sc.Name}: os {r.Modes.Count} modos calculados somam {captured:P0} da massa em {"XYZ"[d]}, abaixo dos 90% que a NBR 15421:2006 (10.1) pede; a resposta espectral sai menor que a real. Aumente o número de modos da análise modal.", []));
+                    }
                 }
                 catch (ArgumentException e)
                 {
@@ -845,6 +853,9 @@ public static class AnalysisRunner
     /// Flambagem linear com as configurações do projeto: o caso ou a combinação escolhida; sem escolha, a primeira
     /// combinação (ou o primeiro caso). Um estado por modo, com o fator λ.
     /// </summary>
+    /// <summary>Fração da massa que os modos precisam somar em cada direção do sismo (NBR 15421:2006, 10.1).</summary>
+    internal const double SeismicMassRatio = 0.9;
+
     public static ResultSet RunBuckling(ModelDocument document, long version, CancellationToken cancel = default)
     {
         // Com uma barra por lado a flambagem não vê o modo dentro da barra (biapoiada dá 12·EI/L², 22% acima de Euler, e o

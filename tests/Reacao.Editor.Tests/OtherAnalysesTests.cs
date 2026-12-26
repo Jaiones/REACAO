@@ -115,6 +115,25 @@ public sealed class OtherAnalysesTests
         Assert.Equal(stat.States.Count + set.States.Count, both.States.Count);
     }
 
+    /// <summary>
+    /// Espectro com modos de menos (NBR 15421:2006, 10.1, pede 90% da massa em cada direção do sismo): com um modo só, a
+    /// massa mobilizada em X fica abaixo e sai o aviso; com modos bastantes, não.
+    /// </summary>
+    [Fact]
+    public void Seismic_case_warns_when_the_modes_miss_mass()
+    {
+        var d = Example();
+        d = d with { SeismicCases = [new SeismicCase("Sismo X", new TabulatedSpectrum([0, 0.5, 2], [2, 2, 0.5])) { FactorY = 0 }] };
+        double Captured(ResultSet set) => set.States.Where(s => s.Mode is not null).Sum(s => s.Mode!.MassRatio![0]);
+
+        var few = AnalysisRunner.RunModal(d with { Analysis = d.Analysis with { Modal = d.Analysis.Modal with { Modes = 1 } } }, 1, TestContext.Current.CancellationToken);
+        Assert.True(Captured(few) < 0.9);
+        Assert.Contains(few.Messages, m => m.Code == "ESPECTRO_MASSA_INSUFICIENTE" && m.Severity == MessageSeverity.Warning && m.Text.Contains(" X,"));
+
+        var many = AnalysisRunner.RunModal(d with { Analysis = d.Analysis with { Modal = d.Analysis.Modal with { Modes = 30 } } }, 1, TestContext.Current.CancellationToken);
+        Assert.Equal(Captured(many) < 0.9, many.Messages.Any(m => m.Code == "ESPECTRO_MASSA_INSUFICIENTE"));
+    }
+
     [Fact]
     public void Buckling_uses_the_first_combination_by_default_and_gives_the_factors()
     {
