@@ -32,6 +32,20 @@ public sealed class OpenFoamScreenTests : IDisposable
         /// <summary>Mensagens da direção que não estabiliza (a 0° tudo estabiliza).</summary>
         public string[] Unstable { get; init; } = ["média"];
 
+        public List<(double Direction, int Iterations)> Continued { get; } = [];
+
+        public HashSet<string> Finished { get; } = [];
+
+        public bool CanContinue(string directory) => Finished.Contains(directory);
+
+        public Task<OpenFoamRun> ContinueAsync(OpenFoamInstallation installation, OpenFoamCase foamCase, string directory, int iterations,
+            CancellationToken cancellationToken = default, IProgress<OpenFoamProgress>? progress = null)
+        {
+            Continued.Add((foamCase.Direction, iterations));
+            var cps = foamCase.Panels.Select(p => new PanelPressureCoefficient(p, foamCase.Direction, p == 1 ? 0.75 : -0.4, 0.01)).ToList();
+            return Task.FromResult(new OpenFoamRun(cps, true, ["média"]));
+        }
+
         public Task<OpenFoamInstallation?> LocateAsync(string? configured, CancellationToken cancellationToken = default) =>
             Task.FromResult<OpenFoamInstallation?>(new OpenFoamInstallation("/opt/of/etc/bashrc", OpenFoamLine.OpenCfd, "v2506", OpenFoamHost.Native));
 
@@ -41,6 +55,7 @@ public sealed class OpenFoamScreenTests : IDisposable
             if (foamCase.Direction == FailAt)
                 throw new InvalidOperationException("simpleFoam falhou (código 136).");
             Ran.Add(foamCase.Direction);
+            Finished.Add(directory);
             EndTimes.Add(OpenFoamRunner.EndTime(foamCase));
             // Resíduo do solver como o runner informa: duas iterações, para o gráfico.
             progress?.Report(new OpenFoamProgress(foamCase.Solver, 0.5, "x") { Residuals = [(1, 1.0), (250, 0.01)] });
@@ -235,5 +250,29 @@ public sealed class OpenFoamScreenTests : IDisposable
         Assert.All(tunnel, t => Assert.StartsWith("Frestas fechadas só na geometria do túnel", t.Messages![0], StringComparison.Ordinal));
         Assert.Contains("0°: Frestas fechadas", f.Messages);
         Assert.Equal(0.25, _s.Vm.Session.Document.LoadPanels[5].Outline[0].Y, 12);
+    }
+
+    /// <summary>"Continuar cálculo": só depois de uma rodada, segue as mesmas direções com mais iterações e regrava o Cp.</summary>
+    [Fact]
+    public async Task Continue_resumes_the_last_run_with_more_iterations()
+    {
+        var bridge = new FakeBridge { AllStable = true };
+        _s.Vm.OpenFoamBridge = bridge;
+        _s.Vm.Session.OpenJson(ShedWithWind());
+        Assert.True(_s.Vm.Registry.Run("loads.openfoam"));
+        var f = _s.Vm.OpenFoam!;
+        f.CaseFolder = _dir;
+        f.Path = "/opt/of";
+
+        await f.ContinueCommand.ExecuteAsync(null);
+        Assert.NotEmpty(f.Error);
+        Assert.Empty(bridge.Continued);
+
+        await f.RunCommand.ExecuteAsync(null);
+        await f.ContinueCommand.ExecuteAsync(null);
+        Assert.Equal("", f.Error);
+        var end = OpenFoamRunner.EndTime(OpenFoamCaseBuilder.Build(ModelFile.FromJson(ShedWithWind()), 0, OpenFoamLine.OpenCfd, f.Mesh.Value));
+        Assert.Equal([(0.0, end), (90.0, end)], bridge.Continued);
+        Assert.Equal("+0,75", f.Results.First(r => r.Panel == 1).Cp);
     }
 }

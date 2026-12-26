@@ -53,6 +53,25 @@ public sealed partial class OpenFoamViewModel : Document
         IterationChoices = new int?[] { null, 1000, 2000, 4000 }
             .Select(n => new Choice<int?>(n is { } k ? k.ToString(l.Culture) : l["openfoam.iterations.default"], n)).ToList();
         _iterations = IterationChoices[0];
+        DeleteOldCaseFolders();
+    }
+
+    // A pasta da rodada fica até a próxima, para "Continuar cálculo"; as de sessões passadas (mais de 12 h) saem aqui.
+    private static void DeleteOldCaseFolders()
+    {
+        var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Reacao", "OpenFoam");
+        if (!System.IO.Directory.Exists(root)) return;
+        foreach (var d in System.IO.Directory.EnumerateDirectories(root).Where(d => System.IO.Directory.GetLastWriteTimeUtc(d) < DateTime.UtcNow.AddHours(-12)))
+        {
+            try
+            {
+                System.IO.Directory.Delete(d, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // presa por outra instância: fica para a próxima
+            }
+        }
     }
 
     public IReadOnlyList<Choice<MeshLevel>> Meshes { get; }
@@ -186,7 +205,35 @@ public sealed partial class OpenFoamViewModel : Document
             await Locate();
         if (Installation is not { } installation || Cases(installation.Line) is not { } cases)
             return;
-        DeleteCaseFolder(); // sobra de uma rodada interrompida
+        DeleteCaseFolder(); // rodada anterior: não dá mais para continuar
+        await RunCases(installation, cases, (c, folder, step) => _service().RunAsync(installation, c, folder, token, step));
+    }
+
+    /// <summary>
+    /// "Continuar cálculo" (como no RWIND): as direções marcadas da última rodada seguem da última iteração, com mais
+    /// as iterações escolhidas, sem refazer a malha. O caso sai do modelo atual; se ele mudou, rode de novo.
+    /// </summary>
+    [RelayCommand(IncludeCancelCommand = true)]
+    private async Task Continue(CancellationToken token)
+    {
+        if (Installation is null)
+            await Locate();
+        if (Installation is not { } installation || Cases(installation.Line) is not { } all)
+            return;
+        var cases = all.Where(c => _service().CanContinue(c.Folder)).ToList();
+        if (cases.Count == 0)
+        {
+            Error = _l["openfoam.error.nothingToContinue"];
+            return;
+        }
+
+        await RunCases(installation, cases, (c, folder, step) => _service().ContinueAsync(installation, c, folder, OpenFoamRunner.EndTime(c), token, step));
+    }
+
+    // Roda cada direção, grava no documento e mostra o andamento. A pasta fica até a próxima rodada, para continuar.
+    private async Task RunCases(OpenFoamInstallation installation, List<(string Folder, OpenFoamCase Case)> cases,
+        Func<OpenFoamCase, string, IProgress<OpenFoamProgress>, Task<OpenFoamRun>> solve)
+    {
         var notes = new List<string>();
         var saved = new List<double>();
         try
@@ -209,7 +256,7 @@ public sealed partial class OpenFoamViewModel : Document
                     chart.AddRange(s.Residuals.Select(r => ResidualPoint(r.Iteration, r.Residual, end)));
                     ResidualChart = chart.ToList();
                 });
-                var run = await _service().RunAsync(installation, c, folder, token, step);
+                var run = await solve(c, folder, step);
                 var direction = OpenFoamWindTunnel.ToDirection(installation, c, run, ReadFlow(c, folder));
                 notes.AddRange((direction.Messages ?? []).Select(m => $"{Angle(c.Direction)}: {m}")); // com as frestas fechadas, se houve
                 _edit(WindEdits.SetTunnel([direction]));
@@ -228,11 +275,6 @@ public sealed partial class OpenFoamViewModel : Document
         {
             Error = e.Message;
             Status = Resume(saved, cases.Count).Trim();
-        }
-
-        finally
-        {
-            DeleteCaseFolder();
         }
 
         Messages = string.Join(Environment.NewLine, notes);

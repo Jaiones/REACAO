@@ -45,6 +45,8 @@
       <StackPanel Orientation="Horizontal" Spacing="10">
         <Button Content="{l:Tr openfoam.run}" Command="{Binding RunCommand}" Classes="accent" />
         <Button Content="{l:Tr openfoam.cancel}" Command="{Binding RunCancelCommand}" />
+        <Button Content="{l:Tr openfoam.continue}" Command="{Binding ContinueCommand}" ToolTip.Tip="{l:Tr openfoam.continue.tip}" />
+        <Button Content="{l:Tr openfoam.cancel}" Command="{Binding ContinueCancelCommand}" IsVisible="{Binding ContinueCommand.IsRunning}" />
         <Button Content="{l:Tr openfoam.generate}" Command="{Binding GenerateCommand}" />
         <Button Content="{l:Tr openfoam.apply}" Command="{Binding ApplyCommand}" IsEnabled="{Binding CanApply}" ToolTip.Tip="{l:Tr openfoam.apply.tip}" />
       </StackPanel>
