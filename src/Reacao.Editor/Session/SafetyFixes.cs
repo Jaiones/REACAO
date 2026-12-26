@@ -79,6 +79,7 @@ public static class SafetyFixes
         new(1356, 50, Connections, "pés de escada: verifique de novo (tração com corte no chumbador)"),
         new(1356, 50, Connections, "chapa de extremidade estendida, joelho e cumeeira: verifique de novo (pressão de contato na cortante)"),
         new(1365, 51, m => m.SeismicCases.Count > 0 ? m.Members.Select(x => new EntityRef(EntityKind.Member, x.Id)) : [], "sismo por espectro com modos abaixo de 90 % da massa: aumente os modos e calcule de novo"),
+        new(1313, 49, Steel, "vigas I com carga concentrada no meio do vão: verifique de novo (alma sob a carga, NBR 8800 5.7)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     /// <summary>O que refazer, filtrado pelo que o modelo tem. Com o nível gravado (formato 50), as correções acima dele;

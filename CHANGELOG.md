@@ -45,6 +45,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 31. #1356: Pés de escada: verifique de novo (tração com corte no chumbador).
 32. #1356: Chapa de extremidade estendida, joelho e cumeeira: verifique de novo (pressão de contato na cortante).
 33. #1365: Sismo por espectro com modos abaixo de 90 % da massa: aumente os modos e calcule de novo.
+34. #1313: Vigas I com carga concentrada no meio do vão: verifique de novo (alma sob a carga, NBR 8800 5.7).
 
 ### Aço e estabilidade (v0.4)
 
