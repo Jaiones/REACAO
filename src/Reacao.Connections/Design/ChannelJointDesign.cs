@@ -79,10 +79,10 @@ public static class ChannelEndDesign
     public static CalcStep Check(BraceSection chord, ConnectionSteel chordSteel, double leg, double contour, double resultant, double vWeb, double vFlanges, int id = 0)
     {
         ArgumentNullException.ThrowIfNull(chord);
-        var root = new CalcStep { Id = Prefix, Title = $"Ligação {id}: ponta do banzo U soldada no pilar" };
+        var root = new CalcStep { Id = Prefix, Title = $"Ligação {id}: ponta do U soldada no pilar" };
         var st = ConnectionMaterials.Steel(chordSteel);
         root.Add(Nbr14762Connections.FilletWeld(contour, chord.Thickness, st, BracingDesign.Fw, leg, true, resultant).Trail
-            .Titled("Filete em todo o contorno da ponta do banzo (resultante)"));
+            .Titled("Filete em todo o contorno da ponta do U (resultante)"));
         root.Add(Nbr14762Members.Shear(chord.Width - 2 * chord.Thickness, chord.Thickness, st, shear: vWeb).Titled("Alma do banzo à cortante horizontal"));
         root.Add(Nbr14762Members.Shear(chord.Depth - 2 * chord.Thickness, chord.Thickness, st, shear: vFlanges / 2, bucklingCoefficient: 1.2)
             .Titled("Abas do banzo à cortante vertical (metade em cada)"));

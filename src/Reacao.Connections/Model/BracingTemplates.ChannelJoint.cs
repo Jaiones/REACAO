@@ -161,7 +161,8 @@ public static partial class BracingTemplates
         var cs = BracingDesign.Section(c) ?? throw new ArgumentException($"O banzo {chord} não é U.");
         var ops = new List<ConnectionOperation>
         {
-            new WeldOperation(1, -chord, column, true, new FilletWeld(leg, cs.Width + 2 * cs.Depth, BracingDesign.Fw)) { Name = "Solda da ponta do banzo no pilar (contorno)" },
+            // Diagonal inclinada tem contorno real maior que b_w + 2·b_f: contar o reto fica a favor da segurança.
+            new WeldOperation(1, -chord, column, true, new FilletWeld(leg, cs.Width + 2 * cs.Depth, BracingDesign.Fw)) { Name = "Solda da ponta do U no pilar (contorno)" },
         };
         if (extend > 0)
         {
@@ -203,17 +204,22 @@ public static partial class BracingTemplates
         var held = model.Connections.Concat(created).Where(c => c.Node == node && c is not GenericConnection { Template: nameof(PurlinTemplates.SagRod) })
             .SelectMany(c => new[] { c.SupportingMember, c.SupportedMember }.Concat((c as GenericConnection)?.OtherMembers ?? [])).ToHashSet();
         var first = true;
-        foreach (var c in here.Where(m => m.Design?.Role is not (MemberRole.Brace or MemberRole.Column or MemberRole.Purlin) && !held.Contains(m.Id)
-            && BracingDesign.Section(m) is { Shape: BraceShape.Channel, ThinWall: true } && Math.Abs(Direction(m, node).Z) < Math.Sin(25 * Math.PI / 180)
+        // Diagonal U da mesma treliça que chega ao pilar também vai soldada pelo contorno: a cartela dela, com o nó do banzo a meio metro, cruza o banzo.
+        var truss = here.Any(m => m.Design?.Role is not (MemberRole.Brace or MemberRole.Column or MemberRole.Purlin)
+            && BracingDesign.Section(m) is { Shape: BraceShape.Channel, ThinWall: true });
+        foreach (var c in here.Where(m => m.Design?.Role is not (MemberRole.Column or MemberRole.Purlin) && !held.Contains(m.Id)
+            && BracingDesign.Section(m) is { Shape: BraceShape.Channel, ThinWall: true }
+            && (m.Design?.Role == MemberRole.Brace ? truss && Math.Abs(Direction(m, node).Z) < Math.Cos(15 * Math.PI / 180) : Math.Abs(Direction(m, node).Z) < Math.Sin(25 * Math.PI / 180))
             && !here.Any(o => o != m && o.Section.Name == m.Section.Name && Vector3.Dot(Direction(o, node), Direction(m, node)) < -Math.Cos(Kink))).ToList())
         {
             var cs = BracingDesign.Section(c)!;
             var leg = Math.Ceiling(cs.Thickness * 1000 - 1e-9) / 1000;
-            var extend = top && first ? Math.Ceiling(cs.Depth / 0.010 - 1e-9) * 0.010 : 0;
+            var brace = c.Design?.Role == MemberRole.Brace;
+            var extend = top && first && !brace ? Math.Ceiling(cs.Depth / 0.010 - 1e-9) * 0.010 : 0;
             created.Add(ChannelEnd(model, next, node, column.Id, c.Id, leg, extend));
             keys[next++] = $"ponta-u|{column.Section.Name}|{c.Section.Name}|{extend}";
             existing.Add((node, c.Id));
-            first = false;
+            first &= brace;
         }
     }
 }
