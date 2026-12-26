@@ -1078,6 +1078,74 @@ public sealed class Proposal
     /// <summary>Índices das operações aplicadas.</summary>
     public IReadOnlyList<int> Applied { get; internal set; } = [];
 
+    private static readonly IReadOnlyDictionary<Type, string> Names = typeof(ProposalOperation)
+        .GetCustomAttributes(typeof(JsonDerivedTypeAttribute), false).Cast<JsonDerivedTypeAttribute>()
+        .ToDictionary(a => a.DerivedType, a => (string)a.TypeDiscriminator!);
+
+    private static string Name(ProposalOperation op) => Names.GetValueOrDefault(op.GetType(), op.GetType().Name);
+
+    /// <summary>
+    /// Onde o usuário faz à mão o que a operação faz, como os botões da faixa de opções em português (aba > botão). Toda
+    /// recusa aponta para ela: quando o assistente não consegue, o usuário sabe para onde ir.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> Screens = new Dictionary<string, string>
+    {
+        ["acrescentar_no"] = "Modelo > Nó",
+        ["mover_no"] = "Modelo > Mover",
+        ["trocar_secao"] = "Modelo > Selecionar, e a seção no painel de propriedades da barra",
+        ["alterar_barras"] = "Modelo > Selecionar, e o painel de propriedades da barra",
+        ["acrescentar_barra"] = "Modelo > Barra",
+        ["definir_apoio"] = "Modelo > Apoio",
+        ["gerar_portico"] = "Modelo > Geradores",
+        ["gerar_galpao"] = "Modelo > Geradores",
+        ["gerar_trelica"] = "Modelo > Geradores",
+        ["gerar_portico_espacial"] = "Modelo > Geradores",
+        ["gerar_predio_aco"] = "Modelo > Geradores",
+        ["gerar_grelha"] = "Modelo > Geradores",
+        ["gerar_torre"] = "Modelo > Geradores",
+        ["copia_polar"] = "Modelo > Matriz",
+        ["agrupar_barras"] = "Modelo > Agrupar",
+        ["unir_peca"] = "Modelo > Unir em peça",
+        ["acrescentar_placa"] = "Modelo > Laje (ou Parede)",
+        ["tipo_laje"] = "Modelo > Selecionar a laje, e o tipo no painel de propriedades",
+        ["armadura_laje"] = "Resultados > Concreto NBR 6118, aba das lajes",
+        ["cabo_laje"] = "Modelo > Selecionar a laje, e os cabos no painel de propriedades",
+        ["abertura"] = "Modelo > Abertura",
+        ["acrescentar_pano"] = "Modelo > Pano",
+        ["diafragma"] = "Modelo > Pavimentos",
+        ["perfil"] = "Configuração > Biblioteca (perfis do usuário)",
+        ["criterio_aco"] = "Modelo > Selecionar, e o Tipo de barra no painel de propriedades",
+        ["criterio_madeira"] = "Modelo > Selecionar, e o Tipo de barra no painel de propriedades",
+        ["viga_mista"] = "Modelo > Selecionar, e o Tipo de barra no painel de propriedades",
+        ["acrescentar_caso"] = "Cargas > Casos de carga",
+        ["cor_caso"] = "Cargas > Casos de carga",
+        ["acrescentar_carga_nodal"] = "Cargas > Nodal",
+        ["acrescentar_carga_barra"] = "Cargas > Na barra",
+        ["carga_laje"] = "Cargas > Superfície",
+        ["carga_pano"] = "Cargas > Superfície",
+        ["gerar_combinacoes"] = "Cargas > Combinações",
+        ["acrescentar_combinacao"] = "Cargas > Combinações",
+        ["gerar_vento"] = "Cargas > Vento NBR 6123",
+        ["vento_barras"] = "Cargas > Vento NBR 6123, aba das barras",
+        ["vento_dinamico"] = "Cargas > Vento dinâmico",
+        ["acrescentar_caso_sismico"] = "Cargas > Sismo NBR 15421",
+        ["definir_imperfeicao"] = "Análise > γz (imperfeição geométrica)",
+        ["acrescentar_ligacao"] = "Análise > Ligações",
+        ["gerar_ligacoes"] = "Análise > Ligações",
+        ["modelo_ligacao"] = "Análise > Ligações",
+        ["fundacao"] = "Análise > Fundações",
+        ["armadura"] = "Resultados > Detalhar concreto",
+        ["dimensionar_aco"] = "Resultados > Mais leve por grupo",
+        ["pisos_reducao"] = "Resultados > Redução NBR 6120",
+        ["importar_csv"] = "Arquivo > Importar CSV",
+    };
+
+    /// <summary>A tela da operação (pelo "tipo"), ou nula se não houver.</summary>
+    public static string? ScreenFor(string? tipo) => tipo is not null && Screens.TryGetValue(tipo, out var s) ? s : null;
+
+    /// <summary>Fim de toda recusa: nada mudou e onde o usuário faz à mão.</summary>
+    public static string Unchanged(string? tipo) => " Nada mudou no modelo" + (ScreenFor(tipo) is { } s ? $"; na tela: {s}." : ".");
+
     /// <summary>Valida as operações contra o documento e monta a proposta. Inválida lança <see cref="ProposalException"/>.</summary>
     public static Proposal Create(ModelDocument document, string client, string justification, IReadOnlyList<ProposalOperation> operations,
         IReadOnlyList<IReadOnlyList<string>>? tags = null)
@@ -1101,13 +1169,13 @@ public sealed class Proposal
             }
             catch (ProposalException e)
             {
-                throw new ProposalException($"Operação {i + 1}: {e.Message}");
+                throw new ProposalException($"Operação {i + 1} ({Name(operations[i])}): {e.Message}{Unchanged(Name(operations[i]))}");
             }
             catch (Exception e) when (e is ArgumentException or InvalidOperationException or KeyNotFoundException or FormatException
-                                           or IndexOutOfRangeException)
+                                           or IndexOutOfRangeException or NotSupportedException)
             {
                 // O que o núcleo recusa (valor fora do domínio, objeto que não existe) chega ao assistente como recusa, não como falha.
-                throw new ProposalException($"Operação {i + 1} ({operations[i].GetType().Name}) recusada: {e.Message.Split(" (Parameter")[0]}");
+                throw new ProposalException($"Operação {i + 1} ({Name(operations[i])}) recusada: {e.Message.Split(" (Parameter")[0]}{Unchanged(Name(operations[i]))}");
             }
         }
 

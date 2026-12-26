@@ -93,6 +93,17 @@ public sealed class EngineerRequestsNewTests
         { "a", "Lb de 250 cm", """{"tipo":"criterio_aco","barras":[{viga}],"lb":250}""", "cm" },
     };
 
+    /// <summary>Os pedidos prontos para mandar, para a medida de "falhar bem" (<see cref="FailureQualityTests"/>).</summary>
+    internal static IEnumerable<(string Request, DocumentSession Session, string Json)> Cases() => Requests.Select(r =>
+    {
+        var (model, request, operation) = ((string)((Xunit.ITheoryDataRow)r).GetData()[0]!, (string)((Xunit.ITheoryDataRow)r).GetData()[1]!, (string)((Xunit.ITheoryDataRow)r).GetData()[2]!);
+        var s = model == "c" ? Concrete.Value : Steel.Value;
+        var slab = model == "c" ? Slab() : 0;
+        var json = operation.Replace("{base}", Base(s).ToString()).Replace("{topo}", Top(s).ToString())
+            .Replace("{viga}", Beam(s).ToString()).Replace("{pilar}", Column(s).ToString()).Replace("{laje}", slab.ToString());
+        return (request, s, "[" + json + "]");
+    });
+
     [Theory]
     [MemberData(nameof(Requests))]
     public void Pedido_novo_e_recusado_com_o_que_corrigir_ou_aceito_com_aviso(string model, string request, string operation, string expected)
