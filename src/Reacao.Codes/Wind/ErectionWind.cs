@@ -33,6 +33,8 @@ public static class ErectionWind
             var braced = braces.Any(a => Math.Abs(a.X * wind.X + a.Y * wind.Y) > 0.3 * Math.Sqrt(a.X * a.X + a.Y * a.Y));
             IReadOnlyList<string> notes = braced ? [] :
                 [$"Vento na montagem a {d:0.##}°: nenhuma diagonal de contraventamento (barra com papel de diagonal ou tirante) no plano do vento. Confira se os pilares engastados seguram a estrutura sem fechamento ou lance o contraventamento provisório."];
+            // Só nas combinações de construção (NBR 8681): o vento da estrutura nua não soma com o prédio pronto.
+            c.Case.Occurrence = LoadOccurrence.SpecialOrConstruction;
             return c with { Warnings = [.. c.Warnings, .. notes] };
         }).ToList();
     }

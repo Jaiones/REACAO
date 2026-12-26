@@ -52,6 +52,7 @@ public class ErectionWindTests
         Assert.Equal(1.00, Code.S3(3).Value, 9);
         Assert.Equal(0.6889 * Total(finished), Total(erection), 1e-6 * Total(finished));
         Assert.Equal("Vento montagem 90°", erection.Case.Name);
+        Assert.Equal(LoadOccurrence.SpecialOrConstruction, erection.Case.Occurrence);   // só nas combinações de construção
     }
 
     [Fact]
