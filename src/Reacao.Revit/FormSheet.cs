@@ -538,8 +538,10 @@ public static class FormSheet
                 var stops = FacesOf([.. square.Where(b => !Runs(b) && Span(Corners(b), side) is var (start, end) && start < at && at < end)], along, side);
                 if (stops.Count < 2)
                     continue;
-                if (Dimension(doc, view, stops, along, side, side * at + along * stops[0].At))
-                    chains.Add(at);
+                // Na faixa estreita da borda, onde fica o balanço, a cadeia cobriria o nome das vigas: vai para fora, com o número entre ela e a peça.
+                var line = Millimeters(to - from) / view.Scale > 40 ? at : from <= low ? low - ModelReader.ToFeet(0.007 * view.Scale) : to >= high ? high + ModelReader.ToFeet(0.0015 * view.Scale) : at;
+                if (Dimension(doc, view, stops, along, side, side * line + along * stops[0].At))
+                    chains.Add(line);
                 else
                     refused++;
             }
@@ -665,7 +667,7 @@ public static class FormSheet
         var situation = state is { } parameter ? Column(FormData.IdOf(doc, parameter), "Situação", 22) : null;
         Column(FormData.IdOf(doc, FormData.Above), "Elevação (cm)", 15, UnitTypeId.Centimeters);
         Column(FormData.IdOf(doc, FormData.Height), "Nível (cm)", 15, UnitTypeId.Centimeters);
-        foreach (var total in new[] { Column(new(BuiltInParameter.HOST_VOLUME_COMPUTED), "Volume (m³)", 15, UnitTypeId.CubicMeters, 0.01), form ? Column(FormData.IdOf(doc, FormData.Area), "Forma (m²)", 15, UnitTypeId.SquareMeters, 0.01) : null })
+        foreach (var total in new[] { Column(category == BuiltInCategory.OST_Floors ? FormData.IdOf(doc, FormData.Concrete) : new(BuiltInParameter.HOST_VOLUME_COMPUTED), "Volume (m³)", 15, UnitTypeId.CubicMeters, 0.01), form ? Column(FormData.IdOf(doc, FormData.Area), "Forma (m²)", 15, UnitTypeId.SquareMeters, 0.01) : null })
         {
             if (total?.CanTotal() != true)
                 continue;

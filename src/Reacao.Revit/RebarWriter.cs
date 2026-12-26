@@ -112,10 +112,10 @@ internal sealed class RebarWriter(Document doc)
             var ghosts = gone.Select(r => (r.Id, Bar: new RevitGoneRebar(RebarSheet.MarkOf(r), ModelReader.Meters(RebarSheet.Axis(r)[0]), moved.Find(m => m.Rebar.Id == r.Id).Source))).ToList();
             if (moved.Count > 0)
             {
-                // Em viga e pilar não há direção para medir: sai só a quantidade.
+                // Em viga e pilar não há direção para medir: sai a maior distância.
                 string Off((RevitRebar Source, Rebar Rebar) m) => string.Join("; ", target.Axes.Select(a => (Here: Reach(m.Rebar, a), There: Reach(m.Source, a)))
                     .Select(r => $"{ModelReader.ToMeters(r.Here.Low - r.There.Low) * 1000:0} e {ModelReader.ToMeters(r.Here.High - r.There.High) * 1000:0} mm"));
-                _warnings.Add($"Armadura {target.Name}: criadas de novo por não chegarem ao lugar: {string.Join(", ", moved.GroupBy(m => m.Source.Mark).Select(g => $"{g.Count()} {g.Key}{(target.Axes.Count > 0 ? $" ({Off(g.First())})" : "")}"))}.");
+                _warnings.Add($"Armadura {target.Name}: criadas de novo por não chegarem ao lugar: {string.Join(", ", moved.GroupBy(m => m.Source.Mark).Select(g => $"{g.Count()} {g.Key}{(target.Axes.Count > 0 ? $" ({Off(g.First())})" : $" (até {ModelReader.ToMeters(g.Max(m => Distance(m.Rebar, m.Source))) * 1000:0} mm)")}"))}.");
             }
 
             doc.Delete(gone.Select(r => r.Id).ToList());

@@ -296,27 +296,38 @@ public static class SlabSheet
     /// <summary>Afasta com o cotovelo do próprio eixo a bolha que encostaria na do eixo vizinho.</summary>
     private static void Apart(View view, List<(Grid Grid, Line Line)> grids, List<string> warnings)
     {
-        const double Bubble = 11, Out = 5;
+        const double Bubble = 11;
         foreach (var side in new[] { view.RightDirection, view.UpDirection })
         {
             var last = double.MinValue;
             foreach (var (grid, at) in grids.Where(g => Math.Abs(g.Line.Direction.DotProduct(side)) < 0.01).Select(g => (g.Grid, At: Millimeters(g.Line.GetEndPoint(0).DotProduct(side)) / view.Scale)).OrderBy(g => g.At))
             {
-                var place = Math.Max(at, last + Bubble);
-                last = place;
-                if (place - at < 0.5)
+                var need = Math.Max(0, last + Bubble - at);
+                last = at + need;
+                if (need < 0.5)
                     continue;
                 Try(warnings, $"Bolha do eixo {grid.Name}", () =>
                 {
-                    var line = grid.GetCurvesInView(DatumExtentType.ViewSpecific, view).OfType<Line>().First();
                     foreach (var end in new[] { DatumEnds.End0, DatumEnds.End1 }.Where(e => grid.IsBubbleVisibleInView(e, view) && grid.GetLeader(e, view) is null))
                     {
-                        var anchor = line.GetEndPoint(end == DatumEnds.End0 ? 0 : 1);
-                        var away = line.Direction * (end == DatumEnds.End0 ? -1 : 1) * (Paper(Out) * view.Scale);
+                        // O cotovelo do Revit já afasta a bolha; só se for pouco, ou para o outro lado, ele anda.
                         using var leader = grid.AddLeader(end, view);
-                        leader.Elbow = anchor + away + side * (Paper(place - at) * view.Scale);
-                        leader.End = leader.Elbow + away;
-                        grid.SetLeader(end, view, leader);
+                        var offset = Millimeters((leader.Anchor - leader.End).DotProduct(side)) / view.Scale;
+                        if (offset < need - 0.5)
+                        {
+                            leader.Elbow += side * (Paper(need - offset) * view.Scale);
+                            if (grid.IsLeaderValid(end, view, leader))
+                            {
+                                grid.SetLeader(end, view, leader);
+                                offset = need;
+                            }
+                            else
+                            {
+                                warnings.Add($"A bolha do eixo {grid.Name} encosta na do vizinho em {view.Name}: arraste o cotovelo dela.");
+                            }
+                        }
+
+                        last = Math.Max(last, at + offset);
                     }
                 });
             }

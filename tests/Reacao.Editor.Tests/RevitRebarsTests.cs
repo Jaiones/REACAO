@@ -151,6 +151,8 @@ public class RevitRebarsTests
 
         Assert.Equal([(0.25, 0.20, "Nervuras 10/50 cm"), (0.20, 0.15, "Painel alveolar PA 15"), (0.20, 0, ""), (0.18, 0, "")],
             package.Slabs.Select(l => (Math.Round(l.Thickness, 9), Math.Round(l.LowerThickness, 9), l.LowerMaterial)));
+        // Concreto da nervurada: (5 + 20 · 10/50) / 25; do painel alveolar o Reação não sabe.
+        Assert.Equal([0.36, 0, 1, 1], package.Slabs.Select(l => Math.Round(l.ConcreteShare, 9)));
         Assert.Contains(package.Warnings, w => w.Contains("duas camadas") && w.Contains("1, 2"));
         Assert.Contains(package.Warnings, w => w.Contains("como maciças: 3."));
 
@@ -158,6 +160,19 @@ public class RevitRebarsTests
         model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new(0.008, 0.15), BottomY = new(0.008, 0.15) }];
         var rebars = RevitRebars.AddTo(RevitExchange.Export(model).Package, model, null).Slabs[0].Rebars;
         Assert.InRange(rebars.Min(r => r.Points[0].Z) - (3.10 - 0.25), 0.02, 0.04);
+    }
+
+    [Fact]
+    public void Ribbed_slab_goes_with_its_share_of_concrete()
+    {
+        var model = new StructuralModel();
+        static Vector3[] Box(double a, double b) => [new(0, 0, 3), new(a, 0, 3), new(a, b, 3), new(0, b, 3)];
+        var system = new SlabSystem(SlabType.Ribbed) { TwoWay = true, Direction = new(1, 0, 0), RibSpacing = 0.61, RibWidth = 0.13, TotalHeight = 0.26, Topping = 0.05 };
+        model.SetPlate(new Plate(1, Box(6, 6), 0.26, Concrete.FromFck(25).ToCoreMaterial(), 0.5) { System = system, Regions = [new SlabRegion(SlabRegionKind.Solid, Box(3, 3)) { Thickness = 0.26 }] });
+
+        // Por célula de 61 x 61: nervuras em 1 - (48/61)² da área; um quarto da laje é maciço.
+        var ribs = 1 - Math.Pow(48.0 / 61, 2);
+        Assert.Equal((5 + 21 * (0.25 + 0.75 * ribs)) / 26, RevitExchange.Export(model).Package.Slabs.Single().ConcreteShare, 9);
     }
 
     [Fact]

@@ -14,7 +14,8 @@ internal static class FormData
     internal const string Born = "Nasce (vazio)", Passes = "Passa (hachura)", Dies = "Morre (cheio)";
     private const string FromBelow = "Vem de baixo", Hatch = "Reação pilar que passa";
     internal static readonly Guid Top = new("5b1f7c0e-92a5-4a0c-9d1b-3f6a4c7e2d10"), Base = new("a2c94d6b-0c7f-4b53-8f0d-71e5b8d3f6a4"), Area = new("e83d5a17-6f4e-4c29-b6a8-0d92c1f7b35e"),
-        Section = new("4d0e9c52-71b8-4f36-8a95-c2e6b30f7d18"), Height = new("9b7a3f64-25dc-4e81-b0c9-168f5ea2d743"), Above = new("c61d2e08-4a7f-4d95-a3be-5f0b97c4182d");
+        Section = new("4d0e9c52-71b8-4f36-8a95-c2e6b30f7d18"), Height = new("9b7a3f64-25dc-4e81-b0c9-168f5ea2d743"), Above = new("c61d2e08-4a7f-4d95-a3be-5f0b97c4182d"),
+        Share = new("7e2b9d41-3c58-4fa6-9b07-d4a1c86e5f32"), Concrete = new("1f8c6a25-e07d-4b39-8d52-a93f0b7e64c1");
 
     internal static Color Green => new(0, 150, 60);
     internal static Color Orange => new(230, 120, 0);
@@ -22,6 +23,10 @@ internal static class FormData
 
     /// <summary>O parâmetro no projeto, para as tabelas.</summary>
     internal static ElementId IdOf(Document doc, Guid parameter) => SharedParameterElement.Lookup(doc, parameter)?.Id ?? ElementId.InvalidElementId;
+
+    /// <summary>Cria o parâmetro da parte de concreto da laje, que o recebimento grava; precisa de transação aberta.</summary>
+    internal static void BindShare(Document doc) => SharedParameter.Bind(doc, Share, "Parte de concreto",
+        "Concreto sobre o volume do piso: menor que 1 na laje nervurada. Gravada pelo Reação ao receber o modelo.", SpecTypeId.Number, BuiltInCategory.OST_Floors);
 
     /// <summary>Grava os parâmetros das peças e o preenchimento dos pilares da planta; precisa de transação aberta.</summary>
     /// <param name="all">Todos os pilares da mesma estrutura, de todos os níveis.</param>
@@ -39,6 +44,8 @@ internal static class FormData
             BuiltInCategory.OST_StructuralFraming, BuiltInCategory.OST_Floors);
         SharedParameter.Bind(doc, Above, "Elevação do topo", "Altura do topo da peça em relação ao nível dela. Gravada pelo Reação na planta de forma.", SpecTypeId.Length,
             BuiltInCategory.OST_StructuralColumns, BuiltInCategory.OST_StructuralFraming, BuiltInCategory.OST_Floors);
+
+        SharedParameter.Bind(doc, Concrete, "Volume de concreto", "Volume de concreto da laje, sem os vazios da nervurada. Gravado pelo Reação na planta de forma.", SpecTypeId.Volume, BuiltInCategory.OST_Floors);
 
         var born = false;
         var runs = all.ToDictionary(c => c.Id, RunOf);
@@ -61,6 +68,18 @@ internal static class FormData
         var sides = floors.SelectMany(SidesOf).ToList();
         foreach (var piece in columns.Concat<Element>(floors.Where(IsCast)))
             piece.get_Parameter(Area)?.Set(FormOf(piece));
+        var unknown = new List<string>();
+        foreach (var floor in floors)
+        {
+            // O piso desenhado no Revit não tem a parte gravada: a maciça é toda de concreto.
+            var share = floor.get_Parameter(Share) is { HasValue: true } written ? written.AsDouble() : IsCast(floor) ? 1 : 0;
+            if (share == 0)
+                unknown.Add(floor.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.AsString() ?? floor.Name);
+            floor.get_Parameter(Concrete)?.Set(share * (floor.get_Parameter(BuiltInParameter.HOST_VOLUME_COMPUTED)?.AsDouble() ?? 0));
+        }
+
+        if (unknown.Count > 0)
+            warnings.Add($"Volume de concreto sai zero na tabela de lajes: {string.Join(", ", unknown)}. O modelo não diz quanto da laje aliviada é concreto; confira pelo fabricante.");
         var whole = all.ConvertAll(Original);
         foreach (var beam in beams)
             beam.get_Parameter(Area)?.Set(FormOf(beam) - Covered(beam, sides) - Resting(beam, whole));

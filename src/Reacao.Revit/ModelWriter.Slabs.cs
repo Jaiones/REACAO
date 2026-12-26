@@ -65,6 +65,12 @@ internal sealed partial class ModelWriter
             here.get_Parameter(BuiltInParameter.FLOOR_PARAM_IS_STRUCTURAL).Set(1);
             var level = (Level)doc.GetElement(here.LevelId);
             here.get_Parameter(BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM).Set(top - level.ProjectElevation);
+            if (!slab.Foundation)
+            {
+                FormData.BindShare(doc);
+                here.get_Parameter(FormData.Share)?.Set(slab.LowerThickness == 0 ? 1 : slab.ConcreteShare);
+            }
+
             if (slab.Piles.Count > 0)
                 Piles(slab, here);
         }

@@ -227,7 +227,10 @@ public sealed record RevitSlab(int Number, bool Foundation, IReadOnlyList<RevitP
     /// <summary>Nome da camada de baixo, que vira material no Revit ("Nervuras 9/49 cm").</summary>
     public string LowerMaterial { get; init; } = "";
 
-    internal bool IsValid => LowerThickness >= 0 && LowerThickness < Thickness && (LowerThickness == 0 || LowerMaterial is { Length: > 0 }) && Number >= 1 && Outline is { Count: >= 3 } && Outline.All(p => p is not null) && Thickness > 0 && Material is not null
+    /// <summary>Parte do volume da laje que é concreto (0 a 1): menor que 1 na nervurada, que no Revit é um piso cheio. Zero na aliviada = o Reação não sabe.</summary>
+    public double ConcreteShare { get; init; }
+
+    internal bool IsValid => ConcreteShare is >= 0 and <= 1 && LowerThickness >= 0 && LowerThickness < Thickness && (LowerThickness == 0 || LowerMaterial is { Length: > 0 }) && Number >= 1 && Outline is { Count: >= 3 } && Outline.All(p => p is not null) && Thickness > 0 && Material is not null
         && Rebars is not null && Rebars.All(r => r is { IsValid: true }) && Piles is not null && Piles.All(p => p is not null) && (Piles.Count == 0 || PileDiameter > 0)
         && EdgeThickness >= 0 && EdgeThickness < Thickness && Plateau is not null && Plateau.All(p => p is not null) && Plateau.Count == (EdgeThickness > 0 ? 4 : 0)
         && Openings is not null && Openings.All(o => o is { Count: >= 3 } && o.All(p => p is not null));
