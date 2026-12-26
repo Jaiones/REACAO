@@ -155,6 +155,9 @@ public sealed record RevitBar(int Id, RevitBarKind Kind, RevitPoint Start, Revit
     /// <summary>Terça ou longarina: a viga leva esse uso estrutural no Revit, e as ligações de terça dependem dele.</summary>
     public bool Purlin { get; init; }
 
+    /// <summary>Quanto a seção fica acima da linha entre as pontas (m, no sentido de <see cref="Up"/>): a terça apoiada em cima da viga.</summary>
+    public double Offset { get; init; }
+
     /// <summary>Nome da barra no projeto (V12, P3), que vira a marca no Revit; vazio se o modelo não a nomeia.</summary>
     public string Mark { get; init; } = "";
 
@@ -363,7 +366,8 @@ public sealed record RevitPlan(IReadOnlyList<RevitBar> Create, IReadOnlyList<Rev
         // Sentido trocado é a mesma barra.
         var ends = (a.Start.DistanceTo(b.Start) <= Tolerance && a.End.DistanceTo(b.End) <= Tolerance)
             || (a.Start.DistanceTo(b.End) <= Tolerance && a.End.DistanceTo(b.Start) <= Tolerance);
-        return ends && a.Up.X * b.Up.X + a.Up.Y * b.Up.Y + a.Up.Z * b.Up.Z > 0.9999;
+        // Afastamento posto à mão no Revit fica, se o Reação não pede outro.
+        return ends && (b.Offset == 0 || Math.Abs(a.Offset - b.Offset) <= Tolerance) && a.Up.X * b.Up.X + a.Up.Y * b.Up.Y + a.Up.Z * b.Up.Z > 0.9999;
     }
 }
 

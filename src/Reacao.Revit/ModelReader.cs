@@ -98,6 +98,7 @@ internal static class ModelReader
                     _ => RevitJustification.Centroid,
                 },
                 Purlin = bar.StructuralUsage == StructuralInstanceUsage.Purlin,
+                Offset = bar.StructuralType == StructuralType.Column ? 0 : ToMeters(bar.get_Parameter(BuiltInParameter.Z_OFFSET_VALUE)?.AsDouble() ?? 0),
                 ReleasesAtStart = atStart,
                 ReleasesAtEnd = atEnd,
             });
@@ -249,9 +250,9 @@ internal static class ModelReader
             shape = RoundNames.Any(n => symbol.FamilyName.Contains(n, StringComparison.OrdinalIgnoreCase)) ? RevitShape.Round : RevitShape.Rectangle;
         var height = shape == RevitShape.Round
             ? First(Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_DIAMETER, UnitTypeId.Meters), Named("b"), Named("d"))
-            : First(Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_HEIGHT, UnitTypeId.Meters), Named("h"), Named("d"), shape == RevitShape.Rectangle ? Named("b") : 0);
+            : First(Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_HEIGHT, UnitTypeId.Meters), Named("h"), Named("D"), Named("H"), Named("d"), Named("OD"), shape == RevitShape.Rectangle ? Named("b") : 0);
         return new RevitSection(symbol.Name, symbol.FamilyName, shape,
-            shape == RevitShape.Round ? height : First(Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_WIDTH, UnitTypeId.Meters), Named("b")),
+            shape == RevitShape.Round ? height : First(Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_WIDTH, UnitTypeId.Meters), Named("b"), Named("B"), Named("OD")),
             height,
             Get(BuiltInParameter.STRUCTURAL_SECTION_AREA, UnitTypeId.SquareMeters),
             Get(BuiltInParameter.STRUCTURAL_SECTION_COMMON_MOMENT_OF_INERTIA_STRONG_AXIS, UnitTypeId.MetersToTheFourthPower),

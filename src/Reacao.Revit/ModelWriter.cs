@@ -186,6 +186,9 @@ internal sealed partial class ModelWriter(Document doc, RevitPackage package)
             }));
         }
 
+        if (bar.Offset != 0 && instance.get_Parameter(BuiltInParameter.Z_OFFSET_VALUE) is { IsReadOnly: false } offset)
+            offset.Set(ModelReader.ToFeet(bar.Offset));
+
         if (bar.Purlin && instance.get_Parameter(BuiltInParameter.INSTANCE_STRUCT_USAGE_PARAM) is { IsReadOnly: false } usage)
             usage.Set((int)StructuralInstanceUsage.Purlin);
 

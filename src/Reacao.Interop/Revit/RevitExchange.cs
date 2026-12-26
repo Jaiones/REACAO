@@ -596,7 +596,8 @@ public static partial class RevitExchange
             (ProfileShape.Angle, null) when !profile.Dimensions.ContainsKey("a") => ("Cantoneira - Simples", [("x", centroid.CentroidX), ("y", centroid.CentroidY)]),
             (ProfileShape.Angle, nameof(CompositeArrangement.DoubleTee)) when !profile.Dimensions.ContainsKey("a") => ("Cantoneira - Dupla",
                 s.Profile.Data?.GetValueOrDefault(nameof(CompositeData.Separation)) is > 0 and var gap
-                    ? [("y", centroid.CentroidY), ("Distancia entre Perfis", gap), ("x", profile.Dimensions["b"] / 1000 + gap)]
+                    // Separação em mm; na família o parâmetro é de cada cantoneira até o meio (medido no Revit em 26/12: 8 mm deram vão de 16).
+                    ? [("y", centroid.CentroidY), ("Distancia entre Perfis", gap / 2000), ("x", profile.Dimensions["b"] / 1000 + gap / 2000)]
                     : [("y", centroid.CentroidY)]),
             _ => null,
         };

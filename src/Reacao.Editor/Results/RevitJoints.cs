@@ -40,8 +40,61 @@ public static class RevitJoints
         // Um aviso por motivo: o galpão de exemplo tem dezenas de correntes iguais.
         var warnings = left.GroupBy(l => l.Reason, l => l.Id).Select(g => g.Count() == 1 ? $"Ligação {g.First()} não vai para o Revit: {g.Key}."
             : $"Ligações que não vão para o Revit ({g.Count()}): {g.Key}. São as de número {string.Join(", ", g)}.");
-        return package with { Connections = connections, Warnings = [.. package.Warnings, .. warnings] };
+        return Seat(package, model) with { Connections = connections, Warnings = [.. package.Warnings, .. warnings] };
     }
+
+    /// <summary>
+    /// No modelo a terça passa pelo eixo do banzo; na obra ela fica em cima dele, e as ligações de terça do Revit só montam as peças certas assim. A
+    /// linha da barra não muda: só a seção sobe. As correntes sobem com a terça.
+    /// </summary>
+    private static RevitPackage Seat(RevitPackage package, StructuralModel model)
+    {
+        var bars = package.Bars.ToDictionary(b => b.Id);
+        var raised = new Dictionary<int, double>();
+        void Raise(int member, double by)
+        {
+            var id = RevitExchange.ElementOf(package, model, member);
+            if (bars.ContainsKey(id) && by > raised.GetValueOrDefault(id))
+                raised[id] = by;
+        }
+
+        var made = model.Connections.OfType<GenericConnection>().ToList();
+        foreach (var c in made.Where(c => c.Template is nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap)))
+        {
+            var support = model.GetMember(c.SupportingMember);
+            if (Math.Abs(support.End.Z - support.Start.Z) >= 0.9 * support.Length)
+                continue;
+            foreach (var id in new[] { c.SupportedMember }.Concat(c.OtherMembers ?? []))
+            {
+                if (bars.GetValueOrDefault(RevitExchange.ElementOf(package, model, id)) is not { } bar)
+                    continue;
+                var own = HalfAlong(model.GetMember(id), bar.Up);
+                Raise(id, HalfAlong(support, bar.Up) + bar.Justification switch { RevitJustification.Bottom => 0, RevitJustification.Top => 2 * own, _ => own });
+            }
+        }
+
+        foreach (var c in made.Where(c => c.Template == nameof(PurlinTemplates.SagRod)))
+        {
+            var ids = new[] { c.SupportingMember, c.SupportedMember }.Concat(c.OtherMembers ?? []).Where(id => id != 0).ToList();
+            var purlin = ids.Select(id => RevitExchange.ElementOf(package, model, id)).FirstOrDefault(raised.ContainsKey);
+            if (purlin == 0)
+                continue;
+            foreach (var id in ids.Where(id => bars.GetValueOrDefault(RevitExchange.ElementOf(package, model, id)) is { Purlin: false } rod && Dot(rod.Up, bars[purlin].Up) > 0.9))
+                Raise(id, raised[purlin]);
+        }
+
+        return raised.Count == 0 ? package : package with { Bars = package.Bars.Select(b => raised.TryGetValue(b.Id, out var by) ? b with { Offset = by } : b).ToList() };
+    }
+
+    /// <summary>Metade da seção na direção dada (m), pelo retângulo que a envolve.</summary>
+    private static double HalfAlong(Member member, RevitPoint direction)
+    {
+        var axes = member.LocalAxes();
+        double Along(int axis) => Math.Abs(axes[axis, 0] * direction.X + axes[axis, 1] * direction.Y + axes[axis, 2] * direction.Z);
+        return member.Section.Bounds is { } b ? (Along(1) * (b.YMax - b.YMin) + Along(2) * (b.ZMax - b.ZMin)) / 2 : 0;
+    }
+
+    private static double Dot(RevitPoint a, RevitPoint b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
 
     /// <summary>
     /// Ligações do Revit que o modelo ainda não tem, como modelo pronto do Reação do mesmo tipo: as medidas são as iniciais pelos

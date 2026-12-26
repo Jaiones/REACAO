@@ -23,6 +23,9 @@ public sealed record RevitConnectionSpec(int Connection, int Node, string? Revit
 /// </summary>
 public static partial class RevitConnections
 {
+    // Conferido no Revit 2026 em 26/12, com as peças de cada arranjo.
+    private const string TopSplice = "o tipo do Revit (Shear splice plate) só monta com a viga chegando em T numa outra; na emenda de topo ele sai sem chapa nem parafuso";
+
     /// <summary>
     /// Modelo do Reação (nome da ligação clássica ou <see cref="GenericConnection.Template"/>) → tipo do Revit, ou o motivo
     /// de não haver correspondente. Quando a escolha depende da ligação (número de diagonais, apoio), vale o primeiro tipo
@@ -46,7 +49,7 @@ public static partial class RevitConnections
         (nameof(BracingTemplates.RailPost), "Railing post connection", null),
         (nameof(PurlinTemplates.Cleat), "Purlin connection", null),
         (nameof(PurlinTemplates.Lap), "Lap purlin plate", null),
-        (nameof(PurlinTemplates.Splice), "Shear splice plate", null),
+        (nameof(PurlinTemplates.Splice), null, TopSplice),
         (nameof(PurlinTemplates.SagRod), null, "o Revit não tem ligação padrão de corrente de terça; a barra vai, a porca e o furo da terça não"),
         (nameof(ClassicTemplates.ExtendedEndPlate), "Moment connection", null),
         (nameof(ClassicTemplates.WeldedBeam), "Moment connection", null),
@@ -56,7 +59,7 @@ public static partial class RevitConnections
         (nameof(ClassicTemplates.MomentFlangeTees), "Moment flange T", null),
         (nameof(ClassicTemplates.StiffenedSeat), "Stiffened seated beam connection", null),
         (nameof(ClassicTemplates.SeatTee), "Column beam seat T", null),
-        (nameof(ClassicTemplates.ShearSplice), "Shear splice plate", null),
+        (nameof(ClassicTemplates.ShearSplice), null, TopSplice),
         (nameof(ClassicTemplates.EndPlateSplice), "Front plate splice", null),
         (nameof(ClassicTemplates.BaseWithTraverses), "Base plate with traverse, welded", null),
         (nameof(ClassicTemplates.CornerBase), "Corner base plate", null),
@@ -221,6 +224,9 @@ public static partial class RevitConnections
                 return reads.Count == 2 ? (reads[0].Layout.Welded ? "Two purlins with welds" : "Two purlins with bolts", null) : ("Purlin connection", null);
             }
 
+            // Conferido no Revit 2026 em 26/12: entre vigas a ligação nasce sem peças.
+            case nameof(ClassicTemplates.ThroughPlate) when !Vertical(c.SupportingMember):
+                return (null, "a chapa passante do Revit (Through plate) só monta com o apoio em pilar");
             case nameof(ClassicTemplates.SeatedAngle):
                 return Vertical(c.SupportingMember) ? ("Column beam seat angle", null) : ("Seated beam connection", null);
             case nameof(ClassicTemplates.SeatTee):
