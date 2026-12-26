@@ -61,8 +61,9 @@ internal static class FormData
         var sides = floors.SelectMany(SidesOf).ToList();
         foreach (var piece in columns.Concat<Element>(floors.Where(IsCast)))
             piece.get_Parameter(Area)?.Set(FormOf(piece));
+        var tops = all.ConvertAll(Corners);
         foreach (var beam in beams)
-            beam.get_Parameter(Area)?.Set(FormOf(beam) - Covered(beam, sides));
+            beam.get_Parameter(Area)?.Set(FormOf(beam, tops) - Covered(beam, sides));
         foreach (var bar in columns.Concat(beams))
         {
             var section = RevitFormPieces.SectionText(ModelReader.SectionOf(bar.Symbol)) ?? bar.Symbol.Name;
@@ -150,7 +151,8 @@ internal static class FormData
         && !new[] { "treli", "nervur", "alveolar", "deck", "pré" }.Any(w => floor.FloorType.Name.Contains(w, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Faces que levam forma, em pés quadrados: os lados e o fundo da viga, sem as pontas; os lados do pilar; o fundo da laje.</summary>
-    private static double FormOf(Element piece)
+    /// <param name="under">Pilares em que a viga pode se apoiar.</param>
+    private static double FormOf(Element piece, List<List<XYZ>>? under = null)
     {
         var ends = piece is FamilyInstance { StructuralType: StructuralType.Beam } beam && ModelReader.EndsOf(beam) is var (from, to) ? (to - from).Normalize() : null;
         using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
@@ -167,7 +169,7 @@ internal static class FormData
                     FamilyInstance { StructuralType: StructuralType.Column } => Math.Abs(normal.Z) < 0.7,
                     _ => normal.Z < 0.1 && (ends is null || Math.Abs(normal.DotProduct(ends)) < 0.7),
                 };
-                if (counts)
+                if (counts && (normal.Z > -0.9 || under?.Exists(c => Rests(PointsOf(face, at), c)) != true))
                     total += face.Area;
             }
         }
@@ -175,16 +177,26 @@ internal static class FormData
         return total;
     }
 
-    /// <summary>Vértices de cada lado em pé da laje, com a direção para fora dela.</summary>
-    private static List<(XYZ Normal, List<XYZ> Points)> SidesOf(Floor floor)
+    private static List<XYZ> PointsOf(Face face, Transform at) => [.. face.GetEdgesAsCurveLoops().SelectMany(l => l).SelectMany(c => c.Tessellate()).Select(at.OfPoint)];
+
+    /// <summary>Se a face do fundo da viga está toda em cima do topo do pilar.</summary>
+    private static bool Rests(List<XYZ> face, List<XYZ> column)
+    {
+        var slack = ModelReader.ToFeet(0.002);
+        bool Inside(Func<XYZ, double> axis) => face.Min(axis) > column.Min(axis) - slack && face.Max(axis) < column.Max(axis) + slack;
+        return Math.Abs(face[0].Z - column.Max(p => p.Z)) < slack && Inside(p => p.X) && Inside(p => p.Y);
+    }
+
+    /// <summary>Vértices e área de cada lado em pé da laje, com a direção para fora dela.</summary>
+    private static List<(XYZ Normal, List<XYZ> Points, double Area)> SidesOf(Floor floor)
     {
         using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
-        return [.. Solids(floor, options).SelectMany(s => s.Solid.Faces.OfType<PlanarFace>().Select(f => (s.At.OfVector(f.FaceNormal), f.GetEdgesAsCurveLoops().SelectMany(l => l).SelectMany(c => c.Tessellate()).Select(s.At.OfPoint).ToList())))
+        return [.. Solids(floor, options).SelectMany(s => s.Solid.Faces.OfType<PlanarFace>().Select(f => (s.At.OfVector(f.FaceNormal), PointsOf(f, s.At), f.Area)))
             .Where(f => Math.Abs(f.Item1.Z) < 0.1)];
     }
 
     /// <summary>Área do lado da viga em que a laje encosta, que não leva forma. Com a viga inteira na junção, a laje para na face dela.</summary>
-    private static double Covered(FamilyInstance beam, List<(XYZ Normal, List<XYZ> Points)> sides)
+    private static double Covered(FamilyInstance beam, List<(XYZ Normal, List<XYZ> Points, double Area)> sides)
     {
         if (ModelReader.EndsOf(beam) is not var (from, to))
             return 0;
@@ -193,6 +205,7 @@ internal static class FormData
         (double From, double To) Span(List<XYZ> points, XYZ axis) => (points.Min(p => p.DotProduct(axis)), points.Max(p => p.DotProduct(axis)));
         double Common(List<XYZ> points, XYZ axis) => (Span(points, axis), Span(corners, axis)) is var (a, b) ? Math.Max(0, Math.Min(a.To, b.To) - Math.Max(a.From, b.From)) : 0;
         return sides.Where(s => Math.Abs(s.Normal.DotProduct(along)) < 0.01 && Math.Abs(s.Points[0].DotProduct(s.Normal) - Span(corners, s.Normal).From) < ModelReader.ToFeet(0.002))
-            .Sum(s => Common(s.Points, along) * Common(s.Points, XYZ.BasisZ));
+            // Onde outra viga cruza, a face da laje falha: vale a área dela, e não o retângulo.
+            .Sum(s => Math.Min(s.Area, Common(s.Points, along) * Common(s.Points, XYZ.BasisZ)));
     }
 }

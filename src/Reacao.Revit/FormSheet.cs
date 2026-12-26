@@ -711,9 +711,16 @@ public static class FormSheet
             header.SetCellText(row, words, text);
             using var style = header.GetTableCellStyle(row, first);
             using var changes = style.GetCellStyleOverrideOptions();
-            changes.BackgroundColor = true;
+            // A célula não aceita hachura: o traço inclinado, na cor dela, faz as vezes no pilar que passa.
+            using var white = new Color(255, 255, 255);
+            var hatched = words > first && text.EndsWith("(hachura)", StringComparison.Ordinal);
+            if (hatched)
+                header.SetCellText(row, first, "//////");
+            (changes.BackgroundColor, changes.FontColor) = (true, hatched);
             style.SetCellStyleOverrideOptions(changes);
-            style.BackgroundColor = color;
+            style.BackgroundColor = hatched ? white : color;
+            if (hatched)
+                style.TextColor = color;
             header.SetCellStyle(row, first, style);
             color.Dispose();
         }
