@@ -520,6 +520,7 @@ Sem exemplo completo nas duas universidades, a conferência foi refazer cada con
 | Escada | A flecha não levava o comprimento inclinado do lance (1/cos α) | 15% a 18% a menos |
 | Consolo e dente Gerber | O contato sob o aparelho de apoio, Fd/(b·ℓp), não era comparado com fcd3; e a inclinação da biela ignorava a força horizontal | Aparelho curto podia passar; tensão 2% a 8% a menos |
 | Muro de arrimo | A pressão na base não contava a sobrecarga sobre o talão | Importa no muro de talão comprido e sem ponta |
+| Ponta e talão do muro | No ELU os pesos entravam só majorados; o peso segura o tombamento e também entra com γg = 1,0 (NBR 8681) | Momento da ponta até 16% maior nos muros estáveis sorteados |
 | Parede de reservatório | A cortante aparecia na tela sem veredito | Parede fina e alta podia passar despercebida |
 
 ## Omissões silenciosas
