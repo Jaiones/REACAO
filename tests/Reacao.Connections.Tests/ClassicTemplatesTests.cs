@@ -62,6 +62,36 @@ public class ClassicTemplatesTests
         public int GetHashCode(double obj) => 0;
     }
 
+    /// <summary>
+    /// Filete que encosta só em parte, pela geometria: a viga soldada gerada na horizontal e depois inclinada (a ponta
+    /// gira e só metade da alma e uma mesa ficam na mesa do pilar) sai com a solda não verificada, em vez de passar com
+    /// as forças de meio cordão; na horizontal, sem o aviso.
+    /// </summary>
+    [Fact]
+    public void Filete_que_encosta_so_em_parte_na_malha_reprova_como_nao_verificado()
+    {
+        static StructuralModel Tilted(double dz)
+        {
+            var model = new StructuralModel();
+            var steel = SteelGrades.MR250.ToCoreMaterial();
+            Section Profile(string d) => new(d, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, d) };
+            var n1 = model.AddNode(1, 0, 0, 3);
+            model.AddMember(new Member(1, model.AddNode(10, 0, 0, 0), n1, Profile("CS 300 x 62"), steel));
+            model.AddMember(new Member(7, n1, model.AddNode(11, 0, 0, 6), Profile("CS 300 x 62"), steel));
+            model.AddMember(new Member(2, n1, model.AddNode(2, 6, 0, 3 + dz), Profile("VS 450 x 51"), steel));
+            return model;
+        }
+
+        var c = ClassicTemplates.WeldedBeam(Tilted(0), 1, 1, 1, 2);
+        var loads = new[] { new MemberLoad(2, new Vector3(0, 0, -50), new Vector3(0, -60, 0)) };
+        IReadOnlyList<PartCheck> Checks(StructuralModel m) => ConnectionFem.Check(m, c, ConnectionFem.Analyze(m, c, loads, 0.03));
+
+        Assert.DoesNotContain(Checks(Tilted(0)), x => x.Title.Contains("só em parte"));
+        var partial = Assert.Single(Checks(Tilted(0.3)), x => x.Title.Contains("só em parte"));
+        Assert.False(partial.Ok);
+        Assert.Contains("bordas encostadas", partial.Title);
+    }
+
     [Fact]
     public void Viga_soldada_no_pilar_continuo_tem_solda_de_barra_e_enrijecedores_dos_dois_lados_do_no()
     {

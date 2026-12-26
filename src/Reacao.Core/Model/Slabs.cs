@@ -86,6 +86,13 @@ public sealed record SlabSystem(SlabType Type)
     /// </summary>
     public double? TransverseRebar { get; init; }
 
+    /// <summary>
+    /// Vigota biapoiada (formato 54, ADR 00200): na treliçada e na vigota, a nervura fica articulada nas vigas de apoio e a
+    /// capa em casca só com a membrana (diafragma), como o Eberick calcula a vigota. Falso = nervura engastada na viga e capa
+    /// contínua sobre ela, como antes.
+    /// </summary>
+    public bool PinnedRibs { get; init; }
+
     /// <summary>Largura de faixa padrão (m), a do CYPECAD (ADR 0132).</summary>
     public const double DefaultStripWidth = 0.40;
 
@@ -152,6 +159,9 @@ public sealed record SlabSystem(SlabType Type)
             if (value is not null)
                 Positive(value, name);
         }
+
+        if (PinnedRibs && Type is not (SlabType.Lattice or SlabType.PrecastJoist))
+            errors.Add($"{what}: a vigota biapoiada vale só na treliçada e na vigota.");
 
         if (NegativeCover is { } cover && !(cover >= 0 && cover < 1))
             errors.Add($"{what}: o cobrimento da armadura negativa vai de 0 a 1 m.");
