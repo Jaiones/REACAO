@@ -535,6 +535,49 @@ public static class BracingDesign
     }
 
     /// <summary>
+    /// Perna de cantoneira da torre na linha de parafusos da chapa de nó: a chapa fica na face interna da aba, fora do
+    /// centroide, e a soma das forças das barras ao longo da perna dá na perna o momento M = F_∥·e. Verificação da seção
+    /// (sem flambagem, que fica na barra) pela interação da NBR 8800:2024, 5.5.1.2, com N_Rd = A_n·f_y/γ_a1 (um furo) e
+    /// M_Rd = W·f_y/γ_a1 elástico. O momento inteiro na seção do nó, sem repartir entre a perna de cima e a de baixo.
+    /// </summary>
+    // shortcut: forças máximas de cada barra com o sinal que mais soma (envoltória, a favor da segurança); casar combinações se pesar.
+    internal static CalcStep? LegEccentricity(StructuralModel model, IDesignForces forces, GenericConnection c, Member leg,
+        IReadOnlyList<(Member Brace, double Force)> bars, double plate, double bolt)
+    {
+        if (BracingTemplates.LegBending(model, c.Node, bars[0].Brace, leg, plate) is not { } bend || Section(leg) is not { } s)
+        {
+            return null;
+        }
+
+        var axis = BracingTemplates.Away(leg, c.Node);
+        var along = bars.Sum(x => x.Force * Math.Abs(Vector3.Dot(BracingTemplates.Away(x.Brace, c.Node), axis)));
+        var m = along * bend.Eccentricity;
+        var f = GoverningAxial(forces, leg, c.Node);
+        var n = Math.Max(f.Tension, f.Compression);
+        var fy = ConnectionMaterials.Steel(leg.Material).Fy;
+        var hole = Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(bolt, HoleKind.Standard).Width);
+        var nrd = (s.Area - hole * s.Thickness) * fy / Nbr8800.GammaA1;
+        var mrd = bend.Inertia / bend.Fiber * fy / Nbr8800.GammaA1;
+        var ratio = n / nrd >= 0.2 ? n / nrd + 8.0 / 9 * m / mrd : n / (2 * nrd) + m / mrd;
+        return new CalcStep
+        {
+            Id = Prefix + ".perna-excentricidade",
+            Title = $"Perna {leg.Id} na linha de parafusos: normal e momento da excentricidade da chapa",
+            Formula = n / nrd >= 0.2 ? "N_Sd/N_Rd + 8/9·M_Sd/M_Rd ≤ 1, M_Sd = F_∥·e" : "N_Sd/(2·N_Rd) + M_Sd/M_Rd ≤ 1, M_Sd = F_∥·e",
+            Symbols = new[]
+            {
+                new TrailSymbol("F_∥", along, "kN", "soma das barras ao longo da perna"), new TrailSymbol("e", bend.Eccentricity, "m", "plano médio da chapa ao centroide"),
+                new TrailSymbol("M_Sd", m, "kN·m", "na seção do nó"), new TrailSymbol("N_Sd", n, "kN", "perna"),
+                new TrailSymbol("N_Rd", nrd, "kN", "A_n·f_y/γ_a1"), new TrailSymbol("M_Rd", mrd, "kN·m", "W·f_y/γ_a1"),
+            },
+            Value = ratio,
+            Norm = Nbr8800.Ref("5.5.1.2"),
+            Comment = "Só a seção da perna no nó; a flambagem da perna com esse momento fica na verificação da barra.",
+            Verdict = new TrailVerdict(ratio <= 1, ratio),
+        };
+    }
+
+    /// <summary>
     /// Maior resultante, no plano da chapa, das forças das barras de <paramref name="bars"/> (direção saindo do
     /// nó) e as forças máximas (tração ou compressão) em qualquer combinação de sinais: envoltória a favor da segurança.
     /// </summary>
@@ -1552,6 +1595,18 @@ public static class BracingDesign
                             Resultant(braces.Zip(checks).Select(z => (BracingTemplates.Away(z.First.Brace, c.Node), z.Second.Force)).ToList()))
                         : null
                     : null;
+                var legMoment = legBolts is not null && model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is { } legBar
+                    ? LegEccentricity(model, forces, c, legBar, braces.Zip(checks).Select(z => (z.First.Brace, z.Second.Force)).ToList(), braces[0].Layout.Gusset,
+                        BracingTemplates.LegBoltsOf(c)!.Layout.Diameter)
+                    : null;
+                if (legMoment is not null)
+                {
+                    var both = new CalcStep { Id = Prefix + ".perna-chapa", Title = "Chapa de nó na perna" };
+                    both.Add(legBolts!);
+                    both.Add(legMoment);
+                    legBolts = Parts.Close(both);
+                }
+
                 if (checks.Count == 1 && legBolts is null)
                 {
                     foreach (var extra in new[] { wall, wallFix, unread }.OfType<CalcStep>())

@@ -2007,6 +2007,27 @@ public static class BracingTemplates
         return x.Sign >= 0 ? (x.Lo, x.Hi, s.Thickness, offset) : (-x.Hi, -x.Lo, s.Thickness, offset);
     }
 
+    /// <summary>
+    /// Excentricidade da chapa de nó na perna de cantoneira: distância do plano médio da chapa ao centroide da perna, ao longo
+    /// da normal da chapa, e o momento de inércia e a distância à fibra mais afastada da perna em torno do eixo paralelo à aba
+    /// encostada (o eixo do momento que a força da chapa ao longo da perna dá). Nula nos mesmos casos de <see cref="LegLap"/>.
+    /// </summary>
+    internal static (double Eccentricity, double Inertia, double Fiber)? LegBending(StructuralModel model, int node, Member brace, Member support, double plate)
+    {
+        if (LegLap(model, node, brace, support, plate) is not { } lap || support.Section.Bounds is not { } b || PlaneOf(model, node, brace, support) is not { } p)
+        {
+            return null;
+        }
+
+        var f = ConnectionGeometry.Frame(model, node, Place(p, brace.Id, 0, 0, 0));
+        var r = support.LocalAxes();
+        var zs = new Vector3(r[2, 0], r[2, 1], r[2, 2]);
+        // Normal da chapa no z local: flexão em torno do y local (I_y, fibra em z); senão em torno do z local.
+        var onZ = Math.Abs(Vector3.Dot(f.N, zs)) > 0.99;
+        return (Math.Abs(lap.Offset + plate / 2), onZ ? support.Section.InertiaY : support.Section.InertiaZ,
+            onZ ? Math.Max(Math.Abs(b.ZMin), Math.Abs(b.ZMax)) : Math.Max(Math.Abs(b.YMin), Math.Abs(b.YMax)));
+    }
+
     /// <summary>Os parafusos da chapa na perna de cantoneira (chapa e −perna), se a cartela for aparafusada nela.</summary>
     public static BoltOperation? LegBoltsOf(GenericConnection c) =>
         c.Operations.OfType<BoltOperation>().FirstOrDefault(b => b.Enabled && b.Parts.Count == 2 && b.Parts.Contains(-c.SupportingMember) && b.Parts.Any(x => x > 0));
