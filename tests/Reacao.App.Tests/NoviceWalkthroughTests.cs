@@ -101,6 +101,82 @@ public sealed class NoviceWalkthroughTests
         w.Close();
     }
 
+    // Prédio de concreto de 8 pavimentos pelo gerador, do cálculo à armadura no módulo Concreto, às sapatas no de Fundações
+    // e ao memorial (pedido do coordenador, 26/12 05h25).
+    [AvaloniaFact]
+    public void Eight_storey_concrete_building_through_the_concrete_and_foundation_modules()
+    {
+        var (w, vm, _) = Open();
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "space");
+        g.Material = g.Materials.Single(m => m.Name == "C30");
+        g.SpansText = "3x5";
+        g.SpansYText = "2x5";
+        g.HeightsText = "8x3";
+        g.SpaceSlabText = "0,12";
+        Assert.True(g.Generate(), g.Message);
+        Shot(w, vm, "predio8-01-gerado");
+        var d = vm.Session.Document;
+        var perm = d.LoadCases.First(c => c.Nature == Reacao.Core.Model.LoadNature.Permanent);
+        var live = d.LoadCases.First(c => c.Nature == Reacao.Core.Model.LoadNature.Variable);
+        vm.Interaction.Selection = vm.Interaction.Selection with { Plates = [.. d.Plates.Keys] };
+        Dispatch();
+        foreach (var (key, q) in new[] { (perm.Key, "1,5"), (live.Key, "2") })
+        {
+            var f = vm.Dock.Properties.Fields.OfType<Reacao.App.ViewModels.Panes.PanelLoadsField>().Single();
+            f.Case = f.Cases.Single(c => c.Value == key);
+            f.Magnitude = q;
+            f.AddCommand.Execute(null);
+            Assert.Equal("", f.Error);
+        }
+
+        Shot(w, vm, "predio8-02-cargas");
+        Assert.True(vm.Registry.Run("loads.wind"));
+        vm.Wind!.V0 = "30";
+        vm.Wind.GenerateCommand.Execute(null);
+        Assert.Equal("", vm.Wind.Error);
+        vm.Interaction.Selection = Reacao.Editor.Editing.SelectionSet.Empty;
+        Pump(vm.RunAnalysisAsync(), 600);
+        Shot(w, vm, "predio8-03-calculado");
+        Assert.True(vm.Registry.Run("design.concrete"));
+        Pump(vm.LastOperation ?? Task.CompletedTask, 600);
+        Shot(w, vm, "predio8-04-verificacao");
+
+        // Viga do 1º piso no módulo Concreto: armadura, detalhamento e quantitativo.
+        var beam = vm.Session.Document.Members.Values.First(m => m.Start.Z > 2.9 && m.Start.Z < 3.1 && Math.Abs(m.Start.Z - m.End.Z) < 1e-6).Id;
+        vm.Interaction.Selection = Reacao.Editor.Editing.SelectionSet.Of(members: [beam]);
+        Assert.True(vm.Registry.Run("design.concreteElement"));
+        Shot(w, vm, "predio8-05-modulo-viga");
+        var column = vm.Session.Document.Members.Values.First(m => m.Start.Z < 1e-6 && m.End.Z > 2.9).Id;
+        vm.OpenConcreteElement(column);
+        Shot(w, vm, "predio8-06-modulo-pilar");
+        foreach (var o in w.OwnedWindows.ToList())
+            o.Close();
+
+        Assert.True(vm.Registry.Run("model.foundations"));
+        vm.Foundations!.Soil = "300";
+        vm.Foundations.GenerateFootingsCommand.Execute(null);
+        Assert.Equal("", vm.Foundations.Error);
+        Assert.Equal(Localizer.Instance.Format("foundations.generate.done", 12), vm.Foundations.Summary); // antes, nenhum retorno
+        Shot(w, vm, "predio8-07-fundacoes");
+        // A pendência "apoios sem fundação gravada" da verificação do concreto some ao gravar as sapatas.
+        Assert.DoesNotContain("sem fundação gravada", vm.ConcreteChecks!.Pendencies, StringComparison.Ordinal);
+        vm.Foundations.CheckCommand.Execute(null);
+        Shot(w, vm, "predio8-08-sapata");
+        foreach (var o in w.OwnedWindows.ToList())
+            o.Close();
+
+        vm.Registry.Run("analysis.steps");
+        Shot(w, vm, "predio8-09-o-que-falta");
+        vm.Registry.Run("report.memorial");
+        Shot(w, vm, "predio8-10-memorial");
+        foreach (var o in w.OwnedWindows.ToList())
+            o.Close();
+        w.Close();
+    }
+
     [AvaloniaFact]
     public void Shed_from_the_generator_to_the_memorial()
     {
