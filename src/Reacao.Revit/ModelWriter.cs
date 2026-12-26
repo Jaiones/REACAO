@@ -249,7 +249,8 @@ internal sealed partial class ModelWriter(Document doc, RevitPackage package)
             var before = rotation.AsDouble();
             foreach (var value in new[] { before + angle, before - angle })
             {
-                rotation.Set(value);
+                // O Revit recusa giro de mais de uma volta.
+                rotation.Set(Math.IEEERemainder(value, 2 * Math.PI));
                 doc.Regenerate();
                 if (ModelReader.UpOf(instance, direction).DotProduct(wanted) > 0.9999)
                     return;

@@ -46,6 +46,8 @@ o caixão ("▢") e a cantoneira dupla ("└ ┘") entram como seção dupla.
 O Reação avisa quais criou e os tipos desenhados com cotas ou área a mais de 3 % das do perfil.
 
 - Perfil W e barra redonda: copia o tipo carregado de tamanho mais próximo e muda as medidas e as propriedades de seção.
+- O U, o Ue e a cantoneira do template abrem para o lado contrário ao do Reação, e o Revit centra a caixa da seção, não o centroide: o add-in gira e desloca essas
+  barras. No projeto entregue antes de 26/12/2026 elas aparecem como atualização na próxima entrega, e as ligações delas precisam ser refeitas.
 - Seção dupla que nenhuma família faz, como dois Ue costas com costas: o add-in cria a família pelo contorno, no modelo de família de vigas do Revit.
 
 Tubos precisam do tipo carregado.
