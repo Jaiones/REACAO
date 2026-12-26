@@ -3,6 +3,7 @@
   "edit.generateTruss": "gerar treliça ({0} barras)",
   "edit.rigidDiaphragm": "diafragma rígido em {0} piso(s)",
   "edit.generateTower": "gerar torre treliçada ({0} barras)",
+  "edit.generateWalkway": "gerar passarela treliçada ({0} barras)",
   "edit.generateSpaceFrame": "gerar pórtico espacial ({0} barras)",
   "edit.generateGrid": "gerar grelha ({0} barras)",
   "gen.kind.tower": "Torre treliçada",
@@ -22,5 +23,15 @@
   "gen.tower.summary": "{0} barras: {1} montantes, {2} horizontais e {3} diagonais em {4} faces.",
   "gen.tower.invalid": "Medidas da torre: digite números (lados e painéis inteiros).",
   "gen.tower.done": "Torre gerada: {0} barras. Dá para desfazer (Ctrl+Z).",
-  "gen.truss.warn.tubeAngle": "Diagonal de tubo chega ao banzo a {0}°: abaixo de 30° o nó soldado fica fora do domínio da verificação; use banzos paralelos ou mais painéis."
+  "gen.truss.warn.tubeAngle": "Diagonal de tubo chega ao banzo a {0}°: abaixo de 30° o nó soldado fica fora do domínio da verificação; use banzos paralelos ou mais painéis.",
+  "gen.kind.walkway": "Passarela em treliça",
+  "gen.walkway.intro": "Passarela em caixão aberto em cima: duas treliças de banzos paralelos ao longo de X, transversinas de piso nos nós de baixo, travessas nos de cima e contraventamento em zigue-zague nos dois planos. Cria o caso permanente (peso próprio e piso), o de multidão (NBR 7188, classe de ψ das passarelas da NBR 8681) e a massa do modal (G + 0,1·Q). O vento entra pela ferramenta de vento em barras (reticulados planos); a vibração pelo caminhar sai no cálculo modal. Gerar é um passo do desfazer.",
+  "gen.walkway.height": "Altura (m)",
+  "gen.walkway.width": "Largura (m)",
+  "gen.walkway.deck": "Piso (kN/m²)",
+  "gen.walkway.crowd": "Multidão (kN/m²)",
+  "gen.walkway.floor": "Seção das transversinas de piso",
+  "gen.walkway.summary": "{0} barras; {1} m de largura, multidão de {2} kN/m²; apoio fixo num canto e móveis em X nos outros.",
+  "gen.walkway.invalid": "Medidas da passarela: digite números (largura positiva; piso e multidão positivos ou nulos).",
+  "gen.walkway.done": "Passarela gerada: {0} barras, com os casos de peso e de multidão. Dá para desfazer (Ctrl+Z)."
 }
