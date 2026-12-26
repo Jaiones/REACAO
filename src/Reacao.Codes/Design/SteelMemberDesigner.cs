@@ -75,7 +75,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "TIRANTE_SO_TRACAO", "Barra só de tração: a compressão das combinações (par de contraventamento frouxo mantido com metade da rigidez) não é verificada; N < 0 entra como zero.")).ToList() };
             if (pieceNote is not null)
                 result = result with { Notes = result.Notes.Append(pieceNote).ToList() };
-            if (result.Checks.Count > 0 && SagRods(member, model.EffectiveDesign(member), piece, net, piece?.Length ?? member.Length) is { Count: > 0 } sag)
+            if (result.Checks.Count > 0 && SagRods(model.EffectiveDesign(member), piece, net, piece?.Length ?? member.Length) is { Count: > 0 } sag)
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "CORRENTES", $"Mesa superior travada pelas correntes das ligações em {string.Join("; ", sag.Select(x => x.ToString("0.###", CultureInfo.InvariantCulture)))} m da peça: K·L do eixo fraco e L_b na gravidade entre elas; na sucção a mesa de baixo continua destravada.")).ToList() };
             // Tubo certificado por edição antiga da A500 pode ter f_y menor no circular (290 e 315 MPa na A500-07).
             if (SteelGrades.Of(member.Material) is { Standard: "ASTM A500" } a500 && result.Checks.Count > 0)
@@ -638,13 +638,12 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     {
         // Peça (ADR 00197): K·L, L_b padrão e vão da flecha pela peça inteira; trecho de X, pelo cruzamento (CrossedLength).
         var length = crossedLength ?? piece?.Length ?? m.Length;
-        var sagRods = SagRods(m, design, piece, net, length);
+        var sagRods = SagRods(design, piece, net, length);
         if (sagRods.Count > 0)
-        {
-            var braced = new FlangeBracing { BracePositions = sagRods };
-            var lateral = design.LateralBuckling ?? new LateralBuckling();
-            design = design with { LateralBuckling = UpsideDown(m) ? lateral with { Bottom = braced } : lateral with { Top = braced } };
-        }
+            design = design with { LateralBuckling = (design.LateralBuckling ?? new LateralBuckling()) with { Top = new FlangeBracing { BracePositions = sagRods } } };
+        // Daqui em diante Top é a mesa do z local positivo, a que M_y > 0 comprime.
+        if (UpsideDown(m) && design.LateralBuckling is { } real)
+            design = design with { LateralBuckling = real with { Top = real.Bottom, Bottom = real.Top } };
         if (design.ExcludeFromDesign)
             return Refuse(m, null, "FORA_DO_DIMENSIONAMENTO", "Barra fora do dimensionamento.", CriteriaIssueKind.Note);
         // Sem tipo (arquivos antigos e o exemplo do galpão gravam só o nome): o aço do catálogo pelo nome vale como aço,
@@ -715,14 +714,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         {
             if (CompositeBeamCriteria.FromOptions(options) is { } mc)
             {
-                if (composite is null && !lying && profile.Shape == ProfileShape.ParallelFlangeI && profile.Section is CatalogI ci)
+                if (composite is null && !lying && !UpsideDown(m) && profile.Shape == ProfileShape.ParallelFlangeI && profile.Section is CatalogI ci)
                 {
                     var steelI = new ISection(ci.D, ci.Bf, ci.Tf, ci.Tw, ci.D - 2 * ci.Tf - 2 * ci.R, p.Area, p.Ix, p.Iy, p.J, p.Wx, p.Zx, family.Fabrication == Fabrication.Welded);
                     mixed = new CompositeBeam(steelI, steel, mc.Slab, length, mc.BeamSpacing / 2, mc.BeamSpacing / 2, mc.Stud, mc.StudCount, mc.Shored);
                 }
                 else
                 {
-                    notes.Add(new(CriteriaIssueKind.Note, "VIGA_MISTA_SO_I", "Viga mista só com perfil I ou H em pé, simples: a barra foi verificada como aço só.", Nbr8800.Ref("L.6.1")));
+                    notes.Add(new(CriteriaIssueKind.Note, "VIGA_MISTA_SO_I", "Viga mista só com perfil I ou H em pé, simples e sem giro de 180°: a barra foi verificada como aço só.", Nbr8800.Ref("L.6.1")));
                 }
             }
         }
@@ -1969,7 +1968,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 interiorReaction,
                 netRatio,
                 netCt,
-                netSource);
+                netSource,
+                UpsideDown(m));
         }
         catch (ArgumentOutOfRangeException e)
         {
@@ -2089,18 +2089,18 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// superior, e com isso K·L do eixo fraco (decisão do João, 22/12/2026) e L_b na gravidade. Na sucção a mesa comprimida
     /// é a de baixo, que elas não travam.
     /// </summary>
-    private static List<double> SagRods(Member m, MemberDesign design, DesignPiece? piece, INetSections? net, double length) =>
-        design.Role == MemberRole.Purlin && (UpsideDown(m) ? design.LateralBuckling?.Bottom : design.LateralBuckling?.Top) is null && design.BucklingZ is null && net is IFlangeBraces fb && piece is not null
+    private static List<double> SagRods(MemberDesign design, DesignPiece? piece, INetSections? net, double length) =>
+        design.Role == MemberRole.Purlin && design.LateralBuckling?.Top is null && design.BucklingZ is null && net is IFlangeBraces fb && piece is not null
             ? piece.Parts.SelectMany(p => fb.TopBraces(p.Id).Select(x => p.Offset + (p.Reversed ? p.Length - x : x)))
                 .Where(x => x > 1e-6 && x < length - 1e-6).Select(x => Math.Round(x, 6)).Distinct().Order().ToList()
             : [];
 
     /// <summary>
-    /// Barra girada com o z local para baixo (terça que abre para o outro lado): <see cref="LateralBuckling.Top"/> é a mesa do
-    /// z local positivo, e os travamentos das ligações são da mesa de cima ou de baixo de verdade. A longarina, com o z local
-    /// na horizontal, fica como está.
+    /// Barra girada com o z local para baixo (terça que abre para o outro lado): a gravidade dá M_y &lt; 0, e a mesa de cima
+    /// (<see cref="LateralBuckling.Top"/>, telha, correntes) é a do z local negativo. Com o z local perto da horizontal
+    /// (longarina, pilar, até uns 6°), não há mesa de cima e vale o eixo local.
     /// </summary>
-    private static bool UpsideDown(Member m) => m.LocalAxes()[2, 2] < -1e-6;
+    public static bool UpsideDown(Member m) => m.LocalAxes()[2, 2] < -0.1;
 
     private static CriteriaIssue PieceNote(DesignPiece piece) =>
         new(CriteriaIssueKind.Note, "PECA", $"Barra da peça \"{piece.Name}\": K·L, L_b padrão e vão da flecha pelo comprimento da peça, L = {piece.Length.ToString("0.###", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} m.");
