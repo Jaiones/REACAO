@@ -99,6 +99,10 @@
   "properties.loads.on": "Loads",
   "properties.loads.onValue": "{0} load(s) on these items",
   "properties.loads.select": "Select to edit",
+  "shellLoad.axis.GlobalZ": "Along global Z (vertical)",
+  "shellLoad.axis.GlobalX": "Along global X",
+  "shellLoad.axis.GlobalY": "Along global Y",
+  "shellLoad.axis.tip": "Global axis of the pressure when it is not normal to the plate; positive q along the axis.",
   "load.wholeBeam": "Whole beam",
   "load.wholeBeam.tip": "A click on one segment loads every segment aligned with it (the continuous beam end to end)."
 }

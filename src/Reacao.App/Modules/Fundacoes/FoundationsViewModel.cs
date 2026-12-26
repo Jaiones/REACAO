@@ -117,6 +117,10 @@ public sealed partial class FoundationsViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsPileCap), nameof(IsFooting), nameof(IsEdge), nameof(IsCombined), nameof(IsCentered), nameof(UsesSoil), nameof(IsPair))]
     private Choice<FoundationKind> _kind;
 
+    /// <summary>Sapata piramidal (formato 43): altura na borda h0 e folga do topo; vazio = altura constante.</summary>
+    [ObservableProperty] private string _edgeHeight = "";
+    [ObservableProperty] private string _topMargin = "";
+
     public bool IsPileCap => Kind.Value == FoundationKind.PileCap;
 
     public bool IsFooting => Kind.Value == FoundationKind.Footing;
@@ -348,6 +352,8 @@ public sealed partial class FoundationsViewModel : ObservableObject
         FillHeight = f.FillHeight is { } fh ? Num(fh) : "";
         FillUnitWeight = f.FillUnitWeight is { } fw ? Num(fw) : "";
         SoilFriction = f.SoilFriction is { } mu ? Num(mu) : "";
+        EdgeHeight = f.EdgeHeight is { } h0 ? Num(h0) : "";
+        TopMargin = f.TopMargin is { } tm ? Num(tm) : "";
         if (f.Piles is { Count: > 0 } piles)
         {
             Piles = piles.Count.ToString(CultureInfo.InvariantCulture);
@@ -490,9 +496,23 @@ public sealed partial class FoundationsViewModel : ObservableObject
         f = f with { SoilPressure = v[7] };
         if (!IsPair)
         {
-            // A janela ainda não edita a rampa (formato 43): a da sapata escolhida fica enquanto couber nas medidas novas.
-            var sloped = SelectedSaved?.Value is { EdgeHeight: not null } old ? f with { EdgeHeight = old.EdgeHeight, TopMargin = old.TopMargin } : f;
-            return sloped.Validate().Count == 0 ? sloped : f;
+            if (!IsFooting)
+                return f;
+            var (h0, margin) = (Optional(EdgeHeight, out var b4), Optional(TopMargin, out var b5));
+            if (b4 || b5 || (margin is not null && h0 is null))
+            {
+                Error = _l["foundations.error.sloped"];
+                return null;
+            }
+
+            var sloped = f with { EdgeHeight = h0, TopMargin = margin };
+            if (h0 is not null && sloped.Validate().Count > f.Validate().Count)
+            {
+                Error = _l["foundations.error.sloped"];
+                return null;
+            }
+
+            return sloped;
         }
 
         // Divisa e associada: o eixo a vai do pilar 1 ao 2 em planta; o centro sai do pilar 1 ao longo dele.

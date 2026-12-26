@@ -617,4 +617,32 @@ public class TubeTrussTests
         Assert.Equal(expected, trail.Single(x => x.Title == "Ruptura da diagonal, nó com sobreposição (barra 2)").Value, 6);
         Assert.DoesNotContain(trail, x => x.Title.StartsWith("Plastificação", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    /// n_p do nó de tubo com o momento do banzo (EN 1993-1-8:2005, tabela 7.2: σ_p,Ed = N/A + M/W_el). Banzo Ø 114,3 × 6,35
+    /// com 100 kN de compressão e M_y = 4 kN·m no nó: compressão equivalente 100 + 4·A/W_el, com
+    /// W_el = π·(d⁴ − (d − 2t)⁴)/(32·d). Ponte OpenSees (26/12): T a 90° com banzo a 0,8 de A·f_y deu 0,89 só com N em n_p.
+    /// </summary>
+    [Fact]
+    public void Compressao_do_banzo_soma_o_momento()
+    {
+        var chord = P("Tubo Ø 114,30 x 6,35");
+        var m = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var o = m.AddNode(1, 0, 0, 0);
+        var a = m.AddMember(new Member(1, m.AddNode(2, -1, 0, 0), o, chord, steel));
+        m.AddMember(new Member(2, o, m.AddNode(3, 1, 0, 0), chord, steel));
+        var cs = BracingDesign.Section(a)!;
+        var (d, t) = (cs.Width, cs.Thickness);
+        var w = Math.PI * (Math.Pow(d, 4) - Math.Pow(d - 2 * t, 4)) / (32 * d);
+        Assert.Equal(100 + 4 * cs.Area / w, BracingDesign.ChordCompression(m, new Bent(), a, 1, cs, BracingTemplates.Kink), 6);
+    }
+
+    private sealed class Bent : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new DesignCombination("ELU", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            [new SectionForces(0, -100, 0, 0, 0, 4, 0), new SectionForces(1, -100, 0, 0, 0, 4, 0)];
+    }
 }

@@ -1,0 +1,67 @@
+namespace Reacao.Codes.Design;
+
+/// <summary>
+/// O que cada pendência (<see cref="PendingChecks.Codes"/>) pede: se a parte que faltou pode esconder uma peça que não
+/// passa (contra a segurança) ou se só falta um dado ou um detalhe, e o que o usuário faz para resolver. Tela, Resumo do
+/// projeto e memorial agrupam as pendências por motivo com isto, as contra a segurança primeiro.
+/// </summary>
+/// <remarks>Código novo em <see cref="PendingChecks.Codes"/> entra aqui também (um teste cobra). Na dúvida, contra a segurança.</remarks>
+public static class PendingReasons
+{
+    /// <summary>Um motivo: pode ser contra a segurança e o que fazer.</summary>
+    public sealed record Reason(bool Unsafe, string Action);
+
+    private static Reason U(string action) => new(true, action);
+    private static Reason D(string action) => new(false, action);
+
+    private static readonly Dictionary<string, Reason> Known = new(StringComparer.Ordinal)
+    {
+        ["SEM_SERVICO"] = D("Gere as combinações de serviço (Carregamentos > Combinações) e calcule de novo."),
+        [PendingChecks.ConnectionPendingNote] = U("Lance a fundação do apoio no modelo, para o cone dos chumbadores ser verificado, ou confira à mão."),
+        ["SEM_ELU"] = U("Gere as combinações últimas e calcule de novo."),
+        ["FLEXAO_OBLIQUA_VIGA"] = U("Confira a viga à flexão oblíqua à mão ou troque a seção; o programa só verificou a flexão no eixo principal."),
+        ["NORMAL_NA_VIGA"] = U("Verifique a peça como pilar (flexo-compressão) ou reveja o modelo: a normal na viga é alta."),
+        ["SEM_MK"] = U("Informe m e k do fabricante da fôrma para verificar o cisalhamento longitudinal da laje mista."),
+        ["MADEIRA_APOIO_MINIMO"] = D("Informe o comprimento de apoio da peça de madeira."),
+        ["FLAMBAGEM_DESLIGADA"] = U("Ligue a flambagem no critério da barra, ou justifique o travamento."),
+        ["TRACAO_SEM_FUROS"] = U("Informe A_n/A_g ou grave a ligação, para a tração descontar os furos."),
+        ["TRACAO_CRITERIO_DIVERGE"] = U("Acerte A_n/A_g e C_t do critério com a ligação gravada no modelo."),
+        ["DESLIZAMENTO"] = U("Informe o atrito da base com o solo na fundação."),
+        ["ATERRO_NAO_INFORMADO"] = D("Informe a altura do aterro sobre a fundação."),
+        ["COBRIMENTO_PILAR_SOLO"] = D("Confira o cobrimento de 45 mm do trecho do pilar enterrado no detalhamento."),
+        ["VIGA_ALAVANCA"] = D("Lance a seção da viga alavanca na fundação de divisa."),
+        ["CORTANTE_PILAR_CIRCULAR"] = U("Confira a cortante do pilar circular à mão."),
+        [PendingChecks.CompositeSlabPunching] = U("Confira à mão a punção da carga concentrada na laje mista."),
+        [PendingChecks.CompositeSlabHogging] = U("Detalhe a armadura negativa da laje mista contínua e confira a fissuração."),
+        ["VIGA_MISTA_OMISSOES"] = U("Confira o cisalhamento longitudinal da laje e a fissuração da viga mista à mão."),
+        ["ESFORCOS_SEM_2A_ORDEM"] = U("Calcule com P-Delta (2ª ordem): a estrutura é de média ou grande deslocabilidade."),
+        ["FADIGA_PONTE_NAO_VERIFICADA"] = U("Informe as chaves de fadiga da ponte rolante (Anexo H) no critério."),
+        ["ENRIJECEDOR_NECESSARIO"] = D("Detalhe o par de enrijecedores indicado sob a carga."),
+        ["FURO_SECAO_REMANESCENTE"] = U("Confira o furo na alma da viga de concreto (13.2.5.1) ou mude a posição."),
+        [PendingChecks.LocalForcesUnchecked] = U("Confira à mão a alma e a mesa sob a carga concentrada (NBR 8800 5.7) ou ponha enrijecedor."),
+        [PendingChecks.TorsionWarpingUnchecked] = U("Confira a torção com empenamento à mão ou troque por perfil fechado."),
+        [PendingChecks.ColdFormedInteriorCrippling] = U("Confira o enrugamento da alma no apoio interno da terça com a interação do momento (NBR 14762, Anexo D)."),
+        ["VIGA_ESTREITA"] = U("Alargue a viga para 12 cm ou justifique a largura menor (NBR 6118 13.2.2)."),
+        ["INSTABILIDADE_LATERAL"] = U("Lance a laje que trava a viga ou confira a instabilidade lateral à mão (NBR 6118 15.10)."),
+        [PendingChecks.UnshoredCamber] = D("Indique a contraflecha da viga mista não escorada no detalhamento."),
+        [PendingChecks.DeckPropping] = D("Indique o escoramento da fôrma da laje mista na obra."),
+        ["COMPOSTA_SOLDA_SEM_DADOS"] = D("Informe o trecho e a perna da solda intermitente da peça composta."),
+        ["VIGA_PAREDE_DETALHAMENTO"] = D("Detalhe à mão a armadura da viga-parede pelas bielas e tirantes."),
+        ["VIGA_PAREDE_APOIO"] = U("Lance o pilar no apoio da viga-parede ou confira a tensão no apoio à mão."),
+        ["MALHA_LAJE_GROSSA"] = U("Refine a malha da laje (0,25 m ou menos) e calcule de novo."),
+        ["ARMADURA_SUSPENSAO"] = D("Detalhe os estribos de suspensão do apoio indireto."),
+        ["COMPOSTA_PRESILHAS_DIMENSIONAMENTO"] = U("Dimensione as presilhas e suas ligações à mão."),
+        ["COMPOSTA_FLUXO_CISALHAMENTO"] = U("Confira o fluxo de cisalhamento nas presilhas ou na solda intermitente."),
+        ["MADEIRA_LIGACAO_ESPACAMENTOS"] = D("Informe espaçamentos e bordas dos pinos da ligação de madeira."),
+        ["MADEIRA_AREA_LIQUIDA_PENDENTE"] = D("Informe os dados da ligação na ponta para a área líquida da madeira."),
+        [PendingChecks.WebOpeningsNote] = U("Confira os furos na alma à mão; as verificações valem para a seção cheia."),
+        [PendingChecks.PreliminaryBaseNote] = D("Grave as ligações (Gerar ligações) para a base fazer parte do projeto."),
+    };
+
+    /// <summary>O motivo do código; código sem registro conta como contra a segurança.</summary>
+    public static Reason Of(string code) =>
+        Known.TryGetValue(code, out var r) ? r : U("Leia a nota e complete a verificação à mão.");
+
+    /// <summary>Se o código tem registro (para o teste que cobra os códigos novos).</summary>
+    public static bool IsKnown(string code) => Known.ContainsKey(code);
+}
