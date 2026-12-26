@@ -56,5 +56,6 @@
   "steps.checks.needsAnalysis": "Needs the calculation.",
   "steps.memorial": "Report",
   "steps.memorial.todo": "The last step: builds the document with model, loads, combinations and checks.",
-  "steps.checks.open": "{0} pass, {1} fail, {2} with pending items and {3} not checked: open to see them and swap sections."
+  "steps.checks.open": "{0} pass, {1} fail, {2} with pending items and {3} not checked: open to see them and swap sections.",
+  "steps.wind.bare": "Panel(s) {0} without wind: enter the pressure by hand or run the virtual tunnel."
 }

@@ -56,5 +56,6 @@
   "steps.checks.needsAnalysis": "Depende do cálculo.",
   "steps.memorial": "Memorial",
   "steps.memorial.todo": "O último passo: gera o documento com o modelo, as cargas, as combinações e as verificações.",
-  "steps.checks.open": "{0} atendem, {1} não atendem, {2} com pendência e {3} não verificadas: abra para ver e trocar perfis."
+  "steps.checks.open": "{0} atendem, {1} não atendem, {2} com pendência e {3} não verificadas: abra para ver e trocar perfis.",
+  "steps.wind.bare": "Pano(s) {0} sem vento: informe a pressão à mão ou rode o túnel virtual."
 }
