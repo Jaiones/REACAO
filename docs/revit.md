@@ -64,13 +64,15 @@ a folha no parâmetro de projeto "Folha do Reação". O resumo sai com os compri
 calculado, que a API do Revit não cria. Para tê-lo, faça no projeto ou no template uma tabela de vergalhões chamada **Resumo do aço**, com esse campo e
 com **Filtrar por folha** ligado: as folhas criadas depois saem dela.
 
-O botão **Planta de forma** cria uma folha por pavimento com viga ou laje: planta com as vigas e os pilares etiquetados, cotas entre os eixos
-(ou entre os centros dos pilares, se não há eixos) e as tabelas de vigas, de pilares e de lajes, com o volume e a área de forma de cada peça e o total.
-Embaixo da planta vai um corte do pavimento, na mesma escala. O pilar que morre sai cheio e o que passa, com hachura; o que nasce fica vazio e tem tabela
+O botão **Planta de forma** cria uma folha por pavimento com viga ou laje: planta com as vigas e os pilares etiquetados, cotas de face a face
+dos pilares e das vigas, por fora e por dentro (entre os eixos, se o Revit não aceita as faces), as tabelas de vigas, de pilares e de lajes, com a seção em cm, o nível do topo, o volume e a área de forma de cada peça e o total.
+Embaixo da planta ou ao lado dela, onde o desenho sai maior, vai um corte do pavimento, na mesma escala. O pilar que morre sai cheio e o que passa, com hachura; o que nasce fica vazio e tem tabela
 própria. A situação e a área de forma ficam nos parâmetros de projeto "Topo do pilar", "Base do pilar" e "Área de forma", gravados ao criar a folha e
 refeitos ao receber um pacote. A área de forma soma os lados e o fundo da viga, sem as pontas, os lados do pilar e o fundo da laje maciça. Entram só as vigas e pilares com número do Reação e, se o nível tem
-concreto, só os de concreto; a laje estrutural lançada no Revit em cima deles entra também, com aviso. A marca do Revit recebe o nome da peça (V7, P3) quando está vazia. A planta usa a
-etiqueta ativa do Revit para vigas e para pilares: se ela mostra só o tipo, o nome fica nas tabelas; para tê-lo na planta, troque a etiqueta ativa.
+concreto, só os de concreto; a laje estrutural lançada no Revit em cima deles entra também, com aviso. A marca do Revit recebe o nome da peça (V7, P3) quando está vazia. A laje sem marca
+recebe L1, L2..., e o tipo sem marca de tipo recebe a seção em cm (15x45). A planta usa, entre as etiquetas do projeto e as famílias `Reação Viga.rfa` e
+`Reação Pilar.rfa` postas ao lado da `Reacao.Revit.dll`, a que mostra o nome e a seção; se nenhuma mostra o nome, sai a ativa do Revit, com aviso. As folhas
+entram na coleção de folhas que tem ESTRUTURA no nome; sem ela, o add-in cria a "PROJETO ESTRUTURAL".
 
 A folha do pilar é feita só de elementos do Revit ligados ao modelo, a partir de uma montagem do pilar com os vergalhões: seção
 em 1:20, Vista H e Vista B em 1:25, detalhe de dobra e etiqueta de cada posição, anotação das faixas de estribo, cotas em cm e

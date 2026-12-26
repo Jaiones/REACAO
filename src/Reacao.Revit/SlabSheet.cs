@@ -107,6 +107,7 @@ public static class SlabSheet
             Do(doc, "Vistas", () =>
             {
                 sheet = ViewSheet.Create(doc, block.Id);
+                PieceSheets.Collect(sheet, warnings);
                 sheet.Name = PieceSheets.LevelSheet("Lajes", (Level)doc.GetElement(chosen.LevelId));
                 sheet.SheetNumber = number.Length > 0 ? number : PieceSheets.NextNumber(doc, sheet);
                 doc.Regenerate();

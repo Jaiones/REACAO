@@ -60,6 +60,7 @@ internal static class PieceSheets
         void Open() => Do(doc, "Folha", () =>
         {
             var sheet = ViewSheet.Create(doc, block.Id);
+            Collect(sheet, warnings);
             sheet.SheetNumber = sheets.Count == 0 && number.Length > 0 ? number : NextNumber(doc, sheet);
             doc.Regenerate();
             var free = AreaOf(sheet, lines);
@@ -433,6 +434,19 @@ internal static class PieceSheets
     /// <summary>"Lajes Térreo" ou, com nome de nível comprido, "Lajes nível 3,00": no carimbo do projeto cabem uns 25 caracteres numa linha.</summary>
     internal static string LevelSheet(string what, Level level) => $"{what} {level.Name}" is { Length: <= 25 } name ? name
         : string.Create(CultureInfo.GetCultureInfo("pt-BR"), $"{what} nível {ModelReader.ToMeters(level.ProjectElevation):0.00}");
+
+    /// <summary>
+    /// Põe a folha na coleção de folhas da estrutura, que o carimbo do João mostra em letra grande: a do projeto com ESTRUTURA no nome e mais
+    /// folhas ou, sem nenhuma, uma nova.
+    /// </summary>
+    internal static void Collect(ViewSheet sheet, List<string> warnings) => Try(warnings, "Coleção da folha", () =>
+    {
+        var doc = sheet.Document;
+        using FilteredElementCollector sheets = new(doc), collections = new(doc);
+        var used = sheets.OfClass(typeof(ViewSheet)).Cast<ViewSheet>().ToLookup(s => s.SheetCollectionId);
+        var ours = collections.OfClass(typeof(SheetCollection)).Cast<SheetCollection>().Where(c => c.Name.Contains("ESTRUTURA", StringComparison.OrdinalIgnoreCase)).MaxBy(c => used[c.Id].Count());
+        sheet.SheetCollectionId = (ours ?? SheetCollection.Create(doc, "PROJETO ESTRUTURAL")).Id;
+    });
 
     /// <summary>O número seguinte ao maior das folhas do projeto que são só número.</summary>
     internal static string NextNumber(Document doc, ViewSheet but)

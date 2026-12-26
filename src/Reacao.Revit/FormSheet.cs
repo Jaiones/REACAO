@@ -68,6 +68,7 @@ public static class FormSheet
                 Name(columns, "P");
                 NameSlabs(floors);
                 sheet = ViewSheet.Create(doc, block.Id);
+                PieceSheets.Collect(sheet, warnings);
                 sheet.Name = PieceSheets.LevelSheet("Forma", level);
                 sheet.SheetNumber = number.Length > 0 ? number : PieceSheets.NextNumber(doc, sheet);
                 doc.Regenerate();
@@ -91,6 +92,7 @@ public static class FormSheet
                     Try(warnings, "Tabela de lajes", () => tables.Add(Table(doc, BuiltInCategory.OST_Floors, $"Lajes - {level.Name}", BuiltInParameter.SCHEDULE_LEVEL_PARAM, level,
                         BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM, warnings)));
             });
+            Do(doc, "Legenda da forma", () => Try(warnings, "Legenda da forma", () => tables.Add(Legend(doc, level))));
             var top = area.Y + area.Height - 6;
             foreach (var table in tables)
             {
@@ -223,8 +225,8 @@ public static class FormSheet
         var cutAt = RevitFormPieces.CutAt(corners.Min(p => p.DotProduct(view.UpDirection)), corners.Max(p => p.DotProduct(view.UpDirection)), columns
             .Concat(beams.Where(b => ModelReader.EndsOf(b) is var (a, z) && Math.Abs((z - a).DotProduct(view.UpDirection)) < Math.Abs((z - a).DotProduct(view.RightDirection)))).Select(b => Span(Corners(b), view.UpDirection)));
         Try(warnings, "Corte do pavimento", () => section = Cut(doc, view, level, corners, cutAt, bottom, ceiling, others));
-        var beamTag = TagOf(doc, view, BuiltInCategory.OST_StructuralFramingTags, beams.FirstOrDefault(), warnings);
-        var columnTag = TagOf(doc, view, BuiltInCategory.OST_StructuralColumnTags, columns.FirstOrDefault(), warnings);
+        var beamTag = TagOf(doc, view, BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", beams.FirstOrDefault(), warnings);
+        var columnTag = TagOf(doc, view, BuiltInCategory.OST_StructuralColumnTags, "Reação Pilar", columns.FirstOrDefault(), warnings);
         (double X, double Y) On(XYZ point) => (SheetArrange.Along(point, view.RightDirection, view), SheetArrange.Along(point, view.UpDirection, view));
         RevitSheetArea BoxOf(List<XYZ> points) => points.ConvertAll(On) is var at ? new(at.Min(p => p.X), at.Min(p => p.Y), at.Max(p => p.X) - at.Min(p => p.X), at.Max(p => p.Y) - at.Min(p => p.Y)) : default;
         // Todas nascem no meio da peça: o tamanho de cada etiqueta só existe depois de regenerar, e é por ele que ela acha o lugar.
@@ -391,11 +393,11 @@ public static class FormSheet
     /// A etiqueta do projeto que mostra o nome da peça, de preferência com a seção; no empate, a ativa do Revit. O
     /// texto de cada uma só se conhece etiquetando uma peça, o que se desfaz em seguida.
     /// </summary>
-    private static ElementId TagOf(Document doc, View view, BuiltInCategory category, Element? sample, List<string> warnings)
+    /// <param name="own">Família feita no Revit e posta ao lado do add-in, com a marca e a marca de tipo, que é a seção em cm.</param>
+    private static ElementId TagOf(Document doc, View view, BuiltInCategory category, string own, Element? sample, List<string> warnings)
     {
-        using var collector = new FilteredElementCollector(doc);
         var active = doc.GetDefaultFamilyTypeId(new ElementId(category));
-        var types = collector.OfCategory(category).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().OrderByDescending(t => t.Id == active).ToList();
+        var types = TagTypes(doc, category, own).OrderByDescending(t => t.Id == active).ToList();
         if (types.Count == 0)
             throw new InvalidOperationException("Falta no projeto uma etiqueta de viga ou de pilar.");
         var type = types[0];
@@ -621,6 +623,49 @@ public static class FormSheet
         if (mark is not null)
             definition.AddSortGroupField(new ScheduleSortGroupField(mark.FieldId));
         Letter(table);
+        return table;
+    }
+
+    /// <summary>
+    /// Legenda dos preenchimentos da planta. A API não cria vista de legenda, e por isso ela é o cabeçalho de uma tabela sem linhas, com a cor
+    /// de cada situação no fundo da célula.
+    /// </summary>
+    private static ViewSchedule Legend(Document doc, Level level)
+    {
+        var table = ViewSchedule.CreateSchedule(doc, new ElementId(BuiltInCategory.OST_StructuralColumns));
+        table.Name = $"Legenda - {level.Name}";
+        var definition = table.Definition;
+        definition.ClearFields();
+        var available = definition.GetSchedulableFields();
+        ScheduleField Column(BuiltInParameter parameter, double width)
+        {
+            var field = definition.AddField(available.First(f => f.ParameterId == new ElementId(parameter)));
+            field.SheetColumnWidth = Paper(width);
+            return field;
+        }
+
+        var mark = Column(BuiltInParameter.ALL_MODEL_MARK, 14);
+        Column(BuiltInParameter.ELEM_TYPE_PARAM, 46);
+        definition.AddFilter(new ScheduleFilter(mark.FieldId, ScheduleFilterType.Equal, "-"));
+        definition.ShowHeaders = false;
+        Letter(table);
+        doc.Regenerate();
+        var header = table.GetTableData().GetSectionData(SectionType.Header);
+        (string Text, Color Color)[] rows = [("Pilar que morre", FormData.Green), ("Pilar que passa (hachura)", FormData.Orange), ("Pilar que nasce (vazio)", new(255, 255, 255)), ("Viga", FormData.Tan)];
+        foreach (var (text, color) in rows)
+        {
+            var row = header.LastRowNumber + 1;
+            header.InsertRow(row);
+            header.SetCellText(row, header.FirstColumnNumber + 1, text);
+            using var style = header.GetTableCellStyle(row, header.FirstColumnNumber);
+            using var changes = style.GetCellStyleOverrideOptions();
+            changes.BackgroundColor = true;
+            style.SetCellStyleOverrideOptions(changes);
+            style.BackgroundColor = color;
+            header.SetCellStyle(row, header.FirstColumnNumber, style);
+            color.Dispose();
+        }
+
         return table;
     }
 
