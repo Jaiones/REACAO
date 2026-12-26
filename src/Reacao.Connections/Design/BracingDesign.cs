@@ -2159,6 +2159,11 @@ public static class BracingDesign
                     tension, compression, c.Id, ThinSupport(direct.Support)), forces, direct.Brace, c.Node), null);
             }
 
+            if (BracingTemplates.OutOfSquare(model, c) is { } skewed)
+            {
+                return (null, null, skewed);
+            }
+
             if (BracingTemplates.ReadAll(model, c) is { Count: > 0 } braces)
             {
                 // Parafusos em linha levam a cortante e o momento no plano da cartela; o resto segue em "Esforços não verificados".
