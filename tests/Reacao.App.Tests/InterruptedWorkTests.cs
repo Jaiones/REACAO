@@ -165,6 +165,7 @@ public sealed class InterruptedWorkTests : IDisposable
     {
         await Vm.OpenExampleAsync();
         var h = Vm.Session.History;
+        h.MemoryTight = () => false; // com outras suítes ao lado a memória aperta e os passos antigos saem, por projeto
         var random = new Random(20261225);
         List<ModelDocument> docs = [h.Current];
         for (var tries = 0; docs.Count <= 200; tries++)

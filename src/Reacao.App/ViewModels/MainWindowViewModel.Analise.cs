@@ -352,7 +352,7 @@ public sealed partial class MainWindowViewModel
         || (_resultsDocument is { } calculated && AnalysisInput(calculated) == AnalysisInput(Session.Document));
 
     /// <summary>
-    /// O documento sem o que o cálculo não lê: fundações, armaduras adotadas, vistas, máscaras, camadas, dados do projeto,
+    /// O documento sem o que o cálculo não lê: fundações, armaduras adotadas, vistas, máscaras, camadas, grupos de barras, dados do projeto,
     /// usos dos pisos da redução de cargas, nível das correções (formato 50) e registro do assistente. Gravar uma sapata não pode esconder resultados que continuam certos.
     /// </summary>
     private static Reacao.Editor.Document.ModelDocument AnalysisInput(Reacao.Editor.Document.ModelDocument d)
@@ -367,6 +367,7 @@ public sealed partial class MainWindowViewModel
             Underlays = empty.Underlays,
             Layers = empty.Layers,
             LayerAssignments = empty.LayerAssignments,
+            MemberGroups = empty.MemberGroups,
             Project = empty.Project,
             AssistantLog = empty.AssistantLog,
             LoadReductionFloors = empty.LoadReductionFloors,

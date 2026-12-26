@@ -18,8 +18,8 @@ public static class MemberGroupEdits
             return d;
         var groups = d.MemberGroups
             .Where(g => g.Name != name)
-            .Select(g => g with { Members = g.Members.Except(ids).ToList() })
-            .Where(g => g.Members.Count >= 2)
+            .Select(g => g.Members.Any(ids.Contains) ? g with { Members = g.Members.Except(ids).ToList() } : g)
+            .Where(g => g.Members.Count >= 2 || d.MemberGroups.Contains(g))
             .Append(new MemberGroup(name.Trim(), ids))
             .ToImmutableList();
         var source = d.Members[ids[0]];

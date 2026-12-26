@@ -36,6 +36,21 @@ public sealed class MemberGroupEditsTests
         Assert.Equal(column.Section, h.Current.Members[1].Section);
     }
 
+    // Prédio de Paiva (26/12): 54 vigas de um vão com nome próprio no arquivo; a primeira edição apagava os grupos delas e
+    // deixava o cálculo desatualizado.
+    [Fact]
+    public void Named_single_member_group_survives_other_edits()
+    {
+        var h = new DocumentHistory(ModelBridge.FromModel(SampleModels.Frame()) with { MemberGroups = [new("V1", [2])] });
+        var groups = h.Current.MemberGroups;
+        h.Execute(Change(1, m => m.With(rollAngle: Math.PI / 2)));
+        Assert.Same(groups, h.Current.MemberGroups);
+        h.Execute(MemberGroupEdits.Create("Pilares", [1, 3]));
+        Assert.Equal(["V1", "Pilares"], h.Current.MemberGroups.Select(g => g.Name));
+        h.Execute(new EditCommand("edit.test", d => d with { Members = d.Members.Remove(2) }));
+        Assert.Equal(["Pilares"], h.Current.MemberGroups.Select(g => g.Name));
+    }
+
     [Fact]
     public void Group_starts_with_the_first_member_and_falls_apart_below_two()
     {
