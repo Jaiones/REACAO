@@ -137,7 +137,7 @@ public sealed class ProposalTools
         catch (NotSupportedException)
         {
             // Sem "tipo", a leitura tenta criar a classe abstrata e falha com NotSupportedException.
-            return "Toda operação precisa do campo \"tipo\", o primeiro de cada uma.";
+            return "Toda operação precisa do campo \"tipo\", o primeiro de cada uma." + Proposal.Unchanged(null);
         }
     }
 
@@ -168,7 +168,22 @@ public sealed class ProposalTools
         .GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonDerivedTypeAttribute), false)
         .Cast<System.Text.Json.Serialization.JsonDerivedTypeAttribute>().ToDictionary(a => (string)a.TypeDiscriminator!, a => a.DerivedType);
 
+    /// <summary>A recusa da leitura, terminada como as do Editor: nada mudou e a tela da operação (pelo "tipo" dela).</summary>
     internal static string Refusal(System.Text.Json.JsonException e, System.Text.Json.JsonElement? operations = null)
+    {
+        var text = RefusalText(e, operations);
+        string? tipo = null;
+        var unknown = System.Text.RegularExpressions.Regex.Match(e.Message, "type discriminator id '([^']*)'");
+        if (unknown.Success)
+            tipo = Nearest(unknown.Groups[1].Value, Operations.Keys);
+        else if (operations is { ValueKind: System.Text.Json.JsonValueKind.Array } ops && System.Text.RegularExpressions.Regex.Match(e.Path ?? "", @"^\$\[(\d+)\]") is { Success: true } at
+                 && int.Parse(at.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) is var k && k < ops.GetArrayLength()
+                 && ops[k].ValueKind == System.Text.Json.JsonValueKind.Object && ops[k].TryGetProperty("tipo", out var t) && t.ValueKind == System.Text.Json.JsonValueKind.String)
+            tipo = t.GetString();
+        return text + Proposal.Unchanged(tipo);
+    }
+
+    private static string RefusalText(System.Text.Json.JsonException e, System.Text.Json.JsonElement? operations)
     {
         const string Tell = " Diga ao usuário que o Reação ainda não faz isso por proposta; não monte uma aproximação com outras operações sem ele pedir.";
         var at = e.Path is { } path ? $" (em {path})" : "";
@@ -188,6 +203,11 @@ public sealed class ProposalTools
             var fields = OperationAt(operations, e.Path) is { } type
                 ? type.GetConstructors().MaxBy(c => c.GetParameters().Length)!.GetParameters().Select(p => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(p.Name!)).ToList()
                 : [];
+            // a cota ou o fator escrito fora do dicionário dele ("bw" fora de "cotas"): não é algo que o Reação não faça
+            var bag = OperationAt(operations, e.Path)?.GetConstructors().MaxBy(c => c.GetParameters().Length)!.GetParameters()
+                .FirstOrDefault(p => p.ParameterType.IsGenericType && p.ParameterType.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>));
+            if (Nearest(name, fields) is null && bag is not null && e.Path?.Count(c => c == '.') == 1)
+                return $"Campo \"{name}\" fora do lugar{at}: ele vai dentro de \"{System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(bag.Name!)}\" ({{\"{name}\": ...}}). Corrija e proponha de novo.";
             return Nearest(name, fields) is { } guess
                 ? $"Campo \"{name}\" não existe nesta operação{at}. Você quis dizer \"{guess}\"? Corrija e proponha de novo."
                 : $"Campo \"{name}\" não existe nesta operação{at}" + (fields.Count > 0 ? $"; os campos dela são: {string.Join(", ", fields)}." : ".") + Tell;

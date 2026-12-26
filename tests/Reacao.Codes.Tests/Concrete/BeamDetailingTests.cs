@@ -361,8 +361,8 @@ public class ConcreteBeamDetailTests
     {
         // Viga 20 × 50 de 6 m (M = 90 kN·m, V = 60 kN; Martha, Análise de Estruturas, 2. ed., 2017, cap. 3) entre dois
         // pilares 45 × 45 com 8 barras (cantos e meio das faces). A barra do meio das 3 de baixo cairia sobre a do meio da
-        // face do pilar: anda de lado até ficar a (φ + φ')/2 dela, e a camada mantém a folga de 18.3.2.2
-        // (máx(20 mm, φ, 1,2 dmáx) entre as barras).
+        // face do pilar: a do pilar anda ao longo da face para fora da faixa da viga, e nenhuma barra da viga fica a menos
+        // de (φ + φ')/2 de uma do pilar, com a camada na folga de 18.3.2.2 (máx(20 mm, φ, 1,2 dmáx) entre as barras).
         var m = new Reacao.Core.Model.StructuralModel();
         var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
         Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
@@ -382,7 +382,10 @@ public class ConcreteBeamDetailTests
         var forces = new SpanForces((id, x) => id == 1 ? (20 * (3 - x), 20 * x * (6 - x) / 2) : (0, 0));
         static bool Long(Reacao.Codes.Concrete.RebarPlacement b) => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal;
         var columnY = new[] { 2, 3 }.SelectMany(id => ConcreteMemberDesigner.ColumnRebars(m, id, forces)!.Bars.Where(Long)).SelectMany(b => b.Points.Select(p => p.Y)).ToList();
-        Assert.Contains(columnY, y => Math.Abs(y) < 1e-6);
+        // A barra do meio da face que a viga cruza sai da faixa das barras dela: 0,10 − 0,03 − 0,005 + 0,0125/2 = 0,07125 m
+        // do eixo da viga (cobrimento 3 cm e estribo 5 mm); cantos e faces paralelas à viga ficam onde estavam (0,18375).
+        Assert.All(columnY, y => Assert.True(Math.Abs(y) >= 0.07125 - 1e-6, $"barra do pilar em {y}"));
+        Assert.Contains(columnY, y => Math.Abs(Math.Abs(y) - 0.07125) < 1e-6);
         var bottom = ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars.Where(b => Long(b) && Seat(b).Z < 0).Select(b => Seat(b).Y).Distinct().Order().ToList();
         Assert.Equal(3, bottom.Count);
         Assert.All(bottom, y => Assert.All(columnY, c => Assert.True(Math.Abs(y - c) >= (0.016 + 0.0125) / 2 - 1e-4, $"{y} contra {c}")));

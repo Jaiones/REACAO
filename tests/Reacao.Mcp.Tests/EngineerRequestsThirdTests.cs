@@ -86,6 +86,15 @@ public sealed class EngineerRequestsThirdTests
         { "a", "combinação ELS com fator 1,5", """{"tipo":"acrescentar_combinacao","nome":"ELS 1","fatores":{"Q":"1,5"}}""", "ponto decimal" },
     };
 
+    /// <summary>Os pedidos prontos para mandar, para a medida de "falhar bem" (<see cref="FailureQualityTests"/>).</summary>
+    internal static IEnumerable<(string Request, DocumentSession Session, string Json)> Cases() => Requests.Select(r =>
+    {
+        var (model, request, operation) = ((string)((Xunit.ITheoryDataRow)r).GetData()[0]!, (string)((Xunit.ITheoryDataRow)r).GetData()[1]!, (string)((Xunit.ITheoryDataRow)r).GetData()[2]!);
+        var s = model == "a" ? Steel.Value : Empty.Value;
+        var json = model == "a" ? operation.Replace("{topo}", Top(s).ToString()).Replace("{viga}", Beam(s).ToString()) : operation;
+        return (request, s, "[" + json + "]");
+    });
+
     [Theory]
     [MemberData(nameof(Requests))]
     public void Pedido_da_terceira_bateria_e_recusado_com_o_que_corrigir_ou_aceito_com_aviso(string model, string request, string operation, string expected)

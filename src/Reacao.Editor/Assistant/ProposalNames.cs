@@ -62,7 +62,7 @@ public static class ProposalNames
     internal static string WithGuess(string message)
     {
         var m = System.Text.RegularExpressions.Regex.Match(message, "\"(?<v>[^\"]+)\" desconhecid[oa][^:]*?[:.] [Uu]se:? (?<l>[^.]+)\\.");
-        if (!m.Success)
+        if (!m.Success || message.Contains("Você quis dizer", StringComparison.Ordinal))
             return message;
         var options = System.Text.RegularExpressions.Regex.Split(m.Groups["l"].Value, ", | ou ").Select(o => o.Trim()).Where(o => o.Length > 0);
         return Nearest(m.Groups["v"].Value, options) is { } g ? message.TrimEnd() + $" Você quis dizer \"{g}\"?" : message;
