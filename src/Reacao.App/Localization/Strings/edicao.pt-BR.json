@@ -503,6 +503,8 @@
   "underlays.revision.none": "Revisão do IFC: nada mudou no corte da planta.",
   "underlays.structure.noIfc": "Importe um IFC de arquitetura para propor a estrutura pelos eixos das paredes.",
   "underlays.structure.none": "Nenhuma parede reta nos pavimentos ligados: não há eixos para propor pilares e vigas.",
+  "underlays.structure.columnPreDesign": "seção pré-dimensionada pela área de influência e pelos pavimentos acima",
+  "underlays.structure.beamPreDesign": "seção pré-dimensionada pelo vão",
   "underlays.structure.why": "Lançamento inicial pelos eixos das paredes do IFC de arquitetura: {0} pilar(es) nas pontas, encontros e cruzamentos (alinhados aos de baixo quando perto, e no meio dos vãos acima de 5 m), {1} viga(s) sobre os eixos e {2} laje(s) nos panos fechados, com {3} nos pilares, {4} nas vigas (largura pela parede, quando cabe) e {5}, engaste na base. Seções e material são só o ponto de partida: troque e verifique depois.",
   "underlays.structure.sent": "Proposta com {0} pilar(es), {1} viga(s) e {2} laje(s) no quadro de propostas: aprove o que quiser lançar.",
   "underlays.error.read": "Não deu para ler {0}: {1}",

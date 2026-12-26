@@ -503,6 +503,8 @@
   "underlays.revision.none": "IFC revision: nothing changed in the plan cut.",
   "underlays.structure.noIfc": "Import an architecture IFC to propose the structure from the wall axes.",
   "underlays.structure.none": "No straight walls on the visible storeys: there are no axes to propose columns and beams.",
+  "underlays.structure.columnPreDesign": "a section pre-sized from the tributary area and the floors above",
+  "underlays.structure.beamPreDesign": "a section pre-sized from the span",
   "underlays.structure.why": "Initial layout from the wall axes of the architecture IFC: {0} column(s) at ends, junctions and crossings (aligned with the ones below when close, and mid-span above 5 m), {1} beam(s) on the axes and {2} slab(s) in the closed bays, with {3} for columns, {4} for beams (width from the wall, when it fits) and {5}, fixed at the base. Sections and material are only a starting point: change and check them later.",
   "underlays.structure.sent": "Proposal with {0} column(s), {1} beam(s) and {2} slab(s) in the proposals board: approve what you want to add.",
   "underlays.error.read": "Could not read {0}: {1}",

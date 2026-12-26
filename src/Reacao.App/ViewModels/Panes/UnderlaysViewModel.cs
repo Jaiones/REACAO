@@ -452,8 +452,11 @@ public sealed partial class UnderlaysViewModel : Document
             .SelectMany(r => plan.Storeys.Where(s => r.Underlay.Drawing.Layers.Any(l => l.StartsWith(IfcPlan.Layer(s.Name, ""), StringComparison.Ordinal)
                 && !r.Underlay.HiddenLayers.Contains(l)))).Select(s => s.Name).ToHashSet();
         var layout = IfcStructureLayout.Propose(plan, storeys: shown.Count > 0 ? shown : null);
+        var concrete = Reacao.Editor.Assistant.IfcStructureChoice.Concrete;
+        // seções de concreto não trocadas na tela: pré-dimensiona cada peça pelo vão e pela carga
+        var preDesign = !SteelStructure && ColumnSection == concrete.Column && BeamSection == concrete.Beam;
         var choice = new Reacao.Editor.Assistant.IfcStructureChoice(ColumnSection, BeamSection, StructureMaterial,
-            Reacao.Editor.Assistant.IfcStructureChoice.Concrete.SlabThickness, Reacao.Editor.Assistant.IfcStructureChoice.Concrete.SlabMaterial);
+            concrete.SlabThickness, concrete.SlabMaterial, preDesign);
         var ops = Reacao.Editor.Assistant.IfcStructureProposal.Operations(Document(), layout, choice);
         if (layout.Columns.Count == 0 || ops.Count == 0)
         {
@@ -461,7 +464,8 @@ public sealed partial class UnderlaysViewModel : Document
             return;
         }
 
-        var error = Propose(ops, L.Format("underlays.structure.why", layout.Columns.Count, layout.Beams.Count, layout.Slabs.Count, ColumnSection, BeamSection, StructureMaterial));
+        var error = Propose(ops, L.Format("underlays.structure.why", layout.Columns.Count, layout.Beams.Count, layout.Slabs.Count,
+            preDesign ? L["underlays.structure.columnPreDesign"] : ColumnSection, preDesign ? L["underlays.structure.beamPreDesign"] : BeamSection, StructureMaterial));
         Error = error ?? "";
         if (error is null)
             Notice = string.Join(" ", [L.Format("underlays.structure.sent", layout.Columns.Count, layout.Beams.Count, layout.Slabs.Count), .. layout.Warnings]);
