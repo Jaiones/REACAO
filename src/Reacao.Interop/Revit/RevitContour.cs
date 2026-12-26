@@ -29,16 +29,41 @@ public static class RevitContour
         return points.Count == loops.Count ? loops : points.ConvertAll(p => (IReadOnlyList<double>)p.SelectMany(v => new[] { v.Y, v.Z }).ToList());
     }
 
-    /// <summary>Espessuras da mesa e da alma de dois perfis encostados pelo dorso, já unidos: um I com a alma no meio.</summary>
-    public static (double Flange, double Web) Thickness(IReadOnlyList<double> loop)
+    /// <summary>
+    /// Medidas que o Revit pede do perfil I, de dois perfis encostados pelo dorso já unidos (alma no meio da largura): espessuras, raio entre a mesa e
+    /// a alma, perímetro e módulos plásticos do contorno.
+    /// </summary>
+    public static RevitIShape IShape(IReadOnlyList<double> loop)
     {
         ArgumentNullException.ThrowIfNull(loop);
-        var (y, z) = (Range(0), Range(1));
-        // A linha do meio da altura corta a alma; a de um quarto da largura, as duas mesas.
-        var (web, flange) = (Cuts(1, (z.Min + z.Max) / 2), Cuts(0, y.Min + (y.Max - y.Min) / 4));
-        return (flange.Count < 2 ? 0 : flange[1] - flange[0], web.Count < 2 ? 0 : web[^1] - web[0]);
+        const int strips = 2000;
+        var (left, right) = (Of(0).Min(), Of(0).Max());
+        var (low, high) = (Of(1).Min(), Of(1).Max());
+        var (y0, z0) = ((left + right) / 2, (low + high) / 2);
 
-        (double Min, double Max) Range(int from) => loop.Where((_, i) => i % 2 == from) is var v ? (v.Min(), v.Max()) : default;
+        // A linha do meio da altura corta a alma; a de um quarto da largura, as duas mesas.
+        var flange = Cuts(0, left + (right - left) / 4) is [var under, var over, ..] ? over - under : 0;
+        var web = Web(z0);
+        // Da metade da altura para cima, a alma acaba onde a largura dela cresce.
+        var step = (high - low) / 2 / strips;
+        var toe = Enumerable.Range(1, strips - 1).Select(k => k * step).FirstOrDefault(d => Web(z0 + d) > web + 1e-5, (high - low) / 2 - flange);
+        var perimeter = Enumerable.Range(0, loop.Count / 2).Sum(i => (2 * i, (2 * i + 2) % loop.Count) is var (a, b)
+            ? Math.Sqrt(Math.Pow(loop[a] - loop[b], 2) + Math.Pow(loop[a + 1] - loop[b + 1], 2)) : 0);
+        return new RevitIShape(flange, web, Math.Max(0, (high - low) / 2 - toe - flange), perimeter, Plastic(1, low, high, z0), Plastic(0, left, right, y0));
+
+        IEnumerable<double> Of(int axis) => loop.Where((_, i) => i % 2 == axis);
+        double Web(double at)
+        {
+            var cuts = Cuts(1, at);
+            return cuts.FindIndex(c => c > y0) is var k and > 0 ? cuts[k] - cuts[k - 1] : 0;
+        }
+
+        // Área vezes a distância ao eixo de simetria, em faixas.
+        double Plastic(int across, double from, double to, double axis) => Enumerable.Range(0, strips).Sum(k =>
+        {
+            var at = from + (k + 0.5) * (to - from) / strips;
+            return Cuts(across, at).Chunk(2).Sum(c => c.Length == 2 ? c[1] - c[0] : 0) * Math.Abs(at - axis) * (to - from) / strips;
+        });
         List<double> Cuts(int across, double at) => [.. Enumerable.Range(0, loop.Count / 2).Select(i => (A: 2 * i, B: (2 * i + 2) % loop.Count))
             .Where(e => loop[e.A + across] < at != loop[e.B + across] < at)
             .Select(e => loop[e.A + 1 - across] + (at - loop[e.A + across]) / (loop[e.B + across] - loop[e.A + across]) * (loop[e.B + 1 - across] - loop[e.A + 1 - across])).Order()];
@@ -74,3 +99,6 @@ public static class RevitContour
 
     private static double Apart((double Y, double Z) a, (double Y, double Z) b) => Math.Sqrt(Math.Pow(a.Y - b.Y, 2) + Math.Pow(a.Z - b.Z, 2));
 }
+
+/// <summary>Medidas do perfil I tiradas do contorno (m).</summary>
+public sealed record RevitIShape(double Flange, double Web, double Fillet, double Perimeter, double StrongPlastic, double WeakPlastic);

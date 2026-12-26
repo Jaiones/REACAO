@@ -298,8 +298,10 @@ public static partial class SteelSheet
         Frame(doc, view, steel, near, corners, 30, warnings, heightMarks: true);
         var columns = near.Where(b => b.StructuralType == StructuralType.Column).ToList();
         Tag(doc, view, columns, BuiltInCategory.OST_StructuralColumnTags, "Reação Pilar", false, 0.5, warnings);
-        // O contraventamento da cobertura tem a marca na planta, e a viga vista de topo, na outra elevação.
-        Tag(doc, view, near.Where(b => steel.Pieces.Roles[BarNumbers.Of(b)!.Value] is var role && ((role == RevitSteelRole.Beam && !Across(b, along)) || (role == RevitSteelRole.Bracing && Steep(b)))).ToList(), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.35, warnings);
+        // O contraventamento da cobertura tem a marca na planta, e a viga vista de topo, na outra elevação. A viga sob uma treliça leva a marca por baixo.
+        List<FamilyInstance> Near(params RevitSteelRole[] roles) => near.FindAll(b => roles.Contains(steel.Pieces.Roles[BarNumbers.Of(b)!.Value]));
+        Tag(doc, view, Near(RevitSteelRole.Bracing).FindAll(Steep), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.35, warnings);
+        Tag(doc, view, Near(RevitSteelRole.Beam).FindAll(b => !Across(b, along)), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings, below: Near(RevitSteelRole.BottomChord).Count > 0);
         Chain(doc, view, columns, corners, along, -XYZ.BasisZ, warnings);
         Heights(doc, view, corners, warnings);
         return view;

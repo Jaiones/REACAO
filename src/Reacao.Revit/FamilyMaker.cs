@@ -96,7 +96,7 @@ internal static class FamilyMaker
 
         family.Regenerate();
         if (section.Contour.Count == 2 && joined.Count == 1)
-            Attempt(() => AsI(family, section, RevitContour.Thickness(joined[0])));
+            Attempt(() => AsI(family, section, RevitContour.IShape(joined[0])));
         if (manager.get_Parameter(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM) is not { } material)
             return;
         // O tipo novo nasce sem material, e o Revit não liga o do sólido a um parâmetro vazio. Se ainda recusar, a barra só perde a cor do material: o
@@ -124,8 +124,11 @@ internal static class FamilyMaker
         }
     }
 
-    /// <summary>Diz ao Revit que a seção é um I, com as medidas dela: sem a forma da seção ele não põe ligação na barra ("formato do elemento conectado desconhecido").</summary>
-    private static void AsI(Document family, RevitSection section, (double Flange, double Web) thickness)
+    /// <summary>Peso específico do aço (kN/m³).</summary>
+    private const double SteelWeight = 77;
+
+    /// <summary>Diz ao Revit que a seção é um I, com as medidas dela: sem a forma da seção ele não põe ligação na barra ("formato do elemento conectado desconhecido"), nem com medida faltando ("parâmetros StructuralSection incompletos").</summary>
+    private static void AsI(Document family, RevitSection section, RevitIShape shape)
     {
         family.OwnerFamily.StructuralSectionShape = StructuralSectionShape.IParallelFlange;
         family.Regenerate();
@@ -138,8 +141,8 @@ internal static class FamilyMaker
 
         Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_HEIGHT, section.Height, UnitTypeId.Meters);
         Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_WIDTH, section.Width, UnitTypeId.Meters);
-        Set(BuiltInParameter.STRUCTURAL_SECTION_ISHAPE_FLANGETHICKNESS, thickness.Flange, UnitTypeId.Meters);
-        Set(BuiltInParameter.STRUCTURAL_SECTION_ISHAPE_WEBTHICKNESS, thickness.Web, UnitTypeId.Meters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_ISHAPE_FLANGETHICKNESS, shape.Flange, UnitTypeId.Meters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_ISHAPE_WEBTHICKNESS, shape.Web, UnitTypeId.Meters);
         Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_CENTROID_HORIZ, section.Width / 2, UnitTypeId.Meters);
         Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_CENTROID_VERTICAL, section.Height / 2, UnitTypeId.Meters);
         Set(BuiltInParameter.STRUCTURAL_SECTION_AREA, section.Area, UnitTypeId.SquareMeters);
@@ -147,6 +150,21 @@ internal static class FamilyMaker
         Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_MOMENT_OF_INERTIA_WEAK_AXIS, section.WeakInertia, UnitTypeId.MetersToTheFourthPower);
         Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_TORSIONAL_MOMENT_OF_INERTIA, section.Torsion, UnitTypeId.MetersToTheFourthPower);
         Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_WARPING_CONSTANT, section.Warping, UnitTypeId.MetersToTheSixthPower);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_ELASTIC_MODULUS_STRONG_AXIS, section.StrongInertia / (section.Height / 2), UnitTypeId.CubicMeters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_ELASTIC_MODULUS_WEAK_AXIS, section.WeakInertia / (section.Width / 2), UnitTypeId.CubicMeters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_PLASTIC_MODULUS_STRONG_AXIS, shape.StrongPlastic, UnitTypeId.CubicMeters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_PLASTIC_MODULUS_WEAK_AXIS, shape.WeakPlastic, UnitTypeId.CubicMeters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_TORSIONAL_MODULUS, section.Torsion / Math.Max(shape.Web, shape.Flange), UnitTypeId.CubicMeters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_SHEAR_AREA_STRONG_AXIS, section.Height * shape.Web, UnitTypeId.SquareMeters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_SHEAR_AREA_WEAK_AXIS, 2 * section.Width * shape.Flange, UnitTypeId.SquareMeters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_PERIMETER, shape.Perimeter, UnitTypeId.Meters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_NOMINAL_WEIGHT, section.Area * SteelWeight, UnitTypeId.KilonewtonsPerMeter);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_ISHAPE_WEBFILLET, shape.Fillet, UnitTypeId.Meters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_ISHAPE_WEB_TOE_OF_FILLET, shape.Flange + shape.Fillet, UnitTypeId.Meters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_ISHAPE_FLANGE_TOE_OF_FILLET, shape.Web / 2 + shape.Fillet, UnitTypeId.Meters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_ISHAPE_CLEAR_WEB_HEIGHT, section.Height - 2 * (shape.Flange + shape.Fillet), UnitTypeId.Meters);
+        // Um furo no meio de cada aba.
+        Set(BuiltInParameter.STRUCTURAL_SECTION_ISHAPE_BOLT_SPACING, section.Width / 2, UnitTypeId.Meters);
     }
 
     private static Reference FaceAt(Extrusion solid, double x)
