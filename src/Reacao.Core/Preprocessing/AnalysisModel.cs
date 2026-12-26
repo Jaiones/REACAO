@@ -1125,6 +1125,9 @@ public sealed class AnalysisModel
             }
 
             var cuts = new List<(double T, Node Node)>();
+            // A mesma folga do NO_SOBRE_BARRA da conferência (relativa ao comprimento): nó que ela acusa sobre a barra é
+            // ligado a ela. Com só 10⁻⁶ m, a viga do IFC (Duplex) ficava solta de 16 nós da malha da laje na borda.
+            var near = Math.Max(tolerance, 1e-6 * length + Validation.ModelValidator.GeometricTolerance);
             foreach (var n in model.Nodes)
             {
                 if (ReferenceEquals(n, m.Start) || ReferenceEquals(n, m.End))
@@ -1134,7 +1137,7 @@ public sealed class AnalysisModel
 
                 var p = new Vector3(n.X, n.Y, n.Z) - a;
                 var t = Vector3.Dot(p, axis) / (length * length);
-                if (t > tolerance / length && t < 1 - tolerance / length && (p - axis * t).Length <= tolerance)
+                if (t > near / length && t < 1 - near / length && (p - axis * t).Length <= near)
                 {
                     cuts.Add((t, n));
                 }
