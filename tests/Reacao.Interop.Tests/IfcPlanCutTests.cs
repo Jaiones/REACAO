@@ -53,4 +53,25 @@ public sealed class IfcPlanCutTests
         Assert.Equal([(0.0, 3.0)], IfcPlanCut.Cut([u], 0.5).Select(s => (s.A[0], s.B[0])));
         Assert.Empty(IfcPlanCut.Cut([[[0, 0, 1], [1, 0, 1], [1, 1, 1]]], 1)); // face horizontal no plano
     }
+
+    /// <summary>
+    /// Revisão do arquiteto: a parede de cima andou 0,5 m e a mesa trocou de GlobalId (saiu uma, entrou outra). A comparação
+    /// pelo GlobalId acha um novo, um removido e um alterado, com as linhas nas camadas da revisão de cada pavimento.
+    /// </summary>
+    [Fact]
+    public void Revised_file_shows_new_removed_and_changed_elements()
+    {
+        var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc"));
+        var revised = text.Replace("#47=IFCCARTESIANPOINT((0.,3000.,0.));", "#47=IFCCARTESIANPOINT((0.,3500.,0.));", StringComparison.Ordinal)
+            .Replace("'3x8jDl9cz6KQtv1L2E4mOS'", "'3x8jDl9cz6KQtv1L2E4mOT'", StringComparison.Ordinal);
+        Assert.NotEqual(text, revised);
+        var r = IfcPlanRevision.Compare(IfcPlanCut.Read(text), IfcPlanCut.Read(revised));
+        Assert.Equal([("Pavimento 1", "IfcFurniture", "Mesa")], r.Added.Select(c => (c.Storey, c.Class, c.Name)));
+        Assert.Equal([("Pavimento 1", "IfcFurniture", "Mesa")], r.Removed.Select(c => (c.Storey, c.Class, c.Name)));
+        Assert.Equal([("Pavimento 1", "IfcWall", "Parede P1")], r.Changed.Select(c => (c.Storey, c.Class, c.Name)));
+        Assert.Equal(8.4, Length(r.Lines.Where(l => l.Layer == "Pavimento 1 · " + IfcPlanRevision.ChangedLayer)), 9);
+        Assert.All(r.Lines.Where(l => l.Layer.EndsWith(IfcPlanRevision.ChangedLayer, StringComparison.Ordinal)), l => Assert.InRange(l.Y1, 3.5 - 1e-9, 3.7 + 1e-9));
+        Assert.Equal(24, r.Lines.Count(l => l.Layer.EndsWith(IfcPlanRevision.RemovedLayer, StringComparison.Ordinal)));
+        Assert.True(IfcPlanRevision.Compare(IfcPlanCut.Read(text), IfcPlanCut.Read(text)).IsEmpty);
+    }
 }

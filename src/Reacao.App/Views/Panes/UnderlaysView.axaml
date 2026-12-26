@@ -14,6 +14,8 @@
       </StackPanel>
       <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap"
                  IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock Text="{Binding Notice}" FontSize="12" TextWrapping="Wrap"
+                 IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       <TextBlock Text="{l:Tr underlays.empty}" Classes="text2" FontSize="12.5" IsVisible="{Binding HasNoRows}" Margin="0,4" />
 
       <ItemsControl ItemsSource="{Binding Rows}">

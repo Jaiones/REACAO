@@ -230,37 +230,40 @@ public sealed class InfluenceSurface
 public sealed record InfluenceLine(IReadOnlyList<double> Stations, IReadOnlyList<double> Values)
 {
     /// <summary>Valor na posição s (interpolação linear; zero fora da faixa; no salto, o valor da esquerda).</summary>
-    public double At(double s) => At(s, right: false);
+    public double At(double s) => At(AsArray(Stations), AsArray(Values), s, right: false);
+
+    // O percurso do veículo lê a linha dezenas de milhões de vezes: pela interface da lista custava o dobro.
+    private static double[] AsArray(IReadOnlyList<double> list) => list as double[] ?? [.. list];
 
     /// <summary>Valor na posição s; <paramref name="right"/> pega o lado direito do salto numa estação repetida.</summary>
-    private double At(double s, bool right)
+    private static double At(double[] stations, double[] values, double s, bool right)
     {
-        if (s < Stations[0] || s > Stations[^1])
+        if (s < stations[0] || s > stations[^1])
         {
             return 0.0;
         }
 
-        if (s <= Stations[0])
+        if (s <= stations[0])
         {
-            return Values[0];
+            return values[0];
         }
 
         // Primeira estação ≥ s (busca binária); na estação repetida, a da esquerda.
-        int lo = 1, hi = Stations.Count - 1;
+        int lo = 1, hi = stations.Length - 1;
         while (lo < hi)
         {
             var mid = (lo + hi) / 2;
-            if (s <= Stations[mid]) hi = mid; else lo = mid + 1;
+            if (s <= stations[mid]) hi = mid; else lo = mid + 1;
         }
 
-        if (right && lo + 1 < Stations.Count && Stations[lo + 1] == Stations[lo] && Stations[lo] - s <= 1e-12 * (1 + Math.Abs(s)))
+        if (right && lo + 1 < stations.Length && stations[lo + 1] == stations[lo] && stations[lo] - s <= 1e-12 * (1 + Math.Abs(s)))
         {
-            return Values[lo + 1];
+            return values[lo + 1];
         }
 
-        var h = Stations[lo] - Stations[lo - 1];
-        var t = h > 0 ? (s - Stations[lo - 1]) / h : 1;
-        return Values[lo - 1] + t * (Values[lo] - Values[lo - 1]);
+        var h = stations[lo] - stations[lo - 1];
+        var t = h > 0 ? (s - stations[lo - 1]) / h : 1;
+        return values[lo - 1] + t * (values[lo] - values[lo - 1]);
     }
 
     /// <summary>
@@ -280,10 +283,12 @@ public sealed record InfluenceLine(IReadOnlyList<double> Stations, IReadOnlyList
             double axleMax = double.NegativeInfinity, axleMin = double.PositiveInfinity;
             // Além da grade de passos, cada eixo vai a cada salto da linha (cortante na seção ou no apoio), com os
             // outros eixos do lado esquerdo ou do direito: assim o eixo alcança os dois lados do salto.
-            // Só as estações com salto de fato (a linha de momento não tem salto na emenda das barras).
+            // Só as estações com salto de fato (a linha de momento não tem salto na emenda das barras): com barras de 1 cm o
+            // arredondamento do cálculo chega a 4e-8 da maior ordenada, e cada salto falso multiplica as posições.
             var scale = Values.Max(Math.Abs);
+            double[] stations = AsArray(Stations), values = AsArray(Values);
             var jumps = Enumerable.Range(0, Stations.Count - 1)
-                .Where(i => Stations[i] == Stations[i + 1] && Math.Abs(Values[i] - Values[i + 1]) > 1e-9 * scale)
+                .Where(i => Stations[i] == Stations[i + 1] && Math.Abs(Values[i] - Values[i + 1]) > 1e-6 * scale)
                 .Select(i => Stations[i]).ToList();
             var leads = Enumerable.Range(0, count + 1).Select(i => first + i * step)
                 .Concat(jumps.SelectMany(st => vehicle.Axles.Select(a => st + a.Distance)))
@@ -295,8 +300,8 @@ public sealed record InfluenceLine(IReadOnlyList<double> Stations, IReadOnlyList
                     double forward = 0, backward = 0;
                     foreach (var (distance, load) in vehicle.Axles)
                     {
-                        forward += load * At(lead - distance, right);
-                        backward += load * At(last + first - lead + distance, !right);
+                        forward += load * At(stations, values, lead - distance, right);
+                        backward += load * At(stations, values, last + first - lead + distance, !right);
                     }
 
                     axleMax = Math.Max(axleMax, Math.Max(forward, backward));
@@ -500,6 +505,7 @@ public static class MovingLoadAnalysis
 
         var stations = new List<double>();
         var values = quantities.Select(_ => new List<double>()).ToArray();
+        var options = new LinearStaticAnalysis.SolveOptions { Factors = new() }; // só a carga muda de posição
         var origin = 0.0;
         for (var k = 0; k < lane.Count; k++)
         {
@@ -513,7 +519,7 @@ public static class MovingLoadAnalysis
                 // do seu lado (o esforço na ponta da própria barra conta a carga encostada nela).
                 var inside = Math.Clamp(position, 1e-12 * member.Length, member.Length * (1 - 1e-12));
                 var unit = new LoadCase("carga unitária").Add(new MemberPointLoad(member, LoadDirection.GlobalZ, -1.0, inside));
-                var result = LinearStaticAnalysis.RunOnce(model, unit, new LinearStaticAnalysis.SolveOptions(), out _);
+                var result = LinearStaticAnalysis.RunOnce(model, unit, options, out _);
                 stations.Add(origin + position);
                 for (var q = 0; q < quantities.Count; q++)
                 {

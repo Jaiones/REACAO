@@ -221,7 +221,7 @@ public static class BracingDesign
     /// Verifica a ligação da diagonal na cartela para a tração e a compressão de cálculo (kN, valores positivos).
     /// Devolve a trilha; o passo raiz traz o veredito e o maior aproveitamento.
     /// </summary>
-    /// <param name="shear">Cortante na ponta, no plano da cartela (kN, valor absoluto): vai aos parafusos.</param>
+    /// <param name="shear">Cortante na ponta, no plano da cartela (kN, valor absoluto): vai aos parafusos ou aos cordões do tubo soldado no rasgo.</param>
     /// <param name="moment">Momento na ponta, no plano da cartela (kN·m, valor absoluto): com o da cortante até o centro dos
     /// parafusos, vai a eles pelo método elástico.</param>
     public static CalcStep Check(BraceSection s, BraceLayout l, BraceGeometry g, ConnectionSteel braceSteel, double tension, double compression, int id = 0,
@@ -247,6 +247,29 @@ public static class BracingDesign
 
         var steel = ConnectionMaterials.Steel(braceSteel);
         var plate = ConnectionMaterials.Steel(Steel);
+        CalcStep? minimum = null;
+        if (s.ThinWall && tension > 0)
+        {
+            // NBR 14762 10.1-a: a ligação da barra tracionada leva ao menos 50 % da resistência da barra (escoamento da seção bruta, 9.6.2).
+            // shortcut: só na tração; na compressão a resistência da barra pede o comprimento de flambagem, que a ligação não lê.
+            var rd = s.Area * steel.Fy / 1.10;
+            if (0.5 * rd > tension)
+            {
+                minimum = new CalcStep
+                {
+                    Id = Prefix + ".forca-minima",
+                    Title = "Força mínima da ligação da barra fina tracionada",
+                    Formula = "N_t,Sd ≥ 0,5·A·f_y/γ_a1",
+                    Symbols = new[] { new TrailSymbol("N_t,Sd", tension, "kN", "da análise"), new TrailSymbol("A", s.Area, "m²", "seção bruta") },
+                    Value = 0.5 * rd,
+                    Unit = "kN",
+                    Norm = new NormReference("NBR 14762", "2010", "10.1-a"),
+                };
+            }
+
+            tension = Nbr14762Connections.MinimumForce(tension, rd);
+        }
+
         var n = Math.Max(tension, compression);
         var tabbed = s.Tube && !l.Welded;
         var sandwich = tabbed && l.Sandwich;
@@ -255,6 +278,10 @@ public static class BracingDesign
         var tabs = sandwich || twin ? 2 : 1;
         var legs = twin ? 2 : 1;
         var root = new CalcStep { Id = Prefix, Title = $"Ligação {id}: diagonal na cartela" };
+        if (minimum is not null)
+        {
+            root.Add(minimum);
+        }
 
         // Diagonal à tração (5.2): área líquida no rasgo do tubo ou na linha de furos; C_t de 5.2.5.
         var hole = l.Welded ? 0 : Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width);
@@ -361,7 +388,37 @@ public static class BracingDesign
         {
             var cords = s.Tube ? 4 * tabs : 2 * legs;
             var what = tabbed ? $"Solda da{(sandwich ? "s chapas" : " chapa")} no rasgo do tubo, por cordão" : s.Tube ? "Solda do tubo na cartela, por cordão" : "Solda da diagonal na cartela, por cordão";
-            root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, Nbr8800Connections.FilletEffectiveLength(l.WeldLength, l.WeldLeg), Fw, force: n / cords).Trail.Titled(what));
+            var cord = n / cords;
+            if (s.Tube && l.Welded && (shear > 0 || moment > 0) && l.WeldLength > 0)
+            {
+                // Tubo no rasgo: quatro cordões ao longo do eixo, dois em cada parede, a ±a do eixo no plano da cartela. Método elástico
+                // do grupo de linhas: momento no centro dos cordões, M + V·e, com I_p = 4·(L³/12 + L·a²) por unidade de garganta.
+                // shortcut: a = metade da largura do catálogo (tubo quadrado ou circular); no retangular deitado vale a outra face.
+                var (lw, a) = (l.WeldLength, s.Width / 2);
+                var e = g.TubeEnd + lw / 2;
+                var mc = moment + shear * e;
+                var ip = 4 * (lw * lw * lw / 12 + lw * a * a);
+                var fx = n / (4 * lw) + mc * a / ip;
+                var fy = shear / (4 * lw) + mc * (lw / 2) / ip;
+                cord = Math.Sqrt(fx * fx + fy * fy) * lw;
+                root.Add(new CalcStep
+                {
+                    Id = Prefix + ".solda-resultante",
+                    Title = "Força no cordão mais solicitado (normal, cortante e momento no plano da cartela)",
+                    Formula = "F = L·√[(N/4L + (M + V·e)·a/I_p)² + (V/4L + (M + V·e)·(L/2)/I_p)²], I_p = 4·(L³/12 + L·a²)",
+                    Symbols = new[]
+                    {
+                        new TrailSymbol("N", n, "kN", "normal"), new TrailSymbol("V", shear, "kN", "cortante no plano"),
+                        new TrailSymbol("M", moment, "kN·m", "momento no plano, na ponta"), new TrailSymbol("e", e, "m", "da ponta ao centro dos cordões"),
+                        new TrailSymbol("L", lw, "m", "cordão"), new TrailSymbol("a", a, "m", "do eixo ao cordão"),
+                    },
+                    Value = cord,
+                    Unit = "kN",
+                    Books = new[] { new BookReference("pfeil-2009", "Ligações excêntricas por solda, método elástico") },
+                });
+            }
+
+            root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, Nbr8800Connections.FilletEffectiveLength(l.WeldLength, l.WeldLeg), Fw, force: cord).Trail.Titled(what));
             if (s.Tube)
             {
                 var wall = cords * l.WeldLength * s.Thickness;
@@ -475,6 +532,76 @@ public static class BracingDesign
         }
 
         return last ?? new BoltGroup(0.016, Grade, 1, 2, 0, 0.05, 0.035, 0.035);
+    }
+
+    /// <summary>
+    /// Perna de cantoneira da torre com a chapa de nó: a chapa fica na face interna da aba, fora do centroide, e a soma das
+    /// forças das barras ao longo da perna dá na perna o momento M = F_∥·e. Interação da NBR 8800:2024, 5.5.1.2: na
+    /// compressão com a N_c,Rd da verificação da barra (flambagem entre nós), na tração com A_n·f_y/γ_a1 (um furo), e
+    /// M_Rd = W·f_y/γ_a1 elástico. O momento inteiro em cada perna, sem repartir entre a de cima e a de baixo.
+    /// </summary>
+    // shortcut: forças máximas de cada barra com o sinal que mais soma (envoltória, a favor da segurança); casar combinações se pesar.
+    internal static CalcStep? LegEccentricity(StructuralModel model, IDesignForces forces, GenericConnection c, Member leg,
+        IReadOnlyList<(Member Brace, double Force)> bars, double plate, double bolt)
+    {
+        if (BracingTemplates.LegBending(model, c.Node, bars[0].Brace, leg, plate) is not { } bend || Section(leg) is not { } s)
+        {
+            return null;
+        }
+
+        var axis = BracingTemplates.Away(leg, c.Node);
+        var along = bars.Sum(x => x.Force * Math.Abs(Vector3.Dot(BracingTemplates.Away(x.Brace, c.Node), axis)));
+        var m = along * bend.Eccentricity;
+        // Pernas do nó (a que apoia e a que segue em linha, mesma seção): maior tração e maior compressão, e a menor N_c,Rd
+        // com flambagem, da verificação da barra (5.3.2 e 5.3.5.3 nos eixos principais, comprimento entre nós).
+        var legs = model.Members.Where(x => (x.Start.Id == c.Node || x.End.Id == c.Node) && x.Section.Name == leg.Section.Name
+            && Math.Abs(Vector3.Dot(BracingTemplates.Away(x, c.Node), axis)) > 0.99).ToList();
+        var axial = legs.Select(x => GoverningAxial(forces, x, c.Node)).ToList();
+        var (nt, nc) = (axial.Max(x => x.Tension), axial.Max(x => x.Compression));
+        var fy = ConnectionMaterials.Steel(leg.Material).Fy;
+        var hole = Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(bolt, HoleKind.Standard).Width);
+        var ntrd = (s.Area - hole * s.Thickness) * fy / Nbr8800.GammaA1;
+        var ncrd = nc > 0
+            ? new SteelMemberDesigner().Check(model, forces, legs.Select(x => x.Id).ToList())
+                .SelectMany(r => r.Checks).Where(k => k.Id == "nbr8800.compressao").Select(k => k.Trail.Value).DefaultIfEmpty(double.NaN).Min()
+            : double.PositiveInfinity;
+        if (double.IsNaN(ncrd))
+        {
+            // Sem a compressão da barra (perfil fora da fachada): a perna fica como pendência, nunca como "atende".
+            return new CalcStep
+            {
+                Id = Prefix + ".perna-excentricidade",
+                Title = $"Perna {leg.Id}: flambagem com o momento da excentricidade da chapa não verificada",
+                Symbols = new[] { new TrailSymbol("M_Sd", m, "kN·m", "F_∥·e"), new TrailSymbol("N_c,Sd", nc, "kN", "perna") },
+                Value = double.NaN,
+                Norm = Nbr8800.Ref("5.5.1.2"),
+                Comment = "A verificação da barra não deu a força de compressão resistente da perna.",
+                Verdict = new TrailVerdict(false, 99),
+            };
+        }
+
+        var mrd = bend.Inertia / bend.Fiber * fy / Nbr8800.GammaA1;
+        static double Ratio(double n, double nrd, double m, double mrd) => n / nrd >= 0.2 ? n / nrd + 8.0 / 9 * m / mrd : n / (2 * nrd) + m / mrd;
+        var (rc, rt) = (Ratio(nc, ncrd, m, mrd), Ratio(nt, ntrd, m, mrd));
+        var compressed = rc >= rt;
+        var (nsd, nrd) = compressed ? (nc, ncrd) : (nt, ntrd);
+        var ratio = Math.Max(rc, rt);
+        return new CalcStep
+        {
+            Id = Prefix + ".perna-excentricidade",
+            Title = $"Perna {leg.Id}: normal e momento da excentricidade da chapa",
+            Formula = nsd / nrd >= 0.2 ? "N_Sd/N_Rd + 8/9·M_Sd/M_Rd ≤ 1, M_Sd = F_∥·e" : "N_Sd/(2·N_Rd) + M_Sd/M_Rd ≤ 1, M_Sd = F_∥·e",
+            Symbols = new[]
+            {
+                new TrailSymbol("F_∥", along, "kN", "soma das barras ao longo da perna"), new TrailSymbol("e", bend.Eccentricity, "m", "plano médio da chapa ao centroide"),
+                new TrailSymbol("M_Sd", m, "kN·m", "na seção do nó"), new TrailSymbol("N_Sd", nsd, "kN", compressed ? "compressão da perna" : "tração da perna"),
+                new TrailSymbol("N_Rd", nrd, "kN", compressed ? "N_c,Rd com flambagem (verificação da barra)" : "A_n·f_y/γ_a1"), new TrailSymbol("M_Rd", mrd, "kN·m", "W·f_y/γ_a1"),
+            },
+            Value = ratio,
+            Norm = Nbr8800.Ref("5.5.1.2"),
+            Comment = "Flexocompressão da perna com o momento da chapa: N_c,Rd com a flambagem da barra entre nós e M_Rd elástico em torno do eixo paralelo à aba encostada, com o momento inteiro na perna (a favor da segurança).",
+            Verdict = new TrailVerdict(ratio <= 1, ratio),
+        };
     }
 
     /// <summary>
@@ -855,9 +982,28 @@ public static class BracingDesign
 
         var tubes = webs.Select(x => new TubeBrace(x.Brace.Brace.Id, Section(x.Brace.Brace)!.Width, Section(x.Brace.Brace)!.Thickness,
             BracingTemplates.Angle(x.Brace.Brace, chord, c.Node), x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
-            { Lean = BracingTemplates.Cos(x.Brace.Brace, chord, c.Node) }).ToList();
+            { Lean = BracingTemplates.Cos(x.Brace.Brace, chord, c.Node), Crossed = braces.Count == 1 && Crossed(model, c.Node, chord, x.Brace.Brace) }).ToList();
         return (name.Length > 0 ? name : null, Spliced(TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, chord.Material, chordCompression, tubes,
             braces[0].Brace.Material, c.Id)));
+    }
+
+    /// <summary>
+    /// Há outra barra de tubo do outro lado do banzo, no mesmo plano (nó X): a diagonal <paramref name="brace"/> e ela empurram ou
+    /// puxam a parede do banzo dos dois lados.
+    /// </summary>
+    internal static bool Crossed(StructuralModel model, int node, Member chord, Member brace)
+    {
+        var axis = BracingTemplates.Direction(chord, node);
+        Vector3 Side(Member m)
+        {
+            var d = BracingTemplates.Direction(m, node);
+            var p = d - axis * Vector3.Dot(d, axis);
+            return p.Length < 1e-9 ? p : p * (1 / p.Length);
+        }
+
+        var own = Side(brace);
+        return own.Length > 0 && model.Members.Any(m => m.Id != brace.Id && m.Id != chord.Id && (m.Start.Id == node || m.End.Id == node)
+            && m.Design?.Role != MemberRole.Purlin && Section(m) is { Tube: true } && Vector3.Dot(Side(m), own) < -0.99);
     }
 
     /// <summary>
@@ -1449,7 +1595,7 @@ public static class BracingDesign
             {
                 // Parafusos em linha levam a cortante e o momento no plano da cartela; o resto segue em "Esforços não verificados".
                 var supportMember = model.Members.FirstOrDefault(m => m.Id == c.SupportingMember);
-                var planes = braces.Where(b => supportMember is not null && b.Brace.Id != supportMember.Id && !b.Layout.Welded && b.Layout.Bolts >= 2
+                var planes = braces.Where(b => supportMember is not null && b.Brace.Id != supportMember.Id && (b.Layout.Welded ? b.Section.Tube : b.Layout.Bolts >= 2)
                         && b.Section.Shape != BraceShape.ISection)
                     .ToDictionary(b => b.Brace.Id, b => BracingTemplates.GussetNormal(model, c.Node, b.Brace, supportMember!));
                 var checks = braces.Select(brace =>
@@ -1476,6 +1622,18 @@ public static class BracingDesign
                             Resultant(braces.Zip(checks).Select(z => (BracingTemplates.Away(z.First.Brace, c.Node), z.Second.Force)).ToList()))
                         : null
                     : null;
+                var legMoment = legBolts is not null && model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is { } legBar
+                    ? LegEccentricity(model, forces, c, legBar, braces.Zip(checks).Select(z => (z.First.Brace, z.Second.Force)).ToList(), braces[0].Layout.Gusset,
+                        BracingTemplates.LegBoltsOf(c)!.Layout.Diameter)
+                    : null;
+                if (legMoment is not null)
+                {
+                    var both = new CalcStep { Id = Prefix + ".perna-chapa", Title = "Chapa de nó na perna" };
+                    both.Add(legBolts!);
+                    both.Add(legMoment);
+                    legBolts = Parts.Close(both);
+                }
+
                 if (checks.Count == 1 && legBolts is null)
                 {
                     foreach (var extra in new[] { wall, wallFix, unread }.OfType<CalcStep>())

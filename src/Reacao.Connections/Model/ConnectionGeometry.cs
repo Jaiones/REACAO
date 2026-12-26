@@ -125,10 +125,84 @@ public static class ConnectionGeometry
             // Ponta de cada vértice (corte pela chapa: plano inclinado), medida do corte no eixo.
             var ends = ConnectionOperations.Ends(model, c, id);
             var frame = Frame(model, c.Node, new PartPlacement(id, start, 0, 0, PartPlane.YZ, lying));
+            if (!through && Slot(model, c, m, frame) is { } slot)
+            {
+                // Tubo com rasgo: as duas metades de cada lado da chapa até o fim do rasgo, o tubo inteiro depois (até 0,1 m além dele).
+                var faces = Prism(frame, outline, slot.Length, Math.Max(length - start, slot.Length + 0.1));
+                foreach (var half in new[] { Clip(outline, slot.Nu, slot.Nv, slot.Hi, 1), Clip(outline, slot.Nu, slot.Nv, slot.Lo, -1) }.Where(x => x.Count >= 3))
+                {
+                    faces.AddRange(Prism(frame, half, 0, slot.Length));
+                }
+
+                solids.Add(new PartSolid(-id, faces));
+                continue;
+            }
+
             solids.Add(new PartSolid(-id, Prism(frame, outline, outline.Select(q => through ? 0 : ends(q.Item1, q.Item2) - start).ToArray(), length - start)));
         }
 
         return solids;
+    }
+
+    /// <summary>
+    /// Rasgo do tubo: as chapas soldadas na barra de tubo no plano do eixo dela (cartela ou chapa no rasgo). Direção da
+    /// normal das chapas no plano da seção (u, v), faixa ocupada por elas (com 1 mm de folga de cada lado) e comprimento
+    /// do rasgo a partir da ponta (o maior cordão). Nulo se a barra não é tubo ou não tem chapa no rasgo.
+    /// </summary>
+    private static (double Nu, double Nv, double Lo, double Hi, double Length)? Slot(StructuralModel model, GenericConnection c, Member m,
+        (Vector3 Origin, Vector3 U, Vector3 V, Vector3 N) f)
+    {
+        if (Design.BracingDesign.Section(m) is not { Tube: true })
+        {
+            return null;
+        }
+
+        var plates = c.Operations.OfType<PlateOperation>().Where(x => x.Enabled).ToDictionary(x => x.Id);
+        var slot = c.Operations.OfType<WeldOperation>()
+            .Where(w => w.Enabled && w.TargetIsMember && w.Target == m.Id && plates.ContainsKey(w.Part))
+            .Select(w => (Weld: w, Plate: plates[w.Part], Frame: Frame(model, c.Node, plates[w.Part].At)))
+            .Where(x => Math.Abs(Vector3.Dot(x.Frame.N, f.N)) < 0.1)
+            .ToList();
+        if (slot.Count == 0)
+        {
+            return null;
+        }
+
+        var n = slot[0].Frame.N;
+        var faces = slot.SelectMany(x =>
+        {
+            var o = Vector3.Dot(x.Frame.Origin - f.Origin, n);
+            var t = x.Plate.Thickness * Math.Sign(Vector3.Dot(x.Frame.N, n));
+            return new[] { o, o + t };
+        }).ToList();
+        return (Vector3.Dot(n, f.U), Vector3.Dot(n, f.V), faces.Min() - 0.001, faces.Max() + 0.001, slot.Max(x => x.Weld.Weld.Length));
+    }
+
+    /// <summary>
+    /// Parte do contorno do lado <paramref name="side"/> (1: s ≥ <paramref name="at"/>; −1: s ≤) da reta s = u·nu + v·nv
+    /// (Sutherland–Hodgman com um semiplano).
+    /// </summary>
+    private static List<(double U, double V)> Clip(IReadOnlyList<(double U, double V)> outline, double nu, double nv, double at, int side)
+    {
+        double S((double U, double V) q) => side * (q.U * nu + q.V * nv - at);
+        var result = new List<(double U, double V)>();
+        for (var i = 0; i < outline.Count; i++)
+        {
+            var (a, b) = (outline[i], outline[(i + 1) % outline.Count]);
+            var (sa, sb) = (S(a), S(b));
+            if (sa >= 0)
+            {
+                result.Add(a);
+            }
+
+            if ((sa >= 0) != (sb >= 0))
+            {
+                var k = sa / (sa - sb);
+                result.Add((a.U + k * (b.U - a.U), a.V + k * (b.V - a.V)));
+            }
+        }
+
+        return result;
     }
 
     /// <summary>
