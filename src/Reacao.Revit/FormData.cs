@@ -13,7 +13,8 @@ internal static class FormData
 {
     internal const string Born = "Nasce (vazio)", Passes = "Passa (hachura)", Dies = "Morre (cheio)";
     private const string FromBelow = "Vem de baixo", Hatch = "Reação pilar que passa";
-    internal static readonly Guid Top = new("5b1f7c0e-92a5-4a0c-9d1b-3f6a4c7e2d10"), Base = new("a2c94d6b-0c7f-4b53-8f0d-71e5b8d3f6a4"), Area = new("e83d5a17-6f4e-4c29-b6a8-0d92c1f7b35e");
+    internal static readonly Guid Top = new("5b1f7c0e-92a5-4a0c-9d1b-3f6a4c7e2d10"), Base = new("a2c94d6b-0c7f-4b53-8f0d-71e5b8d3f6a4"), Area = new("e83d5a17-6f4e-4c29-b6a8-0d92c1f7b35e"),
+        Section = new("4d0e9c52-71b8-4f36-8a95-c2e6b30f7d18"), Height = new("9b7a3f64-25dc-4e81-b0c9-168f5ea2d743");
 
     /// <summary>O parâmetro no projeto, para as tabelas.</summary>
     internal static ElementId IdOf(Document doc, Guid parameter) => SharedParameterElement.Lookup(doc, parameter)?.Id ?? ElementId.InvalidElementId;
@@ -28,7 +29,10 @@ internal static class FormData
         SharedParameter.Bind(doc, Base, "Base do pilar", "Se o pilar nasce no pavimento de que sai. Gravado pelo Reação na planta de forma.", SpecTypeId.String.Text, BuiltInCategory.OST_StructuralColumns);
         SharedParameter.Bind(doc, Area, "Área de forma", "Área de forma da peça. Gravada pelo Reação na planta de forma.", SpecTypeId.Area, BuiltInCategory.OST_StructuralColumns,
             BuiltInCategory.OST_StructuralFraming, BuiltInCategory.OST_Floors);
-
+        SharedParameter.Bind(doc, Section, "Seção (cm)", "Largura x altura em centímetros. Gravada pelo Reação na planta de forma.", SpecTypeId.String.Text, BuiltInCategory.OST_StructuralColumns,
+            BuiltInCategory.OST_StructuralFraming);
+        SharedParameter.Bind(doc, Height, "Nível do topo", "Altura do topo da peça no projeto. Gravada pelo Reação na planta de forma.", SpecTypeId.Length, BuiltInCategory.OST_StructuralColumns,
+            BuiltInCategory.OST_StructuralFraming, BuiltInCategory.OST_Floors);
         var born = false;
         var runs = all.ToDictionary(c => c.Id, RunOf);
         foreach (var column in columns)
@@ -47,6 +51,11 @@ internal static class FormData
 
         foreach (var piece in columns.Concat<Element>(beams).Concat(floors.Where(IsCast)))
             piece.get_Parameter(Area)?.Set(FormOf(piece));
+        foreach (var bar in columns.Concat(beams))
+            bar.get_Parameter(Section)?.Set(RevitFormPieces.SectionText(ModelReader.SectionOf(bar.Symbol)) ?? bar.Symbol.Name);
+        // A altura do nível pode ser contada de outro ponto do projeto que não a origem.
+        foreach (var piece in columns.Concat<Element>(beams).Concat(floors))
+            piece.get_Parameter(Height)?.Set((piece is Floor floor ? SlabSheet.OutlineOf(floor) : Corners(piece)).Max(p => p.Z) + level.Elevation - level.ProjectElevation);
         return born;
     }
 
@@ -58,10 +67,25 @@ internal static class FormData
         return new(new(At(box.Min.X), At(box.Min.Y), At(box.Max.X - box.Min.X), At(box.Max.Y - box.Min.Y)), At(box.Min.Z), At(box.Max.Z));
     }
 
+    /// <summary>Cores das peças na planta e no corte, como na folha do João: a viga de contorno vermelho e fundo claro, o pilar de contorno laranja grosso.</summary>
+    internal static void Paint(View view)
+    {
+        var solid = PatternOf(view.Document, true);
+        using Color red = new(200, 0, 0), tan = new(255, 236, 205), orange = new(230, 120, 0);
+        using OverrideGraphicSettings beam = new(), column = new();
+        view.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_StructuralFraming), beam.SetProjectionLineColor(red).SetCutLineColor(red).SetProjectionLineWeight(3).SetCutLineWeight(4)
+            .SetSurfaceForegroundPatternId(solid).SetSurfaceForegroundPatternColor(tan).SetCutForegroundPatternId(solid).SetCutForegroundPatternColor(tan));
+        view.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_StructuralColumns), Outline(column, orange));
+    }
+
+    private static OverrideGraphicSettings Outline(OverrideGraphicSettings look, Color color) =>
+        look.SetProjectionLineColor(color).SetCutLineColor(color).SetProjectionLineWeight(6).SetCutLineWeight(6);
+
     /// <summary>Preenchimento da legenda do João: cheio no que morre, hachura no que passa; o que nasce fica vazio.</summary>
     private static OverrideGraphicSettings Look(Document doc, string state)
     {
-        var look = new OverrideGraphicSettings();
+        using var orange = new Color(230, 120, 0);
+        var look = Outline(new OverrideGraphicSettings(), orange);
         if (state == Born)
             return look.SetCutForegroundPatternVisible(false).SetCutBackgroundPatternVisible(false).SetSurfaceForegroundPatternVisible(false).SetSurfaceBackgroundPatternVisible(false);
         using var color = state == Dies ? new Color(0, 150, 60) : new Color(230, 120, 0);

@@ -32,15 +32,54 @@ public static class RevitFormPieces
     /// <param name="blocked">Trechos ocupados por vigas paralelas ao corte e por pilares.</param>
     public static double CutAt(double from, double to, IEnumerable<(double From, double To)> blocked)
     {
-        var (center, best, reached) = ((from + to) / 2, (double?)null, from);
+        var center = (from + to) / 2;
+        return Free(from, to, blocked).Select(f => (f.From + f.To) / 2).OrderBy(m => Math.Abs(m - center)).Append(center).First();
+    }
+
+    /// <summary>Vãos livres, de mais de 30 cm em metros, entre os trechos ocupados.</summary>
+    public static IReadOnlyList<(double From, double To)> Free(double from, double to, IEnumerable<(double From, double To)> blocked, double least = 0.3)
+    {
+        var (free, reached) = (new List<(double, double)>(), from);
         foreach (var (start, end) in blocked.OrderBy(b => b.From).Append((to, to)))
         {
-            var middle = (reached + Math.Min(start, to)) / 2;
-            if (Math.Min(start, to) - reached > 0.3 && (best is null || Math.Abs(middle - center) < Math.Abs(best.Value - center)))
-                best = middle;
+            if (Math.Min(start, to) - reached > least)
+                free.Add((reached, Math.Min(start, to)));
             reached = Math.Max(reached, end);
         }
 
-        return best ?? center;
+        return free;
+    }
+
+    /// <summary>
+    /// Peças que entram na cadeia de cotas, na ordem dela, com a largura de cada uma: primeiro as mais perto da linha de cota, depois as das
+    /// outras filas que não ficam atrás de nenhuma dessas.
+    /// </summary>
+    /// <param name="spans">Começo e fim da peça ao longo da cadeia e distância até a linha de cota.</param>
+    /// <returns>Posições em <paramref name="spans"/>.</returns>
+    public static IReadOnlyList<int> InChain(IReadOnlyList<(double From, double To, double Away)> spans)
+    {
+        ArgumentNullException.ThrowIfNull(spans);
+        const double Touching = 0.01;
+        var kept = new List<int>();
+        foreach (var i in Enumerable.Range(0, spans.Count).OrderBy(i => spans[i].Away))
+        {
+            if (kept.TrueForAll(k => spans[i].To < spans[k].From - Touching || spans[i].From > spans[k].To + Touching))
+                kept.Add(i);
+        }
+
+        return [.. kept.OrderBy(i => spans[i].From)];
+    }
+
+    /// <summary>Seção em centímetros como no desenho de forma, "15x45" ou "ø30", de medidas em metros; nulo na que não é retangular nem redonda.</summary>
+    public static string? SectionText(RevitSection section)
+    {
+        ArgumentNullException.ThrowIfNull(section);
+        static string Cm(double meters) => (meters * 100).ToString("0.#", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
+        return section.Shape switch
+        {
+            RevitShape.Rectangle when section is { Width: > 0, Height: > 0 } => $"{Cm(section.Width)}x{Cm(section.Height)}",
+            RevitShape.Round when section.Height > 0 => $"ø{Cm(section.Height)}",
+            _ => null,
+        };
     }
 }

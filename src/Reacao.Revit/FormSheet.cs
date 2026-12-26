@@ -66,6 +66,7 @@ public static class FormSheet
             {
                 Name(beams, "V");
                 Name(columns, "P");
+                NameSlabs(floors);
                 sheet = ViewSheet.Create(doc, block.Id);
                 sheet.Name = PieceSheets.LevelSheet("Forma", level);
                 sheet.SheetNumber = number.Length > 0 ? number : PieceSheets.NextNumber(doc, sheet);
@@ -192,19 +193,22 @@ public static class FormSheet
         var (low, high) = (here.Min(p => p.Z), here.Max(p => p.Z));
         var corners = here.Concat(columns.SelectMany(Corners).Select(p => new XYZ(p.X, p.Y, high))).ToList();
         var middle = Middle(corners);
-        var view = SlabSheet.Plan(doc, level, low, high, name, $"Forma do pavimento {level.Name} (nível {(Millimeters(level.Elevation) / 1000).ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} m)");
+        var view = SlabSheet.Plan(doc, level, low, high, name, $"Forma do pavimento {level.Name} (nível {Millimeters(level.Elevation) / 10:0})");
         OnlyStructure(view);
+        FormData.Paint(view);
         // Com a laje transparente, as vigas saem em linha cheia embaixo dela, como na planta de forma.
         using (var clear = new OverrideGraphicSettings())
             view.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_Floors), clear.SetSurfaceTransparency(100));
 
-        int[] scales = [50, 75, 100, 125, 150, 200, 250];
+        int[] scales = [25, 50, 75, 100, 125, 150, 200, 250];
         doc.Regenerate();
         var (width, height) = (Extent(corners, view.RightDirection), Extent(corners, view.UpDirection));
-        // O corte vai embaixo da planta, na mesma escala.
-        var (freeWidth, freeHeight) = (area.Width - Tables - 12 - 2 * Around, area.Height - 2 * Around - Title - CutSpace);
+        // O corte vai na mesma escala, embaixo da planta ou ao lado dela, onde o desenho sai maior.
+        var (freeWidth, freeHeight) = (area.Width - Tables - 12, area.Height - Title - 2 * Around);
         var (bottom, ceiling) = (low - ModelReader.ToFeet(0.6), high + ModelReader.ToFeet(0.6));
-        var scale = Math.Max(ScaleFor(width, freeWidth * part, scales), ScaleFor(height + ceiling - bottom, freeHeight * part, scales));
+        var under = Math.Max(ScaleFor(width, (freeWidth - 2 * Around) * part, scales), ScaleFor(height + ceiling - bottom, (freeHeight - CutSpace) * part, scales));
+        var aside = Math.Max(ScaleFor(2 * width, (freeWidth - 2 * Around - CutSpace) * part, scales), ScaleFor(height, freeHeight * part, scales));
+        var (beside, scale) = (aside < under || (aside == under && height > width), Math.Min(aside, under));
         view.Scale = scale;
         Crop(view, corners, 24);
         doc.Regenerate();
@@ -219,8 +223,8 @@ public static class FormSheet
         var cutAt = RevitFormPieces.CutAt(corners.Min(p => p.DotProduct(view.UpDirection)), corners.Max(p => p.DotProduct(view.UpDirection)), columns
             .Concat(beams.Where(b => ModelReader.EndsOf(b) is var (a, z) && Math.Abs((z - a).DotProduct(view.UpDirection)) < Math.Abs((z - a).DotProduct(view.RightDirection)))).Select(b => Span(Corners(b), view.UpDirection)));
         Try(warnings, "Corte do pavimento", () => section = Cut(doc, view, level, corners, cutAt, bottom, ceiling, others));
-        var beamTag = TagOf(doc, BuiltInCategory.OST_StructuralFramingTags);
-        var columnTag = TagOf(doc, BuiltInCategory.OST_StructuralColumnTags);
+        var beamTag = TagOf(doc, view, BuiltInCategory.OST_StructuralFramingTags, beams.FirstOrDefault(), warnings);
+        var columnTag = TagOf(doc, view, BuiltInCategory.OST_StructuralColumnTags, columns.FirstOrDefault(), warnings);
         (double X, double Y) On(XYZ point) => (SheetArrange.Along(point, view.RightDirection, view), SheetArrange.Along(point, view.UpDirection, view));
         RevitSheetArea BoxOf(List<XYZ> points) => points.ConvertAll(On) is var at ? new(at.Min(p => p.X), at.Min(p => p.Y), at.Max(p => p.X) - at.Min(p => p.X), at.Max(p => p.Y) - at.Min(p => p.Y)) : default;
         // Todas nascem no meio da peça: o tamanho de cada etiqueta só existe depois de regenerar, e é por ele que ela acha o lugar.
@@ -264,6 +268,8 @@ public static class FormSheet
 
         Chain(doc, view, corners, columns, view.RightDirection, view.UpDirection, warnings);
         Chain(doc, view, corners, columns, view.UpDirection, -view.RightDirection, warnings);
+        var rows = Inside(doc, view, corners, beams, view.RightDirection, view.UpDirection, warnings);
+        var files = Inside(doc, view, corners, beams, view.UpDirection, -view.RightDirection, warnings);
         doc.Regenerate();
         Try(warnings, "Lugar das etiquetas", () =>
         {
@@ -275,6 +281,9 @@ public static class FormSheet
                 .SelectMany(l => RevitFormLabels.Strip(On(l.GetEndPoint(0)), On(l.GetEndPoint(1)), 0)).ToList();
             foreach (var away in new[] { FirstChain, SecondChain })
                 lines.AddRange([new(left, top + away, all.Width, 0), new(left - away, all.Y, 0, all.Height)]);
+            // O número fica em cima da linha de cota ou, na vertical, à esquerda dela.
+            lines.AddRange(rows.Select(y => new RevitSheetArea(all.X, Millimeters(y) / scale, all.Width, 3.5)));
+            lines.AddRange(files.Select(x => new RevitSheetArea(-Millimeters(x) / scale - 3.5, all.Y, 3.5, all.Height)));
             if (section is not null)
                 lines.Add(new(all.X - 10, Millimeters(cutAt) / scale, all.Width + 20, 0));
             lines.AddRange(columns.Select(c => On(Flat(c))).SelectMany(at => new RevitSheetArea[] { new(at.X, top, 0, SecondChain), new(left - SecondChain, at.Y, SecondChain, 0) }));
@@ -286,11 +295,16 @@ public static class FormSheet
         });
 
         var (w, h) = (Millimeters(width) / scale, Millimeters(height) / scale);
-        Place(doc, sheet, area, view, middle, Around + w / 2, area.Height - Around - h / 2, "1", w / 2, h / 2 + Around + 4);
+        // O título, de uns 4,9 mm por letra, fica centrado embaixo da planta, e o conjunto, no meio do espaço que as tabelas deixam.
+        var tall = Millimeters(ceiling - bottom) / scale;
+        var label = Math.Max(w, 4.9 * (view.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.AsString()?.Length ?? 25));
+        var left = Math.Clamp(label, w + 2 * Around, Math.Max(w + 2 * Around, freeWidth - (beside ? w + CutSpace : 0)));
+        var x = Math.Max(0, (freeWidth - left - (beside ? w + CutSpace : 0)) / 2) + left / 2;
+        var y = area.Height - Math.Max(0, (freeHeight - h - (beside ? 0 : tall + CutSpace)) / 2) - Around - h / 2;
+        Place(doc, sheet, area, view, middle, x, y, "1", Math.Min(label / 2, x), h / 2 + Around + 4);
         var port = sheet.GetAllViewports().Select(doc.GetElement).Cast<Viewport>().Single();
         PieceSheets.ChangeTitle(doc, port, "Peça", warnings);
-        // A linha pega o texto todo, de uns 4,9 mm por letra.
-        port.LabelLineLength = Paper(Math.Max(w, 4.9 * (view.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.AsString()?.Length ?? 25)));
+        port.LabelLineLength = Paper(label);
         if (section is not null)
         {
             Try(warnings, "Corte do pavimento na folha", () =>
@@ -303,9 +317,8 @@ public static class FormSheet
                         Mark(doc, section, beam, beamTag, Middle(points) - XYZ.BasisZ * (Extent(points, XYZ.BasisZ) / 2 + Paper(4) * scale), TagOrientation.Horizontal, warnings);
                 }
 
-                var tall = Millimeters(ceiling - bottom) / scale;
                 Place(doc, sheet, area, section, new XYZ(middle.X, middle.Y, (bottom + ceiling) / 2) + view.UpDirection * (cutAt - middle.DotProduct(view.UpDirection)),
-                    Around + w / 2, area.Height - 2 * Around - h - Title - tall / 2, CutLetter(doc, sheet), w / 2, tall / 2 + 8);
+                    beside ? x + (left + w) / 2 + CutSpace / 2 : x, beside ? y : y - h / 2 - Around - Title - tall / 2, CutLetter(doc, sheet), w / 2, tall / 2 + 8);
             });
         }
 
@@ -349,6 +362,7 @@ public static class FormSheet
         view.CropBoxVisible = false;
         view.get_Parameter(BuiltInParameter.VIEWER_ANNOTATION_CROP_ACTIVE)?.Set(0);
         OnlyStructure(view);
+        FormData.Paint(view);
         foreach (var category in new[] { BuiltInCategory.OST_Grids, BuiltInCategory.OST_Levels }.Select(c => new ElementId(c)).Where(view.CanCategoryBeHidden))
             view.SetCategoryHidden(category, true);
         doc.Regenerate();
@@ -373,54 +387,183 @@ public static class FormSheet
         return tag;
     }
 
-    /// <summary>A etiqueta ativa do Revit na categoria.</summary>
-    private static ElementId TagOf(Document doc, BuiltInCategory category)
+    /// <summary>
+    /// A etiqueta do projeto que mostra o nome da peça, de preferência com a seção; no empate, a ativa do Revit. O
+    /// texto de cada uma só se conhece etiquetando uma peça, o que se desfaz em seguida.
+    /// </summary>
+    private static ElementId TagOf(Document doc, View view, BuiltInCategory category, Element? sample, List<string> warnings)
     {
         using var collector = new FilteredElementCollector(doc);
-        var types = collector.OfCategory(category).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().ToList();
-        var type = types.Find(t => t.Id == doc.GetDefaultFamilyTypeId(new ElementId(category))) ?? types.FirstOrDefault() ?? throw new InvalidOperationException("Falta no projeto uma etiqueta de viga ou de pilar.");
+        var active = doc.GetDefaultFamilyTypeId(new ElementId(category));
+        var types = collector.OfCategory(category).OfClass(typeof(FamilySymbol)).Cast<FamilySymbol>().OrderByDescending(t => t.Id == active).ToList();
+        if (types.Count == 0)
+            throw new InvalidOperationException("Falta no projeto uma etiqueta de viga ou de pilar.");
+        var type = types[0];
+        if (sample?.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.AsString() is { Length: > 0 } mark)
+        {
+            var section = sample.get_Parameter(FormData.Section)?.AsString() is { Length: > 0 } text ? text : sample.Name;
+            var texts = types.ConvertAll(t => TextOf(doc, view, t, sample));
+            int Rank(int i) => !texts[i].Contains(mark, StringComparison.Ordinal) ? 0 : texts[i].Contains(section, StringComparison.Ordinal) ? 3 : texts[i].Contains(sample.Name, StringComparison.Ordinal) ? 2 : 1;
+            var best = Enumerable.Range(0, types.Count).MaxBy(Rank);
+            type = types[best];
+            if (Rank(best) == 0)
+                warnings.Add($"Nenhuma etiqueta de {sample.Category.Name} do projeto mostra a marca ({mark}): a planta saiu sem o nome delas. Carregue uma que mostre a marca e refaça a folha.");
+        }
+
         if (!type.IsActive)
             type.Activate();
         return type.Id;
     }
 
-    /// <summary>Cotas ao longo de <paramref name="along"/>, do lado <paramref name="side"/>: a cadeia entre os eixos e o total. Sem eixos no projeto, entre os centros dos pilares.</summary>
+    private static string TextOf(Document doc, View view, FamilySymbol type, Element sample)
+    {
+        using var attempt = new SubTransaction(doc);
+        attempt.Start();
+        try
+        {
+            if (!type.IsActive)
+                type.Activate();
+            using var reference = new Reference(sample);
+            var tag = IndependentTag.Create(doc, type.Id, view.Id, reference, false, TagOrientation.Horizontal, InPlane(view, Middle(Corners(sample))));
+            doc.Regenerate();
+            return tag.TagText;
+        }
+        catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
+        {
+            return "";
+        }
+        finally
+        {
+            attempt.RollBack();
+        }
+    }
+
+    /// <summary>
+    /// Cotas ao longo de <paramref name="along"/>, do lado <paramref name="side"/>: a cadeia de face a face dos pilares, com a largura deles, e o
+    /// total. Se o Revit não aceita as faces, entre os eixos do projeto ou os centros dos pilares.
+    /// </summary>
     private static void Chain(Document doc, View view, List<XYZ> corners, List<FamilyInstance> columns, XYZ along, XYZ side, List<string> warnings) => Try(warnings, "Cotas da forma", () =>
     {
+        var (middle, half) = (Middle(corners), Extent(corners, side) / 2);
+        XYZ From(double away) => middle + side * (half + Paper(away) * view.Scale);
+        var stops = FacesOf([.. columns.Where(c => IsSquare(c, along))], along, side);
+        if (stops.Count > 1 && Dimension(doc, view, stops, along, side, From(FirstChain)))
+        {
+            if (stops.Count > 2)
+                Dimension(doc, view, [stops[0], stops[^1]], along, side, From(SecondChain));
+            return;
+        }
+
         bool Parallel(XYZ direction) => Math.Abs(direction.DotProduct(along)) > 0.9999;
         using var collector = new FilteredElementCollector(doc, view.Id);
-        var stops = collector.OfClass(typeof(Grid)).Cast<Grid>().Where(g => g.Curve is Line line && Parallel(line.Direction.CrossProduct(XYZ.BasisZ)))
+        var axes = collector.OfClass(typeof(Grid)).Cast<Grid>().Where(g => g.Curve is Line line && Parallel(line.Direction.CrossProduct(XYZ.BasisZ)))
             .Select(g => (At: g.Curve.GetEndPoint(0).DotProduct(along), Reference: new Reference(g))).ToList();
-        if (stops.Count < 2)
+        if (axes.Count < 2)
         {
-            stops = columns.Where(c => c.Location is LocationPoint).SelectMany(c =>
+            axes = columns.Where(c => c.Location is LocationPoint).SelectMany(c =>
                 (Parallel(c.HandOrientation) ? c.GetReferences(FamilyInstanceReferenceType.CenterLeftRight) : Parallel(c.FacingOrientation) ? c.GetReferences(FamilyInstanceReferenceType.CenterFrontBack) : [])
                 .Take(1).Select(r => (Flat(c).DotProduct(along), r))).ToList();
         }
 
-        stops = stops.OrderBy(s => s.At).Aggregate(new List<(double At, Reference Reference)>(), (kept, s) =>
+        axes = axes.OrderBy(s => s.At).Aggregate(new List<(double At, Reference Reference)>(), (kept, s) =>
         {
             if (kept.Count == 0 || s.At - kept[^1].At > ModelReader.ToFeet(0.01))
                 kept.Add(s);
             return kept;
         });
-        if (stops.Count < 2)
+        if (axes.Count < 2)
             return;
-        var (style, middle, half) = (DimensionStyle(doc, "Reação cm", 0.1), Middle(corners), Extent(corners, side) / 2);
-        void Add(IEnumerable<Reference> references, double away)
+        warnings.Add("Cotas da forma: o Revit não aceitou as faces dos pilares; a cadeia ficou entre os eixos.");
+        Dimension(doc, view, axes, along, side, From(FirstChain));
+        if (axes.Count > 2)
+            Dimension(doc, view, [axes[0], axes[^1]], along, side, From(SecondChain));
+    });
+
+    /// <summary>Cotas por dentro, uma cadeia em cada faixa entre as vigas paralelas a <paramref name="along"/>: vãos livres e larguras das vigas que a cruzam.</summary>
+    /// <returns>Altura de cada cadeia ao longo de <paramref name="side"/>.</returns>
+    private static List<double> Inside(Document doc, View view, List<XYZ> corners, List<FamilyInstance> beams, XYZ along, XYZ side, List<string> warnings)
+    {
+        var chains = new List<double>();
+        Try(warnings, "Cotas por dentro da forma", () =>
         {
-            var array = new ReferenceArray();
-            foreach (var reference in references)
-                array.Append(reference);
-            var origin = InPlane(view, middle + side * (half + Paper(away) * view.Scale));
+            var square = beams.Where(b => IsSquare(b, along)).ToList();
+            var (low, high) = Span(corners, side);
+            bool Runs(FamilyInstance beam) => ModelReader.EndsOf(beam) is var (a, z) && Math.Abs((z - a).DotProduct(along)) > Math.Abs((z - a).DotProduct(side));
+            var refused = 0;
+            foreach (var (from, to) in RevitFormPieces.Free(low, high, square.Where(Runs).Select(b => Span(Corners(b), side)), ModelReader.ToFeet(0.6)))
+            {
+                // A um quarto da faixa: no meio ficam o nome da laje e o corte.
+                var at = from + (to - from) / 4;
+                var stops = FacesOf([.. square.Where(b => !Runs(b) && Span(Corners(b), side) is var (start, end) && start < at && at < end)], along, side);
+                if (stops.Count < 2)
+                    continue;
+                if (Dimension(doc, view, stops, along, side, side * at + along * stops[0].At))
+                    chains.Add(at);
+                else
+                    refused++;
+            }
+
+            if (refused > 0)
+                warnings.Add($"Cotas por dentro da forma: {refused} cadeia(s) não saíram, pois o Revit não aceitou as faces das vigas.");
+        });
+        return chains;
+    }
+
+    /// <summary>Se a peça está no esquadro da direção: a torta não entra em cadeia reta.</summary>
+    private static bool IsSquare(FamilyInstance bar, XYZ along)
+    {
+        var direction = bar.StructuralType == StructuralType.Beam && ModelReader.EndsOf(bar) is var (a, z) ? new XYZ(z.X - a.X, z.Y - a.Y, 0).Normalize() : bar.HandOrientation;
+        return Math.Abs(direction.DotProduct(along)) is < 1e-3 or > 0.99999;
+    }
+
+    /// <summary>Faces das peças ao longo da cadeia, de ponta a ponta: a primeira fila é a mais perto do lado da cota.</summary>
+    private static List<(double At, Reference Reference)> FacesOf(List<FamilyInstance> bars, XYZ along, XYZ side)
+    {
+        var points = bars.ConvertAll(Corners);
+        var chain = RevitFormPieces.InChain(points.ConvertAll(p => (Meters(p.Min(c => c.DotProduct(along))), Meters(p.Max(c => c.DotProduct(along))), -Meters(p.Max(c => c.DotProduct(side))))));
+        return chain.SelectMany(i =>
+        {
+            var (faces, edges, (from, to)) = (Faces(bars[i]), Edges(bars[i]), Span(points[i], along));
+            return new[] { from, to }.SelectMany(at => ReferencesAt(faces, edges, along, at).Take(1).Select(r => (at, r)));
+        }).ToList();
+    }
+
+    private static double Meters(double feet) => ModelReader.ToMeters(feet);
+
+    /// <summary>Cadeia de cotas por <paramref name="origin"/>; só fica se cada trecho der a medida pedida.</summary>
+    private static bool Dimension(Document doc, View view, List<(double At, Reference Reference)> stops, XYZ along, XYZ side, XYZ origin)
+    {
+        using var attempt = new SubTransaction(doc);
+        attempt.Start();
+        try
+        {
+            var references = new ReferenceArray();
+            stops.ForEach(s => references.Append(s.Reference));
+            origin = InPlane(view, origin);
             using var line = Line.CreateBound(origin, origin + along);
-            doc.Create.NewDimension(view, line, array, style);
+            // Azul claro, como as cotas da folha do João.
+            var dimension = doc.Create.NewDimension(view, line, references, DimensionStyle(doc, "Reação forma cm", 0.1, 0xC8A000));
+            doc.Regenerate();
+            var wanted = stops.Zip(stops.Skip(1), (a, b) => b.At - a.At).ToList();
+            var segments = dimension.Segments.Cast<DimensionSegment>().ToList();
+            List<double?> values = segments.Count == 0 ? [dimension.Value] : segments.ConvertAll(s => s.Value);
+            if (values.Count == wanted.Count && values.Zip(wanted).All(v => v.First is { } value && Math.Abs(value - v.Second) < ModelReader.ToFeet(0.001)))
+            {
+                // O número que não cabe entre as linhas sobe para não cobrir o vizinho.
+                foreach (var segment in segments.Where(s => Millimeters(s.Value ?? 0) / view.Scale < 5 && s.IsTextPositionAdjustable()))
+                    segment.TextPosition += side * (Paper(2.8) * view.Scale);
+                attempt.Commit();
+                return true;
+            }
+        }
+        catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
+        {
+            // Face que não se cota nesta direção: quem chamou tenta de outro jeito ou avisa.
         }
 
-        Add(stops.Select(s => s.Reference), FirstChain);
-        if (stops.Count > 2)
-            Add([stops[0].Reference, stops[^1].Reference], SecondChain);
-    });
+        attempt.RollBack();
+        return false;
+    }
 
     /// <summary>Tabela do Revit com nome, seção, elevação em relação ao nível, volume e área de forma, somados no fim, das peças do pavimento.</summary>
     /// <param name="state">Nos pilares, o parâmetro que diz se ele nasce, passa ou morre.</param>
@@ -451,11 +594,15 @@ public static class FormSheet
             return field;
         }
 
-        var mark = Column(new(BuiltInParameter.ALL_MODEL_MARK), "Nome", 12);
-        Column(new(BuiltInParameter.ELEM_TYPE_PARAM), category == BuiltInCategory.OST_Floors ? "Tipo" : "Seção", state is null ? 45 : 23);
+        var mark = Column(new(BuiltInParameter.ALL_MODEL_MARK), "Nome", 11);
+        if (category == BuiltInCategory.OST_Floors)
+            Column(new(BuiltInParameter.ELEM_TYPE_PARAM), "Tipo", 38);
+        else
+            Column(FormData.IdOf(doc, FormData.Section), "Seção (cm)", state is null ? 38 : 16);
         var situation = state is { } parameter ? Column(FormData.IdOf(doc, parameter), "Situação", 22) : null;
-        Column(new(offset), "Elevação (cm)", 19, UnitTypeId.Centimeters);
-        foreach (var total in new[] { Column(new(BuiltInParameter.HOST_VOLUME_COMPUTED), "Volume (m³)", 18, UnitTypeId.CubicMeters, 0.01), Column(FormData.IdOf(doc, FormData.Area), "Forma (m²)", 16, UnitTypeId.SquareMeters, 0.01) })
+        Column(new(offset), "Elevação (cm)", 15, UnitTypeId.Centimeters);
+        Column(FormData.IdOf(doc, FormData.Height), "Nível (cm)", 15, UnitTypeId.Centimeters);
+        foreach (var total in new[] { Column(new(BuiltInParameter.HOST_VOLUME_COMPUTED), "Volume (m³)", 15, UnitTypeId.CubicMeters, 0.01), Column(FormData.IdOf(doc, FormData.Area), "Forma (m²)", 15, UnitTypeId.SquareMeters, 0.01) })
         {
             if (total?.CanTotal() != true)
                 continue;
@@ -485,6 +632,15 @@ public static class FormSheet
             if (BarNumbers.Of(bar) is { } number && bar.get_Parameter(BuiltInParameter.ALL_MODEL_MARK) is { IsReadOnly: false } mark && string.IsNullOrWhiteSpace(mark.AsString()))
                 mark.Set($"{code}{number}");
         }
+    }
+
+    /// <summary>L1, L2… nas lajes sem marca, depois do maior número que o pavimento já usa.</summary>
+    private static void NameSlabs(List<Floor> floors)
+    {
+        static string MarkOf(Floor floor) => floor.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.AsString() ?? "";
+        var last = floors.Select(f => MarkOf(f) is ['L', .. var number] && int.TryParse(number, out var n) ? n : BarNumbers.Of(f) ?? 0).DefaultIfEmpty().Max();
+        foreach (var floor in floors.Where(f => string.IsNullOrWhiteSpace(MarkOf(f))))
+            floor.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.Set($"L{BarNumbers.Of(floor) ?? ++last}");
     }
 
     private static Level? LevelIn(Element element, BuiltInParameter parameter) => element.get_Parameter(parameter)?.AsElementId() is { } id ? element.Document.GetElement(id) as Level : null;
