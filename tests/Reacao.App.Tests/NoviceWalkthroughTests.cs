@@ -80,6 +80,7 @@ public sealed class NoviceWalkthroughTests
         pane.ProposeStructureCommand.Execute(null);
         Assert.Equal("", pane.Error);
         Shot(w, vm, "sobrado-06-proposta");
+        Dispatch(); // o painel de propostas abre por Post na thread da tela
         var card = Assert.Single(vm.Proposals!.Cards);
         card.ApproveCommand.Execute(null);
         Assert.NotEmpty(vm.Session.Document.Members);
