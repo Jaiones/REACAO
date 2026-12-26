@@ -216,9 +216,12 @@ public static class GlobalStability
             Norm = Nbr8800.Ref("4.10.4"),
         };
         var b2 = new List<double>();
-        foreach (var (s, i) in storeys.Select((s, i) => (s, i + 1)))
+        foreach (var (given, i) in storeys.Select((s, i) => (s, i + 1)))
         {
-            Nbr8800.Positive(s.Height, s.StoreyShear);
+            Nbr8800.Positive(given.Height, given.StoreyShear);
+            // Andar sem compressão (a sucção tirou a carga vertical, ou só a cobertura acima): ΣN_Sd·Δh = 0 e B2 = 1, para
+            // qualquer Δh; recusar o deslocamento contra a força dava B2 infinito sem carga para instabilizar.
+            var s = given.AxialLoad == 0 && given.Drift < 0 ? given with { Drift = 0 } : given;
             if (s.Drift < 0 && s.AxialLoad >= 0)
                 throw new ArgumentException($"Andar {i}: o deslocamento de 1ª ordem está contra a força horizontal, e o B2 não se aplica. Confira as cargas verticais e use a análise de 2ª ordem (P-Delta).");
             if (s.Drift < 0 || s.AxialLoad < 0 || s.FrameAxialLoad < 0 || s.FrameAxialLoad > s.AxialLoad)

@@ -92,4 +92,17 @@ public class GlobalStabilityTests
         Assert.Equal(SwayClass.Large, GlobalStability.Sway([new(3, 0.02, 3000, 60)]).Class);
         Assert.Throws<ArgumentException>(() => GlobalStability.Sway([new(3, 0.005, 3000, 60, 4000)]));
     }
+
+    /// <summary>
+    /// Andar sem compressão (sucção do vento no galpão leve, ou a altura da treliça da cobertura): ΣN_Sd = 0 dá
+    /// B2 = 1/(1 − 0) = 1 (Anexo C, C.2.3) mesmo com o deslocamento contra a força; com compressão, continua recusado.
+    /// </summary>
+    [Fact]
+    public void B2_de_andar_sem_compressao_e_1()
+    {
+        var r = GlobalStability.Sway([new(5.5, 0.010, 26, 12.8), new(0.5, -0.000017, 0, 0.96)]);
+        Assert.Equal(1.0 / (1.0 - 0.010 / 5.5 * 26 / 12.8), r.B2[0], 12);
+        Assert.Equal(1.0, r.B2[1], 12);
+        Assert.Throws<ArgumentException>(() => GlobalStability.Sway([new(0.5, -0.000017, 10, 0.96)]));
+    }
 }

@@ -154,8 +154,11 @@ public static class StoreyBuilder
                 cuts.Add((r.Fz, axis == 0 ? -r.Fx : -r.Fy, frame));
             }
 
-            // Força horizontal que é só resíduo numérico da soma (combinação sem vento nessa direção) não conta.
-            var sign = Math.Abs(cuts[0].H) > 1e-8 * Math.Max(1, Math.Abs(cuts[0].N)) ? Math.Sign(cuts[0].H) : 0;
+            // Força horizontal abaixo de 0,1% da vertical não é ação nessa direção (resíduo da soma, ou a assimetria do vento
+            // longitudinal no galpão: 0,03 kN para 148 kN no galpão IBLab), e nela o deslocamento é só a deformação da
+            // cobertura, que deu B_2 infinito sem instabilidade. A deslocabilidade com a carga vertical vem das combinações
+            // com o desaprumo de 4.10.7 (h/333, uns 0,3% da vertical), três vezes maior que este limite.
+            var sign = Math.Abs(cuts[0].H) > Math.Max(1e-8, 1e-3 * Math.Abs(cuts[0].N)) ? Math.Sign(cuts[0].H) : 0;
             if (sign == 0)
                 return null;
             double Level(double z) => !Rigid(z) && tops[z].Count > 0
