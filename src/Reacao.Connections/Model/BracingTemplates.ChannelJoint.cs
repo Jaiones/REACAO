@@ -199,8 +199,11 @@ public static partial class BracingTemplates
         }
 
         var top = here.All(m => m.Design?.Role != MemberRole.Column || Direction(m, node).Z < 0);
+        // A corrente (SagRod) só fura o banzo, não liga a ponta dele: o banzo que ela usa como apoio ainda precisa da ponta no pilar.
+        var held = model.Connections.Concat(created).Where(c => c.Node == node && c is not GenericConnection { Template: nameof(PurlinTemplates.SagRod) })
+            .SelectMany(c => new[] { c.SupportingMember, c.SupportedMember }.Concat((c as GenericConnection)?.OtherMembers ?? [])).ToHashSet();
         var first = true;
-        foreach (var c in here.Where(m => m.Design?.Role is not (MemberRole.Brace or MemberRole.Column or MemberRole.Purlin) && !existing.Contains((node, m.Id))
+        foreach (var c in here.Where(m => m.Design?.Role is not (MemberRole.Brace or MemberRole.Column or MemberRole.Purlin) && !held.Contains(m.Id)
             && BracingDesign.Section(m) is { Shape: BraceShape.Channel, ThinWall: true } && Math.Abs(Direction(m, node).Z) < Math.Sin(25 * Math.PI / 180)
             && !here.Any(o => o != m && o.Section.Name == m.Section.Name && Vector3.Dot(Direction(o, node), Direction(m, node)) < -Math.Cos(Kink))).ToList())
         {
