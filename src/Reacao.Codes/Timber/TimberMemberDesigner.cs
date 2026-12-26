@@ -28,17 +28,39 @@ public sealed class TimberMemberDesigner : IMemberDesigner
             var r = CheckMember(model, m, forces, ultimate, piece?.Length ?? m.Length);
             if (joints.TryGetValue(m.Id, out var j))
                 r = r with { Checks = r.Checks.Concat(j.Checks).ToList(), Notes = r.Notes.Concat(j.Notes).ToList() };
+            if (ClassNote(m.Material) is { } classNote)
+                r = r with { Notes = r.Notes.Append(classNote).ToList() };
             return pieceNote is null ? r : r with { Notes = r.Notes.Append(pieceNote).ToList() };
         });
     }
 
     /// <summary>
-    /// Classe da madeira pelo nome do material: o nome inteiro ("D40") ou uma palavra dele ("Eucalipto D40"); nula se
-    /// nenhuma palavra for classe da NBR 7190-1.
+    /// Classe da madeira: a do campo <see cref="Material.Grade"/> (formato 48) ou, sem ele, a do nome inteiro ("D40") ou de
+    /// uma palavra dele ("Eucalipto D40"). <see cref="Material.Fck"/> troca o f_c0,k da classe; sem classe ele não basta,
+    /// porque faltam f_v0,k e E_0. Nula se não houver classe da NBR 7190-1.
     /// </summary>
     internal static TimberClass? ClassOf(Material material) =>
-        TimberClasses.Find(material.Name)
-        ?? material.Name.Split([' ', '_', '-', '/', '(', ')', ','], StringSplitOptions.RemoveEmptyEntries).Select(TimberClasses.Find).FirstOrDefault(c => c is not null);
+        (Find(material.Grade) ?? Find(material.Name)) is { } c
+            ? material.Fck is > 0 and var f && Math.Abs(f - c.Fc0k) > 1 ? c with { Name = $"{c.Name} (f_c0,k = {f / 1000:0.#} MPa)", Fc0k = f } : c
+            : null;
+
+    private static TimberClass? Find(string? text) => string.IsNullOrWhiteSpace(text) ? null
+        : TimberClasses.Find(text.Trim())
+          ?? text.Split([' ', '_', '-', '/', '(', ')', ','], StringSplitOptions.RemoveEmptyEntries).Select(TimberClasses.Find).FirstOrDefault(c => c is not null);
+
+    /// <summary>Aviso quando o campo do material (classe ou f_c0,k) discorda da classe no nome: vale o campo.</summary>
+    private static CriteriaIssue? ClassNote(Material material)
+    {
+        if (Find(material.Name) is not { } named)
+            return null;
+        var grade = Find(material.Grade);
+        var differs = grade is not null && grade.Name != named.Name;
+        var fck = material.Fck is > 0 and var f && Math.Abs(f - (grade ?? named).Fc0k) > 1 ? f : (double?)null;
+        if (!differs && fck is null)
+            return null;
+        var field = string.Join(" e ", new[] { differs ? $"classe {grade!.Name}" : null, fck is { } v ? $"f_c0,k = {v / 1000:0.#} MPa" : null }.Where(t => t is not null));
+        return new(CriteriaIssueKind.Note, "MADEIRA_CLASSE_DIVERGE", $"O material \"{material.Name}\" tem {field} nos dados, diferente da classe {named.Name} do nome: a verificação usa os dados. Corrija o nome ou os dados do material.");
+    }
 
     private static MemberCheckResult Refuse(Member m, string id, string message, CriteriaIssueKind kind = CriteriaIssueKind.Error) =>
         new(m.Id, null, [], [new CriteriaIssue(kind, id, message)]);
@@ -116,7 +138,7 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         if (design.ExcludeFromDesign)
             return Refuse(m, "FORA_DO_DIMENSIONAMENTO", "Barra fora do dimensionamento.", CriteriaIssueKind.Note);
         if (ClassOf(m.Material) is not { } timber)
-            return Refuse(m, "MADEIRA_SEM_CLASSE", $"A madeira \"{m.Material.Name}\" não diz a classe da NBR 7190-1 (D20 a D60, C14 a C50), então faltam f_c0,k e f_v0,k. Ponha a classe no nome do material, por exemplo \"Ipê D60\".");
+            return Refuse(m, "MADEIRA_SEM_CLASSE", $"A madeira \"{m.Material.Name}\" não diz a classe da NBR 7190-1 (D20 a D60, C14 a C50), então faltam f_c0,k e f_v0,k. Informe a classe nos dados do material ou ponha no nome, por exemplo \"Ipê D60\".");
         // Peça composta do modelo (formato 40): a viga vai ao método γ; a coluna de peças afastadas usa a seção das n peças
         // juntas (b = n·b_1, h = h_1, com h na direção z local) e a esbeltez efetiva de 6.8.2 em torno de z.
         var builtUp = model.TimberBuiltUps.FirstOrDefault(b => b.Member == m.Id);
