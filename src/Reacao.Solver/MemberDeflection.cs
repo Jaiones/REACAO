@@ -38,9 +38,12 @@ internal static class MemberDeflection
         end = Shifted(end, member.OffsetAtEnd);
 
         var length = member.Length;
-        if (xs.Any(x => x < 0 || x > length * (1 + 1e-12)))
+        foreach (var x in xs)
         {
-            throw new ArgumentOutOfRangeException("x", "O ponto precisa estar dentro da barra.");
+            if (!(x >= 0 && x <= length * (1 + 1e-12)))
+            {
+                throw new ArgumentOutOfRangeException("x", "O ponto precisa estar dentro da barra.");
+            }
         }
 
         var axes = member.LocalAxes();
@@ -64,10 +67,26 @@ internal static class MemberDeflection
         // Barra prismática com esforços polinomiais (até o 3º grau): 4 pontos de Gauss são exatos até o 7º, e um pedaço por trecho basta.
         // Nas outras, os pedaços se repartem pelo comprimento: cada um fica com o tamanho que teria na barra inteira.
         var divisions = polynomialForces && stiffness.IsPrismatic ? 1 : pieces;
-        var stops = new SortedSet<double>(xs) { length };
-        var integrals = new Dictionary<double, double[]>();
+        var stops = new double[xs.Count + 1];
+        for (var i = 0; i < xs.Count; i++)
+        {
+            stops[i] = Math.Min(xs[i], length);
+        }
+
+        stops[^1] = length;
+        Array.Sort(stops);
+        var integrals = new (double Axial, double Z, double Y)[stops.Length];
+        var stop = 0;
         var (axial, shearZ, shearY, k0Z, k1Z, k0Y, k1Y) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-        void Store(double s) => integrals[s] = [axial, s * k0Z - k1Z - shearZ, s * k0Y - k1Y - shearY];
+        // Guarda o acumulado em s para as paradas que estão ali.
+        void Store(double s)
+        {
+            for (; stop < stops.Length && stops[stop] == s; stop++)
+            {
+                integrals[stop] = (axial, s * k0Z - k1Z - shearZ, s * k0Y - k1Y - shearY);
+            }
+        }
+
         void Sweep(double from, double to, int count)
         {
             var h = (to - from) / count;
@@ -100,29 +119,30 @@ internal static class MemberDeflection
         for (var c = 0; c + 1 < kinks.Length; c++)
         {
             var (from, next) = (kinks[c], kinks[c + 1]);
-            foreach (var to in stops.Where(s => s > from && s < next).Append(next))
+            while (from < next)
             {
+                var to = stops[stop] < next ? stops[stop] : next;
                 Sweep(from, to, Math.Max(1, (int)Math.Ceiling(divisions * (to - from) / length - 1e-9)));
                 Store(to);
                 from = to;
             }
         }
 
-        var atEnd = integrals[length];
+        var atEnd = integrals[^1];
         var points = new MemberPointDisplacement[xs.Count];
         for (var i = 0; i < xs.Count; i++)
         {
             var x = xs[i];
-            var atX = integrals[Math.Min(x, length)];
+            var atX = integrals[Array.BinarySearch(stops, Math.Min(x, length))];
             var ratio = x / length;
             // Deformação livre que varia linearmente no eixo, Δε·(x/L − 1/2): integrada e ajustada aos nós dá
             // Δε·x·(x − L)/(2L) (a parte média já está no deslocamento dos nós).
-            var u = a[0] + atX[0] + ratio * (b[0] - a[0] - atEnd[0]) + freeStrainVariation * x * (x - length) / (2 * length);
+            var u = a[0] + atX.Axial + ratio * (b[0] - a[0] - atEnd.Axial) + freeStrainVariation * x * (x - length) / (2 * length);
             // Curvatura livre κ (gradiente de temperatura), constante na barra: soma-se a M/EI. A integral dupla dá
             // κ·x²/2 e o ajuste linear aos nós tira κ·L·x/2; sobra −κ·x·(L − x)/2.
             var free = -x * (length - x) / 2;
-            var w = a[2] + atX[1] + ratio * (b[2] - a[2] - atEnd[1]) + freeCurvatureXZ * free;
-            var v = a[1] + atX[2] + ratio * (b[1] - a[1] - atEnd[2]) + freeCurvatureXY * free;
+            var w = a[2] + atX.Z + ratio * (b[2] - a[2] - atEnd.Z) + freeCurvatureXZ * free;
+            var v = a[1] + atX.Y + ratio * (b[1] - a[1] - atEnd.Y) + freeCurvatureXY * free;
             points[i] = new MemberPointDisplacement(
                 member.Id, x,
                 axes[0, 0] * u + axes[1, 0] * v + axes[2, 0] * w,
