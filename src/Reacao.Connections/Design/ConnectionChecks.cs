@@ -147,7 +147,51 @@ public static class ConnectionChecks
             }
         }
 
+        Assembly(model, results);
         return results;
+    }
+
+    /// <summary>
+    /// Avisos de montagem, sem reprovar: parafuso sem folga para a chave nos dois lados e parafusos de ligações vizinhas a
+    /// menos de 3·d (<see cref="ConnectionAssembly"/>).
+    /// </summary>
+    private static void Assembly(StructuralModel model, List<ConnectionCheckResult> results)
+    {
+        string F(FormattableString s) => s.ToString(Portuguese);
+        foreach (var r in results.Where(r => r.Trail is not null))
+        {
+            foreach (var g in ConnectionAssembly.Wrench(model, r.Connection).GroupBy(w => w.Operation))
+            {
+                var worst = g.MinBy(w => w.Free)!;
+                r.Trail!.Add(new CalcStep
+                {
+                    Id = $"montagem.chave.{g.Key}",
+                    Title = "Aviso de montagem: pouca folga para a chave",
+                    Comment = F($"{g.Count()} parafuso(s) da peça {g.Key} com {worst.Free * 1000:0} mm livres em volta do eixo, dos dois lados; a chave de impacto pede {worst.Required * 1000:0} mm. Aperto com chave manual, ou afaste o parafuso da parede."),
+                    Value = worst.Free,
+                    Unit = "m",
+                    Books = [new BookReference("tamboli-2017", "item 1.2.7, Tab. 1.6")],
+                });
+            }
+        }
+
+        foreach (var x in ConnectionAssembly.Crowding(model))
+        {
+            foreach (var (own, other) in new[] { (x.ConnectionA, x.ConnectionB), (x.ConnectionB, x.ConnectionA) })
+            {
+                if (results.FirstOrDefault(r => r.Connection.Id == own)?.Trail is { } t && !t.Steps.Any(s => s.Id == $"montagem.vizinha.{other}"))
+                {
+                    t.Add(new CalcStep
+                    {
+                        Id = $"montagem.vizinha.{other}",
+                        Title = "Aviso de montagem: parafusos da ligação vizinha perto demais",
+                        Comment = F($"Um parafuso fica a {x.Distance * 1000:0} mm de um parafuso da ligação {other}, na mesma chapa ou alma; o recomendado é {x.Required * 1000:0} mm (3·d, NBR 8800 6.3.9). Alinhe os furos das duas ligações ou afaste-os."),
+                        Value = x.Distance,
+                        Unit = "m",
+                    });
+                }
+            }
+        }
     }
 
     /// <summary>
