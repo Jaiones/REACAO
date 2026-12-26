@@ -64,7 +64,7 @@ public sealed class FoundationsModuleTests : IDisposable
         var loads = f.Loads.Select(l => new FoundationLoad(l.Name, l.Ultimate, P(l.N), P(l.Ma), P(l.Mb), P(l.Ha), P(l.Hb))).ToList();
         var direct = FoundationDesigner.Footing(1, new FootingData(2.0, 1.6, 0.6, 0.4, 0.2, 0.05, 25, 300), loads);
         Assert.Equal(direct.Checks.Select(c => (c.Title, c.Combination, c.Utilization.ToString("0.00", _s.L.Culture))),
-            f.Checks.Where(c => c.Item != Cover).Select(c => (c.Item, c.Combination, c.Utilization)));
+            f.Checks.Where(c => c.Item is not (Cover or MinSide)).Select(c => (c.Item, c.Combination, c.Utilization)));
         Assert.Equal(direct.Checks[0].Trail.ToText(), f.SelectedCheck!.Trail);
         Assert.Equal(_s.L["foundations.ok"], f.Summary);
 
@@ -74,7 +74,7 @@ public sealed class FoundationsModuleTests : IDisposable
         f.CheckCommand.Execute(null);
         var radius = 1.2 / (2 * Math.Sin(Math.PI / 4));
         var cap = FoundationDesigner.PileCapCheck(1, new PileCapData(4, radius, Math.PI / 4, 0.6, 0.4, 0.2, 0.4, 600, 0.05, 25), loads);
-        Assert.Equal(cap.Checks.Select(c => c.Title), f.Checks.Where(c => c.Item != Cover).Select(c => c.Item));
+        Assert.Equal(cap.Checks.Select(c => c.Title), f.Checks.Where(c => c.Item is not (Cover or MinSide)).Select(c => c.Item));
         // A janela não pede a altura do aterro: a pendência de aterro não informado vem junto.
         Assert.Equal(cap.Notes.Select(n => n.Message), f.Notes.Where(n => !n.StartsWith("Altura do aterro", StringComparison.Ordinal)));
     }
@@ -99,7 +99,7 @@ public sealed class FoundationsModuleTests : IDisposable
         var weight = 25 * 2.0 * 1.6 * 0.6 + 18 * 0.8 * (2.0 * 1.6 - 0.4 * 0.2);
         var direct = FoundationDesigner.Footing(1, new FootingData(2.0, 1.6, 0.6, 0.4, 0.2, 0.05, 25, 300) { Weight = weight, SoilFriction = 0.3 }, loads);
         Assert.Equal(direct.Checks.Select(c => (c.Title, c.Combination, c.Utilization.ToString("0.00", _s.L.Culture))),
-            f.Checks.Where(c => c.Item != Cover).Select(c => (c.Item, c.Combination, c.Utilization)));
+            f.Checks.Where(c => c.Item is not (Cover or MinSide)).Select(c => (c.Item, c.Combination, c.Utilization)));
         var without = FoundationDesigner.Footing(1, new FootingData(2.0, 1.6, 0.6, 0.4, 0.2, 0.05, 25, 300) { Weight = weight }, loads);
         Assert.True(direct.Checks.Count > without.Checks.Count); // o deslizamento só entra com μ
 
@@ -112,6 +112,9 @@ public sealed class FoundationsModuleTests : IDisposable
 
     // Cobrimento contra a Tabela 7.2 da NBR 6118 (contato com o solo): vem do FoundationDesigner.Check, não da fachada da sapata.
     private const string Cover = "Cobrimento em contato com o solo";
+
+    // Lado mínimo de 60 cm (NBR 6122:2019, 7.7.1): também do FoundationDesigner.Check.
+    private const string MinSide = "Dimensão mínima em planta";
 
     [Fact]
     public void Cover_check_uses_the_exposure_class_of_the_model()
@@ -146,7 +149,7 @@ public sealed class FoundationsModuleTests : IDisposable
         f.AddLoadCommand.Execute(null);
         f.Loads[0].N = "2000";
         f.CheckCommand.Execute(null);
-        Assert.False(Assert.Single(f.Checks, c => c.Item != Cover).Ok); // 625 kPa contra 300
+        Assert.False(Assert.Single(f.Checks, c => c.Item is not (Cover or MinSide)).Ok); // 625 kPa contra 300
         Assert.Contains(f.Notes, n => n.StartsWith("Sem combinação última", StringComparison.Ordinal));
 
         f.H = "0,3"; // (2,0 − 0,4)/3 = 0,53 > 0,3
