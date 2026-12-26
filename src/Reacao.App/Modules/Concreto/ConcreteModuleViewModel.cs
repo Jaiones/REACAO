@@ -104,6 +104,18 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _aggregate = "19";
     [ObservableProperty] private string _stirrup = "5";
     [ObservableProperty] private string _columnStirrup = "5";
+    // Preferências de escolha das barras: espaçamentos em cm, taxa em %; em branco vale o padrão.
+    [ObservableProperty] private string _stirrupStep = "";
+    [ObservableProperty] private string _columnStirrupStep = "";
+    [ObservableProperty] private string _slabStep = "";
+    [ObservableProperty] private string _stirrupMin = "";
+    [ObservableProperty] private string _slabMin = "";
+    [ObservableProperty] private string _stirrupMax = "";
+    [ObservableProperty] private string _columnStirrupMax = "";
+    [ObservableProperty] private string _slabMax = "";
+    [ObservableProperty] private string _maxLayers = "";
+    [ObservableProperty] private string _beamSteelRatio = "";
+    [ObservableProperty] private string _columnSteelRatio = "";
     [ObservableProperty] private bool _pDelta;
     [ObservableProperty] private bool _physicalNonlinearity;
     [ObservableProperty] private bool _reducedTorsion;
@@ -153,6 +165,13 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         Aggregate = Mm(V(ConcreteCriteriaKeys.Aggregate)) is { Length: > 0 } a ? a : "19";
         string StirrupOf(bool columns) => Mm(ByRole(ConcreteCriteriaKeys.StirrupDiameter, columns)) is { Length: > 0 } s ? s : "5";
         (Stirrup, ColumnStirrup) = (StirrupOf(columns: false), StirrupOf(columns: true));
+        string Cm(string key, bool? columns = null) => Mm(columns is { } c ? ByRole(key, c) : V(key)) is { Length: > 0 } mm
+            ? (double.Parse(mm, CultureInfo.CurrentCulture) / 10).ToString("0.##", CultureInfo.CurrentCulture) : "";
+        (StirrupStep, ColumnStirrupStep, SlabStep) = (Cm(ConcreteCriteriaKeys.StirrupSpacingStep, false), Cm(ConcreteCriteriaKeys.StirrupSpacingStep, true), Cm(ConcreteCriteriaKeys.SlabSpacingStep));
+        (StirrupMin, SlabMin) = (Cm(ConcreteCriteriaKeys.StirrupMinSpacing, false), Cm(ConcreteCriteriaKeys.SlabMinSpacing));
+        (StirrupMax, ColumnStirrupMax, SlabMax) = (Cm(ConcreteCriteriaKeys.StirrupMaxSpacing, false), Cm(ConcreteCriteriaKeys.StirrupMaxSpacing, true), Cm(ConcreteCriteriaKeys.SlabMaxSpacing));
+        MaxLayers = ByRole(ConcreteCriteriaKeys.MaxLayers, columns: false) ?? "";
+        (BeamSteelRatio, ColumnSteelRatio) = (ByRole(ConcreteCriteriaKeys.MaxSteelRatio, columns: false) ?? "", ByRole(ConcreteCriteriaKeys.MaxSteelRatio, columns: true) ?? "");
         static IReadOnlyList<double> Bars(string? list, IReadOnlyList<double> standard) => list is null ? standard
             : [.. list.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Select(x => double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var mm) ? mm / 1000 : 0)];
@@ -189,12 +208,18 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             string.IsNullOrWhiteSpace(text) ? null
             : double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v * scale : double.NaN;
         string? Text(double? v) => v?.ToString("G6", CultureInfo.InvariantCulture);
-        Dictionary<string, string?> Role(string cover, string stirrup, IEnumerable<LibraryRow> bars) => new()
+        Dictionary<string, string?> Role(string cover, string stirrup, IEnumerable<LibraryRow> bars, string step, string max, string ratio) => new()
         {
             [ConcreteCriteriaKeys.Cover] = Text(Read(cover, 0.001)),
             [ConcreteCriteriaKeys.StirrupDiameter] = Text(Read(stirrup, 0.001)),
             [ConcreteCriteriaKeys.BarDiameters] = List(bars),
+            [ConcreteCriteriaKeys.StirrupSpacingStep] = Text(Read(step, 0.01)),
+            [ConcreteCriteriaKeys.StirrupMaxSpacing] = Text(Read(max, 0.01)),
+            [ConcreteCriteriaKeys.MaxSteelRatio] = Text(Read(ratio)),
         };
+        var beams = Role(Cover, Stirrup, LibraryRows.Where(r => r.Beam), StirrupStep, StirrupMax, BeamSteelRatio);
+        beams[ConcreteCriteriaKeys.StirrupMinSpacing] = Text(Read(StirrupMin, 0.01));
+        beams[ConcreteCriteriaKeys.MaxLayers] = Text(Read(MaxLayers));
         static string List(IEnumerable<LibraryRow> rows) => string.Join(";", rows.Select(r => (r.Diameter * 1000).ToString("0.#", CultureInfo.InvariantCulture)));
         return new(new Dictionary<string, string?>
         {
@@ -205,7 +230,10 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.Aggregate] = Text(Read(Aggregate, 0.001)),
             [ConcreteCriteriaKeys.SlabCover] = Text(Read(SlabCover, 0.001)) ?? "0",
             [ConcreteCriteriaKeys.SlabBarDiameters] = List(LibraryRows.Where(r => r.Slab)),
-        }, Role(ColumnCover, ColumnStirrup, LibraryRows.Where(r => r.Column)), Role(Cover, Stirrup, LibraryRows.Where(r => r.Beam)));
+            [ConcreteCriteriaKeys.SlabSpacingStep] = Text(Read(SlabStep, 0.01)),
+            [ConcreteCriteriaKeys.SlabMinSpacing] = Text(Read(SlabMin, 0.01)),
+            [ConcreteCriteriaKeys.SlabMaxSpacing] = Text(Read(SlabMax, 0.01)),
+        }, Role(ColumnCover, ColumnStirrup, LibraryRows.Where(r => r.Column), ColumnStirrupStep, ColumnStirrupMax, ColumnSteelRatio), beams);
     }
 
     // Opção em m guardada no critério, mostrada em mm.

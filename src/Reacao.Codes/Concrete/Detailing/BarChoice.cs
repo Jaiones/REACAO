@@ -27,8 +27,9 @@ public static class BarChoice
     /// <param name="cover">Cobrimento nominal, m.</param>
     /// <param name="stirrup">Diâmetro do estribo, m.</param>
     /// <param name="aggregate">Diâmetro máximo do agregado, m (brita 1: 19 mm).</param>
+    /// <param name="maxLayers">Camadas preferidas: passa delas só quando nenhuma bitola cabe; nulo = sem preferência.</param>
     public static ChosenBars ForArea(double area, double width, double cover, double stirrup = 0.005, double aggregate = 0.019,
-        IReadOnlyList<double>? diameters = null)
+        IReadOnlyList<double>? diameters = null, int? maxLayers = null)
     {
         if (!(area >= 0 && width > 0 && cover >= 0 && stirrup >= 0 && aggregate > 0)) throw new ArgumentException("Exige área, largura, cobrimento e agregado válidos.");
         var free = width - 2 * (cover + stirrup);
@@ -40,15 +41,16 @@ public static class BarChoice
             var perLayer = (int)Math.Floor((free + gap) / (phi + gap) + 1e-9);
             if (perLayer < 2) continue;
             var choice = new ChosenBars(count, phi, (int)Math.Ceiling((double)count / perLayer));
-            if (best is null || Better(choice, best)) best = choice;
+            if (best is null || Better(choice, best, maxLayers ?? int.MaxValue)) best = choice;
         }
 
         return best ?? throw new ArgumentException("Nenhuma bitola cabe duas barras na largura.", nameof(width));
     }
 
     // Uma camada antes de duas; depois a menor área (sobra menor); por fim menos barras.
-    private static bool Better(ChosenBars a, ChosenBars b) =>
-        (a.Layers == 1) != (b.Layers == 1) ? a.Layers == 1
+    private static bool Better(ChosenBars a, ChosenBars b, int maxLayers) =>
+        (a.Layers <= maxLayers) != (b.Layers <= maxLayers) ? a.Layers <= maxLayers
+        : (a.Layers == 1) != (b.Layers == 1) ? a.Layers == 1
         : Math.Abs(a.Area - b.Area) > 1e-9 ? a.Area < b.Area
         : a.Count < b.Count;
 }

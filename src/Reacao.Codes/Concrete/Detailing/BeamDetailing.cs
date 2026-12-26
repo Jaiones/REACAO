@@ -73,7 +73,7 @@ public static class BeamDetailing
 
     public static BeamDetailingResult Detail(double length, double b, double h, double cover, IReadOnlyList<BeamEnvelopePoint> envelope,
         AdoptedBars bottom, AdoptedBars? top, AdoptedStirrups stirrups, ConcreteDesignParameters concrete,
-        EndSupport startSupport = default, EndSupport endSupport = default, double crossBottom = 0, double crossTop = 0)
+        EndSupport startSupport = default, EndSupport endSupport = default, double crossBottom = 0, double crossTop = 0, double aggregate = 0.019)
     {
         if (!(length > 0 && b > 0 && h > 0 && cover > 0 && envelope.Count >= 2 && bottom.Count >= 2 && bottom.Diameter > 0 && stirrups.Diameter > 0
               && stirrups.Spacing > 0 && stirrups.Legs >= 2 && (top is null || (top.Count >= 2 && top.Diameter > 0))))
@@ -157,7 +157,7 @@ public static class BeamDetailing
         checks.Add(new("ESPACAMENTO", "Espaçamento dos estribos ≤ smáx", "18.3.3.2", sMax, stirrups.Spacing, "m", stirrups.Spacing <= sMax + 1e-9));
         checks.Add(new("DIAMETRO_ESTRIBO", "Diâmetro do estribo entre 5 mm e bw/10", "18.3.3.2", b / 10, stirrups.Diameter, "m",
             stirrups.Diameter >= 0.005 - 1e-9 && stirrups.Diameter <= b / 10 + 1e-9));
-        var fit = Layers(bottom, b, cover, stirrups.Diameter);
+        var fit = Layers(bottom, b, cover, stirrups.Diameter, aggregate);
         checks.Add(new("CAMADAS", "Barras inferiores cabem numa camada com o espaçamento livre", "18.3.2.2", 1, fit, "camadas", fit <= 1));
 
         // Estribo fechado: perímetro pelo eixo e duas pontas de 135° com 5φt ≥ 5 cm (9.4.6.1).
@@ -219,11 +219,11 @@ public static class BeamDetailing
     public static double HookExtra(double diameter) => Math.PI / 4 * (MandrelDiameter(diameter) + diameter) + 8 * diameter;
 
     // Camadas pela BarChoice com a quantidade e o diâmetro adotados.
-    private static int Layers(AdoptedBars bars, double width, double cover, double stirrup)
+    private static int Layers(AdoptedBars bars, double width, double cover, double stirrup, double aggregate)
     {
         try
         {
-            return BarChoice.ForArea(bars.Area * (1 - 1e-9), width, cover, stirrup, diameters: [bars.Diameter]).Layers;
+            return BarChoice.ForArea(bars.Area * (1 - 1e-9), width, cover, stirrup, aggregate, [bars.Diameter]).Layers;
         }
         catch (ArgumentException)
         {
