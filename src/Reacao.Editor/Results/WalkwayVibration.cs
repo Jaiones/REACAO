@@ -37,4 +37,24 @@ public static class WalkwayVibration
         return Nbr8800Vibration.Mode(mode.Frequency, 1000 / (peak * peak),
             Option(VibrationKeys.Damping, DefaultDamping), Option(VibrationKeys.PeakLimit, DefaultPeakLimit));
     }
+
+    /// <summary>
+    /// Modo lateral (horizontal, perpendicular à maior extensão do modelo em planta) de menor frequência, com a maior fração
+    /// de massa nessa direção: passo de <see cref="FootbridgeVibration.Lateral"/>, ou nulo sem caso de passarela ou sem modo.
+    /// </summary>
+    public static CalcStep? Lateral(StructuralModel model, ModalResult modal)
+    {
+        if (!model.LoadCases.Any(c => c.PsiClass == GeneratorEdits.WalkwayPsiClass) || model.Nodes.Count == 0)
+            return null;
+        var alongX = model.Nodes.Max(n => n.X) - model.Nodes.Min(n => n.X) >= model.Nodes.Max(n => n.Y) - model.Nodes.Min(n => n.Y);
+        var (side, other) = alongX ? (1, 0) : (0, 1);
+        var mode = modal.Modes.FirstOrDefault(m => m.MassRatio[side] > 0.05 && m.MassRatio[side] >= m.MassRatio[other] && m.MassRatio[side] >= m.MassRatio[2]);
+        var peak = mode?.Shape.Values.Max(u => Math.Abs(alongX ? u.Uy : u.Ux)) ?? 0;
+        if (mode is null || !(peak > 0))
+            return null;
+        var damping = model.Members.Select(m => model.EffectiveDesignOptions(m).GetValueOrDefault(VibrationKeys.Damping))
+            .Select(t => double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v > 0 ? v : (double?)null)
+            .FirstOrDefault(v => v is not null) ?? DefaultDamping;
+        return FootbridgeVibration.Lateral(mode.Frequency, 1000 / (peak * peak), damping);
+    }
 }

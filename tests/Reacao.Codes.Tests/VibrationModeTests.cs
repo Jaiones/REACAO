@@ -27,4 +27,24 @@ public class VibrationModeTests
         Assert.Equal(3 / 2.5, step.Verdict.Utilization, 6);
         Assert.Contains("ressonância", step.Comment);
     }
+
+    // Lateral: N_L = 8·π·f·M·ζ/k = 8π × 1,0 × 10 000 × 0,01 / 300 = 8,3776 pedestres (Dallard et al., 2001).
+    [Fact]
+    public void Lateral_dentro_da_faixa_do_caminhar_reprova_e_da_N_L()
+    {
+        var step = Reacao.Codes.Design.FootbridgeVibration.Lateral(1.0, 10_000, 0.01);
+        Assert.False(step.Verdict!.Ok);
+        Assert.Equal(1.2, step.Verdict.Utilization, 6);
+        Assert.Equal(8.3776, step.Symbols.Single(x => x.Name == "N_L").Value, 3);
+        Assert.Contains("travar a marcha", step.Comment);
+    }
+
+    [Fact]
+    public void Lateral_entre_1_2_e_2_5_Hz_atende_com_nota_do_2o_harmonico()
+    {
+        var step = Reacao.Codes.Design.FootbridgeVibration.Lateral(2.0, 10_000, 0.01);
+        Assert.True(step.Verdict!.Ok);
+        Assert.Contains("2º harmônico", step.Comment);
+        Assert.Null(Reacao.Codes.Design.FootbridgeVibration.Lateral(3.0, 10_000, 0.01).Comment);
+    }
 }
