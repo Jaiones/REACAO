@@ -93,6 +93,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Duplo clique num `.reacao` com o programa aberto: com a máquina ocupada, o arquivo podia abrir numa segunda janela em vez de ir para a que já estava aberta.
 - Modelo de milhares de barras mais leve na edição: num prédio de 5.888 barras, mover ou desfazer cai de perto de 0,45 s para 0,3 s, copiar 300 barras de 0,8 s para 0,4 s, e passar o mouse sobre a deformada não refaz mais o desenho inteiro.
 - Vários projetos abertos em seguida: a tela de cada painel fechado ficava na memória (perto de 8 MB por galpão pequeno, mais em prédio); agora sai junto com o projeto.
+- Memorial e quantitativo do concreto voltam a sair rápido em prédio: o detalhe de cada pilar e de cada viga é feito uma vez, e não de novo a cada viga vizinha (8 pavimentos: 20 s para 8 s, com o mesmo memorial).
 - Instalador do Windows (`.exe`, sem senha de administrador) e imagens do macOS (`.dmg`, Apple Silicon e Intel), com o .NET e o servidor do assistente dentro e o `.reacao` ligado ao programa pelo duplo clique, gerados e testados pelo CI ([docs/instaladores.md](docs/instaladores.md)).
 
 ### Formatos e interoperabilidade (v0.6)
