@@ -292,6 +292,7 @@
           </Grid>
           <CheckBox Content="{l:Tr load.relative}" IsChecked="{Binding Tools.Options.RelativePositions}" FontSize="12"
                     IsVisible="{Binding Tools.Options.HasPositionOrRange}" />
+          <CheckBox Content="{l:Tr load.wholeBeam}" IsChecked="{Binding Tools.Options.WholeBeam}" FontSize="12" ToolTip.Tip="{l:Tr load.wholeBeam.tip}" />
 
           <!-- Prévia -->
           <Border Background="{DynamicResource R.Bg1}" CornerRadius="6" Height="92" Margin="0,4,0,0">
