@@ -16,7 +16,7 @@ public static partial class GeneratorEdits
     /// <paramref name="pattern"/>, uma tesoura por nave. O oitão com pilaretes fica com a viga, sem tesoura: o topo do pilarete corre na
     /// vertical (só leva o vento), e a viga vence a nave inteira. O banzo inferior, que comprime na sucção do vento, fica travado fora do plano por escoras ao
     /// longo de Y em nós alternados, presas nos módulos das pontas por diagonais verticais (do nó de baixo da tesoura da ponta ao
-    /// de cima do pórtico vizinho), na seção do banzo: com o módulo inteiro de comprimento, a do montante passa da esbeltez 200.
+    /// de cima do pórtico vizinho), na seção do banzo, ou na da alma, ou num tubo do catálogo, a primeira que não passa da esbeltez 200 (<see cref="Strut"/>).
     /// Medidas em m.
     /// </summary>
     public static EditCommand TrussRafters(EditCommand shed, Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double depth,
@@ -111,19 +111,23 @@ public static partial class GeneratorEdits
                 var interior = d.Nodes.Values.Where(p => Math.Abs(p.Y - trussed[0]) < tol && !AtColumn(p) && bottomZ.TryGetValue(Key(p.X), out var z) && Math.Abs(p.Z - z) < tol)
                     .Select(p => p.X).Order().ToList();
                 var stations = Enumerable.Range(0, naves).SelectMany(k => interior.Where(x => x > lines[k] && x < lines[k + 1]).Where((_, i) => i % 2 == 1)).ToList();
+                var braces = new List<(Vec3 From, Vec3 To)>();
                 foreach (var x in stations)
                 {
                     var zb = bottomZ[Key(x)];
                     for (var k = 0; k + 1 < trussed.Count; k++)
-                        d = DrawEdits.AddMember(new Vec3(x, trussed[k], zb), new Vec3(x, trussed[k + 1], zb), chord, material, MemberKind.Truss, MemberRole.Brace).Apply(d);
+                        braces.Add((new Vec3(x, trussed[k], zb), new Vec3(x, trussed[k + 1], zb)));
                     foreach (var (from, to) in new[] { End(0, -1), End(trussed.Count - 1, +1) }.Distinct())
                     {
                         var topNode = d.Nodes.Values.FirstOrDefault(p => Math.Abs(p.X - x) < tol && Math.Abs(p.Y - to) < tol && p.Z > zb + tol
                             && d.Members.Values.Any(m => m.Design?.Role == MemberRole.Beam && (m.Start.Id == p.Id || m.End.Id == p.Id) && m.Start.Z >= eave - tol && m.End.Z >= eave - tol));
                         if (topNode is not null)
-                            d = DrawEdits.AddMember(new Vec3(x, from, zb), new Vec3(topNode.X, topNode.Y, topNode.Z), chord, material, MemberKind.Truss, MemberRole.Brace).Apply(d);
+                            braces.Add((new Vec3(x, from, zb), new Vec3(topNode.X, topNode.Y, topNode.Z)));
                     }
                 }
+                var strut = braces.Count == 0 ? chord : Strut(braces.Max(b => (b.To - b.From).Length), chord, web);
+                foreach (var (from, to) in braces)
+                    d = DrawEdits.AddMember(from, to, strut, material, MemberKind.Truss, MemberRole.Brace).Apply(d);
                 return d;
 
                 // Da tesoura da ponta ao pórtico vizinho de dentro; com uma tesoura só (dois módulos e pilaretes nos dois oitões), ao
@@ -136,5 +140,24 @@ public static partial class GeneratorEdits
                 }
             },
         };
+    }
+
+    /// <summary>
+    /// Seção das escoras e diagonais do banzo inferior, de comprimento <paramref name="length"/>: o banzo, se passar da esbeltez
+    /// 200 (NBR 8800 5.3.4); senão a alma; senão o tubo circular mais leve do catálogo que passa. Banzo em U de 50 mm de aba
+    /// (IBLab) tem r ≈ 1,5 cm: com 5 m daria esbeltez 346.
+    /// </summary>
+    internal static Section Strut(double length, Section chord, Section web)
+    {
+        static double R(Section s) => Math.Sqrt(Math.Min(s.InertiaY, s.InertiaZ) / s.Area);
+        var need = length / 200;
+        if (R(chord) >= need)
+            return chord;
+        if (R(web) >= need)
+            return web;
+        var tube = Reacao.Catalogs.Profiles.ProfileCatalogs.Meincol.Profiles
+            .Where(p => p.Shape == Reacao.Catalogs.Profiles.ProfileShape.CircularTube && p.Properties.Rmin >= need)
+            .MinBy(p => p.MassPerMeter);
+        return tube is null ? chord : Reacao.Catalogs.CoreAdapters.ToCoreSection(tube);
     }
 }

@@ -547,6 +547,12 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
             if (crane is not null)
                 d = CraneRunways(d, crane, material, brackets, runways);
 
+            // P-Delta ligada, como no prédio de aço gerado (decisão da coordenação, 26/12). Com ponte rolante fica linear: o galpão
+            // da galeria com ponte e vento tem 12 mil combinações; na 2ª ordem, mesmo com o teto de memória do #1334, cálculo e
+            // verificação levaram ~12 min com pico de 8,4 GB (linear: ~3 min), e com a rigidez geométrica única passou de 10 min.
+            // shortcut: galpão com ponte segue linear; ligar quando a 2ª ordem dessas combinações sair em poucos minutos (Motor).
+            if (crane is null)
+                d = d with { Analysis = d.Analysis with { PDelta = d.Analysis.PDelta with { Enabled = true } } };
             var baseNodes = ShedBase(lines).Select(p => DrawEdits.NodeAt(d, p)!.Id).ToList();
             d = DrawEdits.SetSupports(baseNodes, baseSupport).Apply(d);
             if (loadPanels)
@@ -556,15 +562,19 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                         {
                             // A telha vence o vão entre terças (ou longarinas) e só se apoia nelas: numa direção, ao longo da
                             // água ou na vertical, a carga não vai direto às vigas e pilares, que são paralelos a ela. Parede
-                            // sem longarina leva a carga aos pilares (duas direções). Tirantes ficam sempre de fora.
-                            Vec3? along = i >= 4 ? outline[3] - outline[0] : girtSpaces > 0 ? new Vec3(0, 0, 1) : null;
+                            // sem longarina vence o vão na horizontal, de pilar a pilar (no oitão, também até a viga inclinada): em duas direções ela carregava a terça do
+                            // beiral no eixo fraco (flecha 2,3 vezes o limite) e o banzo de baixo da tesoura do oitão fora do plano
+                            // (IBLab, 26/12). Tirantes ficam sempre de fora.
+                            Vec3? along = i >= 4 ? outline[3] - outline[0] : girtSpaces > 0 ? new Vec3(0, 0, 1) : i < 2 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0);
                             d = PanelEdits.Add(outline, along is null ? PanelDistribution.TwoWay : PanelDistribution.OneWay, along, null, 0).Apply(d);
                             var id = d.LoadPanels.Keys.Max();
                             var label = monoSlope && i == 4 ? "Cobertura" : new[] { "Parede esquerda", "Parede direita", "Oitão frontal", "Oitão do fundo", "Cobertura, água esquerda", "Cobertura, água direita" }[i];
                             // Parede e oitão com longarinas: só elas, a terça do beiral e (no oitão) as vigas inclinadas do pórtico
                             // da ponta recebem; viga do mezanino e consolo da ponte no plano da parede não seguram o fechamento.
                             var only = i < 4 && girtSpaces > 0 ? InPlane(d, outline).Where(m => m.Design?.Role == MemberRole.Purlin
-                                || m.Design?.Role == MemberRole.Beam && Math.Abs(m.Start.Z - m.End.Z) > 1e-6).Select(m => m.Id).ToList() : null;
+                                || m.Design?.Role == MemberRole.Beam && Math.Abs(m.Start.Z - m.End.Z) > 1e-6).Select(m => m.Id).ToList()
+                                : i < 4 ? InPlane(d, outline).Where(m => m.Design?.Role == MemberRole.Column
+                                    || m.Design?.Role == MemberRole.Beam && Math.Abs(m.Start.Z - m.End.Z) > 1e-6).Select(m => m.Id).ToList() : null;
                             d = d with { LoadPanels = d.LoadPanels.SetItem(id, d.LoadPanels[id] with
                             {
                                 Name = naves > 1 && i >= 2 ? $"{label} (nave {k + 1})" : label,

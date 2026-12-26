@@ -205,6 +205,12 @@ public static class AnalysisRunner
     /// <summary>Modelo com as barras inteiras, para o modelo dividido que o <see cref="Prepare"/> devolveu (nulo se nada foi dividido).</summary>
     public static StructuralModel? WholeOf(StructuralModel model) => Whole.TryGetValue(model, out var w) ? w : null;
 
+    // I_ef/I_a que o Prepare pôs em cada viga mista: a verificação da flecha precisa saber, senão divide pela inércia mista duas vezes.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StructuralModel, IReadOnlyDictionary<int, double>> Composite = new();
+
+    /// <summary>Fator da rigidez mista de cada barra do modelo preparado; nulo quando não há viga mista.</summary>
+    public static IReadOnlyDictionary<int, double>? CompositeOf(StructuralModel prepared) => Composite.TryGetValue(prepared, out var c) ? c : null;
+
     // As nervuras e faixas de cada laje (AnalysisModel.PlateRibs) do modelo calculado: as verificações das lajes refaziam o
     // modelo de análise inteiro só para achá-las (~9 s no prédio de aço com laje mista).
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StructuralModel, IReadOnlyDictionary<int, IReadOnlyList<int>>> Ribs = new();
@@ -356,7 +362,8 @@ public static class AnalysisRunner
             return [.. stored.Select(c => c.Name)];
         static string Text(LoadCase c) => string.Join(";", c.PanelLoads
             .OrderBy(l => l.Panel).ThenBy(l => l.Direction).Select(l => $"{l.Panel}:{l.Direction}:{Math.Round(l.Value, 3)}"));
-        return [.. stored.Where(s => generated.FirstOrDefault(g => g.WindOrigin == s.WindOrigin) is not { } g || Text(s) != Text(g)).Select(s => s.Name)];
+        // Pela origem e pelas pressões: o caso "canto" da planta em L tem a mesma origem do caso normal e saía sempre velho.
+        return [.. stored.Where(s => !generated.Any(g => g.WindOrigin == s.WindOrigin && Text(g) == Text(s))).Select(s => s.Name)];
     }
 
     // Vento velho no resultado e no memorial: sem isto, o aviso só aparecia ao abrir o arquivo e no "O que falta".
@@ -522,6 +529,8 @@ public static class AnalysisRunner
         // Cargas da origem já repartidas (panos nas barras, barras divididas) e peso próprio com os perfis da hora.
         StructuralModel Notional(StructuralModel m)
         {
+            if (composite.Count > 0)
+                Composite.AddOrUpdate(m, composite.ToDictionary(x => x.Member.Id, x => x.Factor!.Value));
             if (notional)
                 foreach (var c in m.LoadCases.Where(c => c.Imperfection is not null))
                     messages.AddRange(Reacao.Codes.Imperfections.NotionalLoads.Fill(m, c).Select(n => new ResultMessage(MessageSeverity.Note, "IMPERFEICAO", n, [])));
@@ -547,6 +556,8 @@ public static class AnalysisRunner
         if (divided)
             messages.Add(new ResultMessage(MessageSeverity.Note, "SEGUNDA_ORDEM_DIVISOES",
                 $"2ª ordem: cada barra de pórtico foi dividida em {SecondOrderDivisions} trechos só nesta análise, para pegar o efeito P-δ dentro da barra.", []));
+        if (MissingPhysicalNonlinearity(document) is { } nlf)
+            messages.Add(nlf);
         if (!canRun)
             return new ResultSet(version, prepared, [], messages);
         var model = prepared!;
@@ -877,6 +888,22 @@ public static class AnalysisRunner
     }
 
     /// <summary>Análise modal com as configurações do projeto (modos, massas, rigidez): um estado por modo.</summary>
+    /// <summary>
+    /// Pórtico de concreto (pilar de concreto) sem a não linearidade física aproximada da NBR 6118:2023, 15.7.3, em
+    /// todas as vigas, pilares e lajes de concreto: o γz, os deslocamentos e os esforços saem com a rigidez integral, contra a
+    /// segurança. O modelo não muda: o aviso diz onde ligar.
+    /// </summary>
+    internal static ResultMessage? MissingPhysicalNonlinearity(ModelDocument document)
+    {
+        var concrete = document.Members.Values.Where(m => m.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete);
+        if (!concrete.Any(m => Editing.CriterionEdits.Effective(document, m).Role == MemberRole.Column)
+            || Editing.ConcreteSettingsEdits.HasPhysicalNonlinearity(document))
+            return null;
+        return new ResultMessage(MessageSeverity.Warning, "CONCRETO_SEM_NAO_LINEARIDADE_FISICA",
+            "Pórtico de concreto sem a não linearidade física aproximada (NBR 6118:2023, 15.7.3: 0,8 nos pilares, 0,4 nas vigas e 0,3 nas lajes) em todas as peças: "
+            + "o γz, os deslocamentos e os esforços saíram com a rigidez integral, contra a segurança. Ligue-a na aba Concreto e calcule de novo.", []);
+    }
+
     public static ResultSet RunModal(ModelDocument document, long version, CancellationToken cancel = default)
     {
         var (prepared, messages, canRun) = Prepare(document);

@@ -140,7 +140,8 @@ public sealed class TubeGeometrySweepTests : IDisposable
         Assert.True(vm.Registry.Run("model.connections"));
         await vm.Connections!.GenerateCommand.ExecuteAsync(null);
         await vm.RunAnalysisAsync();
-        model = vm.LastResults.Model!;
+        // Com P-Delta o cálculo divide as barras em dois: as ligações ficam nos nós do modelo de barras inteiras, como na tela.
+        model = AnalysisRunner.WholeOf(vm.LastResults.Model!) ?? vm.LastResults.Model!;
         var results = ConnectionChecks.Run(model, new ResultDesignForces(vm.LastResults));
         var loose = model.Nodes.Where(n => model.Members.Count(m => m.Start == n || m.End == n) > 1 && !results.Any(c => c.Connection.Node == n.Id))
             .Select(n => $"{n.Id}[{string.Join(",", model.Members.Where(m => m.Start == n || m.End == n).Select(m => $"{m.Design?.Role}:{m.Section.Name}"))}]").ToList();
