@@ -24,9 +24,9 @@ public sealed class TowerSketchTests : IDisposable
         var g = _s.Vm.Generators!;
         g.Kind = g.Kinds.Single(k => k.Key == "tower");
 
-        // Quadrada: a face da frente (y mínimo) tem 2 montantes, 1 horizontal e 2 diagonais por painel.
+        // Quadrada em K (padrão): a face da frente (y mínimo) tem 2 montantes, 2 trechos de horizontal e 2 diagonais por painel.
         var front = g.Lines.Where(FrameSketch.IsFront(g)).ToList();
-        Assert.Equal(6 * 5, front.Count);
+        Assert.Equal(6 * 6, front.Count);
         Assert.All(front, l => Assert.True(l.Start.Y < 0 && l.End.Y < 0));
 
         foreach (var (bracing, name, sides) in new[] { (TowerBracing.X, "x", "4"), (TowerBracing.K, "k", "4"), (TowerBracing.Single, "triangular", "3") })
