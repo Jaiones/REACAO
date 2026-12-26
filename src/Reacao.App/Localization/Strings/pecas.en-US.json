@@ -7,5 +7,13 @@
   "edit.piece.remove": "split piece \"{0}\"",
   "piece.refused": "Could not join into a piece: {0}",
   "piece.created": "Piece {0}: {1} members checked as one.",
-  "piece.removed": "Piece split: {0}."
+  "piece.removed": "Piece split: {0}.",
+  "cmd.model.numberPieces": "Number pieces",
+  "tip.model.numberPieces": "Names the concrete columns (P1, P2...), beams (V101, V102...) and slabs (L101...) story by story, top to bottom and left to right in plan. The name stays editable in the inspector.",
+  "edit.numberPieces": "number the pieces",
+  "edit.renamePiece": "rename \"{0}\" to \"{1}\"",
+  "piece.numbered": "Numbered: {0} columns, {1} beams and {2} slabs.",
+  "piece.numbered.none": "Nothing to number: numbering applies to concrete columns, beams and slabs.",
+  "piece.name": "Piece name",
+  "piece.name.taken": "Empty name or already used by another piece."
 }

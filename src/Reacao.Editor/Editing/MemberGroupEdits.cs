@@ -36,16 +36,16 @@ public static class MemberGroupEdits
 
     /// <summary>
     /// Depois de uma edição: a barra do grupo que mudou de propriedade passa a mudança para as outras do grupo. Grupo
-    /// sem mudança fica como está, também o de uma barra só (a viga de um vão com nome); barras apagadas saem do grupo, e
-    /// grupo que ficou com menos de duas por isso some.
+    /// sem mudança fica como está; barras apagadas saem do grupo, e grupo que fica com menos de duas some (o de uma barra só, que é só o nome da peça, fica).
     /// </summary>
     public static ModelDocument Sync(ModelDocument before, ModelDocument after)
     {
         if (after.MemberGroups.IsEmpty)
             return after;
-        var single = before.MemberGroups.Where(g => g.Members.Count == 1).Select(g => g.Name).ToHashSet();
-        var groups = after.MemberGroups.Select(g => g with { Members = g.Members.Where(after.Members.ContainsKey).ToList() })
-            .Where(g => g.Members.Count >= 2 || (g.Members.Count == 1 && single.Contains(g.Name))).ToImmutableList();
+        // Grupo de uma barra só é o nome da peça (viga V103 de um trecho, como no arquivo do Paiva) e fica; o que perdeu barras some abaixo de duas.
+        int Was(MemberGroup g) => before.MemberGroups.FirstOrDefault(b => b.Name == g.Name)?.Members.Count ?? g.Members.Count;
+        var groups = after.MemberGroups.Select(g => (Kept: g with { Members = g.Members.Where(after.Members.ContainsKey).ToList() }, Was: Was(g)))
+            .Where(x => x.Kept.Members.Count >= 2 || (x.Was == 1 && x.Kept.Members.Count == 1)).Select(x => x.Kept).ToImmutableList();
         var members = after.Members;
         foreach (var g in groups)
         {
@@ -63,7 +63,7 @@ public static class MemberGroupEdits
     }
 
     // Mesmas propriedades de grupo (tudo menos número, nós e excentricidades).
-    private static bool Same(Member a, Member b) =>
+    internal static bool Same(Member a, Member b) =>
         Equals(a.Section, b.Section) && Equals(a.Material, b.Material) && a.Behavior == b.Behavior && a.RollAngle.Equals(b.RollAngle)
         && Equals(a.ConnectionAtStart, b.ConnectionAtStart) && Equals(a.ConnectionAtEnd, b.ConnectionAtEnd)
         && Equals(a.WarpingRestraint, b.WarpingRestraint) && Equals(a.SectionAtEnd, b.SectionAtEnd)

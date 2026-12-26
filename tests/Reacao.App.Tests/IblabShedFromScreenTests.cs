@@ -98,9 +98,8 @@ public sealed class IblabShedFromScreenTests : IDisposable
         var rows = vm.MemberChecks!.Rows;
         Assert.DoesNotContain(rows, r => r.Result.Status == CheckStatus.NotChecked);
         Assert.Contains(rows, r => r.Section == "U 140 x 50 x 2,25" && r.Result.Status == CheckStatus.Ok);
-        // shortcut: com os perfis do IBLab o gerador ainda reprova a terça da beira (flecha), as escoras do banzo inferior
-        // (feitas com a seção do banzo, λ 346) e o banzo inferior do oitão (flexão fora do plano); o gabarito usa mão-francesa
-        // de cantoneira. Passado à frente do gerador (26/12); apertar este teste quando o gerador mudar.
+        // Com os perfis do IBLab o gerador da tesoura (#1417) não deixa barra reprovada nem pendente.
+        Assert.DoesNotContain(rows, r => r.Result.Status != CheckStatus.Ok);
 
         Assert.True(vm.Registry.Run("model.connections"));
         await vm.Connections!.GenerateCommand.ExecuteAsync(null);

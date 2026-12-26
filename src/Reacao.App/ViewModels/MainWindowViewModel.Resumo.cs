@@ -39,5 +39,6 @@ public sealed partial class MainWindowViewModel
 
         Dock.AddDocument(ProjectSummary);
         await ProjectSummary.RefreshAsync();
+        ShowPendingGroups(ProjectSummary.PendingGroupsFound);
     }
 }

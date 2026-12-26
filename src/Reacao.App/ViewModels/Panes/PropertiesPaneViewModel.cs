@@ -768,6 +768,9 @@ public sealed partial class PropertiesPaneViewModel : Tool
             var a = _document.Nodes.GetValueOrDefault(m.Start.Id) ?? m.Start;
             var b = _document.Nodes.GetValueOrDefault(m.End.Id) ?? m.End;
             var length = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2) + Math.Pow(b.Z - a.Z, 2));
+            if ((Reacao.Editor.Editing.PieceEdits.PieceOf(_document, m.Id)?.Name ?? Reacao.Editor.Editing.MemberGroupEdits.GroupOf(_document, m.Id)?.Name) is { } pieceName)
+                Fields.Add(new TextField(_l["piece.name"], pieceName, "", text =>
+                    text.Trim() == pieceName ? null : Run(Reacao.Editor.Editing.NamingEdits.Rename(pieceName, text)) ? null : _l["piece.name.taken"]));
             Fields.Add(new ReadOnlyField(_l["properties.nodes"], $"{a.Id} → {b.Id}"));
             Fields.Add(new ReadOnlyField(_l["properties.length"], Units().Format(length, Reacao.Editor.Scene.Quantity.Length, c, "0.###")));
         }
