@@ -907,18 +907,7 @@ public static partial class SlabChecks
         return (asx / dx, asy / dy);
     }
 
-    private static ConcreteCriteria Criteria(StructuralModel model)
-    {
-        var criterion = model.DesignCriteria.FirstOrDefault(c => c.Material is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete);
-        try
-        {
-            return criterion?.Options is { } o ? ConcreteCriteria.FromOptions(o) : ConcreteCriteria.Default;
-        }
-        catch (FormatException)
-        {
-            return ConcreteCriteria.Default;
-        }
-    }
+    private static ConcreteCriteria Criteria(StructuralModel model) => ConcreteCriteria.ForSlabs(model);
 
     private const double Tolerance = 1e-3;
 

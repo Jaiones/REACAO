@@ -22,15 +22,27 @@ public static class ConcreteSettingsEdits
     public static string? Value(ModelDocument d, string key) =>
         Criteria(d).Select(c => c.Options is { } o && o.TryGetValue(key, out var v) ? v : null).FirstOrDefault(v => v is not null);
 
-    /// <summary>Grava (ou apaga, com valor vazio) as chaves em todos os critérios de concreto, num passo só.</summary>
-    public static EditCommand SetOptions(IReadOnlyDictionary<string, string?> values) =>
+    /// <summary>Critérios de concreto dos pilares, ou os das vigas e demais barras.</summary>
+    public static IReadOnlyList<DesignCriterion> Criteria(ModelDocument d, bool columns) =>
+        Criteria(d).Where(c => c.Design.Role == MemberRole.Column == columns).ToList();
+
+    /// <summary>Como <see cref="Value(ModelDocument, string)"/>, só nos critérios dos pilares ou nos das outras barras.</summary>
+    public static string? Value(ModelDocument d, string key, bool columns) =>
+        Criteria(d, columns).Select(c => c.Options is { } o && o.TryGetValue(key, out var v) ? v : null).FirstOrDefault(v => v is not null);
+
+    /// <summary>
+    /// Grava (ou apaga, com valor vazio) as chaves em todos os critérios de concreto, num passo só; as de
+    /// <paramref name="columns"/> só nos dos pilares e as de <paramref name="others"/> só nos das vigas e demais barras.
+    /// </summary>
+    public static EditCommand SetOptions(IReadOnlyDictionary<string, string?> values, IReadOnlyDictionary<string, string?>? columns = null,
+        IReadOnlyDictionary<string, string?>? others = null) =>
         new("edit.concreteOptions", d =>
         {
             var list = d.DesignCriteria;
             foreach (var c in d.DesignCriteria.Where(IsConcrete))
             {
                 var options = new Dictionary<string, string>(c.Options ?? new Dictionary<string, string>(), StringComparer.Ordinal);
-                foreach (var (key, value) in values)
+                foreach (var (key, value) in values.Concat((c.Design.Role == MemberRole.Column ? columns : others) ?? new Dictionary<string, string?>()))
                 {
                     if (string.IsNullOrWhiteSpace(value))
                         options.Remove(key);
@@ -44,7 +56,7 @@ public static class ConcreteSettingsEdits
             }
 
             return list == d.DesignCriteria ? d : d with { DesignCriteria = list };
-        }, values.Count);
+        }, values.Count + (columns?.Count ?? 0) + (others?.Count ?? 0));
 
     /// <summary>
     /// Fator da rigidez à flexão da não linearidade física aproximada (NBR 6118:2023, 15.7.3) pelo tipo da barra:
@@ -59,6 +71,61 @@ public static class ConcreteSettingsEdits
 
     /// <summary>Fator da rigidez à flexão das lajes de concreto em 15.7.3 (0,3·EcIc).</summary>
     public const double SlabFactor = 0.3;
+
+    /// <summary>
+    /// Fator da rigidez à torção das vigas na análise (NBR 6118:2023, 14.6.6.2: 15 % da elástica, salvo cálculo mais preciso).
+    /// Só alivia a torção de compatibilidade; a necessária ao equilíbrio não depende da rigidez.
+    /// </summary>
+    public const double BeamTorsionFactor = 0.15;
+
+    private static IEnumerable<Member> ConcreteBeams(ModelDocument d) =>
+        d.Members.Values.Where(m => m.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete
+                                    && CriterionEdits.Effective(d, m).Role == MemberRole.Beam);
+
+    /// <summary>Verdadeiro quando há vigas de concreto e todas estão com <see cref="BeamTorsionFactor"/>.</summary>
+    public static bool HasReducedBeamTorsion(ModelDocument d) =>
+        ConcreteBeams(d).Any() && ConcreteBeams(d).All(m => m.Modifiers?.Torsion == BeamTorsionFactor);
+
+    /// <summary>Liga (0,15) ou desliga (1) a redução da torção em todas as vigas de concreto; os outros fatores ficam.</summary>
+    public static EditCommand SetReducedBeamTorsion(bool enabled) =>
+        new("edit.beamTorsion", d => WithBeamTorsion(d, ConcreteBeams(d), enabled ? BeamTorsionFactor : 1));
+
+    private static ModelDocument WithBeamTorsion(ModelDocument d, IEnumerable<Member> beams, double factor)
+    {
+        var members = d.Members;
+        foreach (var m in beams)
+        {
+            var f = (m.Modifiers ?? new StiffnessModifiers()) with { Torsion = factor };
+            var next = f == new StiffnessModifiers() ? null : f;
+            if (!Equals(next, m.Modifiers))
+                members = members.SetItem(m.Id, m.WithModifiers(next));
+        }
+
+        return members == d.Members ? d : d with { Members = members };
+    }
+
+    /// <summary>
+    /// Limite da flecha total das vigas (denominador de L/n) nos critérios de viga de concreto; nulo volta ao padrão da
+    /// verificação, L/250 (Tabela 13.3). O limite absoluto do critério fica.
+    /// </summary>
+    public static EditCommand SetBeamDeflection(double? ratio) =>
+        new("edit.concreteDeflection", d =>
+        {
+            var list = d.DesignCriteria;
+            foreach (var c in Criteria(d).Where(c => c.Design.Role == MemberRole.Beam))
+            {
+                var limits = c.Design.Deflection ?? new DeflectionLimits();
+                var total = (limits.Total ?? new DeflectionLimit()) with { Ratio = ratio };
+                limits = limits with { Total = total == new DeflectionLimit() ? null : total };
+                list = list.Replace(c, c with { Design = c.Design with { Deflection = limits == new DeflectionLimits() ? null : limits } });
+            }
+
+            return d with { DesignCriteria = list };
+        });
+
+    /// <summary>Denominador do limite da flecha total no primeiro critério de viga de concreto que o define.</summary>
+    public static double? BeamDeflection(ModelDocument d) =>
+        Criteria(d).Where(c => c.Design.Role == MemberRole.Beam).Select(c => c.Design.Deflection?.Total?.Ratio).FirstOrDefault(r => r is not null);
 
     private static IEnumerable<Plate> NonlinearitySlabs(ModelDocument d) =>
         d.Plates.Values.Where(p => p.Kind == PlateKind.Slab && p.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete);
@@ -110,21 +177,24 @@ public static class ConcreteSettingsEdits
     /// 15.7.3 por padrão no que nasce no modelo (pedido da frente Motor, 26/12): a viga, o pilar ou a laje de concreto
     /// novos já levam os fatores 0,4, 0,8 e 0,3 quando nenhuma peça de concreto que já estava no modelo está sem eles.
     /// Projeto novo nasce assim; arquivo antigo com peças sem os fatores fica como está, com o aviso, e a chave da janela
-    /// do concreto liga ou desliga tudo. <paramref name="before"/> é o documento antes da peça nova.
+    /// do concreto liga ou desliga tudo. A viga nova também leva a torção reduzida quando todas as outras a têm.
+    /// <paramref name="before"/> é o documento antes da peça nova.
     /// </summary>
     public static ModelDocument WithDefaultNonlinearity(ModelDocument before, ModelDocument after, IEnumerable<int> members, IEnumerable<int> plates)
     {
         var unfactored = NonlinearityTargets(before).Any(t => t.Member.Modifiers is not { } f || f.BendingY != t.Factor || f.BendingZ != t.Factor)
             || NonlinearitySlabs(before).Any(p => p.StiffnessFactor != SlabFactor);
-        if (unfactored)
-            return after;
         var (memberIds, plateIds) = (members.ToHashSet(), plates.ToHashSet());
+        ModelDocument Torsion(ModelDocument d) =>
+            HasReducedBeamTorsion(before) ? WithBeamTorsion(d, ConcreteBeams(d).Where(m => memberIds.Contains(m.Id)), BeamTorsionFactor) : d;
+        if (unfactored)
+            return Torsion(after);
         var list = after.Members;
         foreach (var (m, factor) in NonlinearityTargets(after).Where(t => memberIds.Contains(t.Member.Id) && t.Member.Modifiers is null))
             list = list.SetItem(m.Id, m.WithModifiers(new StiffnessModifiers { BendingY = factor, BendingZ = factor }));
         var slabs = after.Plates;
         foreach (var p in NonlinearitySlabs(after).Where(p => plateIds.Contains(p.Id) && p.StiffnessFactor == 1))
             slabs = slabs.SetItem(p.Id, p with { StiffnessFactor = SlabFactor });
-        return list == after.Members && slabs == after.Plates ? after : after with { Members = list, Plates = slabs };
+        return Torsion(list == after.Members && slabs == after.Plates ? after : after with { Members = list, Plates = slabs });
     }
 }

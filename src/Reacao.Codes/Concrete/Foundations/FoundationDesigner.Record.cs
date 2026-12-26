@@ -17,10 +17,19 @@ public static partial class FoundationDesigner
     /// <param name="concreteColumn">Falso quando o pilar que chega é de aço ou de outro material sem armadura (sem a pendência do cobrimento do pilar).</param>
     /// <param name="columnCover">Cobrimento nominal gravado no pilar que chega (m), pelo critério da barra; nulo = o do <paramref name="criteria"/>.</param>
     /// <param name="seismic">Verdadeiro quando o modelo tem sismo: a face de cima da sapata não conta com o concreto simples (24.2).</param>
+    /// <param name="pedestal">Pilarete sob pilar de aço (<see cref="Foundation.Pedestal"/>): os esforços do nó (topo do
+    /// pilarete) descem até a fundação com H·hp e o peso dele, e entra a verificação da armadura do pilarete.</param>
     public static MemberCheckResult Check(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY,
-        ConcreteCriteria? criteria = null, bool concreteColumn = true, double? columnCover = null, bool seismic = false)
+        ConcreteCriteria? criteria = null, bool concreteColumn = true, double? columnCover = null, bool seismic = false,
+        (double Height, bool PlateBuried) pedestal = default)
     {
         ArgumentNullException.ThrowIfNull(f);
+        if (pedestal.Height > 0 && f.Columns.Count == 1)
+        {
+            var (top, c) = (loadsAt, f.Columns[0]);
+            loadsAt = n => n == c.Node ? [.. top(n).Select(l => BelowPedestal(l, c.Ap, c.Bp, pedestal.Height))] : top(n);
+        }
+
         var result = CheckRecord(f, loadsAt, nodeXY, seismic);
         if (result.Checks.Count > 0)
             result = result with { Checks = [.. result.Checks, CoverCheck(f, criteria ?? ConcreteCriteria.Default)] };
@@ -51,6 +60,8 @@ public static partial class FoundationDesigner
                 "Altura do aterro sobre a fundação não informada: o solo e o arrancamento foram verificados só com o peso do concreto. Informe a altura (0 se não houver aterro).")] };
         if (result.Checks.Count > 0 && f.Columns.Count > 0 && WindIncrease(loadsAt(f.Columns[0].Node)) is { } wind)
             result = result with { Notes = [.. result.Notes, wind] };
+        if (f.Columns.Count > 0)
+            result = WithPedestal(f, result, pedestal, loadsAt(f.Columns[0].Node));
         return WithBars(f, f.Columns.Count > 0 ? WithSliding(result, loadsAt(f.Columns[0].Node)) : result);
     }
 

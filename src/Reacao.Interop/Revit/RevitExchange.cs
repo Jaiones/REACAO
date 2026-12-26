@@ -300,7 +300,9 @@ public static partial class RevitExchange
         // O nó do primeiro pilar fica na face de cima; a armadura usa a mesma posição (ConcreteMemberDesigner.FoundationRebars).
         var node = model.GetNode(f.Columns[0].Node);
         var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
-        RevitPoint At(double a, double b, double z) => new(node.X + f.OffsetX + a * cos - b * sin, node.Y + f.OffsetY + a * sin + b * cos, node.Z + z);
+        // Com pilarete (pilar de aço sobre aterro), o nó fica no topo dele e a face de cima hp abaixo.
+        var hp = f.Pedestal(model).Height;
+        RevitPoint At(double a, double b, double z) => new(node.X + f.OffsetX + a * cos - b * sin, node.Y + f.OffsetY + a * sin + b * cos, node.Z - hp + z);
         var (halfA, halfB) = (f.A / 2, f.B / 2);
         // O pilar nos eixos da sapata; sem folga gravada, a padrão da ADR 0267.
         var (ca, cb) = (-f.OffsetX * cos - f.OffsetY * sin, f.OffsetX * sin - f.OffsetY * cos);
