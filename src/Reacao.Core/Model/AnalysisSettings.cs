@@ -38,6 +38,14 @@ public sealed record PDeltaSettings
 
     /// <summary>Máximo de iterações (1 ou mais); o padrão é o do motor (<c>PDeltaAnalysis.DefaultMaxIterations</c>).</summary>
     public int MaxIterations { get; init; } = 50;
+
+    /// <summary>
+    /// Verdadeiro para uma rigidez geométrica só, a da combinação de maior carga vertical em P-Delta, usada em todos os
+    /// casos, que então se somam (como o caso de P-Delta do SAP2000/ETABS): bem mais rápido, aproximado onde a combinação
+    /// comprime mais um pilar que a de referência. Falso (padrão): cada combinação itera o próprio P-Delta.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] // desligado não muda o arquivo
+    public bool SingleGeometricStiffness { get; init; }
 }
 
 /// <summary>Análise modal (ADR 0050), com os parâmetros de <c>ModalAnalysis.Run</c> e <c>ModalOptions</c> do motor.</summary>
