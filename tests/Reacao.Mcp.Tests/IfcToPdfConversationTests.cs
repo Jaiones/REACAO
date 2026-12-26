@@ -101,9 +101,9 @@ public sealed class IfcToPdfConversationTests
             var ifc = Path.Combine(dir, "arquitetura.ifc");
             File.WriteAllText(ifc, House());
             var s = new DocumentSession();
-            // saída 1: importar o IFC como máscara é na tela (Arquivo > Máscara); o servidor não importa arquivo do usuário
-            Assert.True(s.History.Execute(UnderlayEdits.Add(new ModelUnderlay(ifc, 1, [0, 0], [0, 0, 0]))));
-            exits.Add("importar o IFC como máscara (Arquivo > Máscara)");
+            // "A arquitetura está em ...\arquitetura.ifc": a máscara pelo caminho que o usuário deu
+            Approve(s, $$"""[{"tipo":"mascara","arquivo":{{System.Text.Json.JsonSerializer.Serialize(ifc)}}}]""");
+            Assert.Single(s.Document.Underlays);
 
             var (ops, layout, choice, items, sizing, preSized) = UnderlayTools.IfcStructure(s.Document, null, material, null, null, null, "engaste");
             log.Add($"proposta: {layout.Columns.Count} pilares, {layout.Beams.Count} vigas, {layout.Slabs.Count} lajes, pré-dimensionada {preSized}, {choice.Column}/{choice.Beam}");
@@ -155,6 +155,12 @@ public sealed class IfcToPdfConversationTests
                 // "Flecha das vigas L/350": o limite é do usuário (a nota da barra só cita a Tabela B.1).
                 var beams2 = s.Document.Members.Values.Where(m => m.Start.Z == m.End.Z).Select(m => m.Id);
                 Approve(s, $$"""[{"tipo":"criterio_aco","barras":[{{string.Join(",", beams2)}}],"flecha":350}]""");
+                // "A laje é ligada às vigas a cada 50 cm": trava só a mesa de cima (NBR 8800 5.4.2); a de baixo fica como estava.
+                Approve(s, $$"""[{"tipo":"criterio_aco","barras":[{{string.Join(",", beams2)}}],"lb":0.5,"mesa":"superior"}]""");
+                // "Considere o P-Delta": o critério do cálculo; a imperfeição a diferença pergunta.
+                var second = Proposal.Create(s.Document, "conversa", "", ProposalTools.Read("""[{"tipo":"segunda_ordem"}]"""));
+                log.Add($"segunda_ordem: {string.Join(" | ", second.Changes.Single().Select(c => c.Depois))}");
+                Assert.True(second.Apply(s.History, [0]));
                 var pending = Read(p => DesignTools.Checks(p, limite: 1000)).Barras.Where(b => b.Situacao == "atende com pendência").ToList();
                 log.Add($"pendências: {string.Join(" | ", pending.SelectMany(b => b.Notas).Select(n => n[..Math.Min(70, n.Length)]).Distinct())}");
             }
@@ -181,8 +187,14 @@ public sealed class IfcToPdfConversationTests
             }
             else
             {
-                Approve(s, """[{"tipo":"gerar_ligacoes"}]""");
+                var gen = Proposal.Create(s.Document, "conversa", "", ProposalTools.Read("""[{"tipo":"gerar_ligacoes"}]"""));
+                // O cartão já avisa as articuladas em ponta contínua, antes de aprovar (achado: 23 reprovavam caladas).
+                Assert.Contains(gen.Changes.Single(), c => c.Depois.Contains("articulada(s) em ponta contínua", StringComparison.Ordinal));
+                Assert.True(gen.Apply(s.History, [0]));
                 var l = Read(p => ConnectionTools.Connections(path: p));
+                // Cada reprovada diz o motivo e as duas saídas, para o assistente explicar e propor.
+                Assert.All(l.Ligacoes.Where(x => x.Situacao == "não atende" && x.Tipo != nameof(ColumnBaseConnection)), x => Assert.NotNull(x.Motivo));
+                log.Add($"motivo: {l.Ligacoes.Select(x => x.Motivo).OfType<string>().FirstOrDefault()}");
                 log.Add($"ligações: {l.Ligacoes.Count}, {string.Join(", ", l.Ligacoes.GroupBy(x => x.Situacao).Select(g => $"{g.Count()} {g.Key}"))}; problemas: {string.Join(" | ", l.Ligacoes.Select(x => x.Problema).OfType<string>().Distinct().Take(4))}");
                 // Viga sob a laje é dividida pela malha no cálculo: a ligação da ponta de lá lia só o primeiro trecho e saía "não
                 // verificada" ("a barra apoiada não chega ao nó"); agora as ligações olham as barras inteiras.
@@ -222,27 +234,43 @@ public sealed class IfcToPdfConversationTests
                 l = Read(p => ConnectionTools.Connections(path: p));
                 log.Add($"ligações depois: {string.Join(", ", l.Ligacoes.GroupBy(x => x.Situacao).Select(g => $"{g.Count()} {g.Key}"))}");
                 Assert.DoesNotContain(l.Ligacoes, x => x.Situacao == "não verificada");
-                // As bases que nenhum tipo clássico atende ficam para a janela de Ligações.
-                if (l.Ligacoes.Any(x => x.Situacao == "não atende"))
-                    exits.Add("base de pilar sem tipo clássico que atenda (Análise > Ligações)");
-                // P-Delta, vibração do piso e travamento só da mesa de cima pela laje não têm operação: a nota da barra diz a tela.
-                exits.Add("P-Delta (Análise > P-Delta)");
-                exits.Add("vibração do piso e travamento só da mesa superior pela laje (Modelo > Tipo de barra)");
+                foreach (var x in l.Ligacoes.Where(x => x.Situacao == "não atende"))
+                    log.Add($"reprovada {x.Ligacao} {x.Tipo} nó {x.No}: {x.Aproveitamento} {x.Combinacao} {x.Problema} chapa {x.Chapa} {string.Join(";", x.Parafusos.Select(b => b.ToString()))}");
+                // As bases que reprovam dizem por quê (momento no eixo fraco do pilar estreito) e as saídas. O usuário escolhe
+                // "troque os pilares por HP 250 x 62": a troca e o refazer das ligações vão para a proposta.
+                if (l.Ligacoes.Where(x => x.Situacao == "não atende").ToList() is { Count: > 0 } bases)
+                {
+                    Assert.All(bases, x => Assert.Contains("eixo fraco", x.Motivo ?? "", StringComparison.Ordinal));
+                    log.Add($"motivo da base: {bases[0].Motivo}");
+                    var columns = s.Document.Members.Values.Where(m => m.Start.Z != m.End.Z).Select(m => m.Id);
+                    Approve(s, $$"""[{"tipo":"trocar_secao","barras":[{{string.Join(",", columns)}}],"secao":"HP 250 x 62"}]""");
+                    var redo3 = Proposal.Create(s.Document, "conversa", "", ProposalTools.Read("""[{"tipo":"ligacoes_projeto","modo":"refazer"}]"""));
+                    log.Add($"refazer com os pilares H: {string.Join(" | ", redo3.Changes.Single().Select(c => $"{c.Alvo}: {c.Depois}").Take(4))}");
+                    Assert.True(redo3.Apply(s.History, [0]));
+                    final = Read(p => DesignTools.Checks(p, limite: 1000));
+                    log.Add($"verificações com os pilares H: {Summary(final)}");
+                    Assert.Equal(0, final.Resumo!.NaoAtendem);
+                    l = Read(p => ConnectionTools.Connections(path: p));
+                    log.Add($"ligações com os pilares H: {string.Join(", ", l.Ligacoes.GroupBy(x => x.Situacao).Select(g => $"{g.Count()} {g.Key}"))}");
+                    foreach (var x in l.Ligacoes.Where(x => x.Situacao == "não atende"))
+                        log.Add($"reprovada {x.Ligacao} {x.Tipo} nó {x.No}: {x.Aproveitamento} {x.Motivo}");
+                }
+                Assert.DoesNotContain(l.Ligacoes, x => x.Situacao == "não atende");
+                var pending = Read(p => DesignTools.Checks(p, limite: 1000)).Barras.Where(b => b.Situacao == "atende com pendência").ToList();
+                log.Add($"pendências finais: {string.Join(" | ", pending.SelectMany(b => b.Notas ?? []).Select(n => n[..Math.Min(70, n.Length)]).Distinct())}");
             }
 
-            // Fundações: as medidas são do usuário ou da janela de Fundações (pré-dimensionamento); a conversa só grava e lê.
-            exits.Add("medidas das sapatas, se o usuário não as der (Análise > Fundações)");
+            // "Solo de 200 kPa, fck 25, sapatas a 1 m de profundidade com 0,5 m de terra por cima": o programa dimensiona.
             var supports = s.Document.Supports.Keys.ToList();
-            var column = material == "concreto" ? (0.2, 0.4) : (0.35, 0.35);
-            Approve(s, "[" + string.Join(",", supports.Select(n => $$"""{"tipo":"fundacao","elemento":"sapata","pilares":[{"no":{{n}},"ap":{{F(column.Item1)}},"bp":{{F(column.Item2)}}}],"a":1.4,"b":1.4,"altura":0.5,"fck":25,"solo":200}""")) + "]");
+            var footings = Proposal.Create(s.Document, "conversa", "", ProposalTools.Read("""[{"tipo":"dimensionar_sapatas","solo":200,"fck":25,"aterro":0.5}]"""));
+            log.Add($"dimensionar_sapatas: {string.Join(" | ", footings.Changes.Single().Select(c => $"{c.Alvo}: {c.Depois}").Take(3))}");
+            Assert.True(footings.Apply(s.History, [0]));
             var f = Read(p => FoundationTools.Foundations(p));
-            var js = System.Text.Json.JsonSerializer.Serialize(f.Fundacoes.First(x => x.Situacao != "atende"), ProposalTools.JsonOptions);
+            var js = System.Text.Json.JsonSerializer.Serialize(f.Fundacoes.FirstOrDefault(x => x.Situacao != "atende") ?? f.Fundacoes[0], ProposalTools.JsonOptions);
             log.Add($"fundações: {string.Join(", ", f.Fundacoes.GroupBy(x => x.Situacao).Select(g => $"{g.Count()} {g.Key}"))}; {js[..Math.Min(600, js.Length)]}");
             Assert.Equal(supports.Count, f.Fundacoes.Count);
-            Assert.DoesNotContain(f.Fundacoes, x => x.Situacao == "atende"); // a altura do aterro falta: pendência, nunca "atende"
-            // O aterro sobre a sapata não tem campo na proposta: a nota manda informar, e isso é na janela.
-            if (f.Fundacoes.Any(x => x.Notas?.Any(n => n.Contains("aterro", StringComparison.Ordinal)) == true))
-                exits.Add("altura do aterro sobre as sapatas (Análise > Fundações)");
+            Assert.DoesNotContain(f.Fundacoes, x => x.Situacao == "não atende");
+            log.Add($"notas das fundações: {string.Join(" | ", f.Fundacoes.SelectMany(x => x.Notas ?? []).Distinct())}");
 
             var review = Read(p => DesignTools.Review(p));
             log.Add($"revisão: limpo {review.Limpo}; achados: {string.Join(" | ", review.Achados.Select(a => a.Achado))}; fora: {string.Join(" | ", review.VerificacoesOmitidas.Fora)}");
@@ -252,7 +280,7 @@ public sealed class IfcToPdfConversationTests
             log.Add($"pdf: {new FileInfo(file).Length} bytes");
             log.AddRange(exits.Select(e => "saída: " + e));
             // Onde o usuário sai da conversa (docs/assistente-baterias.md, "Projeto de ponta a ponta"): a lista não pode crescer sem a documentação.
-            Assert.Equal(material == "concreto" ? 4 : 6, exits.Count);
+            Assert.Equal(material == "concreto" ? 1 : 0, exits.Count);
         }
         finally
         {

@@ -73,9 +73,21 @@ public sealed record PieceOp(int[] Barras, string? Nome = null) : ProposalOperat
 /// </summary>
 public sealed record GenerateConnectionsOp(bool Soldada = false, bool Rigida = false, int[]? Nos = null, bool Emendas = false) : ProposalOperation
 {
-    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d) =>
-        [.. Build(d).Select(c => new ProposalChange($"ligação {c.Id} no nó {c.Node}", "—",
+    public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
+    {
+        var made = Build(d);
+        List<ProposalChange> changes = [.. made.Select(c => new ProposalChange($"ligação {c.Id} no nó {c.Node}", "—",
             $"{Kind(c)}: barra {c.SupportedMember}" + (c.SupportingMember == 0 ? "" : $" na barra {c.SupportingMember}")))];
+        // O gerador põe articulada onde não há modelo rígido pronto (alma do pilar, alma da viga): a ligação reprova pelo
+        // momento do cálculo. A janela de Ligações avisa (ConnectionGenerator.Mismatches); o cartão avisa antes de aprovar.
+        var mismatches = ConnectionGenerator.Mismatches(ModelBridge.ToModel(d), [.. d.Connections, .. made])
+            .Where(x => x.Kind == ConnectionMismatchKind.PinnedOnContinuousEnd && made.Any(c => c.Id == x.Connection)).ToList();
+        if (mismatches.Count > 0)
+            changes.Add(new ProposalChange("observação", "—",
+                $"{mismatches.Count} ligação(ões) articulada(s) em ponta contínua no cálculo (barras {SteelCriterionOp.Ranges([.. mismatches.Select(x => x.Member).Distinct()])}): "
+                + "não há modelo rígido pronto ali (alma do pilar ou da viga) e elas vão reprovar pelo momento. Confirme com o usuário: soltar essas pontas (alterar_barras com rotulas) ou fazer a ligação rígida na janela de Ligações."));
+        return changes;
+    }
 
     internal override EditCommand ToEdit(ModelDocument d) => ConnectionEdits.AddAll(Build(d));
 
