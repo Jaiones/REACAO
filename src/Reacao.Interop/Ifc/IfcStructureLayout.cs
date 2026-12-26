@@ -153,7 +153,11 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                     stations.Add(along[j]);
                 }
 
-                var at = stations.Select(s => (X: a.X + ux * s, Y: a.Y + uy * s)).ToList();
+                // a ponta da viga é o próprio ponto do pilar, não a projeção dele no eixo (a fração de milímetro entre os dois
+                // virava dois nós no modelo, com o pilar solto)
+                var at = stations.Select(s => (X: a.X + ux * s, Y: a.Y + uy * s))
+                    .Select(q => points.Where(p => double.Hypot(p.X - q.X, p.Y - q.Y) < Merge).OrderBy(p => double.Hypot(p.X - q.X, p.Y - q.Y))
+                        .Select(p => ((double X, double Y)?)p).FirstOrDefault() ?? q).ToList();
                 at.ForEach(Add);
                 for (var j = 1; j < at.Count; j++)
                     if (double.Hypot(at[j].X - at[j - 1].X, at[j].Y - at[j - 1].Y) >= Merge)

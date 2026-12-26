@@ -246,16 +246,17 @@ public static class IfcStructureProposal
     {
         var (dx, dy) = (b.X2 - b.X1, b.Y2 - b.Y1);
         var len = b.Length;
+        // o corte vai no pé do pilar, não na projeção dele no eixo: a uns milímetros dali sairiam dois nós e o pilar solto
         var cuts = layout.Columns.Where(c => Math.Abs(c.Bottom - b.Z) < Near)
-            .Select(c => (T: ((c.X - b.X1) * dx + (c.Y - b.Y1) * dy) / (len * len), c))
+            .Select(c => (T: ((c.X - b.X1) * dx + (c.Y - b.Y1) * dy) / (len * len), c.X, c.Y))
             .Where(p => p.T * len > Near && (1 - p.T) * len > Near
-                && double.Hypot(b.X1 + p.T * dx - p.c.X, b.Y1 + p.T * dy - p.c.Y) < Near)
-            .Select(p => p.T).Distinct().Order().ToList();
-        var start = 0.0;
-        foreach (var t in cuts.Append(1.0))
+                && double.Hypot(b.X1 + p.T * dx - p.X, b.Y1 + p.T * dy - p.Y) < Near)
+            .DistinctBy(p => (Math.Round(p.X, 3), Math.Round(p.Y, 3))).OrderBy(p => p.T).ToList();
+        var (x0, y0) = (b.X1, b.Y1);
+        foreach (var (_, x, y) in cuts.Append((1.0, b.X2, b.Y2)))
         {
-            yield return b with { X1 = b.X1 + start * dx, Y1 = b.Y1 + start * dy, X2 = b.X1 + t * dx, Y2 = b.Y1 + t * dy };
-            start = t;
+            yield return b with { X1 = x0, Y1 = y0, X2 = x, Y2 = y };
+            (x0, y0) = (x, y);
         }
     }
 
