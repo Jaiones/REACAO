@@ -241,8 +241,31 @@ public sealed partial class ConcreteMemberDesigner
             }
         }
 
+        // Balanço (sacada): numa direção sem apoio nas duas bordas, a armadura de cima dessa direção é a de distribuição sobre o
+        // balanço inteiro, com a maior entre a exigida, 20 % da principal e 0,9 cm²/m (20.1). Antes não saía nenhuma barra, e
+        // junto do pilar a laje tem momento também nessa direção.
+        if (anyHeld)
+        {
+            foreach (var alongX in new[] { true, false })
+            {
+                var (lo, hi, lo2, hi2) = alongX ? (rect.X0, rect.X1, rect.Y0, rect.Y1) : (rect.Y0, rect.Y1, rect.X0, rect.X1);
+                if (Held(alongX, lo) || Held(alongX, hi) || !(Held(!alongX, lo2) || Held(!alongX, hi2)))
+                    continue;
+                var (own, main) = alongX ? (tx, ty) : (ty, tx);
+                var need = Math.Max(Math.Max(own?.AreaPerMeter ?? 0, 0.2 * (main?.AreaPerMeter ?? 0)), SecondaryMinimum);
+                var layer = own is not null && own.AreaPerMeter >= need - 1e-12 && own.Spacing <= SlabDetailing.MaxSpacing(h, own.Diameter, false)
+                    ? own : SlabDetailing.Choose(need, h, main: false);
+                if (layer is null) continue;
+                var z = alongX ? top - layer.Diameter / 2 : top - (tx?.Diameter ?? 0) - layer.Diameter / 2;
+                Mesh("N5", layer, alongX, z, SlabDetailing.SupportExtension);
+            }
+        }
+
         return new MemberRebars(plateId, cover, Distinct(list));
     }
+
+    /// <summary>Armadura de distribuição mínima da laje armada numa direção, m²/m (20.1: 0,9 cm²/m).</summary>
+    public const double SecondaryMinimum = 0.9e-4;
 
     // Uma marca = um φ e um comprimento (a folha do Revit ajusta o vergalhão pela marca): o primeiro conjunto de cada
     // marca a mantém e os de outro φ ou comprimento (ao cm) viram "N1-2", "N1-3"..., na ordem em que saem.

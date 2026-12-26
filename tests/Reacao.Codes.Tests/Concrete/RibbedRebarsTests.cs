@@ -53,6 +53,43 @@ public class RibbedRebarsTests
     }
 
     [Fact]
+    public void Solid_region_top_bars_hook_at_the_slab_edge_and_bottom_bars_take_its_positive()
+    {
+        // Região de 0 a 1,2 m no canto da laje: as barras de cima viram para baixo (gancho de 90°, perna h − 2c − φ) só na
+        // ponta da borda da laje (x = 0, y = 0); a outra ponta, dentro da laje, segue reta. Embaixo, N9/N10 com 4 cm²/m.
+        var r = ConcreteMemberDesigner.RibbedRebars(Model(), 1, 1.2e-4, 1.0e-4, 10e-4, solidBottomPerMeter: 4e-4)!;
+        var (n7, n8) = (r.Bars.Single(b => b.Mark == "N7"), r.Bars.Single(b => b.Mark == "N8"));
+        foreach (var bar in new[] { n7, n8 })
+        {
+            Assert.Equal(3, bar.Points.Count);
+            Assert.Equal(0.26 - 2 * r.Cover - bar.Diameter, bar.Points[1].Z - bar.Points[0].Z, 9);
+            Assert.Equal(r.Cover, bar.Points[0].X + bar.Points[0].Y - (bar == n7 ? bar.Points[0].Y : bar.Points[0].X), 9);
+        }
+
+        var n9 = r.Bars.Single(b => b.Mark == "N9");
+        Assert.True(Math.PI * n9.Diameter * n9.Diameter / 4 / n9.Spacing >= 4e-4);
+        Assert.True(n9.Points.All(p => p.Z < 3)); // embaixo
+        Assert.Contains(r.Bars, b => b.Mark == "N10");
+        Assert.DoesNotContain(ConcreteMemberDesigner.RibbedRebars(Model(), 1, 1.2e-4, 1.0e-4, 10e-4)!.Bars, b => b.Mark == "N9");
+    }
+
+    [Fact]
+    public void Hooked_solid_top_grows_until_it_anchors_in_the_room_left()
+    {
+        // 9.4.2.5: com gancho, ℓb,nec = 0,7·ℓb·As,calc/As,ef. Com folga, fica a calculada; com 25 cm até a face do pilar,
+        // As,ef = As,calc·0,7·ℓb/0,25 para o φ que sai (φ12,5: ℓb ≈ 42 cm em C30, 11,7 cm²/m). Com 17,5 cm nenhuma bitola
+        // cabe no espaçamento de 10 cm com o mínimo de 0,3·ℓb: não atende.
+        var concrete = new ConcreteDesignParameters(30);
+        Assert.Equal((5e-4, true), ConcreteMemberDesigner.HookedSolidTop(5e-4, 0.26, 2.0, concrete));
+        var (area, fits) = ConcreteMemberDesigner.HookedSolidTop(10e-4, 0.26, 0.25, concrete);
+        var phi = SlabDetailing.Choose(area, 0.26, main: true, [.. SlabDetailing.Standard, 0.020])!.Diameter;
+        Assert.True(fits);
+        Assert.Equal(10e-4 * 0.7 * Anchorage.Basic(phi, concrete) / 0.25, area, 9);
+        Assert.True(0.7 * Anchorage.Basic(phi, concrete) * 10e-4 / area <= 0.25 + 1e-9);
+        Assert.False(ConcreteMemberDesigner.HookedSolidTop(10e-4, 0.26, 0.175, concrete).Fits);
+    }
+
+    [Fact]
     public void Solid_slab_is_not_a_ribbed_slab() =>
         Assert.Null(ConcreteMemberDesigner.RibbedRebars(SolidModel(), 1, 1e-4, 1e-4));
 

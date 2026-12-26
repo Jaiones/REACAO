@@ -123,7 +123,7 @@ public static class RevitRebars
                 return s;
             // A mesma escolha do módulo de concreto: a maior entre a de cálculo e a mínima, em cada direção e face.
             (double, double, double, double)? required = flexure.TryGetValue(s.Number, out var r) ? (r.AsBottomX, r.AsBottomY, r.AsTopX, r.AsTopY) : null;
-            var found = ribbed.TryGetValue(s.Number, out var rib) ? ConcreteMemberDesigner.RibbedRebars(model, s.Number, rib.AsPositive, rib.AsNegative, rib.SolidAs, moments, neighbours)
+            var found = ribbed.TryGetValue(s.Number, out var rib) ? ConcreteMemberDesigner.RibbedRebars(model, s.Number, rib.AsPositive, rib.AsNegative, rib.SolidAs, moments, neighbours, rib.SolidAsBottom)
                 : ConcreteMemberDesigner.SlabRebars(model, s.Number, required, moments, neighbours);
             // Laje rebaixada fica na folha do mesmo nível, e a tabela soma por posição.
             var top = s.Outline[0].Z;
