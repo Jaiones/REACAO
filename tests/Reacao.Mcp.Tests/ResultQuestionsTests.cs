@@ -1,3 +1,4 @@
+using Reacao.Editor.Assistant;
 using Reacao.Editor.Session;
 using Reacao.Mcp.Tools;
 using Xunit;
@@ -10,6 +11,7 @@ namespace Reacao.Mcp.Tests;
 /// momento" e "o que muda se o vento for 40 m/s". Cada resposta traz a barra, a combinação e o item da norma, com os
 /// números da aba de verificações; nada é calculado pelo assistente. Galpão pequeno de 10 × 10 m com vento da NBR 6123.
 /// </summary>
+[Collection(nameof(AnalysisCacheTests))]
 public sealed class ResultQuestionsTests
 {
     private const string Wind = """{"tipo":"gerar_vento","v0":{v0},"cpi":[0],"direcoes":[0,90],"categoria":"II"}""";
@@ -44,7 +46,10 @@ public sealed class ResultQuestionsTests
     [Fact]
     public void Perguntas_em_sequencia_reaproveitam_o_calculo()
     {
-        var path = Shed.Value;
+        // Cópia só deste teste: outro teste da classe pode já ter calculado o arquivo do galpão, e aí a primeira pergunta
+        // também sairia do cálculo guardado.
+        var path = Path.Combine(Path.GetDirectoryName(Shed.Value)!, Guid.NewGuid() + Path.GetExtension(Shed.Value));
+        File.Copy(Shed.Value, path);
         var times = new List<(string What, double Ms)>();
         T Timed<T>(string what, Func<T> run)
         {
@@ -55,13 +60,14 @@ public sealed class ResultQuestionsTests
         }
 
         var column = Timed("pilar mais crítico (calcula)", () => DesignTools.Checks(path, limite: 1, funcao: "pilar")).Barras.Single();
+        var analysis = AssistantReports.Analyze(ReadTools.Open(path).Document);
         Timed("de onde veio o momento", () => DesignTools.ForceOrigin(column.No, path: path));
         Timed("todas as verificações", () => DesignTools.Checks(path, limite: 40));
+        // Refeita a análise, o objeto seria outro. Tempo não serve de prova: com a máquina do CI cheia, a segunda passava da primeira.
+        Assert.Same(analysis, AssistantReports.Analyze(ReadTools.Open(path).Document));
         Timed("vento de 40 m/s", () => ProposalTools.Analyze(ProposalTools.Read("[" + Wind.Replace("{v0}", "40") + "]"), path));
         foreach (var (what, ms) in times)
             TestContext.Current.TestOutputHelper?.WriteLine($"{what}: {ms:0} ms");
-        // com o cálculo guardado, a segunda pergunta não refaz a análise: fica bem abaixo da primeira
-        Assert.True(times[1].Ms < times[0].Ms, string.Join("; ", times.Select(t => $"{t.What} {t.Ms:0} ms")));
     }
 
     [Fact]

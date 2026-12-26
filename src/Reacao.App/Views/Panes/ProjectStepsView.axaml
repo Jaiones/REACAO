@@ -5,6 +5,10 @@
              x:Class="Reacao.App.Views.Panes.ProjectStepsView"
              x:DataType="p:ProjectStepsViewModel"
              Background="{DynamicResource R.Bg1}">
+  <UserControl.Styles>
+    <!-- A primeira etapa por fazer ganha contorno: é o próximo passo depois de aprovar a estrutura. -->
+    <Style Selector="Border.next"><Setter Property="BorderThickness" Value="2" /></Style>
+  </UserControl.Styles>
   <ScrollViewer>
     <StackPanel Margin="16,12" Spacing="8" MaxWidth="820" HorizontalAlignment="Left">
       <TextBlock Text="{l:Tr steps.title}" FontSize="16" FontWeight="SemiBold" />
@@ -15,7 +19,8 @@
       <ItemsControl ItemsSource="{Binding Rows}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="p:ProjectStepRow">
-            <Border Background="{DynamicResource R.Bg2}" CornerRadius="6" Padding="12,8" Margin="0,0,0,6">
+            <Border Background="{DynamicResource R.Bg2}" CornerRadius="6" Padding="12,8" Margin="0,0,0,6"
+                    BorderBrush="{DynamicResource R.Accent}" BorderThickness="0" Classes.next="{Binding IsNext}">
               <Grid ColumnDefinitions="28,*,Auto">
                 <TextBlock Text="✓" FontSize="15" Foreground="#2FB36B" VerticalAlignment="Center" IsVisible="{Binding Done}" />
                 <TextBlock Text="{Binding Number}" FontSize="13" Classes="mute" VerticalAlignment="Center" IsVisible="{Binding !Done}" />

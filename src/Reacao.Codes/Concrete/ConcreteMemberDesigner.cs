@@ -156,6 +156,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         List<(string Combination, SectionForces F)> stations, StructuralModel model, IDesignForces forces, ConcreteCriteria criteria, List<MemberCheck> flexures, double cross = 0)
     {
         var d = h - edge;
+        if (flange is null && DeepBeam(model, m, h, d).Simple)
+            return DeepBeamChecks(model, m, b, h, concrete, stations, forces);
         var ac = flange is null ? b * h : b * h + (flange.Width - b) * flange.Thickness;
         var maxAs = 0.04 * ac;
         var checks = new List<MemberCheck>();
@@ -263,6 +265,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         notes.AddRange(Suspension(model, m, h, forces));
         notes.AddRange(CoarseSlabMesh(model, m));
+        if (DeepBeam(model, m, h, d).Issue is { } deep)
+            notes.Add(deep);
         checks.AddRange(WebHoles(m, h, criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn), stations, notes));
 
         // Compressão relevante pede flexo-compressão (17.2.5), que a viga não faz: não verificada, em vez de "atende".
@@ -376,6 +380,105 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
     private static bool IsRole(StructuralModel model, Member o, MemberRole role) => IsConcrete(o.Material) && model.EffectiveDesign(o).Role == role;
 
+    /// <summary>
+    /// Viga-parede biapoiada (ℓ/h &lt; 2, 22.4.1) pelo modelo de bielas e tirantes de <see cref="Beams.DeepBeam.SimplySupported"/>,
+    /// na combinação última que governa: banzo comprimido com fcd1, biela entre 0,57 e 2 (22.3.1) e, no apoio, tensão
+    /// vertical e biela contra fcd3 (22.4.3). A flexão e a cortante de viga esbelta não valem e ficam de fora. A largura
+    /// do apoio é a do pilar na direção do vão; sem pilar, a espessura da viga, com nota. Momento Md = maior positivo e
+    /// R = maior cortante nas pontas. A armadura (tirante distribuído em 0,15·h, ancoragem sem gancho vertical, malha de
+    /// 0,075 % de b por face) não sai no detalhamento automático: pendência VIGA_PAREDE_DETALHAMENTO.
+    /// </summary>
+    private static MemberCheckResult DeepBeamChecks(StructuralModel model, Member m, double b, double h, ConcreteDesignParameters concrete,
+        List<(string Combination, SectionForces F)> stations, IDesignForces forces)
+    {
+        var notes = new List<CriteriaIssue>();
+        var supports = new[] { m.Start, m.End }.Select(n => ColumnSupport(model, m, n, forces)).Select(s => s.Outer + s.Inner).ToList();
+        var width = supports.Min();
+        if (width <= 1e-9)
+        {
+            width = b;
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_PAREDE_APOIO",
+                $"Apoio sem pilar de concreto: a tensão no apoio (22.4.3) foi conferida com largura igual à espessura, {b * 100:0.#} cm."));
+        }
+
+        (string Combination, SectionForces F, DeepBeamResult R, double U)? worst = null;
+        foreach (var group in stations.GroupBy(s => s.Combination))
+        {
+            var list = group.OrderBy(s => s.F.X).ToList();
+            var md = list.Max(s => s.F.My);
+            var reaction = Math.Max(Math.Abs(list[0].F.Vz), Math.Abs(list[^1].F.Vz));
+            if (md <= 0 || reaction <= 0)
+                continue;
+            var r = Beams.DeepBeam.SimplySupported(m.Length, h, b, md, reaction, width, concrete);
+            var d = r.EffectiveHeight - r.TieZone / 2;
+            var u = new[] { 2 * md / (b * r.Fcd1) / (d * d), 0.57 / Math.Max(r.TanTheta, 1e-9), r.NodeStress / r.Fcd3, r.StrutStress / r.Fcd3 }.Max();
+            if (worst is null || u > worst.Value.U)
+                worst = (group.Key, list.MaxBy(s => s.F.My).F, r, u);
+        }
+
+        notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_PAREDE_DETALHAMENTO",
+            "Viga-parede (22.4) dimensionada por bielas e tirantes: o tirante distribuído em 0,15·h, a ancoragem sem gancho vertical (22.4.4.2) e a malha mínima de 0,075 % de b por face (22.4.4.1 e 22.4.4.3) não saem no detalhamento automático nem na lista de ferros."));
+        if (worst is not { } w)
+        {
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_PAREDE",
+                "Viga-parede sem momento positivo nas combinações últimas: o modelo de bielas e tirantes não se aplica, nada a verificar."));
+            return new MemberCheckResult(m.Id, null, [], notes);
+        }
+
+        var res = w.R;
+        var check = new MemberCheck("VIGA_PAREDE", "Viga-parede por bielas e tirantes", Norm with { Item = "22.3 e 22.4" }, w.Combination, w.F.X, w.U,
+            Step("VIGA_PAREDE", "Banzo, biela e apoio", "y ≤ d; 0,57 ≤ tg θ ≤ 2; R/(b·c) ≤ fcd3; σbiela ≤ fcd3", w.U,
+                Sym("ℓ", m.Length, "m", "vão"), Sym("h", res.EffectiveHeight, "m", "altura considerada (até o vão)"),
+                Sym("u", res.TieZone, "m", "faixa do tirante, 0,15·h"), Sym("a", res.Lever, "m", "braço da carga, Md/R"),
+                Sym("y", res.Compression, "m", "altura do banzo comprimido"), Sym("z", res.Arm, "m", "braço entre tirante e banzo"),
+                Sym("tg θ", res.TanTheta, "", "inclinação da biela"), Sym("FSd", res.Tie, "kN", "força no tirante"),
+                Sym("As", res.As, "m²", "armadura do tirante, FSd/fyd"), Sym("c", width, "m", "largura do apoio"),
+                Sym("σapoio", res.NodeStress, "kPa", "tensão vertical no apoio"), Sym("σbiela", res.StrutStress, "kPa", "tensão na biela junto ao apoio"),
+                Sym("fcd1", res.Fcd1, "kPa", "bielas prismáticas"), Sym("fcd3", res.Fcd3, "kPa", "nó CCT"),
+                Sym("As,malha", Beams.DeepBeam.MeshMinimumPerFace(b), "m²/m", "mínima por face, horizontal e vertical")))
+        { Forces = w.F };
+        return new MemberCheckResult(m.Id, null, [check], notes);
+    }
+
+    // Viga-parede (22.4): ℓ/h < 2 na biapoiada e < 3 na contínua; balanço com ℓ ≤ d é consolo (22.5). A flexão e a cortante
+    // de viga esbelta dão armadura a menos nelas, então a barra sai não verificada. O vão segue pelas barras alinhadas até um
+    // apoio ou pilar. shortcut: nó sobre parede de cascas ou sobre viga transversal não encerra o vão de quem continua.
+    private static (CriteriaIssue? Issue, bool Simple) DeepBeam(StructuralModel model, Member m, double h, double d)
+    {
+        var supported = model.Supports.Select(s => s.Node.Id).ToHashSet();
+        var span = m.Length;
+        (bool Free, bool Continues) Follow(Member at, Node n)
+        {
+            for (var seen = new HashSet<int> { at.Id }; ;)
+            {
+                var here = model.Members.Where(o => o.Id != at.Id && (o.Start.Id == n.Id || o.End.Id == n.Id)).ToList();
+                var dir = Along(at, n);
+                var next = here.FirstOrDefault(o => IsConcrete(o.Material) && Vector3.Dot(Along(o, n), dir) < -0.98);
+                if (supported.Contains(n.Id) || here.Any(o => IsRole(model, o, MemberRole.Column) || Math.Abs(Along(o, n).Z) > 0.7))
+                    return (false, next is not null);
+                if (next is null || !seen.Add(next.Id))
+                    return (here.Count == 0, false);
+                span += next.Length;
+                (at, n) = (next, next.Start.Id == n.Id ? next.End : next.Start);
+            }
+        }
+
+        var (a, b) = (Follow(m, m.Start), Follow(m, m.End));
+        var ratio = span / h;
+        if (a.Free || b.Free)
+            return (a.Free && b.Free || span > d ? null
+                : new CriteriaIssue(CriteriaIssueKind.Error, "VIGA_PAREDE",
+                    $"Balanço de {span:0.##} m com altura útil de {d:0.##} m: é consolo (22.5), e a conta de viga esbelta não vale (barra não verificada). Use o cálculo de consolo do módulo Concreto."), false);
+        var limit = a.Continues || b.Continues ? 3 : 2;
+        if (ratio >= limit)
+            return (null, false);
+        // Biapoiada numa barra só (vão = comprimento): bielas e tirantes (DeepBeamChecks); contínua, ainda não.
+        if (limit == 2 && Math.Abs(span - m.Length) < 1e-6)
+            return (null, true);
+        return (new CriteriaIssue(CriteriaIssueKind.Error, "VIGA_PAREDE",
+            $"Vão de {span:0.##} m com altura de {h:0.##} m: ℓ/h = {ratio:0.##}, abaixo de {limit}, é viga-parede (22.4). A flexão e a cortante de viga esbelta dão armadura a menos, e o modelo de bielas e tirantes da contínua não foi feito (barra não verificada)."), false);
+    }
+
     private static Vector3 Along(Member o, Node from)
     {
         var (a, b) = o.Start.Id == from.Id ? (o.Start, o.End) : (o.End, o.Start);
@@ -385,8 +488,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     /// <summary>
     /// Furos na alma (formato 47) pela 13.2.5.1: distância mínima à face (5 cm e 2·c, obrigatória) e as condições a, b e
     /// c que dispensam a verificação da seção remanescente. Furo que não cumpre a distância reprova; furo dispensado
-    /// atende; os outros ficam com a pendência FURO_SECAO_REMANESCENTE, porque a seção furada não é verificada. A zona
-    /// tracionada vem do sinal do maior momento na seção do furo. shortcut: distância ao apoio medida do nó, e não da face
+    /// atende; os outros ficam com a distância à face conferida e a pendência FURO_SECAO_REMANESCENTE, porque a seção
+    /// furada não é verificada. A zona tracionada vem do sinal do maior momento na seção do furo e da linha neutra no
+    /// limite de 14.6.4.3. shortcut: distância ao apoio medida do nó, e não da face
     /// do pilar; a condição d (armadura não cortada) fica com quem detalha, como em <see cref="BeamHoles.Check"/>.
     /// </summary>
     private static IEnumerable<MemberCheck> WebHoles(Member m, double h, double cover, List<(string Combination, SectionForces F)> stations,
@@ -402,18 +506,24 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 .DefaultIfEmpty(double.PositiveInfinity).Min();
             var x = stations.MinBy(s => Math.Abs(s.F.X - o.Position)).F.X;
             var at = stations.Where(s => Math.Abs(s.F.X - x) < 1e-9).MaxBy(s => Math.Abs(s.F.My));
-            var tension = at.F.My >= 0 ? o.Offset < 0 : o.Offset > 0;  // My positivo traciona a face de baixo
+            // Zona tracionada: o furo inteiro abaixo da linha neutra, tomada no limite de ductilidade x = 0,45·d (14.6.4.3),
+            // o maior x da viga; My positivo traciona a face de baixo e Offset positivo sobe. Furo no eixo cabe quando a
+            // borda de cima dele fica a 0,45·d ou mais da face comprimida.
+            var d = h - cover - 0.015;
+            var fromCompressed = h / 2 - (at.F.My >= 0 ? o.Offset : -o.Offset) - o.Height / 2;
+            var tension = fromCompressed >= 0.45 * d - 1e-9;
             var toFace = Math.Max(h / 2 - Math.Abs(o.Offset) - o.Height / 2, 0);
             var toSupport = Math.Max(Math.Min(o.Position, m.Length - o.Position) - o.Width / 2, 0);
             var r = BeamHoles.Check(new BeamHole(Math.Max(o.Width, o.Height), toFace, toSupport, Math.Max(gap, 1e-9), tension), h, cover);
             var u = toFace > 0 ? face / toFace : double.PositiveInfinity;
-            if (!r.Allowed || r.Exempt)
-                yield return new MemberCheck("FURO.nbr6118", $"Furo na alma em x = {o.Position:0.##} m", Norm with { Item = "13.2.5.1" }, at.Combination, o.Position, u,
-                    Step("FURO.nbr6118", r.Allowed ? "Furo dispensado da verificação da seção remanescente" : "Distância do furo à face", "dface ≥ máx(5 cm; 2·c)", u,
+            // A distância à face sai sempre como verificação (assim não fica a nota genérica de furo não verificado); sem a
+            // dispensa, fica também a pendência da seção remanescente.
+            yield return new MemberCheck("FURO.nbr6118", $"Furo na alma em x = {o.Position:0.##} m", Norm with { Item = "13.2.5.1" }, at.Combination, o.Position, u,
+                    Step("FURO.nbr6118", r.Allowed && r.Exempt ? "Furo dispensado da verificação da seção remanescente" : "Distância do furo à face", "dface ≥ máx(5 cm; 2·c)", u,
                         Sym("dface", toFace, "m", "da borda do furo à face mais próxima"), Sym("c", cover, "m", "cobrimento nominal"),
                         Sym("ϕfuro", Math.Max(o.Width, o.Height), "m", "maior medida do furo"), Sym("dapoio", toSupport, "m", "do furo ao nó do apoio")))
                 { Forces = at.F };
-            else
+            if (r.Allowed && !r.Exempt)
                 pending.Add($"x = {o.Position:0.##} m (falha {string.Join(", ", r.Failed)})");
         }
 

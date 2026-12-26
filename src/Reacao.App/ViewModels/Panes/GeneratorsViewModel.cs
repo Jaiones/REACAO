@@ -216,6 +216,11 @@ public sealed partial class GeneratorsViewModel : Document
             ShedRidgeText = "9";
         else if (!value && ShedRidgeText == "9")
             ShedRidgeText = "7,5";
+        // Tesoura de uma água com banzos paralelos: com 1,5 m a diagonal fica a menos de 30° do banzo (domínio do nó de tubo).
+        if (value && ShedTrussDepthText == "1,5")
+            ShedTrussDepthText = "2,5";
+        else if (!value && ShedTrussDepthText == "2,5")
+            ShedTrussDepthText = "1,5";
         void Swap(string from, string to, Func<Section?> get, Action<Section> set)
         {
             if (get()?.Name == (value ? from : to) && Catalogued(value ? to : from) is { } x)
@@ -347,6 +352,27 @@ public sealed partial class GeneratorsViewModel : Document
             BeamSection = DefaultSection();
         if (BraceSection?.Name == TowerBrace)
             BraceSection = DefaultBrace();
+    }
+
+    // Pórtico plano e espacial da galeria: o pilar de 4,5 m em W 310 x 32,7 (r_y 1,9 cm) passava do L/r 200 no eixo fraco
+    // (105 %), que no modelo não tem travamento; o W 200 x 26,6 (r_y 3,3 cm) atende e é mais leve (GalleryOtherDefaultsTests).
+    // A viga de 8 m também comprime um pouco (pórtico com vento), e o limite de 200 vale para ela (decisão do João, 26/12):
+    // em W 310 x 32,7 dava 187 %; o W 200 x 35,9 (r_y 4,1 cm) é o mais leve do catálogo que atende (98 %, sondados W 250/310 até 52 kg/m).
+    private const string FrameColumn = "W 200 x 26,6";
+    private const string FrameBeam = "W 200 x 35,9";
+
+    /// <summary>Troca só os padrões de pilar e viga (nunca a escolha do usuário) ao entrar no pórtico ou sair dele.</summary>
+    private void ApplyFrameDefaults()
+    {
+        var frame = IsFrame || IsSpace && !IsSteel;
+        if (frame && ColumnSection == DefaultSection() && Catalogued(FrameColumn) is { } c)
+            ColumnSection = c;
+        else if (!frame && ColumnSection?.Name == FrameColumn)
+            ColumnSection = DefaultSection();
+        if (frame && BeamSection == DefaultSection() && Catalogued(FrameBeam) is { } b)
+            BeamSection = b;
+        else if (!frame && BeamSection?.Name == FrameBeam)
+            BeamSection = DefaultSection();
     }
 
     private IReadOnlyList<GeneratorEdits.TrussLine> TowerLines()
@@ -506,7 +532,7 @@ public sealed partial class GeneratorsViewModel : Document
         {
             GeneratorEdits.ShedLines(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, i.SagRods, i.Girts, ShedGableEnds, i.Posts, i.Naves, i.MezzW, i.MezzH,
                 CraneHeight, monoSlope: ShedMonoSlope);
-            if (ShedTruss && (i.Naves > 1 || ShedGableEnds || ShedMonoSlope || i.MezzW > 0 || ShedCrane || Num(ShedTrussDepthText) is not (> 0 and var depth) || depth >= i.Eave))
+            if (ShedTruss && (i.Naves > 2 || i.MezzW > 0 || ShedCrane || Num(ShedTrussDepthText) is not (> 0 and var depth) || depth >= i.Eave))
                 return L["gen.shed.truss.invalid"];
             return ShedCrane && CraneInput is null ? L["gen.crane.invalid"] : null;
         }
@@ -696,7 +722,6 @@ public sealed partial class GeneratorsViewModel : Document
         Section? Catalog(string name) => ProfileCatalogs.FindAll(name).FirstOrDefault(p => p.Designation == name) is { } p ? Add(p.ToCoreSection()) : null;
         if (value)
         {
-            ShedGableEnds = false;
             if (BeamSection?.Name != RoofChord && Catalog(RoofChord) is { } c)
                 BeamSection = c;
             if (WebSection is null && Catalog(RoofWeb) is { } w)
@@ -715,8 +740,10 @@ public sealed partial class GeneratorsViewModel : Document
 
     partial void OnKindChanged(GeneratorKind value)
     {
+        ApplyFrameDefaults(); // volta o pilar do pórtico antes, para os outros padrões o reconhecerem como padrão
         ApplyKindDefaults();
         ApplyTowerDefaults();
+        ApplyFrameDefaults();
         ApplyWalkwayDefaults();
     }
 
@@ -735,9 +762,9 @@ public sealed partial class GeneratorsViewModel : Document
         if (IsSteel)
         {
             var (frame, purlin, brace) = (DefaultSection(), DefaultPurlin(), DefaultBrace());
-            if (ColumnSection == frame && Listed(SteelColumn) is { } c)
+            if ((ColumnSection == frame || ColumnSection?.Name == FrameColumn) && Listed(SteelColumn) is { } c)
                 ColumnSection = c;
-            if (BeamSection == frame && Listed(SteelGirder) is { } g)
+            if ((BeamSection == frame || BeamSection?.Name == FrameBeam) && Listed(SteelGirder) is { } g)
                 BeamSection = g;
             if (PurlinSection == purlin && Listed(SteelSecondary) is { } p)
                 PurlinSection = p;
@@ -754,6 +781,7 @@ public sealed partial class GeneratorsViewModel : Document
             PurlinSection = DefaultPurlin();
         if (BraceSection?.Name == SteelBrace)
             BraceSection = DefaultBrace();
+        ApplyFrameDefaults();
     }
 
     /// <summary>
@@ -830,8 +858,10 @@ public sealed partial class GeneratorsViewModel : Document
         CraneSection = Kept(nameof(CraneSection)) ?? BeamSection;
         CraneMode ??= CraneOperations[0];
         Material = Materials.FirstOrDefault(m => m.Name == _chosenMaterial?.Name) ?? Materials.FirstOrDefault();
+        ApplyFrameDefaults(); // volta o pilar do pórtico antes, para os outros padrões o reconhecerem como padrão
         ApplyKindDefaults();
         ApplyTowerDefaults();
+        ApplyFrameDefaults();
         ApplyWalkwayDefaults();
     }
 
@@ -860,7 +890,7 @@ public sealed partial class GeneratorsViewModel : Document
                     ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts, i.Naves, i.MezzW, i.MezzH, steelSheeting: ShedSteelSheeting, crane: CraneInput, monoSlope: ShedMonoSlope);
                 if (ShedTruss)
                     shed = GeneratorEdits.TrussRafters(shed, Origin!.Value, i.Span, i.Bays, i.Eave, Num(ShedTrussDepthText)!.Value, TrussPattern.Pratt,
-                        BeamSection!, WebSection ?? BraceSection!, Material!);
+                        BeamSection!, WebSection ?? BraceSection!, Material!, i.Naves, GablePostSection ?? ColumnSection);
                 var roofLoad = false;
                 var done = _execute(shed with { Apply = d =>
                 {

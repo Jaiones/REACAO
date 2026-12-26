@@ -24,6 +24,15 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Madeira colada: as resistências passam a levar o k_mod3 = 0,95 das emendas dentadas (NBR 7190-1:2022, 6.7.4.9), que faltava (5% contra a segurança), editável no critério da barra. Confira de novo as barras de madeira colada. O erro apareceu ao refazer cinco trabalhos de acesso aberto, guardados como teste: ligações de aço, sapata, blocos sobre estacas, vigas mistas e ponte de madeira ([docs/validacao.md](docs/validacao.md)).
 - Laje maciça e nervurada em duas direções: a armadura negativa passa a usar o momento na linha do apoio. Antes lia o centro do elemento, 26% abaixo com a malha padrão de 0,5 m e 47% com 1 m (contra a segurança). Verifique de novo as lajes contínuas. O erro apareceu ao refazer um prédio publicado de 16 pavimentos; a segunda rodada de projetos (prédio alto, γz e P-Delta, punção, galpão com ponte rolante e vento por zonas) e o quadro único do que já foi comparado, e do que não foi, estão em [docs/validacao.md](docs/validacao.md).
 - Laje, muro de arrimo, escada, parede de reservatório e viga de alavanca que precisam de armadura de compressão passam a ser reprovados, com o motivo. Antes saíam "atende" só com a armadura tracionada (contra a segurança). Verifique de novo as peças finas e muito carregadas. Uma laje assim também não impede mais a verificação das outras.
+- Peças de concreto que podiam sair "atende" sem a conta valer (todas contra a segurança; confira de novo as já verificadas):
+  - viga-parede (vão menor que 2 alturas, ou 3 na contínua) e balanço mais curto que a altura útil saem "não verificada", com o motivo. Antes levavam a conta de viga comum, com armadura a menos;
+  - escada: a flecha leva em conta a inclinação do lance (15% a 18% maior);
+  - consolo e dente Gerber: o contato sob o aparelho de apoio é verificado, e a biela segue a resultante com a força horizontal;
+  - muro de arrimo: a pressão na base considera a sobrecarga sobre o talão, e o assistente passa a conferir a cortante;
+  - parede de reservatório: a tela compara a cortante no fundo com a resistência sem estribos.
+- Sapata isolada, de divisa e associada: a base precisa ter pelo menos 2/3 da área comprimida em serviço (NBR 6122:2019, 7.6.2). Antes, com a pressão em ordem, a sapata saía "atende" com menos que isso. Confira de novo as sapatas com muito momento e pouca carga, como as de galpão; o ajuste automático já respeita o limite.
+- Muro de arrimo, consolo e escada conferidos com uma conta à mão de cada, passo a passo, em [docs/validacao.md](docs/validacao.md).
+- Reservatório enterrado (UFRJ, 2005) e viga-parede (UFMG, 2024) comparados; tabelas em [docs/validacao.md](docs/validacao.md).
 - Sismo (NBR 15421) e laje protendida conferidos com projetos publicados da UFRJ e da UFMG, sem erro no Reação; tabelas em [docs/validacao.md](docs/validacao.md).
 - Critérios de projeto por tipo de barra (formato 14) para aço, concreto e madeira; barra dividida no cálculo verificada inteira; peças de barras alinhadas verificadas pelo comprimento da peça (formato 29).
 - Exemplo completo com os perfis redimensionados, já com o vento de sucção no telhado: as 63 barras de aço atendem.
@@ -70,6 +79,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Linhas de influência com a matriz fatorada uma vez só e sem saltos falsos de arredondamento (viga com 800 barras: de 19 s para 5 s); cascas em camadas até três vezes mais rápidas, com os mesmos resultados.
 - O memorial aproveita a verificação das ligações já feita na tela, sem repetir os elementos finitos.
 - Verificação e troca de perfis de chapa dobrada mais rápidas: a curva de flambagem de cada perfil sai três vezes mais rápido e é calculada uma vez só (85 perfis Ue de 23 para 9 s), com os mesmos resultados.
+- Sessões longas sem sobra na memória: fechar uma vista (planta, elevação, 3D dividido) solta o que ela ocupava e para de redesenhá-la, e o cálculo lido pela revisão do modelo sai da memória com o projeto (num galpão com mezanino ficavam mais de 100 MB).
 - Memorial conta as cargas de lajes, paredes e panos em cada caso e no resumo do modelo.
 - Estabilidade global: γz, α e B2 (NBR 8800:2024) com tela própria e imperfeição gravada no projeto (formato 16); em galpão sem diafragma, γz e B2 por pórtico.
 - Viga mista com a inércia efetiva na análise, conectores pela peça e flecha com I_ef; pilar misto de tubo preenchido e de perfil I revestido (NBR 8800:2024, Anexo M); vibração de piso pelo caminhar (Anexo I); forças localizadas (5.7) nos nós da barra I.
