@@ -118,6 +118,13 @@ public sealed class ResultSet
     /// <summary>Modelo no prumo, com os comprimentos do documento; é o próprio <see cref="Model"/> sem imperfeição.</summary>
     public StructuralModel? Plumb { get => field ?? Model; init; }
 
+    /// <summary>
+    /// Modelo com as barras inteiras do documento, para as ligações: o cálculo pode dividir as barras (divisões, 2ª ordem,
+    /// nó sobre o eixo), e a ligação do nó da ponta não achava mais a barra que chega nele. Os esforços continuam pelos
+    /// trechos (<see cref="ResultDesignForces"/> lê a barra do documento). É o <see cref="Plumb"/> quando nada foi dividido.
+    /// </summary>
+    public StructuralModel? Whole { get => field ?? Plumb; init; }
+
     public static ResultSet Empty { get; } = new(-1, null, [], []);
 
     public long Version { get; }
@@ -143,7 +150,7 @@ public sealed class ResultSet
             return other;
         var kinds = other.States.Select(s => s.Kind).ToHashSet();
         return new ResultSet(Version, Model, States.Where(s => !kinds.Contains(s.Kind)).Concat(other.States).ToList(),
-            Messages.Concat(other.Messages).ToList(), Engine) { Sway = Sway, Plumb = Plumb, SecondOrder = kinds.Contains(ResultKind.Combination) ? other.SecondOrder : SecondOrder };
+            Messages.Concat(other.Messages).ToList(), Engine) { Sway = Sway, Plumb = Plumb, Whole = Whole, SecondOrder = kinds.Contains(ResultKind.Combination) ? other.SecondOrder : SecondOrder };
     }
 }
 
@@ -486,6 +493,7 @@ public static class AnalysisRunner
         bool secondOrder = false)
     {
         using var profileScope = Catalog.ProfileScope.For(document);
+        var original = document;
         // Com uma barra por lado, a rigidez geométrica cúbica perde parte do P-δ dentro da barra perto da carga crítica
         // (pilar em balanço a 0,8·P_cr: 2,3% a menos no topo; com 2 trechos, menos de 1%). Só na 2ª ordem, as barras de
         // pórtico vão em 2 trechos; o documento não muda.
@@ -519,7 +527,7 @@ public static class AnalysisRunner
             CombinationMemory(model, model.Combinations.Count, FreeMemory) is { } tooBig)
         {
             messages.Add(tooBig);
-            return new ResultSet(version, model, [], messages) { Sway = sway, Plumb = prepared };
+            return new ResultSet(version, model, [], messages) { Sway = sway, Plumb = prepared, Whole = WholeOf(original, prepared!) };
         }
 
         var total = model.LoadCases.Count + model.Combinations.Count;
@@ -682,8 +690,11 @@ public static class AnalysisRunner
         if (combined.Count > 1)
             states.Add(new ResultState("", ResultKind.Envelope, null, new ResultEnvelope(combined)));
         progress?.Report(new AnalysisProgress(total, total, ""));
-        return new ResultSet(version, model, states, messages) { Sway = sway, Plumb = prepared, SecondOrder = secondOrder };
+        return new ResultSet(version, model, states, messages) { Sway = sway, Plumb = prepared, Whole = WholeOf(original, prepared!), SecondOrder = secondOrder };
     }
+
+    private static StructuralModel? WholeOf(ModelDocument document, StructuralModel prepared) =>
+        PiecesOf(prepared) is null ? null : ModelBridge.ToModel(document);
 
     /// <summary>Análise modal com as configurações do projeto (modos, massas, rigidez): um estado por modo.</summary>
     public static ResultSet RunModal(ModelDocument document, long version, CancellationToken cancel = default)

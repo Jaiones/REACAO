@@ -85,7 +85,7 @@ public sealed class ResultDesignForces : IDesignForces
     /// repetiam os elementos finitos dos nós (no galpão do teste, 70 s cada).
     /// </summary>
     public IReadOnlyList<Reacao.Connections.Design.ConnectionCheckResult> ConnectionChecks() =>
-        ConnectionChecksCache.GetValue(Set, _ => Reacao.Connections.Design.ConnectionChecks.Run(_model, this));
+        ConnectionChecksCache.GetValue(Set, _ => Reacao.Connections.Design.ConnectionChecks.Run(Set.Whole ?? _model, this));
 
     public ResultDesignForces(ResultSet set)
     {

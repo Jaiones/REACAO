@@ -43,9 +43,10 @@ public sealed class RoofTrussGalleryTests : IDisposable
         Assert.True(vm.Registry.Run("model.connections"));
         await vm.Connections!.GenerateCommand.ExecuteAsync(null);
         await vm.RunAnalysisAsync();
-        var model = vm.LastResults.Model!;
+        // Com a P-Delta do galpão gerado o cálculo divide as barras de pórtico em 2: as ligações vão no modelo de barras inteiras.
+        var model = vm.LastResults.Whole!;
         var forces = new ResultDesignForces(vm.LastResults);
-        var bad = ConnectionChecks.Run(model, forces).Where(r => r.Problem is not null || r.Trail?.Verdict?.Ok != true)
+        var bad = forces.ConnectionChecks().Where(r => r.Problem is not null || r.Trail?.Verdict?.Ok != true)
             .Select(r => $"{r.Connection.Node} {(r.Connection as GenericConnection)?.Template} s{r.Connection.SupportingMember}>{r.Connection.SupportedMember}+{string.Join("+", (r.Connection as GenericConnection)?.OtherMembers ?? [])}: {r.Problem} {r.Trail?.Verdict?.Utilization:0.00} "
                 + string.Join("; ", r.Trail?.All().Where(x => x.Verdict is { Ok: false } && x.Steps.Count == 0).Select(x => $"{x.Title} {x.Verdict!.Utilization:0.00} [{string.Join(", ", x.Symbols.Select(y => y.Name + "=" + y.Value.ToString("0.###") + " " + y.Meaning))}]") ?? [])
                 + " | " + string.Join(",", model.Members.Where(m => m.Start.Id == r.Connection.Node || m.End.Id == r.Connection.Node).Select(m => $"{m.Id}:{m.Design?.Role}:{m.Section.Name}"))).ToList();
