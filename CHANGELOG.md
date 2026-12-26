@@ -62,6 +62,8 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Corrigido: abrir outro projeto, fechar a tela ou editar o modelo no meio do cálculo, da verificação, do memorial, do vento dinâmico ou dos elementos finitos da ligação deixava números antigos na tela (cores do projeto anterior no 3D, verificações de dois cálculos misturadas, memorial do modelo antigo gravado sem aviso).
 - Corrigido: com desaprumo ligado, o cálculo parava com "arquivo danificado" quando uma barra inclinada que encurta tinha carga até a ponta (o exemplo completo em P-Delta depois de gerar as ligações).
 - Verificar as ligações rígidas pelos elementos finitos ficou mais rápido (prédio de aço com 382 ligações: de 129 s para 99 s), com os mesmos resultados.
+- Linhas de influência com a matriz fatorada uma vez só e sem saltos falsos de arredondamento (viga com 800 barras: de 19 s para 5 s); cascas em camadas até três vezes mais rápidas, com os mesmos resultados.
+- O memorial aproveita a verificação das ligações já feita na tela, sem repetir os elementos finitos.
 - Verificação e troca de perfis de chapa dobrada mais rápidas: a curva de flambagem de cada perfil sai três vezes mais rápido e é calculada uma vez só (85 perfis Ue de 23 para 9 s), com os mesmos resultados.
 - Memorial conta as cargas de lajes, paredes e panos em cada caso e no resumo do modelo.
 - Estabilidade global: γz, α e B2 (NBR 8800:2024) com tela própria e imperfeição gravada no projeto (formato 16); em galpão sem diafragma, γz e B2 por pórtico.
@@ -88,6 +90,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 ### Instaladores (v1.0)
 
 - Ícone próprio do programa e do arquivo `.reacao`.
+- Duplo clique num `.reacao` com o programa aberto: com a máquina ocupada, o arquivo podia abrir numa segunda janela em vez de ir para a que já estava aberta.
 - Instalador do Windows (`.exe`, sem senha de administrador) e imagens do macOS (`.dmg`, Apple Silicon e Intel), com o .NET e o servidor do assistente dentro e o `.reacao` ligado ao programa pelo duplo clique, gerados e testados pelo CI ([docs/instaladores.md](docs/instaladores.md)).
 
 ### Formatos e interoperabilidade (v0.6)

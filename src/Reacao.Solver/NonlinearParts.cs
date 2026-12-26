@@ -45,7 +45,7 @@ internal abstract class ElementPart : INonlinearPart
 
     public void Evaluate(double[] q)
     {
-        Parallel.For(0, Count, e =>
+        void One(int e)
         {
             var rows = Rows(e);
             var u = new double[rows.Length];
@@ -58,7 +58,21 @@ internal abstract class ElementPart : INonlinearPart
             }
 
             Compute(e, u);
-        });
+        }
+
+        // Com poucos elementos, repartir entre as threads custa mais que a conta, e muito mais com a máquina ocupada.
+        if (Count < 16)
+        {
+            for (var e = 0; e < Count; e++)
+            {
+                One(e);
+            }
+        }
+        else
+        {
+            Parallel.For(0, Count, One);
+        }
+
         var max = 0.0;
         for (var e = 0; e < Count; e++)
         {
@@ -734,6 +748,21 @@ internal sealed class LayeredPart : ElementPart
             return (new[] { reached * direction[0], reached * direction[1] }, d);
         }
 
+        [ThreadStatic]
+        private static double[,]? _localTangent, _halfTurned;
+
+        /// <summary>Matriz de trabalho zerada, uma por thread: a conta passa aqui por elemento em cada iteração.</summary>
+        private static double[,] Scratch(ref double[,]? kept, int size)
+        {
+            if (kept is null || kept.GetLength(0) != size)
+            {
+                return kept = new double[size, size];
+            }
+
+            Array.Clear(kept);
+            return kept;
+        }
+
         public void Compute(double[] u)
         {
             var local = new double[_size];
@@ -749,11 +778,24 @@ internal sealed class LayeredPart : ElementPart
             }
 
             var fl = new double[_size];
-            var kl = new double[_size, _size];
+            var kl = Scratch(ref _localTangent, _size);
             var mean = new double[6];
             var meanShear = new double[2];
             var area = _points.Sum(p => p.Weight);
             _vonMisesTrial = 0;
+            // Com o cortante nas camadas, as resultantes têm 8 componentes: N (3), M (3) e Q (2). As matrizes de trabalho
+            // são as mesmas em todos os pontos e camadas: criá-las a cada volta custava mais que a conta.
+            var n8 = _layerShear ? 8 : 6;
+            var d = new double[n8, n8];
+            var db = new double[n8, _size];
+            var b8 = _layerShear ? new double[8, _size] : null;
+            var layerStrain = new double[_layerShear ? 5 : 3];
+            var stress = new double[layerStrain.Length];
+            var tangent = new double[layerStrain.Length, layerStrain.Length];
+            // τ da camada pesa t na resultante Q. A tangente exata (linhas 1, colunas κ) não é simétrica: a
+            // aproximação simétrica √κ nas duas é exata no elástico, e o resíduo segue exato.
+            var root = Math.Sqrt(ShearStrainFactor);
+            double[] rowWeight = [1, 1, 1, 0, 0, 0, root, root];
             for (var p = 0; p < _points.Length; p++)
             {
                 var (b, weight, shear) = _points[p];
@@ -766,8 +808,6 @@ internal sealed class LayeredPart : ElementPart
                     }
                 }
 
-                // Com o cortante nas camadas, as resultantes têm 8 componentes: N (3), M (3) e Q (2).
-                var n8 = _layerShear ? 8 : 6;
                 var gamma8 = new double[2];
                 if (_layerShear)
                 {
@@ -780,13 +820,21 @@ internal sealed class LayeredPart : ElementPart
                 }
 
                 var forces = new double[n8];
-                var d = new double[n8, n8];
+                Array.Clear(d);
                 for (var l = 0; l < _section.Layers.Count; l++)
                 {
                     var layer = _section.Layers[l];
-                    var layerStrain = _layerShear
-                        ? new[] { e[0] + layer.Z * e[3], e[1] + layer.Z * e[4], e[2] + layer.Z * e[5], ShearStrainFactor * gamma8[0], ShearStrainFactor * gamma8[1] }
-                        : new[] { e[0] + layer.Z * e[3], e[1] + layer.Z * e[4], e[2] + layer.Z * e[5] };
+                    for (var c = 0; c < 3; c++)
+                    {
+                        layerStrain[c] = e[c] + layer.Z * e[3 + c];
+                    }
+
+                    if (_layerShear)
+                    {
+                        layerStrain[3] = ShearStrainFactor * gamma8[0];
+                        layerStrain[4] = ShearStrainFactor * gamma8[1];
+                    }
+
                     if (FreeStrain(p, l) is { } free)
                     {
                         for (var c = 0; c < 3; c++)
@@ -795,9 +843,15 @@ internal sealed class LayeredPart : ElementPart
                         }
                     }
 
-                    var (stress, tangent) = layer.Material.Update(layerStrain, _committed[p][l], _trial[p][l]);
+                    layer.Material.Update(layerStrain, _committed[p][l], _trial[p][l], stress, tangent);
+                    var shearSquares = 0.0;
+                    for (var c = 2; c < stress.Length; c++)
+                    {
+                        shearSquares += stress[c] * stress[c];
+                    }
+
                     _vonMisesTrial = Math.Max(_vonMisesTrial, Math.Sqrt(stress[0] * stress[0] - stress[0] * stress[1] + stress[1] * stress[1]
-                        + 3 * stress.Skip(2).Sum(t => t * t)));
+                        + 3 * shearSquares));
                     if (_section.Layers[l].Material.Creeps)
                     {
                         _stressTrial ??= Arrays();
@@ -807,10 +861,7 @@ internal sealed class LayeredPart : ElementPart
 
                     if (_layerShear)
                     {
-                        // τ da camada pesa t na resultante Q. A tangente exata (linhas 1, colunas κ) não é simétrica: a
-                        // aproximação simétrica √κ nas duas é exata no elástico, e o resíduo segue exato.
-                        var root = Math.Sqrt(ShearStrainFactor);
-                        double[] rowWeight = { 1, 1, 1, layer.Z, layer.Z, layer.Z, root, root };
+                        rowWeight[3] = rowWeight[4] = rowWeight[5] = layer.Z;
                         for (var r = 0; r < 2; r++)
                         {
                             forces[6 + r] += stress[3 + r] * layer.Thickness;
@@ -860,7 +911,7 @@ internal sealed class LayeredPart : ElementPart
 
                 // Deformações generalizadas: as 6 da membrana e flexão e, com o cortante nas camadas, as 2 distorções
                 // (linhas do cortante do modelo linear, nos graus de flexão).
-                var b8 = b;
+                var rows = b8 ?? b;
                 if (_layerShear)
                 {
                     for (var r = 0; r < 2; r++)
@@ -870,23 +921,16 @@ internal sealed class LayeredPart : ElementPart
                         d[6 + r, 6 + r] -= (1 - 1e-7) * _shearRigidity;
                     }
 
-                    b8 = new double[8, _size];
-                    for (var r = 0; r < 6; r++)
-                    {
-                        for (var j = 0; j < _size; j++)
-                        {
-                            b8[r, j] = b[r, j];
-                        }
-                    }
+                    Array.Clear(b8!);
+                    Array.Copy(b, b8!, b.Length); // as 6 primeiras linhas
 
                     for (var j = 0; j < shear!.GetLength(1); j++)
                     {
-                        b8[6, ShellMatrices.ShearDof(j)] += shear[0, j];
+                        b8![6, ShellMatrices.ShearDof(j)] += shear[0, j];
                         b8[7, ShellMatrices.ShearDof(j)] += shear[1, j];
                     }
                 }
 
-                var db = new double[n8, _size];
                 for (var r = 0; r < n8; r++)
                 {
                     for (var j = 0; j < _size; j++)
@@ -894,7 +938,7 @@ internal sealed class LayeredPart : ElementPart
                         var sum = 0.0;
                         for (var c = 0; c < n8; c++)
                         {
-                            sum += d[r, c] * b8[c, j];
+                            sum += d[r, c] * rows[c, j];
                         }
 
                         db[r, j] = sum;
@@ -905,15 +949,15 @@ internal sealed class LayeredPart : ElementPart
                 {
                     for (var r = 0; r < n8; r++)
                     {
-                        if (b8[r, i] == 0)
+                        if (rows[r, i] == 0)
                         {
                             continue;
                         }
 
-                        fl[i] += weight * b8[r, i] * forces[r];
+                        fl[i] += weight * rows[r, i] * forces[r];
                         for (var j = 0; j < _size; j++)
                         {
-                            kl[i, j] += weight * b8[r, i] * db[r, j];
+                            kl[i, j] += weight * rows[r, i] * db[r, j];
                         }
                     }
                 }
@@ -956,7 +1000,7 @@ internal sealed class LayeredPart : ElementPart
             }
 
             // Para os eixos globais: f = Tᵀ·f_l e K = Tᵀ·K_l·T.
-            var half = new double[_size, _size];
+            var half = Scratch(ref _halfTurned, _size);
             for (var i = 0; i < _size; i++)
             {
                 for (var q = 0; q < _size; q++)

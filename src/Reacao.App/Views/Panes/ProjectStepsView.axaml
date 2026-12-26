@@ -1,0 +1,34 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.ProjectStepsView"
+             x:DataType="p:ProjectStepsViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <ScrollViewer>
+    <StackPanel Margin="16,12" Spacing="8" MaxWidth="820" HorizontalAlignment="Left">
+      <TextBlock Text="{l:Tr steps.title}" FontSize="16" FontWeight="SemiBold" />
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <TextBlock Text="{Binding Summary}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
+        <Button Content="{l:Tr steps.refresh}" Command="{Binding RefreshCommand}" FontSize="12" />
+      </StackPanel>
+      <ItemsControl ItemsSource="{Binding Rows}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="p:ProjectStepRow">
+            <Border Background="{DynamicResource R.Bg2}" CornerRadius="6" Padding="12,8" Margin="0,0,0,6">
+              <Grid ColumnDefinitions="28,*,Auto">
+                <TextBlock Text="✓" FontSize="15" Foreground="#2FB36B" VerticalAlignment="Center" IsVisible="{Binding Done}" />
+                <TextBlock Text="{Binding Number}" FontSize="13" Classes="mute" VerticalAlignment="Center" IsVisible="{Binding !Done}" />
+                <StackPanel Grid.Column="1" Spacing="2">
+                  <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding Detail}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+                </StackPanel>
+                <Button Grid.Column="2" Content="{Binding Action}" Command="{Binding Go}" FontSize="12" VerticalAlignment="Center" Margin="10,0,0,0" />
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

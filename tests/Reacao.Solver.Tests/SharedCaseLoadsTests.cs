@@ -56,4 +56,48 @@ public sealed class SharedCaseLoadsTests
             }
         }
     }
+
+    /// <summary>
+    /// Resultado guardado com os esforços das barras em vetor único (<see cref="AnalysisResult.Pack"/>): não é cálculo
+    /// novo, as leituras têm de sair iguais bit a bit às do resultado sem compactar, em 1ª e 2ª ordem.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Resultado_compactado_le_os_mesmos_numeros(bool secondOrder)
+    {
+        var steel = new Material("aço", 200e6, 78.5, 77e6);
+        var frame = new Section("perfil", 0.006, 8e-5, 2e-5, 2e-7);
+        var m = new StructuralModel();
+        var (a, b, c, d) = (m.AddNode(1, 0, 0, 0), m.AddNode(2, 0, 0, 4), m.AddNode(3, 6, 0, 4), m.AddNode(4, 6, 0, 0));
+        m.AddMember(new Member(1, a, b, frame, steel));
+        var beam = m.AddMember(new Member(2, b, c, frame, steel));
+        m.AddMember(new Member(3, c, d, frame, steel));
+        m.AddSupport(Support.Fixed(a));
+        m.AddSupport(Support.Fixed(d));
+        var g = m.AddLoadCase(new LoadCase("G", includeSelfWeight: true).Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -8)));
+        var w = m.AddLoadCase(new LoadCase("W").Add(new NodalLoad(b, Fx: 12)));
+        var combination = new LoadCombination("ELU", [(g, 1.25), (w, 1.4)]);
+
+        AnalysisResult Solve() => secondOrder ? CombinationAnalysis.RunSecondOrder(m, combination) : CombinationAnalysis.RunAsSingleCase(m, combination);
+        var plain = Solve();
+        var packed = Solve();
+        packed.Pack();
+        Assert.Equal(secondOrder, packed.SecondOrder is not null);
+        foreach (var member in m.Members)
+        {
+            Assert.Equal(plain.MemberEnd(member.Id), packed.MemberEnd(member.Id));
+            Assert.Equal(plain.NodeForces[member.Id], packed.NodeForces[member.Id]);
+            if (secondOrder)
+            {
+                Assert.Equal(plain.SecondOrder![member.Id].Axial, packed.SecondOrder![member.Id].Axial);
+                Assert.Equal(plain.SecondOrder[member.Id].Ends, packed.SecondOrder[member.Id].Ends);
+            }
+
+            for (var i = 0; i <= 10; i++)
+                Assert.Equal(plain.InternalForcesAt(member.Id, member.Length * i / 10), packed.InternalForcesAt(member.Id, member.Length * i / 10));
+        }
+
+        Assert.Equal(plain.EndForces, packed.EndForces);
+    }
 }
