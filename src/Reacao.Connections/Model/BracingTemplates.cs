@@ -1616,9 +1616,11 @@ public static class BracingTemplates
                 }
             }
 
-            // Treliça de tubos (todas as barras do nó, fora as terças, são tubos): banzo contínuo e diagonais soldadas direto
-            // nele, sem chapa. Duas diagonais do mesmo lado do banzo formam um nó K/N, três um KT; as demais, nós T/Y.
-            var frame = here.Where(m => m.Design?.Role != MemberRole.Purlin).ToList();
+            // Treliça de tubos (todas as barras do nó, fora as terças e as barras redondas do X da cobertura, são tubos): banzo
+            // contínuo e diagonais soldadas direto nele, sem chapa. Duas diagonais do mesmo lado do banzo formam um nó K/N, três
+            // um KT; as demais, nós T/Y. As barras redondas ficam com a ligação delas (na terça); antes, uma só delas no nó
+            // jogava as diagonais de tubo numa cartela, que reprovava fora do plano (tesoura de tubo do galpão, 26/12).
+            var frame = here.Where(m => m.Design?.Role != MemberRole.Purlin && SagRodDesign.Diameter(m) is null).ToList();
             if (!taken.Contains(node.Id) && frame.All(m => BracingDesign.Section(m) is { Tube: true }) && frame is var round
                 && round.Where(m => m.Design?.Role != MemberRole.Column).ToList() is var chords
                 && chords.SelectMany(a => chords.Where(b => b.Id > a.Id && a.Section.Name == b.Section.Name
@@ -1867,6 +1869,11 @@ public static class BracingTemplates
                     gusset = LongerOnTube(model, forces, gusset, next, node.Id, g[0].Support.Id);
                 }
 
+                if (forces is not null && legBolts is null)
+                {
+                    gusset = Thicker(model, forces, gusset, next, node.Id, g);
+                }
+
                 created.Add(gusset);
                 keys[next++] = $"cartela|{g[0].Support.Section.Name}|{legBolts}|{string.Join("|", g.Select(x => $"{x.Brace.Section.Name}|{x.Layout}"))}";
             }
@@ -1907,6 +1914,33 @@ public static class BracingTemplates
 
         // Nenhuma passa: fica a mais longa, que deixa a saída proposta (reforço, tubo mais grosso) mais leve.
         return longest;
+    }
+
+    /// <summary>
+    /// Cartela que reprova (em geral fora do plano: o banzo da tesoura da ponta leva ao pilar o vento do oitão): engrossa
+    /// até 25 mm, nos degraus da escada; fica a primeira que passa, senão a de partida, e a verificação mostra a falha.
+    /// </summary>
+    private static GenericConnection Thicker(StructuralModel model, IDesignForces forces, GenericConnection gusset, int id, int node,
+        IReadOnlyList<(Member Brace, Member Support, BraceLayout Layout)> g)
+    {
+        static bool Ok(Reacao.Codes.Trail.CalcStep? trail) => trail is null || trail.All().All(x => x.Verdict is not { Ok: false });
+        if (Ok(BracingDesign.Governing(model, forces, gusset)?.Trail))
+        {
+            return gusset;
+        }
+
+        var reads = ReadAll(model, gusset);
+        var t0 = reads.Max(r => r.Layout.Gusset);
+        foreach (var t in new[] { 0.0095, 0.0125, 0.016, 0.019, 0.0224, 0.025 }.Where(t => t > t0 + 1e-9))
+        {
+            var trial = Gusset(model, id, node, g[0].Support.Id, reads.Select(r => (r.Brace.Id, r.Layout with { Gusset = t })).ToList());
+            if (Ok(BracingDesign.Governing(model, forces, trial)?.Trail))
+            {
+                return trial;
+            }
+        }
+
+        return gusset;
     }
 
     /// <summary>

@@ -213,6 +213,13 @@ public sealed partial class GeneratorsViewModel : Document
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedMezzanineHeightText = "0";
     [ObservableProperty] private bool _shedSteelSheeting = true;
 
+    /// <summary>Tesouras treliçadas de tubo no lugar das vigas de alma cheia (GeneratorEdits.TrussRafters), com a altura no apoio (m).</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private bool _shedTruss;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _shedTrussDepthText = "1,5";
+
+    /// <summary>Seção dos montantes, diagonais e escoras da tesoura treliçada.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate))] private Section? _webSection;
+
     /// <summary>Terças e longarinas biapoiadas em cada módulo: padrão, porque as contínuas não passam com a mesa
     /// inferior destravada sobre os pórticos (galpão 20 × 30 m da frente Catálogo, 22/12).</summary>
     [ObservableProperty] private bool _shedSimplePurlins = true;
@@ -472,6 +479,8 @@ public sealed partial class GeneratorsViewModel : Document
         {
             GeneratorEdits.ShedLines(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, i.SagRods, i.Girts, ShedGableEnds, i.Posts, i.Naves, i.MezzW, i.MezzH,
                 CraneHeight);
+            if (ShedTruss && (i.Naves > 1 || ShedGableEnds || i.MezzW > 0 || ShedCrane || Num(ShedTrussDepthText) is not (> 0 and var depth) || depth >= i.Eave))
+                return L["gen.shed.truss.invalid"];
             return ShedCrane && CraneInput is null ? L["gen.crane.invalid"] : null;
         }
         catch (ArgumentException e)
@@ -647,6 +656,32 @@ public sealed partial class GeneratorsViewModel : Document
             PurlinSection = DefaultPurlin();
     }
 
+    // Tesoura de tubo: banzos e montantes/diagonais que atendem com os valores da galeria do galpão (20 m, módulos de 6 m,
+    // beiral 6 m e cumeeira 7,5 m, tesoura de 1,5 m no apoio, vento V0 30 m/s), com os nós soldados (RoofTrussGalleryTests).
+    private const string RoofChord = "Tubo Ø 139,70 x 6,35", RoofWeb = "Tubo Ø 76,10 x 3,75";
+
+    partial void OnShedTrussChanged(bool value)
+    {
+        Section? Catalog(string name) => ProfileCatalogs.FindAll(name).FirstOrDefault(p => p.Designation == name) is { } p ? Add(p.ToCoreSection()) : null;
+        if (value)
+        {
+            ShedGableEnds = false;
+            if (BeamSection?.Name != RoofChord && Catalog(RoofChord) is { } c)
+                BeamSection = c;
+            if (WebSection is null && Catalog(RoofWeb) is { } w)
+                WebSection = w;
+        }
+        else if (BeamSection?.Name == RoofChord)
+            ApplyKindDefaults();
+    }
+
+    [RelayCommand]
+    private async Task PickWebSection()
+    {
+        if (_pickSection is not null && await _pickSection(WebSection?.Name) is { } s)
+            WebSection = Add(s);
+    }
+
     partial void OnKindChanged(GeneratorKind value)
     {
         ApplyKindDefaults();
@@ -792,6 +827,9 @@ public sealed partial class GeneratorsViewModel : Document
                 var shed = GeneratorEdits.Shed(Origin!.Value, i.Span, i.Bays, i.Eave, i.Ridge, i.Purlins, ColumnSection!, BeamSection!,
                     PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, ShedPanels, i.SagRods, SagRodSection, i.Girts, GirtSection,
                     ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts, i.Naves, i.MezzW, i.MezzH, steelSheeting: ShedSteelSheeting, crane: CraneInput);
+                if (ShedTruss)
+                    shed = GeneratorEdits.TrussRafters(shed, Origin!.Value, i.Span, i.Bays, i.Eave, Num(ShedTrussDepthText)!.Value, TrussPattern.Pratt,
+                        BeamSection!, WebSection ?? BraceSection!, Material!);
                 var roofLoad = false;
                 var done = _execute(shed with { Apply = d =>
                 {
