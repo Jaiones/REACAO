@@ -215,7 +215,7 @@ public static partial class FoundationDesigner
                         Sym("Nd", l.N, "kN", "força normal de cálculo"), Sym("Nd,eq", ndEq, "kN", "σmáx·a·b − 0,9·W, com os momentos"),
                         Sym("d", f.D, "m", "altura útil"), Sym("τSd", tauSd, "kPa", "tensão no contorno do pilar"),
                         Sym("τRd2", tauRd2, "kPa", "resistência da biela (19.5.3.1)"),
-                        Sym("As,a", ta is { } x ? StrutAndTie.TieSteel(x) * 1e4 : double.NaN, "cm²", "tirante na direção de a (NaN: biela abatida, tg θ < 0,57)"),
+                        Sym("As,a", ta is { } x ? StrutAndTie.TieSteel(x) * 1e4 : double.NaN, "cm²", "tirante na direção de a (sem valor com a biela abatida, tg θ < 0,57)"),
                         Sym("As,b", tb is { } y ? StrutAndTie.TieSteel(y) * 1e4 : double.NaN, "cm²", "tirante na direção de b")));
             })));
 
