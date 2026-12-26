@@ -48,7 +48,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 34. #1365: Sismo por espectro com modos abaixo de 90 % da massa: aumente os modos e calcule de novo.
 35. #1313: Vigas I com carga concentrada no meio do vão: verifique de novo (alma sob a carga, NBR 8800 5.7).
 36. #1405: Vigas mistas: verifique a flecha de novo (saía de 2 a 3 vezes menor).
-37. #1998: Peças compostas de madeira: verifique de novo (flecha da viga com pinos até 4 vezes menor, torção sem conta).
+37. #1419: Peças compostas de madeira: verifique de novo (flecha da viga com pinos até 4 vezes menor, torção sem conta).
 
 ### Aço e estabilidade (v0.4)
 
