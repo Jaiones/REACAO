@@ -225,7 +225,7 @@ public static class FormSheet
         Try(warnings, "Situação dos pilares e área de forma", () => born = FormData.Write(view, level, beams, columns, floors, runs, warnings));
         ViewSection? section = null;
         var cutAt = RevitFormPieces.CutAt(corners.Min(p => p.DotProduct(view.UpDirection)), corners.Max(p => p.DotProduct(view.UpDirection)), columns
-            .Concat(beams.Where(b => ModelReader.EndsOf(b) is var (a, z) && Math.Abs((z - a).DotProduct(view.UpDirection)) < Math.Abs((z - a).DotProduct(view.RightDirection)))).Select(b => Span(Corners(b), view.UpDirection)));
+            .Concat(beams.Where(b => ModelReader.EndsOf(b) is var (a, z) && Math.Abs((z - a).DotProduct(view.UpDirection)) < Math.Abs((z - a).DotProduct(view.RightDirection)))).Select(b => Span(Corners(b), view.UpDirection)), ModelReader.ToFeet(0.052 * scale));
         Try(warnings, "Corte do pavimento", () => section = Cut(doc, view, level, corners, cutAt, bottom, ceiling, others));
         var beamTag = TagOf(doc, view, BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", beams.FirstOrDefault(), warnings);
         var columnTag = TagOf(doc, view, BuiltInCategory.OST_StructuralColumnTags, "Reação Pilar", columns.FirstOrDefault(), warnings);
@@ -234,22 +234,26 @@ public static class FormSheet
         // Todas nascem no meio da peça: o tamanho de cada etiqueta só existe depois de regenerar, e é por ele que ela acha o lugar.
         var tags = new List<(IndependentTag Tag, Func<double, double, RevitFormLabel> Spots)>();
         var pieces = new List<RevitSheetArea>();
-        // A viga de vários tramos leva o nome uma vez, no maior tramo de cada seção.
-        var named = beams.GroupBy(b => b.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.AsString() is { Length: > 0 } mark ? $"{mark}/{b.GetTypeId()}" : b.Id.ToString())
-            .Select(g => g.MaxBy(b => ModelReader.EndsOf(b) is var (a, z) ? a.DistanceTo(z) : 0)!.Id).ToHashSet();
-        foreach (var beam in beams)
+        // O trecho entre os apoios, e não o eixo, que entra nos pilares.
+        ((double X, double Y) From, (double X, double Y) To, double Thickness) Run(FamilyInstance beam)
         {
             var points = Corners(beam);
             var (start, end) = ModelReader.EndsOf(beam)!.Value;
             var along = new XYZ(end.X - start.X, end.Y - start.Y, 0).Normalize();
             var across = along.CrossProduct(XYZ.BasisZ);
-            // O trecho entre os apoios, e não o eixo, que entra nos pilares.
             var line = across * ((points.Min(p => p.DotProduct(across)) + points.Max(p => p.DotProduct(across))) / 2);
-            var (from, to) = (On(line + along * points.Min(p => p.DotProduct(along))), On(line + along * points.Max(p => p.DotProduct(along))));
-            var thickness = Millimeters(Extent(points, across)) / scale;
-            pieces.AddRange(RevitFormLabels.Strip(from, to, thickness));
-            if (named.Contains(beam.Id) && Mark(doc, view, beam, beamTag, Middle(points), Math.Abs(to.Y - from.Y) > Math.Abs(to.X - from.X) ? TagOrientation.Vertical : TagOrientation.Horizontal, warnings) is { } tag)
-                tags.Add((tag, (w, h) => RevitFormLabels.OfBeam(w, h, from, to, thickness)));
+            return (On(line + along * points.Min(p => p.DotProduct(along))), On(line + along * points.Max(p => p.DotProduct(along))), Millimeters(Extent(points, across)) / scale);
+        }
+
+        // A viga de vários tramos leva o nome uma vez em cada seção: no maior tramo ou, se ali uma linha corta o nome, onde ele couber.
+        foreach (var beam in beams.GroupBy(b => b.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.AsString() is { Length: > 0 } mark ? $"{mark}/{b.GetTypeId()}" : b.Id.ToString())
+            .Select(g => g.OrderByDescending(b => ModelReader.EndsOf(b) is var (a, z) ? a.DistanceTo(z) : 0).ToList()))
+        {
+            var spans = beam.ConvertAll(Run);
+            pieces.AddRange(spans.SelectMany(r => RevitFormLabels.Strip(r.From, r.To, r.Thickness)));
+            var (from, to, _) = spans[0];
+            if (Mark(doc, view, beam[0], beamTag, Middle(Corners(beam[0])), Math.Abs(to.Y - from.Y) > Math.Abs(to.X - from.X) ? TagOrientation.Vertical : TagOrientation.Horizontal, warnings) is { } tag)
+                tags.Add((tag, (w, h) => RevitFormLabels.OfBeam(w, h, [spans[0], .. RevitFormLabels.Joined(spans)])));
         }
 
         foreach (var column in columns)
