@@ -1,4 +1,5 @@
 using Reacao.Catalogs;
+using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Design;
 using Reacao.Editor.Catalog;
@@ -28,8 +29,11 @@ public static partial class AssistantReports
         if (row is null)
             return new HowToPassReport(source, null, [], why.Aviso ?? "A barra não foi verificada: veja as mensagens.");
         var member = document.Members[barra];
+        if (ConcreteMemberDesigner.IsConcrete(member.Material)
+            && System.Text.RegularExpressions.Regex.Match(member.Section.Name, @"^Ret (\d+)x(\d+)$") is { Success: true } ret)
+            return ConcreteToPass(document, source, row, barra, int.Parse(ret.Groups[1].Value), int.Parse(ret.Groups[2].Value), opcoes);
         if (ConcreteMemberDesigner.IsConcrete(member.Material) || member.Material.Kind == Core.Model.MaterialKind.Timber)
-            return new HowToPassReport(source, row, [], "Opções recalculadas só para barras de aço com família no catálogo. No concreto, mude a seção ou a armadura (proposta armadura) e confira de novo com reacao_verificacoes.");
+            return new HowToPassReport(source, row, [], "Opções recalculadas só para barras de aço com família no catálogo e de concreto retangulares (Ret b x h). Nas outras, mude a seção ou a armadura (proposta armadura) e confira de novo com reacao_verificacoes.");
         if (member.Section.Profile is { Arrangement: not null })
             return new HowToPassReport(source, row, [], "Seção composta: troque o perfil da disposição pela tela (Troca de perfil) ou proponha outra composta.");
         if (ProfileFamilies.Of(member.Section) is not { } family)
@@ -71,6 +75,44 @@ public static partial class AssistantReports
             ? "Nenhum perfil da família atende: mude a família, o travamento (critérios) ou a estrutura."
             : dropped > 0 ? $"{dropped} perfil(is) mais leve(s) atendia(m) com os esforços de agora e deixou(aram) de atender com o cálculo refeito: o perfil mais rígido puxa mais esforço." : null;
         return new HowToPassReport(source, row, options, note) { MassaAtualPorMetro = R(currentMass, 1), Comprimento = R(length) };
+    }
+}
+
+public static partial class AssistantReports
+{
+    /// <summary>
+    /// Concreto retangular: a mesma largura com a altura subindo de 5 em 5 cm (até 40 cm a mais), cada uma conferida com o
+    /// cálculo refeito, da mais baixa para a mais alta. A largura fica: ela segue a parede ou o pilar, e quem a muda é o usuário.
+    /// A massa é a do concreto da barra (peso específico do material).
+    /// </summary>
+    private static HowToPassReport ConcreteToPass(ModelDocument document, string source, MemberCheckInfo row, int barra, int b, int h, int opcoes)
+    {
+        var member = document.Members[barra];
+        var length = Math.Sqrt(Math.Pow(member.End.X - member.Start.X, 2) + Math.Pow(member.End.Y - member.Start.Y, 2) + Math.Pow(member.End.Z - member.Start.Z, 2));
+        double Kg(double area) => area * member.Material.UnitWeight / 9.80665 * 1000;
+        static double R(double v, int d = 3) => Math.Round(v, d);
+        var current = Kg(member.Section.Area);
+        var options = new List<PassOption>();
+        var tried = 0;
+        for (var depth = h + 5; depth <= h + 40 && options.Count < Math.Max(1, opcoes) && tried < MaxRecalculations; depth += 5)
+        {
+            var name = $"Ret {b}x{depth}";
+            if (!ConcreteSections.TryParse(name, out var profile) || profile is null)
+                continue;
+            tried++;
+            var doc = PropertyEdits.SetMembers([barra], new MemberChanges { Section = profile.ToCoreSection() }).Apply(document);
+            var r = Design(ModelBridge.ToModel(doc), new ResultDesignForces(AnalysisRunner.Run(doc, version: 0, Cancel.Value)), [barra]).Results.Single();
+            if (r.Status != CheckStatus.Ok)
+                continue;
+            var kg = Kg(profile.ToCoreSection().Area);
+            options.Add(new PassOption(name, R(kg, 1), R((kg - current) * length, 1), r.Checks.Count == 0 ? null : R(r.Utilization), Situation(r), r.Governing?.Title,
+                $$"""{"tipo":"trocar_secao","barras":[{{barra}}],"secao":"{{name}}"}"""));
+        }
+
+        var note = options.Count == 0
+            ? $"Nenhuma altura até {h + 40} cm com largura {b} cm atende: pergunte ao usuário por outra largura, armadura ou mudança na estrutura."
+            : "Concreto: a largura fica a de agora; só a altura sobe. A armadura é a automática da verificação.";
+        return new HowToPassReport(source, row, options, note) { MassaAtualPorMetro = R(current, 1), Comprimento = R(length) };
     }
 }
 
