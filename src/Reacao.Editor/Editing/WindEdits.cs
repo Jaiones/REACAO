@@ -141,28 +141,8 @@ public static class WindEdits
     /// Nomes dos casos de vento gravados que não batem com o que o gerador dá hoje, pela geometria ou por mudança do
     /// próprio gerador (ao abrir um arquivo antigo). Se a quantidade de casos mudou ou o gerador recusa o modelo, todos.
     /// </summary>
-    public static IReadOnlyList<string> StaleCases(ModelDocument d)
-    {
-        var stored = d.LoadCases.Where(c => c.WindOrigin is not null).ToList();
-        if (d.Wind is null || stored.Count == 0)
-            return [];
-        IReadOnlyList<LoadCase> generated;
-        try
-        {
-            generated = Reacao.Codes.Wind.WindCaseGenerator.Generate(ModelBridge.ToModel(d)).Cases.Select(c => c.Case).ToList();
-        }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
-        {
-            return [.. stored.Select(c => c.Name)];
-        }
-
-        if (generated.Count != stored.Count)
-            return [.. stored.Select(c => c.Name)];
-        static string Text(IEnumerable<object> loads) => string.Join(";", loads.OfType<PanelLoad>()
-            .OrderBy(l => l.Panel).ThenBy(l => l.Direction).Select(l => $"{l.Panel}:{l.Direction}:{Math.Round(l.Value, 3)}"));
-        return [.. stored.Where(s => generated.FirstOrDefault(g => g.WindOrigin == s.WindOrigin) is not { } g
-            || Text(s.Loads) != Text(ModelBridge.LoadsOf(g))).Select(s => s.Name)];
-    }
+    public static IReadOnlyList<string> StaleCases(ModelDocument d) =>
+        d.Wind is null || d.LoadCases.All(c => c.WindOrigin is null) ? [] : Results.AnalysisRunner.StaleWindCases(ModelBridge.ToModel(d));
 
     /// <summary>
     /// O Cp guardado do túnel virtual ficou velho: panos novos que o túnel não viu e, quando o túnel guardou as faces da
