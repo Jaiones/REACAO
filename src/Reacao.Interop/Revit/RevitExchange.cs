@@ -565,7 +565,7 @@ public static partial class RevitExchange
         var shape = profile?.Shape switch
         {
             ProfileShape.ConcreteRectangle or ProfileShape.TimberRectangle => RevitShape.Rectangle,
-            ProfileShape.ConcreteCircle or ProfileShape.TimberCircle => RevitShape.Round,
+            ProfileShape.ConcreteCircle or ProfileShape.TimberCircle or ProfileShape.RoundBar => RevitShape.Round,
             _ => RevitShape.Other,
         };
         var flat = s.AxisOnLocalY == SectionAxis.Y;
@@ -578,7 +578,16 @@ public static partial class RevitExchange
         else if (profile is null && Is(y, z) && Is(s.Area, Math.PI * z * z / 4) && Is(s.InertiaY, Math.PI * z * z * z * z / 64))
             shape = RevitShape.Round;
         return new RevitSection(NameOf(s), "", shape, flat ? z : y, flat ? y : z, s.Area, flat ? s.InertiaZ : s.InertiaY, flat ? s.InertiaY : s.InertiaZ,
-            s.TorsionConstant, s.WarpingConstant) { Alias = profile?.Alias ?? "", Recipes = RecipesOf(s) };
+            s.TorsionConstant, s.WarpingConstant)
+        {
+            Alias = profile?.Alias ?? "",
+            Recipes = RecipesOf(s),
+            FlangeThickness = I("tf"),
+            WebThickness = I("tw"),
+        };
+
+        // Só o I de catálogo: com as espessuras o add-in cria o tipo W que falta.
+        double I(string dimension) => profile is { Shape: ProfileShape.ParallelFlangeI } && s.Profile?.Arrangement is null ? profile.Dimensions.GetValueOrDefault(dimension) / 1000 : 0;
     }
 
     /// <summary>Famílias do template que fazem o perfil, pelo formato e pela disposição (simples, caixão ou dupla).</summary>

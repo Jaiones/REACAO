@@ -1,5 +1,6 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
+using Autodesk.Revit.DB.Structure.StructuralSections;
 using Reacao.Interop.Revit;
 
 namespace Reacao.Revit;
@@ -31,7 +32,7 @@ internal sealed class FamilyTypes(Document doc, RevitPackage package)
         {
             if (source is null)
                 throw new System.IO.InvalidDataException($"A seção {bar.Section} não tem família de {(bar.Kind == RevitBarKind.Column ? "pilar" : "quadro")} estrutural carregada. Nada foi mudado.");
-            symbol = Create(source, recipe!, NameFor(bar), warnings);
+            symbol = recipe is null ? CreateNative(source, package.SectionOf(bar), NameFor(bar), warnings) : Create(source, recipe, NameFor(bar), warnings);
             _found[KeyOf(bar)] = (symbol, null, null);
         }
 
@@ -40,12 +41,83 @@ internal sealed class FamilyTypes(Document doc, RevitPackage package)
         return symbol;
     }
 
-    private FamilySymbol Create(FamilySymbol source, RevitTypeRecipe recipe, string name, List<string> warnings)
+    /// <summary>Tipo de família da biblioteca do Revit (W, barra redonda): as medidas e as propriedades são os parâmetros de seção dele, iguais em qualquer idioma.</summary>
+    private FamilySymbol CreateNative(FamilySymbol source, RevitSection section, string name, List<string> warnings)
+    {
+        var symbol = (FamilySymbol)source.Duplicate(FreeName(source, name));
+        void Set(BuiltInParameter id, double value, ForgeTypeId unit)
+        {
+            if (symbol.get_Parameter(id) is { IsReadOnly: false, StorageType: StorageType.Double } p)
+                p.Set(UnitUtils.ConvertToInternalUnits(value, unit));
+        }
+
+        // Área antes da troca: o peso por metro acompanha a proporção, em qualquer unidade.
+        var area = source.get_Parameter(BuiltInParameter.STRUCTURAL_SECTION_AREA)?.AsDouble() ?? 0;
+        if (section.Shape == RevitShape.Round)
+        {
+            Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_DIAMETER, section.Height, UnitTypeId.Meters);
+        }
+        else
+        {
+            Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_HEIGHT, section.Height, UnitTypeId.Meters);
+            Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_WIDTH, section.Width, UnitTypeId.Meters);
+            Set(BuiltInParameter.STRUCTURAL_SECTION_ISHAPE_FLANGETHICKNESS, section.FlangeThickness, UnitTypeId.Meters);
+            Set(BuiltInParameter.STRUCTURAL_SECTION_ISHAPE_WEBTHICKNESS, section.WebThickness, UnitTypeId.Meters);
+        }
+
+        Set(BuiltInParameter.STRUCTURAL_SECTION_AREA, section.Area, UnitTypeId.SquareMeters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_MOMENT_OF_INERTIA_STRONG_AXIS, section.StrongInertia, UnitTypeId.MetersToTheFourthPower);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_MOMENT_OF_INERTIA_WEAK_AXIS, section.WeakInertia, UnitTypeId.MetersToTheFourthPower);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_TORSIONAL_MOMENT_OF_INERTIA, section.Torsion, UnitTypeId.MetersToTheFourthPower);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_WARPING_CONSTANT, section.Warping, UnitTypeId.MetersToTheSixthPower);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_ELASTIC_MODULUS_STRONG_AXIS, 2 * section.StrongInertia / section.Height, UnitTypeId.CubicMeters);
+        Set(BuiltInParameter.STRUCTURAL_SECTION_COMMON_ELASTIC_MODULUS_WEAK_AXIS, 2 * section.WeakInertia / section.Width, UnitTypeId.CubicMeters);
+
+        // O pacote não traz estas; zero é melhor que o número do tipo copiado.
+        foreach (var id in new[]
+                 {
+                     BuiltInParameter.STRUCTURAL_SECTION_COMMON_PLASTIC_MODULUS_STRONG_AXIS, BuiltInParameter.STRUCTURAL_SECTION_COMMON_PLASTIC_MODULUS_WEAK_AXIS,
+                     BuiltInParameter.STRUCTURAL_SECTION_COMMON_TORSIONAL_MODULUS, BuiltInParameter.STRUCTURAL_SECTION_COMMON_SHEAR_AREA_STRONG_AXIS,
+                     BuiltInParameter.STRUCTURAL_SECTION_COMMON_SHEAR_AREA_WEAK_AXIS, BuiltInParameter.STRUCTURAL_SECTION_COMMON_PERIMETER,
+                 })
+            Set(id, 0, UnitTypeId.General);
+        if (area > 0 && symbol.get_Parameter(BuiltInParameter.STRUCTURAL_SECTION_COMMON_NOMINAL_WEIGHT) is { IsReadOnly: false, StorageType: StorageType.Double } weight)
+            weight.Set(weight.AsDouble() * UnitUtils.ConvertToInternalUnits(section.Area, UnitTypeId.SquareMeters) / area);
+
+        doc.Regenerate();
+        var made = ModelReader.SectionOf(symbol);
+        if (Math.Abs(made.Height - section.Height) > 0.0001 || Math.Abs(made.Width - section.Width) > 0.0001
+            || Math.Abs(made.FlangeThickness - section.FlangeThickness) > 0.0001 || Math.Abs(made.WebThickness - section.WebThickness) > 0.0001)
+            warnings.Add($"Tipo {symbol.Name} criado na família {source.FamilyName}, mas a família não aceitou todas as medidas: confira o tipo.");
+        return symbol;
+    }
+
+    /// <summary>O tipo I ou redondo carregado mais perto da seção, para copiar; nulo se a seção não é uma dessas ou não há família dela.</summary>
+    private static FamilySymbol? NativeSource(RevitSection section, List<LoadedType> types)
+    {
+        StructuralSectionShape? wanted = section.Shape == RevitShape.Round ? StructuralSectionShape.RoundBar
+            : section is { FlangeThickness: > 0, WebThickness: > 0 } ? StructuralSectionShape.IParallelFlange : null;
+        return types.Where(t => t.Symbol.get_Parameter(section.Shape == RevitShape.Round
+                ? BuiltInParameter.STRUCTURAL_SECTION_COMMON_DIAMETER : BuiltInParameter.STRUCTURAL_SECTION_COMMON_HEIGHT) is { IsReadOnly: false })
+            .OrderBy(t => Math.Abs(t.Section.Height - section.Height)).FirstOrDefault(t =>
+        {
+            using var shape = t.Symbol.GetStructuralSection();
+            return wanted is not null && shape?.StructuralSectionShape == wanted;
+        })?.Symbol;
+    }
+
+    private string FreeName(FamilySymbol source, string name)
     {
         var names = source.Family.GetFamilySymbolIds().Select(id => RevitNames.Key(doc.GetElement(id).Name)).ToHashSet();
         var free = name;
         for (var i = 1; names.Contains(RevitNames.Key(free)); i++)
             free = i == 1 ? $"{name} (Reação)" : $"{name} (Reação {i})";
+        return free;
+    }
+
+    private FamilySymbol Create(FamilySymbol source, RevitTypeRecipe recipe, string name, List<string> warnings)
+    {
+        var free = FreeName(source, name);
         var symbol = (FamilySymbol)source.Duplicate(free);
         var values = recipe.Parameters.Concat(recipe.Derived).ToList();
         foreach (var (parameter, value) in values)
@@ -80,7 +152,7 @@ internal sealed class FamilyTypes(Document doc, RevitPackage package)
                 return _found[key] = (null, t.Symbol, recipe);
         }
 
-        return _found[key] = (null, null, null);
+        return _found[key] = (null, key.Concrete || !NamingUtils.IsValidName(NameFor(bar)) ? null : NativeSource(section, types), null);
     }
 
     private (string, bool Column, bool Concrete) KeyOf(RevitBar bar) => (bar.Section, bar.Kind == RevitBarKind.Column, IsConcrete(bar));

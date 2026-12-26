@@ -298,6 +298,15 @@ public class RevitExchangeTests
         Assert.Equal(RevitShape.Other, SectionInRevit(new CircularTubeSection(0.40, 0.01).ToCoreSection()).Shape);
     }
 
+    [Fact]
+    public void Rolled_shape_and_round_bar_take_what_the_add_in_needs_to_make_the_type()
+    {
+        var w = SectionInRevit("W 200 x 26,6");
+        Assert.Equal((0.207, 0.133, 0.0084, 0.0058), (Math.Round(w.Height, 6), Math.Round(w.Width, 6), Math.Round(w.FlangeThickness, 6), Math.Round(w.WebThickness, 6)));
+        var rod = SectionInRevit("Redondo 12,70");
+        Assert.Equal((RevitShape.Round, 0.0127), (rod.Shape, Math.Round(rod.Height, 6)));
+    }
+
     private static RevitSection SectionInRevit(string profile) => SectionInRevit(ProfileCatalogs.FindAll(profile).First().ToCoreSection());
 
     private static RevitSection SectionInRevit(Section section)

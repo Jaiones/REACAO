@@ -44,7 +44,10 @@ Na volta, o tipo do Revit que o catálogo não tem ("U190x50x2.65", "W14x109") v
 o caixão ("▢") e a cantoneira dupla ("└ ┘") entram como seção dupla.
 O Reação avisa quais criou e os tipos desenhados com cotas ou área a mais de 3 % das do perfil.
 
-Perfis W, tubos e barras redondas precisam do tipo carregado, porque as famílias deles não têm cotas editáveis.
+- Perfil W e barra redonda: copia o tipo carregado de tamanho mais próximo e muda as medidas e as propriedades de seção.
+- Seção dupla que nenhuma família faz, como dois Ue costas com costas: o add-in cria a família pelo contorno, no modelo de família de vigas do Revit.
+
+Tubos precisam do tipo carregado.
 
 ## Conferir no Revit
 
@@ -56,11 +59,11 @@ precisa de uma família de pilar de concreto quadrado ou retangular. Estes ponto
 
 - O giro da seção de pilares e de vigas com rotação da seção transversal.
 - Os apoios e liberações do modelo analítico.
-- A criação dos tipos de perfil que faltam, também do caixão ("▢ U 150 x 50 x 3,00") e da cantoneira dupla ("└ ┘ L 50,80 x 4,76"), com o
-  afastamento entre as peças: se as abas da família ficam costas com costas, como o Reação lê, e o que é a altura D do caixão de C.
+- A criação dos tipos W e de barra redonda copiados de outro tamanho e da família pelo contorno, e a cantoneira dupla ("└ ┘ L 50,80 x 4,76") com o
+  afastamento corrigido. No Revit as abas verticais dela ficam por fora, e não costas com costas como o Reação lê.
 - O pilar tubular com concreto, que precisa chegar com o diâmetro externo e a espessura.
 - O botão "Folha de armação", que cria a folha de cada pilar ou viga selecionado, e a escala menor para pilar alto ou largo.
-- As ligações além das oito de `docs/exemplos/ligacoes-revit.rvtreacao`.
+- As ligações de terça com a terça em cima da viga (as 56 dos modelos prontos foram criadas em 26/12/2026, e 31 saíram com todas as peças no lugar).
 - O botão "Folhas de aço": as cotas pelo plano do eixo de cada família, a etiqueta só com a marca e o lugar dos desenhos.
 
 Selecione vigas, pilares ou fundações e clique em **Folha de armação**: as peças vão juntas, com quantas couberem em cada folha. Cada peça tem um título só
