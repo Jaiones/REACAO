@@ -63,7 +63,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Armadura mínima | 17.3.5.2.1, Tabela 19.1 | verificado |
 | Força cortante | 19.4.1 | verificado: cortante pelo equilíbrio dos momentos (a do elemento de casca erra junto aos apoios), fora das cascas dentro da viga de apoio, contra VRd1 com a armadura adotada; acima de 1, não atende (sem armadura transversal) |
 | Punção | 19.5 | verificado nos pilares sem viga, com capitel, aberturas e estacas de radier |
-| Flecha e fissuras | 17.3.2.1, 17.3.3.2 | verificado (`SlabChecks.Serviceability`), faixa de 1 m; flecha medida a partir dos topos dos pilares (sem o encurtamento deles) e balanço (uma borda só apoiada) com ℓ = 2 × comprimento (Tabela 13.3) |
+| Flecha e fissuras | 17.3.2.1, 17.3.3.2 | verificado (`SlabChecks.Serviceability`), com a fissuração trecho a trecho nas duas direções e nas duas faces **(corrigido)**: só o momento positivo contava, e o balanço e o negativo dos apoios ficavam sem fissuração e sem abertura de fissuras; limite próprio e depois da parede (Tabela 13.3) pelo critério; flecha medida a partir dos topos dos pilares (sem o encurtamento deles) e balanço (uma borda só apoiada) com ℓ = 2 × comprimento (Tabela 13.3) |
 | Espessura mínima | 13.2.4.1 | verificado no pré-dimensionamento; a tela não avisa: propor nota |
 
 ## Laje nervurada, treliçada e de vigota

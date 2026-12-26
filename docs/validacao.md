@@ -624,7 +624,8 @@ Os exercícios de livro do motor (Hibbeler, McKenzie, Martha, Pfeil, Logan, AFNO
 | L3, 9,60 × 8,50 m, h = 15 cm (Pinto, 2015) | Flecha elástica (cm) | 2,18 | 2,18 |
 | | Ma (kN·m/m) | 23,5 | 23,3 |
 | | (EI)eq/EI, com o d da fonte | 0,50 | 0,505 |
-| | Flecha total (cm) | 10,7 | 10,4 |
+| | Flecha total, seção mais solicitada na laje inteira (cm) | 10,7 | 10,4 |
+| | Flecha total, trecho a trecho, o padrão (cm) | | 6,2 |
 | | Medida na obra (cm) | 5,0 | |
 | L14, 9,64 × 9,14 m, h = 22 cm (Arruda, 2018) | Flecha elástica (cm) | 1,02 | 1,01 |
 | | (EI)eq/EI, com o Ma da fonte | 0,51 | 0,515 |
@@ -633,7 +634,7 @@ Os exercícios de livro do motor (Hibbeler, McKenzie, Martha, Pfeil, Logan, AFNO
 | | Medida na obra (cm) | 3,5 | |
 
 - **L14.** A fonte usa Ma = 48,3 kN·m/m na quase permanente. O valor coincide com o momento de cálculo, 1,4·(g + q); em serviço o momento é 32, abaixo do Mr de 35, e a laje não fissura pela conta.
-- **L3.** A rigidez da seção mais solicitada, aplicada à laje inteira, dá o dobro da flecha medida, na fonte e no Reação. Uma placa ortótropa por diferenças finitas, fora do repositório, com o Branson em cada ponto e direção, dá 5,9 cm na L3 e 2,5 cm na L14; com 60% da rigidez à torção, 8,1 e 3,0 cm.
+- **L3.** A rigidez da seção mais solicitada, aplicada à laje inteira, dá o dobro da flecha medida, na fonte e no Reação. Desde 26/12 o Reação soma a fissuração trecho a trecho, com os momentos do cálculo, e dá 6,2 cm; a conta da fonte fica como opção do critério. Uma placa ortótropa por diferenças finitas, fora do repositório, com o Branson em cada ponto e direção, dá 5,9 cm na L3 e 2,5 cm na L14; com 60% da rigidez à torção, 8,1 e 3,0 cm.
 - A flecha medida depende também da deformação das vigas, do escoramento e da carga real, que as fontes não informam.
 
 ### Vigas de aço e de madeira

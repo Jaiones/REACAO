@@ -98,6 +98,10 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private bool _hasColumnCriteria;
     [ObservableProperty] private string _deflection = "";
     [ObservableProperty] private string _wallDeflection = "";
+    [ObservableProperty] private string _slabDeflection = "";
+    [ObservableProperty] private string _longTermAge = "";
+    [ObservableProperty] private string _slabWallDeflection = "";
+    [ObservableProperty] private bool _slabCriticalSection;
     [ObservableProperty] private bool _rigorous;
     [ObservableProperty] private string _humidity = "70";
     [ObservableProperty] private string _loadingAge = "30";
@@ -170,6 +174,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         (StirrupStep, ColumnStirrupStep, SlabStep) = (Cm(ConcreteCriteriaKeys.StirrupSpacingStep, false), Cm(ConcreteCriteriaKeys.StirrupSpacingStep, true), Cm(ConcreteCriteriaKeys.SlabSpacingStep));
         (StirrupMin, SlabMin) = (Cm(ConcreteCriteriaKeys.StirrupMinSpacing, false), Cm(ConcreteCriteriaKeys.SlabMinSpacing));
         (StirrupMax, ColumnStirrupMax, SlabMax) = (Cm(ConcreteCriteriaKeys.StirrupMaxSpacing, false), Cm(ConcreteCriteriaKeys.StirrupMaxSpacing, true), Cm(ConcreteCriteriaKeys.SlabMaxSpacing));
+        (SlabDeflection, SlabWallDeflection) = (V(ConcreteCriteriaKeys.SlabDeflection) ?? "", V(ConcreteCriteriaKeys.SlabWallDeflection) ?? "");
+        LongTermAge = V(ConcreteCriteriaKeys.LongTermLoadingMonths) ?? "";
+        SlabCriticalSection = V(ConcreteCriteriaKeys.SlabCriticalSection) == "true";
         MaxLayers = ByRole(ConcreteCriteriaKeys.MaxLayers, columns: false) ?? "";
         (BeamSteelRatio, ColumnSteelRatio) = (ByRole(ConcreteCriteriaKeys.MaxSteelRatio, columns: false) ?? "", ByRole(ConcreteCriteriaKeys.MaxSteelRatio, columns: true) ?? "");
         static IReadOnlyList<double> Bars(string? list, IReadOnlyList<double> standard) => list is null ? standard
@@ -230,6 +237,10 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.Aggregate] = Text(Read(Aggregate, 0.001)),
             [ConcreteCriteriaKeys.SlabCover] = Text(Read(SlabCover, 0.001)) ?? "0",
             [ConcreteCriteriaKeys.SlabBarDiameters] = List(LibraryRows.Where(r => r.Slab)),
+            [ConcreteCriteriaKeys.LongTermLoadingMonths] = Text(Read(LongTermAge)),
+            [ConcreteCriteriaKeys.SlabDeflection] = Text(Read(SlabDeflection)),
+            [ConcreteCriteriaKeys.SlabWallDeflection] = Text(Read(SlabWallDeflection)),
+            [ConcreteCriteriaKeys.SlabCriticalSection] = SlabCriticalSection ? "true" : null,
             [ConcreteCriteriaKeys.SlabSpacingStep] = Text(Read(SlabStep, 0.01)),
             [ConcreteCriteriaKeys.SlabMinSpacing] = Text(Read(SlabMin, 0.01)),
             [ConcreteCriteriaKeys.SlabMaxSpacing] = Text(Read(SlabMax, 0.01)),
