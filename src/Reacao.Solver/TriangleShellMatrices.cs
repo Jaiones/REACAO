@@ -472,7 +472,7 @@ internal sealed class TriangleShellMatrices : IShellMatrices
         var rotational = 0.0;
         for (var i = 0; i < 3; i++)
         {
-            rotational = Math.Max(rotational, Math.Max(k[6 * i + 3, 6 * i + 3], k[6 * i + 4, 6 * i + 4]));
+            rotational = Math.Max(rotational, (k[6 * i + 3, 6 * i + 3] + k[6 * i + 4, 6 * i + 4]) / 2);
         }
 
         // Rotação em torno da normal: mesmas duas parcelas do quadrilátero (ver ShellMatrices).

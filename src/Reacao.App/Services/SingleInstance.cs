@@ -30,13 +30,33 @@ public sealed class SingleInstance : IDisposable
     public event Action<string>? Received;
 
     /// <summary>Na primeira instância: atende os pedidos das próximas até o descarte.</summary>
-    public void Listen() => _ = Task.Run(async () =>
+    public void Listen()
+    {
+        // O pipe nasce já aqui: com a máquina ocupada a tarefa demora a começar, e a segunda instância desistia de esperar.
+        NamedPipeServerStream? ready = null;
+        try
+        {
+            ready = Server();
+        }
+        catch (IOException)
+        {
+            // nome ainda preso pela instância que fechou agora: a tarefa tenta de novo
+        }
+
+        _ = Task.Run(() => ServeAsync(ready));
+    }
+
+    private NamedPipeServerStream Server() =>
+        new(_pipe, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+
+    private async Task ServeAsync(NamedPipeServerStream? ready)
     {
         while (!_stop.IsCancellationRequested)
         {
             try
             {
-                await using var server = new NamedPipeServerStream(_pipe, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                await using var server = ready ?? Server();
+                ready = null;
                 await server.WaitForConnectionAsync(_stop.Token);
                 using var reader = new StreamReader(server, Encoding.UTF8);
                 var path = await reader.ReadToEndAsync(_stop.Token);
@@ -51,7 +71,7 @@ public sealed class SingleInstance : IDisposable
                 // pedido cortado no meio: espera o próximo
             }
         }
-    });
+    }
 
     /// <summary>Nas próximas: entrega o caminho à primeira. Falso se ela não respondeu (aí esta abre a própria janela).</summary>
     public bool Send(string? path, int timeoutMs = 3000)

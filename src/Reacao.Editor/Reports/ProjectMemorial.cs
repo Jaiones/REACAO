@@ -44,6 +44,23 @@ public static partial class ProjectMemorial
     public static ApostilaDocument BuildWithProgress(StructuralModel document, ResultSet set, ApostilaLevel level, int? exampleMember,
         IProgress<Reacao.Editor.Results.AnalysisProgress>? progress, CancellationToken cancellationToken)
     {
+        // O memorial é em português: as notas das verificações formatam números com a cultura corrente, então sem isto o
+        // mesmo projeto saía "6,3 mm" num Windows em português e "6.3 mm" noutro. A cultura segue para as tarefas paralelas.
+        var (culture, ui) = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture = PtBr;
+            return BuildInPortuguese(document, set, level, exampleMember, progress, cancellationToken);
+        }
+        finally
+        {
+            (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture) = (culture, ui);
+        }
+    }
+
+    private static ApostilaDocument BuildInPortuguese(StructuralModel document, ResultSet set, ApostilaLevel level, int? exampleMember,
+        IProgress<Reacao.Editor.Results.AnalysisProgress>? progress, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(set);
         var forces = new ResultDesignForces(set);
@@ -480,8 +497,8 @@ public static partial class ProjectMemorial
             foreach (var d in directions)
             {
                 var at = g.Cases.Where(c => c.Case.WindOrigin!.Direction == d).ToList();
-                var zero = at.Single(c => c.Case.WindOrigin!.Cpi == 0).Case.PanelLoads.ToDictionary(l => l.Panel, l => l.Value);
-                foreach (var l in at.Single(c => c.Case.WindOrigin!.Cpi == 1).Case.PanelLoads)
+                var zero = at.First(c => c.Case.WindOrigin!.Cpi == 0).Case.PanelLoads.ToDictionary(l => l.Panel, l => l.Value);
+                foreach (var l in at.First(c => c.Case.WindOrigin!.Cpi == 1).Case.PanelLoads) // o da norma vem antes do "canto"
                     if (zero.TryGetValue(l.Panel, out var l0) && Math.Abs(l.Value - l0) > 1e-12)
                         result[(d, l.Panel)] = -l0 / (l.Value - l0);
             }

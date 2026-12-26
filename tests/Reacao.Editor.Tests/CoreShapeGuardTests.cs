@@ -54,7 +54,7 @@ public class CoreShapeGuardTests
     {
         // Formato 6 (ADR 0049): material e camada são registros e passam inteiros; a descrição do caso e as camadas
         // passam pela ponte campo a campo.
-        Assert.Equal("ElasticModulus,Fu,Fy,Kind,MassDensity,Name,ShearModulus,ThermalExpansion,UnitWeight", Shape(typeof(Material)));
+        Assert.Equal("ElasticModulus,Fck,Fu,Fy,Grade,Kind,MassDensity,Name,ShearModulus,ThermalExpansion,UnitWeight", Shape(typeof(Material)));
         Assert.Equal("Color,Name,Visible", Shape(typeof(Layer)));
     }
 
@@ -76,7 +76,7 @@ public class CoreShapeGuardTests
     [Fact]
     public void Format_5_analysis_settings_have_known_properties() =>
         // Formato 5 (ADR 0048): motor oficial; registro imutável, passa inteiro pela ponte. ConstructionSequence no formato 39.
-        Assert.Equal("Buckling,ConstructionSequence,Engine,Imperfection,IsDefault,MemberDivisions,Modal,PDelta", Shape(typeof(AnalysisSettings)));
+        Assert.Equal("Buckling,ConstructionSequence,Engine,Imperfection,IsDefault,LoadReduction,MemberDivisions,Modal,PDelta", Shape(typeof(AnalysisSettings)));
 
     [Fact]
     public void Format_8_assistant_log_has_known_properties()

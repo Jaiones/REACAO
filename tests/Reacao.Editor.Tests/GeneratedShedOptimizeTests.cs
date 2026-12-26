@@ -35,8 +35,9 @@ public sealed class GeneratedShedOptimizeTests(ITestOutputHelper output)
             sagRods: 1, sagRod: S("Redondo 12,70"), girtSpaces: 2, girt: S("Ue 150 x 60 x 20 x 2,00"), gableEnds: true, gablePost: S("W 200 x 15,0"), simplySupportedPurlins: true).Apply(ModelDocument.Empty());
         var m = ModelBridge.ToModel(doc);
         var spacing = Math.Sqrt(10 * 10 + 1.5 * 1.5) / 4;
-        bool Purlin(Member x) => x.Design?.Role == MemberRole.Purlin && x.RollAngle == 0;
-        bool Girt(Member x) => x.Design?.Role == MemberRole.Purlin && x.RollAngle != 0;
+        // Longarina deitada (90° ou 270°); a terça só inclina com a água.
+        bool Girt(Member x) => x.Design?.Role == MemberRole.Purlin && Math.Abs(Math.Sin(x.RollAngle)) > 0.5;
+        bool Purlin(Member x) => x.Design?.Role == MemberRole.Purlin && !Girt(x);
         bool SideGirt(Member x, double xw) => Girt(x) && Math.Abs(x.Start.X - xw) < 1e-6 && Math.Abs(x.End.X - xw) < 1e-6;
         bool GableGirt(Member x, double yw) => Girt(x) && Math.Abs(x.Start.Y - yw) < 1e-6 && Math.Abs(x.End.Y - yw) < 1e-6;
         var members = m.Members.ToList();

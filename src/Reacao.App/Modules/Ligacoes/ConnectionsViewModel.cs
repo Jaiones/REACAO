@@ -307,9 +307,15 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                 return;
             }
 
-            // N também (a chapa de cisalhamento lê); campo vazio ou inválido conta como zero.
-            _ = double.TryParse(r.N.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n);
-            var (trail, problem) = ConnectionChecks.Check(model, c, Math.Abs(v), double.IsFinite(n) ? Math.Abs(n) : 0);
+            // N também (a chapa de cisalhamento lê): vazio conta como zero, mas texto inválido não pode sumir da verificação.
+            var n = 0.0;
+            if (r.N.Trim().Length > 0 && (!double.TryParse(r.N.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out n) || !double.IsFinite(n)))
+            {
+                Error = _l.Format("connections.error.forceRow", r.Combination);
+                return;
+            }
+
+            var (trail, problem) = ConnectionChecks.Check(model, c, Math.Abs(v), Math.Abs(n));
             if (problem is not null)
             {
                 Error = problem;
@@ -341,6 +347,10 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     [ObservableProperty]
     private Choice<string>? _kind;
+
+    /// <summary>Nome do tipo da escolhida, mostrado no lugar da lista quando ela não troca de tipo aqui (base, emenda, genérica).</summary>
+    [ObservableProperty]
+    private string _kindText = "";
 
     [ObservableProperty]
     private Choice<SupportFace>? _face;
@@ -473,6 +483,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
         _loading = true;
         Kind = Kinds.FirstOrDefault(k => k.Value == KindOf(c)); // base, emenda e genérica não trocam de tipo aqui
+        KindText = KindName(c); // e a lista vazia dava a impressão de ligação sem tipo: mostra o nome
         Face = Faces.First(f => f.Value == c.Face);
         _loading = false;
         Members = _l.Format("connections.members", c.SupportedMember, c.SupportingMember, c.Node);
@@ -959,14 +970,17 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             return;
         }
 
-        // O resultado é do modelo analisado: a ligação precisa estar lá com as mesmas medidas.
-        if (ConnectionChecks.Run(set.Model, forces).FirstOrDefault(r => r.Connection == c) is not { } r)
+        // Primeiro o cache do resultado (ligação que já estava no modelo analisado); senão, a ligação gerada depois do cálculo
+        // é verificada no modelo do documento (as ligações não invalidam o resultado, CurrentResults; primeiro uso, 26/12).
+        var model = ModelBridge.ToModel(_document);
+        if ((forces.ConnectionChecks().FirstOrDefault(r => r.Connection == c)
+                ?? ConnectionChecks.Run(model, forces).FirstOrDefault(r => r.Connection == c)) is not { } r)
         {
             Error = _l["connections.error.stale"];
             return;
         }
 
-        FillForces(set.Model, forces, c);
+        FillForces(model, forces, c);
 
         if (r.Problem is not null || r.Trail is null)
         {
@@ -1120,7 +1134,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         {
             var made = await Task.Run(make);
             if (ReferenceEquals(start, _document))
-                Finish(made, "connections.generate.none");
+                Finish(made, _document.Members.Count == 0 ? "connections.generate.empty"
+                    : _document.Connections.Count == 0 ? "connections.generate.noClassic" : "connections.generate.none");
             else
                 (Error, Status) = (_l["connections.generate.changed"], "");
         }

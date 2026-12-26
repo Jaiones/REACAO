@@ -53,6 +53,8 @@ public sealed record ConnectionOp(string Ligacao, int No, int Apoio, int Apoiada
     {
         if (!d.Nodes.ContainsKey(No))
             throw new ProposalException($"O nó {No} não existe.");
+        if (Apoio == Apoiada)
+            throw new ProposalException($"A barra que apoia e a apoiada são a mesma barra ({Apoio}): a ligação é entre duas barras diferentes.");
         foreach (var (member, role) in new[] { (Apoio, "que apoia"), (Apoiada, "apoiada") })
         {
             if (!d.Members.TryGetValue(member, out var m))
@@ -96,14 +98,37 @@ public sealed record ConnectionOp(string Ligacao, int No, int Apoio, int Apoiada
     private static string Steel(string name) =>
         Reacao.Catalogs.Materials.SteelGrades.Find(name ?? "")?.Name ?? throw new ProposalException($"Aço \"{name}\" fora do catálogo (por exemplo A36 ou A572-50).");
 
-    private static ConnectionPlate Plate(ChapaLigacao c) => new(c.Espessura, c.Largura, c.Altura, Steel(c.Aco));
+    // Chapa, cantoneira e solda de ligação ficam em milímetros; acima de 10 cm de espessura ou 3 m de lado é unidade trocada.
+    private static ConnectionPlate Plate(ChapaLigacao c)
+    {
+        Small("Espessura da chapa", c.Espessura, 0.1, "mm");
+        Small("Lado da chapa", Math.Max(c.Largura, c.Altura), 3, "mm");
+        return new(c.Espessura, c.Largura, c.Altura, Steel(c.Aco));
+    }
 
-    private static AngleCleat Angles(CantoneiraLigacao c) => new(c.AbaViga, c.AbaApoio, c.Espessura, c.Comprimento, Steel(c.Aco));
+    private static AngleCleat Angles(CantoneiraLigacao c)
+    {
+        Small("Espessura da cantoneira", c.Espessura, 0.1, "mm");
+        Small("Aba da cantoneira", Math.Max(Math.Max(c.AbaViga, c.AbaApoio), c.Comprimento), 3, "mm");
+        return new(c.AbaViga, c.AbaApoio, c.Espessura, c.Comprimento, Steel(c.Aco));
+    }
 
-    private static BoltGroup Bolts(ParafusosLigacao p) => new(p.Diametro, ConnectionMaterials.Bolt(p.Material ?? "").Name, p.Linhas, p.Colunas,
+    private static BoltGroup Bolts(ParafusosLigacao p)
+    {
+        Small("Diâmetro do parafuso", p.Diametro, 0.1, "mm");
+        Small("Espaçamento dos parafusos", Math.Max(p.Espacamento, p.Gabarito), 3, "mm");
+        return BoltsOf(p);
+    }
+
+    private static BoltGroup BoltsOf(ParafusosLigacao p) => new(p.Diametro, ConnectionMaterials.Bolt(p.Material ?? "").Name, p.Linhas, p.Colunas,
         p.Espacamento, p.Gabarito, p.Borda, p.Extremidade, p.RoscaNoPlano);
 
-    private static FilletWeld Weld(SoldaLigacao s) => new(s.Perna, s.Comprimento, s.Fw * 1000);
+    private static FilletWeld Weld(SoldaLigacao s)
+    {
+        Small("Perna da solda", s.Perna, 0.1, "mm");
+        Small("Comprimento da solda", s.Comprimento, 3, "mm");
+        return new(s.Perna, s.Comprimento, s.Fw * 1000);
+    }
 
     private static string Plate(ConnectionPlate p) => $"{F(p.Thickness * 1000)} × {F(p.Width * 1000)} × {F(p.Height * 1000)} mm, {p.Steel}";
 

@@ -34,6 +34,11 @@ public sealed class OpenFoamFlowScreenTests : IDisposable
 
     internal sealed class FlowBridge : IOpenFoamService
     {
+        public bool CanContinue(string directory) => false;
+
+        public Task<OpenFoamRun> ContinueAsync(OpenFoamInstallation installation, OpenFoamCase foamCase, string directory, int iterations,
+            CancellationToken cancellationToken = default, IProgress<OpenFoamProgress>? progress = null) => throw new NotSupportedException();
+
         public Task<OpenFoamInstallation?> LocateAsync(string? configured, CancellationToken cancellationToken = default) =>
             Task.FromResult<OpenFoamInstallation?>(new OpenFoamInstallation("/opt/of/etc/bashrc", OpenFoamLine.OpenCfd, "v2506", OpenFoamHost.Native));
 
@@ -103,7 +108,7 @@ public sealed class OpenFoamFlowScreenTests : IDisposable
 
     // Pedido do João: nada de pasta para o usuário; o resultado vai para o arquivo (formato 22) e volta ao abrir.
     [Fact]
-    public async Task Run_is_stored_in_the_project_file_and_the_work_folder_is_deleted()
+    public async Task Run_is_stored_in_the_project_file_and_the_work_folder_stays_to_continue()
     {
         _s.Vm.OpenFoamBridge = new FlowBridge();
         _s.Vm.Session.OpenJson(ShedWithWind());
@@ -112,7 +117,7 @@ public sealed class OpenFoamFlowScreenTests : IDisposable
         f.CaseFolder = _dir;
         await f.RunCommand.ExecuteAsync(null);
 
-        Assert.False(Directory.Exists(_dir));
+        Assert.True(Directory.Exists(_dir)); // fica até a próxima rodada, para "Continuar cálculo"
         var tunnel = _s.Vm.Session.Document.WindTunnel;
         Assert.Equal(new[] { 0.0, 90 }, tunnel.Select(t => t.Direction));
         Assert.Equal("OpenCfd v2506", tunnel[0].Version);

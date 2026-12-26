@@ -223,7 +223,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     Sym("TRd2", torsion.TRd2, "kN·m", "resistência das bielas à torção"), Sym("VRd2", vRd2, "kN", "resistência das bielas à cortante"),
                     Sym("he", torsion.He, "m", "espessura da parede equivalente"), Sym("Ae", torsion.Ae, "m²", "área da parede equivalente"),
                     Sym("A90/s", torsion.A90PerS * 1e4, "cm²/m", "estribo do maior TSd da barra, um ramo (já com a mínima)"),
-                    Sym("Asl", torsion.Asl * 1e4, "cm²", "armadura longitudinal do maior TSd da barra, no perímetro (já com a mínima)"))) { Forces = twistAt.F });
+                    Sym("Asl", torsion.Asl * 1e4, "cm²", "armadura longitudinal do maior TSd da barra, no perímetro (já com a mínima)"),
+                    // Asl repartida pelo perímetro ue: a face de cima e a de baixo levam cada uma a parte do lado horizontal de Ae.
+                    Sym("Asl,face", torsion.Asl * (b - (b + h - torsion.Ue / 2) / 2) / torsion.Ue * 1e4, "cm²", "parte de Asl na face de cima e na de baixo"))) { Forces = twistAt.F });
         }
 
         // ELS de flecha e de fissuras: sem a combinação de serviço, pendência declarada em vez de sumir.

@@ -88,6 +88,8 @@ public sealed class AnalysisModel
     {
         ArgumentNullException.ThrowIfNull(model);
         var copy = ModelFile.FromJson(ModelFile.ToJson(model), out _);
+        // o arquivo ainda não grava a redução da NBR 6120; o resto fica da cópia (casos da modal/flambagem apontam para ela)
+        copy.Analysis = copy.Analysis with { LoadReduction = model.Analysis.LoadReduction };
         copy.Connections = model.Connections; // imutáveis: as mesmas, para a tela saber se a ligação mudou depois do cálculo
         foreach (var p in model.LoadPanels)
         {
@@ -264,8 +266,11 @@ public sealed class AnalysisModel
             notes.Add($"Os nós e os elementos das placas ficam com a numeração da malha, que pode mudar entre cálculos: há nó ou casca do usuário com número a partir de {PlateShellBlock} ou placa com número fora da faixa.");
         }
 
-        foreach (var plate in model.Plates.OrderBy(p => p.Id))
+        foreach (var drawn in model.Plates.OrderBy(p => p.Id))
         {
+            // Canto repetido no contorno: o lado de comprimento nulo não tem direção para a malha.
+            var corners = drawn.Outline.Where((p, i) => (p - drawn.Outline[(i + 1) % drawn.Outline.Count]).Length > tolerance).ToList();
+            var plate = corners.Count == drawn.Outline.Count ? drawn : drawn with { Outline = corners };
             var ribs = Ribs(model, plate, tolerance, notes);
             if (ribs is not null)
             {

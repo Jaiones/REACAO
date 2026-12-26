@@ -81,8 +81,13 @@ public sealed class SteelBuildingTests(ITestOutputHelper output)
     {
         var d = Building();
         string? C(Member m) => m.Criterion?.Name;
-        // Por piso: 12 pilares, 3 eixos × 3 vãos × 3 partes de principal, 4 × 2 vigas em Y, 6 × 2 secundárias, 8 diagonais.
-        Assert.Equal(5 * (12 + 27 + 8 + 12 + 8), d.Members.Count);
+        // Por piso: 12 pilares, 3 eixos × 3 vãos × 3 partes de principal, 4 × 2 vigas em Y, 6 × 2 secundárias, 8 diagonais de
+        // cantoneira ligadas no cruzamento (16 trechos, rotulados na ponta de fora e contínuos no nó do meio).
+        Assert.Equal(5 * (12 + 27 + 8 + 12 + 16), d.Members.Count);
+        var halves = d.Members.Values.Where(m => C(m) == "Prédio · contraventamento").ToList();
+        Assert.Equal(5 * 16, halves.Count);
+        Assert.All(halves, m => Assert.Equal(MemberBehavior.Frame, m.Behavior));
+        Assert.All(halves, m => Assert.Equal(1, new[] { m.ConnectionAtStart, m.ConnectionAtEnd }.Count(e => e == EndConnection.Pinned)));
         Assert.Equal(5 * 12, d.Members.Values.Count(m => C(m) == "Prédio · pilares"));
         Assert.Equal(5 * 12, d.Members.Values.Count(m => C(m) == "Prédio · vigas secundárias"));
         Assert.Equal(5, d.Diaphragms.Count);

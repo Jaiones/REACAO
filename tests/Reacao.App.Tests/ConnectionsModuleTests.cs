@@ -597,6 +597,9 @@ public sealed class ConnectionsModuleTests : IDisposable
         typed.Vz = "x";
         c.CheckForcesCommand.Execute(null);
         Assert.Equal(_s.L.Format("connections.error.forceRow", typed.Combination), c.Error);
+        (typed.Vz, typed.N) = ("10", "12O"); // letra no lugar do zero: a normal não pode virar zero em silêncio
+        c.CheckForcesCommand.Execute(null);
+        Assert.Equal(_s.L.Format("connections.error.forceRow", typed.Combination), c.Error);
         c.RemoveForceCommand.Execute(typed);
         c.CheckForcesCommand.Execute(null);
         Assert.Equal("", c.Error);
@@ -774,7 +777,7 @@ public class ConnectionsWindowTests
     internal static readonly string[] Templates =
     [
         "ApexHaunch", "MitredJoint", "DoubleSidedEndPlate", "DoubleSidedClipAngles", "ShearSplice", "EndPlateSplice", "BaseWithTraverses",
-        "CornerBase", "CutBase", "Brace", "Gusset", "Crossing", "Direct", "TubeSplice", "BoxSplice", "TubeBase", "Cleat", "Lap", "Splice", "ThroughPlate", "MomentBeamToBeam", "WeldedShearPlate",
+        "CornerBase", "CutBase", "Brace", "Gusset", "Crossing", "Direct", "TubeSplice", "BoxSplice", "TubeBase", "AngleBase", "Cleat", "Lap", "Splice", "ThroughPlate", "MomentBeamToBeam", "WeldedShearPlate",
     ];
 
     // Desenho esquemático de cada tipo na lista (João, 21/12): cada um pinta alguma coisa, e a folha vai para o João.

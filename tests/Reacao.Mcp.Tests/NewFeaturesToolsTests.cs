@@ -1,0 +1,145 @@
+using Reacao.Editor.Session;
+using Reacao.Mcp.Tools;
+using Xunit;
+using static Reacao.Mcp.Tests.EndToEndTests;
+
+namespace Reacao.Mcp.Tests;
+
+/// <summary>
+/// O assistente com o que entrou na tela em 25/12: redução de sobrecarga da NBR 6120 (consulta e usos dos pisos) e as
+/// planilhas de quantitativo.
+/// </summary>
+public sealed class NewFeaturesToolsTests
+{
+    // Pórtico espacial de concreto, um vão de 5 × 5 m e 6 pisos de 3 m; Q = 10 kN no topo de cada pilar em cada piso.
+    private static string Building(Action<DocumentSession>? more = null)
+    {
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"gerar_portico_espacial","vaosX":[5],"vaosY":[5],"alturas":[3,3,3,3,3,3],"secaoPilar":"Ret 30x30","secaoViga":"Ret 20x50","material":"C30","apoio":"engaste"},
+             {"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"}]
+            """);
+        var nodes = string.Join(",", s.Document.Nodes.Values.Where(n => n.Z > 0.1).Select(n => n.Id));
+        Approve(s, $$"""
+            [{"tipo":"acrescentar_carga_nodal","caso":"Q","nos":[{{nodes}}],"fz":-10},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        more?.Invoke(s);
+        return Save(s);
+    }
+
+    [Fact]
+    public void Reducao_da_NBR_6120_no_pilar_de_seis_pisos()
+    {
+        var path = Building();
+        try
+        {
+            var r = StabilityTools.LoadReduction(path: path);
+            Assert.Null(r.Aviso);
+            Assert.Equal("Q", r.Caso);
+            Assert.False(r.Gravado);
+            Assert.Equal(6, r.Pisos.Count);
+            Assert.False(r.Pisos[0].Reduzivel); // o mais alto fica como cobertura
+            // À mão, NBR 6120:2019, 6.12 e Tabela 19: o piso da cobertura não reduz (α = 1) e os cinco redutíveis abaixo
+            // têm α = 1; 1; 1; 0,8; 0,6. No trecho de baixo do pilar, N = 6 × 10 = 60 kN e a reduzida é
+            // 10 × (1 + 1 + 1 + 1 + 0,8 + 0,6) = 54 kN.
+            var bottom = r.Pilares.Where(p => Math.Abs(p.Cota - 3) < 1e-6).ToList();
+            Assert.Equal(4, bottom.Count);
+            Assert.All(bottom, p => Assert.Equal(60, Math.Abs(p.N), 1));
+            Assert.All(bottom, p => Assert.Equal(54, Math.Abs(p.NReduzida), 1));
+            Assert.Equal(24, r.Total);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Uso_dos_pisos_pela_proposta_muda_a_reducao()
+    {
+        // Garagem a 6 m não reduz (Tabela 10): o trecho de baixo perde o α = 0,6 desse piso e fica com
+        // 10 × (1 + 1 + 1 + 1 + 0,8 + 1) = 58 kN.
+        var path = Building(s => Approve(s, """
+            [{"tipo":"pisos_reducao","pisos":[{"cota":6,"uso":"garagem","reduzivel":false}]}]
+            """));
+        try
+        {
+            var r = StabilityTools.LoadReduction("Q", path);
+            Assert.True(r.Gravado);
+            Assert.Contains(r.Pisos, p => p.Cota == 6 && p.Uso == "garagem" && !p.Reduzivel);
+            Assert.All(r.Pilares.Where(p => Math.Abs(p.Cota - 3) < 1e-6), p => Assert.Equal(58, Math.Abs(p.NReduzida), 1));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Planilhas_de_quantitativo_do_aco_e_do_concreto()
+    {
+        var path = Building();
+        var folder = Directory.CreateTempSubdirectory("quantitativo-").FullName;
+        try
+        {
+            var report = ExportTools.Export("quantitativo", folder, "predio", path: path);
+            Assert.Equal(2, report.Gravados.Count);
+            Assert.Contains("# Barras por seção e material", File.ReadAllText(report.Gravados[0]), StringComparison.Ordinal);
+            Assert.EndsWith("-quantitativo-concreto.csv", report.Gravados[1], StringComparison.Ordinal);
+            Assert.NotEmpty(File.ReadAllText(report.Gravados[1]));
+        }
+        finally
+        {
+            File.Delete(path);
+            Directory.Delete(folder, true);
+        }
+    }
+}
+
+/// <summary>"Por que esta barra não passa e como faço passar?" pelo assistente.</summary>
+public sealed class HowToPassTests
+{
+    [Fact]
+    public void Viga_que_nao_passa_traz_o_porque_e_perfis_que_passam_com_o_calculo_refeito()
+    {
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"gerar_portico","vaos":[6],"alturas":[3],"secaoPilar":"W 310 x 32,7","secaoViga":"W 150 x 13,0","material":"MR250","apoio":"engaste"},
+             {"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"}]
+            """);
+        var beam = s.Document.Members.Values.Single(m => m.Section.Name == "W 150 x 13,0").Id;
+        Approve(s, $$"""
+            [{"tipo":"acrescentar_carga_barra","caso":"Q","barras":[{{beam}}],"valor":-30},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        var path = Save(s);
+        try
+        {
+            var r = DesignTools.HowToPass(beam, path: path);
+            TestContext.Current.TestOutputHelper?.WriteLine(r.Aviso + " " + string.Join("; ", r.Opcoes.Select(o => $"{o.Perfil} {o.Aproveitamento} +{o.MassaAMais} kg")));
+            Assert.Equal("não atende", r.Agora!.Situacao);
+            Assert.NotNull(r.Agora.Governa);
+            Assert.NotEmpty(r.Opcoes);
+            // W 460 x 52,0 passava com os esforços de agora e não passa com o cálculo refeito (viga mais rígida no pórtico
+            // engastado puxa mais momento): fica fora das opções, e o aviso diz por quê.
+            Assert.Contains("cálculo refeito", r.Aviso);
+            Assert.DoesNotContain(r.Opcoes, o => o.Perfil == "W 460 x 52,0");
+            Assert.All(r.Opcoes, o =>
+            {
+                Assert.Equal("atende", o.Situacao); // pelo cálculo refeito com o perfil novo
+                Assert.True(o.Aproveitamento <= 1);
+                Assert.Equal(Math.Round((o.MassaPorMetro - r.MassaAtualPorMetro!.Value) * 6, 1), o.MassaAMais, 0); // viga de 6 m
+                var op = Assert.Single(ProposalTools.Read("[" + o.Proposta + "]"));
+                Assert.IsType<Reacao.Editor.Assistant.SetSectionOp>(op);
+            });
+            Assert.True(r.Opcoes.Zip(r.Opcoes.Skip(1)).All(p => p.First.MassaPorMetro <= p.Second.MassaPorMetro)); // mais leve primeiro
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+}

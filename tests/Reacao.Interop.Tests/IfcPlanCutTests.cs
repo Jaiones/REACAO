@@ -6,7 +6,7 @@ namespace Reacao.Interop.Tests;
 /// <summary>
 /// IFC de arquitetura como planta de referência (máscara): corte horizontal 1,20 m acima do piso de cada pavimento.
 /// O arquivo de teste foi escrito à mão (milímetros, dois pavimentos, extrusão, item mapeado, malha de triângulos, móvel
-/// num ambiente e uma forma que o Reação não corta); as medidas esperadas saem dele direto.
+/// num ambiente, uma porta e uma janela alta na parede do térreo e uma forma que o Reação não corta); as medidas esperadas saem dele direto.
 /// </summary>
 public sealed class IfcPlanCutTests
 {
@@ -21,12 +21,14 @@ public sealed class IfcPlanCutTests
         Assert.Equal([("Térreo", 0.0), ("Pavimento 1", 3.0)], plan.Storeys.Select(s => (s.Name, s.Elevation)));
         var by = plan.Lines.ToLookup(l => l.Layer);
 
-        // Parede de 4 m × 0,20 m (perfil retangular extrudado): o contorno no corte tem 2·(4 + 0,2) m.
-        Assert.Equal(8.4, Length(by["Térreo · IfcWall"]), 9);
+        // Parede de 4 m × 0,20 m (perfil retangular extrudado) com uma porta de 0,90 m: o contorno no corte tem 2·(4 + 0,2) m,
+        // menos o vão nas duas faces, mais os dois batentes (2·0,2 m). A janela de peitoril 1,50 m fica acima do corte.
+        Assert.Equal(8.4 - 2 * 0.9 + 2 * 0.2, Length(by["Térreo · IfcWall"]), 9);
+        Assert.DoesNotContain(by["Térreo · IfcWall"], l => l.Y1 is < 1e-9 && Math.Min(l.X1, l.X2) < 1.9 - 1e-9 && Math.Max(l.X1, l.X2) > 1 + 1e-9);
         Assert.All(by["Térreo · IfcWall"], l => Assert.InRange(l.Y1, -1e-9, 0.2 + 1e-9));
 
         // A mesma parede por item mapeado, deslocada 3 m em y, no pavimento de cima.
-        Assert.Equal(8.4, Length(by["Pavimento 1 · IfcWall"]), 9);
+        Assert.Equal(8.4, Length(by["Pavimento 1 · IfcWall"]), 9); // sem abertura
         Assert.All(by["Pavimento 1 · IfcWall"], l => Assert.InRange(l.Y1, 3 - 1e-9, 3.2 + 1e-9));
 
         // Laje toda abaixo do corte: cortada no meio da espessura, contorno 4 × 3 m.
@@ -50,5 +52,26 @@ public sealed class IfcPlanCutTests
         Assert.Equal([(0.0, 1.0), (2.0, 3.0)], cut);
         Assert.Equal([(0.0, 3.0)], IfcPlanCut.Cut([u], 0.5).Select(s => (s.A[0], s.B[0])));
         Assert.Empty(IfcPlanCut.Cut([[[0, 0, 1], [1, 0, 1], [1, 1, 1]]], 1)); // face horizontal no plano
+    }
+
+    /// <summary>
+    /// Revisão do arquiteto: a parede de cima andou 0,5 m e a mesa trocou de GlobalId (saiu uma, entrou outra). A comparação
+    /// pelo GlobalId acha um novo, um removido e um alterado, com as linhas nas camadas da revisão de cada pavimento.
+    /// </summary>
+    [Fact]
+    public void Revised_file_shows_new_removed_and_changed_elements()
+    {
+        var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc"));
+        var revised = text.Replace("#47=IFCCARTESIANPOINT((0.,3000.,0.));", "#47=IFCCARTESIANPOINT((0.,3500.,0.));", StringComparison.Ordinal)
+            .Replace("'3x8jDl9cz6KQtv1L2E4mOS'", "'3x8jDl9cz6KQtv1L2E4mOT'", StringComparison.Ordinal);
+        Assert.NotEqual(text, revised);
+        var r = IfcPlanRevision.Compare(IfcPlanCut.Read(text), IfcPlanCut.Read(revised));
+        Assert.Equal([("Pavimento 1", "IfcFurniture", "Mesa")], r.Added.Select(c => (c.Storey, c.Class, c.Name)));
+        Assert.Equal([("Pavimento 1", "IfcFurniture", "Mesa")], r.Removed.Select(c => (c.Storey, c.Class, c.Name)));
+        Assert.Equal([("Pavimento 1", "IfcWall", "Parede P1")], r.Changed.Select(c => (c.Storey, c.Class, c.Name)));
+        Assert.Equal(8.4, Length(r.Lines.Where(l => l.Layer == "Pavimento 1 · " + IfcPlanRevision.ChangedLayer)), 9);
+        Assert.All(r.Lines.Where(l => l.Layer.EndsWith(IfcPlanRevision.ChangedLayer, StringComparison.Ordinal)), l => Assert.InRange(l.Y1, 3.5 - 1e-9, 3.7 + 1e-9));
+        Assert.Equal(24, r.Lines.Count(l => l.Layer.EndsWith(IfcPlanRevision.RemovedLayer, StringComparison.Ordinal)));
+        Assert.True(IfcPlanRevision.Compare(IfcPlanCut.Read(text), IfcPlanCut.Read(text)).IsEmpty);
     }
 }

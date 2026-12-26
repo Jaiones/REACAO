@@ -36,6 +36,15 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         // As duas faces da viga, e não só a da flexão que governa.
+        var (bottomNeed, topNeed) = (0.0, 0.0);
+        foreach (var c in flexures)
+        {
+            var bottom = (c.Forces?.My ?? 0) >= 0;
+            var (tension, compression) = (Cm2(c, "As"), Cm2(c, "As'"));
+            if (double.IsFinite(tension)) (bottomNeed, topNeed) = bottom ? (Math.Max(bottomNeed, tension), topNeed) : (bottomNeed, Math.Max(topNeed, tension));
+            if (double.IsFinite(compression)) (bottomNeed, topNeed) = bottom ? (bottomNeed, Math.Max(topNeed, compression)) : (Math.Max(bottomNeed, compression), topNeed);
+        }
+
         foreach (var c in result.Checks.Where(c => c.Id != "FLEXAO").Concat(flexures))
         {
             if (c.Id == "FLEXO_COMPRESSAO")
@@ -53,6 +62,14 @@ public sealed partial class ConcreteMemberDesigner
             else if (c.Id == "TORCAO" && saved.Stirrups is { } hoop && result.Checks.FirstOrDefault(k => k.Id == "CORTANTE") is { } shear)
                 // 17.7.2.3: o ramo externo leva a sua parte da cortante e a torção inteira.
                 Compare(c, Cm2(shear, "Asw/s") / hoop.Legs + Cm2(c, "A90/s"), Math.PI * hoop.Diameter * hoop.Diameter / 4 / hoop.Spacing, "estribos (um ramo externo, por metro, com a torção)");
+            if (c.Id == "TORCAO" && Cm2(c, "Asl,face") is var face && double.IsFinite(face))
+            {
+                // 17.7.1.2: Asl soma-se à da flexão na face tracionada (no banzo comprimido 17.7.1.3 permite reduzir; aqui
+                // não reduz). shortcut: soma o maior As de flexão da face com a Asl do maior TSd, mesmo em seções
+                // diferentes (a favor da segurança); trocar pela soma seção a seção se reprovar barra boa.
+                Compare(c, bottomNeed + face, Area(saved.Bottom), "inferior (flexão com a longitudinal de torção)");
+                Compare(c, topNeed + face, Area(saved.Top), "superior (flexão com a longitudinal de torção)");
+            }
         }
 
         if (worst.Check is not { } governing)

@@ -13,7 +13,8 @@ using Reacao.Editor.Scene;
 namespace Reacao.Editor.Assistant;
 
 /// <summary>Proposta recusada na validação: o texto diz o motivo, em português.</summary>
-public sealed class ProposalException(string message) : Exception(message);
+public sealed class ProposalException(string message)
+    : Exception(ProposalNames.WithGuess(System.Text.RegularExpressions.Regex.Replace(message, @" \(Parameter '[^']*'\)", "")));
 
 /// <summary>Uma linha da diferença mostrada na tela: o alvo, o valor de agora e o proposto.</summary>
 public sealed record ProposalChange(string Alvo, string Antes, string Depois);
@@ -70,6 +71,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(AddCombinationOp), "acrescentar_combinacao")]
 [JsonDerivedType(typeof(TowerOp), "gerar_torre")]
 [JsonDerivedType(typeof(PolarCopyOp), "copia_polar")]
+[JsonDerivedType(typeof(LoadReductionOp), "pisos_reducao")]
 public abstract record ProposalOperation
 {
     /// <summary>Confere a operação contra o documento e descreve o que muda. Operação inválida lança <see cref="ProposalException"/>.</summary>
@@ -83,6 +85,21 @@ public abstract record ProposalOperation
     /// <summary>Aviso para a diferença quando alguma medida passa de 1 km: o mais comum é o valor ter vindo em mm ou cm.</summary>
     private protected static string LengthWarning(params double[] meters) =>
         meters.Any(v => Math.Abs(v) > 1000) ? " (medida acima de 1 km: confira se não veio em mm ou cm)" : "";
+
+    /// <summary>Aviso para uma barra só: 5 m digitados em cm dão 500 m, abaixo do limite de 1 km das coordenadas.</summary>
+    private protected static string MemberLengthWarning(double meters) =>
+        meters > 1000 ? LengthWarning(meters) : meters > 100 ? " (barra com mais de 100 m: confira se não veio em cm)" : "";
+
+    /// <summary>
+    /// Recusa medida em metros grande demais para o que ela é (ϕ 12,5 "m", sapata de 180 m): o mais comum é ter vindo em
+    /// mm ou cm. O cliente converte e mostra a conversão.
+    /// </summary>
+    private protected static void Small(string what, double meters, double max, string unit)
+    {
+        if (Math.Abs(meters) > max)
+            throw new ProposalException($"{what} {F(meters)} m: parece ter vindo em {unit} ({F(meters)} {unit} = {F(meters / (unit == "mm" ? 1000 : 100))} m). " +
+                "Escreva em metros e mostre a conversão na justificativa.");
+    }
 
     private protected static void Finite(string what, params double[] values)
     {
@@ -103,7 +120,13 @@ public abstract record ProposalOperation
         lines.Select(l => new ProposalChange($"{(l.IsColumn ? "pilar" : "viga")} novo {P(l.Start)} → {P(l.End)} m", "—",
                 $"{(l.IsColumn ? column : beam)}, {material}"))
             .Concat(supports.Select(p => new ProposalChange($"base {P(p)} m, apoio", "—", support)))
+            .Concat(LongLines(lines.Select(l => (l.Start, l.End))))
             .ToList();
+
+    /// <summary>Observação da diferença quando o gerador faz barra de mais de 100 m: vão ou altura em cm.</summary>
+    private protected static IEnumerable<ProposalChange> LongLines(IEnumerable<(Vec3 Start, Vec3 End)> lines) =>
+        lines.Any(l => Math.Sqrt(Math.Pow(l.End.X - l.Start.X, 2) + Math.Pow(l.End.Y - l.Start.Y, 2) + Math.Pow(l.End.Z - l.Start.Z, 2)) is > 100 and <= 1000)
+            ? [new ProposalChange("observação", "—", "barra com mais de 100 m: confira se os vãos e as alturas não vieram em cm")] : [];
 
     /// <summary>Erro de medida do gerador vira erro da proposta, com a mesma mensagem.</summary>
     private protected static T Checked<T>(Func<T> generate)
@@ -125,7 +148,23 @@ public abstract record ProposalOperation
         d.SectionsInUse.FirstOrDefault(s => s.Name == name)
         ?? ProfileCatalogs.FindAll(name ?? "").FirstOrDefault()?.ToCoreSection()
         ?? ProfileOp.Section(d, name)
-        ?? throw new ProposalException($"Seção \"{name}\" não está no modelo nem no catálogo: um perfil fora do catálogo entra antes pela operação perfil.");
+        ?? throw new ProposalException(string.IsNullOrWhiteSpace(name)
+            ? "Falta a seção: pergunte ao usuário qual perfil usar (o dimensionar_aco troca depois pelo mais leve que atende)."
+            : $"Seção \"{name}\" não está no modelo nem no catálogo.{SectionGuess(name)} Um perfil fora do catálogo entra antes pela operação perfil.");
+
+    /// <summary>
+    /// Perfis do catálogo da mesma família e da mesma primeira medida ("L 50 x 50 x 5": os L 50), os mais parecidos
+    /// primeiro. O engenheiro escreve a cantoneira com as duas abas e o catálogo a guarda com uma; o cliente pergunta qual.
+    /// </summary>
+    private static string SectionGuess(string name)
+    {
+        var head = System.Text.RegularExpressions.Regex.Match(ProposalNames.Plain(name), @"^\d*[a-z]+\d+");
+        if (!head.Success)
+            return "";
+        var near = ProposalNames.Closest(name, ProfileCatalogs.WithUser.SelectMany(c => c.Profiles).Select(p => p.Designation)
+            .Where(x => ProposalNames.Plain(x).StartsWith(head.Value, StringComparison.Ordinal) && !char.IsDigit(ProposalNames.Plain(x).ElementAtOrDefault(head.Value.Length))), 5);
+        return near.Count == 0 ? "" : $" Os mais parecidos no catálogo: {string.Join(", ", near)}. Pergunte ao usuário qual é.";
+    }
 
     /// <summary>Seção simples pela designação ou composta pelo catálogo; uma das duas, nunca as duas.</summary>
     private protected static Section ResolveSection(ModelDocument d, string? name, CompositeSpec? composite) => composite switch
@@ -289,7 +328,11 @@ public sealed record SetNodeOp(int No, double X, double Y, double Z) : ProposalO
         NodesExist(d, [No]);
         Finite($"Nó {No}", X, Y, Z);
         var n = d.Nodes[No];
-        return [new($"nó {No}", $"({F(n.X)}; {F(n.Y)}; {F(n.Z)}) m", $"({F(X)}; {F(Y)}; {F(Z)}) m")];
+        // 3 m digitados como 300: a barra que chega no nó passa de 100 m e o aviso pergunta pelo cm
+        var longest = d.Members.Values.Where(m => m.Start.Id == No || m.End.Id == No)
+            .Select(m => m.Start.Id == No ? m.End : m.Start).Select(o => Math.Sqrt(Math.Pow(X - o.X, 2) + Math.Pow(Y - o.Y, 2) + Math.Pow(Z - o.Z, 2)))
+            .DefaultIfEmpty(0).Max();
+        return [new($"nó {No}", $"({F(n.X)}; {F(n.Y)}; {F(n.Z)}) m", $"({F(X)}; {F(Y)}; {F(Z)}) m{MemberLengthWarning(longest)}{LengthWarning(X, Y, Z)}")];
     }
 
     internal override EditCommand ToEdit(ModelDocument d) => PropertyEdits.SetNodes([No], X, Y, Z);
@@ -381,7 +424,7 @@ public sealed record CompositeSpec(string Perfil, string Disposicao, string? Lig
 }
 
 /// <summary>Carga nodal (kN, kN·m, eixos globais) num caso existente, em cada nó.</summary>
-public sealed record AddNodalLoadOp(string Caso, IReadOnlyList<int> Nos, double Fx, double Fy, double Fz,
+public sealed record AddNodalLoadOp(string Caso, IReadOnlyList<int> Nos, double Fx = 0, double Fy = 0, double Fz = 0,
     double Mx = 0, double My = 0, double Mz = 0) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
@@ -426,7 +469,7 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
         var role = Role(Funcao) ?? MemberRole.Generic;
         var roll = Radians(Rotacao) ?? 0;
         var extra = (role == MemberRole.Generic ? "" : $", {Name(role)}") + (roll == 0 ? "" : $", rotação {Degrees(roll)}");
-        return [new($"barra nova {P(a)} → {P(b)} m", "—", $"{section.Name}, {Label(material)}, {Name(kind)}{extra}{LengthWarning((a - b).Length)}")];
+        return [new($"barra nova {P(a)} → {P(b)} m", "—", $"{section.Name}, {Label(material)}, {Name(kind)}{extra}{MemberLengthWarning((a - b).Length)}")];
     }
 
     internal override EditCommand ToEdit(ModelDocument d)
@@ -554,8 +597,8 @@ public sealed record SetSupportOp(IReadOnlyList<double[]> Pontos, string Apoio) 
 
     internal static SupportType Type(string? name) => name?.Trim().ToLowerInvariant() switch
     {
-        "engaste" => SupportType.Fixed,
-        "rotula" or "rótula" => SupportType.Pinned,
+        "engaste" or "engastado" or "engastada" => SupportType.Fixed,
+        "rotula" or "rótula" or "rotulado" or "rotulada" or "articulado" or "articulada" => SupportType.Pinned,
         "livre" => SupportType.None,
         _ => throw new ProposalException($"Tipo de apoio \"{name}\" desconhecido: use engaste, rotula ou livre."),
     };
@@ -628,7 +671,7 @@ public sealed record ShedOp(double Vao, IReadOnlyList<double> Modulos, double Al
     string SecaoPilar, string SecaoViga, string SecaoTerca, string SecaoContraventamento, string Material, string Apoio = "engaste",
     double X = 0, double Y = 0, double Z = 0, PonteRolante? Ponte = null, int Naves = 1, Mezanino? Mezanino = null) : ProposalOperation
 {
-    private static readonly string[] Names = ["pilar", "viga", "terça", "tirante", "viga de rolamento", "pilar do mezanino", "viga do mezanino"];
+    private static readonly string[] Names = ["pilar novo", "viga nova", "terça nova", "tirante novo", "viga de rolamento nova", "pilar do mezanino novo", "viga do mezanino nova"];
 
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
@@ -639,10 +682,11 @@ public sealed record ShedOp(double Vao, IReadOnlyList<double> Modulos, double Al
             .Append(Mezanino is { } mz ? ResolveSection(d, mz.SecaoViga).Name : "").ToArray();
         var material = Label(ResolveMaterial(d, Material));
         var support = SetSupportOp.Name(SetSupportOp.Type(Apoio));
-        return lines.Select(l => new ProposalChange($"{Names[Index(l)]} novo {P(l.Start)} → {P(l.End)} m", "—",
+        return lines.Select(l => new ProposalChange($"{Names[Index(l)]} {P(l.Start)} → {P(l.End)} m", "—",
                 $"{sections[Index(l)]}, {material}"))
             .Concat(GeneratorEdits.ShedBase(lines).Select(p => new ProposalChange($"base {P(p)} m, apoio", "—", support)))
             .Concat(Ponte is { } c ? [new ProposalChange("ponte rolante", "—", c.Describe())] : [])
+            .Concat(LongLines(lines.Select(l => (l.Start, l.End))))
             .ToList();
     }
 
@@ -820,8 +864,19 @@ public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1,
             : throw new ProposalException($"Latitude {F(lat)}°, longitude {F(lon)}° fica fora do mapa de isopletas: informe V0.");
     }
 
+    /// <summary>"III", "iii", "3", "Cat. III" ou "categoria 3" dão "III".</summary>
+    private static string CategoryName(string? text)
+    {
+        var t = System.Text.RegularExpressions.Regex.Replace(text?.Trim().ToUpperInvariant() ?? "", @"^(CATEGORIA|CAT\.?)\s*", "");
+        return t switch { "1" => "I", "2" => "II", "3" => "III", "4" => "IV", "5" => "V", _ => t };
+    }
+
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
+        // Acima do mapa (50 m/s) e na faixa de 30 a 50 m/s em km/h (108 a 180) o mais comum é o V0 ter vindo em km/h.
+        if (V0 is > 50 and <= 180 && V0 / 3.6 is >= 30 and <= 50)
+            throw new ProposalException($"V0 {F(V0)} m/s passa do mapa de isopletas (30 a 50 m/s): se veio em km/h, {F(V0)} km/h = {F(Math.Round(V0 / 3.6, 1))} m/s. " +
+                "Escreva em m/s e mostre a conversão na justificativa.");
         var settings = Settings(d);
         if (settings.Validate() is { Count: > 0 } errors)
             throw new ProposalException(string.Join(" ", errors));
@@ -891,7 +946,7 @@ public sealed record WindOp(double V0, IReadOnlyList<double> Cpi, double S1 = 1,
         Edition = Edicao,
         V0 = BasicSpeed().V0,
         S1 = S1,
-        Category = Categoria?.Trim().ToUpperInvariant() ?? "",
+        Category = CategoryName(Categoria),
         BuildingClass = string.IsNullOrWhiteSpace(Classe) ? null : Classe.Trim().ToUpperInvariant(),
         S3Group = GrupoS3,
         Cpi = Cpi is { Count: > 0 } ? Cpi : OnlySettings(d) ? [0] : [],

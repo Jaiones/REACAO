@@ -86,5 +86,17 @@
   "shellLoad.normal": "Normal à placa (em vez de vertical)",
   "shellLoad.normal.tip": "Desligado: q no eixo Z global (negativo = para baixo). Ligado: q no eixo z local do elemento.",
   "loadText.shellPressure": "Placa {0} · pressão {1} kN/m² ({2})",
-  "loadText.panel": "Pano P{0} · {1} kN/m²"
+  "loadText.panel": "Pano P{0} · {1} kN/m²",
+  "loadText.platePressure": "Laje {0} · pressão {1} kN/m² ({2})",
+  "loadText.shellTemperature": "Casca {0} · temperatura {1} °C, gradiente {2} °C",
+  "loadText.shellPoint": "Casca {0} · pontual {1} kN",
+  "loadText.shellEdge": "Casca {0} · borda {1} · {2} kN/m",
+  "loadText.solidFace": "Sólido {0} · face {1} · {2} kN/m²",
+  "loadText.other": "Outra carga",
+  "properties.load.case": "Caso",
+  "properties.load.value": "Valor (com sinal)",
+  "properties.load.direction": "Direção",
+  "properties.loads.on": "Cargas",
+  "properties.loads.onValue": "{0} carga(s) nestes elementos",
+  "properties.loads.select": "Selecionar para editar"
 }

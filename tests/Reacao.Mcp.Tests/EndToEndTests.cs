@@ -17,8 +17,10 @@ public sealed class EndToEndTests
 {
     internal static void Approve(DocumentSession s, string json)
     {
-        var ops = JsonSerializer.Deserialize<ProposalOperation[]>(json, ProposalTools.JsonOptions)!;
+        var ops = ProposalTools.Read(json);
         var p = Proposal.Create(s.Document, "e2e", "", ops);
+        // O cartão mostra o que muda antes da aprovação: operação sem linha de diferença seria aprovada às cegas.
+        Assert.All(p.Changes, c => Assert.NotEmpty(c));
         Assert.True(p.Apply(s.History, [.. Enumerable.Range(0, ops.Length)]), json);
     }
 
@@ -233,10 +235,10 @@ public sealed class EndToEndTests
             [{"tipo":"gerar_portico","vaos":[6],"alturas":[3],"secaoPilar":"W 310 x 97,0","secaoViga":"W 310 x 32,7","material":"MR250"},
              {"tipo":"acrescentar_caso","nome":"G","natureza":"permanente"}]
             """);
-        var op = JsonSerializer.Deserialize<ProposalOperation[]>("""[{"tipo":"acrescentar_carga_barra","caso":"G","barras":[3],"valor":-12000}]""", ProposalTools.JsonOptions)!;
+        var op = ProposalTools.Read("""[{"tipo":"acrescentar_carga_barra","caso":"G","barras":[3],"valor":-12000}]""");
         Assert.Contains("confira", Proposal.Create(s.Document, "e2e", "", op).Changes.Single().Single().Depois, StringComparison.Ordinal);
         // Caso ou barra inexistente: recusada já na proposta, dizendo o que falta.
-        var missing = JsonSerializer.Deserialize<ProposalOperation[]>("""[{"tipo":"acrescentar_carga_barra","caso":"Q","barras":[3],"valor":-1}]""", ProposalTools.JsonOptions)!;
+        var missing = ProposalTools.Read("""[{"tipo":"acrescentar_carga_barra","caso":"Q","barras":[3],"valor":-1}]""");
         Assert.Contains("acrescentar_caso", Assert.Throws<ProposalException>(() => Proposal.Create(s.Document, "e2e", "", missing)).Message, StringComparison.Ordinal);
     }
 
