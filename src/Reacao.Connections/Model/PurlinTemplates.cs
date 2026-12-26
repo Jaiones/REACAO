@@ -34,17 +34,18 @@ public static class PurlinTemplates
         var s = PurlinDesign.Section(first) ?? throw new ArgumentException($"A barra {first.Id} não é terça de catálogo (formada a frio ou U laminado).");
         var (plane, up, top) = WebPlane(model, node, first, a);
         var (w, h) = (l.Width / 2, l.Height(s));
+        var back = Back(first, plane, s);
         double V(double height) => up * (top + height);
         var foot = l.BoltedSeat || l.Tee ? l.Cleat : 0;
         var ops = new List<ConnectionOperation>
         {
-            new PlateOperation(1, new[] { (-w, V(foot)), (w, V(foot)), (w, V(h)), (-w, V(h)) }, l.Cleat, PurlinDesign.Steel, Place(first.Id, plane, 0, 0, -s.Eccentricity - l.Cleat))
+            new PlateOperation(1, new[] { (-w, V(foot)), (w, V(foot)), (w, V(h)), (-w, V(h)) }, l.Cleat, PurlinDesign.Steel, Place(first.Id, plane, 0, 0, back.Plate(-l.Cleat, l.Cleat)))
                 { Name = l.BoltedSeat || l.Tee ? SeatNames[l.Seat].Standing : "Chapa de apoio" },
         };
         if (l.Tee)
         {
             // Mesa do tê sobre a mesa da tesoura, centrada na alma do tê: de o = −e − t/2 − Leg a o = −e − t/2 + Leg.
-            var c = -s.Eccentricity - l.Cleat / 2;
+            var c = back.At(-l.Cleat / 2);
             var (o0, o1) = (c - l.Leg, c + l.Leg);
             var at = plane == PartPlane.XY
                 ? new PartPlacement(first.Id, 0, up > 0 ? top + l.Cleat : -top, 0, PartPlane.XZ)
@@ -60,8 +61,8 @@ public static class PurlinTemplates
         else if (l.BoltedSeat)
         {
             // Aba deitada sobre a mesa, do lado oposto ao da terça: de o = −e − Leg até o = −e (passa sob a aba em pé).
-            var (o0, o1) = (-s.Eccentricity - l.Leg, -s.Eccentricity);
-            var bolt = -s.Eccentricity - l.Cleat - l.SeatGauge;
+            var (o0, o1) = (Math.Min(back.At(-l.Leg), back.At(0)), Math.Max(back.At(-l.Leg), back.At(0)));
+            var bolt = back.At(-l.Cleat - l.SeatGauge);
             // Na alma em XY (v = y), a aba fica no plano XZ (normal −y); na alma em XZ (v = z), no plano XY (normal +z).
             var (at, boltsAt, outline) = plane == PartPlane.XY
                 ? (new PartPlacement(first.Id, 0, up > 0 ? top + l.Cleat : -top, 0, PartPlane.XZ), new PartPlacement(first.Id, 0, up * top, bolt, PartPlane.XZ),
@@ -99,7 +100,7 @@ public static class PurlinTemplates
             }
 
             ops.Add(new BoltOperation(ops.Count + 1, new BoltGroup(l.Diameter, PurlinDesign.Grade, l.Bolts, 1, l.Pitch, 0, l.EndDistance, l.EndDistance),
-                Place(p.Id, pp, u, pu * (top + PurlinLayout.BoltHeight(s)), -s.Eccentricity), new[] { 1, -p.Id }) { Name = $"Parafusos da terça {p.Id}" });
+                Place(p.Id, pp, u, pu * (top + PurlinLayout.BoltHeight(s)), Back(p, pp, s).At(0)), new[] { 1, -p.Id }) { Name = $"Parafusos da terça {p.Id}" });
         }
 
         return new GenericConnection(id, node, support, purlins[0], SupportFace.ColumnFlange, ops, otherMembers: purlins.Skip(1).ToList())
@@ -352,7 +353,7 @@ public static class PurlinTemplates
             ops.Add(new ExtendOperation(ops.Max(o => o.Id) + 1, m, lap / 2) { Name = $"Prolongamento da terça {m}" });
             // A ponta da terça prolongada fica do outro lado do nó: u = −(L/2 − e) no referencial dela.
             ops.Add(new BoltOperation(ops.Max(o => o.Id) + 1, new BoltGroup(l.Diameter, PurlinDesign.Grade, endBolts, 1, l.Pitch, 0, l.EndDistance, l.EndDistance),
-                Place(m, plane, -(lap / 2 - l.EndDistance), up * (top + PurlinLayout.BoltHeight(s)), -s.Eccentricity), new[] { -a, -b }) { Name = $"Parafusos da ponta da terça {m}" });
+                Place(m, plane, -(lap / 2 - l.EndDistance), up * (top + PurlinLayout.BoltHeight(s)), Back(pm, plane, s).At(0)), new[] { -a, -b }) { Name = $"Parafusos da ponta da terça {m}" });
         }
 
         return new GenericConnection(id, node, support, a, SupportFace.ColumnFlange, ops, otherMembers: new[] { b }) { MemberModels = cleat.MemberModels, Template = nameof(Lap) };
@@ -405,7 +406,7 @@ public static class PurlinTemplates
         var (w, h) = (l.Length / 2, l.Height / 2);
         var ops = new List<ConnectionOperation>
         {
-            new PlateOperation(1, new[] { (-w, -h), (w, -h), (w, h), (-w, h) }, l.Plate, PurlinDesign.Steel, Place(a, plane, 0, 0, -s.Eccentricity - l.Plate))
+            new PlateOperation(1, new[] { (-w, -h), (w, -h), (w, h), (-w, h) }, l.Plate, PurlinDesign.Steel, Place(a, plane, 0, 0, Back(ma, plane, s).Plate(-l.Plate, l.Plate)))
                 { Name = "Chapa de emenda" },
         };
         foreach (var m in new[] { ma, mb })
@@ -413,7 +414,7 @@ public static class PurlinTemplates
             var pm = m.Section.AxisOnLocalY == SectionAxis.Y ? PartPlane.XY : PartPlane.XZ;
             ops.Add(new CutOperation(ops.Count + 1, m.Id, PurlinLayout.Gap) { Name = $"Corte da terça {m.Id}" });
             ops.Add(new BoltOperation(ops.Count + 1, new BoltGroup(l.Diameter, PurlinDesign.Grade, l.Rows, 2, l.Pitch, l.Pitch, l.EndDistance, l.EndDistance),
-                Place(m.Id, pm, l.Lever, 0, -s.Eccentricity), new[] { 1, -m.Id }) { Name = $"Parafusos da terça {m.Id}" });
+                Place(m.Id, pm, l.Lever, 0, Back(m, pm, s).At(0)), new[] { 1, -m.Id }) { Name = $"Parafusos da terça {m.Id}" });
         }
 
         return new GenericConnection(id, node, a, b, SupportFace.ColumnFlange, ops)
@@ -558,6 +559,31 @@ public static class PurlinTemplates
     /// distância do eixo do apoio à face onde a chapa é soldada. Na tesoura, para cima e d/2. No pilar (longarina), para
     /// o lado de fora do modelo (longe do centro dos nós) e a meia dimensão da seção na direção da alma da longarina.
     /// </summary>
+    /// <summary>
+    /// Dorso da alma da terça ao longo da normal do plano dela (z local no XY, −y no XZ), pelo retângulo envolvente da seção:
+    /// o lado mais perto do centro, oposto às abas. As chapas ficam do lado de fora dele. Achado da Testes, 26/12: com −e fixo,
+    /// no XZ a chapa saía do lado das abas, 37 mm longe dos parafusos; e −e não contava os enrijecedores de borda.
+    /// </summary>
+    private sealed record WebBack(double Face, bool Low)
+    {
+        /// <summary>Cota ao longo da normal a <paramref name="delta"/> do dorso, para fora da terça (delta ≤ 0).</summary>
+        public double At(double delta) => Low ? Face + delta : Face - delta;
+
+        /// <summary>Início da chapa de espessura <paramref name="t"/> que vai de <paramref name="delta"/> até delta + t para fora do dorso.</summary>
+        public double Plate(double delta, double t) => Low ? Face + delta : Face - delta - t;
+    }
+
+    private static WebBack Back(Member purlin, PartPlane plane, PurlinSection s)
+    {
+        if (purlin.Section.Bounds is not { } b)
+        {
+            return new WebBack(-s.Eccentricity, true);
+        }
+
+        var (lo, hi) = plane == PartPlane.XZ ? (-b.YMax, -b.YMin) : (b.ZMin, b.ZMax);
+        return Math.Abs(lo) <= Math.Abs(hi) ? new WebBack(lo, true) : new WebBack(hi, false);
+    }
+
     private static (PartPlane Plane, double Up, double Top) WebPlane(StructuralModel model, int node, Member purlin, Member support)
     {
         var plane = purlin.Section.AxisOnLocalY == SectionAxis.Y ? PartPlane.XY : PartPlane.XZ;
@@ -575,18 +601,24 @@ public static class PurlinTemplates
             return (plane, Vector3.Dot(f.V, outward) >= 0 ? 1 : -1, Math.Abs(Vector3.Dot(f.V, y)) * hy + Math.Abs(Vector3.Dot(f.V, z)) * hz);
         }
 
-        var web = lying ? y : z;
+        // Face de cima do apoio: o eixo local mais perto da vertical. Banzo U deitado (abas para cima ou para baixo): o z
+        // local, com a meia altura da envolvente, e não a meia altura do U em pé (a chapa flutuava 37 mm; Testes, 26/12).
+        var onY = Math.Abs(y.Z) > Math.Abs(z.Z);
+        var web = onY ? y : z;
         var flip = web.Z < 0;
         if (flip)
         {
             web *= -1;
         }
 
-        // Banzo em cantoneira ou tubo: da linha do eixo à face de cima, pelo retângulo envolvente da seção.
-        if (ConnectionChecks.Dimension(support, "d") is null && support.Section.Bounds is { } b)
+        if (support.Section.Bounds is { } b)
         {
-            var (lo, hi) = lying ? (b.YMin, b.YMax) : (b.ZMin, b.ZMax);
+            var (lo, hi) = onY ? (b.YMin, b.YMax) : (b.ZMin, b.ZMax);
             d = flip ? -lo : hi;
+        }
+        else
+        {
+            d = onY == lying ? d : bf;
         }
 
         return (plane, Vector3.Dot(f.V, web) >= 0 ? 1 : -1, d);

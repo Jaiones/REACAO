@@ -519,4 +519,27 @@ public class ConcreteBeamDetailTests
         var forces = new Forces(stations);
         Assert.DoesNotContain(ConcreteMemberDesigner.SpacingIssues(m, forces), i => i.Member != i.OtherMember);
     }
+
+    [Fact]
+    public void Bars_do_not_pass_into_a_narrower_neighbour()
+    {
+        // Vigas alinhadas de 24 e 20 cm: a barra da mais larga que entrasse ℓb na mais estreita não cabe na grade dela (a de
+        // canto fica fora da gaiola; prédio de Paiva, ~190 encontros). Cada uma para no apoio, como apoio extremo.
+        var m = new Reacao.Core.Model.StructuralModel();
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 5, 0, 0);
+        m.AddNode(3, 10, 0, 0);
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Member Beam(int id, int a, int b, double width) => new(id, m.GetNode(a), m.GetNode(b),
+            Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(width, 0.60)), concrete)
+        { Design = new Reacao.Core.Model.MemberDesign { Role = Reacao.Core.Model.MemberRole.Beam } };
+        m.AddMember(Beam(1, 1, 2, 0.24));
+        m.AddMember(Beam(2, 2, 3, 0.20));
+        var stations = Enumerable.Range(0, 11).Select(i => 0.5 * i)
+            .Select(x => new Reacao.Codes.Design.SectionForces(x, 0, 0, 20 * (2.5 - x), 0, 10 * x * (5 - x) - 40, 0)).ToArray();
+        var forces = new Forces(stations);
+        Assert.All(ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars.SelectMany(b => b.Points), p => Assert.InRange(p.X, -1e-9, 5 + 1e-9));
+        Assert.All(ConcreteMemberDesigner.BeamRebars(m, 2, forces)!.Bars.SelectMany(b => b.Points), p => Assert.InRange(p.X, 5 - 1e-9, 10 + 1e-9));
+        Assert.DoesNotContain(ConcreteMemberDesigner.SpacingIssues(m, forces), i => i.Member != i.OtherMember);
+    }
 }
