@@ -1,4 +1,5 @@
 using Vector3 = Reacao.Core.Model.Vector3;
+using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
 using Reacao.Connections.Design;
 using Reacao.Core.Model;
@@ -21,7 +22,9 @@ public static partial class BracingTemplates
     /// abas), com as abas deles por dentro das abas do banzo e um filete ao longo da borda de cada aba do banzo.
     /// </summary>
     /// <param name="through">A outra ponta do banzo, quando ele segue pelo nó (fica na ligação, sem verificação própria).</param>
-    public static GenericConnection ChannelJoint(StructuralModel model, int id, int node, int chord, IReadOnlyList<ChannelWeb> webs, int? through = null)
+    /// <param name="weights">Força de cada barra de alma (kN, pelo número), que divide a borda das abas entre as que se sobrepõem.</param>
+    public static GenericConnection ChannelJoint(StructuralModel model, int id, int node, int chord, IReadOnlyList<ChannelWeb> webs, int? through = null,
+        IReadOnlyDictionary<int, double>? weights = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(webs);
@@ -32,6 +35,20 @@ public static partial class BracingTemplates
 
         var ops = webs.Select((w, i) => (ConnectionOperation)new WeldOperation(i + 1, -w.Brace, chord, true, new FilletWeld(w.Leg, 2 * w.WeldLength, BracingDesign.Fw))
             { Name = $"Solda da barra {w.Brace} {ChannelWeldName}" }).ToList();
+        if (model.Members.FirstOrDefault(m => m.Id == chord) is { } cm
+            && ChannelLayout(model, cm, node, [.. webs.Select(w => model.Members.FirstOrDefault(m => m.Id == w.Brace)).OfType<Member>()], weights) is { } layout)
+        {
+            foreach (var (brace, _, planes) in layout)
+            {
+                foreach (var (plane, k) in planes.Select((p, k) => (p, k)))
+                {
+                    ops.Add(new ReferencePlaneOperation(ops.Count + 1, plane) { Name = $"Face do corte da barra {brace.Id}" });
+                    // O primeiro plano é a face da alma do banzo; os outros, meias-esquadrias com a vizinha.
+                    ops.Add(new CutOperation(ops.Count + 1, brace.Id, k == 0 ? 0 : ChannelGap / 2) { Part = ops.Count, Name = $"Corte da barra {brace.Id}" });
+                }
+            }
+        }
+
         return new GenericConnection(id, node, chord, webs[0].Brace, SupportFace.ColumnFlange, ops,
             [.. webs.Skip(1).Select(w => w.Brace), .. through is { } t ? new[] { t } : []]) { Template = nameof(ChannelJoint) };
     }
@@ -57,8 +74,14 @@ public static partial class BracingTemplates
     /// b_f/sen θ em volta do ponto em que o eixo dela fura essa borda; onde duas se sobrepõem, a sobreposição sai metade de
     /// cada uma (a solda entre as duas barras fica de fora, a favor da segurança).
     /// </summary>
-    internal static IReadOnlyList<(Member Brace, double Length)> ChannelFootprints(StructuralModel model, Member chord, int node, IReadOnlyList<Member> webs)
+    internal static IReadOnlyList<(Member Brace, double Length)> ChannelFootprints(StructuralModel model, Member chord, int node, IReadOnlyList<Member> webs,
+        IReadOnlyDictionary<int, double>? weights = null)
     {
+        if (ChannelLayout(model, chord, node, webs, weights) is { } layout)
+        {
+            return [.. layout.Select(l => (l.Brace, l.Length))];
+        }
+
         var cs = BracingDesign.Section(chord)!;
         var axis = Direction(chord, node);
         var reach = cs.Depth - cs.Eccentricity;
@@ -74,6 +97,144 @@ public static partial class BracingTemplates
         return spans.Select(s => (s.w, Math.Round(spans.Where(o => o.w != s.w).Aggregate(s.Hi - s.Lo,
             (len, o) => len - Math.Max(0, Math.Min(s.Hi, o.Hi) - Math.Max(s.Lo, o.Lo)) / 2), 4))).ToList();
     }
+
+    /// <summary>
+    /// O nó como é montado, pelo retângulo envolvente das seções (achado da conferência pelo sólido, 26/12: com as pontas
+    /// no nó, as barras furavam a alma do banzo e a vizinha). Cada barra de alma vai até a face de dentro da alma do banzo,
+    /// antes da dobra; duas barras que se sobrepõem são cortadas em meia-esquadria, pelo plano que divide ao meio o ângulo
+    /// entre as faces que se encaram (folga <see cref="ChannelGap"/>), e a sobreposição na borda da aba sai metade de cada.
+    /// O cordão de cada barra é o trecho da borda da aba do banzo que ela cobre depois dos cortes. Nulo sem o retângulo (cai
+    /// na conta de <see cref="ChannelFootprints"/> pelo eixo).
+    /// </summary>
+    /// <param name="weights">Força de cada barra (kN, pelo número), para dividir a borda entre as que se sobrepõem; nula = ao meio.</param>
+    internal static IReadOnlyList<(Member Brace, double Length, IReadOnlyList<PartPlacement> Planes)>? ChannelLayout(
+        StructuralModel model, Member chord, int node, IReadOnlyList<Member> webs, IReadOnlyDictionary<int, double>? weights = null)
+    {
+        if (Span(chord) is not { } c || Math.Abs(c.Lo + c.Hi) < 1e-4 || BracingDesign.Section(chord) is not { } cs || webs.Any(w => Span(w) is null))
+        {
+            return null;
+        }
+
+        var sigma = Math.Sign(c.Lo + c.Hi);
+        var (x, y) = (Direction(chord, node), WebNormal(chord) * sigma);
+        // Borda das abas (lado aberto) e face de dentro da alma, medidas a partir do eixo do banzo ao longo de y.
+        var tip = y * Math.Max(Math.Abs(c.Lo), Math.Abs(c.Hi));
+        var back = sigma > 0 ? c.Lo : c.Hi;
+        // A barra para antes da dobra de dentro do banzo (raio interno ri do catálogo), sem entrar nela.
+        var inner = Face(chord, back + sigma * (cs.Thickness + (InnerRadius(chord) ?? cs.Thickness)));
+        var feet = new Dictionary<Member, (double Lo, double Hi)>();
+        var planes = webs.ToDictionary(w => w, _ => new List<PartPlacement> { inner });
+        foreach (var w in webs)
+        {
+            var (s, d, n) = (Span(w)!.Value, Direction(w, node), WebNormal(w));
+            // Onde a fibra e da barra fura a borda das abas (x no eixo do banzo).
+            double At(double e) => Vector3.Dot(d * (Vector3.Dot(tip - n * e, y) / Vector3.Dot(d, y)) + n * e, x);
+            feet[w] = (Math.Min(At(s.Lo), At(s.Hi)), Math.Max(At(s.Lo), At(s.Hi)));
+        }
+
+        for (var i = 0; i < webs.Count; i++)
+        {
+            for (var j = i + 1; j < webs.Count; j++)
+            {
+                var (a, b) = (webs[i], webs[j]);
+                var (na, nb) = (WebNormal(a), WebNormal(b));
+                // Faces que se encaram: f > 0 do lado da outra barra.
+                var (sa, sb) = (Vector3.Dot(Direction(b, node), na) >= 0 ? 1 : -1, Vector3.Dot(Direction(a, node), nb) >= 0 ? 1 : -1);
+                var (ea, eb) = (sa > 0 ? Span(a)!.Value.Hi : Span(a)!.Value.Lo, sb > 0 ? Span(b)!.Value.Hi : Span(b)!.Value.Lo);
+                // Plano pela interseção das faces, λ·f_a = (1 − λ)·f_b: b fica do lado g > 0, a do lado g < 0. λ = 1/2 é a
+                // meia-esquadria; com as forças, λ dá a cada barra um trecho da borda na proporção da força dela.
+                var (u, v) = (na * sa, nb * sb);
+                ((double Lo, double Hi) A, (double Lo, double Hi) B, Vector3 G, double Offset)? Split(double lambda)
+                {
+                    var g = u * lambda - v * (1 - lambda);
+                    var len = g.Length;
+                    if (len < 1e-9)
+                    {
+                        return null;
+                    }
+
+                    g = g * (1 / len);
+                    var offset = (lambda * sa * ea - (1 - lambda) * sb * eb) / len;
+                    // Na borda das abas: g·p − offset = k·x + m0.
+                    var (k, m0) = (Vector3.Dot(g, x), Vector3.Dot(g, tip) - offset);
+                    var (fa, fb) = (feet[a], feet[b]);
+                    if (Math.Abs(k) < 1e-9)
+                    {
+                        return (fa, fb, g, offset);
+                    }
+
+                    var split = -m0 / k;
+                    var half = ChannelGap / 2 / Math.Abs(k);
+                    return (k > 0 ? (fa.Lo, Math.Min(fa.Hi, split - half)) : (Math.Max(fa.Lo, split + half), fa.Hi),
+                        k > 0 ? (Math.Max(fb.Lo, split + half), fb.Hi) : (fb.Lo, Math.Min(fb.Hi, split - half)), g, offset);
+                }
+
+                static double L((double Lo, double Hi) f) => Math.Max(0, f.Hi - f.Lo);
+                var (wa, wb) = (weights?.GetValueOrDefault(a.Id) ?? 0, weights?.GetValueOrDefault(b.Id) ?? 0);
+                var lam = 0.5;
+                if (wa + wb > 1e-9)
+                {
+                    // N_a·L_b − N_b·L_a cai com λ (a fica com mais borda): bisseção.
+                    double H(double l) => Split(l) is { } r ? wa * L(r.B) - wb * L(r.A) : 0;
+                    var (lo, hi) = (0.0, 1.0);
+                    lam = H(lo) <= 0 ? lo : H(hi) >= 0 ? hi : double.NaN;
+                    for (var it = 0; double.IsNaN(lam) && it < 50; it++)
+                    {
+                        var mid = (lo + hi) / 2;
+                        (lo, hi) = H(mid) > 0 ? (mid, hi) : (lo, mid);
+                        lam = hi - lo < 1e-6 ? mid : double.NaN;
+                    }
+
+                    lam = double.IsNaN(lam) ? (lo + hi) / 2 : lam;
+                }
+
+                if (Split(lam) is not { } cut)
+                {
+                    continue;
+                }
+
+                // Com λ em 0 ou 1 o plano é a face de uma delas, paralela a ela: essa fica inteira.
+                foreach (var w in new[] { a, b }.Where(w => Math.Abs(Vector3.Dot(cut.G, Direction(w, node))) > 0.05))
+                {
+                    planes[w].Add(Plane(w, node, cut.G, cut.Offset));
+                }
+                (feet[a], feet[b]) = (cut.A, cut.B);
+            }
+        }
+
+        return [.. webs.Select(w => (w, Math.Round(Math.Max(0, feet[w].Hi - feet[w].Lo), 4), (IReadOnlyList<PartPlacement>)planes[w]))];
+    }
+
+    /// <summary>
+    /// Plano de normal <paramref name="g"/> (no plano da treliça) a <paramref name="offset"/> do nó, nos eixos da barra
+    /// <paramref name="m"/>: o plano que contém o eixo de fora do plano, girado em torno dele pela inclinação (Tilt).
+    /// </summary>
+    private static PartPlacement Plane(Member m, int node, Vector3 g, double offset)
+    {
+        var (ax, n) = (Direction(m, node), WebNormal(m));
+        var (gx, gn) = (Vector3.Dot(g, ax), Vector3.Dot(g, n));
+        // Frame: XY girado de 90° e inclinado de β tem normal z·cos β + x·sen β; XZ, −y·cos β + x·sen β.
+        return m.Section.AxisOnLocalY == SectionAxis.Y
+            ? new PartPlacement(m.Id, offset * gx, 0, offset * gn, PartPlane.XY, Math.PI / 2) { Tilt = Math.Atan2(gx, gn) }
+            : new PartPlacement(m.Id, offset * gx, offset * gn, 0, PartPlane.XZ, Math.PI / 2) { Tilt = Math.Atan2(gx, -gn) };
+    }
+
+    /// <summary>Raio interno de dobra do perfil formado a frio (m), do catálogo; nulo sem ele.</summary>
+    private static double? InnerRadius(Member m) => m.Section.Profile is { } r
+        && ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == r.Catalog) is { } catalog && catalog.TryFind(r.Designation, out var p)
+        && p.Dimensions.TryGetValue("ri", out var mm) ? mm / 1000 : null;
+
+    /// <summary>Folga entre a ponta cortada de uma barra de alma e a face da vizinha, no nó de U (m).</summary>
+    private const double ChannelGap = 0.001;
+
+    /// <summary>Faixa da seção ao longo de <see cref="WebNormal"/> (do dorso da alma à ponta das abas), pelo retângulo envolvente.</summary>
+    private static (double Lo, double Hi)? Span(Member m) => m.Section.Bounds is not { } b ? null
+        : m.Section.AxisOnLocalY == SectionAxis.Y ? (b.ZMin, b.ZMax) : (b.YMin, b.YMax);
+
+    /// <summary>Plano paralelo à alma da barra, a <paramref name="e"/> do eixo dela ao longo de <see cref="WebNormal"/>.</summary>
+    private static PartPlacement Face(Member m, double e) => m.Section.AxisOnLocalY == SectionAxis.Y
+        ? new PartPlacement(m.Id, 0, 0, e, PartPlane.XY)
+        : new PartPlacement(m.Id, 0, e, 0, PartPlane.XZ);
 
     /// <summary>
     /// A barra chega ao banzo U pelo lado da alma: encaixada, ela a atravessaria, e não haveria aba onde soldar (banzo de cima
@@ -153,12 +314,13 @@ public static partial class BracingTemplates
                 continue;
             }
 
-            var feet = ChannelFootprints(model, a, node, webs);
+            var weights = forces is null ? null : webs.ToDictionary(w => w.Id, w => BracingDesign.GoverningAxial(forces, w, node) is var g ? Math.Max(g.Tension, g.Compression) : 0);
+            var feet = ChannelFootprints(model, a, node, webs, weights);
             var cs = BracingDesign.Section(a)!;
             var list = feet.Select(f => new ChannelWeb(f.Brace.Id, f.Length,
                 Math.Ceiling(Math.Min(cs.Thickness, BracingDesign.Section(f.Brace)!.Thickness) * 1000 - 1e-9) / 1000)).ToList();
             int? through = b is not null && !existing.Contains((node, b.Id)) ? b.Id : null;
-            created.Add(ChannelJoint(model, next, node, a.Id, list, through));
+            created.Add(ChannelJoint(model, next, node, a.Id, list, through, weights));
             keys[next++] = $"no-u|{a.Section.Name}|{through is not null}|{string.Join("|", webs.Zip(list).Select(z => $"{z.First.Section.Name}|{z.Second.WeldLength}"))}";
             existing.Add((node, a.Id));
             if (b is not null)

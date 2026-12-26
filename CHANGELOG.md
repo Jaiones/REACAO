@@ -70,6 +70,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 56. #1468: Cartelas de contraventamento e de mão-francesa: gere-as de novo (no banzo U a chapa podia encostar só na ponta da aba, com o filete fora de 60° a 120°; com cantoneira ou U, em parte dos planos, a chapa ficava do lado da outra aba, longe dos parafusos; na barra girada, a borda ficava afastada da mesa).
 57. #1473: Vigas e pilares de concreto: refaça as barras e as folhas de armação (na troca de passo dos estribos da viga e entre lances do pilar sobrava um vão maior que o passo, e a espera do pilar podia ficar para fora do estribo do lance de cima).
 58. #1474: Nós soldados de treliça de U: verifique de novo (a barra de alma que chegava ao banzo pelo lado da alma, sem aba onde soldar, era verificada como encaixada; gire esse banzo 180° e gere as ligações de novo).
+59. #9999: Nós soldados de treliça de U: gere-os de novo (o cordão contava a borda da aba onde fica a barra vizinha e o lado errado das abas da barra de alma; as pontas não eram recortadas).
 
 ### Aço e estabilidade (v0.4)
 

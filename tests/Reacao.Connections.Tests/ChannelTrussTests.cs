@@ -21,7 +21,8 @@ public class ChannelTrussTests
         ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == designation).ToCoreSection() with { AxisOnLocalY = SectionAxis.Y };
 
     /// <summary>Nó 1 no banzo (barras 1 e 2), diagonais 3 e 4 a 45°, pilar 5 sob a ponta esquerda do banzo (nó 2).</summary>
-    internal static StructuralModel Truss(Section? lying = null, double roll = 0)
+    /// <param name="vertical">Com montante 6 no nó 1 (do mesmo perfil das diagonais), que se sobrepõe a elas na borda da aba.</param>
+    internal static StructuralModel Truss(Section? lying = null, double roll = 0, bool vertical = false)
     {
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
@@ -35,6 +36,11 @@ public class ChannelTrussTests
         model.AddMember(new Member(4, o, model.AddNode(5, 0.5, 0, -0.5), web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
         var column = new Section("CS 300 x 62", 0.0079, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "CS 300 x 62") };
         model.AddMember(new Member(5, model.AddNode(6, -1, 0, -4), left, column, steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        if (vertical)
+        {
+            model.AddMember(new Member(6, o, model.AddNode(7, 0, 0, -0.5), web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        }
+
         return model;
     }
 
@@ -247,5 +253,30 @@ public class ChannelTrussTests
             up.Connections = [joint];
             Assert.Contains("pelo lado da alma", ConnectionChecks.Run(up, forces).Single().Problem, StringComparison.Ordinal);
         }
+    }
+
+
+    /// <summary>
+    /// Montante e duas diagonais a 45° no mesmo nó, com as seções na posição real (envolvente girada): as pontas vão até a
+    /// alma do banzo, antes da dobra, e as que se sobrepõem são cortadas pelo plano entre as faces que se encaram, sem se
+    /// cruzar (conferência pelo sólido). A borda da aba é dividida pela força: o montante, com 5 kN contra 30 kN das
+    /// diagonais, fica com o menor trecho, e o trecho de cada barra não passa da largura dela sobre a borda (b_f/sen θ).
+    /// </summary>
+    [Fact]
+    public void Barras_que_se_sobrepoem_saem_recortadas_sem_se_cruzar()
+    {
+        var model = Truss(ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == "U 150 x 50 x 4,75").ToCoreSection(BendingAxis.Y), Math.PI, vertical: true);
+        var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (30, 0), [4] = (-30, 0), [6] = (5, 0), [1] = (-50, 5), [2] = (-50, 0) });
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections.OfType<GenericConnection>().ToList();
+        var joint = made.Single(c => c.Template == nameof(BracingTemplates.ChannelJoint) && c.Node == 1);
+        model.Connections = [.. made];
+
+        Assert.DoesNotContain(ConnectionSolidAudit.Check(model, joint), f => f.Kind == "peças se cruzam");
+        var webs = BracingTemplates.ReadChannelJoint(model, joint)!.Value.Webs.ToDictionary(w => w.Brace.Id, w => w.Web.WeldLength);
+        Assert.Equal([3, 4, 6], webs.Keys.Order());
+        Assert.True(webs[6] < webs[3] && webs[6] < webs[4], string.Join(", ", webs));
+        Assert.All(webs, w => Assert.InRange(w.Value, 0.005, (w.Key == 6 ? 0.05 : 0.05 / Math.Sin(Math.PI / 4)) + 1e-6));
+        // Cada barra para na face de dentro da alma do banzo e, onde encosta numa vizinha, no plano de corte entre as duas.
+        Assert.All(webs.Keys, id => Assert.Contains(joint.Operations.OfType<CutOperation>(), c => c.Member == id && c.Part is not null));
     }
 }
