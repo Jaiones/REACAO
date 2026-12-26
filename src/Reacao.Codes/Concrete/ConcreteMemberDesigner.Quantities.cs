@@ -146,7 +146,7 @@ public sealed partial class ConcreteMemberDesigner
                 return null;
         }
 
-        stirrups ??= ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count);
+        stirrups ??= ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing);
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         try
         {
@@ -197,7 +197,7 @@ public sealed partial class ConcreteMemberDesigner
                 var candidate = new AdoptedBars(count, phi);
                 if (candidate.Area < required - 1e-12)
                     continue;
-                if (circle || ColumnDetailing.Check(b, h, cover, required, candidate, ColumnDetailing.AutoStirrups(b, h, phi, stirrup, circle ? 0 : count), criteria.Aggregate).All(c => c.Ok))
+                if (circle || ColumnDetailing.Check(b, h, cover, required, candidate, ColumnDetailing.AutoStirrups(b, h, phi, stirrup, circle ? 0 : count, criteria.StirrupSpacing), criteria.Aggregate).All(c => c.Ok))
                     return candidate;
                 first ??= candidate;
             }

@@ -39,6 +39,18 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Cobrimento das lajes, m; 0 = Tabela 7.2; nulo = o de <see cref="Cover"/>.</summary>
     public double? SlabCover { get; init; }
 
+    /// <summary>Espaçamento dos estribos (vigas e pilares): múltiplo, mínimo e máximo do escritório.</summary>
+    public Detailing.SpacingRule StirrupSpacing { get; init; } = new();
+
+    /// <summary>Espaçamento das barras das lajes.</summary>
+    public Detailing.SpacingRule SlabSpacing { get; init; } = Detailing.SlabDetailing.Practice;
+
+    /// <summary>Camadas preferidas nas vigas; nulo = sem preferência.</summary>
+    public int? MaxLayers { get; init; }
+
+    /// <summary>Taxa máxima de armadura do projeto (fração de Ac), abaixo dos 4 % da norma; nulo = só a norma.</summary>
+    public double? MaxSteelRatio { get; init; }
+
     /// <summary>
     /// Critério que vale para as lajes, que não têm critério próprio: o primeiro de concreto do modelo, com o cobrimento das
     /// lajes no lugar do das barras. O padrão se não houver ou estiver inválido.
@@ -132,7 +144,31 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
                 throw new FormatException($"\"{ConcreteCriteriaKeys.WindSoilIncrease}\" deve ficar entre 0 e 30 % (NBR 6122:2019, 6.3.2).");
             c = c with { WindSoilIncrease = percent / 100 };
         }
+        c = c with
+        {
+            StirrupSpacing = Spacing(options, c.StirrupSpacing, ConcreteCriteriaKeys.StirrupSpacingStep, ConcreteCriteriaKeys.StirrupMinSpacing, ConcreteCriteriaKeys.StirrupMaxSpacing),
+            SlabSpacing = Spacing(options, c.SlabSpacing, ConcreteCriteriaKeys.SlabSpacingStep, ConcreteCriteriaKeys.SlabMinSpacing, ConcreteCriteriaKeys.SlabMaxSpacing),
+        };
+        if (options.TryGetValue(ConcreteCriteriaKeys.MaxLayers, out var ly))
+        {
+            c = c with { MaxLayers = Number(ConcreteCriteriaKeys.MaxLayers, ly) is var n and (1 or 2 or 3 or 4) ? (int)n
+                : throw new FormatException($"\"{ConcreteCriteriaKeys.MaxLayers}\" deve ser um inteiro de 1 a 4.") };
+        }
+        if (options.TryGetValue(ConcreteCriteriaKeys.MaxSteelRatio, out var ms))
+        {
+            c = c with { MaxSteelRatio = Number(ConcreteCriteriaKeys.MaxSteelRatio, ms) is var n and >= 0.5 and <= 4 ? n / 100
+                : throw new FormatException($"\"{ConcreteCriteriaKeys.MaxSteelRatio}\" deve ficar entre 0,5 e 4 %.") };
+        }
         return c;
+    }
+
+    private static Detailing.SpacingRule Spacing(IReadOnlyDictionary<string, string> options, Detailing.SpacingRule rule, string step, string min, string max)
+    {
+        double? Read(string key, double low, double high) => !options.TryGetValue(key, out var text) ? null
+            : Number(key, text) is var v && v >= low - 1e-9 && v <= high + 1e-9 ? v
+            : throw new FormatException($"\"{key}\" deve ficar entre {low * 100:0.#} e {high * 100:0.#} cm.");
+        rule = new(Read(step, 0.005, 0.10) ?? rule.Step, Read(min, 0.05, 0.30) ?? rule.Min, Read(max, 0.05, 0.33) ?? rule.Max);
+        return rule.Max < rule.Min - 1e-9 ? throw new FormatException($"\"{max}\" não pode ser menor que \"{min}\".") : rule;
     }
 
     /// <summary>Cobrimento nominal em m: o informado ou o da Tabela 7.2, nunca menor que a barra (item 7.4.7.5).</summary>

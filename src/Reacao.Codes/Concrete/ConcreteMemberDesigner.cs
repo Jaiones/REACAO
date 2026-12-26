@@ -224,6 +224,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             .Where(s => s.F.My != 0 || flange is null || s.F.N > 0).Distinct().Select(Flexure));
         var bending = flexures.Count > 0 ? flexures.MaxBy(k => k.Utilization)! : Flexure(stations[0]);
         checks.Add(bending);
+        if (criteria.MaxSteelRatio is { } ratio && Bend(bending.Forces!).Flex is var steelAt)
+            checks.Add(ProjectSteelRatio(steelAt.As + steelAt.AsCompression, ac, ratio, bending.Combination, bending.X, bending.Forces));
         var md = stations.Max(s => Math.Abs(s.F.My));
 
         var shearAt = stations.MaxBy(s => Math.Abs(s.F.Vz));
@@ -447,7 +449,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             // As das barras desenhadas (a BarChoice arredonda para cima); se não atende, as barras que atendem
             // (CrackBars), que o detalhamento também usa. Só reprova quando nem assim fecha.
             Detailing.ChosenBars chosen;
-            try { chosen = Detailing.BarChoice.ForArea(steel, b, cover, criteria.StirrupDiameter, criteria.Aggregate, criteria.BarDiameters); }
+            try { chosen = Detailing.BarChoice.ForArea(steel, b, cover, criteria.StirrupDiameter, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers); }
             catch (ArgumentException) { chosen = new(2, criteria.BarDiameters.Max(), 1); }
             var raised = false;
             if (CrackWidth(chosen, ms, width, b, h, d, edge, concrete) > limit
@@ -496,8 +498,14 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     .Select(n => new Detailing.ChosenBars(n, phi, (int)Math.Ceiling((double)n / perLayer)));
             })
             .Where(c => CrackWidth(c, ms, width, b, h, d, edge, concrete) <= limit)
-            .OrderBy(c => c.Area).ThenBy(c => c.Diameter).FirstOrDefault();
+            .OrderBy(c => c.Layers > (criteria.MaxLayers ?? int.MaxValue)).ThenBy(c => c.Area).ThenBy(c => c.Diameter).FirstOrDefault();
     }
+
+    // Taxa máxima do escritório, abaixo dos 4 % da norma: sobra para a emenda e para concretar.
+    private static MemberCheck ProjectSteelRatio(double steel, double ac, double ratio, string combination, double x, SectionForces? at) =>
+        new("TAXA_PROJETO", "Taxa de armadura do projeto", Norm with { Item = "critério do projeto" }, combination, x, steel / (ratio * ac),
+            Step("TAXA_PROJETO", "Armadura contra a taxa máxima do critério", "As/Ac ≤ ρmáx,projeto", steel / (ratio * ac),
+                Sym("As", steel * 1e4, "cm²", "armadura necessária"), Sym("ρ", steel / ac * 100, "%", "taxa"), Sym("ρmáx,projeto", ratio * 100, "%", "limite do critério"))) { Forces = at };
 
     private static bool IsRole(StructuralModel model, Member o, MemberRole role) => IsConcrete(o.Material) && model.EffectiveDesign(o).Role == role;
 
@@ -1041,6 +1049,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         }
 
         List<MemberCheck> checks = [worst];
+        if (criteria.MaxSteelRatio is { } ratio && worstSteel is { } calculated)
+            checks.Add(ProjectSteelRatio(calculated, ac, ratio, worst.Combination, worst.X, worst.Forces));
         if (!circle && Math.Max(b, h) >= 5 * Math.Min(b, h) - 1e-9)
         {
             if (WallStrip(m, b, h, leY, leZ, edge, gammaN, concrete, ordered.Select(c => (c.Name, c.S)).ToList()) is not { } wall)

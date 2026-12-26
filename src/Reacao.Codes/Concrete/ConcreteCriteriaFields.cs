@@ -39,6 +39,30 @@ public static class ConcreteCriteriaKeys
     /// <summary>Bitolas das lajes, no formato de <see cref="BarDiameters"/>; ausente = a série de lajes (φ5 a φ16).</summary>
     public const string SlabBarDiameters = "concrete.slab.barDiameters";
 
+    /// <summary>Múltiplo do espaçamento dos estribos em m; ausente = 1 cm.</summary>
+    public const string StirrupSpacingStep = "concrete.stirrup.spacingStep";
+
+    /// <summary>Menor espaçamento dos estribos em m: abaixo dele a viga sobe a bitola do estribo; ausente = 5 cm.</summary>
+    public const string StirrupMinSpacing = "concrete.stirrup.minSpacing";
+
+    /// <summary>Maior espaçamento dos estribos em m; ausente = o da norma (18.3.3.2 e 18.4.3).</summary>
+    public const string StirrupMaxSpacing = "concrete.stirrup.maxSpacing";
+
+    /// <summary>Múltiplo do espaçamento das barras das lajes em m; ausente = 1 cm.</summary>
+    public const string SlabSpacingStep = "concrete.slab.spacingStep";
+
+    /// <summary>Menor espaçamento das barras das lajes em m; ausente = 10 cm.</summary>
+    public const string SlabMinSpacing = "concrete.slab.minSpacing";
+
+    /// <summary>Maior espaçamento das barras das lajes em m; ausente = o da norma (20.1).</summary>
+    public const string SlabMaxSpacing = "concrete.slab.maxSpacing";
+
+    /// <summary>Camadas preferidas das barras das vigas, de 1 a 4; ausente = sem preferência.</summary>
+    public const string MaxLayers = "concrete.maxLayers";
+
+    /// <summary>Taxa máxima de armadura do projeto, em % de Ac, de 0,5 a 4; ausente = só o limite da norma.</summary>
+    public const string MaxSteelRatio = "concrete.maxSteelRatio";
+
     /// <summary>
     /// Acréscimo da tensão admissível do solo nas combinações de serviço com o vento como ação variável principal, em
     /// porcentagem (0 a 30): NBR 6122:2019, 6.3.2. Ausente ou 0 = sem acréscimo. Quem fez o laudo diz se cabe.

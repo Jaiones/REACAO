@@ -217,6 +217,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Lajes nervuradas, treliçadas e de vigota: flecha e fissuras da nervura como viga T (Branson, fluência, ℓ/250 e wk), na tela e no memorial; a pendência NERVURADA_SEM_ELS fica só quando faltam as combinações de serviço
 - Vigas (flexão, T e L, cortante, torção, flecha, fissuração), pilares (até o método geral e pilares-parede), lajes (punção, Wood-Armer, mínimas), ancoragem e emendas; tela em abas e módulo com detalhamento de viga e armaduras editadas (formato 26).
 - Lajes protendidas (ELU e ELS), muro de arrimo, consolo, dente Gerber e furo em viga; elevação da viga no padrão de detalhamento (camadas, faixas de estribo, estribo desdobrado); padronização das armaduras por grupo; quantitativo e taxas de aço por tipo de peça.
+- Configurações do concreto, aba Detalhamento: espaçamento em múltiplos, mínimo e máximo (estribos de vigas e de pilares e malha das lajes), camadas de barras nas vigas e taxa máxima de armadura do projeto em vigas e pilares. Em branco, tudo sai como antes.
+- O espaço entre barras de vigas, pilares e fundações usa o agregado do critério (NBR 6118, 18.3.2.2 e 18.4.2.2). Antes usava sempre 19 mm: quem adota agregado maior deve gerar as armaduras de novo.
 
 ### Assistente de IA
 
