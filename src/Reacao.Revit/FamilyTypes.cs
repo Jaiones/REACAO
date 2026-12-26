@@ -11,7 +11,8 @@ internal sealed class FamilyTypes(Document doc, RevitPackage package)
     private readonly List<LoadedType> _types = ModelReader.LoadedTypes(doc);
     private readonly Dictionary<(string Section, bool Column, bool Concrete), (FamilySymbol? Loaded, FamilySymbol? Source, RevitTypeRecipe? Recipe)> _found = [];
 
-    private readonly Lazy<string?> _columnFile = new(() => FamilyMaker.InLibrary(doc, "M_Concreto-Retangular-Coluna.rfa", "M_Concrete-Rectangular-Column.rfa"));
+    private readonly Lazy<string?> _columnFile = new(() => FamilyMaker.InLibrary(doc, "Concreto-Retangular-Coluna.rfa", "M_Concreto-Retangular-Coluna.rfa",
+        "M_Concrete-Rectangular-Column.rfa", "Concrete-Rectangular-Column.rfa"));
 
     public bool Has(RevitBar bar) => IsKnown(bar) || CanMake(bar) || CanLoad(bar);
 
