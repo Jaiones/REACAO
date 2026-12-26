@@ -177,20 +177,32 @@ public class ExchangeRobustnessTests
     public void Large_frame_goes_through_csv_and_ifc_in_linear_time()
     {
         // 20×20 pilares × 10 andares: 4.400 nós e 11.600 barras. Com a busca quadrática, o IFC levava ~30 s aqui.
+        // O tempo se compara com o do pórtico de 1/4 do tamanho na mesma hora (linear: perto de 4 vezes; quadrático: 16), e não
+        // com um limite em segundos, que falhava com a máquina cheia.
         var model = Grid(20);
-        var clock = Stopwatch.StartNew();
-        var csv = ModelCsv.Read(ModelCsv.Write(model));
-        var csvTime = clock.Elapsed;
+        var small = Grid(10);
+        ModelCsv.Read(ModelCsv.Write(small)); // aquecimento
+        IfcImporter.Import(IfcExporter.Export(small).Text);
+
+        var (csvSmall, _) = Timed(() => ModelCsv.Read(ModelCsv.Write(small)));
+        var (csvTime, csv) = Timed(() => ModelCsv.Read(ModelCsv.Write(model)));
         Assert.True(csv.Succeeded);
         SameFrame(model, csv.Model!);
 
-        clock.Restart();
-        var ifc = IfcImporter.Import(IfcExporter.Export(model).Text);
-        var ifcTime = clock.Elapsed;
+        var (ifcSmall, _) = Timed(() => IfcImporter.Import(IfcExporter.Export(small).Text));
+        var (ifcTime, ifc) = Timed(() => IfcImporter.Import(IfcExporter.Export(model).Text));
         SameFrame(model, ifc.Model);
         Assert.Equal(model.LoadCases.Single().UniformLoads.Count, ifc.Model.LoadCases.Single().UniformLoads.Count);
 
-        Assert.True(csvTime < TimeSpan.FromSeconds(5), $"CSV levou {csvTime.TotalSeconds:0.0} s");
-        Assert.True(ifcTime < TimeSpan.FromSeconds(20), $"IFC levou {ifcTime.TotalSeconds:0.0} s");
+        // A folga de 2 s é para tempos pequenos, em que uma pausa do coletor de memória pesa mais que a conta.
+        Assert.True(csvTime < 7 * csvSmall + 2, $"CSV levou {csvTime:0.0} s, contra {csvSmall:0.0} s do pequeno");
+        Assert.True(ifcTime < 7 * ifcSmall + 2, $"IFC levou {ifcTime:0.0} s, contra {ifcSmall:0.0} s do pequeno");
+    }
+
+    private static (double Seconds, T Result) Timed<T>(Func<T> run)
+    {
+        var clock = Stopwatch.StartNew();
+        var result = run();
+        return (clock.Elapsed.TotalSeconds, result);
     }
 }

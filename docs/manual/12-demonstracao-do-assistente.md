@@ -30,6 +30,13 @@ Antes de começar, abra o Reação com um projeto novo e conecte o assistente (c
 | "Ponha sapatas de 2,4 × 2,4 × 0,6 m, fck 30, solo de 300 kPa, sob cada pilar." | **Fundações**, uma por pilar, com as medidas dadas | A verificação é a da janela de Fundações, pelas reações do cálculo |
 | "Grave o memorial resumido em PDF." | O caminho do PDF | |
 
+## Barra que não passa
+
+Pergunte "por que a barra 12 não passa?" e "como faço passar?". O assistente mostra a verificação que governa, com o
+item da norma e a trilha, e até três perfis da mesma família que atendem. Cada perfil é conferido com o cálculo
+refeito, porque num pórtico o perfil mais rígido pode puxar mais esforço. Para cada um aparece o peso a mais na
+barra. A troca só entra no modelo se você aprovar a proposta.
+
 ## Quando o Reação não faz o que se pediu
 
 O assistente só propõe o que o programa tem. Uma operação ou um campo que não existe é recusado com o motivo. Por

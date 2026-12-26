@@ -45,7 +45,7 @@ public sealed partial class WindViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["wind.title"];
-        l.LanguageChanged += (_, _) => Title = _l["wind.title"];
+        l.OnLanguageChange(this, () => Title = _l["wind.title"]);
         Editions = [new("ABNT NBR 6123:2023", "NBR6123:2023"), new("ABNT NBR 6123:1988", "NBR6123:1988")];
         Categories = Enum.GetNames<TerrainCategory>().Select(c => new Choice<string>(l["wind.category." + c], c)).ToList();
         Classes = [new(l["wind.class.auto"], null), .. Enum.GetNames<BuildingClass>().Select(c => new Choice<string?>(l["wind.class." + c], c))];

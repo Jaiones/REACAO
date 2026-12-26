@@ -50,7 +50,7 @@ public sealed partial class MemberChecksViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l[titleKey];
-        l.LanguageChanged += (_, _) => Title = _l[titleKey];
+        l.OnLanguageChange(this, () => Title = _l[titleKey]);
     }
 
     /// <summary>Aço (NBR 8800) com os furos das ligações do modelo na área líquida da tração.</summary>

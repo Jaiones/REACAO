@@ -29,7 +29,7 @@ public sealed partial class ConnectionChecksViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["connchecks.title"];
-        l.LanguageChanged += (_, _) => Title = _l["connchecks.title"];
+        l.OnLanguageChange(this, () => Title = _l["connchecks.title"]);
     }
 
     public ObservableCollection<ConnectionCheckLine> Rows { get; } = [];

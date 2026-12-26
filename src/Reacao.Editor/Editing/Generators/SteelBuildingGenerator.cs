@@ -234,6 +234,8 @@ public static partial class GeneratorEdits
             }
 
             var bases = ys.SelectMany(y => xs.Select(x => DrawEdits.NodeAt(d, P(x, y, 0))!.Id)).ToList();
+            // P-Delta ligada: sem ela, pilar com N_Sd acima de 0,5·A·f_y fica com a pendência de 1ª ordem (NBR 8800:2024, 4.10.7.1.4 a).
+            d = d with { Analysis = d.Analysis with { PDelta = d.Analysis.PDelta with { Enabled = true } } };
             return DrawEdits.SetSupports(bases, baseSupport).Apply(d);
         }, spansX.Count * spansY.Count * heights.Count);
     }

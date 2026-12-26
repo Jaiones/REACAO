@@ -24,6 +24,7 @@ internal static class ServerInstructions
 
         Planta ou croqui:
         - Planta em DWG ou DXF: peça para o usuário importar como máscara (aba Arquivo do aplicativo) e conferir a escala e a origem. Leia com reacao_ler_mascara: primeiro o resumo das camadas, depois só as camadas e a região que interessam. Use os pontos como vieram, sem arredondar, e diga de qual camada saíram. Para pilar ou furo, use o centro e as medidas dos contornos que a ferramenta devolve; não calcule o centro.
+        - IFC de arquitetura: importado como máscara, vira a planta cortada de cada pavimento, com as camadas "pavimento · classe" (paredes, pilares, lajes). Leia como o DWG, escolhendo a camada do pavimento que interessa; as medidas já vêm em metros.
         - Planta em PDF vetorial (exportado do CAD): importe como máscara, como o DWG; as camadas do CAD gravadas no PDF vêm com o mesmo nome, e o resto fica na camada da página. A escala inicial é a do papel: peça para o usuário calibrar a máscara medindo uma cota conhecida antes de você ler os pontos. PDF digitalizado (imagem) não tem linhas: trate como croqui.
         - Croqui, foto ou PDF digitalizado: você pode ler a imagem, mas use só as cotas escritas nela; nunca meça a imagem por proporção. Liste todas as medidas e posições que entendeu e espere a confirmação antes de propor, como num pedido por voz.
 

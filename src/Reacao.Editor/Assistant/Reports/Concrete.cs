@@ -11,15 +11,27 @@ public static partial class AssistantReports
     /// das vigas e pilares (<see cref="ConcreteMemberDesigner.Quantities"/>: volume, fôrma e aço da lista de ferros), a
     /// armadura de flexão das lajes e a punção (<see cref="SlabChecks"/>). Só leitura: a IA repete os números.
     /// </summary>
+    /// <summary>Quantitativo do concreto como a janela do Concreto (para a planilha); nulo se o modelo não calcula.</summary>
+    public static ConcreteQuantities? ConcreteQuantities(ModelDocument document)
+    {
+        var set = Analyze(document);
+        return set.Model is null || !set.HasResults ? null : ConcreteTakeoff(ModelBridge.ToModel(document), set).Quantities;
+    }
+
+    private static (IReadOnlyList<SlabFlexureRow> Flexure, ConcreteQuantities Quantities) ConcreteTakeoff(Core.Model.StructuralModel model, ResultSet set)
+    {
+        var flexure = SlabChecks.Flexure(model, set);
+        return (flexure, ConcreteMemberDesigner.Quantities(model, new ResultDesignForces(set),
+            slabSteel: flexure.ToDictionary(s => s.Plate, s => (s.AsBottomX, s.AsBottomY, s.AsTopX, s.AsTopY)), slabMoments: SlabChecks.Moments(model, set)));
+    }
+
     public static ConcreteReport Concrete(ModelDocument document, string source)
     {
         var set = Analyze(document);
         if (set.Model is null || !set.HasResults)
             return new ConcreteReport(source, [], null, [], [], Messages(set), "O modelo não foi calculado: veja as mensagens.");
         var model = ModelBridge.ToModel(document);
-        var flexure = SlabChecks.Flexure(model, set);
-        var q = ConcreteMemberDesigner.Quantities(model, new ResultDesignForces(set),
-            slabSteel: flexure.ToDictionary(s => s.Plate, s => (s.AsBottomX, s.AsBottomY, s.AsTopX, s.AsTopY)), slabMoments: SlabChecks.Moments(model, set));
+        var (flexure, q) = ConcreteTakeoff(model, set);
         static double R(double v, int digits = 3) => Math.Round(v, digits);
         static double Cm2(double m2) => Math.Round(m2 * 1e4, 2);
 

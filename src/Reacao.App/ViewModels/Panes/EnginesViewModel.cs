@@ -43,7 +43,7 @@ public sealed partial class EnginesViewModel : Document
         BuildChoices();
         _selected = Choices.First(c => c.Mode == mode);
         Title = l["engines.title"];
-        L.LanguageChanged += (_, _) =>
+        L.OnLanguageChange(this, () =>
         {
             var keep = Selected.Mode;
             _syncing = true;
@@ -52,7 +52,7 @@ public sealed partial class EnginesViewModel : Document
             _syncing = false;
             Title = L["engines.title"];
             Describe();
-        };
+        });
         Describe();
     }
 

@@ -276,6 +276,8 @@
   "connections.opname.BoltOperation": "BOLTS",
   "connections.opname.AnchorOperation": "ANCHORS",
   "connections.opname.WeldOperation": "WELD",
+  "connections.opname.ProfileOperation": "PROFILE",
+  "connections.opname.ReferencePlaneOperation": "PLANE",
   "connections.opname.CutOperation": "CUT",
   "connections.opname.ExtendOperation": "EXTEND",
   "connections.opname.CopeOperation": "COPE",

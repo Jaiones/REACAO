@@ -149,6 +149,19 @@ public sealed partial class MainWindowViewModel
             () => ActiveView is { Kind: ViewKind.Plan, SelectedPlane.Value: { } z } ? z : Session.Document.Levels.Select(l => l.Elevation).DefaultIfEmpty(0).Min(),
             UnderlayLibrary)
         {
+            Document = () => Session.Document,
+            Propose = (ops, why) =>
+            {
+                try
+                {
+                    Assistant.Submit(Reacao.Editor.Assistant.IfcStructureProposal.Client, why, ops);
+                    return null;
+                }
+                catch (Reacao.Editor.Assistant.ProposalException e)
+                {
+                    return e.Message;
+                }
+            },
             Redraw = () =>
             {
                 Underlays?.Refresh(Session.Document);
