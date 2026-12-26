@@ -77,17 +77,31 @@ public sealed partial class MemberChecksViewModel : Document
         var lines = new List<string>();
         if (results.Count(r => r.Status == CheckStatus.NotChecked) is > 0 and var n)
             lines.Add(_l.Format("pend.notChecked", n));
-        if (results.Count(r => r.Pending().Count > 0) is > 0 and var p)
-            lines.Add(_l.Format("pend.pending", p));
+        // Quais barras e o que falta (a pendência mais comum): só "4 barras com pendência" não dizia onde olhar (percurso de
+        // novato, 26/12; a lista vem pelo aproveitamento e as pendentes ficavam escondidas).
+        if (results.Where(r => r.Pending().Count > 0).ToList() is { Count: > 0 } pending)
+        {
+            var ids = pending.Select(r => r.MemberId).Order().ToList();
+            var what = pending.SelectMany(r => r.Pending()).GroupBy(i => i.Message).MaxBy(g => g.Count())!.Key;
+            lines.Add(_l.Format("pend.pendingWhich", ids.Count, string.Join(", ", ids.Take(12)) + (ids.Count > 12 ? "…" : ""), what.TrimEnd('.')));
+        }
         if (_model is { } model)
             // As mesmas linhas do resumo e do memorial: sem os nomes das ferramentas da IA, e as lajes contam como verificadas
             // (aba Lajes do concreto e memorial), senão a tela do aço mandava o usuário a "reacao_concreto".
             lines.AddRange(Reacao.Editor.Reports.DesignCoverage.Outside(model, slabsChecked: true).Select(Reacao.Editor.Reports.ProjectMemorial.WithoutTools));
         // Nó soldado de tubo que não fecha (reprova ou fica fora do domínio da tabela) é pendência da estrutura, mesmo antes de
         // abrir a janela de Ligações: as barras atendem, mas o nó não monta como está.
-        if (_model is { } tubes && !IsConcrete && tubes.Members.Count(m => Reacao.Editor.Catalog.ProfileFamilies.Of(m.Section)?.Current.Shape is Reacao.Catalogs.Profiles.ProfileShape.CircularTube or Reacao.Catalogs.Profiles.ProfileShape.RectangularTube) > 1
-            && TubeJoints.Check(tubes, new Reacao.Editor.Results.ResultDesignForces(set), remedies: false).Where(j => j.Utilization > 1).Select(j => j.Node).Distinct().Order().ToList() is { Count: > 0 } open)
-            lines.Add(_l.Format("pend.tubeJoints", open.Count, string.Join(", ", open.Take(12)) + (open.Count > 12 ? "…" : "")));
+        if (_model is { } tubes && !IsConcrete && tubes.Members.Count(m => Reacao.Editor.Catalog.ProfileFamilies.Of(m.Section)?.Current.Shape is Reacao.Catalogs.Profiles.ProfileShape.CircularTube or Reacao.Catalogs.Profiles.ProfileShape.RectangularTube) > 1)
+        {
+            static string Nodes(List<int> n) => string.Join(", ", n.Take(12)) + (n.Count > 12 ? "…" : "");
+            var joints = TubeJoints.Check(tubes, new Reacao.Editor.Results.ResultDesignForces(set), remedies: false).Where(j => j.Utilization > 1).ToList();
+            // Nó em vários planos fora das tabelas da norma: linha própria, com o motivo (não é reprovação de conta).
+            var planes = joints.Where(j => j.Trail.All().Any(x => x.Id == BracingDesign.MultiplanarId)).Select(j => j.Node).Distinct().Order().ToList();
+            if (planes.Count > 0)
+                lines.Add(_l.Format("pend.multiplanar", planes.Count, Nodes(planes)));
+            if (joints.Select(j => j.Node).Distinct().Except(planes).Order().ToList() is { Count: > 0 } open)
+                lines.Add(_l.Format("pend.tubeJoints", open.Count, Nodes(open)));
+        }
         if (set.Messages.Count(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning) is > 0 and var w)
             lines.Add(_l.Format("pend.messages", w));
         Pendencies = lines.Count == 0 ? "" : _l["pend.title"] + " " + string.Join(" ", lines);

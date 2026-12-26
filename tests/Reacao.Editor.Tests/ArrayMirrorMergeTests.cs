@@ -143,4 +143,46 @@ public class ArrayMirrorMergeTests
         Assert.All(d.LoadPanels.Values, p => Assert.Empty(p.Validate()));
         Assert.Equal(6, d.LoadPanels.Count);
     }
+
+    /// <summary>
+    /// O apoio móvel da cópia corre na direção girada, com as molas dele. Na direção antiga, a passarela copiada a 90°
+    /// ficava presa no comprimento.
+    /// </summary>
+    [Theory]
+    [InlineData(90, false)]
+    [InlineData(180, false)]
+    [InlineData(37, true)]
+    public void O_apoio_movel_gira_com_a_copia(double degrees, bool ownAxes)
+    {
+        var original = new Support(new Node(1, 0, 0, 0), [false, true, true, false, false, false], [250, 0, 0, 0, 0, 40]);
+        var d = ModelDocument.Empty();
+        d = d with { Nodes = d.Nodes.Add(1, original.Node), Supports = d.Supports.Add(1, original) };
+        var angle = degrees * Math.PI / 180;
+        d = DrawEdits.PolarArray(SelectionSet.Of(nodes: [1]), new Vec3(10, 0, 0), Vec3.UnitZ, angle, 1).Apply(d);
+
+        var copy = d.Supports.Values.Single(s => s.Node.Id != 1);
+        Assert.Equal(ownAxes, copy.Axes is not null);
+        // A direção livre, com a mola de 250 kN/m, é a do X girado; a rotação em Z e a mola dela não mudam.
+        var free = Enumerable.Range(0, 3).Single(i => !copy.Fixes[i]);
+        var (x, y) = copy.Axes is { } a ? (a[free, 0], a[free, 1]) : (free == 0 ? 1 : 0, free == 1 ? 1 : 0);
+        Assert.Equal(1, Math.Abs(x * Math.Cos(angle) + y * Math.Sin(angle)), 9);
+        Assert.Equal(250, copy.Springs[free], 6);
+        Assert.Equal(40, copy.Springs[5], 6);
+    }
+
+    /// <summary>Engaste, rótula e apoio só vertical não dependem do ângulo em planta: a cópia fica nos eixos globais.</summary>
+    [Fact]
+    public void Apoio_igual_em_planta_continua_nos_eixos_globais()
+    {
+        var n = new Node(1, 0, 0, 0);
+        foreach (var original in new[] { Support.Fixed(n), Support.Pinned(n), Support.RollerZ(n) })
+        {
+            var d = ModelDocument.Empty();
+            d = d with { Nodes = d.Nodes.Add(1, n), Supports = d.Supports.Add(1, original) };
+            d = DrawEdits.PolarArray(SelectionSet.Of(nodes: [1]), new Vec3(10, 0, 0), Vec3.UnitZ, 0.7, 1).Apply(d);
+            var copy = d.Supports.Values.Single(s => s.Node.Id != 1);
+            Assert.Null(copy.Axes);
+            Assert.Equal(original.Fixes, copy.Fixes);
+        }
+    }
 }

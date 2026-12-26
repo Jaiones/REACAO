@@ -54,7 +54,7 @@ public static partial class ProjectMemorial
             sb.Append(System.FormattableString.Invariant($"<line x1=\"{cx - ux * 16:0.#}\" y1=\"{cy - uy * 16:0.#}\" x2=\"{cx + ux * 16:0.#}\" y2=\"{cy + uy * 16:0.#}\" stroke=\"black\" stroke-width=\"2\"/>"));
             var (hx, hy) = (cx + ux * 16, cy + uy * 16); // ponta da seta: triângulo
             sb.Append(System.FormattableString.Invariant($"<polygon points=\"{hx + ux * 6:0.#},{hy + uy * 6:0.#} {hx - uy * 4:0.#},{hy + ux * 4:0.#} {hx + uy * 4:0.#},{hy - ux * 4:0.#}\" fill=\"black\"/><text x=\"{cx:0.#}\" y=\"{cy + 30:0.#}\" text-anchor=\"middle\">vento</text>"));
-            var walls = new List<(string Key, int Panel, string Value, string Color, double X, double Y, string Anchor, double Out)>();
+            var walls = new List<(string Key, int Panel, string Value, string Color, double X, double Y, string Anchor, double Out, double Ce, double CeQ)>();
             foreach (var t in d.GroupBy(t => t.Panel).Select(g => g.First()))
             {
                 if (model.FindLoadPanel(t.Panel) is not { } panel) continue;
@@ -65,7 +65,7 @@ public static partial class ProjectMemorial
                     sb.Append($"<polygon points=\"{poly}\" fill=\"{Fill(t.Ce)}\" stroke=\"#555\" stroke-width=\"0.6\"/>");
                     // Panos horizontais um sobre o outro (pisos escolhidos para o vento) dividem o rótulo como as paredes.
                     var (px, py) = ((o.Average(p => p.X) - x0) * scale + Margin, (y1 - o.Average(p => p.Y)) * scale + Margin);
-                    walls.Add((System.FormattableString.Invariant($"{px:0}|{py:0}"), t.Panel, $"{N(t.Ce, "0.00")} · {N(t.Ce * t.Q, "0.00")}", Color(t.Ce), px, py, "middle", 1));
+                    walls.Add((System.FormattableString.Invariant($"{px:0}|{py:0}"), t.Panel, $"{N(t.Ce, "0.00")} · {N(t.Ce * t.Q, "0.00")}", Color(t.Ce), px, py, "middle", 1, t.Ce, t.Ce * t.Q));
                 }
                 else
                 {
@@ -78,23 +78,65 @@ public static partial class ProjectMemorial
                     var side = Math.Abs(n.X) > 0.5;
                     var (lx, ly) = ((mx - x0) * scale + Margin + away * n.X * 8, (y1 - my) * scale + Margin - away * n.Y * 14 + (side ? 3 : 4));
                     var anchor = !side ? "middle" : away * n.X > 0 ? "start" : "end";
-                    walls.Add((System.FormattableString.Invariant($"{lx:0}|{ly:0}"), t.Panel, $"{N(t.Ce, "0.00")} · {N(t.Ce * t.Q, "0.00")}", Color(t.Ce), lx, ly, anchor, -away * n.Y));
+                    walls.Add((System.FormattableString.Invariant($"{lx:0}|{ly:0}"), t.Panel, $"{N(t.Ce, "0.00")} · {N(t.Ce * t.Q, "0.00")}", Color(t.Ce), lx, ly, anchor, -away * n.Y, t.Ce, t.Ce * t.Q));
                 }
             }
 
             // Paredes de vários pavimentos caem no mesmo traço da planta: um rótulo por valor, com os panos juntos, em vez de
             // vários textos um sobre o outro (prédio de 5 pavimentos).
-            foreach (var spot in walls.GroupBy(x => x.Key))
+            static string Names(IEnumerable<int> panels)
             {
-                var k = 0;
-                foreach (var same in spot.GroupBy(x => x.Value))
+                var ids = panels.Order().ToList();
+                return ids.Count <= 3 ? string.Join(", ", ids.Select(i => $"P{i}")) : $"P{ids[0]}…P{ids[^1]} ({ids.Count} panos)";
+            }
+
+            string Range(IEnumerable<double> v)
+            {
+                var (lo, hi) = (N(v.MinBy(Math.Abs), "0.00"), N(v.MaxBy(Math.Abs), "0.00"));
+                return lo == hi ? lo : $"{lo}…{hi}";
+            }
+
+            var spots = walls.GroupBy(x => x.Key).Select(spot =>
+            {
+                var lines = spot.GroupBy(x => x.Value).Select(same => (Text: $"{Names(same.Select(x => x.Panel))}: {same.Key}", same.First().Color)).ToList();
+                // Prédio alto: um valor por pavimento empilharia dezenas de linhas sobre o título; fica uma linha por sinal com
+                // a faixa (cada pano está na tabela de coeficientes do memorial técnico).
+                // Nas laterais o texto cresce para fora da folha: os panos numa linha e a faixa na de baixo.
+                if (lines.Count > 2)
+                    lines = [.. spot.GroupBy(x => x.Ce >= 0).SelectMany(g => (IEnumerable<(string, string)>)(spot.First().Anchor == "middle"
+                        ? [($"{Names(g.Select(x => x.Panel))}: {Range(g.Select(x => x.Ce))} · {Range(g.Select(x => x.CeQ))}", g.First().Color)]
+                        : [($"{Names(g.Select(x => x.Panel))}:", g.First().Color), ($"{Range(g.Select(x => x.Ce))} · {Range(g.Select(x => x.CeQ))}", g.First().Color)]))];
+                return (First: spot.First(), Lines: lines);
+            }).ToList();
+            // Traços de cima e de baixo um ao lado do outro: cada rótulo vai para a primeira linha para fora onde não toca o
+            // vizinho (largura estimada de 5,3 px por caractere na fonte de 10 px).
+            var row = new Dictionary<string, int>();
+            foreach (var edge in spots.Where(x => x.First.Anchor == "middle" && Math.Abs(x.First.Out) > 0.5).GroupBy(x => (Math.Round(x.First.Y), Math.Sign(x.First.Out))))
+            {
+                var ends = new List<double>(); // fim do último rótulo em cada linha
+                foreach (var spot in edge.OrderBy(x => x.First.X))
                 {
-                    var ids = same.Select(x => x.Panel).Order().ToList();
-                    var names = ids.Count <= 3 ? string.Join(", ", ids.Select(i => $"P{i}")) : $"P{ids[0]}…P{ids[^1]} ({ids.Count} panos)";
-                    var f = same.First();
-                    var step = Math.Abs(f.Out) > 0.5 ? 11 * Math.Sign(f.Out) : 11; // de cima para cima, de baixo para baixo; nas laterais, para baixo
-                    sb.Append(System.FormattableString.Invariant($"<text x=\"{f.X:0.#}\" y=\"{f.Y + step * k++:0.#}\" text-anchor=\"{f.Anchor}\" fill=\"{f.Color}\">")).Append(E($"{names}: {same.Key}")).Append("</text>");
+                    var width = spot.Lines.Max(l => l.Text.Length) * 5.3;
+                    var (from, to) = (spot.First.X - width / 2, spot.First.X + width / 2);
+                    var k = 0;
+                    while (Enumerable.Range(k, spot.Lines.Count).Any(r => r < ends.Count && ends[r] + 6 > from))
+                        k++;
+                    for (var r = k; r < k + spot.Lines.Count; r++)
+                    {
+                        while (ends.Count <= r) ends.Add(double.MinValue);
+                        ends[r] = to;
+                    }
+
+                    row[spot.First.Key] = k;
                 }
+            }
+
+            foreach (var (f, lines) in spots)
+            {
+                var k = row.GetValueOrDefault(f.Key);
+                var step = Math.Abs(f.Out) > 0.5 ? 11 * Math.Sign(f.Out) : 11; // de cima para cima, de baixo para baixo; nas laterais, para baixo
+                foreach (var (text, color) in lines)
+                    sb.Append(System.FormattableString.Invariant($"<text x=\"{f.X:0.#}\" y=\"{f.Y + step * k++:0.#}\" text-anchor=\"{f.Anchor}\" fill=\"{color}\">")).Append(E(text)).Append("</text>");
             }
             sb.Append(System.FormattableString.Invariant($"<text x=\"8\" y=\"{hgt + 6:0.#}\">")).Append(E("Pano: Ce médio · Ce·q. Cobertura em polígonos, paredes em traços no contorno.")).Append("</text>");
             sb.Append(System.FormattableString.Invariant($"<text x=\"8\" y=\"{hgt + 20:0.#}\">")).Append(E("Vermelho empurra para dentro, azul é sucção; a interna Cpi·q soma-se em cada caso.")).Append("</text>");

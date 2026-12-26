@@ -48,24 +48,8 @@ public static partial class AssistantReports
     {
         if (string.IsNullOrWhiteSpace(funcao))
             return null;
-        var want = ProposalNames.Plain(funcao) switch
-        {
-            "pilar" or "pilares" or "coluna" => Core.Model.MemberRole.Column,
-            "viga" or "vigas" => Core.Model.MemberRole.Beam,
-            "diagonal" or "diagonais" or "contraventamento" => Core.Model.MemberRole.Brace,
-            "terca" or "tercas" => Core.Model.MemberRole.Purlin,
-            "tirante" or "tirantes" => Core.Model.MemberRole.Tie,
-            _ => throw new ProposalException($"Função \"{funcao}\" desconhecida: use pilar, viga, diagonal, terca ou tirante."),
-        };
-        return model.Members.Where(m =>
-        {
-            var role = model.EffectiveDesign(m).Role;
-            if (role != Core.Model.MemberRole.Generic)
-                return role == want;
-            var vertical = Math.Abs(m.End.Z - m.Start.Z) > 0.9 * m.Length;
-            var level = Math.Abs(m.End.Z - m.Start.Z) < 0.1 * m.Length;
-            return (want == Core.Model.MemberRole.Column && vertical) || (want == Core.Model.MemberRole.Beam && level);
-        }).Select(m => m.Id).ToList();
+        var want = MemberFilter.RoleOf(funcao) ?? throw new ProposalException($"Função \"{funcao}\" desconhecida: use pilar, viga, diagonal, terca ou tirante.");
+        return model.Members.Where(m => MemberFilter.HasRole(model, m, want)).Select(m => m.Id).ToList();
     }
 
     /// <summary>

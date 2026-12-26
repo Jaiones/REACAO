@@ -182,6 +182,16 @@ public static class LargeDisplacementAnalysis
                 increment /= 2;
             }
 
+            // Controle de carga não passa de um ponto crítico: na estrutura perfeita, acima da carga de flambagem o Newton
+            // ainda acha o equilíbrio da trajetória fundamental, que é instável (tangente com autovalor negativo).
+            if (problem.LastTangent is { } tangent && problem.NegativeDirections(tangent) is var negative and > 0)
+            {
+                var stable = results.Count > 0 ? results[^1].LoadFactor : 0.0;
+                throw new InvalidOperationException(
+                    $"Equilíbrio instável: no passo {step} de {steps} (fator de carga {lambda:G4}) a carga passou da crítica, entre {stable:G4} e {lambda:G4} da carga do caso, e a rigidez tangente tem {negative} direção(ões) de flambagem. O equilíbrio achado não se mantém e o resultado não vale. Confira a estabilidade da estrutura ou do elemento (flambagem global, lateral com torção, de barra); para seguir além da carga crítica, ponha uma imperfeição inicial ou use o comprimento de arco.")
+                    .With("GRANDES_EQUILIBRIO_INSTAVEL", ("passo", step), ("passos", steps), ("fatorEstavel", stable), ("fator", lambda), ("direcoes", negative));
+            }
+
             previousLambda = lambda;
             results.Add(problem.Collect(inner, lambda, iterations));
             AnalysisScope.Step(step, steps, lambda);
@@ -256,6 +266,7 @@ public static class LargeDisplacementAnalysis
             try
             {
                 problem.Assemble(out k, out inner);
+                problem.LastTangent = k;
             }
             catch (InvalidOperationException)
             {
@@ -2703,6 +2714,36 @@ public static class LargeDisplacementAnalysis
         /// esparso: a tangente só deixa de ser simétrica fora do equilíbrio, de modo que o Newton continua
         /// convergindo para o mesmo estado (o resíduo é sempre o exato), com alguma iteração a mais.
         /// </summary>
+        /// <summary>Última tangente montada pelo Newton (a do estado convergido, depois que ele fecha).</summary>
+        public SparseMatrix? LastTangent { get; set; }
+
+        /// <summary>
+        /// Número de autovalores negativos da parte simétrica da tangente nas incógnitas (0 = equilíbrio estável;
+        /// −1 = tangente singular, que já para o Newton por outro caminho).
+        /// </summary>
+        public int NegativeDirections(SparseMatrix k)
+        {
+            if (_unknowns == 0)
+            {
+                return 0;
+            }
+
+            var symmetric = Symmetric(k);
+            if (Cholesky.TryFactor(symmetric, out _, 1e-9) is not null)
+            {
+                return 0;
+            }
+
+            try
+            {
+                return SkylineLdl.Factor(symmetric).NegativePivots;
+            }
+            catch (InvalidOperationException)
+            {
+                return -1;
+            }
+        }
+
         public double[] Solve(SparseMatrix k, double[] rhs)
         {
             if (_unknowns == 0)
@@ -2741,6 +2782,16 @@ public static class LargeDisplacementAnalysis
                 return DenseLu.Solve(kq, rhs);
             }
 
+            var symmetric = Symmetric(k);
+            // Positiva definida: fatoração esparsa multifrontal, em paralelo (laje de 9 216 cascas, 2 passos: 109 → 24 s; a de
+            // perfil, num núcleo só, não terminava o prédio de 8 pavimentos em 45 min). Com tolerância 100 vezes a do perfil,
+            // só passa o que o perfil também aceitaria; o resto (perto da flambagem, pós-flambagem) segue pelo L·D·Lᵀ.
+            return Cholesky.TryFactor(symmetric, out _, 1e-9)?.Solve(rhs) ?? SkylineLdl.Factor(symmetric).Solve(rhs);
+        }
+
+        /// <summary>Parte simétrica da tangente nas incógnitas (Tᵀ·K·T), com as rigidezes de apoio dos giros livres.</summary>
+        private SparseMatrix Symmetric(SparseMatrix k)
+        {
             var symmetric = new SparseMatrix(_unknowns);
             for (var i = 0; i < _unknowns && _dead is not null; i++)
             {
@@ -2771,10 +2822,7 @@ public static class LargeDisplacementAnalysis
             }
 
             StabilizeFreeRotations((i, j) => symmetric[i, j], (i, j, value) => symmetric[i, j] += value);
-            // Positiva definida: fatoração esparsa multifrontal, em paralelo (laje de 9 216 cascas, 2 passos: 109 → 24 s; a de
-            // perfil, num núcleo só, não terminava o prédio de 8 pavimentos em 45 min). Com tolerância 100 vezes a do perfil,
-            // só passa o que o perfil também aceitaria; o resto (perto da flambagem, pós-flambagem) segue pelo L·D·Lᵀ.
-            return Cholesky.TryFactor(symmetric, out _, 1e-9)?.Solve(rhs) ?? SkylineLdl.Factor(symmetric).Solve(rhs);
+            return symmetric;
         }
 
         /// <summary>

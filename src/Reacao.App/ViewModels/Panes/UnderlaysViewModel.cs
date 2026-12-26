@@ -535,8 +535,9 @@ public sealed partial class UnderlaysViewModel : Document
                 && !r.Underlay.HiddenLayers.Contains(l)))).Select(s => s.Name).ToHashSet();
         var preSize = !FixedSections && !SteelStructure;
         // pré-dimensionado: a viga fica embutida sobre portas e janelas (pilar a mais no meio da parede, fora dos vãos)
+        FillWallTypes(path, plan, shown);
         IfcStructureLayout Lay(IfcPlan p) => IfcStructureLayout.Propose(p, maxSpan: MaxSpan, storeys: shown.Count > 0 ? shown : null,
-            spanFor: preSize ? Reacao.Editor.Assistant.IfcStructureProposal.SpanFor : null);
+            spanFor: preSize ? Reacao.Editor.Assistant.IfcStructureProposal.SpanFor : null, structural: StructuralRule(p));
         var layout = Lay(plan);
         var choice = new Reacao.Editor.Assistant.IfcStructureChoice(ColumnSection, BeamSection, StructureMaterial,
             Reacao.Editor.Assistant.IfcStructureChoice.Concrete.SlabThickness, Reacao.Editor.Assistant.IfcStructureChoice.Concrete.SlabMaterial);
@@ -572,6 +573,46 @@ public sealed partial class UnderlaysViewModel : Document
                 ? L.Format("underlays.structure.revised", ops.Count(o => o is Reacao.Editor.Assistant.AddMemberOp or Reacao.Editor.Assistant.PlateOp),
                     ops.OfType<Reacao.Editor.Assistant.RemoveOp>().Sum(r => (r.Barras?.Count ?? 0) + (r.Lajes?.Count ?? 0)))
                 : L.Format("underlays.structure.sent", layout.Columns.Count, layout.Beams.Count, slabCount), .. layout.Warnings, .. sizing]);
+    }
+
+    /// <summary>
+    /// Tipos de parede do IFC (pelo nome do tipo, ou pela espessura) com a caixa "leva estrutura": vem marcada pela regra da
+    /// frente IFC (portante, externa grossa) e o usuário troca; "Propor estrutura" de novo refaz a proposta com a escolha.
+    /// </summary>
+    public ObservableCollection<WallTypeChoice> WallTypes { get; } = [];
+
+    public bool HasWallTypes => WallTypes.Count > 0;
+
+    private string? _wallTypesOf;
+
+    private static string WallKey(IfcPlanWall w) => w.TypeName ?? $"{w.Thickness * 100:0.#} cm";
+
+    private void FillWallTypes(string path, IfcPlan plan, IReadOnlyCollection<string> shown)
+    {
+        var walls = plan.Walls.Where(w => shown.Count == 0 || shown.Contains(w.Storey)).ToList();
+        var key = path + "|" + string.Join(",", shown.Order());
+        if (_wallTypesOf == key && WallTypes.Count > 0)
+            return;
+        var rule = IfcStructureLayout.Structural(plan);
+        var kept = WallTypes.ToDictionary(t => t.Key, t => t.Included);
+        WallTypes.Clear();
+        foreach (var g in walls.GroupBy(WallKey).OrderByDescending(g => g.Count()))
+        {
+            var byRule = g.Count(rule) * 2 >= g.Count();
+            var label = L.Format("underlays.walls.type", g.Key, g.Count(), string.Join(", ", g.Select(w => w.Storey).Distinct()));
+            WallTypes.Add(new WallTypeChoice(g.Key, label, byRule) { Included = kept.GetValueOrDefault(g.Key, byRule) });
+        }
+
+        _wallTypesOf = key;
+        OnPropertyChanged(nameof(HasWallTypes));
+    }
+
+    /// <summary>A regra da frente IFC, trocada nos tipos que o usuário mudou.</summary>
+    private Func<IfcPlanWall, bool> StructuralRule(IfcPlan plan)
+    {
+        var rule = IfcStructureLayout.Structural(plan);
+        var changed = WallTypes.Where(t => t.Included != t.ByRule).ToDictionary(t => t.Key, t => t.Included);
+        return w => changed.TryGetValue(WallKey(w), out var on) ? on : rule(w);
     }
 
     /// <summary>Seções e material da proposta de estrutura (a tela pode trocar antes de propor).</summary>
@@ -641,6 +682,20 @@ public sealed partial class UnderlaysViewModel : Document
     internal void Remove(UnderlayRow row) => _execute(UnderlayEdits.Remove(Rows.IndexOf(row)));
 
     internal void Replace(UnderlayRow row, Underlay u) => _execute(UnderlayEdits.Replace(Rows.IndexOf(row), u.ToModel()));
+}
+
+/// <summary>Um tipo de parede do IFC na escolha de quais levam estrutura.</summary>
+public sealed partial class WallTypeChoice(string key, string label, bool byRule) : ObservableObject
+{
+    public string Key { get; } = key;
+
+    public string Label { get; } = label;
+
+    /// <summary>O que a regra da frente IFC diz (a maioria das paredes do tipo).</summary>
+    public bool ByRule { get; } = byRule;
+
+    [ObservableProperty]
+    private bool _included;
 }
 
 /// <summary>Um pavimento do IFC na escolha antes de importar.</summary>

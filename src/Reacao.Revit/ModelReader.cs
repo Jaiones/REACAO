@@ -225,7 +225,7 @@ internal static class ModelReader
 
     private static readonly string[] RoundNames = ["redond", "circular", "round"];
 
-    private static RevitSection SectionOf(FamilySymbol symbol)
+    internal static RevitSection SectionOf(FamilySymbol symbol)
     {
         double Get(BuiltInParameter id, ForgeTypeId unit) =>
             symbol.get_Parameter(id) is { StorageType: StorageType.Double } p ? UnitUtils.ConvertFromInternalUnits(p.AsDouble(), unit) : 0;

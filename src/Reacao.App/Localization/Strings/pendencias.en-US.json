@@ -4,7 +4,8 @@
   "checks.summaryPending": "{0} pass with pending items (the note says what is missing).",
   "pend.title": "Pending:",
   "pend.notChecked": "{0} member(s) not checked.",
-  "pend.pending": "{0} member(s) pass with pending items: part of the check was not done.",
+  "pend.pendingWhich": "{0} member(s) pass with pending items, part of the check was not done (members {1}). Most common: {2}.",
   "pend.messages": "{0} analysis warning(s) in the Messages panel.",
+  "pend.multiplanar": "{0} tube joint(s) in several planes with mixed types or an angle outside EN 1993-1-8 tables 7.9/7.20: the code does not cover them and they stay pending (nodes {1}). Resolve by testing, finite elements or another detail.",
   "pend.tubeJoints": "{0} welded tube joint(s) do not close (fail or fall outside the check's range of validity): nodes {1}. See the Connections window."
 }

@@ -71,6 +71,19 @@ public sealed class ResultQuestionsTests
     }
 
     [Fact]
+    public void Filtro_por_aproveitamento_pega_as_barras_da_verificacao()
+    {
+        var all = DesignTools.Checks(Shed.Value, limite: 1000).Barras;
+        var expected = all.Where(b => b.Aproveitamento >= 0.5).Select(b => b.No).Order().ToList();
+        Assert.NotEmpty(expected);
+        var document = ReadTools.Open(Shed.Value).Document;
+        var p = Reacao.Editor.Assistant.Proposal.Create(document, "teste", "as barras acima de 50 %",
+            ProposalTools.Read("""[{"tipo":"alterar_barras","barras":{"aproveitamentoMin":0.5},"rotacao":0}]"""));
+        Assert.Equal(expected, ((IEnumerable<int>)p.Operations[0].GetType().GetProperty("Barras")!.GetValue(p.Operations[0])!).Order());
+        Assert.Contains(p.Changes[0], c => c.Depois.StartsWith($"{expected.Count} barra(s)", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Pilar_mais_critico_vem_com_o_porque()
     {
         var all = DesignTools.Checks(Shed.Value, limite: 1000);

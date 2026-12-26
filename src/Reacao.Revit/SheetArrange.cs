@@ -50,6 +50,10 @@ internal static class SheetArrange
     {
         doc.Regenerate();
         var ports = sheet.GetAllViewports().Select(doc.GetElement).Cast<Viewport>().ToList();
+        // A planta dos pilares fica por cima da de forma e anda com ela.
+        string NameOf(Viewport port) => doc.GetElement(port.ViewId).Name;
+        var above = ports.Where(p => ports.Exists(o => NameOf(o) + FormSheet.OnTop == NameOf(p))).ToDictionary(NameOf);
+        ports.RemoveAll(above.ContainsValue);
         foreach (var port in ports)
         {
             // A planta de lajes já escolhe o lugar das etiquetas, contando as barras e as aberturas.
@@ -68,7 +72,12 @@ internal static class SheetArrange
                 if (step != 0 && title.Width > 0)
                     port.LabelOffset += new XYZ(0, Paper(step), 0);
                 blocks.Add(title.Width > 0 ? [body, title with { Y = title.Y + step }] : [body]);
-                moves.Add(by => port.SetBoxCenter(port.GetBoxCenter() + by));
+                moves.Add(by =>
+                {
+                    port.SetBoxCenter(port.GetBoxCenter() + by);
+                    if (above.TryGetValue(NameOf(port) + FormSheet.OnTop, out var top))
+                        top.SetBoxCenter(top.GetBoxCenter() + by);
+                });
             }
         }
 
@@ -89,6 +98,9 @@ internal static class SheetArrange
                 move(new XYZ(Paper(x), Paper(y), 0));
         }
 
+        // Fixadas na folha, para um arrasto não separar as duas.
+        foreach (var port in ports.Where(p => above.ContainsKey(NameOf(p) + FormSheet.OnTop)).Concat(above.Values))
+            port.Pinned = true;
         return !shifts.Contains(null);
     }
 

@@ -45,6 +45,55 @@ public class TubeTrussTests
     }
 
     /// <summary>
+    /// Nó multiplano (EN 1993-1-8:2005, 7.4.3, tabela 7.9): o mesmo nó K da tabela 7.2 com outro K em outro plano (KK com
+    /// afastamento) tem face e punção vezes μ = 0,9; no nó XX com N₂/N₁ = −1 (um plano puxa, o outro empurra), μ = 1 − 0,33.
+    /// </summary>
+    [Fact]
+    public void No_multiplano_reduz_pela_tabela_7_9()
+    {
+        var (d0, t0, d1, t1) = (0.1143, 0.00475, 0.0603, 0.003);
+        var theta = Math.Atan2(4, 3);
+        var area = Math.PI * (d0 * d0 - Math.Pow(d0 - 2 * t0, 2)) / 4;
+        TubeBrace[] Braces(double mu) => [new TubeBrace(1, d1, t1, theta, 60, 0, 0.004) { Multiplanar = mu }, new TubeBrace(2, d1, t1, theta, 0, 60, 0.004) { Multiplanar = mu }];
+        double Value(double mu, string title) => TubeJointDesign.Check(d0, t0, area, "MR250", 100, Braces(mu), "MR250").All().First(x => x.Title == title).Value;
+        foreach (var title in new[] { "Plastificação da face do banzo (barra 1)", "Punção da parede do banzo (barra 2)" })
+            Assert.Equal(0.9 * Value(1, title), Value(0.9, title), 9);
+
+        // XX: o fator sai da razão das envoltórias das barras do outro plano.
+        var (chord, other) = (P("Tubo Ø 114,30 x 6,35"), P("Tubo Ø 60,30 x 3,00"));
+        var m = new StructuralModel();
+        var c = m.AddNode(1, 0, 0, 0);
+        var ends = new[] { m.AddNode(2, -1, 0, 0), m.AddNode(3, 1, 0, 0), m.AddNode(4, 0, 0, 1), m.AddNode(5, 0, 0, -1), m.AddNode(6, 0, 1, 0), m.AddNode(7, 0, -1, 0) };
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var bars = ends.Select((e, i) => m.AddMember(new Member(i + 1, c, e, i < 2 ? chord : other, steel))).ToList();
+        var forces = new AxialForces(new Dictionary<int, double> { [3] = -40, [4] = -40, [5] = 40, [6] = 40 });
+        Assert.Equal(1 - 0.33, BracingDesign.Multiplanar(m, forces, 1, bars[0], [bars[2]], bars[2]).Mu, 9);
+        // Os dois planos empurrando (mesmo sinal): μ = 1 (fica no máximo 1, a favor da segurança).
+        Assert.Equal(1, BracingDesign.Multiplanar(m, new AxialForces(new Dictionary<int, double> { [3] = -40, [4] = -40, [5] = -40, [6] = -40 }), 1, bars[0], [bars[2]], bars[2]).Mu, 9);
+        // Banzo retangular (tabela 7.20): o mesmo XX vezes 0,9.
+        Assert.Equal(0.9 * (1 - 0.33), BracingDesign.Multiplanar(m, forces, 1, bars[0], [bars[2]], bars[2], rectangular: true).Mu, 9);
+        Assert.Null(BracingDesign.Multiplanar(m, forces, 1, bars[0], [bars[2]], bars[2]).Outside);
+
+        // K num plano com X noutro (tipos diferentes): fora das tabelas, o nó fica pendente.
+        var k = new StructuralModel();
+        var o = k.AddNode(1, 0, 0, 0);
+        var arms = new[] { k.AddNode(2, -1, 0, 0), k.AddNode(3, 1, 0, 0), k.AddNode(4, 0.6, 0, 0.8), k.AddNode(5, -0.6, 0, 0.8), k.AddNode(6, 0, 1, 0), k.AddNode(7, 0, -1, 0) };
+        var kb = arms.Select((e, i) => k.AddMember(new Member(i + 1, o, e, i < 2 ? chord : other, steel))).ToList();
+        var mixed = BracingDesign.Multiplanar(k, forces, 1, kb[0], [kb[2], kb[3]], kb[2]);
+        Assert.NotNull(mixed.Outside);
+        Assert.Contains("K neste plano com X", mixed.Outside);
+    }
+
+    /// <summary>Esforço normal constante por barra numa combinação última só (N &gt; 0 tração).</summary>
+    private sealed class AxialForces(IReadOnlyDictionary<int, double> n) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new DesignCombination("ELU", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            n.TryGetValue(memberId, out var v) ? [new SectionForces(0, v, 0, 0, 0, 0, 0), new SectionForces(1, v, 0, 0, 0, 0, 0)] : [];
+    }
+
+    /// <summary>
     /// Terça de tubo sobre banzo circular, conta fechada da tabela 7.5 (chapa longitudinal): banzo Ø 114,3 × 4,75, contato
     /// de 50 mm (η = 0,437), banzo sem compressão: N_Rd = 5·f_y·t₀²·(1 + 0,25·η)/1,10.
     /// </summary>
@@ -502,9 +551,15 @@ public class TubeTrussTests
         Assert.Equal(t, alone.Value, 6);
     }
 
-    /// <summary>Diagonais de tubo dos dois lados do banzo no mesmo plano formam nó X; do mesmo lado, não.</summary>
-    [Fact]
-    public void Diagonal_do_outro_lado_do_banzo_marca_no_X()
+    /// <summary>
+    /// Diagonais de tubo dos dois lados do banzo no mesmo plano formam nó X; do mesmo lado, não. O outro trecho do banzo não é
+    /// diagonal: nem um fio fora da reta (coordenadas arredondadas da treliça girada), nem dobrando 8,5° no nó.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-2e-8)]
+    [InlineData(-0.3)]
+    public void Diagonal_do_outro_lado_do_banzo_marca_no_X(double drop)
     {
         var model = new StructuralModel();
         var steel = Reacao.Catalogs.Materials.SteelGrades.MR250.ToCoreMaterial();
@@ -512,7 +567,7 @@ public class TubeTrussTests
         var node = model.AddNode(1, 0, 0, 0);
         var chord = new Member(1, model.AddNode(2, -2, 0, 0), node, tube, steel);
         model.AddMember(chord);
-        model.AddMember(new Member(2, node, model.AddNode(3, 2, 0, 0), tube, steel));
+        model.AddMember(new Member(2, node, model.AddNode(3, 2, 0, drop), tube, steel));
         var up = new Member(3, node, model.AddNode(4, 0, 0, 1), tube, steel);
         model.AddMember(up);
         Assert.False(BracingDesign.Crossed(model, 1, chord, up));

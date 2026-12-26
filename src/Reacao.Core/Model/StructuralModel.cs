@@ -118,6 +118,13 @@ public sealed class StructuralModel
     /// <summary>Uso de cada piso na redução das cargas da NBR 6120, pela cota (formato 15, ADR 0059).</summary>
     public IReadOnlyList<LoadReductionFloor> LoadReductionFloors { get; set; } = Array.Empty<LoadReductionFloor>();
 
+    /// <summary>
+    /// Nível das correções contra a segurança com que o projeto foi conferido (formato 50, ADR 0274; <see cref="SafetyFixLevel"/>);
+    /// nulo nos arquivos de antes; modelo montado no programa nasce no nível atual. Gravar não muda o valor: só quem refaz a
+    /// conferência (ou dispensa o aviso) o sobe.
+    /// </summary>
+    public int? SavedFixLevel { get; set; } = SafetyFixLevel.Current;
+
     /// <summary>Critérios de projeto (norma de ações, nível do perfil, opções e desvios); nulo = sem norma escolhida.</summary>
     public ProjectCriteria? Criteria { get; set; }
 

@@ -6,6 +6,7 @@ using Xunit;
 namespace Reacao.Mcp.Tests;
 
 /// <summary>CSV pelo assistente: a ferramenta devolve o mesmo texto do <see cref="ModelCsv"/> e, se pedidos, os resultados.</summary>
+[Collection(nameof(AnalysisCacheTests))] // troca o limite do CSV, que é um só para o processo
 public sealed class CsvToolsTests
 {
     [Fact]

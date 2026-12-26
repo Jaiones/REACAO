@@ -250,12 +250,14 @@ public sealed class TimberMemberDesigner : IMemberDesigner
             if (moment && t.F.N == 0)
                 Keep(ref bending, Nbr7190.Combined("nbr7190.flexao", "Flexão simples", t.F.My != 0 && t.F.Mz != 0 ? "6.3.5" : "6.3.4", 0, "0", sMy, sMz, s.Fmd, sec.Km), t);
             if (moment && t.F.N > 0)
-                Keep(ref tensionBending, Nbr7190.Combined("nbr7190.flexotracao", "Flexotração", "6.3.6", t.F.N / an / s.Ft0d, "σ_Nt,d/f_t0,d", sMy, sMz, s.Fmd, sec.Km), t);
+                Keep(ref tensionBending, Nbr7190.Combined("nbr7190.flexotracao", "Flexotração", "6.3.6", t.F.N / an / s.Ft0d, "σ_Nt,d/f_t0,d", sMy, sMz, s.Fmd, sec.Km,
+                    Sym("σ_Nt,d", t.F.N / an, "kN/m²", "tensão de tração"), Sym("f_t0,d", s.Ft0d, "kN/m²", "resistência de cálculo à tração")), t);
             if (t.F.N < 0)
             {
                 var sN = -t.F.N / a;
                 if (moment)
-                    Keep(ref compressionBending, Nbr7190.Combined("nbr7190.flexocompressao", "Flexocompressão", "6.3.7", Math.Pow(sN / s.Fc0d, 2), "(σ_Nc,d/f_c0,d)²", sMy, sMz, s.Fmd, sec.Km), t);
+                    Keep(ref compressionBending, Nbr7190.Combined("nbr7190.flexocompressao", "Flexocompressão", "6.3.7", Math.Pow(sN / s.Fc0d, 2), "(σ_Nc,d/f_c0,d)²", sMy, sMz, s.Fmd, sec.Km,
+                        Sym("σ_Nc,d", sN, "kN/m²", "tensão de compressão"), Sym("f_c0,d", s.Fc0d, "kN/m²", "resistência de cálculo à compressão")), t);
                 if (!design.SkipBuckling && (relY > 0.3 || relZ > 0.3))
                 {
                     // k_cy multiplica o termo com M_y em cheio; k_cz, o termo com M_z em cheio (6.5.5).
@@ -270,7 +272,8 @@ public sealed class TimberMemberDesigner : IMemberDesigner
                         Symbols = [Sym("λ_rel,y", relY, "", "esbeltez relativa em y (6.5.4)"), Sym("λ_rel,z", relZ, "", "esbeltez relativa em z (6.5.4)"),
                             Sym("β_c", s.BetaC, "", "fator do produto"), Sym("k_c,y", kcy, "", "coeficiente de estabilidade em y"), Sym("k_c,z", kcz, "", "coeficiente de estabilidade em z"),
                             Sym("σ_Nc,d", sN, "kN/m²", "tensão de compressão"), Sym("σ_My,d", sMy, "kN/m²", "flexão de M_y"), Sym("σ_Mz,d", sMz, "kN/m²", "flexão de M_z"),
-                            Sym("E_0,05", s.E005, "kN/m²", "módulo característico (5.8.7)")],
+                            Sym("f_c0,d", s.Fc0d, "kN/m²", "resistência de cálculo à compressão"), Sym("f_m,d", s.Fmd, "kN/m²", "resistência de cálculo à flexão"),
+                            Sym("k_M", sec.Km, "", "0,7 na seção retangular, 1,0 nas demais (6.3.5)"), Sym("E_0,05", s.E005, "kN/m²", "módulo característico (5.8.7)")],
                         Value = u,
                         Norm = Nbr7190.Ref("6.5.5"),
                         Verdict = new TrailVerdict(u <= 1 + 1e-12, u),

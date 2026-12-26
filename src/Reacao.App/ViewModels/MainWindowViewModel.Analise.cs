@@ -31,7 +31,11 @@ public sealed partial class MainWindowViewModel
     public Reacao.Editor.Results.ResultSet LastResults { get; private set; } = Reacao.Editor.Results.ResultSet.Empty;
 
     // Documento cujo LastResults é a análise linear do Reação: a troca pelo mais leve começa dela, sem calcular de novo.
-    private Reacao.Editor.Document.ModelDocument? _linearOf;
+    private (Reacao.Editor.Document.ModelDocument Document, bool ConnectionStiffness)? _linearOf;
+
+    /// <summary>O cálculo da tela, se for a análise linear do Reação deste documento com as opções de agora; senão nulo (calcular de novo).</summary>
+    private Reacao.Editor.Results.ResultSet? LinearResults => _linearOf is { } of && ReferenceEquals(of.Document, Session.Document)
+        && of.ConnectionStiffness == Reacao.Editor.Results.AnalysisRunner.UseConnectionStiffness ? LastResults : null;
 
     /// <summary>Cálculo em andamento.</summary>
     [ObservableProperty]
@@ -134,12 +138,13 @@ public sealed partial class MainWindowViewModel
             if (mode == Reacao.Core.Model.AnalysisEngine.Reacao)
             {
                 var pDelta = secondOrder || doc.Analysis.PDelta.Enabled;
+                var stiffness = Reacao.Editor.Results.AnalysisRunner.UseConnectionStiffness;
                 var set = await Task.Run(() => Reacao.Editor.Results.AnalysisRunner.Run(doc, version, token, progress, pDelta), token);
                 token.ThrowIfCancellationRequested(); // cancelado (ou outro projeto aberto) com a conta já no fim
                 lock (gate)
                     finished = true;
                 ApplyResults(set, doc);
-                _linearOf = pDelta ? null : doc;
+                _linearOf = pDelta ? null : (doc, stiffness);
                 Message += EscapeNotes(doc, set);
                 if (set.HasResults)
                     Message += RevisionNotes(doc, set);
@@ -248,7 +253,7 @@ public sealed partial class MainWindowViewModel
     {
         var doc = Session.Document;
         ApplyResults(Reacao.Editor.Results.AnalysisRunner.Run(doc, Session.History.Version), doc);
-        _linearOf = doc;
+        _linearOf = (doc, Reacao.Editor.Results.AnalysisRunner.UseConnectionStiffness);
     }
 
     public void CancelAnalysis() => _analysisCancel?.Cancel();
@@ -298,6 +303,7 @@ public sealed partial class MainWindowViewModel
         RememberRun(set, doc);
         LastResults = set;
         _resultsDocument = doc;
+        _linearOf = null; // o OpenSees e a comparação também passam por aqui; quem fez a linear do Reação marca depois
         Dock.Messages!.Show(set.Messages);
         ResultsView.SetResults(set, doc);
         RefreshResultTables(); // o estado escolhido pode ser igual ao de antes, e aí ninguém avisa as tabelas
@@ -311,6 +317,11 @@ public sealed partial class MainWindowViewModel
         Message = set.HasResults ? _l.Format("analysis.done", set.States.Count) : _l.Format("analysis.failed", errors);
         if (set.Messages.Any(m => m.Code == Reacao.Editor.Results.AnalysisRunner.CombinationsMissingCode))
             Message += " " + _l["checks.combinationsNotGenerated"];
+        // P-Delta com rigidez única (#1312): o aviso vai para a mensagem, com o texto inteiro do de compressão (contra a segurança).
+        if (set.Messages.FirstOrDefault(m => m.Code == "PDELTA_RIGIDEZ_UNICA_COMPRESSAO") is { } squeezed)
+            Message += " " + _l["analysis.pdelta.single.warning"] + " " + squeezed.Text;
+        else if (set.Messages.Any(m => m.Code == "PDELTA_RIGIDEZ_UNICA"))
+            Message += " " + _l["analysis.pdelta.single.used"];
         if (set.HasResults)
         {
             Ribbon.Select(RibbonTab.Results);
@@ -339,7 +350,7 @@ public sealed partial class MainWindowViewModel
 
     /// <summary>
     /// O documento sem o que o cálculo não lê: fundações, armaduras adotadas, vistas, máscaras, camadas, dados do projeto,
-    /// usos dos pisos da redução de cargas e registro do assistente. Gravar uma sapata não pode esconder resultados que continuam certos.
+    /// usos dos pisos da redução de cargas, nível das correções (formato 50) e registro do assistente. Gravar uma sapata não pode esconder resultados que continuam certos.
     /// </summary>
     private static Reacao.Editor.Document.ModelDocument AnalysisInput(Reacao.Editor.Document.ModelDocument d)
     {
@@ -356,6 +367,7 @@ public sealed partial class MainWindowViewModel
             Project = empty.Project,
             AssistantLog = empty.AssistantLog,
             LoadReductionFloors = empty.LoadReductionFloors,
+            SavedFixLevel = empty.SavedFixLevel, // subir o nível ao refazer a conferência não invalida os resultados
         };
     }
 

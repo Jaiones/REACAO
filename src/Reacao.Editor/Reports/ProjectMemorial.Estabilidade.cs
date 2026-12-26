@@ -6,6 +6,7 @@ using Reacao.Codes.Memorial;
 using Reacao.Codes.Stability;
 using Reacao.Connections.Model;
 using Reacao.Core.Model;
+using Reacao.Editor.Editing;
 using Reacao.Editor.Results;
 
 namespace Reacao.Editor.Reports;
@@ -26,6 +27,7 @@ public static partial class ProjectMemorial
         var failing = new HashSet<int>();
         var refused = new HashSet<int>();
         var worst = new List<(int Axis, double Value, bool Notes)>();
+        var maxGammaZ = double.NaN;
         static double Value(string b2, string gz) =>
             double.TryParse(b2 == "—" ? gz : b2, System.Globalization.NumberStyles.Float, PtBr, out var v) ? v : double.NaN;
         // Os pavimentos de cada combinação e direção saem em paralelo (uma por vez levava ~4 s no prédio de 8 pavimentos).
@@ -44,6 +46,7 @@ public static partial class ProjectMemorial
                 try
                 {
                     var r = GlobalStability.GammaZ(input.Storeys);
+                    maxGammaZ = double.IsNaN(maxGammaZ) ? r.GammaZ : Math.Max(maxGammaZ, r.GammaZ);
                     (gz, gzClass) = (N(r.GammaZ, "0.000"), r.Class switch
                     {
                         GammaZClass.FixedNodes => "nós fixos",
@@ -67,7 +70,6 @@ public static partial class ProjectMemorial
                     });
                     if (r.Class == SwayClass.Large)
                         failing.Add(rows.Count);
-                    refused.Add(rows.Count);
                 }
                 catch (ArgumentException e)
                 {
@@ -75,6 +77,7 @@ public static partial class ProjectMemorial
                     (b2, sway) = ("—", "recusada");
                     notes.Add("B2: " + e.Message);
                     failing.Add(rows.Count);
+                    refused.Add(rows.Count);
                 }
 
                 rows.Add([c.Name, axis == 0 ? "X" : "Y", gz, gzClass, b2, sway, string.Join(" ", notes)]);
@@ -113,6 +116,8 @@ public static partial class ProjectMemorial
                         ? "Imperfeições iniciais pelos casos de imperfeição do modelo, nas combinações últimas que os incluem."
                         // A opção "Imperfeições globais nas combinações últimas" dos critérios só liga casos de imperfeição que existam.
                         : "Sem as imperfeições iniciais no cálculo: o modelo não tem casos de imperfeição e o desaprumo da análise está desligado.",
+                .. SecondOrderMethod(set),
+                .. Order(document, set, maxGammaZ) is { } order ? [order] : Array.Empty<string>(),
                 .. repeated.Count == 0 ? Array.Empty<string>()
                     : [$"Mais {repeated.Count} combinação(ões) com a mesma observação de uma linha do quadro: {string.Join(", ", repeated.Take(12).Select(i => $"{rowsAll[i][0]} ({rowsAll[i][1]})"))}{(repeated.Count > 12 ? $" e mais {repeated.Count - 12}" : "")}."], // a lista inteira ocupava meia página
             ],
@@ -120,6 +125,64 @@ public static partial class ProjectMemorial
         {
             Norms = [new NormReference("ABNT NBR 6118", "2023", "15.5.3"), new NormReference("ABNT NBR 8800", "2024", "Anexo C")],
         };
+    }
+
+    /// <summary>
+    /// Por que a análise linear basta ou não no concreto (NBR 6118): γz ≤ 1,1 é nós fixos (15.5.3) e a linear basta; entre
+    /// 1,1 e 1,3 os esforços teriam de sair majorados por 0,95·γz (15.7.2), o que o cálculo não faz; acima de 1,3 só a 2ª
+    /// ordem. Os efeitos locais dos pilares (15.8) seguem na verificação de cada pilar em qualquer caso.
+    /// </summary>
+    internal static string? Order(StructuralModel document, ResultSet set, double maxGammaZ)
+    {
+        if (double.IsNaN(maxGammaZ) || set.SecondOrder is null
+            || !document.Members.Any(m => m.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete))
+            return null;
+        var gz = N(maxGammaZ, "0.000");
+        var local = (Reduced(document) ? "" : " Aviso: a não linearidade física de 15.7.3 está desligada (0,8 nos pilares, 0,4 nas vigas e 0,3 nas lajes), e o γz e os esforços saíram com a rigidez integral, contra a segurança: ligue-a na aba Concreto e calcule de novo.")
+            + " Os efeitos locais de 2ª ordem dos pilares (15.8) seguem na verificação de cada pilar.";
+        return set.SecondOrder == true
+            ? $"Análise de 2ª ordem (P-Delta): os esforços já têm os efeitos globais de 2ª ordem, e o γz (até {gz}) fica só como classificação (NBR 6118, 15.5.3)." + local
+            : maxGammaZ <= 1.1
+                ? $"Análise linear: o maior γz é {gz} ≤ 1,1, a estrutura é de nós fixos e os efeitos globais de 2ª ordem podem ser desprezados (NBR 6118, 15.5.3)." + local
+                : maxGammaZ <= 1.3
+                    ? $"Pendência: análise linear com o maior γz = {gz}, entre 1,1 e 1,3 (nós móveis). Os esforços não estão majorados por 0,95·γz nas ações horizontais (NBR 6118, 15.7.2): calcule com P-Delta." + local
+                    : $"Pendência: análise linear com o maior γz = {gz} > 1,3. A majoração por 0,95·γz só vale até 1,3 (NBR 6118, 15.7.2) e a análise de 2ª ordem é obrigatória: calcule com P-Delta." + local;
+    }
+
+    /// <summary>
+    /// Verdadeiro quando as vigas, os pilares e as lajes de concreto do modelo calculado estão com os fatores de rigidez
+    /// de 15.7.3 (o mesmo critério de <see cref="ConcreteSettingsEdits.HasPhysicalNonlinearity"/>).
+    /// </summary>
+    private static bool Reduced(StructuralModel document)
+    {
+        static bool Concrete(Material m) => m.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete;
+        var members = document.Members.Where(m => Concrete(m.Material))
+            .Select(m => (m, ConcreteSettingsEdits.PhysicalNonlinearityFactor(document.EffectiveDesign(m).Role)))
+            .Where(t => t.Item2 is not null).ToList();
+        var slabs = document.Plates.Where(p => p.Kind == PlateKind.Slab && Concrete(p.Material)).ToList();
+        return members.Count + slabs.Count > 0
+            && members.All(t => t.m.Modifiers is { } f && f.BendingY == t.Item2 && f.BendingZ == t.Item2)
+            && slabs.All(p => p.StiffnessFactor == ConcreteSettingsEdits.SlabFactor);
+    }
+
+    /// <summary>
+    /// Método de 2ª ordem do cálculo: 1ª ordem, P-Delta em cada combinação ou P-Delta com rigidez geométrica única (opção
+    /// do Motor, #1312), com as mensagens dele: a combinação de referência, o aviso da barra mais comprimida que na
+    /// referência (PDELTA_RIGIDEZ_UNICA_COMPRESSAO) e a nota de quando a opção não valeu.
+    /// </summary>
+    internal static IReadOnlyList<string> SecondOrderMethod(ResultSet set)
+    {
+        var single = set.Messages.Where(m => m.Code.StartsWith("PDELTA_RIGIDEZ_UNICA", StringComparison.Ordinal)).ToList();
+        string? Text(string code) => single.FirstOrDefault(m => m.Code == code)?.Text;
+        if (set.SecondOrder is null)
+            return ["Resultados de outro motor ou importados: a ordem da análise não é informada."];
+        if (set.SecondOrder == false)
+            return ["Análise de 1ª ordem (linear); os efeitos globais de 2ª ordem são avaliados pelo γz e pelo B2 abaixo."];
+        var method = single.Any(m => m.Code is "PDELTA_RIGIDEZ_UNICA" or "PDELTA_RIGIDEZ_UNICA_COMPRESSAO")
+            ? "Análise de 2ª ordem: " + (Text("PDELTA_RIGIDEZ_UNICA") ?? "P-Delta com uma rigidez geométrica só, a da combinação de maior carga vertical, usada em todas as combinações.")
+                + " Cada caso é resolvido com essa rigidez e cada combinação é a soma dos casos."
+            : "Análise de 2ª ordem por P-Delta, iterado em cada combinação." + (Text("PDELTA_RIGIDEZ_UNICA_IGNORADA") is { } ignored ? " " + ignored : "");
+        return Text("PDELTA_RIGIDEZ_UNICA_COMPRESSAO") is { } warning ? [method, "Atenção: " + warning] : [method];
     }
 
     /// <summary>

@@ -73,7 +73,7 @@
   "plate.slabDirection.y": "Along Y",
   "plate.slabDirection.both": "Two-way",
   "plate.slabError": "Not applied",
-  "scan.windStale": "Wind was generated for another geometry (the panels changed): open Wind and generate again before trusting the results.",
+  "scan.windStale": "The stored wind differs from what the generator gives today (panels or wind data changed, or the generator was corrected since): open Wind and generate again before trusting the results.",
   "webOpening.header": "Web openings ({0})",
   "webOpening.notChecked": "The check does not cover the opening yet: the full section is used, with FURO_NA_ALMA_NAO_VERIFICADO pending in the result.",
   "webOpening.item": "Opening {0}",

@@ -36,7 +36,7 @@ public class CoreShapeGuardTests
     public void Model_has_known_collections() =>
         // BracingPairs (pares de contraventamento, issue #101): ainda NÃO passam pela ponte nem pelo arquivo; entram
         // com o formato (Normas) e a tela (Interface). Views (formato 9, ADR 0039) passam inteiras.
-        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Connections,Criteria,DeflectionGroups,DesignCriteria,Diaphragms,EqualConstraints,Foundations,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,LoadReductionFloors,MemberGroups,Members,NeighborBuildings,Nodes,Pieces,PileGroups,Plates,ProfileDefinitions,Project,Reinforcements,RigidBodies,SeismicCases,Shells,SlabReinforcements,Solids,Space,Supports,TimberBuiltUps,TimberJoints,Underlays,Views,Wind,WindTunnel",
+        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Connections,Criteria,DeflectionGroups,DesignCriteria,Diaphragms,EqualConstraints,Foundations,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,LoadReductionFloors,MemberGroups,Members,NeighborBuildings,Nodes,Pieces,PileGroups,Plates,ProfileDefinitions,Project,Reinforcements,RigidBodies,SavedFixLevel,SeismicCases,Shells,SlabReinforcements,Solids,Space,Supports,TimberBuiltUps,TimberJoints,Underlays,Views,Wind,WindTunnel",
             Shape(typeof(StructuralModel)));
 
     [Fact]
@@ -98,7 +98,7 @@ public class CoreShapeGuardTests
         Assert.Equal("Limits,Members,Name", Shape(typeof(DeflectionGroup)));
         Assert.Equal("Gravity,Mass,MassFromLoads,MaterialMass,Modes,RotaryInertia,StiffnessCase", Shape(typeof(ModalSettings)));
         Assert.Equal("Case,Combination,Modes", Shape(typeof(BucklingSettings)));
-        Assert.Equal("Enabled,MaxIterations,Tolerance", Shape(typeof(PDeltaSettings)));
+        Assert.Equal("Enabled,MaxIterations,SingleGeometricStiffness,Tolerance", Shape(typeof(PDeltaSettings)));
     }
 
     [Fact]

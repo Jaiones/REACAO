@@ -90,11 +90,41 @@ public class ConnectionChoicesTests
         var proposal = new ConnectionProposal([Plate(new Junction(1, 1, 2, SupportFace.ColumnFlange)).WithId(1), Plate(new Junction(11, 11, 12, SupportFace.ColumnFlange)).WithId(2)], []);
         Assert.Equal(2, proposal.Connections.Select(ConnectionChoices.Detail).Distinct().Count());
 
-        Assert.Equal(proposal.Connections, ConnectionChoices.Standardize(model, forces, proposal, 0).Connections);
-        var one = ConnectionChoices.Standardize(model, forces, proposal, 1).Connections;
+        Assert.Equal(proposal.Connections, ConnectionChoices.Standardize(model, forces, proposal, 0, TestContext.Current.CancellationToken).Connections);
+        var one = ConnectionChoices.Standardize(model, forces, proposal, 1, TestContext.Current.CancellationToken).Connections;
         Assert.Single(one.Select(ConnectionChoices.Detail).Distinct());
         Assert.Equal([(1, 1), (2, 11)], one.Select(c => (c.Id, c.Node)));
         Assert.Equal(proposal.Connections[1], one[1]);
+    }
+
+    /// <summary>
+    /// Refazer as pendentes: a chapa do VS 450 gravada no VS 200 (perfil trocado) vira pendência, e Redo devolve outra
+    /// ligação no mesmo encontro, com o mesmo id, que cabe e passa; a do outro pórtico, que passa, fica de fora.
+    /// </summary>
+    [Fact]
+    public void Refazer_troca_so_a_pendente_pelo_mesmo_id()
+    {
+        var plate = ConnectionChoices.Rank(TwoFrames(), new Forces(80), new Junction(1, 1, 2, SupportFace.ColumnFlange))
+            .First(r => r.Ok && r.Connection is ShearPlateConnection).Connection;
+        var swapped = TwoFrames(beam: "VS 200 x 19");
+        var fine = ConnectionChoices.Rank(swapped, new Forces(80), new Junction(11, 11, 12, SupportFace.ColumnFlange)).First(r => r.Ok).Connection;
+        var model = swapped.WithConnections([plate.WithId(7), fine.WithId(8)]);
+
+        var redo = ConnectionChoices.Redo(model, new Forces(80), cancel: TestContext.Current.CancellationToken);
+
+        var c = Assert.Single(redo.Connections);
+        Assert.Equal((7, 1, 2), (c.Id, c.Node, c.SupportedMember));
+        Assert.Empty(redo.Unresolved);
+        var checks = ConnectionChecks.Run(model.WithConnections([c, fine.WithId(8)]), new Forces(80));
+        Assert.All(checks, r => Assert.True(r.Trail?.Verdict?.Ok, r.Problem));
+    }
+
+    private sealed class SyncProgress(Action<double> report) : IProgress<double>
+    {
+        public void Report(double value)
+        {
+            lock (this) report(value);
+        }
     }
 
     private sealed class MomentForces : IDesignForces
@@ -133,6 +163,25 @@ public class ConnectionChoicesTests
             : new[] { new SectionForces(0, 0, 0, 80, 0, 0, 0), new SectionForces(6, 0, 0, 80, 0, 0, 0) };
     }
 
+    /// <summary>
+    /// Encontros de mesma geometria sobem os degraus pela malha uma vez: o outro começa no degrau já confirmado do primeiro,
+    /// nunca abaixo do seu, e só quando é o mesmo modelo pronto (a verificação completa de cada um continua).
+    /// </summary>
+    [Fact]
+    public void Encontro_de_mesma_geometria_parte_do_degrau_ja_confirmado()
+    {
+        var model = TwoFrames(rigid: true);
+        var j = new Junction(1, 1, 2, SupportFace.ColumnFlange);
+        var plate = (GenericConnection)ConnectionChoices.CopyTo(model, "ExtendedEndPlate", [j]).Single();
+        var knee = (GenericConnection)ConnectionChoices.CopyTo(model, "HaunchedKnee", [j]).Single();
+        var rungs = ConnectionChoices.Rungs(model, plate)!;
+        Assert.Equal(16, rungs.Count);
+        Assert.Equal(5, ConnectionChoices.StartRung(rungs, rungs[2], rungs[5]));
+        Assert.Equal(5, ConnectionChoices.StartRung(rungs, rungs[5], rungs[2]));
+        Assert.Equal(2, ConnectionChoices.StartRung(rungs, rungs[2], ConnectionChoices.Rungs(model, knee)![9]));
+        Assert.Equal(2, ConnectionChoices.StartRung(rungs, rungs[2], null));
+    }
+
     /// <summary>O projeto inteiro: o tipo mais leve em cada encontro e a base pré-dimensionada em cada apoio, sem gravar.</summary>
     [Fact]
     public void Proposta_liga_encontros_e_bases_sem_gravar()
@@ -142,7 +191,11 @@ public class ConnectionChoicesTests
             model.AddSupport(Support.Pinned(n));
 
         var forces = new AxialForces();
-        var p = ConnectionChoices.Propose(model, forces);
+        var steps = new List<double>();
+        var p = ConnectionChoices.Propose(model, forces, new SyncProgress(steps.Add), TestContext.Current.CancellationToken);
+        Assert.Equal(1, steps[^1]);
+        Assert.Equal(steps.Order(), steps);
+        Assert.Throws<OperationCanceledException>(() => ConnectionChoices.Propose(model, forces, cancel: new CancellationToken(true)));
 
         Assert.Empty(model.Connections);
         Assert.True(p.Unresolved.Count == 0, string.Join(" | ", p.Unresolved));

@@ -13,16 +13,40 @@ public static partial class FoundationDesigner
     /// </summary>
     /// <param name="loadsAt">Esforços no topo de cada pilar, por nó, já nos eixos a e b da fundação.</param>
     /// <param name="nodeXY">Posição em planta (X, Y) de cada nó, m; usada na divisa e na associada.</param>
-    public static MemberCheckResult Check(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY)
+    /// <param name="criteria">Critério do concreto do modelo, pela classe de agressividade do cobrimento; nulo = CAA II.</param>
+    public static MemberCheckResult Check(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY,
+        ConcreteCriteria? criteria = null)
     {
         ArgumentNullException.ThrowIfNull(f);
         var result = CheckRecord(f, loadsAt, nodeXY);
+        if (result.Checks.Count > 0)
+            result = result with { Checks = [.. result.Checks, CoverCheck(f, criteria ?? ConcreteCriteria.Default)] };
+        // O pilar enterrado no aterro pede 45 mm de cobrimento nesse trecho (nota da Tabela 7.2); a barra do pilar é
+        // detalhada com o cobrimento do critério, então fica como pendência visível.
+        if (f.FillHeight is > 0 && result.Checks.Count > 0 && (criteria ?? ConcreteCriteria.Default).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) < 0.045 - 1e-9)
+            result = result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "COBRIMENTO_PILAR_SOLO",
+                $"Pilar em contato com o aterro ({f.FillHeight.Value * 100:0} cm acima da fundação): nesse trecho a armadura do pilar pede cobrimento nominal de pelo menos 4,5 cm. Confira o cobrimento do pilar ou aumente a seção no trecho enterrado.",
+                Norm with { Item = "7.4.7.2 e Tabela 7.2" })] };
         // Sem altura de aterro (nula, não zero) o peso sobre a sapata é só o dela: a tensão no solo sai menor e o
         // arrancamento maior do que com o aterro que quase sempre existe. Pendência visível em vez de silêncio.
         if (f.FillHeight is null && result.Checks.Count > 0)
             result = result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "ATERRO_NAO_INFORMADO",
                 "Altura do aterro sobre a fundação não informada: o solo e o arrancamento foram verificados só com o peso do concreto. Informe a altura (0 se não houver aterro).")] };
         return WithBars(f, f.Columns.Count > 0 ? WithSliding(result, loadsAt(f.Columns[0].Node)) : result);
+    }
+
+    /// <summary>
+    /// Cobrimento gravado contra o mínimo dos elementos em contato com o solo (Tabela 7.2, que já soma Δc): sem isso, uma
+    /// sapata com 2,5 cm de cobrimento passava calada. A redução de 5 mm por classe acima da mínima não é aplicada (a favor da segurança).
+    /// </summary>
+    private static MemberCheck CoverCheck(Foundation f, ConcreteCriteria criteria)
+    {
+        var need = Nbr6118.NominalCover(ConcreteKind.Reinforced, CoverElement.SoilContact, criteria.Exposure, criteria.RigorousControl);
+        var u = need / f.Cover;
+        return new MemberCheck("COBRIMENTO", "Cobrimento em contato com o solo", Norm with { Item = "7.4.7.2 e Tabela 7.2" }, "", 0, u,
+            Step("COBRIMENTO", "Cobrimento nominal da fundação", "c,nom,mín ≤ c", u,
+                Sym("c,nom,mín", need * 100, "cm", $"elementos em contato com o solo, CAA {(int)criteria.Exposure + 1}"),
+                Sym("c", f.Cover * 100, "cm", "cobrimento gravado na fundação")));
     }
 
     /// <summary>

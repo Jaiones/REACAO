@@ -13,8 +13,8 @@ public static partial class GeneratorEdits
     /// terças), põe o banzo inferior a <paramref name="depth"/> abaixo do beiral (reto na duas águas, paralelo ao de cima na uma
     /// água, para os montantes do lado alto não ficarem longos demais; os pilares se dividem nele: com os dois nós no pilar, a
     /// tesoura e os pilares fazem o pórtico) e montantes e diagonais rotulados (<paramref name="web"/>) em cada terça, no desenho
-    /// <paramref name="pattern"/>, uma tesoura por nave. O oitão com pilaretes fica com a viga apoiada neles, sem tesoura (os
-    /// pilaretes já vencem o vão). O banzo inferior, que comprime na sucção do vento, fica travado fora do plano por escoras ao
+    /// <paramref name="pattern"/>, uma tesoura por nave. O oitão com pilaretes fica com a viga, sem tesoura: o topo do pilarete corre na
+    /// vertical (só leva o vento), e a viga vence a nave inteira. O banzo inferior, que comprime na sucção do vento, fica travado fora do plano por escoras ao
     /// longo de Y em nós alternados, presas nos módulos das pontas por diagonais verticais (do nó de baixo da tesoura da ponta ao
     /// de cima do pórtico vizinho), na seção do banzo: com o módulo inteiro de comprimento, a do montante passa da esbeltez 200.
     /// Medidas em m.
@@ -38,7 +38,7 @@ public static partial class GeneratorEdits
                 var lines = Enumerable.Range(0, naves + 1).Select(k => origin.X + span * k).ToList();
                 bool AtColumn(Node p) => lines.Any(x => Math.Abs(p.X - x) < tol);
                 bool InFrame(Member m, double y) => Math.Abs(m.Start.Y - y) < tol && Math.Abs(m.End.Y - y) < tol;
-                // Pórticos com pilaretes (oitão): viga sobre os pilaretes, sem tesoura.
+                // Pórticos com pilaretes (oitão): viga de alma cheia, sem tesoura.
                 var trussed = frames.Where(y => !d.Members.Values.Any(m => InFrame(m, y) && m.Design?.Role == MemberRole.Column
                     && Math.Abs(m.Start.X - m.End.X) < tol && !AtColumn(m.Start))).ToList();
                 if (trussed.Count == 0)

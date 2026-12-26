@@ -1698,7 +1698,12 @@ public static class BracingTemplates
                     }
 
                     var sides2 = webs.GroupBy(w => webs.First(o => Vector3.Dot(Side(o), Side(w)) > 0.99).Id).Select(g => g.ToList()).ToList();
-                    foreach (var g in sides2.SelectMany(x => x.Count is 2 or 3 ? [x] : x.Select(w => new List<Member> { w })))
+                    var cornerGroups = sides2.SelectMany(x => x.Count is 2 or 3 ? [x] : x.Select(w => new List<Member> { w })).ToList();
+                    // O prolongamento e a tampa do banzo são um só (o da diagonal que pede mais), na ligação do primeiro grupo; com
+                    // um em cada ligação, as tampas se cruzavam (canto da malha de baixo da treliça espacial, 26/12).
+                    double Reach(List<Member> g) => Math.Ceiling(g.Max(w => BracingDesign.Section(w)!.Width / (2 * Math.Sin(Angle(w, chordEnd, node.Id))) + cs.Width / 2) / 0.010 - 1e-9) * 0.010;
+                    var reach = cornerGroups.Max(Reach);
+                    foreach (var g in cornerGroups)
                     {
                         var legs = g.Select(w =>
                         {
@@ -1707,7 +1712,7 @@ public static class BracingTemplates
                             return (w.Id, TubeJointDesign.WeldLeg(FootWeld(ws, Angle(w, chordEnd, node.Id)), ws.Thickness, Math.Max(tension, compression)));
                         }).ToList();
                         // A diagonal assenta toda na parede: o banzo passa do nó meia largura do pé dela mais o raio dele.
-                        var extend = Math.Ceiling(g.Max(w => BracingDesign.Section(w)!.Width / (2 * Math.Sin(Angle(w, chordEnd, node.Id))) + cs.Width / 2) / 0.010 - 1e-9) * 0.010;
+                        var extend = g == cornerGroups[0] ? reach : 0;
                         created.Add(TubeJoint(model, next, node.Id, chordEnd.Id, legs, extend));
                         keys[next++] = $"canto-tubo|{chordEnd.Section.Name}|{extend}|{string.Join("|", g.Zip(legs).Select(z => $"{z.First.Section.Name}|{z.Second.Item2}"))}";
                     }
@@ -2247,6 +2252,13 @@ public static class BracingTemplates
         Math.Acos(Math.Min(1, Math.Abs(Vector3.Dot(Direction(a, node), Direction(b, node)))));
 
     /// <summary>
+    /// A barra é o outro trecho do banzo no nó, em linha ou dobrando até <see cref="Kink"/>: não é diagonal do outro lado, nem
+    /// quando o arredondamento das coordenadas da treliça girada a deixa um fio fora da reta.
+    /// </summary>
+    internal static bool SameChord(Member m, Member chord, int node) =>
+        m.Section.Name == chord.Section.Name && Cos(m, chord, node) < -Math.Cos(Kink);
+
+    /// <summary>
     /// Ângulo (0 a 90°) e cosseno com sinal no sentido do banzo de uma diagonal soldada nele. Onde o banzo dobra no nó (até
     /// <see cref="Kink"/>, como no banzo curvo e na tesoura), o pé dela assenta no trecho para o qual ela se inclina, e o
     /// ângulo é com esse trecho: medido sempre com o mesmo, o nó dava um valor de um lado da treliça e outro no espelho.
@@ -2255,7 +2267,7 @@ public static class BracingTemplates
     {
         var own = Cos(brace, chord, node);
         var other = model.Members.Where(m => m.Id != chord.Id && m.Id != brace.Id && (m.Start.Id == node || m.End.Id == node)
-            && m.Section.Name == chord.Section.Name && Cos(m, chord, node) < -Math.Cos(Kink)).MinBy(m => Cos(m, chord, node));
+            && SameChord(m, chord, node)).MinBy(m => Cos(m, chord, node));
         return other is not null && Cos(brace, other, node) is var far && far > own ? (Angle(brace, other, node), -far) : (Angle(brace, chord, node), own);
     }
 

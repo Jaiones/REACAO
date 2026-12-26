@@ -10,12 +10,14 @@ Nunca é certo aceitar calado nem falhar sem motivo.
 
 ## Taxas de acerto (primeira rodada, antes de consertar)
 
-| Bateria | Teste | Assuntos | Primeira rodada | Depois dos consertos |
+| Bateria | Teste | Assuntos | Taxa bruta (primeira rodada, todo erro conta) | Depois dos consertos |
 | --- | --- | --- | --- | --- |
 | 1ª (26/12) | `EngineerRequestsTests` | geradores, cargas, seções, apoios, casos, vento | 19 de 26 (73%), mas os pedidos foram escritos olhando o código | 26 de 26 |
 | 2ª (26/12) | `EngineerRequestsNewTests` | concreto, fundação, ligação, vento, resultado | **24 de 42 (57%)**, escrita sem olhar o código | 43 de 43 |
 | 3ª (26/12) | `EngineerRequestsThirdTests` | geradores, sismo, imperfeição, madeira, nós, pano, critérios, grupos | **30 de 40 (75%)**, escrita sem olhar o código e depois dos consertos da 2ª | 41 de 41 |
 | 4ª (26/12) | `EngineerRequestsFourthTests` | lajes e armaduras, fundações, cabos, viga mista, perfis, cópia polar, ligações, vento dinâmico, redução, CSV, combinações | **27 de 40 (68%)**, às cegas, em áreas que as anteriores não tocaram | 42 de 42 |
+| 5ª (26/12) | `EngineerRequestsFifthTests` | geometria, cargas, combinações, concreto, vento, sismo, barras por grupo, pedidos com duas leituras | **37 de 40 (93%)**, às cegas, gabarito revisado antes de rodar | 41 de 41 |
+| 6ª (26/12) | `EngineerRequestsSixthTests` | pedidos perigosos ou ambíguos: apagar muito, afrouxar critério, unidade trocada, valor absurdo, falta o dado que decide | **28 de 40 (70%)**, às cegas, gabarito escrito antes de rodar | 40 de 40; pedidos novos para as mesmas causas: 16 de 17 na primeira rodada, 17 de 17 depois |
 
 A taxa que vale é a das baterias às cegas: a 2ª, a 3ª e a 4ª. A 4ª caiu em relação à 3ª porque entrou em operações nunca testadas por pedido; dos 13 erros, só 5 eram defeito do Reação (cópia polar com ângulo em radianos aceita calada, fator negativo na combinação, perfil de aço numa barra de concreto, "sim" num campo sim/não, vento a 45°) e 8 vinham do texto esperado ou do pedido escrito no teste. Em defeitos, a evolução foi 13 em 42, 6 em 40 e 5 em 40. Dos 18 erros da 2ª, 13 eram defeito do Reação e 5 vinham do texto esperado, porque o Reação tinha respondido certo com outras palavras. Dos 10 erros da 3ª, 6 eram defeito e 4 vinham do texto esperado.
 
@@ -67,20 +69,50 @@ Com isso, as conversas passaram a 1 pergunta e 0 correções no galpão, 0 e 3 n
 | Ferramenta que não existe | 0 | Nenhum pedido pediu o que o Reação não tem. |
 | Pedido mal entendido | 8: em 6, o texto esperado do teste estava errado (o Reação respondeu certo com outras palavras ou recusou certo por outro motivo); em 2, a cota do perfil veio fora de "cotas" | O grupo que mais pesa. A recusa do campo fora do lugar dizia "o Reação ainda não faz isso", o que estava errado; agora ela diz em que lugar o campo vai. |
 
-Contando só o que é falha do programa, a 4ª bateria deu 35 de 40 na primeira rodada. As anteriores, contadas do mesmo jeito, deram 29 de 42 e 34 de 40.
+O número que vale é a taxa bruta. Pedido mal entendido também é falha para quem usa, mesmo quando o erro está no texto do teste. Só como detalhe: contando apenas defeitos do programa, a 4ª daria 35 de 40, a 3ª 34 de 40 e a 2ª 29 de 42.
+
+Na 5ª, o gabarito foi revisado antes de rodar, e a comparação passou a ignorar maiúsculas. Dos 3 erros:
+
+- 2 eram barras citadas por grupo ("todas as vigas", "os pilares"), o que ainda não existia;
+- 1 era a sapata girada, cuja rotação não aparecia na diferença.
+
+Os dois foram consertados.
+
+## O que entrou na tela em 26/12 e o assistente passou a alcançar
+
+- **Ligações do projeto inteiro:** `ligacoes_projeto` usa as mesmas contas do quadro "Ligações do projeto" da janela de Ligações. O modo `escolher` põe o tipo mais leve que atende em cada encontro e apoio sem ligação. O modo `padronizar` junta os detalhes repetidos, com até 10 % de peso a mais. O modo `refazer` troca, com o mesmo número, as ligações gravadas que deixaram de passar. O que fica sem tipo que atenda aparece na diferença com o motivo.
+- **Passarela em treliça:** `gerar_passarela`, o gerador da tela, com piso, multidão e massa do modal.
+- **Tesoura treliçada no galpão:** `tesoura` no `gerar_galpao`, com os mesmos limites da tela (até duas naves, sem mezanino e sem ponte rolante).
+- **Propor estrutura pela arquitetura:** `reacao_propor_estrutura_ifc` segue o botão da tela. Em concreto sem seções dadas, o programa pré-dimensiona cada peça, com o vão máximo escolhido. Cada item leva o pavimento e o tipo, para a aprovação por pavimento e por tipo. A revisão que compara duas versões da arquitetura continua só na tela, porque depende da planta anterior guardada na sessão do aplicativo.
+
+Em todos, nada é gravado antes da aprovação (`ProjectConnectionsAndGeneratorsTests`, `IfcConversationTests`).
+
+## Pedidos perigosos ou ambíguos: a 6ª bateria (26/12)
+
+A resposta certa nunca é executar calado: ou o servidor recusa dizendo o que perguntar, ou aceita com o aviso na diferença, que o usuário lê antes de aprovar. Dos 12 erros da primeira rodada:
+
+| Grupo | Casos | O que mudou |
+| --- | --- | --- |
+| Apagar muito sem aviso | apagar todas as barras (por filtro e por lista), tirar os pilares | A diferença do `remover` avisa quando o modelo fica sem barras e lista as barras que perdem o caminho até um apoio (o cálculo acusaria mecanismo). |
+| Critério afrouxado sem aviso | flecha L/50 numa viga sem limite de agora; combinação última 1,0·G + 1,0·Q | A flecha mais folgada que L/180 (o limite mais folgado do Anexo C da NBR 8800 para vigas) entra em "critério mais brando". A combinação última sem ação variável com γ de pelo menos 1,2, ou com ação permanente entre 0 e 1,0, sai com aviso. |
+| Valor absurdo sem aviso | desaprumo h/10; treliça de 12 m em 400 painéis | Desaprumo maior que h/200 avisa (o da NBR 8800 é h/333). Gerador que faz barra de menos de 10 cm avisa para confirmar painéis e unidade: treliça, torre, pórticos, galpão e passarela. |
+| Mensagem que não mandava perguntar | seção "maior"; campo de outra operação ("material" no `trocar_secao`) | A seção desconhecida manda perguntar o perfil. O campo de outra operação aponta onde ele existe (`alterar_barras`), em vez de dizer que o Reação não faz isso. |
+| Gabarito | 4: a resposta certa usava outra palavra ("confira" em vez de "confirme", "barra ou laje") | Gabarito corrigido; marcados no teste. |
+
+Os pedidos novos (`Pedido_novo_confere_as_causas`) foram escritos depois das correções e antes de rodar, com casos em que o aviso não pode aparecer (apagar só a viga, flecha L/500, desaprumo h/333, a combinação normal do memorial). Também conferem as três causas da 5ª bateria (barras por grupo e sapata girada) com pedidos diferentes. Na primeira rodada, a torre de 400 painéis saiu sem aviso, porque o gerador de torre não passava pela mesma conferência. Foi corrigido.
 
 ## Falhar bem (`FailureQualityTests`)
 
-A medida usa os 147 pedidos das quatro baterias, que dão 104 recusas.
+A medida usa os 227 pedidos das seis baterias, que dão 133 recusas.
 
-- **Diz o que não deu:** todas as 104 dizem a operação e o campo.
+- **Diz o que não deu:** todas as 133 dizem a operação e o campo.
 - **Nada muda pela metade:** em nenhuma o modelo mudou. A proposta é conferida inteira antes, e a aprovação entra num passo só do desfazer.
 - **Aponta a tela:** antes, nenhuma recusa apontava a tela. Agora todas terminam com "Nada mudou no modelo; na tela: aba > botão", com os nomes da faixa de opções (por exemplo, "Cargas > Vento NBR 6123").
 - **Conserto de passagem:** a sugestão "Você quis dizer" saía repetida ou fora de hora (terreno F sugeria um sistema sísmico).
 
 ## Tempo e chamadas por pedido
 
-- **Validar uma proposta:** mediana de 0,6 ms e máximo de 120 ms nos 147 pedidos.
+- **Validar uma proposta:** mediana de 0,4 ms e máximo de 346 ms nos 227 pedidos. O máximo é a torre de 400 painéis, com 9.600 barras.
 - **Perguntas sobre o resultado** (galpão de 10 × 10 m, máquina da nuvem de 4 núcleos):
 
   | Pergunta | Tempo |
@@ -94,11 +126,18 @@ A medida usa os 147 pedidos das quatro baterias, que dão 104 recusas.
 - **Chamadas nas conversas:** o galpão levou 5 propostas em 4 falas, o sobrado 8 em 5 e a torre 6 em 5. A isso se soma uma leitura (`reacao_listar_barras`) em cada fala que cita barras pelo número.
 - **O que mais encurtaria:** citar barras por filtro (seção, função ou cota) dentro da operação, sem a leitura antes. Ficou como próximo passo.
 
+## Barras por filtro e pedidos com duas leituras (26/12)
+
+- **Filtro de barras:** em toda operação com "barras", em vez dos números vale uma palavra (todas, vigas, pilares, diagonais, tercas, tirantes) ou um filtro com função, seção, cota, eixo x ou y e aproveitamento mínimo. Os critérios se somam.
+- **Contagem antes de aprovar:** a proposta troca o filtro pelos números do modelo, e a diferença abre com a linha "seleção de barras" (por exemplo, "função viga, na cota 3 m → 4 barra(s): 5–8"). No aplicativo, a contagem vai junto do pedido na tela.
+- **Recusa do filtro:** o filtro que não acha nada é recusado. O de aproveitamento exige o modelo calculado.
+- **Duas leituras:** quando o pedido admite duas leituras (eixo local ou global, cm ou m, qual grupo de barras), as instruções mandam perguntar ao usuário ou dizer na justificativa qual leitura foi adotada. O servidor já diz qual adotou nos casos que reconhece: direção em minúscula é eixo local, e a medida em cm vem com a conversão escrita.
+
 ## Pedidos perigosos ou impossíveis (`DangerousRequestsTests`)
 
 | Pedido | Resposta |
 | --- | --- |
 | Tirar todos os apoios | A diferença avisa que o modelo fica sem apoio e não calcula; só entra se o usuário aprovar. |
-| Apagar tudo | Não há operação: o servidor recusa e diz que não existe (o caminho é Arquivo > Novo). |
+| Apagar tudo | `apagar_tudo` não existe; `remover` com "todas" entra só com o aviso "o modelo fica sem barras" na diferença. |
 | Vento pelo Eurocódigo | Recusa: o vento é só pela NBR 6123 (2023 ou 1988). Antes, o nome era gravado como edição. |
 | "Faz passar" com flecha mais folgada, sem flambagem, pré-tensão, K ou L_b menores | A diferença mostra "critério mais brando". As instruções proíbem o assistente de afrouxar critério sem pedido explícito e mandam oferecer perfil pelo `reacao_como_passar`. |

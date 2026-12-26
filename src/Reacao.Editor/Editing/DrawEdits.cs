@@ -121,7 +121,7 @@ public static partial class DrawEdits
             return d;
         foreach (var p in points)
             d = EnsureNode(d, p).Doc;
-        return SplitAtNodes(d, MergeTolerance).Doc;
+        return SplitAtNodes(d, CrossingTolerance).Doc; // a ponta que toca a barra pode estar a até 1 mm do eixo dela
     }
 
     /// <summary>
@@ -185,7 +185,15 @@ public static partial class DrawEdits
         if ((x - (q1 + v * Math.Clamp(t, 0, 1))).Length > CrossingTolerance)
             return null;
         bool Inside(double k, double l) => k * l > CrossingTolerance && (1 - k) * l > CrossingTolerance;
-        return Inside(s, lu) || Inside(t, lv) ? new Vec3(Round(x.X), Round(x.Y), Round(x.Z)) : null;
+        return (Inside(s, lu), Inside(t, lv)) switch
+        {
+            (true, true) => new Vec3(Round(x.X), Round(x.Y), Round(x.Z)),
+            // Encontro na ponta de uma delas: o nó é a própria ponta. Um ponto a 0,1 mm dela criava um toco desse tamanho, e o
+            // galpão de uma água com pilaretes saía "mecanismo".
+            (false, true) => s < 0.5 ? p1 : p2,
+            (true, false) => t < 0.5 ? q1 : q2,
+            _ => null,
+        };
     }
 
     private static Vec3 P(Node n) => new(n.X, n.Y, n.Z);
@@ -373,7 +381,7 @@ public static partial class DrawEdits
                 result = next;
                 map[id] = node;
                 if (d.Supports.TryGetValue(id, out var sup) && !result.Supports.ContainsKey(node.Id))
-                    result = result with { Supports = result.Supports.Add(node.Id, sup.With(node)) };
+                    result = result with { Supports = result.Supports.Add(node.Id, Turned(sup.With(node), v => transform(v, k) - transform(Vec3.Zero, k))) };
             }
 
             // Barras que já ligam os nós de destino e o próximo número: vistos uma vez, e não a cada barra copiada.

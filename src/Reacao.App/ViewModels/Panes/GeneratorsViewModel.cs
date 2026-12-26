@@ -43,7 +43,7 @@ public sealed partial class GeneratorsViewModel : Document
         CanClose = true;
         CanFloat = true;
         Title = l["gen.title"];
-        Kinds = [new(l["gen.kind.frame"], null, "frame"), new(l["gen.kind.shed"], null, "shed"), new(l["gen.kind.space"], null, "space"), new(l["gen.kind.truss"], null, "truss"), new(l["gen.kind.walkway"], null, "walkway"), new(l["gen.kind.tower"], null, "tower"), new(l["gen.kind.grid"], "0.5")];
+        Kinds = [new(l["gen.kind.frame"], null, "frame"), new(l["gen.kind.shed"], null, "shed"), new(l["gen.kind.space"], null, "space"), new(l["gen.kind.truss"], null, "truss"), new(l["gen.kind.walkway"], null, "walkway"), new(l["gen.kind.spaceTruss"], null, "spacetruss"), new(l["gen.kind.tower"], null, "tower"), new(l["gen.kind.grid"], "0.5")];
         _kind = Kinds[0];
         Directions = [new(l["gen.dir.x"], false), new(l["gen.dir.y"], true)];
         Supports = [new(l["support.fixed"], SupportType.Fixed), new(l["support.pinned"], SupportType.Pinned)];
@@ -86,7 +86,7 @@ public sealed partial class GeneratorsViewModel : Document
 
     /// <summary>Gerador escolhido na galeria.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsShed), nameof(IsSpace), nameof(IsFrame), nameof(IsTruss), nameof(IsWalkway), nameof(IsPlainTruss), nameof(IsTower), nameof(IsColumnLabel), nameof(HasColumns), nameof(HasDirection), nameof(IsFrameOrSpace), nameof(HasBrace), nameof(IsSteel), nameof(HasPurlin), nameof(Lines), nameof(Spans), nameof(Heights), nameof(Summary), nameof(CanGenerate), nameof(SketchAlongY), nameof(HasSpaceSlabs))]
+    [NotifyPropertyChangedFor(nameof(IsShed), nameof(IsSpace), nameof(IsFrame), nameof(IsTruss), nameof(IsWalkway), nameof(IsPlainTruss), nameof(IsSpaceTruss), nameof(HidesFrameFields), nameof(IsTrussLike), nameof(IsTower), nameof(IsColumnLabel), nameof(HasColumns), nameof(HasDirection), nameof(IsFrameOrSpace), nameof(HasBrace), nameof(IsSteel), nameof(HasPurlin), nameof(Lines), nameof(Spans), nameof(Heights), nameof(Summary), nameof(CanGenerate), nameof(SketchAlongY), nameof(HasSpaceSlabs))]
     private GeneratorKind _kind;
 
     public bool IsShed => Kind.Key == "shed";
@@ -108,10 +108,19 @@ public sealed partial class GeneratorsViewModel : Document
     /// <summary>Torre treliçada (GeneratorEdits.Tower): montantes na seção dos pilares, horizontais na das vigas, diagonais na do contraventamento.</summary>
     public bool IsTower => Kind.Key == "tower";
 
-    public bool HasColumns => !IsTruss;
+    /// <summary>Treliça espacial de duas camadas (GeneratorEdits.SpaceTruss): módulos, altura, telhado, sobrecarga e apoios.</summary>
+    public bool IsSpaceTruss => Kind.Key == "spacetruss";
+
+    /// <summary>Esconde vãos e alturas de pórtico (torre e treliça espacial têm as medidas delas).</summary>
+    public bool HidesFrameFields => IsTower || IsSpaceTruss;
+
+    /// <summary>Banzo e diagonal nos rótulos das seções: treliça, passarela e treliça espacial.</summary>
+    public bool IsTrussLike => IsTruss || IsSpaceTruss;
+
+    public bool HasColumns => !IsTruss && !IsSpaceTruss;
     public bool IsColumnLabel => HasColumns && !IsTower;
     public bool IsFrameOrSpace => IsFrame || IsSpace;
-    public bool HasBrace => IsShed || IsTruss || IsTower || IsSteel;
+    public bool HasBrace => IsShed || IsTruss || IsTower || IsSteel || IsSpaceTruss;
 
     /// <summary>Prédio de aço com laje mista (GeneratorEdits.SteelBuilding): secundárias, contraventamento e steel deck.</summary>
     public bool IsSteel => IsSpace && SteelDeck;
@@ -148,6 +157,50 @@ public sealed partial class GeneratorsViewModel : Document
     private (double Span, int Panels, double End, double Mid)? TrussInput =>
         Num(TrussSpanText) is { } span && int.TryParse(TrussPanelsText.Trim(), out var n) && Num(TrussMidText) is { } mid
         && (IsWalkway ? mid : Num(TrussEndText)) is { } end ? (span, n, end, mid) : null;
+
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _spaceTrussNxText = "6";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _spaceTrussNyText = "6";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _spaceTrussModuleText = "2";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _spaceTrussDepthText = "1,5";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _spaceTrussRoofText = "0,15";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _spaceTrussLiveText = "0,25";
+
+    /// <summary>Apoios só nos quatro cantos (cobertura de posto, por exemplo); desmarcado, em todos os nós de cima do contorno.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary))] private bool _spaceTrussCorners;
+
+    private (int Nx, int Ny, double Module, double Depth, double Roof, double Live)? SpaceTrussInput =>
+        Count(SpaceTrussNxText) is >= 1 and var nx && Count(SpaceTrussNyText) is >= 1 and var ny && Num(SpaceTrussModuleText) is > 0 and var a
+        && Num(SpaceTrussDepthText) is > 0 and var h && Num(SpaceTrussRoofText) is >= 0 and var g && Num(SpaceTrussLiveText) is >= 0 and var q ? (nx, ny, a, h, g, q) : null;
+
+    private EditCommand SpaceTrussCommand()
+    {
+        var i = SpaceTrussInput!.Value;
+        return GeneratorEdits.SpaceTruss(Origin!.Value, i.Nx, i.Ny, i.Module, i.Depth, BeamSection ?? DefaultSection()!, BraceSection ?? DefaultBrace()!,
+            Material!, i.Roof, i.Live, SpaceTrussCorners);
+    }
+
+    // Treliça espacial: banzos e diagonais de tubo que atendem com os valores da galeria (12 m × 12 m em módulos de 2 m, 1,5 m
+    // de altura, apoiada no contorno, telhado 0,15 e sobrecarga 0,25 kN/m²), com os nós (SpaceTrussGalleryTests).
+    private const string SpaceChord = "Tubo Ø 88,90 x 4,75", SpaceWeb = "Tubo Ø 60,30 x 3,00";
+
+    /// <summary>Troca só os padrões (nunca a escolha do usuário) ao entrar na treliça espacial ou sair dela.</summary>
+    private void ApplySpaceTrussDefaults()
+    {
+        Section? Catalog(string name) => ProfileCatalogs.FindAll(name).FirstOrDefault(p => p.Designation == name) is { } p ? Add(p.ToCoreSection()) : null;
+        if (IsSpaceTruss)
+        {
+            if (BeamSection == DefaultSection() && Catalog(SpaceChord) is { } c)
+                BeamSection = c;
+            if (BraceSection == DefaultBrace() && Catalog(SpaceWeb) is { } w)
+                BraceSection = w;
+            return;
+        }
+
+        if (BeamSection?.Name == SpaceChord)
+            BeamSection = DefaultSection();
+        if (BraceSection?.Name == SpaceWeb)
+            BraceSection = DefaultBrace();
+    }
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _walkwayWidthText = "2,5";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _walkwayDeckText = "1";
@@ -400,6 +453,18 @@ public sealed partial class GeneratorsViewModel : Document
                 return [];
             if (IsTower) // montantes no traço dos pilares; horizontais e diagonais no das vigas
                 return TowerLines().Select(l => new GeneratorEdits.Line(l.Start, l.End, l.Role == MemberRole.Column)).ToList();
+            if (IsSpaceTruss) // banzos em azul; diagonais no traço dos pilares
+            {
+                try
+                {
+                    return SpaceTrussCommand().Apply(Reacao.Editor.Document.ModelDocument.Empty()).Members.Values
+                        .Select(m => new GeneratorEdits.Line(new Vec3(m.Start.X, m.Start.Y, m.Start.Z), new Vec3(m.End.X, m.End.Y, m.End.Z), m.Design?.Role == MemberRole.Brace)).ToList();
+                }
+                catch (ArgumentException)
+                {
+                    return [];
+                }
+            }
             if (IsTruss) // banzos em azul (como vigas); diagonais e montantes no traço dos pilares
                 return TrussLines().Select(l => new GeneratorEdits.Line(l.Start, l.End, l.Role != MemberRole.Beam)).ToList();
             if (IsShed) // esboço: o primeiro pórtico (pilares e as duas águas)
@@ -424,6 +489,8 @@ public sealed partial class GeneratorsViewModel : Document
     public string Summary => Problem() ?? (Lines.Count == 0 ? L["gen.invalid"]
         : IsTower ? L.Format("gen.tower.summary", Lines.Count, Lines.Count(l => l.IsColumn), TowerLines().Count(l => l.Role == MemberRole.Beam),
             TowerLines().Count(l => l.Role == MemberRole.Brace), TowerInput!.Value.Sides)
+        : IsSpaceTruss ? L.Format("gen.spaceTruss.summary", Lines.Count, Lines.SelectMany(l => new[] { l.Start, l.End }).Distinct().Count(),
+            SpaceTrussCorners ? 4 : 2 * (SpaceTrussInput!.Value.Nx + SpaceTrussInput.Value.Ny))
         : IsWalkway ? (WalkwayInput is { } wi ? L.Format("gen.walkway.summary", WalkwayCommand().Apply(Reacao.Editor.Document.ModelDocument.Empty()).Members.Count,
                 wi.Width.ToString("0.##", L.Culture), wi.Crowd.ToString("0.##", L.Culture)) : L["gen.walkway.invalid"])
             + (TubeAngle() is { } lowW ? " " + L.Format("gen.truss.warn.tubeAngle", lowW.ToString("0", L.Culture)) : "")
@@ -453,8 +520,8 @@ public sealed partial class GeneratorsViewModel : Document
         ShedInput is { } i && i.Bays.Max() is var bay && bay > 6.5 && PurlinSection is { } p && Material is { ElasticModulus: > 0 } m
         && Math.PI * Math.PI * m.ElasticModulus * Math.Min(p.InertiaY, p.InertiaZ) / (bay * bay) < 25 ? bay : null;
 
-    public bool CanGenerate => Lines.Count > 0 && (IsTruss || ColumnSection is not null) && BeamSection is not null && Material is not null
-        && (!IsShed || (PurlinSection is not null && BraceSection is not null && (!ShedCrane || CraneInput is not null))) && (!(IsTruss || IsTower) || BraceSection is not null)
+    public bool CanGenerate => Lines.Count > 0 && (IsTruss || IsSpaceTruss || ColumnSection is not null) && BeamSection is not null && Material is not null
+        && (!IsShed || (PurlinSection is not null && BraceSection is not null && (!ShedCrane || CraneInput is not null))) && (!(IsTruss || IsTower || IsSpaceTruss) || BraceSection is not null)
         && (!IsSteel || (PurlinSection is not null && BraceSection is not null)) && (!IsWalkway || (PurlinSection is not null && WalkwayInput is not null));
 
     /// <summary>Barras do prédio de aço, aplicando o gerador num documento vazio (não há lista de linhas dele).</summary>
@@ -479,6 +546,8 @@ public sealed partial class GeneratorsViewModel : Document
     {
         if (IsShed)
             return ShedInput is null ? L["gen.shed.invalid"] : Origin is null ? L["gen.origin.invalid"] : ShedProblem();
+        if (IsSpaceTruss)
+            return SpaceTrussInput is null ? L["gen.spaceTruss.invalid"] : Origin is null ? L["gen.origin.invalid"] : null;
         if (IsTower)
         {
             if (TowerInput is null)
@@ -603,6 +672,11 @@ public sealed partial class GeneratorsViewModel : Document
     private const string ShedFrame = "W 460 x 52,0", ShedPurlin = "Ue 300 x 100 x 25 x 2,65", ShedGirt = "Ue 250 x 85 x 25 x 3,00",
         ShedBrace = "Redondo 15,88";
 
+    // Viga de rolamento da ponte da galeria (100 kN pendente, rodas de 60/20 kN a 2,5 m, módulo de 6 m, L/750): com o perfil do
+    // pórtico reprovava a 829 %; W 410 x 53,0 a 158 % (FLT), W 360 x 79,0 a 124 % e W 410 x 75,0 a 102 % (flecha); o
+    // W 460 x 74,0 atende (96 %, flecha). Consolos e pilares já atendiam com os padrões do galpão.
+    private const string ShedRunway = "W 460 x 74,0";
+
     /// <summary>Troca só os padrões (nunca a escolha do usuário) ao entrar no galpão ou sair dele.</summary>
     /// <summary>
     /// Perfil do catálogo posto na lista sem mudar os padrões dos outros geradores: o W entra no começo (o padrão é o último W),
@@ -637,6 +711,8 @@ public sealed partial class GeneratorsViewModel : Document
             }
             if (BeamSection == frame && Shed(ShedFrame) is { } fb)
                 BeamSection = fb;
+            if ((CraneSection is null || CraneSection == frame) && Shed(ShedRunway) is { } r)
+                CraneSection = r;
             if (PurlinSection == purlin && Shed(ShedPurlin) is { } p)
             {
                 if (GirtSection == PurlinSection && Shed(ShedGirt) is { } g)
@@ -745,6 +821,7 @@ public sealed partial class GeneratorsViewModel : Document
         ApplyTowerDefaults();
         ApplyFrameDefaults();
         ApplyWalkwayDefaults();
+        ApplySpaceTrussDefaults();
     }
 
     // Prédio de aço com laje mista: perfis que atendem com os valores da galeria (vãos 3×6 8 por 2×5, pavimentos 4,5 e 3,5,
@@ -863,6 +940,7 @@ public sealed partial class GeneratorsViewModel : Document
         ApplyTowerDefaults();
         ApplyFrameDefaults();
         ApplyWalkwayDefaults();
+        ApplySpaceTrussDefaults();
     }
 
     private Section? Kept(string field) => _chosen.TryGetValue(field, out var s) ? Add(s) : null;
@@ -910,6 +988,14 @@ public sealed partial class GeneratorsViewModel : Document
                 var made = _execute(GeneratorEdits.Tower(Origin!.Value, t.Sides, t.Base, t.Top, t.Height, t.Panels, (TowerBracing)Bracing.Value,
                     ColumnSection!, BraceSection!, BeamSection!, Material!, (SupportType)Support.Value));
                 (Message, MessageIsError) = made ? (L.Format("gen.tower.done", bars), false) : ("", false);
+                return made;
+            }
+
+            if (IsSpaceTruss)
+            {
+                var bars = Lines.Count;
+                var made = _execute(SpaceTrussCommand());
+                (Message, MessageIsError) = made ? (L.Format("gen.spaceTruss.done", bars), false) : ("", false);
                 return made;
             }
 

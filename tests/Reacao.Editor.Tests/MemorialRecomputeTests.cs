@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
+using Reacao.Catalogs;
 using Reacao.Codes.Memorial;
+using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Reports;
 using Reacao.Editor.Results;
@@ -59,9 +61,11 @@ public sealed partial class MemorialRecomputeTests
 
     /// <summary>
     /// Contas que a fórmula do passo permite refazer: cada parte "X = expressão" (separadas por ", "), com o alvo no valor
-    /// do passo (a primeira) ou no símbolo X da tabela; e a verificação "expressão ≤ 1,0", com os valores em módulo.
+    /// do passo (a primeira) ou no símbolo X da tabela; a verificação "expressão ≤ 1,0", com os valores em módulo (com
+    /// " e " entre duas verificações, vale a maior); e, na forma "X = expressão ≤ Y" da madeira, também X/Y contra o
+    /// aproveitamento impresso.
     /// </summary>
-    internal static IEnumerable<(string What, double Again, double Printed)> Checks(string formula, double? value, IReadOnlyList<(string Name, double Value)> symbols)
+    internal static IEnumerable<(string What, double Again, double Printed)> Checks(string formula, double? value, IReadOnlyList<(string Name, double Value)> symbols, double? utilization = null)
     {
         var parts = formula.Split([", ", "; "], StringSplitOptions.None);
         for (var i = 0; i < parts.Length; i++)
@@ -69,6 +73,25 @@ public sealed partial class MemorialRecomputeTests
             var part = parts[i];
             if (part.Contains('→'))
                 continue;
+            // Duas interações ligadas por " e ": o valor do passo é a maior.
+            if (value is { } both && part.Split(" e ") is { Length: 2 } pair
+                && pair.Select(x => x.Split('≤')).ToList() is var sides && sides.All(x => x.Length == 2 && !x[0].Contains('=') && Regex.IsMatch(x[1].Trim(), @"^[0-9]+(,[0-9]+)?$"))
+                && sides.Select(x => Evaluate(x[0], symbols, abs: true)).ToList() is var lhs2 && lhs2.All(x => x is not null))
+            {
+                yield return (part, Math.Max(lhs2[0]!.Value, lhs2[1]!.Value), both);
+                continue;
+            }
+
+            // "X = expressão ≤ Y", com Y símbolo: a conta de X e o aproveitamento X/Y.
+            if (part.Split('≤') is { Length: 2 } limit && limit[0].Contains('=') && !Regex.IsMatch(limit[1].Trim(), @"^[0-9]+(,[0-9]+)?$"))
+            {
+                var x = limit[0].Split('=')[0].Trim();
+                foreach (var c in Checks(limit[0], symbols.Any(s => s.Name == x) ? null : value, symbols))
+                    yield return c;
+                if (utilization is { } u && symbols.Where(s => s.Name == x).ToList() is { Count: 1 } mine && Evaluate(limit[1], symbols, abs: true) is { } cap && cap != 0)
+                    yield return ($"{x}/{limit[1].Trim()}", Math.Abs(mine[0].Value) / cap, u);
+                continue;
+            }
             // Só "expressão ≤ número" (a verificação da interação): o valor do passo é a expressão.
             if (part.Split('≤') is { Length: 2 } rel && value is { } v && !rel[0].Contains('=') && Number(rel[1]) is not null && Regex.IsMatch(rel[1].Trim(), @"^[0-9]+(,[0-9]+)?$")
                 && Evaluate(rel[0], symbols, abs: true) is { } lhs)
@@ -207,11 +230,16 @@ public sealed partial class MemorialRecomputeTests
         var (evaluated, utilizations) = (0, 0);
         foreach (var (element, step) in steps.Where(s => picked.Contains(s.Element)))
         {
-            foreach (var (what, again, printed) in Checks(step.Formula, step.Value, step.Symbols))
+            foreach (var (what, again, printed) in Checks(step.Formula, step.Value, step.Symbols, step.Utilization))
             {
-                evaluated++;
-                // 5 algarismos em cada número impresso: até ~0,1% somando os arredondamentos de uma conta de vários fatores.
-                if (Math.Abs(again - printed) > 2e-3 * Math.Max(Math.Abs(printed), 1e-9) + 1e-9)
+                // 5 algarismos em cada número impresso: até ~0,1% somando os arredondamentos de uma conta de vários fatores;
+                // o aproveitamento (X/Y da madeira) sai com 3 casas.
+                var ratio3 = what.Contains('/') && !what.Contains('=') && !what.Contains('≤');
+                if (ratio3)
+                    utilizations++;
+                else
+                    evaluated++;
+                if (Math.Abs(again - printed) > (ratio3 ? 2e-3 * Math.Max(printed, 1) + 1e-3 : 2e-3 * Math.Max(Math.Abs(printed), 1e-9) + 1e-9))
                     bad.Add($"{element} | {step.Title}: {what} dá {again:G6} com os valores impressos, mas o memorial mostra {printed:G6}");
             }
 
@@ -283,6 +311,96 @@ public sealed partial class MemorialRecomputeTests
 
         Assert.True(evaluated >= 150 && utilizations >= 40, $"poucas contas refeitas: {string.Join("; ", counts)}");
         Assert.True(bad.Count == 0, $"{bad.Count} contas não fecham ({string.Join("; ", counts)}):\n" + string.Join("\n", bad.Take(60)));
+    }
+
+    /// <summary>
+    /// Pórtico de duas águas planas com 3 pilares, 2 vigas e 2 diagonais, com peso nas vigas e vento no topo: cada barra
+    /// com a seção que a função dá.
+    /// </summary>
+    private static StructuralModel Frame(Func<int, Section> section, Material material)
+    {
+        var m = new StructuralModel();
+        var bases = Enumerable.Range(0, 3).Select(i => m.AddNode(1 + i, 6 * i, 0, 0)).ToArray();
+        var tops = Enumerable.Range(0, 3).Select(i => m.AddNode(4 + i, 6 * i, 0, 4)).ToArray();
+        var id = 0;
+        Member Add(Node a, Node b, MemberRole role, bool pinned = false)
+        {
+            var member = new Member(++id, a, b, section(id), material) { Design = new MemberDesign { Role = role } };
+            if (pinned)
+                member = member.WithConnections(EndConnection.Pinned, EndConnection.Pinned);
+            return m.AddMember(member);
+        }
+
+        for (var i = 0; i < 3; i++)
+            Add(bases[i], tops[i], MemberRole.Column);
+        var beams = new[] { Add(tops[0], tops[1], MemberRole.Beam), Add(tops[1], tops[2], MemberRole.Beam) };
+        Add(bases[0], tops[1], MemberRole.Brace, true);
+        Add(bases[2], tops[1], MemberRole.Brace, true);
+        // Rótula no plano do pórtico; fora dele, o pé engastado segura o pórtico plano.
+        foreach (var n in bases)
+            m.AddSupport(new Support(n, [true, true, true, true, false, true]));
+        var g = m.AddLoadCase(new LoadCase("G") { Nature = LoadNature.Permanent });
+        foreach (var beam in beams)
+            g.Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -6));
+        var w = m.AddLoadCase(new LoadCase("V") { Nature = LoadNature.Wind });
+        w.Add(new NodalLoad(tops[0], Fx: 8));
+        m.AddCombination("ELU", (g, 1.4), (w, 1.4));
+        m.AddCombination("ELU2", (g, 1.0), (w, -1.4));
+        return m;
+    }
+
+    /// <summary>
+    /// A mesma conferência na madeira (NBR 7190-1:2022, pórtico de D30 com 7 seções retangulares) e nos perfis compostos
+    /// de aço (NBR 8800:2024: dois U em caixão e em I soldados, duas cantoneiras em T com presilhas, dois I em cruz).
+    /// O alumínio ainda não tem verificação no programa.
+    /// </summary>
+    [Fact]
+    public void Contas_de_madeira_e_de_perfis_compostos_saem_do_que_esta_impresso()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var bad = new List<string>();
+        var counts = new List<string>();
+        var (evaluated, utilizations) = (0, 0);
+        void Check(string what, StructuralModel model, int least)
+        {
+            var set = AnalysisRunner.Run(ModelBridge.FromModel(model), 0, ct);
+            var memorial = ProjectMemorial.Build(model, set, ApostilaLevel.Tutorial);
+            var elements = memorial.Elements.Where(e => e.Checks.Count > 0).ToList();
+            Assert.True(elements.Count >= least, $"{what}: só {elements.Count} barras verificadas no memorial: " + string.Join(" | ", memorial.Elements.Select(e => e.Name + " " + string.Join(",", e.Notes.Select(n => n.Id)))));
+            var picked = elements.SelectMany(e => new[] { e.Name, $"{e.Group}: {e.Name}" }).ToHashSet();
+            var (b, e, u) = Recompute(Parse(memorial.ToHtml()), picked);
+            Assert.True(e >= 2 * least, $"{what}: só {e} contas refeitas");
+            counts.Add($"{what}: {e} contas, {u} aproveitamentos");
+            bad.AddRange(b.Select(x => $"{what}: {x}"));
+            evaluated += e;
+            utilizations += u;
+        }
+
+        var d30 = Reacao.Catalogs.Materials.TimberClasses.D30;
+        // J do retângulo (b ≤ h) pela fórmula de Roark (Young e Budynas, Roark's Formulas, 7. ed., Tabela 10.7, caso 4).
+        Section Rectangle(double b, double h) => new($"{b * 100:0}x{h * 100:0}", b * h, b * h * h * h / 12, h * b * b * b / 12,
+            b * b * b * h * (1.0 / 3 - 0.21 * b / h * (1 - Math.Pow(b / h, 4) / 12)));
+        Section[] wood = [Rectangle(0.15, 0.15), Rectangle(0.12, 0.20), Rectangle(0.15, 0.20), Rectangle(0.08, 0.25), Rectangle(0.10, 0.30), Rectangle(0.06, 0.12), Rectangle(0.075, 0.15)];
+        Check("madeira", Frame(i => wood[i - 1], d30.ToCoreMaterial(d30.E0Mean / 16)), 7);
+
+        static Reacao.Catalogs.Profiles.CatalogProfile P(string name) => Reacao.Catalogs.Profiles.ProfileCatalogs.FindAll(name).First();
+        Section Composite(string profile, Reacao.Catalogs.Profiles.CompositeArrangement arrangement, Reacao.Catalogs.Profiles.CompositeConnection connection, Reacao.Catalogs.Profiles.CompositeData data) =>
+            Reacao.Editor.Catalog.CompositeReferences.ToSection(new(P(profile), arrangement, connection, data));
+        var battens = new Reacao.Catalogs.Profiles.CompositeData { Separation = 20, BattenWidth = 100, BattenHeight = 150, BattenThickness = 8, BattenSpacing = 600 };
+        Section[] steel =
+        [
+            Composite("U 152 x 12,2", Reacao.Catalogs.Profiles.CompositeArrangement.DoubleBox, Reacao.Catalogs.Profiles.CompositeConnection.Welded, new()),
+            Composite("U 203 x 17,1", Reacao.Catalogs.Profiles.CompositeArrangement.DoubleI, Reacao.Catalogs.Profiles.CompositeConnection.Welded, new()),
+            Composite("U 152 x 12,2", Reacao.Catalogs.Profiles.CompositeArrangement.DoubleI, Reacao.Catalogs.Profiles.CompositeConnection.Welded, new()),
+            Composite("U 254 x 22,8", Reacao.Catalogs.Profiles.CompositeArrangement.DoubleI, Reacao.Catalogs.Profiles.CompositeConnection.Welded, new()),
+            Composite("U 254 x 22,8", Reacao.Catalogs.Profiles.CompositeArrangement.DoubleBox, Reacao.Catalogs.Profiles.CompositeConnection.Welded, new()),
+            Composite("L 50,80 x 4,76", Reacao.Catalogs.Profiles.CompositeArrangement.DoubleTee, Reacao.Catalogs.Profiles.CompositeConnection.BattenPlates, battens with { Separation = 8 }),
+            Composite("W 150 x 13,0", Reacao.Catalogs.Profiles.CompositeArrangement.DoubleCross, Reacao.Catalogs.Profiles.CompositeConnection.Welded, new()),
+        ];
+        Check("compostos", Frame(i => steel[i - 1], Reacao.Catalogs.Materials.SteelGrades.MR250.ToCoreMaterial()), 7);
+
+        Assert.True(bad.Count == 0, $"{bad.Count} contas não fecham ({string.Join("; ", counts)}):\n" + string.Join("\n", bad.Take(60)));
+        Assert.True(evaluated >= 65 && utilizations >= 25, $"poucas contas refeitas: {string.Join("; ", counts)}");
     }
 
     [GeneratedRegex(@"<h3>(?<h3>.*?)</h3>|<summary>(?<summary>.*?)</summary>(?:<p class=""formula"">(?<formula>.*?)</p>)?(?:<table>(?<table>(?:(?!</table>).)*)</table>)?", RegexOptions.Singleline)]

@@ -30,10 +30,12 @@ public static partial class SlabChecks
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         var ribs = AnalysisRunner.RibsOf(set.Model) ?? AnalysisModel.Build(document).PlateRibs;
         // Lajes e faixas em paralelo; a ordem e a escolha da que governa ficam.
-        return plates.AsParallel().AsOrdered().Select(p => DeckOf(p, ribs.GetValueOrDefault(p.Id) ?? [], forces, ultimate)).ToList();
+        // Flecha de N.3.2.2: só as ações variáveis de uso (o vento e a temperatura não carregam a laje na vertical).
+        var variable = document.LoadCases.Where(c => c.Nature == LoadNature.Variable).Select(c => c.Name).ToList();
+        return plates.AsParallel().AsOrdered().Select(p => DeckOf(p, ribs.GetValueOrDefault(p.Id) ?? [], forces, ultimate, variable)).ToList();
     }
 
-    private static DeckSlabRow DeckOf(Plate plate, IReadOnlyList<int> strips, ResultDesignForces forces, IReadOnlyList<string> ultimate)
+    private static DeckSlabRow DeckOf(Plate plate, IReadOnlyList<int> strips, ResultDesignForces forces, IReadOnlyList<string> ultimate, IReadOnlyList<string> variable)
     {
         var sys = plate.System! with { StripWidth = plate.System!.StripWidthIn(plate.Outline) }; // a largura que o cálculo usou
         var name = string.IsNullOrEmpty(plate.Name) ? $"L{plate.Id}" : plate.Name;
@@ -54,7 +56,7 @@ public static partial class SlabChecks
         {
             var span = ultimate.SelectMany(c => forces.Stations(id, c)).Select(s => s.X).DefaultIfEmpty(0).Max();
             // A faixa já leva a flexão da laje mista inteira (a capa em casca fica só com a membrana, ADR 00199).
-            return (Result: Nbr8800CompositeSlabStrip.Check(id, sys, data, span, forces), Span: span);
+            return (Result: Nbr8800CompositeSlabStrip.Check(id, sys, data, span, forces, variableCases: variable), Span: span);
         }).ToList();
         // Faixa sem verificação (sem esforços) vem antes das que passam: a laje não sai "atende" com parte dela sem conta.
         if (checkedStrips.FirstOrDefault(x => x.Result.Checks.Count == 0) is { Result: not null } unread)

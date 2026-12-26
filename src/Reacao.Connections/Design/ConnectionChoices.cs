@@ -50,6 +50,15 @@ public static class ConnectionChoices
         {
             if (x.Reason is null && x.Connection is ShearPlateConnection or DoubleAngleConnection or EndPlateConnection)
                 x = x with { Connection = ConnectionSizing.Size(model, [x.Connection], shear) };
+            // Chapa estendida e joelho sobem os degraus de chapa e parafuso do gerador pela conta fechada (rápida); a
+            // proposta confirma pela malha e sobe mais se ela pedir.
+            var top = false;
+            if (x.Reason is null && ConnectionGenerator.Rigid(beam, j.Node, x.Rigid) == x.Rigid && Rungs(model, x.Connection) is { } rungs)
+            {
+                var first = rungs.FirstOrDefault(r => ConnectionChecks.Run(model.WithConnections([r]), forces, closedFormFirst: true).Single().Trail?.Verdict is { Ok: true });
+                (x, top) = (x with { Connection = first ?? rungs[^1] }, first is null);
+            }
+
             var mass = ConnectionQuantities.Of(model.WithConnections([x.Connection])).SteelMass;
             if (x.Reason is { } refused)
                 return new RankedConnection(x.Name, x.Connection, false, null, refused, mass);
@@ -61,7 +70,9 @@ public static class ConnectionChoices
                 return new RankedConnection(x.Name, x.Connection, false, null, "só pelos elementos finitos: não verificado na escolha rápida", mass);
             var check = ConnectionChecks.Run(model.WithConnections([x.Connection]), forces, closedFormFirst: true).Single();
             var verdict = check.Trail?.Verdict;
-            var reason = check.Problem ?? (verdict is null ? "sem verificação" : !verdict.Ok ? $"não atende ({verdict.Utilization:0.00})" : null);
+            var reason = check.Problem ?? (verdict is null ? "sem verificação" : verdict.Ok ? null : top
+                ? $"não atende nem com a chapa e os parafusos mais pesados ({verdict.Utilization:0.00}, governa: {Governing(check.Trail!)}); troque o perfil da viga ou do pilar"
+                : $"não atende ({verdict.Utilization:0.00})");
             return new RankedConnection(x.Name, x.Connection, reason is null, verdict?.Utilization, reason, mass);
         }
 
@@ -79,7 +90,8 @@ public static class ConnectionChoices
     /// o tipo mais leve que atende (<see cref="Rank"/>), e em cada apoio sem ligação a base pré-dimensionada que atende
     /// (<see cref="ConnectionChecks.PreliminaryBases"/>). Ids a partir do próximo livre.
     /// </summary>
-    public static ConnectionProposal Propose(StructuralModel model, IDesignForces forces)
+    /// <param name="progress">Fração feita (0 a 1), um passo por encontro e um no fim, com as bases.</param>
+    public static ConnectionProposal Propose(StructuralModel model, IDesignForces forces, IProgress<double>? progress = null, CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
@@ -92,18 +104,47 @@ public static class ConnectionChoices
         // A escolha rápida aprova chapa estendida, joelho e cumeeira só pela conta fechada; os elementos finitos podem dar
         // mais (galpão com cargas ×4: joelho 0,77 na conta e 0,82 na malha), então o tipo escolhido passa pela verificação
         // completa antes de entrar na proposta, e o próximo da lista entra se ele não passar.
-        bool Confirmed(SteelConnection c) => c is not GenericConnection || ConnectionChecks.MeshOnly(model, forces, c)
-            || ConnectionChecks.Run(model.WithConnections([c]), forces).Single() is { Problem: null, Trail.Verdict.Ok: true };
-        foreach (var (j, ranked, best) in junctions.AsParallel().AsOrdered()
-                     .Select(j => Rank(model, forces, j) is var ranked ? (j, ranked, ranked.Where(r => r.Ok).FirstOrDefault(r => Confirmed(r.Connection))) : default).ToList())
+        bool Passes(SteelConnection c) => ConnectionChecks.Run(model.WithConnections([c]), forces).Single() is { Problem: null, Trail.Verdict.Ok: true };
+        // O escolhido e, se a malha reprovar, até três degraus acima dele.
+        // 'floor': degrau já confirmado num encontro de mesma geometria, de onde a subida começa se for acima deste.
+        SteelConnection? Confirmed(SteelConnection c, SteelConnection? floor = null)
+        {
+            if (c is not GenericConnection || ConnectionChecks.MeshOnly(model, forces, c))
+                return c;
+            if (Rungs(model, c) is not { } rungs)
+                return Passes(c) ? c : null;
+            return rungs.Skip(StartRung(rungs, c, floor)).Take(4).FirstOrDefault(Passes);
+        }
+        // Encontros com a mesma geometria (pórticos repetidos ou espelhados) sobem os degraus pela malha uma vez só: o de
+        // degrau mais alto na conta fechada vai primeiro, e os outros começam no degrau confirmado dele, cada um ainda
+        // confirmado pela verificação completa (galpão com cargas ×3: 241 s antes, cada degrau reprovado custa 20 a 30 s).
+        // Um irmão com menos esforço pode ficar um degrau acima do mínimo dele, como na padronização.
+        var done = 0;
+        var results = junctions.AsParallel().WithCancellation(cancel).Select(j => (j, Ranked: Rank(model, forces, j))).ToList()
+            .GroupBy(x => Twin(model, x.j)).AsParallel().WithCancellation(cancel).SelectMany(group =>
+            {
+                var members = group.OrderByDescending(x => Height(model, x.Ranked)).ToList();
+                var (j0, ranked0) = members[0];
+                var best0 = ranked0.Where(r => r.Ok).Select(r => Confirmed(r.Connection)).FirstOrDefault(c => c is not null);
+                progress?.Report((double)Interlocked.Increment(ref done) / (junctions.Count + 1));
+                return members.Skip(1).AsParallel().Select(x =>
+                {
+                    var best = x.Ranked.Where(r => r.Ok).Select(r => Confirmed(r.Connection, best0)).FirstOrDefault(c => c is not null);
+                    progress?.Report((double)Interlocked.Increment(ref done) / (junctions.Count + 1));
+                    return (x.j, x.Ranked, best);
+                }).Append((j0, ranked0, best0)).ToList();
+            }).ToList();
+        var order = junctions.Select((j, i) => (j, i)).ToDictionary(x => x.j, x => x.i);
+        foreach (var (j, ranked, best) in results.OrderBy(r => order[r.Item1]))
         {
             if (best is not null)
-                chosen.Add(best.Connection);
+                chosen.Add(best);
             else
                 unresolved.Add(new UnresolvedJunction(j.Node, j.Supported, ranked.FirstOrDefault(r => r.Ok) is { } r
                     ? $"{r.Name} passa na conta fechada e não nos elementos finitos" : ranked.FirstOrDefault()?.Reason ?? "nenhum modelo pronto cabe no encontro"));
         }
 
+        cancel.ThrowIfCancellationRequested();
         foreach (var b in ConnectionChecks.PreliminaryBases(model, forces))
         {
             if (b.Problem is null && b.Trail?.Verdict is { Ok: true })
@@ -113,8 +154,35 @@ public static class ConnectionChoices
                     b.Problem ?? $"base não atende ({b.Trail?.Verdict?.Utilization:0.00})"));
         }
 
+        progress?.Report(1);
         var id = model.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max();
         return new ConnectionProposal([.. chosen.Select(c => c.WithId(++id))], unresolved);
+    }
+
+    /// <summary>
+    /// Refazer as pendentes (pedido de 26/12, para depois da troca de perfil): as ligações gravadas que não passam na
+    /// verificação completa ou viraram pendência (peça que não cabe mais, barra sem esforço) saem, e cada encontro ou apoio
+    /// delas recebe o que <see cref="Propose"/> daria, com o mesmo id. Devolve só as trocas, para o usuário aprovar; o que
+    /// não tem tipo que atenda fica em <see cref="ConnectionProposal.Unresolved"/>.
+    /// </summary>
+    public static ConnectionProposal Redo(StructuralModel model, IDesignForces forces, IProgress<double>? progress = null, CancellationToken cancel = default)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(forces);
+        var pending = ConnectionChecks.Run(model, forces).Where(r => r.Problem is not null || r.Trail?.Verdict is not { Ok: true })
+            .Select(r => r.Connection).Where(c => c is ColumnBaseConnection || c.SupportingMember != 0 && c is not SpliceConnection).ToList();
+        if (pending.Count == 0)
+            return new ConnectionProposal([], []);
+        var gone = pending.Select(c => c.Id).ToHashSet();
+        var fresh = Propose(model.WithConnections([.. model.Connections.Where(c => !gone.Contains(c.Id))]), forces, progress, cancel);
+        var redone = new List<SteelConnection>();
+        foreach (var old in pending)
+        {
+            if (fresh.Connections.FirstOrDefault(c => c.Node == old.Node && c.SupportedMember == old.SupportedMember && (c is ColumnBaseConnection) == (old is ColumnBaseConnection)) is { } c)
+                redone.Add(c.WithId(old.Id));
+        }
+
+        return new ConnectionProposal(redone, [.. fresh.Unresolved.Where(u => pending.Any(p => p.Node == u.Node && p.SupportedMember == u.Member))]);
     }
 
     /// <summary>
@@ -125,7 +193,7 @@ public static class ConnectionChoices
     /// de extremidade só troca entre vigas do mesmo perfil (a altura da chapa e a solda da alma seguem a viga), e a base,
     /// entre pilares do mesmo perfil (placa, chumbadores e dente; o bloco fica o de cada um). Modelos prontos ficam como estão.
     /// </summary>
-    public static ConnectionProposal Standardize(StructuralModel model, IDesignForces forces, ConnectionProposal proposal, double maxExtra = 0.10)
+    public static ConnectionProposal Standardize(StructuralModel model, IDesignForces forces, ConnectionProposal proposal, double maxExtra = 0.10, CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
@@ -161,6 +229,7 @@ public static class ConnectionChoices
         var extra = 0.0;
         while (true)
         {
+            cancel.ThrowIfCancellationRequested();
             (object From, object To, double Extra)? best = null;
             foreach (var group in items.GroupBy(i => Group(list[i])))
             {
@@ -192,6 +261,61 @@ public static class ConnectionChoices
 
         return proposal with { Connections = list };
     }
+
+    /// <summary>O passo folha de maior aproveitamento da verificação.</summary>
+    private static string Governing(Reacao.Codes.Trail.CalcStep root) =>
+        root.All().Where(x => x.Steps.Count == 0 && x.Verdict is not null).MaxBy(x => x.Verdict!.Utilization)?.Title ?? root.Title;
+
+    /// <summary>Os degraus de chapa e parafuso do gerador para a chapa estendida e o joelho, do mais leve ao mais pesado; nulo nos outros tipos.</summary>
+    /// <summary>
+    /// Chave dos encontros de mesma geometria: face e, para cada barra do nó, papel, perfil, aço, giro, excentricidade e
+    /// direção em valor absoluto (pórtico transladado ou espelhado). Os esforços ficam de fora: cada um é verificado.
+    /// </summary>
+    private static string Twin(StructuralModel model, Junction j)
+    {
+        var sb = new System.Text.StringBuilder().Append(j.Face).Append('|');
+        foreach (var m in model.Members.Where(m => m.Start.Id == j.Node || m.End.Id == j.Node)
+                     .OrderBy(m => m.Id == j.Supporting ? 0 : m.Id == j.Supported ? 1 : 2).ThenBy(m => m.Id))
+        {
+            var atStart = m.Start.Id == j.Node;
+            var (near, far) = atStart ? (m.Start, m.End) : (m.End, m.Start);
+            var (dx, dy, dz) = (far.X - near.X, far.Y - near.Y, far.Z - near.Z);
+            var length = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            var section = atStart ? m.Section : m.SectionAtEnd ?? m.Section;
+            sb.Append(m.Id == j.Supporting ? 'A' : m.Id == j.Supported ? 'B' : 'C').Append(section.Name).Append('/').Append(m.Material.Name)
+                .Append('/').Append(m.RollAngle.ToString("F4")).Append(atStart ? m.OffsetAtStart : m.OffsetAtEnd)
+                .Append('/').Append(string.Join(",", new[] { dx, dy, dz }.Select(v => Math.Abs(v / length).ToString("F4")))).Append('|');
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>Onde a subida pela malha começa: no degrau de <paramref name="c"/> ou no de <paramref name="floor"/> (mesmo modelo pronto), o mais alto.</summary>
+    internal static int StartRung(IReadOnlyList<GenericConnection> rungs, SteelConnection c, SteelConnection? floor)
+    {
+        var own = rungs.ToList().FindIndex(r => SameRung(r, c));
+        var shared = floor is GenericConnection f && c is GenericConnection g && f.Template == g.Template ? rungs.ToList().FindIndex(r => SameRung(r, f)) : -1;
+        return Math.Max(0, Math.Max(own, shared));
+    }
+
+    /// <summary>Degrau do primeiro tipo que atende (para ordenar os encontros de mesma geometria); -1 sem tipo.</summary>
+    private static double Height(StructuralModel model, IReadOnlyList<RankedConnection> ranked) =>
+        ranked.FirstOrDefault(r => r.Ok) is not { } r ? -1
+            : (Rungs(model, r.Connection) is { } rungs ? rungs.FindIndex(x => SameRung(x, r.Connection)) : 0) + (r.Utilization ?? 0) / 10;
+
+    internal static List<GenericConnection>? Rungs(StructuralModel model, SteelConnection c) => c is not GenericConnection g ? null : g.Template switch
+    {
+        nameof(ClassicTemplates.ExtendedEndPlate) => [.. ConnectionSizing.PlateRungs.Select(r =>
+            ClassicTemplates.ExtendedEndPlate(model, g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, r.Thickness, r.Diameter))],
+        nameof(ClassicTemplates.HaunchedKnee) => [.. ConnectionSizing.PlateRungs.Select(r =>
+            ClassicTemplates.HaunchedKnee(model, g.Id, g.Node, g.SupportingMember, g.SupportedMember, r.Thickness, r.Diameter, face: g.Face))],
+        _ => null,
+    };
+
+    /// <summary>Mesma espessura de chapa e mesmo diâmetro de parafuso.</summary>
+    private static bool SameRung(GenericConnection a, SteelConnection b) => b is GenericConnection g
+        && a.Operations.OfType<PlateOperation>().First().Thickness == g.Operations.OfType<PlateOperation>().First().Thickness
+        && a.Operations.OfType<BoltOperation>().First().Layout.Diameter == g.Operations.OfType<BoltOperation>().First().Layout.Diameter;
 
     /// <summary>O detalhe da ligação (peças, parafusos e soldas), sem o encontro; nulo nos tipos que a padronização não troca.</summary>
     public static object? Detail(SteelConnection c) => c switch

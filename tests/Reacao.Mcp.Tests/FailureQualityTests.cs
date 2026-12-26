@@ -6,7 +6,7 @@ using Xunit;
 namespace Reacao.Mcp.Tests;
 
 /// <summary>
-/// "Falhar bem" (pedido do coordenador, 26/12), medido nos pedidos das quatro baterias: cada recusa diz o que não deu
+/// "Falhar bem" (pedido do coordenador, 26/12), medido nos pedidos das cinco baterias: cada recusa diz o que não deu
 /// (a operação ou o campo), não muda nada pela metade (o modelo fica como estava) e aponta a tela do Reação onde o
 /// usuário faz aquilo à mão. Os números estão em docs/assistente-baterias.md.
 /// </summary>
@@ -16,7 +16,7 @@ public sealed class FailureQualityTests
     public void Recusas_das_baterias_dizem_o_que_nao_deu_nao_mudam_nada_e_apontam_a_tela()
     {
         var cases = EngineerRequestsTests.Cases().Concat(EngineerRequestsNewTests.Cases()).Concat(EngineerRequestsThirdTests.Cases())
-            .Concat(EngineerRequestsFourthTests.Cases()).ToList();
+            .Concat(EngineerRequestsFourthTests.Cases()).Concat(EngineerRequestsFifthTests.Cases()).Concat(EngineerRequestsSixthTests.Cases()).ToList();
         var refusals = new List<(string Request, string Text)>();
         var times = new List<double>();
         foreach (var (request, session, json) in cases)

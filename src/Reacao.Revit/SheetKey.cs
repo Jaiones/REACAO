@@ -1,4 +1,3 @@
-using System.IO;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
 
@@ -29,50 +28,8 @@ internal static class SheetKey
     /// <summary>Grava a folha nas barras; precisa de transação aberta.</summary>
     public static void Set(Document doc, string key, IEnumerable<Rebar> bars)
     {
-        Bind(doc);
+        SharedParameter.Bind(doc, Id, Name, "Primeira peça da folha de armação em que o vergalhão está.", SpecTypeId.String.Text, BuiltInCategory.OST_Rebar);
         foreach (var bar in bars.Where(b => Of(b) != key))
             bar.get_Parameter(Id)?.Set(key);
-    }
-
-    private static void Bind(Document doc)
-    {
-        if (SharedParameterElement.Lookup(doc, Id) is not null)
-            return;
-        // O Revit às vezes não consegue gravar no arquivo recém-criado; com outro arquivo, passa.
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                Insert(doc);
-                break;
-            }
-            catch (Autodesk.Revit.Exceptions.ApplicationException) when (attempt < 3)
-            {
-                Thread.Sleep(200);
-            }
-        }
-
-        doc.Regenerate();
-    }
-
-    private static void Insert(Document doc)
-    {
-        var app = doc.Application;
-        var (before, file) = (app.SharedParametersFilename, Path.GetTempFileName());
-        try
-        {
-            app.SharedParametersFilename = file;
-            using var options = new ExternalDefinitionCreationOptions(Name, SpecTypeId.String.Text) { GUID = Id, Description = "Primeira peça da folha de armação em que o vergalhão está." };
-            var definition = app.OpenSharedParameterFile().Groups.Create("Reação").Definitions.Create(options);
-            using var categories = app.Create.NewCategorySet();
-            categories.Insert(Category.GetCategory(doc, BuiltInCategory.OST_Rebar));
-            doc.ParameterBindings.Insert(definition, app.Create.NewInstanceBinding(categories), GroupTypeId.IdentityData);
-        }
-        finally
-        {
-            // O arquivo de parâmetros compartilhados do escritório volta como estava.
-            app.SharedParametersFilename = before;
-            File.Delete(file);
-        }
     }
 }

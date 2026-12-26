@@ -32,7 +32,9 @@ public sealed class ProposalTools
             return;
         foreach (var p in info.Properties)
         {
-            if (p.PropertyType == typeof(IReadOnlyList<double>))
+            if (p.PropertyType == typeof(IReadOnlyList<int>) && p.Name == "barras")
+                p.CustomConverter = new Bars();
+            else if (p.PropertyType == typeof(IReadOnlyList<double>))
                 p.CustomConverter = new SingleOrList<double>();
             else if (p.PropertyType == typeof(IReadOnlyList<int>))
                 p.CustomConverter = new SingleOrList<int>();
@@ -51,6 +53,36 @@ public sealed class ProposalTools
                 : System.Text.Json.JsonSerializer.Deserialize<List<T>>(ref reader, options);
 
         public override void Write(System.Text.Json.Utf8JsonWriter writer, IReadOnlyList<T> value, System.Text.Json.JsonSerializerOptions options) =>
+            System.Text.Json.JsonSerializer.Serialize(writer, value.ToList(), options);
+    }
+
+    /// <summary>
+    /// "barras": os números, um número só, uma palavra ("vigas", "todas") ou um filtro {funcao, secao, cota, eixoX, eixoY,
+    /// aproveitamentoMin}. Palavra e filtro viram <see cref="MemberSelection"/>, trocada pelos números na proposta.
+    /// </summary>
+    private sealed class Bars : System.Text.Json.Serialization.JsonConverter<IReadOnlyList<int>>
+    {
+        private static readonly System.Text.Json.JsonSerializerOptions Filter = new() { UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow };
+
+        public override IReadOnlyList<int>? Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options)
+        {
+            try
+            {
+                return reader.TokenType switch
+                {
+                    System.Text.Json.JsonTokenType.Number => [reader.GetInt32()],
+                    System.Text.Json.JsonTokenType.String => new MemberSelection(MemberFilter.FromWord(reader.GetString() ?? "")),
+                    System.Text.Json.JsonTokenType.StartObject => new MemberSelection(System.Text.Json.JsonSerializer.Deserialize<MemberFilter>(ref reader, Filter)!),
+                    _ => System.Text.Json.JsonSerializer.Deserialize<List<int>>(ref reader, options),
+                };
+            }
+            catch (ProposalException e)
+            {
+                throw new System.Text.Json.JsonException("Valor " + e.Message["Barras ".Length..]);
+            }
+        }
+
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, IReadOnlyList<int> value, System.Text.Json.JsonSerializerOptions options) =>
             System.Text.Json.JsonSerializer.Serialize(writer, value.ToList(), options);
     }
 
@@ -208,9 +240,13 @@ public sealed class ProposalTools
                 .FirstOrDefault(p => p.ParameterType.IsGenericType && p.ParameterType.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>));
             if (Nearest(name, fields) is null && bag is not null && e.Path?.Count(c => c == '.') == 1)
                 return $"Campo \"{name}\" fora do lugar{at}: ele vai dentro de \"{System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(bag.Name!)}\" ({{\"{name}\": ...}}). Corrija e proponha de novo.";
-            return Nearest(name, fields) is { } guess
-                ? $"Campo \"{name}\" não existe nesta operação{at}. Você quis dizer \"{guess}\"? Corrija e proponha de novo."
-                : $"Campo \"{name}\" não existe nesta operação{at}" + (fields.Count > 0 ? $"; os campos dela são: {string.Join(", ", fields)}." : ".") + Tell;
+            if (Nearest(name, fields) is { } guess)
+                return $"Campo \"{name}\" não existe nesta operação{at}. Você quis dizer \"{guess}\"? Corrija e proponha de novo.";
+            // o campo é de outra operação (o material da barra muda pelo alterar_barras, não pelo trocar_secao): aponta onde ele está
+            var elsewhere = Operations.Where(o => o.Value.GetConstructors().MaxBy(c => c.GetParameters().Length)!.GetParameters()
+                .Any(p => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(p.Name!) == name)).Select(o => o.Key).Order().Take(5).ToList();
+            return $"Campo \"{name}\" não existe nesta operação{at}" + (fields.Count > 0 ? $"; os campos dela são: {string.Join(", ", fields)}." : ".")
+                + (elsewhere.Count > 0 ? $" O campo {name} existe em {string.Join(", ", elsewhere)}: se é o que o usuário pediu, proponha por uma delas." : Tell);
         }
 
         var missing = MissingRequired.Match(e.Message);
@@ -276,7 +312,7 @@ public sealed class ProposalTools
         "acrescentar_pano {contorno [[x,y,z],...] em m, vao [x,y,z] (opcional: pano numa direção), caso e valor em kN/m² (opcionais, vertical, peso negativo), barras (opcional: só estas barras do plano recebem a carga, como o oitão pendurado no banzo)}: pano de carga sem rigidez; o gerar_vento põe as pressões nos panos, então feche paredes e cobertura com panos antes; " +
         "carga_laje {caso, lajes [números], valor em kN/m² na vertical (peso negativo)}; abertura {contorno [[x,y,z],...]}: abertura na laje que contém o contorno; " +
         "gerar_combinacoes {}: combinações da NBR 8681 pelas naturezas dos casos, como o botão Gerar da tabela (troca as geradas, mantém as do usuário); " +
-        "acrescentar_barra {xi,yi,zi,xf,yf,zf,secao,material, opcionais tipoBarra: portico|trelica|contraventamento|escora, funcao: generica|pilar|viga|diagonal|terca|tirante, rotacao em graus} por coordenadas; liga-se ao que toca (barras de pórtico se dividem nos nós e cruzamentos); " +
+        "acrescentar_barra {xi,yi,zi,xf,yf,zf,secao,material, opcionais tipoBarra: portico|trelica|contraventamento|escora, funcao: generica|pilar|viga|diagonal|terca|tirante, rotacao em graus, torcao (fator da rigidez à torção, 0–1)} por coordenadas; liga-se ao que toca (barras de pórtico se dividem nos nós e cruzamentos); " +
         "perfil {designacao, forma (U-dobrado, UE-dobrado, tubo-circular, tubo-retangular, I, L, chata, redondo...), cotas em mm com os nomes do cadastro (U-dobrado: bw, bf, t, ri; tubo-circular: d, t)}: perfil fora do catálogo, como o cadastro de perfis do usuário; depois vale como secao; " +
         "criterio_aco {barras, opcionais flambagemY e flambagemZ (m) ou ky e kz, lb (m) ou travamentos (posições em m a partir do nó inicial), flecha (L/n: n), preTensionado (tirante sem limite de esbeltez), semFlambagem}: critérios da janela Tipo de barra; o que faltar fica como está; " +
         "acrescentar_combinacao {nome, fatores {\"nome do caso\": fator}}: combinação do usuário (a do memorial que ele trouxe), mantida por gerar_combinacoes; nome começando por ELS é de serviço; " +
@@ -286,7 +322,7 @@ public sealed class ProposalTools
         "seção composta em trocar_secao, acrescentar_barra e alterar_barras (em vez de secao, composta) e em gerar_portico (compostaPilar e compostaViga, em vez de secaoPilar e secaoViga): {perfil, disposicao (nome do catálogo ou do código, ex. \"Dupla em T\" ou DoubleTee), ligacao (ex. soldada, presilhas), dados em mm (ex. separation), segundoPerfil}; " +
         "as propriedades da composta saem do catálogo, nunca calcule; se a disposição ou o dado estiver errado, a resposta lista as opções; material: do modelo, aço do catálogo (MR250) ou concreto pela classe (C30, ou C30 pré-moldado) ou madeira pela classe da NBR 7190 com o G dado pelo engenheiro (D30 G=750 MPa; pergunte o G, nunca estime). Sem limite de operações; " +
         "definir_apoio {pontos:[[x,y,z]],apoio: engaste|rotula|livre}; gerar_portico {vaos,alturas,secaoPilar,secaoViga,material,apoio,direcao: X|Y,x,y,z}; " +
-        "gerar_galpao {vao (ao longo de X), modulos (ao longo de Y), alturaPilar, alturaCumeeira, tercas (trechos por água), secaoPilar, secaoViga, secaoTerca, secaoContraventamento, material, apoio, x,y,z, ponte (opcional) {altura (eixo da viga de rolamento), secaoViga, distanciaRodas, cargaMaxRoda, cargaMinRoda (kN por roda, sem impacto), cargaIcada, pesoTrole, pesoTotal (só cabine), operacao pendente|cabine, afastamento (0.5 m do pilar), passo (opcional, m entre posições; sem ele só as posições críticas de cada vão)}: os dados são da ponte do usuário; impacto e forças horizontais saem da NBR 6120; naves (1; iguais, lado a lado em X), mezanino (opcional, na 1ª nave junto da parede esquerda) {largura, altura, secaoViga, secaoPilar}}: pórticos de duas águas, terças e contraventamento em X nos módulos das pontas; " +
+        "gerar_galpao {vao (ao longo de X), modulos (ao longo de Y), alturaPilar, alturaCumeeira, tercas (trechos por água), secaoPilar, secaoViga, secaoTerca, secaoContraventamento, material, apoio, x,y,z, ponte (opcional) {altura (eixo da viga de rolamento), secaoViga, distanciaRodas, cargaMaxRoda, cargaMinRoda (kN por roda, sem impacto), cargaIcada, pesoTrole, pesoTotal (só cabine), operacao pendente|cabine, afastamento (0.5 m do pilar), passo (opcional, m entre posições; sem ele só as posições críticas de cada vão)}: os dados são da ponte do usuário; impacto e forças horizontais saem da NBR 6120; naves (1; iguais, lado a lado em X), mezanino (opcional, na 1ª nave junto da parede esquerda) {largura, altura, secaoViga, secaoPilar}, tesoura (opcional: tesoura treliçada no lugar das vigas; até 2 naves, sem mezanino e sem ponte) {altura (no apoio, m), secaoDiagonal (vazio = a do contraventamento), modelo pratt|howe|warren}}: pórticos de duas águas, terças e contraventamento em X nos módulos das pontas; " +
         "gerar_torre {lados (3 triangular, 4 quadrada), larguraBase, larguraTopo (face, m; menor no topo = afunilada), altura, paineis, diagonal: x|simples|k, secaoMontante, secaoDiagonal, secaoHorizontal (vazio = a da diagonal), material, x,y,z (centro da base), apoio rotula|engaste|livre}: torre treliçada, montantes e horizontais de pórtico e diagonais rotuladas; " +
         "copia_polar {barras [números], copias, angulo (graus entre cópias), centro [x,y,z] (origem), eixo [x,y,z] (vertical)}: matriz polar das barras, com nós e apoios; nós que caem sobre nós existentes se fundem (galhos de árvore, faces de torre, cúpulas); " +
         "gerar_trelica {modelo: pratt|howe|warren, vao, paineis (par; na warren cada painel é meio módulo), alturaApoio, alturaMeio (igual: banzos paralelos; maior: banzo curvo; alturaApoio 0: triangular), secaoBanzo, secaoDiagonal, material, direcao: X|Y, x,y,z, banzo curvo|reto (reto: duas águas retas), apoios (true; false para a tesoura sobre pilares: sem apoio, ligada às barras que passam pelos nós, banzos contínuos), rigida (false; true: todas as barras de pórtico, nós soldados)}: barras rotuladas, rótula fixa no início e móvel no fim (num modelo espacial, a treliça e o pórtico planos ficam sem travamento fora do plano e o cálculo acusa mecanismo: trave com barras ou apoios, ou peça ao usuário um modelo plano); " +
@@ -304,6 +340,8 @@ public sealed class ProposalTools
         "tipo_laje {laje (número da placa), sistema macica|nervurada|trelicada|vigota|vigota_protendida|alveolar|steel_deck|protendida, direcao [x,y,z] no plano da laje (tipos de uma direção), duasDirecoes, em m: entreEixo, larguraNervura, alturaTotal, capa (mesa, capa ou concreto sobre a chapa), faixa; enchimento (cubeta ou bloco do catálogo de lajes), produto (treliça, vigota, painel alveolar ou chapa do catálogo), colaborante (steel deck)}: na nervurada com cubeta, entre-eixo e nervura saem do catálogo pela altura da fôrma; no alveolar, peso e inércia do painel. Os nomes e medidas são do usuário; " +
         "agrupar_barras {nome, barras [ids]}: grupo de barras com as propriedades da primeira; mudar uma muda as outras; " +
         "unir_peca {barras [ids], nome (opcional, P1, P2...)}: barras alinhadas em cadeia viram uma peça verificada como um elemento só; " +
+        "ligacoes_projeto {modo: escolher (tipo mais leve que atende em cada encontro e apoio sem ligação) | padronizar (o mesmo, juntando detalhes repetidos) | refazer (troca as gravadas que não passam, com o mesmo número), folga (0.10: peso a mais aceito na padronização)}: as ligações do projeto inteiro pelo cálculo, como o quadro Ligações do projeto da janela de Ligações; precisa de combinações; o que fica sem tipo que atenda vem com o motivo; " +
+        "gerar_passarela {vao, paineis, altura, largura, material, modelo pratt|howe|warren, secaoBanzo, secaoDiagonal, secaoTransversina (vazias = tubos da galeria da tela), piso (1 kN/m²), multidao (5 kN/m²), x,y,z}: passarela de pedestres em treliça com piso, casos permanente e de multidão e massa do modal para a vibração; " +
         "gerar_ligacoes {soldada (false = parafusada), rigida (false = articulada), nos [ids] (todos se omitido), emendas}: ligações clássicas que faltam, pelo gerador da janela de Ligações, com os valores iniciais dele; " +
         "modelo_ligacao {modelo chapa_cisalhamento|cantoneiras|chapa_extremidade|chapa_extremidade_estendida|viga_soldada|chapas_mesas|tes_mesas|cantoneira_assento|assento_enrijecido|te_assento|te|joelho, ligacao (número, para trocar a existente) ou no, apoio, apoiada e face mesa|alma|viga}: modelo pronto da biblioteca de Ligações com os valores iniciais dele; o que não serve é recusado com a lista dos que servem; " +
         "fundacao {elemento sapata|divisa|associada|bloco, pilares [{no (nó com apoio), ap, bp}], a, b, altura, cobrimento (0.05) em m, fck em MPa, solo (tensão admissível, kPa; sapatas), rotacao (graus do eixo a a partir de +X), deslocamento [x,y] do centro em relação ao primeiro pilar, noAlavanca (divisa), estacas [[x,y],...] do centro do bloco, diametroEstaca (m), cargaEstaca (kN), aco, fundacao (número, para trocar)}: grava a fundação como a janela de Fundações; " +
@@ -314,6 +352,8 @@ public sealed class ProposalTools
         "criterio_madeira {barras (de madeira), carregamento 1 a 5 (permanente, longa, média, curta, instantânea), umidade 1 a 4, colada (MLC)}: critérios da NBR 7190-1 na barra; o que faltar fica como está. " +
         "remover {barras [números], lajes [números]}: apaga barras e lajes com as cargas delas (os nós ficam); só quando o usuário pedir para tirar. " +
         "pisos_reducao {pisos [{cota (m), uso, reduzivel}]}: uso de cada piso na redução da sobrecarga da NBR 6120:2019 (6.12), como a tabela da tela; só os pisos informados mudam; é consulta (o cálculo segue com a carga cheia), lida por reacao_reducao_sobrecarga; o uso é do usuário: pergunte. " +
+        "Em toda operação com \"barras\", em vez dos números vale uma palavra (todas, vigas, pilares, diagonais, tercas, tirantes) ou um filtro {funcao, secao, cota (m), eixoX, eixoY (m), aproveitamentoMin (1 = 100 %)}, critérios somados; a diferença mostra quantas barras o filtro pegou: leia a contagem ao usuário antes de ele aprovar. " +
+        "Se o pedido tiver duas leituras (eixo local ou global, cm ou m, qual grupo de barras), pergunte ao usuário ou diga na justificativa qual leitura adotou. " +
         "Se nenhuma operação faz o que o usuário pediu, diga que o Reação ainda não faz isso; não monte uma aproximação com outras operações sem ele pedir.")]
     public static ProposalReply Propose(
         McpServer server,
@@ -321,10 +361,30 @@ public sealed class ProposalTools
         [Description("Operações, na ordem em que serão aplicadas")] ProposalOperation[] operacoes)
     {
         var client = server.ClientInfo?.Name ?? "assistente";
+        // barras citadas por filtro: trocadas pelos números do modelo aberto, com a contagem junto do pedido na tela
+        if (operacoes.Any(HasSelection))
+        {
+            Proposal resolved;
+            try
+            {
+                resolved = Proposal.Create(ReadTools.OpenWithFile(null).Document, client, justificativa, operacoes);
+            }
+            catch (ProposalException e)
+            {
+                throw new McpException(e.Message);
+            }
+
+            justificativa += " (" + string.Join("; ", resolved.Changes.SelectMany(c => c).Where(c => c.Alvo == Proposal.SelectionTarget).Select(c => $"{c.Antes}: {c.Depois}")) + ")";
+            operacoes = [.. resolved.Operations];
+        }
+
         var r = Send(new ChannelRequest("propor", client, justificativa, operacoes));
         return new ProposalReply(r.Id!, r.Situacao!, r.Alteracoes ?? [],
             "A proposta está pendente: o usuário aprova ou recusa na tela. Consulte com reacao_situacao_proposta.");
     }
+
+    private static bool HasSelection(ProposalOperation op) =>
+        op.GetType().GetProperties().Any(p => p.PropertyType == typeof(IReadOnlyList<int>) && p.GetValue(op) is MemberSelection);
 
     [McpServerTool(Name = "reacao_situacao_proposta", ReadOnly = true, Idempotent = true)]
     [Description("Situação de uma proposta: Pendente, Aplicada, AplicadaEmParte (com os itens aplicados), Recusada ou Desatualizada (o modelo mudou antes da aprovação).")]

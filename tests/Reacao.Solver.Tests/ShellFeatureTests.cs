@@ -928,10 +928,11 @@ public class ShellFeatureTests
             lc.Add(new SupportDisplacement(node, Uz: -12));
         }
 
-        // Nós do meio: só o plano XZ (sem flexão fora do painel nem rotação em torno da normal).
+        // Nós do meio: só o plano XZ e sem andar em X (no exato o meio vai de (60; 18) a (60; 12)). Solto em X, o painel de
+        // 1 in comprimido 2,3% flamba fora do plano (P_cr ≈ 40 kip contra 17 800): GRANDES_EQUILIBRIO_INSTAVEL.
         foreach (var node in mesh.Nodes.Where(node => model.GetSupport(node.Id) is null))
         {
-            model.AddSupport(Fix(node, uy: true));
+            model.AddSupport(Fix(node, ux: true, uy: true));
         }
 
         var last = LargeDisplacementAnalysis.Run(model, lc, steps: 4)[^1];
