@@ -91,7 +91,7 @@ public sealed partial class GeneratorsViewModel
             var progress = new Progress<string>(label => StudyStatus = L.Format("gen.study.running", label));
             var best = await Task.Run(() => ShedStudy.Run(candidates, progress: progress));
             foreach (var o in best)
-                StudyRows.Add(new ShedStudyRow(L.Format("gen.study.row", o.Label, o.Rate.ToString("0.0", L.Culture), o.Mass.ToString("0", L.Culture)), o));
+                StudyRows.Add(new ShedStudyRow(L.Format("gen.study.row", o.Label, o.Rate.ToString("0.0", L.Culture), o.Mass.ToString("0", L.Culture), o.BracingMass.ToString("0", L.Culture), o.ConnectionMass.ToString("0", L.Culture)), o));
             StudyStatus = best.Count == 0 ? L["gen.study.none"] : L.Format("gen.study.done", candidates.Count);
         }
         finally

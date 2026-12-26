@@ -1,5 +1,9 @@
 using Reacao.Codes.Design;
+using Reacao.Connections.Design;
+using Reacao.Connections.Model;
+using Reacao.Core.Model;
 using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
 
 namespace Reacao.Editor.Catalog;
 
@@ -7,21 +11,22 @@ namespace Reacao.Editor.Catalog;
 public sealed record ShedCandidate(string Label, ModelDocument Document, double Area);
 
 /// <summary>
-/// Variante que fechou: documento com os perfis da troca pelo mais leve, massa das barras (kg) e o resultado da troca
-/// (grupos, deslocamento do topo).
+/// Variante que fechou: documento com os perfis da troca pelo mais leve e as ligações geradas, massa das barras (kg), a
+/// parte delas que é contraventamento (X e escoras), massa das ligações (chapas e solda, kg) e o resultado da troca.
 /// </summary>
-public sealed record ShedOption(string Label, ModelDocument Document, double Mass, double Area, OptimizeResult Result)
+public sealed record ShedOption(string Label, ModelDocument Document, double Mass, double Area, OptimizeResult Result,
+    double BracingMass = 0, double ConnectionMass = 0)
 {
-    /// <summary>Taxa de aço (kg/m²).</summary>
-    public double Rate => Mass / Area;
+    /// <summary>Taxa de aço com as ligações (kg/m²): é a que ordena as variantes.</summary>
+    public double Rate => (Mass + ConnectionMass) / Area;
 }
 
 /// <summary>
 /// Estudo do galpão inteiro: cada variante (módulo entre pórticos, alma cheia ou tesoura) passa pela troca pelo mais leve
 /// (<see cref="GroupOptimizer"/>, deslocamento do topo H/300) e é verificada de novo com os perfis escolhidos. Ficam só as
-/// variantes em que todas as barras atendem, da menor taxa de aço para a maior.
+/// variantes em que todas as barras atendem e todas as ligações geradas (como "Gerar ligações" faria) atendem, da menor
+/// taxa de aço (barras e ligações) para a maior.
 /// </summary>
-/// <remarks>Só as barras: as ligações não entram na comparação (a troca já avisa a ligação que deixa de atender).</remarks>
 public static class ShedStudy
 {
     public static IReadOnlyList<ShedOption> Run(IReadOnlyList<ShedCandidate> candidates, int keep = 3, IProgress<string>? progress = null,
@@ -60,7 +65,31 @@ public static class ShedStudy
                 return null;
         }
 
+        // Ligações como "Gerar ligações" faria (pontas do cálculo, parafusadas), dimensionadas e verificadas com os esforços
+        // finais: a variante mais leve que não fecha nas ligações não serve.
+        var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), forces).Connections;
+        var joined = model.WithConnections(made);
+        if (ConnectionChecks.Run(joined, forces).Any(Fails))
+            return null;
+        after = ConnectionEdits.AddAll(made).Apply(after);
+
         var mass = Catalogs.Quantities.Quantities.Of(after.Members.Values).Sum(l => l.Mass);
-        return new ShedOption(candidate.Label, after, mass, candidate.Area, r);
+        var braced = after.BracingPairs.SelectMany(p => new[] { p.MemberA, p.MemberB }).ToHashSet();
+        var bracing = Catalogs.Quantities.Quantities.Of(after.Members.Values.Where(m => m.Design?.Role == MemberRole.Brace || braced.Contains(m.Id))).Sum(l => l.Mass);
+        return new ShedOption(candidate.Label, after, mass, candidate.Area, r, bracing, ConnectionQuantities.Of(joined).SteelMass);
+    }
+
+    /// <summary>
+    /// Ligação que não atende ou não pôde ser montada. O nó de tubo em vários planos fora das tabelas da EN 1993-1-8 é
+    /// pendência, não reprovação, quando é o único passo que reprova (como na verificação das ligações).
+    /// </summary>
+    private static bool Fails(ConnectionCheckResult r)
+    {
+        if (r.Problem is not null || r.Trail is not { } t)
+            return true;
+        if (t.Verdict?.Ok == true)
+            return false;
+        var failing = t.All().Where(x => x.Verdict is { Ok: false } && x.Steps.Count == 0).ToList();
+        return failing.Count == 0 || failing.Any(x => x.Id != BracingDesign.MultiplanarId);
     }
 }
