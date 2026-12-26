@@ -44,6 +44,49 @@ public class BeamDetailingTests
     }
 
     [Fact]
+    public void Top_bars_at_an_end_column_bend_down_the_joint_to_complete_the_anchorage()
+    {
+        // Biengastada de 6 m com 20 kN/m: M = qL²/12 = 60 kN·m nos apoios (Martha, Análise de Estruturas, 2. ed., 2017,
+        // cap. 8). Pilar de 25 cm centrado no nó: a barra de cima entra 0,25 − 0,03 = 0,22 m reta até a dobra.
+        var envelope = Enumerable.Range(0, 25).Select(i => L * i / 24)
+            .Select(x => (x, m: Q * x * (L - x) / 2 - Q * L * L / 12))
+            .Select(p => new BeamEnvelopePoint(p.x, Math.Max(0, p.m), Math.Min(0, p.m), Math.Abs(Q * (L / 2 - p.x)))).ToList();
+        var column = new EndSupport(0.125, 0.125);
+        BeamDetailingResult Run(double h, int top, EndSupport at) => BeamDetailing.Detail(L, 0.20, h, 0.03, envelope, new AdoptedBars(3, 0.016),
+            new AdoptedBars(top, 0.0125), new(0.005, 0.10), new ConcreteDesignParameters(30), at, at);
+
+        // ℓb (9.4.2.4) com má aderência (barra a mais de 30 cm do fundo, 9.3.1): fbd = 2,25·0,7·fctd (9.3.2.1).
+        var fctd = 0.7 * 0.3 * Math.Pow(30, 2.0 / 3) / 1.4 * 1000;
+        var lb = 0.0125 / 4 * (500_000 / 1.15) / (2.25 * 0.7 * fctd);
+        var arc = Math.PI / 4 * (5 * 0.0125 + 0.0125);
+        double Need(double h, int top)
+        {
+            var d = h - 0.03 - 0.005 - 0.0125 / 2;
+            var asCalc = 60 / (0.9 * d * 500_000 / 1.15);
+            return Math.Max(lb * asCalc / (top * Math.PI * 0.0125 * 0.0125 / 4), 0.3 * lb); // ℓb,nec, α = 1 (9.4.2.5)
+        }
+
+        var r = Run(0.50, 3, column);
+        var reaching = r.Bars.Where(b => !b.Bottom && b.HookStart).ToList();
+        Assert.Equal(3, reaching.Sum(b => b.Quantity));
+        var leg = Need(0.50, 3) - 0.22 - arc;
+        Assert.True(leg > 8 * 0.0125);
+        Assert.All(reaching, b => Assert.Equal(leg, b.LegStart, 6));
+        Assert.All(r.Bars.Where(b => !b.Bottom && b.HookEnd), b => Assert.Equal(leg, b.LegEnd, 6));
+        var porta = reaching.First();
+        Assert.Equal(porta.End - porta.Start + 2 * (arc + leg), porta.Length, 6);
+        var check = r.Checks.First(c => c.Id == "ANCORAGEM_APOIO_SUPERIOR");
+        Assert.Equal(Need(0.50, 3), check.Required, 6);
+        Assert.True(check.Ok);
+
+        // Viga de 40 cm num pilar de 15 cm com o nó na face de fora: a perna pedida passa da altura do nó (da barra de cima
+        // até a de baixo) e a verificação aponta.
+        var low = Run(0.40, 4, new EndSupport(0, 0.15)).Checks.First(c => c.Id == "ANCORAGEM_APOIO_SUPERIOR");
+        Assert.Equal(Need(0.40, 4), low.Required, 6);
+        Assert.False(low.Ok);
+    }
+
+    [Fact]
     public void ThirdBarIsCutWhereTheShiftedDiagramNoLongerNeedsIt()
     {
         var r = Detail(new AdoptedBars(3, 0.016));
@@ -411,7 +454,7 @@ public class ConcreteBeamDetailTests
         ];
         var forces = new SpanForces((id, x) => id == 1 ? (20 * (3 - x), 20 * x * (6 - x) / 2) : (0, 0));
         static bool Long(Reacao.Codes.Concrete.RebarPlacement b) => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal;
-        var columnY = new[] { 2, 3 }.SelectMany(id => ConcreteMemberDesigner.ColumnRebars(m, id, forces)!.Bars.Where(Long)).SelectMany(b => b.Points.Select(p => p.Y)).ToList();
+        var columnY = new[] { 2, 3 }.SelectMany(id => ConcreteMemberDesigner.ColumnRebars(m, id, forces)!.Bars.Where(Long)).SelectMany(b => b.Points.Take(2).Select(p => p.Y)).ToList(); // o trecho vertical (a perna do topo dobra para dentro, acima das barras de baixo)
         // A barra do meio da face que a viga cruza sai da faixa das barras dela: 0,10 − 0,03 − 0,005 + 0,0125/2 = 0,07125 m
         // do eixo da viga (cobrimento 3 cm e estribo 5 mm); cantos e faces paralelas à viga ficam onde estavam (0,18375).
         Assert.All(columnY, y => Assert.True(Math.Abs(y) >= 0.07125 - 1e-6, $"barra do pilar em {y}"));
