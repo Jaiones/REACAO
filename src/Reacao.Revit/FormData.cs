@@ -169,25 +169,26 @@ internal static class FormData
                     FamilyInstance { StructuralType: StructuralType.Column } => Math.Abs(normal.Z) < 0.7,
                     _ => normal.Z < 0.1 && (ends is null || Math.Abs(normal.DotProduct(ends)) < 0.7),
                 };
-                if (counts && (normal.Z > -0.9 || under is null || !LoopsOf(face, at).All(l => under.Exists(c => Rests(l, c)))))
-                    total += face.Area;
+                if (counts)
+                    total += face.Area - (normal.Z < -0.9 && ends is not null && under is not null ? Resting(face, PointsOf(face, at), ends, under) : 0);
             }
         }
 
         return total;
     }
 
-    private static List<XYZ> PointsOf(Face face, Transform at) => [.. LoopsOf(face, at).SelectMany(l => l)];
+    private static List<XYZ> PointsOf(Face face, Transform at) => [.. face.GetEdgesAsCurveLoops().SelectMany(l => l).SelectMany(c => c.Tessellate()).Select(at.OfPoint)];
 
-    /// <summary>Contornos da face: o Revit junta numa face só os apoios da viga contínua em vários pilares.</summary>
-    private static List<List<XYZ>> LoopsOf(Face face, Transform at) => [.. face.GetEdgesAsCurveLoops().Select(l => l.SelectMany(c => c.Tessellate()).Select(at.OfPoint).ToList())];
+    private static double Common(List<XYZ> a, List<XYZ> b, XYZ axis) =>
+        Math.Max(0, Math.Min(a.Max(p => p.DotProduct(axis)), b.Max(p => p.DotProduct(axis))) - Math.Max(a.Min(p => p.DotProduct(axis)), b.Min(p => p.DotProduct(axis))));
 
-    /// <summary>Se o contorno do fundo da viga está todo em cima do topo do pilar.</summary>
-    private static bool Rests(List<XYZ> face, List<XYZ> column)
+    /// <summary>
+    /// Área da face do fundo da viga em cima do topo dos pilares. O pilar mais alto que ela já a recorta; o que a viga recorta na junção para nela.
+    /// </summary>
+    private static double Resting(Face face, List<XYZ> points, XYZ along, List<List<XYZ>> columns)
     {
-        var slack = ModelReader.ToFeet(0.002);
-        bool Inside(Func<XYZ, double> axis) => face.Min(axis) > column.Min(axis) - slack && face.Max(axis) < column.Max(axis) + slack;
-        return Math.Abs(face[0].Z - column.Max(p => p.Z)) < slack && Inside(p => p.X) && Inside(p => p.Y);
+        var across = along.CrossProduct(XYZ.BasisZ).Normalize();
+        return Math.Min(face.Area, columns.Where(c => Math.Abs(points[0].Z - c.Max(p => p.Z)) < ModelReader.ToFeet(0.002)).Sum(c => Common(points, c, along) * Common(points, c, across)));
     }
 
     /// <summary>Vértices e área de cada lado em pé da laje, com a direção para fora dela.</summary>
@@ -205,10 +206,8 @@ internal static class FormData
             return 0;
         var along = new XYZ(to.X - from.X, to.Y - from.Y, 0).Normalize();
         var corners = Corners(beam);
-        (double From, double To) Span(List<XYZ> points, XYZ axis) => (points.Min(p => p.DotProduct(axis)), points.Max(p => p.DotProduct(axis)));
-        double Common(List<XYZ> points, XYZ axis) => (Span(points, axis), Span(corners, axis)) is var (a, b) ? Math.Max(0, Math.Min(a.To, b.To) - Math.Max(a.From, b.From)) : 0;
-        return sides.Where(s => Math.Abs(s.Normal.DotProduct(along)) < 0.01 && Math.Abs(s.Points[0].DotProduct(s.Normal) - Span(corners, s.Normal).From) < ModelReader.ToFeet(0.002))
+        return sides.Where(s => Math.Abs(s.Normal.DotProduct(along)) < 0.01 && Math.Abs(s.Points[0].DotProduct(s.Normal) - corners.Min(p => p.DotProduct(s.Normal))) < ModelReader.ToFeet(0.002))
             // Onde outra viga cruza, a face da laje falha: vale a área dela, e não o retângulo.
-            .Sum(s => Math.Min(s.Area, Common(s.Points, along) * Common(s.Points, XYZ.BasisZ)));
+            .Sum(s => Math.Min(s.Area, Common(s.Points, corners, along) * Common(s.Points, corners, XYZ.BasisZ)));
     }
 }
