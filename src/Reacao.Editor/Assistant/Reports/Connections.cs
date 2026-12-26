@@ -96,7 +96,7 @@ public static partial class AssistantReports
     {
         ConnectionMismatchKind.PinnedOnContinuousEnd =>
             $"ligação articulada na ponta contínua da barra {m.Member} no nó {m.Node}: o cálculo passa momento por ela e a ligação não o leva. " +
-            "Pergunte ao usuário: soltar a ponta (alterar_barras com rotulas, se a viga é mesmo articulada, e refazer a verificação) ou fazer a ligação rígida na janela de Ligações (genérica, quando não há modelo rígido pronto, como na alma do pilar).",
+            "Pergunte ao usuário: soltar a ponta (alterar_barras com rotulas, se a viga é mesmo articulada, e refazer a verificação), girar o pilar para a viga chegar na mesa, onde há ligação rígida pronta, ou fazer a ligação rígida genérica na janela de Ligações (na alma do pilar não há modelo rígido pronto).",
         ConnectionMismatchKind.RigidOnReleasedEnd =>
             $"ligação rígida na ponta liberada da barra {m.Member} no nó {m.Node}: o cálculo não passa momento por ela. Pergunte ao usuário se a ponta é rígida (alterar_barras com rotulas nenhuma) ou se a ligação deve ser articulada.",
         _ => $"ponta contínua da barra {m.Member} no nó {m.Node} sem ligação.",

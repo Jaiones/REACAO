@@ -85,7 +85,7 @@ public sealed record GenerateConnectionsOp(bool Soldada = false, bool Rigida = f
         if (mismatches.Count > 0)
             changes.Add(new ProposalChange("observação", "—",
                 $"{mismatches.Count} ligação(ões) articulada(s) em ponta contínua no cálculo (barras {SteelCriterionOp.Ranges([.. mismatches.Select(x => x.Member).Distinct()])}): "
-                + "não há modelo rígido pronto ali (alma do pilar ou da viga) e elas vão reprovar pelo momento. Confirme com o usuário: soltar essas pontas (alterar_barras com rotulas) ou fazer a ligação rígida na janela de Ligações."));
+                + "não há modelo rígido pronto ali (alma do pilar ou da viga) e elas vão reprovar pelo momento. Confirme com o usuário: soltar essas pontas (alterar_barras com rotulas), girar o pilar para a viga chegar na mesa ou fazer a ligação rígida genérica na janela de Ligações."));
         return changes;
     }
 
