@@ -36,19 +36,39 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
-        return MemberChecksRunner.Each(model, memberIds, cancellationToken, m => CheckMember(model, m, forces, ultimate));
+        return MemberChecksRunner.Each(model, memberIds, cancellationToken, m => CheckMember(model, m, forces, ultimate) is var r && ClassNote(m.Material) is { } note
+            ? r with { Notes = r.Notes.Append(note).ToList() }
+            : r);
     }
 
-    /// <summary>Material de concreto: pelo tipo ou, sem tipo, pelo nome Cxx.</summary>
+    /// <summary>Material de concreto: pelo tipo ou, sem tipo, pela classe Cxx no campo de classe ou no nome.</summary>
     public static bool IsConcrete(Material material) =>
         material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete
-        || (material.Kind == MaterialKind.Unspecified && Fck(material) is not null);
+        || (material.Kind == MaterialKind.Unspecified && (NamedFck(material.Grade, ClassName()) ?? NamedFck(material.Name, ClassName())) is not null);
 
-    // Sem o tipo, só o nome que começa pela classe conta como concreto ("C30"); com o tipo de concreto, a classe vale em
-    // qualquer palavra do nome ("Concreto C30", "Bloco C 35").
-    private static double? Fck(Material material) =>
-        (material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete ? AnyClassName() : ClassName()).Match(material.Name) is { Success: true } match
-            ? double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+    /// <summary>
+    /// f_ck (MPa): o campo <see cref="Material.Fck"/> (kN/m², formato 48), depois a classe do campo
+    /// <see cref="Material.Grade"/> e, sem eles, a do nome. Sem o tipo, só o nome que começa pela classe conta ("C30"); com o
+    /// tipo de concreto, a classe vale em qualquer palavra do nome ("Concreto C30", "Bloco C 35").
+    /// </summary>
+    private static double? Fck(Material material) => FieldFck(material) ?? NameFck(material);
+
+    /// <summary>f_ck (MPa) do material de concreto pela mesma ordem da verificação das barras; nulo sem classe.</summary>
+    public static double? FckOf(Material material) => Fck(material);
+
+    private static double? FieldFck(Material material) => material.Fck is > 0 and var f ? f / 1000 : NamedFck(material.Grade, AnyClassName());
+
+    private static double? NameFck(Material material) =>
+        NamedFck(material.Name, material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete ? AnyClassName() : ClassName());
+
+    private static double? NamedFck(string? text, Regex regex) =>
+        text is not null && regex.Match(text.Trim()) is { Success: true } match ? double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+
+    /// <summary>Aviso quando o f_ck ou a classe dos dados do material discorda da classe no nome: vale o dado.</summary>
+    private static CriteriaIssue? ClassNote(Material material) =>
+        FieldFck(material) is { } field && NameFck(material) is { } named && Math.Abs(field - named) > 0.05
+            ? new(CriteriaIssueKind.Note, "CONCRETO_CLASSE_DIVERGE", $"O material \"{material.Name}\" tem f_ck = {field.ToString("0.#", CultureInfo.InvariantCulture)} MPa nos dados, diferente do C{named.ToString("0", CultureInfo.InvariantCulture)} do nome: a verificação usa os dados. Corrija o nome ou os dados do material.", new NormReference("ABNT NBR 6118", "2023", "8.2.1"))
+            : null;
 
     [GeneratedRegex(@"^C(\d{2})\b")]
     private static partial Regex ClassName();
@@ -67,7 +87,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (!IsConcrete(m.Material))
             return Refuse(m, "MATERIAL_NAO_CONCRETO", $"O material \"{m.Material.Name}\" não é concreto.");
         if (Fck(m.Material) is not { } fck || fck < 20 || fck > 90)
-            return Refuse(m, "CONCRETO_SEM_FCK", $"O nome do concreto \"{m.Material.Name}\" não diz a classe (C20 a C90), então falta o f_ck. Ponha a classe no nome do material, por exemplo \"Concreto C30\".");
+            return Refuse(m, "CONCRETO_SEM_FCK", $"O concreto \"{m.Material.Name}\" não tem f_ck entre C20 e C90: informe o f_ck ou a classe nos dados do material, ou ponha a classe no nome, por exemplo \"Concreto C30\".");
         if (m.Section.Bounds is not { } bounds || !m.IsPrismatic)
             return Refuse(m, "SECAO_SEM_DIMENSOES", "A seção não tem as dimensões gravadas (só seções retangulares, T e L).");
         var (b, h) = (bounds.YMax - bounds.YMin, bounds.ZMax - bounds.ZMin);

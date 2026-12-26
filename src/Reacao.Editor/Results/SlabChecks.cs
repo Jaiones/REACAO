@@ -555,9 +555,5 @@ public static partial class SlabChecks
     internal static double WithTopping(Member rib, double width, double topping) =>
         rib.Section.InertiaY > 0 && topping > 0 ? (rib.Section.InertiaY + width * topping * topping * topping / 12) / rib.Section.InertiaY : 1;
 
-    private static double? Fck(Material material) =>
-        ClassName().Match(material.Name) is { Success: true } m ? double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
-
-    [GeneratedRegex(@"^C(\d{2})\b")]
-    private static partial Regex ClassName();
+    private static double? Fck(Material material) => Reacao.Codes.Concrete.ConcreteMemberDesigner.FckOf(material);
 }

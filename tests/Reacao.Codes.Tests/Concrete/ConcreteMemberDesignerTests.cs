@@ -346,10 +346,10 @@ public class ConcreteMemberDesignerTests
     {
         var forces = new Forces([new(0, 0, 0, 150, 0, 0, 0), new(2.5, 0, 0, 0, 0, 120, 0), new(5, 0, 0, -150, 0, 0, 0)]);
         var reference = Assert.Single(new ConcreteMemberDesigner().Check(Model(0.20, 0.50, MemberRole.Beam), forces));
-        StructuralModel Renamed(string name)
+        StructuralModel Renamed(string name, double? fck = null, string? grade = null)
         {
             var model = new StructuralModel();
-            var mat = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial() with { Name = name, Kind = MaterialKind.CastInPlaceConcrete };
+            var mat = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial() with { Name = name, Kind = MaterialKind.CastInPlaceConcrete, Fck = fck, Grade = grade };
             model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 5, 0, 0), new RectangleSection(0.20, 0.50).ToCoreSection(), mat)
             {
                 Design = new MemberDesign { Role = MemberRole.Beam },
@@ -363,6 +363,14 @@ public class ConcreteMemberDesignerTests
         var nameless = Assert.Single(new ConcreteMemberDesigner().Check(Renamed("Concreto da obra"), forces));
         Assert.Equal(CheckStatus.NotChecked, nameless.Status);
         Assert.Contains("Concreto C30", Assert.Single(nameless.Notes, n => n.Id == "CONCRETO_SEM_FCK").Message, StringComparison.Ordinal);
+
+        // Formato 48: o f_ck ou a classe dos dados do material vêm antes do nome; se discordam do nome, vale o dado, com aviso.
+        foreach (var (name, fck, grade, diverges) in new[] { ("Concreto da obra", (double?)30e3, (string?)null, false), ("Concreto da obra", null, "C30", false), ("Concreto C25", 30e3, null, true) })
+        {
+            var r = Assert.Single(new ConcreteMemberDesigner().Check(Renamed(name, fck, grade), forces));
+            Assert.Equal(reference.Checks.Single(k => k.Id == "FLEXAO").Utilization, r.Checks.Single(k => k.Id == "FLEXAO").Utilization, 12);
+            Assert.Equal(diverges, r.Notes.Any(n => n.Id == "CONCRETO_CLASSE_DIVERGE"));
+        }
     }
 
     [Fact]
