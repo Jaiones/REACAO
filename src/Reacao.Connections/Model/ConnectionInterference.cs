@@ -45,6 +45,79 @@ public static class ConnectionInterference
     }
 
     /// <summary>
+    /// Chapas da ligação que cruzam uma barra de outro nó, a menos de <paramref name="radius"/>, que não chega ao nó da
+    /// ligação (achado da Revit, 26/12: a chapa estendida da V1 do galpão IBLab subia pelo banzo inferior da tesoura,
+    /// 12 cm acima). A barra é o sólido de <see cref="ConnectionGeometry.Members"/> a partir do nó dela, sem corte.
+    /// shortcut: só barras com ponta perto do nó; barra que passa perto sem nó vizinho fica de fora, ver quando um modelo pedir.
+    /// </summary>
+    public static IReadOnlyList<(int Part, int Member, double Depth)> Members(StructuralModel model, SteelConnection c, double radius = 0.6)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        if (model.Nodes.FirstOrDefault(n => n.Id == c.Node) is not { } at)
+        {
+            return [];
+        }
+
+        GenericConnection g;
+        try
+        {
+            g = c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c);
+        }
+        catch (ArgumentException)
+        {
+            return [];
+        }
+
+        // Só chapas: enrijecedores ficam dentro do pilar, onde a barra sem corte do nó vizinho entraria sem estar.
+        var ids = g.Operations.OfType<PlateOperation>().Where(p => p.Enabled).Select(p => p.Id).ToHashSet();
+        var plates = Plates(model, g).Where(p => ids.Contains(p.Part))
+            .SelectMany(p => Bodies(p.Faces).Select(f => (p.Part, Faces: f, Vertices: f.SelectMany(x => x).ToList()))).ToList();
+        var found = new List<(int, int, double)>();
+        if (plates.Count == 0)
+        {
+            return found;
+        }
+
+        bool Near(Node n) => n.Id != at.Id && Math.Sqrt(Math.Pow(n.X - at.X, 2) + Math.Pow(n.Y - at.Y, 2) + Math.Pow(n.Z - at.Z, 2)) < radius;
+        foreach (var m in model.Members.Where(m => m.Start.Id != at.Id && m.End.Id != at.Id))
+        {
+            foreach (var end in new[] { m.Start, m.End }.Where(Near))
+            {
+                // A barra como apoiada de uma ligação vazia no nó dela (a que apoia é qualquer outra do nó).
+                if (model.Members.FirstOrDefault(x => x.Id != m.Id && (x.Start.Id == end.Id || x.End.Id == end.Id)) is not { } other)
+                {
+                    continue;
+                }
+
+                IReadOnlyList<PartSolid> solids;
+                try
+                {
+                    solids = [.. ConnectionGeometry.Members(model, new GenericConnection(0, end.Id, other.Id, m.Id, SupportFace.ColumnFlange, []), radius).Where(x => x.Part == -m.Id)];
+                }
+                catch (ArgumentException)
+                {
+                    continue;
+                }
+
+                foreach (var body in solids.SelectMany(s => Bodies(s.Faces)))
+                {
+                    var points = body.SelectMany(x => x).ToList();
+                    foreach (var p in plates)
+                    {
+                        if (Penetration(p.Faces, p.Vertices, body, points) is { } depth && !found.Any(x => x.Item1 == p.Part && x.Item2 == m.Id))
+                        {
+                            found.Add((p.Part, m.Id, depth));
+                        }
+                    }
+                }
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
     /// Enrijecedores de duas ligações no mesmo pilar e na mesma altura (chapa estendida dos dois lados do pilar) são a mesma
     /// chapa de continuidade, como os elementos finitos já contam (<c>ConnectionChecks.SharedStiffeners</c>): não é
     /// interferência. Antes a proposta de pórtico com vigas dos dois lados saía toda reprovada por isso (galeria, 26/12).
