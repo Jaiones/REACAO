@@ -155,7 +155,7 @@
   "comparison.quantity.bucklingfactor": "Fatores de flambagem",
   "analysis.title": "Análise",
   "analysis.engines": "Abrir o painel do OpenSees",
-  "analysis.pending": "O número máximo de iterações do P-Delta e a discretização das barras já existem no motor, mas não no formato do arquivo (pedido ao núcleo, que esta frente não altera). As massas da modal (a partir das cargas) e o caso de rigidez ficam no arquivo e valem no cálculo, mas ainda não têm campo aqui.",
+  "analysis.pending": "As massas da análise modal a partir das cargas (casos e fatores, como g + ψ2·q) e o caso cujo esforço normal entra na rigidez da modal ficam no arquivo e valem no cálculo, mas ainda não têm campo aqui.",
   "analysis.modal": "Análise modal",
   "analysis.modal.modes": "Número de modos",
   "analysis.divisions": "Barras na análise",
