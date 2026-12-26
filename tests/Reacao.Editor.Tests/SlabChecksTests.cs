@@ -30,7 +30,7 @@ public sealed class SlabChecksTests
         return (m, q);
     }
 
-    private static ResultSet Run(StructuralModel m) => AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
+    internal static ResultSet Run(StructuralModel m) => AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
 
     [Fact]
     public void One_way_slab_gets_q_l2_over_8_and_the_steel_of_a_1_m_strip()

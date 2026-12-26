@@ -154,10 +154,17 @@ public static partial class RevitConnections
                 (values["anchor.pitch"], values["anchor.gauge"]) = (2 * plate.AnchorArm, plate.A2);
                 (values["anchor.edge"], values["anchor.end"]) = (plate.A1, plate.Lx / 2 - plate.AnchorArm);
                 texts["anchor.grade"] = b.AnchorSteel;
+                values["weld.leg"] = ColumnBaseDesign.ColumnWeldLeg;
+                if (b.ShearLug is { } lug)
+                    (values["lug.depth"], values["lug.width"], values["lug.thickness"]) = (lug.Depth, lug.Width, lug.Thickness);
                 break;
             case GenericConnection gc:
                 (type, missing) = Refine(model, gc, type, missing);
                 Generic(values, texts, gc);
+                // Quanto a chapa de topo passa da face de cima da viga: é por ela que o Revit põe a altura do conjunto.
+                if (gc.Template == nameof(ClassicTemplates.ExtendedEndPlate) && gc.Operations.OfType<PlateOperation>().FirstOrDefault(o => o.Enabled) is { } end
+                    && model.Members.FirstOrDefault(m => m.Id == gc.SupportedMember) is { } beam && ConnectionChecks.Dimension(beam, "d") is { } depth)
+                    values["plate.above"] = end.At.Z + end.Outline.Max(q => q.V) - depth / 2;
                 break;
         }
 
@@ -253,7 +260,7 @@ public static partial class RevitConnections
         }
     }
 
-    /// <summary>Primeira chapa, primeiro grupo de parafusos, primeira solda e chumbadores, mais as contagens.</summary>
+    /// <summary>Primeira chapa, primeiro grupo de parafusos (e a posição de cada grupo), primeira solda e chumbadores, mais as contagens.</summary>
     private static void Generic(Dictionary<string, double> values, Dictionary<string, string> texts, GenericConnection c)
     {
         var ops = c.Operations.Where(o => o.Enabled).ToList();
@@ -269,6 +276,8 @@ public static partial class RevitConnections
         if (bolts.Count > 0)
         {
             Bolts(values, texts, "bolt", bolts[0].Layout);
+            for (var i = 0; i < bolts.Count; i++)
+                (values[$"bolt.{i + 1}.x"], values[$"bolt.{i + 1}.z"]) = (bolts[i].At.X, bolts[i].At.Z);
         }
 
         if (ops.OfType<WeldOperation>().FirstOrDefault() is { } w)

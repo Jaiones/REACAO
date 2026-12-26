@@ -74,6 +74,7 @@ public static class RevitRebars
             return package;
         var set = results is { HasResults: true } ? results : null;
         var flexure = set is null ? [] : SlabChecks.Flexure(model, set).Where(r => r.Ok).ToDictionary(r => r.Plate);
+        var ribbed = set is null ? [] : SlabChecks.Ribbed(model, set).Where(r => r is { Error: null, FlexureOk: true }).ToDictionary(r => r.Plate);
         var moments = set is null ? null : SlabChecks.Moments(model, set);
         var marks = new Dictionary<(double Level, double Diameter, string Steel, string Shape), string>();
         var perLevel = new Dictionary<double, int>();
@@ -92,7 +93,8 @@ public static class RevitRebars
                 return s;
             // A mesma escolha do módulo de concreto: a maior entre a de cálculo e a mínima, em cada direção e face.
             (double, double, double, double)? required = flexure.TryGetValue(s.Number, out var r) ? (r.AsBottomX, r.AsBottomY, r.AsTopX, r.AsTopY) : null;
-            var found = ConcreteMemberDesigner.SlabRebars(model, s.Number, required, moments);
+            var found = ribbed.TryGetValue(s.Number, out var rib) ? ConcreteMemberDesigner.RibbedRebars(model, s.Number, rib.AsPositive, rib.AsNegative, rib.SolidAs, moments)
+                : ConcreteMemberDesigner.SlabRebars(model, s.Number, required, moments);
             // Laje rebaixada fica na folha do mesmo nível, e a tabela soma por posição.
             var top = s.Outline[0].Z;
             var level = Math.Round(package.Levels.MinBy(l => Math.Abs(l.Elevation - top))?.Elevation ?? top, 2);

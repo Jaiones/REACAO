@@ -12,6 +12,9 @@ internal sealed class ConnectionWriter(Document doc)
 {
     private readonly List<string> _warnings = [];
 
+    /// <summary>Ligações que esta entrega criou, para gravar as medidas quando o Revit montar as peças.</summary>
+    public List<RevitConnection> Created { get; } = [];
+
     public List<string> Apply(IReadOnlyList<RevitConnection> connections)
     {
         var hosts = ModelReader.Bars(doc).Where(b => BarNumbers.Of(b) is not null).GroupBy(b => BarNumbers.Of(b)!.Value).ToDictionary(g => g.Key, g => g.First().Id);
@@ -23,7 +26,6 @@ internal sealed class ConnectionWriter(Document doc)
         var existing = handlers
             .Where(c => BarNumbers.Of(c) is not null).GroupBy(c => BarNumbers.Of(c)!.Value).ToDictionary(g => g.Key, g => g.First());
 
-        var created = 0;
         foreach (var c in connections)
         {
             if (existing.TryGetValue(c.Number, out var here))
@@ -61,7 +63,7 @@ internal sealed class ConnectionWriter(Document doc)
                 BarNumbers.Set(handler, c.Number);
                 step.Commit();
                 types[c.TypeId] = type;
-                created++;
+                Created.Add(c);
             }
             catch (Autodesk.Revit.Exceptions.ApplicationException e)
             {
@@ -70,8 +72,8 @@ internal sealed class ConnectionWriter(Document doc)
             }
         }
 
-        if (created > 0)
-            _warnings.Add($"{created} ligação(ões) criada(s) com as medidas padrão do Revit: acerte chapas e parafusos pelo memorial do Reação. O Revit monta as peças depois de receber; compare de novo o pacote para ver se alguma ficou sem elas.");
+        if (Created.Count > 0)
+            _warnings.Add($"{Created.Count} ligação(ões) criada(s). O Revit monta as peças depois de receber, e então elas ganham as medidas do Reação: compare de novo o pacote para ver o resultado.");
         return _warnings;
     }
 

@@ -1,0 +1,52 @@
+using Reacao.Interop.Revit;
+using Xunit;
+
+namespace Reacao.Interop.Tests;
+
+public class RevitConnectionSizesTests
+{
+    private static Dictionary<string, object> Of(string type, Dictionary<string, double> values) =>
+        RevitConnectionSizes.Of(new RevitConnection(1, type, [1, 2], new RevitPoint(0, 0, 0), values, new Dictionary<string, string>())).ToDictionary(p => p.Name, p => p.Value);
+
+    [Fact]
+    public void Base_plate_uses_total_sizes_and_the_catalog_anchor()
+    {
+        // As medidas que a placa tomou no Revit 2026 em 26/12/2026: 25 x 183 x 367 mm, 4 chumbadores a 287 x 103 mm.
+        var p = Of("Base plate", new() { ["plate.thickness"] = 0.025, ["plate.width"] = 0.183, ["plate.height"] = 0.367, ["anchor.diameter"] = 0.019,
+            ["anchor.pitch"] = 0.287, ["anchor.columns"] = 2, ["anchor.gauge"] = 0.103, ["weld.leg"] = 0.006 });
+        Assert.Equal((1, 25.0, 367.0, 183.0), (p["BaseLayout"], p["BaseThickness"], p["BaseLength"], p["BaseWidth"]));
+        Assert.Equal((2, 287.0, 2, 103.0), (p["RowNumber"], p["RowInterDist"], p["ColumnNumber"], p["ColumnInterDist"]));
+        Assert.Equal(("US Hooked Anchors", 19.05, 6.0), (p["AnchorType"], p["AnchorDiameter"], p["WeldWebValue"]));
+    }
+
+    [Fact]
+    public void End_plate_rows_go_in_up_to_three_groups()
+    {
+        // Chapa de 173 x 322 mm que passa 90 mm da viga de 207: primeira linha a 45 mm da borda, as outras 98,4 e 100,2 abaixo.
+        Dictionary<string, double> values = new() { ["plate.thickness"] = 0.016, ["plate.height"] = 0.322, ["plate.above"] = 0.09, ["bolt.diameter"] = 0.02,
+            ["bolt.gauge"] = 0.1, ["bolt.edge"] = 0.0365, ["bolt.end"] = 0.045, ["bolt.1.z"] = 0.1485, ["bolt.2.z"] = 0.0501, ["bolt.3.z"] = -0.0501 };
+        var p = Of("Single side end plate", values);
+        Assert.Equal((90.0, 45.0, 98.4, 100.2, 78.4), (p["LayoutDist"], p["EdgeDistance"], p["Dist2FirstGr"], p["Dist2SecGr"], p["EndDistance"]));
+        Assert.Equal((1, 1, 1), (p["NoBoltsGr1"], p["NoBoltsGr2"], p["NoBoltsGr3"]));
+
+        // Quatro linhas: as duas do meio num grupo só, com o passo delas.
+        (values["bolt.2.z"], values["bolt.3.z"], values["bolt.4.z"]) = (0.06, -0.03, -0.12);
+        p = Of("Single side end plate", values);
+        Assert.Equal((1, 2, 1, 90.0, 90.0), (p["NoBoltsGr1"], p["NoBoltsGr2"], p["NoBoltsGr3"], p["SpacingGr2"], p["Dist2SecGr"]));
+    }
+
+    [Fact]
+    public void Lap_purlin_plate_places_the_far_bolts_by_the_lap()
+    {
+        var p = Of("Lap purlin plate", new() { ["plate.thickness"] = 0.0063, ["bolt.diameter"] = 0.012, ["bolt.rows"] = 2, ["bolt.pitch"] = 0.04, ["bolt.edge"] = 0.025,
+            ["bolt.end"] = 0.025, ["bolt.1.x"] = 0.035, ["bolt.2.x"] = 0.035, ["bolt.3.x"] = -0.125, ["bolt.4.x"] = -0.125 });
+        Assert.Equal((70.0, 125.0, 2, 40.0), (p["HorizontalDistance"], p["DistanceGroup1"], p["NumBolts"], p["VertIntermDist"]));
+    }
+
+    [Fact]
+    public void Without_sizes_the_connection_keeps_the_revit_ones()
+    {
+        Assert.Empty(Of("Base plate", []));
+        Assert.Empty(Of("Double tube brace gusset", new() { ["plate.thickness"] = 0.01 }));
+    }
+}

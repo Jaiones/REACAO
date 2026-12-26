@@ -146,6 +146,19 @@ public class RevitRebarsTests
     }
 
     [Fact]
+    public void Calculated_ribbed_slab_takes_its_rib_bars()
+    {
+        // Nervuras a cada 50 cm numa faixa de 2 m: quatro nervuras com barra embaixo, a 30 cm da face de cima.
+        var model = SlabChecksTests.RibbedOneWay();
+        var set = SlabChecksTests.Run(model);
+        var slab = RevitRebars.AddTo(RevitExchange.Export(model).Package, model, null, set).Slabs.Single();
+        var ribs = slab.Rebars.MinBy(r => r.Points[0].Z)!;
+        Assert.Equal(0.5, ribs.Spacing, 9);
+        Assert.InRange(ribs.Points[0].Z - (slab.Outline[0].Z - 0.30), 0.015, 0.05);
+        Assert.True(slab.Rebars.Where(r => r.Mark == ribs.Mark).Sum(r => r.Count * Math.PI * r.Diameter * r.Diameter / 4) >= 4 * SlabChecks.Ribbed(model, set).Single().AsPositive);
+    }
+
+    [Fact]
     public void Slabs_of_a_floor_share_the_marks_of_equal_bars()
     {
         // Duas lajes de 4 × 3 m lado a lado, a segunda com abertura, no plano médio z = 3; e uma parede, que não vai.
