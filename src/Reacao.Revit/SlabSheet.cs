@@ -451,21 +451,13 @@ public static class SlabSheet
                 .Select(b => new Place(b, [], Alone(b, [], slab) + (Math.Abs(b.X - slab.X) + Math.Abs(b.Y - slab.Y)) / 10)).ToList()));
         }
 
-        /// <summary>Escolhe o lugar de cada etiqueta e repassa todas, porque as primeiras não sabiam das seguintes.</summary>
+        /// <summary>Escolhe o lugar das etiquetas pelo menor custo entre várias ordens: numa laje cheia, a que escolhe primeiro toma o lugar da que só tinha aquele.</summary>
         public void Arrange()
         {
-            var chosen = new Place?[_labels.Count];
-            for (var (round, changed) = (0, true); changed && round < 8; round++)
-            {
-                changed = false;
-                for (var i = 0; i < chosen.Length; i++)
-                {
-                    var others = chosen.Where((c, k) => k != i && c is not null).ToList();
-                    var best = _labels[i].Places.MinBy(p => p.Alone + others.Sum(o => Clash(p, o!)));
-                    changed |= best != chosen[i];
-                    chosen[i] = best;
-                }
-            }
+            if (_labels.Count == 0)
+                return;
+            var places = _labels.ConvertAll(l => l.Places.OrderBy(p => p.Alone).ToList());
+            var chosen = Enumerable.Range(0, Math.Min(20, places.Count)).Select(first => Choose(places, first)).MinBy(c => c.Cost).Chosen;
 
             foreach (var ((tag, size, _), place) in _labels.Zip(chosen))
             {
@@ -488,11 +480,41 @@ public static class SlabSheet
         private bool OnPaper(Box box) => _slabs.TrueForAll(s => !s.Touches(box, Beam)) && box.X - box.Width / 2 >= _slabs.Min(s => s.X - s.Width / 2) - Outside && box.X + box.Width / 2 <= _slabs.Max(s => s.X + s.Width / 2) + Outside
             && box.Y - box.Height / 2 >= _slabs.Min(s => s.Y - s.Height / 2) - Outside && box.Y + box.Height / 2 <= _slabs.Max(s => s.Y + s.Height / 2) + Outside;
 
+        /// <summary>Uma etiqueta de cada vez, a partir de <paramref name="first"/>, e repassa todas, porque as primeiras não sabiam das seguintes.</summary>
+        private static (double Cost, Place?[] Chosen) Choose(List<List<Place>> places, int first)
+        {
+            var chosen = new Place?[places.Count];
+            for (var (round, changed) = (0, true); changed && round < 8; round++)
+            {
+                changed = false;
+                for (var k = 0; k < chosen.Length; k++)
+                {
+                    var i = (k + first) % chosen.Length;
+                    var others = chosen.Where((c, n) => n != i && c is not null).ToList();
+                    var (best, least) = ((Place?)null, double.MaxValue);
+                    foreach (var place in places[i])
+                    {
+                        // Em ordem do custo sozinho: daqui em diante nenhum ganha.
+                        if (place.Alone >= least)
+                            break;
+                        if (place.Alone + others.Sum(o => Clash(place, o!)) is var cost && cost < least)
+                            (best, least) = (place, cost);
+                    }
+
+                    changed |= best != chosen[i];
+                    chosen[i] = best;
+                }
+            }
+
+            var all = chosen.OfType<Place>().ToList();
+            return (all.Sum(p => p.Alone) + all.Select((p, n) => all.Take(n).Sum(o => Clash(p, o))).Sum(), chosen);
+        }
+
         /// <param name="own">A laje da etiqueta: dentro de outra, a barra parece ser da outra.</param>
         private double Alone(Box box, List<Box> leader, Box own)
         {
             var room = own.Holds(box, Beam) ? 0 : _slabs.Exists(s => s.Holds(box, Beam)) ? 80 : leader.Count > 0 && OnPaper(box) ? 60 : 400;
-            var crossed = 200 * _openings.Count(o => leader.Exists(p => o.Touches(p, 0))) + 10 * _bars.Count(b => leader.SkipLast(1).Any(p => b.Touches(p, 0.5)));
+            var crossed = 400 * _openings.Count(o => leader.Exists(p => o.Touches(p, 0))) + 10 * _bars.Count(b => leader.SkipLast(1).Any(p => b.Touches(p, 0.5)));
             // Perto do cruzamento não se sabe qual das barras a linha aponta.
             var end = leader is [.., var on] ? 60 * Math.Max(0, _bars.Count(b => b.Touches(on, 2)) - 1) : 0;
             return room + crossed + end + 400 * _openings.Count(o => o.Touches(box, 1)) + 100 * _bars.Count(b => b.Touches(box, 0.5))
