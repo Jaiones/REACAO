@@ -72,4 +72,35 @@ public sealed class GalleryDefaultsTests : IDisposable
         var failing = rows.Where(r => r.Result.Status != CheckStatus.Ok).Select(r => $"{r.Section} #{r.Member} {r.Result.Utilization:P0} {string.Join(",", r.Result.Checks.Where(c => c.Utilization > 1).Select(c => c.Id + "@" + c.Combination))}").Distinct().ToList();
         Assert.True(failing.Count == 0, string.Join(" · ", failing));
     }
+
+    [Fact]
+    public async Task Twin_shed_with_gallery_defaults_passes_every_check()
+    {
+        var vm = _s.Vm;
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        g.ShedNavesText = "2";
+        Assert.Equal("Redondo 22,22", g.BraceSection!.Name); // o X da fila do meio reprovava a 138 % em Redondo 15,88
+        Assert.Equal("Ue 300 x 100 x 25 x 3,00", g.PurlinSection!.Name); // a terça do vale, a 111 % na de 2,65 mm
+        Assert.True(g.Generate(), g.Summary);
+
+        Assert.True(vm.Registry.Run("loads.wind"));
+        vm.Wind!.V0 = "30";
+        vm.Wind.GenerateCommand.Execute(null);
+        Assert.Equal("", vm.Wind.Error);
+        await vm.RunAnalysisAsync();
+        Assert.True(vm.HasResults);
+
+        await vm.OpenMemberChecksAsync();
+        var rows = vm.MemberChecks!.Rows;
+        Assert.NotEmpty(rows);
+        var failing = rows.Where(r => r.Result.Status != CheckStatus.Ok).Select(r => $"{r.Section} #{r.Member} {r.Result.Utilization:P0} {string.Join(",", r.Result.Checks.Where(c => c.Utilization > 1).Select(c => c.Id))}").Distinct().ToList();
+        Assert.True(failing.Count == 0, string.Join(" · ", failing));
+
+        g.ShedNavesText = "1";
+        Assert.Equal("Redondo 15,88", g.BraceSection!.Name);
+        Assert.Equal("Ue 300 x 100 x 25 x 2,65", g.PurlinSection!.Name);
+    }
 }
