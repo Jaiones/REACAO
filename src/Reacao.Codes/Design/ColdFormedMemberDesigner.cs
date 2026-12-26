@@ -149,7 +149,7 @@ internal static class ColdFormedMemberDesigner
     /// com k_v = 1,2 (borda livre); flexão composta por 9.9 nos eixos principais.
     /// </summary>
     private static void AngleFlexure(Shape shape, SectionProperties p, SteelGrade steel, MemberDesign design, double length,
-        IReadOnlyList<(string Combination, SectionForces F)> all, double? nt, double? nc, AddCheck add, List<CriteriaIssue> notes)
+        IReadOnlyList<(string Combination, SectionForces F)> all, double? nt, double? nt0, double? nc, AddCheck add, List<CriteriaIssue> notes)
     {
         var (c, s) = (Math.Abs(Math.Cos(p.PrincipalAngle)), Math.Abs(Math.Sin(p.PrincipalAngle)));
         (double M1, double M2) Principal(SectionForces f) => (Math.Abs(f.My) * c + Math.Abs(f.Mz) * s, Math.Abs(f.My) * s + Math.Abs(f.Mz) * c);
@@ -191,7 +191,7 @@ internal static class ColdFormedMemberDesigner
         foreach (var t in all)
         {
             var (q1, q2) = Principal(t.F);
-            var nRd = t.F.N == 0 ? 1.0 : t.F.N > 0 ? nt : nc;
+            var nRd = t.F.N == 0 ? 1.0 : t.F.N > 0 ? (t.F.X <= 1e-6 || t.F.X >= length - 1e-6 ? nt : nt0) : nc;
             if (nRd is null || (q1 == 0 && q2 == 0) || (t.F.N == 0 && (q1 == 0 || q2 == 0)))
                 continue;
             var step = q1 > 0
@@ -242,7 +242,7 @@ internal static class ColdFormedMemberDesigner
 
         var tension = Max(f => f.N);
         var compression = Max(f => -f.N);
-        double? nt = null, nc = null;
+        double? nt = null, nt0 = null, nc = null;
         if (tension.F.N > 0)
         {
             // A_n/A_g e C_t da ligação das pontas pelo critério (tension.netRatio, tension.ct); sem eles, A_n = A_g e C_t = 1.
@@ -250,6 +250,7 @@ internal static class ColdFormedMemberDesigner
             var an = (netRatio ?? 1) * p.Area;
             var step = Nbr14762Members.Tension(p.Area, an, an, netCt ?? 1.0, steel, tension.F.N);
             nt = step.Value;
+            nt0 = given ? Nbr14762Members.Tension(p.Area, p.Area, p.Area, 1.0, steel, tension.F.N).Value : nt;
             add("nbr14762.tracao", "Tração", Nbr14762.Ref("9.6"), tension, step);
             if (given)
                 notes.Add(netSource is null
@@ -317,7 +318,7 @@ internal static class ColdFormedMemberDesigner
                 if (section.Symmetry != SectionSymmetry.MonoX || p.W1 is null || p.W2 is null)
                     notes.Add(new(CriteriaIssueKind.Error, "NBR14762_CANTONEIRA_FLEXAO", $"Flexão e cortante na {shape.Name} de abas desiguais ainda não verificados pela fachada (só força axial).", Nbr14762.Ref("9.8")));
                 else
-                    AngleFlexure(shape, p, steel, design, length, all, nt, nc, add, notes);
+                    AngleFlexure(shape, p, steel, design, length, all, nt, nt0, nc, add, notes);
             }
 
             return;
@@ -539,7 +540,10 @@ internal static class ColdFormedMemberDesigner
         double? worstMv = null, worstNm = null;
         (string C, SectionForces F) atMv = (string.Empty, default!), atNm = (string.Empty, default!);
         CalcStep MomentShear(SectionForces f) => Nbr14762Members.MomentShear(Math.Abs(f.My), (f.My >= 0 ? m0Pos : m0Neg)!.Value, Math.Abs(f.Vz), vRd!.Value);
-        double? AxialRd(double n) => n == 0 ? 1.0 : n > 0 ? nt : nc;
+        // Na flexo-tração (9.9), a área líquida da ligação (A_n) vale nas seções das pontas; fora da região da ligação, sem
+        // furos, A_n0 = A (9.6.2), e o N_t,Rd é o da seção bruta.
+        bool End(double x) => x <= 1e-6 || x >= length - 1e-6;
+        double? AxialRd(SectionForces f) => f.N == 0 ? 1.0 : f.N > 0 ? (End(f.X) ? nt : nt0) : nc;
         double? MajorRd(double my) => my == 0 ? 1.0 : MxRd(my);
         foreach (var (c, f) in all)
         {
@@ -553,7 +557,7 @@ internal static class ColdFormedMemberDesigner
             }
 
             // 9.9 com M_x e M_y; sem força axial, vale para a flexão oblíqua.
-            var nRd = AxialRd(f.N);
+            var nRd = AxialRd(f);
             var mxr = MajorRd(f.My);
             var mzr = f.Mz == 0 ? (double?)null : mzRd;
             var bending = (f.My != 0 ? 1 : 0) + (f.Mz != 0 ? 1 : 0);
@@ -569,7 +573,7 @@ internal static class ColdFormedMemberDesigner
             add("nbr14762.momento-cortante", "Momento e cortante", Nbr14762.Ref("9.8.4"), atMv, MomentShear(atMv.F));
         if (worstNm is not null)
             add("nbr14762.interacao", "Força axial e flexão", Nbr14762.Ref("9.9"), atNm,
-                Nbr14762Members.Combined(atNm.F.N, AxialRd(atNm.F.N)!.Value, atNm.F.My, MajorRd(atNm.F.My)!.Value, atNm.F.Mz, atNm.F.Mz == 0 ? null : mzRd));
+                Nbr14762Members.Combined(atNm.F.N, AxialRd(atNm.F)!.Value, atNm.F.My, MajorRd(atNm.F.My)!.Value, atNm.F.Mz, atNm.F.Mz == 0 ? null : mzRd));
         // M_z (9.8.2 em torno do eixo vertical): o sinal do M_z local não diz de que lado do perfil é a compressão sem a
         // orientação da seção na barra; os dois sentidos são calculados e vale o menor M_Rd, a favor da segurança. M_ℓ e
         // M_dist das faixas finitas sob essa flexão; M_e do Anexo E no U (eixo vertical perpendicular ao de simetria) e de

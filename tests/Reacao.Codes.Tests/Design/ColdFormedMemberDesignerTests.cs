@@ -182,6 +182,13 @@ public class ColdFormedMemberDesignerTests
         var ct = 2.5 * 0.012 / (area / tw - 0.06);
         Assert.Equal(10 / Math.Min(area * 345e3 / 1.10, Math.Min(an * 450e3 / 1.35, ct * an * 450e3 / 1.65)), bolted.Checks.Single(x => x.Id == "nbr14762.tracao").Utilization, 9);
         Assert.Contains(bolted.Notes, n => n.Id == "TRACAO_PELA_LIGACAO");
+
+        // Flexo-tração (9.9) com o momento no meio do vão: fora da região da ligação, A_n0 = A (9.6.2), e o N_t,Rd da
+        // interação é o da seção bruta, min(A·f_y/1,10; A·f_u/1,35; A·f_u/1,65); a área líquida só nas pontas.
+        var bent = Assert.Single(new SteelMemberDesigner(new Ends(cleat)).Check(Model(null),
+            new Forces([new(0, 10, 0, 3, 0, 0, 0), new(3, 10, 0, 0, 0, 4.5, 0), new(6, 10, 0, -3, 0, 0, 0)])));
+        var gross = Math.Min(area * 345e3 / 1.10, area * 450e3 / 1.65);
+        Assert.Equal(10 / gross + bent.Checks.Single(x => x.Id == "nbr14762.flexao.x").Utilization, bent.Checks.Single(x => x.Id == "nbr14762.interacao").Utilization, 6);
         Assert.DoesNotContain(bolted.Notes, n => n.Id == "TRACAO_SEM_FUROS");
 
         var web = Assert.Single(new SteelMemberDesigner().Check(Model(null), forces));
