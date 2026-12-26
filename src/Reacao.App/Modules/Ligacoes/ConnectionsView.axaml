@@ -42,7 +42,8 @@
           </Grid>
         </StackPanel>
         <!-- Faixa do modo Modelo -->
-        <StackPanel Orientation="Horizontal" Height="76" Margin="6,0" IsVisible="{Binding IsModelMode}">
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding IsModelMode}">
+          <StackPanel Orientation="Horizontal" Height="76" Margin="6,0">
           <Border Classes="band">
             <DockPanel>
               <TextBlock DockPanel.Dock="Bottom" Text="{l:Tr connections.band.connections}" Classes="text2 bandTitle" />
@@ -105,9 +106,11 @@
               </CheckBox>
             </DockPanel>
           </Border>
-        </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
         <!-- Faixa do modo Cálculo -->
-        <StackPanel Orientation="Horizontal" Height="76" Margin="6,0" IsVisible="{Binding IsCalcMode}" IsEnabled="{Binding HasSelected}">
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding IsCalcMode}">
+          <StackPanel Orientation="Horizontal" Height="76" Margin="6,0" IsEnabled="{Binding HasSelected}">
           <Border Classes="band">
             <DockPanel>
               <TextBlock DockPanel.Dock="Bottom" Text="{l:Tr connections.band.analysis}" Classes="text2 bandTitle" />
@@ -147,7 +150,8 @@
               <Button Content="{l:Tr connections.memorial.export}" Command="{Binding ExportMemorialCommand}" VerticalAlignment="Center" />
             </DockPanel>
           </Border>
-        </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
       </StackPanel>
     </Border>
 

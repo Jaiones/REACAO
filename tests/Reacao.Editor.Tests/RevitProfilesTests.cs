@@ -167,7 +167,7 @@ public class RevitProfilesTests
 
     [Theory]
     [InlineData("U 150 x 50 x 3,00", CompositeArrangement.DoubleBox, 0, "Perfil Tipo U- Duplo Caixão", "B, D, t")]
-    [InlineData("L 50,80 x 4,76", CompositeArrangement.DoubleTee, 0.008, "Cantoneira - Dupla", "b, d, t")]
+    [InlineData("L 50,80 x 4,76", CompositeArrangement.DoubleTee, 8, "Cantoneira - Dupla", "b, d, t")]
     public void Double_section_goes_to_the_template_family_and_comes_back(string profile, CompositeArrangement arrangement, double gap, string family, string parameters)
     {
         var composite = new CompositeSection(RevitExchange.ProfileOf(profile)!, arrangement, CompositeConnection.Welded, new CompositeData { Separation = gap });
@@ -183,7 +183,7 @@ public class RevitProfilesTests
         Assert.Equal(family, recipe.Family);
         Assert.Equal(parameters, string.Join(", ", recipe.Parameters.Keys.Order(StringComparer.Ordinal)));
         if (gap > 0)
-            Assert.Equal(gap, recipe.Derived["Distancia entre Perfis"], 9);
+            Assert.Equal(gap / 2000, recipe.Derived["Distancia entre Perfis"], 9);
 
         // O tipo criado no Revit volta com o mesmo nome e dá a mesma seção dupla.
         var back = RevitProfiles.Import(package with { Sections = [new(type.Name, family) { Parameters = recipe.Parameters }] }).Model.GetMember(1).Section;

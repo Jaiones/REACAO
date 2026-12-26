@@ -130,7 +130,7 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
             Width = 1080,
             Height = 720,
             MinWidth = 760,
-            MinHeight = 520,
+            MinHeight = 440,
             ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = view,
@@ -227,6 +227,8 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
     /// </summary>
     public static Window Escapable(Window window)
     {
+        Reacao.App.Views.WindowFit.ToScreen(window); // diálogo maior que a tela (125 % ou 150 %) encolhe para caber
+
         window.KeyDown += (_, e) =>
         {
             if (e.Key == Avalonia.Input.Key.Escape && !e.Handled)

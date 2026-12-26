@@ -401,7 +401,6 @@
   "properties.header.panels": "PANELS ({0})",
   "properties.panel.area": "Area",
   "properties.panel.distribution": "Distribution",
-  "properties.panel.load": "q in active case",
   "panel.mode.two": "Two-way",
   "panel.mode.x": "One-way, span along X",
   "panel.mode.y": "One-way, span along Y",

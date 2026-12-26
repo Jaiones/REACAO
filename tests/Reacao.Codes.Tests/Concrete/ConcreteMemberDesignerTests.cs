@@ -81,6 +81,20 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void Viga_estreita_ou_sem_travamento_lateral_fica_com_pendencia()
+    {
+        // NBR 6118:2023, 13.2.2 (bw ≥ 12 cm) e 15.10 (b ≥ ℓ0/50 e b ≥ βfl·h, βfl = 0,40 retangular, Tabela 15.1).
+        var forces = new Forces([new(0, 0, 0, 10, 0, -5, 0), new(1, 0, 0, -10, 0, -5, 0)]);
+        Assert.Contains(new ConcreteMemberDesigner().Check(Model(0.10, 0.30, MemberRole.Beam, 1), forces).Single().Notes, i => i.Id == "VIGA_ESTREITA" && PendingChecks.IsPending(i));
+        // 15 × 60 sem laje: 0,4·0,60 = 24 cm > 15 cm.
+        var slender = Assert.Single(new ConcreteMemberDesigner().Check(Model(0.15, 0.60, MemberRole.Beam, 1), forces).Single().Notes, i => i.Id == "INSTABILIDADE_LATERAL");
+        Assert.True(PendingChecks.IsPending(slender));
+        Assert.Contains("24 cm", slender.Message);
+        // 25 × 60 com vão de 1 m: 25 ≥ 24 e 25 ≥ 100/50, sem pendência.
+        Assert.DoesNotContain(new ConcreteMemberDesigner().Check(Model(0.25, 0.60, MemberRole.Beam, 1), forces).Single().Notes, i => i.Id is "INSTABILIDADE_LATERAL" or "VIGA_ESTREITA");
+    }
+
+    [Fact]
     public void Viga_que_nem_com_armadura_dupla_fecha_reprova_so_ela()
     {
         // Viga 12 × 14 com 50 kN·m (caso de IFC pré-dimensionado): pede armadura dupla, mas d' passa da linha neutra limite

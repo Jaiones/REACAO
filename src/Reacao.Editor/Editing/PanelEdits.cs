@@ -39,7 +39,12 @@ public static class PanelEdits
     /// parede, com o sinal dando o sentido), somada às que já houver.
     /// </summary>
     public static EditCommand AddLoad(int panelId, int caseKey, double value, LoadDirection direction = LoadDirection.GlobalZ) =>
-        new("edit.addPanelLoad", d => value == 0 || !d.LoadPanels.ContainsKey(panelId) ? d : AddLoadTo(d, caseKey, panelId, value, direction), panelId);
+        AddLoad([panelId], caseKey, value, direction);
+
+    /// <summary>A mesma carga em vários panos, num passo de desfazer (as duas águas da cobertura de uma vez).</summary>
+    public static EditCommand AddLoad(IReadOnlyCollection<int> panelIds, int caseKey, double value, LoadDirection direction = LoadDirection.GlobalZ) =>
+        new("edit.addPanelLoad", d => value == 0 ? d
+            : panelIds.Where(d.LoadPanels.ContainsKey).Aggregate(d, (x, id) => AddLoadTo(x, caseKey, id, value, direction)), panelIds.Count);
 
     /// <summary>Inverte o sentido da carga de pano na posição <paramref name="index"/> do caso.</summary>
     public static EditCommand FlipLoad(int caseKey, int index) =>

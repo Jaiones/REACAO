@@ -21,13 +21,14 @@ public static class FoundationsWindow
             Title = Localizer.Instance["foundations.title"],
             Width = 1000,
             Height = 720,
-            MinWidth = 800,
-            MinHeight = 480,
+            MinWidth = 760,
+            MinHeight = 440,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new FoundationsView { DataContext = vm },
         };
         window.Closed += (_, _) => _open = null;
         _open = window;
+        Reacao.App.Views.WindowFit.ToScreen(window);
         window.Show(owner);
         return window;
     }

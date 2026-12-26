@@ -28,5 +28,8 @@ public sealed partial class MainWindowViewModel
         if (!failed && entries.Count > 0)
             Session.History.Execute(Reacao.Editor.Editing.PropertyEdits.ReplaceGenerated(entries));
         Session.History.Commit();
+        // O resumo e os avisos ficam no fim do painel, fora da vista: a barra diz que gerou e onde ler (percurso de 26/12).
+        Message = _l.Format("wind.applied", Session.Document.LoadCases.Count(c => c.Nature == Reacao.Core.Model.LoadNature.Wind),
+            failed ? 0 : entries.Count);
     }
 }

@@ -95,7 +95,6 @@ public sealed class IfcToPdfConversationTests
     {
         var dir = Directory.CreateTempSubdirectory("ifc-pdf-").FullName;
         var log = new List<string>();
-        var exits = new List<string>();
         try
         {
             var ifc = Path.Combine(dir, "arquitetura.ifc");
@@ -139,18 +138,18 @@ public sealed class IfcToPdfConversationTests
             var checks = Read(p => DesignTools.Checks(p, limite: 1000));
             log.Add($"verificações: {Summary(checks)}; fora: {string.Join(" | ", checks.Fora ?? [])}");
             var failing = checks.Barras.Where(b => b.Situacao == "não atende").Select(b => b.No).ToList();
+            // "Por que não passa e como faço passar?": o programa refaz o cálculo com perfis da família (aço) ou com a altura
+            // maior (concreto retangular); o usuário escolhe a primeira opção que atende, e a operação pronta vai para a proposta.
+            foreach (var id in failing)
+            {
+                var how = Read(p => DesignTools.HowToPass(id, path: p));
+                var pick = how.Opcoes.FirstOrDefault(o => o.Situacao != "não atende");
+                log.Add($"como passar {id}: {(pick is null ? how.Aviso : pick.Perfil)}");
+                Assert.NotNull(pick);
+                Approve(s, "[" + pick.Proposta + "]");
+            }
             if (material == "aco")
             {
-                // "Por que não passa e como faço passar?": o programa refaz o cálculo com perfis da família; o usuário escolhe
-                // a primeira opção que atende, e a operação pronta vai para a proposta.
-                foreach (var id in failing)
-                {
-                    var how = Read(p => DesignTools.HowToPass(id, path: p));
-                    var pick = how.Opcoes.FirstOrDefault(o => o.Situacao != "não atende");
-                    log.Add($"como passar {id}: {(pick is null ? how.Aviso : pick.Perfil)}");
-                    if (pick is not null)
-                        Approve(s, "[" + pick.Proposta + "]");
-                }
                 // "As lajes travam as vigas": as vigas com pendência de travamento ganham travamentos a cada terço, ditados pelo usuário
                 // "Flecha das vigas L/350": o limite é do usuário (a nota da barra só cita a Tabela B.1).
                 var beams2 = s.Document.Members.Values.Where(m => m.Start.Z == m.End.Z).Select(m => m.Id);
@@ -163,15 +162,6 @@ public sealed class IfcToPdfConversationTests
                 Assert.True(second.Apply(s.History, [0]));
                 var pending = Read(p => DesignTools.Checks(p, limite: 1000)).Barras.Where(b => b.Situacao == "atende com pendência").ToList();
                 log.Add($"pendências: {string.Join(" | ", pending.SelectMany(b => b.Notas).Select(n => n[..Math.Min(70, n.Length)]).Distinct())}");
-            }
-            else
-            {
-                // Concreto não tem "como passar": o usuário dita a seção maior (saída se não souber: Resultados > Detalhar concreto).
-                if (failing.Count > 0)
-                    Approve(s, $$"""[{"tipo":"trocar_secao","barras":[{{string.Join(",", failing)}}],"secao":"Ret 20x50"}]""");
-                log.Add($"trocar_secao Ret 20x50 em {string.Join(",", failing)}");
-                if (failing.Count > 0)
-                    exits.Add("seção maior das vigas de concreto que reprovam, se o usuário não a der (Modelo > Tipo de barra)");
             }
             checks = Read(p => DesignTools.Checks(p, limite: 1000));
             log.Add($"verificações depois: {Summary(checks)}");
@@ -279,9 +269,6 @@ public sealed class IfcToPdfConversationTests
             var file = pdf.Gravados.Single();
             Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(file), 0, 4));
             log.Add($"pdf: {new FileInfo(file).Length} bytes");
-            log.AddRange(exits.Select(e => "saída: " + e));
-            // Onde o usuário sai da conversa (docs/assistente-baterias.md, "Projeto de ponta a ponta"): a lista não pode crescer sem a documentação.
-            Assert.Equal(material == "concreto" ? 1 : 0, exits.Count);
         }
         finally
         {
