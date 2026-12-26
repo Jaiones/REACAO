@@ -86,7 +86,7 @@ public sealed class EditSequencePropertyTests(ITestOutputHelper output)
         return bad;
     }
 
-    private static (string Name, EditCommand? Edit) Edit(ModelDocument d, Random r)
+    internal static (string Name, EditCommand? Edit) Edit(ModelDocument d, Random r)
     {
         double U(double a, double b) => a + (b - a) * r.NextDouble();
         T? Pick<T>(IEnumerable<T> all) => all.ToList() is { Count: > 0 } l ? l[r.Next(l.Count)] : default;
