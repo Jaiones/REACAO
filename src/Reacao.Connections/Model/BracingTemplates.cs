@@ -1838,6 +1838,13 @@ public static partial class BracingTemplates
                 }
             }
 
+            // Treliça leve de U: banzo U deitado com diagonais e montantes U encaixados entre as abas, soldados nelas.
+            if (!taken.Contains(node.Id))
+            {
+                ChannelTruss(model, forces, node.Id, here, existing, created, keys, ref next);
+                ChannelEnds(model, node.Id, here, existing, created, keys, ref next);
+            }
+
             // Montante (tubo, cantoneira ou 2L) sobre pilar tubular ou I mais baixo, em linha e com outra seção (o montante de
             // ponta da treliça apoiada no topo do pilar): chapa de topo no pilar. As outras barras do nó vão para a cartela.
             if (here.FirstOrDefault(m => m.Design?.Role == MemberRole.Column && BracingDesign.Footprint(m) is { Tube: true } or { Shape: BraceShape.ISection }

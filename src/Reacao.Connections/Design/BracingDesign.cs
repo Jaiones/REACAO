@@ -1937,6 +1937,57 @@ public static class BracingDesign
                 return (name.Length > 0 ? name : null, Flag(Parts.Close(root), forces, stub.Brace, c.Node), null);
             }
 
+            if (BracingTemplates.ReadChannelEnd(model, c) is { } ue)
+            {
+                var ends = forces.Combinations.Where(k => k.Ultimate).Select(k => (k.Name, S: forces.Stations(ue.Chord.Id, k.Name))).Where(x => x.S.Count > 0)
+                    .Select(x => (x.Name, F: ue.Chord.Start.Id == c.Node ? x.S[0] : x.S[^1])).ToList();
+                if (ends.Count == 0)
+                {
+                    return (null, null, $"Ligação {c.Id}: sem esforços no banzo.");
+                }
+
+                var worst = ends.MaxBy(x => x.F.N * x.F.N + x.F.Vy * x.F.Vy + x.F.Vz * x.F.Vz);
+                var r = Math.Sqrt(worst.F.N * worst.F.N + worst.F.Vy * worst.F.Vy + worst.F.Vz * worst.F.Vz);
+                // U deitado: alma no y local (cortante V_y na alma), abas no z local (V_z nas abas).
+                var trail = ChannelEndDesign.Check(Section(ue.Chord)!, ue.Chord.Material, ue.Leg, ue.Contour, r,
+                    ends.Max(x => Math.Abs(x.F.Vy)), ends.Max(x => Math.Abs(x.F.Vz)), c.Id);
+                var moment = ends.Max(x => Math.Max(Math.Abs(x.F.My), Math.Max(Math.Abs(x.F.Mz), Math.Abs(x.F.T))));
+                if (moment > 0.5)
+                {
+                    trail.Add(new CalcStep
+                    {
+                        Id = Prefix + ".esforcos",
+                        Title = "Esforços não verificados",
+                        Value = moment,
+                        Unit = "kN·m",
+                        Comment = "A ponta do banzo soldada no pilar só verifica normal e cortantes; momento ou torção na ponta pedem a ponta rotulada no modelo ou outra ligação.",
+                        Verdict = new TrailVerdict(false, 99),
+                    });
+                    Parts.Close(trail);
+                }
+
+                return (worst.Name, trail, null);
+            }
+
+            if (BracingTemplates.ReadChannelJoint(model, c) is { } uj)
+            {
+                var axis = BracingTemplates.Direction(uj.Chord, c.Node);
+                var webs = uj.Webs.Select(x =>
+                {
+                    var (name, tension, compression) = GoverningAxial(forces, x.Brace, c.Node);
+                    var cos = Reacao.Core.Model.Vector3.Dot(BracingTemplates.Direction(x.Brace, c.Node), axis);
+                    return (Name: name, F: new ChannelWebForce(x.Brace.Id, Section(x.Brace)!, x.Brace.Material, Math.Sqrt(Math.Max(0, 1 - cos * cos)), x.Web, tension, compression));
+                }).ToList();
+                var trail = ChannelJointDesign.Check(Section(uj.Chord)!, uj.Chord.Material, webs.Select(w => w.F).ToList(), c.Id);
+                foreach (var x in uj.Webs)
+                {
+                    trail = Flag(trail, forces, x.Brace, c.Node);
+                }
+
+                var worst = webs.MaxBy(w => Math.Max(w.F.Tension, w.F.Compression)).Name;
+                return (worst.Length > 0 ? worst : null, trail, null);
+            }
+
             if (BracingTemplates.ReadTensionBolt(model, c) is { } bolt)
             {
                 var (name, tension, compression) = GoverningAxial(forces, bolt.Brace, c.Node);
