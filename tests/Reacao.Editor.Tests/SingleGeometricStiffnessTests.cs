@@ -1,3 +1,4 @@
+using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Results;
@@ -84,5 +85,16 @@ public sealed class SingleGeometricStiffnessTests
         Assert.False(set.HasErrors, string.Join("; ", set.Messages.Select(x => x.Text)));
         var warning = Assert.Single(set.Messages, x => x.Code == "PDELTA_RIGIDEZ_UNICA_COMPRESSAO");
         Assert.Contains("\"GV\"", warning.Text);
+    }
+
+    [Fact]
+    public void Option_goes_to_the_file_only_when_on()
+    {
+        var off = new StructuralModel { Analysis = new AnalysisSettings { PDelta = new PDeltaSettings { Enabled = true } } };
+        Assert.DoesNotContain("singleGeometricStiffness", ModelFile.ToJson(off));
+        var on = new StructuralModel { Analysis = new AnalysisSettings { PDelta = new PDeltaSettings { Enabled = true, SingleGeometricStiffness = true } } };
+        var json = ModelFile.ToJson(on);
+        Assert.Contains("\"singleGeometricStiffness\": true", json);
+        Assert.True(ModelFile.FromJson(json, out _).Analysis.PDelta.SingleGeometricStiffness);
     }
 }

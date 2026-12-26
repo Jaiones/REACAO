@@ -44,6 +44,7 @@ public sealed record PDeltaSettings
     /// casos, que então se somam (como o caso de P-Delta do SAP2000/ETABS): bem mais rápido, aproximado onde a combinação
     /// comprime mais um pilar que a de referência. Falso (padrão): cada combinação itera o próprio P-Delta.
     /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] // desligado não muda o arquivo
     public bool SingleGeometricStiffness { get; init; }
 }
 
