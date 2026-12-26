@@ -134,7 +134,14 @@ public static partial class SteelSheet
             Draw($"Elevação {(along.IsAlmostEqualTo(XYZ.BasisX) ? "frontal" : "lateral")}", () => Elevation(doc, steel, along, area.Width, warnings));
         Draw("Vista 3D", () => Isometric(doc, steel, half));
         foreach (var truss in steel.Pieces.Trusses)
-            Draw($"Treliça {truss.Mark}", () => Truss(doc, steel, truss, area.Width, warnings));
+        {
+            var close = false;
+            Draw($"Treliça {truss.Mark}", () => Truss(doc, steel, truss, area.Width, warnings, ref close));
+            // Painéis curtos demais para as marcas: o começo da treliça sai outra vez, ampliado.
+            if (close)
+                Draw($"Treliça {truss.Mark}, trecho", () => Truss(doc, steel, truss, half, warnings, ref close));
+        }
+
         foreach (var braces in FlyBraces(steel))
             Draw($"Mãos-francesas {braces.Marks}", () => Braces(doc, steel, braces, half, warnings));
 
@@ -307,8 +314,10 @@ public static partial class SteelSheet
         return view;
     }
 
-    private static View Truss(Document doc, Structure steel, RevitSteelTruss truss, double wide, List<string> warnings)
+    /// <param name="close">Entra verdadeiro para desenhar só o começo, em 1:20; sai verdadeiro quando os painéis não deixam lugar às marcas das almas, que ficam para esse trecho.</param>
+    private static View Truss(Document doc, Structure steel, RevitSteelTruss truss, double wide, List<string> warnings, ref bool close)
     {
+        var part = close;
         var shown = truss.Bars.Select(b => steel.Bars[b]).ToList();
         var corners = shown.SelectMany(Corners).ToList();
         var chord = truss.Bars.Where(b => steel.Pieces.Roles[b] is RevitSteelRole.TopChord or RevitSteelRole.BottomChord).Select(b => ModelReader.EndsOf(steel.Bars[b])!.Value).MaxBy(e => e.Start.DistanceTo(e.End));
@@ -317,15 +326,44 @@ public static partial class SteelSheet
         if (along.X < -1e-6 || (Math.Abs(along.X) < 1e-6 && along.Y < 0))
             along = -along;
         var look = XYZ.BasisZ.CrossProduct(along);
-        var title = $"Treliça {truss.Mark}{(truss.Equal.Count > 1 ? $" ({truss.Equal.Count}x)" : "")}";
+        var chords = shown.FindAll(b => steel.Pieces.Roles[BarNumbers.Of(b)!.Value] is RevitSteelRole.TopChord or RevitSteelRole.BottomChord);
+        var webs = shown.Except(chords).ToList();
+        if (part)
+        {
+            // Até o último montante que cabe; os banzos passam do recorte e saem cortados.
+            const int Detail = 20;
+            var end = corners.Min(p => p.DotProduct(along)) + Paper(wide - 40) * Detail;
+            webs = webs.FindAll(b => Corners(b).Max(p => p.DotProduct(along)) < end);
+            shown = [.. chords, .. webs];
+            corners = [.. webs.SelectMany(Corners)];
+        }
+
+        var title = $"Treliça {truss.Mark}{(part ? ", trecho" : truss.Equal.Count > 1 ? $" ({truss.Equal.Count}x)" : "")}";
         var view = Section(doc, title, along, corners, corners.Min(p => p.DotProduct(look)), Extent(corners, look) + ModelReader.ToFeet(0.1));
-        view.Scale = ScaleFor(Extent(corners, along), wide - 40, 10, 20, 25, 50, 75, 100, 125, 150);
+        view.Scale = part ? 20 : ScaleFor(Extent(corners, along), wide - 40, 10, 20, 25, 50, 75, 100, 125, 150);
         Frame(doc, view, steel, shown, corners, 26, warnings);
-        // As dos banzos por fora da treliça.
+        var stops = webs.Where(b => steel.Pieces.Roles[BarNumbers.Of(b)!.Value] == RevitSteelRole.Vertical).Select(b => Middle(Corners(b)).DotProduct(along)).Order().ToList();
+        close = !part && stops.Count > 2 && Millimeters((stops[^1] - stops[0]) / (stops.Count - 1)) / view.Scale < 15;
+        if (close)
+            shown = [.. shown.Except(webs)];
+        // As dos banzos por fora da treliça e, no trecho, no meio do que aparece deles.
         var low = truss.Bars.Where(b => steel.Pieces.Roles[b] == RevitSteelRole.BottomChord).Select(b => steel.Bars[b]).ToList();
-        Tag(doc, view, Sparse(steel, shown.Except(low), along, ModelReader.ToFeet(0.024 * view.Scale)), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings);
-        Tag(doc, view, low, BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings, below: true);
-        var posts = truss.Bars.Where(b => steel.Pieces.Roles[b] == RevitSteelRole.Vertical).Select(b => steel.Bars[b]).ToList();
+        Tag(doc, view, Sparse(steel, shown.Except(part ? chords : low), along, ModelReader.ToFeet(0.024 * view.Scale)), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings);
+        if (part)
+        {
+            foreach (var bar in chords)
+            {
+                var (from, to) = ModelReader.EndsOf(bar)!.Value;
+                if ((Middle(corners) - from).DotProduct(along) / (to - from).DotProduct(along) is > 0 and < 1 and var at)
+                    Tag(doc, view, [bar], BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, at, warnings, below: low.Contains(bar));
+            }
+        }
+        else
+        {
+            Tag(doc, view, low, BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings, below: true);
+        }
+
+        var posts = webs.FindAll(b => steel.Pieces.Roles[BarNumbers.Of(b)!.Value] == RevitSteelRole.Vertical);
         Chain(doc, view, posts, corners, along, -XYZ.BasisZ, warnings);
         SheetArrange.Labels(doc, view);
         return view;
