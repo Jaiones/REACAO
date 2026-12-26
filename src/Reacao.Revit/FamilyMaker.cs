@@ -77,6 +77,7 @@ internal static class FamilyMaker
         family.OwnerFamily.get_Parameter(BuiltInParameter.FAMILY_STRUCT_MATERIAL_TYPE)?.Set((int)StructuralMaterialType.Steel);
         using var plane = Plane.CreateByNormalAndOrigin(XYZ.BasisX, new XYZ(left, 0, 0));
         using var sketch = SketchPlane.Create(family, plane);
+        var solids = new List<Extrusion>();
         foreach (var loop in section.Contour)
         {
             using var profile = new CurveArrArray();
@@ -88,8 +89,34 @@ internal static class FamilyMaker
             family.Regenerate();
             foreach (var (x, end) in new[] { (left, first), (right, last) })
                 family.FamilyCreate.NewAlignment(plan, end.GetReference(), FaceAt(solid, x));
-            if (manager.get_Parameter(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM) is { } material && solid.get_Parameter(BuiltInParameter.MATERIAL_ID_PARAM) is { } own)
-                manager.AssociateElementParameterToFamilyParameter(own, material);
+            solids.Add(solid);
+        }
+
+        family.Regenerate();
+        if (manager.get_Parameter(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM) is not { } material)
+            return;
+        // O tipo novo nasce sem material, e o Revit não liga o do sólido a um parâmetro vazio. Se ainda recusar, a barra só perde a cor do material: o
+        // material estrutural dela vai na instância.
+        using var materials = new FilteredElementCollector(family);
+        if (materials.OfClass(typeof(Material)).FirstElementId() is { } any && any != ElementId.InvalidElementId)
+            Attempt(() => manager.Set(material, any));
+        foreach (var solid in solids)
+            Attempt(() => manager.AssociateElementParameterToFamilyParameter(solid.get_Parameter(BuiltInParameter.MATERIAL_ID_PARAM), material));
+
+        void Attempt(Action change)
+        {
+            using var attempt = new SubTransaction(family);
+            attempt.Start();
+            try
+            {
+                change();
+                family.Regenerate();
+                attempt.Commit();
+            }
+            catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
+            {
+                attempt.RollBack();
+            }
         }
     }
 

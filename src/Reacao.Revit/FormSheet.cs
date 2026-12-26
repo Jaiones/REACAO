@@ -564,7 +564,9 @@ public static class FormSheet
     private static double Meters(double feet) => ModelReader.ToMeters(feet);
 
     /// <summary>Cadeia de cotas por <paramref name="origin"/>; só fica se cada trecho der a medida pedida.</summary>
-    internal static bool Dimension(Document doc, View view, List<(double At, Reference Reference)> stops, XYZ along, XYZ side, XYZ origin)
+    /// <param name="steel">Cotas em milímetros, como nas folhas de estrutura metálica.</param>
+    /// <param name="tried">Recebe o que o Revit respondeu quando a cadeia não fica.</param>
+    internal static bool Dimension(Document doc, View view, List<(double At, Reference Reference)> stops, XYZ along, XYZ side, XYZ origin, bool steel = false, ISet<string>? tried = null)
     {
         using var attempt = new SubTransaction(doc);
         attempt.Start();
@@ -575,7 +577,7 @@ public static class FormSheet
             origin = InPlane(view, origin);
             using var line = Line.CreateBound(origin, origin + along);
             // Azul claro, como as cotas da folha do João.
-            var style = DimensionStyle(doc, "Reação forma cm", 0.1, 0xC8A000);
+            var style = steel ? DimensionStyle(doc, "Reação aço mm", 1, 0xC8A000, millimeters: true) : DimensionStyle(doc, "Reação forma cm", 0.1, 0xC8A000);
             // Linha de chamada curta, presa à de cota: a que vai até a face cobriria o contorno das peças e as etiquetas.
             style.get_Parameter(BuiltInParameter.DIM_WITNS_LINE_CNTRL)?.Set(1);
             style.get_Parameter(BuiltInParameter.DIM_WITNS_LINE_EXTENSION_BELOW)?.Set(Paper(2));
@@ -596,10 +598,13 @@ public static class FormSheet
                 attempt.Commit();
                 return true;
             }
+
+            tried?.Add($"medidas {string.Join(" ", values.Select(v => $"{Millimeters(v ?? 0):0}"))} em vez de {string.Join(" ", wanted.Select(w => $"{Millimeters(w):0}"))}");
         }
         catch (Exception e) when (e is InvalidOperationException or Autodesk.Revit.Exceptions.ApplicationException)
         {
             // Face que não se cota nesta direção: quem chamou tenta de outro jeito ou avisa.
+            tried?.Add(e.Message.TrimEnd('.'));
         }
 
         attempt.RollBack();
