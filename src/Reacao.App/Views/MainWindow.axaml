@@ -59,7 +59,8 @@
       </Border>
 
       <!-- Nome do projeto e situação dos resultados -->
-      <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="12" IsHitTestVisible="False">
+      <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="12" IsHitTestVisible="False" ClipToBounds="True"
+                  Margin="12,0">
         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
           <TextBlock Text="{Binding ProjectName}" FontWeight="Medium" VerticalAlignment="Center" />
           <Ellipse Width="7" Height="7" Fill="{DynamicResource R.Accent}" IsVisible="{Binding IsDirty}" VerticalAlignment="Center" />
@@ -116,7 +117,8 @@
       <!-- Recolher a faixa (tela baixa: ela recolhe sozinha abaixo de 640 pontos de altura) -->
       <Button DockPanel.Dock="Right" Classes="flat" Padding="8,2" VerticalAlignment="Center" Command="{Binding Ribbon.ToggleCollapsedCommand}"
               ToolTip.Tip="{l:Tr ribbon.collapse.tip}" Content="{Binding Ribbon.CollapseGlyph}" FontSize="12" />
-      <ItemsControl ItemsSource="{Binding Ribbon.Tabs}">
+      <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+        <ItemsControl ItemsSource="{Binding Ribbon.Tabs}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>
@@ -130,14 +132,16 @@
             </Grid>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
-      </ItemsControl>
+        </ItemsControl>
+      </ScrollViewer>
       </DockPanel>
     </Border>
 
     <!-- Faixa de comandos da aba ativa -->
     <Border DockPanel.Dock="Top" Height="82" IsVisible="{Binding Ribbon.IsBandVisible}" Background="{DynamicResource R.Bg1}" BorderThickness="0,0,0,1"
             BorderBrush="{DynamicResource R.Line}" Padding="10,0">
-      <ItemsControl ItemsSource="{Binding Ribbon.SelectedTab.Groups}" VerticalAlignment="Center">
+      <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+        <ItemsControl ItemsSource="{Binding Ribbon.SelectedTab.Groups}" VerticalAlignment="Center">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>
@@ -240,7 +244,8 @@
             </StackPanel>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
-      </ItemsControl>
+        </ItemsControl>
+      </ScrollViewer>
     </Border>
 
     <!-- Barra de status -->
@@ -255,7 +260,8 @@
         </StackPanel>
 
         <!-- Ajudas de desenho e de exibição, junto das unidades -->
-        <ItemsControl DockPanel.Dock="Right" ItemsSource="{Binding StatusBar.Toggles}" VerticalAlignment="Center" Margin="0,0,8,0">
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" DockPanel.Dock="Right" Margin="0,0,8,0">
+        <ItemsControl ItemsSource="{Binding StatusBar.Toggles}" VerticalAlignment="Center">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
@@ -275,6 +281,7 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
+        </ScrollViewer>
 
         <!-- À esquerda: leitura do cursor ou da sonda, caixa de coordenadas e a mensagem, que encolhe com reticências -->
         <DockPanel VerticalAlignment="Center">

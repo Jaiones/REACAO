@@ -75,6 +75,34 @@ public sealed class IfcPlanCutTests
         Assert.Equal((null, null), (upper.LoadBearing, upper.IsExternal));
     }
 
+    /// <summary>
+    /// Sanca de 2,60 a 3,10 m no térreo (parede que não desce ao piso): fica no desenho, mas sem eixo, para a proposta não
+    /// pôr viga nem pilar sobre ela (no Duplex da buildingSMART virava pilar no meio da sala).
+    /// </summary>
+    [Fact]
+    public void Wall_that_starts_above_the_cut_has_no_axis()
+    {
+        var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc")).Replace("ENDSEC;\nEND-ISO", """
+            #910=IFCWALL('3aB2cD3eF4gH5iJ6kL7mN8',$,'Sanca',$,$,#911,#913,$,.SOLIDWALL.);
+            #911=IFCLOCALPLACEMENT(#15,#912);
+            #912=IFCAXIS2PLACEMENT3D(#914,$,$);
+            #914=IFCCARTESIANPOINT((0.,0.,2600.));
+            #913=IFCPRODUCTDEFINITIONSHAPE($,$,(#915));
+            #915=IFCSHAPEREPRESENTATION(#4,'Body','SweptSolid',(#916));
+            #916=IFCEXTRUDEDAREASOLID(#917,#6,#38,500.);
+            #917=IFCRECTANGLEPROFILEDEF(.AREA.,$,#918,3000.,120.);
+            #918=IFCAXIS2PLACEMENT2D(#919,$);
+            #919=IFCCARTESIANPOINT((1500.,2000.));
+            #920=IFCRELCONTAINEDINSPATIALSTRUCTURE('4aB2cD3eF4gH5iJ6kL7mN8',$,$,$,(#910),#14);
+            ENDSEC;
+            END-ISO
+            """.Replace("\r", "", StringComparison.Ordinal), StringComparison.Ordinal);
+        var plan = IfcPlanCut.Read(text);
+        Assert.Contains(plan.Lines, l => l.Element == "3aB2cD3eF4gH5iJ6kL7mN8"); // desenhada, cortada no meio da altura
+        Assert.DoesNotContain(plan.Walls, w => w.Element == "3aB2cD3eF4gH5iJ6kL7mN8");
+        Assert.Single(plan.Walls, w => w.Storey == "Térreo");
+    }
+
     [Fact]
     public void Non_convex_face_gives_one_segment_per_crossing_pair()
     {

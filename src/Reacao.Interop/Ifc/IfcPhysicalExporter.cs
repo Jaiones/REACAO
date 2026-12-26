@@ -107,7 +107,12 @@ public static class IfcPhysicalExporter
             if (length <= 0)
                 continue;
             // Placement: z ao longo da barra (direção da extrusão), x no y local; o v do perfil cai então no z local.
-            var placement = Place(new Vector3(m.Start.X, m.Start.Y, m.Start.Z) + x * start, x, y);
+            // Disposição da seção (ponto de inserção, deslocamentos): a peça vai para onde ela está de fato, como no Revit (viga
+            // com o topo no nível da laje). shortcut: deslocamento da ponta inicial nas duas pontas; o eixo inclinado por
+            // deslocamentos diferentes nas pontas fica paralelo à linha dos nós.
+            var shift = m.Placement is { IsNeutral: false } sp && (sp.Point == InsertionPoint.Centroid || m.Section.Bounds is not null)
+                ? sp.AxisOffsets(m, m.Section.Bounds).Start : Vector3.Zero;
+            var placement = Place(new Vector3(m.Start.X, m.Start.Y, m.Start.Z) + shift + x * start, x, y);
             var shape = Extrusion(Profile(db, m.Section.Name, loops), length);
             // Classe pela função da barra; sem função, pela direção (vertical = pilar, horizontal = viga).
             var role = m.Design?.Role ?? MemberRole.Generic;
@@ -249,7 +254,8 @@ public static class IfcPhysicalExporter
             var holes = (p.Openings ?? []).Select(Flat).ToList();
             var regions = p.Regions ?? [];
             var recesses = regions.Where(r => r.Kind == SlabRegionKind.Recess && r.Offset is not null).ToList();
-            var top = p.Thickness / 2; // a placa do modelo é o plano médio; as camadas descem a partir da face de cima
+            // a placa do modelo é o plano médio, salvo o alinhamento do desenho (formato 52); as camadas descem da face de cima
+            var top = p.Thickness / 2 + p.MidPlaneOffset;
 
             // Cada camada sobe de "from" até "from + depth" na normal da placa.
             IfcBuiltElement Piece(string name, string piece, IReadOnlyList<SectionLoop> loops, double from, double depth)

@@ -44,7 +44,10 @@ Na volta, o tipo do Revit que o catálogo não tem ("U190x50x2.65", "W14x109") v
 o caixão ("▢") e a cantoneira dupla ("└ ┘") entram como seção dupla.
 O Reação avisa quais criou e os tipos desenhados com cotas ou área a mais de 3 % das do perfil.
 
-Perfis W, tubos e barras redondas precisam do tipo carregado, porque as famílias deles não têm cotas editáveis.
+- Perfil W e barra redonda: copia o tipo carregado de tamanho mais próximo e muda as medidas e as propriedades de seção.
+- Seção dupla que nenhuma família faz, como dois Ue costas com costas: o add-in cria a família pelo contorno, no modelo de família de vigas do Revit.
+
+Tubos precisam do tipo carregado.
 
 ## Conferir no Revit
 
@@ -56,11 +59,12 @@ precisa de uma família de pilar de concreto quadrado ou retangular. Estes ponto
 
 - O giro da seção de pilares e de vigas com rotação da seção transversal.
 - Os apoios e liberações do modelo analítico.
-- A criação dos tipos de perfil que faltam, também do caixão ("▢ U 150 x 50 x 3,00") e da cantoneira dupla ("└ ┘ L 50,80 x 4,76"), com o
-  afastamento entre as peças: se as abas da família ficam costas com costas, como o Reação lê, e o que é a altura D do caixão de C.
+- A criação dos tipos W e de barra redonda copiados de outro tamanho e da família pelo contorno, e a cantoneira dupla ("└ ┘ L 50,80 x 4,76") com o
+  afastamento corrigido. No Revit as abas verticais dela ficam por fora, e não costas com costas como o Reação lê.
 - O pilar tubular com concreto, que precisa chegar com o diâmetro externo e a espessura.
 - O botão "Folha de armação", que cria a folha de cada pilar ou viga selecionado, e a escala menor para pilar alto ou largo.
-- As ligações além das oito de `docs/exemplos/ligacoes-revit.rvtreacao`.
+- As ligações de terça com a terça em cima da viga (as 56 dos modelos prontos foram criadas em 26/12/2026, e 31 saíram com todas as peças no lugar).
+- O botão "Folhas de aço": as cotas pelo plano do eixo de cada família, a etiqueta só com a marca e o lugar dos desenhos.
 
 Selecione vigas, pilares ou fundações e clique em **Folha de armação**: as peças vão juntas, com quantas couberem em cada folha. Cada peça tem um título só
 (V37), cuja linha pega todo o desenho dela; as vistas levam títulos pequenos. As peças iguais (mesma seção, medidas e barras, com até 5 mm de
@@ -69,6 +73,16 @@ a **Relação do aço** e o **Resumo do aço** à direita somam todas as peças 
 a folha no parâmetro de projeto "Folha do Reação". O resumo sai com os comprimentos; o peso com 10 % é um valor
 calculado, que a API do Revit não cria. Para tê-lo, faça no projeto ou no template uma tabela de vergalhões chamada **Resumo do aço**, com esse campo e
 com **Filtrar por folha** ligado: as folhas criadas depois saem dela.
+
+A viga ou o lance de pilar que no Reação está numa peça ou num grupo com nome de prancha (uma ou duas letras e um número: V12, P3, V101) chega ao Revit com
+essa marca, e as folhas usam esse nome; se a marca se repete em outro pavimento, vai o nível junto ("V1 2º pavimento").
+
+O botão **Folhas de aço** cria as folhas da estrutura metálica: locação dos pilares e bases, planta de cobertura, elevação frontal e lateral, vista
+3D, uma elevação para cada treliça diferente, um corte por linha de mãos-francesas e a lista de peças com perfil, quantidade, comprimento e peso. O add-in acha a função de cada barra
+pelo que ela toca e dá a marca: P (pilar), V (viga), BS e BI (banzos), M (montante), D (diagonal), TR (terça), AG (corrente), MF (mão-francesa) e CV
+(contraventamento). Peças de mesma função, perfil e comprimento levam a mesma marca, e treliças iguais, também as espelhadas, saem num desenho só, como "Treliça TS1 (5x)". A
+marca que você já deu à peça fica. O comprimento e o peso são de eixo a eixo, sem perdas nem ligações, em parâmetros de projeto que a tabela lê e que são refeitos ao receber um pacote. Dos eixos e níveis
+do projeto aparecem os que passam pelos pilares da estrutura.
 
 O botão **Planta de forma** cria uma folha por pavimento com viga ou laje: planta com as vigas e os pilares etiquetados, cotas de face a face
 dos pilares e das vigas, por fora e por dentro (entre os eixos, se o Revit não aceita as faces), as tabelas de vigas, de pilares e de lajes, com a seção em cm, o nível do topo, o volume e a área de forma de cada peça e o total.

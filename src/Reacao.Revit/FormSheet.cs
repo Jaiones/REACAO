@@ -357,10 +357,10 @@ public static class FormSheet
         doc.GetElement(top.GetTypeId()).get_Parameter(BuiltInParameter.VIEWPORT_ATTR_SHOW_LABEL)?.Set(0);
     }
 
-    private static (double From, double To) Span(List<XYZ> points, XYZ along) => (points.Min(p => p.DotProduct(along)), points.Max(p => p.DotProduct(along)));
+    internal static (double From, double To) Span(List<XYZ> points, XYZ along) => (points.Min(p => p.DotProduct(along)), points.Max(p => p.DotProduct(along)));
 
     /// <summary>Só a estrutura, sem os outros elementos do modelo nem as marcas das outras vistas.</summary>
-    private static void OnlyStructure(View view)
+    internal static void OnlyStructure(View view)
     {
         ElementId[] shown = [.. new[] { BuiltInCategory.OST_StructuralFraming, BuiltInCategory.OST_StructuralColumns, BuiltInCategory.OST_Floors, BuiltInCategory.OST_Walls, BuiltInCategory.OST_Stairs }.Select(c => new ElementId(c))];
         ElementId[] marks = [.. new[] { BuiltInCategory.OST_Elev, BuiltInCategory.OST_Sections, BuiltInCategory.OST_Callouts, BuiltInCategory.OST_ReferenceViewer }.Select(c => new ElementId(c))];
@@ -368,7 +368,7 @@ public static class FormSheet
             view.SetCategoryHidden(category, true);
     }
 
-    private static void Hide(View view, HashSet<ElementId> others)
+    internal static void Hide(View view, HashSet<ElementId> others)
     {
         using var seen = new FilteredElementCollector(view.Document, view.Id);
         if (seen.WhereElementIsNotElementType().Where(e => others.Contains(e.Id) && e.CanBeHidden(view)).Select(e => e.Id).ToList() is { Count: > 0 } left)
@@ -408,7 +408,7 @@ public static class FormSheet
         return view;
     }
 
-    private static IndependentTag? Mark(Document doc, View view, Element element, ElementId type, XYZ at, TagOrientation orientation, List<string> warnings)
+    internal static IndependentTag? Mark(Document doc, View view, Element element, ElementId type, XYZ at, TagOrientation orientation, List<string> warnings)
     {
         IndependentTag? tag = null;
         Try(warnings, $"Etiqueta de {element.Name}", () =>
@@ -424,7 +424,8 @@ public static class FormSheet
     /// texto de cada uma só se conhece etiquetando uma peça, o que se desfaz em seguida.
     /// </summary>
     /// <param name="own">Família feita no Revit e posta ao lado do add-in, com a marca e a marca de tipo, que é a seção em cm.</param>
-    private static ElementId TagOf(Document doc, View view, BuiltInCategory category, string own, Element? sample, List<string> warnings)
+    /// <param name="markOnly">Prefere a que mostra só a marca, para o desenho em que o nome do perfil não cabe.</param>
+    internal static ElementId TagOf(Document doc, View view, BuiltInCategory category, string own, Element? sample, List<string> warnings, bool markOnly = false)
     {
         var active = doc.GetDefaultFamilyTypeId(new ElementId(category));
         var types = TagTypes(doc, category, own).OrderByDescending(t => t.Id == active).ToList();
@@ -435,7 +436,7 @@ public static class FormSheet
         {
             var section = sample.get_Parameter(FormData.Section)?.AsString() is { Length: > 0 } text ? text : sample.Name;
             var texts = types.ConvertAll(t => TextOf(doc, view, t, sample));
-            int Rank(int i) => !texts[i].Contains(mark, StringComparison.Ordinal) ? 0 : texts[i].Contains(section, StringComparison.Ordinal) ? 3 : texts[i].Contains(sample.Name, StringComparison.Ordinal) ? 2 : 1;
+            int Rank(int i) => !texts[i].Contains(mark, StringComparison.Ordinal) ? 0 : markOnly ? texts[i].Trim() == mark ? 2 : 1 : texts[i].Contains(section, StringComparison.Ordinal) ? 3 : texts[i].Contains(sample.Name, StringComparison.Ordinal) ? 2 : 1;
             var best = Enumerable.Range(0, types.Count).MaxBy(Rank);
             type = types[best];
             if (Rank(best) == 0)
@@ -549,7 +550,7 @@ public static class FormSheet
     }
 
     /// <summary>Faces das peças ao longo da cadeia, de ponta a ponta: a primeira fila é a mais perto do lado da cota.</summary>
-    private static List<(double At, Reference Reference)> FacesOf(List<FamilyInstance> bars, XYZ along, XYZ side)
+    internal static List<(double At, Reference Reference)> FacesOf(List<FamilyInstance> bars, XYZ along, XYZ side)
     {
         var points = bars.ConvertAll(Corners);
         var chain = RevitFormPieces.InChain(points.ConvertAll(p => (Meters(p.Min(c => c.DotProduct(along))), Meters(p.Max(c => c.DotProduct(along))), -Meters(p.Max(c => c.DotProduct(side))))));
@@ -563,7 +564,7 @@ public static class FormSheet
     private static double Meters(double feet) => ModelReader.ToMeters(feet);
 
     /// <summary>Cadeia de cotas por <paramref name="origin"/>; só fica se cada trecho der a medida pedida.</summary>
-    private static bool Dimension(Document doc, View view, List<(double At, Reference Reference)> stops, XYZ along, XYZ side, XYZ origin)
+    internal static bool Dimension(Document doc, View view, List<(double At, Reference Reference)> stops, XYZ along, XYZ side, XYZ origin)
     {
         using var attempt = new SubTransaction(doc);
         attempt.Start();

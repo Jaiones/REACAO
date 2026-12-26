@@ -29,6 +29,8 @@ internal sealed partial class ModelWriter(Document doc, RevitPackage package)
         {
             var instance = Create(bar, _types.Get(bar, _warnings));
             BarNumbers.Set(instance, bar.Id);
+            if (bar.Mark.Length > 0)
+                instance.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.Set(bar.Mark);
             Finish(instance, bar);
         }
 
@@ -183,6 +185,9 @@ internal sealed partial class ModelWriter(Document doc, RevitPackage package)
                 _ => ZJustification.Center,
             }));
         }
+
+        if (bar.Offset != 0 && instance.get_Parameter(BuiltInParameter.Z_OFFSET_VALUE) is { IsReadOnly: false } offset)
+            offset.Set(ModelReader.ToFeet(bar.Offset));
 
         if (bar.Purlin && instance.get_Parameter(BuiltInParameter.INSTANCE_STRUCT_USAGE_PARAM) is { IsReadOnly: false } usage)
             usage.Set((int)StructuralInstanceUsage.Purlin);

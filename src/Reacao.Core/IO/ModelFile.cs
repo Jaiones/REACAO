@@ -182,6 +182,10 @@ namespace Reacao.Core.IO;
 /// omitido quando nulo; gravar repete o valor lido, nunca o nível atual.
 /// </para>
 /// <para>
+/// Versão 52 (ADR 0276): posição do plano da placa na espessura (<c>plates[].alignment</c>: <c>Top</c> ou <c>Bottom</c>),
+/// só para o desenho; omitida no meio (padrão).
+/// </para>
+/// <para>
 /// Versão 51 (ADR 0275): armadura negativa (<c>negativeRebar</c>, m²/m), cobrimento dela (<c>negativeCover</c>, m) e
 /// armadura transversal (<c>transverseRebar</c>, m²/m) no <c>slabSystem</c>, para o momento negativo e a punção da laje
 /// mista; omitidos quando nulos.
@@ -194,7 +198,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 51;
+    public const int FormatVersion = 52;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -354,6 +358,7 @@ public static class ModelFile
                 LocalAxisX = x.LocalAxisX is { } ax ? Full(ax) : null,
                 Kind = x.Kind == PlateKind.Slab ? null : x.Kind,
                 StiffnessFactor = x.StiffnessFactor == 1 ? null : x.StiffnessFactor,
+                Alignment = x.Alignment == PlateAlignment.Middle ? null : x.Alignment,
                 Tendons = x.Tendons is { Count: > 0 } tendons
                     ? tendons.Select(t => new SlabTendonDto
                     {
@@ -673,6 +678,7 @@ public static class ModelFile
                     } : null,
                     Regions = x.Regions?.Select(r => new SlabRegion(r.Kind, r.Outline.Select(Vector).ToList()) { Thickness = r.Thickness, Offset = r.Offset }).ToList(),
                     StiffnessFactor = x.StiffnessFactor ?? 1,
+                    Alignment = x.Alignment ?? PlateAlignment.Middle,
                     Tendons = x.Tendons?.Select(t => new SlabTendon(t.Name ?? "", (t.Path ?? []).Select(Vector).ToList(), t.Eccentricities ?? [],
                         t.JackingForce, t.LoadCase ?? "")
                     {
@@ -1376,6 +1382,9 @@ public static class ModelFile
 
         /// <summary>Cabos de pós-tração (formato 35).</summary>
         public List<SlabTendonDto>? Tendons { get; set; }
+
+        /// <summary>Plano da placa na espessura, só desenho (formato 52); nulo = no meio.</summary>
+        public PlateAlignment? Alignment { get; set; }
     }
 
     private sealed class SlabTendonDto
