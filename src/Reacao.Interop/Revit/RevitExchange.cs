@@ -25,7 +25,8 @@ public static class RevitExchange
     /// <summary>Aviso da leitura sem apoios; a atualização de um modelo que já tem apoios o dispensa.</summary>
     public const string NoSupports = "O Revit não trouxe apoios: lance os apoios no Reação antes de calcular.";
 
-    public static RevitImportResult Import(RevitPackage package)
+    /// <param name="compose">Seção dos tipos que são de mais de um perfil (caixão, cantoneira dupla); nulo devolvido = perfil simples.</param>
+    public static RevitImportResult Import(RevitPackage package, Func<RevitSection, Section?>? compose = null)
     {
         ArgumentNullException.ThrowIfNull(package);
         var warnings = new List<string>(package.Warnings);
@@ -41,11 +42,11 @@ public static class RevitExchange
 
         // Retângulo e círculo não dizem o material: madeira quando todas as barras da seção são de madeira.
         var timber = package.Bars.GroupBy(b => b.Section).Where(g => g.All(b => package.MaterialOf(b).Kind == RevitMaterialKind.Timber)).Select(g => g.Key).ToHashSet();
-        var sections = package.Sections.GroupBy(s => s.Name).ToDictionary(g => g.Key, g => SectionOf(g.First(), timber.Contains(g.Key)));
+        var sections = package.Sections.GroupBy(s => s.Name).ToDictionary(g => g.Key, g => compose?.Invoke(g.First()) ?? SectionOf(g.First(), timber.Contains(g.Key)));
         var used = package.Bars.Select(b => b.Section).ToHashSet();
         foreach (var s in package.Sections.Where(s => used.Contains(s.Name)).DistinctBy(s => s.Name))
         {
-            if (ProfileOf(s.Name) is { } profile && Differences(s, profile) is { Length: > 0 } differences)
+            if (sections[s.Name]?.Profile?.Arrangement is null && ProfileOf(s.Name) is { } profile && Differences(s, profile) is { Length: > 0 } differences)
                 warnings.Add($"Tipo {s.Name} do Revit com medida diferente do {profile.Designation} do catálogo ({differences}); vale o do catálogo.");
             else if (ProfileOf(s.Name) is null && !IsConsistent(s))
                 warnings.Add($"Tipo {s.Name} do Revit com inércia que não combina com a área e a altura: " + (sections[s.Name] is null
@@ -60,7 +61,7 @@ public static class RevitExchange
         foreach (var b in package.Bars.OrderBy(b => b.Id))
         {
             if (!sections.TryGetValue(b.Section, out var section))
-                sections[b.Section] = section = SectionOf(new RevitSection(b.Section), false);
+                sections[b.Section] = section = compose?.Invoke(new RevitSection(b.Section)) ?? SectionOf(new RevitSection(b.Section), false);
             var material = materials.GetValueOrDefault(b.Material) ?? MaterialOf(new RevitMaterial(b.Material));
             if (section is null)
                 noSection.Add(b.Section);
@@ -417,8 +418,10 @@ public static class RevitExchange
         return r.Any(x => x) ? r : null;
     }
 
-    /// <summary>Perfil pela designação métrica ou, na série W, pela em polegadas ("W18X55").</summary>
-    private static CatalogProfile? ProfileOf(string name) => ProfileCatalogs.FindAll(name).FirstOrDefault() ?? RevitTypeMap.Find(name);
+    /// <summary>Perfil pela designação métrica, pela em polegadas ("W18X55") ou do cadastro do usuário.</summary>
+    public static CatalogProfile? ProfileOf(string name) => ProfileCatalogs.FindAll(name).FirstOrDefault() ?? RevitTypeMap.Find(name) ?? OfUser(RevitTypeMap.BaseName(name));
+
+    private static CatalogProfile? OfUser(string name) => ProfileCatalogs.User is { } user && user.TryFind(name, out var profile) ? profile : null;
 
     /// <summary>Cotas do tipo do Revit a mais de 3% das do catálogo: o nome do tipo diz uma coisa e a geometria, outra.</summary>
     private static string Differences(RevitSection s, CatalogProfile profile)
@@ -500,7 +503,7 @@ public static class RevitExchange
 
     private static RevitSection SectionTo(Section s)
     {
-        var profile = ProfileCatalogs.FindAll(NameOf(s)).FirstOrDefault();
+        var profile = ProfileCatalogs.FindAll(NameOf(s)).FirstOrDefault() ?? OfUser(NameOf(s));
         var shape = profile?.Shape switch
         {
             ProfileShape.ConcreteRectangle or ProfileShape.TimberRectangle => RevitShape.Rectangle,
@@ -523,7 +526,7 @@ public static class RevitExchange
     /// <summary>Famílias do template que fazem o perfil, pelo formato e pela disposição (simples, caixão ou dupla).</summary>
     private static List<RevitTypeRecipe> RecipesOf(Section s)
     {
-        if (s.Profile is null or { Second: not null } || ProfileCatalogs.FindAll(s.Profile.Designation).FirstOrDefault() is not { } profile)
+        if (s.Profile is null or { Second: not null } || (ProfileCatalogs.FindAll(s.Profile.Designation).FirstOrDefault() ?? OfUser(s.Profile.Designation)) is not { } profile)
             return [];
         var centroid = profile.Properties;
         (string Family, (string, double)[] Centroid)? recipe = (profile.Shape, s.Profile.Arrangement) switch
