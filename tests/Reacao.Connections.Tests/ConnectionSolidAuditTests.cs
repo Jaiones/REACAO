@@ -19,8 +19,8 @@ public class ConnectionSolidAuditTests
     private const string SeatPastEnd = "na ponta da tesoura, a chapa vai no dorso da alma da terça, que fica para fora do fim da tesoura: a solda não encosta";
     private const string Butted = "as duas diagonais de cantoneira saem cortadas retas na mesma cartela e as pontas se cruzam uns 3 mm, sem recorte entre elas";
     private const string ChordRoll = "banzo de cima com as abas para fora: a diagonal atravessa a alma, e não há aba onde soldar";
-    // Só desenho: a conta do parafuso da mão-francesa (FlyBraceDesign) não depende de onde ele aparece na aba.
-    private const string FlyBraceLeg = "os parafusos vão no eixo do centro de gravidade da cantoneira e pegam a outra aba, que entra na chapa";
+    private const string FlushPurlin = "terça na altura do eixo da tesoura (o desenho da mão-francesa supõe isso): a chapa da mesa inferior, com 80 mm, sobe 4 mm na mesa de baixo da terça (limitação)";
+    private const string Skewed = "diagonal a 34° do pilar: as mesas do toco fazem 56° e 124° com a face, fora dos 60° a 120° do filete (limitação)";
 
     /// <summary>Estrutura | modelo pronto | tipo de defeito, e a causa.</summary>
     private static readonly Dictionary<string, string> Known = new()
@@ -29,8 +29,8 @@ public class ConnectionSolidAuditTests
         ["treliça de U | ChannelJoint | peças se cruzam"] = ChordRoll,
         ["diagonal de cantoneira | Gusset | peças se cruzam"] = Butted,
         ["mão-francesa | Cleat | solda"] = SeatPastEnd,
-        ["mão-francesa | FlyBrace | parafuso fora da peça"] = FlyBraceLeg,
-        ["mão-francesa | FlyBrace | peças se cruzam"] = FlyBraceLeg,
+        ["toco da diagonal I | IStub | solda"] = Skewed,
+        ["mão-francesa | FlyBrace | peças se cruzam"] = FlushPurlin,
     };
 
     private static readonly Material Steel = SteelGrades.MR250.ToCoreMaterial();
@@ -97,6 +97,20 @@ public class ConnectionSolidAuditTests
                 yield return (name, m, Made(m, welded, rigid));
             }
         }
+
+        var stub = BracingDesignTests.Frame(P("W 200 x 26,6"), new MemberDesign { Role = MemberRole.Brace });
+        yield return ("toco da diagonal I", stub, [BracingTemplates.IStub(stub, 1, 1, 3, 1, BracingTemplates.IStubDefault(stub, 3))]);
+
+        var (knot, axial) = TubeTrussTests.KNode("Tubo 100 x 100 x 4,75", "Tubo 50 x 50 x 3,00", 30);
+        yield return ("nó de tubo quadrado", knot, BracingTemplates.Generate(knot, new ConnectionPreference(), axial).Connections);
+
+        // Montante de tubo sobre pilar W 250 que termina no nó.
+        var cap = new StructuralModel();
+        var top = cap.AddNode(1, 0, 0, 4);
+        cap.AddMember(new Member(1, cap.AddNode(2, 0, 0, 0), top, P("W 250 x 32,7"), Steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        cap.AddMember(new Member(2, top, cap.AddNode(3, 0, 0, 5), P("Tubo 100 x 100 x 4,75"), Steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var layout = TubeCapDesign.Size(BracingDesign.Footprint(cap.GetMember(1))!, BracingDesign.Section(cap.GetMember(2))!, 20, 5);
+        yield return ("chapa de topo", cap, [BracingTemplates.TubeCap(cap, 1, 1, 1, 2, layout)]);
 
         var shed = FlyBraceTests.Shed();
         yield return ("mão-francesa", shed, Made(shed, false, false, new FlyBraceTests.Hogging(-20)));
