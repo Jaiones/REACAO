@@ -37,7 +37,7 @@ public static partial class AssistantReports
         }
     }
 
-    /// <summary>Guarda um cálculo já feito (a análise linear do Reação deste documento, com as opções de agora) para as leituras seguintes.</summary>
+    /// <summary>Guarda um cálculo já feito (o do Reação para este documento, com as opções de agora) para as leituras seguintes.</summary>
     public static void Reuse(ModelDocument document, ResultSet result)
     {
         lock (AnalysisLock)

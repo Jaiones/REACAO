@@ -253,7 +253,7 @@ public sealed partial class MainWindowViewModel
     {
         var doc = Session.Document;
         ApplyResults(Reacao.Editor.Results.AnalysisRunner.Run(doc, Session.History.Version), doc);
-        _linearOf = (doc, Reacao.Editor.Results.AnalysisRunner.UseConnectionStiffness);
+        _linearOf = doc.Analysis.PDelta.Enabled ? null : (doc, Reacao.Editor.Results.AnalysisRunner.UseConnectionStiffness);
     }
 
     public void CancelAnalysis() => _analysisCancel?.Cancel();

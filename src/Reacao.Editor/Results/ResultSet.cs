@@ -544,17 +544,18 @@ public static class AnalysisRunner
     }
 
     /// <param name="secondOrder">
-    /// Combinações com P-Delta (botão P-Delta, ou a configuração ligada): cada combinação é resolvida como caso único
-    /// pelo <c>PDeltaAnalysis</c>, com a tolerância do projeto. Os casos isolados continuam lineares.
+    /// Combinações com P-Delta: cada combinação é resolvida como caso único pelo <c>PDeltaAnalysis</c>, com a tolerância do
+    /// projeto. Os casos isolados continuam lineares. Nulo: o que o projeto pede em <c>Analysis.PDelta.Enabled</c>.
     /// </param>
     public static ResultSet Run(ModelDocument document, long version, CancellationToken cancel = default, IProgress<AnalysisProgress>? progress = null,
-        bool secondOrder = false)
+        bool? secondOrder = null)
     {
+        var pDelta = secondOrder ?? document.Analysis.PDelta.Enabled;
         using var profileScope = Catalog.ProfileScope.For(document);
         // Com uma barra por lado, a rigidez geométrica cúbica perde parte do P-δ dentro da barra perto da carga crítica
         // (pilar em balanço a 0,8·P_cr: 2,3% a menos no topo; com 2 trechos, menos de 1%). Só na 2ª ordem, as barras de
         // pórtico vão em 2 trechos; o documento não muda.
-        var divided = secondOrder && document.Analysis.MemberDivisions < SecondOrderDivisions;
+        var divided = pDelta && document.Analysis.MemberDivisions < SecondOrderDivisions;
         if (divided)
             document = document with { Analysis = document.Analysis with { MemberDivisions = SecondOrderDivisions } };
         var (prepared, messages, canRun) = Prepare(document);
@@ -585,8 +586,8 @@ public static class AnalysisRunner
         // sozinho pode deixar as diagonais todas frouxas e virar mecanismo (o peso sem a protensão dos tirantes, por exemplo).
         var oneWay = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both });
         // Rigidez geométrica única: as combinações saem da soma dos casos e não guardam um resultado inteiro cada.
-        var summable = secondOrder && model.Analysis.PDelta.SingleGeometricStiffness && !oneWay && model.Solids.Count == 0 && !model.Analysis.ConstructionSequence;
-        if ((oneWay || secondOrder) && !summable && model.Combinations.Count > 0 &&
+        var summable = pDelta && model.Analysis.PDelta.SingleGeometricStiffness && !oneWay && model.Solids.Count == 0 && !model.Analysis.ConstructionSequence;
+        if ((oneWay || pDelta) && !summable && model.Combinations.Count > 0 &&
             CombinationMemory(model, model.Combinations.Count, FreeMemory) is { } tooBig)
         {
             messages.Add(tooBig);
@@ -698,7 +699,7 @@ public static class AnalysisRunner
         // sentido cada combinação é resolvida sozinha.
         var combined = new List<(string Name, IResultState State)>();
         var fixedGeometric = summable && staged.Count == 0 && model.Combinations.Count > 0 && solved.Count == model.LoadCases.Count;
-        if (secondOrder && model.Analysis.PDelta.SingleGeometricStiffness && !fixedGeometric && model.Combinations.Count > 0)
+        if (pDelta && model.Analysis.PDelta.SingleGeometricStiffness && !fixedGeometric && model.Combinations.Count > 0)
             messages.Add(new ResultMessage(MessageSeverity.Note, "PDELTA_RIGIDEZ_UNICA_IGNORADA",
                 "P-Delta por combinação: a rigidez geométrica única não vale com barras só de tração ou compressão, base que descola, sólidos, efeito construtivo ou caso sem solução.", []));
         if (fixedGeometric)
@@ -728,9 +729,9 @@ public static class AnalysisRunner
                     // Barra só de tração (ou base que descola) não se soma: a combinação vira um caso único com as ações
                     // majoradas, como no CYPE 3D com tirantes (lote C de 05/12, ADR 0037).
                     var single = oneWay || c.Terms.Any(t => nonlinear.Contains(t.Case));
-                    if (secondOrder || single)
+                    if (pDelta || single)
                     {
-                        var r = secondOrder
+                        var r = pDelta
                             ? PDeltaAnalysis.Run(model, LoadCase.FromCombination(c), cancel, null, model.Analysis.PDelta.Tolerance, model.Analysis.PDelta.MaxIterations, factors,
                                 c.Terms.All(t => solved.ContainsKey(t.Case)) ? c.Terms.Select(t => (solved[t.Case], t.Factor)).ToList() : null)
                             : CombinationAnalysis.RunAsSingleCase(model, c, factors);
@@ -770,12 +771,12 @@ public static class AnalysisRunner
         }
 
         factors.Clear();
-        if (!secondOrder && SwayWarning(model, combined, sway is not null, cancel) is { } warning)
+        if (!pDelta && SwayWarning(model, combined, sway is not null, cancel) is { } warning)
             messages.Add(warning);
         if (combined.Count > 1)
             states.Add(new ResultState("", ResultKind.Envelope, null, new ResultEnvelope(combined)));
         progress?.Report(new AnalysisProgress(total, total, ""));
-        return new ResultSet(version, model, states, messages) { Sway = sway, Plumb = prepared, SecondOrder = secondOrder };
+        return new ResultSet(version, model, states, messages) { Sway = sway, Plumb = prepared, SecondOrder = pDelta };
     }
 
     /// <summary>

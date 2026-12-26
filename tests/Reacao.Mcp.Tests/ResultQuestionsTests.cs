@@ -106,9 +106,12 @@ public sealed class ResultQuestionsTests
         Assert.NotNull(origin.Governa);
         Assert.Equal(column.Governa!.Combinacao, origin.Combinacao);
         Assert.Equal(column.Governa.X, origin.X);
+        // O galpão gerado sai com P-Delta ligado: as parcelas dos casos (1ª ordem) somam o total a menos de 1%.
+        Assert.Contains("P-Delta", origin.Nota, StringComparison.Ordinal);
         Assert.Contains("é o total", origin.Nota, StringComparison.Ordinal);
+        var scale = origin.Total.Max(Math.Abs);
         for (var i = 0; i < 6; i++)
-            Assert.Equal(origin.Total[i], origin.SomaDasParcelas[i], 6);
+            Assert.Equal(origin.Total[i], origin.SomaDasParcelas[i], 0.01 * scale);
         Assert.Contains(origin.Parcelas, p => p.Natureza == "Wind" || p.Natureza == "Permanent");
 
         Assert.Contains("não existe", Assert.ThrowsAny<Exception>(() => DesignTools.ForceOrigin(column.No, "ELU 999", 0, Shed.Value)).Message, StringComparison.Ordinal);

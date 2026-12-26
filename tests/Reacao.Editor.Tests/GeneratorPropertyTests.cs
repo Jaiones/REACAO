@@ -152,7 +152,7 @@ public sealed class GeneratorPropertyTests(ITestOutputHelper output)
             model.AddCombination(new LoadCombination("ELU G + " + c.Case.Name, [new(g, 1), new(c.Case, 1.4)]));
 
         doc = ModelBridge.FromModel(model);
-        var set = AnalysisRunner.Run(doc, 1);
+        var set = AnalysisRunner.Run(doc, 1, secondOrder: false); // a geometria sorteada com perfil fixo; a 2ª ordem pede o perfil dimensionado
         foreach (var m in set.Messages.Where(m => m.Severity == MessageSeverity.Error || m.Code is "CARGA_FORA_DO_CALCULO" or "PANO_FORA_DO_PLANO" or "PANO_SEM_VENTO" || m.Text.Contains("NO_SOBRE_BARRA")))
             yield return $"{m.Code}: {m.Text}";
         if (set.Messages.Any(m => m.Severity == MessageSeverity.Error))
