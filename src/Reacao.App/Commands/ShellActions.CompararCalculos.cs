@@ -8,4 +8,7 @@ public partial interface IShellActions
 
     /// <summary>Compara o projeto aberto com outra revisão gravada: modelo e aproveitamento, na tela e no memorial.</summary>
     void CompareRevision() { }
+
+    /// <summary>Folha de esforços da barra selecionada: diagramas, verificação e ligações das pontas.</summary>
+    void OpenMemberSheet() { }
 }

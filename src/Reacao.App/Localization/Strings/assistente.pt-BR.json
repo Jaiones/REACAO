@@ -101,6 +101,7 @@
   "assistant.op.DiaphragmOp": "Diafragma rígido",
   "assistant.op.AddCombinationOp": "Combinações novas",
   "assistant.op.TowerOp": "Torre gerada",
+  "assistant.op.RemoveOp": "Remover",
   "assistant.op.PolarCopyOp": "Cópia polar",
   "assistant.op.LoadReductionOp": "Usos dos pisos (redução da NBR 6120)",
   "edit.addSeismicCase": "acrescentar caso sísmico {0}",

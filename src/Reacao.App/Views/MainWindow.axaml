@@ -279,10 +279,15 @@
           <TextBox DockPanel.Dock="Left" x:Name="CoordinateBox" IsVisible="{Binding ShowCoordinateBox}" Text="{Binding CoordinateText}" Classes="field"
                    Width="190" Height="24" MinHeight="24" FontSize="12" Padding="8,2" VerticalContentAlignment="Center"
                    PlaceholderText="{l:Tr coord.watermark}" ToolTip.Tip="{l:Tr coord.tip}" Margin="4,0" />
-          <TextBlock Text="{Binding Message}" Classes="text2" FontSize="12" Margin="6,0" VerticalAlignment="Center"
-                     TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Message}" />
         </DockPanel>
       </DockPanel>
+    </Border>
+
+    <!-- Mensagem da última ação numa faixa própria, acima da barra de status, com o texto inteiro (percurso de novato, 26/12:
+         na barra, entre as chaves, "Cálculo concluído: 13 estados…" saía cortado e o resto só aparecia na dica). -->
+    <Border DockPanel.Dock="Bottom" Background="{DynamicResource R.Bg0}" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource R.Line}"
+            Padding="16,4" IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+      <SelectableTextBlock x:Name="StatusMessage" Text="{Binding Message}" Classes="text2" FontSize="12" TextWrapping="Wrap" MaxHeight="40" />
     </Border>
 
     <!-- Painéis acopláveis, com o cartão de progresso por cima enquanto o cálculo roda -->

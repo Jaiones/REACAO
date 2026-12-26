@@ -1,0 +1,7 @@
+{
+  "cmd.results.memberSheet": "Folha da barra",
+  "tip.results.memberSheet": "Selecione uma barra: abre no navegador, numa folha só, os diagramas de N, V e M na combinação que governa, a verificação por extenso e as ligações e fundações das duas pontas, com os mesmos números do memorial.",
+  "memberSheet.needResults": "Calcule o modelo antes de abrir a folha da barra.",
+  "memberSheet.select": "Selecione uma barra para abrir a folha de esforços.",
+  "memberSheet.saved": "Folha da barra {0} gravada em {1}."
+}

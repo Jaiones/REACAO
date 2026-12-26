@@ -127,6 +127,15 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
     /// <summary>Dados gerais da obra (capa e assinatura); em branco, a capa diz o que falta preencher.</summary>
     public ProjectInfo Project { get; init; } = ProjectInfo.Empty;
 
+    /// <summary>No resumido: o memorial técnico completo vai depois da assinatura, como anexo (escolha do usuário).</summary>
+    public bool Annex { get; init; }
+
+    /// <summary>Linhas que uma tabela de capítulo mostra no resumido; acima disso ela fica só no memorial técnico.</summary>
+    public const int SummaryTableRows = 20;
+
+    /// <summary>Elementos de cada grupo que o quadro do resumido mostra além dos que não atendem ou têm pendência.</summary>
+    public const int SummaryTopElements = 5;
+
     /// <summary>Capítulos de fora do Codes (vento, sismo, lajes, punção), depois das ações e antes do quadro.</summary>
     public IReadOnlyList<MemorialChapter> Chapters { get; init; } = [];
 
@@ -247,7 +256,7 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
         // Resumo dos resultados, como a primeira página de um memorial assinado.
         foreach (var chapter in Opening)
         {
-            Chapter(h, Heading(chapter.Title), chapter);
+            Chapter(h, Heading(chapter.Title), Level == ApostilaLevel.Summary ? Cut(chapter) : chapter);
         }
 
         // Abertura: o que ainda não foi verificado, antes de tudo (o memorial é assinado).
@@ -315,7 +324,9 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
                 var name = lc.Description.Length > 0 ? $"{lc.Name} ({lc.Description})" : lc.Name;
                 h.Append("<tr><td>").Append(E(name)).Append("</td><td>").Append(Nature(lc.Nature)).Append("</td><td class=\"num\">")
                     .Append(lc.LoadCount.ToString(PtBr)).Append(lc.SelfWeightFactor is { } sw ? E($" + peso próprio × {N(sw)}") : string.Empty)
-                    .Append("</td><td>").Append(string.Join("<br>", lc.Coefficients.Select(Coef))).Append("</td></tr>");
+                    .Append("</td><td>").Append(Level == ApostilaLevel.Summary
+                        ? E(string.Join("; ", lc.Coefficients.Select(k => $"{k.Symbol} = {N(k.Value)}").Distinct()) is { Length: > 0 } ks ? ks : "—") // a origem de cada um fica no técnico
+                        : string.Join("<br>", lc.Coefficients.Select(Coef))).Append("</td></tr>");
             }
 
             // No resumido, só as combinações que governam alguma verificação (o galpão com ponte tem mais de mil).
@@ -353,7 +364,7 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
         // Capítulos de fora do Codes: vento, sismo, lajes e punção.
         foreach (var chapter in Chapters)
         {
-            Chapter(h, Heading(chapter.Title), chapter);
+            Chapter(h, Heading(chapter.Title), Level == ApostilaLevel.Summary ? Brief(chapter) : chapter);
         }
 
         // Resumido: tudo o que as verificações anotaram, já que ele não traz as verificações por extenso.
@@ -363,12 +374,15 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
             if (notes.Count > 0)
             {
                 h.Append(Heading("Ressalvas das verificações")).Append("<p>Tudo o que as verificações anotaram, como no memorial técnico (a contagem diz em quantos elementos):</p><ul>");
-                foreach (var g in notes)
+                // As 15 primeiras (avisos antes das notas); o resto está no técnico, que pode ir como anexo.
+                foreach (var g in notes.Take(15))
                     h.Append(g.Key.Kind == CriteriaIssueKind.Note ? "<li>" : "<li class=\"falha\">")
                         .Append(E($"{g.Key.Message}{(g.Key.Reference is null ? string.Empty : $" ({g.Key.Reference})")} — {g.Count()} {(g.Count() == 1 ? "elemento" : "elementos")}" +
                                   (g.Count() <= 5 ? $": {string.Join(", ", Elements.Where(e => e.Notes.Contains(g.Key)).Select(e => e.Name))}." : ".")))
                         .Append("</li>");
                 h.Append("</ul>");
+                if (notes.Count > 15)
+                    h.Append("<p>").Append(E($"Mais {notes.Count - 15} ressalva(s) no memorial técnico.")).Append("</p>");
             }
         }
 
@@ -378,6 +392,24 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
         foreach (var group in groups)
         {
             var rows = group.ToList();
+            // Resumido: os que não atendem, os com pendência e os mais solicitados do grupo; os demais numa linha.
+            if (Level == ApostilaLevel.Summary)
+            {
+                var top = rows.Where(e => e.Governing is not null && e.Status == CheckStatus.Ok).OrderByDescending(e => e.Governing!.Utilization).Take(SummaryTopElements).ToHashSet();
+                // Prédio com centenas que não atendem: os 20 piores de cada grupo; a lista inteira está no técnico.
+                var kept = rows.Where(e => e.Status != CheckStatus.Ok || e.Pending || top.Contains(e)).OrderByDescending(e => e.Governing?.Utilization ?? double.MaxValue)
+                    .Take(SummaryTableRows).ToList();
+                if (kept.Count < rows.Count)
+                {
+                    var rest = rows.Except(kept).ToList();
+                    var max = rest.Select(e => e.Governing?.Utilization).OfType<double>().DefaultIfEmpty(0).Max();
+                    var failing = rest.Count(e => e.Status == CheckStatus.Fails);
+                    h.Append("<p>").Append(E($"{(groups.Count > 1 ? group.Key + ": " : "")}{rest.Count} de {rows.Count} elementos ficam só no quadro do memorial técnico" +
+                        (failing > 0 ? $", {failing} deles sem atender (aproveitamento até {max.ToString("0.00", PtBr)})." : $"; todos atendem, com aproveitamento até {max.ToString("0.00", PtBr)}."))).Append("</p>");
+                }
+
+                rows = kept;
+            }
             Table(h, new MemorialTable(groups.Count > 1 ? group.Key : string.Empty,
                 ["Elemento", "Norma", "Verificação que governa", "Combinação", "x (m)", "Aproveitamento", "Situação"],
                 rows.Select(e => e.Governing is { } g
@@ -412,18 +444,7 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
             }
 
             foreach (var e in Elements)
-            {
-                h.Append("<h3>").Append(E(groups.Count > 1 ? $"{e.Group}: {e.Name}" : e.Name)).Append("</h3>");
-                if (e.Figure is { } figure)
-                    h.Append("<figure class=\"fig\">").Append(figure).Append("</figure>");
-                Notes(h, e.Notes.Where(n => !common.ContainsKey(n)).ToList());
-                foreach (var check in Detailed(e))
-                {
-                    h.Append("<p><b>").Append(E(check.Title)).Append("</b> — ").Append(E(check.Reference.ToString()))
-                        .Append(E($"; combinação {check.Combination}, x = {N(check.X)} m; aproveitamento {check.Utilization.ToString("0.000", PtBr)}")).Append("</p>");
-                    Step(h, check.Trail, open: true);
-                }
-            }
+                Element(h, e, groups.Count > 1 ? $"{e.Group}: {e.Name}" : e.Name, e.Notes.Where(n => !common.ContainsKey(n)).ToList());
 
             // 5. Referências: só o que foi citado.
             h.Append(Heading("Referências")).Append("<ul>");
@@ -444,7 +465,31 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
         h.Append(Heading("Responsável técnico")).Append("<section class=\"assinatura\"><p>").Append(E(string.IsNullOrWhiteSpace(p.Location) ? "" : p.Location + ", "))
             .Append(E(string.IsNullOrWhiteSpace(p.Date) ? "____ de ____________ de ______" : p.Date)).Append(".</p><p>&nbsp;</p><p>______________________________________</p><p>")
             .Append(E(Or(p.Engineer))).Append("</p><p>").Append(E(string.IsNullOrWhiteSpace(p.Registration) ? "Registro profissional:" : p.Registration)).Append("</p></section>");
+        if (Level == ApostilaLevel.Summary && Annex)
+            h.Append(AnnexHtml());
         return h.Append("</body></html>").ToString();
+    }
+
+    /// <summary>Um elemento como nas verificações por extenso (figura, notas e a verificação que governa no técnico), para a folha da barra.</summary>
+    public string ElementHtml(ApostilaElement e)
+    {
+        var h = new StringBuilder();
+        Element(h, e, $"{e.Group}: {e.Name}", e.Notes);
+        return h.ToString();
+    }
+
+    private void Element(StringBuilder h, ApostilaElement e, string title, IReadOnlyList<CriteriaIssue> notes)
+    {
+        h.Append("<h3>").Append(E(title)).Append("</h3>");
+        if (e.Figure is { } figure)
+            h.Append("<figure class=\"fig\">").Append(figure).Append("</figure>");
+        Notes(h, notes);
+        foreach (var check in Detailed(e))
+        {
+            h.Append("<p><b>").Append(E(check.Title)).Append("</b> — ").Append(E(check.Reference.ToString()))
+                .Append(E($"; combinação {check.Combination}, x = {N(check.X)} m; aproveitamento {check.Utilization.ToString("0.000", PtBr)}")).Append("</p>");
+            Step(h, check.Trail, open: true);
+        }
     }
 
     private void Step(StringBuilder h, CalcStep s, bool open)
@@ -495,6 +540,38 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
         }
 
         h.Append("</details>");
+    }
+
+    // Capítulo no resumido: tabela longa vira uma linha que aponta para o técnico; no máximo duas figuras.
+    private static MemorialChapter Brief(MemorialChapter chapter) => chapter with
+    {
+        Paragraphs = [.. chapter.Paragraphs, .. chapter.Tables.Where(t => t.Rows.Count > SummaryTableRows)
+            .Select(t => $"{(t.Title.Length > 0 ? t.Title : "Tabela")}: {t.Rows.Count} linhas, no memorial técnico.")],
+        Tables = chapter.Tables.Where(t => t.Rows.Count <= SummaryTableRows).ToList(),
+        Figures = chapter.Figures.Take(2).ToList(),
+    };
+
+    // Abertura no resumido: tabela longa (os que não atendem, num prédio com centenas) mostra as primeiras linhas, que vêm
+    // da pior para a melhor, e diz quantas ficaram no técnico.
+    private static MemorialChapter Cut(MemorialChapter chapter) => chapter with
+    {
+        Tables = chapter.Tables.Select(t => t.Rows.Count <= SummaryTableRows ? t : t with
+        {
+            Title = $"{t.Title} — as {SummaryTableRows} primeiras de {t.Rows.Count} (todas no memorial técnico)",
+            Rows = t.Rows.Take(SummaryTableRows).ToList(),
+            Failing = t.Failing.Where(i => i < SummaryTableRows).ToHashSet(),
+            Pending = t.Pending.Where(i => i < SummaryTableRows).ToHashSet(),
+        }).ToList(),
+    };
+
+    // Anexo: o corpo do memorial técnico (sem capa nem assinatura), com os capítulos numerados A.1, A.2...
+    private string AnnexHtml()
+    {
+        var full = (this with { Level = ApostilaLevel.Technical, Annex = false }).ToHtml();
+        var start = full.IndexOf("</section>", full.IndexOf("class=\"capa\"", StringComparison.Ordinal), StringComparison.Ordinal) + "</section>".Length;
+        var end = full.LastIndexOf("<h2>", full.IndexOf("class=\"assinatura\"", StringComparison.Ordinal), StringComparison.Ordinal);
+        var body = System.Text.RegularExpressions.Regex.Replace(full[start..end], "<h2>(\\d+)\\. ", "<h2>A.$1. ");
+        return "<h2>Anexo A — Memorial técnico completo</h2><p>O memorial técnico do mesmo cálculo, com as verificações por extenso.</p>" + body;
     }
 
     private static void Chapter(StringBuilder h, string heading, MemorialChapter chapter)

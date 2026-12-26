@@ -16,6 +16,7 @@
       <TextBlock Grid.Row="1" Grid.Column="2" Text="{l:Tr memorial.example.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap"
                  IsVisible="{Binding IsTutorial}" VerticalAlignment="Center" />
     </Grid>
+    <CheckBox Content="{l:Tr memorial.annex}" IsChecked="{Binding WithAnnex}" IsVisible="{Binding IsSummary}" ToolTip.Tip="{l:Tr memorial.annex.tip}" />
     <TextBlock Text="{l:Tr memorial.levels.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
     <StackPanel Orientation="Horizontal" Spacing="10">
       <Button Content="{l:Tr memorial.generate}" Command="{Binding GenerateCommand}" Classes="accent" IsEnabled="{Binding !IsBusy}" />

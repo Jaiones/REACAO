@@ -44,6 +44,19 @@ public sealed class IfcPlanCutTests
     }
 
     [Fact]
+    public void Wall_axis_keeps_its_doors_and_windows_with_their_tops()
+    {
+        // Parede do térreo (x de 0 a 4, 3 m): porta de x = 1 a 1,9 até 2,1 m e janela alta de 2,5 a 3,5 com peitoril 1,5 + 0,6 m.
+        var wall = Plan().Walls.Single(w => w.Storey == "Térreo");
+        var (ux, len) = ((wall.X2 - wall.X1) / wall.Length, wall.Length);
+        var holes = wall.Openings.Select(o => (A: Math.Round(Math.Min(wall.X1 + ux * o.From, wall.X1 + ux * o.To), 6),
+            B: Math.Round(Math.Max(wall.X1 + ux * o.From, wall.X1 + ux * o.To), 6), Top: Math.Round(o.Top, 6))).OrderBy(o => o.A);
+        Assert.Equal([(1.0, 1.9, 2.1), (2.5, 3.5, 2.1)], holes);
+        Assert.Equal(4.0, len, 9);
+        Assert.Empty(Plan().Walls.Single(w => w.Storey == "Pavimento 1").Openings);
+    }
+
+    [Fact]
     public void Non_convex_face_gives_one_segment_per_crossing_pair()
     {
         // Face em U no plano xz (vista de frente de uma parede com recorte em cima): o corte acima do fundo do U dá dois trechos.
