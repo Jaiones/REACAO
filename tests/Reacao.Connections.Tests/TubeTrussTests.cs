@@ -551,9 +551,15 @@ public class TubeTrussTests
         Assert.Equal(t, alone.Value, 6);
     }
 
-    /// <summary>Diagonais de tubo dos dois lados do banzo no mesmo plano formam nó X; do mesmo lado, não.</summary>
-    [Fact]
-    public void Diagonal_do_outro_lado_do_banzo_marca_no_X()
+    /// <summary>
+    /// Diagonais de tubo dos dois lados do banzo no mesmo plano formam nó X; do mesmo lado, não. O outro trecho do banzo não é
+    /// diagonal: nem um fio fora da reta (coordenadas arredondadas da treliça girada), nem dobrando 8,5° no nó.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-2e-8)]
+    [InlineData(-0.3)]
+    public void Diagonal_do_outro_lado_do_banzo_marca_no_X(double drop)
     {
         var model = new StructuralModel();
         var steel = Reacao.Catalogs.Materials.SteelGrades.MR250.ToCoreMaterial();
@@ -561,7 +567,7 @@ public class TubeTrussTests
         var node = model.AddNode(1, 0, 0, 0);
         var chord = new Member(1, model.AddNode(2, -2, 0, 0), node, tube, steel);
         model.AddMember(chord);
-        model.AddMember(new Member(2, node, model.AddNode(3, 2, 0, 0), tube, steel));
+        model.AddMember(new Member(2, node, model.AddNode(3, 2, 0, drop), tube, steel));
         var up = new Member(3, node, model.AddNode(4, 0, 0, 1), tube, steel);
         model.AddMember(up);
         Assert.False(BracingDesign.Crossed(model, 1, chord, up));

@@ -1107,7 +1107,7 @@ public static class BracingDesign
         }
 
         var own = Side(brace);
-        var others = model.Members.Where(m => (m.Start.Id == node || m.End.Id == node) && m.Id != chord.Id && !group.Any(g => g.Id == m.Id)
+        var others = model.Members.Where(m => (m.Start.Id == node || m.End.Id == node) && m.Id != chord.Id && !BracingTemplates.SameChord(m, chord, node) && !group.Any(g => g.Id == m.Id)
             && m.Design?.Role != MemberRole.Purlin && Section(m) is { Tube: true } && Side(m) is var s && s != default && Math.Abs(Vector3.Dot(s, own)) < 0.99).ToList();
         if (others.Count == 0 || own == default)
         {
@@ -1192,7 +1192,7 @@ public static class BracingDesign
         }
 
         var own = Side(brace);
-        return own.Length > 0 && model.Members.Any(m => m.Id != brace.Id && m.Id != chord.Id && (m.Start.Id == node || m.End.Id == node)
+        return own.Length > 0 && model.Members.Any(m => m.Id != brace.Id && m.Id != chord.Id && !BracingTemplates.SameChord(m, chord, node) && (m.Start.Id == node || m.End.Id == node)
             && m.Design?.Role != MemberRole.Purlin && Section(m) is { Tube: true } && Vector3.Dot(Side(m), own) < -0.99);
     }
 
