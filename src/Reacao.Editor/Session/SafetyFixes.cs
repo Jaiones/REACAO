@@ -108,6 +108,7 @@ public static class SafetyFixes
         new(1457, 54, Footings, "sapatas com momento: verifique de novo (quando a base descola no ELU, a face de cima da aba fica tracionada pelo peso da sapata e do aterro, e isso não era verificado)"),
         new(1459, 54, UpsideDownSteel, "barras de aço giradas de 180° com travamento de mesa, correntes ou telha: verifique de novo (a mesa de cima era tomada como a de baixo, e a gravidade como sucção)"),
         new(1460, 54, m => m.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is null && m.Plates.Count(o => o.Kind == PlateKind.Slab) > 1).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes maciças vizinhas: refaça as barras e as folhas de laje (o negativo da borda comum saía com a armadura da laje de menor número, menor que a da sacada ao lado)"),
+        new(1465, 54, m => m.Connections.OfType<GenericConnection>().Where(c => c.Template is "Gusset" or "Brace" or "Crossing").Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "cartelas de contraventamento e de mão-francesa: gere-as de novo (no banzo U a chapa podia encostar só na ponta da aba, com o filete fora de 60° a 120°; com cantoneira ou U, em parte dos planos, a chapa ficava do lado da outra aba, longe dos parafusos; na barra girada, a borda ficava afastada da mesa)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Terça ou viga com o z local para baixo e algum travamento ou telha que diz qual é a mesa de cima.

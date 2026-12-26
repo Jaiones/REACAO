@@ -140,12 +140,14 @@ public static partial class BracingTemplates
         if (face > 0 && support.Section.Bounds is { } sb && BracingDesign.Section(support) is not { Shape: BraceShape.CircularTube }
             && ConnectionChecks.Dimension(support, "tw") is null)
         {
-            if (ChannelOpening(sb, ys, zs) is { } open && Vector3.Dot(n3, open) > 0.5)
+            var oblique = Math.Max(Math.Abs(Vector3.Dot(n3, ys)), Math.Abs(Vector3.Dot(n3, zs))) < Math.Cos(30 * Math.PI / 180);
+            if (ChannelOpening(sb, ys, zs) is { } open && (Vector3.Dot(n3, open) > 0.5 || (oblique && Vector3.Dot(n3, open) < -0.5)))
             {
-                return IntoChannel(f, d, support, sb, ys, zs);
+                // Do lado da alma, a mesma chapa perpendicular ao U fica soldada no dorso dela.
+                return IntoChannel(f, d, support, sb, ys, zs, Vector3.Dot(n3, open) < 0);
             }
 
-            if (Math.Max(Math.Abs(Vector3.Dot(n3, ys)), Math.Abs(Vector3.Dot(n3, zs))) < Math.Cos(30 * Math.PI / 180))
+            if (oblique)
             {
                 return null;
             }
@@ -175,7 +177,7 @@ public static partial class BracingTemplates
     /// (mão-francesa no banzo de baixo da tesoura de U). Nulo se o apoio não for U, se a diagonal não sair perpendicular a ele
     /// (até 20°) ou se não sair para o lado das abas (ao menos 30° da alma).
     /// </summary>
-    private static GussetPlane? IntoChannel((Vector3 Origin, Vector3 U, Vector3 V, Vector3 N) f, Vector3 d, Member support, SectionBounds b, Vector3 ys, Vector3 zs)
+    private static GussetPlane? IntoChannel((Vector3 Origin, Vector3 U, Vector3 V, Vector3 N) f, Vector3 d, Member support, SectionBounds b, Vector3 ys, Vector3 zs, bool back = false)
     {
         var t = PurlinDesign.Section(support)?.Thickness ?? (BracingDesign.Section(support) is { Shape: BraceShape.Channel } c ? c.Thickness : 0);
         if (t <= 0 || Math.Abs(Vector3.Dot(d, f.U)) > Math.Sin(20 * Math.PI / 180))
@@ -191,7 +193,7 @@ public static partial class BracingTemplates
             return null;
         }
 
-        var w = (onY ? ys : zs) * Math.Sign(sum);
+        var w = (onY ? ys : zs) * Math.Sign(sum) * (back ? -1 : 1);
         var web = (sum > 0 ? (onY ? b.YMin : b.ZMin) : -(onY ? b.YMax : b.ZMax)) + t;
         // Plano da cartela: o da diagonal que não contém o apoio (o apoio fica na normal dele).
         var xy = Math.Abs(Vector3.Dot(d, f.N)) >= Math.Abs(Vector3.Dot(d, f.V));
@@ -200,6 +202,12 @@ public static partial class BracingTemplates
         var length = Math.Sqrt(nu * nu + nv * nv);
         var tip = sum > 0 ? (onY ? b.YMax : b.ZMax) : -(onY ? b.YMin : b.ZMin);
         var half = (onY ? Math.Max(Math.Abs(b.ZMin), Math.Abs(b.ZMax)) : Math.Max(Math.Abs(b.YMin), Math.Abs(b.YMax))) - t - SlotGap;
+        if (back)
+        {
+            // Dorso da alma: a face fica do outro lado da espessura, e a solda vai até as quinas da alma (sem abas em volta).
+            (web, tip, half) = (-(web - t), -(web - t) + 1e-6, half + t + SlotGap);
+        }
+
         return nu / Math.Max(length, 1e-12) < 0.5 || half <= 0
             ? null
             : new GussetPlane(xy ? PartPlane.XY : PartPlane.XZ, nu / length, nv / length, web / length) { IntoChannel = true, Tip = tip / length, Slot = half };

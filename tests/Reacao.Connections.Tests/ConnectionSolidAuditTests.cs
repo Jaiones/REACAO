@@ -47,7 +47,6 @@ public class ConnectionSolidAuditTests
         ["treliça de U | ChannelEnd | ponta sem corte na face do apoio"] = NoCut,
         ["diagonal de cantoneira | Gusset | solda"] = GussetOutline,
         ["diagonal de cantoneira | Gusset | peças se cruzam"] = GussetOutline,
-        ["diagonal de cantoneira | Gusset | peças afastadas no parafuso"] = Mirrored,
         ["diagonal de tubo | Gusset | peças se cruzam"] = GussetOutline,
         ["terça sobre viga I | Cleat | peças afastadas no parafuso"] = Mirrored,
         ["terça sobre viga I | Cleat | peças se cruzam"] = Mirrored,
