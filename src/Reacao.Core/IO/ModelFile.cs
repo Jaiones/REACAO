@@ -170,6 +170,10 @@ namespace Reacao.Core.IO;
 /// altura, forma, raio do canto e reforço), omitidos quando não há.
 /// </para>
 /// <para>
+/// Versão 48 (ADR 0272): resistência característica e classe do material (<c>materials[].fck</c> em kN/m² e
+/// <c>materials[].grade</c>), omitidas quando nulas; sem elas a norma segue pela classe no nome.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -177,7 +181,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 47;
+    public const int FormatVersion = 48;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -502,6 +506,10 @@ public static class ModelFile
                 throw new InvalidDataException($"Material \"{mat.Name}\": f_y e f_u precisam ser maiores que zero.");
             if (mat.Fu < mat.Fy)
                 throw new InvalidDataException($"Material \"{mat.Name}\": f_u não pode ser menor que f_y.");
+            if (mat.Fck is { } fck && !(fck > 0 && double.IsFinite(fck)))
+                throw new InvalidDataException($"Material \"{mat.Name}\": f_ck precisa ser maior que zero.");
+            if (mat.Grade is { } grade && string.IsNullOrWhiteSpace(grade))
+                throw new InvalidDataException($"Material \"{mat.Name}\": a classe está em branco.");
         }
 
         // Seção composta (formato 11): disposição e ligação vêm juntas, e os dados são finitos e não negativos.

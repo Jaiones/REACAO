@@ -122,7 +122,7 @@ public sealed class FileRoundTripAuditTests
         // Casca, sólido e vínculos num canto afastado, para não mexer na estrutura do exemplo.
         var id = m.Nodes.Max(n => n.Id);
         Node N(double x, double y, double z) => m.AddNode(++id, x, y, z);
-        var concrete = new Material("C30", 27e6, 25);
+        var concrete = new Material("C30", 27e6, 25) { Kind = MaterialKind.CastInPlaceConcrete, Fck = 30e3, Grade = "C30" };
         var s = new[] { N(100, 0, 0), N(101, 0, 0), N(101, 1, 0), N(100, 1, 0) };
         m.AddShell(new ShellElement(1, s[0], s[1], s[2], s[3], 0.1, concrete));
         var up = s.Select(n => N(n.X, n.Y, 1)).ToArray();
