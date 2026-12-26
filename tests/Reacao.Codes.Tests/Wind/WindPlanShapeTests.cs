@@ -134,9 +134,10 @@ public class WindPlanShapeTests
     [Fact]
     public void LongGableShedWarnsAboutTheLeewardSlope()
     {
-        static StructuralModel Gable(double a)
+        static StructuralModel Gable(double a, double theta = 10)
         {
-            const double b = 15, h = 6, top = 6 + 7.5 * 0.1763;
+            const double b = 15, h = 6;
+            var top = h + b / 2 * Math.Tan(theta * Math.PI / 180);
             var m = new StructuralModel();
             Vector3 P(double x, double y, double z) => new(x, y, z);
             m.SetLoadPanel(new LoadPanel(1, [P(0, 0, 0), P(a, 0, 0), P(a, 0, h), P(0, 0, h)]));
@@ -150,13 +151,17 @@ public class WindPlanShapeTests
         Assert.Contains(Run(Gable(40)).Warnings, w => w.StartsWith("Galpão comprido") && w.Contains("2,67"));
         Assert.DoesNotContain(Run(Gable(30)).Warnings, w => w.StartsWith("Galpão comprido"));
 
-        // Com a/b ≥ 4 (15 × 70 m), a água de sotavento a 90° leva −0,5 (túnel virtual, malha média, 26/12); com
-        // a/b = 2,67 (15 × 40 m), a da Tabela 7.
-        double Leeward(StructuralModel m, double dir, int panel) =>
-            Run(m).Memorial!.Panels.Single(t => t.Direction == dir && t.Panel == panel).Ce;
-        var g70 = Run(Gable(70));
-        Assert.Contains(g70.Warnings, w => w.StartsWith("Galpão comprido (a/b = 4,67)") && w.Contains("Ce = -0,5"));
-        Assert.Equal(WindCaseGenerator.LongShedLeeward, Leeward(Gable(70), 90, 6), 6);
-        Assert.True(Leeward(Gable(40), 90, 6) > WindCaseGenerator.LongShedLeeward);
+        // Com a/b ≥ 4 (15 × 70 m), vento perpendicular à cumeeira (túnel virtual, decisão do João em 26/12): sotavento −0,60
+        // abaixo de 10° e −0,50 a partir de 10°; barlavento −0,50 a partir de 15°. Com a/b = 2,67 (15 × 40 m), a Tabela 7.
+        double Ce(StructuralModel m, int panel) => Run(m).Memorial!.Panels.Single(t => t.Direction == 90 && t.Panel == panel).Ce;
+        var table10 = Ce(Gable(40), 5);
+        Assert.Contains(Run(Gable(70)).Warnings, w => w.StartsWith("Galpão comprido (a/b = 4,67)") && w.Contains("Ce = -0,5"));
+        Assert.Equal(-0.50, Ce(Gable(70), 6), 6);
+        Assert.Equal(table10, Ce(Gable(70), 5), 6); // barlavento a 10°: a tabela
+        Assert.Equal(-0.60, Ce(Gable(70, 5), 6), 6);
+        Assert.Equal(-0.50, Ce(Gable(70, 20), 6), 6);
+        Assert.Equal(Math.Min(-0.50, Ce(Gable(40, 20), 5)), Ce(Gable(70, 20), 5), 6);
+        Assert.True(Ce(Gable(40), 6) > -0.50);
+        Assert.Contains("túnel virtual", Run(Gable(70)).Memorial!.Panels.Single(t => t.Direction == 90 && t.Panel == 6).Source);
     }
 }

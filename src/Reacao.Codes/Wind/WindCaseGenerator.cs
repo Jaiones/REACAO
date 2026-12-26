@@ -82,8 +82,13 @@ public static class WindCaseGenerator
 {
     private const double Tolerance = 1e-6;
 
-    /// <summary>Ce mínimo da água de sotavento do galpão de duas águas com a/b ≥ 4 e vento perpendicular à cumeeira (túnel virtual, 26/12).</summary>
-    public const double LongShedLeeward = -0.5;
+    /// <summary>
+    /// Ce mínimo das águas do galpão de duas águas com a/b ≥ 4 e vento perpendicular à cumeeira (túnel virtual, decisão do
+    /// João em 26/12): sotavento −0,60 com θ abaixo de 10° e −0,50 a partir de 10°; barlavento −0,50 com θ a partir de 15°.
+    /// Só aumenta a sucção: valor da Tabela 7 mais forte fica.
+    /// </summary>
+    public static (double Leeward, double? Windward) LongShedRoof(double theta) =>
+        (theta < 10 - 1e-6 ? -0.60 : -0.50, theta >= 15 - 1e-6 ? -0.50 : null);
 
     /// <summary>
     /// Coeficiente de atrito (6.1.5) padrão da geração pelos dados do modelo (WindSettings.Friction nulo): 0,04, o de nervuras retangulares transversais
@@ -306,6 +311,7 @@ public static class WindCaseGenerator
         var wallCe = code.Coefficients.Walls(eave, Math.Min(a, b), wallA);
         var theta = roofs.Count == 0 ? 0 : roofs.Max(r => Math.Acos(Math.Min(1, Math.Abs(r.Normal.Z))) * 180 / Math.PI);
         RoofCoefficients? roofCe = null;
+        var longShed = false; // Ce das águas a 90° com o mínimo do túnel virtual (LongShedRoof)
         var multi = MultiSpan(roofs, walls, z0, x0, x1, y0, y1, code, warnings);
         if (multi is not null)
         {
@@ -349,14 +355,19 @@ public static class WindCaseGenerator
             try
             {
                 roofCe = oneSlope ? code.Coefficients.OneSlopeRoof(eave, b, a, Math.Round(theta, 6)) : code.Coefficients.TwoSlopeRoof(eave, b, a, Math.Round(theta, 6));
-                // Túnel virtual (malha média, 26/12): a água de sotavento de galpão comprido passa da tabela com vento
-                // perpendicular à cumeeira e cresce com o comprimento (15 × 40 m: −0,52; 15 × 70 m: −0,60, contra −0,40).
-                // Descontado o exagero do RANS no ensaio em H (0,07 a 0,14), com a/b ≥ 4 ainda fica entre −0,46 e −0,53:
-                // ali a água de sotavento leva pelo menos −0,5; abaixo disso, só o aviso.
-                if (!oneSlope && Math.Max(a, b) >= 4 * Math.Min(a, b) - 1e-9 && roofCe.Ce.TryGetValue("90:GHJ", out var leeward) && leeward > LongShedLeeward)
+                // Túnel virtual (26/12), vento perpendicular à cumeeira em galpões de 15 m de vão: a sucção das águas passa da
+                // Tabela 7 e cresce com o comprimento e com a inclinação menor (sotavento a 70 m: −0,68 a 5°, −0,60 a 10°,
+                // −0,51 a 20°; barlavento a 20°: −0,55). Descontado o exagero do RANS no ensaio em H (0,07 a 0,14), com a/b ≥ 4
+                // ainda passa: ali vale LongShedRoof; entre 2 e 4, só o aviso.
+                if (!oneSlope && Math.Max(a, b) >= 4 * Math.Min(a, b) - 1e-9 && roofCe.Ce.ContainsKey("90:GHJ") && roofCe.Ce.ContainsKey("90:EFI"))
                 {
-                    roofCe = roofCe with { Ce = new Dictionary<string, double>(roofCe.Ce) { ["90:GHJ"] = LongShedLeeward } };
-                    warnings.AddPt($"Galpão comprido (a/b = {Math.Max(a, b) / Math.Min(a, b):0.##}): com vento perpendicular à cumeeira, a água de sotavento leva Ce = {LongShedLeeward:0.0#} em vez de {leeward:0.0#} da Tabela 7, pelo túnel virtual (−0,60 em 15 × 70 m com malha média, −0,46 a −0,53 descontado o exagero do modelo de turbulência).");
+                    var (lee, wind) = LongShedRoof(theta);
+                    var (oldLee, oldWind) = (roofCe.Ce["90:GHJ"], roofCe.Ce["90:EFI"]);
+                    var ce = new Dictionary<string, double>(roofCe.Ce) { ["90:GHJ"] = Math.Min(oldLee, lee) };
+                    if (wind is { } wv) ce["90:EFI"] = Math.Min(oldWind, wv);
+                    roofCe = roofCe with { Ce = ce };
+                    longShed = true;
+                    warnings.AddPt($"Galpão comprido (a/b = {Math.Max(a, b) / Math.Min(a, b):0.##}): com vento perpendicular à cumeeira, a água de sotavento leva Ce = {ce["90:GHJ"]:0.0#} (Tabela 7: {oldLee:0.0#}){(ce["90:EFI"] != oldWind ? $" e a de barlavento {ce["90:EFI"]:0.0#} (Tabela 7: {oldWind:0.0#})" : "")}, pelo túnel virtual (galpão de 15 × 70 m: sotavento −0,68 a 5°, −0,60 a 10°, −0,51 a 20°; barlavento −0,55 a 20°; o modelo de turbulência pode exagerar de 0,07 a 0,14).");
                 }
                 else if (!oneSlope && Math.Max(a, b) > 2 * Math.Min(a, b))
                     warnings.AddPt($"Galpão comprido (a/b = {Math.Max(a, b) / Math.Min(a, b):0.##}): com vento perpendicular à cumeeira, o túnel virtual deu na água de sotavento mais sucção que a Tabela 7 (−0,52 contra −0,40 em 15 × 40 m, com malha média; o modelo de turbulência pode exagerar de 0,07 a 0,14, pelo ensaio dos prédios em H). Confira pelo túnel virtual as terças e as vigas do lado de sotavento.");
@@ -653,6 +664,7 @@ public static class WindCaseGenerator
                     : ("telhado", oneSlope ? "Tabela 8" : "Tabela 7");
                 var fv = near.Count > 0 ? "; com fv (6.4.4)" : "";
                 if (!isWall && multi is null && nonRectangular) fv += "; planta não retangular: zonas de sucção com a maior sucção da tabela";
+                if (!isWall && longShed && !roofAlpha0) fv += "; galpão comprido (a/b ≥ 4): Ce no mínimo do túnel virtual, não o da tabela (decisão de 26/12)";
                 if (zonesOf[k]!.Contains("beiral")) fv += "; no beiral, Ce menos o Ce da parede abaixo e sem Cpi (Nota 1 da Tabela 7)";
                 var q0 = isWall ? t.S2 : qTop;
                 trace.Add(new WindPanelTrace(direction, t.Panel.Id, kind, $"{code.Designation}:{code.Edition}, {table}, α = {(alpha0 ? 0 : 90)}°{fv}",
