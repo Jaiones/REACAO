@@ -42,3 +42,18 @@ public sealed class SafetyFixesTests
         Assert.Empty(session.SafetyRedo);
     }
 }
+
+// Arquivo no formato atual: não dá para saber se foi gravado antes das correções do mesmo formato; o aviso é mais brando.
+public sealed class SafetyFixesUncertainTests
+{
+    [Fact]
+    public void Current_format_file_gets_the_same_format_fixes_as_uncertain()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Reacao.App", "Examples", "galpao-20x18.reacao");
+        var session = new DocumentSession();
+        session.Open(path);
+        Assert.Empty(session.SafetyRedo);
+        Assert.NotEmpty(session.SafetyMaybe);
+        Assert.All(session.SafetyMaybe, f => Assert.Equal(Reacao.Core.IO.ModelFile.FormatVersion, f.Format));
+    }
+}

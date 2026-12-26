@@ -1,4 +1,5 @@
 {
+  "open.safetyMaybe": "Este projeto pode ter sido gravado antes de correções contra a segurança do mesmo formato de arquivo; se foi, refaça: {0}.",
   "open.safetyRedo": "Este projeto foi gravado antes de correções contra a segurança. O cálculo de agora já as usa; refaça o memorial ou a verificação entregues e o que foi gerado: {0}.",
   "open.safetyRedo.more": "; e mais {0} (lista no CHANGELOG)"
 }

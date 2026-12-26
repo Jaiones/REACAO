@@ -61,8 +61,14 @@ public sealed class DocumentSession
         Load(document, path);
         _older = migration is null ? null : (Path.GetFullPath(path), migration.FromVersion);
         RecheckPunching = migration is { FromVersion: < 45 } && Results.SlabChecks.PunchingWasWrong(BuildModel());
-        SafetyRedo = migration is null ? [] : SafetyFixes.Missing(migration.FromVersion, BuildModel());
+        var format = migration?.FromVersion ?? Core.IO.ModelFile.FormatVersion;
+        var model = BuildModel();
+        SafetyRedo = SafetyFixes.Missing(format, model);
+        SafetyMaybe = SafetyFixes.Uncertain(format, model);
     }
+
+    /// <summary>Correções do mesmo formato do arquivo aberto: pode ter sido gravado antes delas.</summary>
+    public IReadOnlyList<SafetyFixes.Fix> SafetyMaybe { get; private set; } = [];
 
     /// <summary>Correções contra a segurança que entraram depois que o arquivo aberto foi gravado, e o que refazer.</summary>
     public IReadOnlyList<SafetyFixes.Fix> SafetyRedo { get; private set; } = [];
@@ -197,6 +203,7 @@ public sealed class DocumentSession
         Replacing?.Invoke(this, EventArgs.Empty);
         _older = null;
         SafetyRedo = [];
+        SafetyMaybe = [];
         FilePath = path;
         History.Reset(document);
         _savedVersion = History.Version;

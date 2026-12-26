@@ -8,8 +8,8 @@ namespace Reacao.Editor.Session;
 /// gerados, ponte rolante) e o memorial ou verificação já entregues.
 /// </summary>
 /// <remarks>Cada correção leva o formato do arquivo no dia em que entrou no main. Arquivo de formato menor foi gravado antes
-/// dela com certeza. No mesmo formato não dá para saber (o formato só muda com o arquivo): fica de fora, para não avisar
-/// em todo projeto gravado hoje. shortcut: só o formato; quando o arquivo gravar a versão do programa (frente Formato), usar
+/// dela com certeza. No mesmo formato não dá para saber (o formato só muda com o arquivo): vai num aviso mais brando
+/// ("pode ter sido gravado antes"). shortcut: só o formato; quando o arquivo gravar a versão do programa (frente Formato), usar
 /// Fix.Level para o mesmo formato.</remarks>
 public static class SafetyFixes
 {
@@ -57,7 +57,12 @@ public static class SafetyFixes
         new(1322, 49, m => m.Members.Count > 0, "cargas em posição relativa lançadas depois de mover um nó: confira a posição"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
-    /// <summary>O que refazer num arquivo lido no formato dado, filtrado pelo que o modelo tem.</summary>
+    /// <summary>O que refazer num arquivo lido no formato dado, filtrado pelo que o modelo tem: correções que entraram
+    /// num formato posterior ao do arquivo (gravado antes delas com certeza).</summary>
     public static IReadOnlyList<Fix> Missing(int fileFormat, StructuralModel model) =>
         All.Where(f => fileFormat < f.Format && f.Applies(model)).ToList();
+
+    /// <summary>Correções do mesmo formato do arquivo: ele pode ter sido gravado antes ou depois delas (aviso mais brando).</summary>
+    public static IReadOnlyList<Fix> Uncertain(int fileFormat, StructuralModel model) =>
+        All.Where(f => fileFormat == f.Format && f.Applies(model)).ToList();
 }
