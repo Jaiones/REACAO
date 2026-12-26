@@ -158,7 +158,7 @@ public static partial class ProjectMemorial
         if (ultimate && Stability(document, set, forces) is { } stability)
             chapters.Add(stability);
         Step("Estabilidade global");
-        if (Rates(document, ultimate ? forces : null) is { } rates)
+        if (Rates(document, ultimate ? forces : null, ultimate ? set : null) is { } rates)
             chapters.Add(Profiles(document) is { } profiles ? rates with { Tables = [.. rates.Tables, profiles] } : rates);
         Step("Quantitativos e taxas");
 
