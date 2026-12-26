@@ -137,7 +137,8 @@ public sealed partial class ProposalCard : ObservableObject
     private static string ItemLabel(Localizer l, int i, IReadOnlyList<ProposalChange> changes)
     {
         var head = l.Format("assistant.item", i + 1);
-        var what = changes.FirstOrDefault()?.Depois.Trim() ?? "";
+        // Alvo e depois ("barra 12: removida"): o "depois" sozinho não diz o que sai numa remoção (RemoveOp da frente IFC).
+        var what = changes.FirstOrDefault() is { } c ? string.Join(": ", new[] { c.Alvo.Trim(), c.Depois.Trim() }.Where(t => t.Length > 0)) : "";
         return what.Length == 0 ? head : $"{head} · {(what.Length > 80 ? what[..79] + "…" : what)}";
     }
 

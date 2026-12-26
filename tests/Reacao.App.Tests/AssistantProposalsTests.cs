@@ -147,6 +147,24 @@ public class AssistantProposalsTests
         Assert.False(vm.CanUndo);
     }
 
+    [AvaloniaFact]
+    public void Removal_items_say_what_goes_and_approval_deletes_it()
+    {
+        var (_, vm) = Open();
+        var first = Submit(vm, new AddMemberOp(0, 0, 0, 4, 0, 0, "W 150 x 13,0", "MR250"));
+        Card(vm, first).ApproveCommand.Execute(null);
+        Dispatch();
+        var id = Assert.Single(vm.Session.Document.Members.Keys);
+
+        var p = Submit(vm, new RemoveOp(Barras: [id]));
+        var card = Card(vm, p);
+        Assert.Equal("Remover", Assert.Single(card.Groups).Label.Split(" (")[0]);
+        Assert.Equal($"Item 1 · barra {id}: removida", Assert.Single(card.Items).Label);
+        card.ApproveCommand.Execute(null);
+        Dispatch();
+        Assert.Empty(vm.Session.Document.Members);
+    }
+
     /// <summary>
     /// Antes e depois na tela: a viga biapoiada da MemberChecksTests (L = 6 m, q = 20 kN/m) recebe mais 20 kN/m. Pela
     /// estática da viga biapoiada, M = qL²/8 vai de 90 para 180 kN·m e cada reação de qL/2 = 60 para 120 kN; o modelo
