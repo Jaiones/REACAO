@@ -96,6 +96,11 @@ public static class Nbr8800CompositeSlabStrip
 
         if (checks.Count == 0)
             notes.Add(new(CriteriaIssueKind.Error, "SEM_ESFORCOS", "Não há esforços de combinação última para a faixa."));
+        else
+            notes.Add(new(CriteriaIssueKind.Note, PendingChecks.CompositeSlabOmissions,
+                "Ainda não verificados: momento negativo e armadura sobre apoios internos (N.3.1.1.3), punção e cortante sob carga "
+                + "concentrada (N.3.1.4), fissuração do concreto sobre os apoios (N.3.2.1) e flecha da laje mista na fase final.",
+                Nbr8800.Ref("N.3")));
         return new MemberCheckResult(memberId, SteelDesignCode.Nbr8800, checks.Values.ToList(), notes);
     }
 }
