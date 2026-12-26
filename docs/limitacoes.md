@@ -62,6 +62,11 @@ Nenhuma aberta. As da revisão anterior foram resolvidas ou explicadas (ver "Res
   Na placa esconsa de Morley (30°, L/t = 1000) fica 16% abaixo com 16 × 16 e 7% com 64 × 64, igual ao ShellMITC4 do
   OpenSees (`PublishedBenchmarkTests`). As lajes geradas pela tela usam malha alinhada ao contorno; em laje muito
   esconsa, refine a malha ou confira a flecha.
+- Grandes deslocamentos com barra de torção quase nula (terça e longarina de perfil formado a frio, J ~ 10⁻⁹ m⁴,
+  sem empenamento no modelo): a parte geométrica tira a pouca rigidez à torção do giro dos nós internos e a tangente
+  fica singular. É instabilidade por torção ou flexo-torção real nesse modelo, que o P-Delta e a flambagem linear não
+  mostram; a liberação de Mx numa ponta piora (galpão com ponte rolante, ELU-N 1, 26/12). Em grandes deslocamentos,
+  tire a liberação de torção dessas barras ou trave o giro delas, como a telha faz na obra.
 - Fibras formuladas em deslocamentos: a carga de colapso converge por cima com a malha (0,35% com elementos de L/96).
 - Amolecimento na flexão com seções planas: o pico e o ramo descendente dependem do comprimento que regulariza as
   fibras (o da faixa de fissura). Por isso a regularização deve usar um comprimento físico (rótula `HingeLength` no
