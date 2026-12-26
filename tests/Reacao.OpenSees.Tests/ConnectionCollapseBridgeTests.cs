@@ -197,10 +197,10 @@ public class ConnectionCollapseBridgeTests(ITestOutputHelper output) : BridgeTes
     [InlineData("joelho com mísula", 0.025, 0.024, false)]
     [InlineData("cumeeira com mísula", 0.020, 0.020, false)]
     [InlineData("chapa estendida", 0.019, 0.020, true)]
-    public async Task Metodo_dos_componentes_abaixo_do_colapso(string kind, double thickness, double bolt, bool twoSided)
+    [InlineData("joelho com mísula", 0.025, 0.024, false, false)]
+    public async Task Metodo_dos_componentes_abaixo_do_colapso(string kind, double thickness, double bolt, bool twoSided, bool topTension = true)
     {
         // Dos dois lados: pilar que segue para cima, vigas iguais e o mesmo momento de vento nas duas (β = 2 no painel da alma).
-        const bool topTension = true;
         var model = Portal(kind == "chapa estendida" ? 0 : 1, twoSided);
         var c = kind switch
         {

@@ -327,9 +327,10 @@ public class SteelMemberDesignerTests
     }
 
     /// <summary>
-    /// NBR 8800:2024, 5.3.7.1 e 5.2.8.1: os limites de 200 e 300 são recomendações para barras que trabalham comprimidas ou
-    /// tracionadas. A viga de pórtico de 12 m (W 460 x 52, L/r_y ≈ 392) com N = −3 kN da ação de pórtico (bem abaixo de 5%
-    /// de N_c,Rd) não reprova pela esbeltez: fica a nota com o L/r. Com o limite posto no critério (5.3.7.2), reprova.
+    /// NBR 8800:2024, 5.2.8.1: o 300 é recomendação para barra tracionada. A viga de pórtico de 12 m (W 460 x 52,
+    /// L/r_y ≈ 392) com N = +3 kN da ação de pórtico (bem abaixo de 5% de N_t,Rd) não reprova pela esbeltez: fica a nota
+    /// com o L/r. Com o limite posto no critério (5.2.8.3), reprova. Com N = −3 kN, a viga é comprimida e o 200 de
+    /// 5.3.7.1 reprova (decisão do João de 22/12).
     /// </summary>
     [Fact]
     public void Esbeltez_recomendada_vira_nota_com_forca_axial_desprezivel()
@@ -345,16 +346,21 @@ public class SteelMemberDesignerTests
             return model;
         }
 
-        var forces = new Forces(new() { [(1, "ELU")] = [new(0, -3, 0, 5, 0, 0, 0), new(6, -3, 0, 0, 0, 15, 0), new(12, -3, 0, -5, 0, 0, 0)] }, new DesignCombination("ELU", true));
+        Forces Axial(double n) => new(new() { [(1, "ELU")] = [new(0, n, 0, 5, 0, 0, 0), new(6, n, 0, 0, 0, 15, 0), new(12, n, 0, -5, 0, 0, 0)] }, new DesignCombination("ELU", true));
+        var forces = Axial(3);
         var r = Assert.Single(new SteelMemberDesigner().Check(Frame(null), forces));
-        Assert.True(r.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization < SteelMemberDesigner.NegligibleAxial);
+        Assert.True(r.Checks.Single(c => c.Id == "nbr8800.tracao").Utilization < SteelMemberDesigner.NegligibleAxial);
         Assert.DoesNotContain(r.Checks, c => c.Id == "nbr8800.esbeltez");
         var note = Assert.Single(r.Notes, n => n.Id == "ESBELTEZ_FORCA_AXIAL_DESPREZIVEL");
         Assert.Contains((12 / W460.Properties.Ry).ToString("0.#", System.Globalization.CultureInfo.CurrentCulture), note.Message);
         Assert.NotEqual(CheckStatus.Fails, r.Status);
 
-        var adopted = Assert.Single(new SteelMemberDesigner().Check(Frame(new() { [SlendernessKeys.Compression] = "200" }), forces));
+        var adopted = Assert.Single(new SteelMemberDesigner().Check(Frame(new() { [SlendernessKeys.Tension] = "300" }), forces));
         Assert.True(adopted.Checks.Single(c => c.Id == "nbr8800.esbeltez").Utilization > 1);
+
+        var compressed = Assert.Single(new SteelMemberDesigner().Check(Frame(null), Axial(-3)));
+        Assert.True(compressed.Checks.Single(c => c.Id == "nbr8800.esbeltez").Utilization > 1);
+        Assert.DoesNotContain(compressed.Notes, n => n.Id == "ESBELTEZ_FORCA_AXIAL_DESPREZIVEL");
     }
 
     [Fact]
@@ -379,13 +385,8 @@ public class SteelMemberDesignerTests
         var forces = new Forces(new() { [(1, "ELU")] = [new(0, -2, 0, 136, 0, 0, 0), new(4.5, -2, 0, 0, 0, 306, 0), new(9, -2, 0, -136, 0, 0, 0)] }, new DesignCombination("ELU", true));
 
         var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
-        // N = −2 kN é desprezível (5.3.7.1 é recomendação): a esbeltez fica em nota, sem reprovar.
-        Assert.DoesNotContain(r.Checks, c => c.Id == "nbr8800.esbeltez");
-        Assert.Contains(r.Notes, n => n.Id == "ESBELTEZ_FORCA_AXIAL_DESPREZIVEL");
 
-        // Com compressão de verdade, a esbeltez da viga mista é só a do eixo forte.
-        var squeezed = new Forces(new() { [(1, "ELU")] = [new(0, -300, 0, 136, 0, 0, 0), new(4.5, -300, 0, 0, 0, 306, 0), new(9, -300, 0, -136, 0, 0, 0)] }, new DesignCombination("ELU", true));
-        var slender = Assert.Single(new SteelMemberDesigner().Check(model, squeezed)).Checks.Single(c => c.Id == "nbr8800.esbeltez");
+        var slender = r.Checks.Single(c => c.Id == "nbr8800.esbeltez");
         var rx = Math.Sqrt(W460.Properties.Ix / W460.Properties.Area);
         Assert.Equal(9 / rx / 200, slender.Utilization, 6);
     }

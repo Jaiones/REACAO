@@ -44,6 +44,8 @@ public sealed class ConcreteStairTankTests
         var wet = WaterTankWall.Steel(f.BaseMoment, 0.15, 0.12, 0.010, c, 0.2e-3);
         var dry = WaterTankWall.Steel(f.SpanMoment, 0.15, 0.12, 0.010, c, 0.2e-3);
         Assert.Contains($"As = {N(wet.As * 1e4)} cm²/m", vm.TankResult, StringComparison.Ordinal);
+        var (vd, vrd1) = WaterTankWall.Shear(f.BaseShear, 0.12, wet.As, c);
+        Assert.Contains($"Cortante no fundo (19.4.1): Vd = {N(vd)} e VRd1 = {N(vrd1)} kN/m: cortante sem estribos atende.", vm.TankResult, StringComparison.Ordinal);
         Assert.Contains($"No vão (face seca): M = {N(f.SpanMoment)} kN·m/m, As = {N(dry.As * 1e4)} cm²/m", vm.TankResult, StringComparison.Ordinal);
     }
 }

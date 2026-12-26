@@ -84,4 +84,29 @@ public sealed class TrussGalleryTests : IDisposable
             Assert.NotEmpty(checks);
         }
     }
+
+    // Na triangular de tubo os nós das pontas ficam fora do domínio (15°): as barras atendem, e a tela de verificação mostra os
+    // nós soldados como pendência, sem esperar a janela de Ligações.
+    [Fact]
+    public async Task Tube_joints_out_of_range_show_as_pendency()
+    {
+        var vm = _s.Vm;
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "truss");
+        foreach (var (name, set) in new (string, Action<Section>)[] { ("Tubo Ø 114,30 x 4,75", x => g.BeamSection = x), ("Tubo Ø 60,30 x 3,00", x => g.BraceSection = x) })
+        {
+            var sec = ProfileCatalogs.FindAll(name).First(p => p.Designation == name).ToCoreSection();
+            g.Sections.Add(sec);
+            set(sec);
+        }
+        Assert.True(g.Generate(), g.Summary);
+        var d = vm.Session.Document;
+        var top = d.Members.Values.Where(m => m.Design?.Role == MemberRole.Beam && (m.Start.Z > 1e-6 || m.End.Z > 1e-6)).Select(m => m.Id).ToList();
+        vm.Session.History.Execute(DrawEdits.AddMemberLoads(d.LoadCases[0].Key, top, LoadDirection.GlobalZ, -0.30 * 5));
+        await vm.RunAnalysisAsync();
+        await vm.OpenMemberChecksAsync();
+        Assert.Contains("nó(s) soldado(s) de tubo não fecham", vm.MemberChecks!.Pendencies);
+    }
 }

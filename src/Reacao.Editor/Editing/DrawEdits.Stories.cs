@@ -76,6 +76,8 @@ public static partial class DrawEdits
                     var floor = old.Nodes.Where(id => Math.Abs(result.Nodes[id].Z - target.Elevation) < StoryTolerance);
                     result = LoadEdits.DeleteOn(SelectionSet.Of(nodes: floor)).Apply(result);
                     result = ModelEdits.DeleteSelection(SelectionSet.Of(members: old.Members, plates: old.Plates, panels: old.Panels)).Apply(result);
+                    // As cópias reaproveitam os números apagados: o que era das barras antigas (camada, grupo, armadura, ligação) sai antes.
+                    result = ModelEdits.DropDangling(result with { LayerAssignments = LayerEdits.Prune(result) });
                 }
 
                 // A seleção de origem tem os números do documento original: as cópias anteriores não entram de novo.

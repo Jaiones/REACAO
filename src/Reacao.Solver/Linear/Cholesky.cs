@@ -720,7 +720,31 @@ public sealed class Cholesky
     }
 
     /// <summary>Resolve K·x = b.</summary>
-    public double[] Solve(double[] b) => BackSolve(ForwardSolve(b));
+    public double[] Solve(double[] b)
+    {
+        var x = new double[_n];
+        Solve(b, x, new double[_n]);
+        return x;
+    }
+
+    /// <summary>
+    /// Resolve K·x = b sem alocar: <paramref name="work"/> (tamanho n) é rascunho. Nos sistemas de malha os vetores
+    /// passam de 85 kB e cada alocação ia para o heap de objetos grandes, que só se limpa na coleta completa.
+    /// </summary>
+    public void Solve(double[] b, double[] x, double[] work)
+    {
+        for (var i = 0; i < _n; i++)
+        {
+            work[i] = b[_order[i]];
+        }
+
+        Forward(work);
+        Back(work);
+        for (var i = 0; i < _n; i++)
+        {
+            x[_order[i]] = work[i];
+        }
+    }
 
     /// <summary>Resolve L·y = P·b (substituição direta, na ordem interna).</summary>
     public double[] ForwardSolve(double[] b)
@@ -731,6 +755,48 @@ public sealed class Cholesky
             y[i] = b[_order[i]];
         }
 
+        Forward(y);
+        return y;
+    }
+
+    /// <summary>Resolve Lᵀ·(P·x) = y e devolve x na ordem original (substituição inversa).</summary>
+    public double[] BackSolve(double[] y)
+    {
+        var z = (double[])y.Clone();
+        Back(z);
+        var x = new double[_n];
+        for (var i = 0; i < _n; i++)
+        {
+            x[_order[i]] = z[i];
+        }
+
+        return x;
+    }
+
+    /// <summary><see cref="ForwardSolve(double[])"/> em <paramref name="y"/>, sem alocar.</summary>
+    internal void ForwardSolve(double[] b, double[] y)
+    {
+        for (var i = 0; i < _n; i++)
+        {
+            y[i] = b[_order[i]];
+        }
+
+        Forward(y);
+    }
+
+    /// <summary><see cref="BackSolve(double[])"/> em <paramref name="x"/>, sem alocar (<paramref name="work"/> é rascunho).</summary>
+    internal void BackSolve(double[] y, double[] x, double[] work)
+    {
+        Array.Copy(y, work, _n);
+        Back(work);
+        for (var i = 0; i < _n; i++)
+        {
+            x[_order[i]] = work[i];
+        }
+    }
+
+    private void Forward(double[] y)
+    {
         foreach (var f in _fronts)
         {
             var own = y.AsSpan(f.First, f.Width);
@@ -745,14 +811,10 @@ public sealed class Cholesky
                 y[f.Below[i]] -= Dot(f.Row(f.Width + i), own);
             }
         }
-
-        return y;
     }
 
-    /// <summary>Resolve Lᵀ·(P·x) = y e devolve x na ordem original (substituição inversa).</summary>
-    public double[] BackSolve(double[] y)
+    private void Back(double[] z)
     {
-        var z = (double[])y.Clone();
         for (var s = _fronts.Length - 1; s >= 0; s--)
         {
             var f = _fronts[s];
@@ -769,13 +831,5 @@ public sealed class Cholesky
                 SubtractScaled(own[..i], row[..i], own[i]);
             }
         }
-
-        var x = new double[_n];
-        for (var i = 0; i < _n; i++)
-        {
-            x[_order[i]] = z[i];
-        }
-
-        return x;
     }
 }

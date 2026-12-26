@@ -480,27 +480,26 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     internal const double NegligibleAxial = 0.05;
 
     /// <summary>
-    /// NBR 8800:2024, 5.2.8.1 e 5.3.7.1: os limites de 300 e 200 são recomendações para barras que trabalham tracionadas
-    /// ou comprimidas (o responsável fixa outros por 5.2.8.3 e 5.3.7.2). Com o limite da norma e a força axial abaixo de
-    /// 5% da resistente, só na viga (a força da ação de pórtico), a esbeltez sai das verificações e fica em nota com o
-    /// L/r. Pilar, diagonal, terça (que pode ser escora) e barra genérica seguem com o limite (decisão do João de 22/12:
-    /// o 200 vale para barra comprimida). Limite posto no critério continua reprovando.
+    /// NBR 8800:2024, 5.2.8.1: o limite de 300 é recomendação para barras tracionadas (o responsável fixa outro por
+    /// 5.2.8.3). Na viga sem nenhuma compressão e com tração abaixo de 5% da resistente (a força da ação de pórtico),
+    /// a esbeltez sai das verificações e fica em nota com o L/r. Barra com compressão segue com o 200 de 5.3.7.1, e
+    /// pilar, diagonal, terça e barra genérica seguem com os dois limites (decisão do João de 22/12: o 200 vale para
+    /// barra comprimida, com travamento ou perfil resolvendo). Limite posto no critério continua reprovando.
     /// </summary>
     internal static MemberCheckResult NegligibleAxialSlenderness(MemberCheckResult result, MemberRole role)
     {
-        if (role != MemberRole.Beam || result.Code != SteelDesignCode.Nbr8800 || result.Checks.FirstOrDefault(c => c.Id == "nbr8800.esbeltez") is not { Reference.Item: "5.3.7.1" or "5.2.8.1" } slender)
+        if (role != MemberRole.Beam || result.Code != SteelDesignCode.Nbr8800 || result.Checks.FirstOrDefault(c => c.Id == "nbr8800.esbeltez") is not { Reference.Item: "5.2.8.1" } slender
+            || result.Checks.Any(c => c.Id == "nbr8800.compressao"))
             return result;
-        var compressed = slender.Reference.Item == "5.3.7.1";
-        var axial = result.Checks.Where(c => c.Id == (compressed ? "nbr8800.compressao" : "nbr8800.tracao")).ToList();
+        var axial = result.Checks.Where(c => c.Id == "nbr8800.tracao").ToList();
         if (axial.Count == 0 || axial.Max(c => c.Utilization) >= NegligibleAxial)
             return result;
         var ratio = slender.Trail.Value;
-        var limit = compressed ? 200 : 300;
         return result with
         {
             Checks = result.Checks.Where(c => !ReferenceEquals(c, slender)).ToList(),
             Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "ESBELTEZ_FORCA_AXIAL_DESPREZIVEL",
-                $"L/r = {ratio:0.#} (recomendado até {limit}), mas a força axial de {(compressed ? "compressão" : "tração")} é desprezível (até {axial.Max(c => c.Utilization):P0} da resistente): a barra não trabalha {(compressed ? "comprimida" : "tracionada")} e a recomendação não reprova. Para exigir o limite, informe-o no critério.",
+                $"L/r = {ratio:0.#} (recomendado até 300), mas a viga não tem compressão e a tração é desprezível (até {axial.Max(c => c.Utilization):P0} da resistente): a barra não trabalha tracionada e a recomendação não reprova. Para exigir o limite, informe-o no critério.",
                 Nbr8800.Ref(slender.Reference.Item!))).ToList(),
         };
     }

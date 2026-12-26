@@ -494,15 +494,19 @@ public sealed partial class UnderlaysViewModel : Document
         }
     }
 
-    /// <summary>Entrega a proposta ao quadro de propostas (o mesmo do assistente); devolve o erro, ou nulo se entrou.</summary>
-    public Func<IReadOnlyList<Reacao.Editor.Assistant.ProposalOperation>, string, string?>? Propose { get; init; }
+    /// <summary>
+    /// Entrega a proposta ao quadro de propostas (o mesmo do assistente), com o pavimento e o tipo de cada operação; devolve o
+    /// erro, ou nulo se entrou.
+    /// </summary>
+    public Func<IReadOnlyList<Reacao.Editor.Assistant.ProposalOperation>, string, IReadOnlyList<IReadOnlyList<string>>, string?>? Propose { get; init; }
 
     /// <summary>Documento aberto, para a proposta não repetir barras que já existem.</summary>
     public Func<ModelDocument>? Document { get; init; }
 
     /// <summary>
-    /// Proposta de pilares e vigas pelos eixos das paredes do último IFC de arquitetura importado (pavimentos com a máscara
-    /// ligada). Nada entra no modelo: a proposta vai para o quadro de propostas e o usuário aprova item a item.
+    /// Proposta de pilares, vigas e lajes pelos eixos das paredes do último IFC de arquitetura importado (pavimentos com a
+    /// máscara ligada). Nada entra no modelo: a proposta vai para o quadro de propostas, onde se aprova por pavimento, por tipo
+    /// ou item a item.
     /// </summary>
     [RelayCommand]
     public void ProposeStructure()
@@ -514,24 +518,36 @@ public sealed partial class UnderlaysViewModel : Document
             return;
         }
 
+        if (!(MaxSpan is >= 1 and <= 20))
+        {
+            Error = L["underlays.structure.span"];
+            return;
+        }
+
         var path = Path.GetFullPath(ifc.Underlay.Path);
         var shown = Rows.Where(r => r.Visible && Path.GetFullPath(r.Underlay.Path) == path)
             .SelectMany(r => plan.Storeys.Where(s => r.Underlay.Drawing.Layers.Any(l => l.StartsWith(IfcPlan.Layer(s.Name, ""), StringComparison.Ordinal)
                 && !r.Underlay.HiddenLayers.Contains(l)))).Select(s => s.Name).ToHashSet();
-        var layout = IfcStructureLayout.Propose(plan, storeys: shown.Count > 0 ? shown : null);
+        var layout = IfcStructureLayout.Propose(plan, maxSpan: MaxSpan, storeys: shown.Count > 0 ? shown : null);
+        var preSize = !FixedSections && !SteelStructure;
         var choice = new Reacao.Editor.Assistant.IfcStructureChoice(ColumnSection, BeamSection, StructureMaterial,
             Reacao.Editor.Assistant.IfcStructureChoice.Concrete.SlabThickness, Reacao.Editor.Assistant.IfcStructureChoice.Concrete.SlabMaterial);
-        var ops = Reacao.Editor.Assistant.IfcStructureProposal.Operations(Document(), layout, choice);
+        var (ops, items) = Reacao.Editor.Assistant.IfcStructureProposal.Build(Document(), layout, choice, preSize, ProposeSlabs);
         if (layout.Columns.Count == 0 || ops.Count == 0)
         {
             Error = L["underlays.structure.none"];
             return;
         }
 
-        var error = Propose(ops, L.Format("underlays.structure.why", layout.Columns.Count, layout.Beams.Count, layout.Slabs.Count, ColumnSection, BeamSection, StructureMaterial));
+        var tags = items.Select(i => (IReadOnlyList<string>)[i.Storey, L["underlays.structure.kind." + i.Kind]]).ToList();
+        var slabCount = ProposeSlabs ? layout.Slabs.Count : 0;
+        var why = preSize
+            ? L.Format("underlays.structure.whyPre", layout.Columns.Count, layout.Beams.Count, slabCount, StructureMaterial, MaxSpan)
+            : L.Format("underlays.structure.why", layout.Columns.Count, layout.Beams.Count, slabCount, ColumnSection, BeamSection, StructureMaterial, MaxSpan);
+        var error = Propose(ops, why, tags);
         Error = error ?? "";
         if (error is null)
-            Notice = string.Join(" ", [L.Format("underlays.structure.sent", layout.Columns.Count, layout.Beams.Count, layout.Slabs.Count), .. layout.Warnings]);
+            Notice = string.Join(" ", [L.Format("underlays.structure.sent", layout.Columns.Count, layout.Beams.Count, slabCount), .. layout.Warnings]);
     }
 
     /// <summary>Seções e material da proposta de estrutura (a tela pode trocar antes de propor).</summary>
@@ -544,9 +560,29 @@ public sealed partial class UnderlaysViewModel : Document
     [ObservableProperty]
     private string _structureMaterial = Reacao.Editor.Assistant.IfcStructureChoice.Concrete.Material;
 
+    /// <summary>Maior vão entre pilares sobre a mesma parede (m): acima dele entra pilar no meio.</summary>
+    [ObservableProperty]
+    private double _maxSpan = 5.0;
+
+    /// <summary>Lajes nos panos fechados por vigas.</summary>
+    [ObservableProperty]
+    private bool _proposeSlabs = true;
+
+    /// <summary>
+    /// Seções iguais para todos (as dos campos) no lugar do pré-dimensionamento peça a peça; em aço as seções são sempre as
+    /// dos campos (a troca pelo mais leve vem depois de calcular).
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowSections))]
+    private bool _fixedSections;
+
     /// <summary>Estrutura em aço: troca seções e material de partida pelos perfis W do catálogo (a troca pelo mais leve vem depois de calcular).</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowSections))]
     private bool _steelStructure;
+
+    /// <summary>Os campos de seção só aparecem quando valem: seções fixas ou aço.</summary>
+    public bool ShowSections => FixedSections || SteelStructure;
 
     partial void OnSteelStructureChanged(bool value)
     {

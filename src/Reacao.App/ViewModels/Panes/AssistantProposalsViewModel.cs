@@ -82,6 +82,8 @@ public sealed partial class ProposalGroup : ObservableObject
     [ObservableProperty]
     private bool _isExpanded;
 
+    internal void Refresh() => OnPropertyChanged(nameof(IsChecked));
+
     /// <summary>Todos marcados, nenhum, ou em parte (nulo). Marcar o grupo marca ou desmarca todos.</summary>
     public bool? IsChecked
     {
@@ -109,9 +111,27 @@ public sealed partial class ProposalCard : ObservableObject
         Proposal = proposal;
         Header = l.Format("assistant.from", proposal.Client);
         Items = proposal.Changes.Select((c, i) => new ProposalItem(i, l.Format("assistant.item", i + 1), c, l)).ToList();
-        Groups = Items.GroupBy(i => proposal.Operations[i.Index].GetType().Name)
-            .Select(g => new ProposalGroup(OperationName(l, g.Key), g.ToList(), l)).ToList();
+        // Com rótulos (pavimento e tipo), os grupos são por rótulo e cada rótulo vira uma caixa que marca tudo o que o tem.
+        var tags = proposal.Tags;
+        Groups = tags.Count > 0
+            ? Items.GroupBy(i => string.Join(" · ", tags[i.Index])).Select(g => new ProposalGroup(g.Key, g.ToList(), l)).ToList()
+            : Items.GroupBy(i => proposal.Operations[i.Index].GetType().Name).Select(g => new ProposalGroup(OperationName(l, g.Key), g.ToList(), l)).ToList();
+        Facets = tags.SelectMany(t => t).Distinct()
+            .Select(t => new ProposalGroup(t, Items.Where(i => tags[i.Index].Contains(t)).ToList(), l)).ToList();
+        foreach (var f in Facets)
+            foreach (var i in f.Items.All)
+                i.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(ProposalItem.IsChecked))
+                        foreach (var other in Facets)
+                            other.Refresh();
+                };
     }
+
+    /// <summary>Uma caixa por rótulo (cada pavimento, cada tipo): marcar aprova tudo o que tem o rótulo.</summary>
+    public IReadOnlyList<ProposalGroup> Facets { get; }
+
+    public bool HasFacets => Facets.Count > 0;
 
     private static string OperationName(Localizer l, string type)
     {

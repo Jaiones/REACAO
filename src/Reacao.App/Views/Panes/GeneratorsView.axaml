@@ -78,6 +78,22 @@
           <CheckBox IsChecked="{Binding ShedGableEnds}" FontSize="12">
             <TextBlock Text="{l:Tr gen.shed.gableEnds}" TextWrapping="Wrap" />
           </CheckBox>
+          <CheckBox IsChecked="{Binding ShedTruss}" FontSize="12">
+            <TextBlock Text="{l:Tr gen.shed.truss}" TextWrapping="Wrap" />
+          </CheckBox>
+          <StackPanel Spacing="4" IsVisible="{Binding ShedTruss}">
+            <TextBlock Text="{l:Tr gen.shed.truss.depth}" Classes="mute" FontSize="11.5" />
+            <TextBox Classes="field inspector" Text="{Binding ShedTrussDepthText}" FontSize="12" />
+            <TextBlock Text="{l:Tr gen.truss.web}" Classes="mute" FontSize="11.5" />
+            <Grid ColumnDefinitions="*,Auto">
+              <ComboBox ItemsSource="{Binding Sections}" SelectedItem="{Binding WebSection}" HorizontalAlignment="Stretch" FontSize="12" MaxDropDownHeight="420">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="core:Section"><TextBlock Text="{Binding Name}" /></DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <Button Grid.Column="1" Content="{l:Tr tool.option.section.catalog}" Command="{Binding PickWebSectionCommand}" Margin="4,0,0,0" FontSize="12" />
+            </Grid>
+          </StackPanel>
         </StackPanel>
         <StackPanel Spacing="6" IsVisible="{Binding IsTruss}">
           <TextBlock Text="{l:Tr gen.truss.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" IsVisible="{Binding IsPlainTruss}" />

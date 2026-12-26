@@ -263,6 +263,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         notes.AddRange(Suspension(model, m, h, forces));
         notes.AddRange(CoarseSlabMesh(model, m));
+        if (DeepBeam(model, m, h, d) is { } deep)
+            notes.Add(deep);
         checks.AddRange(WebHoles(m, h, criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn), stations, notes));
 
         // Compressão relevante pede flexo-compressão (17.2.5), que a viga não faz: não verificada, em vez de "atende".
@@ -376,6 +378,40 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
     private static bool IsRole(StructuralModel model, Member o, MemberRole role) => IsConcrete(o.Material) && model.EffectiveDesign(o).Role == role;
 
+    // Viga-parede (22.4): ℓ/h < 2 na biapoiada e < 3 na contínua; balanço com ℓ ≤ d é consolo (22.5). A flexão e a cortante
+    // de viga esbelta dão armadura a menos nelas, então a barra sai não verificada. O vão segue pelas barras alinhadas até um
+    // apoio ou pilar. shortcut: nó sobre parede de cascas ou sobre viga transversal não encerra o vão de quem continua.
+    private static CriteriaIssue? DeepBeam(StructuralModel model, Member m, double h, double d)
+    {
+        var supported = model.Supports.Select(s => s.Node.Id).ToHashSet();
+        var span = m.Length;
+        (bool Free, bool Continues) Follow(Member at, Node n)
+        {
+            for (var seen = new HashSet<int> { at.Id }; ;)
+            {
+                var here = model.Members.Where(o => o.Id != at.Id && (o.Start.Id == n.Id || o.End.Id == n.Id)).ToList();
+                var dir = Along(at, n);
+                var next = here.FirstOrDefault(o => IsConcrete(o.Material) && Vector3.Dot(Along(o, n), dir) < -0.98);
+                if (supported.Contains(n.Id) || here.Any(o => IsRole(model, o, MemberRole.Column) || Math.Abs(Along(o, n).Z) > 0.7))
+                    return (false, next is not null);
+                if (next is null || !seen.Add(next.Id))
+                    return (here.Count == 0, false);
+                span += next.Length;
+                (at, n) = (next, next.Start.Id == n.Id ? next.End : next.Start);
+            }
+        }
+
+        var (a, b) = (Follow(m, m.Start), Follow(m, m.End));
+        var ratio = span / h;
+        if (a.Free || b.Free)
+            return a.Free && b.Free || span > d ? null
+                : new CriteriaIssue(CriteriaIssueKind.Error, "VIGA_PAREDE",
+                    $"Balanço de {span:0.##} m com altura útil de {d:0.##} m: é consolo (22.5), e a conta de viga esbelta não vale (barra não verificada). Use o cálculo de consolo do módulo Concreto.");
+        var limit = a.Continues || b.Continues ? 3 : 2;
+        return ratio >= limit ? null : new CriteriaIssue(CriteriaIssueKind.Error, "VIGA_PAREDE",
+            $"Vão de {span:0.##} m com altura de {h:0.##} m: ℓ/h = {ratio:0.##}, abaixo de {limit}, é viga-parede (22.4). A flexão e a cortante de viga esbelta dão armadura a menos, e o modelo de bielas e tirantes não foi feito (barra não verificada).");
+    }
+
     private static Vector3 Along(Member o, Node from)
     {
         var (a, b) = o.Start.Id == from.Id ? (o.Start, o.End) : (o.End, o.Start);
@@ -385,8 +421,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     /// <summary>
     /// Furos na alma (formato 47) pela 13.2.5.1: distância mínima à face (5 cm e 2·c, obrigatória) e as condições a, b e
     /// c que dispensam a verificação da seção remanescente. Furo que não cumpre a distância reprova; furo dispensado
-    /// atende; os outros ficam com a pendência FURO_SECAO_REMANESCENTE, porque a seção furada não é verificada. A zona
-    /// tracionada vem do sinal do maior momento na seção do furo. shortcut: distância ao apoio medida do nó, e não da face
+    /// atende; os outros ficam com a distância à face conferida e a pendência FURO_SECAO_REMANESCENTE, porque a seção
+    /// furada não é verificada. A zona tracionada vem do sinal do maior momento na seção do furo e da linha neutra no
+    /// limite de 14.6.4.3. shortcut: distância ao apoio medida do nó, e não da face
     /// do pilar; a condição d (armadura não cortada) fica com quem detalha, como em <see cref="BeamHoles.Check"/>.
     /// </summary>
     private static IEnumerable<MemberCheck> WebHoles(Member m, double h, double cover, List<(string Combination, SectionForces F)> stations,
@@ -402,18 +439,24 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 .DefaultIfEmpty(double.PositiveInfinity).Min();
             var x = stations.MinBy(s => Math.Abs(s.F.X - o.Position)).F.X;
             var at = stations.Where(s => Math.Abs(s.F.X - x) < 1e-9).MaxBy(s => Math.Abs(s.F.My));
-            var tension = at.F.My >= 0 ? o.Offset < 0 : o.Offset > 0;  // My positivo traciona a face de baixo
+            // Zona tracionada: o furo inteiro abaixo da linha neutra, tomada no limite de ductilidade x = 0,45·d (14.6.4.3),
+            // o maior x da viga; My positivo traciona a face de baixo e Offset positivo sobe. Furo no eixo cabe quando a
+            // borda de cima dele fica a 0,45·d ou mais da face comprimida.
+            var d = h - cover - 0.015;
+            var fromCompressed = h / 2 - (at.F.My >= 0 ? o.Offset : -o.Offset) - o.Height / 2;
+            var tension = fromCompressed >= 0.45 * d - 1e-9;
             var toFace = Math.Max(h / 2 - Math.Abs(o.Offset) - o.Height / 2, 0);
             var toSupport = Math.Max(Math.Min(o.Position, m.Length - o.Position) - o.Width / 2, 0);
             var r = BeamHoles.Check(new BeamHole(Math.Max(o.Width, o.Height), toFace, toSupport, Math.Max(gap, 1e-9), tension), h, cover);
             var u = toFace > 0 ? face / toFace : double.PositiveInfinity;
-            if (!r.Allowed || r.Exempt)
-                yield return new MemberCheck("FURO.nbr6118", $"Furo na alma em x = {o.Position:0.##} m", Norm with { Item = "13.2.5.1" }, at.Combination, o.Position, u,
-                    Step("FURO.nbr6118", r.Allowed ? "Furo dispensado da verificação da seção remanescente" : "Distância do furo à face", "dface ≥ máx(5 cm; 2·c)", u,
+            // A distância à face sai sempre como verificação (assim não fica a nota genérica de furo não verificado); sem a
+            // dispensa, fica também a pendência da seção remanescente.
+            yield return new MemberCheck("FURO.nbr6118", $"Furo na alma em x = {o.Position:0.##} m", Norm with { Item = "13.2.5.1" }, at.Combination, o.Position, u,
+                    Step("FURO.nbr6118", r.Allowed && r.Exempt ? "Furo dispensado da verificação da seção remanescente" : "Distância do furo à face", "dface ≥ máx(5 cm; 2·c)", u,
                         Sym("dface", toFace, "m", "da borda do furo à face mais próxima"), Sym("c", cover, "m", "cobrimento nominal"),
                         Sym("ϕfuro", Math.Max(o.Width, o.Height), "m", "maior medida do furo"), Sym("dapoio", toSupport, "m", "do furo ao nó do apoio")))
                 { Forces = at.F };
-            else
+            if (r.Allowed && !r.Exempt)
                 pending.Add($"x = {o.Position:0.##} m (falha {string.Join(", ", r.Failed)})");
         }
 

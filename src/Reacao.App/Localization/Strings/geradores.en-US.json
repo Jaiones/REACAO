@@ -1,5 +1,6 @@
 {
   "edit.generateShed": "generate shed ({0} members)",
+  "edit.generateRoofTruss": "generate shed with lattice trusses",
   "edit.generateTruss": "generate truss ({0} members)",
   "edit.rigidDiaphragm": "rigid diaphragm on {0} floor(s)",
   "edit.generateTower": "generate lattice tower ({0} members)",
@@ -33,5 +34,8 @@
   "gen.walkway.floor": "Floor beam section",
   "gen.walkway.summary": "{0} members; {1} m wide, crowd {2} kN/m²; pinned at one corner, rollers along X at the others.",
   "gen.walkway.invalid": "Footbridge dimensions: type numbers (positive width; deck and crowd positive or zero).",
-  "gen.walkway.done": "Footbridge generated: {0} members, with the dead and crowd cases. Undo with Ctrl+Z."
+  "gen.walkway.done": "Footbridge generated: {0} members, with the dead and crowd cases. Undo with Ctrl+Z.",
+  "gen.shed.truss": "Tubular lattice trusses instead of rafters (single bay, no gable posts)",
+  "gen.shed.truss.depth": "Truss depth at the support (m)",
+  "gen.shed.truss.invalid": "Lattice truss: single-span, double-pitch shed only, without gable posts, mezzanine or crane, with a positive depth at the support below the eave height."
 }

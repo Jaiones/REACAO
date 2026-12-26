@@ -23,7 +23,7 @@ public sealed record RetainingSoil(double UnitWeight, double FrictionAngle, doub
 /// <param name="Ka">Coeficiente de empuxo ativo de Rankine.</param>
 /// <param name="Overturning">Fator de segurança ao tombamento em torno da ponta.</param>
 /// <param name="Sliding">Fator de segurança ao deslizamento (atrito da base, sem empuxo passivo).</param>
-/// <param name="MaxPressure">Maior pressão na base, kPa (∞ se a resultante sai da base).</param>
+/// <param name="MaxPressure">Maior pressão na base, com ou sem a sobrecarga sobre o talão, kPa (∞ se a resultante sai da base).</param>
 /// <param name="StemMd">Momento de cálculo no pé do fuste, kN·m/m.</param>
 /// <param name="StemSteel">Armadura vertical do fuste na face da terra, m²/m.</param>
 /// <param name="ToeMd">Momento de cálculo da ponta na face do fuste (traciona embaixo), kN·m/m.</param>
@@ -58,8 +58,8 @@ public sealed record RetainingWallResult(double Ka, double Overturning, double S
 /// os pesos: a ponta sob a pressão menos o peso dela; o talão sob terra, sobrecarga e peso dele menos a pressão.
 /// Momentos de serviço × γf, flexão pelo 17.2.2 com d = espessura − cobrimento − 5 mm. Cortante na face do fuste
 /// (a favor da segurança, sem reduzir a d da face) contra o VRd1 de lajes sem estribos (19.4.1) com a armadura de flexão.
-/// shortcut: a terra à frente (empuxo passivo) não entra, e a pressão da base é a da estabilidade (sem a sobrecarga
-/// sobre o talão); trocar pela combinação própria quando a tela de muros pedir.
+/// A pressão da base, a ponta e o talão saem do pior de dois casos, sem e com a sobrecarga sobre o talão: no muro de talão
+/// comprido e ponta curta ela aumenta a pressão. shortcut: a terra à frente (empuxo passivo) não entra.
 /// </summary>
 public static class RetainingWall
 {
@@ -79,29 +79,12 @@ public static class RetainingWall
         var stem = ConcreteUnitWeight * g.Stem * g.Height;
         var slab = ConcreteUnitWeight * g.Width * g.BaseThickness;
         var earth = gs * g.Height * g.Heel;
-        var v = stem + slab + earth;
+        var weight = stem + slab + earth;
         var mr = stem * (g.Toe + g.Stem / 2) + slab * g.Width / 2 + earth * (g.Toe + g.Stem + g.Heel / 2);
-
-        var e = g.Width / 2 - (mr - mo) / v;
-        var pressure = Math.Abs(e) <= g.Width / 6
-            ? v / g.Width * (1 + 6 * Math.Abs(e) / g.Width)
-            : Math.Abs(e) < g.Width / 2 ? 2 * v / (3 * (g.Width / 2 - Math.Abs(e))) : double.PositiveInfinity;
 
         var md = gammaF * (ka * gs * Math.Pow(g.Height, 3) / 6 + ka * q * g.Height * g.Height / 2);
         var d = g.Stem - cover - 0.005;
         var steel = RectangularBeamFlexure.DesignSingly(1, g.Stem, d, md, concrete).As;
-        // Pressão linear na base a partir da ponta (x = 0), com descolamento quando a resultante sai do núcleo.
-        var xr = g.Width / 2 - e;
-        double Sigma(double x)
-        {
-            if (Math.Abs(e) <= g.Width / 6)
-                return v / g.Width + 12 * v * e * (g.Width / 2 - x) / Math.Pow(g.Width, 3);
-            if (double.IsPositiveInfinity(pressure))
-                return 0;
-            var (from, length) = e > 0 ? (x, 3 * xr) : (g.Width - x, 3 * (g.Width - xr));
-            return Math.Max(0, pressure * (1 - from / length));
-        }
-
         double Integral(double a, double bEnd, Func<double, double> f)
         {
             // Simpson: exato no trecho trapezoidal (integrando de grau 2); no triângulo com descolamento, erro desprezível.
@@ -111,16 +94,44 @@ public static class RetainingWall
         }
 
         var hb = g.BaseThickness;
-        var toe = gammaF * Integral(0, g.Toe, x => (Sigma(x) - ConcreteUnitWeight * hb) * (g.Toe - x));
         var back = g.Toe + g.Stem;
-        var heel = gammaF * Integral(back, g.Width, x => (gs * g.Height + q + ConcreteUnitWeight * hb - Sigma(x)) * (x - back));
+
+        // Base com a carga vertical v e o momento estabilizante dados: pressão linear a partir da ponta (x = 0), com
+        // descolamento quando a resultante sai do núcleo, e os momentos e cortantes da ponta e do talão, de cálculo.
+        (double Pressure, double Toe, double Heel, double ToeV, double HeelV) Base(double v, double resisting)
+        {
+            var e = g.Width / 2 - (resisting - mo) / v;
+            var max = Math.Abs(e) <= g.Width / 6
+                ? v / g.Width * (1 + 6 * Math.Abs(e) / g.Width)
+                : Math.Abs(e) < g.Width / 2 ? 2 * v / (3 * (g.Width / 2 - Math.Abs(e))) : double.PositiveInfinity;
+            var xr = g.Width / 2 - e;
+            double Sigma(double x)
+            {
+                if (Math.Abs(e) <= g.Width / 6)
+                    return v / g.Width + 12 * v * e * (g.Width / 2 - x) / Math.Pow(g.Width, 3);
+                if (double.IsPositiveInfinity(max))
+                    return 0;
+                var (from, length) = e > 0 ? (x, 3 * xr) : (g.Width - x, 3 * (g.Width - xr));
+                return Math.Max(0, max * (1 - from / length));
+            }
+
+            return (max,
+                gammaF * Integral(0, g.Toe, x => (Sigma(x) - ConcreteUnitWeight * hb) * (g.Toe - x)),
+                gammaF * Integral(back, g.Width, x => (gs * g.Height + q + ConcreteUnitWeight * hb - Sigma(x)) * (x - back)),
+                gammaF * Math.Abs(Integral(0, g.Toe, x => Sigma(x) - ConcreteUnitWeight * hb)),
+                gammaF * Math.Abs(Integral(back, g.Width, x => gs * g.Height + q + ConcreteUnitWeight * hb - Sigma(x))));
+        }
+
+        var bare = Base(weight, mr);
+        var loaded = q > 0 ? Base(weight + q * g.Heel, mr + q * g.Heel * (back + g.Heel / 2)) : bare;
+        static double Larger(double a, double b) => Math.Abs(b) > Math.Abs(a) ? b : a;
+        var (pressure, toe, heel) = (Math.Max(bare.Pressure, loaded.Pressure), Larger(bare.Toe, loaded.Toe), Larger(bare.Heel, loaded.Heel));
+        var (toeVd, heelVd) = (Math.Max(bare.ToeV, loaded.ToeV), Math.Max(bare.HeelV, loaded.HeelV));
         var db = hb - cover - 0.005;
         double Slab(double moment) => moment == 0 ? 0 : RectangularBeamFlexure.DesignSingly(1, hb, db, moment, concrete).As;
         var stemVd = gammaF * (ka * gs * g.Height * g.Height / 2 + ka * q * g.Height);
-        var toeVd = gammaF * Math.Abs(Integral(0, g.Toe, x => Sigma(x) - ConcreteUnitWeight * hb));
-        var heelVd = gammaF * Math.Abs(Integral(back, g.Width, x => gs * g.Height + q + ConcreteUnitWeight * hb - Sigma(x)));
         var (toeAs, heelAs) = (Slab(toe), Slab(heel));
-        return new RetainingWallResult(ka, mr / mo, soil.BaseFriction * v / (pa + pq), pressure, md, steel, toe, toeAs, heel, heelAs,
+        return new RetainingWallResult(ka, mr / mo, soil.BaseFriction * weight / (pa + pq), pressure, md, steel, toe, toeAs, heel, heelAs,
             stemVd, SlabShear.VRd1(1, d, steel, concrete), toeVd, g.Toe > 0 ? SlabShear.VRd1(1, db, toeAs, concrete) : 0,
             heelVd, g.Heel > 0 ? SlabShear.VRd1(1, db, heelAs, concrete) : 0);
     }

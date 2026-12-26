@@ -56,12 +56,18 @@ public class ConcreteMemberDesignerTests
         Assert.DoesNotContain(ok.Notes, n => n.Id is "FURO_SECAO_REMANESCENTE" or PendingChecks.WebOpeningsNote);
         // 17 cm abaixo do eixo: borda a 3 cm da face, abaixo dos 6 cm, reprova (6/3 = 2).
         Assert.Equal(2, Run(new MemberWebOpening(2.5, -0.17, 0.10, 0.10, WebOpeningShape.Circle)).Checks.Single(k => k.Id == "FURO.nbr6118").Utilization, 9);
-        // Ø15 cm no eixo: maior que 12 cm (b) e fora da zona tracionada (a): seção remanescente pendente.
+        // Zona tracionada (a): o furo inteiro abaixo de x = 0,45·d da face de cima (14.6.4.3), d = 0,50 − 0,03 − 0,015 =
+        // 0,455 m e 0,45·d = 0,20475 m. Ø8 cm no eixo: borda de cima a 0,25 − 0,04 = 0,21 m, dispensado.
+        var axis = Run(new MemberWebOpening(2.5, 0, 0.08, 0.08, WebOpeningShape.Circle));
+        Assert.DoesNotContain(axis.Notes, n => n.Id is "FURO_SECAO_REMANESCENTE" or PendingChecks.WebOpeningsNote);
+        // Ø15 cm no eixo: maior que 12 cm (b) e com a borda a 0,175 m da face de cima (a): seção remanescente pendente,
+        // com a distância à face conferida (6/17,5) e sem a nota genérica de furo não verificado.
         var big = Run(new MemberWebOpening(2.5, 0, 0.15, 0.15, WebOpeningShape.Circle));
-        Assert.DoesNotContain(big.Checks, k => k.Id == "FURO.nbr6118");
+        Assert.Equal(0.06 / 0.175, big.Checks.Single(k => k.Id == "FURO.nbr6118").Utilization, 9);
         var note = Assert.Single(big.Notes, n => n.Id == "FURO_SECAO_REMANESCENTE");
         Assert.Contains("a, b", note.Message);
         Assert.True(PendingChecks.IsPending(note));
+        Assert.DoesNotContain(big.Notes, n => n.Id == PendingChecks.WebOpeningsNote);
     }
 
     [Fact]
@@ -245,6 +251,46 @@ public class ConcreteMemberDesignerTests
         var oblique = Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(0, 0, 2, 10, 0, 30, 6)])));
         Assert.Equal(CheckStatus.NotChecked, oblique.Status);
         Assert.Equal(CheckStatus.Ok, Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(0, -100, 0, 10, 0, 30, 0)]))).Status);
+    }
+
+    [Fact]
+    public void DeepBeamIsNotCheckedAsASlenderBeam()
+    {
+        // R. B. G. da Silva, "Vigas-parede: uma abordagem sobre métodos de análise e critérios de definição", trabalho de
+        // especialização, UFMG, 2024 (repositorio.ufmg.br), itens 6.1 e 6.2: viga de 2 m, b = 30 cm, C30. Com h = 2 m e
+        // qd = 1000 kN/m (Md = 500 kN·m) as bielas e tirantes pedem 11,52 cm² (16,59 com γn = 1,44); a viga esbelta, só a
+        // mínima de 9 cm². Abaixo de ℓ/h = 2 (22.4) a barra sai não verificada; com h = 0,80 (ℓ/h = 2,5) segue viga.
+        StructuralModel Simple(double h, double length = 2, bool end = true)
+        {
+            var m = Model(0.30, h, MemberRole.Beam, length);
+            m.AddSupport(Support.Pinned(m.GetNode(1)));
+            if (end)
+                m.AddSupport(Support.Pinned(m.GetNode(2)));
+            return m;
+        }
+
+        MemberCheckResult Check(StructuralModel m) => new ConcreteMemberDesigner().Check(m, new Forces([new(1, 0, 0, 500, 0, 500, 0)])).First(r => r.MemberId == 1);
+        var deep = Check(Simple(2));
+        Assert.Equal(CheckStatus.NotChecked, deep.Status);
+        Assert.Contains(deep.Notes, n => n.Id == "VIGA_PAREDE" && n.Kind == CriteriaIssueKind.Error);
+        Assert.True(RectangularBeamFlexure.Design(0.30, 2, 1.94, 0.06, 500, new ConcreteDesignParameters(30)).As * 1e4 < 0.8 * 11.52);
+        Assert.DoesNotContain(Check(Simple(0.80)).Notes, n => n.Id == "VIGA_PAREDE");
+
+        // Contínua: o limite sobe para 3. Vão partido por um nó sem apoio: conta inteiro.
+        StructuralModel Two(bool middleSupport)
+        {
+            var m = Simple(0.80, end: middleSupport);
+            m.AddNode(3, 4, 0, 0);
+            m.AddMember(new Member(2, m.GetNode(2), m.GetNode(3), m.Members.First().Section, m.Members.First().Material) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            m.AddSupport(Support.Pinned(m.GetNode(3)));
+            return m;
+        }
+
+        Assert.Contains(Check(Two(true)).Notes, n => n.Id == "VIGA_PAREDE");
+        Assert.DoesNotContain(Check(Two(false)).Notes, n => n.Id == "VIGA_PAREDE");
+
+        // Balanço mais curto que a altura útil é consolo (22.5.1.1).
+        Assert.Contains(Check(Simple(0.80, 0.5, end: false)).Notes, n => n.Id == "VIGA_PAREDE" && n.Message.Contains("consolo"));
     }
 
     [Fact]
