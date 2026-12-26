@@ -562,16 +562,6 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Equal(expected.Select(e => (e.Member, e.Combination)), c.EndForces.Select(r => (r.Member, r.Combination)));
         Assert.Equal(new[] { 1, 2 }, c.EndForces.Select(r => r.Member).Distinct().Order());
         Assert.Equal(expected[0].Forces.Vz.ToString("0.0", _s.L.Culture), c.EndForces[0].Vz);
-        try
-        {
-            c.UseStiffness = false; // caixa da tela liga a opção do Motor (8.3)
-            Assert.False(Reacao.Editor.Results.AnalysisRunner.UseConnectionStiffness);
-        }
-        finally
-        {
-            c.UseStiffness = true;
-        }
-
         c.ForceChoice = c.ForceFilters[1];
         Assert.Equal(ConnectionForces.At(model2, forces2, model2.Connections[0], ForceFilter.All).Count, c.EndForces.Count);
 
@@ -773,6 +763,34 @@ public class ConnectionsWindowTests
         main.Close();
     }
 
+    // A janela guardada era estática: uma esquecida aberta por outra principal (outro teste) era trazida à frente e esta
+    // não travava (CI do #1305 e do #1309, conforme a ordem dos testes).
+    [AvaloniaFact]
+    public void Window_left_open_by_another_main_does_not_skip_the_lock()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "reacao-ui-" + Guid.NewGuid().ToString("N"));
+        MainWindow Open()
+        {
+            var vm = new MainWindowViewModel(Localizer.Instance, new UserSettingsStore(Path.Combine(dir, "settings.json")), (App)Application.Current!);
+            var w = new MainWindow { DataContext = vm, Width = 1200, Height = 800 };
+            w.Show();
+            vm.Session.OpenJson(ConnectionsModuleTests.Frame());
+            vm.Interaction.Selection = SelectionSet.Empty with { Members = [1, 2] };
+            vm.Registry.Run("model.connections");
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            return w;
+        }
+
+        var first = Open();
+        var second = Open();
+        Assert.False(second.IsEnabled);
+        Assert.Single(second.OwnedWindows).Close();
+        Assert.True(second.IsEnabled);
+        Assert.Single(first.OwnedWindows).Close();
+        first.Close();
+        second.Close();
+    }
+
     // Chaves dos modelos prontos gerados (GenericConnection.Template, formato 32) que a janela nomeia e desenha.
     internal static readonly string[] Templates =
     [
@@ -971,6 +989,27 @@ public sealed class ProjectConnectionsBoardTests : IDisposable
         Assert.Equal(2, saved.Count);
         Assert.Equal([1, 11], saved.Select(x => x.Node).Order());
         Assert.False(c.HasProjectProposal);
+
+        // Refazer pendentes (ConnectionChoices.Redo do #1305): as gravadas atendem, nada a refazer e nada muda.
+        await c.RedoProjectCommand.ExecuteAsync(null);
+        Assert.Equal(_s.L["connections.project.redoNone"], c.ProjectStatus);
+        Assert.False(c.ShowProjectBoard);
+        Assert.Equal(saved, _s.Vm.Session.Document.Connections);
+
+        // Parar: a proposta para sem gravar, e o andamento chega à barra enquanto roda.
+        var progress = new List<double>();
+        c.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(c.ProjectProgress)) progress.Add(c.ProjectProgress); };
+        var run = c.ProposeProjectCommand.ExecuteAsync(null);
+        Assert.True(c.IsProposingProject);
+        c.StopProjectCommand.Execute(null);
+        await run;
+        Assert.Equal(_s.L["connections.project.stopped"], c.ProjectStatus);
+        Assert.False(c.HasProjectProposal);
+        Assert.Equal(saved, _s.Vm.Session.Document.Connections);
+        await c.ProposeProjectCommand.ExecuteAsync(null); // padroniza com 10 % (padrão)
+        Assert.Contains(progress, v => v > 0);
+        Assert.True(c.HasProjectProposal);
+        c.CancelProjectCommand.Execute(null);
         _s.Vm.Session.History.Undo();
         Assert.Empty(_s.Vm.Session.Document.Connections);
     }

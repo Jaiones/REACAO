@@ -44,11 +44,12 @@ public static class EndPlateMomentDesign
     /// <param name="Column">Pilar; nulo na cumeeira (chapa contra chapa igual, só o lado da viga conta).</param>
     /// <param name="BoltShear">F_v,Rd de um parafuso (kN), para a cortante; zero = não verifica.</param>
     /// <param name="BeamArea">Área da viga (m²), para o limite de 5% de N_pl,Rd de 6.2.7.1(2); zero = não verifica a normal.</param>
+    /// <param name="WeldStrength">f_w do eletrodo (kN/m²), para as soldas da viga na chapa; zero = não verifica as soldas.</param>
     public sealed record Joint(double Depth, double BeamWidth, double BeamFlange, double BeamWeb, double BeamFy, double BeamMoment,
         double PlateWidth, double PlateThickness, double PlateFy, double Extension, double Below, double FlangeWeld, double WebWeld,
         double Gauge, double BoltTension, double HeadWidth, IReadOnlyList<double> Rows, ColumnSide? Column,
         double GammaM0 = Nbr8800.GammaA1, double GammaM1 = Nbr8800.GammaA1, double? CompressionWeld = null, double BoltDiameter = 0,
-        double BoltShear = 0, double BeamArea = 0);
+        double BoltShear = 0, double BeamArea = 0, double WeldStrength = 0);
 
     /// <summary>Forças efetivas das linhas tracionadas (de cima para baixo), braços até o centro da mesa comprimida, compressão e M_j,Rd (kN·m).</summary>
     /// <param name="Stiffness">Rigidez inicial S_j,ini (kN·m/rad, E = 200 GPa), 6.3.1 com μ = 1.</param>
@@ -436,6 +437,37 @@ public static class EndPlateMomentDesign
             });
         }
 
+        // Soldas da viga na chapa como linhas (método elástico): filete numa linha em cada mesa (largura b_f) e dos dois lados
+        // da alma entre as mesas; o momento e a tração dão força por comprimento proporcional à distância ao centro, e a
+        // cortante fica só na alma. Faltava na conta fechada: o joelho do galpão com carga ×5,5 reprovava pela solda da alma
+        // nos elementos finitos e passava aqui (26/12).
+        if (j.WeldStrength > 0 && moment is { } mw)
+        {
+            var lw = j.Depth - 2 * j.BeamFlange;
+            var (tf, tw) = (0.7071 * j.FlangeWeld, 0.7071 * j.WebWeld);
+            var area = 2 * j.BeamWidth * tf + 2 * lw * tw;
+            var inertia = 2 * j.BeamWidth * tf * j.Depth * j.Depth / 4 + 2 * tw * lw * lw * lw / 12;
+            var pull = Math.Max(axial, 0) / area;
+            var flange = Math.Abs(mw) * j.Depth / 2 / inertia + pull;
+            var web = Math.Sqrt(Math.Pow(Math.Abs(mw) * lw / 2 / inertia + pull, 2) + Math.Pow(Math.Abs(shear) / (2 * lw * tw), 2));
+            var fwRd = 0.6 * j.WeldStrength / Nbr8800.GammaA2;
+            var u = Math.Max(flange, web) / fwRd;
+            root.Add(new CalcStep
+            {
+                Id = $"{Prefix}.solda",
+                Title = flange >= web ? "Soldas da viga na chapa: filete da mesa" : "Soldas da viga na chapa: filete da alma (com a cortante)",
+                Formula = "σ = M·y/I_w + N/A_w; τ = V/(2·L_alma·a_w); √(σ² + τ²) ≤ 0,6·f_w/γ_w2",
+                Symbols = new[]
+                {
+                    new TrailSymbol("I_w", inertia, "m⁴", "linhas de solda pela garganta"), new TrailSymbol("σ_mesa", flange, "kN/m²", ""),
+                    new TrailSymbol("σ_alma", web, "kN/m²", "resultante com τ"), new TrailSymbol("f_w,Rd", fwRd, "kN/m²", ""),
+                },
+                Value = u,
+                Norm = new NormReference("NBR 8800", "2024", "6.2.5.1, Tabela 8"),
+                Verdict = new TrailVerdict(u <= 1, u),
+            });
+        }
+
         // Rigidez inicial (6.3, Tabela 6.11): por linha k_eff,r = 1/Σ(1/k_i,r) com a alma do pilar à tração (k₃), a mesa
         // do pilar (k₄), a chapa (k₅) e os parafusos (k₁₀); depois z_eq, k_eq (6.3.3.1) e S = E·z_eq²/Σ(1/k) com o painel
         // (k₁) e a alma comprimida (k₂). Enrijecedor tira k₂ e o k₃ das linhas junto dele; sem pilar (cumeeira), a outra
@@ -698,7 +730,8 @@ public static class EndPlateMomentDesign
             var f = ConnectionGeometry.Frame(model, g.Node, b.At);
             return Enumerable.Range(0, b.Layout.Rows).Select(i => sign * V(f.Origin + f.V * ((i - (b.Layout.Rows - 1) / 2.0) * b.Layout.Pitch)));
         }).ToList();
-        var welds = g.Operations.OfType<WeldOperation>().Where(w => w.Part == plate.Id).Select(w => w.Weld.Leg).DefaultIfEmpty(0.006).ToList();
+        var plateWelds = g.Operations.OfType<WeldOperation>().Where(w => w.Part == plate.Id).Select(w => w.Weld).ToList();
+        var welds = plateWelds.Select(w => w.Leg).DefaultIfEmpty(0.006).ToList();
         var steel = ConnectionMaterials.Steel(plate.Steel);
         var beamSteel = ConnectionMaterials.Steel(beam.Material);
         var zx = bf * tf * (h - tf) + tw * (h - 2 * tf) * (h - 2 * tf) / 4;
@@ -724,6 +757,6 @@ public static class EndPlateMomentDesign
             topTension ? maxV - vTop : vBottom - minV, topTension ? vBottom - minV : maxV - vTop, welds.Max(), welds.Min(),
             layout.Gauge, bolt, 1.65 * layout.Diameter, rows, column, BoltDiameter: layout.Diameter,
             BoltShear: Nbr8800Connections.BoltShear(layout.Diameter, ConnectionMaterials.Bolt(layout.Grade), layout.ThreadsInShearPlane).Resistance,
-            BeamArea: 2 * bf * tf + (h - 2 * tf) * tw); // d_w ≈ 1,65·d (cabeça sextavada, nos cantos)
+            BeamArea: 2 * bf * tf + (h - 2 * tf) * tw, WeldStrength: plateWelds.Select(w => w.ElectrodeStrength).DefaultIfEmpty(0).Min()); // d_w ≈ 1,65·d (cabeça sextavada, nos cantos)
     }
 }

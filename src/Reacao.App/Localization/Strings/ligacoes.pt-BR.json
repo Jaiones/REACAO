@@ -383,5 +383,13 @@
   "connections.project.col.kind": "Modelo",
   "connections.project.col.where": "Encontro",
   "connections.project.col.u": "Aproveitamento",
+  "connections.project.redo": "Refazer pendentes",
+  "connections.project.redo.tip": "Refaz só as ligações gravadas que não atendem ou ficaram pendentes (por exemplo, depois de trocar um perfil), no mesmo encontro e com o mesmo número. Nada muda antes de você aprovar.",
+  "connections.project.redoRunning": "Refazendo as ligações gravadas que não atendem ou ficaram pendentes…",
+  "connections.project.redoNone": "Nenhuma ligação gravada deixou de atender: nada a refazer.",
+  "connections.project.maxExtra": "Padronizar até",
+  "connections.project.maxExtra.tip": "Repete detalhes iguais (chapa, parafusos e soldas) entre os encontros, aceitando até esta porcentagem de peso a mais nas ligações. 0 deixa cada encontro com o seu detalhe mais leve.",
+  "connections.project.stop": "Parar",
+  "connections.project.stopped": "Proposta interrompida: nada foi gravado.",
   "connections.project.col.swap": "Trocar o modelo"
 }
