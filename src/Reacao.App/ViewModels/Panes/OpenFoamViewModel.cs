@@ -13,7 +13,7 @@ using Reacao.OpenFoam;
 namespace Reacao.App.ViewModels.Panes;
 
 /// <summary>Cp médio de um pano numa direção, para a tabela da tela.</summary>
-public sealed record OpenFoamCpRow(int Panel, string Direction, string Cp, string Deviation, bool Stable, string Ce = "", bool BelowTable = false);
+public sealed record OpenFoamCpRow(int Panel, string Direction, string Cp, string Deviation, bool Stable, string Ce = "", bool BelowTable = false, string Where = "");
 
 /// <summary>
 /// Túnel virtual pelo OpenFOAM do usuário (F.6, ADR 0230): acha a instalação, gera um caso por direção marcada sobre os
@@ -255,15 +255,21 @@ public sealed partial class OpenFoamViewModel : Document
                 var end = OpenFoamRunner.EndTime(c);
                 var chart = new List<Avalonia.Point>();
                 ResidualChart = [];
+                var live = true; // Progress posta na fila da tela: um aviso atrasado não escreve "Rodando…" por cima do "Pronto" (o resíduo ainda entra)
                 var step = new Progress<OpenFoamProgress>(s =>
                 {
-                    Status = running + " " + _l.Format("openfoam.step", s.Text);
-                    Percent = 100 * (done + s.Fraction) / cases.Count;
+                    if (live)
+                    {
+                        Status = running + " " + _l.Format("openfoam.step", s.Text);
+                        Percent = 100 * (done + s.Fraction) / cases.Count;
+                    }
+
                     if (s.Residuals.Count == 0) return;
                     chart.AddRange(s.Residuals.Select(r => ResidualPoint(r.Iteration, r.Residual, end)));
                     ResidualChart = chart.ToList();
                 });
                 var run = await solve(c, folder, step);
+                live = false;
                 var direction = OpenFoamWindTunnel.ToDirection(installation, c, run, ReadFlow(c, folder));
                 notes.AddRange((direction.Messages ?? []).Select(m => $"{Angle(c.Direction)}: {m}")); // com as frestas fechadas, se houve
                 _edit(WindEdits.SetTunnel([direction]));
@@ -328,6 +334,7 @@ public sealed partial class OpenFoamViewModel : Document
     {
         Results.Clear();
         var model = _document.WindTunnel.Count > 0 && _document.Wind is not null ? ModelBridge.ToModel(_document) : null;
+        var where = PanelWhere.For(_document, _l);
         foreach (var t in _document.WindTunnel)
         {
             // Pano a pano pelas mensagens; arquivo sem elas marca a direção inteira.
@@ -341,7 +348,7 @@ public sealed partial class OpenFoamViewModel : Document
                     cp.StandardDeviation.ToString("0.000", _l.Culture),
                     t.Stable || (unconverged.Count > 0 && !unconverged.Contains(cp.Panel)),
                     hasCe ? ce.ToString("+0.00;-0.00;0.00", _l.Culture) : "—",
-                    hasCe && Math.Abs(cp.Cp) < Math.Abs(ce) - OpenFoamWindCases.TableTolerance));
+                    hasCe && Math.Abs(cp.Cp) < Math.Abs(ce) - OpenFoamWindCases.TableTolerance, where(cp.Panel)));
             }
         }
         ShowFlowDirections();
