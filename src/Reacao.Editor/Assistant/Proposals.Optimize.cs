@@ -56,7 +56,8 @@ public sealed record OptimizeOp(string Grupos = "tipo") : ProposalOperation
             if (GroupOptimizer.Analyze(d) is not { } forces || !forces.Combinations.Any(c => c.Ultimate))
                 throw new ProposalException("O modelo não calcula ou não tem combinação última: gere as combinações e confira as mensagens antes de dimensionar.");
             // H/300 no topo dos pilares, o padrão da janela da troca: a verificação cobra esse limite.
-            return byDoc[key] = GroupOptimizer.Run(d, groups, driftRatio: 300);
+            var secondOrder = d.Analysis.PDelta.Enabled;
+            return byDoc[key] = GroupOptimizer.Run(d, groups, maxAnalyses: secondOrder ? 12 : 6, driftRatio: 300, secondOrder: secondOrder);
         }
     }
 }

@@ -87,8 +87,8 @@ public sealed class EndToEndTests
             Timed("estabilidade", () => StabilityTools.Stability(path));
             Assert.NotNull(Timed("quantitativos", () => QuantityTools.Quantities(path)).Ligacoes);
             var connections = Timed("ligações", () => ConnectionTools.Connections(path));
-            // Mensagens repetidas por caso e por ligação vêm agrupadas (eram 172, 55 kB).
-            Assert.True(connections.Mensagens.Count < 20, $"{connections.Mensagens.Count} mensagens");
+            // Mensagens repetidas por caso e por ligação vêm agrupadas (eram 172, 55 kB; 20 com as notas da 2ª ordem).
+            Assert.True(connections.Mensagens.Count < 25, $"{connections.Mensagens.Count} mensagens:\n" + string.Join("\n", connections.Mensagens.Select(m => $"{m.Severidade} {m.Codigo}: {m.Texto}")));
             Assert.NotEmpty(connections.Ligacoes);
             var memorial = Timed("memorial", () => ExportTools.Export("memorial", folder, "galpao", path: path));
             Assert.Contains("<html", File.ReadAllText(memorial.Gravados.Single()), StringComparison.OrdinalIgnoreCase);

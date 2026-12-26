@@ -150,7 +150,7 @@ public sealed class RoundTripPropertyTests(ITestOutputHelper output)
                 b.AddEqualConstraint(c.Name, c.Dofs, [.. c.Nodes.Select(n => b.GetNode(n.Id))]);
         foreach (var p in a.BracingPairs.Where(p => !b.BracingPairs.Contains(p)))
             b.AddBracingPair(p.MemberA, p.MemberB);
-        var (x, y) = (AnalysisRunner.Run(ModelBridge.FromModel(a), 1), AnalysisRunner.Run(ModelBridge.FromModel(b), 1));
+        var (x, y) = (AnalysisRunner.Run(ModelBridge.FromModel(a), 1, secondOrder: false), AnalysisRunner.Run(ModelBridge.FromModel(b), 1, secondOrder: false));
         foreach (var m in x.Messages.Concat(y.Messages).Where(m => m.Severity == MessageSeverity.Error))
             yield return $"{m.Code}: {m.Text}";
         if (a.Nodes.Count != b.Nodes.Count || a.Members.Count != b.Members.Count || x.States.Count != y.States.Count)
