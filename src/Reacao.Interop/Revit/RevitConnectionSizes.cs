@@ -129,6 +129,14 @@ public static class RevitConnectionSizes
                 Welds("WeldSize1");
                 break;
 
+            case "Moment connection":
+                // Viga soldada direto na mesa: sem as chapas de espera, que o tipo do Revit põe com a solda de penetração, e com o menor recorte que ele aceita.
+                Count("TopBackingBar", 0);
+                Count("BottomBackingBar", 0);
+                Set("TopRadius", 1);
+                Set("BottomRadius", 1);
+                break;
+
             case "Lap purlin plate" when Has("plate.thickness", "bolt.diameter", "bolt.rows", "bolt.pitch", "bolt.edge", "bolt.end") && Along(c) is { Count: > 0 } along:
                 Size("CleatThick", "plate.thickness");
                 Count("CreateRib", 0);
@@ -136,6 +144,7 @@ public static class RevitConnectionSizes
                 Count("noBolts", 2);
                 Set("HorizontalDistance", 2000 * along[0]);
                 Size("HorizEdgeDistance", "bolt.edge");
+                Size("EdgeDist", "bolt.end");
                 Size("VertEdgeDist", "bolt.end");
                 Vertical();
                 if (along.Count > 1)
@@ -171,6 +180,8 @@ public static class RevitConnectionSizes
             list.Add($"o chumbador de {anchor} aparece com a classe do catálogo do Revit (10.9)");
         if (c.Type == "Single purlin plate" && Along(c) is { Count: > 0 } along && along[0] > 0.001)
             list.Add($"a chapa sai {along[0] * 1000:0} mm para o lado da terça, porque o Revit põe os parafusos no meio dela");
+        if (c.Type == "Moment connection")
+            list.Add($"a solda da viga no pilar não aparece{(c.Values.TryGetValue("weld.leg", out var leg) ? $" (filete de {leg * 1000:0} mm)" : "")}: anote na folha");
         if (c.Values.ContainsKey("lug.depth"))
             list.Add("o dente de cisalhamento não vai: detalhe à mão");
         if (c.Texts.TryGetValue("bolt.grade", out var bolt) && !bolt.Contains("A325", StringComparison.Ordinal))

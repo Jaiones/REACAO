@@ -107,7 +107,9 @@ internal static class ConnectionSizer
             {
                 if (part.HasParameter(mark) && part.IsParameterModifiable(mark) && part.GetParameterValue(mark) is not StringParameterValue { Value.Length: > 0 })
                 {
-                    using var name = new StringParameterValue(RevitConnectionSizes.NameOf(c.Type));
+                    // O diâmetro do chumbador sai vazio na lista do Revit.
+                    using var name = new StringParameterValue(part.Category?.BuiltInCategory == BuiltInCategory.OST_StructConnectionAnchors && c.Values.TryGetValue("anchor.diameter", out var d)
+                        ? $"Ø{d * 1000:0.#} {c.Texts.GetValueOrDefault("anchor.grade")}".TrimEnd() : RevitConnectionSizes.NameOf(c.Type));
                     part.SetParameterValue(mark, name);
                 }
 

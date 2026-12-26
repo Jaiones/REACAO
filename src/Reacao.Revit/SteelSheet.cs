@@ -178,15 +178,16 @@ public static partial class SteelSheet
         if (parts.Contains(BuiltInCategory.OST_StructConnectionBolts))
         {
             List("Parafusos das ligações", () => PartTable(doc, BuiltInCategory.OST_StructConnectionBolts, "Parafusos das ligações",
-                [(BuiltInParameter.ALL_MODEL_MARK, "Ligação", 30, 0), (BuiltInParameter.STEEL_ELEM_BOLT_DIAMETER, "Diâmetro (mm)", 20, 0.1), (BuiltInParameter.STEEL_ELEM_BOLT_LENGTH, "Comprimento (mm)", 24, 1), (BuiltInParameter.STEEL_ELEM_BOLT_STANDARD, "Norma", 30, 0),
-                    (BuiltInParameter.STEEL_ELEM_PATTERN_NUMBER, "Por grupo", 16, 0)]));
+                [(BuiltInParameter.ALL_MODEL_MARK, "Ligação", 30, 0), (BuiltInParameter.STEEL_ELEM_BOLT_DIAMETER, "Diâmetro (mm)", 20, 0.1), (BuiltInParameter.STEEL_ELEM_BOLT_LENGTH, "Comprimento (mm)", 24, 1), (BuiltInParameter.STEEL_ELEM_BOLT_STANDARD, "Norma", 30, 0)],
+                BuiltInParameter.STEEL_ELEM_PATTERN_NUMBER));
         }
 
         if (parts.Contains(BuiltInCategory.OST_StructConnectionAnchors))
         {
             List("Chumbadores", () => PartTable(doc, BuiltInCategory.OST_StructConnectionAnchors, "Chumbadores",
-                [(BuiltInParameter.STEEL_ELEM_ANCHOR_DIAMETER, "Diâmetro (mm)", 20, 0.1), (BuiltInParameter.STEEL_ELEM_ANCHOR_LENGTH, "Comprimento (mm)", 24, 1), (BuiltInParameter.STEEL_ELEM_PATTERN_NUMBER, "Por base", 14, 0),
-                    (BuiltInParameter.STEEL_ELEM_PATTERN_INTERMEDIATE_DISTANCE_X, "Passo X (mm)", 18, 1), (BuiltInParameter.STEEL_ELEM_PATTERN_INTERMEDIATE_DISTANCE_Y, "Passo Y (mm)", 18, 1)]));
+                [(BuiltInParameter.ALL_MODEL_MARK, "Chumbador", 34, 0), (BuiltInParameter.STEEL_ELEM_ANCHOR_LENGTH, "Comprimento (mm)", 24, 1),
+                    (BuiltInParameter.STEEL_ELEM_PATTERN_INTERMEDIATE_DISTANCE_X, "Passo X (mm)", 18, 1), (BuiltInParameter.STEEL_ELEM_PATTERN_INTERMEDIATE_DISTANCE_Y, "Passo Y (mm)", 18, 1)],
+                BuiltInParameter.STEEL_ELEM_PATTERN_NUMBER));
         }
 
         all.Assimilate();
@@ -521,7 +522,64 @@ public static partial class SteelSheet
         Frame(doc, view, steel, [column], corners, 14, warnings);
         // A mesma base serve a vários pilares: o eixo de um deles não é dela.
         view.SetCategoryHidden(new ElementId(BuiltInCategory.OST_Grids), true);
+        if (plan)
+            PlateSizes(doc, view, column, corners, warnings);
         return view;
+    }
+
+    /// <summary>
+    /// Cotas da placa e dos chumbadores. O Revit não cota as peças da ligação (sai zero), então as cotas se prendem a planos de referência nas bordas e nos
+    /// eixos delas, que não são impressos.
+    /// </summary>
+    // shortcut: as cotas não acompanham a placa que mudar de tamanho depois; é refazer as folhas, até o Revit cotar peça de ligação.
+    private static void PlateSizes(Document doc, View view, FamilyInstance column, List<XYZ> corners, List<string> warnings)
+    {
+        using var collector = new FilteredElementCollector(doc);
+        var handler = collector.OfClass(typeof(StructuralConnectionHandler)).Cast<StructuralConnectionHandler>()
+            .First(h => h.GetSubelements().Count > 0 && h.GetConnectedElementIds() is { Count: 1 } one && one.First() == column.Id);
+        var plates = handler.GetSubelements().Where(p => p.Category?.BuiltInCategory == BuiltInCategory.OST_StructConnectionPlates).Select(p => p.GetBoundingBox(view)).OfType<BoundingBoxXYZ>()
+            .Where(b => b.Max.DistanceTo(b.Min) < ModelReader.ToFeet(5)).ToList();
+        if (plates.Count == 0)
+        {
+            warnings.Add($"{view.Name}: o Revit não deu o contorno da placa, e ela ficou sem cotas.");
+            return;
+        }
+
+        List<XYZ> edges = [.. plates.SelectMany(b => new[] { b.Transform.OfPoint(b.Min), b.Transform.OfPoint(b.Max) })];
+        using var options = new Options { View = view };
+        // O fuste do chumbador e o furo da placa são cilindros em pé no eixo dele.
+        IEnumerable<XYZ> Axes(GeometryElement geometry, Transform at) => geometry.SelectMany(g => g switch
+        {
+            GeometryInstance i => Axes(i.GetSymbolGeometry(), at.Multiply(i.Transform)),
+            Solid solid => solid.Faces.OfType<CylindricalFace>().Where(f => Math.Abs(at.OfVector(f.Axis).Normalize().Z) > 0.999).Select(f => at.OfPoint(f.Origin)),
+            _ => [],
+        });
+        var anchors = handler.get_Geometry(options) is { } drawn ? Axes(drawn, Transform.Identity).ToList() : [];
+        foreach (var (along, side) in new[] { (view.RightDirection, view.UpDirection), (view.UpDirection, -view.RightDirection) })
+        {
+            double At(XYZ p) => p.DotProduct(along);
+            var (low, high) = (edges.Min(At), edges.Max(At));
+            var stops = anchors.Select(At).Where(a => a > low && a < high).Order().Aggregate(new List<double> { low }, (kept, a) =>
+            {
+                if (a - kept[^1] > ModelReader.ToFeet(0.005))
+                    kept.Add(a);
+                return kept;
+            });
+            stops.Add(high);
+            var middle = Middle(corners);
+            var planes = stops.ConvertAll(a =>
+            {
+                var on = InPlane(view, middle + along * (a - At(middle)));
+                var plane = doc.Create.NewReferencePlane(on - side * ModelReader.ToFeet(0.05), on + side * ModelReader.ToFeet(0.05), view.ViewDirection, view);
+                return (At: a, Reference: plane.GetReference());
+            });
+            XYZ From(double away) => middle + side * (Extent(corners, side) / 2 + Paper(away) * view.Scale);
+            var done = stops.Count == 2 || FormSheet.Dimension(doc, view, planes, along, side, From(FirstChain - 5), steel: true);
+            if (!FormSheet.Dimension(doc, view, [planes[0], planes[^1]], along, side, From(stops.Count == 2 ? FirstChain - 5 : SecondChain - 5), steel: true) || !done)
+                warnings.Add($"{view.Name}: o Revit não aceitou todas as cotas da placa.");
+            if (stops.Count == 2)
+                warnings.Add($"{view.Name}: não achei os eixos dos chumbadores; confira os passos na lista.");
+        }
     }
 
     private static View3D Isometric(Document doc, Structure steel, double wide)
@@ -780,7 +838,9 @@ public static partial class SteelSheet
 
     /// <summary>Lista nativa das peças de uma categoria das ligações: uma linha por tamanho, com a unidade própria, sem o arredondamento do projeto.</summary>
     /// <param name="columns">Parâmetro, título, largura (mm) e precisão em mm; 0 no que não é medida.</param>
-    private static ViewSchedule PartTable(Document doc, BuiltInCategory category, string title, (BuiltInParameter Parameter, string Heading, double Width, double Accuracy)[] columns)
+    /// <param name="number">Quantas peças há em cada item, que nos parafusos é o grupo; sem ele, a quantidade é a de itens.</param>
+    private static ViewSchedule PartTable(Document doc, BuiltInCategory category, string title, (BuiltInParameter Parameter, string Heading, double Width, double Accuracy)[] columns,
+        BuiltInParameter? number = null)
     {
         var table = ViewSchedule.CreateSchedule(doc, new ElementId(category));
         table.Name = Prefix + title;
@@ -796,7 +856,19 @@ public static partial class SteelSheet
                 definition.AddSortGroupField(new ScheduleSortGroupField(field.FieldId));
         }
 
-        Set(definition.AddField(ScheduleFieldType.Count), "Qtd.", 12);
+        if (number is { } each && available.FirstOrDefault(f => f.ParameterId == new ElementId(each)) is { } many && definition.AddField(many) is var total)
+        {
+            Set(total, total.CanTotal() ? "Qtd." : "Por grupo", 14);
+            if (total.CanTotal())
+                total.DisplayType = ScheduleFieldDisplayType.Totals;
+            else
+                Set(definition.AddField(ScheduleFieldType.Count), "Grupos", 14);
+        }
+        else
+        {
+            Set(definition.AddField(ScheduleFieldType.Count), "Qtd.", 12);
+        }
+
         definition.IsItemized = false;
         Letter(table);
         return table;

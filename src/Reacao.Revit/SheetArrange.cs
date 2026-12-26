@@ -122,6 +122,9 @@ internal static class SheetArrange
             return collector.OfClass(typeof(T)).Cast<T>().ToList();
         }
 
+        bool Slanted(IndependentTag tag) => tag.GetTaggedLocalElements().OfType<FamilyInstance>().FirstOrDefault() is { } bar && ModelReader.EndsOf(bar) is var (from, to)
+            && Math.Min(Math.Abs((to - from).DotProduct(view.RightDirection)), Math.Abs((to - from).DotProduct(view.UpDirection))) > 0.1 * from.DistanceTo(to);
+
         var (texts, labels, tags) = (new List<RevitSheetArea>(), new List<(RevitSheetArea, bool)>(), new List<IndependentTag>());
         // A etiqueta da faixa de estribos anda com a cota dela: fica onde está.
         var fixedTags = In<MultiReferenceAnnotation>().Select(a => a.TagId).ToHashSet();
@@ -130,7 +133,8 @@ internal static class SheetArrange
             // Com a linha de chamada, o contorno da etiqueta não é o do texto.
             measure.Start();
             // O detalhe de dobra também vem como etiqueta, mas é desenho: fica no lugar.
-            var own = In<IndependentTag>().Where(t => !RebarBendingDetail.IsBendingDetail(t)).ToList();
+            // A de barra inclinada acompanha a barra: a caixa reta dela é bem maior que o texto e afastaria o que não se toca.
+            var own = In<IndependentTag>().Where(t => !RebarBendingDetail.IsBendingDetail(t) && !Slanted(t)).ToList();
             foreach (var tag in own.Where(t => t.HasLeader))
                 tag.HasLeader = false;
             doc.Regenerate();

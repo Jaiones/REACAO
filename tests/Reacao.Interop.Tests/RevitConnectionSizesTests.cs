@@ -40,7 +40,7 @@ public class RevitConnectionSizesTests
     {
         var p = Of("Lap purlin plate", new() { ["plate.thickness"] = 0.0063, ["bolt.diameter"] = 0.012, ["bolt.rows"] = 2, ["bolt.pitch"] = 0.04, ["bolt.edge"] = 0.025,
             ["bolt.end"] = 0.025, ["bolt.1.x"] = 0.035, ["bolt.2.x"] = 0.035, ["bolt.3.x"] = -0.125, ["bolt.4.x"] = -0.125 });
-        Assert.Equal((70.0, 125.0, 2, 40.0), (p["HorizontalDistance"], p["DistanceGroup1"], p["NumBolts"], p["VertIntermDist"]));
+        Assert.Equal((70.0, 125.0, 2, 40.0, 25.0), (p["HorizontalDistance"], p["DistanceGroup1"], p["NumBolts"], p["VertIntermDist"], p["EdgeDist"]));
     }
 
     [Fact]
@@ -62,6 +62,14 @@ public class RevitConnectionSizesTests
         Assert.Null(RevitConnectionSizes.Difference(Brace("ASTM F3125 A325")));
         Assert.DoesNotContain(RevitConnectionSizes.Of(Brace("ASTM A307")), p => p.Name == "GDBoltsStandard");
         Assert.Contains("A307", RevitConnectionSizes.Difference(Brace("ASTM A307")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Beam_welded_to_the_flange_goes_without_backing_bars_and_the_weld_is_reported()
+    {
+        var beam = new RevitConnection(1, "Moment connection", [1, 2], new RevitPoint(0, 0, 0), new Dictionary<string, double> { ["weld.leg"] = 0.006 }, new Dictionary<string, string>());
+        Assert.Contains(("TopBackingBar", (object)0), RevitConnectionSizes.Of(beam));
+        Assert.Contains("filete de 6 mm", RevitConnectionSizes.Difference(beam), StringComparison.Ordinal);
     }
 
     [Fact]
