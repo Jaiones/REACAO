@@ -352,8 +352,10 @@ public class ConcreteMemberDesignerTests
         var c = new ConcreteDesignParameters(30);
         var total = ColumnSecondOrder.Design(0.30, 0.30, 4, 1200, 60, 60, c).MdTotal;
         Assert.True(total > 60);
-        // Na outra direção só o momento mínimo, também com 2ª ordem (λ > λ1).
-        var other = ColumnSecondOrder.Design(0.30, 0.30, 4, 1200, 0, 0, c).MdTotal;
+        // 15.3.2 e Figura 15.2: na oblíqua a outra direção leva só a 2ª ordem dos momentos da análise (nulos aqui); o mínimo de
+        // 11.3.3.4.3, com 2ª ordem, entra em duas flexões compostas normais isoladas.
+        var other = ColumnSecondOrder.Design(0.30, 0.30, 4, 1200, 0, 0, c, minimumFloor: false).MdTotal;
+        var minimum = ColumnSecondOrder.Design(0.30, 0.30, 4, 1200, 0, 0, c).MdTotal;
         var asReq = k.Trail.Symbols.Single(x => x.Name == "As").Value * 1e-4;
         // Com a armadura achada a seção fica no limite (≤ 1), e com 10 % a menos não passa.
         RectangularColumnSection Section(double a)
@@ -362,8 +364,11 @@ public class ConcreteMemberDesignerTests
             return new(0.30, 0.30, [new(-x, -y, a / 8), new(x, -y, a / 8), new(x, y, a / 8), new(-x, y, a / 8),
                 new(0, -y, a / 8), new(0, y, a / 8), new(-x, 0, a / 8), new(x, 0, a / 8)], c);
         }
-        Assert.True(Section(asReq).Utilization(1200, total, other) <= 1.0 + 1e-9);
-        Assert.True(Section(0.9 * asReq).Utilization(1200, total, other) > 1.0);
+        double U(double a) => Ellipse(minimum, minimum).Select(p => Section(a).Utilization(1200, p.Y, p.Z))
+            .Append(Section(a).Utilization(1200, total, other)).Max();
+        Assert.True(other < minimum);
+        Assert.True(U(asReq) <= 1.0 + 1e-9);
+        Assert.True(U(0.9 * asReq) > 1.0);
     }
 
     [Fact]
@@ -380,9 +385,40 @@ public class ConcreteMemberDesignerTests
         var (x, y, a) = (0.15 - edge, 0.15 - edge, 3.6e-4 / 8);
         var section = new RectangularColumnSection(0.30, 0.30, [new(-x, -y, a), new(x, -y, a), new(x, y, a), new(-x, y, a),
             new(0, -y, a), new(0, y, a), new(-x, 0, a), new(x, 0, a)], new ConcreteDesignParameters(30));
-        Assert.Equal(section.Utilization(300, Get("Md,tot,y"), Get("Md,tot,z")), k.Utilization, 9);
+        // λ = 34,6 ≤ λ1: sem 2ª ordem. Oblíqua com os momentos da análise (10; 0) e a envoltória mínima de 15.3.2, elipse
+        // com 300·(0,015 + 0,03·0,30) = 7,2 em cada direção.
+        var expected = Ellipse(7.2, 7.2).Select(p => section.Utilization(300, p.Y, p.Z)).Append(section.Utilization(300, 10, 0)).Max();
+        Assert.Equal(expected, k.Utilization, 9);
         Assert.InRange(k.Utilization, 0.15, 0.99);
     }
+
+    [Fact]
+    public void Pilar_centrado_verifica_o_momento_minimo_em_cada_direcao_isolada()
+    {
+        // NBR 6118:2023, 15.3.2 e Figuras 11.3 e 15.2: a seção precisa englobar a envoltória mínima, elipse que passa por
+        // M1d,mín em cada direção principal; os dois mínimos não atuam juntos (o canto do retângulo).
+        // Pilar 30 × 30 de 3 m (λ = 34,6 ≤ λ1 = 35), C30, só Nd = 1600 kN: M1d,mín = 1600·(0,015 + 0,03·0,30) = 38,4 kN·m.
+        var forces = new Forces([new(0, -1600, 0, 0, 0, 0, 0), new(3, -1600, 0, 0, 0, 0, 0)]);
+        var k = new ConcreteMemberDesigner().Check(Model(0.30, 0.30, MemberRole.Column, 3), forces).Single().Checks.Single(c => c.Id == "FLEXO_COMPRESSAO");
+        var asReq = k.Trail.Symbols.Single(x => x.Name == "As").Value * 1e-4;
+        var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
+        RectangularColumnSection Section(double total)
+        {
+            var (x, y, a) = (0.15 - edge, 0.15 - edge, total / 8);
+            return new(0.30, 0.30, [new(-x, -y, a), new(x, -y, a), new(x, y, a), new(-x, y, a),
+                new(0, -y, a), new(0, y, a), new(-x, 0, a), new(x, 0, a)], new ConcreteDesignParameters(30));
+        }
+        Assert.True(asReq > ColumnDetailing.MinimumSteel(1600, 0.09));
+        double U(double a) => Ellipse(38.4, 38.4).Max(p => Section(a).Utilization(1600, p.Y, p.Z));
+        Assert.True(U(asReq) <= 1 + 1e-9);
+        Assert.True(U(0.9 * asReq) > 1);
+        // Com os dois mínimos juntos a mesma armadura não passaria: era o excesso que reprovava pilares centrais.
+        Assert.True(Section(asReq).Utilization(1600, 38.4, 38.4) > 1);
+    }
+
+    // Pontos da envoltória mínima conferidos pelo programa: os dois eixos e 22,5°, 45° e 67,5°.
+    private static IEnumerable<(double Y, double Z)> Ellipse(double y, double z) =>
+        new[] { 0.0, 22.5, 45, 67.5, 90 }.Select(d => d * Math.PI / 180).Select(t => (y * Math.Cos(t), z * Math.Sin(t)));
 
     private sealed class TwoCombinations(SectionForces[] ultimate, SectionForces[] quasiPermanent) : IDesignForces
     {
