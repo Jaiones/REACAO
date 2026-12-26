@@ -164,7 +164,7 @@ public class SlabRebarsTests
     {
         // Sacada 2 (x 0 a 1) presa só pela borda x = 1, sem viga nas bordas y = 0 e y = 5 (como a do prédio de Paiva): em cima,
         // ao longo de y, a distribuição de 20.1, a maior entre 20 % da principal (φ10 c/15 = 5,24 cm²/m → 1,05) e 0,9 cm²/m,
-        // pela sacada inteira, a um cobrimento das bordas livres. Antes não saía nenhuma barra de cima nessa direção.
+        // pela sacada inteira, a um cobrimento das bordas livres, com gancho nelas. Antes não saía nenhuma barra de cima nessa direção.
         var model = new StructuralModel();
         model.SetPlate(Slab(1, 1, 5));
         model.SetPlate(Slab(2, 0, 1));
@@ -184,7 +184,8 @@ public class SlabRebarsTests
         Assert.InRange(top.Spacing, 0.10, 0.33);
         Assert.Equal(balcony.Cover, top.Points.Min(p => p.Y), 9);
         Assert.Equal(5 - balcony.Cover, top.Points.Max(p => p.Y), 9);
-        Assert.True(top.Points.All(p => p.Z > 3)); // em cima
+        Assert.Equal(4, top.Points.Count); // gancho para baixo nas duas bordas livres
+        Assert.True(top.Points[1].Z > 3 && top.Points[2].Z > 3 && top.Points[0].Z < top.Points[1].Z); // em cima
         Assert.DoesNotContain(ConcreteMemberDesigner.SlabRebars(model, 1)!.Bars, b => b.Mark == "N5"); // a laje apoiada não leva
     }
 

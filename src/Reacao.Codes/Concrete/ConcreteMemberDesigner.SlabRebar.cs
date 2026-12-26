@@ -257,7 +257,13 @@ public sealed partial class ConcreteMemberDesigner
                     ? own : SlabDetailing.Choose(need, h, main: false);
                 if (layer is null) continue;
                 var z = alongX ? top - layer.Diameter / 2 : top - (tx?.Diameter ?? 0) - layer.Diameter / 2;
+                var first = list.Count;
                 Mesh("N5", layer, alongX, z, SlabDetailing.SupportExtension);
+                // Nas bordas livres a barra vira para baixo (gancho de 90°), para ancorar junto do pilar do canto.
+                var leg = ez * (h - 2 * cover - layer.Diameter);
+                for (var i = first; i < list.Count; i++)
+                    if (list[i].Mark == "N5")
+                        list[i] = list[i] with { Points = [list[i].Points[0] - leg, .. list[i].Points, list[i].Points[^1] - leg] };
             }
         }
 
