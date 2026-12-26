@@ -103,6 +103,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 && !result.Checks.Any(c => c.Id == "nbr8800.mista") && SlabOn(model, member) is { } slab)
                 notes.Add(new(CriteriaIssueKind.Note, "LAJE_SEM_TRAVAMENTO", $"A laje \"{slab.Name ?? $"placa {slab.Id}"}\" se apoia nesta barra, mas o travamento da mesa superior por ela não foi considerado. Com conectores ou ligação efetiva, declare o travamento da mesa superior (L_b ou posições) nos critérios; ele vale só para a mesa em contato com a laje.", Nbr8800.Ref("5.4.2")));
             var local = new List<MemberCheck>();
+            var spanChecked = false;
             if (result.Code == SteelDesignCode.Nbr8800 && Profile(member.Section) is var (shapeOf, _)
                 && shapeOf.Shape is ProfileShape.ParallelFlangeI or ProfileShape.MonosymmetricI or ProfileShape.TaperedFlangeI or ProfileShape.TaperedFlangeChannel)
             {
@@ -116,9 +117,15 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                         slack ? new TensionOnlyForces(forces) : forces, ultimate, bearing, LocalI);
                     local.AddRange(lc);
                     notes.AddRange(ln);
+                    if (LocalForcesAtNodes.InSpan(model, member, li, new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus), forces, ultimate) is var (sc, sn))
+                    {
+                        local.AddRange(sc);
+                        notes.AddRange(sn);
+                        spanChecked = true;
+                    }
                 }
 
-                if (model.LoadCases.Any(lc => lc.PointLoads.Any(l => l.Member.Id == member.Id)))
+                if (!spanChecked && model.LoadCases.Any(lc => lc.PointLoads.Any(l => l.Member.Id == member.Id)))
                     notes.Add(new(CriteriaIssueKind.Note, "FORCAS_LOCALIZADAS_NAO_VERIFICADAS", "Forças localizadas na alma e na mesa (5.7) das cargas concentradas no meio da barra não verificadas: a barra verifica só as dos nós das pontas (apoio, pilar, terça, joelho).", Nbr8800.Ref("5.7")));
                 else if (local.Count == 0 && shapeOf.Shape != ProfileShape.ParallelFlangeI)
                     notes.Add(new(CriteriaIssueKind.Note, "FORCAS_LOCALIZADAS_NAO_VERIFICADAS", "Forças localizadas na alma e na mesa (5.7) não verificadas neste perfil: confira nos apoios sobre a mesa e sob cargas concentradas, ou use enrijecedores.", Nbr8800.Ref("5.7")));
