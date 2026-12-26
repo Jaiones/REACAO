@@ -68,9 +68,21 @@ public static partial class PropertyEdits
             return members == d.Members ? d : FoundationsFollowColumns(d, d with { Members = members });
         }, ids.Count);
 
-    /// <summary>Lados do pilar sobre a sapata (m): o maior e o menor do contorno da seção, como a geração de sapatas usa.</summary>
-    public static (double Ap, double Bp)? ColumnSides(Section s) => s.Bounds is { } b
-        ? (Math.Max(b.YMax - b.YMin, b.ZMax - b.ZMin), Math.Min(b.YMax - b.YMin, b.ZMax - b.ZMin)) : null;
+    /// <summary>
+    /// Lados do pilar sobre a sapata (m) nas direções a e b da sapata (a no X global girado de <paramref name="rotation"/>),
+    /// pela seção e pelos eixos locais do pilar (giro incluído). Antes saía sempre (maior, menor), com o maior em a: pilar
+    /// com o lado maior em Y recebia a sapata a 90° (tensão no solo até 7 % menor numa casa, contra a segurança).
+    /// </summary>
+    public static (double Ap, double Bp)? ColumnSides(Member column, double rotation = 0)
+    {
+        if (column.Section.Bounds is not { } r)
+            return null;
+        var axes = column.LocalAxes();
+        var (ey, ez) = (new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]), new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]));
+        var (ua, ub) = (new Vector3(Math.Cos(rotation), Math.Sin(rotation), 0), new Vector3(-Math.Sin(rotation), Math.Cos(rotation), 0));
+        double Along(Vector3 u) => Math.Round(Math.Abs(Vector3.Dot(u, ey)) * (r.YMax - r.YMin) + Math.Abs(Vector3.Dot(u, ez)) * (r.ZMax - r.ZMin), 6);
+        return (Along(ua), Along(ub));
+    }
 
     /// <summary>
     /// Pilar que muda de seção leva junto as medidas dele na sapata, quando elas eram as da seção antiga (as digitadas à
@@ -89,7 +101,7 @@ public static partial class PropertyEdits
             {
                 var changed = after.Members.Values.FirstOrDefault(m => (m.Start.Id == c.Node || m.End.Id == c.Node)
                     && before.Members.TryGetValue(m.Id, out var old) && old.Section != m.Section);
-                if (changed is null || ColumnSides(before.Members[changed.Id].Section) is not { } was || ColumnSides(changed.Section) is not { } now
+                if (changed is null || ColumnSides(before.Members[changed.Id], f.Rotation) is not { } was || ColumnSides(changed, f.Rotation) is not { } now
                     || Math.Abs(was.Ap - c.Ap) > 1e-6 || Math.Abs(was.Bp - c.Bp) > 1e-6)
                     return c;
                 return c with { Ap = now.Ap, Bp = now.Bp };

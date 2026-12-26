@@ -38,6 +38,11 @@ public static class SafetyFixes
     private static IEnumerable<EntityRef> Wind(StructuralModel m) => m.Wind is null ? []
         : m.LoadPanels.Count > 0 ? m.LoadPanels.Select(p => new EntityRef(EntityKind.Panel, p.Id)) : m.Members.Select(x => new EntityRef(EntityKind.Member, x.Id));
     private static IEnumerable<EntityRef> Footings(StructuralModel m) => m.Foundations.SelectMany(f => f.Columns).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct();
+    // Sapata de um pilar retangular com os lados trocados em relação à orientação dele (a geração antiga punha o maior em a).
+    private static IEnumerable<EntityRef> SwappedFootings(StructuralModel m) => m.Foundations.Where(f => f.Columns is [var c]
+        && Math.Abs(c.Ap - c.Bp) > 1e-6 && m.Members.FirstOrDefault(x => (x.Start.Id == c.Node || x.End.Id == c.Node) && m.EffectiveDesign(x).Role == MemberRole.Column) is { } col
+        && Editing.PropertyEdits.ColumnSides(col, f.Rotation) is { } sides && Math.Abs(sides.Ap - c.Bp) < 1e-6 && Math.Abs(sides.Bp - c.Ap) < 1e-6)
+        .Select(f => new EntityRef(EntityKind.Node, f.Columns[0].Node));
     private static IEnumerable<EntityRef> Tubes(StructuralModel m) =>
         m.Members.Where(x => x.Section.Name.StartsWith("Tubo", StringComparison.Ordinal)).Select(x => new EntityRef(EntityKind.Member, x.Id));
     private static IEnumerable<EntityRef> Connections(StructuralModel m) => m.Connections.Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct();
@@ -114,6 +119,8 @@ public static class SafetyFixes
         new(1474, 54, m => m.Connections.OfType<GenericConnection>().Where(c => c.Template == "ChannelJoint").Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "nós soldados de treliça de U: verifique de novo (a barra de alma que chegava ao banzo pelo lado da alma, sem aba onde soldar, era verificada como encaixada; gire esse banzo 180° e gere as ligações de novo)"),
         new(1471, 54, m => Templated(m, "TubeCap", "IStub", "FlyBrace"), "chapa de topo de montante sobre pilar, toco de diagonal I e mão-francesa: gere de novo (a solda de fora da chapa de topo e, no topo do pilar, metade da do toco ficavam sem onde apoiar; o parafuso da mão-francesa ficava na ponta da cantoneira, sem a distância à borda que a conta usa)"),
         new(1479, 54, Footings, "sapatas com força horizontal, momento ou pilar tracionado: verifique de novo (o deslizamento usava fator 1,5 em serviço e o arrancamento e o tombamento contavam 0,9 do peso; a NBR 6122:2019, 6.2.1.1.2, pede o ELU com o peso dividido por 1,2 e o atrito por 1,4; use o ajuste automático se reprovar)"),
+        new(1477, 54, SwappedFootings, "sapatas com pilar retangular: confira a posição do pilar (a geração de sapatas punha o lado maior do pilar sempre na direção a, girando a sapata em 90° quando o lado maior estava em Y)"),
+        new(1478, 54, m => m.Plates.Where(p => p.Kind == PlateKind.Slab && (p.Regions ?? []).Any(r => r.Kind == SlabRegionKind.Solid) || p is { Kind: PlateKind.Slab, System: null } && m.Plates.Count(o => o.Kind == PlateKind.Slab) > 1).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "nervuradas com região maciça e sacadas: verifique de novo e refaça as barras e as folhas de laje (as barras de cima da região maciça não tinham gancho nem ancoravam até a face do pilar de borda, o positivo dentro dela não tinha barra embaixo, e a sacada sem viga dos lados saía sem barra de cima na outra direção)"),
         new(1481, 54, m => m.Connections.OfType<GenericConnection>().Where(c => c.Template == "ChannelJoint").Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "nós soldados de treliça de U: gere-os de novo (o cordão contava a borda da aba onde fica a barra vizinha e o lado errado das abas da barra de alma; as pontas não eram recortadas)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
