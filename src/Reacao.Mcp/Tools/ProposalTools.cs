@@ -291,7 +291,8 @@ public sealed class ProposalTools
 
     [McpServerTool(Name = "reacao_analisar_proposta", ReadOnly = true, Idempotent = true)]
     [Description("Calcula com o solver o modelo como está e como ficaria com as operações, sem alterar nada nem criar proposta, e compara, em cada caso, combinação e envoltória, " +
-        "o maior deslocamento, o maior esforço normal, cortante e momento nas barras e a maior reação de apoio. Repita os números como vieram, citando o motor. " +
+        "o maior deslocamento, o maior esforço normal, cortante e momento nas barras e a maior reação de apoio; em Verificacoes, as barras cujo aproveitamento mais mudou, com o de antes e o de depois, a verificação que governa (item da norma e combinação) e quantas barras não atendem antes e depois. Repita os números como vieram, citando o motor. " +
+        "É a ferramenta de \"o que muda se...\" (vento de 40 m/s, outra seção, outra carga): monte a operação da mudança e cite a barra, a combinação e o item que vierem. " +
         "Use antes de reacao_propor para mostrar o efeito ao usuário. As operações têm o mesmo formato de reacao_propor.")]
     public static ProposalAnalysis Analyze(
         [Description("Operações, no formato de reacao_propor")] ProposalOperation[] operacoes,
@@ -308,8 +309,8 @@ public sealed class ProposalTools
             throw new McpException(e.Message);
         }
 
-        var (then, states) = AssistantReports.Compare(document, proposal.Preview);
-        return new ProposalAnalysis(source, then.Engine.Name, then.Engine.Version, proposal.Changes, states, ReadTools.Messages(then));
+        var (then, states, checks) = AssistantReports.CompareWithChecks(document, proposal.Preview);
+        return new ProposalAnalysis(source, then.Engine.Name, then.Engine.Version, proposal.Changes, states, ReadTools.Messages(then), checks);
     }
 
     internal static ChannelResponse Send(ChannelRequest request)
@@ -328,4 +329,4 @@ public sealed record ProposalStatusReply(string Id, string Situacao, IReadOnlyLi
 
 /// <summary>Resposta de <c>reacao_analisar_proposta</c>: a diferença das operações e a comparação feita pelo solver.</summary>
 public sealed record ProposalAnalysis(string Arquivo, string Motor, string Versao, IReadOnlyList<IReadOnlyList<ProposalChange>> Alteracoes,
-    IReadOnlyList<StateComparison> Estados, IReadOnlyList<MessageInfo> Mensagens);
+    IReadOnlyList<StateComparison> Estados, IReadOnlyList<MessageInfo> Mensagens, CheckChanges? Verificacoes = null);
