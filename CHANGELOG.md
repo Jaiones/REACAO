@@ -46,6 +46,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Prédio de concreto com lajes: análise até três vezes mais rápida, e a punção do pilar interno com várias lajes em volta sai como pilar interno (antes, como quatro cantos).
 - Verificações, tabelas e memorial não usam mais o cálculo antigo depois de uma edição: a tela aberta diz "desatualizado" e o memorial pede para calcular de novo.
 - Corrigido: fechar o programa deixava um Reacao.exe rodando sem janela, um a cada vez que se fechava.
+- Corrigido: com o computador quase sem memória livre, até um galpão pequeno era recusado com "Nada foi calculado". Agora só cálculos grandes são recusados, e só depois de liberar a memória do cálculo anterior.
 - Avisos novos: carga de pano que ficou fora do cálculo e lajes sobrepostas.
 - Laje de steel deck (MF-50 e MF-75) entra no cálculo com o peso e a rigidez da chapa com o concreto; antes era calculada como maciça e ficava sem verificação.
 - Exportar IFC leva o vento e as outras cargas lançadas em panos, repartidas nas barras; antes os casos voltavam vazios.
