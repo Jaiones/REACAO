@@ -18,8 +18,8 @@ public static class MemberGroupEdits
             return d;
         var groups = d.MemberGroups
             .Where(g => g.Name != name)
-            .Select(g => g with { Members = g.Members.Except(ids).ToList() })
-            .Where(g => g.Members.Count >= 2)
+            .Select(g => g.Members.Any(ids.Contains) ? g with { Members = g.Members.Except(ids).ToList() } : g)
+            .Where(g => g.Members.Count >= 2 || d.MemberGroups.Contains(g))
             .Append(new MemberGroup(name.Trim(), ids))
             .ToImmutableList();
         var source = d.Members[ids[0]];
@@ -36,14 +36,16 @@ public static class MemberGroupEdits
 
     /// <summary>
     /// Depois de uma edição: a barra do grupo que mudou de propriedade passa a mudança para as outras do grupo. Grupo
-    /// sem mudança fica como está; barras apagadas saem do grupo, e grupo com menos de duas some.
+    /// sem mudança fica como está, também o de uma barra só (a viga de um vão com nome); barras apagadas saem do grupo, e
+    /// grupo que ficou com menos de duas por isso some.
     /// </summary>
     public static ModelDocument Sync(ModelDocument before, ModelDocument after)
     {
         if (after.MemberGroups.IsEmpty)
             return after;
+        var single = before.MemberGroups.Where(g => g.Members.Count == 1).Select(g => g.Name).ToHashSet();
         var groups = after.MemberGroups.Select(g => g with { Members = g.Members.Where(after.Members.ContainsKey).ToList() })
-            .Where(g => g.Members.Count >= 2).ToImmutableList();
+            .Where(g => g.Members.Count >= 2 || (g.Members.Count == 1 && single.Contains(g.Name))).ToImmutableList();
         var members = after.Members;
         foreach (var g in groups)
         {

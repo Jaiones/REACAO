@@ -78,5 +78,16 @@ public sealed class PaivaBuildingFromScreenTests : IDisposable
         d = vm.Session.Document;
         Assert.Equal(18, d.Foundations.Count);
         Assert.All(FoundationChecks.Run(ModelBridge.ToModel(d), vm.ResultsView.Set), c => Assert.Equal(CheckStatus.Ok, c.Result.Status));
+
+        // Meta da v1.0: do modelo ao PDF. Gravar as sapatas não desatualiza o cálculo, e o memorial diz o mesmo que a tela.
+        vm.OpenMemorial();
+        var memorial = await vm.Memorial!.BuildAsync();
+        Assert.True(memorial is not null, vm.Memorial.Message);
+        Assert.Empty(memorial.Elements.Where(e => e.Status == CheckStatus.Fails).Select(e => e.Name));
+        var red = memorial.Chapters.SelectMany(c => c.Tables.SelectMany(t => t.Failing.Select(i => $"{c.Title}: {string.Join(" | ", t.Rows[i])}"))).ToList();
+        Assert.True(red.Count == 0, string.Join("\n", red));
+        using var pdf = new MemoryStream();
+        Reacao.App.Services.MemorialPdf.Write(memorial.ToHtml(), pdf);
+        Assert.True(pdf.Length > 100_000, $"PDF de {pdf.Length} bytes");
     }
 }
