@@ -238,7 +238,7 @@ public class RevitRebarsTests
         var model = new StructuralModel();
         model.SetPlate(new Plate(1, Box(0, 0, 4, 3), 0.12, concrete, 0.5));
         model.SetPlate(new Plate(2, Box(4, 0, 4, 3), 0.12, concrete, 0.5) { Openings = [Box(5, 1, 1, 1)] });
-        model.SetPlate(new Plate(3, [new(0, 0, 0), new(4, 0, 0), new(4, 0, 3), new(0, 0, 3)], 0.15, concrete, 0.5) { Kind = PlateKind.Wall });
+        model.SetPlate(new Plate(3, [new(0, -2, 0), new(4, -2, 0), new(4, -2, 3), new(0, -2, 3)], 0.15, concrete, 0.5) { Kind = PlateKind.Wall }); // longe das lajes: parede sob a borda a apoiaria e mudaria as barras
         SlabBars mesh = new(0.008, 0.15);
         model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = mesh, BottomY = mesh }, new SlabReinforcement(2) { BottomX = mesh, BottomY = mesh }];
 
