@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Reacao.Core.Diagnostics;
 using Reacao.Core.Preprocessing;
 using Reacao.Core.Model;
@@ -359,6 +360,11 @@ public static class AnalysisRunner
     public static (StructuralModel? Model, List<ResultMessage> Messages, bool CanRun) Prepare(ModelDocument document)
     {
         using var profileScope = Catalog.ProfileScope.For(document);
+        // Casos de imperfeição global (desaprumo como força nocional): as forças gravadas ficam velhas quando a troca muda os
+        // perfis ou o usuário muda uma carga. Entram vazios e são refeitos no fim, com o modelo de análise já preparado.
+        var notional = document.LoadCases.Any(c => c.Imperfection is not null);
+        if (notional)
+            document = document with { LoadCases = document.LoadCases.Select(c => c.Imperfection is null ? c : c with { Loads = [] }).ToImmutableList() };
         StructuralModel model;
         try
         {
@@ -450,10 +456,19 @@ public static class AnalysisRunner
                 }));
             }
 
-            return (analysis.Model, messages, true);
+            return (Notional(analysis.Model), messages, true);
         }
 
-        return (model, messages, true);
+        return (Notional(model), messages, true);
+
+        // Cargas da origem já repartidas (panos nas barras, barras divididas) e peso próprio com os perfis da hora.
+        StructuralModel Notional(StructuralModel m)
+        {
+            if (notional)
+                foreach (var c in m.LoadCases.Where(c => c.Imperfection is not null))
+                    messages.AddRange(Reacao.Codes.Imperfections.NotionalLoads.Fill(m, c).Select(n => new ResultMessage(MessageSeverity.Note, "IMPERFEICAO", n, [])));
+            return m;
+        }
     }
 
     /// <param name="secondOrder">

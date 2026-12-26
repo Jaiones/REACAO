@@ -61,16 +61,32 @@ public static class NotionalLoads
             throw new ArgumentOutOfRangeException(nameof(angle), "A inclinação precisa ser positiva.");
         }
 
-        var axis = direction == LoadDirection.GlobalX ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
-        var shellDirection = direction == LoadDirection.GlobalX ? ShellLoadDirection.GlobalX : ShellLoadDirection.GlobalY;
         var letter = direction == LoadDirection.GlobalX ? "X" : "Y";
-        var notes = new List<string>();
         var target = new LoadCase(name ?? $"Imperfeição {letter} ({source.Name})")
         {
             Nature = source.Nature,
             Occurrence = source.Occurrence,
             Imperfection = new ImperfectionLink(source, direction, angle),
         };
+        var notes = Fill(model, target);
+        model.AddLoadCase(target);
+        return new NotionalLoadResult(target, notes);
+    }
+
+    /// <summary>
+    /// Acrescenta a <paramref name="target"/> as forças horizontais do vínculo <see cref="LoadCase.Imperfection"/> dele, calculadas
+    /// com as cargas e os perfis atuais do caso de origem no <paramref name="model"/>. Serve para refazer na hora do cálculo um
+    /// caso de imperfeição cujas cargas gravadas ficaram velhas (troca de perfis, carga editada): esvazie-o antes.
+    /// </summary>
+    /// <returns>Cargas do caso de origem que não puderam ser convertidas, em frases prontas para a tela.</returns>
+    public static IReadOnlyList<string> Fill(StructuralModel model, LoadCase target)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var link = target?.Imperfection ?? throw new ArgumentException("O caso não é de imperfeição.", nameof(target));
+        var (source, angle, direction) = (link.Source, link.Angle, link.Direction);
+        var axis = direction == LoadDirection.GlobalX ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
+        var shellDirection = direction == LoadDirection.GlobalX ? ShellLoadDirection.GlobalX : ShellLoadDirection.GlobalY;
+        var notes = new List<string>();
 
         // Componente vertical (Z global) de uma carga unitária na direção dada, e o fator de carga projetada.
         static double Vertical(Member m, LoadDirection d, bool projected)
@@ -201,8 +217,7 @@ public static class NotionalLoads
             }
         }
 
-        model.AddLoadCase(target);
-        return new NotionalLoadResult(target, notes);
+        return notes;
     }
 
     /// <summary>
