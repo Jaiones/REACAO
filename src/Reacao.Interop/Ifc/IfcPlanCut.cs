@@ -85,7 +85,13 @@ public sealed record IfcPlanWall(string Storey, string? Element, double X1, doub
 
     /// <summary>Altura da parede (m), da base ao topo da forma; zero quando não se sabe.</summary>
     public double Height { get; init; }
+
+    /// <summary>Portas e janelas da parede, ao longo do eixo a partir de (X1; Y1).</summary>
+    public IReadOnlyList<IfcPlanOpening> Openings { get; init; } = [];
 }
+
+/// <summary>Vão de porta ou janela numa parede (m): trecho do eixo (de <paramref name="From"/> a <paramref name="To"/>) e topo acima da base da parede.</summary>
+public sealed record IfcPlanOpening(double From, double To, double Top);
 
 /// <summary>Planta cortada do IFC: pavimentos em ordem de cota, linhas e avisos do que não foi desenhado.</summary>
 public sealed record IfcPlan(IReadOnlyList<IfcPlanStorey> Storeys, IReadOnlyList<IfcPlanLine> Lines, IReadOnlyList<string> Warnings)
@@ -169,15 +175,8 @@ public static class IfcPlanCut
             var layer = IfcPlan.Layer(storey is null ? NoStorey : Name(storey), element.StepClassName);
             var color = Color(element);
             var segments = faces.SelectMany(f => Cut(f, cut)).ToList();
-            if (element is IfcWall && Axis(segments) is { } axis)
-            {
-                var wall = new IfcPlanWall(storey is null ? NoStorey : Name(storey), element.GlobalId, axis.X1, axis.Y1, axis.X2, axis.Y2, axis.Thickness)
-                {
-                    Height = zMax - zMin,
-                };
-                walls.Add(wall);
-                lines.Add(new IfcPlanLine(wall.X1, wall.Y1, wall.X2, wall.Y2, IfcPlan.Layer(wall.Storey, IfcPlan.AxesLayer), 0x6080C0));
-            }
+            var axis = element is IfcWall ? Axis(segments) : null;
+            var openings = new List<IfcPlanOpening>();
 
             // Aberturas (porta, janela) cortadas no mesmo plano: a parede para no vão e fecha nos batentes.
             foreach (var opening in element.HasOpenings.Select(v => v.RelatedOpeningElement).Where(o => o?.Representation is not null))
@@ -190,6 +189,27 @@ public static class IfcPlanCut
                 var hole = holeFaces.SelectMany(f => Cut(f, cut)).ToList();
                 if (hole.Count > 0)
                     segments = Subtract(segments, hole);
+                if (axis is { } w && holeFaces.Count > 0)
+                {
+                    var len = double.Hypot(w.X2 - w.X1, w.Y2 - w.Y1);
+                    var pts = holeFaces.SelectMany(f => f).SelectMany(l => l).ToList();
+                    var along = pts.Select(p => ((p[0] - w.X1) * (w.X2 - w.X1) + (p[1] - w.Y1) * (w.Y2 - w.Y1)) / len).ToList();
+                    // abertura que não chega à altura do corte (basculante alto) também conta: o que importa é o topo
+                    var (from, to) = (Math.Max(along.Min(), 0), Math.Min(along.Max(), len));
+                    if (to - from > 0.05)
+                        openings.Add(new IfcPlanOpening(from, to, pts.Max(p => p[2]) - zMin));
+                }
+            }
+
+            if (axis is { } ax)
+            {
+                var wall = new IfcPlanWall(storey is null ? NoStorey : Name(storey), element.GlobalId, ax.X1, ax.Y1, ax.X2, ax.Y2, ax.Thickness)
+                {
+                    Height = zMax - zMin,
+                    Openings = openings,
+                };
+                walls.Add(wall);
+                lines.Add(new IfcPlanLine(wall.X1, wall.Y1, wall.X2, wall.Y2, IfcPlan.Layer(wall.Storey, IfcPlan.AxesLayer), 0x6080C0));
             }
 
             foreach (var (a, b) in segments)
