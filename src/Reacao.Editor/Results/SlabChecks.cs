@@ -305,7 +305,9 @@ public static partial class SlabChecks
             // Nervurada em duas direções: casca equivalente; esforço por metro vezes o entre-eixo dá o de uma nervura.
             var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
             var states = set.States.Where(x => x.State is not null && ultimate.Contains(x.Name)).ToList();
-            foreach (var sh in set.Model!.Shells.Where(x => x.Id > first && x.Id <= first + AnalysisModel.PlateShellBlock))
+            var shells = set.Model!.Shells.Where(x => x.Id > first && x.Id <= first + AnalysisModel.PlateShellBlock).ToList();
+            var toFace = ToSupportFace(document, set.Model, plate, shells);
+            foreach (var sh in shells)
             {
                 foreach (var st in states)
                 {
@@ -319,9 +321,12 @@ public static partial class SlabChecks
                         return Fail($"Sem os esforços da casca {sh.Id} na combinação {st.Name}: laje não verificada.");
                     }
 
-                    var m = WoodArmer.Moments(f.Mx, f.My, f.Mxy);
-                    (mPos, mNeg, v) = (Math.Max(mPos, Math.Max(m.BottomX, m.BottomY) * s), Math.Min(mNeg, Math.Min(m.TopX, m.TopY) * s),
-                        Math.Max(v, Math.Max(Math.Abs(f.Qx), Math.Abs(f.Qy)) * s));
+                    v = Math.Max(v, Math.Max(Math.Abs(f.Qx), Math.Abs(f.Qy)) * s);
+                    foreach (var g in AtFaces(f, toFace.GetValueOrDefault(sh.Id)))
+                    {
+                        var m = WoodArmer.Moments(g.Mx, g.My, g.Mxy);
+                        (mPos, mNeg) = (Math.Max(mPos, Math.Max(m.BottomX, m.BottomY) * s), Math.Min(mNeg, Math.Min(m.TopX, m.TopY) * s));
+                    }
                 }
             }
 
@@ -400,6 +405,51 @@ public static partial class SlabChecks
     private static bool IsColumn(StructuralModel model, Member m) =>
         ConcreteMemberDesigner.IsConcrete(m.Material) && model.EffectiveDesign(m).Role == MemberRole.Column;
 
+    // Do centro de cada casca até a face da viga, da parede ou do apoio em linha em que ela encosta, nos eixos locais dela.
+    // O esforço da casca é o do centro, a meia malha do apoio: sem este passo o momento negativo sai menor quanto maior a malha.
+    // shortcut: a laje lisa junto ao pilar fica com o valor do centro (o pico no nó é singular); refinar a malha ali.
+    private static Dictionary<int, List<(double X, double Y)>> ToSupportFace(StructuralModel document, StructuralModel analysis, Plate plate, List<ShellElement> shells)
+    {
+        static Vector3 P(Node n) => new(n.X, n.Y, n.Z);
+        var normal = PlaneGeometry.Normal(plate.Outline);
+        bool InPlane(Node n) => Math.Abs(Vector3.Dot(P(n) - plate.Outline[0], normal)) <= Tolerance;
+        static bool On(Vector3 a, Vector3 b, Vector3 p) =>
+            Vector3.Dot(p - a, (b - a).Normalized()) is var t && t >= -Tolerance && t <= (b - a).Length + Tolerance && (a + (b - a).Normalized() * t - p).Length <= Tolerance;
+        var beams = analysis.Members.Where(m => InPlane(m.Start) && InPlane(m.End))
+            .Select(m => (A: P(m.Start), B: P(m.End), Half: m.Section.Bounds is { } b ? (b.YMax - b.YMin) / 2 : 0)).ToList();
+        var walls = document.Plates.Where(p => Math.Abs(Vector3.Dot(PlaneGeometry.Normal(p.Outline), normal)) < 0.5).ToList();
+        var fixedNodes = analysis.Supports.Where(s => s.Fixes[2]).Select(s => s.Node.Id).ToHashSet();
+        var result = new Dictionary<int, List<(double, double)>>();
+        foreach (var sh in shells)
+        {
+            var (ex, ey, _, center) = sh.LocalAxes();
+            for (var i = 0; i < sh.Nodes.Count; i++)
+            {
+                var (n1, n2) = (sh.Nodes[i], sh.Nodes[(i + 1) % sh.Nodes.Count]);
+                var (a, b) = (P(n1), P(n2));
+                var half = beams.Where(m => On(m.A, m.B, a) && On(m.A, m.B, b)).Select(m => m.Half)
+                    .Concat(walls.Where(w => OnPlane(w, n1) && OnPlane(w, n2)).Select(w => w.Thickness / 2))
+                    .Concat(fixedNodes.Contains(n1.Id) && fixedNodes.Contains(n2.Id) ? [0.0] : [])
+                    .DefaultIfEmpty(double.PositiveInfinity).Max();
+                var foot = a + (b - a).Normalized() * Vector3.Dot(center - a, (b - a).Normalized()) - center;
+                if (foot.Length - half is var reach && reach > Tolerance)
+                {
+                    var step = foot.Normalized() * reach;
+                    if (!result.TryGetValue(sh.Id, out var list))
+                        result[sh.Id] = list = [];
+                    list.Add((Vector3.Dot(step, ex), Vector3.Dot(step, ey)));
+                }
+            }
+        }
+
+        return result;
+    }
+
+    // O esforço do centro e o levado a cada face de apoio pelo equilíbrio, com a cortante da própria casca. Na linha de
+    // continuidade a laje não gira ao longo do apoio e o momento de torção é nulo; o do centro já entra no primeiro.
+    private static IEnumerable<Reacao.Solver.ShellForces> AtFaces(Reacao.Solver.ShellForces f, List<(double X, double Y)>? toFace) =>
+        (toFace ?? []).Select(p => f with { Mx = f.Mx - f.Qx * p.X, My = f.My - f.Qy * p.Y, Mxy = 0 }).Prepend(f);
+
     // Armadura adotada (m²/m) de cada casca da laje, envoltória das combinações últimas: base X, base Y, topo X, topo Y.
     private static SlabFlexureRow FlexureOf(StructuralModel document, ResultSet set, Plate plate,
         out Dictionary<int, (double Bx, double By, double Tx, double Ty)> perShell)
@@ -429,6 +479,7 @@ public static partial class SlabChecks
         var dy = d - Bar;
         double Steel(double md, double dd) => WoodArmer.SteelPerMeter(md, h, dd, concrete);
         double bx = 0, by = 0, tx = 0, ty = 0;
+        var toFace = ToSupportFace(document, set.Model, plate, shells);
         foreach (var sh in shells)
         {
             double sbx = 0, sby = 0, stx = 0, sty = 0;
@@ -444,8 +495,11 @@ public static partial class SlabChecks
                     return Fail($"Sem os esforços da casca {sh.Id} na combinação {st.Name}: laje não verificada.");
                 }
 
-                var m = WoodArmer.Moments(f.Mx, f.My, f.Mxy);
-                (sbx, sby, stx, sty) = (Math.Max(sbx, m.BottomX), Math.Max(sby, m.BottomY), Math.Min(stx, m.TopX), Math.Min(sty, m.TopY));
+                foreach (var g in AtFaces(f, toFace.GetValueOrDefault(sh.Id)))
+                {
+                    var m = WoodArmer.Moments(g.Mx, g.My, g.Mxy);
+                    (sbx, sby, stx, sty) = (Math.Max(sbx, m.BottomX), Math.Max(sby, m.BottomY), Math.Min(stx, m.TopX), Math.Min(sty, m.TopY));
+                }
             }
 
             perShell[sh.Id] = (Steel(sbx, d), Steel(sby, dy), Steel(stx, d), Steel(sty, dy));
@@ -555,9 +609,5 @@ public static partial class SlabChecks
     internal static double WithTopping(Member rib, double width, double topping) =>
         rib.Section.InertiaY > 0 && topping > 0 ? (rib.Section.InertiaY + width * topping * topping * topping / 12) / rib.Section.InertiaY : 1;
 
-    private static double? Fck(Material material) =>
-        ClassName().Match(material.Name) is { Success: true } m ? double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
-
-    [GeneratedRegex(@"^C(\d{2})\b")]
-    private static partial Regex ClassName();
+    private static double? Fck(Material material) => Reacao.Codes.Concrete.ConcreteMemberDesigner.FckOf(material);
 }

@@ -33,7 +33,7 @@ public sealed class ConnectionFigureMemorialTests : IDisposable
         _s.Vm.RunAnalysisNow();
 
         var doc = ProjectMemorial.Build(ModelBridge.ToModel(_s.Vm.Session.Document), _s.Vm.LastResults, ApostilaLevel.Technical);
-        var connection = Assert.Single(doc.Elements, e => e.Group == ProjectMemorial.ConnectionGroup);
+        var connection = Assert.Single(doc.Elements, e => e.Group == ProjectMemorial.ConnectionGroup && e.Name.StartsWith("Ligação", StringComparison.Ordinal)); // as bases pré-dimensionadas ficam de fora
         Assert.StartsWith("<svg", connection.Figure, StringComparison.Ordinal);
         Assert.Contains("<figure class=\"fig\"><svg", doc.ToHtml(), StringComparison.Ordinal);
     }

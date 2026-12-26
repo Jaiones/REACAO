@@ -22,6 +22,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
   - seção composta com um perfil do usuário saía "não verificada", porque a barra apontava para um catálogo que não existe. Em arquivos antigos, escolha a seção de novo;
   - dois perfis Ue em caixão com solda contínua são verificados como seção fechada, sem o modo distorcional, que não existe nela.
 - Madeira colada: as resistências passam a levar o k_mod3 = 0,95 das emendas dentadas (NBR 7190-1:2022, 6.7.4.9), que faltava (5% contra a segurança), editável no critério da barra. Confira de novo as barras de madeira colada. O erro apareceu ao refazer cinco trabalhos de acesso aberto, guardados como teste: ligações de aço, sapata, blocos sobre estacas, vigas mistas e ponte de madeira ([docs/validacao.md](docs/validacao.md)).
+- Laje maciça e nervurada em duas direções: a armadura negativa passa a usar o momento na linha do apoio. Antes lia o centro do elemento, 26% abaixo com a malha padrão de 0,5 m e 47% com 1 m (contra a segurança). Verifique de novo as lajes contínuas. O erro apareceu ao refazer um prédio publicado de 16 pavimentos; a segunda rodada de projetos (prédio alto, γz e P-Delta, punção, galpão com ponte rolante e vento por zonas) e o quadro único do que já foi comparado, e do que não foi, estão em [docs/validacao.md](docs/validacao.md).
 - Critérios de projeto por tipo de barra (formato 14) para aço, concreto e madeira; barra dividida no cálculo verificada inteira; peças de barras alinhadas verificadas pelo comprimento da peça (formato 29).
 - Exemplo completo com os perfis redimensionados, já com o vento de sucção no telhado: as 63 barras de aço atendem.
 - Janela de Fundações: reações sempre do nó escolhido, campos preservados ao editar o modelo e tabela rápida com centenas de combinações.
@@ -46,6 +47,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Prédio de concreto com lajes: análise até três vezes mais rápida, e a punção do pilar interno com várias lajes em volta sai como pilar interno (antes, como quatro cantos).
 - Verificações, tabelas e memorial não usam mais o cálculo antigo depois de uma edição: a tela aberta diz "desatualizado" e o memorial pede para calcular de novo.
 - Corrigido: fechar o programa deixava um Reacao.exe rodando sem janela, um a cada vez que se fechava.
+- Corrigido: com o computador quase sem memória livre, até um galpão pequeno era recusado com "Nada foi calculado". Agora só cálculos grandes são recusados, e só depois de liberar a memória do cálculo anterior.
 - Avisos novos: carga de pano que ficou fora do cálculo e lajes sobrepostas.
 - Laje de steel deck (MF-50 e MF-75) entra no cálculo com o peso e a rigidez da chapa com o concreto; antes era calculada como maciça e ficava sem verificação.
 - Exportar IFC leva o vento e as outras cargas lançadas em panos, repartidas nas barras; antes os casos voltavam vazios.
@@ -93,6 +95,8 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 - Duplo clique num `.reacao` com o programa aberto: com a máquina ocupada, o arquivo podia abrir numa segunda janela em vez de ir para a que já estava aberta.
 - Modelo de milhares de barras mais leve na edição: num prédio de 5.888 barras, mover ou desfazer cai de perto de 0,45 s para 0,3 s, copiar 300 barras de 0,8 s para 0,4 s, e passar o mouse sobre a deformada não refaz mais o desenho inteiro.
 - Vários projetos abertos em seguida: a tela de cada painel fechado ficava na memória (perto de 8 MB por galpão pequeno, mais em prédio); agora sai junto com o projeto.
+- Memorial e quantitativo do concreto voltam a sair rápido em prédio: o detalhe de cada pilar e de cada viga é feito uma vez, e não de novo a cada viga vizinha (8 pavimentos: 20 s para 8 s, com o mesmo memorial).
+- Modelo de milhares de barras em computador sem placa de vídeo: girar, deslocar e aproximar desenham só os eixos e a deformada em traço fino, e o desenho completo volta ao parar (5.888 barras com a deformada: de 0,3 a 0,5 s para menos de 0,1 s por quadro).
 - Instalador do Windows (`.exe`, sem senha de administrador) e imagens do macOS (`.dmg`, Apple Silicon e Intel), com o .NET e o servidor do assistente dentro e o `.reacao` ligado ao programa pelo duplo clique, gerados e testados pelo CI ([docs/instaladores.md](docs/instaladores.md)).
 
 ### Formatos e interoperabilidade (v0.6)
