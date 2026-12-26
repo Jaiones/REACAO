@@ -349,7 +349,7 @@ public static class WindCaseGenerator
                 // Túnel virtual (malha grossa, 26/12): a água de sotavento de galpão comprido passa da tabela com vento
                 // perpendicular à cumeeira (15 × 70 m: −0,6 contra −0,4). Só aviso até a malha média confirmar.
                 if (!oneSlope && Math.Max(a, b) > 2 * Math.Min(a, b))
-                    warnings.AddPt($"Galpão comprido (a/b = {Math.Max(a, b) / Math.Min(a, b):0.##}): com vento perpendicular à cumeeira, o túnel virtual deu na água de sotavento mais sucção que a Tabela 7 (até −0,6 contra −0,4 em 15 × 70 m, malha grossa). Confira pelo túnel virtual as terças e as vigas do lado de sotavento.");
+                    warnings.AddPt($"Galpão comprido (a/b = {Math.Max(a, b) / Math.Min(a, b):0.##}): com vento perpendicular à cumeeira, o túnel virtual deu na água de sotavento mais sucção que a Tabela 7 (−0,52 contra −0,40 em 15 × 40 m, com malha média; o modelo de turbulência pode exagerar de 0,07 a 0,14, pelo ensaio dos prédios em H). Confira pelo túnel virtual as terças e as vigas do lado de sotavento.");
             }
             catch (ArgumentOutOfRangeException ex)
             {
