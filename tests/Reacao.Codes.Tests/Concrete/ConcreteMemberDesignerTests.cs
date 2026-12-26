@@ -56,12 +56,18 @@ public class ConcreteMemberDesignerTests
         Assert.DoesNotContain(ok.Notes, n => n.Id is "FURO_SECAO_REMANESCENTE" or PendingChecks.WebOpeningsNote);
         // 17 cm abaixo do eixo: borda a 3 cm da face, abaixo dos 6 cm, reprova (6/3 = 2).
         Assert.Equal(2, Run(new MemberWebOpening(2.5, -0.17, 0.10, 0.10, WebOpeningShape.Circle)).Checks.Single(k => k.Id == "FURO.nbr6118").Utilization, 9);
-        // Ø15 cm no eixo: maior que 12 cm (b) e fora da zona tracionada (a): seção remanescente pendente.
+        // Zona tracionada (a): o furo inteiro abaixo de x = 0,45·d da face de cima (14.6.4.3), d = 0,50 − 0,03 − 0,015 =
+        // 0,455 m e 0,45·d = 0,20475 m. Ø8 cm no eixo: borda de cima a 0,25 − 0,04 = 0,21 m, dispensado.
+        var axis = Run(new MemberWebOpening(2.5, 0, 0.08, 0.08, WebOpeningShape.Circle));
+        Assert.DoesNotContain(axis.Notes, n => n.Id is "FURO_SECAO_REMANESCENTE" or PendingChecks.WebOpeningsNote);
+        // Ø15 cm no eixo: maior que 12 cm (b) e com a borda a 0,175 m da face de cima (a): seção remanescente pendente,
+        // com a distância à face conferida (6/17,5) e sem a nota genérica de furo não verificado.
         var big = Run(new MemberWebOpening(2.5, 0, 0.15, 0.15, WebOpeningShape.Circle));
-        Assert.DoesNotContain(big.Checks, k => k.Id == "FURO.nbr6118");
+        Assert.Equal(0.06 / 0.175, big.Checks.Single(k => k.Id == "FURO.nbr6118").Utilization, 9);
         var note = Assert.Single(big.Notes, n => n.Id == "FURO_SECAO_REMANESCENTE");
         Assert.Contains("a, b", note.Message);
         Assert.True(PendingChecks.IsPending(note));
+        Assert.DoesNotContain(big.Notes, n => n.Id == PendingChecks.WebOpeningsNote);
     }
 
     [Fact]
