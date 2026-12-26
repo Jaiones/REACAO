@@ -307,6 +307,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
     private void OnSessionChanged()
     {
         var d = Session.Document;
+        // Fundação ou ligação gravada não invalida os esforços: as telas de verificação só refazem a linha de cobertura.
+        if ((MemberChecks ?? ConcreteChecks) is not null && CurrentResults(x => x with { Connections = [], Foundations = [] }) is { HasResults: true } current)
+            foreach (var checks in new[] { MemberChecks, ConcreteChecks })
+                checks?.RefreshCoverage(current, (d.Foundations, d.Connections), () => Reacao.Editor.Document.ModelBridge.ToModel(d));
         Dock.Project.SetSummary(new ModelSummary(d.Nodes.Count, d.Members.Count, d.Supports.Count, d.Shells.Count, d.Solids.Count,
             d.SectionsInUse.Count, d.MaterialsInUse.Count, d.LoadCases.Count, d.Combinations.Count, d.GridAxes.Count, d.Levels.Count));
         Dock.Project.SetCases(d.LoadCases.Select(c => (c.Key, c.Name)));

@@ -131,6 +131,12 @@ public sealed class FoundationsModuleTests : IDisposable
         var caa2 = Reacao.Codes.Concrete.Nbr6118.NominalCover(Reacao.Codes.Concrete.ConcreteKind.Reinforced, Reacao.Codes.Concrete.CoverElement.SoilContact,
             Reacao.Codes.Concrete.ExposureClass.II, false);
         Assert.True(need > caa2); // a CAA IV pede mais que a II, então o número da linha mudou
+
+        // Abaixo do mínimo, a nota diz quanto pôr no campo, não só que falta.
+        f.Cover = (need - 0.01).ToString(_s.L.Culture);
+        f.CheckCommand.Execute(null);
+        Assert.False(Assert.Single(f.Checks, c => c.Item == Cover).Ok);
+        Assert.Contains(_s.L.Format("foundations.cover.fix", 4, need.ToString("0.###", _s.L.Culture)), f.Notes);
     }
 
     [Fact]
