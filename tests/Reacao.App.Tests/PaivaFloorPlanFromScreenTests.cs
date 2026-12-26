@@ -227,6 +227,45 @@ public sealed class PaivaFloorPlanFromScreenTests : IDisposable
 
         Assert.Equal((477, 81), (d.Members.Count, d.Plates.Count)); // como o arquivo único da frente Concreto
 
+        // Nomes como no Eberick e no arquivo da Concreto: P1… com os lances, V101… por pavimento, L101… (um clique).
+        Assert.True(vm.Registry.Run("model.numberPieces"));
+        Step();
+        d = vm.Session.Document;
+        log.Add(vm.Message);
+        var p1 = d.MemberGroups.Single(g => g.Name == "P1");
+        Assert.Equal(9, p1.Members.Count);
+        Assert.All(p1.Members, id => Assert.Equal((0.0, 16.9), (d.Members[id].Start.X, d.Members[id].Start.Y)));
+        Assert.Equal(16, d.MemberGroups.Count(g => g.Name.StartsWith('P')));
+        string PieceAt(double x0, double y0, double x1, double y1, double z) => d.Pieces.Single(p => p.Members.Any(id =>
+            d.Members[id] is var m && Math.Abs(m.Start.Z - z) < 1e-6 && Near(m, x0, y0) && Near(m, x1, y1))).Name;
+        Assert.Equal("V101", PieceAt(0, 16.9, 4.325, 16.9, 2.85)); // V1 da fonte, no 1º piso
+        Assert.Equal("V102", PieceAt(-1.36, 9.84, 0, 9.84, 2.85));
+        Assert.Equal("V110", PieceAt(0, 0, 0, 2.9, 2.85)); // a primeira vertical, à esquerda
+        Assert.Equal("V913", PieceAt(7.98, 0, 7.98, 2.9, 25.25));
+        var v103 = d.MemberGroups.Single(g => g.Name == "V103").Members.Single(); // de um trecho só: grupo de uma barra, como na fonte
+        Assert.True(Near(d.Members[v103], -1.36, 9.33) && Near(d.Members[v103], 0, 9.33));
+        string SlabAt(double x0, double y0) => d.Plates.Values.Single(p => p.Outline.All(v => Math.Abs(v.Z - 2.85) < 1e-6)
+            && Math.Abs(p.Outline.Min(v => v.X) - x0) < 1e-6 && Math.Abs(p.Outline.Min(v => v.Y) - y0) < 1e-6).Name!;
+        Assert.Equal(("L101", "L102", "L103", "L104"), (SlabAt(-1.36, 9.84), SlabAt(0, 9.84), SlabAt(7.98, 13.84), SlabAt(7.98, 9.84))); // L1…L4 nível 1 da fonte
+
+        // O nome fica editável no inspetor da barra.
+        var v101 = d.Pieces.Single(p => p.Name == "V101").Members[0];
+        vm.Interaction.Selection = SelectionSet.Of(members: [v101]);
+        var name = vm.Dock.Properties.Fields.OfType<TextField>().Single(f => f.Label == _s.L["piece.name"]);
+        Assert.Equal("V101", name.Text);
+        name.Text = "V102";
+        name.Commit();
+        Assert.Equal(_s.L["piece.name.taken"], name.Error);
+        name.Text = "VA-1";
+        name.Commit();
+        Assert.Contains(vm.Session.Document.Pieces, p => p.Name == "VA-1");
+        vm.Interaction.Selection = SelectionSet.Of(members: [v103]);
+        var single = vm.Dock.Properties.Fields.OfType<TextField>().Single(f => f.Label == _s.L["piece.name"]);
+        single.Text = "V103A";
+        single.Commit();
+        Assert.Equal([v103], vm.Session.Document.MemberGroups.Single(g => g.Name == "V103A").Members); // o nome sobrevive às edições
+        vm.Interaction.Selection = SelectionSet.Empty;
+
         await vm.RunAnalysisAsync();
         Assert.True(vm.HasResults, vm.Message);
         Assert.True(vm.Registry.Run("design.concrete"));
@@ -234,7 +273,7 @@ public sealed class PaivaFloorPlanFromScreenTests : IDisposable
         Assert.Equal(477, vm.ConcreteChecks!.Rows.Count);
 
         // 252 ações antes de 26/12 07h (pilar em dois cliques, laje por cantos, carga trecho por trecho, pavimento por pavimento).
-        Assert.True(_steps <= 193, string.Join("\n", log) + $"\ntotal {_steps}");
+        Assert.True(_steps <= 194, string.Join("\n", log) + $"\ntotal {_steps}");
     }
 
     private static bool Near(Member m, double x, double y) =>

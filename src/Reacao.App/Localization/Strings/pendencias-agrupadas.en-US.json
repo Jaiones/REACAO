@@ -1,0 +1,4 @@
+{
+  "pending.group.unsafe": "{0} member(s) with a pending item that may be on the unsafe side: {1}. To do: {2} Click to select them all.",
+  "pending.group.data": "{0} member(s) with a pending item that only needs data or detailing: {1}. To do: {2} Click to select them all."
+}

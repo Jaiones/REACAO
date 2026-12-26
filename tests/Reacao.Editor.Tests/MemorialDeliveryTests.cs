@@ -23,7 +23,8 @@ public sealed class MemorialDeliveryTests
 
         var chapter = ProjectMemorial.Summary(new StructuralModel(), elements, new HashSet<string> { "ELU 1", "ELU 2" }, [], 0);
 
-        var table = chapter.Tables[0];
+        var table = chapter.Tables[1]; // depois do quadro "Situação dos elementos"
+        Assert.Equal("Situação dos elementos", chapter.Tables[0].Title);
         Assert.Equal("Elementos que não atendem (2)", table.Title);
         Assert.Equal(["Barra 3", "Barra 2"], table.Rows.Select(r => r[0]));
         Assert.Equal("1,45", table.Rows[0][4]);

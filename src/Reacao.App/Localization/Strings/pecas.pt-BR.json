@@ -7,5 +7,13 @@
   "edit.piece.remove": "separar a peça \"{0}\"",
   "piece.refused": "Não deu para unir em peça: {0}",
   "piece.created": "Peça {0}: {1} barras verificadas como uma só.",
-  "piece.removed": "Peça separada: {0}."
+  "piece.removed": "Peça separada: {0}.",
+  "cmd.model.numberPieces": "Numerar peças",
+  "tip.model.numberPieces": "Dá nome aos pilares (P1, P2…), às vigas (V101, V102…) e às lajes (L101…) de concreto, pavimento por pavimento, de cima para baixo e da esquerda para a direita na planta. O nome fica editável no inspetor.",
+  "edit.numberPieces": "numerar as peças",
+  "edit.renamePiece": "trocar o nome \"{0}\" por \"{1}\"",
+  "piece.numbered": "Numerados: {0} pilares, {1} vigas e {2} lajes.",
+  "piece.numbered.none": "Nada para numerar: a numeração vale para pilares, vigas e lajes de concreto.",
+  "piece.name": "Nome da peça",
+  "piece.name.taken": "Nome vazio ou já usado por outra peça."
 }
