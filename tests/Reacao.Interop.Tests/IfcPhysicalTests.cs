@@ -100,6 +100,24 @@ public sealed class IfcPhysicalTests
     }
 
     [Fact]
+    public void Beam_with_top_insertion_point_hangs_below_the_node_line()
+    {
+        // Viga com o ponto de inserção no topo (como a proposta sobre a arquitetura): o topo da peça fica na cota dos nós
+        // (3 m) e o eixo desce meia altura (0,1 m); a barra sem disposição continua centrada.
+        var model = Frame();
+        var beam = model.Members.Single(m => m.Id == 2);
+        model.ReplaceMember(new Member(beam.Id, beam.Start, beam.End, beam.Section, beam.Material, beam.Behavior)
+        {
+            Placement = new SectionPlacement { Point = InsertionPoint.TopCenter },
+        });
+        var db = new DatabaseIfc(new StringReader(IfcPhysicalExporter.Export(model, I).Text));
+        double Z(string name) => ((IfcLocalPlacement)db.OfType<IfcBuiltElement>().Single(e => e.Name == name).ObjectPlacement)
+            .RelativePlacement is IfcAxis2Placement3D p ? p.Location.Coordinates[2] : double.NaN;
+        Assert.Equal(3 - H / 2, Z("Barra 2"), 9);
+        Assert.Equal(3, Z("Barra 3"), 9);
+    }
+
+    [Fact]
     public void Sloped_footing_goes_as_a_closed_solid_with_the_prismoid_volume()
     {
         // Sapata piramidal (formato 43) 1,2 × 1,0, h0 = 0,25, H = 0,5, pilar 0,2 × 0,1 deslocado e folga padrão de 2,5 cm.

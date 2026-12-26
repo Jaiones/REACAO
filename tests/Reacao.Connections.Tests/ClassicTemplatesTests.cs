@@ -345,6 +345,22 @@ public class ClassicTemplatesTests
     }
 
     [Fact]
+    public void Mesa_comprimida_do_joelho_usa_a_secao_com_a_misula()
+    {
+        // SCI P398 (2013), passo 2: na viga com mísula, F_c,fb,Rd = M_c,Rd/(h_b − t_fb) com M_c,Rd e h_b da seção com a mísula
+        // (sem a mesa intermediária). Com o M_c,Rd da VS 450 × 51 sem mísula sobre a altura da mísula, o joelho com momento
+        // invertido parava abaixo do momento da viga em toda a escada (estudo do galpão de 12 × 18 m, 26/12).
+        var model = Portal();
+        var j = EndPlateMomentDesign.From(model, ClassicTemplates.HaunchedKnee(model, 1, 1, 1, 2), topTension: false);
+        var (bf, tw, fy) = (0.200, 0.0063, 250e3);
+        Assert.True(j.Depth > 2 * H - 0.01); // mísula de uma altura da viga
+        var zx = bf * Tf * (j.Depth - Tf) + tw * (j.Depth - 2 * Tf) * (j.Depth - 2 * Tf) / 4;
+        Assert.Equal(zx * fy / 1.10, j.BeamMoment, 1e-6);
+        var plain = (bf * Tf * (H - Tf) + tw * (H - 2 * Tf) * (H - 2 * Tf) / 4) * fy / 1.10;
+        Assert.True(j.BeamMoment / (j.Depth - Tf) > plain / (H - Tf)); // a mesa resiste mais que na viga sem mísula
+    }
+
+    [Fact]
     public void Trecho_da_viga_vai_uma_altura_alem_da_ponta_da_misula()
     {
         // Com o trecho acabando na ponta da mísula (2·d), a carga entra em cima das soldas dela e elas saem quase o triplo

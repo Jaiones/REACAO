@@ -32,7 +32,22 @@ internal static class PieceSheets
         /// <summary>Orientação da montagem e das vistas dela; nula = a que o Revit escolher.</summary>
         public Func<Document, Element, Transform>? Axes { get; init; }
 
-        public string NameOf(Document doc, int bar) => Named?.Invoke(doc, bar) ?? $"{Code}{bar}";
+        /// <summary>
+        /// A marca da peça no Revit, se é a sigla e um número, com o nível quando outra peça tem a mesma (a V1 de cada pavimento); sem ela, a sigla e
+        /// o número do Reação.
+        /// </summary>
+        public string NameOf(Document doc, int bar)
+        {
+            if (Named?.Invoke(doc, bar) is { } named)
+                return named;
+            var bars = ModelReader.Bars(doc);
+            if (bars.Find(b => BarNumbers.Of(b) == bar) is not { } piece || MarkOf(piece) is not { } mark)
+                return $"{Code}{bar}";
+            return bars.Count(b => MarkOf(b) == mark) > 1 && FormSheet.LevelOf(piece) is { } level ? $"{mark} {level.Name}" : mark;
+        }
+
+        private string? MarkOf(FamilyInstance bar) => bar.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.AsString() is { } mark
+            && mark.StartsWith(Code, StringComparison.Ordinal) && mark.Length > Code.Length && char.IsAsciiDigit(mark[Code.Length]) ? mark : null;
     }
 
     /// <summary>Papel (mm) entre uma peça e outra, e coluna das tabelas à direita.</summary>
@@ -115,7 +130,7 @@ internal static class PieceSheets
 
     /// <summary>
     /// Para quem chama sem seleção, com uma peça e o número da folha, como a ponte do SardoAddin: "12: 38, 39" põe também as peças 38 e
-    /// 39 na folha 12, e "12: forma" faz a planta de forma do pavimento da peça.
+    /// 39 na folha 12, "12: forma" faz a planta de forma do pavimento da peça, e "12: aço", as folhas da estrutura metálica.
     /// </summary>
     internal static (ViewSheet Sheet, IReadOnlyList<string> Warnings) CreateOne(Document doc, Kind kind, int bar, string number, string titleBlock)
     {
@@ -124,6 +139,12 @@ internal static class PieceSheets
         {
             var level = kind.Find(doc, bar) is { } piece ? FormSheet.LevelOf(piece) : null;
             return FormSheet.Create(doc, level ?? throw new InvalidOperationException($"{kind.One} {bar} não está num pavimento."), own, titleBlock);
+        }
+
+        if (parts is [var first, "aço"])
+        {
+            var (steel, notes) = SteelSheet.Create(doc, first, titleBlock);
+            return (steel[0], notes);
         }
 
         List<int> pieces = [bar];
@@ -279,7 +300,7 @@ internal static class PieceSheets
         return Around([drawn, SheetArrange.On(first.GetLabelOutline())]);
     }
 
-    private static RevitSheetArea Around(IEnumerable<RevitSheetArea> boxes)
+    internal static RevitSheetArea Around(IEnumerable<RevitSheetArea> boxes)
     {
         var drawn = boxes.Where(b => b.Width > 0).ToList();
         var (x, y) = (drawn.Min(b => b.X), drawn.Min(b => b.Y));
@@ -287,7 +308,7 @@ internal static class PieceSheets
     }
 
     /// <summary>Põe o título com a linha a partir de <paramref name="x"/> e o texto todo acima de <paramref name="y"/> (mm da folha).</summary>
-    private static void TitleAt(Document doc, Viewport port, double x, double y, double length)
+    internal static void TitleAt(Document doc, Viewport port, double x, double y, double length)
     {
         port.LabelLineLength = Paper(length);
         using (var box = port.GetBoxOutline())
@@ -384,7 +405,7 @@ internal static class PieceSheets
             Claim(doc, key, RebarsOf(doc, pieces.Select(p => kind.Find(doc, p)).OfType<Element>().Select(e => e.Id)));
             Renumber(doc, sheet, warnings);
             pieces.Sort();
-            sheet.Name = pieces.Count == 1 ? $"Armação {kind.Of} {pieces[0]}" : $"{char.ToUpperInvariant(kind.Many[4])}{kind.Many[5..]} {Names(pieces, p => kind.NameOf(doc, p))}";
+            sheet.Name = pieces.Count == 1 ? $"Armação {kind.Of} {key[(kind.Named is null ? kind.Code.Length : 0)..]}" : $"{char.ToUpperInvariant(kind.Many[4])}{kind.Many[5..]} {Names(pieces, p => kind.NameOf(doc, p))}";
         });
         Do(doc, "Lugar das etiquetas", () =>
         {
