@@ -1,5 +1,9 @@
 {
   "cmd.criteria.concrete": "Concreto",
+  "tip.criteria.steel": "Critérios de verificação do aço (NBR 8800 e, nos formados a frio, NBR 14762): materiais, flambagem, travamentos e limites. Abre a página Aço da Configuração.",
+  "tip.criteria.wind": "Dados do vento (NBR 6123): velocidade básica, terreno, fatores e direções. Abre a tela de vento.",
+  "tip.criteria.seismic": "Dados do sismo (NBR 15421): zona, classe do terreno e categoria de utilização. Abre a tela de sismo.",
+  "tip.loads.windTunnel": "Túnel de vento virtual pelo OpenFOAM instalado no computador: gera o caso, roda e traz o Cp de cada pano. O mesmo de Análise > Módulos.",
   "tip.criteria.concrete": "Configurações do concreto (NBR 6118), separadas das do aço: análise, dimensionamento, detalhamento e biblioteca de bitolas. Abre o módulo Concreto.",
   "cmd.design.concreteElement": "Detalhar concreto",
   "tip.design.concreteElement": "Abre o módulo Concreto com a viga ou o pilar selecionado: seção com os esforços, armaduras editáveis, cortes, dobras e lista de ferros.",
@@ -31,6 +35,8 @@
   "concreteModule.forces.beam": "Envoltória ELU: Md+ = {0} kN·m, Md− = {1} kN·m, Vd = {2} kN; decalagem aℓ = {3} cm",
   "concreteModule.forces.column": "Nd = {0} kN, Md,tot,y = {1} kN·m, Md,tot,z = {2} kN·m ({3}); aproveitamento {4} %",
   "concreteModule.column.bars": "Armadura adotada: {0} (As necessária {1} cm²); estribos {2}.",
+  "concreteModule.spacing.title": "Espaçamento livre entre barras",
+  "concreteModule.spacing.message": "{0} trechos com barras a menos do espaçamento livre mínimo; o primeiro: {1}",
   "concreteModule.fails": "Alguma verificação não atende: aumente a armadura ou o estribo.",
   "concreteModule.error.noResults": "Calcule o modelo (Análise › Calcular, F5) para ver os esforços e o detalhamento.",
   "concreteModule.error.beam": "Esta viga não pode ser detalhada: seção retangular, T ou L de concreto C20 a C90 e esforços nas combinações últimas.",

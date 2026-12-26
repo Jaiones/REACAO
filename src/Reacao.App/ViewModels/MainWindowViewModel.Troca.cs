@@ -1,5 +1,6 @@
 using Reacao.Core.IO;
 using Reacao.Core.Model;
+using Reacao.Editor.Catalog;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
 using Reacao.Catalogs;
@@ -63,11 +64,7 @@ public sealed partial class MainWindowViewModel
             }
             else if (extension == RevitPackage.Extension)
             {
-                var package = RevitPackage.FromJson(text);
-                (model, var read) = RevitExchange.Import(package);
-                var (joints, notes) = RevitJoints.Read(package, model);
-                model.Connections = [.. joints];
-                warnings = [.. read, .. notes];
+                (model, warnings) = RevitProfiles.Import(RevitPackage.FromJson(text));
             }
             else
             {

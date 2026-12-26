@@ -143,6 +143,8 @@ public static partial class ProjectMemorial
             chapters.Add(piles);
         if (FoundationSteel(document, ultimate ? forces : null) is { } steel)
             chapters.Add(steel);
+        if (ultimate && BarSpacing(document, forces) is { } spacing)
+            chapters.Add(spacing);
         if (ultimate && Stability(document, set, forces) is { } stability)
             chapters.Add(stability);
         Step("Estabilidade global");
@@ -315,6 +317,27 @@ public static partial class ProjectMemorial
     }
 
     /// <summary>
+    /// Trechos do detalhamento automático das vigas com barras paralelas a menos do espaçamento livre de 18.3.2.2 (que vale
+    /// também nas emendas), com o local; sem trechos, o capítulo não sai.
+    /// </summary>
+    private static MemorialChapter? BarSpacing(StructuralModel model, IDesignForces forces)
+    {
+        if (!model.Members.Any(m => ConcreteMemberDesigner.IsConcrete(m.Material)))
+            return null;
+        var issues = ConcreteMemberDesigner.SpacingIssues(model, forces);
+        if (issues.Count == 0)
+            return null;
+        return new MemorialChapter("Espaçamento livre das barras",
+            [$"Pendência: {issues.Count} trechos do detalhamento automático das vigas ficam com barras paralelas a menos do espaçamento livre mínimo entre faces (NBR 6118:2023, 18.3.2.2, que vale também nas emendas por traspasse). Confira a montagem desses trechos ou ajuste as barras na tela do concreto."],
+            [new MemorialTable("Trechos abaixo do espaçamento livre", ["Viga", "Barra", "Com", "x (m)", "Trecho (m)", "Livre (mm)", "Mínimo (mm)"],
+                issues.Select(i => (IReadOnlyList<string>)[i.Member.ToString(PtBr), i.Mark, i.OtherMember == i.Member ? i.OtherMark : $"{i.OtherMark} ({i.OtherMember})",
+                    N(i.X), N(i.Length), N(i.Clear * 1000, "0.#"), N(i.Required * 1000, "0.#")]).ToList())])
+        {
+            Norms = [new NormReference("ABNT NBR 6118", "2023", "18.3.2.2")],
+        };
+    }
+
+    /// <summary>
     /// Lista de ferros das fundações (<see cref="ConcreteMemberDesigner.FoundationRebars"/>, a mesma do módulo Fundações):
     /// cada posição com bitola, quantidade e comprimento pela soma dos trechos, e o resumo por bitola (<see cref="BarSchedule"/>).
     /// </summary>
@@ -461,8 +484,12 @@ public static partial class ProjectMemorial
             "permanente com k-ω SST, edificação isolada em terreno plano, domínio com 10H a montante e 15H a jusante (COST 732, com a entrada no dobro do mínimo). " +
             "O perfil de entrada é o Vk(z) da NBR 6123 pela categoria de rugosidade, com z0 equivalente. O Cp de cada pano é a " +
             "média da pressão nas últimas 40% das iterações sobre ½·Vk(h)², com o desvio padrão (σ) nessas iterações.",
-            "O RANS permanente tende a dar menos sucção que a real nas zonas de separação (beirais, cantos e cobertura). Por isso o " +
-            "Cp é mostrado ao lado do Ce da norma no mesmo pano. A NBR 6123:2023 não fixa um limite mínimo para coeficientes de " +
+            // Margem medida no túnel do Reação contra ensaios abertos (docs/benchmarks.md, 25 e 26/12/2026).
+            "O Cp do túnel não é exato. Contra ensaios em túnel de vento real, a diferença média por face foi de 0,16 (prédios em " +
+            "planta H, Carvalho et al. 2023, CC BY, malha grossa). O barlavento bateu, mas a sotavento e na cobertura de prédio baixo " +
+            "o túnel deu até 0,26 a mais de sucção, e nas faces laterais e cantos reentrantes até 0,27 a menos. No centro da face de " +
+            "barlavento do cubo de Silsoe (Gough et al. 2019) deu +1,00 contra 0,85. Por isso o Cp é mostrado ao lado do Ce da norma " +
+            "no mesmo pano. A NBR 6123:2023 não fixa um limite mínimo para coeficientes de " +
             "estudos especiais em relação às suas tabelas. Ela os aceita para formas que não cobre, desde que reproduzam as " +
             "características do vento natural (Seção 1, Nota 4).",
         };

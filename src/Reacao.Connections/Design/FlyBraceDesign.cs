@@ -93,6 +93,11 @@ public static class FlyBraceDesign
             ? new BuiltUpSections.Angle(q.Area, q.Ix, q.Iy, q.CentroidX, q.CentroidY, q.J, a.A, a.B, a.T, q.Rmin)
             : new BuiltUpSections.Angle(q.Area, q.Iy, q.Ix, q.CentroidY, q.CentroidX, q.J, a.B, a.A, a.T, q.Rmin);
         root.Add(Nbr8800Compression.SingleAngle(angle, length, steel, axialForce: force).Trail.Titled("Cantoneira comprimida"));
+        // A força do travamento troca de sentido; tracionada, a cantoneira presa por um parafuso numa aba (5.2.3 e 5.2.5).
+        // shortcut: C_t = 0,60 (AISC 360-22, Tab. D3.1, caso 8, o menor tabelado; a NBR não dá valor para um parafuso),
+        // trocar se a mão-francesa passar a ter dois parafusos.
+        var net = q.Area - Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(l.Bolt, HoleKind.Standard).Width) * a.T;
+        root.Add(Nbr8800Connections.ElementTension(q.Area, 0.60 * net, steel, force: force).Trail.Titled("Cantoneira tracionada"));
         var bolt = ConnectionMaterials.Bolt(BracingDesign.Grade);
         root.Add(Nbr8800Connections.BoltShear(l.Bolt, bolt, true, 1, force: force).Trail.Titled("Parafuso, corte simples"));
         var clear = l.Edge - Nbr8800Connections.Hole(l.Bolt, HoleKind.Standard).Width / 2;

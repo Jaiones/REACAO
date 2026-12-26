@@ -101,6 +101,22 @@ public class OpenFoamCaseTests
         Assert.Contains("pano_6 { name pano_6; }", c.Files["system/snappyHexMeshDict"]);
     }
 
+    /// <summary>
+    /// Campos gravados a cada 100 iterações, só o último guardado: uma rodada que cai no meio (contêiner reiniciado, 26/12,
+    /// malha média na iteração 223 de 800) retoma da última gravação em vez de recomeçar.
+    /// </summary>
+    [Fact]
+    public void Fields_are_written_every_100_iterations()
+    {
+        var medium = Build(0).Files["system/controlDict"]; // 800 iterações
+        Assert.Contains("endTime 800;", medium);
+        Assert.Contains("writeInterval 100;", medium);
+        Assert.Contains("purgeWrite 1;", medium);
+        var short60 = OpenFoamCaseBuilder.Build(Shed(), Nbr6123.Edition2023, 30, 1, TerrainCategory.III, null, 3, 0, OpenFoamLine.OpenCfd, MeshLevel.Coarse, iterations: 60);
+        Assert.Contains("writeInterval 60;", short60.Files["system/controlDict"]);
+        Assert.Equal([100, 60, 70, 97, 101], new[] { 4000, 120, 350, 97, 101 }.Select(OpenFoamCaseBuilder.WriteInterval)); // a última também gravada
+    }
+
     /// <summary>As duas linhas diferem no solver, no ponto interno do snappyHexMesh e nos nomes dos arquivos físicos.</summary>
     [Fact]
     public void Dialects_of_the_two_lines()

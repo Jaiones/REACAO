@@ -406,6 +406,12 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
                 double.IsNaN(c.Provided) ? "—" : $"{Num(c.Provided * scale)} {unit}".Trim(), c.Ok));
         }
 
+        // Espaçamento livre de 18.3.2.2 nas posições que vão para o Revit (com as barras dos vizinhos e dos pilares).
+        var spacing = ConcreteMemberDesigner.SpacingIssues(model, forces, item.Id);
+        if (spacing.Count > 0)
+            Checks.Add(new DetailingRow(_l["concreteModule.spacing.title"], "18.3.2.2", $"{Num(spacing.Max(i => i.Required) * 1000, "0.#")} mm",
+                $"{Num(spacing.Min(i => i.Clear) * 1000, "0.#")} mm", false));
+
         foreach (var b in detail.Result.Bars)
         {
             var hooks = (b.HookStart, b.HookEnd) switch
@@ -428,6 +434,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         TotalText = _l.Format("concreteModule.total", Num(marks.Sum(m => m.Mass), "0.0"));
         if (!detail.Result.Ok)
             ElementMessage = _l["concreteModule.fails"];
+        else if (spacing.Count > 0)
+            ElementMessage = _l.Format("concreteModule.spacing.message", spacing.Count, spacing[0].Message);
     }
 
     private static AdoptedBars? Adopted(BarSet? set) => set is null ? null : new AdoptedBars(set.Count, set.Diameter);
