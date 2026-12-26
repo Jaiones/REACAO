@@ -37,6 +37,8 @@ public static class SafetyFixes
     private static IEnumerable<EntityRef> Wind(StructuralModel m) => m.Wind is null ? []
         : m.LoadPanels.Count > 0 ? m.LoadPanels.Select(p => new EntityRef(EntityKind.Panel, p.Id)) : m.Members.Select(x => new EntityRef(EntityKind.Member, x.Id));
     private static IEnumerable<EntityRef> Footings(StructuralModel m) => m.Foundations.SelectMany(f => f.Columns).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct();
+    private static IEnumerable<EntityRef> Tubes(StructuralModel m) =>
+        m.Members.Where(x => x.Section.Name.StartsWith("Tubo", StringComparison.Ordinal)).Select(x => new EntityRef(EntityKind.Member, x.Id));
     private static IEnumerable<EntityRef> Connections(StructuralModel m) => m.Connections.Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct();
 
     // Formato que passou a gravar o nível: arquivo desse formato em diante sem nível veio de um antigo aberto e salvo.
@@ -88,7 +90,17 @@ public static class SafetyFixes
         new(1313, 49, Steel, "vigas I com carga concentrada no meio do vão: verifique de novo (alma sob a carga, NBR 8800 5.7)"),
         new(1405, 50, m => m.Members.Where(x => m.EffectiveDesignOptions(x).ContainsKey(Reacao.Codes.Design.CompositeBeamKeys.SlabThickness)).Select(x => new EntityRef(EntityKind.Member, x.Id)), "vigas mistas: verifique a flecha de novo (saía de 2 a 3 vezes menor)"),
         new(1419, 50, m => m.TimberBuiltUps.Select(b => new EntityRef(EntityKind.Member, b.Member)), "peças compostas de madeira: verifique de novo (flecha da viga com pinos até 4 vezes menor, torção sem conta)"),
+        new(1420, 50, Stretched, "vão ou pé-direito mudado depois de lançado: confira K·L, Lb e travamentos digitados em metros e o contorno dos panos de fechamento (ficavam nas medidas antigas)"),
+        new(1331, 50, Tubes, "treliças de tubo com barras soldadas no banzo em mais de um plano: verifique de novo os nós (fator μ e tipos misturados)"),
+        new(1416, 52, Tubes, "nós soldados de tubo com o banzo fletido no nó: verifique de novo (momento do banzo em n_p, EN 1993-1-8)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
+
+    // Barras com comprimento digitado em metros e, com vento, os panos de fechamento.
+    private static IEnumerable<EntityRef> Stretched(StructuralModel m) => m.Members.Where(x => TypedLengths(m.EffectiveDesign(x))).Select(x => new EntityRef(EntityKind.Member, x.Id))
+        .Concat(m.Wind is null ? [] : m.LoadPanels.Select(p => new EntityRef(EntityKind.Panel, p.Id)));
+
+    private static bool TypedLengths(MemberDesign d) => d.BucklingY?.Length is not null || d.BucklingZ?.Length is not null
+        || new[] { d.LateralBuckling?.Top, d.LateralBuckling?.Bottom }.Any(f => f?.UnbracedLength is not null || f?.BracePositions is { Count: > 0 });
 
     /// <summary>O que refazer, filtrado pelo que o modelo tem. Com o nível gravado (formato 50), as correções acima dele;
     /// sem ele, as que entraram num formato posterior ao do arquivo (gravado antes delas com certeza).</summary>

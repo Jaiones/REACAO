@@ -310,9 +310,10 @@ public static partial class ProjectMemorial
                 continue;
             }
 
-            // a raiz resume a ligação; governa o passo com o maior aproveitamento abaixo dela
+            // a raiz resume a ligação; governa o passo com o maior aproveitamento abaixo dela. Conta que só entra na raiz (o
+            // diâmetro do chumbador e a largura da placa da base) governa pela raiz: o quadro não mostra menos que a tela.
             var verdicts = r.Trail.All().Where(s => s.Verdict is not null && !ReferenceEquals(s, r.Trail)).ToList();
-            if (verdicts.Count == 0 && r.Trail.Verdict is not null)
+            if (r.Trail.Verdict is { } whole && !verdicts.Any(s => s.Verdict!.Utilization >= whole.Utilization - 1e-9))
                 verdicts.Add(r.Trail);
             var governing = verdicts.MaxBy(s => s.Verdict!.Utilization);
             var norm = governing?.Norm ?? r.Trail.Norm ?? new NormReference("ABNT NBR 8800", "2024");
@@ -633,7 +634,8 @@ public static partial class ProjectMemorial
                 flexure.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), N(r.Thickness * 100, "0.#"),
                     $"{N(r.MdBottomX)} / {N(r.MdBottomY)}", $"{N(-r.MdTopX)} / {N(-r.MdTopY)}",
                     $"{Cm2(r.AsBottomX)} / {Cm2(r.AsBottomY)}", $"{Cm2(r.AsTopX)} / {Cm2(r.AsTopY)}", $"{Cm2(r.AsMinBottom)} / {Cm2(r.AsMinTop)}",
-                    r.Error ?? (r.MeshOk ? "atende" : r.NeedsCompressionSteel ? "NÃO ATENDE: pede armadura de compressão (14.6.4.3)" : $"NÃO ATENDE: malha gravada ({N(r.MeshUtilization, "0.00")})")]).ToList())
+                    r.Error ?? (r.MeshOk ? "atende" : r.NeedsCompressionSteel ? "NÃO ATENDE: pede armadura de compressão (14.6.4.3)"
+                        : r.ShearUtilization > 1 + 1e-9 ? $"NÃO ATENDE: cortante sem estribos ({N(r.ShearUtilization, "0.00")} em {r.ShearCombination}, 19.4.1)" : $"NÃO ATENDE: malha gravada ({N(r.MeshUtilization, "0.00")})")]).ToList())
             {
                 Failing = flexure.Select((r, i) => (r, i)).Where(t => !t.r.MeshOk).Select(t => t.i).ToHashSet(),
             });

@@ -47,6 +47,22 @@ public sealed class SlabTypeInspectorTests : IDisposable
         topping.Commit();
         Assert.All(_s.Vm.Session.Document.Plates.Values, p => Assert.Equal(0.08, p.System!.Topping!.Value, 9));
 
+        // Armaduras da laje mista (formato 51) no inspetor; mudar a capa depois não as apaga.
+        TextField Field(string label) => _s.Vm.Dock.Properties.Fields.OfType<TextField>().Single(f => f.Label == label);
+        var negative = Field("Armadura negativa");
+        negative.Text = "2,5";
+        negative.Commit();
+        Field("Armadura transversal (tela)").Text = "0,8";
+        Field("Armadura transversal (tela)").Commit();
+        Assert.All(_s.Vm.Session.Document.Plates.Values, p => Assert.Equal((2.5e-4, 0.8e-4), (p.System!.NegativeRebar!.Value, p.System.TransverseRebar!.Value)));
+        topping = Field("Capa ou mesa");
+        topping.Text = "7";
+        topping.Commit();
+        Assert.All(_s.Vm.Session.Document.Plates.Values, p => Assert.Equal(2.5e-4, p.System!.NegativeRebar!.Value, 12));
+        Field("Armadura negativa").Text = "";
+        Field("Armadura negativa").Commit();
+        Assert.All(_s.Vm.Session.Document.Plates.Values, p => Assert.Null(p.System!.NegativeRebar));
+
         // Nervurada com cubeta: entre-eixo e nervura saem do catálogo pela altura da fôrma.
         _s.Vm.Interaction.Selection = SelectionSet.Of(plates: [2]);
         Pick(Choice("Tipo de laje"), "Nervurada");

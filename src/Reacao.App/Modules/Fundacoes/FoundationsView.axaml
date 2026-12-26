@@ -95,7 +95,7 @@
       </TabItem>
       <TabItem Header="{l:Tr foundations.tab.section}">
         <ScrollViewer>
-          <Grid ColumnDefinitions="260,140" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" Margin="4,12,0,8">
+          <Grid ColumnDefinitions="260,140" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" Margin="4,12,0,8">
           <TextBlock Grid.Row="0" Text="{l:Tr foundations.a}" VerticalAlignment="Center" IsVisible="{Binding IsCentered}" />
           <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding A}" IsVisible="{Binding IsCentered}" />
           <TextBlock Grid.Row="1" Text="{l:Tr foundations.pair.length}" VerticalAlignment="Center" IsVisible="{Binding IsPair}" />
@@ -140,6 +140,10 @@
           <TextBox Grid.Row="20" Grid.Column="1" Text="{Binding LeverBw}" IsVisible="{Binding IsEdge}" />
           <TextBlock Grid.Row="21" Text="{l:Tr foundations.lever.h}" VerticalAlignment="Center" IsVisible="{Binding IsEdge}" />
           <TextBox Grid.Row="21" Grid.Column="1" Text="{Binding LeverH}" IsVisible="{Binding IsEdge}" />
+          <TextBlock Grid.Row="22" Text="{l:Tr foundations.edgeHeight}" VerticalAlignment="Center" IsVisible="{Binding IsFooting}" ToolTip.Tip="{l:Tr foundations.edgeHeight.hint}" />
+          <TextBox Grid.Row="22" Grid.Column="1" Text="{Binding EdgeHeight}" IsVisible="{Binding IsFooting}" Watermark="{l:Tr foundations.optional}" />
+          <TextBlock Grid.Row="23" Text="{l:Tr foundations.topMargin}" VerticalAlignment="Center" IsVisible="{Binding IsFooting}" />
+          <TextBox Grid.Row="23" Grid.Column="1" Text="{Binding TopMargin}" IsVisible="{Binding IsFooting}" Watermark="{l:Tr foundations.optional}" />
           </Grid>
         </ScrollViewer>
       </TabItem>

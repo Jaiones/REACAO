@@ -121,6 +121,11 @@ public sealed partial class FoundationsViewModel
         _run(new EditCommand("edit.foundation", d => final.Aggregate(d, (x, f) => FoundationEdits.Set(f).Apply(x)), final.Count));
         var failing = resized.Values.Where(r => !r.Ok).Select(r => r.Before.Id).ToList();
         Error = failing.Count == 0 ? "" : _l.Format("foundations.generate.failing", string.Join(", ", failing));
+        // Pilares próximos: sapatas geradas uma a uma podem se invadir (teste do prédio de 8 pavimentos, 26/12).
+        var generated = final.Select(f => f.Id).ToHashSet();
+        var overlaps = FoundationChecks.Overlaps(ModelBridge.ToModel(_document with { Foundations = _document.Foundations.RemoveAll(f => generated.Contains(f.Id)).AddRange(final) })).Where(o => generated.Contains(o.A) || generated.Contains(o.B)).ToList();
+        if (overlaps.Count > 0)
+            Error = string.Join(" ", new[] { Error, _l.Format("foundations.generate.overlap", string.Join(", ", overlaps.Select(o => $"{o.A}–{o.B}"))) }.Where(x => x.Length > 0));
         // A primeira sapata gerada fica escolhida, já com as reações: Verificar logo em seguida funciona (primeiro uso, 26/12).
         if (Saved.FirstOrDefault(x => x.Value.Id == final[0].Id) is { } first)
             SelectedSaved = first;
