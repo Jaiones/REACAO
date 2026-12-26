@@ -184,6 +184,20 @@ public class SteelMemberDesignerNetSectionTests
         Assert.All(results, r => Assert.Empty(r.Pending()));
     }
 
+    [Fact]
+    public void Ponta_livre_do_balanco_nao_fica_pendente()
+    {
+        // Balanço de 0,4 m soldado no pilar (nó 1, apoio aqui): no nó 2 não há barra, apoio nem ligação, nada passa por ali.
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        model.AddNode(2, 0.4, 0, 0);
+        model.AddSupport(new Support(a, [true, true, true, true, true, true]));
+        model.AddMember(new Member(1, a, model.Nodes.First(n => n.Id == 2), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Tie } });
+        var welded = new NetSectionData(0, [], Welded: true);
+        var r = Assert.Single(new SteelMemberDesigner(new Holes(welded, null)).Check(model, new Forces()));
+        Assert.Empty(r.Pending());
+    }
+
     private sealed class OuterEnds(NetSectionData data) : INetSections
     {
         public NetSectionData? At(int member, bool atStart) => (member, atStart) is (1, true) or (2, false) ? data : null;

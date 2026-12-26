@@ -143,7 +143,7 @@ public static partial class AssistantReports
         r.Governing is { } g ? Check(g, trail: false) : null,
         r.Checks.Count == 0 && r.Notes.Count == 0
             ? ["Sem esforço nas combinações últimas: nada a verificar (por exemplo, barra só de tração desligada na compressão)."]
-            : r.Notes.Select(n => n.Reference is null ? n.Message : $"{n.Message} ({n.Reference})").ToList(),
+            : r.Notes.Where(n => Reacao.Codes.Design.PendingChecks.IsPending(n)).Select(n => n.Id).ToList(),
         detailed ? r.Checks.Select(c => Check(c, trail: true)).ToList() : null);
 
     /// <summary>Atende no que foi verificado, mas uma parte da verificação ficou por fazer: a nota da barra diz qual.</summary>

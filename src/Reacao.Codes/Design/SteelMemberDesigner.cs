@@ -2034,6 +2034,11 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             if (m is null)
                 return null;
             var (node, other) = atStart ? (m.Start, m.End) : (m.End, m.Start);
+            // Ponta livre de balanço (sem barra, apoio nem ligação no nó, com a outra ponta presa): nada passa por ela, sem furos.
+            bool Bare(Node n) => !model.Members.Any(x => x.Id != member && (x.Start.Id == n.Id || x.End.Id == n.Id))
+                && !model.Supports.Any(s => s.Node.Id == n.Id) && !model.Connections.Any(c => c.Node == n.Id);
+            if (Bare(node) && !Bare(other))
+                return Plain;
             var away = Direction(other, node);
             return model.Members.Any(x => x.Id != member && x.Section.Name == m.Section.Name
                 && (x.Start.Id == node.Id ? Direction(x.End, node) : x.End.Id == node.Id ? Direction(x.Start, node) : (0.0, 0.0, 0.0)) is var d

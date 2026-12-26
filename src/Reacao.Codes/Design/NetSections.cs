@@ -51,13 +51,16 @@ public sealed record NetSectionData(
     /// os parafusos numa seção (sem ℓ_c), o perfil vira chapa equivalente, 2,5·d/g até 1, com g não menor que a largura
     /// desenvolvida (A/t) menos os espaçamentos (e_1 + e_2) e igual a ela com um furo; dois ou mais parafusos na direção da
     /// força, 1 com todos os elementos ligados e 1 − 1,2·x/ℓ_c, até 0,9, na cantoneira e no U ligados por parte da seção.
-    /// Soldada, A_n = A e C_t = 1 − 1,2·x/ℓ_c na cantoneira e 1 − 0,36·x/ℓ_c no U, até 0,9. No tubo, os valores da NBR 8800.
+    /// Soldada, A_n = A e C_t = 1 − 1,2·x/ℓ_c (só soldas transversais, sem ℓ_c e com A_c: A_n = A_c e C_t = 1) na cantoneira e 1 − 0,36·x/ℓ_c no U, até 0,9. No tubo, os valores da NBR 8800.
     /// </summary>
     public (double An, double Ct) ColdFormed(double area, double thickness, bool angle)
     {
         if (Tube)
             return (NetArea(area), Ct(area));
         double Reduced(double k) => Eccentricity is { } x && ConnectionLength is { } lc && lc > 0 ? Math.Clamp(1 - k * x / lc, 0, 0.9) : 1.0;
+        // Só soldas transversais (sem ℓ_c): A_n = área das partes ligadas e C_t = 1 (9.6.2, An e caso 4).
+        if (Welded && !(ConnectionLength > 0) && ConnectedArea is { } ac)
+            return (Math.Min(area, ac), 1.0);
         if (Welded || Chains.Count == 0)
             return (area, Welded ? Reduced(angle ? 1.2 : 0.36) : 1.0);
         var worst = Chains.MinBy(c => area - c.HoleThicknesses.Sum(t => HoleDimension * t) + c.Diagonals.Sum(d => d.S * d.S / (4 * d.G) * d.T))!;
