@@ -1,4 +1,6 @@
 using Reacao.Codes.Concrete;
+using Reacao.Codes.Design;
+using Reacao.Codes.Trail;
 using Reacao.Core.Model;
 using Segment = Reacao.Codes.Concrete.ConcreteMemberDesigner.SpacingSegment;
 
@@ -49,5 +51,21 @@ public class BarSpacingTests
             i => i.Mark == "N1");
         Assert.Equal(0.020, issue.Required, 9);
         Assert.Empty(ConcreteMemberDesigner.ClearSpacing([Bar(5, "N1", 0.016, 0, 0, column: true), Bar(6, "N1", 0.016, 0.02, 0, column: true)]));
+    }
+
+    [Fact]
+    public void Flagged_beam_gets_a_pending_note_with_the_worst_stretch()
+    {
+        // Testes, 26/12: a viga com folga abaixo de 18.3.2.2 saía "atende" sem pendência.
+        var ok = new MemberCheckResult(1, null, [new MemberCheck("FLEXAO", "Flexão", new NormReference("ABNT NBR 6118", "2023", "17.2"), "ELU", 0, 0.5, new CalcStep { Id = "FLEXAO", Title = "Flexão" })], []);
+        var other = ok with { MemberId = 2 };
+        var issues = new[] { new SpacingIssue(1, "N1", 1, "N2", 0.2, 0.5, 0.012, 0.020), new SpacingIssue(1, "N3", 3, "N1", 1.0, 0.4, 0.002, 0.020) };
+        var r = ConcreteMemberDesigner.WithSpacing([ok, other], issues);
+        var note = Assert.Single(r[0].Notes);
+        Assert.Equal("ESPACAMENTO_LIVRE", note.Id);
+        Assert.True(PendingChecks.IsPending(note));
+        Assert.Contains("2 trecho(s)", note.Message);
+        Assert.Contains("2 mm livres", note.Message);
+        Assert.Empty(r[1].Notes);
     }
 }

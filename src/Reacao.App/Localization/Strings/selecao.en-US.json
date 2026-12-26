@@ -95,5 +95,9 @@
   "webOpening.batch": "One round opening at mid-span of each of the {0} members (h/3; up to 12 cm in concrete)",
   "plate.negativeRebar": "Negative reinforcement",
   "plate.negativeCover": "Negative bar cover",
-  "plate.transverseRebar": "Transverse reinforcement (mesh)"
+  "plate.transverseRebar": "Transverse reinforcement (mesh)",
+  "plate.ribSupport": "Joist support",
+  "plate.ribSupport.pinned": "Simply supported joist",
+  "plate.ribSupport.continuous": "Continuous joist",
+  "plate.ribSupport.continuousHint": "Joist continuous over the beams: it needs negative reinforcement at the support, which the precast joist does not bring. The check warns (VIGOTA_ENGASTADA)."
 }

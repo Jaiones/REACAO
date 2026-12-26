@@ -132,30 +132,9 @@ public sealed partial class ConcreteMemberDesigner
         {
             if (!double.IsFinite(required))
                 return null;
-            bars = circle ? AutoBars(8) : AutoBars(RectangularCount(b, h, criteria.StirrupDiameter, cover: criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn)));
+            bars = AutoColumnBars(b, h, circle, required, criteria);
             if (bars is null)
                 return null;
-        }
-
-        // Menor quantidade (8, ou as que o espaçamento máximo de 18.4.2.2 pede: 2·menor lado ≤ 40 cm) com o menor φ ≥ 10 mm
-        // que cobre a As e passa no detalhamento; sem nenhuma que passe, a primeira que cobre a As (o detalhamento acusa).
-        AdoptedBars? AutoBars(int least)
-        {
-            var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
-            var stirrup = criteria.StirrupDiameter;
-            AdoptedBars? first = null;
-            for (var count = least; count <= (circle ? least : 64); count += 2)
-                foreach (var phi in criteria.BarDiameters.Where(d => d >= 0.010))
-                {
-                    var candidate = new AdoptedBars(count, phi);
-                    if (candidate.Area < required - 1e-12)
-                        continue;
-                    if (circle || ColumnDetailing.Check(b, h, cover, required, candidate, ColumnDetailing.AutoStirrups(b, h, phi, stirrup, circle ? 0 : count), criteria.Aggregate).All(c => c.Ok))
-                        return candidate;
-                    first ??= candidate;
-                }
-
-            return first;
         }
 
         stirrups ??= ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count);
@@ -177,6 +156,51 @@ public sealed partial class ConcreteMemberDesigner
     }
 
     // Menor quantidade par (≥ 8) de barras no contorno que deixa os eixos a no máximo 2·menor lado e 40 cm (18.4.2.2).
+    /// <summary>
+    /// Barras automáticas do pilar: a menor quantidade (8, ou as que o espaçamento máximo de 18.4.2.2 pede: 2·menor lado ≤
+    /// 40 cm) com o menor φ ≥ 10 mm que cobre <paramref name="required"/> e passa no detalhamento; sem nenhuma que passe, a
+    /// primeira que cobre a As (o detalhamento acusa).
+    /// </summary>
+    private static AdoptedBars? AutoColumnBars(double b, double h, bool circle, double required, ConcreteCriteria criteria)
+    {
+        var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+        var stirrup = criteria.StirrupDiameter;
+        var least = circle ? 8 : RectangularCount(b, h, stirrup, cover);
+        AdoptedBars? first = null;
+        for (var count = least; count <= (circle ? least : 64); count += 2)
+            foreach (var phi in criteria.BarDiameters.Where(d => d >= 0.010))
+            {
+                var candidate = new AdoptedBars(count, phi);
+                if (candidate.Area < required - 1e-12)
+                    continue;
+                if (circle || ColumnDetailing.Check(b, h, cover, required, candidate, ColumnDetailing.AutoStirrups(b, h, phi, stirrup, circle ? 0 : count), criteria.Aggregate).All(c => c.Ok))
+                    return candidate;
+                first ??= candidate;
+            }
+
+        return first;
+    }
+
+    /// <summary>
+    /// Volume de concreto da laje: maciça, área × espessura; nervurada, treliçada e de vigota, a capa mais as nervuras
+    /// (hf + (h − hf)·bw/s numa direção; nas duas, sem contar o cruzamento duas vezes: hf + (h − hf)·(2·bw/s − (bw/s)²)),
+    /// com as regiões maciças na altura delas. Sem entre-eixo ou largura da nervura, ou em alveolar e protendida (peça
+    /// pronta), fica área × espessura.
+    /// shortcut: a nervura vale com a largura média (sem a inclinação da fôrma); a vigota pré-moldada entra como concreto da obra.
+    /// </summary>
+    internal static double SlabConcreteVolume(Plate p, double area)
+    {
+        if (p.System is not { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist, RibSpacing: > 0, RibWidth: > 0 } sys)
+            return area * p.Thickness;
+        var h = sys.TotalHeight ?? p.Thickness;
+        var hf = Math.Min(sys.Topping ?? 0, h);
+        var r = Math.Min(1, sys.RibWidth!.Value / sys.RibSpacing!.Value);
+        var equivalent = hf + (h - hf) * (sys.TwoWay ? 2 * r - r * r : r);
+        var solid = (p.Regions ?? []).Where(x => x.Kind == SlabRegionKind.Solid)
+            .Sum(x => PlaneGeometry.Area(x.Outline) * ((x.Thickness ?? h) - equivalent));
+        return area * equivalent + solid;
+    }
+
     private static int RectangularCount(double b, double h, double stirrup, double cover)
     {
         var spacing = Reacao.Codes.Concrete.Columns.ColumnDetailing.MaxAxisSpacing(Math.Min(b, h));
@@ -250,7 +274,7 @@ public sealed partial class ConcreteMemberDesigner
         var slabs = model.Plates.Where(p => p.Kind == PlateKind.Slab && IsConcrete(p.Material)).OrderBy(p => p.Id).Select(p =>
         {
             var area = PlaneGeometry.Area(p.Outline) - (p.Openings ?? []).Sum(o => PlaneGeometry.Area(o));
-            return new ConcreteElementQuantity(p.Id, area * p.Thickness, area, SlabRebars(model, p.Id,
+            return new ConcreteElementQuantity(p.Id, SlabConcreteVolume(p, area), area, SlabRebars(model, p.Id,
                 slabSteel?.TryGetValue(p.Id, out var need) == true ? need : null, slabMoments) is { } r ? ScheduleOf(r) : []);
         }).ToList();
 

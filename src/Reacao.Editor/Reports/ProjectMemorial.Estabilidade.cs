@@ -124,7 +124,10 @@ public static partial class ProjectMemorial
                     : document.LoadCases.Any(c => c.Imperfection is not null)
                         ? "Imperfeições iniciais pelos casos de imperfeição do modelo, nas combinações últimas que os incluem."
                         // A opção "Imperfeições globais nas combinações últimas" dos critérios só liga casos de imperfeição que existam.
-                        : "Sem as imperfeições iniciais no cálculo: o modelo não tem casos de imperfeição e o desaprumo da análise está desligado.",
+                        // A comparação vento × desaprumo é da NBR 6118 (prédio de concreto); o aço segue a nota de sempre.
+                        : document.Members.Any(m => ConcreteMemberDesigner.IsConcrete(m.Material))
+                            ? SwayVersusWind(built.Select(b => (b.c.Name, b.axis, b.Input)), model.Supports.Count)
+                            : "Sem as imperfeições iniciais no cálculo: o modelo não tem casos de imperfeição e o desaprumo da análise está desligado.",
                 .. SecondOrderMethod(set),
                 .. Order(document, set, maxGammaZ) is { } order ? [order] : Array.Empty<string>(),
                 .. repeated.Count == 0 ? Array.Empty<string>()
@@ -172,6 +175,31 @@ public static partial class ProjectMemorial
         return members.Count + slabs.Count > 0
             && members.All(t => t.m.Modifiers is { } f && f.BendingY == t.Item2 && f.BendingZ == t.Item2)
             && slabs.All(p => p.StiffnessFactor == ConcreteSettingsEdits.SlabFactor);
+    }
+
+    /// <summary>
+    /// Sem desaprumo no cálculo: a comparação da 11.3.3.4.1 em cada direção, na combinação de maior momento do vento na
+    /// base, diz se o vento dispensa o desaprumo (alínea a) ou se ele precisa entrar.
+    /// </summary>
+    private static string SwayVersusWind(IEnumerable<(string Combination, int Axis, StoreyInput? Input)> built, int columns)
+    {
+        var parts = new List<string>();
+        var pending = false;
+        foreach (var axis in new[] { 0, 1 })
+        {
+            var best = built.Where(b => b.Axis == axis && b.Input is { Height: > 0, Storeys.Count: > 0 })
+                .Select(b => (b.Combination, R: GlobalStability.WindVersusSway(b.Input!.Storeys, b.Input.Height, Math.Max(1, columns))))
+                .Where(b => b.R.WindMoment > 0).OrderByDescending(b => b.R.WindMoment).FirstOrDefault();
+            if (best.R is not { } r)
+                continue;
+            pending |= r.Rule != SwayRule.WindOnly;
+            parts.Add($"em {(axis == 0 ? "X" : "Y")}, θa = 1/{N(1 / r.ThetaA, "0")}, vento {N(r.WindMoment, "0")} kN·m contra desaprumo {N(r.SwayMoment, "0")} kN·m na base ({best.Combination}): "
+                + (r.Rule == SwayRule.WindOnly ? "30 % do vento passa o desaprumo, só o vento (alínea a)" : r.Rule == SwayRule.SwayOnly ? "o desaprumo governa (alínea b)" : "vento e desaprumo combinados (alínea c)"));
+        }
+        if (parts.Count == 0)
+            return "Sem as imperfeições iniciais no cálculo: o modelo não tem casos de imperfeição, o desaprumo da análise está desligado e não há vento para a comparação da NBR 6118, 11.3.3.4.1.";
+        return $"Desaprumo global pela NBR 6118, 11.3.3.4.1, com n = {columns} prumadas: {string.Join("; ", parts)}."
+            + (pending ? " Pendência: ligue o desaprumo da análise (ou os casos de imperfeição) e calcule de novo." : " O desaprumo fica dispensado.");
     }
 
     /// <summary>

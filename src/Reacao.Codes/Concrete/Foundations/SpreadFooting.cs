@@ -17,7 +17,7 @@ public static class SpreadFooting
     public const double MinimumContact = 2.0 / 3;
 
     /// <summary>Rígida quando h ≥ (a − ap)/3 nas duas direções (22.6.1).</summary>
-    public static bool IsRigid(double a, double b, double ap, double bp, double h) => h >= (a - ap) / 3 && h >= (b - bp) / 3;
+    public static bool IsRigid(double a, double b, double ap, double bp, double h) => h >= (a - ap) / 3 - 1e-9 && h >= (b - bp) / 3 - 1e-9; // folga de arredondamento: h = (a − ap)/3 exato é rígida
 
     /// <summary>
     /// Tensões no solo nos quatro cantos com distribuição plana, σ = N/A·(1 ± 6·ex/a ± 6·ey/b), ex = My/N na direção

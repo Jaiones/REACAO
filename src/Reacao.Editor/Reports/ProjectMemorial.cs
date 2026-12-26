@@ -72,6 +72,7 @@ public static partial class ProjectMemorial
         var ultimate = forces.Combinations.Any(c => c.Ultimate);
         var results = new List<MemberCheckResult>();
         var elements = new List<ApostilaElement>();
+        IReadOnlyList<SpacingIssue> spacing = [];
         var total = (ultimate ? document.Members.Count : 0) + 6;
         var done = 0;
         void Step(string what, int count = 1)
@@ -83,12 +84,16 @@ public static partial class ProjectMemorial
 
         if (ultimate)
         {
+            // Medido uma vez: vira pendência de cada viga (ESPACAMENTO_LIVRE) e o capítulo do espaçamento.
+            spacing = document.Members.Any(m => ConcreteMemberDesigner.IsConcrete(m.Material)) ? ConcreteMemberDesigner.SpacingIssues(document, forces, cancellationToken) : [];
             void Members(IMemberDesigner designer, Func<Member, bool> which, string group)
             {
                 var ids = document.Members.Where(which).Select(m => m.Id).ToList();
                 if (ids.Count == 0)
                     return;
                 var checks = CheckWithProgress(designer, document, forces, ids, n => Step(group, n), cancellationToken);
+                if (designer is ConcreteMemberDesigner)
+                    checks = ConcreteMemberDesigner.WithSpacing(checks, spacing);
                 results.AddRange(checks);
                 elements.AddRange(checks.OrderBy(r => r.MemberId).Select(r => ApostilaDocument.Named(document, r) with { Group = group }));
             }
@@ -148,8 +153,8 @@ public static partial class ProjectMemorial
             chapters.Add(piles);
         if (FoundationSteel(document, ultimate ? forces : null) is { } steel)
             chapters.Add(steel);
-        if (ultimate && BarSpacing(document, forces) is { } spacing)
-            chapters.Add(spacing);
+        if (ultimate && BarSpacing(spacing) is { } spacingChapter)
+            chapters.Add(spacingChapter);
         if (ultimate && Stability(document, set, forces) is { } stability)
             chapters.Add(stability);
         Step("Estabilidade global");
@@ -334,11 +339,8 @@ public static partial class ProjectMemorial
     /// Trechos do detalhamento automático das vigas com barras paralelas a menos do espaçamento livre de 18.3.2.2 (que vale
     /// também nas emendas), com o local; sem trechos, o capítulo não sai.
     /// </summary>
-    private static MemorialChapter? BarSpacing(StructuralModel model, IDesignForces forces)
+    private static MemorialChapter? BarSpacing(IReadOnlyList<SpacingIssue> issues)
     {
-        if (!model.Members.Any(m => ConcreteMemberDesigner.IsConcrete(m.Material)))
-            return null;
-        var issues = ConcreteMemberDesigner.SpacingIssues(model, forces);
         if (issues.Count == 0)
             return null;
         return new MemorialChapter("Espaçamento livre das barras",
@@ -675,7 +677,8 @@ public static partial class ProjectMemorial
                 ["Laje", "Nervuras", "Md+ (kN·m)", "As+ (cm²)", "Md− (kN·m)", "As− (cm²)", "Vd (kN)", "Cortante", "Situação"],
                 ribbed.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), r.Ribs == 0 ? "casca equivalente" : r.Ribs.ToString(PtBr),
                     N(r.MdPositive), Cm2(r.AsPositive), N(r.MdNegative), Cm2(r.AsNegative), N(r.Vd), N(r.ShearUtilization, "0.00"),
-                    r.Error ?? (!r.GeometryOk ? "geometria fora de 13.2.4.2" : r.Ok ? "atende" : "NÃO ATENDE")]).ToList())
+                    r.Error ?? (!r.GeometryOk ? "geometria fora de 13.2.4.2" : !r.Ok ? "NÃO ATENDE"
+                        : r.Pending.Count > 0 ? "atende com pendência: " + string.Join(" ", r.Pending.Select(x => x.Message)) : "atende")]).ToList())
             {
                 Failing = ribbed.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
             });

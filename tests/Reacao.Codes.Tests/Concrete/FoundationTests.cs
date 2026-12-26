@@ -18,6 +18,7 @@ public class FoundationTests
         // 2,0 × 1,6 m, pilar 40 × 30, h = 0,55: (2,0 − 0,4)/3 = 0,533 e (1,6 − 0,3)/3 = 0,433 → rígida.
         Assert.True(SpreadFooting.IsRigid(2.0, 1.6, 0.40, 0.30, 0.55));
         Assert.False(SpreadFooting.IsRigid(2.0, 1.6, 0.40, 0.30, 0.50));
+        Assert.True(SpreadFooting.IsRigid(1.6, 1.6, 0.40, 0.40, 0.40)); // h = (a − ap)/3 exato, 1,2/3 em ponto flutuante dá 0,4000…01
 
         // N = 1000, M = 100 na direção de a: e = 0,1 m, σ = 312,5·(1 ± 0,3) = 406,25 e 218,75 kN/m².
         var (max, min) = SpreadFooting.SoilPressure(1000, 100, 0, 2.0, 1.6)!.Value;

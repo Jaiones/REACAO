@@ -357,11 +357,12 @@ public sealed class AnalysisModel
                 notes.Add($"Placa {plate.Id}: o fator de rigidez {plate.StiffnessFactor:0.##} não vale nas faixas pré-fabricadas, que ficam com a rigidez inteira.");
             }
             // Alveolar e steel deck: a capa fica com 1/1000 da flexão e da cortante, só para não soltar os nós; a cortante
-            // inteira prendia o giro da viga ao lado da viga-mestra e tirava dela 1/4 da carga (ADR 00199).
+            // inteira prendia o giro da viga ao lado da viga-mestra e tirava dela 1/4 da carga (ADR 00199). A vigota
+            // biapoiada também (ADR 00200): a capa contínua levava momento negativo sobre a viga e carga às vigas paralelas.
             var properties = new PanelProperties(membrane, plate.Material)
             {
                 BendingThickness = bending, MaterialDirection = plate.LocalAxisX,
-                Modifiers = ribs is not null && plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck ? new ShellModifiers(Bending: 0.001, Shear: 0.001)
+                Modifiers = ribs is not null && (plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck || plate.System.PinnedRibs) ? new ShellModifiers(Bending: 0.001, Shear: 0.001)
                     : ribs is null && RibbedTwist(plate) is { } twist ? new ShellModifiers { Twist = twist } : null,
             };
             var shells = QuadMesh(model, plate, properties, tolerance)
@@ -688,8 +689,12 @@ public sealed class AnalysisModel
             var inertiaT = s * hf * hf * hf / 12 + aF * (y - hf / 2) * (y - hf / 2) + bw * web * web * web / 12 + aW * Math.Pow(hf + web / 2 - y, 2);
             var (a, b) = (Math.Max(web, bw), Math.Min(web, bw));
             var torsion = a * b * b * b * (1.0 / 3 - 0.21 * b / a * (1 - Math.Pow(b / a, 4) / 12)); // retângulo da alma (Roark, tabela 10.7, caso 4)
-            section = new Section($"nervura {bw:0.###}×{h:0.###}", aW, inertiaT - s * hf * hf * hf / 12, web * bw * bw * bw / 12, torsion, aW * 5 / 6, aW * 5 / 6);
+            // Vigota biapoiada (ADR 00200): a capa fica só com a membrana, então a nervura leva a inércia T inteira; articulada
+            // nas pontas, também sem torção, como a faixa da alveolar com capa.
+            section = new Section($"nervura {bw:0.###}×{h:0.###}", aW, sys.PinnedRibs ? inertiaT : inertiaT - s * hf * hf * hf / 12, web * bw * bw * bw / 12, torsion, aW * 5 / 6, aW * 5 / 6);
             spacing = s;
+            if (sys.PinnedRibs)
+                ends = new EndConnection(Mx: 0, My: 0, Mz: 0);
         }
 
         var normal = PlaneGeometry.Normal(plate.Outline);

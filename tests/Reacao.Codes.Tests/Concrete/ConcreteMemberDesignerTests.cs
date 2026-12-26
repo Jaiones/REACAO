@@ -342,6 +342,47 @@ public class ConcreteMemberDesignerTests
         Assert.Contains(Check(Two(true)).Notes, n => n.Id == "VIGA_PAREDE");
         Assert.DoesNotContain(Check(Two(false)).Notes, n => n.Id == "VIGA_PAREDE");
 
+        // Parede de cascas sob o nó do meio apoia como pilar: o vão volta a 2 m (ℓ/h = 2,5 < 3) e é viga-parede.
+        var walled = Two(false);
+        var top = walled.GetNode(2);
+        var (w1, w2, w3) = (walled.AddNode(5, 2, 0, -3), walled.AddNode(6, 2, 1, -3), walled.AddNode(7, 2, 1, 0));
+        walled.AddShell(new ShellElement(1, top, w1, w2, w3, 0.20, walled.Members.First().Material));
+        Assert.Contains(Check(walled).Notes, n => n.Id == "VIGA_PAREDE");
+
+        // Viga transversal de mesma altura que atravessa o nó do meio pode ser apoio indireto: não encerra o vão, mas o
+        // trecho de 2 m vira pendência. A que só morre no nó é apoiada por esta: sem pendência.
+        StructuralModel Crossed(bool through)
+        {
+            var c = Two(false);
+            var (sec, mat) = (c.Members.First().Section, c.Members.First().Material);
+            c.AddNode(4, 2, 3, 0);
+            c.AddMember(new Member(3, c.GetNode(2), c.GetNode(4), sec, mat) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            if (through)
+            {
+                c.AddNode(8, 2, -3, 0);
+                c.AddMember(new Member(4, c.GetNode(8), c.GetNode(2), sec, mat) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            }
+            return c;
+        }
+
+        var indirect = Check(Crossed(true));
+        Assert.DoesNotContain(indirect.Notes, n => n.Id == "VIGA_PAREDE");
+        Assert.Contains(indirect.Notes, n => n.Id == "VIGA_PAREDE_APOIO_INDIRETO" && PendingChecks.IsPending(n));
+        Assert.DoesNotContain(Check(Crossed(false)).Notes, n => n.Id == "VIGA_PAREDE_APOIO_INDIRETO");
+
+        // Balanço de 1 m, h = 0,40, depois de um vão, com viga de borda na ponta (sacada): a ponta é solta, não apoio, e o
+        // balanço (ℓ > d) não é viga-parede contínua (ℓ/h = 2,5 < 3 saía viga-parede).
+        var balcony = Model(0.20, 0.40, MemberRole.Beam, 2);
+        balcony.AddSupport(Support.Pinned(balcony.GetNode(1)));
+        balcony.AddSupport(Support.Pinned(balcony.GetNode(2)));
+        var (bs, bm) = (balcony.Members.First().Section, balcony.Members.First().Material);
+        balcony.AddNode(3, 3, 0, 0);
+        balcony.AddNode(4, 3, 2, 0);
+        balcony.AddMember(new Member(2, balcony.GetNode(2), balcony.GetNode(3), bs, bm) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        balcony.AddMember(new Member(3, balcony.GetNode(3), balcony.GetNode(4), bs, bm) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        Assert.DoesNotContain(new ConcreteMemberDesigner().Check(balcony, new Forces([new(1, 0, 0, 10, 0, 10, 0)])).First(r => r.MemberId == 2).Notes,
+            n => n.Id == "VIGA_PAREDE");
+
         // Balanço mais curto que a altura útil é consolo (22.5.1.1).
         Assert.Contains(Check(Simple(0.80, 0.5, end: false)).Notes, n => n.Id == "VIGA_PAREDE" && n.Message.Contains("consolo"));
     }
@@ -392,17 +433,53 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void Column_buckling_length_runs_to_the_next_node_braced_in_that_direction()
+    {
+        // NBR 6118:2023, 15.6: ℓe vai de travamento a travamento. Pilar 30 × 30 de dois lances de 3 m, com viga só em X no
+        // nível intermediário e vigas em X e Y no topo: em X (λy) ℓe = 3 m; em Y (λz) nada trava o nó do meio e ℓe = 6 m,
+        // λz = 6·√12/0,30 = 69,3 (com 3 m seria 34,6, abaixo de λ1 e sem 2ª ordem).
+        var m = Model(0.30, 0.30, MemberRole.Column, 3);
+        var (sec, mat) = (m.Members.First().Section, m.Members.First().Material);
+        m.AddSupport(Support.Fixed(m.GetNode(1)));
+        m.AddNode(3, 0, 0, 6);
+        m.AddMember(new Member(2, m.GetNode(2), m.GetNode(3), sec, mat) { Design = new MemberDesign { Role = MemberRole.Column } });
+        var beam = new RectangleSection(0.15, 0.40).ToCoreSection();
+        var id = 3;
+        foreach (var (at, x, y) in new[] { (2, 4.0, 0.0), (3, 4.0, 0.0), (3, 0.0, 4.0) })
+        {
+            var q = m.AddNode(10 + id, x, y, m.GetNode(at).Z);
+            m.AddSupport(Support.Fixed(q));
+            m.AddMember(new Member(id++, m.GetNode(at), q, beam, mat) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        }
+
+        var r = new ConcreteMemberDesigner().Check(m, new Forces([new(0, -100, 0, 0, 0, 0, 0), new(3, -100, 0, 0, 0, 0, 0)]), [1]).Single();
+        var k = r.Checks.Single(c => c.Id == "FLEXO_COMPRESSAO");
+        double Get(string n) => k.Trail.Symbols.Single(x => x.Name == n).Value;
+        Assert.Equal(3, Get("ℓe,y"), 9);
+        Assert.Equal(6, Get("ℓe,z"), 9);
+        Assert.Equal(6 * Math.Sqrt(12) / 0.30, Get("λz"), 6);
+        Assert.Contains(r.Notes, n => n.Id == "FLAMBAGEM_SEM_TRAVAMENTO" && n.Message.Contains("torno de z"));
+
+        // Com laje no nível do meio (diafragma), o nó fica travado nas duas direções.
+        m.SetPlate(new Plate(1, [new(-1, -1, 3), new(4, -1, 3), new(4, 4, 3), new(-1, 4, 3)], 0.10, mat, 0.5));
+        var slab = new ConcreteMemberDesigner().Check(m, new Forces([new(0, -100, 0, 0, 0, 0, 0), new(3, -100, 0, 0, 0, 0, 0)]), [1]).Single();
+        Assert.Equal(3, slab.Checks.Single(c => c.Id == "FLEXO_COMPRESSAO").Trail.Symbols.Single(x => x.Name == "ℓe,z").Value, 9);
+    }
+
+    [Fact]
     public void ColumnAtMinimumSteelReportsTheEffortRatioAndNotAsOverAsMax()
     {
         // Pilar 30 × 30, C30, 3 m, Nd = 300 kN e My = 10 kN·m: As,mín = máx(0,15·Nd/fyd; 0,4 % Ac) = 3,6 cm² (17.3.5.3.1).
-        // O aproveitamento é o esforço sobre a resistência da seção com 3,6 cm², não 3,6/36 = 0,10.
+        // O aproveitamento é o esforço sobre a resistência da seção com as barras que o detalhamento adota para os 3,6 cm²
+        // (8 φ 10 = 6,28 cm², o menor φ ≥ 10 mm de 18.4.2.1), não 3,6/36 = 0,10 nem a seção com os 3,6 cm² justos.
         var forces = new Forces([new(0, -300, 0, 0, 0, 10, 0), new(3, -300, 0, 0, 0, 10, 0)]);
         var k = new ConcreteMemberDesigner().Check(Model(0.30, 0.30, MemberRole.Column, 3), forces).Single().Checks.Single(c => c.Id == "FLEXO_COMPRESSAO");
         double Get(string n) => k.Trail.Symbols.Single(x => x.Name == n).Value;
         Assert.Equal(3.6, Get("As"), 9);
         Assert.Equal(Get("η"), k.Utilization, 12);
         var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
-        var (x, y, a) = (0.15 - edge, 0.15 - edge, 3.6e-4 / 8);
+        Assert.Equal(8 * Math.PI * 0.010 * 0.010 / 4 * 1e4, Get("As,adot"), 9);
+        var (x, y, a) = (0.15 - edge, 0.15 - edge, Math.PI * 0.010 * 0.010 / 4);
         var section = new RectangularColumnSection(0.30, 0.30, [new(-x, -y, a), new(x, -y, a), new(x, y, a), new(-x, y, a),
             new(0, -y, a), new(0, y, a), new(-x, 0, a), new(x, 0, a)], new ConcreteDesignParameters(30));
         // λ = 34,6 ≤ λ1: sem 2ª ordem. Oblíqua com os momentos da análise (10; 0) e a envoltória mínima de 15.3.2, elipse
@@ -475,6 +552,29 @@ public class ConcreteMemberDesignerTests
         Assert.Equal(ei, BeamDeflection.WeightedStiffness(6, neg.EI, 0.9, pos.EI, neg.EI, 0.9), 6);
         var total = 0.004 * ecs * pos.Ic / ei * (1 + BeamDeflection.CreepFactor(1));
         Assert.Equal(total / (6 / 250.0), check.Utilization, 9);
+    }
+
+    [Fact]
+    public void Deflection_from_an_analysis_with_the_15_7_3_factor_is_brought_back_to_full_stiffness_before_Branson()
+    {
+        // A mesma viga com 0,4·EcIc na análise (15.7.3): a flecha do cálculo sai 0,004/0,4 = 10 mm. Branson (17.3.2.1.1)
+        // parte da elástica com EcIc integral; sem desfazer o fator, a fissuração contava duas vezes (2,5 vezes a flecha).
+        StructuralModel Beam(double factor)
+        {
+            var model = Model(0.20, 0.50, MemberRole.Beam, 6);
+            var old = model.GetMember(1);
+            model.RemoveMember(1);
+            model.AddMember(new Member(1, old.Start, old.End, old.Section, old.Material) { Design = old.Design, Modifiers = StiffnessModifiers.Bending(factor) });
+            model.AddCombination(new LoadCombination("QP", []) { Kind = CombinationKind.ServiceQuasiPermanent });
+            return model;
+        }
+
+        MemberCheck Flecha(double factor) => Assert.Single(new ConcreteMemberDesigner().Check(Beam(factor), new WithDeflection(
+            [new(0, 0, 0, 50, 0, -60, 0), new(3, 0, 0, 0, 0, 40, 0), new(6, 0, 0, -50, 0, -60, 0)],
+            [new(0, 0, 0, 25, 0, -30, 0), new(3, 0, 0, 0, 0, 20, 0), new(6, 0, 0, -25, 0, -30, 0)], -0.004 / factor))).Checks.Single(c => c.Id == "FLECHA");
+
+        Assert.Equal(Flecha(1).Utilization, Flecha(0.4).Utilization, 9);
+        Assert.Equal(0.004, Flecha(0.4).Trail.Symbols.Single(x => x.Name == "δel").Value, 12);
     }
 
     [Fact]
@@ -613,6 +713,34 @@ public class ConcreteMemberDesignerTests
         Assert.Equal(wk / 0.3e-3, check.Utilization, 9);
         // Sem a quase permanente, a flecha fica como pendência declarada (atende com pendência), nunca some.
         Assert.Contains(r.Pending(), n => n.Id == "SEM_SERVICO" && n.Message.Contains("flecha"));
+    }
+
+    private sealed class TwoFrequent(SectionForces[] ultimate, SectionForces[] first, SectionForces[] second) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true), new("FREQ 1", false), new("FREQ 2", false)];
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            combination == "ELU" ? ultimate : combination == "FREQ 1" ? first : second;
+    }
+
+    [Fact]
+    public void Beam_crack_width_takes_the_worst_of_all_frequent_combinations_whatever_the_order()
+    {
+        // Mesma viga do caso anterior com duas frequentes: 50 kN·m (sem vento) e 70 kN·m (com vento, 0,3·ψ1). A NBR 6118
+        // (11.8.3.1) verifica todas as combinações; antes só a primeira da lista entrava. Trocando a ordem, o wk não muda.
+        MemberCheck Crack(string firstName)
+        {
+            var model = Model(0.20, 0.50, MemberRole.Beam);
+            foreach (var name in firstName == "FREQ 1" ? new[] { "FREQ 1", "FREQ 2" } : ["FREQ 2", "FREQ 1"])
+                model.AddCombination(new LoadCombination(name, []) { Kind = CombinationKind.ServiceFrequent });
+            var r = Assert.Single(new ConcreteMemberDesigner().Check(model, new TwoFrequent([new(0, 0, 0, 90, 0, 0, 0), new(2.5, 0, 0, 0, 0, 120, 0),
+                new(5, 0, 0, -90, 0, 0, 0)], [new(2.5, 0, 0, 0, 0, 50, 0)], [new(2.5, 0, 0, 0, 0, 70, 0)])));
+            return r.Checks.Single(k => k.Id == "FISSURACAO");
+        }
+
+        var (a, b) = (Crack("FREQ 1"), Crack("FREQ 2"));
+        Assert.Equal("FREQ 2", a.Combination);
+        Assert.Equal(a.Utilization, b.Utilization, 12);
+        Assert.Equal(70, a.Trail.Symbols.Single(x => x.Name == "Mfreq").Value, 9);
     }
 
     [Fact]

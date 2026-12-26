@@ -106,6 +106,24 @@ public class SlabRebarsTests
     }
 
     [Fact]
+    public void Negative_stops_at_the_outer_edges_of_the_two_slabs()
+    {
+        // Sacada de 1 m (x 0 a 1) ao lado de laje de 4 m (x 1 a 5), como as do prédio de Paiva com vazio além da laje
+        // grande: com momento negativo na laje toda, o diagrama manda o negativo além das bordas; ele para a um cobrimento
+        // da borda de fora de cada laje. A borda livre da sacada (x = 0) também não passa do contorno para dentro.
+        var model = new StructuralModel();
+        model.SetPlate(Slab(1, 0, 1));
+        model.SetPlate(Slab(2, 1, 5));
+        model.SlabReinforcements = [.. new[] { 1, 2 }.Select(i => new SlabReinforcement(i) { TopX = new SlabBars(0.008, 0.20) })];
+        var moments = Enumerable.Range(0, 20).Select(k => new SlabMoment(new Vector3(0.125 + 0.25 * k, 2.5, 3), -10, 0)).ToList();
+        var r = ConcreteMemberDesigner.SlabRebars(model, 1, moments: moments)!;
+        var shared = r.Bars.Single(b => b.Mark == "N3");
+        Assert.Equal(r.Cover, shared.Points[0].X, 9);
+        Assert.Equal(5 - r.Cover, shared.Points[1].X, 9);
+        Assert.InRange(r.Bars.Single(b => b.Mark == "N4").Points[2].X, 0, 1 - r.Cover + 1e-9);
+    }
+
+    [Fact]
     public void Openings_cut_the_mesh_and_get_edge_bars()
     {
         // Abertura de 1 × 1 m em (1,5…2,5; 2…3), inferior em x φ10 c/10: as barras com y entre 2 e 3 param a um
@@ -129,5 +147,27 @@ public class SlabRebarsTests
         Assert.True(edges.Sum(b => b.Count) >= cut);
         var lb = Anchorage.Basic(0.010, new ConcreteDesignParameters(30));
         Assert.Equal(1.0 + 2 * lb, (edges[0].Points[1] - edges[0].Points[0]).Length, 9);
+    }
+}
+
+public class SlabConcreteVolumeTests
+{
+    private static Plate Slab(SlabSystem? system, double thickness = 0.26) =>
+        new(1, [new(0, 0, 3), new(6, 0, 3), new(6, 5, 3), new(0, 5, 3)], thickness, Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial(), 0.5) { System = system };
+
+    [Fact]
+    public void Ribbed_slab_counts_topping_and_ribs_not_the_full_height()
+    {
+        // Nervurada em duas direções como a L2 do prédio de Paiva: h = 26, capa 5, nervura 13 a cada 61 cm. Por m²:
+        // 0,05 + 0,21·(2·13/61 − (13/61)²) = 0,1300 m³ (o cruzamento conta uma vez), metade do maciço de 26 cm.
+        var r = 0.13 / 0.61;
+        var two = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.61, RibWidth = 0.13, TotalHeight = 0.26, Topping = 0.05 };
+        Assert.Equal(30 * (0.05 + 0.21 * (2 * r - r * r)), ConcreteMemberDesigner.SlabConcreteVolume(Slab(two), 30), 9);
+        Assert.Equal(30 * (0.05 + 0.21 * r), ConcreteMemberDesigner.SlabConcreteVolume(Slab(two with { TwoWay = false }), 30), 9);
+        // Região maciça de 1,2 × 1,2 na altura total soma o que falta até 26 cm.
+        var withRegion = Slab(two) with { Regions = [new SlabRegion(SlabRegionKind.Solid, [new(0, 0, 3), new(1.2, 0, 3), new(1.2, 1.2, 3), new(0, 1.2, 3)]) { Thickness = 0.26 }] };
+        Assert.Equal(30 * (0.05 + 0.21 * (2 * r - r * r)) + 1.44 * (0.26 - (0.05 + 0.21 * (2 * r - r * r))), ConcreteMemberDesigner.SlabConcreteVolume(withRegion, 30), 9);
+        // Maciça: área × espessura.
+        Assert.Equal(30 * 0.12, ConcreteMemberDesigner.SlabConcreteVolume(Slab(null, 0.12), 30), 12);
     }
 }

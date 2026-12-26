@@ -164,6 +164,10 @@ public sealed partial class MemberChecksViewModel
                 r.Error ?? _l[!r.GeometryOk ? "slab.ribbed.geometry" : !r.FlexureOk ? "slab.status.flexure" : "slab.status.shear"]);
         }
 
+        foreach (var r in ribbed.Where(r => r.Ok))
+            foreach (var (code, message) in r.Pending)
+                Add(r.Plate, r.Name, "Note", code, message);
+
         foreach (var p in punching.Where(p => p.Error is not null))
             rows.Add(new ElementStatusRow(p.Column.ToString(c), _l["concrete.status.kind.Error"], "PUNCAO", p.Error!, null));
         foreach (var p in punching.Where(p => p.Error is null && (!p.Ok || p.Result.NeedsReinforcement)))

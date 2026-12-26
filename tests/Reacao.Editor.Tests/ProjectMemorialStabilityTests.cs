@@ -151,6 +151,10 @@ public sealed class ProjectMemorialStabilityTests
         var gz = chapter.Tables[0].Rows.Where(r => r[2] != "—").Max(r => double.Parse(r[2], System.Globalization.CultureInfo.GetCultureInfo("pt-BR")));
         var text = Assert.Single(chapter.Paragraphs, p => p.Contains("γz", StringComparison.Ordinal) && p.Contains("15.8", StringComparison.Ordinal));
         Assert.StartsWith(gz <= 1.1 ? "Análise linear" : "Pendência", text, StringComparison.Ordinal);
+        // Sem desaprumo no cálculo, a conta da NBR 6118, 11.3.3.4.1 (vento contra desaprumo na base) aparece com a alínea.
+        var sway = Assert.Single(chapter.Paragraphs, p => p.Contains("11.3.3.4.1", StringComparison.Ordinal));
+        Assert.Contains("θa = 1/", sway, StringComparison.Ordinal);
+        Assert.Contains("em X", sway, StringComparison.Ordinal);
 
         Assert.StartsWith("Análise linear", ProjectMemorial.Order(model, set, 1.08), StringComparison.Ordinal);
         Assert.Contains("0,95·γz", ProjectMemorial.Order(model, set, 1.2), StringComparison.Ordinal);

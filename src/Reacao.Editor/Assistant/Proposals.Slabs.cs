@@ -12,11 +12,13 @@ namespace Reacao.Editor.Assistant;
 /// tipos de uma direção. Os nomes vêm do catálogo de lajes (<see cref="SlabCatalog"/>): cubeta ou bloco em <c>Enchimento</c>;
 /// treliça, vigota, painel alveolar ou chapa em <c>Produto</c>. Na nervurada com cubeta, o entre-eixo e a nervura média
 /// saem do catálogo pela altura da fôrma (altura total menos a mesa); no painel alveolar, o peso e a inércia por metro.
+/// Na treliçada e na vigota, <c>Biapoiada</c> (formato 54, ADR 00200) põe a vigota biapoiada entre as vigas, como o Eberick
+/// calcula e como ela é lançada; vazio = biapoiada (escolha do coordenador, 26/12). Contínua pede armadura negativa no apoio.
 /// Nada é calculado aqui: os números são do usuário ou do catálogo.
 /// </summary>
 public sealed record SlabSystemOp(int Laje, string Sistema, double[]? Direcao = null, bool DuasDirecoes = false, double? EntreEixo = null,
     double? LarguraNervura = null, double? AlturaTotal = null, double? Capa = null, string? Enchimento = null, string? Produto = null,
-    bool Colaborante = true, double? Faixa = null) : ProposalOperation
+    bool Colaborante = true, double? Faixa = null, bool? Biapoiada = null) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
@@ -74,6 +76,7 @@ public sealed record SlabSystemOp(int Laje, string Sistema, double[]? Direcao = 
             Product = Produto,
             Composite = type == SlabType.SteelDeck && Colaborante,
             StripWidth = Faixa,
+            PinnedRibs = type is SlabType.Lattice or SlabType.PrecastJoist && Biapoiada != false,
         };
 
         switch (type)
@@ -149,6 +152,8 @@ public sealed record SlabSystemOp(int Laje, string Sistema, double[]? Direcao = 
             _ => "protendida",
         };
         var parts = new List<string> { s.TwoWay ? name + " em duas direções" : name };
+        if (s.Type is SlabType.Lattice or SlabType.PrecastJoist)
+            parts.Add(s.PinnedRibs ? "vigota biapoiada" : "vigota contínua");
         if (s.Direction is { } d)
             parts.Add($"direção ({F(d.X)}; {F(d.Y)}; {F(d.Z)})");
         if (s.Product is { } p)

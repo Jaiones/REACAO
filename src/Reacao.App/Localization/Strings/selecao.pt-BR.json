@@ -95,5 +95,9 @@
   "webOpening.batch": "Um furo redondo no meio de cada uma das {0} barras (h/3; no concreto, até 12 cm)",
   "plate.negativeRebar": "Armadura negativa",
   "plate.negativeCover": "Cobrimento da negativa",
-  "plate.transverseRebar": "Armadura transversal (tela)"
+  "plate.transverseRebar": "Armadura transversal (tela)",
+  "plate.ribSupport": "Apoio da vigota",
+  "plate.ribSupport.pinned": "Vigota biapoiada",
+  "plate.ribSupport.continuous": "Vigota contínua",
+  "plate.ribSupport.continuousHint": "Vigota contínua sobre as vigas: pede armadura negativa no apoio, que a vigota pré-moldada não traz. A verificação avisa (VIGOTA_ENGASTADA)."
 }

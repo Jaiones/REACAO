@@ -89,4 +89,17 @@ public sealed class SlabSystemProposalTests
         Assert.True(Proposal.Create(s.Document, "t", "", [new SlabSystemOp(1, "trelicada", [1, 0, 0], Capa: 0.04, Produto: "tb 8l")]).Apply(s.History, [0]));
         Assert.Equal("TB 8L", s.Document.Plates[1].System!.Product);
     }
+
+    [Fact]
+    public void Trelicada_e_vigota_nascem_biapoiadas_e_a_continua_e_pedida()
+    {
+        // Formato 54 (ADR 00200): a proposta sem o campo põe a vigota biapoiada; maciça e nervurada não levam o campo.
+        var s = Session();
+        var d = s.Document;
+        Assert.True(new SlabSystemOp(1, "trelicada", [1, 0, 0], Capa: 0.04, Produto: "TB 8L").ToSystem(d).PinnedRibs);
+        Assert.False(new SlabSystemOp(1, "trelicada", [1, 0, 0], Capa: 0.04, Produto: "TB 8L", Biapoiada: false).ToSystem(d).PinnedRibs);
+        Assert.False(new SlabSystemOp(1, "nervurada", [1, 0, 0], EntreEixo: 0.6, LarguraNervura: 0.1, AlturaTotal: 0.3, Capa: 0.05).ToSystem(d).PinnedRibs);
+        var change = Assert.Single(new SlabSystemOp(1, "trelicada", [1, 0, 0], Capa: 0.04, Produto: "TB 8L").Describe(d));
+        Assert.Contains("vigota biapoiada", change.Depois);
+    }
 }
