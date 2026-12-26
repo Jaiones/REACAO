@@ -271,7 +271,9 @@ public static partial class MemorialPdf
                     case Para p:
                         var indent = p.Bullet ? 12f : 0f;
                         var font = new SKFont(p.Bold ? _boldFace : _regular, cover ? 11f : 9f);
-                        Space(cover ? 6 : 2, 12);
+                        // Título de verificação em negrito não fica no pé da página longe da tabela dos valores (até a fórmula).
+                        var tableNext = p.Bold && !cover && blocks.Skip(i + 1).Take(2).Any(x => x is Table);
+                        Space(cover ? 6 : 2, tableNext ? 60 : 12);
                         if (p.Bullet)
                             _canvas!.DrawText("•", Margin + 2, _y + 9, SKTextAlign.Left, font, Paint(SKColors.Black));
                         Text(p.Text, Margin + indent, PageWidth - Margin, font, p.Red ? new SKColor(0xC6, 0x28, 0x28) : SKColors.Black);
@@ -534,13 +536,21 @@ public static partial class MemorialPdf
             var least = Enumerable.Range(0, columns).Select(c => 8 + Math.Max(
                 t.Head.Where(r => c < r.Length).Select(r => Words(r[c], headFont)).DefaultIfEmpty(0).Max(),
                 t.Rows.Where(r => c < r.Cells.Length).Select(r => Words(r.Cells[c], font)).DefaultIfEmpty(0).Max())).ToArray();
-            natural = natural.Select((w, c) => Math.Max(w, Math.Min(least[c], width * 0.4f))).ToArray();
-            var scale = width / natural.Sum();
-            var widths = natural.Select(w => w * scale).ToArray();
+            least = least.Select(w => Math.Min(w, width * 0.4f)).ToArray();
+            natural = natural.Select((w, c) => Math.Max(w, least[c])).ToArray();
+            // A palavra mais longa de cada coluna primeiro; o que sobra da página vai pelo excesso do texto natural. Escalar
+            // tudo junto partia "rótula" e "Apoio" nas colunas estreitas das tabelas largas (reações de apoio).
+            var extra = natural.Sum() - least.Sum();
+            var widths = least.Sum() >= width || extra <= 0
+                ? natural.Select(w => w * width / natural.Sum()).ToArray()
+                : natural.Select((w, c) => least[c] + (w - least[c]) * Math.Min(1, (width - least.Sum()) / extra)).ToArray();
+            if (widths.Sum() < width)
+                widths = widths.Select(w => w * width / widths.Sum()).ToArray();
             const float pad = 2.5f;
             var line = font.Size * 1.25f;
 
-            Space(6, 30);
+            // Título, cabeçalho e a primeira linha juntos: o cabeçalho sozinho no pé da página saía sem nenhuma linha.
+            Space(6, (t.Caption is { Length: > 0 } ? 14 : 0) + t.Head.Sum(h => RowHeight(h, headFont)) + (t.Rows.Count > 0 ? RowHeight(t.Rows[0].Cells, font) : 0));
             if (t.Caption is { Length: > 0 } caption)
                 Text(caption, Margin, PageWidth - Margin, new SKFont(_boldFace, 9), SKColors.Black);
 
