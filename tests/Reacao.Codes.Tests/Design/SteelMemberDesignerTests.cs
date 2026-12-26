@@ -28,6 +28,8 @@ public class SteelMemberDesignerTests
 
         public bool? SecondOrder { get; init; }
 
+        public (double B2, Reacao.Codes.Stability.SwayClass Class)? Displaceability { get; init; }
+
         public double? Deflection(int memberId, string combination) => Deflections?.Invoke(combination);
 
         public Func<string, (double Z, double Y)?>? Local { get; init; }
@@ -130,6 +132,22 @@ public class SteelMemberDesignerTests
         // Viga horizontal de piso sem laje: vibração pendente; fadiga genérica não aparece mais.
         Assert.Contains("VIBRACAO_NAO_VERIFICADA", Ids(null));
         Assert.DoesNotContain("FADIGA_NAO_VERIFICADA", Ids(null));
+
+        // Com a deslocabilidade calculada (4.10.4): média vira pendência; pequena fica em nota com o valor.
+        IReadOnlyList<CriteriaIssue> NotesOf((double, Reacao.Codes.Stability.SwayClass) sway) =>
+            new SteelMemberDesigner().Check(model, new Forces(data, new DesignCombination("ELU", true)) { SecondOrder = false, Displaceability = sway }).Single().Notes;
+        var medium = NotesOf((1.25, Reacao.Codes.Stability.SwayClass.Medium));
+        Assert.Contains(medium, n => n.Id == "ESFORCOS_SEM_2A_ORDEM" && PendingChecks.IsPending(n) && n.Message.Contains("1,25"));
+        var small = NotesOf((1.05, Reacao.Codes.Stability.SwayClass.Small));
+        Assert.Contains(small, n => n.Id == "ESFORCOS_DE_1A_ORDEM" && !PendingChecks.IsPending(n) && n.Message.Contains("1,05"));
+        Assert.DoesNotContain(small, n => n.Id == "ESFORCOS_SEM_2A_ORDEM");
+
+        // Pilar de pequena deslocabilidade com N_Sd acima de 0,5·A·f_y (4.10.7.1.4 a): pendência.
+        var (cm, _) = Beam(W460, new MemberDesign { Role = MemberRole.Column });
+        var squash = W460.Properties.Area * 345e3;
+        var col = new Dictionary<(int, string), SectionForces[]> { [(1, "ELU")] = [new(0, -0.6 * squash, 0, 0, 0, 0, 0), new(6, -0.6 * squash, 0, 0, 0, 0, 0)] };
+        var heavy = new SteelMemberDesigner().Check(cm, new Forces(col, new DesignCombination("ELU", true)) { SecondOrder = false, Displaceability = (1.05, Reacao.Codes.Stability.SwayClass.Small) }).Single();
+        Assert.Contains(heavy.Notes, n => n.Id == "ESFORCOS_SEM_2A_ORDEM" && n.Message.Contains("0,60"));
 
         // Viga inclinada (cobertura): sem a nota de vibração de piso.
         var roof = new StructuralModel();

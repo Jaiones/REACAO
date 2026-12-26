@@ -33,6 +33,37 @@ public sealed class ResultDesignForces : IDesignForces
     /// <inheritdoc/>
     public bool? SecondOrder => Set.SecondOrder;
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ResultSet, System.Runtime.CompilerServices.StrongBox<(double, Reacao.Codes.Stability.SwayClass)?>> SwayCache = new();
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Os mesmos pavimentos e B_2 da aba Estabilidade global e do memorial, em X e Y de cada combinação última; uma vez por
+    /// resultado. Só na análise linear do Reação: com P-Delta os deslocamentos já são de 2ª ordem.
+    /// </remarks>
+    public (double B2, Reacao.Codes.Stability.SwayClass Class)? Displaceability => Set.SecondOrder == false
+        ? SwayCache.GetValue(Set, s => new(Sway(s, _model, Combinations))).Value
+        : null;
+
+    private static (double, Reacao.Codes.Stability.SwayClass)? Sway(ResultSet set, StructuralModel model, IReadOnlyList<DesignCombination> combinations)
+    {
+        var states = set.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null).ToDictionary(s => s.Name, s => s.State!);
+        var all = combinations.Where(c => c.Ultimate && states.ContainsKey(c.Name)).SelectMany(c => new[] { 0, 1 }.Select(axis => (c, axis)))
+            .AsParallel().Select(p => StoreyBuilder.Build(model, states[p.c.Name], p.axis)).Where(i => i is not null)
+            .Select(i =>
+            {
+                try
+                {
+                    var r = Reacao.Codes.Stability.GlobalStability.Sway(i!.Drifts, set.Sway is not null);
+                    return ((double, Reacao.Codes.Stability.SwayClass)?)(r.B2.Max(), r.Class);
+                }
+                catch (ArgumentException)
+                {
+                    return null;
+                }
+            }).Where(r => r is { Item1: var b } && double.IsFinite(b)).ToList();
+        return all.Count == 0 ? null : all.MaxBy(r => r!.Value.Item1);
+    }
+
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ResultSet, IReadOnlyList<Reacao.Connections.Design.ConnectionCheckResult>> ConnectionChecksCache = new();
 
     /// <summary>

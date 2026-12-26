@@ -70,6 +70,12 @@ public interface IDesignForces
     bool? SecondOrder => null;
 
     /// <summary>
+    /// Pior B_2 das combinações últimas e a classe de deslocabilidade (NBR 8800:2024, 4.10.4), na análise linear; nulo
+    /// sem pavimentos ou sem a informação.
+    /// </summary>
+    (double B2, Reacao.Codes.Stability.SwayClass Class)? Displaceability => null;
+
+    /// <summary>
     /// A mesma flecha de <see cref="Deflection"/> separada nos eixos locais da barra: a maior componente em z (vertical
     /// na viga em pé) e a maior em y (horizontal); nula quando a fonte não separa.
     /// </summary>
