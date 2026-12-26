@@ -50,8 +50,12 @@ public static class IfcPhysicalExporter
     /// <param name="outline">Contorno de cada seção (o catálogo, pelo Editor); nulo = retângulo pelos limites da seção.</param>
     /// <param name="name">Nome do projeto no arquivo.</param>
     /// <param name="connections">Peças das ligações (a geometria vem do projeto de ligações, pela tela); nulo = sem ligações.</param>
+    /// <param name="rebars">
+    /// Armaduras com posição (as do pacote do Revit, <c>RevitRebars</c>: detalhamento do Concreto ou armadura gravada), desenhadas
+    /// como <c>IfcReinforcingBar</c> dentro do elemento; nulo = só o texto da armadura adotada.
+    /// </param>
     public static IfcExportResult Export(StructuralModel model, Func<Section, IReadOnlyList<SectionLoop>?> outline, string name = "Reação",
-        IReadOnlyList<PhysicalConnection>? connections = null)
+        IReadOnlyList<PhysicalConnection>? connections = null, Revit.RevitPackage? rebars = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(outline);
@@ -83,6 +87,7 @@ public static class IfcPhysicalExporter
 
         var missing = 0;
         var drawn = new Dictionary<(bool Plate, int Id), IfcBuiltElement>();
+        var footings = new Dictionary<int, IfcFooting>();
         foreach (var m in model.Members.OrderBy(m => m.Id))
         {
             var loops = outline(m.Section) ?? Rectangle(m.Section);
@@ -149,14 +154,59 @@ public static class IfcPhysicalExporter
         foreach (var c in connections ?? [])
             Connection(c);
 
+        var withBars = Bars();
         Reinforcement();
 
         foreach (var (ifc, elements) in byMaterial.Values)
             _ = new IfcRelAssociatesMaterial(ifc, elements);
         return new IfcExportResult(db.ToString(FormatIfcSerialization.STEP), warnings);
 
-        // Armadura adotada: o modelo guarda quantidade, bitola e espaçamento, não a posição das barras, então ela vai como texto
-        // no elemento (Reacao_Reinforcement), sem IfcReinforcingBar.
+        // Barras com posição (pacote do Revit): uma IfcReinforcingBar por posição (mesma marca, bitola e forma), com um tubo
+        // (IfcSweptDiskSolid) por barra repetida, dentro do elemento que ela arma. Devolve os elementos que ganharam barras.
+        HashSet<(bool Plate, int Id)> Bars()
+        {
+            var done = new HashSet<(bool, int)>();
+            if (rebars is null)
+                return done;
+            // Barra (false, id), laje (true, id) ou fundação (nula, id).
+            var sets = rebars.Rebars.Select(r => (Plate: (bool?)false, Id: r.Bar, Rebar: r))
+                .Concat(rebars.Slabs.SelectMany(s => s.Rebars.Select(r => (Plate: s.Foundation ? null : (bool?)true, Id: s.Number, Rebar: r)))).ToList();
+            var lost = 0;
+            foreach (var (plate, id, r) in sets)
+            {
+                IfcElement? host = plate is { } p ? drawn.GetValueOrDefault((p, id)) : footings.GetValueOrDefault(id);
+                if (host is null)
+                {
+                    lost++;
+                    continue;
+                }
+
+                var items = Paths(r).Select(path => new IfcSweptDiskSolid(Polyline(db, path), r.Diameter / 2)).ToList();
+                var body = new IfcShapeRepresentation(items[0]);
+                foreach (var more in items.Skip(1))
+                    body.Items.Add(more);
+                // Posicionamento relativo ao do elemento (regra OJP001 da buildingSMART), com as barras em coordenadas globais.
+                var bar = new IfcReinforcingBar(host, new IfcLocalPlacement(host.ObjectPlacement, Inverse(db, host.ObjectPlacement)),
+                    new IfcProductDefinitionShape(body))
+                {
+                    Name = r.Mark,
+                    ObjectType = string.Format(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), "Ø {0:0.#} mm", r.Diameter * 1000),
+                    NominalDiameter = r.Diameter,
+                    CrossSectionArea = Math.PI * r.Diameter * r.Diameter / 4,
+                    BarLength = Length(r),
+                    PredefinedType = r.Stirrup ? IfcReinforcingBarTypeEnum.LIGATURE : IfcReinforcingBarTypeEnum.MAIN,
+                };
+                Add(bar, r.Steel, MaterialKind.Steel);
+                if (plate is { } q)
+                    done.Add((q, id));
+            }
+
+            if (lost > 0)
+                warnings.Add($"{lost} posição(ões) de armadura sem o elemento no IFC físico: não desenhadas.");
+            return done;
+        }
+
+        // Armadura adotada: vai como texto no elemento (Reacao_Reinforcement); as barras só são desenhadas onde há posição (Bars).
         void Reinforcement()
         {
             var br = System.Globalization.CultureInfo.GetCultureInfo("pt-BR"); // bitola em mm com vírgula, como no projeto
@@ -170,7 +220,8 @@ public static class IfcPhysicalExporter
                 if (props.Count == 0 || !drawn.TryGetValue((plate, id), out var e))
                     return;
                 _ = new IfcPropertySet(e, IfcNames.ReinforcementSet, props);
-                count++;
+                if (!withBars.Contains((plate, id)))
+                    count++;
             }
 
             foreach (var r in model.Reinforcements)
@@ -181,7 +232,7 @@ public static class IfcPhysicalExporter
                 Set(true, r.Plate, [("Inferior X", r.BottomX is { } bx ? Mesh(bx) : null), ("Inferior Y", r.BottomY is { } by ? Mesh(by) : null),
                     ("Superior X", r.TopX is { } tx ? Mesh(tx) : null), ("Superior Y", r.TopY is { } ty ? Mesh(ty) : null)]);
             if (count > 0)
-                warnings.Add($"{count} armadura(s) adotada(s) vão como texto no elemento (Reacao_Reinforcement): as barras não são desenhadas, porque o modelo não guarda a posição delas.");
+                warnings.Add($"{count} armadura(s) adotada(s) vão só como texto no elemento (Reacao_Reinforcement): sem detalhamento (calcule o modelo), as barras não têm posição para desenhar.");
         }
 
         void Plate(Plate p)
@@ -296,6 +347,7 @@ public static class IfcPhysicalExporter
                     : f.Kind == FoundationKind.CombinedFooting ? IfcFootingTypeEnum.FOOTING_BEAM : IfcFootingTypeEnum.PAD_FOOTING,
             };
             Add(footing, concrete, MaterialKind.CastInPlaceConcrete);
+            footings[f.Id] = footing;
             if (f.Kind != FoundationKind.PileCap || f.Piles is null || f.PileDiameter is not { } diameter)
                 return;
             var y = Vector3.Cross(up, x);
@@ -451,4 +503,112 @@ public static class IfcPhysicalExporter
     private static IfcCartesianPoint Point(DatabaseIfc db, Vector3 v) => new(db, v.X, v.Y, v.Z);
 
     private static IfcDirection Direction(DatabaseIfc db, Vector3 v) => new(db, v.X, v.Y, v.Z);
+
+    /// <summary>
+    /// Eixos das barras de uma posição, uma por repetição: reta (dois pontos), estribo (polígono fechado pelo primeiro ponto) ou
+    /// estribo circular (24 lados em volta do centro, no plano normal à direção).
+    /// shortcut: ganchos e dobras não entram (o eixo vai de canto a canto); acrescentar quando a coordenação pedir.
+    /// </summary>
+    internal static IEnumerable<List<Vector3>> Paths(Revit.RevitRebar r)
+    {
+        var d = new Vector3(r.Direction.X, r.Direction.Y, r.Direction.Z);
+        d = d.Length > 0 ? d.Normalized() : new Vector3(0, 0, 1);
+        List<Vector3> axis;
+        if (r.Radius > 0)
+        {
+            var c = new Vector3(r.Points[0].X, r.Points[0].Y, r.Points[0].Z);
+            var u = Vector3.Cross(d, Math.Abs(d.Z) < 0.9 ? new Vector3(0, 0, 1) : new Vector3(1, 0, 0)).Normalized();
+            var v = Vector3.Cross(d, u);
+            axis = [.. Enumerable.Range(0, 24).Select(i => c + u * (r.Radius * Math.Cos(i * Math.PI / 12)) + v * (r.Radius * Math.Sin(i * Math.PI / 12)))];
+            axis.Add(axis[0]);
+        }
+        else
+        {
+            axis = r.Points.Select(p => new Vector3(p.X, p.Y, p.Z)).ToList();
+            if (r.Stirrup && axis.Count > 2)
+                axis = Rounded(axis, BendRadius * r.Diameter, d * r.Diameter);
+        }
+
+        for (var i = 0; i < r.Count; i++)
+        {
+            var shift = d * (r.Spacing * i);
+            yield return axis.Select(p => p + shift).ToList();
+        }
+    }
+
+    /// <summary>Raio de dobra do estribo no eixo, em diâmetros (o tubo não passa em canto vivo de polígono fechado).</summary>
+    private const double BendRadius = 2.5;
+
+    /// <summary>Comprimento da barra pelo eixo das posições (cantos do estribo, sem o arredondamento do desenho).</summary>
+    private static double Length(Revit.RevitRebar r)
+    {
+        if (r.Radius > 0)
+            return 2 * Math.PI * r.Radius;
+        var p = r.Points.Select(q => new Vector3(q.X, q.Y, q.Z)).ToList();
+        if (r.Stirrup && p.Count > 2)
+            p.Add(p[0]);
+        return p.Zip(p.Skip(1), (a, b) => (b - a).Length).Sum();
+    }
+
+    /// <summary>
+    /// Estribo: polígono com cada canto trocado por um arco de raio <paramref name="radius"/> (4 trechos), que termina no
+    /// começo deslocado de <paramref name="overlap"/> (as pontas se sobrepõem, como no gancho; tubo em percurso fechado não
+    /// é sólido válido para os leitores de IFC).
+    /// </summary>
+    private static List<Vector3> Rounded(List<Vector3> corners, double radius, Vector3 overlap)
+    {
+        var n = corners.Count;
+        var path = new List<Vector3>();
+        for (var i = 0; i < n; i++)
+        {
+            var (prev, c, next) = (corners[(i + n - 1) % n], corners[i], corners[(i + 1) % n]);
+            var (u, v) = ((prev - c).Normalized(), (next - c).Normalized());
+            var half = Math.Acos(Math.Clamp(Vector3.Dot(u, v), -1, 1)) / 2;
+            var cut = Math.Min(radius / Math.Tan(half), Math.Min((prev - c).Length, (next - c).Length) / 2);
+            var (a, b) = (c + u * cut, c + v * cut);
+            // Bézier quadrática pelo canto: tangente às duas pernas, perto do arco para cantos de 90°.
+            for (var k = 0; k <= 4; k++)
+            {
+                var t = k / 4.0;
+                path.Add(a * ((1 - t) * (1 - t)) + c * (2 * t * (1 - t)) + b * (t * t));
+            }
+        }
+
+        path.Add(path[0] + overlap);
+        return path;
+    }
+
+    /// <summary>Polilinha da diretriz; fechada, termina na mesma instância do primeiro ponto (regra GEM111).</summary>
+    private static IfcPolyline Polyline(DatabaseIfc db, List<Vector3> path)
+    {
+        var closed = path.Count > 2 && (path[^1] - path[0]).Length < 1e-9;
+        var points = (closed ? path.Take(path.Count - 1) : path).Select(q => Point(db, q)).ToList();
+        return new IfcPolyline(closed ? [.. points, points[0]] : points);
+    }
+
+    /// <summary>Posicionamento que desfaz a cadeia <paramref name="placement"/>: um ponto global fica no mesmo lugar dentro dele.</summary>
+    private static IfcAxis2Placement3D Inverse(DatabaseIfc db, IfcObjectPlacement placement)
+    {
+        // Cadeia até o global: p = o + x·px + y·py + z·pz em cada nível.
+        var (o, x, y, z) = (Vector3.Zero, new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1));
+        for (var p = placement as IfcLocalPlacement; p is not null; p = p.PlacementRelTo as IfcLocalPlacement)
+        {
+            if (p.RelativePlacement is not IfcAxis2Placement3D a)
+                continue;
+            static Vector3 V(IfcDirection? d, Vector3 fallback) => d is null ? fallback
+                : new Vector3(d.DirectionRatioX, d.DirectionRatioY, double.IsNaN(d.DirectionRatioZ) ? 0 : d.DirectionRatioZ).Normalized();
+            var lz = V(a.Axis, new Vector3(0, 0, 1));
+            var lx = V(a.RefDirection, Math.Abs(lz.X) < 0.9 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0));
+            lx = (lx - lz * Vector3.Dot(lx, lz)).Normalized();
+            var ly = Vector3.Cross(lz, lx);
+            var lo = a.Location is { } l ? new Vector3(l.CoordinateX, l.CoordinateY, double.IsNaN(l.CoordinateZ) ? 0 : l.CoordinateZ) : Vector3.Zero;
+            // Este nível vai por dentro dos já lidos (que estão abaixo dele na cadeia).
+            Vector3 Up(Vector3 v) => lx * v.X + ly * v.Y + lz * v.Z;
+            (o, x, y, z) = (lo + Up(o), Up(x), Up(y), Up(z));
+        }
+
+        // Inversa: p_local = Rᵀ·(p − o); a origem e os eixos globais vistos de dentro.
+        Vector3 T(Vector3 v) => new(Vector3.Dot(x, v), Vector3.Dot(y, v), Vector3.Dot(z, v));
+        return new IfcAxis2Placement3D(Point(db, T(Vector3.Zero - o)), Direction(db, T(new Vector3(0, 0, 1))), Direction(db, T(new Vector3(1, 0, 0))));
+    }
 }
