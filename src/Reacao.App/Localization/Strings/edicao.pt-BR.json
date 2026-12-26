@@ -620,5 +620,11 @@
   "underlays.storeys.confirm": "Importar marcados",
   "underlays.storeys.cancel": "Cancelar",
   "underlays.storeys.none": "Nenhum pavimento marcado: nada foi importado.",
-  "underlays.warnings": "Leitura do IFC com {0} aviso(s): {1}"
+  "underlays.warnings": "Leitura do IFC com {0} aviso(s): {1}",
+  "underlays.structure.title": "Propor estrutura pela arquitetura",
+  "underlays.structure.hint": "Pilares nas pontas, encontros e cruzamentos das paredes e vigas sobre os eixos, nos pavimentos com a máscara ligada. A proposta vai para o quadro de propostas: nada entra no modelo sem você aprovar.",
+  "underlays.structure.column": "Pilar",
+  "underlays.structure.beam": "Viga",
+  "underlays.structure.material": "Material",
+  "underlays.structure.propose": "Propor estrutura"
 }

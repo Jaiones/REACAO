@@ -620,5 +620,11 @@
   "underlays.storeys.confirm": "Import ticked",
   "underlays.storeys.cancel": "Cancel",
   "underlays.storeys.none": "No storey ticked: nothing was imported.",
-  "underlays.warnings": "IFC read with {0} warning(s): {1}"
+  "underlays.warnings": "IFC read with {0} warning(s): {1}",
+  "underlays.structure.title": "Propose structure from the architecture",
+  "underlays.structure.hint": "Columns at wall ends, junctions and crossings and beams on the wall axes, on the storeys whose underlay is on. The proposal goes to the proposals board: nothing enters the model until you approve it.",
+  "underlays.structure.column": "Column",
+  "underlays.structure.beam": "Beam",
+  "underlays.structure.material": "Material",
+  "underlays.structure.propose": "Propose structure"
 }
