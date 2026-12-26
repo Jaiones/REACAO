@@ -51,9 +51,10 @@
   "steps.analysis.outdated": "The model changed after the calculation: calculate again (F5).",
   "steps.analysis.todo": "Not calculated yet (F5).",
   "steps.checks": "Checks",
-  "steps.checks.done": "Checks open with the current results.",
+  "steps.checks.done": "All {0} checked members pass, with nothing pending.",
   "steps.checks.todo": "Open the member checks (steel, concrete or timber).",
   "steps.checks.needsAnalysis": "Needs the calculation.",
   "steps.memorial": "Report",
-  "steps.memorial.todo": "The last step: builds the document with model, loads, combinations and checks."
+  "steps.memorial.todo": "The last step: builds the document with model, loads, combinations and checks.",
+  "steps.checks.open": "{0} pass, {1} fail, {2} with pending items and {3} not checked: open to see them and swap sections."
 }
