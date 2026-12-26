@@ -40,17 +40,19 @@ public class IfcStructureLayoutTests
         var below = layout.Columns.Where(c => c.Storey == "Térreo").Select(c => (Math.Round(c.X, 6), Math.Round(c.Y, 6))).Order().ToList();
         // Os dois últimos descem do pavimento de cima, que não teria nada embaixo deles.
         Assert.Equal([(0, 0), (0, 4), (3, 0), (3, 4), (6, 0), (6, 4), (9, 0), (12, 0)], below);
-        Assert.All(layout.Columns.Where(c => c.Storey == "Térreo"), c => Assert.Equal((0.0, 3.0), (c.Bottom, c.Top)));
+        // os que descem atravessam o nível de 3 m sem viga chegando: uma barra só, de 0 a 6 m
+        Assert.All(layout.Columns.Where(c => c.Storey == "Térreo"), c => Assert.Equal((0.0, c.X > 7 ? 6.0 : 3.0), (c.Bottom, c.Top)));
         Assert.Equal(7, layout.Beams.Count(b => b.Storey == "Térreo"));
         Assert.All(layout.Beams.Where(b => b.Storey == "Térreo"), b => Assert.InRange(double.Hypot(b.X2 - b.X1, b.Y2 - b.Y1), 3.0 - 1e-9, 4.0 + 1e-9));
 
         var top = layout.Columns.Where(c => c.Storey == "Pavimento 1").OrderBy(c => c.X).ToList();
-        // Os pilares de baixo em x = 0, 3 e 6 seguem na prumada; o resto (6 a 12 m) divide em dois vãos de 3 m.
-        Assert.Equal([0, 3, 6, 9, 12], top.Select(c => Math.Round(c.X, 6)));
+        // Os pilares de baixo em x = 0, 3 e 6 seguem na prumada; o resto (6 a 12 m) divide em dois vãos de 3 m, com os
+        // pilares em 9 e 12 vindo inteiros do térreo.
+        Assert.Equal([0, 3, 6], top.Select(c => Math.Round(c.X, 6)));
         Assert.All(top, c => Assert.Equal((3.0, 6.0), (c.Bottom, c.Top)));
         Assert.Equal(4, layout.Beams.Count(b => b.Storey == "Pavimento 1"));
         Assert.Equal(2, layout.Warnings.Count(w => w.Contains("não tem pilar nem viga embaixo: a proposta desce o pilar até o Térreo", StringComparison.Ordinal))); // x = 9 e 12
-        Assert.Contains(layout.Columns, c => c.Storey == "Térreo" && Math.Abs(c.X - 12) < 1e-9 && c.Top == 3);
+        Assert.Contains(layout.Columns, c => c.Storey == "Térreo" && Math.Abs(c.X - 12) < 1e-9 && c.Top == 6);
 
         Assert.Empty(IfcStructureLayout.Propose(plan, storeys: ["Outro"]).Columns);
 
@@ -76,7 +78,12 @@ public class IfcStructureLayoutTests
             Walls = [.. Room("Térreo", 0, 4, 4), .. Room("Pavimento 1", 0.2, 4, 4), new IfcPlanWall("Pavimento 1", null, 2.2, 0.1, 2.2, 3.9, 0.15)],
         };
 
-        var layout = IfcStructureLayout.Propose(plan, maxSpan: 5);
+        // Com o desbaste padrão (2,5 m), o pilar do meio sai: a viga nova apoia na de cima, sem pilar sobre a viga de baixo.
+        var thin = IfcStructureLayout.Propose(plan, maxSpan: 5);
+        Assert.DoesNotContain(thin.Columns, c => c.Storey == "Pavimento 1" && Math.Abs(c.X - 2.2) < 1e-6);
+        Assert.DoesNotContain(thin.Warnings, w => w.Contains("nasce sobre viga", StringComparison.Ordinal));
+
+        var layout = IfcStructureLayout.Propose(plan, maxSpan: 5, minColumnSpacing: 1);
 
         var up = layout.Columns.Where(c => c.Storey == "Pavimento 1").Select(c => (Math.Round(c.X, 6), Math.Round(c.Y, 6))).ToHashSet();
         Assert.Superset(new HashSet<(double, double)> { (0, 0), (4, 0), (0, 4), (4, 4) }, up.Where(p => p.Item1 is 0 or 4).ToHashSet());
@@ -88,5 +95,36 @@ public class IfcStructureLayoutTests
         var wide = IfcStructureLayout.Propose(big, maxSpan: 10);
         Assert.Equal(7.0, Math.Round(Assert.Single(wide.Slabs).ShortSpan, 6));
         Assert.Contains(wide.Warnings, w => w.Contains("menor vão de 7 m", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Viga embutida: sala de 8 × 4 m com paredes de 2,8 m e uma porta (topo 2,1 m) de x = 3,6 a 4,6 na parede de baixo. A
+    /// folga sobre a porta (0,7 m) limita o vão a 2,5 m (função de quem chama): a parede de baixo ganha pilares a cada 2 m, e o
+    /// do meio, que cairia na porta, vai para o batente mais perto (3,5 m). A parede de cima, sem abertura, fica nos 5 m.
+    /// </summary>
+    [Fact]
+    public void Beams_fit_above_doors_and_extra_columns_avoid_the_openings()
+    {
+        IfcPlanWall W(double x1, double y1, double x2, double y2, params IfcPlanOpening[] o) =>
+            new("Térreo", null, x1, y1, x2, y2, 0.2) { Height = 2.8, Openings = o };
+        var plan = new IfcPlan([new IfcPlanStorey("Térreo", 0)], [], [])
+        {
+            Walls = [W(0, 0, 8, 0, new IfcPlanOpening(3.6, 4.6, 2.1)), W(0, 4, 8, 4), W(0, 0.1, 0, 3.9), W(8, 0.1, 8, 3.9)],
+        };
+        double? asked = null;
+        var layout = IfcStructureLayout.Propose(plan, maxSpan: 5, spanFor: c =>
+        {
+            if (!double.IsPositiveInfinity(c))
+                asked = c;
+            return double.IsPositiveInfinity(c) ? c : 2.5;
+        });
+
+        Assert.Equal(0.7, asked!.Value, 9);
+        double[] Xs(double y) => [.. layout.Columns.Where(c => Math.Abs(c.Y - y) < 1e-6).Select(c => Math.Round(c.X, 6)).Order()];
+        Assert.Equal([0, 2, 3.5, 6, 8], Xs(0));
+        Assert.Equal([0, 4, 8], Xs(4));
+        var bottom = layout.Beams.Where(b => b.Y1 == 0 && b.Y2 == 0).ToList();
+        Assert.Equal(0.7, bottom.Single(b => Math.Min(b.X1, b.X2) == 3.5).Clearance, 9);
+        Assert.True(double.IsPositiveInfinity(bottom.Single(b => Math.Min(b.X1, b.X2) == 0).Clearance));
     }
 }

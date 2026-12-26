@@ -101,6 +101,7 @@
   "assistant.op.DiaphragmOp": "Rigid diaphragm",
   "assistant.op.AddCombinationOp": "New combinations",
   "assistant.op.TowerOp": "Generated tower",
+  "assistant.op.RemoveOp": "Remove",
   "assistant.op.PolarCopyOp": "Polar copy",
   "assistant.op.LoadReductionOp": "Floor uses (NBR 6120 reduction)",
   "edit.addSeismicCase": "add seismic case {0}",
