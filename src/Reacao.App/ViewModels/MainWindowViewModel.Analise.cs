@@ -345,7 +345,7 @@ public sealed partial class MainWindowViewModel
 
     /// <summary>
     /// O documento sem o que o cálculo não lê: fundações, armaduras adotadas, vistas, máscaras, camadas, dados do projeto,
-    /// usos dos pisos da redução de cargas e registro do assistente. Gravar uma sapata não pode esconder resultados que continuam certos.
+    /// usos dos pisos da redução de cargas, nível das correções (formato 50) e registro do assistente. Gravar uma sapata não pode esconder resultados que continuam certos.
     /// </summary>
     private static Reacao.Editor.Document.ModelDocument AnalysisInput(Reacao.Editor.Document.ModelDocument d)
     {
@@ -362,6 +362,7 @@ public sealed partial class MainWindowViewModel
             Project = empty.Project,
             AssistantLog = empty.AssistantLog,
             LoadReductionFloors = empty.LoadReductionFloors,
+            SavedFixLevel = empty.SavedFixLevel, // subir o nível ao refazer a conferência não invalida os resultados
         };
     }
 

@@ -78,6 +78,7 @@ public static class ModelBridge
             TimberJoints = model.TimberJoints.ToImmutableList(),
             ProfileDefinitions = model.ProfileDefinitions.ToImmutableList(),
             LoadReductionFloors = model.LoadReductionFloors.ToImmutableList(),
+            SavedFixLevel = model.SavedFixLevel,
             Analysis = model.Analysis with
             {
                 Modal = model.Analysis.Modal with { MassFromLoads = Array.Empty<CaseFactor>(), StiffnessCase = null },
@@ -253,6 +254,7 @@ public static class ModelBridge
         model.TimberJoints = doc.TimberJoints;
         model.ProfileDefinitions = doc.ProfileDefinitions;
         model.LoadReductionFloors = doc.LoadReductionFloors;
+        model.SavedFixLevel = doc.SavedFixLevel;
         var cases = doc.AnalysisCases;
         model.Analysis = doc.Analysis with
         {
