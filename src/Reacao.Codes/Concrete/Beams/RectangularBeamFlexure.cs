@@ -51,6 +51,20 @@ public static class RectangularBeamFlexure
         return new BeamFlexureResult(As, asComp, asReq, asMin, x, xLimit, DomainOf(x, d, concrete, fyd), As + asComp > 0.04 * bw * h);
     }
 
+    /// <summary>
+    /// <see cref="Design"/> para laje, muro e escada, que não detalham armadura de compressão: recusa o momento que passa
+    /// do limite de x/d (14.6.4.3), em vez de devolver só a tração como se bastasse.
+    /// </summary>
+    /// <exception cref="ArgumentException">O momento pede armadura de compressão.</exception>
+    public static BeamFlexureResult DesignSingly(double bw, double h, double d, double md, ConcreteDesignParameters concrete, double fyk = 500_000)
+    {
+        var limit = (concrete.FckMPa <= 50 ? 0.45 : 0.35) * d;
+        var (_, compression, _) = Solve(bw, d, Math.Min(h - d, 0.5 * limit), Math.Abs(md), concrete, Nbr6118.Fyd(fyk), limit);
+        return compression > 0
+            ? throw new ArgumentException($"O momento de {Math.Abs(md).ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} kN·m pede armadura de compressão (14.6.4.3) com h = {Math.Round(h * 100, 1).ToString(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} cm: aumente a espessura.")
+            : Design(bw, h, d, h - d, md, concrete, fyk);
+    }
+
     /// <summary>Domínio pela deformação do aço tracionado com o concreto em εcu (Figura 17.1).</summary>
     internal static StrainDomain DomainOf(double x, double d, ConcreteDesignParameters concrete, double fyd)
     {

@@ -26,8 +26,14 @@ public sealed record SlabFlexureRow(int Plate, string Name, double Thickness, do
     /// </summary>
     public double MeshUtilization { get; init; }
 
-    /// <summary>Cálculo feito e malha gravada suficiente.</summary>
-    public bool MeshOk => Ok && MeshUtilization <= 1 + 1e-9;
+    /// <summary>
+    /// Algum momento passa do limite de x/d (14.6.4.3) e pede armadura de compressão, que a laje não detalha: a As de
+    /// tração mostrada não basta sozinha.
+    /// </summary>
+    public bool NeedsCompressionSteel { get; init; }
+
+    /// <summary>Cálculo feito, sem armadura de compressão pendente e com a malha gravada suficiente.</summary>
+    public bool MeshOk => Ok && !NeedsCompressionSteel && MeshUtilization <= 1 + 1e-9;
 }
 
 /// <summary>Punção num pilar que apoia a laje sem vigas (NBR 6118:2023, 19.5), na combinação que governa.</summary>
@@ -336,11 +342,21 @@ public static partial class SlabChecks
             return Fail("A laje não tem esforços no cálculo (grelha ou casca).");
 
         var concrete = new ConcreteDesignParameters(fck);
-        var positive = SlabTypeDesign.RibFlexure(sys, d, mPos, concrete);
-        var negative = mNeg < 0 ? Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(bw, h, d, h - d, -mNeg, concrete) : null;
+        Reacao.Codes.Concrete.Beams.BeamFlexureResult positive;
+        Reacao.Codes.Concrete.Beams.BeamFlexureResult? negative;
+        try
+        {
+            positive = SlabTypeDesign.RibFlexure(sys, d, mPos, concrete);
+            negative = mNeg < 0 ? Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(bw, h, d, h - d, -mNeg, concrete) : null;
+        }
+        catch (ArgumentException)
+        {
+            return Fail("Não atende à flexão: o momento passa do que a altura da nervura suporta (14.6.4.3). Aumente a altura.");
+        }
+
         var (shear, _, aswPerS) = SlabTypeDesign.RibShear(sys, d, v, Math.Max(positive.As, 1e-6), concrete);
         return new RibbedSlabRow(plate.Id, name, sys.Type, count, d, mPos, positive.As, mNeg, negative?.As ?? 0, v, shear, aswPerS,
-            SlabTypeDesign.Geometry(sys).Ok, !positive.ExceedsMaximum && negative?.ExceedsMaximum != true, null);
+            SlabTypeDesign.Geometry(sys).Ok, !positive.ExceedsMaximum && !positive.DoubleReinforced && negative is not { ExceedsMaximum: true } and not { DoubleReinforced: true }, null);
     }
 
     /// <summary>
@@ -477,7 +493,14 @@ public static partial class SlabChecks
 
         var concrete = new ConcreteDesignParameters(fck);
         var dy = d - Bar;
-        double Steel(double md, double dd) => WoodArmer.SteelPerMeter(md, h, dd, concrete);
+        var compression = false;
+        double Steel(double md, double dd)
+        {
+            var r = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(1, h, dd, h - dd, md, concrete);
+            compression |= r.DoubleReinforced;
+            return r.AsRequired;
+        }
+
         double bx = 0, by = 0, tx = 0, ty = 0;
         var toFace = ToSupportFace(document, set.Model, plate, shells);
         foreach (var sh in shells)
@@ -502,7 +525,17 @@ public static partial class SlabChecks
                 }
             }
 
-            perShell[sh.Id] = (Steel(sbx, d), Steel(sby, dy), Steel(stx, d), Steel(sty, dy));
+            try
+            {
+                perShell[sh.Id] = (Steel(sbx, d), Steel(sby, dy), Steel(stx, d), Steel(sty, dy));
+            }
+            catch (ArgumentException)
+            {
+                // Laje fina: nem a armadura de compressão trabalharia. Só esta laje reprova; as outras seguem.
+                var md = new[] { sbx, sby, -stx, -sty }.Max();
+                return Fail($"Não atende à flexão: o momento de {md.ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} kN·m/m passa do que a espessura suporta (14.6.4.3). Aumente a espessura.");
+            }
+
             (bx, by, tx, ty) = (Math.Max(bx, sbx), Math.Max(by, sby), Math.Min(tx, stx), Math.Min(ty, sty));
         }
 
@@ -510,7 +543,7 @@ public static partial class SlabChecks
         var minTop = SlabMinimumSteel.PerMeter(SlabSteelPosition.Negative, h, d, concrete);
         return new SlabFlexureRow(plate.Id, name, h, d, bx, by, tx, ty,
             Math.Max(Steel(bx, d), minBottom), Math.Max(Steel(by, dy), minBottom),
-            Math.Max(Steel(tx, d), minTop), Math.Max(Steel(ty, dy), minTop), minBottom, minTop, null);
+            Math.Max(Steel(tx, d), minTop), Math.Max(Steel(ty, dy), minTop), minBottom, minTop, null) { NeedsCompressionSteel = compression };
     }
 
     // ρ das armaduras de topo junto ao pilar (de baixo no pilar que nasce na laje): média das cascas que tocam o nó, com a mínima por baixo (19.5.3.2).

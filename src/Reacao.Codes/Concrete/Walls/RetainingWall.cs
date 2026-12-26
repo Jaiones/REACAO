@@ -89,7 +89,7 @@ public static class RetainingWall
 
         var md = gammaF * (ka * gs * Math.Pow(g.Height, 3) / 6 + ka * q * g.Height * g.Height / 2);
         var d = g.Stem - cover - 0.005;
-        var steel = RectangularBeamFlexure.Design(1, g.Stem, d, g.Stem - d, md, concrete).As;
+        var steel = RectangularBeamFlexure.DesignSingly(1, g.Stem, d, md, concrete).As;
         // Pressão linear na base a partir da ponta (x = 0), com descolamento quando a resultante sai do núcleo.
         var xr = g.Width / 2 - e;
         double Sigma(double x)
@@ -115,7 +115,7 @@ public static class RetainingWall
         var back = g.Toe + g.Stem;
         var heel = gammaF * Integral(back, g.Width, x => (gs * g.Height + q + ConcreteUnitWeight * hb - Sigma(x)) * (x - back));
         var db = hb - cover - 0.005;
-        double Slab(double moment) => moment == 0 ? 0 : RectangularBeamFlexure.Design(1, hb, db, hb - db, Math.Abs(moment), concrete).As;
+        double Slab(double moment) => moment == 0 ? 0 : RectangularBeamFlexure.DesignSingly(1, hb, db, moment, concrete).As;
         var stemVd = gammaF * (ka * gs * g.Height * g.Height / 2 + ka * q * g.Height);
         var toeVd = gammaF * Math.Abs(Integral(0, g.Toe, x => Sigma(x) - ConcreteUnitWeight * hb));
         var heelVd = gammaF * Math.Abs(Integral(back, g.Width, x => gs * g.Height + q + ConcreteUnitWeight * hb - Sigma(x)));
