@@ -221,7 +221,11 @@ public static class BracingDesign
     /// Verifica a ligação da diagonal na cartela para a tração e a compressão de cálculo (kN, valores positivos).
     /// Devolve a trilha; o passo raiz traz o veredito e o maior aproveitamento.
     /// </summary>
-    public static CalcStep Check(BraceSection s, BraceLayout l, BraceGeometry g, ConnectionSteel braceSteel, double tension, double compression, int id = 0)
+    /// <param name="shear">Cortante na ponta, no plano da cartela (kN, valor absoluto): vai aos parafusos.</param>
+    /// <param name="moment">Momento na ponta, no plano da cartela (kN·m, valor absoluto): com o da cortante até o centro dos
+    /// parafusos, vai a eles pelo método elástico.</param>
+    public static CalcStep Check(BraceSection s, BraceLayout l, BraceGeometry g, ConnectionSteel braceSteel, double tension, double compression, int id = 0,
+        double shear = 0, double moment = 0)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(l);
@@ -271,6 +275,33 @@ public static class BracingDesign
         {
             // Parafusos em corte simples (duplo com chapas sanduíche), força dividida igualmente.
             var bolt = n / l.Bolts;
+            if (shear > 0 || moment > 0)
+            {
+                // Linha de parafusos ao longo da diagonal (método elástico): o momento no centro do grupo, M + V·e, dá a
+                // cada parafuso uma força transversal M·r/Σr², somada à cortante dividida igualmente.
+                var e = g.FirstBolt + (l.Bolts - 1) * l.Pitch / 2;
+                var mc = moment + shear * e;
+                var rmax = (l.Bolts - 1) * l.Pitch / 2;
+                var sum = l.Pitch * l.Pitch * l.Bolts * (l.Bolts * l.Bolts - 1) / 12.0;
+                var across = shear / l.Bolts + mc * rmax / sum;
+                bolt = Math.Sqrt(bolt * bolt + across * across);
+                root.Add(new CalcStep
+                {
+                    Id = Prefix + ".parafuso-resultante",
+                    Title = "Força no parafuso mais solicitado (normal, cortante e momento no plano da cartela)",
+                    Formula = "F = √[(N/n)² + (V/n + (M + V·e)·r_máx/Σr²)²]",
+                    Symbols = new[]
+                    {
+                        new TrailSymbol("N", n, "kN", "normal"), new TrailSymbol("V", shear, "kN", "cortante no plano"),
+                        new TrailSymbol("M", moment, "kN·m", "momento no plano, na ponta"), new TrailSymbol("e", e, "m", "da ponta ao centro dos parafusos"),
+                        new TrailSymbol("Σr²", sum, "m²", "linha de parafusos"),
+                    },
+                    Value = bolt,
+                    Unit = "kN",
+                    Books = new[] { new BookReference("pfeil-2009", "Ligações excêntricas por corte, método elástico") },
+                });
+            }
+
             // A linha de furos é a coluna do grupo: o espaçamento ao longo da diagonal entra como gabarito.
             // shortcut: a distância lateral do furo à borda não é conferida (a cartela é mais larga); conferir quando a furação tiver duas linhas.
             var group = new BoltGroup(l.Diameter, Grade, 1, l.Bolts, 0, l.Pitch, l.EndDistance, l.EndDistance);
@@ -485,7 +516,9 @@ public static class BracingDesign
     /// </summary>
     /// <param name="flange">Espessura da mesa do apoio.</param>
     /// <param name="supportSteel">Aço do apoio.</param>
-    public static CalcStep CheckDirect(BraceSection s, BraceLayout l, double flange, ConnectionSteel supportSteel, ConnectionSteel braceSteel, double tension, double compression, int id = 0)
+    /// <param name="thin">Apoio de chapa fina (alma de U formado a frio, até 4,75 mm): esmagamento pela NBR 14762.</param>
+    public static CalcStep CheckDirect(BraceSection s, BraceLayout l, double flange, ConnectionSteel supportSteel, ConnectionSteel braceSteel, double tension, double compression, int id = 0,
+        bool thin = false)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(l);
@@ -505,10 +538,13 @@ public static class BracingDesign
         var bolt = n / l.Bolts;
         var group = new BoltGroup(l.Diameter, Grade, 1, l.Bolts, 0, l.Pitch, l.EndDistance, l.EndDistance);
         root.Add(Nbr8800Connections.BoltShear(l.Diameter, ConnectionMaterials.Bolt(Grade), true, 1, force: bolt).Trail.Titled("Parafuso, corte simples"));
-        Parts.Spacing(root, group, Math.Min(flange, s.Thickness), Prefix);
+        // Na alma fina os furos ficam longe das bordas dela: as distâncias às bordas são as da diagonal.
+        Parts.Spacing(root, group, thin ? s.Thickness : Math.Min(flange, s.Thickness), Prefix);
         var std = Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width;
         var clear = Math.Min(l.Pitch - std, l.EndDistance - std / 2);
-        root.Add(Nbr8800Connections.Bearing(l.Pitch - std, l.Diameter, flange, mesa, force: bolt).Trail.Titled("Pressão de contato na mesa"));
+        root.Add(thin
+            ? Nbr14762Connections.Bearing(l.Diameter, flange, mesa, bolt).Trail.Titled("Esmagamento da alma do apoio (NBR 14762)")
+            : Nbr8800Connections.Bearing(l.Pitch - std, l.Diameter, flange, mesa, force: bolt).Trail.Titled("Pressão de contato na mesa"));
         root.Add(Nbr8800Connections.Bearing(clear, l.Diameter, s.Thickness, steel, force: bolt).Trail.Titled("Pressão de contato na diagonal"));
         if (s.Shape == BraceShape.Angle)
         {
@@ -520,6 +556,10 @@ public static class BracingDesign
 
         return Parts.Close(root);
     }
+
+    /// <summary>Apoio de U ou Z formado a frio (sem mesa de perfil I) com alma até 4,75 mm.</summary>
+    internal static bool ThinSupport(Member support) =>
+        ConnectionChecks.Dimension(support, "tf") is null && PurlinDesign.Section(support) is { ThinWall: true };
 
     /// <summary>
     /// Resistência da sobreposição excêntrica (chapa da diagonal sobre a cartela) à compressão pelas linhas de
@@ -821,6 +861,56 @@ public static class BracingDesign
     }
 
     /// <summary>
+    /// Alma do perfil I de apoio sob a cartela soldada na mesa, no plano da alma: a soma das componentes das diagonais
+    /// normais à mesa, espalhada no comprimento da solda (ℓ_n), pela NBR 8800:2024 5.7.3 (escoamento local da alma) e,
+    /// comprimindo, 5.7.4 (enrugamento). Com o apoio terminando no nó, as expressões junto à extremidade. Nulo se o apoio
+    /// não é I, se a cartela vai na alma ou se não há solda no apoio.
+    /// </summary>
+    // shortcut: soma dos máximos de cada diagonal (envoltórias de combinações diferentes, a favor da segurança); somar por combinação se pesar.
+    internal static CalcStep? SupportWeb(StructuralModel model, IDesignForces forces, GenericConnection c, IReadOnlyList<Member> braces)
+    {
+        if (model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } support || braces.Any(b => b.Id == support.Id)
+            || (ConnectionChecks.Dimension(support, "d"), ConnectionChecks.Dimension(support, "bf"), ConnectionChecks.Dimension(support, "tf"),
+                ConnectionChecks.Dimension(support, "tw")) is not ({ } d, { } bf, { } tf, { } tw)
+            || c.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.Enabled && w.TargetIsMember && w.Target == support.Id) is not { } weld)
+        {
+            return null;
+        }
+
+        var axis = BracingTemplates.Away(support, c.Node);
+        var r = support.LocalAxes();
+        var height = support.Section.AxisOnLocalY == SectionAxis.Y ? new Vector3(r[1, 0], r[1, 1], r[1, 2]) : new Vector3(r[2, 0], r[2, 1], r[2, 2]);
+        var (tension, compression) = (0.0, 0.0);
+        foreach (var b in braces)
+        {
+            var dir = BracingTemplates.Away(b, c.Node);
+            var across = dir - axis * Vector3.Dot(dir, axis);
+            if (across.Length < 1e-9 || Math.Abs(Vector3.Dot(across.Normalized(), height)) < 0.9)
+            {
+                return null;
+            }
+
+            var (_, t, k) = GoverningAxial(forces, b, c.Node);
+            (tension, compression) = (tension + t * across.Length, compression + k * across.Length);
+        }
+
+        var through = model.Members.Any(m => m != support && (m.Start.Id == c.Node || m.End.Id == c.Node)
+            && Vector3.Dot(BracingTemplates.Away(m, c.Node), axis) < -0.99 && m.Section.Name == support.Section.Name);
+        var end = through ? double.PositiveInfinity : 0;
+        var section = new ISection(d, bf, tf, tw, d - 2 * tf, support.Section.Area, support.Section.InertiaY, support.Section.InertiaZ, support.Section.TorsionConstant, 0, 0);
+        var g = ConnectionMaterials.Steel(support.Material);
+        var root = new CalcStep { Id = Prefix + ".alma-apoio", Title = $"Alma da barra {support.Id} sob a cartela" };
+        var k0 = tf + (ConnectionChecks.Dimension(support, "r") ?? 0);
+        root.Add(Nbr8800LocalForces.WebYielding(section, g, weld.Weld.Length, end, k0, Math.Max(tension, compression)));
+        if (compression > 0)
+        {
+            root.Add(Nbr8800LocalForces.WebCrippling(section, g, weld.Weld.Length, end, compression));
+        }
+
+        return Parts.Close(root);
+    }
+
+    /// <summary>
     /// Parede do tubo (banzo ou pilar) sob a cartela soldada nele (chapa longitudinal de comprimento h₁). Circular: EN
     /// 1993-1-8:2005, tabela 7.5, N_Rd = 5·k_p·f_y0·t₀²·(1 + 0,25·η)/γ_a1 com η = h₁/d₀ ≤ 4 e d₀/t₀ ≤ 50, e no plano
     /// M_ip,Rd = h₁·N_Rd. Retangular: tabela 7.12, N_Rd = k_m·f_y0·t₀²/(1 − t₁/b₀)·(2·h₁/b₀ + 4·√(1 − t₁/b₀))/γ_a1, k_m =
@@ -938,7 +1028,9 @@ public static class BracingDesign
     /// que trabalha à flexão). N_ref é a maior normal da barra no nó, e não menos que 25 kN: a menor ligação da escada
     /// (dois parafusos de 16 mm) resiste a bem mais, então o peso próprio de uma diagonal pouco carregada não reprova.
     /// </summary>
-    internal static CalcStep? AxialOnly(IDesignForces forces, IEnumerable<Member> braces, int node)
+    /// <param name="planes">Barras cujos parafusos já levam a cortante e o momento no plano da cartela (normal do plano):
+    /// nelas só contam as partes fora do plano.</param>
+    internal static CalcStep? AxialOnly(IDesignForces forces, IEnumerable<Member> braces, int node, IReadOnlyDictionary<int, Vector3>? planes = null)
     {
         var found = new Dictionary<string, (double Value, string Unit, string Combination, int Member)>();
         foreach (var m in braces)
@@ -949,6 +1041,12 @@ public static class BracingDesign
             foreach (var (combination, f) in ends)
             {
                 var (v, mo, t) = (Math.Max(Math.Abs(f.Vy), Math.Abs(f.Vz)), Math.Max(Math.Abs(f.My), Math.Abs(f.Mz)), Math.Abs(f.T));
+                if (planes is not null && planes.TryGetValue(m.Id, out var normal))
+                {
+                    var (vv, mm) = Vectors(m, f);
+                    (v, mo) = (Math.Abs(Vector3.Dot(vv, normal)), (mm - normal * Vector3.Dot(mm, normal)).Length);
+                }
+
                 foreach (var (name, value, unit, relevant) in new[]
                 {
                     ("cortante", v, "kN", v > 0.2 * n),
@@ -973,6 +1071,33 @@ public static class BracingDesign
             Value = found.Values.Max(x => x.Value),
             Verdict = new TrailVerdict(false, 1),
         };
+    }
+
+    /// <summary>Cortante e momento fletor da ponta como vetores globais (eixos locais y e z da barra).</summary>
+    private static (Vector3 Shear, Vector3 Moment) Vectors(Member m, SectionForces f)
+    {
+        var r = m.LocalAxes();
+        var (y, z) = (new Vector3(r[1, 0], r[1, 1], r[1, 2]), new Vector3(r[2, 0], r[2, 1], r[2, 2]));
+        return (y * f.Vy + z * f.Vz, y * f.My + z * f.Mz);
+    }
+
+    /// <summary>Maiores cortante e momento fletor na ponta da barra no nó, no plano da cartela de normal <paramref name="normal"/>, nas combinações últimas.</summary>
+    internal static (double Shear, double Moment) InPlane(IDesignForces forces, Member m, int node, Vector3 normal)
+    {
+        var (v, mo) = (0.0, 0.0);
+        foreach (var k in forces.Combinations.Where(k => k.Ultimate))
+        {
+            var st = forces.Stations(m.Id, k.Name);
+            if (st.Count == 0)
+            {
+                continue;
+            }
+
+            var (vv, mm) = Vectors(m, m.Start.Id == node ? st[0] : st[^1]);
+            (v, mo) = (Math.Max(v, (vv - normal * Vector3.Dot(vv, normal)).Length), Math.Max(mo, Math.Abs(Vector3.Dot(mm, normal))));
+        }
+
+        return (v, mo);
     }
 
     /// <summary>Maior tração e maior compressão (kN, positivas) na ponta da barra no nó, nas combinações últimas, e a combinação de maior |N|.</summary>
@@ -1293,7 +1418,8 @@ public static class BracingDesign
                 var each = purlins.Select(p =>
                 {
                     var f = PurlinDesign.Governing(forces, p.Purlin, c.Node);
-                    var trail = PurlinDesign.Check(p.Section, p.Layout, p.Purlin.Material, f.N, f.VWeb, f.VLat, c.Id);
+                    var trail = PurlinDesign.Check(p.Section, p.Layout, p.Purlin.Material, f.N, f.VWeb, f.VLat, c.Id,
+                        PurlinTemplates.SeatWidth(model, c.Node, p.Purlin, model.Members.First(m => m.Id == c.SupportingMember)));
                     return (f.Combination, Trail: trail);
                 }).ToList();
                 var top = each.MaxBy(x => x.Trail.Verdict?.Utilization ?? 0);
@@ -1316,16 +1442,22 @@ public static class BracingDesign
             {
                 var (name, tension, compression) = GoverningAxial(forces, direct.Brace, c.Node);
                 return (name.Length > 0 ? name : null, Flag(CheckDirect(direct.Section, direct.Layout, direct.Layout.Gusset, direct.Support.Material, direct.Brace.Material,
-                    tension, compression, c.Id), forces, direct.Brace, c.Node), null);
+                    tension, compression, c.Id, ThinSupport(direct.Support)), forces, direct.Brace, c.Node), null);
             }
 
             if (BracingTemplates.ReadAll(model, c) is { Count: > 0 } braces)
             {
+                // Parafusos em linha levam a cortante e o momento no plano da cartela; o resto segue em "Esforços não verificados".
+                var supportMember = model.Members.FirstOrDefault(m => m.Id == c.SupportingMember);
+                var planes = braces.Where(b => supportMember is not null && b.Brace.Id != supportMember.Id && !b.Layout.Welded && b.Layout.Bolts >= 2
+                        && b.Section.Shape != BraceShape.ISection)
+                    .ToDictionary(b => b.Brace.Id, b => BracingTemplates.GussetNormal(model, c.Node, b.Brace, supportMember!));
                 var checks = braces.Select(brace =>
                 {
                     var (name, tension, compression) = GoverningAxial(forces, brace.Brace, c.Node);
+                    var (v, mo) = planes.TryGetValue(brace.Brace.Id, out var normal) ? InPlane(forces, brace.Brace, c.Node, normal) : (0.0, 0.0);
                     return (Name: name, Force: Math.Max(tension, compression),
-                        Trail: Check(brace.Section, brace.Layout, brace.Geometry, brace.Brace.Material, tension, compression, c.Id));
+                        Trail: Check(brace.Section, brace.Layout, brace.Geometry, brace.Brace.Material, tension, compression, c.Id, v, mo));
                 }).ToList();
                 if (braces.All(b => !forces.Combinations.Any(k => k.Ultimate && forces.Stations(b.Brace.Id, k.Name).Count > 0)))
                 {
@@ -1333,9 +1465,10 @@ public static class BracingDesign
                 }
 
                 var worst = checks.MaxBy(x => x.Trail.Verdict?.Utilization ?? 0);
-                var unread = AxialOnly(forces, braces.Select(b => b.Brace), c.Node);
+                var unread = AxialOnly(forces, braces.Select(b => b.Brace), c.Node, planes);
                 var wall = ChordWall(model, forces, c, braces.Select(b => b.Brace).ToList());
                 var wallFix = wall is { Verdict.Ok: false } ? TubeJoints.WallProposal(model, forces, c, braces.Select(b => b.Brace).ToList()) : null;
+                wall ??= SupportWeb(model, forces, c, braces.Select(b => b.Brace).ToList());
                 // Chapa de nó aparafusada na perna de cantoneira: os parafusos na perna pela resultante das barras.
                 var legBolts = BracingTemplates.LegBoltsOf(c) is { } lb && model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is { } legMember
                     ? BracingTemplates.LegLap(model, c.Node, braces[0].Brace, legMember, braces[0].Layout.Gusset) is { } lap

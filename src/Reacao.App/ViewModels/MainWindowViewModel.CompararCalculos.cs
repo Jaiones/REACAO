@@ -15,6 +15,8 @@ public sealed partial class MainWindowViewModel
     {
         if (!set.HasResults)
             return;
+        lock (_memorialLock)
+            _memorialBuilt = null; // o memorial guardado é do cálculo anterior e o seguraria na memória
         _previousRun = WithChecks(_currentRun);
         _currentRun = (set, doc, null);
     }

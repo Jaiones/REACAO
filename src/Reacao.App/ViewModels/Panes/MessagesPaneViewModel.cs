@@ -104,6 +104,8 @@ public sealed partial class MessagesPaneViewModel : Tool
     {
         EntityKind.Node or EntityKind.Support => _l.Format("tables.element.node", e.Number),
         EntityKind.Member => _l.Format("tables.element.member", e.Number),
+        EntityKind.Plate => _l.Format("scan.element.plate", e.Number),
+        EntityKind.Panel => _l.Format("scan.element.panel", e.Number),
         _ => $"{e.Kind} {e.Number}",
     })) + (entities.Count > 6 ? "…" : "");
 

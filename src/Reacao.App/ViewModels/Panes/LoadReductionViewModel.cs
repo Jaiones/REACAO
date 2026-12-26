@@ -39,7 +39,8 @@ public sealed record ReducedAxialRow(int Member, string Position, double Floor, 
 public sealed partial class LoadReductionViewModel : Document
 {
     private readonly Localizer _l;
-    private ResultSet _set = ResultSet.Empty;
+    // Fraco: o Dock guarda a tela depois de fechada, e o cálculo de um prédio passa de 1 GB.
+    private readonly WeakReference<ResultSet> _set = new(ResultSet.Empty);
     private IReadOnlyList<ColumnStack> _stacks = [];
 
     public LoadReductionViewModel(Localizer l)
@@ -76,7 +77,7 @@ public sealed partial class LoadReductionViewModel : Document
 
     public void Show(ResultSet set)
     {
-        _set = set;
+        _set.SetTarget(set);
         _stacks = set.Model is { } model ? Nbr6120Reduction.ColumnStacks(model) : [];
         var keep = Floors.ToDictionary(f => f.Elevation);
         var saved = Document?.Invoke().LoadReductionFloors ?? [];
@@ -127,7 +128,7 @@ public sealed partial class LoadReductionViewModel : Document
             return;
         }
 
-        if (_set.States.FirstOrDefault(s => s.Kind == ResultKind.Case && s.Name == SelectedCase)?.State is not { } state)
+        if (!_set.TryGetTarget(out var set) || set.States.FirstOrDefault(s => s.Kind == ResultKind.Case && s.Name == SelectedCase)?.State is not { } state)
         {
             Message = _l["reduction.noCase"];
             return;

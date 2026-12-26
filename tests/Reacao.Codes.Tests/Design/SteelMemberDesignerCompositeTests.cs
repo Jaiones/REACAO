@@ -167,6 +167,20 @@ public class SteelMemberDesignerCompositeTests
         Assert.Single(strut.Checks, c => c.Id == "nbr8800.compressao");
     }
 
+    /// <summary>
+    /// Dois I afastados com presilhas são coluna com enlace (NBR 8800:2024, 5.3.6.4), não a composta de 5.3.6.2 (só em
+    /// contato ou com chapa espaçadora): a barra fica não verificada, em vez de usar K_i = 0,86 de 5.3.6.3.
+    /// </summary>
+    [Fact]
+    public void Dois_I_afastados_com_presilhas_ficam_nao_verificados()
+    {
+        var apart = Composite("W 460 x 52,0", CompositeArrangement.DoubleBox, CompositeConnection.BattenPlates,
+            new CompositeData { Separation = 200, BattenSpacing = 800 }, new() { ["Separation"] = 200, ["BattenSpacing"] = 800 });
+        var r = Check(apart, [new(0, -100, 0, 0, 0, 0, 0), new(4, -100, 0, 0, 0, 0, 0)]);
+        Assert.Empty(r.Checks);
+        Assert.Contains(r.Notes, n => n.Id == "COMPOSTA_AFASTADA_PENDENTE" && n.Message.Contains("5.3.6.4", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Alveolares_pela_secao_liquida_e_nas_aberturas()
     {

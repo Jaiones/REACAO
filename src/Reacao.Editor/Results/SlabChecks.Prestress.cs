@@ -99,6 +99,8 @@ public static partial class SlabChecks
             var level = cases.Values.Min(v => v.Level); // Complete < Limited < Partial: o mais exigente
             var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
             var shells = set.Model.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).ToList();
+            if (shells.Count == 0)
+                continue; // laje fora do resultado: sem linha, e o memorial avisa
             var flat = !document.Members.Any(m => document.EffectiveDesign(m).Role == MemberRole.Beam && OnPlane(plate, m.Start) && OnPlane(plate, m.End));
 
             // Faixas de pilar e centrais em cada direção, como no ELU: as tensões saem de N e M médios na faixa, não do pico
@@ -220,6 +222,8 @@ public static partial class SlabChecks
             var h = plate.Thickness;
             var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
             var shells = set.Model.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).ToList();
+            if (shells.Count == 0)
+                continue; // laje fora do resultado: sem linha, e o memorial avisa
             foreach (var direction in new[] { 'x', 'y' })
             {
                 double Along(Vector3 v) => direction == 'x' ? v.X : v.Y;
@@ -372,6 +376,8 @@ public static partial class SlabChecks
             var losses = plate.Tendons!.GroupBy(t => t.LoadCase).ToDictionary(g => g.Key, g => g.Max(t => t.LongTermLosses));
             var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
             var nodes = set.Model.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).SelectMany(s => s.Nodes).Select(n => n.Id).Distinct().ToList();
+            if (nodes.Count == 0)
+                continue; // fora do resultado: sem isto a flecha saía 0 e atendia
             var columns = document.Nodes.Where(n => OnPlane(plate, n) && document.Members.Any(m => (m.Start == n || m.End == n) && IsColumn(document, m))).ToList();
             double Largest(IEnumerable<double> v)
             {
@@ -446,6 +452,8 @@ public static partial class SlabChecks
             var bonded = plate.Tendons!.All(t => t.Bonded) ? SlabPrestress.Bonded : SlabPrestress.Unbonded;
             var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
             var shells = set.Model.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).ToList();
+            if (shells.Count == 0)
+                continue; // laje fora do resultado: sem linha, e o memorial avisa
             foreach (var direction in new[] { 'x', 'y' })
             {
                 var designed = ultimate.Where(r => r.Plate == plate.Id && r.Direction == direction).ToList();

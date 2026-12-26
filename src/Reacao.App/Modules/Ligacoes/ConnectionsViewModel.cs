@@ -307,9 +307,15 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                 return;
             }
 
-            // N também (a chapa de cisalhamento lê); campo vazio ou inválido conta como zero.
-            _ = double.TryParse(r.N.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n);
-            var (trail, problem) = ConnectionChecks.Check(model, c, Math.Abs(v), double.IsFinite(n) ? Math.Abs(n) : 0);
+            // N também (a chapa de cisalhamento lê): vazio conta como zero, mas texto inválido não pode sumir da verificação.
+            var n = 0.0;
+            if (r.N.Trim().Length > 0 && (!double.TryParse(r.N.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out n) || !double.IsFinite(n)))
+            {
+                Error = _l.Format("connections.error.forceRow", r.Combination);
+                return;
+            }
+
+            var (trail, problem) = ConnectionChecks.Check(model, c, Math.Abs(v), Math.Abs(n));
             if (problem is not null)
             {
                 Error = problem;
@@ -443,7 +449,13 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         ClearParts();
         ModelCheckHeader = "";
         Load(Current);
+        // Volta o resultado por peça (tabela e cores) da última conta desta ligação, se ela não mudou desde então.
+        if (Current is { } c && _lastChecks.TryGetValue(c.Id, out var last) && ReferenceEquals(last.Of, c))
+            ShowChecks(c, last.Checks);
     }
+
+    /// <summary>Última verificação por peça de cada ligação (pelo número), com a ligação como estava: trocar de ligação não apaga as cores.</summary>
+    private readonly Dictionary<int, (SteelConnection Of, IReadOnlyList<PartCheck> Checks)> _lastChecks = [];
 
     private void Load(SteelConnection? c)
     {
@@ -556,10 +568,12 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             PartSteps.Add(new ConnectionCheckRow(p.Title, Percent(p.Utilization), p.Ok));
         if (Pieces.Selected != value?.Part)
             Pieces = Pieces with { Selected = value?.Part };
+        OnPropertyChanged(nameof(PickedPart));
     }
 
     private void ClearParts()
     {
+        BaseWithLug = null;
         SelectedPart = null;
         PartResults.Clear();
         TypeMaxima.Clear();
@@ -586,6 +600,17 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         Verifications.Clear();
         foreach (var v in _allVerifications.Where(v => !OnlyFailing || !v.Ok))
             Verifications.Add(v);
+    }
+
+    /// <summary>Peça clicada na vista 3D (número da peça; nulo = clique no vazio): escolhe a linha dela na aba Resultados.</summary>
+    public int? PickedPart
+    {
+        get => SelectedPart?.Part;
+        set
+        {
+            SelectedPart = value is { } part ? PartResults.FirstOrDefault(p => p.Part == part) : null;
+            OnPropertyChanged();
+        }
     }
 
     /// <summary>Verificação escolhida na lista: destaca a peça dela na vista 3D.</summary>
@@ -788,6 +813,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void ShowChecks(SteelConnection c, IReadOnlyList<PartCheck> checks)
     {
         ClearParts();
+        _lastChecks[c.Id] = (c, checks);
         var names = OperationLabels(c);
         _partChecks = checks;
         var parts = _partChecks.GroupBy(p => p.Part)
@@ -962,6 +988,23 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             r.Combination ?? "", r.Shear.ToString("0.0", _l.Culture), (worst?.Utilization ?? 0).ToString("0.00", _l.Culture));
         CheckResult = r.Trail.ToText();
         ShowParts(c, r.Trail);
+        if (c is ColumnBaseConnection b && SpliceBaseSizing.SuggestLug(set.Model, forces, b) is { Lug: { } lug } need)
+            BaseWithLug = SpliceBaseSizing.WithLug(b, lug, need.PlateThickness);
+    }
+
+    /// <summary>A base escolhida com o dente de cisalhamento que falta, depois de verificar; nulo quando não precisa.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanAddLug))]
+    private ColumnBaseConnection? _baseWithLug;
+
+    public bool CanAddLug => BaseWithLug is not null;
+
+    /// <summary>Grava o dente de cisalhamento sugerido (e a placa que ele pede) na base e, se marcado, nas iguais a ela.</summary>
+    [RelayCommand]
+    private void AddLug()
+    {
+        if (BaseWithLug is { } b && ReplaceCurrent(() => b))
+            BaseWithLug = null;
     }
 
     /// <summary>Quanto de cada barra aparece na vista 3D, a partir do nó (m).</summary>
@@ -1322,11 +1365,14 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             return;
         }
 
+        var document = _document;
         FemBusy = true;
         FemResult = _l["connections.fem.running"];
         try
         {
             var s = await Task.Run(() => ConnectionFem.RotationalStiffness(model, generic, MeshSize));
+            if (FemIsStale(document, c))
+                return;
             FemResult = _l.Format("connections.fem.stiffness", c.Id, s.Initial.ToString("N0", _l.Culture), _l["connections.fem.rigidity." + s.Rigidity]);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or KeyNotFoundException)
@@ -1341,6 +1387,18 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     }
 
     private bool CanRunFem() => !FemBusy;
+
+    /// <summary>
+    /// A conta leva de segundos a minutos: se nesse meio o usuário escolheu outra ligação ou mudou o modelo, os números não
+    /// são da ligação na tela.
+    /// </summary>
+    private bool FemIsStale(ModelDocument document, SteelConnection c)
+    {
+        if (ReferenceEquals(document, _document) && Current?.Id == c.Id)
+            return false;
+        FemResult = _l["connections.fem.changed"];
+        return true;
+    }
 
     /// <summary>Malha da última conta: cascas, a fração que pinta cada uma, o deslocamento de cada nó e o nome do mapa.</summary>
     private (StructuralModel Mesh, Func<ShellElement, double> Fraction, Func<int, NodeDisplacement?> Displacement, string Label)? _femView;
@@ -1474,6 +1532,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         // Na base de pilar a placa apoia no concreto: E_cs do f_ck da base (NBR 6118, 8.2.8); fora de C20–C90, o padrão do núcleo.
         var ec = c is ColumnBaseConnection b && b.Fck / 1000 is >= 20 and <= 90
             ? Reacao.Catalogs.Materials.Concrete.FromFck(b.Fck / 1000).SecantModulus : ConnectionFem.DefaultConcreteModulus;
+        var document = _document;
         FemBusy = true;
         FemResult = _l["connections.fem.running"];
         var names = OperationLabels(c);
@@ -1484,6 +1543,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             if (run == FemRun.Buckling)
             {
                 var bk = await Task.Run(() => ConnectionFem.Buckling(model, generic, loads, meshSize: MeshSize, concreteModulus: ec));
+                if (FemIsStale(document, c))
+                    return;
                 FemResult = bk.Buckling.Modes.Count == 0 ? _l.Format("connections.fem.buckling.none", row.Combination)
                     : _l.Format("connections.fem.buckling", row.Combination, string.Join("; ", bk.Buckling.Modes.Select(m =>
                         _l.Format("connections.fem.buckling.mode", m.Number, m.Factor.ToString("0.00", _l.Culture)))));
@@ -1503,6 +1564,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                     var p = ConnectionFem.Plastic(model, generic, loads, meshSize: MeshSize, steps: PlasticSteps, concreteModulus: ec);
                     return (p, ConnectionFem.Check(model, generic, p.Linear, p));
                 });
+                if (FemIsStale(document, c))
+                    return;
                 foreach (var x in p.Parts.OrderByDescending(x => x.PlasticStrain))
                     FemParts.Add(new FemPartRow(Piece(x.Part), Mpa(x.MaxVonMises), (x.PlasticStrain * 100).ToString("0.00", _l.Culture) + " %", x.Ok));
                 FemResult = !p.Converged ? _l.Format("connections.fem.plastic.mechanism", row.Combination, p.Problem ?? "")
@@ -1521,6 +1584,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                     var r = ConnectionFem.Analyze(model, generic, loads, meshSize: MeshSize, concreteModulus: ec);
                     return (r, ConnectionFem.Check(model, generic, r));
                 });
+                if (FemIsStale(document, c))
+                    return;
                 foreach (var x in r.Parts.OrderByDescending(x => x.Utilization))
                     FemParts.Add(new FemPartRow(Piece(x.Part), Mpa(x.MaxVonMises), x.Utilization.ToString("0.00", _l.Culture), x.Utilization <= 1));
                 FemResult = _l.Format("connections.fem.stress", row.Combination,

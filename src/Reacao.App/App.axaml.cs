@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Reacao.App.Localization;
 using Reacao.App.Settings;
 using Reacao.App.Themes;
@@ -30,6 +31,21 @@ public partial class App : Application, IThemeHost
             // Duplo clique no .reacao: o Windows e o Linux passam o caminho na linha de comando; o macOS, por evento.
             if (desktop.Args is [var path, ..])
                 OpenFromSystem(desktop.MainWindow, vm, path);
+            // Windows e Linux: duplo clique com o programa aberto chega pela outra instância.
+            if (Program.Instance is { IsFirst: true } single)
+            {
+                single.Received += path => Dispatcher.UIThread.Post(() =>
+                {
+                    var window = desktop.MainWindow;
+                    if (window.WindowState == WindowState.Minimized)
+                        window.WindowState = WindowState.Normal;
+                    window.Activate();
+                    if (path.Length > 0)
+                        OpenFromSystem(window, vm, path);
+                });
+                single.Listen();
+            }
+
             if (this.TryGetFeature<IActivatableLifetime>() is { } activatable)
                 activatable.Activated += (_, e) =>
                 {

@@ -13,7 +13,7 @@ public sealed class IfcLaterFeaturesTests
     [Fact]
     public void Material_kind_and_strength_go_and_come_back()
     {
-        var timber = new Material("Eucalipto", 1.95e7, 10) { Kind = MaterialKind.Timber };
+        var timber = new Material("Eucalipto", 1.95e7, 10) { Kind = MaterialKind.Timber, Fck = 40e3, Grade = "D40" };
         var steel = new Material("Aço da obra", 2e8, 78.5) { Kind = MaterialKind.Steel, Fy = 300e3, Fu = 420e3 };
         var section = new Section("Barra", 1e-2, 1e-5, 1e-5, 1e-6);
         var model = new StructuralModel();
@@ -25,7 +25,7 @@ public sealed class IfcLaterFeaturesTests
 
         var back = IfcImporter.Import(IfcExporter.Export(model).Text).Model;
         var materials = back.Members.Select(m => m.Material).ToList();
-        Assert.Contains(materials, m => m.Name == "Eucalipto" && m.Kind == MaterialKind.Timber && m.Fy is null);
+        Assert.Contains(materials, m => m.Name == "Eucalipto" && m.Kind == MaterialKind.Timber && m.Fy is null && m.Grade == "D40" && Math.Abs(m.Fck!.Value - 40e3) < 1e-6);
         var s = materials.First(m => m.Name == "Aço da obra");
         Assert.Equal(MaterialKind.Steel, s.Kind);
         Assert.Equal(300e3, s.Fy!.Value, 6);
