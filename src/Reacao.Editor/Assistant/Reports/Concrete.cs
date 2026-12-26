@@ -41,7 +41,8 @@ public static partial class AssistantReports
             [.. q.Summary.Select(l => new BarTotal(Math.Round(l.Diameter * 1000, 1), R(l.Length, 2), R(l.Mass, 1)))]);
         var slabs = flexure.Select(s => new SlabInfo(s.Plate, s.Name, R(s.Thickness * 1000, 1),
             R(s.MdBottomX, 2), R(s.MdBottomY, 2), R(s.MdTopX, 2), R(s.MdTopY, 2),
-            Cm2(s.AsBottomX), Cm2(s.AsBottomY), Cm2(s.AsTopX), Cm2(s.AsTopY), Cm2(s.AsMinBottom), Cm2(s.AsMinTop), s.Error)
+            Cm2(s.AsBottomX), Cm2(s.AsBottomY), Cm2(s.AsTopX), Cm2(s.AsTopY), Cm2(s.AsMinBottom), Cm2(s.AsMinTop),
+            s.Error ?? (s.NeedsCompressionSteel ? "Não atende: pede armadura de compressão (14.6.4.3); aumente a espessura." : null))
         {
             Adotadas = s.Error is null ? Adopted(model, s) : [],
         }).ToList();

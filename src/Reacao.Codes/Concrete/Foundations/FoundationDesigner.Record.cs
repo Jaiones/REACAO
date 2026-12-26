@@ -258,6 +258,7 @@ public static partial class FoundationDesigner
                 var t2 = width > across2 ? SpreadFooting.Tie(Math.Max(p.L2.N, 0), width, across2, d) : null;
                 var asMax = 0.04 * width * f.H;
                 var u = beam is null || bottom is null || top is null || t1 is null || t2 is null || bottom.ExceedsMaximum || top.ExceedsMaximum
+                    || bottom.AsCompression > top.As || top.AsCompression > bottom.As
                     ? double.PositiveInfinity
                     : new[] { vd / shear.VRd2, tau1 / tauRd2, tau2 / tauRd2, Math.Max(bottom.As, top.As) / asMax }.Max();
                 var transverse = t1 is { } x1 && t2 is { } x2 ? (StrutAndTie.TieSteel(x1) + StrutAndTie.TieSteel(x2)) * 1e4 : double.NaN;

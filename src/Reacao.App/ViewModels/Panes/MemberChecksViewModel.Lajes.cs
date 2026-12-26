@@ -152,7 +152,9 @@ public sealed partial class MemberChecksViewModel
 
         foreach (var s in slabs.Where(s => !s.Ok))
             Add(s.Plate, s.Name, "Error", "LAJE_FLEXAO", s.Error!);
-        foreach (var s in slabs.Where(s => s.Ok && !s.MeshOk))
+        foreach (var s in slabs.Where(s => s.NeedsCompressionSteel))
+            Add(s.Plate, s.Name, "Fails", "LAJE_FLEXAO", _l["slab.status.compression"]);
+        foreach (var s in slabs.Where(s => s.Ok && s.MeshUtilization > 1 + 1e-9))
             Add(s.Plate, s.Name, "Fails", "LAJE_MALHA", _l.Format("slab.status.mesh", s.MeshUtilization.ToString("0.00", c)));
         foreach (var r in ribbed.Where(r => !r.Ok))
         {
