@@ -15,7 +15,7 @@ public sealed class FoundationsModuleTests : IDisposable
 
     public void Dispose() => _s.Dispose();
 
-    private FoundationsViewModel Open()
+    private FoundationsViewModel Open(Action<StructuralModel>? setup = null)
     {
         var m = new StructuralModel();
         var steel = new Material("S", 200e6, 0.3, 78.5);
@@ -34,6 +34,7 @@ public sealed class FoundationsModuleTests : IDisposable
         m.AddLoadCase(q);
         m.AddCombination("ELS", (q, 1.0));
         m.AddCombination("ELU", (q, 1.4));
+        setup?.Invoke(m);
         _s.Vm.Session.OpenJson(ModelFile.ToJson(m));
         _s.Vm.Interaction.Selection = SelectionSet.Empty with { Nodes = [1] };
         Assert.True(_s.Vm.Registry.Run("model.foundations"));
@@ -63,7 +64,7 @@ public sealed class FoundationsModuleTests : IDisposable
         var loads = f.Loads.Select(l => new FoundationLoad(l.Name, l.Ultimate, P(l.N), P(l.Ma), P(l.Mb), P(l.Ha), P(l.Hb))).ToList();
         var direct = FoundationDesigner.Footing(1, new FootingData(2.0, 1.6, 0.6, 0.4, 0.2, 0.05, 25, 300), loads);
         Assert.Equal(direct.Checks.Select(c => (c.Title, c.Combination, c.Utilization.ToString("0.00", _s.L.Culture))),
-            f.Checks.Select(c => (c.Item, c.Combination, c.Utilization)));
+            f.Checks.Where(c => c.Item != Cover).Select(c => (c.Item, c.Combination, c.Utilization)));
         Assert.Equal(direct.Checks[0].Trail.ToText(), f.SelectedCheck!.Trail);
         Assert.Equal(_s.L["foundations.ok"], f.Summary);
 
@@ -73,7 +74,7 @@ public sealed class FoundationsModuleTests : IDisposable
         f.CheckCommand.Execute(null);
         var radius = 1.2 / (2 * Math.Sin(Math.PI / 4));
         var cap = FoundationDesigner.PileCapCheck(1, new PileCapData(4, radius, Math.PI / 4, 0.6, 0.4, 0.2, 0.4, 600, 0.05, 25), loads);
-        Assert.Equal(cap.Checks.Select(c => c.Title), f.Checks.Select(c => c.Item));
+        Assert.Equal(cap.Checks.Select(c => c.Title), f.Checks.Where(c => c.Item != Cover).Select(c => c.Item));
         // A janela não pede a altura do aterro: a pendência de aterro não informado vem junto.
         Assert.Equal(cap.Notes.Select(n => n.Message), f.Notes.Where(n => !n.StartsWith("Altura do aterro", StringComparison.Ordinal)));
     }
@@ -98,7 +99,7 @@ public sealed class FoundationsModuleTests : IDisposable
         var weight = 25 * 2.0 * 1.6 * 0.6 + 18 * 0.8 * (2.0 * 1.6 - 0.4 * 0.2);
         var direct = FoundationDesigner.Footing(1, new FootingData(2.0, 1.6, 0.6, 0.4, 0.2, 0.05, 25, 300) { Weight = weight, SoilFriction = 0.3 }, loads);
         Assert.Equal(direct.Checks.Select(c => (c.Title, c.Combination, c.Utilization.ToString("0.00", _s.L.Culture))),
-            f.Checks.Select(c => (c.Item, c.Combination, c.Utilization)));
+            f.Checks.Where(c => c.Item != Cover).Select(c => (c.Item, c.Combination, c.Utilization)));
         var without = FoundationDesigner.Footing(1, new FootingData(2.0, 1.6, 0.6, 0.4, 0.2, 0.05, 25, 300) { Weight = weight }, loads);
         Assert.True(direct.Checks.Count > without.Checks.Count); // o deslizamento só entra com μ
 
@@ -109,6 +110,29 @@ public sealed class FoundationsModuleTests : IDisposable
 
     private double P(string s) => double.Parse(s, _s.L.Culture);
 
+    // Cobrimento contra a Tabela 7.2 da NBR 6118 (contato com o solo): vem do FoundationDesigner.Check, não da fachada da sapata.
+    private const string Cover = "Cobrimento em contato com o solo";
+
+    [Fact]
+    public void Cover_check_uses_the_exposure_class_of_the_model()
+    {
+        // Antes a janela verificava sempre com a CAA II; o cálculo do projeto usava a do critério de concreto.
+        var f = Open(m => m.SetDesignCriterion(new DesignCriterion("Concreto", MaterialKind.CastInPlaceConcrete, new MemberDesign())
+        {
+            Options = new Dictionary<string, string> { [Reacao.Codes.Concrete.ConcreteCriteriaKeys.Exposure] = "4" },
+        }));
+        _s.Vm.RunAnalysisNow();
+        f.FromModelCommand.Execute(null);
+        f.CheckCommand.Execute(null);
+        var need = Reacao.Codes.Concrete.Nbr6118.NominalCover(Reacao.Codes.Concrete.ConcreteKind.Reinforced, Reacao.Codes.Concrete.CoverElement.SoilContact,
+            Reacao.Codes.Concrete.ExposureClass.IV, false);
+        var row = Assert.Single(f.Checks, c => c.Item == Cover);
+        Assert.Equal((need / 0.05).ToString("0.00", _s.L.Culture), row.Utilization);
+        var caa2 = Reacao.Codes.Concrete.Nbr6118.NominalCover(Reacao.Codes.Concrete.ConcreteKind.Reinforced, Reacao.Codes.Concrete.CoverElement.SoilContact,
+            Reacao.Codes.Concrete.ExposureClass.II, false);
+        Assert.True(need > caa2); // a CAA IV pede mais que a II, então o número da linha mudou
+    }
+
     [Fact]
     public void Typed_loads_flag_soil_overload_flexible_footing_and_bad_input()
     {
@@ -116,7 +140,7 @@ public sealed class FoundationsModuleTests : IDisposable
         f.AddLoadCommand.Execute(null);
         f.Loads[0].N = "2000";
         f.CheckCommand.Execute(null);
-        Assert.False(Assert.Single(f.Checks).Ok); // 625 kPa contra 300
+        Assert.False(Assert.Single(f.Checks, c => c.Item != Cover).Ok); // 625 kPa contra 300
         Assert.Contains(f.Notes, n => n.StartsWith("Sem combinação última", StringComparison.Ordinal));
 
         f.H = "0,3"; // (2,0 − 0,4)/3 = 0,53 > 0,3

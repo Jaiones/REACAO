@@ -310,9 +310,9 @@ public sealed class AnalysisModel
             var lastNode = model.Nodes.Count == 0 ? 0 : model.Nodes.Max(n => n.Id);
             var (membrane, bending) = ribs is not null ? (plate.System!.Topping!.Value, (double?)null) : SlabThickness(plate, notes);
             bending = Reduced(plate, bending ?? membrane) ?? bending;
-            if (ribs is not null && plate.StiffnessFactor < 1)
+            if (ribs is not null && plate.StiffnessFactor < 1 && plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck)
             {
-                notes.Add($"Placa {plate.Id}: o fator de rigidez {plate.StiffnessFactor:0.##} vale só na capa; as nervuras ficam com a rigidez inteira.");
+                notes.Add($"Placa {plate.Id}: o fator de rigidez {plate.StiffnessFactor:0.##} não vale nas faixas pré-fabricadas, que ficam com a rigidez inteira.");
             }
             // Alveolar e steel deck: a capa fica com 1/1000 da flexão e da cortante, só para não soltar os nós; a cortante
             // inteira prendia o giro da viga ao lado da viga-mestra e tirava dela 1/4 da carga (ADR 00199).
@@ -703,7 +703,12 @@ public sealed class AnalysisModel
                     {
                         if (stops[q + 1] - stops[q] > tolerance)
                         {
-                            var rib = model.AddMember(new Member(nextMember++, At(stops[q]), At(stops[q + 1]), section, plate.Material) { ConnectionAtStart = ends, ConnectionAtEnd = ends });
+                            // Fator de rigidez da laje (NBR 6118, 15.7.3) também nas nervuras da grelha; as faixas pré-fabricadas ficam inteiras.
+                            var rib = model.AddMember(new Member(nextMember++, At(stops[q]), At(stops[q + 1]), section, plate.Material)
+                            {
+                                ConnectionAtStart = ends, ConnectionAtEnd = ends,
+                                Modifiers = !strips && plate.StiffnessFactor < 1 ? StiffnessModifiers.Bending(plate.StiffnessFactor) : null,
+                            });
                             ids.Add(rib.Id);
                         }
                     }
@@ -832,28 +837,24 @@ public sealed class AnalysisModel
         }
 
         var width = strips.ToDictionary(id => id, id => Width(V(model.GetMember(id).Start)));
-        var horizontal = Math.Abs(Math.Abs(normal.Z) - 1) < 1e-9;
         foreach (var c in model.LoadCases)
         {
             foreach (var load in c.PlatePressures.Where(l => l.Plate == plate.Id))
             {
-                var (dir, sign) = load.Direction switch
+                // Pressão normal: força ao longo da normal da placa (na horizontal, ±Z), decomposta nos eixos globais.
+                var components = load.Direction switch
                 {
-                    ShellLoadDirection.GlobalX => (LoadDirection.GlobalX, 1.0),
-                    ShellLoadDirection.GlobalY => (LoadDirection.GlobalY, 1.0),
-                    ShellLoadDirection.GlobalZ => (LoadDirection.GlobalZ, 1.0),
-                    _ when horizontal => (LoadDirection.GlobalZ, (double)Math.Sign(normal.Z)),
-                    _ => (LoadDirection.LocalX, 0.0),
+                    ShellLoadDirection.GlobalX => new[] { (LoadDirection.GlobalX, 1.0) },
+                    ShellLoadDirection.GlobalY => new[] { (LoadDirection.GlobalY, 1.0) },
+                    ShellLoadDirection.GlobalZ => new[] { (LoadDirection.GlobalZ, 1.0) },
+                    _ => new[] { (LoadDirection.GlobalX, normal.X), (LoadDirection.GlobalY, normal.Y), (LoadDirection.GlobalZ, normal.Z) },
                 };
-                if (sign == 0)
+                foreach (var (dir, factor) in components.Where(c => Math.Abs(c.Item2) > 1e-12))
                 {
-                    notes.Add($"Caso \"{c.Name}\", placa {plate.Id}: pressão normal em laje inclinada por faixas ainda não entra no cálculo.");
-                    continue;
-                }
-
-                foreach (var id in strips)
-                {
-                    c.Add(new MemberUniformLoad(model.GetMember(id), dir, sign * load.Value * width[id]));
+                    foreach (var id in strips)
+                    {
+                        c.Add(new MemberUniformLoad(model.GetMember(id), dir, factor * load.Value * width[id]));
+                    }
                 }
             }
         }
@@ -1125,6 +1126,9 @@ public sealed class AnalysisModel
             }
 
             var cuts = new List<(double T, Node Node)>();
+            // A mesma folga do NO_SOBRE_BARRA da conferência (relativa ao comprimento): nó que ela acusa sobre a barra é
+            // ligado a ela. Com só 10⁻⁶ m, a viga do IFC (Duplex) ficava solta de 16 nós da malha da laje na borda.
+            var near = Math.Max(tolerance, 1e-6 * length + Validation.ModelValidator.GeometricTolerance);
             foreach (var n in model.Nodes)
             {
                 if (ReferenceEquals(n, m.Start) || ReferenceEquals(n, m.End))
@@ -1134,7 +1138,7 @@ public sealed class AnalysisModel
 
                 var p = new Vector3(n.X, n.Y, n.Z) - a;
                 var t = Vector3.Dot(p, axis) / (length * length);
-                if (t > tolerance / length && t < 1 - tolerance / length && (p - axis * t).Length <= tolerance)
+                if (t > near / length && t < 1 - near / length && (p - axis * t).Length <= near)
                 {
                     cuts.Add((t, n));
                 }

@@ -428,6 +428,19 @@ public class NonlinearTests
         model.AddSupport(new Support(top, new[] { false, false, false, true, true, true }));
         var lc = new LoadCase("π").Add(aboutY ? new SupportDisplacement(top, Ry: Math.PI) : new SupportDisplacement(top, Rx: Math.PI));
 
+        if (aboutY)
+        {
+            // No eixo forte, o W4X13 solto flamba lateralmente com torção muito antes do semicírculo
+            // (M_cr ≈ (π/L)·√(E·Iz·G·J) ≈ 430 contra π·E·Iy/L ≈ 10 300): o controle de carga acusa e para.
+            var unstable = Assert.Throws<InvalidOperationException>(() => LargeDisplacementAnalysis.Run(model, lc, steps: 40));
+            Assert.Equal("GRANDES_EQUILIBRIO_INSTAVEL", unstable.GetDiagnostic().Code);
+            // Travado fora do plano, como o modelo plano do SAP2000.
+            foreach (var node in nodes[1..^1])
+            {
+                model.AddSupport(new Support(node, new[] { false, true, false, true, false, true }));
+            }
+        }
+
         var last = LargeDisplacementAnalysis.Run(model, lc, steps: 40)[^1];
 
         var d = last.Displacements[top.Id];
@@ -1319,5 +1332,44 @@ public class NonlinearTests
         var tip = LargeDisplacementAnalysis.Run(model, load, steps: 40, tolerance: suggestion, maxIterations: 100)[^1].Displacements[n + 1];
         Near(-1, tip.Ux, absolute: 1e-6);
         Near(0, tip.Uz, absolute: 1e-6);
+    }
+
+    /// <summary>
+    /// Balanço perfeito com carga axial (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., art. 2.1:
+    /// P_cr = π²·EI/(4L²)). Abaixo da crítica, o controle de carga devolve o pilar reto. Acima dela, o Newton ainda acha o
+    /// pilar reto, que é equilíbrio instável: a análise para com GRANDES_EQUILIBRIO_INSTAVEL e diz entre quais fatores de
+    /// carga está a crítica (achado da ponte OpenSees nas terças Ue: resultado acima da crítica sem aviso).
+    /// </summary>
+    [Theory]
+    [InlineData(0.9, false)]
+    [InlineData(1.3, true)]
+    public void Equilibrio_acima_da_carga_critica_para_com_aviso(double ratio, bool unstable)
+    {
+        const int n = 8;
+        var model = StructuralModel.Plane();
+        var nodes = Enumerable.Range(0, n + 1).Select(k => model.AddPlaneNode(k + 1, 0, 1.0 * k / n)).ToArray();
+        for (var k = 0; k < n; k++)
+        {
+            model.AddMember(new Member(k + 1, nodes[k], nodes[k + 1], Section.Plane("p", 1e4, 1), new Material("m", 1)));
+        }
+
+        model.AddSupport(Support.Fixed(nodes[0]));
+        var critical = Math.PI * Math.PI / 4;
+        var load = new LoadCase("P").Add(new NodalLoad(nodes[^1], Fz: -ratio * critical));
+
+        if (!unstable)
+        {
+            var steps = LargeDisplacementAnalysis.Run(model, load, steps: 5);
+            Near(0, steps[^1].Displacements[n + 1].Ux, absolute: 1e-9);
+            return;
+        }
+
+        var error = Assert.Throws<InvalidOperationException>(() => LargeDisplacementAnalysis.Run(model, load, steps: 5));
+        var diagnostic = error.GetDiagnostic();
+        Assert.Equal("GRANDES_EQUILIBRIO_INSTAVEL", diagnostic.Code);
+        double Arg(string name) => Convert.ToDouble(diagnostic.Arguments.Single(a => a.Name == name).Value);
+        // Crítica em 1/1,3 = 0,77 da carga: entre o 3º passo (0,6) e o 4º (0,8).
+        Assert.InRange(1 / ratio, Arg("fatorEstavel"), Arg("fator"));
+        Assert.Equal(1.0, Arg("direcoes"));
     }
 }

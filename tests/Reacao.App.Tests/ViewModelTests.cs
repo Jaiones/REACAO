@@ -65,12 +65,12 @@ public class RibbonViewModelTests
     public void Future_commands_show_with_version_tag_and_disabled()
     {
         using var s = new Shell();
-        s.Vm.Ribbon.Select(RibbonTab.Results);
-        var steel = s.Vm.Ribbon.SelectedTab!.Groups.SelectMany(g => g.Items).Single(b => b.Id == "design.coldFormed");
-        Assert.True(steel.IsPlanned);
-        Assert.Equal("v0.6", steel.VersionTag);
-        Assert.False(steel.RunCommand.CanExecute(null));
-        Assert.Contains("v0.6", steel.Tooltip);
+        s.Vm.Ribbon.Select(RibbonTab.View);
+        var revit = s.Vm.Ribbon.SelectedTab!.Groups.SelectMany(g => g.Items).Single(b => b.Id == "revit.link");
+        Assert.True(revit.IsPlanned);
+        Assert.Equal("v1.0", revit.VersionTag);
+        Assert.False(revit.RunCommand.CanExecute(null));
+        Assert.Contains("v1.0", revit.Tooltip);
     }
 
     [Fact]
@@ -89,13 +89,16 @@ public class RibbonViewModelTests
     }
 
     [Fact]
-    public void In_development_commands_explain_why_they_are_disabled()
+    public async Task Temperature_button_starts_the_member_load_tool_with_temperature()
     {
+        // Antes ficava apagado como "Em desenvolvimento", embora a carga de temperatura em barra já existisse.
         using var s = new Shell();
-        var node = s.Vm.Ribbon.Tabs.Single(t => t.Tab == Reacao.App.Commands.RibbonTab.Loads).Groups.SelectMany(g => g.Items).Single(b => b.Id == "loads.thermal");
-        Assert.False(node.IsEnabled);
-        Assert.Null(node.VersionTag);
-        Assert.EndsWith("\nEm desenvolvimento para a v0.2.", node.Tooltip);
+        await s.Vm.OpenExampleAsync();
+        var button = s.Vm.Ribbon.Tabs.Single(t => t.Tab == Reacao.App.Commands.RibbonTab.Loads).Groups.SelectMany(g => g.Items).Single(b => b.Id == "loads.thermal");
+        Assert.True(button.IsEnabled);
+        Assert.True(s.Vm.Registry.Run("loads.thermal"));
+        Assert.Equal(Reacao.App.ViewModels.ToolMode.MemberLoad, s.Vm.Interaction.Tool);
+        Assert.Equal(Reacao.Editor.Editing.MemberLoadType.Temperature, s.Vm.Tools.Options.LoadType);
     }
 
     [Fact]
@@ -192,8 +195,9 @@ public class CommandSearchTests
         Assert.Equal("en-US", s.L.Language);
         Assert.False(s.Vm.Search.IsOpen);
 
-        s.Vm.Search.Query = "Steel";
-        Assert.False(s.Vm.Search.RunSelected());   // previsto para a v0.4
+        s.Vm.Search.Query = "Revit";
+        s.Vm.Search.Selected = s.Vm.Search.Results.Single(r => r.Button.Id == "revit.link");
+        Assert.False(s.Vm.Search.RunSelected());   // previsto para a v1.0
     }
 }
 

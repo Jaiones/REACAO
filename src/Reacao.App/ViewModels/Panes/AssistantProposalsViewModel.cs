@@ -295,6 +295,17 @@ public sealed partial class AssistantProposalsViewModel : Document
             AllApproved?.Invoke(card.Proposal);
     }
 
+    /// <summary>Recusa em silêncio as pendentes de <paramref name="client"/> (uma proposta nova substitui a anterior).</summary>
+    public void Withdraw(string client)
+    {
+        foreach (var p in _inbox.Pending.Where(p => p.Client == client).ToList())
+        {
+            _inbox.Reject(p.Id);
+            if (Cards.FirstOrDefault(c => c.Proposal == p) is { } card)
+                Cards.Remove(card);
+        }
+    }
+
     internal void Reject(ProposalCard card)
     {
         _inbox.Reject(card.Proposal.Id);

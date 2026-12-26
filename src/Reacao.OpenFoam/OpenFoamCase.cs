@@ -672,6 +672,18 @@ public static class OpenFoamCaseBuilder
     }
 
     // Pressão média de cada pano a cada iteração (postProcessing/pano_<n>/0/surfaceFieldValue.dat), lida pela F.3.
+    /// <summary>
+    /// Iterações entre gravações dos campos (só a última fica, purgeWrite 1): se o computador desligar ou reiniciar no
+    /// meio, o "Continuar cálculo" ou um <c>startFrom latestTime</c> à mão retomam dali. Na malha média do galpão de
+    /// 15 × 40 m (1,4 milhão de células) uma rodada caiu na iteração 223 de 800 sem nada gravado (26/12).
+    /// </summary>
+    internal const int WriteEvery = 100;
+
+    /// <summary>Maior divisor de <paramref name="iterations"/> até <see cref="WriteEvery"/>, para a última iteração também ser gravada.</summary>
+    /// <remarks>Sem divisor de 10 para cima (número primo acima de 100, por exemplo), grava só no fim.</remarks>
+    internal static int WriteInterval(int iterations) =>
+        Enumerable.Range(1, Math.Min(iterations, WriteEvery)).Last(d => iterations % d == 0) is var d && d >= 10 ? d : iterations;
+
     private static string ControlDict(OpenFoamLine line, int end, IEnumerable<string> patches, double h)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(end, 10);
@@ -707,7 +719,7 @@ public static class OpenFoamCaseBuilder
             endTime {{end}};
             deltaT 1;
             writeControl timeStep;
-            writeInterval {{end}};
+            writeInterval {{WriteInterval(end)}};
             purgeWrite 1;
             writeFormat ascii;
             writePrecision 8;

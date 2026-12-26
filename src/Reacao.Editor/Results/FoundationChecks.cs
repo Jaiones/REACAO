@@ -1,3 +1,4 @@
+using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
@@ -22,7 +23,7 @@ public static class FoundationChecks
             return [];
         var forces = new ResultDesignForces(set);
         return model.Foundations.OrderBy(f => f.Id)
-            .Select(f => new FoundationCheck(f, f.Columns.Count > 0 ? f.Columns[0].Node : 0, FoundationDesigner.Check(f, Loads(f, set, forces), XY(model))))
+            .Select(f => new FoundationCheck(f, f.Columns.Count > 0 ? f.Columns[0].Node : 0, FoundationDesigner.Check(f, Loads(f, set, forces), XY(model), Criteria(model.DesignCriteria))))
             .ToList();
     }
 
@@ -41,6 +42,20 @@ public static class FoundationChecks
             .Where(x => FoundationDesigner.Check(x.f, x.loads, XY(model)).Status == CheckStatus.Fails)
             .Select(x => FoundationDesigner.Resize(x.f, x.loads, XY(model)))
             .ToList();
+    }
+
+    /// <summary>Critério do concreto do modelo (CAA do cobrimento); o padrão se não houver ou estiver inválido.</summary>
+    public static ConcreteCriteria Criteria(IEnumerable<DesignCriterion> criteria)
+    {
+        var criterion = criteria.FirstOrDefault(c => c.Material is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete);
+        try
+        {
+            return criterion?.Options is { } o ? ConcreteCriteria.FromOptions(o) : ConcreteCriteria.Default;
+        }
+        catch (FormatException)
+        {
+            return ConcreteCriteria.Default;
+        }
     }
 
     private static Func<int, (double X, double Y)> XY(StructuralModel model) =>

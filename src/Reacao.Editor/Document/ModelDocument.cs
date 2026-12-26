@@ -131,6 +131,12 @@ public sealed record ModelDocument
     public ImmutableList<LoadReductionFloor> LoadReductionFloors { get; init; } = ImmutableList<LoadReductionFloor>.Empty;
 
     /// <summary>
+    /// Nível das correções contra a segurança com que o projeto foi conferido (formato 50, ADR 0274). Projeto novo nasce no
+    /// nível atual; o aberto de arquivo fica com o do arquivo (nulo nos antigos) até alguém refazer a conferência.
+    /// </summary>
+    public int? SavedFixLevel { get; init; } = SafetyFixLevel.Current;
+
+    /// <summary>
     /// Escolhas de análise do projeto: o motor oficial (formato 5, ADR 0048) e P-Delta, modal e flambagem (formato
     /// 7, ADR 0050). É o <see cref="AnalysisSettings"/> do núcleo, mas sem as referências a casos de carga
     /// (<see cref="ModalSettings.MassFromLoads"/>, <see cref="ModalSettings.StiffnessCase"/> e

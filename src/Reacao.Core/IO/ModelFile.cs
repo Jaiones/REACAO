@@ -178,6 +178,15 @@ namespace Reacao.Core.IO;
 /// 6.12), omitida quando é falsa; os pisos continuam em <c>loadReductionFloors</c> (formato 15).
 /// </para>
 /// <para>
+/// Versão 50 (ADR 0274): nível das correções contra a segurança com que o projeto foi conferido (<c>fixLevel</c>),
+/// omitido quando nulo; gravar repete o valor lido, nunca o nível atual.
+/// </para>
+/// <para>
+/// Versão 51 (ADR 0275): armadura negativa (<c>negativeRebar</c>, m²/m), cobrimento dela (<c>negativeCover</c>, m) e
+/// armadura transversal (<c>transverseRebar</c>, m²/m) no <c>slabSystem</c>, para o momento negativo e a punção da laje
+/// mista; omitidos quando nulos.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -185,7 +194,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 49;
+    public const int FormatVersion = 51;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -321,6 +330,7 @@ public static class ModelFile
                 .Where(c => model.FindNode(c.Node) is not null && (c is ColumnBaseConnection || c.SupportingMember == 0 ? [c.SupportedMember] : new[] { c.SupportingMember, c.SupportedMember }).Concat((c as GenericConnection)?.OtherMembers ?? []).All(id => model.FindMember(id) is not null))
                 .Select(ConnectionDto.From).ToList() is { Count: > 0 } connections ? connections : null,
             LoadReductionFloors = model.LoadReductionFloors.Count == 0 ? null : model.LoadReductionFloors.OrderByDescending(f => f.Elevation).ToList(),
+            FixLevel = model.SavedFixLevel,
             Assistant = model.AssistantLog.Count == 0 ? null : model.AssistantLog.ToList(),
             BracingPairs = model.BracingPairs.Count == 0 ? null : model.BracingPairs.Select(p => new[] { p.MemberA, p.MemberB }).ToList(),
             DesignCriteria = model.DesignCriteria.Count == 0
@@ -361,6 +371,7 @@ public static class ModelFile
                     RibSpacing = sys.RibSpacing, RibWidth = sys.RibWidth, TotalHeight = sys.TotalHeight, Topping = sys.Topping,
                     Filler = sys.Filler, Product = sys.Product, Composite = sys.Composite ? true : null,
                     InertiaPerMeter = sys.InertiaPerMeter, SelfWeight = sys.SelfWeight, StripWidth = sys.StripWidth,
+                    NegativeRebar = sys.NegativeRebar, NegativeCover = sys.NegativeCover, TransverseRebar = sys.TransverseRebar,
                 } : null,
                 Regions = x.Regions is { Count: > 0 } regions
                     ? regions.Select(r => new SlabRegionDto { Kind = r.Kind, Outline = r.Outline.Select(Full).ToArray(), Thickness = r.Thickness, Offset = r.Offset }).ToList()
@@ -658,6 +669,7 @@ public static class ModelFile
                         RibSpacing = sys.RibSpacing, RibWidth = sys.RibWidth, TotalHeight = sys.TotalHeight, Topping = sys.Topping,
                         Filler = sys.Filler, Product = sys.Product, Composite = sys.Composite ?? false,
                         InertiaPerMeter = sys.InertiaPerMeter, SelfWeight = sys.SelfWeight, StripWidth = sys.StripWidth,
+                    NegativeRebar = sys.NegativeRebar, NegativeCover = sys.NegativeCover, TransverseRebar = sys.TransverseRebar,
                     } : null,
                     Regions = x.Regions?.Select(r => new SlabRegion(r.Kind, r.Outline.Select(Vector).ToList()) { Thickness = r.Thickness, Offset = r.Offset }).ToList(),
                     StiffnessFactor = x.StiffnessFactor ?? 1,
@@ -1025,6 +1037,9 @@ public static class ModelFile
                 model.LoadReductionFloors = floors;
             }
 
+            model.SavedFixLevel = file.FixLevel is not { } level ? null
+                : level >= 0 ? level : throw new InvalidDataException($"Nível de correções (fixLevel) negativo: {level}.");
+
             foreach (var p in file.BracingPairs ?? new())
             {
                 if (p.Length != 2)
@@ -1301,6 +1316,9 @@ public static class ModelFile
         /// <summary>Uso de cada piso na redução da NBR 6120 (formato 15).</summary>
         public List<LoadReductionFloor>? LoadReductionFloors { get; set; }
 
+        /// <summary>Nível das correções contra a segurança (formato 50); omitido quando nulo.</summary>
+        public int? FixLevel { get; set; }
+
         /// <summary>Bloco provisório da interface (ADR 0021), só lido; nunca gravado.</summary>
         public LegacyProjectDto? Projeto { get; set; }
 
@@ -1399,6 +1417,9 @@ public static class ModelFile
         public double? InertiaPerMeter { get; set; }
         public double? SelfWeight { get; set; }
         public double? StripWidth { get; set; }
+        public double? NegativeRebar { get; set; }
+        public double? NegativeCover { get; set; }
+        public double? TransverseRebar { get; set; }
     }
 
     private sealed class SlabRegionDto

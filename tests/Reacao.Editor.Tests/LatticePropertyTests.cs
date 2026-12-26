@@ -74,9 +74,33 @@ public sealed class LatticePropertyTests(ITestOutputHelper output)
         return (ModelBridge.FromModel(model), truss, $"{text}, {chord}, {web}");
     }
 
-    private sealed record Outcome(ModelDocument Doc, Dictionary<int, MemberCheckResult> Bars, IReadOnlyList<TubeJointResult> Joints);
+    /// <summary>Passarela gerada, com o piso, a multidão e o vento de lado; a multidão toda chega aos apoios.</summary>
+    internal static (ModelDocument Doc, bool Truss, string Text) Walkway(int seed)
+    {
+        var r = new Random(seed);
+        double U(double a, double b, int digits = 1) => Math.Round(a + (b - a) * r.NextDouble(), digits);
+        var (pattern, span, panels, height, width) = (Pick(r, TrussPattern.Pratt, TrussPattern.Howe, TrussPattern.Warren), U(10, 30), 2 * r.Next(3, 7), U(1.2, 3), U(1.2, 4));
+        var (chord, web) = Pick(r, ("Tubo Ø 139,70 x 6,35", "Tubo Ø 88,90 x 4,75"), ("Tubo 100 x 100 x 6,35", "Tubo 60 x 60 x 3,00"));
+        var (deck, crowd, wind) = (U(0.5, 2), U(3, 5), U(0.1, 1));
+        var doc = GeneratorEdits.Walkway(new Vec3(0, 0, 0), pattern, span, panels, height, width, S(chord), S(web), S("W 150 x 13,0"), SteelGrades.A572Grade50.ToCoreMaterial(), deck, crowd)
+            .Apply(ModelDocument.Empty());
+        var model = ModelBridge.ToModel(doc);
+        var (g, q) = (model.LoadCases[0], model.LoadCases[1]);
+        var loaded = q.UniformLoads.Sum(l => l.Value * l.Member.Length);
+        Assert.Equal(-crowd * span * width, loaded, 6);
+        var w = new LoadCase("V") { Nature = LoadNature.Variable };
+        foreach (var n in model.Nodes.Where(n => n.Y < 1e-6))
+            w.Add(new NodalLoad(n, 0, wind, 0));
+        model.AddLoadCase(w);
+        model.AddCombination(new LoadCombination("ELU 1", [new(g, 1.35), new(q, 1.5)]));
+        model.AddCombination(new LoadCombination("ELU 2", [new(g, 1), new(w, 1.4)]));
+        model.AddCombination(new LoadCombination("ELU 3", [new(g, 1.35), new(q, 0.9), new(w, -1.4)]));
+        return (ModelBridge.FromModel(model), false, $"passarela {pattern} {span} × {width} × {height} m, {panels} painéis, piso {deck}, multidão {crowd}, vento {wind}, {chord}");
+    }
 
-    private static Outcome Check(ModelDocument doc, bool symmetric = false)
+    internal sealed record Outcome(ModelDocument Doc, Dictionary<int, MemberCheckResult> Bars, IReadOnlyList<TubeJointResult> Joints);
+
+    internal static Outcome Check(ModelDocument doc, bool symmetric = false)
     {
         if (symmetric)
             doc = doc with { Combinations = doc.Combinations.RemoveAll(c => c.Name != "ELU 1") };
@@ -86,7 +110,7 @@ public sealed class LatticePropertyTests(ITestOutputHelper output)
         Assert.True(errors.Count == 0, string.Join("; ", errors));
         foreach (var c in model.LoadCases)
         {
-            var sum = c.NodalLoads.Aggregate(new Vector3(0, 0, c.IncludeSelfWeight ? -model.Members.Sum(m => m.Material.UnitWeight * m.Section.Area * m.Length) : 0), (a, l) => a + new Vector3(l.Fx, l.Fy, l.Fz));
+            var sum = c.NodalLoads.Aggregate(new Vector3(0, 0, c.UniformLoads.Sum(l => l.Value * l.Member.Length) + (c.IncludeSelfWeight ? -model.Members.Sum(m => m.Material.UnitWeight * m.Section.Area * m.Length) : 0)), (a, l) => a + new Vector3(l.Fx, l.Fy, l.Fz));
             var state = set.States.Single(x => x.Name == c.Name).State!;
             var reactions = model.Supports.Select(x => state.Reaction(x.Node.Id)).Aggregate(Vector3.Zero, (a, x) => a + new Vector3(x.Fx, x.Fy, x.Fz));
             Assert.True((sum + reactions).Length < 1e-6 * (1 + sum.Length), $"{c.Name}: cargas {sum} e reações {reactions}");
@@ -170,7 +194,12 @@ public sealed class LatticePropertyTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Trelica_e_torre_sorteadas()
+    public void Trelica_e_torre_sorteadas() => Each(Lattice);
+
+    [Fact]
+    public void Passarela_sorteada() => Each(Walkway);
+
+    private void Each(Func<int, (ModelDocument, bool, string)> make)
     {
         var failures = new System.Collections.Concurrent.ConcurrentBag<string>();
         Parallel.For(First, First + Seeds, new ParallelOptions { MaxDegreeOfParallelism = 4 }, seed =>
@@ -178,7 +207,7 @@ public sealed class LatticePropertyTests(ITestOutputHelper output)
             var text = "";
             try
             {
-                (var doc, var truss, text) = Lattice(seed);
+                (var doc, var truss, text) = make(seed);
                 foreach (var e in Problems(seed, doc, truss).Take(8))
                     failures.Add($"semente {seed} ({text}): {e}");
             }

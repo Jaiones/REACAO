@@ -45,4 +45,17 @@ public sealed class CrossingNodeTests
         var truss = DrawEdits.AddMember(V(5, -5), V(5, 5), SampleModels.W, SampleModels.Steel, MemberKind.Truss, MemberRole.Brace, nodeAtCrossings: true).Apply(Beam());
         Assert.Equal(2, truss.Members.Count);
     }
+
+    /// <summary>
+    /// A barra que encosta na viga com a ponta a 0,3 mm do eixo dela se liga pela própria ponta. Antes nascia outro nó no eixo e
+    /// sobrava um toco de 0,3 mm, tão rígido que o cálculo dizia "mecanismo" (galpão de uma água com pilaretes de oitão).
+    /// </summary>
+    [Fact]
+    public void Member_end_a_hair_off_the_beam_axis_becomes_the_shared_node()
+    {
+        var d = DrawEdits.AddMember(V(2, 5), V(2, 0.0003), SampleModels.W, SampleModels.Steel, nodeAtCrossings: true).Apply(Beam());
+        Assert.Equal(3, d.Members.Count);
+        Assert.Equal(4, d.Nodes.Count);
+        Assert.All(d.Members.Values, m => Assert.True(m.Length > 1));
+    }
 }

@@ -114,6 +114,7 @@ public sealed class FileRoundTripAuditTests
         m.WindTunnel = [new WindTunnelDirection(0, "v2406", 32.5, new WindTunnelMesh(0.8, 120, 60, 30, 3), [new(panel.Id, -0.6, 0.02)])];
         m.ProfileDefinitions = [new ProfileDefinition("CX 100", "rhs", new Dictionary<string, double> { ["h"] = 0.1, ["b"] = 0.1, ["t"] = 0.004 })];
         m.LoadReductionFloors = [new LoadReductionFloor(3, "escritorio", true)];
+        m.SavedFixLevel = SafetyFixLevel.Current;
         m.Criteria = new ProjectCriteria { Code = Reacao.Codes.Nbr.Nbr8681.Edition2025.Id, Level = CriteriaLevel.Basic };
         m.AddAssistantEntry(new AssistantEntry(new DateTime(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc), "Claude", "abc123", "pôr carga", [new("nó 1", "—", "F = (0; 0; -5) kN")]));
         m.AddView(new ModelView("Cobertura", ModelViewKind.Plan));

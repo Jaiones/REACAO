@@ -86,7 +86,7 @@ public sealed class ResultsCoherenceTests : IDisposable
 
             var pending = expected.Values.Count(k => k == Kind.Pending);
             var notChecked = expected.Values.Count(k => k == Kind.NotChecked);
-            if (pending > 0 != pane.Pendencies.Contains(s.L.Format("pend.pending", pending), StringComparison.Ordinal))
+            if (pending > 0 != pane.Pendencies.Contains(s.L.Format("pend.pendingWhich", pending, "", "").Split(" (")[0], StringComparison.Ordinal))
                 bad.Add($"{group}: painel de pendências não diz {pending} com pendência: \"{pane.Pendencies}\"");
             if (notChecked > 0 != pane.Pendencies.Contains(s.L.Format("pend.notChecked", notChecked), StringComparison.Ordinal))
                 bad.Add($"{group}: painel de pendências não diz {notChecked} não verificada(s): \"{pane.Pendencies}\"");

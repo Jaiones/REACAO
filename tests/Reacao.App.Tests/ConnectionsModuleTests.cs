@@ -218,8 +218,8 @@ public sealed class ConnectionsModuleTests : IDisposable
         c.Shear = "210";
         c.CheckCommand.Execute(null);
         Assert.Equal("", c.Error);
-        // VS 450 × 51: t_w = 6,3 mm; CS 300 × 62: t_f = 9,5 mm (ABNT NBR 5884:2013, Tabelas B.1 e B.3).
-        var direct = DoubleAngleDesign.Check((DoubleAngleConnection)Only(), 0.0063, "MR250", 0.0095, "MR250", 210);
+        // VS 450 × 51: d = 450 mm, t_w = 6,3 mm; CS 300 × 62: t_f = 9,5 mm (ABNT NBR 5884:2013, Tabelas B.1 e B.3).
+        var direct = DoubleAngleDesign.Check((DoubleAngleConnection)Only(), 0.0063, "MR250", 0.0095, "MR250", 210, beamDepth: 0.450);
         Assert.Contains(direct.ToText().Split('\n')[0], c.CheckResult);
         Assert.StartsWith(direct.Verdict!.Ok ? "Atende" : "Não atende", c.CheckResult);
 

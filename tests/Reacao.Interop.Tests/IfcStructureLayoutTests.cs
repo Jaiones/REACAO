@@ -218,4 +218,26 @@ public class IfcStructureLayoutTests
         Assert.All(layout.Beams, b => Assert.True(b.Length >= 0.3, $"viga de {b.Length} m"));
         Assert.Single(layout.Beams.SelectMany(b => new[] { (b.X1, b.Y1), (b.X2, b.Y2) }).Where(p => p.Item2 == 4 && p.Item1 > 1.9 && p.Item1 < 2.3).Distinct());
     }
+
+    /// <summary>
+    /// Salão de 15 × 10 m só com as paredes de fora: o pano não tem parede dentro para virar viga, então entra a grade de
+    /// vigas em linhas igualmente espaçadas até 5 m (x = 5 e 10, y = 5), com pilar nos cruzamentos e seis lajes de 5 × 5 m.
+    /// </summary>
+    [Fact]
+    public void Open_hall_gets_a_grid_of_beams_and_columns()
+    {
+        static IfcPlanWall W(double x1, double y1, double x2, double y2) => new("Térreo", null, x1, y1, x2, y2, 0.2) { Height = 3 };
+        var plan = new IfcPlan([new IfcPlanStorey("Térreo", 0)], [], [])
+        {
+            Walls = [W(0, 0, 15, 0), W(0, 10, 15, 10), W(0, 0.1, 0, 9.9), W(15, 0.1, 15, 9.9)],
+        };
+
+        var layout = IfcStructureLayout.Propose(plan);
+
+        Assert.Contains(layout.Warnings, w => w.Contains("grade", StringComparison.Ordinal));
+        Assert.Contains(layout.Columns, c => Math.Abs(c.X - 5) < 1e-6 && Math.Abs(c.Y - 5) < 1e-6);
+        Assert.Contains(layout.Columns, c => Math.Abs(c.X - 10) < 1e-6 && Math.Abs(c.Y - 5) < 1e-6);
+        Assert.Equal(6, layout.Slabs.Count);
+        Assert.All(layout.Slabs, x => Assert.Equal(5, x.ShortSpan, 6));
+    }
 }

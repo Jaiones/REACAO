@@ -70,11 +70,37 @@ public sealed class DeckSlabChecksTests
         Assert.Equal(6 * expected, built.PlateRibs[1].Sum(M), 0.02 * 6 * expected);
         Assert.True(M(result.MemberId) >= expected);
 
+        // Flecha da faixa de dentro só com a variável Q: 5·q·b·L⁴/(384·E·I), com I = InertiaPerMeter·b (Martha, cap. 3);
+        // a faixa que governa vem com a verificação de L/350 (NBR 8800:2024, N.3.2.2).
+        var delta = Math.Abs(forces.CaseDeflectionLocal(inner, "Q")!.Value.Z);
+        Assert.Equal(5 * Q * L * L * L * L / (384 * E * 1.1e-4), delta, 0.05 * delta);
+        var deflection = result.Checks.Single(c => c.Id == "nbr8800.lajemista.flecha");
+        Assert.Equal(Math.Abs(forces.CaseDeflectionLocal(result.MemberId, "Q")!.Value.Z) / (L / 350), deflection.Utilization, 9);
+
         // No memorial, a laje mista entra no quadro com a trilha.
         var doc = Reacao.Editor.Reports.ProjectMemorial.Build(model, set, Reacao.Codes.Memorial.ApostilaLevel.Technical);
         var element = Assert.Single(doc.Elements, e => e.Group == Reacao.Editor.Reports.ProjectMemorial.DeckGroup);
         Assert.StartsWith("Laje L1 (MF-50", element.Name, StringComparison.Ordinal);
         Assert.NotEmpty(element.Checks);
         Assert.Contains("<caption>Lajes mistas (steel deck)</caption>", doc.ToHtml(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Forca_no_no_dentro_da_laje_tem_a_puncao_verificada()
+    {
+        // Força de 20 kN num nó no meio da laje (caso Q, fator 1,5): a punção sai com F_Sd = 30 kN (N.3.1.4); sem força
+        // concentrada, fica só a nota.
+        var model = Deck();
+        var plain = AnalysisRunner.Run(ModelBridge.FromModel(model), 1, TestContext.Current.CancellationToken);
+        Assert.Contains(Assert.Single(SlabChecks.SteelDeck(model, plain)).Result!.Notes, n => n.Id == "LAJE_MISTA_PUNCAO");
+
+        var node = model.AddNode(9, L / 2, 1.2, 0);
+        model.LoadCases[0].Add(new NodalLoad(node, Fz: -20));
+        var set = AnalysisRunner.Run(ModelBridge.FromModel(model), 1, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(set.Messages, x => x.Severity == MessageSeverity.Error);
+        var result = Assert.Single(SlabChecks.SteelDeck(model, set)).Result!;
+        var punching = result.Checks.Single(c => c.Id == "nbr8800.lajemista.puncao");
+        Assert.Contains(punching.Trail.Symbols, x => x.Name == "F_Sd" && Math.Abs(x.Value - 30) < 1e-9);
+        Assert.Contains("nó 9", punching.Trail.Comment, StringComparison.Ordinal);
     }
 }

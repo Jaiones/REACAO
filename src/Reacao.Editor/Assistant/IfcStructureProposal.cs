@@ -255,8 +255,10 @@ public static class IfcStructureProposal
     {
         bool At(double x, double y) => Math.Abs(x - c.X) < Near && Math.Abs(y - c.Y) < Near;
         var beams = layout.Beams.Where(b => Math.Abs(b.Z - c.Top) < Near && (At(b.X1, b.Y1) || At(b.X2, b.Y2))).ToList();
+        // cada laje reparte a área entre os pilares do contorno dela (não entre os cantos: canto sem pilar é viga em viga)
+        bool Pillar((double X, double Y) p) => layout.Columns.Any(o => Math.Abs(o.X - p.X) < Near && Math.Abs(o.Y - p.Y) < Near && Math.Abs(o.Top - c.Top) < Near);
         var area = layout.Slabs.Where(s => Math.Abs(s.Z - c.Top) < Near && s.Outline.Any(p => At(p.X, p.Y)))
-            .Sum(s => Area(s.Outline) / s.Outline.Count);
+            .Sum(s => Area(s.Outline) / Math.Max(1, s.Outline.Count(Pillar)));
         if (!(area > 0))
         {
             var half = beams.Sum(b => b.Length / 2) / 2;
@@ -268,7 +270,9 @@ public static class IfcStructureProposal
             : directions.Count == 3 || (directions.Count == 2 && Math.Abs(Math.Abs(directions[0] - directions[1]) - Math.PI) < 0.1) ? ColumnPosition.Edge
             : ColumnPosition.Corner;
         var above = layout.Columns.Count(o => o != c && Math.Abs(o.X - c.X) < Near && Math.Abs(o.Y - c.Y) < Near && o.Bottom >= c.Top - Near);
-        var (w, h) = PreDesign.Column(area, above, fck, position);
+        // esbeltez: λ = 3,46·ℓ/b até 90 (limite do pilar-padrão com curvatura aproximada), com ℓ a altura do lance
+        var slender = Math.Ceiling(3.46 * (c.Top - c.Bottom) / 90 / 0.05 - 1e-9) * 0.05;
+        var (w, h) = PreDesign.Column(area, above, fck, position, width: slender > 0.19 ? slender : null);
         return Ret(w, h);
     }
 

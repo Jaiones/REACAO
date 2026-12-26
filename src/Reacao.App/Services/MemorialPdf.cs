@@ -226,6 +226,12 @@ public static partial class MemorialPdf
         private float _y;
         private int _page;
         private readonly List<int> _chapterPages = [];
+        private int _chapterIndex;
+
+        // Títulos dos elementos (h3 das verificações por extenso): a linha da tabela com o mesmo elemento leva até ele.
+        private Dictionary<string, string> _elements = [];
+        private readonly HashSet<string> _placed = [];
+        private bool _hasContents;
 
         /// <summary>Página de cada capítulo (h2), na ordem.</summary>
         public IReadOnlyList<int> ChapterPages => _chapterPages;
@@ -245,6 +251,8 @@ public static partial class MemorialPdf
         {
             NewPage();
             var cover = blocks.Any(x => x is CoverEnd); // HTML sem capa começa direto no texto
+            _hasContents = cover && TocPages > 0;
+            _elements = ElementTargets(blocks);
             for (var i = 0; i < blocks.Count; i++)
             {
                 var b = blocks[i];
@@ -264,8 +272,27 @@ public static partial class MemorialPdf
                         // Título não fica sozinho no pé da página, nem separado da figura que vem logo depois.
                         Space(h.Level == 3 ? 6 : 12, size * 2.6f + (i + 1 < blocks.Count && blocks[i + 1] is Figure next ? FigureHeight(next.Svg) : 0));
                         if (h.Level == 2)
+                        {
                             _chapterPages.Add(_page);
-                        Text(h.Text, Margin, PageWidth - Margin, new SKFont(_boldFace, size), SKColors.Black);
+                            _canvas!.DrawNamedDestinationAnnotation(new SKPoint(Margin, _y), "c" + _chapterIndex++);
+                        }
+
+                        var top = _y;
+                        // Elemento das verificações: destino das linhas das tabelas, com a volta ao sumário à direita.
+                        var element = h.Level == 3 && _placed.Add(h.Text);
+                        Text(h.Text, Margin, PageWidth - Margin - (element && _hasContents ? 60 : 0), new SKFont(_boldFace, size), SKColors.Black);
+                        if (element)
+                        {
+                            _canvas!.DrawNamedDestinationAnnotation(new SKPoint(Margin, top), Target(h.Text));
+                            if (_hasContents)
+                            {
+                                var back = new SKFont(_regular, 7.5f);
+                                using var blue = Paint(Link);
+                                _canvas.DrawText("↑ Sumário", PageWidth - Margin, top + size, SKTextAlign.Right, back, blue);
+                                _canvas.DrawLinkDestinationAnnotation(new SKRect(PageWidth - Margin - 50, top, PageWidth - Margin, top + size * 1.3f), "sumario");
+                            }
+                        }
+
                         _y += 3;
                         break;
                     case Para p:
@@ -307,6 +334,7 @@ public static partial class MemorialPdf
                 NewPage();
                 if (page == 0)
                 {
+                    _canvas!.DrawNamedDestinationAnnotation(new SKPoint(Margin, _y), "sumario");
                     Text("Sumário", Margin, PageWidth - Margin, new SKFont(_boldFace, 15), SKColors.Black);
                     _y += 6;
                 }
@@ -326,9 +354,40 @@ public static partial class MemorialPdf
                     for (var x = from; x < to; x += 4)
                         _canvas.DrawText(".", x, _y + 10, SKTextAlign.Left, font, dots);
                     _canvas.DrawText(number, PageWidth - Margin, _y + 10, SKTextAlign.Right, font, ink);
+                    _canvas.DrawLinkDestinationAnnotation(new SKRect(Margin, _y, PageWidth - Margin, _y + 14), "c" + i); // clique leva ao capítulo
                     _y += 15;
                 }
             }
+        }
+
+        private static readonly SKColor Link = new(0x15, 0x55, 0xB0);
+
+        private static string Target(string heading) => "e:" + heading;
+
+        // Nome do elemento -> título do h3. O título é "Grupo: Nome" com mais de um grupo, senão só o nome; nome repetido em
+        // dois grupos só liga pela legenda da tabela (o grupo).
+        private static Dictionary<string, string> ElementTargets(IReadOnlyList<Block> blocks)
+        {
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            var byName = new Dictionary<string, string?>(StringComparer.Ordinal);
+            foreach (var h in blocks.OfType<Heading>().Where(h => h.Level == 3))
+            {
+                map.TryAdd(h.Text, h.Text);
+                var name = h.Text.LastIndexOf(": ", StringComparison.Ordinal) is var k and >= 0 ? h.Text[(k + 2)..] : h.Text;
+                byName[name] = byName.TryGetValue(name, out var seen) && seen != h.Text ? null : h.Text;
+            }
+
+            foreach (var (name, heading) in byName)
+                if (heading is not null)
+                    map.TryAdd(name, heading);
+            return map;
+        }
+
+        private string? TargetOf(string? caption, string[] cells)
+        {
+            if (cells.Length == 0 || cells[0].Length == 0)
+                return null;
+            return (caption is { Length: > 0 } && _elements.TryGetValue(caption + ": " + cells[0], out var h)) || _elements.TryGetValue(cells[0], out h) ? Target(h) : null;
         }
 
         private static SKPaint Paint(SKColor color) => new() { Color = color, IsAntialias = true };
@@ -557,7 +616,7 @@ public static partial class MemorialPdf
             float RowHeight(string[] cells, SKFont f) =>
                 2 * pad + line * Enumerable.Range(0, cells.Length).Select(c => Wrap(cells[c], f, widths[Math.Min(c, columns - 1)] - 2 * pad).Count).DefaultIfEmpty(1).Max();
 
-            void Row(string[] cells, SKFont f, SKColor? fill)
+            void Row(string[] cells, SKFont f, SKColor? fill, string? target = null)
             {
                 var h = RowHeight(cells, f);
                 if (_y + h > Bottom)
@@ -586,9 +645,12 @@ public static partial class MemorialPdf
                     if (c < cells.Length)
                     {
                         var ty = _y + pad + f.Size;
+                        if (c == 0 && target is not null)
+                            _canvas.DrawLinkDestinationAnnotation(rect, target);
+                        using var ink = c == 0 && target is not null ? Paint(Link) : null;
                         foreach (var l in Wrap(cells[c], f, w - 2 * pad))
                         {
-                            _canvas.DrawText(l, x + pad, ty, SKTextAlign.Left, f, text);
+                            _canvas.DrawText(l, x + pad, ty, SKTextAlign.Left, f, ink ?? text);
                             ty += line;
                         }
                     }
@@ -602,7 +664,7 @@ public static partial class MemorialPdf
             foreach (var head in t.Head)
                 Row(head, headFont, new SKColor(0xEE, 0xEE, 0xEE));
             foreach (var (cells, cls) in t.Rows)
-                Row(cells, font, cls switch { "falha" => new SKColor(0xFB, 0xDA, 0xDA), "pendente" => new SKColor(0xFD, 0xEB, 0xD0), _ => null });
+                Row(cells, font, cls switch { "falha" => new SKColor(0xFB, 0xDA, 0xDA), "pendente" => new SKColor(0xFD, 0xEB, 0xD0), _ => null }, TargetOf(t.Caption, cells));
             _y += 4;
         }
     }

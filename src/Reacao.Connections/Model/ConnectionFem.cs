@@ -198,8 +198,11 @@ public static partial class ConnectionFem
         var bars = b.Contacts.ToDictionary(id => id, mesh.GetMember);
         var factors = new LinearStaticAnalysis.FactorCache();
         // Contato por conjunto ativo: as barras de contato que tracionam saem; as retiradas cujos nós se aproximam voltam;
-        // repete até o conjunto parar de mudar. Cada combinação parte de todas encostadas.
+        // repete até o conjunto parar de mudar. Cada combinação parte de todas encostadas, e a previsão com a fatoração delas
+        // dá o conjunto que a rodada seguinte confirma: sem ela eram umas cinco fatorações por combinação.
         var off = new HashSet<int>();
+        ContactPrediction? prediction = null;
+        var predicted = false;
         foreach (var loads in loadSets)
         {
             Close(off.ToList());
@@ -214,6 +217,16 @@ public static partial class ConnectionFem
                 if ((open.Count == 0 && close.Count == 0) || pass == 20)
                 {
                     break;
+                }
+
+                if (pass == 0)
+                {
+                    if (!predicted)
+                    {
+                        (prediction, predicted) = (ContactPrediction.Of(mesh, load, [.. bars.Values], factors), true);
+                    }
+
+                    open = prediction?.Open(result)?.ToList() ?? open;
                 }
 
                 open.ForEach(id => mesh.RemoveMember(id));

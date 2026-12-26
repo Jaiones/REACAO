@@ -83,7 +83,7 @@ public class HeadlessWindowTests
         Capture(w, "janela-resultados-escuro");
         var texts = Texts(w).ToList();
         var missing = new[] { "Reação", "Arquivo", "Modelo", "Cargas", "Análise", "Resultados", "Vista",
-                     "Diagramas", "Sonda", "Aço NBR 8800", "v0.6", "Projeto", "Propriedades", "Nada selecionado",
+                     "Diagramas", "Sonda", "Aço NBR 8800", "Projeto", "Propriedades", "Nada selecionado",
                      "ELEMENTOS", "Grade", "Snap", "Sem resultados" }.Except(texts).ToList();
         Assert.True(missing.Count == 0, "Textos ausentes: " + string.Join(", ", missing));
         // Barra de status enxuta (avaliação de 05/12): memória em uso, sem tema nem idioma.
@@ -128,12 +128,12 @@ public class HeadlessWindowTests
     public void Hiding_future_features_removes_the_version_badges()
     {
         var (w, vm, _) = Open(new UserSettings());
-        vm.Ribbon.Select(Commands.RibbonTab.Results);
+        vm.Ribbon.Select(Commands.RibbonTab.View);
         Dispatch();
-        Assert.Contains("v0.6", Texts(w));
+        Assert.Contains("v1.0", Texts(w));
         vm.Registry.Run("app.futureFeatures");
         Dispatch();
-        Assert.DoesNotContain("v0.6", Texts(w));
+        Assert.DoesNotContain("v1.0", Texts(w));
         w.Close();
     }
 

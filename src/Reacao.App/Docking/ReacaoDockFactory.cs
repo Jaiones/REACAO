@@ -142,7 +142,14 @@ public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPa
     /// </summary>
     public void AddBeside(IDockable pane)
     {
-        if (pane.Owner is IDock owner)
+        // Aberto antes como aba das vistas ("O que falta" pelo menu): sai de cima do 3D e vai para o grupo ao lado.
+        if (pane.Owner == Views && pane is not ViewDocumentViewModel)
+        {
+            RemoveDockable(pane, collapse: false);
+            pane.Owner = null;
+        }
+
+        if (pane.Owner is IDock owner && owner.VisibleDockables?.Contains(pane) == true)
         {
             SetActiveDockable(pane);
             SetFocusedDockable(owner, pane);
@@ -157,7 +164,7 @@ public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPa
             return;
         }
 
-        _side = SplitBeside(pane, Views!);
+        _side = SplitBeside(pane, Views!, sideShare: 0.4);
         if (_side is null)
             AddDocument(pane);
     }
@@ -169,7 +176,7 @@ public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPa
             AddView(view, beside);
     }
 
-    private DocumentDock? SplitBeside(IDockable view, IDock dock)
+    private DocumentDock? SplitBeside(IDockable view, IDock dock, double sideShare = 0.5)
     {
         if (dock.Owner is not IDock parent || parent.VisibleDockables is null)
             return null;
@@ -183,9 +190,10 @@ public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPa
             ActiveDockable = view,
         };
         // Divide a largura do grupo atual ao meio.
-        var share = double.IsNaN(dock.Proportion) || dock.Proportion <= 0 ? 0.33 : dock.Proportion / 2;
-        dock.Proportion = share;
-        group.Proportion = share;
+        // O grupo novo leva sideShare da parte do atual (painéis ao lado ficam menores que o 3D).
+        var whole = double.IsNaN(dock.Proportion) || dock.Proportion <= 0 ? 0.66 : dock.Proportion;
+        dock.Proportion = whole * (1 - sideShare);
+        group.Proportion = whole * sideShare;
         var index = parent.VisibleDockables.IndexOf(dock);
         InsertDockable(parent, new ProportionalDockSplitter(), index + 1);
         InsertDockable(parent, group, index + 2);

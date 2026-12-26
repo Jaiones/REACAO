@@ -322,6 +322,9 @@ public sealed partial class MainWindowViewModel
             Message += " " + _l["analysis.pdelta.single.warning"] + " " + squeezed.Text;
         else if (set.Messages.Any(m => m.Code == "PDELTA_RIGIDEZ_UNICA"))
             Message += " " + _l["analysis.pdelta.single.used"];
+        // Projeto gravado antes de correções contra a segurança: o cálculo novo já as usa, mas o gerado e o entregue não.
+        if (set.HasResults && SafetyRedoMessage() is { Length: > 0 } redo)
+            Message += " " + redo;
         if (set.HasResults)
         {
             Ribbon.Select(RibbonTab.Results);
@@ -350,7 +353,7 @@ public sealed partial class MainWindowViewModel
 
     /// <summary>
     /// O documento sem o que o cálculo não lê: fundações, armaduras adotadas, vistas, máscaras, camadas, dados do projeto,
-    /// usos dos pisos da redução de cargas e registro do assistente. Gravar uma sapata não pode esconder resultados que continuam certos.
+    /// usos dos pisos da redução de cargas, nível das correções (formato 50) e registro do assistente. Gravar uma sapata não pode esconder resultados que continuam certos.
     /// </summary>
     private static Reacao.Editor.Document.ModelDocument AnalysisInput(Reacao.Editor.Document.ModelDocument d)
     {
@@ -367,6 +370,7 @@ public sealed partial class MainWindowViewModel
             Project = empty.Project,
             AssistantLog = empty.AssistantLog,
             LoadReductionFloors = empty.LoadReductionFloors,
+            SavedFixLevel = empty.SavedFixLevel, // subir o nível ao refazer a conferência não invalida os resultados
         };
     }
 

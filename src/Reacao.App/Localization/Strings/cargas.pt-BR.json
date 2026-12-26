@@ -68,7 +68,7 @@
   "cases.help.Wind": "Pressões e sucções do vento (NBR 6123). Cada direção de vento costuma ser um caso; a norma não soma direções diferentes.",
   "cases.help.Temperature": "Variação uniforme de temperatura ou gradiente entre faces. É ação variável com classe própria de ψ.",
   "cases.help.Exceptional": "Ações de duração curtíssima e baixa probabilidade: choque de veículo, explosão, incêndio. Só entram nas combinações excepcionais.",
-  "cases.help.Seismic": "Ação sísmica (NBR 15421, prevista para a v0.7). Entra nas combinações excepcionais.",
+  "cases.help.Seismic": "Ação sísmica (NBR 15421, pela tela Cargas > Sismo). Entra nas combinações excepcionais.",
   "load.type.elongation": "Alongamento imposto",
   "loadText.nodal": "Nó {0} · {1}",
   "loadText.prescribed": "Nó {0} · recalque {1} mm {2}",

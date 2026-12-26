@@ -405,7 +405,7 @@ public static class EndPlateMomentDesign
                 Id = $"{Prefix}.cortante",
                 Title = "Cortante nos parafusos: V_j,Rd",
                 Formula = "V_j,Rd = 2·F_v,Rd·(n_livres + n_tracionadas·0,4/1,4)",
-                Symbols = new[] { new TrailSymbol("F_v,Rd", j.BoltShear, "kN", "um parafuso"), new TrailSymbol("n", pulled, "", "linhas tracionadas") },
+                Symbols = new[] { new TrailSymbol("F_v,Rd", j.BoltShear, "kN", "um parafuso: corte ou pressão de contato (6.3.3.3), o menor"), new TrailSymbol("n", pulled, "", "linhas tracionadas") },
                 Value = shearRd,
                 Unit = "kN",
                 Norm = new NormReference("EN 1993-1-8", "2005", "Tabela 3.4"),
@@ -750,13 +750,33 @@ public static class EndPlateMomentDesign
                 stiffener is not null, stiffener is not null, (cb - ctw) / 2, stiffener?.Thickness ?? 0, stiffener?.Chamfer ?? 0.015);
         }
 
+        // Cortante por parafuso: o corte ou a pressão de contato na chapa e na mesa do pilar (6.3.3.3; EN 1993-1-8,
+        // Tabela 6.1, componente 12), o menor. Faltava a pressão de contato (revisão dos modos de falha, 26/12). A distância
+        // livre é a menor entre linhas e, na chapa, até a borda de cima ou de baixo, nos dois sentidos da cortante.
+        double BoltShearOrBearing()
+        {
+            var hole = Nbr8800Connections.Hole(layout.Diameter, HoleKind.Standard).Width;
+            var sorted = rowsV.Order().ToList();
+            var gap = sorted.Zip(sorted.Skip(1), (a, b) => b - a).DefaultIfEmpty(double.MaxValue).Min() - hole;
+            var edge = Math.Min(maxV - sorted[^1], sorted[0] - minV) - hole / 2;
+            var rd = Math.Min(Nbr8800Connections.BoltShear(layout.Diameter, ConnectionMaterials.Bolt(layout.Grade), layout.ThreadsInShearPlane).Resistance,
+                Nbr8800Connections.Bearing(Math.Min(gap, edge), layout.Diameter, plate.Thickness, steel).Resistance);
+            if (column is { } col)
+            {
+                var support = model.Members.First(m => m.Id == g.SupportingMember);
+                rd = Math.Min(rd, Nbr8800Connections.Bearing(gap, layout.Diameter, col.Flange, ConnectionMaterials.Steel(support.Material)).Resistance);
+            }
+
+            return rd;
+        }
+
         var width = plate.Outline.Max(q => q.U) - plate.Outline.Min(q => q.U);
         var depth = vTop - vBottom;
         var rows = rowsV.Select(v => topTension ? vTop - v : v - vBottom).ToList();
         return new Joint(depth, bf, tf, tw, beamSteel.Fy, zx * beamSteel.Fy / Nbr8800.GammaA1, width, plate.Thickness, steel.Fy,
             topTension ? maxV - vTop : vBottom - minV, topTension ? vBottom - minV : maxV - vTop, welds.Max(), welds.Min(),
             layout.Gauge, bolt, 1.65 * layout.Diameter, rows, column, BoltDiameter: layout.Diameter,
-            BoltShear: Nbr8800Connections.BoltShear(layout.Diameter, ConnectionMaterials.Bolt(layout.Grade), layout.ThreadsInShearPlane).Resistance,
+            BoltShear: BoltShearOrBearing(),
             BeamArea: 2 * bf * tf + (h - 2 * tf) * tw, WeldStrength: plateWelds.Select(w => w.ElectrodeStrength).DefaultIfEmpty(0).Min()); // d_w ≈ 1,65·d (cabeça sextavada, nos cantos)
     }
 }
