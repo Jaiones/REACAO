@@ -223,7 +223,8 @@ internal static class ColdFormedMemberDesigner
         Func<bool, string, double?>? interiorReaction = null,
         double? netRatio = null,
         double? netCt = null,
-        string? netSource = null)
+        string? netSource = null,
+        bool upsideDown = false)
     {
         (string C, SectionForces F) Max(Func<SectionForces, double> pick) => all.MaxBy(t => pick(t.F));
         var (bw, bf, d, t) = (shape.Bw, shape.Bf, shape.D, shape.T);
@@ -354,7 +355,7 @@ internal static class ColdFormedMemberDesigner
             var r = Nbr14762Members.Flexure(p.Wx, wc, ml, me, down ? mDistDown : mDist, steel, Math.Abs(mx.F.My));
             // 9.8.4 usa o M_Rd de 9.8.2.1 (início de escoamento da seção efetiva), sem FLT nem distorcional.
             var m0 = Nbr14762Members.Flexure(p.Wx, wc, ml, null, null, steel).Resistance;
-            if (panel && !sagging && hat is null)
+            if (panel && sagging == upsideDown && hat is null)
             {
                 // Mesa de baixo comprimida com a telha na de cima (sucção): Anexo F em vez de 9.8.2.2 e 9.8.2.3.
                 var why = PanelOutOfRange(shape, steel, length);
