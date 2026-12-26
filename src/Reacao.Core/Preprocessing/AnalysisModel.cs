@@ -1207,7 +1207,13 @@ public sealed class AnalysisModel
                 continue;
             }
 
-            var cuts = new List<(double T, Node Node)>();
+            // Com trecho rígido, o eixo físico (StartPoint–EndPoint) pode não passar pela linha dos nós (pilar fora do eixo da
+            // viga): o nó da malha sobre o eixo físico também corta a barra, sem trecho rígido nele. Sem isso a borda da laje
+            // sob a viga ficava solta (casa com pilar 7,5 cm fora do eixo: flecha de 54 mm para 7 m, sem aviso).
+            var (pa, pb) = (m.StartPoint, m.EndPoint);
+            var physical = pb - pa;
+            var offset = m.OffsetAtStart.Length > 0 || m.OffsetAtEnd.Length > 0;
+            var cuts = new List<(double T, Node Node, Vector3? Offset)>();
             // A mesma folga do NO_SOBRE_BARRA da conferência (relativa ao comprimento): nó que ela acusa sobre a barra é
             // ligado a ela. Com só 10⁻⁶ m, a viga do IFC (Duplex) ficava solta de 16 nós da malha da laje na borda.
             var near = Math.Max(tolerance, 1e-6 * length + Validation.ModelValidator.GeometricTolerance);
@@ -1222,7 +1228,16 @@ public sealed class AnalysisModel
                 var t = Vector3.Dot(p, axis) / (length * length);
                 if (t > near / length && t < 1 - near / length && (p - axis * t).Length <= near)
                 {
-                    cuts.Add((t, n));
+                    cuts.Add((t, n, null));
+                    continue;
+                }
+
+                if (offset && physical.Length > tolerance)
+                {
+                    var q = new Vector3(n.X, n.Y, n.Z) - pa;
+                    var u = Vector3.Dot(q, physical) / Vector3.Dot(physical, physical);
+                    if (u > near / length && u < 1 - near / length && (q - physical * u).Length <= near)
+                        cuts.Add((u, n, Vector3.Zero));
                 }
             }
 
@@ -1239,15 +1254,15 @@ public sealed class AnalysisModel
                 : (m.Modifiers ?? new StiffnessModifiers()) with { Torsion = (m.Modifiers?.Torsion ?? 1.0) * warping };
             var deformable = m.Length;
             cuts.Sort((x, y) => x.T.CompareTo(y.T));
-            var stations = new List<(double T, Node Node)> { (0.0, m.Start) };
+            var stations = new List<(double T, Node Node, Vector3? Offset)> { (0.0, m.Start, null) };
             stations.AddRange(cuts);
-            stations.Add((1.0, m.End));
-            Vector3 Offset(double t) => m.OffsetAtStart * (1 - t) + m.OffsetAtEnd * t;
+            stations.Add((1.0, m.End, null));
+            Vector3 Offset(int i) => stations[i].Offset ?? m.OffsetAtStart * (1 - stations[i].T) + m.OffsetAtEnd * stations[i].T;
             var parts = new List<(Member Piece, double T0, double T1)>();
             for (var i = 0; i + 1 < stations.Count; i++)
             {
-                var (t0, n0) = stations[i];
-                var (t1, n1) = stations[i + 1];
+                var (t0, n0, _) = stations[i];
+                var (t1, n1, _) = stations[i + 1];
                 ElasticFoundation? foundation = null;
                 if (m.Foundation is { } f)
                 {
@@ -1259,7 +1274,7 @@ public sealed class AnalysisModel
                 var piece = Copy(m, i == 0 ? m.Id : nextId++, n0, n1,
                     i == 0 ? m.ConnectionAtStart : EndConnection.Rigid,
                     i + 2 == stations.Count ? m.ConnectionAtEnd : EndConnection.Rigid,
-                    Offset(t0), Offset(t1), foundation,
+                    Offset(i), Offset(i + 1), foundation,
                     m.WebOpeningsBetween(t0 * deformable, t1 * deformable, i + 2 == stations.Count));
                 if (!m.IsPrismatic || m.WarpingRestraint != WarpingRestraint.None)
                 {

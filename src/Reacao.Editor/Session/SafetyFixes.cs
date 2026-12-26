@@ -103,7 +103,16 @@ public static class SafetyFixes
         new(1446, 54, Concrete, "vigas e lajes de concreto com mais de uma combinação frequente ou quase permanente (vento): verifique de novo fissuras e flechas (só a primeira da lista entrava)"),
         new(1446, 54, Footings, "sapatas: verifique de novo (o tirante não tinha armadura mínima)"),
         new(1446, 54, m => m.Plates.Where(p => p.System is { Type: SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: false }).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes treliçadas e de vigota: a armadura positiva saía da vigota engastada, menor que a da biapoiada; confira a vigota"),
+        new(1455, 54, OffsetBeamsUnderSlabs, "lajes sobre viga com trecho rígido para o lado (pilar fora do eixo da viga): calcule e verifique de novo (a borda da laje ficava solta da viga, sem aviso)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
+
+    // Barras com trecho rígido fora da linha dos nós, num modelo com laje: a borda sob o eixo físico não se ligava a elas.
+    private static IEnumerable<EntityRef> OffsetBeamsUnderSlabs(StructuralModel m) => m.Plates.Count == 0 ? [] : m.Members.Where(x =>
+    {
+        var axis = new Vector3(x.End.X - x.Start.X, x.End.Y - x.Start.Y, x.End.Z - x.Start.Z);
+        var l = axis.Length;
+        return l > 0 && new[] { x.OffsetAtStart, x.OffsetAtEnd }.Any(o => (o - axis * (Vector3.Dot(o, axis) / (l * l))).Length > 1e-3);
+    }).Select(x => new EntityRef(EntityKind.Member, x.Id));
 
     // Apoios do primeiro andar acima da base mais funda (StoreyBuilder cortava o primeiro andar só na cota dela).
     private static IEnumerable<EntityRef> BasesAtDifferentLevels(StructuralModel m)
