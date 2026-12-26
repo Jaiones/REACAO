@@ -377,6 +377,7 @@ public static class ModelFile
                     Filler = sys.Filler, Product = sys.Product, Composite = sys.Composite ? true : null,
                     InertiaPerMeter = sys.InertiaPerMeter, SelfWeight = sys.SelfWeight, StripWidth = sys.StripWidth,
                     NegativeRebar = sys.NegativeRebar, NegativeCover = sys.NegativeCover, TransverseRebar = sys.TransverseRebar,
+                    PinnedRibs = sys.PinnedRibs ? true : null,
                 } : null,
                 Regions = x.Regions is { Count: > 0 } regions
                     ? regions.Select(r => new SlabRegionDto { Kind = r.Kind, Outline = r.Outline.Select(Full).ToArray(), Thickness = r.Thickness, Offset = r.Offset }).ToList()
@@ -675,6 +676,7 @@ public static class ModelFile
                         Filler = sys.Filler, Product = sys.Product, Composite = sys.Composite ?? false,
                         InertiaPerMeter = sys.InertiaPerMeter, SelfWeight = sys.SelfWeight, StripWidth = sys.StripWidth,
                     NegativeRebar = sys.NegativeRebar, NegativeCover = sys.NegativeCover, TransverseRebar = sys.TransverseRebar,
+                    PinnedRibs = sys.PinnedRibs == true,
                     } : null,
                     Regions = x.Regions?.Select(r => new SlabRegion(r.Kind, r.Outline.Select(Vector).ToList()) { Thickness = r.Thickness, Offset = r.Offset }).ToList(),
                     StiffnessFactor = x.StiffnessFactor ?? 1,
@@ -1429,6 +1431,7 @@ public static class ModelFile
         public double? NegativeRebar { get; set; }
         public double? NegativeCover { get; set; }
         public double? TransverseRebar { get; set; }
+        public bool? PinnedRibs { get; set; }
     }
 
     private sealed class SlabRegionDto

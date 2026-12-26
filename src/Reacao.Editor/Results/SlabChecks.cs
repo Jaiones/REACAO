@@ -311,7 +311,7 @@ public static partial class SlabChecks
         var (ribs, ribModel) = AnalysisRunner.RibsOf(set.Model) is { } known ? (known, set.Model)
             : AnalysisModel.Build(document) is var built ? (built.PlateRibs, built.Model) : default;
         return plates.Select(p => RibbedOf(document, set, forces, ultimate, p, ribs.GetValueOrDefault(p.Id),
-            ribs.GetValueOrDefault(p.Id) is [var first, ..] ? WithTopping(ribModel.GetMember(first), p.System!.RibSpacing ?? 0, p.System.Topping ?? 0) : 1)).ToList();
+            ribs.GetValueOrDefault(p.Id) is [var first, ..] && !p.System!.PinnedRibs ? WithTopping(ribModel.GetMember(first), p.System!.RibSpacing ?? 0, p.System.Topping ?? 0) : 1)).ToList();
     }
 
     /// <summary>Por que a nervurada bidirecional com triângulos na malha fica sem verificação.</summary>
