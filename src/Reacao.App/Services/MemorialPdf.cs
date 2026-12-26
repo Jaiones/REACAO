@@ -75,6 +75,7 @@ public static partial class MemorialPdf
         var headRow = false;
         var svgStart = -1;
         string? section = null;
+        var redItem = false;
 
         void Flush()
         {
@@ -83,6 +84,7 @@ public static partial class MemorialPdf
             if (t.Length == 0)
                 return;
             blocks.Add(heading > 0 ? new Heading(heading, t) : new Para(t, bold, bullet, red));
+            red = redItem;
         }
 
         foreach (Match m in Tokens().Matches(html))
@@ -157,12 +159,14 @@ public static partial class MemorialPdf
                 case "li":
                     Flush();
                     bullet = !closing;
+                    redItem = !closing && cls == "falha";
+                    red = redItem;
                     break;
                 case "br":
                     text.Append('\n');
                     break;
-                case "span" when cls == "falha":
-                    red = !closing;
+                case "span" when !closing && cls == "falha":
+                    red = true; // vale para o parágrafo; Flush desliga (a tag de fechamento não traz a classe)
                     break;
                 case "table":
                     Flush();
@@ -431,6 +435,14 @@ public static partial class MemorialPdf
             return (box, (float)Math.Min(1, Math.Min((PageWidth - 2 * Margin) / box[2], (PageHeight - 2 * Margin) / 2 / box[3])));
         }
 
+        // Nomes de cor que as figuras usam (o Skia só lê #rrggbb).
+        private static SKColor? Named(string c) => c switch
+        {
+            "black" => SKColors.Black, "white" => SKColors.White, "red" => SKColors.Red, "blue" => SKColors.Blue,
+            "gray" or "grey" => SKColors.Gray, "green" => SKColors.Green, "orange" => SKColors.Orange,
+            _ => null,
+        };
+
         /// <summary>Altura que a figura ocupa na página (o título antes dela não fica sozinho no pé).</summary>
         public static float FigureHeight(string svg) => Fit(svg) is { } fit ? (float)fit.Box[3] * fit.Scale + 6 : 0;
 
@@ -450,7 +462,7 @@ public static partial class MemorialPdf
             {
                 var a = Attributes().Matches(shape.Groups[2].Value).ToDictionary(x => x.Groups[1].Value, x => x.Groups[2].Value);
                 float V(string key) => (float)D(a.GetValueOrDefault(key));
-                SKColor? Color(string key) => a.TryGetValue(key, out var c) && c != "none" && SKColor.TryParse(c, out var color) ? color : null;
+                SKColor? Color(string key) => a.TryGetValue(key, out var c) && c != "none" ? Named(c) ?? (SKColor.TryParse(c, out var color) ? color : null) : null;
                 using var fill = Color("fill") is { } fc ? new SKPaint { Color = fc, IsAntialias = true } : null;
                 using var stroke = Color("stroke") is { } sc ? new SKPaint { Color = sc, IsStroke = true, StrokeWidth = Math.Max(0.3f, a.ContainsKey("stroke-width") ? V("stroke-width") : 1), IsAntialias = true } : null;
                 switch (shape.Groups[1].Value)

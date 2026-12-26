@@ -21,6 +21,20 @@ namespace Reacao.App.Tests;
 /// </summary>
 public class AssistantProposalsTests
 {
+    /// <summary>O cartão agrupa pelo nome da operação: sem a tradução, quem usa pela primeira vez lia "ShedOp (1)".</summary>
+    [Fact]
+    public void Toda_operacao_da_proposta_tem_nome_nas_duas_linguas()
+    {
+        var types = typeof(ProposalOperation).GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonDerivedTypeAttribute), false)
+            .Cast<System.Text.Json.Serialization.JsonDerivedTypeAttribute>().Select(a => a.DerivedType.Name).ToList();
+        Assert.NotEmpty(types);
+        foreach (var language in Localizer.Languages)
+        {
+            var l = new Localizer(language);
+            Assert.DoesNotContain(types, t => l["assistant.op." + t].StartsWith('['));
+        }
+    }
+
     private static (MainWindow window, MainWindowViewModel vm) Open()
     {
         var dir = Path.Combine(Path.GetTempPath(), "reacao-ui-" + Guid.NewGuid().ToString("N"));
