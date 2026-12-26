@@ -777,7 +777,7 @@ public class ConnectionsWindowTests
     internal static readonly string[] Templates =
     [
         "ApexHaunch", "MitredJoint", "DoubleSidedEndPlate", "DoubleSidedClipAngles", "ShearSplice", "EndPlateSplice", "BaseWithTraverses",
-        "CornerBase", "CutBase", "Brace", "Gusset", "Crossing", "Direct", "TubeSplice", "BoxSplice", "TubeBase", "Cleat", "Lap", "Splice", "ThroughPlate", "MomentBeamToBeam", "WeldedShearPlate",
+        "CornerBase", "CutBase", "Brace", "Gusset", "Crossing", "Direct", "TubeSplice", "BoxSplice", "TubeBase", "AngleBase", "Cleat", "Lap", "Splice", "ThroughPlate", "MomentBeamToBeam", "WeldedShearPlate",
     ];
 
     // Desenho esquemático de cada tipo na lista (João, 21/12): cada um pinta alguma coisa, e a folha vai para o João.

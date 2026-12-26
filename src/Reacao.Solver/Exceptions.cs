@@ -28,22 +28,68 @@ public sealed class InvalidModelException : Exception
 }
 
 /// <summary>
-/// A estrutura é hipostática (mecanismo) ou tem grau de liberdade sem rigidez.
+/// A estrutura é hipostática (mecanismo) ou tem grau de liberdade sem rigidez. Quando o motor tem a matriz, o texto
+/// diz também a causa provável, tirada do modo sem rigidez (<see cref="MechanismMode"/>): a estrutura inteira solta
+/// numa direção, um nó solto ou uma parte do modelo sem travamento. A conta só é feita quando alguém lê o texto.
 /// </summary>
 public sealed class MechanismException : Exception
 {
+    private readonly Func<string?>? _explain;
+    private string? _cause;
+    private bool _explained;
+    private Diagnostic? _diagnostic;
+    private bool _attached;
+
     public MechanismException(int nodeId, string degreeOfFreedom)
-        : base($"Mecanismo detectado: o nó {nodeId} não tem rigidez em {degreeOfFreedom}. " +
-               "Verifique apoios, rótulas e ligações.")
+        : this(nodeId, degreeOfFreedom, null)
+    {
+    }
+
+    internal MechanismException(int nodeId, string degreeOfFreedom, Func<string?>? explain)
     {
         NodeId = nodeId;
         DegreeOfFreedom = degreeOfFreedom;
-        Diagnostic = Diagnostic.Create("MECANISMO", Message, EntityRef.Node(nodeId), ("grau", degreeOfFreedom));
-        this.With(Diagnostic);
+        _explain = explain;
     }
 
-    /// <summary>Diagnóstico (código <c>MECANISMO</c>, com o nó e o grau de liberdade).</summary>
-    public Diagnostic Diagnostic { get; }
+    /// <summary>Texto sem a causa provável (o modo sem rigidez da 2ª ordem é o de flambagem, não falta de apoio).</summary>
+    internal string Plain => $"Mecanismo detectado: o nó {NodeId} não tem rigidez em {DegreeOfFreedom}.";
+
+    /// <summary>Causa provável pelo modo sem rigidez, ou nulo sem a matriz.</summary>
+    public string? Cause
+    {
+        get
+        {
+            if (!_explained)
+            {
+                _explained = true;
+                _cause = _explain?.Invoke();
+            }
+
+            return _cause;
+        }
+    }
+
+    public override string Message => Plain + " " + (Cause is { } c ? c + " " : "") + "Verifique apoios, rótulas e ligações.";
+
+    /// <summary>Diagnóstico (código <c>MECANISMO</c>, com o nó, o grau de liberdade e a causa provável).</summary>
+    public Diagnostic Diagnostic => _diagnostic ??= Cause is { } cause
+        ? Diagnostic.Create("MECANISMO", Message, EntityRef.Node(NodeId), ("grau", DegreeOfFreedom), ("causa", cause))
+        : Diagnostic.Create("MECANISMO", Message, EntityRef.Node(NodeId), ("grau", DegreeOfFreedom));
+
+    public override System.Collections.IDictionary Data
+    {
+        get
+        {
+            if (!_attached)
+            {
+                _attached = true;
+                this.With(Diagnostic);
+            }
+
+            return base.Data;
+        }
+    }
 
     public int NodeId { get; }
     public string DegreeOfFreedom { get; }

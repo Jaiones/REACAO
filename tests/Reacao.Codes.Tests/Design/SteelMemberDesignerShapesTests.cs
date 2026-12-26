@@ -81,6 +81,25 @@ public class SteelMemberDesignerShapesTests
         Assert.Contains(bent.Checks, c => c.Id.StartsWith("aisc360.flexao", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Cortante na cantoneira simples, que 5.4.3 não trata: cada componente na aba paralela a ele, como a mesa de 5.4.3.5
+    /// (a mesma conta da AISC 360-22, G3): L 50,80 x 4,76 em A36, b/t = 10,7 ≤ λ_p = 1,10·√(1,2·E/f_y) = 34,1, logo
+    /// V_Rd = 0,60·b·t·f_y/γ_a1 = 0,60·0,0508·0,00476·250 000/1,10 = 32,97 kN (solução fechada, NBR 8800:2024, 5.4.3.1).
+    /// Antes ficava sem verificação e saía "atende" (sorteio de 26/12).
+    /// </summary>
+    [Fact]
+    public void Cantoneira_simples_verifica_o_cortante_em_cada_aba()
+    {
+        var profile = Find("L 50,80 x 4,76");
+        var a = (Reacao.Catalogs.Sections.AngleSection)profile.Section;
+        var r = Check(profile.ToCoreSection(), [new(0, 0, 6, -9, 0, 0, 0), new(2, 0, 6, -9, 0, 0, 0)], 2);
+
+        var rd = 0.60 * a.A * a.T * 250e3 / 1.10;
+        Assert.Equal(32.97, rd, 2);
+        Assert.Equal(9 / rd, r.Checks.Single(c => c.Id == "nbr8800.cortante.z").Utilization, 9);
+        Assert.Equal(6 / (0.60 * a.B * a.T * 250e3 / 1.10), r.Checks.Single(c => c.Id == "nbr8800.cortante.y").Utilization, 9);
+    }
+
     private sealed class Tower(bool space) : INetSections
     {
         public NetSectionData? At(int member, bool atStart) => new(0.0175, [new NetChain([0.00476], [])], 0.05, 0.014) { SpaceTruss = space && atStart };

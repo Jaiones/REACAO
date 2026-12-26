@@ -48,12 +48,12 @@ public sealed partial class LoadCasesViewModel : Document
         CanFloat = true;
         Title = l["cases.title"];
         BuildTiles();
-        L.LanguageChanged += (_, _) =>
+        L.OnLanguageChange(this, () =>
         {
             Title = L["cases.title"];
             BuildTiles();
             Refresh(_document);
-        };
+        });
     }
 
     public Localizer L { get; }

@@ -78,11 +78,11 @@ public sealed partial class ReferencesViewModel : Document
         AxesY = new GeneratorGroup(this, NamingStyle.Letters, "A", "3x6");
         LevelsGroup = new GeneratorGroup(this, NamingStyle.Prefixed, "1", "3") { Prefix = L["refs.levelPrefix"] };
         BuildStyles();
-        L.LanguageChanged += (_, _) =>
+        L.OnLanguageChange(this, () =>
         {
             Title = L[TitleKey];
             BuildStyles();
-        };
+        });
     }
 
     public Localizer L { get; }

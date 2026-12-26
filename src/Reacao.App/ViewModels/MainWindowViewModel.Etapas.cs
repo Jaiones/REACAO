@@ -12,7 +12,7 @@ public sealed partial class MainWindowViewModel
         if (ProjectSteps is null)
         {
             ProjectSteps = new ProjectStepsViewModel(_l, () => Session.Document, () => Results,
-                () => MemberChecks is { Rows.Count: > 0 } || ConcreteChecks is not null || TimberChecks is not null, id => Registry.Run(id));
+                () => new[] { MemberChecks, ConcreteChecks, TimberChecks }.Where(c => c is not null).SelectMany(c => c!.Rows.Select(r => r.Result)).ToList(), id => Registry.Run(id));
             Session.Changed += (_, _) => ProjectSteps.Refresh();
         }
 

@@ -85,6 +85,10 @@ public class DrawEditsTests
         var none = DrawEdits.Copy(SelectionSet.Of(members: [2]), Vec3.Zero).Apply(Frame());
         Assert.Equal(4, none.Nodes.Count);
         Assert.Equal(3, none.Members.Count);
+
+        // Onde já existe barra entre os nós de destino, no sentido contrário, a cópia não a repete.
+        var there = DrawEdits.AddMember(new Vec3(5, 6, 3), new Vec3(0, 6, 3), Frame().Members[2].Section, Frame().Members[2].Material).Apply(Frame());
+        Assert.Equal(4, DrawEdits.Copy(SelectionSet.Of(members: [2]), new Vec3(0, 6, 0)).Apply(there).Members.Count);
     }
 
     [Fact]
