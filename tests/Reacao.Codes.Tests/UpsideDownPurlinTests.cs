@@ -31,17 +31,20 @@ public class UpsideDownPurlinTests
             [new(0, 0, 0, 0, 0, my, 0), new(1.25, 0, 0, 0, 0, my, 0), new(2.5, 0, 0, 0, 0, my, 0)];
     }
 
-    private static double Worst(string profile, double roll, double my, bool rods)
+    private static readonly MemberDesign Purlin = new() { Role = MemberRole.Purlin };
+
+    private static double Worst(string profile, double roll, double my, bool rods) => Worst(profile, roll, my, new Braces(rods), Purlin);
+
+    private static double Worst(string profile, double roll, double my, INetSections? net, MemberDesign design, CriterionLink? criterion = null)
     {
         var model = new StructuralModel();
         var section = ProfileCatalogs.FindAll(profile).First(p => p.Designation == profile).ToCoreSection();
         var steel = SteelGrades.MR250.ToCoreMaterial();
-        var role = new MemberDesign { Role = MemberRole.Purlin };
         var mid = model.AddNode(2, 0, 2.5, 6);
-        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 6), mid, section, steel) { Design = role, RollAngle = roll });
-        model.AddMember(new Member(2, mid, model.AddNode(3, 0, 5, 6), section, steel) { Design = role, RollAngle = roll });
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 6), mid, section, steel) { RollAngle = roll, Design = design, Criterion = criterion });
+        model.AddMember(new Member(2, mid, model.AddNode(3, 0, 5, 6), section, steel) { RollAngle = roll, Design = design, Criterion = criterion });
         model.SetPiece(new MemberPiece("Terça", [1, 2]));
-        return new SteelMemberDesigner(new Braces(rods)).Check(model, new Uniform(my), [1]).Single().Checks.Max(c => c.Utilization);
+        return new SteelMemberDesigner(net).Check(model, new Uniform(my), [1]).Single().Checks.Max(c => c.Utilization);
     }
 
     [Theory]
@@ -58,5 +61,23 @@ public class UpsideDownPurlinTests
             Assert.Equal(gravity, Worst(profile, roll, -5, rods), 6);
             Assert.Equal(uplift, Worst(profile, roll, 5, rods), 6);
         }
+    }
+
+    /// <summary>Travamentos digitados na mesa superior e telha na mesa de cima (Anexo F): valem para a mesa que fica em cima.</summary>
+    [Theory]
+    [InlineData("Ue 200 x 75 x 20 x 2,00", false)]
+    [InlineData("Ue 250 x 85 x 25 x 2,65", true)]
+    [InlineData("W 200 x 15,0", false)]
+    public void Travamento_digitado_e_telha_seguem_a_mesa_de_cima(string profile, bool panel)
+    {
+        var design = panel ? Purlin : Purlin with { LateralBuckling = new LateralBuckling { Top = new FlangeBracing { BracePositions = [2.5] } } };
+        var criterion = panel ? new CriterionLink("terça") { Options = new Dictionary<string, string> { [ColdFormedKeys.PanelOnTensionFlange] = "true" } } : null;
+        double U(double roll, double my) => Worst(profile, roll, my, null, design, criterion);
+
+        var (gravity, uplift) = (U(0, 5), U(0, -5));
+        // O travamento de cima ajuda na gravidade. O Anexo F só vale na sucção (aqui R = 0,40, que governa).
+        Assert.True(gravity < 0.95 * uplift, $"{gravity} {uplift}");
+        Assert.Equal(gravity, U(Math.PI, -5), 6);
+        Assert.Equal(uplift, U(Math.PI, 5), 6);
     }
 }
