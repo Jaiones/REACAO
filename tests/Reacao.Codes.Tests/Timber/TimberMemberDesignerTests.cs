@@ -50,13 +50,19 @@ public class TimberMemberDesignerTests
         Assert.Equal(0.7 * 5_000 / 1.8, d.Fvd, 6);
         Assert.Equal(8_400_000, d.E005, 6);
 
-        // C24 (Tabela 3), média duração, umidade 2: k_mod = 0,8·0,9 = 0,72; f_t0,d = 0,72·14/1,4; f_m,d = 0,72·24/1,4.
-        var c = Nbr7190.Strengths(TimberClasses.C24, TimberLoadClass.Medium, 2, TimberProduct.Glued);
+        // C24 (Tabela 3), média duração, umidade 2, MLC sem emendas (k_mod3 = 1): k_mod = 0,8·0,9 = 0,72.
+        var c = Nbr7190.Strengths(TimberClasses.C24, TimberLoadClass.Medium, 2, TimberProduct.Glued, 1);
         Assert.Equal(0.72, c.Kmod, 12);
         Assert.Equal(0.72 * 14_000 / 1.4, c.Ft0d, 6);
         Assert.Equal(0.72 * 24_000 / 1.4, c.Fmd, 6);
         Assert.Equal(7_400_000, c.E005, 6);
         Assert.Equal(0.1, c.BetaC);
+
+        // MLC com emendas dentadas (6.7.4.9): k_mod3 = 0,95 nas resistências, não no E_0,ef de 5.8.7.
+        var joined = Nbr7190.Strengths(TimberClasses.C24, TimberLoadClass.Medium, 2, TimberProduct.Glued);
+        Assert.Equal(0.95 * c.Fmd, joined.Fmd, 6);
+        Assert.Equal(0.95 * c.Fvd, joined.Fvd, 6);
+        Assert.Equal(c.E0ef, joined.E0ef, 6);
     }
 
     [Fact]

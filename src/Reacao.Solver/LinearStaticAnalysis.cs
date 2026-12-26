@@ -2040,7 +2040,9 @@ public static class LinearStaticAnalysis
             }
 
             nodeForces[m.Id] = MemberMatrices.TransposeMultiply(data.B, fl);
-            if (data.Recover is not null)
+            // Só a análise com rótulas plásticas (ligações explícitas) lê o salto; guardar em todo resultado custava ~10% da
+            // memória de cada combinação no galpão com ponte rolante.
+            if (data.Recover is not null && options.Connections is not null)
             {
                 var memberSide = MemberMatrices.Multiply(data.Recover, ul);
                 for (var i = 0; i < MemberMatrices.Size; i++)

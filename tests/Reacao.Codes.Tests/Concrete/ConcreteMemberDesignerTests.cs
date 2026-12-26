@@ -91,6 +91,20 @@ public class ConcreteMemberDesignerTests
         var branch = BeamShear.ModelI(0.20, 0.455, 100, c).AswPerS / 2 + BeamTorsion.Design(0.20, 0.50, 0.045, 12, c).A90PerS;
         Assert.Equal(branch / (Math.PI * 0.0063 * 0.0063 / 4 / 0.15), Hoops(12), 9);
         Assert.True(Hoops(12) > 1);
+
+        // Longitudinal de torção (17.7.1.2): Asl repartida pelo perímetro ue soma-se à da flexão na face. Quatro barras com 4 %
+        // a mais que a flexão de 120 kN·m pede atendem sem torção e não com 25 kN·m.
+        var flexure = RectangularBeamFlexure.Design(0.20, 0.50, 0.455, 0.045, 120, c).As;
+        var phi = Math.Sqrt(1.04 * flexure / Math.PI);
+        var bars = 4 * Math.PI * phi * phi / 4;
+        model.Reinforcements = [new MemberReinforcement(1) { Bottom = new BarSet(4, phi), Top = new BarSet(4, phi) }];
+        double Longitudinal(double tsd) => Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces(stations.Select(f => f with { T = tsd }).ToArray())))
+            .Checks.Single(k => k.Id == "ARMADURA_ADOTADA").Utilization;
+        Assert.Equal(1 / 1.04, Longitudinal(0), 6);
+        var t = BeamTorsion.Design(0.20, 0.50, 0.045, 25, c);
+        var face = t.Asl * (0.20 - (0.20 + 0.50 - t.Ue / 2) / 2) / t.Ue;
+        Assert.Equal((flexure + face) / bars, Longitudinal(25), 6);
+        Assert.True(Longitudinal(25) > 1);
     }
 
     [Fact]

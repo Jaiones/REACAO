@@ -10,10 +10,14 @@ public static partial class ConnectionFem
     /// Verificação pelos elementos finitos (8.8a, ADR 0163), por peça como em <see cref="ConnectionParts.ByPart"/>:
     /// parafusos e chumbadores pelas forças das barras da malha (tração, cortante por plano, pressão de contato em cada
     /// peça e interação, NBR 8800 6.3), soldas de filete pela força de cada elo na sua faixa de cordão (6.2.5), e chapas e
-    /// perfis pela deformação plástica de 5% (<paramref name="plastic"/>) ou, sem ela, por σ_vM/f_y da análise linear.
+    /// perfis pela deformação plástica de 5% (<paramref name="plastic"/>) ou, sem ela, por σ_vM/f_y da análise linear; com
+    /// placa de base apoiada no concreto, a maior pressão sob ela contra σ_c,Rd (NBR 8800, 6.6.5).
     /// </summary>
+    /// <param name="concreteFck">f_ck do concreto sob a placa (kN/m²); nulo = o do bloco de concreto da ligação ou, sem ele, 20 MPa.</param>
+    /// <param name="concreteAreaRatio">A_2/A_1 de 6.6.5 (1 sem informação, a favor da segurança).</param>
     /// <remarks>shortcut: forças de parafusos e soldas da análise linear, até a 8.8b dar ao parafuso a mola não linear da norma.</remarks>
-    public static IReadOnlyList<PartCheck> Check(StructuralModel model, GenericConnection c, ConnectionFemResult linear, FemPlasticResult? plastic = null)
+    public static IReadOnlyList<PartCheck> Check(StructuralModel model, GenericConnection c, ConnectionFemResult linear, FemPlasticResult? plastic = null,
+        double? concreteFck = null, double concreteAreaRatio = 1)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
@@ -39,6 +43,20 @@ public static partial class ConnectionFem
         foreach (var weld in linear.WeldLinks.Where(l => fillets.Contains(l.Operation)).GroupBy(l => l.Operation))
         {
             checks.Add(WeldCheck(c, linear.Result, weld.Key, weld.ToList()));
+        }
+
+        // Filete sem nenhum elo na malha (as peças não se encostaram dentro da tolerância): reprova como não verificado, em vez de sumir.
+        foreach (var op in fillets.Where(id => !linear.WeldLinks.Any(l => l.Operation == id)).Order())
+        {
+            checks.Add(new PartCheck(op, $"Solda {op}: sem contato com as peças na malha (não verificada)", double.PositiveInfinity, false));
+        }
+
+        if (linear.ConcretePressure > 0)
+        {
+            // shortcut: sem f_ck informado nem bloco na ligação, 20 MPa (a menor classe estrutural da NBR 6118); ler do apoio quando o modelo tiver o bloco.
+            var fck = concreteFck ?? c.Operations.OfType<ConcreteBlockOperation>().FirstOrDefault()?.Fck ?? 20e3;
+            var rd = Nbr8800ColumnBase.BearingStrength(fck, Math.Max(concreteAreaRatio, 1));
+            checks.Add(Part(0, "Contato no concreto: maior pressão sob a placa (6.6.5)", linear.ConcretePressure / rd));
         }
 
         return checks;

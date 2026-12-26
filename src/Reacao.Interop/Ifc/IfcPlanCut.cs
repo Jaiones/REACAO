@@ -82,9 +82,22 @@ public static class IfcPlanCut
                 cut = (zMin + zMax) / 2;
             var layer = IfcPlan.Layer(storey is null ? NoStorey : Name(storey), element.StepClassName);
             var color = Color(element);
-            foreach (var face in faces)
-                foreach (var (a, b) in Cut(face, cut))
-                    lines.Add(new IfcPlanLine(a[0], a[1], b[0], b[1], layer, color));
+            var segments = faces.SelectMany(f => Cut(f, cut)).ToList();
+            // Aberturas (porta, janela) cortadas no mesmo plano: a parede para no vão e fecha nos batentes.
+            foreach (var opening in element.HasOpenings.Select(v => v.RelatedOpeningElement).Where(o => o?.Representation is not null))
+            {
+                var holeFaces = new List<List<List<double[]>>>();
+                var at = IfcImporter.Placement(opening.ObjectPlacement);
+                foreach (var rep in opening.Representation.Representations)
+                    foreach (var item in rep.Items)
+                        Collect(item, p => Scale(at(p), length), holeFaces, skipped);
+                var hole = holeFaces.SelectMany(f => Cut(f, cut)).ToList();
+                if (hole.Count > 0)
+                    segments = Subtract(segments, hole);
+            }
+
+            foreach (var (a, b) in segments)
+                lines.Add(new IfcPlanLine(a[0], a[1], b[0], b[1], layer, color));
         }
 
         foreach (var (kind, count) in skipped)
@@ -344,4 +357,65 @@ public static class IfcPlanCut
             if (Math.Abs(ordered[i][0] - ordered[i + 1][0]) + Math.Abs(ordered[i][1] - ordered[i + 1][1]) > 1e-9)
                 yield return (ordered[i], ordered[i + 1]);
     }
+
+    /// <summary>
+    /// Contorno do elemento menos a abertura, os dois já cortados (trechos que fecham laços): fica o que está fora da
+    /// abertura, mais o contorno da abertura que está dentro do elemento (os batentes).
+    /// </summary>
+    internal static List<(double[] A, double[] B)> Subtract(List<(double[] A, double[] B)> solid, List<(double[] A, double[] B)> hole) =>
+        [.. Clip(solid, hole, keepInside: false), .. Clip(hole, solid, keepInside: true)];
+
+    /// <summary>Partes dos trechos dentro (ou fora) da região fechada pelos trechos de <paramref name="region"/> (par-ímpar).</summary>
+    private static IEnumerable<(double[] A, double[] B)> Clip(List<(double[] A, double[] B)> lines, List<(double[] A, double[] B)> region, bool keepInside)
+    {
+        foreach (var (a, b) in lines)
+        {
+            var ts = new List<double> { 0, 1 };
+            foreach (var (c, d) in region)
+                if (Cross(a, b, c, d) is { } t)
+                    ts.Add(t);
+            ts.Sort();
+            for (var i = 0; i + 1 < ts.Count; i++)
+            {
+                if (ts[i + 1] - ts[i] < 1e-9)
+                    continue;
+                double[] At(double t) => [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+                var mid = At((ts[i] + ts[i + 1]) / 2);
+                // Trecho sobre a borda da região (batente rente à face) conta como fora: a face da parede fica.
+                if (Inside(mid, region) == keepInside && !OnEdge(mid, region))
+                    yield return (At(ts[i]), At(ts[i + 1]));
+            }
+        }
+    }
+
+    /// <summary>Parâmetro em ab onde ab cruza cd (estritamente dentro de cd); nulo se paralelos ou sem cruzar.</summary>
+    private static double? Cross(double[] a, double[] b, double[] c, double[] d)
+    {
+        var (rx, ry, sx, sy) = (b[0] - a[0], b[1] - a[1], d[0] - c[0], d[1] - c[1]);
+        var den = rx * sy - ry * sx;
+        if (Math.Abs(den) < 1e-14)
+            return null;
+        var t = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / den;
+        var u = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / den;
+        return t > 1e-12 && t < 1 - 1e-12 && u >= -1e-12 && u <= 1 + 1e-12 ? t : null;
+    }
+
+    private static bool Inside(double[] p, List<(double[] A, double[] B)> region)
+    {
+        var inside = false;
+        foreach (var (a, b) in region)
+            if ((a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]))
+                inside = !inside;
+        return inside;
+    }
+
+    private static bool OnEdge(double[] p, List<(double[] A, double[] B)> region) => region.Any(e =>
+    {
+        var (dx, dy) = (e.B[0] - e.A[0], e.B[1] - e.A[1]);
+        var len = Math.Sqrt(dx * dx + dy * dy);
+        if (len < 1e-12)
+            return false;
+        var t = ((p[0] - e.A[0]) * dx + (p[1] - e.A[1]) * dy) / (len * len);
+        return t >= -1e-9 && t <= 1 + 1e-9 && Math.Abs((p[0] - e.A[0]) * dy - (p[1] - e.A[1]) * dx) / len < 1e-7;
+    });
 }
