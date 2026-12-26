@@ -77,6 +77,8 @@ public sealed partial class MainWindowViewModel
                 Message = links;
             if (Session.RecheckPunching)
                 Message = _l["open.recheckPunching"];
+            if (SafetyRedoMessage() is { Length: > 0 } redo)
+                Message = (Message + " " + redo).Trim();
             // Vento gravado por um gerador mais antigo, ou com a geometria mudada fora do programa: avisa já na abertura.
             if (Reacao.Editor.Editing.WindEdits.StaleCases(Session.Document) is { Count: > 0 } stale)
                 Message = (Message + " " + _l.Format("wind.staleOnOpen", string.Join(", ", stale.Take(6)) + (stale.Count > 6 ? "…" : ""))).Trim();

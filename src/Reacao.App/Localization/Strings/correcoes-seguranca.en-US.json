@@ -1,0 +1,4 @@
+{
+  "open.safetyRedo": "This project was saved before fixes on the unsafe side. Today's calculation already uses them; redo any delivered report or check and anything generated: {0}.",
+  "open.safetyRedo.more": "; and {0} more (list in the CHANGELOG)"
+}

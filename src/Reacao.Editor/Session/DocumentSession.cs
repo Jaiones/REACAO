@@ -61,7 +61,11 @@ public sealed class DocumentSession
         Load(document, path);
         _older = migration is null ? null : (Path.GetFullPath(path), migration.FromVersion);
         RecheckPunching = migration is { FromVersion: < 45 } && Results.SlabChecks.PunchingWasWrong(BuildModel());
+        SafetyRedo = migration is null ? [] : SafetyFixes.Missing(migration.FromVersion, BuildModel());
     }
+
+    /// <summary>Correções contra a segurança que entraram depois que o arquivo aberto foi gravado, e o que refazer.</summary>
+    public IReadOnlyList<SafetyFixes.Fix> SafetyRedo { get; private set; } = [];
 
     /// <summary>O arquivo aberto é da época em que a punção de alguns pilares saía com força zero: verificar de novo.</summary>
     public bool RecheckPunching { get; private set; }
@@ -192,6 +196,7 @@ public sealed class DocumentSession
     {
         Replacing?.Invoke(this, EventArgs.Empty);
         _older = null;
+        SafetyRedo = [];
         FilePath = path;
         History.Reset(document);
         _savedVersion = History.Version;

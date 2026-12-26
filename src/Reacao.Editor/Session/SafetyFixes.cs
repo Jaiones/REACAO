@@ -1,0 +1,63 @@
+using Reacao.Core.Model;
+
+namespace Reacao.Editor.Session;
+
+/// <summary>
+/// Correções contra a segurança (CHANGELOG, "Não publicado") e o que refazer num projeto gravado antes delas. O arquivo não
+/// guarda resultados: abrir e calcular já usa a conta nova; o que fica velho é o que o arquivo guarda (galpão ou vento
+/// gerados, ponte rolante) e o memorial ou verificação já entregues.
+/// </summary>
+/// <remarks>Cada correção leva o formato do arquivo no dia em que entrou no main. Arquivo de formato menor foi gravado antes
+/// dela com certeza. No mesmo formato não dá para saber (o formato só muda com o arquivo): fica de fora, para não avisar
+/// em todo projeto gravado hoje. shortcut: só o formato; quando o arquivo gravar a versão do programa (frente Formato), usar
+/// Fix.Level para o mesmo formato.</remarks>
+public static class SafetyFixes
+{
+    /// <summary>Uma correção: PR, formato do arquivo quando entrou, a quem se aplica e o que refazer.</summary>
+    public sealed record Fix(int Pr, int Format, Func<StructuralModel, bool> Applies, string Redo)
+    {
+        /// <summary>Posição na lista (ordem de entrada no main).</summary>
+        public int Level { get; init; }
+    }
+
+    private static bool Kind(StructuralModel m, MaterialKind kind) => m.Members.Any(x => x.Material.Kind == kind) || m.Plates.Any(p => p.Material.Kind == kind);
+    private static bool Steel(StructuralModel m) => Kind(m, MaterialKind.Steel);
+    private static bool Concrete(StructuralModel m) => Kind(m, MaterialKind.CastInPlaceConcrete) || Kind(m, MaterialKind.PrecastConcrete);
+    private static bool Wind(StructuralModel m) => m.Wind is not null;
+    private static bool Footings(StructuralModel m) => m.Foundations.Count > 0;
+
+    /// <summary>Em ordem de entrada no main.</summary>
+    public static IReadOnlyList<Fix> All { get; } = new Fix[]
+    {
+        new(1029, 43, m => m.Connections.Count > 0, "emendas parafusadas: verifique de novo (mesa na seção dos furos)"),
+        new(1034, 43, Steel, "galpões gerados: gere de novo (terças e longarinas com carga a menos)"),
+        new(1055, 43, m => m.Connections.Count > 0, "bases de pilar tubular engastadas: verifique de novo (momento ignorado)"),
+        new(1059, 43, Footings, "sapatas de galpão leve: verifique de novo (tombamento com pilar tracionado)"),
+        new(1119, 46, Wind, "vento em planta L, T ou U: gere de novo (cobertura)"),
+        new(1139, 46, Concrete, "vigas de concreto com torção, flexo-tração ou armadura editada: verifique de novo"),
+        new(1140, 46, Steel, "galpões gerados: gere de novo (mesa interna travada onde não devia)"),
+        new(1105, 47, Steel, "tubos retangulares e oblongos à flexão: verifique de novo (até 17 % e 31 % contra a segurança)"),
+        new(1169, 47, Wind, "vento em planta L, T ou U: gere de novo (paredes do pátio e canto reentrante)"),
+        new(1178, 48, m => Kind(m, MaterialKind.Timber), "madeira colada: verifique de novo (k_mod3 das emendas dentadas)"),
+        new(1191, 49, Steel, "galpões gerados: gere de novo (terça sem girar com o telhado)"),
+        new(1197, 49, m => m.LoadPanels.Count > 0 || m.Plates.Count > 0, "cargas de pano, punção de borda e de canto e lajes desenhadas no sentido horário: verifique de novo"),
+        new(1206, 49, m => m.Plates.Count > 0, "lajes contínuas: verifique de novo (armadura negativa até 47 % menor)"),
+        new(1220, 49, Steel, "cantoneiras simples: verifique de novo (cortante não verificada)"),
+        new(1228, 49, m => Concrete(m) && m.Plates.Count > 0, "vigas que recebem laje: verifique de novo (cortante junto ao pilar)"),
+        new(1245, 49, Concrete, "lajes finas, muros, escadas, reservatórios e vigas de alavanca: verifique de novo (armadura de compressão)"),
+        new(1258, 49, Footings, "blocos sobre estacas e sapatas de divisa ou associadas: verifique de novo"),
+        new(1261, 49, Wind, "vento em prédio de vários pavimentos: gere de novo (torção da excentricidade)"),
+        new(1263, 49, Concrete, "pilares com excentricidade diferente no pé e no topo: verifique de novo"),
+        new(1275, 49, m => m.Levels.Count > 1, "pavimentos copiados para outro pé-direito com carga nos pilares: confira a altura das cargas"),
+        new(1278, 49, Concrete, "vigas-parede, balanços curtos, escadas, consolos, muros e reservatórios: verifique de novo"),
+        new(1282, 49, m => m.Connections.Count > 0, "torres de cantoneira com pé engastado: verifique de novo as bases"),
+        new(1288, 49, Steel, "galpões com ponte rolante: gere a ponte de novo (cortante até 31 % menor)"),
+        new(1294, 49, Footings, "sapatas: verifique de novo (área comprimida mínima da base)"),
+        new(1301, 49, Concrete, "muros de arrimo: verifique de novo (peso como ação favorável)"),
+        new(1322, 49, m => m.Members.Count > 0, "cargas em posição relativa lançadas depois de mover um nó: confira a posição"),
+    }.Select((f, i) => f with { Level = i + 1 }).ToArray();
+
+    /// <summary>O que refazer num arquivo lido no formato dado, filtrado pelo que o modelo tem.</summary>
+    public static IReadOnlyList<Fix> Missing(int fileFormat, StructuralModel model) =>
+        All.Where(f => fileFormat < f.Format && f.Applies(model)).ToList();
+}
