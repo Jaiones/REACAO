@@ -69,9 +69,7 @@ public static partial class SlabChecks
             shells.Select(s => Along(state.Shell(s.Id), s, axisX)).Select(f => (x ? f.Mx : f.My) + (skew ? Math.Abs(f.Mxy) : 0)).DefaultIfEmpty(0).Max();
         var (qx, qy, fx, fy) = (MaxPositive(qpState, true), MaxPositive(qpState, false), MaxPositive(frState, true), MaxPositive(frState, false));
         var support = SupportPlane(document, plate, qpState);
-        // Com 0,3·EcIc de 15.7.3 na análise, a flecha volta à rigidez integral antes de Branson (senão a fissuração conta duas vezes).
-        // shortcut: a parcela das vigas de apoio (0,4·EcIc) entra com o mesmo fator; usa-se o maior dos dois, 0,4, a favor da segurança.
-        var deflection = (plate.StiffnessFactor < 1 ? Math.Max(plate.StiffnessFactor, 0.4) : 1) * shells.SelectMany(s => s.Nodes).Select(n => Math.Abs(qpState.Displacement(n.Id).Uz - support(n.X, n.Y))).DefaultIfEmpty(0).Max();
+        var deflection = Integral(document, plate, shells.SelectMany(s => s.Nodes).Distinct().ToList(), n => Math.Abs(qpState.Displacement(n.Id).Uz - support(n.X, n.Y)));
 
         var (bx, by, _, _) = ConcreteMemberDesigner.SlabLayers(document, plate.Id, (flexure.AsBottomX, flexure.AsBottomY, flexure.AsTopX, flexure.AsTopY));
         if (bx is null || by is null)
@@ -146,7 +144,6 @@ public static partial class SlabChecks
             var lx = CantileverLength(document, plate) is { } overhang ? 2 * overhang
                 : gridNodes.Count > 0 ? alongRibs
                 : Math.Min(plate.Outline.Max(p => p.X) - plate.Outline.Min(p => p.X), plate.Outline.Max(p => p.Y) - plate.Outline.Min(p => p.Y));
-            var analysisFactor = plate.StiffnessFactor < 1 ? Math.Max(plate.StiffnessFactor, 0.4) : 1;
             // Nós da casca (a capa, na grelha; a casca equivalente, na bidirecional) e as pontas das nervuras.
             var nodeIds = shells.SelectMany(x => x.Nodes).Select(n => n.Id).Concat(gridNodes).Distinct().ToList();
             var nodes = nodeIds.Select(id => set.Model.GetNode(id)).ToList();
@@ -155,7 +152,7 @@ public static partial class SlabChecks
             foreach (var (qpName, qp) in qps)
             {
                 var support = SupportPlane(document, plate, qp);
-                var elastic = analysisFactor * nodes.Select(n => Math.Abs(qp.Displacement(n.Id).Uz - support(n.X, n.Y))).DefaultIfEmpty(0).Max();
+                var elastic = Integral(document, plate, nodes, n => Math.Abs(qp.Displacement(n.Id).Uz - support(n.X, n.Y)));
                 var ma = MaxPositive(qpName, qp);
                 var st = BeamDeflection.TeeStiffness(s, hf, bw, h, d, asPos, Math.Max(ma, 1e-9), concrete, ecs, flangeCompressed: true);
                 var factor = ecs * st.Ic / st.EI;
@@ -186,6 +183,30 @@ public static partial class SlabChecks
 
     // Deslocamento vertical dos apoios sob a laje: plano de mínimos quadrados pelos topos dos pilares (barras verticais que
     // chegam ao nível da laje, até 0,5 m fora do contorno); média com um ou dois pilares; zero sem pilar.
+    /// <summary>
+    /// Flecha elástica de longa duração na rigidez integral (antes de Branson, senão a fissuração conta duas vezes): com os
+    /// fatores de 15.7.3 na análise, cada parcela volta com o seu. A parcela das vigas de apoio é a maior flecha nos nós sobre
+    /// uma viga do nível (0,4·EcIc); o resto, da laje (fator dela). Tirar da laje a borda mais funda leva parcela à viga, de fator maior: a
+    /// favor da segurança.
+    /// </summary>
+    private static double Integral(StructuralModel document, Plate plate, IReadOnlyList<Node> nodes, Func<Node, double> w)
+    {
+        var peak = nodes.Select(w).DefaultIfEmpty(0).Max();
+        if (plate.StiffnessFactor >= 1)
+            return peak;
+        var z = plate.Outline.Average(p => p.Z);
+        var beams = document.Members.Where(m => Math.Abs(m.Start.Z - z) < 0.5 && Math.Abs(m.End.Z - z) < 0.5
+            && Math.Abs(m.Start.X - m.End.X) + Math.Abs(m.Start.Y - m.End.Y) > 1e-6).ToList();
+        bool OnBeam(Node n) => beams.Any(m =>
+        {
+            var (ab, an) = (new Vector3(m.End.X - m.Start.X, m.End.Y - m.Start.Y, 0), new Vector3(n.X - m.Start.X, n.Y - m.Start.Y, 0));
+            var t = Math.Clamp(Vector3.Dot(an, ab) / Vector3.Dot(ab, ab), 0, 1);
+            return (an - ab * t).Length < 1e-3;
+        });
+        var edge = Math.Min(nodes.Where(OnBeam).Select(w).DefaultIfEmpty(0).Max(), peak);
+        return (peak - edge) * plate.StiffnessFactor + edge * Math.Max(plate.StiffnessFactor, 0.4);
+    }
+
     private static Func<double, double, double> SupportPlane(StructuralModel document, Plate plate, Reacao.Solver.IResultState state)
     {
         var o = plate.Outline;

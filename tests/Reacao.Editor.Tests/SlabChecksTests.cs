@@ -257,8 +257,10 @@ public sealed class SlabChecksTests
         Assert.True(rows[3].MeshOk);
     }
 
-    [Fact]
-    public void Service_deflection_and_cracks_of_a_one_way_slab()
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(0.3)] // 15.7.3 na análise: a flecha elástica volta à rigidez integral (bordas em apoios, sem viga)
+    public void Service_deflection_and_cracks_of_a_one_way_slab(double stiffness)
     {
         // Laje biapoiada de 4 m com as bordas y = 0 e y = B livres: a maior flecha é a da borda livre, que flete como viga
         // (sem a restrição de Poisson da flexão cilíndrica), 5·q·L⁴/(384·E·I) com I = h³/12 por metro (Timoshenko e
@@ -266,6 +268,7 @@ public sealed class SlabChecksTests
         // BeamDeflection e BeamCracking com a malha adotada; limite ℓ/250 (Tabela 13.3) e 0,3 mm na CAA II (Tabela 13.4).
         const double L = 4, B = 4;
         var (m, q) = Slab(L, B);
+        m.SetPlate(m.Plates.First() with { StiffnessFactor = stiffness });
         var id = 1;
         for (var y = 0.0; y <= B + 1e-9; y += 0.5)
         {
