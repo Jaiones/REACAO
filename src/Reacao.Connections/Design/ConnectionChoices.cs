@@ -106,17 +106,36 @@ public static class ConnectionChoices
         // completa antes de entrar na proposta, e o próximo da lista entra se ele não passar.
         bool Passes(SteelConnection c) => ConnectionChecks.Run(model.WithConnections([c]), forces).Single() is { Problem: null, Trail.Verdict.Ok: true };
         // O escolhido e, se a malha reprovar, até três degraus acima dele.
-        SteelConnection? Confirmed(SteelConnection c) => c is not GenericConnection || ConnectionChecks.MeshOnly(model, forces, c) ? c
-            : (Rungs(model, c) is { } rungs ? rungs.SkipWhile(r => !SameRung(r, c)).Take(4).Cast<SteelConnection>() : [c]).FirstOrDefault(Passes);
+        // 'floor': degrau já confirmado num encontro de mesma geometria, de onde a subida começa se for acima deste.
+        SteelConnection? Confirmed(SteelConnection c, SteelConnection? floor = null)
+        {
+            if (c is not GenericConnection || ConnectionChecks.MeshOnly(model, forces, c))
+                return c;
+            if (Rungs(model, c) is not { } rungs)
+                return Passes(c) ? c : null;
+            return rungs.Skip(StartRung(rungs, c, floor)).Take(4).FirstOrDefault(Passes);
+        }
+        // Encontros com a mesma geometria (pórticos repetidos ou espelhados) sobem os degraus pela malha uma vez só: o de
+        // degrau mais alto na conta fechada vai primeiro, e os outros começam no degrau confirmado dele, cada um ainda
+        // confirmado pela verificação completa (galpão com cargas ×3: 241 s antes, cada degrau reprovado custa 20 a 30 s).
+        // Um irmão com menos esforço pode ficar um degrau acima do mínimo dele, como na padronização.
         var done = 0;
-        foreach (var (j, ranked, best) in junctions.AsParallel().AsOrdered().WithCancellation(cancel)
-                     .Select(j =>
-                     {
-                         var ranked = Rank(model, forces, j);
-                         var best = ranked.Where(r => r.Ok).Select(r => Confirmed(r.Connection)).FirstOrDefault(c => c is not null);
-                         progress?.Report((double)Interlocked.Increment(ref done) / (junctions.Count + 1));
-                         return (j, ranked, best);
-                     }).ToList())
+        var results = junctions.AsParallel().WithCancellation(cancel).Select(j => (j, Ranked: Rank(model, forces, j))).ToList()
+            .GroupBy(x => Twin(model, x.j)).AsParallel().WithCancellation(cancel).SelectMany(group =>
+            {
+                var members = group.OrderByDescending(x => Height(model, x.Ranked)).ToList();
+                var (j0, ranked0) = members[0];
+                var best0 = ranked0.Where(r => r.Ok).Select(r => Confirmed(r.Connection)).FirstOrDefault(c => c is not null);
+                progress?.Report((double)Interlocked.Increment(ref done) / (junctions.Count + 1));
+                return members.Skip(1).AsParallel().Select(x =>
+                {
+                    var best = x.Ranked.Where(r => r.Ok).Select(r => Confirmed(r.Connection, best0)).FirstOrDefault(c => c is not null);
+                    progress?.Report((double)Interlocked.Increment(ref done) / (junctions.Count + 1));
+                    return (x.j, x.Ranked, best);
+                }).Append((j0, ranked0, best0)).ToList();
+            }).ToList();
+        var order = junctions.Select((j, i) => (j, i)).ToDictionary(x => x.j, x => x.i);
+        foreach (var (j, ranked, best) in results.OrderBy(r => order[r.Item1]))
         {
             if (best is not null)
                 chosen.Add(best);
@@ -248,7 +267,43 @@ public static class ConnectionChoices
         root.All().Where(x => x.Steps.Count == 0 && x.Verdict is not null).MaxBy(x => x.Verdict!.Utilization)?.Title ?? root.Title;
 
     /// <summary>Os degraus de chapa e parafuso do gerador para a chapa estendida e o joelho, do mais leve ao mais pesado; nulo nos outros tipos.</summary>
-    private static IReadOnlyList<GenericConnection>? Rungs(StructuralModel model, SteelConnection c) => c is not GenericConnection g ? null : g.Template switch
+    /// <summary>
+    /// Chave dos encontros de mesma geometria: face e, para cada barra do nó, papel, perfil, aço, giro, excentricidade e
+    /// direção em valor absoluto (pórtico transladado ou espelhado). Os esforços ficam de fora: cada um é verificado.
+    /// </summary>
+    private static string Twin(StructuralModel model, Junction j)
+    {
+        var sb = new System.Text.StringBuilder().Append(j.Face).Append('|');
+        foreach (var m in model.Members.Where(m => m.Start.Id == j.Node || m.End.Id == j.Node)
+                     .OrderBy(m => m.Id == j.Supporting ? 0 : m.Id == j.Supported ? 1 : 2).ThenBy(m => m.Id))
+        {
+            var atStart = m.Start.Id == j.Node;
+            var (near, far) = atStart ? (m.Start, m.End) : (m.End, m.Start);
+            var (dx, dy, dz) = (far.X - near.X, far.Y - near.Y, far.Z - near.Z);
+            var length = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            var section = atStart ? m.Section : m.SectionAtEnd ?? m.Section;
+            sb.Append(m.Id == j.Supporting ? 'A' : m.Id == j.Supported ? 'B' : 'C').Append(section.Name).Append('/').Append(m.Material.Name)
+                .Append('/').Append(m.RollAngle.ToString("F4")).Append(atStart ? m.OffsetAtStart : m.OffsetAtEnd)
+                .Append('/').Append(string.Join(",", new[] { dx, dy, dz }.Select(v => Math.Abs(v / length).ToString("F4")))).Append('|');
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>Onde a subida pela malha começa: no degrau de <paramref name="c"/> ou no de <paramref name="floor"/> (mesmo modelo pronto), o mais alto.</summary>
+    internal static int StartRung(IReadOnlyList<GenericConnection> rungs, SteelConnection c, SteelConnection? floor)
+    {
+        var own = rungs.ToList().FindIndex(r => SameRung(r, c));
+        var shared = floor is GenericConnection f && c is GenericConnection g && f.Template == g.Template ? rungs.ToList().FindIndex(r => SameRung(r, f)) : -1;
+        return Math.Max(0, Math.Max(own, shared));
+    }
+
+    /// <summary>Degrau do primeiro tipo que atende (para ordenar os encontros de mesma geometria); -1 sem tipo.</summary>
+    private static double Height(StructuralModel model, IReadOnlyList<RankedConnection> ranked) =>
+        ranked.FirstOrDefault(r => r.Ok) is not { } r ? -1
+            : (Rungs(model, r.Connection) is { } rungs ? rungs.FindIndex(x => SameRung(x, r.Connection)) : 0) + (r.Utilization ?? 0) / 10;
+
+    internal static List<GenericConnection>? Rungs(StructuralModel model, SteelConnection c) => c is not GenericConnection g ? null : g.Template switch
     {
         nameof(ClassicTemplates.ExtendedEndPlate) => [.. ConnectionSizing.PlateRungs.Select(r =>
             ClassicTemplates.ExtendedEndPlate(model, g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, r.Thickness, r.Diameter))],
