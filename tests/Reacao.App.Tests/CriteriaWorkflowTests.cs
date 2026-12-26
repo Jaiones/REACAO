@@ -19,7 +19,13 @@ public sealed class CriteriaWorkflowTests : IDisposable
         await _s.Vm.OpenExampleAsync();
         foreach (var id in new[] { "criteria.project", "criteria.actions", "criteria.equations", "criteria.check" })
             Assert.Equal(Reacao.App.Commands.CommandStatus.Ready, _s.Vm.Registry.Get(id).Status);
-        Assert.Equal(Reacao.App.Commands.CommandStatus.Planned, _s.Vm.Registry.Get("criteria.steel").Status);
+        // Aço, vento, sismo e túnel já existem: nenhum botão deles fica como "previsto" (enganava o usuário).
+        foreach (var id in new[] { "criteria.steel", "criteria.wind", "criteria.seismic", "loads.windTunnel" })
+            Assert.Equal(Reacao.App.Commands.CommandStatus.Ready, _s.Vm.Registry.Get(id).Status);
+        _s.Vm.Registry.Run("criteria.steel");
+        Assert.Equal((int)CriteriaSection.Steel, C.SelectedSection);
+        Assert.All(C.Codes, c => Assert.True(c.Available));
+        Assert.DoesNotContain(C.Codes, c => c.Status.Contains("Prevista", StringComparison.Ordinal));
 
         _s.Vm.Registry.Run("criteria.equations");
         Assert.Contains(C, _s.Vm.Dock.Views!.VisibleDockables!);
@@ -42,7 +48,7 @@ public sealed class CriteriaWorkflowTests : IDisposable
         crea.Commit();
         Assert.Equal("Galpão 20 × 18 m", _s.Vm.Session.Document.Project.Work);
         Assert.Contains(C.Codes, c => c.Designation == "ABNT NBR 8681:2025" && c.Available);
-        Assert.Contains(C.Codes, c => c.Designation == "ABNT NBR 8800" && !c.Available);
+        Assert.Contains(C.Codes, c => c.Designation == "ABNT NBR 8800" && c.Available);
 
         var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"reacao-criterios-{Guid.NewGuid():N}.reacao");
         try

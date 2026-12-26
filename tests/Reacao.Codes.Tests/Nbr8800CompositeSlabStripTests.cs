@@ -92,4 +92,39 @@ public class Nbr8800CompositeSlabStripTests
         Assert.Contains("10 kN·m/m", Assert.Single(c.Pending(), n => n.Id == PendingChecks.CompositeSlabHogging).Message, StringComparison.Ordinal);
         Assert.DoesNotContain(c.Notes, n => n.Id == "LAJE_MISTA_RETRACAO");
     }
+
+    [Fact]
+    public void Puncao_sob_carga_concentrada()
+    {
+        // N.3.1.4 à mão, MF-50 com 0,80 mm, t_c = 100 mm, f_ck = 25 MPa, carga de 200 × 200 mm. Sem armadura transversal,
+        // ρ_s = 0 e τ_Rd = 0,30·f_ctd; perímetro da Figura N.6 com os cantos em quarto de elipse (t_c, d_F).
+        var deck = (SteelDeck)SlabCatalog.Embedded.Find("MF-50")!;
+        var section = DeckSection.FromCatalog(deck, 0.80);
+        var slab = new CompositeSlab(0.10, 25e3, 0, section.Height);
+        var dF = 0.10 + section.Height - section.Centroid;
+        var d1 = (dF + 0.10) / 2;
+        var fctd = 0.21 * Math.Pow(25, 2.0 / 3) / 1.4;
+        var ellipse = Math.PI * (3 * (0.10 + dF) - Math.Sqrt((3 * 0.10 + dF) * (0.10 + 3 * dF)));
+        var ucr = 0.8 + ellipse;
+        Assert.Equal(ucr * d1 * 0.30 * fctd * 1000, Nbr8800CompositeSlab.Punching(section, slab, 0.2, 0.2).Resistance, 9);
+
+        // Com tela de 1,0 cm²/m nas duas direções: ρ = √(ρ_F·ρ_s), k_p = 1 + √(200/d_1).
+        var rhoF = (section.Area + 1e-4) / dF;
+        var rhoS = 1e-4 / 0.10;
+        var rho = Math.Min(Math.Sqrt(rhoF * rhoS), 0.02);
+        var kp = Math.Min(1 + Math.Sqrt(200 / (d1 * 1000)), 2);
+        var tau = Math.Max(0.13 * kp * Math.Pow(100 * rho * 25, 1.0 / 3), 0.30 * fctd);
+        Assert.Equal(ucr * d1 * tau * 1000, Nbr8800CompositeSlab.Punching(section, slab, 0.2, 0.2, 0, 1e-4, 1e-4).Resistance, 9);
+
+        // Na faixa: sem carga concentrada, nota; com a força, a verificação; sem a força, pendência.
+        var data = new DeckSlabData(0.80, 25e3, 280e3);
+        var none = Nbr8800CompositeSlabStrip.Check(7, Deck, data, 3.0, Strip, concentrated: []);
+        Assert.Contains(none.Notes, n => n.Id == "LAJE_MISTA_PUNCAO");
+        Assert.DoesNotContain(none.Pending(), n => n.Id.StartsWith("LAJE_MISTA_PUNCAO", StringComparison.Ordinal));
+        var load = new ConcentratedDeckLoad("força no nó 9", 0.2, 0.2, new Dictionary<string, double?> { ["ELU"] = 40 });
+        var r = Nbr8800CompositeSlabStrip.Check(7, Deck, data, 3.0, Strip, concentrated: [load]);
+        Assert.Equal(40 / Nbr8800CompositeSlab.Punching(section, slab, 0.2, 0.2).Resistance, r.Checks.Single(c => c.Id == "nbr8800.lajemista.puncao").Utilization, 9);
+        var blind = Nbr8800CompositeSlabStrip.Check(7, Deck, data, 3.0, Strip, concentrated: [load with { Forces = new Dictionary<string, double?> { ["ELU"] = null } }]);
+        Assert.Contains(blind.Pending(), n => n.Id == PendingChecks.CompositeSlabPunching);
+    }
 }

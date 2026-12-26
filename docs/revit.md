@@ -40,6 +40,9 @@ O perfil precisa ter a família carregada no Revit. O nome casa sem diferenciar 
 - Perfis formados a frio U, C, Z enrijecido, U duplo em caixão e cantoneira de abas iguais: as famílias do template do
   Supermercado Dubairro ("Perfil Tipo U - Simples", "Cantoneira - Simples" e as outras), com raios e centroide do catálogo.
 
+Na volta, o tipo do Revit que o catálogo não tem ("U190x50x2.65", "W14x109") vira perfil do usuário no arquivo, com as cotas, e
+o caixão ("▢") e a cantoneira dupla ("└ ┘") entram como seção dupla. O Reação avisa quais criou.
+
 Perfis W, tubos e barras redondas precisam do tipo carregado, porque as famílias deles não têm cotas editáveis.
 
 ## Conferir no Revit

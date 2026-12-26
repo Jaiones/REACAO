@@ -23,7 +23,11 @@ public sealed record ImperfectionOp(string Direcao, double Razao = 333) : Propos
             throw new ProposalException(e.Message);
         }
 
-        return [new ProposalChange("imperfeição geométrica do cálculo", Text(d.Analysis.Imperfection), Text(imperfection))];
+        List<ProposalChange> changes = [new ProposalChange("imperfeição geométrica do cálculo", Text(d.Analysis.Imperfection), Text(imperfection))];
+        // O desaprumo da NBR 8800 é h/333; muito acima disso costuma ser número trocado (h/10 em vez de h/1000).
+        if (imperfection is { } i && i.Ratio < 200)
+            changes.Add(new ProposalChange("observação", "—", $"desaprumo h/{F(i.Ratio)} é bem maior que o h/333 da NBR 8800: confirme com o usuário"));
+        return changes;
     }
 
     internal override EditCommand ToEdit(ModelDocument d) => CriteriaEdits.SetImperfection(Value());

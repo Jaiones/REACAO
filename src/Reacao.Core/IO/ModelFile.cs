@@ -182,6 +182,11 @@ namespace Reacao.Core.IO;
 /// omitido quando nulo; gravar repete o valor lido, nunca o nível atual.
 /// </para>
 /// <para>
+/// Versão 51 (ADR 0275): armadura negativa (<c>negativeRebar</c>, m²/m), cobrimento dela (<c>negativeCover</c>, m) e
+/// armadura transversal (<c>transverseRebar</c>, m²/m) no <c>slabSystem</c>, para o momento negativo e a punção da laje
+/// mista; omitidos quando nulos.
+/// </para>
+/// <para>
 /// Versão 5 (ADR 0048): motor oficial da análise (<c>analysis.engine</c>: <c>reacao</c>, <c>opensees</c> ou
 /// <c>comparacao</c>), omitido quando é o padrão. Arquivos anteriores ficam com o motor do Reação.
 /// </para>
@@ -189,7 +194,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 50;
+    public const int FormatVersion = 51;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -366,6 +371,7 @@ public static class ModelFile
                     RibSpacing = sys.RibSpacing, RibWidth = sys.RibWidth, TotalHeight = sys.TotalHeight, Topping = sys.Topping,
                     Filler = sys.Filler, Product = sys.Product, Composite = sys.Composite ? true : null,
                     InertiaPerMeter = sys.InertiaPerMeter, SelfWeight = sys.SelfWeight, StripWidth = sys.StripWidth,
+                    NegativeRebar = sys.NegativeRebar, NegativeCover = sys.NegativeCover, TransverseRebar = sys.TransverseRebar,
                 } : null,
                 Regions = x.Regions is { Count: > 0 } regions
                     ? regions.Select(r => new SlabRegionDto { Kind = r.Kind, Outline = r.Outline.Select(Full).ToArray(), Thickness = r.Thickness, Offset = r.Offset }).ToList()
@@ -663,6 +669,7 @@ public static class ModelFile
                         RibSpacing = sys.RibSpacing, RibWidth = sys.RibWidth, TotalHeight = sys.TotalHeight, Topping = sys.Topping,
                         Filler = sys.Filler, Product = sys.Product, Composite = sys.Composite ?? false,
                         InertiaPerMeter = sys.InertiaPerMeter, SelfWeight = sys.SelfWeight, StripWidth = sys.StripWidth,
+                    NegativeRebar = sys.NegativeRebar, NegativeCover = sys.NegativeCover, TransverseRebar = sys.TransverseRebar,
                     } : null,
                     Regions = x.Regions?.Select(r => new SlabRegion(r.Kind, r.Outline.Select(Vector).ToList()) { Thickness = r.Thickness, Offset = r.Offset }).ToList(),
                     StiffnessFactor = x.StiffnessFactor ?? 1,
@@ -1410,6 +1417,9 @@ public static class ModelFile
         public double? InertiaPerMeter { get; set; }
         public double? SelfWeight { get; set; }
         public double? StripWidth { get; set; }
+        public double? NegativeRebar { get; set; }
+        public double? NegativeCover { get; set; }
+        public double? TransverseRebar { get; set; }
     }
 
     private sealed class SlabRegionDto

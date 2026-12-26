@@ -46,5 +46,6 @@
   "openfoam.outdated": "Outdated Cp ({0}): {1} Run these directions again.",
   "openfoam.continue": "Continue calculation",
   "openfoam.continue.tip": "Continues the ticked directions of the last run from the last iteration, with the chosen number of extra iterations, without remeshing. The mean Cp uses the iterations from before and now.",
-  "openfoam.error.nothingToContinue": "There is no run to continue in this session: click Run."
+  "openfoam.error.nothingToContinue": "There is no run to continue in this session: click Run.",
+  "openfoam.margin": "The tunnel Cp is not exact. Against real wind tunnel tests, the mean difference per face was 0.16: leeward and on low-rise roofs it gave up to 0.26 more suction, and on side faces and re-entrant corners up to 0.27 less. Compare with NBR 6123 before adopting it."
 }

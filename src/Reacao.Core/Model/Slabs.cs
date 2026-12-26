@@ -71,6 +71,21 @@ public sealed record SlabSystem(SlabType Type)
     /// <summary>Largura da faixa de cálculo (m) da alveolar e do steel deck; nula = <see cref="DefaultStripWidth"/>.</summary>
     public double? StripWidth { get; init; }
 
+    /// <summary>
+    /// Armadura negativa sobre os apoios (m²/m), na direção principal (formato 51, ADR 0275). Nula = sem armadura informada
+    /// (a verificação do momento negativo fica pendente).
+    /// </summary>
+    public double? NegativeRebar { get; init; }
+
+    /// <summary>Cobrimento da armadura negativa (m), medido até a face da barra (formato 51); nulo = o do critério da laje.</summary>
+    public double? NegativeCover { get; init; }
+
+    /// <summary>
+    /// Armadura transversal à direção principal (m²/m), a tela da capa (formato 51); entra também na taxa ρ da punção. Nula =
+    /// sem armadura informada.
+    /// </summary>
+    public double? TransverseRebar { get; init; }
+
     /// <summary>Largura de faixa padrão (m), a do CYPECAD (ADR 0132).</summary>
     public const double DefaultStripWidth = 0.40;
 
@@ -131,11 +146,15 @@ public sealed record SlabSystem(SlabType Type)
                 break;
         }
 
-        foreach (var (value, name) in new[] { (InertiaPerMeter, "a inércia por metro"), (SelfWeight, "o peso"), (StripWidth, "a largura da faixa") })
+        foreach (var (value, name) in new[] { (InertiaPerMeter, "a inércia por metro"), (SelfWeight, "o peso"), (StripWidth, "a largura da faixa"),
+            (NegativeRebar, "a armadura negativa"), (TransverseRebar, "a armadura transversal") })
         {
             if (value is not null)
                 Positive(value, name);
         }
+
+        if (NegativeCover is { } cover && !(cover >= 0 && cover < 1))
+            errors.Add($"{what}: o cobrimento da armadura negativa vai de 0 a 1 m.");
 
         if (Type is SlabType.Lattice or SlabType.PrecastJoist or SlabType.PrestressedJoist or SlabType.HollowCore or SlabType.SteelDeck
             && string.IsNullOrWhiteSpace(Product))
