@@ -901,6 +901,9 @@ public sealed class AnalysisResult : IResultState
     private sealed class SpanShape
     {
         private const int Intervals = 256;
+
+        /// <summary>Fração da carga de Euler da barra abaixo da qual o P-δ do vão é desprezado.</summary>
+        internal const double NegligibleAxial = 1e-3;
         private readonly double[] _v;
         private readonly double[] _w;
         private readonly double _h;
@@ -927,13 +930,22 @@ public sealed class AnalysisResult : IResultState
             var length = m.Length;
             var h = length / Intervals;
             var stiffness = MemberMatrices.Stiffness(m);
+            // N abaixo de 1/1000 da carga de Euler da barra: o P-δ do vão muda os esforços em menos de 0,1% (amplificação
+            // 1/(1 − N/N_e), Timoshenko e Gere, art. 1.11), e a cúbica basta. Com milhares de combinações, a maior parte
+            // das barras (terças, longarinas, tirantes) cai aqui, e a verificação não refaz a grade de 256 trechos.
+            var ends = stiffness.At(0);
+            if (stiffness.IsPrismatic && Math.Abs(second.Axial) * length * length < NegligibleAxial * Math.PI * Math.PI * Math.Min(ends[1], ends[2]))
+            {
+                return null;
+            }
+
             var eiy = new double[Intervals + 1];
             var eiz = new double[Intervals + 1];
             var my1 = new double[Intervals + 1];
             var mz1 = new double[Intervals + 1];
             for (var k = 0; k <= Intervals; k++)
             {
-                var r = stiffness.At(k * h);
+                var r = stiffness.IsPrismatic ? ends : stiffness.At(k * h);
                 (eiy[k], eiz[k]) = (r[1], r[2]);
                 if (!(eiy[k] > 0) || !(eiz[k] > 0))
                 {
