@@ -29,5 +29,19 @@ public sealed class CombinationMemoryTests
         Assert.Equal(AnalysisRunner.MemoryShortCode, refused!.Code);
         Assert.Equal(MessageSeverity.Error, refused.Severity);
         Assert.Contains("12096", refused.Text);
+        // Modelo pequeno com o computador quase cheio: 100 combinações pedem ~17 MB e calculam (antes, "nada foi calculado").
+        Assert.Null(AnalysisRunner.CombinationMemory(model, 100, 0));
+    }
+
+    /// <summary>A memória do cálculo anterior, já solta mas ainda contada, não pode recusar o cálculo novo.</summary>
+    [Fact]
+    public void Antes_de_recusar_a_memoria_e_liberada_e_conferida_de_novo()
+    {
+        var model = new StructuralModel();
+        var asked = new List<bool>();
+        Func<bool, long> free = collect => { asked.Add(collect); return collect ? 100_000_000_000 : 0; };
+        Assert.Null(AnalysisRunner.CombinationMemory(model, 20_000, free));
+        Assert.Equal([false, true], asked);
+        Assert.NotNull(AnalysisRunner.CombinationMemory(model, 20_000, _ => 0));
     }
 }

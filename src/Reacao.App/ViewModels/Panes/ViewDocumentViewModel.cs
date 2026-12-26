@@ -456,11 +456,11 @@ public sealed partial class ViewDocumentViewModel : Document
         {
             DiagramMembers = Interaction.Selection.Members.IsEmpty ? null : Interaction.Selection.Members,
             ShowGrid = Display.ShowGrid,
-            ShowProfiles = Display.ShowProfiles,
+            ShowProfiles = Display.ShowProfiles && !Simplified,
             ShowSupports = Display.ShowSupports,
             ShowNodeNumbers = Display.ShowNodeNumbers && !Display.HiddenKinds.Contains("nodes"),
-            ShowNodes = !Display.HiddenKinds.Contains("nodes"),
-            ShowJoints = Display.ShowJoints,
+            ShowNodes = !Simplified && !Display.HiddenKinds.Contains("nodes"),
+            ShowJoints = Display.ShowJoints && !Simplified,
             ShowLoads = Display.ShowLoads,
             ShowLayerColors = Display.ShowLayerColors,
             MemberColorOverride = Display.MemberColorOverride,
@@ -573,17 +573,45 @@ public sealed partial class ViewDocumentViewModel : Document
         FitAll();
     }
 
+    /// <summary>Barras a partir das quais o desenho por software não acompanha o mouse com tudo na tela.</summary>
+    private const int SimplifyFrom = 1000;
+
+    /// <summary>
+    /// A câmera está andando num modelo grande sem a vista OpenGL: só eixos e a deformada em traço fino. O desenho completo
+    /// volta quando o movimento para.
+    /// </summary>
+    public bool Simplified { get; private set; }
+
+    private Avalonia.Threading.DispatcherTimer? _settle;
+
+    private void SimplifyWhileMoving()
+    {
+        if (GpuBodies || _scene.Members.Count < SimplifyFrom)
+            return;
+        Simplified = true;
+        _settle ??= new(TimeSpan.FromMilliseconds(200), Avalonia.Threading.DispatcherPriority.Background, (_, _) =>
+        {
+            _settle!.Stop();
+            Simplified = false;
+            Invalidate();
+        });
+        _settle.Stop();
+        _settle.Start();
+    }
+
     public void Orbit(double dx, double dy)
     {
         if (!CanOrbit)
             return;
         Camera.Orbit(dx, dy);
+        SimplifyWhileMoving();
         Invalidate();
     }
 
     public void Pan(double dx, double dy)
     {
         Camera.Pan(dx, dy, Viewport.Height);
+        SimplifyWhileMoving();
         Invalidate();
     }
 
@@ -591,6 +619,7 @@ public sealed partial class ViewDocumentViewModel : Document
     public void Wheel(double steps, Vec2 at)
     {
         Camera.Zoom(Math.Pow(0.85, steps), at, Viewport.Width, Viewport.Height);
+        SimplifyWhileMoving();
         Invalidate();
     }
 

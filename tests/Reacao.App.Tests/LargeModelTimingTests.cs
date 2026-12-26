@@ -106,4 +106,24 @@ public sealed class LargeModelTimingTests(ITestOutputHelper output)
         Assert.True(sw.ElapsedMilliseconds < 1000, $"Grupos de nós: {sw.ElapsedMilliseconds} ms");
         w.Close();
     }
+
+    [AvaloniaFact]
+    public async Task Moving_the_camera_draws_axes_only_and_stopping_brings_the_profiles_back()
+    {
+        using var shell = new Shell();
+        shell.Vm.Session.OpenJson(Building(12, 4));
+        var view = shell.Vm.ActiveView!;
+        Assert.Contains(view.BuildFrame(1200, 800).Body, b => b is Reacao.Editor.Scene.FacePrim);
+
+        view.Orbit(20, 5);
+        Assert.All(view.BuildFrame(1200, 800).Body, b => Assert.IsType<Reacao.Editor.Scene.LinePrim>(b));
+
+        for (var i = 0; i < 100 && view.Simplified; i++)
+        {
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+            Dispatch();
+        }
+
+        Assert.Contains(view.BuildFrame(1200, 800).Body, b => b is Reacao.Editor.Scene.FacePrim);
+    }
 }
