@@ -640,7 +640,12 @@ public static class GroupOptimizer
     /// que não passa nisso reprova de qualquer jeito: <see cref="Fits"/> o recusa antes da verificação, que é cara nos
     /// formados a frio (faixas finitas). Não muda o resultado da troca.
     /// </summary>
-    private readonly record struct GroupDemand(double N, double My, double Mz, double Fy)
+    /// <param name="Rod">
+    /// Tirante só de tração: o maior γ·q·L²/8 do peso próprio por área de seção (biapoiado, trecho horizontal). A verificação não
+    /// leva essa flexão, mas a barra fina demais escoaria só de se segurar. Com o momento da análise, que é o da bitola atual e
+    /// cresce na P-Delta, a troca ia e voltava até Ø 114 mm num tirante a 16 % da resistência.
+    /// </param>
+    private readonly record struct GroupDemand(double N, double My, double Mz, double Fy, double Rod = 0)
     {
         public bool Fits(CatalogProfile p, BendingAxis axis, Section like)
         {
@@ -650,13 +655,14 @@ public static class GroupOptimizer
             var pr = p.Properties;
             var (zy, zz) = axis == BendingAxis.Y ? (pr.Zy, pr.Zx) : (pr.Zx, pr.Zy);
             const double slack = 1 + 1e-6;
-            return N <= pr.Area * Fy * slack && My <= zy * Fy * slack && Mz <= zz * Fy * slack;
+            return N <= pr.Area * Fy * slack && My <= zy * Fy * slack && Mz <= zz * Fy * slack
+                && Rod * pr.Area <= Math.Min(zy, zz) * Fy * slack;
         }
     }
 
     private static GroupDemand Demand(ModelDocument document, StructuralModel model, IReadOnlyList<int> members, IDesignForces forces)
     {
-        double n = 0, my = 0, mz = 0, fy = double.PositiveInfinity;
+        double n = 0, my = 0, mz = 0, rod = 0, fy = double.PositiveInfinity;
         foreach (var id in members)
         {
             var m = document.Members[id];
@@ -670,17 +676,21 @@ public static class GroupOptimizer
                 return default;
             fy = Math.Min(fy, f);
             var tensionOnly = m.AxialLimit == AxialLimit.TensionOnly;
+            if (tensionOnly)
+                rod = Math.Max(rod, 1.25 * m.Material.UnitWeight * m.Length * double.Hypot(m.End.X - m.Start.X, m.End.Y - m.Start.Y) / 8);
             foreach (var c in forces.Combinations.Where(c => c.Ultimate))
                 foreach (var st in forces.Stations(id, c.Name))
                 {
                     // Tirante só de tração: a compressão da análise vira zero na verificação.
                     n = Math.Max(n, tensionOnly ? Math.Max(0, st.N) : Math.Abs(st.N));
+                    if (tensionOnly)
+                        continue; // a flexão dele é a do peso próprio, que muda com a bitola: vai em rod
                     my = Math.Max(my, Math.Abs(st.My));
                     mz = Math.Max(mz, Math.Abs(st.Mz));
                 }
         }
 
-        return new GroupDemand(n, my, mz, double.IsFinite(fy) ? fy : 0);
+        return new GroupDemand(n, my, mz, double.IsFinite(fy) ? fy : 0, rod);
 
         static bool Filled(IReadOnlyDictionary<string, string> o, string key) =>
             o.TryGetValue(key, out var t) && !string.IsNullOrWhiteSpace(t) && t.Trim() is not ("0" or "0.0");

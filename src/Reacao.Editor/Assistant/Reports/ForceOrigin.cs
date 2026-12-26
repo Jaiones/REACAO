@@ -53,6 +53,7 @@ public static partial class AssistantReports
         var off = Enumerable.Range(0, 6).Max(i => Math.Abs(sum[i] - totalArray[i])) > 0.01 * scale;
         var note = off
             ? "A soma das parcelas difere do total: a combinação tem efeito que não se soma caso a caso (P-Delta, tirante desligado na compressão ou redução de sobrecarga). Só o total é o do cálculo; as parcelas mostram de onde vem a maior parte."
+            : result.SecondOrder is true ? "A soma das parcelas é o total com diferença de até 1%: os efeitos de 2ª ordem (P-Delta) são pequenos nesta barra."
             : "A soma das parcelas é o total (cálculo linear, 1ª ordem).";
         return new ForceOriginReport(source, barra, member.Section.Name, combination.Name, combination.Description, x.Value, totalArray, shares, sum, note, governing);
     }
