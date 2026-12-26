@@ -173,6 +173,29 @@ public class RevitJointsTests
         Assert.Equal(2, RevitPlan.Compare(With(chord with { Start = chord.End, End = chord.Start, CutAtStart = chord.CutAtEnd, CutAtEnd = 0 }), package, _ => true).Unchanged);
     }
 
+    /// <summary>A diagonal a 45° no pilar: a face fica a meia largura do pilar, e a seção passa dela para o corte tirar o canto.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Diagonal_welded_to_the_column_is_cut_at_its_face(bool end)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.All.First(g => g.Name == "ASTM A36").ToCoreMaterial();
+        Section Of(string name) => RevitExchange.ProfileOf(name)!.ToCoreSection();
+        var top = model.AddNode(2, 0, 0, 5);
+        var low = model.AddNode(3, 4, 0, 1);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), top, Of("W 310 x 38,7"), steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddMember(end ? new Member(2, low, top, Of("U 150 x 50 x 4,75"), steel) : new Member(2, top, low, Of("U 150 x 50 x 4,75"), steel));
+        model.Connections = [Reacao.Connections.Model.BracingTemplates.ChannelEnd(model, 1, 2, 1, 2, 0.005)];
+
+        var bar = RevitPackage.FromJson(RevitJoints.AddTo(RevitExchange.Export(model).Package, model).ToJson()).Bars.Single(b => b.Id == 2);
+        var (cut, face) = end ? (bar.CutAtEnd, bar.FaceAtEnd) : (bar.CutAtStart, bar.FaceAtStart);
+        Assert.Equal(0.155 * Math.Sqrt(2), face, 6);
+        // A 45°, o canto fica atrás do eixo tanto quanto a meia altura da seção no plano vertical (75 mm com a alma nele).
+        Assert.Equal(0.075, face - cut, 6);
+        Assert.Equal((0.0, 0.0), end ? (bar.CutAtStart, bar.FaceAtStart) : (bar.CutAtEnd, bar.FaceAtEnd));
+    }
+
     [Fact]
     public void Section_without_family_goes_with_its_contour()
     {

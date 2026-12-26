@@ -50,6 +50,10 @@ O Reação avisa quais criou e os tipos desenhados com cotas ou área a mais de 
 
 Tubos precisam do tipo carregado.
 
+A cartela da cantoneira sai com a largura e o comprimento do cálculo; se o Revit montar outra medida, o resumo da entrega diz qual. A diagonal soldada
+no pilar é cortada na face dele, só quando é criada: se ela mudar de lugar depois, confira a ponta. O volume da laje nervurada na tabela da forma desconta
+os vazios; o da treliçada, da alveolar e da steel deck sai zero, com aviso.
+
 Vergalhão sem tipo na bitola e no aço do cálculo ganha um, copiado do mais próximo do mesmo aço, com o pino da Tabela 9.1 da NBR 6118 e um aviso. A
 classe do aço nunca muda sozinha: a lista de aço lê o nome do tipo.
 

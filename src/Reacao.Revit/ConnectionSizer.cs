@@ -23,18 +23,18 @@ internal static class ConnectionSizer
     /// <summary>O que aconteceu com as medidas da última entrega neste projeto.</summary>
     public static IReadOnlyList<string> Report(Document doc) => _last is { } last && last.Doc.IsValidObject && last.Doc.Equals(doc) ? last.Lines : [];
 
-    /// <summary>Espera as peças das ligações e grava as medidas nelas.</summary>
-    public static void Watch(Document doc, IReadOnlyList<RevitConnection> connections)
+    /// <summary>Espera as peças das ligações e grava as medidas nelas; depois, corta na face do pilar as diagonais recém-criadas.</summary>
+    public static void Watch(Document doc, IReadOnlyList<RevitConnection> connections, IReadOnlyList<RevitBar> skewed)
     {
         var pending = connections.Where(c => RevitConnectionSizes.Of(c).Count > 0).ToDictionary(c => c.Number);
-        if (connections.Count == 0)
+        if (connections.Count == 0 && skewed.Count == 0)
             return;
 
         var report = new List<string>();
         _last = (doc, report);
         if (connections.Where(c => !pending.ContainsKey(c.Number)).Select(c => $"{c.Number} ({c.Type})").ToList() is { Count: > 0 } without)
             report.Add($"Ligações com as medidas padrão do Revit, a acertar pelo memorial: {string.Join(", ", without)}.");
-        if (pending.Count == 0)
+        if (pending.Count == 0 && skewed.Count == 0)
             return;
 
         report.Add($"Medidas do Reação ainda por gravar em {pending.Count} ligação(ões): espere o Revit montar as peças.");
@@ -77,6 +77,8 @@ internal static class ConnectionSizer
 
             app.Idling -= Tick;
             report[waiting] = $"{sized} ligação(ões) com as medidas do Reação.";
+            if (skewed.Count > 0)
+                report.Add(Cut(doc, skewed));
             Steel(doc, connections, report);
             report.AddRange(connections.Select(RevitConnectionSizes.Difference).OfType<string>().Distinct());
         }
@@ -129,12 +131,8 @@ internal static class ConnectionSizer
     {
         try
         {
-            using var reference = new Reference(handler);
-            var id = SteelElementProperties.GetFabricationUniqueID(doc, reference);
-            using var transaction = (IDisposable)Activator.CreateInstance(Find("Autodesk.SteelConnectionsDB.FabricationTransaction"), doc, false, "Medidas do Reação")!;
-            dynamic manager = Find("Autodesk.AdvanceSteel.DocumentManagement.DocumentManager").GetMethod("GetCurrentDocument", Type.EmptyTypes)!.Invoke(null, null)!;
-            object handle = manager.CurrentDatabase.getUidDictionary().GetHandle(id);
-            dynamic? joint = Find("Autodesk.AdvanceSteel.CADAccess.FilerObject").GetMethod("GetFilerObjectByHandle", [handle.GetType()])!.Invoke(null, [handle]);
+            using var transaction = Begin(doc, "Medidas do Reação");
+            dynamic? joint = Open(doc, handler);
             if (joint is null)
                 return "o Revit não abriu os parâmetros dela; ficou com as medidas padrão.";
 
@@ -151,6 +149,7 @@ internal static class ConnectionSizer
                 left = [.. RevitConnectionSizes.Of(c).Where(p => now[p.Name] is not { } kept || (p.Value is double d ? kept is not double k || Math.Abs(k - d) > 0.05 : !p.Value.Equals(kept)))];
             }
 
+            var shape = Fit(joint, c);
             // Diâmetro fora do catálogo passa sem erro e deixa um chumbador de poucos centímetros.
             var stub = false;
             var parts = 0;
@@ -164,14 +163,123 @@ internal static class ConnectionSizer
                 return "o Revit apagou as peças com as medidas do Reação; ficou com as medidas padrão.";
             ((dynamic)transaction).Commit();
             return stub ? "o catálogo do Revit não tem esse chumbador: acerte o diâmetro e o comprimento."
-                : left.Count > 0 ? $"o Revit não aceitou {string.Join(", ", left.Select(p => p.Name))}: confira as medidas." : null;
+                : left.Count > 0 ? $"o Revit não aceitou {string.Join(", ", left.Select(p => p.Name))}: confira as medidas." : shape;
         }
-        catch (Exception e) when (e is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or TargetInvocationException or MissingMemberException or TypeLoadException or InvalidOperationException
-            or NullReferenceException or System.Runtime.InteropServices.ExternalException or Autodesk.Revit.Exceptions.ApplicationException)
+        catch (Exception e) when (IsSteelFailure(e))
         {
             return $"medidas não gravadas, ficou com as padrão do Revit: {(e as TargetInvocationException)?.InnerException?.Message ?? e.Message}";
         }
     }
+
+    /// <summary>Acerta a cartela pela chapa que o Revit montou: o lado das projeções e o comprimento só se conhecem depois. Devolve o problema, ou nulo.</summary>
+    private static string? Fit(dynamic joint, RevitConnection c)
+    {
+        if (!c.Values.TryGetValue("plate.side", out var side) || !c.Values.TryGetValue("plate.width", out var length) || !c.Values.TryGetValue("plate.height", out var width))
+            return null;
+        (side, length, width) = (side * 1000, length * 1000, width * 1000);
+        (double Width, double Length) Plate()
+        {
+            foreach (object part in joint.CreatedObjects)
+            {
+                if (part.GetType().Name == "Plate")
+                    return ((dynamic)part).Width is double w && ((dynamic)part).Length is double l ? (w, l) : default;
+            }
+
+            return default;
+        }
+
+        void Set(params (string Name, double Value)[] values)
+        {
+            var filer = joint.Save();
+            foreach (var (name, value) in values)
+                filer.WriteItem(value, name);
+            joint.Load(filer);
+            joint.UpdateDrivenConstruction();
+        }
+
+        const double Close = 0.5;
+        var made = Plate();
+        if (Math.Abs(made.Width - width) > Close)
+        {
+            Set(("Projection1", -side), ("Projection2", -side));
+            made = Plate();
+        }
+
+        if (Math.Abs(made.Width - width) <= Close && Math.Abs(made.Length - length) > Close)
+        {
+            Set(("Projection4", length - made.Length));
+            made = Plate();
+        }
+
+        return Math.Abs(made.Width - width) > Close || Math.Abs(made.Length - length) > Close
+            ? $"a cartela saiu com {made.Length:0} x {made.Width:0} mm, e o cálculo pede {length:0} x {width:0}: acerte no Revit." : null;
+    }
+
+    /// <summary>Corta na face vertical do pilar a ponta das diagonais soldadas nele, com o encurtamento nativo do aço do Revit; devolve o que aconteceu.</summary>
+    private static string Cut(Document doc, IReadOnlyList<RevitBar> bars)
+    {
+        var refused = new SortedSet<string>(StringComparer.Ordinal);
+        var done = 0;
+        try
+        {
+            using var collector = new FilteredElementCollector(doc);
+            var numbers = bars.Select(b => b.Id).ToHashSet();
+            var here = collector.OfClass(typeof(FamilyInstance)).Where(e => BarNumbers.Of(e) is { } n && numbers.Contains(n)).ToDictionary(e => BarNumbers.Of(e)!.Value);
+            using (var steel = new Transaction(doc, "Diagonais do Reação no aço do Revit"))
+            {
+                steel.Start();
+                SteelElementProperties.AddFabricationInformationForRevitElements(doc, here.Values.Select(e => e.Id).ToList());
+                steel.Commit();
+            }
+
+            using var transaction = Begin(doc, "Corte das diagonais no pilar");
+            foreach (var bar in bars)
+            {
+                if (!here.TryGetValue(bar.Id, out var element) || Open(doc, element) is not { } beam)
+                {
+                    refused.Add($"{bar.Id}");
+                    continue;
+                }
+
+                var (dx, dy) = ((bar.End.X - bar.Start.X) / bar.Length, (bar.End.Y - bar.Start.Y) / bar.Length);
+                var flat = Math.Sqrt(dx * dx + dy * dy);
+                foreach (var (tip, face, sign) in new[] { (bar.Start, bar.FaceAtStart, 1), (bar.End, bar.FaceAtEnd, -1) })
+                {
+                    if (face <= 0)
+                        continue;
+                    dynamic shortening = Activator.CreateInstance(Find("Autodesk.AdvanceSteel.Modelling.BeamShortening"))!;
+                    beam.AddFeature(shortening);
+                    // Ponto na face, em mm, e a normal para fora da barra.
+                    shortening.Set(Make("Point3d", (tip.X + sign * dx * face) * 1000, (tip.Y + sign * dy * face) * 1000, tip.Z * 1000), Make("Vector3d", -sign * dx / flat, -sign * dy / flat, 0));
+                    done++;
+                }
+            }
+
+            ((dynamic)transaction).Commit();
+            return $"{done} ponta(s) de diagonal cortada(s) na face do pilar.{(refused.Count > 0 ? $" O Revit não abriu as barras {string.Join(", ", refused)}: corte à mão." : "")}";
+        }
+        catch (Exception e) when (IsSteelFailure(e))
+        {
+            return $"As diagonais soldadas no pilar ficaram sem o corte na face dele, e a ponta entra no pilar: corte à mão. {(e as TargetInvocationException)?.InnerException?.Message ?? e.Message}";
+        }
+    }
+
+    private static dynamic Make(string type, double x, double y, double z) => Activator.CreateInstance(Find($"Autodesk.AdvanceSteel.Geometry.{type}"), x, y, z)!;
+
+    private static IDisposable Begin(Document doc, string name) => (IDisposable)Activator.CreateInstance(Find("Autodesk.SteelConnectionsDB.FabricationTransaction"), doc, false, name)!;
+
+    /// <summary>O objeto do aço do Revit por trás da ligação ou da barra; só dentro de <see cref="Begin"/>.</summary>
+    private static dynamic? Open(Document doc, Element element)
+    {
+        using var reference = new Reference(element);
+        var id = SteelElementProperties.GetFabricationUniqueID(doc, reference);
+        dynamic manager = Find("Autodesk.AdvanceSteel.DocumentManagement.DocumentManager").GetMethod("GetCurrentDocument", Type.EmptyTypes)!.Invoke(null, null)!;
+        object handle = manager.CurrentDatabase.getUidDictionary().GetHandle(id);
+        return Find("Autodesk.AdvanceSteel.CADAccess.FilerObject").GetMethod("GetFilerObjectByHandle", [handle.GetType()])!.Invoke(null, [handle]);
+    }
+
+    private static bool IsSteelFailure(Exception e) => e is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or TargetInvocationException or MissingMemberException or TypeLoadException
+        or InvalidOperationException or NullReferenceException or System.Runtime.InteropServices.ExternalException or Autodesk.Revit.Exceptions.ApplicationException;
 
     private static Type Find(string type) => AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(type)).FirstOrDefault(t => t is not null)
         ?? throw new TypeLoadException($"o Revit não carregou {type}");

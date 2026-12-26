@@ -202,7 +202,7 @@ internal sealed partial class ModelWriter(Document doc, RevitPackage package)
 
         foreach (var (tip, cut, parameter) in new[] { (0, bar.CutAtStart, BuiltInParameter.START_EXTENSION), (1, bar.CutAtEnd, BuiltInParameter.END_EXTENSION) })
         {
-            if (cut <= 0 || instance.StructuralType == StructuralType.Column)
+            if (cut == 0 || instance.StructuralType == StructuralType.Column)
                 continue;
             // A ponta unida a outra peça não aceita o recuo.
             StructuralFramingUtils.DisallowJoinAtEnd(instance, tip);

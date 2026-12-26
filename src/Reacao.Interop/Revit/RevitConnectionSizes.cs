@@ -111,6 +111,16 @@ public static class RevitConnectionSizes
                     Size("IntermedDistCols", "bolt.pitch");
                 Size("DistBoltDiag", "bolt.end");
                 Size("DistBoltGusset", "bolt.end");
+                if (Has("plate.side", "plate.gap"))
+                {
+                    // 3 = lados paralelos à diagonal. As projeções trocam de sinal conforme o lado da montagem: quem grava confere a chapa que saiu.
+                    Count("Chamfer", 3);
+                    Size("Projection1", "plate.side");
+                    Size("Projection2", "plate.side");
+                    Set("Projection4", 0);
+                    Size("DistBtwBeams", "plate.gap");
+                }
+
                 Welds("BeamGussetWeldTh");
                 break;
 

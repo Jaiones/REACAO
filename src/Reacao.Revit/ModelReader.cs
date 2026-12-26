@@ -88,7 +88,7 @@ internal static class ModelReader
             var (atStart, atEnd) = analytical is null ? (null, null) : Releases(analytical, ends.Start);
             if (bar.StructuralType != StructuralType.Column && bar.get_Parameter(BuiltInParameter.Y_JUSTIFICATION)?.AsInteger() is (int)YJustification.Left or (int)YJustification.Right)
                 sideways++;
-            double Cut(BuiltInParameter end) => bar.StructuralType == StructuralType.Column ? 0 : Math.Max(0, -ToMeters(bar.get_Parameter(end)?.AsDouble() ?? 0));
+            double Cut(BuiltInParameter end) => bar.StructuralType == StructuralType.Column ? 0 : -ToMeters(bar.get_Parameter(end)?.AsDouble() ?? 0);
             bars.Add(new RevitBar(number, KindOf(bar), Meters(ends.Start), Meters(ends.End), Unit(UpOf(bar, direction)), section.Name, material.Name)
             {
                 Justification = bar.StructuralType == StructuralType.Column ? RevitJustification.Centroid : (ZJustification?)bar.get_Parameter(BuiltInParameter.Z_JUSTIFICATION)?.AsInteger() switch

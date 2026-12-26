@@ -169,6 +169,14 @@ public sealed record RevitBar(int Id, RevitBarKind Kind, RevitPoint Start, Revit
 
     public double CutAtEnd { get; init; }
 
+    /// <summary>
+    /// Do início e do fim da barra à face vertical em que ela termina (m, pelo eixo), na diagonal soldada no pilar; zero = ponta em esquadro.
+    /// O recuo então deixa a seção passar da face, e o add-in corta a sobra no plano dela.
+    /// </summary>
+    public double FaceAtStart { get; init; }
+
+    public double FaceAtEnd { get; init; }
+
     /// <summary>Nome da barra no projeto (V12, P3), que vira a marca no Revit; vazio se o modelo não a nomeia.</summary>
     public string Mark { get; init; } = "";
 
