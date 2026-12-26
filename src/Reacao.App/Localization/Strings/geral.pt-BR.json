@@ -71,6 +71,7 @@
   "cmd.loads.member": "Na barra",
   "cmd.loads.surface": "Superfície",
   "cmd.loads.thermal": "Temperatura",
+  "tip.loads.thermal": "Carga de temperatura em barra (uniforme ou diferença entre faces): abre a ferramenta de carga em barra já com o tipo temperatura.",
   "cmd.loads.wind": "Vento NBR 6123",
   "cmd.loads.seismic": "Sismo NBR 15421",
   "cmd.loads.windTunnel": "Túnel virtual",

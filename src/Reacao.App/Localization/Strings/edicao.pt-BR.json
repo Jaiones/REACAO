@@ -231,7 +231,7 @@
   "steel.title": "Estruturas de aço",
   "steel.note": "Materiais e critérios de verificação do aço: a NBR 8800 para perfis laminados e soldados e a NBR 14762 para formados a frio. A verificação sai em Resultados > Aço, depois de calcular.",
   "concrete.title": "Estruturas de concreto",
-  "concrete.note": "A frente de concreto (ABNT NBR 6118) está prevista para a vC1: cobrimentos, classe de agressividade, fissuração e armaduras entram aqui. A lista abaixo mostra as classes de concreto do catálogo.",
+  "concrete.note": "Cobrimentos, classe de agressividade, fissuração e armaduras (ABNT NBR 6118) ficam nas configurações do módulo Concreto, no botão abaixo. A lista mostra as classes de concreto do catálogo.",
   "materials.title": "Materiais do catálogo",
   "materials.inUse": "em uso",
   "materials.steel": "Aços",

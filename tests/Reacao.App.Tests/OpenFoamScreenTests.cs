@@ -209,6 +209,25 @@ public sealed class OpenFoamScreenTests : IDisposable
         Assert.DoesNotContain(_s.Vm.Session.Document.LoadCases, c => c.WindOrigin is not null);
     }
 
+    /// <summary>Só 0° foi ao túnel: 90° segue com os casos da tabela, em vez de o vento dessa direção sumir.</summary>
+    [Fact]
+    public async Task Directions_not_run_keep_the_table_cases()
+    {
+        _s.Vm.OpenFoamBridge = new FakeBridge { AllStable = true };
+        _s.Vm.Session.OpenJson(ShedWithWind());
+        _s.Vm.OpenOpenFoam();
+        var f = _s.Vm.OpenFoam!;
+        f.CaseFolder = _dir;
+        f.Directions.Single(d => d.Angle == 90).IsChecked = false;
+        await f.RunCommand.ExecuteAsync(null);
+        f.ApplyCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        var wind = _s.Vm.Session.Document.LoadCases.Where(c => c.WindOrigin is not null).ToList();
+        Assert.Contains(wind, c => c.WindOrigin!.Direction == 0 && c.Description.Contains("OpenFOAM"));
+        Assert.Contains(wind, c => c.WindOrigin!.Direction == 90 && !c.Description.Contains("OpenFOAM"));
+        Assert.Equal([0.0, 90], _s.Vm.Session.Document.Wind!.Directions);
+    }
+
     [Fact]
     public async Task Works_in_an_internal_temporary_folder_cleaned_at_each_run()
     {

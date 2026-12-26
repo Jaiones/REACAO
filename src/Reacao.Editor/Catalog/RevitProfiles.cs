@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Reacao.Catalogs;
 using Reacao.Catalogs.Profiles;
+using Reacao.Catalogs.Sections;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Results;
@@ -39,14 +41,14 @@ public static partial class RevitProfiles
         {
             if (RevitTypeMap.Arrangement(s.Name) != CompositeArrangement.Single)
                 warnings.Add($"Tipo {s.Name} do Revit lido como seção dupla com solda contínua e sem afastamento: confira na troca de perfil.");
+            if (FilledTube(s) is not null)
+                warnings.Insert(0, $"Tipo {s.Name} do Revit é tubo preenchido com concreto: entrou só o tubo de aço, sem a rigidez nem o peso do concreto, e as barras dele ficam não verificadas até você escolher a seção em Propriedades.");
             if (RevitExchange.ProfileOf(s.Name) is not null || known.Any(k => ProfileCatalog.Key(k) == ProfileCatalog.Key(RevitTypeMap.BaseName(s.Name)))
                 || ProfileFor(s) is not { } profile || UserProfiles.Build(profile, known).Error is not null)
                 continue;
             created.Add(UserProfiles.ToDefinition(profile));
             known.Add(profile.Designation);
             from.Add(profile.Designation);
-            if (profile.Dimensions.TryGetValue("t", out var t) && s.Parameters.TryGetValue("t", out var drawn) && Math.Abs(drawn * 1000 / t - 1) > 0.03)
-                warnings.Add(FormattableString.Invariant($"Tipo {s.Name} do Revit desenhado com espessura {drawn * 1000:0.##} mm; vale a do nome, {t:0.##} mm."));
         }
 
         if (from.Count > 0)
@@ -57,12 +59,19 @@ public static partial class RevitProfiles
     /// <summary>Seção dupla do template ("▢" caixão, "└ ┘" cantoneira dupla), com o nome do tipo para voltar ao Revit no mesmo; nulo no perfil simples.</summary>
     internal static Section? Compose(RevitSection s)
     {
+        if (FilledTube(s) is { } tube)
+            return tube;
         var arrangement = RevitTypeMap.Arrangement(s.Name);
         if (arrangement == CompositeArrangement.Single || RevitExchange.ProfileOf(s.Name) is not { } profile
             || CompositeSection.OptionsFor(profile.Shape).All(o => o.Arrangement != arrangement))
             return null;
         return CompositeReferences.ToSection(new CompositeSection(profile, arrangement, CompositeConnection.Welded)) with { Name = s.Name };
     }
+
+    /// <summary>Pilar tubular do template ("CFT - Redondo - Coluna"): sem isto entraria como círculo cheio do diâmetro de fora. Sem perfil nem dimensões, a barra fica não verificada.</summary>
+    private static Section? FilledTube(RevitSection s) =>
+        s.Family.StartsWith("CFT", StringComparison.OrdinalIgnoreCase) && s.Parameters.TryGetValue("OD", out var d) && s.Parameters.TryGetValue("t", out var t)
+            ? new CircularTubeSection(d, t).ToCoreSection() with { Name = s.Name, Bounds = null } : null;
 
     private static UserProfile? ProfileFor(RevitSection s)
     {

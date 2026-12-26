@@ -71,6 +71,7 @@
   "cmd.loads.member": "On member",
   "cmd.loads.surface": "Surface",
   "cmd.loads.thermal": "Temperature",
+  "tip.loads.thermal": "Temperature load on members (uniform or difference between faces): opens the member load tool with the temperature type.",
   "cmd.loads.wind": "Wind NBR 6123",
   "cmd.loads.seismic": "Seismic NBR 15421",
   "cmd.loads.windTunnel": "Virtual wind tunnel",
