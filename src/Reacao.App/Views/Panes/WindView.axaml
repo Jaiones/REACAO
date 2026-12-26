@@ -133,6 +133,32 @@
         <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap" />
       </StackPanel>
       <TextBlock Text="{Binding Summary}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+      <StackPanel Spacing="2" IsVisible="{Binding HasCoefficients}">
+        <TextBlock Text="{l:Tr wind.coef.title}" FontSize="13" FontWeight="SemiBold" />
+        <TextBlock Text="{l:Tr wind.coef.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="60,150,110,70,80,*" Margin="0,4,0,0">
+          <TextBlock Text="{l:Tr openfoam.col.direction}" Classes="text2" FontSize="12" />
+          <TextBlock Grid.Column="1" Text="{l:Tr openfoam.col.panel}" Classes="text2" FontSize="12" />
+          <TextBlock Grid.Column="2" Text="{l:Tr wind.coef.kind}" Classes="text2" FontSize="12" />
+          <TextBlock Grid.Column="3" Text="Ce" Classes="text2" FontSize="12" />
+          <TextBlock Grid.Column="4" Text="{l:Tr wind.coef.q}" Classes="text2" FontSize="12" />
+          <TextBlock Grid.Column="5" Text="{l:Tr wind.coef.source}" Classes="text2" FontSize="12" />
+        </Grid>
+        <ItemsControl ItemsSource="{Binding Coefficients}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="p:WindCoefficientRow">
+              <Grid ColumnDefinitions="60,150,110,70,80,*" Margin="0,1">
+                <TextBlock Text="{Binding Direction}" FontSize="12.5" />
+                <TextBlock Grid.Column="1" Text="{Binding Panel}" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="2" Text="{Binding Kind}" FontSize="12.5" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Kind}" />
+                <TextBlock Grid.Column="3" Text="{Binding Ce}" FontSize="12.5" />
+                <TextBlock Grid.Column="4" Text="{Binding Q}" FontSize="12.5" />
+                <TextBlock Grid.Column="5" Text="{Binding Source}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
       <TextBlock Text="{l:Tr wind.cases}" FontSize="13" FontWeight="SemiBold" />
       <ItemsControl ItemsSource="{Binding Cases}">
         <ItemsControl.ItemTemplate>

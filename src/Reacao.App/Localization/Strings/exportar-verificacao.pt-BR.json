@@ -1,0 +1,5 @@
+{
+  "cmd.results.exportChecks": "Exportar verificação",
+  "tip.results.exportChecks": "Grava a verificação em planilha (CSV): uma linha por barra, ligação ou fundação, com a verificação que governa, a combinação, o aproveitamento e a situação (atende, atende com pendência, não atende, não verificado). Os mesmos números do memorial.",
+  "checksExport.saved": "Verificação gravada em {0}."
+}

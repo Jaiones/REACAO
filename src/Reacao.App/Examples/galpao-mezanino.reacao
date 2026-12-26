@@ -8250,7 +8250,7 @@
       "plate": {
         "thickness": 0.0125,
         "width": 0.18,
-        "height": 0.45,
+        "height": 0.35,
         "steel": "ASTM A36"
       },
       "bolts": {
@@ -8258,7 +8258,7 @@
         "grade": "ASTM A325",
         "rows": 3,
         "columns": 2,
-        "pitch": 0.15,
+        "pitch": 0.12,
         "gauge": 0.1,
         "edgeDistance": 0.04,
         "endDistance": 0.04
@@ -8270,7 +8270,7 @@
       },
       "webWeld": {
         "leg": 0.008,
-        "length": 0.35,
+        "length": 0.3,
         "electrodeStrength": 485000
       }
     }

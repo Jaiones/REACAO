@@ -26,6 +26,20 @@ public class SpliceBaseSizingTests
         model.AddMember(new Member(id, a, b, new Section(profile, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, profile) },
             SteelGrades.MR250.ToCoreMaterial()));
 
+    // Emenda como genérica (cortes nas duas barras): não é cartela de cruzamento; ia para o contraventamento e saía
+    // "Nenhuma diagonal cruza a barra" sem verificar (varredura de 26/12).
+    [Fact]
+    public void Emenda_como_generica_nao_e_lida_como_cruzamento()
+    {
+        var model = new StructuralModel();
+        var n1 = model.AddNode(1, 3, 0, 3);
+        Add(model, 1, model.AddNode(2, 0, 0, 3), n1, "VS 450 x 51");
+        Add(model, 2, n1, model.AddNode(3, 6, 0, 3), "VS 450 x 51");
+        var generic = Reacao.Connections.Model.ConnectionTemplates.ToGeneric(model, ConnectionDefaults.Splice(model, 1, 1, 1, 2));
+        Assert.Empty(Reacao.Connections.Model.BracingTemplates.ReadAll(model, generic));
+        Assert.Null(BracingDesign.Governing(model, new Forces(0, 50), generic));
+    }
+
     [Fact]
     public void Emenda_da_VS_450_sobe_ate_aguentar_200_kNm()
     {

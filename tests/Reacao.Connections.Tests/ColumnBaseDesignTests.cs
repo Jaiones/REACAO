@@ -87,6 +87,81 @@ public class ColumnBaseDesignTests
         Assert.Empty(pressed.Pending);
     }
 
+    /// <summary>
+    /// Cone pelo ACI 318-19, 17.6.2 (conta fechada): h_ef = 0,40 m, f'_c = 25 MPa, k_c = 10:
+    /// N_b = 10·√25·400^1,5 = 400 000 N = 400 kN (17.6.2.2.1). Quatro chumbadores a s₁ = 0,30 e s₂ = 0,20 m, bordas
+    /// longe: A_Nc = (0,30 + 1,2)·(0,20 + 1,2) = 2,10 m², A_Nco = 9·0,40² = 1,44 m² (17.6.2.1), N_cbg = 583,3 kN. Com
+    /// c_a,mín = 0,30 m &lt; 1,5·h_ef: h_ef cai para max(0,30/1,5; 0,30/3) = 0,20 m (17.6.2.1.2), N_b = 141,4 kN,
+    /// A_Nc = (0,30 + 0,60)·(0,20 + 0,60) = 0,72, A_Nco = 0,36, ψ_ed = 0,7 + 0,3·0,30/0,30 = 1,0: N_cbg = 282,8 kN.
+    /// Com e = 0,10 m: ψ_ec = 1/(1 + 0,10/0,60) = 0,857 (17.6.2.3.1).
+    /// </summary>
+    [Fact]
+    public void Cone_do_grupo_pelo_ACI()
+    {
+        Assert.Equal(583.3, AnchorBreakout.Resistance(25e3, 0.40, 10, new TensionGroup(0.30, 0.20, 0.2, 100)).Rd, 1);
+        var near = AnchorBreakout.Resistance(25e3, 0.40, 0.30, new TensionGroup(0.30, 0.20, 0.2, 100));
+        Assert.Equal(0.20, near.Hef, 6);
+        Assert.Equal(282.8, near.Rd, 1);
+        Assert.Equal(0.857, AnchorBreakout.Resistance(25e3, 0.40, 10, new TensionGroup(0.30, 0.20, 0.2, 100, 0.10)).Ecc, 3);
+    }
+
+    [Fact]
+    public void Com_a_fundacao_no_modelo_o_cone_e_verificado()
+    {
+        var (model, c) = Model();
+        model.Connections = [c];
+        model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(c.Node, 0.3, 0.3)], 2.0, 2.0, 0.6, 0.05, 25e3)];
+        var r = Assert.Single(ConnectionChecks.Run(model, new Forces()));
+        Assert.Empty(r.Pending);
+        var cone = r.Trail!.All().Single(s => s.Id == "ligacao.chumbador.cone");
+        Assert.Equal(0.50, cone.Symbols!.Single(x => x.Name == "h_ef").Value, 6);
+        Assert.NotNull(cone.Verdict);
+    }
+
+    /// <summary>
+    /// Base de quatro chumbadores (tubo, cantoneira, escada) a s = 0,30 m, 50 kN em cada, sapata 2 × 2 × 0,60 m com
+    /// cobrimento de 5 cm: h_ef = 0,50 m, N_b = 10·√25·500^1,5 = 559,0 kN, A_Nc/A_Nco = 1,80²/2,25 = 1,44, borda
+    /// 1,0 − 0,212 = 0,788 ≥ 0,75 m (ψ_ed = 1): φ·N_cbg = 0,70·805,0 = 563,5 kN contra 200 kN (ACI 318-19, 17.6.2).
+    /// </summary>
+    [Fact]
+    public void Pendencia_dos_quatro_chumbadores_vira_cone_com_a_fundacao()
+    {
+        var (model, c) = Model();
+        var root = new CalcStep { Id = "base", Title = "Base" };
+        root.Add(ConnectionChecks.ConePending(50, 0.30, 0.30));
+        ConnectionChecks.Cone(model, c.Node, root);
+        Assert.Contains(root.Steps, s => s.Id.StartsWith(ConnectionChecks.PendingPrefix, StringComparison.Ordinal));
+        model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(c.Node, 0.3, 0.3)], 2.0, 2.0, 0.6, 0.05, 25e3)];
+        ConnectionChecks.Cone(model, c.Node, root);
+        var cone = Assert.Single(root.Steps);
+        Assert.Equal(563.5, cone.Value, 1);
+        Assert.Equal(200 / 563.5, root.Verdict!.Utilization, 3);
+
+        // Piramidal com pilar de 0,30 m: borda no topo plano, 0,15 + 0,025 − 0,212 < 0 → c_a = 0, h_ef = s/3 = 0,10 m,
+        // A_Nc = 0,30², A_Nco = 9·0,10², ψ_ed = 0,7, N_b = 10·5·100^1,5 = 50 kN: φ·N_cbg = 0,7·1·0,7·50 = 24,5 kN.
+        model.Foundations = [model.Foundations[0] with { EdgeHeight = 0.3 }];
+        var pyramid = new CalcStep { Id = "base", Title = "Base" };
+        pyramid.Add(ConnectionChecks.ConePending(50, 0.30, 0.30));
+        ConnectionChecks.Cone(model, c.Node, pyramid);
+        Assert.Equal(24.5, Assert.Single(pyramid.Steps).Value, 1);
+    }
+
+    /// <summary>
+    /// A₂/A₁ de 6.6.5 vindo da fundação: sapata de 1,0 × 1,0 m com o pilar no centro, maior lado da placa ℓ: a maior
+    /// área homotética tem semilado 0,5 m, A₂/A₁ = (0,5/(ℓ/2))², até 4; o valor informado na ligação vale.
+    /// </summary>
+    [Fact]
+    public void Sem_razao_informada_a_area_do_concreto_vem_da_fundacao()
+    {
+        var (model, c) = Model();
+        var bare = ColumnBaseDesign.Build(model, c).Base!;
+        Assert.Equal(1, bare.ConcreteAreaRatio);
+        model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(c.Node, 0.3, 0.3)], 1.0, 1.0, 0.6, 0.05, 25e3)];
+        var side = Math.Max(bare.Lx, bare.Ly);
+        Assert.Equal(Math.Clamp(Math.Pow(0.5 / (side / 2), 2), 1, 4), ColumnBaseDesign.Build(model, c).Base!.ConcreteAreaRatio, 9);
+        Assert.Equal(1.5, ColumnBaseDesign.Build(model, new ColumnBaseConnection(c.Id, c.Node, c.Column, c.Type, c.Anchors, c.AnchorDiameter, c.A1, c.A2, c.PlateThickness, c.PlateSteel, c.AnchorSteel, c.Fck, 1.5)).Base!.ConcreteAreaRatio);
+    }
+
     [Fact]
     public void Tipo_2_sem_braco_diz_por_que()
     {

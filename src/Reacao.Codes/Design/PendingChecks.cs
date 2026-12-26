@@ -14,6 +14,7 @@ public static class PendingChecks
     public static readonly IReadOnlySet<string> Codes = new HashSet<string>(StringComparer.Ordinal)
     {
         "SEM_SERVICO", // flecha, solo ou estacas sem combinação de serviço
+        ConnectionPendingNote, // ligação: modo de falha possível que a verificação não cobre (ConnectionCheckResult.Pending)
         "SEM_ELU", // bielas e tirantes sem combinação última
         "FLEXAO_OBLIQUA_VIGA",
         "NORMAL_NA_VIGA", // viga de concreto com normal alta, sem flexo-compressão
@@ -69,6 +70,9 @@ public static class PendingChecks
 
     public const string PreliminaryBaseNote = "BASE_PRE_DIMENSIONADA";
 
+    /// <summary>Nota da ligação com um modo de falha que a verificação não cobre (o cone dos chumbadores sem a fundação, por exemplo).</summary>
+    public const string ConnectionPendingNote = "LIGACAO_PENDENCIA";
+
     /// <summary>Nota de pendência da barra com furo na alma (formato 47) sem verificação do furo.</summary>
     public const string WebOpeningsNote = "FURO_NA_ALMA_NAO_VERIFICADO";
 
@@ -87,6 +91,19 @@ public static class PendingChecks
                 Notes = [.. result.Notes, new(CriteriaIssueKind.Note, WebOpeningsNote,
                     $"{member.WebOpenings.Count} furo(s) na alma não verificado(s): as demais verificações valem para a seção cheia.")],
             };
+
+    /// <summary>
+    /// Viga de aço sob laje de malha grossa que não refina junto aos pilares (triângulos ou cascas à mão acima de 0,25 m):
+    /// a mesma pendência MALHA_LAJE_GROSSA da viga de concreto, porque parte da carga da laje desce direto no pilar e o
+    /// momento e a cortante da viga saem abaixo do real (até 43% na cortante com 1 m).
+    /// </summary>
+    internal static MemberCheckResult WithCoarseSlab(StructuralModel model, Member member, MemberCheckResult result) =>
+        member.Material.Kind != MaterialKind.Steel || (model.Plates.Count == 0 && model.Shells.Count == 0)
+        || result.Notes.Any(n => n.Id == "MALHA_LAJE_GROSSA")
+            ? result
+            : Concrete.ConcreteMemberDesigner.CoarseSlabMesh(model, member).ToList() is { Count: > 0 } coarse
+                ? result with { Notes = [.. result.Notes, .. coarse] }
+                : result;
 
     public static bool IsPending(CriteriaIssue note) => note.Kind == CriteriaIssueKind.Note && Codes.Contains(note.Id);
 

@@ -11,8 +11,20 @@ namespace Reacao.Editor.Assistant;
 /// parede precisa estar num plano vertical (quem confere é o <see cref="Plate.Validate"/>). A malha é gerada no cálculo.
 /// </summary>
 public sealed record PlateOp(IReadOnlyList<double[]> Contorno, double Espessura, string Material, double Malha = 0.5,
-    string Elemento = "laje") : ProposalOperation
+    string Elemento = "laje", string? Alinhamento = null) : ProposalOperation
 {
+    /// <summary>
+    /// Onde o contorno fica na espessura, só para o desenho (formato 52): <c>topo</c> (face de cima no contorno, a laje desce,
+    /// como a laje com o topo no nível do pavimento), <c>meio</c> (padrão) ou <c>base</c>.
+    /// </summary>
+    private bool? AtTop => Alinhamento switch
+    {
+        null or "meio" => null,
+        "topo" => true,
+        "base" => false,
+        _ => throw new ProposalException($"Alinhamento \"{Alinhamento}\" desconhecido: use topo, meio ou base."),
+    };
+
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
         var outline = Outline();
@@ -21,11 +33,23 @@ public sealed record PlateOp(IReadOnlyList<double[]> Contorno, double Espessura,
         return [new ProposalChange($"{kind} nova", "—",
             $"{outline.Count} cantos {string.Join(" ", outline.Select(P))}; espessura {F(Espessura)} m" +
             (Espessura > 2 ? " (acima de 2 m: confira se não veio em cm)" : "") + "; " +
-            $"{Label(ResolveMaterial(d, Material))}; malha {F(Malha)} m")];
+            $"{Label(ResolveMaterial(d, Material))}; malha {F(Malha)} m" + (AtTop switch { true => "; contorno na face de cima", false => "; contorno na face de baixo", _ => "" }))];
     }
 
-    internal override EditCommand ToEdit(ModelDocument d) =>
-        PlateEdits.AddPlate(Outline(), new PlateSpec(Espessura, ResolveMaterial(d, Material), Malha), kind: Kind());
+    internal override EditCommand ToEdit(ModelDocument d)
+    {
+        var add = PlateEdits.AddPlate(Outline(), new PlateSpec(Espessura, ResolveMaterial(d, Material), Malha), kind: Kind());
+        if (AtTop is not { } top)
+            return add;
+        return new EditCommand(add.NameKey, doc =>
+        {
+            var next = add.Apply(doc);
+            var plate = next.Plates[next.Plates.Keys.Max()];
+            // pelo lado da normal do contorno: a laje já vem com a normal para cima
+            var up = PlaneGeometry.Normal(plate.Outline).Z >= 0;
+            return next with { Plates = next.Plates.SetItem(plate.Id, plate with { Alignment = top == up ? PlateAlignment.Top : PlateAlignment.Bottom }) };
+        }, add.Args);
+    }
 
     // Aplica numa cópia para recusar já na proposta o contorno torto ou a parede fora do prumo.
     private void Probe(ModelDocument d)

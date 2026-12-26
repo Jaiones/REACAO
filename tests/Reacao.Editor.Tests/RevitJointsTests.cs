@@ -1,4 +1,8 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Profiles;
+using Reacao.Catalogs.Materials;
 using Reacao.Core.Model;
+using Reacao.Editor.Catalog;
 using Reacao.Editor.Results;
 using Reacao.Interop.Revit;
 using Xunit;
@@ -80,7 +84,7 @@ public class RevitJointsTests
     [Theory]
     [InlineData("Double side end plate with safety bolt", "vigas")]
     [InlineData("Double side clip angle", "vigas")]
-    [InlineData("Through plate", "vigas")]
+    [InlineData("Through plate", "pilar")]
     [InlineData("Gusset plate for 2 diagonals", "diagonais")]
     [InlineData("Gusset plate in center", "canto")]
     [InlineData("Four diagonals - middle gusset plate", "x")]
@@ -93,6 +97,10 @@ public class RevitJointsTests
     [InlineData("Single purlin angle", "terça")]
     [InlineData("Single purlin tee", "terça")]
     [InlineData("Double purlin splice tee connection", "terças")]
+    [InlineData("Tube angle bracing", "tubo")]
+    [InlineData("Flat bracing with tension bolt", "chata")]
+    [InlineData("Bracing I splice angle single", "i")]
+    [InlineData("I bracing splice full gusset simple", "i")]
     public void Connection_of_several_bars_made_in_revit_comes_back(string type, string what)
     {
         const string I = "W 310 x 38,7", Small = "W 200 x 26,6", L = "L 76,20 x 6,35", C = "Ue 200 x 75 x 20 x 2,00";
@@ -105,8 +113,12 @@ public class RevitJointsTests
         List<RevitBar> bars = what switch
         {
             "vigas" => [Bar(1, RevitBarKind.Beam, new(0, -4, 0), new(0, 4, 0), "W 530 x 72,0"), Beam(2, 5, 0, 0, Small), Beam(3, -5, 0, 0, Small)],
+            "pilar" => [Bar(1, RevitBarKind.Column, new(0, 0, -4), new(0, 0, 4), I), Beam(2, 5, 0, 0, Small), Beam(3, -5, 0, 0, Small)],
             "diagonais" => [Bar(1, RevitBarKind.Beam, new(-4, 0, 0), new(4, 0, 0), I), Brace(2, 3, -3), Brace(3, -3, -3)],
             "diagonal" => [Bar(1, RevitBarKind.Beam, new(-4, 0, 0), new(4, 0, 0), I), Brace(2, 3, -3)],
+            "i" => [Bar(1, RevitBarKind.Column, new(0, 0, -4), new(0, 0, 4), "W 310 x 38,7"), Bar(2, RevitBarKind.Brace, O, new(3, 0, 3), Small)],
+            "chata" => [Bar(1, RevitBarKind.Column, new(0, 0, -4), new(0, 0, 4), Small), Bar(2, RevitBarKind.Brace, O, new(3, 0, 3), "Chata 50,80 x 6,35")],
+            "tubo" => [Bar(1, RevitBarKind.Column, new(0, 0, -4), new(0, 0, 4), Small), Bar(2, RevitBarKind.Brace, O, new(3, 0, 3), "Tubo Ø 88,90 x 4,75")],
             "canto" => [Brace(1, 3, 0), Brace(2, 0, -3), Brace(3, 3, -3)],
             "x" => [Brace(1, 3, 3), Brace(2, -3, 3), Brace(3, -3, -3), Brace(4, 3, -3)],
             "terças" => [Bar(1, RevitBarKind.Beam, new(0, -4, 0), new(0, 4, 0), I), Beam(2, 5, 0, 0, C), Beam(3, -5, 0, 0, C)],
@@ -129,5 +141,22 @@ public class RevitJointsTests
         Assert.Equal(type, Assert.Single(back.Connections).Type);
         Assert.Equal(bars.Select(b => b.Id), back.Connections[0].Bars.Order());
         Assert.Empty(RevitJoints.Read(package, model).New);
+
+        // Terça em cima da viga: meia altura do W 310 x 38,7 (310 mm) mais meia da terça (200 mm), acima da linha do modelo.
+        Assert.All(back.Bars, b => Assert.Equal(what.StartsWith("terça", StringComparison.Ordinal) && b.Id > 1 ? 0.255 : 0, b.Offset, 6));
+    }
+
+    /// <summary>Dois Ue costas com costas: o template não tem a família, então o contorno vai no pacote, com a área das duas peças.</summary>
+    [Fact]
+    public void Section_without_family_goes_with_its_contour()
+    {
+        var section = CompositeReferences.ToSection(new CompositeSection(RevitExchange.ProfileOf("UE 150 x 60 x 20 x 2,00")!, CompositeArrangement.DoubleI, CompositeConnection.Welded));
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 5, 0, 0), section, SteelGrades.All.First(g => g.Name == "ASTM A36").ToCoreMaterial()));
+
+        var sent = Assert.Single(RevitPackage.FromJson(RevitJoints.AddTo(RevitExchange.Export(model).Package, model).ToJson()).Sections);
+        Assert.Empty(sent.Recipes);
+        var area = sent.Contour.Sum(l => Enumerable.Range(0, l.Count / 2).Sum(i => (l[2 * i] * l[(2 * i + 3) % l.Count] - l[(2 * i + 2) % l.Count] * l[2 * i + 1]) / 2));
+        Assert.Equal(1, area / section.Area, 0.01);
     }
 }

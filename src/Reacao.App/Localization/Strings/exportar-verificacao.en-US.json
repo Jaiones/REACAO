@@ -1,0 +1,5 @@
+{
+  "cmd.results.exportChecks": "Export checks",
+  "tip.results.exportChecks": "Saves the checks as a spreadsheet (CSV): one row per member, connection or foundation, with the governing check, combination, utilization and status (OK, OK with pending items, fails, not checked). Same numbers as the report.",
+  "checksExport.saved": "Checks saved to {0}."
+}
