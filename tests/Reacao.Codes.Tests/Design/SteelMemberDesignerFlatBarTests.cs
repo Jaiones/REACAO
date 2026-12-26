@@ -35,6 +35,25 @@ public class SteelMemberDesignerFlatBarTests
         return Assert.Single(new SteelMemberDesigner().Check(model, new Forces(stations)));
     }
 
+    /// <summary>
+    /// Torção na barra chata: τ = T·t/J, que para o retângulo cheio fica do lado seguro da tensão exata T/(α·b·t²) (Roark,
+    /// 7. ed., Tabela 10.7, caso 4, α ≥ β). Antes a barra voltava não verificada ("sem a espessura das chapas").
+    /// </summary>
+    [Fact]
+    public void Barra_chata_com_torcao_pela_tensao_de_Saint_Venant()
+    {
+        var bar = Find("Chata 50,80 x 6,35");
+        var r = Check(bar, SectionAxis.X, [new(0, 0, 0, 0, 0.01, 0.1, 0), new(0.5, 0, 0, 0, 0.01, 0, 0)], 0.5);
+
+        var tau = 0.01 * 0.00635 / bar.Properties.J;
+        var sigma = 0.1 / bar.Properties.Wx;
+        var expected = Math.Max(sigma / (Fy / Gamma), tau / (0.6 * Fy / Gamma));
+        var torsion = r.Checks.Single(c => c.Id == "nbr8800.torcao");
+        Assert.True(torsion.Utilization > 0);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "TORCAO_NAO_VERIFICADA");
+        Assert.Equal(expected, torsion.Utilization, 9);
+    }
+
     [Fact]
     public void Barra_chata_de_cutelo_confere_com_a_conta_a_mao()
     {

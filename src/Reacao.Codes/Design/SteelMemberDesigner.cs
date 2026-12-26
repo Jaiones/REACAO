@@ -409,6 +409,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             TaperedChannelSection u => Math.Max(u.Tf, u.Tw),
             CatalogTee t => Math.Max(t.Tf, t.Tw),
             AngleSection a => a.T,
+            // Retângulo cheio: τ_máx = T/(α·b·t²) (Roark); T·t/J com J = β·b·t³ dá τ ≥ esse, pois β ≤ α (igual na chapa fina).
+            RectangleSection r when profile.Shape == ProfileShape.FlatBar => Math.Min(r.B, r.H),
             _ => null,
         };
         // Composta aberta (dupla cantoneira, 2U, platabandas...): Saint-Venant com J, A e módulos da seção composta gravada
