@@ -18,10 +18,6 @@ public sealed class RebarAuditTests(ITestOutputHelper output)
     /// </summary>
     private static readonly Dictionary<string, double> Known = new()
     {
-        // As barras do último lance param no nó, no meio da altura da viga: na face de baixo dela falta ancoragem.
-        ["pilar, seção"] = 1.20,
-        // Na ponta da corrida o gancho entra só a largura do pilar; o detalhamento confere essa ancoragem só embaixo.
-        ["viga, momento negativo"] = 1.40,
         // A primeira barra da laje tem o eixo, e não a face, a um cobrimento da borda.
         ["cobrimento menor"] = 1.35,
     };

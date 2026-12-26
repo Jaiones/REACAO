@@ -199,11 +199,27 @@ public sealed partial class ConcreteMemberDesigner
                 if (match[i] is null && !served[j])
                     (match[i], served[j]) = (j, true);
 
+        // Último lance sob vigas: sobe até a face de cima delas e dobra para dentro (a mesma conta de ANCORAGEM_TOPO_PILAR).
+        ColumnTop? topAnchor = null;
+        if (detail.Lap <= 0 && !detail.Circle && Fck(m.Material) is { } fckTop)
+        {
+            var concrete = new ConcreteDesignParameters(fckTop);
+            var asCalc = double.IsFinite(detail.RequiredArea) ? Math.Min(detail.RequiredArea, bars.Area) : bars.Area;
+            topAnchor = TopAnchor(model, m, b, h, c, stirrups.Diameter, phi, Anchorage.Necessary(phi, concrete, asCalc, bars.Area));
+        }
+
         for (var i = 0; i < feet.Count; i++)
         {
             var (p, foot) = (positions[i], feet[i]);
             IReadOnlyList<Vector3> points;
-            if (detail.Lap <= 0)
+            if (detail.Lap <= 0 && topAnchor is { } ta)
+            {
+                // Pernas de faces opostas vêm uma contra a outra na mesma linha: as que apontam para −X ficam um φ abaixo.
+                var inward = Flat(Inward(foot)).Normalized();
+                var bendAt = foot + ex * (ta.Rise - (inward.X + 1e-3 * inward.Y < 0 ? phi : 0));
+                points = [At(bottom, p.Y, p.Z), bendAt, bendAt + inward * (BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + ta.Leg)];
+            }
+            else if (detail.Lap <= 0)
                 points = [At(bottom, p.Y, p.Z), foot];
             else
             {
@@ -421,7 +437,8 @@ public sealed partial class ConcreteMemberDesigner
             foreach (var bar in face)
             {
                 var phi = bar.Diameter;
-                var leg = BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi;
+                // Da linha da barra à ponta da perna: raio da dobra + perna (8φ do gancho ou a que desce pelo pilar de extremidade).
+                double Leg(double straight) => BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + (straight > 0 ? straight : 8 * phi);
                 var up = bottom ? 1 : -1;
                 var lb = Anchorage.Basic(phi, concrete, 500_000, goodBond: bottom);
                 var (passStart, passEnd) = (bar.HookStart && continuesStart, bar.HookEnd && continuesEnd);
@@ -443,6 +460,7 @@ public sealed partial class ConcreteMemberDesigner
                     taken.Add((layer, slot, from, to));
                     // Negativa única sobre o apoio: estende (dono) ou deixa de desenhar (vizinho de número maior).
                     var (barFrom, barTo, hookFrom, hookTo, skip) = (from, to, bar.HookStart && !passStart, bar.HookEnd && !passEnd, false);
+                    var (legFrom, legTo) = (Leg(bar.LegStart), Leg(bar.LegEnd));
                     foreach (var (atStart, pass) in new[] { (true, passStart), (false, passEnd) })
                     {
                         if (bottom || !pass || !through.TryGetValue(atStart, out var shared))
@@ -459,9 +477,9 @@ public sealed partial class ConcreteMemberDesigner
 
                         var far = shared.Theirs[pair.Theirs];
                         if (atStart)
-                            (barFrom, hookFrom) = (-far.Reach, far.FarHook);
+                            (barFrom, hookFrom, legFrom) = (-far.Reach, far.FarHook, Leg(far.FarLeg));
                         else
-                            (barTo, hookTo) = (m.Length + far.Reach, far.FarHook);
+                            (barTo, hookTo, legTo) = (m.Length + far.Reach, far.FarHook, Leg(far.FarLeg));
                     }
 
                     if (skip)
@@ -474,9 +492,9 @@ public sealed partial class ConcreteMemberDesigner
                         var z = bottom ? depth : h - depth;
                         return
                         [
-                            .. hookFrom ? [At(barFrom, y, z + up * leg)] : Array.Empty<Vector3>(),
+                            .. hookFrom ? [At(barFrom, y, z + up * legFrom)] : Array.Empty<Vector3>(),
                             At(barFrom, y, z), At(barTo, y, z),
-                            .. hookTo ? [At(barTo, y, z + up * leg)] : Array.Empty<Vector3>(),
+                            .. hookTo ? [At(barTo, y, z + up * legTo)] : Array.Empty<Vector3>(),
                         ];
                     }
 
@@ -604,7 +622,7 @@ public sealed partial class ConcreteMemberDesigner
     public const double StockLength = 12;
 
     // Outra viga de concreto (não pilar) no mesmo nó e na mesma direção: o nó é apoio intermediário de viga contínua.
-    private sealed record TopBar(double Phi, double Reach, bool FarHook, bool Pairable);
+    private sealed record TopBar(double Phi, double Reach, bool FarHook, bool Pairable, double FarLeg = 0);
 
     // Detalhe da viga com a armadura gravada, como vai para o Revit.
     private static ConcreteBeamDetail? SavedBeamDetail(StructuralModel model, int id, IDesignForces forces) =>
@@ -626,7 +644,8 @@ public sealed partial class ConcreteMemberDesigner
         return [.. d.Result.Bars.Where(bar => !bar.Bottom && (atStart ? bar.HookStart : bar.HookEnd)).SelectMany(bar =>
         {
             var farHook = atStart ? bar.HookEnd : bar.HookStart;
-            return Enumerable.Repeat(new TopBar(bar.Diameter, atStart ? bar.End : m.Length - bar.Start, farHook, !(farHook && farContinues)), bar.Quantity);
+            return Enumerable.Repeat(new TopBar(bar.Diameter, atStart ? bar.End : m.Length - bar.Start, farHook, !(farHook && farContinues),
+                atStart ? bar.LegEnd : bar.LegStart), bar.Quantity);
         })];
     }
 
