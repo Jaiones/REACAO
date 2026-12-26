@@ -76,6 +76,8 @@ public sealed partial class FoundationsViewModel
         }
 
         var friction = Parse(SoilFriction);
+        // O aterro digitado vai junto (passeio do galpão IBLab, 26/12: as sapatas geradas saíam sem ele).
+        var (fill, fillWeight) = (Parse(FillHeight) is > 0 and var h ? h : (double?)null, Parse(FillUnitWeight) is > 0 and var w ? w : (double?)null);
         var taken = _document.Foundations.SelectMany(f => f.Columns.Select(c => c.Node)).ToHashSet();
         var id = FoundationEdits.NextId(_document);
         var made = new List<Foundation>();
@@ -88,6 +90,7 @@ public sealed partial class FoundationsViewModel
             made.Add(new Foundation(id++, FoundationKind.Footing, [new(node, ap, bp)], a, b, 0.4, cover, fck * 1000)
             {
                 SoilPressure = soil, SoilFriction = friction, Bars = [Mesh("a", b), Mesh("b", a)],
+                FillHeight = fill, FillUnitWeight = fill is null ? null : fillWeight,
             });
         }
 
