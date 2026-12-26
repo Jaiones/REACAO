@@ -176,29 +176,45 @@ public static class FormSheet
 
         var beamTag = TagOf(doc, BuiltInCategory.OST_StructuralFramingTags);
         var columnTag = TagOf(doc, BuiltInCategory.OST_StructuralColumnTags);
+        (double X, double Y) On(XYZ point) => (SheetArrange.Along(point, view.RightDirection, view), SheetArrange.Along(point, view.UpDirection, view));
+        RevitSheetArea BoxOf(List<XYZ> points) => points.ConvertAll(On) is var at ? new(at.Min(p => p.X), at.Min(p => p.Y), at.Max(p => p.X) - at.Min(p => p.X), at.Max(p => p.Y) - at.Min(p => p.Y)) : default;
+        // Todas nascem no meio da peça: o tamanho de cada etiqueta só existe depois de regenerar, e é por ele que ela acha o lugar.
+        var tags = new List<(IndependentTag Tag, Func<double, double, RevitFormLabel> Spots)>();
+        var pieces = new List<RevitSheetArea>();
         foreach (var beam in beams)
         {
-            var (from, to) = ModelReader.EndsOf(beam)!.Value;
-            var vertical = Math.Abs((to - from).DotProduct(view.UpDirection)) > Math.Abs((to - from).DotProduct(view.RightDirection));
-            var across = view.ViewDirection.CrossProduct((to - from).Normalize()).Normalize();
-            // Em cima da viga deitada e à esquerda da em pé.
-            if (across.DotProduct(vertical ? -view.RightDirection : view.UpDirection) < 0)
-                across = -across;
-            var away = Extent(Corners(beam), across) / 2 + Paper(2.5) * scale;
-            Mark(doc, view, beam, beamTag, (from + to) / 2 + across * away, vertical ? TagOrientation.Vertical : TagOrientation.Horizontal, warnings);
+            var points = Corners(beam);
+            var (start, end) = ModelReader.EndsOf(beam)!.Value;
+            var along = new XYZ(end.X - start.X, end.Y - start.Y, 0).Normalize();
+            var across = along.CrossProduct(XYZ.BasisZ);
+            // O trecho entre os apoios, e não o eixo, que entra nos pilares.
+            var line = across * ((points.Min(p => p.DotProduct(across)) + points.Max(p => p.DotProduct(across))) / 2);
+            var (from, to) = (On(line + along * points.Min(p => p.DotProduct(along))), On(line + along * points.Max(p => p.DotProduct(along))));
+            var thickness = Millimeters(Extent(points, across)) / scale;
+            pieces.AddRange(RevitFormLabels.Strip(from, to, thickness));
+            if (Mark(doc, view, beam, beamTag, Middle(points), Math.Abs(to.Y - from.Y) > Math.Abs(to.X - from.X) ? TagOrientation.Vertical : TagOrientation.Horizontal, warnings) is { } tag)
+                tags.Add((tag, (w, h) => RevitFormLabels.OfBeam(w, h, from, to, thickness)));
         }
 
         foreach (var column in columns)
         {
             var points = Corners(column);
-            Mark(doc, view, column, columnTag, Middle(points) + view.RightDirection * (Extent(points, view.RightDirection) / 2 + Paper(7) * scale)
-                + view.UpDirection * (Extent(points, view.UpDirection) / 2 + Paper(4) * scale), TagOrientation.Horizontal, warnings);
+            var box = BoxOf(points);
+            pieces.Add(box);
+            if (Mark(doc, view, column, columnTag, Middle(points), TagOrientation.Horizontal, warnings) is { } tag)
+                tags.Add((tag, (w, h) => RevitFormLabels.OfColumn(w, h, box)));
         }
 
         if (floors.Count > 0 && SlabSheet.SlabTag(doc, warnings) is { } slabTag)
         {
             foreach (var floor in floors)
-                Mark(doc, view, floor, slabTag, Middle(SlabSheet.OutlineOf(floor)), TagOrientation.Horizontal, warnings);
+            {
+                var outline = SlabSheet.OutlineOf(floor);
+                var box = BoxOf(outline);
+                pieces.AddRange(SlabSheet.LoopsOf(floor).Skip(1).Select(BoxOf));
+                if (Mark(doc, view, floor, slabTag, Middle(outline), TagOrientation.Horizontal, warnings) is { } tag)
+                    tags.Add((tag, (w, h) => RevitFormLabels.OfSlab(w, h, box)));
+            }
         }
 
         Chain(doc, view, corners, columns, view.RightDirection, view.UpDirection, warnings);
@@ -206,13 +222,20 @@ public static class FormSheet
         doc.Regenerate();
         Try(warnings, "Lugar das etiquetas", () =>
         {
-            // As linhas das duas cadeias de cota, em cima e à esquerda.
-            var lines = new[] { (Along: view.RightDirection, Side: view.UpDirection), (Along: view.UpDirection, Side: -view.RightDirection) }.SelectMany(d => new[] { FirstChain, SecondChain }.Select(away =>
-            {
-                var (at, half) = (middle + d.Side * (Extent(corners, d.Side) / 2 + Paper(away) * scale), d.Along * (Extent(corners, d.Along) / 2));
-                return new List<XYZ> { at - half, at + half };
-            }));
-            SheetArrange.Labels(doc, view, [.. beams.Select(Corners), .. columns.Select(Corners), .. floors.SelectMany(f => SlabSheet.LoopsOf(f).Skip(1)), .. lines]);
+            var all = BoxOf(corners);
+            var (left, top) = (all.X, all.Y + all.Height);
+            // Eixos, as duas cadeias de cota, em cima e à esquerda, e as linhas de chamada delas, que saem dos eixos ou dos pilares.
+            using var collector = new FilteredElementCollector(doc, view.Id);
+            var lines = collector.OfClass(typeof(Grid)).Cast<Grid>().SelectMany(g => g.GetCurvesInView(DatumExtentType.ViewSpecific, view)).OfType<Line>()
+                .SelectMany(l => RevitFormLabels.Strip(On(l.GetEndPoint(0)), On(l.GetEndPoint(1)), 0)).ToList();
+            foreach (var away in new[] { FirstChain, SecondChain })
+                lines.AddRange([new(left, top + away, all.Width, 0), new(left - away, all.Y, 0, all.Height)]);
+            lines.AddRange(columns.Select(c => On(Flat(c))).SelectMany(at => new RevitSheetArea[] { new(at.X, top, 0, SecondChain), new(left - SecondChain, at.Y, SecondChain, 0) }));
+
+            tags.RemoveAll(t => SheetArrange.Box(t.Tag, view) is null);
+            var boxes = tags.ConvertAll(t => SheetArrange.Box(t.Tag, view)!.Value);
+            foreach (var (tag, box, at) in tags.Zip(boxes, RevitFormLabels.Place([.. tags.Zip(boxes, (t, b) => t.Spots(b.Width, b.Height))], pieces, lines)))
+                tag.Tag.TagHeadPosition += (view.RightDirection * Paper(at.X - box.X - box.Width / 2) + view.UpDirection * Paper(at.Y - box.Y - box.Height / 2)) * scale;
         });
 
         var (w, h) = (Millimeters(width) / scale, Millimeters(height) / scale);
@@ -223,11 +246,16 @@ public static class FormSheet
         port.LabelLineLength = Paper(Math.Max(w, 4.9 * (view.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.AsString()?.Length ?? 25)));
     }
 
-    private static void Mark(Document doc, View view, Element element, ElementId tag, XYZ at, TagOrientation orientation, List<string> warnings) => Try(warnings, $"Etiqueta de {element.Name}", () =>
+    private static IndependentTag? Mark(Document doc, View view, Element element, ElementId type, XYZ at, TagOrientation orientation, List<string> warnings)
     {
-        using var reference = new Reference(element);
-        IndependentTag.Create(doc, tag, view.Id, reference, false, orientation, InPlane(view, at));
-    });
+        IndependentTag? tag = null;
+        Try(warnings, $"Etiqueta de {element.Name}", () =>
+        {
+            using var reference = new Reference(element);
+            tag = IndependentTag.Create(doc, type, view.Id, reference, false, orientation, InPlane(view, at));
+        });
+        return tag;
+    }
 
     /// <summary>A etiqueta ativa do Revit na categoria.</summary>
     private static ElementId TagOf(Document doc, BuiltInCategory category)

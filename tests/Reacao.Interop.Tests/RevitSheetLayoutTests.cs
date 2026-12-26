@@ -87,17 +87,4 @@ public class RevitSheetLayoutTests
         Assert.False(Touches(label with { X = label.X + shift.X, Y = label.Y + shift.Y }, bubble, 0.5));
         Assert.Equal(0, shift.Y);
     }
-
-    [Fact]
-    public void Form_label_leaves_the_column_and_the_beam_it_was_born_on()
-    {
-        // Etiqueta do pilar em cima dele e da viga que chega pela direita.
-        RevitSheetArea label = new(-4, -1, 29, 3), column = new(-1.5, -3, 3, 6), beam = new(1.5, -1.5, 90, 3);
-
-        var shift = Separate([(label, false)], [], [], 0.5, [column, beam])[0];
-
-        var at = label with { X = label.X + shift.X, Y = label.Y + shift.Y };
-        Assert.False(Touches(at, column, 0.5));
-        Assert.False(Touches(at, beam, 0.5));
-    }
 }
