@@ -24,6 +24,7 @@ public static class PendingChecks
         "TRACAO_CRITERIO_DIVERGE", // A_n/A_g ou C_t do critério diferente do da ligação do modelo
         "DESLIZAMENTO", // fundação com força horizontal sem o atrito do solo
         "ATERRO_NAO_INFORMADO", // fundação sem a altura do aterro: solo e arrancamento só com o peso do concreto
+        "COBRIMENTO_PILAR_SOLO", // pilar enterrado no aterro: 45 mm de cobrimento nesse trecho, não conferido na barra do pilar
         "VIGA_ALAVANCA", // sapata de divisa: a viga alavanca tem os esforços, mas a seção não está na fundação
         "CORTANTE_PILAR_CIRCULAR",
         CompositeSlabHogging, // laje mista contínua: armadura negativa e fissuração sobre o apoio (N.3.2.1.1)
