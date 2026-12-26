@@ -147,7 +147,9 @@ public static partial class SteelSheet
 
         if (ConnectionWriter.Empty(doc) is { Count: > 0 } empty)
             warnings.Add($"{empty.Count} ligação(ões) que o Revit não montou, sem chapa nem parafuso, não aparecem nas folhas: {string.Join(", ", empty)}.");
-        foreach (var foot in Bases(doc, steel))
+        List<(string Title, FamilyInstance Column, double Half, double Down)> bases = [];
+        Try(warnings, "Detalhe das bases", () => bases = Bases(doc, steel));
+        foreach (var foot in bases)
         {
             Draw($"{foot.Title}, planta", () => Foot(doc, steel, foot, plan: true, warnings));
             Draw($"{foot.Title}, vista", () => Foot(doc, steel, foot, plan: false, warnings));
@@ -455,8 +457,8 @@ public static partial class SteelSheet
         return view;
     }
 
-    /// <summary>Uma base de cada: pilares de mesmo perfil com a mesma placa e os mesmos chumbadores saem uma vez, com a quantidade.</summary>
-    private static List<(string Title, FamilyInstance Column, List<XYZ> Corners)> Bases(Document doc, Structure steel)
+    /// <summary>Uma base de cada, com metade do maior lado da placa e o comprimento do chumbador: pilares de mesmo perfil com a mesma placa e os mesmos chumbadores saem uma vez, com a quantidade.</summary>
+    private static List<(string Title, FamilyInstance Column, double Half, double Down)> Bases(Document doc, Structure steel)
     {
         ElementId[] sizes = [.. new[] { BuiltInParameter.STEEL_ELEM_PLATE_THICKNESS, BuiltInParameter.STEEL_ELEM_PLATE_WIDTH, BuiltInParameter.STEEL_ELEM_PLATE_LENGTH, BuiltInParameter.STEEL_ELEM_ANCHOR_DIAMETER,
             BuiltInParameter.STEEL_ELEM_ANCHOR_LENGTH, BuiltInParameter.STEEL_ELEM_PATTERN_INTERMEDIATE_DISTANCE_X, BuiltInParameter.STEEL_ELEM_PATTERN_INTERMEDIATE_DISTANCE_Y }.Select(p => new ElementId(p))];
@@ -471,18 +473,21 @@ public static partial class SteelSheet
             .Select(g =>
             {
                 var marks = string.Join(", ", g.Select(b => steel.Pieces.Marks[BarNumbers.Of(b.Column)!.Value]).Distinct().Order(StringComparer.Ordinal));
-                var corners = g.First().Parts.Select(p => p.GetBoundingBox(null)).Where(b => b is not null).SelectMany(b => new[] { b.Transform.OfPoint(b.Min), b.Transform.OfPoint(b.Max) }).ToList();
-                return ($"Base {marks}{(g.Count() > 1 ? $" ({g.Count()}x)" : "")}", g.First().Column, corners);
-            }).Where(b => b.corners.Count > 0).ToList();
+                double Largest(params BuiltInParameter[] of) => of.Select(p => new ElementId(p)).SelectMany(id => g.First().Parts.Where(p => p.HasParameter(id)).Select(p => p.GetParameterValue(id) is DoubleParameterValue v ? v.Value : 0)).DefaultIfEmpty().Max();
+                return ($"Base {marks}{(g.Count() > 1 ? $" ({g.Count()}x)" : "")}", g.First().Column, Largest(BuiltInParameter.STEEL_ELEM_PLATE_WIDTH, BuiltInParameter.STEEL_ELEM_PLATE_LENGTH) / 2,
+                    Largest(BuiltInParameter.STEEL_ELEM_ANCHOR_LENGTH));
+            }).ToList();
     }
 
     /// <summary>A base em 1:10: planta logo acima da placa ou vista de frente para a alma do pilar.</summary>
-    private static View Foot(Document doc, Structure steel, (string Title, FamilyInstance Column, List<XYZ> Corners) foot, bool plan, List<string> warnings)
+    private static View Foot(Document doc, Structure steel, (string Title, FamilyInstance Column, double Half, double Down) foot, bool plan, List<string> warnings)
     {
-        var (title, column, parts) = foot;
+        var (title, column, half, down) = foot;
         var (from, to) = ModelReader.EndsOf(column)!.Value;
-        var corners = parts.ToList();
         var bottom = Math.Min(from.Z, to.Z);
+        // O gancho do chumbador passa da placa.
+        half += ModelReader.ToFeet(0.06);
+        List<XYZ> corners = [new(from.X - half, from.Y - half, bottom - down), new(from.X + half, from.Y + half, bottom), new(from.X - half, from.Y + half, bottom), new(from.X + half, from.Y - half, bottom)];
         View view;
         if (plan)
         {
