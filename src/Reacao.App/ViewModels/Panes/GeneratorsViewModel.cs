@@ -179,8 +179,8 @@ public sealed partial class GeneratorsViewModel : Document
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Heights), nameof(Summary), nameof(CanGenerate))] private string _shedEaveText = "6";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedRidgeText = "7,5";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedPurlinsText = "4";
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate), nameof(HasSagRods))] private string _shedSagRodsText = "0";
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate), nameof(HasGirts))] private string _shedGirtsText = "0";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate), nameof(HasSagRods))] private string _shedSagRodsText = "1";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate), nameof(HasGirts))] private string _shedGirtsText = "3";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate), nameof(Summary))] private Section? _purlinSection;
     [ObservableProperty] private Section? _sagRodSection;
     [ObservableProperty] private Section? _girtSection;
@@ -517,32 +517,74 @@ public sealed partial class GeneratorsViewModel : Document
     private Section? DefaultPurlin() => Sections.FirstOrDefault(s => s.Name.StartsWith('U')) ?? BeamSection;
     private Section? DefaultBrace() => Sections.FirstOrDefault(s => s.Name.StartsWith('L')) ?? BeamSection;
 
-    // Galpão: terça e longarina em Ue formado a frio e X de barra redonda montada apertada (a cantoneira de 50 reprovava na
-    // esbeltez 300 e a troca pelo mais leve ia para L 127; o U laminado reprovava na flecha). Teste do galpão 10 × 20 m, 25/12.
-    private const string ShedPurlin = "Ue 200 x 75 x 20 x 2,00", ShedBrace = "Redondo 12,70";
+    // Galpão: perfis que atendem com os valores da galeria (20 × 30 m, 1 linha de correntes, 3 longarinas, vento V0 30 m/s),
+    // achados pela troca pelo mais leve (GalleryDefaultsTests). Terça e longarina com b_w/b_f entre 2,8 e 4,5, dentro do Anexo F
+    // da NBR 14762 (a Ue 200 x 75 ficava fora e a mesa livre ia à FLT com a terça inteira); X e correntes de barra redonda
+    // montada apertada (a cantoneira de 50 reprovava na esbeltez 300).
+    private const string ShedFrame = "W 460 x 52,0", ShedPurlin = "Ue 300 x 100 x 25 x 2,65", ShedGirt = "Ue 250 x 85 x 25 x 3,00",
+        ShedBrace = "Redondo 15,88";
 
     /// <summary>Troca só os padrões (nunca a escolha do usuário) ao entrar no galpão ou sair dele.</summary>
     private void ApplyKindDefaults()
     {
         Section? Named(string name) => Sections.FirstOrDefault(s => s.Name == name);
+        // Perfil do catálogo posto na lista sem mudar os padrões dos outros geradores: o W entra no começo (o padrão é o
+        // último W), os demais no fim (os padrões são o primeiro U, L e redondo).
+        Section? Shed(string name)
+        {
+            if (Named(name) is { } known)
+                return known;
+            if (ProfileCatalogs.FindAll(name).FirstOrDefault() is not { } p)
+                return null;
+            var s = p.ToCoreSection();
+            if (name.StartsWith('W'))
+                Sections.Insert(0, s);
+            else
+                Sections.Add(s);
+            return s;
+        }
+
+        Section? Rod() => Sections.FirstOrDefault(s => s.Name.StartsWith("Redondo", StringComparison.OrdinalIgnoreCase));
         if (IsShed)
         {
-            var purlin = DefaultPurlin();
-            if (PurlinSection == purlin && Named(ShedPurlin) is { } p)
+            var (frame, purlin, brace, rod) = (DefaultSection(), DefaultPurlin(), DefaultBrace(), Rod());
+            if (ColumnSection == frame && Shed(ShedFrame) is { } f)
             {
-                if (GirtSection == PurlinSection)
-                    GirtSection = p;
+                if (GablePostSection == ColumnSection)
+                    GablePostSection = f;
+                ColumnSection = f;
+            }
+            if (BeamSection == frame && Shed(ShedFrame) is { } fb)
+                BeamSection = fb;
+            if (PurlinSection == purlin && Shed(ShedPurlin) is { } p)
+            {
+                if (GirtSection == PurlinSection && Shed(ShedGirt) is { } g)
+                    GirtSection = g;
                 PurlinSection = p;
             }
 
-            if (BraceSection == DefaultBrace() && Named(ShedBrace) is { } b)
-                BraceSection = b;
+            if (Shed(ShedBrace) is { } b)
+            {
+                if (SagRodSection is null || SagRodSection == rod || SagRodSection == BraceSection)
+                    SagRodSection = b;
+                if (BraceSection == brace)
+                    BraceSection = b;
+            }
+
             return;
         }
 
+        if (ColumnSection?.Name == ShedFrame)
+        {
+            if (GablePostSection?.Name == ShedFrame)
+                GablePostSection = DefaultSection();
+            ColumnSection = DefaultSection();
+        }
+        if (BeamSection?.Name == ShedFrame)
+            BeamSection = DefaultSection();
         if (PurlinSection?.Name == ShedPurlin && DefaultPurlin() is { } u)
         {
-            if (GirtSection == PurlinSection)
+            if (GirtSection?.Name is ShedGirt or ShedPurlin)
                 GirtSection = u;
             PurlinSection = u;
         }

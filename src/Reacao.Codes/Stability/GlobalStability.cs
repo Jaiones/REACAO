@@ -100,6 +100,10 @@ public static class GlobalStability
             throw new ArgumentException("O momento de tombamento das forças horizontais precisa ser maior que zero.");
         if (dm >= m1)
             throw new ArgumentException("ΔM não é menor que M_1: a estrutura é instável para esta combinação.");
+        // ΔM < 0 dá γz < 1, que a 15.5.3 não prevê: o deslocamento está contra as forças horizontais (a carga vertical
+        // domina o deslocamento de 1ª ordem). Classificar como nós fixos seria contra a segurança.
+        if (dm < 0)
+            throw new ArgumentException("ΔM negativo: os deslocamentos horizontais de 1ª ordem estão contra as forças horizontais, e o γz não se aplica. Confira as cargas verticais e use a análise de 2ª ordem (P-Delta).");
         var gz = 1.0 / (1.0 - dm / m1);
         var cls = gz <= 1.1 ? GammaZClass.FixedNodes : gz <= 1.3 ? GammaZClass.Approximate : GammaZClass.SecondOrderAnalysis;
         var factor = cls == GammaZClass.Approximate ? 0.95 * gz : 1.0;
@@ -215,6 +219,8 @@ public static class GlobalStability
         foreach (var (s, i) in storeys.Select((s, i) => (s, i + 1)))
         {
             Nbr8800.Positive(s.Height, s.StoreyShear);
+            if (s.Drift < 0 && s.AxialLoad >= 0)
+                throw new ArgumentException($"Andar {i}: o deslocamento de 1ª ordem está contra a força horizontal, e o B2 não se aplica. Confira as cargas verticais e use a análise de 2ª ordem (P-Delta).");
             if (s.Drift < 0 || s.AxialLoad < 0 || s.FrameAxialLoad < 0 || s.FrameAxialLoad > s.AxialLoad)
                 throw new ArgumentException("Δh, ΣN_Sd e ΣN_pr não podem ser negativos, e ΣN_pr não passa de ΣN_Sd.");
             var rs = s.AxialLoad > 0 ? 1 - 0.15 * s.FrameAxialLoad / s.AxialLoad : 1.0;

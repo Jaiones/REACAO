@@ -14,13 +14,19 @@ public static partial class AssistantReports
     /// inteira (110 s cada no galpão com ponte rolante de 1.296 combinações). O documento é imutável, então o mesmo
     /// objeto dá o mesmo resultado.
     /// </summary>
+    /// <summary>
+    /// Cancelamento do pedido em curso (o cliente de IA desistiu): o servidor põe aqui o token da chamada, e os cálculos
+    /// dos relatórios param com <see cref="OperationCanceledException"/> sem guardar resultado pela metade.
+    /// </summary>
+    public static readonly AsyncLocal<CancellationToken> Cancel = new();
+
     public static ResultSet Analyze(ModelDocument document)
     {
         lock (AnalysisLock)
         {
             if (lastAnalysis is { } last && ReferenceEquals(last.Document, document))
                 return last.Result;
-            var result = AnalysisRunner.Run(document, version: 0);
+            var result = AnalysisRunner.Run(document, version: 0, Cancel.Value);
             lastAnalysis = (document, result);
             return result;
         }

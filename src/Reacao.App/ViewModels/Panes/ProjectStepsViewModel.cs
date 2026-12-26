@@ -6,6 +6,7 @@ using Reacao.App.Localization;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
+using Reacao.Editor.Results;
 
 namespace Reacao.App.ViewModels.Panes;
 
@@ -49,6 +50,8 @@ public sealed partial class ProjectStepsViewModel : Document
         var results = _results();
         var loaded = d.LoadCases.Count(c => c.WindOrigin is null && !c.Loads.IsEmpty);
         var wind = d.Wind is not null || d.LoadCases.Any(c => c.WindOrigin is not null);
+        // Pano escolhido para o vento que nenhum caso carrega (telhado fora das tabelas): pendência, não etapa feita.
+        var bare = d.LoadCases.Any(c => c.WindOrigin is not null) ? AnalysisRunner.UnloadedWindPanels(ModelBridge.ToModel(d)) : [];
         var concrete = d.Members.Values.Count(m => m.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete) > d.Members.Count / 2 || (d.Members.Count == 0 && d.Plates.Count > 0);
         // "Feito" só quando tudo atende sem pendência: aberta com barras que não atendem não conta como aprovada (coordenador, 26/12).
         var checks = results == ResultsState.Available ? _checks() : null;
@@ -67,7 +70,8 @@ public sealed partial class ProjectStepsViewModel : Document
                 d.Members.Count > 0 || d.Plates.Count > 0 ? _l.Format("steps.structure.done", d.Members.Count, d.Plates.Count) : _l["steps.structure.todo"], "model.generators"),
             ("supports", d.Supports.Count > 0, d.Supports.Count > 0 ? _l.Format("steps.supports.done", d.Supports.Count) : _l["steps.supports.todo"], "model.support"),
             ("loads", loaded > 0, loaded > 0 ? _l.Format("steps.loads.done", loaded, d.LoadCases.Count(c => c.WindOrigin is null)) : _l["steps.loads.todo"], "loads.manager"),
-            ("wind", wind, wind ? _l.Format("steps.wind.done", d.LoadCases.Count(c => c.WindOrigin is not null))
+            ("wind", wind && bare.Count == 0, bare.Count > 0 ? _l.Format("steps.wind.bare", string.Join(", ", bare.Take(8).Select(id => "P" + id)) + (bare.Count > 8 ? "…" : ""))
+                : wind ? _l.Format("steps.wind.done", d.LoadCases.Count(c => c.WindOrigin is not null))
                 : d.LoadPanels.Count == 0 ? _l["steps.wind.noPanels"] : _l["steps.wind.todo"], "loads.wind"),
             ("combinations", d.Combinations.Count > 0, d.Combinations.Count > 0 ? _l.Format("steps.combinations.done", d.Combinations.Count) : _l["steps.combinations.todo"], "loads.combinations"),
             ("analysis", results == ResultsState.Available,

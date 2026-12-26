@@ -408,9 +408,12 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         double? tmax = profile.Section switch
         {
             CatalogI i => Math.Max(i.Tf, i.Tw),
+            TaperedISection ti => Math.Max(ti.Tf, ti.Tw),
             TaperedChannelSection u => Math.Max(u.Tf, u.Tw),
             CatalogTee t => Math.Max(t.Tf, t.Tw),
             AngleSection a => a.T,
+            // Retângulo cheio: τ_máx = T/(α·b·t²) (Roark); T·t/J com J = β·b·t³ dá τ ≥ esse, pois β ≤ α (igual na chapa fina).
+            RectangleSection r when profile.Shape == ProfileShape.FlatBar => Math.Min(r.B, r.H),
             _ => null,
         };
         // Composta aberta (dupla cantoneira, 2U, platabandas...): Saint-Venant com J, A e módulos da seção composta gravada
@@ -425,8 +428,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         // bimomento, vale o limite superior B ≤ T_máx/λ (barra longa com torque concentrado): σ_w = T_máx·W_n/(λ·C_w), com
         // λ = √(G·J/(E·C_w)) e W_n = h_o·b_f/4 (Vlasov; conferido contra cascas no OpenSees, ADR 0054).
         var tmaxBy = all.GroupBy(t => t.C).ToDictionary(g => g.Key, g => g.Max(t => Math.Abs(t.F.T)));
-        double warping(string c) => !composite && profile.Section is CatalogI wi && p.Cw is > 0 and var cw
-            ? tmaxBy[c] * ((wi.D - wi.Tf) * wi.Bf / 4) / (Math.Sqrt(steel.G * p.J / (steel.E * cw)) * cw)
+        // IPN pela espessura média da mesa, como nas tabelas dos fabricantes.
+        var flanges = profile.Section switch { CatalogI wi => (wi.D, wi.Tf, wi.Bf), TaperedISection ti => (ti.D, ti.Tf, ti.Bf), _ => default((double D, double Tf, double Bf)?) };
+        double warping(string c) => !composite && flanges is var (wd, wtf, wbf) && p.Cw is > 0 and var cw
+            ? tmaxBy[c] * ((wd - wtf) * wbf / 4) / (Math.Sqrt(steel.G * p.J / (steel.E * cw)) * cw)
             : 0;
         var worst = all.Select(t =>
             {
@@ -847,10 +852,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
         var vx = Max(f => Math.Abs(f.Vz));
         var vy = Max(f => Math.Abs(f.Vy));
+        ShearResult ShearOf(ShearCheck check, (string C, SectionForces F) at, Func<SectionForces, double> pick) =>
+            cap.ShearBySpan is { } bySpan
+                ? bySpan(ShearSpan(forces.Stations(m.Id, at.C), at.F.X, pick, length), Math.Abs(pick(at.F)))
+                : check.Check(Math.Abs(pick(at.F)));
         if (Math.Abs(vx.F.Vz) > 0)
-            Add(cap.ShearZ.Id, cap.ShearZ.Title, Nbr8800.Ref("5.4.3"), vx, cap.ShearZ.Check(Math.Abs(vx.F.Vz)).Trail);
+            Add(cap.ShearZ.Id, cap.ShearZ.Title, Nbr8800.Ref("5.4.3"), vx, ShearOf(cap.ShearZ, vx, f => f.Vz).Trail);
         if (Math.Abs(vy.F.Vy) > 0)
-            Add(cap.ShearY.Id, cap.ShearY.Title, Nbr8800.Ref("5.4.3"), vy, cap.ShearY.Check(Math.Abs(vy.F.Vy)).Trail);
+            Add(cap.ShearY.Id, cap.ShearY.Title, Nbr8800.Ref("5.4.3"), vy, ShearOf(cap.ShearY, vy, f => f.Vy).Trail);
         if (composite?.Openings is { } openings)
         {
             // Posição das aberturas desconhecida: cada estação é verificada como se houvesse uma abertura nela.
@@ -913,6 +922,26 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     private sealed record ShearCheck(string Id, string Title, Func<double?, ShearResult> Check);
 
     /// <summary>
+    /// L_v de 5.4.3.6: distância da seção de cortante máxima (x_0) à seção mais próxima onde a cortante se anula, achada
+    /// entre as seções da combinação (troca de sinal, interpolada em linha reta). Sem cortante nula na barra, o comprimento
+    /// todo, a favor da segurança.
+    /// </summary>
+    internal static double ShearSpan(IReadOnlyList<SectionForces> stations, double x0, Func<SectionForces, double> pick, double length)
+    {
+        var best = length;
+        for (var i = 0; i + 1 < stations.Count; i++)
+        {
+            var (a, b) = (stations[i], stations[i + 1]);
+            var (va, vb) = (pick(a), pick(b));
+            double? zero = va == 0 ? a.X : vb == 0 ? b.X : va * vb < 0 ? a.X + (b.X - a.X) * va / (va - vb) : null;
+            if (zero is { } z && Math.Abs(z - x0) > 1e-9)
+                best = Math.Min(best, Math.Abs(z - x0));
+        }
+
+        return best;
+    }
+
+    /// <summary>
     /// Resistências da seção no sistema local: Major em torno do y local (M_y; o último argumento diz se M_y &lt; 0, que
     /// comprime a face +z), Minor em torno do z local (M_z).
     /// </summary>
@@ -928,6 +957,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
         /// <summary>Compressão com N_e de outro procedimento (coluna com presilhas, 5.3.6.4), no lugar de 5.3.5 e 5.3.6.3.</summary>
         public Func<UnbracedLengths, double, CompressionResult>? Buckling { get; init; }
+
+        /// <summary>Cortante que depende do trecho L_v entre a cortante máxima e a nula (tubo circular, 5.4.3.6): (L_v, V).</summary>
+        public Func<double, double?, ShearResult>? ShearBySpan { get; init; }
     }
 
     /// <summary>Seção composta que a fachada verifica: resistências pelo comprimento e área bruta.</summary>
@@ -1491,10 +1523,13 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     throw new NotSupportedException($"D/t = {t.D / t.T:0.#} acima de 0,45·E/f_y (5.3.4.3 e D.2.6).");
                 var compression = new CompressionSection(p.Area, p.Ix, p.Iy, p.J, 0) { TubeDiameter = t.D, TubeThickness = t.T };
                 FlexureResult Flexure(double? m) => Nbr8800FlexureShapes.CircularTube(t.D, t.T, steel, m);
-                // shortcut: L_v = comprimento da barra (o maior, a favor da segurança), até a fachada achar o trecho de cortante.
+                // Sem as seções (alveolar, presilhas), L_v é o comprimento da barra, o maior possível: a favor da segurança.
                 ShearResult Shear(double? v) => Nbr8800Shear.CircularTube(t.D, t.T, length, steel, v);
                 return new(compression, (_, _, m, _) => Flexure(m), Flexure,
-                    new("nbr8800.cortante.z", "Cortante", Shear), new("nbr8800.cortante.y", "Cortante", Shear));
+                    new("nbr8800.cortante.z", "Cortante", Shear), new("nbr8800.cortante.y", "Cortante", Shear))
+                {
+                    ShearBySpan = (span, v) => Nbr8800Shear.CircularTube(t.D, t.T, span, steel, v),
+                };
             }
 
             default:
@@ -1957,6 +1992,20 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
         if (bending)
             AngleBending(m, profile, a, steel, design, length, all, nt, nc, Add, notes);
+
+        // Cortante: cada componente na aba paralela a ele (A em pé no z local; deitada, no y), achado do sorteio de 26/12.
+        var lyingAngle = m.Section.AxisOnLocalY == SectionAxis.Y;
+        foreach (var (id, leg, pick) in new (string, double, Func<SectionForces, double>)[]
+            {
+                ("nbr8800.cortante.z", lyingAngle ? a.B : a.A, f => f.Vz),
+                ("nbr8800.cortante.y", lyingAngle ? a.A : a.B, f => f.Vy),
+            })
+        {
+            var v = all.MaxBy(t => Math.Abs(pick(t.F)));
+            if (Math.Abs(pick(v.F)) > 1e-9)
+                Add(id, "Força cortante na aba", v, Nbr8800Shear.AngleLeg(leg, a.T, steel, Math.Abs(pick(v.F))).Trail);
+        }
+
         return new MemberCheckResult(m.Id, SteelDesignCode.Nbr8800, checks, notes);
     }
 

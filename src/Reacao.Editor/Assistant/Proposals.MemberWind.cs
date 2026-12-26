@@ -37,10 +37,10 @@ public sealed record MemberWindOp(IReadOnlyList<int> Barras, string Arranjo = "t
 
     private List<MemberWindCase> Run(ModelDocument d)
     {
-        var w = d.Wind is { V0: > 0 } x ? x
-            : throw new ProposalException("O projeto não tem vento definido (V0): proponha gerar_vento ou preencha Carregamentos > Vento antes.");
         if (Barras is null || Barras.Count == 0)
             throw new ProposalException("Informe as barras que recebem o vento.");
+        var w = d.Wind is { V0: > 0 } x ? x
+            : throw new ProposalException("O projeto não tem vento definido (V0): proponha gerar_vento ou preencha Carregamentos > Vento antes.");
         var missing = Barras.Where(id => !d.Members.ContainsKey(id)).ToList();
         if (missing.Count > 0)
             throw new ProposalException($"Barras inexistentes: {string.Join(", ", missing)}.");

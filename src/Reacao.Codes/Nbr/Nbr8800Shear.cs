@@ -62,6 +62,13 @@ public static class Nbr8800Shear
         Generic(a.HorizontalLeg / a.Thickness, 1.2, 2 * a.HorizontalLeg * a.Thickness, steel, "5.4.3.5", "V_pl = 0,60 · 2·b·t · f_y", shear);
 
     /// <summary>
+    /// Aba de cantoneira simples na direção da própria aba, que 5.4.3 não trata: como a mesa de 5.4.3.5 e a AISC 360-22
+    /// (G3, mesma conta com k_v = 1,2), h = b, t_w = t, A_w = b·t.
+    /// </summary>
+    public static ShearResult AngleLeg(double leg, double thickness, SteelGrade steel, double? shear = null) =>
+        Generic(leg / thickness, 1.2, leg * thickness, steel, "5.4.3.5", "V_pl = 0,60 · b·t · f_y (aba, como AISC 360-22 G3)", shear);
+
+    /// <summary>
     /// I, H e U em relação ao eixo perpendicular às mesas (5.4.3.5): k_v = 1,2, h = b_f/2 no I e no H e b_f no U,
     /// t_w = t_f, A_w = 2·b_f·t_f.
     /// </summary>

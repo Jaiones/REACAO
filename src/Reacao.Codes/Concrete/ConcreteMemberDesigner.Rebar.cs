@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes.Design;
@@ -52,7 +54,19 @@ public sealed partial class ConcreteMemberDesigner
         Func<Vector3, double, double, Vector3> At, IReadOnlyList<(double Y, double Z)> Positions);
 
     // Pé, topo, eixos e posições das barras do pilar (armadura gravada ou automática), como vão para o Revit.
-    private static ColumnGeometry? ColumnFrame(StructuralModel model, int memberId, IDesignForces forces)
+    private static ColumnGeometry? ColumnFrame(StructuralModel model, int memberId, IDesignForces forces) =>
+        ColumnFrames.GetOrCreateValue(forces).GetOrAdd(new(model, model.Reinforcements, memberId),
+            _ => new(() => NewColumnFrame(model, memberId, forces))).Value;
+
+    // O detalhamento de uma viga pede o dos pilares dos apoios e o das vigas que cruzam a corrida dela, os mesmos para dezenas
+    // de vigas. Ficam guardados com os esforços, que são de um cálculo só, como em Columns.
+    private static readonly ConditionalWeakTable<IDesignForces, ConcurrentDictionary<DetailKey, Lazy<ColumnGeometry?>>> ColumnFrames = [];
+    private static readonly ConditionalWeakTable<IDesignForces, ConcurrentDictionary<DetailKey, Lazy<ConcreteBeamDetail?>>> BeamDetails = [];
+
+    // Armadura gravada troca a lista inteira do modelo: a lista na chave faz o detalhe ser refeito.
+    private readonly record struct DetailKey(StructuralModel Model, IReadOnlyList<MemberReinforcement> Reinforcements, int Member);
+
+    private static ColumnGeometry? NewColumnFrame(StructuralModel model, int memberId, IDesignForces forces)
     {
         var m = model.GetMember(memberId);
         var saved = model.Reinforcements.FirstOrDefault(r => r.Member == memberId);
@@ -416,7 +430,10 @@ public sealed partial class ConcreteMemberDesigner
     private sealed record TopBar(double Phi, double Reach, bool FarHook, bool Pairable);
 
     // Detalhe da viga com a armadura gravada, como vai para o Revit.
-    private static ConcreteBeamDetail? SavedBeamDetail(StructuralModel model, int id, IDesignForces forces)
+    private static ConcreteBeamDetail? SavedBeamDetail(StructuralModel model, int id, IDesignForces forces) =>
+        BeamDetails.GetOrCreateValue(forces).GetOrAdd(new(model, model.Reinforcements, id), _ => new(() => NewBeamDetail(model, id, forces))).Value;
+
+    private static ConcreteBeamDetail? NewBeamDetail(StructuralModel model, int id, IDesignForces forces)
     {
         var saved = model.Reinforcements.FirstOrDefault(r => r.Member == id);
         AdoptedBars? Bars(BarSet? set) => set is null ? null : new AdoptedBars(set.Count, set.Diameter);
