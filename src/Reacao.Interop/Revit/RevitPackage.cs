@@ -164,6 +164,11 @@ public sealed record RevitBar(int Id, RevitBarKind Kind, RevitPoint Start, Revit
     /// <summary>Quanto a seção fica acima da linha entre as pontas (m, no sentido de <see cref="Up"/>): a terça apoiada em cima da viga.</summary>
     public double Offset { get; init; }
 
+    /// <summary>Quanto falta para a seção chegar ao início e ao fim da barra (m): o banzo soldado na face do pilar para nela, e o eixo vai até o nó.</summary>
+    public double CutAtStart { get; init; }
+
+    public double CutAtEnd { get; init; }
+
     /// <summary>Nome da barra no projeto (V12, P3), que vira a marca no Revit; vazio se o modelo não a nomeia.</summary>
     public string Mark { get; init; } = "";
 
@@ -372,8 +377,11 @@ public sealed record RevitPlan(IReadOnlyList<RevitBar> Create, IReadOnlyList<Rev
         // Sentido trocado é a mesma barra.
         var ends = (a.Start.DistanceTo(b.Start) <= Tolerance && a.End.DistanceTo(b.End) <= Tolerance)
             || (a.Start.DistanceTo(b.End) <= Tolerance && a.End.DistanceTo(b.Start) <= Tolerance);
-        // Afastamento posto à mão no Revit fica, se o Reação não pede outro.
-        return ends && (b.Offset == 0 || Math.Abs(a.Offset - b.Offset) <= Tolerance) && a.Up.X * b.Up.X + a.Up.Y * b.Up.Y + a.Up.Z * b.Up.Z > 0.9999;
+        // Sentido trocado troca também as pontas do recuo.
+        var (start, end) = a.Start.DistanceTo(b.Start) <= Tolerance ? (a.CutAtStart, a.CutAtEnd) : (a.CutAtEnd, a.CutAtStart);
+        // Afastamento e recuo postos à mão no Revit ficam, se o Reação não pede outros.
+        bool Same(double here, double asked) => asked == 0 || Math.Abs(here - asked) <= Tolerance;
+        return ends && Same(a.Offset, b.Offset) && Same(start, b.CutAtStart) && Same(end, b.CutAtEnd) && a.Up.X * b.Up.X + a.Up.Y * b.Up.Y + a.Up.Z * b.Up.Z > 0.9999;
     }
 }
 

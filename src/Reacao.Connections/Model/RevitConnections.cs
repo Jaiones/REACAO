@@ -52,7 +52,7 @@ public static partial class RevitConnections
         (nameof(BracingTemplates.RailPost), "Railing post connection", null),
         (nameof(BracingTemplates.ChannelJoint), null, "nó de treliça só com solda, sem chapa nem parafuso, e o Revit não tem ligação padrão dele; as barras vão"),
         (nameof(BracingTemplates.ChannelEnd), null, "banzo U soldado direto no pilar, sem chapa nem parafuso, e o Revit não tem ligação padrão dele; as barras vão"),
-        (nameof(PurlinTemplates.Cleat), "Purlin connection", null),
+        (nameof(PurlinTemplates.Cleat), "Single purlin plate", null),
         (nameof(PurlinTemplates.Lap), "Lap purlin plate", null),
         (nameof(PurlinTemplates.Splice), null, TopSplice),
         (nameof(PurlinTemplates.SagRod), null, "o Revit não tem ligação padrão de corrente de terça; a barra vai, a porca e o furo da terça não"),
@@ -147,9 +147,24 @@ public static partial class RevitConnections
                 Bolts(values, texts, "bolt", e.Bolts);
                 (values["weld.flangeLeg"], values["weld.webLeg"]) = (e.FlangeWeld.Leg, e.WebWeld.Leg);
                 break;
+            // Altura da placa ao longo da alma do pilar; os chumbadores em duas linhas, uma de cada lado do eixo dela.
+            case ColumnBaseConnection b when ColumnBaseDesign.Build(model, b).Base is { } plate:
+                Plate(values, texts, new ConnectionPlate(plate.PlateThickness, plate.Ly, plate.Lx, b.PlateSteel));
+                (values["anchor.diameter"], values["anchor.rows"], values["anchor.columns"]) = (plate.AnchorDiameter, 2, plate.Anchors / 2);
+                (values["anchor.pitch"], values["anchor.gauge"]) = (2 * plate.AnchorArm, plate.A2);
+                (values["anchor.edge"], values["anchor.end"]) = (plate.A1, plate.Lx / 2 - plate.AnchorArm);
+                texts["anchor.grade"] = b.AnchorSteel;
+                values["weld.leg"] = ColumnBaseDesign.ColumnWeldLeg;
+                if (b.ShearLug is { } lug)
+                    (values["lug.depth"], values["lug.width"], values["lug.thickness"]) = (lug.Depth, lug.Width, lug.Thickness);
+                break;
             case GenericConnection gc:
                 (type, missing) = Refine(model, gc, type, missing);
                 Generic(values, texts, gc);
+                // Quanto a chapa de topo passa da face de cima da viga: é por ela que o Revit põe a altura do conjunto.
+                if (gc.Template == nameof(ClassicTemplates.ExtendedEndPlate) && gc.Operations.OfType<PlateOperation>().FirstOrDefault(o => o.Enabled) is { } end
+                    && model.Members.FirstOrDefault(m => m.Id == gc.SupportedMember) is { } beam && ConnectionChecks.Dimension(beam, "d") is { } depth)
+                    values["plate.above"] = end.At.Z + end.Outline.Max(q => q.V) - depth / 2;
                 break;
         }
 
@@ -206,6 +221,7 @@ public static partial class RevitConnections
 
             case nameof(BracingTemplates.Crossing):
                 return 2 + (c.OtherMembers?.Count ?? 0) == 4 ? ("Four diagonals - middle gusset plate", null) : ("Gusset plate in center", null);
+            // "Purlin connection" é cantoneira ou chapa dobrada, com os parafusos lado a lado: a chapa em pé soldada é "Single purlin plate" (conferido no Revit 2026 em 26/12).
             case nameof(PurlinTemplates.Cleat):
             {
                 var reads = PurlinTemplates.Read(model, c);
@@ -226,7 +242,7 @@ public static partial class RevitConnections
                     return (reads.Count == 2 ? $"Double purlin splice {what} connection" : $"Single purlin {what}", null);
                 }
 
-                return reads.Count == 2 ? (reads[0].Layout.Welded ? "Two purlins with welds" : "Two purlins with bolts", null) : ("Purlin connection", null);
+                return reads.Count == 2 ? (reads[0].Layout.Welded ? "Two purlins with welds" : "Two purlins with bolts", null) : ("Single purlin plate", null);
             }
 
             // Conferido no Revit 2026 em 26/12: entre vigas a ligação nasce sem peças.
@@ -245,7 +261,7 @@ public static partial class RevitConnections
         }
     }
 
-    /// <summary>Primeira chapa, primeiro grupo de parafusos, primeira solda e chumbadores, mais as contagens.</summary>
+    /// <summary>Primeira chapa, primeiro grupo de parafusos (e a posição de cada grupo), primeira solda e chumbadores, mais as contagens.</summary>
     private static void Generic(Dictionary<string, double> values, Dictionary<string, string> texts, GenericConnection c)
     {
         var ops = c.Operations.Where(o => o.Enabled).ToList();
@@ -261,6 +277,8 @@ public static partial class RevitConnections
         if (bolts.Count > 0)
         {
             Bolts(values, texts, "bolt", bolts[0].Layout);
+            for (var i = 0; i < bolts.Count; i++)
+                (values[$"bolt.{i + 1}.x"], values[$"bolt.{i + 1}.z"]) = (bolts[i].At.X, bolts[i].At.Z);
         }
 
         if (ops.OfType<WeldOperation>().FirstOrDefault() is { } w)

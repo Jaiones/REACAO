@@ -200,6 +200,17 @@ internal sealed partial class ModelWriter(Document doc, RevitPackage package)
         if (bar.Offset != 0 && instance.get_Parameter(BuiltInParameter.Z_OFFSET_VALUE) is { IsReadOnly: false } offset)
             offset.Set(ModelReader.ToFeet(bar.Offset));
 
+        foreach (var (tip, cut, parameter) in new[] { (0, bar.CutAtStart, BuiltInParameter.START_EXTENSION), (1, bar.CutAtEnd, BuiltInParameter.END_EXTENSION) })
+        {
+            if (cut <= 0 || instance.StructuralType == StructuralType.Column)
+                continue;
+            // A ponta unida a outra peça não aceita o recuo.
+            StructuralFramingUtils.DisallowJoinAtEnd(instance, tip);
+            doc.Regenerate();
+            if (instance.get_Parameter(parameter) is { IsReadOnly: false } extension)
+                extension.Set(-ModelReader.ToFeet(cut));
+        }
+
         // Na viga o Revit só aceita o contraventamento horizontal; os outros dois viram "Outro".
         if ((bar.Purlin || bar.Kind == RevitBarKind.Brace) && instance.get_Parameter(BuiltInParameter.INSTANCE_STRUCT_USAGE_PARAM) is { IsReadOnly: false } usage)
             usage.Set((int)(bar.Purlin ? StructuralInstanceUsage.Purlin : StructuralInstanceUsage.HorizontalBracing));

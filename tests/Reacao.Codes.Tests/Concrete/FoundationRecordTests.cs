@@ -39,6 +39,10 @@ public class FoundationRecordTests
         Assert.Equal(0.050 / 0.045, iv.Checks.Single(k => k.Id == "COBRIMENTO").Utilization, 9);
         Assert.DoesNotContain(ii.Notes, n => n.Id == "COBRIMENTO_PILAR_SOLO");
         Assert.Contains(FoundationDesigner.Check(f with { FillHeight = 0.8 }, _ => loads, At).Notes, n => n.Id == "COBRIMENTO_PILAR_SOLO");
+        // Pilar de aço chegando na sapata (galpão IBLab): não há armadura de pilar no trecho enterrado.
+        Assert.DoesNotContain(FoundationDesigner.Check(f with { FillHeight = 0.8 }, _ => loads, At, concreteColumn: false).Notes, n => n.Id == "COBRIMENTO_PILAR_SOLO");
+        // Pilar com 4,5 cm de cobrimento gravado no critério da barra (Tabela 7.2, nota do contato com o solo): fecha a pendência.
+        Assert.DoesNotContain(FoundationDesigner.Check(f with { FillHeight = 0.8 }, _ => loads, At, columnCover: 0.045).Notes, n => n.Id == "COBRIMENTO_PILAR_SOLO");
     }
 
     [Fact]

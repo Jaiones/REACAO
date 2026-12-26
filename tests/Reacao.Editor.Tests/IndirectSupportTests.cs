@@ -52,6 +52,16 @@ public sealed class IndirectSupportTests
         Assert.Contains((rd * 0.8 / (500_000 / 1.15) * 1e4).ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) + " cm²", hanger.Message);
         Assert.Contains(hanger, checks.Single(r => r.MemberId == 1).Notes);
 
+        // Estribos gravados em V1, φ8 c/10 com 2 ramos (10,05 cm²/m): a sobra sobre os da cortante numa faixa de
+        // 0,15 + 0,40 = 0,55 m leva a suspensão, e o aviso vira verificação que atende.
+        model.Reinforcements = [new MemberReinforcement(1) { Stirrups = new StirrupSet(0.008, 0.10) }];
+        var withStirrups = new ConcreteMemberDesigner().Check(model, new ResultDesignForces(set), cancellationToken: TestContext.Current.CancellationToken).Single(r => r.MemberId == 1);
+        Assert.DoesNotContain(withStirrups.Notes, n => n.Id == "ARMADURA_SUSPENSAO");
+        var susp = Assert.Single(withStirrups.Checks, c => c.Id == "ARMADURA_SUSPENSAO");
+        var need = withStirrups.Checks.Single(c => c.Id == "CORTANTE").Trail.Symbols.Single(x => x.Name == "Asw/s").Value / 1e4;
+        Assert.Equal(rd * 0.8 / (500_000 / 1.15) / ((2 * Math.PI * 0.008 * 0.008 / 4 / 0.10 - need) * 0.55), susp.Utilization, 6);
+        Assert.True(susp.Utilization < 1);
+
         // Pilar sobre a viga de 60 cm (C30, cobrimento de 3 cm): ℓb = φ/4·fyd/fbd = 33,4φ; 57 cm de altura útil
         // ancoram φ16 (53 cm), não φ20 (67 cm).
         var onBeam = Assert.Single(checks.Single(r => r.MemberId == 13).Notes, n => n.Id == "PILAR_SOBRE_VIGA");

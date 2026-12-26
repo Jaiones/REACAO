@@ -26,7 +26,7 @@ public static class FoundationChecks
         var overlaps = Overlaps(model);
         return model.Foundations.OrderBy(f => f.Id)
             .Select(f => new FoundationCheck(f, f.Columns.Count > 0 ? f.Columns[0].Node : 0, WithOverlaps(f.Id,
-                FoundationDesigner.Check(f, Loads(f, set, forces), XY(model), Criteria(model.DesignCriteria)), overlaps)))
+                FoundationDesigner.Check(f, Loads(f, set, forces), XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f)), overlaps)))
             .ToList();
     }
 
@@ -103,6 +103,18 @@ public static class FoundationChecks
             return ConcreteCriteria.Default;
         }
     }
+
+    // Pilar de aço (galpão) não tem armadura no trecho enterrado: sem a pendência do cobrimento do pilar.
+    private static bool ConcreteColumn(StructuralModel model, Foundation f) =>
+        f.Columns.Count == 0 || model.Members.Where(m => f.Columns.Any(c => c.Node == m.Start.Id || c.Node == m.End.Id))
+            .Select(m => m.Material).DefaultIfEmpty().Any(m => m is null || Reacao.Codes.Concrete.ConcreteMemberDesigner.IsConcrete(m));
+
+    // Cobrimento do pilar de concreto que nasce na fundação pelo critério da própria barra (um critério com 4,5 cm só
+    // para o lance enterrado fecha a pendência); nulo sem pilar de concreto.
+    private static double? ColumnCover(StructuralModel model, Foundation f) =>
+        model.Members.Where(m => f.Columns.Any(c => c.Node == m.Start.Id || c.Node == m.End.Id) && Reacao.Codes.Concrete.ConcreteMemberDesigner.IsConcrete(m.Material))
+            .Select(m => (double?)Reacao.Codes.Concrete.ConcreteCriteria.For(model, m).NominalCover(Reacao.Codes.Concrete.ConcreteKind.Reinforced, Reacao.Codes.Concrete.CoverElement.BeamOrColumn))
+            .Min();
 
     private static Func<int, (double X, double Y)> XY(StructuralModel model) =>
         n => model.Nodes.FirstOrDefault(x => x.Id == n) is { } p ? (p.X, p.Y) : (0, 0);

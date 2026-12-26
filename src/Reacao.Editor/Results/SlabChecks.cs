@@ -77,8 +77,12 @@ public enum PunchingCase { Plain, Capital, Openings }
 /// <param name="Ribs">Nervuras da grelha do cálculo; 0 na nervurada em duas direções, calculada como casca equivalente.</param>
 /// <param name="AsNegative">Armadura sobre o apoio (retângulo bw × h, mesa tracionada); 0 sem momento negativo.</param>
 /// <param name="ShearUtilization">VSd/VRd1 (critério de laje) ou VSd/VRd2 (de viga, com <paramref name="AswPerS"/>).</param>
+/// <param name="SolidMd">Maior momento por metro (kN·m/m) nas regiões maciças, verificadas como maciça de h = altura total; 0 sem região.</param>
+/// <param name="SolidVd">Maior cortante por metro (kN/m) nas regiões maciças.</param>
+/// <param name="SolidAs">Armadura de cima por metro da região maciça (m²/m), para <see cref="ConcreteMemberDesigner.RibbedRebars"/>.</param>
 public sealed record RibbedSlabRow(int Plate, string Name, SlabType Type, int Ribs, double D, double MdPositive, double AsPositive,
-    double MdNegative, double AsNegative, double Vd, double ShearUtilization, double? AswPerS, bool GeometryOk, bool FlexureOk, string? Error)
+    double MdNegative, double AsNegative, double Vd, double ShearUtilization, double? AswPerS, bool GeometryOk, bool FlexureOk, string? Error,
+    double SolidMd = 0, double SolidVd = 0, double SolidAs = 0)
 {
     public bool Ok => Error is null && GeometryOk && FlexureOk && ShearUtilization <= 1;
 }
@@ -348,7 +352,8 @@ public static partial class SlabChecks
         if (!(d > hf))
             return Fail("Nervura baixa demais para o cobrimento.");
 
-        double mPos = 0, mNeg = 0, v = 0;
+        double mPos = 0, mNeg = 0, v = 0, solidM = 0, solidV = 0;
+        HashSet<int> solid = [];
         var count = ribIds?.Count ?? 0;
         if (count > 0)
         {
@@ -370,6 +375,8 @@ public static partial class SlabChecks
             var inside = new HashSet<int>();
             var toFace = ToSupportFace(document, set.Model, plate, shells, inside);
             var all = new Dictionary<(string Combination, int Shell), Reacao.Solver.ShellForces>();
+            // Região maciça em volta dos pilares (SlabRegion Solid): esforço por metro, verificada como maciça com h = altura total.
+            solid = AnalysisRunner.SolidShellsOf(set.Model)?.GetValueOrDefault(plate.Id)?.ToHashSet() ?? [];
             // As nervuras seguem a direção da laje ou, sem ela, o primeiro lado do contorno, como no desenho delas.
             var ribs = (plate with { LocalAxisX = sys.Direction ?? plate.LocalAxisX ?? plate.Outline[1] - plate.Outline[0] }).DesignAxes().X;
             foreach (var sh in shells)
@@ -390,6 +397,12 @@ public static partial class SlabChecks
                     foreach (var g in AtFaces(f, sh, toFace.GetValueOrDefault(sh.Id), ribs))
                     {
                         var m = WoodArmer.Moments(g.Mx, g.My, g.Mxy);
+                        if (solid.Contains(sh.Id))
+                        {
+                            solidM = Math.Max(solidM, new[] { m.BottomX, m.BottomY, -m.TopX, -m.TopY }.Max());
+                            continue;
+                        }
+
                         (mPos, mNeg) = (Math.Max(mPos, Math.Max(m.BottomX, m.BottomY) * s), Math.Min(mNeg, Math.Min(m.TopX, m.TopY) * s));
                     }
                 }
@@ -403,7 +416,11 @@ public static partial class SlabChecks
                 if (inside.Contains(shId))
                     continue;
                 var r = Along(all[(combination, shId)] with { Qx = qx, Qy = qy }, byId[shId], ribs);
-                v = Math.Max(v, Math.Max(Math.Abs(r.Qx), Math.Abs(r.Qy)) * s);
+                var q = Math.Max(Math.Abs(r.Qx), Math.Abs(r.Qy));
+                if (solid.Contains(shId))
+                    solidV = Math.Max(solidV, q);
+                else
+                    v = Math.Max(v, q * s);
             }
 
         }
@@ -425,8 +442,25 @@ public static partial class SlabChecks
         }
 
         var (shear, _, aswPerS) = SlabTypeDesign.RibShear(sys, d, v, Math.Max(positive.As, 1e-6), concrete);
+        var (solidOk, solidAs) = (true, 0.0);
+        if (solid.Count > 0 && (solidM > 0 || solidV > 0))
+        {
+            // Faixa de 1 m da região maciça: flexão com a mesma altura útil e cortante sem estribos (19.4.1) com a armadura dela.
+            try
+            {
+                var strip = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(1, h, d, h - d, solidM, concrete);
+                (solidOk, solidAs) = (!strip.ExceedsMaximum && !strip.DoubleReinforced, strip.As);
+                shear = Math.Max(shear, solidV / SlabShear.VRd1(1, d, Math.Max(strip.As, 1e-6), concrete));
+            }
+            catch (ArgumentException)
+            {
+                solidOk = false;
+            }
+        }
+
         return new RibbedSlabRow(plate.Id, name, sys.Type, count, d, mPos, positive.As, mNeg, negative?.As ?? 0, v, shear, aswPerS,
-            SlabTypeDesign.Geometry(sys).Ok, !positive.ExceedsMaximum && !positive.DoubleReinforced && negative is not { ExceedsMaximum: true } and not { DoubleReinforced: true }, null);
+            SlabTypeDesign.Geometry(sys).Ok, solidOk && !positive.ExceedsMaximum && !positive.DoubleReinforced && negative is not { ExceedsMaximum: true } and not { DoubleReinforced: true }, null,
+            solidM, solidV, solidAs);
     }
 
     /// <summary>

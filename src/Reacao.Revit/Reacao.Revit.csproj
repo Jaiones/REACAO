@@ -28,6 +28,7 @@
     <Compile Include="..\Reacao.Interop\Revit\RevitBarNumbering.cs" Link="RevitBarNumbering.cs" />
     <Compile Include="..\Reacao.Interop\Revit\RevitPieceShape.cs" Link="RevitPieceShape.cs" />
     <Compile Include="..\Reacao.Interop\Revit\RevitContour.cs" Link="RevitContour.cs" />
+    <Compile Include="..\Reacao.Interop\Revit\RevitConnectionSizes.cs" Link="RevitConnectionSizes.cs" />
     <None Include="Reacao.addin" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
