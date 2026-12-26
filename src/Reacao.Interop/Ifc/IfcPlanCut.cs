@@ -82,6 +82,9 @@ public sealed record IfcPlanRevision(IReadOnlyList<IfcPlanChange> Added, IReadOn
 public sealed record IfcPlanWall(string Storey, string? Element, double X1, double Y1, double X2, double Y2, double Thickness)
 {
     public double Length => double.Hypot(X2 - X1, Y2 - Y1);
+
+    /// <summary>Altura da parede (m), da base ao topo da forma; zero quando não se sabe.</summary>
+    public double Height { get; init; }
 }
 
 /// <summary>Planta cortada do IFC: pavimentos em ordem de cota, linhas e avisos do que não foi desenhado.</summary>
@@ -168,7 +171,10 @@ public static class IfcPlanCut
             var segments = faces.SelectMany(f => Cut(f, cut)).ToList();
             if (element is IfcWall && Axis(segments) is { } axis)
             {
-                var wall = new IfcPlanWall(storey is null ? NoStorey : Name(storey), element.GlobalId, axis.X1, axis.Y1, axis.X2, axis.Y2, axis.Thickness);
+                var wall = new IfcPlanWall(storey is null ? NoStorey : Name(storey), element.GlobalId, axis.X1, axis.Y1, axis.X2, axis.Y2, axis.Thickness)
+                {
+                    Height = zMax - zMin,
+                };
                 walls.Add(wall);
                 lines.Add(new IfcPlanLine(wall.X1, wall.Y1, wall.X2, wall.Y2, IfcPlan.Layer(wall.Storey, IfcPlan.AxesLayer), 0x6080C0));
             }
