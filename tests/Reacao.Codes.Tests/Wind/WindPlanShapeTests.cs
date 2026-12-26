@@ -112,6 +112,21 @@ public class WindPlanShapeTests
         Assert.Single(Run(Building([(0, 0), (30, 0), (30, 20), (0, 20)])).Cases);
     }
 
+    /// <summary>
+    /// Galpão de 15 × 70 m (a/b = 4,67): a tabela das paredes só vai até a/b = 4. O gerador segue com a linha de a/b = 4,
+    /// com aviso, e as paredes recebem os mesmos coeficientes do galpão de 15 × 60 m (a/b = 4), pelo mesmo q.
+    /// </summary>
+    [Fact]
+    public void LongPlanUsesTheLastRowOfTheWallTable()
+    {
+        var g = Run(Building([(0, 0), (70, 0), (70, 15), (0, 15)]));
+        Assert.Contains(g.Warnings, w => w.StartsWith("Planta alongada") && w.Contains("a/b = 4,67"));
+        var at4 = Run(Building([(0, 0), (60, 0), (60, 15), (0, 15)]));
+        var ce = g.Memorial!.Panels.Single(t => t.Panel == 1).Ce;   // barlavento a 90° (vento para +Y)
+        Assert.Equal(at4.Memorial!.Panels.Single(t => t.Panel == 1).Ce, ce, 9);
+        Assert.DoesNotContain(at4.Warnings, w => w.StartsWith("Planta alongada"));
+    }
+
     [Fact]
     public void RectangleHasNoPlanWarning() =>
         Assert.DoesNotContain(Run(Building([(0, 0), (30, 0), (30, 20), (0, 20)])).Warnings, w => w.StartsWith("Planta não retangular"));

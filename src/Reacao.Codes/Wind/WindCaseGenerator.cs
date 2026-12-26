@@ -281,7 +281,14 @@ public static class WindCaseGenerator
                 warnings.AddPt($"Altura de {height:0.#} m: pela Tabela 31, T1 passa de {code.Raw.Dinamico.Limites.PeriodoSemEfeito:0.#} s em {string.Join("; ", slow.Select(t => $"{t.Description.ToLowerInvariant()} ({t.Period!(height):0.##} s)"))}. Nesses casos vale o vento dinâmico (Seção 9), que estes casos estáticos não incluem.");
         }
 
-        var wallCe = code.Coefficients.Walls(eave, b, a);
+        // A tabela das paredes vai até a/b = 4. Mais alongada, vale a linha de a/b = 4: o excesso de comprimento fica a
+        // sotavento das zonas de borda, e o atrito de 6.1.5 (ℓ2/ℓ1 > 4) já entra pela opção de atrito.
+        if (eave / Math.Min(a, b) > 6)
+            throw new ArgumentException(string.Create(PtBr, $"Edificação esbelta demais para a tabela das paredes: h/b = {eave / Math.Min(a, b):0.##} passa de 6. Use o vento dinâmico ou o túnel virtual."));
+        var wallA = Math.Min(Math.Max(a, b), 4 * Math.Min(a, b));
+        if (wallA < Math.Max(a, b) - 1e-9)
+            warnings.AddPt($"Planta alongada: a/b = {Math.Max(a, b) / Math.Min(a, b):0.##} passa de 4, o limite da tabela das paredes; as paredes usam os coeficientes de a/b = 4, e o atrito (6.1.5) vale nas faces paralelas ao vento além de 4 vezes a menor dimensão.");
+        var wallCe = code.Coefficients.Walls(eave, Math.Min(a, b), wallA);
         var theta = roofs.Count == 0 ? 0 : roofs.Max(r => Math.Acos(Math.Min(1, Math.Abs(r.Normal.Z))) * 180 / Math.PI);
         RoofCoefficients? roofCe = null;
         var multi = MultiSpan(roofs, walls, z0, x0, x1, y0, y1, code, warnings);
