@@ -259,7 +259,7 @@ public static partial class SteelSheet
         foreach (var half in purlins.GroupBy(Outer))
             Tag(doc, view, [.. half], BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.25, warnings, below: half.Key);
         Tag(doc, view, steel.With(RevitSteelRole.SagRod), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings);
-        Tag(doc, view, steel.With(RevitSteelRole.Bracing).Where(b => !Steep(b)).ToList(), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.41, warnings);
+        Tag(doc, view, steel.With(RevitSteelRole.Bracing).Where(b => !Steep(b)).ToList(), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.43, warnings);
         // Entre as terças, na direção que as cruza, e entre os pórticos.
         if (ModelReader.EndsOf(purlins.FirstOrDefault() ?? shown[0]) is var (a, z))
         {

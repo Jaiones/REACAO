@@ -147,6 +147,14 @@ public static partial class RevitConnections
                 Bolts(values, texts, "bolt", e.Bolts);
                 (values["weld.flangeLeg"], values["weld.webLeg"]) = (e.FlangeWeld.Leg, e.WebWeld.Leg);
                 break;
+            // Altura da placa ao longo da alma do pilar; os chumbadores em duas linhas, uma de cada lado do eixo dela.
+            case ColumnBaseConnection b when ColumnBaseDesign.Build(model, b).Base is { } plate:
+                Plate(values, texts, new ConnectionPlate(plate.PlateThickness, plate.Ly, plate.Lx, b.PlateSteel));
+                (values["anchor.diameter"], values["anchor.rows"], values["anchor.columns"]) = (plate.AnchorDiameter, 2, plate.Anchors / 2);
+                (values["anchor.pitch"], values["anchor.gauge"]) = (2 * plate.AnchorArm, plate.A2);
+                (values["anchor.edge"], values["anchor.end"]) = (plate.A1, plate.Lx / 2 - plate.AnchorArm);
+                texts["anchor.grade"] = b.AnchorSteel;
+                break;
             case GenericConnection gc:
                 (type, missing) = Refine(model, gc, type, missing);
                 Generic(values, texts, gc);
