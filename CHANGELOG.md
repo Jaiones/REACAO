@@ -66,6 +66,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 52. #1457: Sapatas com momento: verifique de novo (quando a base descola no ELU, a face de cima da aba fica tracionada pelo peso da sapata e do aterro, e isso não era verificado).
 53. #1459: Barras de aço giradas de 180° com travamento de mesa, correntes ou telha: verifique de novo (a mesa de cima era tomada como a de baixo, e a gravidade como sucção).
 54. #1460: Lajes maciças vizinhas: refaça as barras e as folhas de laje (o negativo da borda comum saía com a armadura da laje de menor número, menor que a da sacada ao lado).
+55. #1466: Ligações de topo de pilar (tê, assento, console, chapas ou tês de momento, dupla cantoneira), joelho e cumeeira com mísula, console enrijecido e cartela: verifique de novo (parafusos acima do pilar, solda da ponta da mísula e da cartela contada onde não encostava).
 
 ### Aço e estabilidade (v0.4)
 

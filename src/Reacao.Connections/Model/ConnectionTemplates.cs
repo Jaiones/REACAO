@@ -98,7 +98,7 @@ public static class ConnectionTemplates
             DoubleAngleConnection a => Angles(a, b, s, face, tw),
             _ => throw new ArgumentException($"Ligação {c.Id}: {c.GetType().Name} não tem modelo pronto."),
         };
-        return new GenericConnection(c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face, ops);
+        return CoverColumnTop(model, new GenericConnection(c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face, ops));
     }
 
     /// <summary>
@@ -152,6 +152,35 @@ public static class ConnectionTemplates
         }
 
         return ops.ToArray();
+    }
+
+    /// <summary>
+    /// No topo do pilar, prolonga o pilar até a mais alta das chapas e dos parafusos da ligação (em 10 mm), para que o que
+    /// a verificação conta na mesa ou na alma do pilar exista de fato; não encurta um prolongamento que já passe disso.
+    /// </summary>
+    internal static GenericConnection CoverColumnTop(StructuralModel model, GenericConnection c)
+    {
+        if (model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } support || !ColumnTop(model, c.Node, support))
+        {
+            return c;
+        }
+
+        var z = model.Nodes.First(n => n.Id == c.Node).Z;
+        var top = ConnectionGeometry.Plates(model, c).Concat(ConnectionGeometry.Bolts(model, c))
+            .SelectMany(p => p.Faces).SelectMany(f => f).Select(v => v.Z - z).DefaultIfEmpty(0).Max();
+        var now = c.Operations.OfType<ExtendOperation>().Where(e => e.Enabled && e.Member == support.Id).Sum(e => e.Distance);
+        if (top <= now + 1e-3)
+        {
+            return c;
+        }
+
+        var next = c.Operations.Max(o => o.Id) + 1;
+        foreach (var e in c.Operations.OfType<ExtendOperation>().Where(e => e.Member == support.Id).ToList())
+        {
+            c = c.Without(e.Id);
+        }
+
+        return c.With(new ExtendOperation(next, support.Id, Math.Ceiling(top / 0.010 - 1e-9) * 0.010));
     }
 
     /// <summary>

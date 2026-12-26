@@ -505,7 +505,7 @@ public sealed class ConnectionsModuleTests : IDisposable
 
         c.SelectedOperation = 3;
         c.DeleteOperationCommand.Execute(null);
-        Assert.Equal(3, ((GenericConnection)Only()).Operations.Count);
+        Assert.Equal(4, ((GenericConnection)Only()).Operations.Count); // com o prolongamento do pilar no topo
         c.OperationFields.Clear();
     }
 
@@ -526,7 +526,8 @@ public sealed class ConnectionsModuleTests : IDisposable
         var c = _s.Vm.Connections!;
         c.CreateCommand.Execute(null); // chapa de cisalhamento
         Assert.Equal("1 · Corte da barra 2 a 160 mm do nó", c.Operations[0].Text);
-        Assert.Equal(["CORTE1", "CHAPA1", "PARAFUSOS1", "SOLDA1"], c.Operations.Select(o => o.Name));
+        // Topo do pilar: o pilar sobe até a borda de cima da chapa.
+        Assert.Equal(["CORTE1", "CHAPA1", "PARAFUSOS1", "SOLDA1", "PROLONGAMENTO1"], c.Operations.Select(o => o.Name));
         Assert.Contains(c.Operations, o => o.Text.Contains("· Chapa de 9,5 mm", StringComparison.Ordinal));
         Assert.Contains(c.Operations, o => o.Text.Contains("parafusos de", StringComparison.Ordinal));
         c.SelectedOperation = 1; // a operação escolhida na lista fica destacada na vista 3D

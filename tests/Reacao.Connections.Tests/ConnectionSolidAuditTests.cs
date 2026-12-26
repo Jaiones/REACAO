@@ -17,38 +17,21 @@ namespace Reacao.Connections.Tests;
 public class ConnectionSolidAuditTests
 {
     private const string Mirrored = "Place() no plano XZ usa Y = -o: em perfil sem simetria a chapa sai do lado oposto ao da alma ou da aba";
-    private const string ColumnTop = "o pilar acaba no nó, sem prolongamento, e o modelo pronto passa do topo dele";
-    private const string Shallow = "a mesa da mísula chega à viga a menos de 60° e tem a ponta cortada reta";
-    private const string SeatEdge = "a chapa do console tem a borda rente à da mesa: só um lado tem onde apoiar o filete";
     private const string ChordRoll = "banzo de cima com as abas para fora: a diagonal atravessa a alma, e não há aba onde soldar";
     private const string NoCut = "o banzo U não é cortado na face do pilar";
-    private const string GussetOutline = "o contorno da cartela entra na viga, e a borda soldada não corre junto da mesa";
     private const string FlatChord = "a chapa parte da altura do U em pé, e ele está deitado";
+    // Só desenho: a conta do parafuso da mão-francesa (FlyBraceDesign) não depende de onde ele aparece na aba.
     private const string FlyBraceLeg = "os parafusos vão no eixo do centro de gravidade da cantoneira e pegam a outra aba, que entra na chapa";
 
     /// <summary>Estrutura | modelo pronto | tipo de defeito, e a causa.</summary>
     private static readonly Dictionary<string, string> Known = new()
     {
-        ["pilar contínuo | StiffenedSeat | solda"] = SeatEdge,
-        ["pilar contínuo | HaunchedKnee | solda"] = Shallow,
-        ["topo do pilar | Tee | parafuso fora da peça"] = ColumnTop,
-        ["topo do pilar | SeatedAngle | parafuso fora da peça"] = ColumnTop,
-        ["topo do pilar | StiffenedSeat | parafuso fora da peça"] = ColumnTop,
-        ["topo do pilar | StiffenedSeat | solda"] = SeatEdge,
-        ["topo do pilar | SeatTee | parafuso fora da peça"] = ColumnTop,
-        ["topo do pilar | HaunchedKnee | solda"] = Shallow,
-        ["topo do pilar | MomentFlangePlates | solda"] = ColumnTop,
-        ["topo do pilar | MomentFlangeTees | parafuso fora da peça"] = ColumnTop,
-        ["topo do pilar | clássica | parafuso fora da peça"] = ColumnTop,
-        ["pórtico inclinado | HaunchedKnee | solda"] = Shallow,
-        ["pórtico inclinado | ApexHaunch | solda"] = Shallow,
         ["treliça de U | ChannelJoint | solda"] = ChordRoll,
         ["treliça de U | ChannelJoint | peças se cruzam"] = ChordRoll,
         ["treliça de U | ChannelEnd | ponta sem corte na face do apoio"] = NoCut,
-        ["diagonal de cantoneira | Gusset | solda"] = GussetOutline,
-        ["diagonal de cantoneira | Gusset | peças se cruzam"] = GussetOutline,
+        ["diagonal de cantoneira | Gusset | solda"] = Mirrored,
+        ["diagonal de cantoneira | Gusset | peças se cruzam"] = Mirrored,
         ["diagonal de cantoneira | Gusset | peças afastadas no parafuso"] = Mirrored,
-        ["diagonal de tubo | Gusset | peças se cruzam"] = GussetOutline,
         ["terça sobre viga I | Cleat | peças afastadas no parafuso"] = Mirrored,
         ["terça sobre viga I | Cleat | peças se cruzam"] = Mirrored,
         ["terça sobre viga I | Cleat | solda"] = Mirrored,
@@ -145,6 +128,7 @@ public class ConnectionSolidAuditTests
                 foreach (var f in ConnectionSolidAudit.Check(model, c).Where(f => f.Kind != "solda" || f.Found < 0.95 * f.Declared))
                 {
                     bad.TryAdd($"{name} | {c.Template ?? "clássica"} | {f.Kind}", $"{f.Where}: {f.Found:0.0} de {f.Declared:0.0} mm");
+                    if (Environment.GetEnvironmentVariable("REACAO_SOLID_DUMP") is { } dump) File.AppendAllText(dump, $"{name} | {c.Template ?? "clássica"} | {c.Id} | {f.Kind} | {f.Where}: {f.Found:0.0} de {f.Declared:0.0} mm\n");
                 }
             }
         }
