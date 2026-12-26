@@ -426,7 +426,7 @@
   "releases.fix": "Engastada (tudo rígido)",
   "releases.error.spring": "A mola precisa de uma rigidez positiva (vírgula ou ponto decimal).",
   "panel.loads": "Cargas do pano (todos os casos)",
-  "panel.loads.none": "Nenhuma carga neste pano.",
+  "panel.loads.none": "Nenhuma carga lançada aqui.",
   "panel.loads.add": "Acrescentar carga no caso",
   "panel.loads.flip": "Inverter o sentido",
   "panel.loads.delete": "Apagar a carga",

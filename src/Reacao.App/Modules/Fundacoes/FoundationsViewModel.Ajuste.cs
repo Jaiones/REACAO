@@ -119,6 +119,9 @@ public sealed partial class FoundationsViewModel
         var failing = resized.Values.Where(r => !r.Ok).Select(r => r.Before.Id).ToList();
         Error = failing.Count == 0 ? "" : _l.Format("foundations.generate.failing", string.Join(", ", failing));
         Summary = _l.Format("foundations.generate.done", final.Count);
+        // A primeira sapata gerada fica escolhida, já com as reações: Verificar logo em seguida funciona (primeiro uso, 26/12).
+        if (Saved.FirstOrDefault(x => x.Value.Id == final[0].Id) is { } first)
+            SelectedSaved = first;
     }
 
     [RelayCommand(CanExecute = nameof(CanApplyResize))]

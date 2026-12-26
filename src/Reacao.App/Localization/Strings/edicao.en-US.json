@@ -426,7 +426,7 @@
   "releases.fix": "Fixed (all rigid)",
   "releases.error.spring": "A spring needs a positive stiffness.",
   "panel.loads": "Panel loads (all cases)",
-  "panel.loads.none": "No load on this panel.",
+  "panel.loads.none": "No load placed here.",
   "panel.loads.add": "Add a load in case",
   "panel.loads.flip": "Reverse the direction",
   "panel.loads.delete": "Delete the load",
