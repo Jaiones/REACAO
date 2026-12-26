@@ -198,7 +198,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 52;
+    public const int FormatVersion = 53;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -1723,6 +1723,9 @@ public static class ModelFile
         /// <summary>Modelo pronto de origem da ligação genérica (formato 32).</summary>
         public string? Template { get; set; }
 
+        /// <summary>Direção e giro das barras na geração (formato 53, ADR 0277).</summary>
+        public List<GeneratedMember>? GeneratedGeometry { get; set; }
+
         public static ConnectionDto From(SteelConnection c)
         {
             var dto = new ConnectionDto { Id = c.Id, Node = c.Node, SupportingMember = c.SupportingMember, SupportedMember = c.SupportedMember, Face = c.Face };
@@ -1760,6 +1763,7 @@ public static class ModelFile
                     throw new NotSupportedException($"Ligação {c.Id}: tipo {c.GetType().Name} sem forma no arquivo.");
             }
 
+            dto.GeneratedGeometry = c.Generated?.ToList();
             return dto;
         }
 
@@ -1800,6 +1804,16 @@ public static class ModelFile
             var (supporting, supported, face) = (SupportingMember ?? 0, SupportedMember ?? 0, Face ?? SupportFace.ColumnFlange);
             try
             {
+                var c = Build();
+                return GeneratedGeometry is { Count: > 0 } g ? c with { Generated = g } : c;
+            }
+            catch (ArgumentException e)
+            {
+                throw new InvalidDataException(e.Message, e);
+            }
+
+            SteelConnection Build()
+            {
                 return Type switch
                 {
                     "columnBase" => new ColumnBaseConnection(Id, Node, Value(Column, "column"), Value(BaseType, "baseType"), Value(Anchors, "anchors"),
@@ -1820,10 +1834,6 @@ public static class ModelFile
                         Need(Operations, "operations").Select(o => o.ToOperation(Id)).ToList(), OtherMembers) { MemberModels = MemberModels, Template = Template },
                     _ => throw new InvalidDataException($"Ligação {Id}: tipo \"{Type}\" desconhecido (use shearPlate, doubleAngle, endPlate, generic, columnBase ou splice)."),
                 };
-            }
-            catch (ArgumentException e)
-            {
-                throw new InvalidDataException(e.Message, e);
             }
         }
     }

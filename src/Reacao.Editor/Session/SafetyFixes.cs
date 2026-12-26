@@ -97,6 +97,7 @@ public static class SafetyFixes
         new(1379, 51, Steel, "pilares mistos com sucção do vento e barras de aço com carga localizada, torção ou formado a frio: verifique de novo (flexão do misto sem verificação; o resto passa a pendência)"),
         new(1423, 52, m => m.Plates.Where(p => p.System is { Type: SlabType.Ribbed, TwoWay: true }).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes nervuradas em duas direções: calcule e verifique de novo (a casca torcia como laje maciça; momento positivo da nervura até uns 35 % menor)"),
         new(1443, 52, m => m.Analysis.PDelta.Enabled ? m.Members.Select(x => new EntityRef(EntityKind.Member, x.Id)) : [], "projetos com P-Delta ligado (galpões e prédios gerados saem assim): memoriais, verificações e trocas de perfil pedidos ao assistente saíam em 1ª ordem; refaça-os (o botão Calcular já fazia a 2ª ordem)"),
+        new(1447, 53, m => m.Connections.Where(c => c.Generated is null).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "ligações gravadas antes de o arquivo guardar a geometria da geração: se algum nó foi movido ou alguma barra girada depois de gerar as ligações, gere-as de novo (as peças seguiam a geometria antiga, sem aviso)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Barras com comprimento digitado em metros e, com vento, os panos de fechamento.
