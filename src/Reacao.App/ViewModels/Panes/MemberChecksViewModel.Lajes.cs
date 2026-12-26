@@ -161,7 +161,8 @@ public sealed partial class MemberChecksViewModel
         foreach (var r in ribbed.Where(r => !r.Ok))
         {
             Add(r.Plate, r.Name, r.Error is null ? "Fails" : "Error", "LAJE_NERVURA",
-                r.Error ?? _l[!r.GeometryOk ? "slab.ribbed.geometry" : !r.FlexureOk ? "slab.status.flexure" : "slab.status.shear"]);
+                r.Error ?? (!r.GeometryOk ? _l["slab.ribbed.geometry"] : !r.FlexureOk ? _l["slab.status.flexure"] : r.ShearUtilization > 1 ? _l["slab.status.shear"]
+                    : r.Service is { } sv ? SlabChecks.ServiceText(sv) : _l["slab.status.shear"]));
         }
 
         foreach (var r in ribbed.Where(r => r.Ok))

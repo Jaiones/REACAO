@@ -792,6 +792,38 @@ public sealed class SlabChecksTests
     }
 
     [Fact]
+    public void One_way_ribbed_slab_deflection_and_cracks_use_the_tee_rib()
+    {
+        // A nervurada do teste acima com quase permanente 0,4·q e frequente 0,6·q. A flecha elástica da nervura biapoiada é
+        // 5·(0,4·q·s)·L⁴/(384·E·I) com I da seção T bruta (mesa 50 × 5, alma 10 × 25), Martha, Análise de Estruturas, 2. ed.,
+        // 2017, cap. 3. Ma ≈ 0,4·22,5 = 9 kN·m. A correção é a de Branson da viga T (17.3.2.1.1, BeamDeflection.TeeStiffness,
+        // já conferida) com a As positiva da nervura, vezes 1 + φ; limite ℓ/250 e wk ≤ 0,3 mm (CAA II).
+        const double L = 6;
+        var m = RibbedOneWay();
+        var q = m.LoadCases.Single();
+        m.AddCombination(new LoadCombination("QP", [(q, 0.4)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        m.AddCombination(new LoadCombination("FREQ", [(q, 0.6)]) { Kind = CombinationKind.ServiceFrequent });
+        var set0 = Run(m);
+        var row = Assert.Single(SlabChecks.Ribbed(m, set0));
+        var sv = Assert.IsType<SlabServiceRow>(row.Service);
+        Assert.Null(sv.Error);
+        var (bf, hf, bw, h) = (0.5, 0.05, 0.10, 0.30);
+        var ycg = (bf * hf * hf / 2 + bw * (h - hf) * (hf + (h - hf) / 2)) / (bf * hf + bw * (h - hf));
+        var ic = bf * hf * hf * hf / 12 + bf * hf * Math.Pow(ycg - hf / 2, 2) + bw * Math.Pow(h - hf, 3) / 12 + bw * (h - hf) * Math.Pow(hf + (h - hf) / 2 - ycg, 2);
+        var beam = 5 * 0.4 * Q * 0.5 * Math.Pow(L, 4) / (384 * E * ic);
+        Assert.Equal(beam, sv.ElasticDeflection, 0.10 * beam);
+        Assert.InRange(sv.MaQuasiPermanent, 0.95 * 9, 1.05 * 9);
+        var tee = BeamDeflection.TeeStiffness(bf, hf, bw, h, row.D, row.AsPositive, sv.MaQuasiPermanent, new ConcreteDesignParameters(30), E, true);
+        Assert.Equal(E * tee.Ic / tee.EI, sv.StiffnessFactor, 9);
+        Assert.Equal(sv.ElasticDeflection * sv.StiffnessFactor * (1 + sv.CreepFactor), sv.Deflection, 12);
+        Assert.Equal((L / 250, 0.0003), (sv.DeflectionLimit, sv.WkLimit));
+        Assert.InRange(sv.MaFrequent, 0.95 * 13.5, 1.05 * 13.5);
+        Assert.True(sv.Wk > 0);
+        Assert.DoesNotContain(row.Pending, x => x.Code == "NERVURADA_SEM_ELS");
+        Assert.Equal(sv.Ok, row.Ok);
+    }
+
+    [Fact]
     public void Lattice_slab_calculated_with_fixed_joists_is_pending()
     {
         // Treliçada calculada com a nervura engastada nas vigas: a positiva sai menor que a da vigota biapoiada e o negativo

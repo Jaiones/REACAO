@@ -199,6 +199,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Concreto (NBR 6118:2023)
 
+- Lajes nervuradas, treliçadas e de vigota: flecha e fissuras da nervura como viga T (Branson, fluência, ℓ/250 e wk), na tela e no memorial; a pendência NERVURADA_SEM_ELS fica só quando faltam as combinações de serviço
 - Vigas (flexão, T e L, cortante, torção, flecha, fissuração), pilares (até o método geral e pilares-parede), lajes (punção, Wood-Armer, mínimas), ancoragem e emendas; tela em abas e módulo com detalhamento de viga e armaduras editadas (formato 26).
 - Lajes protendidas (ELU e ELS), muro de arrimo, consolo, dente Gerber e furo em viga; elevação da viga no padrão de detalhamento (camadas, faixas de estribo, estribo desdobrado); padronização das armaduras por grupo; quantitativo e taxas de aço por tipo de peça.
 
