@@ -1,9 +1,12 @@
 using Reacao.Catalogs.Profiles;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Design;
 using Reacao.Core.IO;
 using Reacao.Core.Model;
 using Reacao.Editor.Catalog;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
+using Reacao.Editor.Results;
 using Reacao.Interop.Revit;
 using Xunit;
 
@@ -122,6 +125,33 @@ public class RevitProfilesTests
             Assert.Empty(drawn);
         else
             Assert.Contains(warning, Assert.Single(drawn));
+    }
+
+    // Seção em dúvida não pode sair "atende": nem no aço nem no concreto, até o usuário escolher a seção.
+    [Theory]
+    [InlineData("400 x 800mm", RevitMaterialKind.Concrete, false)]
+    [InlineData("250 x 450mm", RevitMaterialKind.Concrete, true)]
+    [InlineData("200 MM", RevitMaterialKind.Concrete, false)]
+    [InlineData("200 MM", RevitMaterialKind.Steel, false)]
+    public void Doubtful_section_stays_unchecked(string name, RevitMaterialKind kind, bool checkable)
+    {
+        var tube = name == "200 MM";
+        var type = new RevitSection(name, tube ? "CFT - Redondo - Coluna" : "Concreto-Viga retangular", tube ? RevitShape.Round : RevitShape.Rectangle, tube ? 0.2 : 0.25, tube ? 0.2 : 0.45)
+        { Parameters = tube ? new Dictionary<string, double> { ["OD"] = 0.2, ["t"] = 0.004 } : new Dictionary<string, double> { ["b"] = 0.25, ["h"] = 0.45 } };
+        var package = Package(type) with { Materials = [kind == RevitMaterialKind.Steel ? Steel : new RevitMaterial(Steel.Name, kind, Fck: 30)] };
+        var (model, warnings) = RevitProfiles.Import(package);
+        var solved = ModelFile.FromJson(ModelFile.ToJson(model));
+        solved.AddCombination(new LoadCombination("ELU", [(solved.AddLoadCase(new LoadCase("G", includeSelfWeight: true)), 1.4)]) { Kind = CombinationKind.UltimateNormal });
+        // Ao abrir, a seção também não pode ser religada a um perfil.
+        var document = CatalogLinks.Link(ModelBridge.FromModel(solved)).Document;
+        solved = ModelBridge.ToModel(document);
+        var forces = new ResultDesignForces(AnalysisRunner.Run(document, 1, TestContext.Current.CancellationToken));
+        var result = Assert.Single(kind == RevitMaterialKind.Steel
+            ? new SteelMemberDesigner().Check(solved, forces, cancellationToken: TestContext.Current.CancellationToken)
+            : new ConcreteMemberDesigner().Check(solved, forces, cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Equal(checkable, result.Status != CheckStatus.NotChecked);
+        Assert.Equal(!checkable, warnings.Any(w => w.Contains("não verificadas")));
     }
 
     [Fact]

@@ -42,7 +42,7 @@ public static partial class RevitProfiles
             if (RevitTypeMap.Arrangement(s.Name) != CompositeArrangement.Single)
                 warnings.Add($"Tipo {s.Name} do Revit lido como seção dupla com solda contínua e sem afastamento: confira na troca de perfil.");
             if (FilledTube(s) is not null)
-                warnings.Add($"Tipo {s.Name} do Revit é tubo preenchido com concreto: entrou só o tubo de aço, sem a rigidez nem o peso do concreto.");
+                warnings.Insert(0, $"Tipo {s.Name} do Revit é tubo preenchido com concreto: entrou só o tubo de aço, sem a rigidez nem o peso do concreto, e as barras dele ficam não verificadas até você escolher a seção em Propriedades.");
             if (RevitExchange.ProfileOf(s.Name) is not null || known.Any(k => ProfileCatalog.Key(k) == ProfileCatalog.Key(RevitTypeMap.BaseName(s.Name)))
                 || ProfileFor(s) is not { } profile || UserProfiles.Build(profile, known).Error is not null)
                 continue;
@@ -68,10 +68,10 @@ public static partial class RevitProfiles
         return CompositeReferences.ToSection(new CompositeSection(profile, arrangement, CompositeConnection.Welded)) with { Name = s.Name };
     }
 
-    /// <summary>Pilar tubular do template ("CFT - Redondo - Coluna"): sem isto entraria como círculo cheio do diâmetro de fora.</summary>
+    /// <summary>Pilar tubular do template ("CFT - Redondo - Coluna"): sem isto entraria como círculo cheio do diâmetro de fora. Sem perfil nem dimensões, a barra fica não verificada.</summary>
     private static Section? FilledTube(RevitSection s) =>
         s.Family.StartsWith("CFT", StringComparison.OrdinalIgnoreCase) && s.Parameters.TryGetValue("OD", out var d) && s.Parameters.TryGetValue("t", out var t)
-            ? new CircularTubeSection(d, t).ToCoreSection() with { Name = s.Name } : null;
+            ? new CircularTubeSection(d, t).ToCoreSection() with { Name = s.Name, Bounds = null } : null;
 
     private static UserProfile? ProfileFor(RevitSection s)
     {

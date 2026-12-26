@@ -52,11 +52,15 @@ public static partial class RevitExchange
                 if (Differences(s, profile, section) is { Length: > 0 } differences)
                     warnings.Add($"Tipo {s.Name} do Revit com medida diferente do {profile.Designation} do catálogo ({differences}); vale o do catálogo.");
             }
+            else if (sections[s.Name] is { } drawn && s.Shape == RevitShape.Rectangle && SizeInName().Match(s.Name) is { Success: true } size
+                && (Off(s.Width, double.Parse(size.Groups[1].Value) / 1000) || Off(s.Height, double.Parse(size.Groups[2].Value) / 1000)))
+            {
+                // Sem as dimensões gravadas a barra volta "não verificada" até o usuário escolher a seção; a rigidez e o peso são os do desenho.
+                sections[s.Name] = drawn with { Name = s.Name, Profile = null, Bounds = null };
+                warnings.Insert(0, $"Tipo {s.Name} do Revit desenhado com {s.Width * 1000:0.#} x {s.Height * 1000:0.#} mm: as barras dele ficam não verificadas até você escolher a seção certa em Propriedades.");
+            }
             else if (sections[s.Name] is { } typed && AreaDifference(s, typed) is { } area)
                 warnings.Add($"Tipo {s.Name} do Revit com área diferente da lida pelas cotas ({area}): confira a seção e o peso próprio.");
-            else if (s.Shape == RevitShape.Rectangle && SizeInName().Match(s.Name) is { Success: true } size
-                && (Off(s.Width, double.Parse(size.Groups[1].Value) / 1000) || Off(s.Height, double.Parse(size.Groups[2].Value) / 1000)))
-                warnings.Add($"Tipo {s.Name} do Revit desenhado com {s.Width * 1000:0.#} x {s.Height * 1000:0.#} mm; valem as cotas do desenho.");
             else if (ProfileOf(s.Name) is null && !IsConsistent(s))
                 warnings.Add($"Tipo {s.Name} do Revit com inércia que não combina com a área e a altura: " + (sections[s.Name] is null
                     ? "barras puladas. Corrija o tipo no Revit ou cadastre o perfil."
