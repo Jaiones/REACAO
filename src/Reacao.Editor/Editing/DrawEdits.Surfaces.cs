@@ -15,7 +15,7 @@ public static partial class DrawEdits
     private static Vector3 Point(Vector3 p, Func<Vec3, Vec3> f)
     {
         var r = f(new Vec3(p.X, p.Y, p.Z));
-        return new Vector3(Round(r.X), Round(r.Y), Round(r.Z));
+        return new Vector3(Exact(r.X), Exact(r.Y), Exact(r.Z));
     }
 
     private static Vector3 Direction(Vector3 v, Func<Vec3, Vec3> linear)
@@ -73,7 +73,7 @@ public static partial class DrawEdits
         if (moved.Count == 0)
             return after;
         Vec3? DeltaOf(Vector3 v) => moved.TryGetValue(Key(v.X, v.Y, v.Z), out var dv) ? dv : null;
-        Vector3 Shifted(Vector3 v) => DeltaOf(v) is { } dv ? new Vector3(Round(v.X + dv.X), Round(v.Y + dv.Y), Round(v.Z + dv.Z)) : v;
+        Vector3 Shifted(Vector3 v) => DeltaOf(v) is { } dv ? new Vector3(Exact(v.X + dv.X), Exact(v.Y + dv.Y), Exact(v.Z + dv.Z)) : v;
 
         var panels = after.LoadPanels;
         foreach (var (id, p) in after.LoadPanels)

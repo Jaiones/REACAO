@@ -397,4 +397,34 @@ public class SpaceFrameTests
         Near(40, r.Reaction(1).Fz + r.Reaction(3).Fz + r.Reaction(4).Fz, relative: 1e-9);
         Assert.True(r.Equilibrium.IsSatisfied());
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Torque_on_a_bar_with_torsion_released_at_one_end_goes_to_the_other(bool atStart)
+    {
+        // Biengastada na torção, solta numa ponta: a estática leva todo o torque à ponta presa, desenhada a barra como for.
+        var model = new StructuralModel();
+        var (a, b) = (model.AddNode(1, 0, 0, 0), model.AddNode(2, 2, 0, 0));
+        model.AddSupport(Support.Fixed(a));
+        model.AddSupport(Support.Fixed(b));
+        var free = new EndConnection(Mx: 0, My: 0, Mz: 0);
+        var m = new Member(1, a, b, new Section("s", 5e-3, 1e-4, 1e-5, 1e-7), new Material("aço", 200e6, 0.3, 0))
+        {
+            ConnectionAtStart = atStart ? free : EndConnection.Rigid,
+            ConnectionAtEnd = atStart ? EndConnection.Rigid : free,
+        };
+        model.AddMember(m);
+        var q = new LoadCase("Q");
+        q.Add(new MemberPointMoment(m, LoadDirection.LocalX, 3, 0.7));
+        q.Add(new MemberDistributedMoment(m, LoadDirection.LocalX, 1, 1, 0, 2));
+        model.AddLoadCase(q);
+
+        var r = LinearStaticAnalysis.Run(model, q);
+
+        Assert.Equal(atStart ? 0 : -5, r.Reaction(1).Mx, 9);
+        Assert.Equal(atStart ? -5 : 0, r.Reaction(2).Mx, 9);
+        Assert.Equal(atStart ? -0.5 : 4.5, r.InternalForcesAt(1, 0.5).T, 9);
+        Assert.Equal(atStart ? -4 : 1, r.InternalForcesAt(1, 1).T, 9);
+    }
 }

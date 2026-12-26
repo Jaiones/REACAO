@@ -79,8 +79,12 @@ public sealed class ResultDesignForces : IDesignForces
     {
         var (piece, at) = result.Locate(memberId, x);
         var f = result.State!.InternalForcesAt(piece, at);
-        return new SectionForces(x, f.N, f.Vy, f.Vz, f.T, f.My, f.Mz);
+        return new SectionForces(x, Clean(f.N), Clean(f.Vy), Clean(f.Vz), Clean(f.T), Clean(f.My), Clean(f.Mz));
     }
+
+    // Resíduo de arredondamento do motor (milésimo de newton) não é esforço: um N de −10⁻¹⁷ kN fazia da barra só fletida
+    // ou tracionada uma barra comprimida, com o limite de esbeltez de 200 no lugar de 300.
+    private static double Clean(double v) => Math.Abs(v) < 1e-6 ? 0 : v;
 
     public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
     {
