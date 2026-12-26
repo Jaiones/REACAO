@@ -89,17 +89,19 @@ internal static class ModelReader
             if (bar.StructuralType != StructuralType.Column && bar.get_Parameter(BuiltInParameter.Y_JUSTIFICATION)?.AsInteger() is (int)YJustification.Left or (int)YJustification.Right)
                 sideways++;
             double Cut(BuiltInParameter end) => bar.StructuralType == StructuralType.Column ? 0 : -ToMeters(bar.get_Parameter(end)?.AsDouble() ?? 0);
+            double Shift(BuiltInParameter offset) => bar.StructuralType == StructuralType.Column ? 0 : (IsTurned(bar) ? -1 : 1) * ToMeters(bar.get_Parameter(offset)?.AsDouble() ?? 0);
             bars.Add(new RevitBar(number, KindOf(bar), Meters(ends.Start), Meters(ends.End), Unit(UpOf(bar, direction)), section.Name, material.Name)
             {
                 Justification = bar.StructuralType == StructuralType.Column ? RevitJustification.Centroid : (ZJustification?)bar.get_Parameter(BuiltInParameter.Z_JUSTIFICATION)?.AsInteger() switch
                 {
-                    ZJustification.Top => RevitJustification.Top,
+                    ZJustification.Top => IsTurned(bar) ? RevitJustification.Bottom : RevitJustification.Top,
                     ZJustification.Center => RevitJustification.Center,
-                    ZJustification.Bottom => RevitJustification.Bottom,
+                    ZJustification.Bottom => IsTurned(bar) ? RevitJustification.Top : RevitJustification.Bottom,
                     _ => RevitJustification.Centroid,
                 },
                 Purlin = bar.StructuralUsage == StructuralInstanceUsage.Purlin,
-                Offset = bar.StructuralType == StructuralType.Column ? 0 : ToMeters(bar.get_Parameter(BuiltInParameter.Z_OFFSET_VALUE)?.AsDouble() ?? 0),
+                Offset = Shift(BuiltInParameter.Z_OFFSET_VALUE),
+                Side = Shift(BuiltInParameter.Y_OFFSET_VALUE),
                 CutAtStart = Cut(BuiltInParameter.START_EXTENSION),
                 CutAtEnd = Cut(BuiltInParameter.END_EXTENSION),
                 ReleasesAtStart = atStart,
@@ -168,11 +170,16 @@ internal static class ModelReader
     private static double? Height(FamilyInstance bar, BuiltInParameter level, BuiltInParameter offset) =>
         bar.get_Parameter(level) is { } p && bar.Document.GetElement(p.AsElementId()) is Level l ? l.ProjectElevation + (bar.get_Parameter(offset)?.AsDouble() ?? 0) : null;
 
+    /// <summary>A seção da família está de costas para a do Reação (<see cref="RevitSection.IsTurned"/>).</summary>
+    public static bool IsTurned(FamilyInstance bar) => bar.StructuralType != StructuralType.Column && RevitSection.IsTurned(bar.Symbol.FamilyName);
+
     /// <summary>
-    /// Direção da altura da seção, perpendicular ao eixo. Nas famílias de pilar a altura é o Y da família; nas de
-    /// quadro, o Z.
+    /// Direção da altura da seção no Reação, perpendicular ao eixo. Nas famílias de pilar a altura é o Y da família; nas de
+    /// quadro, o Z, ao contrário nas que abrem para o outro lado.
     /// </summary>
-    public static XYZ UpOf(FamilyInstance bar, XYZ direction)
+    public static XYZ UpOf(FamilyInstance bar, XYZ direction) => IsTurned(bar) ? -FamilyUp(bar, direction) : FamilyUp(bar, direction);
+
+    private static XYZ FamilyUp(FamilyInstance bar, XYZ direction)
     {
         using var transform = bar.GetTransform();
         var column = bar.StructuralType == StructuralType.Column;

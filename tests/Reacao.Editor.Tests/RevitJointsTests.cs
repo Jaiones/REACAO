@@ -212,6 +212,10 @@ public class RevitJointsTests
 
         var made = RevitPackage.FromJson(RevitJoints.AddTo(RevitExchange.Export(model).Package, model).ToJson()).Connections;
         Assert.Equal(["Gusset plate at one diagonal", "Gusset plate at one diagonal"], made.Select(c => c.Type));
+        var bars = RevitExchange.Export(model).Package.Bars;
+        // O banzo tem a alma 12,1 mm atrás da linha (CentroidX do U) e o meio da caixa 12,9 mm à frente; a cantoneira, 12,0 mm nas duas direções.
+        Assert.Equal((0.0, 0.0129), (bars[0].Offset, Math.Round(bars[0].Side, 4)));
+        Assert.All(bars.Skip(1), b => Assert.Equal((0.012, 0.012), (Math.Round(b.Offset, 3), Math.Round(b.Side, 3))));
         Assert.All(made, c => Assert.Equal((c.Values["bolt.1.x"], 0.0246), (c.Values["bolt.at"], Math.Round(c.Values["plate.side"], 6))));
         var h = Math.Sqrt(0.5);
         Assert.Equal([(0.0, h, h), (0.0, -h, h)], made.Select(c => (c.Values["brace.x"], c.Values["brace.y"], c.Values["brace.z"])), (x, y) =>

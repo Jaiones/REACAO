@@ -408,8 +408,21 @@ public static partial class RevitExchange
             ((a, atStart), (b, atEnd)) = forward ? (p, q) : (q, p);
         }
 
+        // O Revit centra na linha a caixa da seção; no Reação passa ali o centroide.
+        var (offset, side) = (0.0, 0.0);
+        if (kind != RevitBarKind.Column && m.Placement is null && m.Section.Bounds is { } box)
+        {
+            var (y, z) = ((box.YMin + box.YMax) / 2, (box.ZMin + box.ZMax) / 2);
+            var c = new Vector3(y * axes[1, 0] + z * axes[2, 0], y * axes[1, 1] + z * axes[2, 1], y * axes[1, 2] + z * axes[2, 2]);
+            var u = new Vector3(up.X, up.Y, up.Z);
+            var along = new Vector3(b.X - a.X, b.Y - a.Y, b.Z - a.Z);
+            (offset, side) = (Math.Round(Vector3.Dot(c, u), 9), Math.Round(Vector3.Dot(c, Vector3.Cross(u, along)) / Math.Sqrt(Vector3.Dot(along, along)), 9));
+        }
+
         return new RevitBar(m.Id, kind, PointOf(a), PointOf(b), up, NameOf(m.Section), m.Material.Name)
         {
+            Offset = offset,
+            Side = side,
             Justification = flat ? RevitJustification.Centroid : m.Placement?.Point switch
             {
                 InsertionPoint.TopLeft or InsertionPoint.TopCenter or InsertionPoint.TopRight => RevitJustification.Top,

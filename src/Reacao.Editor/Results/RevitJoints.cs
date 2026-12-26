@@ -64,7 +64,7 @@ public static class RevitJoints
             ["plate.side"] = (height - (b.YMax - b.YMin)) / 2,
             ["plate.gap"] = BracingTemplates.Gap * Math.Abs(Dot(along, support.Up)),
         };
-        if (support.Offset == 0 && values.TryGetValue("bolt.1.x", out var at))
+        if (!support.Purlin && values.TryGetValue("bolt.1.x", out var at))
         {
             var point = new RevitPoint(node.X, node.Y, node.Z);
             var away = brace.End.DistanceTo(point) < brace.Start.DistanceTo(point) ? -1 : 1;
@@ -108,7 +108,7 @@ public static class RevitJoints
                 if (bars.GetValueOrDefault(RevitExchange.ElementOf(package, model, id)) is not { } bar)
                     continue;
                 var own = HalfAlong(model.GetMember(id), bar.Up);
-                Raise(id, HalfAlong(support, bar.Up) + bar.Justification switch { RevitJustification.Bottom => 0, RevitJustification.Top => 2 * own, _ => own });
+                Raise(id, Reach(support, bar.Up) + bar.Justification switch { RevitJustification.Bottom => 0, RevitJustification.Top => 2 * own, _ => own });
             }
         }
 
@@ -168,6 +168,14 @@ public static class RevitJoints
         var axes = member.LocalAxes();
         double Along(int axis) => Math.Abs(axes[axis, 0] * direction.X + axes[axis, 1] * direction.Y + axes[axis, 2] * direction.Z);
         return member.Section.Bounds is { } b ? (Along(1) * (b.YMax - b.YMin) + Along(2) * (b.ZMax - b.ZMin)) / 2 : 0;
+    }
+
+    /// <summary>Do eixo à face da seção no sentido dado (m): no U deitado com as abas para cima, à ponta delas.</summary>
+    private static double Reach(Member member, RevitPoint direction)
+    {
+        var axes = member.LocalAxes();
+        double Along(int axis) => axes[axis, 0] * direction.X + axes[axis, 1] * direction.Y + axes[axis, 2] * direction.Z;
+        return member.Section.Bounds is { } b ? Math.Max(Along(1) * b.YMin, Along(1) * b.YMax) + Math.Max(Along(2) * b.ZMin, Along(2) * b.ZMax) : 0;
     }
 
     /// <summary>Do eixo ao canto mais longe da seção na direção dada (m), para qualquer dos dois lados.</summary>

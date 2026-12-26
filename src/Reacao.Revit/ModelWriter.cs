@@ -187,18 +187,26 @@ internal sealed partial class ModelWriter(Document doc, RevitPackage package)
         if (instance.get_Parameter(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM) is { IsReadOnly: false } p)
             p.Set(material.Id);
 
+        var turned = ModelReader.IsTurned(instance);
         if (bar.Kind != RevitBarKind.Column && instance.get_Parameter(BuiltInParameter.Z_JUSTIFICATION) is { IsReadOnly: false } z)
         {
             z.Set((int)(bar.Justification switch
             {
-                RevitJustification.Top => ZJustification.Top,
-                RevitJustification.Bottom => ZJustification.Bottom,
+                RevitJustification.Top => turned ? ZJustification.Bottom : ZJustification.Top,
+                RevitJustification.Bottom => turned ? ZJustification.Top : ZJustification.Bottom,
                 _ => ZJustification.Center,
             }));
         }
 
-        if (bar.Offset != 0 && instance.get_Parameter(BuiltInParameter.Z_OFFSET_VALUE) is { IsReadOnly: false } offset)
-            offset.Set(ModelReader.ToFeet(bar.Offset));
+        if (bar.Kind != RevitBarKind.Column)
+        {
+            // Os afastamentos do Revit acompanham o giro da seção.
+            foreach (var (value, parameter) in new[] { (bar.Offset, BuiltInParameter.Z_OFFSET_VALUE), (bar.Side, BuiltInParameter.Y_OFFSET_VALUE) })
+            {
+                if (instance.get_Parameter(parameter) is { IsReadOnly: false } offset && (value != 0 || Math.Abs(offset.AsDouble()) > 1e-9))
+                    offset.Set(ModelReader.ToFeet(turned ? -value : value));
+            }
+        }
 
         foreach (var (tip, cut, parameter) in new[] { (0, bar.CutAtStart, BuiltInParameter.START_EXTENSION), (1, bar.CutAtEnd, BuiltInParameter.END_EXTENSION) })
         {

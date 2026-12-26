@@ -110,6 +110,12 @@ public sealed record RevitSection(string Name, string Family = "", RevitShape Sh
             && (Shape == RevitShape.Round || Math.Abs(Width - o.Width) < 0.0005))
         || Recipes.Any(r => r.Fits(o))
         || o.Recipes.Any(r => r.Fits(this));
+
+    /// <summary>
+    /// A família do template abre para o lado contrário ao do Reação (medido no Revit em 26/12: alma do U e canto da cantoneira no lado positivo).
+    /// Meia volta em torno do eixo acerta as duas: o U é simétrico na altura, e a cantoneira tem abas iguais.
+    /// </summary>
+    public static bool IsTurned(string family) => family is "Perfil Tipo U - Simples" or "Perfil Tipo C - Simples" or "Cantoneira - Simples";
 }
 
 /// <summary>Família do Revit e as cotas (m) dos parâmetros de tipo que dão a seção nela.</summary>
@@ -161,8 +167,14 @@ public sealed record RevitBar(int Id, RevitBarKind Kind, RevitPoint Start, Revit
     /// <summary>Terça ou longarina: a viga leva esse uso estrutural no Revit, e as ligações de terça dependem dele.</summary>
     public bool Purlin { get; init; }
 
-    /// <summary>Quanto a seção fica acima da linha entre as pontas (m, no sentido de <see cref="Up"/>): a terça apoiada em cima da viga.</summary>
+    /// <summary>
+    /// Do eixo da barra ao meio da caixa da seção (m, no sentido de <see cref="Up"/>): o centroide da cantoneira fora do meio, a terça apoiada em cima
+    /// da viga. O Revit põe na linha o meio da caixa.
+    /// </summary>
     public double Offset { get; init; }
+
+    /// <summary>O mesmo para o lado (m, no sentido de <see cref="Up"/> x direção da barra): o centroide do U fica perto da alma.</summary>
+    public double Side { get; init; }
 
     /// <summary>Quanto falta para a seção chegar ao início e ao fim da barra (m): o banzo soldado na face do pilar para nela, e o eixo vai até o nó.</summary>
     public double CutAtStart { get; init; }
@@ -392,7 +404,8 @@ public sealed record RevitPlan(IReadOnlyList<RevitBar> Create, IReadOnlyList<Rev
         var (start, end) = a.Start.DistanceTo(b.Start) <= Tolerance ? (a.CutAtStart, a.CutAtEnd) : (a.CutAtEnd, a.CutAtStart);
         // Afastamento e recuo postos à mão no Revit ficam, se o Reação não pede outros.
         bool Same(double here, double asked) => asked == 0 || Math.Abs(here - asked) <= Tolerance;
-        return ends && Same(a.Offset, b.Offset) && Same(start, b.CutAtStart) && Same(end, b.CutAtEnd) && a.Up.X * b.Up.X + a.Up.Y * b.Up.Y + a.Up.Z * b.Up.Z > 0.9999;
+        var side = a.Start.DistanceTo(b.Start) <= Tolerance ? a.Side : -a.Side;
+        return ends && Same(a.Offset, b.Offset) && Same(side, b.Side) && Same(start, b.CutAtStart) && Same(end, b.CutAtEnd) && a.Up.X * b.Up.X + a.Up.Y * b.Up.Y + a.Up.Z * b.Up.Z > 0.9999;
     }
 }
 
