@@ -51,6 +51,8 @@ public static partial class ConnectionFem
             checks.Add(new PartCheck(op, $"Solda {op}: sem contato com as peças na malha (não verificada)", double.PositiveInfinity, false));
         }
 
+        checks.AddRange(PartialContact(model, c, linear.WeldLinks, fillets));
+
         if (linear.ConcretePressure > 0)
         {
             // shortcut: sem f_ck informado nem bloco na ligação, 20 MPa (a menor classe estrutural da NBR 6118); ler do apoio quando o modelo tiver o bloco.
@@ -60,6 +62,69 @@ public static partial class ConnectionFem
         }
 
         return checks;
+    }
+
+    /// <summary>Distância (m) até a borda da ponta da barra em que um elo da solda conta como cordão naquela borda: a meia
+    /// espessura da mesa ou da alma (o elo fica no plano médio da casca) mais uma malha.</summary>
+    internal const double PartialContactReach = 0.04;
+
+    /// <summary>
+    /// Filete na ponta de uma barra que encosta só em parte (uma mesa sim, a outra não), pela geometria: quando os filetes
+    /// declarados entre a barra e a peça cobrem o contorno da ponta (≥ 90 % das bordas de 5 cm ou mais), cada uma dessas
+    /// bordas precisa de algum elo da malha no trecho do meio dela. Sem isso, a malha só solda parte do cordão e a força
+    /// de cada elo engana: reprova como não verificada, como o filete sem contato nenhum.
+    /// </summary>
+    private static IEnumerable<PartCheck> PartialContact(StructuralModel model, GenericConnection c, IReadOnlyList<FemWeldLink> all, IReadOnlySet<int> fillets)
+    {
+        var pairs = c.Operations.OfType<WeldOperation>().Where(w => fillets.Contains(w.Id) && (w.Part < 0 || w.TargetIsMember))
+            .GroupBy(w => (w.Part, w.Target, w.TargetIsMember));
+        IReadOnlyList<PartSolid>? bodies = null;
+        foreach (var pair in pairs)
+        {
+            var ids = pair.Select(w => w.Id).ToHashSet();
+            var links = all.Where(l => ids.Contains(l.Operation)).Select(l => l.Point).Distinct().ToList();
+            if (links.Count == 0)
+            {
+                continue; // sem contato nenhum: já reprova acima
+            }
+
+            var member = pair.Key.Part < 0 ? -pair.Key.Part : pair.Key.Target;
+            bodies ??= ConnectionGeometry.Members(model, c);
+            if (bodies.FirstOrDefault(b => b.Part == -member) is not { Faces.Count: > 0 } body)
+            {
+                continue;
+            }
+
+            var cap = body.Faces[0];
+            // Cordão na ponta: a maior parte dos elos no plano dela (o filete ao longo da barra, como o da alma da mísula
+            // na mesa da viga, fica de fora).
+            var normal = cap.Select((v, i) => Vector3.Cross(v, cap[(i + 1) % cap.Length])).Aggregate((x, y) => x + y); // Newell: vale com vértices alinhados
+            if (normal.Length < 1e-12 || links.Count(p => Math.Abs(Vector3.Dot(p - cap[0], normal)) / normal.Length <= PartialContactReach) * 2 < links.Count)
+            {
+                continue;
+            }
+
+            var edges = cap.Select((v, i) => (A: v, B: cap[(i + 1) % cap.Length])).Where(e => (e.B - e.A).Length >= 0.05).ToList();
+            if (edges.Count == 0 || pair.Sum(w => w.Weld.Length) < 0.9 * edges.Sum(e => (e.B - e.A).Length))
+            {
+                continue; // os filetes declarados não dão a volta na ponta (cartela na lateral da barra, cordão curto)
+            }
+
+            var bare = edges.Count(e => !links.Any(p => NearMiddle(e.A, e.B, p)));
+            if (bare > 0 && bare < edges.Count)
+            {
+                yield return new PartCheck(pair.Min(w => w.Id), $"Solda {string.Join(", ", ids.Order())}: a ponta da barra {member} encosta só em parte na malha ({bare} de {edges.Count} bordas sem solda; não verificada)",
+                    double.PositiveInfinity, false);
+            }
+        }
+    }
+
+    // O ponto fica a até PartialContactReach da borda, no trecho do meio dela (15 % a 85 %), para o elo do canto não contar nas duas bordas.
+    private static bool NearMiddle(Vector3 a, Vector3 b, Vector3 p)
+    {
+        var d = b - a;
+        var t = Vector3.Dot(p - a, d) / Vector3.Dot(d, d);
+        return t is >= 0.15 and <= 0.85 && (p - (a + d * t)).Length <= PartialContactReach;
     }
 
     private static IEnumerable<PartCheck> BoltChecks(StructuralModel model, GenericConnection c, Solver.AnalysisResult r, int op, int index, IReadOnlyList<FemBoltLink> links)
