@@ -95,6 +95,31 @@ public class ConnectionNetSectionsTests
     }
 
     /// <summary>
+    /// Cumeeira com corrente no mesmo nó: as vigas 1 e 2 se encontram na cumeeira (ligação soldada), e a corrente fura a
+    /// alma da 1 e lista a 2 como continuação. A corrente não leva a força normal das vigas: a ponta das duas é a da
+    /// cumeeira (soldada, A_n = A_g e C_t = 1), mesmo para a 1, que termina apoiando a outra.
+    /// </summary>
+    [Fact]
+    public void Corrente_no_no_da_cumeeira_nao_toma_o_lugar_da_ligacao()
+    {
+        var model = new StructuralModel();
+        var steel = Reacao.Catalogs.Materials.SteelGrades.MR250.ToCoreMaterial();
+        var apex = model.AddNode(1, 5, 0, 6);
+        var beam = new Section("VS 450 x 51", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(Reacao.Catalogs.Profiles.ProfileCatalogs.Nbr5884.Name, "VS 450 x 51") };
+        model.AddMember(new Member(1, model.AddNode(2, 0, 0, 5.5), apex, beam, steel));
+        model.AddMember(new Member(2, apex, model.AddNode(3, 10, 0, 5.5), beam, steel));
+        var rod = new Section("Redondo 9,53", 7.1e-5, 4e-10, 4e-10, 8e-10);
+        model.AddMember(new Member(3, apex, model.AddNode(4, 5, 1.5, 6), rod, steel));
+        var sag = new GenericConnection(1, 1, 1, 3, SupportFace.ColumnWeb, [new HoleOperation(1, -1, 0, 0, 0.011)], [2]) { Template = nameof(PurlinTemplates.SagRod) };
+        var ridge = new GenericConnection(2, 1, 1, 2, SupportFace.ColumnFlange, [new WeldOperation(1, -2, 1, true, new FilletWeld(0.006, 0.8, 485e3))]);
+        model.Connections = [sag, ridge];
+
+        var net = new ConnectionNetSections(model);
+        Assert.True(net.At(2, atStart: true)!.Welded);
+        Assert.True(net.At(1, atStart: false)!.Welded);
+    }
+
+    /// <summary>
     /// Tubo parafusado com chapa no rasgo (NBR 8800:2024, 5.2.4.1 e 5.2.5-d): A_n = A_g − 2·t·(t_chapa + 2 mm) e
     /// C_t = [1 + (e_c/ℓ_c)^3,2]^−10 com ℓ_c o comprimento do rasgo; o mesmo que a verificação da cartela usa.
     /// </summary>

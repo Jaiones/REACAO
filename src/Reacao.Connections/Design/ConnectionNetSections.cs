@@ -45,7 +45,7 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
             ?? model.Connections.OfType<GenericConnection>().FirstOrDefault(x => x.Node == node && x.SupportingMember == member && x.Template == nameof(BracingTemplates.ChannelJoint))
             // Ponta em que a barra termina apoiando as outras (topo do pilar com o banzo e a cartela soldados nele): a força
             // dela passa por essas ligações, com os furos e as soldas que elas põem nela.
-            ?? (Continues(m, node) ? null : model.Connections.FirstOrDefault(x => x.Node == node && x.SupportingMember == member));
+            ?? (Continues(m, node) ? null : model.Connections.FirstOrDefault(x => x.Node == node && x.SupportingMember == member && !Attached(x)));
         if (c is GenericConnection { Template: nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) } pc)
         {
             return Purlin(pc, m);
@@ -212,6 +212,16 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
             : new NetSectionData(hole, [new NetChain(Enumerable.Repeat(s.Thickness, worst.Rows).ToList(), [])]) { BoltDiameter = worst.Diameter, Gauge = worst.Rows > 1 ? worst.Pitch : null };
     }
 
+    /// <summary>
+    /// Peça presa na barra sem levar a força normal dela (corrente, mão-francesa, terça na chapa ou no transpasse, terça de
+    /// tubo, montante de guarda-corpo): na viga da cumeeira, a ligação da ponta é a outra (cumeeira, emenda).
+    /// </summary>
+    private static bool Attached(SteelConnection c) => c is GenericConnection
+    {
+        Template: nameof(PurlinTemplates.SagRod) or nameof(PurlinTemplates.FlyBrace) or nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap)
+            or nameof(BracingTemplates.TubePurlin) or nameof(BracingTemplates.RailPost) or nameof(BracingTemplates.RailPostSide),
+    };
+
     /// <summary>Outra barra segue alinhada com esta pelo nó.</summary>
     private bool Continues(Member m, int node)
     {
@@ -223,6 +233,13 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
     /// <summary>A barra leva a força pela ligação: a apoiada, as adicionais e, na emenda (barras alinhadas), a que apoia.</summary>
     private bool Carries(SteelConnection c, int member)
     {
+        // A corrente e a mão-francesa listam nas outras a continuação da terça ou da viga que as apoia: essa não passa por elas.
+        if (c is GenericConnection { Template: nameof(PurlinTemplates.SagRod) or nameof(PurlinTemplates.FlyBrace) } a && member != a.SupportedMember
+            && model.Members.FirstOrDefault(x => x.Id == member)?.Section.Name == model.Members.FirstOrDefault(x => x.Id == a.SupportingMember)?.Section.Name)
+        {
+            return false;
+        }
+
         if (member == c.SupportedMember || (c as GenericConnection)?.OtherMembers?.Contains(member) == true || c is SpliceConnection && member == c.SupportingMember)
         {
             return true;
