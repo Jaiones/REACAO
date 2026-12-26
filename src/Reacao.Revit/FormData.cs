@@ -61,9 +61,9 @@ internal static class FormData
         var sides = floors.SelectMany(SidesOf).ToList();
         foreach (var piece in columns.Concat<Element>(floors.Where(IsCast)))
             piece.get_Parameter(Area)?.Set(FormOf(piece));
-        var tops = all.ConvertAll(Corners);
+        var whole = all.ConvertAll(Original);
         foreach (var beam in beams)
-            beam.get_Parameter(Area)?.Set(FormOf(beam, tops) - Covered(beam, sides));
+            beam.get_Parameter(Area)?.Set(FormOf(beam) - Covered(beam, sides) - Resting(beam, whole));
         foreach (var bar in columns.Concat(beams))
         {
             var section = RevitFormPieces.SectionText(ModelReader.SectionOf(bar.Symbol)) ?? bar.Symbol.Name;
@@ -151,8 +151,7 @@ internal static class FormData
         && !new[] { "treli", "nervur", "alveolar", "deck", "pré" }.Any(w => floor.FloorType.Name.Contains(w, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Faces que levam forma, em pés quadrados: os lados e o fundo da viga, sem as pontas; os lados do pilar; o fundo da laje.</summary>
-    /// <param name="under">Pilares em que a viga pode se apoiar.</param>
-    private static double FormOf(Element piece, List<List<XYZ>>? under = null)
+    private static double FormOf(Element piece)
     {
         var ends = piece is FamilyInstance { StructuralType: StructuralType.Beam } beam && ModelReader.EndsOf(beam) is var (from, to) ? (to - from).Normalize() : null;
         using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
@@ -170,7 +169,7 @@ internal static class FormData
                     _ => normal.Z < 0.1 && (ends is null || Math.Abs(normal.DotProduct(ends)) < 0.7),
                 };
                 if (counts)
-                    total += face.Area - (normal.Z < -0.9 && ends is not null && under is not null ? Resting(face, PointsOf(face, at), ends, under) : 0);
+                    total += face.Area;
             }
         }
 
@@ -182,13 +181,23 @@ internal static class FormData
     private static double Common(List<XYZ> a, List<XYZ> b, XYZ axis) =>
         Math.Max(0, Math.Min(a.Max(p => p.DotProduct(axis)), b.Max(p => p.DotProduct(axis))) - Math.Max(a.Min(p => p.DotProduct(axis)), b.Min(p => p.DotProduct(axis))));
 
-    /// <summary>
-    /// Área da face do fundo da viga em cima do topo dos pilares. O pilar mais alto que ela já a recorta; o que a viga recorta na junção para nela.
-    /// </summary>
-    private static double Resting(Face face, List<XYZ> points, XYZ along, List<List<XYZ>> columns)
+    /// <summary>Cantos do pilar sem os recortes da junção: a viga unida baixa o topo dele, e nem sempre desce até lá.</summary>
+    private static List<XYZ> Original(FamilyInstance column)
     {
-        var across = along.CrossProduct(XYZ.BasisZ).Normalize();
-        return Math.Min(face.Area, columns.Where(c => Math.Abs(points[0].Z - c.Max(p => p.Z)) < ModelReader.ToFeet(0.002)).Sum(c => Common(points, c, along) * Common(points, c, across)));
+        using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
+        return [.. Solids(column.GetOriginalGeometry(options), column.GetTransform()).SelectMany(s => s.Solid.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(s.At.OfPoint))];
+    }
+
+    /// <summary>Área em planta da viga em cima dos pilares que terminam na altura dela. O que a atravessa já recorta o fundo.</summary>
+    private static double Resting(FamilyInstance beam, List<List<XYZ>> columns)
+    {
+        if (ModelReader.EndsOf(beam) is not var (from, to))
+            return 0;
+        var (along, slack) = (new XYZ(to.X - from.X, to.Y - from.Y, 0).Normalize(), ModelReader.ToFeet(0.002));
+        var points = Corners(beam);
+        var (low, high) = (points.Min(p => p.Z), points.Max(p => p.Z));
+        return columns.Where(c => c.Count > 0 && c.Min(p => p.Z) < low && c.Max(p => p.Z) is var top && top > low - slack && top < high - slack)
+            .Sum(c => Common(points, c, along) * Common(points, c, along.CrossProduct(XYZ.BasisZ)));
     }
 
     /// <summary>Vértices e área de cada lado em pé da laje, com a direção para fora dela.</summary>
