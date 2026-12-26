@@ -752,7 +752,7 @@ public sealed partial class GeneratorsViewModel : Document
                 var bars = SteelCount();
                 var building = SteelBuilding();
                 var floorLoad = false;
-                var steel = _execute(building with { Apply = d => FloorLiveLoad(d, building.Apply(d), out floorLoad) });
+                var steel = _execute(building with { Apply = d => GeneratorEdits.NotionalCases(FloorLiveLoad(d, building.Apply(d), out floorLoad)) });
                 (Message, MessageIsError) = steel ? (L.Format("gen.space.done", bars) + (floorLoad ? " " + L["gen.steel.floorLive"] : ""), false) : ("", false);
                 return steel;
             }
