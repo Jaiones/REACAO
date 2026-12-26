@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Reacao.Core.Diagnostics;
 using Reacao.Core.Model;
 using Xunit;
 using Xunit.Abstractions;
@@ -84,8 +85,16 @@ public class ZiemianBenchmarkTests
         var la = LinearStaticAnalysis.Run(f.Model, f.Load);
         var pd = PDeltaAnalysis.Run(f.Model, f.Load);
         // Grandes deslocamentos com cada elemento dividido em 2: com 1 divisão fica até 3,3% abaixo do WC nos pórticos
-        // perto da carga crítica (α_cr de 1,2 a 1,4).
-        var gd = LargeDisplacementAnalysis.Run(f.Model, f.Load, steps: 10, memberDivisions: 2)[^1];
+        // perto da carga crítica (α_cr de 1,2 a 1,4). No pórtico 8 (α_cr 2,4), dividida, a diagonal rotulada (L = 374,5,
+        // P_e = π²EI/L² = 18,5) flamba com N = 26,5 antes da carga toda: a análise para; a referência (WC) não divide a
+        // diagonal, e sem divisão a comparação segue.
+        if (k == 8)
+        {
+            var unstable = Assert.Throws<InvalidOperationException>(() => LargeDisplacementAnalysis.Run(f.Model, f.Load, steps: 10, memberDivisions: 2));
+            Assert.Equal("GRANDES_EQUILIBRIO_INSTAVEL", unstable.GetDiagnostic().Code);
+        }
+
+        var gd = LargeDisplacementAnalysis.Run(f.Model, f.Load, steps: 10, memberDivisions: k == 8 ? 1 : 2)[^1];
         double Mla(int e) => EndMoment(la, f.Model, e);
         double Mpd(int e) => EndMoment(pd, f.Model, e);
         double Mgd(int e) => Math.Max(Math.Abs(gd.Members[e].MomentStart), Math.Abs(gd.Members[e].MomentEnd));
