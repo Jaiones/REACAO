@@ -903,6 +903,64 @@ public sealed class SlabChecksTests
         }
     }
 
+    // Laje sobre viga com trecho rígido transversal (pilar 7,5 cm fora do eixo da viga): a borda da laje fica sob o eixo
+    // físico da viga (nó + trecho rígido) e precisa ligar-se a ela como na viga sem trecho. Antes a borda ficava solta:
+    // flecha de 54 mm para 7 m e os pilares desse lado com 7 de 28 kN, sem aviso. Equilíbrio: metade da carga em cada
+    // viga (laje armada numa direção apoiada em dois lados, Martha, Análise de Estruturas, 2. ed., 2017, cap. 3).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Slab_edge_connects_to_a_beam_with_a_transverse_rigid_offset(bool lattice)
+    {
+        (double Uz, double Side) Solve(double e)
+        {
+            var model = Model(e);
+            var set = Run(model);
+            Assert.DoesNotContain(set.Messages, x => x.Severity == MessageSeverity.Error);
+            var s = set.States.First(x => x.Name == "ELU").State!;
+            return (set.Model!.Nodes.Max(n => Math.Abs(s.Displacement(n.Id).Uz)), s.Reaction(13).Fz + s.Reaction(14).Fz);
+        }
+
+        StructuralModel Model(double e)
+        {
+            var m = new StructuralModel();
+            Node[] top = [m.AddNode(1, 0, 0, 3), m.AddNode(2, 4, 0, 3), m.AddNode(3, 0, 2 + e, 3), m.AddNode(4, 4, 2, 3)];
+            var column = new Section("P 30x30", 0.09, 6.75e-4, 6.75e-4, 1.14e-3);
+            var beam = new Section("V 15x40", 0.06, 8e-4, 1.125e-4, 3.6e-4);
+            var id = 1;
+            foreach (var t in top)
+            {
+                var b = m.AddNode(t.Id + 10, t.X, t.Y, 0);
+                m.AddSupport(Support.Fixed(b));
+                m.AddMember(new Member(id++, b, t, column, C30));
+            }
+
+            m.AddMember(new Member(id++, top[0], top[1], beam, C30));
+            m.AddMember(new Member(id++, top[2], top[3], beam, C30) { OffsetAtStart = new Vector3(0, -e, 0) });
+            var dir = new Vector3(0, 1, 0);
+            m.SetPlate(new Plate(1, [new(0, 0, 3), new(4, 0, 3), new(4, 2, 3), new(0, 2, 3)], 0.14, C30, 0.4)
+            {
+                Name = "L1", LocalAxisX = dir,
+                System = lattice
+                    ? new SlabSystem(SlabType.Lattice) { Direction = dir, RibSpacing = 0.5, RibWidth = 0.09, TotalHeight = 0.14, Topping = 0.05, Product = "TR 08644", PinnedRibs = true }
+                    : null,
+            });
+            var g = new LoadCase("G");
+            g.Add(new PlatePressure(1, -5));
+            m.AddLoadCase(g);
+            m.AddCombination("ELU", (g, 1.0));
+            return m;
+        }
+
+        var (uz0, side0) = Solve(0);
+        var (uz, side) = Solve(0.075);
+        Assert.InRange(side0, 0.45 * 40, 0.55 * 40);
+        Assert.InRange(side, 0.9 * side0, 1.1 * side0);
+        Assert.InRange(uz, 0, 1.5 * uz0);
+        Assert.Contains(Reacao.Editor.Session.SafetyFixes.All, f => f.Pr == 1455 && f.Applies(Model(0.075))); // aviso ao abrir
+        Assert.DoesNotContain(Reacao.Editor.Session.SafetyFixes.All, f => f.Pr == 1455 && f.Applies(Model(0)));
+    }
+
     [Fact]
     public void Unbonded_increase_uses_the_span_between_the_column_lines_around_the_station()
     {

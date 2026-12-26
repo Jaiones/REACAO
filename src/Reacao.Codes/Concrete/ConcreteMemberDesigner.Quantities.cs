@@ -46,8 +46,24 @@ public sealed record ConcreteQuantities(IReadOnlyList<ConcreteMemberQuantity> Me
     /// <summary>Aço por bitola, somado no modelo.</summary>
     public IReadOnlyList<BarSummaryLine> Summary => BarSchedule.Summary(All.SelectMany(e => e.Marks));
 
+    /// <summary>Volume das peças com barras (m³), a base de <see cref="Rate"/>.</summary>
+    public double DetailedVolume => All.Where(e => e.Marks.Count > 0).Sum(e => e.Volume);
+
     /// <summary>Taxa de aço (kg/m³) das peças com barras.</summary>
-    public double Rate => BarSchedule.Rate(All.SelectMany(e => e.Marks), All.Where(e => e.Marks.Count > 0).Sum(e => e.Volume));
+    public double Rate => BarSchedule.Rate(All.SelectMany(e => e.Marks), DetailedVolume);
+
+    /// <summary>Peças sem barras por tipo (Vigas, Pilares, Lajes, Fundações): quantas e o volume (m³). O aço delas fica fora de <see cref="SteelMass"/>.</summary>
+    public IReadOnlyList<(string Kind, int Count, double Volume)> Undetailed =>
+        Groups.Select(g => (g.Kind, Items: g.Items.Where(e => e.Marks.Count == 0 && e.Volume > 0).ToList()))
+            .Where(g => g.Items.Count > 0).Select(g => (g.Kind, g.Items.Count, g.Items.Sum(e => e.Volume))).ToList();
+
+    private (string Kind, IEnumerable<(double Volume, IReadOnlyList<BarMark> Marks)> Items)[] Groups =>
+    [
+        ("Vigas", Members.Where(m => m.Role != MemberRole.Column).Select(m => (m.Volume, m.Marks))),
+        ("Pilares", Members.Where(m => m.Role == MemberRole.Column).Select(m => (m.Volume, m.Marks))),
+        ("Lajes", Slabs.Select(e => (e.Volume, e.Marks))),
+        ("Fundações", Foundations.Select(e => (e.Volume, e.Marks))),
+    ];
 
     /// <summary>
     /// Faixas usuais de taxa de aço por tipo de peça, kg/m³: valores indicativos da prática de projeto de prédios comuns
@@ -66,15 +82,8 @@ public sealed record ConcreteQuantities(IReadOnlyList<ConcreteMemberQuantity> Me
     {
         get
         {
-            var groups = new (string Kind, IEnumerable<(double Volume, IReadOnlyList<BarMark> Marks)> Items)[]
-            {
-                ("Vigas", Members.Where(m => m.Role != MemberRole.Column).Select(m => (m.Volume, m.Marks))),
-                ("Pilares", Members.Where(m => m.Role == MemberRole.Column).Select(m => (m.Volume, m.Marks))),
-                ("Lajes", Slabs.Select(e => (e.Volume, e.Marks))),
-                ("Fundações", Foundations.Select(e => (e.Volume, e.Marks))),
-            };
             var list = new List<SteelRate>();
-            foreach (var (kind, items) in groups)
+            foreach (var (kind, items) in Groups)
             {
                 var with = items.Where(e => e.Marks.Count > 0).ToList();
                 var volume = with.Sum(e => e.Volume);

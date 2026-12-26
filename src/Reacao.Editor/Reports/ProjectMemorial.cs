@@ -158,7 +158,7 @@ public static partial class ProjectMemorial
         if (ultimate && Stability(document, set, forces) is { } stability)
             chapters.Add(stability);
         Step("Estabilidade global");
-        if (Rates(document, ultimate ? forces : null) is { } rates)
+        if (Rates(document, ultimate ? forces : null, ultimate ? set : null) is { } rates)
             chapters.Add(Profiles(document) is { } profiles ? rates with { Tables = [.. rates.Tables, profiles] } : rates);
         Step("Quantitativos e taxas");
 
@@ -681,6 +681,7 @@ public static partial class ProjectMemorial
                         : r.Pending.Count > 0 ? "atende com pendência: " + string.Join(" ", r.Pending.Select(x => x.Message)) : "atende")]).ToList())
             {
                 Failing = ribbed.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
+                Pending = ribbed.Select((r, i) => (r, i)).Where(t => t.r.Ok && t.r.Error is null && t.r.GeometryOk && t.r.Pending.Count > 0).Select(t => t.i).ToHashSet(),
             });
         }
 

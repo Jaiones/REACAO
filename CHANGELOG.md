@@ -62,7 +62,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 48. #1446: Vigas e lajes de concreto com mais de uma combinação frequente ou quase permanente (vento): verifique de novo fissuras e flechas (só a primeira da lista entrava).
 49. #1446: Sapatas: verifique de novo (o tirante não tinha armadura mínima).
 50. #1446: Lajes treliçadas e de vigota: a armadura positiva saía da vigota engastada, menor que a da biapoiada; confira a vigota.
-51. #1457: Sapatas com momento: verifique de novo (quando a base descola no ELU, a face de cima da aba fica tracionada pelo peso da sapata e do aterro, e isso não era verificado).
+51. #1455: Lajes sobre viga com trecho rígido para o lado (pilar fora do eixo da viga): calcule e verifique de novo (a borda da laje ficava solta da viga, sem aviso).
+52. #1457: Sapatas com momento: verifique de novo (quando a base descola no ELU, a face de cima da aba fica tracionada pelo peso da sapata e do aterro, e isso não era verificado).
 
 ### Aço e estabilidade (v0.4)
 
