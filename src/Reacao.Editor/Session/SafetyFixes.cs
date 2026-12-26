@@ -88,7 +88,7 @@ public static class SafetyFixes
         new(1313, 49, Steel, "vigas I com carga concentrada no meio do vão: verifique de novo (alma sob a carga, NBR 8800 5.7)"),
         new(1405, 50, m => m.Members.Where(x => m.EffectiveDesignOptions(x).ContainsKey(Reacao.Codes.Design.CompositeBeamKeys.SlabThickness)).Select(x => new EntityRef(EntityKind.Member, x.Id)), "vigas mistas: verifique a flecha de novo (saía de 2 a 3 vezes menor)"),
         new(1419, 50, m => m.TimberBuiltUps.Select(b => new EntityRef(EntityKind.Member, b.Member)), "peças compostas de madeira: verifique de novo (flecha da viga com pinos até 4 vezes menor, torção sem conta)"),
-        new(1999, 50, Stretched, "vão ou pé-direito mudado depois de lançado: confira K·L, Lb e travamentos digitados em metros e o contorno dos panos de fechamento (ficavam nas medidas antigas)"),
+        new(1420, 50, Stretched, "vão ou pé-direito mudado depois de lançado: confira K·L, Lb e travamentos digitados em metros e o contorno dos panos de fechamento (ficavam nas medidas antigas)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Barras com comprimento digitado em metros e, com vento, os panos de fechamento.
