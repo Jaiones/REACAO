@@ -27,6 +27,7 @@
     <Compile Include="..\Reacao.Interop\Revit\RevitSheetShelves.cs" Link="RevitSheetShelves.cs" />
     <Compile Include="..\Reacao.Interop\Revit\RevitBarNumbering.cs" Link="RevitBarNumbering.cs" />
     <Compile Include="..\Reacao.Interop\Revit\RevitPieceShape.cs" Link="RevitPieceShape.cs" />
+    <Compile Include="..\Reacao.Interop\Revit\RevitContour.cs" Link="RevitContour.cs" />
     <None Include="Reacao.addin" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

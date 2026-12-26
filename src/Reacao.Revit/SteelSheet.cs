@@ -130,7 +130,7 @@ public static partial class SteelSheet
         var half = (area.Width - Gap) / 2;
         Draw("Locação dos pilares", () => Plan(doc, steel, half, roof: false, warnings));
         Draw("Planta de cobertura", () => Plan(doc, steel, half, roof: true, warnings));
-        foreach (var along in new[] { XYZ.BasisX, XYZ.BasisY })
+        foreach (var along in new[] { XYZ.BasisY, XYZ.BasisX })
             Draw($"Elevação {(along.IsAlmostEqualTo(XYZ.BasisX) ? "frontal" : "lateral")}", () => Elevation(doc, steel, along, area.Width, warnings));
         Draw("Vista 3D", () => Isometric(doc, steel, half));
         foreach (var truss in steel.Pieces.Trusses)
@@ -138,6 +138,8 @@ public static partial class SteelSheet
         foreach (var braces in FlyBraces(steel))
             Draw($"Mãos-francesas {braces.Marks}", () => Braces(doc, steel, braces, half, warnings));
 
+        if (ConnectionWriter.Empty(doc) is { Count: > 0 } empty)
+            warnings.Add($"{empty.Count} ligação(ões) que o Revit não montou, sem chapa nem parafuso, não aparecem nas folhas: {string.Join(", ", empty)}.");
         ViewSchedule? list = null;
         Try(warnings, "Lista de peças", () => Do(doc, "Lista de peças", () => list = Table(doc)));
         if (list is not null)
@@ -257,7 +259,7 @@ public static partial class SteelSheet
         foreach (var half in purlins.GroupBy(Outer))
             Tag(doc, view, [.. half], BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.25, warnings, below: half.Key);
         Tag(doc, view, steel.With(RevitSteelRole.SagRod), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings);
-        Tag(doc, view, steel.With(RevitSteelRole.Bracing), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.35, warnings);
+        Tag(doc, view, steel.With(RevitSteelRole.Bracing).Where(b => !Steep(b)).ToList(), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.41, warnings);
         // Entre as terças, na direção que as cruza, e entre os pórticos.
         if (ModelReader.EndsOf(purlins.FirstOrDefault() ?? shown[0]) is var (a, z))
         {
@@ -292,11 +294,12 @@ public static partial class SteelSheet
         var near = shown.Where(b => Corners(b).Min(p => p.DotProduct(look)) < face + ModelReader.ToFeet(1)).ToList();
         var title = along.IsAlmostEqualTo(XYZ.BasisX) ? "Elevação frontal" : "Elevação lateral";
         var view = Section(doc, title, along, corners, face, ModelReader.ToFeet(1.2));
-        view.Scale = ScaleFor(Extent(corners, along), wide - 70, 25, 50, 75, 100, 125, 150, 200, 250);
+        view.Scale = ScaleFor(Math.Max(Extent(corners, XYZ.BasisX), Extent(corners, XYZ.BasisY)), wide - 80, 50, 75, 100, 125, 150, 200, 250);
         Frame(doc, view, steel, near, corners, 30, warnings, heightMarks: true);
         var columns = near.Where(b => b.StructuralType == StructuralType.Column).ToList();
         Tag(doc, view, columns, BuiltInCategory.OST_StructuralColumnTags, "Reação Pilar", false, 0.5, warnings);
-        Tag(doc, view, near.Where(b => steel.Pieces.Roles[BarNumbers.Of(b)!.Value] == RevitSteelRole.Bracing).ToList(), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.35, warnings);
+        // O contraventamento da cobertura, visto de topo aqui, tem a marca na planta.
+        Tag(doc, view, near.Where(b => steel.Pieces.Roles[BarNumbers.Of(b)!.Value] is var role && (role == RevitSteelRole.Beam || (role == RevitSteelRole.Bracing && Steep(b)))).ToList(), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.35, warnings);
         Chain(doc, view, columns, corners, along, -XYZ.BasisZ, warnings);
         Heights(doc, view, corners, warnings);
         return view;
@@ -318,7 +321,7 @@ public static partial class SteelSheet
         Frame(doc, view, steel, shown, corners, 26, warnings);
         // As dos banzos por fora da treliça.
         var low = truss.Bars.Where(b => steel.Pieces.Roles[b] == RevitSteelRole.BottomChord).Select(b => steel.Bars[b]).ToList();
-        Tag(doc, view, Sparse(steel, shown.Except(low), along, ModelReader.ToFeet(0.03 * view.Scale)), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings);
+        Tag(doc, view, Sparse(steel, shown.Except(low), along, ModelReader.ToFeet(0.024 * view.Scale)), BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings);
         Tag(doc, view, low, BuiltInCategory.OST_StructuralFramingTags, "Reação Viga", true, 0.5, warnings, below: true);
         var posts = truss.Bars.Where(b => steel.Pieces.Roles[b] == RevitSteelRole.Vertical).Select(b => steel.Bars[b]).ToList();
         Chain(doc, view, posts, corners, along, -XYZ.BasisZ, warnings);
@@ -453,14 +456,14 @@ public static partial class SteelSheet
         doc.Regenerate();
     }
 
-    /// <summary>Esconde o que não é das peças pedidas; a ligação aparece se todas as peças dela aparecem.</summary>
+    /// <summary>Esconde o que não é das peças pedidas; a ligação aparece se todas as peças dela aparecem. A que o Revit não montou sairia como um círculo vermelho.</summary>
     private static void Only(View view, List<FamilyInstance> shown)
     {
         var keep = shown.Select(b => b.Id).ToHashSet();
         using var seen = new FilteredElementCollector(view.Document, view.Id);
         ElementId[] categories = [.. Categories.Append(BuiltInCategory.OST_StructConnections).Append(BuiltInCategory.OST_Floors).Append(BuiltInCategory.OST_Walls).Append(BuiltInCategory.OST_Stairs).Select(c => new ElementId(c))];
         var strange = seen.WhereElementIsNotElementType().Where(e => e.Category is { } c && categories.Contains(c.Id) && e.CanBeHidden(view)
-            && !(e is StructuralConnectionHandler handler ? handler.GetConnectedElementIds().All(keep.Contains) : keep.Contains(e.Id))).Select(e => e.Id).ToList();
+            && !(e is StructuralConnectionHandler handler ? handler.GetSubelements().Count > 0 && handler.GetConnectedElementIds().All(keep.Contains) : keep.Contains(e.Id))).Select(e => e.Id).ToList();
         if (strange.Count > 0)
             view.HideElements(strange);
     }
@@ -475,7 +478,7 @@ public static partial class SteelSheet
             var (from, to) = ModelReader.EndsOf(bar)!.Value;
             var run = InPlane(view, to) - InPlane(view, from);
             // O pilar visto em planta é o ponto do pé, e a etiqueta sai ao lado dele; na elevação, à direita. Na barra, acima da linha dela.
-            var beside = run.GetLength() < 0.1 * from.DistanceTo(to) ? (view.RightDirection + view.UpDirection) * Paper(6) * view.Scale
+            var beside = run.GetLength() < 0.1 * from.DistanceTo(to) ? (view.RightDirection * Paper(6) + view.UpDirection * Paper(8)) * view.Scale
                 : category == BuiltInCategory.OST_StructuralColumnTags ? view.RightDirection * Paper(14) * view.Scale
                 : Above(run.Normalize());
             XYZ Above(XYZ along)
@@ -490,6 +493,9 @@ public static partial class SteelSheet
             FormSheet.Mark(doc, view, bar, type, from + (to - from) * at + beside, TagOrientation.Horizontal, warnings);
         }
     }
+
+    /// <summary>Contraventamento de fachada, e não de cobertura.</summary>
+    private static bool Steep(FamilyInstance bar) => ModelReader.EndsOf(bar) is var (a, z) && Math.Abs((z - a).Normalize().Z) > 0.3;
 
     private static bool Across(FamilyInstance bar, XYZ along) => ModelReader.EndsOf(bar) is var (a, z) && Math.Abs((z - a).Normalize().DotProduct(along)) < 0.02;
 
@@ -606,7 +612,7 @@ public static partial class SteelSheet
                 level.SetDatumExtentType(DatumEnds.End0, view, DatumExtentType.ViewSpecific);
                 level.SetDatumExtentType(DatumEnds.End1, view, DatumExtentType.ViewSpecific);
                 var at = InPlane(view, new XYZ(middle.X, middle.Y, level.ProjectElevation));
-                using var line = Line.CreateBound(at - view.RightDirection * (half + Paper(left.Contains(level.Id) ? 34 : 20) * view.Scale), at + view.RightDirection * (half + Paper(34) * view.Scale));
+                using var line = Line.CreateBound(at - view.RightDirection * (half + Paper(left.Contains(level.Id) ? 42 : 20) * view.Scale), at + view.RightDirection * (half + Paper(34) * view.Scale));
                 level.SetCurveInView(DatumExtentType.ViewSpecific, view, line);
                 foreach (var (end, x) in new[] { DatumEnds.End0, DatumEnds.End1 }.Zip(level.GetCurvesInView(DatumExtentType.ViewSpecific, view)[0] is var drawn
                     ? new[] { drawn.GetEndPoint(0), drawn.GetEndPoint(1) } : []))
