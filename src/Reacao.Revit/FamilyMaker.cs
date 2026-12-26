@@ -15,7 +15,7 @@ internal static class FamilyMaker
     /// <summary>O modelo de família de vigas e contraventamentos deste Revit; o nome segue o idioma da instalação.</summary>
     public static string? Template(Document doc) => Template(doc, ["*vigas e contraventamentos*.rft", "*beams and braces*.rft"]);
 
-    /// <summary>O primeiro modelo de família com um destes nomes, de preferência o métrico.</summary>
+    /// <summary>O primeiro modelo de família com um destes nomes, de preferência o métrico e o de nome mais curto: "adaptativo" e "com base em padrão" não aceitam extrusão.</summary>
     internal static string? Template(Document doc, string[] names)
     {
         var root = doc.Application.FamilyTemplatePath;
@@ -24,6 +24,7 @@ internal static class FamilyMaker
         var options = new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = true, MaxRecursionDepth = 3 };
         return names.SelectMany(p => Directory.EnumerateFiles(root, p, options))
             .OrderBy(f => !Path.GetFileName(f).Contains("métric", StringComparison.OrdinalIgnoreCase) && !Path.GetFileName(f).Contains("metric", StringComparison.OrdinalIgnoreCase))
+            .ThenBy(f => Path.GetFileName(f).Length)
             .FirstOrDefault();
     }
 
