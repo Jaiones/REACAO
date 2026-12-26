@@ -68,6 +68,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 result = Refuse(member, SteelDesignCode.Nbr8800, "FORA_DO_ALCANCE_DA_NORMA", $"Seção \"{member.Section.Name}\": {e.Message}");
             }
 
+            result = NegligibleAxialSlenderness(result, model.EffectiveDesign(member).Role);
             if (slack)
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "TIRANTE_SO_TRACAO", "Barra só de tração: a compressão das combinações (par de contraventamento frouxo mantido com metade da rigidez) não é verificada; N < 0 entra como zero.")).ToList() };
             if (pieceNote is not null)
@@ -473,6 +474,35 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             inner.ForcesAt(memberId, combination, x) is { } f ? Clip(f) : null;
 
         private static SectionForces Clip(SectionForces f) => f.N < 0 ? f with { N = 0 } : f;
+    }
+
+    /// <summary>Aproveitamento à força axial abaixo do qual a barra não trabalha como comprimida ou tracionada.</summary>
+    internal const double NegligibleAxial = 0.05;
+
+    /// <summary>
+    /// NBR 8800:2024, 5.2.8.1 e 5.3.7.1: os limites de 300 e 200 são recomendações para barras que trabalham tracionadas
+    /// ou comprimidas (o responsável fixa outros por 5.2.8.3 e 5.3.7.2). Com o limite da norma e a força axial abaixo de
+    /// 5% da resistente, só na viga (a força da ação de pórtico), a esbeltez sai das verificações e fica em nota com o
+    /// L/r. Pilar, diagonal, terça (que pode ser escora) e barra genérica seguem com o limite (decisão do João de 22/12:
+    /// o 200 vale para barra comprimida). Limite posto no critério continua reprovando.
+    /// </summary>
+    internal static MemberCheckResult NegligibleAxialSlenderness(MemberCheckResult result, MemberRole role)
+    {
+        if (role != MemberRole.Beam || result.Code != SteelDesignCode.Nbr8800 || result.Checks.FirstOrDefault(c => c.Id == "nbr8800.esbeltez") is not { Reference.Item: "5.3.7.1" or "5.2.8.1" } slender)
+            return result;
+        var compressed = slender.Reference.Item == "5.3.7.1";
+        var axial = result.Checks.Where(c => c.Id == (compressed ? "nbr8800.compressao" : "nbr8800.tracao")).ToList();
+        if (axial.Count == 0 || axial.Max(c => c.Utilization) >= NegligibleAxial)
+            return result;
+        var ratio = slender.Trail.Value;
+        var limit = compressed ? 200 : 300;
+        return result with
+        {
+            Checks = result.Checks.Where(c => !ReferenceEquals(c, slender)).ToList(),
+            Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "ESBELTEZ_FORCA_AXIAL_DESPREZIVEL",
+                $"L/r = {ratio:0.#} (recomendado até {limit}), mas a força axial de {(compressed ? "compressão" : "tração")} é desprezível (até {axial.Max(c => c.Utilization):P0} da resistente): a barra não trabalha {(compressed ? "comprimida" : "tracionada")} e a recomendação não reprova. Para exigir o limite, informe-o no critério.",
+                Nbr8800.Ref(slender.Reference.Item!))).ToList(),
+        };
     }
 
     /// <summary>Limite de esbeltez do critério (5.2.8.3 e 5.3.7.2); vazio, inválido ou não positivo = o recomendado pela norma.</summary>
