@@ -92,8 +92,8 @@ public sealed class ShedCraneTests(ITestOutputHelper output)
     public void Sem_passo_a_ponte_fica_so_nas_posicoes_criticas()
     {
         // Pedido da frente de testes: o passo de 1 m dava 116 posições e, com vento, as combinações da NBR 8681 passavam do
-        // limite. Sem passo: apoios a 0, 6, 12, 18 e 24 m, rodas a 0 e 2,5 m, curso 21,5 m. Roda sobre apoio: 0, 3,5, 6,
-        // 9,5, 12, 15,5, 18 e 21,5; momento máximo em cada vão (meio − 0,625 e meio − 1,875): 1,125, 2,375, 7,125, 8,375,
+        // limite. Sem passo: apoios a 0, 6, 12, 18 e 24 m, rodas a 0 e 2,5 m, curso 21,5 m. Roda 1 cm ao lado do apoio
+        // (cortante e reação máximas): 0,01, 3,49, 6,01, 9,49, 12,01, 15,49, 18,01 e 21,49; momento máximo em cada vão (meio − 0,625 e meio − 1,875): 1,125, 2,375, 7,125, 8,375,
         // 13,125, 14,375, 19,125 e 20,375. São 16 posições, com dois lados do trole e dois sentidos: 64 casos.
         var doc = ShedSweepTests.Shed(20, 6, 4, 8, 0.10, 0.5, crane: Crane() with { Step = null });
         var group = Assert.Single(doc.LoadGroups, g => g.Name == "Ponte");
