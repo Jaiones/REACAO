@@ -344,7 +344,7 @@ public sealed partial class OpenFoamViewModel : Document
 
     /// <summary>
     /// Troca os casos de vento gerados pelos casos com o Cp do OpenFOAM (F.5, <see cref="OpenFoamWindCases"/>), com os Cpi
-    /// do assistente de vento, num passo do desfazer. Os dados de vento passam a listar só as direções rodadas.
+    /// do assistente de vento, num passo do desfazer. As direções que não foram ao túnel ficam com os casos das tabelas.
     /// </summary>
     [RelayCommand]
     private void Apply()
@@ -361,6 +361,14 @@ public sealed partial class OpenFoamViewModel : Document
             var installation = Saved(_document.WindTunnel[0].Version);
             runs = _document.WindTunnel.Select(t => Saved(model, installation.Line, t)).ToList();
             g = OpenFoamWindCases.Generate(model, code, installation, runs, wind.Cpi);
+            // As direções dos dados de vento que não foram ao túnel seguem com os casos das tabelas.
+            var rest = wind.Directions.Where(a => runs.All(r => Math.Abs(r.Case.Direction - a) > 1e-6)).ToList();
+            if (rest.Count > 0 && model.Wind is { } settings)
+            {
+                model.Wind = settings with { Directions = rest };
+                var table = Reacao.Codes.Wind.WindCaseGenerator.Generate(model);
+                g = g with { Cases = [.. g.Cases, .. table.Cases], Warnings = [.. g.Warnings, .. table.Warnings] };
+            }
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {
@@ -368,7 +376,8 @@ public sealed partial class OpenFoamViewModel : Document
             return;
         }
 
-        _applyCases(WindEdits.ApplyGenerated(wind with { Directions = runs.Select(r => r.Case.Direction).ToList() }, g.Cases.Select(c => c.Case).ToList()));
+        var directions = wind.Directions.Concat(runs.Select(r => r.Case.Direction)).Distinct().Order().ToList();
+        _applyCases(WindEdits.ApplyGenerated(wind with { Directions = directions }, g.Cases.Select(c => c.Case).ToList()));
         Status = _l.Format("openfoam.applied", g.Cases.Count);
         Messages = string.Join(Environment.NewLine, g.Warnings);
     }
