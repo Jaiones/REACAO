@@ -14,6 +14,7 @@
   "stability.storeys": "Pavimentos (acima da base):",
   "stability.summary": "{0} linhas (combinações últimas por direção com força horizontal).",
   "stability.withImperfection": "Calculado com a imperfeição geométrica inicial.",
+  "stability.withImperfectionCases": "Imperfeições iniciais pelos casos de imperfeição do modelo, nas combinações últimas que os incluem.",
   "stability.withoutImperfection": "Sem imperfeição inicial: para os esforços últimos do aço, escolha o desaprumo h/333 (NBR 8800, 4.10.7).",
   "stability.reducedStiffness": "Há combinação acima de pequena deslocabilidade: use os esforços da 2ª ordem com EI e EA reduzidos a 80% (modificadores de rigidez das barras); a redução não é automática.",
   "stability.noLevels": "Sem pavimentos: o modelo não tem barras horizontais nem lajes acima da base.",
