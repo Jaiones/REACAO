@@ -36,6 +36,18 @@
             <TextBox Text="{Binding StructureMaterial}" Width="150" />
             <Button Content="{l:Tr underlays.structure.propose}" Command="{Binding ProposeStructureCommand}" />
           </StackPanel>
+          <!-- Paredes de vedação fora da estrutura (#1316 da frente IFC): um tipo por linha, marcado pela regra; trocar e propor de novo. -->
+          <StackPanel Spacing="4" IsVisible="{Binding HasWallTypes}" Margin="0,6,0,0">
+            <TextBlock Text="{l:Tr underlays.walls.title}" FontSize="12.5" FontWeight="SemiBold" />
+            <TextBlock Text="{l:Tr underlays.walls.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+            <ItemsControl ItemsSource="{Binding WallTypes}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="p:WallTypeChoice">
+                  <CheckBox Content="{Binding Label}" IsChecked="{Binding Included}" FontSize="12.5" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
         </StackPanel>
       </Border>
       <Border Background="{DynamicResource R.Bg2}" CornerRadius="6" Padding="12,8" IsVisible="{Binding HasPendingStoreys}">
