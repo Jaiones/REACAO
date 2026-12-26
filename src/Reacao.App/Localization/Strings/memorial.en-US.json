@@ -5,7 +5,7 @@
   "memorial.level.Summary": "Summary (client and authorities)",
   "memorial.level.Technical": "Technical (reviewer)",
   "memorial.level.Tutorial": "Tutorial (for study)",
-  "memorial.levels.hint": "Summary: data, criteria and utilization table. Technical: more actions and combinations and the governing check of each member in full. Tutorial: every check in full, comments and the example member of the analysis (stiffness matrix, displacements and forces).",
+  "memorial.levels.hint": "Summary: the essentials in a few pages (summary, pending items, criteria, figures and only the elements that fail, have pending items or are the most stressed), with the technical report attached if you want. Technical: more actions and combinations and the governing check of each member in full. Tutorial: every check in full, comments and the example member of the analysis (stiffness matrix, displacements and forces).",
   "memorial.example": "Example member",
   "memorial.example.hint": "Number of the member explained in the analysis; empty uses the most utilized one.",
   "memorial.generate": "Generate and open",
