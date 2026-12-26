@@ -1254,6 +1254,9 @@ public sealed class AnalysisModel
                 : (m.Modifiers ?? new StiffnessModifiers()) with { Torsion = (m.Modifiers?.Torsion ?? 1.0) * warping };
             var deformable = m.Length;
             cuts.Sort((x, y) => x.T.CompareTo(y.T));
+            // Viga paralela à linha dos nós (trechos rígidos iguais): o nó da malha na linha dos nós e o da borda sob o eixo
+            // físico caem no mesmo ponto da barra e dariam trecho de comprimento nulo. Fica o do eixo físico.
+            cuts = cuts.Where(c => c.Offset is not null || !cuts.Any(o => o.Offset is not null && Math.Abs(o.T - c.T) * length <= near)).ToList();
             var stations = new List<(double T, Node Node, Vector3? Offset)> { (0.0, m.Start, null) };
             stations.AddRange(cuts);
             stations.Add((1.0, m.End, null));
