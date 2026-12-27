@@ -94,10 +94,10 @@ public sealed partial class ConcreteMemberDesigner
         return new(m, detail, bottom, top, (top - bottom).Normalized(), At, list);
     }
 
-    private static double StockLengthOf(StructuralModel model, Member m)
+    private static (double Stock, double Step) BarLengthsOf(StructuralModel model, Member m)
     {
-        try { return ConcreteCriteria.For(model, m).StockLength; }
-        catch (FormatException) { return ConcreteCriteria.Default.StockLength; }
+        try { return ConcreteCriteria.For(model, m) is var c ? (c.StockLength, c.BarLengthStep) : default; }
+        catch (FormatException) { return (ConcreteCriteria.Default.StockLength, 0); }
     }
 
     private static double AggregateOf(StructuralModel model, Member m)
@@ -332,7 +332,8 @@ public sealed partial class ConcreteMemberDesigner
             m.StartPoint + ex * x + offStart + (offEnd - offStart) * (x / m.Length) + ey * (y - b / 2) + ez * (z - h / 2);
 
         var list = new List<RebarPlacement>();
-        var (aggregate, stock) = (AggregateOf(model, m), StockLengthOf(model, m));
+        var aggregate = AggregateOf(model, m);
+        var (stock, lengthStep) = BarLengthsOf(model, m);
         var concrete = new ConcreteDesignParameters(Fck(m.Material) ?? 25);
         // Apoio intermediário (outra viga de concreto alinhada no nó): as barras que chegam a ele passam sem gancho e
         // entram ℓb no vizinho; o vizinho faz o mesmo, e a sobreposição de 2ℓb ≥ ℓ0t emenda as duas sobre o apoio
@@ -513,6 +514,23 @@ public sealed partial class ConcreteMemberDesigner
 
                     if (skip)
                         continue;
+                    // Comprimento em múltiplo do critério: a ponta livre (sem gancho) se estende, sem sair da viga em que termina
+                    // nem passar da barra comercial. Barra com gancho nas duas pontas fica como está: a medida é a da gaiola.
+                    if (lengthStep > 0)
+                    {
+                        var exact = barTo - barFrom + (hookFrom ? legFrom : 0) + (hookTo ? legTo : 0);
+                        var more = Math.Ceiling(exact / lengthStep - 1e-6) * lengthStep - exact;
+                        var lowest = barFrom < 0 && neighbourStart is { } ns ? c - model.GetMember(ns).Length : c;
+                        var highest = m.Length - c + (barTo > m.Length && neighbourEnd is { } ne ? model.GetMember(ne).Length : 0);
+                        if (exact + more <= stock + 1e-9)
+                        {
+                            if (!hookTo && barTo + more <= highest + 1e-9)
+                                barTo += more;
+                            else if (!hookFrom && barFrom - more >= lowest - 1e-9)
+                                barFrom -= more;
+                        }
+                    }
+
                     var ys = Ys(layer);
                     var y = ys[slot];
                     var depth = c + t + phi / 2 + layer * (phiMax + gap) + (bottom ? cross.Bottom : cross.Top);

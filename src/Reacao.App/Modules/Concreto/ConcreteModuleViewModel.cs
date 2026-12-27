@@ -201,6 +201,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _slabMax = "";
     [ObservableProperty] private string _maxLayers = "";
     [ObservableProperty] private string _stockLength = "";
+    [ObservableProperty] private string _barLengthStep = "";
+    [ObservableProperty] private string _splitNegatives = "";
+    [ObservableProperty] private bool _fullBottomBars;
     [ObservableProperty] private string _slabNegativeReach = "";
     [ObservableProperty] private string _slabEdgeReach = "";
     [ObservableProperty] private string _beamSteelRatio = "";
@@ -277,6 +280,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         (Camber, SlabCamber) = (ByRole(ConcreteCriteriaKeys.Camber, columns: false) == "true", V(ConcreteCriteriaKeys.SlabCamber) == "true");
         MaxLayers = ByRole(ConcreteCriteriaKeys.MaxLayers, columns: false) ?? "";
         StockLength = ByRole(ConcreteCriteriaKeys.StockLength, columns: false) ?? "";
+        (BarLengthStep, SplitNegatives) = (Cm(ConcreteCriteriaKeys.BarLengthStep, false), Cm(ConcreteCriteriaKeys.SplitNegatives, false));
+        FullBottomBars = ByRole(ConcreteCriteriaKeys.FullBottomBars, columns: false) == "true";
         (SlabNegativeReach, SlabEdgeReach) = (V(ConcreteCriteriaKeys.SlabNegativeReach) ?? "", V(ConcreteCriteriaKeys.SlabEdgeReach) ?? "");
         (BeamSteelRatio, ColumnSteelRatio) = (ByRole(ConcreteCriteriaKeys.MaxSteelRatio, columns: false) ?? "", ByRole(ConcreteCriteriaKeys.MaxSteelRatio, columns: true) ?? "");
         static IReadOnlyList<double> Bars(string? list, IReadOnlyList<double> standard) => list is null ? standard
@@ -342,6 +347,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         beams[ConcreteCriteriaKeys.StirrupMinSpacing] = Text(Read(StirrupMin, 0.01));
         beams[ConcreteCriteriaKeys.MaxLayers] = Text(Read(MaxLayers));
         beams[ConcreteCriteriaKeys.StockLength] = Text(Read(StockLength));
+        beams[ConcreteCriteriaKeys.BarLengthStep] = Text(Read(BarLengthStep, 0.01));
+        beams[ConcreteCriteriaKeys.SplitNegatives] = Text(Read(SplitNegatives, 0.01));
+        beams[ConcreteCriteriaKeys.FullBottomBars] = FullBottomBars ? "true" : null;
         beams[ConcreteCriteriaKeys.StrutAngle] = Text(Read(StrutAngle));
         beams[ConcreteCriteriaKeys.Redistribution] = Text(Read(Redistribution));
         beams[ConcreteCriteriaKeys.Camber] = Camber ? "true" : null;

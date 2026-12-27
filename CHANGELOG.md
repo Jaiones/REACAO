@@ -86,6 +86,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 72. #1496: Pilares de concreto do último lance: refaça as barras e as folhas (no pilar mais largo que a viga do topo, as barras subiam fora da largura da viga, fora do concreto, e a ancoragem passava; agora desviam a 1:6 para dentro dela ou param no topo do pilar, e a verificação aponta quando a perna não basta).
 73. #1496: Blocos com estacas fora de polígono regular: verifique de novo e refaça as barras (com momento no pilar, o tirante de cada direção somava as estacas de um lado, mas as barras saem divididas por igual entre as filas de estacas, e a fila mais carregada ficava com menos aço do que pede; agora cada fila leva o tirante da pior).
 74. #1503: Sapatas de divisa e associadas: verifique de novo (sapata flexível na largura, com h menor que um terço de b menos o lado do pilar, passava pelo modelo de bielas da rígida, sem aviso; agora sai como não verificada até a altura subir).
+75. #1518: Vigas de concreto que terminam em pilar com mais de uns 30 cm na direção delas: refaça as barras e as folhas (a barra de cima pedida só em parte no apoio parava logo depois do eixo do pilar, sem gancho e sem ancoragem; agora vai à face de fora com gancho).
 
 ### Aço e estabilidade (v0.4)
 
@@ -245,6 +246,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Redistribuição do momento negativo das vigas contínuas nos pilares internos (NBR 6118, 14.6.4.3), com δ de 0,75 a 1, em Concreto > Configurações > Dimensionamento. Vazio segue a análise elástica.
 - Situação de incêndio (NBR 15200:2012) em vigas, pilares e lajes de concreto, com o tempo requerido de 30 a 180 min em Concreto > Configurações > Dimensionamento. Vem desligada; o que o método não cobre sai como não verificado (docs/limitacoes.md).
 - Vibração do piso (NBR 6118, 23.3): frequência natural das lajes com as vigas contra 1,2 vez a crítica do uso, digitada em Concreto > Configurações > Dimensionamento. Vem desligada.
+- Detalhamento das vigas de concreto: separar em duas a barra negativa pedida nos dois apoios, a partir de uma folga; barras de baixo sem corte; comprimento arredondado para um múltiplo. Em Concreto > Configurações > Detalhamento, desligados por padrão.
 - Laje que atende à flecha ganha um aviso, na tela e no memorial, quando passaria do limite se fissurasse com 2/3 do momento de fissuração. Essa fração também é critério, em Concreto > Configurações > Dimensionamento; vazio segue a NBR 6118.
 - Muro de arrimo: fatores mínimos ao tombamento e ao deslizamento digitados na tela (padrão 2,0 e 1,5).
 - Concreto > Configurações > Detalhamento: comprimento comercial da barra (padrão 12 m) e alcance mínimo dos negativos das lajes (padrão 0,25 e 0,20 do vão).
