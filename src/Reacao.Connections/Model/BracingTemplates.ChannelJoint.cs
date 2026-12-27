@@ -230,6 +230,60 @@ public static partial class BracingTemplates
         return (web > 0.0025 ? Math.Max(thin, Math.Floor(chord * 1000 + 1e-9)) : thin) / 1000;
     }
 
+    /// <summary>
+    /// Excentricidade do cordão da barra de alma no nó gravado (m) e o módulo elástico dela à flexão no plano da treliça (m³):
+    /// o trecho da borda das abas do banzo que a faixa da barra cobre, recortado pelos planos de corte gravados, e a distância
+    /// do meio dele ao eixo da barra (conferência da Testes, 26/12: 26 mm na diagonal do nó junto ao apoio do galpão IBLab).
+    /// Nulo sem o retângulo envolvente.
+    /// </summary>
+    public static (double Eccentricity, double Modulus)? ChannelEccentricity(StructuralModel model, GenericConnection c, Member web)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        ArgumentNullException.ThrowIfNull(web);
+        if (model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } chord || Span(chord) is not { } cs
+            || Math.Abs(cs.Lo + cs.Hi) < 1e-4 || Span(web) is not { } s)
+        {
+            return null;
+        }
+
+        var node = model.Nodes.First(n => n.Id == c.Node);
+        var origin = new Vector3(node.X, node.Y, node.Z);
+        var (x, y) = (Direction(chord, c.Node), WebNormal(chord) * Math.Sign(cs.Lo + cs.Hi));
+        var tip = y * Math.Max(Math.Abs(cs.Lo), Math.Abs(cs.Hi));
+        var (d, n) = (Direction(web, c.Node), WebNormal(web));
+        double At(double e) => Vector3.Dot(d * (Vector3.Dot(tip - n * e, y) / Vector3.Dot(d, y)) + n * e, x);
+        var (lo, hi) = (Math.Min(At(s.Lo), At(s.Hi)), Math.Max(At(s.Lo), At(s.Hi)));
+        foreach (var cut in c.Operations.OfType<CutOperation>().Where(o => o.Member == web.Id && o.Part is { } p && p > 0))
+        {
+            if (c.Operations.OfType<ReferencePlaneOperation>().FirstOrDefault(p => p.Id == cut.Part) is not { } plane)
+            {
+                continue;
+            }
+
+            var f = ConnectionGeometry.Frame(model, c.Node, plane.At);
+            var normal = Vector3.Dot(f.N, d) < 0 ? f.N * -1 : f.N;
+            // Fica onde (p − O)·N ≥ folga, com p na borda das abas.
+            var (k, m0) = (Vector3.Dot(normal, x), Vector3.Dot(origin + tip - f.Origin, normal) - cut.Distance);
+            if (Math.Abs(k) < 1e-9)
+            {
+                continue;
+            }
+
+            (lo, hi) = k > 0 ? (Math.Max(lo, -m0 / k), hi) : (lo, Math.Min(hi, -m0 / k));
+        }
+
+        if (hi <= lo)
+        {
+            return null;
+        }
+
+        var mid = tip + x * ((lo + hi) / 2);
+        var e = (mid - d * Vector3.Dot(mid, d)).Length;
+        var inertia = Math.Min(web.Section.InertiaY, web.Section.InertiaZ);
+        return (e, inertia / Math.Max(Math.Abs(s.Lo), Math.Abs(s.Hi)));
+    }
+
     /// <summary>Raio interno de dobra do perfil formado a frio (m), do catálogo; nulo sem ele.</summary>
     private static double? InnerRadius(Member m) => m.Section.Profile is { } r
         && ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == r.Catalog) is { } catalog && catalog.TryFind(r.Designation, out var p)

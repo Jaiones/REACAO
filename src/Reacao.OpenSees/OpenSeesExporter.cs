@@ -1127,7 +1127,7 @@ public static partial class OpenSeesExporter
 
                 if (f.Twist != 1)
                 {
-                    Block("casca com torção reduzida (laje nervurada em duas direções)", "A seção elástica de casca do OpenSees é isotrópica na flexão; confira a nervurada pela grelha das nervuras.", me);
+                    Block("casca com torção reduzida (laje nervurada em duas direções ou com fator de torção)", "A seção elástica de casca do OpenSees é isotrópica na flexão; confira a nervurada pela grelha das nervuras.", me);
                 }
 
                 if (s.FoundationModulus > 0 && s.FoundationContact != FoundationContact.Both)

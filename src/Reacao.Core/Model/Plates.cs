@@ -55,6 +55,20 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
     /// </summary>
     public double StiffnessFactor { get; init; } = 1;
 
+    /// <summary>
+    /// Fator da rigidez à torção da casca da laje (o termo de Mxy), sobre o de <see cref="StiffnessFactor"/> (formato 55,
+    /// ADR 0278): entre 0 e 1, padrão 1. A laje com menos torção leva mais momento às direções das barras e desce mais. Não
+    /// vale na laje de nervuras em barras, e a nervurada em duas direções já tem a torção dela.
+    /// </summary>
+    public double TwistFactor { get; init; } = 1;
+
+    /// <summary>
+    /// Laje apoiada nas vigas e nas paredes, sem continuidade com elas nem com a laje vizinha (formato 56, ADR 0279): a borda
+    /// acompanha o deslocamento do apoio e gira livre. Padrão falso, a laje contínua. Não vale na laje de nervuras em barras,
+    /// que tem o <see cref="SlabSystem.PinnedRibs"/>, nem na que se apoia numa linha só (balanço).
+    /// </summary>
+    public bool Hinged { get; init; }
+
     /// <summary>Cabos de pós-tração (formato 35, ADR 0259), só na laje; nulo = nenhum.</summary>
     public IReadOnlyList<SlabTendon>? Tendons { get; init; }
 
@@ -90,6 +104,11 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
             errors.Add($"Placa {Id}: o fator de rigidez à flexão vai de 0 (exclusive) a 1.");
         }
 
+        if (!(TwistFactor > 0 && TwistFactor <= 1))
+        {
+            errors.Add($"Placa {Id}: o fator de rigidez à torção vai de 0 (exclusive) a 1.");
+        }
+
         if (MeshSize <= 0)
         {
             errors.Add($"Placa {Id}: o tamanho da malha precisa ser maior que zero.");
@@ -110,6 +129,11 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
         if (Kind != PlateKind.Slab && Tendons is { Count: > 0 })
         {
             errors.Add($"Placa {Id}: cabo de protensão só vale na laje.");
+        }
+
+        if (Hinged && (Kind != PlateKind.Slab || Tendons is { Count: > 0 }))
+        {
+            errors.Add($"Placa {Id}: borda apoiada sem continuidade só vale na laje sem cabos de protensão.");
         }
 
         // Contorno ou malha na unidade errada: sem este limite, o cálculo fica sem memória em vez de avisar.

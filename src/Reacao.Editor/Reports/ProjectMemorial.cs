@@ -625,6 +625,10 @@ public static partial class ProjectMemorial
         };
     }
 
+    private static string DeflectionText(SlabServiceRow r) => $"{N(r.Deflection * 1000, "0.0")} / {N(r.DeflectionLimit * 1000, "0.0")}"
+        + (r.Camber > 0 ? $"; contraflecha {N(r.Camber * 1000, "0.#")}" : "")
+        + (r.WallDeflection is { } wall ? $"; depois da parede {N(wall * 1000, "0.0")} / {N(r.WallLimit!.Value * 1000, "0.0")}" : "");
+
     /// <summary>Lajes maciças, nervuradas e punção (as mesmas contas da tela do concreto, <see cref="SlabChecks"/>).</summary>
     private static MemorialChapter? Slabs(StructuralModel model, ResultSet set)
     {
@@ -654,11 +658,11 @@ public static partial class ProjectMemorial
         if (service.Count > 0)
         {
             tables.Add(new MemorialTable("Lajes maciças: flecha (17.3.2.1, Tabela 13.3) e abertura de fissuras (17.3.3.2, Tabela 13.4)",
-                ["Laje", "ℓx (m)", "Flecha elástica (mm)", "Branson", "Fluência", "Flecha total / limite (mm)", "Ma quase perm. / freq. (kN·m/m)", "φ (mm)", "wk / limite (mm)", "Situação"],
+                ["Laje", "ℓx (m)", "Flecha elástica (mm)", "Fissuração", "Fluência", "Flecha total / limite (mm)", "Ma quase perm. / freq. (kN·m/m)", "φ (mm)", "wk / limite (mm)", "Situação"],
                 service.Select(r => (IReadOnlyList<string>)(r.Error is { } e
                     ? [Slab(r.Plate, r.Name), "", "", "", "", "", "", "", "", e]
                     : [Slab(r.Plate, r.Name), N(r.Lx), N(r.ElasticDeflection * 1000, "0.0"), N(r.StiffnessFactor),
-                        N(r.CreepFactor), $"{N(r.Deflection * 1000, "0.0")} / {N(r.DeflectionLimit * 1000, "0.0")}",
+                        N(r.CreepFactor), DeflectionText(r),
                         $"{N(r.MaQuasiPermanent)} / {N(r.MaFrequent)}", N(r.Diameter * 1000, "0.#"),
                         $"{N(r.Wk * 1000, "0.00")} / {N(r.WkLimit * 1000, "0.0")}", r.Ok ? "atende" : "NÃO ATENDE"])).ToList())
             {
@@ -683,11 +687,11 @@ public static partial class ProjectMemorial
         if (ribbedService.Count > 0)
         {
             tables.Add(new MemorialTable("Lajes nervuradas, treliçadas e de vigota: flecha (17.3.2.1, Tabela 13.3) e fissuras (17.3.3.2) da nervura como viga T",
-                ["Laje", "ℓx (m)", "Flecha elástica (mm)", "Branson", "Fluência", "Flecha total / limite (mm)", "Ma quase perm. / freq. (kN·m por nervura)", "φ (mm)", "wk / limite (mm)", "Situação"],
+                ["Laje", "ℓx (m)", "Flecha elástica (mm)", "Fissuração", "Fluência", "Flecha total / limite (mm)", "Ma quase perm. / freq. (kN·m por nervura)", "φ (mm)", "wk / limite (mm)", "Situação"],
                 ribbedService.Select(r => (IReadOnlyList<string>)(r.Error is { } e
                     ? [Slab(r.Plate, r.Name), "", "", "", "", "", "", "", "", e]
                     : [Slab(r.Plate, r.Name), N(r.Lx), N(r.ElasticDeflection * 1000, "0.0"), N(r.StiffnessFactor),
-                        N(r.CreepFactor), $"{N(r.Deflection * 1000, "0.0")} / {N(r.DeflectionLimit * 1000, "0.0")}",
+                        N(r.CreepFactor), DeflectionText(r),
                         $"{N(r.MaQuasiPermanent)} / {N(r.MaFrequent)}", N(r.Diameter * 1000, "0.#"),
                         $"{N(r.Wk * 1000, "0.00")} / {N(r.WkLimit * 1000, "0.0")}", r.Ok ? "atende" : "NÃO ATENDE"])).ToList())
             {
@@ -736,7 +740,11 @@ public static partial class ProjectMemorial
         }
 
         return new MemorialChapter("Lajes e punção",
-            ["Lajes de concreto pela NBR 6118:2023: maciças pelos esforços das cascas da malha, nervuradas pela nervura em T e punção nos pilares que apoiam a laje direto."],
+            ["Lajes de concreto pela NBR 6118:2023: maciças pelos esforços das cascas da malha, nervuradas pela nervura em T e punção nos pilares que apoiam a laje direto.",
+                .. model.Plates.Where(p => p.Kind == PlateKind.Slab && p.TwistFactor < 1).GroupBy(p => p.TwistFactor).OrderBy(g => g.Key)
+                    .Select(g => $"Rigidez à torção reduzida no cálculo, fator {N(g.Key)}: {string.Join(", ", g.Select(p => Slab(p.Id, p.Name)))}."),
+                .. model.Plates.Where(p => p.Hinged).ToList() is { Count: > 0 } hinged
+                    ? (string[])[$"Apoiadas nas vigas e paredes sem continuidade no cálculo (a borda gira livre; a armadura negativa ali é a mínima): {string.Join(", ", hinged.Select(p => Slab(p.Id, p.Name)))}."] : []],
             tables)
         {
             Norms = [new NormReference("ABNT NBR 6118", "2023", "19.3.3.2"), new NormReference("ABNT NBR 6118", "2023", "19.5"),

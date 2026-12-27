@@ -165,14 +165,14 @@ public static partial class FoundationDesigner
                 // shortcut: sapata isolada só centrada no pilar; deslocada vira divisa ou associada; tratar a excentricidade quando a tela pedir.
                 if (Math.Abs(oa) > 1e-6 || Math.Abs(ob) > 1e-6)
                     return new(node, null, [], [new(CriteriaIssueKind.Error, "SAPATA_DESLOCADA", "Sapata isolada fora do centro do pilar: use sapata de divisa ou associada.")]);
-                return Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value) { Weight = WeightOf(f), SoilFriction = f.SoilFriction, PlainConcreteAllowed = !seismic }, loads);
+                return Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value) { Weight = WeightOf(f) + Pedestal(loads), SoilFriction = f.SoilFriction, PlainConcreteAllowed = !seismic }, loads);
 
             case FoundationKind.PileCap:
                 // Estacas a partir do centro do pilar (o centro do bloco fica a (oa, ob) dele).
                 var piles = f.Piles!.Select(p => (X: p.X + oa, Y: p.Y + ob)).ToArray();
                 return Regular(piles) is { } polygon
                     ? PileCapCheck(node, new PileCapData(piles.Length, polygon.Radius, polygon.Start, f.H, column.Ap, column.Bp, f.PileDiameter!.Value,
-                        f.PileCapacity!.Value, f.Cover, fck) { Weight = WeightOf(f) }, loads)
+                        f.PileCapacity!.Value, f.Cover, fck) { Weight = WeightOf(f) + Pedestal(loads) }, loads)
                     : PileCapAnyLayout(node, f, piles, column, fck, loads);
         }
 
@@ -191,7 +191,7 @@ public static partial class FoundationDesigner
         var (p1a, p1b) = (-oa, -ob);
         var (p2a, p2b) = (p1a + (p2.X - p1.X) * cos + (p2.Y - p1.Y) * sin, p1b - (p2.X - p1.X) * sin + (p2.Y - p1.Y) * cos);
         var soil = f.SoilPressure!.Value;
-        var weight = WeightOf(f);
+        var weight = WeightOf(f) + Pedestal(loads);
         // A associada fica com todas: o pilar 1 tracionado com o 2 comprimido é o caso de maior excentricidade.
         var combined = f.Kind == FoundationKind.CombinedFooting;
         var service = loads.Where(l => !l.Ultimate && (combined || l.N > 0)).ToList();
@@ -254,7 +254,7 @@ public static partial class FoundationDesigner
             // ELU: R1d como no serviço; a sapata são dois balanços a partir da viga (tirante transversal pelas bielas,
             // 22.6.3, com a largura do pilar no lugar da viga) e a compressão junto ao pilar em três faces (22.6.2.2).
             // A viga alavanca leva Md = N1d·e + |M| e Vd = R1d − N1d (fica como pendência: a seção dela não está aqui).
-            var edgeUltimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
+            var edgeUltimate = loads.Where(l => l.Ultimate).Select(OnStruts).Where(l => l.N > 0).ToList();
             var edgeNotes = new List<CriteriaIssue>();
             if (edgeUltimate.Count == 0)
                 edgeNotes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão: a sapata e a viga alavanca não foram verificadas."));
@@ -419,7 +419,7 @@ public static partial class FoundationDesigner
             var (ma, mb) = l.AtBase(f.H);
             // N no pilar (origem) e não no centroide: Mx += −N·cy, My += −N·cx.
             // O peso do bloco atua no centroide das estacas; só em serviço (no ELU as bielas levam só a carga do pilar).
-            var w = l.Ultimate ? 0 : WeightOf(f);
+            var w = l.Ultimate ? 0 : WeightOf(f) + l.PedestalWeight;
             try { return PileCap.Reactions(piles, l.N + w, mb - l.N * cy, ma - l.N * cx); }
             catch (ArgumentException) { return null; }
         }
@@ -442,7 +442,7 @@ public static partial class FoundationDesigner
 
         if (UpliftNote(loads) is { } uplift)
             notes.Add(uplift);
-        var ultimate = loads.Where(l => l.Ultimate && l.N > 0).ToList();
+        var ultimate = loads.Where(l => l.Ultimate).Select(OnStruts).Where(l => l.N > 0).ToList();
         if (ultimate.Count == 0)
         {
             notes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));

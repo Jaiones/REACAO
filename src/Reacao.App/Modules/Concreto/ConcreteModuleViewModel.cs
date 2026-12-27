@@ -57,6 +57,73 @@ public sealed partial class LibraryRow(double diameter, bool beam, bool column, 
     [ObservableProperty] private bool _slab = slab;
 }
 
+/// <summary>Linha de um pavimento: f_ck em MPa e cobrimento em mm. Em branco não muda; a dica mostra o que vale.</summary>
+public sealed partial class LevelRow : ObservableObject
+{
+    private readonly (string, string, string, string, string) _loaded;
+
+    public LevelRow(ConcreteLevel level, ModelDocument d, Localizer l)
+    {
+        Level = level;
+        string Text(double? v, double factor = 1) => v is { } x ? (x * factor).ToString("0.##", l.Culture) : "";
+        string Hint(bool mixed) => l[mixed ? "concreteModule.levels.mixed" : "concreteModule.levels.criterion"];
+        var (beams, columns) = (level.Beams.Select(id => d.Members[id].Material), level.Columns.Select(id => d.Members[id].Material));
+        (BeamFck, ColumnFck, SlabFck) = (Text(ConcreteLevelEdits.Fck(beams)), Text(ConcreteLevelEdits.Fck(columns)), Text(ConcreteLevelEdits.Fck(level.Slabs.Select(id => d.Plates[id].Material))));
+        (BeamCover, ColumnCover) = (Text(ConcreteLevelEdits.OwnCover(d, level.Beams), 1000), Text(ConcreteLevelEdits.OwnCover(d, level.Columns), 1000));
+        MixedHint = Hint(true);
+        (BeamCoverHint, ColumnCoverHint) = (Hint(ConcreteLevelEdits.MixedCover(d, level.Beams)), Hint(ConcreteLevelEdits.MixedCover(d, level.Columns)));
+        _loaded = Values;
+    }
+
+    public ConcreteLevel Level { get; }
+
+    public string Name => Level.Name;
+
+    public bool HasBeams => Level.Beams.Count > 0;
+
+    public bool HasColumns => Level.Columns.Count > 0;
+
+    public bool HasSlabs => Level.Slabs.Count > 0;
+
+    public string MixedHint { get; }
+
+    public string BeamCoverHint { get; }
+
+    public string ColumnCoverHint { get; }
+
+    [ObservableProperty] private string _beamFck = "";
+    [ObservableProperty] private string _columnFck = "";
+    [ObservableProperty] private string _slabFck = "";
+    [ObservableProperty] private string _beamCover = "";
+    [ObservableProperty] private string _columnCover = "";
+
+    private (string, string, string, string, string) Values => (BeamFck, ColumnFck, SlabFck, BeamCover, ColumnCover);
+
+    /// <summary>O que o usuário mudou na linha; nulo sem mudança. Valor fora da faixa gera <see cref="FormatException"/>.</summary>
+    public ConcreteLevelChange? Change(string error)
+    {
+        if (Values == _loaded)
+            return null;
+        double? Number(string text, string before, double min, double max, double? empty)
+        {
+            if (text == before)
+                return null;
+            if (string.IsNullOrWhiteSpace(text))
+                return empty;
+            return double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v >= min && v <= max
+                ? v : throw new FormatException(string.Format(CultureInfo.CurrentCulture, error, Name));
+        }
+
+        double? Fck(string text, string before) => Number(text, before, 20, 90, null);
+        double? Cover(string text, string before) => Number(text, before, 5, 200, 0) / 1000;
+        return new ConcreteLevelChange(Level)
+        {
+            BeamFck = Fck(BeamFck, _loaded.Item1), ColumnFck = Fck(ColumnFck, _loaded.Item2), SlabFck = Fck(SlabFck, _loaded.Item3),
+            BeamCover = Cover(BeamCover, _loaded.Item4), ColumnCover = Cover(ColumnCover, _loaded.Item5),
+        };
+    }
+}
+
 /// <summary>
 /// Módulo Concreto em janela própria (molde da ADR 0100), no jeito do Eberick: a aba Elemento mostra a seção da viga ou
 /// do pilar com os esforços, deixa editar as armaduras adotadas e traz os cortes, as dobras, os estribos e a lista de
@@ -97,14 +164,41 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private bool _hasBeamCriteria;
     [ObservableProperty] private bool _hasColumnCriteria;
     [ObservableProperty] private string _deflection = "";
+    [ObservableProperty] private string _wallDeflection = "";
+    [ObservableProperty] private string _slabDeflection = "";
+    [ObservableProperty] private string _longTermAge = "";
+    [ObservableProperty] private string _fixedCreep = "";
+    [ObservableProperty] private string _strutAngle = "";
+    [ObservableProperty] private string _redistribution = "";
+    [ObservableProperty] private bool _camber;
+    [ObservableProperty] private bool _slabCamber;
+    [ObservableProperty] private string _slabTwist = "";
+    [ObservableProperty] private bool? _slabHinged = false;
+    [ObservableProperty] private string _slabWallDeflection = "";
+    [ObservableProperty] private bool _slabCriticalSection;
     [ObservableProperty] private bool _rigorous;
     [ObservableProperty] private string _humidity = "70";
     [ObservableProperty] private string _loadingAge = "30";
     [ObservableProperty] private string _aggregate = "19";
     [ObservableProperty] private string _stirrup = "5";
     [ObservableProperty] private string _columnStirrup = "5";
+    // Preferências de escolha das barras: espaçamentos em cm, taxa em %; em branco vale o padrão.
+    [ObservableProperty] private string _stirrupStep = "";
+    [ObservableProperty] private string _columnStirrupStep = "";
+    [ObservableProperty] private string _slabStep = "";
+    [ObservableProperty] private string _stirrupMin = "";
+    [ObservableProperty] private string _slabMin = "";
+    [ObservableProperty] private string _stirrupMax = "";
+    [ObservableProperty] private string _columnStirrupMax = "";
+    [ObservableProperty] private string _slabMax = "";
+    [ObservableProperty] private string _maxLayers = "";
+    [ObservableProperty] private string _beamSteelRatio = "";
+    [ObservableProperty] private string _columnSteelRatio = "";
     [ObservableProperty] private bool _pDelta;
     [ObservableProperty] private bool _physicalNonlinearity;
+    [ObservableProperty] private string _beamStiffness = "";
+    [ObservableProperty] private string _columnStiffness = "";
+    [ObservableProperty] private string _slabStiffness = "";
     [ObservableProperty] private bool _reducedTorsion;
     [ObservableProperty] private bool _imperfection;
     [ObservableProperty] private int _imperfectionDirection;
@@ -113,6 +207,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private bool _canLink;
 
     public ObservableCollection<LibraryRow> LibraryRows { get; } = [];
+
+    /// <summary>Pavimentos com concreto, de baixo para cima.</summary>
+    public ObservableCollection<LevelRow> LevelRows { get; } = [];
 
     /// <summary>θ1 = 1/(100·√H) entre 1/300 e 1/200 (11.3.3.4.1), com H a altura do modelo; o inverso vai para o cálculo.</summary>
     public string ImperfectionText => _l.Format("concreteModule.imperfection.ratio", ImperfectionRatio().ToString("0", _l.Culture));
@@ -145,12 +242,27 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         SlabCover = V(ConcreteCriteriaKeys.SlabCover) is { } own ? (own == "0" ? "" : Mm(own))
             : Mm(criteria.FirstOrDefault()?.Options?.GetValueOrDefault(ConcreteCriteriaKeys.Cover));
         Deflection = ConcreteSettingsEdits.BeamDeflection(_document)?.ToString("0.#", CultureInfo.CurrentCulture) ?? "";
+        WallDeflection = ConcreteSettingsEdits.BeamDeflection(_document, afterWall: true)?.ToString("0.#", CultureInfo.CurrentCulture) ?? "";
         Rigorous = bool.TryParse(V(ConcreteCriteriaKeys.RigorousControl), out var r) && r;
         Humidity = V(ConcreteCriteriaKeys.Humidity) ?? "70";
         LoadingAge = V(ConcreteCriteriaKeys.LoadingAge) ?? "30";
         Aggregate = Mm(V(ConcreteCriteriaKeys.Aggregate)) is { Length: > 0 } a ? a : "19";
         string StirrupOf(bool columns) => Mm(ByRole(ConcreteCriteriaKeys.StirrupDiameter, columns)) is { Length: > 0 } s ? s : "5";
         (Stirrup, ColumnStirrup) = (StirrupOf(columns: false), StirrupOf(columns: true));
+        string Cm(string key, bool? columns = null) => Mm(columns is { } c ? ByRole(key, c) : V(key)) is { Length: > 0 } mm
+            ? (double.Parse(mm, CultureInfo.CurrentCulture) / 10).ToString("0.##", CultureInfo.CurrentCulture) : "";
+        (StirrupStep, ColumnStirrupStep, SlabStep) = (Cm(ConcreteCriteriaKeys.StirrupSpacingStep, false), Cm(ConcreteCriteriaKeys.StirrupSpacingStep, true), Cm(ConcreteCriteriaKeys.SlabSpacingStep));
+        (StirrupMin, SlabMin) = (Cm(ConcreteCriteriaKeys.StirrupMinSpacing, false), Cm(ConcreteCriteriaKeys.SlabMinSpacing));
+        (StirrupMax, ColumnStirrupMax, SlabMax) = (Cm(ConcreteCriteriaKeys.StirrupMaxSpacing, false), Cm(ConcreteCriteriaKeys.StirrupMaxSpacing, true), Cm(ConcreteCriteriaKeys.SlabMaxSpacing));
+        (SlabDeflection, SlabWallDeflection) = (V(ConcreteCriteriaKeys.SlabDeflection) ?? "", V(ConcreteCriteriaKeys.SlabWallDeflection) ?? "");
+        LongTermAge = V(ConcreteCriteriaKeys.LongTermLoadingMonths) ?? "";
+        SlabCriticalSection = V(ConcreteCriteriaKeys.SlabCriticalSection) == "true";
+        FixedCreep = V(ConcreteCriteriaKeys.FixedCreep) ?? "";
+        Redistribution = ByRole(ConcreteCriteriaKeys.Redistribution, columns: false) ?? "";
+        StrutAngle = ByRole(ConcreteCriteriaKeys.StrutAngle, columns: false) ?? "";
+        (Camber, SlabCamber) = (ByRole(ConcreteCriteriaKeys.Camber, columns: false) == "true", V(ConcreteCriteriaKeys.SlabCamber) == "true");
+        MaxLayers = ByRole(ConcreteCriteriaKeys.MaxLayers, columns: false) ?? "";
+        (BeamSteelRatio, ColumnSteelRatio) = (ByRole(ConcreteCriteriaKeys.MaxSteelRatio, columns: false) ?? "", ByRole(ConcreteCriteriaKeys.MaxSteelRatio, columns: true) ?? "");
         static IReadOnlyList<double> Bars(string? list, IReadOnlyList<double> standard) => list is null ? standard
             : [.. list.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Select(x => double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var mm) ? mm / 1000 : 0)];
@@ -163,19 +275,33 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             LibraryRows.Add(new LibraryRow(d, In(beamBars) && d >= 0.008, In(columnBars) && d >= 0.010, In(slabBars) && d <= 0.020));
         }
 
+        LevelRows.Clear();
+        foreach (var level in ConcreteLevelEdits.Levels(_document))
+            LevelRows.Add(new LevelRow(level, _document, _l));
+
         PDelta = _document.Analysis.PDelta.Enabled;
-        PhysicalNonlinearity = ConcreteSettingsEdits.HasPhysicalNonlinearity(_document);
+        var stiffness = ConcreteSettingsEdits.Stiffness(_document);
+        PhysicalNonlinearity = stiffness is not null;
+        var standard = new ConcreteStiffness();
+        string Factor(double? value, double usual) => value is { } v && v != usual ? v.ToString("0.###", CultureInfo.CurrentCulture) : "";
+        (BeamStiffness, ColumnStiffness, SlabStiffness) = (Factor(stiffness?.Beam, standard.Beam), Factor(stiffness?.Column, standard.Column), Factor(stiffness?.Slab, standard.Slab));
+        _loadedStiffness = (PhysicalNonlinearity, BeamStiffness, ColumnStiffness, SlabStiffness);
         ReducedTorsion = ConcreteSettingsEdits.HasReducedBeamTorsion(_document);
+        SlabTwist = _loadedTwist = ConcreteSettingsEdits.SlabTwist(_document) is { } twist && twist < 1 ? twist.ToString("0.##", CultureInfo.CurrentCulture) : "";
+        SlabHinged = _loadedHinged = ConcreteSettingsEdits.HingedSlabs(_document);
         Imperfection = _document.Analysis.Imperfection is not null;
         ImperfectionDirection = _document.Analysis.Imperfection is { } imp && Math.Abs(imp.Y) > Math.Abs(imp.X) ? 1 : 0;
         OnPropertyChanged(nameof(ImperfectionText));
-        (_loadedValues, _loadedDeflection, _loadedImperfection) = (SettingsValues(), Deflection, (Imperfection, ImperfectionDirection));
+        (_loadedValues, _loadedDeflection, _loadedImperfection) = (SettingsValues(), (Deflection, WallDeflection), (Imperfection, ImperfectionDirection));
         _loading = false;
     }
 
     // O que a tela mostrava ao abrir: gravar sem mudar nada não reescreve o critério nem o desaprumo do arquivo.
     private SettingsSet _loadedValues = new([], [], []);
-    private string _loadedDeflection = "";
+    private string _loadedTwist = "";
+    private bool? _loadedHinged = false;
+    private (bool On, string Beam, string Column, string Slab) _loadedStiffness;
+    private (string Total, string Wall) _loadedDeflection = ("", "");
     private (bool On, int Direction) _loadedImperfection;
 
     // Opções de todos os critérios de concreto, as só dos pilares e as só das vigas e demais barras.
@@ -187,12 +313,21 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             string.IsNullOrWhiteSpace(text) ? null
             : double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v * scale : double.NaN;
         string? Text(double? v) => v?.ToString("G6", CultureInfo.InvariantCulture);
-        Dictionary<string, string?> Role(string cover, string stirrup, IEnumerable<LibraryRow> bars) => new()
+        Dictionary<string, string?> Role(string cover, string stirrup, IEnumerable<LibraryRow> bars, string step, string max, string ratio) => new()
         {
             [ConcreteCriteriaKeys.Cover] = Text(Read(cover, 0.001)),
             [ConcreteCriteriaKeys.StirrupDiameter] = Text(Read(stirrup, 0.001)),
             [ConcreteCriteriaKeys.BarDiameters] = List(bars),
+            [ConcreteCriteriaKeys.StirrupSpacingStep] = Text(Read(step, 0.01)),
+            [ConcreteCriteriaKeys.StirrupMaxSpacing] = Text(Read(max, 0.01)),
+            [ConcreteCriteriaKeys.MaxSteelRatio] = Text(Read(ratio)),
         };
+        var beams = Role(Cover, Stirrup, LibraryRows.Where(r => r.Beam), StirrupStep, StirrupMax, BeamSteelRatio);
+        beams[ConcreteCriteriaKeys.StirrupMinSpacing] = Text(Read(StirrupMin, 0.01));
+        beams[ConcreteCriteriaKeys.MaxLayers] = Text(Read(MaxLayers));
+        beams[ConcreteCriteriaKeys.StrutAngle] = Text(Read(StrutAngle));
+        beams[ConcreteCriteriaKeys.Redistribution] = Text(Read(Redistribution));
+        beams[ConcreteCriteriaKeys.Camber] = Camber ? "true" : null;
         static string List(IEnumerable<LibraryRow> rows) => string.Join(";", rows.Select(r => (r.Diameter * 1000).ToString("0.#", CultureInfo.InvariantCulture)));
         return new(new Dictionary<string, string?>
         {
@@ -203,7 +338,16 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.Aggregate] = Text(Read(Aggregate, 0.001)),
             [ConcreteCriteriaKeys.SlabCover] = Text(Read(SlabCover, 0.001)) ?? "0",
             [ConcreteCriteriaKeys.SlabBarDiameters] = List(LibraryRows.Where(r => r.Slab)),
-        }, Role(ColumnCover, ColumnStirrup, LibraryRows.Where(r => r.Column)), Role(Cover, Stirrup, LibraryRows.Where(r => r.Beam)));
+            [ConcreteCriteriaKeys.LongTermLoadingMonths] = Text(Read(LongTermAge)),
+            [ConcreteCriteriaKeys.SlabDeflection] = Text(Read(SlabDeflection)),
+            [ConcreteCriteriaKeys.SlabWallDeflection] = Text(Read(SlabWallDeflection)),
+            [ConcreteCriteriaKeys.SlabCriticalSection] = SlabCriticalSection ? "true" : null,
+            [ConcreteCriteriaKeys.FixedCreep] = Text(Read(FixedCreep)),
+            [ConcreteCriteriaKeys.SlabCamber] = SlabCamber ? "true" : null,
+            [ConcreteCriteriaKeys.SlabSpacingStep] = Text(Read(SlabStep, 0.01)),
+            [ConcreteCriteriaKeys.SlabMinSpacing] = Text(Read(SlabMin, 0.01)),
+            [ConcreteCriteriaKeys.SlabMaxSpacing] = Text(Read(SlabMax, 0.01)),
+        }, Role(ColumnCover, ColumnStirrup, LibraryRows.Where(r => r.Column), ColumnStirrupStep, ColumnStirrupMax, ColumnSteelRatio), beams);
     }
 
     // Opção em m guardada no critério, mostrada em mm.
@@ -231,7 +375,12 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         if (_run is null || _loading)
             return;
         var values = SettingsValues();
-        double? deflection = null;
+        double? deflection = null, wall = null, twist = null;
+        List<ConcreteLevelChange> levels;
+        ConcreteStiffness stiffness = new();
+        double? Ratio(string text) => string.IsNullOrWhiteSpace(text) ? null
+            : double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && n > 0 && double.IsFinite(n)
+                ? n : throw new FormatException(_l["concreteModule.error.number"]);
 
         // Confere com a mesma leitura do cálculo antes de gravar: valor inválido não entra no arquivo.
         try
@@ -246,9 +395,12 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
                 ConcreteCriteria.FromOptions(all.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value!));
             }
 
-            if (!string.IsNullOrWhiteSpace(Deflection))
-                deflection = double.TryParse(Deflection.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && n > 0 && double.IsFinite(n)
-                    ? n : throw new FormatException(_l["concreteModule.error.number"]);
+            (deflection, wall) = (Ratio(Deflection), Ratio(WallDeflection));
+            if (SlabTwist != _loadedTwist && (twist = Ratio(SlabTwist) ?? 1) > 1)
+                throw new FormatException(_l["concreteModule.slabTwist.error"]);
+            double Factor(string text, double usual) => (Ratio(text) ?? usual) is <= 1 and var f ? f : throw new FormatException(_l["concreteModule.stiffness.error"]);
+            stiffness = new(Factor(BeamStiffness, stiffness.Beam), Factor(ColumnStiffness, stiffness.Column), Factor(SlabStiffness, stiffness.Slab));
+            levels = [.. LevelRows.Select(r => r.Change(_l["concreteModule.levels.error"])).OfType<ConcreteLevelChange>()];
         }
         catch (FormatException e)
         {
@@ -263,9 +415,11 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         }
 
         // Cada edição recarrega a tela pelo documento: lê tudo o que foi digitado antes da primeira.
-        var (pDelta, nonlinearity, torsion, newDeflection, imperfection, direction, ratio) =
-            (PDelta, PhysicalNonlinearity, ReducedTorsion, Deflection != _loadedDeflection, Imperfection, ImperfectionDirection, Math.Round(ImperfectionRatio()));
+        var (pDelta, nonlinearity, torsion, newDeflection, newWall, imperfection, direction, ratio) =
+            (PDelta, PhysicalNonlinearity, ReducedTorsion, Deflection != _loadedDeflection.Total, WallDeflection != _loadedDeflection.Wall, Imperfection, ImperfectionDirection, Math.Round(ImperfectionRatio()));
         var (loaded, loadedImperfection) = (_loadedValues, _loadedImperfection);
+        var hinge = SlabHinged == _loadedHinged ? null : SlabHinged;
+        var newStiffness = (PhysicalNonlinearity, BeamStiffness, ColumnStiffness, SlabStiffness) != _loadedStiffness && (nonlinearity || _loadedStiffness.On);
         static Dictionary<string, string?> Changed(Dictionary<string, string?> now, Dictionary<string, string?> before) =>
             now.Where(kv => !before.TryGetValue(kv.Key, out var was) || was != kv.Value).ToDictionary();
         var (common, columns, others) = (Changed(values.Common, loaded.Common), Changed(values.Columns, loaded.Columns), Changed(values.Others, loaded.Others));
@@ -274,12 +428,20 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             common[ConcreteCriteriaKeys.SlabCover] = values.Common[ConcreteCriteriaKeys.SlabCover];
         if (common.Count + columns.Count + others.Count > 0)
             _run(ConcreteSettingsEdits.SetOptions(common, columns, others));
+        if (levels.Count > 0)
+            _run(ConcreteLevelEdits.Set(levels));
+        if (twist is { } factor)
+            _run(ConcreteSettingsEdits.SetSlabTwist(factor));
+        if (hinge is { } hinged)
+            _run(ConcreteSettingsEdits.SetHingedSlabs(hinged));
         if (newDeflection)
             _run(ConcreteSettingsEdits.SetBeamDeflection(deflection));
+        if (newWall)
+            _run(ConcreteSettingsEdits.SetBeamDeflection(wall, afterWall: true));
         if (pDelta != _document.Analysis.PDelta.Enabled)
             _run(CriteriaEdits.SetPDelta(enabled: pDelta));
-        if (nonlinearity != ConcreteSettingsEdits.HasPhysicalNonlinearity(_document))
-            _run(ConcreteSettingsEdits.SetPhysicalNonlinearity(nonlinearity));
+        if (newStiffness)
+            _run(ConcreteSettingsEdits.SetPhysicalNonlinearity(nonlinearity, stiffness));
         if (torsion != ConcreteSettingsEdits.HasReducedBeamTorsion(_document))
             _run(ConcreteSettingsEdits.SetReducedBeamTorsion(torsion));
         if ((imperfection, direction) != loadedImperfection)

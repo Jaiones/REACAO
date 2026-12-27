@@ -42,13 +42,26 @@ public sealed class PedestalTests
     {
         var f = Model(0.55, 0.43).Foundations[0];
         IReadOnlyList<FoundationLoad> top = [new("S", false, 50, Ha: 10), new("U", true, 70, Ha: 14)];
-        // Na mão: peso 25·0,55·0,43·0,60 = 3,5475 kN; Ma = 10·0,60 = 6 kN·m em serviço; no ELU 70 + 1,4·3,5475 e 14·0,6.
+        // Na mão: peso 25·0,55·0,43·0,60 = 3,5475 kN; Ma = 10·0,60 = 6 kN·m em serviço (o peso soma ao do solo, como N);
+        // nas bielas do ELU 70 + 1,4·3,5475 e Ma = 14·0,60.
         IReadOnlyList<FoundationLoad> byHand = [new("S", false, 53.5475, 6, Ha: 10), new("U", true, 70 + 1.4 * 3.5475, 8.4, Ha: 14)];
         var withPedestal = FoundationDesigner.Check(f, _ => top, _ => (0, 0), pedestal: (0.6, false));
         var plain = FoundationDesigner.Check(f, _ => byHand, _ => (0, 0));
-        foreach (var check in plain.Checks)
+        foreach (var check in plain.Checks.Where(c => c.Id is "SOLO" or "BIELA_PILAR" or "TIRANTE"))
             Assert.Equal(check.Utilization, withPedestal.Checks.Single(c => c.Id == check.Id && c.Title == check.Title).Utilization, 9);
         Assert.Contains(withPedestal.Checks, c => c.Id == "PILARETE" && c.Ok);
+    }
+
+    [Fact]
+    public void The_pedestal_weight_holds_the_footing_divided_by_1_2_against_overturning()
+    {
+        // N pequeno e H grande (NBR 6122:2019, 6.2.1.1.2: peso favorável ÷ 1,2). Sapata 25·1,35·1,25·0,40 = 16,875 kN;
+        // aterro 18·0,60·(1,6875 − 0,2365) = 15,6708 kN; pilarete 3,5475 kN. Ma na base = 14·(0,60 + 0,40) = 14 kN·m.
+        // u = ea/(a/2) = 2·14/1,35/(10 + 36,0933/1,2) = 0,51752 (com o pilarete a 1,4 em N daria 0,4928).
+        var f = Model(0.55, 0.43).Foundations[0];
+        var r = FoundationDesigner.Check(f, _ => [new("S", false, 10, Ha: 5), new("U", true, 10, Ha: 14)], _ => (0, 0), pedestal: (0.6, false));
+        var u = 2 * 14 / 1.35 / (10 + (16.875 + 15.6708 + 3.5475) / 1.2);
+        Assert.Equal(u, r.Checks.Single(c => c.Id == "TOMBAMENTO").Utilization, 4);
     }
 
     [Fact]

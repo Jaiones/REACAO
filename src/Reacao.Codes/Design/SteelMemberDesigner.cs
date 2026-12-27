@@ -101,7 +101,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 && total.Symbols.FirstOrDefault(s => s.Name == "δ_lim") is { } allowed
                 && Math.Abs(total.Value) + fresh.Value * (1 - ms.Factor) is var sum && sum > allowed.Value)
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, PendingChecks.UnshoredCamber, $"Viga mista não escorada: com o peso próprio e o concreto fresco no perfil sozinho ({fresh.Value * 1000:0.#} mm), a flecha total chega a {sum * 1000:0.#} mm, acima do limite de {allowed.Value * 1000:0.#} mm. Preveja contraflecha de pelo menos {Math.Ceiling((sum - allowed.Value) * 1000 - 1e-6):0} mm, ou escore a viga na concretagem e marque isso no critério.", Nbr8800.Ref("L.5.2.3"))).ToList() };
-            var notes = result.Notes.ToList();
+            var notes = result.Notes.Concat(PendingChecks.ActiveDeflectionNote(model, member)).ToList();
             // Sem combinação de serviço a flecha também some: a nota diz o motivo em vez de calar (achado da frente IA).
             // Contravento, tirante e pilar não têm flecha na Tabela B.1 (o pilar tem o deslocamento lateral, ColumnDrift): a nota
             // neles só poluía a lista (centenas no galpão treliçado de teste, 25/12).
@@ -753,7 +753,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         bool? compressed = compression.F.N < 0 ? true : tension.F.N > 0 ? false : null;
         // Na viga mista a mesa presa à laje pelos conectores impede a flambagem em torno do eixo fraco (L.1): só o eixo forte conta.
         var slenderDesign = mixed is not null ? design with { BucklingZ = BucklingAxis.WithLength(0) } : design;
-        if (compressed is not null && Nbr8800.Slenderness(m, compressed, null, slenderDesign, length, SlendernessLimit(options, SlendernessKeys.Tension), SlendernessLimit(options, SlendernessKeys.Compression)) is { Exempt: false } sl)
+        if (compressed is not null && Nbr8800.Slenderness(m, compressed, composite?.MinRadius, slenderDesign, length, SlendernessLimit(options, SlendernessKeys.Tension), SlendernessLimit(options, SlendernessKeys.Compression)) is { Exempt: false } sl)
         {
             var trail = new CalcStep
             {
@@ -1122,6 +1122,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
 
         /// <summary>Só esforço normal e cortante verificados: com momento na barra, ela volta não verificada com este motivo.</summary>
         public string? AxialOnly { get; init; }
+
+        /// <summary>Raio de giração do eixo principal de menor inércia, quando ele é inclinado em relação aos locais (esbeltez de 5.2.8 e 5.3.7).</summary>
+        public double? MinRadius { get; init; }
     }
 
     /// <summary>
@@ -1355,6 +1358,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 }, 2 * p.Area)
                 {
                     AxialOnly = $"dupla cantoneira {name} verificada só com força normal e cortante; a flexão de eixos principais inclinados com as duas peças não tem procedimento na ABNT NBR 8800:2024.",
+                    MinRadius = Math.Sqrt(i2 / (2 * p.Area)),
                 };
             }
 

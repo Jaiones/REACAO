@@ -19,15 +19,21 @@ public static partial class FoundationDesigner
     private const double PedestalFyd = 500e3 / 1.15;
 
     /// <summary>
-    /// Esforços no topo do pilarete levados ao topo da fundação: momentos mais H·hp e a força com o peso do pilarete
-    /// (25·ap·bp·hp), 1,0 em serviço, 1,4 no ELU com compressão e 0,9 com tração (permanente favorável).
+    /// Esforços no topo do pilarete levados ao topo da fundação: momentos mais H·hp e o peso do pilarete (25·ap·bp·hp)
+    /// em <see cref="FoundationLoad.PedestalWeight"/>, que entra no peso da fundação (favorável ÷ 1,2 na estabilidade,
+    /// NBR 6122:2019, 6.2.1.1.2) e com 1,4 nas bielas (<see cref="OnStruts"/>).
     /// </summary>
     internal static FoundationLoad BelowPedestal(FoundationLoad l, double ap, double bp, double hp)
     {
-        var w = ConcreteUnitWeight * ap * bp * hp;
         var (ma, mb) = l.AtBase(hp);
-        return l with { N = l.N + (l.Ultimate ? l.N >= 0 ? 1.4 : 0.9 : 1) * w, Ma = ma, Mb = mb };
+        return l with { Ma = ma, Mb = mb, PedestalWeight = ConcreteUnitWeight * ap * bp * hp };
     }
+
+    // Peso do pilarete das cargas (o mesmo em todas), kN.
+    private static double Pedestal(IReadOnlyList<FoundationLoad> loads) => loads.Select(l => l.PedestalWeight).DefaultIfEmpty(0).Max();
+
+    // Nas bielas e tirantes do ELU o peso do pilarete solicita: entra em N com 1,4.
+    private static FoundationLoad OnStruts(FoundationLoad l) => l.PedestalWeight > 0 ? l with { N = l.N + 1.4 * l.PedestalWeight } : l;
 
     /// <summary>
     /// Armadura do pilarete de ap × bp (m) com cobrimento <paramref name="cover"/>: a mínima de pilar, 0,4 % Ac e
@@ -87,7 +93,9 @@ public static partial class FoundationDesigner
         if (!(pedestal.Height > 0))
             return result;
         var c = f.Columns[0];
-        var (bars, minimum, ta, tb, combination) = PedestalBars(c.Ap, c.Bp, f.Cover, loads);
+        // Na tração por face o peso alivia (÷ 1,2); a mínima por Nd usa o mesmo N (0,15·Nd/fyd fica bem abaixo de 0,4 % Ac no pilarete).
+        var (bars, minimum, ta, tb, combination) = PedestalBars(c.Ap, c.Bp, f.Cover,
+            [.. loads.Select(l => l with { N = l.N + FavorableWeight * l.PedestalWeight })]);
         var one = Math.PI * bars.Diameter * bars.Diameter / 4;
         var u = Math.Max(minimum / bars.Area, Math.Max(ta / ((2 + bars.AlongB) * one * PedestalFyd), tb / ((2 + bars.AlongA) * one * PedestalFyd)));
         var check = new MemberCheck("PILARETE", "Pilarete", Norm with { Item = "17.3.5.3.1 e 18.4" }, combination, 0, u,

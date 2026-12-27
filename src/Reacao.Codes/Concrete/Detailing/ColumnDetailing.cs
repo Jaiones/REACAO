@@ -47,11 +47,11 @@ public static class ColumnDetailing
     /// inteiros que atende 18.4.3 (200 mm, menor dimensão e 12φℓ do CA-50). No pilar-parede com <paramref name="count"/>
     /// barras, sobe φt e depois aperta o espaçamento até a armadura horizontal de 18.5 (<see cref="WallHorizontalSteel"/>).
     /// </summary>
-    public static AdoptedStirrups AutoStirrups(double b, double h, double diameter, double criterionStirrup, int count = 0)
+    public static AdoptedStirrups AutoStirrups(double b, double h, double diameter, double criterionStirrup, int count = 0, SpacingRule? spacing = null)
     {
         double[] series = [0.005, 0.0063, 0.008, 0.010, 0.0125];
         var phiT = series.FirstOrDefault(d => d >= Math.Max(criterionStirrup, diameter / 4) - 1e-9);
-        var s = Math.Floor(Math.Min(Math.Min(0.200, Math.Min(b, h)), 12 * diameter) * 100 + 1e-9) / 100;
+        var s = (spacing ?? new()).Round(Math.Min(Math.Min(0.200, Math.Min(b, h)), 12 * diameter));
         var auto = new AdoptedStirrups(phiT > 0 ? phiT : diameter / 4, s);
         if (count < 4 || WallHorizontalSteel(b, h, new AdoptedBars(count, diameter)) is not { } need)
             return auto;

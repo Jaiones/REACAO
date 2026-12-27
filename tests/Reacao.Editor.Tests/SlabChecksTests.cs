@@ -363,6 +363,65 @@ public sealed class SlabChecksTests
         Assert.Null(row.Error);
         Assert.Equal(2 * C, row.Lx, 9);
         Assert.Equal(2 * C / 250, row.DeflectionLimit, 12);
+
+        // Com 6 vezes a carga o balanço fissura em cima. Antes só o momento positivo contava: a flecha saía com a rigidez
+        // integral e a fissura, zero. M no engaste = p·C²/2 na face da viga (10 cm do eixo); wk pelas funções já conferidas.
+        q.Add(new PlatePressure(1, -5 * Q));
+        var set = Run(m);
+        var cracked = Assert.Single(SlabChecks.Serviceability(m, set));
+        Assert.Null(cracked.Error);
+        var face = 0.6 * 6 * Q * (C - 0.1) * (C - 0.1) / 2;
+        Assert.Equal(face, cracked.MaFrequent, 0.12 * face);
+        Assert.True(cracked.StiffnessFactor > 1.05 && cracked.Wk > 0, $"{cracked}");
+    }
+
+    [Fact]
+    public void Slab_deflection_after_the_wall_discounts_only_the_self_weight()
+    {
+        // Tabela 13.3: com o limite ℓ/500 no critério vale o menor entre ele e 10 mm. A flecha depois da parede é a total menos
+        // a imediata do peso próprio sozinho, sem fissuração: aqui 25·h de uma laje biapoiada de 4 m, 5·g·L⁴/(384·E·I).
+        const double L = 4, B = 4;
+        var (m, q) = Slab(L, B);
+        var id = 1;
+        for (var y = 0.0; y <= B + 1e-9; y += 0.5)
+            foreach (var x in new[] { 0.0, L })
+                m.AddSupport(new Support(m.AddNode(id++, x, y, 0), [x == 0, true, true, false, false, false]));
+        var post = m.AddNode(100, 0, 0, -1);
+        m.AddSupport(new Support(post, [true, true, true, false, false, false]));
+        m.AddMember(new Member(100, post, m.GetNode(1), new Section("fio", 1e-4, 1e-10, 1e-10, 1e-10), C30));
+        var g = new LoadCase("PP", includeSelfWeight: true);
+        m.AddLoadCase(g);
+        m.AddCombination(new LoadCombination("QP", [(g, 1), (q, 0.4)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        m.AddCombination(new LoadCombination("FREQ", [(g, 1), (q, 0.6)]) { Kind = CombinationKind.ServiceFrequent });
+        m.SetDesignCriterion(new DesignCriterion("Concreto", MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = MemberRole.Beam })
+        {
+            Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.SlabDeflection] = "300", [ConcreteCriteriaKeys.SlabWallDeflection] = "500" },
+        });
+        var row = Assert.Single(SlabChecks.Serviceability(m, Run(m)));
+        Assert.Null(row.Error);
+        var own = 5 * C30.UnitWeight * H * Math.Pow(L, 4) / (384 * E * H * H * H / 12);
+        Assert.Equal(row.Deflection - own, row.WallDeflection!.Value, 0.04 * own);
+        Assert.Equal((L / 300, 0.008), (row.DeflectionLimit, row.WallLimit));
+        Assert.Equal(row.Deflection <= L / 300 && row.WallDeflection <= 0.008 && row.Wk <= row.WkLimit, row.Ok);
+        Assert.Contains("depois da parede", SlabChecks.ServiceText(row));
+
+        // Contraflecha (Tabela 13.3, nota): múltiplo de 5 mm que falta para o limite, sem mexer na flecha depois da parede. E o αf
+        // digitado no lugar do de 17.3.2.1.2: a total é a imediata vezes (1 + αf).
+        SlabServiceRow With(params (string Key, string Value)[] options)
+        {
+            m.SetDesignCriterion(m.DesignCriteria.Single() with { Options = options.ToDictionary(o => o.Key, o => o.Value) });
+            return Assert.Single(SlabChecks.Serviceability(m, Run(m)));
+        }
+
+        var limit = Math.Floor(L / (0.75 * row.Deflection)); // reprova por um quarto da flecha
+        var (none, camber) = (With((ConcreteCriteriaKeys.SlabDeflection, $"{limit}")), With((ConcreteCriteriaKeys.SlabDeflection, $"{limit}"), (ConcreteCriteriaKeys.SlabCamber, "true"), (ConcreteCriteriaKeys.SlabWallDeflection, "500")));
+        Assert.False(none.DeflectionOk);
+        Assert.Equal((row.Deflection, 0.005), (camber.Deflection, camber.Camber));
+        Assert.True(camber.DeflectionOk);
+        Assert.Equal(row.WallDeflection, camber.WallDeflection);
+        Assert.Contains("contraflecha de 5 mm", SlabChecks.ServiceText(camber));
+        var typed = With((ConcreteCriteriaKeys.FixedCreep, "2.5"));
+        Assert.Equal(row.Deflection / (1 + row.CreepFactor) * 3.5, typed.Deflection, 9);
     }
 
     [Fact]
@@ -853,8 +912,16 @@ public sealed class SlabChecksTests
         var beam = 5 * 0.4 * Q * 0.5 * Math.Pow(L, 4) / (384 * E * ic);
         Assert.Equal(beam, sv.ElasticDeflection, 0.10 * beam);
         Assert.InRange(sv.MaQuasiPermanent, 0.95 * 9, 1.05 * 9);
-        var tee = BeamDeflection.TeeStiffness(bf, hf, bw, h, row.D, row.AsPositive, sv.MaQuasiPermanent, new ConcreteDesignParameters(30), E, true);
-        Assert.Equal(E * tee.Ic / tee.EI, sv.StiffnessFactor, 9);
+        // Trecho a trecho na parábola 4·M·t·(1 − t): ∫ M²/r / ∫ M², com r = (EI)eq/(E·Ic) do momento de cada seção. Pelo
+        // critério, a seção do meio na nervura inteira.
+        double Ratio(double ma) => BeamDeflection.TeeStiffness(bf, hf, bw, h, row.D, row.AsPositive, ma, new ConcreteDesignParameters(30), E, true) is var t ? t.EI / (E * t.Ic) : 0;
+        var strip = Enumerable.Range(0, 1000).Select(i => (i + 0.5) / 1000).Select(t => 4 * sv.MaQuasiPermanent * t * (1 - t)).ToList();
+        var factor = strip.Sum(x => x * x / Ratio(x)) / strip.Sum(x => x * x);
+        Assert.True(factor > 1.2);
+        Assert.Equal(factor, sv.StiffnessFactor, 0.05 * factor);
+        m.SetDesignCriterion(new DesignCriterion("Concreto", MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = MemberRole.Beam })
+        { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.SlabCriticalSection] = "true" } });
+        Assert.Equal(1 / Ratio(sv.MaQuasiPermanent), Assert.Single(SlabChecks.Ribbed(m, set0)).Service!.StiffnessFactor, 0.02 * factor);
         Assert.Equal(sv.ElasticDeflection * sv.StiffnessFactor * (1 + sv.CreepFactor), sv.Deflection, 12);
         Assert.Equal((L / 250, 0.0003), (sv.DeflectionLimit, sv.WkLimit));
         Assert.InRange(sv.MaFrequent, 0.95 * 13.5, 1.05 * 13.5);
@@ -894,7 +961,7 @@ public sealed class SlabChecksTests
         var qp = set.States.Single(s => s.Name == "QP" && s.Kind == ResultKind.Combination).State!;
         var edge = set.Model!.Nodes.Where(n => Math.Abs(n.Z) < 1e-6 && (n.X < 1e-6 || n.X > L - 1e-6)).Max(n => Math.Abs(qp.Displacement(n.Id).Uz));
         Assert.InRange(edge, 0.05 * sv.ElasticDeflection, 0.95 * sv.ElasticDeflection);
-        Assert.True(sv.StiffnessFactor > 1.5);
+        Assert.True(sv.StiffnessFactor > 1.2);
         var expected = (sv.ElasticDeflection - edge) * sv.StiffnessFactor * (1 + sv.CreepFactor) + edge * (1 + sv.CreepFactor);
         Assert.Equal(expected, sv.Deflection, 0.02 * expected);
     }

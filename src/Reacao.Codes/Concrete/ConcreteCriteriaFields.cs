@@ -39,6 +39,57 @@ public static class ConcreteCriteriaKeys
     /// <summary>Bitolas das lajes, no formato de <see cref="BarDiameters"/>; ausente = a série de lajes (φ5 a φ16).</summary>
     public const string SlabBarDiameters = "concrete.slab.barDiameters";
 
+    /// <summary>Múltiplo do espaçamento dos estribos em m; ausente = 1 cm.</summary>
+    public const string StirrupSpacingStep = "concrete.stirrup.spacingStep";
+
+    /// <summary>Menor espaçamento dos estribos em m: abaixo dele a viga sobe a bitola do estribo; ausente = 5 cm.</summary>
+    public const string StirrupMinSpacing = "concrete.stirrup.minSpacing";
+
+    /// <summary>Maior espaçamento dos estribos em m; ausente = o da norma (18.3.3.2 e 18.4.3).</summary>
+    public const string StirrupMaxSpacing = "concrete.stirrup.maxSpacing";
+
+    /// <summary>Múltiplo do espaçamento das barras das lajes em m; ausente = 1 cm.</summary>
+    public const string SlabSpacingStep = "concrete.slab.spacingStep";
+
+    /// <summary>Menor espaçamento das barras das lajes em m; ausente = 10 cm.</summary>
+    public const string SlabMinSpacing = "concrete.slab.minSpacing";
+
+    /// <summary>Maior espaçamento das barras das lajes em m; ausente = o da norma (20.1).</summary>
+    public const string SlabMaxSpacing = "concrete.slab.maxSpacing";
+
+    /// <summary>Idade média da carga de longa duração, em meses (t0 de 17.3.2.1.2), na flecha de vigas e lajes; ausente = <see cref="LoadingAge"/>.</summary>
+    public const string LongTermLoadingMonths = "concrete.longTermLoadingMonths";
+
+    /// <summary>Denominador do limite da flecha total das lajes (Tabela 13.3); ausente = 250.</summary>
+    public const string SlabDeflection = "concrete.slab.deflection";
+
+    /// <summary>Denominador do limite da flecha das lajes depois da parede (Tabela 13.3); ausente = não verifica.</summary>
+    public const string SlabWallDeflection = "concrete.slab.wallDeflection";
+
+    /// <summary>"true" = a seção mais fissurada dá a rigidez da laje inteira na flecha; ausente = trecho a trecho.</summary>
+    public const string SlabCriticalSection = "concrete.slab.criticalSection";
+
+    /// <summary>αf da flecha diferida de vigas e lajes, de 0 a 5; ausente = 17.3.2.1.2 pela idade da carga.</summary>
+    public const string FixedCreep = "concrete.fixedCreep";
+
+    /// <summary>Inclinação da biela das vigas, de 30 a 45 graus: cortante e torção pelo modelo II (17.4.2.3); ausente = modelo I.</summary>
+    public const string StrutAngle = "concrete.strutAngle";
+
+    /// <summary>δ do momento negativo das vigas nos pilares internos, de 0,75 a 1 (14.6.4.3); ausente = 1, sem redistribuição.</summary>
+    public const string Redistribution = "concrete.redistribution";
+
+    /// <summary>"true" = a flecha total das vigas desconta a contraflecha necessária, até ℓ/350 (Tabela 13.3).</summary>
+    public const string Camber = "concrete.camber";
+
+    /// <summary>"true" = a flecha total das lajes desconta a contraflecha necessária, até ℓ/350 (Tabela 13.3).</summary>
+    public const string SlabCamber = "concrete.slab.camber";
+
+    /// <summary>Camadas preferidas das barras das vigas, de 1 a 4; ausente = sem preferência.</summary>
+    public const string MaxLayers = "concrete.maxLayers";
+
+    /// <summary>Taxa máxima de armadura do projeto, em % de Ac, de 0,5 a 4; ausente = só o limite da norma.</summary>
+    public const string MaxSteelRatio = "concrete.maxSteelRatio";
+
     /// <summary>
     /// Acréscimo da tensão admissível do solo nas combinações de serviço com o vento como ação variável principal, em
     /// porcentagem (0 a 30): NBR 6122:2019, 6.3.2. Ausente ou 0 = sem acréscimo. Quem fez o laudo diz se cabe.

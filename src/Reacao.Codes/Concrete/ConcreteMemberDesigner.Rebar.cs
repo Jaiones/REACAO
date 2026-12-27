@@ -94,11 +94,17 @@ public sealed partial class ConcreteMemberDesigner
         return new(m, detail, bottom, top, (top - bottom).Normalized(), At, list);
     }
 
+    private static double AggregateOf(StructuralModel model, Member m)
+    {
+        try { return ConcreteCriteria.For(model, m).Aggregate; }
+        catch (FormatException) { return ConcreteCriteria.Default.Aggregate; }
+    }
+
     /// <summary>
     /// Barra intermediária do pilar fora da faixa das barras das vigas que chegam nos nós dele (a do pé pode ter a face de
     /// cima acima do nó, pela inserção): anda ao longo da face até
     /// a borda da faixa (meia largura da viga menos cobrimento e estribo, mais meia barra do pilar), para a barra da viga
-    /// passar entre as do pilar. Só quando cabe na face com a folga de 18.3.2.2 (máx(20 mm, φ, 1,2·19 mm)) e o espaçamento
+    /// passar entre as do pilar. Só quando cabe na face com a folga de 18.3.2.2 (máx(20 mm, φ, 1,2·agregado)) e o espaçamento
     /// máximo de 18.4.2.2 (40 cm e 2b); cantos não andam. Barra que sai do meio da face para perto do canto só ganha braço
     /// na flexão: o cálculo com ela no meio fica a favor da segurança.
     /// shortcut: cobrimento e estribo da viga tomados iguais aos do pilar (5 mm); faixa da viga reta (sem mísula).
@@ -106,7 +112,7 @@ public sealed partial class ConcreteMemberDesigner
     private static void ClearOfBeams(StructuralModel model, Member column, List<(double Y, double Z)> positions,
         double b, double h, double e, double phi, Func<(double Y, double Z), Vector3> plan)
     {
-        var gap = Math.Max(Math.Max(0.020, phi), 1.2 * 0.019);
+        var gap = Math.Max(Math.Max(0.020, phi), 1.2 * AggregateOf(model, column));
         var maxSpacing = Math.Min(0.40, 2 * Math.Min(b, h));
         var beams = new[] { column.End, column.Start }.SelectMany(node => model.Members.Where(o => (o.Start == node || o.End == node)
             && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Beam && WebOf(o) is not null).Select(o => (Beam: o, Node: node))).ToList();
@@ -302,8 +308,7 @@ public sealed partial class ConcreteMemberDesigner
             m.StartPoint + ex * x + offStart + (offEnd - offStart) * (x / m.Length) + ey * (y - b / 2) + ez * (z - h / 2);
 
         var list = new List<RebarPlacement>();
-        var aggregate = 0.019;
-        try { aggregate = ConcreteCriteria.For(model, m).Aggregate; } catch (FormatException) { }
+        var aggregate = AggregateOf(model, m);
         var concrete = new ConcreteDesignParameters(Fck(m.Material) ?? 25);
         // Apoio intermediário (outra viga de concreto alinhada no nó): as barras que chegam a ele passam sem gancho e
         // entram ℓb no vizinho; o vizinho faz o mesmo, e a sobreposição de 2ℓb ≥ ℓ0t emenda as duas sobre o apoio
@@ -678,7 +683,7 @@ public sealed partial class ConcreteMemberDesigner
 
     /// <summary>
     /// Faixas de estribo da viga para o detalhamento: nas pontas o espaçamento do detalhamento (cortante máximo) e no
-    /// meio o que basta para o maior cortante do trecho central (L/4 a 3L/4), pelo modelo I (17.4.2.2) com o smáx do
+    /// meio o que basta para o maior cortante do trecho central (L/4 a 3L/4), pelo modelo do critério (17.4.2.2 ou 17.4.2.3) com o smáx do
     /// 18.3.3.2, em cm inteiros. A faixa da ponta vai até a última seção que pede menos que o espaçamento do meio, mais d
     /// (fissura inclinada). Uma faixa só quando o meio não ganha nada.
     /// shortcut: a lista de ferros conta os estribos com o espaçamento único (a favor da segurança); levar as faixas para
@@ -692,10 +697,10 @@ public sealed partial class ConcreteMemberDesigner
         var legs = Math.Max(2, detail.Stirrups.Legs);
         double SpacingFor(double v)
         {
-            var shear = BeamShear.ModelI(b, d, Math.Abs(v), concrete);
+            var shear = BeamShear.Design(b, d, Math.Abs(v), concrete, detail.StrutAngle);
             var sMax = Math.Abs(v) <= 0.67 * shear.VRd2 ? Math.Min(0.6 * d, 0.300) : Math.Min(0.3 * d, 0.200);
             var s = Math.Min(sMax, legs * Math.PI * t * t / 4 / shear.AswPerS);
-            return Math.Max(Math.Floor(s * 100 + 1e-9) / 100, 0.05);
+            return detail.StirrupSpacing.Round(s);
         }
 
         var end = detail.Stirrups.Spacing;
@@ -729,7 +734,7 @@ public sealed partial class ConcreteMemberDesigner
     /// os cobrimentos, com gancho de 90° para cima nas duas pontas (22.6.4.1.1 e 22.7.4.1.1; perna de D/2 + φ/2 + 8φ,
     /// 9.4.2.3, limitada à altura útil). No bloco com estacas, as barras ficam nas faixas sobre as estacas, de largura
     /// 1,2 vez o diâmetro (22.7.2.1-a): "a" nas filas de estacas em a, "b" nas filas em b, divididas por igual.
-    /// O que não cabe na faixa com a folga livre do 18.3.2.2 (agregado de 19 mm) vai para uma segunda camada
+    /// O que não cabe na faixa com a folga livre do 18.3.2.2 (agregado do critério de concreto) vai para uma segunda camada
     /// (<see cref="RebarPlacement.Layer"/> 1 e 2, mesma marca), e as camadas de cima sobem junto.
     /// Com <paramref name="forces"/>, entram as esperas do pilar de concreto que nasce em cada nó (22.6.4.1.2 e
     /// 22.7.4.1.4): as mesmas barras do pilar, do fundo (sobre as malhas) até o nó mais o traspasse comprimido
@@ -769,8 +774,9 @@ public sealed partial class ConcreteMemberDesigner
             ? piles.Select(p => alongA ? p.Y : p.X).Select(v => Math.Round(v, 3)).Distinct().Order()
                 .Select(v => (Center: v, Width: 1.2 * (f.PileDiameter ?? 0.3))).ToList()
             : [(Center: 0.0, Width: (alongA ? f.B : f.A) - 2 * c)];
-        static double Gap(double phi) => Math.Max(Math.Max(0.02, phi), 1.2 * 0.019);
-        static int Fit(double width, double phi) => Math.Max(1, (int)Math.Floor((width + Gap(phi)) / (phi + Gap(phi)) + 1e-9));
+        var aggregate = ConcreteCriteria.ForSlabs(model).Aggregate;
+        double Gap(double phi) => Math.Max(Math.Max(0.02, phi), 1.2 * aggregate);
+        int Fit(double width, double phi) => Math.Max(1, (int)Math.Floor((width + Gap(phi)) / (phi + Gap(phi)) + 1e-9));
         // Elevação das camadas de cima quando o tirante em a (ou em b) tem segunda camada.
         double Lift(bool alongA) => piles.Count > 0 && bars.Where(x => alongA ? Is(x, "a") || Is(x, "tirante") : Is(x, "b"))
             .Any(x => Math.Ceiling((double)x.Count / Rows(alongA).Count) > Fit(Rows(alongA)[0].Width, x.Diameter))
@@ -956,7 +962,8 @@ public sealed partial class ConcreteMemberDesigner
 
     // Quando nenhuma bitola escolhida cobre a área, vale a série inteira: laje sem barra seria pior que bitola fora da lista.
     private static SlabLayer? ChooseLayer(ConcreteCriteria criteria, double required, double h, bool main) =>
-        SlabDetailing.Choose(required, h, main, criteria.SlabBarDiameters) ?? SlabDetailing.Choose(required, h, main);
+        SlabDetailing.Choose(required, h, main, criteria.SlabBarDiameters, criteria.SlabSpacing)
+        ?? SlabDetailing.Choose(required, h, main, null, criteria.SlabSpacing) ?? SlabDetailing.Choose(required, h, main);
 
     // Do nó ao centroide em cada ponta: ponto de inserção e deslocamentos da disposição (ADR 0050), mesmo quando a
     // disposição é só desenho, porque a armadura vai onde o concreto está.

@@ -68,7 +68,7 @@ public sealed partial class ConcreteMemberDesigner
                 .SelectMany(b => b.Points.Zip(b.Points.Skip(1), (p, q) => new SpacingSegment(m.Id, column, b.Mark, b.Diameter, p, q, m.StartPoint, (m.EndPoint - m.StartPoint).Normalized())))
                 .Where(s => (s.B - s.A).Length > 0.05);
         }).ToList();
-        return ClearSpacing(segs);
+        return ClearSpacing(segs, ConcreteCriteria.ForSlabs(model).Aggregate);
     }
 
     /// <summary>Os avisos entre os trechos retos dados (separado para o teste com geometria fechada).</summary>

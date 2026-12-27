@@ -53,7 +53,9 @@ public sealed class SafetyFixesUncertainTests
         session.Open(path);
         Assert.Empty(session.SafetyRedo);
         Assert.NotEmpty(session.SafetyMaybe);
-        Assert.All(session.SafetyMaybe, f => Assert.Equal(49, f.Format)); // o exemplo é do formato 49, sem nível
+        // O exemplo é gravado no formato atual sem nível: as correções que se aplicam a ele ficam em dúvida, as de antes do
+        // nível (formato 49) e a da deformação por cortante (formato 54, vale para todo perfil de catálogo).
+        Assert.All(session.SafetyMaybe, f => Assert.Contains(f.Format, new[] { 49, 54 }));
     }
 }
 

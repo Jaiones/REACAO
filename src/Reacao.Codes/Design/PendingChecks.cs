@@ -14,6 +14,7 @@ public static class PendingChecks
     public static readonly IReadOnlySet<string> Codes = new HashSet<string>(StringComparer.Ordinal)
     {
         "SEM_SERVICO", // flecha, solo ou estacas sem combinação de serviço
+        ActiveDeflection, // flecha ativa no critério de barra de aço, alumínio ou madeira: só o concreto a verifica
         ConnectionPendingNote, // ligação: modo de falha possível que a verificação não cobre (ConnectionCheckResult.Pending)
         "SEM_ELU", // bielas e tirantes sem combinação última
         "FLEXAO_OBLIQUA_VIGA",
@@ -72,6 +73,13 @@ public static class PendingChecks
 
     /// <summary>Laje mista com carga concentrada cuja punção não pôde ser calculada.</summary>
     public const string CompositeSlabPunching = "LAJE_MISTA_PUNCAO_PENDENTE";
+
+    /// <summary>Flecha ativa pedida no critério de barra em que só a flecha total é verificada (aço, alumínio e madeira).</summary>
+    public const string ActiveDeflection = "FLECHA_ATIVA_NAO_VERIFICADA";
+
+    internal static IEnumerable<CriteriaIssue> ActiveDeflectionNote(StructuralModel model, Member m) =>
+        (model.EffectiveDesign(m).Deflection?.Active ?? model.DeflectionGroupOf(m.Id)?.Limits.Active) is null ? []
+            : [new CriteriaIssue(CriteriaIssueKind.Note, ActiveDeflection, "O critério tem limite de flecha ativa (depois da construção da parede), mas nesta barra só a flecha total é verificada: confira a flecha ativa à parte.")];
 
     /// <summary>Viga mista não escorada cuja flecha, com a parcela do concreto fresco no perfil sozinho, pede contraflecha.</summary>
     public const string UnshoredCamber = "VIGA_MISTA_CONTRAFLECHA";

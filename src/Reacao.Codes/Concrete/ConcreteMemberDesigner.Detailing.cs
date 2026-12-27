@@ -9,10 +9,19 @@ namespace Reacao.Codes.Concrete;
 
 /// <summary>Viga detalhada para a janela do elemento: seção, cobrimento, envoltória, armaduras adotadas e o resultado.</summary>
 public sealed record ConcreteBeamDetail(double Width, double Height, double Cover, IReadOnlyList<BeamEnvelopePoint> Envelope,
-    AdoptedBars Bottom, AdoptedBars? Top, AdoptedStirrups Stirrups, BeamDetailingResult Result);
+    AdoptedBars Bottom, AdoptedBars? Top, AdoptedStirrups Stirrups, BeamDetailingResult Result)
+{
+    /// <summary>Preferência de espaçamento do critério da viga, para as faixas de estribo.</summary>
+    public SpacingRule StirrupSpacing { get; init; } = new();
+
+    /// <summary>Biela do modelo II do critério da viga, em graus; nulo = modelo I.</summary>
+    public double? StrutAngle { get; init; }
+}
 
 public sealed partial class ConcreteMemberDesigner
 {
+    private static readonly double[] StirrupSeries = [0.005, 0.0063, 0.008, 0.010, 0.0125];
+
     /// <summary>
     /// Detalha uma viga de concreto com as armaduras dadas, ou, nas que vierem nulas, com as escolhidas a partir da
     /// envoltória das combinações últimas: longitudinais pela <see cref="BarChoice"/> nas bitolas do critério e estribo
@@ -37,7 +46,7 @@ public sealed partial class ConcreteMemberDesigner
             return null;
         }
 
-        var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => forces.Stations(m.Id, c.Name)).Where(s => s.Count > 0).ToList();
+        var ultimate = UltimateStations(model, m, forces, forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name), criteria).Lists.Select(l => l.Stations).Where(s => s.Count > 0).ToList();
         if (ultimate.Count == 0)
             return null;
         var envelope = BeamDetailing.Envelope(ultimate);
@@ -47,7 +56,31 @@ public sealed partial class ConcreteMemberDesigner
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         var phiT = stirrups?.Diameter ?? criteria.StirrupDiameter;
         var cross = CrossOffsets(model, m, forces);
+        try
+        {
+            // Antes das barras, porque o φ do estribo muda a altura útil delas. Do φ do critério para cima (até bw/10,
+            // 18.3.3.2), o primeiro que não aperta o passo abaixo do mínimo; se nenhum resolve, o do critério.
+            stirrups ??= new[] { phiT }.Concat(StirrupSeries.Where(t => t > phiT + 1e-9 && t <= b / 10 + 1e-9)).Select(t => (Phi: t, S: Allowed(t)))
+                .Where(x => criteria.StirrupSpacing.Preferred(x.S) >= criteria.StirrupSpacing.Min - 1e-9).Append((Phi: phiT, S: Allowed(phiT)))
+                .Select(x => new AdoptedStirrups(x.Phi, criteria.StirrupSpacing.Round(x.S))).First();
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+
+        phiT = stirrups.Diameter;
+        criteria = criteria with { StirrupDiameter = phiT };
         var d = h - cover - phiT - 0.01 - Math.Max(cross.Bottom, cross.Top);
+
+        double Allowed(double t)
+        {
+            var dt = h - cover - t - 0.01 - Math.Max(cross.Bottom, cross.Top);
+            var vMax = envelope.Max(p => Math.Abs(p.V));
+            var shear = BeamShear.Design(b, dt, vMax, concrete, criteria.StrutAngle);
+            var sMax = vMax <= 0.67 * shear.VRd2 ? Math.Min(0.6 * dt, 0.300) : Math.Min(0.3 * dt, 0.200);
+            return Math.Min(sMax, 2 * Math.PI * t * t / 4 / shear.AswPerS);
+        }
 
         // Momento da combinação frequente por face, para as barras atenderem também a abertura de fissuras (como a verificação).
         var frequent = model.Combinations.Where(c => c.Kind == CombinationKind.ServiceFrequent
@@ -61,7 +94,7 @@ public sealed partial class ConcreteMemberDesigner
             AdoptedBars For(double dd)
             {
                 var steel = RectangularBeamFlexure.Design(b, h, dd, cover + phiT + 0.01, moment, concrete).As;
-                var c = BarChoice.ForArea(steel, b, cover, phiT, criteria.Aggregate, criteria.BarDiameters);
+                var c = BarChoice.ForArea(steel, b, cover, phiT, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers);
                 var edge = cover + phiT + c.Diameter / 2;
                 if (ms > 0 && CrackWidth(c, ms, b, b, h, dd, edge, concrete) > limit
                     && CrackBars(steel, ms, b, b, h, dd, edge, cover, criteria, concrete, limit) is { } better)
@@ -79,18 +112,9 @@ public sealed partial class ConcreteMemberDesigner
             bottom ??= Choose(envelope.Max(p => p.MPositive), 1);
             var negative = -envelope.Min(p => p.MNegative);
             top ??= negative > 1e-6 ? Choose(negative, -1) : null;
-            if (stirrups is null)
-            {
-                var vMax = envelope.Max(p => Math.Abs(p.V));
-                var shear = BeamShear.ModelI(b, d, vMax, concrete);
-                var sMax = vMax <= 0.67 * shear.VRd2 ? Math.Min(0.6 * d, 0.300) : Math.Min(0.3 * d, 0.200);
-                var s = Math.Min(sMax, 2 * Math.PI * phiT * phiT / 4 / shear.AswPerS);
-                stirrups = new AdoptedStirrups(phiT, Math.Max(Math.Floor(s * 100 + 1e-9) / 100, 0.05));
-            }
-
             return new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups,
                 BeamDetailing.Detail(m.Length, b, h, cover, envelope, bottom, top, stirrups, concrete,
-                    ColumnSupport(model, m, m.Start, forces), ColumnSupport(model, m, m.End, forces), cross.Bottom, cross.Top));
+                    ColumnSupport(model, m, m.Start, forces), ColumnSupport(model, m, m.End, forces), cross.Bottom, cross.Top, criteria.Aggregate, criteria.StrutAngle)) { StirrupSpacing = criteria.StirrupSpacing, StrutAngle = criteria.StrutAngle };
         }
         catch (ArgumentException)
         {

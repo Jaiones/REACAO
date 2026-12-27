@@ -170,7 +170,7 @@ public sealed class TimberMemberDesigner : IMemberDesigner
             var flexible = TimberBuiltUpDesign.GammaBeam(builtUp, timber, length, service: true)?.Stiffness;
             if (Deflection(model, m, forces, criteria, length, flexible) is { } bd)
                 bc.Add(bd);
-            return new MemberCheckResult(m.Id, null, bc, bn);
+            return new MemberCheckResult(m.Id, null, bc, [.. bn, .. PendingChecks.ActiveDeflectionNote(model, m)]);
         }
 
         var sec = solid!;
@@ -374,7 +374,7 @@ public sealed class TimberMemberDesigner : IMemberDesigner
             notes.Add(new(CriteriaIssueKind.Note, "MADEIRA_FLECHA_FLUENCIA", "Flecha final como (1 + ϕ) vezes a maior flecha das combinações de serviço: igual à da norma na combinação quase permanente e a favor da segurança na rara. A análise deve usar E_0,med.", Nbr7190.Ref("8.1")));
         }
 
-        return new MemberCheckResult(m.Id, null, checks, notes);
+        return new MemberCheckResult(m.Id, null, checks, [.. notes, .. PendingChecks.ActiveDeflectionNote(model, m)]);
     }
 
     /// <summary>

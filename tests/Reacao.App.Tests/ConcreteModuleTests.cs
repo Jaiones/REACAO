@@ -183,6 +183,16 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Equal(0.3, doc.Plates[1].StiffnessFactor);
         Assert.True(vm.PhysicalNonlinearity);
 
+        // Fatores digitados por tipo de peça; em branco vale o da norma.
+        Assert.Equal(("", ""), (vm.BeamStiffness, vm.SlabStiffness));
+        vm.BeamStiffness = "1.2";
+        vm.ApplySettingsCommand.Execute(null);
+        Assert.Equal("Os fatores de rigidez vão de 0 a 1.", vm.SettingsMessage);
+        (vm.BeamStiffness, vm.SlabStiffness) = ("0.5", "0.25");
+        vm.ApplySettingsCommand.Execute(null);
+        Assert.Equal((0.5, 0.25), (_s.Vm.Session.Document.Members[1].Modifiers!.BendingY, _s.Vm.Session.Document.Plates[1].StiffnessFactor));
+        Assert.Equal(("0.5", "0.25", true), (vm.BeamStiffness.Replace(',', '.'), vm.SlabStiffness.Replace(',', '.'), vm.PhysicalNonlinearity));
+
         vm.PhysicalNonlinearity = false;
         vm.ApplySettingsCommand.Execute(null);
         Assert.Null(_s.Vm.Session.Document.Members[1].Modifiers);
@@ -211,6 +221,15 @@ public sealed class ConcreteModuleTests : IDisposable
         vm.ColumnCover = "40";
         vm.ColumnStirrup = "6.3";
         vm.Deflection = "350";
+        vm.WallDeflection = "500";
+        (vm.SlabDeflection, vm.SlabWallDeflection, vm.SlabCriticalSection) = ("300", "500", true);
+        vm.LongTermAge = "4";
+        vm.SlabTwist = "0.6";
+        vm.SlabHinged = true;
+        (vm.FixedCreep, vm.Camber, vm.SlabCamber, vm.StrutAngle, vm.Redistribution) = ("1.6", true, true, "35", "0.85");
+        (vm.StirrupStep, vm.StirrupMin, vm.StirrupMax) = ("2.5", "10", "25");
+        (vm.ColumnStirrupStep, vm.ColumnStirrupMax, vm.SlabStep, vm.SlabMin, vm.SlabMax) = ("5", "15", "2.5", "12.5", "20");
+        (vm.MaxLayers, vm.BeamSteelRatio, vm.ColumnSteelRatio) = ("2", "2.5", "3");
         vm.ReducedTorsion = true;
         foreach (var row in vm.LibraryRows)
             (row.Beam, row.Column, row.Slab) = (row.Diameter is 0.010 or 0.0125, row.Diameter is 0.020, row.Diameter is 0.008);
@@ -220,6 +239,14 @@ public sealed class ConcreteModuleTests : IDisposable
         var (beam, column) = (ConcreteCriteria.For(model, model.GetMember(1)), ConcreteCriteria.For(model, model.GetMember(2)));
         Assert.Equal((0.030, 0.005), (beam.Cover, beam.StirrupDiameter));
         Assert.Equal((0.040, 0.0063), (column.Cover, column.StirrupDiameter));
+        Assert.Equal((new SpacingRule(0.025, 0.10, 0.25), 2, 0.025), (beam.StirrupSpacing, beam.MaxLayers, beam.MaxSteelRatio));
+        Assert.Equal((new SpacingRule(0.05, 0.05, 0.15), null, 0.03), (column.StirrupSpacing, column.MaxLayers, column.MaxSteelRatio));
+        Assert.Equal(new SpacingRule(0.025, 0.125, 0.20), ConcreteCriteria.ForSlabs(model).SlabSpacing);
+        Assert.True(ConcreteCriteria.ForSlabs(model) is { SlabDeflection: 300, SlabWallDeflection: 500, SlabCriticalSection: true, LongTermLoadingMonths: 4 });
+        Assert.All(model.Plates, p => Assert.Equal((0.6, true), (p.TwistFactor, p.Hinged)));
+        Assert.True(ConcreteCriteria.ForSlabs(model) is { FixedCreep: 1.6, SlabCamber: true });
+        Assert.Equal((true, false), (beam.Camber, column.Camber));
+        Assert.Equal((35, null, 0.85, 1), (beam.StrutAngle, column.StrutAngle, beam.Redistribution, column.Redistribution));
         Assert.Equal([0.010, 0.0125], beam.BarDiameters);
         Assert.Equal([0.020], column.BarDiameters);
         // Laje em branco: Tabela 7.2, CAA II = 25 mm, e não o cobrimento das barras; malha só com φ8.
@@ -232,6 +259,7 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Equal(0.15, model.GetMember(1).Modifiers!.Torsion);
         Assert.Null(model.GetMember(2).Modifiers);
         Assert.Equal(350, model.EffectiveDesign(model.GetMember(1)).Deflection!.Total!.Ratio);
+        Assert.Equal(500, model.EffectiveDesign(model.GetMember(1)).Deflection!.Active!.Ratio);
 
         var shots = Environment.GetEnvironmentVariable("REACAO_SCREENSHOTS");
         if (!string.IsNullOrEmpty(shots))
@@ -240,7 +268,7 @@ public sealed class ConcreteModuleTests : IDisposable
             var w = new Avalonia.Controls.Window { Width = 1000, Height = 620, Content = view };
             w.Show();
             var tabs = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(view).OfType<Avalonia.Controls.TabControl>().Last();
-            for (var i = 0; i < 4; i++)
+            for (var i = 0; i < 5; i++)
             {
                 tabs.SelectedIndex = i;
                 Avalonia.Threading.Dispatcher.UIThread.RunJobs();
@@ -255,6 +283,20 @@ public sealed class ConcreteModuleTests : IDisposable
         var before = _s.Vm.Session.Document;
         vm.ApplySettingsCommand.Execute(null);
         Assert.Same(before, _s.Vm.Session.Document);
+
+        // Pavimento: fck da laje e cobrimento só das vigas dele; valor fora da faixa não grava nada.
+        var level = Assert.Single(vm.LevelRows);
+        Assert.Equal(("30", "30", "30", "", "geral"), (level.BeamFck, level.ColumnFck, level.SlabFck, level.BeamCover, level.BeamCoverHint));
+        level.SlabFck = "120";
+        vm.ApplySettingsCommand.Execute(null);
+        Assert.Same(before, _s.Vm.Session.Document);
+        Assert.Contains("20 a 90", vm.SettingsMessage);
+        (level.SlabFck, level.BeamCover) = ("35", "45");
+        vm.ApplySettingsCommand.Execute(null);
+        var after = ModelFile.FromJson(ModelFile.ToJson(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document)));
+        Assert.Equal((35.0, 30.0), (ConcreteMemberDesigner.FckOf(after.Plates.Single().Material), ConcreteMemberDesigner.FckOf(after.GetMember(1).Material)));
+        Assert.Equal((0.045, 0.040), (ConcreteCriteria.For(after, after.GetMember(1)).Cover, ConcreteCriteria.For(after, after.GetMember(2)).Cover));
+        Assert.Equal(("35", "45"), (vm.LevelRows[0].SlabFck, vm.LevelRows[0].BeamCover));
 
         vm.ReducedTorsion = false;
         vm.Deflection = "";

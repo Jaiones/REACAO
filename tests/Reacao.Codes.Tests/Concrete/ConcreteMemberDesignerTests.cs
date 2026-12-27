@@ -562,6 +562,97 @@ public class ConcreteMemberDesignerTests
         Assert.Equal(total / (6 / 250.0), check.Utilization, 9);
     }
 
+    // Caso de peso próprio com 40 % dos momentos e da flecha da quase permanente.
+    private sealed class WithSelfWeight(IDesignForces inner, double share) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations => inner.Combinations;
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => inner.Stations(memberId, combination);
+        public double? Deflection(int memberId, string combination) => inner.Deflection(memberId, combination);
+        public (double Z, double Y)? CaseDeflectionLocal(int memberId, string loadCase) => (Math.Abs(share) * 0.004, 0);
+        public SectionForces? CaseForcesAt(int memberId, string loadCase, double x)
+        {
+            var f = inner.Stations(memberId, "QP").Single(s => s.X == x);
+            return f with { My = share * f.My };
+        }
+    }
+
+    [Theory]
+    [InlineData(0.0301, 0.024, 6, 0.010)] // falta 6,1 mm: 10 mm
+    [InlineData(0.029, 0.024, 6, 0.005)]
+    [InlineData(0.024, 0.024, 6, 0)]
+    [InlineData(0.060, 0.024, 6, 0.017)] // ℓ/350 = 17,14 mm, para baixo em mm
+    public void Camber_is_what_is_missing_up_to_span_over_350(double total, double allowed, double span, double expected) =>
+        Assert.Equal(expected, Reacao.Codes.Concrete.Beams.BeamDeflection.Camber(total, allowed, span), 9);
+
+    [Fact]
+    public void Camber_and_typed_creep_change_the_beam_deflection_check()
+    {
+        // NBR 6118:2023, Tabela 13.3 (nota da contraflecha) e 17.3.2.1.2, sobre a viga contínua 20 × 50 de 6 m do teste acima.
+        MemberCheck Run(double elastic, params (string Key, string Value)[] options)
+        {
+            var model = Model(0.20, 0.50, MemberRole.Beam, 6);
+            var old = model.GetMember(1);
+            model.RemoveMember(1);
+            model.SetDesignCriterion(new DesignCriterion("Viga", MaterialKind.CastInPlaceConcrete, old.Design!) { Options = options.ToDictionary(o => o.Key, o => o.Value) });
+            model.AddMember(new Member(1, old.Start, old.End, old.Section, old.Material) { Criterion = new CriterionLink("Viga") });
+            var weight = new LoadCase("PP", true);
+            model.AddLoadCase(weight);
+            model.AddCombination(new LoadCombination("QP", [(weight, 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+            return Assert.Single(new ConcreteMemberDesigner().Check(model, new WithDeflection(
+                [new(0, 0, 0, 50, 0, -60, 0), new(3, 0, 0, 0, 0, 40, 0), new(6, 0, 0, -50, 0, -60, 0)],
+                [new(0, 0, 0, 25, 0, -30, 0), new(3, 0, 0, 0, 0, 20, 0), new(6, 0, 0, -25, 0, -30, 0)], elastic))).Checks.Single(c => c.Id == "FLECHA");
+        }
+
+        double S(MemberCheck c, string name) => c.Trail.Symbols.Single(s => s.Name == name).Value;
+        var plain = Run(-0.0115);
+        Assert.True(plain.Utilization > 1, $"{plain.Utilization}");
+        var camber = Run(-0.0115, (ConcreteCriteriaKeys.Camber, "true"));
+        Assert.Equal(S(plain, "δ"), S(camber, "δ"));
+        Assert.True(camber.Utilization <= 1 && S(camber, "δc") is > 0 and <= 6.0 / 350);
+        Assert.Equal((S(plain, "δ") - S(camber, "δc")) / 0.024, camber.Utilization, 9);
+        Assert.Equal(S(plain, "δ") / (1 + S(plain, "αf")) * 3.5, S(Run(-0.0115, (ConcreteCriteriaKeys.FixedCreep, "2.5")), "δ"), 9);
+    }
+
+    [Fact]
+    public void Deflection_after_the_wall_takes_only_the_immediate_self_weight_out_of_the_final_one()
+    {
+        // NBR 6118:2023, Tabela 13.3 (ℓ/500 e 10 mm depois da parede de alvenaria) e 17.3.2.1, conta à mão sobre a viga
+        // contínua 20 × 50 de 6 m do teste acima: flecha final menos a imediata do peso próprio (40 % da quase permanente).
+        MemberCheckResult Run(DeflectionLimit? active, double share = 0.4, bool wallInTheCase = false, double length = 6)
+        {
+            var model = Model(0.20, 0.50, MemberRole.Beam, length);
+            var old = model.GetMember(1);
+            model.RemoveMember(1);
+            model.AddMember(new Member(1, old.Start, old.End, old.Section, old.Material) { Design = old.Design! with { Deflection = active is null ? null : new DeflectionLimits { Active = active } } });
+            var weight = new LoadCase("PP", true);
+            if (wallInTheCase)
+                weight.Add(new NodalLoad(old.End, 0, 0, -1, 0, 0, 0));
+            model.AddLoadCase(weight);
+            model.AddCombination(new LoadCombination("QP", [(weight, 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+            var mid = length / 2;
+            return Assert.Single(new ConcreteMemberDesigner().Check(model, new WithSelfWeight(new WithDeflection(
+                [new(0, 0, 0, 50, 0, -60, 0), new(mid, 0, 0, 0, 0, 40, 0), new(length, 0, 0, -50, 0, -60, 0)],
+                [new(0, 0, 0, 25, 0, -30, 0), new(mid, 0, 0, 0, 0, 20, 0), new(length, 0, 0, -25, 0, -30, 0)], -0.004), share)));
+        }
+
+        MemberCheck Wall(MemberCheckResult r) => r.Checks.Single(c => c.Id == "FLECHA_PAREDE");
+        double Total(MemberCheckResult r) => r.Checks.Single(c => c.Id == "FLECHA").Trail.Symbols.Single(s => s.Name == "δ").Value;
+
+        // Peso próprio: −12 e +8 kN·m, abaixo do momento de fissuração (Mr = 1,5·fct,m·Ic/yt = 36 kN·m), seção íntegra:
+        // Branson dá EcIc e a flecha imediata é a elástica, 0,4 · 4 = 1,6 mm.
+        var masonry = Run(new DeflectionLimit(500));
+        Assert.Equal((Total(masonry) - 0.0016) / 0.010, Wall(masonry).Utilization, 6); // 6 m/500 = 12 mm: valem os 10 mm
+        // Divisória leve, ℓ/250 e 25 mm: 6 m/250 = 24 mm. Absoluto digitado no critério vale no lugar do da tabela.
+        Assert.Equal((Total(masonry) - 0.0016) / 0.024, Wall(Run(new DeflectionLimit(250))).Utilization, 6);
+        Assert.Equal((Total(masonry) - 0.0016) / 0.012, Wall(Run(new DeflectionLimit(500, 0.015))).Utilization, 6);
+        // Caso de peso próprio com outra carga junto (pode ser a parede), ou fletindo ao contrário: nada é descontado.
+        Assert.Equal(Total(masonry) / 0.010, Wall(Run(new DeflectionLimit(500), wallInTheCase: true)).Utilization, 9);
+        Assert.Equal(Total(masonry) / 0.010, Wall(Run(new DeflectionLimit(500), share: -0.4)).Utilization, 9);
+        // Sem o limite no critério, não há verificação; a flecha total não muda.
+        Assert.DoesNotContain(Run(null).Checks, c => c.Id == "FLECHA_PAREDE");
+        Assert.Equal(Total(Run(null)), Total(masonry), 12);
+    }
+
     [Fact]
     public void Deflection_from_an_analysis_with_the_15_7_3_factor_is_brought_back_to_full_stiffness_before_Branson()
     {

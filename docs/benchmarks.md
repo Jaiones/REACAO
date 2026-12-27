@@ -1631,6 +1631,20 @@ Fonte: notas de aula do prof. Paulo S. Bastos (UNESP Bauru), públicas em wwwp.f
 
 Sem achado contra a segurança. O 1º exemplo de sapata usa o método do CEB-70 para os momentos (As 15,01 e 16,20 cm²). O Reação dimensiona pelas bielas (exemplo 2, As = 1,4·444,7/43,48 = 14,32 cm² por direção), um pouco menos que o CEB-70, como mostra o próprio Bastos.
 
+## Flecha de concreto, aço e madeira (`Reacao.Exercicios.Tests`)
+
+| Teste | Fonte | O que confere |
+| --- | --- | --- |
+| Laje L14 | Arruda, monografia, UFMG, 2018, p. 22–27 (acesso aberto) | Mr, estádio II, rigidez de Branson, αf e flecha elástica, NBR 6118 |
+| Laje L3 | Pinto, monografia, UFMG, 2015, p. 18–25 (acesso aberto) | O mesmo e a flecha total, do arquivo à verificação |
+| Viga T contínua | Wight e MacGregor, 6ª ed., Exemplo 9-5, p. 456–460 (ACI 318) | Só o comum: Ig, Icr, Branson e a média do vão |
+| Viga W 360 × 44 | Pfeil, 8ª ed., Problema 6.5.4, p. 188–189 | Flecha de serviço |
+| Terça 6 × 12 cm | Calil Junior e Molina, 2010, item 2.2.2.8 | Flecha nos dois eixos, flexão oblíqua |
+| Prédio de nove pavimentos | Araújo, *Projeto Estrutural de Edifícios de Concreto Armado*, 4ª ed., 2021 | Pórticos, vigas, flecha fissurada, lajes, pilares, γz, vento e estacas; prédio inteiro |
+| Galpão com tesoura treliçada | Pinheiro, *Estruturas metálicas*, 2ª ed., 2005, cap. 11 | Tesoura, terça, contraventamento, coluna de 2 U, base e ligações |
+
+O mesmo projeto repete os exercícios de barra dos livros pelo caminho do usuário (salvar, abrir, calcular e ler); ver [validacao.md](validacao.md).
+
 ## Aço: relatório do CYPE 3D (NBR 8800)
 
 Fonte: relatório de verificação de barra do CYPE 3D publicado em calculistadeaco.com.br ("Relatorio-CYPE-VIGA.pdf", 2017, pela NBR 8800:2008): W 250 × 44,8 em A572 Gr.50, barra de 2 m com mesas destravadas em 4 m (β = 2), C_b = 1. O teste usa as propriedades e as unidades do relatório para comparar só o cálculo. Teste: `CypeSteelComparisonTests`.

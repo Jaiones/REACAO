@@ -166,11 +166,20 @@ public sealed class ProjectMemorialStabilityTests
 
         // Rigidez de 15.7.3 desligada no modelo: o texto avisa; ligada (0,8 pilar, 0,4 viga, 0,3 laje), não.
         Assert.Contains("15.7.3 está desligada", ProjectMemorial.Order(model, set, 1.08), StringComparison.Ordinal);
-        foreach (var m in model.Members.ToList())
-            if (Reacao.Editor.Editing.ConcreteSettingsEdits.PhysicalNonlinearityFactor(model.EffectiveDesign(m).Role) is { } f)
-                model.ReplaceMember(m.WithModifiers(StiffnessModifiers.Bending(f)));
-        foreach (var p in model.Plates.ToList())
-            model.SetPlate(p with { StiffnessFactor = Reacao.Editor.Editing.ConcreteSettingsEdits.SlabFactor });
-        Assert.DoesNotContain("15.7.3", ProjectMemorial.Order(model, set, 1.08), StringComparison.Ordinal);
+        string With(Reacao.Editor.Editing.ConcreteStiffness factors)
+        {
+            foreach (var m in model.Members.ToList())
+                if (factors.For(model.EffectiveDesign(m).Role) is { } f)
+                    model.ReplaceMember(m.WithModifiers(StiffnessModifiers.Bending(f)));
+            foreach (var p in model.Plates.ToList())
+                model.SetPlate(p with { StiffnessFactor = factors.Slab });
+            return ProjectMemorial.Order(model, set, 1.08)!;
+        }
+
+        var usual = With(new());
+        Assert.Contains("0,4 nas vigas, 0,8 nos pilares", usual.Replace("0,40", "0,4").Replace("0,80", "0,8"), StringComparison.Ordinal);
+        Assert.DoesNotContain("Aviso", usual, StringComparison.Ordinal);
+        // Fator digitado: o pilar com 0,9 passa do que a norma aceita.
+        Assert.Contains("contra a segurança", With(new(Column: 0.9)), StringComparison.Ordinal);
     }
 }

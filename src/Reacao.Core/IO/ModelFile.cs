@@ -186,6 +186,14 @@ namespace Reacao.Core.IO;
 /// só para o desenho; omitida no meio (padrão).
 /// </para>
 /// <para>
+/// Versão 56 (ADR 0279): laje apoiada nas vigas e paredes sem continuidade (<c>plates[].hinged</c>), gravado só quando
+/// verdadeiro.
+/// </para>
+/// <para>
+/// Versão 55 (ADR 0278): fator da rigidez à torção da casca da laje (<c>plates[].twistFactor</c>, de 0 exclusive a 1), omitido
+/// quando é 1.
+/// </para>
+/// <para>
 /// Versão 54 (ADR 00200): vigota biapoiada na treliçada e na vigota (<c>slabSystem.pinnedRibs</c>), omitida quando falsa
 /// (nervura engastada na viga, como antes).
 /// </para>
@@ -202,7 +210,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 54;
+    public const int FormatVersion = 56;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -362,6 +370,8 @@ public static class ModelFile
                 LocalAxisX = x.LocalAxisX is { } ax ? Full(ax) : null,
                 Kind = x.Kind == PlateKind.Slab ? null : x.Kind,
                 StiffnessFactor = x.StiffnessFactor == 1 ? null : x.StiffnessFactor,
+                TwistFactor = x.TwistFactor == 1 ? null : x.TwistFactor,
+                Hinged = x.Hinged ? true : null,
                 Alignment = x.Alignment == PlateAlignment.Middle ? null : x.Alignment,
                 Tendons = x.Tendons is { Count: > 0 } tendons
                     ? tendons.Select(t => new SlabTendonDto
@@ -663,6 +673,8 @@ public static class ModelFile
             {
                 if (x.StiffnessFactor is { } factor && !(factor > 0 && factor <= 1))
                     throw new InvalidDataException($"Placa {x.Id}: o fator de rigidez à flexão vai de 0 (exclusive) a 1.");
+                if (x.TwistFactor is { } twist && !(twist > 0 && twist <= 1))
+                    throw new InvalidDataException($"Placa {x.Id}: o fator de rigidez à torção vai de 0 (exclusive) a 1.");
                 var outline = x.Outline.Select(Vector).ToList();
                 // Antes do formato 17 a placa não tinha papel: a de plano vertical era a parede.
                 var kind = x.Kind ?? (file.Format < 17 && outline.Count >= 3 && Plate.IsVertical(outline) ? PlateKind.Wall : PlateKind.Slab);
@@ -684,6 +696,8 @@ public static class ModelFile
                     } : null,
                     Regions = x.Regions?.Select(r => new SlabRegion(r.Kind, r.Outline.Select(Vector).ToList()) { Thickness = r.Thickness, Offset = r.Offset }).ToList(),
                     StiffnessFactor = x.StiffnessFactor ?? 1,
+                    TwistFactor = x.TwistFactor ?? 1,
+                    Hinged = x.Hinged ?? false,
                     Alignment = x.Alignment ?? PlateAlignment.Middle,
                     Tendons = x.Tendons?.Select(t => new SlabTendon(t.Name ?? "", (t.Path ?? []).Select(Vector).ToList(), t.Eccentricities ?? [],
                         t.JackingForce, t.LoadCase ?? "")
@@ -1385,6 +1399,12 @@ public static class ModelFile
 
         /// <summary>Fator da rigidez à flexão (formato 33); nulo = 1.</summary>
         public double? StiffnessFactor { get; set; }
+
+        /// <summary>Fator da rigidez à torção (formato 55); nulo = 1.</summary>
+        public double? TwistFactor { get; set; }
+
+        /// <summary>Laje apoiada sem continuidade (formato 56); nulo = contínua.</summary>
+        public bool? Hinged { get; set; }
 
         /// <summary>Cabos de pós-tração (formato 35).</summary>
         public List<SlabTendonDto>? Tendons { get; set; }
