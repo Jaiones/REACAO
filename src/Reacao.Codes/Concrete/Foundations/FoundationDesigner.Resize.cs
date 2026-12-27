@@ -20,10 +20,11 @@ public static partial class FoundationDesigner
     /// atenderem. As barras gravadas mantêm φ e espaçamento, com a quantidade refeita para a nova largura e, se o tirante da nova sapata pedir mais, mais barras do mesmo φ. Não grava
     /// nada; o cobrimento abaixo do mínimo em contato com o solo sobe para ele; sapata que já atende volta igual. Sem solução até <paramref name="maxSide"/>, devolve a última tentativa
     /// com <see cref="FootingResize.Ok"/> falso (pede bloco sobre estacas ou outra solução). Com pilarete, os esforços
-    /// descem até a sapata como em <see cref="Check"/>.
+    /// descem até a sapata como em <see cref="Check"/>. <paramref name="starters"/> é a altura acima do cobrimento que ancora as
+    /// barras do pilar (<see cref="ConcreteMemberDesigner.StarterHeight"/>).
     /// </summary>
     public static FootingResize Resize(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY,
-        double step = 0.05, double maxSide = 6, (double Height, bool PlateBuried) pedestal = default, ConcreteCriteria? criteria = null, bool seismic = false)
+        double step = 0.05, double maxSide = 6, (double Height, bool PlateBuried) pedestal = default, ConcreteCriteria? criteria = null, bool seismic = false, double starters = 0)
     {
         ArgumentNullException.ThrowIfNull(f);
         if (f.Kind != FoundationKind.Footing || f.Columns.Count != 1 || !(step > 0))
@@ -32,7 +33,11 @@ public static partial class FoundationDesigner
         // Sapata flexível sobe h primeiro: sem isso nem chega a ser verificada pelo modelo de bielas.
         // Cobrimento abaixo do mínimo sobe para ele: crescer a sapata não o resolve, e ela ia até o maior lado.
         var cover = Nbr6118.NominalCover(ConcreteKind.Reinforced, CoverElement.SoilContact, (criteria ?? ConcreteCriteria.Default).Exposure, (criteria ?? ConcreteCriteria.Default).RigorousControl);
-        var current = f with { H = Rigid(f.A, f.B, f.H), Cover = Math.Max(f.Cover, cover) };
+        cover = Math.Max(f.Cover, cover);
+        var tall = f.H;
+        while (tall < cover + starters - 1e-9)
+            tall = Math.Round(tall + 0.05, 6);
+        var current = f with { H = Rigid(f.A, f.B, tall), Cover = cover };
         var check = Check(current, loadsAt, nodeXY, criteria, seismic: seismic, pedestal: pedestal);
         while (Short(check) && current.A + step <= maxSide + 1e-9)
         {

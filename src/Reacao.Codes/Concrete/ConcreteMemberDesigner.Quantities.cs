@@ -107,6 +107,24 @@ public sealed record SteelRate(string Kind, double Rate, double Low, double High
 public sealed partial class ConcreteMemberDesigner
 {
     /// <summary>
+    /// Altura acima do cobrimento que a sapata precisa para ancorar as esperas dos pilares dela, com as barras gravadas ou as
+    /// automáticas (a conferência ANCORAGEM_FUNDACAO de <see cref="DetailColumn"/>), m; 0 sem pilar de concreto em cima.
+    /// </summary>
+    public static double StarterHeight(StructuralModel model, Foundation f, IDesignForces forces) => f.Columns
+        .SelectMany(c => model.Members.Where(m => IsConcrete(m.Material) && (m.Start.Id == c.Node || m.End.Id == c.Node) && model.EffectiveDesign(m).Role == MemberRole.Column))
+        .Select(m =>
+        {
+            var saved = model.Reinforcements.FirstOrDefault(r => r.Member == m.Id);
+            var detail = DetailColumn(model, m.Id, forces, saved?.Longitudinal is { } l ? new AdoptedBars(l.Count, l.Diameter) : null,
+                saved?.Stirrups is { } st ? new AdoptedStirrups(st.Diameter, st.Spacing, st.Legs) : null);
+            return detail?.Checks.FirstOrDefault(c => c.Id == "ANCORAGEM_FUNDACAO")?.Required + MeshHeight(f) ?? 0;
+        }).DefaultIfEmpty(0).Max();
+
+    // As duas malhas de baixo; sem barras gravadas, duas de φ10.
+    private static double MeshHeight(Foundation f) =>
+        f.Bars is { Count: > 0 } laid ? laid.GroupBy(x => x.Position.Trim().ToLowerInvariant()).Sum(g => g.Max(x => x.Diameter)) : 0.02;
+
+    /// <summary>
     /// Detalha um pilar retangular ou circular (Width = Height = D, <c>Circle</c>) de concreto com as barras dadas ou, nas nulas, com as automáticas: 8 barras iguais de
     /// φ ≥ 10 mm que cobrem a As da flexo-compressão e o estribo de <see cref="ColumnDetailing.AutoStirrups"/>. Null se
     /// a barra não é pilar retangular de concreto com verificação de flexo-compressão.
@@ -177,7 +195,7 @@ public sealed partial class ConcreteMemberDesigner
             var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
             if (model.Foundations.FirstOrDefault(x => x.Columns.Any(c => c.Node == foot.Id)) is { } f)
             {
-                var mesh = f.Bars is { Count: > 0 } laid ? laid.GroupBy(x => x.Position.Trim().ToLowerInvariant()).Sum(g => g.Max(x => x.Diameter)) : 0.02;
+                var mesh = MeshHeight(f);
                 var need = Anchorage.Necessary(bars.Diameter, new ConcreteDesignParameters(f.Fck / 1000), double.IsFinite(required) ? Math.Min(required, bars.Area) : bars.Area, bars.Area);
                 var room = f.H - f.Cover - mesh;
                 checks = [.. checks, new DetailingCheck("ANCORAGEM_FUNDACAO", "Altura da fundação para ancorar as esperas do pilar (barras retas, das malhas ao topo)",

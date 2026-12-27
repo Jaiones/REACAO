@@ -74,6 +74,30 @@ public sealed class ConcreteLevelEditsTests
     }
 
     [Fact]
+    public void Slab_cover_follows_the_level()
+    {
+        var d = Building();
+        var levels = ConcreteLevelEdits.Levels(d);
+        var next = ConcreteLevelEdits.Set([new(levels[0]) { SlabCover = 0.035 }]).Apply(d);
+        var model = ModelFile.FromJson(ModelFile.ToJson(ModelBridge.ToModel(next)));
+        double Cover(int plate) => ConcreteCriteria.ForSlab(model, model.Plates.Single(p => p.Id == plate)).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
+        Assert.Equal(0.035, Cover(1));
+        Assert.Equal(ConcreteCriteria.ForSlabs(model).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab), Cover(2));
+        Assert.NotEqual(0.035, Cover(2));
+        // As barras geradas respeitam o cobrimento do pavimento.
+        double Lowest(int plate) => ConcreteMemberDesigner.SlabRebars(model, plate, (2e-4, 2e-4, 0, 0))!.Bars.Min(b => b.Points.Min(p => p.Z) - b.Diameter / 2) - 3 * plate + 0.06;
+        Assert.Equal(Cover(1), Lowest(1), 6);
+        Assert.Equal(Cover(2), Lowest(2), 6);
+        Assert.Equal(0.035, ConcreteLevelEdits.SlabCover(next, levels[0], out var mixed));
+        Assert.False(mixed);
+        Assert.Null(ConcreteLevelEdits.SlabCover(next, levels[1], out _));
+        // Zero volta ao geral e não deixa a chave para trás.
+        var back = ConcreteLevelEdits.Set([new(levels[0]) { SlabCover = 0 }]).Apply(next);
+        Assert.All(back.DesignCriteria, c => Assert.False(c.Options?.ContainsKey(ConcreteCriteriaKeys.SlabLevelCovers) ?? false));
+        Assert.Throws<FormatException>(() => ConcreteCriteria.FromOptions(new Dictionary<string, string> { [ConcreteCriteriaKeys.SlabLevelCovers] = "3" }));
+    }
+
+    [Fact]
     public void Edited_modulus_keeps_its_proportion()
     {
         var d = Building();

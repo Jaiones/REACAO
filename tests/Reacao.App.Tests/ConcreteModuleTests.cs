@@ -294,12 +294,13 @@ public sealed class ConcreteModuleTests : IDisposable
         vm.ApplySettingsCommand.Execute(null);
         Assert.Same(before, _s.Vm.Session.Document);
         Assert.Contains("20 a 90", vm.SettingsMessage);
-        (level.SlabFck, level.BeamCover) = ("35", "45");
+        (level.SlabFck, level.BeamCover, level.SlabCover) = ("35", "45", "30");
         vm.ApplySettingsCommand.Execute(null);
         var after = ModelFile.FromJson(ModelFile.ToJson(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document)));
         Assert.Equal((35.0, 30.0), (ConcreteMemberDesigner.FckOf(after.Plates.Single().Material), ConcreteMemberDesigner.FckOf(after.GetMember(1).Material)));
         Assert.Equal((0.045, 0.040), (ConcreteCriteria.For(after, after.GetMember(1)).Cover, ConcreteCriteria.For(after, after.GetMember(2)).Cover));
-        Assert.Equal(("35", "45"), (vm.LevelRows[0].SlabFck, vm.LevelRows[0].BeamCover));
+        Assert.Equal(("35", "45", "30"), (vm.LevelRows[0].SlabFck, vm.LevelRows[0].BeamCover, vm.LevelRows[0].SlabCover));
+        Assert.Equal(0.030, ConcreteCriteria.ForSlab(after, after.Plates.Single()).Cover);
 
         vm.ReducedTorsion = false;
         vm.Deflection = "";

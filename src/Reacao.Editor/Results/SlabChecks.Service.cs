@@ -74,7 +74,7 @@ public static partial class SlabChecks
         var (axisX, axisY, _) = plate.DesignAxes();
         var skew = !plate.Outline.Where((p, i) => (plate.Outline[(i + 1) % plate.Outline.Count] - p) is var side
             && Math.Min(Math.Abs(Vector3.Dot(side, axisX)), Math.Abs(Vector3.Dot(side, axisY))) <= 0.01 * side.Length).Any();
-        var criteria = Criteria(document);
+        var criteria = Criteria(document, plate);
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
         var h = plate.Thickness;
         var concrete = new ConcreteDesignParameters(fck);
@@ -152,7 +152,7 @@ public static partial class SlabChecks
         IReadOnlyList<(LoadCombination Combination, Reacao.Solver.IResultState State)> quasi, IReadOnlyList<Node> nodes, double span, Func<int, double?> beams,
         Func<string, Reacao.Solver.IResultState, (double Factor, double Early, double Moment)> cracking)
     {
-        var criteria = Criteria(document);
+        var criteria = Criteria(document, plate);
         var creep = criteria.Creep;
         var lx = CantileverLength(document, plate) is { } overhang ? 2 * overhang : span;
         // Só com a relativa no critério, vale também a absoluta da tabela: 10 mm sob alvenaria, 25 mm sob divisória leve (ℓ/250).
@@ -223,7 +223,7 @@ public static partial class SlabChecks
         {
             var concrete = new ConcreteDesignParameters(fck);
             var ecs = plate.Material.ElasticModulus;
-            var criteria = Criteria(document);
+            var criteria = Criteria(document, plate);
             var d = row.D;
             var asPos = Math.Max(row.AsPositive, 1e-6);
             // Nervuras numa direção (grelha): o vão é o comprimento ao longo delas, não o menor lado.
