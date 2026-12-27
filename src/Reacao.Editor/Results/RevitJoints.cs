@@ -37,6 +37,7 @@ public static class RevitJoints
                 spec.RevitType == "Gusset plate at one diagonal" ? Gusset(package, model, bars, node, spec.Values) : spec.Values, spec.Texts)
             {
                 TypeId = RevitConnections.Guids[spec.RevitType],
+                Gusset = spec.RevitType == "Gusset plate at one diagonal" ? Across(package.Bars.Single(b => b.Id == bars[0]), model, spec.Connection) : null,
             });
         }
 
@@ -72,6 +73,32 @@ public static class RevitJoints
         }
 
         return made;
+    }
+
+    /// <summary>A cartela perpendicular ao apoio, com a borda soldada nele; nula quando ela está no plano das duas barras, que é o da ligação do Revit.</summary>
+    private static RevitGusset? Across(RevitBar support, StructuralModel model, int connection)
+    {
+        if (model.Connections.First(c => c.Id == connection) is not GenericConnection made || made.Operations.OfType<PlateOperation>().Count() != 1)
+            return null;
+        // As duas faces da chapa: a primeira vem com os cantos na ordem contrária.
+        var faces = ConnectionGeometry.Plates(model, made)[0].Faces;
+        var contour = faces[1].Zip(faces[0].Reverse(), (a, b) => (a + b) * 0.5).ToList();
+        var normal = (faces[1][0] - faces[0][^1]).Normalized();
+        var along = new Vector3(support.End.X - support.Start.X, support.End.Y - support.Start.Y, support.End.Z - support.Start.Z).Normalized();
+        if (Math.Abs(Vector3.Dot(normal, along)) < Math.Cos(20 * Math.PI / 180))
+            return null;
+
+        // A borda soldada é a mais comprida das que a chapa encosta num lado da seção do apoio.
+        var up = new Vector3(support.Up.X, support.Up.Y, support.Up.Z);
+        var side = Vector3.Cross(along, up);
+        var (start, end) = new[] { up, up * -1, side, side * -1 }.Select(d =>
+        {
+            var last = contour.Max(p => Vector3.Dot(p, d));
+            var edge = contour.Where(p => Vector3.Dot(p, d) > last - 1e-5).OrderBy(p => Vector3.Dot(p, Vector3.Cross(d, normal))).ToList();
+            return (edge[0], edge[^1]);
+        }).MaxBy(e => (e.Item2 - e.Item1).Length);
+        static RevitPoint At(Vector3 v) => new(v.X, v.Y, v.Z);
+        return new RevitGusset(contour.ConvertAll(At), At(normal), At(start), At(end));
     }
 
     /// <summary>Seção dupla que o template não tem (dois Ue costas com costas) leva o contorno, e o add-in cria a família dela.</summary>
