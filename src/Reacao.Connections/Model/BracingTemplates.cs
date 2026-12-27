@@ -2033,7 +2033,9 @@ public static partial class BracingTemplates
             // Emenda de terça: só duas terças iguais, em linha, num nó sem apoio.
             if (!supported.Contains(node.Id) && here.Count == 2 && here.All(m => m.Design?.Role == MemberRole.Purlin && !existing.Contains((node.Id, m.Id)))
                 && PurlinDesign.Section(here[0]) is { } spliced && here[0].Section.Name == here[1].Section.Name
-                && Vector3.Dot(Direction(here[0], node.Id), Direction(here[1], node.Id)) < -0.99)
+                && Vector3.Dot(Direction(here[0], node.Id), Direction(here[1], node.Id)) < -0.99
+                // A terça gravada como uma peça só passa contínua (nó onde chegava uma mão-francesa que saiu).
+                && !(model.PieceOf(here[0].Id) is { } piece && piece.Members.Contains(here[1].Id)))
             {
                 var layout = forces is null ? PurlinDesign.SpliceLadder(spliced).First()
                     : PurlinDesign.SizeSplice(spliced, here[0].Material, here.SelectMany(m => PurlinDesign.SpliceForces(forces, m, node.Id)).ToList());
