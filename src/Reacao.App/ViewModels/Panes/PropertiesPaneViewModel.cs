@@ -560,6 +560,14 @@ public sealed partial class PropertiesPaneViewModel : Tool
         Fields.Add(new ChoiceField(_l["plate.material"], materials.Select(m => new Choice<object>(m.Name, m.Name)),
             common, v => Run(PlateEdits.SetPlates(ids, material: materials.First(m => m.Name == (string)v))), Many));
         AddSlabSystemFields(ids, plates);
+        // Nas nervuras em barras o apoio é o da vigota; a protendida só é contínua (ADR 0279).
+        if (plates.All(p => p.Kind == PlateKind.Slab && p.Tendons is not { Count: > 0 } && (p.System is null || p.System is { Type: SlabType.Ribbed, TwoWay: true })))
+        {
+            Fields.Add(new ChoiceField(_l["plate.edgeSupport"], [new(_l["plate.edgeSupport.continuous"], false), new(_l["plate.edgeSupport.hinged"], true)],
+                plates.Select(p => p.Hinged).Distinct().Count() == 1 ? plates[0].Hinged : null,
+                v => { if (v is bool hinged) Run(PlateEdits.SetPlates(ids, hinged: hinged)); }, Many));
+        }
+
         if (ids.Count != 1)
         {
             // Lajes do prédio inteiro de uma vez: revestimento e uso iguais em todos os pisos (prédio de concreto pela tela, 25/12).

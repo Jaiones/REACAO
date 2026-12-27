@@ -527,7 +527,7 @@ public static partial class BracingTemplates
         }
 
         // Pé de pilar no apoio: a cartela e as chapas das diagonais param no nível do nó, apoiadas na placa de base (a placa é de outra ligação).
-        Vector3? baseUp = support is { } col && model.Supports.Any(x => x.Node.Id == node) && model.Members.First(m => m.Id == col) is var column
+        Vector3? baseUp = support is { } col && ConnectionGenerator.Bearing(model).Contains(node) && model.Members.First(m => m.Id == col) is var column
             && Direction(column, node) is var up && up.Z >= Math.Cos(25 * Math.PI / 180) ? up : null;
         if (baseUp is { } up0)
         {
@@ -1735,7 +1735,7 @@ public static partial class BracingTemplates
         var next = firstId ?? model.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max() + 1;
         var existing = model.Connections.SelectMany(c => new[] { c.SupportingMember, c.SupportedMember }.Concat((c as GenericConnection)?.OtherMembers ?? []).Select(m => (c.Node, m))).ToHashSet();
         var taken = model.Connections.Select(c => c.Node).ToHashSet();
-        var supported = model.Supports.Select(x => x.Node.Id).ToHashSet();
+        var supported = ConnectionGenerator.Bearing(model);
         var chordSplices = splices ? ChordSplices(model) : new Dictionary<int, (int A, int B)>();
         var created = new List<SteelConnection>();
         var keys = new Dictionary<int, string>();
@@ -2247,7 +2247,7 @@ public static partial class BracingTemplates
                 }
 
                 var gusset = Gusset(model, next, node.Id, g[0].Support.Id, g.Select(x => (x.Brace.Id, x.Layout)).ToList(), legBolts);
-                if (forces is not null && legBolts is null && model.Supports.Any(x => x.Node.Id == node.Id) && Direction(g[0].Support, node.Id).Z >= Math.Cos(25 * Math.PI / 180))
+                if (forces is not null && legBolts is null && ConnectionGenerator.Bearing(model).Contains(node.Id) && Direction(g[0].Support, node.Id).Z >= Math.Cos(25 * Math.PI / 180))
                 {
                     gusset = WeldAtBase(model, forces, gusset, next, node.Id, g);
                 }

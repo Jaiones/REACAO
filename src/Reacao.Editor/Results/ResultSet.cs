@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using Reacao.Catalogs;
+using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Stability;
 using Reacao.Core.Diagnostics;
 using Reacao.Core.Preprocessing;
@@ -420,6 +422,40 @@ public static class AnalysisRunner
             : $"Nada foi verificado (barras, ligações e fundações): o modelo não tem combinação última e as combinações da NBR 8681 não foram geradas. {limit.Message}";
     }
 
+    /// <summary>
+    /// Perfis de catálogo com a deformação por cortante (viga de Timoshenko, decisão do João em 26/12): a seção que aponta
+    /// para um perfil simples e não tem área de cisalhamento ganha a do catálogo (<see cref="Reacao.Catalogs.Sections.ShearAreas"/>,
+    /// pela energia do fluxo de cisalhamento). Perfil composto, seção variável e seção sem catálogo (concreto) ficam como estão.
+    /// </summary>
+    private static StructuralModel WithShearAreas(StructuralModel model)
+    {
+        var known = new Dictionary<Section, Section>(ReferenceEqualityComparer.Instance);
+        foreach (var m in model.Members.ToList())
+        {
+            if (!m.IsPrismatic || m.Section is not { ShearAreaY: 0, ShearAreaZ: 0 } s)
+                continue;
+            if (!known.TryGetValue(s, out var full))
+                known[s] = full = Sheared(s);
+            if (!ReferenceEquals(full, s))
+                model.ReplaceMember(m.With(section: full));
+        }
+
+        return model;
+
+        // Arquivo antigo, CSV, IFC: a seção sem referência é ligada ao catálogo pelo nome e pelas propriedades (CatalogLink).
+        static Section Sheared(Section s)
+        {
+            // O CSV renomeia "W 310 x 38,7 (2)" a seção que repete o nome de outra; a área e a inércia ainda conferem no link.
+            var bare = s with { Name = System.Text.RegularExpressions.Regex.Replace(s.Name ?? "", @" \(\d+\)$", "") };
+            if ((s.Profile is null ? CatalogLink.Linked(bare)?.Profile : s.Profile) is not { Arrangement: null } r
+                || ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == r.Catalog) is not { } catalog || !catalog.TryFind(r.Designation, out var profile))
+                return s;
+            var axis = s.AxisOnLocalY ?? (s.InertiaY >= s.InertiaZ ? SectionAxis.X : SectionAxis.Y);
+            var full = profile.ToCoreSection(axis == SectionAxis.Y ? BendingAxis.Y : BendingAxis.X, shearDeformation: true);
+            return s with { ShearAreaY = full.ShearAreaY, ShearAreaZ = full.ShearAreaZ };
+        }
+    }
+
     public static (StructuralModel? Model, List<ResultMessage> Messages, bool CanRun) Prepare(ModelDocument document)
     {
         using var profileScope = Catalog.ProfileScope.For(document);
@@ -438,6 +474,7 @@ public static class AnalysisRunner
             return (null, [new ResultMessage(MessageSeverity.Error, "DOCUMENTO", e.Message, [])], false);
         }
 
+        model = WithShearAreas(model);
         var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(StaleWind(model)).Concat(PanelsOffPlane(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);

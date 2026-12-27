@@ -122,6 +122,7 @@ public sealed class AnalysisModel
             }
 
             SplitMembers(copy, pieces, tolerance, notes);
+            HingeSlabs(copy, plateShells, plateRibs, notes);
         }
 
         PanelsOnPlates(copy, orphans, plateShells, Math.Max(tolerance, PanelLoadDistribution.PlaneTolerance), lost);
@@ -427,6 +428,78 @@ public sealed class AnalysisModel
                     }
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Laje apoiada sem continuidade (<see cref="Plate.Hinged"/>, ADR 0279): os nós dela sobre viga do plano ou sobre parede
+    /// viram outros na mesma posição, ligados aos do apoio só pelas translações. O pilar sem viga continua engastado na laje
+    /// (é a laje lisa). A laje presa numa linha só (balanço) fica contínua com a viga, e a vizinha também, no trecho dela.
+    /// Roda depois do corte das barras, que não aceita dois nós no mesmo ponto.
+    /// </summary>
+    private static void HingeSlabs(StructuralModel model, Dictionary<int, IReadOnlyList<int>> plateShells,
+        Dictionary<int, IReadOnlyList<int>> plateRibs, List<string> notes)
+    {
+        if (!model.Plates.Any(p => p.Hinged))
+        {
+            return;
+        }
+
+        var ribs = plateRibs.Values.SelectMany(x => x).ToHashSet();
+        var members = model.Members.Where(m => !ribs.Contains(m.Id)).SelectMany(m => new[] { (m.Start.Id, Member: m), (m.End.Id, Member: m) }).ToLookup(x => x.Id, x => x.Member);
+        var walls = model.Plates.Where(p => p.Kind == PlateKind.Wall).SelectMany(p => plateShells[p.Id]).SelectMany(id => model.GetShell(id).Nodes).Select(n => n.Id).ToHashSet();
+        var supported = model.Supports.Select(s => s.Node.Id).ToHashSet();
+        var slabs = model.Plates.Where(p => p.Kind == PlateKind.Slab).Select(p =>
+        {
+            var normal = PlaneGeometry.Normal(p.Outline);
+            var shells = plateShells[p.Id].Select(model.GetShell).ToList();
+            var nodes = shells.SelectMany(s => s.Nodes).DistinctBy(n => n.Id).ToList();
+            var edge = nodes.Where(n => walls.Contains(n.Id) || members[n.Id].Any(m =>
+                Math.Abs(Vector3.Dot(new Vector3(m.End.X - m.Start.X, m.End.Y - m.Start.Y, m.End.Z - m.Start.Z).Normalized(), normal)) < 0.1)).ToList();
+            var held = edge.Concat(nodes.Where(n => supported.Contains(n.Id) || members[n.Id].Any())).Select(n => new Vector3(n.X, n.Y, n.Z)).ToList();
+            var line = held.Count == 0 ? default : held.MaxBy(q => (q - held[0]).Length) - held[0];
+            return (Plate: p, Shells: shells, Edge: edge, Cantilever: held.All(q => Vector3.Cross(q - held[0], line).Length <= 1e-3 * line.Length));
+        }).ToList();
+
+        // O momento do balanço precisa de quem o equilibre: a laje do outro lado da viga continua ligada ali.
+        var fixedNodes = slabs.Where(s => s.Cantilever).SelectMany(s => s.Edge).Select(n => n.Id)
+            .Concat(model.RigidBodies.SelectMany(b => b.Nodes.Skip(1)).Concat(model.EqualConstraints.SelectMany(e => e.Nodes.Skip(1))).Select(n => n.Id)).ToHashSet();
+        var nextId = model.Nodes.Max(n => n.Id);
+        // Uma igualdade por nó do apoio, com as cópias de todas as lajes que chegam nele.
+        var ties = new Dictionary<Node, List<Node>>(ReferenceEqualityComparer.Instance);
+        foreach (var (plate, shells, edge, cantilever) in slabs.Where(s => s.Plate.Hinged))
+        {
+            if (plateRibs.ContainsKey(plate.Id) || cantilever)
+            {
+                notes.Add(cantilever
+                    ? $"Placa {plate.Id}: apoiada numa linha só (balanço), fica contínua com a viga, e a laje vizinha também nesse trecho."
+                    : $"Placa {plate.Id}: a borda apoiada sem continuidade não vale na laje de nervuras em barras, que fica como estava.");
+                continue;
+            }
+
+            var copies = new Dictionary<int, Node>();
+            foreach (var n in edge.Where(n => !fixedNodes.Contains(n.Id)))
+            {
+                var copy = copies[n.Id] = model.AddNode(++nextId, n.X, n.Y, n.Z);
+                if (!ties.TryGetValue(n, out var tied))
+                {
+                    ties[n] = tied = new List<Node> { n };
+                }
+
+                tied.Add(copy);
+            }
+
+            foreach (var s in shells)
+            {
+                s.Reconnect(copies);
+            }
+        }
+
+        foreach (var (n, tied) in ties)
+        {
+            // Nó de diafragma: as cópias entram nele (a restrição encadeada não é aceita) e só o Uz vem do apoio.
+            var floor = model.ExtendDiaphragm(n, tied.Skip(1));
+            model.AddEqualConstraint($"laje apoiada no nó {n.Id}", new[] { !floor, !floor, true, false, false, false }, tied.ToArray());
         }
     }
 

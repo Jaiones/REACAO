@@ -59,6 +59,12 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>αf da flecha diferida: a flecha total é a imediata vezes (1 + αf).</summary>
     public double Creep => FixedCreep ?? Beams.BeamDeflection.CreepFactor(LongTermLoadingMonths);
 
+    /// <summary>Inclinação θ da biela das vigas em graus, de 30 a 45, no modelo de cálculo II (17.4.2.3); nulo = modelo I (17.4.2.2).</summary>
+    public double? StrutAngle { get; init; }
+
+    /// <summary>δ pedido para o momento negativo das vigas contínuas nos pilares (14.6.4.3), de 0,75 a 1; 1 = sem redistribuição.</summary>
+    public double Redistribution { get; init; } = 1;
+
     /// <summary>Desconta da flecha total das barras a contraflecha necessária (<see cref="Beams.BeamDeflection.Camber"/>).</summary>
     public bool Camber { get; init; }
 
@@ -189,6 +195,18 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             {
                 FixedCreep = Number(ConcreteCriteriaKeys.FixedCreep, fixedCreep) is >= 0 and <= 5 and var af ? af
                     : throw new FormatException($"\"{ConcreteCriteriaKeys.FixedCreep}\" deve ir de 0 a 5."),
+            };
+        if (options.TryGetValue(ConcreteCriteriaKeys.StrutAngle, out var angle))
+            c = c with
+            {
+                StrutAngle = Number(ConcreteCriteriaKeys.StrutAngle, angle) is >= 30 and <= 45 and var theta ? theta
+                    : throw new FormatException($"\"{ConcreteCriteriaKeys.StrutAngle}\" deve ir de 30 a 45 graus (17.4.2.3)."),
+            };
+        if (options.TryGetValue(ConcreteCriteriaKeys.Redistribution, out var redistribution))
+            c = c with
+            {
+                Redistribution = Number(ConcreteCriteriaKeys.Redistribution, redistribution) is >= 0.75 and <= 1 and var delta ? delta
+                    : throw new FormatException($"\"{ConcreteCriteriaKeys.Redistribution}\" deve ir de 0,75 a 1 (14.6.4.3)."),
             };
         double? Ratio(string key) => !options.TryGetValue(key, out var text) ? null
             : Number(key, text) is >= 100 and <= 5000 and var ratio ? ratio

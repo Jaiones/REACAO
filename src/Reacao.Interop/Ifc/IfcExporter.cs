@@ -126,6 +126,7 @@ public static class IfcExporter
             if (p.Tendons is { Count: > 0 }) { lost.Add("cabos de protensão"); own.Add(new IfcPropertySingleValue(db, IfcNames.Tendons, new IfcText(IfcNames.Json(p.Tendons)))); }
             if (p.StiffnessFactor != 1) { lost.Add("fator de rigidez"); own.Add(new IfcPropertySingleValue(db, IfcNames.Stiffness, new IfcReal(p.StiffnessFactor))); }
             if (p.TwistFactor != 1) { lost.Add("fator de torção"); own.Add(new IfcPropertySingleValue(db, IfcNames.Twist, new IfcReal(p.TwistFactor))); }
+            if (p.Hinged) { lost.Add("apoio sem continuidade"); own.Add(new IfcPropertySingleValue(db, IfcNames.Hinged, new IfcBoolean(true))); }
             if (lost.Count > 0)
             {
                 // O Reação lê de volta pelo conjunto próprio; os outros programas veem a superfície maciça.
@@ -528,6 +529,7 @@ internal static class IfcNames
     public const string Tendons = "Tendons";
     public const string Stiffness = "StiffnessFactor";
     public const string Twist = "TwistFactor";
+    public const string Hinged = "Hinged";
 
     private static readonly System.Text.Json.JsonSerializerOptions Options = new()
     {

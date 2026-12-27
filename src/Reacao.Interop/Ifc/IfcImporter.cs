@@ -736,6 +736,8 @@ public static class IfcImporter
                 Tendons = IfcNames.FromJson<List<SlabTendon>>(Text(own, IfcNames.PlateSet, IfcNames.Tendons)),
                 StiffnessFactor = Factor(IfcNames.Stiffness),
                 TwistFactor = Factor(IfcNames.Twist),
+                Hinged = own.Where(x => IfcNames.Is(x.Item1, IfcNames.PlateSet)).SelectMany(x => x.Item2).OfType<IfcPropertySingleValue>()
+                    .Any(p => p.Name == IfcNames.Hinged && p.NominalValue?.Value is true),
             };
             double Factor(string name) => own.Where(x => IfcNames.Is(x.Item1, IfcNames.PlateSet)).SelectMany(x => x.Item2).OfType<IfcPropertySingleValue>()
                 .FirstOrDefault(p => p.Name == name)?.NominalValue?.Value is double f && f is > 0 and <= 1 ? f : 1;

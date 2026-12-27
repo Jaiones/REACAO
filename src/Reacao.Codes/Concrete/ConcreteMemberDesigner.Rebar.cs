@@ -683,7 +683,7 @@ public sealed partial class ConcreteMemberDesigner
 
     /// <summary>
     /// Faixas de estribo da viga para o detalhamento: nas pontas o espaçamento do detalhamento (cortante máximo) e no
-    /// meio o que basta para o maior cortante do trecho central (L/4 a 3L/4), pelo modelo I (17.4.2.2) com o smáx do
+    /// meio o que basta para o maior cortante do trecho central (L/4 a 3L/4), pelo modelo do critério (17.4.2.2 ou 17.4.2.3) com o smáx do
     /// 18.3.3.2, em cm inteiros. A faixa da ponta vai até a última seção que pede menos que o espaçamento do meio, mais d
     /// (fissura inclinada). Uma faixa só quando o meio não ganha nada.
     /// shortcut: a lista de ferros conta os estribos com o espaçamento único (a favor da segurança); levar as faixas para
@@ -697,7 +697,7 @@ public sealed partial class ConcreteMemberDesigner
         var legs = Math.Max(2, detail.Stirrups.Legs);
         double SpacingFor(double v)
         {
-            var shear = BeamShear.ModelI(b, d, Math.Abs(v), concrete);
+            var shear = BeamShear.Design(b, d, Math.Abs(v), concrete, detail.StrutAngle);
             var sMax = Math.Abs(v) <= 0.67 * shear.VRd2 ? Math.Min(0.6 * d, 0.300) : Math.Min(0.3 * d, 0.200);
             var s = Math.Min(sMax, legs * Math.PI * t * t / 4 / shear.AswPerS);
             return detail.StirrupSpacing.Round(s);

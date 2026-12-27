@@ -86,7 +86,7 @@ public static class ConnectionChecks
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
-        var free = model.Supports.Select(s => s.Node.Id).Except(model.Connections.Select(c => c.Node)).ToHashSet();
+        var free = ConnectionGenerator.Bearing(model).Except(model.Connections.Select(c => c.Node)).ToHashSet();
         var bases = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), forces, nodes: free).Connections.OfType<ColumnBaseConnection>().ToList();
         return Run(model.WithConnections(bases), forces);
     }

@@ -108,6 +108,28 @@ public class ConnectionGeneratorBaseAndSpliceTests
         Assert.Null(SpliceDesign.Check(model, s, 0, 50, 50).Problem);
     }
 
+    /// <summary>
+    /// Apoio que só trava o deslocamento lateral (travamento fora do plano, como nos nós da tesoura do galpão de Pinheiro,
+    /// Estruturas metálicas, 2ª ed., 2005, cap. 11) não leva base; com o vertical preso ou em mola, leva.
+    /// </summary>
+    [Fact]
+    public void Apoio_so_lateral_nao_vira_base()
+    {
+        static IReadOnlyList<SteelConnection> Generate(Func<Node, Support> of)
+        {
+            var model = new StructuralModel();
+            var steel = SteelGrades.MR250.ToCoreMaterial();
+            var column = new Section("CS 300 x 62", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "CS 300 x 62") };
+            var n1 = model.AddNode(1, 0, 0, 0);
+            model.AddMember(new Member(1, n1, model.AddNode(2, 0, 0, 3), column, steel));
+            model.AddSupport(of(n1));
+            return ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections;
+        }
+
+        Assert.DoesNotContain(Generate(n => new Support(n, [false, true, false, false, false, false])), c => c is ColumnBaseConnection);
+        Assert.Contains(Generate(n => new Support(n, [false, true, false, false, false, false], [0, 0, 5e4, 0, 0, 0])), c => c is ColumnBaseConnection);
+    }
+
     [Fact]
     public void So_gera_ligacoes_classicas()
     {
