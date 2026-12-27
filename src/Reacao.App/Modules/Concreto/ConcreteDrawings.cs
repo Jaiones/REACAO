@@ -96,8 +96,8 @@ public sealed class ConcreteElevationView : Control
 
     static ConcreteElevationView()
     {
-        AffectsRender<ConcreteElevationView>(DetailProperty, BandsProperty, LayersProperty);
-        AffectsMeasure<ConcreteElevationView>(DetailProperty);
+        AffectsRender<ConcreteElevationView>(DetailProperty, BandsProperty, LayersProperty, SteelProperty);
+        AffectsMeasure<ConcreteElevationView>(DetailProperty, SteelProperty);
     }
 
     public ConcreteBeamDetail? Detail { get => GetValue(DetailProperty); set => SetValue(DetailProperty, value); }
@@ -118,7 +118,21 @@ public sealed class ConcreteElevationView : Control
             $"{Math.Max(1, (int)Math.Floor((b.To - b.From) / b.Spacing + 1e-9))} {mark} c/{b.Spacing * 100:0.#}")))];
     }
 
-    private const double Row = 30, BeamHeight = 36, Envelope = 110, StirrupWidth = 110;
+    private const double Row = 30, BeamHeight = 36, Envelope = 110;
+    internal const double Left = 40, StirrupWidth = 110;
+
+    public static readonly StyledProperty<BeamSteelChart?> SteelProperty = AvaloniaProperty.Register<ConcreteElevationView, BeamSteelChart?>(nameof(Steel));
+
+    /// <summary>Barras no lugar que vão para o Revit e as faces dos apoios; nulo = as posições do detalhamento do vão isolado.</summary>
+    public BeamSteelChart? Steel { get => GetValue(SteelProperty); set => SetValue(SteelProperty, value); }
+
+    /// <summary>
+    /// Trecho em x que cabe no quadro, o mesmo da elevação e do gráfico de As: a viga, os apoios e as pontas das barras, até
+    /// um quarto do vão para cada lado (a barra que segue pela vizinha aparece cortada na borda).
+    /// </summary>
+    public static (double From, double To) Range(double length, IEnumerable<Reacao.Codes.Concrete.Detailing.DetailedBar> bars, BeamSteelChart? steel) =>
+        (Math.Max(-length / 4, bars.Select(b => b.Start).Append(-(steel?.Start.Outer ?? 0)).Append(0).Min()),
+            Math.Min(1.25 * length, bars.Select(b => b.End).Append(length + (steel?.End.Outer ?? 0)).Append(length).Max()));
 
     public static readonly StyledProperty<IReadOnlyDictionary<string, IReadOnlyList<int>>?> LayersProperty =
         AvaloniaProperty.Register<ConcreteElevationView, IReadOnlyDictionary<string, IReadOnlyList<int>>?>(nameof(Layers));
@@ -142,7 +156,7 @@ public sealed class ConcreteElevationView : Control
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        var bars = Detail?.Result.Bars.Count ?? 0;
+        var bars = (Steel?.Bars ?? Detail?.Result.Bars)?.Count ?? 0;
         return new Size(0, 20 + bars * Row + BeamHeight + 70 + Envelope);
     }
 
@@ -153,16 +167,17 @@ public sealed class ConcreteElevationView : Control
         var length = d.Envelope[^1].X;
         if (!(length > 0))
             return;
-        var (left, width) = (24.0, Bounds.Width - 48 - StirrupWidth);
+        var width = Bounds.Width - Left - 14 - StirrupWidth;
         if (width < 100)
             return;
-        double X(double x) => left + x / length * width;
+        var bars = Steel?.Bars ?? d.Result.Bars;
+        var (from0, to0) = Range(length, bars, Steel);
+        double X(double x) => Left + (Math.Clamp(x, from0, to0) - from0) / (to0 - from0) * width;
         var pen = new Pen(Brushes.IndianRed, 1.8);
         var line = new Pen(Brushes.Gray, 0.8);
         var gray = Brushes.Gray;
         var red = Brushes.IndianRed;
         const double hook = 8;
-        var bars = d.Result.Bars;
         var top = bars.Where(b => !b.Bottom).ToList();
         var bottom = bars.Where(b => b.Bottom).ToList();
 
@@ -172,8 +187,8 @@ public sealed class ConcreteElevationView : Control
             var (x0, x1) = (X(b.Start), X(b.End));
             context.DrawLine(pen, new Point(x0, y), new Point(x1, y));
             var dy = hooksDown ? hook : -hook;
-            if (b.HookStart) context.DrawLine(pen, new Point(x0, y), new Point(x0, y + dy));
-            if (b.HookEnd) context.DrawLine(pen, new Point(x1, y), new Point(x1, y + dy));
+            if (b.HookStart && b.Start >= from0 - 1e-9) context.DrawLine(pen, new Point(x0, y), new Point(x0, y + dy));
+            if (b.HookEnd && b.End <= to0 + 1e-9) context.DrawLine(pen, new Point(x1, y), new Point(x1, y + dy));
             var mid = (x0 + x1) / 2;
             ConcreteSectionView.Text(context, Callout(b, Layers), new Point(mid - 50, y - 16), red, 11);
             ConcreteSectionView.Text(context, FormattableString.Invariant($"{Math.Round((b.End - b.Start) * 100):0}"),
@@ -184,12 +199,15 @@ public sealed class ConcreteElevationView : Control
         for (var i = top.Count - 1; i >= 0; i--, y += Row)
             Bar(top[i], y + 12, hooksDown: true);
 
-        // Viga, apoios nas pontas e as barras dentro dela.
+        // Viga, apoios (da face de fora à de dentro, ou um traço no nó sem pilar) e as barras dentro dela.
         var beamTop = y + 4;
         context.DrawRectangle(new SolidColorBrush(Color.FromArgb(40, 160, 160, 160)), new Pen(Brushes.Gray, 1.2),
-            new Rect(X(0), beamTop, width, BeamHeight));
-        foreach (var x in new[] { 0.0, length })
-            context.DrawLine(new Pen(Brushes.Gray, 3), new Point(X(x), beamTop + BeamHeight), new Point(X(x), beamTop + BeamHeight + 8));
+            new Rect(X(0), beamTop, X(length) - X(0), BeamHeight));
+        foreach (var (x, a, b) in new[] { (0.0, -(Steel?.Start.Outer ?? 0), Steel?.Start.Inner ?? 0), (length, length - (Steel?.End.Inner ?? 0), length + (Steel?.End.Outer ?? 0)) })
+            if (b - a > 1e-6)
+                context.DrawRectangle(new SolidColorBrush(Color.FromArgb(70, 160, 160, 160)), new Pen(Brushes.Gray, 1.2), new Rect(X(a), beamTop - 5, X(b) - X(a), BeamHeight + 10));
+            else
+                context.DrawLine(new Pen(Brushes.Gray, 3), new Point(X(x), beamTop + BeamHeight), new Point(X(x), beamTop + BeamHeight + 8));
         var inside = new Pen(Brushes.IndianRed, 1.2);
         for (var i = 0; i < top.Count; i++)
             context.DrawLine(inside, new Point(X(top[i].Start), beamTop + 4 + i * 3), new Point(X(top[i].End), beamTop + 4 + i * 3));
