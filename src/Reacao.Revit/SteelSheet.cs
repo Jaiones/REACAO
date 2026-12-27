@@ -744,7 +744,7 @@ public static partial class SteelSheet
             // O pilar visto em planta é o ponto do pé, e a etiqueta sai ao lado dele; na elevação, à direita. Na barra, acima da linha dela.
             // Com pilarete, acima do contorno dele, que cortaria o texto.
             var stub = around?.FirstOrDefault(p => Under(p, from));
-            var clear = stub is null ? 0 : Corners(stub).Max(p => (p - from).DotProduct(view.UpDirection)) + Paper(4.5) * view.Scale;
+            var clear = stub is null ? 0 : Corners(stub).Max(p => (p - from).DotProduct(view.UpDirection)) + Paper(5.5) * view.Scale;
             var beside = run.GetLength() < 0.1 * from.DistanceTo(to) ? view.RightDirection * Paper(6) * view.Scale + view.UpDirection * Math.Max(Paper(8) * view.Scale, clear)
                 : category == BuiltInCategory.OST_StructuralColumnTags ? view.RightDirection * Paper(14) * view.Scale
                 : Above(run.Normalize());

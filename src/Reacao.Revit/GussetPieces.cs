@@ -24,12 +24,15 @@ internal static class GussetPieces
 
     public static bool IsPiece(Element element) => element.Category is { } c && Array.IndexOf(Categories, c.BuiltInCategory) >= 0;
 
-    /// <summary>A cartela desta ligação já está no projeto.</summary>
-    public static bool Exists(IReadOnlyList<Element> pieces, RevitConnection c)
+    /// <summary>A cartela desta ligação já está no projeto: tem o número da diagonal e, na que tem cartela nas duas pontas, fica perto do nó.</summary>
+    public static bool Exists(Document doc, IReadOnlyList<Element> pieces, RevitConnection c)
     {
         var at = ModelWriter.Feet(c.Point);
+        using var collector = new FilteredElementCollector(doc);
+        var view = collector.OfClass(typeof(View3D)).Cast<View3D>().FirstOrDefault(v => !v.IsTemplate);
+        // A peça solta só tem caixa numa vista (visto no Revit 2026). Sem caixa, vale o número: repetir a cartela é pior que deixar de criar uma.
         return pieces.Any(p => p.Category.BuiltInCategory == BuiltInCategory.OST_StructConnectionPlates && BarNumbers.Of(p) == c.Bars[1]
-            && p.get_BoundingBox(null) is { } box && ((box.Min + box.Max) / 2).DistanceTo(at) < ModelReader.ToFeet(0.5));
+            && (p.get_BoundingBox(view) is not { } box || ((box.Min + box.Max) / 2).DistanceTo(at) < ModelReader.ToFeet(0.5)));
     }
 
     /// <summary>Cria as cartelas, com o Revit parado e nenhuma transação aberta; devolve o que aconteceu.</summary>

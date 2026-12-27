@@ -41,7 +41,7 @@ internal sealed class ConnectionWriter(Document doc)
                     _warnings.Add($"Ligação {c.Number}: a cartela do Revit está no plano errado e atravessa a alma do U. Apague-a e receba de novo.");
                 else if (!c.Bars.All(hosts.ContainsKey))
                     _warnings.Add($"Ligação {c.Number} ({c.Type}): falta barra no Revit.");
-                else if (!GussetPieces.Exists(pieces, c))
+                else if (!GussetPieces.Exists(doc, pieces, c))
                     Gussets.Add(c);
                 continue;
             }
