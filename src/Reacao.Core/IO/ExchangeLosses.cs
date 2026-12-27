@@ -58,6 +58,7 @@ public static class ExchangeLosses
         Left((m.Wind is null ? 0 : 1) + m.NeighborBuildings.Count + m.WindTunnel.Count + m.LoadReductionFloors.Count,
             "dado(s) de vento, vizinhança, túnel e redução de sobrecarga (os casos gerados vão como casos comuns)");
         Left(m.Analysis.ConstructionSequence ? 1 : 0, "opção de efeito construtivo");
+        Left((m.Analysis.RigidJoints ? 1 : 0) + (m.Analysis.FlexibleWideColumns ? 1 : 0), "opção(ões) do nó viga–pilar");
         Left(m.Levels.Count + m.GridAxes.Count + m.Layers.Count + m.Views.Count + m.Underlays.Count,
             "nível(is), eixo(s), camada(s), vista(s) e desenho(s) de fundo");
         return left.Count == 0 ? null : $"Não exportados (ficam só no .reacao): {string.Join(", ", left)}.";

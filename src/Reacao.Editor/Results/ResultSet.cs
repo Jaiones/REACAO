@@ -520,6 +520,13 @@ public static class AnalysisRunner
                 $"Vigas mistas com a inércia efetiva da seção mista na análise (NBR 8800:2024, L.5.2.2.1): {string.Join(", ", composite.Select(x => x.Member.Id).Order())}.", []));
         }
 
+        // Viga na direção fina de pilar alongado, com a opção desligada: o engaste sai maior que o real, e o momento no vão, menor.
+        if (!model.Analysis.FlexibleWideColumns && Reacao.Core.Preprocessing.BeamColumnJoints.Ends(model).Where(e => e.WidthRatio < 0.6)
+                .Select(e => e.MemberId).Distinct().Order().ToList() is { Count: > 0 } wide)
+            messages.Add(new ResultMessage(MessageSeverity.Note, "PILAR_ALONGADO",
+                $"Vigas {string.Join(", ", wide)}: chegam na direção fina de um pilar alongado e contam com a largura toda dele, o que diminui o momento no vão. A opção \"Faixa efetiva no pilar alongado\" (Configuração > Análise) usa só a faixa que trabalha com a viga.",
+                wide.Select(id => new EntityRef(EntityKind.Member, id)).ToList()));
+
         // Formato 7: panos de carga, disposição considerada no cálculo e placas-objeto viram entrada do solver no
         // modelo de análise do núcleo (ADR 0050); o modelo do usuário não muda (ADR 0031).
         if (Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model))
@@ -680,6 +687,9 @@ public static class AnalysisRunner
                     try
                     {
                         sequenced[i] = ConstructionSequence.Run(model, model.LoadCases[i], levels);
+                        // O P-Delta soma a diferença entre as etapas e a carga de uma vez: precisa também da segunda.
+                        if (pDelta && !oneWay)
+                            cases[i] = (LinearStaticAnalysis.Run(model, model.LoadCases[i], factors), null);
                         return;
                     }
                     catch (NotSupportedException e)
@@ -707,6 +717,7 @@ public static class AnalysisRunner
 
         var solved = new Dictionary<LoadCase, AnalysisResult>(ReferenceEqualityComparer.Instance);
         var staged = new Dictionary<LoadCase, CombinedResult>(ReferenceEqualityComparer.Instance);
+        var atOnce = new Dictionary<LoadCase, AnalysisResult>(ReferenceEqualityComparer.Instance);
         for (var i = 0; i < cases.Length; i++)
         {
             var lc = model.LoadCases[i];
@@ -716,6 +727,8 @@ public static class AnalysisRunner
             if (sequenced[i] is { } sequence)
             {
                 staged[lc] = sequence;
+                if (cases[i].Result is { } whole)
+                    atOnce[lc] = whole;
                 states.Add(new ResultState(lc.Name, ResultKind.Case, sequence));
                 messages.Add(new ResultMessage(MessageSeverity.Note, "EFEITO_CONSTRUTIVO",
                     $"O caso \"{lc.Name}\" foi aplicado pavimento a pavimento ({levels.Count} etapas, efeito construtivo).", []));
@@ -781,9 +794,18 @@ public static class AnalysisRunner
                         // Sem a cópia majorada das cargas das barras em cada combinação, mil combinações cabem em ~0,3 GB
                         // em vez de ~3 GB (galpão com ponte rolante e tirantes).
                         CombinationAnalysis.ShareCaseLoads(r, c);
-                        // shortcut: a combinação resolvida como caso único (P-Delta, tirantes) carrega o prédio pronto de uma
-                        // vez, sem o efeito construtivo; levar as etapas ao P-Delta pede a rigidez geométrica por etapa.
-                        var once = c.Terms.Any(t => staged.ContainsKey(t.Case))
+                        // Com o efeito construtivo, o P-Delta do prédio pronto recebe a diferença de 1ª ordem das etapas.
+                        var sequencedTerms = c.Terms.Any(t => staged.ContainsKey(t.Case));
+                        if (pDelta && !single && sequencedTerms)
+                        {
+                            var added = CombinationAnalysis.AddConstructionSequence(r, c, atOnce, staged);
+                            results[i] = (added, added.Diagnostics.Where(d => d.Code != "ANALISE_NAO_LINEAR").ToList(), MessageSeverity.Note, null);
+                            return;
+                        }
+
+                        // shortcut: com barra de um só sentido a combinação carrega o prédio pronto de uma vez: as barras que
+                        // trabalham mudam a cada etapa, e a diferença não se soma.
+                        var once = sequencedTerms
                             ? [Diagnostic.Create("EFEITO_CONSTRUTIVO_SO_LINEAR", $"A combinação \"{c.Name}\" foi resolvida como caso único e não tem o efeito construtivo.")]
                             : Array.Empty<Diagnostic>();
                         results[i] = (r, r.Diagnostics.Where(d => d.Code != "ANALISE_NAO_LINEAR").Concat(once).ToList(), MessageSeverity.Note, null);

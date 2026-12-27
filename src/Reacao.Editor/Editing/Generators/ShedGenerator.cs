@@ -85,7 +85,7 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
         }
 
         // Fila de pilares do meio, sem parede: escora longitudinal a meia altura em todos os módulos e X nos módulos das
-        // pontas, como nas paredes. Sem ela o pilar fica livre na altura toda fora do plano do pórtico.
+        // pontas, abaixo e acima da escora. Sem ela o pilar fica livre na altura toda fora do plano do pórtico.
         var ys = Cumulative(bays).ToList();
         for (var k = 1; k < naves; k++)
         {
@@ -94,8 +94,13 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                 lines.Add(new(At(ys[i], eave / 2), At(ys[i + 1], eave / 2), MemberRole.Brace, Strut: true));
             foreach (var i in new[] { 0, ys.Count - 2 }.Distinct())
             {
-                lines.Add(new(At(ys[i], BraceFoot), At(ys[i + 1], eave), MemberRole.Tie));
-                lines.Add(new(At(ys[i], eave), At(ys[i + 1], BraceFoot), MemberRole.Tie));
+                // Dois X, abaixo e acima da escora: o X da altura toda cruzava a escora no meio do módulo, sem nó. Cada um termina
+                // no nó do pilar com a escora, numa chapa de ligação como a do X de parede.
+                foreach (var (low, high) in new[] { (BraceFoot, eave / 2), (eave / 2, eave) })
+                {
+                    lines.Add(new(At(ys[i], low), At(ys[i + 1], high), MemberRole.Tie));
+                    lines.Add(new(At(ys[i], high), At(ys[i + 1], low), MemberRole.Tie));
+                }
             }
         }
 
@@ -397,7 +402,8 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                     MemberRole.Purlin when l.Girt => girt ?? purlin,
                     MemberRole.Purlin => purlin,
                     _ when l.SagRod => sagRod ?? brace,
-                    _ when l.Strut => girt ?? purlin,
+                    // A escora da fila do meio é o banzo do X entre os dois painéis (comprime com o vento longitudinal): seção da terça.
+                    _ when l.Strut => purlin,
                     _ => brace,
                 };
                 var id = d.NextMemberId;

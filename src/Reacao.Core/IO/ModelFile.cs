@@ -186,6 +186,10 @@ namespace Reacao.Core.IO;
 /// só para o desenho; omitida no meio (padrão).
 /// </para>
 /// <para>
+/// Versão 58 (ADR 0280): nó viga–pilar com dimensão na análise, trecho rígido (<c>analysis.rigidJoints</c>) e pilar alongado
+/// (<c>analysis.flexibleWideColumns</c>), omitidos quando falsos (barras de eixo a eixo, como antes).
+/// </para>
+/// <para>
 /// Versão 57 (ADR 0121): força de arrasto global do vento (<c>wind.globalDrag</c>: <c>alongX</c>, <c>alongY</c> e
 /// <c>highTurbulence</c>; NBR 6123:2023, 6.1.2), omitida quando o vento é pelas faces (padrão).
 /// </para>
@@ -214,7 +218,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 57;
+    public const int FormatVersion = 58;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -1584,6 +1588,12 @@ public static class ModelFile
         /// <summary>Redução das cargas de uso nos pilares (formato 49); omitida quando é falsa.</summary>
         public bool? LoadReduction { get; set; }
 
+        /// <summary>Trecho rígido no nó viga–pilar (formato 58); omitido quando é falso.</summary>
+        public bool? RigidJoints { get; set; }
+
+        /// <summary>Pilar alongado com faixa efetiva (formato 58); omitido quando é falso.</summary>
+        public bool? FlexibleWideColumns { get; set; }
+
         public static AnalysisDto From(StructuralModel model)
         {
             var a = model.Analysis;
@@ -1632,6 +1642,8 @@ public static class ModelFile
                 Imperfection = a.Imperfection,
                 ConstructionSequence = a.ConstructionSequence ? true : null,
                 LoadReduction = a.LoadReduction ? true : null,
+                RigidJoints = a.RigidJoints ? true : null,
+                FlexibleWideColumns = a.FlexibleWideColumns ? true : null,
             };
         }
 
@@ -1644,6 +1656,7 @@ public static class ModelFile
             {
                 Engine = engine, MemberDivisions = MemberDivisions ?? 1, Imperfection = Imperfection, ConstructionSequence = ConstructionSequence ?? false,
                 LoadReduction = LoadReduction ?? false,
+                RigidJoints = RigidJoints ?? false, FlexibleWideColumns = FlexibleWideColumns ?? false,
             };
             if (PDelta is { } p)
             {
