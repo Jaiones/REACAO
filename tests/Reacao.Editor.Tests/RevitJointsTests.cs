@@ -250,9 +250,13 @@ public class RevitJointsTests
         Assert.Equal((web, web), (gusset.WeldStart.Y, gusset.WeldEnd.Y), (a, b) => Math.Abs(a.Item1 - b.Item1) + Math.Abs(a.Item2 - b.Item2) < 1e-9);
         Assert.InRange(Math.Abs(gusset.WeldStart.Z - gusset.WeldEnd.Z), 0.08, 0.137);
 
-        // No eixo da mão-francesa, a 45°.
-        var sent = Sent(Model("U 150 x 50 x 4,75", 0, 0.5));
-        Assert.Equal(sent.Values["bolt.at"] * Math.Sqrt(0.5), gusset.Bolts.Y, 1e-6);
+        // Na linha do meio da aba da mão-francesa (correção 76), a 45°: bolt.at ao longo do eixo e o recuo da aba (≈ 12 mm) para baixo.
+        var m45 = Model("U 150 x 50 x 4,75", 0, 0.5);
+        var sent = Sent(m45);
+        var leg = Reacao.Connections.Design.BracingDesign.Section(m45.Members.Single(x => x.Id == 2))!.LegOffset;
+        var (along, across) = ((gusset.Bolts.Y + gusset.Bolts.Z - 5) * Math.Sqrt(0.5), (gusset.Bolts.Z - 5 - gusset.Bolts.Y) * Math.Sqrt(0.5));
+        Assert.Equal(sent.Values["bolt.at"], along, 1e-6);
+        Assert.Equal(leg, across, 0.001);
         // A ponta da cantoneira recua: 35 mm até o primeiro parafuso, que fica a meio passo do centro.
         Assert.Equal(sent.Values["bolt.at"] - 0.025 - 0.035, gusset.Cut, 1e-6);
 
