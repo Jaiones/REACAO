@@ -2009,7 +2009,8 @@ public static class BracingDesign
                 {
                     var (name, tension, compression) = GoverningAxial(forces, x.Brace, c.Node);
                     var cos = Reacao.Core.Model.Vector3.Dot(BracingTemplates.Direction(x.Brace, c.Node), axis);
-                    return (Name: name, F: new ChannelWebForce(x.Brace.Id, Section(x.Brace)!, x.Brace.Material, Math.Sqrt(Math.Max(0, 1 - cos * cos)), x.Web, tension, compression));
+                    var (e, w) = BracingTemplates.ChannelEccentricity(model, c, x.Brace) ?? (0, 0);
+                    return (Name: name, F: new ChannelWebForce(x.Brace.Id, Section(x.Brace)!, x.Brace.Material, Math.Sqrt(Math.Max(0, 1 - cos * cos)), x.Web, tension, compression, e, w));
                 }).ToList();
                 var trail = ChannelJointDesign.Check(Section(uj.Chord)!, uj.Chord.Material, webs.Select(w => w.F).ToList(), c.Id);
                 foreach (var x in uj.Webs)
