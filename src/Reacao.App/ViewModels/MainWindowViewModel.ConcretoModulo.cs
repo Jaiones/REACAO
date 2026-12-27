@@ -3,7 +3,7 @@ using Reacao.Editor.Editing;
 
 namespace Reacao.App.ViewModels;
 
-// Módulo Concreto em janela própria (molde da ADR 0100): configurações do concreto e detalhamento do elemento.
+// Módulo Concreto em janela própria (molde da ADR 0100): detalhamento do elemento, com as configurações do concreto em outra janela.
 public sealed partial class MainWindowViewModel
 {
     /// <summary>Estado da janela do módulo Concreto; criado na primeira abertura e reaproveitado.</summary>
@@ -12,7 +12,14 @@ public sealed partial class MainWindowViewModel
     /// <summary>A janela principal mostra (ou traz para a frente) a janela do módulo.</summary>
     public event Action<ConcreteModuleViewModel>? ConcreteModuleRequested;
 
-    public void OpenConcreteSettings() => OpenConcrete(vm => vm.TabIndex = 1);
+    /// <summary>A janela principal mostra (ou traz para a frente) a janela das configurações do concreto.</summary>
+    public event Action<ConcreteModuleViewModel>? ConcreteSettingsRequested;
+
+    public void OpenConcreteSettings()
+    {
+        var vm = RefreshedConcrete();
+        ConcreteSettingsRequested?.Invoke(vm);
+    }
 
     public void OpenConcreteModule()
     {
@@ -24,17 +31,24 @@ public sealed partial class MainWindowViewModel
 
     private void OpenConcrete(Action<ConcreteModuleViewModel> show)
     {
+        var vm = RefreshedConcrete();
+        show(vm);
+        ConcreteModuleRequested?.Invoke(vm);
+    }
+
+    private ConcreteModuleViewModel RefreshedConcrete()
+    {
         if (ConcreteModule is null)
         {
             ConcreteModule = new ConcreteModuleViewModel(_l, () => CurrentResults(d => d with { DesignCriteria = [] }), edit => Session.History.Execute(edit))
             {
                 PickQuantitiesPath = () => Files.PickCsvSaveAsync((Session.FileName is { } f ? Path.GetFileNameWithoutExtension(f) : ExampleName ?? _l["title.untitled"]) + "-quantitativo-concreto"),
+                OpenSettings = OpenConcreteSettings,
             };
             Session.Changed += (_, _) => ConcreteModule.Refresh(Session.Document);
         }
 
         ConcreteModule.Refresh(Session.Document);
-        show(ConcreteModule);
-        ConcreteModuleRequested?.Invoke(ConcreteModule);
+        return ConcreteModule;
     }
 }

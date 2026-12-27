@@ -66,6 +66,8 @@ public partial class MainWindow : Window
         vm.FoundationsRequested += ShowFoundations;
         vm.ConcreteModuleRequested -= ShowConcreteModule;
         vm.ConcreteModuleRequested += ShowConcreteModule;
+        vm.ConcreteSettingsRequested -= ShowConcreteSettings;
+        vm.ConcreteSettingsRequested += ShowConcreteSettings;
         vm.Dock.DockableClosed -= ForgetClosedPane;
         vm.Dock.DockableClosed += ForgetClosedPane;
         // F3 liga e desliga o snap, F8 o ortogonal, F7 a grade (como no AutoCAD).
@@ -182,6 +184,8 @@ public partial class MainWindow : Window
     private void ShowFoundations(Modules.Fundacoes.FoundationsViewModel f) => Modules.Fundacoes.FoundationsWindow.Show(this, f);
 
     private void ShowConcreteModule(Modules.Concreto.ConcreteModuleViewModel c) => Modules.Concreto.ConcreteModuleWindow.Show(this, c);
+
+    private void ShowConcreteSettings(Modules.Concreto.ConcreteModuleViewModel c) => Modules.Concreto.ConcreteSettingsWindow.Show(this, c);
 
     private void OnTitleBarPressed(object? sender, PointerPressedEventArgs e)
     {
