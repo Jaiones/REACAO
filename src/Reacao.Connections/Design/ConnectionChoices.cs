@@ -177,7 +177,7 @@ public static class ConnectionChoices
             }
         }
 
-        // Ponta de barra de perfil composto que nenhum modelo pronto liga (2L pelos vértices, 2U): aviso, e não omissão em
+        // Ponta de barra de perfil composto que nenhum modelo pronto liga (2L em Z, 2U): aviso, e não omissão em
         // silêncio (galpão de Pinheiro, 27/12: 9 das 33 barras da tesoura).
         var made = model.Connections.Concat(chosen).ToList();
         bool Covered(int node, int member) => made.Any(c => c.Node == node
@@ -191,7 +191,7 @@ public static class ConnectionChoices
                     && Vector3.Dot(Model.BracingTemplates.Direction(o, k), Model.BracingTemplates.Direction(m, k)) < -0.999)))
             {
                 unresolved.Add(new UnresolvedJunction(node, m.Id,
-                    $"ligação não proposta: {m.Section.Name} é perfil composto que nenhum modelo pronto liga (na cartela, só duas cantoneiras costas com costas); modele a ligação"));
+                    $"ligação não proposta: {m.Section.Name} é perfil composto que nenhum modelo pronto liga (na cartela, só duas cantoneiras costas com costas ou pelos vértices); modele a ligação"));
             }
         }
 

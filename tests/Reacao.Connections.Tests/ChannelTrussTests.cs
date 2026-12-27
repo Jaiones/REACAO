@@ -251,6 +251,17 @@ public class ChannelTrussTests
         model.Connections = [gusset];
         Assert.DoesNotContain(ConnectionSolidAudit.Check(model, gusset), f => f.Kind != "solda" || f.Found < 0.95 * f.Declared);
         Assert.Null(BracingTemplates.OutOfSquare(model, gusset));
+        // Gravada antes da correção 76 (diagonal recuada só até a meia aba, sem a linha de furos no meio dela): não está de viés.
+        var cut = gusset.Operations.OfType<CutOperation>().Single(x => x.Member == 3);
+        var s = BracingDesign.Section(model.GetMember(3))!;
+        var p = BracingTemplates.PlaneOf(model, 1, model.GetMember(3), model.GetMember(1))!;
+        var layout = new BraceLayout(2, 0.016, 0.05, 0.03, 0.008, 0, 0, weld.Weld.Leg);
+        var leg = BracingTemplates.Geometry(p, s, layout).Start - BracingTemplates.Geometry(p, s, layout, legLine: false).Start;
+        // Com as abas do banzo para cima, quem segura a diagonal é a saída do vão entre as abas, e o recuo não muda.
+        Assert.True(open || leg > 0.005, $"{leg}");
+        var old = new GenericConnection(gusset.Id, gusset.Node, gusset.SupportingMember, gusset.SupportedMember, gusset.Face,
+            gusset.Operations.Select(x => x == cut ? cut with { Distance = cut.Distance - leg } : x).ToList(), gusset.OtherMembers) { MemberModels = gusset.MemberModels, Template = gusset.Template };
+        Assert.Null(BracingTemplates.OutOfSquare(model, old));
         var result = ConnectionChecks.Run(model, forces).Single();
         Assert.Null(result.Problem);
         Assert.True(result.Trail!.Verdict!.Ok);
@@ -265,6 +276,42 @@ public class ChannelTrussTests
             model.Connections = [skewed];
             Assert.Contains("fora de 60° a 120°", ConnectionChecks.Run(model, forces).Single().Problem, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    /// Duas mãos-francesas L 50,8 × 3,17 no mesmo nó do banzo U, uma para cada lado (galpão da v1.0, eixos 2 a 4): cada uma
+    /// tem a sua cartela, uma de cada lado das cantoneiras, e a aba de fora de uma entrava na cartela da outra (até 1.116 mm³
+    /// no nó do meio do vão; achado da frente Revit, 27/12). As pontas recuam até a bissetriz e as cartelas são aparadas nela:
+    /// as peças das duas ligações não se tocam, e cada uma segue verificada.
+    /// </summary>
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(0.525)]
+    public void Maos_francesas_opostas_no_mesmo_no_nao_se_cruzam(double rise)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var chord = ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == "U 150 x 50 x 4,75").ToCoreSection(BendingAxis.Y);
+        var o = model.AddNode(1, 0, 0, 0);
+        model.AddMember(new Member(1, model.AddNode(2, -1, 0, 0), o, chord, steel));
+        model.AddMember(new Member(2, o, model.AddNode(3, 1, 0, 0), chord, steel));
+        var up = Math.Sign(chord.Bounds!.ZMax + chord.Bounds.ZMin);
+        var angle = ProfileCatalogs.FindAll("L 50,80 x 3,17").First().ToCoreSection();
+        model.AddMember(new Member(3, o, model.AddNode(4, 0, -0.5, rise * up), angle, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddMember(new Member(4, o, model.AddNode(5, 0, 0.5, rise * up), angle, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (-8, 0), [4] = (-8, 0), [1] = (-20, 0), [2] = (-20, 0) });
+        var gussets = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections.OfType<GenericConnection>()
+            .Where(c => c.Template == nameof(BracingTemplates.Gusset)).ToList();
+        Assert.Equal(2, gussets.Count);
+        model.Connections = [.. gussets];
+        Assert.Empty(ConnectionSolidAudit.CheckNeighbors(model, gussets));
+        foreach (var g in gussets)
+        {
+            Assert.DoesNotContain(ConnectionSolidAudit.Check(model, g), f => f.Kind != "solda" || f.Found < 0.95 * f.Declared);
+            Assert.Null(BracingTemplates.OutOfSquare(model, g));
+        }
+
+        Assert.All(ConnectionChecks.Run(model, forces), r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok, r.Problem));
     }
 
     /// <summary>

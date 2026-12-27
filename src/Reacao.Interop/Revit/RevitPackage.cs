@@ -277,8 +277,24 @@ public sealed record RevitConnection(int Number, string Type, IReadOnlyList<int>
     /// <summary>Identificador do tipo no Revit, igual em todos os idiomas.</summary>
     public Guid TypeId { get; init; }
 
-    internal bool IsValid => Type is { Length: > 0 } && Bars is { Count: > 0 } && Point is not null && Values is not null && Texts is not null;
+    /// <summary>A cartela que o tipo do Revit não monta, com a forma do cálculo; nula quando o tipo serve.</summary>
+    public RevitGusset? Gusset { get; init; }
+
+    internal bool IsValid => Type is { Length: > 0 } && Bars is { Count: > 0 } && Point is not null && Values is not null && Texts is not null
+        && Gusset is null or { Contour.Count: >= 3, Normal: not null, WeldStart: not null, WeldEnd: not null, Bolts: not null };
 }
+
+/// <summary>
+/// Cartela num plano que não contém o eixo do apoio (dentro do U, soldada na alma): a "Gusset plate at one diagonal" põe a chapa sempre no plano das
+/// duas barras, a 90° desta. O add-in a cria com as peças de aço do Revit.
+/// </summary>
+/// <param name="Contour">Contorno da chapa no meio da espessura.</param>
+/// <param name="Normal">Normal da chapa.</param>
+/// <param name="WeldStart">Começo da borda soldada no apoio, no meio da espessura.</param>
+/// <param name="WeldEnd">Fim dela.</param>
+/// <param name="Bolts">Centro do grupo de parafusos.</param>
+/// <param name="Cut">Do nó à ponta da diagonal, que é cortada antes do apoio; zero sem corte.</param>
+public sealed record RevitGusset(IReadOnlyList<RevitPoint> Contour, RevitPoint Normal, RevitPoint WeldStart, RevitPoint WeldEnd, RevitPoint Bolts, double Cut);
 
 /// <summary>Pacote de troca entre o Reação e o add-in do Revit (ADR 0180), em JSON, com metros, kN e radianos.</summary>
 public sealed record RevitPackage

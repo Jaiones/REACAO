@@ -118,7 +118,7 @@ public static class ReacaoExchange
         }
 
         all.Assimilate();
-        ConnectionSizer.Watch(doc, connections.Created, incoming.Plan.Create.Where(b => b.FaceAtStart > 0 || b.FaceAtEnd > 0).ToList());
+        ConnectionSizer.Watch(doc, connections.Created, connections.Gussets, incoming.Plan.Create.Where(b => b.FaceAtStart > 0 || b.FaceAtEnd > 0).ToList());
         return warnings.Distinct().ToList();
     }
 

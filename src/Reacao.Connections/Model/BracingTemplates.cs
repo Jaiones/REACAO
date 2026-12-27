@@ -56,6 +56,12 @@ public static partial class BracingTemplates
 
         /// <summary>Meia largura livre entre as abas, já com a folga de montagem.</summary>
         public double Slot { get; init; }
+
+        /// <summary>
+        /// Semiplano a·u + b·v ≥ c (bissetriz com a diagonal vizinha do mesmo plano que tem cartela própria, paralela a esta):
+        /// a ponta da diagonal fica do seu lado, e a cartela é aparada nele.
+        /// </summary>
+        public (double A, double B, double C)? Split { get; init; }
     }
 
     /// <summary>Normal ao plano da cartela entre a diagonal e o apoio (o mesmo critério de <see cref="PlaneOf"/>).</summary>
@@ -68,6 +74,40 @@ public static partial class BracingTemplates
 
     /// <summary>O plano da cartela entre a diagonal e o apoio; nulo se o apoio for quase paralelo à diagonal (menos de 10°).</summary>
     internal static GussetPlane? PlaneOf(StructuralModel model, int node, Member brace, Member support)
+    {
+        if (PlaneCore(model, node, brace, support) is not { } p)
+        {
+            return null;
+        }
+
+        // Duas mãos-francesas no mesmo nó do banzo, uma para cada lado, cada uma com a sua cartela, paralelas e uma de cada
+        // lado das cantoneiras: a aba de fora de uma atravessa a cartela da outra (achado da frente Revit no galpão, 27/12).
+        // A bissetriz entre as duas separa as peças: cada ponta recua para o seu lado e cada cartela é aparada nela.
+        var f = ConnectionGeometry.Frame(model, node, new PartPlacement(brace.Id, 0, 0, 0, PartPlane.XY));
+        var (n, v) = Axes(f, p.Kind);
+        var d = Direction(brace, node);
+        var near = model.Members
+            .Where(m => m != brace && m != support && (m.Start.Id == node || m.End.Id == node) && BracingDesign.Section(m) is not null)
+            .Select(m => (Member: m, Dir: Direction(m, node)))
+            .Where(x => Math.Abs(Vector3.Dot(x.Dir, n)) < 0.05 && Vector3.Dot(x.Dir, d) > -0.99
+                && PlaneCore(model, node, x.Member, support) is { } q
+                && Math.Abs(Vector3.Dot(n, Axes(ConnectionGeometry.Frame(model, node, new PartPlacement(x.Member.Id, 0, 0, 0, PartPlane.XY)), q.Kind).N)) > 0.99
+                && Vector3.Dot(Normal(brace, support, node), Normal(x.Member, support, node)) <= 0.99)
+            .OrderByDescending(x => Vector3.Dot(x.Dir, d)).Select(x => x.Dir).ToList();
+        if (near.Count == 0)
+        {
+            return p;
+        }
+
+        var m0 = d - near[0];
+        return p with { Split = (Vector3.Dot(m0, f.U) / m0.Length, Vector3.Dot(m0, v) / m0.Length, 0) };
+    }
+
+    /// <summary>Normal da cartela e eixo v dela no sistema da diagonal (ver <see cref="Place"/>).</summary>
+    private static (Vector3 N, Vector3 V) Axes((Vector3 Origin, Vector3 U, Vector3 V, Vector3 N) f, PartPlane kind) =>
+        kind == PartPlane.XY ? (f.N, f.V) : (f.V, f.N);
+
+    private static GussetPlane? PlaneCore(StructuralModel model, int node, Member brace, Member support)
     {
         var f = ConnectionGeometry.Frame(model, node, new PartPlacement(brace.Id, 0, 0, 0, PartPlane.XY));
         var d = Direction(support, node);
@@ -273,10 +313,12 @@ public static partial class BracingTemplates
     }
 
     /// <summary>As medidas da ligação no plano da cartela (ver <see cref="BraceGeometry"/>).</summary>
-    internal static BraceGeometry Geometry(GussetPlane p, BraceSection s, BraceLayout l)
+    internal static BraceGeometry Geometry(GussetPlane p, BraceSection s, BraceLayout l, bool legLine = true)
     {
         double At(double v) => (p.Face - v * p.Nv) / p.Nu;
-        var start = Math.Max(At(-s.Width / 2), At(s.Width / 2)) + Gap;
+        // Cantoneira: a aba fica de um lado do eixo (furos no meio dela); a faixa cobre os dois lados.
+        var half = s.Width / 2 + (legLine ? s.LegOffset : 0);
+        var start = Math.Max(At(-half), At(half)) + Gap;
         if (p.Back > 0)
         {
             // A ponta da diagonal passa da face da outra barra do nó.
@@ -292,6 +334,12 @@ public static partial class BracingTemplates
                 var inFlange = HalfPlane(HalfPlane(strip, -p.Nu, -p.Nv, -p.Tip), -side * p.Nv, side * p.Nu, p.Slot);
                 start = inFlange.Count > 0 ? Math.Max(start, inFlange.Max(c => c.Item1) + Gap) : start;
             }
+        }
+
+        if (p.Split is { } sp)
+        {
+            // Os dois cantos da faixa da diagonal (a aba de fora inclusive) a 5 mm da bissetriz, do lado dela.
+            start = Math.Max(start, Math.Max((sp.C + 0.005 + sp.B * half) / sp.A, (sp.C + 0.005 - sp.B * half) / sp.A));
         }
 
         double first = 0, end, tube = start, whitmore;
@@ -316,6 +364,21 @@ public static partial class BracingTemplates
         var weld = Math.Sqrt(Math.Pow(At(-width / 2) - At(width / 2), 2) + width * width);
         weld = p.IntoChannel ? Math.Min(weld, 2 * p.Slot) : weld;
         return new BraceGeometry(start, first, end, tube, width, Math.Min(whitmore, width), weld, start - At(0));
+    }
+
+    /// <summary>
+    /// v da linha de furos da cantoneira (meio da aba ligada) a partir do eixo: pela envolvente da seção (dorso do lado mais
+    /// perto do centroide), ou <see cref="BraceSection.LegOffset"/> sem ela. Zero nas outras formas.
+    /// </summary>
+    private static double LegLine(Member brace, PartPlane kind, BraceSection s)
+    {
+        if (s.LegOffset == 0 || brace.Section.Bounds is not { } b)
+        {
+            return s.LegOffset;
+        }
+
+        var (lo, hi) = kind == PartPlane.XZ ? (b.ZMin, b.ZMax) : (b.YMin, b.YMax);
+        return Math.Abs(hi) >= Math.Abs(lo) ? lo + s.Width / 2 : hi - s.Width / 2;
     }
 
     /// <summary>Posição no plano da cartela: u ao longo da diagonal, v no plano e <paramref name="o"/> ao longo da normal.</summary>
@@ -534,6 +597,13 @@ public static partial class BracingTemplates
             outline = Clip(outline, Vector3.Dot(up0, first.Frame.U), Vector3.Dot(up0, first.Frame.V));
         }
 
+        if (items.Count == 1 && first.Plane.Split is { } split)
+        {
+            // shortcut: a solda no apoio encurta aqui e a escada de tamanhos (Geometry) ainda a conta inteira; a verificação lê
+            // a da operação. Contar o trecho aparado em Geometry se alguma solda passar a reprovar por isso.
+            outline = HalfPlane(outline, split.A, split.B, split.C + 0.001).Select(c => (U: c.Item1, V: c.Item2)).ToList();
+        }
+
         if (first.Plane.IntoChannel)
         {
             outline = IntoSlot(outline, first.Plane);
@@ -666,7 +736,8 @@ public static partial class BracingTemplates
             {
                 var center = g.FirstBolt + (l.Bolts - 1) * l.Pitch / 2;
                 ops.Add(new BoltOperation(Next(), new BoltGroup(l.Diameter, BracingDesign.Grade, 1, l.Bolts, 0, l.Pitch, l.EndDistance, l.EndDistance),
-                    Place(p, brace, center, 0, Off(0, 0)), sandwich ? new[] { parts[0], 2, parts[1] } : new[] { 2, tabbed ? parts[0] : -brace }) { Name = "Parafusos" });
+                    Place(p, brace, center, tabbed ? 0 : LegLine(model.Members.First(m => m.Id == brace), p.Kind, s), Off(0, 0)),
+                    sandwich ? new[] { parts[0], 2, parts[1] } : new[] { 2, tabbed ? parts[0] : -brace }) { Name = "Parafusos" });
             }
         }
 
@@ -1588,7 +1659,8 @@ public static partial class BracingTemplates
             }
 
             var cut = ops.OfType<CutOperation>().FirstOrDefault(x => x.Member == id);
-            var start = Geometry(p, s, new BraceLayout(2, 0.016, 0.05, 0.03, 0.008, 0, 0, weld.Weld.Leg)).Start;
+            // Sem a linha de furos no meio da aba (correção 76): a cartela gravada antes dela recua menos e não está de viés.
+            var start = Geometry(p with { Split = null }, s, new BraceLayout(2, 0.016, 0.05, 0.03, 0.008, 0, 0, weld.Weld.Leg), legLine: false).Start;
             var plate = ops.OfType<PlateOperation>().FirstOrDefault(x => x.Id == weld.Part);
             if ((plate is not null && plate.At.Plane != p.Kind) || weld.Weld.Length > 2 * p.Slot + 0.001 || (cut is not null && cut.Distance < start - 0.001))
             {

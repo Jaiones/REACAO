@@ -18,6 +18,9 @@ internal sealed class ConnectionWriter(Document doc)
     /// <summary>Ligações que esta entrega criou, para gravar as medidas quando o Revit montar as peças.</summary>
     public List<RevitConnection> Created { get; } = [];
 
+    /// <summary>Cartelas que vão como peças de aço soltas, a criar com o Revit parado.</summary>
+    public List<RevitConnection> Gussets { get; } = [];
+
     public List<string> Apply(IReadOnlyList<RevitConnection> connections)
     {
         var hosts = ModelReader.Bars(doc).Where(b => BarNumbers.Of(b) is not null).GroupBy(b => BarNumbers.Of(b)!.Value).ToDictionary(g => g.Key, g => g.First().Id);
@@ -29,8 +32,20 @@ internal sealed class ConnectionWriter(Document doc)
         var existing = handlers
             .Where(c => BarNumbers.Of(c) is not null).GroupBy(c => BarNumbers.Of(c)!.Value).ToDictionary(g => g.Key, g => g.First());
 
+        var pieces = GussetPieces.All(doc);
         foreach (var c in connections)
         {
+            if (c.Gusset is not null)
+            {
+                if (existing.ContainsKey(c.Number))
+                    _warnings.Add($"Ligação {c.Number}: a cartela do Revit está no plano errado e atravessa a alma do U. Apague-a e receba de novo.");
+                else if (!c.Bars.All(hosts.ContainsKey))
+                    _warnings.Add($"Ligação {c.Number} ({c.Type}): falta barra no Revit.");
+                else if (!GussetPieces.Exists(doc, pieces, c))
+                    Gussets.Add(c);
+                continue;
+            }
+
             if (existing.TryGetValue(c.Number, out var here))
             {
                 if (types.GetValueOrDefault(c.TypeId) != here.GetTypeId())

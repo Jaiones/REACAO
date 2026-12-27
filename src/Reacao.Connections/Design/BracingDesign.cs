@@ -42,13 +42,21 @@ public enum BraceShape
 /// <param name="Depth">Outra dimensão (aba de fora, mesa do U, lado do tubo perpendicular à cartela, mesa do I).</param>
 /// <param name="Flange">Espessura da mesa, no perfil I; 0 nos outros.</param>
 /// <param name="ColdFormed">Formado a frio (cantoneira ou U dobrados).</param>
-public sealed record BraceSection(BraceShape Shape, double Area, double Width, double Thickness, double Eccentricity, double Depth, double Flange = 0, bool ColdFormed = false)
+public sealed record BraceSection(BraceShape Shape, double Area, double Width, double Thickness, double Eccentricity, double Depth, double Flange = 0, bool ColdFormed = false, bool Vertex = false)
 {
     /// <summary>Parede ligada pela NBR 14762 (formado a frio até 4,75 mm, 10.3.1); senão pela NBR 8800.</summary>
     public bool ThinWall => ColdFormed && Thickness <= 0.00475 + 1e-12;
 
     /// <summary>Tubo: entra na cartela por um rasgo.</summary>
     public bool Tube => Shape is BraceShape.CircularTube or BraceShape.RectangularTube;
+
+    /// <summary>
+    /// Cantoneira (ou 2L costas com costas) parafusada: da linha do centroide à linha de furos no meio da aba ligada, no
+    /// plano da cartela (onde a porca não bate na outra aba e o rasgamento da aba é medido). Zero nas outras formas.
+    /// </summary>
+    public double LegOffset => Shape is BraceShape.Angle or BraceShape.DoubleAngle && !Vertex
+        ? Width / 2 - (Width * Width / 2 + (Depth - Thickness) * Thickness / 2) / (Width + Depth - Thickness)
+        : 0;
 }
 
 /// <summary>Cantoneiras nas mesas da diagonal I emendada na cartela ("Bracing I splice angle" do Revit), uma por mesa.</summary>
@@ -181,8 +189,10 @@ public static class BracingDesign
 
         double D(string n) => p.Dimensions.TryGetValue(n, out var v) ? v / 1000 : double.NaN;
         var area = m.Section.Area;
-        // Perfil composto: só as duas cantoneiras costas com costas; as outras disposições ficam sem ligação com cartela.
-        var twin = reference.Arrangement == nameof(CompositeArrangement.DoubleTee);
+        // Perfil composto: duas cantoneiras costas com costas ou pelos vértices (cartela entre elas, cada uma ligada por uma
+        // aba, as abas ligadas para lados opostos); as outras disposições ficam sem ligação com cartela.
+        var vertex = reference.Arrangement == nameof(CompositeArrangement.DoubleVertex);
+        var twin = vertex || reference.Arrangement == nameof(CompositeArrangement.DoubleTee);
         if (reference.Arrangement is not null && !(twin && p.Shape is ProfileShape.Angle or ProfileShape.ColdFormedAngle))
         {
             return null;
@@ -198,7 +208,7 @@ public static class BracingDesign
                 // Distância do dorso da aba ligada ao centroide: aba ligada (leg·t) e aba de fora ((outer − t)·t). Na 2L é a
                 // mesma de cada cantoneira (5.2.5 trata cada metade com o seu plano de ligação).
                 var ec = (leg * t * t / 2 + (outer - t) * t * (t + (outer - t) / 2)) / (t * (leg + outer - t));
-                return new(twin ? BraceShape.DoubleAngle : BraceShape.Angle, area, leg, t, ec, outer, ColdFormed: p.Shape == ProfileShape.ColdFormedAngle);
+                return new(twin ? BraceShape.DoubleAngle : BraceShape.Angle, area, leg, t, ec, outer, ColdFormed: p.Shape == ProfileShape.ColdFormedAngle, Vertex: vertex);
             }
 
             case ProfileShape.TaperedFlangeChannel or ProfileShape.ColdFormedChannel:
@@ -254,6 +264,11 @@ public static class BracingDesign
         if (!(tension >= 0) || !(compression >= 0))
         {
             throw new ArgumentException("Tração e compressão entram como valores positivos.");
+        }
+
+        if (s.Vertex && !l.Welded)
+        {
+            throw new ArgumentException("2L pelos vértices: só a ligação soldada na cartela.");
         }
 
         if (!l.Welded && (l.Bolts < 2 || !(l.Pitch > 0) || !(l.EndDistance > 0)))
@@ -323,6 +338,9 @@ public static class BracingDesign
         {
             // Parafusos em corte simples (duplo com chapas sanduíche), força dividida igualmente.
             var bolt = n / l.Bolts;
+            // Na cantoneira a linha de furos fica no meio da aba, fora do centroide (LegOffset). Essa excentricidade não entra
+            // no grupo de parafusos: a ponta de cantoneira simples ou dupla é a exceção da AISC 360-22, J1.7; na barra ela
+            // está no C_t de 5.2.5 e no rasgamento da aba, medido do furo no meio dela.
             if (shear > 0 || moment > 0)
             {
                 // Linha de parafusos ao longo da diagonal (método elástico): o momento no centro do grupo, M + V·e, dá a
@@ -1804,6 +1822,9 @@ public static class BracingDesign
     public static IEnumerable<BraceLayout> Ladder(BraceSection s, bool welded)
     {
         ArgumentNullException.ThrowIfNull(s);
+        // 2L pelos vértices: só soldada. Parafusada pediria uma linha em cada aba (uma de cada lado do eixo), com dois furos
+        // na seção da cartela e dois blocos de rasgamento, que a conta da 2L costas com costas não cobre.
+        welded |= s.Vertex;
         // Rasgo do tubo com cerca de 1,3·D (C_t de 5.2.5 perto de 1); chapa no rasgo da espessura da cartela.
         var slot = Math.Ceiling(1.3 * s.Width / 0.01) * 0.01;
         if (s.Shape == BraceShape.ISection)

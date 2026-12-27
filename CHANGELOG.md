@@ -87,6 +87,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 73. #1496: Blocos com estacas fora de polígono regular: verifique de novo e refaça as barras (com momento no pilar, o tirante de cada direção somava as estacas de um lado, mas as barras saem divididas por igual entre as filas de estacas, e a fila mais carregada ficava com menos aço do que pede; agora cada fila leva o tirante da pior).
 74. #1503: Sapatas de divisa e associadas: verifique de novo (sapata flexível na largura, com h menor que um terço de b menos o lado do pilar, passava pelo modelo de bielas da rígida, sem aviso; agora sai como não verificada até a altura subir).
 75. #1518: Vigas de concreto que terminam em pilar com mais de uns 30 cm na direção delas: refaça as barras e as folhas (a barra de cima pedida só em parte no apoio parava logo depois do eixo do pilar, sem gancho e sem ancoragem; agora vai à face de fora com gancho).
+76. #1520: Cartelas parafusadas de cantoneira (simples ou 2L costas com costas): gere-as de novo (a linha de furos ficava no centroide da cantoneira, perto do dorso, e a porca batia na outra aba; agora vai no meio da aba ligada).
+77. #1522: Mãos-francesas opostas no mesmo nó do banzo (cada uma com a sua cartela): gere-as de novo (a aba de fora de uma cantoneira entrava na cartela da outra; agora cada ponta recua até a bissetriz e cada cartela é aparada nela).
 
 ### Aço e estabilidade (v0.4)
 

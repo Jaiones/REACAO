@@ -15,7 +15,7 @@ public class TrussConnectionTests
 {
     private static CatalogProfile P(string d) => ProfileCatalogs.All.SelectMany(c => c.Profiles).First(p => p.Designation == d);
 
-    private static Section Twin(string d)
+    internal static Section Twin(string d)
     {
         var s = new CompositeSection(P(d), CompositeArrangement.DoubleTee, Reacao.Catalogs.Profiles.CompositeConnection.BattenPlates, new CompositeData { Separation = 0.008 }).ToCoreSection();
         var catalog = ProfileCatalogs.All.First(c => c.Profiles.Any(p => p.Designation == d)).Name;
@@ -69,11 +69,25 @@ public class TrussConnectionTests
     /// sobre o banzo. Nada se cruza e as verificações passam.
     /// </summary>
     [Fact]
-    public void Tesoura_em_cantoneira_dupla_sai_toda_ligada()
+    public void Tesoura_em_cantoneira_dupla_sai_toda_ligada() => AllLinked(Twin("L 63,50 x 6,35"));
+
+    /// <summary>2L pelos vértices, com a cartela de 9,5 mm entre os vértices (Pinheiro, cap. 11, fig. 11.32).</summary>
+    internal static Section Vertex(string d)
+    {
+        var s = new CompositeSection(P(d), CompositeArrangement.DoubleVertex, Reacao.Catalogs.Profiles.CompositeConnection.BattenPlates, new CompositeData { Separation = 9.52 }).ToCoreSection();
+        var catalog = ProfileCatalogs.All.First(c => c.Profiles.Any(p => p.Designation == d)).Name;
+        return s with { Name = "2" + d + " vértices", Profile = new CatalogReference(catalog, d) { Arrangement = nameof(CompositeArrangement.DoubleVertex), Data = new Dictionary<string, double> { ["Separation"] = 9.52 } } };
+    }
+
+    /// <summary>A mesma tesoura com montantes e diagonais de 2L pelos vértices: soldados na cartela, toda ligada e atendendo.</summary>
+    [Fact]
+    public void Tesoura_com_2L_pelos_vertices_sai_toda_ligada() => AllLinked(Vertex("L 50,80 x 6,35"));
+
+    internal static (StructuralModel Model, IDesignForces Forces) Pratt(Section web)
     {
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
-        var (chord, web, column) = (Twin("L 76,20 x 6,35"), Twin("L 63,50 x 6,35"), P("W 250 x 25,3").ToCoreSection());
+        var (chord, column) = (Twin("L 76,20 x 6,35"), P("W 250 x 25,3").ToCoreSection());
         var purlin = P("Ue 150 x 60 x 20 x 2,25").ToCoreSection();
         var (id, nid) = (1, 1);
         Node N(double x, double y, double z) => model.Nodes.FirstOrDefault(n => Math.Abs(n.X - x) + Math.Abs(n.Y - y) + Math.Abs(n.Z - z) < 1e-9) ?? model.AddNode(nid++, x, y, z);
@@ -106,7 +120,13 @@ public class TrussConnectionTests
             Bar(x, 5, x, 5, purlin, MemberRole.Purlin, 0, 5);
         }
 
-        var forces = new Axial(40, model.Members.Where(m => m.Design?.Role == MemberRole.Purlin).Select(m => m.Id).ToHashSet()); // terça com 2 kN
+        return (model, new Axial(40, model.Members.Where(m => m.Design?.Role == MemberRole.Purlin).Select(m => m.Id).ToHashSet())); // terça com 2 kN
+    }
+
+    private static void AllLinked(Section web)
+    {
+        var (model, forces) = Pratt(web);
+        var chord = model.Members.First().Section;
         var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), forces);
         model.Connections = made.Connections;
         var linked = made.Connections.SelectMany(c => new[] { c.SupportedMember, c.SupportingMember }.Concat((c as GenericConnection)?.OtherMembers ?? []).Select(m => (c.Node, m))).ToHashSet();
