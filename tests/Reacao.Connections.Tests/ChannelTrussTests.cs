@@ -318,4 +318,23 @@ public class ChannelTrussTests
         // Cada barra para na face de dentro da alma do banzo e, onde encosta numa vizinha, no plano de corte entre as duas.
         Assert.All(webs.Keys, id => Assert.Contains(joint.Operations.OfType<CutOperation>(), c => c.Member == id && c.Part is not null));
     }
+
+    /// <summary>
+    /// Com qualquer divisão das forças, o plano entre o montante e a diagonal não deixa uma lasca de uma atravessar a outra.
+    /// Plano quase paralelo a uma das barras vira a face dela (galpão IBLab, nós 114 e 194, 1 mm de cruzamento).
+    /// </summary>
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(2)]
+    [InlineData(10)]
+    [InlineData(30)]
+    [InlineData(60)]
+    public void Montante_e_diagonal_nao_se_cruzam_com_qualquer_forca(double vertical)
+    {
+        var model = Truss(ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == "U 150 x 50 x 4,75").ToCoreSection(BendingAxis.Y), Math.PI, vertical: true);
+        var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (30, 0), [4] = (-30, 0), [6] = (vertical, 0), [1] = (-50, 5), [2] = (-50, 0) });
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections.OfType<GenericConnection>().ToList();
+        model.Connections = [.. made];
+        Assert.DoesNotContain(ConnectionSolidAudit.Check(model, made.Single(c => c.Template == nameof(BracingTemplates.ChannelJoint) && c.Node == 1)), f => f.Kind == "peças se cruzam");
+    }
 }
