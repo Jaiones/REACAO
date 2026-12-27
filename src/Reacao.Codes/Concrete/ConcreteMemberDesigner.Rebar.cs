@@ -198,9 +198,17 @@ public sealed partial class ConcreteMemberDesigner
         var upper = above is { } u && !u.Detail.Circle ? u.Positions.Select(p => u.At(u.Bottom, p.Y, p.Z)).ToList() : null;
         var phiUp = above?.Detail.Bars.Diameter ?? phi;
         // Ao lado da barra de cima, encostada nela, para dentro do lance de cima: do lado de fora ela sairia do estribo dele.
-        Vector3 Beside(Vector3 bar)
+        // A intermediária vai reto para dentro, perpendicular à face; na diagonal para o centro ela andava ao longo da face e
+        // voltava para a faixa da viga de que ClearOfBeams a tirou (pilar 83 do prédio de Paiva sob a viga de 12 cm).
+        Vector3 Beside(int j)
         {
-            var v = Flat(above!.At(above.Bottom, above.Detail.Width / 2, above.Detail.Height / 2) - bar);
+            var bar = upper![j];
+            var (q, all) = (above!.Positions[j], above.Positions);
+            var (y0, y1, z0, z1) = (all.Min(x => x.Y), all.Max(x => x.Y), all.Min(x => x.Z), all.Max(x => x.Z));
+            var (onSide, onFace) = (Math.Abs(q.Y - y0) < 1e-6 || Math.Abs(q.Y - y1) < 1e-6, Math.Abs(q.Z - z0) < 1e-6 || Math.Abs(q.Z - z1) < 1e-6);
+            var (cy, cz) = (above.Detail.Width / 2, above.Detail.Height / 2);
+            var target = onSide && !onFace ? (Y: cy, Z: q.Z) : onFace && !onSide ? (Y: q.Y, Z: cz) : (Y: cy, Z: cz);
+            var v = Flat(above.At(above.Bottom, target.Y, target.Z) - bar);
             return bar + (v.Length > 1e-9 ? v.Normalized() : Inward(bar)) * ((phi + phiUp) / 2);
         }
 
@@ -256,7 +264,7 @@ public sealed partial class ConcreteMemberDesigner
                 // Desvio até encostar por dentro na barra de cima, ou um φ para dentro sem lance em cima.
                 var shift = Inward(foot) * phi;
                 if (upper is not null && match[i] is { } j)
-                    shift = Flat(Beside(upper[j]) - foot);
+                    shift = Flat(Beside(j) - foot);
                 else if (upper is not null)
                     shift = new Vector3(double.NaN, 0, 0); // sem barra em cima: termina no topo
 
@@ -277,7 +285,7 @@ public sealed partial class ConcreteMemberDesigner
                 var i = Array.IndexOf(match, j);
                 if (i >= 0 && list[i].Points.Count > 2)
                     continue;
-                var spot = Beside(upper[j]);
+                var spot = Beside(j);
                 list.Add(new RebarPlacement("N4", RebarKind.Longitudinal, phiUp, [spot - ex * lb, spot + ex * detail.Lap], 0, 0, BeamDetailing.MandrelDiameter(phiUp)));
             }
         }

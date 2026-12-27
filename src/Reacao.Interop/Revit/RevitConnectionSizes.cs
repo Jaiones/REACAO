@@ -181,6 +181,13 @@ public static class RevitConnectionSizes
         _ => type,
     };
 
+    /// <summary>Nome dos parafusos na lista do Revit, com o aço do cálculo: o catálogo dele não tem todos, e a norma que ele mostra pode ser outra.</summary>
+    public static string BoltName(RevitConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(c);
+        return c.Texts.TryGetValue("bolt.grade", out var grade) ? $"{NameOf(c.Type)}, {grade}" : NameOf(c.Type);
+    }
+
     /// <summary>O que o Revit não mostra igual ao cálculo mesmo com as medidas gravadas; nulo quando nada.</summary>
     public static string? Difference(RevitConnection c)
     {

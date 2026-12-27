@@ -441,6 +441,34 @@ public class ConcreteBeamDetailTests
     }
 
     [Fact]
+    public void ColumnBarLappedWithTheUpperOneStaysOutOfTheBeamBand()
+    {
+        // O pilar 45 × 45 de 8 barras do teste abaixo, com outro igual em cima e a viga 20 × 50 no nó. A barra do meio da face
+        // sai da faixa da viga (0,07125 m do eixo) nos dois lances; a do lance de baixo se dobra para encostar na de cima
+        // perpendicular à face, sem andar ao longo dela: na diagonal para o centro ela voltava para a faixa no nó.
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 6, 0, 0);
+        m.AddNode(3, 0, 0, -3);
+        m.AddNode(4, 0, 0, 3);
+        m.AddMember(new(1, m.GetNode(1), m.GetNode(2), Rect(0.20, 0.50), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        m.AddMember(new(2, m.GetNode(3), m.GetNode(1), Rect(0.45, 0.45), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+        m.AddMember(new(3, m.GetNode(1), m.GetNode(4), Rect(0.45, 0.45), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+        m.Reinforcements =
+        [
+            new Reacao.Core.Model.MemberReinforcement(1) { Bottom = new Reacao.Core.Model.BarSet(3, 0.016) },
+            new Reacao.Core.Model.MemberReinforcement(2) { Longitudinal = new Reacao.Core.Model.BarSet(8, 0.0125) },
+            new Reacao.Core.Model.MemberReinforcement(3) { Longitudinal = new Reacao.Core.Model.BarSet(8, 0.0125) },
+        ];
+        var forces = new SpanForces((id, x) => id == 1 ? (20 * (3 - x), 20 * x * (6 - x) / 2) : (0, 0));
+        var lower = ConcreteMemberDesigner.ColumnRebars(m, 2, forces)!.Bars.Where(b => b.Mark == "N1").ToList();
+        Assert.Contains(lower, b => b.Points.Count == 4); // dobra para o traspasse
+        Assert.All(lower.SelectMany(b => b.Points), p => Assert.True(Math.Abs(p.Y) >= 0.07125 - 1e-6, $"barra do pilar em {p.Y} (z {p.Z})"));
+    }
+
+    [Fact]
     public void BeamBarsPassBetweenTheColumnBars()
     {
         // Viga 20 × 50 de 6 m (M = 90 kN·m, V = 60 kN; Martha, Análise de Estruturas, 2. ed., 2017, cap. 3) entre dois
