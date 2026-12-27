@@ -194,7 +194,23 @@ public sealed partial class ConcreteMemberDesigner
             result.AddRange(placed);
         }
 
+        // As duas faces juntas: os ganchos de cima e de baixo dividem o mesmo pilar, e a de baixo se resolveu sem ver a de cima.
+        // Insiste mais só onde sobra aperto que sai no aviso; cruzamento sem saída gastaria o tempo à toa.
+        Untangle(result, [], 60);
+        for (var seed = 1; seed <= 2 && result.Any(r => result.Any(o => Squeezed(r, o))); seed++)
+            Untangle(result, [], 60, heat: 50, seed);
+
         return ids.ToDictionary(id => id, id => result.Where(r => r.Bar.Member.Id == id).Select(r => r.Bar).ToList());
+
+        bool Squeezed(RunBar r, RunBar o)
+        {
+            if (r == o || !Near(o, r))
+                return false;
+            var (dy, dz) = (o.Seat.Y - r.Seat.Y, o.Seat.Z - r.Seat.Z);
+            var d = Math.Sqrt(dy * dy + dz * dz);
+            var need = ClearNeed(r.Bar.Phi, o.Bar.Phi, vertical: Math.Abs(dz) > 0.7 * d, aggregate);
+            return Gap(d - (r.Bar.Phi + o.Bar.Phi) / 2, need, Math.Min(o.S1, r.S1) - Math.Max(o.S0, r.S0), same: true) > 0;
+        }
 
         List<RunBar> Bad(List<RunBar> placed, List<RunBar> done) => placed.Where(r => Cost(r, r.Bar.Y, r.Bar.Depth, [.. placed, .. done]) >= Tight).ToList();
 
@@ -243,21 +259,34 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         // Refaz as que ficaram juntas demais: tira uma delas e algumas das vizinhas, recoloca em outra ordem e só aceita o que
-        // não piora o total. Semente fixa: o mesmo projeto dá sempre as mesmas barras.
+        // não piora o total; com heat, aceita às vezes piorar (na proporção dele) para sair de um beco, e devolve o melhor que viu.
+        // Semente fixa: o mesmo projeto dá sempre as mesmas barras.
         // shortcut: para em algumas tentativas sem ganho; o que sobra continua saindo em ESPACAMENTO_LIVRE.
-        void Untangle(List<RunBar> placed, List<RunBar> done, int patience)
+        void Untangle(List<RunBar> placed, List<RunBar> done, int patience, double heat = 0, int seed = 1)
         {
             List<RunBar> all = [.. placed, .. done];
             List<double> Costs() => [.. placed.Select(r => Cost(r, r.Bar.Y, r.Bar.Depth, all))];
-            var (random, costs, stuck) = (new Random(1), Costs(), 0);
+            var (random, costs, stuck) = (new Random(seed), Costs(), 0);
+            List<(RunBar Run, double Y, double Depth, int Layer, double From, double To)> Snapshot(IEnumerable<RunBar> bars) =>
+                [.. bars.Select(r => (r, r.Bar.Y, r.Bar.Depth, r.Bar.Layer, r.Bar.RetreatFrom, r.Bar.RetreatTo))];
+            static void Restore(List<(RunBar Run, double Y, double Depth, int Layer, double From, double To)> state)
+            {
+                foreach (var (bar, y, depth, layer, from, to) in state)
+                {
+                    (bar.Bar.Y, bar.Bar.Depth, bar.Bar.Layer) = (y, depth, layer);
+                    bar.Retreat(from, to);
+                }
+            }
+
+            var best = (Cost: costs.Sum(), State: Snapshot(placed));
             for (; stuck < patience; stuck++)
             {
                 var bad = placed.Where((_, i) => costs[i] >= Leg).ToList();
                 if (bad.Count == 0)
-                    return;
+                    break;
                 var one = bad[random.Next(bad.Count)];
                 var moved = placed.Where(o => o != one && Near(o, one)).OrderBy(_ => random.Next()).Take(random.Next(1, 6)).Append(one).OrderBy(_ => random.Next()).ToList();
-                var before = moved.Select(r => (Run: r, r.Bar.Y, r.Bar.Depth, r.Bar.Layer, r.Bar.RetreatFrom, r.Bar.RetreatTo)).ToList();
+                var before = Snapshot(moved);
                 var others = all.Except(moved).ToList();
                 foreach (var bar in moved)
                 {
@@ -265,19 +294,24 @@ public sealed partial class ConcreteMemberDesigner
                     others.Add(bar);
                 }
 
-                if (Costs() is var now && now.Sum() <= costs.Sum() + 1e-9)
+                var now = Costs();
+                if (now.Sum() > costs.Sum() + 1e-9 - heat * Math.Log(Math.Max(random.NextDouble(), 1e-9)))
                 {
-                    if (now.Sum() < costs.Sum() - 1)
-                        stuck = -1;
-                    costs = now;
+                    Restore(before);
+                    continue;
                 }
-                else
-                    foreach (var (bar, y, depth, layer, from, to) in before)
-                    {
-                        (bar.Bar.Y, bar.Bar.Depth, bar.Bar.Layer) = (y, depth, layer);
-                        bar.Retreat(from, to);
-                    }
+
+                costs = now;
+                if (costs.Sum() < best.Cost - 1e-9)
+                {
+                    if (costs.Sum() < best.Cost - 1)
+                        stuck = -1;
+                    best = (costs.Sum(), Snapshot(placed));
+                }
             }
+
+            if (costs.Sum() > best.Cost + 1e-9)
+                Restore(best.State);
         }
 
         List<(Vector3 Low, Vector3 High, double Phi)> Posts(RunBar r) => beside.TryGetValue(r, out var posts) ? posts
@@ -298,9 +332,8 @@ public sealed partial class ConcreteMemberDesigner
                 return r.Retreats;
             var z = r.At(0, r.IdealDepth).Z;
             // Recuo que deixa a perna à folga das barras do pilar vizinhas a ela, seja qual for o y.
-            double Clear(double s, double leg, int inward)
+            double Clear(double s, double leg, int inward, double d = 0)
             {
-                var d = 0.0;
                 foreach (var c in Posts(r).Where(c => c.High.Z > Math.Min(z, z + r.Up * leg) && c.Low.Z < Math.Max(z, z + r.Up * leg))
                              .Select(c => (X: Along(c.Low, c.High, z + r.Up * leg / 2).X, c.Phi)).OrderBy(c => c.X * inward))
                     if (Math.Abs(c.X - s - inward * d) is var away && away < (r.Bar.Phi + c.Phi) / 2 + ClearNeed(r.Bar.Phi, c.Phi, vertical: false, aggregate))
@@ -312,8 +345,11 @@ public sealed partial class ConcreteMemberDesigner
             var step = r.Bar.Phi + ClearNeed(r.Bar.Phi, r.Bar.Phi, vertical: false, aggregate);
             var from = r.Bar.HookFrom ? Clear(r.Origin + r.Along * r.Bar.From, r.Bar.LegFrom, r.Along) : 0;
             var to = r.Bar.HookTo ? Clear(r.Origin + r.Along * r.Bar.To, r.Bar.LegTo, -r.Along) : 0;
-            double[] Of(bool hook, double clear, double slack) => hook ? [.. new[] { 0, step, clear, clear + step }.Where(d => d <= slack + 1e-9).Append(0).Distinct()] : [0];
-            var (starts, ends) = (Of(r.Bar.HookFrom, from, r.Bar.SlackFrom.Limit), Of(r.Bar.HookTo, to, r.Bar.SlackTo.Limit));
+            // Vaga seguinte: além das barras do pilar que um passo a mais encontraria.
+            var nextFrom = r.Bar.HookFrom ? Clear(r.Origin + r.Along * r.Bar.From, r.Bar.LegFrom, r.Along, from + step) : 0;
+            var nextTo = r.Bar.HookTo ? Clear(r.Origin + r.Along * r.Bar.To, r.Bar.LegTo, -r.Along, to + step) : 0;
+            double[] Of(bool hook, double clear, double next, double slack) => hook ? [.. new[] { 0, step, clear, clear + step, next }.Where(d => d <= slack + 1e-9).Append(0).Distinct()] : [0];
+            var (starts, ends) = (Of(r.Bar.HookFrom, from, nextFrom, r.Bar.SlackFrom.Limit), Of(r.Bar.HookTo, to, nextTo, r.Bar.SlackTo.Limit));
             return r.Retreats = [.. Enumerable.Range(0, Math.Max(starts.Length, ends.Length)).Select(k => (starts[Math.Min(k, starts.Length - 1)], ends[Math.Min(k, ends.Length - 1)]))];
         }
 

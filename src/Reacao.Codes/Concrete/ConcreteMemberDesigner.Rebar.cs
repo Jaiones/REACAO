@@ -110,7 +110,8 @@ public sealed partial class ConcreteMemberDesigner
     /// Barra intermediária do pilar fora da faixa das barras das vigas que chegam nos nós dele (a do pé pode ter a face de
     /// cima acima do nó, pela inserção): anda ao longo da face até
     /// a borda da faixa (meia largura da viga menos cobrimento e estribo, mais meia barra do pilar), para a barra da viga
-    /// passar entre as do pilar. Só quando cabe na face com a folga de 18.3.2.2 (máx(20 mm, φ, 1,2·agregado)) e o espaçamento
+    /// passar entre as do pilar, e, se a face deixa, mais a folga de 18.3.2.2, para a barra da viga ter a folga ainda que no
+    /// canto do estribo dela (numa viga de 12 cm não há outro lugar). Só quando cabe na face com a folga de 18.3.2.2 (máx(20 mm, φ, 1,2·agregado)) e o espaçamento
     /// máximo de 18.4.2.2 (40 cm e 2b); cantos não andam. Barra que sai do meio da face para perto do canto só ganha braço
     /// na flexão: o cálculo com ela no meio fica a favor da segurança.
     /// shortcut: cobrimento e estribo da viga tomados iguais aos do pilar (5 mm); faixa da viga reta (sem mísula).
@@ -137,15 +138,16 @@ public sealed partial class ConcreteMemberDesigner
             {
                 var (y, z) = positions[i];
                 var (onSide, onFace) = (Math.Abs(y - e) < 1e-6 || Math.Abs(y - (b - e)) < 1e-6, Math.Abs(z - e) < 1e-6 || Math.Abs(z - (h - e)) < 1e-6);
-                if (onSide == onFace || Math.Abs(Across(positions[i])) >= band - 1e-6)
-                    continue; // canto (ou fora da borda), ou já fora da faixa
+                if (onSide == onFace || Math.Abs(Across(positions[i])) >= band + gap - 1e-6)
+                    continue; // canto (ou fora da borda), ou já fora da faixa com a folga
                 // Ao longo da face: z na face lateral (y fixo), y na de cima/baixo (z fixo).
                 var slide = onSide ? (Y: 0.0, Z: 1.0) : (Y: 1.0, Z: 0.0);
                 var rate = Across((y + slide.Y, z + slide.Z)) - Across((y, z)); // quanto a posição na faixa muda por metro
                 if (Math.Abs(rate) < 0.3)
                     continue; // face paralela à viga: andar nela não tira da faixa
                 var s0 = Across(positions[i]);
-                var options = new[] { band, -band }.Select(t => (t - s0) / rate).OrderBy(Math.Abs);
+                var options = new[] { band + gap, -band - gap }.Select(t => (t - s0) / rate).OrderBy(Math.Abs)
+                    .Concat(Math.Abs(s0) >= band - 1e-6 ? [] : new[] { band, -band }.Select(t => (t - s0) / rate).OrderBy(Math.Abs));
                 foreach (var move in options)
                 {
                     var moved = (Y: y + slide.Y * move, Z: z + slide.Z * move);

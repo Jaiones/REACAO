@@ -277,7 +277,7 @@ public sealed partial class ConcreteMemberDesigner
     internal readonly record struct ColumnTop(double Rise, double Straight, double Leg, double Lower, Func<Vector3, Vector3> Shift, bool Far,
         Func<Vector3, Vector3, double, Vector3> LegAlong);
 
-    // shortcut: estribo da viga de 5 mm e uma camada de barras de cima de até 25 mm acima da perna; vigas com o z local vertical.
+    // shortcut: estribo da viga de 5 mm e uma camada de barras de cima de até 25 mm acima da perna (mais 35 mm onde vigas se cruzam); vigas com o z local vertical.
     private static ColumnTop? TopAnchor(StructuralModel model, Member m, double b, double h, double cover, double stirrup, double phi, double lbNec)
     {
         var top = m.End.Z >= m.Start.Z ? m.End : m.Start;
@@ -296,6 +296,10 @@ public sealed partial class ConcreteMemberDesigner
         var (upper, lower) = (beams.Max(o => AxisZ(o) + o.Section.Bounds!.ZMax), beams.Min(o => AxisZ(o) + o.Section.Bounds!.ZMin));
         var bend = BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2;
         var tip = upper - cover - 0.005 - 0.025 - phi / 2;
+        // Viga de Y cruzada por uma de X na corrida: as barras de cima dela já descem o φ das de X e o passo do traspasse delas (CrossOffsets); a perna desce junto.
+        if (beams.Any(o => Inner(o) && RunNodes(model, o) is var nodes && model.Members.Any(k => (nodes.Contains(k.Start) || nodes.Contains(k.End))
+                && IsConcrete(k.Material) && model.EffectiveDesign(k).Role == MemberRole.Beam && !Inner(k))))
+            tip -= 0.035;
         if (tip - topZ <= 1e-3)
             return null;
         var core = Math.Min(b, h) - 2 * (cover + stirrup) - phi;
