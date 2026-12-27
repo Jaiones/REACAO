@@ -70,6 +70,21 @@ public class ColumnRebarsTests
     }
 
     [Fact]
+    public void Top_stirrup_keeps_the_cover_to_the_end_of_the_column()
+    {
+        // 3 m com passo de 16,4 cm: 19 estribos em 2,952 m, 2,4 cm de sobra em cada ponta se centrados. O de cima ficaria com
+        // 2,15 cm de cobrimento (NBR 6118:2023, 7.4.7); o conjunto desce até o cobrimento do critério.
+        var model = Model(new RectangleSection(0.20, 0.40).ToCoreSection());
+        model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(6, 0.012), Stirrups = new StirrupSet(0.005, 0.164) }];
+        var r = ConcreteMemberDesigner.ColumnRebars(model, 1, new Forces())!;
+        Assert.All(r.Bars.Where(b => b.Kind != RebarKind.Longitudinal), b =>
+        {
+            Assert.Equal(19, b.Count);
+            Assert.Equal(3 - r.Cover - 0.0025, b.Points[0].Z + 18 * b.Spacing, 9);
+        });
+    }
+
+    [Fact]
     public void Circular_column_hoop_and_bars_on_circle()
     {
         var model = Model(new CircleSection(0.40).ToCoreSection());

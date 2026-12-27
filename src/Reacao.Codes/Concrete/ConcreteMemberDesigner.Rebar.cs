@@ -319,7 +319,9 @@ public sealed partial class ConcreteMemberDesigner
         var t = stirrups.Diameter;
         var e = c + t / 2;
         var count = ColumnDetailing.StirrupCount(m.Length, stirrups.Spacing);
-        var first = bottom + ex * ((m.Length - (count - 1) * stirrups.Spacing) / 2);
+        // Centrados no lance; se o de cima fica a menos do cobrimento do topo, o conjunto desce até guardá-lo (7.4.7).
+        var slack = m.Length - (count - 1) * stirrups.Spacing;
+        var first = bottom + ex * (slack - Math.Max(slack / 2, e));
         var hook = Math.Max(5 * t, 0.05);
         // Pino dos estribos (Tabela 9.2): 3φt até 10 mm, 4φt até 20 mm.
         var pin = (t <= 0.010 + 1e-9 ? 3 : 4) * t;
