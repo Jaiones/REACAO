@@ -66,7 +66,8 @@ public static class BeamSheet
     /// Pilares, vigas e lajes que entram no concreto da viga, num corte nativo da largura dela, na mesma escala. A vista da montagem só mostra a
     /// própria viga, e o trecho que o apoio ou a viga que chega nela recorta sairia vazio. Vai por baixo da elevação, para as barras continuarem à vista.
     /// </summary>
-    private static void Supports(Document doc, ViewSheet sheet, RevitSheetArea area, View side, List<FamilyInstance> pieces, List<XYZ> corners, List<string> warnings)
+    /// <returns>Trechos que os apoios ocupam ao longo da vista, em pés.</returns>
+    private static List<(double From, double To)> Supports(Document doc, ViewSheet sheet, RevitSheetArea area, View side, List<FamilyInstance> pieces, List<XYZ> corners, List<string> warnings)
     {
         const double Stub = 5, Widest = 1;
         var (along, look, slack) = (side.RightDirection, -side.ViewDirection, ModelReader.ToFeet(0.05));
@@ -88,7 +89,7 @@ public static class BeamSheet
                 && FormSheet.Span(s.Points, XYZ.BasisZ) is var (from, to) && from < top + slack && to > bottom - slack
                 && FormSheet.Span(s.Points, along) is var (left, right) && left < high + slack && right > low - slack).ToList();
         if (supports.Count == 0)
-            return;
+            return [];
         var name = side.Name + OfSupports;
         using (var views = new FilteredElementCollector(doc))
         {
@@ -136,6 +137,7 @@ public static class BeamSheet
         var port = Viewport.Create(doc, sheet.Id, view.Id, At(area, area.Width / 2, area.Height / 2));
         PieceSheets.ChangeTitle(doc, port, "Sem título", warnings);
         doc.GetElement(port.GetTypeId()).get_Parameter(BuiltInParameter.VIEWPORT_ATTR_SHOW_LABEL)?.Set(0);
+        return supports.ConvertAll(s => FormSheet.Span(s.Points, along));
     }
 
     /// <summary>Fim do nome da vista dos apoios, que acompanha a elevação.</summary>
@@ -165,7 +167,11 @@ public static class BeamSheet
             return view;
         }
 
-        var scale = ScaleFor(Extent(corners, along), area.Width - Left - 70 - 55 * cuts.Count, 50, 75, 100, 125, 150);
+        // Na viga comprida os cortes vão para baixo do desenho, se com isso ela sai em escala maior.
+        int Fitting(double width) => ScaleFor(Extent(corners, along), width, 50, 75, 100, 125, 150);
+        var narrow = Fitting(area.Width - Left - 70 - 55 * cuts.Count);
+        var scale = Fitting(area.Width - Left - 70);
+        var under = scale < narrow;
         var side = Facing("Elevação", scale, ViewDetailLevel.Coarse, [.. corners, .. ends], 1, v => Math.Abs(v.RightDirection.DotProduct(along)) > 0.99,
             AssemblyDetailViewOrientation.ElevationFront, AssemblyDetailViewOrientation.ElevationRight);
         side.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set($"V{bar}");
@@ -210,11 +216,14 @@ public static class BeamSheet
         (double Straight, bool Up, double Leg) Legs(Rebar rebar)
         {
             var axis = Axis(rebar);
-            var tall = axis.Max(p => p.Z) - axis.Min(p => p.Z);
-            var straight = Height(rebar) - (axis.Min(p => p.Z) + axis.Max(p => p.Z)) / 2;
+            // A barra que dobra na horizontal sai deitada, com o lado de quem olha para cima.
+            var flat = Extent(axis, XYZ.BasisZ) < ModelReader.ToFeet(0.001);
+            var way = flat ? side.ViewDirection : XYZ.BasisZ;
+            var (tall, longest) = (Extent(axis, way), Longest(rebar));
+            var straight = (longest.GetEndPoint(0) + longest.GetEndPoint(1)).DotProduct(way) / 2 - Middle(axis).DotProduct(way);
             var up = straight < -ModelReader.ToFeet(0.02);
-            // A barra que dobra na horizontal sai deitada, com o lado de quem olha para cima: se ela desvia para esse lado, as medidas ficam embaixo.
-            if (tall < ModelReader.ToFeet(0.001))
+            // Se ela desvia para esse lado, as medidas ficam embaixo.
+            if (flat && Math.Abs(straight) <= ModelReader.ToFeet(0.02))
                 up = axis.Select(p => (p - axis[0]).DotProduct(side.ViewDirection)).FirstOrDefault(d => Math.Abs(d) > ModelReader.ToFeet(0.001)) > 0;
             // O U deitado tem medida dos dois lados.
             var steps = axis.Zip(axis.Skip(1), (a, b) => b - a).Where(d => d.GetLength() > 1e-6).Select(d => d.Normalize()).ToList();
@@ -235,6 +244,16 @@ public static class BeamSheet
         }
 
         var (upper, lower) = (Rows(above), Rows(below));
+        // Cada corte embaixo leva o título, a seção e o estribo, uns 120 mm: sem altura para eles, voltam para o lado.
+        const double Under = 120;
+        if (under && height + 34 + 50 + 47 + 20 + Levels(upper).LastOrDefault() + Levels(lower).LastOrDefault() + Under > area.Height)
+        {
+            (under, side.Scale) = (false, narrow);
+            doc.Regenerate();
+            (length, height) = (PaperOf(Extent(corners, along), side), PaperOf(Extent(corners, XYZ.BasisZ), side));
+            (upper, lower) = (Rows(above), Rows(below));
+        }
+
         lower.Reverse();
         var (upperLevels, lowerLevels) = (Levels(upper), Levels(lower));
         // Acima do balão do corte: a caixa dele passa dos 16 mm que se veem, e a etiqueta que a toca sai de baixo da barra.
@@ -244,7 +263,8 @@ public static class BeamSheet
         var (before, after) = spans.Count == 0 ? (0, 0) : (PaperOf(Math.Max(0, corners.Min(p => p.DotProduct(along)) - spans.Min(p => p.From)), side), PaperOf(Math.Max(0, spans.Max(p => p.To) - corners.Max(p => p.DotProduct(along))), side));
         var (x, y) = (Left + before + length / 2, area.Height - 50 - over);
         // Antes da elevação: na folha, a vista que entra depois fica por cima.
-        Try(warnings, $"Apoios da viga {bar}", () => Supports(doc, sheet, area, side, pieces, corners, warnings));
+        var supports = new List<(double From, double To)>();
+        Try(warnings, $"Apoios da viga {bar}", () => supports = Supports(doc, sheet, area, side, pieces, corners, warnings));
         var place = Place(doc, sheet, area, side, middle, x, y, $"V{bar}", length / 2, -(over + 12));
         void Lay(Rebar rebar, double up)
         {
@@ -268,8 +288,9 @@ public static class BeamSheet
         doc.Regenerate();
         place();
 
-        // À direita, as seções com as cotas e, embaixo de cada uma, o estribo.
-        var across = Left + before + length + after + 45;
+        // À direita ou embaixo, as seções com as cotas e, embaixo de cada uma, o estribo.
+        var across = under ? Left + before + 20 : Left + before + length + after + 45;
+        var floor = y - height / 2 - 47 - labels - lowerLevels.LastOrDefault() - lower.LastOrDefault([]).Select(b => PaperOf(Extent(Axis(b), XYZ.BasisZ), side)).DefaultIfEmpty(0).Max() - 34;
         var sections = new List<(View View, XYZ At)>();
         var ordered = cuts.OrderBy(c => Range(c.Band, along) is var (f, t) ? f + t : 0).ToList();
         // Cada corte no meio da faixa dele; os vizinhos se afastam dentro das faixas até caber a letra entre os dois.
@@ -280,6 +301,15 @@ public static class BeamSheet
             var back = Math.Clamp(room - (stations[i] - stations[i - 1]), 0, Math.Max(0, stations[i - 1] - Math.Max(Range(ordered[i - 1].Band, along).From, i > 1 ? stations[i - 2] + room : double.MinValue)));
             stations[i - 1] -= back;
             stations[i] += Math.Clamp(room - (stations[i] - stations[i - 1]), 0, Range(ordered[i].Band, along).To - stations[i]);
+        }
+
+        // A marca do corte fica no vão, fora do pilar e da viga que chega.
+        for (var i = 0; i < stations.Count; i++)
+        {
+            var (clear, at) = (Paper(3) * side.Scale, stations[i]);
+            var (from, to) = Range(ordered[i].Band, along);
+            if (supports.Exists(s => at > s.From - clear && at < s.To + clear))
+                stations[i] = RevitFormPieces.Free(from, to, supports.Select(s => (s.From - clear, s.To + clear)), 0).Select(f => Math.Clamp(at, f.From, f.To)).Append(at).MinBy(p => (p == at, Math.Abs(p - at)));
         }
 
         foreach (var ((bands, band), center) in ordered.Zip(stations))
@@ -308,7 +338,7 @@ public static class BeamSheet
             section.get_Parameter(BuiltInParameter.VIEWER_BOUND_OFFSET_FAR)?.Set(ModelReader.ToFeet(0.20));
             doc.Regenerate();
             var (wide, high) = (PaperOf(Extent(own, section.RightDirection), section), PaperOf(Extent(own, XYZ.BasisZ), section));
-            Place(doc, sheet, area, section, station, across + wide / 2, y, letter, wide / 2, -(high / 2 + 12));
+            Place(doc, sheet, area, section, station, across + wide / 2, under ? floor - high / 2 : y, letter, wide / 2, -(high / 2 + 12));
             Dimension(doc, section, piece, own, sides, section.RightDirection, -XYZ.BasisZ, 7, style, "largura", warnings);
             Dimension(doc, section, piece, own, sides, XYZ.BasisZ, -section.RightDirection, 7, style, "altura", warnings);
             var half = PaperOf(Extent(Axis(band), XYZ.BasisZ), section) / 2;

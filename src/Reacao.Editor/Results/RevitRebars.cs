@@ -45,7 +45,8 @@ public static class RevitRebars
         return package with
         {
             Rebars = [.. pieces.SelectMany(p => p.Column ? ColumnMarks(p.Bars).Select(b => RebarOf(p.Element, b))
-                : Gathered([.. Together([.. p.Bars.Select(b => b with { Mark = marks[(p.Element, KeyOf(b))] })]).Select(b => RebarOf(p.Element, b))]))],
+                : Gathered([.. Together([.. p.Bars.Select(b => marks[(p.Element, KeyOf(b))] is var (mark, sides) ? Fitted(b, sides) with { Mark = mark } : b)]).Select(b => RebarOf(p.Element, b))])
+                    .Select(b => b with { Bar = HostOf(package, b) }))],
             Warnings = without.Count == 0 ? package.Warnings
                 : [.. package.Warnings, $"Barras de concreto sem detalhamento, sem armadura no pacote: {string.Join(", ", without)}."],
         };
@@ -53,15 +54,17 @@ public static class RevitRebars
 
     /// <summary>
     /// O detalhamento recomeça em N1 a cada vão. Na viga inteira, que é a marca dela (V101) num nível, a posição é uma só para as barras
-    /// iguais e nenhuma se repete com outra bitola ou medida; os estribos vêm depois das longitudinais.
+    /// iguais e nenhuma se repete com outra bitola ou medida; os estribos vêm depois das longitudinais. Com a posição vão os trechos dela, os
+    /// menores entre as barras que o arredondamento juntou.
     /// </summary>
-    private static Dictionary<(int Element, (RebarKind, double, string) Bar), string> BeamMarks(RevitPackage package, IEnumerable<(int Element, IReadOnlyList<RebarPlacement> Bars)> beams)
+    private static Dictionary<(int Element, (RebarKind, double, string) Bar), (string Mark, IReadOnlyList<double> Sides)> BeamMarks(RevitPackage package, IEnumerable<(int Element, IReadOnlyList<RebarPlacement> Bars)> beams)
     {
         var bars = package.Bars.ToDictionary(b => b.Id);
-        var marks = new Dictionary<(int, (RebarKind, double, string)), string>();
+        var marks = new Dictionary<(int, (RebarKind, double, string)), (string, IReadOnlyList<double>)>();
         foreach (var beam in beams.GroupBy(p => bars[p.Element] is { Mark.Length: > 0 } b ? (b.Mark, Math.Round(b.Start.Z, 2)) : ($"{p.Element}", 0)))
         {
-            var numbers = beam.SelectMany(p => p.Bars).OrderBy(b => b.Kind != RebarKind.Longitudinal).Select(KeyOf).Distinct().Select((k, i) => (k, i)).ToDictionary(p => p.k, p => $"N{p.i + 1}");
+            var numbers = beam.SelectMany(p => p.Bars).OrderBy(b => b.Kind != RebarKind.Longitudinal).GroupBy(KeyOf)
+                .Select((g, i) => (g.Key, Mark: $"N{i + 1}", Sides: g.Select(SidesOf).Aggregate((a, b) => [.. a.Zip(b, Math.Min)]))).ToDictionary(p => p.Key, p => (p.Mark, p.Sides));
             foreach (var (element, placed) in beam)
             {
                 foreach (var key in placed.Select(KeyOf))
@@ -99,11 +102,56 @@ public static class RevitRebars
     }
 
     /// <summary>Tipo, bitola e trechos em centímetros inteiros, iguais nos dois sentidos da barra. O aço sai da bitola.</summary>
-    private static (RebarKind, double, string) KeyOf(RebarPlacement b)
+    private static (RebarKind, double, string) KeyOf(RebarPlacement b) => (b.Kind, b.Diameter, Written(SidesOf(b)));
+
+    private static string Written(IEnumerable<double> sides) => string.Join("-", sides.Select(s => Math.Round(s * 100)));
+
+    /// <summary>Trechos da barra em metros, no sentido em que a posição é escrita.</summary>
+    private static IReadOnlyList<double> SidesOf(RebarPlacement b)
     {
-        var sides = b.Points.Zip(b.Points.Skip(1), (p, q) => Math.Round((q - p).Length * 100)).ToList();
-        var (there, back) = (string.Join("-", sides), string.Join("-", Enumerable.Reverse(sides)));
-        return (b.Kind, b.Diameter, string.CompareOrdinal(there, back) <= 0 ? there : back);
+        List<double> sides = [.. b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length)];
+        List<double> back = [.. Enumerable.Reverse(sides)];
+        return string.CompareOrdinal(Written(sides), Written(back)) <= 0 ? sides : back;
+    }
+
+    /// <summary>
+    /// A barra com os trechos da posição dela: milímetros de diferença entre duas iguais davam dois comprimentos (C=1097 e C=1098) na mesma posição.
+    /// Só encurta, menos de 1 cm por trecho, com o meio no mesmo lugar.
+    /// </summary>
+    internal static RebarPlacement Fitted(RebarPlacement b, IReadOnlyList<double> sides)
+    {
+        if (b.Kind != RebarKind.Longitudinal || b.Points.Count < 2)
+            return b;
+        var own = SidesOf(b);
+        if (own.Zip(sides).All(s => Math.Abs(s.First - s.Second) < 1e-6))
+            return b;
+        var forward = Math.Abs(own[0] - (b.Points[1] - b.Points[0]).Length) < 1e-9 && Math.Abs(own[^1] - (b.Points[^1] - b.Points[^2]).Length) < 1e-9;
+        var wanted = forward ? sides : [.. sides.Reverse()];
+        var points = new List<Vector3> { b.Points[0] };
+        for (var i = 0; i < wanted.Count; i++)
+            points.Add(points[^1] + (b.Points[i + 1] - b.Points[i]).Normalized() * wanted[i]);
+        static Vector3 Center(IReadOnlyList<Vector3> p) => p.Aggregate(Vector3.Zero, (x, y) => x + y) * (1.0 / p.Count);
+        var move = Center(b.Points) - Center(points);
+        return b with { Points = [.. points.Select(p => p + move)] };
+    }
+
+    /// <summary>
+    /// Trecho da viga que recebe a barra: o dela ou, se ela fica inteira além dele (o grampo da ponta do vão vizinho), o da mesma viga que mais a
+    /// contém. O Revit avisa da barra que está fora do hospedeiro.
+    /// </summary>
+    internal static int HostOf(RevitPackage package, RevitRebar rebar)
+    {
+        const double Least = 0.05;
+        if (rebar.Stirrup || package.Bars.FirstOrDefault(b => b.Id == rebar.Bar) is not { Mark.Length: > 0 } own)
+            return rebar.Bar;
+        double Inside(RevitBar beam)
+        {
+            var length = beam.Start.DistanceTo(beam.End);
+            var at = rebar.Points.Select(p => ((p.X - beam.Start.X) * (beam.End.X - beam.Start.X) + (p.Y - beam.Start.Y) * (beam.End.Y - beam.Start.Y) + (p.Z - beam.Start.Z) * (beam.End.Z - beam.Start.Z)) / length).ToList();
+            return Math.Min(at.Max(), length) - Math.Max(at.Min(), 0);
+        }
+
+        return Inside(own) >= Least ? own.Id : package.Bars.Where(b => b.Mark == own.Mark && Math.Abs(b.Start.Z - own.Start.Z) < 0.01).MaxBy(Inside)!.Id;
     }
 
     /// <summary>Sem resultados as malhas adotadas vão do mesmo jeito; só as esperas dependem da armadura calculada do pilar.</summary>
