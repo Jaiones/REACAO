@@ -147,6 +147,11 @@ public static class SlabSheet
             foreach (var category in new[] { BuiltInCategory.OST_Rebar, BuiltInCategory.OST_StructuralFoundation })
                 view.SetCategoryHidden(new ElementId(category), false);
             Only(doc, view, Partition(floors[0], top));
+            // Sem a hachura do concreto, que passa por baixo de cada número e etiqueta.
+            using var bare = new OverrideGraphicSettings();
+            bare.SetSurfaceForegroundPatternVisible(false).SetSurfaceBackgroundPatternVisible(false).SetCutForegroundPatternVisible(false).SetCutBackgroundPatternVisible(false);
+            foreach (var category in new[] { BuiltInCategory.OST_Floors, BuiltInCategory.OST_StructuralFraming })
+                view.SetCategoryOverrides(new ElementId(category), bare);
         }
 
         // Na maior escala que couber, lado a lado ou uma sobre a outra: em 1:50 o texto de uma laje pequena ocupa metade dela.

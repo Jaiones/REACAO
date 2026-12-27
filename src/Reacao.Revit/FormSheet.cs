@@ -283,7 +283,7 @@ public static class FormSheet
         Chain(doc, view, corners, columns, floors, view.RightDirection, view.UpDirection, warnings);
         Chain(doc, view, corners, columns, floors, view.UpDirection, -view.RightDirection, warnings);
         var rows = Inside(doc, view, corners, beams, view.RightDirection, view.UpDirection, warnings);
-        var files = Inside(doc, view, corners, beams, view.UpDirection, -view.RightDirection, warnings);
+        var files = Inside(doc, view, corners, beams, view.UpDirection, -view.RightDirection, warnings, rows.ConvertAll(c => c.At));
         doc.Regenerate();
         Try(warnings, "Lugar das etiquetas", () =>
         {
@@ -539,8 +539,9 @@ public static class FormSheet
     });
 
     /// <summary>Cotas por dentro, uma cadeia em cada faixa entre as vigas paralelas a <paramref name="along"/>: vãos livres e larguras das vigas que a cruzam.</summary>
+    /// <param name="crossing">Lugar, ao longo de <paramref name="along"/>, das cadeias já feitas na outra direção: a linha delas não passa por um número.</param>
     /// <returns>Altura de cada cadeia ao longo de <paramref name="side"/> e as pontas dela ao longo de <paramref name="along"/>.</returns>
-    private static List<(double At, double From, double To)> Inside(Document doc, View view, List<XYZ> corners, List<FamilyInstance> beams, XYZ along, XYZ side, List<string> warnings)
+    private static List<(double At, double From, double To)> Inside(Document doc, View view, List<XYZ> corners, List<FamilyInstance> beams, XYZ along, XYZ side, List<string> warnings, List<double>? crossing = null)
     {
         var chains = new List<(double At, double From, double To)>();
         Try(warnings, "Cotas por dentro da forma", () =>
@@ -560,7 +561,7 @@ public static class FormSheet
                     continue;
                 // Na faixa estreita da borda, onde fica o balanço, a cadeia cobriria o nome das vigas: vai para fora, com o número entre ela e a peça.
                 var line = Millimeters(to - from) / view.Scale > 40 ? at : from <= low ? low - ModelReader.ToFeet(0.007 * view.Scale) : to >= high ? high + ModelReader.ToFeet(0.0015 * view.Scale) : at;
-                if (Dimension(doc, view, stops, along, side, side * line + along * stops[0].At, axes: line < low || line > high ? AxesAcross(doc, view, along) : null))
+                if (Dimension(doc, view, stops, along, side, side * line + along * stops[0].At, axes: line < low || line > high ? AxesAcross(doc, view, along) : crossing))
                     chains.Add((line, stops.Min(s => s.At), stops.Max(s => s.At)));
                 else
                     refused++;
