@@ -313,6 +313,7 @@ public sealed class SceneMesh
         public void Prism(SceneMember m, IReadOnlyList<OutlineLoop> loops)
         {
             Vec3 Off((double U, double V) q) => m.LocalY * q.U + m.LocalZ * q.V;
+            var (start, end) = (m.SolidStart ?? m.Start, m.SolidEnd ?? m.End);
             var cosSharp = Math.Cos(SharpDegrees * Math.PI / 180);
             foreach (var loop in loops)
             {
@@ -340,8 +341,8 @@ public sealed class SceneMesh
                     var sharp1 = Vec3.Dot(side[i], next) < cosSharp;
                     var n0 = sharp0 ? side[i] : (prev + side[i]).Normalized();
                     var n1 = sharp1 ? side[i] : (side[i] + next).Normalized();
-                    var (w0, w1) = (m.Start + Off(q0), m.Start + Off(q1));
-                    var (w2, w3) = (m.End + Off(q1), m.End + Off(q0));
+                    var (w0, w1) = (start + Off(q0), start + Off(q1));
+                    var (w2, w3) = (end + Off(q1), end + Off(q0));
                     Tri(w0, n0, w1, n1, w2, n1);
                     Tri(w0, n0, w2, n1, w3, n0);
                     if (sharp0)
@@ -349,9 +350,9 @@ public sealed class SceneMesh
                 }
             }
 
-            var axis = (m.End - m.Start).Normalized();
-            Cap(m, loops, m.Start, -axis);
-            Cap(m, loops, m.End, axis);
+            var axis = (end - start).Normalized();
+            Cap(m, loops, start, -axis);
+            Cap(m, loops, end, axis);
         }
 
         /// <summary>Tampa plana da seção em <paramref name="at"/>, cada contorno externo com os furos que caem dentro dele.</summary>

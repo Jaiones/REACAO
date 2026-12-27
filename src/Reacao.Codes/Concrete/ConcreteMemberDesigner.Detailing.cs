@@ -211,7 +211,7 @@ public sealed partial class ConcreteMemberDesigner
             var (width, shift) = (WebOf(o)!.Value.B / 2, Vector3.Dot(Offset(o), into));
             return new EndSupport(Math.Max(width - shift - phi - (saved?.Stirrups?.Diameter ?? ConcreteCriteria.For(model, o).StirrupDiameter), 0), Math.Max(width + shift, 0));
         }).ToList();
-        return new EndSupport(sides.Min(x => x.Outer), sides.Min(x => x.Inner));
+        return new EndSupport(sides.Min(x => x.Outer), sides.Min(x => x.Inner), Beam: true);
     }
 
     /// <summary>

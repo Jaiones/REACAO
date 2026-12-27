@@ -179,6 +179,20 @@ public sealed class UnderlayWorkflowTests : IDisposable
             saved[1].HiddenLayers!.Order(StringComparer.Ordinal));
         Assert.NotEmpty(_s.Vm.Dock.View3D.BuildFrame(800, 600).Underlay);
 
+        // O IFC também aparece em 3D, transparente (25 % de partida), só com as faces dos pavimentos ligados; na planta, não.
+        Assert.True(pane.HasFaces);
+        Assert.Equal("25 %", pane.FaceOpacityText);
+        var faces = _s.Vm.Dock.View3D.BuildFrame(800, 600).UnderlayFaces;
+        Assert.NotEmpty(faces);
+        Assert.All(faces, f => Assert.Equal(64u, f.Argb >> 24)); // 0,25·255
+        Assert.Equal(-0.2, _s.Vm.Display.Underlay.Faces.Min(f => f.Points.Min(p => p.Z)), 9); // laje do térreo de 0,20 m abaixo da cota 0
+        _s.Vm.OpenView(Reacao.App.ViewModels.Panes.ViewKind.Plan);
+        Assert.Empty(_s.Vm.ActiveView!.BuildFrame(800, 600).UnderlayFaces);
+        pane.FaceOpacity = 0;
+        Assert.Empty(_s.Vm.Dock.View3D.BuildFrame(800, 600).UnderlayFaces); // 0 % = só a planta cortada
+        pane.FaceOpacity = 50;
+        Assert.All(_s.Vm.Dock.View3D.BuildFrame(800, 600).UnderlayFaces, f => Assert.Equal(128u, f.Argb >> 24));
+
         _s.Vm.Registry.Run("edit.undo");
         Assert.Empty(_s.Vm.Session.Document.Underlays);
     }
