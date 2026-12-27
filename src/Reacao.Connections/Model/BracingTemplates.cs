@@ -276,7 +276,9 @@ public static partial class BracingTemplates
     internal static BraceGeometry Geometry(GussetPlane p, BraceSection s, BraceLayout l)
     {
         double At(double v) => (p.Face - v * p.Nv) / p.Nu;
-        var start = Math.Max(At(-s.Width / 2), At(s.Width / 2)) + Gap;
+        // Cantoneira: a aba fica de um lado do eixo (furos no meio dela); a faixa cobre os dois lados.
+        var half = s.Width / 2 + s.LegOffset;
+        var start = Math.Max(At(-half), At(half)) + Gap;
         if (p.Back > 0)
         {
             // A ponta da diagonal passa da face da outra barra do nó.
@@ -316,6 +318,21 @@ public static partial class BracingTemplates
         var weld = Math.Sqrt(Math.Pow(At(-width / 2) - At(width / 2), 2) + width * width);
         weld = p.IntoChannel ? Math.Min(weld, 2 * p.Slot) : weld;
         return new BraceGeometry(start, first, end, tube, width, Math.Min(whitmore, width), weld, start - At(0));
+    }
+
+    /// <summary>
+    /// v da linha de furos da cantoneira (meio da aba ligada) a partir do eixo: pela envolvente da seção (dorso do lado mais
+    /// perto do centroide), ou <see cref="BraceSection.LegOffset"/> sem ela. Zero nas outras formas.
+    /// </summary>
+    private static double LegLine(Member brace, PartPlane kind, BraceSection s)
+    {
+        if (s.LegOffset == 0 || brace.Section.Bounds is not { } b)
+        {
+            return s.LegOffset;
+        }
+
+        var (lo, hi) = kind == PartPlane.XZ ? (b.ZMin, b.ZMax) : (b.YMin, b.YMax);
+        return Math.Abs(hi) >= Math.Abs(lo) ? lo + s.Width / 2 : hi - s.Width / 2;
     }
 
     /// <summary>Posição no plano da cartela: u ao longo da diagonal, v no plano e <paramref name="o"/> ao longo da normal.</summary>
@@ -666,7 +683,8 @@ public static partial class BracingTemplates
             {
                 var center = g.FirstBolt + (l.Bolts - 1) * l.Pitch / 2;
                 ops.Add(new BoltOperation(Next(), new BoltGroup(l.Diameter, BracingDesign.Grade, 1, l.Bolts, 0, l.Pitch, l.EndDistance, l.EndDistance),
-                    Place(p, brace, center, 0, Off(0, 0)), sandwich ? new[] { parts[0], 2, parts[1] } : new[] { 2, tabbed ? parts[0] : -brace }) { Name = "Parafusos" });
+                    Place(p, brace, center, tabbed ? 0 : LegLine(model.Members.First(m => m.Id == brace), p.Kind, s), Off(0, 0)),
+                    sandwich ? new[] { parts[0], 2, parts[1] } : new[] { 2, tabbed ? parts[0] : -brace }) { Name = "Parafusos" });
             }
         }
 

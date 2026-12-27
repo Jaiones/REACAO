@@ -49,6 +49,14 @@ public sealed record BraceSection(BraceShape Shape, double Area, double Width, d
 
     /// <summary>Tubo: entra na cartela por um rasgo.</summary>
     public bool Tube => Shape is BraceShape.CircularTube or BraceShape.RectangularTube;
+
+    /// <summary>
+    /// Cantoneira (ou 2L costas com costas) parafusada: da linha do centroide à linha de furos no meio da aba ligada, no
+    /// plano da cartela (onde a porca não bate na outra aba e o rasgamento da aba é medido). Zero nas outras formas.
+    /// </summary>
+    public double LegOffset => Shape is BraceShape.Angle or BraceShape.DoubleAngle && !Vertex
+        ? Width / 2 - (Width * Width / 2 + (Depth - Thickness) * Thickness / 2) / (Width + Depth - Thickness)
+        : 0;
 }
 
 /// <summary>Cantoneiras nas mesas da diagonal I emendada na cartela ("Bracing I splice angle" do Revit), uma por mesa.</summary>
@@ -330,6 +338,9 @@ public static class BracingDesign
         {
             // Parafusos em corte simples (duplo com chapas sanduíche), força dividida igualmente.
             var bolt = n / l.Bolts;
+            // Na cantoneira a linha de furos fica no meio da aba, fora do centroide (LegOffset). Essa excentricidade não entra
+            // no grupo de parafusos: a ponta de cantoneira simples ou dupla é a exceção da AISC 360-22, J1.7; na barra ela
+            // está no C_t de 5.2.5 e no rasgamento da aba, medido do furo no meio dela.
             if (shear > 0 || moment > 0)
             {
                 // Linha de parafusos ao longo da diagonal (método elástico): o momento no centro do grupo, M + V·e, dá a
