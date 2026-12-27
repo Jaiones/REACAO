@@ -177,6 +177,24 @@ public static class ConnectionChoices
             }
         }
 
+        // Ponta de barra de perfil composto que nenhum modelo pronto liga (2L pelos vértices, 2U): aviso, e não omissão em
+        // silêncio (galpão de Pinheiro, 27/12: 9 das 33 barras da tesoura).
+        var made = model.Connections.Concat(chosen).ToList();
+        bool Covered(int node, int member) => made.Any(c => c.Node == node
+            && (c.SupportedMember == member || c.SupportingMember == member || c is GenericConnection { OtherMembers: { } others } && others.Contains(member)));
+        // A barra que segue em linha pelo nó (viga contínua) não tem ponta ali.
+        IEnumerable<Member> At(int k) => model.Members.Where(o => (o.Start.Id == k || o.End.Id == k) && o.Material.Kind == MaterialKind.Steel);
+        foreach (var m in model.Members.Where(m => m.Material.Kind == MaterialKind.Steel && m.Section.Profile?.Arrangement is not null && BracingDesign.Footprint(m) is null).OrderBy(m => m.Id))
+        {
+            foreach (var node in new[] { m.Start.Id, m.End.Id }.Where(k => !Covered(k, m.Id) && !unresolved.Any(u => u.Node == k && u.Member == m.Id)
+                && At(k).Any(o => o != m) && !At(k).Any(o => o != m && o.Section.Name == m.Section.Name
+                    && Vector3.Dot(Model.BracingTemplates.Direction(o, k), Model.BracingTemplates.Direction(m, k)) < -0.999)))
+            {
+                unresolved.Add(new UnresolvedJunction(node, m.Id,
+                    $"ligação não proposta: {m.Section.Name} é perfil composto que nenhum modelo pronto liga (na cartela, só duas cantoneiras costas com costas); modele a ligação"));
+            }
+        }
+
         progress?.Report(1);
         var id = model.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max();
         return new ConnectionProposal([.. chosen.Select(c => c.WithId(++id))], unresolved);
