@@ -11,7 +11,7 @@ namespace Reacao.Editor.Tests;
 /// Conferência por fora das armaduras de concreto: lê as barras como saem no pacote do Revit, só como linhas no espaço, e
 /// compara com uma conta própria (não usa as rotinas de flexão, cortante, detalhamento nem as linhas de verificação):
 /// momento resistente em cada seção contra os esforços do cálculo, estribos, barra fora do concreto e cobrimento.
-/// O pedido é um limite inferior (sem 2ª ordem local, torção nem armadura mínima de fissuração): o que ela acusa falta mesmo.
+/// O pedido é um limite inferior (sem 2ª ordem local nem armadura mínima de fissuração): o que ela acusa falta mesmo.
 /// </summary>
 internal static class RebarAudit
 {
@@ -385,6 +385,7 @@ internal static class RebarAudit
 
         if (bad.U > 1.05)
             found.Add(new("viga, estribos", box.Name, $"x = {bad.X:0.00} de {m.Length:0.00} m", bad.Need * 1e4, bad.Has * 1e4));
+        Torsion(m, box, legs, planes, forces, ultimate, fck, xs, vc, found);
         foreach (var (p, q) in planes.Zip(planes.Skip(1)))
         {
             if (q.X - p.X < 0.03 - 1e-6)
@@ -392,6 +393,51 @@ internal static class RebarAudit
                 found.Add(new("estribos sobrepostos", box.Name, $"x = {p.X:0.00} de {m.Length:0.00} m", 30, (q.X - p.X) * 1000));
                 break;
             }
+        }
+    }
+
+    /// <summary>
+    /// Torção com cortante e flexão da mesma combinação, na mesma seção (17.5.1.5 e 17.5.1.6 com bielas a 45°, 17.7.2.1): estribos pela
+    /// soma da cortante com 2·A90/s, e cada metade da altura (uma face e meia lateral de cada lado) com a flexão mais Asl/2, aliviada
+    /// na comprimida. Ae é a do retângulo pelas barras de canto (he = 2·c1). Abaixo do limiar da ACI 318-19, 22.7.4.1, não cobra.
+    /// </summary>
+    private static void Torsion(Member m, Box box, List<Leg> legs, List<(double X, double Area)> planes, ResultDesignForces forces, List<string> ultimate, double fck,
+        double[] xs, double vc, List<Finding> found)
+    {
+        if (legs.Count == 0)
+            return;
+        var (be, he) = (2 * legs.Max(l => Math.Abs(l.Y)), 2 * legs.Max(l => Math.Abs(l.Z)));
+        var (ae, ue, area) = (be * he, 2 * (be + he), box.B * box.H);
+        var threshold = 0.75 * 0.083 * Math.Sqrt(fck) * 1000 * area * area / (2 * (box.B + box.H));
+        var (hoops, bars) = ((U: 0.0, X: 0.0, Need: 0.0, Has: 0.0), (U: 0.0, X: 0.0, Need: 0.0, Has: 0.0));
+        var d0 = 0.9 * box.H;
+        foreach (var x in xs)
+        {
+            // Estribos: a média num trecho de d0 em volta da seção, como a biela a 45° os recolhe.
+            var (from, to) = (Math.Max(xs[0], x - d0 / 2), Math.Min(xs[^1], x + d0 / 2));
+            var has = planes.Where(p => p.X >= from - 0.05 && p.X <= to + 0.05).Sum(p => p.Area) / (to - from);
+            var half = new[] { 1, -1 }.Select(s => legs.Where(l => s * l.Z < 0).Sum(l => l.Area * l.At(x))).ToArray();
+            foreach (var c in ultimate)
+            {
+                if (forces.ForcesAt(m.Id, c, x) is not { } f || Math.Abs(f.T) <= threshold)
+                    continue;
+                var wall = Math.Abs(f.T) / (2 * ae * Fyd);
+                var need = Math.Max(0, Math.Abs(f.Vz) - vc) / (0.9 * d0 * Fyd) + 2 * wall;
+                if (need / Math.Max(has, 1e-9) > hoops.U)
+                    hoops = (need / Math.Max(has, 1e-9), x, need, has);
+                for (var s = 0; s < 2; s++)
+                {
+                    var steel = wall * ue / 2 + (s == 0 ? 1 : -1) * f.My / (0.9 * d0 * Fyd);
+                    if (steel / Math.Max(half[s], 1e-9) > bars.U)
+                        bars = (steel / Math.Max(half[s], 1e-9), x, steel, half[s]);
+                }
+            }
+        }
+
+        foreach (var (worst, name) in new[] { (hoops, "viga, estribos com torção"), (bars, "viga, barras com torção") })
+        {
+            if (worst.U > 1.05)
+                found.Add(new(name, box.Name, $"x = {worst.X:0.00} de {m.Length:0.00} m", worst.Need * 1e4, worst.Has * 1e4));
         }
     }
 
