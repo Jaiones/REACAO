@@ -99,11 +99,19 @@ public static class RevitJoints
                     .All(d => Vector3.Dot(middle, d) > face.Min(q => Vector3.Dot(q, d)) - 1e-4 && Vector3.Dot(middle, d) < face.Max(q => Vector3.Dot(q, d)) + 1e-4);
         }
 
-        var sides = ConnectionGeometry.Members(model, made).Where(m => m.Part == -support.Id).SelectMany(m => m.Faces).ToList();
-        var touching = contour.Zip(contour.Skip(1).Append(contour[0])).Where(e => sides.Exists(f => On(f, e.First, e.Second))).ToList();
+        var sides = ConnectionGeometry.Members(model, made).Where(m => m.Part == -made.SupportingMember).SelectMany(m => m.Faces).ToList();
+        // Só o pedaço da borda que está sobre a face leva solda: embaixo da alma, a chapa passa da largura do U para o lado da diagonal.
+        static (Vector3, Vector3) Within(Vector3[] face, Vector3 a, Vector3 b)
+        {
+            var d = (b - a).Normalized();
+            var (low, high) = (face.Min(q => Vector3.Dot(q - a, d)), face.Max(q => Vector3.Dot(q - a, d)));
+            return (a + d * Math.Max(0, low), a + d * Math.Min((b - a).Length, high));
+        }
+
+        var touching = contour.Zip(contour.Skip(1).Append(contour[0])).SelectMany(e => sides.Where(f => On(f, e.First, e.Second)).Select(f => Within(f, e.First, e.Second))).ToList();
         if (touching.Count == 0)
             return null;
-        var (start, end) = touching.MaxBy(e => (e.Second - e.First).Length);
+        var (start, end) = touching.MaxBy(e => (e.Item2 - e.Item1).Length);
         static RevitPoint At(Vector3 v) => new(v.X, v.Y, v.Z);
         // O desenho dos parafusos é simétrico em volta do centro do grupo.
         var bolts = ConnectionGeometry.Bolts(model, made)[0].Faces.SelectMany(f => f).ToList();

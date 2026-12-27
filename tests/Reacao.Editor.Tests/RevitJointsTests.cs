@@ -261,6 +261,21 @@ public class RevitJointsTests
         Assert.Equal(sent.Values["bolt.at"] - 0.025 - 0.035, gusset.Cut, 1e-6);
 
         Assert.Null(Sent(Model("W 200 x 26,6", 0.5, 0)).Gusset);
+
+        // Com um montante no nó, a chapa vai embaixo da alma, soldada nos 150 mm da largura do U; e o banzo é o segundo trecho de uma peça, que
+        // no Revit é um elemento só, com o número do primeiro.
+        var under = new StructuralModel();
+        var middle = under.AddNode(1, 4, 0, 5);
+        under.AddMember(new Member(1, under.AddNode(2, 0, 0, 5), middle, Of("U 150 x 50 x 4,75"), steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        under.AddMember(new Member(2, middle, under.AddNode(3, 4, 0.5, 5.5), Of("L 50,80 x 3,17"), steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        under.AddMember(new Member(3, middle, under.AddNode(4, 4, 0.7, 5), Of("U 100 x 50 x 3,00"), steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        under.AddMember(new Member(4, middle, under.AddNode(5, 8, 0, 5), under.GetMember(1).Section, steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        under.SetPiece(new MemberPiece("B1", [1, 4]));
+        under.Connections = [Reacao.Connections.Model.BracingTemplates.Brace(under, 1, 1, 2, 4, new Reacao.Connections.Design.BraceLayout(2, 0.016, 0.050, 0.035, 0.008, 0, 0, 0.006))];
+        var below = Sent(under);
+        Assert.Equal(1, below.Bars[0]);
+        Assert.Equal(0.150, below.Gusset!.WeldStart.DistanceTo(below.Gusset.WeldEnd), 0.001);
+        Assert.Equal(-0.0121, below.Gusset.WeldStart.Y, 0.001);
     }
 
     [Fact]
