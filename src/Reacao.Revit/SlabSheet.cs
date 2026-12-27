@@ -50,7 +50,7 @@ public static class SlabSheet
     }
 
     /// <summary>
-    /// Passa as etiquetas das plantas para a barra que aparece com <paramref name="count"/> barras no conjunto: a etiqueta fica presa a
+    /// Passa as etiquetas das plantas para a barra que aparece com <paramref name="count"/> barras no conjunto, antes e depois de ele mudar: a etiqueta fica presa a
     /// uma barra e some quando o meio do conjunto passa para outra. Precisa de transação aberta.
     /// </summary>
     internal static void Retag(Rebar bar, int count)
@@ -60,12 +60,14 @@ public static class SlabSheet
         using var filter = new ElementClassFilter(typeof(IndependentTag));
         foreach (var tag in bar.GetDependentElements(filter).Select(doc.GetElement).OfType<IndependentTag>().ToList())
         {
-            if (doc.GetElement(tag.OwnerViewId) is not ViewPlan view || !bar.CanApplyPresentationMode(view) || bar.GetPresentationMode(view) is not (RebarPresentationMode.Middle or RebarPresentationMode.Select)
+            if (doc.GetElement(tag.OwnerViewId) is not ViewPlan view || !bar.CanApplyPresentationMode(view) || bar.GetPresentationMode(view) is not (RebarPresentationMode.Middle or RebarPresentationMode.Select or RebarPresentationMode.All)
                 || tag.GetTaggedReferences() is not [var old] || bars.IndexOf(old.ConvertToStableRepresentation(doc)) is not (>= 0 and var index))
                 continue;
-            // Com outra quantidade, a barra escolhida pela folha pode não existir, e as novas apareceriam todas: volta à do meio.
-            if (IsChosen(bar, view) && (count != bars.Count || Enumerable.Range(0, bars.Count).Count(i => !bar.IsBarHidden(view, i)) != 1))
+            // Quando a quantidade muda, o Revit troca a barra escolhida pela folha por todas; a do meio ele mantém.
+            if (count != bars.Count)
                 bar.SetPresentationMode(view, RebarPresentationMode.Middle);
+            if (count > bars.Count || bar.GetPresentationMode(view) == RebarPresentationMode.All)
+                continue;
             var wanted = IsChosen(bar, view) ? Shown(bar, view) : Shown(count);
             if (wanted >= bars.Count)
                 continue;
@@ -76,7 +78,7 @@ public static class SlabSheet
             // Quando a barra dela deixa de existir, o Revit a prende a outra sem a mover: longe demais, volta para o lado da barra.
             var across = view.ViewDirection.CrossProduct((axis[^1] - axis[0]).Normalize());
             var away = (tag.TagHeadPosition - axis[0]).DotProduct(across);
-            var (most, beside) = tag.HasLeader ? (Labels.Farthest, 10) : (6, 3);
+            var (most, beside) = tag.HasLeader ? (Labels.Farthest + 5, 10) : (6, 3);
             var lost = Math.Abs(away) > Paper(most) * view.Scale;
             if (index == wanted && !lost)
                 continue;

@@ -503,9 +503,9 @@ internal sealed class RebarWriter(Document doc)
                 rebar.ChangeTypeId(type.Id);
             using var layout = rebar.GetShapeDrivenAccessor();
             var spacing = ModelReader.ToFeet(r.Spacing);
-            // Se diminuiu, a barra da etiqueta pode deixar de existir e levá-la junto.
+            // Antes de mudar: a barra da etiqueta pode deixar de existir e levá-la junto.
             var slab = rebar.Document.GetElement(rebar.GetHostId()) is Floor floor && !ModelReader.IsFoundation(floor);
-            if (slab && r.Count < rebar.NumberOfBarPositions)
+            if (slab && r.Count != rebar.NumberOfBarPositions)
                 SlabSheet.Retag(rebar, r.Count);
             if (r.Count == 1 && rebar.NumberOfBarPositions > 1)
                 layout.SetLayoutAsSingle();
