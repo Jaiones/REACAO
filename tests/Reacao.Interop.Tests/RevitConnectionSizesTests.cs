@@ -62,6 +62,7 @@ public class RevitConnectionSizesTests
         Assert.Null(RevitConnectionSizes.Difference(Brace("ASTM F3125 A325")));
         Assert.DoesNotContain(RevitConnectionSizes.Of(Brace("ASTM A307")), p => p.Name == "GDBoltsStandard");
         Assert.Contains("A307", RevitConnectionSizes.Difference(Brace("ASTM A307")), StringComparison.Ordinal);
+        Assert.Equal("Cartela, ASTM A307", RevitConnectionSizes.BoltName(Brace("ASTM A307")));
     }
 
     /// <summary>Conferido no Revit 2026: com estes valores a chapa da ligação 569 do galpão sai com os 190 x 100 mm do cálculo.</summary>

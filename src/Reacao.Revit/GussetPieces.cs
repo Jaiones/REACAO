@@ -84,7 +84,7 @@ internal static class GussetPieces
             {
                 BarNumbers.Set(piece, c.Bars[1]);
                 if (piece.get_Parameter(BuiltInParameter.ALL_MODEL_MARK) is { IsReadOnly: false } mark)
-                    mark.Set(RevitConnectionSizes.NameOf(c.Type));
+                    mark.Set(piece.Category.BuiltInCategory == BuiltInCategory.OST_StructConnectionBolts ? RevitConnectionSizes.BoltName(c) : RevitConnectionSizes.NameOf(c.Type));
                 if (material is not null && piece.Category.BuiltInCategory == BuiltInCategory.OST_StructConnectionPlates && piece.get_Parameter(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM) is { IsReadOnly: false } p)
                     p.Set(material);
             }

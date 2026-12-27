@@ -111,7 +111,8 @@ internal static class ConnectionSizer
                 {
                     // O diâmetro do chumbador sai vazio na lista do Revit.
                     using var name = new StringParameterValue(part.Category?.BuiltInCategory == BuiltInCategory.OST_StructConnectionAnchors && c.Values.TryGetValue("anchor.diameter", out var d)
-                        ? $"Ø{d * 1000:0.#} {c.Texts.GetValueOrDefault("anchor.grade")}".TrimEnd() : RevitConnectionSizes.NameOf(c.Type));
+                        ? $"Ø{d * 1000:0.#} {c.Texts.GetValueOrDefault("anchor.grade")}".TrimEnd()
+                        : part.Category?.BuiltInCategory == BuiltInCategory.OST_StructConnectionBolts ? RevitConnectionSizes.BoltName(c) : RevitConnectionSizes.NameOf(c.Type));
                     part.SetParameterValue(mark, name);
                 }
 
@@ -244,7 +245,7 @@ internal static class ConnectionSizer
 
         // Perto o bastante para as iguais saírem numa linha só da lista, que arredonda ao milímetro.
         var trim = 0.0;
-        for (var pass = 0; pass < 3 && Math.Abs(made.Width - width) <= Close && Math.Abs(made.Length - length) > 0.02; pass++)
+        for (var pass = 0; pass < 10 && Math.Abs(made.Width - width) <= Close && Math.Abs(made.Length - length) > 0.02; pass++)
         {
             trim += length - made.Length;
             Set(("Projection4", trim));

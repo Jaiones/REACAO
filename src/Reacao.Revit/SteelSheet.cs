@@ -178,7 +178,7 @@ public static partial class SteelSheet
         if (parts.Contains(BuiltInCategory.OST_StructConnectionBolts))
         {
             List("Parafusos das ligações", () => PartTable(doc, BuiltInCategory.OST_StructConnectionBolts, "Parafusos das ligações",
-                [(BuiltInParameter.ALL_MODEL_MARK, "Ligação", 30, 0), (BuiltInParameter.STEEL_ELEM_BOLT_DIAMETER, "Diâmetro (mm)", 20, 0.1), (BuiltInParameter.STEEL_ELEM_BOLT_LENGTH, "Comprimento (mm)", 24, 1), (BuiltInParameter.STEEL_ELEM_BOLT_STANDARD, "Norma", 30, 0)],
+                [(BuiltInParameter.ALL_MODEL_MARK, "Ligação e aço", 60, 0), (BuiltInParameter.STEEL_ELEM_BOLT_DIAMETER, "Diâmetro (mm)", 20, 0.1), (BuiltInParameter.STEEL_ELEM_BOLT_LENGTH, "Comprimento (mm)", 24, 1)],
                 BuiltInParameter.STEEL_ELEM_PATTERN_NUMBER));
         }
 
