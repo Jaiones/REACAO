@@ -193,6 +193,13 @@ public sealed class UnderlayWorkflowTests : IDisposable
         pane.FaceOpacity = 50;
         Assert.All(_s.Vm.Dock.View3D.BuildFrame(800, 600).UnderlayFaces, f => Assert.Equal(128u, f.Argb >> 24));
 
+        // Com placa de vídeo as faces não passam pelo quadro (vão uma vez para a placa): girar não refaz nada delas.
+        _s.Vm.Dock.View3D.GpuBodies = true;
+        Assert.Empty(_s.Vm.Dock.View3D.BuildFrame(800, 600).UnderlayFaces);
+        _s.Vm.Dock.View3D.GpuBodies = false;
+        var (fills, box) = Reacao.App.Views.Controls.GlSceneView.FaceFills(_s.Vm.Display.Underlay.Faces, 0.5, default);
+        Assert.True(fills.Length > 0 && fills.Length % 21 == 0 && box is not null); // triângulos inteiros, 7 valores por vértice
+
         _s.Vm.Registry.Run("edit.undo");
         Assert.Empty(_s.Vm.Session.Document.Underlays);
     }
