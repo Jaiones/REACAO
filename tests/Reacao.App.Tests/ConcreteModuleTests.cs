@@ -224,6 +224,7 @@ public sealed class ConcreteModuleTests : IDisposable
         vm.WallDeflection = "500";
         (vm.SlabDeflection, vm.SlabWallDeflection, vm.SlabCriticalSection) = ("300", "500", true);
         vm.LongTermAge = "4";
+        (vm.StockLength, vm.SlabNegativeReach, vm.SlabEdgeReach) = ("11", "0.3", "0.22");
         vm.SlabCrackingMoment = "0.67";
         vm.SlabTwist = "0.6";
         vm.SlabHinged = true;
@@ -245,8 +246,9 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Equal(new SpacingRule(0.025, 0.125, 0.20), ConcreteCriteria.ForSlabs(model).SlabSpacing);
         Assert.True(ConcreteCriteria.ForSlabs(model) is { SlabDeflection: 300, SlabWallDeflection: 500, SlabCriticalSection: true, LongTermLoadingMonths: 4 });
         Assert.All(model.Plates, p => Assert.Equal((0.6, true), (p.TwistFactor, p.Hinged)));
-        Assert.True(ConcreteCriteria.ForSlabs(model) is { FixedCreep: 1.6, SlabCamber: true, SlabCrackingMoment: 0.67 });
+        Assert.True(ConcreteCriteria.ForSlabs(model) is { FixedCreep: 1.6, SlabCamber: true, SlabCrackingMoment: 0.67, SlabNegativeReach: 0.3, SlabEdgeReach: 0.22 });
         Assert.Equal((true, false), (beam.Camber, column.Camber));
+        Assert.Equal((11, 12), (beam.StockLength, column.StockLength));
         Assert.Equal((35, null, 0.85, 1), (beam.StrutAngle, column.StrutAngle, beam.Redistribution, column.Redistribution));
         Assert.Equal([0.010, 0.0125], beam.BarDiameters);
         Assert.Equal([0.020], column.BarDiameters);

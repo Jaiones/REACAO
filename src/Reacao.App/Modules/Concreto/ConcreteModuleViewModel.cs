@@ -193,6 +193,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _columnStirrupMax = "";
     [ObservableProperty] private string _slabMax = "";
     [ObservableProperty] private string _maxLayers = "";
+    [ObservableProperty] private string _stockLength = "";
+    [ObservableProperty] private string _slabNegativeReach = "";
+    [ObservableProperty] private string _slabEdgeReach = "";
     [ObservableProperty] private string _beamSteelRatio = "";
     [ObservableProperty] private string _columnSteelRatio = "";
     [ObservableProperty] private bool _pDelta;
@@ -264,6 +267,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         StrutAngle = ByRole(ConcreteCriteriaKeys.StrutAngle, columns: false) ?? "";
         (Camber, SlabCamber) = (ByRole(ConcreteCriteriaKeys.Camber, columns: false) == "true", V(ConcreteCriteriaKeys.SlabCamber) == "true");
         MaxLayers = ByRole(ConcreteCriteriaKeys.MaxLayers, columns: false) ?? "";
+        StockLength = ByRole(ConcreteCriteriaKeys.StockLength, columns: false) ?? "";
+        (SlabNegativeReach, SlabEdgeReach) = (V(ConcreteCriteriaKeys.SlabNegativeReach) ?? "", V(ConcreteCriteriaKeys.SlabEdgeReach) ?? "");
         (BeamSteelRatio, ColumnSteelRatio) = (ByRole(ConcreteCriteriaKeys.MaxSteelRatio, columns: false) ?? "", ByRole(ConcreteCriteriaKeys.MaxSteelRatio, columns: true) ?? "");
         static IReadOnlyList<double> Bars(string? list, IReadOnlyList<double> standard) => list is null ? standard
             : [.. list.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -327,6 +332,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         var beams = Role(Cover, Stirrup, LibraryRows.Where(r => r.Beam), StirrupStep, StirrupMax, BeamSteelRatio);
         beams[ConcreteCriteriaKeys.StirrupMinSpacing] = Text(Read(StirrupMin, 0.01));
         beams[ConcreteCriteriaKeys.MaxLayers] = Text(Read(MaxLayers));
+        beams[ConcreteCriteriaKeys.StockLength] = Text(Read(StockLength));
         beams[ConcreteCriteriaKeys.StrutAngle] = Text(Read(StrutAngle));
         beams[ConcreteCriteriaKeys.Redistribution] = Text(Read(Redistribution));
         beams[ConcreteCriteriaKeys.Camber] = Camber ? "true" : null;
@@ -350,6 +356,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.SlabSpacingStep] = Text(Read(SlabStep, 0.01)),
             [ConcreteCriteriaKeys.SlabMinSpacing] = Text(Read(SlabMin, 0.01)),
             [ConcreteCriteriaKeys.SlabMaxSpacing] = Text(Read(SlabMax, 0.01)),
+            [ConcreteCriteriaKeys.SlabNegativeReach] = Text(Read(SlabNegativeReach)),
+            [ConcreteCriteriaKeys.SlabEdgeReach] = Text(Read(SlabEdgeReach)),
         }, Role(ColumnCover, ColumnStirrup, LibraryRows.Where(r => r.Column), ColumnStirrupStep, ColumnStirrupMax, ColumnSteelRatio), beams);
     }
 

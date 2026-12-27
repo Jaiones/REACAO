@@ -40,8 +40,14 @@ public sealed record RetainingWallResult(double Ka, double Overturning, double S
     double ToeMd = 0, double ToeSteel = 0, double HeelMd = 0, double HeelSteel = 0,
     double StemVd = 0, double StemVRd1 = 0, double ToeVd = 0, double ToeVRd1 = 0, double HeelVd = 0, double HeelVRd1 = 0)
 {
-    /// <summary>Tombamento ≥ 2,0 e deslizamento ≥ 1,5 (prática da NBR 11682); a pressão fica com quem chama.</summary>
-    public bool StabilityOk => Overturning >= 2.0 && Sliding >= 1.5;
+    /// <summary>Fator de segurança mínimo pedido ao tombamento.</summary>
+    public double MinOverturning { get; init; } = 2.0;
+
+    /// <summary>Fator de segurança mínimo pedido ao deslizamento.</summary>
+    public double MinSliding { get; init; } = 1.5;
+
+    /// <summary>Tombamento e deslizamento com os fatores mínimos pedidos; a pressão fica com quem chama.</summary>
+    public bool StabilityOk => Overturning >= MinOverturning && Sliding >= MinSliding;
 
     /// <summary>Fuste, ponta e talão dispensam estribos: VSd ≤ VRd1 em cada um (19.4.1); senão a espessura deve crescer.</summary>
     public bool ShearOk => StemVd <= StemVRd1 && ToeVd <= ToeVRd1 + 1e-12 && HeelVd <= HeelVRd1 + 1e-12;
@@ -53,7 +59,7 @@ public sealed record RetainingWallResult(double Ka, double Overturning, double S
 /// do fuste, da base e da terra sobre o talão (a sobrecarga sobre o talão não ajuda, a favor da segurança): tombamento
 /// pelos momentos em torno da ponta, deslizamento pelo atrito μ·ΣV/ΣH e pressão na base com a resultante (trapézio
 /// ou triângulo, como na sapata). Fuste como balanço engastado na base, γf = 1,4, flexão pelo 17.2.2.
-/// Fatores mínimos de prática (ABNT NBR 11682, muros): 2,0 ao tombamento e 1,5 ao deslizamento; ficam no critério.
+/// Fatores mínimos de prática (ABNT NBR 11682, muros): 2,0 ao tombamento e 1,5 ao deslizamento; quem chama pode pedir outros, de 1 em diante.
 /// Ponta e talão como balanços engastados nas faces do fuste, com a pressão linear da base e os
 /// pesos: a ponta sob a pressão menos o peso dela; o talão sob terra, sobrecarga e peso dele menos a pressão.
 /// No ELU os pesos entram majorados ou como ação favorável (γg = 1,0, ABNT NBR 8681) e a sobrecarga sobre o talão, com e
@@ -67,8 +73,10 @@ public static class RetainingWall
     public const double ConcreteUnitWeight = 25;
 
     public static RetainingWallResult Check(RetainingWallGeometry g, RetainingSoil soil, ConcreteDesignParameters concrete,
-        double cover = 0.04, double gammaF = 1.4)
+        double cover = 0.04, double gammaF = 1.4, double minOverturning = 2.0, double minSliding = 1.5)
     {
+        if (!(minOverturning >= 1 && minSliding >= 1))
+            throw new ArgumentException("Os fatores de segurança mínimos do muro devem ser pelo menos 1.");
         if (!(g.Height > 0 && g.Stem > cover && g.Toe >= 0 && g.Heel >= 0 && g.BaseThickness > 0 && soil.UnitWeight > 0
               && soil.FrictionAngle is > 0 and < 90 && soil.BaseFriction > 0 && soil.AllowablePressure > 0 && soil.Surcharge >= 0))
             throw new ArgumentException("Exige medidas e propriedades do solo maiores que zero (φ entre 0 e 90°).");
@@ -133,6 +141,6 @@ public static class RetainingWall
         var (toeAs, heelAs) = (Slab(toe), Slab(heel));
         return new RetainingWallResult(ka, mr / mo, soil.BaseFriction * v / (pa + pq), pressure, md, steel, toe, toeAs, heel, heelAs,
             stemVd, SlabShear.VRd1(1, d, steel, concrete), toeVd, g.Toe > 0 ? SlabShear.VRd1(1, db, toeAs, concrete) : 0,
-            heelVd, g.Heel > 0 ? SlabShear.VRd1(1, db, heelAs, concrete) : 0);
+            heelVd, g.Heel > 0 ? SlabShear.VRd1(1, db, heelAs, concrete) : 0) { MinOverturning = minOverturning, MinSliding = minSliding };
     }
 }

@@ -39,6 +39,13 @@ public class ConcreteSheetTests
         var asFlex = r.Checks.Single(k => k.Id == "FLEXAO").Trail.Symbols.Single(s => s.Name == "As").Value / 1e4;
         Assert.Equal(BarChoice.ForArea(asFlex, 0.20, 0.03).ToString(), d["A_s,adot"].Text);
 
+        // A folha escolhe nas bitolas do critério, como o cálculo.
+        model.SetDesignCriterion(new DesignCriterion("Vigas", MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = MemberRole.Beam })
+            { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.BarDiameters] = "25" } });
+        model.ReplaceMember(new Member(1, model.GetNode(1), model.GetNode(2), model.GetMember(1).Section, model.GetMember(1).Material)
+            { Design = new MemberDesign { Role = MemberRole.Beam }, Criterion = new CriterionLink("Vigas") });
+        Assert.Contains("φ 25", ConcreteMemberDesigner.Sheet(model, r).Header.Details.Single(x => x.Symbol == "A_s,adot").Text);
+
         var flexure = sheet.Items.Single(i => i.Id == "FLEXAO");
         Assert.Equal(120, flexure.Where.Single(w => w.Symbol == "M_y,loc").Value);
         Assert.Equal(150, sheet.Items.Single(i => i.Id == "CORTANTE").Where.Single(w => w.Symbol == "V_z,loc").Value);

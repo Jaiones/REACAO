@@ -24,6 +24,15 @@ public static class ConcreteCriteriaKeys
     /// <summary>Diâmetro máximo do agregado em m (detalhamento: espaçamento livre das barras).</summary>
     public const string Aggregate = "concrete.aggregate";
 
+    /// <summary>Comprimento comercial da barra em m, de 6 a 15: a negativa única de dois vãos não passa dele; ausente = 12.</summary>
+    public const string StockLength = "concrete.stockLength";
+
+    /// <summary>Alcance mínimo do negativo entre duas lajes, em fração do maior lx, de 0,1 a 0,5; ausente = 0,25.</summary>
+    public const string SlabNegativeReach = "concrete.slab.negativeReach";
+
+    /// <summary>Alcance mínimo do negativo na borda sem continuidade, em fração de lx, de 0,1 a 0,5; ausente = 0,20.</summary>
+    public const string SlabEdgeReach = "concrete.slab.edgeReach";
+
     /// <summary>Diâmetro do estribo em m (detalhamento).</summary>
     public const string StirrupDiameter = "concrete.stirrupDiameter";
 

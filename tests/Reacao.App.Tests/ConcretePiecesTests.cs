@@ -26,6 +26,16 @@ public sealed class ConcretePiecesTests
         Assert.Contains($"Talão: Md = {N(Math.Abs(r.HeelMd))} kN·m/m, As = {N(r.HeelSteel * 1e4)} cm²/m", vm.WallResult, StringComparison.Ordinal);
         Assert.Contains($"fuste Vd = {N(r.StemVd)} e VRd1 = {N(r.StemVRd1)} kN/m; ponta {N(r.ToeVd)} e {N(r.ToeVRd1)}; talão {N(r.HeelVd)} e {N(r.HeelVRd1)}", vm.WallResult, StringComparison.Ordinal);
         Assert.True(r.ToeSteel > 0 && r.HeelSteel > 0);
+
+        // Fator mínimo do escritório: o mesmo muro, com um pouco mais que o fator dele, deixa de atender; abaixo de 1 é recusado.
+        string Overturning() => vm.WallResult.Split(". ")[1];
+        var before = Overturning();
+        vm.WallMinOverturning = (r.Overturning + 0.1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        vm.DesignWallCommand.Execute(null);
+        Assert.NotEqual(before, Overturning());
+        vm.WallMinOverturning = "0.8";
+        vm.DesignWallCommand.Execute(null);
+        Assert.Contains("pelo menos 1", vm.WallResult, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -478,7 +478,10 @@ public class ConcreteBeamDetailTests
         Reacao.Core.Model.Member Span(int id) => new(id, m.GetNode(id), m.GetNode(id + 1),
             Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.50)),
             Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30)))
-        { Design = new Reacao.Core.Model.MemberDesign { Role = Reacao.Core.Model.MemberRole.Beam } };
+        { Design = new Reacao.Core.Model.MemberDesign { Role = Reacao.Core.Model.MemberRole.Beam }, Criterion = new Reacao.Core.Model.CriterionLink("Vigas") };
+        void Criterion(string stock) => m.SetDesignCriterion(new("Vigas", Reacao.Core.Model.MaterialKind.CastInPlaceConcrete, new Reacao.Core.Model.MemberDesign { Role = Reacao.Core.Model.MemberRole.Beam })
+            { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.StockLength] = stock } });
+        Criterion("12");
         for (var i = 1; i <= 3; i++) m.AddMember(Span(i));
         var forces = new SpanForces((id, x) => id switch
         {
@@ -486,11 +489,17 @@ public class ConcreteBeamDetailTests
             2 => (60 - 20 * x, -72 + 60 * x - 10 * x * x),
             _ => (72 - 20 * x, 48 * (6 - x) - 10 * (6 - x) * (6 - x)),
         });
-        var top = new[] { 1, 2, 3 }.SelectMany(id => ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars
+        List<RebarPlacement> Top() => new[] { 1, 2, 3 }.SelectMany(id => ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars
             .Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal && Seat(b).Z > 0)).ToList();
-        Assert.All(top, b => Assert.True(b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum() <= ConcreteMemberDesigner.StockLength + 1e-9));
+        static double Length(RebarPlacement b) => b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum();
+        var top = Top();
+        Assert.All(top, b => Assert.True(Length(b) <= 12 + 1e-9));
         foreach (var x in new[] { 6.0, 12.0 })
             Assert.True(top.Count(b => b.Points.Min(p => p.X) < x - 1e-9 && b.Points.Max(p => p.X) > x + 1e-9) >= 2);
+
+        // Com barra comercial de 15 m no critério, os 12,7 m cabem numa barra só.
+        Criterion("15");
+        Assert.Contains(Top(), b => Length(b) > 12);
     }
 
     [Fact]

@@ -16,6 +16,9 @@ public sealed record ConcreteBeamDetail(double Width, double Height, double Cove
 
     /// <summary>Biela do modelo II do critério da viga, em graus; nulo = modelo I.</summary>
     public double? StrutAngle { get; init; }
+
+    /// <summary>Diâmetro máximo do agregado do critério da viga, m.</summary>
+    public double Aggregate { get; init; } = 0.019;
 }
 
 public sealed partial class ConcreteMemberDesigner
@@ -114,7 +117,7 @@ public sealed partial class ConcreteMemberDesigner
             top ??= negative > 1e-6 ? Choose(negative, -1) : null;
             return new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups,
                 BeamDetailing.Detail(m.Length, b, h, cover, envelope, bottom, top, stirrups, concrete,
-                    ColumnSupport(model, m, m.Start, forces), ColumnSupport(model, m, m.End, forces), cross.Bottom, cross.Top, criteria.Aggregate, criteria.StrutAngle)) { StirrupSpacing = criteria.StirrupSpacing, StrutAngle = criteria.StrutAngle };
+                    ColumnSupport(model, m, m.Start, forces), ColumnSupport(model, m, m.End, forces), cross.Bottom, cross.Top, criteria.Aggregate, criteria.StrutAngle)) { StirrupSpacing = criteria.StirrupSpacing, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate };
         }
         catch (ArgumentException)
         {

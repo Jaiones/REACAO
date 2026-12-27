@@ -170,8 +170,9 @@ public sealed partial class MemberChecksViewModel
             return "";
         try
         {
-            var cover = ConcreteCriteria.For(model, member).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
-            var bars = BarChoice.ForArea(a * 1e-4, b, cover, diameters: BeamBar?.Value is > 0 and var d ? [d] : null);
+            var criteria = ConcreteCriteria.For(model, member);
+            var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+            var bars = BarChoice.ForArea(a * 1e-4, b, cover, criteria.StirrupDiameter, criteria.Aggregate, BeamBar?.Value is > 0 and var d ? [d] : criteria.BarDiameters, criteria.MaxLayers);
             return Bars(bars.Count, bars.Diameter, bars.Area, bars.Layers);
         }
         catch (Exception e) when (e is ArgumentException or FormatException)
