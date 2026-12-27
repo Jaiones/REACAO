@@ -283,7 +283,7 @@ public static class FormSheet
         Chain(doc, view, corners, columns, floors, view.RightDirection, view.UpDirection, warnings);
         Chain(doc, view, corners, columns, floors, view.UpDirection, -view.RightDirection, warnings);
         var rows = Inside(doc, view, corners, beams, view.RightDirection, view.UpDirection, warnings);
-        var files = Inside(doc, view, corners, beams, view.UpDirection, -view.RightDirection, warnings, rows.ConvertAll(c => c.At));
+        var files = Inside(doc, view, corners, beams, view.UpDirection, -view.RightDirection, warnings);
         doc.Regenerate();
         Try(warnings, "Lugar das etiquetas", () =>
         {
@@ -539,28 +539,23 @@ public static class FormSheet
     });
 
     /// <summary>Cotas por dentro, uma cadeia em cada faixa entre as vigas paralelas a <paramref name="along"/>: vãos livres e larguras das vigas que a cruzam.</summary>
-    /// <param name="crossing">Lugar, ao longo de <paramref name="along"/>, das cadeias já feitas na outra direção: a linha delas não passa por um número.</param>
     /// <returns>Altura de cada cadeia ao longo de <paramref name="side"/> e as pontas dela ao longo de <paramref name="along"/>.</returns>
-    private static List<(double At, double From, double To)> Inside(Document doc, View view, List<XYZ> corners, List<FamilyInstance> beams, XYZ along, XYZ side, List<string> warnings, List<double>? crossing = null)
+    private static List<(double At, double From, double To)> Inside(Document doc, View view, List<XYZ> corners, List<FamilyInstance> beams, XYZ along, XYZ side, List<string> warnings)
     {
         var chains = new List<(double At, double From, double To)>();
         Try(warnings, "Cotas por dentro da forma", () =>
         {
             var square = beams.Where(b => IsSquare(b, along)).ToList();
             var (low, high) = Span(corners, side);
-            bool Runs(FamilyInstance beam) => ModelReader.EndsOf(beam) is var (a, z) && Math.Abs((z - a).DotProduct(along)) > Math.Abs((z - a).DotProduct(side));
             var refused = 0;
-            foreach (var (from, to) in RevitFormPieces.Free(low, high, square.Where(Runs).Select(b => Span(Corners(b), side)), ModelReader.ToFeet(0.6)))
+            // A linha das cadeias da outra direção não passa por um número; as em pé se medem da direita para a esquerda.
+            var crossing = along.DotProduct(view.RightDirection) > 0.5 ? Lanes(view, corners, beams, view.UpDirection, -view.RightDirection).ConvertAll(l => -l.Line)
+                : Lanes(view, corners, beams, view.RightDirection, view.UpDirection).ConvertAll(l => l.Line);
+            foreach (var (at, line) in Lanes(view, corners, beams, along, side))
             {
-                // A um quarto da faixa: no meio ficam o nome da laje e o corte.
-                var quarter = Millimeters(to - from) / 4 / view.Scale;
-                // Em pé e na faixa estreita, onde o nome da viga ao lado já não cabe, a cadeia encosta nela para deixar o lugar do nome da que ela cruza.
-                var at = from + ModelReader.ToFeet((quarter is > 5 and < 10.6 && along.DotProduct(view.UpDirection) > 0.5 ? 5 : quarter) * view.Scale / 1000);
-                var stops = FacesOf([.. square.Where(b => !Runs(b) && Span(Corners(b), side) is var (start, end) && start < at && at < end)], along, side);
+                var stops = FacesOf([.. square.Where(b => !Runs(b, along, side) && Span(Corners(b), side) is var (start, end) && start < at && at < end)], along, side);
                 if (stops.Count < 2)
                     continue;
-                // Na faixa estreita da borda, onde fica o balanço, a cadeia cobriria o nome das vigas: vai para fora, com o número entre ela e a peça.
-                var line = Millimeters(to - from) / view.Scale > 40 ? at : from <= low ? low - ModelReader.ToFeet(0.007 * view.Scale) : to >= high ? high + ModelReader.ToFeet(0.0015 * view.Scale) : at;
                 if (Dimension(doc, view, stops, along, side, side * line + along * stops[0].At, axes: line < low || line > high ? AxesAcross(doc, view, along) : crossing))
                     chains.Add((line, stops.Min(s => s.At), stops.Max(s => s.At)));
                 else
@@ -571,6 +566,25 @@ public static class FormSheet
                 warnings.Add($"Cotas por dentro da forma: {refused} cadeia(s) não saíram, pois o Revit não aceitou as faces das vigas.");
         });
         return chains;
+    }
+
+    /// <summary>Se a viga corre mais ao longo de <paramref name="along"/> que de <paramref name="side"/>.</summary>
+    private static bool Runs(FamilyInstance beam, XYZ along, XYZ side) => ModelReader.EndsOf(beam) is var (a, z) && Math.Abs((z - a).DotProduct(along)) > Math.Abs((z - a).DotProduct(side));
+
+    /// <summary>Altura, ao longo de <paramref name="side"/>, de cada cadeia por dentro: onde ela atravessa as vigas e onde fica a linha.</summary>
+    private static List<(double At, double Line)> Lanes(View view, List<XYZ> corners, List<FamilyInstance> beams, XYZ along, XYZ side)
+    {
+        var (low, high) = Span(corners, side);
+        return RevitFormPieces.Free(low, high, beams.Where(b => IsSquare(b, along) && Runs(b, along, side)).Select(b => Span(Corners(b), side)), ModelReader.ToFeet(0.6)).Select(f =>
+        {
+            var (from, to) = f;
+            // A um quarto da faixa: no meio ficam o nome da laje e o corte.
+            var quarter = Millimeters(to - from) / 4 / view.Scale;
+            // Em pé e na faixa estreita, onde o nome da viga ao lado já não cabe, a cadeia encosta nela para deixar o lugar do nome da que ela cruza.
+            var at = from + ModelReader.ToFeet((quarter is > 5 and < 10.6 && along.DotProduct(view.UpDirection) > 0.5 ? 5 : quarter) * view.Scale / 1000);
+            // Na faixa estreita da borda, onde fica o balanço, a cadeia cobriria o nome das vigas: vai para fora, com o número entre ela e a peça.
+            return (at, Millimeters(to - from) / view.Scale > 40 ? at : from <= low ? low - ModelReader.ToFeet(0.007 * view.Scale) : to >= high ? high + ModelReader.ToFeet(0.0015 * view.Scale) : at);
+        }).ToList();
     }
 
     /// <summary>Lugar, ao longo de <paramref name="along"/>, dos eixos que atravessam uma cadeia de cotas fora da planta.</summary>

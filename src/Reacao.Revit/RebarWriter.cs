@@ -318,7 +318,7 @@ internal sealed class RebarWriter(Document doc)
     /// <param name="OnBar">Eixo da barra que aparece na planta da laje, com o desenho em cima dela; nulo nas outras folhas.</param>
     private sealed record Detail(ElementId Id, ElementId View, ElementId Type, XYZ Position, XYZ? Center, double Rotation, ElementId Rebar, List<XYZ>? OnBar);
 
-    private static List<XYZ> ShownAxis(Rebar bar) => RebarSheet.Axis(bar, SlabSheet.Shown(bar.NumberOfBarPositions));
+    private static List<XYZ> ShownAxis(Rebar bar, View view) => RebarSheet.Axis(bar, SlabSheet.Shown(bar, view));
 
     /// <param name="Zone">Faixa de estribos, que é do conjunto e não se refaz só com a etiqueta.</param>
     private sealed record SheetTag(ElementId Id, ElementId View, ElementId Type, XYZ Head, TagOrientation Orientation, bool Leader, RebarPresentationMode? Mode, bool Zone, bool Shown, ElementId Rebar);
@@ -336,7 +336,7 @@ internal sealed class RebarWriter(Document doc)
         {
             if (RebarBendingDetail.GetHost(detail).ElementId is var rebar && rebars.Contains(rebar))
                 _details.Add(new(detail.Id, detail.OwnerViewId, detail.GetTypeId(), RebarBendingDetail.GetPosition(detail), CenterOf(detail), RebarBendingDetail.GetRotation(detail), rebar,
-                    IsSlab(rebar) ? ShownAxis((Rebar)doc.GetElement(rebar)) : null));
+                    IsSlab(rebar) ? ShownAxis((Rebar)doc.GetElement(rebar), (View)doc.GetElement(detail.OwnerViewId)) : null));
         }
 
         using var filter = new ElementClassFilter(typeof(IndependentTag));
@@ -363,7 +363,7 @@ internal sealed class RebarWriter(Document doc)
             // Na planta da laje o desenho anda com a barra.
             if (onBar is not null && doc.GetElement(HeirOf(rebar) ?? rebar) is Rebar bar)
             {
-                var axis = ShownAxis(bar);
+                var axis = ShownAxis(bar, (View)doc.GetElement(view));
                 if (doc.GetElement(id) is not null && axis.Count == onBar.Count && axis.Zip(onBar).All(p => p.First.DistanceTo(p.Second) < ModelReader.ToFeet(0.001)))
                     continue;
                 if (doc.GetElement(id) is not null)
@@ -418,8 +418,8 @@ internal sealed class RebarWriter(Document doc)
 
                 var view = (View)doc.GetElement(label.View);
                 if (label.Mode is { } mode && bar.CanApplyPresentationMode(view))
-                    bar.SetPresentationMode(view, mode);
-                RebarSheet.Tag(doc, view, bar, label.Type, label.Head, label.Orientation, _warnings, label.Leader, IsSlab(heir) ? SlabSheet.Shown(bar.NumberOfBarPositions) : 0);
+                    bar.SetPresentationMode(view, mode == RebarPresentationMode.Select ? RebarPresentationMode.Middle : mode);
+                RebarSheet.Tag(doc, view, bar, label.Type, label.Head, label.Orientation, _warnings, label.Leader, IsSlab(heir) ? SlabSheet.Shown(bar, view) : 0);
             }
         }
 
