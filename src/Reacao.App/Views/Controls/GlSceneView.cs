@@ -143,6 +143,7 @@ public sealed class GlSceneView : OpenGlControlBase
         var bounds = mesh.Bounds;
         AddGrid(lines, frame, ref bounds);
         AddUnderlay(lines, frame, ref bounds);
+        AddUnderlayFaces(fills, frame, mesh.Origin, ref bounds);
         AddMemberLines(lines, vm, frame, mesh);
         AddPlates(lines, fills, vm, frame, mesh.Origin);
 
@@ -252,6 +253,39 @@ public sealed class GlSceneView : OpenGlControlBase
                 c = neutral;
             lines.Add(u.WA, u.WB, Pack(Color.FromArgb(178, c.R, c.G, c.B)), 1);
             bounds = bounds.Include(u.WA).Include(u.WB);
+        }
+    }
+
+    /// <summary>IFC de fundo no 3D: faces transparentes na cor da classe, recortadas em triângulos pelo plano de cada uma.</summary>
+    private static void AddUnderlayFaces(List<uint> fills, Frame f, Vec3 origin, ref Bounds3 bounds)
+    {
+        var g = f.Options.Underlay;
+        if (g.Faces.Count == 0 || !(g.FaceOpacity > 0))
+            return;
+        var alpha = (byte)Math.Round(Math.Clamp(g.FaceOpacity, 0, 1) * 255);
+        static uint F(double v) => BitConverter.SingleToUInt32Bits((float)v);
+        foreach (var face in g.Faces)
+        {
+            var c = face.Points;
+            // Normal de Newell (vale para contorno côncavo); face degenerada fica de fora.
+            var n = new Vec3(0, 0, 0);
+            for (var i = 0; i < c.Count; i++)
+                n += Vec3.Cross(c[i], c[(i + 1) % c.Count]);
+            if (n.Length < 1e-12)
+                continue;
+            n = n.Normalized();
+            var u = (c[1] - c[0]).Length > 1e-12 ? (c[1] - c[0]).Normalized() : Vec3.Cross(n, new Vec3(0, 0, 1)).Normalized();
+            var w = Vec3.Cross(n, u);
+            var (flat, triangles) = Triangulator.Triangulate(c.Select(v => (Vec3.Dot(v - c[0], u), Vec3.Dot(v - c[0], w))).ToList(), []);
+            var color = Pack(Color.FromArgb(alpha, (byte)(face.Color >> 16), (byte)(face.Color >> 8), (byte)face.Color));
+            foreach (var k in triangles)
+            {
+                var q = c[0] + u * flat[k].U + w * flat[k].V - origin;
+                fills.AddRange([F(q.X), F(q.Y), F(q.Z), F(n.X), F(n.Y), F(n.Z), color]);
+            }
+
+            foreach (var p in c)
+                bounds = bounds.Include(p);
         }
     }
 
