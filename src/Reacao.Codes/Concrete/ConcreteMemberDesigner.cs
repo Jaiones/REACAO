@@ -129,7 +129,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // Viga baixa demais para as duas faces de armadura (d' ≥ d): reprova só esta barra, com o motivo.
         if (design.Role != MemberRole.Column && h <= 2 * edge + 1e-9)
             return Refuse(m, "SECAO_BAIXA", $"Altura de {h * 100:0.#} cm não comporta o cobrimento, o estribo e a armadura nas duas faces (precisa passar de {2 * edge * 100:0.#} cm): aumente a altura da viga.");
-        var stations = combinations.SelectMany(c => forces.Stations(m.Id, c).Select(f => (Combination: c, F: f))).ToList();
+        var (lists, delta) = design.Role == MemberRole.Column ? (combinations.Select(c => (Combination: c, Stations: forces.Stations(m.Id, c))).ToList(), 1.0)
+            : UltimateStations(model, m, forces, combinations, criteria);
+        var stations = lists.SelectMany(l => l.Stations.Select(f => (l.Combination, F: f))).ToList();
         if (stations.Count == 0)
             return Refuse(m, "SEM_ESFORCOS", "A barra não tem esforços nas combinações últimas.");
         var flexures = new List<MemberCheck>();
@@ -148,6 +150,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 return Refuse(m, "SECAO_INSUFICIENTE", $"Seção insuficiente para os esforços: {e.Message} Aumente a altura da viga.");
             }
         }
+        if (delta < 1 - 1e-9)
+            result = result with { Notes = [.. result.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "MOMENTO_REDISTRIBUIDO",
+                $"Momento negativo no pilar interno reduzido até δ = {delta:0.##}, com o positivo do vão e a cortante refeitos pelo equilíbrio (NBR 6118, 14.6.4.3)."
+                + (delta < MomentRedistribution.MinimumDelta(swayFrame: true) - 1e-9 ? " δ abaixo de 0,90 só vale em estrutura de nós fixos: confira a estabilidade global." : ""))] };
         return WithAdopted(model, m, result, flexures);
     }
 
@@ -230,11 +236,12 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         var shearAt = stations.MaxBy(s => Math.Abs(s.F.Vz));
         var vd = Math.Abs(shearAt.F.Vz);
-        var shear = BeamShear.ModelI(b, d, vd, concrete);
+        var shear = BeamShear.Design(b, d, vd, concrete, criteria.StrutAngle);
         var uShear = shear.VRd2 > 0 ? vd / shear.VRd2 : double.PositiveInfinity;
-        checks.Add(new MemberCheck("CORTANTE", "Força cortante (modelo I)", Norm with { Item = "17.4.2.2" }, shearAt.Combination, shearAt.F.X, uShear,
+        checks.Add(new MemberCheck("CORTANTE", criteria.StrutAngle is null ? "Força cortante (modelo I)" : "Força cortante (modelo II)", Norm with { Item = criteria.StrutAngle is null ? "17.4.2.2" : "17.4.2.3" }, shearAt.Combination, shearAt.F.X, uShear,
             Step("CORTANTE", "Compressão das bielas e estribos", "VSd ≤ VRd2", uShear,
                 Sym("VSd", vd, "kN", "cortante de cálculo"), Sym("VRd2", shear.VRd2, "kN", "resistência das bielas"),
+                Sym("θ", criteria.StrutAngle ?? double.NaN, "°", "inclinação das bielas, do critério"),
                 Sym("Vc", shear.Vc, "kN", "parcela do concreto"), Sym("Asw/s", shear.AswPerS * 1e4, "cm²/m", "estribos (já com a mínima)"))) { Forces = shearAt.F });
 
         if (stations.Max(s => Math.Abs(s.F.Mz)) > 0.05 * Math.Max(md, 1e-9))
@@ -252,7 +259,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var share = flange is null ? 1
                 : BeamTorsion.Share(1, flange.OneSide ? [(b, h), (flange.Width - b, flange.Thickness)]
                     : BeamTorsion.TeeRectangles(flange.Width, flange.Thickness, b, h))[0];
-            var torsion = BeamTorsion.Design(b, h, edge - cross, share * tMax, concrete);
+            var torsion = BeamTorsion.Design(b, h, edge - cross, share * tMax, concrete, criteria.StrutAngle ?? 45);
             // A pior soma, e não o maior TSd: a torção costuma ser constante na barra e a cortante não.
             var vRd2 = shear.VRd2;
             var twistAt = stations.MaxBy(s => BeamTorsion.StrutUtilization(s.F.Vz, vRd2, share * s.F.T, torsion.TRd2));

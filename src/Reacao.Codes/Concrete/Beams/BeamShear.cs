@@ -33,6 +33,10 @@ public static class BeamShear
         double thetaDeg, double fywk = 500_000, double alphaDeg = 90, DesignSituation situation = DesignSituation.Normal) =>
         ModelII(bw, d, vsd, concrete, thetaDeg, fywk, alphaDeg, situation, constantVc: false);
 
+    /// <summary>Modelo do critério da viga: o II com a biela em <paramref name="strutAngle"/> graus, ou o I quando nulo.</summary>
+    public static BeamShearResult Design(double bw, double d, double vsd, ConcreteDesignParameters concrete, double? strutAngle) =>
+        strutAngle is { } theta ? ModelII(bw, d, vsd, concrete, theta) : ModelI(bw, d, vsd, concrete);
+
     /// <summary>
     /// Decalagem do diagrama de força no banzo tracionado, aℓ (17.4.2.2 c no modelo I, 17.4.2.3 c no modelo II):
     /// entre 0,5·d (0,2·d com estribos a 45°) e d; igual a d quando VSd,máx ≤ Vc.

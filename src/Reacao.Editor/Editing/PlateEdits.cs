@@ -141,6 +141,8 @@ public static class PlateEdits
             return (0, [], false);
         var shells = ids.Select(analysis.Model.GetShell).ToList();
         var nodes = shells.SelectMany(s => s.Nodes).Select(n => n.Id).ToHashSet();
+        // Laje apoiada sem continuidade: a borda tem nós próprios, ligados aos do apoio.
+        nodes.UnionWith(analysis.Model.EqualConstraints.Where(c => c.Nodes.Any(n => nodes.Contains(n.Id))).SelectMany(c => c.Nodes).Select(n => n.Id).ToList());
         var connected = analysis.Model.Members.Any(m => nodes.Contains(m.Start.Id) || nodes.Contains(m.End.Id))
                         || analysis.Model.Supports.Any(s => nodes.Contains(s.Node.Id));
         return (shells.Count, shells.Select(s => (IReadOnlyList<Vec3>)s.Nodes.Select(n => new Vec3(n.X, n.Y, n.Z)).ToList()).ToList(), connected);
@@ -156,15 +158,15 @@ public static class PlateEdits
             .Select(s => (IReadOnlyList<Vec3>)s.Nodes.Select(n => new Vec3(n.X, n.Y, n.Z)).ToList()).ToList();
     }
 
-    /// <summary>Troca espessura, tamanho da malha e material das lajes (nulo mantém).</summary>
-    public static EditCommand SetPlates(IReadOnlyCollection<int> ids, double? thickness = null, double? meshSize = null, Material? material = null) =>
+    /// <summary>Troca espessura, tamanho da malha, material e continuidade no apoio das lajes (nulo mantém).</summary>
+    public static EditCommand SetPlates(IReadOnlyCollection<int> ids, double? thickness = null, double? meshSize = null, Material? material = null, bool? hinged = null) =>
         new("edit.setPlates", d =>
         {
             var plates = d.Plates;
             foreach (var id in ids.Where(d.Plates.ContainsKey))
             {
                 var old = d.Plates[id];
-                var p = old with { Thickness = thickness ?? old.Thickness, Material = material ?? old.Material, MeshSize = meshSize ?? old.MeshSize };
+                var p = old with { Thickness = thickness ?? old.Thickness, Material = material ?? old.Material, MeshSize = meshSize ?? old.MeshSize, Hinged = hinged ?? old.Hinged };
                 if (p.Validate() is { Count: > 0 } errors)
                     throw new InvalidOperationException(errors[0]);
                 plates = plates.SetItem(id, p);

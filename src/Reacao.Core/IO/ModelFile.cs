@@ -186,6 +186,10 @@ namespace Reacao.Core.IO;
 /// só para o desenho; omitida no meio (padrão).
 /// </para>
 /// <para>
+/// Versão 56 (ADR 0279): laje apoiada nas vigas e paredes sem continuidade (<c>plates[].hinged</c>), gravado só quando
+/// verdadeiro.
+/// </para>
+/// <para>
 /// Versão 55 (ADR 0278): fator da rigidez à torção da casca da laje (<c>plates[].twistFactor</c>, de 0 exclusive a 1), omitido
 /// quando é 1.
 /// </para>
@@ -206,7 +210,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 55;
+    public const int FormatVersion = 56;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -367,6 +371,7 @@ public static class ModelFile
                 Kind = x.Kind == PlateKind.Slab ? null : x.Kind,
                 StiffnessFactor = x.StiffnessFactor == 1 ? null : x.StiffnessFactor,
                 TwistFactor = x.TwistFactor == 1 ? null : x.TwistFactor,
+                Hinged = x.Hinged ? true : null,
                 Alignment = x.Alignment == PlateAlignment.Middle ? null : x.Alignment,
                 Tendons = x.Tendons is { Count: > 0 } tendons
                     ? tendons.Select(t => new SlabTendonDto
@@ -692,6 +697,7 @@ public static class ModelFile
                     Regions = x.Regions?.Select(r => new SlabRegion(r.Kind, r.Outline.Select(Vector).ToList()) { Thickness = r.Thickness, Offset = r.Offset }).ToList(),
                     StiffnessFactor = x.StiffnessFactor ?? 1,
                     TwistFactor = x.TwistFactor ?? 1,
+                    Hinged = x.Hinged ?? false,
                     Alignment = x.Alignment ?? PlateAlignment.Middle,
                     Tendons = x.Tendons?.Select(t => new SlabTendon(t.Name ?? "", (t.Path ?? []).Select(Vector).ToList(), t.Eccentricities ?? [],
                         t.JackingForce, t.LoadCase ?? "")
@@ -1396,6 +1402,9 @@ public static class ModelFile
 
         /// <summary>Fator da rigidez à torção (formato 55); nulo = 1.</summary>
         public double? TwistFactor { get; set; }
+
+        /// <summary>Laje apoiada sem continuidade (formato 56); nulo = contínua.</summary>
+        public bool? Hinged { get; set; }
 
         /// <summary>Cabos de pós-tração (formato 35).</summary>
         public List<SlabTendonDto>? Tendons { get; set; }

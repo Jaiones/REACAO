@@ -49,11 +49,14 @@ public sealed class ShellElement
         MaterialDirection = o.MaterialDirection;
     }
 
+    /// <summary>Troca nós por outros na mesma posição, só no modelo de análise (borda da laje apoiada); as cargas seguem no elemento.</summary>
+    internal void Reconnect(IReadOnlyDictionary<int, Node> copies) => Nodes = Nodes.Select(n => copies.GetValueOrDefault(n.Id, n)).ToArray();
+
     /// <summary>Verdadeiro para o elemento triangular.</summary>
     public bool IsTriangle => Nodes.Count == 3;
 
     public int Id { get; }
-    public IReadOnlyList<Node> Nodes { get; }
+    public IReadOnlyList<Node> Nodes { get; private set; }
     public double Thickness { get; }
     public Material Material { get; }
 
