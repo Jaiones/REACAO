@@ -106,6 +106,30 @@ public static partial class FoundationDesigner
                 Sym("Ta", ta, "kN", "tração na face paralela a b (momento no plano de a)"),
                 Sym("Tb", tb, "kN", "tração na face paralela a a"),
                 Sym("As", bars.Area * 1e4, "cm²", "armadura adotada")));
-        return result with { Checks = [.. result.Checks, check] };
+        return result with { Checks = [.. result.Checks, check, PedestalAnchorage(f, bars, ta, tb, combination)] };
+    }
+
+    /// <summary>
+    /// Barras do pilarete dentro da fundação (22.6.4.1.2 e 22.7.4.1.4): da malha ao topo, com o gancho de 90° do pé
+    /// (α = 0,7, 9.4.2.5), ℓb,nec pela tração da face mais exigida, As,calc = T/fyd contra as barras dela; sem tração, o
+    /// mínimo de 9.4.2.5. Malha pelas maiores bitolas gravadas em a e em b (2 cm sem malha gravada).
+    /// </summary>
+    private static MemberCheck PedestalAnchorage(Foundation f, PedestalRebar bars, double ta, double tb, string combination)
+    {
+        var one = Math.PI * bars.Diameter * bars.Diameter / 4;
+        var concrete = new ConcreteDesignParameters(f.Fck / 1000);
+        double Need(double t, int faceBars) => Detailing.Anchorage.Necessary(bars.Diameter, concrete, Math.Max(t, 0) / PedestalFyd,
+            faceBars * one, Detailing.AnchorageEnd.Hook);
+        // Ta fica na face paralela a b (2 + AlongB barras), Tb na paralela a a.
+        var need = Math.Max(Need(ta, 2 + bars.AlongB), Need(tb, 2 + bars.AlongA));
+        var mesh = f.Bars is { Count: > 0 } laid ? laid.GroupBy(x => x.Position.Trim().ToLowerInvariant()).Sum(g => g.Max(x => x.Diameter)) : 0.02;
+        var room = f.H - f.Cover - mesh;
+        var u = room > 0 ? need / room : double.PositiveInfinity;
+        return new MemberCheck("ANCORAGEM_PILARETE", "Ancoragem das barras do pilarete na fundação",
+            Norm with { Item = f.Kind == FoundationKind.PileCap ? "22.7.4.1.4 e 9.4.2.5" : "22.6.4.1.2 e 9.4.2.5" }, combination, 0, u,
+            Step("ANCORAGEM_PILARETE", $"φ{bars.Diameter * 1000:0.#} com gancho de 90° no pé, da malha ao topo da fundação", "ℓb,nec ≤ h − c − malhas", u,
+                Sym("Tmáx", Math.Max(Math.Max(ta, tb), 0), "kN", "tração da face mais exigida"),
+                Sym("ℓb,nec", need, "m", "α = 0,7 (gancho), As,calc/As,ef da face"),
+                Sym("h − c − malhas", room, "m", "altura disponível na fundação")));
     }
 }
