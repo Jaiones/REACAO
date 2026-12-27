@@ -125,6 +125,12 @@ public static class ConcreteCriteriaKeys
     /// pela NBR 15200; ausente = sem verificação de incêndio.
     /// </summary>
     public const string FireMinutes = "concrete.fireMinutes";
+
+    /// <summary>
+    /// Frequência crítica do uso do piso, em Hz (NBR 6118, Tabela 23.1). A frequência natural de cada laje, com as vigas, tem de
+    /// passar de 1,2 vez ela (23.3); ausente = sem verificação de vibração.
+    /// </summary>
+    public const string FloorFrequency = "concrete.floorFrequency";
 }
 
 /// <summary>
@@ -244,7 +250,16 @@ public static class ConcreteCriteriaFields
             new("30, 60, 90, 120 ou 180 minutos, conforme a NBR 14432 ou o corpo de bombeiros. Vazio: não verifica. Vigas e lajes pelas dimensões mínimas do método tabular; pilares pelo tempo de resistência do método analítico, com todas as faces expostas.",
                 "30, 60, 90, 120 or 180 minutes, from NBR 14432 or the fire authority. Empty: not checked. Beams and slabs by the minimum dimensions of the tabular method; columns by the resistance time of the analytical method, all faces exposed.",
                 new("ABNT NBR 15200", "2012", "8.2 e 8.3")));
-        var common = new[] { exposure, cover, rigorous, windSoil, pileStrut, fire };
+        var floor = new CriteriaField(
+            ConcreteCriteriaKeys.FloorFrequency,
+            new("Vibração do piso: frequência crítica", "Floor vibration: critical frequency", null),
+            CriteriaFieldKind.Number,
+            "Hz",
+            null,
+            new("Pelo uso do piso: academia e ginásio 8; dança ou concerto sem cadeiras fixas 7; passarela 4,5; escritório 4; concerto com cadeiras fixas 3,5. A frequência natural de cada laje deve passar de 1,2 vez esse valor. Vazio: não verifica. Vale para todas as lajes de concreto do projeto.",
+                "From the floor use: gym 8; dance or concert hall without fixed seats 7; footbridge 4.5; office 4; concert hall with fixed seats 3.5. The natural frequency of each slab must exceed 1.2 times this value. Empty: not checked. Applies to every concrete slab in the project.",
+                new("ABNT NBR 6118", "2023", "23.3 e Tabela 23.1")));
+        var common = new[] { exposure, cover, rigorous, windSoil, pileStrut, fire, floor };
         return role switch
         {
             MemberRole.Column => [.. common, Length(CriteriaKeys.BucklingY, "y"), Length(CriteriaKeys.BucklingZ, "z"), humidity, loadingAge, checkOnly],

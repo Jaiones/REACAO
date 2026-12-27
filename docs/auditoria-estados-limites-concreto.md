@@ -38,7 +38,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Viga-parede contínua | 22.4.4.1 | erro `VIGA_PAREDE` (fica sem verificação): sem fonte aberta com exemplo resolvido para o braço de alavanca |
 | Espaçamento livre das barras | 18.3.2.2 | nota com o local (`SpacingIssues`, #1362) |
 | Malha grossa da laje apoiada | — | pendência `MALHA_LAJE_GROSSA` |
-| Vibração | 23.3 | não verificado: só pede conferência em piso com atividade rítmica; propor pendência por uso no critério |
+| Vibração | 23.3 | verificado na laje com as vigas, com a frequência crítica no critério (`LAJE_VIBRACAO`) |
 | Fadiga | 23.5 | não verificado: aplica-se a viga de rolamento e de máquinas; hoje nenhum gerador de concreto cria essas vigas. Quando aparecer, pendência pelo tipo de carga |
 
 ## Pilar

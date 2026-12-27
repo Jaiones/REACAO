@@ -39,6 +39,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>TRRF em minutos (<see cref="ConcreteCriteriaKeys.FireMinutes"/>); nulo = incêndio não verificado.</summary>
     public int? FireMinutes { get; init; }
 
+    /// <summary>Frequência crítica do piso, Hz (<see cref="ConcreteCriteriaKeys.FloorFrequency"/>); nulo = vibração não verificada.</summary>
+    public double? FloorFrequency { get; init; }
+
     /// <summary>Bitolas das lajes, m, em ordem crescente (<see cref="ConcreteCriteriaKeys.SlabBarDiameters"/>).</summary>
     public IReadOnlyList<double> SlabBarDiameters { get; init; } = Detailing.SlabDetailing.Standard;
 
@@ -208,6 +211,12 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             };
         if (options.TryGetValue(ConcreteCriteriaKeys.PileStrutSpread, out var ps))
             c = c with { PileStrutSpread = ps == "true" };
+        if (options.TryGetValue(ConcreteCriteriaKeys.FloorFrequency, out var floor))
+            c = c with
+            {
+                FloorFrequency = Number(ConcreteCriteriaKeys.FloorFrequency, floor) is >= 1 and <= 20 and var hz ? hz
+                    : throw new FormatException($"\"{ConcreteCriteriaKeys.FloorFrequency}\" deve ficar entre 1 e 20 Hz (NBR 6118, Tabela 23.1: de 3,5 a 8)."),
+            };
         if (options.TryGetValue(ConcreteCriteriaKeys.FireMinutes, out var fire))
             c = c with
             {

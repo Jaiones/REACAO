@@ -24,6 +24,9 @@ public sealed record SlabServiceCheckRow(string Slab, string Deflection, string 
 /// <summary>Laje em situação de incêndio (NBR 15200): medidas e mínimos em mm, já formatados.</summary>
 public sealed record SlabFireCheckRow(string Slab, string Table, string Height, string Rib, string C1, string Status);
 
+/// <summary>Vibração de uma laje (NBR 6118, 23.3): frequências em Hz, já formatadas.</summary>
+public sealed record SlabFloorCheckRow(string Slab, string Frequency, string Limit, string Status);
+
 /// <summary>Laje protendida: tensões da pior seção de uma situação (MPa), já formatadas.</summary>
 public sealed record PrestressCheckRow(string Slab, string Situation, string Combination, string Stresses, string Limits, string Utilization, string Status);
 
@@ -70,6 +73,25 @@ public sealed partial class MemberChecksViewModel
 
         OnPropertyChanged(nameof(HasFire));
     }
+
+    /// <summary>Vibração das lajes (SlabChecks.Vibration); a grade só aparece com a frequência crítica no critério.</summary>
+    public ObservableCollection<SlabFloorCheckRow> FloorRows { get; } = [];
+
+    public bool HasFloor => FloorRows.Count > 0;
+
+    private void FillFloor(IReadOnlyList<SlabFrequencyRow> rows)
+    {
+        FloorRows.Clear();
+        foreach (var r in rows)
+            FloorRows.Add(new(string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name, r.Error is null ? (r.AtLeast ? "> " : "") + r.Frequency.ToString("0.0", _l.Culture) : "",
+                r.Limit.ToString("0.0", _l.Culture), r.Error ?? _l[r.Ok ? "checks.status.Ok" : "checks.status.Fails"]));
+        OnPropertyChanged(nameof(HasFloor));
+    }
+
+    /// <summary>Linhas do Status para as lajes que não atendem ou não foram verificadas à vibração.</summary>
+    private IEnumerable<ElementStatusRow> FloorStatus(IReadOnlyList<SlabFrequencyRow> rows) => rows.Where(r => !r.Ok).Select(r => new ElementStatusRow(
+        string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name, _l["concrete.status.kind." + (r.Error is null ? "Fails" : "Note")], "LAJE_VIBRACAO",
+        r.Error ?? _l.Format("slabFloor.fails", r.Frequency.ToString("0.0", _l.Culture), r.Limit.ToString("0.0", _l.Culture)), null));
 
     /// <summary>Linhas do Status para as lajes que não atendem ou não foram verificadas em incêndio.</summary>
     private IEnumerable<ElementStatusRow> FireStatus(IReadOnlyList<SlabFireRow> rows) => rows.Where(r => !r.Ok).Select(r => new ElementStatusRow(
