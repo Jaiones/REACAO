@@ -514,7 +514,9 @@ public static class ConnectionGenerator
                 keys[next] = $"base|{foot.Section.Name}";
             }
             else if (splices && !supported.Contains(node.Id) && here.Count == 2 && here[0].Section.Name == here[1].Section.Name
-                && Dot(Direction(here[0], node.Id), Direction(here[1], node.Id)) < -0.99 && ConnectionChecks.Dimension(here[0], "d") is not null)
+                && Dot(Direction(here[0], node.Id), Direction(here[1], node.Id)) < -0.99 && ConnectionChecks.Dimension(here[0], "d") is not null
+                // Duas barras da mesma peça passam contínuas pelo nó (terça partida onde chegava uma barra que saiu).
+                && !(model.PieceOf(here[0].Id) is { } piece && piece.Members.Contains(here[1].Id)))
             {
                 c = ConnectionDefaults.Splice(model, next, node.Id, here[0].Id, here[1].Id);
                 keys[next] = $"emenda|{here[0].Section.Name}";
