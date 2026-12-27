@@ -492,8 +492,14 @@ public static partial class SteelSheet
             return [];
         // A peça solta só tem geometria numa vista.
         using var views = new FilteredElementCollector(doc);
-        var view = views.OfClass(typeof(View3D)).Cast<View3D>().Where(v => !v.IsTemplate).OrderByDescending(v => v.Name == Prefix + "Vista 3D").FirstOrDefault()
-            ?? throw new InvalidOperationException("o projeto não tem vista 3D");
+        var view = views.OfClass(typeof(View3D)).Cast<View3D>().FirstOrDefault(v => !v.IsTemplate && Drawn(v))
+            ?? throw new InvalidOperationException("nenhuma vista 3D do projeto mostra as chapas");
+        bool Drawn(View3D v)
+        {
+            using var probe = new Options { View = v };
+            return plates[0].get_Geometry(probe) is not null;
+        }
+
         using var options = new Options { View = view };
         var made = new List<(string Mark, string Shape, FamilyInstance Brace, XYZ Normal, List<XYZ> Corners, List<XYZ> Holes)>();
         foreach (var plate in plates)
@@ -550,7 +556,7 @@ public static partial class SteelSheet
         {
             var references = planes.ConvertAll(p => (p.At, ((ReferencePlane)doc.GetElement(p.Id)).GetReference()));
             bool Row(List<(double At, Reference Reference)> of, double away) =>
-                FormSheet.Dimension(doc, view, of, way, side, Middle(corners) + side * (Extent(corners, side) / 2 + Paper(away - 7) * view.Scale), steel: true);
+                FormSheet.Dimension(doc, view, of, way, side, Middle(corners) + side * (Extent(corners, side) / 2 + Paper(away - 3) * view.Scale), steel: true);
             if (!Row(references, FirstChain) || (total && references.Count > 2 && !Row([references[0], references[^1]], SecondChain)))
                 warnings.Add($"{view.Name}: o Revit não aceitou todas as cotas da cartela.");
         }
@@ -666,7 +672,7 @@ public static partial class SteelSheet
         foreach (var (along, side) in new[] { (view.RightDirection, -XYZ.BasisZ), (XYZ.BasisZ, view.RightDirection) })
         {
             var stops = Faces(lug).Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999).Select(f => (At: f.Origin.DotProduct(along), f.Reference)).OrderBy(f => f.At).ToList();
-            if (stops.Count < 2 || !FormSheet.Dimension(doc, view, [stops[0], stops[^1]], along, side, Middle(corners) + side * (Extent(corners, side) / 2 + Paper(FirstChain - 7) * view.Scale), steel: true))
+            if (stops.Count < 2 || !FormSheet.Dimension(doc, view, [stops[0], stops[^1]], along, side, Middle(corners) + side * (Extent(corners, side) / 2 + Paper(FirstChain - 3) * view.Scale), steel: true))
                 warnings.Add($"{view.Name}: o Revit não aceitou as cotas do dente; as medidas estão na lista.");
         }
     }
