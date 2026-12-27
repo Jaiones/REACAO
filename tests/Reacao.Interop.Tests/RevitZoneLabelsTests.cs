@@ -15,9 +15,10 @@ public class RevitZoneLabelsTests
     [InlineData(new[] { 0.0, 12.0, 15.0, 40.0, 43.0, 46.0, 80.0, 83.0, 110.0, 112.0, 115.0, 140.0 })]
     public void No_label_or_leader_crosses_the_neighbour(double[] centers)
     {
-        const double Text = 26, Tall = 4.8;
+        const double Text = 28, Tall = 4.8;
         var labels = RevitZoneLabels.Place(centers);
 
+        Assert.All(labels.Zip(centers), l => Assert.InRange(Math.Abs(l.First.At - l.Second), 0, 30));
         for (var i = 0; i < centers.Length; i++)
         {
             var end = RevitZoneLabels.First + labels[i].Row * RevitZoneLabels.Line - Tall / 2;
@@ -26,6 +27,9 @@ public class RevitZoneLabelsTests
                 if (i == j)
                     continue;
                 var y = RevitZoneLabels.First + labels[j].Row * RevitZoneLabels.Line;
+                var shorter = Math.Min(end, y - Tall / 2);
+                double On(int k) => centers[k] + (labels[k].At - centers[k]) * shorter / (RevitZoneLabels.First + labels[k].Row * RevitZoneLabels.Line - Tall / 2);
+                Assert.True((centers[j] - centers[i]) * (On(j) - On(i)) > 0);
                 Assert.False(labels[i].Row == labels[j].Row && Math.Abs(labels[i].At - labels[j].At) < Text);
                 // A chamada de i, ponto a ponto, fora do texto de j.
                 for (var t = 0.0; t < 1; t += 0.01)

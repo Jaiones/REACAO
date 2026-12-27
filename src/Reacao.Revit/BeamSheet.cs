@@ -74,15 +74,16 @@ public static class BeamSheet
         var (bottom, top) = FormSheet.Span(corners, XYZ.BasisZ);
         var (front, back) = FormSheet.Span(corners, look);
         var own = pieces.Select(p => p.Id).ToHashSet();
+        var around = corners;
         bool Close(Element bar)
         {
             using var box = bar.get_BoundingBox(null);
-            return box is not null && Enumerable.Range(0, 3).All(i => box.Min[i] < corners.Max(p => p[i]) + slack && box.Max[i] > corners.Min(p => p[i]) - slack);
+            return box is not null && Enumerable.Range(0, 3).All(i => box.Min[i] < around.Max(p => p[i]) + slack && box.Max[i] > around.Min(p => p[i]) - slack);
         }
 
         // A viga que para na face desta não a recorta.
         var bars = ModelReader.Bars(doc);
-        var supports = bars.Where(b => !own.Contains(b.Id) && Close(b) && !(b.Location is LocationCurve { Curve: Line l } && Math.Abs(l.Direction.DotProduct(along)) > 0.9)).Select(b => (Bar: b, Points: Corners(b)))
+        var supports = bars.Where(b => !own.Contains(b.Id) && Close(b) && !(b.Location is LocationCurve { Curve: Line l } && Math.Abs(l.Direction.DotProduct(along)) > 0.9)).Select(b => (Bar: b, Points: Corners(b, hidden: true)))
             .Where(s => s.Points.Count > 0 && FormSheet.Span(s.Points, look) is var (near, far) && near < back - slack / 5 && far > front + slack / 5
                 && FormSheet.Span(s.Points, XYZ.BasisZ) is var (from, to) && from < top + slack && to > bottom - slack
                 && FormSheet.Span(s.Points, along) is var (left, right) && left < high + slack && right > low - slack).ToList();
@@ -115,6 +116,8 @@ public static class BeamSheet
         foreach (var category in doc.Settings.Categories.Cast<Category>().Where(c => c.CategoryType is CategoryType.Model or CategoryType.Annotation && !kept.Contains(c.Id)).Select(c => c.Id).Where(view.CanCategoryBeHidden))
             view.SetCategoryHidden(category, true);
         supports.ForEach(s => Paint(doc, view, s.Bar, ViewDetailLevel.Coarse));
+        // A viga começa na face do pilar, e a laje pode parar dentro dele.
+        around = [.. corners, .. corners.Select(p => p + along * (start - p.DotProduct(along))), .. corners.Select(p => p + along * (end - p.DotProduct(along)))];
         // A laje recorta o pilar: da mesma cor e sem contorno, ela completa o concreto dele.
         using (var floors = new FilteredElementCollector(doc))
         {
