@@ -24,14 +24,15 @@ public static class BeamDeflection
 
     /// <param name="ecs">Módulo secante Ecs, kN/m² (no catálogo: <c>Concrete.SecantModulus</c>).</param>
     /// <param name="ma">Momento de serviço na seção crítica (valor absoluto).</param>
+    /// <param name="cracking">Fração do momento de fissuração Mr que vale na conta, de 0 a 1 (retração impedida e cargas de obra).</param>
     public static EquivalentStiffness Stiffness(double bw, double h, double d, double As, double ma,
-        ConcreteDesignParameters concrete, double ecs, double asCompression = 0, double dCompression = 0)
+        ConcreteDesignParameters concrete, double ecs, double asCompression = 0, double dCompression = 0, double cracking = 1)
     {
         if (!(bw > 0 && h > 0 && d > 0 && d < h && As > 0 && ecs > 0))
             throw new ArgumentException("Exige bw, h, As e Ecs maiores que zero e d < h.");
         var fctm = concrete.Fctm;
         var ic = bw * h * h * h / 12;
-        var mr = 1.5 * fctm * ic / (h / 2);
+        var mr = cracking * 1.5 * fctm * ic / (h / 2);
 
         // Estádio II: momento estático nulo em torno da linha neutra, b·x²/2 + αe·As'·(x − d') − αe·As·(d − x) = 0.
         var ae = Es / ecs;
@@ -54,14 +55,14 @@ public static class BeamDeflection
     /// borda tracionada.
     /// </summary>
     public static EquivalentStiffness TeeStiffness(double bf, double hf, double bw, double h, double d, double As, double ma,
-        ConcreteDesignParameters concrete, double ecs, bool flangeCompressed)
+        ConcreteDesignParameters concrete, double ecs, bool flangeCompressed, double cracking = 1)
     {
         if (!(bf >= bw && hf > 0 && hf < h && bw > 0 && d > 0 && d < h && As > 0 && ecs > 0))
             throw new ArgumentException("Exige bf ≥ bw > 0, 0 < hf < h, As e Ecs maiores que zero e d < h.");
         var (aFlange, aWeb) = (bf * hf, bw * (h - hf));
         var ycg = (aFlange * hf / 2 + aWeb * (hf + (h - hf) / 2)) / (aFlange + aWeb);
         var ic = bf * Math.Pow(hf, 3) / 12 + aFlange * Math.Pow(ycg - hf / 2, 2) + bw * Math.Pow(h - hf, 3) / 12 + aWeb * Math.Pow(hf + (h - hf) / 2 - ycg, 2);
-        var mr = 1.2 * concrete.Fctm * ic / (flangeCompressed ? h - ycg : ycg);
+        var mr = cracking * 1.2 * concrete.Fctm * ic / (flangeCompressed ? h - ycg : ycg);
 
         var aeAs = Es / ecs * As;
         double x, iII;

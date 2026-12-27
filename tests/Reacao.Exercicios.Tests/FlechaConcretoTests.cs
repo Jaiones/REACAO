@@ -44,7 +44,7 @@ public sealed class FlechaConcretoTests(ITestOutputHelper output)
     }
 
     // Laje apoiada nas quatro bordas, com a malha adotada e o cobrimento da fonte (d = h − 2,5 cm), do arquivo à verificação.
-    private static (SlabFlexureRow Flexure, SlabServiceRow Service) Slab(double lx, double ly, double h, double steel, double dead, double live, double ecs, bool critical = false, double twist = 1)
+    private static (SlabFlexureRow Flexure, SlabServiceRow Service) Slab(double lx, double ly, double h, double steel, double dead, double live, double ecs, bool critical = false, double twist = 1, double cracking = 1)
     {
         var m = new StructuralModel();
         var c30 = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial() with { ElasticModulus = ecs };
@@ -59,7 +59,7 @@ public sealed class FlechaConcretoTests(ITestOutputHelper output)
         m.SlabReinforcements = [new SlabReinforcement(1) { BottomX = bars, BottomY = bars }];
         m.SetDesignCriterion(new DesignCriterion("Lajes", c30.Kind, new MemberDesign())
         {
-            Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.SlabCover] = "0.02", [ConcreteCriteriaKeys.LoadingAge] = "15", [ConcreteCriteriaKeys.SlabCriticalSection] = critical ? "true" : "false" },
+            Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.SlabCover] = "0.02", [ConcreteCriteriaKeys.LoadingAge] = "15", [ConcreteCriteriaKeys.SlabCriticalSection] = critical ? "true" : "false", [ConcreteCriteriaKeys.SlabCrackingMoment] = FormattableString.Invariant($"{cracking}") },
         });
         var (g, q) = (new LoadCase("G"), new LoadCase("Q"));
         g.Add(new PlatePressure(1, -dead));
@@ -132,6 +132,26 @@ public sealed class FlechaConcretoTests(ITestOutputHelper output)
         Assert.InRange(l14.Deflection * 100, 0.97 * l14Iterated, 1.15 * l14Iterated);
         if (l3Iterated is { } reference)
             Assert.InRange(l3.Deflection * 100, reference, 1.15 * reference);
+    }
+
+    /// <summary>
+    /// A L14 passa pela conta da norma (2,5 cm) e mediram 3,5 cm na obra: a verificação avisa até onde a flecha vai se a laje
+    /// fissurar com 2/3 de Mr. A L3 já reprova, e não leva o aviso. O critério com 2/3 aumenta a flecha das duas.
+    /// </summary>
+    [Fact]
+    public void Aviso_de_fissuracao_antecipada()
+    {
+        var (_, l14) = Slab(9.64, 9.14, 0.22, 9.11, 7.5, 1.0, 26838e3);
+        output.WriteLine($"L14 {l14.Deflection * 100:0.00} cm, até {l14.EarlyCracking * 100:0.00} | medida 3,5");
+        Assert.True(l14.Ok);
+        // À mão: (EI)eq/EI de Branson com r = (2/3·35,04/Ma)³ e III/Ic = 19060/88733.
+        var r3 = Math.Pow(35.04 * 2 / 3 / l14.MaQuasiPermanent, 3);
+        Near("L14, fissuração com 2/3 de Mr (m)", l14.Deflection / (r3 + (1 - r3) * 19060 / 88733), l14.EarlyCracking!.Value, 0.02);
+        Assert.True(l14.EarlyCracking > 0.035);
+        Assert.Contains("2/3 de Mr", SlabChecks.ServiceText(l14));
+
+        Assert.Null(Slab(9.60, 8.50, 0.15, 8.93, 5.33, 2.0, 26072e3).Service.EarlyCracking);
+        Near("L14, trecho a trecho com 2/3 de Mr (cm)", 2.88, Slab(9.64, 9.14, 0.22, 9.11, 7.5, 1.0, 26838e3, cracking: 2 / 3.0).Service.Deflection * 100, 0.01);
     }
 
     [Fact]

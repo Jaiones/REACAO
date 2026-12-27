@@ -94,6 +94,12 @@ public sealed partial class ConcreteMemberDesigner
         return new(m, detail, bottom, top, (top - bottom).Normalized(), At, list);
     }
 
+    private static double StockLengthOf(StructuralModel model, Member m)
+    {
+        try { return ConcreteCriteria.For(model, m).StockLength; }
+        catch (FormatException) { return ConcreteCriteria.Default.StockLength; }
+    }
+
     private static double AggregateOf(StructuralModel model, Member m)
     {
         try { return ConcreteCriteria.For(model, m).Aggregate; }
@@ -308,7 +314,7 @@ public sealed partial class ConcreteMemberDesigner
             m.StartPoint + ex * x + offStart + (offEnd - offStart) * (x / m.Length) + ey * (y - b / 2) + ez * (z - h / 2);
 
         var list = new List<RebarPlacement>();
-        var aggregate = AggregateOf(model, m);
+        var (aggregate, stock) = (AggregateOf(model, m), StockLengthOf(model, m));
         var concrete = new ConcreteDesignParameters(Fck(m.Material) ?? 25);
         // Apoio intermediário (outra viga de concreto alinhada no nó): as barras que chegam a ele passam sem gancho e
         // entram ℓb no vizinho; o vizinho faz o mesmo, e a sobreposição de 2ℓb ≥ ℓ0t emenda as duas sobre o apoio
@@ -318,7 +324,7 @@ public sealed partial class ConcreteMemberDesigner
         // Em cima, a negativa do apoio é uma barra só, como no Eberick: a do vão de número menor segue pelo vizinho até onde
         // a barra dele iria (com o gancho de lá), e o vizinho não a repete. Pares de mesmo φ, na ordem das marcas.
         // Fica o traspasse sobre o apoio quando a barra do vizinho passa por outro apoio do outro lado (corrida de 3 vãos ou
-        // mais) ou quando a barra única passaria da barra comercial (StockLength).
+        // mais) ou quando a barra única passaria da barra comercial do critério (12 m se vazio).
         var (neighbourStart, neighbourEnd) = (ContinuesAt(model, m, m.Start), ContinuesAt(model, m, m.End));
         var (continuesStart, continuesEnd) = (neighbourStart is not null, neighbourEnd is not null);
         var shifted = RunPosition(model, m) % 2 == 1;
@@ -338,10 +344,10 @@ public sealed partial class ConcreteMemberDesigner
             var used = new bool[right.Count];
             for (var k = 0; k < left.Count; k++)
             {
-                // A barra única não passa da barra comercial de 12 m (com as pernas dos ganchos); se passa, fica o traspasse.
+                // A barra única não passa da barra comercial (com as pernas dos ganchos); se passa, fica o traspasse.
                 var (hl, hr) = owner ? (detail.Height - 2 * detail.Cover, od.Height - 2 * od.Cover) : (od.Height - 2 * od.Cover, detail.Height - 2 * detail.Cover);
                 var j = Enumerable.Range(0, right.Count).FirstOrDefault(j => !used[j] && right[j].Pairable && Math.Abs(right[j].Phi - left[k].Phi) < 1e-9
-                    && left[k].Reach + right[j].Reach + (left[k].FarHook ? hl : 0) + (right[j].FarHook ? hr : 0) <= StockLength + 1e-9, -1);
+                    && left[k].Reach + right[j].Reach + (left[k].FarHook ? hl : 0) + (right[j].FarHook ? hr : 0) <= stock + 1e-9, -1);
                 if (j < 0) continue;
                 used[j] = true;
                 pairs.Add(owner ? (k, j) : (j, k));
@@ -622,9 +628,6 @@ public sealed partial class ConcreteMemberDesigner
             path += (b.Points[0] - b.Points[^1]).Length;
         return path + hooks;
     }
-
-    /// <summary>Comprimento da barra comercial, m: a negativa única de dois vãos não passa dele.</summary>
-    public const double StockLength = 12;
 
     // Outra viga de concreto (não pilar) no mesmo nó e na mesma direção: o nó é apoio intermediário de viga contínua.
     private sealed record TopBar(double Phi, double Reach, bool FarHook, bool Pairable, double FarLeg = 0);

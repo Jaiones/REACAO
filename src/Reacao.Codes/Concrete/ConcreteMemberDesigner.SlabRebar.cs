@@ -9,20 +9,14 @@ public sealed record SlabMoment(Vector3 Point, double Mx, double My);
 
 public sealed partial class ConcreteMemberDesigner
 {
-    /// <summary>Fração do maior vão menor (lx) das duas lajes que o negativo avança de cada lado do apoio (prática de projeto).</summary>
-    public const double NegativeReach = 0.25;
-
-    /// <summary>Fração de lx que o negativo de borda sem continuidade avança para dentro da laje (prática de projeto).</summary>
-    public const double EdgeReach = 0.20;
-
     /// <summary>
     /// Barras da laje para o Revit, nos eixos locais da placa (x = <see cref="Plate.LocalAxisX"/> projetado no plano, ou
     /// o X global projetado; z = normal do contorno), como conjuntos.
     /// <list type="bullet">
     /// <item>Inferiores no retângulo que envolve o contorno, 4 cm além dele (eixo dos apoios, 20.1), x por baixo da y.</item>
     /// <item>Negativos sobre os apoios (superior x nas bordas paralelas a y, superior y nas paralelas a x): na borda
-    /// comum com outra laje no mesmo plano, avançam <see cref="NegativeReach"/> do maior lx das duas para cada lado
-    /// (só a laje de menor número os gera); na borda sem continuidade, <see cref="EdgeReach"/>·lx para dentro, com
+    /// comum com outra laje no mesmo plano, avançam <see cref="ConcreteCriteria.SlabNegativeReach"/> do maior lx das duas para cada lado
+    /// (só a laje de menor número os gera); na borda sem continuidade, <see cref="ConcreteCriteria.SlabEdgeReach"/>·lx para dentro, com
     /// gancho de 90° para baixo no apoio.</item>
     /// <item>Aberturas (pelo retângulo de cada uma): as barras que passam por ela são cortadas a um cobrimento da borda,
     /// e a área cortada volta como reforço no contorno (13.2.5): metade de cada lado, barras paralelas encostadas na
@@ -204,7 +198,7 @@ public sealed partial class ConcreteMemberDesigner
                     continue;
                 var (o0, o1) = neighbor.Overlap!.Value;
                 var otherRect = Rect(Frame(plate), other.Outline);
-                var reach = NegativeReach * Math.Max(lx, Math.Min(otherRect.X1 - otherRect.X0, otherRect.Y1 - otherRect.Y0));
+                var reach = criteria.SlabNegativeReach * Math.Max(lx, Math.Min(otherRect.X1 - otherRect.X0, otherRect.Y1 - otherRect.Y0));
                 var n = (int)Math.Floor((o1 - o0 - 2 * cover) / layer.Spacing + 1e-9) + 1;
                 // O negativo não passa da borda de fora das duas lajes: além dela pode não haver laje (vazio entre sacadas).
                 var (lo, hi) = parallelToY
@@ -224,7 +218,7 @@ public sealed partial class ConcreteMemberDesigner
                 var n = (int)Math.Floor((s1 - s0 - 2 * cover) / layer.Spacing + 1e-9) + 1;
                 var outer = line - inward * SlabDetailing.SupportExtension;
                 var (far0, far1) = parallelToY ? (rect.X0 + cover, rect.X1 - cover) : (rect.Y0 + cover, rect.Y1 - cover);
-                var inner = Math.Clamp(line + inward * Math.Max(EdgeReach * lx, Diagram(parallelToY, line, s0, s1, inward, phi, rect)), far0, far1);
+                var inner = Math.Clamp(line + inward * Math.Max(criteria.SlabEdgeReach * lx, Diagram(parallelToY, line, s0, s1, inward, phi, rect)), far0, far1);
                 var bar = Bar("N4", phi, parallelToY, Math.Min(outer, inner), Math.Max(outer, inner), s0 + cover, z, n, layer.Spacing);
                 var leg = h - 2 * cover - phi;
                 var hookAt = inward > 0 ? bar.Points[0] : bar.Points[1];

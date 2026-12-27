@@ -217,6 +217,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 ### Concreto (NBR 6118:2023)
 
 - Configurações do concreto por tipo de peça: cobrimento, estribo e bitolas separados para vigas e pilares, cobrimento e bitolas próprios das lajes, limite de flecha das vigas e rigidez à torção das vigas a 15 % (14.6.6.2) num clique.
+- Lajes nervuradas com região maciça sobre pilar de borda não reprovam mais por engano na flexão: cada borda ancora o momento médio na face da viga, na faixa do pilar, e não o pico no eixo do pilar, e o gancho vai até a face de fora da viga de borda
 - Quantitativo e memorial: o aço das lajes nervuradas calculadas entra no total (as mesmas barras do Revit); antes ficava em "Fora da armadura"
 - Espaçamento das barras nas vigas: na mudança de largura cada viga para no pilar com gancho; o traspasse por contato encosta no vizinho do próprio lado e só vai para o lado com a folga até a posição seguinte; o memorial conta cada encontro uma vez e separa nó ou emenda de vão (Paiva: 1.087 → 684 avisos, nenhum no vão)
 - Lajes nervuradas, treliçadas e de vigota: flecha e fissuras da nervura como viga T (Branson, fluência, ℓ/250 e wk), na tela e no memorial; a pendência NERVURADA_SEM_ELS fica só quando faltam as combinações de serviço
@@ -232,6 +233,10 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Laje apoiada nas vigas sem continuidade, para todas em Concreto > Configurações > Análise ou por laje nas propriedades (formato 56; padrão contínua, sem mudança nos projetos antigos).
 - Cortante e torção das vigas pelo modelo de cálculo II (NBR 6118, 17.4.2.3), com o ângulo da biela de 30° a 45°, em Concreto > Configurações > Dimensionamento. Vazio segue o modelo I.
 - Redistribuição do momento negativo das vigas contínuas nos pilares internos (NBR 6118, 14.6.4.3), com δ de 0,75 a 1, em Concreto > Configurações > Dimensionamento. Vazio segue a análise elástica.
+- Laje que atende à flecha ganha um aviso, na tela e no memorial, quando passaria do limite se fissurasse com 2/3 do momento de fissuração. Essa fração também é critério, em Concreto > Configurações > Dimensionamento; vazio segue a NBR 6118.
+- Muro de arrimo: fatores mínimos ao tombamento e ao deslizamento digitados na tela (padrão 2,0 e 1,5).
+- Concreto > Configurações > Detalhamento: comprimento comercial da barra (padrão 12 m) e alcance mínimo dos negativos das lajes (padrão 0,25 e 0,20 do vão).
+- As barras sugeridas na folha da barra, na verificação de concreto e nas fundações seguem o agregado do critério; as duas primeiras, também o estribo, as bitolas e as camadas. Antes usavam os valores padrão.
 
 ### Assistente de IA
 

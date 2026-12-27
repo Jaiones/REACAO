@@ -24,6 +24,15 @@ public static class ConcreteCriteriaKeys
     /// <summary>Diâmetro máximo do agregado em m (detalhamento: espaçamento livre das barras).</summary>
     public const string Aggregate = "concrete.aggregate";
 
+    /// <summary>Comprimento comercial da barra em m, de 6 a 15: a negativa única de dois vãos não passa dele; ausente = 12.</summary>
+    public const string StockLength = "concrete.stockLength";
+
+    /// <summary>Alcance mínimo do negativo entre duas lajes, em fração do maior lx, de 0,1 a 0,5; ausente = 0,25.</summary>
+    public const string SlabNegativeReach = "concrete.slab.negativeReach";
+
+    /// <summary>Alcance mínimo do negativo na borda sem continuidade, em fração de lx, de 0,1 a 0,5; ausente = 0,20.</summary>
+    public const string SlabEdgeReach = "concrete.slab.edgeReach";
+
     /// <summary>Diâmetro do estribo em m (detalhamento).</summary>
     public const string StirrupDiameter = "concrete.stirrupDiameter";
 
@@ -68,6 +77,12 @@ public static class ConcreteCriteriaKeys
 
     /// <summary>"true" = a seção mais fissurada dá a rigidez da laje inteira na flecha; ausente = trecho a trecho.</summary>
     public const string SlabCriticalSection = "concrete.slab.criticalSection";
+
+    /// <summary>
+    /// Fração do momento de fissuração Mr na flecha das lajes, de 0,4 a 1: a laje fissura antes por retração impedida e pelas
+    /// cargas de obra (o ACI 318-19, 24.2.3.5, usa 2/3). Vazio = 1, a conta da NBR 6118:2023, 17.3.1.
+    /// </summary>
+    public const string SlabCrackingMoment = "concrete.slab.crackingMoment";
 
     /// <summary>αf da flecha diferida de vigas e lajes, de 0 a 5; ausente = 17.3.2.1.2 pela idade da carga.</summary>
     public const string FixedCreep = "concrete.fixedCreep";

@@ -95,12 +95,16 @@ public sealed partial class ConcreteMemberDesigner
         foreach (var region in (plate.Regions ?? []).Where(r => r.Kind == SlabRegionKind.Solid))
         {
             var r = Rect(frame, region.Outline);
+            // Na borda com viga a barra segue até a face de fora dela, com um cobrimento.
+            var (w0, w1) = (HeldEdge(r.X0, rect.X0, G(r.X0, r.Y0, 0), G(r.X0, r.Y1, 0)), HeldEdge(r.X1, rect.X1, G(r.X1, r.Y0, 0), G(r.X1, r.Y1, 0)));
+            var (v0, v1) = (HeldEdge(r.Y0, rect.Y0, G(r.X0, r.Y0, 0), G(r.X1, r.Y0, 0)), HeldEdge(r.Y1, rect.Y1, G(r.X0, r.Y1, 0), G(r.X1, r.Y1, 0)));
+            double? HeldEdge(double side, double edge, Vector3 a, Vector3 b) => Math.Abs(side - edge) < 0.02 ? EdgeBeamHalf(model, a, b) : null;
             void Pair(string mx, string my, SlabLayer l, double z, double step, bool hooks)
             {
                 var nx = (int)Math.Floor((r.Y1 - r.Y0 - 2 * cover) / l.Spacing + 1e-9) + 1;
                 var ny = (int)Math.Floor((r.X1 - r.X0 - 2 * cover) / l.Spacing + 1e-9) + 1;
-                list.Add(Hooked(Bar(mx, l.Diameter, true, r.X0 + cover, r.X1 - cover, r.Y0 + cover, z, nx, l.Spacing), hooks && Math.Abs(r.X0 - rect.X0) < 0.02, hooks && Math.Abs(r.X1 - rect.X1) < 0.02, l.Diameter));
-                list.Add(Hooked(Bar(my, l.Diameter, false, r.Y0 + cover, r.Y1 - cover, r.X0 + cover, z + step, ny, l.Spacing), hooks && Math.Abs(r.Y0 - rect.Y0) < 0.02, hooks && Math.Abs(r.Y1 - rect.Y1) < 0.02, l.Diameter));
+                list.Add(Hooked(Bar(mx, l.Diameter, true, r.X0 + cover - (hooks ? w0 ?? 0 : 0), r.X1 - cover + (hooks ? w1 ?? 0 : 0), r.Y0 + cover, z, nx, l.Spacing), hooks && w0 is not null, hooks && w1 is not null, l.Diameter));
+                list.Add(Hooked(Bar(my, l.Diameter, false, r.Y0 + cover - (hooks ? v0 ?? 0 : 0), r.Y1 - cover + (hooks ? v1 ?? 0 : 0), r.X0 + cover, z + step, ny, l.Spacing), hooks && v0 is not null, hooks && v1 is not null, l.Diameter));
             }
 
             if (layer is not null)
@@ -118,24 +122,53 @@ public sealed partial class ConcreteMemberDesigner
         return new MemberRebars(plateId, cover, Distinct(list));
     }
 
+    /// <summary>
+    /// Meia largura da viga de concreto ao longo da borda <paramref name="a"/>–<paramref name="b"/> da laje, m: a menor, se são
+    /// várias seguidas; 0 sem viga na borda inteira.
+    /// </summary>
+    public static double EdgeBeamHalf(StructuralModel model, Vector3 a, Vector3 b)
+    {
+        var (length, dir) = ((b - a).Length, (b - a).Normalized());
+        var (covered, half) = (0.0, double.PositiveInfinity);
+        foreach (var m in model.Members.Where(m => IsConcrete(m.Material) && model.EffectiveDesign(m).Role != MemberRole.Column))
+        {
+            var (p, q) = (m.StartPoint - a, m.EndPoint - a);
+            var (t0, t1) = (Vector3.Dot(p, dir), Vector3.Dot(q, dir));
+            var overlap = Math.Min(Math.Max(t0, t1), length) - Math.Max(Math.Min(t0, t1), 0);
+            if (overlap < 1e-6 || (p - dir * t0).Length > 0.02 || (q - dir * t1).Length > 0.02 || WebOf(m) is not { } web)
+                continue;
+            (covered, half) = (covered + overlap, Math.Min(half, web.B / 2));
+        }
+
+        return covered >= length - 0.02 ? half : 0;
+    }
+
     private static SlabLayer SolidLayer(double perMeter, double h) =>
-        SlabDetailing.Choose(perMeter, h, main: true, [.. SlabDetailing.Standard, 0.020]) ?? new SlabLayer(0.020, 0.10);
+        SlabDetailing.Choose(perMeter, h, main: true, [.. SlabDetailing.Standard, 0.020], SolidSpacing) ?? new SlabLayer(0.020, SolidSpacing.Min);
+
+    // Sobre o pilar as barras vão até 8 cm (os outros painéis param em 10): mais barras finas ancoram onde uma grossa não cabe.
+    private static readonly SpacingRule SolidSpacing = new(Min: 0.08);
 
     /// <summary>
     /// Armadura de cima da região maciça com gancho na borda (9.4.2.5): ℓb,nec = 0,7·ℓb·As,calc/As,ef cabe em <paramref name="room"/>
     /// (da ponta da barra à face de dentro do pilar de borda), aumentando As,ef; <c>Fits</c> falso quando nem o mínimo
     /// máx(0,3·ℓb; 10φ; 10 cm) cabe.
     /// </summary>
-    public static (double PerMeter, bool Fits) HookedSolidTop(double required, double h, double room, ConcreteDesignParameters concrete)
+    /// <param name="required">As,calc na face do pilar de borda, m²/m.</param>
+    /// <param name="h">Altura da região, m.</param>
+    /// <param name="room">Comprimento disponível, m.</param>
+    /// <param name="concrete">Concreto.</param>
+    /// <param name="minimum">As que a barra já tem de cobrir pela flexão em outro ponto da região, m²/m.</param>
+    public static (double PerMeter, bool Fits) HookedSolidTop(double required, double h, double room, ConcreteDesignParameters concrete, double minimum = 0)
     {
         // A bitola menor ancora em menos: a primeira que cabe no espaçamento com a área que ela mesma pede, como SolidLayer escolhe.
         (double Need, bool Fits) last = (required, false);
         foreach (var phi in SlabDetailing.Standard.Append(0.020))
         {
             var lb = Anchorage.Basic(phi, concrete);
-            var need = Math.Max(required, 0.7 * lb * required / Math.Max(room, 1e-3));
+            var need = Math.Max(Math.Max(required, minimum), 0.7 * lb * required / Math.Max(room, 1e-3));
             last = (need, room >= Math.Max(Math.Max(0.3 * lb, 10 * phi), 0.10) - 1e-9);
-            if (last.Fits && SlabDetailing.Choose(need, h, main: true, [phi]) is not null)
+            if (last.Fits && SlabDetailing.Choose(need, h, main: true, [phi], SolidSpacing) is not null)
                 return last;
         }
 

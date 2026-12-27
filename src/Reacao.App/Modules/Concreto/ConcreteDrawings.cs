@@ -62,7 +62,7 @@ public sealed class ConcreteSectionView : Control
         {
             // Camadas de baixo: o que cabe numa linha com o espaçamento livre de 2 cm, φ ou 1,2·agregado.
             var phi = detail.Bottom.Diameter;
-            var gap = Math.Max(Math.Max(0.020, phi), 1.2 * 0.019);
+            var gap = Math.Max(Math.Max(0.020, phi), 1.2 * detail.Aggregate);
             var perLayer = Math.Max(2, (int)Math.Floor((b - 2 * (cover + stirrup) + gap) / (phi + gap)));
             for (int left = detail.Bottom.Count, layer = 0; left > 0; layer++, left -= perLayer)
                 Row(Math.Min(left, perLayer), phi, cover + stirrup + phi / 2 + layer * (phi + gap));

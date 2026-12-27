@@ -45,6 +45,15 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Espaçamento das barras das lajes.</summary>
     public Detailing.SpacingRule SlabSpacing { get; init; } = Detailing.SlabDetailing.Practice;
 
+    /// <summary>Comprimento comercial da barra, m (<see cref="ConcreteCriteriaKeys.StockLength"/>).</summary>
+    public double StockLength { get; init; } = 12;
+
+    /// <summary>Alcance mínimo do negativo entre lajes, fração de lx (prática de projeto).</summary>
+    public double SlabNegativeReach { get; init; } = 0.25;
+
+    /// <summary>Alcance mínimo do negativo na borda sem continuidade, fração de lx (prática de projeto).</summary>
+    public double SlabEdgeReach { get; init; } = 0.20;
+
     /// <summary>
     /// Idade t0, em meses, da carga de longa duração na flecha diferida (17.3.2.1.2): com as parcelas em idades diferentes, a
     /// média ponderada pelas cargas, t0 = ΣPi·t0i/ΣPi. Sem o valor, a de <see cref="LoadingAge"/>.
@@ -79,6 +88,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
 
     /// <summary>Flecha das lajes com a rigidez da seção mais fissurada na laje inteira, em vez de trecho a trecho.</summary>
     public bool SlabCriticalSection { get; init; }
+
+    /// <summary>Fração do momento de fissuração na flecha das lajes (<see cref="ConcreteCriteriaKeys.SlabCrackingMoment"/>).</summary>
+    public double SlabCrackingMoment { get; init; } = 1;
 
     /// <summary>Camadas preferidas nas vigas; nulo = sem preferência.</summary>
     public int? MaxLayers { get; init; }
@@ -208,6 +220,21 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
                 Redistribution = Number(ConcreteCriteriaKeys.Redistribution, redistribution) is >= 0.75 and <= 1 and var delta ? delta
                     : throw new FormatException($"\"{ConcreteCriteriaKeys.Redistribution}\" deve ir de 0,75 a 1 (14.6.4.3)."),
             };
+        if (options.TryGetValue(ConcreteCriteriaKeys.SlabCrackingMoment, out var cracking))
+            c = c with
+            {
+                SlabCrackingMoment = Number(ConcreteCriteriaKeys.SlabCrackingMoment, cracking) is >= 0.4 and <= 1 and var fraction ? fraction
+                    : throw new FormatException($"\"{ConcreteCriteriaKeys.SlabCrackingMoment}\" deve ir de 0,4 a 1."),
+            };
+        double Within(string key, double low, double high, double fallback) => !options.TryGetValue(key, out var text) ? fallback
+            : Number(key, text) is var v && v >= low && v <= high ? v
+            : throw new FormatException(FormattableString.Invariant($"\"{key}\" deve ir de {low} a {high}."));
+        c = c with
+        {
+            StockLength = Within(ConcreteCriteriaKeys.StockLength, 6, 15, c.StockLength),
+            SlabNegativeReach = Within(ConcreteCriteriaKeys.SlabNegativeReach, 0.1, 0.5, c.SlabNegativeReach),
+            SlabEdgeReach = Within(ConcreteCriteriaKeys.SlabEdgeReach, 0.1, 0.5, c.SlabEdgeReach),
+        };
         double? Ratio(string key) => !options.TryGetValue(key, out var text) ? null
             : Number(key, text) is >= 100 and <= 5000 and var ratio ? ratio
             : throw new FormatException($"\"{key}\" deve ser o denominador do limite da flecha, de 100 a 5000.");

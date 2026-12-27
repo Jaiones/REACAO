@@ -205,7 +205,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
             {
                 var mesh = row.Position is "a" or "b";
                 var bars = mesh ? MeshBars(row.Required!.Value / 1e4, width - 2 * v[2]) : null;
-                bars ??= BarChoice.ForArea(row.Required!.Value / 1e4, width, v[2], stirrup: 0);
+                bars ??= BarChoice.ForArea(row.Required!.Value / 1e4, width, v[2], stirrup: 0, Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria).Aggregate);
                 row.Diameter = Num(bars.Diameter * 1000);
                 row.Count = bars.Count.ToString(CultureInfo.InvariantCulture);
                 row.Spacing = mesh ? Num(Math.Floor((width - 2 * v[2]) / (bars.Count - 1) * 1000)) : "";

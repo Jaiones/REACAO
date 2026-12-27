@@ -152,7 +152,11 @@ public class SlabRebarsTests
         var shared = balcony.Bars.Single(b => b.Mark == "N3");
         Assert.Equal(0.010, shared.Diameter, 9);
         Assert.Equal(0.15, shared.Spacing, 9);
-        Assert.Equal(1 + ConcreteMemberDesigner.NegativeReach * 4, shared.Points.Max(p => p.X), 9); // regra prática, não até a outra sacada
+        Assert.Equal(1 + 0.25 * 4, shared.Points.Max(p => p.X), 9); // regra prática, não até a outra sacada
+        // Alcance do critério no lugar do 0,25: 0,35 do vão de 4 m.
+        model.SetDesignCriterion(new DesignCriterion("Concreto", MaterialKind.CastInPlaceConcrete, new MemberDesign())
+            { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.SlabNegativeReach] = "0.35" } });
+        Assert.Equal(1 + 0.35 * 4, ConcreteMemberDesigner.SlabRebars(model, 2, moments: moments)!.Bars.Single(b => b.Mark == "N3").Points.Max(p => p.X), 9);
         Assert.DoesNotContain(balcony.Bars, b => b.Mark.StartsWith("N4") && b.Points.Min(p => p.X) < balcony.Cover + 1e-9);
         var bottom = balcony.Bars.Single(b => b.Mark == "N1");
         Assert.Equal(balcony.Cover, bottom.Points.Min(p => p.X), 9);

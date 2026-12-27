@@ -24,6 +24,8 @@ public sealed partial class ConcreteModuleViewModel
     [ObservableProperty] private string _soilBaseFriction = "0.5";
     [ObservableProperty] private string _soilAllowable = "200";
     [ObservableProperty] private string _soilSurcharge = "10";
+    [ObservableProperty] private string _wallMinOverturning = "2";
+    [ObservableProperty] private string _wallMinSliding = "1.5";
     [ObservableProperty] private string _wallResult = "";
     [ObservableProperty] private string _corbelFd = "300";
     [ObservableProperty] private string _corbelHd = "60";
@@ -53,9 +55,10 @@ public sealed partial class ConcreteModuleViewModel
         {
             var g = new RetainingWallGeometry(Read(WallHeight), Read(WallStem) / 100, Read(WallToe, true), Read(WallHeel, true), Read(WallBase) / 100);
             var soil = new RetainingSoil(Read(SoilWeight), Read(SoilFriction), Read(SoilBaseFriction), Read(SoilAllowable), Read(SoilSurcharge, true));
-            var r = RetainingWall.Check(g, soil, new ConcreteDesignParameters(Read(CalcFck)));
-            WallResult = _l.Format("concreteModule.wall.result", N(r.Ka, "0.###"), N(r.Overturning), Verdict(r.Overturning >= 2.0),
-                N(r.Sliding), Verdict(r.Sliding >= 1.5),
+            var r = RetainingWall.Check(g, soil, new ConcreteDesignParameters(Read(CalcFck)),
+                minOverturning: Read(WallMinOverturning), minSliding: Read(WallMinSliding));
+            WallResult = _l.Format("concreteModule.wall.result", N(r.Ka, "0.###"), N(r.Overturning), Verdict(r.Overturning >= r.MinOverturning),
+                N(r.Sliding), Verdict(r.Sliding >= r.MinSliding),
                 double.IsInfinity(r.MaxPressure) ? "∞" : N(r.MaxPressure, "0"), Verdict(r.MaxPressure <= soil.AllowablePressure),
                 N(r.StemMd), N(r.StemSteel * 1e4), N(r.ToeMd), N(r.ToeSteel * 1e4), N(Math.Abs(r.HeelMd)), N(r.HeelSteel * 1e4),
                 _l[r.HeelMd >= 0 ? "concreteModule.wall.heelTop" : "concreteModule.wall.heelBottom"])
