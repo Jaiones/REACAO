@@ -20,8 +20,6 @@ public sealed class RebarAuditTests(ITestOutputHelper output)
     {
         // A primeira barra da laje tem o eixo, e não a face, a um cobrimento da borda.
         ["cobrimento menor"] = 1.35,
-        // As barras laterais de torção terminam retas no nó, sem ancorar na face do pilar.
-        ["viga, barras com torção"] = 1.15,
     };
 
     /// <summary>
@@ -121,24 +119,30 @@ public sealed class RebarAuditTests(ITestOutputHelper output)
     [Fact]
     public void Steel_taken_out_of_each_kind_of_element_is_noticed()
     {
-        // As mesmas peças com 2 φ6,3 na viga 5, 4 φ10 e estribo a cada 30 cm no pilar 1, estribo ralo na viga 6 e 4 φ6,3 na sapata 1.
+        // As mesmas peças com 2 φ6,3 nas vigas 7 e 8 (as laterais de torção, ancoradas, também contam na flexão), 4 φ10 e estribo a cada 30 cm no pilar 1, estribo ralo na viga 6 e 4 φ6,3 na sapata 1.
         var m = Building([5.0], [4.0], 2);
-        m.Reinforcements = [new(5) { Bottom = new(2, 0.0063), Top = new(2, 0.0063) }, new(6) { Bottom = new(3, 0.016), Top = new(3, 0.016), Stirrups = new(0.005, 0.40) },
+        m.Reinforcements = [.. new[] { 7, 8 }.Select(i => new MemberReinforcement(i) { Bottom = new(2, 0.0063), Top = new(2, 0.0063) }), new(6) { Bottom = new(3, 0.016), Top = new(3, 0.016), Stirrups = new(0.005, 0.40) },
             new(1) { Longitudinal = new(4, 0.010), Stirrups = new(0.005, 0.30) }];
         m.Foundations = [.. m.Foundations.Select(f => f.Id == 1 ? f with { Bars = [new("a", 0.0063, 4), new("b", 0.010, 13)] } : f)];
         var (model, set) = Run(m);
         var found = RebarAudit.Check(model, set).Select(f => (f.Kind, f.Element)).ToHashSet();
-        Assert.Contains(("viga, momento positivo", "viga 5"), found);
-        Assert.Contains(("viga, momento negativo", "viga 5"), found);
+        Assert.Contains(("viga, momento positivo", "viga 8"), found);
+        Assert.Contains(("viga, barras com torção", "viga 7"), found);
         Assert.Contains(("viga, estribos", "viga 6"), found);
         Assert.Contains(("pilar, passo dos estribos", "pilar 1"), found);
         Assert.Contains(("sapata, direção a", "fundação 1"), found);
         Assert.DoesNotContain(("sapata, direção b", "fundação 1"), found);
+
+        // Sozinha, a viga 8 também fica sem o negativo (com as outras, as laterais mais grossas o cobrem).
+        var alone = Building([5.0], [4.0], 2);
+        alone.Reinforcements = [new(8) { Bottom = new(2, 0.0063), Top = new(2, 0.0063) }];
+        var (second, results) = Run(alone);
+        Assert.Contains(RebarAudit.Check(second, results), f => f is { Kind: "viga, momento negativo", Element: "viga 8" });
     }
 
     /// <summary>
     /// Viga 20 × 50 biengastada de 4 m com 36 kN·m de torque no meio: T = 18 kN·m em cada metade. Com as barras do programa a
-    /// medida nada acusa; com 2 φ10 em cada face e φ5 c/20 gravados, faltam estribos e barras (17.5.1.5 e 17.5.1.6).
+    /// medida nada acusa; com 2 φ6,3 em cada face e φ5 c/20 gravados, faltam estribos (17.5.1.5); as laterais, que o programa põe, cobrem as barras (17.5.1.6).
     /// </summary>
     [Fact]
     public void Missing_torsion_steel_is_noticed()
@@ -171,8 +175,8 @@ public sealed class RebarAuditTests(ITestOutputHelper output)
 
         Assert.Empty(Torsion(Twisted()));
         var poor = Twisted();
-        poor.Reinforcements = [.. new[] { 1, 2 }.Select(i => new MemberReinforcement(i) { Bottom = new(2, 0.010), Top = new(2, 0.010), Stirrups = new(0.005, 0.20) })];
-        Assert.Equal(["viga, barras com torção", "viga, estribos com torção"], Torsion(poor));
+        poor.Reinforcements = [.. new[] { 1, 2 }.Select(i => new MemberReinforcement(i) { Bottom = new(2, 0.0063), Top = new(2, 0.0063), Stirrups = new(0.005, 0.20) })];
+        Assert.Equal(["viga, estribos com torção"], Torsion(poor));
     }
 
     [Fact]
