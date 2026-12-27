@@ -222,6 +222,10 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Configurações do concreto, aba Detalhamento: espaçamento em múltiplos, mínimo e máximo (estribos de vigas e de pilares e malha das lajes), camadas de barras nas vigas e taxa máxima de armadura do projeto em vigas e pilares. Em branco, tudo sai como antes.
 - O espaço entre barras de vigas, pilares e fundações usa o agregado do critério (NBR 6118, 18.3.2.2 e 18.4.2.2). Antes usava sempre 19 mm: quem adota agregado maior deve gerar as armaduras de novo.
 - Flecha das lajes com a fissuração trecho a trecho, nas duas direções e nas duas faces (numa laje publicada, 6,2 cm contra 5,0 medidos na obra; antes, 10,4). Nas configurações: limite de flecha total e depois da parede das lajes, idade média da carga na flecha de vigas e lajes, e a opção de voltar à seção mais fissurada na laje inteira.
+- Fator da rigidez à torção das lajes, de 0 a 1, em Concreto > Configurações > Análise (formato 55; padrão 1, sem mudança nos projetos antigos).
+- Concreto (fck) de vigas, pilares e lajes e cobrimento de vigas e pilares por pavimento, em Concreto > Configurações > Pavimentos.
+- Contraflecha de vigas e lajes descontada da flecha total, até ℓ/350, e fator da fluência (αf) digitado, em Concreto > Configurações > Dimensionamento.
+- Fatores da não linearidade física aproximada (15.7.3) editáveis para vigas, pilares e lajes, em Concreto > Configurações > Análise. O memorial diz os usados e avisa quando passam do que a norma aceita.
 
 ### Assistente de IA
 
