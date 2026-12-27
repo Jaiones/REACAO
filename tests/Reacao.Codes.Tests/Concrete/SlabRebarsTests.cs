@@ -235,6 +235,11 @@ public class SlabRebarsTests
         Assert.True(always.Points.Max(p => p.Z) <= 3.05 - thin.Cover - 0.004 + 1e-9);
         Assert.Equal(BeamDetailing.MandrelDiameter(0.008) + 0.008, (always.Points[1] - always.Points[2]).Length, 9);
 
+        // φ 5 é CA-60: pino de 6φ (Tabela 9.1), 7φ = 35 mm entre os eixos das duas pernas.
+        var (_, wire, _) = Lay(0.10, 0.20, 0.005, (ConcreteCriteriaKeys.SlabBottomHooks, "true"));
+        Assert.Equal(0.030, wire.BendDiameter, 9);
+        Assert.Equal(0.035, (wire.Points[1] - wire.Points[2]).Length, 9);
+
         // Negativo de borda: perna nas duas pontas; sem a de dentro, sobra a do apoio.
         Assert.Equal(4, legs.Points.Count);
         var (_, _, one) = Lay(0.10, 0.20, 0.008, (ConcreteCriteriaKeys.SlabTopLegs, "false"));
