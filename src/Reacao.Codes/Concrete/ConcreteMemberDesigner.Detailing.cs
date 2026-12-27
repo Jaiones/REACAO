@@ -129,7 +129,7 @@ public sealed partial class ConcreteMemberDesigner
             if (faces.Start + faces.End >= m.Length - Math.Max(stirrups.Spacing, 2 * cover))
                 faces = default;
             var detailed = BeamDetailing.Detail(m.Length, b, h, cover, envelope, bottom, top, stirrups, concrete,
-                    ColumnSupport(model, m, m.Start, forces), ColumnSupport(model, m, m.End, forces), cross.Bottom, cross.Top, criteria.Aggregate, criteria.StrutAngle,
+                    EndSupportOf(model, m, m.Start, forces), EndSupportOf(model, m, m.End, forces), cross.Bottom, cross.Top, criteria.Aggregate, criteria.StrutAngle,
                     // A folga nunca fica menor que dois arredondamentos: as duas pontas ainda se estendem (BeamRebars).
                     criteria.SplitNegatives is { } gap ? Math.Max(gap, 2 * criteria.BarLengthStep) : null, criteria.FullBottomBars, torsion);
             if (faces != default)
@@ -173,6 +173,45 @@ public sealed partial class ConcreteMemberDesigner
               + bars.Where(x => x.Kind == RebarKind.Stirrup).Select(x => x.Diameter).DefaultIfEmpty(0).Max()
             : 0;
         return new EndSupport(Math.Max(half - shift - cage, 0), Math.Max(half + shift, 0));
+    }
+
+    /// <summary>Apoio extremo da viga para ancorar as barras: o pilar ou, sem pilar no nó, a viga que a recebe.</summary>
+    internal static EndSupport EndSupportOf(StructuralModel model, Member m, Node node, IDesignForces forces) =>
+        ColumnSupport(model, m, node, forces) is { Width: > 0 } column ? column : BeamSupport(model, m, node, forces);
+
+    /// <summary>
+    /// Viga de concreto que segue pelos dois lados do nó e recebe a carga desta (apoio indireto): do eixo dela às faces, a de fora
+    /// recuada do estribo e da barra dela, como em <see cref="ColumnSupport"/>. Zero se há pilar no nó, se é esta que recebe a carga
+    /// (ponta de balanço que leva outra viga) ou se a outra não cobre a altura desta.
+    /// shortcut: a armadura automática de quem apoia entra como φ 12,5 e o estribo do critério, porque pedir o detalhamento dela
+    /// daqui pode dar volta (vigas em catavento); barra mais grossa sai em BARRAS_CRUZADAS.
+    /// </summary>
+    private static EndSupport BeamSupport(StructuralModel model, Member m, Node node, IDesignForces forces)
+    {
+        if (ContinuesAt(model, m, node) is not null || m.Section.Bounds is not { } own
+            || model.Members.Any(o => (o.Start == node || o.End == node) && IsRole(model, o, MemberRole.Column)))
+            return default;
+        var into = (node == m.Start ? m.EndPoint - m.StartPoint : m.StartPoint - m.EndPoint).Normalized();
+        Vector3 Offset(Member o) => AxisOffsets(o) is var (start, end) && o.Start == node ? start : end;
+        var half = (own.ZMax - own.ZMin) / 2;
+        var carriers = model.Members.Where(o => o.Id != m.Id && (o.Start == node || o.End == node) && IsConcrete(o.Material) && WebOf(o) is not null
+            && Math.Abs(Vector3.Dot((o.EndPoint - o.StartPoint).Normalized(), into)) < 0.5 && Math.Abs(o.EndPoint.Z - o.StartPoint.Z) < 0.1 * o.Length
+            && ContinuesAt(model, o, node, anyWidth: true) is not null).ToList();
+        if (carriers.Count == 0 || carriers.Any(o => Math.Abs(Offset(o).Z - Offset(m).Z) + half > (o.Section.Bounds!.ZMax - o.Section.Bounds.ZMin) / 2 + 0.01))
+            return default;
+        // A maior cortante da ponta diz o sentido da carga: num apoio o momento cresce para dentro do vão (V > 0 no início, V < 0 no fim).
+        var v = forces.Combinations.Where(c => c.Ultimate).Select(c => forces.Stations(m.Id, c.Name)).Where(s => s.Count > 0)
+            .Select(s => node == m.Start ? s.MinBy(f => f.X)!.Vz : -s.MaxBy(f => f.X)!.Vz).DefaultIfEmpty(0).MaxBy(Math.Abs);
+        if (v <= 0)
+            return default;
+        var sides = carriers.Select(o =>
+        {
+            var saved = model.Reinforcements.FirstOrDefault(r => r.Member == o.Id);
+            var phi = new[] { saved?.Bottom?.Diameter, saved?.Top?.Diameter }.Max() ?? 0.0125;
+            var (width, shift) = (WebOf(o)!.Value.B / 2, Vector3.Dot(Offset(o), into));
+            return new EndSupport(Math.Max(width - shift - phi - (saved?.Stirrups?.Diameter ?? ConcreteCriteria.For(model, o).StirrupDiameter), 0), Math.Max(width + shift, 0));
+        }).ToList();
+        return new EndSupport(sides.Min(x => x.Outer), sides.Min(x => x.Inner));
     }
 
     /// <summary>

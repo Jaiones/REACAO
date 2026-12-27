@@ -64,10 +64,10 @@ public sealed record BeamDetailingResult(double Shift, IReadOnlyList<DetailedBar
 /// </summary>
 public sealed record Hairpin(bool AtStart, int Count, double Diameter, double Reach);
 
-/// <summary>Pilar no apoio extremo da viga, medido do nó ao longo do eixo dela: até a face de fora e até a de dentro (m).</summary>
+/// <summary>Pilar (ou viga que apoia) no apoio extremo da viga, medido do nó ao longo do eixo dela: até a face de fora e até a de dentro (m).</summary>
 public readonly record struct EndSupport(double Outer, double Inner)
 {
-    /// <summary>Largura do pilar na direção da viga.</summary>
+    /// <summary>Largura do apoio na direção da viga.</summary>
     public double Width => Outer + Inner;
 }
 
@@ -78,8 +78,8 @@ public readonly record struct EndSupport(double Outer, double Inner)
 /// 18.3, com Rsd = Md/z e z = 0,9d), barras que chegam aos apoios (18.3.2.4-c: 1/3 ou 1/4 da do vão, no mínimo duas),
 /// ganchos em ângulo reto com ponta de 8φ e pino da Tabela 9.1 (9.4.2.3), estribos fechados com ganchos a 135° e ponta
 /// de 5φt ≥ 5 cm (9.4.6.1), espaçamento máximo e diâmetro do estribo (18.3.3.2). Aço CA-50.
-/// Um tramo por barra do modelo, medido entre os nós. Num apoio extremo com pilar (startSupport e endSupport de Detail), a barra vai até a face de fora do pilar menos o cobrimento e a ancoragem é conferida
-/// com o trecho reto dentro dele; sem pilar, a ponta fica a um cobrimento do nó. crossBottom e crossTop descem a camada
+/// Um tramo por barra do modelo, medido entre os nós. Num apoio extremo com pilar ou em outra viga (startSupport e endSupport de Detail), a barra vai até a face de fora dele menos o cobrimento e a ancoragem é conferida
+/// com o trecho reto dentro dele; sem ele, a ponta fica a um cobrimento do nó. crossBottom e crossTop descem a camada
 /// de cada face pelo φ da viga que a cruza nos nós (ConcreteMemberDesigner.CrossOffsets). Barras dobradas ficam fora.
 /// splitNegatives: a barra de cima necessária nos dois apoios vira uma por apoio quando sobra ao menos essa folga (m) entre
 /// as pontas, cada uma com a sua cobertura do diagrama (18.3.2.3); nulo = corrida. fullBottom: nenhuma barra de baixo é cortada.
@@ -181,7 +181,7 @@ public static class BeamDetailing
             var lbTop = Anchorage.Necessary(upper.Diameter, concrete, asEnd, provided, AnchorageEnd.Straight, Fyk, goodTop);
             var inside = support.Width - cover - upper.Diameter / 2;
             var leg = Math.Max(8 * upper.Diameter, lbTop - inside - arcTop);
-            checks.Add(new("ANCORAGEM_APOIO_SUPERIOR", "Ancoragem das barras superiores no pilar de extremidade (dobra e desce pelo nó)",
+            checks.Add(new("ANCORAGEM_APOIO_SUPERIOR", "Ancoragem das barras superiores no apoio de extremidade (dobra e desce pelo nó)",
                 "18.3.2.4.1 e 9.4.2.5", lbTop, inside + arcTop + Math.Max(legRoom, 8 * upper.Diameter), "m", leg <= Math.Max(legRoom, 8 * upper.Diameter) + 1e-9));
             if (leg <= 8 * upper.Diameter + 1e-9)
                 continue;
