@@ -771,32 +771,40 @@ public sealed partial class ConcreteMemberDesigner
         // Estribo gravado: um conjunto só, como na lista de ferros; automático: faixas pelo cortante.
         IReadOnlyList<(double From, double To, double Spacing)> bands = saved?.Stirrups is null && Fck(m.Material) is { } fck
             ? StirrupBands(detail, m.Length, new ConcreteDesignParameters(fck))
-            : [(0, m.Length, detail.Stirrups.Spacing)];
-        // Uma faixa só: centrada, com a contagem do detalhamento. Com faixas de ponta, cada uma parte a s/2 do nó e a do meio
+            : [(detail.Faces.Start, m.Length - detail.Faces.End, detail.Stirrups.Spacing)];
+        // Uma faixa só: centrada, com a contagem do detalhamento. Com faixas de ponta, cada uma parte a s/2 da face do pilar (ou do nó, sem pilar) e a do meio
         // preenche o que sobra entre o último estribo de uma e o primeiro da outra: nenhum vão passa do passo da faixa.
         var sets = new List<(double X0, int Count, double Spacing)>();
         if (bands.Count == 1)
         {
             var (n, s) = (detail.Result.StirrupCount, bands[0].Spacing);
-            sets.Add((Math.Max(0, (m.Length - (n - 1) * s) / 2), n, s));
+            var rest = Math.Max(0, bands[0].To - bands[0].From - (n - 1) * s);
+            // Pilar numa ponta só (balanço): ali o primeiro estribo fica a até s/2 da face, e a sobra vai para a outra.
+            var first = (detail.Faces.Start > 0, detail.Faces.End > 0) switch
+            {
+                (true, false) => Math.Min(rest / 2, s / 2),
+                (false, true) => rest - Math.Min(rest / 2, s / 2),
+                _ => rest / 2,
+            };
+            sets.Add((bands[0].From + first, n, s));
         }
         else
         {
             static int Fill((double From, double To, double Spacing) band) => Math.Max(1, (int)Math.Ceiling((band.To - band.From) / band.Spacing - 1e-9));
             // As faixas das pontas têm o mesmo passo, o do detalhamento; a do meio é a outra.
             var middle = bands.MaxBy(x => x.Spacing);
-            var (left, right) = (-middle.Spacing / 2, m.Length + middle.Spacing / 2);
+            var (left, right) = (detail.Faces.Start - middle.Spacing / 2, m.Length - detail.Faces.End + middle.Spacing / 2);
             if (bands[0] != middle)
             {
                 var (n, s) = (Fill(bands[0]), bands[0].Spacing);
-                sets.Add((s / 2, n, s));
-                left = s / 2 + (n - 1) * s;
+                sets.Add((detail.Faces.Start + s / 2, n, s));
+                left = detail.Faces.Start + s / 2 + (n - 1) * s;
             }
 
             if (bands[^1] != middle)
             {
                 var (n, s) = (Fill(bands[^1]), bands[^1].Spacing);
-                right = m.Length - s / 2 - (n - 1) * s;
+                right = m.Length - detail.Faces.End - s / 2 - (n - 1) * s;
                 sets.Add((right, n, s));
             }
 
@@ -926,7 +934,7 @@ public sealed partial class ConcreteMemberDesigner
     /// Faixas de estribo da viga para o detalhamento: nas pontas o espaçamento do detalhamento (cortante máximo) e no
     /// meio o que basta para o maior cortante do trecho central (L/4 a 3L/4), pelo modelo do critério (17.4.2.2 ou 17.4.2.3) com o smáx do
     /// 18.3.3.2, em cm inteiros. A faixa da ponta vai até a última seção que pede menos que o espaçamento do meio, mais d
-    /// (fissura inclinada). Uma faixa só quando o meio não ganha nada.
+    /// (fissura inclinada). As faixas vão de face a face dos pilares. Uma faixa só quando o meio não ganha nada.
     /// shortcut: a lista de ferros conta os estribos com o espaçamento único (a favor da segurança); levar as faixas para
     /// a lista quando a tela de vigas mostrar faixas.
     /// </summary>
@@ -945,7 +953,8 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         var end = detail.Stirrups.Spacing;
-        var whole = new List<(double, double, double)> { (0, length, end) };
+        var (start, stop) = (detail.Faces.Start, length - detail.Faces.End);
+        var whole = new List<(double, double, double)> { (start, stop, end) };
         var middle = detail.Envelope.Where(p => p.X >= length / 4 - 1e-9 && p.X <= 3 * length / 4 + 1e-9).ToList();
         if (middle.Count == 0)
             return whole;
@@ -957,14 +966,14 @@ public sealed partial class ConcreteMemberDesigner
         var right = Math.Max(denser.Where(p => p.X > length / 2).Select(p => p.X - d).DefaultIfEmpty(length).Min(), length / 2);
         // Nenhum ponto pede o passo da ponta (o d daqui não desconta as vigas cruzadas): fica o do detalhamento, com a
         // contagem dele; o passo do meio com a contagem da ponta punha o último estribo além do nó.
-        if (left <= 1e-9 && right >= length - 1e-9)
+        if (left <= start + 1e-9 && right >= stop - 1e-9)
             return whole;
-        if (right - left < mid)
+        if (Math.Min(right, stop) - Math.Max(left, start) < mid)
             return whole;
         var bands = new List<(double, double, double)>();
-        if (left > 1e-9) bands.Add((0, left, end));
-        if (right - left > 1e-9) bands.Add((left, right, mid));
-        if (length - right > 1e-9) bands.Add((right, length, end));
+        if (left > start + 1e-9) bands.Add((start, left, end));
+        bands.Add((Math.Max(left, start), Math.Min(right, stop), mid));
+        if (stop - right > 1e-9) bands.Add((right, stop, end));
         return bands;
     }
 

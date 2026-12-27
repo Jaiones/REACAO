@@ -744,6 +744,16 @@ public class ConcreteBeamDetailTests
         foreach (var end in new[] { -0.2, 16.2 })
             Assert.Contains(sides, b => b.Points.Zip(b.Points.Skip(1)).Any(s => s.First.Y * s.Second.Y < 0 && Math.Abs(s.First.X - end) < 0.09 && Math.Abs(s.Second.X - end) < 0.09));
         Assert.DoesNotContain(ConcreteMemberDesigner.BarClashes(m, forces), c => c.Member < 10 && c.Mark == sides[0].Mark);
+
+        // Estribos só entre as faces dos pilares (20 cm de cada nó), o primeiro a até meio passo da face; antes iam
+        // de nó a nó e batiam nas barras do pilar (achado da montagem no Revit).
+        foreach (var id in new[] { 1, 2 })
+        {
+            var hoops = ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars.Where(b => b.Kind == RebarKind.Stirrup)
+                .SelectMany(b => Enumerable.Range(0, b.Count).Select(i => b.Points[0].X - 8 * (id - 1) + i * b.Spacing)).ToList();
+            Assert.InRange(hoops.Min(), 0.2, 0.2 + d.Stirrups.Spacing / 2 + 1e-9);
+            Assert.InRange(hoops.Max(), 7.8 - d.Stirrups.Spacing / 2 - 1e-9, 7.8);
+        }
     }
 
     [Theory]
