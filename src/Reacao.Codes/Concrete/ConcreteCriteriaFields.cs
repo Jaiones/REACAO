@@ -119,6 +119,12 @@ public static class ConcreteCriteriaKeys
 
     /// <summary>"true" = biela junto à estaca do bloco com a área alargada a 45° até a armadura; ausente = a da cabeça da estaca.</summary>
     public const string PileStrutSpread = "concrete.pileStrutSpread";
+
+    /// <summary>
+    /// Tempo requerido de resistência ao fogo (TRRF), em minutos: 30, 60, 90, 120 ou 180. Vigas, pilares e lajes são verificados
+    /// pela NBR 15200; ausente = sem verificação de incêndio.
+    /// </summary>
+    public const string FireMinutes = "concrete.fireMinutes";
 }
 
 /// <summary>
@@ -229,7 +235,16 @@ public static class ConcreteCriteriaFields
             new("Mede a tensão da biela junto à estaca no nível da armadura do bloco, com a área da estaca alargada a 45° (até 4 vezes) e braço de 0,85·d, como em Araújo (2021). Desligado: na cabeça da estaca, com a área dela. O limite da tensão é o mesmo da norma. Vale para todo o projeto e é lido do primeiro critério de concreto.",
                 "Measures the strut stress at the pile at the level of the cap reinforcement, with the pile area widened at 45° (up to 4 times) and a lever arm of 0.85·d, as in Araújo (2021). Off: at the pile head, with its own area. The stress limit is the code's in both cases. Project-wide, read from the first concrete criterion.",
                 new(Code, Edition, "22.3.2")));
-        var common = new[] { exposure, cover, rigorous, windSoil, pileStrut };
+        var fire = new CriteriaField(
+            ConcreteCriteriaKeys.FireMinutes,
+            new("Tempo exigido de resistência ao fogo (TRRF)", "Required fire resistance time", null),
+            CriteriaFieldKind.Number,
+            "min",
+            null,
+            new("30, 60, 90, 120 ou 180 minutos, conforme a NBR 14432 ou o corpo de bombeiros. Vazio: não verifica. Vigas e lajes pelas dimensões mínimas do método tabular; pilares pelo tempo de resistência do método analítico, com todas as faces expostas.",
+                "30, 60, 90, 120 or 180 minutes, from NBR 14432 or the fire authority. Empty: not checked. Beams and slabs by the minimum dimensions of the tabular method; columns by the resistance time of the analytical method, all faces exposed.",
+                new("ABNT NBR 15200", "2012", "8.2 e 8.3")));
+        var common = new[] { exposure, cover, rigorous, windSoil, pileStrut, fire };
         return role switch
         {
             MemberRole.Column => [.. common, Length(CriteriaKeys.BucklingY, "y"), Length(CriteriaKeys.BucklingZ, "z"), humidity, loadingAge, checkOnly],

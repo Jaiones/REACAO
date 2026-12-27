@@ -29,6 +29,7 @@ public static class PendingChecks
         "COBRIMENTO_PILAR_SOLO", // pilar enterrado no aterro: 45 mm de cobrimento nesse trecho, não conferido na barra do pilar
         "VIGA_ALAVANCA", // sapata de divisa: a viga alavanca tem os esforços, mas a seção não está na fundação
         "CORTANTE_PILAR_CIRCULAR",
+        Fire, // TRRF no critério e peça fora do alcance dos métodos da NBR 15200 que o programa faz
         CompositeSlabPunching, // laje mista com carga concentrada sem a força para a punção (N.3.1.4)
         CompositeSlabHogging, // laje mista contínua: armadura negativa e fissuração sobre o apoio (N.3.2.1.1)
         "VIGA_MISTA_OMISSOES", // viga mista sem o cisalhamento longitudinal da laje e sem a fissuração
@@ -58,6 +59,9 @@ public static class PendingChecks
         "COMPOSTA_SOLDA_SEM_DADOS", // solda intermitente sem trecho ou perna: trecho mínimo não conferido
         PreliminaryBaseNote, // base de apoio pré-dimensionada pelo programa, não gravada no modelo
     };
+
+    /// <summary>Incêndio pedido no critério e não verificado na barra (NBR 15200).</summary>
+    public const string Fire = "INCENDIO_NAO_VERIFICADO";
 
     /// <summary>Forças localizadas na alma e na mesa (5.7) não verificadas na barra.</summary>
     public const string LocalForcesUnchecked = "FORCAS_LOCALIZADAS_NAO_VERIFICADAS";

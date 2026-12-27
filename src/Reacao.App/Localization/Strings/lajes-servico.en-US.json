@@ -1,4 +1,10 @@
 {
+  "slabFire.title": "Fire situation (NBR 15200, tabular method): provided / minimum, in mm. c1 is the distance from the bar axis to the exposed face.",
+  "slabFire.col.table": "Table",
+  "slabFire.col.height": "h or topping",
+  "slabFire.col.rib": "Rib",
+  "slabFire.col.c1": "c1",
+  "slabFire.fails": "Fire, required time {0} min: utilization {1} from the NBR 15200 minimum dimensions; increase the cover or the thickness.",
   "slabService.title": "Solid slabs in service: deflection with Branson and creep (17.3.2.1, limit of Table 13.3) and crack width in the frequent combination (17.3.3.2, Table 13.4). Needs quasi-permanent and frequent combinations.",
   "slabService.col.deflection": "Deflection / limit (mm)",
   "slabService.col.factors": "Cracking · creep",

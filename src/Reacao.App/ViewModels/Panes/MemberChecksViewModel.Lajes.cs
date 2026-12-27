@@ -21,6 +21,9 @@ public sealed record DeckRow(string Slab, string Sheet, string Strips, string Sp
 /// <summary>Laje maciça em serviço: flecha e fissuras já formatadas (mm).</summary>
 public sealed record SlabServiceCheckRow(string Slab, string Deflection, string Factors, string Wk, string Status);
 
+/// <summary>Laje em situação de incêndio (NBR 15200): medidas e mínimos em mm, já formatados.</summary>
+public sealed record SlabFireCheckRow(string Slab, string Table, string Height, string Rib, string C1, string Status);
+
 /// <summary>Laje protendida: tensões da pior seção de uma situação (MPa), já formatadas.</summary>
 public sealed record PrestressCheckRow(string Slab, string Situation, string Combination, string Stresses, string Limits, string Utilization, string Status);
 
@@ -48,6 +51,30 @@ public sealed partial class MemberChecksViewModel
     public ObservableCollection<SlabServiceCheckRow> ServiceRows { get; } = [];
 
     public bool HasService => ServiceRows.Count > 0;
+
+    /// <summary>Incêndio das lajes (SlabChecks.Fire); a grade só aparece com o TRRF no critério.</summary>
+    public ObservableCollection<SlabFireCheckRow> FireRows { get; } = [];
+
+    public bool HasFire => FireRows.Count > 0;
+
+    private void FillFire(IReadOnlyList<SlabFireRow> rows)
+    {
+        FireRows.Clear();
+        string Pair(double have, double need) => $"{(have * 1000).ToString("0.#", _l.Culture)} / {(need * 1000).ToString("0.#", _l.Culture)}";
+        foreach (var r in rows)
+        {
+            var name = string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name;
+            FireRows.Add(r.Error is { } e ? new(name, "", "", "", "", e)
+                : new(name, r.Kind, Pair(r.Height, r.HeightNeeded), r.RibWidth is { } b ? Pair(b, r.RibWidthNeeded!.Value) : "", Pair(r.C1, r.C1Needed), _l[r.Ok ? "checks.status.Ok" : "checks.status.Fails"]));
+        }
+
+        OnPropertyChanged(nameof(HasFire));
+    }
+
+    /// <summary>Linhas do Status para as lajes que não atendem ou não foram verificadas em incêndio.</summary>
+    private IEnumerable<ElementStatusRow> FireStatus(IReadOnlyList<SlabFireRow> rows) => rows.Where(r => !r.Ok).Select(r => new ElementStatusRow(
+        string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name, _l["concrete.status.kind." + (r.Error is null ? "Fails" : "Note")], "LAJE_INCENDIO",
+        r.Error ?? _l.Format("slabFire.fails", r.Minutes, r.Utilization.ToString("0.00", _l.Culture)), null));
 
     /// <summary>Tensões das lajes protendidas (SlabChecks.Prestressed).</summary>
     public ObservableCollection<PrestressCheckRow> PrestressRows { get; } = [];
