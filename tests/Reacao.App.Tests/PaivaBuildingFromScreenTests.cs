@@ -13,6 +13,7 @@ namespace Reacao.App.Tests;
 // Meta da v1.0, etapa 1 (João, 26/12): o prédio de Paiva (UFRJ Macaé, 2023; arquivo único /mnt/project-files/v1/predio-paiva.reacao)
 // refeito como novato, só pela tela: gerador de prédio de concreto com a malha dos pórticos de contraventamento, nove níveis,
 // C25, pilar 20 × 50, viga 20 × 60, lajes, cargas, vento, cálculo, módulo Concreto e sapatas.
+[Trait("Parte", "longos")] // máquina própria no CI (ci.yml)
 public sealed class PaivaBuildingFromScreenTests : IDisposable
 {
     private readonly Shell _s = new();

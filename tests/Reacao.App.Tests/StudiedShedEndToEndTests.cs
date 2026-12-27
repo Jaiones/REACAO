@@ -10,6 +10,7 @@ namespace Reacao.App.Tests;
 // beiral 5 m, cumeeira 6 m): Estudar o galpão inteiro com V0 = 30 m/s, Usar a melhor opção (que já traz as ligações),
 // Calcular, Propor ligações do projeto e aprovar, Gerar sapatas e montar o memorial. Nada reprovado nem "não verificado"
 // em barras, ligações e fundações.
+[Trait("Parte", "longos")] // máquina própria no CI (ci.yml)
 public sealed class StudiedShedEndToEndTests : IDisposable
 {
     private readonly Shell _s = new();
