@@ -24,17 +24,17 @@ internal static class ConnectionSizer
     public static IReadOnlyList<string> Report(Document doc) => _last is { } last && last.Doc.IsValidObject && last.Doc.Equals(doc) ? last.Lines : [];
 
     /// <summary>Espera as peças das ligações e grava as medidas nelas; depois, corta na face do pilar as diagonais recém-criadas.</summary>
-    public static void Watch(Document doc, IReadOnlyList<RevitConnection> connections, IReadOnlyList<RevitBar> skewed)
+    public static void Watch(Document doc, IReadOnlyList<RevitConnection> connections, IReadOnlyList<RevitConnection> gussets, IReadOnlyList<RevitBar> skewed)
     {
         var pending = connections.Where(c => RevitConnectionSizes.Of(c).Count > 0).ToDictionary(c => c.Number);
-        if (connections.Count == 0 && skewed.Count == 0)
+        if (connections.Count == 0 && gussets.Count == 0 && skewed.Count == 0)
             return;
 
         var report = new List<string>();
         _last = (doc, report);
         if (connections.Where(c => !pending.ContainsKey(c.Number)).Select(c => $"{c.Number} ({c.Type})").ToList() is { Count: > 0 } without)
             report.Add($"Ligações com as medidas padrão do Revit, a acertar pelo memorial: {string.Join(", ", without)}.");
-        if (pending.Count == 0 && skewed.Count == 0)
+        if (pending.Count == 0 && gussets.Count == 0 && skewed.Count == 0)
             return;
 
         report.Add($"Medidas do Reação ainda por gravar em {pending.Count} ligação(ões): espere o Revit montar as peças.");
@@ -79,8 +79,10 @@ internal static class ConnectionSizer
             report[waiting] = $"{sized} ligação(ões) com as medidas do Reação.";
             if (skewed.Count > 0)
                 report.Add(Cut(doc, skewed));
+            if (gussets.Count > 0)
+                report.AddRange(GussetPieces.Create(doc, gussets));
             Steel(doc, connections, report);
-            report.AddRange(connections.Select(RevitConnectionSizes.Difference).OfType<string>().Distinct());
+            report.AddRange(connections.Concat(gussets).Select(RevitConnectionSizes.Difference).OfType<string>().Distinct());
         }
     }
 
@@ -91,10 +93,8 @@ internal static class ConnectionSizer
     private static void Steel(Document doc, IReadOnlyList<RevitConnection> connections, List<string> report)
     {
         var known = connections.ToDictionary(c => c.Number);
-        using var materials = new FilteredElementCollector(doc);
-        var named = materials.OfClass(typeof(Material)).Cast<Material>().ToList();
         var found = connections.Select(c => c.Texts.GetValueOrDefault("plate.steel")).OfType<string>().Distinct()
-            .ToDictionary(s => s, s => named.Find(m => RevitNames.MaterialKey(m.Name).Contains(RevitNames.MaterialKey(s)))?.Id);
+            .ToDictionary(s => s, s => MaterialOf(doc, s));
         if (found.Where(f => f.Value is null).Select(f => f.Key).ToList() is { Count: > 0 } missing)
             report.Add($"O projeto não tem o material {string.Join(", ", missing)}: as chapas ficaram com o do Revit.");
         using var collector = new FilteredElementCollector(doc);
@@ -124,6 +124,13 @@ internal static class ConnectionSizer
         }
 
         transaction.Commit();
+    }
+
+    /// <summary>O material do projeto com o nome deste aço; nulo quando não há.</summary>
+    internal static ElementId? MaterialOf(Document doc, string steel)
+    {
+        using var materials = new FilteredElementCollector(doc);
+        return materials.OfClass(typeof(Material)).Cast<Material>().FirstOrDefault(m => RevitNames.MaterialKey(m.Name).Contains(RevitNames.MaterialKey(steel)))?.Id;
     }
 
     /// <summary>Grava as medidas numa ligação com peças; devolve o problema, ou nulo.</summary>
@@ -298,12 +305,12 @@ internal static class ConnectionSizer
         }
     }
 
-    private static dynamic Make(string type, double x, double y, double z) => Activator.CreateInstance(Find($"Autodesk.AdvanceSteel.Geometry.{type}"), x, y, z)!;
+    internal static dynamic Make(string type, double x, double y, double z) => Activator.CreateInstance(Find($"Autodesk.AdvanceSteel.Geometry.{type}"), x, y, z)!;
 
-    private static IDisposable Begin(Document doc, string name) => (IDisposable)Activator.CreateInstance(Find("Autodesk.SteelConnectionsDB.FabricationTransaction"), doc, false, name)!;
+    internal static IDisposable Begin(Document doc, string name) => (IDisposable)Activator.CreateInstance(Find("Autodesk.SteelConnectionsDB.FabricationTransaction"), doc, false, name)!;
 
     /// <summary>O objeto do aço do Revit por trás da ligação ou da barra; só dentro de <see cref="Begin"/>.</summary>
-    private static dynamic? Open(Document doc, Element element)
+    internal static dynamic? Open(Document doc, Element element)
     {
         using var reference = new Reference(element);
         var id = SteelElementProperties.GetFabricationUniqueID(doc, reference);
@@ -312,9 +319,9 @@ internal static class ConnectionSizer
         return Find("Autodesk.AdvanceSteel.CADAccess.FilerObject").GetMethod("GetFilerObjectByHandle", [handle.GetType()])!.Invoke(null, [handle]);
     }
 
-    private static bool IsSteelFailure(Exception e) => e is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or TargetInvocationException or MissingMemberException or TypeLoadException
+    internal static bool IsSteelFailure(Exception e) => e is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or TargetInvocationException or MissingMemberException or TypeLoadException
         or InvalidOperationException or NullReferenceException or System.Runtime.InteropServices.ExternalException or Autodesk.Revit.Exceptions.ApplicationException;
 
-    private static Type Find(string type) => AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(type)).FirstOrDefault(t => t is not null)
+    internal static Type Find(string type) => AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(type)).FirstOrDefault(t => t is not null)
         ?? throw new TypeLoadException($"o Revit não carregou {type}");
 }

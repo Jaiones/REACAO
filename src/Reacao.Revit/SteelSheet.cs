@@ -299,7 +299,7 @@ public static partial class SteelSheet
         if (!roof)
         {
             view.SetCategoryHidden(new ElementId(BuiltInCategory.OST_StructuralFoundation), false);
-            Tag(doc, view, columns, BuiltInCategory.OST_StructuralColumnTags, "Reação Pilar", false, 0.5, warnings);
+            Tag(doc, view, columns, BuiltInCategory.OST_StructuralColumnTags, "Reação Pilar", false, 0.5, warnings, around: ModelReader.Pedestals(doc));
             Chain(doc, view, columns, corners, view.RightDirection, -view.UpDirection, warnings);
             Chain(doc, view, columns, corners, view.UpDirection, -view.RightDirection, warnings);
             return view;
@@ -538,7 +538,15 @@ public static partial class SteelSheet
 
         doc.Regenerate();
         view.Scale = 10;
-        Frame(doc, view, steel, lug is null ? [column] : [column, lug], corners, 14, warnings);
+        // De frente, o concreto em volta dos chumbadores: transparente, porque eles estão dentro dele.
+        var concrete = plan ? null : ModelReader.Pedestals(doc).FirstOrDefault(p => Under(p, from));
+        Frame(doc, view, steel, [column, .. new[] { lug, concrete }.OfType<FamilyInstance>()], corners, 14, warnings);
+        if (concrete is not null)
+        {
+            using var clear = new OverrideGraphicSettings();
+            view.SetElementOverrides(concrete.Id, clear.SetSurfaceTransparency(100));
+        }
+
         // A mesma base serve a vários pilares: o eixo de um deles não é dela.
         view.SetCategoryHidden(new ElementId(BuiltInCategory.OST_Grids), true);
         if (!plan)
@@ -715,15 +723,16 @@ public static partial class SteelSheet
     private static void Only(View view, List<FamilyInstance> shown)
     {
         var keep = shown.Select(b => b.Id).ToHashSet();
+        var numbers = shown.Select(b => BarNumbers.Of(b)).OfType<int>().ToHashSet();
         using var seen = new FilteredElementCollector(view.Document, view.Id);
         ElementId[] categories = [.. Categories.Append(BuiltInCategory.OST_StructConnections).Append(BuiltInCategory.OST_Floors).Append(BuiltInCategory.OST_Walls).Append(BuiltInCategory.OST_Stairs).Select(c => new ElementId(c))];
-        var strange = seen.WhereElementIsNotElementType().Where(e => e.Category is { } c && categories.Contains(c.Id) && e.CanBeHidden(view)
-            && !(e is StructuralConnectionHandler handler ? handler.GetSubelements().Count > 0 && handler.GetConnectedElementIds().All(keep.Contains) : keep.Contains(e.Id))).Select(e => e.Id).ToList();
+        var strange = seen.WhereElementIsNotElementType().Where(e => e.Category is { } c && (GussetPieces.IsPiece(e) ? BarNumbers.Of(e) is { } n && !numbers.Contains(n) : categories.Contains(c.Id)
+            && !(e is StructuralConnectionHandler handler ? handler.GetSubelements().Count > 0 && handler.GetConnectedElementIds().All(keep.Contains) : keep.Contains(e.Id))) && e.CanBeHidden(view)).Select(e => e.Id).ToList();
         if (strange.Count > 0)
             view.HideElements(strange);
     }
 
-    private static void Tag(Document doc, View view, List<FamilyInstance> bars, BuiltInCategory category, string own, bool markOnly, double at, List<string> warnings, bool below = false)
+    private static void Tag(Document doc, View view, List<FamilyInstance> bars, BuiltInCategory category, string own, bool markOnly, double at, List<string> warnings, bool below = false, IReadOnlyList<FamilyInstance>? around = null)
     {
         if (bars.Count == 0)
             return;
@@ -733,7 +742,10 @@ public static partial class SteelSheet
             var (from, to) = ModelReader.EndsOf(bar)!.Value;
             var run = InPlane(view, to) - InPlane(view, from);
             // O pilar visto em planta é o ponto do pé, e a etiqueta sai ao lado dele; na elevação, à direita. Na barra, acima da linha dela.
-            var beside = run.GetLength() < 0.1 * from.DistanceTo(to) ? (view.RightDirection * Paper(6) + view.UpDirection * Paper(8)) * view.Scale
+            // Com pilarete, acima do contorno dele, que cortaria o texto.
+            var stub = around?.FirstOrDefault(p => Under(p, from));
+            var clear = stub is null ? 0 : Corners(stub).Max(p => (p - from).DotProduct(view.UpDirection)) + Paper(5.5) * view.Scale;
+            var beside = run.GetLength() < 0.1 * from.DistanceTo(to) ? view.RightDirection * Paper(6) * view.Scale + view.UpDirection * Math.Max(Paper(8) * view.Scale, clear)
                 : category == BuiltInCategory.OST_StructuralColumnTags ? view.RightDirection * Paper(14) * view.Scale
                 : Above(run.Normalize());
             XYZ Above(XYZ along)
@@ -748,6 +760,9 @@ public static partial class SteelSheet
             FormSheet.Mark(doc, view, bar, type, from + (to - from) * at + beside, TagOrientation.Horizontal, warnings);
         }
     }
+
+    /// <summary>O pilarete é deste pilar, que chega à planta em <paramref name="at"/>.</summary>
+    private static bool Under(FamilyInstance pedestal, XYZ at) => Middle(Corners(pedestal)) is var c && new XYZ(c.X - at.X, c.Y - at.Y, 0).GetLength() < ModelReader.ToFeet(0.1);
 
     /// <summary>Contraventamento de fachada, e não de cobertura.</summary>
     private static bool Steep(FamilyInstance bar) => ModelReader.EndsOf(bar) is var (a, z) && Math.Abs((z - a).Normalize().Z) > 0.3;
@@ -888,7 +903,8 @@ public static partial class SteelSheet
     private static HashSet<BuiltInCategory> Parts(Document doc)
     {
         using var collector = new FilteredElementCollector(doc);
-        return collector.OfClass(typeof(StructuralConnectionHandler)).Cast<StructuralConnectionHandler>().SelectMany(h => h.GetSubelements()).Select(s => s.Category?.BuiltInCategory ?? BuiltInCategory.INVALID).ToHashSet();
+        return collector.OfClass(typeof(StructuralConnectionHandler)).Cast<StructuralConnectionHandler>().SelectMany(h => h.GetSubelements()).Select(s => s.Category?.BuiltInCategory ?? BuiltInCategory.INVALID)
+            .Concat(GussetPieces.All(doc).Select(p => p.Category.BuiltInCategory)).ToHashSet();
     }
 
     /// <summary>Lista nativa das peças de uma categoria das ligações: uma linha por tamanho, com a unidade própria, sem o arredondamento do projeto.</summary>

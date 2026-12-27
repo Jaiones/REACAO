@@ -19,7 +19,7 @@ internal static class SharedParameter
                 Insert(doc, id, name, description, spec, on);
                 break;
             }
-            catch (Autodesk.Revit.Exceptions.ApplicationException) when (attempt < 3)
+            catch (Exception e) when (attempt < 3 && e is (Autodesk.Revit.Exceptions.ApplicationException or System.Runtime.InteropServices.ExternalException))
             {
                 Thread.Sleep(200);
             }

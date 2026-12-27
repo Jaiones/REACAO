@@ -223,6 +223,42 @@ public class RevitJointsTests
             Math.Abs(x.Item1 - y.Item1) + Math.Abs(x.Item2 - y.Item2) + Math.Abs(x.Item3 - y.Item3) < 1e-9);
     }
 
+    /// <summary>
+    /// A cartela da mão-francesa que sai pelo lado aberto do U (banzo de baixo do galpão) fica perpendicular a ele e para na face de dentro da alma,
+    /// a 12,07 − 4,75 mm do eixo. O tipo do Revit só monta a chapa no plano das duas barras, que atravessaria a alma: ela vai com a forma.
+    /// </summary>
+    [Fact]
+    public void Gusset_inside_the_channel_goes_with_its_shape_and_the_one_in_the_plane_of_the_bars_does_not()
+    {
+        var steel = SteelGrades.All.First(g => g.Name == "ASTM A36").ToCoreMaterial();
+        Section Of(string name) => RevitExchange.ProfileOf(name)!.ToCoreSection();
+        StructuralModel Model(string chord, double x, double y)
+        {
+            var model = new StructuralModel();
+            var node = model.AddNode(1, 0, 0, 5);
+            model.AddMember(new Member(1, node, model.AddNode(2, 4, 0, 5), Of(chord), steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            model.AddMember(new Member(2, node, model.AddNode(3, x, y, 5.5), Of("L 50,80 x 3,17"), steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+            model.Connections = [Reacao.Connections.Model.BracingTemplates.Brace(model, 1, 1, 2, 1, new Reacao.Connections.Design.BraceLayout(2, 0.016, 0.050, 0.035, 0.008, 0, 0, 0.006))];
+            return model;
+        }
+
+        RevitConnection Sent(StructuralModel m) => Assert.Single(RevitPackage.FromJson(RevitJoints.AddTo(RevitExchange.Export(m).Package, m).ToJson()).Connections);
+        var gusset = Sent(Model("U 150 x 50 x 4,75", 0, 0.5)).Gusset!;
+        Assert.Equal(1, Math.Abs(gusset.Normal.X), 9);
+        var web = gusset.Contour.Min(p => p.Y);
+        Assert.Equal(-0.0073, web, 0.0001);
+        Assert.Equal((web, web), (gusset.WeldStart.Y, gusset.WeldEnd.Y), (a, b) => Math.Abs(a.Item1 - b.Item1) + Math.Abs(a.Item2 - b.Item2) < 1e-9);
+        Assert.InRange(Math.Abs(gusset.WeldStart.Z - gusset.WeldEnd.Z), 0.08, 0.137);
+
+        // No eixo da mão-francesa, a 45°.
+        var sent = Sent(Model("U 150 x 50 x 4,75", 0, 0.5));
+        Assert.Equal(sent.Values["bolt.at"] * Math.Sqrt(0.5), gusset.Bolts.Y, 1e-6);
+        // A ponta da cantoneira recua: 35 mm até o primeiro parafuso, que fica a meio passo do centro.
+        Assert.Equal(sent.Values["bolt.at"] - 0.025 - 0.035, gusset.Cut, 1e-6);
+
+        Assert.Null(Sent(Model("W 200 x 26,6", 0.5, 0)).Gusset);
+    }
+
     [Fact]
     public void Section_without_family_goes_with_its_contour()
     {
