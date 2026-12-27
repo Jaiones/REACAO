@@ -182,7 +182,7 @@ public static class SlabSheet
                 var axis = Axis(bar, Shown(bar.NumberOfBarPositions)).OrderBy(p => p.DotProduct(view.RightDirection + view.UpDirection)).ToList();
                 shown.Add((bar, axis[0], axis[^1]));
                 labels.Avoid(axis[0], axis[^1]);
-                Try(warnings, $"Dobra de {MarkOf(bar)}", () => Unfold(doc, view, bar, details, labels, warnings));
+                Try(warnings, $"Dobra de {MarkOf(bar)}", () => Unfold(doc, view, bar, details, warnings).ForEach(b => labels.Avoid(b.From, b.To)));
             }
 
             var tags = shown.OrderBy(b => b.From.DistanceTo(b.To)).Select(b =>
@@ -226,27 +226,26 @@ public static class SlabSheet
     }
 
     /// <summary>
-    /// A barra com perna ou gancho, desdobrada na planta em cima dela mesma: a que sobe na laje deita para cima ou para a esquerda, e a que desce, para
-    /// o outro lado, com a medida de cada trecho. De topo, a planta só mostraria o trecho reto.
+    /// A barra com perna ou gancho, desdobrada na planta em cima dela mesma: o que sobe na laje deita à esquerda do sentido dela, e o que desce, à
+    /// direita, com a medida de cada trecho. De topo, a planta só mostraria o trecho reto.
     /// </summary>
-    private static void Unfold(Document doc, View view, Rebar bar, RebarBendingDetailType details, Labels labels, List<string> warnings)
+    /// <returns>Papel que as medidas ocupam, de canto a canto; vazio na barra reta.</returns>
+    internal static List<(XYZ From, XYZ To)> Unfold(Document doc, View view, Rebar bar, RebarBendingDetailType type, List<string> warnings)
     {
         var axis = Axis(bar, Shown(bar.NumberOfBarPositions));
         var depth = Extent(axis, view.ViewDirection);
         if (depth < ModelReader.ToFeet(0.01))
-            return;
-        var runs = (axis[^1] - axis[0]).DotProduct(view.UpDirection);
-        var along = Math.Abs(runs) > Math.Abs((axis[^1] - axis[0]).DotProduct(view.RightDirection)) ? view.UpDirection : view.RightDirection;
+            return [];
+        // Na direção em que a barra corre: virado ao contrário, o desenho poria a perna na outra ponta.
+        var along = (InPlane(view, axis[^1]) - InPlane(view, axis[0])).Normalize();
         var left = view.ViewDirection.CrossProduct(along);
         // O Revit centra o desenho com as pernas; o trecho reto fica em cima da barra.
-        var (middle, straight) = (Middle(axis), Height(bar));
-        var off = middle.DotProduct(XYZ.BasisZ) - straight;
-        BendAlong(doc, view, bar, details, InPlane(view, middle) + left * off, along, warnings);
+        var (center, off, paper) = (InPlane(view, Middle(axis)), Middle(axis).Z - Height(bar), Paper(4) * view.Scale);
+        BendAlong(doc, view, bar, type, center + left * off, along, warnings, Shown(bar.NumberOfBarPositions));
         // A medida do trecho reto fica do lado de fora da dobra, no meio; as das pernas, além das pontas.
-        var (center, outer, half) = (InPlane(view, middle), left * (-Math.Sign(off) * Paper(4) * view.Scale), along * (Extent(axis, along) / 2));
-        labels.Avoid(center - along * (Paper(4) * view.Scale), center + along * (Paper(4) * view.Scale) + outer);
-        foreach (var end in new[] { 1, -1 })
-            labels.Avoid(center + half * end, center + (half + along * (Paper(4) * view.Scale)) * end + left * (Math.Sign(off) * depth));
+        var (outer, half) = (left * (-Math.Sign(off) * paper), along * (Extent(axis, along) / 2));
+        return [(center - along * paper, center + along * paper + outer),
+            .. new[] { 1, -1 }.Select(end => (center + half * end, center + (half + along * paper) * end + left * (Math.Sign(off) * depth)))];
     }
 
     /// <summary>Planta estrutural do nível, cortada logo acima da laje: os pilares que seguem aparecem cortados e as vigas, tracejadas.</summary>
