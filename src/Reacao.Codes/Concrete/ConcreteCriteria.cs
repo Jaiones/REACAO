@@ -75,6 +75,12 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Alcance mínimo do negativo na borda sem continuidade, fração de lx (prática de projeto).</summary>
     public double SlabEdgeReach { get; init; } = 0.20;
 
+    /// <summary>Gancho nas barras de baixo da laje em todo apoio de borda (<see cref="ConcreteCriteriaKeys.SlabBottomHooks"/>).</summary>
+    public bool SlabBottomHooks { get; init; }
+
+    /// <summary>Perna de 90° na ponta de dentro dos negativos da laje (<see cref="ConcreteCriteriaKeys.SlabTopLegs"/>).</summary>
+    public bool SlabTopLegs { get; init; } = true;
+
     /// <summary>
     /// Idade t0, em meses, da carga de longa duração na flecha diferida (17.3.2.1.2): com as parcelas em idades diferentes, a
     /// média ponderada pelas cargas, t0 = ΣPi·t0i/ΣPi. Sem o valor, a de <see cref="LoadingAge"/>.
@@ -285,6 +291,8 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             FullBottomBars = options.TryGetValue(ConcreteCriteriaKeys.FullBottomBars, out var fb) && fb == "true",
             SlabNegativeReach = Within(ConcreteCriteriaKeys.SlabNegativeReach, 0.1, 0.5, c.SlabNegativeReach),
             SlabEdgeReach = Within(ConcreteCriteriaKeys.SlabEdgeReach, 0.1, 0.5, c.SlabEdgeReach),
+            SlabBottomHooks = options.TryGetValue(ConcreteCriteriaKeys.SlabBottomHooks, out var hooks) && hooks == "true",
+            SlabTopLegs = !options.TryGetValue(ConcreteCriteriaKeys.SlabTopLegs, out var legs) || legs != "false",
         };
         double? Ratio(string key) => !options.TryGetValue(key, out var text) ? null
             : Number(key, text) is >= 100 and <= 5000 and var ratio ? ratio

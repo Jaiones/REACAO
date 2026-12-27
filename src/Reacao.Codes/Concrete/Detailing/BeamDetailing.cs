@@ -148,12 +148,13 @@ public static class BeamDetailing
                 select ((int, double, double)?)(k, phi, Sum(k, phi, room))).FirstOrDefault();
         }
 
-        // Primeiro até três grampos com as barras que já chegam ao apoio, nos cantos; só depois mais barras do vão até ele, que
-        // apertam com as do meio da face do pilar. Com 2 cm de sobra quando cabem, para os ganchos poderem recuar delas.
-        (toSupports, var spared) = (from spare in new[] { 0.02, 0 }
+        // Primeiro mais barras do vão até o apoio, com gancho, se assim nenhum grampo é preciso; senão, os grampos com as que já
+        // chegam, sem apertar o nó. Com 2 cm de sobra quando cabem, para os ganchos poderem recuar das barras do pilar.
+        (toSupports, var spared, _) = (from spare in new[] { 0.02, 0 }
             from n in Enumerable.Range(toSupports, bottom.Count - toSupports + 1)
-            where ends.All(e => Pins(e, n, spare) is not null)
-            select (n, spare)).FirstOrDefault((ends.Any(e => e.Support.Width > 0) ? bottom.Count : toSupports, 0));
+            let pins = ends.Select(e => Pins(e, n, spare)).ToList()
+            where pins.All(p => p is not null)
+            select (n, spare, Pins: pins.Sum(p => p!.Value.Count))).OrderBy(x => x.Pins > 0).FirstOrDefault((ends.Any(e => e.Support.Width > 0) ? bottom.Count : toSupports, 0, 0));
         bars.AddRange(Face(true, bottom, toSupports, x => Shifted(points, x, shift, p => p.MPositive)));
 
         // Face superior: negativas cortadas, duas corridas (porta-estribos); sem negativo, 2 φ 8 construtivas.

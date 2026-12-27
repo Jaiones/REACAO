@@ -80,18 +80,19 @@ public class BeamDetailingTests
     }
 
     [Fact]
-    public void Bottom_anchorage_takes_hairpins_then_more_bars_and_then_fails()
+    public void Bottom_anchorage_takes_more_bars_then_hairpins_and_then_fails()
     {
         // Pilar de 20 cm e 4 φ 8, duas no apoio: ancoram 1,01·0,166/0,187 = 0,89 cm² (0,7·ℓb = 0,187 m). Com V = 30 kN a biela
-        // pede 30/43,48 = 0,69 cm² (18.3.2.4-b) e nada falta; com 60 kN, 1,38 cm², um grampo por apoio; com 110 kN, 2,53 cm²,
-        // dois; com 330 kN (a_ℓ = 0,66·d), 5,01 cm², três não chegam (0,89 + 3,93 com φ 12,5),
-        // e mais uma barra vai ao apoio com eles; com 600 kN, nada resolve.
+        // pede 30/43,48 = 0,69 cm² (18.3.2.4-b) e nada falta; com 60 kN, 1,38 cm², as quatro barras vão ao apoio (1,78 cm²), sem
+        // grampo, como no detalhamento usual (Carvalho e Figueiredo Filho, Cálculo e detalhamento de estruturas usuais de concreto
+        // armado, p. 237); com 110 kN, 2,53 cm², nem as quatro bastam: dois grampos por apoio; com 330 kN (a_ℓ = 0,66·d), 5,01 cm²,
+        // três não chegam (0,89 + 3,93 com φ 12,5), e mais uma barra vai ao apoio com eles; com 600 kN, nada resolve.
         BeamDetailingResult Run(double v) => BeamDetailing.Detail(L, 0.20, 0.50, 0.03, Envelope().Select(p => p with { MPositive = p.MPositive * 0.4, V = v }).ToList(),
             new AdoptedBars(4, 0.008), null, new(0.005, 0.10), new ConcreteDesignParameters(30), new EndSupport(0.10, 0.10), new EndSupport(0.10, 0.10));
         (int Bars, int Pins, bool Ok) At(double v) => Run(v) is var r ? (r.Bars.Where(x => x.Bottom && x.HookStart).Sum(x => x.Quantity), r.Hairpins.Where(p => p.AtStart).Sum(p => p.Count),
             r.Checks.Single(c => c.Id == "ANCORAGEM_APOIO").Ok) : default;
         Assert.Equal((2, 0, true), At(30));
-        Assert.Equal((2, 1, true), At(60));
+        Assert.Equal((4, 0, true), At(60));
         Assert.Equal((2, 2, true), At(110));
         Assert.Equal((3, 3, true), At(330));
         Assert.False(At(600).Ok);
@@ -710,10 +711,12 @@ public class ConcreteBeamDetailTests
     }
 
     [Fact]
-    public void TorsionSideBarsRunThroughTheInnerColumnAndCloseInAUAtTheEnds()
+    public void TorsionSideBarsRunStraightThroughTheInnerColumnAndHookAtTheEnds()
     {
         // Viga 20 × 60 de dois vãos de 8 m sobre três pilares 20 × 40, com 20 kN·m de torção: a armadura longitudinal de torção
-        // ancora nos apoios (NBR 6118:2023, 17.5.1.4.1 e 18.3.4). Antes as laterais paravam retas no nó, 7 cm depois da face.
+        // ancora nos apoios (NBR 6118:2023, 17.5.1.4.1 e 18.3.4). As laterais são retas de ponta a ponta, sem desvio no pilar do
+        // meio, como nas vigas de Carvalho e Figueiredo Filho (figs. 5.26 a 5.29, pp. 241 a 244), e dobram em gancho de 90° no
+        // pilar de extremidade; antes fechavam em U e desviavam das barras do pilar a 1:6.
         var m = new Reacao.Core.Model.StructuralModel();
         var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
         Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
@@ -740,9 +743,18 @@ public class ConcreteBeamDetailTests
                 Assert.True(area >= d.Torsion.Side - 1e-9, $"x = {x:0.0}: {area * 1e4:0.00} < {d.Torsion.Side * 1e4:0.00} cm²");
             }
 
-        // Nas pontas, um trecho transversal une as duas laterais a até 9 cm da face de fora do pilar (20 cm do nó).
+        // Um trecho reto só, no eixo da viga, e na ponta uma perna deitada de 8φ depois da dobra, a até 9 cm da face de fora do
+        // pilar (20 cm do nó).
+        foreach (var b in sides)
+        {
+            var legs = b.Points.Zip(b.Points.Skip(1)).Where(s => Math.Abs(s.First.X - s.Second.X) < 1e-9).ToList();
+            Assert.Equal(b.Points.Count - 2, legs.Count);
+            Assert.All(legs, s => Assert.Equal((b.BendDiameter + b.Diameter) / 2 + 8 * b.Diameter, (s.Second - s.First).Length, 9));
+            Assert.All(legs, s => Assert.True(Math.Min(Math.Abs(s.First.X + 0.2), Math.Abs(s.First.X - 16.2)) < 0.09));
+        }
+
         foreach (var end in new[] { -0.2, 16.2 })
-            Assert.Contains(sides, b => b.Points.Zip(b.Points.Skip(1)).Any(s => s.First.Y * s.Second.Y < 0 && Math.Abs(s.First.X - end) < 0.09 && Math.Abs(s.Second.X - end) < 0.09));
+            Assert.Equal(sides.Count(b => b.Points.Any(p => Math.Abs(p.X - end) < 0.09)), sides.Count(b => b.Points.Count(p => Math.Abs(p.X - end) < 0.09) == 2));
         Assert.DoesNotContain(ConcreteMemberDesigner.BarClashes(m, forces), c => c.Member < 10 && c.Mark == sides[0].Mark);
 
         // Estribos só entre as faces dos pilares (20 cm de cada nó), o primeiro a até meio passo da face; antes iam
