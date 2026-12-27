@@ -128,6 +128,15 @@ internal sealed class RebarWriter(Document doc)
                     created.Add((r, rebar));
             }
 
+            // O Revit aceita criar a barra que o pino do tipo não deixa dobrar, e ao regenerar ela fica sem eixo.
+            doc.Regenerate();
+            foreach (var bent in created.Where(c => c.Rebar.GetShapeDrivenAccessor().ComputeDrivingCurves().Count == 0).ToList())
+            {
+                _warnings.Add($"Armadura {bent.Source.Mark} {target.Name}: ficou de fora; o pino de dobramento do tipo \"{doc.GetElement(bent.Rebar.GetTypeId()).Name}\" não cabe na dobra dela.");
+                created.Remove(bent);
+                doc.Delete(bent.Rebar.Id);
+            }
+
             Hold(target, created);
             foreach (var (source, rebar) in kept.Concat(created).Where(k => k.Source.Count > 1))
                 RebarSheet.Try(_warnings, $"Armadura {source.Mark} {target.Name}, lugar das barras do conjunto", () => Spread(rebar, source));
@@ -306,7 +315,10 @@ internal sealed class RebarWriter(Document doc)
         doc.Regenerate();
     }
 
-    private sealed record Detail(ElementId Id, ElementId View, ElementId Type, XYZ Position, XYZ? Center, double Rotation, ElementId Rebar);
+    /// <param name="OnBar">Eixo da barra que aparece na planta da laje, com o desenho em cima dela; nulo nas outras folhas.</param>
+    private sealed record Detail(ElementId Id, ElementId View, ElementId Type, XYZ Position, XYZ? Center, double Rotation, ElementId Rebar, List<XYZ>? OnBar);
+
+    private static List<XYZ> ShownAxis(Rebar bar, View view) => RebarSheet.Axis(bar, SlabSheet.Shown(bar, view));
 
     /// <param name="Zone">Faixa de estribos, que é do conjunto e não se refaz só com a etiqueta.</param>
     private sealed record SheetTag(ElementId Id, ElementId View, ElementId Type, XYZ Head, TagOrientation Orientation, bool Leader, RebarPresentationMode? Mode, bool Zone, bool Shown, ElementId Rebar);
@@ -323,7 +335,8 @@ internal sealed class RebarWriter(Document doc)
         foreach (var detail in collector.OfCategory(BuiltInCategory.OST_RebarBendingDetails).WhereElementIsNotElementType().Where(RebarBendingDetail.IsBendingDetail))
         {
             if (RebarBendingDetail.GetHost(detail).ElementId is var rebar && rebars.Contains(rebar))
-                _details.Add(new(detail.Id, detail.OwnerViewId, detail.GetTypeId(), RebarBendingDetail.GetPosition(detail), CenterOf(detail), RebarBendingDetail.GetRotation(detail), rebar));
+                _details.Add(new(detail.Id, detail.OwnerViewId, detail.GetTypeId(), RebarBendingDetail.GetPosition(detail), CenterOf(detail), RebarBendingDetail.GetRotation(detail), rebar,
+                    IsSlab(rebar) ? ShownAxis((Rebar)doc.GetElement(rebar), (View)doc.GetElement(detail.OwnerViewId)) : null));
         }
 
         using var filter = new ElementClassFilter(typeof(IndependentTag));
@@ -345,8 +358,20 @@ internal sealed class RebarWriter(Document doc)
     public void RestoreDetails()
     {
         var centers = new List<(Element Detail, XYZ Center)>();
-        foreach (var (id, view, type, position, center, rotation, rebar) in _details)
+        foreach (var (id, view, type, position, center, rotation, rebar, onBar) in _details)
         {
+            // Na planta da laje o desenho anda com a barra.
+            if (onBar is not null && doc.GetElement(HeirOf(rebar) ?? rebar) is Rebar bar)
+            {
+                var axis = ShownAxis(bar, (View)doc.GetElement(view));
+                if (doc.GetElement(id) is not null && axis.Count == onBar.Count && axis.Zip(onBar).All(p => p.First.DistanceTo(p.Second) < ModelReader.ToFeet(0.001)))
+                    continue;
+                if (doc.GetElement(id) is not null)
+                    doc.Delete(id);
+                SlabSheet.Unfold(doc, (View)doc.GetElement(view), bar, (RebarBendingDetailType)doc.GetElement(type), _warnings);
+                continue;
+            }
+
             if (doc.GetElement(id) is { } detail)
             {
                 if (!RebarBendingDetail.GetPosition(detail).IsAlmostEqualTo(position))
@@ -392,9 +417,12 @@ internal sealed class RebarWriter(Document doc)
                 }
 
                 var view = (View)doc.GetElement(label.View);
+                // Na planta das lajes, como a folha a deixou: por cima do concreto e uma barra só, que na nova é a do meio.
+                if (IsSlab(heir))
+                    bar.SetUnobscuredInView(view, true);
                 if (label.Mode is { } mode && bar.CanApplyPresentationMode(view))
-                    bar.SetPresentationMode(view, mode);
-                RebarSheet.Tag(doc, view, bar, label.Type, label.Head, label.Orientation, _warnings, label.Leader, IsSlab(heir) ? SlabSheet.Shown(bar.NumberOfBarPositions) : 0);
+                    bar.SetPresentationMode(view, IsSlab(heir) ? RebarPresentationMode.Middle : mode);
+                RebarSheet.Tag(doc, view, bar, label.Type, label.Head, label.Orientation, _warnings, label.Leader, IsSlab(heir) ? SlabSheet.Shown(bar, view) : 0);
             }
         }
 
@@ -478,9 +506,9 @@ internal sealed class RebarWriter(Document doc)
                 rebar.ChangeTypeId(type.Id);
             using var layout = rebar.GetShapeDrivenAccessor();
             var spacing = ModelReader.ToFeet(r.Spacing);
-            // Se diminuiu, a barra da etiqueta pode deixar de existir e levá-la junto.
+            // Antes de mudar: a barra da etiqueta pode deixar de existir e levá-la junto.
             var slab = rebar.Document.GetElement(rebar.GetHostId()) is Floor floor && !ModelReader.IsFoundation(floor);
-            if (slab && r.Count < rebar.NumberOfBarPositions)
+            if (slab && r.Count != rebar.NumberOfBarPositions)
                 SlabSheet.Retag(rebar, r.Count);
             if (r.Count == 1 && rebar.NumberOfBarPositions > 1)
                 layout.SetLayoutAsSingle();

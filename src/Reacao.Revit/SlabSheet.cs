@@ -22,24 +22,54 @@ public static class SlabSheet
     internal static string Partition(Floor host, bool top) => $"{NameOf(host)} {(top ? "superior" : "inferior")}";
 
     /// <summary>A barra que o Revit mostra de um conjunto na apresentação "meio".</summary>
-    internal static int Shown(int count) => (count - 1) / 2;
+    private static int Shown(int count) => (count - 1) / 2;
+
+    /// <summary>A barra que aparece do conjunto na planta: a do meio, ou a escolhida pela folha.</summary>
+    internal static int Shown(Rebar bar, View view)
+    {
+        var middle = Shown(bar.NumberOfBarPositions);
+        return IsChosen(bar, view) ? Enumerable.Range(0, bar.NumberOfBarPositions).Where(i => !bar.IsBarHidden(view, i)).Append(middle).First() : middle;
+    }
+
+    private static bool IsChosen(Rebar bar, View view) => bar.CanApplyPresentationMode(view) && bar.GetPresentationMode(view) == RebarPresentationMode.Select;
+
+    /// <summary>Mostra só a barra <paramref name="index"/> do conjunto na planta.</summary>
+    private static void Show(Rebar bar, View view, int index)
+    {
+        if (!bar.CanApplyPresentationMode(view))
+            return;
+        if (index == Shown(bar.NumberOfBarPositions))
+        {
+            bar.SetPresentationMode(view, RebarPresentationMode.Middle);
+            return;
+        }
+
+        bar.SetPresentationMode(view, RebarPresentationMode.Select);
+        for (var i = 0; i < bar.NumberOfBarPositions; i++)
+            bar.SetBarHiddenStatus(view, i, i != index);
+    }
 
     /// <summary>
-    /// Passa as etiquetas das plantas para a barra que aparece com <paramref name="count"/> barras no conjunto: a etiqueta fica presa a
+    /// Passa as etiquetas das plantas para a barra que aparece com <paramref name="count"/> barras no conjunto, antes e depois de ele mudar: a etiqueta fica presa a
     /// uma barra e some quando o meio do conjunto passa para outra. Precisa de transação aberta.
     /// </summary>
     internal static void Retag(Rebar bar, int count)
     {
         var doc = bar.Document;
         var bars = bar.GetSubelements().Select(s => s.GetReference().ConvertToStableRepresentation(doc)).ToList();
-        var wanted = Shown(count);
-        if (wanted >= bars.Count)
-            return;
         using var filter = new ElementClassFilter(typeof(IndependentTag));
         foreach (var tag in bar.GetDependentElements(filter).Select(doc.GetElement).OfType<IndependentTag>().ToList())
         {
-            if (doc.GetElement(tag.OwnerViewId) is not ViewPlan view || !bar.CanApplyPresentationMode(view) || bar.GetPresentationMode(view) != RebarPresentationMode.Middle
+            if (doc.GetElement(tag.OwnerViewId) is not ViewPlan view || !bar.CanApplyPresentationMode(view) || bar.GetPresentationMode(view) is not (RebarPresentationMode.Middle or RebarPresentationMode.Select or RebarPresentationMode.All)
                 || tag.GetTaggedReferences() is not [var old] || bars.IndexOf(old.ConvertToStableRepresentation(doc)) is not (>= 0 and var index))
+                continue;
+            // Quando a quantidade muda, também à mão, o Revit troca a barra escolhida pela folha por todas; a do meio ele mantém.
+            if (count != bars.Count || bar.GetPresentationMode(view) == RebarPresentationMode.All)
+                bar.SetPresentationMode(view, RebarPresentationMode.Middle);
+            if (count > bars.Count)
+                continue;
+            var wanted = IsChosen(bar, view) ? Shown(bar, view) : Shown(count);
+            if (wanted >= bars.Count)
                 continue;
             // A etiqueta segue a barra: anda com ela o tanto que uma está da outra.
             var axis = Axis(bar, index);
@@ -48,7 +78,7 @@ public static class SlabSheet
             // Quando a barra dela deixa de existir, o Revit a prende a outra sem a mover: longe demais, volta para o lado da barra.
             var across = view.ViewDirection.CrossProduct((axis[^1] - axis[0]).Normalize());
             var away = (tag.TagHeadPosition - axis[0]).DotProduct(across);
-            var (most, beside) = tag.HasLeader ? (Labels.Farthest, 10) : (6, 3);
+            var (most, beside) = tag.HasLeader ? (Labels.Farthest + 5, 10) : (6, 3);
             var lost = Math.Abs(away) > Paper(most) * view.Scale;
             if (index == wanted && !lost)
                 continue;
@@ -132,7 +162,7 @@ public static class SlabSheet
         bool IsTop(Rebar r) => Height(r) > Middle(OutlineOf((Floor)doc.GetElement(r.GetHostId()))).Z;
         var faces = new[] { (Top: false, Title: "Armadura inferior"), (Top: true, Title: "Armadura superior") }
             .Select(f => (f.Top, f.Title, Bars: rebars.Where(r => IsTop(r) == f.Top).ToList())).Where(f => f.Bars.Count > 0).ToList();
-        var (tag, slabTag) = (TagType(doc, "malha", warnings), SlabTag(doc, warnings));
+        var (tag, slabTag, details) = (TagType(doc, "malha", warnings), SlabTag(doc, warnings), DetailType(doc, warnings));
 
         var level = (Level)doc.GetElement(floors[0].LevelId);
         // A estrutura metálica no meio da de concreto e a que não veio do Reação sairiam por cima da planta.
@@ -147,6 +177,11 @@ public static class SlabSheet
             foreach (var category in new[] { BuiltInCategory.OST_Rebar, BuiltInCategory.OST_StructuralFoundation })
                 view.SetCategoryHidden(new ElementId(category), false);
             Only(doc, view, Partition(floors[0], top));
+            // Sem a hachura do concreto, que passa por baixo de cada número e etiqueta.
+            using var bare = new OverrideGraphicSettings();
+            bare.SetSurfaceForegroundPatternVisible(false).SetSurfaceBackgroundPatternVisible(false).SetCutForegroundPatternVisible(false).SetCutBackgroundPatternVisible(false);
+            foreach (var category in new[] { BuiltInCategory.OST_Floors, BuiltInCategory.OST_StructuralFraming })
+                view.SetCategoryOverrides(new ElementId(category), bare);
         }
 
         // Na maior escala que couber, lado a lado ou uma sobre a outra: em 1:50 o texto de uma laje pequena ocupa metade dela.
@@ -175,20 +210,22 @@ public static class SlabSheet
             var labels = new Labels(view, middle, floors.Select(f => LoopsOf(f)[0]), floors.SelectMany(f => LoopsOf(f).Skip(1)));
             Try(warnings, "Eixos em volta das etiquetas", () => labels.Avoid(GridsOf(doc, view)));
             var shown = new List<(Rebar Bar, XYZ From, XYZ To)>();
-            foreach (var bar in faces[i].Bars)
+            foreach (var (bar, index) in labels.Choose(faces[i].Bars))
             {
-                if (bar.CanApplyPresentationMode(view))
-                    bar.SetPresentationMode(view, RebarPresentationMode.Middle);
-                var axis = Axis(bar, Shown(bar.NumberOfBarPositions)).OrderBy(p => p.DotProduct(view.RightDirection + view.UpDirection)).ToList();
+                Show(bar, view, index);
+                var whole = Axis(bar, index);
+                var axis = whole.OrderBy(p => p.DotProduct(view.RightDirection + view.UpDirection)).ToList();
                 shown.Add((bar, axis[0], axis[^1]));
                 labels.Avoid(axis[0], axis[^1]);
+                labels.Avoid(Measures(view, whole, Height(bar)));
+                Try(warnings, $"Dobra de {MarkOf(bar)}", () => Unfold(doc, view, bar, details, warnings));
             }
 
             var tags = shown.OrderBy(b => b.From.DistanceTo(b.To)).Select(b =>
             {
                 var along = b.To - b.From;
                 var vertical = Math.Abs(along.DotProduct(view.UpDirection)) > Math.Abs(along.DotProduct(view.RightDirection));
-                return (b.From, b.To, Tag: Tag(doc, view, b.Bar, tag, InPlane(view, (b.From + b.To) / 2), vertical ? TagOrientation.Vertical : TagOrientation.Horizontal, warnings, index: Shown(b.Bar.NumberOfBarPositions)), Host: (Floor)doc.GetElement(b.Bar.GetHostId()));
+                return (b.From, b.To, Tag: Tag(doc, view, b.Bar, tag, InPlane(view, (b.From + b.To) / 2), vertical ? TagOrientation.Vertical : TagOrientation.Horizontal, warnings, index: Shown(b.Bar, view)), Host: (Floor)doc.GetElement(b.Bar.GetHostId()));
             }).ToList();
             var names = (slabTag is null ? [] : floors).Select(floor =>
             {
@@ -224,6 +261,51 @@ public static class SlabSheet
         }
     }
 
+    /// <summary>
+    /// A barra com perna ou gancho, desdobrada na planta em cima dela mesma: o que sobe na laje deita para cima ou para a esquerda, e o que desce, para
+    /// o outro lado, com a medida de cada trecho. De topo, a planta só mostraria o trecho reto.
+    /// </summary>
+    internal static void Unfold(Document doc, View view, Rebar bar, RebarBendingDetailType type, List<string> warnings)
+    {
+        var (index, straight) = (Shown(bar, view), Height(bar));
+        var axis = Axis(bar, index);
+        if (Extent(axis, view.ViewDirection) < Bent)
+            return;
+        // Na direção em que a barra corre: virado ao contrário, o desenho poria a perna na outra ponta.
+        var along = (InPlane(view, axis[^1]) - InPlane(view, axis[0])).Normalize();
+        // O Revit centra o desenho com as pernas; o trecho reto fica em cima da barra.
+        BendAlong(doc, view, bar, type, InPlane(view, Middle(axis)) + Rising(view, along) * (Middle(axis).Z - straight), along, warnings, index);
+    }
+
+    /// <summary>Desnível a partir do qual a barra é desenhada desdobrada, em pés.</summary>
+    private static readonly double Bent = ModelReader.ToFeet(0.01);
+
+    /// <summary>Para onde deita o que sobe na laje: o Revit desenha para o mesmo lado nos dois sentidos da barra.</summary>
+    private static XYZ Rising(View view, XYZ along) => view.ViewDirection.CrossProduct(along) * (along.DotProduct(view.RightDirection + view.UpDirection) < 0 ? -1 : 1);
+
+    /// <summary>Papel que as medidas do desenho da dobra ocupam, de canto a canto; vazio na barra reta.</summary>
+    /// <param name="straight">Altura do trecho reto.</param>
+    private static List<(XYZ From, XYZ To)> Measures(View view, List<XYZ> axis, double straight)
+    {
+        if (Extent(axis, view.ViewDirection) < Bent)
+            return [];
+        var along = (InPlane(view, axis[^1]) - InPlane(view, axis[0])).Normalize();
+        var (rising, center, paper) = (Rising(view, along), InPlane(view, Middle(axis)), Paper(1) * view.Scale);
+        // A do trecho reto fica no meio, do lado de fora da dobra; a de cada perna, além da ponta dela.
+        var outer = rising * (Math.Sign(straight - Middle(axis).Z) * 5 * paper);
+        var measures = new List<(XYZ From, XYZ To)> { (center - along * (4 * paper), center + along * (4 * paper) + outer) };
+        foreach (var (end, way) in new[] { (axis[0], -along), (axis[^1], along) })
+        {
+            var leg = axis.Where(p => (p - end).DotProduct(way) > -Paper(2) * view.Scale).Select(p => p.Z - straight).MaxBy(Math.Abs);
+            if (Math.Abs(leg) < Bent)
+                continue;
+            var tip = center + way * (Extent(axis, along) / 2) + rising * (leg / 2);
+            measures.Add((tip - rising * (2.5 * paper), tip + way * (4 * paper) + rising * (2.5 * paper)));
+        }
+
+        return measures;
+    }
+
     /// <summary>Planta estrutural do nível, cortada logo acima da laje: os pilares que seguem aparecem cortados e as vigas, tracejadas.</summary>
     internal static ViewPlan Plan(Document doc, Level level, double low, double high, string name, string title)
     {
@@ -256,6 +338,10 @@ public static class SlabSheet
         using var steel = new OverrideGraphicSettings();
         steel.SetProjectionLineColor(blue).SetCutLineColor(blue).SetProjectionLineWeight(2).SetCutLineWeight(2).SetDetailLevel(ViewDetailLevel.Coarse);
         view.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_Rebar), steel);
+        // O desenho da dobra cai em cima da barra: da mesma cor, os dois se leem como um só.
+        var bends = new ElementId(BuiltInCategory.OST_RebarBendingDetails);
+        if (view.IsCategoryOverridable(bends))
+            view.SetCategoryOverrides(bends, steel);
         return view;
     }
 
@@ -425,6 +511,7 @@ public static class SlabSheet
         private readonly List<Box> _slabs = slabs.Select(l => Around(view, middle, l)).ToList();
         private readonly List<Box> _openings = openings.Select(l => Around(view, middle, l)).ToList();
         private readonly List<Box> _bars = [];
+        private readonly List<Box> _measures = [];
         private readonly List<Box> _grids = [];
         private readonly List<Box> _bubbles = [];
         private readonly List<(IndependentTag Tag, Box Size, List<Place> Places)> _labels = [];
@@ -440,6 +527,33 @@ public static class SlabSheet
         private sealed record Place(Box Box, List<Box> Leader, double Alone);
 
         public void Avoid(XYZ from, XYZ to) => _bars.Add(Around(view, middle, [from, to]));
+
+        public void Avoid(List<(XYZ From, XYZ To)> measures) => _measures.AddRange(measures.Select(m => Around(view, middle, [m.From, m.To])));
+
+        /// <summary>A barra que aparece de cada conjunto: a do meio, se as medidas dela não caem sobre outra medida, barra, eixo ou abertura.</summary>
+        public List<(Rebar Bar, int Index)> Choose(List<Rebar> bars)
+        {
+            var options = bars.ConvertAll(bar =>
+            {
+                var (count, straight) = (bar.NumberOfBarPositions, Height(bar));
+                var indexes = !bar.CanApplyPresentationMode(view) ? [Shown(count)] : new[] { 4, 3, 5, 2, 6, 1, 7 }.Select(k => (count - 1) * k / 8).Distinct().ToList();
+                return indexes.ConvertAll(index =>
+                {
+                    var axis = Axis(bar, index);
+                    return (Index: index, Line: Around(view, middle, [axis[0], axis[^1]]), Measures: Measures(view, axis, straight).ConvertAll(m => Around(view, middle, [m.From, m.To])));
+                });
+            });
+            var chosen = RevitBarChoice.Pick(options.ConvertAll(o => o.Count),
+                (i, o) => o + options[i][o].Measures.Sum(m => 5 * _grids.Count(g => g.Touches(m, 0)) + 50 * _bubbles.Count(b => b.Touches(m, 0)) + 20 * _openings.Count(h => h.Touches(m, 0))),
+                (i, o, j, p) =>
+                {
+                    var (a, b) = (options[i][o], options[j][p]);
+                    return 100 * a.Measures.Sum(m => b.Measures.Count(n => n.Touches(m, 0.3))) + 20 * (a.Measures.Count(m => b.Line.Touches(m, 0)) + b.Measures.Count(m => a.Line.Touches(m, 0)))
+                        // Duas barras lado a lado quase na mesma linha parecem uma.
+                        + (a.Line.Width > a.Line.Height == b.Line.Width > b.Line.Height && a.Line.Touches(b.Line, 1.5) ? 20 : 0);
+                });
+            return bars.Select((bar, i) => (bar, options[i][chosen[i]].Index)).ToList();
+        }
 
         public void Avoid(List<(XYZ From, XYZ To, bool AtFrom, bool AtTo)> grids)
         {
@@ -574,10 +688,10 @@ public static class SlabSheet
         private double Alone(Box box, List<Box> leader, Box own)
         {
             var room = own.Holds(box, Beam) ? 0 : _slabs.Exists(s => s.Holds(box, Beam)) ? 80 : leader.Count > 0 && OnPaper(box) ? 60 : 400;
-            var crossed = 400 * _openings.Count(o => leader.Exists(p => o.Touches(p, 0))) + 10 * _bars.Count(b => leader.SkipLast(1).Any(p => b.Touches(p, 0.5)));
+            var crossed = 400 * _openings.Count(o => leader.Exists(p => o.Touches(p, 0))) + 10 * _bars.Count(b => leader.SkipLast(1).Any(p => b.Touches(p, 0.5))) + 100 * _measures.Count(m => leader.Exists(p => m.Touches(p, 0)));
             // Perto do cruzamento não se sabe qual das barras a linha aponta.
             var end = leader is [.., var on] ? 60 * Math.Max(0, _bars.Count(b => b.Touches(on, 2)) - 1) : 0;
-            return room + crossed + end + 400 * _openings.Count(o => o.Touches(box, 1)) + 100 * _bars.Count(b => b.Touches(box, 0.5))
+            return room + crossed + end + 400 * _openings.Count(o => o.Touches(box, 1)) + 100 * _bars.Count(b => b.Touches(box, 0.5)) + 300 * _measures.Count(m => m.Touches(box, 0.3))
                 + 60 * _grids.Count(g => g.Touches(box, 0.5)) + 300 * _bubbles.Count(b => b.Touches(box, 0.5));
         }
 

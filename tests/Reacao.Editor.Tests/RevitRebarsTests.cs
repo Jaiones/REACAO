@@ -87,6 +87,31 @@ public class RevitRebarsTests
     }
 
     [Fact]
+    public void Bars_of_one_mark_have_one_length()
+    {
+        // 41,2 + 987,2 cm arredondam para os mesmos 41 e 987 da outra, com 0,5 cm a mais no total; a perna está no fim.
+        var bar = new RebarPlacement("N6", RebarKind.Longitudinal, 0.0125, [new(0, 0, 0), new(9.872, 0, 0), new(9.872, 0, -0.412)], 0, 0, 0.0625);
+
+        var fitted = RevitRebars.Fitted(bar, [0.410, 9.869]);
+
+        Assert.Equal([9.869, 0.410], fitted.Points.Zip(fitted.Points.Skip(1), (p, q) => Math.Round((q - p).Length, 6)));
+        Assert.All(fitted.Points.Zip(bar.Points), p => Assert.InRange((p.First - p.Second).Length, 0, 0.003));
+        Assert.Same(bar, RevitRebars.Fitted(bar, [0.412, 9.872]));
+    }
+
+    [Fact]
+    public void Bar_outside_its_span_goes_to_the_span_that_holds_it()
+    {
+        static RevitBar Beam(int id, double from, double to) => new(id, RevitBarKind.Beam, new(from, 0, 3), new(to, 0, 3), new(0, 0, 1), "20x60", "C25") { Mark = "V110" };
+        var package = new RevitPackage { Bars = [Beam(1, 0, 2.9), Beam(2, 2.9, 7), Beam(3, 7, 8)] };
+        static RevitRebar Bar(double from, double to) => new(1, "N8", false, 0.0125, "CA-50", [new(from, 0, 2.7), new(to, 0, 2.7)], new(0, 1, 0));
+
+        Assert.Equal(2, RevitRebars.HostOf(package, Bar(4.55, 7.12)));
+        // A que começa no trecho dela fica nele.
+        Assert.Equal(1, RevitRebars.HostOf(package, Bar(2.4, 7.12)));
+    }
+
+    [Fact]
     public void Equal_beam_bars_out_of_step_become_one_set()
     {
         // Costela que desvia 2 cm numa ponta e 1 cm na outra, a do outro lado virada, e a mesma barra no sentido contrário; negativos fora de passo.
