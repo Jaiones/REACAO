@@ -193,6 +193,17 @@ public static partial class BracingTemplates
                     continue;
                 }
 
+                // Plano quase paralelo a uma das barras (até ~3°): ela não se corta, então o plano vira a face dela (λ = 1 para a,
+                // 0 para b), sem a lasca dela atravessar o plano da outra (galpão IBLab com a cortante na flecha, nós 114 e 194).
+                if (Math.Abs(Vector3.Dot(cut.G, Direction(a, node))) <= 0.05 && lam < 1 && Split(1) is { } faceA)
+                {
+                    (lam, cut) = (1, faceA);
+                }
+                else if (Math.Abs(Vector3.Dot(cut.G, Direction(b, node))) <= 0.05 && lam > 0 && Split(0) is { } faceB)
+                {
+                    (lam, cut) = (0, faceB);
+                }
+
                 // Com λ em 0 ou 1 o plano é a face de uma delas, paralela a ela: essa fica inteira.
                 foreach (var w in new[] { a, b }.Where(w => Math.Abs(Vector3.Dot(cut.G, Direction(w, node))) > 0.05))
                 {
