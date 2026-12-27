@@ -106,6 +106,10 @@ public class ConnectionGeneratorBaseAndSpliceTests
         Assert.Equal((2, 1, 2), (s.Node, s.MemberA, s.MemberB));
         Assert.Equal(0.0095, s.FlangePlate.Thickness, 1e-12); // t_f do CS 300 × 62
         Assert.Null(SpliceDesign.Check(model, s, 0, 50, 50).Problem);
+
+        // As duas barras na mesma peça: o perfil passa contínuo pelo nó e não leva emenda.
+        model.SetPiece(new MemberPiece("Pilar", [1, 2]));
+        Assert.IsType<ColumnBaseConnection>(Assert.Single(ConnectionGenerator.Generate(model, splices: true).Connections));
     }
 
     /// <summary>

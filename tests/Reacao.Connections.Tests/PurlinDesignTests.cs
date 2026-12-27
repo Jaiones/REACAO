@@ -300,6 +300,11 @@ public class PurlinDesignTests
         Assert.True(result.Trail!.Verdict!.Ok, string.Join("\n", result.Trail.All().Where(s => s.Verdict is { Ok: false }).Select(s => s.Title)));
         Assert.StartsWith("Ligação", result.Trail.Title);
         Assert.Empty(BracingTemplates.Generate(model, new ConnectionPreference()).Connections);
+
+        // Gravadas como uma peça só (terça contínua): nada a emendar.
+        model.Connections = [];
+        model.SetPiece(new MemberPiece("Terça", [1, 2]));
+        Assert.Empty(BracingTemplates.Generate(model, new ConnectionPreference(), new Shear(3, 2, 0.2)).Connections);
     }
 
     /// <summary>
