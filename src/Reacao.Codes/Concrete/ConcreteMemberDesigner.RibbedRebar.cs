@@ -38,7 +38,7 @@ public sealed partial class ConcreteMemberDesigner
             return null;
         // Negativos como na maciça, com a área por nervura espalhada no entre-eixo.
         var top = asTopPerRib > 0 ? SlabRebars(model, plateId, (0, 0, asTopPerRib / s, asTopPerRib / s), moments, neighbours) : null;
-        var criteria = ConcreteCriteria.ForSlabs(model);
+        var criteria = ConcreteCriteria.ForSlab(model, plate);
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
         var list = top is null ? [] : top.Bars.Where(b => b.Mark.StartsWith("N3", StringComparison.Ordinal) || b.Mark.StartsWith("N4", StringComparison.Ordinal)).ToList();
 

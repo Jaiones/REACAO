@@ -60,7 +60,7 @@ public sealed partial class LibraryRow(double diameter, bool beam, bool column, 
 /// <summary>Linha de um pavimento: f_ck em MPa e cobrimento em mm. Em branco não muda; a dica mostra o que vale.</summary>
 public sealed partial class LevelRow : ObservableObject
 {
-    private readonly (string, string, string, string, string) _loaded;
+    private readonly (string, string, string, string, string, string) _loaded;
 
     public LevelRow(ConcreteLevel level, ModelDocument d, Localizer l)
     {
@@ -70,7 +70,9 @@ public sealed partial class LevelRow : ObservableObject
         var (beams, columns) = (level.Beams.Select(id => d.Members[id].Material), level.Columns.Select(id => d.Members[id].Material));
         (BeamFck, ColumnFck, SlabFck) = (Text(ConcreteLevelEdits.Fck(beams)), Text(ConcreteLevelEdits.Fck(columns)), Text(ConcreteLevelEdits.Fck(level.Slabs.Select(id => d.Plates[id].Material))));
         (BeamCover, ColumnCover) = (Text(ConcreteLevelEdits.OwnCover(d, level.Beams), 1000), Text(ConcreteLevelEdits.OwnCover(d, level.Columns), 1000));
+        SlabCover = Text(ConcreteLevelEdits.SlabCover(d, level, out var mixedSlabs), 1000);
         MixedHint = Hint(true);
+        SlabCoverHint = Hint(mixedSlabs);
         (BeamCoverHint, ColumnCoverHint) = (Hint(ConcreteLevelEdits.MixedCover(d, level.Beams)), Hint(ConcreteLevelEdits.MixedCover(d, level.Columns)));
         _loaded = Values;
     }
@@ -91,13 +93,16 @@ public sealed partial class LevelRow : ObservableObject
 
     public string ColumnCoverHint { get; }
 
+    public string SlabCoverHint { get; }
+
     [ObservableProperty] private string _beamFck = "";
     [ObservableProperty] private string _columnFck = "";
     [ObservableProperty] private string _slabFck = "";
     [ObservableProperty] private string _beamCover = "";
     [ObservableProperty] private string _columnCover = "";
+    [ObservableProperty] private string _slabCover = "";
 
-    private (string, string, string, string, string) Values => (BeamFck, ColumnFck, SlabFck, BeamCover, ColumnCover);
+    private (string, string, string, string, string, string) Values => (BeamFck, ColumnFck, SlabFck, BeamCover, ColumnCover, SlabCover);
 
     /// <summary>O que o usuário mudou na linha; nulo sem mudança. Valor fora da faixa gera <see cref="FormatException"/>.</summary>
     public ConcreteLevelChange? Change(string error)
@@ -119,7 +124,7 @@ public sealed partial class LevelRow : ObservableObject
         return new ConcreteLevelChange(Level)
         {
             BeamFck = Fck(BeamFck, _loaded.Item1), ColumnFck = Fck(ColumnFck, _loaded.Item2), SlabFck = Fck(SlabFck, _loaded.Item3),
-            BeamCover = Cover(BeamCover, _loaded.Item4), ColumnCover = Cover(ColumnCover, _loaded.Item5),
+            BeamCover = Cover(BeamCover, _loaded.Item4), ColumnCover = Cover(ColumnCover, _loaded.Item5), SlabCover = Cover(SlabCover, _loaded.Item6),
         };
     }
 }

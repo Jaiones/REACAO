@@ -35,7 +35,7 @@ public sealed partial class ConcreteMemberDesigner
     {
         if (model.Plates.FirstOrDefault(p => p.Id == plateId) is not { Kind: PlateKind.Slab } plate || !IsConcrete(plate.Material))
             return null;
-        var criteria = ConcreteCriteria.ForSlabs(model);
+        var criteria = ConcreteCriteria.ForSlab(model, plate);
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
 
         var frame = Frame(plate);
@@ -220,7 +220,7 @@ public sealed partial class ConcreteMemberDesigner
                 var (far0, far1) = parallelToY ? (rect.X0 + cover, rect.X1 - cover) : (rect.Y0 + cover, rect.Y1 - cover);
                 var inner = Math.Clamp(line + inward * Math.Max(criteria.SlabEdgeReach * lx, Diagram(parallelToY, line, s0, s1, inward, phi, rect)), far0, far1);
                 var bar = Bar("N4", phi, parallelToY, Math.Min(outer, inner), Math.Max(outer, inner), s0 + cover, z, n, layer.Spacing);
-                var leg = h - 2 * cover - phi;
+                var leg = z + h / 2 - cover - phi / 2; // até o cobrimento de baixo, também na segunda camada
                 var hookAt = inward > 0 ? bar.Points[0] : bar.Points[1];
                 var free = inward > 0 ? bar.Points[1] : bar.Points[0];
                 list.Add(bar with { Points = [hookAt - ez * leg, hookAt, free] });
@@ -246,7 +246,7 @@ public sealed partial class ConcreteMemberDesigner
                 var first = list.Count;
                 Mesh("N5", layer, alongX, z, SlabDetailing.SupportExtension);
                 // Nas bordas livres a barra vira para baixo (gancho de 90°), para ancorar junto do pilar do canto.
-                var leg = ez * (h - 2 * cover - layer.Diameter);
+                var leg = ez * (z + h / 2 - cover - layer.Diameter / 2);
                 for (var i = first; i < list.Count; i++)
                     if (list[i].Mark == "N5")
                         list[i] = list[i] with { Points = [list[i].Points[0] - leg, .. list[i].Points, list[i].Points[^1] - leg] };

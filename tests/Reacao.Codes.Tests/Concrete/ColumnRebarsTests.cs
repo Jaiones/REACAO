@@ -1,6 +1,7 @@
 using Reacao.Catalogs;
 using Reacao.Catalogs.Sections;
 using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using Xunit;
@@ -147,6 +148,12 @@ public class ColumnRebarsTests
         Assert.Equal(Math.Max(0.4519 * Math.Min(1, detail.RequiredArea / detail.Bars.Area), 0.3 * 0.4519), check.Required, 3);
         Assert.Equal(height - 0.0725, check.Provided, 9);
         Assert.Equal(ok, check.Ok);
+        // O ajuste automático parte da altura que ancora: a menor de 5 em 5 cm a partir da gravada.
+        model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(6, 0.012) }];
+        var starters = ConcreteMemberDesigner.StarterHeight(model, model.Foundations[0], new Forces());
+        Assert.Equal(check.Required + 0.0225, starters, 9);
+        var resized = FoundationDesigner.Resize(model.Foundations[0] with { A = 0.6, B = 0.8 }, _ => [new("ELS", false, 10), new("ELU", true, 14)], _ => (0, 0), starters: starters).After;
+        Assert.True(resized.H >= 0.05 + starters - 1e-9 && (resized.H == height || resized.H < 0.10 + starters));
         // Sem fundação no pé, nada a conferir.
         Assert.DoesNotContain(ConcreteMemberDesigner.DetailColumn(Model(new RectangleSection(0.20, 0.40).ToCoreSection()), 1, new Forces())!.Checks, x => x.Id == "ANCORAGEM_FUNDACAO");
     }

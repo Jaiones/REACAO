@@ -42,6 +42,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Cobrimento das lajes, m; 0 = Tabela 7.2; nulo = o de <see cref="Cover"/>.</summary>
     public double? SlabCover { get; init; }
 
+    /// <summary>Cobrimento das lajes por cota do pavimento (<see cref="ConcreteCriteriaKeys.SlabLevelCovers"/>), m.</summary>
+    public IReadOnlyList<(double Z, double Cover)>? SlabLevelCovers { get; init; }
+
     /// <summary>Espaçamento dos estribos (vigas e pilares): múltiplo, mínimo e máximo do escritório.</summary>
     public Detailing.SpacingRule StirrupSpacing { get; init; } = new();
 
@@ -105,12 +108,15 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// Critério que vale para as lajes, que não têm critério próprio: o primeiro de concreto do modelo, com o cobrimento das
     /// lajes no lugar do das barras. O padrão se não houver ou estiver inválido.
     /// </summary>
-    public static ConcreteCriteria ForSlabs(StructuralModel model)
+    /// <param name="z">Cota da laje, m: vale o cobrimento do pavimento dela, se houver. Nula = o do projeto.</param>
+    public static ConcreteCriteria ForSlabs(StructuralModel model, double? z = null)
     {
         try
         {
             var c = model.DesignCriteria.FirstOrDefault(c => c.Material is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete)?.Options is { } o
                 ? FromOptions(o) : Default;
+            if (z is { } at && c.SlabLevelCovers?.Where(l => Math.Abs(l.Z - at) <= 0.05).OrderBy(l => Math.Abs(l.Z - at)).FirstOrDefault() is { Cover: > 0 } own)
+                return c with { Cover = own.Cover };
             return c.SlabCover is { } s ? c with { Cover = s > 0 ? s : null } : c;
         }
         catch (FormatException)
@@ -118,6 +124,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             return Default;
         }
     }
+
+    /// <summary>Critério da laje: <see cref="ForSlabs(StructuralModel, double?)"/> na cota média dela.</summary>
+    public static ConcreteCriteria ForSlab(StructuralModel model, Plate plate) => ForSlabs(model, plate.Outline.Average(p => p.Z));
 
     /// <summary>Critério efetivo da barra: o do critério com os ajustes da própria barra por cima.</summary>
     public static ConcreteCriteria For(StructuralModel model, Member member) =>
@@ -187,6 +196,13 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
                 throw new FormatException($"\"{ConcreteCriteriaKeys.SlabCover}\" deve ser maior que zero, em metros, ou 0 para a Tabela 7.2.");
             c = c with { SlabCover = cover };
         }
+        if (options.TryGetValue(ConcreteCriteriaKeys.SlabLevelCovers, out var lc))
+            c = c with
+            {
+                SlabLevelCovers = [.. lc.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(entry => entry.Split(':') is [var z, var v]
+                    && Number(ConcreteCriteriaKeys.SlabLevelCovers, v) is > 0 and < 1 and var cover ? (Number(ConcreteCriteriaKeys.SlabLevelCovers, z), cover)
+                    : throw new FormatException($"\"{ConcreteCriteriaKeys.SlabLevelCovers}\" deve ser \"cota:cobrimento\" em metros, separados por \";\"."))],
+            };
         if (options.TryGetValue(ConcreteCriteriaKeys.PileStrutSpread, out var ps))
             c = c with { PileStrutSpread = ps == "true" };
         if (options.TryGetValue(ConcreteCriteriaKeys.WindSoilIncrease, out var w))

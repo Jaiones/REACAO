@@ -189,9 +189,9 @@ public static partial class SlabChecks
         if (set.Model is null)
             return rows;
         var ultimate = new ResultDesignForces(set).Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
-        var cover = Criteria(document).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
         foreach (var plate in document.Plates.Where(p => p.Kind == PlateKind.Slab && p.Tendons is { Count: > 0 } && Reacao.Codes.Concrete.ConcreteMemberDesigner.IsConcrete(p.Material)))
         {
+            var cover = Criteria(document, plate).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
             if (Fck(plate.Material) is not { } fck)
                 continue;
             var concrete = new ConcreteDesignParameters(fck);
@@ -315,10 +315,10 @@ public static partial class SlabChecks
         if (set.Model is null)
             return rows;
         var stresses = Prestressed(document, set);
-        var criteria = Criteria(document);
         Reacao.Solver.IResultState? StateOf(string name, ResultKind kind) => set.States.FirstOrDefault(s => s.Name == name && s.Kind == kind)?.State;
         foreach (var plate in document.Plates.Where(p => p.Kind == PlateKind.Slab && p.Tendons is { Count: > 0 } && Reacao.Codes.Concrete.ConcreteMemberDesigner.IsConcrete(p.Material)))
         {
+            var criteria = Criteria(document, plate);
             if (Fck(plate.Material) is not { } fck)
                 continue;
             var losses = plate.Tendons!.GroupBy(t => t.LoadCase).ToDictionary(g => g.Key, g => g.Max(t => t.LongTermLosses));
@@ -386,10 +386,10 @@ public static partial class SlabChecks
         if (set.Model is null)
             return rows;
         var ultimate = PrestressedUltimate(document, set);
-        var cover = Criteria(document).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
         Reacao.Solver.IResultState? StateOf(string name, ResultKind kind) => set.States.FirstOrDefault(s => s.Name == name && s.Kind == kind)?.State;
         foreach (var plate in document.Plates.Where(p => p.Kind == PlateKind.Slab && p.Tendons is { Count: > 0 } && Reacao.Codes.Concrete.ConcreteMemberDesigner.IsConcrete(p.Material)))
         {
+            var cover = Criteria(document, plate).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
             if (Fck(plate.Material) is not { } fck || plate.Tendons!.Min(t => t.Prestressing) != PrestressLevel.Partial)
                 continue;
             if (!document.Members.Any(m => document.EffectiveDesign(m).Role == MemberRole.Beam && OnPlane(plate, m.Start) && OnPlane(plate, m.End)))
@@ -410,7 +410,7 @@ public static partial class SlabChecks
                 var strips = new StripCuts(document, plate, shells, direction);
                 // Direção sem cabos: concreto armado, com o limite de wk pela agressividade.
                 var reinforced = designed[0].Reinforced;
-                var limit = reinforced ? BeamCracking.Limit(Criteria(document).Exposure) : PrestressedSlabCracking.PartialLimit;
+                var limit = reinforced ? BeamCracking.Limit(Criteria(document, plate).Exposure) : PrestressedSlabCracking.PartialLimit;
                 foreach (var combination in document.Combinations.Where(c => c.Kind == CombinationKind.ServiceFrequent))
                 {
                     if (StateOf(combination.Name, ResultKind.Combination) is not { } state)

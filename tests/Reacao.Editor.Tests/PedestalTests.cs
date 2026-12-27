@@ -84,6 +84,24 @@ public sealed class PedestalTests
     }
 
     [Fact]
+    public void Pedestal_bars_anchor_in_the_footing_with_the_hook()
+    {
+        // Conta da Testes para o galpão: φ12,5 em C25 com 60 kN numa face. fbd = 2,25·0,7·0,3·25^(2/3)/1,4 = 2,886 MPa,
+        // ℓb = (0,0125/4)·434,8/2,886 = 0,471 m; com gancho (α = 0,7) e As,calc/As,ef = (60/43,48)/(3·1,227) = 0,375:
+        // 0,124 m, abaixo do mínimo 0,3·ℓb = 0,141 m (9.4.2.5). Altura na sapata: 0,40 − 0,05 − 2·0,010 = 0,33 m.
+        // Ma no topo para T = 60 kN: z = 0,55 − 2·(0,05 + 0,005) − 0,0125 = 0,4275 e N favorável = 3,5475/1,2.
+        var f = Model(0.55, 0.43).Foundations[0];
+        var ma = (60 + 3.5475 / 1.2 / 2) * 0.4275;
+        var r = FoundationDesigner.Check(f, _ => [new("S", false, 0), new("U", true, 0, ma)], _ => (0, 0), pedestal: (0.6, false));
+        var check = r.Checks.Single(c => c.Id == "ANCORAGEM_PILARETE");
+        Assert.Equal(60, check.Trail.Symbols.Single(x => x.Name == "Tmáx").Value, 6);
+        var lb = 0.0125 / 4 * 500e3 / 1.15 / (2.25 * 0.7 * 0.3 * Math.Pow(25, 2.0 / 3) / 1.4 * 1000);
+        Assert.Equal(0.3 * lb, check.Trail.Symbols.Single(x => x.Name == "ℓb,nec").Value, 6);
+        Assert.Equal(0.3 * lb / 0.33, check.Utilization, 6);
+        Assert.True(check.Ok);
+    }
+
+    [Fact]
     public void Foundation_rebars_sit_below_the_pedestal_and_draw_its_bars()
     {
         var model = Model(0.55, 0.43);
