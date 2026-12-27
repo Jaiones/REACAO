@@ -27,6 +27,18 @@ public static class ConcreteCriteriaKeys
     /// <summary>Comprimento comercial da barra em m, de 6 a 15: a negativa única de dois vãos não passa dele; ausente = 12.</summary>
     public const string StockLength = "concrete.stockLength";
 
+    /// <summary>Múltiplo do comprimento das barras das vigas em m, até 0,5: a ponta livre se estende até ele; ausente = medida exata.</summary>
+    public const string BarLengthStep = "concrete.beam.barLengthStep";
+
+    /// <summary>
+    /// Menor folga em m entre as pontas dos negativos dos dois apoios de um vão para a barra virar uma por apoio, de 0,1
+    /// a 10; ausente = a barra necessária nos dois apoios corre o vão.
+    /// </summary>
+    public const string SplitNegatives = "concrete.beam.splitNegatives";
+
+    /// <summary>"true" = todas as barras de baixo da viga vão de apoio a apoio, sem corte pelo diagrama (18.3.2.3).</summary>
+    public const string FullBottomBars = "concrete.beam.fullBottomBars";
+
     /// <summary>Alcance mínimo do negativo entre duas lajes, em fração do maior lx, de 0,1 a 0,5; ausente = 0,25.</summary>
     public const string SlabNegativeReach = "concrete.slab.negativeReach";
 

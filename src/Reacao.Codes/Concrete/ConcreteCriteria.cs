@@ -60,6 +60,15 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Comprimento comercial da barra, m (<see cref="ConcreteCriteriaKeys.StockLength"/>).</summary>
     public double StockLength { get; init; } = 12;
 
+    /// <summary>Múltiplo do comprimento das barras das vigas, m; 0 = medida exata (<see cref="ConcreteCriteriaKeys.BarLengthStep"/>).</summary>
+    public double BarLengthStep { get; init; }
+
+    /// <summary>Folga a partir da qual o negativo do vão vira uma barra por apoio, m; nulo = corrida (<see cref="ConcreteCriteriaKeys.SplitNegatives"/>).</summary>
+    public double? SplitNegatives { get; init; }
+
+    /// <summary>Barras de baixo da viga sem corte (<see cref="ConcreteCriteriaKeys.FullBottomBars"/>).</summary>
+    public bool FullBottomBars { get; init; }
+
     /// <summary>Alcance mínimo do negativo entre lajes, fração de lx (prática de projeto).</summary>
     public double SlabNegativeReach { get; init; } = 0.25;
 
@@ -271,6 +280,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
         c = c with
         {
             StockLength = Within(ConcreteCriteriaKeys.StockLength, 6, 15, c.StockLength),
+            BarLengthStep = Within(ConcreteCriteriaKeys.BarLengthStep, 0, 0.5, 0),
+            SplitNegatives = options.ContainsKey(ConcreteCriteriaKeys.SplitNegatives) ? Within(ConcreteCriteriaKeys.SplitNegatives, 0.1, 10, 0) : null,
+            FullBottomBars = options.TryGetValue(ConcreteCriteriaKeys.FullBottomBars, out var fb) && fb == "true",
             SlabNegativeReach = Within(ConcreteCriteriaKeys.SlabNegativeReach, 0.1, 0.5, c.SlabNegativeReach),
             SlabEdgeReach = Within(ConcreteCriteriaKeys.SlabEdgeReach, 0.1, 0.5, c.SlabEdgeReach),
         };

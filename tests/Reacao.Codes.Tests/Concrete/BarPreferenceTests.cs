@@ -122,6 +122,8 @@ public sealed class BarPreferenceTests
     [InlineData(ConcreteCriteriaKeys.FixedCreep, "-1")]
     [InlineData(ConcreteCriteriaKeys.SlabCrackingMoment, "0.3")]
     [InlineData(ConcreteCriteriaKeys.StockLength, "4")]
+    [InlineData(ConcreteCriteriaKeys.BarLengthStep, "0.6")]
+    [InlineData(ConcreteCriteriaKeys.SplitNegatives, "0.05")]
     [InlineData(ConcreteCriteriaKeys.SlabNegativeReach, "0.05")]
     [InlineData(ConcreteCriteriaKeys.SlabEdgeReach, "0.6")]
     [InlineData(ConcreteCriteriaKeys.StrutAngle, "25")]

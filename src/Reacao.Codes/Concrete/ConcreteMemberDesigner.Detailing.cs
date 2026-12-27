@@ -117,7 +117,9 @@ public sealed partial class ConcreteMemberDesigner
             top ??= negative > 1e-6 ? Choose(negative, -1) : null;
             return new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups,
                 BeamDetailing.Detail(m.Length, b, h, cover, envelope, bottom, top, stirrups, concrete,
-                    ColumnSupport(model, m, m.Start, forces), ColumnSupport(model, m, m.End, forces), cross.Bottom, cross.Top, criteria.Aggregate, criteria.StrutAngle)) { StirrupSpacing = criteria.StirrupSpacing, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate };
+                    ColumnSupport(model, m, m.Start, forces), ColumnSupport(model, m, m.End, forces), cross.Bottom, cross.Top, criteria.Aggregate, criteria.StrutAngle,
+                    // A folga nunca fica menor que dois arredondamentos: as duas pontas ainda se estendem (BeamRebars).
+                    criteria.SplitNegatives is { } gap ? Math.Max(gap, 2 * criteria.BarLengthStep) : null, criteria.FullBottomBars)) { StirrupSpacing = criteria.StirrupSpacing, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate };
         }
         catch (ArgumentException)
         {
