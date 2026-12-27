@@ -14,6 +14,9 @@
     <!-- Pacotes NuGet (10.5): só as bibliotecas da API ligam IsPackable; a versão sai daqui e da tag na publicação. -->
     <VersionPrefix>0.4.0</VersionPrefix>
     <IsPackable>false</IsPackable>
+    <!-- As contas ficam otimizadas também em Debug (o padrão do Visual Studio): sem isso, calcular demora o triplo. A
+         interface segue sem otimização, para depurar. -->
+    <Optimize Condition="'$(MSBuildProjectName)' == 'Reacao.Core' or '$(MSBuildProjectName)' == 'Reacao.Solver' or '$(MSBuildProjectName)' == 'Reacao.Codes' or '$(MSBuildProjectName)' == 'Reacao.Editor' or '$(MSBuildProjectName)' == 'Reacao.Connections'">true</Optimize>
     <PackageProjectUrl>https://github.com/Jaiones/REACAO</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>análise estrutural;structural analysis;NBR;FEM</PackageTags>

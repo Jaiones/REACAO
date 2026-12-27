@@ -495,6 +495,17 @@ internal sealed class ShellMatrices : IShellMatrices
         }
     }
 
+    /// <summary>O mesmo com (Nx, Ny, Nxy) de cada nó em sequência.</summary>
+    public void GeometricIntegrals(ReadOnlySpan<double> atNodes, double[,] g)
+    {
+        var basis = GeometricBasis();
+        Array.Clear(g);
+        for (var t = 0; t < 12; t++)
+        {
+            Add(g, basis[t], atNodes[t]);
+        }
+    }
+
     private static void Add(double[,] g, double[,] term, double factor)
     {
         for (var i = 0; i < 4; i++)

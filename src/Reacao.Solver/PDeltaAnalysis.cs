@@ -209,9 +209,15 @@ public static class PDeltaAnalysis
         // ele não converge depressa.
         Linear.Cholesky? nearby = null, ordering = null;
         AnalysisResult? result = null;
-        var summed = limited.Count == 0 && !oneSided && model.Solids.Count == 0
-            ? SummedFirstOrder(model, linearTerms) : null;
-        if (summed is { } sum)
+        var common = limited.Count == 0 && !oneSided && model.Solids.Count == 0 ? CommonFactor(model, linearTerms) : null;
+        var predictor = common is null ? null : factors?.Predictor(model, loadCase, data, common);
+        var predicted = predictor?.Predict(data, linearTerms!, tolerance);
+        var summed = common is null || predicted is not null ? null : SummedFirstOrder(model, linearTerms!, common);
+        if (predicted is not null)
+        {
+            nearby = predicted.Factor;
+        }
+        else if (summed is { } sum)
         {
             // 1ª ordem linear: o esforço normal da combinação é a soma dos casos, e a fatoração deles é a de partida.
             nearby = sum.Factor;
@@ -236,11 +242,11 @@ public static class PDeltaAnalysis
         }
 
         var firstOrder = result;
-        var axial = summed?.Axial ?? AxialForces(model, result!);
-        var membrane = summed?.Membrane ?? ShellMembrane(model, result!);
+        var axial = predicted?.Axial ?? summed?.Axial ?? AxialForces(model, result!);
+        var membrane = predicted?.Membrane ?? summed?.Membrane ?? ShellMembrane(model, result!);
         var solids = result is null ? null : SolidStresses(model, result);
-        var membraneNodes = summed?.MembraneNodes ?? ShellMembraneNodes(model, result!);
-        double[]? start = null;
+        var membraneNodes = predicted?.MembraneNodes ?? summed?.MembraneNodes ?? ShellMembraneNodes(model, result!);
+        var start = predicted?.Start;
         var shared = factors ?? new LinearStaticAnalysis.FactorCache();
         // Barras só de tração frouxas que a flambagem esticaria (corrente de terça, X): mantidas ligadas (PDELTA_TIRANTES_MANTIDOS).
         var held = new HashSet<int>();
@@ -304,6 +310,7 @@ public static class PDeltaAnalysis
             var next = AxialForces(model, result);
             var nextMembrane = ShellMembrane(model, result);
             var nextSolids = SolidStresses(model, result);
+            var usedNodes = membraneNodes;
             membraneNodes = ShellMembraneNodes(model, result);
             static double[] Components(SolidStress s) => new[] { s.Sx, s.Sy, s.Sz, s.Sxy, s.Syz, s.Szx };
             var solidScale = nextSolids?.Values.SelectMany(Components).Select(Math.Abs).DefaultIfEmpty(0).Max() ?? 0.0;
@@ -329,11 +336,16 @@ public static class PDeltaAnalysis
                 return change <= Math.Max(1e-3 * tolerance * forces, 1e-14 * model.Members.Select(m => m.Material.ElasticModulus * m.Section.Area).DefaultIfEmpty(0).Min());
             }
 
+            var (usedAxial, usedMembrane) = (axial, membrane);
             axial = next;
             membrane = nextMembrane;
+            // Rotação travada: a trava depende da própria rigidez, e a comparação entre combinações não vale.
+            bool Covered() => predicted is not null && !result.Diagnostics.Any(d => d.Code == "ROTACOES_TRAVADAS")
+                && predictor!.Stability.Covers(loadCase, data, shared, predicted.Factor, usedAxial, usedMembrane, usedNodes);
             var converged = sameSet && (change <= tolerance * scale || scale == 0 || Settled()) && solidChange <= Math.Max(tolerance, 1e-9) * Math.Max(solidScale, double.Epsilon);
             if (converged && refinedWith is not null
-                && !(snapshot.Stiffness.Size >= LargeSystem && Linear.Definiteness.Confirm(snapshot.Stiffness, refinedWith)))
+                && !(snapshot.Stiffness.Size >= LargeSystem
+                    && (Covered() || Linear.Definiteness.Confirm(snapshot.Stiffness, refinedWith))))
             {
                 // O refinamento não enxerga a flambagem que a carga não excita (pilar perfeito acima da carga crítica):
                 // a iteração que convergiu só vale se a rigidez for positiva definida; se isso não se confirmar (ou se o sistema for
@@ -434,21 +446,13 @@ public static class PDeltaAnalysis
     }
 
     /// <summary>
-    /// Esforço normal das barras e de membrana das cascas (no centro e nos nós) de 1ª ordem pela soma dos casos
-    /// lineares, e a fatoração comum a eles; nulo quando falta algum
-    /// termo, algum caso não é do mesmo modelo ou não guardou a fatoração, ou as fatorações diferem.
+    /// Fatoração comum aos casos lineares da combinação; nulo quando falta algum termo, algum caso não é do mesmo modelo
+    /// ou não guardou a fatoração, ou as fatorações diferem.
     /// </summary>
-    private static (Dictionary<int, double> Axial, Dictionary<int, (double Nx, double Ny, double Nxy)> Membrane,
-        Dictionary<int, ShellForces[]> MembraneNodes, Linear.Cholesky Factor)? SummedFirstOrder(
-        StructuralModel model, IReadOnlyList<(AnalysisResult Result, double Factor)>? terms)
+    private static Linear.Cholesky? CommonFactor(StructuralModel model, IReadOnlyList<(AnalysisResult Result, double Factor)>? terms)
     {
-        if (terms is null || terms.Count == 0)
-        {
-            return null;
-        }
-
         Linear.Cholesky? factor = null;
-        foreach (var (r, _) in terms)
+        foreach (var (r, _) in terms ?? [])
         {
             if (r.Factor is null || !r.Factor.TryGetTarget(out var f) || (factor is not null && !ReferenceEquals(f, factor))
                 || r.Active is not null || !r.IsOf(model))
@@ -459,6 +463,14 @@ public static class PDeltaAnalysis
             factor = f;
         }
 
+        return factor;
+    }
+
+    /// <summary>Esforço normal das barras e de membrana das cascas (no centro e nos nós) de 1ª ordem pela soma dos casos lineares.</summary>
+    private static (Dictionary<int, double> Axial, Dictionary<int, (double Nx, double Ny, double Nxy)> Membrane,
+        Dictionary<int, ShellForces[]> MembraneNodes, Linear.Cholesky Factor)? SummedFirstOrder(
+        StructuralModel model, IReadOnlyList<(AnalysisResult Result, double Factor)> terms, Linear.Cholesky factor)
+    {
         var axial = model.Members.ToDictionary(m => m.Id, m => terms.Sum(t => t.Factor * t.Result.AxialForceAt(m.Id, m.Length / 2)));
         var membrane = model.Shells.ToDictionary(sh => sh.Id, sh => (
             terms.Sum(t => t.Factor * t.Result.Shell(sh.Id).Nx),
@@ -470,7 +482,7 @@ public static class PDeltaAnalysis
                 terms.Sum(t => t.Factor * t.Result.ShellNodalResults[sh.Id].AtNodes[i].Nx),
                 terms.Sum(t => t.Factor * t.Result.ShellNodalResults[sh.Id].AtNodes[i].Ny),
                 terms.Sum(t => t.Factor * t.Result.ShellNodalResults[sh.Id].AtNodes[i].Nxy), 0, 0, 0, 0, 0)).ToArray());
-        return (axial, membrane, nodes, factor!);
+        return (axial, membrane, nodes, factor);
     }
 
     /// <summary>Tensões no centro de cada sólido, para a rigidez geométrica; nulo quando o modelo não tem sólidos.</summary>
