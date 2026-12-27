@@ -728,10 +728,13 @@ public static partial class ProjectMemorial
 
         if (ribbed.Count > 0)
         {
-            tables.Add(new MemorialTable("Lajes nervuradas, treliçadas e de vigota: nervura mais solicitada como viga T",
+            // Nervurada em duas direções: x / y, com x na direção das nervuras da laje.
+            static string Ways(RibbedSlabRow r, Func<RibSteel, string> of, string single) => r.Ways is var (x, y) ? $"{of(x)} / {of(y)}" : single;
+            tables.Add(new MemorialTable("Lajes nervuradas, treliçadas e de vigota: nervura mais solicitada como viga T (nas duas direções, x / y)",
                 ["Laje", "Nervuras", "Md+ (kN·m)", "As+ (cm²)", "Md− (kN·m)", "As− (cm²)", "Vd (kN)", "Cortante", "Situação"],
                 ribbed.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), r.Ribs == 0 ? "casca equivalente" : r.Ribs.ToString(PtBr),
-                    N(r.MdPositive), Cm2(r.AsPositive), N(r.MdNegative), Cm2(r.AsNegative), N(r.Vd), N(r.ShearUtilization, "0.00"),
+                    Ways(r, w => N(w.MdPositive), N(r.MdPositive)), Ways(r, w => Cm2(w.AsPositive), Cm2(r.AsPositive)), Ways(r, w => N(w.MdNegative), N(r.MdNegative)),
+                    Ways(r, w => Cm2(w.AsNegative), Cm2(r.AsNegative)), Ways(r, w => N(w.Vd), N(r.Vd)), N(r.ShearUtilization, "0.00"),
                     r.Error ?? (!r.GeometryOk ? "geometria fora de 13.2.4.2" : !r.Ok ? "NÃO ATENDE"
                         : r.Pending.Count > 0 ? "atende com pendência: " + string.Join(" ", r.Pending.Select(x => x.Message)) : "atende")]).ToList())
             {

@@ -118,9 +118,12 @@ public class SlabRebarsTests
         var moments = Enumerable.Range(0, 20).Select(k => new SlabMoment(new Vector3(0.125 + 0.25 * k, 2.5, 3), -10, 0)).ToList();
         var r = ConcreteMemberDesigner.SlabRebars(model, 1, moments: moments)!;
         var shared = r.Bars.Single(b => b.Mark == "N3");
-        Assert.Equal(r.Cover, shared.Points[0].X, 9);
-        Assert.Equal(5 - r.Cover, shared.Points[1].X, 9);
-        Assert.InRange(r.Bars.Single(b => b.Mark == "N4").Points[2].X, 0, 1 - r.Cover + 1e-9);
+        Assert.Equal(5 - r.Cover, shared.Points[^1].X, 9);
+        // O N4 da borda x = 0 (sem viga em nenhuma borda, ela conta como apoio) cobria a sacada inteira, na mesma linha do N3:
+        // viram uma barra só, com o gancho do N4 em x = −0,04.
+        Assert.DoesNotContain(r.Bars, b => b.Mark.StartsWith("N4"));
+        Assert.Equal(3, shared.Points.Count);
+        Assert.Equal(-0.04, shared.Points[1].X, 9);
     }
 
     [Fact]
@@ -243,6 +246,29 @@ public class SlabRebarsTests
         var edge = r.Bars.Single(b => b.Mark.StartsWith("N4") && b.Points.Max(p => p.X) > 3.9);
         Assert.Equal(3, edge.Points.Count);
         Assert.Equal(4.04, edge.Points.Max(p => p.X), 9);
+    }
+
+    [Fact]
+    public void Equal_negatives_that_overlap_become_one_bar_end_to_end()
+    {
+        // Laje estreita: o N4 da borda y = 0 (gancho em y = −0,04) vai até 2,4 e o da borda y = 2,8 (gancho em 2,84) desce até
+        // 0,4, ambos φ8 c/11 com 20 barras na mesma linha e altura: viram uma barra de −0,04 a 2,84 com os dois ganchos. Um N3
+        // de outro passo, ou deslocado de lado, fica como está.
+        static RebarPlacement Bar(string mark, double spacing, double x, params (double Y, double Z)[] p) =>
+            new(mark, RebarKind.Longitudinal, 0.008, [.. p.Select(q => new Vector3(x, q.Y, q.Z))], 0, 0, 0.032, 20, spacing, new Vector3(1, 0, 0));
+        var bars = new List<RebarPlacement>
+        {
+            Bar("N4", 0.11, 0.03, (-0.04, 2.0), (-0.04, 2.1), (2.4, 2.1)),
+            Bar("N4", 0.11, 0.03, (2.84, 2.0), (2.84, 2.1), (0.4, 2.1)),
+            Bar("N3", 0.15, 0.03, (1.0, 2.1), (3.0, 2.1)),
+            Bar("N3", 0.11, 0.08, (1.0, 2.1), (3.0, 2.1)),
+        };
+        var joined = ConcreteMemberDesigner.Joined(bars);
+        Assert.Equal(3, joined.Count);
+        var one = joined[0];
+        Assert.Equal(4, one.Points.Count);
+        Assert.Equal(new[] { -0.04, -0.04, 2.84, 2.84 }, one.Points.Select(p => Math.Round(p.Y, 9)));
+        Assert.Equal(new[] { 2.0, 2.1, 2.1, 2.0 }, one.Points.Select(p => Math.Round(p.Z, 9)));
     }
 
     [Fact]

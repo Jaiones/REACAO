@@ -43,8 +43,9 @@ public sealed class SagRodsTests
         var without = Shed(0);
         var with = Shed(2);
 
-        Assert.Empty(without.Pieces);
-        Assert.Equal(3 * 5, with.Pieces.Count); // uma peça por terça e módulo
+        // Os pilares dos 4 pórticos (todos com pé de X, 5 cm acima da base) já são peças; as terças viram peças com as correntes.
+        Assert.Equal(8, without.Pieces.Count);
+        Assert.Equal(8 + 3 * 5, with.Pieces.Count); // mais uma peça por terça e módulo
         var rods = with.Members.Values.Where(m => m.Section.Name == "Redondo 12,70").ToList();
         Assert.Equal(3 * 2 * 4, rods.Count); // 2 linhas por módulo, 4 trechos de beiral a beiral
         Assert.All(rods, r => Assert.Equal(AxialLimit.TensionOnly, r.AxialLimit));
@@ -83,9 +84,10 @@ public sealed class SagRodsTests
         var wallRods = shed.Members.Values.Where(m => m.Section.Name == "Redondo 12,70" && m.Start.X == m.End.X && m.Start.Y == m.End.Y).ToList();
         Assert.Equal(3 * 2 * 2 * 2, wallRods.Count);
 
-        // Pilar dividido em 3 partes, unidas numa peça: 8 pilares, 15 terças e 12 longarinas.
+        // Pilar dividido em 4 partes (as longarinas e o pé do X, 5 cm acima da base), unidas numa peça: 8 pilares, 15 terças e
+        // 12 longarinas.
         var columns = shed.Members.Values.Where(m => m.Design?.Role == MemberRole.Column).ToList();
-        Assert.Equal(8 * 3, columns.Count);
+        Assert.Equal(8 * 4, columns.Count);
         Assert.Equal(8 + 15 + 12, shed.Pieces.Count);
         Assert.All(columns, c => Assert.Contains(shed.Pieces, p => p.Members.Contains(c.Id)));
 
@@ -142,8 +144,8 @@ public sealed class SagRodsTests
             Assert.Equal(EndConnection.Rigid, parts[0].ConnectionAtEnd); // nas correntes a terça é contínua
         }
 
-        // Pilar de 6 m dividido nas longarinas de 2 e 4 m: travamentos nelas, na coordenada do pilar.
+        // Pilar de 6 m dividido nas longarinas de 2 e 4 m e no pé do X (0,05 m): travamentos neles, na coordenada do pilar.
         var column = shed.Pieces.First(p => shed.Members[p.Members[0]].Design?.Role == MemberRole.Column);
-        Assert.All(column.Members, id => Assert.Equal(new[] { 2.0, 4.0 }, shed.Members[id].Design!.LateralBuckling!.Top!.BracePositions!.Select(x => Math.Round(x, 9))));
+        Assert.All(column.Members, id => Assert.Equal(new[] { 0.05, 2.0, 4.0 }, shed.Members[id].Design!.LateralBuckling!.Top!.BracePositions!.Select(x => Math.Round(x, 9))));
     }
 }

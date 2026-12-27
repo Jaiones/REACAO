@@ -714,6 +714,35 @@ J. M. de Araújo, Editora Dunas: *Curso de Concreto Armado*, 4ª ed., 2014, vol.
 | Viga contínua 5 + 4 m, 1º vão (vol. 2, p. 231 a 245) | 3φ12,5; 4φ12,5; φ5 c/ 16 | iguais | |
 | A mesma, 2º vão | 22,5 kN·m; 1,84 cm² | 18,0, agora 22,5; 1,81 cm² | Faltava o positivo mínimo de 14.6.6.1 a |
 
+## Décima rodada: volumes 3 e 4 do curso de Araújo (27/12/2026)
+
+J. M. de Araújo, *Curso de Concreto Armado*, 3ª ed., Editora Dunas, 2010, vol. 3 e 4, pela NBR 6118:2003. Teste `CursoAraujoVol3e4Tests`. As figuras do livro são valores de cálculo ou de serviço conforme o exemplo.
+
+| Item | Livro | Reação | Motivo da diferença |
+|---|---|---|---|
+| Pilar curto 20 × 40, C20 a C40, duas e quatro camadas | 9,00 a 24,95 cm² | até 2 % | |
+| O mesmo, C50 | 8,03 e 10,93 cm² | 8,44 e 11,86 cm² | η_c da edição de 2023 (8.2.10.1) |
+| Flexão oblíqua, quatro casos | 13,69 a 20,48 cm² | 3 a 6 % menor | O livro usa 0,80·f_cd na oblíqua |
+| Pilar em balanço de 8 m: λ, M_d, A_s com fluência | 69; 104,5 kN·m; 24,75 cm² | 69,3; 105,3; 25,18 | |
+| Pilar intermediário de edifício, A_s com fluência | 25,67 cm² | 26,55 cm² | O livro soma a fluência com λ > 50; a norma só pede com λ > 90, e o programa a deixa fora |
+| Pilar de extremidade com momentos reversos, e_1 + e_2 | 5,04 cm | 3,92, agora 5,09 cm | Faltava a envoltória mínima com 2ª ordem quando λ > 90 e no pilar-parede; no caminho usual já existia |
+| Pilar-parede: α_x, α_y e ℓ_e das lâminas | 0,45; 1,06; 100 e 285 cm | iguais | |
+| Rigidez equivalente de pórtico, duas cargas | 27,34 e 21,90 × 10⁶ kN·m² | iguais | |
+| Flexo-tração, três casos | 6,85 a 18,48 cm² | até 2 % | |
+| Viga-parede ℓ/h 1,5 e 1,9, tirante | 0,91 e 2,20 cm² | 0,91 e 1,77, agora 2,20 | O braço de alavanca não tinha o teto do CEB |
+| Viga-parede ℓ/h 1,1, tirante | 0,69 cm² | 0,77 cm² | Biela limitada a tg θ = 2 (22.3.1) |
+| Consolo com a/d 0,4, tirante | 2,42 cm² | 1,84 cm² | Consolo muito curto por atrito-cisalhamento (NBR 9062); o livro usa bielas e tirantes |
+| Cinco reservatórios em cascas, fundo e meio das paredes | 0,68 a 10,55 kN·m/m | até 2 % | |
+| Os mesmos, momentos nas arestas | 0,83 a 13,69 kN·m/m | 3 a 14 % maior | Malha do livro mais aberta; no Reação, 10 e 5 cm dão o mesmo |
+| Laje nervurada como placa de espessura equivalente | 30,19 e 21,47 kN·m/m; 0,82 cm | 30,00 e 21,55; 0,82 | |
+| A mesma, como laje nervurada do programa | idem | 47,3 e 34,1 kN·m/m | O Reação só conta a torção da mesa e das almas. Por nervura, 3,55 e 2,64 cm² (antes 3,55 nas duas) contra 2,25 e 1,59; sem torção nenhuma, o equilíbrio pede 30,8 kN·m por nervura nas duas direções, e o livro arma para 25,4 e 18,0 mais o aço de canto |
+| Laje lisa 21 × 12 m, reação do pilar e momento no vão | 326,9 kN; 30 kN·m/m | 325,9; 30,5 | |
+| Punção em pilar interno, τ_Sd e A_sw | 0,64 MPa; 2,40 cm² | 0,64; 2,16 | Arredondamento do livro e f_ywd de 300 MPa |
+| Sapata associada, momento e cortante | 69,8 kN·m; 360,4 kN | 70,2; 360,1 | |
+| Sapata isolada, A_s,a | 5,92 cm² | 5,92 nas bielas; 5,00 no programa | Rígida no livro e flexível na NBR 6118 (22.6.1) |
+
+O resultado de 3,92 cm vale para o cálculo direto de `ColumnSecondOrder`: no programa, o pilar do livro (λ 69) já saía com a envoltória, por outro caminho.
+
 ## Omissões silenciosas
 
 Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verificação que a norma pede, ou perdia carga, barra ou ligação sem aviso. Cada caso tem um teste de regressão em `tests/Reacao.Mcp.Tests/OmissionRegressionTests.cs`. O teste falha se a barra sair "atende" sem a verificação ou sem a nota de pendência. Os casos que esperam a correção da frente dona estão com `Skip`, e o `Skip` é tirado quando a correção entra no main.

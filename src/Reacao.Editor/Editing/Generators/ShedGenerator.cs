@@ -94,8 +94,8 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                 lines.Add(new(At(ys[i], eave / 2), At(ys[i + 1], eave / 2), MemberRole.Brace, Strut: true));
             foreach (var i in new[] { 0, ys.Count - 2 }.Distinct())
             {
-                lines.Add(new(At(ys[i], 0), At(ys[i + 1], eave), MemberRole.Tie));
-                lines.Add(new(At(ys[i], eave), At(ys[i + 1], 0), MemberRole.Tie));
+                lines.Add(new(At(ys[i], BraceFoot), At(ys[i + 1], eave), MemberRole.Tie));
+                lines.Add(new(At(ys[i], eave), At(ys[i + 1], BraceFoot), MemberRole.Tie));
             }
         }
 
@@ -196,8 +196,9 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                 var outer = right ? rightWall : leftWall;
                 var wall = outer || gableEnds && (k == 0 || k == frames.Count - 1);
                 // O pilar da esquerda se divide também na viga do mezanino; os dois, no consolo da ponte rolante.
+                var braced = k <= 1 || k >= bays.Count - 1; // pé do X da parede ou da fila do meio
                 var heights = (wall ? outer ? WallGirts(right) : girts : []).Concat(outer ? [] : [eave / 2]).Concat(!right && mezzanineHeight > 0 ? [mezzanineHeight] : []).Concat(craneHeight > 0 ? [craneHeight] : [])
-                    .Distinct().Order().Prepend(0.0).Append(TopZ(right)).ToList();
+                    .Concat(braced ? [BraceFoot] : []).Distinct().Order().Prepend(0.0).Append(TopZ(right)).ToList();
                 for (var h = 0; h + 1 < heights.Count; h++)
                     lines.Add(new(Base(frames[k], right) + new Vec3(0, 0, heights[h]), Base(frames[k], right) + new Vec3(0, 0, heights[h + 1]),
                         MemberRole.Column, heights.Count > 2 ? piece : -1));
@@ -278,13 +279,19 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
 
             foreach (var right in new[] { false, true }.Where(r => r ? rightWall : leftWall))
             {
-                lines.Add(new(Base(frames[k], right), Top(frames[k + 1], right), MemberRole.Tie));
-                lines.Add(new(Top(frames[k], right), Base(frames[k + 1], right), MemberRole.Tie));
+                lines.Add(new(Base(frames[k], right) + new Vec3(0, 0, BraceFoot), Top(frames[k + 1], right), MemberRole.Tie));
+                lines.Add(new(Top(frames[k], right), Base(frames[k + 1], right) + new Vec3(0, 0, BraceFoot), MemberRole.Tie));
             }
         }
 
         return lines;
     }
+
+    /// <summary>
+    /// Altura do pé do X de parede acima da base do pilar, em m: no nível da placa de base não cabem a arruela e a porca do
+    /// tirante; o X chega a um nó no pilar uns 5 cm acima, como no galpão IBLab da v1.0.
+    /// </summary>
+    public const double BraceFoot = 0.05;
 
     /// <summary>Pontos da base do galpão (os pés dos pilares), onde vão os apoios.</summary>
     public static IReadOnlyList<Vec3> ShedBase(IReadOnlyList<ShedLine> lines)

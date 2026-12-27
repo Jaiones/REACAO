@@ -17,6 +17,9 @@ public sealed record ConcreteBeamDetail(double Width, double Height, double Cove
     /// <summary>Aço de torção somado ao da cortante e ao da flexão; zero sem torção que conte.</summary>
     public TorsionSteel Torsion { get; init; }
 
+    /// <summary>Do nó à face do pilar em cada ponta, m: os estribos ficam entre as faces. Zero sem pilar.</summary>
+    public (double Start, double End) Faces { get; init; }
+
     /// <summary>Biela do modelo II do critério da viga, em graus; nulo = modelo I.</summary>
     public double? StrutAngle { get; init; }
 
@@ -121,11 +124,23 @@ public sealed partial class ConcreteMemberDesigner
             bottom ??= Choose(envelope.Max(p => p.MPositive), 1);
             var negative = -envelope.Min(p => p.MNegative);
             top ??= negative > 1e-6 || torsion.Face > 2 * Math.PI * 0.008 * 0.008 / 4 ? Choose(Math.Max(negative, 0), -1) : null;
-            return new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups,
-                BeamDetailing.Detail(m.Length, b, h, cover, envelope, bottom, top, stirrups, concrete,
+            // Estribos só entre as faces dos pilares: dentro do nó quem cinta é o estribo do pilar, e o da viga bateria nas barras dele.
+            var faces = (Start: Math.Max(0, ColumnFace(model, m, m.Start)), End: Math.Max(0, ColumnFace(model, m, m.End)));
+            if (faces.Start + faces.End >= m.Length - Math.Max(stirrups.Spacing, 2 * cover))
+                faces = default;
+            var detailed = BeamDetailing.Detail(m.Length, b, h, cover, envelope, bottom, top, stirrups, concrete,
                     ColumnSupport(model, m, m.Start, forces), ColumnSupport(model, m, m.End, forces), cross.Bottom, cross.Top, criteria.Aggregate, criteria.StrutAngle,
                     // A folga nunca fica menor que dois arredondamentos: as duas pontas ainda se estendem (BeamRebars).
-                    criteria.SplitNegatives is { } gap ? Math.Max(gap, 2 * criteria.BarLengthStep) : null, criteria.FullBottomBars, torsion)) { Torsion = torsion, StirrupSpacing = criteria.StirrupSpacing, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate };
+                    criteria.SplitNegatives is { } gap ? Math.Max(gap, 2 * criteria.BarLengthStep) : null, criteria.FullBottomBars, torsion);
+            if (faces != default)
+            {
+                // Entre dois pilares, o que sobra nas pontas não passa de um passo: o primeiro estribo fica a até s/2 da face. Na ponta sem pilar ele guarda o cobrimento.
+                var clear = m.Length - faces.Start - faces.End;
+                detailed = detailed with { StirrupCount = faces.Start > 0 && faces.End > 0
+                    ? Math.Max(1, (int)Math.Ceiling(clear / stirrups.Spacing - 1e-9))
+                    : (int)Math.Floor((clear - 2 * cover) / stirrups.Spacing + 1e-9) + 1 };
+            }
+            return new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups, detailed) { Faces = faces, Torsion = torsion, StirrupSpacing = criteria.StirrupSpacing, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate };
         }
         catch (ArgumentException)
         {

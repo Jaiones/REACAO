@@ -381,10 +381,66 @@ public sealed partial class ConcreteMemberDesigner
         })];
     }
 
-    private static MemberRebars? NewBeamRebars(StructuralModel model, int memberId, IDesignForces forces)
+    // Barras de cima, de baixo e grampos da viga, e a faixa livre entre as camadas de baixo e as de cima, para as laterais.
+    private sealed record BeamCage(ConcreteBeamDetail Detail, List<RebarPlacement> Bars, double Free0, double Free1);
+
+    private static readonly ConditionalWeakTable<IDesignForces, ConcurrentDictionary<DetailKey, Lazy<BeamCage?>>> BeamCages = [];
+    private static readonly ConditionalWeakTable<IDesignForces, ConcurrentDictionary<DetailKey, Lazy<List<RebarPlacement>>>> SideRuns = [];
+
+    private static BeamCage? CageOf(StructuralModel model, int memberId, IDesignForces forces) =>
+        BeamCages.GetOrCreateValue(forces).GetOrAdd(new(model, model.Reinforcements, memberId), _ => new(() => NewBeamCage(model, memberId, forces))).Value;
+
+    // Barras que já ocupam os nós de uma viga ou corrida, para os grampos e as laterais procurarem lugar entre elas.
+    private sealed class Occupied(IReadOnlyList<Node> nodes, double aggregate)
+    {
+        private readonly List<(Vector3 A, Vector3 B, double Phi, Vector3 Lo, Vector3 Hi)> taken = [];
+
+        public void Take(IEnumerable<RebarPlacement> bars) => taken.AddRange(bars.Where(x => x.Kind == RebarKind.Longitudinal)
+            .SelectMany(x => x.Points.Zip(x.Points.Skip(1), (p, q) => (p, q, x.Diameter)))
+            .Where(x => nodes.Any(n => PointToSegment(new(n.X, n.Y, n.Z), x.p, x.q) < 1.0))
+            .Select(x => (x.p, x.q, x.Diameter, Min(x.p, x.q), Max(x.p, x.q))));
+
+        // Quanto a polilinha entra nas outras barras, somado (m); 0 = livre de todas. Abaixo da folga de 18.3.2.2 de uma paralela,
+        // um pouco (0,3 mm mais 5 % do que falta), para desempatar.
+        public double Overlap(double phi, params Vector3[] points)
+        {
+            var sum = 0.0;
+            for (var i = 1; i < points.Length; i++)
+            {
+                var (p, q) = (points[i - 1], points[i]);
+                var (lo, hi) = (Min(p, q), Max(p, q));
+                foreach (var o in taken)
+                {
+                    const double far = 0.08; // mais que a folga pedida e os raios
+                    if (o.Lo.X > hi.X + far || lo.X > o.Hi.X + far || o.Lo.Y > hi.Y + far || lo.Y > o.Hi.Y + far || o.Lo.Z > hi.Z + far || lo.Z > o.Hi.Z + far)
+                        continue;
+                    var clear = SegmentDistance(p, q, o.A, o.B) - (phi + o.Phi) / 2;
+                    if (clear < -5e-4)
+                    {
+                        sum += -5e-4 - clear;
+                        continue;
+                    }
+
+                    var (u, v) = (q - p, o.B - o.A);
+                    var need = ClearNeed(phi, o.Phi, vertical: false, aggregate);
+                    if (clear <= Contact || clear >= need - 1e-4 || Math.Abs(Vector3.Dot(u, v)) < 0.999 * u.Length * v.Length)
+                        continue;
+                    var (t0, t1) = (Vector3.Dot(o.A - p, u) / u.Length, Vector3.Dot(o.B - p, u) / u.Length);
+                    if (Math.Min(u.Length, Math.Max(t0, t1)) - Math.Max(0, Math.Min(t0, t1)) >= 0.1)
+                        sum += 3e-4 + 0.05 * (need - clear);
+                }
+            }
+
+            return sum;
+        }
+
+
+        public IEnumerable<(Vector3 A, double Phi)> Along(Vector3 direction) => taken.Where(o => Math.Abs(Vector3.Dot((o.B - o.A).Normalized(), direction)) > 0.999).Select(o => (o.A, o.Phi));
+    }
+
+    private static BeamCage? NewBeamCage(StructuralModel model, int memberId, IDesignForces forces)
     {
         var m = model.GetMember(memberId);
-        var saved = model.Reinforcements.FirstOrDefault(r => r.Member == memberId);
         if (SavedBeamDetail(model, memberId, forces) is not { } detail)
             return null;
 
@@ -406,55 +462,17 @@ public sealed partial class ConcreteMemberDesigner
             (free0, free1) = bar.Bottom ? (Math.Max(free0, z + bar.Phi / 2), free1) : (free0, Math.Min(free1, z - bar.Phi / 2));
         }
 
-        // Barras que já ocupam os nós: as dos pilares, as de cima e de baixo das vigas e os grampos e laterais das que se
-        // resolvem antes desta (as de fora em CrossOffsets, depois as de número menor). Os grampos e as barras laterais procuram lugar entre elas.
-        var taken = new List<(Vector3 A, Vector3 B, double Phi, Vector3 Lo, Vector3 Hi)>();
-        void Take(IEnumerable<RebarPlacement> bars) => taken.AddRange(bars.Where(x => x.Kind == RebarKind.Longitudinal)
-            .SelectMany(x => x.Points.Zip(x.Points.Skip(1), (p, q) => (p, q, x.Diameter)))
-            .Where(x => new[] { m.StartPoint, m.EndPoint }.Any(n => PointToSegment(n, x.p, x.q) < 1.0))
-            .Select(x => (x.p, x.q, x.Diameter, Min(x.p, x.q), Max(x.p, x.q))));
-        if (detail.Result.Hairpins.Count > 0 || detail.Torsion.Side > 0 || h > 0.60 + 1e-9)
+        // Barras que já ocupam os nós: as dos pilares, as de cima e de baixo das vigas e os grampos das que se resolvem antes
+        // desta (as de fora em CrossOffsets, depois as de número menor).
+        var taken = new Occupied([m.Start, m.End], detail.Aggregate);
+        if (detail.Result.Hairpins.Count > 0)
         {
-            Take(list);
+            taken.Take(list);
             foreach (var o in model.Members.Where(o => o != m && (o.Start == m.Start || o.End == m.Start || o.Start == m.End || o.End == m.End) && IsConcrete(o.Material)))
                 if (model.EffectiveDesign(o).Role == MemberRole.Column)
-                    Take(ColumnRebars(model, o.Id, forces)?.Bars ?? []);
+                    taken.Take(ColumnRebars(model, o.Id, forces)?.Bars ?? []);
                 else if (WebOf(o) is not null)
-                    Take((Inner(o), o.Id).CompareTo((Inner(m), m.Id)) < 0 ? BeamRebars(model, o.Id, forces)?.Bars ?? [] : MainRebars(model, o, forces));
-        }
-
-        // Quanto a polilinha entra na barra mais apertada (m); 0 = livre de todas. Abaixo da folga de 18.3.2.2 de uma paralela,
-        // um pouco (5 % do que falta), para desempatar.
-        double Overlap(double phi, params Vector3[] points)
-        {
-            var worst = 0.0;
-            for (var i = 1; i < points.Length; i++)
-            {
-                var (p, q) = (points[i - 1], points[i]);
-                var (lo, hi) = (Min(p, q), Max(p, q));
-                foreach (var o in taken)
-                {
-                    const double far = 0.08; // mais que a folga pedida e os raios
-                    if (o.Lo.X > hi.X + far || lo.X > o.Hi.X + far || o.Lo.Y > hi.Y + far || lo.Y > o.Hi.Y + far || o.Lo.Z > hi.Z + far || lo.Z > o.Hi.Z + far)
-                        continue;
-                    var clear = SegmentDistance(p, q, o.A, o.B) - (phi + o.Phi) / 2;
-                    if (clear < -5e-4)
-                    {
-                        worst = Math.Max(worst, -5e-4 - clear);
-                        continue;
-                    }
-
-                    var (u, v) = (q - p, o.B - o.A);
-                    var need = ClearNeed(phi, o.Phi, vertical: false, detail.Aggregate);
-                    if (clear <= Contact || clear >= need || Math.Abs(Vector3.Dot(u, v)) < 0.999 * u.Length * v.Length)
-                        continue;
-                    var (t0, t1) = (Vector3.Dot(o.A - p, u) / u.Length, Vector3.Dot(o.B - p, u) / u.Length);
-                    if (Math.Min(u.Length, Math.Max(t0, t1)) - Math.Max(0, Math.Min(t0, t1)) >= 0.1)
-                        worst = Math.Max(worst, 0.05 * (need - clear));
-                }
-            }
-
-            return worst;
+                    taken.Take((Inner(o), o.Id).CompareTo((Inner(m), m.Id)) < 0 ? CageOf(model, o.Id, forces)?.Bars ?? [] : MainRebars(model, o, forces));
         }
 
         // Grampos do pilar de extremidade: em cima das camadas de baixo, com os ramos na prumada das barras de canto (que já
@@ -496,7 +514,7 @@ public sealed partial class ConcreteMemberDesigner
                     ? [At(leg, y0, z + up), At(loop + back, y0, z + up), At(loop + back, y1, z + up), At(leg, y1, z + up)]
                     : [At(leg, y0, z + up), At(loop - back, y0, z + up), At(loop - back, y1, z + up), At(leg, y1, z + up)];
                 var (up, back) = (from u in Enumerable.Range(0, 9) from k in Enumerable.Range(0, 3) select (Up: u * 0.0025, Back: k * 0.005))
-                    .MinBy(x => Math.Round(Overlap(phi, Shape(x.Up, x.Back)), 4) + 1e-4 * (x.Up + x.Back));
+                    .MinBy(x => Math.Round(taken.Overlap(phi, Shape(x.Up, x.Back)), 4) + 1e-4 * (x.Up + x.Back));
                 z += up;
                 list.Add(new RebarPlacement($"N{detail.Result.Bars.Count + 3}", RebarKind.Longitudinal, phi, Shape(0, back), 0, 0, BeamDetailing.MandrelDiameter(phi)));
             }
@@ -504,88 +522,289 @@ public sealed partial class ConcreteMemberDesigner
             free0 = Math.Max(free0, z + phi / 2);
         }
 
-        Take(list.Where(x => x.Mark == $"N{detail.Result.Bars.Count + 3}"));
+        return new BeamCage(detail, list, free0, free1);
+    }
 
-        // Armadura de pele (17.3.5.2.3 e 18.3.5) acima de 60 cm: 0,10 % da alma por face, até 5 cm²/m, barras a até
-        // d/3 e 20 cm entre as camadas de cima e de baixo, retas de ponta a ponta. Com torção (18.3.4), as mesmas barras
-        // levam a parte de Asl de cada lateral, a até 35 cm umas das outras também em viga mais baixa.
-        // shortcut: as pontas retas vão até o nó, sem gancho; ancorar no pilar quando a lateral de torção for grande.
-        var tall = h > 0.60 + 1e-9;
-        if (tall || detail.Torsion.Side > 0)
+    // Corrida das barras laterais: vigas alinhadas com torção armada, a mesma seção e cobrimento, numa reta só. A que não
+    // tem torção (só pele) ou muda de seção fica sozinha.
+    private static List<Member> SideRun(StructuralModel model, Member m, IDesignForces forces)
+    {
+        var run = new List<Member> { m };
+        if (SavedBeamDetail(model, m.Id, forces) is not { Torsion.Side: > 0 } detail)
+            return run;
+        Vector3 Axis(Member o, Node n) => (n == o.Start ? o.StartPoint + AxisOffsets(o).Start : o.EndPoint + AxisOffsets(o).End);
+        foreach (var forward in new[] { true, false })
         {
-            var (z0, z1) = detail.Torsion.Side > 0 && free1 > free0 ? (free0, free1) : (c + t + 0.02, h - c - t - 0.02);
-            var pitch = tall ? Math.Min((h - c - t) / 3, 0.20) : 0.35;
-            var area = Math.Max(tall ? Math.Min(0.001 * b * h, 5e-4 * h) : 0, detail.Torsion.Side);
-            int Count(double phi) => Math.Max((int)Math.Ceiling(area / (Math.PI * phi * phi / 4) - 1e-9), (int)Math.Ceiling((z1 - z0) / pitch - 1e-9) - 1);
-            // φ8 da pele; com torção, a primeira bitola que não aperta as barras abaixo de 10 cm; em viga estreita, a mais
-            // grossa que ainda deixa entre as duas laterais o vão livre de 18.3.2.2.
-            // Sem 10 cm em nenhuma (os grampos ocupam altura), a mais fina com o menor número de barras.
-            var fits = BarChoice.Standard.Where(phi => b - 2 * (c + t + phi) >= Math.Max(Math.Max(0.02, phi), 1.2 * detail.Aggregate) - 1e-9)
-                .DefaultIfEmpty(BarChoice.Standard[0]).ToList();
-            var skin = detail.Torsion.Side <= 0 ? 0.008 : fits.FirstOrDefault(phi => (z1 - z0) / (Count(phi) + 1) >= 0.10, fits.MinBy(Count));
-            var count = Count(skin);
-            var skinMark = $"N{detail.Result.Bars.Count + 2}";
-            // Em cada ponta a barra entra no pilar por dentro das barras dele, com desvio a 1:6 antes da face; o par da mesma
-            // altura sobe ou desce até 3 cm quando cruza a barra de outra viga.
-            Vector3[] End(bool atStart, double y, double z)
+            var (current, node) = (m, forward ? m.End : m.Start);
+            while (ContinuesAt(model, current, node) is { } id && model.GetMember(id) is var next && !run.Contains(next) && ContinuesAt(model, next, node) == current.Id
+                && SavedBeamDetail(model, id, forces) is { Torsion.Side: > 0 } d && Math.Abs(d.Height - detail.Height) + Math.Abs(d.Cover - detail.Cover) < 1e-6
+                && (next.Start == node ? next.End : next.Start) is var far && (Axis(next, node) - Axis(current, node)).Length < 1e-6
+                && Vector3.Cross((Axis(next, far) - Axis(next, node)).Normalized(), (Axis(m, m.End) - Axis(m, m.Start)).Normalized()).Length < 1e-6)
             {
-                var (tip, face) = (atStart ? c : m.Length - c, (atStart ? 1 : -1) * ColumnFace(model, m, atStart ? m.Start : m.End));
-                var into = y < b / 2 ? 1 : -1;
-                Vector3[] Path(double d)
-                {
-                    var bend = atStart ? face : m.Length + face;
-                    var clear = bend + (atStart ? 6 : -6) * d;
-                    return d <= 0 || Math.Abs(clear - (atStart ? 0 : m.Length)) > m.Length / 2 ? [At(tip, y, z), At(m.Length / 2, y, z)]
-                        : (atStart ? bend > tip : bend < tip) ? [At(tip, y + into * d, z), At(bend, y + into * d, z), At(clear, y, z), At(m.Length / 2, y, z)]
-                        : [At(tip, y + into * d, z), At(clear, y, z), At(m.Length / 2, y, z)];
-                }
-
-                return Enumerable.Range(0, Math.Max(1, (int)((b / 2 - Math.Min(y, b - y) - skin / 2 - 0.01) / 0.0025) + 1)).Select(k => Path(k * 0.0025))
-                    .MinBy(p => Math.Round(Overlap(skin, p), 4))!;
-            }
-
-            for (var i = 1; i <= count; i++)
-            {
-                var ideal = z0 + (z1 - z0) * i / (count + 1);
-                var pair = Enumerable.Range(0, 25).Select(k => ideal + (k % 2 == 0 ? 1 : -1) * ((k + 1) / 2) * 0.0025).Where(z => z >= z0 && z <= z1)
-                    .Select(z => new[] { c + t + skin / 2, b - c - t - skin / 2 }.Select(y => End(true, y, z).SkipLast(1).Concat(End(false, y, z).SkipLast(1).Reverse()).ToArray()).ToList())
-                    .Select(p => (Bars: p, Over: p.Max(x => Overlap(skin, x)))).Aggregate((best, next) => best.Over < 1e-4 || next.Over >= best.Over - 1e-4 ? best : next);
-                list.AddRange(pair.Bars.Select(p => new RebarPlacement(skinMark, RebarKind.Longitudinal, skin, p, 0, 0, BeamDetailing.MandrelDiameter(skin))));
-                Take(list.TakeLast(2)); // a camada seguinte guarda a folga desta
+                run.Insert(forward ? run.Count : 0, next);
+                (current, node) = (next, far);
             }
         }
+
+        return run;
+    }
+
+    /// <summary>
+    /// Barras das duas laterais da viga ou da corrida (<see cref="SideRun"/>), guardadas na de número menor. Armadura de pele
+    /// (17.3.5.2.3 e 18.3.5) acima de 60 cm: 0,10 % da alma por face, até 5 cm²/m, barras a até d/3 e 20 cm entre as camadas de cima e de
+    /// baixo, retas de ponta a ponta. Com torção (18.3.4), as mesmas barras levam a parte de Asl de cada lateral, a até 35 cm
+    /// umas das outras também em viga mais baixa, e ancoram: seguem pelos apoios da corrida; na ponta, o par fecha em U; onde a
+    /// corrida muda de seção ou acaba a torção, entram ℓb na vizinha. Acima da barra comercial, emendam com 2·ℓb no meio de um vão.
+    /// </summary>
+    // shortcut: a corrida toda leva a maior área pedida; cortar no vão que pede menos se o aço pesar. Sem U (pontas retas até a face de fora)
+    // quando nem a bitola mais fina dobra entre as laterais; barra de um lado só se aparecer o caso.
+    private static List<RebarPlacement> SideRebars(StructuralModel model, int owner, IDesignForces forces) =>
+        SideRuns.GetOrCreateValue(forces).GetOrAdd(new(model, model.Reinforcements, owner), _ => new(() => NewSideRebars(model, owner, forces))).Value;
+
+    private static List<RebarPlacement> NewSideRebars(StructuralModel model, int owner, IDesignForces forces)
+    {
+        var m = model.GetMember(owner);
+        var list = new List<RebarPlacement>();
+        var run = SideRun(model, m, forces);
+        if (run.Min(o => o.Id) != owner || CageOf(model, owner, forces) is not { } cage)
+            return list;
+        var detail = cage.Detail;
+        var cages = run.Select(o => CageOf(model, o.Id, forces)!).ToList();
+        var (b, h, c, t) = (detail.Width, detail.Height, detail.Cover, cages.Max(x => x.Detail.Stirrups.Diameter));
+        var (tall, torsion) = (h > 0.60 + 1e-9, detail.Torsion.Side > 0);
+        if (!tall && !torsion)
+            return list;
+
+        var axes = m.LocalAxes();
+        var ey = new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]);
+        var ez = new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]);
+        // Nós da corrida, no sentido da viga dona, e o x de cada um.
+        var first = run.Count == 1 || run[0].End == run[1].Start || run[0].End == run[1].End ? run[0].Start : run[0].End;
+        var (nodes, stops) = (new List<Node> { first }, new List<double> { 0 });
+        foreach (var o in run)
+        {
+            nodes.Add(o.Start == nodes[^1] ? o.End : o.Start);
+            stops.Add(stops[^1] + o.Length);
+        }
+
+        Vector3 Axis(Member o, Node n) => n == o.Start ? o.StartPoint + AxisOffsets(o).Start : o.EndPoint + AxisOffsets(o).End;
+        var (origin, last) = (Axis(run[0], first), Axis(run[^1], nodes[^1]));
+        var length = stops[^1];
+        Vector3 At(double x, double y, double z) => origin + (last - origin) * (x / length) + ey * (y - b / 2) + ez * (z - h / 2);
+
+        var taken = new Occupied(nodes, detail.Aggregate);
+        var ids = run.Select(o => o.Id).ToHashSet();
+        // A barra de uma viga alinhada mais adiante também pode passar por aqui.
+        var line = RunMembers(model, m, anyWidth: true);
+        foreach (var o in model.Members.Where(o => (nodes.Contains(o.Start) || nodes.Contains(o.End) || line.Contains(o.Id)) && IsConcrete(o.Material)))
+            if (model.EffectiveDesign(o).Role == MemberRole.Column)
+                taken.Take(ColumnRebars(model, o.Id, forces)?.Bars ?? []);
+            else if (WebOf(o) is not null)
+            {
+                taken.Take(CageOf(model, o.Id, forces)?.Bars ?? []);
+                // As laterais das corridas que se resolvem antes desta.
+                if (!ids.Contains(o.Id) && SideRun(model, o, forces).MinBy(x => x.Id)! is var other && (Inner(other), other.Id).CompareTo((Inner(m), m.Id)) < 0)
+                    taken.Take(SideRebars(model, other.Id, forces));
+            }
+
+        var (z0, z1) = (cages.Max(x => x.Free0), cages.Min(x => x.Free1));
+        if (!torsion || z1 <= z0)
+            (z0, z1) = (c + t + 0.02, h - c - t - 0.02);
+        var pitch = tall ? Math.Min((h - c - t) / 3, 0.20) : 0.35;
+        var area = Math.Max(tall ? Math.Min(0.001 * b * h, 5e-4 * h) : 0, cages.Max(x => x.Detail.Torsion.Side));
+        int Count(double phi) => Math.Max((int)Math.Ceiling(area / (Math.PI * phi * phi / 4) - 1e-9), (int)Math.Ceiling((z1 - z0) / pitch - 1e-9) - 1);
+        // φ8 da pele; com torção, a primeira bitola que não aperta as barras abaixo de 10 cm; em viga estreita, a mais
+        // grossa que ainda deixa entre as duas laterais o vão livre de 18.3.2.2 e a dobra do U das pontas.
+        // Sem 10 cm em nenhuma (os grampos ocupam altura), a mais fina com o menor número de barras.
+        double Bend(double phi) => BeamDetailing.MandrelDiameter(phi) + phi;
+        var fits = BarChoice.Standard.Where(phi => b - 2 * (c + t + phi) >= Math.Max(Math.Max(0.02, phi), 1.2 * detail.Aggregate) - 1e-9 && b - 2 * (c + t + 1.5 * phi) >= Bend(phi) - 1e-9)
+            .DefaultIfEmpty(BarChoice.Standard[0]).ToList();
+        var skin = !torsion ? 0.008 : fits.FirstOrDefault(phi => (z1 - z0) / (Count(phi) + 1) >= 0.10, fits.MinBy(Count));
+        var count = Count(skin);
+        var bendRoom = Bend(skin);
+        var skinRoom = skin + ClearNeed(skin, skin, vertical: false, detail.Aggregate);
+        var edge = c + t + skin / 2;
+        double Lb(double z) => Anchorage.Basic(skin, new ConcreteDesignParameters(Fck(m.Material) ?? 25), 500_000, goodBond: z < 0.30);
+
+        // Ponta da corrida, medida do nó para dentro do vão, e se o par fecha em U nela.
+        (double At, bool Loop) Tip(bool atStart, double z)
+        {
+            var (o, node) = atStart ? (run[0], nodes[0]) : (run[^1], nodes[^1]);
+            if (!torsion || !model.Supports.Any(s => s.Node == node) && !model.Members.Any(x => x != o && (x.Start == node || x.End == node) && IsConcrete(x.Material)))
+                return (c, false);
+            return ContinuesAt(model, o, node) is { } next ? (Math.Max(ColumnFace(model, o, node) - Lb(z), c - model.GetMember(next).Length), false)
+                : (c + skin / 2 - ColumnSupport(model, o, node, forces).Outer, b - 2 * (edge + skin) >= bendRoom - 1e-9);
+        }
+
+        // Trechos da corrida, cada um uma barra comercial (o U conta as duas pernas), emendados no meio dos vãos.
+        var stock = BarLengthsOf(model, m).Stock;
+        List<(double From, double To, bool LoopFrom, bool LoopTo)> Pieces(double z)
+        {
+            var (start, end) = (Tip(true, z), Tip(false, z));
+            var (pieces, lap, from, to) = (new List<(double, double, bool, bool)>(), Lb(z), start.At, length - end.At);
+            var looped = start.Loop;
+            var cuts = Enumerable.Range(0, torsion ? run.Count : 0).Select(k => (stops[k] + stops[k + 1]) / 2).ToList();
+            foreach (var cut in cuts)
+            {
+                if (cut <= from + lap || !(looped && end.Loop) && to - from <= (looped || end.Loop ? (stock - b) / 2 : stock))
+                    continue;
+                var next = cuts.Where(x => x > cut).Cast<double?>().FirstOrDefault();
+                if (next is { } n && n + lap - from <= (looped ? (stock - b) / 2 : stock))
+                    continue;
+                pieces.Add((from, Math.Min(cut + lap, to - edge), looped, false));
+                (from, looped) = (Math.Max(cut - lap, from + edge), false);
+            }
+
+            pieces.Add((from, to, looped, end.Loop));
+            return pieces;
+        }
+
+        // As duas barras da altura z. Em cada nó elas passam por dentro das barras do pilar, com desvio a 1:6 fora das faces; a volta do
+        // U recua até 6 cm. Over soma, pelos nós, quanto elas entram nas outras barras.
+        (List<Vector3[]> Bars, double Over) Layer(double z)
+        {
+            var (bars, over) = (new List<Vector3[]>(), 0.0);
+            var pieces = Pieces(z);
+            foreach (var (piece, index) in pieces.Select((p, i) => (p, i)))
+            {
+                // Trechos alternados encostam por dentro no traspasse.
+                var y0 = edge + index % 2 * skin;
+                var paths = new[] { new List<(double X, double In)>(), [] };
+                for (var k = 0; k < nodes.Count; k++)
+                {
+                    var (startEnd, finish) = (k == 0, k == nodes.Count - 1);
+                    if (startEnd ? index > 0 : finish ? index < pieces.Count - 1 : stops[k] < piece.From || stops[k] > piece.To)
+                        continue;
+                    var loop = startEnd && piece.LoopFrom || finish && piece.LoopTo;
+                    // Quanto as duas, somadas, podem ir para dentro.
+                    var room = Math.Max(0, b - 2 * y0 - (loop ? Math.Max(bendRoom, skinRoom) : skinRoom));
+                    var (before, after) = (startEnd ? stops[k] : stops[k] - ColumnFace(model, run[k - 1], nodes[k]), finish ? stops[k] : stops[k] + ColumnFace(model, run[k], nodes[k]));
+                    // Meio do vão de cada lado, onde a barra já voltou ao lugar.
+                    var (left, right) = (startEnd ? piece.From : Math.Max(piece.From, (stops[k - 1] + stops[k]) / 2), finish ? piece.To : Math.Min(piece.To, (stops[k] + stops[k + 1]) / 2));
+                    List<(double X, double In)>? Leg(double d, double back)
+                    {
+                        if (d <= 0)
+                            return [(left + (startEnd ? back : 0), 0), (right - (finish ? back : 0), 0)];
+                        var (from, to) = (startEnd ? left + back : Math.Min(before, stops[k]) - 6 * d, finish ? right - back : Math.Max(after, stops[k]) + 6 * d);
+                        if (!startEnd && from < left || !finish && to > right)
+                            return null;
+                        return [.. startEnd ? new[] { (from, d) } : [(left, 0), (from, 0), (before, d)], .. finish ? new[] { (to, d) } : [(after, d), (to, 0), (right, 0)]];
+                    }
+
+                    Vector3[] Line(List<(double X, double In)> leg, int side) => [.. leg.Select(p => At(p.X, side == 0 ? y0 + p.In : b - y0 - p.In, z))];
+                    var steps = Enumerable.Range(0, (int)(room / 0.0025) + 1).Select(i => i * 0.0025).ToList();
+                    var best = Enumerable.Range(0, loop ? 7 : 1).Select(i => i * 0.01).Select(back =>
+                    {
+                        var tries = new[] { 0, 1 }.Select(side => steps.Select(d => (D: d, Leg: Leg(d, back))).Where(x => x.Leg is not null)
+                            .Select(x => (x.D, Leg: x.Leg!, Over: Math.Round(taken.Overlap(skin, Line(x.Leg!, side)), 4))).ToList()).ToList();
+                        var legs = tries[0].SelectMany(p => tries[1].Where(q => p.D + q.D <= room + 1e-9).Select(q => new[] { p, q }))
+                            .MinBy(x => (x[0].Over + x[1].Over, x[0].D + x[1].D))!;
+                        var bend = !loop ? 0 : startEnd ? taken.Overlap(skin, Line(legs[0].Leg, 0)[0], Line(legs[1].Leg, 1)[0]) : taken.Overlap(skin, Line(legs[0].Leg, 0)[^1], Line(legs[1].Leg, 1)[^1]);
+                        return (Legs: legs, Over: legs.Sum(x => x.Over) + bend);
+                    }).Aggregate((a, x) => x.Over < a.Over - 1e-4 ? x : a);
+                    over += best.Over;
+                    foreach (var side in new[] { 0, 1 })
+                        paths[side].AddRange(best.Legs[side].Leg);
+                }
+
+                foreach (var path in paths) // o traspasse passa do meio do vão
+                {
+                    if (!piece.LoopFrom && path[0].X > piece.From + 1e-9)
+                        path.Insert(0, (piece.From, 0));
+                    if (!piece.LoopTo && path[^1].X < piece.To - 1e-9)
+                        path.Add((piece.To, 0));
+                }
+
+                var lines = paths.Select((path, side) => path.Where((p, i) => i == 0 || i == path.Count - 1 || path[i - 1].In != p.In || path[i + 1].In != p.In)
+                    .Aggregate(new List<(double X, double In)>(), (l, p) => { if (l.Count == 0 || Math.Abs(l[^1].X - p.X) > 1e-9 || l[^1].In != p.In) l.Add(p); return l; })
+                    .Select(p => At(p.X, side == 0 ? y0 + p.In : b - y0 - p.In, z)).ToArray()).ToList();
+                bars.AddRange(piece.LoopFrom ? [[.. lines[0].Reverse(), .. lines[1]]] : piece.LoopTo ? [[.. lines[0], .. lines[1].Reverse()]] : lines);
+            }
+
+            return (bars, over);
+        }
+
+        // Barras paralelas a esta viga que já estão nos nós, pela altura na seção dela.
+        var beside = taken.Along((last - origin).Normalized()).Select(o => (Z: Vector3.Dot(o.A - At(0, 0, 0), ez), o.Phi)).Where(o => o.Z > z0 && o.Z < z1).Distinct().ToList();
+        var own = count == 1 ? z1 - z0 : Math.Max(0.02, (z1 - z0) / (count + 1) / 2 - (skin + ClearNeed(skin, skin, vertical: true, detail.Aggregate)) / 2);
+        for (var i = 1; i <= count; i++)
+        {
+            var ideal = z0 + (z1 - z0) * i / (count + 1);
+            // Na faixa desta altura (com uma só, toda a altura livre), da mais perto do lugar dela à mais longe, e encostada (na mesma
+            // altura, por cima ou por baixo) nas da viga vizinha.
+            var layer = Layer(Math.Clamp(ideal, z0, z1));
+            foreach (var z in Enumerable.Range(0, (int)Math.Max(0, (z1 - z0) / 0.0025) + 1).Select(k => z0 + k * 0.0025)
+                .Concat(beside.SelectMany(o => new[] { o.Z, o.Z - (skin + o.Phi) / 2, o.Z + (skin + o.Phi) / 2 })).Where(z => z >= z0 && z <= z1 && Math.Abs(z - ideal) <= own + 1e-9).OrderBy(z => Math.Abs(z - ideal)))
+            {
+                if (layer.Over < 1e-4)
+                    break;
+                if (Layer(z) is var other && other.Over < layer.Over - 1e-4)
+                    layer = other;
+            }
+
+            var bars = layer.Bars.Select(p => new RebarPlacement($"N{detail.Result.Bars.Count + 2}", RebarKind.Longitudinal, skin, p, 0, 0, BeamDetailing.MandrelDiameter(skin))).ToList();
+            list.AddRange(bars);
+            taken.Take(bars); // a camada seguinte guarda a folga desta
+        }
+
+        return list;
+    }
+
+    private static MemberRebars? NewBeamRebars(StructuralModel model, int memberId, IDesignForces forces)
+    {
+        if (CageOf(model, memberId, forces) is not { Detail: var detail } cage)
+            return null;
+        var m = model.GetMember(memberId);
+        var saved = model.Reinforcements.FirstOrDefault(r => r.Member == memberId);
+        List<RebarPlacement> list = [.. cage.Bars, .. SideRebars(model, memberId, forces)];
+        var axes = m.LocalAxes();
+        var ex = new Vector3(axes[0, 0], axes[0, 1], axes[0, 2]);
+        var ey = new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]);
+        var ez = new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]);
+        var (b, h, c, t) = (detail.Width, detail.Height, detail.Cover, detail.Stirrups.Diameter);
+        var (offStart, offEnd) = AxisOffsets(m);
+        Vector3 At(double x, double y, double z) =>
+            m.StartPoint + ex * x + offStart + (offEnd - offStart) * (x / m.Length) + ey * (y - b / 2) + ez * (z - h / 2);
 
         var e = c + t / 2;
         var mark = $"N{detail.Result.Bars.Count + 1}";
         // Estribo gravado: um conjunto só, como na lista de ferros; automático: faixas pelo cortante.
         IReadOnlyList<(double From, double To, double Spacing)> bands = saved?.Stirrups is null && Fck(m.Material) is { } fck
             ? StirrupBands(detail, m.Length, new ConcreteDesignParameters(fck))
-            : [(0, m.Length, detail.Stirrups.Spacing)];
-        // Uma faixa só: centrada, com a contagem do detalhamento. Com faixas de ponta, cada uma parte a s/2 do nó e a do meio
+            : [(detail.Faces.Start, m.Length - detail.Faces.End, detail.Stirrups.Spacing)];
+        // Uma faixa só: centrada, com a contagem do detalhamento. Com faixas de ponta, cada uma parte a s/2 da face do pilar (ou do nó, sem pilar) e a do meio
         // preenche o que sobra entre o último estribo de uma e o primeiro da outra: nenhum vão passa do passo da faixa.
         var sets = new List<(double X0, int Count, double Spacing)>();
         if (bands.Count == 1)
         {
             var (n, s) = (detail.Result.StirrupCount, bands[0].Spacing);
-            sets.Add((Math.Max(0, (m.Length - (n - 1) * s) / 2), n, s));
+            var rest = Math.Max(0, bands[0].To - bands[0].From - (n - 1) * s);
+            // Pilar numa ponta só (balanço): ali o primeiro estribo fica a até s/2 da face, e a sobra vai para a outra.
+            var first = (detail.Faces.Start > 0, detail.Faces.End > 0) switch
+            {
+                (true, false) => Math.Min(rest / 2, s / 2),
+                (false, true) => rest - Math.Min(rest / 2, s / 2),
+                _ => rest / 2,
+            };
+            sets.Add((bands[0].From + first, n, s));
         }
         else
         {
             static int Fill((double From, double To, double Spacing) band) => Math.Max(1, (int)Math.Ceiling((band.To - band.From) / band.Spacing - 1e-9));
             // As faixas das pontas têm o mesmo passo, o do detalhamento; a do meio é a outra.
             var middle = bands.MaxBy(x => x.Spacing);
-            var (left, right) = (-middle.Spacing / 2, m.Length + middle.Spacing / 2);
+            var (left, right) = (detail.Faces.Start - middle.Spacing / 2, m.Length - detail.Faces.End + middle.Spacing / 2);
             if (bands[0] != middle)
             {
                 var (n, s) = (Fill(bands[0]), bands[0].Spacing);
-                sets.Add((s / 2, n, s));
-                left = s / 2 + (n - 1) * s;
+                sets.Add((detail.Faces.Start + s / 2, n, s));
+                left = detail.Faces.Start + s / 2 + (n - 1) * s;
             }
 
             if (bands[^1] != middle)
             {
                 var (n, s) = (Fill(bands[^1]), bands[^1].Spacing);
-                right = m.Length - s / 2 - (n - 1) * s;
+                right = m.Length - detail.Faces.End - s / 2 - (n - 1) * s;
                 sets.Add((right, n, s));
             }
 
@@ -715,7 +934,7 @@ public sealed partial class ConcreteMemberDesigner
     /// Faixas de estribo da viga para o detalhamento: nas pontas o espaçamento do detalhamento (cortante máximo) e no
     /// meio o que basta para o maior cortante do trecho central (L/4 a 3L/4), pelo modelo do critério (17.4.2.2 ou 17.4.2.3) com o smáx do
     /// 18.3.3.2, em cm inteiros. A faixa da ponta vai até a última seção que pede menos que o espaçamento do meio, mais d
-    /// (fissura inclinada). Uma faixa só quando o meio não ganha nada.
+    /// (fissura inclinada). As faixas vão de face a face dos pilares. Uma faixa só quando o meio não ganha nada.
     /// shortcut: a lista de ferros conta os estribos com o espaçamento único (a favor da segurança); levar as faixas para
     /// a lista quando a tela de vigas mostrar faixas.
     /// </summary>
@@ -734,7 +953,8 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         var end = detail.Stirrups.Spacing;
-        var whole = new List<(double, double, double)> { (0, length, end) };
+        var (start, stop) = (detail.Faces.Start, length - detail.Faces.End);
+        var whole = new List<(double, double, double)> { (start, stop, end) };
         var middle = detail.Envelope.Where(p => p.X >= length / 4 - 1e-9 && p.X <= 3 * length / 4 + 1e-9).ToList();
         if (middle.Count == 0)
             return whole;
@@ -746,14 +966,14 @@ public sealed partial class ConcreteMemberDesigner
         var right = Math.Max(denser.Where(p => p.X > length / 2).Select(p => p.X - d).DefaultIfEmpty(length).Min(), length / 2);
         // Nenhum ponto pede o passo da ponta (o d daqui não desconta as vigas cruzadas): fica o do detalhamento, com a
         // contagem dele; o passo do meio com a contagem da ponta punha o último estribo além do nó.
-        if (left <= 1e-9 && right >= length - 1e-9)
+        if (left <= start + 1e-9 && right >= stop - 1e-9)
             return whole;
-        if (right - left < mid)
+        if (Math.Min(right, stop) - Math.Max(left, start) < mid)
             return whole;
         var bands = new List<(double, double, double)>();
-        if (left > 1e-9) bands.Add((0, left, end));
-        if (right - left > 1e-9) bands.Add((left, right, mid));
-        if (length - right > 1e-9) bands.Add((right, length, end));
+        if (left > start + 1e-9) bands.Add((start, left, end));
+        bands.Add((Math.Max(left, start), Math.Min(right, stop), mid));
+        if (stop - right > 1e-9) bands.Add((right, stop, end));
         return bands;
     }
 

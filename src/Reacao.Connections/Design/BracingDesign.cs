@@ -1971,9 +1971,21 @@ public static class BracingDesign
             if (PurlinTemplates.ReadSagRod(model, c) is { } sag)
             {
                 var axial = sag.Rods.Select(r => GoverningAxial(forces, r, c.Node)).ToList();
-                return (axial.MaxBy(x => x.Tension).Combination is { Length: > 0 } name ? name : null,
-                    SagRodDesign.Check(sag.Diameter, sag.Rods[0].Material, sag.Web, sag.Purlin.Material,
-                        axial.Select(x => x.Tension).ToList(), c.Id, beam: PurlinDesign.Section(sag.Purlin) is null), null);
+                var trail = SagRodDesign.Check(sag.Diameter, sag.Rods[0].Material, sag.Web, sag.Purlin.Material,
+                    axial.Select(x => x.Tension).ToList(), c.Id, beam: PurlinDesign.Section(sag.Purlin) is null);
+                // No pé do pilar o furo fica na altura da placa de base: a arruela (2·d) e a porca não têm onde assentar.
+                if (sag.Purlin.Design?.Role == MemberRole.Column && model.Connections.Any(x => x is ColumnBaseConnection b && b.Node == c.Node && b.Column == sag.Purlin.Id))
+                {
+                    trail.Add(new CalcStep
+                    {
+                        Id = "ligacao.corrente.pe-do-pilar",
+                        Title = "Barra no pé do pilar, na altura da placa de base",
+                        // shortcut: aviso sem veredito, porque o gerador de galpão ainda leva o X de parede ao pé do pilar; reprovar quando ele subir o nó.
+                        Comment = "Aviso: o furo da alma fica rente à placa e a barra entra nela. Ligue a barra ao pilar num nó acima da placa (uns 5 cm já dão lugar à arruela e à porca).",
+                    });
+                }
+
+                return (axial.MaxBy(x => x.Tension).Combination is { Length: > 0 } name ? name : null, trail, null);
             }
 
             if (PurlinTemplates.ReadFlyBrace(model, c) is { } fly)

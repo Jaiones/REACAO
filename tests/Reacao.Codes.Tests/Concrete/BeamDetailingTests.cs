@@ -282,7 +282,7 @@ public class ConcreteBeamDetailTests
             System = new Reacao.Core.Model.SlabSystem(Reacao.Core.Model.SlabType.Ribbed) { Direction = new(1, 0, 0), RibSpacing = 0.5, RibWidth = 0.1, TotalHeight = 0.3, Topping = 0.05 },
         });
         Assert.Empty(Assert.Single(ConcreteMemberDesigner.Quantities(model, forces).Slabs).Marks);
-        var q = ConcreteMemberDesigner.Quantities(model, forces, ribbedSteel: new Dictionary<int, (double, double, double, double)> { [1] = (1.2e-4, 0, 0, 0) });
+        var q = ConcreteMemberDesigner.Quantities(model, forces, ribbedSteel: new Dictionary<int, (double, double, double, double, (double, double)?)> { [1] = (1.2e-4, 0, 0, 0, null) });
         var expected = ConcreteMemberDesigner.ScheduleOf(ConcreteMemberDesigner.RibbedRebars(model, 1, 1.2e-4, 0)!);
         Assert.NotEmpty(expected);
         Assert.Equal(expected, Assert.Single(q.Slabs).Marks);
@@ -707,6 +707,53 @@ public class ConcreteBeamDetailTests
         Assert.All(new[] { 1, 2 }, id => Assert.True(ConcreteMemberDesigner.DetailBeam(m, id, forces)!.Torsion.Side > 0));
         Assert.Empty(ConcreteMemberDesigner.BarClashes(m, forces));
         Assert.DoesNotContain(ConcreteMemberDesigner.SpacingIssues(m, forces), i => i.Member != i.OtherMember);
+    }
+
+    [Fact]
+    public void TorsionSideBarsRunThroughTheInnerColumnAndCloseInAUAtTheEnds()
+    {
+        // Viga 20 × 60 de dois vãos de 8 m sobre três pilares 20 × 40, com 20 kN·m de torção: a armadura longitudinal de torção
+        // ancora nos apoios (NBR 6118:2023, 17.5.1.4.1 e 18.3.4). Antes as laterais paravam retas no nó, 7 cm depois da face.
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
+        for (var i = 0; i < 3; i++)
+        {
+            m.AddNode(1 + i, 8 * i, 0, 0);
+            m.AddNode(11 + i, 8 * i, 0, 3);
+            m.AddMember(new(10 + i, m.GetNode(1 + i), m.GetNode(11 + i), Rect(0.20, 0.40), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+        }
+
+        foreach (var i in new[] { 0, 1 })
+            m.AddMember(new(1 + i, m.GetNode(11 + i), m.GetNode(12 + i), Rect(0.20, 0.60), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        var forces = new SpanForces((id, x) => id < 10 ? (80 * (1 - x / 4), -80 + 160 * x / 8 * (1 - x / 8) * 4 / 2) : (0, 0), id => id < 10 ? 8 : 3) { Twist = 20 };
+
+        var d = ConcreteMemberDesigner.DetailBeam(m, 1, forces)!;
+        var sides = new[] { 1, 2 }.SelectMany(id => ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars.Where(b => b.Mark == $"N{ConcreteMemberDesigner.DetailBeam(m, id, forces)!.Result.Bars.Count + 2}")).ToList();
+        Assert.All(sides, b => Assert.InRange(ConcreteMemberDesigner.BarLength(b), 0, 12));
+        // Em qualquer seção, da face de fora de uma ponta à da outra, cada lateral tem a área pedida, também sobre o apoio do meio.
+        foreach (var x in Enumerable.Range(0, 157).Select(i => 0.2 + i * 0.1))
+            foreach (var side in new[] { -1, 1 })
+            {
+                var area = sides.Sum(b => b.Points.Zip(b.Points.Skip(1)).Count(s => Math.Min(s.First.X, s.Second.X) <= x && Math.Max(s.First.X, s.Second.X) >= x && s.First.Y * side > 0 && s.Second.Y * side > 0)
+                    * Math.PI * b.Diameter * b.Diameter / 4);
+                Assert.True(area >= d.Torsion.Side - 1e-9, $"x = {x:0.0}: {area * 1e4:0.00} < {d.Torsion.Side * 1e4:0.00} cm²");
+            }
+
+        // Nas pontas, um trecho transversal une as duas laterais a até 9 cm da face de fora do pilar (20 cm do nó).
+        foreach (var end in new[] { -0.2, 16.2 })
+            Assert.Contains(sides, b => b.Points.Zip(b.Points.Skip(1)).Any(s => s.First.Y * s.Second.Y < 0 && Math.Abs(s.First.X - end) < 0.09 && Math.Abs(s.Second.X - end) < 0.09));
+        Assert.DoesNotContain(ConcreteMemberDesigner.BarClashes(m, forces), c => c.Member < 10 && c.Mark == sides[0].Mark);
+
+        // Estribos só entre as faces dos pilares (20 cm de cada nó), o primeiro a até meio passo da face; antes iam
+        // de nó a nó e batiam nas barras do pilar (achado da montagem no Revit).
+        foreach (var id in new[] { 1, 2 })
+        {
+            var hoops = ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars.Where(b => b.Kind == RebarKind.Stirrup)
+                .SelectMany(b => Enumerable.Range(0, b.Count).Select(i => b.Points[0].X - 8 * (id - 1) + i * b.Spacing)).ToList();
+            Assert.InRange(hoops.Min(), 0.2, 0.2 + d.Stirrups.Spacing / 2 + 1e-9);
+            Assert.InRange(hoops.Max(), 7.8 - d.Stirrups.Spacing / 2 - 1e-9, 7.8);
+        }
     }
 
     [Theory]

@@ -100,7 +100,7 @@ public static class ColumnSecondOrder
 
         var (mMin, alphaB, m1dA, lambda1) = FirstOrder(h, nd, m1dTop, m1dBottom, alphaBIsOne, 0, minimumFloor);
         if (lambda <= lambda1)
-            return new ColumnMoment(lambda, lambda1, alphaB, mMin, m1dA, m1dA, false);
+            return Enveloped(new ColumnMoment(lambda, lambda1, alphaB, mMin, m1dA, m1dA, false));
 
         double mTot;
         if (method == SecondOrderMethod.Curvature)
@@ -117,8 +117,19 @@ public static class ColumnSecondOrder
             mTot = (-qb + Math.Sqrt(qb * qb - 4 * qa * qc)) / (2 * qa);
         }
 
-        return new ColumnMoment(lambda, lambda1, alphaB, mMin, m1dA, Math.Max(mTot, m1dA), true);
+        return Enveloped(new ColumnMoment(lambda, lambda1, alphaB, mMin, m1dA, Math.Max(mTot, m1dA), true));
+
+        ColumnMoment Enveloped(ColumnMoment real) => minimumFloor && alphaB < 1
+            ? Envelope(real, Design(b, h, le, nd, 0, 0, concrete, method, false, area, gyration)) : real;
     }
+
+    // Envoltória mínima com 2ª ordem (11.3.3.4.3 e 15.3.2): o total não fica abaixo do que dá M1d,mín nas duas extremidades,
+    // com αb = 1. Só falta quando αb < 1; com M1d,A ≥ M1d,mín e αb = 1 o caso real já é o maior.
+    private static ColumnMoment Envelope(ColumnMoment real, ColumnMoment minimum) => real with
+    {
+        MdTotal = Math.Max(real.MdTotal, minimum.MdTotal),
+        SecondOrderConsidered = real.SecondOrderConsidered || minimum.MdTotal > real.MdTotal,
+    };
 
     /// <summary>
     /// Pilar-padrão acoplado ao diagrama M, N, 1/r da seção (15.8.3.3.4), para λ ≤ 140: curvatura pela rigidez secante
@@ -142,13 +153,16 @@ public static class ColumnSecondOrder
 
         var (mMin, alphaB, m1dA, lambda1) = FirstOrder(h, nd, m1dTop, m1dBottom, alphaBIsOne, nd * (creepEccentricity ?? 0));
         if (lambda <= lambda1)
-            return new ColumnMoment(lambda, lambda1, alphaB, mMin, m1dA, m1dA, false);
+            return Enveloped(new ColumnMoment(lambda, lambda1, alphaB, mMin, m1dA, m1dA, false));
 
         var ei = section.SecantStiffness(nd)
             ?? throw new InvalidOperationException("A relação momento-curvatura não chega a MRd/γf3 sob Nd/γf3.");
         var amplifier = 1 - nd * le * le / (10 * ei);
         if (amplifier <= 0) throw new InvalidOperationException("Nd·ℓe²/10 ≥ (EI)sec: o pilar perde estabilidade.");
-        return new ColumnMoment(lambda, lambda1, alphaB, mMin, m1dA, Math.Max(alphaB * m1dA / amplifier, m1dA), true);
+        return Enveloped(new ColumnMoment(lambda, lambda1, alphaB, mMin, m1dA, Math.Max(alphaB * m1dA / amplifier, m1dA), true));
+
+        ColumnMoment Enveloped(ColumnMoment real) =>
+            alphaB < 1 ? Envelope(real, DesignWithDiagram(section, le, nd, 0, 0, creepEccentricity)) : real;
     }
 
     /// <summary>γn1 = 1 + (λ − 140)/140 ≥ 1, que majora os efeitos locais de 2ª ordem acima de λ = 140 (15.8.1).</summary>
@@ -228,7 +242,9 @@ public static class ColumnSecondOrder
             {
                 var mMax = Enumerable.Range(0, segments + 1).Max(i => Math.Abs(m1[i] + nd * y[i]));
                 var mTot = m1dA + GammaN1(lambda) * Math.Max(mMax - m1dA, 0);
-                return new ColumnMoment(lambda, 0, 1, mMin, m1dA, mTot, true);
+                var real = new ColumnMoment(lambda, 0, 1, mMin, m1dA, mTot, true);
+                return Math.Min(Math.Abs(mt), Math.Abs(mb)) < mMin || mb * mt < 0
+                    ? Envelope(real, GeneralMethod(section, le, nd, 0, 0, creepEccentricity, gammaF3, segments)) : real;
             }
 
             if (y.Any(double.IsNaN) || y.Max(Math.Abs) > le) break;

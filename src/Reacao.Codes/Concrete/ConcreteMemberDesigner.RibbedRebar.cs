@@ -9,11 +9,21 @@ public sealed partial class ConcreteMemberDesigner
     private static readonly double[] RibDiameters = [0.008, 0.010, 0.0125, 0.016, 0.020];
 
     /// <summary>
+    /// Barras de baixo de uma nervura: uma ou duas, com a menor área que cobre a pedida até φ12,5 (uma φ12,5 no lugar de duas φ10
+    /// para 1,1 cm²); acima disso, a menor bitola que cabe em duas, porque a fissura cresce com o diâmetro (17.3.3.2).
+    /// </summary>
+    public static (double Phi, int N) RibBars(double area)
+    {
+        var fits = RibDiameters.Select(d => (Phi: d, N: Math.Max((int)Math.Ceiling(area / (Math.PI * d * d / 4) - 1e-9), 1))).Where(x => x.N <= 2).ToList();
+        return fits.Where(x => x.Phi <= 0.0125).OrderBy(x => x.N * x.Phi * x.Phi).Concat(fits).Append((Phi: RibDiameters[^1], N: 2)).First();
+    }
+
+    /// <summary>
     /// Barras da laje nervurada para o Revit, no mesmo arranjo de <see cref="SlabRebars"/> (eixos da placa com x na direção
     /// das nervuras, conjuntos com o entre-eixo como espaçamento):
     /// <list type="bullet">
     /// <item>N1/N2: barras de baixo das nervuras (N2 só na nervurada em duas direções, por cima da N1), uma ou duas por
-    /// nervura, a menor bitola que cobre <paramref name="asPerRib"/>, 4 cm além do contorno (20.1). Nervuras no meio de
+    /// nervura (<see cref="RibBars"/>) que cobrem <paramref name="asPerRib"/>, 4 cm além do contorno (20.1). Nervuras no meio de
     /// cada entre-eixo a partir da borda.</item>
     /// <item>N3/N4: negativos de <see cref="SlabRebars"/> com <paramref name="asTopPerRib"/> por entre-eixo, na capa.</item>
     /// <item>N5/N6: malha da mesa no meio da capa, a mínima de distribuição da biblioteca (prática de projeto).</item>
@@ -29,21 +39,30 @@ public sealed partial class ConcreteMemberDesigner
     /// <param name="solidTopPerMeter">Armadura de cima da região maciça, m²/m; 0 sem região.</param>
     /// <param name="neighbours">As de cálculo das lajes vizinhas (como em <see cref="SlabRebars"/>): a borda comum fica com a maior.</param>
     /// <param name="solidBottomPerMeter">Armadura de baixo da região maciça, m²/m (N9/N10, nas duas direções); 0 sem positivo nela.</param>
+    /// <param name="cross">Armadura por nervura das nervuras transversais (N2 e o negativo delas), m²; nula = a mesma das outras.
+    /// A direção com mais armadura fica embaixo.</param>
     public static MemberRebars? RibbedRebars(StructuralModel model, int plateId, double asPerRib, double asTopPerRib, double solidTopPerMeter = 0,
         IReadOnlyList<SlabMoment>? moments = null, IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? neighbours = null,
-        double solidBottomPerMeter = 0)
+        double solidBottomPerMeter = 0, (double Bottom, double Top)? cross = null)
     {
         if (model.Plates.FirstOrDefault(p => p.Id == plateId) is not { Kind: PlateKind.Slab } plate || !IsConcrete(plate.Material)
             || plate.System is not { Type: SlabType.Ribbed, RibSpacing: { } s, RibWidth: { } bw, Topping: { } hf } system || !(bw < s))
             return null;
         // Negativos como na maciça, com a área por nervura espalhada no entre-eixo.
-        var top = asTopPerRib > 0 ? SlabRebars(model, plateId, (0, 0, asTopPerRib / s, asTopPerRib / s), moments, neighbours) : null;
+        // As nervuras seguem a direção da laje ou, sem ela, o eixo local da placa (como na verificação); os negativos, o eixo da placa.
+        var ribbed = plate with { LocalAxisX = system.Direction ?? plate.LocalAxisX ?? plate.Outline[1] - plate.Outline[0] };
+        var (across, acrossTop) = cross ?? (asPerRib, asTopPerRib);
+        var (topX, topY) = Math.Abs(Vector3.Dot(ribbed.DesignAxes().X, plate.DesignAxes().X)) switch
+        {
+            > 0.999 => (asTopPerRib, acrossTop),
+            < 0.045 => (acrossTop, asTopPerRib),
+            _ => (Math.Max(asTopPerRib, acrossTop), Math.Max(asTopPerRib, acrossTop)),
+        };
+        var top = topX > 0 || topY > 0 ? SlabRebars(model, plateId, (0, 0, topX / s, topY / s), moments, neighbours) : null;
         var criteria = ConcreteCriteria.ForSlab(model, plate);
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
         var list = top is null ? [] : top.Bars.Where(b => b.Mark.StartsWith("N3", StringComparison.Ordinal) || b.Mark.StartsWith("N4", StringComparison.Ordinal)).ToList();
 
-        // As nervuras seguem a direção da laje ou, sem ela, o eixo local da placa (como na verificação).
-        var ribbed = plate with { LocalAxisX = system.Direction ?? plate.LocalAxisX ?? plate.Outline[1] - plate.Outline[0] };
         var frame = Frame(ribbed);
         var (origin, ex, ey, ez) = frame;
         Vector3 G(double x, double y, double z) => origin + ex * x + ey * y + ez * z;
@@ -58,12 +77,10 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         // Barras de baixo: uma ou duas por nervura, conjunto com uma barra em cada nervura.
-        var (phi, n) = RibDiameters.Select(d => (d, (int)Math.Ceiling(asPerRib / (Math.PI * d * d / 4) - 1e-9))).FirstOrDefault(x => x.Item2 <= 2);
-        if (phi == 0) (phi, n) = (RibDiameters[^1], 2);
-        n = Math.Max(n, 1);
         var bottom = -h / 2 + cover;
-        void Ribs(string mark, bool alongX, double z)
+        void Ribs(string mark, bool alongX, (double Phi, int N) bars, double z)
         {
+            var (phi, n) = bars;
             var (from, to, a0, a1) = alongX ? (rect.X0, rect.X1, rect.Y0, rect.Y1) : (rect.Y0, rect.Y1, rect.X0, rect.X1);
             var count = (int)Math.Floor((a1 - a0) / s + 1e-9);
             if (count < 1) return;
@@ -73,9 +90,11 @@ public sealed partial class ConcreteMemberDesigner
                 list.Add(Bar(mark, phi, alongX, from - SlabDetailing.SupportExtension, to + SlabDetailing.SupportExtension, first + side * offset, z, count, s));
         }
 
-        Ribs("N1", true, bottom + phi / 2);
+        var (main, other) = (RibBars(asPerRib), RibBars(across));
+        var crossBelow = system.TwoWay && across > asPerRib;
+        Ribs("N1", true, main, bottom + (crossBelow ? other.Phi : 0) + main.Phi / 2);
         if (system.TwoWay)
-            Ribs("N2", false, bottom + 1.5 * phi);
+            Ribs("N2", false, other, bottom + (crossBelow ? 0 : main.Phi) + other.Phi / 2);
 
         // Malha da mesa, no meio da capa.
         if (ChooseLayer(criteria, 0, hf, main: false) is { } mesh)
