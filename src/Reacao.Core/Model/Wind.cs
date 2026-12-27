@@ -57,10 +57,16 @@ public sealed record WindSettings
     /// </summary>
     public WindDominantOpening? DominantOpening { get; init; }
 
+    /// <summary>
+    /// Força de arrasto global com Ca (NBR 6123:2023, 6.1.2; formato 57, ADR 0121) no lugar dos Ce das paredes. Nula = pelas
+    /// faces (Ce), o padrão.
+    /// </summary>
+    public WindGlobalDrag? GlobalDrag { get; init; }
+
     // Igualdade pelo conteúdo das listas (o record compararia por referência).
     public bool Equals(WindSettings? other) =>
         other is not null && Edition == other.Edition && V0.Equals(other.V0) && S1.Equals(other.S1) && Category == other.Category
-        && BuildingClass == other.BuildingClass && S3Group == other.S3Group && Friction.Equals(other.Friction) && IsolatedFriction.Equals(other.IsolatedFriction) && Eccentric == other.Eccentric && DominantOpening == other.DominantOpening && Cpi.SequenceEqual(other.Cpi)
+        && BuildingClass == other.BuildingClass && S3Group == other.S3Group && Friction.Equals(other.Friction) && IsolatedFriction.Equals(other.IsolatedFriction) && Eccentric == other.Eccentric && DominantOpening == other.DominantOpening && GlobalDrag == other.GlobalDrag && Cpi.SequenceEqual(other.Cpi)
         && Directions.SequenceEqual(other.Directions)
         && (Panels is null ? other.Panels is null : other.Panels is not null && Panels.SequenceEqual(other.Panels));
 
@@ -90,6 +96,8 @@ public sealed record WindSettings
             errors.Add("Vento: o coeficiente de atrito da cobertura isolada vai de 0 a 1 (exclusive).");
         if (DominantOpening is { } o && !(o.Ratio > 0 && double.IsFinite(o.Ratio)))
             errors.Add("Vento: a razão de áreas da abertura dominante precisa ser maior que zero.");
+        if (GlobalDrag is { } g && new[] { g.AlongX, g.AlongY }.Any(ca => ca is { } v && !(v > 0 && v < 5)))
+            errors.Add("Vento: o coeficiente de arrasto Ca precisa ficar entre 0 e 5.");
         return errors;
     }
 }
@@ -100,6 +108,16 @@ public sealed record WindSettings
 /// <param name="Panel">Id do pano de carga (parede) que tem a abertura.</param>
 /// <param name="Ratio">Área da abertura dominante sobre a soma das áreas das demais aberturas (NBR 6123 6.3.2.2).</param>
 public sealed record WindDominantOpening(int Panel, double Ratio);
+
+/// <summary>
+/// Força de arrasto global da edificação (NBR 6123:2023, 6.1.2): o gerador troca os Ce das paredes pelo Ca. Sem
+/// <paramref name="AlongX"/> (vento em X, 0° e 180°) ou <paramref name="AlongY"/> (em Y), o Ca sai da Figura 4 por ℓ1/ℓ2 e
+/// h/ℓ1. <paramref name="HighTurbulence"/>: quem projeta declara a vizinhança de 6.1.3.1 b); o gerador confere a) e a altura.
+/// Formato 57 (ADR 0121): <c>wind.globalDrag</c>.
+/// </summary>
+public sealed record WindGlobalDrag(
+    double? AlongX = null, double? AlongY = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HighTurbulence = false);
 
 /// <summary>
 /// Origem de um caso de vento gerado (formato 15, ADR 0059): direção (graus) e Cpi. Caso com origem foi gerado e pode ser

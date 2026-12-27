@@ -117,4 +117,24 @@ public class WindGlobalDragOptionTests
         Assert.Throws<ArgumentException>(() => WindCaseGenerator.Generate(l, Nbr6123.Edition2023, 45, 1, TerrainCategory.IV,
             BuildingClass.B, 3, [0.0], [0, 90], globalDrag: new WindGlobalDrag(1.3, 1.3)));
     }
+
+    [Fact]
+    public void Option_saved_in_the_file_reaches_the_generator()
+    {
+        var (m, direct) = Run();
+        m.Wind = new WindSettings
+        {
+            V0 = 45, Category = "IV", BuildingClass = "B", S3Group = 3, Cpi = [0.0], Directions = [0, 90],
+            GlobalDrag = new WindGlobalDrag(1.33, 1.10),
+        };
+        var saved = WindCaseGenerator.Generate(m);
+        Assert.Equal(direct.Cases.Count, saved.Cases.Count);
+        for (var i = 0; i < direct.Cases.Count; i++)
+            Assert.Equal(PerLevel(m, direct.Cases[i].Case, i == 1), PerLevel(m, saved.Cases[i].Case, i == 1));
+
+        // Sem o campo, pelas faces (o padrão): a resultante em x muda.
+        m.Wind = m.Wind with { GlobalDrag = null };
+        var faces = WindCaseGenerator.Generate(m);
+        Assert.NotEqual(PerLevel(m, saved.Cases[0].Case, false).Sum(), PerLevel(m, faces.Cases[0].Case, false).Sum(), 1);
+    }
 }

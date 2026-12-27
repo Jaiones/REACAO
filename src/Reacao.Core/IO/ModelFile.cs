@@ -186,6 +186,10 @@ namespace Reacao.Core.IO;
 /// só para o desenho; omitida no meio (padrão).
 /// </para>
 /// <para>
+/// Versão 57 (ADR 0121): força de arrasto global do vento (<c>wind.globalDrag</c>: <c>alongX</c>, <c>alongY</c> e
+/// <c>highTurbulence</c>; NBR 6123:2023, 6.1.2), omitida quando o vento é pelas faces (padrão).
+/// </para>
+/// <para>
 /// Versão 55 (ADR 0278): fator da rigidez à torção da casca da laje (<c>plates[].twistFactor</c>, de 0 exclusive a 1), omitido
 /// quando é 1.
 /// </para>
@@ -206,7 +210,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 55;
+    public const int FormatVersion = 57;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
