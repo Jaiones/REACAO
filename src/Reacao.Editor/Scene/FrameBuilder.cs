@@ -866,7 +866,8 @@ public static class FrameBuilder
     private static List<UnderlayFacePrim> UnderlayFaces(DisplayOptions options, Camera camera, double width, double height)
     {
         var g = options.Underlay;
-        if (g.Faces.Count == 0 || !(g.FaceOpacity > 0))
+        // Com a placa de vídeo, as faces vão direto para ela (GlSceneView): projetar e ordenar aqui a cada quadro só pesaria.
+        if (options.GpuBodies || g.Faces.Count == 0 || !(g.FaceOpacity > 0))
             return [];
         var alpha = (uint)Math.Round(Math.Clamp(g.FaceOpacity, 0, 1) * 255) << 24;
         var list = new List<(double Depth, UnderlayFacePrim Prim)>();
