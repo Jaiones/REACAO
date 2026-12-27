@@ -161,7 +161,6 @@ public sealed partial class ConcreteMemberDesigner
     /// </summary>
     internal static (double Bottom, double Top) CrossOffsets(StructuralModel model, Member m, IDesignForces forces)
     {
-        static bool Inner(Member o) => Math.Abs(o.EndPoint.Y - o.StartPoint.Y) > Math.Abs(o.EndPoint.X - o.StartPoint.X) + 1e-9;
         if (!Inner(m))
             return (0, 0);
         var dir = (m.EndPoint - m.StartPoint).Normalized();
@@ -193,6 +192,9 @@ public sealed partial class ConcreteMemberDesigner
         return (bottom, top);
     }
 
+    // Viga cujas barras passam por dentro das da que a cruza.
+    private static bool Inner(Member o) => Math.Abs(o.EndPoint.Y - o.StartPoint.Y) > Math.Abs(o.EndPoint.X - o.StartPoint.X) + 1e-9;
+
     // Nós da corrida de vigas alinhadas a que a viga pertence (os dela e os dos vizinhos, andando pelos dois lados).
     private static List<Node> RunNodes(StructuralModel model, Member m)
     {
@@ -212,14 +214,14 @@ public sealed partial class ConcreteMemberDesigner
         return nodes;
     }
 
-    // Vigas da corrida (esta e as alinhadas que continuam dos dois lados).
-    private static List<int> RunMembers(StructuralModel model, Member m)
+    // Vigas da corrida (esta e as alinhadas que continuam dos dois lados; anyWidth inclui as de outra largura).
+    private static List<int> RunMembers(StructuralModel model, Member m, bool anyWidth = false)
     {
         var ids = new List<int> { m.Id };
         foreach (var from in new[] { m.Start, m.End })
         {
             var (current, node) = (m, from);
-            while (ContinuesAt(model, current, node) is { } id && !ids.Contains(id))
+            while (ContinuesAt(model, current, node, anyWidth) is { } id && !ids.Contains(id))
             {
                 ids.Add(id);
                 current = model.GetMember(id);

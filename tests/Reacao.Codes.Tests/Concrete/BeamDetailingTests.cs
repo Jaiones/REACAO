@@ -397,11 +397,11 @@ public class ConcreteBeamDetailTests
         Assert.All(stirrups, b => Assert.Equal(stirrups[0].Mark, b.Mark));
     }
 
-    private sealed class SpanForces(Func<int, double, (double V, double M)> at) : Reacao.Codes.Design.IDesignForces
+    private sealed class SpanForces(Func<int, double, (double V, double M)> at, Func<int, double>? span = null) : Reacao.Codes.Design.IDesignForces
     {
         public IReadOnlyList<Reacao.Codes.Design.DesignCombination> Combinations { get; } = [new("ELU", true)];
         public IReadOnlyList<Reacao.Codes.Design.SectionForces> Stations(int memberId, string combination) =>
-            [.. Enumerable.Range(0, 25).Select(i => 0.25 * i).Select(x => at(memberId, x) is var (v, mo) ? new Reacao.Codes.Design.SectionForces(x, 0, 0, v, 0, mo, 0) : null!)];
+            [.. Enumerable.Range(0, 25).Select(i => (span?.Invoke(memberId) ?? 6) / 24 * i).Select(x => at(memberId, x) is var (v, mo) ? new Reacao.Codes.Design.SectionForces(x, 0, 0, v, 0, mo, 0) : null!)];
     }
 
     [Fact]
@@ -438,6 +438,63 @@ public class ConcreteBeamDetailTests
         foreach (var p in top1)
             foreach (var q in top2.Where(q => q.Points.Min(x => x.X) < p.Points.Max(x => x.X) - 1e-9 && p.Points.Min(x => x.X) < q.Points.Max(x => x.X) - 1e-9))
                 Assert.NotEqual(Seat(p), Seat(q));
+    }
+
+    [Fact]
+    public void ShortSpansInARowKeepTheClearSpacingInTheLapsAndPastTheColumnBars()
+    {
+        // Balanço de 1,40 m e vãos de 1,80, 2,90 e 3,30 m, 20 × 60, sobre pilares 50 × 20 com 8 φ 12,5: as negativas de cada viga
+        // passam por cima das vizinhas, e emendadas não cabem na largura. NBR 6118:2023, 18.3.2.2: folga livre de
+        // máx(20 mm, φ, 1,2 dmáx) na largura, também nas emendas; barra comercial de 12 m.
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
+        double[] xs = [-1.4, 0, 1.8, 4.7, 8.0];
+        for (var i = 0; i < xs.Length; i++)
+            m.AddNode(i + 1, xs[i], 0, 0);
+        for (var i = 1; i < xs.Length; i++)
+        {
+            m.AddMember(new(i, m.GetNode(i), m.GetNode(i + 1), Rect(0.20, 0.60), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+            m.AddNode(10 + i, xs[i], 0, -3);
+            m.AddMember(new(10 + i, m.GetNode(10 + i), m.GetNode(i + 1), Rect(0.50, 0.20), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+        }
+
+        (int Count, double Phi)[] top = [(2, 0.0125), (3, 0.016), (3, 0.016), (4, 0.0125)];
+        m.Reinforcements =
+        [
+            .. top.Select((t, i) => new Reacao.Core.Model.MemberReinforcement(i + 1) { Top = new Reacao.Core.Model.BarSet(t.Count, t.Phi) }),
+            .. Enumerable.Range(11, 4).Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Longitudinal = new Reacao.Core.Model.BarSet(8, 0.0125) }),
+        ];
+        // −60 kN·m nos pilares e zero na ponta do balanço, com 30 no meio dos vãos.
+        var forces = new SpanForces((id, x) => id switch
+        {
+            1 => (-60 / 1.4, -60 * x / 1.4),
+            > 1 and < 5 when xs[id] - xs[id - 1] is var l => (360 / l * (1 - 2 * x / l), -60 + 360 * x / l * (1 - x / l)),
+            _ => (0, 0),
+        }, id => id < 5 ? xs[id] - xs[id - 1] : 3);
+
+        Assert.Empty(ConcreteMemberDesigner.SpacingIssues(m, forces).Select(i => i.Message));
+        static bool Long(Reacao.Codes.Concrete.RebarPlacement b) => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal;
+        var beams = Enumerable.Range(1, 4).SelectMany(id => ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars.Where(Long)).ToList();
+        var columns = Enumerable.Range(11, 4).SelectMany(id => ConcreteMemberDesigner.ColumnRebars(m, id, forces)!.Bars.Where(Long)).ToList();
+        foreach (var b in beams)
+        {
+            // O trecho deitado da barra contra o trecho em pé das do pilar: nenhuma ocupa o lugar da outra.
+            var (p0, p1) = b.Points.Zip(b.Points.Skip(1)).First(s => Math.Abs(s.First.X - s.Second.X) > 0.1);
+            var (x0, x1) = (Math.Min(p0.X, p1.X), Math.Max(p0.X, p1.X));
+            Assert.True(b.Points.Zip(b.Points.Skip(1)).Sum(p => (p.Second - p.First).Length) <= 12 + 1e-9);
+            foreach (var c in columns)
+                foreach (var (p, q) in c.Points.Zip(c.Points.Skip(1)).Where(s => Math.Abs(s.First.X - s.Second.X) < 1e-6 && Math.Abs(s.First.Y - s.Second.Y) < 1e-6))
+                    if (p.X > x0 && p.X < x1 && Math.Min(p.Z, q.Z) < p0.Z && Math.Max(p.Z, q.Z) > p0.Z)
+                        Assert.True(Math.Abs(p.Y - p0.Y) >= (b.Diameter + c.Diameter) / 2 - 1e-3, $"{b.Mark} em y = {p0.Y} sobre a barra do pilar em {p.Y}");
+        }
+
+        // Sobre cada pilar continua a área da viga mais armada das duas: a barra única não some com nenhuma.
+        for (var i = 1; i < 4; i++)
+        {
+            var need = Math.Max(top[i - 1].Count * top[i - 1].Phi * top[i - 1].Phi, top[i].Count * top[i].Phi * top[i].Phi);
+            Assert.True(beams.Where(b => b.Points.Max(p => p.Z) > 0.2 && b.Points.Min(p => p.X) < xs[i] && b.Points.Max(p => p.X) > xs[i]).Sum(b => b.Diameter * b.Diameter) >= need - 1e-9);
+        }
     }
 
     [Fact]
@@ -568,14 +625,14 @@ public class ConcreteBeamDetailTests
             { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.StockLength] = stock } });
         Criterion("12");
         for (var i = 1; i <= 3; i++) m.AddMember(Span(i));
-        var forces = new SpanForces((id, x) => id switch
+        SpanForces Forces() => new((id, x) => id switch // forças novas a cada critério: as barras ficam guardadas por elas
         {
             1 => (48 - 20 * x, 48 * x - 10 * x * x),
             2 => (60 - 20 * x, -72 + 60 * x - 10 * x * x),
             _ => (72 - 20 * x, 48 * (6 - x) - 10 * (6 - x) * (6 - x)),
         });
-        List<RebarPlacement> Top() => new[] { 1, 2, 3 }.SelectMany(id => ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars
-            .Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal && Seat(b).Z > 0)).ToList();
+        List<RebarPlacement> Top() => Forces() is var forces ? new[] { 1, 2, 3 }.SelectMany(id => ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars
+            .Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal && Seat(b).Z > 0)).ToList() : [];
         static double Length(RebarPlacement b) => b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum();
         var top = Top();
         Assert.All(top, b => Assert.True(Length(b) <= 12 + 1e-9));
