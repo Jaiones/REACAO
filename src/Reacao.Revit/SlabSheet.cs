@@ -338,6 +338,8 @@ public static class SlabSheet
         using var steel = new OverrideGraphicSettings();
         steel.SetProjectionLineColor(blue).SetCutLineColor(blue).SetProjectionLineWeight(2).SetCutLineWeight(2).SetDetailLevel(ViewDetailLevel.Coarse);
         view.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_Rebar), steel);
+        // O desenho da dobra cai em cima da barra: da mesma cor, os dois se leem como um só.
+        view.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_RebarBendingDetails), steel);
         return view;
     }
 
