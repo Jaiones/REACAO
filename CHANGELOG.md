@@ -80,6 +80,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 66. #1485: Barras com limite de flecha ativa (depois da parede) no critério: verifique de novo (o cálculo não lia esse limite; nas vigas de concreto passa a ser verificado pela Tabela 13.3 da NBR 6118, e nas de aço e de madeira vira pendência).
 67. #1486: Fundações de pilar de aço com aterro: verifique de novo e refaça as barras (a fundação ficava logo abaixo da placa, sem o pilarete até ela: o momento da força horizontal no aterro e o peso do pilarete ficavam de fora, e o pilarete não tinha armadura).
 68. #1489: Lajes maciças de concreto: verifique a flecha e as fissuras de novo (só o momento positivo contava: a laje em balanço saía com a flecha da seção sem fissura, e a abertura de fissuras em cima dos apoios não era verificada). Nas demais lajes a flecha costuma cair, porque a fissuração passa a entrar trecho a trecho.
+69. #1498: Duplas cantoneiras em Z ou opostas pelos vértices: verifique a esbeltez de novo (o limite de 200 ou 300 era conferido nos eixos horizontal e vertical da dupla, e não no eixo inclinado de menor inércia; a esbeltez saía até um terço menor).
 
 ### Aço e estabilidade (v0.4)
 
