@@ -635,6 +635,31 @@ public sealed partial class ConcreteMemberDesigner
             return (Math.Min(anchored, inside), bottom ? double.MaxValue : Math.Max(0, anchored - Math.Max(0, room - 8 * phi)));
         }
 
+        // Onde a linha de vigas de mesma largura acaba a menos de ℓb do nó (vizinha curta antes de uma mais estreita ou do último
+        // apoio), a barra que passa para como as da última viga: na face de fora do apoio dela, com o gancho dela.
+        (double Reach, bool Hook, double Leg, (double Limit, double Spare) Slack)? RunEnd(bool atStart, bool bottom, double lb)
+        {
+            var (current, node, length) = (m, atStart ? m.Start : m.End, 0.0);
+            while (ContinuesAt(model, current, node) is { } id)
+            {
+                current = model.GetMember(id);
+                node = current.Start == node ? current.End : current.Start;
+                length += current.Length;
+                if (length - c >= lb)
+                    return null;
+            }
+
+            if (SavedBeamDetail(model, current.Id, forces) is not { } last)
+                return (length - c, false, 0, (0, 0));
+            var first = node == current.Start;
+            var end = last.Result.Bars.Where(o => o.Bottom == bottom && (first ? o.HookStart : o.HookEnd))
+                .Select(o => (Reach: first ? length - o.Start : length + o.End - current.Length, Leg: first ? o.LegStart : o.LegEnd)).ToList();
+            if (end.Count == 0)
+                return (length - c, false, 0, (0, 0));
+            var (reach, leg) = end.MinBy(o => o.Reach);
+            return reach < lb ? (reach, true, leg, Slack(current, last, node, bottom)) : null;
+        }
+
         // Posições na seção por face, olhando todas as marcas: cada camada tem n posições igualmente espaçadas (o maior
         // número de barras da face numa mesma seção, até o que cabe com o espaçamento livre de 18.3.2.2, pelo maior φ);
         // cada barra, na ordem das marcas, fica na primeira posição livre no trecho dela, cantos primeiro, camada 1
@@ -668,7 +693,8 @@ public sealed partial class ConcreteMemberDesigner
                 double Leg(double straight) => BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + (straight > 0 ? straight : 8 * phi);
                 var lb = Anchorage.Basic(phi, concrete, 500_000, goodBond: bottom);
                 var (passStart, passEnd) = (bar.HookStart && continuesStart, bar.HookEnd && continuesEnd);
-                var (from, to) = (passStart ? -lb : bar.Start, passEnd ? m.Length + lb : bar.End);
+                var (stopStart, stopEnd) = (passStart ? RunEnd(true, bottom, lb) : null, passEnd ? RunEnd(false, bottom, lb) : null);
+                var (from, to) = (passStart ? -(stopStart?.Reach ?? lb) : bar.Start, passEnd ? m.Length + (stopEnd?.Reach ?? lb) : bar.End);
                 for (var i = 0; i < bar.Quantity; i++)
                 {
                     var (layer, slot) = (0, 0);
@@ -685,10 +711,10 @@ public sealed partial class ConcreteMemberDesigner
 
                     taken.Add((layer, slot, from, to));
                     // Negativa única sobre o apoio: estende (dono) ou deixa de desenhar (vizinho de número maior).
-                    var (barFrom, barTo, hookFrom, hookTo, skip) = (from, to, bar.HookStart && !passStart, bar.HookEnd && !passEnd, false);
+                    var (barFrom, barTo, hookFrom, hookTo, skip) = (from, to, passStart ? stopStart?.Hook ?? false : bar.HookStart, passEnd ? stopEnd?.Hook ?? false : bar.HookEnd, false);
                     var spans = new List<int> { m.Id };
-                    var (slackFrom, slackTo) = (Slack(m, detail, m.Start, bottom), Slack(m, detail, m.End, bottom));
-                    var (legFrom, legTo) = (Leg(bar.LegStart), Leg(bar.LegEnd));
+                    var (slackFrom, slackTo) = (stopStart?.Slack ?? Slack(m, detail, m.Start, bottom), stopEnd?.Slack ?? Slack(m, detail, m.End, bottom));
+                    var (legFrom, legTo) = (Leg(stopStart?.Leg ?? bar.LegStart), Leg(stopEnd?.Leg ?? bar.LegEnd));
                     foreach (var (atStart, pass) in new[] { (true, passStart), (false, passEnd) })
                     {
                         if (bottom || !pass || !through.TryGetValue(atStart, out var shared))
