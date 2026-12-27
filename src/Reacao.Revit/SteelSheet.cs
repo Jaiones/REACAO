@@ -753,7 +753,7 @@ public static partial class SteelSheet
         return view;
     }
 
-    private static ElementId TypeOf(Document doc, ViewFamily family)
+    internal static ElementId TypeOf(Document doc, ViewFamily family)
     {
         using var types = new FilteredElementCollector(doc);
         return types.OfClass(typeof(ViewFamilyType)).Cast<ViewFamilyType>().FirstOrDefault(t => t.ViewFamily == family)?.Id ?? throw new InvalidOperationException($"o projeto não tem tipo de vista {family}");
