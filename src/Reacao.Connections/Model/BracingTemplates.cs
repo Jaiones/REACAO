@@ -273,11 +273,11 @@ public static partial class BracingTemplates
     }
 
     /// <summary>As medidas da ligação no plano da cartela (ver <see cref="BraceGeometry"/>).</summary>
-    internal static BraceGeometry Geometry(GussetPlane p, BraceSection s, BraceLayout l)
+    internal static BraceGeometry Geometry(GussetPlane p, BraceSection s, BraceLayout l, bool legLine = true)
     {
         double At(double v) => (p.Face - v * p.Nv) / p.Nu;
         // Cantoneira: a aba fica de um lado do eixo (furos no meio dela); a faixa cobre os dois lados.
-        var half = s.Width / 2 + s.LegOffset;
+        var half = s.Width / 2 + (legLine ? s.LegOffset : 0);
         var start = Math.Max(At(-half), At(half)) + Gap;
         if (p.Back > 0)
         {
@@ -1606,7 +1606,8 @@ public static partial class BracingTemplates
             }
 
             var cut = ops.OfType<CutOperation>().FirstOrDefault(x => x.Member == id);
-            var start = Geometry(p, s, new BraceLayout(2, 0.016, 0.05, 0.03, 0.008, 0, 0, weld.Weld.Leg)).Start;
+            // Sem a linha de furos no meio da aba (correção 76): a cartela gravada antes dela recua menos e não está de viés.
+            var start = Geometry(p, s, new BraceLayout(2, 0.016, 0.05, 0.03, 0.008, 0, 0, weld.Weld.Leg), legLine: false).Start;
             var plate = ops.OfType<PlateOperation>().FirstOrDefault(x => x.Id == weld.Part);
             if ((plate is not null && plate.At.Plane != p.Kind) || weld.Weld.Length > 2 * p.Slot + 0.001 || (cut is not null && cut.Distance < start - 0.001))
             {
