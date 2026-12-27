@@ -309,8 +309,9 @@ public static class BeamDetailing
             .Select(g => new BeamEnvelopePoint(g.Key, Math.Max(0, g.Max(f => f.My)), Math.Min(0, g.Min(f => f.My)), g.Max(f => Math.Abs(f.Vz))))
             .OrderBy(p => p.X).ToList();
 
-    /// <summary>Diâmetro do pino de dobramento dos ganchos, CA-50 (Tabela 9.1): 5φ abaixo de 20 mm, 8φ a partir dele.</summary>
-    public static double MandrelDiameter(double diameter) => (diameter < 0.020 - 1e-9 ? 5 : 8) * diameter;
+    /// <summary>Diâmetro do pino de dobramento dos ganchos (Tabela 9.1): 6φ no fio de 5 mm, que é CA-60 (<see cref="RebarPlacement.Steel"/>);
+    /// no CA-50, 5φ abaixo de 20 mm e 8φ a partir dele.</summary>
+    public static double MandrelDiameter(double diameter) => (diameter <= 0.005 + 1e-9 ? 6 : diameter < 0.020 - 1e-9 ? 5 : 8) * diameter;
 
     /// <summary>Acréscimo de um gancho em ângulo reto ao comprimento reto: arco de 90° pelo eixo da barra e ponta de 8φ (9.4.2.3-c).</summary>
     public static double HookExtra(double diameter) => Math.PI / 4 * (MandrelDiameter(diameter) + diameter) + 8 * diameter;
