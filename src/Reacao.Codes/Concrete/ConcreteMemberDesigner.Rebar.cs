@@ -633,7 +633,7 @@ public sealed partial class ConcreteMemberDesigner
             if (!torsion || !model.Supports.Any(s => s.Node == node) && !model.Members.Any(x => x != o && (x.Start == node || x.End == node) && IsConcrete(x.Material)))
                 return (c, false);
             return ContinuesAt(model, o, node) is { } next ? (Math.Max(ColumnFace(model, o, node) - Lb(z), c - model.GetMember(next).Length), false)
-                : (c + skin / 2 - ColumnSupport(model, o, node, forces).Outer, b - 2 * (edge + skin) >= bendRoom - 1e-9);
+                : (c + skin / 2 - EndSupportOf(model, o, node, forces).Outer, b - 2 * (edge + skin) >= bendRoom - 1e-9);
         }
 
         // Trechos da corrida, cada um uma barra comercial (o U conta as duas pernas), emendados no meio dos vãos.

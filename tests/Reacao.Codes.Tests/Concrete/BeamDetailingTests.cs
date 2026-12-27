@@ -807,6 +807,44 @@ public class ConcreteBeamDetailTests
         Assert.Contains(pins, p => p.Points[1].X < 0 && p.Points[0].X > 0.10);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void BarsOfABeamEndingOnAnotherBeamReachItsFarFace(int sign)
+    {
+        // Viga 1, 12 × 40 de 3 m, com −14,3 kN·m e 30 kN na ponta que chega ao meio de uma viga 20 × 60 (vigas 2 e 3), sem pilar no nó.
+        // NBR 6118:2023, 18.3.2.4 e 9.4.2.5: as barras vão à face de fora de quem apoia, menos o cobrimento e a gaiola dela
+        // (0,10 − 0,03 − 0,005 − 0,0125 − φ/2), dobram e descem até completar ℓb,nec contado da face de dentro; antes paravam
+        // antes do eixo do apoio. Com a cortante ao contrário é a viga 1 que leva a outra (ponta de balanço): segue o gancho no nó.
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(25));
+        Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 3, 0, 0);
+        m.AddNode(3, 0, -3, 0);
+        m.AddNode(4, 0, 3, 0);
+        foreach (var (id, a, b, section) in new[] { (1, 1, 2, Rect(0.12, 0.40)), (2, 3, 1, Rect(0.20, 0.60)), (3, 1, 4, Rect(0.20, 0.60)) })
+            m.AddMember(new(id, m.GetNode(a), m.GetNode(b), section, concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        var forces = new SpanForces((id, x) => id == 1 ? (sign * 30 * (1 - x / 1.5), x is 0 or 3 ? -14.3 : 8) : (0, 0));
+        var d = ConcreteMemberDesigner.DetailBeam(m, 1, forces)!;
+        var top = d.Result.Bars.First(b => !b.Bottom && b.HookStart);
+        var tip = d.Cover + top.Diameter / 2;
+        var check = d.Result.Checks.SingleOrDefault(c => c.Id == "ANCORAGEM_APOIO_SUPERIOR");
+        if (sign < 0)
+        {
+            Assert.Equal(tip, top.Start, 9);
+            Assert.Null(check);
+            return;
+        }
+
+        Assert.Equal(tip - (0.10 - 0.005 - 0.0125), top.Start, 9);
+        Assert.True(check!.Ok);
+        Assert.True(top.LegStart > 8 * top.Diameter);
+        Assert.Contains(d.Result.Bars, b => b.Bottom && Math.Abs(b.Start - (d.Cover + b.Diameter / 2 - 0.0825)) < 1e-9);
+        // A ponta solta do outro lado não muda.
+        Assert.Equal(3 - tip, top.End, 9);
+    }
+
     [Fact]
     public void BeamBarsPassBetweenTheColumnBars()
     {
