@@ -7,6 +7,7 @@ namespace Reacao.App.Tests;
 // Estudo do galpão inteiro pela tela (fila do coordenador, 26/12): galpão de 12 × 18 m da galeria, vento de 30 m/s. Módulos
 // de 4,5, 6 e 9 m, cada um de alma cheia e de tesoura, com a troca pelo mais leve: as três melhores vêm da menor taxa de aço
 // para a maior, a escolhida entra num projeto vazio e calcula sem barra reprovada.
+[Trait("Parte", "longos")] // máquina própria no CI (ci.yml)
 public sealed class ShedStudyTests : IDisposable
 {
     private readonly Shell _s = new();
