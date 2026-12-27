@@ -33,11 +33,12 @@ public static class RevitJoints
             }
 
             var node = model.GetNode(spec.Node);
+            var values = spec.RevitType == "Gusset plate at one diagonal" ? Gusset(package, model, bars, node, spec.Values) : spec.Values;
             connections.Add(new RevitConnection(spec.Connection, spec.RevitType, bars, new RevitPoint(node.X, node.Y, node.Z),
-                spec.RevitType == "Gusset plate at one diagonal" ? Gusset(package, model, bars, node, spec.Values) : spec.Values, spec.Texts)
+                values, spec.Texts)
             {
                 TypeId = RevitConnections.Guids[spec.RevitType],
-                Gusset = spec.RevitType == "Gusset plate at one diagonal" ? Across(package.Bars.Single(b => b.Id == bars[0]), model, spec.Connection) : null,
+                Gusset = values.ContainsKey("bolt.at") ? Across(package.Bars.Single(b => b.Id == bars[0]), model, spec.Connection) : null,
             });
         }
 
@@ -78,7 +79,7 @@ public static class RevitJoints
     /// <summary>A cartela perpendicular ao apoio, com a borda soldada nele; nula quando ela está no plano das duas barras, que é o da ligação do Revit.</summary>
     private static RevitGusset? Across(RevitBar support, StructuralModel model, int connection)
     {
-        if (model.Connections.First(c => c.Id == connection) is not GenericConnection made || made.Operations.OfType<PlateOperation>().Count() != 1)
+        if (model.Connections.First(c => c.Id == connection) is not GenericConnection made || made.Operations.OfType<PlateOperation>().Count() != 1 || made.Operations.OfType<BoltOperation>().Count() != 1)
             return null;
         // As duas faces da chapa: a primeira vem com os cantos na ordem contrária.
         var faces = ConnectionGeometry.Plates(model, made)[0].Faces;
@@ -98,7 +99,10 @@ public static class RevitJoints
             return (edge[0], edge[^1]);
         }).MaxBy(e => (e.Item2 - e.Item1).Length);
         static RevitPoint At(Vector3 v) => new(v.X, v.Y, v.Z);
-        return new RevitGusset(contour.ConvertAll(At), At(normal), At(start), At(end));
+        // O desenho dos parafusos é simétrico em volta do centro do grupo.
+        var bolts = ConnectionGeometry.Bolts(model, made)[0].Faces.SelectMany(f => f).ToList();
+        return new RevitGusset(contour.ConvertAll(At), At(normal), At(start), At(end), At(bolts.Aggregate((a, b) => a + b) * (1.0 / bolts.Count)),
+            made.Operations.OfType<CutOperation>().FirstOrDefault(o => o.Part is null)?.Distance ?? 0);
     }
 
     /// <summary>Seção dupla que o template não tem (dois Ue costas com costas) leva o contorno, e o add-in cria a família dela.</summary>

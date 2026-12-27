@@ -281,7 +281,7 @@ public sealed record RevitConnection(int Number, string Type, IReadOnlyList<int>
     public RevitGusset? Gusset { get; init; }
 
     internal bool IsValid => Type is { Length: > 0 } && Bars is { Count: > 0 } && Point is not null && Values is not null && Texts is not null
-        && Gusset is null or { Contour.Count: >= 3, Normal: not null, WeldStart: not null, WeldEnd: not null };
+        && Gusset is null or { Contour.Count: >= 3, Normal: not null, WeldStart: not null, WeldEnd: not null, Bolts: not null };
 }
 
 /// <summary>
@@ -292,7 +292,9 @@ public sealed record RevitConnection(int Number, string Type, IReadOnlyList<int>
 /// <param name="Normal">Normal da chapa.</param>
 /// <param name="WeldStart">Começo da borda soldada no apoio, no meio da espessura.</param>
 /// <param name="WeldEnd">Fim dela.</param>
-public sealed record RevitGusset(IReadOnlyList<RevitPoint> Contour, RevitPoint Normal, RevitPoint WeldStart, RevitPoint WeldEnd);
+/// <param name="Bolts">Centro do grupo de parafusos.</param>
+/// <param name="Cut">Do nó à ponta da diagonal, que é cortada antes do apoio; zero sem corte.</param>
+public sealed record RevitGusset(IReadOnlyList<RevitPoint> Contour, RevitPoint Normal, RevitPoint WeldStart, RevitPoint WeldEnd, RevitPoint Bolts, double Cut);
 
 /// <summary>Pacote de troca entre o Reação e o add-in do Revit (ADR 0180), em JSON, com metros, kN e radianos.</summary>
 public sealed record RevitPackage

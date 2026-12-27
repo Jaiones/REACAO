@@ -52,6 +52,9 @@ O Reação avisa quais criou e os tipos desenhados com cotas ou área a mais de 
 
 Tubos precisam do tipo carregado.
 
+A cartela que fica perpendicular ao apoio (a da mão-francesa dentro do U, soldada na alma) não tem ligação padrão no Revit, que põe a chapa sempre no plano
+das duas barras. Ela vai como chapa, parafusos e solda de aço do próprio Revit, com a forma do cálculo, e entra nas listas; se você mover a barra, apague
+essas peças e receba de novo.
 A cartela da cantoneira sai com a largura e o comprimento do cálculo; se o Revit montar outra medida, o resumo da entrega diz qual. A diagonal soldada
 no pilar é cortada na face dele, só quando é criada: se ela mudar de lugar depois, confira a ponta. O volume da laje nervurada na tabela da forma desconta
 os vazios; o da treliçada, da alveolar e da steel deck sai zero, com aviso.

@@ -723,10 +723,11 @@ public static partial class SteelSheet
     private static void Only(View view, List<FamilyInstance> shown)
     {
         var keep = shown.Select(b => b.Id).ToHashSet();
+        var numbers = shown.Select(b => BarNumbers.Of(b)).OfType<int>().ToHashSet();
         using var seen = new FilteredElementCollector(view.Document, view.Id);
         ElementId[] categories = [.. Categories.Append(BuiltInCategory.OST_StructConnections).Append(BuiltInCategory.OST_Floors).Append(BuiltInCategory.OST_Walls).Append(BuiltInCategory.OST_Stairs).Select(c => new ElementId(c))];
-        var strange = seen.WhereElementIsNotElementType().Where(e => e.Category is { } c && categories.Contains(c.Id) && e.CanBeHidden(view)
-            && !(e is StructuralConnectionHandler handler ? handler.GetSubelements().Count > 0 && handler.GetConnectedElementIds().All(keep.Contains) : keep.Contains(e.Id))).Select(e => e.Id).ToList();
+        var strange = seen.WhereElementIsNotElementType().Where(e => e.Category is { } c && (GussetPieces.IsPiece(e) ? BarNumbers.Of(e) is { } n && !numbers.Contains(n) : categories.Contains(c.Id)
+            && !(e is StructuralConnectionHandler handler ? handler.GetSubelements().Count > 0 && handler.GetConnectedElementIds().All(keep.Contains) : keep.Contains(e.Id))) && e.CanBeHidden(view)).Select(e => e.Id).ToList();
         if (strange.Count > 0)
             view.HideElements(strange);
     }
@@ -902,7 +903,8 @@ public static partial class SteelSheet
     private static HashSet<BuiltInCategory> Parts(Document doc)
     {
         using var collector = new FilteredElementCollector(doc);
-        return collector.OfClass(typeof(StructuralConnectionHandler)).Cast<StructuralConnectionHandler>().SelectMany(h => h.GetSubelements()).Select(s => s.Category?.BuiltInCategory ?? BuiltInCategory.INVALID).ToHashSet();
+        return collector.OfClass(typeof(StructuralConnectionHandler)).Cast<StructuralConnectionHandler>().SelectMany(h => h.GetSubelements()).Select(s => s.Category?.BuiltInCategory ?? BuiltInCategory.INVALID)
+            .Concat(GussetPieces.All(doc).Select(p => p.Category.BuiltInCategory)).ToHashSet();
     }
 
     /// <summary>Lista nativa das peças de uma categoria das ligações: uma linha por tamanho, com a unidade própria, sem o arredondamento do projeto.</summary>

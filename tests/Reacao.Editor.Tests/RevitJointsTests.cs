@@ -250,6 +250,12 @@ public class RevitJointsTests
         Assert.Equal((web, web), (gusset.WeldStart.Y, gusset.WeldEnd.Y), (a, b) => Math.Abs(a.Item1 - b.Item1) + Math.Abs(a.Item2 - b.Item2) < 1e-9);
         Assert.InRange(Math.Abs(gusset.WeldStart.Z - gusset.WeldEnd.Z), 0.08, 0.137);
 
+        // No eixo da mão-francesa, a 45°.
+        var sent = Sent(Model("U 150 x 50 x 4,75", 0, 0.5));
+        Assert.Equal(sent.Values["bolt.at"] * Math.Sqrt(0.5), gusset.Bolts.Y, 1e-6);
+        // A ponta da cantoneira recua: 35 mm até o primeiro parafuso, que fica a meio passo do centro.
+        Assert.Equal(sent.Values["bolt.at"] - 0.025 - 0.035, gusset.Cut, 1e-6);
+
         Assert.Null(Sent(Model("W 200 x 26,6", 0.5, 0)).Gusset);
     }
 
