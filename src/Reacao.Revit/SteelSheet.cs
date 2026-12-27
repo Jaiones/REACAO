@@ -550,7 +550,7 @@ public static partial class SteelSheet
             rows.Add((way, -side, Apart([at.Min(), .. holes.Select(p => p.DotProduct(way)), at.Max()]), false));
         }
 
-        var stops = rows.ConvertAll(row => Planes(doc, view, Middle(corners), row.Along, row.Side, row.Stops));
+        var stops = rows.ConvertAll(row => Guides(doc, view, Middle(corners), row.Along, row.Side, row.Stops));
         doc.Regenerate();
         foreach (var ((way, side, _, total), planes) in rows.Zip(stops))
         {
@@ -570,13 +570,6 @@ public static partial class SteelSheet
         if (kept.Count == 0 || at - kept[^1] > ModelReader.ToFeet(0.002))
             kept.Add(at);
         return kept;
-    });
-
-    /// <summary>Planos de referência, que não são impressos, para prender as cotas do que o Revit não cota; só servem depois de regenerar.</summary>
-    private static List<(double At, ElementId Id)> Planes(Document doc, View view, XYZ middle, XYZ along, XYZ side, List<double> stops) => stops.ConvertAll(a =>
-    {
-        var on = InPlane(view, middle + along * (a - middle.DotProduct(along)));
-        return (a, doc.Create.NewReferencePlane(on - side * ModelReader.ToFeet(0.05), on + side * ModelReader.ToFeet(0.05), view.ViewDirection, view).Id);
     });
 
     /// <summary>Uma base de cada, com metade do maior lado da placa e o comprimento do chumbador: pilares de mesmo perfil com a mesma placa, os mesmos chumbadores e o mesmo dente saem uma vez, com a quantidade.</summary>
@@ -717,7 +710,7 @@ public static partial class SteelSheet
                 return kept;
             });
             stops.Add(high);
-            return (way.Along, way.Side, Planes: Planes(doc, view, middle, way.Along, way.Side, stops));
+            return (way.Along, way.Side, Planes: Guides(doc, view, middle, way.Along, way.Side, stops));
         }).ToList();
         // O plano novo só serve de referência depois disso.
         doc.Regenerate();

@@ -73,6 +73,7 @@ internal static class RebarSheet
         Element host, List<Rebar> rebars, IEnumerable<XYZ> crop, double margin = 1)
     {
         var view = AssemblyViewUtils.CreateDetailSection(doc, assembly, from);
+        PhaseOf(view, host);
         (view.Name, view.Scale, view.DetailLevel) = ($"{name} - {title}", scale, ViewDetailLevel.Fine);
         view.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set(title.ToUpperInvariant());
         Paint(doc, view, host, rebar);
@@ -81,6 +82,9 @@ internal static class RebarSheet
         Crop(view, crop, margin);
         return view;
     }
+
+    /// <summary>A vista nova nem sempre nasce na fase da estrutura, e aí sai só com os eixos.</summary>
+    internal static void PhaseOf(View view, Element host) => view.get_Parameter(BuiltInParameter.VIEW_PHASE)?.Set(host.CreatedPhaseId);
 
     /// <summary>
     /// Como <see cref="Detail"/>, na primeira das orientações que olha para o lado certo: a da montagem depende da família e do
@@ -281,10 +285,14 @@ internal static class RebarSheet
         // Etiqueta que não cabe ao lado da anterior desce uma linha; só na viga, que tem as faixas em fila.
         const double Label = 30, Line = 5;
         var ends = new List<double>();
-        foreach (var set in stirrups.OrderBy(s => Range(s, along).From))
+        var sets = stirrups.OrderBy(s => Range(s, along).From).ToList();
+        foreach (var (set, next) in sets.Zip(sets.Skip(1).Append(null)))
         {
             var (from, to) = Range(set, along);
             var (center, half) = ((from + to) / 2, Paper(Label / 2) * view.Scale);
+            // A chamada da vizinha que vai descer uma linha passa ao lado deste texto, e não por cima dele.
+            if (length && next is not null && Range(next, along) is var (a, b) && (a + b) / 2 - center < Paper(12) * view.Scale)
+                center = (a + b) / 2 - Paper(12) * view.Scale;
             var row = !length ? 0 : ends.FindIndex(e => e <= center - half) is var free and >= 0 ? free : ends.Count;
             if (row == ends.Count)
                 ends.Add(0);
@@ -298,7 +306,7 @@ internal static class RebarSheet
                     DimensionLineDirection = along,
                     DimensionPlaneNormal = view.ViewDirection,
                     DimensionLineOrigin = origin,
-                    TagHeadPosition = origin + along * ((from + to) / 2 - origin.DotProduct(along)) + side * (Paper(8 + row * Line) * view.Scale),
+                    TagHeadPosition = origin + along * (center - origin.DotProduct(along)) + side * (Paper(8 + row * Line) * view.Scale),
                 };
                 options.SetElementsToDimension([set.Id]);
                 var annotation = MultiReferenceAnnotation.Create(doc, view.Id, options);
@@ -398,15 +406,23 @@ internal static class RebarSheet
         var tried = new HashSet<string>();
         if (pairs.Any(p => Measures(doc, view, line, p.From, p.To, style, high - low, tried)))
             return;
-        // As faces mais afastadas que aceitam cota, se dão quase a peça toda: a cota fica, e o aviso diz a diferença.
-        var across = faces.Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999).OrderBy(f => f.Origin.DotProduct(along)).ToList();
-        var between = across.Count > 1 ? (across[^1].Origin - across[0].Origin).DotProduct(along) : 0;
-        var whole = Millimeters(high - low);
-        if (between > 0.95 * (high - low) && Measures(doc, view, line, across[0].Reference, across[^1].Reference, style, between, tried))
-            warnings.Add($"Cota de {name} em {view.Name}: ficou a de {Millimeters(between):0} mm, entre as faces planas; a peça inteira tem {whole:0} mm. Confira.");
-        else
-            warnings.Add($"Cota de {name} em {view.Name}: nenhuma referência da peça dá os {whole:0} mm dela. Ponha essa cota à mão. {(tried.Count > 0 ? "O Revit respondeu: " + string.Join("; ", tried.Take(3)) + "." : "Não há face nem plano nas pontas.")}");
+        // A laje e as vigas unidas à peça podem levar as faces das pontas.
+        var guides = Guides(doc, view, Middle(corners), along, side, [low, high]);
+        doc.Regenerate();
+        if (Measures(doc, view, line, Of(guides[0]), Of(guides[1]), style, high - low, tried))
+            return;
+        doc.Delete(guides.ConvertAll(g => g.Id));
+        warnings.Add($"Cota de {name} em {view.Name}: nenhuma referência da peça dá os {Millimeters(high - low):0} mm dela. Ponha essa cota à mão. O Revit respondeu: {string.Join("; ", tried.Take(3))}.");
+        Reference Of((double At, ElementId Id) guide) => ((ReferencePlane)doc.GetElement(guide.Id)).GetReference();
     }
+
+    /// <summary>Planos de referência, que não são impressos, para prender as cotas do que o Revit não cota; só servem depois de regenerar.</summary>
+    // shortcut: a cota presa a eles não acompanha a peça que mudar depois; é refazer a folha, até o Revit dar referência da peça.
+    internal static List<(double At, ElementId Id)> Guides(Document doc, View view, XYZ middle, XYZ along, XYZ side, List<double> stops) => stops.ConvertAll(a =>
+    {
+        var on = InPlane(view, middle + along * (a - middle.DotProduct(along)));
+        return (a, doc.Create.NewReferencePlane(on - side * ModelReader.ToFeet(0.05), on + side * ModelReader.ToFeet(0.05), view.ViewDirection, view).Id);
+    });
 
     /// <summary>Face da peça em <paramref name="at"/> ao longo da direção e, se for de recorte, as arestas dela.</summary>
     internal static List<Reference> ReferencesAt(List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, List<(XYZ Direction, XYZ At, Reference Reference)> edges, XYZ along, double at) =>
