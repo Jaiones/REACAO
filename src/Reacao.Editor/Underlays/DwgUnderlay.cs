@@ -18,6 +18,9 @@ public sealed record DwgCircle(Vec2 Center, double Radius, string Layer);
 /// <summary>Texto do desenho: ponto de inserção, altura, ângulo (rad), conteúdo sem formatação, camada e cor.</summary>
 public sealed record DwgText(Vec2 At, double Height, double Rotation, string Value, string Layer, uint Color);
 
+/// <summary>Face 3D do IFC de fundo: contorno com x e y em unidades do desenho e z acima do piso do pavimento (m), camada e cor.</summary>
+public sealed record DwgFace(IReadOnlyList<Vec3> Points, string Layer, uint Color);
+
 /// <summary>
 /// Desenho lido de um DWG ou DXF, em unidades do desenho (planta, z ignorado): linhas (retas, polilinhas com trechos
 /// curvos, arcos, círculos, blocos explodidos, cotas, contornos de hachura), textos e as camadas.
@@ -29,6 +32,9 @@ public sealed record DwgDrawing(string Name, IReadOnlyList<DwgLine> Segments, do
 
     /// <summary>Arcos e círculos (também já desenhados como linhas em <see cref="Segments"/>).</summary>
     public IReadOnlyList<DwgCircle> Circles { get; init; } = [];
+
+    /// <summary>Faces 3D (só do IFC), para o fundo transparente na vista 3D.</summary>
+    public IReadOnlyList<DwgFace> Faces { get; init; } = [];
 
     /// <summary>Camadas que têm alguma linha ou texto, em ordem alfabética.</summary>
     public IReadOnlyList<string> Layers => Segments.Select(s => s.Layer).Concat(Texts.Select(t => t.Layer)).Distinct()
@@ -238,6 +244,9 @@ public sealed record Underlay(int Id, string Path, DwgDrawing Drawing, double Sc
         Drawing.Texts.Where(t => !HiddenLayers.Contains(t.Layer)).Select(t => new UnderlayText(World(t.At), t.Height * Scale, t.Rotation, t.Value, t.Color)).ToList())
     {
         Circles = Drawing.Circles.Where(c => !HiddenLayers.Contains(c.Layer)).Select(c => new UnderlayCircle(World(c.Center), c.Radius * Scale)).ToList(),
+        // A face sobe com a máscara: o piso do pavimento fica na cota da máscara.
+        Faces = Drawing.Faces.Where(f => !HiddenLayers.Contains(f.Layer))
+            .Select(f => new UnderlayFace([.. f.Points.Select(p => World(new Vec2(p.X, p.Y)) with { Z = Origin.Z + p.Z * Scale })], f.Color)).ToList(),
     };
 
     /// <summary>

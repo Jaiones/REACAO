@@ -128,7 +128,19 @@ public sealed record UnderlayGeometry(IReadOnlyList<UnderlayLine> Lines, IReadOn
 
     /// <summary>Arcos e círculos da máscara no modelo (horizontais), para os snaps de centro e tangente (5.4e).</summary>
     public IReadOnlyList<UnderlayCircle> Circles { get; init; } = [];
+
+    /// <summary>Faces do IFC de fundo (só na vista 3D), transparentes.</summary>
+    public IReadOnlyList<UnderlayFace> Faces { get; init; } = [];
+
+    /// <summary>Opacidade das faces, de 0 (some) a 1 (cheia).</summary>
+    public double FaceOpacity { get; init; } = 0.25;
 }
+
+/// <summary>Face do IFC de fundo no modelo: contorno plano e cor 0xRRGGBB.</summary>
+public sealed record UnderlayFace(IReadOnlyList<Vec3> Points, uint Color);
+
+/// <summary>Face do IFC de fundo na tela (desenho sem placa de vídeo), com a cor já com a opacidade (0xAARRGGBB).</summary>
+public sealed record UnderlayFacePrim(Vec2[] Points, uint Argb);
 
 /// <summary>Arco ou círculo da máscara no modelo: centro e raio (m), no plano horizontal do centro.</summary>
 public sealed record UnderlayCircle(Vec3 Center, double Radius);
@@ -431,6 +443,9 @@ public sealed class Frame
 
     /// <summary>Textos visíveis da máscara DWG (só os que dão para ler: pelo menos 4 px de altura).</summary>
     public IReadOnlyList<UnderlayTextPrim> UnderlayTexts { get; init; } = [];
+
+    /// <summary>Faces do IFC de fundo na tela, de trás para a frente.</summary>
+    public IReadOnlyList<UnderlayFacePrim> UnderlayFaces { get; init; } = [];
 
     /// <summary>Marcas de corte guardadas (ADR 0038).</summary>
     public IReadOnlyList<SectionMarkPrim> SectionMarks { get; init; } = [];
