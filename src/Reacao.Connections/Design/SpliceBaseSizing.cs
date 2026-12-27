@@ -31,7 +31,7 @@ public static class SpliceBaseSizing
     /// (6.7.2.4), em vez de subir a escada inteira à toa.
     public static ColumnBaseConnection Size(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
     {
-        var bf = model.Members.FirstOrDefault(m => m.Id == c.Column) is { } column ? ConnectionChecks.Dimension(column, "bf") : null;
+        var bf = model.Members.FirstOrDefault(m => m.Id == c.Column) is { } column ? ConnectionChecks.BaseShape(column)?.Bf : null;
         ColumnBaseConnection last = c;
         foreach (var x in BaseLadder(c))
         {
@@ -69,7 +69,7 @@ public static class SpliceBaseSizing
             return null;
         }
 
-        var bf = ConnectionChecks.Dimension(model.Members.First(m => m.Id == c.Column), "bf")!.Value;
+        var bf = ConnectionChecks.BaseShape(model.Members.First(m => m.Id == c.Column))!.Value.Bf;
         var fit = (from t in BasePlates.Where(x => x > c.PlateThickness + 1e-9).Prepend(c.PlateThickness)
                    from lug in Lugs(bf)
                    where ColumnBaseDesign.LugHolds(c, lug, t, worst.Vy, worst.Vz)

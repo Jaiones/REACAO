@@ -297,9 +297,8 @@ public static class ConnectionTemplates
     {
         var column = model.Members.FirstOrDefault(m => m.Id == c.Column)
             ?? throw new ArgumentException($"Ligação {c.Id}: barra {c.Column} fora do modelo.");
-        double D(string n) => ConnectionChecks.Dimension(column, n)
-            ?? throw new ArgumentException($"Ligação {c.Id}: o pilar {c.Column} precisa de perfil I de catálogo.");
-        var (d, bf, tf) = (D("d"), D("bf"), D("tf"));
+        var (d, _, _, tf, bf) = ConnectionChecks.BaseShape(column)
+            ?? throw new ArgumentException($"Ligação {c.Id}: o pilar {c.Column} precisa de perfil I de catálogo ou de dois U em caixão.");
         var arm = c.AnchorArm ?? (c.Type == 1 ? d / 2 + c.A1
             : throw new ArgumentException($"Ligação {c.Id}: na base tipo 2 informe o braço a dos chumbadores."));
         var (lx, ly) = (d + 4 * c.A1, (0.5 * c.Anchors - 1) * c.A2 + 2 * c.A1);

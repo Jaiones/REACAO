@@ -40,10 +40,9 @@ public static class ColumnBaseDesign
             return (null, $"Ligação {c.Id}: pilar {c.Column} fora do modelo.");
         }
 
-        double? D(string n) => ConnectionChecks.Dimension(column, n);
-        if (D("d") is not { } d || D("bf") is not { } bf || D("tw") is not { } tw)
+        if (ConnectionChecks.BaseShape(column) is not var (d, bf, tw, _, _))
         {
-            return (null, $"Ligação {c.Id}: o pilar {column.Id} não tem perfil I de catálogo.");
+            return (null, $"Ligação {c.Id}: o pilar {column.Id} não tem perfil I de catálogo nem é de dois U em caixão.");
         }
 
         // Tipo 1: chumbadores fora das mesas, a a_1 da face (ℓ_x = d + 4·a_1), então a = d/2 + a_1.
@@ -167,8 +166,7 @@ public static class ColumnBaseDesign
     private static ColumnBaseResult WithWeld(StructuralModel model, ColumnBaseConnection c, double n, double m, double v, ColumnBaseResult r)
     {
         var column = model.Members.First(x => x.Id == c.Column);
-        if (ConnectionChecks.Dimension(column, "d") is not { } d || ConnectionChecks.Dimension(column, "bf") is not { } bf
-            || ConnectionChecks.Dimension(column, "tf") is not { } tf)
+        if (ConnectionChecks.BaseShape(column) is not var (d, _, _, tf, bf))
         {
             return r;
         }
