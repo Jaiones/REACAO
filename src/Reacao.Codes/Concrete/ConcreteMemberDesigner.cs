@@ -345,7 +345,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var (m1, m2, m0) = (service[0].My, service[^1].My, service.Max(s => s.My));
         var (span, left, right, a1, a2, ei) = Equivalent(m1, m0, m2);
         var factor = ecs * span.Ic / ei;
-        var creep = BeamDeflection.CreepFactor(criteria.LoadingAge / 30.0);
+        var creep = BeamDeflection.CreepFactor(criteria.LongTermLoadingMonths);
         var total = Math.Abs(elastic) * factor * (1 + creep);
         // Balanço: o vão equivalente é o dobro do comprimento (Tabela 13.3).
         var spanL = L * forces.DeflectionSpanFactor(m.Id);

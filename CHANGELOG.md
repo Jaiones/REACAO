@@ -79,6 +79,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 65. #1482: Vigas de concreto com pilar na ponta da corrida e pilares do último lance: refaça as barras e as folhas (a barra de cima da viga parava no pilar com gancho de 8φ, e a do pilar no nó, no meio da altura da viga, sem completar a ancoragem; agora a da viga desce pelo nó, a do pilar sobe até o topo da viga e dobra, e a verificação aponta quando não cabe).
 66. #1485: Barras com limite de flecha ativa (depois da parede) no critério: verifique de novo (o cálculo não lia esse limite; nas vigas de concreto passa a ser verificado pela Tabela 13.3 da NBR 6118, e nas de aço e de madeira vira pendência).
 67. #1486: Fundações de pilar de aço com aterro: verifique de novo e refaça as barras (a fundação ficava logo abaixo da placa, sem o pilarete até ela: o momento da força horizontal no aterro e o peso do pilarete ficavam de fora, e o pilarete não tinha armadura).
+68. #1489: Lajes maciças de concreto: verifique a flecha e as fissuras de novo (só o momento positivo contava: a laje em balanço saía com a flecha da seção sem fissura, e a abertura de fissuras em cima dos apoios não era verificada). Nas demais lajes a flecha costuma cair, porque a fissuração passa a entrar trecho a trecho.
 
 ### Aço e estabilidade (v0.4)
 
@@ -220,6 +221,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Lajes protendidas (ELU e ELS), muro de arrimo, consolo, dente Gerber e furo em viga; elevação da viga no padrão de detalhamento (camadas, faixas de estribo, estribo desdobrado); padronização das armaduras por grupo; quantitativo e taxas de aço por tipo de peça.
 - Configurações do concreto, aba Detalhamento: espaçamento em múltiplos, mínimo e máximo (estribos de vigas e de pilares e malha das lajes), camadas de barras nas vigas e taxa máxima de armadura do projeto em vigas e pilares. Em branco, tudo sai como antes.
 - O espaço entre barras de vigas, pilares e fundações usa o agregado do critério (NBR 6118, 18.3.2.2 e 18.4.2.2). Antes usava sempre 19 mm: quem adota agregado maior deve gerar as armaduras de novo.
+- Flecha das lajes com a fissuração trecho a trecho, nas duas direções e nas duas faces (numa laje publicada, 6,2 cm contra 5,0 medidos na obra; antes, 10,4). Nas configurações: limite de flecha total e depois da parede das lajes, idade média da carga na flecha de vigas e lajes, e a opção de voltar à seção mais fissurada na laje inteira.
 
 ### Assistente de IA
 

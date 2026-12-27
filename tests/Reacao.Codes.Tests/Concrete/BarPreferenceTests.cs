@@ -95,6 +95,8 @@ public sealed class BarPreferenceTests
     [InlineData(ConcreteCriteriaKeys.SlabMinSpacing, "0.5")]
     [InlineData(ConcreteCriteriaKeys.SlabMaxSpacing, "0.08")] // menor que o mínimo de 10 cm
     [InlineData(ConcreteCriteriaKeys.MaxLayers, "1.5")]
+    [InlineData(ConcreteCriteriaKeys.SlabDeflection, "0")]
+    [InlineData(ConcreteCriteriaKeys.LongTermLoadingMonths, "90")]
     [InlineData(ConcreteCriteriaKeys.MaxSteelRatio, "5")]
     public void Invalid_value_is_refused(string key, string value) =>
         Assert.Contains(key, Assert.Throws<FormatException>(() => ConcreteCriteria.FromOptions(new Dictionary<string, string> { [key] = value })).Message);

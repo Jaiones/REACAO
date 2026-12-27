@@ -124,7 +124,7 @@ public sealed partial class MemberChecksViewModel
             var name = string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name;
             ServiceRows.Add(r.Error is { } e
                 ? new SlabServiceCheckRow(name, "", "", "", e)
-                : new SlabServiceCheckRow(name, $"{Mm(r.Deflection)} / {Mm(r.DeflectionLimit)}",
+                : new SlabServiceCheckRow(name, $"{Mm(r.Deflection)} / {Mm(r.DeflectionLimit)}{(r.WallDeflection is { } wall ? $" ({_l["slabService.afterWall"]} {Mm(wall)} / {Mm(r.WallLimit!.Value)})" : "")}",
                     $"{r.StiffnessFactor.ToString("0.00", c)} · {r.CreepFactor.ToString("0.00", c)}", $"{Mm(r.Wk, "0.00")} / {Mm(r.WkLimit)}",
                     _l[r.Ok ? "checks.status.Ok" : "checks.status.Fails"]));
         }
