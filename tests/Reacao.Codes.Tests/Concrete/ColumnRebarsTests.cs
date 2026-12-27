@@ -192,12 +192,13 @@ public class ColumnRebarsTests
     [Fact]
     public void Top_storey_bars_rise_to_the_top_of_the_beam_and_bend_inward()
     {
-        // Pilar 20 × 40 de 3 m sob uma viga 15 × 40 centrada no nó do topo (face de baixo em 2,80 m e de cima em 3,20 m):
-        // a barra sobe até a face de cima menos cobrimento, estribo da viga (5 mm), uma camada de barras dela (25 mm) e
-        // meio φ, e dobra para dentro. A ancoragem conta da face de baixo da viga (9.4.2.1 e 9.4.2.5, α = 1).
+        // Pilar 20 × 40 de 3 m (40 cm em X) sob uma viga 20 × 40 em X, centrada no nó do topo (face de baixo em 2,80 m e
+        // de cima em 3,20 m): a barra sobe até a face de cima menos cobrimento, estribo da viga (5 mm), uma camada de barras
+        // dela (25 mm) e meio φ, e dobra para dentro, sem sair da largura da viga (a do meio da face de 40 cm dobra ao longo
+        // dela). A ancoragem conta da face de baixo da viga (9.4.2.1 e 9.4.2.5, α = 1).
         var model = Model(new RectangleSection(0.20, 0.40).ToCoreSection());
         model.AddNode(3, 6, 5, 3);
-        model.AddMember(new Member(2, model.GetNode(2), model.GetNode(3), new RectangleSection(0.15, 0.40).ToCoreSection(),
+        model.AddMember(new Member(2, model.GetNode(2), model.GetNode(3), new RectangleSection(0.20, 0.40).ToCoreSection(),
             Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam } });
         model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(6, 0.012), Stirrups = new StirrupSet(0.005, 0.15) }];
         var r = ConcreteMemberDesigner.ColumnRebars(model, 1, new Forces())!;
@@ -218,9 +219,9 @@ public class ColumnRebarsTests
             Assert.Equal(b.Points[2].X - b.Points[1].X + 1e-3 * (b.Points[2].Y - b.Points[1].Y) < 0 ? tip - 0.012 : tip, b.Points[1].Z, 9);
             Assert.Equal(b.Points[1].Z, b.Points[2].Z, 9);
             Assert.Equal(bend + leg, (b.Points[2] - b.Points[1]).Length, 9);
-            // Para dentro, sem passar da barra do lado oposto (a perna fica no núcleo do estribo).
-            Assert.InRange(b.Points[2].X, 2 - 0.10 + c, 2 + 0.10 - c);
-            Assert.InRange(b.Points[2].Y, 5 - 0.20 + c, 5 + 0.20 - c);
+            // Para dentro do pilar e dentro da largura da viga.
+            Assert.InRange(b.Points[2].X, 2 - 0.20 + c, 2 + 0.20 - c);
+            Assert.InRange(b.Points[2].Y, 5 - 0.10 + c, 5 + 0.10 - c);
         });
 
         var check = detail.Checks.Single(x => x.Id == "ANCORAGEM_TOPO_PILAR");
@@ -230,6 +231,45 @@ public class ColumnRebarsTests
         // Sem viga no topo, a barra para no topo, como antes.
         Assert.DoesNotContain(ConcreteMemberDesigner.DetailColumn(Model(new RectangleSection(0.20, 0.40).ToCoreSection()), 1, new Forces())!.Checks,
             x => x.Id == "ANCORAGEM_TOPO_PILAR");
+    }
+
+    [Theory]
+    // Viga de 15 cm ao longo do lado de 40 cm (X): as barras ficam 2,5 cm fora da largura dela e desviam a 1:6.
+    [InlineData(6.0, 5.0, false)]
+    // Viga de 15 cm ao longo do lado de 20 cm (Y): as dos cantos ficam 12 cm fora (mais que os 7,5 cm da dobra) e param no topo do pilar.
+    [InlineData(2.0, 9.0, true)]
+    public void Top_storey_bars_outside_the_beam_width_never_leave_the_concrete(double x, double y, bool far)
+    {
+        // Achado da conferência por fora no prédio de Paiva (26/12): pilar 20 × 50 sob vigas de 20 cm só numa direção, com
+        // as barras subindo acima do topo do pilar fora da largura da viga. Pilar 20 × 40 (40 cm em X), viga 15 × 40 com o eixo no nó.
+        var model = Model(new RectangleSection(0.20, 0.40).ToCoreSection());
+        model.AddNode(3, x, y, 3);
+        model.AddMember(new Member(2, model.GetNode(2), model.GetNode(3), new RectangleSection(0.15, 0.40).ToCoreSection(),
+            Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(6, 0.012), Stirrups = new StirrupSet(0.005, 0.15) }];
+        var r = ConcreteMemberDesigner.ColumnRebars(model, 1, new Forces())!;
+        var c = r.Cover;
+        // Faixa da viga em planta: meia largura menos cobrimento, estribo dela (5 mm) e meio φ.
+        var half = 0.075 - c - 0.005 - 0.006;
+        bool InBeam(Vector3 p) => Math.Abs(x == 2.0 ? p.X - 2 : p.Y - 5) <= half + 1e-6;
+        foreach (var b in r.Bars.Where(b => b.Kind == RebarKind.Longitudinal))
+        {
+            // Acima da face de baixo da viga (2,80 m) só há a viga: todo ponto ali fica na largura dela.
+            Assert.All(b.Points.Where(p => p.Z > 2.80 + 1e-6), p => Assert.True(InBeam(p), $"{p}"));
+            if (!InBeam(b.Points[0]) && !far)
+            {
+                // Desvio a 1:6: seis vezes o deslocamento na vertical, terminando na face de baixo da viga.
+                var (from, to) = (b.Points[1], b.Points[2]);
+                Assert.Equal(2.80, to.Z, 9);
+                Assert.Equal(6 * Math.Sqrt((to.X - from.X) * (to.X - from.X) + (to.Y - from.Y) * (to.Y - from.Y)), to.Z - from.Z, 9);
+            }
+        }
+
+        var detail = ConcreteMemberDesigner.DetailColumn(model, 1, new Forces(), new Reacao.Codes.Concrete.Detailing.AdoptedBars(6, 0.012), new Reacao.Codes.Concrete.Detailing.AdoptedStirrups(0.005, 0.15))!;
+        var check = detail.Checks.Single(k => k.Id == "ANCORAGEM_TOPO_PILAR");
+        // Parando no topo do pilar só a perna ancora: não chega ao ℓb,nec e fica como pendência.
+        if (far)
+            Assert.False(check.Ok);
     }
 
     [Fact]
