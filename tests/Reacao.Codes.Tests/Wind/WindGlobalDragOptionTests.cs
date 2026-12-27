@@ -10,7 +10,7 @@ namespace Reacao.Codes.Tests.Wind;
 /// Estrutural de Edifícios de Concreto Armado</i>, 4. ed., Editora Dunas, 2021, cap. 6 (p. 117 a 125): planta 11,23 × 17,15 m,
 /// lajes a cada 2,80 m, V0 = 45 m/s, S1 = S3 = 1, categoria IV, classe B, baixa turbulência; Ca = 1,33 com o vento em x
 /// (ℓ1 = 17,15 m) e 1,10 em y (ℓ1 = 11,23 m). O livro dá a força de cada nível com q na cota da laje sobre a faixa de 2,80 m
-/// abaixo dela; o Reação integra q(z) na faixa, por isso cada faixa fica um pouco abaixo, menos a de baixo, porque a
+/// abaixo dela; sem o Ca informado, o gerador lê a Figura 4 digitalizada (<see cref="BuildingDrag"/>); o Reação integra q(z) na faixa, por isso cada faixa fica um pouco abaixo, menos a de baixo, porque a
 /// edição de 2023 não deixa o S2 cair abaixo de 5 m. Excentricidade de 0,075 da largura (6.1.4).
 /// </summary>
 public class WindGlobalDragOptionTests
@@ -93,9 +93,26 @@ public class WindGlobalDragOptionTests
     }
 
     [Fact]
+    public void Ca_from_figure_4_when_not_given()
+    {
+        // Sem o reservatório, h = 25,2 m (o livro usa 30,95 m até o topo dele): Ca da figura para esta altura.
+        var (m, given) = Run();
+        var (_, figure) = Run(drag: new WindGlobalDrag(HighTurbulence: true));
+        foreach (var (dir, ratio, slender, book) in new[] { (0.0, 17.15 / 11.23, 25.2 / 17.15, 1.33), (90.0, 11.23 / 17.15, 25.2 / 11.23, 1.10) })
+        {
+            var ca = Math.Round(BuildingDrag.LowTurbulence(ratio, slender), 2);
+            var f = WindStoreyTests.Resultant(m, figure.Cases.Single(c => c.Direction == dir).Case, Vector3.Zero).F.Length;
+            var g = WindStoreyTests.Resultant(m, given.Cases.Single(c => c.Direction == dir).Case, Vector3.Zero).F.Length;
+            Assert.Equal(ca / book, f / g, 1e-6);
+        }
+        Assert.Contains(figure.Warnings, w => w.Contains("pela Figura 4", StringComparison.Ordinal) && w.Contains("Figura 5 ainda não", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Rejects_bad_input()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => Run(drag: new WindGlobalDrag(0, 1.1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Run(drag: new WindGlobalDrag(AlongY: -1)));
         var l = WindStoreyTests.Building([(0, 0), (20, 0), (20, 8), (8, 8), (8, 20), (0, 20)], 3, 3, 4);
         Assert.Throws<ArgumentException>(() => WindCaseGenerator.Generate(l, Nbr6123.Edition2023, 45, 1, TerrainCategory.IV,
             BuildingClass.B, 3, [0.0], [0, 90], globalDrag: new WindGlobalDrag(1.3, 1.3)));
