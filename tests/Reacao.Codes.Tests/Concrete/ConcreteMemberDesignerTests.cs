@@ -207,7 +207,7 @@ public class ConcreteMemberDesignerTests
             .Checks.Single(k => k.Id == "ARMADURA_ADOTADA").Utilization;
         Assert.True(Hoops(0) < 1);
         var c = new ConcreteDesignParameters(30);
-        var branch = BeamShear.ModelI(0.20, 0.455, 100, c).AswPerS / 2 + BeamTorsion.Design(0.20, 0.50, 0.045, 12, c).A90PerS;
+        var branch = BeamShear.ModelI(0.20, 0.455, 100, c).Required / 2 + BeamTorsion.Design(0.20, 0.50, 0.045, 12, c).A90PerS;
         Assert.Equal(branch / (Math.PI * 0.0063 * 0.0063 / 4 / 0.15), Hoops(12), 9);
         Assert.True(Hoops(12) > 1);
 

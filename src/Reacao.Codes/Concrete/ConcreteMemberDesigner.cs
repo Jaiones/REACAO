@@ -154,6 +154,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             result = result with { Notes = [.. result.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "MOMENTO_REDISTRIBUIDO",
                 $"Momento negativo no pilar interno reduzido até δ = {delta:0.##}, com o positivo do vão e a cortante refeitos pelo equilíbrio (NBR 6118, 14.6.4.3)."
                 + (delta < MomentRedistribution.MinimumDelta(swayFrame: true) - 1e-9 ? " δ abaixo de 0,90 só vale em estrutura de nós fixos: confira a estabilidade global." : ""))] };
+        // UltimateStations repete a combinação com o piso quando ele passa do momento da análise.
+        if (lists.Count > combinations.Count)
+            result = result with { Notes = [.. result.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "MOMENTO_POSITIVO_MINIMO",
+                "Momento positivo do vão aumentado para o que ele teria com engastamento perfeito nos apoios internos, porque a viga contínua está sobre apoios simples, sem pilares no modelo (NBR 6118, 14.6.6.1).")] };
         return WithAdopted(model, m, result, flexures);
     }
 
@@ -243,7 +247,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             Step("CORTANTE", "Compressão das bielas e estribos", "VSd ≤ VRd2", uShear,
                 Sym("VSd", vd, "kN", "cortante de cálculo"), Sym("VRd2", shear.VRd2, "kN", "resistência das bielas"),
                 Sym("θ", criteria.StrutAngle ?? double.NaN, "°", "inclinação das bielas, do critério"),
-                Sym("Vc", shear.Vc, "kN", "parcela do concreto"), Sym("Asw/s", shear.AswPerS * 1e4, "cm²/m", "estribos (já com a mínima)"))) { Forces = shearAt.F });
+                Sym("Vc", shear.Vc, "kN", "parcela do concreto"), Sym("Asw,calc/s", shear.Required * 1e4, "cm²/m", "estribos calculados, sem a mínima"),
+                Sym("Asw/s", shear.AswPerS * 1e4, "cm²/m", "estribos (já com a mínima)"))) { Forces = shearAt.F });
 
         if (stations.Max(s => Math.Abs(s.F.Mz)) > 0.05 * Math.Max(md, 1e-9))
         {
@@ -273,7 +278,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     Sym("TSd", webTsd, "kN·m", flange is null ? "torção de cálculo" : $"torção da alma (de {tsd:0.##} kN·m na seção)"), Sym("VSd", vHere, "kN", "cortante no mesmo ponto"),
                     Sym("TRd2", torsion.TRd2, "kN·m", "resistência das bielas à torção"), Sym("VRd2", vRd2, "kN", "resistência das bielas à cortante"),
                     Sym("he", torsion.He, "m", "espessura da parede equivalente"), Sym("Ae", torsion.Ae, "m²", "área da parede equivalente"),
-                    Sym("A90/s", steel.A90PerS * 1e4, "cm²/m", neglected ? "torção desprezada" : "estribo do maior TSd da barra, um ramo (já com a mínima)"),
+                    Sym("A90/s", steel.A90PerS * 1e4, "cm²/m", neglected ? "torção desprezada" : "estribo do maior TSd da barra, um ramo; a mínima vale para a soma com a cortante"),
                     Sym("Asl", neglected ? 0 : torsion.Asl * 1e4, "cm²", "armadura longitudinal do maior TSd da barra, no perímetro (já com a mínima)"),
                     // Asl repartida pelo perímetro ue: a face de cima e a de baixo levam cada uma a parte do lado horizontal de Ae.
                     Sym("Asl,face", steel.Face * 1e4, "cm²", "parte de Asl na face de cima e na de baixo"),
