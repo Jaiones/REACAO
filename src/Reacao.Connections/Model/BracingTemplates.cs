@@ -1758,8 +1758,25 @@ public static partial class BracingTemplates
             ? new BraceLayout(g.Columns, g.Diameter, g.Gauge, g.EndDistance, gusset.Thickness, onBrace?.Weld.Leg ?? 0, onBrace?.Weld.Length ?? 0, onSupport?.Weld.Leg ?? 0, tab?.Thickness ?? 0, sandwich)
             : new BraceLayout(0, 0, 0, 0, gusset.Thickness, onBrace!.Weld.Leg, onBrace.Weld.Length, onSupport?.Weld.Leg ?? 0);
         // A solda no apoio pode ter ficado mais curta (cartela cortada no pé do pilar): vale a da operação.
-        var geometry = Geometry(p, s, l);
+        // shortcut: só com uma diagonal na cartela; com várias, a solda comum segue com a soma das normais, sem o momento da resultante.
+        var geometry = Geometry(p, s, l) with { WeldArm = onSupport is null || ops.OfType<CutOperation>().Count(x => x.Member != support.Id) > 1 ? 0 : WeldArm(gusset, brace.Id, p) };
         return new BraceRead(brace, s, l, onSupport is null ? geometry : geometry with { SupportWeld = Math.Min(geometry.SupportWeld, onSupport.Weld.Length) });
+    }
+
+    /// <summary>
+    /// Distância do centro da borda soldada da cartela (cantos dela na face do apoio) à linha da diagonal (v = 0), quando a
+    /// cartela está no sistema desta diagonal; zero nos outros casos.
+    /// </summary>
+    private static double WeldArm(PlateOperation gusset, int brace, GussetPlane p)
+    {
+        var on = gusset.At.Member == brace ? gusset.Outline.Where(c => Math.Abs(c.U * p.Nu + c.V * p.Nv - p.Face) < 0.002).ToList() : [];
+        if (on.Count < 2)
+        {
+            return 0;
+        }
+
+        var (a, b) = (on.MinBy(c => -c.U * p.Nv + c.V * p.Nu), on.MaxBy(c => -c.U * p.Nv + c.V * p.Nu));
+        return Math.Abs((a.V + b.V) / 2);
     }
 
     /// <summary>A emenda de tubo montada por <see cref="TubeSplice"/>; nula se não for uma.</summary>

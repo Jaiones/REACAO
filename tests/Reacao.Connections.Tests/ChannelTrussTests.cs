@@ -311,7 +311,20 @@ public class ChannelTrussTests
             Assert.Null(BracingTemplates.OutOfSquare(model, g));
         }
 
-        Assert.All(ConnectionChecks.Run(model, forces), r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok, r.Problem));
+        var results = ConnectionChecks.Run(model, forces);
+        Assert.All(results, r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok, r.Problem));
+        // Cartela aparada: o centro da solda sai da linha da diagonal, e a solda leva N·e. Solda tratada como linha (método
+        // elástico: Blodgett, Design of Welded Structures, 1966, 7.4; Salmon, Johnson e Malhas, Steel Structures, 5ª ed., 5.17):
+        // cada um dos dois cordões de comprimento L leva M/2 com W = L²/6, pico 3·M/L² por metro, somado ao N/(2·L) da normal;
+        // vezes L, a força equivalente por cordão é N/2 + 3·N·e/L.
+        var weld = gussets[0].Operations.OfType<WeldOperation>().Single(w => w.TargetIsMember);
+        var read = BracingTemplates.Read(model, gussets[0])!;
+        Assert.True(read.Geometry.WeldArm > 0.01, $"{read.Geometry.WeldArm}");
+        var step = results[0].Trail!.All().Single(x => x.Title?.StartsWith("Solda da cartela no apoio", StringComparison.Ordinal) == true);
+        Assert.Contains("momento N·e", step.Title, StringComparison.Ordinal);
+        Assert.Equal(weld.Weld.Length, read.Geometry.SupportWeld, 9);
+        var (n, e, l) = (8.0, read.Geometry.WeldArm, read.Geometry.SupportWeld);
+        Assert.Equal(n / 2 + 3 * n * e / l, step.Verdict!.Utilization * step.Value, 6);
     }
 
     /// <summary>
