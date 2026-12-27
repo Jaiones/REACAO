@@ -779,6 +779,18 @@ public sealed class StructuralModel
 
     public SolidElement GetSolid(int id) => _solids[id];
 
+    /// <summary>Põe outros nós no diafragma deste; falso quando ele não está em diafragma.</summary>
+    internal bool ExtendDiaphragm(Node node, IEnumerable<Node> added)
+    {
+        var i = _diaphragms.FindIndex(d => d.Nodes.Contains(node));
+        if (i >= 0)
+        {
+            _diaphragms[i] = _diaphragms[i] with { Nodes = [.. _diaphragms[i].Nodes, .. added] };
+        }
+
+        return i >= 0;
+    }
+
     /// <summary>Acrescenta um diafragma rígido horizontal; o primeiro nó é o de referência.</summary>
     public RigidDiaphragm AddDiaphragm(string name, params Node[] nodes)
     {

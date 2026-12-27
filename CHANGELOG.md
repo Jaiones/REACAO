@@ -226,6 +226,9 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Concreto (fck) de vigas, pilares e lajes e cobrimento de vigas e pilares por pavimento, em Concreto > Configurações > Pavimentos.
 - Contraflecha de vigas e lajes descontada da flecha total, até ℓ/350, e fator da fluência (αf) digitado, em Concreto > Configurações > Dimensionamento.
 - Fatores da não linearidade física aproximada (15.7.3) editáveis para vigas, pilares e lajes, em Concreto > Configurações > Análise. O memorial diz os usados e avisa quando passam do que a norma aceita.
+- Laje apoiada nas vigas sem continuidade, para todas em Concreto > Configurações > Análise ou por laje nas propriedades (formato 56; padrão contínua, sem mudança nos projetos antigos).
+- Cortante e torção das vigas pelo modelo de cálculo II (NBR 6118, 17.4.2.3), com o ângulo da biela de 30° a 45°, em Concreto > Configurações > Dimensionamento. Vazio segue o modelo I.
+- Redistribuição do momento negativo das vigas contínuas nos pilares internos (NBR 6118, 14.6.4.3), com δ de 0,75 a 1, em Concreto > Configurações > Dimensionamento. Vazio segue a análise elástica.
 
 ### Assistente de IA
 

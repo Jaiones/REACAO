@@ -62,6 +62,13 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
     /// </summary>
     public double TwistFactor { get; init; } = 1;
 
+    /// <summary>
+    /// Laje apoiada nas vigas e nas paredes, sem continuidade com elas nem com a laje vizinha (formato 56, ADR 0279): a borda
+    /// acompanha o deslocamento do apoio e gira livre. Padrão falso, a laje contínua. Não vale na laje de nervuras em barras,
+    /// que tem o <see cref="SlabSystem.PinnedRibs"/>, nem na que se apoia numa linha só (balanço).
+    /// </summary>
+    public bool Hinged { get; init; }
+
     /// <summary>Cabos de pós-tração (formato 35, ADR 0259), só na laje; nulo = nenhum.</summary>
     public IReadOnlyList<SlabTendon>? Tendons { get; init; }
 
@@ -122,6 +129,11 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
         if (Kind != PlateKind.Slab && Tendons is { Count: > 0 })
         {
             errors.Add($"Placa {Id}: cabo de protensão só vale na laje.");
+        }
+
+        if (Hinged && (Kind != PlateKind.Slab || Tendons is { Count: > 0 }))
+        {
+            errors.Add($"Placa {Id}: borda apoiada sem continuidade só vale na laje sem cabos de protensão.");
         }
 
         // Contorno ou malha na unidade errada: sem este limite, o cálculo fica sem memória em vez de avisar.

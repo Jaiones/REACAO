@@ -218,11 +218,26 @@ public static class ConcreteSettingsEdits
         });
     }
 
+    private static IEnumerable<Plate> HingeableSlabs(ModelDocument d) => NonlinearitySlabs(d).Where(p => p.Tendons is not { Count: > 0 });
+
+    /// <summary>Lajes de concreto apoiadas sem continuidade (formato 56): todas, nenhuma (também sem lajes) ou nulo quando variam.</summary>
+    public static bool? HingedSlabs(ModelDocument d) =>
+        HingeableSlabs(d).Select(p => p.Hinged).Distinct().Take(2).ToList() switch { [] => false, [var only] => only, _ => null };
+
+    /// <summary>Apoia todas as lajes de concreto sem continuidade com as vigas (ADR 0279), ou volta a contínua. A protendida fica fora.</summary>
+    public static EditCommand SetHingedSlabs(bool hinged) => new("edit.slabHinged", d =>
+    {
+        var plates = d.Plates;
+        foreach (var p in HingeableSlabs(d).Where(p => p.Hinged != hinged))
+            plates = plates.SetItem(p.Id, p with { Hinged = hinged });
+        return plates == d.Plates ? d : d with { Plates = plates };
+    });
+
     /// <summary>
     /// 15.7.3 por padrão no que nasce no modelo (pedido da frente Motor, 26/12): a viga, o pilar ou a laje de concreto
     /// novos já levam os fatores das outras peças (0,4, 0,8 e 0,3 no projeto novo) quando nenhuma está sem eles.
     /// Projeto novo nasce assim; arquivo antigo com peças sem os fatores fica como está, com o aviso, e a chave da janela
-    /// do concreto liga ou desliga tudo. A viga e a laje novas também levam a torção reduzida quando todas as outras a têm.
+    /// do concreto liga ou desliga tudo. A viga e a laje novas também levam a torção reduzida, e a laje nova o apoio sem continuidade, quando todas as outras os têm.
     /// <paramref name="before"/> é o documento antes da peça nova.
     /// </summary>
     public static ModelDocument WithDefaultNonlinearity(ModelDocument before, ModelDocument after, IEnumerable<int> members, IEnumerable<int> plates)
@@ -233,6 +248,8 @@ public static class ConcreteSettingsEdits
         {
             if (SlabTwist(before) is < 1 and { } twist)
                 d = d with { Plates = d.Plates.SetItems(NonlinearitySlabs(d).Where(p => plateIds.Contains(p.Id) && p.TwistFactor == 1).Select(p => KeyValuePair.Create(p.Id, p with { TwistFactor = twist }))) };
+            if (HingedSlabs(before) == true)
+                d = d with { Plates = d.Plates.SetItems(HingeableSlabs(d).Where(p => plateIds.Contains(p.Id)).Select(p => KeyValuePair.Create(p.Id, p with { Hinged = true }))) };
             return HasReducedBeamTorsion(before) ? WithBeamTorsion(d, ConcreteBeams(d).Where(m => memberIds.Contains(m.Id)), BeamTorsionFactor) : d;
         }
 

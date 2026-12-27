@@ -13,6 +13,9 @@ public sealed record ConcreteBeamDetail(double Width, double Height, double Cove
 {
     /// <summary>Preferência de espaçamento do critério da viga, para as faixas de estribo.</summary>
     public SpacingRule StirrupSpacing { get; init; } = new();
+
+    /// <summary>Biela do modelo II do critério da viga, em graus; nulo = modelo I.</summary>
+    public double? StrutAngle { get; init; }
 }
 
 public sealed partial class ConcreteMemberDesigner
@@ -43,7 +46,7 @@ public sealed partial class ConcreteMemberDesigner
             return null;
         }
 
-        var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => forces.Stations(m.Id, c.Name)).Where(s => s.Count > 0).ToList();
+        var ultimate = UltimateStations(model, m, forces, forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name), criteria).Lists.Select(l => l.Stations).Where(s => s.Count > 0).ToList();
         if (ultimate.Count == 0)
             return null;
         var envelope = BeamDetailing.Envelope(ultimate);
@@ -74,7 +77,7 @@ public sealed partial class ConcreteMemberDesigner
         {
             var dt = h - cover - t - 0.01 - Math.Max(cross.Bottom, cross.Top);
             var vMax = envelope.Max(p => Math.Abs(p.V));
-            var shear = BeamShear.ModelI(b, dt, vMax, concrete);
+            var shear = BeamShear.Design(b, dt, vMax, concrete, criteria.StrutAngle);
             var sMax = vMax <= 0.67 * shear.VRd2 ? Math.Min(0.6 * dt, 0.300) : Math.Min(0.3 * dt, 0.200);
             return Math.Min(sMax, 2 * Math.PI * t * t / 4 / shear.AswPerS);
         }
@@ -111,7 +114,7 @@ public sealed partial class ConcreteMemberDesigner
             top ??= negative > 1e-6 ? Choose(negative, -1) : null;
             return new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups,
                 BeamDetailing.Detail(m.Length, b, h, cover, envelope, bottom, top, stirrups, concrete,
-                    ColumnSupport(model, m, m.Start, forces), ColumnSupport(model, m, m.End, forces), cross.Bottom, cross.Top, criteria.Aggregate)) { StirrupSpacing = criteria.StirrupSpacing };
+                    ColumnSupport(model, m, m.Start, forces), ColumnSupport(model, m, m.End, forces), cross.Bottom, cross.Top, criteria.Aggregate, criteria.StrutAngle)) { StirrupSpacing = criteria.StirrupSpacing, StrutAngle = criteria.StrutAngle };
         }
         catch (ArgumentException)
         {
