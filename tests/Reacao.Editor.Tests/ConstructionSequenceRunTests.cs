@@ -83,5 +83,11 @@ public sealed class ConstructionSequenceRunTests
         var (l, p) = (State(linear, "ELU G+Q").InternalForcesAt(beam, 0).My, a.InternalForcesAt(beam, 0).My);
         Assert.Equal(l, p, 0.03 * Math.Abs(l) + 0.05);
         Assert.DoesNotContain(staged.Messages, m => m.Code == "EFEITO_CONSTRUTIVO_SO_LINEAR");
+        // Sem o efeito, alguma viga saía com momento menor: por isso o aviso ao abrir (correção 90).
+        double Moment(IResultState s, int id) => Math.Abs(s.InternalForcesAt(id, 0).My);
+        var beams = staged.Model!.Members.Where(m => Math.Abs(m.StartPoint.Z - m.EndPoint.Z) < 1e-6).ToList();
+        var largest = beams.Max(m => Moment(b, m.Id));
+        var ratio = beams.Where(m => Moment(b, m.Id) > 0.3 * largest).Max(m => Moment(a, m.Id) / Moment(b, m.Id));
+        Assert.True(ratio > 1.05, $"{ratio:F3}; maior {largest:F3}; {string.Join(' ', beams.Select(m => $"{m.StartPoint.Z:F0}:{Moment(b, m.Id):F2}/{Moment(a, m.Id):F2}"))}");
     }
 }
