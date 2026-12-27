@@ -207,6 +207,24 @@ public class ConnectionChoicesTests
     }
 
     /// <summary>
+    /// Pilar sem perfil I de catálogo (2 U em caixão, como no galpão de Pinheiro, Estruturas metálicas, 2ª ed., 2005, cap. 11)
+    /// num apoio: a proposta não tem base para ele, e diz isso em vez de omitir em silêncio.
+    /// </summary>
+    [Fact]
+    public void Apoio_de_pilar_sem_base_proposta_avisa()
+    {
+        var model = TwoFrames();
+        foreach (var n in model.Nodes.Where(n => n.Z == 0).ToList())
+            model.AddSupport(Support.Pinned(n));
+        var column = model.Members.First(m => m.Id == 1);
+        model.ReplaceMember(new Member(column.Id, column.Start, column.End, new Section("2U 203 x 17,1", 0.0044, 2.8e-5, 1.4e-5, 1e-7), column.Material));
+        var p = ConnectionChoices.Propose(model, new AxialForces(), cancel: TestContext.Current.CancellationToken);
+        var u = Assert.Single(p.Unresolved, x => x.Member == 1);
+        Assert.Contains("perfil I de catálogo", u.Reason, StringComparison.Ordinal);
+        Assert.Single(p.Connections, c => c is ColumnBaseConnection);
+    }
+
+    /// <summary>
     /// Viga contínua chegando na alma do pilar: não há modelo pronto rígido nessa face, e o motivo diz isso (antes repetia
     /// a recusa da primeira articulada; galeria do pórtico espacial, 26/12).
     /// </summary>
