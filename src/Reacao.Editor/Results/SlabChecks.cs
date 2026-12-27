@@ -70,6 +70,9 @@ public enum PunchingPosition { Interior, Edge, Corner }
 /// <summary>Como o pilar interno foi verificado: sem nada, com capitel ou ábaco (19.5.2.5) ou com aberturas a menos de 8d (19.5.2.6).</summary>
 public enum PunchingCase { Plain, Capital, Openings }
 
+/// <summary>Uma direção da nervurada em duas direções: altura útil (m), momentos (kN·m) e cortante (kN) por nervura, armaduras em m².</summary>
+public sealed record RibSteel(double D, double MdPositive, double AsPositive, double MdNegative, double AsNegative, double Vd);
+
 /// <summary>
 /// Nervurada, treliçada ou de vigota (NBR 6118:2023, 13.2.4.2): a nervura mais solicitada como viga T com mesa igual ao
 /// entre-eixo, na envoltória das combinações últimas. Momentos (kN·m) e cortante (kN) por nervura, armaduras em m².
@@ -87,6 +90,12 @@ public sealed record RibbedSlabRow(int Plate, string Name, SlabType Type, int Ri
     double SolidMd = 0, double SolidVd = 0, double SolidAs = 0, double SolidAsBottom = 0)
 {
     public bool Ok => Error is null && GeometryOk && FlexureOk && ShearUtilization <= 1 && Service is not { Error: null, Ok: false };
+
+    /// <summary>
+    /// Nervurada em duas direções: a nervura de cada uma, x a das nervuras (<see cref="SlabSystem.Direction"/>) e y a outra; os
+    /// campos da linha ficam com o maior das duas. Nulo na de uma direção.
+    /// </summary>
+    public (RibSteel X, RibSteel Y)? Ways { get; init; }
 
     /// <summary>Flecha e fissuras da nervura (nulo sem cálculo; com erro quando faltam as combinações de serviço).</summary>
     public SlabServiceRow? Service { get; init; }
@@ -310,8 +319,9 @@ public static partial class SlabChecks
             .ToArray();
 
     /// <summary>Armadura das nervuradas calculadas (sem erro e com a flexão atendida), para o quantitativo e o Revit.</summary>
-    public static IReadOnlyDictionary<int, (double AsPerRib, double AsTopPerRib, double SolidTop, double SolidBottom)> RibbedSteel(StructuralModel document, ResultSet set) =>
-        Ribbed(document, set).Where(r => r is { Error: null, FlexureOk: true }).ToDictionary(r => r.Plate, r => (r.AsPositive, r.AsNegative, r.SolidAs, r.SolidAsBottom));
+    public static IReadOnlyDictionary<int, (double AsPerRib, double AsTopPerRib, double SolidTop, double SolidBottom, (double Bottom, double Top)? Cross)> RibbedSteel(StructuralModel document, ResultSet set) =>
+        Ribbed(document, set).Where(r => r is { Error: null, FlexureOk: true }).ToDictionary(r => r.Plate, r => r.Ways is var (x, y)
+            ? (x.AsPositive, x.AsNegative, r.SolidAs, r.SolidAsBottom, (y.AsPositive, y.AsNegative)) : (r.AsPositive, r.AsNegative, r.SolidAs, r.SolidAsBottom, ((double, double)?)null));
 
     /// <summary>Lajes nervuradas, treliçadas e de vigota de concreto armado (as protendidas e alveolares vão pela tabela do fabricante).</summary>
     public static IReadOnlyList<RibbedSlabRow> Ribbed(StructuralModel document, ResultSet set)
@@ -389,7 +399,7 @@ public static partial class SlabChecks
         if (!(d > hf))
             return Fail("Nervura baixa demais para o cobrimento.");
 
-        double mPos = 0, mNeg = 0, v = 0, solidTop = 0, solidBottom = 0, solidV = 0;
+        double mPos = 0, mNeg = 0, v = 0, yPos = 0, yNeg = 0, vy = 0, solidTop = 0, solidBottom = 0, solidV = 0;
         HashSet<int> solid = [];
         // Momento de cima por metro na face do pilar de borda, por borda ancorada (SolidEdgeAnchorage).
         var anchors = new List<(double Room, double Top)>();
@@ -442,7 +452,10 @@ public static partial class SlabChecks
                             continue;
                         }
 
-                        (mPos, mNeg) = (Math.Max(mPos, Math.Max(m.BottomX, m.BottomY) * s), Math.Min(mNeg, Math.Min(m.TopX, m.TopY) * s));
+                        // Cada direção com o momento dela: antes o maior das duas armava as duas, e num painel com lados na
+                        // razão 1,5 a nervura longa levava quase o dobro do que pede.
+                        (mPos, mNeg) = (Math.Max(mPos, m.BottomX * s), Math.Min(mNeg, m.TopX * s));
+                        (yPos, yNeg) = (Math.Max(yPos, m.BottomY * s), Math.Min(yNeg, m.TopY * s));
                     }
                 }
             }
@@ -455,11 +468,10 @@ public static partial class SlabChecks
                 if (inside.ContainsKey(shId))
                     continue;
                 var r = Along(all[(combination, shId)] with { Qx = qx, Qy = qy }, byId[shId], ribs);
-                var q = Math.Max(Math.Abs(r.Qx), Math.Abs(r.Qy));
                 if (solid.Contains(shId))
-                    solidV = Math.Max(solidV, q);
+                    solidV = Math.Max(solidV, Math.Max(Math.Abs(r.Qx), Math.Abs(r.Qy)));
                 else
-                    v = Math.Max(v, q * s);
+                    (v, vy) = (Math.Max(v, Math.Abs(r.Qx) * s), Math.Max(vy, Math.Abs(r.Qy) * s));
             }
 
             // Na região maciça, a casca com o centro dentro da viga de apoio vale na face dela, pelo equilíbrio com a cortante
@@ -479,23 +491,46 @@ public static partial class SlabChecks
             }
         }
 
-        if (mPos == 0 && mNeg == 0)
+        if (mPos == 0 && mNeg == 0 && yPos == 0 && yNeg == 0)
             return Fail("A laje não tem esforços no cálculo (grelha ou casca).");
 
         var concrete = new ConcreteDesignParameters(fck);
-        Reacao.Codes.Concrete.Beams.BeamFlexureResult positive;
-        Reacao.Codes.Concrete.Beams.BeamFlexureResult? negative;
+        (RibSteel Steel, bool Ok) x;
+        (RibSteel? Steel, bool Ok) y = default;
         try
         {
-            positive = SlabTypeDesign.RibFlexure(sys, d, mPos, concrete);
-            negative = mNeg < 0 ? Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(bw, h, d, h - d, -mNeg, concrete) : null;
+            x = Way(d, mPos, mNeg, v);
+            if (count == 0)
+            {
+                // As barras da direção de menor armadura ficam por cima das outras (RibbedRebars): altura útil uma bitola menor.
+                var second = d - Bar;
+                y = Way(yPos > mPos ? d : second, yPos, yNeg, vy);
+                if (yPos > mPos)
+                    x = Way(second, mPos, mNeg, v);
+                // Momentos quase iguais: a que ficaria por cima pede mais, e a ordem se inverteria. As duas com a altura menor.
+                if (yPos > mPos ? x.Steel.AsPositive > y.Steel!.AsPositive : y.Steel!.AsPositive > x.Steel.AsPositive)
+                    (x, y) = (Way(second, mPos, mNeg, v), Way(second, yPos, yNeg, vy));
+            }
         }
         catch (ArgumentException)
         {
             return Fail("Não atende à flexão: o momento passa do que a altura da nervura suporta (14.6.4.3). Aumente a altura.");
         }
 
-        var (shear, _, aswPerS) = SlabTypeDesign.RibShear(sys, d, v, Math.Max(positive.As, 1e-6), concrete);
+        (RibSteel Steel, bool Ok) Way(double depth, double positiveMd, double negativeMd, double vd)
+        {
+            var positive = SlabTypeDesign.RibFlexure(sys, depth, positiveMd, concrete);
+            var negative = negativeMd < 0 ? Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(bw, h, depth, h - depth, -negativeMd, concrete) : null;
+            return (new RibSteel(depth, positiveMd, positive.As, negativeMd, negative?.As ?? 0, vd),
+                !positive.ExceedsMaximum && !positive.DoubleReinforced && negative is not { ExceedsMaximum: true } and not { DoubleReinforced: true });
+        }
+
+        var (shear, _, aswPerS) = SlabTypeDesign.RibShear(sys, x.Steel.D, v, Math.Max(x.Steel.AsPositive, 1e-6), concrete);
+        if (count == 0)
+        {
+            var (shearY, _, aswY) = SlabTypeDesign.RibShear(sys, y.Steel!.D, vy, Math.Max(y.Steel.AsPositive, 1e-6), concrete);
+            (shear, aswPerS) = (Math.Max(shear, shearY), aswPerS is { } ax && aswY is { } ay ? Math.Max(ax, ay) : aswPerS);
+        }
         var (solidOk, solidAs, solidAsBottom) = (true, 0.0, 0.0);
         var solidM = Math.Max(solidTop, solidBottom);
         if (solid.Count > 0 && (solidM > 0 || solidV > 0))
@@ -526,9 +561,10 @@ public static partial class SlabChecks
             }
         }
 
-        return new RibbedSlabRow(plate.Id, name, sys.Type, count, d, mPos, positive.As, mNeg, negative?.As ?? 0, v, shear, aswPerS,
-            SlabTypeDesign.Geometry(sys).Ok, solidOk && !positive.ExceedsMaximum && !positive.DoubleReinforced && negative is not { ExceedsMaximum: true } and not { DoubleReinforced: true }, null,
-            solidM, solidV, solidAs, solidAsBottom);
+        return new RibbedSlabRow(plate.Id, name, sys.Type, count, d, Math.Max(mPos, yPos),
+            Math.Max(x.Steel.AsPositive, y.Steel?.AsPositive ?? 0), Math.Min(mNeg, yNeg), Math.Max(x.Steel.AsNegative, y.Steel?.AsNegative ?? 0),
+            Math.Max(v, vy), shear, aswPerS, SlabTypeDesign.Geometry(sys).Ok, solidOk && x.Ok && (count > 0 || y.Ok), null,
+            solidM, solidV, solidAs, solidAsBottom) { Ways = count == 0 ? (x.Steel, y.Steel!) : null };
     }
 
     // Borda da laje sobre um pilar de borda numa região maciça: a folga da barra (Room), a direção dela e quanto de cada casca

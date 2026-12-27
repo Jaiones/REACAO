@@ -216,16 +216,17 @@ public static partial class SlabChecks
         var gridNodes = ribIds is { Count: > 0 } && ribModel is not null
             ? ribIds.SelectMany(id => new[] { ribModel.GetMember(id).Start.Id, ribModel.GetMember(id).End.Id }).Distinct().ToList() : [];
         // Maior momento positivo de uma nervura: grelha pelas estações das nervuras; casca equivalente por metro × entre-eixo.
-        double MaxPositive(string combination, Reacao.Solver.IResultState state) => gridNodes.Count > 0
+        double MaxPositive(string combination, Reacao.Solver.IResultState state, bool? alongX = null) => gridNodes.Count > 0
             ? ribIds!.SelectMany(id => forces.Stations(id, combination)).Select(f => topping * f.My).DefaultIfEmpty(0).Max()
-            : shells.Select(x => Along(state.Shell(x.Id), x, ribs)).Select(f => Math.Max(f.Mx, f.My) * s).DefaultIfEmpty(0).Max();
+            : shells.Select(x => Along(state.Shell(x.Id), x, ribs)).Select(f => (alongX switch { true => f.Mx, false => f.My, _ => Math.Max(f.Mx, f.My) }) * s).DefaultIfEmpty(0).Max();
         try
         {
             var concrete = new ConcreteDesignParameters(fck);
             var ecs = plate.Material.ElasticModulus;
             var criteria = Criteria(document, plate);
-            var d = row.D;
-            var asPos = Math.Max(row.AsPositive, 1e-6);
+            // Cada direção com a armadura e a altura útil dela (na grelha, a mesma nervura nas duas).
+            var one = new RibSteel(row.D, row.MdPositive, row.AsPositive, row.MdNegative, row.AsNegative, row.Vd);
+            var (wayX, wayY) = row.Ways ?? (one, one);
             // Nervuras numa direção (grelha): o vão é o comprimento ao longo delas, não o menor lado.
             var span = gridNodes.Count > 0 ? plate.Outline.Max(p => Vector3.Dot(p, ribs)) - plate.Outline.Min(p => Vector3.Dot(p, ribs)) : MinimumSpan(plate);
             // Nós da casca (a capa, na grelha; a casca equivalente, na bidirecional) e as pontas das nervuras.
@@ -235,9 +236,10 @@ public static partial class SlabChecks
             IEnumerable<SlabPatch> Patches(string combination, Reacao.Solver.IResultState state) => gridNodes.Count > 0
                 ? ribIds!.Select(id => forces.Stations(id, combination)).SelectMany(st => st.Zip(st.Skip(1), (a, b) => new SlabPatch(b.X - a.X, topping * (a.My + b.My) / 2)))
                 : shells.Select(x => (x.Area, F: Along(state.Shell(x.Id), x, ribs))).Select(x => new SlabPatch(x.Area, x.F.Mx * s, x.F.My * s));
-            Func<double, bool, double> Stiffness(double fraction) => (moment, _) =>
+            Func<double, bool, double> Stiffness(double fraction) => (moment, alongX) =>
             {
-                var st = BeamDeflection.TeeStiffness(s, hf, bw, h, d, moment > 0 ? asPos : Math.Max(row.AsNegative, 1e-6), moment, concrete, ecs, flangeCompressed: moment > 0, fraction);
+                var way = alongX ? wayX : wayY;
+                var st = BeamDeflection.TeeStiffness(s, hf, bw, h, way.D, Math.Max(moment > 0 ? way.AsPositive : way.AsNegative, 1e-6), moment, concrete, ecs, flangeCompressed: moment > 0, fraction);
                 return st.EI / (ecs * st.Ic);
             };
 
@@ -247,18 +249,24 @@ public static partial class SlabChecks
                     SlabCracking.Factor(Patches(combination, state), Stiffness(EarlyFraction(criteria)), 0, governing), MaxPositive(combination, state)));
 
             // Fissura na nervura: σs no estádio II com a mesa comprimida; Acr = bw × (h − d + 7,5φ), sem passar da metade da altura.
-            var (mf, wk) = (0.0, 0.0);
+            var (mf, wk, bar) = (0.0, 0.0, ConcreteMemberDesigner.RibBars(row.AsPositive).Phi);
             foreach (var (combination, fr) in frs)
             {
-                var m = MaxPositive(combination.Name, fr);
-                if (m <= mf)
-                    continue;
-                var sigma = BeamCracking.SteelStress(s, d, asPos, m);
-                var acr = bw * Math.Min(h - d + 7.5 * Bar, h / 2);
-                (mf, wk) = (m, BeamCracking.Width(Bar, sigma, asPos / acr, concrete).Wk);
+                foreach (var (m, way) in new[] { (MaxPositive(combination.Name, fr, true), wayX), (MaxPositive(combination.Name, fr, false), wayY) })
+                {
+                    if (m <= 0)
+                        continue;
+                    var area = Math.Max(way.AsPositive, 1e-6);
+                    // Com a bitola que a nervura recebe, e não a de referência.
+                    var phi = ConcreteMemberDesigner.RibBars(way.AsPositive).Phi;
+                    var acr = bw * Math.Min(h - way.D + 7.5 * phi, h / 2);
+                    var w = BeamCracking.Width(phi, BeamCracking.SteelStress(s, way.D, area, m), area / acr, concrete).Wk;
+                    if (w > wk)
+                        (mf, wk, bar) = (m, w, phi);
+                }
             }
 
-            return worstDeflection with { MaFrequent = mf, Diameter = Bar, Wk = wk, WkLimit = BeamCracking.Limit(criteria.Exposure) };
+            return worstDeflection with { MaFrequent = mf, Diameter = bar, Wk = wk, WkLimit = BeamCracking.Limit(criteria.Exposure) };
         }
         catch (Exception e) when (e is ArgumentException or KeyNotFoundException or NotSupportedException)
         {

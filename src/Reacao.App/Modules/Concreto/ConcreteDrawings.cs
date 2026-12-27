@@ -113,7 +113,7 @@ public sealed class ConcreteElevationView : Control
     {
         var mark = $"N{d.Result.Bars.Count + 1}";
         if (bands is not { Count: > 1 })
-            return [(0, d.Envelope[^1].X, Stirrups(d).Zone)];
+            return [(d.Faces.Start, d.Envelope[^1].X - d.Faces.End, Stirrups(d).Zone)];
         return [.. bands.Select(b => (b.From, b.To, FormattableString.Invariant(
             $"{Math.Max(1, (int)Math.Floor((b.To - b.From) / b.Spacing + 1e-9))} {mark} c/{b.Spacing * 100:0.#}")))];
     }

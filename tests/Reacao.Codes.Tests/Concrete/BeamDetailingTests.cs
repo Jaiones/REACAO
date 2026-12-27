@@ -282,7 +282,7 @@ public class ConcreteBeamDetailTests
             System = new Reacao.Core.Model.SlabSystem(Reacao.Core.Model.SlabType.Ribbed) { Direction = new(1, 0, 0), RibSpacing = 0.5, RibWidth = 0.1, TotalHeight = 0.3, Topping = 0.05 },
         });
         Assert.Empty(Assert.Single(ConcreteMemberDesigner.Quantities(model, forces).Slabs).Marks);
-        var q = ConcreteMemberDesigner.Quantities(model, forces, ribbedSteel: new Dictionary<int, (double, double, double, double)> { [1] = (1.2e-4, 0, 0, 0) });
+        var q = ConcreteMemberDesigner.Quantities(model, forces, ribbedSteel: new Dictionary<int, (double, double, double, double, (double, double)?)> { [1] = (1.2e-4, 0, 0, 0, null) });
         var expected = ConcreteMemberDesigner.ScheduleOf(ConcreteMemberDesigner.RibbedRebars(model, 1, 1.2e-4, 0)!);
         Assert.NotEmpty(expected);
         Assert.Equal(expected, Assert.Single(q.Slabs).Marks);
@@ -744,6 +744,16 @@ public class ConcreteBeamDetailTests
         foreach (var end in new[] { -0.2, 16.2 })
             Assert.Contains(sides, b => b.Points.Zip(b.Points.Skip(1)).Any(s => s.First.Y * s.Second.Y < 0 && Math.Abs(s.First.X - end) < 0.09 && Math.Abs(s.Second.X - end) < 0.09));
         Assert.DoesNotContain(ConcreteMemberDesigner.BarClashes(m, forces), c => c.Member < 10 && c.Mark == sides[0].Mark);
+
+        // Estribos só entre as faces dos pilares (20 cm de cada nó), o primeiro a até meio passo da face; antes iam
+        // de nó a nó e batiam nas barras do pilar (achado da montagem no Revit).
+        foreach (var id in new[] { 1, 2 })
+        {
+            var hoops = ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars.Where(b => b.Kind == RebarKind.Stirrup)
+                .SelectMany(b => Enumerable.Range(0, b.Count).Select(i => b.Points[0].X - 8 * (id - 1) + i * b.Spacing)).ToList();
+            Assert.InRange(hoops.Min(), 0.2, 0.2 + d.Stirrups.Spacing / 2 + 1e-9);
+            Assert.InRange(hoops.Max(), 7.8 - d.Stirrups.Spacing / 2 - 1e-9, 7.8);
+        }
     }
 
     [Theory]
