@@ -342,9 +342,12 @@ public sealed partial class ConcreteMemberDesigner
             m.StartPoint + ex * x + offStart + (offEnd - offStart) * (x / m.Length) + ey * (y - b / 2) + ez * (z - h / 2);
 
         var list = new List<RebarPlacement>();
+        // Faixa livre entre as camadas de baixo e as de cima, para as barras laterais de torção.
+        var (free0, free1) = (c + t + 0.02, h - c - t - 0.02);
         foreach (var bar in RunLayout(model, m, forces))
         {
             var z = bar.Bottom ? bar.Depth : h - bar.Depth;
+            (free0, free1) = bar.Bottom ? (Math.Max(free0, z + bar.Phi / 2), free1) : (free0, Math.Min(free1, z - bar.Phi / 2));
             var up = bar.Bottom ? 1 : -1;
             list.Add(new RebarPlacement(bar.Mark, RebarKind.Longitudinal, bar.Phi,
             [
@@ -355,14 +358,22 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         // Armadura de pele (17.3.5.2.3 e 18.3.5) acima de 60 cm: 0,10 % da alma por face, até 5 cm²/m, barras a até
-        // d/3 e 20 cm entre as camadas de cima e de baixo, retas de ponta a ponta.
-        if (h > 0.60 + 1e-9)
+        // d/3 e 20 cm entre as camadas de cima e de baixo, retas de ponta a ponta. Com torção (18.3.4), as mesmas barras
+        // levam a parte de Asl de cada lateral, a até 35 cm umas das outras também em viga mais baixa.
+        // shortcut: as pontas retas vão até o nó, sem gancho; ancorar no pilar quando a lateral de torção for grande.
+        var tall = h > 0.60 + 1e-9;
+        if (tall || detail.Torsion.Side > 0)
         {
-            const double skin = 0.008;
-            var (z0, z1) = (c + t + 0.02, h - c - t - 0.02);
-            var pitch = Math.Min((h - c - t) / 3, 0.20);
-            var area = Math.Min(0.001 * b * h, 5e-4 * h);
-            var count = Math.Max((int)Math.Ceiling(area / (Math.PI * skin * skin / 4) - 1e-9), (int)Math.Ceiling((z1 - z0) / pitch - 1e-9) - 1);
+            var (z0, z1) = detail.Torsion.Side > 0 && free1 > free0 ? (free0, free1) : (c + t + 0.02, h - c - t - 0.02);
+            var pitch = tall ? Math.Min((h - c - t) / 3, 0.20) : 0.35;
+            var area = Math.Max(tall ? Math.Min(0.001 * b * h, 5e-4 * h) : 0, detail.Torsion.Side);
+            int Count(double phi) => Math.Max((int)Math.Ceiling(area / (Math.PI * phi * phi / 4) - 1e-9), (int)Math.Ceiling((z1 - z0) / pitch - 1e-9) - 1);
+            // φ8 da pele; com torção, a primeira bitola que não aperta as barras abaixo de 10 cm; em viga estreita, a mais
+            // grossa que ainda deixa entre as duas laterais o vão livre de 18.3.2.2.
+            var fits = BarChoice.Standard.Where(phi => b - 2 * (c + t + phi) >= Math.Max(Math.Max(0.02, phi), 1.2 * detail.Aggregate) - 1e-9)
+                .DefaultIfEmpty(BarChoice.Standard[0]).ToList();
+            var skin = detail.Torsion.Side <= 0 ? 0.008 : fits.FirstOrDefault(phi => (z1 - z0) / (Count(phi) + 1) >= 0.10, fits[^1]);
+            var count = Count(skin);
             var skinMark = $"N{detail.Result.Bars.Count + 2}";
             for (var i = 1; i <= count; i++)
             {
@@ -518,7 +529,7 @@ public sealed partial class ConcreteMemberDesigner
         {
             var shear = BeamShear.Design(b, d, Math.Abs(v), concrete, detail.StrutAngle);
             var sMax = Math.Abs(v) <= 0.67 * shear.VRd2 ? Math.Min(0.6 * d, 0.300) : Math.Min(0.3 * d, 0.200);
-            var s = Math.Min(sMax, legs * Math.PI * t * t / 4 / shear.AswPerS);
+            var s = Math.Min(sMax, legs * Math.PI * t * t / 4 / (shear.AswPerS + legs * detail.Torsion.A90PerS));
             return detail.StirrupSpacing.Round(s);
         }
 

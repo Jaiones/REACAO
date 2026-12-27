@@ -14,6 +14,9 @@ public sealed record ConcreteBeamDetail(double Width, double Height, double Cove
     /// <summary>Preferência de espaçamento do critério da viga, para as faixas de estribo.</summary>
     public SpacingRule StirrupSpacing { get; init; } = new();
 
+    /// <summary>Aço de torção somado ao da cortante e ao da flexão; zero sem torção que conte.</summary>
+    public TorsionSteel Torsion { get; init; }
+
     /// <summary>Biela do modelo II do critério da viga, em graus; nulo = modelo I.</summary>
     public double? StrutAngle { get; init; }
 
@@ -58,6 +61,9 @@ public sealed partial class ConcreteMemberDesigner
         var concrete = new ConcreteDesignParameters(fck);
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         var phiT = stirrups?.Diameter ?? criteria.StirrupDiameter;
+        TorsionSteel torsion;
+        try { torsion = BeamTwist(m.Length, b, h, FlangeOf(m), cover + 0.015, ultimate.SelectMany(s => s).Max(f => Math.Abs(f.T)), concrete, criteria).Steel; }
+        catch (ArgumentException) { return null; }
         var cross = CrossOffsets(model, m, forces);
         try
         {
@@ -82,7 +88,7 @@ public sealed partial class ConcreteMemberDesigner
             var vMax = envelope.Max(p => Math.Abs(p.V));
             var shear = BeamShear.Design(b, dt, vMax, concrete, criteria.StrutAngle);
             var sMax = vMax <= 0.67 * shear.VRd2 ? Math.Min(0.6 * dt, 0.300) : Math.Min(0.3 * dt, 0.200);
-            return Math.Min(sMax, 2 * Math.PI * t * t / 4 / shear.AswPerS);
+            return Math.Min(sMax, 2 * Math.PI * t * t / 4 / (shear.AswPerS + 2 * torsion.A90PerS));
         }
 
         // Momento da combinação frequente por face, para as barras atenderem também a abertura de fissuras (como a verificação).
@@ -96,7 +102,7 @@ public sealed partial class ConcreteMemberDesigner
             var ms = frequent.Count > 0 ? frequent.Max(f => sign * f.My) : 0;
             AdoptedBars For(double dd)
             {
-                var steel = RectangularBeamFlexure.Design(b, h, dd, cover + phiT + 0.01, moment, concrete).As;
+                var steel = torsion.Face + (moment > 1e-6 || sign > 0 ? RectangularBeamFlexure.Design(b, h, dd, cover + phiT + 0.01, moment, concrete).As : 0);
                 var c = BarChoice.ForArea(steel, b, cover, phiT, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers);
                 var edge = cover + phiT + c.Diameter / 2;
                 if (ms > 0 && CrackWidth(c, ms, b, b, h, dd, edge, concrete) > limit
@@ -114,12 +120,12 @@ public sealed partial class ConcreteMemberDesigner
         {
             bottom ??= Choose(envelope.Max(p => p.MPositive), 1);
             var negative = -envelope.Min(p => p.MNegative);
-            top ??= negative > 1e-6 ? Choose(negative, -1) : null;
+            top ??= negative > 1e-6 || torsion.Face > 2 * Math.PI * 0.008 * 0.008 / 4 ? Choose(Math.Max(negative, 0), -1) : null;
             return new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups,
                 BeamDetailing.Detail(m.Length, b, h, cover, envelope, bottom, top, stirrups, concrete,
                     ColumnSupport(model, m, m.Start, forces), ColumnSupport(model, m, m.End, forces), cross.Bottom, cross.Top, criteria.Aggregate, criteria.StrutAngle,
                     // A folga nunca fica menor que dois arredondamentos: as duas pontas ainda se estendem (BeamRebars).
-                    criteria.SplitNegatives is { } gap ? Math.Max(gap, 2 * criteria.BarLengthStep) : null, criteria.FullBottomBars)) { StirrupSpacing = criteria.StirrupSpacing, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate };
+                    criteria.SplitNegatives is { } gap ? Math.Max(gap, 2 * criteria.BarLengthStep) : null, criteria.FullBottomBars, torsion)) { Torsion = torsion, StirrupSpacing = criteria.StirrupSpacing, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate };
         }
         catch (ArgumentException)
         {
@@ -236,6 +242,32 @@ public sealed partial class ConcreteMemberDesigner
     private static double? CircleOf(Member m) =>
         m.Section.Bounds is { } r && r.YMax - r.YMin is var d && d > 0 && Math.Abs(r.ZMax - r.ZMin - d) <= 1e-3 * d
             && Math.Abs(m.Section.Area - Math.PI * d * d / 4) <= 0.01 * m.Section.Area ? d : null;
+
+    // Mesa da viga T ou L pela designação do catálogo; nulo no retângulo.
+    private static Flange? FlangeOf(Member m) => m.Section.Bounds is { } r && Math.Abs(m.Section.Area - (r.YMax - r.YMin) * (r.ZMax - r.ZMin)) <= 0.01 * m.Section.Area
+        || !ConcreteSections.TryParse(m.Section.Name, out var p) || p!.Shape is not (ProfileShape.ConcreteTee or ProfileShape.ConcreteL) ? null
+        : new Flange(p.Dimensions["bf"] / 1000, p.Dimensions["hf"] / 1000, p.Shape == ProfileShape.ConcreteL);
+
+    /// <summary>
+    /// Torção da viga pelo maior TSd da barra: a parte da alma (T e L pela rigidez dos retângulos, 17.5.1.4.2), o cálculo de
+    /// 17.5.1 e o aço que entra nas barras. Abaixo de <see cref="BeamTorsion.Threshold"/>, em viga de mais de 2h, o aço é zero (Neglected).
+    /// </summary>
+    private static (double Share, BeamTorsionResult? Result, TorsionSteel Steel, bool Neglected) BeamTwist(double length, double b, double h, Flange? flange, double c1, double tMax,
+        ConcreteDesignParameters concrete, ConcreteCriteria criteria)
+    {
+        if (tMax <= 1e-3)
+            return (1, null, default, false);
+        var share = flange is null ? 1
+            : BeamTorsion.Share(1, flange.OneSide ? [(b, h), (flange.Width - b, flange.Thickness)]
+                : BeamTorsion.TeeRectangles(flange.Width, flange.Thickness, b, h))[0];
+        var r = BeamTorsion.Design(b, h, c1, share * tMax, concrete, criteria.StrutAngle ?? 45);
+        // Trecho de até 2h não tem como se adaptar torcendo: 17.5.1.2 pede nele a armadura mínima mesmo desprezando a torção.
+        if (share * tMax <= BeamTorsion.Threshold(b, h, concrete) && length > 2 * h)
+            return (share, r, default, true);
+        // Asl repartida pelo perímetro ue: cada face e cada lateral levam a parte do lado de Ae (b − 2a e h − 2a).
+        var a = (b + h - r.Ue / 2) / 2;
+        return (share, r, new TorsionSteel(r.A90PerS, r.Asl * (b - a) / r.Ue, r.Asl * (h - a) / r.Ue), false);
+    }
 
     // Alma da viga: o retângulo da seção ou bw × h da designação T ou L do catálogo.
     private static (double B, double H)? WebOf(Member m)

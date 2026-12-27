@@ -23,6 +23,12 @@ public sealed record AdoptedStirrups(double Diameter, double Spacing, int Legs =
 }
 
 /// <summary>
+/// Aço de torção da viga (17.5.1.6 e 17.7.1.2), que se soma ao da cortante e ao da flexão: estribo por ramo (m²/m) e a parte
+/// de Asl em cada face de cima e de baixo e em cada lateral (m²).
+/// </summary>
+public readonly record struct TorsionSteel(double A90PerS, double Face, double Side);
+
+/// <summary>
 /// Posição de barras iguais na viga: face (inferior ou superior), quantidade, diâmetro, trecho em x (do nó inicial,
 /// m), ganchos nas pontas e comprimento desenvolvido de uma barra.
 /// </summary>
@@ -68,6 +74,7 @@ public readonly record struct EndSupport(double Outer, double Inner)
 /// de cada face pelo φ da viga que a cruza nos nós (ConcreteMemberDesigner.CrossOffsets). Barras dobradas ficam fora.
 /// splitNegatives: a barra de cima necessária nos dois apoios vira uma por apoio quando sobra ao menos essa folga (m) entre
 /// as pontas, cada uma com a sua cobertura do diagrama (18.3.2.3); nulo = corrida. fullBottom: nenhuma barra de baixo é cortada.
+/// torsion: aço de torção somado às faces e aos estribos em todo o vão; as barras das laterais saem em BeamRebars.
 /// </summary>
 public static class BeamDetailing
 {
@@ -76,7 +83,7 @@ public static class BeamDetailing
     public static BeamDetailingResult Detail(double length, double b, double h, double cover, IReadOnlyList<BeamEnvelopePoint> envelope,
         AdoptedBars bottom, AdoptedBars? top, AdoptedStirrups stirrups, ConcreteDesignParameters concrete,
         EndSupport startSupport = default, EndSupport endSupport = default, double crossBottom = 0, double crossTop = 0, double aggregate = 0.019,
-        double? strutAngle = null, double? splitNegatives = null, bool fullBottom = false)
+        double? strutAngle = null, double? splitNegatives = null, bool fullBottom = false, TorsionSteel torsion = default)
     {
         if (!(length > 0 && b > 0 && h > 0 && cover > 0 && envelope.Count >= 2 && bottom.Count >= 2 && bottom.Diameter > 0 && stirrups.Diameter > 0
               && stirrups.Spacing > 0 && stirrups.Legs >= 2 && (top is null || (top.Count >= 2 && top.Diameter > 0))))
@@ -100,7 +107,9 @@ public static class BeamDetailing
 
         // Face inferior: barras corridas até os apoios (18.3.2.4-c) e as demais cortadas.
         var asPos = Required(b, h, d, cover + stirrups.Diameter + bottom.Diameter / 2, mPosMax, concrete);
-        checks.Add(new("AS_INFERIOR", "Armadura inferior adotada cobre a de flexão (já com a mínima)", "17.2.2 e 17.3.5.2", asPos * 1e4, bottom.Area * 1e4, "cm²",
+        var twisted = torsion.A90PerS > 0;
+        asPos += torsion.Face;
+        checks.Add(new("AS_INFERIOR", $"Armadura inferior adotada cobre a de flexão (já com a mínima){(twisted ? " e a parte da torção" : "")}", twisted ? "17.2.2, 17.3.5.2 e 17.7.1.2" : "17.2.2 e 17.3.5.2", asPos * 1e4, bottom.Area * 1e4, "cm²",
             bottom.Area >= asPos - 1e-12));
         var toSupports = fullBottom ? bottom.Count : Math.Max(2, (int)Math.Ceiling(bottom.Count * (mEnds > 0.5 * mPosMax ? 0.25 : 1.0 / 3) - 1e-9));
         bars.AddRange(Face(true, bottom, toSupports, x => Shifted(points, x, shift, p => p.MPositive)));
@@ -109,8 +118,9 @@ public static class BeamDetailing
         var upper = top ?? new AdoptedBars(2, 0.008);
         var dTop = h - cover - stirrups.Diameter - upper.Diameter / 2 - crossTop;
         var asNeg = mNegMax > 0 ? Required(b, h, dTop, cover + stirrups.Diameter + bottom.Diameter / 2, mNegMax, concrete) : 0;
-        if (mNegMax > 0)
-            checks.Add(new("AS_SUPERIOR", "Armadura superior adotada cobre a de flexão (já com a mínima)", "17.2.2 e 17.3.5.2", asNeg * 1e4, upper.Area * 1e4, "cm²",
+        asNeg += torsion.Face;
+        if (asNeg > 0)
+            checks.Add(new("AS_SUPERIOR", $"Armadura superior adotada cobre a de flexão (já com a mínima){(twisted ? " e a parte da torção" : "")}", twisted ? "17.2.2, 17.3.5.2 e 17.7.1.2" : "17.2.2 e 17.3.5.2", asNeg * 1e4, upper.Area * 1e4, "cm²",
                 upper.Area >= asNeg - 1e-12));
         bars.AddRange(Face(false, upper, 2, x => Shifted(points, x, shift, p => -p.MNegative)));
 
@@ -154,8 +164,11 @@ public static class BeamDetailing
             anchorage, room, "m", double.IsNaN(room) || room >= anchorage - 1e-9));
 
         // Estribos: Asw/s, diâmetro de 5 mm a bw/10 e espaçamento máximo (18.3.3.2).
-        checks.Add(new("ESTRIBOS", "Estribos adotados cobrem Asw/s (modelo I, já com a mínima)", "17.4.2.2 e 17.4.1.1.1",
-            shear.AswPerS * 1e4, stirrups.AreaPerLength * 1e4, "cm²/m", stirrups.AreaPerLength >= shear.AswPerS - 1e-12));
+        // Com torção, o ramo externo leva a parte dele da cortante e o A90 inteiro (17.7.2.3): na soma dos ramos, um A90 por ramo.
+        var hoops = shear.AswPerS + stirrups.Legs * torsion.A90PerS;
+        checks.Add(new("ESTRIBOS", $"Estribos adotados cobrem Asw/s (modelo {(strutAngle is null ? "I" : "II")}, já com a mínima){(twisted ? " e a torção em cada ramo" : "")}",
+            twisted ? "17.4.2.2, 17.4.1.1.1 e 17.7.2.3" : "17.4.2.2 e 17.4.1.1.1",
+            hoops * 1e4, stirrups.AreaPerLength * 1e4, "cm²/m", stirrups.AreaPerLength >= hoops - 1e-12));
         var sMax = vMax <= 0.67 * shear.VRd2 ? Math.Min(0.6 * d, 0.300) : Math.Min(0.3 * d, 0.200);
         checks.Add(new("ESPACAMENTO", "Espaçamento dos estribos ≤ smáx", "18.3.3.2", sMax, stirrups.Spacing, "m", stirrups.Spacing <= sMax + 1e-9));
         checks.Add(new("DIAMETRO_ESTRIBO", "Diâmetro do estribo entre 5 mm e bw/10", "18.3.3.2", b / 10, stirrups.Diameter, "m",
@@ -184,8 +197,9 @@ public static class BeamDetailing
             const int n = 400;
             for (var k = full + 1; k <= set.Count; k++)
             {
-                var below = (k - 1) * bar * fyd * z;
-                var at = k * bar * fyd * z;
+                // A torção gasta a parte dela em todo o comprimento: só o resto da face cobre o diagrama.
+                var below = ((k - 1) * bar - torsion.Face) * fyd * z;
+                var at = (k * bar - torsion.Face) * fyd * z;
                 var need = Enumerable.Range(0, n + 1).Select(i => length * i / n).Where(x => moment(x) > below + 1e-9).ToList();
                 if (need.Count == 0)
                 {

@@ -92,6 +92,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 78. #1524: Lajes de concreto: refaça as barras e as folhas (na borda que a laje vizinha cobre só em parte, o resto da borda ficava sem o negativo de borda, só com a malha; e a ponta das barras na viga estreita sem laje do outro lado, a primeira barra junto da borda e o gancho da região maciça ficavam abaixo do cobrimento).
 79. #1526: Mãos-francesas opostas no mesmo nó do banzo: verifique de novo (a cartela aparada na bissetriz deixa a solda no apoio fora da linha da força, e agora a solda leva também o momento N·e).
 80. #1527: Cartela no mesmo nó de outra ligação: verifique de novo (a cartela que atravessa uma barra cortada pela outra ligação, como a da mão-francesa no vão do banzo U sobre as barras da treliça, passava; agora reprova como não montável).
+81. #1530: Vigas de concreto com torção: refaça as barras e as folhas (os estribos e as barras automáticos saíam só da cortante e da flexão, sem o aço de torção que a verificação calculava, e nada avisava; agora ele entra, com barras nas laterais, e a torção pequena que é desprezada sai dita no memorial).
 
 ### Aço e estabilidade (v0.4)
 

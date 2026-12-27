@@ -257,10 +257,11 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         {
             // 17.5.1 e 17.7.2.2: seção vazada equivalente, c1 até o eixo da barra do canto, cortante no mesmo ponto.
             // T e L: a alma fica com a parte de TSd pela rigidez dos retângulos (17.5.1.4.2).
-            var share = flange is null ? 1
-                : BeamTorsion.Share(1, flange.OneSide ? [(b, h), (flange.Width - b, flange.Thickness)]
-                    : BeamTorsion.TeeRectangles(flange.Width, flange.Thickness, b, h))[0];
-            var torsion = BeamTorsion.Design(b, h, edge - cross, share * tMax, concrete, criteria.StrutAngle ?? 45);
+            var (share, design, steel, neglected) = BeamTwist(m.Length, b, h, flange, edge - cross, tMax, concrete, criteria);
+            var torsion = design!;
+            if (neglected)
+                notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_DESPREZADA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                    $"Torção de até {share * tMax:0.##} kN·m sem armadura própria: fica abaixo de {BeamTorsion.Threshold(b, h, concrete):0.##} kN·m, um quarto da que fissura a seção (ACI 318-19, 22.7.4). Se ela for necessária ao equilíbrio, a NBR 6118 (17.5.1.2) pede a armadura mínima de torção: grave-a na barra.")));
             // A pior soma, e não o maior TSd: a torção costuma ser constante na barra e a cortante não.
             var vRd2 = shear.VRd2;
             var twistAt = stations.MaxBy(s => BeamTorsion.StrutUtilization(s.F.Vz, vRd2, share * s.F.T, torsion.TRd2));
@@ -272,10 +273,11 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     Sym("TSd", webTsd, "kN·m", flange is null ? "torção de cálculo" : $"torção da alma (de {tsd:0.##} kN·m na seção)"), Sym("VSd", vHere, "kN", "cortante no mesmo ponto"),
                     Sym("TRd2", torsion.TRd2, "kN·m", "resistência das bielas à torção"), Sym("VRd2", vRd2, "kN", "resistência das bielas à cortante"),
                     Sym("he", torsion.He, "m", "espessura da parede equivalente"), Sym("Ae", torsion.Ae, "m²", "área da parede equivalente"),
-                    Sym("A90/s", torsion.A90PerS * 1e4, "cm²/m", "estribo do maior TSd da barra, um ramo (já com a mínima)"),
-                    Sym("Asl", torsion.Asl * 1e4, "cm²", "armadura longitudinal do maior TSd da barra, no perímetro (já com a mínima)"),
+                    Sym("A90/s", steel.A90PerS * 1e4, "cm²/m", neglected ? "torção desprezada" : "estribo do maior TSd da barra, um ramo (já com a mínima)"),
+                    Sym("Asl", neglected ? 0 : torsion.Asl * 1e4, "cm²", "armadura longitudinal do maior TSd da barra, no perímetro (já com a mínima)"),
                     // Asl repartida pelo perímetro ue: a face de cima e a de baixo levam cada uma a parte do lado horizontal de Ae.
-                    Sym("Asl,face", torsion.Asl * (b - (b + h - torsion.Ue / 2) / 2) / torsion.Ue * 1e4, "cm²", "parte de Asl na face de cima e na de baixo"))) { Forces = twistAt.F });
+                    Sym("Asl,face", steel.Face * 1e4, "cm²", "parte de Asl na face de cima e na de baixo"),
+                    Sym("Asl,lado", steel.Side * 1e4, "cm²", "parte de Asl em cada lateral"))) { Forces = twistAt.F });
         }
 
         // ELS de flecha e de fissuras: sem a combinação de serviço, pendência declarada em vez de sumir.
