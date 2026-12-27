@@ -855,6 +855,11 @@ public class ConcreteBeamDetailTests
         Assert.Contains(d.Result.Bars, b => b.Bottom && Math.Abs(b.Start - (d.Cover + b.Diameter / 2 - 0.0825)) < 1e-9);
         // A ponta solta do outro lado não muda.
         Assert.Equal(3 - tip, top.End, 9);
+        // Com pouca armadura (2 φ 6,3), ℓb,nec não cabe na altura: reprova, e a perna desenhada para no cobrimento de baixo.
+        m.Reinforcements = [new Reacao.Core.Model.MemberReinforcement(1) { Top = new(2, 0.0063) }];
+        var few = ConcreteMemberDesigner.DetailBeam(m, 1, forces, top: new(2, 0.0063))!;
+        Assert.False(few.Result.Checks.Single(c => c.Id == "ANCORAGEM_APOIO_SUPERIOR").Ok);
+        Assert.All(ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars.SelectMany(b => b.Points), p => Assert.InRange(p.Z, -0.20 + d.Cover - 1e-9, 0.20));
     }
 
     [Fact]
