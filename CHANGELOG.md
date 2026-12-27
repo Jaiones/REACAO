@@ -81,6 +81,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 67. #1486: Fundações de pilar de aço com aterro: verifique de novo e refaça as barras (a fundação ficava logo abaixo da placa, sem o pilarete até ela: o momento da força horizontal no aterro e o peso do pilarete ficavam de fora, e o pilarete não tinha armadura).
 68. #1489: Lajes maciças de concreto: verifique a flecha e as fissuras de novo (só o momento positivo contava: a laje em balanço saía com a flecha da seção sem fissura, e a abertura de fissuras em cima dos apoios não era verificada). Nas demais lajes a flecha costuma cair, porque a fissuração passa a entrar trecho a trecho.
 69. #1490: Bases sobre pilarete (sapata com aterro) e nós soldados de treliça de U: verifique de novo (o cone dos chumbadores usava as bordas da sapata, e não as faces do pilarete, e não pedia a armadura de suspensão; a ponta da barra de alma não levava o momento do cordão fora do eixo).
+70. #1492: Barras de perfil de catálogo: calcule e verifique de novo (a flecha e os deslocamentos passam a somar a deformação por cortante da alma, viga de Timoshenko, com a área de cisalhamento do catálogo: uns 3% a mais com L/h 20 e 10% a 15% com L/h 8 a 10 numa viga I).
 
 ### Aço e estabilidade (v0.4)
 

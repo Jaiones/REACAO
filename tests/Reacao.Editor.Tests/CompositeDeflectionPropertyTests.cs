@@ -67,9 +67,12 @@ public sealed class CompositeDeflectionPropertyTests
         var check = result.Checks.Single(c => c.Id == "nbr8800.flecha.total");
         double S(string n) => check.Trail.Symbols.Single(s => s.Name == n).Value;
         double Bending(double w, double i) => 5 * w * Math.Pow(span, 4) / (384 * SteelGrades.A572Grade50.ElasticModulus * i);
+        // Mais a deformação por cortante da alma do perfil (Timoshenko): q·L²/(8·G·As), As do catálogo (Gere, Mecânica dos
+        // Materiais, cap. 9); a laje não entra nessa parcela.
+        var shear = q * span * span / (8 * SteelGrades.A572Grade50.ShearModulus * profile.ToCoreSection(shearDeformation: true).ShearAreaZ);
         var hand = Bending(q, S("I_ef,ℓ"));
-        Assert.True(Math.Abs(check.Trail.Value - hand) < 0.03 * hand,
-            $"semente {seed}: {name}, L = {span}, flecha {check.Trail.Value * 1000:0.00} mm, à mão {hand * 1000:0.00} mm"); // 3%: deformação por cortante
+        Assert.True(Math.Abs(check.Trail.Value - hand - shear) < 0.03 * (hand + shear),
+            $"semente {seed}: {name}, L = {span}, flecha {check.Trail.Value * 1000:0.00} mm, à mão {(hand + shear) * 1000:0.00} mm");
 
         var fresh = Bending(78.5 * profile.Properties.Area + 25 * 0.10 * spacing, S("I_a"));
         var total = hand + fresh * (1 - S("I_a") / S("I_ef,ℓ"));
