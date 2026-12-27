@@ -19,6 +19,17 @@ public class BeamDetailingTests
         BeamDetailing.Detail(L, 0.20, 0.50, 0.03, Envelope(), bottom, null, stirrups ?? new(0.005, 0.15), new ConcreteDesignParameters(30));
 
     [Fact]
+    public void Bottom_bars_run_uncut_when_asked()
+    {
+        // 90 kN·m no meio do vão: com 4 φ 16, parte das barras para onde o diagrama deixa de pedir (18.3.2.3).
+        BeamDetailingResult Run(bool full) => BeamDetailing.Detail(L, 0.20, 0.50, 0.03, Envelope(), new AdoptedBars(4, 0.016), null,
+            new(0.005, 0.15), new ConcreteDesignParameters(30), fullBottom: full);
+        Assert.Contains(Run(false).Bars, b => b.Bottom && b.Role == "cortada");
+        var bar = Assert.Single(Run(true).Bars, b => b.Bottom);
+        Assert.Equal((4, true, true), (bar.Quantity, bar.HookStart, bar.HookEnd));
+    }
+
+    [Fact]
     public void Bars_reach_the_far_face_of_the_end_column_and_the_anchorage_is_compared_with_it()
     {
         // Pilar 45 cm na direção da viga, centrado no nó, nas duas pontas: a barra corrida vai de −0,225 + 0,03 = −0,195 m
@@ -470,13 +481,13 @@ public class ConcreteBeamDetailTests
 
     // Biengastada de 6 m com 20 kN/m: M = qL²/12 = 60 kN·m nos apoios e 30 no meio (Martha, Análise de Estruturas, 2. ed.,
     // 2017, cap. 8), 20 × 60, entre pilares de 45 cm centrados nos nós (a barra vai até −0,195 m).
-    private static BeamDetailingResult Fixed(double? split = null, bool fullBottom = false)
+    private static BeamDetailingResult Fixed(double? split = null)
     {
         var envelope = Enumerable.Range(0, 25).Select(i => L * i / 24).Select(x => (x, m: Q * x * (L - x) / 2 - Q * L * L / 12))
             .Select(p => new BeamEnvelopePoint(p.x, Math.Max(0, p.m), Math.Min(0, p.m), Math.Abs(Q * (L / 2 - p.x)))).ToList();
         var column = new EndSupport(0.225, 0.225);
         return BeamDetailing.Detail(L, 0.20, 0.60, 0.03, envelope, new AdoptedBars(4, 0.010), new AdoptedBars(3, 0.0125), new(0.005, 0.10),
-            new ConcreteDesignParameters(30), column, column, splitNegatives: split, fullBottom: fullBottom);
+            new ConcreteDesignParameters(30), column, column, splitNegatives: split);
     }
 
     [Fact]
@@ -496,24 +507,16 @@ public class ConcreteBeamDetailTests
         var (left, right) = (split[1], split[2]);
         Assert.Equal((true, false, false, true), (left.HookStart, left.HookEnd, right.HookStart, right.HookEnd));
         Assert.Equal(L, left.End + right.Start, 6); // simétrica
-        // 18.3.2.3: até ℓb do apoio (má aderência, 9.3.1) e 10φ além de onde as duas corridas bastam no diagrama decalado:
+        // 18.3.2.3, no diagrama decalado de aℓ: até ℓb do fim do pico no apoio (má aderência, 9.3.1) e 10φ além de onde as duas corridas bastam:
         // 2 φ 12,5 resistem a 2,454 cm² · 43,48 · 0,9 · d = 53,6 kN·m (d = 55,9 cm).
         var fctd = 0.7 * 0.3 * Math.Pow(30, 2.0 / 3) / 1.4 * 1000;
         var lb = 0.0125 / 4 * (500_000 / 1.15) / (2.25 * 0.7 * fctd);
         var two = 2 * Math.PI * 0.0125 * 0.0125 / 4 * 500_000 / 1.15 * 0.9 * (0.60 - 0.03 - 0.005 - 0.005);
         var x0 = L / 2 - Math.Sqrt(L * L / 4 - (Q * L * L / 12 - two) * 2 / Q); // M(x0) = −two
-        var end = Math.Max(lb, x0 + Fixed().Shift + 10 * 0.0125);
+        var end = Fixed().Shift + Math.Max(lb, x0 + 10 * 0.0125);
         Assert.InRange(left.End, end - L / 400, end + L / 400 + 0.05);
         // Folga menor que a pedida: continua a barra corrida, como sem a opção.
         Assert.Equal(Fixed().Bars, Fixed(right.Start - left.End + 0.01).Bars);
-    }
-
-    [Fact]
-    public void Bottom_bars_run_uncut_when_asked()
-    {
-        Assert.Contains(Fixed().Bars, b => b.Bottom && b.Role == "cortada");
-        var bar = Assert.Single(Fixed(fullBottom: true).Bars, b => b.Bottom);
-        Assert.Equal((4, true, true), (bar.Quantity, bar.HookStart, bar.HookEnd));
     }
 
     [Fact]
