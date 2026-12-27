@@ -114,6 +114,12 @@ public class ConnectionSolidAuditTests
             }
         }
 
+        foreach (var (name, web) in new[] { ("tesoura de 2L", TrussConnectionTests.Twin("L 63,50 x 6,35")), ("tesoura de 2L pelos vértices", TrussConnectionTests.Vertex("L 50,80 x 6,35")) })
+        {
+            var (truss, trussForces) = TrussConnectionTests.Pratt(web);
+            yield return (name, truss, ConnectionGenerator.GeneratePreferred(truss, new ConnectionPreference(), trussForces).Connections);
+        }
+
         var stub = BracingDesignTests.Frame(P("W 200 x 26,6"), new MemberDesign { Role = MemberRole.Brace });
         yield return ("toco da diagonal I", stub, [BracingTemplates.IStub(stub, 1, 1, 3, 1, BracingTemplates.IStubDefault(stub, 3))]);
 
