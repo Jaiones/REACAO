@@ -99,6 +99,12 @@ public sealed record IfcPlanWall(string Storey, string? Element, double X1, doub
     public string? TypeName { get; init; }
 }
 
+/// <summary>
+/// Face do elemento em 3D (m, no sistema do projeto), para o IFC de fundo transparente na vista 3D: camada "pavimento ·
+/// classe", cor 0xRRGGBB, contorno externo e a cota do piso do pavimento dele.
+/// </summary>
+public sealed record IfcPlanFace(string Layer, uint Color, IReadOnlyList<double[]> Points, double Floor);
+
 /// <summary>Vão de porta ou janela numa parede (m): trecho do eixo (de <paramref name="From"/> a <paramref name="To"/>) e topo acima da base da parede.</summary>
 public sealed record IfcPlanOpening(double From, double To, double Top);
 
@@ -110,6 +116,9 @@ public sealed record IfcPlan(IReadOnlyList<IfcPlanStorey> Storeys, IReadOnlyList
 
     /// <summary>Eixos das paredes retas, por pavimento (também desenhados na camada <see cref="AxesLayer"/>).</summary>
     public IReadOnlyList<IfcPlanWall> Walls { get; init; } = [];
+
+    /// <summary>Faces 3D dos elementos (sem recortar as aberturas), para a vista 3D.</summary>
+    public IReadOnlyList<IfcPlanFace> Faces { get; init; } = [];
 
     /// <summary>Camada de uma linha do pavimento: "pavimento · classe".</summary>
     public static string Layer(string storey, string ifcClass) => storey + " · " + ifcClass;
@@ -160,6 +169,7 @@ public static class IfcPlanCut
 
         var lines = new List<IfcPlanLine>();
         var walls = new List<IfcPlanWall>();
+        var solids = new List<IfcPlanFace>();
         var skipped = new SortedDictionary<string, int>(StringComparer.Ordinal);
         foreach (var element in db.OfType<IfcElement>())
         {
@@ -183,6 +193,8 @@ public static class IfcPlanCut
                 cut = (zMin + zMax) / 2;
             var layer = IfcPlan.Layer(storey is null ? NoStorey : Name(storey), element.StepClassName);
             var color = Color(element);
+            // shortcut: só o contorno externo de cada face (portas e janelas não vazam a parede no 3D); recortar pelos vãos se pedirem.
+            solids.AddRange(faces.Where(f => f.Count > 0 && f[0].Count >= 3).Select(f => new IfcPlanFace(layer, color, f[0], floor)));
             var segments = faces.SelectMany(f => Cut(f, cut)).ToList();
             // Parede que começa acima do corte (sanca, testeira, fechamento sobre o forro) não desce ao piso: fica no desenho,
             // mas não tem eixo, para a proposta não pôr viga nem pilar sobre ela (no Duplex, pilar no meio da sala).
@@ -238,7 +250,7 @@ public static class IfcPlanCut
             warnings.Add($"{count} forma(s) {kind} não desenhada(s) na planta de referência.");
         if (lines.Count == 0)
             warnings.Add("O arquivo não tem elementos com forma que o Reação saiba cortar (extrusão, malha de faces ou B-rep facetado).");
-        return new IfcPlan(storeys.Select(s => new IfcPlanStorey(Name(s.Storey), s.Elevation)).ToList(), lines, warnings) { Walls = walls };
+        return new IfcPlan(storeys.Select(s => new IfcPlanStorey(Name(s.Storey), s.Elevation)).ToList(), lines, warnings) { Walls = walls, Faces = solids };
     }
 
     /// <summary>Propriedade booleana do Pset_WallCommon na própria parede (vale primeiro) ou no tipo dela.</summary>

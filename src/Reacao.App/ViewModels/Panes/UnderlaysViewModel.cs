@@ -256,7 +256,13 @@ public sealed class UnderlayLibrary
 
     private static DwgDrawing Drawing(string path, IfcPlan plan, IfcPlanRevision? revision) =>
         new(Path.GetFileNameWithoutExtension(path), plan.Lines.Concat(revision?.Lines ?? [])
-            .Select(l => new DwgLine(new Vec2(l.X1, l.Y1), new Vec2(l.X2, l.Y2), l.Layer, l.Color)).ToList(), 1);
+            .Select(l => new DwgLine(new Vec2(l.X1, l.Y1), new Vec2(l.X2, l.Y2), l.Layer, l.Color)).ToList(), 1)
+        {
+            Faces = [.. plan.Faces.Select(f => new DwgFace([.. f.Points.Select(p => new Vec3(p[0], p[1], p[2] - f.Floor))], f.Layer, f.Color))],
+        };
+
+    /// <summary>Opacidade das faces do IFC de fundo na vista 3D (0 a 1); só da tela, não vai para o arquivo.</summary>
+    public double FaceOpacity { get; set; } = 0.25;
 
     /// <summary>Comparação da última leitura deste IFC com a anterior (mesmo arquivo revisado, ou <see cref="CompareWith"/>).</summary>
     public IfcPlanRevision? Revision(string path) => _revisions.GetValueOrDefault(Path.GetFullPath(path));
@@ -301,6 +307,8 @@ public sealed class UnderlayLibrary
             : new UnderlayGeometry(parts.SelectMany(p => p.Lines).ToList(), parts.SelectMany(p => p.Texts).ToList())
             {
                 Circles = parts.SelectMany(p => p.Circles).ToList(),
+                Faces = parts.SelectMany(p => p.Faces).ToList(),
+                FaceOpacity = FaceOpacity,
             };
     }
 }
@@ -353,6 +361,27 @@ public sealed partial class UnderlaysViewModel : Document
 
     public bool HasNoRows => Rows.Count == 0;
 
+    /// <summary>Alguma máscara é IFC com faces 3D: mostra o controle de transparência.</summary>
+    public bool HasFaces => Rows.Any(r => r.Underlay.Drawing.Faces.Count > 0);
+
+    /// <summary>Opacidade do IFC de fundo na vista 3D, em % (0 = só as linhas da planta).</summary>
+    public double FaceOpacity
+    {
+        get => Math.Round(_library.FaceOpacity * 100);
+        set
+        {
+            var v = Math.Clamp(value, 0, 100) / 100;
+            if (Math.Abs(v - _library.FaceOpacity) < 1e-9)
+                return;
+            _library.FaceOpacity = v;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(FaceOpacityText));
+            Redraw?.Invoke();
+        }
+    }
+
+    public string FaceOpacityText => L.Format("underlays.opacity.value", FaceOpacity);
+
     /// <summary>Refaz a lista pelas máscaras e pelos níveis do documento.</summary>
     public void Refresh(ModelDocument d)
     {
@@ -372,6 +401,7 @@ public sealed partial class UnderlaysViewModel : Document
         }
 
         OnPropertyChanged(nameof(HasNoRows));
+        OnPropertyChanged(nameof(HasFaces));
         var c = L.Culture;
         Planes = d.Levels.Count == 0
             ? [new UnderlayPlane(L["underlays.plane.ground"], 0)]

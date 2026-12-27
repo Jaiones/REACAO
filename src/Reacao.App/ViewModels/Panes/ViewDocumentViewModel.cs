@@ -458,8 +458,9 @@ public sealed partial class ViewDocumentViewModel : Document
             PlateMesh = Display.ShowPlateMesh ? PlateMesh() : [],
             // Os outros cortes guardados aparecem como no Revit (o próprio corte não se marca).
             SectionMarksInPlan = Kind == ViewKind.Plan,
-            // A máscara é planta: aparece nas plantas (no nível dela, pela faixa) e no 3D.
-            Underlay = Display.ShowUnderlay && Kind is ViewKind.Plan or ViewKind.ThreeD && Isolated is null ? Display.Underlay : UnderlayGeometry.Empty,
+            // A máscara é planta: aparece nas plantas (no nível dela, pela faixa) e no 3D; as faces do IFC de fundo, só no 3D.
+            Underlay = !(Display.ShowUnderlay && Kind is ViewKind.Plan or ViewKind.ThreeD && Isolated is null) ? UnderlayGeometry.Empty
+                : Kind == ViewKind.Plan && Display.Underlay.Faces.Count > 0 ? Display.Underlay with { Faces = [] } : Display.Underlay,
             SectionMarks = Kind is not (ViewKind.Plan or ViewKind.ThreeD) || CustomPlane is not null ? [] : _document.Views
                 .Where(v => v.CutLine is not null && !string.Equals(v.Name, SavedName, StringComparison.OrdinalIgnoreCase))
                 .Select(v => new SectionMark(v.Name, new Vec3(v.CutLine!.X1, v.CutLine.Y1, 0), new Vec3(v.CutLine.X2, v.CutLine.Y2, 0), v.CutLine.Depth))

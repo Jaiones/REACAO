@@ -481,8 +481,23 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
     /// <summary>Máscara DWG: linhas finas e apagadas por baixo do modelo, como o desenho de referência do CYPE.</summary>
     private void DrawUnderlay(DrawingContext ctx, Frame f, bool lines)
     {
-        if (f.Underlay.Count == 0 && f.UnderlayTexts.Count == 0)
+        if (f.Underlay.Count == 0 && f.UnderlayTexts.Count == 0 && f.UnderlayFaces.Count == 0)
             return;
+        // IFC de fundo no 3D sem placa de vídeo: faces transparentes, de trás para a frente.
+        foreach (var shape in lines ? f.UnderlayFaces : [])
+        {
+            var geometry = new StreamGeometry();
+            using (var g = geometry.Open())
+            {
+                g.BeginFigure(P(shape.Points[0]), true);
+                foreach (var q in shape.Points.Skip(1))
+                    g.LineTo(P(q));
+                g.EndFigure(true);
+            }
+
+            ctx.DrawGeometry(new SolidColorBrush(Color.FromUInt32(shape.Argb)), null, geometry);
+        }
+
         // Cores do desenho, um pouco apagadas; branco e preto (cor 7 do AutoCAD) viram a cor neutra do tema.
         var neutral = Res("R.Mute", Color.FromRgb(0x8A, 0x94, 0xA6));
         var pens = new Dictionary<uint, Pen>();
