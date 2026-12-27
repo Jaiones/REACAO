@@ -101,10 +101,13 @@ public sealed partial class ConcreteMemberDesigner
             double? HeldEdge(double side, double edge, Vector3 a, Vector3 b) => Math.Abs(side - edge) < 0.02 ? EdgeBeamHalf(model, a, b) : null;
             void Pair(string mx, string my, SlabLayer l, double z, double step, bool hooks)
             {
-                var nx = (int)Math.Floor((r.Y1 - r.Y0 - 2 * cover) / l.Spacing + 1e-9) + 1;
-                var ny = (int)Math.Floor((r.X1 - r.X0 - 2 * cover) / l.Spacing + 1e-9) + 1;
-                list.Add(Hooked(Bar(mx, l.Diameter, true, r.X0 + cover - (hooks ? w0 ?? 0 : 0), r.X1 - cover + (hooks ? w1 ?? 0 : 0), r.Y0 + cover, z, nx, l.Spacing), hooks && w0 is not null, hooks && w1 is not null, l.Diameter));
-                list.Add(Hooked(Bar(my, l.Diameter, false, r.Y0 + cover - (hooks ? v0 ?? 0 : 0), r.Y1 - cover + (hooks ? v1 ?? 0 : 0), r.X0 + cover, z + step, ny, l.Spacing), hooks && v0 is not null, hooks && v1 is not null, l.Diameter));
+                // A primeira barra e a perna do gancho com a face, e não o eixo, a um cobrimento (7.4.7.2).
+                var e = cover + l.Diameter / 2;
+                double End(double? half) => hooks && half is { } w ? e - w : cover;
+                var nx = (int)Math.Floor((r.Y1 - r.Y0 - 2 * e) / l.Spacing + 1e-9) + 1;
+                var ny = (int)Math.Floor((r.X1 - r.X0 - 2 * e) / l.Spacing + 1e-9) + 1;
+                list.Add(Hooked(Bar(mx, l.Diameter, true, r.X0 + End(w0), r.X1 - End(w1), r.Y0 + e, z, nx, l.Spacing), hooks && w0 is not null, hooks && w1 is not null, l.Diameter));
+                list.Add(Hooked(Bar(my, l.Diameter, false, r.Y0 + End(v0), r.Y1 - End(v1), r.X0 + e, z + step, ny, l.Spacing), hooks && v0 is not null, hooks && v1 is not null, l.Diameter));
             }
 
             if (layer is not null)

@@ -32,6 +32,15 @@ internal static class RebarAudit
         /// <summary>Trecho livre do pilar: fora da altura das vigas que chegam nas pontas.</summary>
         public (double From, double To) Clear { get; init; }
 
+        /// <summary>Comprimento da barra, de nó a nó.</summary>
+        public double Length { get; init; }
+
+        /// <summary>Cobrimento do pilar (NaN nas vigas): a barra do lance de baixo que entra no de cima responde ao de cima.</summary>
+        public double Cover { get; init; } = double.NaN;
+
+        /// <summary>Sem o trecho do nó de cima para cima (a altura das vigas que chegam nele, já no piso do lance de cima).</summary>
+        public bool WithinSpan(Vector3 p) => (X.Z >= 0 ? Local(p).X < Length - 0.005 : Local(p).X > 0.005) && Contains(p);
+
         public (double X, double Y, double Z) Local(Vector3 p) => (Vector3.Dot(p - O, X), Vector3.Dot(p - O, Y), Vector3.Dot(p - O, Z));
 
         public bool Contains(Vector3 p)
@@ -147,7 +156,7 @@ internal static class RebarAudit
             }
         }
 
-        return new Box((Column(model, m) ? "pilar " : "viga ") + m.Id, m.StartPoint + (o0 + o1) * 0.5, Axis(0), Axis(1), Axis(2), x0, x1, b, h, circle ? b / 2 : 0) { Clear = clear };
+        return new Box((Column(model, m) ? "pilar " : "viga ") + m.Id, m.StartPoint + (o0 + o1) * 0.5, Axis(0), Axis(1), Axis(2), x0, x1, b, h, circle ? b / 2 : 0) { Clear = clear, Length = m.Length, Cover = Column(model, m) ? CoverOf(model, m, CoverElement.BeamOrColumn) : double.NaN };
     }
 
     // Barra dentro do concreto (da peça ou das vizinhas em que ela entra) e com o cobrimento, em pontos ao longo dela; 5 mm de
@@ -175,7 +184,7 @@ internal static class RebarAudit
             var points = set.Radius > 0
                 ? Enumerable.Range(0, 9).Select(k => Around(set.Points[0], set.Dir, set.Radius, k * Math.PI / 4)).ToArray()
                 : set.Stirrup && set.Points.Length > 2 ? [.. set.Points, set.Points[0]] : set.Points;
-            var (outside, shallow, least) = ((Vector3?)null, (Vector3?)null, set.Cover - 0.005);
+            var (outside, shallow, least, required, worst) = ((Vector3?)null, (Vector3?)null, 0.0, set.Cover, 0.0);
             foreach (var shift in set.Count <= 3 ? set.Shifts : [Vector3.Zero, set.Dir * (set.Count / 2 * set.Spacing), set.Dir * ((set.Count - 1) * set.Spacing)])
             {
                 for (var i = 1; i < points.Length; i++)
@@ -196,11 +205,17 @@ internal static class RebarAudit
                             continue;
                         }
 
+                        // Fora da própria peça e dentro de outro pilar (a espera do lance de baixo acima do piso), vale o
+                        // cobrimento daquele pilar: o de pilar enterrado do 1º lance não sobe para o de cima.
+                        var need = !near.Any(s => s.Name == set.Element && s.WithinSpan(at))
+                            && near.Where(s => double.IsFinite(s.Cover) && s.Contains(at)).Select(s => s.Cover).DefaultIfEmpty(double.NaN).Min() is var other
+                            && double.IsFinite(other) ? Math.Min(other, set.Cover) : set.Cover;
                         // shortcut: barra girada em relação aos eixos do pilar mede o cobrimento nas direções globais.
-                        var reach = set.Phi / 2 + least;
+                        var limit = need - 0.005;
+                        var reach = set.Phi / 2 + limit;
                         foreach (var w in new[] { u, u * -1, v, v * -1 }.Where(w => !In(at + w * reach)))
-                            if (Clear(at, w) is var clear && clear < least)
-                                (least, shallow) = (clear, at);
+                            if (Clear(at, w) is var clear && clear < limit && need - clear > worst)
+                                (worst, least, required, shallow) = (need - clear, clear, need, at);
                     }
                 }
             }
@@ -208,7 +223,7 @@ internal static class RebarAudit
             if (outside is { } o)
                 found.Add(new("barra fora do concreto", set.Element, $"{set.Mark} ({o.X:0.00}; {o.Y:0.00}; {o.Z:0.00})", 0, 0));
             else if (shallow is { } s)
-                found.Add(new("cobrimento menor", set.Element, $"{set.Mark} ({s.X:0.00}; {s.Y:0.00}; {s.Z:0.00})", set.Cover * 1000, least * 1000));
+                found.Add(new("cobrimento menor", set.Element, $"{set.Mark} ({s.X:0.00}; {s.Y:0.00}; {s.Z:0.00})", required * 1000, least * 1000));
         }
     }
 
