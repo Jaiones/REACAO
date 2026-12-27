@@ -72,7 +72,8 @@ public sealed class DesignForcesCbDeflectionTests : IDisposable
     public void Deflection_is_measured_from_the_group_chord()
     {
         var model = Beam(group: true);
-        var section = model.GetMember(1).Section;
+        // As áreas de cisalhamento do catálogo entram no cálculo (perfil de catálogo, viga de Timoshenko desde 26/12/2026).
+        var section = ProfileCatalogs.Gerdau.TryFind("W 460 x 52,0", out var p) ? p.ToCoreSection(shearDeformation: true) : throw new InvalidOperationException();
         var material = model.GetMember(1).Material;
         var bending = 5 * Q * Math.Pow(L, 4) / (384 * material.ElasticModulus * section.InertiaY);
         var shear = section.ShearAreaZ > 0 && material.ShearModulus > 0 ? Q * L * L / (8 * material.ShearModulus * section.ShearAreaZ) : 0;
@@ -96,10 +97,11 @@ public sealed class DesignForcesCbDeflectionTests : IDisposable
     {
         const double h = 2;
         var model = Beam(group: true, lateral: h);
-        var section = model.GetMember(1).Section;
-        var e = model.GetMember(1).Material.ElasticModulus;
-        var vertical = 5 * Q * Math.Pow(L, 4) / (384 * e * section.InertiaY);
-        var horizontal = 5 * h * Math.Pow(L, 4) / (384 * e * section.InertiaZ);
+        // As áreas de cisalhamento do catálogo entram no cálculo (perfil de catálogo, viga de Timoshenko desde 26/12/2026).
+        var section = ProfileCatalogs.Gerdau.TryFind("W 460 x 52,0", out var p) ? p.ToCoreSection(shearDeformation: true) : throw new InvalidOperationException();
+        var (e, g) = (model.GetMember(1).Material.ElasticModulus, model.GetMember(1).Material.ShearModulus);
+        var vertical = 5 * Q * Math.Pow(L, 4) / (384 * e * section.InertiaY) + Q * L * L / (8 * g * section.ShearAreaZ);
+        var horizontal = 5 * h * Math.Pow(L, 4) / (384 * e * section.InertiaZ) + h * L * L / (8 * g * section.ShearAreaY);
 
         var forces = Run(model);
         var local = forces.DeflectionLocal(1, "ELS")!.Value;

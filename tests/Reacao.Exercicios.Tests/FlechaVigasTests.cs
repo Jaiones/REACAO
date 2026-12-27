@@ -52,7 +52,10 @@ public sealed class FlechaVigasTests(ITestOutputHelper output)
     {
         const double L = 7.5, q = 15.1, book = 2.54;
         var steel = new Material("aço", 200e6, 0, 77e6);
-        Near("Pfeil 6.5.4 | flecha (cm)", book, Middle(L, W360x44(), steel, (LoadDirection.GlobalZ, q, 0)).Z * 100, 0.005);
+        // O livro é Euler-Bernoulli; o programa soma a cortante da alma no perfil de catálogo (Timoshenko, escolha do João
+        // em 26/12/2026): q·L²/(8·G·As), com As do catálogo, uns 0,06 cm aqui (Gere, Mecânica dos Materiais, cap. 9).
+        var shear = q * L * L / (8 * steel.ShearModulus * (ProfileCatalogs.Gerdau.TryFind("W 360 x 44,6", out var p) ? p.ToCoreSection(shearDeformation: true).ShearAreaZ : double.NaN));
+        Near("Pfeil 6.5.4 | flecha (cm)", book, (Middle(L, W360x44(), steel, (LoadDirection.GlobalZ, q, 0)).Z - shear) * 100, 0.005);
     }
 
     /// <summary>

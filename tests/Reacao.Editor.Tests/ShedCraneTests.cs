@@ -144,9 +144,10 @@ public sealed class ShedCraneTests(ITestOutputHelper output)
         }
 
         var r = new ShedSweepTests(output).Optimized(doc, 20 * 24, 60);
-        // Escalada só pelo I_y, a viga de rolamento ia a W 610 x 92,0; com a horizontal pelo I_z fica bem abaixo disso.
+        // Escalada só pelo I_y, a viga de rolamento ia a W 610 x 92,0; com a horizontal pelo I_z fica abaixo disso (W 530 x 82,0
+        // com a deformação por cortante da alma na flecha, 26/12).
         var runway = r.Groups.Single(x => x.Name.Contains("rolamento", StringComparison.Ordinal));
-        Assert.True(runway.Section!.Area * 7850 < 80, $"{runway.After}");
+        Assert.True(runway.Section!.Area * 7850 < 88, $"{runway.After}");
     }
 
     [Fact]

@@ -40,7 +40,10 @@ public sealed class EndToEndHandTests
             var r = State(path, "G");
             Assert.Equal(40, SumFz(r), 6);
             var tip = r.Nos!.Single(n => n.Fz is null);
-            Assert.Equal(-10 * Math.Pow(4, 4) / (8 * ei), tip.Uz, 1e-4 * Math.Abs(tip.Uz));
+            // Mais a deformação por cortante do perfil de catálogo (Timoshenko): q·L²/(2·G·As), As do catálogo.
+            var shear = Reacao.Catalogs.Profiles.ProfileCatalogs.Gerdau.TryFind("W 310 x 32,7", out var p) ? 10 * 16 / (2 * m.Material.ShearModulus
+                * Reacao.Catalogs.CoreAdapters.ToCoreSection(p, shearDeformation: true).ShearAreaZ) : throw new InvalidOperationException();
+            Assert.Equal(-10 * Math.Pow(4, 4) / (8 * ei) - shear, tip.Uz, 1e-4 * Math.Abs(tip.Uz));
         }
         finally
         {
