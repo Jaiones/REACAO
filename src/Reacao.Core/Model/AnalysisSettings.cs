@@ -136,6 +136,18 @@ public sealed record AnalysisSettings
     /// </summary>
     public bool LoadReduction { get; init; }
 
+    /// <summary>
+    /// Trecho rígido no cruzamento de viga e pilar de concreto (NBR 6118:2023, 14.6.2.1): do eixo do pilar até 0,3·h da viga antes da
+    /// face (<c>BeamColumnJoints</c>). Falso = barras de eixo a eixo.
+    /// </summary>
+    public bool RigidJoints { get; init; }
+
+    /// <summary>
+    /// Pilar de concreto alongado: a viga que chega na direção fina dele só mobiliza uma faixa da largura
+    /// (<c>BeamColumnJoints</c>). Falso = a largura inteira, com engaste maior na viga e menos momento no vão.
+    /// </summary>
+    public bool FlexibleWideColumns { get; init; }
+
     private static readonly PDeltaSettings DefaultPDelta = new();
     private static readonly ModalSettings DefaultModal = new();
     private static readonly BucklingSettings DefaultBuckling = new();

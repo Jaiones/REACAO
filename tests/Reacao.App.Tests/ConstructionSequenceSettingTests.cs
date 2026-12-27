@@ -26,4 +26,22 @@ public sealed class ConstructionSequenceSettingTests : IDisposable
         _s.Vm.Registry.Run("edit.undo");
         Assert.False(_s.Vm.Session.Document.Analysis.ConstructionSequence);
     }
+
+    [Fact]
+    public async Task Beam_column_joint_options_are_switched_on_and_undo()
+    {
+        await _s.Vm.OpenExampleAsync();
+        _s.Vm.Registry.Run("criteria.analysis");
+        foreach (var label in new[] { "Trecho rígido no pilar", "Faixa efetiva no pilar alongado" })
+        {
+            var box = _s.Vm.Criteria!.AnalysisFields.OfType<ChoiceField>().Single(f => f.Label == label);
+            box.Selected = box.Items.Single(i => Equals(i.Value, true));
+        }
+
+        var a = _s.Vm.Session.Document.Analysis;
+        Assert.True(a.RigidJoints && a.FlexibleWideColumns);
+        _s.Vm.Registry.Run("edit.undo");
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.True(_s.Vm.Session.Document.Analysis is { RigidJoints: false, FlexibleWideColumns: false });
+    }
 }

@@ -153,6 +153,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Janela de Ligações: verifica também as ligações genéricas depois da análise, e gerar as ligações do modelo inteiro não para mais a tela.
 - Diagonais que cruzam longarinas e correntes entre terças não geram mais avisos falsos na verificação do modelo.
 - Prédios com lajes calculam muito mais rápido: no de 8 pavimentos o P-Delta passou de 177 s para 22 s, a flambagem de 34 s para 6 s e a modal de 17 s para 7 s.
+- Prédio de concreto: duas opções novas de análise, trecho rígido da viga dentro do pilar e faixa efetiva no pilar alongado (Configuração > Análise). O efeito construtivo passa a valer também com P-Delta.
 - Prédio de concreto com lajes: análise até três vezes mais rápida, e a punção do pilar interno com várias lajes em volta sai como pilar interno (antes, como quatro cantos).
 - Barras das vigas de concreto nos nós: as laterais desviam para dentro das barras do pilar, a emenda das barras do meio do pilar vai ao longo da face quando isso abre passagem para as de cima da viga, e os grampos procuram lugar entre as outras. O que ainda se cruza sai numa nota por viga, `BARRAS_CRUZADAS`, para afastar na montagem. Viga com torção e grampos não recebe mais barra lateral φ 32. O dimensionamento não muda; refaça as folhas de viga e de pilar.
 - Estribos das vigas de concreto só entre as faces dos pilares: iam de nó a nó e batiam nas barras do pilar. Refaça as folhas de viga; a quantidade de estribos diminui.
