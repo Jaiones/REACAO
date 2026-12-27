@@ -71,6 +71,8 @@ internal static class RebarSheet
                 Try(warnings, "Ordem das junções", () => JoinGeometryUtils.SwitchJoinOrder(doc, second, first));
         }
 
+        // A viga que chega na emenda de dois trechos também termina no meio desta: vale a linha inteira dela.
+        var run = host is FamilyInstance beam ? BeamSheet.Pieces(doc, beam).Select(p => ((LocationCurve)p.Location).Curve).SelectMany(c => new[] { c.GetEndPoint(0), c.GetEndPoint(1) }).ToList() : [];
         List<Element> Joined(Element element) => JoinGeometryUtils.GetJoinedElements(doc, element).Select(doc.GetElement).ToList();
         foreach (var other in Joined(host))
         {
@@ -80,17 +82,18 @@ internal static class RebarSheet
                 Joined(other).OfType<FamilyInstance>().Where(c => c.StructuralType == StructuralType.Column).ToList().ForEach(c => Ahead(c, other));
             }
             else if (other is FamilyInstance { StructuralType: StructuralType.Beam, Location: LocationCurve { Curve: Line line } } && host.Location is LocationCurve { Curve: Line own }
-                && Enumerable.Range(0, 2).Any(i => EndsInside(line.GetEndPoint(i), own)))
+                && Enumerable.Range(0, 2).Any(i => EndsInside(line.GetEndPoint(i), own.Direction)))
             {
                 Ahead(host, other);
             }
         }
 
-        static bool EndsInside(XYZ end, Line own)
+        bool EndsInside(XYZ end, XYZ along)
         {
-            var at = (end - own.GetEndPoint(0)).DotProduct(own.Direction);
-            var away = end - own.GetEndPoint(0) - own.Direction * at;
-            return at > ModelReader.ToFeet(0.3) && at < own.Length - ModelReader.ToFeet(0.3) && new XYZ(away.X, away.Y, 0).GetLength() < ModelReader.ToFeet(0.05);
+            var (from, to) = FormSheet.Span(run, along);
+            var (at, slack) = (end.DotProduct(along), ModelReader.ToFeet(0.3));
+            var away = end - run[0] - along * (end - run[0]).DotProduct(along);
+            return at > from + slack && at < to - slack && new XYZ(away.X, away.Y, 0).GetLength() < ModelReader.ToFeet(0.05);
         }
     }
 
@@ -307,11 +310,13 @@ internal static class RebarSheet
             });
         }
 
+        // "12 N11 c/12.5" em letra de 2 mm, com a folga; o número da posição ainda muda quando a folha fecha.
+        double WidthOf(Rebar set) => 1.65 * $"{set.NumberOfBarPositions} N11 c/{Math.Round(Millimeters(set.MaxSpacing) / 10, 1)}".Length + 2;
         var origin = InPlane(view, Middle(corners)) + side * (Extent(corners, side) / 2 + Paper(away) * view.Scale);
         var sets = stirrups.OrderBy(s => Range(s, along).From).ToList();
         // Só a viga tem as faixas em fila, com etiquetas que podem se encostar.
         var middles = sets.ConvertAll(s => Range(s, along) is var (f, t) ? (f + t) / 2 : 0);
-        var labels = length ? RevitZoneLabels.Place(middles.ConvertAll(m => Millimeters(m) / view.Scale)) : middles.ConvertAll(m => (At: Millimeters(m) / view.Scale, Row: 0));
+        var labels = length ? RevitZoneLabels.Place(middles.ConvertAll(m => Millimeters(m) / view.Scale), sets.ConvertAll(WidthOf)) : middles.ConvertAll(m => (At: Millimeters(m) / view.Scale, Row: 0));
         foreach (var (set, label) in sets.Zip(labels))
         {
             var (from, to) = Range(set, along);

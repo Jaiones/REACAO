@@ -158,7 +158,14 @@ public static class RevitRebars
             // Na laje aliviada a placa tem a espessura equivalente, e o piso do Revit, a altura total: o que falta fica embaixo, e as barras de baixo descem com a face.
             var plate = model.Plates.First(p => p.Id == s.Number);
             var (middle, drop) = (top - plate.Thickness / 2, s.Thickness - plate.Thickness);
-            RevitRebar Lowered(RevitRebar r) => r.Points.All(p => p.Z < middle) ? r with { Points = [.. r.Points.Select(p => p with { Z = p.Z - drop })] } : r;
+            // As barras saem em volta do plano dos nós; com o topo ou a base da laje nele (formato 52), elas acompanham o concreto.
+            var shift = middle - plate.Outline[0].Z;
+            RevitRebar Lowered(RevitRebar r)
+            {
+                var down = r.Points.All(p => p.Z + shift < middle) ? drop : 0;
+                return r with { Points = [.. r.Points.Select(p => p with { Z = p.Z + shift - down })] };
+            }
+
             return s with { Rebars = found is null ? [] : found.Bars.Select(b => Lowered(RebarOf(s.Number, b) with { Mark = MarkOf(level, b) })).ToList() };
         }).ToList();
         var without = slabs.Where(s => s is { Foundation: false, Rebars.Count: 0 }).Select(s => s.Number).ToList();

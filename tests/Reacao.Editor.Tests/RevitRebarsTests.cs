@@ -261,6 +261,27 @@ public class RevitRebarsTests
         Assert.True(slab.Rebars.Where(r => r.Mark == ribs.Mark).Sum(r => r.Count * Math.PI * r.Diameter * r.Diameter / 4) >= 4 * SlabChecks.Ribbed(model, set).Single().AsPositive);
     }
 
+    [Theory]
+    [InlineData(PlateAlignment.Top, -0.06)]
+    [InlineData(PlateAlignment.Bottom, 0.06)]
+    public void Bars_follow_the_slab_drawn_with_a_face_on_the_floor_level(PlateAlignment alignment, double shift)
+    {
+        (double Top, List<double> Bars) Of(PlateAlignment at)
+        {
+            var model = new StructuralModel();
+            model.SetPlate(new Plate(1, [new(0, 0, 3), new(4, 0, 3), new(4, 4, 3), new(0, 4, 3)], 0.12, Concrete.FromFck(25).ToCoreMaterial(), 0.5) { Alignment = at });
+            model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new(0.008, 0.15), BottomY = new(0.008, 0.15), TopX = new(0.008, 0.15), TopY = new(0.008, 0.15) }];
+            var slab = RevitRebars.AddTo(RevitExchange.Export(model).Package, model, null).Slabs.Single();
+            return (slab.Outline[0].Z, [.. slab.Rebars.SelectMany(r => r.Points).Select(p => p.Z)]);
+        }
+
+        var (middle, moved) = (Of(PlateAlignment.Middle), Of(alignment));
+
+        Assert.NotEmpty(middle.Bars);
+        Assert.Equal(middle.Top + shift, moved.Top, 9);
+        Assert.All(middle.Bars.Zip(moved.Bars), z => Assert.Equal(z.First + shift, z.Second, 9));
+    }
+
     [Fact]
     public void Slabs_of_a_floor_share_the_marks_of_equal_bars()
     {

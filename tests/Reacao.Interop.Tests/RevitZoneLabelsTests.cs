@@ -7,7 +7,7 @@ public class RevitZoneLabelsTests
 {
     [Fact]
     public void Far_zones_keep_the_label_right_below() =>
-        Assert.Equal([(0, 0), (40, 0), (90, 0)], RevitZoneLabels.Place([0, 40, 90]));
+        Assert.Equal([(0, 0), (40, 0), (90, 0)], RevitZoneLabels.Place([0, 40, 90], [28, 28, 28]));
 
     [Theory]
     [InlineData(new[] { 0.0, 5.0, 10.0 })]
@@ -15,8 +15,8 @@ public class RevitZoneLabelsTests
     [InlineData(new[] { 0.0, 12.0, 15.0, 40.0, 43.0, 46.0, 80.0, 83.0, 110.0, 112.0, 115.0, 140.0 })]
     public void No_label_or_leader_crosses_the_neighbour(double[] centers)
     {
-        const double Text = 28, Tall = 4.8;
-        var labels = RevitZoneLabels.Place(centers);
+        const double Text = 23, Tall = 4.8;
+        var labels = RevitZoneLabels.Place(centers, [.. centers.Select(_ => Text)]);
 
         Assert.All(labels.Zip(centers), l => Assert.InRange(Math.Abs(l.First.At - l.Second), 0, 30));
         for (var i = 0; i < centers.Length; i++)
