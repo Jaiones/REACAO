@@ -154,6 +154,28 @@ public sealed class GalpaoPinheiroTests
         Assert.All(results.Values.Where(r => r.Checks.Count > 0), r => Assert.Equal(CheckStatus.Ok, r.Status));
     }
 
+    /// <summary>
+    /// Ligações da tesoura (p. 189 a 193): o livro solda montantes e diagonais na cartela com filete de 5 mm. Os 9 montantes e
+    /// diagonais de 2L pelos vértices agora ganham cartela soldada como as 2L costas com costas, e toda ponta que não
+    /// continua fica ligada; as ligações atendem com os esforços do cálculo.
+    /// </summary>
+    [Fact]
+    public void Ligacoes_da_tesoura()
+    {
+        var set = LinearStaticAnalysis.Calculate(ModelBridge.FromModel(Truss()));
+        var (model, forces) = (set.Model!, new ResultDesignForces(set));
+        var made = Reacao.Connections.Design.ConnectionGenerator.GeneratePreferred(model, new Reacao.Connections.Design.ConnectionPreference(), forces);
+        var linked = made.Connections.SelectMany(c => new[] { c.SupportedMember, c.SupportingMember }.Concat((c as GenericConnection)?.OtherMembers ?? []).Select(m => (c.Node, m))).ToHashSet();
+        var vertex = model.Members.Where(m => m.Section.Profile?.Arrangement == nameof(CompositeArrangement.DoubleVertex)).ToList();
+        Assert.Equal(9, vertex.Count);
+        Assert.All(vertex.SelectMany(m => new[] { (m.Start.Id, m.Id), (m.End.Id, m.Id) }), e => Assert.Contains(e, linked));
+        model.Connections = made.Connections;
+        var results = Reacao.Connections.Design.ConnectionChecks.Run(model, forces).Where(r => vertex.Any(m => r.Connection.SupportedMember == m.Id
+            || r.Connection.SupportingMember == m.Id || (r.Connection as GenericConnection)?.OtherMembers?.Contains(m.Id) == true)).ToList();
+        Assert.NotEmpty(results);
+        Assert.All(results, r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok, $"ligação {r.Connection.Id}: {r.Problem} {r.Trail?.Verdict?.Utilization:0.00}"));
+    }
+
     private static Reacao.Solver.IResultState Of(ResultSet r, string name) => r.States.First(s => s.Name == name).State!;
 
     // Terça (fig. 11.20 e 11.21): cargas nas direções dos eixos da seção, com a corrente no meio do vão (apoio no eixo fraco).
