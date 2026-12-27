@@ -883,6 +883,11 @@ public class ConcreteMemberDesignerTests
         var nu = 1575 / (0.6 * 0.2 * 30000 / 1.4);
         Assert.Equal(33.075 + 1575 * 9 / 10.0 * 0.005 / (0.2 * (nu + 0.5)), Get("Md,tot,i"), 9);
         Assert.InRange(Get("Md,tot,i"), 64.9, 65.0);
+        // Curvatura reversa com ±80 kN·m fora do plano (±40 na faixa, acima do mínimo): αb = 0,4 daria 47,8 kN·m, mas a envoltória
+        // mínima com 2ª ordem (15.3.2) mantém os 64,93 do momento mínimo nas duas pontas.
+        var reversed = new Forces([new(0, -2400, 0, 0, 0, 80, 300), new(3, -2400, 0, 0, 0, -80, 300)]);
+        Assert.Equal(Get("Md,tot,i"), new ConcreteMemberDesigner().Check(Model(1.20, 0.20, MemberRole.Column, 3), reversed).Single().Checks
+            .Single(k => k.Id == "PILAR_PAREDE").Trail.Symbols.Single(x => x.Name == "Md,tot,i").Value, 9);
         // A faixa fica no limite com a armadura achada (8 barras iguais na seção 0,60 × 0,20).
         var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
         var a = Get("As,faixa") * 1e-4;
