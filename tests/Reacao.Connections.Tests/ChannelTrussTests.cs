@@ -137,6 +137,32 @@ public class ChannelTrussTests
     }
 
     /// <summary>
+    /// Momento do cordão fora do eixo (NBR 14762:2010, 9.9): sem barra vizinha na borda, o cordão cobre a faixa inteira da
+    /// diagonal, e o meio dele fica a (z_min + z_max)/2 do eixo, metade de b_f menos x̄ (U 125 × 50 × 2,25: 25 − 12,1 =
+    /// 12,9 mm). Na tração, N/(A·f_y/1,10) + N·e/(W·f_y/1,10), com W = I_min/(b_f − x̄).
+    /// </summary>
+    [Fact]
+    public void Ponta_da_diagonal_leva_o_momento_do_cordao_fora_do_eixo()
+    {
+        var model = Truss(ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == "U 150 x 50 x 4,75").ToCoreSection(BendingAxis.Y), Math.PI);
+        var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (30, 0), [4] = (-30, 0), [1] = (-50, 5), [2] = (-50, 0) });
+        var joint = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections.OfType<GenericConnection>()
+            .Single(c => c.Template == nameof(BracingTemplates.ChannelJoint) && c.Node == 1);
+        model.Connections = [joint];
+        var web = model.Members.First(m => m.Id == 3);
+        var b = web.Section.Bounds!;
+        var (e, w) = BracingTemplates.ChannelEccentricity(model, joint, web)!.Value;
+        Assert.Equal(Math.Abs(b.ZMin + b.ZMax) / 2, e, 4);
+        Assert.Equal(Math.Min(web.Section.InertiaY, web.Section.InertiaZ) / Math.Max(-b.ZMin, b.ZMax), w, 12);
+
+        var fy = SteelGrades.MR250.Fy;
+        var expected = 30 / (web.Section.Area * fy / 1.10) + 30 * e / (w * fy / 1.10);
+        var step = ConnectionChecks.Run(model, forces).Single().Trail!.All().First(s => s.Id.EndsWith("excentricidade", StringComparison.Ordinal) && s.Title is not null
+            && s.Symbols.Any(x => x.Name == "N_Rd" && Math.Abs(x.Value - web.Section.Area * fy / 1.10) < 1e-6));
+        Assert.Equal(expected, step.Value, 6);
+    }
+
+    /// <summary>
     /// Perna do filete: a espessura da mais fina arredondada para cima (2,25 → 3 mm); com a barra acima de 2,5 mm, em que a
     /// garganta limita o filete (NBR 14762:2010, 10.2.3-c), a perna vai até a espessura da borda da aba do banzo, sem passar
     /// dela (NBR 8800:2024, 6.2.6.2): banzo 4,75 → 4 mm.
