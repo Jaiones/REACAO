@@ -46,6 +46,26 @@ public sealed partial class ConcreteMemberDesigner
             : r)];
     }
 
+    /// <summary>
+    /// <see cref="WithSpacing"/> e as ancoragens no pilar de extremidade que o detalhamento da viga não fecha
+    /// (ANCORAGEM_APOIO e ANCORAGEM_APOIO_SUPERIOR), que reprovam a viga: antes só a tela de detalhamento as mostrava.
+    /// </summary>
+    public static IReadOnlyList<MemberCheckResult> WithDetailing(IReadOnlyList<MemberCheckResult> results, StructuralModel model, IDesignForces forces, IEnumerable<SpacingIssue> issues) =>
+        [.. WithSpacing(results, issues).AsParallel().AsOrdered().Select(r =>
+        {
+            if (r.Checks.Count == 0 || model.FindMember(r.MemberId) is not { } m || !IsConcrete(m.Material) || model.EffectiveDesign(m).Role == MemberRole.Column
+                || SavedBeamDetail(model, r.MemberId, forces) is not { } d)
+                return r;
+            var at = r.Checks.FirstOrDefault(c => c.Id == "CORTANTE") ?? r.Checks[0];
+            return r with
+            {
+                Checks = [.. r.Checks, .. d.Result.Checks.Where(c => !c.Ok && c.Id.StartsWith("ANCORAGEM_APOIO", StringComparison.Ordinal))
+                    .Select(c => new MemberCheck(c.Id, c.Title, Norm with { Item = c.Item }, at.Combination, at.X, c.Required / Math.Max(c.Provided, 1e-3),
+                        Step(c.Id, c.Title, "ℓb,nec ≤ ℓb,disp", c.Required / Math.Max(c.Provided, 1e-3), Sym("ℓb,nec", c.Required, "m", "pedido"), Sym("ℓb,disp", c.Provided, "m", "que cabe no pilar")))
+                        { Forces = at.Forces })],
+            };
+        })];
+
     /// <summary>Os mesmos avisos só da viga <paramref name="memberId"/>, contra as peças de concreto que tocam os nós dela.</summary>
     public static IReadOnlyList<SpacingIssue> SpacingIssues(StructuralModel model, IDesignForces forces, int memberId)
     {

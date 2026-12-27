@@ -269,7 +269,7 @@ public sealed partial class MemberChecksViewModel : Document
                 var checks = Reacao.Editor.Reports.ProjectMemorial.CheckWithProgress(designer, model, forces, ids,
                     n => progress.Report(new AnalysisProgress(done += n, ids.Count, "")), token);
                 // Espaçamento livre (18.3.2.2) como pendência da viga, como no memorial e no assistente.
-                return IsConcrete ? ConcreteMemberDesigner.WithSpacing(checks, ConcreteMemberDesigner.SpacingIssues(model, forces, token)) : checks;
+                return IsConcrete ? ConcreteMemberDesigner.WithDetailing(checks, model, forces, ConcreteMemberDesigner.SpacingIssues(model, forces, token)) : checks;
             });
             if (run != _run)
                 return;
