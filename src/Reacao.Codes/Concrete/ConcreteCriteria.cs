@@ -53,6 +53,18 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
 
     private readonly double? _longTerm;
 
+    /// <summary>αf da flecha diferida digitado no critério; nulo = o de 17.3.2.1.2 com <see cref="LongTermLoadingMonths"/>.</summary>
+    public double? FixedCreep { get; init; }
+
+    /// <summary>αf da flecha diferida: a flecha total é a imediata vezes (1 + αf).</summary>
+    public double Creep => FixedCreep ?? Beams.BeamDeflection.CreepFactor(LongTermLoadingMonths);
+
+    /// <summary>Desconta da flecha total das barras a contraflecha necessária (<see cref="Beams.BeamDeflection.Camber"/>).</summary>
+    public bool Camber { get; init; }
+
+    /// <summary>Como <see cref="Camber"/>, nas lajes.</summary>
+    public bool SlabCamber { get; init; }
+
     /// <summary>Denominador do limite da flecha total das lajes (Tabela 13.3).</summary>
     public double SlabDeflection { get; init; } = 250;
 
@@ -172,6 +184,12 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
                 LongTermLoadingMonths = Number(ConcreteCriteriaKeys.LongTermLoadingMonths, months) is > 0 and <= 70 and var t0 ? t0
                     : throw new FormatException($"\"{ConcreteCriteriaKeys.LongTermLoadingMonths}\" deve ir de 0 a 70 meses."),
             };
+        if (options.TryGetValue(ConcreteCriteriaKeys.FixedCreep, out var fixedCreep))
+            c = c with
+            {
+                FixedCreep = Number(ConcreteCriteriaKeys.FixedCreep, fixedCreep) is >= 0 and <= 5 and var af ? af
+                    : throw new FormatException($"\"{ConcreteCriteriaKeys.FixedCreep}\" deve ir de 0 a 5."),
+            };
         double? Ratio(string key) => !options.TryGetValue(key, out var text) ? null
             : Number(key, text) is >= 100 and <= 5000 and var ratio ? ratio
             : throw new FormatException($"\"{key}\" deve ser o denominador do limite da flecha, de 100 a 5000.");
@@ -180,6 +198,8 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             SlabDeflection = Ratio(ConcreteCriteriaKeys.SlabDeflection) ?? c.SlabDeflection,
             SlabWallDeflection = Ratio(ConcreteCriteriaKeys.SlabWallDeflection),
             SlabCriticalSection = options.TryGetValue(ConcreteCriteriaKeys.SlabCriticalSection, out var cs) && cs == "true",
+            Camber = options.TryGetValue(ConcreteCriteriaKeys.Camber, out var bc) && bc == "true",
+            SlabCamber = options.TryGetValue(ConcreteCriteriaKeys.SlabCamber, out var sbc) && sbc == "true",
         };
         if (options.TryGetValue(ConcreteCriteriaKeys.MaxLayers, out var ly))
         {

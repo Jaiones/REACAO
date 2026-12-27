@@ -19,7 +19,12 @@ public sealed record SlabServiceRow(int Plate, string Name, double Lx, double El
     /// <summary>Limite de <see cref="WallDeflection"/>, m.</summary>
     public double? WallLimit { get; init; }
 
-    public bool Ok => Error is null && Deflection <= DeflectionLimit + 1e-12 && Wk <= WkLimit + 1e-12 && !(WallDeflection > WallLimit + 1e-12);
+    /// <summary>Contraflecha descontada da flecha total, m; 0 sem a opção no critério ou quando a flecha já cabe.</summary>
+    public double Camber { get; init; }
+
+    public bool DeflectionOk => Deflection - Camber <= DeflectionLimit + 1e-12;
+
+    public bool Ok => Error is null && DeflectionOk && Wk <= WkLimit + 1e-12 && !(WallDeflection > WallLimit + 1e-12);
 }
 
 public static partial class SlabChecks
@@ -87,9 +92,11 @@ public static partial class SlabChecks
         var worst = DeflectionOf(document, set, plate, quasi, nodes, MinimumSpan(plate), beams, (_, state) =>
         {
             var forces = shells.Select(s => (s.Area, F: Along(state.Shell(s.Id), s, axisX))).ToList();
-            return (SlabCracking.Factor(forces.Select(f => new SlabPatch(f.Area, f.F.Mx, f.F.My, f.F.Mxy)), Stiffness, shells[0].PoissonRatio, critical),
+            return (SlabCracking.Factor(forces.Select(f => new SlabPatch(f.Area, f.F.Mx, f.F.My, f.F.Mxy / Math.Sqrt(plate.TwistFactor))), Stiffness, shells[0].PoissonRatio, critical),
                 forces.Max(f => Math.Max(Math.Abs(f.F.Mx), Math.Abs(f.F.My)) + (skew ? Math.Abs(f.F.Mxy) : 0)));
         });
+
+        // (A flexibilidade à torção cresce com 1/fator de torção da laje: entra no Mxy da energia.)
 
         // Fissuras nas duas faces e direções, com o momento frequente também na face dos apoios (o negativo do centro da casca
         // é menor); Acr até 7,5φ do eixo, sem passar da metade da altura (Figura 17.4). Governa a maior abertura.
@@ -135,7 +142,7 @@ public static partial class SlabChecks
         Func<string, Reacao.Solver.IResultState, (double Factor, double Moment)> cracking)
     {
         var criteria = Criteria(document);
-        var creep = BeamDeflection.CreepFactor(criteria.LongTermLoadingMonths);
+        var creep = criteria.Creep;
         var lx = CantileverLength(document, plate) is { } overhang ? 2 * overhang : span;
         // Só com a relativa no critério, vale também a absoluta da tabela: 10 mm sob alvenaria, 25 mm sob divisória leve (ℓ/250).
         double? wallLimit = criteria.SlabWallDeflection is { } n ? Math.Min(lx / n, n > 250 ? 0.010 : 0.025) : null;
@@ -159,7 +166,7 @@ public static partial class SlabChecks
 
             if (worst is null || total > worst.Deflection)
                 worst = new SlabServiceRow(plate.Id, plate.Name ?? "", lx, parts.Slab + parts.Beam, factor, creep, total, lx / criteria.SlabDeflection, moment, 0, 0, 0, 0, null)
-                { WallDeflection = late, WallLimit = wallLimit };
+                { WallDeflection = late, WallLimit = wallLimit, Camber = criteria.SlabCamber ? BeamDeflection.Camber(total, lx / criteria.SlabDeflection, lx) : 0 };
         }
 
         return worst!;
@@ -167,7 +174,7 @@ public static partial class SlabChecks
 
     /// <summary>Texto curto da flecha e da fissura, com os limites (tela e memorial).</summary>
     public static string ServiceText(SlabServiceRow r) => string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
-        $"Flecha {r.Deflection * 1000:0.0} mm (limite {r.DeflectionLimit * 1000:0.0}, 17.3.2.1){(r.WallDeflection is { } p ? $"; depois da parede {p * 1000:0.0} mm (limite {r.WallLimit * 1000:0.0}, Tabela 13.3)" : "")}; fissura {r.Wk * 1000:0.00} mm (limite {r.WkLimit * 1000:0.0}, 17.3.3.2).");
+        $"Flecha {r.Deflection * 1000:0.0} mm (limite {r.DeflectionLimit * 1000:0.0}, 17.3.2.1){(r.Camber > 0 ? $", com contraflecha de {r.Camber * 1000:0.#} mm" : "")}{(r.WallDeflection is { } p ? $"; depois da parede {p * 1000:0.0} mm (limite {r.WallLimit * 1000:0.0}, Tabela 13.3)" : "")}; fissura {r.Wk * 1000:0.00} mm (limite {r.WkLimit * 1000:0.0}, 17.3.3.2).");
 
     /// <summary>
     /// Flecha (17.3.2.1, ℓx/250) e fissuras (17.3.3.2) das lajes nervuradas, treliçadas e de vigota, pela nervura mais

@@ -626,6 +626,7 @@ public static partial class ProjectMemorial
     }
 
     private static string DeflectionText(SlabServiceRow r) => $"{N(r.Deflection * 1000, "0.0")} / {N(r.DeflectionLimit * 1000, "0.0")}"
+        + (r.Camber > 0 ? $"; contraflecha {N(r.Camber * 1000, "0.#")}" : "")
         + (r.WallDeflection is { } wall ? $"; depois da parede {N(wall * 1000, "0.0")} / {N(r.WallLimit!.Value * 1000, "0.0")}" : "");
 
     /// <summary>Lajes maciças, nervuradas e punção (as mesmas contas da tela do concreto, <see cref="SlabChecks"/>).</summary>
@@ -739,7 +740,9 @@ public static partial class ProjectMemorial
         }
 
         return new MemorialChapter("Lajes e punção",
-            ["Lajes de concreto pela NBR 6118:2023: maciças pelos esforços das cascas da malha, nervuradas pela nervura em T e punção nos pilares que apoiam a laje direto."],
+            ["Lajes de concreto pela NBR 6118:2023: maciças pelos esforços das cascas da malha, nervuradas pela nervura em T e punção nos pilares que apoiam a laje direto.",
+                .. model.Plates.Where(p => p.Kind == PlateKind.Slab && p.TwistFactor < 1).GroupBy(p => p.TwistFactor).OrderBy(g => g.Key)
+                    .Select(g => $"Rigidez à torção reduzida no cálculo, fator {N(g.Key)}: {string.Join(", ", g.Select(p => Slab(p.Id, p.Name)))}.")],
             tables)
         {
             Norms = [new NormReference("ABNT NBR 6118", "2023", "19.3.3.2"), new NormReference("ABNT NBR 6118", "2023", "19.5"),

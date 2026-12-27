@@ -363,11 +363,17 @@ public sealed class AnalysisModel
             {
                 BendingThickness = bending, MaterialDirection = plate.LocalAxisX,
                 Modifiers = ribs is not null && (plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck || plate.System.PinnedRibs) ? new ShellModifiers(Bending: 0.001, Shear: 0.001)
-                    : ribs is null && RibbedTwist(plate) is { } twist ? new ShellModifiers { Twist = twist } : null,
+                    : ribs is null && RibbedTwist(plate) is { } twist ? new ShellModifiers { Twist = twist }
+                    : ribs is null && plate.TwistFactor < 1 ? new ShellModifiers { Twist = plate.TwistFactor } : null,
             };
             var shells = QuadMesh(model, plate, properties, tolerance)
                 ?? OrthogonalMesh(model, plate, properties, tolerance)
                 ?? PanelMesher.Polygon(model, polygon, plate.MeshSize, properties, plate.Openings, through, tolerance).Shells;
+            if (ribs is null && plate.TwistFactor < 1 && RibbedTwist(plate) is null && shells.Any(s => s.IsTriangle))
+            {
+                notes.Add($"Placa {plate.Id}: a malha tem triângulos, em que o fator de torção {plate.TwistFactor:0.##} quase não vale (o elemento prende a torção).");
+            }
+
             // Nós novos desta placa (na ordem da malha), com a mesma faixa dos elementos: os de outras placas e os do
             // usuário que a malha reaproveita ficam como estão.
             var fresh = model.Nodes.Where(n => n.Id > lastNode).OrderBy(n => n.Id).ToList();
@@ -978,12 +984,10 @@ public sealed class AnalysisModel
 
             model.RemoveShell(shell.Id);
             var t = hit.Thickness!.Value;
-            // Maciça: torce como placa, sem o fator da nervurada.
+            // Maciça: torce como placa, sem o fator da nervurada, só com o da laje.
             var solid = shell.WithThickness(t, Reduced(plate, t));
-            if (solid.Modifiers is { Twist: not 1 } m)
-            {
-                solid = solid.WithModifiers(m with { Twist = 1 } == new ShellModifiers() ? null : m with { Twist = 1 });
-            }
+            var twisted = (solid.Modifiers ?? new ShellModifiers()) with { Twist = plate.TwistFactor };
+            solid = solid.WithModifiers(twisted == new ShellModifiers() ? null : twisted);
 
             result.Add(model.AddShell(solid));
             solidShells.Add(solid.Id);

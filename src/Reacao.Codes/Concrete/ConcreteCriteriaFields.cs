@@ -69,6 +69,15 @@ public static class ConcreteCriteriaKeys
     /// <summary>"true" = a seção mais fissurada dá a rigidez da laje inteira na flecha; ausente = trecho a trecho.</summary>
     public const string SlabCriticalSection = "concrete.slab.criticalSection";
 
+    /// <summary>αf da flecha diferida de vigas e lajes, de 0 a 5; ausente = 17.3.2.1.2 pela idade da carga.</summary>
+    public const string FixedCreep = "concrete.fixedCreep";
+
+    /// <summary>"true" = a flecha total das vigas desconta a contraflecha necessária, até ℓ/350 (Tabela 13.3).</summary>
+    public const string Camber = "concrete.camber";
+
+    /// <summary>"true" = a flecha total das lajes desconta a contraflecha necessária, até ℓ/350 (Tabela 13.3).</summary>
+    public const string SlabCamber = "concrete.slab.camber";
+
     /// <summary>Camadas preferidas das barras das vigas, de 1 a 4; ausente = sem preferência.</summary>
     public const string MaxLayers = "concrete.maxLayers";
 

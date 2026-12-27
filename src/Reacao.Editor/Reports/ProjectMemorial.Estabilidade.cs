@@ -150,7 +150,8 @@ public static partial class ProjectMemorial
             || !document.Members.Any(m => m.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete))
             return null;
         var gz = N(maxGammaZ, "0.000");
-        var local = (Reduced(document) ? "" : " Aviso: a não linearidade física de 15.7.3 está desligada (0,8 nos pilares, 0,4 nas vigas e 0,3 nas lajes), e o γz e os esforços saíram com a rigidez integral, contra a segurança: ligue-a na aba Concreto e calcule de novo.")
+        var local = (Stiffness(document) is { } factors ? $" Rigidez à flexão no cálculo (15.7.3): {N(factors.Beam)} nas vigas, {N(factors.Column)} nos pilares e {N(factors.Slab)} nas lajes."
+                + (factors.WithinNorm ? factors.Beam > 0.4 ? " Acima de 0,4 nas vigas, a norma pede As' = As." : "" : " Aviso: há fator acima do que a norma aceita (0,8 nos pilares, 0,5 nas vigas e 0,3 nas lajes), contra a segurança no γz e nos esforços.") : " Aviso: a não linearidade física de 15.7.3 está desligada (0,8 nos pilares, 0,4 nas vigas e 0,3 nas lajes), e o γz e os esforços saíram com a rigidez integral, contra a segurança: ligue-a na aba Concreto e calcule de novo.")
             + " Os efeitos locais de 2ª ordem dos pilares (15.8) seguem na verificação de cada pilar.";
         return set.SecondOrder == true
             ? $"Análise de 2ª ordem (P-Delta): os esforços já têm os efeitos globais de 2ª ordem, e o γz (até {gz}) fica só como classificação (NBR 6118, 15.5.3)." + local
@@ -162,19 +163,15 @@ public static partial class ProjectMemorial
     }
 
     /// <summary>
-    /// Verdadeiro quando as vigas, os pilares e as lajes de concreto do modelo calculado estão com os fatores de rigidez
-    /// de 15.7.3 (o mesmo critério de <see cref="ConcreteSettingsEdits.HasPhysicalNonlinearity"/>).
+    /// Fatores de rigidez de 15.7.3 das vigas, dos pilares e das lajes de concreto do modelo calculado
+    /// (as de <see cref="ConcreteSettingsEdits.HasPhysicalNonlinearity"/>); nulo quando alguma peça está sem eles.
     /// </summary>
-    private static bool Reduced(StructuralModel document)
+    private static ConcreteStiffness? Stiffness(StructuralModel document)
     {
         static bool Concrete(Material m) => m.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete;
-        var members = document.Members.Where(m => Concrete(m.Material))
-            .Select(m => (m, ConcreteSettingsEdits.PhysicalNonlinearityFactor(document.EffectiveDesign(m).Role)))
-            .Where(t => t.Item2 is not null).ToList();
-        var slabs = document.Plates.Where(p => p.Kind == PlateKind.Slab && Concrete(p.Material)).ToList();
-        return members.Count + slabs.Count > 0
-            && members.All(t => t.m.Modifiers is { } f && f.BendingY == t.Item2 && f.BendingZ == t.Item2)
-            && slabs.All(p => p.StiffnessFactor == ConcreteSettingsEdits.SlabFactor);
+        return ConcreteSettingsEdits.Stiffness(
+            document.Members.Where(m => Concrete(m.Material)).Select(m => (m, document.EffectiveDesign(m).Role)).Where(t => t.Role is MemberRole.Beam or MemberRole.Column),
+            document.Plates.Where(p => p.Kind == PlateKind.Slab && Concrete(p.Material)));
     }
 
     /// <summary>
