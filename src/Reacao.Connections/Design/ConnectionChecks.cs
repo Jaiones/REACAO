@@ -244,6 +244,26 @@ public static class ConnectionChecks
             }
         }
 
+        // Chapa que cruza barra de outra ligação do mesmo nó (cartela no vão do U sobre as barras da treliça): não monta.
+        foreach (var (own, part, other, member, depth) in ConnectionInterference.NeighborMembers(model))
+        {
+            if (results.FirstOrDefault(r => r.Connection.Id == own)?.Trail is not { } t)
+            {
+                continue;
+            }
+
+            t.Add(new CalcStep
+            {
+                Id = $"interferencia.vizinha.{other}.{member}.{part}",
+                Title = "Interferência",
+                Comment = $"A peça {part} cruza a barra {member} da ligação {other} ({depth * 1000:F0} mm): a ligação não monta.",
+                Value = depth,
+                Unit = "m",
+                Verdict = new TrailVerdict(false, 1),
+            });
+            t.Verdict = new TrailVerdict(false, Math.Max(1, t.Verdict?.Utilization ?? 0));
+        }
+
         // Ligação gerada antes de mover nós ou girar barras: as peças são as da geometria antiga (formato 53).
         foreach (var r in results.Where(r => r.Trail is not null))
         {
