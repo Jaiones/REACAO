@@ -100,7 +100,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 86. #1539: Vigas de concreto com torção: refaça as barras e as folhas (as barras laterais terminavam retas no nó, sem ancorar no apoio; agora seguem pelos apoios da linha de vigas e fecham em U nas pontas).
 87. #1540: Pilares-parede e pilares com esbeltez acima de 90: verifique de novo (com momentos de sinais contrários nas pontas, o momento total podia ficar abaixo do momento mínimo com 2ª ordem da NBR 6118, 11.3.3.4.3 e 15.3.2).
 88. #1540: Vigas-parede de concreto: verifique de novo (o tirante saía até 20 % menor, com o braço de alavanca de viga esbelta).
-89. #1541: Lajas nervuradas em duas direções: verifique de novo e refaça as barras e as folhas (as nervuras de cima podiam ficar com até 5 % menos aço, sem a altura útil da segunda camada; e a direção de menor momento levava o aço da outra, agora cada uma com o seu).
+89. #1541: Lajes nervuradas em duas direções: verifique de novo e refaça as barras e as folhas (as nervuras de cima podiam ficar com até 5 % menos aço, sem a altura útil da segunda camada; e a direção de menor momento levava o aço da outra, agora cada uma com o seu).
+90. #1549: Prédios com efeito construtivo e P-Delta ligados: calcule e verifique de novo (as combinações com P-Delta saíam sem o efeito construtivo, e o momento de vigas e pilares podia ficar menor, mais nos andares de cima).
 
 ### Aço e estabilidade (v0.4)
 
