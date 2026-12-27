@@ -84,7 +84,8 @@ public static class BeamSheet
 
         // A viga que para na face desta não a recorta.
         var bars = ModelReader.Bars(doc);
-        var supports = bars.Where(b => !own.Contains(b.Id) && Close(b) && !(b.Location is LocationCurve { Curve: Line l } && Math.Abs(l.Direction.DotProduct(along)) > 0.9)).Select(b => (Bar: b, Points: Corners(b, hidden: true)))
+        // O que não veio do Reação, como a estrutura metálica do modelo de partida, não apoia a viga.
+        var supports = bars.Where(b => !own.Contains(b.Id) && BarNumbers.Of(b) is not null && Close(b) && !(b.Location is LocationCurve { Curve: Line l } && Math.Abs(l.Direction.DotProduct(along)) > 0.9)).Select(b => (Bar: b, Points: Corners(b, hidden: true)))
             .Where(s => s.Points.Count > 0 && FormSheet.Span(s.Points, look) is var (near, far) && near < back - slack / 5 && far > front + slack / 5
                 && FormSheet.Span(s.Points, XYZ.BasisZ) is var (from, to) && from < top + slack && to > bottom - slack
                 && FormSheet.Span(s.Points, along) is var (left, right) && left < high + slack && right > low - slack).ToList();
@@ -240,9 +241,18 @@ public static class BeamSheet
         List<double> Levels(List<List<Rebar>> rows)
         {
             double Room(List<Rebar> row, bool up) => row.Select(Legs).Where(l => l.Up == up).Select(l => l.Leg).DefaultIfEmpty(0).Max();
+            // Do meio do desenho da barra até onde vão a medida e a etiqueta, para cima e para baixo.
+            (double Top, double Bottom) Reach(Rebar rebar)
+            {
+                var (straight, up, leg) = Legs(rebar);
+                var (run, half) = (PaperOf(straight, side), Math.Max(PaperOf(Extent(Axis(rebar), XYZ.BasisZ), side), PaperOf(Extent(Axis(rebar), side.ViewDirection), side)) / 2);
+                var (tag, measure) = (3.5 + leg + 1.5, 4.5);
+                return (Math.Max(half, up ? run + tag : run + measure), Math.Max(half, up ? measure - run : tag + 1 - run));
+            }
+
             var levels = new List<double>();
             for (var i = 0; i < rows.Count; i++)
-                levels.Add(i == 0 ? 0 : levels[i - 1] + Row + Room(rows[i - 1], false) + Room(rows[i], true));
+                levels.Add(i == 0 ? 0 : levels[i - 1] + Math.Max(Row + Room(rows[i - 1], false) + Room(rows[i], true), 1.5 + rows[i - 1].Max(b => Reach(b).Bottom) + rows[i].Max(b => Reach(b).Top)));
             return levels;
         }
 

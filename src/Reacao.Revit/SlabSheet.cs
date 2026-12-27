@@ -63,10 +63,10 @@ public static class SlabSheet
             if (doc.GetElement(tag.OwnerViewId) is not ViewPlan view || !bar.CanApplyPresentationMode(view) || bar.GetPresentationMode(view) is not (RebarPresentationMode.Middle or RebarPresentationMode.Select or RebarPresentationMode.All)
                 || tag.GetTaggedReferences() is not [var old] || bars.IndexOf(old.ConvertToStableRepresentation(doc)) is not (>= 0 and var index))
                 continue;
-            // Quando a quantidade muda, o Revit troca a barra escolhida pela folha por todas; a do meio ele mantém.
-            if (count != bars.Count)
+            // Quando a quantidade muda, também à mão, o Revit troca a barra escolhida pela folha por todas; a do meio ele mantém.
+            if (count != bars.Count || bar.GetPresentationMode(view) == RebarPresentationMode.All)
                 bar.SetPresentationMode(view, RebarPresentationMode.Middle);
-            if (count > bars.Count || bar.GetPresentationMode(view) == RebarPresentationMode.All)
+            if (count > bars.Count)
                 continue;
             var wanted = IsChosen(bar, view) ? Shown(bar, view) : Shown(count);
             if (wanted >= bars.Count)

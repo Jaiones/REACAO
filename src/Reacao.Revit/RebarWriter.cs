@@ -417,8 +417,11 @@ internal sealed class RebarWriter(Document doc)
                 }
 
                 var view = (View)doc.GetElement(label.View);
+                // Na planta das lajes, como a folha a deixou: por cima do concreto e uma barra só, que na nova é a do meio.
+                if (IsSlab(heir))
+                    bar.SetUnobscuredInView(view, true);
                 if (label.Mode is { } mode && bar.CanApplyPresentationMode(view))
-                    bar.SetPresentationMode(view, mode == RebarPresentationMode.Select ? RebarPresentationMode.Middle : mode);
+                    bar.SetPresentationMode(view, IsSlab(heir) ? RebarPresentationMode.Middle : mode);
                 RebarSheet.Tag(doc, view, bar, label.Type, label.Head, label.Orientation, _warnings, label.Leader, IsSlab(heir) ? SlabSheet.Shown(bar, view) : 0);
             }
         }
