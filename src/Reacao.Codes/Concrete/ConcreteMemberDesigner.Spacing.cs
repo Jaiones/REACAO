@@ -104,15 +104,15 @@ public sealed partial class ConcreteMemberDesigner
                 var d = w.Length;
                 var clear = d - (si.Phi + sj.Phi) / 2;
                 var vertical = Math.Abs(u.Z) < 0.5 && Math.Abs(w.Z) > 0.7 * d;
-                var need = Math.Max(Math.Max(0.02, Math.Max(si.Phi, sj.Phi)), (vertical ? 0.5 : 1.2) * aggregate);
-                if (clear <= 0.002 || clear >= need - 1e-4)
+                var need = ClearNeed(si.Phi, sj.Phi, vertical, aggregate);
+                if (clear is >= -0.001 and <= Contact || clear >= need - 1e-4)
                     continue;
                 var mid = si.A + u * ((from + to) / 2);
                 foreach (var (a, b) in si.Member == sj.Member ? new[] { (si, sj) } : [(si, sj), (sj, si)])
                     if (!a.Column)
                     {
                         var x = Vector3.Dot(mid - a.Origin, a.Axis) - (to - from) / 2;
-                        issues.Add(new SpacingIssue(a.Member, a.Mark, b.Member, b.Mark, Math.Round(x, 2), to - from, clear, need));
+                        issues.Add(new SpacingIssue(a.Member, a.Mark, b.Member, b.Mark, Math.Round(x, 2), to - from, Math.Max(clear, 0), need));
                     }
             }
         }

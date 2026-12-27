@@ -340,246 +340,16 @@ public sealed partial class ConcreteMemberDesigner
             m.StartPoint + ex * x + offStart + (offEnd - offStart) * (x / m.Length) + ey * (y - b / 2) + ez * (z - h / 2);
 
         var list = new List<RebarPlacement>();
-        var aggregate = AggregateOf(model, m);
-        var (stock, lengthStep) = BarLengthsOf(model, m);
-        var concrete = new ConcreteDesignParameters(Fck(m.Material) ?? 25);
-        // Apoio intermediário (outra viga de concreto alinhada no nó): as barras que chegam a ele passam sem gancho e
-        // entram ℓb no vizinho; o vizinho faz o mesmo, e a sobreposição de 2ℓb ≥ ℓ0t emenda as duas sobre o apoio
-        // (18.3.2.4.1: contínuas ou emendadas sobre o apoio quando pode haver momento positivo, como com vento).
-        // A barra do vizinho de número menor fica onde está; a desta, encostada nela, um φ para o meio da seção (traspasse
-        // por contato), para as duas não ocuparem o mesmo lugar sobre o apoio.
-        // Em cima, a negativa do apoio é uma barra só, como no Eberick: a do vão de número menor segue pelo vizinho até onde
-        // a barra dele iria (com o gancho de lá), e o vizinho não a repete. Pares de mesmo φ, na ordem das marcas.
-        // Fica o traspasse sobre o apoio quando a barra do vizinho passa por outro apoio do outro lado (corrida de 3 vãos ou
-        // mais) ou quando a barra única passaria da barra comercial do critério (12 m se vazio).
-        var (neighbourStart, neighbourEnd) = (ContinuesAt(model, m, m.Start), ContinuesAt(model, m, m.End));
-        var (continuesStart, continuesEnd) = (neighbourStart is not null, neighbourEnd is not null);
-        var shifted = RunPosition(model, m) % 2 == 1;
-        var cross = CrossOffsets(model, m, forces);
-        var through = new Dictionary<bool, (bool Owner, IReadOnlyList<(int Mine, int Theirs)> Pairs, IReadOnlyList<TopBar> Theirs)>();
-        foreach (var (atStart, other) in new[] { (true, neighbourStart), (false, neighbourEnd) })
+        foreach (var bar in RunLayout(model, m, forces))
         {
-            if (other is not { } oid || SavedBeamDetail(model, oid, forces) is not { } od)
-                continue;
-            var o = model.GetMember(oid);
-            var node = atStart ? m.Start : m.End;
-            var mine = TopThrough(model, m, detail, atStart);
-            var theirs = TopThrough(model, o, od, o.Start == node);
-            var owner = m.Id < oid;
-            var (left, right) = owner ? (mine, theirs) : (theirs, mine);
-            var pairs = new List<(int, int)>();
-            var used = new bool[right.Count];
-            for (var k = 0; k < left.Count; k++)
-            {
-                // A barra única não passa da barra comercial (com as pernas dos ganchos); se passa, fica o traspasse.
-                var (hl, hr) = owner ? (detail.Height - 2 * detail.Cover, od.Height - 2 * od.Cover) : (od.Height - 2 * od.Cover, detail.Height - 2 * detail.Cover);
-                var j = Enumerable.Range(0, right.Count).FirstOrDefault(j => !used[j] && right[j].Pairable && Math.Abs(right[j].Phi - left[k].Phi) < 1e-9
-                    && left[k].Reach + right[j].Reach + (left[k].FarHook ? hl : 0) + (right[j].FarHook ? hr : 0) <= stock + 1e-9, -1);
-                if (j < 0) continue;
-                used[j] = true;
-                pairs.Add(owner ? (k, j) : (j, k));
-            }
-
-            through[atStart] = (owner, pairs, theirs);
-        }
-
-        // Barras dos pilares nos nós da corrida (lance de baixo e de cima), pela posição na largura da viga: a barra da viga
-        // que passaria sobre uma delas anda de lado até o vão entre elas, sem chegar mais perto das outras barras da camada
-        // que a folga de 18.3.2.2 (a posição na largura não entra no cálculo da viga). A corrida toda olha os mesmos
-        // pilares e acha as mesmas posições, e o traspasse por contato continua encostado.
-        // shortcut: sem olhar a altura (barra de cima acima do topo do pilar da cobertura também desvia); pilar inclinado
-        // conta pelos pontos da polilinha.
-        var columnBars = RunNodes(model, m).SelectMany(node => model.Members.Where(o => o.Id != m.Id && (o.Start == node || o.End == node)
-                && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Column))
-            .DistinctBy(o => o.Id)
-            .SelectMany(o => ColumnRebars(model, o.Id, forces)?.Bars.Where(r => r.Kind == RebarKind.Longitudinal) ?? [])
-            .SelectMany(r => r.Points.Select(p => (Y: Vector3.Dot(p - m.StartPoint - offStart, ey) + b / 2, Phi: r.Diameter)))
-            .DistinctBy(x => (Math.Round(x.Y, 4), x.Phi)).ToList();
-        bool HitsColumn(double y, double phi) => columnBars.Any(cb => Math.Abs(cb.Y - y) < (phi + cb.Phi) / 2 - 1e-4);
-
-        // Posições na seção por face, olhando todas as marcas: cada camada tem n posições igualmente espaçadas (o maior
-        // número de barras da face numa mesma seção, até o que cabe com o espaçamento livre de 18.3.2.2, pelo maior φ);
-        // cada barra, na ordem das marcas, fica na primeira posição livre no trecho dela, cantos primeiro, camada 1
-        // (junto à face) antes da 2. Assim duas marcas que se sobrepõem no comprimento nunca caem no mesmo lugar.
-        // A grade de posições é a da corrida toda (vigas alinhadas de mesma largura e cobrimento): maior φ e maior número de
-        // barras da face entre elas. Assim a barra que passa do apoio e entra ℓb no vizinho cai numa posição dele, e o
-        // traspasse por contato encosta nela em vez de cair entre duas barras de lá.
-        var run = RunMembers(model, m).Select(id => SavedBeamDetail(model, id, forces))
-            .Where(d => d is not null && Math.Abs(d.Width - b) < 1e-9 && Math.Abs(d.Cover - c) < 1e-9 && Math.Abs(d.Stirrups.Diameter - t) < 1e-9)
-            .Select(d => d!).DefaultIfEmpty(detail).ToList();
-        static int Most(IReadOnlyCollection<DetailedBar> face) =>
-            face.SelectMany(bar => new[] { bar.Start, bar.End }).Select(x => face.Where(o => o.Start <= x + 1e-9 && o.End >= x - 1e-9).Sum(o => o.Quantity)).DefaultIfEmpty(0).Max();
-        foreach (var face in detail.Result.Bars.GroupBy(bar => bar.Bottom))
-        {
-            var bottom = face.Key;
-            var runFace = run.SelectMany(d => d.Result.Bars.Where(o => o.Bottom == bottom)).ToList();
-            var phiMax = Math.Max(face.Max(bar => bar.Diameter), runFace.Select(o => o.Diameter).DefaultIfEmpty(0).Max());
-            var gap = Math.Max(Math.Max(0.020, phiMax), 1.2 * aggregate);
-            // Maior φ da mesma face nos vizinhos alinhados: o deslocamento do traspasse por contato encosta na barra mais grossa.
-            // Por ponta: a barra que passa no início encosta na do vizinho de lá, não na mais grossa dos dois lados.
-            double PhiNeighbour(int? id) => id is { } k
-                ? SavedBeamDetail(model, k, forces)?.Result.Bars.Where(o => o.Bottom == bottom).Select(o => o.Diameter).DefaultIfEmpty(0).Max() ?? 0 : 0;
-            var (phiNeighbourStart, phiNeighbourEnd) = (PhiNeighbour(neighbourStart), PhiNeighbour(neighbourEnd));
-            var free = b - 2 * (c + t) - phiMax; // entre os eixos das barras dos cantos
-            // Quantas cabem: n·φ + (n − 1)·folga ≤ largura livre entre estribos, como na BarChoice (verificação CAMADAS).
-            var perLayer = Math.Max(2, (int)Math.Floor((free + phiMax + gap) / (phiMax + gap) + 1e-9));
-            var most = Math.Max(Most([.. face]), run.Select(d => Most(d.Result.Bars.Where(o => o.Bottom == bottom).ToList())).DefaultIfEmpty(0).Max());
-            var taken = new List<(int Layer, int Slot, double From, double To)>();
-            var shiftedBars = new List<(int Layer, double Y, double Depth, double Phi, double From, double To)>();
-            int SlotsIn(int layer) => Math.Max(1, Math.Min(perLayer, most - layer * perLayer));
-            // Cantos primeiro e depois de fora para dentro: 0, n−1, 1, n−2, …
-            static IEnumerable<int> Order(int n) => Enumerable.Range(0, n).Select(i => i % 2 == 0 ? i / 2 : n - 1 - i / 2);
-            // Posições de cada camada fora das barras dos pilares: os cantos andam para o meio até sair delas (até 3 cm, de mm
-            // em mm), as do meio se redistribuem entre os cantos e depois desviam sem chegar mais perto das outras que a
-            // folga. A corrida toda vê os mesmos pilares e a mesma grade, e acha as mesmas posições.
-            var layerYs = new Dictionary<int, double[]>();
-            double[] Ys(int layer)
-            {
-                if (layerYs.TryGetValue(layer, out var cached))
-                    return cached;
-                var n = SlotsIn(layer);
-                var lo = c + t + phiMax / 2;
-                var ys = Enumerable.Range(0, n).Select(k => lo + (n == 1 ? free / 2 : free * k / (n - 1))).ToArray();
-                double Avoid(double y, Func<double, bool> crowds)
-                {
-                    if (!HitsColumn(y, phiMax))
-                        return y;
-                    var toMiddle = y <= b / 2 ? 1 : -1;
-                    return Enumerable.Range(1, 30).SelectMany(k => new[] { y + toMiddle * k * 0.001, y - toMiddle * k * 0.001 })
-                        .Where(y2 => y2 >= lo - 1e-9 && y2 <= b - lo + 1e-9 && !crowds(y2) && !HitsColumn(y2, phiMax))
-                        .DefaultIfEmpty(y).First();
-                }
-
-                if (n > 1)
-                {
-                    var (y0, yn) = (Avoid(ys[0], _ => false), Avoid(ys[n - 1], _ => false));
-                    // Os cantos só saem da barra do pilar se as do meio continuam com a folga de 18.3.2.2; senão ficam no
-                    // lugar (cruzam a barra do pilar, o que a folga da viga não vê) em vez de apertar a camada toda.
-                    if ((yn - y0) / (n - 1) >= phiMax + gap - 1e-9)
-                        (ys[0], ys[n - 1]) = (y0, yn);
-                    for (var k = 1; k < n - 1; k++)
-                        ys[k] = ys[0] + (ys[n - 1] - ys[0]) * k / (n - 1);
-                    for (var k = 1; k < n - 1; k++)
-                    {
-                        var k0 = k;
-                        ys[k] = Avoid(ys[k], y2 => ys.Where((_, j) => j != k0).Any(o => Math.Abs(o - y2) < phiMax + gap - 1e-9 && Math.Abs(o - y2) < Math.Abs(o - ys[k0]) - 1e-9));
-                    }
-                }
-                else
-                    ys[0] = Avoid(ys[0], _ => false);
-
-                return layerYs[layer] = ys;
-            }
-
-            var (countStart, countEnd) = (0, 0);
-            foreach (var bar in face)
-            {
-                var phi = bar.Diameter;
-                // Da linha da barra à ponta da perna: raio da dobra + perna (8φ do gancho ou a que desce pelo pilar de extremidade).
-                double Leg(double straight) => BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + (straight > 0 ? straight : 8 * phi);
-                var up = bottom ? 1 : -1;
-                var lb = Anchorage.Basic(phi, concrete, 500_000, goodBond: bottom);
-                var (passStart, passEnd) = (bar.HookStart && continuesStart, bar.HookEnd && continuesEnd);
-                var (from, to) = (passStart ? -lb : bar.Start, passEnd ? m.Length + lb : bar.End);
-                for (var i = 0; i < bar.Quantity; i++)
-                {
-                    var (layer, slot) = (0, 0);
-                    for (; ; layer++)
-                    {
-                        var n = SlotsIn(layer);
-                        var open = Order(n).Where(k => !taken.Any(o => o.Layer == layer && o.Slot == k && o.From < to - 1e-9 && o.To > from + 1e-9)).ToList();
-                        if (open.Count > 0)
-                        {
-                            slot = open[0];
-                            break;
-                        }
-                    }
-
-                    taken.Add((layer, slot, from, to));
-                    // Negativa única sobre o apoio: estende (dono) ou deixa de desenhar (vizinho de número maior).
-                    var (barFrom, barTo, hookFrom, hookTo, skip) = (from, to, bar.HookStart && !passStart, bar.HookEnd && !passEnd, false);
-                    var (legFrom, legTo) = (Leg(bar.LegStart), Leg(bar.LegEnd));
-                    foreach (var (atStart, pass) in new[] { (true, passStart), (false, passEnd) })
-                    {
-                        if (bottom || !pass || !through.TryGetValue(atStart, out var shared))
-                            continue;
-                        var k = atStart ? countStart++ : countEnd++;
-                        var pair = shared.Pairs.FirstOrDefault(p => p.Mine == k, (Mine: -1, Theirs: -1));
-                        if (pair.Mine < 0)
-                            continue;
-                        if (!shared.Owner)
-                        {
-                            skip = true;
-                            continue;
-                        }
-
-                        var far = shared.Theirs[pair.Theirs];
-                        if (atStart)
-                            (barFrom, hookFrom, legFrom) = (-far.Reach, far.FarHook, Leg(far.FarLeg));
-                        else
-                            (barTo, hookTo, legTo) = (m.Length + far.Reach, far.FarHook, Leg(far.FarLeg));
-                    }
-
-                    if (skip)
-                        continue;
-                    // Comprimento em múltiplo do critério: a ponta livre (sem gancho) se estende, sem sair da viga em que termina
-                    // nem passar da barra comercial. Barra com gancho nas duas pontas fica como está: a medida é a da gaiola.
-                    if (lengthStep > 0)
-                    {
-                        var exact = barTo - barFrom + (hookFrom ? legFrom : 0) + (hookTo ? legTo : 0);
-                        var more = Math.Ceiling(exact / lengthStep - 1e-6) * lengthStep - exact;
-                        var lowest = barFrom < 0 && neighbourStart is { } ns ? c - model.GetMember(ns).Length : c;
-                        var highest = m.Length - c + (barTo > m.Length && neighbourEnd is { } ne ? model.GetMember(ne).Length : 0);
-                        if (exact + more <= stock + 1e-9)
-                        {
-                            if (!hookTo && barTo + more <= highest + 1e-9)
-                                barTo += more;
-                            else if (!hookFrom && barFrom - more >= lowest - 1e-9)
-                                barFrom -= more;
-                        }
-                    }
-
-                    var ys = Ys(layer);
-                    var y = ys[slot];
-                    var depth = c + t + phi / 2 + layer * (phiMax + gap) + (bottom ? cross.Bottom : cross.Top);
-                    List<Vector3> Points(double y, double depth)
-                    {
-                        var z = bottom ? depth : h - depth;
-                        return
-                        [
-                            .. hookFrom ? [At(barFrom, y, z + up * legFrom)] : Array.Empty<Vector3>(),
-                            At(barFrom, y, z), At(barTo, y, z),
-                            .. hookTo ? [At(barTo, y, z + up * legTo)] : Array.Empty<Vector3>(),
-                        ];
-                    }
-
-                    // Traspasse por contato com a barra do vizinho: uma viga sim, outra não, ao longo da corrida (pela
-                    // posição dela), para o meio da seção, o maior φ entre o dela e o dos vizinhos. As duas metades andam em
-                    // sentidos opostos e duas posições vizinhas se aproximam o dobro disso: sem espaço, o mesmo deslocamento
-                    // para dentro na altura, na folga até a camada seguinte.
-                    if (shifted && (barFrom < 0 || barTo > m.Length))
-                    {
-                        // Encostada na barra do vizinho (a mais grossa da face dele): ao lado anda a soma dos raios; na altura,
-                        // o φ dela (a profundidade já conta o raio desta). Ao lado cairia sobre a barra do pilar: também na altura.
-                        var partner = Math.Max(Math.Max(barFrom < 0 ? phiNeighbourStart : 0, barTo > m.Length ? phiNeighbourEnd : 0), 1e-3);
-                        var step = (phi + partner) / 2;
-                        var pitch = ys.Length > 1 ? ys.Zip(ys.Skip(1), (p, q) => q - p).Min() : double.MaxValue;
-                        // Nem sobre outra barra desta camada já deslocada (a do meio, tirada do pilar, pode ter passado do meio).
-                        var aside = y + (y <= b / 2 + 1e-9 ? step : -step);
-                        bool Touches(double y2) => shiftedBars.Any(o => o.Layer == layer && o.From < barTo - 1e-9 && o.To > barFrom + 1e-9
-                            && Math.Abs(o.Depth - depth) < 1e-9 && Math.Abs(o.Y - y2) < (o.Phi + phi) / 2 - 1e-9);
-                        // Ao lado ela corre o vão inteiro: precisa da folga de 18.3.2.2 até a posição vizinha, não só caber.
-                        if (pitch - step < phi + gap - 1e-9 || HitsColumn(aside, phi) || Touches(aside))
-                            depth += partner;
-                        else
-                            y = aside;
-                    }
-
-                    var points = Points(y, depth);
-                    shiftedBars.Add((layer, y, depth, phi, barFrom, barTo));
-                    list.Add(new RebarPlacement(bar.Mark, RebarKind.Longitudinal, phi, points, 0, 0, BeamDetailing.MandrelDiameter(phi)) { Layer = layer + 1 });
-                }
-            }
+            var z = bar.Bottom ? bar.Depth : h - bar.Depth;
+            var up = bar.Bottom ? 1 : -1;
+            list.Add(new RebarPlacement(bar.Mark, RebarKind.Longitudinal, bar.Phi,
+            [
+                .. bar.HookFrom ? [At(bar.From, bar.Y, z + up * bar.LegFrom)] : Array.Empty<Vector3>(),
+                At(bar.From, bar.Y, z), At(bar.To, bar.Y, z),
+                .. bar.HookTo ? [At(bar.To, bar.Y, z + up * bar.LegTo)] : Array.Empty<Vector3>(),
+            ], 0, 0, BeamDetailing.MandrelDiameter(bar.Phi)) { Layer = bar.Layer + 1 });
         }
 
         // Armadura de pele (17.3.5.2.3 e 18.3.5) acima de 60 cm: 0,10 % da alma por face, até 5 cm²/m, barras a até
@@ -717,7 +487,7 @@ public sealed partial class ConcreteMemberDesigner
         return count;
     }
 
-    private static int? ContinuesAt(StructuralModel model, Member m, Node node)
+    private static int? ContinuesAt(StructuralModel model, Member m, Node node, bool anyWidth = false)
     {
         var dir = (m.EndPoint - m.StartPoint).Normalized();
         return model.Members.Where(o => o.Id != m.Id && (o.Start == node || o.End == node) && IsConcrete(o.Material)
@@ -725,7 +495,7 @@ public sealed partial class ConcreteMemberDesigner
             && Math.Abs(Math.Abs(Vector3.Dot((o.EndPoint - o.StartPoint).Normalized(), dir)) - 1) < 1e-6
             // Mudança de largura: as barras da mais larga não cabem na grade da mais estreita (o canto fica fora da gaiola
             // dela); cada uma para no pilar com gancho, verificada como apoio extremo (ANCORAGEM_APOIO).
-            && (WebOf(o) is not var (bo, _) || WebOf(m) is not var (bm, _) || Math.Abs(bo - bm) < 1e-6)).Select(o => (int?)o.Id).Min();
+            && (anyWidth || WebOf(o) is not var (bo, _) || WebOf(m) is not var (bm, _) || Math.Abs(bo - bm) < 1e-6)).Select(o => (int?)o.Id).Min();
     }
 
     /// <summary>
