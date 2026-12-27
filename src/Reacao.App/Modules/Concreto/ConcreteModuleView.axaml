@@ -15,15 +15,66 @@
           <ListBox ItemsSource="{Binding Members}" SelectedItem="{Binding SelectedMember}" />
         </DockPanel>
 
-        <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto,Auto" Margin="0,0,8,0">
+        <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*" Margin="0,0,8,0">
           <TextBlock Text="{Binding ForcesText}" TextWrapping="Wrap" FontSize="12.5" />
-          <Border Grid.Row="1" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6">
-            <m:ConcreteSectionView Detail="{Binding Detail}" Column="{Binding ColumnSection}" MinHeight="200" />
-          </Border>
-          <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.elevation}" IsVisible="{Binding IsBeam}" FontWeight="SemiBold" Margin="0,4,0,0" />
-          <Border Grid.Row="3" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6,0,0" IsVisible="{Binding IsBeam}">
-            <m:ConcreteElevationView Detail="{Binding Detail}" Bands="{Binding StirrupBands}" Layers="{Binding BarLayers}" />
-          </Border>
+          <!-- Situação do gráfico: dentro ou fora da envoltória; As coberta ou não. -->
+          <Panel Grid.Row="1" Margin="0,4,0,6">
+            <TextBlock Text="{Binding ChartText}" IsVisible="{Binding ChartOk}" Foreground="{DynamicResource R.Ok}" TextWrapping="Wrap" FontSize="12.5" />
+            <TextBlock Text="{Binding ChartText}" IsVisible="{Binding !ChartOk}" Foreground="{DynamicResource R.Danger}" TextWrapping="Wrap" FontSize="12.5" />
+          </Panel>
+
+          <!-- Pilar: a seção e o corte N × M à esquerda, o contorno My × Mz à direita. -->
+          <Grid Grid.Row="2" IsVisible="{Binding IsColumn}" ColumnDefinitions="2*,3*" RowDefinitions="Auto,*,Auto,*">
+            <DockPanel Margin="0,0,8,0">
+              <TextBlock Text="{l:Tr concreteCharts.swap.column}" VerticalAlignment="Center" Margin="0,0,6,0" />
+              <ComboBox ItemsSource="{Binding BottomOptions}" SelectedItem="{Binding SelectedBottom}" HorizontalAlignment="Stretch" />
+            </DockPanel>
+            <Border Grid.Row="1" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6,8,0">
+              <m:ConcreteSectionView Column="{Binding ColumnSection}" />
+            </Border>
+            <TextBlock Grid.Row="2" Text="{l:Tr concreteCharts.column.axial}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,8,0" />
+            <Border Grid.Row="3" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6,8,0">
+              <m:ColumnInteractionView Interaction="{Binding Interaction}" Combination="{Binding SelectedInteraction.Combination}" Axial="True" />
+            </Border>
+            <DockPanel Grid.Column="1" Grid.RowSpan="4">
+              <WrapPanel DockPanel.Dock="Top">
+                <TextBlock Text="{l:Tr concreteCharts.column.title}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <ComboBox ItemsSource="{Binding Interactions}" SelectedItem="{Binding SelectedInteraction}" MaxWidth="260" />
+              </WrapPanel>
+              <TextBlock DockPanel.Dock="Bottom" Text="{l:Tr concreteCharts.column.legend}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
+              <TextBlock DockPanel.Dock="Top" Text="{l:Tr concreteCharts.column.contour}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
+              <Border BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6,0,0">
+                <m:ColumnInteractionView Interaction="{Binding Interaction}" Combination="{Binding SelectedInteraction.Combination}" />
+              </Border>
+            </DockPanel>
+          </Grid>
+
+          <!-- Viga: a seção à esquerda; a elevação e, no mesmo x, As necessária e usada. -->
+          <Grid Grid.Row="2" IsVisible="{Binding IsBeam}" ColumnDefinitions="170,*" RowDefinitions="Auto,Auto,Auto,*">
+            <Border Grid.RowSpan="4" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,0,8,0">
+              <m:ConcreteSectionView Detail="{Binding Detail}" />
+            </Border>
+            <TextBlock Grid.Column="1" Text="{l:Tr concreteModule.elevation}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Border Grid.Column="1" Grid.Row="1" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6,0,0">
+              <ScrollViewer MaxHeight="360">
+                <m:ConcreteElevationView Detail="{Binding Detail}" Bands="{Binding StirrupBands}" Layers="{Binding BarLayers}" Steel="{Binding Steel}" />
+              </ScrollViewer>
+            </Border>
+            <WrapPanel Grid.Column="1" Grid.Row="2" Margin="0,8,0,0">
+              <TextBlock Text="{l:Tr concreteCharts.beam.title}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0" />
+              <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,14,4">
+                <TextBlock Text="{l:Tr concreteCharts.swap.top}" VerticalAlignment="Center" />
+                <ComboBox ItemsSource="{Binding TopOptions}" SelectedItem="{Binding SelectedTop}" MaxWidth="250" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,4">
+                <TextBlock Text="{l:Tr concreteCharts.swap.bottom}" VerticalAlignment="Center" />
+                <ComboBox ItemsSource="{Binding BottomOptions}" SelectedItem="{Binding SelectedBottom}" MaxWidth="250" />
+              </StackPanel>
+            </WrapPanel>
+            <Border Grid.Column="1" Grid.Row="3" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6,0,0" MinHeight="150">
+              <m:BeamSteelChartView Steel="{Binding Steel}" Detail="{Binding Detail}" ToolTip.Tip="{l:Tr concreteCharts.legend.tip}" />
+            </Border>
+          </Grid>
         </Grid>
 
         <ScrollViewer Grid.Column="2">
@@ -75,8 +126,8 @@
             <ItemsControl ItemsSource="{Binding Bars}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:BarRow">
-                  <Grid ColumnDefinitions="34,52,22,52,*" Margin="0,1">
-                    <TextBlock Text="{Binding Mark}" FontWeight="SemiBold" />
+                  <Grid ColumnDefinitions="Auto,58,22,52,*" Margin="0,1">
+                    <TextBlock Text="{Binding Mark}" FontWeight="SemiBold" MinWidth="34" Margin="0,0,6,0" />
                     <TextBlock Grid.Column="1" Text="{Binding Face}" FontSize="12" />
                     <TextBlock Grid.Column="2" Text="{Binding Quantity}" />
                     <TextBlock Grid.Column="3" Text="{Binding Diameter}" />

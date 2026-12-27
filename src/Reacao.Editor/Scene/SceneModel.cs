@@ -25,7 +25,17 @@ public sealed record SceneNode(int Id, Vec3 Position);
 public sealed record SceneMember(int Id, int StartNode, int EndNode, Vec3 Start, Vec3 End, Vec3 LocalY, Vec3 LocalZ,
     string SectionName, ProfileOutline? Outline,
     Editing.JointKind JointAtStart = Editing.JointKind.Rigid, Editing.JointKind JointAtEnd = Editing.JointKind.Rigid,
-    bool TensionOnly = false, bool Concrete = false);
+    bool TensionOnly = false, bool Concrete = false)
+{
+    /// <summary>
+    /// Pontas do sólido desenhado, quando diferem do eixo: a disposição da seção (inserção e deslocamentos) desloca o
+    /// sólido, e a viga horizontal para na face do pilar que chega ao nó. Linha, seleção, cargas e diagramas ficam no eixo.
+    /// </summary>
+    public Vec3? SolidStart { get; init; }
+
+    /// <inheritdoc cref="SolidStart"/>
+    public Vec3? SolidEnd { get; init; }
+}
 
 public sealed record SceneSupport(int NodeId, Vec3 Position, SupportKind Kind);
 
@@ -223,6 +233,58 @@ public sealed class SceneModel
                 _ => new Vec3(0, 0, l.Value),
             }).ToList() ?? [];
 
+    /// <summary>Pilares (barras quase verticais com medidas externas) que chegam a cada nó.</summary>
+    private static Dictionary<int, List<Member>> ColumnsAtNodes(ModelDocument document)
+    {
+        var columns = new Dictionary<int, List<Member>>();
+        foreach (var m in document.Members.Values)
+        {
+            if (m.Section.Bounds is null || !document.Nodes.TryGetValue(m.Start.Id, out var a) || !document.Nodes.TryGetValue(m.End.Id, out var b))
+                continue;
+            var c = m.With(start: a, end: b);
+            if (c.Length <= 0 || Math.Abs(b.Z - a.Z) < 0.98 * c.Length)
+                continue;
+            foreach (var id in new[] { a.Id, b.Id })
+                (columns.TryGetValue(id, out var list) ? list : columns[id] = []).Add(c);
+        }
+
+        return columns;
+    }
+
+    /// <summary>
+    /// Pontas do sólido: o eixo deslocado pela disposição da seção e, na viga horizontal, recuado até a face do pilar
+    /// mais largo na direção dela em cada ponta. Nulo quando o sólido coincide com o eixo.
+    /// </summary>
+    private static (Vec3 Start, Vec3 End)? SolidEnds(Member m, Vec3 start, Vec3 end, Dictionary<int, List<Member>> columns)
+    {
+        var (s, e) = (start, end);
+        if (m.Placement is { IsNeutral: false } placement && (placement.Point == InsertionPoint.Centroid || m.Section.Bounds is not null))
+        {
+            var (os, oe) = placement.AxisOffsets(m, m.Section.Bounds);
+            (s, e) = (s + new Vec3(os.X, os.Y, os.Z), e + new Vec3(oe.X, oe.Y, oe.Z));
+        }
+
+        var axis = e - s;
+        var length = axis.Length;
+        if (length > 0 && Math.Abs(axis.Z) < 0.02 * length)
+        {
+            var u = axis * (1 / length);
+            double Half(int node) => columns.TryGetValue(node, out var list)
+                ? list.Where(c => c.Id != m.Id).Select(c =>
+                {
+                    var r = c.LocalAxes();
+                    var b = c.Section.Bounds!;
+                    return Math.Abs(r[1, 0] * u.X + r[1, 1] * u.Y) * (b.YMax - b.YMin) / 2 + Math.Abs(r[2, 0] * u.X + r[2, 1] * u.Y) * (b.ZMax - b.ZMin) / 2;
+                }).DefaultIfEmpty(0).Max()
+                : 0;
+            var (h0, h1) = (Half(m.Start.Id), Half(m.End.Id));
+            if (h0 + h1 > 0 && h0 + h1 < length)
+                (s, e) = (s + u * h0, e - u * h1);
+        }
+
+        return s == start && e == end ? null : (s, e);
+    }
+
     public static SceneModel Build(ModelDocument document, IProfileOutlineSource? outlines = null, int? loadCaseKey = null)
     {
         outlines ??= CatalogOutlineSource.Instance;
@@ -233,6 +295,7 @@ public sealed class SceneModel
 
         var colors = new Dictionary<int, uint>();
         var members = new List<SceneMember>(document.Members.Count);
+        var columns = ColumnsAtNodes(document);
         foreach (var m in document.Members.Values)
         {
             if (Hidden(LayerTarget.Member, m.Id))
@@ -247,11 +310,16 @@ public sealed class SceneModel
             var axes = current.LocalAxes();
             var sp = current.StartPoint;
             var ep = current.EndPoint;
+            var solid = SolidEnds(current, new Vec3(sp.X, sp.Y, sp.Z), new Vec3(ep.X, ep.Y, ep.Z), columns);
             members.Add(new SceneMember(m.Id, a.Id, b.Id, new Vec3(sp.X, sp.Y, sp.Z), new Vec3(ep.X, ep.Y, ep.Z),
                 new Vec3(axes[1, 0], axes[1, 1], axes[1, 2]), new Vec3(axes[2, 0], axes[2, 1], axes[2, 2]),
                 m.Section.Name, outlines.Find(m.Section),
                 Editing.Classification.Of(m.ConnectionAtStart), Editing.Classification.Of(m.ConnectionAtEnd),
-                m.AxialLimit == AxialLimit.TensionOnly, m.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete));
+                m.AxialLimit == AxialLimit.TensionOnly, m.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete)
+            {
+                SolidStart = solid?.Start,
+                SolidEnd = solid?.End,
+            });
         }
 
         var supports = new List<SceneSupport>(document.Supports.Count);
