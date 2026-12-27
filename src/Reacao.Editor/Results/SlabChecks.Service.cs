@@ -22,6 +22,12 @@ public sealed record SlabServiceRow(int Plate, string Name, double Lx, double El
     /// <summary>Contraflecha descontada da flecha total, m; 0 sem a opção no critério ou quando a flecha já cabe.</summary>
     public double Camber { get; init; }
 
+    /// <summary>
+    /// Flecha se a laje fissurar com 2/3 de Mr (retração impedida e cargas de obra; ACI 318-19, 24.2.3.5), com a rigidez da
+    /// seção mais solicitada na laje inteira, m. Só quando a flecha da conta cabe no limite e esta não: é aviso, não reprova.
+    /// </summary>
+    public double? EarlyCracking { get; init; }
+
     public bool DeflectionOk => Deflection - Camber <= DeflectionLimit + 1e-12;
 
     public bool Ok => Error is null && DeflectionOk && Wk <= WkLimit + 1e-12 && !(WallDeflection > WallLimit + 1e-12);
@@ -81,18 +87,20 @@ public static partial class SlabChecks
             (false, true) => (tx, h - cover - tx.Diameter / 2),
             _ => (ty, h - cover - tx.Diameter - ty.Diameter / 2),
         };
-        double Stiffness(double moment, bool x)
+        Func<double, bool, double> Stiffness(double fraction) => (moment, x) =>
         {
             var (layer, d) = Face(moment, x);
-            var st = BeamDeflection.Stiffness(1, h, d, layer.AreaPerMeter, moment, concrete, ecs);
+            var st = BeamDeflection.Stiffness(1, h, d, layer.AreaPerMeter, moment, concrete, ecs, cracking: fraction);
             return st.EI / (ecs * st.Ic);
-        }
+        };
 
-        var critical = CriticalSection(document, plate, criteria);
+        var (critical, governing) = CriticalSection(document, plate, criteria);
         var worst = DeflectionOf(document, set, plate, quasi, nodes, MinimumSpan(plate), beams, (_, state) =>
         {
             var forces = shells.Select(s => (s.Area, F: Along(state.Shell(s.Id), s, axisX))).ToList();
-            return (SlabCracking.Factor(forces.Select(f => new SlabPatch(f.Area, f.F.Mx, f.F.My, f.F.Mxy / Math.Sqrt(plate.TwistFactor))), Stiffness, shells[0].PoissonRatio, critical),
+            var patches = forces.Select(f => new SlabPatch(f.Area, f.F.Mx, f.F.My, f.F.Mxy / Math.Sqrt(plate.TwistFactor))).ToList();
+            return (SlabCracking.Factor(patches, Stiffness(criteria.SlabCrackingMoment), shells[0].PoissonRatio, critical),
+                SlabCracking.Factor(patches, Stiffness(EarlyFraction(criteria)), shells[0].PoissonRatio, governing),
                 forces.Max(f => Math.Max(Math.Abs(f.F.Mx), Math.Abs(f.F.My)) + (skew ? Math.Abs(f.F.Mxy) : 0)));
         });
 
@@ -125,35 +133,41 @@ public static partial class SlabChecks
         [.. document.Combinations.Where(c => c.Kind == kind)
             .Select(c => (c, State: set.States.FirstOrDefault(s => s.Name == c.Name && s.Kind == ResultKind.Combination)?.State)).Where(x => x.State is not null).Select(x => (x.c, x.State!))];
 
-    private static int CriticalSection(StructuralModel document, Plate plate, ConcreteCriteria criteria) =>
-        !criteria.SlabCriticalSection ? 0 : CantileverLength(document, plate) is null ? 1 : -1;
+    // Seção que dá a rigidez da laje inteira: a do critério (0 = trecho a trecho) e a que governa, para o aviso de EarlyCracking.
+    private static (int Critical, int Governing) CriticalSection(StructuralModel document, Plate plate, ConcreteCriteria criteria) =>
+        (CantileverLength(document, plate) is null ? 1 : -1) is var governing && criteria.SlabCriticalSection ? (governing, governing) : (0, governing);
+
+    private static double EarlyFraction(ConcreteCriteria criteria) => Math.Min(criteria.SlabCrackingMoment, 2 / 3.0);
 
     private static double MinimumSpan(Plate plate) =>
         Math.Min(plate.Outline.Max(p => p.X) - plate.Outline.Min(p => p.X), plate.Outline.Max(p => p.Y) - plate.Outline.Min(p => p.Y));
 
     /// <summary>
     /// Flecha da laje (maciça ou nervurada) na quase permanente que governa: a elástica dos nós, a fissuração que
-    /// <paramref name="cracking"/> dá (fator e maior momento) e a fluência; e, com o limite no critério, a parcela depois da
+    /// <paramref name="cracking"/> dá (fator, o fator com a fissuração antecipada do aviso e o maior momento) e a fluência; e, com o limite no critério, a parcela depois da
     /// parede (Tabela 13.3), que desconta da total só a imediata do caso que tem apenas o peso próprio, sem fissuração (o
     /// menor desconto), no nó de maior flecha.
     /// </summary>
     private static SlabServiceRow DeflectionOf(StructuralModel document, ResultSet set, Plate plate,
         IReadOnlyList<(LoadCombination Combination, Reacao.Solver.IResultState State)> quasi, IReadOnlyList<Node> nodes, double span, Func<int, double?> beams,
-        Func<string, Reacao.Solver.IResultState, (double Factor, double Moment)> cracking)
+        Func<string, Reacao.Solver.IResultState, (double Factor, double Early, double Moment)> cracking)
     {
         var criteria = Criteria(document);
         var creep = criteria.Creep;
         var lx = CantileverLength(document, plate) is { } overhang ? 2 * overhang : span;
         // Só com a relativa no critério, vale também a absoluta da tabela: 10 mm sob alvenaria, 25 mm sob divisória leve (ℓ/250).
         double? wallLimit = criteria.SlabWallDeflection is { } n ? Math.Min(lx / n, n > 250 ? 0.010 : 0.025) : null;
+        var limit = lx / criteria.SlabDeflection;
+        double early = 0;
         SlabServiceRow? worst = null;
         foreach (var (combination, state) in quasi)
         {
             Func<Node, double> Relative(Reacao.Solver.IResultState s) => SupportPlane(document, plate, s) is var support ? n => s.Displacement(n.Id).Uz - support(n.X, n.Y) : _ => 0;
             var w = Relative(state);
             var parts = Integral(document, plate, nodes, n => Math.Abs(w(n)));
-            var (factor, moment) = cracking(combination.Name, state);
+            var (factor, earlyFactor, moment) = cracking(combination.Name, state);
             var total = Total(parts, factor, creep, beams);
+            early = Math.Max(early, Total(parts, earlyFactor, creep, beams));
             double? late = null;
             if (wallLimit is not null)
             {
@@ -165,16 +179,16 @@ public static partial class SlabChecks
             }
 
             if (worst is null || total > worst.Deflection)
-                worst = new SlabServiceRow(plate.Id, plate.Name ?? "", lx, parts.Slab + parts.Beam, factor, creep, total, lx / criteria.SlabDeflection, moment, 0, 0, 0, 0, null)
-                { WallDeflection = late, WallLimit = wallLimit, Camber = criteria.SlabCamber ? BeamDeflection.Camber(total, lx / criteria.SlabDeflection, lx) : 0 };
+                worst = new SlabServiceRow(plate.Id, plate.Name ?? "", lx, parts.Slab + parts.Beam, factor, creep, total, limit, moment, 0, 0, 0, 0, null)
+                { WallDeflection = late, WallLimit = wallLimit, Camber = criteria.SlabCamber ? BeamDeflection.Camber(total, limit, lx) : 0 };
         }
 
-        return worst!;
+        return worst!.DeflectionOk && early - worst.Camber > limit ? worst with { EarlyCracking = early } : worst;
     }
 
     /// <summary>Texto curto da flecha e da fissura, com os limites (tela e memorial).</summary>
     public static string ServiceText(SlabServiceRow r) => string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
-        $"Flecha {r.Deflection * 1000:0.0} mm (limite {r.DeflectionLimit * 1000:0.0}, 17.3.2.1){(r.Camber > 0 ? $", com contraflecha de {r.Camber * 1000:0.#} mm" : "")}{(r.WallDeflection is { } p ? $"; depois da parede {p * 1000:0.0} mm (limite {r.WallLimit * 1000:0.0}, Tabela 13.3)" : "")}; fissura {r.Wk * 1000:0.00} mm (limite {r.WkLimit * 1000:0.0}, 17.3.3.2).");
+        $"Flecha {r.Deflection * 1000:0.0} mm (limite {r.DeflectionLimit * 1000:0.0}, 17.3.2.1){(r.Camber > 0 ? $", com contraflecha de {r.Camber * 1000:0.#} mm" : "")}{(r.EarlyCracking is { } early ? $"; se a laje fissurar com 2/3 de Mr, por retração ou carga de obra, até {early * 1000:0.0} mm (aviso)" : "")}{(r.WallDeflection is { } p ? $"; depois da parede {p * 1000:0.0} mm (limite {r.WallLimit * 1000:0.0}, Tabela 13.3)" : "")}; fissura {r.Wk * 1000:0.00} mm (limite {r.WkLimit * 1000:0.0}, 17.3.3.2).");
 
     /// <summary>
     /// Flecha (17.3.2.1, ℓx/250) e fissuras (17.3.3.2) das lajes nervuradas, treliçadas e de vigota, pela nervura mais
@@ -221,15 +235,16 @@ public static partial class SlabChecks
             IEnumerable<SlabPatch> Patches(string combination, Reacao.Solver.IResultState state) => gridNodes.Count > 0
                 ? ribIds!.Select(id => forces.Stations(id, combination)).SelectMany(st => st.Zip(st.Skip(1), (a, b) => new SlabPatch(b.X - a.X, topping * (a.My + b.My) / 2)))
                 : shells.Select(x => (x.Area, F: Along(state.Shell(x.Id), x, ribs))).Select(x => new SlabPatch(x.Area, x.F.Mx * s, x.F.My * s));
-            double Stiffness(double moment, bool _)
+            Func<double, bool, double> Stiffness(double fraction) => (moment, _) =>
             {
-                var st = BeamDeflection.TeeStiffness(s, hf, bw, h, d, moment > 0 ? asPos : Math.Max(row.AsNegative, 1e-6), moment, concrete, ecs, flangeCompressed: moment > 0);
+                var st = BeamDeflection.TeeStiffness(s, hf, bw, h, d, moment > 0 ? asPos : Math.Max(row.AsNegative, 1e-6), moment, concrete, ecs, flangeCompressed: moment > 0, fraction);
                 return st.EI / (ecs * st.Ic);
-            }
+            };
 
-            var critical = CriticalSection(document, plate, criteria);
+            var (critical, governing) = CriticalSection(document, plate, criteria);
             var worstDeflection = DeflectionOf(document, set, plate, qps, nodes, span, beams, (combination, state) =>
-                (SlabCracking.Factor(Patches(combination, state), Stiffness, 0, critical), MaxPositive(combination, state)));
+                (SlabCracking.Factor(Patches(combination, state), Stiffness(criteria.SlabCrackingMoment), 0, critical),
+                    SlabCracking.Factor(Patches(combination, state), Stiffness(EarlyFraction(criteria)), 0, governing), MaxPositive(combination, state)));
 
             // Fissura na nervura: σs no estádio II com a mesa comprimida; Acr = bw × (h − d + 7,5φ), sem passar da metade da altura.
             var (mf, wk) = (0.0, 0.0);

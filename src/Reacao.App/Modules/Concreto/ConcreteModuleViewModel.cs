@@ -175,6 +175,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _slabTwist = "";
     [ObservableProperty] private bool? _slabHinged = false;
     [ObservableProperty] private string _slabWallDeflection = "";
+    [ObservableProperty] private string _slabCrackingMoment = "";
     [ObservableProperty] private bool _slabCriticalSection;
     [ObservableProperty] private bool _rigorous;
     [ObservableProperty] private string _humidity = "70";
@@ -258,6 +259,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         LongTermAge = V(ConcreteCriteriaKeys.LongTermLoadingMonths) ?? "";
         SlabCriticalSection = V(ConcreteCriteriaKeys.SlabCriticalSection) == "true";
         FixedCreep = V(ConcreteCriteriaKeys.FixedCreep) ?? "";
+        SlabCrackingMoment = V(ConcreteCriteriaKeys.SlabCrackingMoment) ?? "";
         Redistribution = ByRole(ConcreteCriteriaKeys.Redistribution, columns: false) ?? "";
         StrutAngle = ByRole(ConcreteCriteriaKeys.StrutAngle, columns: false) ?? "";
         (Camber, SlabCamber) = (ByRole(ConcreteCriteriaKeys.Camber, columns: false) == "true", V(ConcreteCriteriaKeys.SlabCamber) == "true");
@@ -343,6 +345,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.SlabWallDeflection] = Text(Read(SlabWallDeflection)),
             [ConcreteCriteriaKeys.SlabCriticalSection] = SlabCriticalSection ? "true" : null,
             [ConcreteCriteriaKeys.FixedCreep] = Text(Read(FixedCreep)),
+            [ConcreteCriteriaKeys.SlabCrackingMoment] = Text(Read(SlabCrackingMoment)),
             [ConcreteCriteriaKeys.SlabCamber] = SlabCamber ? "true" : null,
             [ConcreteCriteriaKeys.SlabSpacingStep] = Text(Read(SlabStep, 0.01)),
             [ConcreteCriteriaKeys.SlabMinSpacing] = Text(Read(SlabMin, 0.01)),

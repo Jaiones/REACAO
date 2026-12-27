@@ -100,6 +100,8 @@
   "concreteModule.maxLayers.note": "Preference from 1 to 4: exceeded only when no chosen bar size fits.",
   "concreteModule.steelRatio": "Maximum steel ratio (% of Ac)",
   "concreteModule.steelRatio.note": "From 0.5 to 4 %. Above it the beam or column fails the \"Taxa de armadura do projeto\" check; the code limit still applies.",
+  "concreteModule.slabCracking": "Slab deflection: fraction of the cracking moment",
+  "concreteModule.slabCracking.note": "Empty = 1, the Mr of NBR 6118 (17.3.1). From 0.4 to 1: the slab cracks before the calculation says so, due to restrained shrinkage and construction loads. ACI 318-19 (24.2.3.5) uses 2/3, or 0.67. Also applies to ribbed slabs.",
   "concreteModule.slabCritical": "Slab deflection with the stiffness of the most cracked section in the whole slab",
   "concreteModule.slabCritical.note": "Off (default): each part of the slab has the stiffness of its own moment (Branson, 17.3.2.1.1), in both directions and faces. On: more severe, usually well above deflections measured on site.",
   "concreteModule.longTermAge": "Mean load age for deflection (months)",

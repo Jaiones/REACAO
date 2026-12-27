@@ -80,6 +80,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Flecha das lajes com a rigidez da seção mais fissurada na laje inteira, em vez de trecho a trecho.</summary>
     public bool SlabCriticalSection { get; init; }
 
+    /// <summary>Fração do momento de fissuração na flecha das lajes (<see cref="ConcreteCriteriaKeys.SlabCrackingMoment"/>).</summary>
+    public double SlabCrackingMoment { get; init; } = 1;
+
     /// <summary>Camadas preferidas nas vigas; nulo = sem preferência.</summary>
     public int? MaxLayers { get; init; }
 
@@ -207,6 +210,12 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             {
                 Redistribution = Number(ConcreteCriteriaKeys.Redistribution, redistribution) is >= 0.75 and <= 1 and var delta ? delta
                     : throw new FormatException($"\"{ConcreteCriteriaKeys.Redistribution}\" deve ir de 0,75 a 1 (14.6.4.3)."),
+            };
+        if (options.TryGetValue(ConcreteCriteriaKeys.SlabCrackingMoment, out var cracking))
+            c = c with
+            {
+                SlabCrackingMoment = Number(ConcreteCriteriaKeys.SlabCrackingMoment, cracking) is >= 0.4 and <= 1 and var fraction ? fraction
+                    : throw new FormatException($"\"{ConcreteCriteriaKeys.SlabCrackingMoment}\" deve ir de 0,4 a 1."),
             };
         double? Ratio(string key) => !options.TryGetValue(key, out var text) ? null
             : Number(key, text) is >= 100 and <= 5000 and var ratio ? ratio

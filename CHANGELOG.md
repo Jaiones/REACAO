@@ -230,6 +230,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Laje apoiada nas vigas sem continuidade, para todas em Concreto > Configurações > Análise ou por laje nas propriedades (formato 56; padrão contínua, sem mudança nos projetos antigos).
 - Cortante e torção das vigas pelo modelo de cálculo II (NBR 6118, 17.4.2.3), com o ângulo da biela de 30° a 45°, em Concreto > Configurações > Dimensionamento. Vazio segue o modelo I.
 - Redistribuição do momento negativo das vigas contínuas nos pilares internos (NBR 6118, 14.6.4.3), com δ de 0,75 a 1, em Concreto > Configurações > Dimensionamento. Vazio segue a análise elástica.
+- Laje que atende à flecha ganha um aviso, na tela e no memorial, quando passaria do limite se fissurasse com 2/3 do momento de fissuração. Essa fração também é critério, em Concreto > Configurações > Dimensionamento; vazio segue a NBR 6118.
 
 ### Assistente de IA
 

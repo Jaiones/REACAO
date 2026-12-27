@@ -69,6 +69,12 @@ public static class ConcreteCriteriaKeys
     /// <summary>"true" = a seção mais fissurada dá a rigidez da laje inteira na flecha; ausente = trecho a trecho.</summary>
     public const string SlabCriticalSection = "concrete.slab.criticalSection";
 
+    /// <summary>
+    /// Fração do momento de fissuração Mr na flecha das lajes, de 0,4 a 1: a laje fissura antes por retração impedida e pelas
+    /// cargas de obra (o ACI 318-19, 24.2.3.5, usa 2/3). Vazio = 1, a conta da NBR 6118:2023, 17.3.1.
+    /// </summary>
+    public const string SlabCrackingMoment = "concrete.slab.crackingMoment";
+
     /// <summary>αf da flecha diferida de vigas e lajes, de 0 a 5; ausente = 17.3.2.1.2 pela idade da carga.</summary>
     public const string FixedCreep = "concrete.fixedCreep";
 

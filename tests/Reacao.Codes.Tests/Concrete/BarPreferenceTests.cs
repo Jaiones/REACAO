@@ -120,6 +120,7 @@ public sealed class BarPreferenceTests
     [InlineData(ConcreteCriteriaKeys.SlabDeflection, "0")]
     [InlineData(ConcreteCriteriaKeys.LongTermLoadingMonths, "90")]
     [InlineData(ConcreteCriteriaKeys.FixedCreep, "-1")]
+    [InlineData(ConcreteCriteriaKeys.SlabCrackingMoment, "0.3")]
     [InlineData(ConcreteCriteriaKeys.StrutAngle, "25")]
     [InlineData(ConcreteCriteriaKeys.Redistribution, "0.7")]
     [InlineData(ConcreteCriteriaKeys.MaxSteelRatio, "5")]
