@@ -129,6 +129,8 @@ internal sealed class RebarWriter(Document doc)
             }
 
             Hold(target, created);
+            foreach (var (source, rebar) in kept.Concat(created).Where(k => k.Source.Count > 1))
+                RebarSheet.Try(_warnings, $"Armadura {source.Mark} {target.Name}, lugar das barras do conjunto", () => Spread(rebar, source));
             var heirs = RevitRebarHeirs.Match(ghosts.Select(g => g.Bar).ToList(), created.Select(c => c.Source).ToList());
             var alone = new List<(ElementId Id, string Mark)>();
             foreach (var ((id, bar), heir) in ghosts.Zip(heirs))
@@ -190,6 +192,14 @@ internal sealed class RebarWriter(Document doc)
             var aside = bar.Where(h => !h.Source.Stirrup && Distance(h.Rebar, h.Source) > 5 * millimeter).DistinctBy(h => h.Rebar.Id).ToList();
             if (aside.Count > 0)
                 _warnings.Add($"Armadura {bar.Key}: o traçado de {string.Join(", ", aside.Select(h => h.Source.Mark).Distinct())} saiu até {ModelReader.ToMeters(aside.Max(h => Distance(h.Rebar, h.Source))) * 1000:0} mm do lugar do Reação.");
+        }
+
+        foreach (var bar in _held.Where(h => h.Source.Places.Count > 0).DistinctBy(h => h.Rebar.Id).GroupBy(h => h.Host))
+        {
+            var off = bar.Select(h => (h.Source.Mark, Off: h.Source.Places.Select((p, i) => (Points: p, Axis: RebarSheet.Axis(h.Rebar, i + 1)))
+                .Max(p => p.Points.Max(q => p.Axis.Min(ModelWriter.Feet(q).DistanceTo))))).Where(h => h.Off > 5 * millimeter).ToList();
+            if (off.Count > 0)
+                _warnings.Add($"Armadura {bar.Key}: barras dos conjuntos {string.Join(", ", off.Select(o => o.Mark).Distinct())} saíram até {ModelReader.ToMeters(off.Max(o => o.Off)) * 1000:0} mm do lugar do Reação.");
         }
 
         return _warnings;
@@ -488,6 +498,30 @@ internal sealed class RebarWriter(Document doc)
         catch (Autodesk.Revit.Exceptions.ApplicationException)
         {
             return false;
+        }
+    }
+
+    /// <summary>Leva cada barra do conjunto ao lugar dela, quando elas não ficam em passo igual; sem lugares no pacote, volta ao passo.</summary>
+    private static void Spread(Rebar rebar, RevitRebar source)
+    {
+        using var layout = rebar.GetShapeDrivenAccessor();
+        for (var i = 1; i < rebar.NumberOfBarPositions; i++)
+        {
+            var move = Transform.Identity;
+            if (source.Places.Count > 0)
+            {
+                var step = layout.GetBarPositionTransform(i).Origin;
+                var from = source.Points.Select(p => new RevitPoint(p.X + ModelReader.ToMeters(step.X), p.Y + ModelReader.ToMeters(step.Y), p.Z + ModelReader.ToMeters(step.Z))).ToList();
+                var fit = RevitRebarFit.Between(from, source.Places[i - 1])!.Value.Move;
+                static XYZ Axis(RevitPoint p) => new(p.X, p.Y, p.Z);
+                (move.BasisX, move.BasisY, move.BasisZ, move.Origin) = (Axis(fit.X), Axis(fit.Y), Axis(fit.Z), ModelWriter.Feet(fit.Origin));
+            }
+
+            if (rebar.GetMovedBarTransform(i).AlmostEqual(move))
+                continue;
+            rebar.ResetMovedBarTransform(i);
+            if (!move.IsIdentity)
+                rebar.MoveBarInSet(i, move);
         }
     }
 

@@ -44,7 +44,8 @@ public static class RevitRebars
         var marks = BeamMarks(package, pieces.Where(p => !p.Column).Select(p => (p.Element, p.Bars)));
         return package with
         {
-            Rebars = [.. pieces.SelectMany(p => (p.Column ? p.Bars : Together([.. p.Bars.Select(b => b with { Mark = marks[(p.Element, KeyOf(b))] })])).Select(b => RebarOf(p.Element, b)))],
+            Rebars = [.. pieces.SelectMany(p => p.Column ? p.Bars.Select(b => RebarOf(p.Element, b))
+                : Gathered([.. Together([.. p.Bars.Select(b => b with { Mark = marks[(p.Element, KeyOf(b))] })]).Select(b => RebarOf(p.Element, b))]))],
             Warnings = without.Count == 0 ? package.Warnings
                 : [.. package.Warnings, $"Barras de concreto sem detalhamento, sem armadura no pacote: {string.Join(", ", without)}."],
         };
@@ -187,6 +188,52 @@ public static class RevitRebars
 
         return list;
     }
+
+    /// <summary>
+    /// Num conjunto só, as barras iguais da viga que cobrem o mesmo trecho e não ficam em passo igual: as costelas dos dois lados, viradas uma para a
+    /// outra, e as que desviam das barras do pilar. A folha desenha cada conjunto uma vez, com a quantidade dele, que é a do Revit.
+    /// </summary>
+    internal static List<RevitRebar> Gathered(IReadOnlyList<RevitRebar> sets)
+    {
+        const double Same = 0.05, Fits = 0.005, Step = 0.02;
+        var list = new List<List<RevitRebar>>();
+        foreach (var set in sets)
+        {
+            if (!set.Stirrup && list.Find(g => Alike(g[0], set)) is { } group)
+                group.Add(set);
+            else
+                list.Add([set]);
+        }
+
+        return [.. list.Select(g =>
+        {
+            if (g.Count == 1)
+                return g[0];
+            var places = g.SelectMany(BarsOf).Skip(1).ToList();
+            return g[0] with { Count = places.Count + 1, Spacing = Step, Direction = RevitRebarFit.Normal(g[0].Points), Places = places };
+        })];
+
+        // As de cima e as de baixo podem ter a mesma marca e são desenhos diferentes; a costela, sem camada, vale em qualquer altura.
+        bool Alike(RevitRebar a, RevitRebar b) => a.Bar == b.Bar && a.Mark == b.Mark && a.Layer == b.Layer && a.Diameter == b.Diameter && a.Steel == b.Steel
+            && (a.Layer == 0 || Math.Abs(HeightOf(a) - HeightOf(b)) < 0.10)
+            && Range(a, a) is var (from, to) && Range(b, a) is var (low, high) && Math.Max(Math.Abs(from - low), Math.Abs(to - high)) < Same
+            && BarsOf(b).All(bar => RevitRebarFit.Between(a.Points, bar) is { Off: < Fits });
+
+        static (RevitPoint First, RevitPoint Second) Longest(RevitRebar r) => r.Points.Zip(r.Points.Skip(1)).MaxBy(s => s.First.DistanceTo(s.Second));
+        static double HeightOf(RevitRebar r) => Longest(r) is var (a, b) ? (a.Z + b.Z) / 2 : 0;
+
+        // Do começo ao fim da barra, na direção do trecho mais comprido da primeira do grupo.
+        static (double From, double To) Range(RevitRebar r, RevitRebar first)
+        {
+            var (a, b) = Longest(first);
+            var length = a.DistanceTo(b);
+            var at = r.Points.Select(p => ((p.X - a.X) * (b.X - a.X) + (p.Y - a.Y) * (b.Y - a.Y) + (p.Z - a.Z) * (b.Z - a.Z)) / length).ToList();
+            return (at.Min(), at.Max());
+        }
+    }
+
+    private static IEnumerable<IReadOnlyList<RevitPoint>> BarsOf(RevitRebar r) => Enumerable.Range(0, r.Count)
+        .Select(i => (IReadOnlyList<RevitPoint>)[.. r.Points.Select(p => new RevitPoint(p.X + r.Direction.X * r.Spacing * i, p.Y + r.Direction.Y * r.Spacing * i, p.Z + r.Direction.Z * r.Spacing * i))]);
 
     private static RevitPoint PointOf(Vector3 v) => new(v.X, v.Y, v.Z);
 }
