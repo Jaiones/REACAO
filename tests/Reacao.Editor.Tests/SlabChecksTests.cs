@@ -883,6 +883,31 @@ public sealed class SlabChecksTests
         Assert.True(hole.Result.TauSdC1 / hole.Fsd > plain.Result.TauSdC1 / plain.Fsd); // mesmo esforço, perímetro menor
     }
 
+    [Fact]
+    public void Fire_uses_the_flat_and_the_ribbed_tables_and_never_passes_a_prestressed_slab()
+    {
+        // NBR 15200:2012, 8.2, TRRF de 60 min: lisa h 180; nervura de 10 cm em uma direção, c1 45 e capa 80.
+        static SlabFireRow Row(StructuralModel m)
+        {
+            m.SetDesignCriterion(new DesignCriterion("Concreto", MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = MemberRole.Beam })
+            { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.FireMinutes] = "60" } });
+            var set = Run(m);
+            return Assert.Single(SlabChecks.Fire(m, SlabChecks.Flexure(m, set), SlabChecks.Ribbed(m, set)));
+        }
+
+        var flat = Row(FlatSlab());
+        Assert.Equal(("lisa, sobre pilares", H, 0.180, false), (flat.Kind, flat.Height, flat.HeightNeeded, flat.Ok));
+        var ribbed = Row(RibbedOneWay());
+        Assert.Equal(("nervurada em uma direção", 0.05, 0.080, false), (ribbed.Kind, ribbed.Height, ribbed.HeightNeeded, ribbed.Ok));
+        Assert.Equal((0.10, 0.045), (ribbed.RibWidthNeeded!.Value, ribbed.C1Needed));
+        var hollow = RibbedOneWay();
+        hollow.SetPlate(hollow.Plates.Single() with { System = new SlabSystem(SlabType.HollowCore) { Direction = new Vector3(1, 0, 0), Product = "PA 15" } });
+        hollow.SetDesignCriterion(new DesignCriterion("Concreto", MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = MemberRole.Beam })
+        { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.FireMinutes] = "60" } });
+        var row = Assert.Single(SlabChecks.Fire(hollow, [], []));
+        Assert.True(!row.Ok && row.Error!.Contains("alveolar"));
+    }
+
     // Nervuras de 10 cm a cada 50 cm, h = 30 cm, mesa de 5 cm, 6 m biapoiadas.
     internal static StructuralModel RibbedOneWay()
     {

@@ -3,12 +3,18 @@
   <!-- Testes da interface: view-models sem tela e janela em headless (ADR 0020, decisão 6).
        xUnit v3 é exigido pelo Avalonia.Headless.XUnit 12; os demais projetos seguem em xUnit 2. -->
   <PropertyGroup>
+    <!-- O mesmo coletor do aplicativo (Reacao.App.csproj): os testes medem o que o usuário tem. -->
+    <ServerGarbageCollection>true</ServerGarbageCollection>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.LOHThreshold" Value="16777216" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Avalonia.Headless.XUnit" Version="12.2.1" />

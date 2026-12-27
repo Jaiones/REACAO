@@ -303,9 +303,9 @@ public static partial class SlabChecks
 
     /// <summary>
     /// δ/δel da verificação de flecha da viga de concreto (17.3.2.1: Branson ponderado e fluência dela), por barra, calculada
-    /// uma vez; nulo quando a viga não tem essa verificação.
+    /// uma vez; nulo quando a viga não tem essa verificação. Com <paramref name="immediate"/>, sem a fluência (só a fissuração).
     /// </summary>
-    internal static Func<int, double?> BeamCorrections(StructuralModel document, ResultSet set, ResultDesignForces? forces)
+    internal static Func<int, double?> BeamCorrections(StructuralModel document, ResultSet set, ResultDesignForces? forces, bool immediate = false)
     {
         var cache = new Dictionary<int, double?>();
         return id =>
@@ -319,7 +319,7 @@ public static partial class SlabChecks
                 var trail = new ConcreteMemberDesigner().Check(document, forces, [id]).FirstOrDefault()?.Checks.FirstOrDefault(c => c.Id == "FLECHA")?.Trail;
                 var symbols = trail is null ? [] : Flatten(trail).SelectMany(t => t.Symbols).ToList();
                 if (symbols.FirstOrDefault(x => x.Name == "δel")?.Value is > 0 and var el && symbols.FirstOrDefault(x => x.Name == "δ")?.Value is { } total)
-                    ratio = total / el;
+                    ratio = total / el / (immediate ? 1 + (symbols.FirstOrDefault(x => x.Name == "αf")?.Value ?? 0) : 1);
             }
             catch (Exception e) when (e is ArgumentException or KeyNotFoundException or InvalidOperationException)
             {

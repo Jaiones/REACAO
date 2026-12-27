@@ -199,7 +199,7 @@ public static class Nbr8800ColumnBase
         if (b.PlateThickness < tmin)
         {
             ok = false;
-            notes.Add("t_p < t_p,min (6.7.1.5-a).");
+            notes.Add("t_p < t_p,min (6.7.1.5-a; placa lisa: 6.7 não conta nervuras, que se verificam pelos elementos finitos da ligação genérica).");
         }
 
         if (dbmin > 0 && b.AnchorDiameter < dbmin)
@@ -292,7 +292,7 @@ public static class Nbr8800ColumnBase
             Id = "nbr8800.base.placacisalhamento",
             Title = "Placa de cisalhamento",
             Formula = "V_Rd = σ_c,Rd·(b_v − e_n)·b_h; t_pv,min = √(2·V_Sd·(b_v + e_n)/(b_h·f_y/γ_a1)); M_Sd = ½·σ_c,Rd·b_h·(b_v² − e_n²)",
-            Symbols = new[] { S("σ_c,Rd", sigma, "kN/m²", "6.6.5 com A_2/A_1 = 4"), S("b_v", depth, "m", "altura"), S("b_h", width, "m", "largura"), S("e_n", grout, "m", "argamassa"), S("t_pv,min", tmin, "m", "espessura mínima"), S("M_Sd", msd, "kN·m", "momento na solda") },
+            Symbols = new[] { S("V_Sd", Math.Abs(shear), "kN", "cortante"), S("σ_c,Rd", sigma, "kN/m²", "6.6.5 com A_2/A_1 = 4"), S("b_v", depth, "m", "altura"), S("b_h", width, "m", "largura"), S("e_n", grout, "m", "argamassa"), S("t_pv,min", tmin, "m", "espessura mínima"), S("M_Sd", msd, "kN·m", "momento na solda") },
             Value = vrd,
             Unit = "kN",
             Norm = Nbr8800.Ref("6.7.2.4"),

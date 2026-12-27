@@ -671,6 +671,32 @@ public static partial class ProjectMemorial
             });
         }
 
+        if (SlabChecks.Vibration(model, service, ribbed, set) is { Count: > 0 } floor)
+        {
+            tables.Add(new MemorialTable("Vibração dos pisos: frequência natural da laje com as vigas, com a massa da combinação frequente (23.3, Tabela 23.1)",
+                ["Laje", "Frequência (Hz)", "1,2·fcrit (Hz)", "Situação"],
+                floor.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), r.Error is null ? $"{(r.AtLeast ? "> " : "")}{N(r.Frequency, "0.0")}" : "", N(r.Limit, "0.0"),
+                    r.Error ?? (r.Ok ? "atende" : "NÃO ATENDE")]).ToList())
+            {
+                Failing = floor.Select((r, i) => (r, i)).Where(t => t.r.Error is null && !t.r.Ok).Select(t => t.i).ToHashSet(),
+                Pending = floor.Select((r, i) => (r, i)).Where(t => t.r.Error is not null).Select(t => t.i).ToHashSet(),
+            });
+        }
+
+        if (SlabChecks.Fire(model, flexure, ribbed) is { Count: > 0 } fire)
+        {
+            tables.Add(new MemorialTable($"Lajes em situação de incêndio: método tabular (ABNT NBR 15200:2012, 8.2), TRRF de {fire[0].Minutes} min",
+                ["Laje", "Tabela", "h ou capa / mínimo (mm)", "Nervura / mínimo (mm)", "c1 / mínimo (mm)", "Situação"],
+                fire.Select(r => (IReadOnlyList<string>)(r.Error is { } e ? [Slab(r.Plate, r.Name), "", "", "", "", e]
+                    : [Slab(r.Plate, r.Name), r.Kind, $"{N(r.Height * 1000, "0")} / {N(r.HeightNeeded * 1000, "0")}",
+                        r.RibWidth is { } bw ? $"{N(bw * 1000, "0")} / {N(r.RibWidthNeeded!.Value * 1000, "0")}" : "—",
+                        $"{N(r.C1 * 1000, "0.#")} / {N(r.C1Needed * 1000, "0.#")}", r.Ok ? "atende" : "NÃO ATENDE"])).ToList())
+            {
+                Failing = fire.Select((r, i) => (r, i)).Where(t => t.r.Error is null && !t.r.Ok).Select(t => t.i).ToHashSet(),
+                Pending = fire.Select((r, i) => (r, i)).Where(t => t.r.Error is not null).Select(t => t.i).ToHashSet(),
+            });
+        }
+
         if (prestressed.Count > 0)
         {
             static string Mpa(double kn) => N(kn / 1000, "0.00");

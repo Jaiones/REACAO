@@ -173,7 +173,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     {
         var d = h - edge;
         if (flange is null && DeepBeam(model, m, h, d).Simple)
-            return DeepBeamChecks(model, m, b, h, concrete, stations, forces);
+            return DeepBeamChecks(model, m, b, h, concrete, stations, forces) is var deepBeam && criteria.FireMinutes is { } required
+                ? deepBeam with { Notes = [.. deepBeam.Notes, FirePending(required, "viga-parede")] } : deepBeam;
         var ac = flange is null ? b * h : b * h + (flange.Width - b) * flange.Thickness;
         var maxAs = 0.04 * ac;
         var checks = new List<MemberCheck>();
@@ -286,6 +287,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             checks.Add(crack);
         else
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação frequente calculada: a abertura de fissuras (17.3.3) não foi verificada."));
+
+        if (criteria.FireMinutes is { } minutes)
+            checks.Add(BeamFire(model, m, b, BeamSteel(stations, 1, flange, b, h, d, edge, concrete), criteria, minutes, forces, stations.Select(s => s.Combination).Distinct()));
 
         notes.AddRange(Suspension(model, m, h, forces, checks));
         notes.AddRange(CoarseSlabMesh(model, m));
@@ -1058,6 +1062,19 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         }
 
         List<MemberCheck> checks = [worst];
+        if (criteria.FireMinutes is { } minutes && worstSteel is { } fireSteel && fireSteel <= 0.04 * ac * (1 + 1e-9))
+        {
+            var area = Math.Min(AutoColumnBars(b, h, circle, fireSteel, criteria)?.Area ?? fireSteel, 0.04 * ac);
+            var section = Section(b, h, edge, area, concrete, circle);
+            // Cada caso de momentos da combinação (o da análise e a envoltória mínima) entra como um esforço.
+            var efforts = demands.SelectMany(d => (d.Moments(area) ?? []).Select(k => (d.Combination, d.Nd,
+                ordered.First(c => c.Name == d.Combination).S.Max(f => gammaN * Math.Max(Math.Abs(f.My), Math.Abs(f.Mz))), k.Y, k.Z))).ToList();
+            var (fire, pending) = ColumnFireCheck(model, m, b, h, ac, Math.Max(leY, leZ), efforts, (n, y, z) => section.Utilization(n, y, z), fireSteel, criteria, minutes, circle);
+            if (fire is not null)
+                checks.Add(fire);
+            if (pending is not null)
+                notes.Add(pending);
+        }
         if (criteria.MaxSteelRatio is { } ratio && worstSteel is { } calculated)
             checks.Add(ProjectSteelRatio(calculated, ac, ratio, worst.Combination, worst.X, worst.Forces));
         if (!circle && Math.Max(b, h) >= 5 * Math.Min(b, h) - 1e-9)

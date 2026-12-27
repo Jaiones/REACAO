@@ -105,6 +105,74 @@ public class ColumnBaseDesignTests
         Assert.Equal(0.857, AnchorBreakout.Resistance(25e3, 0.40, 10, new TensionGroup(0.30, 0.20, 0.2, 100, 0.10)).Ecc, 3);
     }
 
+    /// <summary>
+    /// Pilar de dois U 203 × 17,1 em caixão com 50 mm de separação (galpão de Pinheiro, Estruturas metálicas, 2ª ed., 2005,
+    /// cap. 11: d = 203 e b_f = 164 mm): o gerador faz a base, e a 6.7 a monta como o I equivalente, d = altura do U,
+    /// b_f = 2·b_f,U + 50 mm, t_w = 2·t_w,U.
+    /// </summary>
+    [Fact]
+    public void Pilar_de_dois_U_em_caixao_ganha_base_como_I_equivalente()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var reference = new CatalogReference(ProfileCatalogs.Nbr15980.Name, "U 203 x 17,1") { Arrangement = "DoubleBox", Connection = "Battens", Data = new Dictionary<string, double> { ["Separation"] = 50 } };
+        var section = new Section("2U 203 x 17,1", 0.0044, 2.8e-5, 1.4e-5, 1e-7) { Profile = reference };
+        var n1 = model.AddNode(1, 0, 0, 0);
+        model.AddMember(new Member(1, n1, model.AddNode(2, 0, 0, 3), section, steel));
+        model.AddSupport(Support.Pinned(n1));
+        var c = Assert.IsType<ColumnBaseConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections));
+        Assert.True(ProfileCatalogs.Nbr15980.TryFind("U 203 x 17,1", out var u));
+        var b = ColumnBaseDesign.Build(model, c).Base!;
+        Assert.Equal(u["d"] / 1000, b.Depth, 9);
+        Assert.Equal((2 * u["bf"] + 50) / 1000, b.FlangeWidth, 9);
+        Assert.Equal(2 * u["tw"] / 1000, b.WebThickness, 9);
+        Assert.InRange(b.FlangeWidth, 0.160, 0.168);
+        Assert.Null(ColumnBaseDesign.Governing(model, new Forces(), c).Problem);
+        Assert.Contains(ConnectionTemplates.ToGeneric(model, c).Operations, o => o is PlateOperation);
+    }
+
+    /// <summary>
+    /// Base do galpão de Pinheiro (Estruturas metálicas, 2ª ed., 2005, cap. 11, p. 199 a 202): placa de 400 × 400 × 15 mm,
+    /// 4 chumbadores de 25 mm, f_ck 20 MPa, N 51,3 kN e M 44,9 kN·m no eixo forte, com nervuras de 9 × 200 mm. O pilar
+    /// de 2 U 203 vai como o I de dimensões vizinhas W 200 × 35,9 (os elementos finitos só montam perfil I). Lisa, 6.7
+    /// pede 44 mm; pelos elementos finitos (8.6b, deformação plástica até 5%) a placa de 15 mm passa, e as nervuras nos
+    /// planos das mesas, para fora das pontas, tiram quase toda a flexão dela.
+    /// </summary>
+    [Fact]
+    public void Placa_de_15_mm_com_nervuras_passa_pelos_elementos_finitos()
+    {
+        var model = new StructuralModel();
+        var w = ProfileCatalogs.All.First(x => x.TryFind("W 200 x 35,9", out _));
+        var section = new Section("W 200 x 35,9", 0.00457, 3.44e-5, 7.64e-6, 1.4e-7) { Profile = new CatalogReference(w.Name, "W 200 x 35,9") };
+        model.AddMember(new Member(1, model.AddNode(3, 0, 0, 0), model.AddNode(1, 0, 0, 3), section, SteelGrades.MR250.ToCoreMaterial()));
+        var c = new ColumnBaseConnection(1, 3, 1, 1, 4, 0.025, 0.05, 0.3, 0.015, "MR250", "ASTM A36", 20e3);
+        var (d, bf, _, tf, _) = ConnectionChecks.BaseShape(model.Members.First())!.Value;
+        var b = ColumnBaseDesign.Build(model, c).Base!;
+        Assert.InRange(Nbr8800ColumnBase.Check(b, 51.31, 44.94).MinPlateThickness, 0.040, 0.047);
+
+        var g = ConnectionTemplates.ToGeneric(model, c);
+        var ops = g.Operations.ToList();
+        const double t = 0.009, h = 0.2, gap = 0.002; // folga na ponta da mesa: encostada, a malha da nervura cai sobre a da mesa
+        foreach (var z in new[] { d / 2 - tf / 2, -d / 2 + tf / 2 })
+        {
+            foreach (var (v0, v1) in new[] { (bf / 2 + gap, b.Ly / 2), (-b.Ly / 2, -bf / 2 - gap) })
+            {
+                var rib = new PlateOperation(ops.Count + 10, [(0, v0), (h, v0), (h, v1), (0, v1)], t, "MR250", new PartPlacement(1, 0, 0, z - t / 2, PartPlane.XY));
+                ops.Add(rib);
+                ops.Add(new WeldOperation(ops.Count + 10, rib.Id, 1, false, new FilletWeld(0.005, h, 485e3)));
+                ops.Add(new WeldOperation(ops.Count + 10, rib.Id, 1, true, new FilletWeld(0.005, h, 485e3)));
+            }
+        }
+
+        var load = new[] { new MemberLoad(1, new Vector3(0, 0, -51.31), new Vector3(0, 44.94, 0)) };
+        var smooth = ConnectionFem.Plastic(model, g, load);
+        var ribbed = ConnectionFem.Plastic(model, new GenericConnection(g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, ops), load);
+        Assert.True(smooth.Ok && ribbed.Ok);
+        var (before, after) = (smooth.Parts.Single(p => p.Part == 1).PlasticStrain, ribbed.Parts.Single(p => p.Part == 1).PlasticStrain);
+        Assert.InRange(before, 0.001, 0.05);
+        Assert.True(after < before / 10, $"placa: {before:P2} lisa, {after:P2} com nervuras");
+    }
+
     [Fact]
     public void Com_a_fundacao_no_modelo_o_cone_e_verificado()
     {

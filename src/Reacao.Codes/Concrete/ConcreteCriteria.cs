@@ -36,6 +36,12 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Biela junto à estaca do bloco com a área no nível da armadura (<see cref="ConcreteCriteriaKeys.PileStrutSpread"/>).</summary>
     public bool PileStrutSpread { get; init; }
 
+    /// <summary>TRRF em minutos (<see cref="ConcreteCriteriaKeys.FireMinutes"/>); nulo = incêndio não verificado.</summary>
+    public int? FireMinutes { get; init; }
+
+    /// <summary>Frequência crítica do piso, Hz (<see cref="ConcreteCriteriaKeys.FloorFrequency"/>); nulo = vibração não verificada.</summary>
+    public double? FloorFrequency { get; init; }
+
     /// <summary>Bitolas das lajes, m, em ordem crescente (<see cref="ConcreteCriteriaKeys.SlabBarDiameters"/>).</summary>
     public IReadOnlyList<double> SlabBarDiameters { get; init; } = Detailing.SlabDetailing.Standard;
 
@@ -53,6 +59,15 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
 
     /// <summary>Comprimento comercial da barra, m (<see cref="ConcreteCriteriaKeys.StockLength"/>).</summary>
     public double StockLength { get; init; } = 12;
+
+    /// <summary>Múltiplo do comprimento das barras das vigas, m; 0 = medida exata (<see cref="ConcreteCriteriaKeys.BarLengthStep"/>).</summary>
+    public double BarLengthStep { get; init; }
+
+    /// <summary>Folga a partir da qual o negativo do vão vira uma barra por apoio, m; nulo = corrida (<see cref="ConcreteCriteriaKeys.SplitNegatives"/>).</summary>
+    public double? SplitNegatives { get; init; }
+
+    /// <summary>Barras de baixo da viga sem corte (<see cref="ConcreteCriteriaKeys.FullBottomBars"/>).</summary>
+    public bool FullBottomBars { get; init; }
 
     /// <summary>Alcance mínimo do negativo entre lajes, fração de lx (prática de projeto).</summary>
     public double SlabNegativeReach { get; init; } = 0.25;
@@ -205,6 +220,18 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             };
         if (options.TryGetValue(ConcreteCriteriaKeys.PileStrutSpread, out var ps))
             c = c with { PileStrutSpread = ps == "true" };
+        if (options.TryGetValue(ConcreteCriteriaKeys.FloorFrequency, out var floor))
+            c = c with
+            {
+                FloorFrequency = Number(ConcreteCriteriaKeys.FloorFrequency, floor) is >= 1 and <= 20 and var hz ? hz
+                    : throw new FormatException($"\"{ConcreteCriteriaKeys.FloorFrequency}\" deve ficar entre 1 e 20 Hz (NBR 6118, Tabela 23.1: de 3,5 a 8)."),
+            };
+        if (options.TryGetValue(ConcreteCriteriaKeys.FireMinutes, out var fire))
+            c = c with
+            {
+                FireMinutes = Fire.FireDesign.Times.Cast<int?>().FirstOrDefault(t => t == Number(ConcreteCriteriaKeys.FireMinutes, fire))
+                    ?? throw new FormatException($"\"{ConcreteCriteriaKeys.FireMinutes}\" deve ser 30, 60, 90, 120 ou 180 minutos (NBR 15200)."),
+            };
         if (options.TryGetValue(ConcreteCriteriaKeys.WindSoilIncrease, out var w))
         {
             var percent = Number(ConcreteCriteriaKeys.WindSoilIncrease, w);
@@ -253,6 +280,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
         c = c with
         {
             StockLength = Within(ConcreteCriteriaKeys.StockLength, 6, 15, c.StockLength),
+            BarLengthStep = Within(ConcreteCriteriaKeys.BarLengthStep, 0, 0.5, 0),
+            SplitNegatives = options.ContainsKey(ConcreteCriteriaKeys.SplitNegatives) ? Within(ConcreteCriteriaKeys.SplitNegatives, 0.1, 10, 0) : null,
+            FullBottomBars = options.TryGetValue(ConcreteCriteriaKeys.FullBottomBars, out var fb) && fb == "true",
             SlabNegativeReach = Within(ConcreteCriteriaKeys.SlabNegativeReach, 0.1, 0.5, c.SlabNegativeReach),
             SlabEdgeReach = Within(ConcreteCriteriaKeys.SlabEdgeReach, 0.1, 0.5, c.SlabEdgeReach),
         };

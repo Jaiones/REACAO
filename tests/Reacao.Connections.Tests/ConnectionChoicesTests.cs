@@ -225,6 +225,25 @@ public class ConnectionChoicesTests
     }
 
     /// <summary>
+    /// Diagonal de duas cantoneiras em Z entre os pórticos: nenhum modelo pronto a liga, e a proposta diz isso nas duas
+    /// pontas (antes a 2L pelos vértices da tesoura de Pinheiro também ficava assim, sem aviso).
+    /// </summary>
+    [Fact]
+    public void Diagonal_de_2L_em_Z_sem_modelo_avisa()
+    {
+        var model = TwoFrames();
+        var catalog = ProfileCatalogs.All.First(c => c.TryFind("L 50,80 x 6,35", out _));
+        var pair = new CatalogReference(catalog.Name, "L 50,80 x 6,35") { Arrangement = "DoubleStar", Connection = "BattenPlates", Data = new Dictionary<string, double> { ["Separation"] = 9.52 } };
+        model.AddMember(new Member(30, model.GetNode(1), model.GetNode(12), new Section("2L 50,80 x 6,35", 0.00118, 6e-7, 6e-7, 1e-8) { Profile = pair },
+            SteelGrades.MR250.ToCoreMaterial(), MemberBehavior.Truss));
+        var p = ConnectionChoices.Propose(model, new AxialForces(), cancel: TestContext.Current.CancellationToken);
+        var warned = p.Unresolved.Where(x => x.Member == 30).ToList();
+        Assert.Equal(new[] { 1, 12 }, warned.Select(x => x.Node).Order());
+        Assert.All(warned, u => Assert.Contains("pelos vértices", u.Reason, StringComparison.Ordinal));
+        Assert.DoesNotContain(p.Unresolved, x => x.Member is 1 or 11);
+    }
+
+    /// <summary>
     /// Viga contínua chegando na alma do pilar: não há modelo pronto rígido nessa face, e o motivo diz isso (antes repetia
     /// a recusa da primeira articulada; galeria do pórtico espacial, 26/12).
     /// </summary>

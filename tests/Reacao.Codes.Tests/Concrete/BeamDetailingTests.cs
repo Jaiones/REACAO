@@ -19,6 +19,17 @@ public class BeamDetailingTests
         BeamDetailing.Detail(L, 0.20, 0.50, 0.03, Envelope(), bottom, null, stirrups ?? new(0.005, 0.15), new ConcreteDesignParameters(30));
 
     [Fact]
+    public void Bottom_bars_run_uncut_when_asked()
+    {
+        // 90 kN·m no meio do vão: com 4 φ 16, parte das barras para onde o diagrama deixa de pedir (18.3.2.3).
+        BeamDetailingResult Run(bool full) => BeamDetailing.Detail(L, 0.20, 0.50, 0.03, Envelope(), new AdoptedBars(4, 0.016), null,
+            new(0.005, 0.15), new ConcreteDesignParameters(30), fullBottom: full);
+        Assert.Contains(Run(false).Bars, b => b.Bottom && b.Role == "cortada");
+        var bar = Assert.Single(Run(true).Bars, b => b.Bottom);
+        Assert.Equal((4, true, true), (bar.Quantity, bar.HookStart, bar.HookEnd));
+    }
+
+    [Fact]
     public void Bars_reach_the_far_face_of_the_end_column_and_the_anchorage_is_compared_with_it()
     {
         // Pilar 45 cm na direção da viga, centrado no nó, nas duas pontas: a barra corrida vai de −0,225 + 0,03 = −0,195 m
@@ -464,6 +475,80 @@ public class ConcreteBeamDetailTests
         Assert.All(bottom, y => Assert.All(columnY, c => Assert.True(Math.Abs(y - c) >= (0.016 + 0.0125) / 2 - 1e-4, $"{y} contra {c}")));
         var gap = Math.Max(Math.Max(0.020, 0.016), 1.2 * 0.019);
         Assert.All(bottom.Zip(bottom.Skip(1)), p => Assert.True(p.Second - p.First - 0.016 >= gap - 1e-9));
+    }
+
+    private const double L = 6, Q = 20;
+
+    // Biengastada de 6 m com 20 kN/m: M = qL²/12 = 60 kN·m nos apoios e 30 no meio (Martha, Análise de Estruturas, 2. ed.,
+    // 2017, cap. 8), 20 × 60, entre pilares de 45 cm centrados nos nós (a barra vai até −0,195 m).
+    private static BeamDetailingResult Fixed(double? split = null)
+    {
+        var envelope = Enumerable.Range(0, 25).Select(i => L * i / 24).Select(x => (x, m: Q * x * (L - x) / 2 - Q * L * L / 12))
+            .Select(p => new BeamEnvelopePoint(p.x, Math.Max(0, p.m), Math.Min(0, p.m), Math.Abs(Q * (L / 2 - p.x)))).ToList();
+        var column = new EndSupport(0.225, 0.225);
+        return BeamDetailing.Detail(L, 0.20, 0.60, 0.03, envelope, new AdoptedBars(4, 0.010), new AdoptedBars(3, 0.0125), new(0.005, 0.10),
+            new ConcreteDesignParameters(30), column, column, splitNegatives: split);
+    }
+
+    [Fact]
+    public void Top_bar_needed_only_in_part_at_a_wide_end_column_still_reaches_its_far_face()
+    {
+        // A 3ª barra é pedida só em parte no apoio (nenhum ponto a usa inteira): ancora a partir do pico, que é o próprio
+        // apoio, e chega com gancho à face de fora. Antes ela parava 10φ depois do nó, sem gancho, dentro do pilar de 45 cm.
+        var third = Assert.Single(Fixed().Bars, b => !b.Bottom && b.Role == "cortada");
+        Assert.Equal((true, true, -0.195, 6.195), (third.HookStart, third.HookEnd, Math.Round(third.Start, 6), Math.Round(third.End, 6)));
+    }
+
+    [Fact]
+    public void Top_bar_needed_at_both_supports_splits_in_two_when_the_gap_is_large_enough()
+    {
+        var split = Fixed(1.0).Bars.Where(b => !b.Bottom).ToList();
+        Assert.Equal(3, split.Count); // 2 corridas (porta-estribos) e uma por apoio
+        var (left, right) = (split[1], split[2]);
+        Assert.Equal((true, false, false, true), (left.HookStart, left.HookEnd, right.HookStart, right.HookEnd));
+        Assert.Equal(L, left.End + right.Start, 6); // simétrica
+        // 18.3.2.3, no diagrama decalado de aℓ: até ℓb do fim do pico no apoio (má aderência, 9.3.1) e 10φ além de onde as duas corridas bastam:
+        // 2 φ 12,5 resistem a 2,454 cm² · 43,48 · 0,9 · d = 53,6 kN·m (d = 55,9 cm).
+        var fctd = 0.7 * 0.3 * Math.Pow(30, 2.0 / 3) / 1.4 * 1000;
+        var lb = 0.0125 / 4 * (500_000 / 1.15) / (2.25 * 0.7 * fctd);
+        var two = 2 * Math.PI * 0.0125 * 0.0125 / 4 * 500_000 / 1.15 * 0.9 * (0.60 - 0.03 - 0.005 - 0.005);
+        var x0 = L / 2 - Math.Sqrt(L * L / 4 - (Q * L * L / 12 - two) * 2 / Q); // M(x0) = −two
+        var end = Fixed().Shift + Math.Max(lb, x0 + 10 * 0.0125);
+        Assert.InRange(left.End, end - L / 400, end + L / 400 + 0.05);
+        // Folga menor que a pedida: continua a barra corrida, como sem a opção.
+        Assert.Equal(Fixed().Bars, Fixed(right.Start - left.End + 0.01).Bars);
+    }
+
+    [Fact]
+    public void Free_ended_bars_extend_to_the_length_step()
+    {
+        // Mesma viga de dois vãos do teste da negativa única (R = 3qL/8, −90 kN·m no apoio; Martha, 2. ed., 2017).
+        var m = new Reacao.Core.Model.StructuralModel();
+        for (var i = 0; i < 3; i++) m.AddNode(i + 1, 6 * i, 0, 0);
+        void Criterion(params (string Key, string Value)[] options) => m.SetDesignCriterion(new("Vigas", Reacao.Core.Model.MaterialKind.CastInPlaceConcrete, new Reacao.Core.Model.MemberDesign { Role = Reacao.Core.Model.MemberRole.Beam })
+            { Options = options.ToDictionary(o => o.Key, o => o.Value) });
+        Criterion();
+        for (var i = 1; i <= 2; i++)
+            m.AddMember(new(i, m.GetNode(i), m.GetNode(i + 1), Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.50)),
+                Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30)))
+            { Design = new Reacao.Core.Model.MemberDesign { Role = Reacao.Core.Model.MemberRole.Beam }, Criterion = new Reacao.Core.Model.CriterionLink("Vigas") });
+        List<RebarPlacement> Bars() // forças novas a cada critério: o detalhe fica guardado por elas
+        {
+            var forces = new SpanForces((id, x) => id == 1 ? (45 - 20 * x, 45 * x - 10 * x * x) : (75 - 20 * x, 45 * (6 - x) - 10 * (6 - x) * (6 - x)));
+            return new[] { 1, 2 }.SelectMany(id => ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal)).ToList();
+        }
+
+        var exact = Bars();
+        Criterion((ConcreteCriteriaKeys.BarLengthStep, "0.05"));
+        var rounded = Bars();
+        Assert.Equal(exact.Count, rounded.Count);
+        static bool Free(RebarPlacement b) => b.Points.Count < 4; // reta ou com um gancho só
+        Assert.Contains(rounded, Free);
+        foreach (var (a, b) in exact.Zip(rounded))
+        {
+            var (before, after) = (ConcreteMemberDesigner.BarLength(a), ConcreteMemberDesigner.BarLength(b));
+            Assert.Equal(Free(a) ? Math.Ceiling(before / 0.05 - 1e-6) * 0.05 : before, after, 6);
+        }
     }
 
     [Fact]

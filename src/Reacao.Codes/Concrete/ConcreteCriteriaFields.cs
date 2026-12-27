@@ -27,6 +27,18 @@ public static class ConcreteCriteriaKeys
     /// <summary>Comprimento comercial da barra em m, de 6 a 15: a negativa única de dois vãos não passa dele; ausente = 12.</summary>
     public const string StockLength = "concrete.stockLength";
 
+    /// <summary>Múltiplo do comprimento das barras das vigas em m, até 0,5: a ponta livre se estende até ele; ausente = medida exata.</summary>
+    public const string BarLengthStep = "concrete.beam.barLengthStep";
+
+    /// <summary>
+    /// Menor folga em m entre as pontas dos negativos dos dois apoios de um vão para a barra virar uma por apoio, de 0,1
+    /// a 10; ausente = a barra necessária nos dois apoios corre o vão.
+    /// </summary>
+    public const string SplitNegatives = "concrete.beam.splitNegatives";
+
+    /// <summary>"true" = todas as barras de baixo da viga vão de apoio a apoio, sem corte pelo diagrama (18.3.2.3).</summary>
+    public const string FullBottomBars = "concrete.beam.fullBottomBars";
+
     /// <summary>Alcance mínimo do negativo entre duas lajes, em fração do maior lx, de 0,1 a 0,5; ausente = 0,25.</summary>
     public const string SlabNegativeReach = "concrete.slab.negativeReach";
 
@@ -119,6 +131,18 @@ public static class ConcreteCriteriaKeys
 
     /// <summary>"true" = biela junto à estaca do bloco com a área alargada a 45° até a armadura; ausente = a da cabeça da estaca.</summary>
     public const string PileStrutSpread = "concrete.pileStrutSpread";
+
+    /// <summary>
+    /// Tempo requerido de resistência ao fogo (TRRF), em minutos: 30, 60, 90, 120 ou 180. Vigas, pilares e lajes são verificados
+    /// pela NBR 15200; ausente = sem verificação de incêndio.
+    /// </summary>
+    public const string FireMinutes = "concrete.fireMinutes";
+
+    /// <summary>
+    /// Frequência crítica do uso do piso, em Hz (NBR 6118, Tabela 23.1). A frequência natural de cada laje, com as vigas, tem de
+    /// passar de 1,2 vez ela (23.3); ausente = sem verificação de vibração.
+    /// </summary>
+    public const string FloorFrequency = "concrete.floorFrequency";
 }
 
 /// <summary>
@@ -229,7 +253,25 @@ public static class ConcreteCriteriaFields
             new("Mede a tensão da biela junto à estaca no nível da armadura do bloco, com a área da estaca alargada a 45° (até 4 vezes) e braço de 0,85·d, como em Araújo (2021). Desligado: na cabeça da estaca, com a área dela. O limite da tensão é o mesmo da norma. Vale para todo o projeto e é lido do primeiro critério de concreto.",
                 "Measures the strut stress at the pile at the level of the cap reinforcement, with the pile area widened at 45° (up to 4 times) and a lever arm of 0.85·d, as in Araújo (2021). Off: at the pile head, with its own area. The stress limit is the code's in both cases. Project-wide, read from the first concrete criterion.",
                 new(Code, Edition, "22.3.2")));
-        var common = new[] { exposure, cover, rigorous, windSoil, pileStrut };
+        var fire = new CriteriaField(
+            ConcreteCriteriaKeys.FireMinutes,
+            new("Tempo exigido de resistência ao fogo (TRRF)", "Required fire resistance time", null),
+            CriteriaFieldKind.Number,
+            "min",
+            null,
+            new("30, 60, 90, 120 ou 180 minutos, conforme a NBR 14432 ou o corpo de bombeiros. Vazio: não verifica. Vigas e lajes pelas dimensões mínimas do método tabular; pilares pelo tempo de resistência do método analítico, com todas as faces expostas.",
+                "30, 60, 90, 120 or 180 minutes, from NBR 14432 or the fire authority. Empty: not checked. Beams and slabs by the minimum dimensions of the tabular method; columns by the resistance time of the analytical method, all faces exposed.",
+                new("ABNT NBR 15200", "2012", "8.2 e 8.3")));
+        var floor = new CriteriaField(
+            ConcreteCriteriaKeys.FloorFrequency,
+            new("Vibração do piso: frequência crítica", "Floor vibration: critical frequency", null),
+            CriteriaFieldKind.Number,
+            "Hz",
+            null,
+            new("Pelo uso do piso: academia e ginásio 8; dança ou concerto sem cadeiras fixas 7; passarela 4,5; escritório 4; concerto com cadeiras fixas 3,5. A frequência natural de cada laje deve passar de 1,2 vez esse valor. Vazio: não verifica. Vale para todas as lajes de concreto do projeto.",
+                "From the floor use: gym 8; dance or concert hall without fixed seats 7; footbridge 4.5; office 4; concert hall with fixed seats 3.5. The natural frequency of each slab must exceed 1.2 times this value. Empty: not checked. Applies to every concrete slab in the project.",
+                new("ABNT NBR 6118", "2023", "23.3 e Tabela 23.1")));
+        var common = new[] { exposure, cover, rigorous, windSoil, pileStrut, fire, floor };
         return role switch
         {
             MemberRole.Column => [.. common, Length(CriteriaKeys.BucklingY, "y"), Length(CriteriaKeys.BucklingZ, "z"), humidity, loadingAge, checkOnly],

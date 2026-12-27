@@ -52,6 +52,7 @@ public sealed partial class WindViewModel : Document
         Editions = [new("ABNT NBR 6123:2023", "NBR6123:2023"), new("ABNT NBR 6123:1988", "NBR6123:1988")];
         Categories = Enum.GetNames<TerrainCategory>().Select(c => new Choice<string>(l["wind.category." + c], c)).ToList();
         Classes = [new(l["wind.class.auto"], null), .. Enum.GetNames<BuildingClass>().Select(c => new Choice<string?>(l["wind.class." + c], c))];
+        DragModes = [new(l["wind.drag.faces"], false), new(l["wind.drag.global"], true)];
         Frictions = new[] { 0.0, 0.01, 0.02, 0.04 }.Select(f => new Choice<double>(l["wind.friction." + f.ToString("0.00", CultureInfo.InvariantCulture)], f)).ToList();
         Directions = new ObservableCollection<WindDirectionRow>(new[] { 0.0, 90, 180, 270 }.Select(a => new WindDirectionRow(a)));
     }
@@ -85,6 +86,27 @@ public sealed partial class WindViewModel : Document
 
     [ObservableProperty]
     private Choice<double>? _friction;
+
+    /// <summary>
+    /// Paredes pelas faces (Ce, padrão) ou pela força de arrasto global (Ca, 6.1.2), gravada em
+    /// <see cref="WindSettings.GlobalDrag"/> (formato 57); Ca vazio = Figura 4.
+    /// </summary>
+    public IReadOnlyList<Choice<bool>> DragModes { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasGlobalDrag))]
+    private Choice<bool>? _dragMode;
+
+    public bool HasGlobalDrag => DragMode?.Value == true;
+
+    [ObservableProperty]
+    private string _dragCaX = "";
+
+    [ObservableProperty]
+    private string _dragCaY = "";
+
+    [ObservableProperty]
+    private bool _highTurbulence;
 
     /// <summary>Casos com as forças de arrasto excêntricas (6.1.4), e+ e e−.</summary>
     [ObservableProperty]
@@ -209,6 +231,10 @@ public sealed partial class WindViewModel : Document
         Friction = Frictions.FirstOrDefault(x => Math.Abs(x.Value - cf) < 1e-9) ?? Frictions[^1];
         Eccentric = w.Eccentric;
         IsolatedFriction = w.IsolatedFriction is { } fi ? fi.ToString("0.0##", c) : "";
+        DragMode = DragModes[w.GlobalDrag is null ? 0 : 1];
+        DragCaX = w.GlobalDrag?.AlongX is { } cx ? cx.ToString("0.0##", c) : "";
+        DragCaY = w.GlobalDrag?.AlongY is { } cy ? cy.ToString("0.0##", c) : "";
+        HighTurbulence = w.GlobalDrag?.HighTurbulence == true;
         OpeningPanel = OpeningPanels.FirstOrDefault(x => x.Value == w.DominantOpening?.Panel) ?? OpeningPanels.FirstOrDefault();
         OpeningRatio = w.DominantOpening is { } o ? o.Ratio.ToString("0.##", c) : "";
         foreach (var row in Directions)
@@ -252,6 +278,14 @@ public sealed partial class WindViewModel : Document
             isolated = fi;
         }
 
+        WindGlobalDrag? drag = null;
+        if (HasGlobalDrag)
+        {
+            if (!Ca(DragCaX, out var cx) || !Ca(DragCaY, out var cy))
+                return Fail("wind.error.drag");
+            drag = new WindGlobalDrag(cx, cy, HighTurbulence);
+        }
+
         Reacao.Core.Model.WindDominantOpening? opening = null;
         if (OpeningPanel?.Value is { } panel)
         {
@@ -267,7 +301,19 @@ public sealed partial class WindViewModel : Document
             Friction = Friction is { } f && Math.Abs(f.Value - WindCaseGenerator.DefaultFriction) > 1e-9 ? f.Value : null, Eccentric = Eccentric,
             DominantOpening = opening,
             IsolatedFriction = isolated,
+            GlobalDrag = drag,
         };
+
+        static bool Ca(string text, out double? ca)
+        {
+            ca = null;
+            if (string.IsNullOrWhiteSpace(text))
+                return true;
+            if (!TryNumber(text, out var v) || !(v > 0 && v < 5))
+                return false;
+            ca = v;
+            return true;
+        }
 
         WindSettings? Fail(string key)
         {

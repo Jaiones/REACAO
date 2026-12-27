@@ -66,6 +66,8 @@ public readonly record struct EndSupport(double Outer, double Inner)
 /// Um tramo por barra do modelo, medido entre os nós. Num apoio extremo com pilar (startSupport e endSupport de Detail), a barra vai até a face de fora do pilar menos o cobrimento e a ancoragem é conferida
 /// com o trecho reto dentro dele; sem pilar, a ponta fica a um cobrimento do nó. crossBottom e crossTop descem a camada
 /// de cada face pelo φ da viga que a cruza nos nós (ConcreteMemberDesigner.CrossOffsets). Barras dobradas ficam fora.
+/// splitNegatives: a barra de cima necessária nos dois apoios vira uma por apoio quando sobra ao menos essa folga (m) entre
+/// as pontas, cada uma com a sua cobertura do diagrama (18.3.2.3); nulo = corrida. fullBottom: nenhuma barra de baixo é cortada.
 /// </summary>
 public static class BeamDetailing
 {
@@ -74,7 +76,7 @@ public static class BeamDetailing
     public static BeamDetailingResult Detail(double length, double b, double h, double cover, IReadOnlyList<BeamEnvelopePoint> envelope,
         AdoptedBars bottom, AdoptedBars? top, AdoptedStirrups stirrups, ConcreteDesignParameters concrete,
         EndSupport startSupport = default, EndSupport endSupport = default, double crossBottom = 0, double crossTop = 0, double aggregate = 0.019,
-        double? strutAngle = null)
+        double? strutAngle = null, double? splitNegatives = null, bool fullBottom = false)
     {
         if (!(length > 0 && b > 0 && h > 0 && cover > 0 && envelope.Count >= 2 && bottom.Count >= 2 && bottom.Diameter > 0 && stirrups.Diameter > 0
               && stirrups.Spacing > 0 && stirrups.Legs >= 2 && (top is null || (top.Count >= 2 && top.Diameter > 0))))
@@ -100,7 +102,7 @@ public static class BeamDetailing
         var asPos = Required(b, h, d, cover + stirrups.Diameter + bottom.Diameter / 2, mPosMax, concrete);
         checks.Add(new("AS_INFERIOR", "Armadura inferior adotada cobre a de flexão (já com a mínima)", "17.2.2 e 17.3.5.2", asPos * 1e4, bottom.Area * 1e4, "cm²",
             bottom.Area >= asPos - 1e-12));
-        var toSupports = Math.Max(2, (int)Math.Ceiling(bottom.Count * (mEnds > 0.5 * mPosMax ? 0.25 : 1.0 / 3) - 1e-9));
+        var toSupports = fullBottom ? bottom.Count : Math.Max(2, (int)Math.Ceiling(bottom.Count * (mEnds > 0.5 * mPosMax ? 0.25 : 1.0 / 3) - 1e-9));
         bars.AddRange(Face(true, bottom, toSupports, x => Shifted(points, x, shift, p => p.MPositive)));
 
         // Face superior: negativas cortadas, duas corridas (porta-estribos); sem negativo, 2 φ 8 construtivas.
@@ -191,13 +193,39 @@ public static class BeamDetailing
                     continue;
                 }
 
-                var full2 = Enumerable.Range(0, n + 1).Select(i => length * i / n).Where(x => moment(x) >= at).ToList();
-                var (a1, a2) = full2.Count > 0 ? (full2[0], full2[^1]) : (need[need.Count / 2], need[need.Count / 2]);
-                var start = Math.Min(need[0] - 10 * set.Diameter, a1 - lb);
-                var end = Math.Max(need[^1] + 10 * set.Diameter, a2 + lb);
+                var gap = isBottom || splitNegatives is null ? 0 : Enumerable.Range(1, need.Count - 1).FirstOrDefault(i => need[i] - need[i - 1] > 1.5 * length / n);
+                if (gap > 0 && Reach(need[..gap], at) is var left && Reach(need[gap..], at) is var right && right.Start - left.End >= splitNegatives - 1e-9)
+                {
+                    yield return Cut(left.Start, left.End);
+                    yield return Cut(right.Start, right.End);
+                }
+                else
+                {
+                    var (start, end) = Reach(need, at);
+                    yield return Cut(start, end);
+                }
+            }
+
+            // Pontas da barra que cobre um trecho do diagrama: ℓb do ponto em que ela é toda necessária, 10φ do ponto em que deixa de ser.
+            (double Start, double End) Reach(List<double> need, double at)
+            {
+                var full2 = need.Where(x => moment(x) >= at).ToList();
+                // Nenhum ponto pede a barra inteira: ela ancora a partir dos picos do trecho, que no negativo são os apoios.
+                if (full2.Count == 0)
+                {
+                    var peak = need.Max(moment);
+                    full2 = need.Where(x => moment(x) >= peak - 1e-9).ToList();
+                }
+
+                var (a1, a2) = (full2[0], full2[^1]);
+                return (Math.Min(need[0] - 10 * set.Diameter, a1 - lb), Math.Max(need[^1] + 10 * set.Diameter, a2 + lb));
+            }
+
+            DetailedBar Cut(double start, double end)
+            {
                 var (hookStart, hookEnd) = (start <= ends.Start, end >= ends.End);
                 (start, end) = (Math.Max(start, ends.Start), Math.Min(end, ends.End));
-                yield return new DetailedBar("", isBottom, 1, set.Diameter, start, end, hookStart, hookEnd,
+                return new DetailedBar("", isBottom, 1, set.Diameter, start, end, hookStart, hookEnd,
                     end - start + (hookStart ? hook : 0) + (hookEnd ? hook : 0), "cortada");
             }
         }

@@ -127,6 +127,12 @@ public static partial class ProjectMemorial
                 (g.Count() > done.Count ? $", {g.Count() - done.Count} não verificados" : string.Empty) + ".");
         }
 
+        // O que depende de um dado do critério não some do resumo quando o dado falta.
+        var (optional, fireEdition) = DesignCoverage.ConcreteOptional(document);
+        text.AddRange(optional.Select(o => "Não verificado: " + o));
+        if (fireEdition is not null)
+            text.Add(fireEdition);
+
         // Quadro curto da situação, antes de tudo: atende, atende com pendência, não atende e não verificado, por grupo.
         if (elements.Count > 0)
         {

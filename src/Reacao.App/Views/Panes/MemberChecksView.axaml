@@ -98,6 +98,34 @@
                   </DataGrid.Columns>
                 </DataGrid>
               </StackPanel>
+              <!-- Vibração: só aparece com a frequência crítica no critério. -->
+              <StackPanel DockPanel.Dock="Bottom" IsVisible="{Binding HasFloor}" x:CompileBindings="False" Margin="0,8,0,0">
+                <TextBlock Text="{l:Tr slabFloor.title}" Classes="text2" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" />
+                <DataGrid ItemsSource="{Binding FloorRows}" AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False"
+                          GridLinesVisibility="Horizontal" FontSize="12" RowHeight="24" MaxHeight="140">
+                  <DataGrid.Columns>
+                  <DataGridTextColumn Header="{l:Tr slab.col.slab}" Binding="{Binding Slab}" Width="*" />
+                  <DataGridTextColumn Header="{l:Tr slabFloor.col.frequency}" Binding="{Binding Frequency}" Width="*" />
+                  <DataGridTextColumn Header="{l:Tr slabFloor.col.limit}" Binding="{Binding Limit}" Width="*" />
+                  <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="1.6*" />
+                  </DataGrid.Columns>
+                </DataGrid>
+              </StackPanel>
+              <!-- Incêndio: só aparece com o TRRF no critério. -->
+              <StackPanel DockPanel.Dock="Bottom" IsVisible="{Binding HasFire}" x:CompileBindings="False" Margin="0,8,0,0">
+                <TextBlock Text="{l:Tr slabFire.title}" Classes="text2" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" />
+                <DataGrid ItemsSource="{Binding FireRows}" AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False"
+                          GridLinesVisibility="Horizontal" FontSize="12" RowHeight="24" MaxHeight="140">
+                  <DataGrid.Columns>
+                  <DataGridTextColumn Header="{l:Tr slab.col.slab}" Binding="{Binding Slab}" Width="*" />
+                  <DataGridTextColumn Header="{l:Tr slabFire.col.table}" Binding="{Binding Table}" Width="1.8*" />
+                  <DataGridTextColumn Header="{l:Tr slabFire.col.height}" Binding="{Binding Height}" Width="*" />
+                  <DataGridTextColumn Header="{l:Tr slabFire.col.rib}" Binding="{Binding Rib}" Width="*" />
+                  <DataGridTextColumn Header="{l:Tr slabFire.col.c1}" Binding="{Binding C1}" Width="*" />
+                  <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="1.2*" />
+                  </DataGrid.Columns>
+                </DataGrid>
+              </StackPanel>
               <!-- Lajes protendidas: só aparece quando há laje com cabos. -->
               <StackPanel DockPanel.Dock="Bottom" IsVisible="{Binding HasPrestress}" x:CompileBindings="False" Margin="0,8,0,0">
                 <TextBlock Text="{l:Tr slabPrestress.title}" Classes="text2" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" />

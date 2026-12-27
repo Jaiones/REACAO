@@ -1,0 +1,127 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Sections;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Fire;
+using Reacao.Codes.Design;
+using Reacao.Core.Model;
+
+namespace Reacao.Codes.Tests.Concrete;
+
+/// <summary>
+/// Situação de incêndio (ABNT NBR 15200:2012). Edifício residencial de três pavimentos da monografia de Camila (UFMG, 2022,
+/// "TCC - Camila", repositorio.ufmg.br/handle/1843/48512), itens 7.2 a 7.4, p. 39 a 42; e o pilar P5 de Almeida (UFU, 2018,
+/// repositorio.ufu.br/handle/123456789/21887), p. 49 e 50.
+/// </summary>
+public sealed class FireDesignTests
+{
+    [Theory] // Tabela 16, p. 42: c1 mínimo por interpolação, TRRF de 30 min.
+    [InlineData(0.15, true, 12.4)]  // V1 e V6
+    [InlineData(0.12, true, 13.5)]  // V2 e V7
+    [InlineData(0.20, false, 15.0)] // V3 e V8
+    [InlineData(0.15, false, 16.3)] // V4 e V5
+    [InlineData(0.12, false, 20.0)] // V9
+    public void Beam_axis_distance_follows_the_published_building(double b, bool continuous, double c1)
+    {
+        Assert.Equal(c1, FireDesign.Beam(30, b, continuous, singleLayer: false).C1 * 1000, 0.051);
+        // Barra de canto de camada única em viga estreita: mais 10 mm. Folga de armadura: até 24,5 − 35·0,7·0,7 = 7,35 mm a menos.
+        var corner = FireDesign.Beam(30, b, continuous, singleLayer: true).C1 * 1000 - c1;
+        Assert.Equal(continuous || b <= 0.16 ? 10 : 0, corner, 0.051);
+        Assert.Equal(7.35, c1 - FireDesign.Beam(30, b, continuous, false, 0.5).C1 * 1000, 0.051);
+    }
+
+    [Theory] // P. 39 e 40: até que tempo cada laje de 10 cm atende (a altura limita a 90 min; o c1, ao tempo da coluna).
+    [InlineData(1.4, 22.5, 120)] // L1
+    [InlineData(2.4, 24.0, 60)]  // L2
+    [InlineData(1.1, 22.5, 120)] // L3
+    [InlineData(2.0, 22.5, 90)]  // L4
+    public void Slab_time_follows_the_published_building(double ratio, double c1, int minutes)
+    {
+        Assert.Equal(minutes, FireDesign.Times.Last(t => FireDesign.Slab(t, FireSlab.TwoWay, ratio).C1 * 1000 <= c1));
+        Assert.Equal(90, FireDesign.Times.Last(t => FireDesign.Slab(t, FireSlab.TwoWay, ratio).Height <= 0.10));
+    }
+
+    [Fact]
+    public void Column_time_follows_the_published_terms()
+    {
+        // P5, 15 × 30, c1 = 40 mm, ℓe,fi = 3 m, Rμ = 76,9 e 70,1: Ra = 16, Rl = 19,2, Rb = 0 (o autor zerou, porque b' = 180
+        // não chega a 190) e Rn = 0 dão 106 e 95 min. Aqui o pilar sai fora do alcance do método, em vez de um tempo.
+        foreach (var (rMu, minutes) in new[] { (76.9, 106), (70.1, 95) })
+        {
+            var r = FireDesign.Column(1 - rMu / 83, 0.040, 3, 0.045, 0.15, 0.30, 4, 0.007 * 0.045, 0);
+            Assert.Equal((rMu, 16.0, 19.2, 0.0), (Math.Round(r.Rmu, 1), Math.Round(r.Ra, 1), Math.Round(r.Rl, 1), r.Rn));
+            Assert.Equal(minutes, 120 * Math.Pow((r.Rmu + r.Ra + r.Rl) / 120, 1.8), 0.5);
+            Assert.Contains("190", r.OutOfRange);
+        }
+
+        // 30 × 40 com 8 barras: b' = 2·1200/70 = 34,3 cm. 41,5 + 9,6 + 19,2 + 30,9 + 12 = 113,2: TRF = 120·0,943^1,8 = 108 min.
+        var ok = FireDesign.Column(0.5, 0.036, 3, 0.12, 0.30, 0.40, 8, 0.0016, 0.02);
+        Assert.Null(ok.OutOfRange);
+        Assert.Equal(108, ok.Minutes, 0.5);
+        Assert.NotNull(FireDesign.Column(0.5, 0.036, 3, 0.12, 0.30, 0.40, 8, 0.0016, 0.05).OutOfRange); // e > 0,15·b
+        Assert.NotNull(FireDesign.Column(0.5, 0.036, 6.5, 0.12, 0.30, 0.40, 8, 0.0016, 0.02).OutOfRange);
+    }
+
+    private sealed class Forces(SectionForces[] stations) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => stations;
+    }
+
+    private static MemberCheckResult Check(MemberRole role, double b, double h, string? minutes, double height, params SectionForces[] stations)
+    {
+        var m = new StructuralModel();
+        m.SetDesignCriterion(new DesignCriterion("Concreto", MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = role })
+        { Options = minutes is null ? new Dictionary<string, string>() : new Dictionary<string, string> { [ConcreteCriteriaKeys.FireMinutes] = minutes } });
+        var (start, end) = (m.AddNode(1, 0, 0, 0), role == MemberRole.Column ? m.AddNode(2, 0, 0, height) : m.AddNode(2, height, 0, 0));
+        m.AddSupport(Support.Fixed(start));
+        m.AddSupport(Support.Fixed(end));
+        m.AddMember(new Member(1, start, end, new RectangleSection(b, h).ToCoreSection(), Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial())
+        { Design = new MemberDesign { Role = role }, Criterion = new CriterionLink("Concreto") });
+        return Assert.Single(new ConcreteMemberDesigner().Check(m, new Forces(stations)));
+    }
+
+    private static double S(MemberCheck c, string name) => c.Trail.Symbols.Single(x => x.Name == name).Value;
+
+    [Fact]
+    public void Beam_is_checked_only_with_the_time_in_the_criterion_and_by_its_own_continuity()
+    {
+        SectionForces[] simple = [new(0, 0, 0, 60, 0, 0, 0), new(2.5, 0, 0, 0, 0, 75, 0), new(5, 0, 0, -60, 0, 0, 0)];
+        SectionForces[] framed = [new(0, 0, 0, 60, 0, -50, 0), new(2.5, 0, 0, 0, 0, 40, 0), new(5, 0, 0, -60, 0, -50, 0)];
+        Assert.DoesNotContain(Check(MemberRole.Beam, 0.15, 0.50, null, 5, simple).Checks, c => c.Id == "INCENDIO");
+        // CAA II: c1 = 30 + 5 + φ/2. Com 60 min e 15 cm, a biapoiada pede perto de 46 mm (com a barra de canto) e a contínua, perto de 30.
+        var one = Check(MemberRole.Beam, 0.15, 0.50, "60", 5, simple).Checks.Single(c => c.Id == "INCENDIO");
+        var many = Check(MemberRole.Beam, 0.15, 0.50, "60", 5, framed).Checks.Single(c => c.Id == "INCENDIO");
+        Assert.True(one.Ok && many.Ok);
+        Assert.False(Check(MemberRole.Beam, 0.15, 0.50, "90", 5, simple).Checks.Single(c => c.Id == "INCENDIO").Ok); // 57 mm mais o canto
+        Assert.InRange(S(one, "c1,mín"), 36.25 + 10 - 7.35 - 0.01, 46.26);
+        Assert.InRange(S(many, "c1,mín"), 19.43 + 10 - 7.35 - 0.01, 29.43);
+        Assert.True(Check(MemberRole.Beam, 0.10, 0.50, "60", 5, framed).Checks.Single(c => c.Id == "INCENDIO") is { Ok: false } narrow && S(narrow, "bmín") == 120);
+    }
+
+    [Fact]
+    public void Column_time_falls_with_the_load_and_what_the_method_does_not_cover_stays_pending()
+    {
+        MemberCheckResult Column(double b, double h, double n, double my = 0) =>
+            Check(MemberRole.Column, b, h, "60", 3, new(0, -n, 0, 0, 0, my, 0), new(3, -n, 0, 0, 0, my, 0));
+        var (light, heavy) = (Column(0.30, 0.30, 600).Checks.Single(c => c.Id == "INCENDIO"), Column(0.30, 0.30, 1200).Checks.Single(c => c.Id == "INCENDIO"));
+        // Mesmas barras mínimas e momento mínimo proporcional à normal: μ dobra com a carga.
+        Assert.Equal(2 * S(light, "μfi"), S(heavy, "μfi"), 0.002);
+        // Ordem de grandeza por fora: μ = 0,7·600/(NRd com e mínima) com NRd entre 0,6 e 1,0 de 0,85·fcd·Ac + As·fyd ≈ 2000 kN.
+        Assert.InRange(S(light, "μfi"), 0.7 * 600 / 2000, 0.7 * 600 / 1200);
+        Assert.True(light.Ok && S(light, "TRF") > S(heavy, "TRF"));
+        Assert.Equal(S(light, "TRF"), 120 * Math.Pow((S(light, "Rμ") + S(light, "Ra") + S(light, "Rl") + S(light, "Rb") + S(light, "Rn")) / 120, 1.8), 9);
+
+        foreach (var (r, why) in new[] { (Column(0.14, 0.30, 200), "190 mm"), (Column(0.30, 0.30, 600, 60), "excentricidade"), (Column(0.20, 1.20, 600), "pilar-parede") })
+        {
+            Assert.DoesNotContain(r.Checks, c => c.Id == "INCENDIO");
+            Assert.Contains(r.Notes, n => PendingChecks.IsPending(n) && n.Id == PendingChecks.Fire && n.Message.Contains(why));
+        }
+    }
+
+    [Fact]
+    public void Time_outside_the_tables_is_refused()
+    {
+        Assert.Throws<FormatException>(() => ConcreteCriteria.FromOptions(new Dictionary<string, string> { [ConcreteCriteriaKeys.FireMinutes] = "45" }));
+        Assert.Equal(120, ConcreteCriteria.FromOptions(new Dictionary<string, string> { [ConcreteCriteriaKeys.FireMinutes] = "120" }).FireMinutes);
+    }
+}

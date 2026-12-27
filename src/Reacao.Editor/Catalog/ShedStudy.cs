@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Reacao.Codes.Design;
 using Reacao.Connections.Design;
 using Reacao.Connections.Model;
@@ -32,16 +33,24 @@ public static class ShedStudy
     public static IReadOnlyList<ShedOption> Run(IReadOnlyList<ShedCandidate> candidates, int keep = 3, IProgress<string>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        var options = new List<ShedOption>();
-        foreach (var c in candidates)
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            progress?.Report(c.Label);
-            if (Close(c, cancellationToken) is { } option)
-                options.Add(option);
+            // As variantes não dependem umas das outras, e cada uma sozinha usa menos de dois núcleos. Três por vez, no máximo:
+            // cada uma guarda o resultado inteiro do galpão dela.
+            return Partitioner.Create(candidates, EnumerablePartitionerOptions.NoBuffering).AsParallel().AsOrdered()
+                .WithDegreeOfParallelism(Math.Clamp(Environment.ProcessorCount - 1, 1, 3)).WithCancellation(cancellationToken)
+                .Select(c =>
+                {
+                    progress?.Report(c.Label);
+                    return Close(c, cancellationToken);
+                }).OfType<ShedOption>().OrderBy(o => o.Rate).Take(keep).ToList();
         }
-
-        return options.OrderBy(o => o.Rate).Take(keep).ToList();
+        catch (AggregateException e)
+        {
+            // A falha sai como sairia de uma variante por vez.
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerExceptions[0]);
+            throw;
+        }
     }
 
     /// <summary>Troca pelo mais leve e verificação final de uma variante; nulo quando alguma barra não atende.</summary>
