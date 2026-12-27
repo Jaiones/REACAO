@@ -30,9 +30,11 @@ public sealed class ShedGeneratorTests
     {
         var d = Proposal.Create(ModelDocument.Empty(), "teste", "", [Shed(bays)]).Preview;
         int f = bays + 1, n = 2;
+        // Pórticos com pé de X (os dos módulos das pontas): os dois pilares se dividem 5 cm acima da base.
+        var braced = Math.Min(f, 4);
 
-        Assert.Equal(f * (2 * n + 3), d.Nodes.Count);
-        Assert.Equal(2 * f, Count(d, MemberRole.Column));
+        Assert.Equal(f * (2 * n + 3) + 2 * braced, d.Nodes.Count);
+        Assert.Equal(2 * f + 2 * braced, Count(d, MemberRole.Column));
         Assert.Equal(2 * n * f, Count(d, MemberRole.Beam));
         Assert.Equal((2 * n + 1) * bays, Count(d, MemberRole.Purlin));
         Assert.Equal(ends * (4 * n + 4), Count(d, MemberRole.Tie));

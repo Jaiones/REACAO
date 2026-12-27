@@ -94,6 +94,28 @@ public sealed class GeneratorPropertyTests(ITestOutputHelper output)
             $"tesoura {pattern} {naves}×{span} m, módulos {string.Join("+", bays)}, {eave}/{ridge} m, altura {depth}, terças {purlins}, longarinas {girts}, oitão {gable}, uma água {mono}");
     }
 
+    // O X de parede (e da fila do meio) chega a um nó do pilar 5 cm acima da base: no nível da placa não cabem a arruela e a
+    // porca do tirante (relato da frente Ligações, 27/12).
+    [Fact]
+    public void X_de_parede_chega_acima_da_placa_de_base()
+    {
+        foreach (var make in new Func<int, (ModelDocument Doc, double X, double Y, bool Sides, string Text)>[] { Shed, RoofTruss })
+            for (var seed = First; seed < First + Seeds; seed++)
+            {
+                var (doc, _, _, _, text) = make(seed);
+                var walls = doc.Members.Values.Where(m => m.Design?.Role == MemberRole.Tie && Math.Abs(m.Start.X - m.End.X) < 1e-6
+                    && Math.Min(m.Start.Z, m.End.Z) < 1).ToList();
+                Assert.True(walls.Count > 0, text);
+                foreach (var m in walls)
+                {
+                    var foot = m.Start.Z < m.End.Z ? m.Start : m.End;
+                    Assert.True(Math.Abs(foot.Z - GeneratorEdits.BraceFoot) < 1e-9, $"{text}: X {m.Id} com pé em z = {foot.Z}");
+                    Assert.True(doc.Members.Values.Count(c => c.Design?.Role == MemberRole.Column && (c.Start.Id == foot.Id || c.End.Id == foot.Id)) == 2,
+                        $"{text}: pé do X {m.Id} fora de um nó do pilar");
+                }
+            }
+    }
+
     [Fact]
     public void Galpao_sorteado() => Each(Shed);
 
