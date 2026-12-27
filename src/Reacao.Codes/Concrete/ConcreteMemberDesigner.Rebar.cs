@@ -729,7 +729,7 @@ public sealed partial class ConcreteMemberDesigner
         {
             var shear = BeamShear.Design(b, d, Math.Abs(v), concrete, detail.StrutAngle);
             var sMax = Math.Abs(v) <= 0.67 * shear.VRd2 ? Math.Min(0.6 * d, 0.300) : Math.Min(0.3 * d, 0.200);
-            var s = Math.Min(sMax, legs * Math.PI * t * t / 4 / (shear.AswPerS + legs * detail.Torsion.A90PerS));
+            var s = Math.Min(sMax, legs * Math.PI * t * t / 4 / shear.Hoops(legs, detail.Torsion.A90PerS));
             return detail.StirrupSpacing.Round(s);
         }
 

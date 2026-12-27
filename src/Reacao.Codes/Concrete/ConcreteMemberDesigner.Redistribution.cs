@@ -4,7 +4,8 @@ using Reacao.Core.Model;
 
 namespace Reacao.Codes.Concrete;
 
-// Redistribuição dos momentos negativos das vigas contínuas nos pilares (NBR 6118:2023, 14.6.4.3), com o δ do critério.
+// Redistribuição dos momentos negativos das vigas contínuas nos pilares (NBR 6118:2023, 14.6.4.3), com o δ do critério, e o
+// piso do momento positivo da viga contínua sobre apoios simples (14.6.6.1 a).
 public sealed partial class ConcreteMemberDesigner
 {
     // Vão entre dois apoios (pilar, apoio ou fim da linha), no sentido da barra, que pode ter várias barras: um nó de viga transversal não corta o vão.
@@ -19,6 +20,92 @@ public sealed partial class ConcreteMemberDesigner
     /// shortcut: a normal dos pilares e a carga nas fundações ficam as da análise elástica; a reação muda de ΔM/ℓ.
     /// </summary>
     private static (List<(string Combination, IReadOnlyList<SectionForces> Stations)> Lists, double Delta) UltimateStations(
+        StructuralModel model, Member m, IDesignForces forces, IEnumerable<string> combinations, ConcreteCriteria criteria)
+    {
+        var (lists, delta) = Redistributed(model, m, forces, combinations, criteria);
+        // O piso entra como outra lista da mesma combinação: o negativo da análise continua valendo na mesma seção.
+        if (SimpleSpan(model, m) is { } span)
+            lists = [.. lists, .. lists.Select(l => (l.Combination, Stations: PositiveFloor(m, span, forces, l))).Where(l => l.Stations.Count > 0)];
+        return (lists, delta);
+    }
+
+    // Trechos do vão com a posição do começo e o sentido, quando os dois apoios são simples (sem pilar), e quais são internos.
+    private sealed record SimpleSpanData(IReadOnlyList<(Member Member, double From, bool Along)> Pieces, double Length, bool FixFrom, bool FixTo);
+
+    private static SimpleSpanData? SimpleSpan(StructuralModel model, Member m)
+    {
+        if (SpanOf(model, m) is not { FreeEnd: false } span || !Simple(span.From) || !Simple(span.To))
+            return null;
+        var (pieces, node, at) = (new List<(Member, double, bool)>(), span.From, 0.0);
+        // Do apoio From, a barra que segue para dentro do vão: anda de m até ele e volta.
+        var current = m;
+        for (var n = m.Start; !ReferenceEquals(n, span.From);)
+        {
+            current = model.GetMember(ContinuesAt(model, current, n)!.Value);
+            n = current.Start == n ? current.End : current.Start;
+        }
+
+        var (first, last) = (current, current);
+        while (true)
+        {
+            var along = current.Start == node;
+            pieces.Add((current, at, along));
+            at += current.Length;
+            (node, last) = (along ? current.End : current.Start, current);
+            if (ReferenceEquals(node, span.To))
+                break;
+            current = model.GetMember(ContinuesAt(model, current, node)!.Value);
+        }
+
+        // Rótula no meio do vão ou viga sobre solo: a reta de Mohr não vale.
+        if (pieces.Any(p => p.Item1.Foundation is { IsActive: true }
+                || new[] { p.Item1.Start, p.Item1.End }.Any(n => !ReferenceEquals(n, span.From) && !ReferenceEquals(n, span.To) && !Rigid(p.Item1, n))))
+            return null;
+        var (from, to) = (Interior(first, span.From), Interior(last, span.To));
+        return from || to ? new(pieces, at, from, to) : null;
+
+        // shortcut: apoio elástico (viga sobre solo ou sobre mola) fica fora do piso; o recalque muda o momento de engastamento.
+        bool Simple(Node n) => model.GetSupport(n.Id) is { } s && s.Fixes[2]
+            && !model.Members.Any(o => (o.Start == n || o.End == n) && model.EffectiveDesign(o).Role == MemberRole.Column);
+        // Apoio interno: a viga segue rígida dos dois lados até outro apoio. Rótula no apoio e balanço vizinho não engastam.
+        bool Interior(Member k, Node n) => ContinuesAt(model, k, n) is { } id && model.GetMember(id) is var next && SpanOf(model, next) is { FreeEnd: false }
+            && Rigid(k, n) && Rigid(next, n);
+        static bool Rigid(Member k, Node n) => double.IsPositiveInfinity((k.Start == n ? k.ConnectionAtStart : k.ConnectionAtEnd).My);
+    }
+
+    /// <summary>
+    /// Momento positivo não menor que o do vão com engastamento perfeito nos apoios internos (14.6.6.1 a). Sai das próprias
+    /// seções: soma ao diagrama a reta que zera a rotação nesses apoios (analogia de Mohr, EI constante no vão).
+    /// </summary>
+    private static List<SectionForces> PositiveFloor(Member m, SimpleSpanData span, IDesignForces forces, (string Combination, IReadOnlyList<SectionForces> Stations) list)
+    {
+        var points = span.Pieces.SelectMany(p => forces.Stations(p.Member.Id, list.Combination)
+            .Select(f => (X: p.From + (p.Along ? f.X : p.Member.Length - f.X), f.My))).OrderBy(p => p.X).ToList();
+        // a = ∫M·(1 − x/ℓ)dx e b = ∫M·(x/ℓ)dx, proporcionais às rotações nas pontas.
+        var (a, b, l) = (0.0, 0.0, span.Length);
+        for (var i = 1; i < points.Count; i++)
+        {
+            var (p, q, dx) = (points[i - 1], points[i], points[i].X - points[i - 1].X);
+            a += dx / 2 * (p.My * (1 - p.X / l) + q.My * (1 - q.X / l));
+            b += dx / 2 * (p.My * p.X / l + q.My * q.X / l);
+        }
+
+        // Momentos a somar nas pontas: ℓ/3·c + ℓ/6·e = −a e ℓ/6·c + ℓ/3·e = −b, com zero na ponta que não é engastada.
+        var (c, e) = (span.FixFrom, span.FixTo) switch
+        {
+            (true, true) => ((2 * b - 4 * a) / l, (2 * a - 4 * b) / l),
+            (true, false) => (-3 * a / l, 0.0),
+            _ => (0.0, -3 * b / l),
+        };
+        var piece = span.Pieces.First(p => p.Member.Id == m.Id);
+        double At(double x) => (piece.From + (piece.Along ? x : m.Length - x)) / l;
+        // A lista pode vir redistribuída; o engastamento sai sempre dos esforços da análise.
+        var floor = list.Stations.Zip(forces.Stations(m.Id, list.Combination), (f, g) => (F: f, My: g.My + c * (1 - At(f.X)) + e * At(f.X))).ToList();
+        return floor.Any(f => f.My > Math.Max(0, f.F.My) + 1e-6)
+            ? floor.Select(f => f.F with { My = f.My > 0 ? ContinuousBeam.PositiveMoment(f.F.My, f.My) : f.F.My }).ToList() : [];
+    }
+
+    private static (List<(string Combination, IReadOnlyList<SectionForces> Stations)> Lists, double Delta) Redistributed(
         StructuralModel model, Member m, IDesignForces forces, IEnumerable<string> combinations, ConcreteCriteria criteria)
     {
         var elastic = combinations.Select(c => (Combination: c, Stations: forces.Stations(m.Id, c))).ToList();

@@ -61,7 +61,8 @@ public sealed partial class ConcreteMemberDesigner
                 Compare(c, Cm2(c, "Asw/s"), st.Legs * Math.PI * st.Diameter * st.Diameter / 4 / st.Spacing, "estribos (por metro)");
             else if (c.Id == "TORCAO" && saved.Stirrups is { } hoop && result.Checks.FirstOrDefault(k => k.Id == "CORTANTE") is { } shear)
                 // 17.7.2.3: o ramo externo leva a sua parte da cortante e a torção inteira.
-                Compare(c, Cm2(shear, "Asw/s") / hoop.Legs + Cm2(c, "A90/s"), Math.PI * hoop.Diameter * hoop.Diameter / 4 / hoop.Spacing, "estribos (um ramo externo, por metro, com a torção)");
+                // A mínima já foi cobrada em CORTANTE e vale para a soma dos ramos (17.5.1.2).
+                Compare(c, Cm2(shear, "Asw,calc/s") / hoop.Legs + Cm2(c, "A90/s"), Math.PI * hoop.Diameter * hoop.Diameter / 4 / hoop.Spacing, "estribos (um ramo externo, por metro, com a torção)");
             if (c.Id == "TORCAO" && Cm2(c, "Asl,face") is var face && double.IsFinite(face))
             {
                 // 17.7.1.2: Asl soma-se à da flexão na face tracionada (no banzo comprimido 17.7.1.3 permite reduzir; aqui

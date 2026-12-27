@@ -20,6 +20,8 @@ public sealed class RebarAuditTests(ITestOutputHelper output)
     {
         // A primeira barra da laje tem o eixo, e não a face, a um cobrimento da borda.
         ["cobrimento menor"] = 1.35,
+        // As barras laterais de torção terminam retas no nó, sem ancorar na face do pilar.
+        ["viga, barras com torção"] = 1.15,
     };
 
     /// <summary>
@@ -132,6 +134,45 @@ public sealed class RebarAuditTests(ITestOutputHelper output)
         Assert.Contains(("pilar, passo dos estribos", "pilar 1"), found);
         Assert.Contains(("sapata, direção a", "fundação 1"), found);
         Assert.DoesNotContain(("sapata, direção b", "fundação 1"), found);
+    }
+
+    /// <summary>
+    /// Viga 20 × 50 biengastada de 4 m com 36 kN·m de torque no meio: T = 18 kN·m em cada metade. Com as barras do programa a
+    /// medida nada acusa; com 2 φ10 em cada face e φ5 c/20 gravados, faltam estribos e barras (17.5.1.5 e 17.5.1.6).
+    /// </summary>
+    [Fact]
+    public void Missing_torsion_steel_is_noticed()
+    {
+        StructuralModel Twisted()
+        {
+            var m = new StructuralModel();
+            var c30 = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+            for (var i = 0; i < 3; i++)
+                m.AddNode(i + 1, 2 * i, 0, 0);
+            for (var i = 1; i < 3; i++)
+                m.AddMember(new Member(i, m.GetNode(i), m.GetNode(i + 1), new RectangleSection(0.20, 0.50).ToCoreSection(), c30) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            m.AddSupport(Support.Fixed(m.GetNode(1)));
+            m.AddSupport(Support.Fixed(m.GetNode(3)));
+            var g = new LoadCase("G");
+            g.Add(new NodalLoad(m.GetNode(2), Fz: -10, Mx: 36));
+            m.AddLoadCase(g);
+            m.AddCombination("ELU", (g, 1.0));
+            return m;
+        }
+
+        List<string> Torsion(StructuralModel m)
+        {
+            var (model, set) = Run(m);
+            var found = RebarAudit.Check(model, set).Where(f => f.Kind.EndsWith("torção", StringComparison.Ordinal)).ToList();
+            foreach (var f in found)
+                output.WriteLine($"{f.Kind}: {f.Element} {f.Where}: pede {f.Required:0.00}, tem {f.Provided:0.00}");
+            return [.. found.Select(f => f.Kind).Distinct().Order()];
+        }
+
+        Assert.Empty(Torsion(Twisted()));
+        var poor = Twisted();
+        poor.Reinforcements = [.. new[] { 1, 2 }.Select(i => new MemberReinforcement(i) { Bottom = new(2, 0.010), Top = new(2, 0.010), Stirrups = new(0.005, 0.20) })];
+        Assert.Equal(["viga, barras com torção", "viga, estribos com torção"], Torsion(poor));
     }
 
     [Fact]

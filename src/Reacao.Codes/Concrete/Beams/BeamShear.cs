@@ -6,7 +6,17 @@ namespace Reacao.Codes.Concrete.Beams;
 /// <param name="AswPerS">Armadura transversal adotada por metro (já com a mínima).</param>
 /// <param name="AswPerSMin">Armadura transversal mínima por metro (17.4.1.1.1).</param>
 /// <param name="CrushingOk">VSd ≤ VRd2; falso pede seção maior ou concreto melhor.</param>
-public sealed record BeamShearResult(double VRd2, double Vc, double AswPerS, double AswPerSMin, bool CrushingOk);
+public sealed record BeamShearResult(double VRd2, double Vc, double AswPerS, double AswPerSMin, bool CrushingOk)
+{
+    /// <summary>Armadura transversal calculada por metro, sem a mínima: zero quando VSd ≤ Vc.</summary>
+    public double Required { get; init; }
+
+    /// <summary>
+    /// Estribo de cortante com torção por metro, soma dos ramos: o calculado mais A90 em cada ramo (17.7.2.3), não menor que a
+    /// mínima, que vale uma vez para o estribo inteiro (17.5.1.2, ρsw = Asw/(bw·s)).
+    /// </summary>
+    public double Hoops(int legs, double a90PerS) => Math.Max(Required + legs * a90PerS, AswPerSMin);
+}
 
 /// <summary>
 /// Força cortante em viga de concreto armado pelos modelos de cálculo I e II da ABNT NBR 6118:2023 (17.4.2.2): bielas a 45°,
@@ -74,6 +84,6 @@ public static class BeamShear
         var fywd = Math.Min(Nbr6118.Fyd(fywk, situation), 435_000);
         var required = Math.Max(vsd - vc, 0) / (0.9 * d * fywd * cotSum * Math.Sin(alpha));
         var min = 0.2 * fctm / fywk * bw * Math.Sin(alpha);
-        return new BeamShearResult(vRd2, vc, Math.Max(required, min), min, vsd <= vRd2);
+        return new BeamShearResult(vRd2, vc, Math.Max(required, min), min, vsd <= vRd2) { Required = required };
     }
 }
