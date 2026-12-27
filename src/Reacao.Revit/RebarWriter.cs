@@ -459,7 +459,9 @@ internal sealed class RebarWriter(Document doc)
                 : same.MinBy(o => 10 * Distance(o, r, shape: true) + Distance(o, r));
         }
 
-        var along = (ModelWriter.Feet(r.Points[^1]) - ModelWriter.Feet(r.Points[^2])).Normalize();
+        // O trecho mais comprido, como o do Revit: o último pode ser a perna.
+        var (start, end) = r.Points.Zip(r.Points.Skip(1)).MaxBy(p => p.First.DistanceTo(p.Second));
+        var along = (ModelWriter.Feet(end) - ModelWriter.Feet(start)).Normalize();
         return old.Where(o =>
         {
             var longest = RebarSheet.Longest(o);
@@ -564,6 +566,20 @@ internal sealed class RebarWriter(Document doc)
 
     private Rebar? Create(RevitRebar r, Element host, string name, RebarBarType type, RebarHookType? hook)
     {
+        var rebar = Create(r, host, name, type, hook, ownShape: false);
+        if (rebar is null || r.Stirrup || r.Points.Count != 4 || host is not FamilyInstance { StructuralType: StructuralType.Beam }
+            || Math.Abs(r.Points[0].DistanceTo(r.Points[1]) - r.Points[2].DistanceTo(r.Points[3])) < 0.001)
+            return rebar;
+        // A forma em U do projeto pode ter uma medida só para as duas pernas: a barra de pernas diferentes sai com elas iguais e fora do lugar.
+        doc.Regenerate();
+        if (Distance(rebar, r) < ModelReader.ToFeet(0.001))
+            return rebar;
+        doc.Delete(rebar.Id);
+        return Create(r, host, name, type, hook, ownShape: true);
+    }
+
+    private Rebar? Create(RevitRebar r, Element host, string name, RebarBarType type, RebarHookType? hook, bool ownShape)
+    {
         var points = r.Points.Select(ModelWriter.Feet).ToList();
         var direction = new XYZ(r.Direction.X, r.Direction.Y, r.Direction.Z).Normalize();
         // O Revit repete o conjunto ao longo da normal.
@@ -575,7 +591,7 @@ internal sealed class RebarWriter(Document doc)
         if (hook is not null)
             (ends.HookTypeIdAtStart, ends.HookTypeIdAtEnd) = (hook.Id, hook.Id);
         var rebar = Rebar.CreateFromCurves(doc, r.Stirrup ? RebarStyle.StirrupTie : RebarStyle.Standard, type, host, normal, curves, ends,
-            useExistingShapeIfPossible: true, createNewShape: true);
+            useExistingShapeIfPossible: !ownShape, createNewShape: true);
         if (rebar is null)
         {
             _warnings.Add($"Armadura {r.Mark} {name}: o Revit não aceitou a forma.");
