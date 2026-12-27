@@ -12,8 +12,8 @@ public static partial class AssistantReports
     public static readonly IReadOnlyDictionary<string, string[]> ElementData = new Dictionary<string, string[]>
     {
         ["muro"] = ["altura", "fuste", "ponta", "talao", "base", "peso_solo", "atrito_solo", "atrito_base", "solo_admissivel", "sobrecarga?", "fck"],
-        ["consolo"] = ["fd", "hd", "a", "b", "h", "d", "apoio", "fck", "carga_indireta?"],
-        ["dente_gerber"] = ["fd", "hd", "a", "b", "h", "d", "apoio", "fck"],
+        ["consolo"] = ["fd", "hd", "a", "b", "h", "d", "apoio", "fck", "carga_indireta?", "gama_n?"],
+        ["dente_gerber"] = ["fd", "hd", "a", "suspensao", "b", "h", "d", "apoio", "fck", "gama_n?"],
         ["furo_viga"] = ["tamanho", "ate_face", "ate_apoio", "ate_proximo?", "zona_tracionada", "h", "cobrimento"],
         ["escada"] = ["vao", "espelho", "piso", "h", "revestimento", "uso", "fck", "patamar_inicio?", "patamar_fim?"],
     };
@@ -78,7 +78,9 @@ public static partial class AssistantReports
         var c = new ConcreteDesignParameters(v("fck", double.NaN));
         var (fd, hd, a, b, h, d, bearing) = (v("fd", double.NaN), v("hd", double.NaN), v("a", double.NaN), v("b", double.NaN),
             v("h", double.NaN), v("d", double.NaN), v("apoio", double.NaN));
-        var r = gerber ? Corbel.Gerber(fd, hd, a, b, h, d, bearing, c) : Corbel.Design(fd, hd, a, b, h, d, bearing, c, indirect: v("carga_indireta", 0) != 0);
+        var gn = v("gama_n", Corbel.AdditionalFactor);
+        var r = gerber ? Corbel.Gerber(fd, hd, a, v("suspensao", double.NaN), b, h, d, bearing, c, gammaN: gn)
+            : Corbel.Design(fd, hd, a, b, h, d, bearing, c, indirect: v("carga_indireta", 0) != 0, gammaN: gn);
         var checks = new List<ElementCheck>
         {
             new("Inclinação da biela, tg θ entre 0,57 e 2 (22.3.1)", R(r.TanTheta), r.AngleOk),
@@ -89,8 +91,10 @@ public static partial class AssistantReports
         var outside = new List<string> { "ancoragem do tirante (22.5.1.4.1 e 22.5.2.4.3)", "aparelho de apoio" };
         if (hd == 0)
             outside.Insert(0, "Hd = 0: a força horizontal mínima no topo (NBR 9062, 7.3.9: 0,16·Fd no elastômero a 0,8·Fd na junta a seco) não foi considerada; informe hd");
+        if (gn < Corbel.AdditionalFactor)
+            outside.Insert(0, $"γn = {R(gn)}, abaixo do mínimo de 1,2 da NBR 6118 (22.2): só vale se as cargas já o trazem ou no pré-moldado da NBR 9062 (7.3.1.1)");
         return Element(name, checks,
-            [new("Força no tirante", R(r.Tie), "kN"), new("Braço z", R(r.Lever), "m"), new("As do tirante", Cm2(r.TieSteel), "cm²"),
+            [new("γn aplicado a fd e hd (NBR 6118, 22.2)", R(gn), ""), new("Força no tirante", R(r.Tie), "kN"), new("Braço z", R(r.Lever), "m"), new("As do tirante", Cm2(r.TieSteel), "cm²"),
              new("Costura (22.5.1.4.3 e NBR 9062, 7.3.6)", Cm2(r.Stitching), "cm²"), new("Suspensão (22.5.1.4.4)", Cm2(r.Suspension), "cm²")],
             outside);
     }

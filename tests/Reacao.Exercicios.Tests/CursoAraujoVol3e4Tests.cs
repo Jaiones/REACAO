@@ -197,7 +197,7 @@ public sealed class CursoAraujoVol3e4Tests(ITestOutputHelper output)
     [Fact]
     public void Consolo()
     {
-        var r = Corbel.Design(140, 0, 0.10, 0.20, 0.30, 0.25, 0.10, C25);
+        var r = Corbel.Design(140, 0, 0.10, 0.20, 0.30, 0.25, 0.10, C25, gammaN: 1);
         // a/d = 0,4: consolo muito curto, pelo atrito-cisalhamento da NBR 9062:2017 (7.3.5.4), 0,8·Fd/(1,4·fyd). O livro usa bielas
         // e tirantes com a carga a a + c/2 = 15 cm da face, 2,42 cm².
         Assert.True(r.VeryShort);
