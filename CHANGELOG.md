@@ -258,6 +258,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Desempenho
 
+- Estudar o galpão inteiro cerca de um terço mais rápido (as variantes são calculadas ao mesmo tempo, até três, e a troca de perfis não segura mais um núcleo pelo outro) e verificação da seção de pilares de concreto em cerca de 40 % menos tempo, com os mesmos resultados.
 - Análise linear cerca de 3 vezes e P-Delta cerca de 5 vezes mais rápidos no exemplo completo; modal, flambagem e verificação de pilares de concreto aceleradas em prédio com lajes; Verificar modelo, edição e tabelas de resultado sem travar a tela em modelo de mais de mil barras.
 - Corrigido: com a imperfeição geométrica (desaprumo) ligada, a verificação do aço usava Cb = 1 na ponta da barra e dava aproveitamento maior que o certo, ou parava com erro quando a barra era dividida no cálculo; a redução de cargas da NBR 6120 não encontrava os pilares.
 

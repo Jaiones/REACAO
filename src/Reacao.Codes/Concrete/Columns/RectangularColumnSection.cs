@@ -200,17 +200,34 @@ public sealed class RectangularColumnSection
         var (lo, hi) = (Math.Log(1e-6 * _h), Math.Log(1e4 * (_b + _h)));
         var (below, above) = (Resultant(theta, Math.Exp(lo)).N - nd, Resultant(theta, Math.Exp(hi)).N - nd);
         if (above < 0 || below > 0) return null;
-        // Falsa posição, com bissecção sempre que ela não corta o intervalo pela metade em dois passos: uns 15 passos
-        // em vez dos 40 da bissecção para o mesmo erro relativo em x, da ordem de 1e-11.
-        var (previous, older) = (hi - lo, hi - lo);
-        while (hi - lo > 1e-11)
+        // Tração máxima: a raiz é a própria ponta, e o sinal de f não a separa do resto.
+        if (below == 0) hi = lo;
+        // Chandrupatla (1997): interpolação quadrática inversa quando ela é confiável, senão bissecção.
+        var (x1, f1, x2, f2) = (lo, below, hi, above);
+        var t = 0.5;
+        while (hi > lo)
         {
-            var mid = (lo + hi) / 2;
-            if (hi - lo <= older / 2)
-                mid = Math.Clamp(lo - below * (hi - lo) / (above - below), lo + 0.01 * (hi - lo), hi - 0.01 * (hi - lo));
-            (older, previous) = (previous, hi - lo);
-            var error = Resultant(theta, Math.Exp(mid)).N - nd;
-            if (error < 0) (lo, below) = (mid, error); else (hi, above) = (mid, error);
+            var x = x1 + t * (x2 - x1);
+            var f = Resultant(theta, Math.Exp(x)).N - nd;
+            // x1 é sempre o ponto novo, x2 o do outro lado da raiz e x3 o que saiu.
+            double x3, f3;
+            if (f < 0 == f1 < 0) (x3, f3) = (x1, f1);
+            else (x3, f3, x2, f2) = (x2, f2, x1, f1);
+            (x1, f1) = (x, f);
+            var width = Math.Abs(x2 - x1);
+            if (width <= 1e-11)
+            {
+                lo = hi = Math.Abs(f1) < Math.Abs(f2) ? x1 : x2;
+                break;
+            }
+
+            var (xi, phi) = ((x1 - x2) / (x3 - x2), (f1 - f2) / (f3 - f2));
+            t = phi * phi < xi && (1 - phi) * (1 - phi) < 1 - xi
+                ? f1 / (f2 - f1) * f3 / (f2 - f3) + (x3 - x1) / (x2 - x1) * f1 / (f3 - f1) * f2 / (f3 - f2)
+                : 0.5;
+            // Perto da raiz o passo cai logo do outro lado dela, e o intervalo fecha.
+            var edge = Math.Min(0.5, 0.5e-11 / width);
+            t = Math.Clamp(t, edge, 1 - edge);
         }
 
         var (_, mx, my) = Resultant(theta, Math.Exp((lo + hi) / 2));
@@ -259,9 +276,10 @@ public sealed class RectangularColumnSection
         var middle = Math.Atan2(ex, ey) * directions / (2 * Math.PI);
         var (lo, hi) = ((int)Math.Ceiling(middle - directions / 4.0), (int)Math.Floor(middle + directions / 4.0));
         if (At(lo) is not { } p || At(hi) is not { } q || Side(p) >= 0 || Side(q) < 0) return null;
-        while (hi - lo > 1)
+        for (var step = 0; hi - lo > 1; step++)
         {
-            var mid = (lo + hi) / 2;
+            // Interpolação pelos lados, e bissecção a cada três: a aresta é a mesma, com menos direções calculadas.
+            var mid = step % 3 == 2 ? (lo + hi) / 2 : Math.Clamp((int)Math.Round(lo + (hi - lo) * Side(p) / (Side(p) - Side(q))), lo + 1, hi - 1);
             if (At(mid) is not { } r) return null;
             if (Side(r) < 0) (lo, p) = (mid, r); else (hi, q) = (mid, r);
         }
