@@ -71,6 +71,12 @@ public class ColumnMomentCurvatureTests
         Assert.InRange(general.MdTotal / coupled.MdTotal, 0.75, 1.25);
         Assert.True(general.MdTotal > general.M1dA);
 
+        // Curvatura reversa pouco acima de M1d,mín (4,2 kN·m): αb = 0,4 não deixa o total abaixo da envoltória mínima com 2ª ordem (15.3.2).
+        Assert.True(ColumnSecondOrder.DesignWithDiagram(s, le, 200, 5, -5, 0.01).MdTotal
+            >= ColumnSecondOrder.DesignWithDiagram(s, le, 200, 0, 0, 0.01).MdTotal - 1e-9);
+        Assert.True(ColumnSecondOrder.GeneralMethod(s, le, 200, 5, -5, 0.01).MdTotal
+            >= ColumnSecondOrder.GeneralMethod(s, le, 200, 0, 0, 0.01).MdTotal - 1e-9);
+
         // γn1 = 1 + (λ − 140)/140 (15.8.1): 1,25 em λ = 175.
         Assert.Equal(1.25, ColumnSecondOrder.GammaN1(175), 12);
         Assert.Equal(1.0, ColumnSecondOrder.GammaN1(120), 12);

@@ -145,6 +145,9 @@ public static class SafetyFixes
         new(1533, 57, BeamsEndingAtColumns, "vigas de concreto com pilar na ponta da corrida: verifique de novo e refaça as barras e as folhas (em pilar estreito a barra de baixo não ancorava, e só a tela de detalhamento mostrava; agora grampos em U completam a ancoragem, mais barras vão até o apoio onde eles não bastam, e a que não fecha reprova a viga no resumo e no memorial)"),
         new(1534, 54, m => m.Connections.OfType<GenericConnection>().GroupBy(c => c.Node).Where(g => g.Any(c => c.Template == "Gusset") && g.Any(c => c.Template == "ChannelJoint")).Select(g => new EntityRef(EntityKind.Node, g.Key)), "mão-francesa no banzo U com as barras da treliça encaixadas no mesmo nó: gere de novo (a cartela no vão entre as abas atravessava as pontas delas; agora ela vai embaixo da alma do U)"),
         new(1537, 57, ContinuousOnSimpleSupports, "vigas de concreto contínuas sobre apoios simples, sem pilar: verifique de novo e refaça as barras (o momento positivo podia ficar abaixo do que o vão tem com engastamento nos apoios internos, o mínimo da NBR 6118, 14.6.6.1)"),
+        new(1539, 57, m => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role != MemberRole.Column).Select(x => new EntityRef(EntityKind.Member, x.Id)), "vigas de concreto com torção: refaça as barras e as folhas (as barras laterais terminavam retas no nó, sem ancorar no apoio; agora seguem pelos apoios da linha de vigas e fecham em U nas pontas)"),
+        new(1540, 57, WallOrSlenderColumns, "pilares-parede e pilares com esbeltez acima de 90: verifique de novo (com momentos de sinais contrários nas pontas, o momento total podia ficar abaixo do momento mínimo com 2ª ordem da NBR 6118, 11.3.3.4.3 e 15.3.2)"),
+        new(1540, 57, DeepBeams, "vigas-parede de concreto: verifique de novo (o tirante saía até 20 % menor, com o braço de alavanca de viga esbelta)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
@@ -159,6 +162,20 @@ public static class SafetyFixes
     private static IEnumerable<EntityRef> UpsideDownSteel(StructuralModel m) => m.Members.Where(x => Is(x.Material, MaterialKind.Steel) && SteelMemberDesigner.UpsideDown(x)
         && (m.EffectiveDesign(x) is { LateralBuckling: not null } or { Role: MemberRole.Purlin }
             || m.EffectiveDesignOptions(x).ContainsKey(ColdFormedKeys.PanelOnTensionFlange))).Select(x => new EntityRef(EntityKind.Member, x.Id));
+
+    private static double Side(Member x, bool larger) => x.Section.Bounds is { } r
+        ? larger ? Math.Max(r.YMax - r.YMin, r.ZMax - r.ZMin) : Math.Min(r.YMax - r.YMin, r.ZMax - r.ZMin) : 0;
+
+    // Pilar de concreto com um lado de 5 vezes o outro ou mais (15.9.1), ou com λ acima de 90 em alguma direção.
+    private static IEnumerable<EntityRef> WallOrSlenderColumns(StructuralModel m) => m.Members.Where(x => IsConcrete(x.Material)
+        && m.EffectiveDesign(x) is { Role: MemberRole.Column } d && Side(x, larger: false) is > 0 and var t
+        && (Side(x, larger: true) >= 5 * t - 1e-9
+            || new[] { d.BucklingY, d.BucklingZ }.Max(a => a?.Length ?? (a?.Factor ?? 1) * x.Length) * Math.Sqrt(12) / t > 90))
+        .Select(x => new EntityRef(EntityKind.Member, x.Id));
+
+    // Viga de concreto com vão menor que duas vezes a altura (22.4.1).
+    private static IEnumerable<EntityRef> DeepBeams(StructuralModel m) => m.Members.Where(x => IsConcrete(x.Material)
+        && m.EffectiveDesign(x).Role != MemberRole.Column && x.Length < 2 * Side(x, larger: true)).Select(x => new EntityRef(EntityKind.Member, x.Id));
 
     // Vigas de concreto que seguem alinhadas por cima de um apoio sem pilar (o vão inteiro muda; sinaliza as que o tocam).
     private static IEnumerable<EntityRef> ContinuousOnSimpleSupports(StructuralModel m)

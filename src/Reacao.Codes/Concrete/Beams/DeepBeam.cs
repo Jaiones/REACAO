@@ -10,7 +10,7 @@ namespace Reacao.Codes.Concrete.Beams;
 /// <param name="TieZone">u = 0,15·h, faixa da armadura de flexão distribuída (22.4.4.1), m.</param>
 /// <param name="Lever">a = Md/R, da reação ao ponto de aplicação da resultante da metade (ℓ/4 na carga uniforme), m.</param>
 /// <param name="Compression">y, altura do banzo comprimido com fcd1, m; infinito quando o banzo não cabe na altura.</param>
-/// <param name="Arm">z entre o tirante e o banzo, m, com tg θ no máximo 2 (22.3.1).</param>
+/// <param name="Arm">z entre o tirante e o banzo, m, com tg θ no máximo 2 (22.3.1) e até 0,15·h·(3 + ℓ/h) com ℓ/h &lt; 2 (CEB).</param>
 /// <param name="Tie">Força no tirante FSd = Md/z, kN.</param>
 /// <param name="As">As = FSd/fyd (22.3.3), m².</param>
 /// <param name="NodeStress">Tensão vertical no apoio R/(b·c), kPa, contra fcd3 (nó CCT, 22.3.2 e 22.4.3).</param>
@@ -28,6 +28,8 @@ public static class DeepBeam
     /// Banzo comprimido de altura y com fcd1 no alto: Md = b·y·fcd1·(d − y/2), d = h − u/2, então
     /// y = d − √(d² − 2·Md/(b·fcd1)) e z = d − y/2 (Silva, Vigas-parede, monografia de especialização UFMG, 2024, seção
     /// 6.1.2, Eq. 1, modelo da Fig. 44a). Com tg θ = z/a acima de 2 vale z = 2a, o limite de 22.3.1 (tirante maior).
+    /// Com ℓ/h &lt; 2, z também não passa do braço recomendado pelo CEB, 0,15·h·(3 + ℓ/h) ou 0,6·ℓ com ℓ ≤ h (Araújo, Curso de
+    /// Concreto Armado, 3. ed., 2010, v. 4, p. 102): o banzo comprimido não sobe até a face de cima como na viga esbelta.
     /// shortcut: carga no alto (22.4.1, Figura 22.2); carga pendurada embaixo pede a armadura de suspensão de 22.4.4.3.
     /// </summary>
     /// <param name="span">Vão ℓ, m.</param>
@@ -51,6 +53,7 @@ public static class DeepBeam
         var disc = d * d - 2 * md / (b * fcd1);
         var y = disc >= 0 ? d - Math.Sqrt(disc) : double.PositiveInfinity;
         var z = double.IsFinite(y) ? Math.Min(d - y / 2, 2 * a) : 0;
+        if (span < 2 * he) z = Math.Min(z, 0.15 * he * (3 + span / he));
         var tan = a > 0 ? z / a : 2;
         var tie = z > 0 ? md / z : double.PositiveInfinity;
         var theta = Math.Atan(tan);
