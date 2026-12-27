@@ -46,6 +46,22 @@ public static class RevitFormLabels
         return joined;
     }
 
+    /// <summary>
+    /// Trechos seguidos que levam o nome da viga, com o tramo mais comprido de cada um. O que outra seção separa leva o nome de novo, se for
+    /// comprido o bastante para ele.
+    /// </summary>
+    /// <param name="spans">Tramos da mesma seção, do mais comprido ao mais curto.</param>
+    public static IReadOnlyList<(int Longest, ((double X, double Y) From, (double X, double Y) To, double Thickness) Run)> Runs(IReadOnlyList<((double X, double Y) From, (double X, double Y) To, double Thickness)> spans)
+    {
+        ArgumentNullException.ThrowIfNull(spans);
+        const double Name = 25;
+        static double Distance((double X, double Y) a, (double X, double Y) b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+        var all = Enumerable.Range(0, spans.Count).ToList();
+        return [.. Joined(spans).Select(run => (Longest: all.FindIndex(i => ((spans[i].From.X + spans[i].To.X) / 2, (spans[i].From.Y + spans[i].To.Y) / 2) is var middle
+                && Distance(run.From, middle) + Distance(middle, run.To) < Distance(run.From, run.To) + 0.5), run))
+            .Where(r => r.Longest == 0 || (r.Longest > 0 && Distance(r.run.From, r.run.To) >= Name))];
+    }
+
     /// <summary>Etiqueta da viga de vários tramos: a do primeiro ou, se ali não dá, a de outro em que o nome caiba.</summary>
     public static RevitFormLabel OfBeam(double width, double height, IReadOnlyList<((double X, double Y) From, (double X, double Y) To, double Thickness)> spans)
     {

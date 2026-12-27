@@ -51,4 +51,13 @@ public class RevitFormLabelsTests
 
         Assert.Equal([((0, 10), (0, 80), 3), ((0, 120), (0, 140), 3)], Joined(spans));
     }
+
+    [Fact]
+    public void Each_run_of_the_same_section_takes_the_name()
+    {
+        // V110: 20x60, 24x60 no meio e 20x60 de novo, com um pilar no meio do trecho de baixo; a sobra curta não leva o nome.
+        List<((double, double) From, (double, double) To, double Thickness)> spans = [((0, 50), (0, 90), 4), ((0, 10), (0, 40), 4), ((0, 145), (0, 175), 4), ((0, 230), (0, 240), 4)];
+
+        Assert.Equal([0, 2], Runs(spans).Select(r => r.Longest));
+    }
 }

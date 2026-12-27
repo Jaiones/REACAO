@@ -245,15 +245,18 @@ public static class FormSheet
             return (On(line + along * points.Min(p => p.DotProduct(along))), On(line + along * points.Max(p => p.DotProduct(along))), Millimeters(Extent(points, across)) / scale);
         }
 
-        // A viga de vários tramos leva o nome uma vez em cada seção: no maior tramo ou, se ali uma linha corta o nome, onde ele couber.
+        // A viga de vários tramos leva o nome uma vez em cada trecho seguido da mesma seção: no maior tramo ou, se ali uma linha corta o nome, onde ele couber.
         foreach (var beam in beams.GroupBy(b => b.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.AsString() is { Length: > 0 } mark ? $"{mark}/{b.GetTypeId()}" : b.Id.ToString())
             .Select(g => g.OrderByDescending(b => ModelReader.EndsOf(b) is var (a, z) ? a.DistanceTo(z) : 0).ToList()))
         {
             var spans = beam.ConvertAll(Run);
             pieces.AddRange(spans.SelectMany(r => RevitFormLabels.Strip(r.From, r.To, r.Thickness)));
-            var (from, to, _) = spans[0];
-            if (Mark(doc, view, beam[0], beamTag, Middle(Corners(beam[0])), Math.Abs(to.Y - from.Y) > Math.Abs(to.X - from.X) ? TagOrientation.Vertical : TagOrientation.Horizontal, warnings) is { } tag)
-                tags.Add((tag, (w, h) => RevitFormLabels.OfBeam(w, h, [spans[0], .. RevitFormLabels.Joined(spans)])));
+            foreach (var (longest, run) in RevitFormLabels.Runs(spans))
+            {
+                var (from, to, _) = spans[longest];
+                if (Mark(doc, view, beam[longest], beamTag, Middle(Corners(beam[longest])), Math.Abs(to.Y - from.Y) > Math.Abs(to.X - from.X) ? TagOrientation.Vertical : TagOrientation.Horizontal, warnings) is { } tag)
+                    tags.Add((tag, (w, h) => RevitFormLabels.OfBeam(w, h, [spans[longest], run])));
+            }
         }
 
         foreach (var column in columns)
@@ -498,7 +501,7 @@ public static class FormSheet
         var (middle, half) = (Middle(corners), Extent(corners, side) / 2);
         XYZ From(double away) => middle + side * (half + Paper(away) * view.Scale);
         var stops = FacesOf([.. columns.Where(c => IsSquare(c, along))], along, side);
-        if (stops.Count > 1 && Dimension(doc, view, stops, along, side, From(FirstChain)))
+        if (stops.Count > 1 && Dimension(doc, view, stops, along, side, From(FirstChain), axes: AxesAcross(doc, view, along)))
         {
             // A laje em balanço passa dos pilares: a segunda cadeia vai até a borda dela.
             var edges = floors.SelectMany(Faces).Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999).Select(f => (At: f.Origin.DotProduct(along), f.Reference)).OrderBy(f => f.At).ToList();
@@ -557,7 +560,7 @@ public static class FormSheet
                     continue;
                 // Na faixa estreita da borda, onde fica o balanço, a cadeia cobriria o nome das vigas: vai para fora, com o número entre ela e a peça.
                 var line = Millimeters(to - from) / view.Scale > 40 ? at : from <= low ? low - ModelReader.ToFeet(0.007 * view.Scale) : to >= high ? high + ModelReader.ToFeet(0.0015 * view.Scale) : at;
-                if (Dimension(doc, view, stops, along, side, side * line + along * stops[0].At))
+                if (Dimension(doc, view, stops, along, side, side * line + along * stops[0].At, axes: line < low || line > high ? AxesAcross(doc, view, along) : null))
                     chains.Add((line, stops.Min(s => s.At), stops.Max(s => s.At)));
                 else
                     refused++;
@@ -567,6 +570,13 @@ public static class FormSheet
                 warnings.Add($"Cotas por dentro da forma: {refused} cadeia(s) não saíram, pois o Revit não aceitou as faces das vigas.");
         });
         return chains;
+    }
+
+    /// <summary>Lugar, ao longo de <paramref name="along"/>, dos eixos que atravessam uma cadeia de cotas fora da planta.</summary>
+    private static List<double> AxesAcross(Document doc, View view, XYZ along)
+    {
+        using var collector = new FilteredElementCollector(doc, view.Id);
+        return [.. collector.OfClass(typeof(Grid)).Cast<Grid>().Where(g => g.Curve is Line line && Math.Abs(line.Direction.DotProduct(along)) < 1e-3).Select(g => g.Curve.GetEndPoint(0).DotProduct(along))];
     }
 
     /// <summary>Se a peça está no esquadro da direção: a torta não entra em cadeia reta.</summary>
@@ -593,7 +603,8 @@ public static class FormSheet
     /// <summary>Cadeia de cotas por <paramref name="origin"/>; só fica se cada trecho der a medida pedida.</summary>
     /// <param name="steel">Cotas em milímetros, como nas folhas de estrutura metálica.</param>
     /// <param name="tried">Recebe o que o Revit respondeu quando a cadeia não fica.</param>
-    internal static bool Dimension(Document doc, View view, List<(double At, Reference Reference)> stops, XYZ along, XYZ side, XYZ origin, bool steel = false, ISet<string>? tried = null)
+    /// <param name="axes">Eixos que atravessam a cadeia: o número que ficaria em cima de um deles vai para o lado.</param>
+    internal static bool Dimension(Document doc, View view, List<(double At, Reference Reference)> stops, XYZ along, XYZ side, XYZ origin, bool steel = false, ISet<string>? tried = null, List<double>? axes = null)
     {
         using var attempt = new SubTransaction(doc);
         attempt.Start();
@@ -618,8 +629,16 @@ public static class FormSheet
             if (values.Count == wanted.Count && values.Zip(wanted).All(v => v.First is { } value && Math.Abs(value - v.Second) < ModelReader.ToFeet(0.001)))
             {
                 // O número que não cabe entre as linhas sobe para não cobrir o vizinho.
-                foreach (var segment in segments.Where(s => Millimeters(s.Value ?? 0) / view.Scale < 1.4 * s.ValueString.Length && s.IsTextPositionAdjustable()))
-                    segment.TextPosition += side * (Paper(2.4) * view.Scale);
+                double OnPaper(double feet) => Millimeters(feet) / view.Scale;
+                var widths = wanted.ConvertAll(OnPaper);
+                foreach (var (segment, i) in segments.Select((s, i) => (s, i)).Where(p => p.s.IsTextPositionAdjustable()))
+                {
+                    if (axes is not null && RevitFormPieces.Aside(widths, i, 1.4 * segment.ValueString.Length, axes.ConvertAll(a => OnPaper(a - stops[i].At))) is var aside && aside != 0)
+                        segment.TextPosition += along * (Paper(aside) * view.Scale);
+                    else if (widths[i] < 1.4 * segment.ValueString.Length)
+                        segment.TextPosition += side * (Paper(2.4) * view.Scale);
+                }
+
                 // O total comprido tem o eixo do meio da estrutura passando pelo número.
                 if (steel && segments.Count == 0 && Millimeters(dimension.Value ?? 0) / view.Scale > 60 && dimension.IsTextPositionAdjustable())
                 {

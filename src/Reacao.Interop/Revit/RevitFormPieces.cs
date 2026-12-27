@@ -71,6 +71,28 @@ public static class RevitFormPieces
         return [.. kept.OrderBy(i => spans[i].From)];
     }
 
+    /// <summary>
+    /// Quanto o número do trecho <paramref name="index"/> da cadeia anda, em milímetros de papel, para nenhum eixo passar por ele: dentro do
+    /// próprio trecho, se couber; senão, para o lado de fora, sobre o vizinho mais comprido ou além da ponta. Zero se nenhum eixo o corta.
+    /// </summary>
+    /// <param name="widths">Comprimento de cada trecho.</param>
+    /// <param name="text">Largura do número.</param>
+    /// <param name="axes">Eixos que atravessam a cadeia, medidos do começo do trecho.</param>
+    public static double Aside(IReadOnlyList<double> widths, int index, double text, IReadOnlyList<double> axes)
+    {
+        ArgumentNullException.ThrowIfNull(widths);
+        ArgumentNullException.ThrowIfNull(axes);
+        const double Clear = 0.7;
+        var (width, reach) = (widths[index], text / 2 + Clear);
+        bool Cut(double shift) => axes.Any(a => Math.Abs(a - width / 2 - shift) < reach - 1e-9);
+        if (!Cut(0))
+            return 0;
+        double Room(int i) => i < 0 || i >= widths.Count ? double.MaxValue : widths[i];
+        var way = Room(index + 1) >= Room(index - 1) ? 1 : -1;
+        var within = axes.SelectMany(a => new[] { a - width / 2 + reach, a - width / 2 - reach }).Where(s => Math.Abs(s) + reach <= width / 2);
+        return within.Append(way * (width / 2 + reach)).Append(-way * (width / 2 + reach)).Where(s => !Cut(s)).Append(0).First();
+    }
+
     /// <summary>Seção em centímetros como no desenho de forma, "15x45" ou "ø30", de medidas em metros; nulo na que não é retangular nem redonda.</summary>
     public static string? SectionText(RevitSection section)
     {

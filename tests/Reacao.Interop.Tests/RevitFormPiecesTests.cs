@@ -29,6 +29,16 @@ public class RevitFormPiecesTests
     }
 
     [Fact]
+    public void Number_leaves_the_axis_that_crosses_it()
+    {
+        // Pilar de 50 cm em 1:50 (10 mm): cabe ao lado do eixo. De 20 cm (4 mm): vai para o lado do trecho comprido ou para além da ponta.
+        Assert.Equal(2.1, Aside([10, 76.5, 10], 0, 2.8, [5]), 6);
+        Assert.Equal(0, Aside([10, 76.5, 10], 1, 7, [-5, 81.5]));
+        Assert.Equal(4.1, Aside([10, 4, 76.5], 1, 2.8, [2]), 6);
+        Assert.Equal(-4.1, Aside([4, 6.6, 3.2], 0, 2.8, [2]), 6);
+    }
+
+    [Fact]
     public void Cut_goes_through_the_free_span_nearest_to_the_middle()
     {
         Assert.Equal(2.67, CutAt(0, 10, [(0, 0.2), (4.0, 5.5), (8.5, 10)], 3.5), 6);
