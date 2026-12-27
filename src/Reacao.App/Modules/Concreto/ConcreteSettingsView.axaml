@@ -1,0 +1,371 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:m="using:Reacao.App.Modules.Concreto"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Modules.Concreto.ConcreteSettingsView"
+             x:DataType="m:ConcreteModuleViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <UserControl.Styles>
+    <!-- Uma opção por linha: nome, campo e, à vista, o que ela faz com o item da norma (Tag). -->
+    <Style Selector="HeaderedContentControl.opt">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid ColumnDefinitions="280,190,*" Margin="0,5">
+            <TextBlock Text="{TemplateBinding Header}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
+            <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="2" Text="{TemplateBinding Tag}" Classes="text2" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Margin="16,0,0,0" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="StackPanel.page"><Setter Property="Margin" Value="20,4,20,16" /></Style>
+    <Style Selector="TextBlock.title">
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+    <Style Selector="TextBlock.sec">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="0,14,0,2" />
+    </Style>
+    <Style Selector="TabItem.group">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="Margin" Value="0,8,0,0" />
+    </Style>
+  </UserControl.Styles>
+  <DockPanel Margin="8">
+    <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="4,0,0,8">
+      <TextBlock Text="{Binding CriteriaText}" TextWrapping="Wrap" FontSize="12.5" />
+      <Button Content="{l:Tr concreteModule.criteria.link}" Command="{Binding LinkCriteriaCommand}" IsVisible="{Binding CanLink}" />
+    </StackPanel>
+    <DockPanel DockPanel.Dock="Bottom" Margin="4,8,0,0">
+      <Button Content="{l:Tr concreteModule.settings.apply}" Command="{Binding ApplySettingsCommand}" Classes="accent" />
+      <TextBlock Text="{Binding SettingsMessage}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="12,0,0,0" />
+    </DockPanel>
+    <TabControl TabStripPlacement="Left" SelectedIndex="1">
+      <TabItem Classes="group" Header="{l:Tr concreteModule.settings.analysis}" IsEnabled="False" />
+      <TabItem Header="{l:Tr concreteModule.page.model}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Classes="page">
+            <TextBlock Classes="title" Text="{l:Tr concreteModule.page.model.title}" />
+            <TextBlock Text="{l:Tr concreteModule.analysis.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.global}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.pDelta.short}" Tag="{l:Tr concreteModule.pDelta.note}">
+              <CheckBox IsChecked="{Binding PDelta}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.imperfection.short}" Tag="{l:Tr concreteModule.imperfection.note}">
+              <CheckBox IsChecked="{Binding Imperfection}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.imperfection.direction}">
+              <ComboBox ItemsSource="{Binding Directions}" SelectedIndex="{Binding ImperfectionDirection}" IsEnabled="{Binding Imperfection}" HorizontalAlignment="Stretch" />
+            </HeaderedContentControl>
+            <TextBlock Text="{Binding ImperfectionText}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.construction}" Tag="{l:Tr concreteModule.construction.note}">
+              <CheckBox IsChecked="{Binding ConstructionSequence}" />
+            </HeaderedContentControl>
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.stiffness}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.nonlinearity.short}" Tag="{l:Tr concreteModule.stiffness.note}">
+              <CheckBox IsChecked="{Binding PhysicalNonlinearity}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.stiffness.beams}" IsEnabled="{Binding PhysicalNonlinearity}">
+              <TextBox Text="{Binding BeamStiffness}" PlaceholderText="{l:Tr concreteModule.stiffness.beam}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.stiffness.columns}" IsEnabled="{Binding PhysicalNonlinearity}">
+              <TextBox Text="{Binding ColumnStiffness}" PlaceholderText="{l:Tr concreteModule.stiffness.column}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.stiffness.slabs}" IsEnabled="{Binding PhysicalNonlinearity}">
+              <TextBox Text="{Binding SlabStiffness}" PlaceholderText="{l:Tr concreteModule.stiffness.slab}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.torsion}" Tag="{l:Tr concreteModule.torsion.note}">
+              <CheckBox IsChecked="{Binding ReducedTorsion}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.slabTwist}" Tag="{l:Tr concreteModule.slabTwist.note}">
+              <TextBox Text="{Binding SlabTwist}" PlaceholderText="1" />
+            </HeaderedContentControl>
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.joints}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.rigidJoints}" Tag="{l:Tr concreteModule.rigidJoints.note}">
+              <CheckBox IsChecked="{Binding RigidJoints}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.wideColumns}" Tag="{l:Tr concreteModule.wideColumns.note}">
+              <CheckBox IsChecked="{Binding FlexibleWideColumns}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.slabHinged}" Tag="{l:Tr concreteModule.slabHinged.note}">
+              <CheckBox IsChecked="{Binding SlabHinged}" />
+            </HeaderedContentControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Classes="group" Header="{l:Tr concreteModule.settings.design}" IsEnabled="False" />
+      <TabItem Header="{l:Tr concreteModule.page.durability}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Classes="page">
+            <TextBlock Classes="title" Text="{l:Tr concreteModule.page.durability}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.exposure}" Tag="{l:Tr concreteModule.exposure.note}">
+              <ComboBox ItemsSource="{Binding Exposures}" SelectedIndex="{Binding Exposure}" HorizontalAlignment="Stretch" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.rigorous}" Tag="{l:Tr concreteModule.rigorous.note}">
+              <CheckBox IsChecked="{Binding Rigorous}" />
+            </HeaderedContentControl>
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.cover}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.for.beams}" Tag="{l:Tr concreteModule.cover.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding Cover}" PlaceholderText="{l:Tr concreteModule.cover.table}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.for.columns}" IsEnabled="{Binding HasColumnCriteria}">
+              <TextBox Text="{Binding ColumnCover}" PlaceholderText="{l:Tr concreteModule.cover.table}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.for.slabs}">
+              <TextBox Text="{Binding SlabCover}" PlaceholderText="{l:Tr concreteModule.cover.table}" />
+            </HeaderedContentControl>
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.concrete}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.aggregate}" Tag="{l:Tr concreteModule.aggregate.note}">
+              <TextBox Text="{Binding Aggregate}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.humidity}" Tag="{l:Tr concreteModule.humidity.note}">
+              <TextBox Text="{Binding Humidity}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.loadingAge}" Tag="{l:Tr concreteModule.humidity.note}">
+              <TextBox Text="{Binding LoadingAge}" />
+            </HeaderedContentControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="{l:Tr concreteModule.page.resistance}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Classes="page">
+            <TextBlock Classes="title" Text="{l:Tr concreteModule.page.resistance}" />
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.for.beams}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.strutAngle}" Tag="{l:Tr concreteModule.strutAngle.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding StrutAngle}" PlaceholderText="{l:Tr concreteModule.strutAngle.auto}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.redistribution}" Tag="{l:Tr concreteModule.redistribution.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding Redistribution}" PlaceholderText="1" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.steelRatio}" Tag="{l:Tr concreteModule.steelRatio.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding BeamSteelRatio}" PlaceholderText="{l:Tr concreteModule.byCode}" />
+            </HeaderedContentControl>
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.for.columns}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.steelRatio}" Tag="{l:Tr concreteModule.steelRatio.note}" IsEnabled="{Binding HasColumnCriteria}">
+              <TextBox Text="{Binding ColumnSteelRatio}" PlaceholderText="{l:Tr concreteModule.byCode}" />
+            </HeaderedContentControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="{l:Tr concreteModule.page.foundations}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Classes="page">
+            <TextBlock Classes="title" Text="{l:Tr concreteModule.page.foundations}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.windSoil}" Tag="{l:Tr concreteModule.windSoil.note}">
+              <TextBox Text="{Binding WindSoil}" PlaceholderText="0" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.pileStrut}" Tag="{l:Tr concreteModule.pileStrut.note}">
+              <CheckBox IsChecked="{Binding PileStrut}" />
+            </HeaderedContentControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="{l:Tr concreteModule.page.service}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Classes="page">
+            <TextBlock Classes="title" Text="{l:Tr concreteModule.page.service.title}" />
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.for.beams}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.deflection}" Tag="{l:Tr concreteModule.deflection.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding Deflection}" PlaceholderText="250" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.wallDeflection}" Tag="{l:Tr concreteModule.wallDeflection.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding WallDeflection}" PlaceholderText="{l:Tr concreteModule.wallDeflection.none}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.camber}" Tag="{l:Tr concreteModule.camber.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <CheckBox IsChecked="{Binding Camber}" />
+            </HeaderedContentControl>
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.for.slabs}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.deflection}" Tag="{l:Tr concreteModule.deflection.note}">
+              <TextBox Text="{Binding SlabDeflection}" PlaceholderText="250" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.wallDeflection}" Tag="{l:Tr concreteModule.wallDeflection.note}">
+              <TextBox Text="{Binding SlabWallDeflection}" PlaceholderText="{l:Tr concreteModule.wallDeflection.none}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.camber}" Tag="{l:Tr concreteModule.camber.note}">
+              <CheckBox IsChecked="{Binding SlabCamber}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.slabCracking}" Tag="{l:Tr concreteModule.slabCracking.note}">
+              <TextBox Text="{Binding SlabCrackingMoment}" PlaceholderText="1" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.slabCritical}" Tag="{l:Tr concreteModule.slabCritical.note}">
+              <CheckBox IsChecked="{Binding SlabCriticalSection}" />
+            </HeaderedContentControl>
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.creep}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.longTermAge}" Tag="{l:Tr concreteModule.longTermAge.note}">
+              <TextBox Text="{Binding LongTermAge}" PlaceholderText="1" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.fixedCreep}" Tag="{l:Tr concreteModule.fixedCreep.note}">
+              <TextBox Text="{Binding FixedCreep}" PlaceholderText="{l:Tr concreteModule.fixedCreep.auto}" />
+            </HeaderedContentControl>
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.vibration}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.floor}" Tag="{l:Tr concreteModule.floor.note}">
+              <TextBox Text="{Binding FloorFrequency}" PlaceholderText="{l:Tr concreteModule.wallDeflection.none}" />
+            </HeaderedContentControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="{l:Tr concreteModule.page.fire}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Classes="page">
+            <TextBlock Classes="title" Text="{l:Tr concreteModule.page.fire.title}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.fire}" Tag="{l:Tr concreteModule.fire.note}">
+              <TextBox Text="{Binding FireMinutes}" PlaceholderText="{l:Tr concreteModule.wallDeflection.none}" />
+            </HeaderedContentControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Classes="group" Header="{l:Tr concreteModule.settings.detailing}" IsEnabled="False" />
+      <TabItem Header="{l:Tr concreteModule.for.beams}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Classes="page">
+            <TextBlock Classes="title" Text="{l:Tr concreteModule.page.beams.title}" />
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.stirrups}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.stirrup}" Tag="{l:Tr concreteModule.stirrup.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding Stirrup}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.spacingStep}" Tag="{l:Tr concreteModule.spacingStep.short}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding StirrupStep}" PlaceholderText="1" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.spacingMin}" Tag="{l:Tr concreteModule.spacingMin.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding StirrupMin}" PlaceholderText="5" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.spacingMax}" Tag="{l:Tr concreteModule.spacingMax.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding StirrupMax}" PlaceholderText="{l:Tr concreteModule.byCode}" />
+            </HeaderedContentControl>
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.bars}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.maxLayers}" Tag="{l:Tr concreteModule.maxLayers.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding MaxLayers}" PlaceholderText="{l:Tr concreteModule.free}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.stockLength}" Tag="{l:Tr concreteModule.stockLength.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding StockLength}" PlaceholderText="12" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.barLengthStep}" Tag="{l:Tr concreteModule.barLengthStep.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding BarLengthStep}" PlaceholderText="{l:Tr concreteModule.barLengthStep.exact}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.splitNegatives}" Tag="{l:Tr concreteModule.splitNegatives.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding SplitNegatives}" PlaceholderText="{l:Tr concreteModule.splitNegatives.never}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.fullBottomBars}" Tag="{l:Tr concreteModule.fullBottomBars.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <CheckBox IsChecked="{Binding FullBottomBars}" />
+            </HeaderedContentControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="{l:Tr concreteModule.for.columns}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Classes="page">
+            <TextBlock Classes="title" Text="{l:Tr concreteModule.page.columns.title}" />
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.stirrups}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.stirrup}" Tag="{l:Tr concreteModule.stirrup.columnNote}" IsEnabled="{Binding HasColumnCriteria}">
+              <TextBox Text="{Binding ColumnStirrup}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.spacingStep}" Tag="{l:Tr concreteModule.spacingStep.short}" IsEnabled="{Binding HasColumnCriteria}">
+              <TextBox Text="{Binding ColumnStirrupStep}" PlaceholderText="1" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.spacingMax}" Tag="{l:Tr concreteModule.spacingMax.note}" IsEnabled="{Binding HasColumnCriteria}">
+              <TextBox Text="{Binding ColumnStirrupMax}" PlaceholderText="{l:Tr concreteModule.byCode}" />
+            </HeaderedContentControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="{l:Tr concreteModule.for.slabs}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Classes="page">
+            <TextBlock Classes="title" Text="{l:Tr concreteModule.page.slabs.title}" />
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.spacing}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.spacingStep}" Tag="{l:Tr concreteModule.spacingStep.short}">
+              <TextBox Text="{Binding SlabStep}" PlaceholderText="1" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.spacingMin}" Tag="{l:Tr concreteModule.spacingMin.note}">
+              <TextBox Text="{Binding SlabMin}" PlaceholderText="10" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.spacingMax}" Tag="{l:Tr concreteModule.spacingMax.note}">
+              <TextBox Text="{Binding SlabMax}" PlaceholderText="{l:Tr concreteModule.byCode}" />
+            </HeaderedContentControl>
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.bars}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.negativeReach}" Tag="{l:Tr concreteModule.negativeReach.note}">
+              <TextBox Text="{Binding SlabNegativeReach}" PlaceholderText="0.25" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.edgeReach}" Tag="{l:Tr concreteModule.negativeReach.note}">
+              <TextBox Text="{Binding SlabEdgeReach}" PlaceholderText="0.20" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.slabBottomHooks}" Tag="{l:Tr concreteModule.slabBottomHooks.note}">
+              <CheckBox IsChecked="{Binding SlabBottomHooks}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.slabTopLegs}" Tag="{l:Tr concreteModule.slabTopLegs.note}">
+              <CheckBox IsChecked="{Binding SlabTopLegs}" />
+            </HeaderedContentControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="{l:Tr concreteModule.page.bars}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Classes="page">
+            <TextBlock Classes="title" Text="{l:Tr concreteModule.page.bars.title}" />
+            <TextBlock Text="{l:Tr concreteModule.library.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+            <Grid Margin="0,10,0,0" ColumnDefinitions="80,100,100,100,100,110">
+              <TextBlock Text="{l:Tr concreteModule.library.bar}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="1" Text="{l:Tr concreteModule.for.beams}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="2" Text="{l:Tr concreteModule.for.columns}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="3" Text="{l:Tr concreteModule.for.slabs}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="4" Text="{l:Tr concreteModule.library.area}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="5" Text="{l:Tr concreteModule.library.mass}" Classes="text2" FontSize="12" />
+            </Grid>
+            <ItemsControl ItemsSource="{Binding LibraryRows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="m:LibraryRow">
+                  <Grid ColumnDefinitions="80,100,100,100,100,110">
+                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                    <CheckBox Grid.Column="1" IsChecked="{Binding Beam}" IsEnabled="{Binding BeamAllowed}" />
+                    <CheckBox Grid.Column="2" IsChecked="{Binding Column}" IsEnabled="{Binding ColumnAllowed}" />
+                    <CheckBox Grid.Column="3" IsChecked="{Binding Slab}" IsEnabled="{Binding SlabAllowed}" />
+                    <TextBlock Grid.Column="4" Text="{Binding Area}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="5" Text="{Binding Mass}" VerticalAlignment="Center" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Classes="group" Header="{l:Tr concreteModule.page.building}" IsEnabled="False" />
+      <TabItem Header="{l:Tr concreteModule.settings.levels}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Classes="page">
+            <TextBlock Classes="title" Text="{l:Tr concreteModule.page.levels.title}" />
+            <TextBlock Text="{l:Tr concreteModule.levels.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+            <Grid Margin="0,10,0,0" ColumnDefinitions="140,100,100,100,100,100,100">
+              <TextBlock Text="{l:Tr concreteModule.levels.level}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="1" Text="{l:Tr concreteModule.levels.beamFck}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Grid.Column="2" Text="{l:Tr concreteModule.levels.columnFck}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Grid.Column="3" Text="{l:Tr concreteModule.levels.slabFck}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Grid.Column="4" Text="{l:Tr concreteModule.levels.beamCover}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Grid.Column="5" Text="{l:Tr concreteModule.levels.columnCover}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Grid.Column="6" Text="{l:Tr concreteModule.levels.slabCover}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+            </Grid>
+            <ItemsControl ItemsSource="{Binding LevelRows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="m:LevelRow">
+                  <Grid ColumnDefinitions="140,100,100,100,100,100,100">
+                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <TextBox Grid.Column="1" Text="{Binding BeamFck}" IsVisible="{Binding HasBeams}" PlaceholderText="{Binding MixedHint}" Margin="2" />
+                    <TextBox Grid.Column="2" Text="{Binding ColumnFck}" IsVisible="{Binding HasColumns}" PlaceholderText="{Binding MixedHint}" Margin="2" />
+                    <TextBox Grid.Column="3" Text="{Binding SlabFck}" IsVisible="{Binding HasSlabs}" PlaceholderText="{Binding MixedHint}" Margin="2" />
+                    <TextBox Grid.Column="4" Text="{Binding BeamCover}" IsVisible="{Binding HasBeams}" PlaceholderText="{Binding BeamCoverHint}" Margin="2" />
+                    <TextBox Grid.Column="5" Text="{Binding ColumnCover}" IsVisible="{Binding HasColumns}" PlaceholderText="{Binding ColumnCoverHint}" Margin="2" />
+                    <TextBox Grid.Column="6" Text="{Binding SlabCover}" IsVisible="{Binding HasSlabs}" PlaceholderText="{Binding SlabCoverHint}" Margin="2" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</UserControl>

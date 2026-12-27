@@ -132,7 +132,7 @@ public sealed partial class LevelRow : ObservableObject
 /// <summary>
 /// Módulo Concreto em janela própria (molde da ADR 0100), no jeito do Eberick: a aba Elemento mostra a seção da viga ou
 /// do pilar com os esforços, deixa editar as armaduras adotadas e traz os cortes, as dobras, os estribos e a lista de
-/// ferros (<see cref="ConcreteMemberDesigner.DetailBeam"/>); a aba Configurações guarda as opções do concreto separadas
+/// ferros (<see cref="ConcreteMemberDesigner.DetailBeam"/>); a janela de configurações (<see cref="ConcreteSettingsWindow"/>) guarda as opções do concreto separadas
 /// das do aço (análise, dimensionamento, detalhamento e biblioteca de bitolas) em todos os critérios de concreto.
 /// As armaduras editadas ficam na sessão (o arquivo ainda não as guarda).
 /// </summary>
@@ -216,11 +216,22 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _columnStiffness = "";
     [ObservableProperty] private string _slabStiffness = "";
     [ObservableProperty] private bool _reducedTorsion;
+    [ObservableProperty] private bool _rigidJoints;
+    [ObservableProperty] private bool _flexibleWideColumns;
+    [ObservableProperty] private bool _constructionSequence;
+    [ObservableProperty] private string _windSoil = "";
+    [ObservableProperty] private bool _pileStrut;
     [ObservableProperty] private bool _imperfection;
     [ObservableProperty] private int _imperfectionDirection;
     [ObservableProperty] private string _settingsMessage = "";
     [ObservableProperty] private string _criteriaText = "";
     [ObservableProperty] private bool _canLink;
+
+    /// <summary>Abre a janela das configurações do concreto.</summary>
+    public Action? OpenSettings { get; set; }
+
+    [RelayCommand]
+    private void ShowSettings() => OpenSettings?.Invoke();
 
     public ObservableCollection<LibraryRow> LibraryRows { get; } = [];
 
@@ -275,6 +286,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         SlabCriticalSection = V(ConcreteCriteriaKeys.SlabCriticalSection) == "true";
         FixedCreep = V(ConcreteCriteriaKeys.FixedCreep) ?? "";
         FireMinutes = V(ConcreteCriteriaKeys.FireMinutes) ?? "";
+        (WindSoil, PileStrut) = (V(ConcreteCriteriaKeys.WindSoilIncrease) ?? "", V(ConcreteCriteriaKeys.PileStrutSpread) == "true");
         FloorFrequency = V(ConcreteCriteriaKeys.FloorFrequency) ?? "";
         SlabCrackingMoment = V(ConcreteCriteriaKeys.SlabCrackingMoment) ?? "";
         Redistribution = ByRole(ConcreteCriteriaKeys.Redistribution, columns: false) ?? "";
@@ -304,6 +316,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             LevelRows.Add(new LevelRow(level, _document, _l));
 
         PDelta = _document.Analysis.PDelta.Enabled;
+        (RigidJoints, FlexibleWideColumns, ConstructionSequence) = (_document.Analysis.RigidJoints, _document.Analysis.FlexibleWideColumns, _document.Analysis.ConstructionSequence);
         var stiffness = ConcreteSettingsEdits.Stiffness(_document);
         PhysicalNonlinearity = stiffness is not null;
         var standard = new ConcreteStiffness();
@@ -372,6 +385,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.SlabCriticalSection] = SlabCriticalSection ? "true" : null,
             [ConcreteCriteriaKeys.FixedCreep] = Text(Read(FixedCreep)),
             [ConcreteCriteriaKeys.FireMinutes] = Text(Read(FireMinutes)),
+            [ConcreteCriteriaKeys.WindSoilIncrease] = Text(Read(WindSoil)),
+            [ConcreteCriteriaKeys.PileStrutSpread] = PileStrut ? "true" : null,
             [ConcreteCriteriaKeys.FloorFrequency] = Text(Read(FloorFrequency)),
             [ConcreteCriteriaKeys.SlabCrackingMoment] = Text(Read(SlabCrackingMoment)),
             [ConcreteCriteriaKeys.SlabCamber] = SlabCamber ? "true" : null,
@@ -453,6 +468,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         var (pDelta, nonlinearity, torsion, newDeflection, newWall, imperfection, direction, ratio) =
             (PDelta, PhysicalNonlinearity, ReducedTorsion, Deflection != _loadedDeflection.Total, WallDeflection != _loadedDeflection.Wall, Imperfection, ImperfectionDirection, Math.Round(ImperfectionRatio()));
         var (loaded, loadedImperfection) = (_loadedValues, _loadedImperfection);
+        var (rigid, flexible, sequence) = (RigidJoints, FlexibleWideColumns, ConstructionSequence);
         var hinge = SlabHinged == _loadedHinged ? null : SlabHinged;
         var newStiffness = (PhysicalNonlinearity, BeamStiffness, ColumnStiffness, SlabStiffness) != _loadedStiffness && (nonlinearity || _loadedStiffness.On);
         static Dictionary<string, string?> Changed(Dictionary<string, string?> now, Dictionary<string, string?> before) =>
@@ -475,6 +491,10 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             _run(ConcreteSettingsEdits.SetBeamDeflection(wall, afterWall: true));
         if (pDelta != _document.Analysis.PDelta.Enabled)
             _run(CriteriaEdits.SetPDelta(enabled: pDelta));
+        if ((rigid, flexible) != (_document.Analysis.RigidJoints, _document.Analysis.FlexibleWideColumns))
+            _run(CriteriaEdits.SetBeamColumnJoints(rigid, flexible));
+        if (sequence != _document.Analysis.ConstructionSequence)
+            _run(CriteriaEdits.SetConstructionSequence(sequence));
         if (newStiffness)
             _run(ConcreteSettingsEdits.SetPhysicalNonlinearity(nonlinearity, stiffness));
         if (torsion != ConcreteSettingsEdits.HasReducedBeamTorsion(_document))

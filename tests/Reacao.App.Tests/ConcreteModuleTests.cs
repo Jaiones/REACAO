@@ -162,15 +162,21 @@ public sealed class ConcreteModuleTests : IDisposable
         Vector3 V(double x, double y) => new(x, y, 0);
         withSlab.SetPlate(new Plate(1, [V(0, 0), V(6, 0), V(6, 4), V(0, 4)], 0.12, Concrete.FromFck(30).ToCoreMaterial(), 0.5));
         _s.Vm.Session.OpenJson(ModelFile.ToJson(withSlab));
+        // Janela própria: abrir pela faixa ou pelo botão da janela Concreto não abre a de editar vigas, pilares e lajes.
+        var (settings, module) = (0, 0);
+        _s.Vm.ConcreteSettingsRequested += _ => settings++;
+        _s.Vm.ConcreteModuleRequested += _ => module++;
         _s.Vm.OpenConcreteSettings();
         var vm = _s.Vm.ConcreteModule!;
-        Assert.Equal(1, vm.TabIndex);
+        vm.ShowSettingsCommand.Execute(null);
+        Assert.Equal((2, 0), (settings, module));
 
         vm.LinkCriteriaCommand.Execute(null);
         vm.Cover = "35";
         vm.Aggregate = "25";
         vm.PDelta = true;
         vm.PhysicalNonlinearity = true;
+        (vm.RigidJoints, vm.FlexibleWideColumns, vm.ConstructionSequence, vm.WindSoil, vm.PileStrut) = (true, true, true, "15", true);
         vm.ApplySettingsCommand.Execute(null);
 
         var doc = _s.Vm.Session.Document;
@@ -179,6 +185,8 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Equal("0.025", ConcreteSettingsEdits.Value(doc, ConcreteCriteriaKeys.Aggregate));
         // P-Delta e 15.7.3 sobrevivem à recarga da tela entre as edições; viga com EI × 0,4.
         Assert.True(doc.Analysis.PDelta.Enabled);
+        Assert.True(doc.Analysis is { RigidJoints: true, FlexibleWideColumns: true, ConstructionSequence: true });
+        Assert.True(Reacao.Editor.Results.FoundationChecks.Criteria(doc.DesignCriteria) is { WindSoilIncrease: 0.15, PileStrutSpread: true });
         Assert.Equal(StiffnessModifiers.Bending(0.4), doc.Members[1].Modifiers);
         Assert.Equal(0.3, doc.Plates[1].StiffnessFactor);
         Assert.True(vm.PhysicalNonlinearity);
@@ -273,15 +281,17 @@ public sealed class ConcreteModuleTests : IDisposable
         var shots = Environment.GetEnvironmentVariable("REACAO_SCREENSHOTS");
         if (!string.IsNullOrEmpty(shots))
         {
-            var view = new ConcreteModuleView { DataContext = vm };
-            var w = new Avalonia.Controls.Window { Width = 1000, Height = 760, Content = view };
+            var view = new ConcreteSettingsView { DataContext = vm };
+            var w = new Avalonia.Controls.Window { Width = 1080, Height = 760, Content = view };
             w.Show();
-            var tabs = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(view).OfType<Avalonia.Controls.TabControl>().Last();
-            for (var i = 0; i < 5; i++)
+            var tabs = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(view).OfType<Avalonia.Controls.TabControl>().Single();
+            for (var i = 0; i < tabs.ItemCount; i++)
             {
+                if (tabs.Items[i] is Avalonia.Controls.TabItem { IsEnabled: false })
+                    continue;
                 tabs.SelectedIndex = i;
                 Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-                Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(w)!.Save(Path.Combine(shots, $"config-concreto-{i}.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(w)!.Save(Path.Combine(shots, $"config-concreto-{i:00}.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
             }
 
             w.Close();
