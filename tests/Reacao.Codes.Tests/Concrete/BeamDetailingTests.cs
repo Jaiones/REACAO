@@ -57,6 +57,23 @@ public class BeamDetailingTests
     }
 
     [Fact]
+    public void Anchorage_at_an_end_column_uses_the_shear_of_that_end()
+    {
+        // Balanço apoiado: V = 30 kN na ponta com pilar e 150 kN na outra, que não tem pilar. NBR 6118:2023, 18.3.2.4-b: a
+        // força a ancorar é (a_ℓ/d)·Vd do próprio apoio. Trocar os lados dá a mesma conta; com pilar nos dois, vale o pior.
+        var points = Enumerable.Range(0, 25).Select(i => L * i / 24).Select(x => new BeamEnvelopePoint(x, 40, 0, 30 + 120 * x / L)).ToList();
+        var mirror = points.Select(p => p with { X = L - p.X }).OrderBy(p => p.X).ToList();
+        var column = new EndSupport(0.125, 0.25);
+        Reacao.Codes.Concrete.Detailing.DetailingCheck Run(IReadOnlyList<BeamEnvelopePoint> e, EndSupport a, EndSupport b) => BeamDetailing.Detail(L, 0.20, 0.50, 0.03, e,
+            new AdoptedBars(3, 0.010), null, new(0.005, 0.10), new ConcreteDesignParameters(30), a, b).Checks.Single(c => c.Id == "ANCORAGEM_APOIO");
+        var light = Run(points, column, default);
+        var heavy = Run(points, default, column);
+        Assert.True(light.Required < heavy.Required);
+        Assert.Equal(light.Required, Run(mirror, default, column).Required, 9);
+        Assert.Equal(heavy.Required, Run(points, column, column).Required, 9);
+    }
+
+    [Fact]
     public void Top_bars_at_an_end_column_bend_down_the_joint_to_complete_the_anchorage()
     {
         // Biengastada de 6 m com 20 kN/m: M = qL²/12 = 60 kN·m nos apoios (Martha, Análise de Estruturas, 2. ed., 2017,

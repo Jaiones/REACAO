@@ -152,14 +152,16 @@ public static class BeamDetailing
         for (var i = 0; i < bars.Count; i++)
             bars[i] = bars[i] with { Mark = $"N{i + 1}" };
 
-        // Ancoragem nos apoios extremos (18.3.2.4-b e 18.3.2.4.1): Fsd = (a_ℓ/d)·Vd, com gancho; ≥ r + 5,5φ e 60 mm.
-        var vEnd = Math.Max(Math.Abs(points[0].V), Math.Abs(points[^1].V));
-        var atSupport = new AdoptedBars(toSupports, bottom.Diameter);
-        var lbNec = Anchorage.Necessary(bottom.Diameter, concrete, shift / d * vEnd / fyd, atSupport.Area, AnchorageEnd.Hook, Fyk);
-        var anchorage = Math.Max(Math.Max(lbNec, MandrelDiameter(bottom.Diameter) / 2 + 5.5 * bottom.Diameter), 0.060);
-        // Trecho reto dentro do pilar: da face de dentro até a ponta, a um cobrimento da face de fora (o menor dos dois
-        // apoios com pilar); sem pilar, o apoio não tem largura no modelo e fica sem comparação.
-        var room = new[] { startSupport, endSupport }.Where(e => e.Width > 0).Select(e => e.Width - cover - bottom.Diameter / 2).DefaultIfEmpty(double.NaN).Min();
+        // Ancoragem nos apoios extremos (18.3.2.4-b e 18.3.2.4.1): Fsd = (a_ℓ/d)·Vd mais a parte de Asl da face, com gancho;
+        // ≥ r + 5,5φ e 60 mm. Trecho reto dentro do pilar: da face de dentro até a ponta, a um cobrimento da face de fora.
+        // Cada pilar de ponta com a cortante do seu lado, e vale o pior; sem pilar em nenhuma, o apoio não tem largura no
+        // modelo e fica a maior das duas, sem comparação.
+        (double Need, double Room) Anchored(BeamEnvelopePoint end, EndSupport support) =>
+            (Math.Max(Math.Max(Anchorage.Necessary(bottom.Diameter, concrete, shift / d * Math.Abs(end.V) / fyd + torsion.Face,
+                toSupports * bottom.Area / bottom.Count, AnchorageEnd.Hook, Fyk), MandrelDiameter(bottom.Diameter) / 2 + 5.5 * bottom.Diameter), 0.060),
+                support.Width > 0 ? support.Width - cover - bottom.Diameter / 2 : double.NaN);
+        var anchored = new[] { Anchored(points[0], startSupport), Anchored(points[^1], endSupport) };
+        var (anchorage, room) = anchored.Where(a => !double.IsNaN(a.Room)).OrderByDescending(a => a.Need - a.Room).DefaultIfEmpty(anchored.MaxBy(a => a.Need)).First();
         checks.Add(new("ANCORAGEM_APOIO", "Ancoragem das barras inferiores a partir da face do apoio extremo (com gancho)", "18.3.2.4.1",
             anchorage, room, "m", double.IsNaN(room) || room >= anchorage - 1e-9));
 
