@@ -659,11 +659,11 @@ public class ConcreteBeamDetailTests
     [Fact]
     public void SpacingOfOneBeamMatchesTheWholeModel()
     {
-        // Corrida 20 + 24 + 24 + 24 cm com 14 φ 20 em cima nas pontas: as barras da quarta viga entram na terceira, de
-        // 45 cm, e apertam as dela. Os avisos pedidos viga a viga são os do modelo inteiro (NBR 6118:2023, 18.3.2.2).
+        // Corrida 20 + 24 + 24 + 24 cm com 14 φ 20 em cima nas pontas: as barras da quarta viga atravessam a terceira,
+        // de 45 cm, e as da segunda e da terceira ficam apertadas. Os avisos pedidos viga a viga são os do modelo inteiro (NBR 6118:2023, 18.3.2.2).
         var m = new Reacao.Core.Model.StructuralModel();
         var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
-        double[] x = [0, 4, 4.5, 4.95, 9];
+        double[] x = [0, 4, 4.6, 5.05, 9];
         for (var i = 0; i < x.Length; i++)
             m.AddNode(i + 1, x[i], 0, 0);
         for (var i = 1; i < x.Length; i++)
@@ -672,7 +672,7 @@ public class ConcreteBeamDetailTests
         m.Reinforcements = [.. new[] { 1, 4 }.Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Top = new Reacao.Core.Model.BarSet(14, 0.020) })];
         var forces = new SpanForces((_, _) => (20, -60), id => x[id] - x[id - 1]);
         var all = ConcreteMemberDesigner.SpacingIssues(m, forces);
-        Assert.Contains(all, i => i.Member == 3 && i.OtherMember == 4);
+        Assert.Contains(all, i => i.Member == 2 && i.OtherMember == 3);
         foreach (var id in new[] { 1, 2, 3, 4 })
             Assert.Equal(all.Where(i => i.Member == id), ConcreteMemberDesigner.SpacingIssues(m, forces, id));
     }
@@ -1083,5 +1083,27 @@ public class ConcreteBeamDetailTests
         Assert.All(ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars.SelectMany(b => b.Points), p => Assert.InRange(p.X, -1e-9, 5 + 1e-9));
         Assert.All(ConcreteMemberDesigner.BeamRebars(m, 2, forces)!.Bars.SelectMany(b => b.Points), p => Assert.InRange(p.X, 5 - 1e-9, 10 + 1e-9));
         Assert.DoesNotContain(ConcreteMemberDesigner.SpacingIssues(m, forces), i => i.Member != i.OtherMember);
+    }
+
+    [Fact]
+    public void BarsStopWhereTheLineOfEqualBeamsEnds()
+    {
+        // Vigas alinhadas de 24, 24 e 20 cm, a do meio com 0,51 m, menos que ℓb (NBR 6118:2023, 9.4.2.4: 0,67 m embaixo
+        // e 0,95 m em cima com φ 20 e C30). A barra da primeira passava pela do meio e entrava na de 20 cm com menos cobrimento que o pedido;
+        // para no fim da viga do meio, com gancho, como as barras dela.
+        var m = new Reacao.Core.Model.StructuralModel();
+        foreach (var (id, x) in new[] { (1, 0.0), (2, 5), (3, 5.51), (4, 10) })
+            m.AddNode(id, x, 0, 0);
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        foreach (var (id, a, b, width) in new[] { (1, 1, 2, 0.24), (2, 2, 3, 0.24), (3, 3, 4, 0.20) })
+            m.AddMember(new(id, m.GetNode(a), m.GetNode(b),
+                Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(width, 0.60)), concrete)
+            { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        var forces = new SpanForces((id, x) => id == 2 ? (10, -40) : (20 * (2.5 - x), 10 * x * (5 - x) - 40), id => id == 1 ? 5 : id == 2 ? 0.51 : 4.49);
+        // Negativa de φ diferente na do meio, para não virar barra única com a da primeira.
+        m.Reinforcements = [new(1) { Top = new(2, 0.020), Bottom = new(2, 0.020) }, new(2) { Top = new(3, 0.016), Bottom = new(3, 0.016) }];
+        var ends = new[] { 1, 2 }.SelectMany(id => ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars).Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal).ToList();
+        Assert.All(ends.SelectMany(b => b.Points), p => Assert.InRange(p.X, -1e-9, 5.51 + 1e-9));
+        Assert.Contains(ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars, b => b.Points.Max(p => p.X) > 5.40);
     }
 }
