@@ -27,6 +27,8 @@ public sealed record ConcreteLevelChange(ConcreteLevel Level)
     public double? BeamCover { get; init; }
 
     public double? ColumnCover { get; init; }
+
+    public double? SlabCover { get; init; }
 }
 
 /// <summary>Concreto e cobrimento por pavimento (janela do módulo Concreto).</summary>
@@ -63,12 +65,39 @@ public static class ConcreteLevelEdits
     /// <summary>Verdadeiro quando as barras têm cobrimentos próprios diferentes entre si.</summary>
     public static bool MixedCover(ModelDocument d, IEnumerable<int> ids) => ids.Select(id => OwnCover(d.Members[id])).Distinct().Take(2).Count() > 1;
 
+    /// <summary>Cobrimento próprio das lajes do pavimento, m; nulo quando seguem o do projeto. As cotas diferentes entre si dizem <paramref name="mixed"/>.</summary>
+    public static double? SlabCover(ModelDocument d, ConcreteLevel level, out bool mixed)
+    {
+        var own = SlabCovers(d);
+        var found = level.Slabs.Select(id => own.FirstOrDefault(c => Same(c.Z, Elevation(d.Plates[id]))) is { Cover: > 0 } c ? c.Cover : (double?)null).Distinct().Take(2).ToList();
+        mixed = found.Count > 1;
+        return found is [var only] ? only : null;
+    }
+
+    private static double Elevation(Plate p) => p.Outline.Average(v => v.Z);
+
+    private static bool Same(double a, double b) => Math.Abs(a - b) <= 0.05;
+
+    private static IReadOnlyList<(double Z, double Cover)> SlabCovers(ModelDocument d)
+    {
+        try
+        {
+            return d.DesignCriteria.FirstOrDefault(ConcreteSettingsEdits.IsConcrete)?.Options is { } o
+                ? ConcreteCriteria.FromOptions(o).SlabLevelCovers ?? [] : [];
+        }
+        catch (FormatException)
+        {
+            return [];
+        }
+    }
+
     private static string? OwnCover(Member m) => m.Criterion?.Options?.GetValueOrDefault(ConcreteCriteriaKeys.Cover);
 
     /// <summary>
     /// Grava os valores num passo só do desfazer. O f_ck troca o material da peça pela classe nova, com o módulo de
     /// elasticidade na mesma proporção do que ela tinha (agregado). O cobrimento fica como ajuste próprio da barra sobre
-    /// o critério; a barra sem critério não muda.
+    /// o critério; a barra sem critério não muda. O das lajes vai pela cota nos critérios de concreto
+    /// (<see cref="ConcreteCriteriaKeys.SlabLevelCovers"/>): a laje nova na mesma cota já o segue.
     /// </summary>
     public static EditCommand Set(IReadOnlyList<ConcreteLevelChange> changes) =>
         new("edit.concreteLevels", d =>
@@ -89,7 +118,20 @@ public static class ConcreteLevelEdits
                     plates = plates.SetItems(c.Level.Slabs.Select(id => KeyValuePair.Create(id, plates[id] with { Material = WithFck(plates[id].Material, slab) })));
             }
 
-            return d with { Members = members, Plates = plates };
+            var changed = d with { Members = members, Plates = plates };
+            if (changes.All(c => c.SlabCover is null))
+                return changed;
+            var covers = SlabCovers(d).ToList();
+            foreach (var c in changes.Where(c => c.SlabCover is not null))
+                foreach (var z in c.Level.Slabs.Select(id => Math.Round(Elevation(d.Plates[id]), 3)).Distinct())
+                {
+                    covers.RemoveAll(x => Same(x.Z, z));
+                    if (c.SlabCover > 0)
+                        covers.Add((z, c.SlabCover.Value));
+                }
+
+            var text = string.Join(";", covers.OrderBy(c => c.Z).Select(c => string.Create(CultureInfo.InvariantCulture, $"{c.Z:R}:{c.Cover:R}")));
+            return ConcreteSettingsEdits.SetOptions(new Dictionary<string, string?> { [ConcreteCriteriaKeys.SlabLevelCovers] = text }).Apply(changed);
         }, changes.Count);
 
     private static CriterionLink WithCover(CriterionLink link, double cover)

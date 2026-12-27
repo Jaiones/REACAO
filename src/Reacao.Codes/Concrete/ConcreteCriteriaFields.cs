@@ -45,6 +45,12 @@ public static class ConcreteCriteriaKeys
     /// </summary>
     public const string SlabCover = "concrete.slab.cover";
 
+    /// <summary>
+    /// Cobrimento das lajes por pavimento, "cota:cobrimento" em m separados por ";" ("3:0.03;6:0.025"), no lugar de
+    /// <see cref="SlabCover"/> nas lajes com a cota média até 5 cm da escrita. Gravada pela tela de pavimentos.
+    /// </summary>
+    public const string SlabLevelCovers = "concrete.slab.levelCovers";
+
     /// <summary>Bitolas das lajes, no formato de <see cref="BarDiameters"/>; ausente = a série de lajes (φ5 a φ16).</summary>
     public const string SlabBarDiameters = "concrete.slab.barDiameters";
 

@@ -116,7 +116,7 @@ public static partial class SlabChecks
         }
 
         var h = touching.Min(s => s.Thickness);
-        var cover = Criteria(document).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
+        var cover = ConcreteCriteria.ForSlabs(document, head.Z).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
         var dx = h - cover - Bar / 2;
         var dy = dx - Bar;
         if (Fck(touching[0].Material) is not ({ } fck and >= 20 and <= 90) || dy <= 0)

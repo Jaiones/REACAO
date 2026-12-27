@@ -384,7 +384,7 @@ public static partial class SlabChecks
             return Fail("Não há combinações últimas nos resultados.");
         if (TwistLocked(set.Model!, plate))
             return Fail(TwistLockedText);
-        var cover = Criteria(document).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+        var cover = Criteria(document, plate).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         var d = h - cover - Bar / 2;
         if (!(d > hf))
             return Fail("Nervura baixa demais para o cobrimento.");
@@ -762,7 +762,7 @@ public static partial class SlabChecks
         if (set.Model is null)
             return Fail("Sem resultados.");
         var h = plate.Thickness;
-        var cover = Criteria(document).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
+        var cover = Criteria(document, plate).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
         var d = h - cover - Bar / 2;
         if (!(d > Bar && d < h))
             return Fail("Laje fina demais para o cobrimento.");
@@ -954,7 +954,7 @@ public static partial class SlabChecks
         return (asx / dx, asy / dy);
     }
 
-    private static ConcreteCriteria Criteria(StructuralModel model) => ConcreteCriteria.ForSlabs(model);
+    private static ConcreteCriteria Criteria(StructuralModel model, Plate plate) => ConcreteCriteria.ForSlab(model, plate);
 
     private const double Tolerance = 1e-3;
 

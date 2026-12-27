@@ -214,6 +214,9 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Perfil inclinado cortado pela face de uma chapa (pé de escada, cumeeira, viga quebrada) chega inteiro nela, no 3D, no Revit e nos elementos finitos; antes, a parte da seção além do nó parava no nó. Um teste novo confere pelo sólido onde a solda encosta, por onde o parafuso passa e se as peças se cruzam.
 - Bloco sobre estacas: opção no critério de concreto para verificar a biela junto à estaca no nível da armadura, com a área alargada a 45° como em Araújo (2021). Sem ela, segue a área da cabeça da estaca, que reprova blocos usuais (2,3 contra 0,9 no exemplo do livro)
 - Fundações: a sapata isolada flexível passa a ser verificada como laje, por flexão, força cortante e punção (NBR 6118, 22.6.2.3, 19.4.1 e 19.5); antes saía "não verificada"
+- Lajes: cobrimento por pavimento, na mesma tela dos de vigas e pilares; vale na verificação, nas barras e no memorial
+- Lajes: o gancho das barras de cima da segunda camada para no cobrimento de baixo (descia um diâmetro a mais)
+- Fundações: o ajuste e a geração de sapatas isoladas sobem a altura até ancorar as barras do pilar
 - Fundações: o ajuste automático sobe o cobrimento que está abaixo do mínimo (antes a sapata crescia até 6 m de lado sem resolver) e usa os critérios e o sismo do projeto
 - Pilares: o detalhamento confere se a altura da fundação ancora as barras do primeiro lance (NBR 6118, 22.6.4.1.2 e 22.7.4.1.4)
 - Módulo de Fundações em janela própria (ADR 0131): sapatas isoladas, de divisa e associadas, blocos sobre estacas, gravados no arquivo (formato 24).
