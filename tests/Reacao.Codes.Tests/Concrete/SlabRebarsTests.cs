@@ -222,6 +222,30 @@ public class SlabRebarsTests
     }
 
     [Fact]
+    public void Edge_held_by_several_short_beams_is_not_a_free_edge()
+    {
+        // Borda x = 4 (5 m) com três vigas seguidas de 1,6, 1,6 e 1,8 m, nenhuma com a metade da borda sozinha (como a borda da
+        // escada do prédio de Paiva): a borda é apoiada e leva o N4 com gancho. Antes saía como borda livre, sem negativo.
+        var model = Model();
+        model.SlabReinforcements = [new SlabReinforcement(1) { TopX = new SlabBars(0.008, 0.15) }];
+        var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        var section = new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.50).ToCoreSection();
+        var id = 0;
+        void Beam(double x0, double y0, double x1, double y1) => model.AddMember(new Member(++id, model.AddNode(100 + 2 * id, x0, y0, 3), model.AddNode(101 + 2 * id, x1, y1, 3),
+            section, concrete) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        Beam(0, 0, 4, 0);
+        Beam(0, 5, 4, 5);
+        Beam(0, 0, 0, 5);
+        Beam(4, 0, 4, 1.6);
+        Beam(4, 1.6, 4, 3.2);
+        Beam(4, 3.2, 4, 5);
+        var r = ConcreteMemberDesigner.SlabRebars(model, 1)!;
+        var edge = r.Bars.Single(b => b.Mark.StartsWith("N4") && b.Points.Max(p => p.X) > 3.9);
+        Assert.Equal(3, edge.Points.Count);
+        Assert.Equal(4.04, edge.Points.Max(p => p.X), 9);
+    }
+
+    [Fact]
     public void Balcony_without_side_beams_gets_top_distribution_bars()
     {
         // Sacada 2 (x 0 a 1) presa só pela borda x = 1, sem viga nas bordas y = 0 e y = 5 (como a do prédio de Paiva): em cima,

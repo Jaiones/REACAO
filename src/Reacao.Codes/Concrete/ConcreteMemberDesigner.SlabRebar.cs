@@ -61,17 +61,17 @@ public sealed partial class ConcreteMemberDesigner
             var (s0, s1) = alongX ? (rect.Y0, rect.Y1) : (rect.X0, rect.X1); // trecho da borda (perpendicular à barra)
             double Across((double X, double Y) q) => alongX ? q.X : q.Y;
             double Along((double X, double Y) q) => alongX ? q.Y : q.X;
-            bool Covers(double a, double b) => Math.Min(s1, Math.Max(a, b)) - Math.Max(s0, Math.Min(a, b)) > 0.5 * (s1 - s0);
-            foreach (var m in model.Members.Where(m => IsConcrete(m.Material) && model.EffectiveDesign(m).Role != MemberRole.Column))
-            {
-                var (a, b) = (Local(frame, m.StartPoint), Local(frame, m.EndPoint));
-                var reach = (WebOf(m)?.B ?? 0.2) / 2 + tol;
-                if (Math.Abs(Vector3.Dot(m.StartPoint - origin, ez)) < 1.0 && Math.Abs(Across(a) - line) <= reach && Math.Abs(Across(b) - line) <= reach && Covers(Along(a), Along(b)))
-                    return true;
-            }
-
-            if (slabs && others0.Any(o => (alongX ? (Math.Abs(o.X1 - line) < tol || Math.Abs(o.X0 - line) < tol) && Covers(o.Y0, o.Y1)
-                    : (Math.Abs(o.Y1 - line) < tol || Math.Abs(o.Y0 - line) < tol) && Covers(o.X0, o.X1))))
+            // Mais da metade da borda com viga ou laje vizinha, somando os trechos: a borda da escada do prédio de Paiva tem três
+            // vigas seguidas e uma laje em parte, nenhuma com a metade sozinha, e saía como borda livre, sem negativo.
+            double Overlap(double a, double b) => Math.Max(0, Math.Min(s1, Math.Max(a, b)) - Math.Max(s0, Math.Min(a, b)));
+            var covered = model.Members.Where(m => IsConcrete(m.Material) && model.EffectiveDesign(m).Role != MemberRole.Column)
+                .Select(m => (m, a: Local(frame, m.StartPoint), b: Local(frame, m.EndPoint), reach: (WebOf(m)?.B ?? 0.2) / 2 + tol))
+                .Where(x => Math.Abs(Vector3.Dot(x.m.StartPoint - origin, ez)) < 1.0 && Math.Abs(Across(x.a) - line) <= x.reach && Math.Abs(Across(x.b) - line) <= x.reach)
+                .Sum(x => Overlap(Along(x.a), Along(x.b)));
+            if (slabs)
+                covered += others0.Where(o => alongX ? Math.Abs(o.X1 - line) < tol || Math.Abs(o.X0 - line) < tol : Math.Abs(o.Y1 - line) < tol || Math.Abs(o.Y0 - line) < tol)
+                    .Sum(o => alongX ? Overlap(o.Y0, o.Y1) : Overlap(o.X0, o.X1));
+            if (covered > 0.5 * (s1 - s0))
                 return true;
             if (model.Supports.Any(su => Math.Abs(Vector3.Dot(new Vector3(su.Node.X, su.Node.Y, su.Node.Z) - origin, ez)) < 1.0 && Math.Abs(Across(Local(frame, new Vector3(su.Node.X, su.Node.Y, su.Node.Z))) - line) <= tol))
                 return true;
