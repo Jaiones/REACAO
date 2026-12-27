@@ -30,7 +30,7 @@ public static partial class FoundationDesigner
             loadsAt = n => n == c.Node ? [.. top(n).Select(l => BelowPedestal(l, c.Ap, c.Bp, pedestal.Height))] : top(n);
         }
 
-        var result = CheckRecord(f, loadsAt, nodeXY, seismic);
+        var result = CheckRecord(f, loadsAt, nodeXY, seismic, (criteria ?? ConcreteCriteria.Default).PileStrutSpread);
         if (result.Checks.Count > 0)
             result = result with { Checks = [.. result.Checks, CoverCheck(f, criteria ?? ConcreteCriteria.Default)] };
         // Sapata isolada com lado abaixo de 60 cm em planta (NBR 6122:2019, 7.7.1).
@@ -147,7 +147,7 @@ public static partial class FoundationDesigner
         static double? Ratio(double need, double have) => have > 0 ? need / have : null;
     }
 
-    private static MemberCheckResult CheckRecord(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY, bool seismic)
+    private static MemberCheckResult CheckRecord(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY, bool seismic, bool strutSpread)
     {
         ArgumentNullException.ThrowIfNull(f);
         var column = f.Columns.Count > 0 ? f.Columns[0] : null;
@@ -165,15 +165,15 @@ public static partial class FoundationDesigner
                 // shortcut: sapata isolada só centrada no pilar; deslocada vira divisa ou associada; tratar a excentricidade quando a tela pedir.
                 if (Math.Abs(oa) > 1e-6 || Math.Abs(ob) > 1e-6)
                     return new(node, null, [], [new(CriteriaIssueKind.Error, "SAPATA_DESLOCADA", "Sapata isolada fora do centro do pilar: use sapata de divisa ou associada.")]);
-                return Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value) { Weight = WeightOf(f) + Pedestal(loads), SoilFriction = f.SoilFriction, PlainConcreteAllowed = !seismic }, loads);
+                return Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value) { Weight = WeightOf(f) + Pedestal(loads), SoilFriction = f.SoilFriction, PlainConcreteAllowed = !seismic, Sloped = f.EdgeHeight is { } h0 && h0 < f.H }, loads);
 
             case FoundationKind.PileCap:
                 // Estacas a partir do centro do pilar (o centro do bloco fica a (oa, ob) dele).
                 var piles = f.Piles!.Select(p => (X: p.X + oa, Y: p.Y + ob)).ToArray();
                 return Regular(piles) is { } polygon
                     ? PileCapCheck(node, new PileCapData(piles.Length, polygon.Radius, polygon.Start, f.H, column.Ap, column.Bp, f.PileDiameter!.Value,
-                        f.PileCapacity!.Value, f.Cover, fck) { Weight = WeightOf(f) + Pedestal(loads) }, loads)
-                    : PileCapAnyLayout(node, f, piles, column, fck, loads);
+                        f.PileCapacity!.Value, f.Cover, fck) { Weight = WeightOf(f) + Pedestal(loads), StrutSpread = strutSpread }, loads)
+                    : PileCapAnyLayout(node, f, piles, column, fck, loads, strutSpread);
         }
 
         // Divisa e associada: direção u do primeiro pilar para o outro (viga alavanca ou segundo pilar).
@@ -289,7 +289,7 @@ public static partial class FoundationDesigner
                     + "a seção dela não faz parte da fundação: dimensione a viga com esses esforços (AssociatedFootings.LeverBeam).", Norm with { Item = "22.6" }));
             }
 
-            return new(node, null, edgeChecks, edgeNotes);
+            return new(node, null, edgeChecks, [.. edgeNotes, .. Across()]);
         }
 
         // Associada: pilares nas posições s ao longo do lado da sapata mais alinhado com eles, a partir do centro e com o sinal do eixo.
@@ -385,7 +385,25 @@ public static partial class FoundationDesigner
         var together = loads.Select(l => loads2.FirstOrDefault(x => x.Ultimate == l.Ultimate && x.Combination == l.Combination) is { } l2 ? l with { N = l.N + l2.N } : l).ToList();
         if (Uplift(together, weight, "a sapata") is { } uplift)
             checks.Add(uplift);
-        return new(node, null, checks, notes);
+        return new(node, null, checks, [.. notes, .. Across()]);
+
+        // As bielas do tirante transversal são as da sapata rígida (22.6.2.2 e 22.6.3).
+        CriteriaIssue[] Across() => f.H >= (width - AcrossSide(f, alongA)) / 3 - 1e-9 ? [] : [new(CriteriaIssueKind.Error, "SAPATA_FLEXIVEL",
+            "Sapata flexível na direção transversal aos pilares (h < (b − b⊥)/3): o modelo de bielas não vale; aumente h (22.6.1).", Norm with { Item = "22.6.1" })];
+    }
+
+    private static double AcrossSide(Foundation f, bool alongA) => f.Columns.Min(c => alongA ? c.Bp : c.Ap);
+
+    /// <summary>
+    /// Sapata de divisa ou associada que pode ser flexível na largura, para o aviso de arquivo antigo: sem os nós à mão, a associada segue
+    /// os pilares pelo lado maior e na de divisa basta uma das direções.
+    /// </summary>
+    public static bool FlexibleAcross(Foundation f)
+    {
+        if (f.Kind is not (FoundationKind.EdgeFooting or FoundationKind.CombinedFooting) || f.Columns.Count == 0)
+            return false;
+        var (b, a) = (f.B - AcrossSide(f, true), f.A - AcrossSide(f, false));
+        return f.H < (f.Kind == FoundationKind.EdgeFooting ? Math.Max(a, b) : Math.Min(a, b)) / 3 - 1e-9;
     }
 
     // Polígono regular centrado no pilar (raio e passo iguais): vai para Blévot em PileCapCheck.
@@ -406,7 +424,7 @@ public static partial class FoundationDesigner
 
     // Bloco com estacas fora de polígono regular: reações com o pilar fora do centroide e bielas de PileCapGeneral.
     private static MemberCheckResult PileCapAnyLayout(int node, Foundation f, (double X, double Y)[] piles, FoundationColumn column, double fck,
-        IReadOnlyList<FoundationLoad> loads)
+        IReadOnlyList<FoundationLoad> loads, bool strutSpread)
     {
         var checks = new List<MemberCheck>();
         var notes = new List<CriteriaIssue>();
@@ -453,7 +471,7 @@ public static partial class FoundationDesigner
         {
             PileCapGeneralResult? g = null;
             if (Reactions(l) is { } r)
-                try { g = PileCapGeneral.Design(piles, r, column.Ap, column.Bp, d, pileArea, concrete); }
+                try { g = PileCapGeneral.Design(piles, r, column.Ap, column.Bp, d, pileArea, concrete, strutSpread ? f.H - d : 0); }
                 catch (ArgumentException) { }
             return (Load: l, G: g);
         }).ToList();

@@ -187,6 +187,26 @@ public class FoundationRecordTests
     }
 
     [Fact]
+    public void EdgeAndCombinedFootingsFlexibleAcrossAreNotApproved()
+    {
+        // NBR 6118:2023, 22.6.1 na largura: (1,8 − 0,3)/3 = 0,50 m. Com h = 0,45 as bielas da rígida não valem; com 0,50, sim.
+        FoundationLoad[] Loads(int n) => [new("ELS", false, n == 1 ? 300 : 200), new("ELU", true, n == 1 ? 420 : 280)];
+        var combined = new Foundation(1, FoundationKind.CombinedFooting, [new(1, 0.3, 0.3), new(3, 0.3, 0.3)], 6, 1.8, 0.5, 0.05, 30_000)
+        { SoilPressure = 200, OffsetX = 1.6, FillHeight = 0 };
+        var edge = new Foundation(1, FoundationKind.EdgeFooting, [new(1, 0.3, 0.3)], 1.5, 1.8, 0.5, 0.05, 30_000)
+        { SoilPressure = 300, OffsetX = 0.6, LeverNode = 3, FillHeight = 0 };
+        foreach (var f in new[] { combined, edge })
+        {
+            Assert.DoesNotContain(FoundationDesigner.Check(f, Loads, At).Notes, n => n.Id == "SAPATA_FLEXIVEL");
+            Assert.False(FoundationDesigner.FlexibleAcross(f));
+            var thin = FoundationDesigner.Check(f with { H = 0.45 }, Loads, At);
+            Assert.Contains(thin.Notes, n => n.Id == "SAPATA_FLEXIVEL" && n.Kind == CriteriaIssueKind.Error);
+            Assert.NotEqual(CheckStatus.Ok, thin.Status);
+            Assert.True(FoundationDesigner.FlexibleAcross(f with { H = 0.45 }));
+        }
+    }
+
+    [Fact]
     public void CombinedFootingCentredOnTheResultantHasUniformPressure()
     {
         // Pilares 600 e 400 kN a 4 m: resultante a 1,6 m do pilar 1; sapata 6 × 1 × 0,8 centrada nela, com o peso

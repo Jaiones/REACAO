@@ -97,6 +97,7 @@
   "foundations.resize": "Resize footings that fail",
   "foundations.resize.hint": "Saved isolated footings, with the reactions of the last analysis; nothing is saved until Apply.",
   "foundations.resize.row": "Footing {0}: {1} → {2}",
+  "foundations.resize.cover": "; cover {0} → {1} cm",
   "foundations.resize.none": "No saved isolated footing fails.",
   "foundations.resize.apply": "Apply the resize",
   "foundations.generate": "Generate footings at all supports",

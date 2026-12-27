@@ -1,3 +1,4 @@
+using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Design;
 using Reacao.Core.Diagnostics;
 using Reacao.Core.Model;
@@ -132,6 +133,7 @@ public static class SafetyFixes
         new(1499, 54, m => m.Members.Where(x => x.Section.Profile is { Arrangement: "DoubleStar" or "DoubleVertex" }).Select(x => new EntityRef(EntityKind.Member, x.Id)), "duplas cantoneiras em Z ou opostas pelos vértices: verifique a esbeltez de novo (o limite de 200 ou 300 era conferido nos eixos horizontal e vertical da dupla, e não no eixo inclinado de menor inércia; a esbeltez saía até um terço menor)"),
         new(1496, 54, m => BeamsEndingAtColumns(m).Where(r => m.FindMember(r.Number) is { } x && Math.Abs(x.Start.X - x.End.X) < 1e-6 && Math.Abs(x.Start.Y - x.End.Y) < 1e-6), "pilares de concreto do último lance: refaça as barras e as folhas (no pilar mais largo que a viga do topo, as barras subiam fora da largura da viga, fora do concreto, e a ancoragem passava; agora desviam a 1:6 para dentro dela ou param no topo do pilar, e a verificação aponta quando a perna não basta)"),
         new(1496, 54, m => m.Foundations.Where(f => f.Kind == FoundationKind.PileCap && f.Piles is { Count: >= 3 } p && p.Select(x => Math.Round(Math.Sqrt(x.X * x.X + x.Y * x.Y), 3)).Distinct().Count() > 1).Select(f => new EntityRef(EntityKind.Node, f.Columns[0].Node)), "blocos com estacas fora de polígono regular: verifique de novo e refaça as barras (com momento no pilar, o tirante de cada direção somava as estacas de um lado, mas as barras saem divididas por igual entre as filas de estacas, e a fila mais carregada ficava com menos aço do que pede; agora cada fila leva o tirante da pior)"),
+        new(1503, 54, m => m.Foundations.Where(FoundationDesigner.FlexibleAcross).Select(f => new EntityRef(EntityKind.Node, f.Columns[0].Node)), "sapatas de divisa e associadas: verifique de novo (sapata flexível na largura, com h menor que um terço de b menos o lado do pilar, passava pelo modelo de bielas da rígida, sem aviso; agora sai como não verificada até a altura subir)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
