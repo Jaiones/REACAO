@@ -475,6 +475,33 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void Column_check_uses_the_bars_where_the_detailing_places_them()
+    {
+        // Pilar 47 do prédio de Paiva (27/12): 20 × 50, 8 φ 25, a verificação dava 0,97 com as barras a cobrimento + 1,5 cm,
+        // e a envoltória com as barras no lugar (cobrimento + estribo + φ/2 = 4,88 cm) dava 1,01. Aqui, pilar curto 20 × 50
+        // de C25 (λ = 1·√12/0,20 = 17, sem 2ª ordem), Nd = 1950 kN e só o momento mínimo de 11.3.3.4.3: o aproveitamento é
+        // o da seção com as barras e o estribo que DetailColumn adota, nas posições de ColumnDetailing.Positions.
+        var m = Model(0.20, 0.50, MemberRole.Column, 1, "C25");
+        var forces = new Forces([new(0, -1950, 0, 0, 0, 0, 0), new(1, -1950, 0, 0, 0, 0, 0)]);
+        var k = new ConcreteMemberDesigner().Check(m, forces).Single().Checks.Single(c => c.Id == "FLEXO_COMPRESSAO");
+        var detail = ConcreteMemberDesigner.DetailColumn(m, 1, forces)!;
+        Assert.True(detail.Bars.Diameter >= 0.025, $"{detail.Bars.Count} φ {detail.Bars.Diameter}");
+        Assert.Equal(detail.Bars.Area * 1e4, k.Trail.Symbols.Single(x => x.Name == "As,adot").Value, 9);
+        var cover = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+        var concrete = new ConcreteDesignParameters(25);
+        RectangularColumnSection Layout(IEnumerable<(double Y, double Z)> at) =>
+            new(0.20, 0.50, [.. at.Select(p => new ReinforcingBar(p.Y - 0.10, p.Z - 0.25, detail.Bars.Area / detail.Bars.Count))], concrete);
+        var placed = Layout(Reacao.Codes.Concrete.Detailing.ColumnDetailing.Positions(0.20, 0.50, cover, detail.Stirrups.Diameter, detail.Bars.Diameter, detail.Bars.Count));
+        // Mínimo 1950·(0,015 + 0,03·h) em cada direção, pela elipse de 15.3.2.
+        double U(RectangularColumnSection s) => Ellipse(1950 * (0.015 + 0.03 * 0.50), 1950 * (0.015 + 0.03 * 0.20)).Max(p => s.Utilization(1950, p.Y, p.Z));
+        Assert.Equal(U(placed), k.Utilization, 9);
+        Assert.True(k.Utilization <= 1);
+        // A posição antiga (cobrimento + 1,5 cm) dá menos: a diferença que a correção tira.
+        var old = Layout(Reacao.Codes.Concrete.Detailing.ColumnDetailing.Positions(0.20, 0.50, cover + 0.015, 0, 0, detail.Bars.Count));
+        Assert.True(U(old) < U(placed));
+    }
+
+    [Fact]
     public void ColumnAtMinimumSteelReportsTheEffortRatioAndNotAsOverAsMax()
     {
         // Pilar 30 × 30, C30, 3 m, Nd = 300 kN e My = 10 kN·m: As,mín = máx(0,15·Nd/fyd; 0,4 % Ac) = 3,6 cm² (17.3.5.3.1).
@@ -485,7 +512,8 @@ public class ConcreteMemberDesignerTests
         double Get(string n) => k.Trail.Symbols.Single(x => x.Name == n).Value;
         Assert.Equal(3.6, Get("As"), 9);
         Assert.Equal(Get("η"), k.Utilization, 12);
-        var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
+        // Barras no lugar do detalhamento: cobrimento + estribo φ 5 + φ 10/2.
+        var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.005 + 0.005;
         Assert.Equal(8 * Math.PI * 0.010 * 0.010 / 4 * 1e4, Get("As,adot"), 9);
         var (x, y, a) = (0.15 - edge, 0.15 - edge, Math.PI * 0.010 * 0.010 / 4);
         var section = new RectangularColumnSection(0.30, 0.30, [new(-x, -y, a), new(x, -y, a), new(x, y, a), new(-x, y, a),
