@@ -128,6 +128,15 @@ internal sealed class RebarWriter(Document doc)
                     created.Add((r, rebar));
             }
 
+            // O Revit aceita criar a barra que o pino do tipo não deixa dobrar, e ao regenerar ela fica sem eixo.
+            doc.Regenerate();
+            foreach (var bent in created.Where(c => c.Rebar.GetShapeDrivenAccessor().ComputeDrivingCurves().Count == 0).ToList())
+            {
+                _warnings.Add($"Armadura {bent.Source.Mark} {target.Name}: ficou de fora; o pino de dobramento do tipo \"{doc.GetElement(bent.Rebar.GetTypeId()).Name}\" não cabe na dobra dela.");
+                created.Remove(bent);
+                doc.Delete(bent.Rebar.Id);
+            }
+
             Hold(target, created);
             foreach (var (source, rebar) in kept.Concat(created).Where(k => k.Source.Count > 1))
                 RebarSheet.Try(_warnings, $"Armadura {source.Mark} {target.Name}, lugar das barras do conjunto", () => Spread(rebar, source));
