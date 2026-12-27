@@ -65,6 +65,8 @@ public class SteelMemberDesignerAngleStarTests
         Assert.True(a.A / a.T <= 0.45 * Math.Sqrt(E / Fy));
         var compression = r.Checks.Single(x => x.Id == "nbr8800.compressao");
         Assert.Equal(30 / (chi * area * Fy / 1.10), compression.Utilization, 4);
+        // Esbeltez (5.3.7.1) também pelo eixo principal de menor inércia, e não pelos eixos geométricos.
+        Assert.Equal(3 / Math.Sqrt(c.I2 / area), r.Checks.Single(x => x.Id == "nbr8800.esbeltez").Trail.Value, 6);
     }
 
     [Fact]
