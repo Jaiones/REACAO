@@ -80,6 +80,28 @@ public sealed class BarPreferenceTests
     }
 
     [Fact]
+    public void Strut_angle_takes_the_beam_to_shear_model_ii_in_the_check_the_stirrups_and_the_bar_cutoff()
+    {
+        // NBR 6118:2023, 17.4.2.3 (conferido com o exemplo de Bastos em BastosExamplesTests) e 17.5.1.5: mesmo θ nos dois.
+        var (one, forces) = Beam();
+        var (two, _) = Beam((ConcreteCriteriaKeys.StrutAngle, "30"));
+        MemberCheck Shear(StructuralModel m) => Assert.Single(new ConcreteMemberDesigner().Check(m, forces)).Checks.Single(c => c.Id == "CORTANTE");
+        double S(MemberCheck c, string name) => c.Trail.Symbols.Single(x => x.Name == name).Value;
+        var (i, ii) = (Shear(one), Shear(two));
+        Assert.Equal(("17.4.2.2", "17.4.2.3"), (i.Reference.Item, ii.Reference.Item));
+        Assert.Equal(Math.Sin(Math.PI / 3), S(ii, "VRd2") / S(i, "VRd2"), 9); // sen 2θ
+        Assert.True(S(ii, "Vc") < S(i, "Vc") && S(ii, "Asw/s") < 0.85 * S(i, "Asw/s"));
+
+        var (d1, d2) = (ConcreteMemberDesigner.DetailBeam(one, 1, forces)!, ConcreteMemberDesigner.DetailBeam(two, 1, forces)!);
+        Assert.True(d2.Stirrups.AreaPerLength < d1.Stirrups.AreaPerLength && d2.Result.Shift > d1.Result.Shift);
+        Assert.True(d1.Result.Ok && d2.Result.Ok);
+        var bands = ConcreteMemberDesigner.StirrupBands(d2, 6, new ConcreteDesignParameters(30));
+        Assert.Equal(d2.Stirrups.Spacing, bands[0].Spacing, 9);
+        // 45° no modelo II ainda reduz Vc com a cortante: não é o modelo I.
+        Assert.True(S(Shear(Beam((ConcreteCriteriaKeys.StrutAngle, "45")).Model), "Asw/s") > S(i, "Asw/s"));
+    }
+
+    [Fact]
     public void Project_steel_ratio_fails_the_beam_before_the_code_limit()
     {
         var (model, forces) = Beam((ConcreteCriteriaKeys.MaxSteelRatio, "1"));
@@ -98,6 +120,8 @@ public sealed class BarPreferenceTests
     [InlineData(ConcreteCriteriaKeys.SlabDeflection, "0")]
     [InlineData(ConcreteCriteriaKeys.LongTermLoadingMonths, "90")]
     [InlineData(ConcreteCriteriaKeys.FixedCreep, "-1")]
+    [InlineData(ConcreteCriteriaKeys.StrutAngle, "25")]
+    [InlineData(ConcreteCriteriaKeys.Redistribution, "0.7")]
     [InlineData(ConcreteCriteriaKeys.MaxSteelRatio, "5")]
     public void Invalid_value_is_refused(string key, string value) =>
         Assert.Contains(key, Assert.Throws<FormatException>(() => ConcreteCriteria.FromOptions(new Dictionary<string, string> { [key] = value })).Message);

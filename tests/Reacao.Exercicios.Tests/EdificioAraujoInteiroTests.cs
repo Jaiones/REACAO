@@ -5,6 +5,7 @@ using Reacao.Codes.Stability;
 using Reacao.Codes.Design;
 using Reacao.Core.Meshing;
 using Reacao.Core.Model;
+using Reacao.Core.Preprocessing;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Results;
@@ -235,6 +236,41 @@ public sealed class EdificioAraujoInteiroTests(ITestOutputHelper output)
         Assert.Equal(mx, f.Mx, 0.03 * mx);
         Assert.Equal(my, f.My, 0.03 * my);
         if (w > 0) Assert.Equal(w, deflection, 0.0085); // o livro publica com 2 casas e coeficientes de tabela
+    }
+
+    /// <summary>
+    /// As lajes dentro do prédio com o apoio sem continuidade (formato 56, ADR 0279), como o livro as calcula: os momentos do meio
+    /// voltam aos da fig. 3.4.1 (p. 50): a soma das duas direções fica até 7% acima, porque as vigas do prédio também descem.
+    /// Contínuas com as vigas, a soma é a metade.
+    /// </summary>
+    [Fact]
+    public void Lajes_apoiadas_no_predio()
+    {
+        (string Name, double Mx, double My)[] book = [("L202", 1.93, 3.68), ("L203", 1.78, 2.76), ("L206", 3.86, 4.17), ("L207", 4.95, 4.22), ("L209", 2.50, 2.93)];
+        var d = ConcreteSettingsEdits.SetPhysicalNonlinearity(true).Apply(ConcreteSettingsEdits.SetReducedBeamTorsion(true).Apply(ModelBridge.FromModel(Building(1, 0.25))));
+        Dictionary<string, (double Mx, double My)> Middle(ModelDocument document)
+        {
+            var set = LinearStaticAnalysis.Calculate(document);
+            Assert.Empty(set.Messages.Where(x => x.Severity != MessageSeverity.Note).Select(x => x.Text));
+            Assert.All(SlabChecks.Flexure(ModelBridge.ToModel(document), set), r => Assert.Null(r.Error));
+            Assert.All(SlabChecks.Serviceability(ModelBridge.ToModel(document), set), r => Assert.Null(r.Error));
+            var state = set.States.Single(x => x.Name == "SERV").State!;
+            return document.Plates.Values.Where(p => p.Name!.EndsWith("-1", StringComparison.Ordinal)).ToDictionary(p => p.Name![..^2], p =>
+            {
+                var (x, y) = (p.Outline.Average(v => v.X), p.Outline.Average(v => v.Y));
+                var f = set.Model!.Shells.Where(s => s.Id / AnalysisModel.PlateShellBlock == p.Id).Select(s => (C: s.LocalAxes().Center, F: state.Shell(s.Id)))
+                    .MinBy(s => Math.Pow(s.C.X - x, 2) + Math.Pow(s.C.Y - y, 2)).F;
+                return (Math.Abs(f.Mx), Math.Abs(f.My));
+            });
+        }
+
+        var (continuous, hinged) = (Middle(d), Middle(ConcreteSettingsEdits.SetHingedSlabs(true).Apply(d)));
+        foreach (var (name, mx, my) in book)
+        {
+            output.WriteLine($"{name}: Mx livro {mx:0.00} | apoiada {hinged[name].Mx:0.00} | contínua {continuous[name].Mx:0.00}; My livro {my:0.00} | {hinged[name].My:0.00} | {continuous[name].My:0.00}");
+            Assert.InRange((hinged[name].Mx + hinged[name].My) / (mx + my), 1, 1.07);
+            Assert.InRange((continuous[name].Mx + continuous[name].My) / (mx + my), 0.4, 0.6);
+        }
     }
 
     /// <summary>Pressão dinâmica do vento, V0 45 m/s, categoria IV, classe B (p. 118 e 119).</summary>

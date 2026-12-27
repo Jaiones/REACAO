@@ -80,6 +80,9 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 66. #1485: Barras com limite de flecha ativa (depois da parede) no critério: verifique de novo (o cálculo não lia esse limite; nas vigas de concreto passa a ser verificado pela Tabela 13.3 da NBR 6118, e nas de aço e de madeira vira pendência).
 67. #1486: Fundações de pilar de aço com aterro: verifique de novo e refaça as barras (a fundação ficava logo abaixo da placa, sem o pilarete até ela: o momento da força horizontal no aterro e o peso do pilarete ficavam de fora, e o pilarete não tinha armadura).
 68. #1489: Lajes maciças de concreto: verifique a flecha e as fissuras de novo (só o momento positivo contava: a laje em balanço saía com a flecha da seção sem fissura, e a abertura de fissuras em cima dos apoios não era verificada). Nas demais lajes a flecha costuma cair, porque a fissuração passa a entrar trecho a trecho.
+69. #1490: Bases sobre pilarete (sapata com aterro) e nós soldados de treliça de U: verifique de novo (o cone dos chumbadores usava as bordas da sapata, e não as faces do pilarete, e não pedia a armadura de suspensão; a ponta da barra de alma não levava o momento do cordão fora do eixo).
+70. #1492: Barras de perfil de catálogo: calcule e verifique de novo (a flecha e os deslocamentos passam a somar a deformação por cortante da alma, viga de Timoshenko, com a área de cisalhamento do catálogo: uns 3% a mais com L/h 20 e 10% a 15% com L/h 8 a 10 numa viga I).
+71. #1499: Duplas cantoneiras em Z ou opostas pelos vértices: verifique a esbeltez de novo (o limite de 200 ou 300 era conferido nos eixos horizontal e vertical da dupla, e não no eixo inclinado de menor inércia; a esbeltez saía até um terço menor).
 
 ### Aço e estabilidade (v0.4)
 
@@ -226,6 +229,9 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Concreto (fck) de vigas, pilares e lajes e cobrimento de vigas e pilares por pavimento, em Concreto > Configurações > Pavimentos.
 - Contraflecha de vigas e lajes descontada da flecha total, até ℓ/350, e fator da fluência (αf) digitado, em Concreto > Configurações > Dimensionamento.
 - Fatores da não linearidade física aproximada (15.7.3) editáveis para vigas, pilares e lajes, em Concreto > Configurações > Análise. O memorial diz os usados e avisa quando passam do que a norma aceita.
+- Laje apoiada nas vigas sem continuidade, para todas em Concreto > Configurações > Análise ou por laje nas propriedades (formato 56; padrão contínua, sem mudança nos projetos antigos).
+- Cortante e torção das vigas pelo modelo de cálculo II (NBR 6118, 17.4.2.3), com o ângulo da biela de 30° a 45°, em Concreto > Configurações > Dimensionamento. Vazio segue o modelo I.
+- Redistribuição do momento negativo das vigas contínuas nos pilares internos (NBR 6118, 14.6.4.3), com δ de 0,75 a 1, em Concreto > Configurações > Dimensionamento. Vazio segue a análise elástica.
 
 ### Assistente de IA
 

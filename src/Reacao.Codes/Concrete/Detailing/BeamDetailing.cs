@@ -58,7 +58,7 @@ public readonly record struct EndSupport(double Outer, double Inner)
 
 /// <summary>
 /// Detalhamento de viga de um tramo pela ABNT NBR 6118:2023 a partir das armaduras adotadas (as que quem projeta escolhe
-/// ou edita): decalagem a_ℓ do modelo I (17.4.2.2-c), cobertura do diagrama de tração com o ponto de corte de cada
+/// ou edita): decalagem a_ℓ do modelo I ou II (17.4.2.2-c e 17.4.2.3-c), cobertura do diagrama de tração com o ponto de corte de cada
 /// barra a ℓb,nec do ponto em que ela passa a ser necessária e 10φ do ponto em que deixa de ser (18.3.2.3, Figura
 /// 18.3, com Rsd = Md/z e z = 0,9d), barras que chegam aos apoios (18.3.2.4-c: 1/3 ou 1/4 da do vão, no mínimo duas),
 /// ganchos em ângulo reto com ponta de 8φ e pino da Tabela 9.1 (9.4.2.3), estribos fechados com ganchos a 135° e ponta
@@ -73,7 +73,8 @@ public static class BeamDetailing
 
     public static BeamDetailingResult Detail(double length, double b, double h, double cover, IReadOnlyList<BeamEnvelopePoint> envelope,
         AdoptedBars bottom, AdoptedBars? top, AdoptedStirrups stirrups, ConcreteDesignParameters concrete,
-        EndSupport startSupport = default, EndSupport endSupport = default, double crossBottom = 0, double crossTop = 0, double aggregate = 0.019)
+        EndSupport startSupport = default, EndSupport endSupport = default, double crossBottom = 0, double crossTop = 0, double aggregate = 0.019,
+        double? strutAngle = null)
     {
         if (!(length > 0 && b > 0 && h > 0 && cover > 0 && envelope.Count >= 2 && bottom.Count >= 2 && bottom.Diameter > 0 && stirrups.Diameter > 0
               && stirrups.Spacing > 0 && stirrups.Legs >= 2 && (top is null || (top.Count >= 2 && top.Diameter > 0))))
@@ -84,10 +85,10 @@ public static class BeamDetailing
         var d = h - cover - stirrups.Diameter - bottom.Diameter / 2 - crossBottom;
         var z = 0.9 * d;
         var vMax = points.Max(p => Math.Abs(p.V));
-        var shear = BeamShear.ModelI(b, d, vMax, concrete);
+        var shear = BeamShear.Design(b, d, vMax, concrete, strutAngle);
 
-        // 17.4.2.2-c com estribos verticais (α = 90°): a_ℓ = d·VSd,máx/[2(VSd,máx − Vc)], entre 0,5d e d; d se |V| ≤ Vc.
-        var shift = vMax <= shear.Vc ? d : Math.Clamp(d * vMax / (2 * (vMax - shear.Vc)), 0.5 * d, d);
+        // 17.4.2.2-c ou 17.4.2.3-c com estribos verticais: entre 0,5d e d; d se |V| ≤ Vc.
+        var shift = BeamShear.Shift(d, vMax, shear.Vc, thetaDeg: strutAngle ?? 45, modelI: strutAngle is null);
 
         var checks = new List<DetailingCheck>();
         var bars = new List<DetailedBar>();

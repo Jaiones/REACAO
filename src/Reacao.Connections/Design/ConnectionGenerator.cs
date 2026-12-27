@@ -60,6 +60,13 @@ public sealed record ConnectionMismatch(ConnectionMismatchKind Kind, int Node, i
 public static class ConnectionGenerator
 {
     /// <summary>
+    /// Nós de apoio que levam base: os com o deslocamento vertical preso ou em mola. O apoio que só trava o deslocamento
+    /// lateral (travamento fora do plano da tesoura) não é base, e o nó segue com as ligações das barras.
+    /// </summary>
+    internal static HashSet<int> Bearing(StructuralModel model) =>
+        model.Supports.Where(x => x.Fixes[2] || x.Springs[2] > 0).Select(x => x.Node.Id).ToHashSet();
+
+    /// <summary>
     /// Gera as ligações que faltam no modelo, todas do tipo <paramref name="kind"/>; a chapa de extremidade, que só vai
     /// em pilar, vira chapa de cisalhamento na viga principal.
     /// </summary>
@@ -303,7 +310,7 @@ public static class ConnectionGenerator
         // Nó já ocupado por uma ligação entre duas vigas do pórtico; a chapa de apoio de terça ou a cartela no nó não contam.
         bool Beam(int id) => model.Members.FirstOrDefault(m => m.Id == id) is { } m && Framing(m) && m.Design?.Role != MemberRole.Column;
         var taken = model.Connections.Concat(made).Where(c => Beam(c.SupportingMember) && Beam(c.SupportedMember)).Select(c => c.Node).ToHashSet();
-        var supported = model.Supports.Select(x => x.Node.Id).ToHashSet();
+        var supported = Bearing(model);
         foreach (var node in model.Nodes.Where(n => !taken.Contains(n.Id) && !supported.Contains(n.Id) && (nodes is null || nodes.Contains(n.Id))))
         {
             // Terças, diagonais, correntes e o pilarete de oitão sob a cumeeira têm ligação própria: só as vigas contam.
@@ -492,7 +499,7 @@ public static class ConnectionGenerator
         }
 
         // Bases nos apoios com pilar e emendas entre duas barras alinhadas do mesmo perfil, sem mais nada no nó.
-        var supported = model.Supports.Select(x => x.Node.Id).ToHashSet();
+        var supported = Bearing(model);
         var taken = model.Connections.Concat(created).Select(c => c.Node).ToHashSet();
         foreach (var node in model.Nodes.OrderBy(n => n.Id).Where(n => !taken.Contains(n.Id) && (nodes is null || nodes.Contains(n.Id))))
         {

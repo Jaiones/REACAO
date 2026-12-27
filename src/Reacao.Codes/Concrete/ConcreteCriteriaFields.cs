@@ -72,6 +72,12 @@ public static class ConcreteCriteriaKeys
     /// <summary>αf da flecha diferida de vigas e lajes, de 0 a 5; ausente = 17.3.2.1.2 pela idade da carga.</summary>
     public const string FixedCreep = "concrete.fixedCreep";
 
+    /// <summary>Inclinação da biela das vigas, de 30 a 45 graus: cortante e torção pelo modelo II (17.4.2.3); ausente = modelo I.</summary>
+    public const string StrutAngle = "concrete.strutAngle";
+
+    /// <summary>δ do momento negativo das vigas nos pilares internos, de 0,75 a 1 (14.6.4.3); ausente = 1, sem redistribuição.</summary>
+    public const string Redistribution = "concrete.redistribution";
+
     /// <summary>"true" = a flecha total das vigas desconta a contraflecha necessária, até ℓ/350 (Tabela 13.3).</summary>
     public const string Camber = "concrete.camber";
 

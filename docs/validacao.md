@@ -670,6 +670,26 @@ Diferenças que não são erro:
 
 O que a comparação achou no Reação está em [limitacoes.md](limitacoes.md), na seção do concreto.
 
+## Oitava rodada: galpão do livro de Pinheiro (27/12/2026)
+
+A. C. F. B. Pinheiro, *Estruturas metálicas: cálculos, detalhes, exercícios e projetos*, 2ª ed., Blucher, 2005, cap. 11 (p. 155 a 213): galpão de 20 × 30 m com tesoura treliçada, NBR 8800:1986. Teste `GalpaoPinheiroTests`; o vento já estava em `WindTextbookTests`.
+
+| Item | Livro | Reação | Motivo da diferença |
+|---|---|---|---|
+| Tesoura, banzo de cima DE (peso próprio / vento 1) | −39,46 / +40,24 kN | −39,52 / +40,30 kN | Ângulos arredondados no livro |
+| Tesoura, reações no vento 1 (H, VA, VB) | 1,231 / 23,60 / 17,51 kN | 1,231 / 23,62 / 17,48 kN | Idem |
+| Reação horizontal no vento 2 | 2,415 kN | 1,879 kN | A do livro não fecha com as cargas dele |
+| Terça, M_x e flecha | 4,87 kN·m; 16,3 mm | 4,87 kN·m; 16,7 mm | E de 205 contra 200 GPa |
+| Terça, interação | 0,60 | 0,51 | M_y resistente da edição atual |
+| Banzo de cima 2L 76,2 × 6,35, N_c,Rd | 181 kN | 220 kN | Curva única e γ_a1 da edição atual |
+| Montante 2L 31,75 × 6,35 pelo vértice, N_c,Rd | 30,1 kN | 26,4 kN | Deformação das presilhas, que o livro não conta |
+| Contraventamento, diagonais | 7,58 / 5,42 / 3,25 / 1,08 kN | iguais | |
+| Coluna 2 U 203 × 17,1, momento na base | 44,9 kN·m | 44,9 kN·m | |
+| Coluna, interação | 0,40 | 0,88 | O livro conta as duas peças em dobro; sem isso, 0,73. O resto é a FLT de cada U sozinho, a favor da segurança |
+| Chumbador, tração | 89 kN | 52,5 kN | O livro não desconta a compressão |
+
+A comparação achou a esbeltez de 2L em Z e pelos vértices medida nos eixos geométricos (128 em vez de 190 no montante de 2L 31,75), corrigida; a compressão já usava o eixo principal.
+
 ## Omissões silenciosas
 
 Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verificação que a norma pede, ou perdia carga, barra ou ligação sem aviso. Cada caso tem um teste de regressão em `tests/Reacao.Mcp.Tests/OmissionRegressionTests.cs`. O teste falha se a barra sair "atende" sem a verificação ou sem a nota de pendência. Os casos que esperam a correção da frente dona estão com `Skip`, e o `Skip` é tirado quando a correção entra no main.
