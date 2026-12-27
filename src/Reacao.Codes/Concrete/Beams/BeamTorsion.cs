@@ -5,7 +5,7 @@ namespace Reacao.Codes.Concrete.Beams;
 /// <param name="Ae">Área limitada pela linha média da parede equivalente.</param>
 /// <param name="Ue">Perímetro de Ae.</param>
 /// <param name="TRd2">Resistência das diagonais comprimidas.</param>
-/// <param name="A90PerS">Estribo de torção por metro, área de um ramo (já com a mínima).</param>
+/// <param name="A90PerS">Estribo de torção por metro, área de um ramo, sem a mínima, que vale para a soma dos ramos (<see cref="BeamShearResult.Hoops"/>).</param>
 /// <param name="Asl">Armadura longitudinal de torção total, distribuída no perímetro ue (já com a mínima).</param>
 /// <param name="CrushingOk">TSd ≤ TRd2.</param>
 public sealed record BeamTorsionResult(double He, double Ae, double Ue, double TRd2, double A90PerS, double Asl, bool CrushingOk);
@@ -51,10 +51,11 @@ public static class BeamTorsion
         var a90 = tsd / (fywd * 2 * ae / Math.Tan(theta));
         var asl = tsd * ue / (2 * ae * fyd * Math.Tan(theta));
 
-        // 17.5.1.2: ρsl = Asl/(he·ue) e ρsw = Asw/(bw·s) ≥ 0,2·fct,m/fywk (fywk ≤ 500 MPa); Asw aqui é um ramo.
+        // 17.5.1.2: ρsl = Asl/(he·ue) e ρsw = Asw/(bw·s) ≥ 0,2·fct,m/fywk (fywk ≤ 500 MPa).
+        // A do estribo entra na soma com a cortante (BeamShearResult.Hoops): Asw é o estribo inteiro, e não um ramo.
         var fctm = concrete.Fctm;
         var rhoMin = 0.2 * fctm / Math.Min(fywk, 500_000);
-        return new BeamTorsionResult(he, ae, ue, tRd2, Math.Max(a90, rhoMin * bw), Math.Max(asl, rhoMin * he * ue), tsd <= tRd2);
+        return new BeamTorsionResult(he, ae, ue, tRd2, a90, Math.Max(asl, rhoMin * he * ue), tsd <= tRd2);
     }
 
     /// <summary>

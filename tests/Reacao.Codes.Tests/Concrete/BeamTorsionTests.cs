@@ -41,9 +41,13 @@ public class BeamTorsionTests
     [Fact]
     public void SmallTorsionGetsMinimumSteel()
     {
-        // ρmín = 0,2·2,565/500 = 0,1026 %: estribo 0,1026 %·bw; longitudinal 0,1026 %·he·ue.
+        // ρmín = 0,2·2,565/500 = 0,1026 %: longitudinal 0,1026 %·he·ue; estribo 0,1026 %·bw na soma dos ramos com a cortante.
         var r = BeamTorsion.Design(0.20, 0.50, 0.04, 0.5, C25);
-        Assert.Equal(0.001026 * 0.20, r.A90PerS, 6);
+        Assert.Equal(0.001026 * 0.20, BeamShear.ModelI(0.20, 0.45, 10, C25).Hoops(2, r.A90PerS), 6);
+        // Cortante e torção calculadas acima da mínima: somam, sem a mínima no meio.
+        var (v, t) = (BeamShear.ModelI(0.20, 0.45, 150, C25), BeamTorsion.Design(0.20, 0.50, 0.04, 15, C25));
+        Assert.True(v.Required > v.AswPerSMin);
+        Assert.Equal(v.AswPerS + 2 * t.A90PerS, v.Hoops(2, t.A90PerS), 12);
         Assert.Equal(0.001026 * r.He * r.Ue, r.Asl, 6);
     }
 

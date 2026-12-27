@@ -144,6 +144,7 @@ public static class SafetyFixes
         new(1532, 57, m => m.Plates.Where(p => p.Kind == PlateKind.Slab && IsConcrete(p.Material)).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes de concreto: refaça as barras e as folhas (borda apoiada por várias vigas seguidas, nenhuma com a metade da borda sozinha, saía como borda livre: sem o negativo de borda, só com a malha)"),
         new(1533, 57, BeamsEndingAtColumns, "vigas de concreto com pilar na ponta da corrida: verifique de novo e refaça as barras e as folhas (em pilar estreito a barra de baixo não ancorava, e só a tela de detalhamento mostrava; agora grampos em U completam a ancoragem, mais barras vão até o apoio onde eles não bastam, e a que não fecha reprova a viga no resumo e no memorial)"),
         new(1534, 54, m => m.Connections.OfType<GenericConnection>().GroupBy(c => c.Node).Where(g => g.Any(c => c.Template == "Gusset") && g.Any(c => c.Template == "ChannelJoint")).Select(g => new EntityRef(EntityKind.Node, g.Key)), "mão-francesa no banzo U com as barras da treliça encaixadas no mesmo nó: gere de novo (a cartela no vão entre as abas atravessava as pontas delas; agora ela vai embaixo da alma do U)"),
+        new(1536, 57, ContinuousOnSimpleSupports, "vigas de concreto contínuas sobre apoios simples, sem pilar: verifique de novo e refaça as barras (o momento positivo podia ficar abaixo do que o vão tem com engastamento nos apoios internos, o mínimo da NBR 6118, 14.6.6.1)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
@@ -158,6 +159,16 @@ public static class SafetyFixes
     private static IEnumerable<EntityRef> UpsideDownSteel(StructuralModel m) => m.Members.Where(x => Is(x.Material, MaterialKind.Steel) && SteelMemberDesigner.UpsideDown(x)
         && (m.EffectiveDesign(x) is { LateralBuckling: not null } or { Role: MemberRole.Purlin }
             || m.EffectiveDesignOptions(x).ContainsKey(ColdFormedKeys.PanelOnTensionFlange))).Select(x => new EntityRef(EntityKind.Member, x.Id));
+
+    // Vigas de concreto que seguem alinhadas por cima de um apoio sem pilar (o vão inteiro muda; sinaliza as que o tocam).
+    private static IEnumerable<EntityRef> ContinuousOnSimpleSupports(StructuralModel m)
+    {
+        var at = m.Members.SelectMany(x => new[] { x.Start.Id, x.End.Id }.Select(n => (Node: n, Member: x))).ToLookup(p => p.Node, p => p.Member);
+        return m.Supports.Select(s => at[s.Node.Id].ToList()).Where(g => g.All(x => m.EffectiveDesign(x).Role != MemberRole.Column)).SelectMany(g =>
+            g.Where(x => IsConcrete(x.Material) && g.Any(o => o.Id != x.Id && IsConcrete(o.Material)
+                && Math.Abs(Vector3.Dot((o.EndPoint - o.StartPoint).Normalized(), (x.EndPoint - x.StartPoint).Normalized())) > 1 - 1e-6)))
+            .Select(x => x.Id).Distinct().Select(id => new EntityRef(EntityKind.Member, id));
+    }
 
     // Viga de concreto (não vertical) com pilar de concreto num nó das pontas, e pilar do último lance sob ela.
     private static IEnumerable<EntityRef> BeamsEndingAtColumns(StructuralModel m)
