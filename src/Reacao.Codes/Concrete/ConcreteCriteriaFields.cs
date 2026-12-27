@@ -45,6 +45,12 @@ public static class ConcreteCriteriaKeys
     /// <summary>Alcance mínimo do negativo na borda sem continuidade, em fração de lx, de 0,1 a 0,5; ausente = 0,20.</summary>
     public const string SlabEdgeReach = "concrete.slab.edgeReach";
 
+    /// <summary>"true" = as barras de baixo da laje maciça levam gancho em todo apoio de borda; ausente = só onde a reta não ancora.</summary>
+    public const string SlabBottomHooks = "concrete.slab.bottomHooks";
+
+    /// <summary>"false" = os negativos da laje param retos dentro dela (na borda apoiada e na livre dobram sempre); ausente = com perna.</summary>
+    public const string SlabTopLegs = "concrete.slab.topLegs";
+
     /// <summary>Diâmetro do estribo em m (detalhamento).</summary>
     public const string StirrupDiameter = "concrete.stirrupDiameter";
 

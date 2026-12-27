@@ -60,7 +60,8 @@ public class SlabRebarsTests
     {
         // Duas lajes 4 × 5 lado a lado (apoio comum em x = 4), superior em x φ8 c/20. Na borda comum o negativo avança
         // 0,25·máx(lx1, lx2) = 0,25·4 = 1 m para cada lado, gerado só pela laje 1; na borda sem continuidade, 0,20·lx =
-        // 0,80 m para dentro a partir de 4 cm além do eixo do apoio, com gancho para baixo de h − 2c − φ.
+        // 0,80 m para dentro a partir de 4 cm além do eixo do apoio. As duas barras dobram a 90° para baixo nas duas pontas, com
+        // perna de h − 2c − φ (Carvalho e Figueiredo Filho, Cálculo e detalhamento de estruturas usuais de concreto armado, fig. 7.19, p. 333).
         var model = new StructuralModel();
         model.SetPlate(Slab(1, 0, 4));
         model.SetPlate(Slab(2, 4, 8));
@@ -70,17 +71,17 @@ public class SlabRebarsTests
         var c = one.Cover;
 
         var shared = one.Bars.Single(b => b.Mark == "N3");
-        Assert.Equal(3.0, shared.Points[0].X, 9);
-        Assert.Equal(5.0, shared.Points[1].X, 9);
+        Assert.Equal(new[] { 3.0, 3.0, 5.0, 5.0 }, shared.Points.Select(p => Math.Round(p.X, 9)));
+        Assert.Equal(0.10 - 2 * c - 0.008, shared.Points[2].Z - shared.Points[3].Z, 9);
         Assert.Equal((int)Math.Floor((5 - 2 * c) / 0.20 + 1e-9) + 1, shared.Count);
-        Assert.Equal(3 + 0.05 - c - 0.004, shared.Points[0].Z, 9);
+        Assert.Equal(3 + 0.05 - c - 0.004, shared.Points[1].Z, 9);
         Assert.DoesNotContain(two.Bars, b => b.Mark == "N3");
 
         var edge = one.Bars.Single(b => b.Mark == "N4");
-        Assert.Equal(3, edge.Points.Count);
+        Assert.Equal(4, edge.Points.Count);
         Assert.Equal(-0.04, edge.Points[1].X, 9);
         Assert.Equal(0.80, edge.Points[2].X, 9);
-        Assert.Equal(0.10 - 2 * c - 0.008, edge.Points[1].Z - edge.Points[0].Z, 9);
+        Assert.All(new[] { (1, 0), (2, 3) }, k => Assert.Equal(0.10 - 2 * c - 0.008, edge.Points[k.Item1].Z - edge.Points[k.Item2].Z, 9));
         Assert.Equal(8.04, two.Bars.Single(b => b.Mark == "N4").Points[1].X, 9);
     }
 
@@ -101,7 +102,7 @@ public class SlabRebarsTests
         var reach = 1.2 + 1.5 * d + Anchorage.Necessary(0.008, new ConcreteDesignParameters(30), 0, 1);
         var shared = r.Bars.Single(b => b.Mark == "N3");
         Assert.Equal(4 - reach, shared.Points[0].X, 9);
-        Assert.Equal(4 + reach, shared.Points[1].X, 9);
+        Assert.Equal(4 + reach, shared.Points[2].X, 9);
         Assert.Equal(0.80, r.Bars.Single(b => b.Mark == "N4").Points[2].X, 9);
     }
 
@@ -118,11 +119,11 @@ public class SlabRebarsTests
         var moments = Enumerable.Range(0, 20).Select(k => new SlabMoment(new Vector3(0.125 + 0.25 * k, 2.5, 3), -10, 0)).ToList();
         var r = ConcreteMemberDesigner.SlabRebars(model, 1, moments: moments)!;
         var shared = r.Bars.Single(b => b.Mark == "N3");
-        Assert.Equal(5 - r.Cover, shared.Points[^1].X, 9);
+        Assert.Equal(5 - r.Cover - 0.004, shared.Points[^1].X, 9); // a face da perna a um cobrimento (7.4.7.2)
         // O N4 da borda x = 0 (sem viga em nenhuma borda, ela conta como apoio) cobria a sacada inteira, na mesma linha do N3:
-        // viram uma barra só, com o gancho do N4 em x = −0,04.
+        // viram uma barra só, com o gancho do N4 em x = −0,04 e a perna do N3 na outra ponta.
         Assert.DoesNotContain(r.Bars, b => b.Mark.StartsWith("N4"));
-        Assert.Equal(3, shared.Points.Count);
+        Assert.Equal(4, shared.Points.Count);
         Assert.Equal(-0.04, shared.Points[1].X, 9);
     }
 
@@ -173,7 +174,8 @@ public class SlabRebarsTests
     {
         // Laje de 4 × 5 m sozinha, com vigas de largura b nas quatro bordas (como a borda da escada do prédio de Paiva, vigas de
         // 12 cm): a positiva passaria 4 cm do eixo (20.1), mas sem laje do outro lado a ponta fica a um cobrimento da face de fora
-        // da viga (7.4.7.2): 4 cm com b = 20 cm, b/2 − c = 6 − 2,5 = 3,5 cm com b = 12 cm. A primeira barra tem a face, e não o
+        // da viga (7.4.7.2): 4 cm com b = 20 cm, b/2 − c = 6 − 2,5 = 3,5 cm com b = 12 cm. Aí sobram 9,5 cm desde a face de dentro,
+        // menos que os 10 cm de ℓb,mín (9.4.2.5): a barra dobra, com a face da dobra a um cobrimento. A primeira barra tem a face, e não o
         // eixo, a um cobrimento da borda.
         var model = Model();
         model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.0063, 0.12), TopX = new SlabBars(0.008, 0.15) }];
@@ -187,12 +189,58 @@ public class SlabRebarsTests
         Beam(0, 0, 0, 5);
         Beam(4, 0, 4, 5);
         var r = ConcreteMemberDesigner.SlabRebars(model, 1)!;
-        var beyond = Math.Min(0.04, width / 2 - r.Cover);
+        var beyond = width > 0.15 ? 0.04 : width / 2 - r.Cover - 0.00315;
         var n1 = r.Bars.Single(b => b.Mark == "N1");
         Assert.Equal(-beyond, n1.Points.Min(p => p.X), 9);
         Assert.Equal(4 + beyond, n1.Points.Max(p => p.X), 9);
+        Assert.Equal(width > 0.15 ? 2 : 6, n1.Points.Count);
         Assert.Equal(r.Cover + 0.00315, n1.Points[0].Y, 9);
         Assert.All(r.Bars.Where(b => b.Direction.Y == 1), b => Assert.True(b.Points.Min(p => p.X) >= -width / 2 + r.Cover - 1e-9, b.Mark));
+    }
+
+    [Fact]
+    public void Slab_bar_ends_follow_the_criteria_without_leaving_a_bar_unanchored()
+    {
+        // Laje de h × 4 × 5 m, C30, sozinha, com vigas de largura b nas bordas. Positiva φ12,5: fctd = 0,21·30^(2/3)/1,4 = 1,448 MPa,
+        // fbd = 2,25·1,448 = 3,259 MPa, ℓb = φ/4·434,78/3,259 = 41,7 cm; com d = 20 − 2,5 − 0,625 = 16,9 cm, na faixa biengastada
+        // As,calc/As,ef = 16,2·d/ℓ = 0,683 e ℓb,nec = 28,5 cm (NBR 6118:2023, 9.3.2.1, 9.4.2.4 e 9.4.2.5).
+        (MemberRebars Rebars, RebarPlacement N1, RebarPlacement N4) Lay(double h, double b, double phi, params (string Key, string Value)[] options)
+        {
+            var model = new StructuralModel();
+            var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+            model.SetPlate(new Plate(1, [new(0, 0, 3), new(4, 0, 3), new(4, 5, 3), new(0, 5, 3)], h, concrete, 0.5));
+            model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(phi, 0.12), TopX = new SlabBars(0.008, 0.15) }];
+            var section = new Reacao.Catalogs.Sections.RectangleSection(b, 0.40).ToCoreSection();
+            foreach (var (i, x0, y0, x1, y1) in new[] { (1, 0, 0, 4, 0), (2, 0, 5, 4, 5), (3, 0, 0, 0, 5), (4, 4, 0, 4, 5) })
+                model.AddMember(new Member(i, model.AddNode(100 + 2 * i, x0, y0, 3), model.AddNode(101 + 2 * i, x1, y1, 3), section, concrete) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            model.SetDesignCriterion(new DesignCriterion("Concreto", MaterialKind.CastInPlaceConcrete, new MemberDesign()) { Options = options.ToDictionary(o => o.Key, o => o.Value) });
+            var r = ConcreteMemberDesigner.SlabRebars(model, 1)!;
+            return (r, r.Bars.Single(x => x.Mark == "N1"), r.Bars.First(x => x.Mark.StartsWith("N4")));
+        }
+
+        // Viga de 40: reta, 28,5 − 20 = 8,5 cm além do eixo. Viga de 20: nem até a face de fora (17,5 cm) ancora, e dobra a 90°
+        // com 8φ retos (9.4.2.3), que cabem em 20 cm.
+        var (_, straight, _) = Lay(0.20, 0.40, 0.0125);
+        Assert.Equal(2, straight.Points.Count);
+        Assert.Equal(-0.0852, straight.Points[0].X, 3);
+        var (hooks, bent, _) = Lay(0.20, 0.20, 0.0125);
+        Assert.Equal(4, bent.Points.Count);
+        Assert.Equal(-(0.10 - hooks.Cover - 0.00625), bent.Points[1].X, 9);
+        Assert.Equal(BeamDetailing.MandrelDiameter(0.0125) / 2 + 8.5 * 0.0125, bent.Points[0].Z - bent.Points[1].Z, 9);
+
+        // Laje fina com φ8 na viga de 20: reta por padrão; com o critério, gancho semicircular com o cobrimento de cima guardado.
+        Assert.Equal(2, Lay(0.10, 0.20, 0.008).N1.Points.Count);
+        var (thin, always, legs) = Lay(0.10, 0.20, 0.008, (ConcreteCriteriaKeys.SlabBottomHooks, "true"));
+        Assert.Equal(6, always.Points.Count);
+        Assert.True(always.Points.Max(p => p.Z) <= 3.05 - thin.Cover - 0.004 + 1e-9);
+        Assert.Equal(BeamDetailing.MandrelDiameter(0.008) + 0.008, (always.Points[1] - always.Points[2]).Length, 9);
+
+        // Negativo de borda: perna nas duas pontas; sem a de dentro, sobra a do apoio.
+        Assert.Equal(4, legs.Points.Count);
+        var (_, _, one) = Lay(0.10, 0.20, 0.008, (ConcreteCriteriaKeys.SlabTopLegs, "false"));
+        Assert.Equal(3, one.Points.Count);
+        var hooked = one.Points.MinBy(p => p.Z);
+        Assert.True(Math.Min(Math.Abs(hooked.X), Math.Abs(hooked.X - 4)) < 0.1);
     }
 
     [Fact]
@@ -221,7 +269,7 @@ public class SlabRebarsTests
         var rest = r.Bars.Single(b => b.Mark.StartsWith("N4") && AtRightEdge(b));
         Assert.Equal(2 + r.Cover + 0.004, rest.Points[0].Y, 9);
         Assert.InRange(rest.Points[0].Y + (rest.Count - 1) * rest.Spacing, 4.7, 5 - r.Cover);
-        Assert.Equal(3, rest.Points.Count); // gancho no apoio
+        Assert.Equal(4, rest.Points.Count); // gancho no apoio e perna na outra ponta
     }
 
     [Fact]
@@ -244,7 +292,7 @@ public class SlabRebarsTests
         Beam(4, 3.2, 4, 5);
         var r = ConcreteMemberDesigner.SlabRebars(model, 1)!;
         var edge = r.Bars.Single(b => b.Mark.StartsWith("N4") && b.Points.Max(p => p.X) > 3.9);
-        Assert.Equal(3, edge.Points.Count);
+        Assert.Equal(4, edge.Points.Count);
         Assert.Equal(4.04, edge.Points.Max(p => p.X), 9);
     }
 

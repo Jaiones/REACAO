@@ -181,7 +181,7 @@
             </Grid>
           </TabItem>
           <TabItem Header="{l:Tr concreteModule.settings.detailing}">
-            <Grid ColumnDefinitions="300,130,130,130" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" Margin="12,0,0,0">
+            <Grid ColumnDefinitions="300,130,130,130" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" Margin="12,0,0,0">
               <TextBlock Text="{l:Tr concreteModule.aggregate}" VerticalAlignment="Center" />
               <TextBox Grid.Column="1" Text="{Binding Aggregate}" Margin="2" />
               <TextBlock Grid.Row="1" Grid.Column="1" Text="{l:Tr concreteModule.for.beams}" Classes="text2" FontSize="12" Margin="4,0" />
@@ -218,7 +218,11 @@
               <TextBox Grid.Row="12" Grid.Column="3" Text="{Binding SlabNegativeReach}" PlaceholderText="0.25" ToolTip.Tip="{l:Tr concreteModule.negativeReach.note}" Margin="2" />
               <TextBlock Grid.Row="13" Text="{l:Tr concreteModule.edgeReach}" ToolTip.Tip="{l:Tr concreteModule.negativeReach.note}" VerticalAlignment="Center" />
               <TextBox Grid.Row="13" Grid.Column="3" Text="{Binding SlabEdgeReach}" PlaceholderText="0.20" ToolTip.Tip="{l:Tr concreteModule.negativeReach.note}" Margin="2" />
-              <TextBlock Grid.Row="14" Grid.ColumnSpan="4" Text="{l:Tr concreteModule.detailing.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" MaxWidth="680" HorizontalAlignment="Left" />
+              <TextBlock Grid.Row="14" Text="{l:Tr concreteModule.slabBottomHooks}" ToolTip.Tip="{l:Tr concreteModule.slabBottomHooks.note}" VerticalAlignment="Center" />
+              <CheckBox Grid.Row="14" Grid.Column="3" IsChecked="{Binding SlabBottomHooks}" ToolTip.Tip="{l:Tr concreteModule.slabBottomHooks.note}" Margin="2" />
+              <TextBlock Grid.Row="15" Text="{l:Tr concreteModule.slabTopLegs}" ToolTip.Tip="{l:Tr concreteModule.slabTopLegs.note}" VerticalAlignment="Center" />
+              <CheckBox Grid.Row="15" Grid.Column="3" IsChecked="{Binding SlabTopLegs}" ToolTip.Tip="{l:Tr concreteModule.slabTopLegs.note}" Margin="2" />
+              <TextBlock Grid.Row="16" Grid.ColumnSpan="4" Text="{l:Tr concreteModule.detailing.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" MaxWidth="680" HorizontalAlignment="Left" />
             </Grid>
           </TabItem>
           <TabItem Header="{l:Tr concreteModule.settings.levels}">

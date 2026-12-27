@@ -398,8 +398,9 @@ internal static class RebarAudit
 
     /// <summary>
     /// Torção com cortante e flexão da mesma combinação, na mesma seção (17.5.1.5 e 17.5.1.6 com bielas a 45°, 17.7.2.1): estribos pela
-    /// soma da cortante com 2·A90/s, e cada metade da altura (uma face e meia lateral de cada lado) com a flexão mais Asl/2, aliviada
-    /// na comprimida. Ae é a do retângulo pelas barras de canto (he = 2·c1). Abaixo do limiar da ACI 318-19, 22.7.4.1, não cobra.
+    /// soma da cortante com 2·A90/s, e cada face (com meia lateral de cada lado) com a flexão mais Asl/2, aliviada na comprimida. Cada barra
+    /// divide a força entre as duas faces pelo braço dela: a do meio da altura vale metade em cada uma. Ae é a do retângulo pelas
+    /// barras de canto (he = 2·c1). Abaixo do limiar da ACI 318-19, 22.7.4.1, não cobra.
     /// </summary>
     private static void Torsion(Member m, Box box, List<Leg> legs, List<(double X, double Area)> planes, ResultDesignForces forces, List<string> ultimate, double fck,
         double[] xs, double vc, List<Finding> found)
@@ -416,7 +417,7 @@ internal static class RebarAudit
             // Estribos: a média num trecho de d0 em volta da seção, como a biela a 45° os recolhe.
             var (from, to) = (Math.Max(xs[0], x - d0 / 2), Math.Min(xs[^1], x + d0 / 2));
             var has = planes.Where(p => p.X >= from - 0.05 && p.X <= to + 0.05).Sum(p => p.Area) / (to - from);
-            var half = new[] { 1, -1 }.Select(s => legs.Where(l => s * l.Z < 0).Sum(l => l.Area * l.At(x))).ToArray();
+            var half = new[] { 1, -1 }.Select(s => legs.Sum(l => l.Area * l.At(x) * (0.5 - s * l.Z / he))).ToArray();
             foreach (var c in ultimate)
             {
                 if (forces.ForcesAt(m.Id, c, x) is not { } f || Math.Abs(f.T) <= threshold)
@@ -609,7 +610,7 @@ internal static class RebarAudit
                     foreach (var b in flat)
                     {
                         var d = (b.Points[^1] - b.Points[0]).Normalized();
-                        var z = b.Points[b.Points.Length / 2].Z;
+                        var z = b.Points.Zip(b.Points.Skip(1)).MaxBy(k => (k.Second - k.First).Length).First.Z; // o trecho corrido, sem os ganchos
                         if (Math.Abs(Vector3.Dot(d, axis)) < 0.98 || z > prism.Top || z < prism.Bottom || z < (prism.Top + prism.Bottom) / 2 != bottom)
                             continue;
                         var lane = Vector3.Dot(at - b.Points[0], b.Dir) / b.Spacing;

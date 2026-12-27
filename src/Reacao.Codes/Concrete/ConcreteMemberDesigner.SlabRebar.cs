@@ -13,11 +13,14 @@ public sealed partial class ConcreteMemberDesigner
     /// Barras da laje para o Revit, nos eixos locais da placa (x = <see cref="Plate.LocalAxisX"/> projetado no plano, ou
     /// o X global projetado; z = normal do contorno), como conjuntos.
     /// <list type="bullet">
-    /// <item>Inferiores no retângulo que envolve o contorno, 4 cm além dele (eixo dos apoios, 20.1), x por baixo da y.</item>
+    /// <item>Inferiores no retângulo que envolve o contorno, 4 cm além dele (eixo dos apoios, 20.1), x por baixo da y. Se da face da
+    /// viga até ali a barra reta não ancora (9.4.2.5), segue até a face de fora dela; se ainda falta, ou com
+    /// <see cref="ConcreteCriteria.SlabBottomHooks"/>, dobra em gancho.</item>
     /// <item>Negativos sobre os apoios (superior x nas bordas paralelas a y, superior y nas paralelas a x): na borda
     /// comum com outra laje no mesmo plano, avançam <see cref="ConcreteCriteria.SlabNegativeReach"/> do maior lx das duas para cada lado
     /// (só a laje de menor número os gera); na borda sem continuidade, <see cref="ConcreteCriteria.SlabEdgeReach"/>·lx para dentro, com
-    /// gancho de 90° para baixo no apoio.</item>
+    /// gancho de 90° para baixo no apoio. As pontas que acabam na laje maciça também descem até o cobrimento de baixo (Carvalho
+    /// e Figueiredo Filho, fig. 7.19): a perna apoia a barra na altura certa; na nervurada, em que elas ficam na capa, param retas.</item>
     /// <item>Aberturas (pelo retângulo de cada uma): as barras que passam por ela são cortadas a um cobrimento da borda,
     /// e a área cortada volta como reforço no contorno (13.2.5): metade de cada lado, barras paralelas encostadas na
     /// abertura, com ℓb (9.4.2.4) além de cada canto.</item>
@@ -81,27 +84,66 @@ public sealed partial class ConcreteMemberDesigner
         // Quanto a barra passa da borda apoiada: os 4 cm de praxe, mas sem outra laje do outro lado a ponta fica a um
         // cobrimento da face de fora da viga mais estreita da borda (viga de 12 cm na borda da escada: a ponta a 4 cm do eixo
         // ficava com 2 cm de cobrimento).
-        double Beyond(bool alongX, double line, double extension)
+        double Beyond(bool alongX, double line, double extension) =>
+            Continues(alongX, line) || EdgeBeam(alongX, line) is not { } b ? extension : Math.Min(extension, Math.Max(b / 2 - cover, 0));
+
+        bool Continues(bool alongX, double line)
         {
             const double tol = 0.02;
-            if (others0.Any(o => alongX ? Math.Abs(o.X1 - line) < tol || Math.Abs(o.X0 - line) < tol : Math.Abs(o.Y1 - line) < tol || Math.Abs(o.Y0 - line) < tol))
-                return extension;
+            return others0.Any(o => alongX ? Math.Abs(o.X1 - line) < tol || Math.Abs(o.X0 - line) < tol : Math.Abs(o.Y1 - line) < tol || Math.Abs(o.Y0 - line) < tol);
+        }
+
+        // Largura da viga mais estreita ao longo da borda; nula sem viga.
+        double? EdgeBeam(bool alongX, double line)
+        {
+            const double tol = 0.02;
             double Across((double X, double Y) q) => alongX ? q.X : q.Y;
             var widths = model.Members.Where(m => IsConcrete(m.Material) && model.EffectiveDesign(m).Role != MemberRole.Column
                     && Math.Abs(Vector3.Dot(m.StartPoint - origin, ez)) < 1.0 && WebOf(m) is var w && w is not null
                     && Math.Abs(Across(Local(frame, m.StartPoint)) - line) <= w.Value.B / 2 + tol && Math.Abs(Across(Local(frame, m.EndPoint)) - line) <= w.Value.B / 2 + tol)
                 .Select(m => WebOf(m)!.Value.B).ToList();
-            return widths.Count == 0 ? extension : Math.Min(extension, Math.Max(widths.Min() / 2 - cover, 0));
+            return widths.Count == 0 ? null : widths.Min();
+        }
+
+        // Ponta da barra de baixo no apoio: quanto passa do eixo e se dobra. A ancorar da face de dentro, FSd = (aℓ/d)·V com aℓ = 1,5d
+        // (18.3.2.4-b e 18.3.2.3.1, como nas vigas). Sem a cortante aqui, V sai do momento da própria armadura na faixa biengastada
+        // com carga uniforme, V = 12·M/ℓ (a biapoiada dá 4 e a engastada numa ponta 8,9): As,calc/As,ef = 1,5·12·0,9·d/ℓ. No apoio com
+        // laje dos dois lados bastam 10φ (18.3.2.4.1).
+        // shortcut: carga concentrada perto da borda pede mais que isso; trocar pela cortante da casca quando ela chegar aqui.
+        (double Beyond, bool Hook) Support(bool alongX, double line, SlabLayer layer, double extension)
+        {
+            var (phi, usual) = (layer.Diameter, Beyond(alongX, line, extension));
+            if (EdgeBeam(alongX, line) is not { } b)
+                return (usual, criteria.SlabBottomHooks && !Continues(alongX, line));
+            if (Continues(alongX, line))
+                return (Math.Max(usual, 10 * phi - b / 2), false);
+            var span = alongX ? rect.X1 - rect.X0 : rect.Y1 - rect.Y0;
+            var need = lb is null ? Math.Max(10 * phi, 0.10) : Anchorage.Necessary(phi, lb, Math.Min(1, 16.2 * (h - cover - phi / 2) / span), 1);
+            var outer = b / 2 - cover;
+            return criteria.SlabBottomHooks || need > b / 2 + outer + 1e-9 ? (outer - phi / 2, true) : (Math.Max(usual, need - b / 2), false);
         }
 
         // Laje sem viga, parede ou apoio em nenhuma borda (só placas no modelo): fica a regra dos 4 cm em todas as bordas.
         var anyHeld = Held(true, rect.X0, false) || Held(true, rect.X1, false) || Held(false, rect.Y0, false) || Held(false, rect.Y1, false);
 
-        void Mesh(string mark, SlabLayer? layer, bool alongX, double z, double extension)
+        // Gancho para cima na ponta da barra de baixo (9.4.2.3): 90° com 8φ retos se cabe na laje; na fina, semicircular com 2φ,
+        // inclinado para side quando nem ele cabe em pé.
+        IEnumerable<Vector3> Upturn(Vector3 end, Vector3 inward, Vector3 side, double phi, double z)
+        {
+            var (bend, room) = (BeamDetailing.MandrelDiameter(phi) + phi, h - 2 * cover - phi - (z - (cover + phi / 2 - h / 2)));
+            if (bend / 2 + 8 * phi <= room + 1e-9)
+                return [end + ez * (bend / 2 + 8 * phi)];
+            var top = end + ez * Math.Min(bend, room) + side * Math.Sqrt(Math.Max(0, bend * bend - room * room));
+            return [top, top + inward * (bend / 2 + 2 * phi)];
+        }
+
+        void Mesh(string mark, SlabLayer? layer, bool alongX, double z, double extension, bool bottomBars = false)
         {
             if (layer is null) return;
             var (lo, hi) = alongX ? (rect.X0, rect.X1) : (rect.Y0, rect.Y1);
-            var (e0, e1) = anyHeld ? (Held(alongX, lo) ? Beyond(alongX, lo, extension) : -cover, Held(alongX, hi) ? Beyond(alongX, hi, extension) : -cover) : (extension, extension);
+            (double Beyond, bool Hook) End(double line) => !anyHeld ? (extension, bottomBars && criteria.SlabBottomHooks && !Continues(alongX, line))
+                : !Held(alongX, line) ? (-cover, false) : bottomBars ? Support(alongX, line, layer, extension) : (Beyond(alongX, line, extension), false);
+            var ((e0, hook0), (e1, hook1)) = (End(lo), End(hi));
             var (from, to, a0, a1) = alongX ? (rect.X0 - e0, rect.X1 + e1, rect.Y0, rect.Y1) : (rect.Y0 - e0, rect.Y1 + e1, rect.X0, rect.X1);
             // A primeira e a última barra com a face, e não o eixo, a um cobrimento da borda (7.4.7.2).
             var edge = cover + layer.Diameter / 2;
@@ -131,7 +173,14 @@ public sealed partial class ConcreteMemberDesigner
             {
                 var a = a0 + edge + first * layer.Spacing;
                 foreach (var (f, t) in pieces)
-                    list.Add(Bar(mark, layer.Diameter, alongX, f, t, a, z, n, layer.Spacing));
+                {
+                    var (bar, u) = (Bar(mark, layer.Diameter, alongX, f, t, a, z, n, layer.Spacing), alongX ? ex : ey);
+                    list.Add(bar with
+                    {
+                        Points = [.. hook0 && f == from ? Upturn(bar.Points[0], u, bar.Direction, layer.Diameter, z).Reverse() : [], .. bar.Points,
+                            .. hook1 && t == to ? Upturn(bar.Points[1], u * -1, bar.Direction, layer.Diameter, z) : []],
+                    });
+                }
             }
 
             // Reforço no contorno da abertura: a área cortada, metade de cada lado, encostada na abertura.
@@ -156,8 +205,8 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         var bottom = -h / 2 + cover;
-        Mesh("N1", bx, true, bottom + (bx?.Diameter ?? 0) / 2, SlabDetailing.SupportExtension);
-        Mesh("N2", by, false, bottom + (bx?.Diameter ?? 0) + (by?.Diameter ?? 0) / 2, SlabDetailing.SupportExtension);
+        Mesh("N1", bx, true, bottom + (bx?.Diameter ?? 0) / 2, SlabDetailing.SupportExtension, true);
+        Mesh("N2", by, false, bottom + (bx?.Diameter ?? 0) + (by?.Diameter ?? 0) / 2, SlabDetailing.SupportExtension, true);
 
         // Negativos por borda do contorno.
         var top = h / 2 - cover;
@@ -222,8 +271,8 @@ public sealed partial class ConcreteMemberDesigner
                 var n = (int)Math.Floor((o1 - o0 - 2 * cover - phi) / layer.Spacing + 1e-9) + 1;
                 // O negativo não passa da borda de fora das duas lajes: além dela pode não haver laje (vazio entre sacadas).
                 var (lo, hi) = parallelToY
-                    ? (Math.Min(rect.X0, otherRect.X0) + cover, Math.Max(rect.X1, otherRect.X1) - cover)
-                    : (Math.Min(rect.Y0, otherRect.Y0) + cover, Math.Max(rect.Y1, otherRect.Y1) - cover);
+                    ? (Math.Min(rect.X0, otherRect.X0) + cover + phi / 2, Math.Max(rect.X1, otherRect.X1) - cover - phi / 2)
+                    : (Math.Min(rect.Y0, otherRect.Y0) + cover + phi / 2, Math.Max(rect.Y1, otherRect.Y1) - cover - phi / 2);
                 list.Add(Bar("N3", phi, parallelToY, Math.Max(lo, line - Math.Max(reach, Diagram(parallelToY, line, o0, o1, -1, phi, rect, otherRect))),
                     Math.Min(hi, line + Math.Max(reach, Diagram(parallelToY, line, o0, o1, 1, phi, rect, otherRect))), o0 + cover + phi / 2, z, n, layer.Spacing));
             }
@@ -247,7 +296,7 @@ public sealed partial class ConcreteMemberDesigner
                 // Sem continuidade: do apoio (4 cm além do eixo) para dentro, com gancho para baixo no apoio.
                 var n = (int)Math.Floor((g1 - g0 - 2 * cover - phi) / layer.Spacing + 1e-9) + 1;
                 var outer = line - inward * Beyond(parallelToY, line, SlabDetailing.SupportExtension);
-                var (far0, far1) = parallelToY ? (rect.X0 + cover, rect.X1 - cover) : (rect.Y0 + cover, rect.Y1 - cover);
+                var (far0, far1) = parallelToY ? (rect.X0 + cover + phi / 2, rect.X1 - cover - phi / 2) : (rect.Y0 + cover + phi / 2, rect.Y1 - cover - phi / 2);
                 var inner = Math.Clamp(line + inward * Math.Max(criteria.SlabEdgeReach * lx, Diagram(parallelToY, line, g0, g1, inward, phi, rect)), far0, far1);
                 var bar = Bar("N4", phi, parallelToY, Math.Min(outer, inner), Math.Max(outer, inner), g0 + cover + phi / 2, z, n, layer.Spacing);
                 var leg = z + h / 2 - cover - phi / 2; // até o cobrimento de baixo, também na segunda camada
@@ -283,24 +332,52 @@ public sealed partial class ConcreteMemberDesigner
             }
         }
 
-        return new MemberRebars(plateId, cover, Distinct(Joined(list)));
+        // Perna de 90° nas pontas dos negativos que ainda não têm, na altura da laje mais fina em que a ponta cai. Sem
+        // SlabTopLegs, só na que chega à borda de fora: ali a barra acaba antes de ancorar.
+        RebarPlacement Legged(RebarPlacement b)
+        {
+            if (!IsNegative(b)) return b;
+            var (first, last) = Run(b);
+            var alongX = Math.Abs(Vector3.Dot((last - first).Normalized(), ex)) > 0.5;
+            IEnumerable<Vector3> Leg(Vector3 end)
+            {
+                var at = Local(frame, end);
+                var under = others.Append(plate).Where(o => Rect(frame, o.Outline) is var r && at.X >= r.X0 - 1e-6 && at.X <= r.X1 + 1e-6 && at.Y >= r.Y0 - 1e-6 && at.Y <= r.Y1 + 1e-6).ToList();
+                var inside = !criteria.SlabTopLegs && under.Any(o => Rect(frame, o.Outline) is var r
+                    && (alongX ? Math.Min(at.X - r.X0, r.X1 - at.X) : Math.Min(at.Y - r.Y0, r.Y1 - at.Y)) > cover + b.Diameter);
+                var leg = inside || under.Count == 0 || under.Any(o => o.System is { Type: SlabType.Ribbed }) ? 0
+                    : Vector3.Dot(end - origin, ez) + under.Min(o => o.Thickness) / 2 - cover - b.Diameter / 2;
+                return leg > 0.02 ? [end - ez * leg] : [];
+            }
+
+            return b with { Points = [.. b.Points[0] == first ? Leg(first) : [], .. b.Points, .. b.Points[^1] == last ? Leg(last) : []] };
+        }
+
+        return new MemberRebars(plateId, cover, Distinct([.. Joined(list).Select(Legged)]));
     }
+
+    private static bool IsNegative(RebarPlacement b) => b.Mark.StartsWith("N3", StringComparison.Ordinal) || b.Mark.StartsWith("N4", StringComparison.Ordinal);
+
+    // Trecho horizontal do negativo, sem as pernas.
+    private static (Vector3 A, Vector3 B) Run(RebarPlacement b) => b.Points.Count switch
+    {
+        2 => (b.Points[0], b.Points[1]),
+        4 => (b.Points[1], b.Points[2]),
+        _ => (b.Points[0] - b.Points[1]).Length < (b.Points[^1] - b.Points[^2]).Length ? (b.Points[1], b.Points[^1]) : (b.Points[0], b.Points[^2]),
+    };
 
     // Negativos de cima iguais (φ, passo, quantidade, mesma linha de barras e altura) que se sobrepõem viram uma barra só, de
     // ponta a ponta, com os ganchos das pontas: na laje estreita os das duas bordas cobriam a laje toda e caíam um dentro do
     // outro (laje 5 do prédio de Paiva, 2,7 m de barras no mesmo lugar).
     internal static List<RebarPlacement> Joined(List<RebarPlacement> bars)
     {
-        static bool Top(RebarPlacement b) => b.Mark.StartsWith("N3", StringComparison.Ordinal) || b.Mark.StartsWith("N4", StringComparison.Ordinal);
-        static (Vector3 A, Vector3 B) Run(RebarPlacement b) => b.Points.Count == 2 ? (b.Points[0], b.Points[1])
-            : (b.Points[0] - b.Points[1]).Length < (b.Points[^1] - b.Points[^2]).Length ? (b.Points[1], b.Points[^1]) : (b.Points[0], b.Points[^2]);
         var result = new List<RebarPlacement>(bars);
         for (var i = 0; i < result.Count; i++)
         {
             for (var j = i + 1; j < result.Count; j++)
             {
                 var (p, q) = (result[i], result[j]);
-                if (!Top(p) || !Top(q) || Math.Abs(p.Diameter - q.Diameter) > 1e-9 || Math.Abs(p.Spacing - q.Spacing) > 1e-9 || p.Count != q.Count)
+                if (!IsNegative(p) || !IsNegative(q) || Math.Abs(p.Diameter - q.Diameter) > 1e-9 || Math.Abs(p.Spacing - q.Spacing) > 1e-9 || p.Count != q.Count)
                     continue;
                 var ((a0, a1), (b0, b1)) = (Run(p), Run(q));
                 var axis = (a1 - a0).Normalized();
