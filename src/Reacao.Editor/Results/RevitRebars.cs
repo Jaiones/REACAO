@@ -44,7 +44,7 @@ public static class RevitRebars
         var marks = BeamMarks(package, pieces.Where(p => !p.Column).Select(p => (p.Element, p.Bars)));
         return package with
         {
-            Rebars = [.. pieces.SelectMany(p => p.Column ? p.Bars.Select(b => RebarOf(p.Element, b))
+            Rebars = [.. pieces.SelectMany(p => p.Column ? ColumnMarks(p.Bars).Select(b => RebarOf(p.Element, b))
                 : Gathered([.. Together([.. p.Bars.Select(b => b with { Mark = marks[(p.Element, KeyOf(b))] })]).Select(b => RebarOf(p.Element, b))]))],
             Warnings = without.Count == 0 ? package.Warnings
                 : [.. package.Warnings, $"Barras de concreto sem detalhamento, sem armadura no pacote: {string.Join(", ", without)}."],
@@ -70,6 +70,32 @@ public static class RevitRebars
         }
 
         return marks;
+    }
+
+    /// <summary>
+    /// O detalhamento dá N1 a todas as longitudinais do lance, mesmo as que morrem nele ou desviam mais para emendar: cada medida vira uma posição, que
+    /// é o que a tabela de ferros soma. Diferença de até 2,5 cm num trecho, do desvio de uma barra para a vizinha, não separa.
+    /// </summary>
+    internal static List<RebarPlacement> ColumnMarks(IReadOnlyList<RebarPlacement> bars)
+    {
+        static List<double> Sides(RebarPlacement b) => [.. b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length)];
+        static bool Near(List<double> a, IEnumerable<double> b) => a.Zip(b).All(s => Math.Abs(s.First - s.Second) < 0.025);
+        var positions = new List<RebarPlacement>();
+        string MarkOf(RebarPlacement b)
+        {
+            var sides = Sides(b);
+            var at = positions.FindIndex(p => p.Mark == b.Mark && p.Kind == b.Kind && p.Diameter == b.Diameter && p.Points.Count == b.Points.Count
+                && (Near(Sides(p), sides) || Near(Sides(p), Enumerable.Reverse(sides))));
+            if (at < 0)
+            {
+                at = positions.Count;
+                positions.Add(b);
+            }
+
+            return $"N{at + 1}";
+        }
+
+        return [.. bars.OrderBy(b => b.Kind != RebarKind.Longitudinal).Select(b => b with { Mark = MarkOf(b) })];
     }
 
     /// <summary>Tipo, bitola e trechos em centímetros inteiros, iguais nos dois sentidos da barra. O aço sai da bitola.</summary>

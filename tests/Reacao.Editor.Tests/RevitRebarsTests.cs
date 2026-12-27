@@ -73,6 +73,20 @@ public class RevitRebarsTests
     }
 
     [Fact]
+    public void Column_bars_of_different_lengths_get_their_own_position()
+    {
+        // Três que emendam com desvio (uma delas 1 cm diferente), uma que morre no lance e o estribo, que vem antes na lista.
+        static RebarPlacement Bar(params (double X, double Z)[] points) =>
+            new("N1", RebarKind.Longitudinal, 0.016, [.. points.Select(p => new Vector3(p.X, 0, p.Z))], 0, 0, 0.08);
+        var tie = Bar((0, 0), (0.2, 0), (0.2, 0.4), (0, 0.4)) with { Mark = "N2", Kind = RebarKind.Stirrup };
+        var bars = RevitRebars.ColumnMarks([tie, Bar((0, 0), (0, 2.79), (0.02, 2.85), (0.02, 3.44)), Bar((0, 0), (0, 2.78), (0.02, 2.85), (0.02, 3.44)),
+            Bar((0, 0), (0, 2.85)), Bar((0, 0), (0, 2.64), (0.03, 2.85), (0.03, 3.44))]);
+
+        Assert.Equal(["N1", "N1", "N2", "N3", "N4"], bars.Select(b => b.Mark));
+        Assert.Equal(RebarKind.Stirrup, bars[^1].Kind);
+    }
+
+    [Fact]
     public void Equal_beam_bars_out_of_step_become_one_set()
     {
         // Costela que desvia 2 cm numa ponta e 1 cm na outra, a do outro lado virada, e a mesma barra no sentido contrário; negativos fora de passo.

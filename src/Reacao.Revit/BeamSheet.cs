@@ -133,6 +133,9 @@ public static class BeamSheet
             var axis = Axis(rebar);
             var straight = Height(rebar) - (axis.Min(p => p.Z) + axis.Max(p => p.Z)) / 2;
             var legsUp = straight < -ModelReader.ToFeet(0.02);
+            // A barra que dobra na horizontal sai deitada, com o lado de quem olha para cima: se ela desvia para esse lado, as medidas ficam embaixo.
+            if (axis.Max(p => p.Z) - axis.Min(p => p.Z) < ModelReader.ToFeet(0.001))
+                legsUp = axis.Select(p => (p - axis[0]).DotProduct(side.ViewDirection)).FirstOrDefault(d => Math.Abs(d) > ModelReader.ToFeet(0.001)) > 0;
             // Cada conjunto tem o desenho dele, com a quantidade dele; o total da posição está na tabela.
             Tag(doc, side, rebar, tag, at + XYZ.BasisZ * (straight + Paper(legsUp ? 3.5 : -4.5) * side.Scale), TagOrientation.Horizontal, warnings);
         }
@@ -152,12 +155,22 @@ public static class BeamSheet
         // À direita, as seções com as cotas e, embaixo de cada uma, o estribo.
         var across = Left + before + length + after + 45;
         var sections = new List<(View View, XYZ At)>();
-        foreach (var (bands, band) in cuts.OrderBy(c => Range(c.Band, along).From))
+        var ordered = cuts.OrderBy(c => Range(c.Band, along) is var (f, t) ? f + t : 0).ToList();
+        // Cada corte no meio da faixa dele; os vizinhos se afastam dentro das faixas até caber a letra entre os dois.
+        var stations = ordered.ConvertAll(c => Range(c.Band, along) is var (f, t) ? (f + t) / 2 : 0);
+        for (var i = 1; i < stations.Count; i++)
+        {
+            var room = Paper(18) * side.Scale;
+            var back = Math.Clamp(room - (stations[i] - stations[i - 1]), 0, Math.Max(0, stations[i - 1] - Math.Max(Range(ordered[i - 1].Band, along).From, i > 1 ? stations[i - 2] + room : double.MinValue)));
+            stations[i - 1] -= back;
+            stations[i] += Math.Clamp(room - (stations[i] - stations[i - 1]), 0, Range(ordered[i].Band, along).To - stations[i]);
+        }
+
+        foreach (var ((bands, band), center) in ordered.Zip(stations))
         {
             var piece = pieces.Find(p => p.Id == band.GetHostId())!;
             var (own, sides) = (WholeCorners(piece, line.Direction), Faces(piece));
-            var (from, to) = Range(band, along);
-            var station = Middle(own) + along * ((from + to) / 2 - Middle(own).DotProduct(along));
+            var station = Middle(own) + along * (center - Middle(own).DotProduct(along));
             var letter = CutLetter(doc, sheet);
             var section = Facing($"Seção {letter}-{letter}", ScaleFor(Extent(own, XYZ.BasisZ), 100, 25, 50), ViewDetailLevel.Fine, own, SectionMargin,
                 v => Math.Abs(v.ViewDirection.DotProduct(along)) > 0.99, AssemblyDetailViewOrientation.DetailSectionA, AssemblyDetailViewOrientation.DetailSectionB);
@@ -191,6 +204,6 @@ public static class BeamSheet
         }
 
         foreach (var (view, at) in sections.Where(s => Math.Abs((s.View.Origin - s.At).DotProduct(along)) > ModelReader.ToFeet(0.02)))
-            warnings.Add($"{view.Name}: o corte ficou a {Math.Abs(Millimeters((view.Origin - at).DotProduct(along))):0} mm do meio da faixa de estribos dela. Confira.");
+            warnings.Add($"{view.Name}: o corte ficou a {Math.Abs(Millimeters((view.Origin - at).DotProduct(along))):0} mm do lugar dela na faixa de estribos. Confira.");
     }
 }
