@@ -161,6 +161,13 @@ public class ShedAccessoriesTests
             .Where(c => c.Template == nameof(PurlinTemplates.SagRod)).ToList();
         Assert.Equal(4, made.Count);
         Assert.All(made, c => Assert.Equal(MemberRole.Column, model.Members.First(x => x.Id == c.SupportingMember).Design!.Role));
+
+        // Com placa de base no pé, o furo do pé fica rente à placa: a verificação avisa para subir a barra; no topo, não.
+        model.Connections = [ConnectionDefaults.ColumnBase(model, 10, 1, 1), ConnectionDefaults.ColumnBase(model, 11, 3, 2), .. made];
+        var checks = ConnectionChecks.Run(model, new Axial(8)).Where(r => made.Any(c => c.Id == r.Connection.Id)).ToList();
+        Assert.Equal(4, checks.Count);
+        Assert.All(checks, r => Assert.Equal(r.Connection.Node is 1 or 3, r.Trail!.All().Any(x => x.Id == "ligacao.corrente.pe-do-pilar")));
+        Assert.All(checks, r => Assert.True(r.Trail!.Verdict!.Ok));
     }
 
     /// <summary>
