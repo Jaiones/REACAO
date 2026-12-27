@@ -115,6 +115,9 @@ public sealed record BraceGeometry(double Start, double FirstBolt, double Gusset
 {
     /// <summary>Comprimento da sobreposição entre a peça ligada e a cartela.</summary>
     public double Lap => GussetEnd - Start;
+
+    /// <summary>Distância, no plano da cartela, do centro da solda no apoio à linha da força da diagonal: a solda leva N·e.</summary>
+    public double WeldArm { get; init; }
 }
 
 /// <summary>Emenda de tubo circular com chapas de topo parafusadas (m): n parafusos em círculo de raio D/2 + e₁, chapa até e₂ além dele.</summary>
@@ -473,8 +476,7 @@ public static class BracingDesign
         // Sem perna de solda no apoio: chapa central do cruzamento, sem barra de apoio.
         if (l.SupportWeldLeg > 0)
         {
-            root.Add(Nbr8800Connections.FilletWeld(l.SupportWeldLeg, Nbr8800Connections.FilletEffectiveLength(g.SupportWeld, l.SupportWeldLeg), Fw, force: n / 2).Trail
-                .Titled("Solda da cartela no apoio, por cordão (resultante)"));
+            SupportWeld(root, l, g, n);
         }
         return Parts.Close(root);
     }
@@ -571,8 +573,7 @@ public static class BracingDesign
             .Titled("Cartela à compressão (Whitmore, K = 1,2)"));
         if (l.SupportWeldLeg > 0)
         {
-            root.Add(Nbr8800Connections.FilletWeld(l.SupportWeldLeg, Nbr8800Connections.FilletEffectiveLength(g.SupportWeld, l.SupportWeldLeg), Fw, force: n / 2).Trail
-                .Titled("Solda da cartela no apoio, por cordão (resultante)"));
+            SupportWeld(root, l, g, n);
         }
 
         return Parts.Close(root);
@@ -759,6 +760,20 @@ public static class BracingDesign
     /// </summary>
     private const string Weak = "A cartela é fina no eixo fraco e não segura esse esforço fora do plano. Se a ponta da barra é rígida só no modelo, "
         + "solte-a (rótula fora do plano da cartela); se o momento é real, use ligação que o leve (chapa de topo ou ligação genérica pelos elementos finitos).";
+
+    /// <summary>
+    /// Solda da cartela no apoio, por cordão: N/2 e, com o centro da solda fora da linha da força, o momento N·e pelo
+    /// método elástico da linha (pico 6·M/L² por cordão, somado à parcela de N, a favor da segurança). Achado da frente
+    /// Testes, 27/12: a cartela aparada na bissetriz (correção 77) deixava a solda fora da linha da força, e a conta seguia
+    /// concêntrica.
+    /// </summary>
+    private static void SupportWeld(CalcStep root, BraceLayout l, BraceGeometry g, double n)
+    {
+        var m = n * g.WeldArm;
+        var extra = g.SupportWeld > 0 ? 3 * m / g.SupportWeld : 0;
+        root.Add(Nbr8800Connections.FilletWeld(l.SupportWeldLeg, Nbr8800Connections.FilletEffectiveLength(g.SupportWeld, l.SupportWeldLeg), Fw, force: n / 2 + extra).Trail
+            .Titled(m > 0 ? "Solda da cartela no apoio, por cordão (resultante e momento N·e)" : "Solda da cartela no apoio, por cordão (resultante)"));
+    }
 
     // shortcut: momento fora do plano e normal somados linearmente (sem a 5.5.1.2 com flambagem da cartela); afinar se reprovar à toa.
     private static void OutOfPlane(CalcStep root, BraceSection s, BraceLayout l, BraceGeometry g, Codes.Nbr.SteelGrade plate, double n, bool compressed,
