@@ -28,11 +28,12 @@ public sealed record PileCapGeneralResult(double[] TanTheta, double[] StressAtPi
 /// lado (o maior lado), e Tx é o número de filas vezes a maior Tfila; em y, o mesmo. Reações de
 /// <see cref="PileCap.Reactions"/>, com a origem no centro do pilar. Estaca com o eixo sob o
 /// pilar (bloco de 5 ou de 7 estacas com uma no centro): a carga dela desce direto, sem biela inclinada nem tirante.
+/// Com a distância d' da armadura à base do bloco, a tensão junto à estaca é a de <see cref="PileCap.StressAtPile"/>.
 /// </summary>
 public static class PileCapGeneral
 {
     public static PileCapGeneralResult Design(IReadOnlyList<(double X, double Y)> piles, IReadOnlyList<double> reactions, double ap, double bp,
-        double d, double pileArea, ConcreteDesignParameters concrete)
+        double d, double pileArea, ConcreteDesignParameters concrete, double spread = 0)
     {
         if (piles.Count < 2 || reactions.Count != piles.Count) throw new ArgumentException("Exige duas estacas ou mais, uma reação por estaca.");
         if (!(ap > 0 && bp > 0 && d > 0 && pileArea > 0)) throw new ArgumentException("Exige pilar, d e área da estaca maiores que zero.");
@@ -45,7 +46,7 @@ public static class PileCapGeneral
             // Estaca com o eixo sob o pilar: a carga desce direto, biela vertical (sen²θ = 1), sem tirante.
             if (Math.Abs(x) < ap / 2 && Math.Abs(y) < bp / 2)
             {
-                (tan[i], atPile[i]) = (double.PositiveInfinity, reactions[i] / pileArea);
+                (tan[i], atPile[i]) = (double.PositiveInfinity, PileCap.StressAtPile(reactions[i], 0, d, pileArea, spread));
                 continue;
             }
 
@@ -53,7 +54,7 @@ public static class PileCapGeneral
             var dy = y - Math.Sign(y) * bp / 4;
             var arm = Math.Sqrt(dx * dx + dy * dy);
             tan[i] = d / arm;
-            atPile[i] = reactions[i] / (pileArea * Sin2(tan[i]));
+            atPile[i] = PileCap.StressAtPile(reactions[i], arm, d, pileArea, spread);
         }
 
         // Cada fila de estacas (mesma coordenada transversal) fecha o seu tirante: Σ Ri·(ci − offset)/d das estacas dela de

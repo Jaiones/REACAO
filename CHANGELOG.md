@@ -85,6 +85,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 71. #1499: Duplas cantoneiras em Z ou opostas pelos vértices: verifique a esbeltez de novo (o limite de 200 ou 300 era conferido nos eixos horizontal e vertical da dupla, e não no eixo inclinado de menor inércia; a esbeltez saía até um terço menor).
 72. #1496: Pilares de concreto do último lance: refaça as barras e as folhas (no pilar mais largo que a viga do topo, as barras subiam fora da largura da viga, fora do concreto, e a ancoragem passava; agora desviam a 1:6 para dentro dela ou param no topo do pilar, e a verificação aponta quando a perna não basta).
 73. #1496: Blocos com estacas fora de polígono regular: verifique de novo e refaça as barras (com momento no pilar, o tirante de cada direção somava as estacas de um lado, mas as barras saem divididas por igual entre as filas de estacas, e a fila mais carregada ficava com menos aço do que pede; agora cada fila leva o tirante da pior).
+74. #1503: Sapatas de divisa e associadas: verifique de novo (sapata flexível na largura, com h menor que um terço de b menos o lado do pilar, passava pelo modelo de bielas da rígida, sem aviso; agora sai como não verificada até a altura subir).
 
 ### Aço e estabilidade (v0.4)
 
@@ -211,6 +212,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 - Módulo de Ligações em janela própria (ADR 0100, 0160 a 0165), num fluxo inspirado no CYPE Connect: árvore de operações, esforços automáticos das combinações, geração automática com modelos prontos, dimensionamento automático, emendas, bases de pilar, contraventamentos e tubos; elementos finitos de casca da ligação (linear, elastoplástico, rigidez à rotação, flambagem) e verificação por eles; rigidez das ligações de volta à análise.
 - Perfil inclinado cortado pela face de uma chapa (pé de escada, cumeeira, viga quebrada) chega inteiro nela, no 3D, no Revit e nos elementos finitos; antes, a parte da seção além do nó parava no nó. Um teste novo confere pelo sólido onde a solda encosta, por onde o parafuso passa e se as peças se cruzam.
+- Bloco sobre estacas: opção no critério de concreto para verificar a biela junto à estaca no nível da armadura, com a área alargada a 45° como em Araújo (2021). Sem ela, segue a área da cabeça da estaca, que reprova blocos usuais (2,3 contra 0,9 no exemplo do livro)
 - Fundações: a sapata isolada flexível passa a ser verificada como laje, por flexão, força cortante e punção (NBR 6118, 22.6.2.3, 19.4.1 e 19.5); antes saía "não verificada"
 - Fundações: o ajuste automático sobe o cobrimento que está abaixo do mínimo (antes a sapata crescia até 6 m de lado sem resolver) e usa os critérios e o sismo do projeto
 - Pilares: o detalhamento confere se a altura da fundação ancora as barras do primeiro lance (NBR 6118, 22.6.4.1.2 e 22.7.4.1.4)

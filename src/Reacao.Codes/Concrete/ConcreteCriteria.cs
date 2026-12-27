@@ -33,6 +33,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// </summary>
     public double WindSoilIncrease { get; init; }
 
+    /// <summary>Biela junto à estaca do bloco com a área no nível da armadura (<see cref="ConcreteCriteriaKeys.PileStrutSpread"/>).</summary>
+    public bool PileStrutSpread { get; init; }
+
     /// <summary>Bitolas das lajes, m, em ordem crescente (<see cref="ConcreteCriteriaKeys.SlabBarDiameters"/>).</summary>
     public IReadOnlyList<double> SlabBarDiameters { get; init; } = Detailing.SlabDetailing.Standard;
 
@@ -184,6 +187,8 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
                 throw new FormatException($"\"{ConcreteCriteriaKeys.SlabCover}\" deve ser maior que zero, em metros, ou 0 para a Tabela 7.2.");
             c = c with { SlabCover = cover };
         }
+        if (options.TryGetValue(ConcreteCriteriaKeys.PileStrutSpread, out var ps))
+            c = c with { PileStrutSpread = ps == "true" };
         if (options.TryGetValue(ConcreteCriteriaKeys.WindSoilIncrease, out var w))
         {
             var percent = Number(ConcreteCriteriaKeys.WindSoilIncrease, w);

@@ -35,8 +35,9 @@ public static class PileCap
     /// <param name="d">Altura útil do bloco, m.</param>
     /// <param name="columnArea">Área do pilar, m².</param>
     /// <param name="pileArea">Área da seção de uma estaca, m².</param>
+    /// <param name="spread">Distância d' da armadura à base do bloco para <see cref="StressAtPile"/>, m; 0 = sem alargar a biela.</param>
     public static PileCapResult Design(int piles, double radius, double columnOffset, double nd, double d, double columnArea,
-        double pileArea, ConcreteDesignParameters concrete, double fyk = 500_000)
+        double pileArea, ConcreteDesignParameters concrete, double fyk = 500_000, double spread = 0)
     {
         if (piles < 2) throw new ArgumentOutOfRangeException(nameof(piles), piles, "O modelo exige duas estacas ou mais.");
         if (!(radius > columnOffset && columnOffset >= 0 && d > 0 && columnArea > 0 && pileArea > 0))
@@ -47,9 +48,22 @@ public static class PileCap
         var h = nd / piles / tan;
         var tie = piles == 2 ? h : h / (2 * Math.Sin(Math.PI / piles));
         return new PileCapResult(tan, tie, StrutAndTie.TieSteel(tie, fyk),
-            nd / (columnArea * sin2), nd / (piles * pileArea * sin2),
+            nd / (columnArea * sin2), StressAtPile(nd / piles, radius - columnOffset, d, pileArea, spread),
             StrutAndTie.StrutStrength(StrutNode.Ccc, concrete),
             StrutAndTie.StrutStrength(piles == 2 ? StrutNode.Cct : StrutNode.Ctt, concrete));
+    }
+
+    /// <summary>
+    /// Tensão na biela junto à estaca. Sem d', R/(Ae·sen²θ) na cabeça da estaca, com tg θ = d/projeção. Com d', no nível da
+    /// armadura: a reação se espalha a 45° em volta da estaca, Ae·k com k = (1 + 2·d'/φ)² ≤ 4, e tg θ = 0,85·d/projeção (J. M.
+    /// Araújo, Projeto Estrutural de Edifícios de Concreto Armado, 4ª ed., 2021, item 9.4). A NBR 6118 dá o limite da tensão
+    /// (22.3.2), mas não diz em que nível medir a área.
+    /// </summary>
+    internal static double StressAtPile(double reaction, double projection, double d, double pileArea, double spread)
+    {
+        var z = spread > 0 ? 0.85 * d : d;
+        var k = spread > 0 ? Math.Min(4, Math.Pow(1 + 2 * spread / Math.Sqrt(4 * pileArea / Math.PI), 2)) : 1;
+        return reaction * (z * z + projection * projection) / (z * z * k * pileArea);
     }
 
     /// <summary>Excentricidade da carga para fora da linha das estacas que se despreza, m.</summary>
@@ -96,12 +110,12 @@ public static class PileCap
     /// <param name="startAngle">Ângulo da primeira estaca a partir de +x, rad; as demais seguem a cada 2π/n. Quatro estacas com lados paralelos aos eixos: π/4.</param>
     public static (PileCapResult Cap, double[] Reactions) DesignWithMoments(int piles, double radius, double columnOffset,
         double nd, double mxd, double myd, double d, double columnArea, double pileArea, ConcreteDesignParameters concrete,
-        double startAngle = 0, double fyk = 500_000)
+        double startAngle = 0, double fyk = 500_000, double spread = 0)
     {
         if (piles < 2) throw new ArgumentOutOfRangeException(nameof(piles), piles, "O modelo exige duas estacas ou mais.");
         var positions = Enumerable.Range(0, piles).Select(i => startAngle + 2 * Math.PI * i / piles)
             .Select(t => (radius * Math.Cos(t), radius * Math.Sin(t))).ToArray();
         var reactions = Reactions(positions, Math.Abs(nd), mxd, myd);
-        return (Design(piles, radius, columnOffset, piles * reactions.Max(), d, columnArea, pileArea, concrete, fyk), reactions);
+        return (Design(piles, radius, columnOffset, piles * reactions.Max(), d, columnArea, pileArea, concrete, fyk, spread), reactions);
     }
 }

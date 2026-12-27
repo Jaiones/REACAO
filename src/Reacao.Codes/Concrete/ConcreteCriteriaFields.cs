@@ -110,6 +110,9 @@ public static class ConcreteCriteriaKeys
     /// porcentagem (0 a 30): NBR 6122:2019, 6.3.2. Ausente ou 0 = sem acréscimo. Quem fez o laudo diz se cabe.
     /// </summary>
     public const string WindSoilIncrease = "concrete.windSoilIncrease";
+
+    /// <summary>"true" = biela junto à estaca do bloco com a área alargada a 45° até a armadura; ausente = a da cabeça da estaca.</summary>
+    public const string PileStrutSpread = "concrete.pileStrutSpread";
 }
 
 /// <summary>
@@ -211,7 +214,16 @@ public static class ConcreteCriteriaFields
             new("Na tensão admissível do solo e na carga admissível das estacas, só nas combinações de serviço com o vento como ação variável principal; as demais seguem com a tensão admissível. Até 15 % em geral e até 30 % só nas estruturas que a norma lista (galpões, torres, silos e outras), mantido o fator de segurança global de pelo menos 1,6. 0 = sem acréscimo. Vale para todo o projeto e é lido do primeiro critério de concreto.",
                 "On the allowable soil pressure and pile load, only in service combinations with wind as the leading variable action; the others keep the allowable pressure. Up to 15 % in general and up to 30 % only for the structures the code lists (sheds, towers, silos and others), keeping a global safety factor of at least 1.6. 0 = no increase. Project-wide, read from the first concrete criterion.",
                 new("ABNT NBR 6122", "2019", "6.3.2")));
-        var common = new[] { exposure, cover, rigorous, windSoil };
+        var pileStrut = new CriteriaField(
+            ConcreteCriteriaKeys.PileStrutSpread,
+            new("Bloco: alargar a biela da estaca até a armadura", "Pile cap: widen the strut at the pile up to the reinforcement", null),
+            CriteriaFieldKind.Boolean,
+            string.Empty,
+            false,
+            new("Mede a tensão da biela junto à estaca no nível da armadura do bloco, com a área da estaca alargada a 45° (até 4 vezes) e braço de 0,85·d, como em Araújo (2021). Desligado: na cabeça da estaca, com a área dela. O limite da tensão é o mesmo da norma. Vale para todo o projeto e é lido do primeiro critério de concreto.",
+                "Measures the strut stress at the pile at the level of the cap reinforcement, with the pile area widened at 45° (up to 4 times) and a lever arm of 0.85·d, as in Araújo (2021). Off: at the pile head, with its own area. The stress limit is the code's in both cases. Project-wide, read from the first concrete criterion.",
+                new(Code, Edition, "22.3.2")));
+        var common = new[] { exposure, cover, rigorous, windSoil, pileStrut };
         return role switch
         {
             MemberRole.Column => [.. common, Length(CriteriaKeys.BucklingY, "y"), Length(CriteriaKeys.BucklingZ, "z"), humidity, loadingAge, checkOnly],

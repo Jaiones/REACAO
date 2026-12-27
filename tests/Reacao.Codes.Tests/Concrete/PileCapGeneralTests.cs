@@ -77,4 +77,26 @@ public class PileCapGeneralTests
         Assert.Equal(1000, g.TieX, 9);
         Assert.Equal(600, g.TieY, 9);
     }
+
+    [Fact]
+    public void Strut_at_the_pile_widens_up_to_the_reinforcement()
+    {
+        // Araújo, Projeto Estrutural de Edifícios de Concreto Armado, 4ª ed., 2021, item 9.4, bloco do P3 (p. 225 a 228): pilar
+        // 50 × 20, quatro estacas φ20 a cada 60 cm, h 50, d 43, C25. k = (1 + 2·7/20)² = 2,89; com 471 kN na estaca, σ = 0,89
+        // contra 0,60·αv·fcd = 0,964 kN/cm²: 0,93 (0,95 no livro, em serviço e com o coeficiente arredondado).
+        var (c25, area) = (new ConcreteDesignParameters(25), Math.PI * 0.01);
+        (double, double)[] piles = [(0.3, 0.3), (-0.3, 0.3), (-0.3, -0.3), (0.3, -0.3)];
+        var g = PileCapGeneral.Design(piles, [471, 471, 471, 471], 0.5, 0.2, 0.43, area, c25, 0.07);
+        Assert.Equal(0.93, g.StressAtPile[0] / g.LimitAtPile, 0.02); // o livro arredonda z de 36,6 para 36 cm
+        var plain = PileCapGeneral.Design(piles, [471, 471, 471, 471], 0.5, 0.2, 0.43, area, c25);
+        Assert.True(plain.StressAtPile[0] > 2 * plain.LimitAtPile);
+        // Junto ao pilar e nos tirantes nada muda; o alargamento para em quatro vezes a área; Blévot usa a mesma conta.
+        Assert.Equal((plain.StressAtColumn, plain.TieX, plain.TieY), (g.StressAtColumn, g.TieX, g.TieY));
+        Assert.Equal(500 / (4 * area), PileCap.StressAtPile(500, 0, 0.43, area, 0.20), 6);
+        var four = PileCap.Design(4, 0.6 * Math.Sqrt(2), 0.4 * Math.Sqrt(2) / 4, 1884, 0.43, 0.16, area, c25, spread: 0.07);
+        var same = PileCapGeneral.Design([(0.6, 0.6), (-0.6, 0.6), (-0.6, -0.6), (0.6, -0.6)], [471, 471, 471, 471], 0.4, 0.4, 0.43, area, c25, 0.07);
+        Assert.Equal(same.StressAtPile[0], four.StressAtPile, 6);
+        Assert.False(ConcreteCriteria.Default.PileStrutSpread);
+        Assert.True(ConcreteCriteria.FromOptions(new Dictionary<string, string> { [ConcreteCriteriaKeys.PileStrutSpread] = "true" }).PileStrutSpread);
+    }
 }
