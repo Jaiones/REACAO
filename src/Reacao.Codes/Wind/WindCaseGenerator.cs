@@ -78,12 +78,7 @@ internal static class PtBrWarnings
     public static void AddPt(this List<string> list, FormattableString text) => list.Add(text.ToString(PtBr));
 }
 
-/// <summary>
-/// Força de arrasto global da edificação (NBR 6123:2023, 6.1.2): o gerador troca os Ce das paredes pelo Ca. Sem
-/// <paramref name="AlongX"/> (vento em X, 0° e 180°) ou <paramref name="AlongY"/> (em Y), o Ca sai da Figura 4 por ℓ1/ℓ2 e
-/// h/ℓ1. <paramref name="HighTurbulence"/>: quem projeta declara a vizinhança de 6.1.3.1 b); o gerador confere a) e a altura.
-/// </summary>
-public sealed record WindGlobalDrag(double? AlongX = null, double? AlongY = null, bool HighTurbulence = false);
+// A força de arrasto global (6.1.2) é a WindGlobalDrag do Core (formato 57, ADR 0121).
 
 public static class WindCaseGenerator
 {
@@ -121,7 +116,7 @@ public static class WindCaseGenerator
         var g = Generate(
             model, code, w.V0, w.S1, Enum.Parse<TerrainCategory>(w.Category),
             w.BuildingClass is null ? null : Enum.Parse<BuildingClass>(w.BuildingClass), w.S3Group, w.Cpi, w.Directions, w.Panels,
-            neighbors: neighbors, friction: w.Friction ?? DefaultFriction, eccentric: w.Eccentric, opening: w.DominantOpening, isolatedFriction: w.IsolatedFriction);
+            neighbors: neighbors, friction: w.Friction ?? DefaultFriction, eccentric: w.Eccentric, opening: w.DominantOpening, isolatedFriction: w.IsolatedFriction, globalDrag: w.GlobalDrag);
         return skipped.Count == 0 ? g : g with { Warnings = [.. g.Warnings, .. skipped] };
     }
 

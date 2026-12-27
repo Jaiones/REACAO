@@ -60,6 +60,34 @@ public sealed class WindAssistantTests : IDisposable
         Assert.Equal(0.05, _s.Vm.Session.Document.Wind!.IsolatedFriction);
     }
 
+    // Força de arrasto global (6.1.2, formato 57): o padrão é pelas faces; Ca vazio = Figura 4; Ca fora de 0 a 5 é recusado.
+    [Fact]
+    public void Global_drag_option_is_saved_and_faces_stay_the_default()
+    {
+        _s.Vm.Session.OpenJson(Shed());
+        Assert.True(_s.Vm.Registry.Run("loads.wind"));
+        var w = _s.Vm.Wind!;
+        w.V0 = "30";
+        Assert.False(w.HasGlobalDrag);
+        w.GenerateCommand.Execute(null);
+        Assert.Null(_s.Vm.Session.Document.Wind!.GlobalDrag);
+
+        w.DragMode = w.DragModes[1];
+        w.DragCaX = "6";
+        w.GenerateCommand.Execute(null);
+        Assert.Contains("Figura 4", w.Error);
+
+        w.DragCaX = "1,2";
+        w.HighTurbulence = true;
+        w.GenerateCommand.Execute(null);
+        Assert.Equal("", w.Error);
+        Assert.Equal(new WindGlobalDrag(1.2, null, true), _s.Vm.Session.Document.Wind!.GlobalDrag);
+
+        w.DragMode = w.DragModes[0];
+        w.GenerateCommand.Execute(null);
+        Assert.Null(_s.Vm.Session.Document.Wind!.GlobalDrag);
+    }
+
     [Fact]
     public void Generates_the_cases_saves_the_data_and_regenerates_in_place()
     {

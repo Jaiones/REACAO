@@ -128,5 +128,13 @@
   "wind.isolatedFriction": "Atrito da cobertura isolada (7.2.2)",
   "wind.isolatedFriction.empty": "vazio = 0,5 da edição",
   "wind.isolatedFriction.hint": "Ft = c·q·a·b com o vento paralelo à geratriz. A de 2023 imprime 0,5; a de 1988 trazia 0,05, e o atrito em superfícies (6.1.5) vai de 0,01 a 0,04 por face.",
-  "wind.error.isolatedFriction": "Atrito da cobertura isolada: informe um número de 0 a 1, ou deixe vazio para o valor da edição."
+  "wind.error.isolatedFriction": "Atrito da cobertura isolada: informe um número de 0 a 1, ou deixe vazio para o valor da edição.",
+  "wind.drag": "Forças nas paredes",
+  "wind.drag.faces": "Pelas faces, Ce (padrão)",
+  "wind.drag.global": "Força de arrasto global, Ca (6.1.2)",
+  "wind.drag.caX": "Ca em X",
+  "wind.drag.caY": "Ca em Y",
+  "wind.drag.high": "Alta turbulência (6.1.3.1): a vizinhança atende à alínea b)",
+  "wind.drag.hint": "O padrão é pelas faces. A força global vale para planta retangular: a fachada de barlavento recebe Ca·q, as demais paredes ficam sem carga e o telhado segue os Ce. Ca vazio = Figura 4.",
+  "wind.error.drag": "Ca: informe um número maior que 0 e menor que 5, ou deixe vazio para ler da Figura 4."
 }
