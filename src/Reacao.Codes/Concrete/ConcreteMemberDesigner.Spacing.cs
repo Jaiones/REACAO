@@ -35,7 +35,8 @@ public sealed partial class ConcreteMemberDesigner
     public static IReadOnlyList<BarClash> BarClashes(StructuralModel model, IDesignForces forces)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var segs = model.Members.Where(m => IsConcrete(m.Material)).AsParallel().SelectMany(m =>
+        // Em ordem: com barras empatadas, a chegada das threads trocava qual par sai como o maior no memorial.
+        var segs = model.Members.Where(m => IsConcrete(m.Material)).AsParallel().AsOrdered().SelectMany(m =>
         {
             var column = model.EffectiveDesign(m).Role == MemberRole.Column;
             MemberRebars? r;
@@ -43,7 +44,7 @@ public sealed partial class ConcreteMemberDesigner
             catch (ArgumentException) { r = null; } // peça sem solução já sai recusada na verificação
             return (r?.Bars ?? []).Where(b => b.Kind == RebarKind.Longitudinal).SelectMany((b, bar) => Bent(b) is var p
                 ? p.Zip(p.Skip(1), (from, to) => (m.Id, Column: column, Bar: bar, b.Mark, b.Diameter, A: from, B: to)) : []);
-        }).OrderBy(s => Math.Min(s.A.X, s.B.X)).ToList();
+        }).AsSequential().OrderBy(s => Math.Min(s.A.X, s.B.X)).ToList();
         var found = new Dictionary<(int, int, int, int), BarClash>();
         for (var i = 0; i < segs.Count; i++)
         {
@@ -166,7 +167,7 @@ public sealed partial class ConcreteMemberDesigner
 
     private static IReadOnlyList<SpacingIssue> SpacingIssues(StructuralModel model, IDesignForces forces, List<Member> members, CancellationToken cancellationToken)
     {
-        var segs = members.AsParallel().WithCancellation(cancellationToken).SelectMany(m =>
+        var segs = members.AsParallel().AsOrdered().WithCancellation(cancellationToken).SelectMany(m =>
         {
             var column = model.EffectiveDesign(m).Role == MemberRole.Column;
             MemberRebars? r;
