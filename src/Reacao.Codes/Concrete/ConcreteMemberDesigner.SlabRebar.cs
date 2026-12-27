@@ -283,7 +283,48 @@ public sealed partial class ConcreteMemberDesigner
             }
         }
 
-        return new MemberRebars(plateId, cover, Distinct(list));
+        return new MemberRebars(plateId, cover, Distinct(Joined(list)));
+    }
+
+    // Negativos de cima iguais (φ, passo, quantidade, mesma linha de barras e altura) que se sobrepõem viram uma barra só, de
+    // ponta a ponta, com os ganchos das pontas: na laje estreita os das duas bordas cobriam a laje toda e caíam um dentro do
+    // outro (laje 5 do prédio de Paiva, 2,7 m de barras no mesmo lugar).
+    internal static List<RebarPlacement> Joined(List<RebarPlacement> bars)
+    {
+        static bool Top(RebarPlacement b) => b.Mark.StartsWith("N3", StringComparison.Ordinal) || b.Mark.StartsWith("N4", StringComparison.Ordinal);
+        static (Vector3 A, Vector3 B) Run(RebarPlacement b) => b.Points.Count == 2 ? (b.Points[0], b.Points[1])
+            : (b.Points[0] - b.Points[1]).Length < (b.Points[^1] - b.Points[^2]).Length ? (b.Points[1], b.Points[^1]) : (b.Points[0], b.Points[^2]);
+        var result = new List<RebarPlacement>(bars);
+        for (var i = 0; i < result.Count; i++)
+        {
+            for (var j = i + 1; j < result.Count; j++)
+            {
+                var (p, q) = (result[i], result[j]);
+                if (!Top(p) || !Top(q) || Math.Abs(p.Diameter - q.Diameter) > 1e-9 || Math.Abs(p.Spacing - q.Spacing) > 1e-9 || p.Count != q.Count)
+                    continue;
+                var ((a0, a1), (b0, b1)) = (Run(p), Run(q));
+                var axis = (a1 - a0).Normalized();
+                if (Math.Abs(Math.Abs(Vector3.Dot(axis, (b1 - b0).Normalized())) - 1) > 1e-6)
+                    continue;
+                var off = b0 - a0 - axis * Vector3.Dot(b0 - a0, axis); // mesma linha: sem desvio de lado nem de altura
+                var (t0, t1, u0, u1) = (0.0, Vector3.Dot(a1 - a0, axis), Vector3.Dot(b0 - a0, axis), Vector3.Dot(b1 - a0, axis));
+                if (off.Length > 1e-4 || Math.Min(t1, Math.Max(u0, u1)) - Math.Max(t0, Math.Min(u0, u1)) <= 1e-3)
+                    continue;
+                // Pontas do conjunto, com a perna do gancho que estava nelas.
+                var ends = new[] { (T: t0, Leg: p.Points.Count > 2 && Run(p).A != p.Points[0] ? p.Points[0] : (Vector3?)null),
+                                   (T: t1, Leg: p.Points.Count > 2 && Run(p).B != p.Points[^1] ? p.Points[^1] : null),
+                                   (T: u0, Leg: q.Points.Count > 2 && Run(q).A != q.Points[0] ? q.Points[0] : null),
+                                   (T: u1, Leg: q.Points.Count > 2 && Run(q).B != q.Points[^1] ? q.Points[^1] : null) };
+                var (lo, hi) = (ends.MinBy(e => e.T), ends.MaxBy(e => e.T));
+                var (s0, s1) = (a0 + axis * lo.T, a0 + axis * hi.T);
+                IReadOnlyList<Vector3> points = [.. lo.Leg is { } l0 ? [l0] : Array.Empty<Vector3>(), s0, s1, .. hi.Leg is { } l1 ? [l1] : Array.Empty<Vector3>()];
+                result[i] = p with { Mark = p.Mark.StartsWith("N3", StringComparison.Ordinal) ? p.Mark : q.Mark, Points = points };
+                result.RemoveAt(j);
+                j = i;
+            }
+        }
+
+        return result;
     }
 
     /// <summary>Armadura de distribuição mínima da laje armada numa direção, m²/m (20.1: 0,9 cm²/m).</summary>
