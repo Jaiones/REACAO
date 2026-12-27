@@ -1980,9 +1980,10 @@ public static class BracingDesign
                     {
                         Id = "ligacao.corrente.pe-do-pilar",
                         Title = "Barra no pé do pilar, na altura da placa de base",
-                        // shortcut: aviso sem veredito, porque o gerador de galpão ainda leva o X de parede ao pé do pilar; reprovar quando ele subir o nó.
-                        Comment = "Aviso: o furo da alma fica rente à placa e a barra entra nela. Ligue a barra ao pilar num nó acima da placa (uns 5 cm já dão lugar à arruela e à porca).",
+                        Comment = "O furo da alma fica rente à placa e a barra entra nela: ligue a barra ao pilar num nó acima da placa (uns 5 cm já dão lugar à arruela e à porca, como faz o gerador de galpão).",
+                        Verdict = new TrailVerdict(false, 99),
                     });
+                    Parts.Close(trail);
                 }
 
                 return (axial.MaxBy(x => x.Tension).Combination is { Length: > 0 } name ? name : null, trail, null);

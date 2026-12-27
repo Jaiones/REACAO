@@ -148,7 +148,9 @@ public static class SafetyFixes
         new(1539, 57, m => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role != MemberRole.Column).Select(x => new EntityRef(EntityKind.Member, x.Id)), "vigas de concreto com torção: refaça as barras e as folhas (as barras laterais terminavam retas no nó, sem ancorar no apoio; agora seguem pelos apoios da linha de vigas e fecham em U nas pontas)"),
         new(1540, 57, WallOrSlenderColumns, "pilares-parede e pilares com esbeltez acima de 90: verifique de novo (com momentos de sinais contrários nas pontas, o momento total podia ficar abaixo do momento mínimo com 2ª ordem da NBR 6118, 11.3.3.4.3 e 15.3.2)"),
         new(1540, 57, DeepBeams, "vigas-parede de concreto: verifique de novo (o tirante saía até 20 % menor, com o braço de alavanca de viga esbelta)"),
-        new(1541, 57, m => m.Plates.Where(p => p.System is { Type: SlabType.Ribbed, TwoWay: true }).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajas nervuradas em duas direções: verifique de novo e refaça as barras e as folhas (as nervuras de cima podiam ficar com até 5 % menos aço, sem a altura útil da segunda camada; e a direção de menor momento levava o aço da outra, agora cada uma com o seu)"),
+        new(1541, 57, m => m.Plates.Where(p => p.System is { Type: SlabType.Ribbed, TwoWay: true }).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes nervuradas em duas direções: verifique de novo e refaça as barras e as folhas (as nervuras de cima podiam ficar com até 5 % menos aço, sem a altura útil da segunda camada; e a direção de menor momento levava o aço da outra, agora cada uma com o seu)"),
+        new(1549, 58, m => m.Analysis is { ConstructionSequence: true, PDelta.Enabled: true } && m.LoadCases.Any(c => c.Nature == LoadNature.Permanent) ? m.Members.Select(x => new EntityRef(EntityKind.Member, x.Id)) : [], "prédios com efeito construtivo e P-Delta ligados: calcule e verifique de novo (as combinações com P-Delta saíam sem o efeito construtivo, e o momento de vigas e pilares podia ficar menor, mais nos andares de cima)"),
+        new(1550, 58, BeamsEndingAtBeams, "vigas de concreto que terminam em outra viga, sem pilar no nó: verifique de novo e refaça as barras e as folhas (as barras paravam antes do eixo da viga que apoia, sem ancorar, e nada avisava; agora vão à face de fora dela, a ancoragem é verificada e a que não fecha reprova a viga)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
@@ -199,6 +201,17 @@ public static class SafetyFixes
         var tops = m.Members.Where(x => IsConcrete(x.Material) && Vertical(x) && (x.End.Z >= x.Start.Z ? x.End : x.Start) is var top && beamNodes.Contains(top.Id)
             && !m.Members.Any(o => o.Id != x.Id && IsConcrete(o.Material) && Vertical(o) && ((o.Start.Id == top.Id && o.End.Z > top.Z) || (o.End.Id == top.Id && o.Start.Z > top.Z))));
         return beams.Concat(tops).Select(x => new EntityRef(EntityKind.Member, x.Id));
+    }
+
+    // Viga de concreto que termina num nó sem pilar por onde outra passa.
+    private static IEnumerable<EntityRef> BeamsEndingAtBeams(StructuralModel m)
+    {
+        static Vector3 Dir(Member x) => (x.EndPoint - x.StartPoint).Normalized();
+        var concrete = m.Members.Where(x => IsConcrete(x.Material)).ToList();
+        var at = concrete.SelectMany(x => new[] { (Node: x.Start.Id, Member: x), (Node: x.End.Id, Member: x) }).ToLookup(x => x.Node, x => x.Member);
+        bool Follows(Member x, IEnumerable<Member> others) => others.Any(o => o.Id != x.Id && Math.Abs(Vector3.Dot(Dir(o), Dir(x))) > 1 - 1e-6);
+        return concrete.Where(x => new[] { x.Start.Id, x.End.Id }.Any(n => at[n].All(o => m.EffectiveDesign(o).Role != MemberRole.Column)
+            && !Follows(x, at[n]) && at[n].Any(o => o.Id != x.Id && Follows(o, at[n])))).Select(x => new EntityRef(EntityKind.Member, x.Id));
     }
 
     // Barras com trecho rígido fora da linha dos nós, num modelo com laje: a borda sob o eixo físico não se ligava a elas.

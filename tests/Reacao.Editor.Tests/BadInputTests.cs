@@ -67,6 +67,7 @@ public class BadInputTests
         var all = paths.SelectMany(p => Values(At(root, p)).Select(v => (Path: p, v.Label, v.Value))).ToList();
         var chosen = all.Count <= count ? all : all.OrderBy(_ => random.Next()).Take(count).ToList();
         var failures = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var late = new System.Collections.Concurrent.ConcurrentBag<(string Name, Task<string?> Run)>();
         // Sem o limite, a espera bloqueia o pool, que abre dezenas de cálculos de uma vez: em máquina carregada, todos passam dos 60 s.
         Parallel.ForEach(chosen, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, c =>
         {
@@ -84,9 +85,17 @@ public class BadInputTests
             else parent[key] = c.Value?.DeepClone();
             // Valor que faz o cálculo não acabar também é defeito: a tarefa fica para trás e o teste acusa.
             var run = Task.Factory.StartNew(() => Try(copy.ToJsonString()), TaskCreationOptions.LongRunning);
-            if ((run.Wait(TimeSpan.FromSeconds(60)) ? run.Result : "não terminou em 60 s") is { } error)
+            if (!run.Wait(TimeSpan.FromSeconds(60)))
+                late.Add(($"{string.Join('/', c.Path)} {c.Label}", run));
+            else if (run.Result is { } error)
                 failures.Add($"{string.Join('/', c.Path)} {c.Label}: {error}");
         });
+        // Caso pesado em máquina carregada (6 s sozinho) passa dos 60 s: ganha outros 60 s com os demais já encerrados. O que não acaba nunca segue acusado.
+        foreach (var (name, run) in late)
+        {
+            if ((run.Wait(TimeSpan.FromSeconds(60)) ? run.Result : "não terminou em 120 s") is { } error)
+                failures.Add($"{name}: {error}");
+        }
         Assert.True(failures.IsEmpty, $"{failures.Count} de {chosen.Count} trocas:\n" + string.Join("\n", failures.Order().Take(80)));
     }
 

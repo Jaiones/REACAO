@@ -23,8 +23,11 @@ Obra, cliente, local, responsável técnico, revisão e as normas adotadas. Vão
 - **Motor e cálculo**: **Modelo** (espacial ou pórtico plano XZ), motor oficial (Reação ou OpenSees), P-Delta, modal e
   flambagem. Um pórtico desenhado todo no plano XZ precisa do modelo plano: no espacial ele não tem rigidez fora do
   plano, e o Verificar avisa.
-  **Efeito construtivo** aplica a carga permanente pavimento a pavimento, como a obra sobe (só nas combinações
-  lineares).
+  **Efeito construtivo** aplica a carga permanente pavimento a pavimento, como a obra sobe. Com P-Delta, a
+  diferença para a carga de uma vez entra em 1ª ordem.
+  **Nó viga–pilar (concreto)** tem duas opções, desligadas por padrão. O trecho rígido deixa a viga rígida dentro do pilar
+  e diminui a flecha e o momento. A faixa efetiva, para a viga que chega na direção fina de um pilar alongado, conta só com
+  a parte do pilar que trabalha com ela e aumenta o momento no vão.
 
 ## Biblioteca e materiais
 

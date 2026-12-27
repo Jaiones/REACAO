@@ -85,6 +85,34 @@ public static class CombinationAnalysis
         PDeltaAnalysis.Run(model, LoadCase.FromCombination(combination), tolerance, maxIterations);
 
     /// <summary>
+    /// Efeito construtivo numa combinação resolvida em 2ª ordem: soma ao P-Delta do prédio pronto, em cada caso montado em
+    /// etapas, a diferença de 1ª ordem entre a carga por pavimento e a carga de uma vez. A diferença não tem carga externa
+    /// (as duas parcelas têm a mesma), só o encurtamento dos pilares que a obra já compensou.
+    /// shortcut: a diferença não leva 2ª ordem; levá-la pede a rigidez geométrica de cada etapa.
+    /// </summary>
+    public static CombinedResult AddConstructionSequence(AnalysisResult secondOrder, LoadCombination combination,
+        IReadOnlyDictionary<LoadCase, AnalysisResult> atOnce, IReadOnlyDictionary<LoadCase, CombinedResult> staged)
+    {
+        var none = new HashSet<int>();
+        var parts = new List<(AnalysisResult, double, IReadOnlySet<int>)> { (secondOrder, 1, none) };
+        var groups = new List<int> { 0 };
+        foreach (var (loadCase, factor) in combination.Terms.Where(t => staged.ContainsKey(t.Case)))
+        {
+            var group = groups[^1] + 1;
+            foreach (var (r, f, off, _) in staged[loadCase].Parts)
+            {
+                parts.Add((r, factor * f, off));
+                groups.Add(group);
+            }
+
+            parts.Add((atOnce[loadCase], -factor, none));
+            groups.Add(group + 1);
+        }
+
+        return new CombinedResult(combination.Name, parts, none, secondOrder.Diagnostics, groups);
+    }
+
+    /// <summary>
     /// Várias combinações, resolvendo cada caso de carga uma só vez. Os casos já calculados neste mesmo modelo podem vir
     /// em <paramref name="cases"/>; só os que faltam são resolvidos. Os casos montados em etapas (efeito construtivo,
     /// <see cref="ConstructionSequence"/>) vêm em <paramref name="staged"/> e entram com os seus incrementos.

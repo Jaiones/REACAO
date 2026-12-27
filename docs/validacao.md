@@ -743,6 +743,27 @@ J. M. de Araújo, *Curso de Concreto Armado*, 3ª ed., Editora Dunas, 2010, vol.
 
 O resultado de 3,92 cm vale para o cálculo direto de `ColumnSecondOrder`: no programa, o pilar do livro (λ 69) já saía com a envoltória, por outro caminho.
 
+## Décima primeira rodada: conceitos de análise do livro de Kimura (27/12/2026)
+
+A. Kimura, *Informática Aplicada em Estruturas de Concreto Armado*, PINI, 2007, pela NBR 6118:2003. Teste `KimuraTests`. A maior parte dos exemplos do livro usa modelos prontos sem dar vãos nem cargas; entram na tabela os que dá para refazer.
+
+| Item | Livro | Reação | Motivo da diferença |
+|---|---|---|---|
+| Barra engastada de 5 m, 1ª ordem: deslocamento e momento | 22 cm; 50 tf·m | 21,6; 50 | Arredondamento do livro |
+| γz com rigidez integral, 0,7·E·I e γf/γf3 | 1,14; 1,21; 1,191 | 1,138; 1,209; 1,187 | |
+| α e α1 | 0,514; 0,3 | 0,509; 0,3 | |
+| Momento final por 0,95·γz e por P-Delta | 56,55 e 59,9 tf·m | 56,4 e 59,7 | |
+| Pilar 60 × 30, 16 φ20, N = 150 tf: M_Rd e E·I_sec | 24,6 tf·m; 1.791 tf·m² | 25,4; 1.855 | |
+| O mesmo, N = 300 tf | 13,6; 2.171 | 15,0; 2.302 | Perto do limite da seção, 5 % na normal muda 10 % no momento |
+| O mesmo com φ25, N = 300 tf | 24,6; 2.684 | 26,1; 2.796 | |
+| Laje 4 × 4 m em vigas de 20 × 80 e 20 × 40, momento na viga | 3,5 e 2,7 tf·m | 3,4 e 2,1 | Grelha no livro, placa contínua com a viga aqui; nos dois a viga rígida leva mais |
+| Viga entre pilares de 150 cm, momento no apoio, de eixo a eixo e com trecho rígido | 6,71 e 4,26 tf·m | 6,63 e 4,16 | O trecho rígido automático não existia. Vão e carga deduzidos do próprio exemplo |
+| A mesma, flecha com e sem trecho rígido | 0,42 vez | 0,47 vez | Altura do pilar não informada |
+| Viga na ponta de pilar alongado | 10,07 para 4,24 tf·m, sem vão | 6 a 21 % a mais que a malha de casca com o pilar inteiro, até 5 % com a faixa efetiva | A faixa efetiva não existia |
+| Efeito construtivo em prédio alto | conceito | perdia-se com P-Delta ligado; agora entra | |
+
+Seguem o livro, conferidos no código: combinações, majoração das ações horizontais por 0,95·γz só até 1,3, 15.7.3, torção das vigas a 15 %, redistribuição δ e distribuição da carga da laje pela rigidez.
+
 ## Omissões silenciosas
 
 Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verificação que a norma pede, ou perdia carga, barra ou ligação sem aviso. Cada caso tem um teste de regressão em `tests/Reacao.Mcp.Tests/OmissionRegressionTests.cs`. O teste falha se a barra sair "atende" sem a verificação ou sem a nota de pendência. Os casos que esperam a correção da frente dona estão com `Skip`, e o `Skip` é tirado quando a correção entra no main.

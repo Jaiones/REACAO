@@ -81,7 +81,7 @@ public sealed class AnalysisModel
         model.Plates.Count > 0 || model.LoadPanels.Count > 0
         || model.Members.Any(m => m.Placement is { AffectsAnalysis: true, IsNeutral: false })
         || model.LoadCases.Any(c => c.PlatePressures.Count > 0 || c.PanelLoads.Count > 0)
-        || model.Analysis.MemberDivisions > 1;
+        || model.Analysis.MemberDivisions > 1 || model.Analysis.RigidJoints || model.Analysis.FlexibleWideColumns;
 
     /// <summary>Monta o modelo de análise.</summary>
     /// <param name="model">Modelo do usuário (não é alterado).</param>
@@ -113,6 +113,8 @@ public sealed class AnalysisModel
         var plateRibs = new Dictionary<int, IReadOnlyList<int>>();
         var plateSolid = new Dictionary<int, IReadOnlyList<int>>();
         var pieces = new Dictionary<int, IReadOnlyList<MemberPiece>>();
+        // Pela geometria antes da malha; os nós do trecho rígido entram depois dela, para não mexer na malha da laje.
+        var joints = copy.Analysis.RigidJoints || copy.Analysis.FlexibleWideColumns ? BeamColumnJoints.Ends(copy) : [];
         if (copy.Plates.Count > 0)
         {
             MeshPlates(copy, plateShells, plateRibs, plateSolid, tolerance, notes);
@@ -121,8 +123,12 @@ public sealed class AnalysisModel
                 SpreadDeckPointLoads(copy, plateRibs, deckLoadWidth, tolerance, notes);
             }
 
-            SplitMembers(copy, pieces, tolerance, notes);
+            SplitMembers(copy, pieces, tolerance, notes, joints, true);
             HingeSlabs(copy, plateShells, plateRibs, notes);
+        }
+        else if (joints.Count > 0)
+        {
+            SplitMembers(copy, pieces, tolerance, notes, joints, false);
         }
 
         PanelsOnPlates(copy, orphans, plateShells, Math.Max(tolerance, PanelLoadDistribution.PlaneTolerance), lost);
@@ -1271,8 +1277,14 @@ public sealed class AnalysisModel
     /// Divide as barras de pórtico nos nós que caem sobre o eixo (nós da malha das placas), como
     /// <see cref="PanelMesher.SplitMembersAtNodes"/>, mas repartindo as cargas das barras entre os trechos.
     /// </summary>
-    private static void SplitMembers(StructuralModel model, Dictionary<int, IReadOnlyList<MemberPiece>> result, double tolerance, List<string> notes)
+    /// <param name="joints">Nós viga–pilar com dimensão: trecho rígido e mola na ponta da viga (<see cref="BeamColumnJoints"/>).</param>
+    /// <param name="atNodes">Divide nos nós do modelo que caem sobre a barra; falso = só no fim do trecho rígido.</param>
+    private static void SplitMembers(StructuralModel model, Dictionary<int, IReadOnlyList<MemberPiece>> result, double tolerance, List<string> notes,
+        IReadOnlyList<BeamColumnEnd> joints, bool atNodes)
     {
+        var jointOf = joints.ToDictionary(j => (j.MemberId, j.AtStart));
+        var nodes = model.Nodes.ToList(); // sem os nós dos trechos rígidos, que são de uma barra só
+        var nextNode = nodes.Count == 0 ? 1 : nodes.Max(n => n.Id) + 1;
         var nextId = model.Members.Count == 0 ? 1 : model.Members.Max(m => m.Id) + 1;
         foreach (var m in model.Members.OrderBy(m => m.Id).ToList())
         {
@@ -1294,7 +1306,7 @@ public sealed class AnalysisModel
             // A mesma folga do NO_SOBRE_BARRA da conferência (relativa ao comprimento): nó que ela acusa sobre a barra é
             // ligado a ela. Com só 10⁻⁶ m, a viga do IFC (Duplex) ficava solta de 16 nós da malha da laje na borda.
             var near = Math.Max(tolerance, 1e-6 * length + Validation.ModelValidator.GeometricTolerance);
-            foreach (var n in model.Nodes)
+            foreach (var n in atNodes ? nodes : [])
             {
                 if (ReferenceEquals(n, m.Start) || ReferenceEquals(n, m.End))
                 {
@@ -1318,8 +1330,27 @@ public sealed class AnalysisModel
                 }
             }
 
+            var (joint0, joint1) = (jointOf.GetValueOrDefault((m.Id, true)), jointOf.GetValueOrDefault((m.Id, false)));
+            var rigid0 = model.Analysis.RigidJoints ? (joint0?.RigidLength ?? 0) / length : 0;
+            var rigid1 = 1 - (model.Analysis.RigidJoints ? (joint1?.RigidLength ?? 0) / length : 0);
+            foreach (var t in new[] { rigid0, rigid1 })
+            {
+                // Nó da malha a menos de 3 cm serve de fim do trecho rígido.
+                if (t is > 0 and < 1 && !cuts.Any(c => Math.Abs(c.T - t) * length < 0.03))
+                {
+                    var p = a + axis * t;
+                    cuts.Add((t, model.AddNode(nextNode++, p.X, p.Y, p.Z), null));
+                }
+            }
+
+            EndConnection AtEnd(EndConnection own, BeamColumnEnd? joint) => model.Analysis.FlexibleWideColumns && joint is { WidthRatio: < 1 }
+                ? own with { My = joint.Spring }
+                : own;
+            var (connection0, connection1) = (AtEnd(m.ConnectionAtStart, joint0), AtEnd(m.ConnectionAtEnd, joint1));
             if (cuts.Count == 0)
             {
+                if (connection0 != m.ConnectionAtStart || connection1 != m.ConnectionAtEnd)
+                    Replace(model, m, [(Copy(m, m.Id, m.Start, m.End, connection0, connection1, m.OffsetAtStart, m.OffsetAtEnd, m.Foundation), 0, 1)]);
                 continue;
             }
 
@@ -1351,11 +1382,13 @@ public sealed class AnalysisModel
                     foundation = new ElasticFoundation(k0[1], k0[2], k0[0], k1[1], k1[2], k1[0]) { Contact = f.Contact };
                 }
 
+                var middle = (t0 + t1) / 2;
+                var stiff = middle < rigid0 ? joint0!.RigidLength : middle > rigid1 ? joint1!.RigidLength : 0; // comprimento do trecho rígido
                 var piece = Copy(m, i == 0 ? m.Id : nextId++, n0, n1,
-                    i == 0 ? m.ConnectionAtStart : EndConnection.Rigid,
-                    i + 2 == stations.Count ? m.ConnectionAtEnd : EndConnection.Rigid,
+                    i == 0 ? connection0 : EndConnection.Rigid,
+                    i + 2 == stations.Count ? connection1 : EndConnection.Rigid,
                     Offset(i), Offset(i + 1), foundation,
-                    m.WebOpeningsBetween(t0 * deformable, t1 * deformable, i + 2 == stations.Count));
+                    m.WebOpeningsBetween(t0 * deformable, t1 * deformable, i + 2 == stations.Count), modifiers: stiff > 0 ? BeamColumnJoints.Stiffen(m.Modifiers, stiff) : null);
                 if (!m.IsPrismatic || m.WarpingRestraint != WarpingRestraint.None)
                 {
                     // A barra deformável é linear em t (trechos rígidos interpolados), então a posição nela é t·L.
@@ -1372,7 +1405,7 @@ public sealed class AnalysisModel
                             .Where(st => st.Position > x0 && st.Position < x1).Select(st => st with { Position = st.Position - x0 }).ToList(),
                         InertiaVariation = m.InertiaVariation,
                         AxialLimit = m.AxialLimit,
-                        Modifiers = modifiers,
+                        Modifiers = stiff > 0 ? BeamColumnJoints.Stiffen(modifiers, stiff) : modifiers,
                         Foundation = foundation,
                         Design = m.Design,
                         Criterion = m.Criterion,
@@ -1446,7 +1479,8 @@ public sealed class AnalysisModel
 
     private static Member Copy(
         Member m, int id, Node start, Node end, EndConnection atStart, EndConnection atEnd, Vector3 offsetAtStart, Vector3 offsetAtEnd,
-        ElasticFoundation? foundation, IReadOnlyList<MemberWebOpening>? openings = null, double? roll = null) =>
+        ElasticFoundation? foundation, IReadOnlyList<MemberWebOpening>? openings = null, double? roll = null,
+        StiffnessModifiers? modifiers = null) =>
         new(id, start, end, m.Section, m.Material, m.Behavior)
         {
             RollAngle = roll ?? m.RollAngle,
@@ -1459,7 +1493,7 @@ public sealed class AnalysisModel
             SectionStations = m.SectionStations,
             InertiaVariation = m.InertiaVariation,
             AxialLimit = m.AxialLimit,
-            Modifiers = m.Modifiers,
+            Modifiers = modifiers ?? m.Modifiers,
             Foundation = foundation,
             Design = m.Design,
             Criterion = m.Criterion,

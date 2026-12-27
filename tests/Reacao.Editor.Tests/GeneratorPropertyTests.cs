@@ -113,6 +113,13 @@ public sealed class GeneratorPropertyTests(ITestOutputHelper output)
                     Assert.True(doc.Members.Values.Count(c => c.Design?.Role == MemberRole.Column && (c.Start.Id == foot.Id || c.End.Id == foot.Id)) == 2,
                         $"{text}: pé do X {m.Id} fora de um nó do pilar");
                 }
+
+                // Nenhum X de plano vertical (parede ou fila do meio) cruza pilar, viga ou escora sem nó: na fila do meio o X da
+                // altura toda cruzava a escora a meia altura.
+                static Vec3 P(Node n) => new(n.X, n.Y, n.Z);
+                foreach (var x in doc.Members.Values.Where(m => m.Design?.Role == MemberRole.Tie && Math.Abs(m.Start.X - m.End.X) < 1e-6))
+                    foreach (var o in doc.Members.Values.Where(o => o.Design?.Role is MemberRole.Column or MemberRole.Beam or MemberRole.Brace))
+                        Assert.True(DrawEdits.Crossing(P(x.Start), P(x.End), P(o.Start), P(o.End)) is null, $"{text}: X {x.Id} cruza a barra {o.Id} sem nó");
             }
     }
 

@@ -613,14 +613,14 @@ public sealed partial class ConcreteMemberDesigner
             passes[atStart] = oid;
         }
 
-        // Quanto o gancho pode recuar: no pilar, sem sair dele, a folga da conferência de ancoragem (a do pior dos dois lados);
-        // em cima, na ponta sem momento (balanço), 10 cm; no apoio sem pilar, que não tem largura no modelo nem conferência, só
+        // Quanto o gancho pode recuar: no pilar ou na viga que apoia, sem sair dele, a folga da conferência de ancoragem (a do pior dos dois lados);
+        // em cima, na ponta sem momento (balanço), 10 cm; no apoio sem pilar nem viga, que não tem largura no modelo nem conferência, só
         // o passo de uma camada, para o gancho de dentro caber no de fora. A perna de cima só desce a mais (dentro do que a
         // conferência conta) quando o recuo passa do que sobrava com a perna de 8φ.
         (double Limit, double Spare) Slack(Member at, ConcreteBeamDetail d, Node node, bool bottom)
         {
             var atStart = node == at.Start;
-            var width = ColumnSupport(model, at, node, forces).Width;
+            var width = EndSupportOf(model, at, node, forces).Width;
             var inside = width > 0 ? Math.Max(0, width - 2 * d.Cover - d.Stirrups.Diameter - 0.016) : double.MaxValue;
             if (!bottom && ContinuesAt(model, at, node) is null && -d.Envelope[atStart ? 0 : ^1].MNegative < 0.02 * -d.Envelope.Min(p => p.MNegative))
                 return (Math.Min(0.10, inside), double.MaxValue);
