@@ -60,7 +60,7 @@ public static class ConnectionDefaults
     {
         ArgumentNullException.ThrowIfNull(model);
         var member = model.Members.FirstOrDefault(m => m.Id == column);
-        var bf = (member is null ? null : ConnectionChecks.Dimension(member, "bf")) ?? 0.200;
+        var bf = (member is null ? null : ConnectionChecks.BaseShape(member)?.Bf) ?? 0.200;
         const double a1 = 0.040;
         return new(id, node, column, 1, 4, 0.019, a1, Math.Max(bf + 0.050 - 2 * a1, 0.060), 0.025, Steel, Steel, 25e3);
     }

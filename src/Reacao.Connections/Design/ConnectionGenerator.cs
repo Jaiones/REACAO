@@ -508,7 +508,7 @@ public static class ConnectionGenerator
             var footing = here.Where(Framing).ToList();
             SteelConnection? c = null;
             if (supported.Contains(node.Id) && footing.Count == 1 && footing[0] is var foot && Math.Abs(Direction(foot, node.Id).Z) >= Math.Cos(25 * Math.PI / 180)
-                && ConnectionChecks.Dimension(foot, "d") is not null)
+                && ConnectionChecks.BaseShape(foot) is not null)
             {
                 c = ConnectionDefaults.ColumnBase(model, next, node.Id, foot.Id);
                 keys[next] = $"base|{foot.Section.Name}";

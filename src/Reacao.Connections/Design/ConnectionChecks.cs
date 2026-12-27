@@ -760,6 +760,36 @@ public static class ConnectionChecks
         }
     }
 
+    /// <summary>
+    /// Forma do pilar para a base de 6.7 (m): o perfil I de catálogo, ou o I equivalente de dois U em caixão (abas para
+    /// dentro, com ou sem separação, como o pilar do galpão de Pinheiro, Estruturas metálicas, 2ª ed., 2005, cap. 11):
+    /// d = altura do U, b_f = 2·b_f,U + separação (a largura que a placa cobre), t_w = 2·t_w,U (as duas almas na direção
+    /// de d), t_f = t_f,U e <c>Flange</c> = 2·b_f,U, o comprimento de solda de cada lado de uma "mesa" (sem o vão).
+    /// Nulo nos demais.
+    /// </summary>
+    /// <remarks>shortcut: a solda das almas do caixão conta só como a de uma alma de I (2 cordões em vez de 4), a favor da segurança.</remarks>
+    public static (double D, double Bf, double Tw, double Tf, double Flange)? BaseShape(Member m)
+    {
+        ArgumentNullException.ThrowIfNull(m);
+        if (Dimension(m, "d") is { } d && Dimension(m, "bf") is { } bf && Dimension(m, "tw") is { } tw && Dimension(m, "tf") is { } tf)
+        {
+            return (d, bf, tw, tf, bf);
+        }
+
+        if (m.Section.Profile is not { Arrangement: "DoubleBox", Second: null } reference
+            || ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == reference.Catalog) is not { } catalog
+            || !catalog.TryFind(reference.Designation, out var u)
+            || u.Shape != ProfileShape.TaperedFlangeChannel)
+        {
+            return null;
+        }
+
+        double Mm(string n) => u.Dimensions.TryGetValue(n, out var v) ? v / 1000 : double.NaN;
+        var (h, b, w, f) = (Mm("d"), Mm("bf"), Mm("tw"), Mm("tf"));
+        var gap = (reference.Data?.GetValueOrDefault("Separation") ?? 0) / 1000;
+        return double.IsFinite(h + b + w + f) ? (h, 2 * b + gap, 2 * w, f, 2 * b) : null;
+    }
+
     /// <summary>Dimensão (m) do perfil I de catálogo da barra, pelo nome do catálogo ("d", "tw", "tf"...).</summary>
     public static double? Dimension(Member m, string name)
     {

@@ -105,6 +105,32 @@ public class ColumnBaseDesignTests
         Assert.Equal(0.857, AnchorBreakout.Resistance(25e3, 0.40, 10, new TensionGroup(0.30, 0.20, 0.2, 100, 0.10)).Ecc, 3);
     }
 
+    /// <summary>
+    /// Pilar de dois U 203 × 17,1 em caixão com 50 mm de separação (galpão de Pinheiro, Estruturas metálicas, 2ª ed., 2005,
+    /// cap. 11: d = 203 e b_f = 164 mm): o gerador faz a base, e a 6.7 a monta como o I equivalente, d = altura do U,
+    /// b_f = 2·b_f,U + 50 mm, t_w = 2·t_w,U.
+    /// </summary>
+    [Fact]
+    public void Pilar_de_dois_U_em_caixao_ganha_base_como_I_equivalente()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var reference = new CatalogReference(ProfileCatalogs.Nbr15980.Name, "U 203 x 17,1") { Arrangement = "DoubleBox", Connection = "Battens", Data = new Dictionary<string, double> { ["Separation"] = 50 } };
+        var section = new Section("2U 203 x 17,1", 0.0044, 2.8e-5, 1.4e-5, 1e-7) { Profile = reference };
+        var n1 = model.AddNode(1, 0, 0, 0);
+        model.AddMember(new Member(1, n1, model.AddNode(2, 0, 0, 3), section, steel));
+        model.AddSupport(Support.Pinned(n1));
+        var c = Assert.IsType<ColumnBaseConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections));
+        Assert.True(ProfileCatalogs.Nbr15980.TryFind("U 203 x 17,1", out var u));
+        var b = ColumnBaseDesign.Build(model, c).Base!;
+        Assert.Equal(u["d"] / 1000, b.Depth, 9);
+        Assert.Equal((2 * u["bf"] + 50) / 1000, b.FlangeWidth, 9);
+        Assert.Equal(2 * u["tw"] / 1000, b.WebThickness, 9);
+        Assert.InRange(b.FlangeWidth, 0.160, 0.168);
+        Assert.Null(ColumnBaseDesign.Governing(model, new Forces(), c).Problem);
+        Assert.Contains(ConnectionTemplates.ToGeneric(model, c).Operations, o => o is PlateOperation);
+    }
+
     [Fact]
     public void Com_a_fundacao_no_modelo_o_cone_e_verificado()
     {
