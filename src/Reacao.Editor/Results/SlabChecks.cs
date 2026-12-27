@@ -391,6 +391,8 @@ public static partial class SlabChecks
 
         double mPos = 0, mNeg = 0, v = 0, solidTop = 0, solidBottom = 0, solidV = 0;
         HashSet<int> solid = [];
+        // Momento de cima por metro na face do pilar de borda, por borda ancorada (SolidEdgeAnchorage).
+        var anchors = new List<(double Room, double Top)>();
         var count = ribIds?.Count ?? 0;
         if (count > 0)
         {
@@ -409,7 +411,7 @@ public static partial class SlabChecks
             var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
             var states = set.States.Where(x => x.State is not null && ultimate.Contains(x.Name)).ToList();
             var shells = set.Model!.Shells.Where(x => x.Id > first && x.Id <= first + AnalysisModel.PlateShellBlock).ToList();
-            var inside = new HashSet<int>();
+            var inside = new Dictionary<int, Vector3?>();
             var toFace = ToSupportFace(document, set.Model, plate, shells, inside);
             var all = new Dictionary<(string Combination, int Shell), Reacao.Solver.ShellForces>();
             // Região maciça em volta dos pilares (SlabRegion Solid): esforço por metro, verificada como maciça com h = altura total.
@@ -431,7 +433,7 @@ public static partial class SlabChecks
                     }
 
                     all[(st.Name, sh.Id)] = f;
-                    foreach (var g in AtFaces(f, sh, toFace.GetValueOrDefault(sh.Id), ribs))
+                    foreach (var g in solid.Contains(sh.Id) ? FaceForces(f, sh) : AtFaces(f, sh, toFace.GetValueOrDefault(sh.Id), ribs))
                     {
                         var m = WoodArmer.Moments(g.Mx, g.My, g.Mxy);
                         if (solid.Contains(sh.Id))
@@ -450,7 +452,7 @@ public static partial class SlabChecks
             var byId = shells.ToDictionary(x => x.Id);
             foreach (var ((combination, shId), (qx, qy)) in EquilibriumShear(shells, states.Select(st => st.Name).ToList(), all))
             {
-                if (inside.Contains(shId))
+                if (inside.ContainsKey(shId))
                     continue;
                 var r = Along(all[(combination, shId)] with { Qx = qx, Qy = qy }, byId[shId], ribs);
                 var q = Math.Max(Math.Abs(r.Qx), Math.Abs(r.Qy));
@@ -460,6 +462,21 @@ public static partial class SlabChecks
                     v = Math.Max(v, q * s);
             }
 
+            // Na região maciça, a casca com o centro dentro da viga de apoio vale na face dela, pelo equilíbrio com a cortante
+            // da própria casca: dentro do apoio o momento sobe até o pico do nó do pilar.
+            IEnumerable<Reacao.Solver.ShellForces> FaceForces(Reacao.Solver.ShellForces f, ShellElement sh) =>
+                inside.GetValueOrDefault(sh.Id) is { } step ? AtFaces(f, sh, [step], ribs).Skip(1) : AtFaces(f, sh, toFace.GetValueOrDefault(sh.Id), ribs);
+
+            // Ancoragem do gancho no pilar de borda: o momento médio na face, na largura do pilar mais 1,5·h de cada lado (a faixa
+            // que leva o momento ao pilar no ACI 318-19, 8.4.2.2.3), com as cascas encostadas na borda.
+            foreach (var a in SolidEdgeAnchorage(document, plate with { LocalAxisX = ribs }, cover, h))
+            {
+                var row = shells.Where(x => solid.Contains(x.Id)).Select(x => (Shell: x, Width: a.Overlap(x))).Where(x => x.Width > 1e-6).ToList();
+                var width = row.Sum(x => x.Width);
+                if (width > 0)
+                    anchors.Add((a.Room, states.Max(st => row.Sum(x => x.Width * FaceForces(all[(st.Name, x.Shell.Id)], x.Shell).Max(g =>
+                        WoodArmer.Moments(g.Mx, g.My, g.Mxy) is var m ? Math.Max(0, a.AlongX ? -m.TopX : -m.TopY) : 0)) / width)));
+            }
         }
 
         if (mPos == 0 && mNeg == 0)
@@ -492,10 +509,15 @@ public static partial class SlabChecks
                 var bottom = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(1, h, d, h - d, solidBottom, concrete);
                 (solidOk, solidAs, solidAsBottom) = (!top.ExceedsMaximum && !top.DoubleReinforced && !bottom.ExceedsMaximum && !bottom.DoubleReinforced, top.As, bottom.As);
                 shear = Math.Max(shear, solidV / SlabShear.VRd1(1, d, Math.Max(Math.Max(top.As, bottom.As), 1e-6), concrete));
-                if (solidAs > 0 && SolidEdgeAnchorage(document, plate, cover) is var room && double.IsFinite(room))
+                // Cada borda ancora o momento dela, e não o maior da laje inteira: antes o pico sobre qualquer pilar ia para o
+                // pilar de borda mais estreito, e as nervuradas do prédio de Paiva reprovavam sem motivo.
+                foreach (var (room, moment) in anchors)
                 {
-                    var (anchored, fits) = ConcreteMemberDesigner.HookedSolidTop(solidAs, h, room, concrete);
-                    (solidAs, solidOk) = (anchored, solidOk && fits);
+                    var required = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(1, h, d, h - d, moment, concrete).As;
+                    if (required <= 0)
+                        continue;
+                    var (anchored, fits) = ConcreteMemberDesigner.HookedSolidTop(required, h, room, concrete, top.As);
+                    (solidAs, solidOk) = (Math.Max(solidAs, anchored), solidOk && fits);
                 }
             }
             catch (ArgumentException)
@@ -509,15 +531,20 @@ public static partial class SlabChecks
             solidM, solidV, solidAs, solidAsBottom);
     }
 
-    // O que as barras de cima da região maciça têm para ancorar, da ponta (um cobrimento da borda) à face de dentro do pilar
-    // de borda sob a região, pela dimensão do pilar perpendicular à borda; infinito sem pilar de borda.
-    private static double SolidEdgeAnchorage(StructuralModel document, Plate plate, double cover)
+    // Borda da laje sobre um pilar de borda numa região maciça: a folga da barra (Room), a direção dela e quanto de cada casca
+    // encosta na borda dentro da faixa do pilar (Overlap, m).
+    private sealed record EdgeAnchor(bool AlongX, double Room, Func<ShellElement, double> Overlap);
+
+    // Por região maciça e pilar de borda: o que as barras de cima têm para ancorar, da ponta à face de dentro do
+    // pilar de borda sob a região, pela dimensão do pilar perpendicular à borda. A ponta fica um cobrimento antes da face de
+    // fora da viga de borda ou, sem viga, da borda da laje. Só as direções com pilar de borda entram.
+    private static List<EdgeAnchor> SolidEdgeAnchorage(StructuralModel document, Plate plate, double cover, double h)
     {
         var (ex, ey, ez) = plate.DesignAxes();
         var o = plate.Outline[0];
         (double X, double Y) L(Vector3 p) => (Vector3.Dot(p - o, ex), Vector3.Dot(p - o, ey));
         var outline = plate.Outline.Select(L).ToList();
-        var room = double.PositiveInfinity;
+        var anchors = new List<EdgeAnchor>();
         foreach (var region in (plate.Regions ?? []).Where(r => r.Kind == SlabRegionKind.Solid))
         {
             var r = region.Outline.Select(L).ToList();
@@ -536,18 +563,37 @@ public static partial class SlabChecks
                     var q = L(p);
                     if (q.X < x0 - 1e-6 || q.X > x1 + 1e-6 || q.Y < y0 - 1e-6 || q.Y > y1 + 1e-6)
                         continue;
-                    var (edge, i) = outline.Select((a, i) => (Distance(q, a, outline[(i + 1) % outline.Count]), i)).Min();
-                    var (a0, a1) = (outline[i], outline[(i + 1) % outline.Count]);
-                    var normal = ey * (a1.X - a0.X) - ex * (a1.Y - a0.Y);
-                    normal = normal * (1 / Math.Max(normal.Length, 1e-12));
-                    var c = Math.Abs(Vector3.Dot(normal, ly)) * (b.YMax - b.YMin) + Math.Abs(Vector3.Dot(normal, lz)) * (b.ZMax - b.ZMin);
-                    if (edge <= c / 2 + 0.05)
-                        room = Math.Min(room, edge + c / 2 - cover);
+                    // Pilar de canto: uma borda em cada direção.
+                    for (var i = 0; i < outline.Count; i++)
+                    {
+                        var (a0, a1) = (outline[i], outline[(i + 1) % outline.Count]);
+                        var edge = Distance(q, a0, a1);
+                        var normal = ey * (a1.X - a0.X) - ex * (a1.Y - a0.Y);
+                        normal = normal * (1 / Math.Max(normal.Length, 1e-12));
+                        var c = Math.Abs(Vector3.Dot(normal, ly)) * (b.YMax - b.YMin) + Math.Abs(Vector3.Dot(normal, lz)) * (b.ZMax - b.ZMin);
+                        if (edge > c / 2 + 0.05)
+                            continue;
+                        var alongX = Math.Abs(Vector3.Dot(normal, ex)) > Math.Abs(Vector3.Dot(normal, ey));
+                        // O trecho da borda na região, como no desenho das barras.
+                        var (e0, e1) = alongX ? (o + ex * a0.X + ey * y0, o + ex * a0.X + ey * y1) : (o + ex * x0 + ey * a0.Y, o + ex * x1 + ey * a0.Y);
+                        var room = edge + c / 2 - cover + ConcreteMemberDesigner.EdgeBeamHalf(document, e0, e1);
+                        var along = alongX ? ey : ex;
+                        var ct = Math.Abs(Vector3.Dot(along, ly)) * (b.YMax - b.YMin) + Math.Abs(Vector3.Dot(along, lz)) * (b.ZMax - b.ZMin);
+                        var at = alongX ? q.Y : q.X;
+                        var (s0, s1) = (Math.Max(at - ct / 2 - 1.5 * h, alongX ? y0 : x0), Math.Min(at + ct / 2 + 1.5 * h, alongX ? y1 : x1));
+                        var line = alongX ? a0.X : a0.Y;
+                        anchors.Add(new EdgeAnchor(alongX, room, shell =>
+                        {
+                            var on = shell.Nodes.Select(k => L(new Vector3(k.X, k.Y, k.Z))).Where(k => Math.Abs((alongX ? k.X : k.Y) - line) < 1e-3)
+                                .Select(k => alongX ? k.Y : k.X).ToList();
+                            return on.Count < 2 ? 0 : Math.Max(0, Math.Min(on.Max(), s1) - Math.Max(on.Min(), s0));
+                        }));
+                    }
                 }
             }
         }
 
-        return room;
+        return anchors;
 
         static double Distance((double X, double Y) p, (double X, double Y) a, (double X, double Y) b)
         {
@@ -645,7 +691,7 @@ public static partial class SlabChecks
     // shortcut: a laje lisa junto ao pilar fica com o valor do centro (o pico no nó é singular); refinar a malha ali.
     // Em inside, as cascas com o centro dentro da largura do apoio (viga, parede): a cortante delas não é a da laje.
     private static Dictionary<int, List<Vector3>> ToSupportFace(StructuralModel document, StructuralModel analysis, Plate plate, List<ShellElement> shells,
-        HashSet<int>? inside = null)
+        Dictionary<int, Vector3?>? inside = null)
     {
         static Vector3 P(Node n) => new(n.X, n.Y, n.Z);
         var normal = PlaneGeometry.Normal(plate.Outline);
@@ -673,8 +719,9 @@ public static partial class SlabChecks
                     .Concat(fixedNodes.Contains(n1.Id) && fixedNodes.Contains(n2.Id) ? [0.0] : [])
                     .DefaultIfEmpty(double.PositiveInfinity).Max();
                 var foot = a + (b - a).Normalized() * Vector3.Dot(center - a, (b - a).Normalized()) - center;
-                if (half < double.PositiveInfinity && foot.Length < half - Tolerance)
-                    inside?.Add(sh.Id);
+                // Dentro da viga: o passo até a face dela, para longe do eixo; dentro de duas vigas (canto), nenhum: vale o centro.
+                if (half < double.PositiveInfinity && foot.Length < half - Tolerance && inside is not null)
+                    inside[sh.Id] = inside.ContainsKey(sh.Id) ? null : foot.Normalized() * (foot.Length - half);
                 if (foot.Length - half is var reach && reach > Tolerance)
                 {
                     if (!result.TryGetValue(sh.Id, out var list))
@@ -740,7 +787,7 @@ public static partial class SlabChecks
 
         double bx = 0, by = 0, tx = 0, ty = 0;
         var all = new Dictionary<(string Combination, int Shell), Reacao.Solver.ShellForces>();
-        var inside = new HashSet<int>();
+        var inside = new Dictionary<int, Vector3?>();
         var toFace = ToSupportFace(document, set.Model, plate, shells, inside);
         var axes = plate.DesignAxes().X;
         foreach (var sh in shells)
@@ -791,7 +838,7 @@ public static partial class SlabChecks
         // cortante levada à face do apoio e pela face tracionada se aparecer laje que passa por pouco.
         var (shearU, shearCombination) = (0.0, "");
         var q = EquilibriumShear(shells, states.Select(st => st.Name).ToList(), all);
-        foreach (var sh in shells.Where(sh => !inside.Contains(sh.Id)))
+        foreach (var sh in shells.Where(sh => !inside.ContainsKey(sh.Id)))
         {
             var a = perShell[sh.Id];
             var vx = SlabShear.VRd1(1, d, Math.Max(Math.Max(a.Bx, a.Tx), minBottom), concrete);

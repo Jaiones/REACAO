@@ -77,16 +77,19 @@ public class RibbedRebarsTests
     public void Hooked_solid_top_grows_until_it_anchors_in_the_room_left()
     {
         // 9.4.2.5: com gancho, ℓb,nec = 0,7·ℓb·As,calc/As,ef. Com folga, fica a calculada; com 25 cm até a face do pilar,
-        // As,ef = As,calc·0,7·ℓb/0,25 para o φ que sai (φ12,5: ℓb ≈ 42 cm em C30, 11,7 cm²/m). Com 17,5 cm nenhuma bitola
-        // cabe no espaçamento de 10 cm com o mínimo de 0,3·ℓb: não atende.
+        // As,ef = As,calc·0,7·ℓb/0,25 para o φ que sai (φ12,5: ℓb ≈ 42 cm em C30, 11,7 cm²/m). Com 15,5 cm o φ12,5
+        // não cabe a 8 cm e o φ16 não tem o mínimo de 0,3·ℓb (16,1 cm) e 10φ: não atende.
         var concrete = new ConcreteDesignParameters(30);
         Assert.Equal((5e-4, true), ConcreteMemberDesigner.HookedSolidTop(5e-4, 0.26, 2.0, concrete));
         var (area, fits) = ConcreteMemberDesigner.HookedSolidTop(10e-4, 0.26, 0.25, concrete);
-        var phi = SlabDetailing.Choose(area, 0.26, main: true, [.. SlabDetailing.Standard, 0.020])!.Diameter;
+        var phi = SlabDetailing.Choose(area, 0.26, main: true, [.. SlabDetailing.Standard, 0.020], new SpacingRule(Min: 0.08))!.Diameter;
         Assert.True(fits);
         Assert.Equal(10e-4 * 0.7 * Anchorage.Basic(phi, concrete) / 0.25, area, 9);
         Assert.True(0.7 * Anchorage.Basic(phi, concrete) * 10e-4 / area <= 0.25 + 1e-9);
-        Assert.False(ConcreteMemberDesigner.HookedSolidTop(10e-4, 0.26, 0.175, concrete).Fits);
+        Assert.False(ConcreteMemberDesigner.HookedSolidTop(10e-4, 0.26, 0.155, concrete).Fits);
+        // Pilar de borda de 20 cm com viga: a flexão em outro ponto pede 14 cm²/m, mais que φ12,5 c/10 (12,3), e o φ16 não ancora
+        // em 17 cm; a barra fina a menos de 10 cm resolve.
+        Assert.Equal((14e-4, true), ConcreteMemberDesigner.HookedSolidTop(4.8e-4, 0.26, 0.17, concrete, 14e-4));
     }
 
     [Fact]

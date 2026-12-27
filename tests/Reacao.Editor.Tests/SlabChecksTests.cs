@@ -732,7 +732,7 @@ public sealed class SlabChecksTests
         // Nervurada em duas direções apoiada nos cantos, com pilar de borda em (2; 0) e região maciça em volta dele. As barras
         // de cima saem com gancho na borda e precisam ancorar até a face de dentro do pilar (9.4.2.5, ℓb,nec = 0,7·ℓb·As,calc/As,ef):
         // com o pilar de 30 cm há 15 cm menos o cobrimento, e a armadura cresce; com 1 m de pilar (só a medida muda, o
-        // cálculo é o mesmo) fica a da flexão. Antes a barra começava reta na borda e não ancorava (prédio de Paiva).
+        // cálculo é o mesmo) fica a da flexão. O gancho leva o momento médio na faixa do pilar, menor que o pico. Antes a barra começava reta na borda e não ancorava (prédio de Paiva).
         var system = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.6, RibWidth = 0.12, TotalHeight = 0.30, Topping = 0.05 };
         RibbedSlabRow Row(double depth)
         {
@@ -757,10 +757,49 @@ public sealed class SlabChecksTests
         var (narrow, wide) = (Row(0.30), Row(1.0));
         Assert.True(wide.SolidAs > 0);
         var cover = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
-        var (expected, fits) = ConcreteMemberDesigner.HookedSolidTop(wide.SolidAs, 0.30, 0.15 - cover, new ConcreteDesignParameters(30));
-        Assert.True(narrow.SolidAs > 1.2 * wide.SolidAs);
-        Assert.Equal(expected, narrow.SolidAs, 9);
-        Assert.Equal(fits, narrow.FlexureOk || !wide.FlexureOk);
+        var (peak, _) = ConcreteMemberDesigner.HookedSolidTop(wide.SolidAs, 0.30, 0.15 - cover, new ConcreteDesignParameters(30));
+        Assert.InRange(narrow.SolidAs, 1.2 * wide.SolidAs, peak);
+    }
+
+    [Fact]
+    public void Solid_region_edge_anchors_only_its_own_moment_up_to_the_outer_face_of_the_edge_beam()
+    {
+        // Caso mínimo do prédio de Paiva: nervurada com um pilar interno muito solicitado e um pilar de borda de 20 cm pouco
+        // solicitado, com viga de borda de 20 cm. O gancho do pilar de borda ancora o momento da região dele, e não o pico
+        // sobre o pilar interno; e a barra vai até a face de fora da viga: 20 cm menos o cobrimento, e não 10. Antes o maior
+        // momento da laje ia para os 10 cm, e a laje reprovava na flexão.
+        var (m, _) = Slab(8, 8);
+        List<SlabRegion> regions =
+        [
+            new(SlabRegionKind.Solid, [new(3.4, 0, 0), new(4.6, 0, 0), new(4.6, 0.9, 0), new(3.4, 0.9, 0)]) { Thickness = 0.30 },
+            new(SlabRegionKind.Solid, [new(3.2, 3.2, 0), new(4.8, 3.2, 0), new(4.8, 4.8, 0), new(3.2, 4.8, 0)]) { Thickness = 0.30 },
+        ];
+        m.SetPlate(m.Plates.Single() with
+        {
+            System = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.6, RibWidth = 0.12, TotalHeight = 0.30, Topping = 0.05 },
+            Regions = regions,
+        });
+        var id = 1;
+        foreach (var (x, y) in new[] { (0.0, 0.0), (8.0, 0.0), (8.0, 8.0), (0.0, 8.0), (4.0, 8.0), (0.0, 4.0), (8.0, 4.0) })
+            m.AddSupport(new Support(m.AddNode(id++, x, y, 0), [true, true, true, false, false, false]));
+        var section = new Section("pilar", 0.04, 1.33e-4, 1.33e-4, 2.2e-4) { Bounds = new SectionBounds(-0.1, 0.1, -0.1, 0.1) };
+        var member = 1;
+        foreach (var y in new[] { 0.0, 4.0 })
+        {
+            var (top, bottom) = (m.AddNode(id++, 4, y, 0), m.AddNode(id++, 4, y, -3));
+            m.AddSupport(new Support(bottom, [true, true, true, true, true, true]));
+            m.AddMember(new Member(member++, bottom, top, section, C30) { Design = new MemberDesign { Role = MemberRole.Column } });
+        }
+
+        m.AddMember(new Member(member, m.GetNode(1), m.GetNode(2), new Section("viga", 0.1, 2.08e-3, 3.33e-4, 1e-3) { Bounds = new SectionBounds(-0.1, 0.1, -0.25, 0.25) }, C30) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var row = Assert.Single(SlabChecks.Ribbed(m, Run(m)));
+        Assert.Null(row.Error);
+        var concrete = new ConcreteDesignParameters(30);
+        var flexure = RectangularBeamFlexure.Design(1, 0.30, row.D, 0.30 - row.D, row.SolidMd, concrete).As;
+        Assert.True(row.FlexureOk);
+        Assert.Equal(flexure, row.SolidAs, 9); // governa o pilar interno, sem o aumento do gancho
+        // Só com 10 cm o pico do pilar interno não ancoraria em bitola nenhuma: era a reprovação.
+        Assert.True(ConcreteMemberDesigner.HookedSolidTop(flexure, 0.30, 0.10 - 0.025, concrete) is { Fits: false });
     }
 
     [Fact]

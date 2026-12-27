@@ -215,6 +215,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 ### Concreto (NBR 6118:2023)
 
 - Configurações do concreto por tipo de peça: cobrimento, estribo e bitolas separados para vigas e pilares, cobrimento e bitolas próprios das lajes, limite de flecha das vigas e rigidez à torção das vigas a 15 % (14.6.6.2) num clique.
+- Lajes nervuradas com região maciça sobre pilar de borda não reprovam mais por engano na flexão: cada borda ancora o momento médio na face da viga, na faixa do pilar, e não o pico no eixo do pilar, e o gancho vai até a face de fora da viga de borda
 - Quantitativo e memorial: o aço das lajes nervuradas calculadas entra no total (as mesmas barras do Revit); antes ficava em "Fora da armadura"
 - Espaçamento das barras nas vigas: na mudança de largura cada viga para no pilar com gancho; o traspasse por contato encosta no vizinho do próprio lado e só vai para o lado com a folga até a posição seguinte; o memorial conta cada encontro uma vez e separa nó ou emenda de vão (Paiva: 1.087 → 684 avisos, nenhum no vão)
 - Lajes nervuradas, treliçadas e de vigota: flecha e fissuras da nervura como viga T (Branson, fluência, ℓ/250 e wk), na tela e no memorial; a pendência NERVURADA_SEM_ELS fica só quando faltam as combinações de serviço
