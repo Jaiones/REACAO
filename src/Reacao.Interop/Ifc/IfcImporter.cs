@@ -734,9 +734,11 @@ public static class IfcImporter
                 System = IfcNames.FromJson<SlabSystem>(Text(own, IfcNames.PlateSet, IfcNames.SlabSystem)),
                 Regions = IfcNames.FromJson<List<SlabRegion>>(Text(own, IfcNames.PlateSet, IfcNames.Regions)),
                 Tendons = IfcNames.FromJson<List<SlabTendon>>(Text(own, IfcNames.PlateSet, IfcNames.Tendons)),
-                StiffnessFactor = own.Where(x => IfcNames.Is(x.Item1, IfcNames.PlateSet)).SelectMany(x => x.Item2).OfType<IfcPropertySingleValue>()
-                    .FirstOrDefault(p => p.Name == IfcNames.Stiffness)?.NominalValue?.Value is double f && f is > 0 and <= 1 ? f : 1,
+                StiffnessFactor = Factor(IfcNames.Stiffness),
+                TwistFactor = Factor(IfcNames.Twist),
             };
+            double Factor(string name) => own.Where(x => IfcNames.Is(x.Item1, IfcNames.PlateSet)).SelectMany(x => x.Item2).OfType<IfcPropertySingleValue>()
+                .FirstOrDefault(p => p.Name == name)?.NominalValue?.Value is double f && f is > 0 and <= 1 ? f : 1;
         }
 
         return plate;

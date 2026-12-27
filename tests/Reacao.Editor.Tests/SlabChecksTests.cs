@@ -404,6 +404,24 @@ public sealed class SlabChecksTests
         Assert.Equal((L / 300, 0.008), (row.DeflectionLimit, row.WallLimit));
         Assert.Equal(row.Deflection <= L / 300 && row.WallDeflection <= 0.008 && row.Wk <= row.WkLimit, row.Ok);
         Assert.Contains("depois da parede", SlabChecks.ServiceText(row));
+
+        // Contraflecha (Tabela 13.3, nota): múltiplo de 5 mm que falta para o limite, sem mexer na flecha depois da parede. E o αf
+        // digitado no lugar do de 17.3.2.1.2: a total é a imediata vezes (1 + αf).
+        SlabServiceRow With(params (string Key, string Value)[] options)
+        {
+            m.SetDesignCriterion(m.DesignCriteria.Single() with { Options = options.ToDictionary(o => o.Key, o => o.Value) });
+            return Assert.Single(SlabChecks.Serviceability(m, Run(m)));
+        }
+
+        var limit = Math.Floor(L / (0.75 * row.Deflection)); // reprova por um quarto da flecha
+        var (none, camber) = (With((ConcreteCriteriaKeys.SlabDeflection, $"{limit}")), With((ConcreteCriteriaKeys.SlabDeflection, $"{limit}"), (ConcreteCriteriaKeys.SlabCamber, "true"), (ConcreteCriteriaKeys.SlabWallDeflection, "500")));
+        Assert.False(none.DeflectionOk);
+        Assert.Equal((row.Deflection, 0.005), (camber.Deflection, camber.Camber));
+        Assert.True(camber.DeflectionOk);
+        Assert.Equal(row.WallDeflection, camber.WallDeflection);
+        Assert.Contains("contraflecha de 5 mm", SlabChecks.ServiceText(camber));
+        var typed = With((ConcreteCriteriaKeys.FixedCreep, "2.5"));
+        Assert.Equal(row.Deflection / (1 + row.CreepFactor) * 3.5, typed.Deflection, 9);
     }
 
     [Fact]

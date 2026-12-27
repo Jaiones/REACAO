@@ -78,6 +78,12 @@ internal static class PtBrWarnings
     public static void AddPt(this List<string> list, FormattableString text) => list.Add(text.ToString(PtBr));
 }
 
+/// <summary>
+/// Coeficientes de arrasto da edificação inteira (NBR 6123, 6.3, Figuras 4 e 5): <paramref name="AlongX"/> com o vento em X
+/// (0° e 180°) e <paramref name="AlongY"/> em Y. Com eles o gerador troca os Ce das paredes pela força de arrasto global.
+/// </summary>
+public sealed record WindGlobalDrag(double AlongX, double AlongY);
+
 public static class WindCaseGenerator
 {
     private const double Tolerance = 1e-6;
@@ -169,7 +175,7 @@ public static class WindCaseGenerator
         StructuralModel model, Nbr6123 code, double v0, double s1, TerrainCategory category, BuildingClass? buildingClass,
         int s3Group, IReadOnlyList<double> cpi, IReadOnlyList<double>? directions = null, IReadOnlyList<int>? panels = null,
         IReadOnlyList<WindNeighbor>? neighbors = null, double friction = 0, bool eccentric = false,
-        WindDominantOpening? opening = null, double? isolatedFriction = null)
+        WindDominantOpening? opening = null, double? isolatedFriction = null, WindGlobalDrag? globalDrag = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(code);
@@ -177,6 +183,8 @@ public static class WindCaseGenerator
         if (isolatedFriction is { } fi && !(fi >= 0 && fi < 1))
             throw new ArgumentOutOfRangeException(nameof(isolatedFriction), "O coeficiente de atrito da cobertura isolada deve ficar entre 0 e 1.");
         if (cpi is null || cpi.Count == 0) throw new ArgumentException("Informe ao menos um Cpi.", nameof(cpi));
+        if (globalDrag is not null && !(globalDrag.AlongX > 0 && globalDrag.AlongY > 0))
+            throw new ArgumentOutOfRangeException(nameof(globalDrag), "O coeficiente de arrasto deve ser positivo nas duas direções.");
         if (opening is not null && !(opening.Ratio > 0)) throw new ArgumentOutOfRangeException(nameof(opening), "A razão de áreas da abertura dominante deve ser positiva.");
         directions ??= [0, 90, 180, 270];
         if (directions.Any(d => Math.Abs(Math.IEEERemainder(d, 90)) > Tolerance))
@@ -259,6 +267,10 @@ public static class WindCaseGenerator
                 return !double.IsNaN(edge) && Math.Abs((Math.Abs(n.X) > 0.5 ? i.Center.X : i.Center.Y) - edge) > 1e-3;
             }).Select(i => i.Panel).ToHashSet();
         var nonRectangular = reentrant.Count > 0;
+        if (globalDrag is not null && nonRectangular)
+            throw new ArgumentException("A força de arrasto global (6.3, Figuras 4 e 5) vale para planta retangular; esta planta tem canto reentrante.", nameof(globalDrag));
+        if (globalDrag is not null)
+            warnings.AddPt($"Força de arrasto global (6.3): Ca = {globalDrag.AlongX:0.0#} com o vento em X e {globalDrag.AlongY:0.0#} em Y, informados (Figura 4 em baixa turbulência, Figura 5 em alta, conforme 6.5.3). A fachada de barlavento recebe Ca·q(z) e as demais paredes nenhuma pressão e nenhum Cpi; a cobertura segue as tabelas de Ce com Cpi.");
         if (nonRectangular)
             warnings.Add("Planta não retangular: a norma só traz a retangular; cada parede recebe o Ce da Tabela 6 do retângulo envolvente pelo lado para onde olha e pela distância à borda de barlavento, e toda zona de sucção da cobertura recebe a maior sucção da tabela nessa direção (no túnel virtual, a cobertura de L e U deu −0,73 a −0,82 contra −0,67 do retângulo). As paredes do canto reentrante que não olham para o vento recebem a maior sucção das paredes nessa direção (túnel: −0,43 a −0,55 contra −0,30 da tabela); a que olha para o vento dentro do vão pode ter sucção (túnel: −0,20 no U) e a paralela ao vento junto à ala, pressão (+0,16 no T): nas direções com essas paredes sai um caso alternativo \"canto\" com o sinal trocado nelas (Ce de sotavento ou de barlavento da Tabela 6). Confira a planta em L, T ou U pelo túnel virtual OpenFOAM.");
         if (walls.Count > 0 && roofs.Any(r => r.Panel.Outline.Any(p => Overhang(p) is not null)))
@@ -569,6 +581,11 @@ public static class WindCaseGenerator
                     double CeAt(Vector3 point)
                     {
                         var s = Vector3.Dot(point, w) - start;
+                        if (isWall && globalDrag is not null)
+                        {
+                            zones.Add(facing < -0.5 ? "arrasto global" : "sem carga (arrasto global)");
+                            return facing < -0.5 ? (Math.Abs(w.X) > 0.5 ? globalDrag.AlongX : globalDrag.AlongY) : 0;
+                        }
                         if (isWall)
                         {
                             var (ce, zone) = WallZone(point, facing);
@@ -658,7 +675,7 @@ public static class WindCaseGenerator
                 if (found[k] is not { } t) continue;
                 var isWall = wallSet.Contains(t.Panel);
                 var lantern = lanterns.Any(l => l.Panel == t.Panel);
-                var (kind, table) = isWall ? ("parede", "6.2.2, Tabela 6")
+                var (kind, table) = isWall ? ("parede", globalDrag is null ? "6.2.2, Tabela 6" : "6.3, força de arrasto global (Ca informado), sem Cpi")
                     : multi is not null ? (multi.Raised.Any(r => r.Panel == t.Panel) ? "face vertical de telhado múltiplo" : "telhado múltiplo", "Tabela 12")
                     : lantern ? ("lanternim", oneSlope ? "Tabela 8 (zona do telhado)" : "Tabela 7 (zona do telhado)")
                     : ("telhado", oneSlope ? "Tabela 8" : "Tabela 7");
@@ -721,7 +738,9 @@ public static class WindCaseGenerator
                     + (corner ? $" Alternativo ao caso sem \"canto\": sinal trocado nas paredes {string.Join(", ", flip.Keys.Select(p => p.Id))} do canto reentrante (Ce da Tabela 6 de barlavento ou de sotavento)." : "");
                 foreach (var t in terms)
                 {
-                    var inward = (corner && flip.TryGetValue(t.Panel, out var flipped) ? flipped * t.S2 : t.S0) + side * t.S1 - c * t.S2;
+                    // Arrasto global: o Ca já é a força líquida da edificação, as paredes não levam Cpi.
+                    var cpiTerm = globalDrag is not null && wallSet.Contains(t.Panel) ? 0 : c * t.S2;
+                    var inward = (corner && flip.TryGetValue(t.Panel, out var flipped) ? flipped * t.S2 : t.S0) + side * t.S1 - cpiTerm;
                     load.Add(new PanelLoad(t.Panel.Id, -inward * Math.Sign(Vector3.Dot(t.Normal, t.Outward)), LoadDirection.LocalZ));
                     if (side > 0 && Math.Abs(t.Facing) > 0.5)
                     {

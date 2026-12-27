@@ -124,7 +124,7 @@ public sealed partial class MemberChecksViewModel
             var name = string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name;
             ServiceRows.Add(r.Error is { } e
                 ? new SlabServiceCheckRow(name, "", "", "", e)
-                : new SlabServiceCheckRow(name, $"{Mm(r.Deflection)} / {Mm(r.DeflectionLimit)}{(r.WallDeflection is { } wall ? $" ({_l["slabService.afterWall"]} {Mm(wall)} / {Mm(r.WallLimit!.Value)})" : "")}",
+                : new SlabServiceCheckRow(name, $"{Mm(r.Deflection)} / {Mm(r.DeflectionLimit)}{(r.Camber > 0 ? $" ({_l["slabService.camber"]} {Mm(r.Camber, "0.#")})" : "")}{(r.WallDeflection is { } wall ? $" ({_l["slabService.afterWall"]} {Mm(wall)} / {Mm(r.WallLimit!.Value)})" : "")}",
                     $"{r.StiffnessFactor.ToString("0.00", c)} · {r.CreepFactor.ToString("0.00", c)}", $"{Mm(r.Wk, "0.00")} / {Mm(r.WkLimit)}",
                     _l[r.Ok ? "checks.status.Ok" : "checks.status.Fails"]));
         }
@@ -190,7 +190,7 @@ public sealed partial class MemberChecksViewModel
             if (s.Error is { } e)
                 Add(s.Plate, s.Name, "Note", "LAJE_SERVICO", e);
             else
-                Add(s.Plate, s.Name, "Fails", "LAJE_SERVICO", _l[s.Deflection > s.DeflectionLimit ? "slab.status.deflection" : "slab.status.crack"]);
+                Add(s.Plate, s.Name, "Fails", "LAJE_SERVICO", _l[!s.DeflectionOk ? "slab.status.deflection" : "slab.status.crack"]);
         }
 
         foreach (var g in prestress.Where(r => !r.Ok).GroupBy(r => r.Plate))

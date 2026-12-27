@@ -635,6 +635,7 @@ Os exercícios de livro do motor (Hibbeler, McKenzie, Martha, Pfeil, Logan, AFNO
 
 - **L14.** A fonte usa Ma = 48,3 kN·m/m na quase permanente. O valor coincide com o momento de cálculo, 1,4·(g + q); em serviço o momento é 32, abaixo do Mr de 35, e a laje não fissura pela conta.
 - **L3.** A rigidez da seção mais solicitada, aplicada à laje inteira, dá o dobro da flecha medida, na fonte e no Reação. Desde 26/12 o Reação soma a fissuração trecho a trecho, com os momentos do cálculo, e dá 6,2 cm; a conta da fonte fica como opção do critério. Uma placa ortótropa por diferenças finitas, fora do repositório, com o Branson em cada ponto e direção, dá 5,9 cm na L3 e 2,5 cm na L14; com 60% da rigidez à torção, 8,1 e 3,0 cm.
+- **Fator de torção da laje (formato 55).** No Reação, a flecha total da L3 e da L14 dá 6,2 e 2,5 cm com torção inteira, 9,1 e 3,0 cm com 0,6, e 14,7 e 4,1 cm com 0,25. A medida é 5,0 e 3,5 cm: nenhum fator serve às duas, e o padrão fica em 1. A flecha elástica e o momento da placa apoiada com fatores 1, 0,6 e 0,25 conferem com a série da placa ortótropa a 2% e 3% (`SlabTwistTests`).
 - A flecha medida depende também da deformação das vigas, do escoramento e da carga real, que as fontes não informam.
 
 ### Vigas de aço e de madeira

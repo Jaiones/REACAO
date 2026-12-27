@@ -108,4 +108,11 @@ public static class BeamDeflection
         if (!(t0Months >= 0 && tMonths >= t0Months)) throw new ArgumentException("Exige 0 ≤ t0 ≤ t.");
         return (Xi(tMonths) - Xi(t0Months)) / (1 + 50 * rhoCompression);
     }
+
+    /// <summary>
+    /// Contraflecha para a flecha total caber no limite, m, em múltiplos de 5 mm e até ℓ/350 (Tabela 13.3, nota: sozinha, ela não
+    /// pode desviar a peça do plano mais que isso); 0 quando a flecha já cabe. Não reduz a flecha depois da parede.
+    /// </summary>
+    public static double Camber(double total, double allowed, double span) => total <= allowed ? 0
+        : Math.Min(Math.Min(Math.Ceiling((total - allowed) / 0.005 - 1e-6) * 0.005, Math.Floor(span / 350 * 1000 + 1e-6) / 1000), total);
 }

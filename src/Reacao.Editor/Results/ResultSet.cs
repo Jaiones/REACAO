@@ -699,6 +699,12 @@ public static class AnalysisRunner
         ForEach(0, 1, i => model.LoadCases[i].Name, SolveCase);
         ForEach(1, cases.Length, i => model.LoadCases[i].Name, SolveCase);
 
+        // Efeito construtivo ligado sem efeito: só os casos permanentes entram por etapas, e só com dois pavimentos ou mais.
+        if (model.Analysis.ConstructionSequence && (levels.Count < 2 || !model.LoadCases.Any(c => c.Nature == LoadNature.Permanent)))
+            messages.Add(new ResultMessage(MessageSeverity.Warning, "EFEITO_CONSTRUTIVO_SEM_EFEITO", levels.Count < 2
+                ? "O efeito construtivo está ligado, mas o modelo não tem dois pavimentos: todos os casos foram calculados com a carga de uma vez."
+                : "O efeito construtivo está ligado, mas nenhum caso é de natureza permanente, e só esses entram pavimento a pavimento: todos foram calculados com a carga de uma vez. Marque o peso próprio e as cargas permanentes como permanentes e calcule de novo.", []));
+
         var solved = new Dictionary<LoadCase, AnalysisResult>(ReferenceEqualityComparer.Instance);
         var staged = new Dictionary<LoadCase, CombinedResult>(ReferenceEqualityComparer.Instance);
         for (var i = 0; i < cases.Length; i++)
@@ -944,7 +950,7 @@ public static class AnalysisRunner
             return null;
         return new ResultMessage(MessageSeverity.Warning, "CONCRETO_SEM_NAO_LINEARIDADE_FISICA",
             "Pórtico de concreto sem a não linearidade física aproximada (NBR 6118:2023, 15.7.3: 0,8 nos pilares, 0,4 nas vigas e 0,3 nas lajes) em todas as peças: "
-            + "o γz, os deslocamentos e os esforços saíram com a rigidez integral, contra a segurança. Ligue-a na aba Concreto e calcule de novo.", []);
+            + "o γz, os deslocamentos e os esforços saíram com rigidez acima da que a norma aceita, contra a segurança. Ligue-a na aba Concreto e calcule de novo.", []);
     }
 
     public static ResultSet RunModal(ModelDocument document, long version, CancellationToken cancel = default)
