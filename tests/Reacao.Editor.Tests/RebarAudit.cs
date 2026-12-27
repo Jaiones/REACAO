@@ -610,7 +610,7 @@ internal static class RebarAudit
                     foreach (var b in flat)
                     {
                         var d = (b.Points[^1] - b.Points[0]).Normalized();
-                        var z = b.Points[b.Points.Length / 2].Z;
+                        var z = b.Points.Zip(b.Points.Skip(1)).MaxBy(k => (k.Second - k.First).Length).First.Z; // o trecho corrido, sem os ganchos
                         if (Math.Abs(Vector3.Dot(d, axis)) < 0.98 || z > prism.Top || z < prism.Bottom || z < (prism.Top + prism.Bottom) / 2 != bottom)
                             continue;
                         var lane = Vector3.Dot(at - b.Points[0], b.Dir) / b.Spacing;
