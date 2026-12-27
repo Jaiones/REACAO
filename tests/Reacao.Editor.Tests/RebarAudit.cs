@@ -512,6 +512,8 @@ internal static class RebarAudit
                 continue;
             var fck = ConcreteMemberDesigner.FckOf(plate.Material) ?? 25;
             var (ax, ay, _) = plate.DesignAxes();
+            var massive = (plate.Regions ?? []).Where(r => r.Kind == SlabRegionKind.Solid).Select(r => new Prism([.. r.Outline], 0, 0)).ToList();
+            bool Massive(Vector3 p) => massive.Any(r => r.InPlan(p));
             var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
             var worst = new Dictionary<string, (double U, Vector3 At, double M, double R)>();
             var points = new List<(Vector3 At, double Half, double[] M)>();
@@ -537,8 +539,9 @@ internal static class RebarAudit
             {
                 foreach (var (i, axis, side, bottom, name) in new[] { (0, ax, ay, true, "x embaixo"), (1, ay, ax, true, "y embaixo"), (2, ax, ay, false, "x em cima"), (3, ay, ax, false, "y em cima") })
                 {
-                    // Pico pontual: a média na faixa de 35 cm para cada lado, que é a que as barras (ou a nervura) recebem.
-                    var md = points.Where(p => Math.Abs(Vector3.Dot(p.At - at, axis)) <= 0.6 * half && Math.Abs(Vector3.Dot(p.At - at, side)) <= 0.35).Average(p => p.M[i]);
+                    // Pico pontual: a média na faixa de 35 cm para cada lado, que é a que as barras (ou a nervura) recebem; na
+                    // borda da região maciça, só do lado em que o ponto está, porque as barras mudam ali.
+                    var md = points.Where(p => Math.Abs(Vector3.Dot(p.At - at, axis)) <= 0.6 * half && Math.Abs(Vector3.Dot(p.At - at, side)) <= 0.35 && Massive(p.At) == Massive(at)).Average(p => p.M[i]);
                     if (md < 1.5)
                         continue;
                     var (area, moment) = (0.0, 0.0);
@@ -560,8 +563,8 @@ internal static class RebarAudit
                         (area, moment) = (area + share, moment + share * (bottom ? prism.Top - z : z - prism.Bottom));
                     }
 
-                    // Nervurada: em cima a compressão fica nas nervuras.
-                    var web = !bottom && plate.System is { RibWidth: { } bw, RibSpacing: { } s } ? bw / s : 1;
+                    // Nervurada: em cima a compressão fica nas nervuras; na região maciça, na largura toda.
+                    var web = !bottom && plate.System is { RibWidth: { } bw, RibSpacing: { } s } && !Massive(at) ? bw / s : 1;
                     var mr = area <= 0 ? 0 : Moment(web, moment / area, area, 0, 0, fck);
                     var u = md / Math.Max(mr, 1e-3);
                     if (u > worst.GetValueOrDefault(name).U)
