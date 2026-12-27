@@ -79,10 +79,11 @@ internal static class PtBrWarnings
 }
 
 /// <summary>
-/// Coeficientes de arrasto da edificação inteira (NBR 6123, 6.3, Figuras 4 e 5): <paramref name="AlongX"/> com o vento em X
-/// (0° e 180°) e <paramref name="AlongY"/> em Y. Com eles o gerador troca os Ce das paredes pela força de arrasto global.
+/// Força de arrasto global da edificação (NBR 6123:2023, 6.1.2): o gerador troca os Ce das paredes pelo Ca. Sem
+/// <paramref name="AlongX"/> (vento em X, 0° e 180°) ou <paramref name="AlongY"/> (em Y), o Ca sai da Figura 4 por ℓ1/ℓ2 e
+/// h/ℓ1. <paramref name="HighTurbulence"/>: quem projeta declara a vizinhança de 6.1.3.1 b); o gerador confere a) e a altura.
 /// </summary>
-public sealed record WindGlobalDrag(double AlongX, double AlongY);
+public sealed record WindGlobalDrag(double? AlongX = null, double? AlongY = null, bool HighTurbulence = false);
 
 public static class WindCaseGenerator
 {
@@ -183,8 +184,8 @@ public static class WindCaseGenerator
         if (isolatedFriction is { } fi && !(fi >= 0 && fi < 1))
             throw new ArgumentOutOfRangeException(nameof(isolatedFriction), "O coeficiente de atrito da cobertura isolada deve ficar entre 0 e 1.");
         if (cpi is null || cpi.Count == 0) throw new ArgumentException("Informe ao menos um Cpi.", nameof(cpi));
-        if (globalDrag is not null && !(globalDrag.AlongX > 0 && globalDrag.AlongY > 0))
-            throw new ArgumentOutOfRangeException(nameof(globalDrag), "O coeficiente de arrasto deve ser positivo nas duas direções.");
+        if (globalDrag is not null && (globalDrag.AlongX is { } gx && !(gx > 0) || globalDrag.AlongY is { } gy && !(gy > 0)))
+            throw new ArgumentOutOfRangeException(nameof(globalDrag), "O coeficiente de arrasto informado deve ser positivo.");
         if (opening is not null && !(opening.Ratio > 0)) throw new ArgumentOutOfRangeException(nameof(opening), "A razão de áreas da abertura dominante deve ser positiva.");
         directions ??= [0, 90, 180, 270];
         if (directions.Any(d => Math.Abs(Math.IEEERemainder(d, 90)) > Tolerance))
@@ -268,9 +269,31 @@ public static class WindCaseGenerator
             }).Select(i => i.Panel).ToHashSet();
         var nonRectangular = reentrant.Count > 0;
         if (globalDrag is not null && nonRectangular)
-            throw new ArgumentException("A força de arrasto global (6.3, Figuras 4 e 5) vale para planta retangular; esta planta tem canto reentrante.", nameof(globalDrag));
+            throw new ArgumentException("A força de arrasto global (6.1.2, Figuras 4 e 5) vale para planta retangular; esta planta tem canto reentrante.", nameof(globalDrag));
+        // Ca por eixo do vento: informado, ou da Figura 4 (ℓ1 = face batida, ℓ2 = profundidade).
+        var dragCa = new Dictionary<bool, double>();
         if (globalDrag is not null)
-            warnings.AddPt($"Força de arrasto global (6.3): Ca = {globalDrag.AlongX:0.0#} com o vento em X e {globalDrag.AlongY:0.0#} em Y, informados (Figura 4 em baixa turbulência, Figura 5 em alta, conforme 6.5.3). A fachada de barlavento recebe Ca·q(z) e as demais paredes nenhuma pressão e nenhum Cpi; a cobertura segue as tabelas de Ce com Cpi.");
+        {
+            foreach (var alongX in new[] { true, false })
+            {
+                var (l1, l2) = alongX ? (ly, lx) : (lx, ly);
+                var given = alongX ? globalDrag.AlongX : globalDrag.AlongY;
+                var axis = alongX ? "X" : "Y";
+                if (given is { } g) { dragCa[alongX] = g; warnings.AddPt($"Força de arrasto global, vento em {axis}: Ca = {g:0.0#} informado."); continue; }
+                var (ratio, slender) = (l1 / l2, height / l1);
+                var ca = Math.Round(BuildingDrag.LowTurbulence(ratio, slender), 2);
+                dragCa[alongX] = ca;
+                var outside = ratio < BuildingDrag.MinRatio || ratio > BuildingDrag.MaxRatio || slender > BuildingDrag.MaxSlenderness
+                    ? " Fora dos limites da figura: lido na borda; confira." : "";
+                var turbulence = "";
+                if (globalDrag.HighTurbulence)
+                    turbulence = l2 / l1 <= 1.0 / 3 || height > 80
+                        ? $" Alta turbulência pedida, mas 6.1.3.1 não vale ({(height > 80 ? "altura acima de 80 m" : "profundidade/largura até 1/3")}): Figura 4."
+                        : " Alta turbulência declarada (6.1.3.1): a Figura 5 ainda não está digitalizada, fica a Figura 4, a favor da segurança.";
+                warnings.AddPt($"Força de arrasto global, vento em {axis}: ℓ1/ℓ2 = {ratio:0.##}, h/ℓ1 = {slender:0.##}, Ca = {ca:0.00} pela Figura 4 (6.1.2, baixa turbulência).{turbulence}{outside}");
+            }
+            warnings.AddPt($"Força de arrasto global (6.1.2): a fachada de barlavento recebe Ca·q(z), as outras paredes nenhuma pressão e nenhum Cpi; a cobertura segue as tabelas de Ce com Cpi.");
+        }
         if (nonRectangular)
             warnings.Add("Planta não retangular: a norma só traz a retangular; cada parede recebe o Ce da Tabela 6 do retângulo envolvente pelo lado para onde olha e pela distância à borda de barlavento, e toda zona de sucção da cobertura recebe a maior sucção da tabela nessa direção (no túnel virtual, a cobertura de L e U deu −0,73 a −0,82 contra −0,67 do retângulo). As paredes do canto reentrante que não olham para o vento recebem a maior sucção das paredes nessa direção (túnel: −0,43 a −0,55 contra −0,30 da tabela); a que olha para o vento dentro do vão pode ter sucção (túnel: −0,20 no U) e a paralela ao vento junto à ala, pressão (+0,16 no T): nas direções com essas paredes sai um caso alternativo \"canto\" com o sinal trocado nelas (Ce de sotavento ou de barlavento da Tabela 6). Confira a planta em L, T ou U pelo túnel virtual OpenFOAM.");
         if (walls.Count > 0 && roofs.Any(r => r.Panel.Outline.Any(p => Overhang(p) is not null)))
@@ -584,7 +607,7 @@ public static class WindCaseGenerator
                         if (isWall && globalDrag is not null)
                         {
                             zones.Add(facing < -0.5 ? "arrasto global" : "sem carga (arrasto global)");
-                            return facing < -0.5 ? (Math.Abs(w.X) > 0.5 ? globalDrag.AlongX : globalDrag.AlongY) : 0;
+                            return facing < -0.5 ? dragCa[Math.Abs(w.X) > 0.5] : 0;
                         }
                         if (isWall)
                         {
@@ -675,7 +698,7 @@ public static class WindCaseGenerator
                 if (found[k] is not { } t) continue;
                 var isWall = wallSet.Contains(t.Panel);
                 var lantern = lanterns.Any(l => l.Panel == t.Panel);
-                var (kind, table) = isWall ? ("parede", globalDrag is null ? "6.2.2, Tabela 6" : "6.3, força de arrasto global (Ca informado), sem Cpi")
+                var (kind, table) = isWall ? ("parede", globalDrag is null ? "6.2.2, Tabela 6" : "6.1.2, força de arrasto global, sem Cpi")
                     : multi is not null ? (multi.Raised.Any(r => r.Panel == t.Panel) ? "face vertical de telhado múltiplo" : "telhado múltiplo", "Tabela 12")
                     : lantern ? ("lanternim", oneSlope ? "Tabela 8 (zona do telhado)" : "Tabela 7 (zona do telhado)")
                     : ("telhado", oneSlope ? "Tabela 8" : "Tabela 7");
