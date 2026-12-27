@@ -51,7 +51,7 @@ public static class RevitJoints
     /// <summary>
     /// Com o que o Revit monta a cartela na medida do cálculo: quanto ela passa da aba de cada lado, e a folga até o apoio, que ele mede na
     /// perpendicular ao apoio e o Reação, ao longo da diagonal. Vão também a direção da diagonal e o centro dos parafusos nela: no banzo U o Revit
-    /// encosta a chapa na alma, dentro do U, e as cartelas dos dois lados se cruzam. Na terça que subiu para cima do banzo a distância do nó não vale.
+    /// encosta a chapa na alma, dentro do U, e as cartelas dos dois lados se cruzam.
     /// </summary>
     private static IReadOnlyDictionary<string, double> Gusset(RevitPackage package, StructuralModel model, List<int> bars, Node node, IReadOnlyDictionary<string, double> values)
     {
@@ -66,11 +66,13 @@ public static class RevitJoints
             ["plate.side"] = (height - (b.YMax - b.YMin)) / 2,
             ["plate.gap"] = BracingTemplates.Gap * Math.Abs(Dot(along, support.Up)),
         };
-        if (!support.Purlin && values.TryGetValue("bolt.1.x", out var at))
+        if (values.TryGetValue("bolt.1.x", out var at))
         {
             var point = new RevitPoint(node.X, node.Y, node.Z);
             var away = brace.End.DistanceTo(point) < brace.Start.DistanceTo(point) ? -1 : 1;
-            (made["bolt.at"], made["brace.x"], made["brace.y"], made["brace.z"]) = (at, away * along.X, away * along.Y, away * along.Z);
+            // A terça que subiu leva a cartela junto, e a diagonal continua no nó: os parafusos andam nela o que a face da terça andou.
+            var raised = support.Purlin && Math.Abs(Dot(along, support.Up)) > 0.1 ? support.Offset / (away * Dot(along, support.Up)) : 0;
+            (made["bolt.at"], made["brace.x"], made["brace.y"], made["brace.z"]) = (at + raised, away * along.X, away * along.Y, away * along.Z);
         }
 
         return made;

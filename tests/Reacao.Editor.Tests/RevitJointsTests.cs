@@ -224,6 +224,38 @@ public class RevitJointsTests
     }
 
     /// <summary>
+    /// A terça sobe para cima da viga no pacote, com a cartela da mão-francesa: a 45°, a borda da chapa na mesa de baixo e os parafusos ficam √2 vezes a
+    /// subida mais perto do nó. Sem isso o Revit empurrava a chapa para dentro da mesa.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Gusset_under_the_raised_purlin_goes_up_with_it(bool end)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.All.First(g => g.Name == "ASTM A36").ToCoreMaterial();
+        Section Of(string name) => RevitExchange.ProfileOf(name)!.ToCoreSection();
+        var node = model.AddNode(1, 0, 0, 5);
+        model.AddMember(new Member(1, model.AddNode(2, -3, 0, 5), node, Of("W 200 x 26,6"), steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var (tip, low) = (model.AddNode(4, 0, 1, 5), model.AddNode(5, 0, 0.5, 4.5));
+        model.AddMember(new Member(2, node, tip, Of("U 150 x 50 x 4,75"), steel) { Design = new MemberDesign { Role = MemberRole.Purlin } });
+        model.AddMember(new Member(3, tip, model.AddNode(3, 0, 4, 5), model.GetMember(2).Section, steel) { Design = new MemberDesign { Role = MemberRole.Purlin } });
+        model.SetPiece(new MemberPiece("T1", [2, 3]));
+        model.AddMember(end ? new Member(9, low, tip, Of("L 50,80 x 3,17"), steel) { Design = new MemberDesign { Role = MemberRole.Brace } }
+            : new Member(9, tip, low, Of("L 50,80 x 3,17"), steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.Connections = [Reacao.Connections.Model.PurlinTemplates.Cleat(model, 1, 1, 1, [2], new(2, 0.016, 0.05, 0.03, 0.006, 0.005)),
+            Reacao.Connections.Model.BracingTemplates.Brace(model, 2, 4, 9, 2, new Reacao.Connections.Design.BraceLayout(2, 0.016, 0.050, 0.035, 0.008, 0, 0, 0.006))];
+
+        var package = RevitJoints.AddTo(RevitExchange.Export(model).Package, model);
+        var purlin = package.Bars.Single(b => b.Id == 2);
+        Assert.True(purlin.Offset > 0.1);
+        var sent = package.Connections.Single(c => c.Number == 2);
+        Assert.Null(sent.Gusset);
+        Assert.Equal(sent.Values["bolt.1.x"] - purlin.Offset * Math.Sqrt(2), sent.Values["bolt.at"], 6);
+        Assert.Equal((-Math.Sqrt(0.5), -Math.Sqrt(0.5)), (sent.Values["brace.y"], sent.Values["brace.z"]), (a, b) => Math.Abs(a.Item1 - b.Item1) + Math.Abs(a.Item2 - b.Item2) < 1e-9);
+    }
+
+    /// <summary>
     /// A cartela da mão-francesa que sai pelo lado aberto do U (banzo de baixo do galpão) fica perpendicular a ele e para na face de dentro da alma,
     /// a 12,07 − 4,75 mm do eixo. O tipo do Revit só monta a chapa no plano das duas barras, que atravessaria a alma: ela vai com a forma.
     /// </summary>
