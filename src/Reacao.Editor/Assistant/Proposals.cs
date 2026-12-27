@@ -511,8 +511,59 @@ public sealed record AddNodalLoadOp(string Caso, IReadOnlyList<int> Nos, double 
 /// </summary>
 public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, double Yf, double Zf, string? Secao, string Material,
     string? TipoBarra = null, string? Funcao = null, double? Rotacao = null, CompositeSpec? Composta = null, double? Torcao = null,
-    string? Insercao = null) : ProposalOperation
+    string? Insercao = null, string? Face = null) : ProposalOperation
 {
+    /// <summary>
+    /// Viga alinhada a uma face dos pilares das pontas (<c>face</c>: esquerda ou direita de quem vai do início ao fim, ou
+    /// +x, -x, +y, -y na planta): o eixo desenhado desloca de meia largura do pilar menos meia largura da viga, como o
+    /// engenheiro lança a viga de borda faceando o pilar. Só desenho; o cálculo segue pelo eixo dos nós.
+    /// </summary>
+    private (Vector3 Start, Vector3 End)? FaceOffsets(ModelDocument d, Section beam)
+    {
+        if (Face is null)
+            return null;
+        double dx = Xf - Xi, dy = Yf - Yi, dz = Zf - Zi, plan = Math.Sqrt(dx * dx + dy * dy);
+        if (plan < 1e-9 || Math.Abs(dz) > 0.02 * plan)
+            throw new ProposalException("Face só vale para viga horizontal: o pilar fica nas pontas e a viga corre ao lado dele.");
+        var (nx, ny) = (Face.Trim().StartsWith('-') || Face.Trim().StartsWith('+') ? Face.Trim().ToLowerInvariant() : ProposalNames.Plain(Face)) switch
+        {
+            "esquerda" => (-dy / plan, dx / plan),
+            "direita" => (dy / plan, -dx / plan),
+            "+x" or "x" or "leste" => (1.0, 0.0),
+            "-x" or "oeste" => (-1.0, 0.0),
+            "+y" or "y" or "norte" => (0.0, 1.0),
+            "-y" or "sul" => (0.0, -1.0),
+            _ => throw new ProposalException($"Face \"{Face}\": use esquerda ou direita (de quem vai do início ao fim) ou +x, -x, +y, -y na planta."),
+        };
+        if (Math.Abs(nx * dx + ny * dy) > 1e-6 * plan)
+            throw new ProposalException($"A face {Face} é paralela à viga: a face fica de um lado dela (esquerda/direita, ou o eixo perpendicular à viga).");
+        if (beam.Bounds is not { } bb)
+            throw new ProposalException($"A seção {beam.Name} não tem as medidas externas: sem elas não dá para alinhar a face.");
+        var half = (bb.YMax - bb.YMin) / 2;
+        var model = ModelBridge.ToModel(d);
+        double? Column(double x, double y, double z)
+        {
+            var node = DrawEdits.NodeAt(d, new Vec3(x, y, z));
+            if (node is null)
+                return null;
+            var column = model.Members.FirstOrDefault(m => (m.Start.Id == node.Id || m.End.Id == node.Id)
+                && Math.Abs(m.End.Z - m.Start.Z) > 0.98 * m.Length && m.Section.Bounds is not null);
+            if (column?.Section.Bounds is not { } cb)
+                return null;
+            var r = column.LocalAxes();
+            // meia largura do pilar na direção da face: as projeções dos eixos locais y e z do pilar na normal da face
+            return Math.Abs(r[1, 0] * nx + r[1, 1] * ny) * (cb.YMax - cb.YMin) / 2 + Math.Abs(r[2, 0] * nx + r[2, 1] * ny) * (cb.ZMax - cb.ZMin) / 2;
+        }
+
+        var (a, b) = (Column(Xi, Yi, Zi), Column(Xf, Yf, Zf));
+        if (a is null && b is null)
+            throw new ProposalException("Não há pilar com medidas nas pontas da viga: lance os pilares antes, ou pergunte ao usuário o deslocamento.");
+        Vector3 At(double column) => new((float)(nx * (column - half)), (float)(ny * (column - half)), 0);
+        if ((a ?? b)!.Value < half - 1e-6 || (b ?? a)!.Value < half - 1e-6)
+            throw new ProposalException($"A viga ({Math.Round(2 * half * 100):0} cm) é mais larga que o pilar nessa direção: não há face para alinhar; pergunte ao usuário.");
+        return (At(a ?? b!.Value), At(b ?? a!.Value));
+    }
+
     /// <summary>Ponto de inserção pelo nome (<c>topo</c>: topo da seção na linha dos nós, como viga sob a laje); só desenho.</summary>
     private InsertionPoint? Point => Insercao switch
     {
@@ -540,9 +591,12 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
         if (Torcao is { } t && !(t > 0 && t <= 1))
             throw new ProposalException("O fator da rigidez à torção (torcao) vai de 0 (exclusive) a 1.");
         _ = Point;
+        var face = FaceOffsets(d, section) is { } fo
+            ? $", alinhada à face {Face} dos pilares (eixo desenhado a {F(Math.Round(Math.Sqrt(fo.Start.X * fo.Start.X + fo.Start.Y * fo.Start.Y), 3))} m do eixo dos pilares; só desenho, o cálculo fica pelo eixo)"
+            : "";
         var extra = (role == MemberRole.Generic ? "" : $", {Name(role)}") + (roll == 0 ? "" : $", rotação {Degrees(roll)}")
             + (Torcao is { } f && f != 1 ? $", torção com {f.ToString("0.##", CultureInfo.GetCultureInfo("pt-BR"))} da rigidez" : "");
-        return [new($"barra nova {P(a)} → {P(b)} m", "—", $"{section.Name}, {Label(material)}, {Name(kind)}{extra}{MemberLengthWarning((a - b).Length)}")];
+        return [new($"barra nova {P(a)} → {P(b)} m", "—", $"{section.Name}, {Label(material)}, {Name(kind)}{extra}{face}{MemberLengthWarning((a - b).Length)}")];
     }
 
     internal override EditCommand ToEdit(ModelDocument d)
@@ -550,6 +604,7 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
         var add = DrawEdits.AddMember(new Vec3(Xi, Yi, Zi), new Vec3(Xf, Yf, Zf), ResolveSection(d, Secao, Composta), ResolveMaterial(d, Material),
             Kind(TipoBarra) ?? MemberKind.Frame, Role(Funcao) ?? MemberRole.Generic);
         var roll = Radians(Rotacao) ?? 0;
+        var offsets = FaceOffsets(d, ResolveSection(d, Secao, Composta));
         // Liga a barra ao que ela toca, como o desenho na tela: as de pórtico se dividem nos nós e nos cruzamentos.
         return new EditCommand(add.NameKey, doc =>
         {
@@ -559,10 +614,15 @@ public sealed record AddMemberOp(double Xi, double Yi, double Zi, double Xf, dou
                 next = PropertyEdits.SetMembers([id], new MemberChanges { RollAngle = roll }).Apply(next);
             if (Torcao is { } t && t != 1 && next.Members.TryGetValue(id, out var added))
                 next = next with { Members = next.Members.SetItem(id, added.WithModifiers((added.Modifiers ?? new StiffnessModifiers()) with { Torsion = t })) };
-            if (Point is { } point && point != InsertionPoint.Centroid && next.Members.TryGetValue(id, out var placed))
+            if ((Point is { } point && point != InsertionPoint.Centroid || offsets is not null) && next.Members.TryGetValue(id, out var placed))
                 next = MemberDesignEdits.Set(new Dictionary<int, (MemberDesign, SectionPlacement)>
                 {
-                    [id] = (placed.Design ?? new MemberDesign(), (placed.Placement ?? new SectionPlacement()) with { Point = point }),
+                    [id] = (placed.Design ?? new MemberDesign(), (placed.Placement ?? new SectionPlacement()) with
+                    {
+                        Point = Point ?? placed.Placement?.Point ?? InsertionPoint.Centroid,
+                        GlobalOffsetAtStart = offsets?.Start ?? placed.Placement?.GlobalOffsetAtStart ?? Vector3.Zero,
+                        GlobalOffsetAtEnd = offsets?.End ?? placed.Placement?.GlobalOffsetAtEnd ?? Vector3.Zero,
+                    }),
                 }).Apply(next);
             return next.Members.TryGetValue(id, out var m) ? DrawEdits.SplitAtNodes(DrawEdits.SplitAtCrossings(next, m), DrawEdits.MergeTolerance).Doc : next;
         });
