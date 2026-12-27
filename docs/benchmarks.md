@@ -1642,6 +1642,7 @@ Sem achado contra a segurança. O 1º exemplo de sapata usa o método do CEB-70 
 | Terça 6 × 12 cm | Calil Junior e Molina, 2010, item 2.2.2.8 | Flecha nos dois eixos, flexão oblíqua |
 | Prédio de nove pavimentos | Araújo, *Projeto Estrutural de Edifícios de Concreto Armado*, 4ª ed., 2021 | Pórticos, vigas, flecha fissurada, lajes, pilares, γz, vento e estacas; prédio inteiro |
 | Seções, vigas e lajes de concreto | Araújo, *Curso de Concreto Armado*, 4ª ed., 2014, vol. 1 e 2, e *Programas para Dimensionamento e Verificação de Concreto Armado*, 2018 | Flexão, ruína, cortante, torção, ancoragem, flecha, fissura, lajes contínuas e em L, viga contínua completa (`CursoAraujoTests`) |
+| Pilares, vigas-parede, reservatórios, lajes sem vigas e sapatas | Araújo, *Curso de Concreto Armado*, 3ª ed., 2010, vol. 3 e 4 | Pilares curtos, esbeltos e pilares-parede, flexo-tração, consolo, caixas d'água, lajes nervurada e lisa, punção, sapatas isolada e associada (`CursoAraujoVol3e4Tests`) |
 | Galpão com tesoura treliçada | Pinheiro, *Estruturas metálicas*, 2ª ed., 2005, cap. 11 | Tesoura, terça, contraventamento, coluna de 2 U, base e ligações |
 
 O mesmo projeto repete os exercícios de barra dos livros pelo caminho do usuário (salvar, abrir, calcular e ler); ver [validacao.md](validacao.md).
