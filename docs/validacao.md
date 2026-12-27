@@ -624,7 +624,8 @@ Os exercícios de livro do motor (Hibbeler, McKenzie, Martha, Pfeil, Logan, AFNO
 | L3, 9,60 × 8,50 m, h = 15 cm (Pinto, 2015) | Flecha elástica (cm) | 2,18 | 2,18 |
 | | Ma (kN·m/m) | 23,5 | 23,3 |
 | | (EI)eq/EI, com o d da fonte | 0,50 | 0,505 |
-| | Flecha total (cm) | 10,7 | 10,4 |
+| | Flecha total, seção mais solicitada na laje inteira (cm) | 10,7 | 10,4 |
+| | Flecha total, trecho a trecho, o padrão (cm) | | 6,2 |
 | | Medida na obra (cm) | 5,0 | |
 | L14, 9,64 × 9,14 m, h = 22 cm (Arruda, 2018) | Flecha elástica (cm) | 1,02 | 1,01 |
 | | (EI)eq/EI, com o Ma da fonte | 0,51 | 0,515 |
@@ -633,12 +634,40 @@ Os exercícios de livro do motor (Hibbeler, McKenzie, Martha, Pfeil, Logan, AFNO
 | | Medida na obra (cm) | 3,5 | |
 
 - **L14.** A fonte usa Ma = 48,3 kN·m/m na quase permanente. O valor coincide com o momento de cálculo, 1,4·(g + q); em serviço o momento é 32, abaixo do Mr de 35, e a laje não fissura pela conta.
-- **L3.** A rigidez da seção mais solicitada, aplicada à laje inteira, dá o dobro da flecha medida, na fonte e no Reação. Uma placa ortótropa por diferenças finitas, fora do repositório, com o Branson em cada ponto e direção, dá 5,9 cm na L3 e 2,5 cm na L14; com 60% da rigidez à torção, 8,1 e 3,0 cm.
+- **L3.** A rigidez da seção mais solicitada, aplicada à laje inteira, dá o dobro da flecha medida, na fonte e no Reação. Desde 26/12 o Reação soma a fissuração trecho a trecho, com os momentos do cálculo, e dá 6,2 cm; a conta da fonte fica como opção do critério. Uma placa ortótropa por diferenças finitas, fora do repositório, com o Branson em cada ponto e direção, dá 5,9 cm na L3 e 2,5 cm na L14; com 60% da rigidez à torção, 8,1 e 3,0 cm.
 - A flecha medida depende também da deformação das vigas, do escoramento e da carga real, que as fontes não informam.
 
 ### Vigas de aço e de madeira
 
 `FlechaVigasTests`: Pfeil 6.5.4 (W 360 × 44, 7,5 m) 2,54 cm nos dois; terça de Calil e Molina em flexão oblíqua, 0,70 e 0,75 cm nos dois.
+
+## Sétima rodada: prédio de concreto do livro de Araújo (26/12/2026)
+
+J. M. de Araújo, *Projeto Estrutural de Edifícios de Concreto Armado*, 4ª ed., Editora Dunas, 2021: nove pavimentos, C25, CA-50, NBR 6118:2014. Testes `EdificioAraujoTests` (peças e pórticos) e `EdificioAraujoInteiroTests` (prédio com lajes, pelo caminho do usuário).
+
+| Etapa | Livro | Reação |
+|---|---|---|
+| Pórticos: rigidez, deslocamentos, momentos e normais do vento | mais de 380 valores | todos dentro do arredondamento, menos o deslocamento médio do pórtico y no ELU (+4%) |
+| Vigas V222, V226 e viga de 5 + 3 m: reações e momentos | 13 valores | iguais |
+| Armaduras da V226 e da V202 (cm²) | 0,72; 2,17; 2,53; 0,72; 1,15; 10,81; 6,90 | 0,72; 2,18; 2,52; 0,72; 1,15; 10,81; 6,90 |
+| V226: σs (MPa) e abertura de fissura (mm) | 278; 0,19 | 290; 0,19 |
+| V226: flecha fissurada com fluência (cm) | 0,86 | 0,86 com a rigidez do vão; 0,88 com a ponderada |
+| Lajes isoladas: momentos (kN·m/m) | L207: 4,95 e 4,22 | 4,85 e 4,24; nas cinco lajes, até 2% |
+| Pilar P5: Md,tot (kN·m) | 51,44; 46,83; 42,26 | 51,44; 46,92; 42,19 |
+| Pilar P5: As (cm²) | 16,02; 10,71; 5,57 | até 0,8 a mais |
+| Carga por pavimento, metade do prédio (kN) | 1070 | 1070 |
+| γz em x e em y | 1,08 e 1,07 | 1,07 e 1,08 |
+| Estacas do P3, serviço e ELU (kN) | 332; 465 e 169 | 332; 465 e 169 |
+| Viga de equilíbrio, As para M = 466 kN·m (cm²) | 23,52 | 23,53 |
+
+Diferenças que não são erro:
+
+- **Divisão da carga entre os pilares** (P4 −16%, P1 +11%). O livro calcula cada viga sozinha, com a viga de apoio como apoio fixo. Uma grelha só com as vigas e as cargas do livro já leva o P4 de 170,6 para 150 kN; a continuidade com pilares e lajes faz o resto.
+- **As do P5.** O livro usa o diagrama retangular; o Reação, a parábola-retângulo. A conta à parte com o retângulo dá os valores do livro.
+- **P2 na direção x** (171,95 contra 165,2 kN·m). O livro soma ℓe/400 = 0,7 cm ao momento do extremo, o que o Reação não faz quando o momento mínimo já está atendido.
+- **σs** com αe = 15 (17.3.3.2), a favor da segurança.
+
+O que a comparação achou no Reação está em [limitacoes.md](limitacoes.md), na seção do concreto.
 
 ## Omissões silenciosas
 

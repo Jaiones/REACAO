@@ -44,7 +44,7 @@ public sealed class FlechaConcretoTests(ITestOutputHelper output)
     }
 
     // Laje apoiada nas quatro bordas, com a malha adotada e o cobrimento da fonte (d = h − 2,5 cm), do arquivo à verificação.
-    private static (SlabFlexureRow Flexure, SlabServiceRow Service) Slab(double lx, double ly, double h, double steel, double dead, double live, double ecs)
+    private static (SlabFlexureRow Flexure, SlabServiceRow Service) Slab(double lx, double ly, double h, double steel, double dead, double live, double ecs, bool critical = false)
     {
         var m = new StructuralModel();
         var c30 = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial() with { ElasticModulus = ecs };
@@ -59,7 +59,7 @@ public sealed class FlechaConcretoTests(ITestOutputHelper output)
         m.SlabReinforcements = [new SlabReinforcement(1) { BottomX = bars, BottomY = bars }];
         m.SetDesignCriterion(new DesignCriterion("Lajes", c30.Kind, new MemberDesign())
         {
-            Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.SlabCover] = "0.02", [ConcreteCriteriaKeys.LoadingAge] = "15" },
+            Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.SlabCover] = "0.02", [ConcreteCriteriaKeys.LoadingAge] = "15", [ConcreteCriteriaKeys.SlabCriticalSection] = critical ? "true" : "false" },
         });
         var (g, q) = (new LoadCase("G"), new LoadCase("Q"));
         g.Add(new PlatePressure(1, -dead));
@@ -75,13 +75,13 @@ public sealed class FlechaConcretoTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Inteira, pelo caminho do usuário. Na obra mediram 5 cm: a rigidez da seção mais solicitada na laje toda, da fonte e do
-    /// Reação, dá o dobro do medido.
+    /// Inteira, pelo caminho do usuário. Na obra mediram 5 cm: a rigidez da seção mais solicitada na laje toda, a conta da fonte
+    /// (aqui pelo critério), dá o dobro do medido. Trecho a trecho, o padrão, a flecha fica de 10 % a 35 % acima da medida.
     /// </summary>
     [Fact]
     public void Laje_L3_UFMG_2015()
     {
-        var (_, s) = Slab(9.60, 8.50, 0.15, 8.93, 5.33, 2.0, 26072e3);
+        var (_, s) = Slab(9.60, 8.50, 0.15, 8.93, 5.33, 2.0, 26072e3, critical: true);
         Assert.Null(s.Error);
         Near("UFMG 2015, L3, laje inteira | flecha elástica (cm)", 2.18, s.ElasticDeflection * 100, 0.02);
         Near("UFMG 2015, L3, laje inteira | Ma quase permanente (kN·m/m)", 23.5, s.MaQuasiPermanent, 0.02);
@@ -89,6 +89,10 @@ public sealed class FlechaConcretoTests(ITestOutputHelper output)
         Near("UFMG 2015, L3, laje inteira | flecha total (cm)", 10.7, s.Deflection * 100, 0.03);
         Near("UFMG 2015, L3, laje inteira | limite ℓ/250 (cm)", 3.40, s.DeflectionLimit * 100, 1e-9);
         Assert.False(s.Ok);
+
+        var (_, t) = Slab(9.60, 8.50, 0.15, 8.93, 5.33, 2.0, 26072e3);
+        output.WriteLine($"L3 trecho a trecho | fator {t.StiffnessFactor:0.000} | total {t.Deflection * 100:0.00} cm | medida 5,0");
+        Assert.InRange(t.Deflection * 100, 1.10 * 5.0, 1.35 * 5.0);
     }
 
     /// <summary>
