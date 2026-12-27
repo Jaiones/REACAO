@@ -89,6 +89,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 75. #1518: Vigas de concreto que terminam em pilar com mais de uns 30 cm na direção delas: refaça as barras e as folhas (a barra de cima pedida só em parte no apoio parava logo depois do eixo do pilar, sem gancho e sem ancoragem; agora vai à face de fora com gancho).
 76. #1520: Cartelas parafusadas de cantoneira (simples ou 2L costas com costas): gere-as de novo (a linha de furos ficava no centroide da cantoneira, perto do dorso, e a porca batia na outra aba; agora vai no meio da aba ligada).
 77. #1522: Mãos-francesas opostas no mesmo nó do banzo (cada uma com a sua cartela): gere-as de novo (a aba de fora de uma cantoneira entrava na cartela da outra; agora cada ponta recua até a bissetriz e cada cartela é aparada nela).
+78. #1524: Lajes de concreto: refaça as barras e as folhas (na borda que a laje vizinha cobre só em parte, o resto da borda ficava sem o negativo de borda, só com a malha; e a ponta das barras na viga estreita sem laje do outro lado, a primeira barra junto da borda e o gancho da região maciça ficavam abaixo do cobrimento).
 
 ### Aço e estabilidade (v0.4)
 

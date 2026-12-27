@@ -163,6 +163,64 @@ public class SlabRebarsTests
         Assert.Equal(1 + 0.04, bottom.Points.Max(p => p.X), 9);
     }
 
+    [Theory]
+    [InlineData(0.12)]
+    [InlineData(0.20)]
+    public void Bar_tips_keep_the_cover_from_the_outer_face_of_a_narrow_edge_beam(double width)
+    {
+        // Laje de 4 × 5 m sozinha, com vigas de largura b nas quatro bordas (como a borda da escada do prédio de Paiva, vigas de
+        // 12 cm): a positiva passaria 4 cm do eixo (20.1), mas sem laje do outro lado a ponta fica a um cobrimento da face de fora
+        // da viga (7.4.7.2): 4 cm com b = 20 cm, b/2 − c = 6 − 2,5 = 3,5 cm com b = 12 cm. A primeira barra tem a face, e não o
+        // eixo, a um cobrimento da borda.
+        var model = Model();
+        model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.0063, 0.12), TopX = new SlabBars(0.008, 0.15) }];
+        var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        var section = new Reacao.Catalogs.Sections.RectangleSection(width, 0.40).ToCoreSection();
+        var id = 0;
+        void Beam(double x0, double y0, double x1, double y1) => model.AddMember(new Member(++id, model.AddNode(100 + 2 * id, x0, y0, 3), model.AddNode(101 + 2 * id, x1, y1, 3),
+            section, concrete) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        Beam(0, 0, 4, 0);
+        Beam(0, 5, 4, 5);
+        Beam(0, 0, 0, 5);
+        Beam(4, 0, 4, 5);
+        var r = ConcreteMemberDesigner.SlabRebars(model, 1)!;
+        var beyond = Math.Min(0.04, width / 2 - r.Cover);
+        var n1 = r.Bars.Single(b => b.Mark == "N1");
+        Assert.Equal(-beyond, n1.Points.Min(p => p.X), 9);
+        Assert.Equal(4 + beyond, n1.Points.Max(p => p.X), 9);
+        Assert.Equal(r.Cover + 0.00315, n1.Points[0].Y, 9);
+        Assert.All(r.Bars.Where(b => b.Direction.Y == 1), b => Assert.True(b.Points.Min(p => p.X) >= -width / 2 + r.Cover - 1e-9, b.Mark));
+    }
+
+    [Fact]
+    public void Edge_partly_shared_with_a_neighbour_gets_the_edge_negative_in_the_rest()
+    {
+        // Laje 1 de 4 × 5 m; a laje 2 (x 4 a 6) encosta só em y 0 a 2 da borda x = 4, e o resto (y 2 a 5) dá para um vazio com
+        // viga, como a nervurada do prédio de Paiva junto à escada. Na parte comum sai o N3; no resto, o N4 de borda sem
+        // continuidade, com gancho. Antes o resto ficava sem negativo.
+        var model = new StructuralModel();
+        model.SetPlate(Slab(1, 0, 4));
+        model.SetPlate(new Plate(2, [new(4, 0, 3), new(6, 0, 3), new(6, 2, 3), new(4, 2, 3)], 0.10, Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial(), 0.5));
+        model.SlabReinforcements = [new SlabReinforcement(1) { TopX = new SlabBars(0.008, 0.15) }, new SlabReinforcement(2) { TopX = new SlabBars(0.0063, 0.15) }];
+        var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        var section = new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.50).ToCoreSection();
+        var id = 0;
+        void Beam(double x0, double y0, double x1, double y1) => model.AddMember(new Member(++id, model.AddNode(100 + 2 * id, x0, y0, 3), model.AddNode(101 + 2 * id, x1, y1, 3),
+            section, concrete) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        Beam(0, 0, 4, 0);
+        Beam(0, 5, 4, 5);
+        Beam(0, 0, 0, 5);
+        Beam(4, 0, 4, 5);
+        var r = ConcreteMemberDesigner.SlabRebars(model, 1)!;
+        bool AtRightEdge(RebarPlacement b) => b.Points.Max(p => p.X) > 3.9 && b.Points.Min(p => p.X) > 1;
+        var shared = r.Bars.Single(b => b.Mark.StartsWith("N3") && AtRightEdge(b));
+        Assert.True(shared.Points[0].Y < 0.1 && shared.Points[0].Y + (shared.Count - 1) * shared.Spacing < 2);
+        var rest = r.Bars.Single(b => b.Mark.StartsWith("N4") && AtRightEdge(b));
+        Assert.Equal(2 + r.Cover + 0.004, rest.Points[0].Y, 9);
+        Assert.InRange(rest.Points[0].Y + (rest.Count - 1) * rest.Spacing, 4.7, 5 - r.Cover);
+        Assert.Equal(3, rest.Points.Count); // gancho no apoio
+    }
+
     [Fact]
     public void Balcony_without_side_beams_gets_top_distribution_bars()
     {
