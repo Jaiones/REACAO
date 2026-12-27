@@ -128,5 +128,13 @@
   "wind.isolatedFriction": "Free-standing roof friction (7.2.2)",
   "wind.isolatedFriction.empty": "empty = 0.5 of the edition",
   "wind.isolatedFriction.hint": "Ft = c·q·a·b with wind along the ridge. The 2023 edition prints 0.5; 1988 had 0.05, and surface friction (6.1.5) is 0.01 to 0.04 per face.",
-  "wind.error.isolatedFriction": "Free-standing roof friction: enter a number from 0 to 1, or leave it empty for the edition value."
+  "wind.error.isolatedFriction": "Free-standing roof friction: enter a number from 0 to 1, or leave it empty for the edition value.",
+  "wind.drag": "Forces on the walls",
+  "wind.drag.faces": "By faces, Ce (default)",
+  "wind.drag.global": "Global drag force, Ca (6.1.2)",
+  "wind.drag.caX": "Ca in X",
+  "wind.drag.caY": "Ca in Y",
+  "wind.drag.high": "High turbulence (6.1.3.1): the surroundings meet item b)",
+  "wind.drag.hint": "The default is by faces. The global force applies to rectangular plans: the windward facade gets Ca·q, the other walls get no load and the roof follows the Ce. Empty Ca = Figure 4.",
+  "wind.error.drag": "Ca: enter a number greater than 0 and less than 5, or leave it empty to read Figure 4."
 }
