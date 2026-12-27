@@ -133,9 +133,9 @@ public sealed class RebarAuditTests(ITestOutputHelper output)
         Assert.Contains(("sapata, direção a", "fundação 1"), found);
         Assert.DoesNotContain(("sapata, direção b", "fundação 1"), found);
 
-        // Sozinha, a viga 8 também fica sem o negativo (com as outras, as laterais mais grossas o cobrem).
+        // Com 2 φ6,3 em cima em todas as vigas, a 8 fica sem o negativo (com a vizinha inteira, as laterais ancoradas dela o cobrem).
         var alone = Building([5.0], [4.0], 2);
-        alone.Reinforcements = [new(8) { Bottom = new(2, 0.0063), Top = new(2, 0.0063) }];
+        alone.Reinforcements = [.. alone.Members.Where(x => x.Design?.Role == MemberRole.Beam).Select(x => new MemberReinforcement(x.Id) { Top = new(2, 0.0063) })];
         var (second, results) = Run(alone);
         Assert.Contains(RebarAudit.Check(second, results), f => f is { Kind: "viga, momento negativo", Element: "viga 8" });
     }

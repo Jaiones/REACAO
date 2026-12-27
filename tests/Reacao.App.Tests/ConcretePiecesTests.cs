@@ -44,7 +44,7 @@ public sealed class ConcretePiecesTests
         var vm = new ConcreteModuleViewModel(new Localizer()) { CalcFck = "30" };
         vm.DesignCorbelCommand.Execute(null);
         var r = Corbel.Design(300, 60, 0.25, 0.30, 0.50, 0.45, 0.15, new ConcreteDesignParameters(30));
-        Assert.StartsWith($"Tirante {N(r.Tie)} kN", vm.CorbelResult, StringComparison.Ordinal);
+        Assert.StartsWith($"Tirante (com γn) {N(r.Tie)} kN", vm.CorbelResult, StringComparison.Ordinal);
         Assert.Contains("suspensão = 0 cm²", vm.CorbelResult, StringComparison.Ordinal);
         Assert.DoesNotContain("Hd = 0", vm.CorbelResult, StringComparison.Ordinal);
         vm.CorbelHd = "0"; // sem força horizontal: o resultado diz que nenhuma foi considerada
@@ -54,7 +54,7 @@ public sealed class ConcretePiecesTests
 
         vm.CorbelGerber = true;
         vm.DesignCorbelCommand.Execute(null);
-        var g = Corbel.Gerber(300, 60, 0.25, 0.30, 0.50, 0.45, 0.15, new ConcreteDesignParameters(30));
+        var g = Corbel.Gerber(300, 60, 0.25, 0.05, 0.30, 0.50, 0.45, 0.15, new ConcreteDesignParameters(30));
         Assert.Contains($"suspensão = {N(g.Suspension * 1e4)} cm²", vm.CorbelResult, StringComparison.Ordinal);
 
         vm.CorbelA = "60";

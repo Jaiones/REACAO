@@ -566,7 +566,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         }
 
         notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_PAREDE_DETALHAMENTO",
-            "Viga-parede (22.4) dimensionada por bielas e tirantes: o tirante distribuído em 0,15·h, a ancoragem sem gancho vertical (22.4.4.2) e a malha mínima de 0,075 % de b por face (22.4.4.1 e 22.4.4.3) não saem no detalhamento automático nem na lista de ferros."));
+            "Viga-parede (22.4) dimensionada por bielas e tirantes: o tirante distribuído em 0,15·h, a ancoragem sem gancho vertical (22.4.4.2) e a malha mínima de 0,075 % de b por face (22.4.4.1 e 22.4.4.3) não saem no detalhamento automático nem na lista de ferros. A conta supõe a carga na face de cima: a que chega embaixo pede também estribos de suspensão para a carga toda (22.4.4.3), que não são calculados."));
         if (worst is not { } w)
         {
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_PAREDE",

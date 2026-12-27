@@ -206,6 +206,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private bool _fullBottomBars;
     [ObservableProperty] private string _slabNegativeReach = "";
     [ObservableProperty] private string _slabEdgeReach = "";
+    [ObservableProperty] private bool _slabBottomHooks;
+    [ObservableProperty] private bool _slabTopLegs = true;
     [ObservableProperty] private string _beamSteelRatio = "";
     [ObservableProperty] private string _columnSteelRatio = "";
     [ObservableProperty] private bool _pDelta;
@@ -283,6 +285,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         (BarLengthStep, SplitNegatives) = (Cm(ConcreteCriteriaKeys.BarLengthStep, false), Cm(ConcreteCriteriaKeys.SplitNegatives, false));
         FullBottomBars = ByRole(ConcreteCriteriaKeys.FullBottomBars, columns: false) == "true";
         (SlabNegativeReach, SlabEdgeReach) = (V(ConcreteCriteriaKeys.SlabNegativeReach) ?? "", V(ConcreteCriteriaKeys.SlabEdgeReach) ?? "");
+        (SlabBottomHooks, SlabTopLegs) = (V(ConcreteCriteriaKeys.SlabBottomHooks) == "true", V(ConcreteCriteriaKeys.SlabTopLegs) != "false");
         (BeamSteelRatio, ColumnSteelRatio) = (ByRole(ConcreteCriteriaKeys.MaxSteelRatio, columns: false) ?? "", ByRole(ConcreteCriteriaKeys.MaxSteelRatio, columns: true) ?? "");
         static IReadOnlyList<double> Bars(string? list, IReadOnlyList<double> standard) => list is null ? standard
             : [.. list.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -377,6 +380,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.SlabMaxSpacing] = Text(Read(SlabMax, 0.01)),
             [ConcreteCriteriaKeys.SlabNegativeReach] = Text(Read(SlabNegativeReach)),
             [ConcreteCriteriaKeys.SlabEdgeReach] = Text(Read(SlabEdgeReach)),
+            [ConcreteCriteriaKeys.SlabBottomHooks] = SlabBottomHooks ? "true" : null,
+            [ConcreteCriteriaKeys.SlabTopLegs] = SlabTopLegs ? null : "false",
         }, Role(ColumnCover, ColumnStirrup, LibraryRows.Where(r => r.Column), ColumnStirrupStep, ColumnStirrupMax, ColumnSteelRatio), beams);
     }
 
