@@ -13,9 +13,10 @@ namespace Reacao.Editor.Tests;
 /// </summary>
 public sealed class ConstructionSequenceRunTests
 {
-    private static ResultSet Run(bool sequence, bool permanent = true)
+    private static ResultSet Run(bool sequence, bool permanent = true, bool pDelta = false)
     {
         var model = LargeCombinationTimingTests.Building(n: 3, floors: 4);
+        model.Analysis = model.Analysis with { PDelta = model.Analysis.PDelta with { Enabled = pDelta } };
         if (permanent)
             model.LoadCases.Single(c => c.Name == "G").Nature = LoadNature.Permanent;
         model.Analysis = model.Analysis with { ConstructionSequence = sequence };
@@ -59,5 +60,28 @@ public sealed class ConstructionSequenceRunTests
         Assert.DoesNotContain(set.Messages, m => m.Code == "EFEITO_CONSTRUTIVO");
         Assert.DoesNotContain(Run(true).Messages, m => m.Code == "EFEITO_CONSTRUTIVO_SEM_EFEITO");
         Assert.DoesNotContain(Run(false, permanent: false).Messages, m => m.Code == "EFEITO_CONSTRUTIVO_SEM_EFEITO");
+    }
+
+    /// <summary>
+    /// Com P-Delta a combinação perdia o efeito construtivo, justo nos prédios altos (A. Kimura, Informática Aplicada em Estruturas de
+    /// Concreto Armado, PINI, 2007, p. 268–279). Agora leva a diferença de 1ª ordem entre as etapas e a carga de uma vez.
+    /// </summary>
+    [Fact]
+    public void Combinacao_com_P_Delta_leva_o_efeito_construtivo()
+    {
+        const int top = 1 + 3 * 3 * 4;
+        IResultState State(ResultSet set, string name) => set.States.Single(s => s.Name == name).State!;
+        var (staged, once, linear) = (Run(true, pDelta: true), Run(false, pDelta: true), Run(true));
+        var (a, b) = (State(staged, "ELU G+Q"), State(once, "ELU G+Q"));
+        var difference = 1.4 * (State(linear, "G").Displacement(top).Uz - State(Run(false), "G").Displacement(top).Uz);
+        Assert.True(difference > 0);
+        Assert.Equal(b.Displacement(top).Uz + difference, a.Displacement(top).Uz, 1e-9);
+        Assert.Equal(State(linear, "ELU G+Q").Displacement(top).Uz, a.Displacement(top).Uz, 0.02 * Math.Abs(a.Displacement(top).Uz));
+        // A diferença não tem carga externa: a reação total não muda. O esforço de uma viga do topo segue a soma linear.
+        Assert.Equal(Enumerable.Range(1, 9).Sum(i => b.Reaction(i).Fz), Enumerable.Range(1, 9).Sum(i => a.Reaction(i).Fz), 1e-6);
+        const int beam = 83; // viga do último pavimento (o trecho inicial guarda o número da barra)
+        var (l, p) = (State(linear, "ELU G+Q").InternalForcesAt(beam, 0).My, a.InternalForcesAt(beam, 0).My);
+        Assert.Equal(l, p, 0.03 * Math.Abs(l) + 0.05);
+        Assert.DoesNotContain(staged.Messages, m => m.Code == "EFEITO_CONSTRUTIVO_SO_LINEAR");
     }
 }

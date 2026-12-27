@@ -522,6 +522,12 @@ public sealed partial class CriteriaViewModel : Document
             [new Choice<object>(L["analysis.pdelta.on"], true), new Choice<object>(L["analysis.pdelta.off"], false)],
             _document.Analysis.ConstructionSequence, v => Run(CriteriaEdits.SetConstructionSequence((bool)v))));
         AnalysisFields.Add(new ReadOnlyField(L["analysis.construction.help.label"], L["analysis.construction.help"]));
+        // Nó viga–pilar de concreto (formato 58): trecho rígido (NBR 6118, 14.6.2.1) e pilar alongado.
+        AnalysisFields.Add(new HeaderField(L["analysis.joints"]));
+        Choice<object>[] YesNo() => [new(L["analysis.pdelta.on"], true), new(L["analysis.pdelta.off"], false)];
+        AnalysisFields.Add(new ChoiceField(L["analysis.joints.rigid"], YesNo(), _document.Analysis.RigidJoints, v => Run(CriteriaEdits.SetBeamColumnJoints(rigid: (bool)v))));
+        AnalysisFields.Add(new ChoiceField(L["analysis.joints.flexible"], YesNo(), _document.Analysis.FlexibleWideColumns, v => Run(CriteriaEdits.SetBeamColumnJoints(flexible: (bool)v))));
+        AnalysisFields.Add(new ReadOnlyField(L["analysis.construction.help.label"], L["analysis.joints.help"]));
         AnalysisFields.Add(new HeaderField(L["analysis.modal"]));
         AnalysisFields.Add(Count(L["analysis.modal.modes"], _document.Analysis.Modal.Modes, 200, CriteriaEdits.SetModalModes));
         AnalysisFields.Add(new HeaderField(L["analysis.buckling"]));

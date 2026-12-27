@@ -88,6 +88,14 @@ public static class CriteriaEdits
             return a == d.Analysis ? d : d with { Analysis = a };
         });
 
+    /// <summary>Nó viga–pilar de concreto: trecho rígido e pilar alongado com faixa efetiva; nulo = não mexe.</summary>
+    public static EditCommand SetBeamColumnJoints(bool? rigid = null, bool? flexible = null) =>
+        new("edit.setBeamColumnJoints", d =>
+        {
+            var a = d.Analysis with { RigidJoints = rigid ?? d.Analysis.RigidJoints, FlexibleWideColumns = flexible ?? d.Analysis.FlexibleWideColumns };
+            return a == d.Analysis ? d : d with { Analysis = a };
+        });
+
     /// <summary>Número de modos da análise modal (1 a 200).</summary>
     /// <summary>Efeito construtivo: casos permanentes aplicados pavimento a pavimento (<see cref="AnalysisSettings.ConstructionSequence"/>).</summary>
     /// <summary>Redução da NBR 6120 (6.12) na força normal de dimensionamento dos pilares (<see cref="AnalysisSettings.LoadReduction"/>).</summary>
