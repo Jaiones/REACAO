@@ -89,15 +89,21 @@ public static class RevitJoints
         if (Math.Abs(Vector3.Dot(normal, along)) < Math.Cos(20 * Math.PI / 180))
             return null;
 
-        // A borda soldada é a mais comprida das que a chapa encosta num lado da seção do apoio.
-        var up = new Vector3(support.Up.X, support.Up.Y, support.Up.Z);
-        var side = Vector3.Cross(along, up);
-        var (start, end) = new[] { up, up * -1, side, side * -1 }.Select(d =>
+        // A borda soldada é a mais comprida das que encostam numa face do apoio: a alma, dentro do U, ou o lado de fora da aba.
+        // A borda pode passar um pouco da parte plana, sobre o raio da raiz: basta o meio dela estar na face.
+        static bool On(Vector3[] face, Vector3 a, Vector3 b)
         {
-            var last = contour.Max(p => Vector3.Dot(p, d));
-            var edge = contour.Where(p => Vector3.Dot(p, d) > last - 1e-5).OrderBy(p => Vector3.Dot(p, Vector3.Cross(d, normal))).ToList();
-            return (edge[0], edge[^1]);
-        }).MaxBy(e => (e.Item2 - e.Item1).Length);
+            var (across, middle) = (Vector3.Cross(face[1] - face[0], face[2] - face[0]).Normalized(), (a + b) * 0.5);
+            return Math.Max(Math.Abs(Vector3.Dot(a - face[0], across)), Math.Abs(Vector3.Dot(b - face[0], across))) < 1e-4
+                && new[] { new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1) }
+                    .All(d => Vector3.Dot(middle, d) > face.Min(q => Vector3.Dot(q, d)) - 1e-4 && Vector3.Dot(middle, d) < face.Max(q => Vector3.Dot(q, d)) + 1e-4);
+        }
+
+        var sides = ConnectionGeometry.Members(model, made).Where(m => m.Part == -support.Id).SelectMany(m => m.Faces).ToList();
+        var touching = contour.Zip(contour.Skip(1).Append(contour[0])).Where(e => sides.Exists(f => On(f, e.First, e.Second))).ToList();
+        if (touching.Count == 0)
+            return null;
+        var (start, end) = touching.MaxBy(e => (e.Second - e.First).Length);
         static RevitPoint At(Vector3 v) => new(v.X, v.Y, v.Z);
         // O desenho dos parafusos é simétrico em volta do centro do grupo.
         var bolts = ConnectionGeometry.Bolts(model, made)[0].Faces.SelectMany(f => f).ToList();
