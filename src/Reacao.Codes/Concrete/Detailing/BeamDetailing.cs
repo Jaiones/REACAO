@@ -52,8 +52,17 @@ public sealed record BeamDetailingResult(double Shift, IReadOnlyList<DetailedBar
     public IReadOnlyList<BarMark> Schedule(AdoptedStirrups stirrups) =>
         [.. Bars.Select(b => b.ToMark()), new($"N{Bars.Count + 1}", stirrups.Diameter, StirrupCount, StirrupLength)];
 
+    /// <summary>Grampos horizontais nos pilares de extremidade; as barras saem em BeamRebars.</summary>
+    public IReadOnlyList<Hairpin> Hairpins { get; init; } = [];
+
     public bool Ok => Checks.All(c => c.Ok);
 }
+
+/// <summary>
+/// Grampos em U deitados num pilar de extremidade, para a força que as barras de baixo não ancoram nele (18.3.2.4): os ramos
+/// entram no vão até <paramref name="Reach"/> (m, desde o nó).
+/// </summary>
+public sealed record Hairpin(bool AtStart, int Count, double Diameter, double Reach);
 
 /// <summary>Pilar no apoio extremo da viga, medido do nó ao longo do eixo dela: até a face de fora e até a de dentro (m).</summary>
 public readonly record struct EndSupport(double Outer, double Inner)
@@ -112,6 +121,39 @@ public static class BeamDetailing
         checks.Add(new("AS_INFERIOR", $"Armadura inferior adotada cobre a de flexão (já com a mínima){(twisted ? " e a parte da torção" : "")}", twisted ? "17.2.2, 17.3.5.2 e 17.7.1.2" : "17.2.2 e 17.3.5.2", asPos * 1e4, bottom.Area * 1e4, "cm²",
             bottom.Area >= asPos - 1e-12));
         var toSupports = fullBottom ? bottom.Count : Math.Max(2, (int)Math.Ceiling(bottom.Count * (mEnds > 0.5 * mPosMax ? 0.25 : 1.0 / 3) - 1e-9));
+
+        // Ancoragem nos apoios extremos (18.3.2.4-b e 18.3.2.4.1): Fsd = (a_ℓ/d)·Vd do próprio apoio mais a parte de Asl da
+        // face, com gancho. Trecho reto dentro do pilar: da face de dentro até a ponta, a um cobrimento da face de fora.
+        double Tie(BeamEnvelopePoint end) => shift / d * Math.Abs(end.V) / fyd + torsion.Face;
+        static double Least(double phi, ConcreteDesignParameters c) => Math.Max(Math.Max(Anchorage.Necessary(phi, c, 0, 1, AnchorageEnd.Hook, Fyk), MandrelDiameter(phi) / 2 + 5.5 * phi), 0.060);
+        double Room(EndSupport support) => support.Width - cover - bottom.Diameter / 2;
+        // Área que a ancoragem disponível mobiliza: a de cada barra na razão entre o trecho reto e 0,7·ℓb (9.4.2.5).
+        double Held(double area, double phi, double straight) => straight < Least(phi, concrete) - 1e-9 ? 0
+            : area * Math.Min(1, straight / (0.7 * Anchorage.Basic(phi, concrete, Fyk)));
+        var ends = new[] { (At: points[0], Support: startSupport), (At: points[^1], Support: endSupport) };
+        // Grampos que completam a força num apoio com n barras do vão chegando a ele: Count 0 = não precisa, nulo = não dá. Vão
+        // dentro do gancho das barras, com os ramos emendados no vão por 2·ℓb (9.5.2.2, todas as barras na mesma seção).
+        (int Count, double Phi, double Held)? Pins((BeamEnvelopePoint At, EndSupport Support) e, int n, double spare)
+        {
+            double Sum(int k, double phi, double room) => Held(n * bottom.Area / bottom.Count, bottom.Diameter, room)
+                + (k == 0 ? 0 : Held(2 * k * Math.PI * phi * phi / 4, phi, room - Math.Max(bottom.Diameter, top?.Diameter ?? 0.008) + (bottom.Diameter - phi) / 2));
+            var room = Room(e.Support);
+            if (e.Support.Width <= 0 || Sum(0, 0, room - spare) >= Tie(e.At) - 1e-12)
+                return (0, 0, Sum(0, 0, room));
+            return (from k in Enumerable.Range(1, 3)
+                from phi in new[] { 0.0063, 0.008, 0.010, 0.0125 }
+                where b - 2 * (cover + stirrups.Diameter) >= MandrelDiameter(phi) + 2 * phi - 1e-9
+                    && k * (phi + Math.Max(0.02, Math.Max(phi, bottom.Diameter))) <= h / 3
+                where Sum(k, phi, room - spare) >= Tie(e.At) - 1e-12
+                select ((int, double, double)?)(k, phi, Sum(k, phi, room))).FirstOrDefault();
+        }
+
+        // Primeiro até três grampos com as barras que já chegam ao apoio, nos cantos; só depois mais barras do vão até ele, que
+        // apertam com as do meio da face do pilar. Com 2 cm de sobra quando cabem, para os ganchos poderem recuar delas.
+        (toSupports, var spared) = (from spare in new[] { 0.02, 0 }
+            from n in Enumerable.Range(toSupports, bottom.Count - toSupports + 1)
+            where ends.All(e => Pins(e, n, spare) is not null)
+            select (n, spare)).FirstOrDefault((ends.Any(e => e.Support.Width > 0) ? bottom.Count : toSupports, 0));
         bars.AddRange(Face(true, bottom, toSupports, x => Shifted(points, x, shift, p => p.MPositive)));
 
         // Face superior: negativas cortadas, duas corridas (porta-estribos); sem negativo, 2 φ 8 construtivas.
@@ -152,18 +194,25 @@ public static class BeamDetailing
         for (var i = 0; i < bars.Count; i++)
             bars[i] = bars[i] with { Mark = $"N{i + 1}" };
 
-        // Ancoragem nos apoios extremos (18.3.2.4-b e 18.3.2.4.1): Fsd = (a_ℓ/d)·Vd mais a parte de Asl da face, com gancho;
-        // ≥ r + 5,5φ e 60 mm. Trecho reto dentro do pilar: da face de dentro até a ponta, a um cobrimento da face de fora.
-        // Cada pilar de ponta com a cortante do seu lado, e vale o pior; sem pilar em nenhuma, o apoio não tem largura no
-        // modelo e fica a maior das duas, sem comparação.
-        (double Need, double Room) Anchored(BeamEnvelopePoint end, EndSupport support) =>
-            (Math.Max(Math.Max(Anchorage.Necessary(bottom.Diameter, concrete, shift / d * Math.Abs(end.V) / fyd + torsion.Face,
-                toSupports * bottom.Area / bottom.Count, AnchorageEnd.Hook, Fyk), MandrelDiameter(bottom.Diameter) / 2 + 5.5 * bottom.Diameter), 0.060),
-                support.Width > 0 ? support.Width - cover - bottom.Diameter / 2 : double.NaN);
-        var anchored = new[] { Anchored(points[0], startSupport), Anchored(points[^1], endSupport) };
-        var (anchorage, room) = anchored.Where(a => !double.IsNaN(a.Room)).OrderByDescending(a => a.Need - a.Room).DefaultIfEmpty(anchored.MaxBy(a => a.Need)).First();
-        checks.Add(new("ANCORAGEM_APOIO", "Ancoragem das barras inferiores a partir da face do apoio extremo (com gancho)", "18.3.2.4.1",
-            anchorage, room, "m", double.IsNaN(room) || room >= anchorage - 1e-9));
+        // Cada pilar de ponta com a cortante do seu lado, e vale o pior; sem pilar em nenhuma, o apoio não tem largura no modelo
+        // e fica a maior das duas, sem comparação.
+        var hairpins = new List<Hairpin>();
+        var atSupport = toSupports * bottom.Area / bottom.Count;
+        var anchored = ends.Select((e, i) =>
+        {
+            var need = Math.Max(Anchorage.Necessary(bottom.Diameter, concrete, Tie(e.At), atSupport, AnchorageEnd.Hook, Fyk), Least(bottom.Diameter, concrete));
+            if (e.Support.Width <= 0)
+                return (Need: need, Room: double.NaN);
+            var room = Room(e.Support);
+            var pin = Pins(e, toSupports, spared) ?? default;
+            if (pin.Count == 0)
+                return (Need: need, Room: room);
+            hairpins.Add(new Hairpin(i == 0, pin.Count, pin.Phi, Math.Min(e.Support.Inner + 2 * Anchorage.Basic(pin.Phi, concrete, Fyk), length)));
+            return (Need: room * Tie(e.At) / pin.Held, Room: room);
+        }).ToList();
+        var (anchorage, straight) = anchored.Where(a => !double.IsNaN(a.Room)).OrderByDescending(a => a.Need - a.Room).DefaultIfEmpty(anchored.MaxBy(a => a.Need)).First();
+        checks.Add(new("ANCORAGEM_APOIO", $"Ancoragem das barras inferiores a partir da face do apoio extremo (com gancho{(hairpins.Count > 0 ? " e grampos" : "")})", "18.3.2.4.1",
+            anchorage, straight, "m", double.IsNaN(straight) || straight >= anchorage - 1e-9));
 
         // Estribos: Asw/s, diâmetro de 5 mm a bw/10 e espaçamento máximo (18.3.3.2).
         // Com torção, o ramo externo leva a parte dele da cortante e o A90 inteiro (17.7.2.3): na soma dos ramos, um A90 por ramo.
@@ -183,7 +232,7 @@ public static class BeamDetailing
         var stirrupLength = 2 * (sb + sh) + 2 * Math.Max(5 * stirrups.Diameter, 0.05);
         var count = (int)Math.Floor((length - 2 * cover) / stirrups.Spacing + 1e-9) + 1;
 
-        return new BeamDetailingResult(shift, bars, count, stirrupLength, checks);
+        return new BeamDetailingResult(shift, bars, count, stirrupLength, checks) { Hairpins = hairpins };
 
         // Barras de uma face: as "full" primeiras vão de ponta a ponta; cada uma das outras cobre o trecho em que o
         // diagrama decalado passa da capacidade das que ficam, com ℓb e 10φ (Figura 18.3).

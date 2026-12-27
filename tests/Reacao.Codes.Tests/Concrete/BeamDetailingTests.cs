@@ -47,12 +47,18 @@ public class BeamDetailingTests
         Assert.Equal(0.412, anchorage.Provided, 9);
         Assert.True(anchorage.Ok);
 
-        // Pilar de 20 cm com inserção na face (nó na face de fora): só 16 cm de trecho reto, abaixo do ℓb,nec com gancho.
+        // Pilar de 20 cm com inserção na face (nó na face de fora): só 16 cm de trecho reto, abaixo do mínimo
+        // 0,3·ℓb = 20 cm das φ20 (9.4.2.5): elas não contam, e a força (a_ℓ/d)·Vd = 60 kN (1,38 cm²) vai toda para grampos. Um grampo
+        // não basta (φ10: 1,57·0,145/0,233 = 0,98 cm²); dois φ10 dão 3,14·0,145/0,233 = 1,95 cm², e seguem bastando com o
+        // gancho recuado 2 cm (1,68 cm²).
         var thin = BeamDetailing.Detail(L, 0.20, 0.50, 0.03, Envelope(), new AdoptedBars(2, 0.020), null, new(0.005, 0.15),
             new ConcreteDesignParameters(30), new EndSupport(0, 0.20), new EndSupport(0, 0.20));
         var tight = thin.Checks.Single(c => c.Id == "ANCORAGEM_APOIO");
         Assert.Equal(0.16, tight.Provided, 9);
-        Assert.False(tight.Ok);
+        Assert.True(tight.Ok);
+        Assert.Equal(1.38 / 1.95, tight.Required / tight.Provided, 2);
+        Assert.Equal([(true, 2, 0.010), (false, 2, 0.010)], thin.Hairpins.Select(p => (p.AtStart, p.Count, p.Diameter)));
+        Assert.Empty(r.Hairpins);
         Assert.Equal(0.04, thin.Bars.First(b => b.Bottom).Start, 9);
     }
 
@@ -71,6 +77,24 @@ public class BeamDetailingTests
         Assert.True(light.Required < heavy.Required);
         Assert.Equal(light.Required, Run(mirror, default, column).Required, 9);
         Assert.Equal(heavy.Required, Run(points, column, column).Required, 9);
+    }
+
+    [Fact]
+    public void Bottom_anchorage_takes_hairpins_then_more_bars_and_then_fails()
+    {
+        // Pilar de 20 cm e 4 φ 8, duas no apoio: ancoram 1,01·0,166/0,187 = 0,89 cm² (0,7·ℓb = 0,187 m). Com V = 30 kN a biela
+        // pede 30/43,48 = 0,69 cm² (18.3.2.4-b) e nada falta; com 60 kN, 1,38 cm², um grampo por apoio; com 110 kN, 2,53 cm²,
+        // dois; com 330 kN (a_ℓ = 0,66·d), 5,01 cm², três não chegam (0,89 + 3,93 com φ 12,5),
+        // e mais uma barra vai ao apoio com eles; com 600 kN, nada resolve.
+        BeamDetailingResult Run(double v) => BeamDetailing.Detail(L, 0.20, 0.50, 0.03, Envelope().Select(p => p with { MPositive = p.MPositive * 0.4, V = v }).ToList(),
+            new AdoptedBars(4, 0.008), null, new(0.005, 0.10), new ConcreteDesignParameters(30), new EndSupport(0.10, 0.10), new EndSupport(0.10, 0.10));
+        (int Bars, int Pins, bool Ok) At(double v) => Run(v) is var r ? (r.Bars.Where(x => x.Bottom && x.HookStart).Sum(x => x.Quantity), r.Hairpins.Where(p => p.AtStart).Sum(p => p.Count),
+            r.Checks.Single(c => c.Id == "ANCORAGEM_APOIO").Ok) : default;
+        Assert.Equal((2, 0, true), At(30));
+        Assert.Equal((2, 1, true), At(60));
+        Assert.Equal((2, 2, true), At(110));
+        Assert.Equal((3, 3, true), At(330));
+        Assert.False(At(600).Ok);
     }
 
     [Fact]
@@ -651,6 +675,48 @@ public class ConcreteBeamDetailTests
         Assert.Contains(all, i => i.Member == 3 && i.OtherMember == 4);
         foreach (var id in new[] { 1, 2, 3, 4 })
             Assert.Equal(all.Where(i => i.Member == id), ConcreteMemberDesigner.SpacingIssues(m, forces, id));
+    }
+
+    [Theory]
+    [InlineData(120, true)]
+    [InlineData(900, false)]
+    public void HairpinsSitAboveTheBottomBarsInsideTheEndColumn(double shear, bool holds)
+    {
+        // Viga 20 × 50 de 6 m entre dois pilares 20 × 40 (20 cm na direção dela): As da biela no apoio = 120/43,48 = 2,76 cm²
+        // (NBR 6118:2023, 18.3.2.4-b), mais do que 3 φ 10 ancoram em 13 cm. Os grampos deitam 2 cm acima das barras de baixo
+        // (18.3.2.2), dentro do cobrimento, com os ramos no vão. Com 900 kN nada resolve, e a viga reprova.
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 6, 0, 0);
+        m.AddNode(3, 0, 0, -3);
+        m.AddNode(4, 6, 0, -3);
+        m.AddMember(new(1, m.GetNode(1), m.GetNode(2), Rect(0.20, 0.50), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        m.AddMember(new(2, m.GetNode(3), m.GetNode(1), Rect(0.40, 0.20), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+        m.AddMember(new(3, m.GetNode(4), m.GetNode(2), Rect(0.40, 0.20), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+        var forces = new SpanForces((id, x) => id == 1 ? (shear * (1 - x / 3), 10 * x * (6 - x) / 2) : (0, 0));
+        var d = ConcreteMemberDesigner.DetailBeam(m, 1, forces)!;
+        var checks = ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(m, forces), m, forces, []).Single(r => r.MemberId == 1).Checks;
+        Assert.Equal(holds, checks.All(c => c.Id != "ANCORAGEM_APOIO"));
+        if (!holds)
+        {
+            Assert.True(checks.Single(c => c.Id == "ANCORAGEM_APOIO").Utilization > 1);
+            return;
+        }
+
+        Assert.Equal([true, false], d.Result.Hairpins.Select(p => p.AtStart));
+        var bars = ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal).ToList();
+        var pins = bars.Where(b => b.Points.Count == 4 && b.Points.All(p => Math.Abs(p.Z - b.Points[0].Z) < 1e-9)).ToList();
+        Assert.Equal(d.Result.Hairpins.Sum(p => p.Count), pins.Count);
+        var bottom = bars.Except(pins).Where(b => b.Points.Min(q => q.Z) < 0).Max(b => b.Points.Min(q => q.Z) + b.Diameter / 2);
+        Assert.All(pins, p =>
+        {
+            Assert.True(p.Points[0].Z - p.Diameter / 2 >= bottom + 0.020 - 1e-9);
+            Assert.All(p.Points, q => Assert.InRange(q.X, -0.10 + 0.03 + p.Diameter / 2, 6.10 - 0.03 - p.Diameter / 2));
+            Assert.All(p.Points, q => Assert.True(Math.Abs(q.Y) + p.Diameter / 2 <= 0.10 - 0.03 + 1e-9));
+        });
+        Assert.Contains(pins, p => p.Points[1].X < 0 && p.Points[0].X > 0.10);
     }
 
     [Fact]

@@ -93,7 +93,7 @@ public static partial class ProjectMemorial
                     return;
                 var checks = CheckWithProgress(designer, document, forces, ids, n => Step(group, n), cancellationToken);
                 if (designer is ConcreteMemberDesigner)
-                    checks = ConcreteMemberDesigner.WithSpacing(checks, spacing);
+                    checks = ConcreteMemberDesigner.WithDetailing(checks, document, forces, spacing);
                 results.AddRange(checks);
                 elements.AddRange(checks.OrderBy(r => r.MemberId).Select(r => ApostilaDocument.Named(document, r) with { Group = group }));
             }

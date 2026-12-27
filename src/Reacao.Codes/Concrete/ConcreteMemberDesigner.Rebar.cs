@@ -344,7 +344,8 @@ public sealed partial class ConcreteMemberDesigner
         var list = new List<RebarPlacement>();
         // Faixa livre entre as camadas de baixo e as de cima, para as barras laterais de torção.
         var (free0, free1) = (c + t + 0.02, h - c - t - 0.02);
-        foreach (var bar in RunLayout(model, m, forces))
+        var layout = RunLayout(model, m, forces);
+        foreach (var bar in layout)
         {
             var z = bar.Bottom ? bar.Depth : h - bar.Depth;
             (free0, free1) = bar.Bottom ? (Math.Max(free0, z + bar.Phi / 2), free1) : (free0, Math.Min(free1, z - bar.Phi / 2));
@@ -355,6 +356,47 @@ public sealed partial class ConcreteMemberDesigner
                 At(bar.From, bar.Y, z), At(bar.To, bar.Y, z),
                 .. bar.HookTo ? [At(bar.To, bar.Y, z + up * bar.LegTo)] : Array.Empty<Vector3>(),
             ], 0, 0, BeamDetailing.MandrelDiameter(bar.Phi)) { Layer = bar.Layer + 1 });
+        }
+
+        // Grampos do pilar de extremidade: em cima das camadas de baixo, com os ramos na prumada das barras de canto (que já
+        // desviam das do pilar) e a volta encostada por dentro nos ganchos.
+        // Conta a corrida toda, no x desta viga: a barra que passa ou chega ao apoio pode ser da vizinha.
+        var near = detail.Result.Hairpins.Count == 0 ? [] : RunMembers(model, m, anyWidth: true).Select(model.GetMember).SelectMany(o =>
+        {
+            var (start, side) = (Vector3.Dot(o.StartPoint - m.StartPoint, ex), o.LocalAxes()[1, 0] * ey.X + o.LocalAxes()[1, 1] * ey.Y + o.LocalAxes()[1, 2] * ey.Z);
+            var (along, wide, high) = (Vector3.Dot(o.EndPoint - o.StartPoint, ex) >= 0 ? 1 : -1, SavedBeamDetail(model, o.Id, forces)?.Width ?? b, SavedBeamDetail(model, o.Id, forces)?.Height ?? h);
+            return RunLayout(model, o, forces).Select(x => (x.Bottom, x.Phi, From: along > 0 ? start + x.From : start - x.To, To: along > 0 ? start + x.To : start - x.From,
+                HookFrom: along > 0 ? x.HookFrom : x.HookTo, HookTo: along > 0 ? x.HookTo : x.HookFrom, Y: b / 2 + Math.Sign(side) * (x.Y - wide / 2), Depth: x.Depth + (h - high) / 2));
+        }).ToList();
+        foreach (var pin in detail.Result.Hairpins)
+        {
+            var hooked = near.Where(x => pin.AtStart ? x.HookFrom && Math.Abs(x.From) < 0.6 : x.HookTo && Math.Abs(x.To - m.Length) < 0.6).ToList();
+            var low = hooked.Where(x => x.Bottom).ToList();
+            if (low.Count == 0)
+                continue;
+            var phi = pin.Diameter;
+            var (y0, y1) = (low.Min(x => x.Y - x.Phi / 2) + phi / 2, low.Max(x => x.Y + x.Phi / 2) - phi / 2);
+            if (y1 - y0 < BeamDetailing.MandrelDiameter(phi) + phi)
+                (y0, y1) = (c + t + phi / 2, b - c - t - phi / 2);
+            var z = near.Where(x => x.Bottom && (pin.AtStart ? x.From < pin.Reach && x.To > 0 : x.To > m.Length - pin.Reach && x.From < m.Length)).Max(x => x.Depth + x.Phi / 2) - phi / 2;
+            var (loop, leg) = pin.AtStart ? (hooked.Max(x => x.From + x.Phi / 2) + phi / 2, pin.Reach) : (hooked.Min(x => x.To - x.Phi / 2) - phi / 2, m.Length - pin.Reach);
+            // Vigas do mesmo nó com grampos (a do outro lado do pilar e as que cruzam): um de cada por vez, primeiro as que passam
+            // por fora (CrossOffsets).
+            var node = pin.AtStart ? m.Start : m.End;
+            double Step(ConcreteBeamDetail at, double diameter) => Math.Max(Math.Max(0.02, 0.5 * at.Aggregate), Math.Max(diameter, at.Bottom.Diameter)) + diameter;
+            var sharing = model.Members.Where(o => (o.Start == node || o.End == node) && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Beam)
+                .Select(o => (o.Id, Inner: Inner(o), Detail: SavedBeamDetail(model, o.Id, forces), AtStart: o.Start == node))
+                .Select(o => (o.Id, o.Inner, Step: o.Detail?.Result.Hairpins.FirstOrDefault(p => p.AtStart == o.AtStart) is { } p ? Step(o.Detail, p.Diameter) : 0))
+                .Where(o => o.Step > 0).OrderBy(o => o.Inner).ThenBy(o => o.Id).ToList();
+            var (rank, step) = (sharing.FindIndex(o => o.Id == m.Id), sharing.Max(o => o.Step));
+            for (var i = 0; i < pin.Count; i++)
+            {
+                z += (i == 0 ? rank + 1 : sharing.Count) * step;
+                list.Add(new RebarPlacement($"N{detail.Result.Bars.Count + 3}", RebarKind.Longitudinal, phi, [At(leg, y0, z), At(loop, y0, z), At(loop, y1, z), At(leg, y1, z)],
+                    0, 0, BeamDetailing.MandrelDiameter(phi)));
+            }
+
+            free0 = Math.Max(free0, z + phi / 2);
         }
 
         // Armadura de pele (17.3.5.2.3 e 18.3.5) acima de 60 cm: 0,10 % da alma por face, até 5 cm²/m, barras a até
