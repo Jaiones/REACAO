@@ -778,7 +778,15 @@ public sealed partial class ConcreteMemberDesigner
         if (bands.Count == 1)
         {
             var (n, s) = (detail.Result.StirrupCount, bands[0].Spacing);
-            sets.Add((Math.Max(bands[0].From, (bands[0].From + bands[0].To - (n - 1) * s) / 2), n, s));
+            var rest = Math.Max(0, bands[0].To - bands[0].From - (n - 1) * s);
+            // Pilar numa ponta só (balanço): ali o primeiro estribo fica a até s/2 da face, e a sobra vai para a outra.
+            var first = (detail.Faces.Start > 0, detail.Faces.End > 0) switch
+            {
+                (true, false) => Math.Min(rest / 2, s / 2),
+                (false, true) => rest - Math.Min(rest / 2, s / 2),
+                _ => rest / 2,
+            };
+            sets.Add((bands[0].From + first, n, s));
         }
         else
         {

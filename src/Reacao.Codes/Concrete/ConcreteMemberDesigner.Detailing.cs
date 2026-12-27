@@ -133,7 +133,13 @@ public sealed partial class ConcreteMemberDesigner
                     // A folga nunca fica menor que dois arredondamentos: as duas pontas ainda se estendem (BeamRebars).
                     criteria.SplitNegatives is { } gap ? Math.Max(gap, 2 * criteria.BarLengthStep) : null, criteria.FullBottomBars, torsion);
             if (faces != default)
-                detailed = detailed with { StirrupCount = (int)Math.Floor((m.Length - faces.Start - faces.End - 2 * cover) / stirrups.Spacing + 1e-9) + 1 };
+            {
+                // Entre dois pilares, o que sobra nas pontas não passa de um passo: o primeiro estribo fica a até s/2 da face. Na ponta sem pilar ele guarda o cobrimento.
+                var clear = m.Length - faces.Start - faces.End;
+                detailed = detailed with { StirrupCount = faces.Start > 0 && faces.End > 0
+                    ? Math.Max(1, (int)Math.Ceiling(clear / stirrups.Spacing - 1e-9))
+                    : (int)Math.Floor((clear - 2 * cover) / stirrups.Spacing + 1e-9) + 1 };
+            }
             return new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups, detailed) { Faces = faces, Torsion = torsion, StirrupSpacing = criteria.StirrupSpacing, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate };
         }
         catch (ArgumentException)
