@@ -73,6 +73,38 @@ public class RevitRebarsTests
     }
 
     [Fact]
+    public void Column_bars_of_different_lengths_get_their_own_position()
+    {
+        // Três que emendam com desvio (uma delas 1 cm diferente), uma que morre no lance e o estribo, que vem antes na lista.
+        static RebarPlacement Bar(params (double X, double Z)[] points) =>
+            new("N1", RebarKind.Longitudinal, 0.016, [.. points.Select(p => new Vector3(p.X, 0, p.Z))], 0, 0, 0.08);
+        var tie = Bar((0, 0), (0.2, 0), (0.2, 0.4), (0, 0.4)) with { Mark = "N2", Kind = RebarKind.Stirrup };
+        var bars = RevitRebars.ColumnMarks([tie, Bar((0, 0), (0, 2.79), (0.02, 2.85), (0.02, 3.44)), Bar((0, 0), (0, 2.78), (0.02, 2.85), (0.02, 3.44)),
+            Bar((0, 0), (0, 2.85)), Bar((0, 0), (0, 2.64), (0.03, 2.85), (0.03, 3.44))]);
+
+        Assert.Equal(["N1", "N1", "N2", "N3", "N4"], bars.Select(b => b.Mark));
+        Assert.Equal(RebarKind.Stirrup, bars[^1].Kind);
+    }
+
+    [Fact]
+    public void Equal_beam_bars_out_of_step_become_one_set()
+    {
+        // Costela que desvia 2 cm numa ponta e 1 cm na outra, a do outro lado virada, e a mesma barra no sentido contrário; negativos fora de passo.
+        static RevitRebar Bar(string mark, int layer, params (double X, double Y, double Z)[] points) =>
+            new(7, mark, false, 0.010, "CA-50", [.. points.Select(p => new RevitPoint(p.X, p.Y, p.Z))], new(0, 1, 0), Layer: layer);
+        static RevitRebar Side(double y, double sign, double z) => Bar("N1", 0, (0, y, z), (0.2, y, z), (0.3, y + sign * 0.02, z), (3, y + sign * 0.02, z), (3.1, y + sign * 0.01, z), (4, y + sign * 0.01, z));
+        static RevitRebar Top(double y, double z) => Bar("N2", 1, (0, y, z - 0.2), (0, y, z), (4, y, z));
+        var back = Side(0.12, 1, 0.4);
+        var sets = RevitRebars.Gathered([Side(0, -1, 0.2), Side(0.12, 1, 0.2), back with { Points = [.. back.Points.Reverse()] }, Top(0, 0.6), Top(0.03, 0.6) with { Count = 2, Spacing = 0.04 },
+            Top(0, 0.05), Bar("N1", 0, (5, 0, 0.2), (5.2, 0, 0.2), (5.3, -0.02, 0.2), (8, -0.02, 0.2), (8.1, -0.01, 0.2), (9, -0.01, 0.2))]);
+
+        // As de baixo e as do vão seguinte são outros desenhos.
+        Assert.Equal([("N1", 3), ("N2", 3), ("N2", 1), ("N1", 1)], sets.Select(b => (b.Mark, b.Count)));
+        Assert.Equal([0.03, 0.07], sets[1].Places.Select(p => Math.Round(p[0].Y, 9)));
+        Assert.All(sets.SelectMany(b => b.Places.Select(p => RevitRebarFit.Between(b.Points, p)!.Value.Off)), off => Assert.InRange(off, 0, 1e-9));
+    }
+
+    [Fact]
     public void The_whole_beam_has_one_position_per_bar()
     {
         // V101 de três vãos com 20 × 50 nas pontas e 25 × 50 no meio: três elementos no Revit, uma lista de posições só.
@@ -227,6 +259,27 @@ public class RevitRebarsTests
         Assert.Equal(0.5, ribs.Spacing, 9);
         Assert.InRange(ribs.Points[0].Z - (slab.Outline[0].Z - 0.30), 0.015, 0.05);
         Assert.True(slab.Rebars.Where(r => r.Mark == ribs.Mark).Sum(r => r.Count * Math.PI * r.Diameter * r.Diameter / 4) >= 4 * SlabChecks.Ribbed(model, set).Single().AsPositive);
+    }
+
+    [Theory]
+    [InlineData(PlateAlignment.Top, -0.06)]
+    [InlineData(PlateAlignment.Bottom, 0.06)]
+    public void Bars_follow_the_slab_drawn_with_a_face_on_the_floor_level(PlateAlignment alignment, double shift)
+    {
+        (double Top, List<double> Bars) Of(PlateAlignment at)
+        {
+            var model = new StructuralModel();
+            model.SetPlate(new Plate(1, [new(0, 0, 3), new(4, 0, 3), new(4, 4, 3), new(0, 4, 3)], 0.12, Concrete.FromFck(25).ToCoreMaterial(), 0.5) { Alignment = at });
+            model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new(0.008, 0.15), BottomY = new(0.008, 0.15), TopX = new(0.008, 0.15), TopY = new(0.008, 0.15) }];
+            var slab = RevitRebars.AddTo(RevitExchange.Export(model).Package, model, null).Slabs.Single();
+            return (slab.Outline[0].Z, [.. slab.Rebars.SelectMany(r => r.Points).Select(p => p.Z)]);
+        }
+
+        var (middle, moved) = (Of(PlateAlignment.Middle), Of(alignment));
+
+        Assert.NotEmpty(middle.Bars);
+        Assert.Equal(middle.Top + shift, moved.Top, 9);
+        Assert.All(middle.Bars.Zip(moved.Bars), z => Assert.Equal(z.First + shift, z.Second, 9));
     }
 
     [Fact]

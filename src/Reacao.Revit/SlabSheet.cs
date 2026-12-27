@@ -233,6 +233,9 @@ public static class SlabSheet
             ?? throw new InvalidOperationException("O projeto não tem tipo de vista de planta.");
         var view = ViewPlan.Create(doc, type.Id, level.Id);
         view.ViewTemplateId = ElementId.InvalidElementId;
+        using var floors = new FilteredElementCollector(doc);
+        if (floors.OfClass(typeof(Floor)).FirstOrDefault(f => BarNumbers.Of(f) is not null) is { } floor)
+            PhaseOf(view, floor);
         (view.Name, view.DetailLevel, view.Discipline) = (name, ViewDetailLevel.Fine, ViewDiscipline.Structural);
         view.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set(title.ToUpperInvariant());
         view.get_Parameter(BuiltInParameter.VIEW_SHOW_HIDDEN_LINES)?.Set(2);

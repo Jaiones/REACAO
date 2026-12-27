@@ -212,8 +212,15 @@ public sealed record RevitSupport(RevitPoint Point, IReadOnlyList<bool> Fixed);
 public sealed record RevitRebar(int Bar, string Mark, bool Stirrup, double Diameter, string Steel, IReadOnlyList<RevitPoint> Points, RevitPoint Direction,
     int Count = 1, double Spacing = 0, double HookAngle = 0, double Radius = 0, int Layer = 0)
 {
+    /// <summary>
+    /// Eixo da segunda barra em diante, quando as do conjunto não ficam em passo igual (as costelas dos dois lados da viga, os negativos entre os do
+    /// pilar). O conjunto nasce com <see cref="Count"/>, <see cref="Spacing"/> e <see cref="Direction"/>, e cada barra é levada ao lugar dela.
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<RevitPoint>> Places { get; init; } = [];
+
     internal bool IsValid => Mark is not null && Steel is not null && Direction is not null && Points is not null && Points.All(p => p is not null)
         && Diameter > 0 && Count >= 1 && (Count == 1 || Spacing > 0) && Radius >= 0
+        && Places is not null && (Places.Count == 0 || Places.Count == Count - 1) && Places.All(b => b is not null && b.Count == Points.Count && b.All(p => p is not null))
         && Points.Count >= (Radius > 0 ? 1 : 2);
 }
 
@@ -303,7 +310,7 @@ public sealed record RevitPackage
     public const string Extension = "rvtreacao";
 
     /// <summary>Versão do pacote que este código escreve e a mais nova que lê.</summary>
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
     private static readonly JsonSerializerOptions Options = new()
     {

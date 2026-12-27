@@ -129,6 +129,8 @@ internal sealed class RebarWriter(Document doc)
             }
 
             Hold(target, created);
+            foreach (var (source, rebar) in kept.Concat(created).Where(k => k.Source.Count > 1))
+                RebarSheet.Try(_warnings, $"Armadura {source.Mark} {target.Name}, lugar das barras do conjunto", () => Spread(rebar, source));
             var heirs = RevitRebarHeirs.Match(ghosts.Select(g => g.Bar).ToList(), created.Select(c => c.Source).ToList());
             var alone = new List<(ElementId Id, string Mark)>();
             foreach (var ((id, bar), heir) in ghosts.Zip(heirs))
@@ -190,6 +192,14 @@ internal sealed class RebarWriter(Document doc)
             var aside = bar.Where(h => !h.Source.Stirrup && Distance(h.Rebar, h.Source) > 5 * millimeter).DistinctBy(h => h.Rebar.Id).ToList();
             if (aside.Count > 0)
                 _warnings.Add($"Armadura {bar.Key}: o traçado de {string.Join(", ", aside.Select(h => h.Source.Mark).Distinct())} saiu até {ModelReader.ToMeters(aside.Max(h => Distance(h.Rebar, h.Source))) * 1000:0} mm do lugar do Reação.");
+        }
+
+        foreach (var bar in _held.Where(h => h.Source.Places.Count > 0).DistinctBy(h => h.Rebar.Id).GroupBy(h => h.Host))
+        {
+            var off = bar.Select(h => (h.Source.Mark, Off: h.Source.Places.Select((p, i) => (Points: p, Axis: RebarSheet.Axis(h.Rebar, i + 1)))
+                .Max(p => p.Points.Max(q => p.Axis.Min(ModelWriter.Feet(q).DistanceTo))))).Where(h => h.Off > 5 * millimeter).ToList();
+            if (off.Count > 0)
+                _warnings.Add($"Armadura {bar.Key}: barras dos conjuntos {string.Join(", ", off.Select(o => o.Mark).Distinct())} saíram até {ModelReader.ToMeters(off.Max(o => o.Off)) * 1000:0} mm do lugar do Reação.");
         }
 
         return _warnings;
@@ -449,7 +459,9 @@ internal sealed class RebarWriter(Document doc)
                 : same.MinBy(o => 10 * Distance(o, r, shape: true) + Distance(o, r));
         }
 
-        var along = (ModelWriter.Feet(r.Points[^1]) - ModelWriter.Feet(r.Points[^2])).Normalize();
+        // O trecho mais comprido, como o do Revit: o último pode ser a perna.
+        var (start, end) = LongestOf(r);
+        var along = (ModelWriter.Feet(end) - ModelWriter.Feet(start)).Normalize();
         return old.Where(o =>
         {
             var longest = RebarSheet.Longest(o);
@@ -491,6 +503,30 @@ internal sealed class RebarWriter(Document doc)
         }
     }
 
+    /// <summary>Leva cada barra do conjunto ao lugar dela, quando elas não ficam em passo igual; sem lugares no pacote, volta ao passo.</summary>
+    private static void Spread(Rebar rebar, RevitRebar source)
+    {
+        using var layout = rebar.GetShapeDrivenAccessor();
+        for (var i = 1; i < rebar.NumberOfBarPositions; i++)
+        {
+            var move = Transform.Identity;
+            if (source.Places.Count > 0)
+            {
+                var step = layout.GetBarPositionTransform(i).Origin;
+                var from = source.Points.Select(p => new RevitPoint(p.X + ModelReader.ToMeters(step.X), p.Y + ModelReader.ToMeters(step.Y), p.Z + ModelReader.ToMeters(step.Z))).ToList();
+                var fit = RevitRebarFit.Between(from, source.Places[i - 1])!.Value.Move;
+                static XYZ Axis(RevitPoint p) => new(p.X, p.Y, p.Z);
+                (move.BasisX, move.BasisY, move.BasisZ, move.Origin) = (Axis(fit.X), Axis(fit.Y), Axis(fit.Z), ModelWriter.Feet(fit.Origin));
+            }
+
+            if (rebar.GetMovedBarTransform(i).AlmostEqual(move))
+                continue;
+            rebar.ResetMovedBarTransform(i);
+            if (!move.IsIdentity)
+                rebar.MoveBarInSet(i, move);
+        }
+    }
+
     /// <summary>Maior distância entre os vértices da primeira barra do conjunto e os do pacote, em pés.</summary>
     /// <param name="shape">Só a forma: as duas com o meio no mesmo ponto. Separa as esperas de canto, que dobram para lados diferentes.</param>
     private static double Distance(Rebar rebar, RevitRebar source, bool shape = false)
@@ -521,14 +557,31 @@ internal sealed class RebarWriter(Document doc)
         // A posição do Revit separa barras iguais espelhadas; a marca de tabela leva a do Reação.
         RebarMarks.Receive(rebar, r.Mark);
         if (rebar.Document.GetElement(rebar.GetHostId()) is Floor floor && !ModelReader.IsFoundation(floor))
-            rebar.get_Parameter(BuiltInParameter.NUMBER_PARTITION_PARAM)?.Set(SlabSheet.Partition(floor, top: ModelWriter.Feet(r.Points[^1]).Z > MiddleOf(floor)));
+            rebar.get_Parameter(BuiltInParameter.NUMBER_PARTITION_PARAM)?.Set(SlabSheet.Partition(floor, top: ModelWriter.Feet(LongestOf(r).From).Z > MiddleOf(floor)));
     }
+
+    /// <summary>O trecho mais comprido, como o <see cref="RebarSheet.Longest"/> do vergalhão: a ponta pode ser a da perna, na outra face da laje.</summary>
+    private static (RevitPoint From, RevitPoint To) LongestOf(RevitRebar r) => r.Points.Zip(r.Points.Skip(1)).MaxBy(p => p.First.DistanceTo(p.Second));
 
     /// <summary>Meia altura do piso, pelos parâmetros: logo depois de criado ele pode estar sem sólidos, e a conta se repete a cada barra.</summary>
     private static double MiddleOf(Floor floor) => ((Level)floor.Document.GetElement(floor.LevelId)).ProjectElevation
         + (floor.get_Parameter(BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM)?.AsDouble() ?? 0) - floor.FloorType.GetCompoundStructure().GetWidth() / 2;
 
     private Rebar? Create(RevitRebar r, Element host, string name, RebarBarType type, RebarHookType? hook)
+    {
+        var rebar = Create(r, host, name, type, hook, ownShape: false);
+        if (rebar is null || r.Stirrup || r.Points.Count != 4 || host is not FamilyInstance { StructuralType: StructuralType.Beam }
+            || Math.Abs(r.Points[0].DistanceTo(r.Points[1]) - r.Points[2].DistanceTo(r.Points[3])) < 0.001)
+            return rebar;
+        // A forma em U do projeto pode ter uma medida só para as duas pernas: a barra de pernas diferentes sai com elas iguais e fora do lugar.
+        doc.Regenerate();
+        if (Distance(rebar, r) < ModelReader.ToFeet(0.001))
+            return rebar;
+        doc.Delete(rebar.Id);
+        return Create(r, host, name, type, hook, ownShape: true);
+    }
+
+    private Rebar? Create(RevitRebar r, Element host, string name, RebarBarType type, RebarHookType? hook, bool ownShape)
     {
         var points = r.Points.Select(ModelWriter.Feet).ToList();
         var direction = new XYZ(r.Direction.X, r.Direction.Y, r.Direction.Z).Normalize();
@@ -541,7 +594,7 @@ internal sealed class RebarWriter(Document doc)
         if (hook is not null)
             (ends.HookTypeIdAtStart, ends.HookTypeIdAtEnd) = (hook.Id, hook.Id);
         var rebar = Rebar.CreateFromCurves(doc, r.Stirrup ? RebarStyle.StirrupTie : RebarStyle.Standard, type, host, normal, curves, ends,
-            useExistingShapeIfPossible: true, createNewShape: true);
+            useExistingShapeIfPossible: !ownShape, createNewShape: true);
         if (rebar is null)
         {
             _warnings.Add($"Armadura {r.Mark} {name}: o Revit não aceitou a forma.");

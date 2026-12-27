@@ -30,7 +30,7 @@ public static class ColumnSheet
     private static void Draw(Document doc, ViewSheet sheet, RevitSheetArea area, ElementId assembly, int bar, Element column, List<Rebar> rebars, List<string> warnings)
     {
         var faces = Faces(column);
-        var edges = Corners(column);
+        var edges = WholeCorners(column);
         // Com vigas unidas no topo, as arestas param no fundo delas, mas a face de cima continua lá.
         List<XYZ> corners = [.. edges, .. faces.Where(f => Math.Abs(f.Normal.Z) > 0.9999).Select(f => f.Origin.Z).Distinct().SelectMany(z => edges.Select(p => new XYZ(p.X, p.Y, z)))];
         var (bottom, top) = (corners.Min(p => p.Z), corners.Max(p => p.Z));
@@ -45,9 +45,9 @@ public static class ColumnSheet
         var sideH = Detail(doc, assembly, AssemblyDetailViewOrientation.ElevationRight, name, "Vista H", tall, ViewDetailLevel.Coarse, column, rebars, [.. corners, .. ends]);
         var sideB = Detail(doc, assembly, AssemblyDetailViewOrientation.ElevationFront, name, "Vista B", tall, ViewDetailLevel.Coarse, column, rebars, [.. corners, .. ends]);
         Approach(doc, sideH, corners, 18, warnings);
-        Approach(doc, sideB, corners, 24, warnings);
+        Approach(doc, sideB, corners, 30, warnings);
         // Só há elementos da montagem na vista: a folga do recorte serve às marcas das Vistas H e B.
-        const double SectionMargin = 26;
+        const double SectionMargin = 32;
         var size = Math.Max(Extent(corners, XYZ.BasisX), Extent(corners, XYZ.BasisY));
         var section = Detail(doc, assembly, AssemblyDetailViewOrientation.HorizontalDetail, name, "Seção", ScaleFor(size, 120, SectionScale, 25, 50), ViewDetailLevel.Fine,
             column, rebars, corners, SectionMargin);
@@ -136,19 +136,39 @@ public static class ColumnSheet
                 .MinBy(p => p.DotProduct(view.RightDirection))!;
             return (At: inside, f.Reference);
         })).OrderBy(f => f.At.Z).ToList();
-        if (flat.Count < 2)
-            return;
+        // A laje e as vigas unidas ao pilar podem levar as faces das pontas: sobram as arestas ou, sem elas, uma guia.
+        var levels = flat.Count > 1 && host is not FamilyInstance { StructuralType: Autodesk.Revit.DB.Structure.StructuralType.Column } ? [flat[0].At.Z, flat[^1].At.Z]
+            : new List<double> { corners.Min(p => p.Z), corners.Max(p => p.Z) };
+        var guides = Guides(doc, view, Middle(corners), XYZ.BasisZ, view.RightDirection, levels);
+        doc.Regenerate();
+        var edges = Edges(host).Where(e => Math.Abs(e.Direction.Z) < 1e-4).ToList();
         XYZ Left(List<XYZ> points, double millimeters) => Middle(points) - view.RightDirection * (Extent(points, view.RightDirection) / 2 + Paper(millimeters) * view.Scale);
-        foreach (var face in new[] { flat[0], flat[^1] })
+        foreach (var (z, plane) in guides)
         {
+            bool Here(XYZ at) => Math.Abs(at.Z - z) < ModelReader.ToFeet(0.001);
+            var middle = Middle(corners);
+            var candidates = flat.Where(f => Here(f.At)).Concat(edges.Where(e => Here(e.At)).Select(e => (e.At, e.Reference)).Take(4))
+                .Append((InPlane(view, new XYZ(middle.X, middle.Y, z)), GuideReference(doc, plane)));
             // O Revit escreve do fim da chamada para o pilar: 18 mm deixam o texto fora dele.
             var outside = Left(corners, 17.5);
-            var end = new XYZ(outside.X, outside.Y, face.At.Z);
-            Try(warnings, "Cota de nível", () =>
+            var end = new XYZ(outside.X, outside.Y, z);
+            List<string> refused = [];
+            var onPlane = false;
+            var used = candidates.Any(face =>
             {
-                var spot = doc.Create.NewSpotElevation(view, face.Reference, face.At, end, end, face.At, true);
-                spot.ChangeTypeId(LevelStyle(doc, spot.GetTypeId()));
+                refused.Clear();
+                Try(refused, $"Cota de nível em {view.Name}", () =>
+                {
+                    var spot = doc.Create.NewSpotElevation(view, face.Item2, face.Item1, end, end, face.Item1, true);
+                    spot.ChangeTypeId(LevelStyle(doc, spot.GetTypeId()));
+                });
+                onPlane = face.Item2.ElementId == plane;
+                return refused.Count == 0;
             });
+            if (!used)
+                warnings.AddRange(refused);
+            if (!used || !onPlane)
+                doc.Delete(plane);
         }
     }
 

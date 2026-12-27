@@ -222,8 +222,10 @@ internal static class ConnectionSizer
 
         const double Close = 0.5;
         var made = Plate();
+        var sign = 1;
         if (Math.Abs(made.Width - width) > Close)
         {
+            sign = -1;
             Set(("Projection1", -side), ("Projection2", -side));
             made = Plate();
         }
@@ -240,19 +242,32 @@ internal static class ConnectionSizer
                 away = target * 1000 - (Bolts() ?? double.NaN);
             }
 
+            // O Revit centra a chapa na aba parafusada, e o cálculo, no eixo da cantoneira: para que lado ela anda, diz o comprimento que sai.
+            if (c.Values.TryGetValue("bolt.1.z", out var shift) && Math.Abs(shift *= 1000) > Close)
+            {
+                void Shift(double by) => Set(("Projection1", sign * side + by), ("Projection2", sign * side - by));
+                Shift(shift);
+                var one = Plate();
+                Shift(-shift);
+                if (Math.Abs(one.Length - length) < Math.Abs(Plate().Length - length))
+                    Shift(shift);
+            }
+
             made = Plate();
         }
 
-        // Perto o bastante para as iguais saírem numa linha só da lista, que arredonda ao milímetro.
+        // Perto o bastante para as iguais saírem numa linha só da lista, que arredonda ao milímetro. Com os parafusos no lugar a chapa já encosta no
+        // apoio: embaixo da terça inclinada ela sai uns 2 mm maior ou menor, e esticada até a medida do cálculo entraria na mesa.
         var trim = 0.0;
-        for (var pass = 0; pass < 10 && Math.Abs(made.Width - width) <= Close && Math.Abs(made.Length - length) > 0.02; pass++)
+        var slack = target > 0 ? 3 : Close;
+        for (var pass = 0; pass < 10 && !(target > 0 && Math.Abs(made.Length - length) > Close) && Math.Abs(made.Width - width) <= Close && Math.Abs(made.Length - length) > 0.02; pass++)
         {
             trim += length - made.Length;
             Set(("Projection4", trim));
             made = Plate();
         }
 
-        return Math.Abs(made.Width - width) > Close || Math.Abs(made.Length - length) > Close
+        return Math.Abs(made.Width - width) > Close || Math.Abs(made.Length - length) > slack
             ? $"a cartela saiu com {made.Length:0} x {made.Width:0} mm, e o cálculo pede {length:0} x {width:0}: acerte no Revit."
             : !(Math.Abs(away) <= Close) ? $"os parafusos da cartela saíram a {Math.Abs(away):0} mm do lugar do cálculo, ao longo da diagonal: acerte no Revit." : null;
     }

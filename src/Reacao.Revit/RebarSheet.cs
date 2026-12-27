@@ -60,12 +60,41 @@ internal static class RebarSheet
 
     /// <summary>
     /// A laje unida tira o topo da viga, e o corte sairia com o estribo fora do concreto. Invertida a ordem da junção, a viga fica
-    /// inteira e a laje perde o encontro.
+    /// inteira e a laje perde o encontro. O pilar também passa à frente da laje: com ele atrás dela e à frente da viga, o nó ficaria com um vazio.
+    /// A viga que termina nesta para na face dela.
     /// </summary>
     internal static void Whole(Document doc, Element host, List<string> warnings)
     {
-        foreach (var floor in JoinGeometryUtils.GetJoinedElements(doc, host).Select(doc.GetElement).OfType<Floor>().Where(f => JoinGeometryUtils.IsCuttingElementInJoin(doc, f, host)).ToList())
-            Try(warnings, "Junção com a laje", () => JoinGeometryUtils.SwitchJoinOrder(doc, floor, host));
+        void Ahead(Element first, Element second)
+        {
+            if (JoinGeometryUtils.IsCuttingElementInJoin(doc, second, first))
+                Try(warnings, "Ordem das junções", () => JoinGeometryUtils.SwitchJoinOrder(doc, second, first));
+        }
+
+        // A viga que chega na emenda de dois trechos também termina no meio desta: vale a linha inteira dela.
+        var run = host is FamilyInstance beam ? BeamSheet.Pieces(doc, beam).Select(p => ((LocationCurve)p.Location).Curve).SelectMany(c => new[] { c.GetEndPoint(0), c.GetEndPoint(1) }).ToList() : [];
+        List<Element> Joined(Element element) => JoinGeometryUtils.GetJoinedElements(doc, element).Select(doc.GetElement).ToList();
+        foreach (var other in Joined(host))
+        {
+            if (other is Floor)
+            {
+                Ahead(host, other);
+                Joined(other).OfType<FamilyInstance>().Where(c => c.StructuralType == StructuralType.Column).ToList().ForEach(c => Ahead(c, other));
+            }
+            else if (other is FamilyInstance { StructuralType: StructuralType.Beam, Location: LocationCurve { Curve: Line line } } && host.Location is LocationCurve { Curve: Line own }
+                && Enumerable.Range(0, 2).Any(i => EndsInside(line.GetEndPoint(i), own.Direction)))
+            {
+                Ahead(host, other);
+            }
+        }
+
+        bool EndsInside(XYZ end, XYZ along)
+        {
+            var (from, to) = FormSheet.Span(run, along);
+            var (at, slack) = (end.DotProduct(along), ModelReader.ToFeet(0.3));
+            var away = end - run[0] - along * (end - run[0]).DotProduct(along);
+            return at > from + slack && at < to - slack && new XYZ(away.X, away.Y, 0).GetLength() < ModelReader.ToFeet(0.05);
+        }
     }
 
     /// <summary>Vista da montagem com concreto e armadura pintados, recortada em volta dos pontos.</summary>
@@ -73,6 +102,7 @@ internal static class RebarSheet
         Element host, List<Rebar> rebars, IEnumerable<XYZ> crop, double margin = 1)
     {
         var view = AssemblyViewUtils.CreateDetailSection(doc, assembly, from);
+        PhaseOf(view, host);
         (view.Name, view.Scale, view.DetailLevel) = ($"{name} - {title}", scale, ViewDetailLevel.Fine);
         view.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set(title.ToUpperInvariant());
         Paint(doc, view, host, rebar);
@@ -81,6 +111,9 @@ internal static class RebarSheet
         Crop(view, crop, margin);
         return view;
     }
+
+    /// <summary>A vista nova nem sempre nasce na fase da estrutura, e aí sai só com os eixos.</summary>
+    internal static void PhaseOf(View view, Element host) => view.get_Parameter(BuiltInParameter.VIEW_PHASE)?.Set(host.CreatedPhaseId);
 
     /// <summary>
     /// Como <see cref="Detail"/>, na primeira das orientações que olha para o lado certo: a da montagem depende da família e do
@@ -277,18 +310,16 @@ internal static class RebarSheet
             });
         }
 
+        // "12 N11 c/12.5" em letra de 2 mm, com a folga; o número da posição ainda muda quando a folha fecha.
+        double WidthOf(Rebar set) => 1.65 * $"{set.NumberOfBarPositions} N11 c/{Math.Round(Millimeters(set.MaxSpacing) / 10, 1)}".Length + 2;
         var origin = InPlane(view, Middle(corners)) + side * (Extent(corners, side) / 2 + Paper(away) * view.Scale);
-        // Etiqueta que não cabe ao lado da anterior desce uma linha; só na viga, que tem as faixas em fila.
-        const double Label = 30, Line = 5;
-        var ends = new List<double>();
-        foreach (var set in stirrups.OrderBy(s => Range(s, along).From))
+        var sets = stirrups.OrderBy(s => Range(s, along).From).ToList();
+        // Só a viga tem as faixas em fila, com etiquetas que podem se encostar.
+        var middles = sets.ConvertAll(s => Range(s, along) is var (f, t) ? (f + t) / 2 : 0);
+        var labels = length ? RevitZoneLabels.Place(middles.ConvertAll(m => Millimeters(m) / view.Scale), sets.ConvertAll(WidthOf)) : middles.ConvertAll(m => (At: Millimeters(m) / view.Scale, Row: 0));
+        foreach (var (set, label) in sets.Zip(labels))
         {
             var (from, to) = Range(set, along);
-            var (center, half) = ((from + to) / 2, Paper(Label / 2) * view.Scale);
-            var row = !length ? 0 : ends.FindIndex(e => e <= center - half) is var free and >= 0 ? free : ends.Count;
-            if (row == ends.Count)
-                ends.Add(0);
-            ends[row] = center + half;
             // Na faixa curta a cota encostaria na vizinha, e a quantidade e o espaçamento da etiqueta já a dão.
             var type = TypeOf(length && to - from > Paper(8) * view.Scale);
             Try(warnings, $"Faixa de {MarkOf(set)}", () =>
@@ -298,7 +329,7 @@ internal static class RebarSheet
                     DimensionLineDirection = along,
                     DimensionPlaneNormal = view.ViewDirection,
                     DimensionLineOrigin = origin,
-                    TagHeadPosition = origin + along * ((from + to) / 2 - origin.DotProduct(along)) + side * (Paper(8 + row * Line) * view.Scale),
+                    TagHeadPosition = origin + along * (Paper(label.At) * view.Scale - origin.DotProduct(along)) + side * (Paper(RevitZoneLabels.First + label.Row * RevitZoneLabels.Line) * view.Scale),
                 };
                 options.SetElementsToDimension([set.Id]);
                 var annotation = MultiReferenceAnnotation.Create(doc, view.Id, options);
@@ -307,7 +338,7 @@ internal static class RebarSheet
             });
         }
 
-        return Math.Max(0, ends.Count - 1) * Line;
+        return labels.Select(l => l.Row).DefaultIfEmpty(0).Max() * RevitZoneLabels.Line;
     }
 
     /// <summary>Tipos de etiqueta da categoria no projeto, com os da família do Reação.</summary>
@@ -342,16 +373,17 @@ internal static class RebarSheet
     }
 
     /// <summary>Tipo de detalhe de dobra em escala, com as medidas em cm inteiros e sem etiqueta própria: ela marcaria uma barra só.</summary>
-    internal static RebarBendingDetailType DetailType(Document doc, List<string> warnings)
+    /// <param name="lengths">Com a medida de cada trecho.</param>
+    internal static RebarBendingDetailType DetailType(Document doc, List<string> warnings, bool lengths = true)
     {
-        const string Name = "Reação dobra";
+        var name = lengths ? "Reação dobra" : "Reação dobra sem medidas";
         using var collector = new FilteredElementCollector(doc);
-        if (collector.OfClass(typeof(RebarBendingDetailType)).Cast<RebarBendingDetailType>().FirstOrDefault(t => t.Name == Name) is { } ready)
+        if (collector.OfClass(typeof(RebarBendingDetailType)).Cast<RebarBendingDetailType>().FirstOrDefault(t => t.Name == name) is { } ready)
             return ready;
         var type = RebarBendingDetailType.CreateRealistic(doc);
-        type.Name = Name;
+        type.Name = name;
         type.SegmentLengthDimensionTypeId = DimensionStyle(doc, "Reação dobra cm", 1).Id;
-        (type.SegmentLengthDimensionsEnabled, type.SegmentLengthDimensionsForHooksEnabled, type.OrthogonalAndOverallDimesionsEnabled) = (true, false, false);
+        (type.SegmentLengthDimensionsEnabled, type.SegmentLengthDimensionsForHooksEnabled, type.OrthogonalAndOverallDimesionsEnabled) = (lengths, false, false);
         (type.BendDiameterDimensionsEnabled, type.AngularDimensionsEnabled) = (false, false);
         (type.SegmentLengthsDisplayOption, type.DetailLevel) = (BendingDetailSegmentLengthsDisplayOptions.Text, BendingDetailLevelOfDetail.Coarse);
         Try(warnings, "Etiqueta própria do detalhe de dobra", () => type.TagTypeId = ElementId.InvalidElementId);
@@ -387,7 +419,9 @@ internal static class RebarSheet
         var (start, end) = (At(low), At(high));
         var origin = InPlane(view, Middle(corners)) + side * (Extent(corners, side) / 2 + Paper(away) * view.Scale);
         using var line = Line.CreateBound(origin - along, origin + along);
-        var pairs = Pairs(start, end)
+        // Na altura, os planos da família primeiro: a face some da cota quando outra peça se une a ela depois.
+        var pairs = (Math.Abs(along.Z) > 0.99 ? Pairs(Planes(FamilyInstanceReferenceType.Bottom), Planes(FamilyInstanceReferenceType.Top)) : [])
+            .Concat(Pairs(start, end))
             .Concat(Pairs(Planes(FamilyInstanceReferenceType.Bottom), Planes(FamilyInstanceReferenceType.Top)))
             .Concat(Pairs(Planes(FamilyInstanceReferenceType.Left), Planes(FamilyInstanceReferenceType.Right)))
             .Concat(Pairs(Planes(FamilyInstanceReferenceType.Front), Planes(FamilyInstanceReferenceType.Back)))
@@ -395,15 +429,37 @@ internal static class RebarSheet
         var tried = new HashSet<string>();
         if (pairs.Any(p => Measures(doc, view, line, p.From, p.To, style, high - low, tried)))
             return;
-        // As faces mais afastadas que aceitam cota, se dão quase a peça toda: a cota fica, e o aviso diz a diferença.
-        var across = faces.Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999).OrderBy(f => f.Origin.DotProduct(along)).ToList();
-        var between = across.Count > 1 ? (across[^1].Origin - across[0].Origin).DotProduct(along) : 0;
-        var whole = Millimeters(high - low);
-        if (between > 0.95 * (high - low) && Measures(doc, view, line, across[0].Reference, across[^1].Reference, style, between, tried))
-            warnings.Add($"Cota de {name} em {view.Name}: ficou a de {Millimeters(between):0} mm, entre as faces planas; a peça inteira tem {whole:0} mm. Confira.");
-        else
-            warnings.Add($"Cota de {name} em {view.Name}: nenhuma referência da peça dá os {whole:0} mm dela. Ponha essa cota à mão. {(tried.Count > 0 ? "O Revit respondeu: " + string.Join("; ", tried.Take(3)) + "." : "Não há face nem plano nas pontas.")}");
+        // A laje e as vigas unidas à peça podem levar as faces das pontas.
+        var guides = Guides(doc, view, Middle(corners), along, side, [low, high]);
+        doc.Regenerate();
+        if (Measures(doc, view, line, Of(guides[0]), Of(guides[1]), style, high - low, tried))
+            return;
+        doc.Delete(guides.ConvertAll(g => g.Id));
+        warnings.Add($"Cota de {name} em {view.Name}: nenhuma referência da peça dá os {Millimeters(high - low):0} mm dela. Ponha essa cota à mão. O Revit respondeu: {string.Join("; ", tried.Take(3))}.");
+        Reference Of((double At, ElementId Id) guide) => GuideReference(doc, guide.Id);
     }
+
+    /// <summary>
+    /// Planos de referência, que não são impressos, para prender as cotas do que o Revit não cota; só servem depois de regenerar. A vista de montagem
+    /// esconde o plano e a cota presa a ele: nela é uma linha invisível da própria vista.
+    /// </summary>
+    // shortcut: a cota presa a eles não acompanha a peça que mudar depois; é refazer a folha, até o Revit dar referência da peça.
+    internal static List<(double At, ElementId Id)> Guides(Document doc, View view, XYZ middle, XYZ along, XYZ side, List<double> stops) => stops.ConvertAll(a =>
+    {
+        var on = InPlane(view, middle + along * (a - middle.DotProduct(along)));
+        if (!view.IsAssemblyView)
+            return (a, doc.Create.NewReferencePlane(on - side * ModelReader.ToFeet(0.05), on + side * ModelReader.ToFeet(0.05), view.ViewDirection, view).Id);
+        // O PDF ainda mostra a linha invisível, e escondê-la leva a cota junto: com 2 mm no modelo, ela some no papel.
+        using var line = Line.CreateBound(on - side * ModelReader.ToFeet(0.001), on + side * ModelReader.ToFeet(0.001));
+        var guide = doc.Create.NewDetailCurve(view, line);
+        using var styles = new FilteredElementCollector(doc);
+        if (styles.OfClass(typeof(GraphicsStyle)).Cast<GraphicsStyle>().FirstOrDefault(g => g.GraphicsStyleCategory?.Id == new ElementId(BuiltInCategory.OST_InvisibleLines)) is { } invisible)
+            guide.LineStyle = invisible;
+        return (a, guide.Id);
+    });
+
+    internal static Reference GuideReference(Document doc, ElementId guide) =>
+        doc.GetElement(guide) is ReferencePlane plane ? plane.GetReference() : ((DetailCurve)doc.GetElement(guide)).GeometryCurve.Reference;
 
     /// <summary>Face da peça em <paramref name="at"/> ao longo da direção e, se for de recorte, as arestas dela.</summary>
     internal static List<Reference> ReferencesAt(List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, List<(XYZ Direction, XYZ At, Reference Reference)> edges, XYZ along, double at) =>
@@ -584,9 +640,12 @@ internal static class RebarSheet
     }
 
     /// <summary>Pontos das arestas da peça no modelo. O Revit esconde as do piso unido às vigas, todas elas na laje cercada de vigas.</summary>
-    internal static List<XYZ> Corners(Element host)
+    internal static List<XYZ> Corners(Element host) => Corners(host, host is Floor);
+
+    /// <param name="hidden">Com as partes que o Revit esconde nas junções.</param>
+    internal static List<XYZ> Corners(Element host, bool hidden)
     {
-        using var options = new Options { DetailLevel = ViewDetailLevel.Fine, IncludeNonVisibleObjects = host is Floor };
+        using var options = new Options { DetailLevel = ViewDetailLevel.Fine, IncludeNonVisibleObjects = hidden };
         return Solids(host, options).SelectMany(s => s.Solid.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(s.At.OfPoint)).ToList();
     }
 
@@ -600,6 +659,13 @@ internal static class RebarSheet
         var (from, to) = (cut.Min(p => p.DotProduct(along)), cut.Max(p => p.DotProduct(along)));
         return [.. cut, .. Solids(beam.GetOriginalGeometry(options), beam.GetTransform()).SelectMany(s => s.Solid.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(s.At.OfPoint))
             .Select(p => p + along * (Math.Clamp(p.DotProduct(along), from, to) - p.DotProduct(along)))];
+    }
+
+    /// <summary>Pontos das arestas do pilar com a altura inteira, sem o recorte da laje e das vigas unidas a ele.</summary>
+    internal static List<XYZ> WholeCorners(Element column)
+    {
+        using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
+        return column is FamilyInstance f ? [.. Corners(f), .. Solids(f.GetOriginalGeometry(options), f.GetTransform()).SelectMany(s => s.Solid.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(s.At.OfPoint))] : Corners(column);
     }
 
     internal static XYZ Middle(List<XYZ> points) => (new XYZ(points.Min(p => p.X), points.Min(p => p.Y), points.Min(p => p.Z))

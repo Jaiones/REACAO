@@ -147,6 +147,10 @@ public static partial class SteelSheet
 
         foreach (var braces in FlyBraces(steel))
             Draw($"Mãos-francesas {braces.Marks}", () => Braces(doc, steel, braces, half, warnings));
+        List<(string Title, FamilyInstance Brace, XYZ Normal, List<XYZ> Corners, List<XYZ> Holes)> gussets = [];
+        Try(warnings, "Cartelas das mãos-francesas", () => gussets = Gussets(doc, steel));
+        foreach (var gusset in gussets)
+            Draw(gusset.Title, () => Gusset(doc, steel, gusset, warnings));
 
         if (ConnectionWriter.Empty(doc) is { Count: > 0 } empty)
             warnings.Add($"{empty.Count} ligação(ões) que o Revit não montou, sem chapa nem parafuso, não aparecem nas folhas: {string.Join(", ", empty)}.");
@@ -480,6 +484,94 @@ public static partial class SteelSheet
         return view;
     }
 
+    /// <summary>As cartelas soltas das mãos-francesas, uma de cada forma, com os cantos e os centros dos furos lidos da chapa que o Revit montou.</summary>
+    private static List<(string Title, FamilyInstance Brace, XYZ Normal, List<XYZ> Corners, List<XYZ> Holes)> Gussets(Document doc, Structure steel)
+    {
+        var plates = GussetPieces.All(doc).Where(p => p.Category.BuiltInCategory == BuiltInCategory.OST_StructConnectionPlates && BarNumbers.Of(p) is { } n && steel.Bars.ContainsKey(n)).ToList();
+        if (plates.Count == 0)
+            return [];
+        // A peça solta só tem geometria numa vista.
+        using var views = new FilteredElementCollector(doc);
+        var view = views.OfClass(typeof(View3D)).Cast<View3D>().FirstOrDefault(v => !v.IsTemplate && Drawn(v))
+            ?? throw new InvalidOperationException("nenhuma vista 3D do projeto mostra as chapas");
+        bool Drawn(View3D v)
+        {
+            using var probe = new Options { View = v };
+            return plates[0].get_Geometry(probe) is not null;
+        }
+
+        using var options = new Options { View = view };
+        var made = new List<(string Mark, string Shape, FamilyInstance Brace, XYZ Normal, List<XYZ> Corners, List<XYZ> Holes)>();
+        foreach (var plate in plates)
+        {
+            var number = BarNumbers.Of(plate)!.Value;
+            var (face, at) = (plate.get_Geometry(options) is { } drawn ? Solids(drawn, Transform.Identity) : []).SelectMany(s => s.Solid.Faces.OfType<PlanarFace>().Select(f => (Face: f, s.At)))
+                .OrderByDescending(f => f.Face.Area).FirstOrDefault();
+            if (face is null)
+                throw new InvalidOperationException("o Revit não deu a forma das chapas");
+            var loops = face.GetEdgesAsCurveLoops().Select(l => l.SelectMany(c => c.Tessellate().SkipLast(1)).Select(at.OfPoint).ToList()).OrderByDescending(l => l.Max(p => p.DistanceTo(l[0]))).ToList();
+            // Ponto no meio de uma borda reta não é canto.
+            var corners = loops[0].Where((p, i) => (p - loops[0][(i + loops[0].Count - 1) % loops[0].Count]).Normalize().CrossProduct((loops[0][(i + 1) % loops[0].Count] - p).Normalize()).GetLength() > 0.01).ToList();
+            var holes = loops.Skip(1).Select(l => l.Aggregate((a, b) => a + b) / l.Count).ToList();
+            var center = Middle(corners);
+            // A do outro lado é a mesma, virada.
+            var shape = string.Join(" ", corners.Concat(holes).Select(p => Math.Round(Millimeters(p.DistanceTo(center)))).Order());
+            made.Add((steel.Pieces.Marks[number], shape, steel.Bars[number], at.OfVector(face.FaceNormal).Normalize(), corners, holes));
+        }
+
+        return made.GroupBy(m => m.Mark).OrderBy(g => g.Key, StringComparer.Ordinal).SelectMany(mark =>
+        {
+            var shapes = mark.GroupBy(m => m.Shape).ToList();
+            return shapes.Select((g, i) => ($"Cartela da {mark.Key}{(shapes.Count > 1 ? $", tipo {i + 1}" : "")} ({g.Count()}x)", g.First().Brace, g.First().Normal, g.First().Corners, g.First().Holes));
+        }).ToList();
+    }
+
+    /// <summary>A cartela sozinha, de frente: os cantos cotados embaixo e à esquerda, e os furos, das bordas, em cima e à direita.</summary>
+    private static View Gusset(Document doc, Structure steel, (string Title, FamilyInstance Brace, XYZ Normal, List<XYZ> Corners, List<XYZ> Holes) gusset, List<string> warnings)
+    {
+        var (title, brace, normal, corners, holes) = gusset;
+        if (Math.Abs(normal.Z) > 0.01)
+            throw new InvalidOperationException("a chapa não está em pé; cote na folha");
+        var along = XYZ.BasisZ.CrossProduct(normal).Normalize();
+        if (along.X < -1e-6 || (Math.Abs(along.X) < 1e-6 && along.Y < 0))
+            along = -along;
+        var look = XYZ.BasisZ.CrossProduct(along);
+        var view = Section(doc, title, along, corners, corners.Min(p => p.DotProduct(look)), ModelReader.ToFeet(0.05));
+        view.Scale = 5;
+        Frame(doc, view, steel, [brace], corners, 14, warnings);
+        view.SetCategoryHidden(new ElementId(BuiltInCategory.OST_Grids), true);
+        foreach (var category in new[] { BuiltInCategory.OST_StructConnectionBolts, BuiltInCategory.OST_StructConnectionWelds, BuiltInCategory.OST_StructuralFraming }.Select(c => new ElementId(c)).Where(view.CanCategoryBeHidden))
+            view.SetCategoryHidden(category, true);
+        var rows = new List<(XYZ Along, XYZ Side, List<double> Stops, bool Total)>();
+        foreach (var (way, side) in new[] { (view.RightDirection, -view.UpDirection), (view.UpDirection, -view.RightDirection) })
+        {
+            var at = corners.ConvertAll(p => p.DotProduct(way));
+            rows.Add((way, side, Apart(at), true));
+            rows.Add((way, -side, Apart([at.Min(), .. holes.Select(p => p.DotProduct(way)), at.Max()]), false));
+        }
+
+        var stops = rows.ConvertAll(row => Guides(doc, view, Middle(corners), row.Along, row.Side, row.Stops));
+        doc.Regenerate();
+        foreach (var ((way, side, _, total), planes) in rows.Zip(stops))
+        {
+            var references = planes.ConvertAll(p => (p.At, GuideReference(doc, p.Id)));
+            bool Row(List<(double At, Reference Reference)> of, double away) =>
+                FormSheet.Dimension(doc, view, of, way, side, Middle(corners) + side * (Extent(corners, side) / 2 + Paper(away - 3) * view.Scale), steel: true);
+            if (!Row(references, FirstChain) || (total && references.Count > 2 && !Row([references[0], references[^1]], SecondChain)))
+                warnings.Add($"{view.Name}: o Revit não aceitou todas as cotas da cartela.");
+        }
+
+        return view;
+    }
+
+    /// <summary>Em ordem, sem os que estão a menos de 2 mm do anterior.</summary>
+    private static List<double> Apart(IEnumerable<double> stops) => stops.Order().Aggregate(new List<double>(), (kept, at) =>
+    {
+        if (kept.Count == 0 || at - kept[^1] > ModelReader.ToFeet(0.002))
+            kept.Add(at);
+        return kept;
+    });
+
     /// <summary>Uma base de cada, com metade do maior lado da placa e o comprimento do chumbador: pilares de mesmo perfil com a mesma placa, os mesmos chumbadores e o mesmo dente saem uma vez, com a quantidade.</summary>
     private static List<(string Title, FamilyInstance Column, FamilyInstance? Lug, double Half, double Down)> Bases(Document doc, Structure steel)
     {
@@ -552,7 +644,8 @@ public static partial class SteelSheet
         if (!plan)
         {
             if (lug is not null)
-                LugSizes(doc, view, lug, corners, warnings);
+                // Fora do pilarete, que é mais largo que a placa.
+                LugSizes(doc, view, lug, [.. corners, .. (concrete is null ? [] : Corners(concrete)).Select(p => new XYZ(p.X, p.Y, Middle(corners).Z))], warnings);
             return view;
         }
 
@@ -572,7 +665,7 @@ public static partial class SteelSheet
         foreach (var (along, side) in new[] { (view.RightDirection, -XYZ.BasisZ), (XYZ.BasisZ, view.RightDirection) })
         {
             var stops = Faces(lug).Where(f => Math.Abs(f.Normal.DotProduct(along)) > 0.9999).Select(f => (At: f.Origin.DotProduct(along), f.Reference)).OrderBy(f => f.At).ToList();
-            if (stops.Count < 2 || !FormSheet.Dimension(doc, view, [stops[0], stops[^1]], along, side, Middle(corners) + side * (Extent(corners, side) / 2 + Paper(FirstChain - 7) * view.Scale), steel: true))
+            if (stops.Count < 2 || !FormSheet.Dimension(doc, view, [stops[0], stops[^1]], along, side, Middle(corners) + side * (Extent(corners, side) / 2 + Paper(FirstChain - 3) * view.Scale), steel: true))
                 warnings.Add($"{view.Name}: o Revit não aceitou as cotas do dente; as medidas estão na lista.");
         }
     }
@@ -606,7 +699,6 @@ public static partial class SteelSheet
         });
         var anchors = handler.get_Geometry(options) is { } drawn ? Axes(drawn, Transform.Identity).ToList() : [];
         var middle = Middle(corners);
-        var made = new List<ReferencePlane>();
         var rows = new[] { (Along: view.RightDirection, Side: view.UpDirection), (Along: view.UpDirection, Side: -view.RightDirection) }.Select(way =>
         {
             double At(XYZ p) => p.DotProduct(way.Along);
@@ -618,19 +710,14 @@ public static partial class SteelSheet
                 return kept;
             });
             stops.Add(high);
-            return (way.Along, way.Side, Planes: stops.ConvertAll(a =>
-            {
-                var on = InPlane(view, middle + way.Along * (a - At(middle)));
-                made.Add(doc.Create.NewReferencePlane(on - way.Side * ModelReader.ToFeet(0.05), on + way.Side * ModelReader.ToFeet(0.05), view.ViewDirection, view));
-                return (At: a, made[^1].Id);
-            }));
+            return (way.Along, way.Side, Planes: Guides(doc, view, middle, way.Along, way.Side, stops));
         }).ToList();
         // O plano novo só serve de referência depois disso.
         doc.Regenerate();
         var used = 0;
         foreach (var (along, side, planes) in rows)
         {
-            var stops = planes.ConvertAll(p => (p.At, ((ReferencePlane)doc.GetElement(p.Id)).GetReference()));
+            var stops = planes.ConvertAll(p => (p.At, GuideReference(doc, p.Id)));
             XYZ From(double away) => middle + side * (Extent(corners, side) / 2 + Paper(away) * view.Scale);
             bool Row(List<(double At, Reference Reference)> of, double away) => FormSheet.Dimension(doc, view, of, along, side, From(away - 7), steel: true);
             var (chain, total) = (stops.Count == 2 || Row(stops, FirstChain), Row([stops[0], stops[^1]], stops.Count == 2 ? FirstChain : SecondChain));
@@ -642,7 +729,7 @@ public static partial class SteelSheet
         }
 
         if (used == 0)
-            doc.Delete(made.ConvertAll(p => p.Id));
+            doc.Delete(rows.SelectMany(r => r.Planes).Select(p => p.Id).ToList());
     }
 
     private static View3D Isometric(Document doc, Structure steel, double wide)
@@ -666,7 +753,7 @@ public static partial class SteelSheet
         return view;
     }
 
-    private static ElementId TypeOf(Document doc, ViewFamily family)
+    internal static ElementId TypeOf(Document doc, ViewFamily family)
     {
         using var types = new FilteredElementCollector(doc);
         return types.OfClass(typeof(ViewFamilyType)).Cast<ViewFamilyType>().FirstOrDefault(t => t.ViewFamily == family)?.Id ?? throw new InvalidOperationException($"o projeto não tem tipo de vista {family}");
@@ -754,7 +841,7 @@ public static partial class SteelSheet
                 var (up, right) = (out_.DotProduct(view.UpDirection), out_.DotProduct(view.RightDirection));
                 // Na barra em pé, o lado de cima do texto girado é a esquerda.
                 out_ = up < -1e-3 || (Math.Abs(up) <= 1e-3 && right > 0) ? -out_ : out_;
-                return out_ * ((below ? -1 : 1) * (Extent(Corners(bar), out_) / 2 + Paper(1.8) * view.Scale));
+                return out_ * ((below ? -1 : 1) * (Corners(bar).Max(p => (p - from).DotProduct(below ? -out_ : out_)) + Paper(1.8) * view.Scale));
             }
 
             FormSheet.Mark(doc, view, bar, type, from + (to - from) * at + beside, TagOrientation.Horizontal, warnings);

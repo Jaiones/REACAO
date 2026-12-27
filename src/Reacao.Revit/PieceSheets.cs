@@ -214,7 +214,8 @@ internal static class PieceSheets
         var corners = pieces.SelectMany(p => p is FamilyInstance { StructuralType: StructuralType.Beam, Location: LocationCurve { Curve: Line line } } beam ? WholeCorners(beam, line.Direction) : Corners(p)).Select(own.OfPoint).ToList();
         var middle = Middle(corners);
         double[] Values(XYZ p) => [Millimeters(p.X), Millimeters(p.Y), Millimeters(p.Z)];
-        double[] At(Rebar bar, int index) => Values(Middle(Axis(bar, index).ConvertAll(own.OfPoint)) - middle);
+        // Todos os vértices: barras de mesmo centro e comprimento podem ter a dobra em outra altura.
+        IEnumerable<double> At(Rebar bar, int index) => Axis(bar, index).SelectMany(p => Values(own.OfPoint(p) - middle));
         var size = new[] { XYZ.BasisX, XYZ.BasisY, XYZ.BasisZ }.Select(a => Millimeters(Extent(corners, a)));
         var number = BarNumbers.Of(host);
         var piles = foundation && number is { } id ? ModelReader.Piles(doc, id) : [];
@@ -254,6 +255,7 @@ internal static class PieceSheets
             if (kind.Axes is { } axes)
                 Do(doc, "Orientação da montagem", () => ((AssemblyInstance)doc.GetElement(assembly)).SetTransform(axes(doc, host)));
             var ports = new List<Viewport>();
+            Viewport? under = null;
             Do(doc, "Vistas", () =>
             {
                 var before = sheet.GetAllViewports().ToHashSet();
@@ -261,6 +263,9 @@ internal static class PieceSheets
                 kind.Draw(sheet, SheetArrange.Part(area, part), assembly, bar, host, rebars, own);
                 doc.Regenerate();
                 ports = sheet.GetAllViewports().Where(p => !before.Contains(p)).OrderBy(p => p.Value).Select(doc.GetElement).Cast<Viewport>().ToList();
+                // A vista dos apoios da viga não conta no arranjo: vai para baixo da elevação no fim.
+                under = ports.Find(p => doc.GetElement(p.ViewId).Name.EndsWith(BeamSheet.OfSupports, StringComparison.Ordinal));
+                ports.RemoveAll(p => p == under);
                 doc.GetElement(ports[0].ViewId).get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set(Title(doc, kind, twins));
                 // Lances iguais em alturas diferentes: a cota de nível só valeria para o primeiro.
                 if (twins.Select(t => kind.Find(doc, t)).OfType<Element>().Select(e => Math.Round(Millimeters(Corners(e).Min(p => p.Z)) / 10)).Distinct().Count() > 1)
@@ -276,6 +281,8 @@ internal static class PieceSheets
                 var step = new XYZ(Paper(area.X + x - piece.X), Paper(area.Y + area.Height - down - piece.Height - piece.Y), 0);
                 ports.ForEach(p => p.SetBoxCenter(p.GetBoxCenter() + step));
                 fits = true;
+                if (under is not null)
+                    Over(doc, under, ports[0]);
             });
             if (!fits)
             {
@@ -289,6 +296,17 @@ internal static class PieceSheets
         }
 
         return false;
+    }
+
+    /// <summary>Põe uma vista no lugar da outra na folha, ponto do modelo com ponto do modelo, e as fixa para um arrasto não separar as duas.</summary>
+    private static void Over(Document doc, Viewport moved, Viewport still)
+    {
+        doc.Regenerate();
+        var (from, to) = ((View)doc.GetElement(moved.ViewId), (View)doc.GetElement(still.ViewId));
+        XYZ On(Viewport port, View view) => port.GetProjectionToSheetTransform().OfPoint(view.GetModelToProjectionTransforms()[0].GetModelToProjectionTransform().OfPoint(from.Origin));
+        var (wanted, now) = (On(still, to), On(moved, from));
+        moved.SetBoxCenter(moved.GetBoxCenter() + new XYZ(wanted.X - now.X, wanted.Y - now.Y, 0));
+        (moved.Pinned, still.Pinned) = (true, true);
     }
 
     /// <summary>

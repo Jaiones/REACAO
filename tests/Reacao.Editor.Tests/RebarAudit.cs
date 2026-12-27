@@ -83,9 +83,9 @@ internal static class RebarAudit
         // As esperas da fundação têm o cobrimento do pilar que nasce ali.
         static bool Dowel(RevitRebar r) => r.Mark.Contains(".E", StringComparison.Ordinal) || r.Mark.Contains(".T", StringComparison.Ordinal);
         var columnCover = CoverOf(model, members.FirstOrDefault(m => Column(model, m)), CoverElement.BeamOrColumn);
-        var bars = package.Rebars.Select(r => SetOf(r, (members.FirstOrDefault(m => m.Id == r.Bar) is { } m && Column(model, m) ? "pilar " : "viga ") + r.Bar,
+        var bars = package.Rebars.SelectMany(r => SetsOf(r, (members.FirstOrDefault(m => m.Id == r.Bar) is { } m && Column(model, m) ? "pilar " : "viga ") + r.Bar,
                 CoverOf(model, members.FirstOrDefault(m => m.Id == r.Bar), CoverElement.BeamOrColumn)))
-            .Concat(package.Slabs.SelectMany(s => s.Rebars.Select(r => SetOf(r, (s.Foundation ? "fundação " : "laje ") + s.Number,
+            .Concat(package.Slabs.SelectMany(s => s.Rebars.SelectMany(r => SetsOf(r, (s.Foundation ? "fundação " : "laje ") + s.Number,
                 s.Foundation && !Dowel(r) ? model.Foundations.First(f => f.Id == s.Number).Cover : s.Foundation ? columnCover : slabCover)))).ToList();
 
         Place(bars, boxes.Values, [.. prisms.Select(p => p.Prism)], found);
@@ -106,8 +106,13 @@ internal static class RebarAudit
 
     private static Vector3 P(RevitPoint p) => new(p.X, p.Y, p.Z);
 
-    private static Set SetOf(RevitRebar r, string element, double cover) =>
-        new(element, r.Mark, r.Diameter, r.Stirrup || r.HookAngle != 0, [.. r.Points.Select(P)], P(r.Direction), r.Count, r.Spacing, r.Radius, cover);
+    /// <summary>O conjunto de barras fora de passo (<see cref="RevitRebar.Places"/>) entra barra por barra, cada uma no lugar dela.</summary>
+    private static IEnumerable<Set> SetsOf(RevitRebar r, string element, double cover)
+    {
+        Set Of(IReadOnlyList<RevitPoint> points, int count) =>
+            new(element, r.Mark, r.Diameter, r.Stirrup || r.HookAngle != 0, [.. points.Select(P)], P(r.Direction), count, r.Spacing, r.Radius, cover);
+        return r.Places.Count == 0 ? [Of(r.Points, r.Count)] : r.Places.Prepend(r.Points).Select(points => Of(points, 1));
+    }
 
     private static bool Column(StructuralModel model, Member m) => model.EffectiveDesign(m).Role == MemberRole.Column;
 
