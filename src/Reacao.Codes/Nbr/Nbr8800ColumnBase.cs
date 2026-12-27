@@ -199,7 +199,7 @@ public static class Nbr8800ColumnBase
         if (b.PlateThickness < tmin)
         {
             ok = false;
-            notes.Add("t_p < t_p,min (6.7.1.5-a).");
+            notes.Add("t_p < t_p,min (6.7.1.5-a; placa lisa: 6.7 não conta nervuras, que se verificam pelos elementos finitos da ligação genérica).");
         }
 
         if (dbmin > 0 && b.AnchorDiameter < dbmin)
