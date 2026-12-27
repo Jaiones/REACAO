@@ -18,27 +18,29 @@ public static partial class FoundationDesigner
     /// <paramref name="step"/> com balanços iguais (a − ap = b − bp, a prática que iguala as armaduras nas duas
     /// direções) e h subindo de 5 em 5 cm até ficar rígida (h ≥ (a − ap)/3, 22.6.1), até todas as verificações
     /// atenderem. As barras gravadas mantêm φ e espaçamento, com a quantidade refeita para a nova largura e, se o tirante da nova sapata pedir mais, mais barras do mesmo φ. Não grava
-    /// nada; sapata que já atende volta igual. Sem solução até <paramref name="maxSide"/>, devolve a última tentativa
+    /// nada; o cobrimento abaixo do mínimo em contato com o solo sobe para ele; sapata que já atende volta igual. Sem solução até <paramref name="maxSide"/>, devolve a última tentativa
     /// com <see cref="FootingResize.Ok"/> falso (pede bloco sobre estacas ou outra solução). Com pilarete, os esforços
     /// descem até a sapata como em <see cref="Check"/>.
     /// </summary>
     public static FootingResize Resize(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY,
-        double step = 0.05, double maxSide = 6, (double Height, bool PlateBuried) pedestal = default)
+        double step = 0.05, double maxSide = 6, (double Height, bool PlateBuried) pedestal = default, ConcreteCriteria? criteria = null, bool seismic = false)
     {
         ArgumentNullException.ThrowIfNull(f);
         if (f.Kind != FoundationKind.Footing || f.Columns.Count != 1 || !(step > 0))
             throw new ArgumentException("Redimensiona só sapata isolada de um pilar, com passo maior que zero.");
         var column = f.Columns[0];
         // Sapata flexível sobe h primeiro: sem isso nem chega a ser verificada pelo modelo de bielas.
-        var current = f with { H = Rigid(f.A, f.B, f.H) };
-        var check = Check(current, loadsAt, nodeXY, pedestal: pedestal);
+        // Cobrimento abaixo do mínimo sobe para ele: crescer a sapata não o resolve, e ela ia até o maior lado.
+        var cover = Nbr6118.NominalCover(ConcreteKind.Reinforced, CoverElement.SoilContact, (criteria ?? ConcreteCriteria.Default).Exposure, (criteria ?? ConcreteCriteria.Default).RigorousControl);
+        var current = f with { H = Rigid(f.A, f.B, f.H), Cover = Math.Max(f.Cover, cover) };
+        var check = Check(current, loadsAt, nodeXY, criteria, seismic: seismic, pedestal: pedestal);
         while (Short(check) && current.A + step <= maxSide + 1e-9)
         {
             // Balanço comum: o maior dos dois, mais um passo.
             var overhang = Math.Max(current.A - column.Ap, current.B - column.Bp) + step;
             var (a, b) = (Math.Round(column.Ap + overhang, 6), Math.Round(column.Bp + overhang, 6));
             current = current with { A = a, B = b, H = Rigid(a, b, current.H), Bars = Rebar(current, a, b) };
-            check = Check(current, loadsAt, nodeXY, pedestal: pedestal);
+            check = Check(current, loadsAt, nodeXY, criteria, seismic: seismic, pedestal: pedestal);
         }
 
         // A malha gravada que não cobre o tirante da nova sapata ganha barras (mesmo φ, espaçamento menor).
@@ -51,7 +53,7 @@ public static partial class FoundationDesigner
             if (!more.SequenceEqual(bars))
             {
                 current = current with { Bars = more };
-                check = Check(current, loadsAt, nodeXY, pedestal: pedestal);
+                check = Check(current, loadsAt, nodeXY, criteria, seismic: seismic, pedestal: pedestal);
             }
         }
 

@@ -171,6 +171,19 @@ public sealed partial class ConcreteMemberDesigner
                         t.Straight >= lbHook - 1e-9 || t.Straight + t.Leg >= lbNec - 1e-9)];
             }
 
+            // Primeiro lance: a fundação precisa de altura para ancorar as esperas (22.6.4.1.2 e 22.7.4.1.4). Barra comprimida
+            // ancora reta (9.4.2.1), das malhas ao topo da fundação; o gancho do pé é de montagem. A compressão transversal
+            // que a flexão da sapata dá às barras não é contada, a favor da segurança.
+            var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
+            if (model.Foundations.FirstOrDefault(x => x.Columns.Any(c => c.Node == foot.Id)) is { } f)
+            {
+                var mesh = f.Bars is { Count: > 0 } laid ? laid.GroupBy(x => x.Position.Trim().ToLowerInvariant()).Sum(g => g.Max(x => x.Diameter)) : 0.02;
+                var need = Anchorage.Necessary(bars.Diameter, new ConcreteDesignParameters(f.Fck / 1000), double.IsFinite(required) ? Math.Min(required, bars.Area) : bars.Area, bars.Area);
+                var room = f.H - f.Cover - mesh;
+                checks = [.. checks, new DetailingCheck("ANCORAGEM_FUNDACAO", "Altura da fundação para ancorar as esperas do pilar (barras retas, das malhas ao topo)",
+                    f.Kind == FoundationKind.PileCap ? "22.7.4.1.4 e 9.4.2.5" : "22.6.4.1.2 e 9.4.2.5", need, room, "m", room >= need - 1e-9)];
+            }
+
             return new ConcreteColumnDetail(b, h, cover, bars, stirrups, required, check, checks, lap, circle);
         }
         catch (ArgumentException)

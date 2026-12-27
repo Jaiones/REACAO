@@ -97,6 +97,7 @@
   "foundations.resize": "Ajustar as sapatas que não atendem",
   "foundations.resize.hint": "Sapatas isoladas gravadas, com as reações do último cálculo; nada é gravado até Aplicar.",
   "foundations.resize.row": "Sapata {0}: {1} → {2}",
+  "foundations.resize.cover": "; cobrimento {0} → {1} cm",
   "foundations.resize.none": "Nenhuma sapata isolada gravada deixa de atender.",
   "foundations.resize.apply": "Aplicar o ajuste",
   "foundations.generate": "Gerar sapatas em todos os apoios",

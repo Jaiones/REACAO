@@ -115,11 +115,40 @@ public class FoundationDesignerTests
     }
 
     [Fact]
-    public void FlexibleFootingIsNotChecked()
+    public void FlexibleFootingIsCheckedAsASlab()
     {
-        var r = FoundationDesigner.Footing(1, Footing with { H = 0.4 }, [new("ELU", true, 1400)]);
-        Assert.Equal(CheckStatus.NotChecked, r.Status);
-        Assert.Contains(r.Notes, n => n.Id == "SAPATA_FLEXIVEL");
+        // NBR 6118:2023, 22.6.2.3, à mão. Pilar 100 × 20 e sapata 300 × 220 × 60 com Nd = 2240 kN e d = 55 cm em C25, dados do exemplo 5 de Bastos ("Sapatas de
+        // fundação", UNESP, 2023): (300 − 100)/3 = 66,7 cm > 60, flexível. p = 2240/6,6 = 339,4 kPa. O balanço de 1,00 m é menor que
+        // 2d = 1,10 e limita o contorno: u = 2·1,2 + 2π·1 = 8,683 m, FSd,red = 2240 − 339,4·(0,2 + 2,4 + π) = 291 kN (iguais aos do exemplo).
+        var f = new FootingData(3.0, 2.2, 0.60, 1.0, 0.2, 0.04, 25, 300) { Weight = 0 };
+        Assert.Equal(0.55, f.D, 9);
+        var r = FoundationDesigner.Footing(1, f, [new("ELS", false, 1600), new("ELU", true, 2240)]);
+        // A cortante na largura toda passa 4 % com a carga do exemplo, que a toma por áreas de influência; com 2000 kN tudo atende.
+        Assert.InRange(r.Checks.Single(k => k.Id == "CORTANTE_SAPATA").Utilization, 1.0, 1.06);
+        Assert.Equal(CheckStatus.Ok, FoundationDesigner.Footing(1, f, [new("ELS", false, 1600), new("ELU", true, 2000)]).Status);
+        Assert.Equal(CriteriaIssueKind.Note, r.Notes.Single(n => n.Id == "SAPATA_FLEXIVEL").Kind);
+        double Value(string check, string name) => r.Checks.Single(k => k.Id == check).Trail.Symbols.Single(s => s.Name == name).Value;
+        // Md,a = 339,4·2,2·(1 + 0,15)²/2 = 493,7; Md,b = 339,4·3·(1 + 0,03)²/2 = 540,1 kN·m.
+        Assert.Equal(493.7, Value("FLEXAO_SAPATA", "Md,a"), 0.1);
+        Assert.Equal(540.1, Value("FLEXAO_SAPATA", "Md,b"), 0.1);
+        // Cortante a d/2: 339,4·2,2·(1 − 0,275) = 541,3 kN. VRd1 = 0,25·1,282 MPa·1,05·(1,2 + 40·As/(bw·d))·2,2·0,55.
+        Assert.Equal(541.3, Value("CORTANTE_SAPATA", "VSd,a"), 0.1);
+        Assert.Equal(0.25 * 1282.4 * 1.05 * (1.2 + 40 * Value("FLEXAO_SAPATA", "As,a") / 1e4 / (2.2 * 0.55)) * 2.2 * 0.55, Value("CORTANTE_SAPATA", "VRd1,a"), 0.5);
+
+        // Punção: nenhum contorno até o de 1 m passa do que governa, e o de 1 m tem a força do exemplo.
+        var (s, u, force) = (Value("PUNCAO_SAPATA", "s"), Value("PUNCAO_SAPATA", "u"), Value("PUNCAO_SAPATA", "FSd,red"));
+        Assert.InRange(s, 0, 1);
+        Assert.Equal(2.4 + 2 * Math.PI * s, u, 9);
+        Assert.Equal(2240 - 2240 / 6.6 * (0.2 + 2.4 * s + Math.PI * s * s), force, 6);
+        var atEdge = 291.4 / (8.683 * 0.55) / (1000 * 0.13 * (1 + Math.Sqrt(0.20 / 0.55)) * Math.Cbrt(100 * Math.Sqrt(Value("FLEXAO_SAPATA", "As,a") / 1e4 / (2.2 * 0.55)
+            * Value("FLEXAO_SAPATA", "As,b") / 1e4 / (3 * 0.55)) * 25) * 1.1);
+        Assert.True(r.Checks.Single(k => k.Id == "PUNCAO_SAPATA").Utilization >= atEdge - 1e-3);
+
+        // Fina demais: a punção reprova. Piramidal ou com o pilar tracionado: segue sem verificação.
+        Assert.True(FoundationDesigner.Footing(1, f with { H = 0.30 }, [new("ELS", false, 1600), new("ELU", true, 2240)]).Checks.Single(k => k.Id == "PUNCAO_SAPATA").Utilization > 1);
+        Assert.Equal(CheckStatus.NotChecked, FoundationDesigner.Footing(1, f with { Sloped = true }, [new("ELS", false, 1600), new("ELU", true, 2240)]).Status);
+        Assert.Contains(FoundationDesigner.Footing(1, f with { Weight = 300 }, [new("ELS", false, 1600), new("ELU", true, 2240), new("ELU 2", true, -50)]).Notes,
+            n => n.Id == "SAPATA_FLEXIVEL" && n.Kind == CriteriaIssueKind.Error);
     }
 
     [Fact]

@@ -82,11 +82,12 @@ public static class FoundationChecks
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(set);
         var forces = new ResultDesignForces(set);
+        var (criteria, seismic) = (Criteria(model.DesignCriteria), HasSeismic(model));
         return model.Foundations.Where(f => f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && f.SoilPressure is not null)
             .OrderBy(f => f.Id)
             .Select(f => (f, loads: Loads(model, f, set, forces)))
-            .Where(x => FoundationDesigner.Check(x.f, x.loads, XY(model), pedestal: x.f.Pedestal(model)).Status == CheckStatus.Fails)
-            .Select(x => FoundationDesigner.Resize(x.f, x.loads, XY(model), pedestal: x.f.Pedestal(model)))
+            .Where(x => FoundationDesigner.Check(x.f, x.loads, XY(model), criteria, seismic: seismic, pedestal: x.f.Pedestal(model)).Status == CheckStatus.Fails)
+            .Select(x => FoundationDesigner.Resize(x.f, x.loads, XY(model), pedestal: x.f.Pedestal(model), criteria: criteria, seismic: seismic))
             .ToList();
     }
 

@@ -56,6 +56,9 @@ public sealed record FootingData(double A, double B, double H, double Ap, double
     /// aba que descola não pode contar com a tração do concreto.
     /// </summary>
     public bool PlainConcreteAllowed { get; init; } = true;
+
+    /// <summary>Piramidal: a altura cai da face do pilar para a borda, e a flexível não é verificada assim.</summary>
+    public bool Sloped { get; init; }
 }
 
 /// <summary>Bloco rígido com n estacas iguais em polígono regular e pilar centrado. Dimensões em m, cargas em kN.</summary>
@@ -197,9 +200,11 @@ public static partial class FoundationDesigner
         var notes = new List<CriteriaIssue>();
         if (!(f.A > f.Ap && f.B > f.Bp && f.Ap > 0 && f.Bp > 0 && f.D > 0 && f.AllowableSoilPressure > 0 && f.FckMPa is >= 20 and <= 90))
             return new(nodeId, null, [], [new(CriteriaIssueKind.Error, "DADOS_INVALIDOS", "Confira a > ap, b > bp, d > 0, σadm > 0 e fck de 20 a 90 MPa.")]);
-        if (!SpreadFooting.IsRigid(f.A, f.B, f.Ap, f.Bp, f.H))
-            notes.Add(new(CriteriaIssueKind.Error, "SAPATA_FLEXIVEL",
-                "Sapata flexível (h < (a − ap)/3): o modelo de bielas não vale; aumente h ou verifique por flexão e punção (22.6.1).", Norm with { Item = "22.6.1" }));
+        var flexible = !SpreadFooting.IsRigid(f.A, f.B, f.Ap, f.Bp, f.H);
+        if (flexible)
+            notes.Add(f.Sloped || loads.Any(l => l.Ultimate && l.N < 0)
+                ? new(CriteriaIssueKind.Error, "SAPATA_FLEXIVEL", $"Sapata flexível (h < (a − ap)/3) {(f.Sloped ? "piramidal" : "com o pilar tracionado")}: caso não verificado; aumente h até ficar rígida (22.6.1).", Norm with { Item = "22.6.1" })
+                : new(CriteriaIssueKind.Note, "SAPATA_FLEXIVEL", "Sapata flexível (h < (a − ap)/3): verificada como laje, por flexão, força cortante e punção (22.6.2.3).", Norm with { Item = "22.6.2.3" }));
         var concrete = new ConcreteDesignParameters(f.FckMPa);
 
         // Solo com o peso da sapata; combinação que traciona a base inteira (N + W ≤ 0) dá aproveitamento infinito.
@@ -233,15 +238,19 @@ public static partial class FoundationDesigner
         var standing = ultimate.Where(l => Eccentricity(f, l) < 1).ToList();
         if (ultimate.Count == 0)
             notes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
+        else if (standing.Count > 0 && flexible)
+        {
+            if (!f.Sloped)
+                foreach (var kind in standing.SelectMany(l => FlexibleFooting(f, l, Equivalent(l), concrete)).GroupBy(k => k.Id))
+                    checks.Add(Worst(kind));
+        }
         else if (standing.Count > 0)
             checks.Add(Worst(standing.Select(l =>
             {
                 // Com momento, toma-se a pressão máxima em toda a base: Nd,eq = σmáx·a·b (a favor da segurança). O peso da
                 // sapata (0,9·W, favorável) segura a base no chão e desce direto ao solo: entra no equilíbrio e sai da
                 // pressão que chega às bielas. Sem ele, o pilar leve de galpão com vento "tombava" sempre.
-                var (ma, mb) = l.AtBase(f.H);
-                var w = 0.9 * f.Weight;
-                var ndEq = Math.Max(l.N, SpreadFooting.SoilPressureBiaxial(l.N + w, ma, mb, f.A, f.B)!.Value.Max * f.A * f.B - w);
+                var ndEq = Equivalent(l);
                 var (tauSd, tauRd2) = SpreadFooting.ColumnFaceShear(ndEq, f.A, f.B, f.Ap, f.Bp, f.D, concrete);
                 var ta = SpreadFooting.Tie(ndEq, f.A, f.Ap, f.D);
                 var tb = SpreadFooting.Tie(ndEq, f.B, f.Bp, f.D);
@@ -310,7 +319,7 @@ public static partial class FoundationDesigner
         // invertida, com o peso para baixo e o pilar puxando para cima. Mesmo modelo de bielas com |Nd|: compressão junto
         // ao pilar e tirantes na face de cima (22.6.2.2 e 22.6.3). Antes essas combinações ficavam sem verificação.
         var pulled = loads.Where(l => l.Ultimate && l.N < 0 && -l.N <= 0.9 * f.Weight).ToList();
-        if (pulled.Count > 0)
+        if (pulled.Count > 0 && !flexible)
             checks.Add(Worst(pulled.Select(l =>
             {
                 var nt = -l.N;
@@ -331,6 +340,13 @@ public static partial class FoundationDesigner
         if (f.SoilFriction is { } mu && Sliding(loads, f.Weight, mu) is { } sliding)
             checks.Add(sliding);
         return WithSliding(new(nodeId, null, checks, notes), loads);
+
+        double Equivalent(FoundationLoad l)
+        {
+            var (ma, mb) = l.AtBase(f.H);
+            var w = 0.9 * f.Weight;
+            return Math.Max(l.N, SpreadFooting.SoilPressureBiaxial(l.N + w, ma, mb, f.A, f.B)!.Value.Max * f.A * f.B - w);
+        }
     }
 
     /// <summary>

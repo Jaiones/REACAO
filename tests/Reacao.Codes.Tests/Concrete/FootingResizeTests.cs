@@ -34,6 +34,17 @@ public class FootingResizeTests
     }
 
     [Fact]
+    public void ShortCoverIsRaisedInsteadOfGrowingTheFooting()
+    {
+        // Sapata que atende ao solo com folga e tem cobrimento de 2,5 cm: antes crescia até 6 m sem resolver.
+        var f = new Foundation(1, FoundationKind.Footing, [new(1, 0.4, 0.4)], 2.2, 2.2, 0.7, 0.025, 30_000) { SoilPressure = 300 };
+        var r = FoundationDesigner.Resize(f, _ => Loads, _ => (0, 0));
+        Assert.True(r.Ok);
+        Assert.Equal((2.2, 2.2, 0.7), (r.After.A, r.After.B, r.After.H));
+        Assert.Equal(Nbr6118.NominalCover(ConcreteKind.Reinforced, CoverElement.SoilContact, ConcreteCriteria.Default.Exposure), r.After.Cover);
+    }
+
+    [Fact]
     public void ResizedFootingStaysRigid()
     {
         // σadm = 100: a² ≥ (1200 + W)/100 pede a ≈ 3,6 m; h sobe para (a − 0,4)/3 em múltiplo de 5 cm.

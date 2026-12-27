@@ -129,6 +129,28 @@ public class ColumnRebarsTests
         Assert.Equal(-0.5 + 0.0725 + 0.05, ties.Points[0].Z, 9);
     }
 
+    [Theory]
+    [InlineData(0.25, false)]
+    [InlineData(0.60, true)]
+    public void Foundation_height_has_to_anchor_the_column_starters(double height, bool ok)
+    {
+        // NBR 6118:2023, 22.6.4.1.2 com 9.4.2.4 e 9.4.2.5, à mão: φ12 em C25, fctm = 0,3·25^(2/3) = 2,565 MPa, fbd = 2,25·0,7·2,565/1,4 = 2,886 MPa,
+        // ℓb = (12/4)·(434,8/2,886) = 452 mm; ℓb,nec = ℓb·As,calc/As,ef ≥ máx(0,3·452; 120; 100) = 136 mm.
+        // Reta disponível: h − 5 cm de cobrimento − 12,5 mm − 10 mm das malhas.
+        var model = Model(new RectangleSection(0.20, 0.40).ToCoreSection());
+        model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(1, 0.2, 0.4)], 2.0, 1.5, height, 0.05, 25_000)
+        {
+            SoilPressure = 300, Bars = [new FoundationBars("a", 0.0125, 8), new FoundationBars("b", 0.010, 10)],
+        }];
+        var detail = ConcreteMemberDesigner.DetailColumn(model, 1, new Forces(), new Reacao.Codes.Concrete.Detailing.AdoptedBars(6, 0.012))!;
+        var check = detail.Checks.Single(x => x.Id == "ANCORAGEM_FUNDACAO");
+        Assert.Equal(Math.Max(0.4519 * Math.Min(1, detail.RequiredArea / detail.Bars.Area), 0.3 * 0.4519), check.Required, 3);
+        Assert.Equal(height - 0.0725, check.Provided, 9);
+        Assert.Equal(ok, check.Ok);
+        // Sem fundação no pé, nada a conferir.
+        Assert.DoesNotContain(ConcreteMemberDesigner.DetailColumn(Model(new RectangleSection(0.20, 0.40).ToCoreSection()), 1, new Forces())!.Checks, x => x.Id == "ANCORAGEM_FUNDACAO");
+    }
+
     [Fact]
     public void Pile_cap_ties_sit_in_strips_over_the_piles()
     {
