@@ -36,6 +36,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Biela junto à estaca do bloco com a área no nível da armadura (<see cref="ConcreteCriteriaKeys.PileStrutSpread"/>).</summary>
     public bool PileStrutSpread { get; init; }
 
+    /// <summary>TRRF em minutos (<see cref="ConcreteCriteriaKeys.FireMinutes"/>); nulo = incêndio não verificado.</summary>
+    public int? FireMinutes { get; init; }
+
     /// <summary>Bitolas das lajes, m, em ordem crescente (<see cref="ConcreteCriteriaKeys.SlabBarDiameters"/>).</summary>
     public IReadOnlyList<double> SlabBarDiameters { get; init; } = Detailing.SlabDetailing.Standard;
 
@@ -205,6 +208,12 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             };
         if (options.TryGetValue(ConcreteCriteriaKeys.PileStrutSpread, out var ps))
             c = c with { PileStrutSpread = ps == "true" };
+        if (options.TryGetValue(ConcreteCriteriaKeys.FireMinutes, out var fire))
+            c = c with
+            {
+                FireMinutes = Fire.FireDesign.Times.Cast<int?>().FirstOrDefault(t => t == Number(ConcreteCriteriaKeys.FireMinutes, fire))
+                    ?? throw new FormatException($"\"{ConcreteCriteriaKeys.FireMinutes}\" deve ser 30, 60, 90, 120 ou 180 minutos (NBR 15200)."),
+            };
         if (options.TryGetValue(ConcreteCriteriaKeys.WindSoilIncrease, out var w))
         {
             var percent = Number(ConcreteCriteriaKeys.WindSoilIncrease, w);

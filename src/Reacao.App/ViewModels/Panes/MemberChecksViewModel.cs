@@ -232,6 +232,11 @@ public sealed partial class MemberChecksViewModel : Document
             _slabStatus = SlabStatus(slabs, ribbed, punching, deck, service, prestress);
             if (IsConcrete)
             {
+                var fire = await Task.Run(() => SlabChecks.Fire(model, slabs, ribbed));
+                if (run != _run)
+                    return;
+                FillFire(fire);
+                _slabStatus = [.. _slabStatus, .. FireStatus(fire)];
                 var (ultimate, cracking) = await Task.Run(() => (SlabChecks.PrestressedUltimate(model, set), SlabChecks.PrestressedCracking(model, set)));
                 if (run != _run)
                     return;

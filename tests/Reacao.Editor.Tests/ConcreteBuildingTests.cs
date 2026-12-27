@@ -21,9 +21,19 @@ public sealed class ConcreteBuildingTests
 {
     private const double A = 4, H = 3, Q = 5, Gamma = 1.4;
 
-    private static StructuralModel Building()
+    private static StructuralModel Building(string? fireMinutes = null)
     {
         var m = new StructuralModel();
+        CriterionLink? Link(MemberRole role)
+        {
+            if (fireMinutes is null)
+                return null;
+            var name = $"Concreto {role}";
+            m.SetDesignCriterion(new DesignCriterion(name, MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = role })
+            { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.FireMinutes] = fireMinutes } });
+            return new CriterionLink(name);
+        }
+
         var c30 = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
         var corners = new[] { (0.0, 0.0), (A, 0.0), (A, A), (0.0, A) };
         for (var i = 0; i < 4; i++)
@@ -32,12 +42,12 @@ public sealed class ConcreteBuildingTests
             m.AddSupport(Support.Fixed(m.AddNode(i + 1, x, y, 0)));
             m.AddNode(i + 5, x, y, H);
             m.AddMember(new Member(i + 1, m.GetNode(i + 1), m.GetNode(i + 5), new RectangleSection(0.20, 0.20).ToCoreSection(), c30)
-                { Design = new MemberDesign { Role = MemberRole.Column } });
+                { Design = new MemberDesign { Role = MemberRole.Column }, Criterion = Link(MemberRole.Column) });
         }
 
         for (var i = 0; i < 4; i++)
             m.AddMember(new Member(i + 5, m.GetNode(i + 5), m.GetNode((i + 1) % 4 + 5), new RectangleSection(0.15, 0.40).ToCoreSection(), c30)
-                { Design = new MemberDesign { Role = MemberRole.Beam } });
+                { Design = new MemberDesign { Role = MemberRole.Beam }, Criterion = Link(MemberRole.Beam) });
 
         m.SetPlate(new Plate(1, [.. corners.Select(p => new Vector3(p.Item1, p.Item2, H))], 0.10, c30, 0.5) { Name = "L1", LocalAxisX = new Vector3(1, 0, 0) });
         var q = new LoadCase("Q");
@@ -84,5 +94,35 @@ public sealed class ConcreteBuildingTests
         Assert.Equal(4, report.Fundacoes.Count);
         Assert.All(report.Fundacoes, r => Assert.NotEmpty(r.Verificacoes!));
         Assert.All(report.Fundacoes, r => Assert.All(r.Verificacoes!, v => Assert.True(v.Atende, $"sapata {r.Fundacao}: {v.Verificacao} {v.Aproveitamento}")));
+    }
+
+    [Fact]
+    public void Fire_time_in_the_criterion_checks_beams_columns_and_the_slab_by_its_supports()
+    {
+        // NBR 15200:2012, 8.2: laje quadrada sobre quatro vigas, h = 10 cm atende até 90 min (h mínimo 100) e não a 120 (120).
+        StructuralModel With(string minutes, Action<StructuralModel>? change = null)
+        {
+            var m = Building(minutes);
+            change?.Invoke(m);
+            return m;
+        }
+
+        SlabFireRow Slab(StructuralModel m, ResultSet set) => SlabChecks.Fire(m, SlabChecks.Flexure(m, set), SlabChecks.Ribbed(m, set)).First(r => r.Plate == 1);
+        var m90 = With("90");
+        var set = AnalysisRunner.Run(ModelBridge.FromModel(m90), 1, TestContext.Current.CancellationToken);
+        var row = Slab(m90, set);
+        Assert.True(row.Ok, row.Error);
+        Assert.Equal(("duas direções, ly/lx 1,00", 0.100, 0.015), (row.Kind, row.HeightNeeded, row.C1Needed));
+        Assert.False(Slab(With("120"), set).Ok);
+        Assert.Empty(SlabChecks.Fire(Building(), [], []));
+
+        // Laje vizinha pela borda: contínua. Sem uma das vigas: bordas sem apoio, tabela de uma direção (30 mm em 90 min).
+        var c30 = m90.Plates.Single().Material;
+        Assert.Equal("contínua", Slab(With("90", m => m.SetPlate(new Plate(2, [new(A, 0, H), new(2 * A, 0, H), new(2 * A, A, H), new(A, A, H)], 0.10, c30, 0.5))), set).Kind);
+        Assert.Equal(0.030, Slab(With("90", m => m.RemoveMember(5)), set).C1Needed);
+
+        // As barras: todo pilar e toda viga com a verificação ou com a pendência, nunca em silêncio.
+        var checks = new ConcreteMemberDesigner().Check(m90, new ResultDesignForces(set), cancellationToken: TestContext.Current.CancellationToken);
+        Assert.All(checks, c => Assert.True(c.Checks.Any(k => k.Id == "INCENDIO") || c.Notes.Any(n => n.Id == Reacao.Codes.Design.PendingChecks.Fire)));
     }
 }

@@ -15,7 +15,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 
 | Peça | Estado-limite | O que refazer |
 |---|---|---|
-| Todas | Resistência ao fogo (NBR 15200) | Nada é verificado. Os cobrimentos e dimensões mínimas do método tabular podem ser menores que os da 6118. Proposta: pendência quando o critério do projeto tiver TRRF informado. |
+| Todas | Resistência ao fogo (NBR 15200) | Verificada quando o critério do projeto tem o TRRF; sem ele, nada é dito. Alcance e o que fica pendente em `docs/limitacoes.md` ("situação de incêndio"). |
 
 ## Viga
 
@@ -53,7 +53,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Armadura mínima e máxima | 17.3.5.3 | verificado (máxima 4 % Ac com emenda) |
 | Pilar sobre viga | — | pendência `PILAR_SOBRE_VIGA` |
 | Fissuração e flecha | 17.3 | não se aplica: peça comprimida; o deslocamento horizontal da estrutura é conferido no resultado do Motor |
-| Fogo | NBR 15200 | não verificado (ver o quadro do início) |
+| Fogo | NBR 15200, 8.2 e 8.3 | verificado com o TRRF no critério (`INCENDIO`); fora do método, pendência `INCENDIO_NAO_VERIFICADO` |
 
 ## Laje maciça
 

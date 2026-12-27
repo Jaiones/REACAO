@@ -225,7 +225,7 @@ public sealed class ConcreteModuleTests : IDisposable
         (vm.SlabDeflection, vm.SlabWallDeflection, vm.SlabCriticalSection) = ("300", "500", true);
         vm.LongTermAge = "4";
         (vm.StockLength, vm.SlabNegativeReach, vm.SlabEdgeReach) = ("11", "0.3", "0.22");
-        vm.SlabCrackingMoment = "0.67";
+        (vm.SlabCrackingMoment, vm.FireMinutes) = ("0.67", "90");
         vm.SlabTwist = "0.6";
         vm.SlabHinged = true;
         (vm.FixedCreep, vm.Camber, vm.SlabCamber, vm.StrutAngle, vm.Redistribution) = ("1.6", true, true, "35", "0.85");
@@ -248,6 +248,7 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.All(model.Plates, p => Assert.Equal((0.6, true), (p.TwistFactor, p.Hinged)));
         Assert.True(ConcreteCriteria.ForSlabs(model) is { FixedCreep: 1.6, SlabCamber: true, SlabCrackingMoment: 0.67, SlabNegativeReach: 0.3, SlabEdgeReach: 0.22 });
         Assert.Equal((true, false), (beam.Camber, column.Camber));
+        Assert.Equal((90, 90, 90), (beam.FireMinutes, column.FireMinutes, ConcreteCriteria.ForSlabs(model).FireMinutes));
         Assert.Equal((11, 12), (beam.StockLength, column.StockLength));
         Assert.Equal((35, null, 0.85, 1), (beam.StrutAngle, column.StrutAngle, beam.Redistribution, column.Redistribution));
         Assert.Equal([0.010, 0.0125], beam.BarDiameters);
@@ -268,7 +269,7 @@ public sealed class ConcreteModuleTests : IDisposable
         if (!string.IsNullOrEmpty(shots))
         {
             var view = new ConcreteModuleView { DataContext = vm };
-            var w = new Avalonia.Controls.Window { Width = 1000, Height = 620, Content = view };
+            var w = new Avalonia.Controls.Window { Width = 1000, Height = 760, Content = view };
             w.Show();
             var tabs = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(view).OfType<Avalonia.Controls.TabControl>().Last();
             for (var i = 0; i < 5; i++)
