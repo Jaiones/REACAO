@@ -216,7 +216,7 @@ public static class BeamDetailing
 
         // Estribos: Asw/s, diâmetro de 5 mm a bw/10 e espaçamento máximo (18.3.3.2).
         // Com torção, o ramo externo leva a parte dele da cortante e o A90 inteiro (17.7.2.3): na soma dos ramos, um A90 por ramo.
-        var hoops = shear.AswPerS + stirrups.Legs * torsion.A90PerS;
+        var hoops = shear.Hoops(stirrups.Legs, torsion.A90PerS);
         checks.Add(new("ESTRIBOS", $"Estribos adotados cobrem Asw/s (modelo {(strutAngle is null ? "I" : "II")}, já com a mínima){(twisted ? " e a torção em cada ramo" : "")}",
             twisted ? "17.4.2.2, 17.4.1.1.1 e 17.7.2.3" : "17.4.2.2 e 17.4.1.1.1",
             hoops * 1e4, stirrups.AreaPerLength * 1e4, "cm²/m", stirrups.AreaPerLength >= hoops - 1e-12));

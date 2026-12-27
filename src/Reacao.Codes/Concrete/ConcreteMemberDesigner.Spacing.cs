@@ -16,8 +16,89 @@ public sealed record SpacingIssue(int Member, string Mark, int OtherMember, stri
         $"Barras {Mark} e {(OtherMember == Member ? OtherMark : $"{OtherMark} da peça {OtherMember}")} com {Clear * 1000:0.#} mm livres entre faces (mínimo {Required * 1000:0.#} mm) a partir de x = {X:0.00} m, por {Length:0.00} m: confira a montagem.");
 }
 
+/// <summary>
+/// Barra <paramref name="Mark"/> da viga <paramref name="Member"/> no lugar da <paramref name="OtherMark"/> da peça
+/// <paramref name="OtherMember"/>: as duas se cruzam e entram <paramref name="Overlap"/> (m) uma na outra.
+/// </summary>
+public sealed record BarClash(int Member, string Mark, int OtherMember, string OtherMark, double Overlap);
+
 public sealed partial class ConcreteMemberDesigner
 {
+    // Cruzamento que a amarração da armação já absorve, sem aviso (m).
+    private const double TiedOverlap = 0.003;
+
+    /// <summary>
+    /// Barras longitudinais das vigas que ocupam o lugar de outra (do pilar, de outra viga ou da própria), com as dobras em
+    /// arco. <see cref="SpacingIssues(StructuralModel, IDesignForces, CancellationToken)"/> só olha as paralelas; aqui entram
+    /// as que se cruzam nos nós. Pilar com pilar fica de fora (a emenda encosta por desenho). Um registro por par de barras.
+    /// </summary>
+    public static IReadOnlyList<BarClash> BarClashes(StructuralModel model, IDesignForces forces)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        // Em ordem: com barras empatadas, a chegada das threads trocava qual par sai como o maior no memorial.
+        var segs = model.Members.Where(m => IsConcrete(m.Material)).AsParallel().AsOrdered().SelectMany(m =>
+        {
+            var column = model.EffectiveDesign(m).Role == MemberRole.Column;
+            MemberRebars? r;
+            try { r = column ? ColumnRebars(model, m.Id, forces) : BeamRebars(model, m.Id, forces); }
+            catch (ArgumentException) { r = null; } // peça sem solução já sai recusada na verificação
+            return (r?.Bars ?? []).Where(b => b.Kind == RebarKind.Longitudinal).SelectMany((b, bar) => Bent(b) is var p
+                ? p.Zip(p.Skip(1), (from, to) => (m.Id, Column: column, Bar: bar, b.Mark, b.Diameter, A: from, B: to)) : []);
+        }).AsSequential().OrderBy(s => Math.Min(s.A.X, s.B.X)).ToList();
+        var found = new Dictionary<(int, int, int, int), BarClash>();
+        for (var i = 0; i < segs.Count; i++)
+        {
+            var a = segs[i];
+            var (aLo, aHi) = (Min(a.A, a.B), Max(a.A, a.B));
+            for (var j = i + 1; j < segs.Count; j++)
+            {
+                var b = segs[j];
+                var (bLo, bHi) = (Min(b.A, b.B), Max(b.A, b.B));
+                var reach = (a.Diameter + b.Diameter) / 2;
+                if (bLo.X > aHi.X + 0.04)
+                    break;
+                if (a.Column && b.Column || a.Id == b.Id && a.Bar == b.Bar
+                    || bLo.Y > aHi.Y + reach || aLo.Y > bHi.Y + reach || bLo.Z > aHi.Z + reach || aLo.Z > bHi.Z + reach)
+                    continue;
+                var overlap = reach - SegmentDistance(a.A, a.B, b.A, b.B);
+                if (overlap <= TiedOverlap)
+                    continue;
+                // A viga vem antes do pilar, e a de número menor antes da outra.
+                var (x, y) = a.Column || !b.Column && (b.Id, b.Bar).CompareTo((a.Id, a.Bar)) < 0 ? (b, a) : (a, b);
+                var key = (x.Id, x.Bar, y.Id, y.Bar);
+                if (!found.TryGetValue(key, out var known) || known.Overlap < overlap)
+                    found[key] = new(x.Id, x.Mark, y.Id, y.Mark, overlap);
+            }
+        }
+
+        return [.. found.Values.OrderBy(c => c.Member).ThenByDescending(c => c.Overlap)];
+    }
+
+    // Eixo da barra com as dobras em arco (dois trechos por dobra): no vértice da polilinha a barra não passa.
+    private static List<Vector3> Bent(RebarPlacement bar)
+    {
+        var (p, radius) = (bar.Points, (bar.BendDiameter + bar.Diameter) / 2);
+        var points = new List<Vector3> { p[0] };
+        for (var i = 1; i < p.Count - 1; i++)
+        {
+            var (before, after) = (p[i - 1] - p[i], p[i + 1] - p[i]);
+            var (u, v) = (before.Normalized(), after.Normalized());
+            var half = Math.Acos(Math.Clamp(Vector3.Dot(u, v), -1, 1)) / 2;
+            if (half > 1.5)
+            {
+                points.Add(p[i]);
+                continue;
+            }
+
+            var cut = Math.Min(radius / Math.Tan(half), 0.5 * Math.Min(before.Length, after.Length));
+            var r = cut * Math.Tan(half);
+            points.AddRange([p[i] + u * cut, p[i] + (u + v).Normalized() * (r / Math.Sin(half) - r), p[i] + v * cut]);
+        }
+
+        points.Add(p[^1]);
+        return points;
+    }
+
     /// <summary>
     /// Barras longitudinais paralelas do detalhamento automático (vigas e pilares de concreto) que ficam a menos do
     /// espaçamento livre de 18.3.2.2 por pelo menos 10 cm: horizontal max(20 mm, φ, 1,2·d_máx); vertical (camadas da viga)
@@ -49,10 +130,16 @@ public sealed partial class ConcreteMemberDesigner
     /// <summary>
     /// <see cref="WithSpacing"/> e as ancoragens no pilar de extremidade que o detalhamento da viga não fecha
     /// (ANCORAGEM_APOIO e ANCORAGEM_APOIO_SUPERIOR), que reprovam a viga: antes só a tela de detalhamento as mostrava.
+    /// As barras que se cruzam no nó (<see cref="BarClashes"/>) saem numa nota, que não é pendência: afastam-se na montagem.
     /// </summary>
-    public static IReadOnlyList<MemberCheckResult> WithDetailing(IReadOnlyList<MemberCheckResult> results, StructuralModel model, IDesignForces forces, IEnumerable<SpacingIssue> issues) =>
-        [.. WithSpacing(results, issues).AsParallel().AsOrdered().Select(r =>
+    public static IReadOnlyList<MemberCheckResult> WithDetailing(IReadOnlyList<MemberCheckResult> results, StructuralModel model, IDesignForces forces, IEnumerable<SpacingIssue> issues)
+    {
+        var clashes = BarClashes(model, forces).ToLookup(c => c.Member);
+        return [.. WithSpacing(results, issues).AsParallel().AsOrdered().Select(r =>
         {
+            if (clashes[r.MemberId].MaxBy(c => c.Overlap) is { } worst)
+                r = r with { Notes = [.. r.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "BARRAS_CRUZADAS", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                    $"{clashes[r.MemberId].Count()} cruzamento(s) de barras no detalhamento automático, a afastar na montagem; o maior: {worst.Mark} com {(worst.OtherMember == r.MemberId ? worst.OtherMark : $"{worst.OtherMark} da peça {worst.OtherMember}")}, {worst.Overlap * 1000:0} mm."))] };
             if (r.Checks.Count == 0 || model.FindMember(r.MemberId) is not { } m || !IsConcrete(m.Material) || model.EffectiveDesign(m).Role == MemberRole.Column
                 || SavedBeamDetail(model, r.MemberId, forces) is not { } d)
                 return r;
@@ -65,6 +152,7 @@ public sealed partial class ConcreteMemberDesigner
                         { Forces = at.Forces })],
             };
         })];
+    }
 
     /// <summary>Os mesmos avisos só da viga <paramref name="memberId"/>, contra as peças de concreto que tocam os nós dela.</summary>
     public static IReadOnlyList<SpacingIssue> SpacingIssues(StructuralModel model, IDesignForces forces, int memberId)
@@ -79,7 +167,7 @@ public sealed partial class ConcreteMemberDesigner
 
     private static IReadOnlyList<SpacingIssue> SpacingIssues(StructuralModel model, IDesignForces forces, List<Member> members, CancellationToken cancellationToken)
     {
-        var segs = members.AsParallel().WithCancellation(cancellationToken).SelectMany(m =>
+        var segs = members.AsParallel().AsOrdered().WithCancellation(cancellationToken).SelectMany(m =>
         {
             var column = model.EffectiveDesign(m).Role == MemberRole.Column;
             MemberRebars? r;

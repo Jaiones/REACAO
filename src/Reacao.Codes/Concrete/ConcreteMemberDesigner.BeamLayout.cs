@@ -130,7 +130,7 @@ public sealed partial class ConcreteMemberDesigner
                 && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Beam && !Inner(o)
                 && Math.Abs(Vector3.Dot((o.EndPoint - o.StartPoint).Normalized(), ex)) < 0.5)
             .SelectMany(o => RunMembers(model, o, anyWidth: true)).Distinct().ToList();
-        var crossing = (members.Any(Inner) ? others : []).SelectMany(id => BeamRebars(model, id, forces)?.Bars.Where(r => r.Kind == RebarKind.Longitudinal) ?? [])
+        var crossing = (members.Any(Inner) ? others : []).SelectMany(id => MainRebars(model, model.GetMember(id), forces))
             .SelectMany(r => r.Points.Select(InRun).ToList() is var p ? p.Zip(p.Skip(1), (a, b) => (A: a, B: b, Phi: r.Diameter)) : []).ToList();
         columns.AddRange(crossing.Where(c => Math.Abs(c.B.Z - c.A.Z) > 0.9 * (c.B - c.A).Length).Select(c => c.A.Z <= c.B.Z ? (c.A, c.B, c.Phi) : (c.B, c.A, c.Phi)));
         crossing.RemoveAll(c => Math.Abs(c.B.Y - c.A.Y) < 0.9 * (c.B - c.A).Length);

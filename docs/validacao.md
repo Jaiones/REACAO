@@ -691,6 +691,29 @@ A. C. F. B. Pinheiro, *Estruturas metálicas: cálculos, detalhes, exercícios e
 
 A comparação achou a esbeltez de 2L em Z e pelos vértices medida nos eixos geométricos (128 em vez de 190 no montante de 2L 31,75), corrigida; a compressão já usava o eixo principal.
 
+## Nona rodada: cursos de Araújo (27/12/2026)
+
+J. M. de Araújo, Editora Dunas: *Curso de Concreto Armado*, 4ª ed., 2014, vol. 1 e 2, e *Programas para Dimensionamento e Verificação de Concreto Armado*, 1ª ed., 2018, todos pela NBR 6118:2014. Teste `CursoAraujoTests`. Esses três livros não trazem fundações.
+
+| Item | Livro | Reação | Motivo da diferença |
+|---|---|---|---|
+| Flexão, retangular 15 × 40, C20, M_k 70 (*Programas*, p. 27) | 7,46 + 2,04 cm² | igual | |
+| Flexão, T, C20, M_k 178,57 (*Programas*, p. 50) | 18,49 + 2,09 cm² | igual | |
+| Momento de ruína de seções e pilares, C20 e C30 (*Programas*, p. 70, 113 e 141) | 107,0 a 180,1 kN·m | até 1 % | |
+| O mesmo, C50 a C90 | 167,1 a 202,6 kN·m | até 8 % menor | η_c da edição de 2023 (8.2.10.1) |
+| Cortante com armadura calculada (*Programas*, p. 84) | 1,74 a 3,92 cm²/m | igual | |
+| Torção, A_90 e A_sl (*Programas*, p. 174) | 2,84 cm²/m; 2,78 cm² | iguais | |
+| Estribo com torção e cortante (*Programas*, p. 174) | 5,68 cm²/m | 8,44, agora 6,23 | A mínima entrava três vezes; o resto é o cobrimento |
+| Laje sem estribo, V_Rd1 (vol. 1, p. 249) | 39,8 kN/m | 39,2 | Arredondamento |
+| Ancoragem, sete casos (vol. 1, p. 278 a 282) | 18 a 60 cm | até 2 % | |
+| Flecha inicial e total (vol. 2, p. 307 e 308) | 1,11 e 2,51 cm | 1,07 e 2,43 cm | E_s de 200 contra 210 GPa |
+| Abertura de fissura (vol. 2, p. 351) | 0,38 e 0,25 mm | até 5 % | |
+| Duas lajes contínuas, seis vãos (vol. 2, p. 151) | M_e 3,78 a 4,70 kN·m/m | positivos até 4 % maiores; M_e 3 a 5 % menor | O negativo no apoio converge com a malha (12 % menor com 15 cm, 5 % com 5 cm) |
+| Laje em L, quatro larguras (vol. 2, p. 148) | 5,34 a 6,03 kN·m/m | até 8 % maior | Já convergido no Reação; o livro não diz a malha |
+| Lajes sobre vigas flexíveis (vol. 2, p. 159) | M_e 0,96 a 2,61 kN·m/m | até 5 % | |
+| Viga contínua 5 + 4 m, 1º vão (vol. 2, p. 231 a 245) | 3φ12,5; 4φ12,5; φ5 c/ 16 | iguais | |
+| A mesma, 2º vão | 22,5 kN·m; 1,84 cm² | 18,0, agora 22,5; 1,81 cm² | Faltava o positivo mínimo de 14.6.6.1 a |
+
 ## Omissões silenciosas
 
 Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verificação que a norma pede, ou perdia carga, barra ou ligação sem aviso. Cada caso tem um teste de regressão em `tests/Reacao.Mcp.Tests/OmissionRegressionTests.cs`. O teste falha se a barra sair "atende" sem a verificação ou sem a nota de pendência. Os casos que esperam a correção da frente dona estão com `Skip`, e o `Skip` é tirado quando a correção entra no main.

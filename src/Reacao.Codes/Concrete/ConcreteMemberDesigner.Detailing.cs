@@ -88,7 +88,7 @@ public sealed partial class ConcreteMemberDesigner
             var vMax = envelope.Max(p => Math.Abs(p.V));
             var shear = BeamShear.Design(b, dt, vMax, concrete, criteria.StrutAngle);
             var sMax = vMax <= 0.67 * shear.VRd2 ? Math.Min(0.6 * dt, 0.300) : Math.Min(0.3 * dt, 0.200);
-            return Math.Min(sMax, 2 * Math.PI * t * t / 4 / (shear.AswPerS + 2 * torsion.A90PerS));
+            return Math.Min(sMax, 2 * Math.PI * t * t / 4 / shear.Hoops(2, torsion.A90PerS));
         }
 
         // Momento da combinação frequente por face, para as barras atenderem também a abertura de fissuras (como a verificação).

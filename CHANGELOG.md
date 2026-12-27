@@ -96,6 +96,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 82. #1532: Lajes de concreto: refaça as barras e as folhas (borda apoiada por várias vigas seguidas, nenhuma com a metade da borda sozinha, saía como borda livre: sem o negativo de borda, só com a malha).
 83. #1533: Vigas de concreto com pilar na ponta da corrida: verifique de novo e refaça as barras e as folhas (em pilar estreito a barra de baixo não ancorava, e só a tela de detalhamento mostrava; agora grampos em U completam a ancoragem, mais barras vão até o apoio onde eles não bastam, e a que não fecha reprova a viga no resumo e no memorial).
 84. #1534: Mão-francesa no banzo U com as barras da treliça encaixadas no mesmo nó: gere de novo (a cartela no vão entre as abas atravessava as pontas delas; agora ela vai embaixo da alma do U).
+85. #1537: Vigas de concreto contínuas sobre apoios simples, sem pilar: verifique de novo e refaça as barras (o momento positivo podia ficar abaixo do que o vão tem com engastamento nos apoios internos, o mínimo da NBR 6118, 14.6.6.1).
 
 ### Aço e estabilidade (v0.4)
 
@@ -149,6 +150,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Diagonais que cruzam longarinas e correntes entre terças não geram mais avisos falsos na verificação do modelo.
 - Prédios com lajes calculam muito mais rápido: no de 8 pavimentos o P-Delta passou de 177 s para 22 s, a flambagem de 34 s para 6 s e a modal de 17 s para 7 s.
 - Prédio de concreto com lajes: análise até três vezes mais rápida, e a punção do pilar interno com várias lajes em volta sai como pilar interno (antes, como quatro cantos).
+- Barras das vigas de concreto nos nós: as laterais desviam para dentro das barras do pilar, a emenda das barras do meio do pilar vai ao longo da face quando isso abre passagem para as de cima da viga, e os grampos procuram lugar entre as outras. O que ainda se cruza sai numa nota por viga, `BARRAS_CRUZADAS`, para afastar na montagem. Viga com torção e grampos não recebe mais barra lateral φ 32. O dimensionamento não muda; refaça as folhas de viga e de pilar.
 - Verificações, tabelas e memorial não usam mais o cálculo antigo depois de uma edição: a tela aberta diz "desatualizado" e o memorial pede para calcular de novo.
 - Corrigido: fechar o programa deixava um Reacao.exe rodando sem janela, um a cada vez que se fechava.
 - Corrigido: com o computador quase sem memória livre, até um galpão pequeno era recusado com "Nada foi calculado". Agora só cálculos grandes são recusados, e só depois de liberar a memória do cálculo anterior.
