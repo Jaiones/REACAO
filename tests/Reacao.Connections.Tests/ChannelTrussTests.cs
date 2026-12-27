@@ -328,13 +328,15 @@ public class ChannelTrussTests
     }
 
     /// <summary>
-    /// Nó do banzo de baixo do galpão da v1.0 (eixos 2 a 4, nó do pilarete): montante e diagonal U encaixados (U 125 × 50 × 2,25 aqui, U 140 no galpão)
-    /// entre as abas do banzo U 150 × 50 × 4,75 e mão-francesa L 50,8 × 3,17 no plano perpendicular, com a cartela também no
-    /// vão entre as abas. A cartela atravessa as pontas das barras da treliça (achado de 27/12): cada ligação passava nas
-    /// contas, e agora a da mão-francesa reprova como não montável, apontando a barra da outra ligação.
+    /// Nó do banzo de baixo do galpão da v1.0 (eixos 2 a 4): montante e diagonal U encaixados entre as abas do banzo
+    /// U 150 × 50 × 4,75 (U 125 × 50 × 2,25 aqui, U 140 no galpão) e duas mãos-francesas L 50,8 × 3,17 no plano perpendicular,
+    /// uma para cada lado. Com a cartela no vão entre as abas, ela atravessava as pontas das barras da treliça (achado de
+    /// 27/12): agora reprova como não montável, apontando a barra da outra ligação. Com o vão ocupado, o gerador põe cada
+    /// cartela embaixo da alma do U, soldada na largura dele (detalhe típico 2 do projeto IBLab, escolha do João), e a
+    /// mão-francesa passa ao lado do U: nada se cruza e as contas passam.
     /// </summary>
     [Fact]
-    public void Cartela_que_cruza_barra_da_ligacao_vizinha_reprova()
+    public void Mao_francesa_com_o_vao_do_U_ocupado_vai_embaixo_da_alma()
     {
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
@@ -344,21 +346,47 @@ public class ChannelTrussTests
         var o = model.AddNode(1, 0, 0, 0);
         model.AddMember(new Member(1, model.AddNode(2, -1, 0, 0), o, chord, steel));
         model.AddMember(new Member(2, o, model.AddNode(3, 1, 0, 0), chord, steel));
-        model.AddMember(new Member(3, o, model.AddNode(4, 0, 0, 0.525 * up), web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
-        model.AddMember(new Member(4, o, model.AddNode(5, -0.5, 0, 0.5 * up), web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
         var angle = ProfileCatalogs.FindAll("L 50,80 x 3,17").First().ToCoreSection();
         model.AddMember(new Member(5, o, model.AddNode(6, 0, -0.5, 0.525 * up), angle, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
-        var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (-5, 0), [4] = (5, 0), [5] = (-8, 0), [1] = (-20, 0), [2] = (-20, 0) });
+        model.AddMember(new Member(6, o, model.AddNode(7, 0, 0.5, 0.525 * up), angle, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (-5, 0), [4] = (5, 0), [5] = (-8, 0), [6] = (-8, 0), [1] = (-20, 0), [2] = (-20, 0) });
+        // Sem as barras da treliça, a cartela vai no vão entre as abas, como antes.
+        var old = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections.OfType<GenericConnection>()
+            .Select(g => new GenericConnection(100 + g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, g.Operations, g.OtherMembers) { MemberModels = g.MemberModels, Template = g.Template }).ToList();
+        Assert.All(old, g => Assert.True(BracingTemplates.PlaneOf(model, 1, model.GetMember(g.SupportedMember), model.GetMember(1))!.IntoChannel));
+
+        model.AddMember(new Member(3, o, model.AddNode(4, 0, 0, 0.525 * up), web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddMember(new Member(4, o, model.AddNode(5, -0.5, 0, 0.5 * up), web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
         var made = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections.OfType<GenericConnection>().ToList();
-        var gusset = made.Single(c => c.Template == nameof(BracingTemplates.Gusset));
         var joint = made.Single(c => c.Template == nameof(BracingTemplates.ChannelJoint));
+
+        // Cartelas gravadas no vão, com as barras da treliça encaixadas: reprovam pela interferência.
+        model.Connections = [joint, .. old];
+        Assert.NotEmpty(ConnectionSolidAudit.CheckNeighbors(model, [joint, .. old]));
+        Assert.Contains(ConnectionInterference.NeighborMembers(model), h => h.Other == joint.Id && h.Member is 3 or 4);
+        // A cartela do lado do dorso da alma do montante cai dentro dele; a do outro lado passa a 1 mm.
+        Assert.Contains(ConnectionChecks.Run(model, forces).Where(r => r.Connection.Id != joint.Id), r =>
+            r.Trail!.All().Any(x => x.Id.StartsWith("interferencia.vizinha.", StringComparison.Ordinal)));
+
+        // Geradas com o vão ocupado: embaixo da alma.
+        var gussets = made.Where(c => c.Template == nameof(BracingTemplates.Gusset)).ToList();
+        Assert.Equal(2, gussets.Count);
         model.Connections = [.. made];
-        Assert.NotEmpty(ConnectionSolidAudit.CheckNeighbors(model, made));
-        var hits = ConnectionInterference.NeighborMembers(model);
-        Assert.Contains(hits, h => h.Connection == gusset.Id && h.Other == joint.Id && h.Member is 3 or 4);
-        var result = ConnectionChecks.Run(model, forces).Single(r => r.Connection.Id == gusset.Id);
-        Assert.False(result.Trail!.Verdict!.Ok);
-        Assert.Contains(result.Trail.All(), x => x.Id.StartsWith("interferencia.vizinha.", StringComparison.Ordinal));
+        Assert.Empty(ConnectionInterference.NeighborMembers(model));
+        Assert.Empty(ConnectionInterference.Find(model));
+        Assert.Empty(ConnectionSolidAudit.CheckNeighbors(model, made));
+        foreach (var g in gussets)
+        {
+            var p = BracingTemplates.PlaneOf(model, 1, model.GetMember(g.SupportedMember), model.GetMember(1))!;
+            Assert.True(p.Under);
+            // Solda em toda a largura da alma; a chapa fica embaixo dela ou ao lado do U.
+            Assert.Equal(0.150, g.Operations.OfType<WeldOperation>().Single(w => w.TargetIsMember).Weld.Length, 3);
+            var plate = g.Operations.OfType<PlateOperation>().Single();
+            Assert.All(plate.Outline, c => Assert.True(-(c.U * p.Nu + c.V * p.Nv) <= -p.Face + 1e-6 || Math.Abs(-c.U * p.Nv + c.V * p.Nu) >= p.Slot + 1e-6, $"{c}"));
+            Assert.DoesNotContain(ConnectionSolidAudit.Check(model, g), f => f.Kind != "solda" || f.Found < 0.95 * f.Declared);
+        }
+
+        Assert.All(ConnectionChecks.Run(model, forces), r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok, r.Problem));
     }
 
     /// <summary>

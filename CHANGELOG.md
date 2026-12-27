@@ -95,6 +95,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 81. #1530: Vigas de concreto com torção: refaça as barras e as folhas (os estribos e as barras automáticos saíam só da cortante e da flexão, sem o aço de torção que a verificação calculava, e nada avisava; agora ele entra, com barras nas laterais, e a torção pequena que é desprezada sai dita no memorial).
 82. #1532: Lajes de concreto: refaça as barras e as folhas (borda apoiada por várias vigas seguidas, nenhuma com a metade da borda sozinha, saía como borda livre: sem o negativo de borda, só com a malha).
 83. #1533: Vigas de concreto com pilar na ponta da corrida: verifique de novo e refaça as barras e as folhas (em pilar estreito a barra de baixo não ancorava, e só a tela de detalhamento mostrava; agora grampos em U completam a ancoragem, mais barras vão até o apoio onde eles não bastam, e a que não fecha reprova a viga no resumo e no memorial).
+84. #1534: Mão-francesa no banzo U com as barras da treliça encaixadas no mesmo nó: gere de novo (a cartela no vão entre as abas atravessava as pontas delas; agora ela vai embaixo da alma do U).
 
 ### Aço e estabilidade (v0.4)
 
