@@ -282,21 +282,13 @@ internal static class RebarSheet
         }
 
         var origin = InPlane(view, Middle(corners)) + side * (Extent(corners, side) / 2 + Paper(away) * view.Scale);
-        // Etiqueta que não cabe ao lado da anterior desce uma linha; só na viga, que tem as faixas em fila.
-        const double Label = 30, Line = 5;
-        var ends = new List<double>();
         var sets = stirrups.OrderBy(s => Range(s, along).From).ToList();
-        foreach (var (set, next) in sets.Zip(sets.Skip(1).Append(null)))
+        // Só a viga tem as faixas em fila, com etiquetas que podem se encostar.
+        var middles = sets.ConvertAll(s => Range(s, along) is var (f, t) ? (f + t) / 2 : 0);
+        var labels = length ? RevitZoneLabels.Place(middles.ConvertAll(m => Millimeters(m) / view.Scale)) : middles.ConvertAll(m => (At: Millimeters(m) / view.Scale, Row: 0));
+        foreach (var (set, label) in sets.Zip(labels))
         {
             var (from, to) = Range(set, along);
-            var (center, half) = ((from + to) / 2, Paper(Label / 2) * view.Scale);
-            // A chamada da vizinha que vai descer uma linha passa ao lado deste texto, e não por cima dele.
-            if (length && next is not null && Range(next, along) is var (a, b) && (a + b) / 2 - center < Paper(12) * view.Scale)
-                center = (a + b) / 2 - Paper(12) * view.Scale;
-            var row = !length ? 0 : ends.FindIndex(e => e <= center - half) is var free and >= 0 ? free : ends.Count;
-            if (row == ends.Count)
-                ends.Add(0);
-            ends[row] = center + half;
             // Na faixa curta a cota encostaria na vizinha, e a quantidade e o espaçamento da etiqueta já a dão.
             var type = TypeOf(length && to - from > Paper(8) * view.Scale);
             Try(warnings, $"Faixa de {MarkOf(set)}", () =>
@@ -306,7 +298,7 @@ internal static class RebarSheet
                     DimensionLineDirection = along,
                     DimensionPlaneNormal = view.ViewDirection,
                     DimensionLineOrigin = origin,
-                    TagHeadPosition = origin + along * (center - origin.DotProduct(along)) + side * (Paper(8 + row * Line) * view.Scale),
+                    TagHeadPosition = origin + along * (Paper(label.At) * view.Scale - origin.DotProduct(along)) + side * (Paper(RevitZoneLabels.First + label.Row * RevitZoneLabels.Line) * view.Scale),
                 };
                 options.SetElementsToDimension([set.Id]);
                 var annotation = MultiReferenceAnnotation.Create(doc, view.Id, options);
@@ -315,7 +307,7 @@ internal static class RebarSheet
             });
         }
 
-        return Math.Max(0, ends.Count - 1) * Line;
+        return labels.Select(l => l.Row).DefaultIfEmpty(0).Max() * RevitZoneLabels.Line;
     }
 
     /// <summary>Tipos de etiqueta da categoria no projeto, com os da família do Reação.</summary>
@@ -424,12 +416,14 @@ internal static class RebarSheet
     internal static List<(double At, ElementId Id)> Guides(Document doc, View view, XYZ middle, XYZ along, XYZ side, List<double> stops) => stops.ConvertAll(a =>
     {
         var on = InPlane(view, middle + along * (a - middle.DotProduct(along)));
-        var (from, to) = (on - side * ModelReader.ToFeet(0.05), on + side * ModelReader.ToFeet(0.05));
         if (!view.IsAssemblyView)
-            return (a, doc.Create.NewReferencePlane(from, to, view.ViewDirection, view).Id);
-        using var line = Line.CreateBound(from, to);
+            return (a, doc.Create.NewReferencePlane(on - side * ModelReader.ToFeet(0.05), on + side * ModelReader.ToFeet(0.05), view.ViewDirection, view).Id);
+        // O PDF ainda mostra a linha invisível, e escondê-la leva a cota junto: com 2 mm no modelo, ela some no papel.
+        using var line = Line.CreateBound(on - side * ModelReader.ToFeet(0.001), on + side * ModelReader.ToFeet(0.001));
         var guide = doc.Create.NewDetailCurve(view, line);
-        guide.LineStyle = Category.GetCategory(doc, BuiltInCategory.OST_InvisibleLines).GetGraphicsStyle(GraphicsStyleType.Projection);
+        using var styles = new FilteredElementCollector(doc);
+        if (styles.OfClass(typeof(GraphicsStyle)).Cast<GraphicsStyle>().FirstOrDefault(g => g.GraphicsStyleCategory?.Id == new ElementId(BuiltInCategory.OST_InvisibleLines)) is { } invisible)
+            guide.LineStyle = invisible;
         return (a, guide.Id);
     });
 

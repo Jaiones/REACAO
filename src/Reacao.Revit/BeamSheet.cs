@@ -63,8 +63,8 @@ public static class BeamSheet
     }
 
     /// <summary>
-    /// Pilares e vigas que sustentam a viga, num corte nativo pelo eixo dela, na mesma escala. A vista da montagem só mostra a própria viga, e o
-    /// trecho que o apoio atravessa sairia vazio. Vai por baixo da elevação, para as barras continuarem à vista.
+    /// Pilares, vigas e lajes que entram no concreto da viga, num corte nativo da largura dela, na mesma escala. A vista da montagem só mostra a
+    /// própria viga, e o trecho que o apoio ou a viga que chega nela recorta sairia vazio. Vai por baixo da elevação, para as barras continuarem à vista.
     /// </summary>
     private static void Supports(Document doc, ViewSheet sheet, RevitSheetArea area, View side, List<FamilyInstance> pieces, List<XYZ> corners, List<string> warnings)
     {
@@ -72,18 +72,18 @@ public static class BeamSheet
         var (along, look, slack) = (side.RightDirection, -side.ViewDirection, ModelReader.ToFeet(0.05));
         var (low, high) = FormSheet.Span(corners, along);
         var (bottom, top) = FormSheet.Span(corners, XYZ.BasisZ);
-        var axis = Middle(corners).DotProduct(look);
+        var (front, back) = FormSheet.Span(corners, look);
         var own = pieces.Select(p => p.Id).ToHashSet();
-        bool Close(FamilyInstance bar)
+        bool Close(Element bar)
         {
             using var box = bar.get_BoundingBox(null);
             return box is not null && Enumerable.Range(0, 3).All(i => box.Min[i] < corners.Max(p => p[i]) + slack && box.Max[i] > corners.Min(p => p[i]) - slack);
         }
 
-        // Só o que passa do eixo da viga: a que se apoia nela para na face.
+        // A viga que para na face desta não a recorta.
         var bars = ModelReader.Bars(doc);
         var supports = bars.Where(b => !own.Contains(b.Id) && Close(b) && !(b.Location is LocationCurve { Curve: Line l } && Math.Abs(l.Direction.DotProduct(along)) > 0.9)).Select(b => (Bar: b, Points: Corners(b)))
-            .Where(s => s.Points.Count > 0 && FormSheet.Span(s.Points, look) is var (near, far) && near < axis - slack && far > axis + slack
+            .Where(s => s.Points.Count > 0 && FormSheet.Span(s.Points, look) is var (near, far) && near < back - slack / 5 && far > front + slack / 5
                 && FormSheet.Span(s.Points, XYZ.BasisZ) is var (from, to) && from < top + slack && to > bottom - slack
                 && FormSheet.Span(s.Points, along) is var (left, right) && left < high + slack && right > low - slack).ToList();
         if (supports.Count == 0)
@@ -101,9 +101,9 @@ public static class BeamSheet
         var frame = Transform.Identity;
         // A vista olha para o eixo Z do volume; o X dele sai para a esquerda da vista.
         (frame.BasisX, frame.BasisY, frame.BasisZ) = (-along, XYZ.BasisZ, look);
-        frame.Origin = Middle(corners) + along * ((start + end) / 2 - Middle(corners).DotProduct(along));
+        frame.Origin = Middle(corners) + along * ((start + end) / 2 - Middle(corners).DotProduct(along)) - look * ((back - front) / 2 - slack / 10);
         var (half, tall) = ((end - start) / 2 + slack / 5, (top - bottom) / 2 + Paper(Stub) * side.Scale);
-        using var volume = new BoundingBoxXYZ { Transform = frame, Min = new XYZ(-half, -tall, 0), Max = new XYZ(half, tall, slack) };
+        using var volume = new BoundingBoxXYZ { Transform = frame, Min = new XYZ(-half, -tall, 0), Max = new XYZ(half, tall, back - front - slack / 5) };
         var view = ViewSection.CreateSection(doc, SteelSheet.TypeOf(doc, ViewFamily.Section), volume);
         view.ViewTemplateId = ElementId.InvalidElementId;
         (view.Name, view.DetailLevel, view.Discipline, view.Scale) = (name, ViewDetailLevel.Fine, ViewDiscipline.Structural, side.Scale);
@@ -111,10 +111,22 @@ public static class BeamSheet
         view.CropBoxVisible = false;
         // A marca deste corte não interessa às plantas.
         view.get_Parameter(BuiltInParameter.SECTION_COARSER_SCALE_PULLDOWN_METRIC)?.Set(1);
-        ElementId[] kept = [new(BuiltInCategory.OST_StructuralFraming), new(BuiltInCategory.OST_StructuralColumns)];
+        ElementId[] kept = [new(BuiltInCategory.OST_StructuralFraming), new(BuiltInCategory.OST_StructuralColumns), new(BuiltInCategory.OST_Floors)];
         foreach (var category in doc.Settings.Categories.Cast<Category>().Where(c => c.CategoryType is CategoryType.Model or CategoryType.Annotation && !kept.Contains(c.Id)).Select(c => c.Id).Where(view.CanCategoryBeHidden))
             view.SetCategoryHidden(category, true);
         supports.ForEach(s => Paint(doc, view, s.Bar, ViewDetailLevel.Coarse));
+        // A laje recorta o pilar: da mesma cor e sem contorno, ela completa o concreto dele.
+        using (var floors = new FilteredElementCollector(doc))
+        {
+            foreach (var floor in floors.OfClass(typeof(Floor)).Where(Close).ToList())
+            {
+                Paint(doc, view, floor, ViewDetailLevel.Coarse);
+                using var gray = new Color(192, 192, 192);
+                using var plain = view.GetElementOverrides(floor.Id);
+                view.SetElementOverrides(floor.Id, plain.SetProjectionLineColor(gray).SetCutLineColor(gray));
+            }
+        }
+
         doc.Regenerate();
         var shown = supports.Select(s => s.Bar.Id).ToHashSet();
         FormSheet.Hide(view, bars.Select(b => b.Id).Where(id => !shown.Contains(id)).ToHashSet());
