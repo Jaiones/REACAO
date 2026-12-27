@@ -64,8 +64,8 @@ public sealed record BeamDetailingResult(double Shift, IReadOnlyList<DetailedBar
 /// </summary>
 public sealed record Hairpin(bool AtStart, int Count, double Diameter, double Reach);
 
-/// <summary>Pilar (ou viga que apoia) no apoio extremo da viga, medido do nó ao longo do eixo dela: até a face de fora e até a de dentro (m).</summary>
-public readonly record struct EndSupport(double Outer, double Inner)
+/// <summary>Pilar (ou viga que apoia) no apoio extremo da viga, medido do nó ao longo do eixo dela: até a face de fora e até a de dentro (m); <paramref name="Beam"/> se é viga.</summary>
+public readonly record struct EndSupport(double Outer, double Inner, bool Beam = false)
 {
     /// <summary>Largura do apoio na direção da viga.</summary>
     public double Width => Outer + Inner;
@@ -182,8 +182,12 @@ public static class BeamDetailing
             var lbTop = Anchorage.Necessary(upper.Diameter, concrete, asEnd, provided, AnchorageEnd.Straight, Fyk, goodTop);
             var inside = support.Width - cover - upper.Diameter / 2;
             var leg = Math.Max(8 * upper.Diameter, lbTop - inside - arcTop);
+            // Na viga que apoia não há concreto abaixo, como no pilar: desconta também a barra que cruza por cima e a meia barra da ponta.
+            var legMost = Math.Max(legRoom - (support.Beam ? crossTop + upper.Diameter / 2 : 0), 8 * upper.Diameter);
             checks.Add(new("ANCORAGEM_APOIO_SUPERIOR", "Ancoragem das barras superiores no apoio de extremidade (dobra e desce pelo nó)",
-                "18.3.2.4.1 e 9.4.2.5", lbTop, inside + arcTop + Math.Max(legRoom, 8 * upper.Diameter), "m", leg <= Math.Max(legRoom, 8 * upper.Diameter) + 1e-9));
+                "18.3.2.4.1 e 9.4.2.5", lbTop, inside + arcTop + legMost, "m", leg <= legMost + 1e-9));
+            // Sem altura para ela toda, a verificação acima reprova e a perna desenhada para no cobrimento de baixo.
+            leg = Math.Min(leg, legMost);
             if (leg <= 8 * upper.Diameter + 1e-9)
                 continue;
             for (var i = 0; i < bars.Count; i++)

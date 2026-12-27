@@ -22,14 +22,16 @@ public sealed partial class ConcreteMemberDesigner
         public bool HookFrom => hookFrom;
         public bool HookTo => hookTo;
         // O que a ponta recua além do que sobrava de ancoragem, a perna de cima desce a mais.
-        public double LegFrom => legFrom + Math.Max(0, RetreatFrom - SlackFrom.Spare);
-        public double LegTo => legTo + Math.Max(0, RetreatTo - SlackTo.Spare);
+        public double LegFrom => Math.Min(legFrom + Math.Max(0, RetreatFrom - SlackFrom.Spare), SlackFrom.Bed - Depth);
+        public double LegTo => Math.Min(legTo + Math.Max(0, RetreatTo - SlackTo.Spare), SlackTo.Bed - Depth);
 
+        // Bed: da face da barra até onde a perna pode ir. No pilar há concreto abaixo da viga; na viga que apoia, para no estribo de baixo.
+        // shortcut: o que a camada de dentro tira da perna (um passo, uns 3 cm) não volta à ANCORAGEM_APOIO_SUPERIOR; passar a camada ao detalhamento se ela mandar.
         // Quanto a ponta com gancho recua da face de fora do pilar; até quanto pode (Limit) e até quanto sem descer a perna (Spare).
         public double RetreatFrom { get; set; }
         public double RetreatTo { get; set; }
-        public (double Limit, double Spare) SlackFrom { get; init; }
-        public (double Limit, double Spare) SlackTo { get; init; }
+        public (double Limit, double Spare, double Bed) SlackFrom { get; init; }
+        public (double Limit, double Spare, double Bed) SlackTo { get; init; }
         public int Layer { get; set; }
         public double Pitch { get; init; }
         public double Y { get; set; }
@@ -240,7 +242,7 @@ public sealed partial class ConcreteMemberDesigner
             var (low, high) = Room(a, b);
             var phi = Math.Max(a.Bar.Phi, b.Bar.Phi);
             // Ponta de cada lado (em s) com o gancho de quem chega mais longe; a perna de 8φ cresce com o φ.
-            (double S, bool Hook, double Leg, (double Limit, double Spare) Slack) End(bool start)
+            (double S, bool Hook, double Leg, (double Limit, double Spare, double Bed) Slack) End(bool start)
             {
                 var far = start ? a.S0 <= b.S0 ? a : b : a.S1 >= b.S1 ? a : b;
                 var s = start ? far.S0 : far.S1;
@@ -617,27 +619,29 @@ public sealed partial class ConcreteMemberDesigner
         // em cima, na ponta sem momento (balanço), 10 cm; no apoio sem pilar nem viga, que não tem largura no modelo nem conferência, só
         // o passo de uma camada, para o gancho de dentro caber no de fora. A perna de cima só desce a mais (dentro do que a
         // conferência conta) quando o recuo passa do que sobrava com a perna de 8φ.
-        (double Limit, double Spare) Slack(Member at, ConcreteBeamDetail d, Node node, bool bottom)
+        (double Limit, double Spare, double Bed) Slack(Member at, ConcreteBeamDetail d, Node node, bool bottom)
         {
             var atStart = node == at.Start;
-            var width = EndSupportOf(model, at, node, forces).Width;
+            var support = EndSupportOf(model, at, node, forces);
+            var width = support.Width;
+            var bed = support.Beam ? d.Height - d.Cover - d.Stirrups.Diameter : double.MaxValue;
             var inside = width > 0 ? Math.Max(0, width - 2 * d.Cover - d.Stirrups.Diameter - 0.016) : double.MaxValue;
             if (!bottom && ContinuesAt(model, at, node) is null && -d.Envelope[atStart ? 0 : ^1].MNegative < 0.02 * -d.Envelope.Min(p => p.MNegative))
-                return (Math.Min(0.10, inside), double.MaxValue);
+                return (Math.Min(0.10, inside), double.MaxValue, bed);
             if (width <= 0)
-                return (0.05, double.MaxValue);
+                return (0.05, double.MaxValue, bed);
             var checks = d.Result.Checks.Where(k => k.Id == (bottom ? "ANCORAGEM_APOIO" : "ANCORAGEM_APOIO_SUPERIOR") && double.IsFinite(k.Provided)).ToList();
             if (checks.Count == 0)
-                return (0, 0);
+                return (0, 0, bed);
             var anchored = Math.Max(0, checks.Min(k => k.Provided - k.Required));
             var phi = d.Top?.Diameter ?? 0.008;
-            var room = d.Height - 2 * d.Cover - 2 * d.Stirrups.Diameter - phi / 2 - BeamDetailing.MandrelDiameter(phi) / 2;
-            return (Math.Min(anchored, inside), bottom ? double.MaxValue : Math.Max(0, anchored - Math.Max(0, room - 8 * phi)));
+            var room = d.Height - 2 * d.Cover - 2 * d.Stirrups.Diameter - phi / 2 - (support.Beam ? phi / 2 + cross.Top : 0) - BeamDetailing.MandrelDiameter(phi) / 2;
+            return (Math.Min(anchored, inside), bottom ? double.MaxValue : Math.Max(0, anchored - Math.Max(0, room - 8 * phi)), bed);
         }
 
         // Onde a linha de vigas de mesma largura acaba a menos de ℓb do nó (vizinha curta antes de uma mais estreita ou do último
         // apoio), a barra que passa para como as da última viga: na face de fora do apoio dela, com o gancho dela.
-        (double Reach, bool Hook, double Leg, (double Limit, double Spare) Slack)? RunEnd(bool atStart, bool bottom, double lb)
+        (double Reach, bool Hook, double Leg, (double Limit, double Spare, double Bed) Slack)? RunEnd(bool atStart, bool bottom, double lb)
         {
             var (current, node, length) = (m, atStart ? m.Start : m.End, 0.0);
             while (ContinuesAt(model, current, node) is { } id)
@@ -650,12 +654,12 @@ public sealed partial class ConcreteMemberDesigner
             }
 
             if (SavedBeamDetail(model, current.Id, forces) is not { } last)
-                return (length - c, false, 0, (0, 0));
+                return (length - c, false, 0, (0, 0, double.MaxValue));
             var first = node == current.Start;
             var end = last.Result.Bars.Where(o => o.Bottom == bottom && (first ? o.HookStart : o.HookEnd))
                 .Select(o => (Reach: first ? length - o.Start : length + o.End - current.Length, Leg: first ? o.LegStart : o.LegEnd)).ToList();
             if (end.Count == 0)
-                return (length - c, false, 0, (0, 0));
+                return (length - c, false, 0, (0, 0, double.MaxValue));
             var (reach, leg) = end.MinBy(o => o.Reach);
             return reach < lb ? (reach, true, leg, Slack(current, last, node, bottom)) : null;
         }
