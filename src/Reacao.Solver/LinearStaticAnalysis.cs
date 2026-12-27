@@ -403,13 +403,14 @@ public static class LinearStaticAnalysis
             }
         }
 
-        private readonly object _shellGate = new();
+        private readonly object _elasticGate = new();
         private (StructuralModel Model, SparseMatrix Stiffness)? _shells;
+        private (Member[] Members, SparseMatrix Stiffness)? _elastic;
 
         /// <summary>Rigidez elástica de todas as cascas do modelo já montada; quem soma alguma coisa a ela copia antes.</summary>
         internal SparseMatrix ShellStiffness(StructuralModel model, IReadOnlyDictionary<int, int> index, int size)
         {
-            lock (_shellGate)
+            lock (_elasticGate)
             {
                 if (_shells is { } kept && ReferenceEquals(kept.Model, model))
                 {
@@ -431,7 +432,58 @@ public static class LinearStaticAnalysis
                 }
 
                 _shells = (model, k);
+                _elastic = null;
                 return k;
+            }
+        }
+
+        /// <summary>
+        /// <see cref="ShellStiffness"/> mais a rigidez elástica das barras (menos as de base elástica), para as iterações do
+        /// P-Delta. As barras são conferidas: a malha de uma ligação tira e põe barras de contato no mesmo modelo.
+        /// </summary>
+        internal SparseMatrix ElasticStiffness(StructuralModel model, IReadOnlyDictionary<int, int> index, int size)
+        {
+            lock (_elasticGate)
+            {
+                var shells = ShellStiffness(model, index, size);
+                if (_elastic is { } kept && kept.Members.SequenceEqual(model.Members))
+                {
+                    return kept.Stiffness;
+                }
+
+                var k = shells.Clone();
+                foreach (var m in model.Members.Where(m => m.Foundation is not { IsActive: true }))
+                {
+                    var global = MemberCache.Of(m).Global;
+                    var (start, end) = (DofPerNode * index[m.Start.Id], DofPerNode * index[m.End.Id]);
+                    for (var i = 0; i < MemberMatrices.Size; i++)
+                    {
+                        for (var j = 0; j < MemberMatrices.Size; j++)
+                        {
+                            k.Add(i < DofPerNode ? start + i : end + i - DofPerNode, j < DofPerNode ? start + j : end + j - DofPerNode, global[i, j]);
+                        }
+                    }
+                }
+
+                _elastic = (model.Members.ToArray(), k);
+                return k;
+            }
+        }
+
+        private readonly object _predictorGate = new();
+        private (StructuralModel Model, Cholesky Factor, PDeltaPredictor? Predictor)? _predictor;
+
+        /// <summary>Ponto de partida do P-Delta das combinações deste modelo, preparado uma vez para todas.</summary>
+        internal PDeltaPredictor? Predictor(StructuralModel model, LoadCase anyCase, CaseData data, Cholesky factor)
+        {
+            lock (_predictorGate)
+            {
+                if (_predictor is not { } kept || !ReferenceEquals(kept.Model, model) || !ReferenceEquals(kept.Factor, factor))
+                {
+                    _predictor = kept = (model, factor, PDeltaPredictor.For(model, anyCase, data, factor));
+                }
+
+                return kept.Predictor;
             }
         }
 
@@ -450,9 +502,15 @@ public static class LinearStaticAnalysis
                 _checked = null;
             }
 
-            lock (_shellGate)
+            lock (_elasticGate)
             {
                 _shells = null;
+                _elastic = null;
+            }
+
+            lock (_predictorGate)
+            {
+                _predictor = null;
             }
         }
     }
@@ -531,7 +589,7 @@ public static class LinearStaticAnalysis
     /// Matrizes da casca que não dependem das cargas nem do estado da análise, guardadas por elemento, como as da barra
     /// (<see cref="MemberCache"/>).
     /// </summary>
-    private sealed class ShellCache(ShellElement shell)
+    internal sealed class ShellCache(ShellElement shell)
     {
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ShellElement, ShellCache> Table = new();
         private readonly IShellMatrices _matrices = shell.IsTriangle ? new TriangleShellMatrices(shell) : new ShellMatrices(shell);
@@ -924,7 +982,7 @@ public static class LinearStaticAnalysis
     }
 
     /// <summary>Graus de liberdade da estrutura em cada grau da casca.</summary>
-    private static int[] ShellMap(ShellElement shell, IReadOnlyDictionary<int, int> index)
+    internal static int[] ShellMap(ShellElement shell, IReadOnlyDictionary<int, int> index)
     {
         var map = new int[DofPerNode * shell.Nodes.Count];
         for (var i = 0; i < map.Length; i++)
@@ -962,10 +1020,14 @@ public static class LinearStaticAnalysis
         }
 
         var nDof = DofPerNode * nodes.Count;
-        // A rigidez elástica das cascas é a mesma em todos os casos, combinações e iterações: é montada uma vez e copiada.
+        // A rigidez elástica das cascas é a mesma em todos os casos, combinações e iterações: é montada uma vez e copiada. No
+        // P-Delta, a das barras também, a menos de barra desligada, com meia rigidez ou com outra ligação.
         var shared = options.Shared ?? options.Factors;
-        var keepShells = shared is not null && options.ShellScale is null && model.Shells.Count > 0 && model.Shells.All(x => x.FoundationModulus <= 0);
-        var k = keepShells ? shared!.ShellStiffness(model, index, nDof).Clone() : new SparseMatrix(nDof);
+        var plainShells = shared is not null && options.ShellScale is null && model.Shells.All(x => x.FoundationModulus <= 0);
+        var assembled = plainShells && options.AxialForces is not null && options.Connections is null && options.Inactive.Count == 0;
+        var keepShells = assembled || (plainShells && model.Shells.Count > 0);
+        var k = assembled ? shared!.ElasticStiffness(model, index, nDof).Clone()
+            : keepShells ? shared!.ShellStiffness(model, index, nDof).Clone() : new SparseMatrix(nDof);
         var f = new double[nDof];
         var wantsExtra = options.Mass is not null
             || (options.SeparateGeometric && (options.AxialForces is not null || options.ShellMembrane is not null || options.SolidStresses is not null));
@@ -1177,12 +1239,18 @@ public static class LinearStaticAnalysis
                 map[DofPerNode + i] = end + i;
             }
 
+            // Com a elástica já montada só entra a diferença para ela: a geométrica, quase toda nula.
+            var present = assembled && m.Foundation is not { IsActive: true };
             for (var i = 0; i < MemberMatrices.Size; i++)
             {
                 f[map[i]] -= feg[i];
-                for (var j = 0; j < MemberMatrices.Size; j++)
+                for (var j = 0; j < MemberMatrices.Size && !(present && ReferenceEquals(kg, cache.Global) && unitGeometric is null); j++)
                 {
-                    k.Add(map[i], map[j], unitGeometric is null ? kg[i, j] : kg[i, j] + geometricAxial * unitGeometric[i, j]);
+                    var value = (present ? kg[i, j] - cache.Global[i, j] : kg[i, j]) + (unitGeometric is null ? 0 : geometricAxial * unitGeometric[i, j]);
+                    if (value != 0)
+                    {
+                        k.Add(map[i], map[j], value);
+                    }
                 }
             }
 
