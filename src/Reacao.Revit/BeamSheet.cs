@@ -128,9 +128,35 @@ public static class BeamSheet
             return rows;
         }
 
+        // O detalhe é centrado com as pernas, e o Revit põe a medida do lado de fora da dobra: a etiqueta vai do outro lado da linha.
+        (double Straight, bool Up, double Leg) Legs(Rebar rebar)
+        {
+            var axis = Axis(rebar);
+            var tall = axis.Max(p => p.Z) - axis.Min(p => p.Z);
+            var straight = Height(rebar) - (axis.Min(p => p.Z) + axis.Max(p => p.Z)) / 2;
+            var up = straight < -ModelReader.ToFeet(0.02);
+            // A barra que dobra na horizontal sai deitada, com o lado de quem olha para cima: se ela desvia para esse lado, as medidas ficam embaixo.
+            if (tall < ModelReader.ToFeet(0.001))
+                up = axis.Select(p => (p - axis[0]).DotProduct(side.ViewDirection)).FirstOrDefault(d => Math.Abs(d) > ModelReader.ToFeet(0.001)) > 0;
+            // Na barra mais curta que a etiqueta, as pernas e a medida delas ficam no caminho: a etiqueta vai além das pernas.
+            return (straight, up, PaperOf(Extent(axis, along), side) < Label + 8 ? PaperOf(tall, side) : 0);
+        }
+
+        // Da primeira linha para baixo, com a folga que a etiqueta afastada pede do lado dela.
+        List<double> Levels(List<List<Rebar>> rows)
+        {
+            double Room(List<Rebar> row, bool up) => row.Select(Legs).Where(l => l.Up == up).Select(l => l.Leg).DefaultIfEmpty(0).Max();
+            var levels = new List<double>();
+            for (var i = 0; i < rows.Count; i++)
+                levels.Add(i == 0 ? 0 : levels[i - 1] + Row + Room(rows[i - 1], false) + Room(rows[i], true));
+            return levels;
+        }
+
         var (upper, lower) = (Rows(above), Rows(below));
+        lower.Reverse();
+        var (upperLevels, lowerLevels) = (Levels(upper), Levels(lower));
         // Acima do balão do corte: a caixa dele passa dos 16 mm que se veem, e a etiqueta que a toca sai de baixo da barra.
-        var over = height / 2 + 34 + Row * Math.Max(0, upper.Count - 1);
+        var over = height / 2 + 34 + upperLevels.LastOrDefault();
         // Papel que barras e etiquetas passam da viga em cada ponta.
         var spans = bars.ConvertAll(Span);
         var (before, after) = spans.Count == 0 ? (0, 0) : (PaperOf(Math.Max(0, corners.Min(p => p.DotProduct(along)) - spans.Min(p => p.From)), side), PaperOf(Math.Max(0, spans.Max(p => p.To) - corners.Max(p => p.DotProduct(along))), side));
@@ -141,25 +167,19 @@ public static class BeamSheet
             var (from, to) = Span(rebar);
             var at = InPlane(side, middle) + along * ((from + to) / 2 - middle.DotProduct(along)) + XYZ.BasisZ * (Paper(up) * side.Scale);
             Bend(doc, side, rebar, IsStraightish(rebar) ? plain : details, at, warnings);
-            // O detalhe é centrado com as pernas, e o Revit põe a medida do lado de fora da dobra: a etiqueta vai do outro lado da linha.
-            var axis = Axis(rebar);
-            var straight = Height(rebar) - (axis.Min(p => p.Z) + axis.Max(p => p.Z)) / 2;
-            var legsUp = straight < -ModelReader.ToFeet(0.02);
-            // A barra que dobra na horizontal sai deitada, com o lado de quem olha para cima: se ela desvia para esse lado, as medidas ficam embaixo.
-            if (axis.Max(p => p.Z) - axis.Min(p => p.Z) < ModelReader.ToFeet(0.001))
-                legsUp = axis.Select(p => (p - axis[0]).DotProduct(side.ViewDirection)).FirstOrDefault(d => Math.Abs(d) > ModelReader.ToFeet(0.001)) > 0;
+            var (straight, legsUp, leg) = Legs(rebar);
             // Cada conjunto tem o desenho dele, com a quantidade dele; o total da posição está na tabela.
-            Tag(doc, side, rebar, tag, at + XYZ.BasisZ * (straight + Paper(legsUp ? 3.5 : -4.5) * side.Scale), TagOrientation.Horizontal, warnings);
+            Tag(doc, side, rebar, tag, at + XYZ.BasisZ * (straight + Paper(legsUp ? 3.5 + leg : -4.5 - leg) * side.Scale), TagOrientation.Horizontal, warnings);
         }
 
         for (var i = 0; i < upper.Count; i++)
-            upper[i].ForEach(b => Lay(b, over - Row * i));
+            upper[i].ForEach(b => Lay(b, over - upperLevels[i]));
         // Abaixo da seta do corte.
         Dimension(doc, side, beam, corners, faces, along, -XYZ.BasisZ, 21, style, "comprimento", warnings, pieces);
         var labels = Zones(doc, side, corners, stirrups, along, -XYZ.BasisZ, 29, style, warnings, length: true);
         // A de baixo mais comprida fecha o desenho: as linhas descem da mais curta para ela.
         for (var i = 0; i < lower.Count; i++)
-            lower[i].ForEach(b => Lay(b, -(height / 2 + 47 + labels + Row * (lower.Count - 1 - i))));
+            lower[i].ForEach(b => Lay(b, -(height / 2 + 47 + labels + lowerLevels[i])));
         side.CropBoxActive = false;
         doc.Regenerate();
         place();

@@ -45,9 +45,9 @@ public static class ColumnSheet
         var sideH = Detail(doc, assembly, AssemblyDetailViewOrientation.ElevationRight, name, "Vista H", tall, ViewDetailLevel.Coarse, column, rebars, [.. corners, .. ends]);
         var sideB = Detail(doc, assembly, AssemblyDetailViewOrientation.ElevationFront, name, "Vista B", tall, ViewDetailLevel.Coarse, column, rebars, [.. corners, .. ends]);
         Approach(doc, sideH, corners, 18, warnings);
-        Approach(doc, sideB, corners, 24, warnings);
+        Approach(doc, sideB, corners, 30, warnings);
         // Só há elementos da montagem na vista: a folga do recorte serve às marcas das Vistas H e B.
-        const double SectionMargin = 26;
+        const double SectionMargin = 32;
         var size = Math.Max(Extent(corners, XYZ.BasisX), Extent(corners, XYZ.BasisY));
         var section = Detail(doc, assembly, AssemblyDetailViewOrientation.HorizontalDetail, name, "Seção", ScaleFor(size, 120, SectionScale, 25, 50), ViewDetailLevel.Fine,
             column, rebars, corners, SectionMargin);
