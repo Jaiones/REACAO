@@ -116,6 +116,16 @@ public sealed class ConcreteBuildingTests
         Assert.False(Slab(With("120"), set).Ok);
         Assert.Empty(SlabChecks.Fire(Building(), [], []));
 
+        // Sem o dado, o memorial diz o que não foi verificado; com ele, a edição da norma.
+        var (off, none) = Reacao.Editor.Reports.DesignCoverage.ConcreteOptional(Building());
+        Assert.Contains(off, t => t.StartsWith("9 ") && t.Contains("incêndio não verificada"));
+        Assert.Contains(off, t => t.StartsWith("1 ") && t.Contains("vibração do piso não verificada"));
+        Assert.Null(none);
+        var (on, edition) = Reacao.Editor.Reports.DesignCoverage.ConcreteOptional(m90);
+        Assert.Contains("vibração", Assert.Single(on));
+        Assert.Contains("15200:2012", edition);
+        Assert.All(on, t => Assert.Contains(t, Reacao.Editor.Reports.DesignCoverage.Outside(m90, slabsChecked: true)));
+
         // Laje vizinha pela borda: contínua. Sem uma das vigas: bordas sem apoio, tabela de uma direção (30 mm em 90 min).
         var c30 = m90.Plates.Single().Material;
         Assert.Equal("contínua", Slab(With("90", m => m.SetPlate(new Plate(2, [new(A, 0, H), new(2 * A, 0, H), new(2 * A, A, H), new(A, A, H)], 0.10, c30, 0.5))), set).Kind);

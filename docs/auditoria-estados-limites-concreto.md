@@ -15,7 +15,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 
 | Peça | Estado-limite | O que refazer |
 |---|---|---|
-| Todas | Resistência ao fogo (NBR 15200) | Verificada quando o critério do projeto tem o TRRF; sem ele, nada é dito. Alcance e o que fica pendente em `docs/limitacoes.md` ("situação de incêndio"). |
+| Todas | Resistência ao fogo (NBR 15200) | Verificada quando o critério do projeto tem o TRRF; sem ele, o memorial, a tela e o assistente dizem que não foi verificada. Alcance e o que fica pendente em `docs/limitacoes.md` ("situação de incêndio"). |
 
 ## Viga
 

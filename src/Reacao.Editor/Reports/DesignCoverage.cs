@@ -40,7 +40,34 @@ public static class DesignCoverage
         var bases = ends.Count(g => supported.Contains(g.Key) && !joined.Contains(g.Key));
         if (bases > 0)
             list.Add($"{bases} base(s) de barra de aço no apoio sem ligação gravada: placas de base e chumbadores não foram verificados (gerar_ligacoes e reacao_ligacoes).");
+        list.AddRange(ConcreteOptional(model).NotChecked);
         return list;
+    }
+
+    /// <summary>
+    /// Verificações de concreto que só saem com um dado do critério (TRRF e frequência crítica do piso): o que fica sem
+    /// verificar por falta dele e, com o TRRF, a edição das tabelas usadas (nula sem ele).
+    /// </summary>
+    public static (IReadOnlyList<string> NotChecked, string? FireEdition) ConcreteOptional(Core.Model.StructuralModel model)
+    {
+        // Critério ilegível já sai como erro de cada peça; aqui conta como sem o dado.
+        static ConcreteCriteria? Read(Func<ConcreteCriteria> criteria)
+        {
+            try { return criteria(); }
+            catch (FormatException) { return null; }
+        }
+
+        var members = model.Members.Where(m => ConcreteMemberDesigner.IsConcrete(m.Material)).Select(m => Read(() => ConcreteCriteria.For(model, m))).ToList();
+        var slabs = model.Plates.Where(p => p.Kind == Core.Model.PlateKind.Slab && ConcreteMemberDesigner.IsConcrete(p.Material))
+            .Select(p => Read(() => ConcreteCriteria.ForSlab(model, p))).ToList();
+        var all = members.Concat(slabs).ToList();
+        var list = new List<string>();
+        if (all.Count(c => c?.FireMinutes is null) is > 0 and var cold)
+            list.Add($"{cold} viga(s), pilar(es) e laje(s) de concreto: situação de incêndio não verificada (NBR 15200), sem o tempo exigido (TRRF) nas configurações do concreto.");
+        if (slabs.Count(c => c?.FloorFrequency is null) is > 0 and var still)
+            list.Add($"{still} laje(s) de concreto: vibração do piso não verificada (NBR 6118, 23.3), sem a frequência crítica do uso nas configurações do concreto.");
+        return (list, all.Any(c => c?.FireMinutes is not null)
+            ? "Situação de incêndio do concreto verificada pela ABNT NBR 15200:2012, com as tabelas dessa edição; a edição de 2024 não foi conferida." : null);
     }
 
     // Linhas de barras de aço no nó: duas pontas retas e opostas, com a mesma seção, contam como uma.
