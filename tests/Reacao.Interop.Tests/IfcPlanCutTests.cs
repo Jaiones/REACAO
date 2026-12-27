@@ -39,6 +39,13 @@ public sealed class IfcPlanCutTests
         Assert.Equal(24, table.Count);
         Assert.All(table, l => Assert.Equal(0.5, double.Hypot(l.X1 - 1, l.Y1 - 1.5), 9));
 
+        // Faces 3D para o fundo transparente: a parede extrudada é uma caixa de 6 faces, no pavimento dela.
+        var wall = plan.Faces.Where(f => f.Layer == "Térreo · IfcWall").ToList();
+        Assert.Equal(6, wall.Count);
+        Assert.All(wall, f => Assert.Equal(0, f.Floor));
+        Assert.All(wall.SelectMany(f => f.Points), p => Assert.True(p[0] is > -1e-9 and < 4 + 1e-9 && p[1] is > -1e-9 and < 0.2 + 1e-9));
+        Assert.All(plan.Faces.Where(f => f.Layer == "Pavimento 1 · IfcWall"), f => Assert.Equal(3, f.Floor));
+
         Assert.Contains(plan.Warnings, w => w.Contains("IFCSWEPTDISKSOLID", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(plan.Lines, l => l.Layer.EndsWith("IfcBuildingElementProxy", StringComparison.Ordinal));
     }

@@ -334,7 +334,7 @@ public static class BeamDetailing
     }
 
     // Diagrama decalado de a_ℓ: o maior momento num raio de a_ℓ, com a envoltória interpolada linearmente.
-    private static double Shifted(IReadOnlyList<BeamEnvelopePoint> points, double x, double shift, Func<BeamEnvelopePoint, double> value)
+    internal static double Shifted(IReadOnlyList<BeamEnvelopePoint> points, double x, double shift, Func<BeamEnvelopePoint, double> value)
     {
         double At(double t)
         {

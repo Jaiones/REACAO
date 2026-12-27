@@ -1068,6 +1068,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             worst = worst with { Utilization = effort.U };
         }
 
+        ColumnDemands.AddOrUpdate(worst.Trail, demands);
         List<MemberCheck> checks = [worst];
         if (criteria.FireMinutes is { } minutes && worstSteel is { } fireSteel && fireSteel <= 0.04 * ac * (1 + 1e-9))
         {

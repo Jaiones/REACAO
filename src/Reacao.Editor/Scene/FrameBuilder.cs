@@ -242,6 +242,7 @@ public static class FrameBuilder
             SectionMarks = marks,
             Underlay = UnderlayLines(options, camera, width, height),
             UnderlayTexts = UnderlayTexts(options, camera, width, height),
+            UnderlayFaces = UnderlayFaces(options, camera, width, height),
             AxisCrossings = crossings,
             Supports = supports,
             Labels = labels,
@@ -581,10 +582,11 @@ public static class FrameBuilder
         Func<Vec3, (Vec2 P, double D, bool V)> proj)
     {
         Vec3 Offset((double U, double V) q) => m.LocalY * q.U + m.LocalZ * q.V;
-        var axis = (m.End - m.Start).Normalized();
+        var (start, end) = (m.SolidStart ?? m.Start, m.SolidEnd ?? m.End);
+        var axis = (end - start).Normalized();
         var loops = Pixels(m, outline, proj) < SmallProfilePixels ? outline.BoxLoops : outline.DrawLoops;
-        var a = proj(m.Start);
-        var b = proj(m.End);
+        var a = proj(start);
+        var b = proj(end);
         var segments = a.V && b.V ? Math.Clamp((int)Math.Ceiling((b.P - a.P).Length / SegmentPixels), 1, MaxSegments) : 1;
 
         foreach (var loop in loops)
@@ -599,10 +601,10 @@ public static class FrameBuilder
                     continue;
                 // Externo anti-horário e furo horário: (dv, −du) aponta para fora do material nos dois casos.
                 var normal = (m.LocalY * (dv / l) - m.LocalZ * (du / l)).Normalized();
-                var w0 = m.Start + Offset(q0);
-                var w1 = m.Start + Offset(q1);
-                var w2 = m.End + Offset(q1);
-                var w3 = m.End + Offset(q0);
+                var w0 = start + Offset(q0);
+                var w1 = start + Offset(q1);
+                var w2 = end + Offset(q1);
+                var w3 = end + Offset(q0);
                 if (!FacesEye(normal, (w0 + w2) * 0.5, camera))
                     continue;
                 // Face longa em trechos: o pintor ordena cada trecho pela própria profundidade, e a barra não some atrás
@@ -622,8 +624,8 @@ public static class FrameBuilder
             }
         }
 
-        AddCap(body, loops, m, m.Start, -axis, camera, light, proj, Offset);
-        AddCap(body, loops, m, m.End, axis, camera, light, proj, Offset);
+        AddCap(body, loops, m, start, -axis, camera, light, proj, Offset);
+        AddCap(body, loops, m, end, axis, camera, light, proj, Offset);
     }
 
     /// <summary>Comprimento na tela (pixels) de cada trecho das faces laterais da barra, e o máximo de trechos.</summary>
@@ -858,6 +860,28 @@ public static class FrameBuilder
         }
 
         return list;
+    }
+
+    /// <summary>Faces do IFC de fundo projetadas, da mais longe para a mais perto (pintor), com a opacidade na cor.</summary>
+    private static List<UnderlayFacePrim> UnderlayFaces(DisplayOptions options, Camera camera, double width, double height)
+    {
+        var g = options.Underlay;
+        if (g.Faces.Count == 0 || !(g.FaceOpacity > 0))
+            return [];
+        var alpha = (uint)Math.Round(Math.Clamp(g.FaceOpacity, 0, 1) * 255) << 24;
+        var list = new List<(double Depth, UnderlayFacePrim Prim)>();
+        foreach (var f in g.Faces)
+        {
+            if (options.Range is { } r && !f.Points.All(r.Contains))
+                continue;
+            var pts = f.Points.Select(p => camera.Project(p, width, height)).ToList();
+            if (pts.Any(p => !p.Visible))
+                continue;
+            var depth = f.Points.Average(p => Vec3.Dot(p, camera.EyeDirection));
+            list.Add((depth, new UnderlayFacePrim([.. pts.Select(p => p.Screen)], alpha | (f.Color & 0xFFFFFF))));
+        }
+
+        return [.. list.OrderBy(x => x.Depth).Select(x => x.Prim)];
     }
 
     private static List<UnderlayTextPrim> UnderlayTexts(DisplayOptions options, Camera camera, double width, double height)
