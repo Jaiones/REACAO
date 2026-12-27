@@ -129,6 +129,8 @@ cortes com as barras destacadas. O exemplo
 A sapata piramidal vai pela família "Sapata distribuída - Cônica", que o add-in carrega da biblioteca em português do Revit, com a
 altura da borda e o topo plano do Reação, e o corte da folha cota as duas alturas. `docs/exemplos/sapata-piramidal-revit.rvtreacao`
 tem uma, e `sapata-piramidal-mudada-revit.rvtreacao` é a mesma com outras medidas, para ver a atualização.
+Pilar de aço sobre aterro com pilarete (ver `docs/limitacoes.md`) leva o pilarete ao Revit como pilar de concreto, do topo da sapata à placa de base,
+com os estribos dentro dele. Ele sai na folha da fundação, com as medidas cotadas, e na locação das bases; não conta como barra do Reação na volta.
 
 As lajes de concreto na horizontal vão como piso estrutural, com as aberturas e a marca L1, L2...; a nervurada, a treliçada, a alveolar e a steel deck,
 como piso de duas camadas, a capa e o que fica embaixo dela. Vão também as malhas e os

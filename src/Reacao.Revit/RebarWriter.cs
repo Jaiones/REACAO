@@ -18,11 +18,13 @@ internal sealed record RebarHost(string Name, Element? Element, IReadOnlyList<Re
         var slabs = ModelReader.Slabs(doc);
         return package.Rebars.GroupBy(r => r.Bar).Select(g => (Id: g.Key, Element: bars.GetValueOrDefault(g.Key), Rebars: g.ToList()))
             .Select(g => new RebarHost($"{(g.Element?.Category.BuiltInCategory switch { BuiltInCategory.OST_StructuralColumns => "do pilar", null => "da barra", _ => "da viga" })} {g.Id}", g.Element, g.Rebars, []))
+            .Concat(package.Slabs.Select(s => (Slab: s, Rebars: s.Rebars.Where(s.InPedestal).ToList())).Where(p => p.Rebars.Count > 0)
+                .Select(p => new RebarHost($"do pilarete da fundação {p.Slab.Number}", ModelReader.Pedestal(doc, p.Slab.Number), p.Rebars, [])))
             .Concat(package.Slabs.Where(s => s.Rebars.Count > 0).Select(s =>
             {
                 var side = (ModelWriter.Feet(s.Outline[1]) - ModelWriter.Feet(s.Outline[0])).Normalize();
                 return new RebarHost($"{(s.Foundation ? "da fundação" : "da laje")} {s.Number}",
-                    s.Foundation ? ModelReader.Foundation(doc, s.Number) : slabs.Find(f => BarNumbers.Of(f) == s.Number && !ModelReader.IsFoundation(f)), s.Rebars, [side, XYZ.BasisZ.CrossProduct(side), XYZ.BasisZ]);
+                    s.Foundation ? ModelReader.Foundation(doc, s.Number) : slabs.Find(f => BarNumbers.Of(f) == s.Number && !ModelReader.IsFoundation(f)), s.Rebars.Where(r => !s.InPedestal(r)).ToList(), [side, XYZ.BasisZ.CrossProduct(side), XYZ.BasisZ]);
             })).ToList();
     }
 }

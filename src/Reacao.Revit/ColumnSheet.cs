@@ -16,7 +16,7 @@ public static class ColumnSheet
 
     /// <summary>Número gravado no pilar pelo Reação; nulo se o elemento não é pilar ou não veio dele.</summary>
     internal static int? NumberOf(Element element) =>
-        element is FamilyInstance { StructuralType: StructuralType.Column } ? BarNumbers.Of(element) : null;
+        element is FamilyInstance { StructuralType: StructuralType.Column } && !ModelReader.IsPedestal(element) ? BarNumbers.Of(element) : null;
 
     /// <summary>Cria a folha do pilar de número <paramref name="bar"/>; abre as próprias transações e, se algo falhar, desfaz todas.</summary>
     /// <param name="titleBlock">Nome do tipo ou da família do carimbo; sem ele, o mais usado nas folhas do projeto.</param>

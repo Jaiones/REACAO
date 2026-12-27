@@ -293,8 +293,12 @@ public static class FormSheet
             foreach (var away in new[] { FirstChain, SecondChain })
                 lines.AddRange([new(left, top + away, all.Width, 0), new(left - away, all.Y, 0, all.Height)]);
             // O número fica em cima da linha de cota ou, na vertical, à esquerda dela.
-            lines.AddRange(rows.Select(y => new RevitSheetArea(all.X - 6, Millimeters(y) / scale, all.Width + 12, 5)));
-            lines.AddRange(files.Select(x => new RevitSheetArea(-Millimeters(x) / scale - 5, all.Y - 6, 5, all.Height + 12)));
+            double OnPaper(double feet) => Millimeters(feet) / scale;
+            lines.AddRange(rows.Select(c => new RevitSheetArea(OnPaper(c.From), OnPaper(c.At), OnPaper(c.To - c.From), 5)));
+            lines.AddRange(files.Select(c => new RevitSheetArea(-OnPaper(c.At) - 5, OnPaper(c.From), 5, OnPaper(c.To - c.From))));
+            // O traço da ponta passa 2 mm da linha.
+            lines.AddRange(rows.Select(c => new RevitSheetArea(OnPaper(c.From) - 2, OnPaper(c.At) - 2, OnPaper(c.To - c.From) + 4, 4)));
+            lines.AddRange(files.Select(c => new RevitSheetArea(-OnPaper(c.At) - 2, OnPaper(c.From) - 2, 4, OnPaper(c.To - c.From) + 4)));
             if (section is not null)
                 lines.Add(new(all.X - CutMark, Millimeters(cutAt) / scale, all.Width + 2 * CutMark, 0));
 
@@ -532,10 +536,10 @@ public static class FormSheet
     });
 
     /// <summary>Cotas por dentro, uma cadeia em cada faixa entre as vigas paralelas a <paramref name="along"/>: vãos livres e larguras das vigas que a cruzam.</summary>
-    /// <returns>Altura de cada cadeia ao longo de <paramref name="side"/>.</returns>
-    private static List<double> Inside(Document doc, View view, List<XYZ> corners, List<FamilyInstance> beams, XYZ along, XYZ side, List<string> warnings)
+    /// <returns>Altura de cada cadeia ao longo de <paramref name="side"/> e as pontas dela ao longo de <paramref name="along"/>.</returns>
+    private static List<(double At, double From, double To)> Inside(Document doc, View view, List<XYZ> corners, List<FamilyInstance> beams, XYZ along, XYZ side, List<string> warnings)
     {
-        var chains = new List<double>();
+        var chains = new List<(double At, double From, double To)>();
         Try(warnings, "Cotas por dentro da forma", () =>
         {
             var square = beams.Where(b => IsSquare(b, along)).ToList();
@@ -554,7 +558,7 @@ public static class FormSheet
                 // Na faixa estreita da borda, onde fica o balanço, a cadeia cobriria o nome das vigas: vai para fora, com o número entre ela e a peça.
                 var line = Millimeters(to - from) / view.Scale > 40 ? at : from <= low ? low - ModelReader.ToFeet(0.007 * view.Scale) : to >= high ? high + ModelReader.ToFeet(0.0015 * view.Scale) : at;
                 if (Dimension(doc, view, stops, along, side, side * line + along * stops[0].At))
-                    chains.Add(line);
+                    chains.Add((line, stops.Min(s => s.At), stops.Max(s => s.At)));
                 else
                     refused++;
             }
@@ -673,12 +677,13 @@ public static class FormSheet
         }
 
         var mark = Column(new(BuiltInParameter.ALL_MODEL_MARK), "Nome", 11);
+        ScheduleField? kind = null;
         if (category == BuiltInCategory.OST_Floors)
             Column(new(BuiltInParameter.ELEM_TYPE_PARAM), "Tipo", 38);
         else
-            Column(FormData.IdOf(doc, FormData.Section), "Seção (cm)", state is null ? 38 : 16);
+            kind = Column(FormData.IdOf(doc, FormData.Section), "Seção (cm)", state is null ? 38 : 16);
         var situation = state is { } parameter ? Column(FormData.IdOf(doc, parameter), "Situação", 22) : null;
-        Column(FormData.IdOf(doc, FormData.Above), "Elevação (cm)", 15, UnitTypeId.Centimeters);
+        var above = Column(FormData.IdOf(doc, FormData.Above), "Elevação (cm)", 15, UnitTypeId.Centimeters);
         Column(FormData.IdOf(doc, FormData.Height), "Nível (cm)", 15, UnitTypeId.Centimeters);
         foreach (var total in new[] { Column(category == BuiltInCategory.OST_Floors ? FormData.IdOf(doc, FormData.Concrete) : new(BuiltInParameter.HOST_VOLUME_COMPUTED), "Volume (m³)", 15, UnitTypeId.CubicMeters, 0.01), form ? Column(FormData.IdOf(doc, FormData.Area), "Forma (m²)", 15, UnitTypeId.SquareMeters, 0.01) : null })
         {
@@ -698,6 +703,14 @@ public static class FormSheet
             definition.AddFilter(new ScheduleFilter(situation.FieldId, ScheduleFilterType.Equal, only));
         if (mark is not null)
             definition.AddSortGroupField(new ScheduleSortGroupField(mark.FieldId));
+        // A viga de vários tramos sai numa linha por seção e altura, com a soma dos tramos.
+        if (category == BuiltInCategory.OST_StructuralFraming && mark is not null && kind is not null && above is not null)
+        {
+            definition.AddSortGroupField(new ScheduleSortGroupField(kind.FieldId));
+            definition.AddSortGroupField(new ScheduleSortGroupField(above.FieldId));
+            definition.IsItemized = false;
+        }
+
         Letter(table);
         return table;
     }

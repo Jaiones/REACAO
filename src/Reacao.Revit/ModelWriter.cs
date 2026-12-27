@@ -47,12 +47,49 @@ internal sealed partial class ModelWriter(Document doc, RevitPackage package)
         }
 
         Slabs();
+        Pedestals();
         BarNumbers.RaiseMark(doc, package.LastNumber);
         if (_materialsCreated.Count > 0)
             _warnings.Add($"Materiais criados no projeto, com as propriedades do Reação e a aparência do material da família: {string.Join(", ", _materialsCreated)}.");
         if (plan.Create.Concat(plan.Update).Any(b => b.ReleasesAtStart is not null || b.ReleasesAtEnd is not null))
             _warnings.Add("As liberações das pontas não foram gravadas no Revit: ficam no modelo analítico, que o add-in ainda não escreve.");
         return _warnings;
+    }
+
+    /// <summary>Pilaretes das fundações, como pilares de concreto que não contam entre as barras.</summary>
+    private void Pedestals()
+    {
+        foreach (var slab in package.Slabs.Where(s => s.Foundation))
+        {
+            var here = ModelReader.Pedestal(doc, slab.Number);
+            if (slab.Pedestal is not { } wanted)
+            {
+                if (here is not null)
+                    _warnings.Add($"{NameOf(slab.Number, foundation: true)}: não tem mais pilarete no Reação; apague o do Revit.");
+                continue;
+            }
+
+            if (!_types.Has(wanted))
+            {
+                _warnings.Add($"{NameOf(slab.Number, foundation: true)}: carregue uma família de pilar retangular de concreto e receba de novo; o pilarete ficou de fora.");
+                continue;
+            }
+
+            var type = _types.Get(wanted, _warnings);
+            if (here is null)
+            {
+                here = Create(wanted, type);
+                BarNumbers.Set(here, wanted.Id);
+            }
+            else
+            {
+                if (here.Symbol.Id != type.Id)
+                    here.ChangeTypeId(type.Id);
+                Move(here, wanted);
+            }
+
+            Finish(here, wanted);
+        }
     }
 
     /// <summary>Níveis e eixos que faltam, pelo nome. Os que já existem não mudam de lugar.</summary>

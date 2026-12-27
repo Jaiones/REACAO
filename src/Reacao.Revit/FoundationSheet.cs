@@ -19,7 +19,8 @@ public static class FoundationSheet
     private const double Under = 35;
 
     /// <summary>Número gravado na fundação pelo Reação; nulo se o elemento não é fundação ou não veio dele.</summary>
-    internal static int? NumberOf(Element element) => ModelReader.IsFoundation(element) && (element is Floor || element is FamilyInstance f && ModelReader.IsPyramid(f.Symbol)) ? BarNumbers.Of(element) : null;
+    internal static int? NumberOf(Element element) => ModelReader.IsFoundation(element) && (element is Floor || element is FamilyInstance f && ModelReader.IsPyramid(f.Symbol)) ? BarNumbers.Of(element)
+        : ModelReader.IsPedestal(element) ? -BarNumbers.Of(element) : null;
 
     /// <summary>Cria a folha da fundação; abre as próprias transações e, se algo falhar, desfaz todas.</summary>
     /// <param name="titleBlock">Nome do tipo ou da família do carimbo; sem ele, o mais usado nas folhas do projeto.</param>
@@ -70,7 +71,9 @@ public static class FoundationSheet
         // A direção da barra é a do trecho mais comprido; a espera é a que sobe.
         var (alongA, alongB) = (straight.Where(r => Parallel(r, a)).ToList(), straight.Where(r => Parallel(r, b)).ToList());
         var starters = straight.Where(r => Parallel(r, XYZ.BasisZ)).ToList();
-        var ends = starters.SelectMany(r => Axis(r)).ToList();
+        var pedestal = ModelReader.Pedestal(doc, foundation);
+        var stub = pedestal is null ? [] : Corners(pedestal);
+        var ends = starters.SelectMany(r => Axis(r)).Concat(stub).ToList();
         var (sizeA, sizeB, depth) = (Extent(corners, a), Extent(corners, b), Extent(corners, XYZ.BasisZ));
         var rise = Math.Max(0, ends.Select(p => p.Z).DefaultIfEmpty(0).Max() - corners.Max(p => p.Z));
         // Deitados: os do arranque do pilar e os laterais do bloco; de pé, os que cruzam o tirante.
@@ -161,12 +164,23 @@ public static class FoundationSheet
         // A quantidade só entra na etiqueta quando a posição é um conjunto só; o total está na tabela.
         ElementId TagOf(IGrouping<string, Rebar> mark) => mark.Count() == 1 && mark.First().NumberOfBarPositions > 1 ? mesh : single;
 
+        // As medidas do pilarete ficam 9 mm fora da sapata, e as dela passam para a linha de fora.
+        var outer = pedestal is null ? 9 : 17;
+        void Stub(View view, XYZ along, XYZ side, string what) => Dimension(doc, view, pedestal!, stub, Faces(pedestal!), along, side,
+            9 + PaperOf(corners.Max(p => p.DotProduct(side)) - stub.Max(p => p.DotProduct(side))), style, what, warnings);
+
         // Planta: largura em cima e comprimento à esquerda; embaixo e à direita, as barras da sapata ou, no bloco, os estribos.
         // No bloco, a cota passa das setas dos cortes, no meio dos lados.
         var (halfA, halfB) = (PaperOf(sizeA) / 2, PaperOf(sizeB) / 2);
         var (x, y) = (Left + halfA, area.Height - Top - halfB);
-        Dimension(doc, plan, host, corners, faces, right, up, cap ? 25 : 9, style, "lado a", warnings);
-        Dimension(doc, plan, host, corners, faces, up, -right, cap ? 25 : 9, style, "lado b", warnings);
+        Dimension(doc, plan, host, corners, faces, right, up, cap ? 25 : outer, style, "lado a", warnings);
+        Dimension(doc, plan, host, corners, faces, up, -right, cap ? 25 : outer, style, "lado b", warnings);
+        if (pedestal is not null)
+        {
+            Stub(plan, right, up, "lado a do pilarete");
+            Stub(plan, up, -right, "lado b do pilarete");
+        }
+
         var piles = ModelReader.Piles(doc, foundation);
         PileSpacing(doc, plan, corners, piles, right, up, style, warnings);
         PileSpacing(doc, plan, corners, piles, up, -right, style, warnings);
@@ -222,6 +236,8 @@ public static class FoundationSheet
             // No Corte B-B, uma faixa de estribos de cada lado: do mesmo lado, as linhas de uma passariam sobre o texto da outra.
             var rows = Marks(i == 1 ? level : []);
             Dimension(doc, view, host, corners, faces, XYZ.BasisZ, view.RightDirection, sloped ? 17 : 9 + 17 * (rows.Count / 2), style, "altura", warnings);
+            if (pedestal is not null)
+                Stub(view, XYZ.BasisZ, view.RightDirection, "altura do pilarete");
             if (sloped)
                 EdgeHeight(doc, view, corners, (FamilyInstance)host, faces, style, warnings);
             var center = next + 20 + half;
