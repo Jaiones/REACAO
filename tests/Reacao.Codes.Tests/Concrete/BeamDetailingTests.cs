@@ -678,6 +678,47 @@ public class ConcreteBeamDetailTests
     }
 
     [Theory]
+    [InlineData(0.50, 0.20)] // pilar no sentido da viga: as emendas das barras do meio ficam ao longo da face
+    [InlineData(0.20, 0.50)]
+    public void BeamBarsPassBetweenTheLappedColumnBars(double depth, double width)
+    {
+        // Pilares de 20 × 50 com 8 φ 25 emendadas no nó e viga 20 × 60 contínua, com 4 φ 16 em cima e barras laterais de
+        // torção. A emenda para dentro tirava 2 × 2,5 cm dos 7,7 cm entre as barras de canto do pilar e fechava a passagem, e
+        // a lateral, rente ao estribo da viga, ficava no lugar da barra de canto do pilar. Nenhum par entra mais que os 3 mm
+        // da amarração.
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
+        for (var i = 0; i < 3; i++)
+            for (var level = 0; level < 3; level++)
+                m.AddNode(1 + 3 * i + level, 5 * i, 0, 3 * level);
+        foreach (var i in new[] { 0, 1 })
+            m.AddMember(new(1 + i, m.GetNode(2 + 3 * i), m.GetNode(5 + 3 * i), Rect(0.20, 0.60), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        for (var i = 0; i < 3; i++)
+            foreach (var level in new[] { 0, 1 })
+                m.AddMember(new(10 + 2 * i + level, m.GetNode(1 + 3 * i + level), m.GetNode(2 + 3 * i + level), Rect(width, depth), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+        m.Reinforcements =
+        [
+            .. Enumerable.Range(1, 2).Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Bottom = new Reacao.Core.Model.BarSet(3, 0.0125), Top = new Reacao.Core.Model.BarSet(4, 0.016) }),
+            .. Enumerable.Range(10, 6).Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Longitudinal = new Reacao.Core.Model.BarSet(8, 0.025) }),
+        ];
+        var forces = new SpanForces((id, x) => id < 10 ? (120 * (1 - 2 * x / 5), -80 + 120 * x * (1 - x / 5)) : (0, 0), id => id < 10 ? 5 : 3) { Twist = 5 };
+
+        Assert.All(new[] { 1, 2 }, id => Assert.True(ConcreteMemberDesigner.DetailBeam(m, id, forces)!.Torsion.Side > 0));
+        Assert.Empty(ConcreteMemberDesigner.BarClashes(m, forces));
+        Assert.DoesNotContain(ConcreteMemberDesigner.SpacingIssues(m, forces), i => i.Member != i.OtherMember);
+    }
+
+    [Theory]
+    [InlineData(0.05, 0.05)] // cruzam a 5 cm
+    [InlineData(-0.05, 0.05)] // o cruzamento fica fora do trecho: vale a ponta, √(0,05² + 0,05²)
+    public void SegmentDistanceIsTheCrossingOrTheNearestEnd(double from, double height)
+    {
+        var d = ConcreteMemberDesigner.SegmentDistance(new(0, 0, 0), new(1, 0, 0), new(from, -1, height), new(from, 1, height));
+        Assert.Equal(from < 0 ? Math.Sqrt(from * from + height * height) : height, d, 9);
+    }
+
+    [Theory]
     [InlineData(120, true)]
     [InlineData(900, false)]
     public void HairpinsSitAboveTheBottomBarsInsideTheEndColumn(double shear, bool holds)
