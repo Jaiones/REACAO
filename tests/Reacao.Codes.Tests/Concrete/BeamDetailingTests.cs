@@ -526,6 +526,32 @@ public class ConcreteBeamDetailTests
     }
 
     [Fact]
+    public void NarrowBeamBetweenColumnsKeepsTheClearSpacing()
+    {
+        // Viga 12 × 40 de 2,78 m com 2 φ 10 em cima e 2 φ 8 embaixo, entre pilares 20 × 50 com 8 φ 25 que seguem para cima
+        // (−22 kN·m nos apoios e +6 no meio: a ancoragem de cima só deixa recuar 1 cm). Os ganchos de cima e de baixo dividem os 5 cm entre os estribos e as barras do
+        // meio dos pilares ficam ao lado: só cabe com a barra do pilar à folga da faixa da viga e o gancho de baixo recuado.
+        // NBR 6118:2023, 18.3.2.2: máx(20 mm, φ, 1,2 dmáx).
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
+        const double span = 2.78;
+        for (var i = 0; i < 2; i++)
+            for (var level = 0; level < 3; level++)
+                m.AddNode(1 + 3 * i + level, 0, span * i, 3 * level);
+        m.AddMember(new(1, m.GetNode(2), m.GetNode(5), Rect(0.12, 0.40), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        foreach (var (id, foot) in new[] { (2, 1), (3, 2), (4, 4), (5, 5) })
+            m.AddMember(new(id, m.GetNode(foot), m.GetNode(foot + 1), Rect(0.20, 0.50), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+        m.Reinforcements =
+        [
+            new Reacao.Core.Model.MemberReinforcement(1) { Bottom = new Reacao.Core.Model.BarSet(2, 0.008), Top = new Reacao.Core.Model.BarSet(2, 0.010) },
+            .. Enumerable.Range(2, 4).Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Longitudinal = new Reacao.Core.Model.BarSet(8, 0.025) }),
+        ];
+        var forces = new SpanForces((id, x) => id == 1 ? (112 / span * (1 - 2 * x / span), -22 + 112 * x / span * (1 - x / span)) : (0, 0), id => id == 1 ? span : 3);
+        Assert.Empty(ConcreteMemberDesigner.SpacingIssues(m, forces).Select(i => i.Message));
+    }
+
+    [Fact]
     public void BeamBarsPassBetweenTheColumnBars()
     {
         // Viga 20 × 50 de 6 m (M = 90 kN·m, V = 60 kN; Martha, Análise de Estruturas, 2. ed., 2017, cap. 3) entre dois
@@ -551,10 +577,10 @@ public class ConcreteBeamDetailTests
         var forces = new SpanForces((id, x) => id == 1 ? (20 * (3 - x), 20 * x * (6 - x) / 2) : (0, 0));
         static bool Long(Reacao.Codes.Concrete.RebarPlacement b) => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal;
         var columnY = new[] { 2, 3 }.SelectMany(id => ConcreteMemberDesigner.ColumnRebars(m, id, forces)!.Bars.Where(Long)).SelectMany(b => b.Points.Take(2).Select(p => p.Y)).ToList(); // o trecho vertical (a perna do topo dobra para dentro, acima das barras de baixo)
-        // A barra do meio da face que a viga cruza sai da faixa das barras dela: 0,10 − 0,03 − 0,005 + 0,0125/2 = 0,07125 m
-        // do eixo da viga (cobrimento 3 cm e estribo 5 mm); cantos e faces paralelas à viga ficam onde estavam (0,18375).
-        Assert.All(columnY, y => Assert.True(Math.Abs(y) >= 0.07125 - 1e-6, $"barra do pilar em {y}"));
-        Assert.Contains(columnY, y => Math.Abs(Math.Abs(y) - 0.07125) < 1e-6);
+        // A barra do meio da face que a viga cruza sai da faixa das barras dela com a folga de 18.3.2.2: 0,10 − 0,03 − 0,005 +
+        // 0,0125/2 + 1,2 · 0,019 = 0,09405 m do eixo da viga (cobrimento 3 cm e estribo 5 mm); cantos e faces paralelas à viga ficam onde estavam (0,18375).
+        Assert.All(columnY, y => Assert.True(Math.Abs(y) >= 0.09405 - 1e-6, $"barra do pilar em {y}"));
+        Assert.Contains(columnY, y => Math.Abs(Math.Abs(y) - 0.09405) < 1e-6);
         var bottom = ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars.Where(b => Long(b) && Seat(b).Z < 0).Select(b => Seat(b).Y).Distinct().Order().ToList();
         Assert.Equal(3, bottom.Count);
         Assert.All(bottom, y => Assert.All(columnY, c => Assert.True(Math.Abs(y - c) >= (0.016 + 0.0125) / 2 - 1e-4, $"{y} contra {c}")));
