@@ -658,5 +658,8 @@
   "materials.model.strength.tip": "Material strengths for the codes. Empty, the code reads the grade in the name (\"A572 Grade 50\", \"C30\"). Applies to every part with this material and is saved when leaving the field.",
   "materials.model.grade": "grade",
   "materials.model.grade.tip": "Material grade as text, for example C30 or D40; empty = by name.",
-  "materials.model.strength.error": "Type positive numbers in MPa: \"fy; fu\" for steel (fu not below fy), \"fck\" for concrete and timber."
+  "materials.model.strength.error": "Type positive numbers in MPa: \"fy; fu\" for steel (fu not below fy), \"fck\" for concrete and timber.",
+  "underlays.opacity": "IFC in 3D (opacity)",
+  "underlays.opacity.value": "{0:0} %",
+  "underlays.opacity.tip": "Shows the architectural IFC model see-through in the 3D view, over the structure, for coordination. Drawing only: nothing becomes a member. At 0 % only the cut plan stays."
 }

@@ -242,6 +242,7 @@ public static class FrameBuilder
             SectionMarks = marks,
             Underlay = UnderlayLines(options, camera, width, height),
             UnderlayTexts = UnderlayTexts(options, camera, width, height),
+            UnderlayFaces = UnderlayFaces(options, camera, width, height),
             AxisCrossings = crossings,
             Supports = supports,
             Labels = labels,
@@ -858,6 +859,28 @@ public static class FrameBuilder
         }
 
         return list;
+    }
+
+    /// <summary>Faces do IFC de fundo projetadas, da mais longe para a mais perto (pintor), com a opacidade na cor.</summary>
+    private static List<UnderlayFacePrim> UnderlayFaces(DisplayOptions options, Camera camera, double width, double height)
+    {
+        var g = options.Underlay;
+        if (g.Faces.Count == 0 || !(g.FaceOpacity > 0))
+            return [];
+        var alpha = (uint)Math.Round(Math.Clamp(g.FaceOpacity, 0, 1) * 255) << 24;
+        var list = new List<(double Depth, UnderlayFacePrim Prim)>();
+        foreach (var f in g.Faces)
+        {
+            if (options.Range is { } r && !f.Points.All(r.Contains))
+                continue;
+            var pts = f.Points.Select(p => camera.Project(p, width, height)).ToList();
+            if (pts.Any(p => !p.Visible))
+                continue;
+            var depth = f.Points.Average(p => Vec3.Dot(p, camera.EyeDirection));
+            list.Add((depth, new UnderlayFacePrim([.. pts.Select(p => p.Screen)], alpha | (f.Color & 0xFFFFFF))));
+        }
+
+        return [.. list.OrderBy(x => x.Depth).Select(x => x.Prim)];
     }
 
     private static List<UnderlayTextPrim> UnderlayTexts(DisplayOptions options, Camera camera, double width, double height)
