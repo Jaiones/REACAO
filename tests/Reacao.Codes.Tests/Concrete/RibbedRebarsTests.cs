@@ -63,7 +63,8 @@ public class RibbedRebarsTests
         {
             Assert.Equal(3, bar.Points.Count);
             Assert.Equal(0.26 - 2 * r.Cover - bar.Diameter, bar.Points[1].Z - bar.Points[0].Z, 9);
-            Assert.Equal(r.Cover, bar.Points[0].X + bar.Points[0].Y - (bar == n7 ? bar.Points[0].Y : bar.Points[0].X), 9);
+            // 7.4.7.2: a face da perna, e não o eixo, a um cobrimento da borda.
+            Assert.Equal(r.Cover + bar.Diameter / 2, bar.Points[0].X + bar.Points[0].Y - (bar == n7 ? bar.Points[0].Y : bar.Points[0].X), 9);
         }
 
         var n9 = r.Bars.Single(b => b.Mark == "N9");

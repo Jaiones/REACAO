@@ -78,6 +78,22 @@ public sealed partial class ConcreteMemberDesigner
             return WallBelowLine(model, frame, alongX, line, s0, s1);
         }
 
+        // Quanto a barra passa da borda apoiada: os 4 cm de praxe, mas sem outra laje do outro lado a ponta fica a um
+        // cobrimento da face de fora da viga mais estreita da borda (viga de 12 cm na borda da escada: a ponta a 4 cm do eixo
+        // ficava com 2 cm de cobrimento).
+        double Beyond(bool alongX, double line, double extension)
+        {
+            const double tol = 0.02;
+            if (others0.Any(o => alongX ? Math.Abs(o.X1 - line) < tol || Math.Abs(o.X0 - line) < tol : Math.Abs(o.Y1 - line) < tol || Math.Abs(o.Y0 - line) < tol))
+                return extension;
+            double Across((double X, double Y) q) => alongX ? q.X : q.Y;
+            var widths = model.Members.Where(m => IsConcrete(m.Material) && model.EffectiveDesign(m).Role != MemberRole.Column
+                    && Math.Abs(Vector3.Dot(m.StartPoint - origin, ez)) < 1.0 && WebOf(m) is var w && w is not null
+                    && Math.Abs(Across(Local(frame, m.StartPoint)) - line) <= w.Value.B / 2 + tol && Math.Abs(Across(Local(frame, m.EndPoint)) - line) <= w.Value.B / 2 + tol)
+                .Select(m => WebOf(m)!.Value.B).ToList();
+            return widths.Count == 0 ? extension : Math.Min(extension, Math.Max(widths.Min() / 2 - cover, 0));
+        }
+
         // Laje sem viga, parede ou apoio em nenhuma borda (só placas no modelo): fica a regra dos 4 cm em todas as bordas.
         var anyHeld = Held(true, rect.X0, false) || Held(true, rect.X1, false) || Held(false, rect.Y0, false) || Held(false, rect.Y1, false);
 
@@ -85,14 +101,16 @@ public sealed partial class ConcreteMemberDesigner
         {
             if (layer is null) return;
             var (lo, hi) = alongX ? (rect.X0, rect.X1) : (rect.Y0, rect.Y1);
-            var (e0, e1) = anyHeld ? (Held(alongX, lo) ? extension : -cover, Held(alongX, hi) ? extension : -cover) : (extension, extension);
+            var (e0, e1) = anyHeld ? (Held(alongX, lo) ? Beyond(alongX, lo, extension) : -cover, Held(alongX, hi) ? Beyond(alongX, hi, extension) : -cover) : (extension, extension);
             var (from, to, a0, a1) = alongX ? (rect.X0 - e0, rect.X1 + e1, rect.Y0, rect.Y1) : (rect.Y0 - e0, rect.Y1 + e1, rect.X0, rect.X1);
-            var count = (int)Math.Floor((a1 - a0 - 2 * cover) / layer.Spacing + 1e-9) + 1;
+            // A primeira e a última barra com a face, e não o eixo, a um cobrimento da borda (7.4.7.2).
+            var edge = cover + layer.Diameter / 2;
+            var count = (int)Math.Floor((a1 - a0 - 2 * edge) / layer.Spacing + 1e-9) + 1;
             var cut = new int[openings.Count];
             var groups = new List<(int First, int Count, List<(double From, double To)> Pieces)>();
             for (var k = 0; k < count; k++)
             {
-                var a = a0 + cover + k * layer.Spacing;
+                var a = a0 + edge + k * layer.Spacing;
                 var pieces = new List<(double From, double To)> { (from, to) };
                 foreach (var (o, n) in openings.Select((o, n) => (o, n)))
                 {
@@ -111,7 +129,7 @@ public sealed partial class ConcreteMemberDesigner
 
             foreach (var (first, n, pieces) in groups)
             {
-                var a = a0 + cover + first * layer.Spacing;
+                var a = a0 + edge + first * layer.Spacing;
                 foreach (var (f, t) in pieces)
                     list.Add(Bar(mark, layer.Diameter, alongX, f, t, a, z, n, layer.Spacing));
             }
@@ -125,8 +143,8 @@ public sealed partial class ConcreteMemberDesigner
                 var anchor = lb is null ? 40 * phi : Anchorage.Basic(phi, lb);
                 var (f, t) = (Math.Max(from, of0 - anchor), Math.Min(to, of1 + anchor));
                 var gap = Math.Max(0.02, phi) + phi;
-                list.Add(Bar(mark + "R", phi, alongX, f, t, oa0 - cover - (perSide - 1) * gap, z, perSide, gap));
-                list.Add(Bar(mark + "R", phi, alongX, f, t, oa1 + cover, z, perSide, gap));
+                list.Add(Bar(mark + "R", phi, alongX, f, t, oa0 - edge - (perSide - 1) * gap, z, perSide, gap));
+                list.Add(Bar(mark + "R", phi, alongX, f, t, oa1 + edge, z, perSide, gap));
             }
         }
 
@@ -183,9 +201,12 @@ public sealed partial class ConcreteMemberDesigner
             var (line, s0, s1) = parallelToY ? ((p.X + q.X) / 2, Math.Min(p.Y, q.Y), Math.Max(p.Y, q.Y)) : ((p.Y + q.Y) / 2, Math.Min(p.X, q.X), Math.Max(p.X, q.X));
             var inward = (parallelToY ? center.X : center.Y) > line ? 1.0 : -1.0;
 
-            // Laje vizinha com borda colinear que se sobrepõe a esta.
-            var neighbor = others.Select(o => (Plate: o, Overlap: Overlap(frame, o, parallelToY, line, s0, s1))).FirstOrDefault(x => x.Overlap is not null);
-            if (neighbor.Plate is { } other)
+            // Lajes vizinhas com borda colinear que se sobrepõem a esta; o resto da borda segue como borda sem continuidade.
+            // Antes só a primeira vizinha contava e o resto da borda ficava sem negativo: a nervurada do prédio de Paiva junto
+            // à escada (y 9,84) tinha a maciça L5 em 2,9 dos 8 m da borda e ficava só com a malha φ5 c/33 no resto.
+            var neighbors = others.Select(o => (Plate: o, Overlap: Overlap(frame, o, parallelToY, line, s0, s1))).Where(x => x.Overlap is not null)
+                .Select(x => (x.Plate, Overlap: x.Overlap!.Value)).OrderBy(x => x.Overlap.Item1).ToList();
+            foreach (var (other, (o0, o1)) in neighbors)
             {
                 // O negativo comum sai com a maior armadura de cima das duas lajes (a sacada pede mais que a vizinha): gera a
                 // de maior As por metro, no empate a de menor número. Sem a armadura da vizinha (não gravada nem dada em
@@ -196,30 +217,39 @@ public sealed partial class ConcreteMemberDesigner
                 var theirLayer = parallelToY ? theirs.TopX : theirs.TopY;
                 if (theirLayer is not null && (PerMeter(theirLayer) > PerMeter(layer) + 1e-12 || Math.Abs(PerMeter(theirLayer) - PerMeter(layer)) <= 1e-12 && other.Id < plate.Id))
                     continue;
-                var (o0, o1) = neighbor.Overlap!.Value;
                 var otherRect = Rect(Frame(plate), other.Outline);
                 var reach = criteria.SlabNegativeReach * Math.Max(lx, Math.Min(otherRect.X1 - otherRect.X0, otherRect.Y1 - otherRect.Y0));
-                var n = (int)Math.Floor((o1 - o0 - 2 * cover) / layer.Spacing + 1e-9) + 1;
+                var n = (int)Math.Floor((o1 - o0 - 2 * cover - phi) / layer.Spacing + 1e-9) + 1;
                 // O negativo não passa da borda de fora das duas lajes: além dela pode não haver laje (vazio entre sacadas).
                 var (lo, hi) = parallelToY
                     ? (Math.Min(rect.X0, otherRect.X0) + cover, Math.Max(rect.X1, otherRect.X1) - cover)
                     : (Math.Min(rect.Y0, otherRect.Y0) + cover, Math.Max(rect.Y1, otherRect.Y1) - cover);
                 list.Add(Bar("N3", phi, parallelToY, Math.Max(lo, line - Math.Max(reach, Diagram(parallelToY, line, o0, o1, -1, phi, rect, otherRect))),
-                    Math.Min(hi, line + Math.Max(reach, Diagram(parallelToY, line, o0, o1, 1, phi, rect, otherRect))), o0 + cover, z, n, layer.Spacing));
+                    Math.Min(hi, line + Math.Max(reach, Diagram(parallelToY, line, o0, o1, 1, phi, rect, otherRect))), o0 + cover + phi / 2, z, n, layer.Spacing));
             }
-            else if (anyHeld && !Held(parallelToY, line))
+
+            if (anyHeld && !Held(parallelToY, line))
+                continue; // Borda livre (sacada): sem apoio não há negativo de borda; o da borda comum já cobre o balanço. Antes saía
+                          // um N4 pelo balanço inteiro, por cima do N3 (41 kg a mais na L1 do prédio de Paiva).
+
+            // Trechos da borda sem vizinha.
+            var gaps = new List<(double From, double To)>();
+            var at = s0;
+            foreach (var (_, (o0, o1)) in neighbors)
             {
-                // Borda livre (sacada): sem apoio não há negativo de borda; o da borda comum já cobre o balanço. Antes saía
-                // um N4 pelo balanço inteiro, por cima do N3 (41 kg a mais na L1 do prédio de Paiva).
+                if (o0 > at) gaps.Add((at, o0));
+                at = Math.Max(at, o1);
             }
-            else
+
+            if (s1 > at) gaps.Add((at, s1));
+            foreach (var (g0, g1) in gaps.Where(g => g.To - g.From > 2 * cover + phi + 0.05))
             {
                 // Sem continuidade: do apoio (4 cm além do eixo) para dentro, com gancho para baixo no apoio.
-                var n = (int)Math.Floor((s1 - s0 - 2 * cover) / layer.Spacing + 1e-9) + 1;
-                var outer = line - inward * SlabDetailing.SupportExtension;
+                var n = (int)Math.Floor((g1 - g0 - 2 * cover - phi) / layer.Spacing + 1e-9) + 1;
+                var outer = line - inward * Beyond(parallelToY, line, SlabDetailing.SupportExtension);
                 var (far0, far1) = parallelToY ? (rect.X0 + cover, rect.X1 - cover) : (rect.Y0 + cover, rect.Y1 - cover);
-                var inner = Math.Clamp(line + inward * Math.Max(criteria.SlabEdgeReach * lx, Diagram(parallelToY, line, s0, s1, inward, phi, rect)), far0, far1);
-                var bar = Bar("N4", phi, parallelToY, Math.Min(outer, inner), Math.Max(outer, inner), s0 + cover, z, n, layer.Spacing);
+                var inner = Math.Clamp(line + inward * Math.Max(criteria.SlabEdgeReach * lx, Diagram(parallelToY, line, g0, g1, inward, phi, rect)), far0, far1);
+                var bar = Bar("N4", phi, parallelToY, Math.Min(outer, inner), Math.Max(outer, inner), g0 + cover + phi / 2, z, n, layer.Spacing);
                 var leg = z + h / 2 - cover - phi / 2; // até o cobrimento de baixo, também na segunda camada
                 var hookAt = inward > 0 ? bar.Points[0] : bar.Points[1];
                 var free = inward > 0 ? bar.Points[1] : bar.Points[0];
