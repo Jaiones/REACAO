@@ -1085,6 +1085,45 @@ public sealed class SlabChecksTests
     }
 
     /// <summary>
+    /// Nervurada em duas direções de 6 × 9 m sobre vigas altas nos quatro lados: cada direção é armada com o momento dela, e a
+    /// de menos aço fica por cima, com a altura útil uma bitola menor. Antes a curta armava as duas.
+    /// </summary>
+    [Theory]
+    [InlineData(6, 9)]
+    [InlineData(9, 6)]
+    public void Ribbed_two_way_slab_gets_each_direction_with_its_own_moment(double a, double b)
+    {
+        var m = new StructuralModel();
+        Vector3[] outline = [new(0, 0, 0), new(a, 0, 0), new(a, b, 0), new(0, b, 0)];
+        var system = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.6, RibWidth = 0.10, TotalHeight = 0.30, Topping = 0.05 };
+        m.SetPlate(new Plate(1, outline, 0.30, C30, 0.5) { Name = "L1", LocalAxisX = new Vector3(1, 0, 0), System = system });
+        for (var i = 0; i < 4; i++)
+            m.AddSupport(new Support(m.AddNode(i + 1, outline[i].X, outline[i].Y, 0), [true, true, true, false, false, true]));
+        for (var i = 0; i < 4; i++)
+            m.AddMember(new Member(i + 1, m.GetNode(i + 1), m.GetNode((i + 1) % 4 + 1), new Section("viga", 1, 1, 1, 1e-6), C30));
+        var q = new LoadCase("Q");
+        q.Add(new PlatePressure(1, -Q));
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.4));
+
+        var row = Assert.Single(SlabChecks.Ribbed(m, Run(m)));
+        Assert.Null(row.Error);
+        var (x, y) = row.Ways!.Value;
+        var (shorter, longer) = a < b ? (x, y) : (y, x);
+        // Placa apoiada com pouca torção, lados 1:1,5: 0,115 e 0,063·q·a² pela série de Navier da placa ortotrópica (f = 0,1).
+        Assert.InRange(shorter.MdPositive, 0.9 * 0.115 * 1.4 * Q * 36 * 0.6, 1.1 * 0.115 * 1.4 * Q * 36 * 0.6);
+        Assert.InRange(longer.MdPositive, 0.9 * 0.063 * 1.4 * Q * 36 * 0.6, 1.1 * 0.063 * 1.4 * Q * 36 * 0.6);
+        Assert.Equal((row.MdPositive, row.AsPositive), (shorter.MdPositive, shorter.AsPositive));
+        Assert.Equal(row.D, shorter.D, 9);
+        Assert.Equal(row.D - 0.010, longer.D, 9);
+        var concrete = new ConcreteDesignParameters(30);
+        Assert.Equal(SlabTypeDesign.RibFlexure(system, longer.D, longer.MdPositive, concrete).As, longer.AsPositive, 12);
+        Assert.True(longer.AsPositive < 0.7 * shorter.AsPositive);
+        var steel = SlabChecks.RibbedSteel(m, Run(m))[1];
+        Assert.Equal((x.AsPositive, y.AsPositive), (steel.AsPerRib, steel.Cross!.Value.Bottom));
+    }
+
+    /// <summary>
     /// Treliçada em dois vãos de 6 m (duas lajes), nervuras de 0,5 m com apoio a cada nervura nas três linhas. Engastada na
     /// viga (padrão), a nervura é contínua: M⁻ = q·s·L²/8 = 22,5 kN·m no apoio do meio e M⁺ = 9/128·q·s·L² = 12,7 kN·m.
     /// Com a vigota biapoiada (PinnedRibs, ADR 00200), cada vão é biapoiado: M⁺ = q·s·L²/8 = 22,5 kN·m (média) e nada de M⁻

@@ -296,8 +296,12 @@ public sealed partial class MemberChecksViewModel
 
             var status = !r.GeometryOk ? _l["slab.ribbed.geometry"] : r.Ok ? _l["checks.status.Ok"] : _l["checks.status.Fails"];
             var shear = r.AswPerS is { } asw ? $"{r.ShearUtilization.ToString("P0", c)} · Asw/s {N(asw * 1e4, "0.00")}" : r.ShearUtilization.ToString("P0", c);
-            RibbedRows.Add(new RibbedRow(name, type, r.Ribs > 0 ? r.Ribs.ToString(c) : _l["slab.ribbed.shell"], N(r.MdPositive), Cm(r.AsPositive),
-                N(-r.MdNegative), r.AsNegative > 0 ? Cm(r.AsNegative) : "", N(r.Vd), shear, status));
+            RibbedRows.Add(new RibbedRow(name, type, r.Ribs > 0 ? r.Ribs.ToString(c) : _l["slab.ribbed.shell"], Ways(w => N(w.MdPositive), N(r.MdPositive)),
+                Ways(w => Cm(w.AsPositive), Cm(r.AsPositive)), Ways(w => N(-w.MdNegative), N(-r.MdNegative)),
+                r.AsNegative > 0 ? Ways(w => Cm(w.AsNegative), Cm(r.AsNegative)) : "", Ways(w => N(w.Vd), N(r.Vd)), shear, status));
+
+            // Nervurada em duas direções: x / y.
+            string Ways(Func<RibSteel, string> of, string single) => r.Ways is var (x, y) ? $"{of(x)} / {of(y)}" : single;
         }
 
         OnPropertyChanged(nameof(HasRibbed));
