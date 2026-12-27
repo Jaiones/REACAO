@@ -457,6 +457,11 @@ public static partial class FoundationDesigner
                 catch (ArgumentException) { }
             return (Load: l, G: g);
         }).ToList();
+        // O modelo de bielas não se aplica (estaca tracionada, uma estaca só): pendência visível em vez do infinito calado.
+        if (results.Any(x => x.G is null))
+            notes.Add(new(CriteriaIssueKind.Error, "BIELAS_NAO_APLICAVEIS", piles.Length < 2
+                ? "Bloco de uma estaca: o modelo de bielas não se aplica; verifique como bloco de transição (fretagem) à parte."
+                : "Em alguma combinação o modelo de bielas não se aplicou (estaca tracionada ou arranjo sem reações): bielas e tirantes dela sem verificação.", Norm with { Item = "22.7" }));
         if (results.Any(x => x.G is { AnglesOk: false }))
             notes.Add(new(CriteriaIssueKind.Error, "ANGULO_BIELA", "Alguma biela fora de tg θ de 0,57 a 2 (22.3.1): mude a altura ou as estacas.", Norm with { Item = "22.3.1" }));
         MemberCheck General(string id, string title, (FoundationLoad Load, PileCapGeneralResult? G) x, Func<PileCapGeneralResult, double> u)

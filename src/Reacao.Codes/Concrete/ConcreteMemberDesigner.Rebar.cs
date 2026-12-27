@@ -228,8 +228,26 @@ public sealed partial class ConcreteMemberDesigner
             {
                 // Pernas de faces opostas vêm uma contra a outra na mesma linha: as que apontam para −X ficam um φ abaixo.
                 var inward = Flat(Inward(foot)).Normalized();
-                var bendAt = foot + ex * (ta.Rise - (inward.X + 1e-3 * inward.Y < 0 ? phi : 0));
-                points = [At(bottom, p.Y, p.Z), bendAt, bendAt + inward * (BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + ta.Leg)];
+                var legLength = BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + ta.Leg;
+                var leg = inward * legLength;
+                // Barra fora da largura das vigas: desvia a 1:6 até entrar nela antes da face de baixo; longe demais
+                // (mais que a dobra de mudança de seção), para no topo do pilar com a perna para dentro.
+                var shift = ta.Shift(foot);
+                if (shift.Length > MaxColumnBarOffset)
+                {
+                    var low = foot + ex * (ta.Lower - c - phi / 2 - BeamDetailing.MandrelDiameter(phi) / 2);
+                    points = [At(bottom, p.Y, p.Z), low, low + leg];
+                }
+                else
+                {
+                    // A perna fica dentro da largura da viga: se para dentro ela sairia, vai ao longo da viga.
+                    var along = ta.LegAlong(foot + shift, inward, legLength);
+                    leg = along * legLength;
+                    var bendAt = foot + shift + ex * (ta.Rise - (along.X + 1e-3 * along.Y < 0 ? phi : 0));
+                    points = shift.Length < 1e-6
+                        ? [At(bottom, p.Y, p.Z), bendAt, bendAt + leg]
+                        : [At(bottom, p.Y, p.Z), foot + ex * (ta.Lower - 6 * shift.Length), foot + shift + ex * ta.Lower, bendAt, bendAt + leg];
+                }
             }
             else if (detail.Lap <= 0)
                 points = [At(bottom, p.Y, p.Z), foot];

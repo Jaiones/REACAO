@@ -83,6 +83,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 69. #1490: Bases sobre pilarete (sapata com aterro) e nós soldados de treliça de U: verifique de novo (o cone dos chumbadores usava as bordas da sapata, e não as faces do pilarete, e não pedia a armadura de suspensão; a ponta da barra de alma não levava o momento do cordão fora do eixo).
 70. #1492: Barras de perfil de catálogo: calcule e verifique de novo (a flecha e os deslocamentos passam a somar a deformação por cortante da alma, viga de Timoshenko, com a área de cisalhamento do catálogo: uns 3% a mais com L/h 20 e 10% a 15% com L/h 8 a 10 numa viga I).
 71. #1499: Duplas cantoneiras em Z ou opostas pelos vértices: verifique a esbeltez de novo (o limite de 200 ou 300 era conferido nos eixos horizontal e vertical da dupla, e não no eixo inclinado de menor inércia; a esbeltez saía até um terço menor).
+72. #1496: Pilares de concreto do último lance: refaça as barras e as folhas (no pilar mais largo que a viga do topo, as barras subiam fora da largura da viga, fora do concreto, e a ancoragem passava; agora desviam a 1:6 para dentro dela ou param no topo do pilar, e a verificação aponta quando a perna não basta).
+73. #1496: Blocos com estacas fora de polígono regular: verifique de novo e refaça as barras (com momento no pilar, o tirante de cada direção somava as estacas de um lado, mas as barras saem divididas por igual entre as filas de estacas, e a fila mais carregada ficava com menos aço do que pede; agora cada fila leva o tirante da pior).
 
 ### Aço e estabilidade (v0.4)
 

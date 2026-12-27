@@ -167,8 +167,8 @@ public sealed partial class ConcreteMemberDesigner
                 var lbHook = Anchorage.Necessary(bars.Diameter, concrete, asCalc, bars.Area, AnchorageEnd.Hook);
                 if (TopAnchor(model, m, b, h, cover, stirrups.Diameter, bars.Diameter, lbNec) is { } t)
                     checks = [.. checks, new DetailingCheck("ANCORAGEM_TOPO_PILAR", "Ancoragem das barras no topo do último lance (sobem pela viga e dobram para dentro)",
-                        "9.4.2.1 e 9.4.2.5", lbNec, Math.Max(t.Straight + t.Leg, t.Straight * lbNec / lbHook), "m",
-                        t.Straight >= lbHook - 1e-9 || t.Straight + t.Leg >= lbNec - 1e-9)];
+                        "9.4.2.1 e 9.4.2.5", lbNec, t.Far ? t.Leg : Math.Max(t.Straight + t.Leg, t.Straight * lbNec / lbHook), "m",
+                        t.Far ? t.Leg >= lbNec - 1e-9 : t.Straight >= lbHook - 1e-9 || t.Straight + t.Leg >= lbNec - 1e-9)];
             }
 
             // Primeiro lance: a fundação precisa de altura para ancorar as esperas (22.6.4.1.2 e 22.7.4.1.4). Barra comprimida
@@ -252,7 +252,12 @@ public sealed partial class ConcreteMemberDesigner
     // Outro pilar de concreto sai do nó de cima desta barra e sobe.
     // Topo do último lance sob vigas: a ponta sobe até a face de cima delas e a perna dobra para dentro do pilar. Rise: do
     // topo do eixo do pilar à linha da perna de cima; Straight: da face de baixo da viga mais funda ao início da dobra da de baixo.
-    internal readonly record struct ColumnTop(double Rise, double Straight, double Leg);
+    // Shift: deslocamento em planta que leva uma barra do pilar para dentro da largura de alguma viga do topo (zero se
+    // já está dentro); o pilar mais largo que a viga desvia as barras de fora a 1:6 antes da face de baixo dela.
+    // Far: alguma barra de canto fica longe demais da viga para desviar (MaxColumnBarOffset) e para sem entrar nela.
+    // LegAlong: direção da perna de cima que não sai da faixa da viga em que a barra está (para dentro; se sair, ao longo da viga).
+    internal readonly record struct ColumnTop(double Rise, double Straight, double Leg, double Lower, Func<Vector3, Vector3> Shift, bool Far,
+        Func<Vector3, Vector3, double, Vector3> LegAlong);
 
     // shortcut: estribo da viga de 5 mm e uma camada de barras de cima de até 25 mm acima da perna; vigas com o z local vertical.
     private static ColumnTop? TopAnchor(StructuralModel model, Member m, double b, double h, double cover, double stirrup, double phi, double lbNec)
@@ -277,7 +282,52 @@ public sealed partial class ConcreteMemberDesigner
             return null;
         var core = Math.Min(b, h) - 2 * (cover + stirrup) - phi;
         var straight = tip - phi - bend - lower; // pela perna de baixo: as de lados opostos ficam um φ abaixo (ColumnRebars)
-        return new(tip - topZ, straight, Math.Clamp(lbNec - straight, 8 * phi, Math.Max(core - bend, 8 * phi)));
+        // Faixa de cada viga em planta: eixo e meia largura menos o cobrimento e o estribo dela (5 mm) e meia barra.
+        var strips = beams.Select(o =>
+        {
+            var (s, e) = AxisOffsets(o);
+            var (a, z) = (o.StartPoint + s, o.EndPoint + e);
+            var dir = new Vector3(z.X - a.X, z.Y - a.Y, 0).Normalized();
+            // Do nó para o vão: a perna ao longo da viga vai para dentro dela.
+            var span = o.Start == top ? dir : dir * -1;
+            return (Origin: a, Normal: new Vector3(-dir.Y, dir.X, 0), Span: span, Half: Math.Min(-o.Section.Bounds!.YMin, o.Section.Bounds.YMax) - cover - 0.005 - phi / 2);
+        }).Where(x => x.Half > 0).ToList();
+        Vector3 Shift(Vector3 q) => strips.Count == 0 ? Vector3.Zero : strips.Select(x =>
+        {
+            var d = Vector3.Dot(new Vector3(q.X - x.Origin.X, q.Y - x.Origin.Y, 0), x.Normal);
+            return Math.Abs(d) <= x.Half + 1e-6 ? Vector3.Zero : x.Normal * (-(Math.Abs(d) - x.Half) * Math.Sign(d));
+        }).MinBy(v => v.Length);
+        Vector3 LegAlong(Vector3 q, Vector3 inward, double length)
+        {
+            foreach (var x in strips)
+            {
+                var d = Vector3.Dot(new Vector3(q.X - x.Origin.X, q.Y - x.Origin.Y, 0), x.Normal);
+                if (Math.Abs(d) > x.Half + 1e-6)
+                    continue;
+                if (Math.Abs(d + Vector3.Dot(inward, x.Normal) * length) <= x.Half + 1e-6)
+                    return inward;
+                var along = Vector3.Dot(inward, x.Span);
+                return Math.Abs(along) > 1e-6 ? x.Span * Math.Sign(along) : x.Span;
+            }
+
+            return inward;
+        }
+
+        var axes = m.LocalAxes();
+        var (ey, ez) = (new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]), new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]));
+        var at = top == m.End ? m.EndPoint + offE : m.StartPoint + offS;
+        var inset = cover + stirrup + phi / 2;
+        var corners = m.Section.Bounds is { } r
+            ? new[] { (r.YMin + inset, r.ZMin + inset), (r.YMin + inset, r.ZMax - inset), (r.YMax - inset, r.ZMin + inset), (r.YMax - inset, r.ZMax - inset) }
+                .Select(q => at + ey * q.Item1 + ez * q.Item2).ToList()
+            : [];
+        var far = corners.Any(q => Shift(q).Length > MaxColumnBarOffset);
+        // Perna ao longo da viga corre paralela às barras de cima dela: todas descem mais 25 mm para a folga de 18.3.2.2
+        // (a perna para dentro só cruza essas barras).
+        if (corners.Any(q => new Vector3(at.X - q.X, at.Y - q.Y, 0) is var v && v.Length > 1e-9
+                && Vector3.Dot(LegAlong(q + Shift(q), v.Normalized(), core), v.Normalized()) < 1 - 1e-6))
+            (tip, straight) = (tip - 0.025, straight - 0.025);
+        return new(tip - topZ, straight, Math.Clamp(lbNec - straight, 8 * phi, Math.Max(core - bend, 8 * phi)), lower - topZ, Shift, far, LegAlong);
     }
 
     private static bool ContinuesAbove(StructuralModel model, Member m)
