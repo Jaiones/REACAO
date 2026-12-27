@@ -279,6 +279,42 @@ public class ChannelTrussTests
     }
 
     /// <summary>
+    /// Duas mãos-francesas L 50,8 × 3,17 no mesmo nó do banzo U, uma para cada lado (galpão da v1.0, eixos 2 a 4): cada uma
+    /// tem a sua cartela, uma de cada lado das cantoneiras, e a aba de fora de uma entrava na cartela da outra (até 1.116 mm³
+    /// no nó do meio do vão; achado da frente Revit, 27/12). As pontas recuam até a bissetriz e as cartelas são aparadas nela:
+    /// as peças das duas ligações não se tocam, e cada uma segue verificada.
+    /// </summary>
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(0.525)]
+    public void Maos_francesas_opostas_no_mesmo_no_nao_se_cruzam(double rise)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var chord = ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == "U 150 x 50 x 4,75").ToCoreSection(BendingAxis.Y);
+        var o = model.AddNode(1, 0, 0, 0);
+        model.AddMember(new Member(1, model.AddNode(2, -1, 0, 0), o, chord, steel));
+        model.AddMember(new Member(2, o, model.AddNode(3, 1, 0, 0), chord, steel));
+        var up = Math.Sign(chord.Bounds!.ZMax + chord.Bounds.ZMin);
+        var angle = ProfileCatalogs.FindAll("L 50,80 x 3,17").First().ToCoreSection();
+        model.AddMember(new Member(3, o, model.AddNode(4, 0, -0.5, rise * up), angle, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddMember(new Member(4, o, model.AddNode(5, 0, 0.5, rise * up), angle, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (-8, 0), [4] = (-8, 0), [1] = (-20, 0), [2] = (-20, 0) });
+        var gussets = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections.OfType<GenericConnection>()
+            .Where(c => c.Template == nameof(BracingTemplates.Gusset)).ToList();
+        Assert.Equal(2, gussets.Count);
+        model.Connections = [.. gussets];
+        Assert.Empty(ConnectionSolidAudit.CheckNeighbors(model, gussets));
+        foreach (var g in gussets)
+        {
+            Assert.DoesNotContain(ConnectionSolidAudit.Check(model, g), f => f.Kind != "solda" || f.Found < 0.95 * f.Declared);
+            Assert.Null(BracingTemplates.OutOfSquare(model, g));
+        }
+
+        Assert.All(ConnectionChecks.Run(model, forces), r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok, r.Problem));
+    }
+
+    /// <summary>
     /// Banzo de cima com as abas para cima e as diagonais vindo de baixo (galpão IBLab, conferência pelo sólido de 26/12): a
     /// diagonal atravessaria a alma, sem aba onde soldar, e o nó soldado não é montado. Com o banzo girado de 180° (abas para
     /// as diagonais), ele é montado.
