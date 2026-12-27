@@ -51,7 +51,8 @@ public sealed partial class ConcreteMemberDesigner
     {
         ArgumentNullException.ThrowIfNull(model);
         var m = model.GetMember(memberId);
-        var nodes = RunNodes(model, m).Select(n => n.Id).Append(m.Start.Id).Append(m.End.Id).ToHashSet();
+        // Também as de outra largura: uma barra que passa do apoio pode encontrar a de duas vigas adiante.
+        var nodes = RunMembers(model, m, anyWidth: true).Select(model.GetMember).SelectMany(o => new[] { o.Start.Id, o.End.Id }).ToHashSet();
         var near = model.Members.Where(o => IsConcrete(o.Material) && (o.Id == memberId || nodes.Contains(o.Start.Id) || nodes.Contains(o.End.Id))).ToList();
         return [.. SpacingIssues(model, forces, near, default).Where(i => i.Member == memberId)];
     }

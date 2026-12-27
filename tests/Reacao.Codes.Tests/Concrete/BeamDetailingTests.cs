@@ -552,6 +552,27 @@ public class ConcreteBeamDetailTests
     }
 
     [Fact]
+    public void SpacingOfOneBeamMatchesTheWholeModel()
+    {
+        // Corrida 20 + 24 + 24 + 24 cm com 12 φ 20 em cima nas pontas: as barras da quarta viga atravessam a terceira, de
+        // 50 cm, e apertam as da segunda. Os avisos pedidos viga a viga são os do modelo inteiro (NBR 6118:2023, 18.3.2.2).
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        double[] x = [0, 4, 4.5, 5, 9];
+        for (var i = 0; i < x.Length; i++)
+            m.AddNode(i + 1, x[i], 0, 0);
+        for (var i = 1; i < x.Length; i++)
+            m.AddMember(new(i, m.GetNode(i), m.GetNode(i + 1), Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(i == 1 ? 0.20 : 0.24, 0.50)), concrete)
+                { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        m.Reinforcements = [.. new[] { 1, 4 }.Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Top = new Reacao.Core.Model.BarSet(12, 0.020) })];
+        var forces = new SpanForces((_, _) => (20, -60), id => x[id] - x[id - 1]);
+        var all = ConcreteMemberDesigner.SpacingIssues(m, forces);
+        Assert.Contains(all, i => i.Member == 2 && i.OtherMember == 4);
+        foreach (var id in new[] { 1, 2, 3, 4 })
+            Assert.Equal(all.Where(i => i.Member == id), ConcreteMemberDesigner.SpacingIssues(m, forces, id));
+    }
+
+    [Fact]
     public void BeamBarsPassBetweenTheColumnBars()
     {
         // Viga 20 × 50 de 6 m (M = 90 kN·m, V = 60 kN; Martha, Análise de Estruturas, 2. ed., 2017, cap. 3) entre dois
