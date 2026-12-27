@@ -99,7 +99,7 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         // longarina (padrões da galeria que atendem, GalleryDefaultsTests): as mesmas linhas do Editor.
         var lines = GeneratorEdits.ShedLines(new(0, 0, 0), 20, [6, 6, 6, 6, 6], 6, 7.5, 4, 1, 3);
         Assert.StartsWith($"6 pórtico(s): {lines.Count} barras,", g.Summary, StringComparison.Ordinal);
-        Assert.Equal(2 + 8 + 4, g.Lines.Count); // esboço: pilares, as duas águas e as longarinas do primeiro pórtico
+        Assert.Equal(4 + 8 + 4, g.Lines.Count); // esboço: pilares (divididos no pé do X, 5 cm acima da base), as duas águas e as longarinas do primeiro pórtico
         Assert.True(g.Generate());
         var d = _s.Vm.Session.Document;
         Assert.Equal(lines.Count, d.Members.Count);

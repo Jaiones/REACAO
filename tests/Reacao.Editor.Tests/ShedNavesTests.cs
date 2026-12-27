@@ -15,11 +15,11 @@ public sealed class ShedNavesTests
         bool Middle(GeneratorEdits.ShedLine l) => Math.Abs(l.Start.X - 15) < 1e-9 && Math.Abs(l.End.X - 15) < 1e-9;
 
         // Fila do meio: sem longarina nem corrente. O pilar se divide na escora longitudinal a meia altura e, nos pórticos das
-        // pontas, também nas 2 longarinas do oitão (2 + 4 + 4 trechos, uma peça por pórtico). Escora em cada módulo e X nos
+        // pontas, também nas 2 longarinas do oitão, e no pé do X, 5 cm acima da base (3 + 5 + 5 trechos, uma peça por pórtico). Escora em cada módulo e X nos
         // módulos das pontas (aqui os dois), para o pilar não ficar livre na altura toda fora do plano do pórtico.
         var middle = two.Where(Middle).ToList();
         var columns = middle.Where(l => l.Role == MemberRole.Column && !l.Post).ToList();
-        Assert.Equal(4 + 2 + 4, columns.Count);
+        Assert.Equal(5 + 3 + 5, columns.Count);
         Assert.Equal(3, columns.Select(l => l.Piece).Distinct().Count());
         Assert.DoesNotContain(columns, l => l.Piece < 0);
         Assert.DoesNotContain(middle, l => l.Girt || l.SagRod);
