@@ -1640,6 +1640,7 @@ Sem achado contra a segurança. O 1º exemplo de sapata usa o método do CEB-70 
 | Viga T contínua | Wight e MacGregor, 6ª ed., Exemplo 9-5, p. 456–460 (ACI 318) | Só o comum: Ig, Icr, Branson e a média do vão |
 | Viga W 360 × 44 | Pfeil, 8ª ed., Problema 6.5.4, p. 188–189 | Flecha de serviço |
 | Terça 6 × 12 cm | Calil Junior e Molina, 2010, item 2.2.2.8 | Flecha nos dois eixos, flexão oblíqua |
+| Prédio de nove pavimentos | Araújo, *Projeto Estrutural de Edifícios de Concreto Armado*, 4ª ed., 2021 | Pórticos, vigas, flecha fissurada, lajes, pilares, γz, vento e estacas; prédio inteiro |
 
 O mesmo projeto repete os exercícios de barra dos livros pelo caminho do usuário (salvar, abrir, calcular e ler); ver [validacao.md](validacao.md).
 
