@@ -251,6 +251,17 @@ public class ChannelTrussTests
         model.Connections = [gusset];
         Assert.DoesNotContain(ConnectionSolidAudit.Check(model, gusset), f => f.Kind != "solda" || f.Found < 0.95 * f.Declared);
         Assert.Null(BracingTemplates.OutOfSquare(model, gusset));
+        // Gravada antes da correção 76 (diagonal recuada só até a meia aba, sem a linha de furos no meio dela): não está de viés.
+        var cut = gusset.Operations.OfType<CutOperation>().Single(x => x.Member == 3);
+        var s = BracingDesign.Section(model.GetMember(3))!;
+        var p = BracingTemplates.PlaneOf(model, 1, model.GetMember(3), model.GetMember(1))!;
+        var layout = new BraceLayout(2, 0.016, 0.05, 0.03, 0.008, 0, 0, weld.Weld.Leg);
+        var leg = BracingTemplates.Geometry(p, s, layout).Start - BracingTemplates.Geometry(p, s, layout, legLine: false).Start;
+        // Com as abas do banzo para cima, quem segura a diagonal é a saída do vão entre as abas, e o recuo não muda.
+        Assert.True(open || leg > 0.005, $"{leg}");
+        var old = new GenericConnection(gusset.Id, gusset.Node, gusset.SupportingMember, gusset.SupportedMember, gusset.Face,
+            gusset.Operations.Select(x => x == cut ? cut with { Distance = cut.Distance - leg } : x).ToList(), gusset.OtherMembers) { MemberModels = gusset.MemberModels, Template = gusset.Template };
+        Assert.Null(BracingTemplates.OutOfSquare(model, old));
         var result = ConnectionChecks.Run(model, forces).Single();
         Assert.Null(result.Problem);
         Assert.True(result.Trail!.Verdict!.Ok);

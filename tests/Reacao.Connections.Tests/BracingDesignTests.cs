@@ -126,6 +126,29 @@ public class BracingDesignTests
         return model;
     }
 
+    /// <summary>
+    /// Cantoneira simples L 63,5 × 6,35 parafusada na cartela: a linha de furos fica no meio da aba ligada (31,75 mm do
+    /// dorso), e não no centroide (uns 17,6 mm), onde a porca de 16 mm (27 mm entre faces) bateria na outra aba. É o furo
+    /// que o rasgamento da aba já supunha (achado da frente Revit no galpão da v1.0, 27/12).
+    /// </summary>
+    [Fact]
+    public void Parafusos_da_cantoneira_ficam_no_meio_da_aba()
+    {
+        var angle = ProfileCatalogs.FindAll("L 63,50 x 6,35").First().ToCoreSection();
+        var model = Frame(angle, new MemberDesign { Role = MemberRole.Brace });
+        var c = Assert.IsType<GenericConnection>(BracingTemplates.Generate(model, new ConnectionPreference()).Connections.Single(x => x.SupportedMember == 3 || x.SupportingMember == 3
+            || (x as GenericConnection)?.OtherMembers?.Contains(3) == true));
+        var bolts = c.Operations.OfType<BoltOperation>().Single(b => b.Parts.Contains(-3));
+        var s = BracingDesign.Section(model.GetMember(3))!;
+        Assert.Equal(0.0635 / 2 - (0.0635 * 0.0635 / 2 + (0.0635 - 0.00635) * 0.00635 / 2) / (2 * 0.0635 - 0.00635), s.LegOffset, 9);
+        var b = angle.Bounds!;
+        var (v, heel, tip) = bolts.At.Plane == PartPlane.XZ ? (bolts.At.Z, Math.Min(Math.Abs(b.ZMin), Math.Abs(b.ZMax)), Math.Max(Math.Abs(b.ZMin), Math.Abs(b.ZMax)))
+            : (bolts.At.Y, Math.Min(Math.Abs(b.YMin), Math.Abs(b.YMax)), Math.Max(Math.Abs(b.YMin), Math.Abs(b.YMax)));
+        Assert.Equal(s.LegOffset, Math.Abs(v), 3);
+        Assert.Equal(0.0635 / 2, heel + Math.Abs(v), 9);
+        Assert.True(heel + Math.Abs(v) - 0.00635 > 0.027 / 2, "a porca bate na outra aba");
+    }
+
     private sealed class Bent(double n, double m) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };
