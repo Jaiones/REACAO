@@ -123,4 +123,14 @@ public class RectangularColumnSectionTests
         Assert.Equal(sx, mx, 1e-8);
         Assert.Equal(sy, my, 1e-8);
     }
+
+    // Conta à mão: só a barra trabalha, em fyd, e o momento é a força dela vezes a distância ao centro.
+    [Fact]
+    public void Section_at_its_exact_tension_capacity_keeps_the_moment_of_the_bar_alone()
+    {
+        var section = new RectangularColumnSection(0.2, 0.4, [new(0, -0.1, 8e-4)], new ConcreteDesignParameters(25));
+        var moment = section.Resistance(section.MaxTension, Math.PI / 2);
+        Assert.Equal(8e-4 * 500_000 / 1.15 * 0.1, moment!.Value.Mx, 6);
+        Assert.Equal(0, moment.Value.My, 6);
+    }
 }
