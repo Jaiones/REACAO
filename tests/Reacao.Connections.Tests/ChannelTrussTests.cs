@@ -328,6 +328,40 @@ public class ChannelTrussTests
     }
 
     /// <summary>
+    /// Nó do banzo de baixo do galpão da v1.0 (eixos 2 a 4, nó do pilarete): montante e diagonal U encaixados (U 125 × 50 × 2,25 aqui, U 140 no galpão)
+    /// entre as abas do banzo U 150 × 50 × 4,75 e mão-francesa L 50,8 × 3,17 no plano perpendicular, com a cartela também no
+    /// vão entre as abas. A cartela atravessa as pontas das barras da treliça (achado de 27/12): cada ligação passava nas
+    /// contas, e agora a da mão-francesa reprova como não montável, apontando a barra da outra ligação.
+    /// </summary>
+    [Fact]
+    public void Cartela_que_cruza_barra_da_ligacao_vizinha_reprova()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var chord = ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == "U 150 x 50 x 4,75").ToCoreSection(BendingAxis.Y);
+        var web = ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == "U 125 x 50 x 2,25").ToCoreSection(BendingAxis.Y);
+        var up = Math.Sign(chord.Bounds!.ZMax + chord.Bounds.ZMin);
+        var o = model.AddNode(1, 0, 0, 0);
+        model.AddMember(new Member(1, model.AddNode(2, -1, 0, 0), o, chord, steel));
+        model.AddMember(new Member(2, o, model.AddNode(3, 1, 0, 0), chord, steel));
+        model.AddMember(new Member(3, o, model.AddNode(4, 0, 0, 0.525 * up), web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddMember(new Member(4, o, model.AddNode(5, -0.5, 0, 0.5 * up), web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var angle = ProfileCatalogs.FindAll("L 50,80 x 3,17").First().ToCoreSection();
+        model.AddMember(new Member(5, o, model.AddNode(6, 0, -0.5, 0.525 * up), angle, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (-5, 0), [4] = (5, 0), [5] = (-8, 0), [1] = (-20, 0), [2] = (-20, 0) });
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections.OfType<GenericConnection>().ToList();
+        var gusset = made.Single(c => c.Template == nameof(BracingTemplates.Gusset));
+        var joint = made.Single(c => c.Template == nameof(BracingTemplates.ChannelJoint));
+        model.Connections = [.. made];
+        Assert.NotEmpty(ConnectionSolidAudit.CheckNeighbors(model, made));
+        var hits = ConnectionInterference.NeighborMembers(model);
+        Assert.Contains(hits, h => h.Connection == gusset.Id && h.Other == joint.Id && h.Member is 3 or 4);
+        var result = ConnectionChecks.Run(model, forces).Single(r => r.Connection.Id == gusset.Id);
+        Assert.False(result.Trail!.Verdict!.Ok);
+        Assert.Contains(result.Trail.All(), x => x.Id.StartsWith("interferencia.vizinha.", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// Banzo de cima com as abas para cima e as diagonais vindo de baixo (galpão IBLab, conferência pelo sólido de 26/12): a
     /// diagonal atravessaria a alma, sem aba onde soldar, e o nó soldado não é montado. Com o banzo girado de 180° (abas para
     /// as diagonais), ele é montado.

@@ -118,6 +118,62 @@ public static class ConnectionInterference
     }
 
     /// <summary>
+    /// Chapas de uma ligação que cruzam uma barra de outra ligação do mesmo nó, com os cortes que essa outra dá à barra
+    /// (achado de 27/12: no galpão da v1.0, a cartela da mão-francesa no vão do banzo U atravessava as pontas das barras da
+    /// treliça encaixadas ali, e a verificação passava). Só as barras que a outra ligação corta; barras das duas ficam de
+    /// fora, porque cada uma desenha as suas sem os cortes da outra. shortcut: parafusos e barra contra barra não entram; a profundidade é a do eixo que menos
+    /// separa, e numa chapa que atravessa a barra para em meia espessura, ver quando um modelo pedir o volume.
+    /// </summary>
+    public static IReadOnlyList<(int Connection, int Part, int Other, int Member, double Depth)> NeighborMembers(StructuralModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        static HashSet<int> Bars(GenericConnection c) => [c.SupportingMember, c.SupportedMember, .. c.OtherMembers ?? []];
+        var found = new List<(int, int, int, int, double)>();
+        foreach (var node in model.Connections.OfType<GenericConnection>().GroupBy(c => c.Node).Where(g => g.Count() > 1))
+        {
+            // shortcut: terça na chapa de apoio fica de fora, porque o sólido a desenha no eixo do nó e não assentada sobre o
+            // apoio (a conferência pelo sólido dos testes a sobe); medir quando a geometria a assentar.
+            var each = node.Select(c =>
+            {
+                IReadOnlyList<PartSolid> members;
+                try
+                {
+                    members = ConnectionGeometry.Members(model, ConnectionOperations.Prepared(model, c));
+                }
+                catch (ArgumentException)
+                {
+                    members = [];
+                }
+
+                return (Connection: c, Plates: Plates(model, c).SelectMany(p => Bodies(p.Faces).Select(f => (p.Part, Faces: f, Points: f.SelectMany(x => x).ToList()))).ToList(),
+                    // Só as barras que essa ligação corta: a ponta delas é a dela. Apoio e barra que segue pelo nó têm a ponta
+                    // em outra ligação, que pode nem existir (a viga sem ligação no pilar entra até o eixo do nó).
+                    Members: c.Template is nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) ? [] : members.Where(m => m.Part < 0 && c.Operations.Any(o => o is CutOperation cut && cut.Member == -m.Part)).SelectMany(m => Bodies(m.Faces).Select(f => (Member: -m.Part, Faces: f, Points: f.SelectMany(x => x).ToList()))).ToList());
+            }).ToList();
+            foreach (var a in each)
+            {
+                foreach (var b in each.Where(x => x.Connection.Id != a.Connection.Id))
+                {
+                    var mine = Bars(a.Connection);
+                    foreach (var m in b.Members.Where(m => !mine.Contains(m.Member)))
+                    {
+                        foreach (var p in a.Plates)
+                        {
+                            if (Penetration(p.Faces, p.Points, m.Faces, m.Points) is { } depth
+                                && !found.Any(x => x.Item1 == a.Connection.Id && x.Item2 == p.Part && x.Item4 == m.Member))
+                            {
+                                found.Add((a.Connection.Id, p.Part, b.Connection.Id, m.Member, depth));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
     /// Enrijecedores de duas ligações no mesmo pilar e na mesma altura (chapa estendida dos dois lados do pilar) são a mesma
     /// chapa de continuidade, como os elementos finitos já contam (<c>ConnectionChecks.SharedStiffeners</c>): não é
     /// interferência. Antes a proposta de pórtico com vigas dos dois lados saía toda reprovada por isso (galeria, 26/12).
