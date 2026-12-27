@@ -165,6 +165,18 @@ public static class ConnectionChoices
                     b.Problem ?? $"base não atende ({b.Trail?.Verdict?.Utilization:0.00})"));
         }
 
+        // Apoio de pilar de aço sem base proposta (2 U em caixão, tubo, cantoneira): aviso, e não omissão em silêncio.
+        var settled = model.Connections.Select(c => c.Node).Concat(chosen.Select(c => c.Node)).Concat(unresolved.Select(u => u.Node)).ToHashSet();
+        foreach (var node in ConnectionGenerator.Bearing(model).Where(n => !settled.Contains(n)).Order())
+        {
+            if (model.Members.Where(m => (m.Start.Id == node || m.End.Id == node) && m.Material.Kind == MaterialKind.Steel).ToList() is [var column]
+                && Math.Abs(column.End.Z - column.Start.Z) >= Math.Cos(25 * Math.PI / 180) * column.Length)
+            {
+                unresolved.Add(new UnresolvedJunction(node, column.Id,
+                    $"base não proposta: o pré-dimensionamento só faz base de perfil I de catálogo, e o pilar é {column.Section.Name}; modele a base"));
+            }
+        }
+
         progress?.Report(1);
         var id = model.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max();
         return new ConnectionProposal([.. chosen.Select(c => c.WithId(++id))], unresolved);
