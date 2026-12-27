@@ -121,6 +121,47 @@ internal static class ConnectionSolidAudit
     }
 
     /// <summary>
+    /// Peças de ligações vizinhas do mesmo nó que se cruzam: a chapa de uma contra a chapa ou a barra cortada da outra, sem as barras comuns
+    /// (o apoio, desenhado através do nó). Achado da frente Revit, 27/12: a aba de fora de uma mão-francesa entrava na
+    /// cartela da outra, e cada ligação sozinha passava.
+    /// </summary>
+    // shortcut: os parafusos ficam fora (só chapas e barras); medi-los quando aparecer parafuso batendo na peça vizinha sem a peça dele bater.
+    internal static List<Finding> CheckNeighbors(StructuralModel model, IReadOnlyList<GenericConnection> atNode)
+    {
+        static HashSet<int> Bars(GenericConnection c) => new[] { c.SupportingMember, c.SupportedMember }.Concat(c.OtherMembers ?? []).Select(x => -x).ToHashSet();
+        var each = atNode.Select(c =>
+        {
+            var built = ConnectionOperations.Prepared(model, c);
+            var parts = ConnectionGeometry.Plates(model, built).Concat(ConnectionGeometry.Members(model, built)).Where(x => x.Faces.Count > 0).ToList();
+            return (Connection: c, Parts: parts);
+        }).ToList();
+        var found = new List<Finding>();
+        for (var i = 0; i < each.Count; i++)
+        {
+            for (var j = i + 1; j < each.Count; j++)
+            {
+                var common = Bars(each[i].Connection);
+                common.IntersectWith(Bars(each[j].Connection));
+                foreach (var a in each[i].Parts.Where(x => !common.Contains(x.Part)))
+                {
+                    // Barra contra barra fica de fora: cada ligação desenha as suas barras sem os cortes que a outra dá.
+                    foreach (var b in each[j].Parts.Where(x => !common.Contains(x.Part) && (x.Part > 0 || a.Part > 0)))
+                    {
+                        var (sa, sb) = (new Solid(a.Faces), new Solid(b.Faces));
+                        var depth = Math.Max(Pierce(sa, sb), Pierce(sb, sa));
+                        if (depth > Touch)
+                        {
+                            found.Add(new("peças de ligações vizinhas se cruzam", $"{each[i].Connection.Id}:{a.Part}×{each[j].Connection.Id}:{b.Part}", 0, depth * 1000));
+                        }
+                    }
+                }
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
     /// A ligação como fica montada: com os cortes e prolongamentos que as outras do mesmo nó dão às barras dela, sem a
     /// continuação do apoio (já desenhada através do nó).
     /// </summary>
