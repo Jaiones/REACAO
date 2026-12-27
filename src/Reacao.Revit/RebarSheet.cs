@@ -413,16 +413,28 @@ internal static class RebarSheet
             return;
         doc.Delete(guides.ConvertAll(g => g.Id));
         warnings.Add($"Cota de {name} em {view.Name}: nenhuma referência da peça dá os {Millimeters(high - low):0} mm dela. Ponha essa cota à mão. O Revit respondeu: {string.Join("; ", tried.Take(3))}.");
-        Reference Of((double At, ElementId Id) guide) => ((ReferencePlane)doc.GetElement(guide.Id)).GetReference();
+        Reference Of((double At, ElementId Id) guide) => GuideReference(doc, guide.Id);
     }
 
-    /// <summary>Planos de referência, que não são impressos, para prender as cotas do que o Revit não cota; só servem depois de regenerar.</summary>
+    /// <summary>
+    /// Planos de referência, que não são impressos, para prender as cotas do que o Revit não cota; só servem depois de regenerar. A vista de montagem
+    /// esconde o plano e a cota presa a ele: nela é uma linha invisível da própria vista.
+    /// </summary>
     // shortcut: a cota presa a eles não acompanha a peça que mudar depois; é refazer a folha, até o Revit dar referência da peça.
     internal static List<(double At, ElementId Id)> Guides(Document doc, View view, XYZ middle, XYZ along, XYZ side, List<double> stops) => stops.ConvertAll(a =>
     {
         var on = InPlane(view, middle + along * (a - middle.DotProduct(along)));
-        return (a, doc.Create.NewReferencePlane(on - side * ModelReader.ToFeet(0.05), on + side * ModelReader.ToFeet(0.05), view.ViewDirection, view).Id);
+        var (from, to) = (on - side * ModelReader.ToFeet(0.05), on + side * ModelReader.ToFeet(0.05));
+        if (!view.IsAssemblyView)
+            return (a, doc.Create.NewReferencePlane(from, to, view.ViewDirection, view).Id);
+        using var line = Line.CreateBound(from, to);
+        var guide = doc.Create.NewDetailCurve(view, line);
+        guide.LineStyle = Category.GetCategory(doc, BuiltInCategory.OST_InvisibleLines).GetGraphicsStyle(GraphicsStyleType.Projection);
+        return (a, guide.Id);
     });
+
+    internal static Reference GuideReference(Document doc, ElementId guide) =>
+        doc.GetElement(guide) is ReferencePlane plane ? plane.GetReference() : ((DetailCurve)doc.GetElement(guide)).GeometryCurve.Reference;
 
     /// <summary>Face da peça em <paramref name="at"/> ao longo da direção e, se for de recorte, as arestas dela.</summary>
     internal static List<Reference> ReferencesAt(List<(XYZ Normal, XYZ Origin, Reference Reference)> faces, List<(XYZ Direction, XYZ At, Reference Reference)> edges, XYZ along, double at) =>

@@ -554,7 +554,7 @@ public static partial class SteelSheet
         doc.Regenerate();
         foreach (var ((way, side, _, total), planes) in rows.Zip(stops))
         {
-            var references = planes.ConvertAll(p => (p.At, ((ReferencePlane)doc.GetElement(p.Id)).GetReference()));
+            var references = planes.ConvertAll(p => (p.At, GuideReference(doc, p.Id)));
             bool Row(List<(double At, Reference Reference)> of, double away) =>
                 FormSheet.Dimension(doc, view, of, way, side, Middle(corners) + side * (Extent(corners, side) / 2 + Paper(away - 3) * view.Scale), steel: true);
             if (!Row(references, FirstChain) || (total && references.Count > 2 && !Row([references[0], references[^1]], SecondChain)))
@@ -717,7 +717,7 @@ public static partial class SteelSheet
         var used = 0;
         foreach (var (along, side, planes) in rows)
         {
-            var stops = planes.ConvertAll(p => (p.At, ((ReferencePlane)doc.GetElement(p.Id)).GetReference()));
+            var stops = planes.ConvertAll(p => (p.At, GuideReference(doc, p.Id)));
             XYZ From(double away) => middle + side * (Extent(corners, side) / 2 + Paper(away) * view.Scale);
             bool Row(List<(double At, Reference Reference)> of, double away) => FormSheet.Dimension(doc, view, of, along, side, From(away - 7), steel: true);
             var (chain, total) = (stops.Count == 2 || Row(stops, FirstChain), Row([stops[0], stops[^1]], stops.Count == 2 ? FirstChain : SecondChain));

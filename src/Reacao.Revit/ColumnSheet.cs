@@ -136,7 +136,7 @@ public static class ColumnSheet
                 .MinBy(p => p.DotProduct(view.RightDirection))!;
             return (At: inside, f.Reference);
         })).OrderBy(f => f.At.Z).ToList();
-        // A laje e as vigas unidas ao pilar podem levar as faces das pontas: sobram as arestas ou, sem elas, um plano de referência.
+        // A laje e as vigas unidas ao pilar podem levar as faces das pontas: sobram as arestas ou, sem elas, uma guia.
         var levels = flat.Count > 1 && host is not FamilyInstance { StructuralType: Autodesk.Revit.DB.Structure.StructuralType.Column } ? [flat[0].At.Z, flat[^1].At.Z]
             : new List<double> { corners.Min(p => p.Z), corners.Max(p => p.Z) };
         var guides = Guides(doc, view, Middle(corners), XYZ.BasisZ, view.RightDirection, levels);
@@ -148,7 +148,7 @@ public static class ColumnSheet
             bool Here(XYZ at) => Math.Abs(at.Z - z) < ModelReader.ToFeet(0.001);
             var middle = Middle(corners);
             var candidates = flat.Where(f => Here(f.At)).Concat(edges.Where(e => Here(e.At)).Select(e => (e.At, e.Reference)).Take(4))
-                .Append((InPlane(view, new XYZ(middle.X, middle.Y, z)), ((ReferencePlane)doc.GetElement(plane)).GetReference()));
+                .Append((InPlane(view, new XYZ(middle.X, middle.Y, z)), GuideReference(doc, plane)));
             // O Revit escreve do fim da chamada para o pilar: 18 mm deixam o texto fora dele.
             var outside = Left(corners, 17.5);
             var end = new XYZ(outside.X, outside.Y, z);

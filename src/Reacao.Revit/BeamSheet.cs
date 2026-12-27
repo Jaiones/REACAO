@@ -201,6 +201,10 @@ public static class BeamSheet
             // A barra que dobra na horizontal sai deitada, com o lado de quem olha para cima: se ela desvia para esse lado, as medidas ficam embaixo.
             if (tall < ModelReader.ToFeet(0.001))
                 up = axis.Select(p => (p - axis[0]).DotProduct(side.ViewDirection)).FirstOrDefault(d => Math.Abs(d) > ModelReader.ToFeet(0.001)) > 0;
+            // O U deitado tem medida dos dois lados.
+            var steps = axis.Zip(axis.Skip(1), (a, b) => b - a).Where(d => d.GetLength() > 1e-6).Select(d => d.Normalize()).ToList();
+            if (!HasJog(rebar) && steps.Exists(d => d.DotProduct(steps[0]) < -0.9))
+                return (straight, up, PaperOf(tall, side) + 4);
             // Na barra mais curta que a etiqueta, as pernas e a medida delas ficam no caminho: a etiqueta vai além das pernas.
             return (straight, up, PaperOf(Extent(axis, along), side) < Label + 8 ? PaperOf(tall, side) : 0);
         }

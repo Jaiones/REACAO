@@ -214,7 +214,8 @@ internal static class PieceSheets
         var corners = pieces.SelectMany(p => p is FamilyInstance { StructuralType: StructuralType.Beam, Location: LocationCurve { Curve: Line line } } beam ? WholeCorners(beam, line.Direction) : Corners(p)).Select(own.OfPoint).ToList();
         var middle = Middle(corners);
         double[] Values(XYZ p) => [Millimeters(p.X), Millimeters(p.Y), Millimeters(p.Z)];
-        double[] At(Rebar bar, int index) => Values(Middle(Axis(bar, index).ConvertAll(own.OfPoint)) - middle);
+        // Todos os vértices: barras de mesmo centro e comprimento podem ter a dobra em outra altura.
+        IEnumerable<double> At(Rebar bar, int index) => Axis(bar, index).SelectMany(p => Values(own.OfPoint(p) - middle));
         var size = new[] { XYZ.BasisX, XYZ.BasisY, XYZ.BasisZ }.Select(a => Millimeters(Extent(corners, a)));
         var number = BarNumbers.Of(host);
         var piles = foundation && number is { } id ? ModelReader.Piles(doc, id) : [];
