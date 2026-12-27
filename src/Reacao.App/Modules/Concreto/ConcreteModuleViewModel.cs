@@ -183,6 +183,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _slabCrackingMoment = "";
     [ObservableProperty] private bool _slabCriticalSection;
     [ObservableProperty] private string _fireMinutes = "";
+    [ObservableProperty] private string _floorFrequency = "";
     [ObservableProperty] private bool _rigorous;
     [ObservableProperty] private string _humidity = "70";
     [ObservableProperty] private string _loadingAge = "30";
@@ -269,6 +270,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         SlabCriticalSection = V(ConcreteCriteriaKeys.SlabCriticalSection) == "true";
         FixedCreep = V(ConcreteCriteriaKeys.FixedCreep) ?? "";
         FireMinutes = V(ConcreteCriteriaKeys.FireMinutes) ?? "";
+        FloorFrequency = V(ConcreteCriteriaKeys.FloorFrequency) ?? "";
         SlabCrackingMoment = V(ConcreteCriteriaKeys.SlabCrackingMoment) ?? "";
         Redistribution = ByRole(ConcreteCriteriaKeys.Redistribution, columns: false) ?? "";
         StrutAngle = ByRole(ConcreteCriteriaKeys.StrutAngle, columns: false) ?? "";
@@ -359,6 +361,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.SlabCriticalSection] = SlabCriticalSection ? "true" : null,
             [ConcreteCriteriaKeys.FixedCreep] = Text(Read(FixedCreep)),
             [ConcreteCriteriaKeys.FireMinutes] = Text(Read(FireMinutes)),
+            [ConcreteCriteriaKeys.FloorFrequency] = Text(Read(FloorFrequency)),
             [ConcreteCriteriaKeys.SlabCrackingMoment] = Text(Read(SlabCrackingMoment)),
             [ConcreteCriteriaKeys.SlabCamber] = SlabCamber ? "true" : null,
             [ConcreteCriteriaKeys.SlabSpacingStep] = Text(Read(SlabStep, 0.01)),

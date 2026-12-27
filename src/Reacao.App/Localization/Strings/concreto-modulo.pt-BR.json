@@ -109,6 +109,8 @@
   "concreteModule.slabCracking.note": "Vazio = 1, o Mr da NBR 6118 (17.3.1). De 0,4 a 1: a laje fissura antes da conta, por retração impedida e cargas de obra. O ACI 318-19 (24.2.3.5) usa 2/3, ou 0,67. Vale também nas nervuradas.",
   "concreteModule.fire": "Resistência ao fogo exigida, TRRF (min)",
   "concreteModule.fire.note": "30, 60, 90, 120 ou 180 minutos (NBR 14432 ou corpo de bombeiros). Vazio: não verifica. Vigas e lajes pelas dimensões mínimas do método tabular da NBR 15200; pilares pelo tempo de resistência, com todas as faces expostas.",
+  "concreteModule.floor": "Vibração: frequência crítica (Hz)",
+  "concreteModule.floor.note": "NBR 6118, Tabela 23.1: academia e ginásio 8; dança ou concerto sem cadeiras fixas 7; passarela 4,5; escritório 4; concerto com cadeiras fixas 3,5. A frequência natural de cada laje, com as vigas, deve passar de 1,2 vez esse valor. Vazio: não verifica.",
   "concreteModule.slabCritical": "Flecha das lajes com a rigidez da seção mais fissurada na laje inteira",
   "concreteModule.slabCritical.note": "Desmarcado (padrão): cada trecho da laje tem a rigidez do momento dele (Branson, 17.3.2.1.1), nas duas direções e faces. Marcado: conta mais desfavorável, em geral bem acima da flecha medida em obra.",
   "concreteModule.longTermAge": "Idade média da carga na flecha (meses)",

@@ -125,4 +125,36 @@ public sealed class ConcreteBuildingTests
         var checks = new ConcreteMemberDesigner().Check(m90, new ResultDesignForces(set), cancellationToken: TestContext.Current.CancellationToken);
         Assert.All(checks, c => Assert.True(c.Checks.Any(k => k.Id == "INCENDIO") || c.Notes.Any(n => n.Id == Reacao.Codes.Design.PendingChecks.Fire)));
     }
+
+    [Fact]
+    public void Floor_frequency_takes_the_beams_and_not_the_columns_or_the_sway()
+    {
+        // NBR 6118:2023, 23.3. Laje de 4 × 4 × 0,10 sobre vigas flexíveis: abaixo da apoiada em bordas rígidas,
+        // f = (π/a²)·√(D/m) (Timoshenko, Vibration Problems in Engineering), e acima da estimativa de Dunkerley com a viga sozinha.
+        double Frequency(double beamDepth)
+        {
+            var m = Building();
+            m.SetDesignCriterion(new DesignCriterion("Concreto", MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = MemberRole.Beam })
+            { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.FloorFrequency] = "4" } });
+            foreach (var b in m.Members.Where(x => x.Design!.Role == MemberRole.Beam).ToList())
+                m.ReplaceMember(b.With(section: new RectangleSection(0.15, beamDepth).ToCoreSection()));
+            var q = m.LoadCases.Single();
+            m.AddCombination(new LoadCombination("QP", [(q, 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+            m.AddCombination(new LoadCombination("FR", [(q, 1.0)]) { Kind = CombinationKind.ServiceFrequent });
+            var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
+            var row = Assert.Single(SlabChecks.Vibration(m, SlabChecks.Serviceability(m, set), SlabChecks.Ribbed(m, set), set, TestContext.Current.CancellationToken));
+            Assert.Null(row.Error);
+            return row.Frequency;
+        }
+
+        var ecs = Building().Plates.Single().Material.ElasticModulus;
+        var (mass, stiffness) = (Q / 9.80665, ecs * 0.10 * 0.10 * 0.10 / 12 / (1 - 0.04));
+        var rigid = Math.PI / (A * A) * Math.Sqrt(stiffness / mass);
+        // Viga biapoiada com o quinhão triangular da laje: q = 5·a/4 por metro em média.
+        double Beam(double h) => Math.PI / (2 * A * A) * Math.Sqrt(ecs * 0.15 * h * h * h / 12 / (mass * A / 4));
+        var (shallow, deep) = (Frequency(0.30), Frequency(0.60));
+        Assert.True(shallow < deep, $"{shallow} {deep}");
+        Assert.InRange(shallow, 0.9 / Math.Sqrt(1 / (rigid * rigid) + 1 / (Beam(0.30) * Beam(0.30))), rigid);
+        Assert.InRange(deep, 0.85 * rigid, 1.35 * rigid); // a torção das vigas engasta um pouco a borda
+    }
 }
