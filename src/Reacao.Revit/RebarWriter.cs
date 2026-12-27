@@ -460,7 +460,7 @@ internal sealed class RebarWriter(Document doc)
         }
 
         // O trecho mais comprido, como o do Revit: o último pode ser a perna.
-        var (start, end) = r.Points.Zip(r.Points.Skip(1)).MaxBy(p => p.First.DistanceTo(p.Second));
+        var (start, end) = LongestOf(r);
         var along = (ModelWriter.Feet(end) - ModelWriter.Feet(start)).Normalize();
         return old.Where(o =>
         {
@@ -557,8 +557,11 @@ internal sealed class RebarWriter(Document doc)
         // A posição do Revit separa barras iguais espelhadas; a marca de tabela leva a do Reação.
         RebarMarks.Receive(rebar, r.Mark);
         if (rebar.Document.GetElement(rebar.GetHostId()) is Floor floor && !ModelReader.IsFoundation(floor))
-            rebar.get_Parameter(BuiltInParameter.NUMBER_PARTITION_PARAM)?.Set(SlabSheet.Partition(floor, top: ModelWriter.Feet(r.Points[^1]).Z > MiddleOf(floor)));
+            rebar.get_Parameter(BuiltInParameter.NUMBER_PARTITION_PARAM)?.Set(SlabSheet.Partition(floor, top: ModelWriter.Feet(LongestOf(r).From).Z > MiddleOf(floor)));
     }
+
+    /// <summary>O trecho mais comprido, como o <see cref="RebarSheet.Longest"/> do vergalhão: a ponta pode ser a da perna, na outra face da laje.</summary>
+    private static (RevitPoint From, RevitPoint To) LongestOf(RevitRebar r) => r.Points.Zip(r.Points.Skip(1)).MaxBy(p => p.First.DistanceTo(p.Second));
 
     /// <summary>Meia altura do piso, pelos parâmetros: logo depois de criado ele pode estar sem sólidos, e a conta se repete a cada barra.</summary>
     private static double MiddleOf(Floor floor) => ((Level)floor.Document.GetElement(floor.LevelId)).ProjectElevation

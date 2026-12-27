@@ -30,7 +30,7 @@ public static class ColumnSheet
     private static void Draw(Document doc, ViewSheet sheet, RevitSheetArea area, ElementId assembly, int bar, Element column, List<Rebar> rebars, List<string> warnings)
     {
         var faces = Faces(column);
-        var edges = Corners(column);
+        var edges = WholeCorners(column);
         // Com vigas unidas no topo, as arestas param no fundo delas, mas a face de cima continua lá.
         List<XYZ> corners = [.. edges, .. faces.Where(f => Math.Abs(f.Normal.Z) > 0.9999).Select(f => f.Origin.Z).Distinct().SelectMany(z => edges.Select(p => new XYZ(p.X, p.Y, z)))];
         var (bottom, top) = (corners.Min(p => p.Z), corners.Max(p => p.Z));

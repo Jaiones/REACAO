@@ -51,6 +51,18 @@ public static class BeamSheet
         return ModelReader.Bars(doc).Where(b => NumberOf(b) is not null && MarkOf(b) == mark && b.Location is LocationCurve { Curve: Line other } && Aligned(other)).OrderBy(At).ToList();
     }
 
+    /// <summary>
+    /// Barra que segue reta e só se desvia da vizinha no nó: os trechos do desvio têm um milímetro no papel, e as medidas deles saem umas sobre as
+    /// outras. O comprimento está na etiqueta, e o desvio, no modelo.
+    /// </summary>
+    private static bool IsStraightish(Rebar rebar)
+    {
+        var axis = Axis(rebar);
+        var along = (axis[^1] - axis[0]).Normalize();
+        var steps = axis.Zip(axis.Skip(1), (a, b) => b - a).Where(d => d.GetLength() > 1e-6).ToList();
+        return steps.Exists(d => d.AngleTo(along) > 0.01) && steps.TrueForAll(d => d.Normalize().DotProduct(along) > 0.9);
+    }
+
     private static void Draw(Document doc, ViewSheet sheet, RevitSheetArea area, ElementId assembly, int bar, Element beam, List<Rebar> rebars, List<string> warnings)
     {
         if (beam.Location is not LocationCurve { Curve: Line line } || Math.Abs(line.Direction.Z) > 1e-3)
@@ -88,7 +100,7 @@ public static class BeamSheet
         double PaperOf(double feet, View view) => Millimeters(feet) / view.Scale;
         var faces = pieces.SelectMany(Faces).ToList();
         var style = DimensionStyle(doc, "Reação cm", 0.1);
-        var details = DetailType(doc, warnings);
+        var (details, plain) = (DetailType(doc, warnings), DetailType(doc, warnings, lengths: false));
         var tag = TagType(doc, "viga", warnings);
         var (length, height) = (PaperOf(Extent(corners, along), side), PaperOf(Extent(corners, XYZ.BasisZ), side));
 
@@ -128,7 +140,7 @@ public static class BeamSheet
         {
             var (from, to) = Span(rebar);
             var at = InPlane(side, middle) + along * ((from + to) / 2 - middle.DotProduct(along)) + XYZ.BasisZ * (Paper(up) * side.Scale);
-            Bend(doc, side, rebar, details, at, warnings);
+            Bend(doc, side, rebar, IsStraightish(rebar) ? plain : details, at, warnings);
             // O detalhe é centrado com as pernas, e o Revit põe a medida do lado de fora da dobra: a etiqueta vai do outro lado da linha.
             var axis = Axis(rebar);
             var straight = Height(rebar) - (axis.Min(p => p.Z) + axis.Max(p => p.Z)) / 2;

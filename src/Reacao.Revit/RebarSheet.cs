@@ -342,16 +342,17 @@ internal static class RebarSheet
     }
 
     /// <summary>Tipo de detalhe de dobra em escala, com as medidas em cm inteiros e sem etiqueta própria: ela marcaria uma barra só.</summary>
-    internal static RebarBendingDetailType DetailType(Document doc, List<string> warnings)
+    /// <param name="lengths">Com a medida de cada trecho.</param>
+    internal static RebarBendingDetailType DetailType(Document doc, List<string> warnings, bool lengths = true)
     {
-        const string Name = "Reação dobra";
+        var name = lengths ? "Reação dobra" : "Reação dobra sem medidas";
         using var collector = new FilteredElementCollector(doc);
-        if (collector.OfClass(typeof(RebarBendingDetailType)).Cast<RebarBendingDetailType>().FirstOrDefault(t => t.Name == Name) is { } ready)
+        if (collector.OfClass(typeof(RebarBendingDetailType)).Cast<RebarBendingDetailType>().FirstOrDefault(t => t.Name == name) is { } ready)
             return ready;
         var type = RebarBendingDetailType.CreateRealistic(doc);
-        type.Name = Name;
+        type.Name = name;
         type.SegmentLengthDimensionTypeId = DimensionStyle(doc, "Reação dobra cm", 1).Id;
-        (type.SegmentLengthDimensionsEnabled, type.SegmentLengthDimensionsForHooksEnabled, type.OrthogonalAndOverallDimesionsEnabled) = (true, false, false);
+        (type.SegmentLengthDimensionsEnabled, type.SegmentLengthDimensionsForHooksEnabled, type.OrthogonalAndOverallDimesionsEnabled) = (lengths, false, false);
         (type.BendDiameterDimensionsEnabled, type.AngularDimensionsEnabled) = (false, false);
         (type.SegmentLengthsDisplayOption, type.DetailLevel) = (BendingDetailSegmentLengthsDisplayOptions.Text, BendingDetailLevelOfDetail.Coarse);
         Try(warnings, "Etiqueta própria do detalhe de dobra", () => type.TagTypeId = ElementId.InvalidElementId);
@@ -387,7 +388,9 @@ internal static class RebarSheet
         var (start, end) = (At(low), At(high));
         var origin = InPlane(view, Middle(corners)) + side * (Extent(corners, side) / 2 + Paper(away) * view.Scale);
         using var line = Line.CreateBound(origin - along, origin + along);
-        var pairs = Pairs(start, end)
+        // Na altura, os planos da família primeiro: a face some da cota quando outra peça se une a ela depois.
+        var pairs = (Math.Abs(along.Z) > 0.99 ? Pairs(Planes(FamilyInstanceReferenceType.Bottom), Planes(FamilyInstanceReferenceType.Top)) : [])
+            .Concat(Pairs(start, end))
             .Concat(Pairs(Planes(FamilyInstanceReferenceType.Bottom), Planes(FamilyInstanceReferenceType.Top)))
             .Concat(Pairs(Planes(FamilyInstanceReferenceType.Left), Planes(FamilyInstanceReferenceType.Right)))
             .Concat(Pairs(Planes(FamilyInstanceReferenceType.Front), Planes(FamilyInstanceReferenceType.Back)))
@@ -600,6 +603,13 @@ internal static class RebarSheet
         var (from, to) = (cut.Min(p => p.DotProduct(along)), cut.Max(p => p.DotProduct(along)));
         return [.. cut, .. Solids(beam.GetOriginalGeometry(options), beam.GetTransform()).SelectMany(s => s.Solid.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(s.At.OfPoint))
             .Select(p => p + along * (Math.Clamp(p.DotProduct(along), from, to) - p.DotProduct(along)))];
+    }
+
+    /// <summary>Pontos das arestas do pilar com a altura inteira, sem o recorte da laje e das vigas unidas a ele.</summary>
+    internal static List<XYZ> WholeCorners(Element column)
+    {
+        using var options = new Options { DetailLevel = ViewDetailLevel.Fine };
+        return column is FamilyInstance f ? [.. Corners(f), .. Solids(f.GetOriginalGeometry(options), f.GetTransform()).SelectMany(s => s.Solid.Edges.Cast<Edge>().SelectMany(e => e.Tessellate()).Select(s.At.OfPoint))] : Corners(column);
     }
 
     internal static XYZ Middle(List<XYZ> points) => (new XYZ(points.Min(p => p.X), points.Min(p => p.Y), points.Min(p => p.Z))
