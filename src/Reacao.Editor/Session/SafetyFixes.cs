@@ -148,6 +148,7 @@ public static class SafetyFixes
         new(1539, 57, m => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role != MemberRole.Column).Select(x => new EntityRef(EntityKind.Member, x.Id)), "vigas de concreto com torção: refaça as barras e as folhas (as barras laterais terminavam retas no nó, sem ancorar no apoio; agora seguem pelos apoios da linha de vigas e fecham em U nas pontas)"),
         new(1540, 57, WallOrSlenderColumns, "pilares-parede e pilares com esbeltez acima de 90: verifique de novo (com momentos de sinais contrários nas pontas, o momento total podia ficar abaixo do momento mínimo com 2ª ordem da NBR 6118, 11.3.3.4.3 e 15.3.2)"),
         new(1540, 57, DeepBeams, "vigas-parede de concreto: verifique de novo (o tirante saía até 20 % menor, com o braço de alavanca de viga esbelta)"),
+        new(1541, 57, m => m.Plates.Where(p => p.System is { Type: SlabType.Ribbed, TwoWay: true }).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajas nervuradas em duas direções: verifique de novo e refaça as barras e as folhas (as nervuras de cima podiam ficar com até 5 % menos aço, sem a altura útil da segunda camada; e a direção de menor momento levava o aço da outra, agora cada uma com o seu)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).

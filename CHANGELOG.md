@@ -100,6 +100,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 86. #1539: Vigas de concreto com torção: refaça as barras e as folhas (as barras laterais terminavam retas no nó, sem ancorar no apoio; agora seguem pelos apoios da linha de vigas e fecham em U nas pontas).
 87. #1540: Pilares-parede e pilares com esbeltez acima de 90: verifique de novo (com momentos de sinais contrários nas pontas, o momento total podia ficar abaixo do momento mínimo com 2ª ordem da NBR 6118, 11.3.3.4.3 e 15.3.2).
 88. #1540: Vigas-parede de concreto: verifique de novo (o tirante saía até 20 % menor, com o braço de alavanca de viga esbelta).
+89. #1541: Lajas nervuradas em duas direções: verifique de novo e refaça as barras e as folhas (as nervuras de cima podiam ficar com até 5 % menos aço, sem a altura útil da segunda camada; e a direção de menor momento levava o aço da outra, agora cada uma com o seu).
 
 ### Aço e estabilidade (v0.4)
 
@@ -243,6 +244,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 - Configurações do concreto por tipo de peça: cobrimento, estribo e bitolas separados para vigas e pilares, cobrimento e bitolas próprios das lajes, limite de flecha das vigas e rigidez à torção das vigas a 15 % (14.6.6.2) num clique.
 - Lajes nervuradas com região maciça sobre pilar de borda não reprovam mais por engano na flexão: cada borda ancora o momento médio na face da viga, na faixa do pilar, e não o pico no eixo do pilar, e o gancho vai até a face de fora da viga de borda
+- Laje nervurada em duas direções com menos aço: cada direção com o momento dela, e a barra da nervura com a menor sobra (1 φ12,5 no lugar de 2 φ10 quando basta). No prédio de Paiva, 11 % menos aço nessas lajes. A fissura passa a usar a bitola que a nervura recebe
 - Quantitativo e memorial: o aço das lajes nervuradas calculadas entra no total (as mesmas barras do Revit); antes ficava em "Fora da armadura"
 - Espaçamento das barras nas vigas: na mudança de largura cada viga para no pilar com gancho; o traspasse por contato encosta no vizinho do próprio lado e só vai para o lado com a folga até a posição seguinte; o memorial conta cada encontro uma vez e separa nó ou emenda de vão (Paiva: 1.087 → 684 avisos, nenhum no vão)
 - Barras das vigas de concreto posicionadas pela viga contínua inteira: as emendas ficam encostadas ou à folga de 18.3.2.2, passam entre as barras dos pilares e das vigas que cruzam e, onde não cabem, viram uma barra só até a barra comercial. No prédio de Paiva, de 239 para 4 vigas com barras perto demais, e de cerca de 4.000 para 121 cruzamentos com barra de pilar. As posições mudam: refaça as folhas de viga já impressas. A barra do meio da face do pilar passa a deixar também a folga da norma até a faixa da viga, e a dobra do pilar no topo do prédio desce onde vigas se cruzam: refaça também as folhas de pilar.

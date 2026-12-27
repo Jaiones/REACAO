@@ -310,6 +310,12 @@ public sealed class CursoAraujoVol3e4Tests(ITestOutputHelper output)
         var ribbed = Center(system);
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"nervurada no Reação: Mx {ribbed.Mx:0.0}, My {ribbed.My:0.0}"));
         Assert.InRange(ribbed.Mx / solid.Mx, 1.3, 1.7);
+        // Cada direção com o aço dela: a longa pede bem menos que a curta (antes a curta armava as duas).
+        m.AddCombination("ELU", (g, 1.4));
+        var row = Reacao.Editor.Results.SlabChecks.Ribbed(m, LinearStaticAnalysis.Calculate(ModelBridge.FromModel(m))).Single();
+        var (x, y) = row.Ways!.Value;
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"por nervura: Md {x.MdPositive:0.0} e {y.MdPositive:0.0}; As {x.AsPositive * 1e4:0.00} e {y.AsPositive * 1e4:0.00}; {row.Error}"));
+        Assert.True(y.AsPositive < 0.8 * x.AsPositive);
 
         var d = SlabTypeDesign.RibFlexure(system, 0.265, 1.4 * 18.11, C25);
         Near("Nervurada, x: As", 2.25, d.As * 1e4);

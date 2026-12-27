@@ -29,9 +29,10 @@ public class RibbedRebarsTests
     [Fact]
     public void Ribs_regions_and_topping_get_bar_sets()
     {
-        // 1,2 cm² por nervura: φ8 pede 3 barras (0,50 cm² cada), φ10 duas (1,57 cm²). Em y (4,8 m) cabem 8 nervuras de x,
+        // 1,4 cm² por nervura: φ8 pede 3 barras (0,50 cm² cada), φ10 duas (1,57 cm²). Em y (4,8 m) cabem 8 nervuras de x,
         // no meio dos entre-eixos (0,30 a 4,50 m); em x (6 m), 10 nervuras de y.
-        var r = ConcreteMemberDesigner.RibbedRebars(Model(), 1, 1.2e-4, 1.0e-4, 10e-4)!;
+        Assert.Equal((0.0125, 1), ConcreteMemberDesigner.RibBars(1.1e-4)); // 1,23 cm², e não 2 φ10 (1,57)
+        var r = ConcreteMemberDesigner.RibbedRebars(Model(), 1, 1.4e-4, 1.0e-4, 10e-4)!;
         var n1 = r.Bars.Where(b => b.Mark == "N1").ToList();
         Assert.Equal(2, n1.Count);
         Assert.All(n1, b => Assert.Equal((0.010, 8, 0.60), (b.Diameter, b.Count, b.Spacing)));
@@ -50,6 +51,20 @@ public class RibbedRebarsTests
         Assert.Equal((layer.Diameter, layer.Spacing), (n7.Diameter, n7.Spacing));
         Assert.True(layer.AreaPerMeter >= 10e-4);
         Assert.All(n7.Points, p => Assert.InRange(p.X, 0, 1.2));
+    }
+
+    [Theory]
+    [InlineData(1.2e-4, 0.4e-4)]
+    [InlineData(0.4e-4, 1.2e-4)]
+    public void Each_rib_direction_gets_its_own_steel_with_the_larger_one_below(double along, double across)
+    {
+        var r = ConcreteMemberDesigner.RibbedRebars(Model(), 1, along, 1.0e-4, cross: (across, 0.5e-4))!;
+        double Area(string mark) => r.Bars.Where(b => b.Mark == mark).Sum(b => Math.PI * b.Diameter * b.Diameter / 4);
+        double Z(string mark) => r.Bars.First(b => b.Mark == mark).Points[0].Z;
+        Assert.InRange(Area("N1"), along, 1.35 * along);
+        Assert.InRange(Area("N2"), across, 1.35 * across);
+        var (d1, d2) = (r.Bars.First(b => b.Mark == "N1").Diameter, r.Bars.First(b => b.Mark == "N2").Diameter);
+        Assert.Equal((d1 + d2) / 2, along > across ? Z("N2") - Z("N1") : Z("N1") - Z("N2"), 9);
     }
 
     [Fact]

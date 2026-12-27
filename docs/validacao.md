@@ -735,7 +735,7 @@ J. M. de Araújo, *Curso de Concreto Armado*, 3ª ed., Editora Dunas, 2010, vol.
 | Cinco reservatórios em cascas, fundo e meio das paredes | 0,68 a 10,55 kN·m/m | até 2 % | |
 | Os mesmos, momentos nas arestas | 0,83 a 13,69 kN·m/m | 3 a 14 % maior | Malha do livro mais aberta; no Reação, 10 e 5 cm dão o mesmo |
 | Laje nervurada como placa de espessura equivalente | 30,19 e 21,47 kN·m/m; 0,82 cm | 30,00 e 21,55; 0,82 | |
-| A mesma, como laje nervurada do programa | idem | 47,3 e 34,1 kN·m/m | O Reação só conta a torção da mesa e das almas; mais aço, a favor da segurança |
+| A mesma, como laje nervurada do programa | idem | 47,3 e 34,1 kN·m/m | O Reação só conta a torção da mesa e das almas. Por nervura, 3,55 e 2,64 cm² (antes 3,55 nas duas) contra 2,25 e 1,59; sem torção nenhuma, o equilíbrio pede 30,8 kN·m por nervura nas duas direções, e o livro arma para 25,4 e 18,0 mais o aço de canto |
 | Laje lisa 21 × 12 m, reação do pilar e momento no vão | 326,9 kN; 30 kN·m/m | 325,9; 30,5 | |
 | Punção em pilar interno, τ_Sd e A_sw | 0,64 MPa; 2,40 cm² | 0,64; 2,16 | Arredondamento do livro e f_ywd de 300 MPa |
 | Sapata associada, momento e cortante | 69,8 kN·m; 360,4 kN | 70,2; 360,1 | |
