@@ -60,12 +60,38 @@ internal static class RebarSheet
 
     /// <summary>
     /// A laje unida tira o topo da viga, e o corte sairia com o estribo fora do concreto. Invertida a ordem da junção, a viga fica
-    /// inteira e a laje perde o encontro.
+    /// inteira e a laje perde o encontro. O pilar também passa à frente da laje: com ele atrás dela e à frente da viga, o nó ficaria com um vazio.
+    /// A viga que termina nesta para na face dela.
     /// </summary>
     internal static void Whole(Document doc, Element host, List<string> warnings)
     {
-        foreach (var floor in JoinGeometryUtils.GetJoinedElements(doc, host).Select(doc.GetElement).OfType<Floor>().Where(f => JoinGeometryUtils.IsCuttingElementInJoin(doc, f, host)).ToList())
-            Try(warnings, "Junção com a laje", () => JoinGeometryUtils.SwitchJoinOrder(doc, floor, host));
+        void Ahead(Element first, Element second)
+        {
+            if (JoinGeometryUtils.IsCuttingElementInJoin(doc, second, first))
+                Try(warnings, "Ordem das junções", () => JoinGeometryUtils.SwitchJoinOrder(doc, second, first));
+        }
+
+        List<Element> Joined(Element element) => JoinGeometryUtils.GetJoinedElements(doc, element).Select(doc.GetElement).ToList();
+        foreach (var other in Joined(host))
+        {
+            if (other is Floor)
+            {
+                Ahead(host, other);
+                Joined(other).OfType<FamilyInstance>().Where(c => c.StructuralType == StructuralType.Column).ToList().ForEach(c => Ahead(c, other));
+            }
+            else if (other is FamilyInstance { StructuralType: StructuralType.Beam, Location: LocationCurve { Curve: Line line } } && host.Location is LocationCurve { Curve: Line own }
+                && Enumerable.Range(0, 2).Any(i => EndsInside(line.GetEndPoint(i), own)))
+            {
+                Ahead(host, other);
+            }
+        }
+
+        static bool EndsInside(XYZ end, Line own)
+        {
+            var at = (end - own.GetEndPoint(0)).DotProduct(own.Direction);
+            var away = end - own.GetEndPoint(0) - own.Direction * at;
+            return at > ModelReader.ToFeet(0.3) && at < own.Length - ModelReader.ToFeet(0.3) && new XYZ(away.X, away.Y, 0).GetLength() < ModelReader.ToFeet(0.05);
+        }
     }
 
     /// <summary>Vista da montagem com concreto e armadura pintados, recortada em volta dos pontos.</summary>
