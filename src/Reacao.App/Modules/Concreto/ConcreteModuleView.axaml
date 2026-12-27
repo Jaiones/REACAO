@@ -125,8 +125,8 @@
             <ItemsControl ItemsSource="{Binding Bars}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:BarRow">
-                  <Grid ColumnDefinitions="34,52,22,52,*" Margin="0,1">
-                    <TextBlock Text="{Binding Mark}" FontWeight="SemiBold" />
+                  <Grid ColumnDefinitions="Auto,58,22,52,*" Margin="0,1">
+                    <TextBlock Text="{Binding Mark}" FontWeight="SemiBold" MinWidth="34" Margin="0,0,6,0" />
                     <TextBlock Grid.Column="1" Text="{Binding Face}" FontSize="12" />
                     <TextBlock Grid.Column="2" Text="{Binding Quantity}" />
                     <TextBlock Grid.Column="3" Text="{Binding Diameter}" />
