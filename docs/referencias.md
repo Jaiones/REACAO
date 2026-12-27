@@ -137,6 +137,7 @@ Torção do perfil I laminado: EL DARWISH, I. A.; JOHNSTON, B. G. Torsion of str
 | HSU, T. T. C.; MO, Y. L. *Unified Theory of Concrete Structures*. Wiley. | 2–7 (modelos de treliça, cisalhamento, torção), 9 (MEF) | Concreto, não linear |
 | SILVA, R. C.; GIONGO, J. S. *Modelos de Bielas e Tirantes Aplicados a Estruturas de Concreto Armado*. EESC-USP, 2000. | 2–6 | Concreto (regiões D) |
 | KIMURA, A. *Informática Aplicada em Estruturas de Concreto Armado*. PINI, 2007. | 2 (combinações), 3 (modelos, nó viga–pilar, efeito construtivo), 6–7 (não linearidade, estabilidade global) | Análise de prédios de concreto |
+| SILVA, R. C.; GIONGO, J. S. *Modelos de Bielas e Tirantes Aplicados a Estruturas de Concreto Armado*. EESC-USP, São Carlos, 2000. | 3 (cortante), 4 (vigas-parede), 5 (nós de pórtico), 6 (consolos, dentes Gerber, aberturas) | Regiões D do concreto |
 
 ## Referências da rodada de limitações (ADR 0012)
 

@@ -52,10 +52,15 @@ public enum CorbelSupport
 /// muito curto (a/d ≤ 0,5) pelo atrito-cisalhamento, As,tir = 0,8·Fd/(fyd·μ) + Hd/fyd (7.3.5.4) com τwd ≤ τwu
 /// (7.3.4.2), e costura de 7.3.6 (0,4 ou 0,5·Asv/d em 2/3·d, mínimo 0,15 % de b por metro), sem ficar abaixo dos 40 %
 /// do tirante da NBR 6118. fyd ≤ 435 MPa nas armaduras.
-/// shortcut: γn da NBR 9062 (7.3.1.1) já deve estar em Fd e Hd; geometria (a2, h1, φ do tirante) não é conferida.
+/// Fd e Hd são multiplicadas pelo coeficiente adicional γn, no mínimo 1,2 (NBR 6118, 22.2); a NBR 9062:2017 (7.3.1.1)
+/// admite 1,0 a 1,2 no pré-moldado.
+/// shortcut: geometria (a2, h1, φ do tirante) não é conferida.
 /// </summary>
 public static class Corbel
 {
+    /// <summary>Coeficiente adicional γn mínimo de consolos e dentes Gerber (NBR 6118:2023, 22.2).</summary>
+    public const double AdditionalFactor = 1.2;
+
     /// <summary>Hd mínimo pela vertical Fd na falta de cálculo rigoroso (NBR 9062:2017, 7.3.9).</summary>
     public static double MinimumHorizontal(double fd, CorbelSupport support) => fd * support switch
     {
@@ -77,15 +82,26 @@ public static class Corbel
     /// <param name="indirect">Carga indireta (pede armadura de suspensão, 22.5.1.4.4).</param>
     /// <param name="support">Tipo de apoio: Hd passa a ser no mínimo o de 7.3.9 da NBR 9062.</param>
     /// <param name="friction">μ do atrito-cisalhamento (7.3.5.4): 1,4 monolítico, 1,0 junta rugosa, 0,6 lisa.</param>
+    /// <param name="gammaN">Coeficiente adicional γn que multiplica Fd e Hd; 1 se as cargas já o trazem.</param>
     public static CorbelResult Design(double fd, double hd, double a, double b, double h, double d, double bearing,
-        ConcreteDesignParameters concrete, bool indirect = false, double fyk = 500_000, CorbelSupport? support = null, double friction = 1.4)
+        ConcreteDesignParameters concrete, bool indirect = false, double fyk = 500_000, CorbelSupport? support = null, double friction = 1.4,
+        double gammaN = AdditionalFactor)
     {
+        if (a > d)
+            throw new ArgumentException("a > d: não é consolo, calcule como viga em balanço (22.5.1.1).");
+        return Solve(fd, hd, a, b, h, d, bearing, concrete, indirect, fyk, support, friction, gammaN);
+    }
+
+    private static CorbelResult Solve(double fd, double hd, double a, double b, double h, double d, double bearing,
+        ConcreteDesignParameters concrete, bool indirect, double fyk, CorbelSupport? support, double friction, double gammaN)
+    {
+        if (!(gammaN >= 1))
+            throw new ArgumentException("γn não pode ser menor que 1.");
+        (fd, hd) = (fd * gammaN, hd * gammaN);
         if (support is { } s)
             hd = Math.Max(hd, MinimumHorizontal(fd, s));
         if (!(fd > 0 && hd >= 0 && a > 0 && b > 0 && h > d && d > 0 && bearing > 0))
             throw new ArgumentException("Exige carga, a, b, d e apoio maiores que zero, h > d e Hd não negativa.");
-        if (a > d)
-            throw new ArgumentException("a > d: não é consolo, calcule como viga em balanço (22.5.1.1).");
         var fcd1 = StrutAndTie.StrutStrength(StrutNode.Ccc, concrete);
         var fcd3 = StrutAndTie.StrutStrength(StrutNode.Cct, concrete);
         // Ponto fixo de z: converge porque x é pequeno diante de d em consolos que passam.
@@ -120,10 +136,19 @@ public static class Corbel
     }
 
     /// <summary>
-    /// Dente Gerber (22.5.2): o mesmo modelo, com a suspensão de no mínimo Fd (22.5.2.2 c) em estribos concentrados na
+    /// Dente Gerber (22.5.2): o mesmo modelo, com a biela até a armadura de suspensão dentro da viga (22.5.2.2 a e Figura
+    /// 22.6; NBR 9062, Figura 23), e não até a face, e a suspensão de no mínimo Fd (22.5.2.2 c) em estribos concentrados na
     /// ponta da viga (22.5.2.4.2). O tirante entra na viga e se ancora a partir da primeira biela dela (22.5.2.4.3).
+    /// O limite a ≤ d vale para o balanço até a face; daí até a suspensão, quem limita é a inclinação da biela (22.3.1).
     /// </summary>
-    public static CorbelResult Gerber(double fd, double hd, double a, double b, double h, double d, double bearing,
-        ConcreteDesignParameters concrete, double fyk = 500_000) =>
-        Design(fd, hd, a, b, h, d, bearing, concrete, indirect: true, fyk);
+    /// <param name="hanger">Distância da face da viga ao eixo da armadura de suspensão, m.</param>
+    public static CorbelResult Gerber(double fd, double hd, double a, double hanger, double b, double h, double d, double bearing,
+        ConcreteDesignParameters concrete, double fyk = 500_000, double gammaN = AdditionalFactor)
+    {
+        if (!(a > 0 && hanger > 0))
+            throw new ArgumentException("O dente Gerber pede a distância da carga à face e a da face ao eixo da suspensão, maiores que zero.");
+        if (a > d)
+            throw new ArgumentException("a > d: não é dente Gerber, calcule como viga em balanço (22.5.1.1).");
+        return Solve(fd, hd, a + hanger, b, h, d, bearing, concrete, indirect: true, fyk, support: null, friction: 1.4, gammaN);
+    }
 }

@@ -40,7 +40,7 @@ public class HandCheckedElementsTests
     {
         // Fd = 300, Hd = 60, a = 0,25, b = 0,30, h = 0,50, d = 0,45, aparelho de 0,15 m, C30.
         // Tirante pela equação do 2º grau de (T − Hd)·(d − T/(2·b·fcd1)) = Fd·a + Hd·(h − d).
-        var r = Corbel.Design(300, 60, 0.25, 0.30, 0.50, 0.45, 0.15, new ConcreteDesignParameters(30));
+        var r = Corbel.Design(300, 60, 0.25, 0.30, 0.50, 0.45, 0.15, new ConcreteDesignParameters(30), gammaN: 1);
         Near(243.68, r.Tie);
         Near(0.4247, r.Lever);
         Near(1.633, r.TanTheta);

@@ -51,7 +51,7 @@ Estes itens têm testes com conta fechada ou de coerência interna, mas nenhum n
 1. **Radier sobre estacas e recalque de grupo.** Só o memorial da árvore de Natal, no projeto, sem fonte pública.
 2. **Laje mista com fôrma de aço (NBR 8800, anexo Q):** o trabalho encontrado usa a tabela do fabricante.
 3. **Pilar misto e ligação mista.**
-4. **Consolos (NBR 9062), furos em vigas, pilar-parede e viga de divisa com alavanca.** Não achei, nos repositórios da UFMG e da UFRJ, consolo com a conta completa; o consolo tem só uma conta própria, passo a passo (quinta rodada).
+4. **Consolos (NBR 9062), furos em vigas, pilar-parede e viga de divisa com alavanca.** Não achei, nos repositórios da UFMG e da UFRJ, consolo com a conta completa; o consolo tinha só uma conta própria, passo a passo (quinta rodada). Na décima segunda rodada, consolo e dente Gerber foram comparados com o livro de Silva e Giongo.
 5. **Muros de arrimo e escadas:** conferidos só em conta própria, passo a passo (quinta rodada). Os trabalhos encontrados na UFMG e na UFRJ dão a carga ou a estabilidade, sem as medidas e a armadura.
 6. **Viga de rolamento:** fadiga, enrugamento da alma e contato do trilho. O galpão com ponte compara as reações e os pilares, não a viga.
 7. **Vibração de pisos e fadiga (NBR 8800, anexos).**
@@ -574,7 +574,7 @@ Fora do que o Reação calcula: com φ12,5 c/10 no fuste e a carga toda como fre
 
 #### Consolo
 
-Fd = 300 kN a 25 cm da face, Hd = 60 kN, seção de 30 × 50 cm com d = 45 cm, aparelho de 15 cm, C30, a/d = 0,56 (consolo curto).
+Fd = 300 kN a 25 cm da face, Hd = 60 kN, seção de 30 × 50 cm com d = 45 cm, aparelho de 15 cm, C30, a/d = 0,56 (consolo curto). Sem o γn = 1,2, que o programa agora aplica por padrão.
 
 | Passo | Conta | À mão | Reação |
 |---|---|---|---|
@@ -763,6 +763,22 @@ A. Kimura, *Informática Aplicada em Estruturas de Concreto Armado*, PINI, 2007,
 | Efeito construtivo em prédio alto | conceito | perdia-se com P-Delta ligado; agora entra | |
 
 Seguem o livro, conferidos no código: combinações, majoração das ações horizontais por 0,95·γz só até 1,3, 15.7.3, torção das vigas a 15 %, redistribuição δ e distribuição da carga da laje pela rigidez.
+
+## Décima segunda rodada: livro de bielas e tirantes de Silva e Giongo (27/12/2026)
+
+R. C. da Silva e J. S. Giongo, *Modelos de Bielas e Tirantes Aplicados a Estruturas de Concreto Armado*, EESC-USP, 2000, pelo projeto de revisão da NBR 6118 de 2000, pelo CEB-FIP MC 1990 e pela NBR 9062:1985. Teste `GiongoTests`. O livro não trata de blocos nem de sapatas.
+
+| Item | Livro | Reação | Motivo da diferença |
+|---|---|---|---|
+| 3.1, viga 12 × 40, estribos pelos modelos I e II | 1,19 e 0,87 cm²/m | 1,19 e 0,88 | |
+| 3.2, viga de transição 60 × 180, estribos pelos modelos I e II | 37,9 e 27,5 cm²/m | 37,9 e 27,5 | |
+| 4.1, viga-parede biapoiada, tirante | 69,3 kN; 1,60 cm² | 70,9; 1,63 | Braço de alavanca do CEB |
+| 6.1, consolo 80 × 80, tirante sem γn | 17,3 cm² (fórmula da NBR 9062) | 16,1 | Bielas e tirantes; a fórmula é valor inicial (NBR 9062, 7.3.5.3) |
+| O mesmo, com γn = 1,2 da NBR 6118:2023 | não tem | 19,6 cm² | O coeficiente faltava no Reação |
+| 6.2, dente Gerber, tirante | 106,3 kN; 2,5 cm² | 96,2; 2,2 | Braço de 12 cm arbitrado no livro, 13,2 cm pelo nó comprimido aqui |
+| 6.3, viga com abertura de 40 × 20 cm | treliça completa | fica pendente | O Reação não calcula a seção furada |
+
+O dente Gerber estava errado: a biela ia só até a face da viga, e no exemplo 6.2 o tirante sairia com 52 kN. Pela NBR 6118:2023, 22.5.2.2 a, ela vai até a armadura de suspensão, dentro da viga. Não comparados: viga-parede contínua (exemplo 4.2), que o Reação dá como não verificada, e nós de pórtico (capítulo 5), que ele não verifica.
 
 ## Omissões silenciosas
 

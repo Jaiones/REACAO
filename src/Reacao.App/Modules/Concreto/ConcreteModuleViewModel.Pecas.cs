@@ -30,6 +30,8 @@ public sealed partial class ConcreteModuleViewModel
     [ObservableProperty] private string _corbelFd = "300";
     [ObservableProperty] private string _corbelHd = "60";
     [ObservableProperty] private string _corbelA = "25";
+    [ObservableProperty] private string _corbelHanger = "5";
+    [ObservableProperty] private string _corbelGammaN = "1.2";
     [ObservableProperty] private string _corbelB = "30";
     [ObservableProperty] private string _corbelH = "50";
     [ObservableProperty] private string _corbelD = "45";
@@ -79,7 +81,9 @@ public sealed partial class ConcreteModuleViewModel
             var concrete = new ConcreteDesignParameters(Read(CalcFck));
             var (fd, hd) = (Read(CorbelFd), Read(CorbelHd, true));
             var (a, b, h, d, p) = (Read(CorbelA) / 100, Read(CorbelB) / 100, Read(CorbelH) / 100, Read(CorbelD) / 100, Read(CorbelBearing) / 100);
-            var r = CorbelGerber ? Corbel.Gerber(fd, hd, a, b, h, d, p, concrete) : Corbel.Design(fd, hd, a, b, h, d, p, concrete, CorbelIndirect);
+            var gn = Read(CorbelGammaN);
+            var r = CorbelGerber ? Corbel.Gerber(fd, hd, a, Read(CorbelHanger) / 100, b, h, d, p, concrete, gammaN: gn)
+                : Corbel.Design(fd, hd, a, b, h, d, p, concrete, CorbelIndirect, gammaN: gn);
             CorbelResult = _l.Format("concreteModule.corbel.result", N(r.Tie), N(r.Lever * 100, "0.#"), N(r.TanTheta), Verdict(r.AngleOk),
                 N(r.StrutStress / 1000, "0.#"), N(r.StrutLimit / 1000, "0.#"), Verdict(r.StrutOk),
                 N(r.TieSteel * 1e4), N(r.Stitching * 1e4), N(r.Suspension * 1e4))

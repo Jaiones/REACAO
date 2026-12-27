@@ -17,7 +17,7 @@ public class CorbelTests
     public void Short_corbel_tie_balances_the_moment_at_the_compressed_node()
     {
         // Fd = 300 kN a 0,25 m da face, Hd = 60 kN, consolo 30 × 50 com d = 0,45, apoio de 0,15 m.
-        var r = Corbel.Design(300, 60, 0.25, 0.30, 0.50, 0.45, 0.15, C30);
+        var r = Corbel.Design(300, 60, 0.25, 0.30, 0.50, 0.45, 0.15, C30, gammaN: 1);
         var fcd1 = StrutAndTie.StrutStrength(StrutNode.Ccc, C30);
         var x = r.Tie / (0.30 * fcd1);
         Assert.Equal(0.45 - x / 2, r.Lever, 9);
@@ -40,7 +40,7 @@ public class CorbelTests
     {
         // Mesmo consolo com a = 0,12 m e aparelho de 6 cm: a biela íngreme tem largura maior que o aparelho, e quem esgota
         // o nó CCT é o contato, 300/(0,30·0,06) = 16,7 MPa contra fcd3 = 0,72·(1 − 30/250)·30/1,4 = 13,6 MPa (22.3.2).
-        var r = Corbel.Design(300, 0, 0.12, 0.30, 0.50, 0.45, 0.06, C30);
+        var r = Corbel.Design(300, 0, 0.12, 0.30, 0.50, 0.45, 0.06, C30, gammaN: 1);
         var (sin, cos) = (Math.Sin(Math.Atan(r.TanTheta)), Math.Cos(Math.Atan(r.TanTheta)));
         Assert.True(300 / sin / (0.30 * (0.06 * sin + 0.10 * cos)) < r.StrutLimit);
         Assert.Equal(300 / (0.30 * 0.06), r.StrutStress, 6);
@@ -53,7 +53,7 @@ public class CorbelTests
         // Comparação com um método publicado independente: a fórmula do tirante dos consolos curtos da ABNT NBR 9062:2017
         // (7.3, 0,5 < a/d ≤ 1), As = (0,1 + a/d)·Fd/fyd + Hd/fyd, como transcrita em V. C. Santos, TCC, UnB, 2022, eq. 27
         // e 28. Mesmo consolo do teste acima: as bielas e tirantes da NBR 6118 dão o tirante a menos de 10 % dela.
-        var r = Corbel.Design(300, 60, 0.25, 0.30, 0.50, 0.45, 0.15, C30);
+        var r = Corbel.Design(300, 60, 0.25, 0.30, 0.50, 0.45, 0.15, C30, gammaN: 1);
         var fyd = 500_000 / 1.15;
         var precast = (0.1 + 0.25 / 0.45) * 300 / fyd + 60 / fyd;
         Assert.InRange(r.TieSteel / precast, 0.90, 1.10);
@@ -62,8 +62,8 @@ public class CorbelTests
     [Fact]
     public void Gerber_suspends_the_whole_load_and_long_corbel_is_refused()
     {
-        var g = Corbel.Gerber(200, 40, 0.15, 0.20, 0.35, 0.30, 0.10, C30);
-        Assert.Equal(200 / (500_000 / 1.15), g.Suspension, 12);
+        var g = Corbel.Gerber(200, 40, 0.10, 0.05, 0.20, 0.35, 0.30, 0.10, C30);
+        Assert.Equal(1.2 * 200 / (500_000 / 1.15), g.Suspension, 12); // γn = 1,2 (NBR 6118:2023, 22.2)
         Assert.True(Corbel.Design(200, 0, 0.10, 0.20, 0.35, 0.30, 0.10, C30).VeryShort);
         Assert.Throws<ArgumentException>(() => Corbel.Design(200, 0, 0.40, 0.20, 0.35, 0.30, 0.10, C30));
     }
@@ -77,7 +77,7 @@ public class CorbelTests
         // 0,27·(1 − 30/250)·fcd = 5,09 MPa (7.3.4.2). Costura: 0,5·Asv/d em 2/3·d = 0,876 cm², abaixo dos 40 % do tirante
         // (1,346 cm²) da NBR 6118, que governam.
         Assert.Equal(32, Corbel.MinimumHorizontal(200, CorbelSupport.Elastomer), 12);
-        var r = Corbel.Design(200, 0, 0.10, 0.20, 0.35, 0.30, 0.10, C30, support: CorbelSupport.Elastomer);
+        var r = Corbel.Design(200, 0, 0.10, 0.20, 0.35, 0.30, 0.10, C30, gammaN: 1, support: CorbelSupport.Elastomer);
         var fyd = 500_000 / 1.15;
         Assert.True(r.VeryShort);
         Assert.Equal(0.8 * 200 / (fyd * 1.4) + 32 / fyd, r.TieSteel, 12);
@@ -87,7 +87,22 @@ public class CorbelTests
         Assert.Equal(0.4 * r.TieSteel, r.Stitching, 12);
 
         // Junta rugosa (μ = 1,0) pede mais tirante; apoio a seco dá Hd = 0,8·Fd.
-        Assert.True(Corbel.Design(200, 0, 0.10, 0.20, 0.35, 0.30, 0.10, C30, support: CorbelSupport.Elastomer, friction: 1.0).TieSteel > r.TieSteel);
+        Assert.True(Corbel.Design(200, 0, 0.10, 0.20, 0.35, 0.30, 0.10, C30, gammaN: 1, support: CorbelSupport.Elastomer, friction: 1.0).TieSteel > r.TieSteel);
         Assert.Equal(160, Corbel.MinimumHorizontal(200, CorbelSupport.DryJoint), 12);
+    }
+
+    [Fact]
+    public void Gerber_strut_runs_to_the_hanger_steel_and_loads_carry_the_additional_factor()
+    {
+        // NBR 6118:2023, 22.5.2.2 a e Figura 22.6: no dente Gerber a biela se apoia na suspensão, dentro da viga. O dente com
+        // a carga a 10 cm da face e a suspensão a 7,5 cm dela é o consolo com a = 17,5 cm; γn = 1,2 (22.2) multiplica Fd e Hd.
+        var g = Corbel.Gerber(100, 10, 0.10, 0.075, 0.20, 0.35, 0.30, 0.10, C30);
+        var same = Corbel.Design(120, 12, 0.175, 0.20, 0.35, 0.30, 0.10, C30, indirect: true, gammaN: 1);
+        Assert.Equal(same, g);
+        Assert.Throws<ArgumentException>(() => Corbel.Gerber(100, 10, 0.10, 0, 0.20, 0.35, 0.30, 0.10, C30));
+        Assert.Throws<ArgumentException>(() => Corbel.Design(100, 10, 0.10, 0.20, 0.35, 0.30, 0.10, C30, gammaN: 0.9));
+
+        // Do eixo da suspensão à carga pode passar de d: quem limita é a inclinação da biela (22.3.1).
+        Assert.False(Corbel.Gerber(50, 0, 0.25, 0.30, 0.20, 0.35, 0.30, 0.10, C30).AngleOk);
     }
 }

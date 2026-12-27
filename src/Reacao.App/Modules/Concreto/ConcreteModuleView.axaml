@@ -513,7 +513,7 @@
         <TextBlock Text="{Binding WallResult}" TextWrapping="Wrap" FontSize="12.5" />
         <TextBlock Text="{l:Tr concreteModule.corbel}" FontWeight="SemiBold" Margin="0,10,0,0" />
         <TextBlock Text="{l:Tr concreteModule.corbel.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-        <Grid ColumnDefinitions="*,80" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+        <Grid ColumnDefinitions="*,80" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
           <TextBlock Grid.Row="0" Text="{l:Tr concreteModule.corbel.fd}" VerticalAlignment="Center" />
           <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding CorbelFd}" Margin="2" />
           <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.corbel.hd}" VerticalAlignment="Center" />
@@ -528,6 +528,10 @@
           <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding CorbelD}" Margin="2" />
           <TextBlock Grid.Row="6" Text="{l:Tr concreteModule.corbel.bearing}" VerticalAlignment="Center" />
           <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding CorbelBearing}" Margin="2" />
+          <TextBlock Grid.Row="7" Text="{l:Tr concreteModule.corbel.gammaN}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding CorbelGammaN}" Margin="2" />
+          <TextBlock Grid.Row="8" Text="{l:Tr concreteModule.corbel.hanger}" TextWrapping="Wrap" VerticalAlignment="Center" IsVisible="{Binding CorbelGerber}" />
+          <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding CorbelHanger}" Margin="2" IsVisible="{Binding CorbelGerber}" />
         </Grid>
         <CheckBox Content="{l:Tr concreteModule.corbel.gerber}" IsChecked="{Binding CorbelGerber}" />
         <CheckBox Content="{l:Tr concreteModule.corbel.indirect}" IsChecked="{Binding CorbelIndirect}" />
