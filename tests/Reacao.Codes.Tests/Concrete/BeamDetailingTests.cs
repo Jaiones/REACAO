@@ -1,4 +1,5 @@
 using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Detailing;
 
 namespace Reacao.Codes.Tests.Concrete;
@@ -401,7 +402,9 @@ public class ConcreteBeamDetailTests
     {
         public IReadOnlyList<Reacao.Codes.Design.DesignCombination> Combinations { get; } = [new("ELU", true)];
         public IReadOnlyList<Reacao.Codes.Design.SectionForces> Stations(int memberId, string combination) =>
-            [.. Enumerable.Range(0, 25).Select(i => (span?.Invoke(memberId) ?? 6) / 24 * i).Select(x => at(memberId, x) is var (v, mo) ? new Reacao.Codes.Design.SectionForces(x, 0, 0, v, 0, mo, 0) : null!)];
+            [.. Enumerable.Range(0, 25).Select(i => (span?.Invoke(memberId) ?? 6) / 24 * i).Select(x => at(memberId, x) is var (v, mo) ? new Reacao.Codes.Design.SectionForces(x, 0, 0, v, Twist, mo, 0) : null!)];
+
+        public double Twist { get; init; }
     }
 
     [Fact]
@@ -549,6 +552,66 @@ public class ConcreteBeamDetailTests
         ];
         var forces = new SpanForces((id, x) => id == 1 ? (112 / span * (1 - 2 * x / span), -22 + 112 * x / span * (1 - x / span)) : (0, 0), id => id == 1 ? span : 3);
         Assert.Empty(ConcreteMemberDesigner.SpacingIssues(m, forces).Select(i => i.Message));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(20)]
+    public void AutomaticBeamBarsCarryTheTorsion(double twist)
+    {
+        // Viga 20 × 60 de 6 m, C30, V = 80 kN, M = +60 e −80 kN·m, com 20 kN·m de torção constante: estribo de um ramo =
+        // Asw/s/2 + A90/s (17.7.2.3), Asl repartida em ue somada à flexão nas faces (17.7.1.2) e nas laterais (18.3.4, a até
+        // 35 cm), como em Bastos, Torção em Vigas de Concreto Armado, UNESP, 2024, exemplo 1, p. 36-37. A armadura automática gravada atende ARMADURA_ADOTADA; antes saía só com a cortante e a flexão.
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 6, 0, 0);
+        m.AddMember(new(1, m.GetNode(1), m.GetNode(2), Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.60)), concrete)
+            { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        var forces = new SpanForces((_, x) => (80 * (1 - x / 3), -80 + 140 * (1 - (x - 3) * (x - 3) / 9))) { Twist = twist };
+        var d = ConcreteMemberDesigner.DetailBeam(m, 1, forces)!;
+        Assert.All(d.Result.Checks.Where(c => c.Id is "ESTRIBOS" or "AS_INFERIOR" or "AS_SUPERIOR"), c => Assert.True(c.Ok, c.Id));
+
+        var sides = ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars.Where(b => b.Mark == $"N{d.Result.Bars.Count + 2}").ToList();
+        if (twist == 0)
+        {
+            Assert.Equal(default, d.Torsion);
+            Assert.Empty(sides);
+        }
+        else
+        {
+            var t = BeamTorsion.Design(0.20, 0.60, 0.045, twist, new ConcreteDesignParameters(30));
+            Assert.Equal(t.A90PerS, d.Torsion.A90PerS, 9);
+            Assert.Equal(t.Asl, 2 * (d.Torsion.Face + d.Torsion.Side), 9);
+            Assert.True(sides.Count >= 2 && sides.Count % 2 == 0);
+            Assert.True(sides.Sum(b => Math.PI * b.Diameter * b.Diameter / 4) / 2 >= d.Torsion.Side);
+            Assert.All(ConcreteMemberDesigner.StirrupBands(d, 6, new ConcreteDesignParameters(30)),
+                b => Assert.True(Math.PI * d.Stirrups.Diameter * d.Stirrups.Diameter / 4 / b.Spacing >= t.A90PerS));
+        }
+
+        m.Reinforcements = [new Reacao.Core.Model.MemberReinforcement(1) { Bottom = new(d.Bottom.Count, d.Bottom.Diameter), Top = new(d.Top!.Count, d.Top.Diameter),
+            Stirrups = new(d.Stirrups.Diameter, d.Stirrups.Spacing, d.Stirrups.Legs) }];
+        Assert.InRange(Assert.Single(new ConcreteMemberDesigner().Check(m, forces)).Checks.Single(c => c.Id == "ARMADURA_ADOTADA").Utilization, 0.3, 1);
+    }
+
+    [Theory]
+    [InlineData(6, 2, true)]
+    [InlineData(6, 4, false)]
+    [InlineData(1, 2, false)]
+    public void SmallTorsionIsNeglectedWithANoteExceptInShortBeams(double length, double twist, bool neglected)
+    {
+        // 20 × 60, C30: um quarto da torção de fissuração (ACI 318-19, 22.7.4.1), 0,75·83·√30·0,12²/1,6 = 3,07 kN·m. Viga de
+        // até 2h fica com a armadura mínima de torção (NBR 6118:2023, 17.5.1.2).
+        Assert.Equal(3.07, BeamTorsion.Threshold(0.20, 0.60, new ConcreteDesignParameters(30)), 2);
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, length, 0, 0);
+        m.AddMember(new(1, m.GetNode(1), m.GetNode(2), Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.60)), concrete)
+            { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        var forces = new SpanForces((_, x) => (20, 20 * x), _ => length) { Twist = twist };
+        Assert.Equal(neglected, ConcreteMemberDesigner.DetailBeam(m, 1, forces)!.Torsion == default);
+        Assert.Equal(neglected, Assert.Single(new ConcreteMemberDesigner().Check(m, forces)).Notes.Any(n => n.Id == "TORCAO_DESPREZADA"));
     }
 
     [Fact]

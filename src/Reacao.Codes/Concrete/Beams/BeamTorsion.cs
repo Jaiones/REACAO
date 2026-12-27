@@ -58,6 +58,13 @@ public static class BeamTorsion
     }
 
     /// <summary>
+    /// Torção abaixo da qual ela não muda a resistência à cortante e à flexão, kN·m: um quarto da que fissura a seção cheia
+    /// (ACI 318-19, 22.7.1.1 e 22.7.4.1: φ·0,083·√f'c·Acp²/pcp, com φ = 0,75).
+    /// </summary>
+    public static double Threshold(double bw, double h, ConcreteDesignParameters concrete) =>
+        0.75 * 83 * Math.Sqrt(concrete.FckMPa) * bw * h * bw * h / (2 * (bw + h));
+
+    /// <summary>
     /// Seção composta de retângulos (17.5.1.4.2): TSd repartido pela rigidez, TSdi = TSd·ai³·bi/Σa³·b, com ai o lado menor
     /// e bi o maior; cada retângulo é dimensionado isolado por <see cref="Design"/>.
     /// </summary>
