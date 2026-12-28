@@ -270,6 +270,34 @@ public sealed class BarPreferenceTests
     }
 
     [Fact]
+    public void Automatic_column_is_near_the_lightest_set_that_resists_in_place()
+    {
+        // Pilar 20 × 20 de 3 m, Nd = 300 kN e My de 6 a 24 kN·m. As barras no lugar delas decidem (NBR 6118:2023, 17.2.2), não a As do
+        // cálculo com 8 barras no contorno, que descartava 4 φ 16 nos cantos (caso visto numa casa: 8,38 cm² pedidos, 4 φ 16 = 8,04
+        // a 90 % e saía 8 φ 12,5). Nenhum outro arranjo que atenda pode pesar menos de 1/1,10 do escolhido.
+        foreach (var my in new[] { 6.0, 12, 18, 24 })
+        {
+            var m = new StructuralModel();
+            m.AddMember(new Member(1, m.AddNode(1, 0, 0, 0), m.AddNode(2, 0, 0, 3), new RectangleSection(0.20, 0.20).ToCoreSection(),
+                Reacao.Catalogs.Materials.Concrete.FromFck(25).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Column } });
+            var forces = new Forces([new(0, -300, 0, 0, 0, my, 0), new(3, -300, 0, 0, 0, my, 0)]);
+            var auto = ConcreteMemberDesigner.DetailColumn(m, 1, forces)!;
+            Assert.True(auto.Ok, $"My = {my}: {auto.Bars}, {auto.Check.Utilization:0.000}");
+            foreach (var count in new[] { 4, 6, 8 })
+            foreach (var phi in new[] { 0.010, 0.0125, 0.016, 0.020 })
+            {
+                var other = new AdoptedBars(count, phi);
+                if (other.Area >= auto.Bars.Area / 1.10 - 1e-9)
+                    continue;
+                m.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(count, phi) }];
+                var lighter = ConcreteMemberDesigner.DetailColumn(m, 1, forces, other);
+                m.Reinforcements = [];
+                Assert.False(lighter is { Ok: true }, $"My = {my}: saiu {auto.Bars}, e {other} atende");
+            }
+        }
+    }
+
+    [Fact]
     public void Column_bars_go_only_to_the_longer_faces()
     {
         Assert.Equal((2, 4), ColumnDetailing.Layout(0.20, 0.60, 8, longFaces: true));

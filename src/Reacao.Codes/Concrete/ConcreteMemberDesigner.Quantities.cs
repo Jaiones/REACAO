@@ -275,22 +275,26 @@ public sealed partial class ConcreteMemberDesigner
     /// </summary>
     /// <param name="above">As que o lance de cima pede no pé dele e quantas barras ele tem: quando cabem, as daqui a cobrem e não são
     /// menos, para servirem de espera e o nó não levar barras a mais.</param>
+    /// <param name="inPlace">Área mínima e teste das barras no lugar delas: com ele, <paramref name="required"/> só vale para a ancoragem.</param>
     /// <param name="full">As barras trabalham cheias: a ancoragem não conta a folga entre a As pedida e a delas.</param>
-    private static AdoptedBars? AutoColumnBars(StructuralModel model, Member m, double b, double h, bool circle, double required, ConcreteCriteria criteria, (double Area, int Count) above = default, bool full = false)
+    private static AdoptedBars? AutoColumnBars(StructuralModel model, Member m, double b, double h, bool circle, double required, ConcreteCriteria criteria, (double Area, int Count) above = default, bool full = false,
+        (double Least, Func<AdoptedBars, bool> Resists)? inPlace = null)
     {
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         var least = circle ? Math.Max(6, criteria.ColumnMinBars) : RectangularCount(b, h, criteria.StirrupDiameter, cover, criteria);
-        if ((above.Area > required || above.Count > least) && Math.Max(above.Area, required) is var starters
-            && AutoColumnBars(model, m, b, h, circle, starters, criteria with { ColumnMinBars = Math.Max(least, above.Count) }) is { } both
+        var floor = inPlace?.Least ?? required;
+        if ((above.Area > floor || above.Count > least) && Math.Max(above.Area, floor) is var starters
+            && AutoColumnBars(model, m, b, h, circle, inPlace is null ? starters : required, criteria with { ColumnMinBars = Math.Max(least, above.Count) },
+                inPlace: inPlace is { } p ? (starters, p.Resists) : null) is { } both
             && both.Area <= 0.04 * (circle ? Math.PI * b * b / 4 : b * h)
             && ColumnChecks(b, h, circle, starters, both, cover, criteria).All(c => c.Ok))
             return both;
         var enough = Enumerable.Range(0, Math.Max(1, (64 - least) / 2 + 1)).SelectMany(k => criteria.BarDiameters.Where(d => d >= 0.010).Select(phi => new AdoptedBars(least + 2 * k, phi)))
-            .Where(x => x.Area >= required - 1e-12).ToList();
+            .Where(x => x.Area >= floor - 1e-12).ToList();
         var last = Above(model, m) is null;
         bool Anchors(AdoptedBars x) => ColumnAnchorage(model, m, circle, b, h, cover, criteria.StirrupDiameter, x, full ? x.Area : required, last).All(c => c.Ok);
-        var fits = enough.OrderBy(x => x.Area).Where(x => ColumnChecks(b, h, circle, required, x, cover, criteria).All(c => c.Ok));
-        return Pick(fits.Where(Anchors)) ?? Pick(fits) ?? enough.FirstOrDefault();
+        var fits = enough.OrderBy(x => x.Area).Where(x => ColumnChecks(b, h, circle, floor, x, cover, criteria).All(c => c.Ok) && (inPlace is not { } i || i.Resists(x)));
+        return Pick(fits.Where(Anchors)) ?? Pick(fits) ?? (inPlace is null ? enough.FirstOrDefault() : null);
 
         AdoptedBars? Pick(IEnumerable<AdoptedBars> lightestFirst)
         {
