@@ -70,6 +70,8 @@
   "concreteModule.stirrup": "Stirrup diameter (mm)",
   "concreteModule.stockLength": "Stock bar length (m)",
   "concreteModule.stockLength.note": "Empty = 12 m. The single top bar over two spans does not exceed it; if it would, the lap over the support stays. From 6 to 15 m.",
+  "concreteModule.twoLegWidth": "Width up to which 2 legs are enough (cm)",
+  "concreteModule.twoLegWidth.note": "Wider beams get 4 legs or more. Blank follows only the maximum distance between legs of NBR 6118, 18.3.3.2: the effective depth, up to 80 cm, or 0.6 of it, up to 35 cm, when the shear exceeds 20 % of VRd2.",
   "concreteModule.barLengthStep": "Round the bar length (cm)",
   "concreteModule.barLengthStep.exact": "exact",
   "concreteModule.barLengthStep.note": "Multiple of the beam bar length, up to 50 cm: the end without a hook extends to it. A bar hooked at both ends keeps the cage length.",

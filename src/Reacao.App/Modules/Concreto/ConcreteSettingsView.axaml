@@ -237,6 +237,9 @@
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.spacingMax}" Tag="{l:Tr concreteModule.spacingMax.note}" IsEnabled="{Binding HasBeamCriteria}">
               <TextBox Text="{Binding StirrupMax}" PlaceholderText="{l:Tr concreteModule.byCode}" />
             </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.twoLegWidth}" Tag="{l:Tr concreteModule.twoLegWidth.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding TwoLegWidth}" PlaceholderText="{l:Tr concreteModule.byCode}" />
+            </HeaderedContentControl>
             <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.bars}" />
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.maxLayers}" Tag="{l:Tr concreteModule.maxLayers.note}" IsEnabled="{Binding HasBeamCriteria}">
               <TextBox Text="{Binding MaxLayers}" PlaceholderText="{l:Tr concreteModule.free}" />

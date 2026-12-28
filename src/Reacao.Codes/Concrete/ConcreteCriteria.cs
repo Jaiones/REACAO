@@ -78,6 +78,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Gancho nas barras de baixo da laje em todo apoio de borda (<see cref="ConcreteCriteriaKeys.SlabBottomHooks"/>).</summary>
     public bool SlabBottomHooks { get; init; }
 
+    /// <summary>Largura da viga até a qual bastam 2 ramos de estribo, m (<see cref="ConcreteCriteriaKeys.StirrupTwoLegWidth"/>); nulo = só a norma.</summary>
+    public double? StirrupTwoLegWidth { get; init; }
+
     /// <summary>Perna de 90° na ponta de dentro dos negativos da laje (<see cref="ConcreteCriteriaKeys.SlabTopLegs"/>).</summary>
     public bool SlabTopLegs { get; init; } = true;
 
@@ -286,6 +289,7 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
         c = c with
         {
             StockLength = Within(ConcreteCriteriaKeys.StockLength, 6, 15, c.StockLength),
+            StirrupTwoLegWidth = options.ContainsKey(ConcreteCriteriaKeys.StirrupTwoLegWidth) ? Within(ConcreteCriteriaKeys.StirrupTwoLegWidth, 0.15, 2, 0) : null,
             BarLengthStep = Within(ConcreteCriteriaKeys.BarLengthStep, 0, 0.5, 0),
             SplitNegatives = options.ContainsKey(ConcreteCriteriaKeys.SplitNegatives) ? Within(ConcreteCriteriaKeys.SplitNegatives, 0.1, 10, 0) : null,
             FullBottomBars = options.TryGetValue(ConcreteCriteriaKeys.FullBottomBars, out var fb) && fb == "true",

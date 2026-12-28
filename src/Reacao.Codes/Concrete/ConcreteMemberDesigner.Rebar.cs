@@ -842,6 +842,11 @@ public sealed partial class ConcreteMemberDesigner
             list.Add(new RebarPlacement(mark, RebarKind.Stirrup, t,
                 [At(x0, e, e), At(x0, b - e, e), At(x0, b - e, h - e), At(x0, e, h - e)], 135, Math.Max(5 * t, 0.05),
                 (t <= 0.010 + 1e-9 ? 3 : 4) * t, n, s, ex));
+            // Estribos de dentro (4 ramos ou mais), encostados no de fora.
+            foreach (var (y0, y1) in BeamDetailing.InnerLegs(b, c, detail.Stirrups))
+                list.Add(new RebarPlacement($"N{detail.Result.Bars.Count + 3}", RebarKind.Stirrup, t,
+                    [At(x0 + t, y0, e), At(x0 + t, y1, e), At(x0 + t, y1, h - e), At(x0 + t, y0, h - e)], 135, Math.Max(5 * t, 0.05),
+                    (t <= 0.010 + 1e-9 ? 3 : 4) * t, n, s, ex));
         }
 
         return new MemberRebars(memberId, c, list);

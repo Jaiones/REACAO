@@ -202,6 +202,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _maxLayers = "";
     [ObservableProperty] private string _stockLength = "";
     [ObservableProperty] private string _barLengthStep = "";
+    [ObservableProperty] private string _twoLegWidth = "";
     [ObservableProperty] private string _splitNegatives = "";
     [ObservableProperty] private bool _fullBottomBars;
     [ObservableProperty] private string _slabNegativeReach = "";
@@ -279,6 +280,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         string Cm(string key, bool? columns = null) => Mm(columns is { } c ? ByRole(key, c) : V(key)) is { Length: > 0 } mm
             ? (double.Parse(mm, CultureInfo.CurrentCulture) / 10).ToString("0.##", CultureInfo.CurrentCulture) : "";
         (StirrupStep, ColumnStirrupStep, SlabStep) = (Cm(ConcreteCriteriaKeys.StirrupSpacingStep, false), Cm(ConcreteCriteriaKeys.StirrupSpacingStep, true), Cm(ConcreteCriteriaKeys.SlabSpacingStep));
+        TwoLegWidth = Cm(ConcreteCriteriaKeys.StirrupTwoLegWidth, false);
         (StirrupMin, SlabMin) = (Cm(ConcreteCriteriaKeys.StirrupMinSpacing, false), Cm(ConcreteCriteriaKeys.SlabMinSpacing));
         (StirrupMax, ColumnStirrupMax, SlabMax) = (Cm(ConcreteCriteriaKeys.StirrupMaxSpacing, false), Cm(ConcreteCriteriaKeys.StirrupMaxSpacing, true), Cm(ConcreteCriteriaKeys.SlabMaxSpacing));
         (SlabDeflection, SlabWallDeflection) = (V(ConcreteCriteriaKeys.SlabDeflection) ?? "", V(ConcreteCriteriaKeys.SlabWallDeflection) ?? "");
@@ -360,6 +362,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.MaxSteelRatio] = Text(Read(ratio)),
         };
         var beams = Role(Cover, Stirrup, LibraryRows.Where(r => r.Beam), StirrupStep, StirrupMax, BeamSteelRatio);
+        beams[ConcreteCriteriaKeys.StirrupTwoLegWidth] = Text(Read(TwoLegWidth, 0.01));
         beams[ConcreteCriteriaKeys.StirrupMinSpacing] = Text(Read(StirrupMin, 0.01));
         beams[ConcreteCriteriaKeys.MaxLayers] = Text(Read(MaxLayers));
         beams[ConcreteCriteriaKeys.StockLength] = Text(Read(StockLength));

@@ -49,17 +49,59 @@ public sealed class BarPreferenceTests
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => stations;
     }
 
-    private static (StructuralModel Model, Forces Forces) Beam(params (string Key, string Value)[] options)
+    private static (StructuralModel Model, Forces Forces) Beam(params (string Key, string Value)[] options) => Beam(0.20, options);
+
+    private static (StructuralModel Model, Forces Forces) Beam(double width, params (string Key, string Value)[] options)
     {
         var m = new StructuralModel();
         m.SetDesignCriterion(new DesignCriterion("Concreto, viga", MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = MemberRole.Beam }) { Options = options.ToDictionary(o => o.Key, o => o.Value) });
-        m.AddMember(new Member(1, m.AddNode(1, 0, 0, 0), m.AddNode(2, 6, 0, 0), new RectangleSection(0.20, 0.50).ToCoreSection(),
+        m.AddMember(new Member(1, m.AddNode(1, 0, 0, 0), m.AddNode(2, 6, 0, 0), new RectangleSection(width, 0.50).ToCoreSection(),
             Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial())
         {
             Design = new MemberDesign { Role = MemberRole.Beam },
             Criterion = new CriterionLink("Concreto, viga"),
         });
         return (m, new Forces([new(0, 0, 0, 220, 0, 0, 0), new(3, 0, 0, 0, 0, 180, 0), new(6, 0, 0, -220, 0, 0, 0)]));
+    }
+
+    // NBR 6118:2023, 18.3.3.2, em conta fechada: d ≤ 80 cm até 20 % de VRd2; 0,6d ≤ 35 cm acima.
+    [Fact]
+    public void Wide_beam_gets_four_legs_where_the_distance_between_them_asks_for_it()
+    {
+        Assert.Equal(0.45, BeamDetailing.MaxLegSpacing(0.45, 100, 500), 9);
+        Assert.Equal(0.80, BeamDetailing.MaxLegSpacing(1.20, 100, 500), 9);
+        Assert.Equal(0.27, BeamDetailing.MaxLegSpacing(0.45, 101, 500), 9);
+        Assert.Equal(0.35, BeamDetailing.MaxLegSpacing(1.20, 101, 500), 9);
+
+        ConcreteBeamDetail Detail(double width, AdoptedStirrups? stirrups = null, params (string Key, string Value)[] options)
+        {
+            var (model, forces) = Beam(width, options);
+            return ConcreteMemberDesigner.DetailBeam(model, 1, forces, stirrups: stirrups)!;
+        }
+
+        // 80 × 50 com d perto de 0,45: 2 ramos ficariam a mais de 70 cm um do outro, e 4 ficam a uns 24 cm.
+        var wide = Detail(0.80);
+        Assert.Equal(4, wide.Stirrups.Legs);
+        Assert.True(wide.Result.Checks.Single(c => c.Id == "RAMOS_ESTRIBO").Ok && wide.Result.Checks.Single(c => c.Id == "ESTRIBOS").Ok);
+        Assert.False(Detail(0.80, new(0.008, 0.10)).Result.Checks.Single(c => c.Id == "RAMOS_ESTRIBO").Ok);
+        Assert.Equal(2, Detail(0.20).Stirrups.Legs);
+        Assert.Equal(4, Detail(0.35, null, (ConcreteCriteriaKeys.StirrupTwoLegWidth, "0.30")).Stirrups.Legs);
+        Assert.Equal(2, Detail(0.30, null, (ConcreteCriteriaKeys.StirrupTwoLegWidth, "0.30")).Stirrups.Legs);
+    }
+
+    [Fact]
+    public void Inner_stirrups_go_to_the_bar_list_as_closed_hoops()
+    {
+        var (model, forces) = Beam(0.80);
+        var detail = ConcreteMemberDesigner.DetailBeam(model, 1, forces)!;
+        var hoops = ConcreteMemberDesigner.BeamRebars(model, 1, forces)!.Bars.Where(b => b.Kind == RebarKind.Stirrup).ToList();
+        var inner = hoops.Where(b => b.Mark == $"N{detail.Result.Bars.Count + 3}").ToList();
+        var outer = hoops.Except(inner).ToList();
+        Assert.Equal(outer.Sum(b => b.Count), inner.Sum(b => b.Count));
+        // Terço do meio: a largura do estribo de dentro é um terço da do de fora.
+        Assert.Equal((outer[0].Points[1] - outer[0].Points[0]).Length / 3, (inner[0].Points[1] - inner[0].Points[0]).Length, 6);
+        var mark = detail.Result.Schedule(detail.Stirrups).Single(x => x.Mark == inner[0].Mark);
+        Assert.Equal(ConcreteMemberDesigner.BarLength(inner[0]), mark.Length, 3);
     }
 
     [Fact]

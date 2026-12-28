@@ -72,9 +72,15 @@ public sealed partial class ConcreteMemberDesigner
         {
             // Antes das barras, porque o φ do estribo muda a altura útil delas. Do φ do critério para cima (até bw/10,
             // 18.3.3.2), o primeiro que não aperta o passo abaixo do mínimo; se nenhum resolve, o do critério.
-            stirrups ??= new[] { phiT }.Concat(StirrupSeries.Where(t => t > phiT + 1e-9 && t <= b / 10 + 1e-9)).Select(t => (Phi: t, S: Allowed(t)))
-                .Where(x => criteria.StirrupSpacing.Preferred(x.S) >= criteria.StirrupSpacing.Min - 1e-9).Append((Phi: phiT, S: Allowed(phiT)))
-                .Select(x => new AdoptedStirrups(x.Phi, criteria.StirrupSpacing.Round(x.S))).First();
+            // Dois ramos, ou os que a largura da viga pede (18.3.3.2 e o critério); mais ramos só quando nenhum φ resolve com
+            // eles, até 8 cm entre ramos, para a agulha do vibrador passar.
+            var least = 2;
+            while (LegGap(phiT, least) > MostGap(phiT) + 1e-9 || (least < 4 && b > criteria.StirrupTwoLegWidth + 1e-9))
+                least += 2;
+            stirrups ??= Enumerable.Range(0, 4).Select(i => least + 2 * i).Where(n => n == least || LegGap(phiT, n) >= 0.08 - 1e-9)
+                .SelectMany(n => new[] { phiT }.Concat(StirrupSeries.Where(t => t > phiT + 1e-9 && t <= b / 10 + 1e-9)).Select(t => (Phi: t, Legs: n, S: Allowed(t, n))))
+                .Where(x => criteria.StirrupSpacing.Preferred(x.S) >= criteria.StirrupSpacing.Min - 1e-9).Append((Phi: phiT, Legs: least, S: Allowed(phiT, least)))
+                .Select(x => new AdoptedStirrups(x.Phi, criteria.StirrupSpacing.Round(x.S), x.Legs)).First();
         }
         catch (ArgumentException)
         {
@@ -85,13 +91,21 @@ public sealed partial class ConcreteMemberDesigner
         criteria = criteria with { StirrupDiameter = phiT };
         var d = h - cover - phiT - 0.01 - Math.Max(cross.Bottom, cross.Top);
 
-        double Allowed(double t)
+        double LegGap(double t, int legs) => BeamDetailing.LegSpacing(b, cover, new(t, 1, legs));
+
+        double MostGap(double t)
+        {
+            var (dt, v) = (h - cover - t - 0.01 - Math.Max(cross.Bottom, cross.Top), envelope.Max(p => Math.Abs(p.V)));
+            return BeamDetailing.MaxLegSpacing(dt, v, BeamShear.Design(b, dt, v, concrete, criteria.StrutAngle).VRd2);
+        }
+
+        double Allowed(double t, int legs)
         {
             var dt = h - cover - t - 0.01 - Math.Max(cross.Bottom, cross.Top);
             var vMax = envelope.Max(p => Math.Abs(p.V));
             var shear = BeamShear.Design(b, dt, vMax, concrete, criteria.StrutAngle);
             var sMax = vMax <= 0.67 * shear.VRd2 ? Math.Min(0.6 * dt, 0.300) : Math.Min(0.3 * dt, 0.200);
-            return Math.Min(sMax, 2 * Math.PI * t * t / 4 / shear.Hoops(2, torsion.A90PerS));
+            return Math.Min(sMax, legs * Math.PI * t * t / 4 / shear.Hoops(legs, torsion.A90PerS));
         }
 
         // Momento da combinação frequente por face, para as barras atenderem também a abertura de fissuras (como a verificação).
