@@ -74,6 +74,7 @@ public sealed class AnalysisResult : IResultState
         LoadCaseName, _displacements, _reactions, _endForces, _loads, _foundationReactions, _model, Equilibrium, notes)
     {
         Active = active ?? Active,
+        ShellStrain = ShellStrain,
         SecondOrder = SecondOrder,
         NodeForces = NodeForces,
         ShellNodeForces = ShellNodeForces,
@@ -153,6 +154,9 @@ public sealed class AnalysisResult : IResultState
     /// guardado na tela não segurar a memória da fatoração depois do cálculo.
     /// </summary>
     internal WeakReference<Linear.Cholesky>? Factor { get; set; }
+
+    /// <summary>Caso com deformação imposta nas cascas: o esforço delas não sai só dos deslocamentos.</summary>
+    internal bool ShellStrain { get; init; }
 
     /// <summary>Se este resultado é do modelo dado (o mesmo objeto).</summary>
     internal bool IsOf(StructuralModel model) => ReferenceEquals(_model, model);

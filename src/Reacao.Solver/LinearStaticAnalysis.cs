@@ -480,7 +480,7 @@ public static class LinearStaticAnalysis
             {
                 if (_predictor is not { } kept || !ReferenceEquals(kept.Model, model) || !ReferenceEquals(kept.Factor, factor))
                 {
-                    _predictor = kept = (model, factor, PDeltaPredictor.For(model, anyCase, data, factor));
+                    _predictor = kept = (model, factor, PDeltaPredictor.For(model, anyCase, data, factor, this));
                 }
 
                 return kept.Predictor;
@@ -2455,6 +2455,7 @@ public static class LinearStaticAnalysis
                 appliedAcc.MomentScale + reactionAcc.MomentScale),
             issues.Where(i => i.Severity == IssueSeverity.Warning).Select(i => i.Diagnostic).Concat(notes).ToList())
         {
+            ShellStrain = loadCase.ShellTemperatures.Count > 0,
             SecondOrder = secondOrderData.Count > 0 ? secondOrderData : null,
             NodeForces = nodeForces,
             ConnectionJumps = jumps,
@@ -3200,7 +3201,7 @@ public static class LinearStaticAnalysis
         axes[2, 0] * g[0] + axes[2, 1] * g[1] + axes[2, 2] * g[2],
     };
 
-    private sealed class ResultantAccumulator
+    internal sealed class ResultantAccumulator
     {
         private readonly double[] _r = new double[6];
 

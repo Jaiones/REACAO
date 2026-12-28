@@ -17,6 +17,7 @@ internal sealed class StabilityBound(StructuralModel model)
     /// <summary>Folga em fração do esforço da combinação; cai à metade quando a envoltória larga não é estável.</summary>
     private double _margin = 1;
 
+    private readonly Member[] _members = [.. model.Members.OrderBy(m => m.Id)];
     private readonly object _gate = new();
     private double[]? _confirmed;
 
@@ -25,7 +26,12 @@ internal sealed class StabilityBound(StructuralModel model)
         IReadOnlyDictionary<int, double> axial, IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)> membrane,
         IReadOnlyDictionary<int, ShellForces[]> membraneNodes)
     {
-        var lowest = Lowest(axial, membrane, membraneNodes);
+        return Covers(loadCase, data, shared, nearby, Lowest(axial, membrane, membraneNodes));
+    }
+
+    /// <summary>O mesmo com a normal de cada barra e a menor membrana principal de cada casca já no vetor.</summary>
+    public bool Covers(LoadCase loadCase, CaseData data, FactorCache shared, Linear.Cholesky nearby, double[] lowest)
+    {
         lock (_gate)
         {
             if (Inside(lowest))
@@ -87,7 +93,7 @@ internal sealed class StabilityBound(StructuralModel model)
     {
         var values = new double[model.Members.Count + model.Shells.Count];
         var k = 0;
-        foreach (var m in model.Members)
+        foreach (var m in _members)
         {
             values[k++] = axial[m.Id];
         }
@@ -99,13 +105,13 @@ internal sealed class StabilityBound(StructuralModel model)
         }
 
         return values;
-
-        static double Principal(double nx, double ny, double nxy) => (nx + ny) / 2 - Math.Sqrt((nx - ny) * (nx - ny) / 4 + nxy * nxy);
     }
+
+    internal static double Principal(double nx, double ny, double nxy) => (nx + ny) / 2 - Math.Sqrt((nx - ny) * (nx - ny) / 4 + nxy * nxy);
 
     private bool Confirm(double[] bound, LoadCase loadCase, CaseData data, FactorCache shared, Linear.Cholesky nearby)
     {
-        var axial = model.Members.Select((m, i) => (m.Id, N: bound[i])).ToDictionary(x => x.Id, x => x.N);
+        var axial = _members.Select((m, i) => (m.Id, N: bound[i])).ToDictionary(x => x.Id, x => x.N);
         // Mesma membrana nas duas direções e sem distorção, constante na casca: abaixo de qualquer uma com essa principal.
         var membrane = model.Shells.Select((s, i) => (s.Id, N: bound[axial.Count + i])).ToDictionary(x => x.Id, x => (x.N, x.N, 0.0));
         RunOnce(model, loadCase, new SolveOptions { Case = data, Shared = shared, AxialForces = axial, ShellMembrane = membrane, AssembleOnly = true }, out var snapshot);

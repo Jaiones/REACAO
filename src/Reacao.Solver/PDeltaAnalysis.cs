@@ -212,6 +212,14 @@ public static class PDeltaAnalysis
         var common = limited.Count == 0 && !oneSided && model.Solids.Count == 0 ? CommonFactor(model, linearTerms) : null;
         var predictor = common is null ? null : factors?.Predictor(model, loadCase, data, common);
         var predicted = predictor?.Predict(data, linearTerms!, tolerance);
+        if (predicted is not null && predictor!.Recover(predicted, loadCase, data, factors!, linearTerms!) is { } recovered)
+        {
+            var started = predicted.Start();
+            (axialForces, shellMembrane) = (started.Axial, started.Membrane);
+            return recovered.WithNotes(Notes(recovered, predicted.Steps, null));
+        }
+
+        var guess = predicted?.Start();
         var summed = common is null || predicted is not null ? null : SummedFirstOrder(model, linearTerms!, common);
         if (predicted is not null)
         {
@@ -242,11 +250,11 @@ public static class PDeltaAnalysis
         }
 
         var firstOrder = result;
-        var axial = predicted?.Axial ?? summed?.Axial ?? AxialForces(model, result!);
-        var membrane = predicted?.Membrane ?? summed?.Membrane ?? ShellMembrane(model, result!);
+        var axial = guess?.Axial ?? summed?.Axial ?? AxialForces(model, result!);
+        var membrane = guess?.Membrane ?? summed?.Membrane ?? ShellMembrane(model, result!);
         var solids = result is null ? null : SolidStresses(model, result);
-        var membraneNodes = predicted?.MembraneNodes ?? summed?.MembraneNodes ?? ShellMembraneNodes(model, result!);
-        var start = predicted?.Start;
+        var membraneNodes = guess?.MembraneNodes ?? summed?.MembraneNodes ?? ShellMembraneNodes(model, result!);
+        var start = guess?.Start;
         var shared = factors ?? new LinearStaticAnalysis.FactorCache();
         // Barras só de tração frouxas que a flambagem esticaria (corrente de terça, X): mantidas ligadas (PDELTA_TIRANTES_MANTIDOS).
         var held = new HashSet<int>();
@@ -357,22 +365,9 @@ public static class PDeltaAnalysis
 
             if (converged)
             {
-                var notes = result.Diagnostics.ToList();
-                notes.Add(Diagnostic.Create(
-                    "PDELTA_NAO_SOMAVEL",
-                    $"Análise de 2ª ordem (P-Delta), {iteration} iteração(ões): os resultados deste caso não podem ser somados aos de outros casos.",
-                    ("iteracoes", iteration)));
+                var notes = Notes(result, iteration, firstOrder);
                 LinearStaticAnalysis.AddSlackNotes(model, inactive, notes);
                 turns.AddNotes(limited, snapshot, notes);
-                if (Amplification(model, result, firstOrder, linearTerms) is var amp and > CriticalAmplification)
-                {
-                    // Deslocamento amplificado por 1/(1 − 1/α_cr): α_cr = A/(A − 1).
-                    notes.Add(Diagnostic.Create(
-                        "PDELTA_PERTO_DA_CRITICA",
-                        $"A 2ª ordem multiplicou o maior deslocamento horizontal por {amp:0.0}: a carga está perto da crítica (fator de flambagem ≈ {amp / (amp - 1):0.00}). O P-Delta perde precisão aí e o resultado depende muito das imperfeições e da rigidez adotada; confira a flambagem e enrijeça a estrutura.",
-                        ("amplificacao", amp), ("fatorCritico", amp / (amp - 1))));
-                }
-
                 if (held.Count > 0)
                 {
                     var ids = held.Order().ToList();
@@ -396,6 +391,25 @@ public static class PDeltaAnalysis
         }
 
         throw new InvalidOperationException("A análise P-Delta não convergiu.").With("PDELTA_NAO_CONVERGIU");
+
+        List<Diagnostic> Notes(AnalysisResult solved, int iterations, AnalysisResult? first)
+        {
+            var notes = solved.Diagnostics.ToList();
+            notes.Add(Diagnostic.Create(
+                "PDELTA_NAO_SOMAVEL",
+                $"Análise de 2ª ordem (P-Delta), {iterations} iteração(ões): os resultados deste caso não podem ser somados aos de outros casos.",
+                ("iteracoes", iterations)));
+            if (Amplification(model, solved, first, linearTerms) is var amp and > CriticalAmplification)
+            {
+                // Deslocamento amplificado por 1/(1 − 1/α_cr): α_cr = A/(A − 1).
+                notes.Add(Diagnostic.Create(
+                    "PDELTA_PERTO_DA_CRITICA",
+                    $"A 2ª ordem multiplicou o maior deslocamento horizontal por {amp:0.0}: a carga está perto da crítica (fator de flambagem ≈ {amp / (amp - 1):0.00}). O P-Delta perde precisão aí e o resultado depende muito das imperfeições e da rigidez adotada; confira a flambagem e enrijeça a estrutura.",
+                    ("amplificacao", amp), ("fatorCritico", amp / (amp - 1))));
+            }
+
+            return notes;
+        }
 
         Exception Lost(MechanismException mechanism, int iteration)
         {
