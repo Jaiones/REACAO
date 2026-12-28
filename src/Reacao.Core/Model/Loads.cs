@@ -134,6 +134,7 @@ public sealed class LoadCase
     private readonly List<SolidTemperature> _solidTemperatures = new();
     private readonly List<SolidPressure> _solidPressures = new();
     private readonly List<PlatePressure> _platePressures = new();
+    private readonly List<PlateLineLoad> _plateLineLoads = new();
     private readonly List<PanelLoad> _panelLoads = new();
 
     public LoadCase(string name, bool includeSelfWeight = false)
@@ -285,6 +286,11 @@ public sealed class LoadCase
                 merged.Add(l with { Value = f * l.Value });
             }
 
+            foreach (var l in c.PlateLineLoads)
+            {
+                merged.Add(l with { Value = f * l.Value });
+            }
+
             foreach (var l in c.PanelLoads)
             {
                 merged.Add(l with { Value = f * l.Value });
@@ -300,7 +306,7 @@ public sealed class LoadCase
         + PointMoments.Count + DistributedMoments.Count + SupportDisplacements.Count + TemperatureLoads.Count
         + Elongations.Count + ShellPressures.Count + ShellTemperatures.Count + ShellPointLoads.Count
         + ShellEdgeLoads.Count + SolidFaceLoads.Count + SolidTemperatures.Count + SolidPressures.Count
-        + PlatePressures.Count + PanelLoads.Count > 0;
+        + PlatePressures.Count + PlateLineLoads.Count + PanelLoads.Count > 0;
 
     public IReadOnlyList<NodalLoad> NodalLoads => _nodalLoads;
     public IReadOnlyList<MemberUniformLoad> UniformLoads => _uniformLoads;
@@ -322,6 +328,9 @@ public sealed class LoadCase
     /// <summary>Cargas por área nas placas (formato 7); viram pressões nas cascas geradas no modelo de análise.</summary>
     public IReadOnlyList<PlatePressure> PlatePressures => _platePressures;
 
+    /// <summary>Cargas em linha nas placas (formato 60); viram cargas pontuais nas cascas geradas no modelo de análise.</summary>
+    public IReadOnlyList<PlateLineLoad> PlateLineLoads => _plateLineLoads;
+
     /// <summary>Cargas por área nos panos de carga (formato 7); viram cargas nas barras no modelo de análise.</summary>
     public IReadOnlyList<PanelLoad> PanelLoads => _panelLoads;
 
@@ -329,6 +338,18 @@ public sealed class LoadCase
     {
         ArgumentNullException.ThrowIfNull(pressure);
         _platePressures.Add(pressure);
+        return this;
+    }
+
+    public LoadCase Add(PlateLineLoad load)
+    {
+        ArgumentNullException.ThrowIfNull(load);
+        if (!(load.Length > 1e-6) || !double.IsFinite(load.Value))
+        {
+            throw new ArgumentException($"A carga em linha da placa {load.Plate} precisa de comprimento e de valor finito.", nameof(load));
+        }
+
+        _plateLineLoads.Add(load);
         return this;
     }
 

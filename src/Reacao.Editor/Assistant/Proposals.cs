@@ -56,6 +56,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(TimberCriterionOp), "criterio_madeira")]
 [JsonDerivedType(typeof(AddLoadCaseOp), "acrescentar_caso")]
 [JsonDerivedType(typeof(AddMemberLoadOp), "acrescentar_carga_barra")]
+[JsonDerivedType(typeof(WallLoadsOp), "cargas_parede")]
 [JsonDerivedType(typeof(GenerateCombinationsOp), "gerar_combinacoes")]
 [JsonDerivedType(typeof(OpeningOp), "abertura")]
 [JsonDerivedType(typeof(PlateLoadOp), "carga_laje")]

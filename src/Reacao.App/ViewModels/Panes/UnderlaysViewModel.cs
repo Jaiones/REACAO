@@ -575,10 +575,11 @@ public sealed partial class UnderlaysViewModel : Document
     }
 
     /// <summary>
-    /// Entrega a proposta ao quadro de propostas (o mesmo do assistente), com o pavimento e o tipo de cada operação; devolve o
+    /// Entrega a proposta ao quadro de propostas (o mesmo do assistente), com o nome de quem propõe (propor de novo troca a
+    /// pendente do mesmo nome), o pavimento e o tipo de cada operação; devolve o
     /// erro, ou nulo se entrou.
     /// </summary>
-    public Func<IReadOnlyList<Reacao.Editor.Assistant.ProposalOperation>, string, IReadOnlyList<IReadOnlyList<string>>, string?>? Propose { get; init; }
+    public Func<string, IReadOnlyList<Reacao.Editor.Assistant.ProposalOperation>, string, IReadOnlyList<IReadOnlyList<string>>, string?>? Propose { get; init; }
 
     /// <summary>Documento aberto, para a proposta não repetir barras que já existem.</summary>
     public Func<ModelDocument>? Document { get; init; }
@@ -641,13 +642,85 @@ public sealed partial class UnderlaysViewModel : Document
         var why = preSize
             ? L.Format("underlays.structure.whyPre", layout.Columns.Count, layout.Beams.Count, slabCount, StructureMaterial, MaxSpan)
             : L.Format("underlays.structure.why", layout.Columns.Count, layout.Beams.Count, slabCount, ColumnSection, BeamSection, StructureMaterial, MaxSpan);
-        var error = Propose(ops, why, tags);
+        var error = Propose(Reacao.Editor.Assistant.IfcStructureProposal.Client, ops, why, tags);
         Error = error ?? "";
         if (error is null)
             Notice = string.Join(" ", [previous is not null
                 ? L.Format("underlays.structure.revised", ops.Count(o => o is Reacao.Editor.Assistant.AddMemberOp or Reacao.Editor.Assistant.PlateOp),
                     ops.OfType<Reacao.Editor.Assistant.RemoveOp>().Sum(r => (r.Barras?.Count ?? 0) + (r.Lajes?.Count ?? 0)))
                 : L.Format("underlays.structure.sent", layout.Columns.Count, layout.Beams.Count, slabCount), .. layout.Warnings, .. sizing]);
+    }
+
+    /// <summary>Material de cada tipo de parede na carga (aparece depois da primeira proposta; trocar e propor de novo).</summary>
+    public ObservableCollection<WallLoadChoice> WallLoadTypes { get; } = [];
+
+    public bool HasWallLoadTypes => WallLoadTypes.Count > 0;
+
+    /// <summary>Revestimento por face incluído na espessura do IFC (0, 1 ou 2 cm).</summary>
+    [ObservableProperty]
+    private int _wallCoating = 2;
+
+    /// <summary>Tira a área de portas e janelas do peso das paredes.</summary>
+    [ObservableProperty]
+    private bool _deductOpenings;
+
+    /// <summary>
+    /// Peso das paredes do último IFC (pavimentos com a máscara ligada) nas vigas e lajes que já estão no modelo, pelo quadro
+    /// de propostas. O material começa pelo nome do tipo e se troca na lista.
+    /// </summary>
+    [RelayCommand]
+    public void ProposeWallLoads()
+    {
+        Notice = "";
+        var path = Rows.LastOrDefault(r => Path.GetExtension(r.Underlay.Path).Equals(".ifc", StringComparison.OrdinalIgnoreCase))?.Underlay.Path;
+        if (path is null || Propose is null || Document is null || _library.Plan(path) is not { } plan)
+        {
+            Error = L["underlays.structure.noIfc"];
+            return;
+        }
+
+        var full = Path.GetFullPath(path);
+        var (storeys, place) = Reacao.Editor.Assistant.IfcWallLoads.Masks(plan, Rows.Where(r => Path.GetFullPath(r.Underlay.Path) == full).Select(r => r.Underlay.ToModel()));
+        var walls = plan.Walls.Where(w => storeys.Contains(w.Storey)).ToList();
+        var doc = Document();
+        if (doc.Members.Count == 0 && doc.Plates.Count == 0)
+        {
+            Error = L["underlays.wallLoads.noModel"];
+            return;
+        }
+
+        var kept = WallLoadTypes.ToDictionary(t => t.Key, t => t.Material);
+        WallLoadTypes.Clear();
+        foreach (var g in walls.GroupBy(Reacao.Editor.Assistant.IfcWallLoads.TypeOf).OrderByDescending(g => g.Count()))
+        {
+            var choice = new WallLoadChoice(g.Key, L.Format("underlays.walls.type", g.Key, g.Count(), string.Join(", ", g.Select(w => w.Storey).Distinct())), L["underlays.wallLoads.none"]);
+            var wanted = kept.TryGetValue(g.Key, out var before) ? before?.Id : Reacao.Editor.Assistant.IfcWallLoads.Default(g.First()).Id;
+            choice.Selected = choice.Options.First(o => o.Value?.Id == wanted);
+            WallLoadTypes.Add(choice);
+        }
+
+        OnPropertyChanged(nameof(HasWallLoadTypes));
+        var material = WallLoadTypes.ToDictionary(t => t.Key, t => t.Material);
+        var (ops, levels, warnings) = Reacao.Editor.Assistant.IfcWallLoads.Build(doc, plan,
+            new(w => material[Reacao.Editor.Assistant.IfcWallLoads.TypeOf(w)], WallCoating, DeductOpenings), storeys, place);
+        if (ops.Count == 0)
+        {
+            // sem parede apoiada em nada é erro; com o modelo já carregado por estas paredes, só um recado
+            var loaded = doc.LoadCases.Any(c => c.Name.Equals(Reacao.Editor.Assistant.IfcWallLoads.CaseName, StringComparison.OrdinalIgnoreCase) && c.Loads.Count > 0);
+            Error = loaded ? "" : L["underlays.wallLoads.nothing"];
+            Notice = string.Join(" ", [.. loaded ? [L["underlays.wallLoads.unchanged"]] : Array.Empty<string>(), .. warnings]);
+            return;
+        }
+
+        var why = L.Format("underlays.wallLoads.why", string.Join("; ", WallLoadTypes.Where(t => t.Material is not null).Select(t =>
+        {
+            var thickness = walls.First(w => Reacao.Editor.Assistant.IfcWallLoads.TypeOf(w) == t.Key).Thickness;
+            var (weight, basis) = t.Material!.Weight(thickness, WallCoating);
+            return $"{t.Key}: {t.Material.Name}, {weight.ToString("0.##", L.Culture)} kN/m² ({basis})";
+        })), DeductOpenings ? L["underlays.wallLoads.whyOpenings"] : L["underlays.wallLoads.whyFull"]);
+        Error = Propose(Reacao.Editor.Assistant.IfcWallLoads.Client, ops, why, levels.Select(s => (IReadOnlyList<string>)[s, L["underlays.wallLoads.kind"]]).ToList()) ?? "";
+        if (Error.Length == 0)
+            Notice = string.Join(" ", [L.Format("underlays.wallLoads.sent", ops.Sum(o => o.Vigas.Count), ops.Sum(o => o.Lajes.Count), ops.Count), .. warnings]);
     }
 
     /// <summary>
@@ -660,8 +733,6 @@ public sealed partial class UnderlaysViewModel : Document
 
     private string? _wallTypesOf;
 
-    private static string WallKey(IfcPlanWall w) => w.TypeName ?? $"{w.Thickness * 100:0.#} cm";
-
     private void FillWallTypes(string path, IfcPlan plan, IReadOnlyCollection<string> shown)
     {
         var walls = plan.Walls.Where(w => shown.Count == 0 || shown.Contains(w.Storey)).ToList();
@@ -671,7 +742,7 @@ public sealed partial class UnderlaysViewModel : Document
         var rule = IfcStructureLayout.Structural(plan);
         var kept = WallTypes.ToDictionary(t => t.Key, t => t.Included);
         WallTypes.Clear();
-        foreach (var g in walls.GroupBy(WallKey).OrderByDescending(g => g.Count()))
+        foreach (var g in walls.GroupBy(Reacao.Editor.Assistant.IfcWallLoads.TypeOf).OrderByDescending(g => g.Count()))
         {
             var byRule = g.Count(rule) * 2 >= g.Count();
             var label = L.Format("underlays.walls.type", g.Key, g.Count(), string.Join(", ", g.Select(w => w.Storey).Distinct()));
@@ -687,7 +758,7 @@ public sealed partial class UnderlaysViewModel : Document
     {
         var rule = IfcStructureLayout.Structural(plan);
         var changed = WallTypes.Where(t => t.Included != t.ByRule).ToDictionary(t => t.Key, t => t.Included);
-        return w => changed.TryGetValue(WallKey(w), out var on) ? on : rule(w);
+        return w => changed.TryGetValue(Reacao.Editor.Assistant.IfcWallLoads.TypeOf(w), out var on) ? on : rule(w);
     }
 
     /// <summary>Seções e material da proposta de estrutura (a tela pode trocar antes de propor).</summary>
@@ -771,6 +842,22 @@ public sealed partial class WallTypeChoice(string key, string label, bool byRule
 
     [ObservableProperty]
     private bool _included;
+}
+
+/// <summary>Um tipo de parede do IFC e o material dele na carga; sem material, a parede não vira carga.</summary>
+public sealed partial class WallLoadChoice(string key, string label, string none) : ObservableObject
+{
+    public string Key { get; } = key;
+
+    public string Label { get; } = label;
+
+    public IReadOnlyList<Choice<Reacao.Editor.Assistant.WallMaterial?>> Options { get; } =
+        [new(none, null), .. Reacao.Editor.Assistant.IfcWallLoads.Materials.Select(m => new Choice<Reacao.Editor.Assistant.WallMaterial?>(m.Name, m))];
+
+    [ObservableProperty]
+    private Choice<Reacao.Editor.Assistant.WallMaterial?>? _selected;
+
+    public Reacao.Editor.Assistant.WallMaterial? Material => Selected?.Value;
 }
 
 /// <summary>Um pavimento do IFC na escolha antes de importar.</summary>

@@ -50,6 +50,36 @@
           </StackPanel>
         </StackPanel>
       </Border>
+      <!-- Peso das paredes do IFC nas vigas e lajes do modelo: também pelo quadro de propostas. -->
+      <Border Background="{DynamicResource R.Bg2}" CornerRadius="6" Padding="12,8" IsVisible="{Binding HasNoRows, Converter={x:Static BoolConverters.Not}}">
+        <StackPanel Spacing="6">
+          <TextBlock Text="{l:Tr underlays.wallLoads.title}" FontSize="13" FontWeight="SemiBold" />
+          <TextBlock Text="{l:Tr underlays.wallLoads.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding WallLoadTypes}" IsVisible="{Binding HasWallLoadTypes}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="p:WallLoadChoice">
+                <Grid ColumnDefinitions="*,330" Margin="0,2">
+                  <TextBlock Text="{Binding Label}" FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,10,0" />
+                  <ComboBox Grid.Column="1" ItemsSource="{Binding Options}" SelectedItem="{Binding Selected}" HorizontalAlignment="Stretch" FontSize="12"
+                            AutomationProperties.Name="{Binding Label}">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate>
+                        <TextBlock Text="{ReflectionBinding Label}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <WrapPanel>
+            <TextBlock Text="{l:Tr underlays.wallLoads.coating}" VerticalAlignment="Center" FontSize="12" Margin="0,0,6,4" />
+            <NumericUpDown Value="{Binding WallCoating}" Minimum="0" Maximum="2" Increment="1" FormatString="0" Width="110" Margin="0,0,14,4" />
+            <CheckBox Content="{l:Tr underlays.wallLoads.openings}" IsChecked="{Binding DeductOpenings}" Margin="0,0,14,4" />
+            <Button Content="{l:Tr underlays.wallLoads.propose}" Command="{Binding ProposeWallLoadsCommand}" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
       <Border Background="{DynamicResource R.Bg2}" CornerRadius="6" Padding="12,8" IsVisible="{Binding HasPendingStoreys}">
         <StackPanel Spacing="6">
           <TextBlock Text="{l:Tr underlays.storeys.title}" FontSize="13" FontWeight="SemiBold" />

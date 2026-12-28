@@ -86,6 +86,9 @@ public sealed record IfcPlanWall(string Storey, string? Element, double X1, doub
     /// <summary>Altura da parede (m), da base ao topo da forma; zero quando não se sabe.</summary>
     public double Height { get; init; }
 
+    /// <summary>Cota da base da parede (m, no sistema do projeto).</summary>
+    public double Base { get; init; }
+
     /// <summary>Portas e janelas da parede, ao longo do eixo a partir de (X1; Y1).</summary>
     public IReadOnlyList<IfcPlanOpening> Openings { get; init; } = [];
 
@@ -105,8 +108,8 @@ public sealed record IfcPlanWall(string Storey, string? Element, double X1, doub
 /// </summary>
 public sealed record IfcPlanFace(string Layer, uint Color, IReadOnlyList<double[]> Points, double Floor);
 
-/// <summary>Vão de porta ou janela numa parede (m): trecho do eixo (de <paramref name="From"/> a <paramref name="To"/>) e topo acima da base da parede.</summary>
-public sealed record IfcPlanOpening(double From, double To, double Top);
+/// <summary>Vão de porta ou janela numa parede (m): trecho do eixo (de <paramref name="From"/> a <paramref name="To"/>), topo e peitoril acima da base da parede.</summary>
+public sealed record IfcPlanOpening(double From, double To, double Top, double Bottom = 0);
 
 /// <summary>Planta cortada do IFC: pavimentos em ordem de cota, linhas e avisos do que não foi desenhado.</summary>
 public sealed record IfcPlan(IReadOnlyList<IfcPlanStorey> Storeys, IReadOnlyList<IfcPlanLine> Lines, IReadOnlyList<string> Warnings)
@@ -220,7 +223,7 @@ public static class IfcPlanCut
                     // abertura que não chega à altura do corte (basculante alto) também conta: o que importa é o topo
                     var (from, to) = (Math.Max(along.Min(), 0), Math.Min(along.Max(), len));
                     if (to - from > 0.05)
-                        openings.Add(new IfcPlanOpening(from, to, pts.Max(p => p[2]) - zMin));
+                        openings.Add(new IfcPlanOpening(from, to, pts.Max(p => p[2]) - zMin, Math.Max(pts.Min(p => p[2]) - zMin, 0)));
                 }
             }
 
@@ -229,6 +232,7 @@ public static class IfcPlanCut
                 var wall = new IfcPlanWall(storey is null ? NoStorey : Name(storey), element.GlobalId, ax.X1, ax.Y1, ax.X2, ax.Y2, ax.Thickness)
                 {
                     Height = zMax - zMin,
+                    Base = zMin,
                     Openings = openings,
                     LoadBearing = Flag(element, "LoadBearing"),
                     IsExternal = Flag(element, "IsExternal"),

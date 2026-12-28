@@ -90,6 +90,7 @@
   "loadText.platePressure": "Laje {0} · pressão {1} kN/m² ({2})",
   "loadText.shellTemperature": "Casca {0} · temperatura {1} °C, gradiente {2} °C",
   "loadText.shellPoint": "Casca {0} · pontual {1} kN",
+  "loadText.plateLine": "Laje {0} · linha {1} kN/m em {2} m",
   "loadText.shellEdge": "Casca {0} · borda {1} · {2} kN/m",
   "loadText.solidFace": "Sólido {0} · face {1} · {2} kN/m²",
   "loadText.other": "Outra carga",

@@ -220,15 +220,20 @@ public static class PlateEdits
     public static EditCommand AddPlatePressure(IReadOnlyCollection<int> plateIds, int caseKey, double value, ShellLoadDirection direction = ShellLoadDirection.GlobalZ) =>
         new("edit.addPlatePressure", d => plateIds.Aggregate(d, (x, id) => AddPlatePressure(id, caseKey, value, direction).Apply(x)), plateIds.Count);
 
-    /// <summary>Inverte o sentido da carga de laje na posição <paramref name="index"/> do caso.</summary>
+    /// <summary>Inverte o sentido da carga de laje (por área ou em linha) na posição <paramref name="index"/> do caso.</summary>
     public static EditCommand FlipPlatePressure(int caseKey, int index) =>
         new("edit.flipPlatePressure", d =>
         {
             var i = d.LoadCases.FindIndex(c => c.Key == caseKey);
-            if (i < 0 || index < 0 || index >= d.LoadCases[i].Loads.Count || d.LoadCases[i].Loads[index] is not PlatePressure pp)
+            if (i < 0 || index < 0 || index >= d.LoadCases[i].Loads.Count || (d.LoadCases[i].Loads[index] switch
+            {
+                PlatePressure pp => pp with { Value = -pp.Value },
+                PlateLineLoad pl => pl with { Value = -pl.Value },
+                _ => (object?)null,
+            }) is not { } flipped)
                 return d;
             var c = d.LoadCases[i];
-            return d with { LoadCases = d.LoadCases.SetItem(i, c with { Loads = c.Loads.SetItem(index, pp with { Value = -pp.Value }) }) };
+            return d with { LoadCases = d.LoadCases.SetItem(i, c with { Loads = c.Loads.SetItem(index, flipped) }) };
         }, 1);
 
     /// <summary>
@@ -314,7 +319,7 @@ public static class PlateEdits
             return d with
             {
                 Plates = d.Plates.RemoveRange(set),
-                LoadCases = d.LoadCases.Select(c => c with { Loads = c.Loads.RemoveAll(l => l is PlatePressure pp && set.Contains(pp.Plate)) }).ToImmutableList(),
+                LoadCases = d.LoadCases.Select(c => c with { Loads = c.Loads.RemoveAll(l => (l is PlatePressure pp && set.Contains(pp.Plate)) || (l is PlateLineLoad pl && set.Contains(pl.Plate))) }).ToImmutableList(),
             };
         }, ids.Count);
 

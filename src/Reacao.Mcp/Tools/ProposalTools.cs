@@ -308,6 +308,7 @@ public sealed class ProposalTools
         "acrescentar_caso {nome, natureza: permanente|variavel|vento|temperatura|excepcional|sismo, pesoProprio (só permanente)}: caso vazio; γ e ψ ficam com a NBR 8681; " +
         "acrescentar_carga_nodal {caso,nos,fx,fy,fz,mx,my,mz} em kN e kN·m, eixos globais; " +
         "acrescentar_carga_barra {caso, barras, valor em kN/m, direcao X|Y|Z globais (padrão Z, para cima: peso é negativo) ou x|y|z locais}: carga uniforme; " +
+        "cargas_parede {caso, cota em m, vigas [{barra, de, ate em m a partir do início da barra, peso em kN/m para baixo}], lajes [{laje, x1, y1, x2, y2 em m, peso em kN/m para baixo}]}: peso das paredes de um nível num caso permanente só delas; troca as que o caso já tem no nível (do IFC, prefira reacao_propor_cargas_paredes); " +
         "armadura_laje {laje, inferiorX, inferiorY, superiorX, superiorY {diametro, espacamento em m}, nos eixos locais da placa}: malha adotada da laje de concreto; o que faltar fica automático; sem nada, volta à automática; " +
         "acrescentar_pano {contorno [[x,y,z],...] em m, vao [x,y,z] (opcional: pano numa direção), caso e valor em kN/m² (opcionais, vertical, peso negativo), barras (opcional: só estas barras do plano recebem a carga, como o oitão pendurado no banzo)}: pano de carga sem rigidez; o gerar_vento põe as pressões nos panos, então feche paredes e cobertura com panos antes; " +
         "carga_laje {caso, lajes [números], valor em kN/m² na vertical (peso negativo)}; abertura {contorno [[x,y,z],...]}: abertura na laje que contém o contorno; " +

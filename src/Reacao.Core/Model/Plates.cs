@@ -248,6 +248,16 @@ public enum PlateKind
 /// </summary>
 public sealed record PlatePressure(int Plate, double Value, ShellLoadDirection Direction = ShellLoadDirection.LocalZ);
 
+/// <summary>
+/// Carga em linha numa placa (kN/m, na vertical global: negativa para baixo), como a parede sobre a laje sem viga (formato 60,
+/// ADR 0282). A malha não precisa passar pela linha: no modelo de análise ela vira cargas pontuais iguais ao longo dela.
+/// </summary>
+public sealed record PlateLineLoad(int Plate, Vector3 Start, Vector3 End, double Value)
+{
+    /// <summary>Comprimento da linha (m).</summary>
+    public double Length => (End - Start).Length;
+}
+
 /// <summary>Como o pano de carga leva a carga às barras.</summary>
 public enum PanelDistribution
 {

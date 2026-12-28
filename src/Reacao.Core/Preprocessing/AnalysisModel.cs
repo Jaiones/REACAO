@@ -81,7 +81,7 @@ public sealed class AnalysisModel
     public static bool IsNeeded(StructuralModel model) =>
         model.Plates.Count > 0 || model.LoadPanels.Count > 0 || model.Foundations.Any(IsOffCenter)
         || model.Members.Any(m => m.Placement is { AffectsAnalysis: true, IsNeutral: false })
-        || model.LoadCases.Any(c => c.PlatePressures.Count > 0 || c.PanelLoads.Count > 0)
+        || model.LoadCases.Any(c => c.PlatePressures.Count > 0 || c.PlateLineLoads.Count > 0 || c.PanelLoads.Count > 0)
         || model.Analysis.MemberDivisions > 1 || model.Analysis.RigidJoints || model.Analysis.FlexibleWideColumns;
 
     /// <summary>Monta o modelo de análise.</summary>
@@ -118,7 +118,7 @@ public sealed class AnalysisModel
         var joints = copy.Analysis.RigidJoints || copy.Analysis.FlexibleWideColumns ? BeamColumnJoints.Ends(copy) : [];
         if (copy.Plates.Count > 0)
         {
-            MeshPlates(copy, plateShells, plateRibs, plateSolid, tolerance, notes);
+            MeshPlates(copy, plateShells, plateRibs, plateSolid, tolerance, notes, lost);
             if (deckLoadWidth is not null)
             {
                 SpreadDeckPointLoads(copy, plateRibs, deckLoadWidth, tolerance, notes);
@@ -395,7 +395,7 @@ public sealed class AnalysisModel
 
     private static void MeshPlates(
         StructuralModel model, Dictionary<int, IReadOnlyList<int>> plateShells, Dictionary<int, IReadOnlyList<int>> plateRibs,
-        Dictionary<int, IReadOnlyList<int>> plateSolid, double tolerance, List<string> notes)
+        Dictionary<int, IReadOnlyList<int>> plateSolid, double tolerance, List<string> notes, List<string> lost)
     {
         // Numeração estável: cada placa tem a sua faixa, que não depende das outras placas nem da ordem de malha.
         var stable = model.Shells.All(s => s.Id < PlateShellBlock) && model.Nodes.All(n => n.Id < PlateShellBlock)
@@ -419,6 +419,7 @@ public sealed class AnalysisModel
                 if (plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck && !(plate.System.Topping > 0))
                 {
                     StripLoads(model, plate, ribs, notes);
+                    LineLoadsOnStrips(model, plate, ribs, lost);
                     plateShells[plate.Id] = Array.Empty<int>();
                     if (plate.Tendons is { Count: > 0 })
                     {
@@ -515,8 +516,102 @@ public sealed class AnalysisModel
                     }
                 }
             }
+
+            LineLoadsOnShells(model, plate, shells, normal, lost);
         }
     }
+
+    /// <summary>
+    /// Carga em linha da placa em pontos iguais, no meio de trechos de até 1/4 do lado da malha: cada ponto leva a força do
+    /// seu trecho, então a resultante e o momento da linha se mantêm, passe ou não a malha por ela. O ponto desce pela normal
+    /// até o plano da placa (a parede pode estar na cota do piso acabado).
+    /// </summary>
+    private static IEnumerable<(LoadCase Case, Vector3 Point, double Force)> LinePoints(StructuralModel model, Plate plate, Vector3 normal)
+    {
+        foreach (var c in model.LoadCases)
+        {
+            foreach (var load in c.PlateLineLoads.Where(l => l.Plate == plate.Id && l.Value != 0).ToList())
+            {
+                var n = (int)Math.Clamp(Math.Ceiling(load.Length / (plate.MeshSize / 4)), 4, 400);
+                for (var i = 0; i < n; i++)
+                {
+                    var p = load.Start + (load.End - load.Start) * ((i + 0.5) / n);
+                    yield return (c, p - normal * Vector3.Dot(p - plate.Outline[0], normal), load.Value * load.Length / n);
+                }
+            }
+        }
+    }
+
+    private static void LineLoadsOnShells(StructuralModel model, Plate plate, IReadOnlyList<ShellElement> shells, Vector3 normal, List<string> lost)
+    {
+        var left = new Dictionary<LoadCase, double>(ReferenceEqualityComparer.Instance);
+        foreach (var (c, p, force) in LinePoints(model, plate, normal).ToList())
+        {
+            var shell = shells.FirstOrDefault(s => Contains(s, p, normal));
+            if (shell is null)
+            {
+                left[c] = left.GetValueOrDefault(c) + Math.Abs(force);
+            }
+            else
+            {
+                c.Add(new ShellPointLoad(shell, p, new Vector3(0, 0, force)));
+            }
+        }
+
+        LostLines(plate, left, lost);
+
+        // Dentro do polígono convexo dos cantos (a tolerância pega o ponto sobre o lado comum).
+        static bool Contains(ShellElement s, Vector3 p, Vector3 normal)
+        {
+            var corners = s.Nodes.Count > 4 ? s.Nodes.Take(s.Nodes.Count == 6 ? 3 : 4).ToList() : s.Nodes;
+            var (positive, negative) = (false, false);
+            for (var i = 0; i < corners.Count; i++)
+            {
+                var (a, b) = (corners[i], corners[(i + 1) % corners.Count]);
+                var side = new Vector3(b.X - a.X, b.Y - a.Y, b.Z - a.Z);
+                var d = Vector3.Dot(Vector3.Cross(side, p - new Vector3(a.X, a.Y, a.Z)), normal) / side.Length;
+                positive |= d > 1e-6;
+                negative |= d < -1e-6;
+            }
+
+            return !(positive && negative);
+        }
+    }
+
+    /// <summary>
+    /// Laje por faixas sem capa: cada ponto da linha vai para a faixa mais próxima. A favor da segurança: sem a capa, as
+    /// juntas não repartem a carga com as faixas vizinhas.
+    /// </summary>
+    private static void LineLoadsOnStrips(StructuralModel model, Plate plate, IReadOnlyList<int> strips, List<string> lost)
+    {
+        var left = new Dictionary<LoadCase, double>(ReferenceEqualityComparer.Instance);
+        foreach (var (c, p, force) in LinePoints(model, plate, PlaneGeometry.Normal(plate.Outline)).ToList())
+        {
+            var best = strips.Select(id =>
+            {
+                var m = model.GetMember(id);
+                var a = new Vector3(m.Start.X, m.Start.Y, m.Start.Z);
+                var axis = new Vector3(m.End.X, m.End.Y, m.End.Z) - a;
+                var length = axis.Length;
+                var x = Math.Clamp(Vector3.Dot(p - a, axis) / length, 0, length);
+                return (Member: m, X: x, Distance: (a + axis * (x / length) - p).Length);
+            }).OrderBy(s => s.Distance).FirstOrDefault();
+            if (best.Member is not null && InsidePlate(plate, p, 1e-6))
+            {
+                c.Add(new MemberPointLoad(best.Member, LoadDirection.GlobalZ, force, best.X));
+            }
+            else
+            {
+                left[c] = left.GetValueOrDefault(c) + Math.Abs(force);
+            }
+        }
+
+        LostLines(plate, left, lost);
+    }
+
+    private static void LostLines(Plate plate, Dictionary<LoadCase, double> left, List<string> lost) =>
+        lost.AddRange(left.Select(x =>
+            $"Caso \"{x.Key.Name}\", placa {plate.Id}: {x.Value:0.###} kN de carga em linha caem fora da laje ou numa abertura e ficaram fora da análise."));
 
     /// <summary>
     /// Laje apoiada sem continuidade (<see cref="Plate.Hinged"/>, ADR 0279): os nós dela sobre viga do plano ou sobre parede

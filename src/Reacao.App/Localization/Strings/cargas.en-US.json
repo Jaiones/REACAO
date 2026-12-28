@@ -90,6 +90,7 @@
   "loadText.platePressure": "Slab {0} · pressure {1} kN/m² ({2})",
   "loadText.shellTemperature": "Shell {0} · temperature {1} °C, gradient {2} °C",
   "loadText.shellPoint": "Shell {0} · point {1} kN",
+  "loadText.plateLine": "Slab {0} · line {1} kN/m over {2} m",
   "loadText.shellEdge": "Shell {0} · edge {1} · {2} kN/m",
   "loadText.solidFace": "Solid {0} · face {1} · {2} kN/m²",
   "loadText.other": "Other load",

@@ -80,6 +80,63 @@ public sealed class UnderlayTools
             "A proposta está pendente: o usuário aprova ou recusa cada item na tela, por pavimento e por tipo. Consulte com reacao_situacao_proposta.");
     }
 
+    [McpServerTool(Name = "reacao_propor_cargas_paredes", Destructive = false, Idempotent = false)]
+    [Description("Propõe o peso das paredes do IFC de arquitetura importado como máscara nas vigas e nas lajes que já estão no modelo, como o botão Propor carga das paredes da tela: " +
+        "cada parede (espessura e altura do IFC, até a face de baixo da viga de cima) desce para a viga embaixo dela ou, sem viga, para a laje, como carga em linha, no caso permanente \"Paredes\". " +
+        "O peso por m² é da NBR 6120 (Tabelas 2 e 3), pelo material de cada tipo de parede, nunca do assistente. Sem materiais, o programa parte do nome do tipo e, sem pista, de bloco cerâmico de vedação: diga ao usuário o material de cada tipo e pergunte se confere. " +
+        "Propor de novo troca as cargas do nível, sem somar. A proposta aparece na tela, uma operação por nível, e nada entra sem o usuário aprovar.")]
+    public static WallLoadsReply ProposeWallLoads(
+        McpServer server,
+        [Description("O pedido do usuário, mostrado na tela junto da diferença")] string justificativa,
+        [Description("Pavimentos do IFC (nomes como em reacao_ler_mascara); vazio = os das máscaras ligadas")] string[]? pavimentos = null,
+        [Description("Material por tipo de parede, {tipo do IFC: material}, com os nomes devolvidos em Materiais; \"nenhum\" deixa o tipo de fora")] Dictionary<string, string>? materiais = null,
+        [Description("Revestimento por face incluído na espessura do IFC, em cm: 0, 1 ou 2")] int revestimento = 2,
+        [Description("true para descontar portas e janelas do peso")] bool descontarAberturas = false)
+    {
+        var (document, _, file) = ReadTools.OpenWithFile(null);
+        var (ops, levels, types, warnings) = WallLoads(document, file, pavimentos, materiais, revestimento, descontarAberturas);
+        var r = ProposalTools.Send(new ChannelRequest("propor", server.ClientInfo?.Name ?? "assistente", justificativa, [.. ops],
+            Etiquetas: [.. levels.Select(s => (IReadOnlyList<string>)[s, "cargas de parede"])]));
+        return new WallLoadsReply(r.Id!, r.Situacao!, ops.Sum(o => o.Vigas.Count), ops.Sum(o => o.Lajes.Count), types,
+            [.. IfcWallLoads.Materials.Select(m => m.Id)], warnings,
+            "A proposta está pendente: o usuário aprova ou recusa cada nível na tela. Consulte com reacao_situacao_proposta.");
+    }
+
+    /// <summary>As cargas das paredes do IFC do modelo, como a tela monta; recusa com o que perguntar.</summary>
+    internal static (IReadOnlyList<WallLoadsOp> Ops, IReadOnlyList<string> Levels, IReadOnlyList<WallTypeInfo> Types, IReadOnlyList<string> Warnings) WallLoads(
+        ModelDocument document, string? file, string[]? storeys = null, IReadOnlyDictionary<string, string>? materials = null, int coating = 2, bool openings = false)
+    {
+        if (coating is < 0 or > 2)
+            throw new McpException($"Revestimento {coating} cm: a tabela da NBR 6120 tem 0, 1 ou 2 cm por face.");
+        var (ifc, plan) = Architecture(document, file, storeys);
+        var (shown, place) = IfcWallLoads.Masks(plan, document.Underlays.Where(u => u.Path == ifc));
+        var wanted = storeys is { Length: > 0 } ? storeys : shown;
+        var groups = plan.Walls.Where(w => wanted.Contains(w.Storey)).GroupBy(IfcWallLoads.TypeOf).ToList();
+        if (materials?.Keys.FirstOrDefault(k => !groups.Any(g => g.Key == k)) is { } missing)
+            throw new McpException($"Tipo de parede \"{missing}\" não está no IFC. Os que existem: {string.Join(", ", groups.Select(g => g.Key))}.");
+        var chosen = groups.ToDictionary(g => g.Key, g => materials?.GetValueOrDefault(g.Key) is not { } name ? IfcWallLoads.Default(g.First())
+            : ProposalNames.Plain(name) == "nenhum" ? null
+            : IfcWallLoads.Materials.FirstOrDefault(m => ProposalNames.Plain(m.Id) == ProposalNames.Plain(name))
+                ?? throw new McpException($"Material \"{name}\" desconhecido. Use: nenhum, {string.Join(", ", IfcWallLoads.Materials.Select(m => m.Id))}."));
+        var (ops, levels, warnings) = IfcWallLoads.Build(document, plan, new(w => chosen[IfcWallLoads.TypeOf(w)], coating, openings), wanted, place);
+        if (ops.Count == 0)
+            throw new McpException("Nada a propor: as paredes do IFC não têm viga nem laje do modelo embaixo, ou o caso \"Paredes\" já está com estas cargas. "
+                + string.Join(" ", warnings));
+        return (ops, levels, [.. groups.Select(g => new WallTypeInfo(g.Key, g.Count(), Math.Round(g.First().Thickness, 3), chosen[g.Key]?.Id ?? "nenhum",
+            Math.Round(chosen[g.Key]?.Weight(g.First().Thickness, coating).Weight ?? 0, 2)))], warnings);
+    }
+
+    /// <summary>O último IFC de máscara do modelo (o caminho gravado) e a planta dele.</summary>
+    private static (string Path, Reacao.Interop.Ifc.IfcPlan Plan) Architecture(ModelDocument document, string? file, string[]? storeys)
+    {
+        var ifc = document.Underlays.LastOrDefault(u => Path.GetExtension(u.Path).Equals(".ifc", StringComparison.OrdinalIgnoreCase))
+            ?? throw new McpException("O modelo não tem IFC de arquitetura como máscara. Peça ao usuário para importá-lo pela aba Arquivo (Máscara), como uma planta DWG.");
+        var plan = Reacao.Interop.Ifc.IfcPlanCut.Read(File.ReadAllText(Find(ifc.Path, file is null ? null : Path.GetDirectoryName(file))));
+        if (storeys is { Length: > 0 } && storeys.FirstOrDefault(n => !plan.Storeys.Any(x => x.Name == n)) is { } missing)
+            throw new McpException($"Pavimento \"{missing}\" não está no IFC. Os que existem: {string.Join(", ", plan.Storeys.Select(x => x.Name))}.");
+        return (ifc.Path, plan);
+    }
+
     /// <summary>As operações da proposta pela planta IFC do modelo, como a tela monta; recusa com o que perguntar.</summary>
     internal static IfcStructurePlan IfcStructure(ModelDocument document, string? file, string? material, string[]? storeys, string? column,
         string? beam, string support, double maxSpan = 5, bool slabs = true)
@@ -93,12 +150,7 @@ public sealed class UnderlayTools
             "" => throw new McpException("Falta o material da estrutura: pergunte ao usuário se é concreto ou aço."),
             _ => throw new McpException($"Material \"{material}\" desconhecido: use concreto ou aco. Se não for claro, pergunte ao usuário."),
         };
-        var ifc = document.Underlays.LastOrDefault(u => Path.GetExtension(u.Path).Equals(".ifc", StringComparison.OrdinalIgnoreCase))
-            ?? throw new McpException("O modelo não tem IFC de arquitetura como máscara. Peça ao usuário para importá-lo pela aba Arquivo (Máscara), como uma planta DWG.");
-        var path = Find(ifc.Path, file is null ? null : Path.GetDirectoryName(file));
-        var plan = Reacao.Interop.Ifc.IfcPlanCut.Read(File.ReadAllText(path));
-        if (storeys is { Length: > 0 } && storeys.FirstOrDefault(n => !plan.Storeys.Any(x => x.Name == n)) is { } missing)
-            throw new McpException($"Pavimento \"{missing}\" não está no IFC. Os que existem: {string.Join(", ", plan.Storeys.Select(x => x.Name))}.");
+        var (_, plan) = Architecture(document, file, storeys);
         if (ProposalNames.Plain(support) is not ("engaste" or "rotula"))
             throw new McpException($"Apoio \"{support}\" desconhecido: use engaste ou rotula.");
         var choice = start with { Column = string.IsNullOrWhiteSpace(column) ? start.Column : column, Beam = string.IsNullOrWhiteSpace(beam) ? start.Beam : beam };
@@ -393,5 +445,12 @@ public sealed record TextInfo(string Camada, double X, double Y, string Texto);
 /// <summary>A proposta pela planta IFC: operações, o lançamento, as seções de partida, pavimento e tipo de cada operação e os avisos do pré-dimensionamento.</summary>
 internal sealed record IfcStructurePlan(IReadOnlyList<ProposalOperation> Ops, Reacao.Interop.Ifc.IfcStructureLayout Layout, IfcStructureChoice Choice,
     IReadOnlyList<(string Storey, string Kind)> Items, IReadOnlyList<string> Sizing, bool PreSized);
+
+/// <summary>Resposta de <c>reacao_propor_cargas_paredes</c>: a proposta pendente, o material usado em cada tipo de parede e os que existem.</summary>
+public sealed record WallLoadsReply(string Id, string Situacao, int TrechosEmVigas, int TrechosEmLajes, IReadOnlyList<WallTypeInfo> Tipos,
+    IReadOnlyList<string> Materiais, IReadOnlyList<string> Avisos, string Aviso);
+
+/// <summary>Tipo de parede do IFC: quantas, espessura (m), material e peso por área de parede (kN/m²).</summary>
+public sealed record WallTypeInfo(string Tipo, int Paredes, double Espessura, string Material, double Peso);
 
 public sealed record IfcStructureReply(string Id, string Situacao, int Pilares, int Vigas, int Lajes, string Secoes, IReadOnlyList<string> Avisos, string Aviso);

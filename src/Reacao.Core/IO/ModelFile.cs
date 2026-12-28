@@ -186,6 +186,10 @@ namespace Reacao.Core.IO;
 /// só para o desenho; omitida no meio (padrão).
 /// </para>
 /// <para>
+/// Versão 60 (ADR 0282): carga em linha na placa (<c>loadCases[].plateLineLoads</c>: <c>plate</c>, <c>start</c> e <c>end</c>
+/// em m, <c>value</c> em kN/m na vertical), omitida quando não há.
+/// </para>
+/// <para>
 /// Versão 59 (ADR 0281): seção da viga alavanca da sapata de divisa (<c>foundations[].leverBeam</c>: <c>width</c> e
 /// <c>height</c>, m), omitida quando nula, e as barras dela em <c>foundations[].bars</c>, nas posições que começam com "viga".
 /// </para>
@@ -222,7 +226,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 59;
+    public const int FormatVersion = 60;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -473,6 +477,8 @@ public static class ModelFile
                 ShellEdgeLoads = lc.ShellEdgeLoads
                     .Select(l => new ShellEdgeDto(l.Shell.Id, l.Edge, Full(l.Force), l.ForceAtEnd is { } f ? Full(f) : null)).ToList(),
                 PlatePressures = lc.PlatePressures.Where(l => model.FindPlate(l.Plate) is not null).ToList() is { Count: > 0 } pp ? pp : null,
+                PlateLineLoads = lc.PlateLineLoads.Where(l => model.FindPlate(l.Plate) is not null)
+                    .Select(l => new PlateLineDto(l.Plate, Full(l.Start), Full(l.End), l.Value)).ToList() is { Count: > 0 } ll ? ll : null,
                 PanelLoads = lc.PanelLoads.Where(l => model.FindLoadPanel(l.Panel) is not null).ToList() is { Count: > 0 } pl ? pl : null,
             }).ToList(),
         };
@@ -841,6 +847,11 @@ public static class ModelFile
                 foreach (var l in c.PlatePressures ?? new())
                 {
                     lc.Add(l);
+                }
+
+                foreach (var l in c.PlateLineLoads ?? new())
+                {
+                    lc.Add(new PlateLineLoad(l.Plate, Vector(l.Start), Vector(l.End), l.Value));
                 }
 
                 foreach (var l in c.PanelLoads ?? new())
@@ -2364,8 +2375,11 @@ public static class ModelFile
         public List<SolidTemperatureDto> SolidTemperatures { get; set; } = new();
         public List<SolidPressureDto> SolidPressures { get; set; } = new();
         public List<PlatePressure>? PlatePressures { get; set; }
+        public List<PlateLineDto>? PlateLineLoads { get; set; }
         public List<PanelLoad>? PanelLoads { get; set; }
     }
+
+    private sealed record PlateLineDto(int Plate, double[] Start, double[] End, double Value);
 
     private sealed record NodalDto(int Node, double[] Values);
 
