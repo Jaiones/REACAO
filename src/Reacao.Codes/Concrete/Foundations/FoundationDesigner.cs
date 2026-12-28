@@ -563,6 +563,21 @@ public static partial class FoundationDesigner
 
     private static MemberCheck Worst(IEnumerable<MemberCheck> checks) => checks.MaxBy(k => k.Utilization)!;
 
+    // A combinação da pior biela nem sempre é a de maior armadura: cada símbolo citado sai pela pior combinação dele, dita no significado.
+    private static MemberCheck Enveloped(IEnumerable<MemberCheck> checks, params string[] names)
+    {
+        var all = checks.ToList();
+        var worst = Worst(all);
+        worst.Trail.Symbols = [.. worst.Trail.Symbols.Select(s =>
+        {
+            if (!names.Contains(s.Name))
+                return s;
+            var (from, value) = all.Select(c => (c.Combination, c.Trail.Symbols.First(x => x.Name == s.Name).Value)).MaxBy(x => Math.Abs(x.Value));
+            return Math.Abs(value) > Math.Abs(s.Value) ? s with { Value = value, Meaning = $"{s.Meaning}; de {from}" } : s;
+        })];
+        return worst;
+    }
+
     private static TrailSymbol Sym(string name, double value, string unit, string meaning) => new(name, value, unit, meaning);
 
     private static CalcStep Step(string id, string title, string formula, double utilization, params TrailSymbol[] symbols) => new()
