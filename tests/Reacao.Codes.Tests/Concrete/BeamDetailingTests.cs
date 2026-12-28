@@ -779,6 +779,38 @@ public class ConcreteBeamDetailTests
         Assert.Equal(from < 0 ? Math.Sqrt(from * from + height * height) : height, d, 9);
     }
 
+
+    // Vigas 4 e 5 (largura, para o lado off) passam pelo nó; a 1, de 20 × h, termina nele com grampos.
+    [Theory]
+    [InlineData(0.20, 0, 0.35, 70, 8, 0.010, 10, 1, true)] // 5 mm entre a volta do grampo e a barra da viga que passa
+    [InlineData(0.20, 0, 0.40, 55, 8, 0.010, 10, 1, false)] // 3,9 mm
+    [InlineData(0.12, -0.04, 0.35, 90, 6, 0.0125, 20, 20, false)] // 14,3 mm
+    public void HairpinsRiseAboveBothLayersOfTheBeamThatCrosses(double width, double off, double h, double shear, int count, double phi, double hog, double sag, bool above)
+    {
+        // As barras de baixo da viga que passa ficam em duas camadas no pilar de 20 × 20, e a volta do grampo deita ao lado delas por mais de
+        // 10 cm: NBR 6118:2023, 18.3.2.2, 20 mm livres. Subindo só 2 cm, não havia lugar.
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(25));
+        Reacao.Core.Model.Section Rect(double b, double height) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, height));
+        foreach (var (id, x, y, z) in new[] { (1, 0.0, 0.0, 0.0), (2, 2.5, 0, 0), (3, 0, 0, -3.1), (4, 2.5, 0, -3.1), (5, 0, 1.9, 0), (6, 0, -4, 0), (7, 0, 0, 3), (8, 0, 1.9, -3.1), (9, 0, -4, -3.1) })
+            m.AddNode(id, x, y, z);
+        foreach (var (id, a, b, w, x) in new[] { (1, 1, 2, 0.20, 0.0), (4, 6, 1, width, off), (5, 1, 5, width, off) })
+            m.AddMember(new(id, m.GetNode(a), m.GetNode(b), Rect(w, h), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam }, OffsetAtStart = new(x, 0, 0), OffsetAtEnd = new(x, 0, 0) });
+        foreach (var (id, a, b) in new[] { (2, 3, 1), (3, 4, 2), (6, 8, 5), (7, 9, 6), (8, 1, 7) }.Take(above ? 5 : 4))
+            m.AddMember(new(id, m.GetNode(a), m.GetNode(b), Rect(0.20, 0.20), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+        m.Reinforcements = [.. m.Members.Where(x => x.Design!.Role == Reacao.Core.Model.MemberRole.Column).Select(x => new Reacao.Core.Model.MemberReinforcement(x.Id) { Longitudinal = new Reacao.Core.Model.BarSet(count, phi) })];
+        var forces = new SpanForces((id, x) => id switch
+        {
+            1 => (shear * (1 - x / 1.25), shear * x * (2.5 - x) / 2.5),
+            4 or 5 => (5 * (1 - x), (id == 5 ? x < 0.3 : x > 3.7) ? -hog : sag),
+            _ => (0, 0),
+        }, id => m.GetMember(id).Length);
+        Assert.NotEmpty(ConcreteMemberDesigner.DetailBeam(m, 1, forces)!.Result.Hairpins);
+        Assert.Empty(ConcreteMemberDesigner.SpacingIssues(m, forces).Select(i => i.Message));
+        var pins = ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal && b.Points.Count == 4 && b.Points.All(p => Math.Abs(p.Z - b.Points[0].Z) < 1e-9)).ToList();
+        Assert.All(pins, p => Assert.InRange(p.Points[0].Z, -h / 2, h / 2 - 0.05));
+    }
+
     [Theory]
     [InlineData(120, true)]
     [InlineData(900, false)]
