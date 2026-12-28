@@ -136,7 +136,7 @@ public sealed partial class ConcreteMemberDesigner
 
     // As duas malhas de baixo; sem barras gravadas, duas de φ10.
     private static double MeshHeight(Foundation f) =>
-        f.Bars is { Count: > 0 } laid ? laid.GroupBy(x => x.Position.Trim().ToLowerInvariant()).Sum(g => g.Max(x => x.Diameter)) : 0.02;
+        f.Bars is { Count: > 0 } laid ? laid.Where(x => !Foundations.CapBars.Is(x, Foundations.CapBars.TopA) && !Foundations.CapBars.Is(x, Foundations.CapBars.TopB)).GroupBy(x => x.Position.Trim().ToLowerInvariant()).Sum(g => g.Max(x => x.Diameter)) : 0.02;
 
     /// <summary>
     /// Detalha um pilar retangular ou circular (Width = Height = D, <c>Circle</c>) de concreto com as barras dadas ou, nas nulas, com as automáticas: 8 barras iguais de

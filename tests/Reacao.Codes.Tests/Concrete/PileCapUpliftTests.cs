@@ -1,0 +1,159 @@
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Detailing;
+using Reacao.Codes.Concrete.Foundations;
+using Reacao.Codes.Design;
+using Reacao.Core.Model;
+
+namespace Reacao.Codes.Tests.Concrete;
+
+/// <summary>
+/// Bloco com estaca tracionada (ABNT NBR 6118:2023, 22.7.4.1.1) e armadura de suspensão (22.7.4.1.3): reações do bloco
+/// rígido e equilíbrio dos nós à mão; a suspensão pelo exemplo 2 de P. S. Bastos, "Blocos de Fundação", UNESP, 2023, p. 42–45.
+/// </summary>
+public class PileCapUpliftTests
+{
+    private const double Fyd = 50 / 1.15; // kN/cm²
+
+    private static double Value(MemberCheckResult r, string check, string symbol) =>
+        r.Checks.Single(k => k.Id == check).Trail.Symbols.Single(s => s.Name == symbol).Value;
+
+    private static readonly PileCapData TwoPiles = new(2, 0.6, 0, 0.8, 0.4, 0.4, 0.4, 600, 0.05, 30) { Weight = 12 };
+
+    [Fact]
+    public void PileInTensionGetsAMirroredStrutModelWithTheTiesOnTop()
+    {
+        // Estacas a 1,2 m, d = 0,74. ELU: R = (100 + 12/1,2)/2 ± 240/1,2 = 255 e −145 kN. Biela espelhada de 0,6 − 0,4/4 = 0,5 m em
+        // planta: tirante de cima 145·0,5/0,74 = 97,97 kN; sen²θ = 0,74²/(0,74² + 0,5²).
+        var r = FoundationDesigner.PileCapCheck(1, TwoPiles, [new("ELS", false, 500), new("ELU", true, 100, Ma: 240)]);
+        Assert.Equal(145, Value(r, "ESTACA_TRACIONADA", "Rt,d"), 6);
+        Assert.Equal(145 * 0.5 / 0.74 / Fyd, Value(r, "ESTACA_TRACIONADA", "As,sup,a"), 6);
+        Assert.Equal(0, Value(r, "ESTACA_TRACIONADA", "As,sup,b"), 9);
+        Assert.Equal(145 / Fyd, Value(r, "ESTACA_TRACIONADA", "As,est"), 6);
+        var sin2 = 0.74 * 0.74 / (0.74 * 0.74 + 0.25);
+        Assert.Equal(145 / (0.16 * sin2) / (0.60 * (1 - 30 / 250.0) * 30_000 / 1.4), r.Checks.Single(k => k.Id == "ESTACA_TRACIONADA").Utilization, 6);
+        Assert.Equal(CheckStatus.Ok, r.Status);
+        Assert.Contains(r.Notes, n => n.Id == "ESTACA_TRACIONADA" && n.Message.Contains("145"));
+
+        // O peso segura as duas estacas: nada a verificar em cima.
+        Assert.DoesNotContain(FoundationDesigner.PileCapCheck(1, TwoPiles, [new("ELS", false, 500), new("ELU", true, 100, Ma: 60)]).Checks, k => k.Id == "ESTACA_TRACIONADA");
+    }
+
+    [Fact]
+    public void ServiceTensionNeedsTheAllowableTensionOfTheProject()
+    {
+        // ELS: R = (100 + 12)/2 ± 100/1,2 = 139,33 e −27,33 kN. Com 10 % de 600 kN à tração: 27,33/60, maior que 139,33/600.
+        IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 100, Ma: 100), new("ELU", true, 140, Ma: 140)];
+        double Use(double ratio) => FoundationDesigner.PileCapCheck(1, TwoPiles with { Settings = new() { UpliftRatio = ratio } }, loads).Checks.Single(k => k.Id == "ESTACAS").Utilization;
+        Assert.True(double.IsPositiveInfinity(Use(0)));
+        Assert.Equal((100 / 1.2 - 56) / 60, Use(0.1), 9);
+        Assert.Equal((56 + 100 / 1.2) / 600, Use(1), 9);
+    }
+
+    [Fact]
+    public void AnyLayoutPullsOnEveryRowOfPiles()
+    {
+        // Quatro estacas em (±0,8; ±0,5), h = 0,8 e d = 0,74: W = 25·2,3·1,7·0,8 = 78,2 kN. Nd = −400: −(400 − 78,2/1,2)/4 em cada estaca.
+        // Duas filas em cada direção, cada uma com R·(0,8 − 0,1)/d em a e R·(0,5 − 0,1)/d em b.
+        var f = new Foundation(1, FoundationKind.PileCap, [new(1, 0.4, 0.4)], 2.3, 1.7, 0.8, 0.05, 30_000)
+        { Piles = [new(0.8, 0.5), new(-0.8, 0.5), new(-0.8, -0.5), new(0.8, -0.5)], PileDiameter = 0.4, PileCapacity = 600, FillHeight = 0 };
+        IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 1000), new("ELU 1", true, 1000), new("ELU 2", true, -400)];
+        var bare = FoundationDesigner.Check(f, _ => loads, _ => (0, 0));
+        var pull = (400 - 78.2 / 1.2) / 4;
+        Assert.Equal(pull, Value(bare, "ESTACA_TRACIONADA", "Rt,d"), 6);
+        Assert.Equal(2 * pull * 0.7 / 0.74 / Fyd, Value(bare, "ESTACA_TRACIONADA", "As,sup,a"), 6);
+        Assert.Equal(2 * pull * 0.4 / 0.74 / Fyd, Value(bare, "ESTACA_TRACIONADA", "As,sup,b"), 6);
+        Assert.True(bare.Status == CheckStatus.Ok, string.Join("; ", bare.Checks.Where(k => k.Utilization > 1).Select(k => $"{k.Id} {k.Utilization}")));
+
+        // Com malha gravada, a de cima também precisa estar: 4 φ12,5 (4,91 cm²) em a e 4 φ10 (3,14) em b.
+        FoundationBars[] mesh = [new("a", 0.020, 8), new("b", 0.020, 8)];
+        var missing = FoundationDesigner.Check(f with { Bars = mesh }, _ => loads, _ => (0, 0));
+        Assert.True(double.IsPositiveInfinity(missing.Checks.Single(k => k.Id == "ARMADURA_SUPERIOR_A").Utilization));
+        var saved = f with { Bars = [.. mesh, new("superior a", 0.0125, 4), new("superior b", 0.010, 4)] };
+        var full = FoundationDesigner.Check(saved, _ => loads, _ => (0, 0));
+        Assert.Equal(2 * pull * 0.7 / 0.74 / Fyd / (Math.PI * 1.25 * 1.25), full.Checks.Single(k => k.Id == "ARMADURA_SUPERIOR_A").Utilization, 6);
+        Assert.Equal(CheckStatus.Ok, full.Status);
+
+        // No desenho: em cima, dentro do cobrimento, com os ganchos para baixo, e "b" por baixo de "a".
+        var bars = Rebars(saved);
+        var (topA, topB) = (bars.Where(b => b.Mark == "F1.3").ToList(), bars.Where(b => b.Mark == "F1.4").ToList());
+        Assert.Equal((4, 4), (topA.Sum(b => b.Count), topB.Sum(b => b.Count)));
+        Assert.All(topA, b => Assert.Equal(-0.05 - 0.0125 / 2, b.Points[1].Z, 9));
+        Assert.All(topB, b => Assert.Equal(-0.05 - 0.0125 - 0.005, b.Points[1].Z, 9));
+        Assert.All(topA.Concat(topB), b => Assert.True(b.Points[0].Z < b.Points[1].Z && b.Points[0].Z > -0.75));
+    }
+
+    // Os tirantes em a e b são os maiores entre as combinações, mesmo quando a biela mais tensionada é de outra: 1000 kN centrados
+    // (250 por estaca) dão mais tensão no pilar; 700 kN com 288 kN·m dão 175 + 288/(4·0,8) = 265 kN nas estacas de um lado.
+    [Fact]
+    public void TiesComeFromTheCombinationThatPullsThemMost()
+    {
+        var f = new Foundation(1, FoundationKind.PileCap, [new(1, 0.4, 0.4)], 2.3, 1.7, 0.8, 0.05, 30_000)
+        { Piles = [new(0.8, 0.5), new(-0.8, 0.5), new(-0.8, -0.5), new(0.8, -0.5)], PileDiameter = 0.4, PileCapacity = 600, FillHeight = 0 };
+        var r = FoundationDesigner.Check(f, _ => [new("ELS", false, 500), new("ELU 1", true, 1000), new("ELU 2", true, 700, Ma: 288)], _ => (0, 0));
+        Assert.Equal("ELU 1", r.Checks.Single(k => k.Id == "BIELA_PILAR").Combination);
+        Assert.Equal(2 * 265 * 0.7 / 0.74 / Fyd, Value(r, "BIELA_PILAR", "As,x"), 6);
+    }
+
+    [Fact]
+    public void SuspensionSteelFollowsTheBookWhenThePilesAreFarApart()
+    {
+        // Bastos: Nd = 7350 kN e n = 3 → 7350/(1,5·3·43,48) = 37,57 cm² (37,55 com fyd = 43,5). O limite é da NBR 6118: três alturas.
+        MemberCheckResult Cap(double spacing) => FoundationDesigner.PileCapCheck(1,
+            new(3, spacing / Math.Sqrt(3), 0, 0.6, 0.8, 0.8, 0.4, 9000, 0.05, 30), [new("ELS", false, 5250), new("ELU", true, 7350)]);
+        Assert.Equal(7350 / (1.5 * 3 * Fyd), Value(Cap(1.81), "BIELA_ESTACA", "As,susp"), 6);
+        Assert.Contains(Cap(1.81).Notes, n => n.Id == "ARMADURA_SUSPENSAO");
+        Assert.Equal(0, Value(Cap(1.79), "BIELA_ESTACA", "As,susp"));
+        Assert.DoesNotContain(Cap(1.79).Notes, n => n.Id == "ARMADURA_SUSPENSAO");
+    }
+
+    [Fact]
+    public void SavedSuspensionStirrupsAreCheckedAndDrawnBetweenThePiles()
+    {
+        // Duas estacas a 1,9 m com h = 0,6: Nd = 1000 → 1000/(1,5·2·43,48) = 7,67 cm²; 8 estribos φ8 de dois ramos dão 8,04.
+        var f = new Foundation(1, FoundationKind.PileCap, [new(1, 0.4, 0.4)], 2.6, 0.7, 0.6, 0.05, 30_000)
+        { Piles = [new(0.95, 0), new(-0.95, 0)], PileDiameter = 0.4, PileCapacity = 600, FillHeight = 0, Bars = [new("tirante", 0.025, 5), new("suspensão", 0.008, 8)] };
+        IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 700), new("ELU", true, 1000)];
+        var r = FoundationDesigner.Check(f, _ => loads, _ => (0, 0));
+        Assert.Equal(1000 / (3 * Fyd) / (16 * Math.PI * 0.16), r.Checks.Single(k => k.Id == "ARMADURA_SUSPENSAO").Utilization, 6);
+        Assert.True(double.IsPositiveInfinity(FoundationDesigner.Check(f with { Bars = [new("tirante", 0.025, 5)] }, _ => loads, _ => (0, 0)).Checks.Single(k => k.Id == "ARMADURA_SUSPENSAO").Utilization));
+        var v = Assert.Single(Rebars(f), b => b.Mark == "F1.V");
+        Assert.Equal(0.008, v.Diameter);
+        Assert.True(Enumerable.Range(0, v.Count).Count(i => Math.Abs(v.Points[0].X + i * v.Spacing) <= 0.75) >= 8);
+
+        // Três estacas: três lados, os estribos entre as faces das estacas e de pé dentro do bloco, com as malhas por dentro.
+        var radius = 1.9 / Math.Sqrt(3);
+        var ring = f with
+        {
+            A = 2.6, B = 2.6, Bars = [new("a", 0.0125, 8), new("suspensão", 0.008, 9)],
+            Piles = [.. Enumerable.Range(0, 3).Select(i => new FoundationPile(radius * Math.Cos(i * 2 * Math.PI / 3), radius * Math.Sin(i * 2 * Math.PI / 3)))],
+        };
+        var sides = Rebars(ring).Where(b => b.Mark == "F1.2").ToList();
+        Assert.Equal((3, 9), (sides.Count, sides.Sum(b => b.Count)));
+        foreach (var (x, y) in sides.SelectMany(s => Enumerable.Range(0, s.Count).Select(i => ((s.Points[0].X + s.Points[1].X) / 2 + s.Direction.X * i * s.Spacing, (s.Points[0].Y + s.Points[1].Y) / 2 + s.Direction.Y * i * s.Spacing))))
+            Assert.True(ring.Piles!.Min(p => Math.Sqrt((p.X - x) * (p.X - x) + (p.Y - y) * (p.Y - y))) > 0.2);
+        Assert.All(Rebars(ring).Where(b => b.Mark == "F1.1"), b => Assert.Equal(-0.6 + 0.05 + 0.008 + 0.0125 / 2, b.Points[1].Z, 9));
+        // Só a suspensão gravada não muda a situação do bloco em volta; com "a", a malha fora dos tirantes segue como pendência.
+        MemberCheckResult Ring(Foundation x) => FoundationDesigner.Check(x, _ => loads, _ => (0, 0));
+        Assert.DoesNotContain(Ring(ring with { Bars = [new("suspensão", 0.008, 9)] }).Notes, n => n.Id == "MALHA_NAO_VERIFICADA");
+        Assert.Contains(Ring(ring).Notes, n => n.Id == "MALHA_NAO_VERIFICADA");
+    }
+
+    // A sapata puxada também mostra As,sup na trilha: com a malha gravada, ela não pode reprovar por falta das barras do bloco.
+    [Fact]
+    public void PulledFootingWithSavedMeshIsNotAskedForTheCapBars()
+    {
+        var f = new Foundation(1, FoundationKind.Footing, [new(1, 0.4, 0.4)], 2, 2, 0.6, 0.05, 30_000)
+        { SoilPressure = 300, FillHeight = 0, Bars = [new("a", 0.0125, 11), new("b", 0.0125, 11)] };
+        var r = FoundationDesigner.Check(f, _ => [new("ELS", false, 500), new("ELU 1", true, 700), new("ELU 2", true, -30)], _ => (0, 0));
+        Assert.Contains(r.Checks, k => k.Trail.Symbols.Any(s => s.Name == "As,sup,a" && s.Value > 0));
+        Assert.DoesNotContain(r.Checks, k => k.Id.StartsWith("ARMADURA_SUPERIOR", StringComparison.Ordinal));
+    }
+
+    private static IReadOnlyList<RebarPlacement> Rebars(Foundation f)
+    {
+        var m = new StructuralModel();
+        m.AddNode(1, 0, 0, 0);
+        m.Foundations = [f];
+        return ConcreteMemberDesigner.FoundationRebars(m, 1)!.Bars;
+    }
+}

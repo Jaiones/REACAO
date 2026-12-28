@@ -244,6 +244,7 @@ public sealed class ConcreteModuleTests : IDisposable
         (vm.VibratorGap, vm.CrackLimit) = ("6", "0.2");
         (vm.PunchingDiameter, vm.PunchingFirst, vm.PunchingSpacing, vm.PunchingGlobal) = ("12.5", "0.4", "0.5", true);
         (vm.PileCapMinAngle, vm.PileCapMaxAngle, vm.PileCapMinSpacing, vm.PileCapEdge) = ("45", "55", "3", "20");
+        vm.PileCapUplift = "0.3";
         (vm.PileCapSideDiameter, vm.PileCapSideSpacing, vm.PileCapTopDiameter, vm.PileCapTopRatio) = ("10", "15", "12.5", "0.25");
         (vm.StirrupSingleBand, vm.HangerDiameter, vm.SkinHeight, vm.SkinDiameter) = (true, "10", "45", "6.3");
         (vm.BarLengthStep, vm.SplitNegatives, vm.FullBottomBars) = ("5", "150", true);
@@ -277,7 +278,7 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Equal(new Reacao.Codes.Concrete.Slabs.PunchingSettings(0.4, 0.5, 0.0125, true), ConcreteCriteria.ForSlabs(model).Punching);
         Assert.Equal(new Reacao.Codes.Concrete.Foundations.PileCapSettings
         {
-            MinAngle = 45, MaxAngle = 55, MinSpacing = 3, EdgeDistance = 0.20, SideDiameter = 0.010, SideSpacing = 0.15, TopDiameter = 0.0125, TopRatio = 0.25,
+            MinAngle = 45, MaxAngle = 55, MinSpacing = 3, UpliftRatio = 0.3, EdgeDistance = 0.20, SideDiameter = 0.010, SideSpacing = 0.15, TopDiameter = 0.0125, TopRatio = 0.25,
         }, ConcreteCriteria.ForSlabs(model).PileCap);
         Assert.Equal((8, 6, false, true), (beam.ColumnMinBars, column.ColumnMinBars, beam.ColumnLongFaces, column.ColumnLongFaces));
         Assert.Equal((true, false), (beam.BeamFewestBars, column.BeamFewestBars));

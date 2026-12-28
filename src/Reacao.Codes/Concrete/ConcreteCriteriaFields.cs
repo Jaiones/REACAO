@@ -183,6 +183,9 @@ public static class ConcreteCriteriaKeys
     /// <summary>Menor distância entre eixos de estacas em diâmetros, de 2 a 6; ausente = sem conferir.</summary>
     public const string PileCapMinSpacing = "concrete.pileCap.minSpacing";
 
+    /// <summary>Carga admissível da estaca à tração sobre a de compressão, de 0 a 1; ausente = sem tração em serviço.</summary>
+    public const string PileCapUplift = "concrete.pileCap.uplift";
+
     /// <summary>Da face da estaca à do bloco em m, de 0,10 a 0,50; ausente = 0,15.</summary>
     public const string PileCapEdge = "concrete.pileCap.edge";
 

@@ -25,6 +25,9 @@ public sealed record PileCapSettings
     /// <summary>Menor distância entre eixos de estacas, em diâmetros; 0 = sem conferir.</summary>
     public double MinSpacing { get; init; }
 
+    /// <summary>Carga admissível da estaca à tração, como fração da de compressão; 0 = estaca tracionada em serviço reprova.</summary>
+    public double UpliftRatio { get; init; }
+
     /// <summary>Da face da estaca à do bloco, na troca do tipo de fundação (prática).</summary>
     public double EdgeDistance { get; init; } = 0.15;
 

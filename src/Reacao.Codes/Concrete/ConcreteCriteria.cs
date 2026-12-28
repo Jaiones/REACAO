@@ -343,6 +343,7 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
                 MinAngle = Within(ConcreteCriteriaKeys.PileCapMinAngle, 30, 55, 0),
                 MaxAngle = Within(ConcreteCriteriaKeys.PileCapMaxAngle, 45, 63.4, 0),
                 MinSpacing = Within(ConcreteCriteriaKeys.PileCapMinSpacing, 2, 6, 0),
+                UpliftRatio = Within(ConcreteCriteriaKeys.PileCapUplift, 0, 1, 0),
                 EdgeDistance = Within(ConcreteCriteriaKeys.PileCapEdge, 0.10, 0.50, c.PileCap.EdgeDistance),
                 SideDiameter = Within(ConcreteCriteriaKeys.PileCapSideDiameter, 0.006, 0.016, c.PileCap.SideDiameter),
                 SideSpacing = Within(ConcreteCriteriaKeys.PileCapSideSpacing, 0.08, 0.20, c.PileCap.SideSpacing),
