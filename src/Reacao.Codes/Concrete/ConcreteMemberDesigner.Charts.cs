@@ -154,10 +154,13 @@ public sealed partial class ConcreteMemberDesigner
             var o = model.GetMember(id);
             var origin = Vector3.Dot(o.StartPoint - m.StartPoint, dir);
             var same = Vector3.Dot(o.EndPoint - o.StartPoint, dir) >= 0;
-            return RunLayout(model, o, forces).Select(k =>
+            // A marca é a da lista de ferros, que abre com estas barras na mesma ordem (NewBeamRebars).
+            var listed = BeamRebars(model, id, forces)?.Bars;
+            return RunLayout(model, o, forces).Select((k, i) =>
             {
+                var mark = listed?[i].Mark ?? k.Mark;
                 var (hookFrom, hookTo) = (k.HookFrom ? k.LegFrom : 0, k.HookTo ? k.LegTo : 0);
-                var bar = new DetailedBar(id == m.Id ? k.Mark : $"V{id}·{k.Mark}", k.Bottom, 1, k.Phi, 0, 0, false, false, k.To - k.From + hookFrom + hookTo, "");
+                var bar = new DetailedBar(id == m.Id ? mark : $"V{id}·{mark}", k.Bottom, 1, k.Phi, 0, 0, false, false, k.To - k.From + hookFrom + hookTo, "");
                 return same
                     ? bar with { Start = origin + k.From, End = origin + k.To, HookStart = k.HookFrom, HookEnd = k.HookTo, LegStart = hookFrom, LegEnd = hookTo }
                     : bar with { Start = origin - k.To, End = origin - k.From, HookStart = k.HookTo, HookEnd = k.HookFrom, LegStart = hookTo, LegEnd = hookFrom };
