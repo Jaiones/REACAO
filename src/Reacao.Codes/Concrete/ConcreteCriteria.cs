@@ -90,6 +90,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Largura da viga até a qual bastam 2 ramos de estribo, m (<see cref="ConcreteCriteriaKeys.StirrupTwoLegWidth"/>); nulo = só a norma.</summary>
     public double? StirrupTwoLegWidth { get; init; }
 
+    /// <summary>Viga com menos barras em vez da menor área de aço (<see cref="ConcreteCriteriaKeys.BeamFewestBars"/>).</summary>
+    public bool BeamFewestBars { get; init; }
+
     /// <summary>Pilar com a menor área de aço em vez de menos barras (<see cref="ConcreteCriteriaKeys.ColumnLeastSteel"/>).</summary>
     public bool ColumnLeastSteel { get; init; }
 
@@ -134,7 +137,7 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Fração do momento de fissuração na flecha das lajes (<see cref="ConcreteCriteriaKeys.SlabCrackingMoment"/>).</summary>
     public double SlabCrackingMoment { get; init; } = 1;
 
-    /// <summary>Camadas preferidas nas vigas; nulo = sem preferência.</summary>
+    /// <summary>Camadas preferidas nas vigas; nulo = 2.</summary>
     public int? MaxLayers { get; init; }
 
     /// <summary>Taxa máxima de armadura do projeto (fração de Ac), abaixo dos 4 % da norma; nulo = só a norma.</summary>
@@ -307,6 +310,7 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             FootingSideStep = Within(ConcreteCriteriaKeys.FootingSideStep, 0, 0.5, 0),
             BarLengthStep = Within(ConcreteCriteriaKeys.BarLengthStep, 0, 0.5, 0),
             SplitNegatives = options.ContainsKey(ConcreteCriteriaKeys.SplitNegatives) ? Within(ConcreteCriteriaKeys.SplitNegatives, 0.1, 10, 0) : null,
+            BeamFewestBars = options.TryGetValue(ConcreteCriteriaKeys.BeamFewestBars, out var few) && few == "true",
             ColumnLeastSteel = options.TryGetValue(ConcreteCriteriaKeys.ColumnLeastSteel, out var ls) && ls == "true",
             FullBottomBars = options.TryGetValue(ConcreteCriteriaKeys.FullBottomBars, out var fb) && fb == "true",
             SlabNegativeReach = Within(ConcreteCriteriaKeys.SlabNegativeReach, 0.1, 0.5, c.SlabNegativeReach),

@@ -10,7 +10,7 @@ using Reacao.Editor.Results;
 namespace Reacao.App.Modules.Fundacoes;
 
 /// <summary>
-/// Ajuste automático das sapatas isoladas gravadas que não atendem (FoundationChecks.Resize, da frente Concreto): a tela
+/// Sapata mais econômica para as isoladas gravadas (FoundationChecks.Resize, da frente Concreto): a tela
 /// mostra as dimensões antes e depois e só grava, num passo de desfazer, quando o usuário aplica.
 /// </summary>
 public sealed partial class FoundationsViewModel
@@ -22,17 +22,12 @@ public sealed partial class FoundationsViewModel
 
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(ApplyResizeCommand))] private bool _canApplyResize;
 
-    /// <summary>Sapatas geradas e reduzidas sob pilar de concreto com a borda mais baixa (a rampa poupa concreto); desmarcado, altura constante.</summary>
+    /// <summary>Sob pilar de concreto, a busca compara altura constante e piramidal; desmarcado, mantém a forma gravada e gera com altura constante.</summary>
     [ObservableProperty] private bool _slopedFootings = true;
 
+    /// <summary>Propõe a sapata mais econômica para cada isolada gravada que não atende ou tem folga; as que já são as mais econômicas não aparecem.</summary>
     [RelayCommand]
-    private void Resize() => Propose(trim: false);
-
-    /// <summary>Propõe a menor sapata para cada isolada gravada com folga; as que já são as menores não aparecem.</summary>
-    [RelayCommand]
-    private void Trim() => Propose(trim: true);
-
-    private void Propose(bool trim)
+    private void Resize()
     {
         Error = "";
         Resizes.Clear();
@@ -46,12 +41,7 @@ public sealed partial class FoundationsViewModel
         }
 
         // As fundações do documento como estão agora; as reações, do último cálculo.
-        var model = ModelBridge.ToModel(_document);
-        if (trim && SlopedFootings)
-            Slope(model);
-        _resizes = FoundationChecks.Resize(model, set, trim);
-        if (trim)
-            _resizes = [.. _resizes.Where(r => r.Ok && FoundationDesigner.Volume(r.After) < FoundationDesigner.Volume(r.Before) - 1e-6)];
+        _resizes = FoundationChecks.Resize(ModelBridge.ToModel(_document), set, SlopedFootings);
         string Size(Foundation f) => $"{Num(f.A)} × {Num(f.B)} × {(f.IsSloped ? Num(f.EdgeHeight!.Value) + "/" : "")}{Num(f.H)} m";
         // Só a armadura muda: a linha diz as barras, senão parecia "2,35 → 2,35" sem mudança nenhuma.
         string Bars(Foundation f) => string.Join(", ", (f.Bars ?? []).Select(x => $"{x.Position}: {x.Count} φ {Num(x.Diameter * 1000)}"));
@@ -61,7 +51,7 @@ public sealed partial class FoundationsViewModel
                 : _l.Format("foundations.resize.row", r.Before.Id, Size(r.Before), Size(r.After)))
                 + (r.After.Cover == r.Before.Cover ? "" : _l.Format("foundations.resize.cover", Num(r.Before.Cover * 100), Num(r.After.Cover * 100))), r.Ok));
         if (_resizes.Count == 0)
-            Error = _l[trim ? "foundations.trim.none" : "foundations.resize.none"];
+            Error = _l["foundations.resize.none"];
         CanApplyResize = _run is not null && _resizes.Any(r => r.Changed);
     }
 
@@ -137,16 +127,10 @@ public sealed partial class FoundationsViewModel
     /// <summary>As sapatas dimensionadas pelas reações do cálculo, com lados de 5 em 5 cm e rígidas, e os números das que não chegam a atender.</summary>
     private (List<Foundation> Final, List<int> Failing) Sized(IReadOnlyList<Foundation> made, ResultSet set, bool sloped)
     {
-        var model = ModelBridge.ToModel(_document with { Foundations = [.. made] });
-        if (sloped)
-            Slope(model);
-        var sized = FoundationChecks.Resize(model, set, trim: true);
-        return ([.. sized.Select(r => r.After)], [.. sized.Where(r => !r.Ok).Select(r => r.Before.Id)]);
+        var sized = FoundationChecks.Resize(ModelBridge.ToModel(_document with { Foundations = [.. made] }), set, sloped).ToDictionary(r => r.Before.Id);
+        // A que não volta já é a mais econômica.
+        return ([.. made.Select(f => sized.TryGetValue(f.Id, out var r) ? r.After : f)], [.. sized.Values.Where(r => !r.Ok).Select(r => r.Before.Id)]);
     }
-
-    // Marca as sapatas para saírem piramidais do dimensionamento. Sob pilar de aço a placa e os chumbadores contam com o topo inteiro: a altura fica constante.
-    private static void Slope(StructuralModel model) =>
-        model.Foundations = [.. model.Foundations.Select(f => f.Kind == FoundationKind.Footing && FoundationChecks.ConcreteColumn(model, f) ? f with { EdgeHeight = f.EdgeHeight ?? f.H } : f)];
 
     [RelayCommand(CanExecute = nameof(CanApplyResize))]
     private void ApplyResize()

@@ -44,7 +44,6 @@
         <WrapPanel ItemSpacing="8" LineSpacing="6">
           <Button Content="{l:Tr foundations.generate}" Command="{Binding GenerateFootingsCommand}" ToolTip.Tip="{l:Tr foundations.generate.hint}" />
           <Button Content="{l:Tr foundations.resize}" Command="{Binding ResizeCommand}" ToolTip.Tip="{l:Tr foundations.resize.hint}" />
-          <Button Content="{l:Tr foundations.trim}" Command="{Binding TrimCommand}" ToolTip.Tip="{l:Tr foundations.trim.hint}" />
           <CheckBox Content="{l:Tr foundations.sloped}" IsChecked="{Binding SlopedFootings}" ToolTip.Tip="{l:Tr foundations.sloped.hint}" />
           <Button Content="{l:Tr foundations.resize.apply}" Command="{Binding ApplyResizeCommand}" IsVisible="{Binding CanApplyResize}" Classes="accent" />
         </WrapPanel>
