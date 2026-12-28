@@ -192,7 +192,7 @@ public sealed partial class FoundationsViewModel
         var set = _results();
         if (set.Model is null || StartFootings([(SelectedSaved?.Value.Id ?? FoundationEdits.NextId(_document), node, ColumnAt(node) ?? (Parse(Ap) ?? 0.2, Parse(Bp) ?? 0.2))]) is not { } made)
             return;
-        var f = Sized(made, set).Final[0];
+        var f = Sized(made, set, sloped: false).Final[0];
         (A, B, H, Ap, Bp, Cover) = (Num(f.A), Num(f.B), Num(f.H), Num(f.Columns[0].Ap), Num(f.Columns[0].Bp), Num(f.Cover));
     }
 

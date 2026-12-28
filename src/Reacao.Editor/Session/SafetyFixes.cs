@@ -157,6 +157,7 @@ public static class SafetyFixes
         new(1570, 58, m => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role != MemberRole.Column
             && Side(x, larger: false) - 0.06 > Math.Min(0.6 * (Side(x, larger: true) - 0.05), 0.35)).Select(x => new EntityRef(EntityKind.Member, x.Id)),
             "vigas largas de concreto: verifique de novo e refaça as barras e as folhas (o estribo saía sempre com 2 ramos, sem conferir a distância máxima entre eles na largura; agora sai com 4 ou mais onde a NBR 6118, 18.3.3.2, pede, e o gravado com ramos afastados demais reprova; quem gravou 4 ramos tinha só o estribo de fora na lista de ferros e nas folhas)"),
+        new(1572, 58, m => m.Foundations.Where(f => f.IsSloped && f.Kind == FoundationKind.Footing).Select(f => new EntityRef(EntityKind.Node, f.Columns[0].Node)), "sapatas piramidais: verifique de novo (quando a base descola, a face de cima da aba era conferida como se a sapata tivesse a altura cheia na largura toda; com as rampas, o módulo da seção cai para perto da metade, e agora a conta usa a seção real)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
