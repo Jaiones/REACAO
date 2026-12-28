@@ -101,6 +101,7 @@
                 <Button Content="{l:Tr concreteModule.bars.auto}" Command="{Binding AutoBarsCommand}" />
               </StackPanel>
             </StackPanel>
+            <Button Content="{l:Tr concreteStack.open}" Command="{Binding OpenStackCommand}" IsVisible="{Binding IsColumn}" />
             <TextBlock Text="{Binding StirrupText}" TextWrapping="Wrap" FontSize="12.5" />
 
             <TextBlock Text="{l:Tr concreteModule.checks}" FontWeight="SemiBold" Margin="0,6,0,0" />
@@ -150,6 +151,57 @@
             <TextBlock Text="{Binding TotalText}" FontWeight="SemiBold" />
           </StackPanel>
         </ScrollViewer>
+      </Grid>
+    </TabItem>
+
+    <!-- Prumada: o pilar da fundação ao topo, um lance por linha; as linhas se encostam para o desenho ser contínuo. -->
+    <TabItem Header="{l:Tr concreteStack.tab}">
+      <Grid ColumnDefinitions="230,*" Margin="0,8,0,0">
+        <DockPanel Margin="0,0,8,0">
+          <TextBlock DockPanel.Dock="Top" Text="{l:Tr concreteStack.list}" FontWeight="SemiBold" Margin="0,0,0,6" />
+          <ListBox ItemsSource="{Binding Stacks}" SelectedItem="{Binding SelectedStack}" />
+        </DockPanel>
+        <DockPanel Grid.Column="1">
+          <Panel DockPanel.Dock="Top" Margin="0,0,0,6">
+            <TextBlock Text="{Binding StackText}" IsVisible="{Binding StackOk}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding StackText}" IsVisible="{Binding !StackOk}" Foreground="{DynamicResource R.Danger}" TextWrapping="Wrap" />
+          </Panel>
+          <TextBlock DockPanel.Dock="Bottom" Text="{l:Tr concreteStack.legend}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" />
+          <ScrollViewer>
+            <ItemsControl ItemsSource="{Binding StackRows}" Margin="0,0,18,0">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="m:StackRow">
+                  <Grid ColumnDefinitions="74,180,120,*,270" MinHeight="{Binding Height}">
+                    <TextBlock Text="{Binding Level}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,2,6,0" />
+                    <m:ColumnStackView Grid.Column="1" Row="{Binding}" />
+                    <m:ConcreteSectionView Grid.Column="2" Column="{Binding Section}" Margin="4" />
+                    <Border Grid.Column="3" Grid.ColumnSpan="2" BorderBrush="{DynamicResource R.Line}" BorderThickness="0,1,0,0" />
+                    <StackPanel Grid.Column="3" Spacing="3" Margin="8,6,8,8">
+                      <TextBlock Text="{Binding Joint}" IsVisible="{Binding JointChanges}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Joint}" IsVisible="{Binding !JointChanges}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Shape}" FontSize="12.5" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Bars}" FontSize="12.5" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Stirrups}" FontSize="12.5" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Failures}" IsVisible="{Binding HasFailures}" Foreground="{DynamicResource R.Danger}" FontSize="12" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="4" Spacing="3" Margin="0,6,0,8" IsVisible="{Binding IsLift}">
+                      <StackPanel Spacing="3" IsVisible="{Binding HasChart}">
+                        <TextBlock Text="{Binding ResistanceText}" FontSize="12.5" />
+                        <ProgressBar Value="{Binding Resistance}" Maximum="100" Height="8" MinWidth="0" Foreground="{Binding Overloaded, Converter={x:Static m:ColumnStackView.MeterBrush}}" />
+                        <TextBlock Text="{Binding SteelText}" FontSize="12.5" Margin="0,4,0,0" />
+                        <ProgressBar Value="{Binding Steel}" Maximum="100" Height="8" MinWidth="0" Foreground="{Binding ShortOfSteel, Converter={x:Static m:ColumnStackView.MeterBrush}}" />
+                        <TextBlock Text="{Binding Governs}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+                      </StackPanel>
+                      <Button Content="{l:Tr concreteStack.edit}" Margin="0,4,0,0"
+                              Command="{Binding $parent[m:ConcreteModuleView].((m:ConcreteModuleViewModel)DataContext).EditLiftCommand}" CommandParameter="{Binding}" />
+                    </StackPanel>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </DockPanel>
       </Grid>
     </TabItem>
 
