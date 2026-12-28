@@ -38,8 +38,13 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         return MemberChecksRunner.Each(model, memberIds, cancellationToken, memberChecked, m => CheckMember(model, m, forces, ultimate) is var r && ClassNote(m.Material) is { } note
             ? r with { Notes = r.Notes.Append(note).ToList() }
-            : r);
+            : r, m => Turn(model, m));
     }
+
+    // Vez de cada peça: o pilar usa a armadura do lance de cima, a viga a dos pilares e a que passa por dentro no nó a das que a
+    // cruzam. Pilares de cima para baixo, vigas de fora e vigas de dentro.
+    private static double Turn(StructuralModel model, Member m) => !IsConcrete(m.Material) ? 0
+        : model.EffectiveDesign(m).Role == MemberRole.Column ? -1e9 - Math.Max(m.Start.Z, m.End.Z) : Inner(m) ? 1 : 0;
 
     /// <summary>Material de concreto: pelo tipo ou, sem tipo, pela classe Cxx no campo de classe ou no nome.</summary>
     public static bool IsConcrete(Material material) =>
@@ -444,7 +449,11 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var section = new RectangularColumnSection(b, h,
             [new(-x, -y, bottom / 3), new(0, -y, bottom / 3), new(x, -y, bottom / 3), new(-x, y, top / 3), new(0, y, top / 3), new(x, y, top / 3)], concrete);
         // Seção: compressão positiva, Mx positivo comprime a face de cima (o My positivo da viga, que traciona a de baixo).
-        return ObliqueCheck(stations.Select(s => (At: s, U: section.Utilization(-s.F.N, s.F.My, s.F.Mz))).MaxBy(t => t.U), bottom, top);
+        var worst = (At: stations[0], U: double.NegativeInfinity);
+        foreach (var s in stations)
+            if (!section.Below(-s.F.N, s.F.My, s.F.Mz, worst.U) && section.Utilization(-s.F.N, s.F.My, s.F.Mz) is var u && u > worst.U)
+                worst = (s, u);
+        return ObliqueCheck(worst, bottom, top);
     }
 
     /// <summary>
@@ -1061,6 +1070,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         MemberCheck? worst = null;
         double? worstSteel = null;
+        (double Area, RectangularColumnSection Section)? screen = null;
         var least = 0.0;
         var demands = new List<(string Combination, double Nd, Func<double, IReadOnlyList<ReinforcingBar>?, (double Y, double Z)[]?> Moments)>();
         var notes = new List<CriteriaIssue>();
@@ -1131,10 +1141,17 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var asMin = nd > 0 ? ColumnDetailing.MinimumSteel(nd, ac) : 0.004 * ac;
             demands.Add((combination, nd, moments));
             least = Math.Max(least, asMin);
-            // Triagem com 8 e 24 direções (subconjuntos das 72): o polígono fica por dentro, então passar nela garante passar com 72.
-            if (worstSteel is { } known && asMin <= known
-                && (Passes(b, h, edge, nd, moments, concrete, known, 8, circle) || Passes(b, h, edge, nd, moments, concrete, known, 24, circle)))
-                continue;
+            // Triagem na seção com a armadura já achada, a mesma para todas as combinações (as fatias dela ficam guardadas); depois
+            // com 8 e 24 direções (subconjuntos das 72): o polígono fica por dentro, então passar nela garante passar com 72.
+            if (worstSteel is { } known && asMin <= known && moments(known, null) is { } acting)
+            {
+                if (screen?.Area != known)
+                    screen = (known, Section(b, h, edge, known, concrete, circle));
+                var section = screen.Value.Section;
+                if (acting.All(c => section.Below(nd, c.Y, c.Z, 1))
+                    || acting.All(c => section.Utilization(nd, c.Y, c.Z, 8) <= 1) || acting.All(c => section.Utilization(nd, c.Y, c.Z, 24) <= 1))
+                    continue;
+            }
             var required = RequiredSteel(b, h, edge, nd, moments, concrete, out var reached, circle);
             var asReq = Math.Max(required, asMin);
             var u = reached ? asReq / (0.04 * ac) : double.PositiveInfinity;
@@ -1211,7 +1228,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 catch (ArgumentException) { return null; }
             }
 
-            // Só a pior interessa: com 8 direções (dentro das 72, polígono por dentro) o caso que já fica abaixo dela não precisa da conta inteira.
+            // Só a pior interessa: o caso que com certeza fica abaixo dela não precisa da conta inteira.
             (string Combination, double U) Effort(double area, RectangularColumnSection section, IReadOnlyList<ReinforcingBar>? bars)
             {
                 var (worstName, most) = (demands[0].Combination, double.NegativeInfinity);
@@ -1223,7 +1240,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     else
                         foreach (var (y, z) in cases)
                             foreach (var (sy, sz) in section.Senses)
-                                if (section.Utilization(d.Nd, sy * y, sz * z, 8) > Math.Max(u, most))
+                                if (!section.Below(d.Nd, sy * y, sz * z, Math.Max(u, most)))
                                     u = Math.Max(u, section.Utilization(d.Nd, sy * y, sz * z));
                     if (u > most)
                         (worstName, most) = (d.Combination, u);

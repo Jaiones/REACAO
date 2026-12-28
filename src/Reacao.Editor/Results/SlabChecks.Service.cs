@@ -429,26 +429,28 @@ public static partial class SlabChecks
     /// </summary>
     internal static Func<int, double?> BeamCorrections(StructuralModel document, ResultSet set, ResultDesignForces? forces, bool immediate = false)
     {
-        var cache = new Dictionary<int, double?>();
-        return id =>
+        // No primeiro pedido, todas as barras de concreto em paralelo: uma viga por vez, com milhares de combinações, um núcleo só
+        // trabalhava. São as mesmas da verificação das barras, que aproveita os pilares e o detalhamento guardados aqui.
+        var beams = new Lazy<Dictionary<int, double?>>(() =>
         {
-            if (cache.TryGetValue(id, out var known))
-                return known;
-            double? ratio = null;
-            try
-            {
-                forces ??= new ResultDesignForces(set);
-                var trail = new ConcreteMemberDesigner().Check(document, forces, [id]).FirstOrDefault()?.Checks.FirstOrDefault(c => c.Id == "FLECHA")?.Trail;
-                var symbols = trail is null ? [] : Flatten(trail).SelectMany(t => t.Symbols).ToList();
-                if (symbols.FirstOrDefault(x => x.Name == "δel")?.Value is > 0 and var el && symbols.FirstOrDefault(x => x.Name == "δ")?.Value is { } total)
-                    ratio = total / el / (immediate ? 1 + (symbols.FirstOrDefault(x => x.Name == "αf")?.Value ?? 0) : 1);
-            }
-            catch (Exception e) when (e is ArgumentException or KeyNotFoundException or InvalidOperationException)
-            {
-            }
+            forces ??= new ResultDesignForces(set);
+            var ids = document.Members.Where(m => ConcreteMemberDesigner.IsConcrete(m.Material)).Select(m => m.Id).ToList();
+            try { return Ratios(ids); }
+            // Uma barra que a verificação não aceita não tira a correção das outras.
+            catch (Exception e) when (Refused(e)) { return ids.SelectMany(id => { try { return Ratios([id]); } catch (Exception x) when (Refused(x)) { return []; } }).ToDictionary(); }
+        });
+        return id => beams.Value.GetValueOrDefault(id);
 
-            return cache[id] = ratio;
-        };
+        static bool Refused(Exception e) => e is ArgumentException or KeyNotFoundException or InvalidOperationException
+            || e is AggregateException all && all.InnerExceptions.All(Refused);
+
+        Dictionary<int, double?> Ratios(IReadOnlyList<int> ids) => new ConcreteMemberDesigner().Check(document, forces!, ids).ToDictionary(r => r.MemberId, r =>
+        {
+            var trail = r.Checks.FirstOrDefault(c => c.Id == "FLECHA")?.Trail;
+            var symbols = trail is null ? [] : Flatten(trail).SelectMany(t => t.Symbols).ToList();
+            return symbols.FirstOrDefault(x => x.Name == "δel")?.Value is > 0 and var el && symbols.FirstOrDefault(x => x.Name == "δ")?.Value is { } total
+                ? total / el / (immediate ? 1 + (symbols.FirstOrDefault(x => x.Name == "αf")?.Value ?? 0) : 1) : (double?)null;
+        });
 
         static IEnumerable<Reacao.Codes.Trail.CalcStep> Flatten(Reacao.Codes.Trail.CalcStep step) => step.Steps.SelectMany(Flatten).Prepend(step);
     }

@@ -307,9 +307,9 @@ public sealed class RectangularColumnSection
         var m = Math.Sqrt(mxd * mxd + myd * myd);
         if (m < 1e-9)
             return nd >= 0 ? nd / MaxCompression : nd / MaxTension;
-        if (EdgeAcross(nd, mxd / m, myd / m, directions) is { } edge)
+        if (EdgeAcross(RingAt(nd), mxd / m, myd / m, directions) is { } edge)
             return m / edge;
-        var points = Enumerable.Range(0, directions).Select(i => Vertex(nd, i, directions)).OfType<(double Mx, double My)>().ToList();
+        var points = Enumerable.Range(0, directions).Select(i => Vertex(RingAt(nd), i, directions)).OfType<(double Mx, double My)>().ToList();
         if (points.Count < 3) return double.PositiveInfinity;
 
         // Raio da origem na direção da solicitação cortando a envoltória (convexa).
@@ -329,25 +329,51 @@ public sealed class RectangularColumnSection
         return reach > 0 ? m / reach : double.PositiveInfinity;
     }
 
+    // Fatias da envoltória em 64 normais fixas, com os vértices guardados: entre duas delas a superfície fica por fora da reta.
+    private const int Slices = 64;
+    private readonly Ring?[] _slices = new Ring?[Slices + 1];
+    private double[]? _range; // tração máxima e passo entre as fatias
+
+    /// <summary>
+    /// A solicitação com certeza aproveita a seção menos que <paramref name="utilization"/>: entre milhares de combinações, só as
+    /// que podem ser a pior pagam a conta inteira. A resistência interpolada entre duas normais vizinhas fica por dentro da
+    /// superfície (convexa), e ainda se desconta 2 %. Falso quando não dá para garantir.
+    /// </summary>
+    public bool Below(double nd, double mxd, double myd, double utilization)
+    {
+        var m = Math.Sqrt(mxd * mxd + myd * myd);
+        if (m < 1e-9 || !(utilization > 0)) return false;
+        _range ??= [MaxTension, (MaxCompression - MaxTension) / Slices];
+        var (low, step) = (_range[0], _range[1]);
+        var at = (nd - low) / step;
+        // Perto da tração e da compressão máximas a envoltória fecha: vale a conta inteira.
+        if (!(at >= 1 && at < Slices - 1)) return false;
+        var k = (int)at;
+        double? Reach(int i) => EdgeAcross(_slices[i] ??= new Ring(low + i * step, new Corner?[72]), mxd / m, myd / m, 72);
+        return Reach(k) is { } p && Reach(k + 1) is { } q && m < 0.98 * utilization * (p + (at - k) * (q - p));
+    }
+
     // Vértices da envoltória sob a última normal: os casos de momento de uma combinação, nos dois sentidos, usam os mesmos.
     private sealed record Corner((double Mx, double My)? Moments);
     private sealed record Ring(double Nd, Corner?[] Corners);
     private Ring? _ring;
 
-    private (double Mx, double My)? Vertex(double nd, int i, int directions)
+    private Ring RingAt(double nd) => _ring is { } ring && ring.Nd == nd ? ring : _ring = new Ring(nd, new Corner?[72]);
+
+    private (double Mx, double My)? Vertex(Ring ring, int i, int directions)
     {
+        var nd = ring.Nd;
         if (72 % directions != 0) return Resistance(nd, 2 * Math.PI * i / directions);
         var k = (i * (72 / directions) % 72 + 72) % 72;
-        if (_ring is not { } ring || ring.Nd != nd) _ring = ring = new Ring(nd, new Corner?[72]);
         return (ring.Corners[k] ??= new Corner(Resistance(nd, 2 * Math.PI * k / 72))).Moments;
     }
 
     // Momento resistente na direção (ex, ey), só com os vértices em volta dela: o ponto da envoltória com a face
     // comprimida em θ anda no mesmo sentido de θ e fica a menos de 90° dele, então a aresta sai por bissecção (umas 8
     // direções em vez de 72). Nulo quando os vértices não cercam a direção (perto da capacidade axial): vale a varredura.
-    private double? EdgeAcross(double nd, double ex, double ey, int directions)
+    private double? EdgeAcross(Ring ring, double ex, double ey, int directions)
     {
-        (double Mx, double My)? At(int i) => Vertex(nd, i, directions);
+        (double Mx, double My)? At(int i) => Vertex(ring, i, directions);
         double Side((double Mx, double My) p) => ey * p.Mx - ex * p.My;  // < 0 antes da direção, > 0 depois
         var middle = Math.Atan2(ex, ey) * directions / (2 * Math.PI);
         var (lo, hi) = ((int)Math.Ceiling(middle - directions / 4.0), (int)Math.Floor(middle + directions / 4.0));

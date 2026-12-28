@@ -429,14 +429,14 @@ public static partial class SlabChecks
         var count = ribIds?.Count ?? 0;
         if (count > 0)
         {
-            foreach (var id in ribIds!)
-            {
-                foreach (var c in ultimate)
-                {
-                    foreach (var f in forces.Stations(id, c))
-                        (mPos, mNeg, v) = (Math.Max(mPos, topping * f.My), Math.Min(mNeg, topping * f.My), Math.Max(v, topping * Math.Abs(f.Vz)));
-                }
-            }
+            foreach (var rib in ribIds!.AsParallel().Select(id =>
+                     {
+                         var (pos, neg, shear) = (0.0, 0.0, 0.0);
+                         foreach (var f in ultimate.SelectMany(c => forces.Stations(id, c)))
+                             (pos, neg, shear) = (Math.Max(pos, topping * f.My), Math.Min(neg, topping * f.My), Math.Max(shear, topping * Math.Abs(f.Vz)));
+                         return (Pos: pos, Neg: neg, Shear: shear);
+                     }))
+                (mPos, mNeg, v) = (Math.Max(mPos, rib.Pos), Math.Min(mNeg, rib.Neg), Math.Max(v, rib.Shear));
         }
         else
         {

@@ -286,8 +286,7 @@ public sealed partial class ConcreteMemberDesigner
         void Untangle(List<RunBar> placed, List<RunBar> done, int patience, double heat = 0, int seed = 1)
         {
             List<RunBar> all = [.. placed, .. done];
-            List<double> Costs() => [.. placed.Select(r => Cost(r, r.Bar.Y, r.Bar.Depth, all))];
-            var (random, costs, stuck) = (new Random(seed), Costs(), 0);
+            var (random, costs, stuck) = (new Random(seed), placed.Select(r => Cost(r, r.Bar.Y, r.Bar.Depth, all)).ToList(), 0);
             List<(RunBar Run, double Y, double Depth, int Layer, double From, double To)> Snapshot(IEnumerable<RunBar> bars) =>
                 [.. bars.Select(r => (r, r.Bar.Y, r.Bar.Depth, r.Bar.Layer, r.Bar.RetreatFrom, r.Bar.RetreatTo))];
             static void Restore(List<(RunBar Run, double Y, double Depth, int Layer, double From, double To)> state)
@@ -309,13 +308,18 @@ public sealed partial class ConcreteMemberDesigner
                 var moved = placed.Where(o => o != one && Near(o, one)).OrderBy(_ => random.Next()).Take(random.Next(1, 6)).Append(one).OrderBy(_ => random.Next()).ToList();
                 var before = Snapshot(moved);
                 var others = all.Except(moved).ToList();
+                // O custo de uma barra só muda se ela saiu do lugar ou se uma das que saíram entra na conta dela (Cost), antes ou depois:
+                // lado a lado, no caminho das laterais de torção (Tall), na área do mesmo vão (Short) ou nos cantos dele (Corners).
+                bool Touches(RunBar r) => moved.Any(o => o == r || Near(o, r) || Tall(o) && Tall(r)
+                    || r.Bar.Spans.Any(id => o.Bar.Spans.Contains(id) || extent[id] is var (from, to) && o.S0 < to && o.S1 > from));
+                var touched = placed.Select(Touches).ToList();
                 foreach (var bar in moved)
                 {
                     Place(bar, others);
                     others.Add(bar);
                 }
 
-                var now = Costs();
+                var now = placed.Select((r, i) => touched[i] || Touches(r) ? Cost(r, r.Bar.Y, r.Bar.Depth, all) : costs[i]).ToList();
                 if (now.Sum() > costs.Sum() + 1e-9 - heat * Math.Log(Math.Max(random.NextDouble(), 1e-9)))
                 {
                     Restore(before);
@@ -390,6 +394,7 @@ public sealed partial class ConcreteMemberDesigner
             depths.AddRange(Across(r).SelectMany(c => new[] { c.A.Z, c.B.Z }.Select(cz => r.Up * (cz - r.Z0) + (bar.Phi + c.Phi) / 2)).Where(d => d > r.IdealDepth && d < r.IdealDepth + 2 * bar.Pitch));
             depths = [.. depths.DistinctBy(d => Math.Round(d, 4)).Order()];
             var best = (Cost: double.MaxValue, Y: bar.Y, Depth: bar.Depth, Retreat: (0.0, 0.0));
+            var ys = new List<double>();
             foreach (var retreat in Retreats(r))
             foreach (var depth in depths)
             {
@@ -398,13 +403,29 @@ public sealed partial class ConcreteMemberDesigner
                     continue;
                 // O custo só muda de rumo na posição da grade, nas laterais e onde a barra encosta em outra ou fica à folga dela.
                 var z = r.At(0, depth).Z;
-                var ys = new List<double> { r.IdealY, bar.Low, bar.High };
+                ys.Clear();
+                Try(r.IdealY);
+                Try(bar.Low);
+                Try(bar.High);
+                void Try(double y)
+                {
+                    if (y >= bar.Low - 1e-9 && y <= bar.High + 1e-9)
+                        ys.Add(y);
+                }
+
                 void Beside(double y, double phi, double away)
                 {
                     var reach = (bar.Phi + phi) / 2;
-                    foreach (var d in new[] { reach, reach + ClearNeed(bar.Phi, phi, vertical: false, aggregate) })
-                        if (d * d - away * away is >= 0 and var square)
-                            ys.AddRange([r.Side * (y - r.Y0) - Math.Sqrt(square), r.Side * (y - r.Y0) + Math.Sqrt(square)]);
+                    At(reach);
+                    At(reach + ClearNeed(bar.Phi, phi, vertical: false, aggregate));
+
+                    void At(double d)
+                    {
+                        if (!(d * d - away * away is >= 0 and var square))
+                            return;
+                        Try(r.Side * (y - r.Y0) - Math.Sqrt(square));
+                        Try(r.Side * (y - r.Y0) + Math.Sqrt(square));
+                    }
                 }
 
                 foreach (var o in near)
@@ -437,7 +458,7 @@ public sealed partial class ConcreteMemberDesigner
                         Beside(c.A.Y, c.Phi, 0);
                 }
 
-                foreach (var y in ys.Where(y => y >= bar.Low - 1e-9 && y <= bar.High + 1e-9).DistinctBy(y => Math.Round(y, 5)).OrderBy(y => Math.Abs(y - r.IdealY)))
+                foreach (var y in ys.DistinctBy(y => Math.Round(y, 5)).OrderBy(y => Math.Abs(y - r.IdealY)))
                 {
                     if (Leaving(r, y, depth) >= best.Cost)
                         break;
@@ -547,7 +568,7 @@ public sealed partial class ConcreteMemberDesigner
             bool Blocks(double phi, double leg, double y) => Math.Abs(y - leg) < (phi + SideBar) / 2 - 5e-4;
             if (Tall(r) && sideways.Any(f => f.Any(y => Blocks(r.Bar.Phi, at.Y, y)) && f.All(y => Blocks(r.Bar.Phi, at.Y, y) || others.Any(o => o != r && Tall(o) && Blocks(o.Bar.Phi, o.Seat.Y, y)))))
                 cost += Tight;
-            return cost + Short(r, y, depth, others);
+            return cost >= limit ? cost : cost + Short(r, y, depth, others);
         }
 
         // Barra com perna que desce pelas alturas das laterais.
@@ -588,17 +609,28 @@ public sealed partial class ConcreteMemberDesigner
         double Corners(int id, RunBar r, double y, double depth, List<RunBar> others)
         {
             var (from, to) = extent[id];
-            var here = others.Where(o => o != r && o.Up == r.Up && o.S0 < to && o.S1 > from).Select(o => (Run: o, o.Seat.Y, o.Bar.Depth)).Append((Run: r, r.At(y, depth).Y, Depth: depth)).ToList();
             var (a, b) = corner[(id, r.Bar.Bottom)];
+            var own = r.At(y, depth).Y;
             var cost = 0.0;
             for (var k = 1; k <= 5; k++)
             {
                 var s = from + (to - from) * k / 6;
-                foreach (var side in new[] { a, b })
+                // Distância da barra mais próxima a cada canto; sem barra nenhuma na seção, 1 m.
+                var (offA, offB) = (double.PositiveInfinity, double.PositiveInfinity);
+                foreach (var o in others)
+                    if (o != r && o.Up == r.Up)
+                        Seen(o, o.Bar.Depth, o.Seat.Y);
+                Seen(r, depth, own);
+                cost += Empty(offA);
+                cost += Empty(offB);
+
+                void Seen(RunBar o, double at, double where)
                 {
-                    var off = here.Where(h => h.Run.S0 < s && h.Run.S1 > s && h.Depth < h.Run.IdealDepth + CornerReach).Select(h => Math.Abs(h.Y - side)).DefaultIfEmpty(1).Min();
-                    cost += Corner / 5 * Math.Clamp((off - Math.Min(CornerReach, 0.35 * Math.Abs(b - a))) / 0.02, 0, 4);
+                    if (o.S0 < s && o.S1 > s && at < o.IdealDepth + CornerReach)
+                        (offA, offB) = (Math.Min(offA, Math.Abs(where - a)), Math.Min(offB, Math.Abs(where - b)));
                 }
+
+                double Empty(double off) => Corner / 5 * Math.Clamp(((double.IsInfinity(off) ? 1 : off) - Math.Min(CornerReach, 0.35 * Math.Abs(b - a))) / 0.02, 0, 4);
             }
 
             return cost;

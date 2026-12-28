@@ -834,6 +834,59 @@ public sealed class AnalysisResult : IResultState
         return (e.FxI + b[0], e.FyI + b[1], e.FzI + b[2], e.MxI + b[3], e.MyI + x * e.FzI + b[4], e.MzI - x * e.FyI + b[5]);
     }
 
+    /// <summary>
+    /// Momentos de 1ª ordem (convenção de <see cref="FirstOrder"/>) em seções igualmente espaçadas. Entre duas mudanças do
+    /// carregamento a carga é linear e o momento, um polinômio de 3º grau: bastam quatro seções, e não todas.
+    /// </summary>
+    internal void FirstOrderMoments(int memberId, double length, double[] my, double[] mz)
+    {
+        var n = my.Length - 1;
+        void Direct(int k)
+        {
+            var f = FirstOrder(memberId, length * k / n);
+            (my[k], mz[k]) = (f.My, f.Mz);
+        }
+
+        Direct(0);
+        double[] cuts = [.. Breakpoints(memberId).Where(b => b > 0 && b < length).Distinct().Order(), length];
+        Span<double> t = stackalloc double[4], y = stackalloc double[4], z = stackalloc double[4];
+        var (next, from) = (1, 0.0);
+        foreach (var to in cuts)
+        {
+            // A seção sobre uma carga concentrada fica com o valor de antes dela: é do trecho da esquerda.
+            var last = to == length ? n : next - 1;
+            while (last < n && length * (last + 1) / n <= to)
+                last++;
+            if (last - next < 4)
+            {
+                for (; next <= last; next++)
+                    Direct(next);
+            }
+            else
+            {
+                for (var i = 0; i < 4; i++)
+                {
+                    t[i] = 0.05 + 0.3 * i;
+                    var f = FirstOrder(memberId, from + t[i] * (to - from));
+                    (y[i], z[i]) = (f.My, f.Mz);
+                }
+
+                // Diferenças divididas de Newton.
+                for (var order = 1; order < 4; order++)
+                    for (var i = 3; i >= order; i--)
+                        (y[i], z[i]) = ((y[i] - y[i - 1]) / (t[i] - t[i - order]), (z[i] - z[i - 1]) / (t[i] - t[i - order]));
+                for (; next <= last; next++)
+                {
+                    var s = (length * next / n - from) / (to - from);
+                    my[next] = y[0] + (s - t[0]) * (y[1] + (s - t[1]) * (y[2] + (s - t[2]) * y[3]));
+                    mz[next] = z[0] + (s - t[0]) * (z[1] + (s - t[1]) * (z[2] + (s - t[2]) * z[3]));
+                }
+            }
+
+            from = to;
+        }
+    }
+
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, SpanShape?> _spanShapes = new();
 
     /// <summary>
@@ -878,7 +931,7 @@ public sealed class AnalysisResult : IResultState
             return cached;
         }
 
-        var solved = SpanShape.Solve(m, second, x => FirstOrder(memberId, x));
+        var solved = SpanShape.Solve(m, second, (my, mz) => FirstOrderMoments(memberId, m.Length, my, mz));
         // Depois do teto, só o recente da thread; resultado descartado devolve as vagas (finalizador do ShapeLease).
         if (Interlocked.Increment(ref _storedShapes) <= MaxStoredShapes)
         {
@@ -927,7 +980,7 @@ public sealed class AnalysisResult : IResultState
 
         public static SpanShape? Solve(
             Member m, (double Axial, double[] Ends) second,
-            Func<double, (double Fx, double Fy, double Fz, double Mx, double My, double Mz)> firstOrder)
+            Action<double[], double[]> firstOrder)
         {
             if (m.Behavior != MemberBehavior.Frame || second.Axial == 0)
             {
@@ -958,17 +1011,18 @@ public sealed class AnalysisResult : IResultState
                 {
                     return null;
                 }
-
-                var f = firstOrder(k * h);
-                (my1[k], mz1[k]) = (f.My, f.Mz);
             }
+
+            firstOrder(my1, mz1);
 
             // Extremidades: δ(0) = 0 e δ(L) = deslocamento relativo da extremidade final (o mesmo da cúbica).
             var (vEnd, wEnd) = Deflection(second.Ends, length, length);
             var n = second.Axial;
             // Convenção de InternalForces: w″ = My/EIy e v″ = Mz/EIz, com My = my₁ + N·w e Mz = −(mz₁ − N·v).
             var w = BeamColumn(eiy, n, my1, wEnd, h);
-            var v = BeamColumn(eiz, n, mz1.Select(x => -x).ToArray(), vEnd, h);
+            for (var k = 0; k <= Intervals; k++)
+                mz1[k] = -mz1[k];
+            var v = BeamColumn(eiz, n, mz1, vEnd, h);
             return w is null || v is null ? null : new SpanShape(v, w, h);
         }
 
@@ -979,23 +1033,19 @@ public sealed class AnalysisResult : IResultState
         private static double[]? BeamColumn(double[] ei, double n, double[] m1, double end, double h)
         {
             var size = Intervals - 1;
-            var diagonal = new double[size];
-            var upper = new double[size];
-            var lower = new double[size];
-            var rhs = new double[size];
+            Span<double> diagonal = stackalloc double[size], upper = stackalloc double[size], rhs = stackalloc double[size];
             for (var i = 0; i < size; i++)
             {
                 var k = i + 1;
                 var c = ei[k] / (h * h);
                 diagonal[i] = -2 * c - n;
                 upper[i] = c;
-                lower[i] = c;
                 rhs[i] = m1[k] - (k == Intervals - 1 ? c * end : 0);
             }
 
             for (var i = 1; i < size; i++)
             {
-                var factor = lower[i] / diagonal[i - 1];
+                var factor = upper[i] / diagonal[i - 1];
                 diagonal[i] -= factor * upper[i - 1];
                 rhs[i] -= factor * rhs[i - 1];
             }

@@ -192,6 +192,15 @@ public sealed partial class ConcreteMemberDesigner
 
     private static IReadOnlyList<SpacingIssue> SpacingIssues(StructuralModel model, IDesignForces forces, List<Member> members, CancellationToken cancellationToken)
     {
+        // Antes, cada corrida de vigas uma vez só, as mais compridas primeiro: várias threads pedindo a mesma corrida esperavam por ela.
+        var runs = members.Where(m => model.EffectiveDesign(m).Role != MemberRole.Column).Select(m => (Member: m, Run: RunMembers(model, m, anyWidth: true)))
+            .DistinctBy(x => x.Run.Min()).OrderBy(x => Turn(model, x.Member)).ThenByDescending(x => x.Run.Count()).Select(x => x.Member).ToList();
+        System.Collections.Concurrent.Partitioner.Create(runs, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering)
+            .AsParallel().WithCancellation(cancellationToken).ForAll(m =>
+            {
+                try { BeamRebars(model, m.Id, forces); }
+                catch (ArgumentException) { } // sai recusada abaixo
+            });
         var segs = members.AsParallel().AsOrdered().WithCancellation(cancellationToken).SelectMany(m =>
         {
             var column = model.EffectiveDesign(m).Role == MemberRole.Column;
