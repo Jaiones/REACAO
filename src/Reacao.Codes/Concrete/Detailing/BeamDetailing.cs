@@ -68,8 +68,10 @@ public sealed record BeamDetailingResult(double Shift, IReadOnlyList<DetailedBar
 /// </summary>
 public sealed record Hairpin(bool AtStart, int Count, double Diameter, double Reach);
 
-/// <summary>Pilar (ou viga que apoia) no apoio extremo da viga, medido do nó ao longo do eixo dela: até a face de fora e até a de dentro (m); <paramref name="Beam"/> se é viga.</summary>
-public readonly record struct EndSupport(double Outer, double Inner, bool Beam = false)
+/// <summary>Pilar (ou viga que apoia) no apoio extremo da viga, medido do nó ao longo do eixo dela: até a face de fora e até a de dentro (m); <paramref name="Beam"/> se é viga.
+/// <paramref name="PastTop"/> e <paramref name="PastBottom"/>: quanto as barras de cima e de baixo podem seguir retas depois do nó, dentro
+/// da viga alinhada de outra seção (0 = não há, ou elas não cabem na gaiola dela).</summary>
+public readonly record struct EndSupport(double Outer, double Inner, bool Beam = false, double PastTop = 0, double PastBottom = 0)
 {
     /// <summary>Largura do apoio na direção da viga.</summary>
     public double Width => Outer + Inner;
@@ -142,6 +144,11 @@ public static class BeamDetailing
         var ends = new[] { (At: points[0], Support: startSupport), (At: points[^1], Support: endSupport) };
         // Grampos que completam a força num apoio com n barras do vão chegando a ele: Count 0 = não precisa, nulo = não dá. Vão
         // dentro do gancho das barras, com os ramos emendados no vão por 2·ℓb (9.5.2.2, todas as barras na mesma seção).
+        // Sem gancho nem grampo que baste, as barras seguem retas pela viga alinhada de outra seção (PastBottom): ℓb,nec com α = 1 da
+        // face de dentro, pelo pilar e além dele.
+        double Past((BeamEnvelopePoint At, EndSupport Support) e, int n) => Anchorage.Necessary(bottom.Diameter, concrete, Tie(e), n * bottom.Area / bottom.Count, AnchorageEnd.Straight, Fyk);
+        bool Passes((BeamEnvelopePoint At, EndSupport Support) e, int n) => e.Support is { Width: > 0, PastBottom: > 0 } && Pins(e, n, 0) is null
+            && n * bottom.Area / bottom.Count >= Tie(e) - 1e-12 && e.Support.Inner + e.Support.PastBottom >= Past(e, n) - 1e-9;
         (int Count, double Phi, double Held)? Pins((BeamEnvelopePoint At, EndSupport Support) e, int n, double spare)
         {
             double Sum(int k, double phi, double room) => Held(n * bottom.Area / bottom.Count, bottom.Diameter, room)
@@ -162,9 +169,13 @@ public static class BeamDetailing
         (toSupports, var spared, _) = (from spare in new[] { 0.02, 0 }
             from n in Enumerable.Range(toSupports, bottom.Count - toSupports + 1)
             let pins = ends.Select(e => Pins(e, n, spare)).ToList()
-            where pins.All(p => p is not null)
-            select (n, spare, Pins: pins.Sum(p => p!.Value.Count))).OrderBy(x => x.Pins > 0).FirstOrDefault((ends.Any(e => e.Support.Width > 0) ? bottom.Count : toSupports, 0, 0));
+            where pins.Zip(ends).All(p => p.First is not null || Passes(p.Second, n))
+            select (n, spare, Pins: pins.Sum(p => p?.Count ?? 0), Past: pins.Count(p => p is null))).OrderBy(x => x.Past).ThenBy(x => x.Pins > 0)
+            .Select(x => (x.n, x.spare, x.Pins)).FirstOrDefault((ends.Any(e => e.Support.Width > 0) ? bottom.Count : toSupports, 0, 0));
         bars.AddRange(Face(true, bottom, toSupports, x => Shifted(points, x, shift, p => p.MPositive)));
+        foreach (var e in ends)
+            if (Passes(e, toSupports))
+                RunPast(true, e.At == points[0], e.Support.PastBottom);
 
         // Face superior: negativas cortadas, duas corridas (porta-estribos); sem negativo, 2 φ 8 construtivas.
         var upper = top ?? new AdoptedBars(2, 0.008);
@@ -195,6 +206,15 @@ public static class BeamDetailing
             var leg = Math.Max(8 * upper.Diameter, lbTop - inside - arcTop);
             // Na viga que apoia não há concreto abaixo, como no pilar: desconta também a barra que cruza por cima e a meia barra da ponta.
             var legMost = Math.Max(legRoom - (support.Beam ? crossTop + upper.Diameter / 2 : 0), 8 * upper.Diameter);
+            // A dobra não basta e a viga alinhada de outra seção leva a barra: segue reta por ela (9.4.2.5, α = 1 da face de dentro).
+            if (leg > legMost + 1e-9 && support.PastTop > 0 && support.Inner + support.PastTop > inside + arcTop + legMost)
+            {
+                checks.Add(new("ANCORAGEM_APOIO_SUPERIOR", "Ancoragem das barras superiores que seguem retas pela viga alinhada de outra seção",
+                    "18.3.2.4.1 e 9.4.2.5", lbTop, support.Inner + support.PastTop, "m", support.Inner + support.PastTop >= lbTop - 1e-9));
+                RunPast(false, atStart, support.PastTop);
+                continue;
+            }
+
             checks.Add(new("ANCORAGEM_APOIO_SUPERIOR", "Ancoragem das barras superiores no apoio de extremidade (dobra e desce pelo nó)",
                 "18.3.2.4.1 e 9.4.2.5", lbTop, inside + arcTop + legMost, "m", leg <= legMost + 1e-9));
             // Sem altura para ela toda, a verificação acima reprova e a perna desenhada para no cobrimento de baixo.
@@ -219,6 +239,8 @@ public static class BeamDetailing
             var need = Math.Max(Anchorage.Necessary(bottom.Diameter, concrete, Tie(e), atSupport, AnchorageEnd.Hook, Fyk), Least(bottom.Diameter, concrete));
             if (e.Support.Width <= 0)
                 return (Need: need, Room: double.NaN);
+            if (Passes(e, toSupports))
+                return (Need: Past(e, toSupports), Room: e.Support.Inner + e.Support.PastBottom);
             var room = Room(e.Support);
             var pin = Pins(e, toSupports, spared) ?? default;
             if (pin.Count == 0)
@@ -259,6 +281,19 @@ public static class BeamDetailing
             Hairpins = hairpins,
             InnerStirrups = pairs.Count == 0 ? default : (pairs.Count, 2 * (pairs[0].To - pairs[0].From + sh) + 2 * Math.Max(5 * stirrups.Diameter, 0.05)),
         };
+
+        // As barras da face que chegam ao apoio perdem o gancho e entram ℓb na viga alinhada, ou até onde ela deixa.
+        void RunPast(bool isBottom, bool atStart, double past)
+        {
+            for (var i = 0; i < bars.Count; i++)
+                if (bars[i] is var bar && bar.Bottom == isBottom && (atStart ? bar.HookStart : bar.HookEnd))
+                {
+                    var reach = Math.Min(Anchorage.Basic(bar.Diameter, concrete, Fyk, goodBond: isBottom), past);
+                    var more = reach + (atStart ? bar.Start : length - bar.End) - HookExtra(bar.Diameter);
+                    bars[i] = atStart ? bar with { Start = -reach, HookStart = false, Length = bar.Length + more }
+                        : bar with { End = length + reach, HookEnd = false, Length = bar.Length + more };
+                }
+        }
 
         // Barras de uma face: as "full" primeiras vão de ponta a ponta; cada uma das outras cobre o trecho em que o
         // diagrama decalado passa da capacidade das que ficam, com ℓb e 10φ (Figura 18.3).

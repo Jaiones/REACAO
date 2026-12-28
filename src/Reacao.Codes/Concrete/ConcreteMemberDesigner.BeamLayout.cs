@@ -125,17 +125,22 @@ public sealed partial class ConcreteMemberDesigner
             .SelectMany(o => ColumnRebars(model, o.Id, forces)?.Bars.Where(r => r.Kind == RebarKind.Longitudinal) ?? [])
             .SelectMany(r => r.Points.Select(InRun).ToList() is var p ? p.Zip(p.Skip(1), (a, b) => (A: a, B: b, Phi: r.Diameter)) : []).ToList();
         var columns = segments.Where(c => Math.Abs(c.B.Z - c.A.Z) > 0.9 * (c.B - c.A).Length).Select(c => c.A.Z <= c.B.Z ? (Low: c.A, High: c.B, c.Phi) : (Low: c.B, High: c.A, c.Phi)).ToList();
+        var pillars = columns.ToList();
         var topBends = segments.Where(c => Math.Abs(c.B.X - c.A.X) > 0.999 * (c.B - c.A).Length).ToList();
 
-        // Barras já resolvidas das vigas que cruzam esta corrida por fora (CrossOffsets: passa por dentro a mais alinhada com Y).
+        // Barras já resolvidas das vigas que cruzam esta corrida por fora (CrossOffsets: passa por dentro a mais alinhada com Y), com a
+        // dobra em arco: a barra desta que passa rente à perna do gancho de lá entraria na curva dele.
         var others = model.Members.Where(o => !ids.Contains(o.Id) && members.Any(m => o.Start == m.Start || o.End == m.Start || o.Start == m.End || o.End == m.End)
                 && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Beam && !Inner(o)
                 && Math.Abs(Vector3.Dot((o.EndPoint - o.StartPoint).Normalized(), ex)) < 0.5)
             .SelectMany(o => RunMembers(model, o, anyWidth: true)).Distinct().ToList();
         var crossing = (members.Any(Inner) ? others : []).SelectMany(id => MainRebars(model, model.GetMember(id), forces))
-            .SelectMany(r => r.Points.Select(InRun).ToList() is var p ? p.Zip(p.Skip(1), (a, b) => (A: a, B: b, Phi: r.Diameter)) : []).ToList();
+            .SelectMany(r => Bent(r).Select(InRun).ToList() is var p ? p.Zip(p.Skip(1), (a, b) => (A: a, B: b, Phi: r.Diameter, Hit: Tight)) : []).ToList();
         columns.AddRange(crossing.Where(c => Math.Abs(c.B.Z - c.A.Z) > 0.9 * (c.B - c.A).Length).Select(c => c.A.Z <= c.B.Z ? (c.A, c.B, c.Phi) : (c.B, c.A, c.Phi)));
         crossing.RemoveAll(c => Math.Abs(c.B.Y - c.A.Y) < 0.9 * (c.B - c.A).Length);
+        // E as pernas deitadas do topo do pilar que atravessam a viga, no meio do caminho dos ganchos dela.
+        crossing.AddRange(segments.Where(c => Math.Abs(c.B.Z - c.A.Z) < 0.1 * (c.B - c.A).Length && Math.Abs(c.B.Y - c.A.Y) > 0.1 * (c.B - c.A).Length)
+            .Select(c => (c.A, c.B, c.Phi, TopLeg)));
 
         var bars = new List<RunBar>();
         // Por viga e face: área adotada e As pedida × d do detalhamento, para a conta do braço.
@@ -161,11 +166,19 @@ public sealed partial class ConcreteMemberDesigner
             }
         }
 
+        // Lugares (y) de cada lado em que uma barra lateral de torção de 8 mm passa entre as dos pilares, do estribo até 2,5 cm para
+        // dentro (NewSideRebars): a perna de cima que não deixa nenhum livre fecha o caminho dela.
+        var sideways = new[] { 0, 1 }.Select(_ => new List<double>()).ToArray();
+        if (members.Select(m => SavedBeamDetail(model, m.Id, forces)).FirstOrDefault(d => d?.Torsion.Side > 0) is { } twisted && bars.FirstOrDefault(r => SavedBeamDetail(model, r.Bar.Member.Id, forces) == twisted) is { } like)
+            foreach (var side in new[] { 0, 1 })
+                sideways[side].AddRange(Enumerable.Range(0, 11).Select(k => twisted.Cover + twisted.Stirrups.Diameter + SideBar / 2 + 0.0025 * k)
+                    .Select(y => like.At(side == 0 ? y : twisted.Width - y, 0).Y).Where(y => !pillars.Any(c => Math.Abs(c.Low.Y - y) < (SideBar + c.Phi) / 2 - 5e-4)));
+
         var aggregate = AggregateOf(model, first);
         var (stock, _) = BarLengthsOf(model, first);
         var result = new List<RunBar>();
         var beside = new Dictionary<RunBar, List<(Vector3 Low, Vector3 High, double Phi)>>(ReferenceEqualityComparer.Instance);
-        var across = new Dictionary<RunBar, List<(Vector3 A, Vector3 B, double Phi)>>(ReferenceEqualityComparer.Instance);
+        var across = new Dictionary<RunBar, List<(Vector3 A, Vector3 B, double Phi, double Hit)>>(ReferenceEqualityComparer.Instance);
         var lying = new Dictionary<RunBar, List<(Vector3 A, Vector3 B, double Phi)>>(ReferenceEqualityComparer.Instance);
         foreach (var face in bars.GroupBy(r => r.Up))
         {
@@ -199,7 +212,7 @@ public sealed partial class ConcreteMemberDesigner
         // As duas faces juntas: os ganchos de cima e de baixo dividem o mesmo pilar, e a de baixo se resolveu sem ver a de cima.
         // Insiste mais só onde sobra aperto que sai no aviso; cruzamento sem saída gastaria o tempo à toa.
         Untangle(result, [], 60);
-        for (var seed = 1; seed <= 2 && result.Any(r => result.Any(o => Squeezed(r, o))); seed++)
+        for (var seed = 1; seed <= 6 && result.Any(r => result.Any(o => Squeezed(r, o))); seed++)
             Untangle(result, [], 60, heat: 50, seed);
 
         return ids.ToDictionary(id => id, id => result.Where(r => r.Bar.Member.Id == id).Select(r => r.Bar).ToList());
@@ -324,7 +337,7 @@ public sealed partial class ConcreteMemberDesigner
         List<(Vector3 A, Vector3 B, double Phi)> Flats(RunBar r) => lying.TryGetValue(r, out var flats) ? flats
             : lying[r] = topBends.Where(c => Math.Max(c.A.X, c.B.X) > r.S0 - 0.1 && Math.Min(c.A.X, c.B.X) < r.S1 + 0.1).ToList();
 
-        List<(Vector3 A, Vector3 B, double Phi)> Across(RunBar r) => across.TryGetValue(r, out var list) ? list
+        List<(Vector3 A, Vector3 B, double Phi, double Hit)> Across(RunBar r) => across.TryGetValue(r, out var list) ? list
             : across[r] = crossing.Where(c => Math.Max(c.A.X, c.B.X) > r.S0 - 0.1 && Math.Min(c.A.X, c.B.X) < r.S1 + 0.1
                 && Math.Max(c.A.Y, c.B.Y) > Math.Min(r.At(r.Bar.Low, 0).Y, r.At(r.Bar.High, 0).Y) - 0.02 && Math.Min(c.A.Y, c.B.Y) < Math.Max(r.At(r.Bar.Low, 0).Y, r.At(r.Bar.High, 0).Y) + 0.02).ToList();
 
@@ -368,7 +381,7 @@ public sealed partial class ConcreteMemberDesigner
             depths.AddRange(near.Where(o => o.Up == r.Up).Select(o => r.Up * (o.Seat.Z - r.Z0) + (bar.Phi + o.Bar.Phi) / 2 + ClearNeed(bar.Phi, o.Bar.Phi, vertical: true, aggregate))
                 .Where(d => d > r.IdealDepth && d < depths[r.IdealLayer + 1] + bar.Pitch));
             // E logo abaixo de cada barra da viga que cruza.
-            depths.AddRange(Across(r).Select(c => r.Up * (c.A.Z - r.Z0) + (bar.Phi + c.Phi) / 2).Where(d => d > r.IdealDepth && d < r.IdealDepth + 2 * bar.Pitch));
+            depths.AddRange(Across(r).SelectMany(c => new[] { c.A.Z, c.B.Z }.Select(cz => r.Up * (cz - r.Z0) + (bar.Phi + c.Phi) / 2)).Where(d => d > r.IdealDepth && d < r.IdealDepth + 2 * bar.Pitch));
             depths = [.. depths.DistinctBy(d => Math.Round(d, 4)).Order()];
             var best = (Cost: double.MaxValue, Y: bar.Y, Depth: bar.Depth, Retreat: (0.0, 0.0));
             foreach (var retreat in Retreats(r))
@@ -396,6 +409,13 @@ public sealed partial class ConcreteMemberDesigner
                             Beside(o.Seat.Y, o.Bar.Phi, s - os);
                 }
 
+                if (Tall(r))
+                    foreach (var free in sideways.Where(f => f.Count > 0))
+                    {
+                        Beside(free[0], SideBar, 0);
+                        Beside(free[^1], SideBar, 0);
+                    }
+
                 foreach (var c in Posts(r))
                 {
                     Beside(Along(c.Low, c.High, z).Y, c.Phi, 0);
@@ -405,7 +425,11 @@ public sealed partial class ConcreteMemberDesigner
                 }
 
                 foreach (var c in Flats(r))
+                {
                     Beside(c.A.Y, c.Phi, c.A.Z - z);
+                    if (r.Legs.Length > 0)
+                        Beside(c.A.Y, c.Phi, 0);
+                }
 
                 foreach (var y in ys.Where(y => y >= bar.Low - 1e-9 && y <= bar.High + 1e-9).DistinctBy(y => Math.Round(y, 5)).OrderBy(y => Math.Abs(y - r.IdealY)))
                 {
@@ -473,11 +497,12 @@ public sealed partial class ConcreteMemberDesigner
                 var reach = (r.Bar.Phi + c.Phi) / 2 - 1e-4;
                 if (at.Y < Math.Min(c.A.Y, c.B.Y) - reach || at.Y > Math.Max(c.A.Y, c.B.Y) + reach)
                     continue;
-                if (Math.Abs(c.A.Z - at.Z) < reach && c.A.X > r.S0 && c.A.X < r.S1)
-                    cost += Tight;
+                var p = c.A + (c.B - c.A) * Math.Clamp((at.Y - c.A.Y) / (c.B.Y - c.A.Y), 0, 1);
+                if (Math.Abs(p.Z - at.Z) < reach && p.X > r.S0 && p.X < r.S1)
+                    cost += c.Hit;
                 foreach (var (s, length) in r.Legs)
-                    if (Math.Abs(c.A.X - s) < reach && c.A.Z > Math.Min(at.Z, at.Z + r.Up * length) && c.A.Z < Math.Max(at.Z, at.Z + r.Up * length))
-                        cost += Tight;
+                    if (Math.Abs(p.X - s) < reach && p.Z > Math.Min(at.Z, at.Z + r.Up * length) && p.Z < Math.Max(at.Z, at.Z + r.Up * length))
+                        cost += c.Hit;
             }
 
             foreach (var c in Flats(r))
@@ -486,6 +511,9 @@ public sealed partial class ConcreteMemberDesigner
                 if (along > 1e-6)
                     cost += Gap(Math.Sqrt((c.A.Y - at.Y) * (c.A.Y - at.Y) + (c.A.Z - at.Z) * (c.A.Z - at.Z)) - (r.Bar.Phi + c.Phi) / 2,
                         ClearNeed(r.Bar.Phi, c.Phi, vertical: false, aggregate), along, same: false);
+                foreach (var (s, length) in r.Legs)
+                    if (Crosses(s, at.Z, r.Up * length, Math.Min(c.A.X, c.B.X), Math.Max(c.A.X, c.B.X), c.A.Z) && Math.Abs(c.A.Y - at.Y) < (r.Bar.Phi + c.Phi) / 2 - 1e-4)
+                        cost += Tight;
             }
 
             foreach (var c in Posts(r))
@@ -509,8 +537,15 @@ public sealed partial class ConcreteMemberDesigner
                 }
             }
 
+            // A lateral é uma reta só: conta também as outras pernas do caminho dela.
+            bool Blocks(double phi, double leg, double y) => Math.Abs(y - leg) < (phi + SideBar) / 2 - 5e-4;
+            if (Tall(r) && sideways.Any(f => f.Any(y => Blocks(r.Bar.Phi, at.Y, y)) && f.All(y => Blocks(r.Bar.Phi, at.Y, y) || others.Any(o => o != r && Tall(o) && Blocks(o.Bar.Phi, o.Seat.Y, y)))))
+                cost += Tight;
             return cost + Short(r, depth, others);
         }
+
+        // Barra com perna que desce pelas alturas das laterais.
+        static bool Tall(RunBar r) => r.Legs.Any(l => l.Length > 0.20);
 
         // Barras que desceram tanto que a armadura da viga, no braço que sobrou, já não cobre a pedida: vale mais que qualquer aperto ou choque de barras, que se vê e se corrige na montagem.
         double Short(RunBar r, double depth, List<RunBar> others)
@@ -545,7 +580,7 @@ public sealed partial class ConcreteMemberDesigner
         {
             < -1e-4 => 10 * Tight,
             <= Contact - 1e-4 => same ? 2 * Tight : 0,
-            _ when clear < need - 5e-5 && along >= 0.1 - 1e-6 => Tight * (1 + (need - clear) / need),
+            _ when clear < need - 5e-5 && along >= 0.1 - 1e-6 => 3 * Tight * (1 + (need - clear) / need), // a norma cobra esta (18.3.2.2); o cruzamento se afasta na montagem
             _ => 0,
         };
 
@@ -558,7 +593,13 @@ public sealed partial class ConcreteMemberDesigner
     // Custo de um par abaixo da folga: acima de qualquer desvio da grade.
     private const double Tight = 100;
 
-    // Gancho perto demais da barra do pilar: vale mudar de lugar na largura, não apertar outra barra.
+    // Perna deitada do topo do pilar no caminho da barra: é a mais fácil de afastar na montagem, então só desempata.
+    private const double TopLeg = 5;
+
+    // Bitola de referência da lateral de torção ao guardar passagem para ela.
+    private const double SideBar = 0.008;
+
+    // Perna do gancho perto demais da barra do pilar: vale mudar de lugar na largura, não apertar outra barra.
     private const double Leg = 50;
 
     // Barras encostadas: até 2 mm entre faces (traspasse por contato).
@@ -656,6 +697,10 @@ public sealed partial class ConcreteMemberDesigner
             if (SavedBeamDetail(model, current.Id, forces) is not { } last)
                 return (length - c, false, 0, (0, 0, double.MaxValue));
             var first = node == current.Start;
+            // A última segue reta pela viga alinhada de outra seção: esta também.
+            var past = EndSupportOf(model, current, node, forces) is var at && bottom ? at.PastBottom : at.PastTop;
+            if (past > 0 && last.Result.Bars.Any(o => o.Bottom == bottom && (first ? !o.HookStart && o.Start < -1e-9 : !o.HookEnd && o.End > current.Length + 1e-9)))
+                return length + past >= lb ? null : (length + past, false, 0, (0, 0, double.MaxValue));
             var end = last.Result.Bars.Where(o => o.Bottom == bottom && (first ? o.HookStart : o.HookEnd))
                 .Select(o => (Reach: first ? length - o.Start : length + o.End - current.Length, Leg: first ? o.LegStart : o.LegEnd)).ToList();
             if (end.Count == 0)
@@ -753,8 +798,8 @@ public sealed partial class ConcreteMemberDesigner
                     {
                         var exact = barTo - barFrom + (hookFrom ? legFrom : 0) + (hookTo ? legTo : 0);
                         var more = Math.Ceiling(exact / lengthStep - 1e-6) * lengthStep - exact;
-                        var lowest = barFrom < 0 && neighbourStart is { } ns ? c - model.GetMember(ns).Length : c;
-                        var highest = m.Length - c + (barTo > m.Length && neighbourEnd is { } ne ? model.GetMember(ne).Length : 0);
+                        var lowest = barFrom < 0 && (neighbourStart ?? ContinuesAt(model, m, m.Start, anyWidth: true)) is { } ns ? c - model.GetMember(ns).Length : c;
+                        var highest = m.Length - c + (barTo > m.Length && (neighbourEnd ?? ContinuesAt(model, m, m.End, anyWidth: true)) is { } ne ? model.GetMember(ne).Length : 0);
                         if (exact + more <= stock + 1e-9)
                         {
                             if (!hookTo && barTo + more <= highest + 1e-9)

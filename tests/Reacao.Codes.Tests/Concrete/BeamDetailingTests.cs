@@ -662,7 +662,7 @@ public class ConcreteBeamDetailTests
     [Fact]
     public void SpacingOfOneBeamMatchesTheWholeModel()
     {
-        // Corrida 20 + 24 + 24 + 24 cm com 14 φ 20 em cima nas pontas: as barras da quarta viga atravessam a terceira,
+        // Corrida 20 + 24 + 24 + 24 cm com 24 φ 20 em cima nas pontas: as barras da quarta viga atravessam a terceira,
         // de 45 cm, e as da segunda e da terceira ficam apertadas. Os avisos pedidos viga a viga são os do modelo inteiro (NBR 6118:2023, 18.3.2.2).
         var m = new Reacao.Core.Model.StructuralModel();
         var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
@@ -672,7 +672,7 @@ public class ConcreteBeamDetailTests
         for (var i = 1; i < x.Length; i++)
             m.AddMember(new(i, m.GetNode(i), m.GetNode(i + 1), Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(i == 1 ? 0.20 : 0.24, 0.50)), concrete)
                 { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
-        m.Reinforcements = [.. new[] { 1, 4 }.Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Top = new Reacao.Core.Model.BarSet(14, 0.020) })];
+        m.Reinforcements = [.. new[] { 1, 4 }.Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Top = new Reacao.Core.Model.BarSet(24, 0.020) })];
         var forces = new SpanForces((_, _) => (20, -60), id => x[id] - x[id - 1]);
         var all = ConcreteMemberDesigner.SpacingIssues(m, forces);
         Assert.Contains(all, i => i.Member == 2 && i.OtherMember == 3);
@@ -1102,6 +1102,79 @@ public class ConcreteBeamDetailTests
         Assert.All(ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars.SelectMany(b => b.Points), p => Assert.InRange(p.X, -1e-9, 5 + 1e-9));
         Assert.All(ConcreteMemberDesigner.BeamRebars(m, 2, forces)!.Bars.SelectMany(b => b.Points), p => Assert.InRange(p.X, 5 - 1e-9, 10 + 1e-9));
         Assert.DoesNotContain(ConcreteMemberDesigner.SpacingIssues(m, forces), i => i.Member != i.OtherMember);
+    }
+
+    [Fact]
+    public void Bars_pass_outside_the_hook_bend_of_the_crossing_beam()
+    {
+        // Vigas 15 × 40 no mesmo nível: a de X termina num pilar 15 × 15, e a de Y passa por ele. A barra de canto da de Y, um φ acima
+        // da de X, ficava encostada na perna do gancho dela, dentro da curva de raio 2,5 φ (NBR 6118:2023, Tabela 9.1): 3,7 mm com φ 8.
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
+        foreach (var (i, x, y) in new[] { (1, 0.0, 0.0), (2, 4, 0), (3, 0, -4), (4, 0, 4) })
+        {
+            m.AddNode(i, x, y, 0);
+            m.AddNode(10 + i, x, y, 3);
+            m.AddMember(new(10 + i, m.GetNode(i), m.GetNode(10 + i), Rect(0.15, 0.15), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+        }
+
+        foreach (var (id, a, b) in new[] { (1, 11, 12), (2, 13, 11), (3, 11, 14) })
+            m.AddMember(new(id, m.GetNode(a), m.GetNode(b), Rect(0.15, 0.40), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        m.Reinforcements = [.. Enumerable.Range(1, 3).Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Bottom = new(2, 0.008), Top = new(2, 0.008) })];
+        var forces = new SpanForces((id, x) => id < 10 ? (10 - 5 * x, 10 * x - 2.5 * x * x - 5) : (0, 0), id => id < 10 ? 4 : 3);
+        Assert.DoesNotContain(ConcreteMemberDesigner.BarClashes(m, forces), c => c.OtherMember < 10);
+        Assert.Empty(ConcreteMemberDesigner.SpacingIssues(m, forces));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(0.03)] // faces de fora alinhadas
+    public void Bars_of_the_narrower_beam_run_straight_into_the_wider_one_when_the_hook_is_not_enough(double shift)
+    {
+        // Viga 14 × 35 que segue numa 20 × 50, topos no mesmo nível, com um pilar de 20 cm entre as duas. No pilar a barra de cima
+        // tem 0,20 − 0,03 − φ e a perna do gancho, que não chegam a ℓb,nec (NBR 6118:2023, 9.4.2.5); reta, da face de dentro, ela
+        // tem o vão todo da vizinha, e o canto dela cabe na gaiola de 20 cm. As da mais larga continuam parando no pilar.
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
+        for (var i = 0; i < 3; i++)
+        {
+            m.AddNode(1 + i, 4 * i, 0, 0);
+            m.AddNode(11 + i, 4 * i, 0, 3);
+            m.AddMember(new(10 + i, m.GetNode(1 + i), m.GetNode(11 + i), Rect(0.20, 0.20), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+        }
+
+        Reacao.Core.Model.Member Beam(int id, double b, double h, double y) => new(id, m.GetNode(10 + id), m.GetNode(11 + id), Rect(b, h), concrete)
+        {
+            Design = new() { Role = Reacao.Core.Model.MemberRole.Beam },
+            Placement = new() { Point = Reacao.Core.Model.InsertionPoint.TopCenter, GlobalOffsetAtStart = new(0, y, 0), GlobalOffsetAtEnd = new(0, y, 0) },
+        };
+        m.AddMember(Beam(1, 0.14, 0.35, shift));
+        m.AddMember(Beam(2, 0.20, 0.50, 0));
+        m.Reinforcements = [new(1) { Bottom = new(2, 0.0125), Top = new(2, 0.016) }, new(2) { Bottom = new(2, 0.0125), Top = new(3, 0.0125) }];
+        var forces = new SpanForces((id, x) => id == 1 ? (8 - 8 * x, 8 * x - 4 * x * x) : id == 2 ? (16 - 4 * x, -32 + 16 * x - 2 * x * x) : (0, 0), id => id < 10 ? 4 : 3);
+
+        var d = ConcreteMemberDesigner.DetailBeam(m, 1, forces)!;
+        var top = d.Result.Checks.Where(c => c.Id == "ANCORAGEM_APOIO_SUPERIOR").ToList();
+        Assert.All(top, c => Assert.True(c.Ok, $"{c.Required} > {c.Provided}"));
+        Assert.Contains(top, c => c.Title.Contains("outra seção"));
+        var lb = Anchorage.Basic(0.016, new ConcreteDesignParameters(30), goodBond: false);
+        var past = d.Result.Bars.Where(b => !b.Bottom && b.End > 4 + 0.11).ToList();
+        Assert.NotEmpty(past);
+        Assert.All(past, b => Assert.False(b.HookEnd));
+        Assert.All(past, b => Assert.Equal(4 + lb, b.End, 9));
+
+        // As barras montadas seguem retas até lá, sem tocar nas da vizinha; as da vizinha não entram na de 14 cm.
+        double Far(int id, bool last) => ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal)
+            .SelectMany(b => b.Points).Select(p => (double)p.X).Aggregate((a, b) => last ? Math.Max(a, b) : Math.Min(a, b));
+        Assert.True(Far(1, true) >= 4 + lb - 1e-6);
+        Assert.True(Far(2, false) >= 4 - 0.10);
+        Assert.DoesNotContain(ConcreteMemberDesigner.SpacingIssues(m, forces), i => i.Member != i.OtherMember);
+
+        // Sem a vizinha, a mesma viga reprova na ancoragem.
+        m.RemoveMember(2);
+        Assert.Contains(ConcreteMemberDesigner.DetailBeam(m, 1, forces)!.Result.Checks, c => c.Id == "ANCORAGEM_APOIO_SUPERIOR" && !c.Ok);
     }
 
     [Fact]
