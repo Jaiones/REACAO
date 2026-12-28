@@ -130,6 +130,7 @@ public sealed partial class ConcreteMemberDesigner
     /// <summary>
     /// <see cref="WithSpacing"/> e as ancoragens no pilar de extremidade que o detalhamento da viga não fecha
     /// (ANCORAGEM_APOIO e ANCORAGEM_APOIO_SUPERIOR), que reprovam a viga: antes só a tela de detalhamento as mostrava.
+    /// No pilar reprovam as verificações do detalhamento que não fecham, como a armadura máxima na emenda.
     /// As barras que se cruzam no nó (<see cref="BarClashes"/>) saem numa nota, que não é pendência: afastam-se na montagem.
     /// </summary>
     public static IReadOnlyList<MemberCheckResult> WithDetailing(IReadOnlyList<MemberCheckResult> results, StructuralModel model, IDesignForces forces, IEnumerable<SpacingIssue> issues)
@@ -140,8 +141,20 @@ public sealed partial class ConcreteMemberDesigner
             if (clashes[r.MemberId].MaxBy(c => c.Overlap) is { } worst)
                 r = r with { Notes = [.. r.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "BARRAS_CRUZADAS", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
                     $"{clashes[r.MemberId].Count()} cruzamento(s) de barras no detalhamento automático, a afastar na montagem; o maior: {worst.Mark} com {(worst.OtherMember == r.MemberId ? worst.OtherMark : $"{worst.OtherMark} da peça {worst.OtherMember}")}, {worst.Overlap * 1000:0} mm."))] };
-            if (r.Checks.Count == 0 || model.FindMember(r.MemberId) is not { } m || !IsConcrete(m.Material) || model.EffectiveDesign(m).Role == MemberRole.Column
-                || SavedBeamDetail(model, r.MemberId, forces) is not { } d)
+            if (r.Checks.Count == 0 || model.FindMember(r.MemberId) is not { } m || !IsConcrete(m.Material))
+                return r;
+            // Pilar: o que o detalhamento não fecha, fora a As, que a flexo-compressão e ARMADURA_ADOTADA já cobram.
+            if (model.EffectiveDesign(m).Role == MemberRole.Column)
+                return r with
+                {
+                    Checks = [.. r.Checks, .. (ColumnFrame(model, m.Id, forces)?.Detail.Checks ?? []).Where(c => !c.Ok && c.Id != "AS_PILAR").Select(c =>
+                    {
+                        var u = c.Provided > 0 && c.Required > 0 ? Math.Max(c.Required / c.Provided, c.Provided / c.Required) : double.PositiveInfinity;
+                        return new MemberCheck(c.Id, c.Title, Norm with { Item = c.Item }, r.Checks[0].Combination, r.Checks[0].X, u,
+                            Step(c.Id, c.Title, "", u, Sym("limite", c.Required, c.Unit, "pedido pela norma"), Sym("adotado", c.Provided, c.Unit, "do detalhamento"))) { Forces = r.Checks[0].Forces };
+                    })],
+                };
+            if (SavedBeamDetail(model, r.MemberId, forces) is not { } d)
                 return r;
             var at = r.Checks.FirstOrDefault(c => c.Id == "CORTANTE") ?? r.Checks[0];
             return r with

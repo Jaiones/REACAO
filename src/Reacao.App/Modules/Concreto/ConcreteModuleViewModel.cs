@@ -608,7 +608,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private IReadOnlyDictionary<string, IReadOnlyList<int>>? _barLayers;
 
     /// <summary>Pilar: seção e barras para o desenho (8 barras iguais da verificação), sem edição por enquanto.</summary>
-    [ObservableProperty] private (double B, double H, double Cover, int Count, double Diameter, bool Circle, bool LongFaces)? _columnSection;
+    [ObservableProperty] private (double B, double H, double Cover, int Count, double Diameter, bool Circle, IReadOnlyList<(double Y, double Z)> Positions)? _columnSection;
 
     public ObservableCollection<DetailingRow> Checks { get; } = [];
 
@@ -819,7 +819,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         StirrupSpacing = Num(stirrups.Spacing * 100, "0.#");
         StirrupText = _l.Format("concreteModule.column.bars", bars.ToString(), Num(detail.RequiredArea * 1e4), stirrups.ToString());
         ShowInteraction(model, id, detail, saved?.Longitudinal is not null);
-        ColumnSection = (detail.Width, detail.Height, detail.Cover, bars.Count, bars.Diameter, detail.Circle, detail.LongFaces);
+        ColumnSection = (detail.Width, detail.Height, detail.Cover, bars.Count, bars.Diameter, detail.Circle, detail.Positions);
         foreach (var c in detail.Checks)
         {
             var scale = c.Unit == "m" ? 100 : 1;

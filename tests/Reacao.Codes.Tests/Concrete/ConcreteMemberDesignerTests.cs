@@ -516,6 +516,51 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void Column_check_follows_the_middle_bars_moved_out_of_the_way_of_the_beam()
+    {
+        // Pilar 20 × 50 de C25 com viga de 20 cm chegando no meio da face de 50: as duas barras do meio dessas faces andam para o
+        // mesmo lado, para a barra da viga passar, e a seção deixa de ser simétrica (prédio de Paiva, 28/12: até 4,4 % a menos de
+        // resistência do que com elas no centro). O aproveitamento é o pior dos quatro sentidos de (My, Mz) em 17.2.2, porque o
+        // mínimo de 11.3.3.4.3 vale para os dois lados.
+        var m = Model(0.20, 0.50, MemberRole.Column, 3, "C25");
+        var column = m.GetMember(1);
+        var axes = column.LocalAxes();
+        var beam = m.AddNode(3, column.End.X + 4 * axes[1, 0], column.End.Y + 4 * axes[1, 1], column.End.Z + 4 * axes[1, 2]);
+        m.AddMember(new Member(2, column.End, beam, new RectangleSection(0.20, 0.50).ToCoreSection(), column.Material) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        m.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(8, 0.025) }];
+        var forces = new Forces([new(0, -1800, 0, 0, 0, 0, 0), new(3, -1800, 0, 0, 0, 0, 0)]);
+        var detail = ConcreteMemberDesigner.DetailColumn(m, 1, forces, new(8, 0.025))!;
+
+        var concrete = new ConcreteDesignParameters(25);
+        RectangularColumnSection Section(IEnumerable<(double Y, double Z)> at) =>
+            new(0.20, 0.50, [.. at.Select(p => new ReinforcingBar(p.Y - 0.10, p.Z - 0.25, detail.Bars.Area / 8))], concrete);
+        var middle = detail.Positions.Where(p => p.Z is > 0.10 and < 0.40 && Math.Abs(p.Y - 0.10) > 0.04).Select(p => p.Z - 0.25).ToList();
+        Assert.Equal(2, middle.Count);
+        Assert.Equal(middle[0], middle[1], 9);
+        Assert.True(Math.Abs(middle[0]) > 0.08, $"barra do meio a {middle[0]} m do centro");
+
+        // λ = 3·√12/0,20 = 52: 2ª ordem pela curvatura aproximada; os momentos saem da própria verificação, em módulo.
+        var points = ConcreteMemberDesigner.InteractionOf(m, 1, detail)!.Points;
+        double U(RectangularColumnSection s) => points.Max(p => new[] { (1, 1), (1, -1), (-1, 1), (-1, -1) }
+            .Max(q => s.Utilization(p.Nd, q.Item1 * Math.Abs(p.My), q.Item2 * Math.Abs(p.Mz))));
+        var centered = U(Section(Reacao.Codes.Concrete.Detailing.ColumnDetailing.Positions(0.20, 0.50, detail.Cover, detail.Stirrups.Diameter, 0.025, 8)));
+        Assert.Equal(U(Section(detail.Positions)), detail.Check.Utilization, 9);
+        Assert.Equal(detail.Check.Utilization, points[0].Utilization, 9);
+        Assert.True(detail.Check.Utilization > 1.01 * centered, $"{detail.Check.Utilization} contra {centered}");
+
+        // As barras do desenho são as mesmas, e o espaçamento máximo (18.4.2.2) é o real, não o de barras no centro.
+        var drawn = ConcreteMemberDesigner.ColumnRebars(m, 1, forces)!.Bars.Where(b => b.Kind == RebarKind.Longitudinal)
+            .Select(b => b.Points[0] - column.StartPoint).Select(v => v.X * axes[2, 0] + v.Y * axes[2, 1] + v.Z * axes[2, 2]).ToList();
+        Assert.Equal(2, drawn.Count(z => Math.Abs(z - middle[0]) < 1e-6));
+        var widest = detail.Checks.Single(c => c.Id == "ESPACAMENTO_MAXIMO").Provided;
+        Assert.Equal(detail.Positions.Max(p => p.Z) - 0.25 + Math.Abs(middle[0]), widest, 9);
+
+        // Barras gravadas trocadas com os mesmos esforços: a conta é refeita.
+        m.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(12, 0.020) }];
+        Assert.NotEqual(detail.Check.Utilization, new ConcreteMemberDesigner().Check(m, forces, [1]).Single().Checks.Single(c => c.Id == "FLEXO_COMPRESSAO").Utilization, 6);
+    }
+
+    [Fact]
     public void Column_with_torsion_checks_the_struts_and_takes_its_steel_from_the_bars()
     {
         // Pilar 20 × 50 de C30, 3 m, Nd = 500 kN, Vz = 60 kN: a torção abaixo do limite de desprezo só avisa; acima dele soma

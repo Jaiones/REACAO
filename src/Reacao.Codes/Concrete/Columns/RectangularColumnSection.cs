@@ -282,6 +282,22 @@ public sealed class RectangularColumnSection
     }
 
     /// <summary>
+    /// Sentidos dos momentos a conferir: um só quando as barras são simétricas nas duas direções; os dois de cada momento em
+    /// cuja direção elas não são (barra fora do meio da face), porque a seção resiste menos num deles.
+    /// </summary>
+    public IReadOnlyList<(int X, int Y)> Senses => _senses ??= [.. from x in _bars.All(r => Has(r.X, -r.Y, r.Area)) ? new[] { 1 } : [1, -1]
+        from y in _bars.All(r => Has(-r.X, r.Y, r.Area)) ? new[] { 1 } : [1, -1] select (x, y)];
+
+    private IReadOnlyList<(int X, int Y)>? _senses;
+
+    private bool Has(double x, double y, double area) =>
+        _bars.Any(r => Math.Abs(r.X - x) < 1e-6 && Math.Abs(r.Y - y) < 1e-6 && Math.Abs(r.Area - area) < 1e-9);
+
+    /// <summary>Momentos dados em módulo, no sentido que mais solicita a seção, e o <see cref="Utilization"/> nele.</summary>
+    public (double Mx, double My, double Utilization) Worst(double nd, double mx, double my) =>
+        Senses.Select(s => (Mx: s.X * mx, My: s.Y * my)).Select(m => (m.Mx, m.My, Utilization(nd, m.Mx, m.My))).MaxBy(m => m.Item3);
+
+    /// <summary>
     /// Aproveitamento sob (Nd, Mxd, Myd): |Md| dividido pelo momento resistente na mesma direção, lido na envoltória de
     /// <paramref name="directions"/> pontos sob Nd (15.8.3.3.5 e 17.2.2). Sem momento, Nd/NRd. ≤ 1 atende; infinito se
     /// Nd passa da capacidade axial.
@@ -293,7 +309,7 @@ public sealed class RectangularColumnSection
             return nd >= 0 ? nd / MaxCompression : nd / MaxTension;
         if (EdgeAcross(nd, mxd / m, myd / m, directions) is { } edge)
             return m / edge;
-        var points = Enumerable.Range(0, directions).Select(i => Resistance(nd, 2 * Math.PI * i / directions)).OfType<(double Mx, double My)>().ToList();
+        var points = Enumerable.Range(0, directions).Select(i => Vertex(nd, i, directions)).OfType<(double Mx, double My)>().ToList();
         if (points.Count < 3) return double.PositiveInfinity;
 
         // Raio da origem na direção da solicitação cortando a envoltória (convexa).
@@ -313,12 +329,25 @@ public sealed class RectangularColumnSection
         return reach > 0 ? m / reach : double.PositiveInfinity;
     }
 
+    // Vértices da envoltória sob a última normal: os casos de momento de uma combinação, nos dois sentidos, usam os mesmos.
+    private sealed record Corner((double Mx, double My)? Moments);
+    private sealed record Ring(double Nd, Corner?[] Corners);
+    private Ring? _ring;
+
+    private (double Mx, double My)? Vertex(double nd, int i, int directions)
+    {
+        if (72 % directions != 0) return Resistance(nd, 2 * Math.PI * i / directions);
+        var k = (i * (72 / directions) % 72 + 72) % 72;
+        if (_ring is not { } ring || ring.Nd != nd) _ring = ring = new Ring(nd, new Corner?[72]);
+        return (ring.Corners[k] ??= new Corner(Resistance(nd, 2 * Math.PI * k / 72))).Moments;
+    }
+
     // Momento resistente na direção (ex, ey), só com os vértices em volta dela: o ponto da envoltória com a face
     // comprimida em θ anda no mesmo sentido de θ e fica a menos de 90° dele, então a aresta sai por bissecção (umas 8
     // direções em vez de 72). Nulo quando os vértices não cercam a direção (perto da capacidade axial): vale a varredura.
     private double? EdgeAcross(double nd, double ex, double ey, int directions)
     {
-        (double Mx, double My)? At(int i) => Resistance(nd, 2 * Math.PI * i / directions);
+        (double Mx, double My)? At(int i) => Vertex(nd, i, directions);
         double Side((double Mx, double My) p) => ey * p.Mx - ex * p.My;  // < 0 antes da direção, > 0 depois
         var middle = Math.Atan2(ex, ey) * directions / (2 * Math.PI);
         var (lo, hi) = ((int)Math.Ceiling(middle - directions / 4.0), (int)Math.Floor(middle + directions / 4.0));

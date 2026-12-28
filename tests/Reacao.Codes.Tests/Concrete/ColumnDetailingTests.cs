@@ -76,4 +76,25 @@ public class ColumnDetailingTests
         Assert.Null(ColumnDetailing.WallHorizontalSteel(0.20, 0.40, new AdoptedBars(8, 0.0125)));
         Assert.Equal(ColumnDetailing.AutoStirrups(0.20, 0.40, 0.0125, 0.005), ColumnDetailing.AutoStirrups(0.20, 0.40, 0.0125, 0.005, 8));
     }
+
+    [Fact]
+    public void Spacing_and_ties_use_the_bars_where_they_are_laid()
+    {
+        // 20 × 50 com 10 φ 16 e estribo φ 8: na face de 50, duas barras no meio, a 13,6 cm dos cantos, dentro de 20φt = 16 cm: o
+        // estribo protege todas (18.2.4). Se uma anda para 18 cm do canto, pede grampo, e o maior espaçamento (18.4.2.2) é o real.
+        Assert.Equal((3, 4), ColumnDetailing.Layout(0.20, 0.50, 10));
+        List<(double Y, double Z)> laid = [.. ColumnDetailing.Positions(0.20, 0.50, 0.03, 0.008, 0.016, 10)];
+        IReadOnlyList<(int A, int B)> Ties(IReadOnlyList<(double, double)>? at) => ColumnDetailing.SupplementaryTies(0.20, 0.50, 0.03, 0.008, 0.016, 10, laid: at);
+        double Widest(IReadOnlyList<(double, double)>? at) => ColumnDetailing.Check(0.20, 0.50, 0.03, 0, new AdoptedBars(10, 0.016),
+            new AdoptedStirrups(0.008, 0.15), 0.019, laid: at).Single(c => c.Id == "ESPACAMENTO_MAXIMO").Provided;
+        Assert.Empty(Ties(null));
+        Assert.Empty(Ties(laid));
+        Assert.Equal(0.408 / 3, Widest(laid), 9); // 50 − 2·(3 + 0,8 + 0,8) = 40,8 cm entre os cantos
+        Assert.Equal(Widest(null), Widest(laid), 9);
+
+        var i = laid.FindIndex(p => p.Y < 0.05 && p.Z is > 0.10 and < 0.25);
+        laid[i] = (laid[i].Y, 0.046 + 0.18);
+        Assert.Equal((i, i + 1), Assert.Single(Ties(laid)));
+        Assert.Equal(0.18, Widest(laid), 9);
+    }
 }

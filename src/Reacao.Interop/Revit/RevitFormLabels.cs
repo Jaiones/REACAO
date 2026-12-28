@@ -79,6 +79,14 @@ public static class RevitFormLabels
             select (column.X + column.Width / 2 + corner.X * ((column.Width + width) / 2 + Beside + extra), column.Y + column.Height / 2 + corner.Y * ((column.Height + height) / 2 + Beside + extra),
                 extra * 10 + (corner.X < 0 ? 2 : 0) + (corner.Y < 0 ? 1 : 0))]);
 
+    /// <summary>Etiqueta fora da fundação, encostada num canto, de preferência o de cima à direita, ou correndo ao longo de um lado.</summary>
+    public static RevitFormLabel OfFooting(double width, double height, RevitSheetArea footing) =>
+        new(width, height, [.. from extra in new[] { 0.0, 3, 6, 9 } from step in Enumerable.Range(0, 9) from side in new[] { (X: 1, Y: 1), (X: 1, Y: -1), (X: -1, Y: 1), (X: -1, Y: -1) } from beside in new[] { false, true }
+            let slide = 1 - step / 4.0
+            select (footing.X + footing.Width / 2 + side.X * (beside ? (footing.Width + width) / 2 + Beside + extra : slide * (footing.Width - width) / 2),
+                footing.Y + footing.Height / 2 + side.Y * (beside ? slide * (footing.Height - height) / 2 : (footing.Height + height) / 2 + Beside + extra),
+                extra * 2 + step * 0.5 + (side.X < 0 ? 2 : 0) + (side.Y < 0 ? 1 : 0) + (beside ? 0.5 : 0))]);
+
     /// <summary>Etiqueta da laje dentro dela, o mais perto do meio que der.</summary>
     public static RevitFormLabel OfSlab(double width, double height, RevitSheetArea slab) =>
         new(width, height, [.. from i in Enumerable.Range(-6, 13) from j in Enumerable.Range(-6, 13)
