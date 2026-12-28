@@ -512,7 +512,7 @@ public sealed partial class ViewDocumentViewModel : Document
         if (_needsFit && width > 0 && height > 0)
         {
             _needsFit = false;
-            Camera.Fit(_scene.Bounds, width, height);
+            FitScene(width, height);
         }
 
         // O quadro só se refaz quando algo do desenho muda; cursor, pré-seleção e atração só redesenham por cima.
@@ -548,11 +548,22 @@ public sealed partial class ViewDocumentViewModel : Document
         Invalidate();
     }
 
+    /// <summary>Modelo inteiro na vista; na planta e nas elevações, abaixo da barra do nível, que cobria a parte de cima.</summary>
+    private void FitScene(double width, double height)
+    {
+        const double bar = 56;
+        Camera.Fit(_scene.Bounds, width, height);
+        if (CanOrbit || height < 4 * bar)
+            return;
+        Camera.ViewHeight *= height / (height - bar);
+        Camera.Target += Camera.Up * (bar / 2 / Camera.Scale(height));
+    }
+
     public void FitAll()
     {
         if (Viewport.Width > 0 && Viewport.Height > 0)
         {
-            Camera.Fit(_scene.Bounds, Viewport.Width, Viewport.Height);
+            FitScene(Viewport.Width, Viewport.Height);
             _needsFit = false;
         }
         else
