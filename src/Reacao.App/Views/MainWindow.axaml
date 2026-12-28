@@ -269,7 +269,7 @@
             <DataTemplate x:DataType="vm:StatusToggleViewModel">
               <StackPanel Orientation="Horizontal">
                 <Border Classes="vsep" Height="16" Margin="8,0" IsVisible="{Binding StartsGroup}" />
-                <ToggleButton Classes="flat pill" IsChecked="{Binding IsOn}">
+                <ToggleButton Classes="flat pill" IsChecked="{Binding IsOn}" ToolTip.Tip="{Binding Tip}">
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <Viewbox Width="14" Height="14">
                       <Path Classes="icon" Data="{Binding Icon, Converter={x:Static th:IconConverter.Instance}}" />

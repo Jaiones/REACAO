@@ -210,6 +210,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - NBR 15421: espectro de resposta, casos sísmicos e forças horizontais equivalentes com torção acidental.
 - Paredes como objeto (formato 17), tipos de laje (formatos 19 e 21), cascas em camadas com plasticidade.
 - Seleção, edição, snaps, apoio inclinado, tabelas e CSV, cor por caso, vista 3D em OpenGL, cartão de progresso com Cancelar, início pela aba Arquivo, exemplo completo do galpão.
+- Planta de um nível com o nome dos pilares (e se morrem ou nascem), o nome, a seção e a carga lançada das vigas, sem os nós; lajes treliçadas, nervuradas, alveolares, steel deck e protendidas desenhadas pelo tipo e pelo sentido, na planta e no 3D.
 
 ### Revit (v1.0)
 

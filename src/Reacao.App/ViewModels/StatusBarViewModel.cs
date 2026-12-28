@@ -17,6 +17,10 @@ public sealed partial class StatusToggleViewModel(string key, string icon, bool 
     [ObservableProperty]
     private string _label = "";
 
+    /// <summary>Explicação ao parar o mouse, quando o botão tem uma.</summary>
+    [ObservableProperty]
+    private string? _tip;
+
     [ObservableProperty]
     private bool _isOn = isOn;
 }
@@ -51,6 +55,7 @@ public sealed partial class StatusBarViewModel : ObservableObject
             new("status.profiles", "beam", true, startsGroup: true),
             new("status.supports", "support", true),
             new("status.nodeNumbers", "node", false),
+            new("status.names", "names", true),
             new("status.joints", "release", true),
             new("status.loads", "loadMember", false),
             new("status.layerColors", "layers", true),
@@ -89,7 +94,11 @@ public sealed partial class StatusBarViewModel : ObservableObject
     private void Refresh()
     {
         foreach (var t in Toggles)
+        {
             t.Label = _l[t.Key];
+            t.Tip = _l.Has(t.Key + ".tip") ? _l[t.Key + ".tip"] : null;
+        }
+
         Cursor = _l["status.cursorNone"];
         Analysis = _l["status.noAnalysis"];
     }
