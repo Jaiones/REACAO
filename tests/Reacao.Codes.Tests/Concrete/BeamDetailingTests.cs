@@ -1232,6 +1232,43 @@ public class ConcreteBeamDetailTests
     }
 
     [Fact]
+    public void Hangers_fill_the_stirrup_corners_the_main_bars_leave_empty()
+    {
+        // Viga em Y, 20 × 50, cruzada nos dois pilares de 20 × 20 por vigas em X de dois vãos com 3 φ 25 em cima e embaixo: as barras dela
+        // passam por dentro das duas camadas de X, uma de cada vão, e saem do canto do estribo no vão inteiro. Cada vértice pede uma barra (NBR 6118:2023, 18.3.4): porta-estribo
+        // reto, de face a face dos pilares (4 − 0,20 m), sem apertar as outras (18.3.2.2). As de X, por fora, ficam como estavam.
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        void Add(int id, int a, int b, double height, Reacao.Core.Model.MemberRole role) => m.AddMember(new(id, m.GetNode(a), m.GetNode(b),
+            Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.20, height)), concrete) { Design = new() { Role = role } });
+        foreach (var i in new[] { 0, 1 })
+        {
+            m.AddNode(1 + i, 0, 4 * i, 0);
+            m.AddNode(11 + i, 0, 4 * i, 3);
+            m.AddNode(21 + i, 4, 4 * i, 3);
+            m.AddNode(31 + i, -4, 4 * i, 3);
+            Add(10 + i, 1 + i, 11 + i, 0.20, Reacao.Core.Model.MemberRole.Column);
+            Add(20 + i, 11 + i, 21 + i, 0.50, Reacao.Core.Model.MemberRole.Beam);
+            Add(30 + i, 31 + i, 11 + i, 0.50, Reacao.Core.Model.MemberRole.Beam);
+        }
+
+        Add(1, 11, 12, 0.50, Reacao.Core.Model.MemberRole.Beam);
+        m.Reinforcements = [new(1) { Bottom = new(2, 0.0125), Top = new(2, 0.0125) }, .. new[] { 20, 21, 30, 31 }.Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Bottom = new(3, 0.025), Top = new(3, 0.025) })];
+        var forces = new SpanForces((id, x) => id == 1 || id >= 20 ? (20 - 10 * x, -10 + 20 * x - 5 * x * x) : (0, 0), id => id is 1 or >= 20 ? 4 : 3);
+
+        List<RebarPlacement> Hangers(int id) => ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars is var bars && int.Parse(bars.First(b => b.Kind == RebarKind.Stirrup).Mark[1..]) is var stirrups
+            ? [.. bars.Where(b => b.Mark == $"N{stirrups + 3}")] : [];
+        var hangers = Hangers(1);
+        Assert.Equal(4, hangers.Count);
+        Assert.All(hangers, b => Assert.Equal((2, 0.008, 3.80), (b.Points.Count, b.Diameter, Math.Round((b.Points[1] - b.Points[0]).Length, 6))));
+        var stirrup = ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars.First(b => b.Kind == RebarKind.Stirrup);
+        Assert.All(stirrup.Points, p => Assert.Contains(hangers, b => Math.Abs(b.Points[0].X - p.X) < 0.01 && Math.Abs(b.Points[0].Z - p.Z) < 0.01));
+        Assert.Empty(Hangers(20));
+        Assert.Empty(ConcreteMemberDesigner.SpacingIssues(m, forces));
+        Assert.DoesNotContain(ConcreteMemberDesigner.BarClashes(m, forces), c => c.Member == 1 && c.Mark == hangers[0].Mark || c.OtherMember == 1 && c.OtherMark == hangers[0].Mark);
+    }
+
+    [Fact]
     public void BarsStopWhereTheLineOfEqualBeamsEnds()
     {
         // Vigas alinhadas de 24, 24 e 20 cm, a do meio com 0,51 m, menos que ℓb (NBR 6118:2023, 9.4.2.4: 0,67 m embaixo

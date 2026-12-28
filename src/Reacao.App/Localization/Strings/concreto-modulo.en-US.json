@@ -86,7 +86,7 @@
   "concreteModule.stirrupSingleBand": "Single stirrup spacing along the span",
   "concreteModule.stirrupSingleBand.note": "Stirrups keep the end spacing from support to support. When off, they are farther apart at midspan where the shear allows it.",
   "concreteModule.hangerDiameter": "Hanger bars (mm)",
-  "concreteModule.hangerDiameter.note": "Size of the two top bars of beams without negative moment, from 5 to 16 mm.",
+  "concreteModule.hangerDiameter.note": "Size of the two top bars of beams without negative moment and of the straight bars in stirrup corners left without steel, from 5 to 16 mm.",
   "concreteModule.skinHeight": "Skin reinforcement above (cm)",
   "concreteModule.skinHeight.note": "NBR 6118, 17.3.5.2.3, asks for side bars above 60 cm of depth. A smaller value, from 30 cm, adds them to shallower beams too.",
   "concreteModule.skinDiameter": "Skin bar size (mm)",
