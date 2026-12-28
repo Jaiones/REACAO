@@ -18,6 +18,13 @@ Em **Cargas > Aplicar**:
 
 ![Carga na barra](imagens/carga-barra.png)
 
+### Peso das paredes, pelo IFC de arquitetura
+
+Com o IFC importado em Máscaras e as vigas e lajes já lançadas, **Propor carga das paredes** (painel Máscaras) leva o
+peso de cada parede para a viga embaixo dela ou, sem viga, para a laje. O peso por m² é o da NBR 6120, pelo material de
+cada tipo de parede: confira a lista, troque o que for preciso e proponha de novo. As cargas só entram depois de você
+aprovar no quadro de propostas, no caso "Paredes".
+
 ## Vento (NBR 6123)
 
 **Cargas > Gerar > Vento NBR 6123** abre a tela guiada:

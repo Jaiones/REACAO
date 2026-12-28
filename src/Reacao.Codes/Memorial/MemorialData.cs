@@ -224,5 +224,5 @@ public static class MemorialBuilder
         + c.DistributedMoments.Count + c.SupportDisplacements.Count + c.TemperatureLoads.Count + c.Elongations.Count
         + c.ShellPressures.Count + c.ShellTemperatures.Count + c.ShellPointLoads.Count + c.ShellEdgeLoads.Count
         + c.SolidFaceLoads.Count + c.SolidTemperatures.Count + c.SolidPressures.Count
-        + c.PlatePressures.Count + c.PanelLoads.Count;
+        + c.PlatePressures.Count + c.PlateLineLoads.Count + c.PanelLoads.Count;
 }

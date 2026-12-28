@@ -69,7 +69,8 @@ public sealed record SceneNodalLoad(int NodeId, Vec3 At, Vec3 Force, object? Sou
 
 /// <summary>
 /// Carga distribuída numa barra do caso mostrado, entre os pontos <see cref="A"/> e <see cref="B"/> do eixo, com
-/// direção unitária e valores (kN/m) nas duas pontas, no sentido da direção.
+/// direção unitária e valores (kN/m) nas duas pontas, no sentido da direção. A carga em linha da laje entra aqui com a
+/// barra 0.
 /// </summary>
 public sealed record SceneMemberLoad(int MemberId, Vec3 A, Vec3 B, Vec3 Direction, double StartValue, double EndValue, object? Source = null);
 
@@ -211,7 +212,7 @@ public sealed class SceneModel
         bool H(string k) => kinds.Contains(k);
         var noMembers = H("members");
         return new SceneModel(Nodes, noMembers ? [] : Members, H("supports") ? [] : Supports, H("shells") ? [] : Shells, NodalLoads,
-            noMembers ? [] : MemberLoads)
+            MemberLoads.Where(l => l.Source is PlateLineLoad ? !H("plates") : !noMembers).ToList())
         {
             MemberColors = MemberColors,
             GridAxes = GridAxes,
@@ -239,7 +240,7 @@ public sealed class SceneModel
         var kept = nodes.Select(n => n.Id).ToHashSet();
         var memberIds = members.Select(m => m.Id).ToHashSet();
         return new SceneModel(nodes, members, Supports.Where(x => kept.Contains(x.NodeId)).ToList(), [],
-            NodalLoads.Where(l => kept.Contains(l.NodeId)).ToList(), MemberLoads.Where(l => memberIds.Contains(l.MemberId)).ToList())
+            NodalLoads.Where(l => kept.Contains(l.NodeId)).ToList(), MemberLoads.Where(l => l.Source is PlateLineLoad p ? plate(p.Plate) : memberIds.Contains(l.MemberId)).ToList())
         {
             MemberColors = MemberColors,
             GridAxes = GridAxes,
@@ -488,6 +489,10 @@ public sealed class SceneModel
                         var s0 = Math.Clamp(l.StartPosition, 0, length);
                         var s1 = Math.Clamp(l.EndPosition ?? length, 0, length);
                         distributed.Add(new SceneMemberLoad(m.Id, m.Start + axis * s0, m.Start + axis * s1, DirectionOf(m, l.Direction), l.StartValue, l.EndValue, load));
+                        break;
+                    case PlateLineLoad l when document.Plates.ContainsKey(l.Plate):
+                        distributed.Add(new SceneMemberLoad(0, new Vec3(l.Start.X, l.Start.Y, l.Start.Z), new Vec3(l.End.X, l.End.Y, l.End.Z),
+                            new Vec3(0, 0, 1), l.Value, l.Value, load));
                         break;
                     case MemberPointLoad l when byId.TryGetValue(l.Member.Id, out var m) && l.Value != 0:
                         var len = (m.End - m.Start).Length;

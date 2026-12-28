@@ -68,6 +68,34 @@ public sealed class UnderlayToolsTests
         Assert.Equal(8.4 - 2 * 0.9 + 2 * 0.2, info.Linhas!.Sum(l => double.Hypot(l.X2 - l.X1, l.Y2 - l.Y1)), 6);
     }
 
+    /// <summary>
+    /// Peso das paredes do IFC pelo assistente, como o botão da tela. Térreo: parede de 4 m, 20 cm e 3 m de altura sobre uma
+    /// viga na cota 0; drywall da NBR 6120, Tabela 3, 0,5 kN/m² × 3 m = 1,5 kN/m.
+    /// </summary>
+    [Fact]
+    public void IFC_de_arquitetura_da_o_peso_das_paredes_nas_vigas()
+    {
+        var dir = Directory.CreateTempSubdirectory("paredes-ifc-").FullName;
+        var ifc = Path.Combine(dir, "arquitetura.ifc");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc"), ifc);
+        var wall = Reacao.Interop.Ifc.IfcPlanCut.Read(File.ReadAllText(ifc)).Walls.Single(w => w.Storey == "Térreo");
+        var beam = new AddMemberOp(wall.X1, wall.Y1, 0, wall.X2, wall.Y2, 0, "Ret 20x40", "C25", Funcao: "viga");
+        var d = beam.ToEdit(ModelDocument.Empty()).Apply(ModelDocument.Empty());
+        d = UnderlayEdits.Add(new ModelUnderlay(ifc, 1, [0, 0], [0, 0, 0])).Apply(d);
+
+        var type = Assert.Single(UnderlayTools.WallLoads(d, null, ["Térreo"]).Types);
+        Assert.Equal("Bloco cerâmico vazado (furo horizontal)", type.Material);
+        var (ops, _, types, _) = UnderlayTools.WallLoads(d, null, ["Térreo"], new Dictionary<string, string> { [type.Tipo] = "drywall" });
+        Assert.Equal(0.5, Assert.Single(types).Peso);
+        var load = Assert.Single(Assert.Single(ops).Vigas);
+        Assert.Equal(1.5, load.Peso, 6);
+        Assert.Empty(ops[0].Lajes);
+
+        Assert.Contains("desconhecido", Assert.Throws<McpException>(() => UnderlayTools.WallLoads(d, null, ["Térreo"], new Dictionary<string, string> { [type.Tipo] = "palha" })).Message);
+        Assert.Contains("não está no IFC", Assert.Throws<McpException>(() => UnderlayTools.WallLoads(d, null, ["Térreo"], new Dictionary<string, string> { ["x"] = "drywall" })).Message);
+        Assert.Contains("Nada a propor", Assert.Throws<McpException>(() => UnderlayTools.WallLoads(d, null, ["Térreo"], new Dictionary<string, string> { [type.Tipo] = "nenhum" })).Message);
+    }
+
     [Fact]
     public void Sem_camadas_devolve_so_o_resumo()
     {

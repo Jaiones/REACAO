@@ -160,17 +160,17 @@ public sealed partial class MainWindowViewModel
             UnderlayLibrary)
         {
             Document = () => Session.Document,
-            Propose = (ops, why, tags) =>
+            Propose = (client, ops, why, tags) =>
             {
                 try
                 {
                     // Propor de novo (com outras paredes na estrutura, por exemplo) troca o cartão anterior, em vez de somar outro.
                     if (Proposals is { } board)
-                        board.Withdraw(Reacao.Editor.Assistant.IfcStructureProposal.Client);
+                        board.Withdraw(client);
                     else
-                        foreach (var old in Assistant.Pending.Where(x => x.Client == Reacao.Editor.Assistant.IfcStructureProposal.Client).ToList())
+                        foreach (var old in Assistant.Pending.Where(x => x.Client == client).ToList())
                             Assistant.Reject(old.Id);
-                    Assistant.Submit(Reacao.Editor.Assistant.IfcStructureProposal.Client, why, ops, tags);
+                    Assistant.Submit(client, why, ops, tags);
                     return null;
                 }
                 catch (Reacao.Editor.Assistant.ProposalException e)

@@ -208,6 +208,7 @@ public static class ModelBridge
                     case SolidTemperature l: lc.Add(l with { Solid = V(l.Solid) }); break;
                     case SolidPressure l: lc.Add(l with { Solid = V(l.Solid) }); break;
                     case PlatePressure l: lc.Add(l); break;
+                    case PlateLineLoad l: lc.Add(l); break;
                     case PanelLoad l: lc.Add(l); break;
                     default: throw new InvalidOperationException($"Tipo de carga desconhecido no documento: {load.GetType().Name}");
                 }
@@ -335,6 +336,7 @@ public static class ModelBridge
                 .Concat(lc.SolidTemperatures)
                 .Concat(lc.SolidPressures)
                 .Concat(lc.PlatePressures)
+                .Concat(lc.PlateLineLoads)
                 .Concat(lc.PanelLoads));
 
     private static T Find<T>(IReadOnlyCollection<T> _, int id, Func<int, T> get, string what)

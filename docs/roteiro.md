@@ -436,6 +436,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] IFC diante do que entrou depois dele (frente Formato, 22/12): aviso de lajes, paredes, fundações, ligações, armaduras, vento e sismo que ficam só no .reacao; tipo do material e f_y/f_u vão e voltam; IFC cortado (travava a leitura) e de arquitetura recusados com motivo
 - [x] IFC com lajes e paredes (frente Formato, 22/12): superfícies do modelo analítico com contorno, aberturas, espessura, material e pressão, ida e volta
 - [x] IFC físico para compatibilização (frente Formato, 22/12): barras com o perfil real, lajes, paredes e fundações como sólidos com nome e material, em arquivo separado do analítico; conferido no IfcOpenShell
+- [x] Peso das paredes do IFC (28/12, lista do João): "Propor carga das paredes" no painel Máscaras e `reacao_propor_cargas_paredes` no assistente levam espessura, altura e material (NBR 6120) para a viga embaixo da parede ou, sem viga, para a laje, como carga em linha (formato 60, ADR 0282)
 - [x] Níveis a partir do IFC (28/12, pedido do João): a tela de Níveis lista os pavimentos das máscaras IFC, ou de um IFC aberto só para isso, com nome editável e a cota; os marcados viram os níveis do modelo
 - [x] IFC físico completo (frente Formato, 22/12): ligações (chapas, parafusos, chumbadores, soldas e cortes das barras), nervuras, capitéis, rebaixos e estacas; galpão com 60 ligações em 1,7 MB e 0,3 s
 - [x] Formato 39 (frente Formato, 22/12, ADR 0263): efeito construtivo gravado em `analysis.constructionSequence`

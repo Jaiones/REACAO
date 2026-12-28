@@ -30,6 +30,7 @@ public static class LoadText
             ShellPressure sp => l.Format("loadText.shellPressure", sp.Shell.Id, N(sp.Value), sp.Direction == ShellLoadDirection.LocalZ ? "z" : "Z"),
             PanelLoad pl => l.Format("loadText.panel", pl.Panel, N(pl.Value)),
             PlatePressure pp => l.Format("loadText.platePressure", pp.Plate, N(pp.Value), pp.Direction == ShellLoadDirection.LocalZ ? "z" : "Z"),
+            PlateLineLoad pl => l.Format("loadText.plateLine", pl.Plate, N(pl.Value), N(pl.Length)),
             ShellTemperature st => l.Format("loadText.shellTemperature", st.Shell.Id, N(st.Uniform), N(st.Gradient)),
             ShellPointLoad sp => l.Format("loadText.shellPoint", sp.Shell.Id, Components(("Fx", sp.Force.X), ("Fy", sp.Force.Y), ("Fz", sp.Force.Z))),
             ShellEdgeLoad se => l.Format("loadText.shellEdge", se.Shell.Id, se.Edge + 1, Components(("qx", se.Force.X), ("qy", se.Force.Y), ("qz", se.Force.Z))),

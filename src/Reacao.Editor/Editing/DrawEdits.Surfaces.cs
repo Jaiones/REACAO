@@ -253,20 +253,41 @@ public static partial class DrawEdits
         }
 
         var plates = after.Plates;
+        var shifts = new Dictionary<int, Vec3>();
         foreach (var (id, p) in after.Plates)
         {
             if (alreadyMoved?.Plates.Contains(id) == true)
                 continue;
             if (Deltas(p.Outline) is not { } by)
                 continue;
-            var next = by.All(x => (x - by[0]).Length < 1e-9)
+            var whole = by.All(x => (x - by[0]).Length < 1e-9);
+            var next = whole
                 ? Transformed(p, v => v + by[0], v => v, mirror: false)
                 : p with { Outline = Shifted(p.Outline, by) };
             if (next.Validate() is not { Count: > 0 })
+            {
                 plates = plates.SetItem(id, next);
+                if (whole)
+                    shifts[id] = by[0];
+            }
         }
 
-        return panels == after.LoadPanels && plates == after.Plates ? after : after with { LoadPanels = panels, Plates = plates };
+        return panels == after.LoadPanels && plates == after.Plates ? after
+            : ShiftLines(after with { LoadPanels = panels, Plates = plates }, shifts.ContainsKey, id => shifts[id]);
+    }
+
+    /// <summary>As cargas em linha das lajes que andaram inteiras vão junto.</summary>
+    private static ModelDocument ShiftLines(ModelDocument d, Func<int, bool> moved, Func<int, Vec3> by)
+    {
+        bool Moves(object l) => l is PlateLineLoad p && moved(p.Plate);
+        return !d.LoadCases.Any(c => c.Loads.Any(Moves)) ? d : d with
+        {
+            LoadCases = d.LoadCases.Select(c => c with
+            {
+                Loads = c.Loads.Select(l => Moves(l) && l is PlateLineLoad p
+                    ? p with { Start = Point(p.Start, v => v + by(p.Plate)), End = Point(p.End, v => v + by(p.Plate)) } : l).ToImmutableList(),
+            }).ToImmutableList(),
+        };
     }
 
     /// <summary>Move as lajes e os panos selecionados pela translação e o ponto das cargas pontuais das cascas que andaram.</summary>
@@ -285,6 +306,7 @@ public static partial class DrawEdits
 
         var shells = selection.Shells.Where(d.Shells.ContainsKey).ToHashSet();
         object Shift(object l) => l is ShellPointLoad s && shells.Contains(s.Shell.Id) ? s with { Point = Point(s.Point, T) } : l;
+        d = ShiftLines(d, selection.Plates.Contains, _ => delta);
         return d with
         {
             Plates = plates,
@@ -371,6 +393,7 @@ public static partial class DrawEdits
         object? Copy(object load) => load switch
         {
             PlatePressure l when plateMap.TryGetValue(l.Plate, out var p) => l with { Plate = p },
+            PlateLineLoad l when plateMap.TryGetValue(l.Plate, out var p) => l with { Plate = p, Start = Point(l.Start, T), End = Point(l.End, T) },
             PanelLoad l when panelMap.TryGetValue(l.Panel, out var p) => l with { Panel = p },
             ShellPressure l when shellMap.TryGetValue(l.Shell.Id, out var s) =>
                 l with { Shell = s, NodeValues = l.NodeValues is { } v ? Ordered(v, mirror) : null },

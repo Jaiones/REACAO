@@ -494,13 +494,13 @@ public sealed partial class PropertiesPaneViewModel : Tool
 
     private static double? ValueOf(object l) => l switch
     {
-        PanelLoad x => x.Value, PlatePressure x => x.Value, ShellPressure x => x.Value,
+        PanelLoad x => x.Value, PlateLineLoad x => x.Value, PlatePressure x => x.Value, ShellPressure x => x.Value,
         MemberUniformLoad x => x.Value, MemberPointLoad x => x.Value, _ => null,
     };
 
     private static object WithValue(object l, double v) => l switch
     {
-        PanelLoad x => x with { Value = v }, PlatePressure x => x with { Value = v }, ShellPressure x => x with { Value = v },
+        PanelLoad x => x with { Value = v }, PlateLineLoad x => x with { Value = v }, PlatePressure x => x with { Value = v }, ShellPressure x => x with { Value = v },
         MemberUniformLoad x => x with { Value = v }, MemberPointLoad x => x with { Value = v }, _ => l,
     };
 
@@ -659,9 +659,17 @@ public sealed partial class PropertiesPaneViewModel : Tool
         {
             for (var i = 0; i < c.Loads.Count; i++)
             {
+                var (key, index) = (c.Key, i);
+                if (c.Loads[i] is PlateLineLoad line && line.Plate == plateId)
+                {
+                    rows.Add(new PanelLoadRow(LoadText.Describe(line, _l), c.Name,
+                        new RelayCommand(() => Run(PlateEdits.FlipPlatePressure(key, index))),
+                        new RelayCommand(() => Run(PropertyEdits.DeleteLoads(key, [index])))));
+                    continue;
+                }
+
                 if (c.Loads[i] is not Reacao.Core.Model.PlatePressure pp || pp.Plate != plateId)
                     continue;
-                var (key, index) = (c.Key, i);
                 var dir = Array.IndexOf(PlateDirections, (pp.Direction, pp.Value < 0 ? -1 : 1));
                 rows.Add(new PanelLoadRow(
                     $"{Math.Abs(pp.Value).ToString("0.###", _l.Culture)} kN/m² · {PlateDirectionLabel(dir)}", c.Name,

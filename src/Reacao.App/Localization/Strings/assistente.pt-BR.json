@@ -55,6 +55,7 @@
   "assistant.unsavedModel": "o modelo ainda não salvo",
   "assistant.group": "{0} ({1})",
   "assistant.page": "{0}–{1} de {2}",
+  "assistant.op.WallLoadsOp": "Peso das paredes",
   "assistant.op.AddNodeOp": "Nós novos",
   "assistant.op.SetNodeOp": "Nós movidos",
   "assistant.op.SetSectionOp": "Trocas de seção",
