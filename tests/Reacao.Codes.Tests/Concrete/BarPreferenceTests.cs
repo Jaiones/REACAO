@@ -113,6 +113,28 @@ public sealed class BarPreferenceTests
         Assert.Equal(flexure.Single(x => x.Name == "As,mín").Value, flexure.Single(x => x.Name == "As").Value, 6);
     }
 
+    [Fact]
+    public void Beam_office_choices_reach_the_skin_the_hangers_and_the_stirrup_bands()
+    {
+        // Viga 20 × 50 sem momento negativo. Pele com 0,10 % da alma por face (NBR 6118:2023, 17.3.5.2.3): 1,0 cm²; com φ 10
+        // (0,785 cm²), 2 por face.
+        var (plain, forces) = Beam();
+        var (asked, _) = Beam((ConcreteCriteriaKeys.SkinHeight, "0.45"), (ConcreteCriteriaKeys.SkinDiameter, "0.01"),
+            (ConcreteCriteriaKeys.HangerDiameter, "0.0063"), (ConcreteCriteriaKeys.StirrupSingleBand, "true"));
+        int Skin(StructuralModel m) => ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars
+            .Where(b => b.Kind == RebarKind.Longitudinal && Math.Abs(b.Points[b.Points.Count / 2].Z) < 0.12 && Math.Abs(b.Diameter - 0.010) < 1e-9).Sum(b => b.Count);
+        Assert.Equal((0, 4), (Skin(plain), Skin(asked)));
+
+        var (before, after) = (ConcreteMemberDesigner.DetailBeam(plain, 1, forces)!, ConcreteMemberDesigner.DetailBeam(asked, 1, forces)!);
+        Assert.Null(before.Top);
+        Assert.Equal(new AdoptedBars(2, 0.0063), after.Top);
+        Assert.True(after.Result.Ok, string.Join(", ", after.Result.Checks.Where(c => !c.Ok).Select(c => c.Id)));
+
+        var concrete = new ConcreteDesignParameters(30);
+        Assert.True(ConcreteMemberDesigner.StirrupBands(before, 6, concrete).Count > 1);
+        Assert.Equal([(0.0, 6.0, after.Stirrups.Spacing)], ConcreteMemberDesigner.StirrupBands(after, 6, concrete));
+    }
+
     private sealed class Forces(SectionForces[] stations) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];

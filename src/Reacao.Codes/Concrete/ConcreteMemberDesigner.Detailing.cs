@@ -14,6 +14,9 @@ public sealed record ConcreteBeamDetail(double Width, double Height, double Cove
     /// <summary>Preferência de espaçamento do critério da viga, para as faixas de estribo.</summary>
     public SpacingRule StirrupSpacing { get; init; } = new();
 
+    /// <summary>Um espaçamento de estribo só no vão, pelo critério da viga.</summary>
+    public bool SingleBand { get; init; }
+
     /// <summary>Aço de torção somado ao da cortante e ao da flexão; zero sem torção que conte.</summary>
     public TorsionSteel Torsion { get; init; }
 
@@ -159,8 +162,9 @@ public sealed partial class ConcreteMemberDesigner
         {
             var (below, above) = (Governing(true), Governing(false));
             bottom ??= Choose(below, true);
-            var constructive = new AdoptedBars(2, 0.008);
-            top ??= envelope.Min(p => p.MNegative) < -1e-6 || torsion.Face + above.Max(f => Need(f, false, nominal, nominal)) > constructive.Area ? Choose(above, false) : null;
+            var constructive = new AdoptedBars(2, criteria.HangerDiameter ?? 0.008);
+            top ??= envelope.Min(p => p.MNegative) < -1e-6 || torsion.Face + above.Max(f => Need(f, false, nominal, nominal)) > constructive.Area ? Choose(above, false)
+                : criteria.HangerDiameter is null ? null : constructive;
             var (bottomEdge, topEdge) = (Edge(bottom), Edge(top ?? constructive));
             var needs = (below.Max(f => Need(f, true, bottomEdge, topEdge)), above.Max(f => Need(f, false, bottomEdge, topEdge)));
             // Estribos só entre as faces dos pilares: dentro do nó quem cinta é o estribo do pilar, e o da viga bateria nas barras dele.
@@ -179,7 +183,7 @@ public sealed partial class ConcreteMemberDesigner
                     ? Math.Max(1, (int)Math.Ceiling(clear / stirrups.Spacing - 1e-9))
                     : (int)Math.Floor((clear - 2 * cover) / stirrups.Spacing + 1e-9) + 1 };
             }
-            return new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups, detailed) { Faces = faces, Torsion = torsion, StirrupSpacing = criteria.StirrupSpacing, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate };
+            return new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups, detailed) { Faces = faces, Torsion = torsion, StirrupSpacing = criteria.StirrupSpacing, SingleBand = criteria.StirrupSingleBand, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate };
         }
         catch (ArgumentException)
         {

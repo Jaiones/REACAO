@@ -90,6 +90,18 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Largura da viga até a qual bastam 2 ramos de estribo, m (<see cref="ConcreteCriteriaKeys.StirrupTwoLegWidth"/>); nulo = só a norma.</summary>
     public double? StirrupTwoLegWidth { get; init; }
 
+    /// <summary>Estribos da viga com um espaçamento só no vão (<see cref="ConcreteCriteriaKeys.StirrupSingleBand"/>).</summary>
+    public bool StirrupSingleBand { get; init; }
+
+    /// <summary>Altura acima da qual a viga leva armadura de pele, m (<see cref="ConcreteCriteriaKeys.SkinHeight"/>).</summary>
+    public double SkinHeight { get; init; } = 0.60;
+
+    /// <summary>φ das barras de pele, m (<see cref="ConcreteCriteriaKeys.SkinDiameter"/>).</summary>
+    public double SkinDiameter { get; init; } = 0.008;
+
+    /// <summary>φ dos porta-estribos, m (<see cref="ConcreteCriteriaKeys.HangerDiameter"/>); nulo = 8 mm.</summary>
+    public double? HangerDiameter { get; init; }
+
     /// <summary>Viga com menos barras em vez da menor área de aço (<see cref="ConcreteCriteriaKeys.BeamFewestBars"/>).</summary>
     public bool BeamFewestBars { get; init; }
 
@@ -310,6 +322,10 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             FootingSideStep = Within(ConcreteCriteriaKeys.FootingSideStep, 0, 0.5, 0),
             BarLengthStep = Within(ConcreteCriteriaKeys.BarLengthStep, 0, 0.5, 0),
             SplitNegatives = options.ContainsKey(ConcreteCriteriaKeys.SplitNegatives) ? Within(ConcreteCriteriaKeys.SplitNegatives, 0.1, 10, 0) : null,
+            StirrupSingleBand = options.TryGetValue(ConcreteCriteriaKeys.StirrupSingleBand, out var one) && one == "true",
+            SkinHeight = Within(ConcreteCriteriaKeys.SkinHeight, 0.3, 0.6, c.SkinHeight),
+            SkinDiameter = Within(ConcreteCriteriaKeys.SkinDiameter, 0.005, 0.0125, c.SkinDiameter),
+            HangerDiameter = options.ContainsKey(ConcreteCriteriaKeys.HangerDiameter) ? Within(ConcreteCriteriaKeys.HangerDiameter, 0.005, 0.016, 0) : null,
             BeamFewestBars = options.TryGetValue(ConcreteCriteriaKeys.BeamFewestBars, out var few) && few == "true",
             ColumnLeastSteel = options.TryGetValue(ConcreteCriteriaKeys.ColumnLeastSteel, out var ls) && ls == "true",
             FullBottomBars = options.TryGetValue(ConcreteCriteriaKeys.FullBottomBars, out var fb) && fb == "true",

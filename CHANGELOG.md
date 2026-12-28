@@ -282,6 +282,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Configurações do concreto > Detalhamento: comprimento comercial da barra (padrão 12 m) e alcance mínimo dos negativos das lajes (padrão 0,25 e 0,20 do vão).
 - Configurações do concreto em janela própria, fora da janela onde se editam vigas, pilares e lajes: análise, dimensionamento e detalhamento por tipo de peça, com a explicação e o item da norma ao lado de cada campo. Entraram nela o nó de viga e pilar, o efeito construtivo, o aumento da tensão do solo com vento e a biela do bloco sobre estacas.
 - Menor lado, menor altura e múltiplo dos lados das sapatas isoladas em Configurações do concreto > Fundações, usados ao gerar e ao ajustar sapatas.
+- Bitola do porta-estribo, bitola e altura mínima da armadura de pele e um só espaçamento de estribos no vão, em Configurações do concreto > Vigas.
 - Vigas de concreto com menos barras, em vez da menor área de aço, em Configurações do concreto > Vigas.
 - Pilar de concreto com a menor área de aço, em vez do menor número de barras, em Configurações do concreto > Pilares. A tabela de verificações e a folha de cálculo do pilar mostram as barras do detalhamento; antes diziam sempre 8, também onde ele punha mais.
 - Estribos de 4 ramos ou mais nas vigas de concreto largas, com os estribos de dentro no desenho, na lista de ferros e no Revit, e a largura até a qual bastam 2 ramos em Configurações do concreto > Vigas.

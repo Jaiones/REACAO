@@ -240,6 +240,7 @@ public sealed class ConcreteModuleTests : IDisposable
         vm.SlabHinged = true;
         vm.TwoLegWidth = "40";
         (vm.ColumnLeastSteel, vm.BeamFewestBars) = (true, true);
+        (vm.StirrupSingleBand, vm.HangerDiameter, vm.SkinHeight, vm.SkinDiameter) = (true, "10", "45", "6.3");
         (vm.BarLengthStep, vm.SplitNegatives, vm.FullBottomBars) = ("5", "150", true);
         (vm.FixedCreep, vm.Camber, vm.SlabCamber, vm.StrutAngle, vm.Redistribution) = ("1.6", true, true, "35", "0.85");
         (vm.StirrupStep, vm.StirrupMin, vm.StirrupMax) = ("2.5", "10", "25");
@@ -268,6 +269,8 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Equal((0.40, null), (beam.StirrupTwoLegWidth, column.StirrupTwoLegWidth));
         Assert.Equal((false, true), (beam.ColumnLeastSteel, column.ColumnLeastSteel));
         Assert.Equal((true, false), (beam.BeamFewestBars, column.BeamFewestBars));
+        Assert.Equal((true, 0.010, 0.45, 0.0063), (beam.StirrupSingleBand, beam.HangerDiameter, beam.SkinHeight, beam.SkinDiameter));
+        Assert.Equal((false, null, 0.60, 0.008), (column.StirrupSingleBand, column.HangerDiameter, column.SkinHeight, column.SkinDiameter));
         Assert.Equal((0, null, false), (column.BarLengthStep, column.SplitNegatives, column.FullBottomBars));
         Assert.Equal((35, null, 0.85, 1), (beam.StrutAngle, column.StrutAngle, beam.Redistribution, column.Redistribution));
         Assert.Equal([0.010, 0.0125], beam.BarDiameters);
