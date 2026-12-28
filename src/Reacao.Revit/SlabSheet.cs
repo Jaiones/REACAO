@@ -691,7 +691,7 @@ public static class SlabSheet
             var crossed = 400 * _openings.Count(o => leader.Exists(p => o.Touches(p, 0))) + 10 * _bars.Count(b => leader.SkipLast(1).Any(p => b.Touches(p, 0.5))) + 100 * _measures.Count(m => leader.Exists(p => m.Touches(p, 0)));
             // Perto do cruzamento não se sabe qual das barras a linha aponta.
             var end = leader is [.., var on] ? 60 * Math.Max(0, _bars.Count(b => b.Touches(on, 2)) - 1) : 0;
-            return room + crossed + end + 400 * _openings.Count(o => o.Touches(box, 1)) + 100 * _bars.Count(b => b.Touches(box, 0.5)) + 300 * _measures.Count(m => m.Touches(box, 0.3))
+            return room + crossed + end + 400 * _openings.Count(o => o.Touches(box, 1)) + 100 * _bars.Count(b => b.Touches(box, 0.5)) + 300 * _measures.Count(m => m.Touches(box, 1))
                 + 60 * _grids.Count(g => g.Touches(box, 0.5)) + 300 * _bubbles.Count(b => b.Touches(box, 0.5));
         }
 
