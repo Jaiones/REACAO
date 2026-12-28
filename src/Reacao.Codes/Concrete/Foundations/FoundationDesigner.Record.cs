@@ -43,10 +43,10 @@ public static partial class FoundationDesigner
         if (result.Checks.Count > 0 && f.Kind == FoundationKind.Footing)
         {
             var side = Math.Min(f.A, f.B);
-            var u = side > 0 ? 0.60 / side : double.PositiveInfinity;
+            var u = side > 0 ? MinimumSide / side : double.PositiveInfinity;
             result = result with { Checks = [.. result.Checks, new MemberCheck("DIMENSAO_MINIMA", "Dimensão mínima em planta", Geotechnical with { Item = "7.7.1" }, "", 0, u,
                 Step("DIMENSAO_MINIMA", "Menor lado da sapata em planta", "min(a, b) ≥ 60 cm", u,
-                    Sym("a", f.A, "m", "lado na direção a"), Sym("b", f.B, "m", "lado na direção b"), Sym("mín", 0.60, "m", "menor lado permitido")))] };
+                    Sym("a", f.A, "m", "lado na direção a"), Sym("b", f.B, "m", "lado na direção b"), Sym("mín", MinimumSide, "m", "menor lado permitido")))] };
         }
         // Na divisa, a profundidade de apoio pede pelo menos 1,5 m, salvo rocha ou obra de sapatas pequenas (7.7.2).
         if (result.Checks.Count > 0 && f.Kind == FoundationKind.EdgeFooting && f.FillHeight is { } fill && fill + f.H < 1.5 - 1e-9)
@@ -290,7 +290,7 @@ public static partial class FoundationDesigner
                     catch (ArgumentException) { return null; }
                 }
 
-                var worst = edgeUltimate.Select(l =>
+                edgeChecks.Add(Enveloped(edgeUltimate.Select(l =>
                 {
                     var (mAlong, mAcross) = Moments(l);
                     var r1d = e1 < span ? (l.N * span + Math.Abs(mAlong)) / (span - e1) : double.NaN;
@@ -309,8 +309,7 @@ public static partial class FoundationDesigner
                             Sym("Vd,viga", Lever(l)?.EdgeShear ?? double.NaN, "kN", "viga alavanca, na face de dentro do pilar de divisa"),
                             Sym("Vd,vão", Lever(l)?.SpanShear ?? double.NaN, "kN", "viga alavanca, da sapata ao pilar interno")));
                     return check;
-                }).MaxBy(c => c.Utilization)!;
-                edgeChecks.Add(worst);
+                }), alongA ? "As,b" : "As,a", "Md,viga", "Vd,viga", "Vd,vão"));
                 var levers = edgeUltimate.Select(Lever).OfType<LeverLoad>().ToList();
                 var pt = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
                 if (f.LeverBeam is not null && levers.Count == edgeUltimate.Count)
@@ -375,7 +374,7 @@ public static partial class FoundationDesigner
         if (ultimatePairs.Count == 0)
             notes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão nos dois pilares: a sapata associada não foi dimensionada."));
         else
-            checks.Add(Worst(ultimatePairs.Select(p =>
+            checks.Add(Enveloped(ultimatePairs.Select(p =>
             {
                 double Along(FoundationLoad l) => l.AtBase(f.H) is var (ma, mb) ? (alongA ? ma : mb) : 0;
                 (double MaxPositive, double MaxNegative, double MaxShear)? beam = null;
@@ -416,7 +415,7 @@ public static partial class FoundationDesigner
                         Sym("VSd", vd, "kN", "maior cortante"), Sym("VRd1", vrd1, "kN", "sem estribos (19.4.1)"), Sym("VRd2", shear.VRd2, "kN", "bielas"),
                         Sym("Asw/s", stirrups * 1e4, "cm²/m", "estribos, só com VSd > VRd1"),
                         Sym("τSd,1", tau1, "kPa", "junto ao pilar 1"), Sym("τSd,2", tau2, "kPa", "junto ao pilar 2"), Sym("τRd2", tauRd2, "kPa", "19.5.3.1")));
-            })));
+            }), "Md+", "Md−", "As,a", "As,b", "As,sup", "Asw/s"));
 
         // A janela grava só as malhas de baixo: as barras de cima e os estribos da viga invertida ficam ditos.
         if (checks.FirstOrDefault(c => c.Id == "VIGA_ASSOCIADA") is { } inverted)

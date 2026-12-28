@@ -27,7 +27,7 @@ passavam a 45 a 287 kN, com o momento no apoio caindo à metade. São duas causa
 
 - Na casa, com o recuo de 3 cm no cálculo, todas as combinações da amostra (12 de 428) calculam em 2ª ordem, e nenhuma viga muda mais de 1 kN·m no momento.
 - A carga lançada na viga age no eixo do cálculo, então a carga horizontal nela perde o braço da altura até o plano da laje.
-- Quem usou a opção com laje precisa calcular, verificar e refazer as barras: nível 112 das correções.
+- Quem usou a opção com laje precisa calcular, verificar e refazer as barras: nível 113 das correções.
 - A flambagem do piso inteiro por força no plano da capa não é avaliada (em `docs/limitacoes.md`).
 
 ## Testes
