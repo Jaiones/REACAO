@@ -120,7 +120,8 @@ public static class IfcWallLoads
         var plates = new List<(double Z, string Storey, WallOnSlab Load)>();
         var unknown = 0;
         var unsupported = new List<(string Storey, double Length)>();
-        var walls = plan.Walls.Where(w => storeys is null || storeys.Contains(w.Storey)).ToList();
+        var all = plan.Walls.Where(w => storeys is null || storeys.Contains(w.Storey)).ToList();
+        var walls = all.Where(w => !w.IsPillar).ToList();
         foreach (var w in walls)
         {
             if (choice.MaterialOf(w) is not { } material)
@@ -196,6 +197,8 @@ public static class IfcWallLoads
         var warnings = new List<string>();
         foreach (var g in unsupported.GroupBy(u => u.Storey))
             warnings.Add(string.Create(Pt, $"{g.Key}: {g.Sum(u => u.Length):0.0} m de parede sem viga nem laje embaixo ({g.Count()} parede(s)) ficaram sem carga."));
+        if (all.Count > walls.Count)
+            warnings.Add($"{all.Count - walls.Count} parede(s) tão curta(s) quanto a espessura ficaram sem carga: são pilares desenhados como parede na arquitetura.");
         if (unknown > 0)
             warnings.Add($"{unknown} parede(s) sem altura ou comprimento legível no IFC ficaram sem carga.");
         return (ops, tags, warnings);

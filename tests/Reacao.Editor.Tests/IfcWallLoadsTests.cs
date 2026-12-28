@@ -86,6 +86,16 @@ public sealed class IfcWallLoadsTests
         Assert.Equal(-q * 4, built.Model.LoadCases.Single(c => c.Name == "Paredes").ShellPointLoads.Sum(l => l.Force.Z), 6);
     }
 
+    /// <summary>Pilar de 20 × 20 que a arquitetura desenhou como parede não vira carga, e o aviso diz.</summary>
+    [Fact]
+    public void Pillar_drawn_as_a_wall_carries_no_load()
+    {
+        var (ops, _, warnings) = IfcWallLoads.Build(Floor(), Plan(Wall(1, 0, 1.2, 0, 0.2)), Choice());
+        Assert.Empty(ops);
+        Assert.Contains("1 parede(s) tão curta(s)", Assert.Single(warnings));
+        Assert.Single(IfcWallLoads.Build(Floor(), Plan(Wall(1, 0, 1.4, 0, 0.2)), Choice()).Operations);
+    }
+
     [Fact]
     public void Proposing_again_replaces_the_level_and_says_nothing_when_nothing_changed()
     {

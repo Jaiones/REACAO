@@ -102,6 +102,34 @@ public sealed class UnderlayTools
             "A proposta está pendente: o usuário aprova ou recusa cada nível na tela. Consulte com reacao_situacao_proposta.");
     }
 
+    [McpServerTool(Name = "reacao_interferencia_arquitetura", ReadOnly = true, Idempotent = true)]
+    [Description("Confere os pilares e as vigas do modelo com as portas, janelas e paredes retas do IFC de arquitetura importado como máscara, como o botão Conferir interferência da tela. Só leitura. " +
+        "Tipos: viga_no_vao (quanto desce no vão), pilar_no_vao (quanto ocupa da largura), viga_baixa (altura livre, em m, fora das paredes), pilar_fora_das_paredes, pilar_saliente e viga_saliente (quanto passam da face da parede). " +
+        "Escadas, forros e instalações do IFC não entram: diga isso ao usuário, com os avisos da resposta.")]
+    public static InterferenceReply CheckArchitecture(
+        [Description(ReadTools.PathHelp)] string? path = null,
+        [Description("Pavimentos do IFC (nomes como em reacao_ler_mascara); vazio = os das máscaras ligadas")] string[]? pavimentos = null,
+        [Description("Folga em m, abaixo da qual a sobreposição não conta")] double folga = ArchitectureInterference.DefaultTolerance,
+        [Description("Altura livre mínima sob viga fora de parede, em m")] double alturaLivre = ArchitectureInterference.DefaultHeadroom)
+    {
+        if (!(folga is >= 0 and <= 0.5) || !(alturaLivre is >= 0 and <= 10))
+            throw new McpException("Use folga de 0 a 0,5 m e altura livre de 0 a 10 m.");
+        var (document, _, file) = ReadTools.OpenWithFile(path);
+        var (ifc, plan) = Architecture(document, file, pavimentos);
+        var (shown, place) = IfcWallLoads.Masks(plan, document.Underlays.Where(u => u.Path == ifc));
+        var storeys = pavimentos is { Length: > 0 } ? pavimentos : shown;
+        var (items, warnings) = ArchitectureInterference.Find(document, plan, storeys, place, folga, alturaLivre);
+        return new InterferenceReply([.. storeys], [.. items.Select(i => new InterferenceInfo(i.Kind switch
+        {
+            InterferenceKind.BeamInOpening => "viga_no_vao",
+            InterferenceKind.ColumnInOpening => "pilar_no_vao",
+            InterferenceKind.LowBeam => "viga_baixa",
+            InterferenceKind.ColumnOutsideWalls => "pilar_fora_das_paredes",
+            InterferenceKind.ColumnProud => "pilar_saliente",
+            _ => "viga_saliente",
+        }, i.Member, i.Name, i.Storey, Math.Round(i.Size, 3), [Math.Round(i.At.X, 3), Math.Round(i.At.Y, 3), Math.Round(i.At.Z, 3)]))], warnings);
+    }
+
     /// <summary>As cargas das paredes do IFC do modelo, como a tela monta; recusa com o que perguntar.</summary>
     internal static (IReadOnlyList<WallLoadsOp> Ops, IReadOnlyList<string> Levels, IReadOnlyList<WallTypeInfo> Types, IReadOnlyList<string> Warnings) WallLoads(
         ModelDocument document, string? file, string[]? storeys = null, IReadOnlyDictionary<string, string>? materials = null, int coating = 2, bool openings = false)
@@ -445,6 +473,12 @@ public sealed record TextInfo(string Camada, double X, double Y, string Texto);
 /// <summary>A proposta pela planta IFC: operações, o lançamento, as seções de partida, pavimento e tipo de cada operação e os avisos do pré-dimensionamento.</summary>
 internal sealed record IfcStructurePlan(IReadOnlyList<ProposalOperation> Ops, Reacao.Interop.Ifc.IfcStructureLayout Layout, IfcStructureChoice Choice,
     IReadOnlyList<(string Storey, string Kind)> Items, IReadOnlyList<string> Sizing, bool PreSized);
+
+/// <summary>Resposta de <c>reacao_interferencia_arquitetura</c>: pavimentos conferidos, interferências (as de porta e janela primeiro) e o que ficou de fora.</summary>
+public sealed record InterferenceReply(IReadOnlyList<string> Pavimentos, IReadOnlyList<InterferenceInfo> Interferencias, IReadOnlyList<string> Avisos);
+
+/// <summary>Uma interferência: tipo, barra, nome na planta, pavimento, medida (m) e ponto do modelo (m).</summary>
+public sealed record InterferenceInfo(string Tipo, int Barra, string Nome, string Pavimento, double Medida, double[] Ponto);
 
 /// <summary>Resposta de <c>reacao_propor_cargas_paredes</c>: a proposta pendente, o material usado em cada tipo de parede e os que existem.</summary>
 public sealed record WallLoadsReply(string Id, string Situacao, int TrechosEmVigas, int TrechosEmLajes, IReadOnlyList<WallTypeInfo> Tipos,

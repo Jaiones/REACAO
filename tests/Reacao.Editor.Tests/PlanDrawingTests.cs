@@ -168,4 +168,12 @@ public sealed class PlanDrawingTests
         Assert.Equal((FaceKind.Slab, 1), mesh.Pick(new Vec3(2, 0.25, 0), Vec3.UnitZ) is { } hit ? (hit.Kind, hit.Id) : default);
         Assert.DoesNotContain(SceneMesh.Build(SceneModel.Build(d), new DisplayOptions { ShowProfiles = false }).Groups, g => g.Kind == FaceKind.Slab);
     }
+
+    /// <summary>Viga em pedaços com o nome dado sozinho ("P5") não pode se ler como o pilar P5.</summary>
+    [Fact]
+    public void Beam_piece_with_the_default_name_is_not_read_as_a_column()
+    {
+        var d = Frame() with { Pieces = [new MemberPiece("P5", [4, 5])] };
+        Assert.All(SceneModel.Build(d).Members.Where(m => m.Id is 4 or 5), m => Assert.Equal("V4", m.Label));
+    }
 }
