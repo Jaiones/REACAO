@@ -406,8 +406,9 @@ public static partial class ProjectMemorial
             Member = null,
             Node = r.Node,
             Figure = FoundationFigure.Svg(r.Foundation, id => model.Nodes.FirstOrDefault(n => n.Id == id) is { } n ? (n.X, n.Y) : null,
-                lever: r.Foundation.LeverBeam is null || ConcreteMemberDesigner.FoundationRebars(model, r.Foundation.Id) is not { } bars ? null
-                    : ConcreteMemberDesigner.DrawLever(model, r.Foundation, bars.Bars, model.GetNode(r.Node).Z - r.Foundation.Pedestal(model).Height - r.Foundation.H)),
+                lever: r.Foundation.Kind is not (FoundationKind.EdgeFooting or FoundationKind.CombinedFooting) || ConcreteMemberDesigner.FoundationRebars(model, r.Foundation.Id) is not { } bars ? null
+                    : model.GetNode(r.Node).Z - r.Foundation.Pedestal(model).Height - r.Foundation.H is var z
+                        ? ConcreteMemberDesigner.DrawLever(model, r.Foundation, bars.Bars, z) ?? ConcreteMemberDesigner.DrawCombined(model, r.Foundation, bars.Bars, z) : null),
         }).Concat(SlabChecks.PileGroups(model, set).Select(r => ApostilaElement.From(r.Result) with
         {
             Name = $"Grupo de estacas {r.Group.Id} ({r.Piles.Count} estacas de {N(r.Group.Diameter)} m)",

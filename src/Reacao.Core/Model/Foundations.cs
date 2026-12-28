@@ -49,6 +49,18 @@ public static class LeverPositions
     }
 }
 
+/// <summary>Posições de <see cref="FoundationBars"/> da sapata associada, além das malhas "a" e "b". Nos estribos a quantidade é a de ramos.</summary>
+public static class CombinedPositions
+{
+    public const string Top = "superior", Stirrups = "estribo";
+
+    public static bool IsCombined(FoundationBars bar)
+    {
+        ArgumentNullException.ThrowIfNull(bar);
+        return bar.Position.Trim() is var p && (p.Equals(Top, StringComparison.OrdinalIgnoreCase) || p.Equals(Stirrups, StringComparison.OrdinalIgnoreCase));
+    }
+}
+
 /// <summary>
 /// Fundação gravada no modelo (formato 24, ADR 0248): tipo, pilares, dimensões, materiais, solo ou estacas e as
 /// armaduras adotadas. Só números (m, kN, kN/m²) e nomes; o cálculo fica em <c>Reacao.Codes.Concrete.Foundations</c>.

@@ -10,7 +10,7 @@ public static partial class FoundationDesigner
     /// dos pilares, a largura cresce até o solo passar e a altura, da menor rígida (22.6.1), até o resto passar com barras a pelo menos 10 cm; fica o menor volume de concreto.
     /// A de divisa mantém a folga gravada, com a largura entre 1 e 3 vezes o comprimento, e a viga parte do lado do pilar mais 5 cm e da altura da
     /// sapata. A associada fica centrada na resultante de serviço e cobre os dois pilares com 10 cm. Malhas gravadas mantêm φ e espaçamento, com
-    /// mais barras, ou bitola maior, onde o tirante pede; as da viga são refeitas. Nada é gravado; sem solução até <paramref name="maxSide"/>, volta a última
+    /// mais barras, ou bitola maior, onde o tirante pede; as da viga, as de cima e os estribos são refeitos. Nada é gravado; sem solução até <paramref name="maxSide"/>, volta a última
     /// tentativa, que não atende.
     /// </summary>
     public static FootingResize ResizePair(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY,
@@ -104,6 +104,18 @@ public static partial class FoundationDesigner
                     }
                 }
 
+                else
+                {
+                    // As barras de cima e os estribos entram na altura útil.
+                    if (WithTop(g, check) is not { } full || (check = Verify(full)).Checks.Any(c => c.Id != "ARMADURA_ADOTADA" && !(c.Utilization <= 1 + 1e-9)))
+                    {
+                        h = Math.Round(h + 0.05, 6);
+                        continue;
+                    }
+
+                    g = full;
+                }
+
                 if (best is null || volume < best.Value.Volume)
                     best = (g, check, volume);
                 break;
@@ -112,7 +124,7 @@ public static partial class FoundationDesigner
 
         var (after, result, _) = best ?? last ?? (f, Verify(f), 0);
         // A malha gravada que não cobre os tirantes ganha barras do mesmo φ.
-        if (after.Bars is { Count: > 0 } laid)
+        for (var i = 0; i < 3 && after.Bars is { Count: > 0 } laid && result.Checks.Any(c => !(c.Utilization <= 1 + 1e-9)); i++)
         {
             List<FoundationBars> more = [.. laid.Select(bar =>
             {
@@ -128,8 +140,12 @@ public static partial class FoundationDesigner
                     .FirstOrDefault(x => free / (x.N - 1) >= 0.10 - 1e-9, (Phi: bar.Diameter, N: (int)Math.Ceiling(bar.Count * need / have - 1e-9)));
                 return bar with { Diameter = phi, Count = count, Spacing = bar.Spacing is null || count < 2 ? bar.Spacing : Math.Floor(free / (count - 1) * 100) / 100 };
             })];
-            if (!more.SequenceEqual(laid))
-                (after, result) = (after with { Bars = more }, Verify(after with { Bars = more }));
+            if (more.SequenceEqual(laid))
+                break;
+            (after, result) = (after with { Bars = more }, Verify(after with { Bars = more }));
+            // A bitola nova da malha muda a altura útil da associada.
+            if (!edge && WithTop(after, result) is { } again)
+                (after, result) = (again, Verify(again));
         }
 
         return new(f, after, result);
@@ -142,6 +158,9 @@ public static partial class FoundationDesigner
             var (main, cross) = alongA ? ("a", "b") : ("b", "a");
             return Most("As," + main, "As,sup") > Fits(main) * width || Most("As," + cross) > Fits(cross) * length;
         }
+
+        Foundation? WithTop(Foundation g, MemberCheckResult check) => CombinedBars(g, check, office.Aggregate) is { Count: > 0 } bars
+            ? g with { Bars = [.. (g.Bars ?? []).Where(b => !CombinedPositions.IsCombined(b)), .. bars] } : null;
 
         double Lowest(double width)
         {

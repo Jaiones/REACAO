@@ -113,8 +113,9 @@ public static class FoundationChecks
             if (f.Kind != FoundationKind.Footing)
             {
                 var pair = ResizePair(model, f, loads, starters);
-                // Na divisa sem a seção ou as barras da viga alavanca, a proposta as traz mesmo com a sapata igual.
+                // Na divisa sem a seção ou as barras da viga alavanca, ou na associada sem as de cima, a proposta as traz mesmo com a sapata igual.
                 var open = f.H < f.Cover + starters - 1e-9 || f.Kind == FoundationKind.EdgeFooting && (f.LeverBeam is null || f.Bars?.Any(LeverPositions.IsLever) != true)
+                    || f.Kind == FoundationKind.CombinedFooting && f.Bars?.Any(CombinedPositions.IsCombined) != true
                     || FoundationDesigner.Check(f, loads, XY(model), criteria, seismic: seismic, pedestal: f.Pedestal(model)).Status is CheckStatus.Fails or CheckStatus.NotChecked;
                 return pair.Changed && (open || pair.Ok && ConcreteMemberDesigner.FoundationVolume(model, pair.After) < ConcreteMemberDesigner.FoundationVolume(model, f) - 1e-6) ? pair : null;
             }

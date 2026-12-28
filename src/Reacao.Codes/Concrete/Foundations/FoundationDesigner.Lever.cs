@@ -66,21 +66,9 @@ public static partial class FoundationDesigner
             }
 
             foreach (var (position, asw, v) in new[] { (LeverPositions.EdgeStirrups, final.EdgeStirrups, load.EdgeShear), (LeverPositions.SpanStirrups, final.SpanStirrups, load.SpanShear) })
-                if (Stirrups(asw, v) is { } st)
+                if (Hoops(s.Width, f.Cover, final.D, asw, v, final.VRd2, 6) is { } st)
                     list.Add(new(position, st.Diameter, st.Legs, st.Spacing));
             return list.Count(b => b.Spacing is not null) == 2 ? list : [];
-
-            // Espaçamento múltiplo de 1 cm, de 7 cm (18.3.2.2 com folga para o vibrador) ao máximo de 18.3.3.2, com os ramos na distância dela.
-            AdoptedStirrups? Stirrups(double asw, double v)
-            {
-                var (sMax, legMax) = (MaxLeverSpacing(final.D, v, final.VRd2), BeamDetailing.MaxLegSpacing(final.D, v, final.VRd2));
-                return (from phi in new[] { 0.0063, 0.008, 0.010, 0.0125 }
-                        from legs in new[] { 2, 4, 6 }
-                        let gap = Math.Floor(Math.Min(sMax, legs * Area(phi) / asw) * 100 + 1e-6) / 100
-                        where gap >= 0.07 - 1e-9 && BeamDetailing.LegSpacing(s.Width, f.Cover, new(phi, gap, legs)) <= legMax + 1e-9
-                        orderby gap < 0.10 - 1e-9, legs, legs * Area(phi) / gap
-                        select new AdoptedStirrups(phi, gap, legs)).FirstOrDefault();
-            }
         }
         catch (ArgumentException)
         {
