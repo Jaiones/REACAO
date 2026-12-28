@@ -1148,8 +1148,26 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 catch (ArgumentException) { return null; }
             }
 
-            (string Combination, double U) Effort(double area, RectangularColumnSection section, IReadOnlyList<ReinforcingBar>? bars) => demands
-                .Select(d => (d.Combination, U: d.Moments(area, bars) is { } mm ? mm.Max(c => section.Worst(d.Nd, c.Y, c.Z).Utilization) : double.PositiveInfinity)).MaxBy(x => x.U);
+            // Só a pior interessa: com 8 direções (dentro das 72, polígono por dentro) o caso que já fica abaixo dela não precisa da conta inteira.
+            (string Combination, double U) Effort(double area, RectangularColumnSection section, IReadOnlyList<ReinforcingBar>? bars)
+            {
+                var (worstName, most) = (demands[0].Combination, double.NegativeInfinity);
+                foreach (var d in demands)
+                {
+                    var u = double.NegativeInfinity;
+                    if (d.Moments(area, bars) is not { } cases)
+                        u = double.PositiveInfinity;
+                    else
+                        foreach (var (y, z) in cases)
+                            foreach (var (sy, sz) in section.Senses)
+                                if (section.Utilization(d.Nd, sy * y, sz * z, 8) > Math.Max(u, most))
+                                    u = Math.Max(u, section.Utilization(d.Nd, sy * y, sz * z));
+                    if (u > most)
+                        (worstName, most) = (d.Combination, u);
+                }
+
+                return (worstName, most);
+            }
 
             var fixedBars = saved?.Longitudinal is { } l ? new Detailing.AdoptedBars(l.Count, l.Diameter) : null;
             var current = Placed(fixedBars ?? AutoColumnBars(b, h, circle, needed, criteria, above));
