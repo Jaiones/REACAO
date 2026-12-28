@@ -23,10 +23,10 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 |---|---|---|
 | Flexão simples e dupla, T e L | 17.2.2, 14.6.4.3 | verificado (`FLEXAO`); seção que nem com armadura dupla fecha dá erro `SECAO_INSUFICIENTE` |
 | Armadura mínima e máxima | 17.3.5.2 | verificado (mínima na As; máxima 4 % Ac) |
-| Flexão oblíqua e normal na viga | 17.2.5 | pendências `FLEXAO_OBLIQUA_VIGA` e `NORMAL_NA_VIGA` (normal alta sem flexo-compressão) |
+| Flexão oblíqua e normal na viga | 17.2.5 | verificado com as barras do detalhamento, que sobem até passar; na seção T ou L, erro `FLEXAO_OBLIQUA_VIGA` (barra não verificada); normal alta, pendência `NORMAL_NA_VIGA` (normal alta sem flexo-compressão) |
 | Força cortante, modelo I | 17.4.2.2 | verificado (`CORTANTE`) |
 | Torção com cortante | 17.5.1, 17.7.2.2 | verificado (`TORCAO`) |
-| Armadura de suspensão (apoio indireto) | 18.3.6 | pendência `ARMADURA_SUSPENSAO` com a área |
+| Armadura de suspensão (apoio indireto) | 18.3.6 | pendência `ARMADURA_SUSPENSAO` com a área, na viga que recebe a carga (pelo sentido da força no nó) |
 | Armadura de pele | 17.3.5.2.3 | detalhada automaticamente (h > 60 cm) |
 | Flecha | 17.3.2.1, Tabela 13.3 | verificado (`FLECHA`), Branson e fluência; depois da parede (`FLECHA_PAREDE`) quando o critério traz o limite; sem combinação quase permanente, erro `SEM_QUASE_PERMANENTE` |
 | Abertura de fissuras | 17.3.3.2, Tabela 13.4 | verificado (`FISSURACAO`) com as barras adotadas; acima do limite as barras sobem (#1376) |
@@ -49,6 +49,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Efeitos locais de 2ª ordem | 15.8 | verificado (pilar-padrão e método geral acima de λ = 90); λ > 200 dá erro `PILAR_ESBELTO` e carga acima da crítica, `PILAR_INSTAVEL` (15.8.4) |
 | Dimensão mínima | 13.2.3 | γn aplicado (nota `GAMA_N`); abaixo de 14 cm, erro `PILAR_FINO` |
 | Pilar-parede | 15.9 | verificado (`PILAR_PAREDE`, faixa mais comprimida) |
+| Torção com cortante | 17.5.1, 17.7 | verificado no retangular (`TORCAO`), com o estribo e as barras; no circular, pendência `TORCAO_PILAR_NAO_VERIFICADA` |
 | Força cortante | 17.4 | verificado no retangular; no circular, pendência `CORTANTE_PILAR_CIRCULAR` |
 | Armadura mínima e máxima | 17.3.5.3 | verificado (máxima 4 % Ac com emenda) |
 | Pilar sobre viga | — | pendência `PILAR_SOBRE_VIGA` |

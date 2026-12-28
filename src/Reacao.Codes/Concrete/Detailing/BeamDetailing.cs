@@ -340,10 +340,16 @@ public static class BeamDetailing
     public static double FaceEdge(AdoptedBars bars, double b, double cover, double stirrup, double aggregate = 0.019)
     {
         ArgumentNullException.ThrowIfNull(bars);
-        var pitch = bars.Diameter + Math.Max(Math.Max(0.020, bars.Diameter), 1.2 * aggregate);
-        var perLayer = Math.Max(2, (int)Math.Floor((b - 2 * (cover + stirrup) + pitch - bars.Diameter) / pitch + 1e-9));
+        var pitch = LayerPitch(bars.Diameter, aggregate);
+        var perLayer = PerLayer(bars.Diameter, b, cover, stirrup, aggregate);
         return cover + stirrup + bars.Diameter / 2 + pitch * Enumerable.Range(0, bars.Count).Sum(i => i / perLayer) / bars.Count;
     }
+
+    // Passo entre camadas, igual ao horizontal, e barras que cabem em cada uma.
+    internal static double LayerPitch(double diameter, double aggregate) => diameter + Math.Max(Math.Max(0.020, diameter), 1.2 * aggregate);
+
+    internal static int PerLayer(double diameter, double b, double cover, double stirrup, double aggregate) =>
+        Math.Max(2, (int)Math.Floor((b - 2 * (cover + stirrup) - diameter) / LayerPitch(diameter, aggregate) + 1 + 1e-9));
 
     /// <summary>Maior distância entre ramos vizinhos do estribo na largura da viga (NBR 6118:2023, 18.3.3.2), m.</summary>
     public static double MaxLegSpacing(double d, double vMax, double vRd2) => vMax <= 0.20 * vRd2 ? Math.Min(d, 0.800) : Math.Min(0.6 * d, 0.350);
