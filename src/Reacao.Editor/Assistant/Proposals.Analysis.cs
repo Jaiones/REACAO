@@ -7,7 +7,7 @@ namespace Reacao.Editor.Assistant;
 
 /// <summary>
 /// Define a imperfeição geométrica inicial por desaprumo do cálculo (formato 16, ADR 0240): <c>Direcao</c> +X, −X, +Y,
-/// −Y ou "nenhuma", e a razão h/n (padrão 333).
+/// −Y, "todas" (as quatro, pelas combinações) ou "nenhuma", e a razão h/n (padrão 333).
 /// </summary>
 public sealed record ImperfectionOp(string Direcao, double Razao = 333) : ProposalOperation
 {
@@ -16,33 +16,39 @@ public sealed record ImperfectionOp(string Direcao, double Razao = 333) : Propos
         var imperfection = Value();
         try
         {
-            CriteriaEdits.SetImperfection(imperfection).Apply(d);
+            Edit(imperfection).Apply(d);
         }
         catch (ArgumentException e)
         {
             throw new ProposalException(e.Message);
         }
 
-        List<ProposalChange> changes = [new ProposalChange("imperfeição geométrica do cálculo", Text(d.Analysis.Imperfection), Text(imperfection))];
+        List<ProposalChange> changes = [new ProposalChange("imperfeição geométrica do cálculo", CriteriaEdits.HasSwayEnvelope(d) ? AllText : Text(d.Analysis.Imperfection), All ? $"{AllText}, h/{F(Razao)}, com as combinações geradas de novo" : Text(imperfection))];
         // O desaprumo da NBR 8800 é h/333; muito acima disso costuma ser número trocado (h/10 em vez de h/1000).
-        if (imperfection is { } i && i.Ratio < 200)
-            changes.Add(new ProposalChange("observação", "—", $"desaprumo h/{F(i.Ratio)} é bem maior que o h/333 da NBR 8800: confirme com o usuário"));
+        if ((All || imperfection is not null) && Razao < 200)
+            changes.Add(new ProposalChange("observação", "—", $"desaprumo h/{F(Razao)} é bem maior que o h/333 da NBR 8800: confirme com o usuário"));
         return changes;
     }
 
-    internal override EditCommand ToEdit(ModelDocument d) => CriteriaEdits.SetImperfection(Value());
+    internal override EditCommand ToEdit(ModelDocument d) => Edit(Value());
+
+    private const string AllText = "desaprumo em +X, −X, +Y e −Y no mesmo cálculo";
+
+    private bool All => Direcao?.Trim().ToUpperInvariant() is "TODAS" or "QUATRO";
+
+    private EditCommand Edit(SwayImperfection? value) => CriteriaEdits.SetSway(value, All ? Razao : null);
 
     private SwayImperfection? Value()
     {
         Finite("Imperfeição", Razao);
         return Direcao?.Trim().ToUpperInvariant().Replace('−', '-') switch
         {
-            "NENHUMA" or "" or null => null,
+            "NENHUMA" or "TODAS" or "QUATRO" or "" or null => null,
             "+X" or "X" => new SwayImperfection(1, 0, Razao),
             "-X" => new SwayImperfection(-1, 0, Razao),
             "+Y" or "Y" => new SwayImperfection(0, 1, Razao),
             "-Y" => new SwayImperfection(0, -1, Razao),
-            _ => throw new ProposalException($"Direção \"{Direcao}\" desconhecida: use +X, -X, +Y, -Y ou nenhuma."),
+            _ => throw new ProposalException($"Direção \"{Direcao}\" desconhecida: use +X, -X, +Y, -Y, todas ou nenhuma."),
         };
     }
 

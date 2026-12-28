@@ -18,7 +18,7 @@ public static partial class AssistantReports
         var result = Analyze(document);
         if (result.Model is null)
             throw new ProposalException("O modelo não foi calculado: veja as mensagens em reacao_resultados.");
-        var model = ModelBridge.ToModel(document);
+        var model = ModelOf(document);
         var member = model.Members.FirstOrDefault(m => m.Id == barra) ?? throw new ProposalException($"A barra {barra} não existe no modelo.");
         var forces = new ResultDesignForces(result);
         CheckInfo? governing = null;

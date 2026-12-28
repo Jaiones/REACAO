@@ -26,7 +26,7 @@ public static partial class AssistantReports
         if (document.LoadPanels.Count > 0 && !document.LoadCases.Any(c => c.WindOrigin is not null))
             wind.Add($"{document.LoadPanels.Count} pano(s) de carga e nenhum caso de vento gerado: proponha gerar_vento ou confirme que não há vento.");
 
-        var model = ModelBridge.ToModel(document);
+        var model = ModelOf(document);
         var notChecked = new List<int>();
         var pending = new List<string>();
         var tubeJoints = new List<string>();

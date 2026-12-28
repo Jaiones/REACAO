@@ -118,6 +118,10 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 104. #1591: Pilares de concreto com barras a mais no lance de cima, ou com bitola ou seção que muda de um lance para o outro: verifique de novo e refaça as barras e as folhas onde a armadura mudar (o limite de 8 % de Ac na emenda contava só o dobro das barras do próprio lance, sem as do lance de baixo e as esperas próprias; num prédio de teste, uma troca de barras chegou a 8,95 % sem aviso. A soma agora é verificada, e o que o detalhamento do pilar não fecha reprova no resumo e no memorial, não só na tela de detalhamento).
 105. #1586: Vigas de concreto em balanço com outro vão depois do apoio, ou com viga na ponta: verifique de novo a flecha (só 15 % do balanço entrava como trecho de momento negativo, e a fissuração do resto era medida pelo momento positivo, quase nulo; agora vale o trecho negativo do diagrama, e a flecha pode dobrar).
 106. #1586: Vigas de concreto com torção e barras grossas ou cobrimento grande: verifique de novo e refaça as barras e as folhas (o centro da barra do canto era tomado a 4,5 cm da face; quando ele fica mais dentro, a área da seção vazada de torção é menor e pode faltar aço; agora vale a barra do detalhamento).
+107. #1593: Vigas de concreto divididas em mais de uma barra (por pilar que nasce nela, por viga que se apoia nela ou pela malha da laje): verifique de novo a flecha (cada barra era medida entre as próprias pontas e comparada com ℓ/250 do próprio trecho, mesmo unidas em peça; agora vale o vão entre os apoios).
+108. #1593: Vigas de concreto com pilar que nasce nelas: verifique de novo e refaça as barras (o pilar só para cima contava como apoio: o vão da instabilidade lateral e o da redistribuição saíam curtos, a armadura de suspensão da viga que chega ali não era avisada, e o trecho curto podia sair como viga-parede, não verificado).
+109. #1593: Projetos calculados com desaprumo em Y, em −X ou na diagonal: calcule e verifique de novo (o pilar inclinado mudava de eixos locais e entrava com a seção girada, 90° com o desaprumo em Y, no concreto e no aço).
+110. #1593: Lajes de projetos calculados com desaprumo: verifique de novo a flecha (as vigas eram procuradas na posição inclinada e não apareciam: a flecha total saía até a metade; as regiões maciças também não eram vistas).
 
 ### Aço e estabilidade (v0.4)
 
@@ -265,6 +269,10 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Concreto (NBR 6118:2023)
 
+- Flecha de viga medida e limitada pelo vão entre os apoios, mesmo com a viga dividida em várias barras; pilar que nasce na viga deixa de contar como apoio dela.
+- Flecha da laje em duas verificações: em relação às vigas, com o vão dela, e do conjunto até os pilares, com a diagonal dos dois vãos.
+- Desaprumo nas quatro direções (+X, −X, +Y e −Y) num cálculo só, em Configurações do concreto, na aba Estabilidade global e no assistente: as combinações saem com os dois sinais e cada barra fica com o pior caso.
+- Os relatórios do assistente e a tela de verificação guardam o detalhamento junto com a análise: num prédio de 477 barras de concreto, o relatório de concreto caiu de 43 para 8 s, a revisão de 27 para 1 s e o memorial de 44 para 17 s. Mudar o modelo, a armadura ou o critério refaz a conta.
 - Configurações do concreto por tipo de peça: cobrimento, estribo e bitolas separados para vigas e pilares, cobrimento e bitolas próprios das lajes, limite de flecha das vigas e rigidez à torção das vigas a 15 % (14.6.6.2) num clique.
 - Lajes nervuradas com região maciça sobre pilar de borda não reprovam mais por engano na flexão: cada borda ancora o momento médio na face da viga, na faixa do pilar, e não o pico no eixo do pilar, e o gancho vai até a face de fora da viga de borda
 - Laje nervurada em duas direções com menos aço: cada direção com o momento dela, e a barra da nervura com a menor sobra (1 φ12,5 no lugar de 2 φ10 quando basta). No prédio de Paiva, 11 % menos aço nessas lajes. A fissura passa a usar a bitola que a nervura recebe

@@ -15,7 +15,7 @@ public static partial class AssistantReports
     public static ConcreteQuantities? ConcreteQuantities(ModelDocument document)
     {
         var set = Analyze(document);
-        return set.Model is null || !set.HasResults ? null : ConcreteTakeoff(ModelBridge.ToModel(document), set).Quantities;
+        return set.Model is null || !set.HasResults ? null : ConcreteTakeoff(ModelOf(document), set).Quantities;
     }
 
     private static (IReadOnlyList<SlabFlexureRow> Flexure, ConcreteQuantities Quantities) ConcreteTakeoff(Core.Model.StructuralModel model, ResultSet set)
@@ -31,7 +31,7 @@ public static partial class AssistantReports
         var set = Analyze(document);
         if (set.Model is null || !set.HasResults)
             return new ConcreteReport(source, [], null, [], [], Messages(set), "O modelo não foi calculado: veja as mensagens.");
-        var model = ModelBridge.ToModel(document);
+        var model = ModelOf(document);
         var (flexure, q) = ConcreteTakeoff(model, set);
         static double R(double v, int digits = 3) => Math.Round(v, digits);
         static double Cm2(double m2) => Math.Round(m2 * 1e4, 2);

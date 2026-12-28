@@ -420,4 +420,40 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Equal(bars.Where(r => r[0] != "total").Sum(r => N(r[2])), N(bars.Single(r => r[0] == "total")[2]), 6);
         Assert.Equal(N(total[4]), N(bars.Single(r => r[0] == "total")[2]), 6);
     }
+
+    [Fact]
+    public void Sway_in_all_directions_comes_in_the_combinations_and_leaves_with_the_option()
+    {
+        var c30 = Concrete.FromFck(30).ToCoreMaterial();
+        var m = new StructuralModel();
+        var (foot, top) = (m.AddNode(1, 0, 0, 0), m.AddNode(2, 0, 0, 3));
+        m.AddSupport(new Support(foot, [true, true, true, true, true, true]));
+        m.AddMember(new Member(1, foot, top, new RectangleSection(0.20, 0.40).ToCoreSection(), c30) { Design = new MemberDesign { Role = MemberRole.Column } });
+        var g = new LoadCase("G") { Nature = LoadNature.Permanent };
+        g.Add(new NodalLoad(top, Fz: -200));
+        m.AddLoadCase(g);
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(m));
+        _s.Vm.OpenConcreteSettings();
+        var vm = _s.Vm.ConcreteModule!;
+        Assert.Equal(3, vm.Directions.Count);
+        vm.LinkCriteriaCommand.Execute(null);
+
+        (vm.Imperfection, vm.ImperfectionDirection) = (true, 2);
+        vm.ApplySettingsCommand.Execute(null);
+        var d = _s.Vm.Session.Document;
+        Assert.Equal((true, 2), (vm.Imperfection, vm.ImperfectionDirection));
+        Assert.True(CriteriaEdits.HasSwayEnvelope(d));
+        Assert.Null(d.Analysis.Imperfection);
+        var sway = d.LoadCases.Where(c => c.Imperfection is not null).Select(c => c.Key).ToList();
+        foreach (var key in sway)
+            foreach (var sign in new[] { 1, -1 })
+                Assert.Contains(d.Combinations, c => c.Terms.Any(t => t.CaseKey == key && Math.Sign(t.Factor) == sign));
+        Assert.Equal(5, _s.Vm.Imperfection); // a aba Estabilidade global mostra a mesma opção
+
+        vm.ImperfectionDirection = 0;
+        vm.ApplySettingsCommand.Execute(null);
+        d = _s.Vm.Session.Document;
+        Assert.Equal(1, d.Analysis.Imperfection!.X);
+        Assert.DoesNotContain(d.LoadCases, c => c.Imperfection is not null);
+    }
 }

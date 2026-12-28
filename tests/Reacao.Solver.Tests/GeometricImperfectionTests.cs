@@ -46,6 +46,33 @@ public class GeometricImperfectionTests
     }
 
     /// <summary>
+    /// O pilar continua com a seção na mesma posição, qualquer que seja o lado do desaprumo: y local de uma barra em pé é o Y
+    /// global e o de uma inclinada, a horizontal perpendicular a ela; em Y a seção saía girada 90° e em −X, 180°.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 0, 0)]
+    [InlineData(-1, 0, 0)]
+    [InlineData(0, 1, 0)]
+    [InlineData(0, -1, 0)]
+    [InlineData(1, 1, 0.4)]
+    [InlineData(0, 1, 1.5707963267948966)]
+    public void Desaprumo_nao_gira_a_secao_do_pilar(double x, double y, double roll)
+    {
+        var model = new StructuralModel();
+        var (a, b) = (model.AddNode(1, 0, 0, 0), model.AddNode(2, 0, 0, 3));
+        model.AddSupport(Support.Fixed(a));
+        var like = Frame(1, a, b);
+        var column = new Member(1, a, b, like.Section, like.Material) { RollAngle = roll };
+        model.AddMember(column);
+
+        var (was, now) = (column.LocalAxes(), GeometricImperfection.Sway(model, x, y).GetMember(1).LocalAxes());
+
+        for (var i = 0; i < 3; i++)
+            for (var j = 0; j < 3; j++)
+                Near(was[i, j], now[i, j], absolute: 1.0 / 333);
+    }
+
+    /// <summary>
     /// A diagonal que encurta com o desaprumo levava a carga trapezoidal até o comprimento antigo, fora da barra, e o
     /// cálculo parava (exemplo completo em P-Delta com as ligações geradas). O que é medido na barra acompanha a barra.
     /// </summary>

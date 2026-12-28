@@ -47,6 +47,7 @@ Dependem do João:
 | C4 | Lajes e fundações |
 | C5 | Detalhamento de armaduras |
 
+- [x] Correções vindas do modelo de uma casa (28/12): flecha da viga pelo vão entre apoios, pilar que nasce na viga fora dos apoios dela, flecha da laje separada da do conjunto, detalhamento guardado com a análise, desaprumo nas quatro direções num cálculo só, e a seção do pilar que girava com o desaprumo em Y (#1593). A confirmar com o João: barras de cima que seguem para a viga alinhada de outra seção, escolha de bitola em viga estreita e afastamento das barras que se cruzam no nó
 - [x] C1, parte 1 (ADR 0130): agressividade, classe mínima, água/cimento e cobrimento nominal (Tabelas 6.1, 7.1 e 7.2), γc e γs (Tabela 12.1) e parâmetros do diagrama parábola-retângulo e do retângulo equivalente com o ηc de 2023, em `Reacao.Codes/Concrete`; conferidos com o texto da NBR 6118:2023 na parte 2 (o αc do retângulo acima de C50 foi corrigido)
 - [x] C1, parte 2: campos de concreto nos critérios por tipo de barra (`ConcreteCriteriaFields`, sobre o contrato do 4.2b): agressividade, cobrimento, controle rigoroso, comprimento equivalente no pilar e flechas da Tabela 13.3 na viga; mostrar na tela fica com a Interface
 - [x] C1, parte 3: leitura das opções `concrete.*` do critério do formato 14 (`ConcreteCriteria.For(modelo, barra)`), com o cobrimento efetivo da barra

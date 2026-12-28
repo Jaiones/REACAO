@@ -170,6 +170,10 @@ public static class SafetyFixes
         new(1591, 58, m => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column).Select(x => new EntityRef(EntityKind.Member, x.Id)), "pilares de concreto com barras a mais no lance de cima, ou com bitola ou seção que muda de um lance para o outro: verifique de novo e refaça as barras e as folhas onde a armadura mudar (o limite de 8 % de Ac na emenda contava só o dobro das barras do próprio lance, sem as do lance de baixo e as esperas próprias; num prédio de teste, uma troca de barras chegou a 8,95 % sem aviso. A soma agora é verificada, e o que o detalhamento do pilar não fecha reprova no resumo e no memorial, não só na tela de detalhamento)"),
         new(1586, 58, m => Members(m, IsConcrete), "vigas de concreto em balanço com outro vão depois do apoio, ou com viga na ponta: verifique de novo a flecha (só 15 % do balanço entrava como trecho de momento negativo, e a fissuração do resto era medida pelo momento positivo, quase nulo; agora vale o trecho negativo do diagrama, e a flecha pode dobrar)"),
         new(1586, 58, m => Members(m, IsConcrete), "vigas de concreto com torção e barras grossas ou cobrimento grande: verifique de novo e refaça as barras e as folhas (o centro da barra do canto era tomado a 4,5 cm da face; quando ele fica mais dentro, a área da seção vazada de torção é menor e pode faltar aço; agora vale a barra do detalhamento)"),
+        new(1593, 58, Continued, "vigas de concreto divididas em mais de uma barra (por pilar que nasce nela, por viga que se apoia nela ou pela malha da laje): verifique de novo a flecha (cada barra era medida entre as próprias pontas e comparada com ℓ/250 do próprio trecho, mesmo unidas em peça; agora vale o vão entre os apoios)"),
+        new(1593, 58, OnBeams, "vigas de concreto com pilar que nasce nelas: verifique de novo e refaça as barras (o pilar só para cima contava como apoio: o vão da instabilidade lateral e o da redistribuição saíam curtos, a armadura de suspensão da viga que chega ali não era avisada, e o trecho curto podia sair como viga-parede, não verificado)"),
+        new(1593, 58, m => m.Analysis.Imperfection is { } s && (Math.Abs(s.Y) > 1e-9 || s.X < 0) ? m.Members.Where(Upright).Select(x => new EntityRef(EntityKind.Member, x.Id)) : [], "projetos calculados com desaprumo em Y, em −X ou na diagonal: calcule e verifique de novo (o pilar inclinado mudava de eixos locais e entrava com a seção girada, 90° com o desaprumo em Y, no concreto e no aço)"),
+        new(1593, 58, m => m.Analysis.Imperfection is null ? [] : Plates(m), "lajes de projetos calculados com desaprumo: verifique de novo a flecha (as vigas eram procuradas na posição inclinada e não apareciam: a flecha total saía até a metade; as regiões maciças também não eram vistas)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
@@ -231,6 +235,27 @@ public static class SafetyFixes
         bool Follows(Member x, IEnumerable<Member> others) => others.Any(o => o.Id != x.Id && Math.Abs(Vector3.Dot(Dir(o), Dir(x))) > 1 - 1e-6);
         return concrete.Where(x => new[] { x.Start.Id, x.End.Id }.Any(n => at[n].All(o => m.EffectiveDesign(o).Role != MemberRole.Column)
             && !Follows(x, at[n]) && at[n].Any(o => o.Id != x.Id && Follows(o, at[n])))).Select(x => new EntityRef(EntityKind.Member, x.Id));
+    }
+
+    private static bool Upright(Member x) => Math.Abs(x.Start.X - x.End.X) + Math.Abs(x.Start.Y - x.End.Y) < 0.2 * Math.Abs(x.Start.Z - x.End.Z);
+
+    // Viga de concreto que segue alinhada, em outra barra, por um nó sem apoio nem pilar que desça.
+    private static IEnumerable<EntityRef> Continued(StructuralModel m)
+    {
+        static Vector3 Dir(Member x) => (x.EndPoint - x.StartPoint).Normalized();
+        var held = m.Supports.Select(s => s.Node.Id).Concat(m.Members.Where(Upright).Select(x => x.Start.Z > x.End.Z ? x.Start.Id : x.End.Id)).ToHashSet();
+        var at = m.Members.Where(x => IsConcrete(x.Material) && !Upright(x)).SelectMany(x => new[] { (Node: x.Start.Id, Member: x), (Node: x.End.Id, Member: x) }).ToLookup(x => x.Node, x => x.Member);
+        return at.Where(g => !held.Contains(g.Key)).SelectMany(g => g.Where(x => g.Any(o => o.Id != x.Id && Math.Abs(Vector3.Dot(Dir(o), Dir(x))) > 1 - 1e-6)))
+            .Select(x => x.Id).Distinct().Select(id => new EntityRef(EntityKind.Member, id));
+    }
+
+    // Viga de concreto com pilar que só sobe num dos nós.
+    private static IEnumerable<EntityRef> OnBeams(StructuralModel m)
+    {
+        var columns = m.Members.Where(Upright).ToList();
+        var born = columns.Select(x => x.Start.Z < x.End.Z ? x.Start.Id : x.End.Id).Except(m.Supports.Select(s => s.Node.Id))
+            .Except(columns.Select(x => x.Start.Z > x.End.Z ? x.Start.Id : x.End.Id)).ToHashSet();
+        return m.Members.Where(x => IsConcrete(x.Material) && !Upright(x) && (born.Contains(x.Start.Id) || born.Contains(x.End.Id))).Select(x => new EntityRef(EntityKind.Member, x.Id));
     }
 
     // Vigas de concreto que se encontram, desalinhadas, num nó sem pilar nem apoio (sacada com viga de borda, viga sobre viga).

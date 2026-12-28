@@ -33,7 +33,7 @@ public static partial class SlabChecks
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(set);
-        if (document.PileGroups.Count == 0 || set.Model is not { } model)
+        if (document.PileGroups.Count == 0 || set.Plumb is not { } model)
             return [];
         var combinations = new ResultDesignForces(set).Combinations;
         var service = combinations.Where(c => !c.Ultimate).Select(c => c.Name).ToList();

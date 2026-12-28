@@ -88,6 +88,18 @@ public interface IDesignForces
     double DeflectionSpanFactor(int memberId) => 1;
 
     /// <summary>
+    /// O cálculo de onde vêm os esforços: duas fontes com o mesmo cálculo dão os mesmos números, e o detalhamento feito com uma
+    /// vale para a outra. Sem um cálculo por trás, a própria fonte.
+    /// </summary>
+    object Analysis => this;
+
+    /// <summary>
+    /// Barras do vão em que <see cref="Deflection"/> é medida, em ordem de uma ponta à outra, com o comprimento de cada uma e se
+    /// ela anda no sentido do vão; nulo quando a fonte não diz (vale a barra sozinha).
+    /// </summary>
+    IReadOnlyList<(int Member, double Length, bool Along)>? DeflectionSpan(int memberId) => null;
+
+    /// <summary>
     /// I_ef/I_a já posto na rigidez da viga mista pela análise (1 = perfil sozinho): a flecha lida vezes ele é a do perfil
     /// sozinho, que a verificação passa para a inércia de longa duração.
     /// </summary>

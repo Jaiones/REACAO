@@ -13,6 +13,7 @@
   "slabService.col.deflection": "Deflection / limit (mm)",
   "slabService.col.factors": "Cracking · creep",
   "slabService.earlyCracking": "up to {0} if it cracks at 2/3 of Mr",
+  "slabService.withBeams": "with the beams",
   "slabService.camber": "camber",
   "slabService.afterWall": "wall",
   "slabService.col.wk": "wk / limit (mm)"

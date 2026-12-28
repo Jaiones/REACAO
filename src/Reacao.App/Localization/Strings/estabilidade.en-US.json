@@ -30,5 +30,6 @@
   "stability.imperfection.xPos": "h/333 out-of-plumb in +X",
   "stability.imperfection.xNeg": "h/333 out-of-plumb in −X",
   "stability.imperfection.yPos": "h/333 out-of-plumb in +Y",
-  "stability.imperfection.yNeg": "h/333 out-of-plumb in −Y"
+  "stability.imperfection.yNeg": "h/333 out-of-plumb in −Y",
+  "stability.imperfection.all": "h/333 out-of-plumb in all four directions (+X, −X, +Y, −Y)"
 }
