@@ -633,6 +633,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         }
 
         SelectedMember = Members.FirstOrDefault(i => i.Id == keep) ?? Members.FirstOrDefault();
+        RefreshStacks(ModelBridge.ToModel(document));
         RefreshSlabs(document);
         RefreshStairs(document);
     }
