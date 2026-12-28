@@ -1294,6 +1294,9 @@ public static class LinearStaticAnalysis
         var shellFoundations = new List<(ShellElement Shell, double[,] Matrix, double[] Normal)>();
         // Rigidez geométrica de cada casca, refeita onde é usada: guardar um 4×4 por casca e iteração pesava no coletor.
         var shellGeometric = new List<(ShellElement Shell, IShellMatrices Matrices, ShellForces[]? Nodal, (double Nx, double Ny, double Nxy) Membrane)>();
+        // Parte da rigidez geométrica da casca entre as translações c e d: na capa sobre nervuras (normal dada), só no plano.
+        static double GeometricShare(double[]? normal, int c, int d) => (c == d ? 1 : 0) - (normal is { } n ? n[c] * n[d] : 0);
+
         static double[,] Geometric(IShellMatrices matrices, ShellForces[]? nodal, (double Nx, double Ny, double Nxy) membrane, double[,] buffer)
         {
             if (matrices is not ShellMatrices quad)
@@ -1379,10 +1382,11 @@ public static class LinearStaticAnalysis
 
             if (options.ShellMembrane is not null && options.ShellMembrane.TryGetValue(shell.Id, out var membrane))
             {
-                // Rigidez geométrica da casca: o mesmo coeficiente nas três translações (não depende dos eixos).
+                // Rigidez geométrica da casca: o mesmo coeficiente nas três translações (não depende dos eixos); na capa, só no plano.
                 var nodal = options.ShellMembraneNodes is not null && options.ShellMembraneNodes.TryGetValue(shell.Id, out var atNodes) && atNodes.Length == 4
                     ? atNodes : null;
                 var g = Geometric(matrices, nodal, membrane, quadGeometric);
+                var toppingNormal = shell.Modifiers is { Topping: true } ? matrices.Normal : null;
 
                 for (var i = 0; i < count; i++)
                 {
@@ -1390,13 +1394,22 @@ public static class LinearStaticAnalysis
                     {
                         for (var c = 0; c < 3; c++)
                         {
-                            if (options.SeparateGeometric)
+                            for (var d = 0; d < 3; d++)
                             {
-                                extra![map[DofPerNode * i + c], map[DofPerNode * j + c]] += g[i, j];
-                            }
-                            else
-                            {
-                                k.Add(map[DofPerNode * i + c], map[DofPerNode * j + c], g[i, j]);
+                                var share = GeometricShare(toppingNormal, c, d);
+                                if (share == 0)
+                                {
+                                    continue;
+                                }
+
+                                if (options.SeparateGeometric)
+                                {
+                                    extra![map[DofPerNode * i + c], map[DofPerNode * j + d]] += g[i, j] * share;
+                                }
+                                else
+                                {
+                                    k.Add(map[DofPerNode * i + c], map[DofPerNode * j + d], g[i, j] * share);
+                                }
                             }
                         }
                     }
@@ -2269,6 +2282,7 @@ public static class LinearStaticAnalysis
         foreach (var (shell, matrices, nodal, membrane) in shellGeometric)
         {
             var g = Geometric(matrices, nodal, membrane, geometricBuffer);
+            var toppingNormal = shell.Modifiers is { Topping: true } ? matrices.Normal : null;
             var count = shell.Nodes.Count;
             for (var i = 0; i < count; i++)
             {
@@ -2278,7 +2292,10 @@ public static class LinearStaticAnalysis
                     var o = DofPerNode * index[shell.Nodes[j].Id];
                     for (var c = 0; c < 3; c++)
                     {
-                        force[c] -= g[i, j] * u[o + c];
+                        for (var d = 0; d < 3; d++)
+                        {
+                            force[c] -= g[i, j] * GeometricShare(toppingNormal, c, d) * u[o + d];
+                        }
                     }
                 }
 
