@@ -51,3 +51,10 @@ carimbo vêm dos dados do projeto.
 escolha o nível, ajuste a escala medindo um elemento conhecido e use os pontos do desenho como snap.
 
 ![Máscara em planta](imagens/mascara-planta.png)
+
+### Interferência com a arquitetura
+
+Com o IFC de arquitetura importado em Máscaras e a estrutura já lançada, **Conferir interferência** (painel Máscaras)
+aponta, por pavimento: viga que desce no vão de porta ou janela, pilar no vão, viga com pouca altura livre fora das
+paredes, pilar que não encosta em parede e peça que passa da face da parede. **Mostrar** seleciona a peça na vista. A
+conferência não muda o modelo; escadas, forros e instalações do IFC não entram.
