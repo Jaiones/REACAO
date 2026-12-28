@@ -543,8 +543,61 @@ public sealed partial class ConcreteMemberDesigner
             free0 = Math.Max(free0, z + phi / 2);
         }
 
+        list.AddRange(Hangers(model, m, detail, forces));
         return new BeamCage(detail, list, free0, free1);
     }
+
+    // Porta-estribos nos cantos sem barra perto: na viga que passa por dentro das barras da que cruza (CrossOffsets), a camada toda sai do
+    // canto no vão inteiro, e cada vértice do estribo pede uma barra (18.3.4). Retos, de face a face dos apoios, onde cabem à folga de
+    // 18.3.2.2 das outras; não contam na resistência.
+    private static IEnumerable<RebarPlacement> Hangers(StructuralModel model, Member m, ConcreteBeamDetail detail, IDesignForces forces)
+    {
+        static (Func<double, double, double, Vector3> At, Vector3 X, Vector3 Y, Vector3 Z) Frame(Member o, ConcreteBeamDetail d)
+        {
+            var axes = o.LocalAxes();
+            var (x, y, z) = (new Vector3(axes[0, 0], axes[0, 1], axes[0, 2]), new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]), new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]));
+            var (start, end) = AxisOffsets(o);
+            return ((s, v, w) => o.StartPoint + x * s + start + (end - start) * (s / o.Length) + y * (v - d.Width / 2) + z * (w - d.Height / 2), x, y, z);
+        }
+
+        var (at, ex, ey, ez) = Frame(m, detail);
+        var origin = at(0, 0, 0);
+        // Barras da corrida que passam por esta viga, nos eixos dela.
+        var bars = RunMembers(model, m, anyWidth: true).Select(model.GetMember).SelectMany(o => SavedBeamDetail(model, o.Id, forces) is not { } d ? [] : Frame(o, d) is var f
+            ? RunLayout(model, o, forces).Select(r => (r.Bottom ? r.Depth : d.Height - r.Depth) is var z ? (r.Phi, P: f.At(r.From, r.Y, z) - origin, Q: f.At(r.To, r.Y, z) - origin) : default) : [])
+            .Select(r => (r.Phi, Y: Vector3.Dot(r.P, ey), Z: Vector3.Dot(r.P, ez), From: Math.Min(Vector3.Dot(r.P, ex), Vector3.Dot(r.Q, ex)), To: Math.Max(Vector3.Dot(r.P, ex), Vector3.Dot(r.Q, ex)))).ToList();
+
+        // Face do apoio: a do pilar ou, sem ele, a da viga que cruza no nó.
+        double Face(Node node) => model.Members.Where(o => o != m && (o.Start == node || o.End == node) && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Beam
+                && Math.Abs(Vector3.Dot((o.EndPoint - o.StartPoint).Normalized(), ex)) < 0.5).Select(o => (WebOf(o)?.B ?? 0) / 2).Append(ColumnFace(model, m, node)).Max();
+        var (from, to) = (Math.Max(Face(m.Start), detail.Cover), m.Length - Math.Max(Face(m.End), detail.Cover));
+        var phi = Math.Max(ConcreteCriteria.For(model, m).HangerDiameter ?? 0.008, detail.Stirrups.Diameter);
+        var edge = detail.Cover + detail.Stirrups.Diameter + phi / 2;
+        foreach (var z in new[] { edge, detail.Height - edge })
+            foreach (var y in new[] { edge, detail.Width - edge })
+            {
+                // O maior trecho em que nenhuma barra está no canto nem perto demais do porta-estribo.
+                double Away(double dy, double dz) => Math.Sqrt(dy * dy + dz * dz);
+                var stops = bars.Where(r => Away(r.Y - y, r.Z - z) is var d && (d < HangerReach || d - (r.Phi + phi) / 2 < ClearNeed(phi, r.Phi, vertical: Math.Abs(r.Z - z) > 0.7 * d, detail.Aggregate)))
+                    .Select(r => (r.From, r.To)).Append((From: to, To: to)).OrderBy(r => r.From).ToList();
+                var (best, open) = ((From: 0.0, To: 0.0), from);
+                foreach (var stop in stops)
+                {
+                    if (Math.Min(stop.From, to) - open > best.To - best.From)
+                        best = (open, Math.Min(stop.From, to));
+                    open = Math.Max(open, stop.To);
+                }
+
+                if (best.To - best.From >= HangerShortest)
+                    yield return new RebarPlacement($"N{detail.Result.Bars.Count + 4}", RebarKind.Longitudinal, phi, [at(best.From, y, z), at(best.To, y, z)], 0, 0, BeamDetailing.MandrelDiameter(phi));
+            }
+    }
+
+    // Do lugar do porta-estribo ao eixo da barra mais próxima: até aqui ela ainda serve ao canto.
+    private const double HangerReach = 0.05;
+
+    // Trecho menor que isto não segura dois estribos.
+    private const double HangerShortest = 0.30;
 
     // Corrida das barras laterais: vigas alinhadas com torção armada, a mesma seção e cobrimento, numa reta só. A que não
     // tem torção (só pele) ou muda de seção fica sozinha.

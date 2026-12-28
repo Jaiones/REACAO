@@ -86,7 +86,7 @@
   "concreteModule.stirrupSingleBand": "Um só espaçamento de estribos no vão",
   "concreteModule.stirrupSingleBand.note": "Os estribos seguem de apoio a apoio com o espaçamento das pontas. Desmarcado, ficam mais afastados no meio do vão, onde o cortante deixa.",
   "concreteModule.hangerDiameter": "Porta-estribo (mm)",
-  "concreteModule.hangerDiameter.note": "Bitola das duas barras de cima da viga sem momento negativo, de 5 a 16 mm.",
+  "concreteModule.hangerDiameter.note": "Bitola das duas barras de cima da viga sem momento negativo e das barras retas nos cantos do estribo que ficam sem armadura, de 5 a 16 mm.",
   "concreteModule.skinHeight": "Armadura de pele acima de (cm)",
   "concreteModule.skinHeight.note": "A NBR 6118, 17.3.5.2.3, pede barras nas laterais acima de 60 cm de altura. Um valor menor, a partir de 30 cm, põe pele também em vigas mais baixas.",
   "concreteModule.skinDiameter": "Bitola da armadura de pele (mm)",
