@@ -218,7 +218,8 @@ public class ConcreteMemberDesignerTests
             .Checks.Single(k => k.Id == "ARMADURA_ADOTADA").Utilization;
         Assert.True(Hoops(0) < 1);
         var c = new ConcreteDesignParameters(30);
-        var branch = BeamShear.ModelI(0.20, 0.455, 100, c).Required / 2 + BeamTorsion.Design(0.20, 0.50, 0.045, 12, c).A90PerS;
+        var hooped = ConcreteMemberDesigner.DetailBeam(model, 1, new Forces(stations.Select(f => f with { T = 12 }).ToArray()), stirrups: new(0.0063, 0.15))!;
+        var branch = BeamShear.ModelI(0.20, 0.455, 100, c).Required / 2 + BeamTorsion.Design(0.20, 0.50, hooped.TorsionCorner!.Value, 12, c).A90PerS;
         Assert.Equal(branch / (Math.PI * 0.0063 * 0.0063 / 4 / 0.15), Hoops(12), 9);
         Assert.True(Hoops(12) > 1);
 
@@ -231,7 +232,8 @@ public class ConcreteMemberDesignerTests
         double Longitudinal(double tsd) => Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces(stations.Select(f => f with { T = tsd }).ToArray())))
             .Checks.Single(k => k.Id == "ARMADURA_ADOTADA").Utilization;
         Assert.Equal(1 / 1.04, Longitudinal(0), 6);
-        var t = BeamTorsion.Design(0.20, 0.50, 0.045, 25, c);
+        var barred = ConcreteMemberDesigner.DetailBeam(model, 1, new Forces(stations.Select(f => f with { T = 25 }).ToArray()), new(4, phi), new(4, phi))!;
+        var t = BeamTorsion.Design(0.20, 0.50, barred.Cover + barred.Stirrups.Diameter + phi / 2, 25, c);
         var face = t.Asl * (0.20 - (0.20 + 0.50 - t.Ue / 2) / 2) / t.Ue;
         Assert.Equal((flexure + face) / bars, Longitudinal(25), 6);
         Assert.True(Longitudinal(25) > 1);
@@ -243,7 +245,8 @@ public class ConcreteMemberDesignerTests
         // Torção constante e cortante maior na ponta final: V/VRd2 + T/TRd2 vale lá, qualquer que seja o sentido da barra.
         SectionForces[] stations = [new(0, 0, 0, 40, 10, 0, 0), new(5, 0, 0, -160, 10, 0, 0)];
         var c = new ConcreteDesignParameters(30);
-        var u = 160 / BeamShear.ModelI(0.20, 0.455, 160, c).VRd2 + 10 / BeamTorsion.Design(0.20, 0.50, 0.045, 10, c).TRd2;
+        var c1 = ConcreteMemberDesigner.DetailBeam(Model(0.20, 0.50, MemberRole.Beam), 1, new Forces(stations))!.TorsionCorner!.Value;
+        var u = 160 / BeamShear.ModelI(0.20, 0.455, 160, c).VRd2 + 10 / BeamTorsion.Design(0.20, 0.50, c1, 10, c).TRd2;
         var r = Assert.Single(new ConcreteMemberDesigner().Check(Model(0.20, 0.50, MemberRole.Beam), new Forces(stations)));
         Assert.Equal(u, r.Checks.Single(k => k.Id == "TORCAO").Utilization, 9);
     }
@@ -413,7 +416,7 @@ public class ConcreteMemberDesignerTests
         var forces = new Forces([new(0, 0, 0, 80, 15, 0, 0), new(2.5, 0, 0, 0, 15, 50, 0), new(5, 0, 0, -80, 15, 0, 0)]);
         var r = Assert.Single(new ConcreteMemberDesigner().Check(Model(0.20, 0.50, MemberRole.Beam), forces));
         var c = new ConcreteDesignParameters(30);
-        var t = BeamTorsion.Design(0.20, 0.50, 0.045, 15, c);
+        var t = BeamTorsion.Design(0.20, 0.50, ConcreteMemberDesigner.DetailBeam(Model(0.20, 0.50, MemberRole.Beam), 1, forces)!.TorsionCorner!.Value, 15, c);
         var expected = 80 / BeamShear.ModelI(0.20, 0.455, 80, c).VRd2 + 15 / t.TRd2;
         var k = r.Checks.Single(k => k.Id == "TORCAO");
         Assert.Equal(expected, k.Utilization, 9);
@@ -699,6 +702,69 @@ public class ConcreteMemberDesignerTests
         public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true), new("QP", false)];
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => combination == "ELU" ? ultimate : quasiPermanent;
         public double? Deflection(int memberId, string combination) => combination == "QP" ? deflection : null;
+    }
+
+    private sealed class Overhang(SectionForces[] ultimate, SectionForces[] quasiPermanent, double deflection) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true), new("QP", false)];
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => combination == "ELU" ? ultimate : quasiPermanent;
+        public double? Deflection(int memberId, string combination) => combination == "QP" ? deflection : null;
+        public double DeflectionSpanFactor(int memberId) => 2;
+    }
+
+    // Balanço 20 × 50 de 3 m, C30, com −60 kN·m no engaste na QP (−90 no ELU) e flecha elástica de 4 mm. Todo negativo, a seção
+    // crítica é a do engaste e a rigidez de Branson dela vale na barra inteira (NBR 6118:2023, 17.3.2.1.1); com momento positivo
+    // na ponta (+20), ela vale até onde o diagrama linear cruza o zero, 3·60/80 = 2,25 m. Antes valia só em 0,15·ℓ.
+    [Theory]
+    [InlineData(false, 0, 3.0)]
+    [InlineData(true, 0, 3.0)]
+    [InlineData(false, 20, 2.25)]
+    [InlineData(true, 20, 2.25)]
+    public void OverhangDeflectionTakesTheCrackedStiffnessOverTheWholeHoggingStretch(bool rootAtEnd, double tip, double stretch)
+    {
+        var model = Model(0.20, 0.50, MemberRole.Beam, 3);
+        model.AddCombination(new LoadCombination("QP", []) { Kind = CombinationKind.ServiceQuasiPermanent });
+        SectionForces[] Line(double root, double free) => [.. Enumerable.Range(0, 7).Select(i => i / 6.0)
+            .Select(t => new SectionForces(3 * t, 0, 0, 0, 0, rootAtEnd ? free + (root - free) * t : root + (free - root) * t, 0))];
+        var check = Assert.Single(new ConcreteMemberDesigner().Check(model, new Overhang(Line(-90, 1.5 * tip), Line(-60, tip), 0.004))).Checks.Single(c => c.Id == "FLECHA");
+
+        var c = new ConcreteDesignParameters(30);
+        var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
+        var d = 0.50 - edge;
+        var ecs = model.GetMember(1).Material.ElasticModulus;
+        var neg = BeamDeflection.Stiffness(0.2, 0.5, d, RectangularBeamFlexure.Design(0.2, 0.5, d, edge, 90, c).As, 60, c, ecs);
+        var pos = BeamDeflection.Stiffness(0.2, 0.5, d, RectangularBeamFlexure.Design(0.2, 0.5, d, edge, 1.5 * tip, c).As, tip, c, ecs);
+        Assert.False(neg.Uncracked);
+        var ei = (neg.EI * stretch + pos.EI * (3 - stretch)) / 3;
+        Assert.Equal(0.004 * ecs * neg.Ic / ei * (1 + BeamDeflection.CreepFactor(1)) / (6 / 250.0), check.Utilization, 9);
+    }
+
+    // NBR 6118:2023, 17.5.1.4.1: c1 vai da face lateral ao eixo da barra do canto. A verificação usa o do detalhamento (ou da
+    // armadura gravada): cobrimento + φt + φ/2, e não um valor fixo.
+    [Theory]
+    [InlineData(0.005, 0.010)]
+    [InlineData(0.010, 0.025)]
+    public void Torcao_usa_o_centro_da_barra_do_canto(double phiT, double phi)
+    {
+        SectionForces[] stations = [new(0, 0, 0, 60, 14, -40, 0), new(2.5, 0, 0, 0, 14, 40, 0), new(5, 0, 0, -60, 14, -40, 0)];
+        var c = new ConcreteDesignParameters(30);
+        var cover = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+        var model = Model(0.20, 0.50, MemberRole.Beam);
+        model.Reinforcements = [new MemberReinforcement(1) { Bottom = new BarSet(2, phi), Top = new BarSet(2, 0.010), Stirrups = new StirrupSet(phiT, 0.10) }];
+        var forces = new Forces(stations);
+        var t = BeamTorsion.Design(0.20, 0.50, cover + phiT + phi / 2, 14, c);
+        var check = Assert.Single(new ConcreteMemberDesigner().Check(model, forces)).Checks.Single(k => k.Id == "TORCAO");
+        double Of(string name) => check.Trail.Symbols.Single(s => s.Name == name).Value;
+        Assert.Equal(cover + phiT + phi / 2, Of("c1"), 9);
+        Assert.Equal(t.A90PerS * 1e4, Of("A90/s"), 9);
+        Assert.Equal(60 / BeamShear.ModelI(0.20, 0.455, 60, c).VRd2 + 14 / t.TRd2, check.Utilization, 9);
+
+        // Sem armadura gravada, o detalhamento e a verificação ficam no mesmo c1, o das barras escolhidas.
+        model.Reinforcements = [];
+        var detail = ConcreteMemberDesigner.DetailBeam(model, 1, forces)!;
+        Assert.Equal(cover + detail.Stirrups.Diameter + Math.Max(detail.Bottom.Diameter, detail.Top!.Diameter) / 2, detail.TorsionCorner!.Value, 9);
+        Assert.Equal(detail.TorsionCorner.Value, Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces(stations))).Checks.Single(k => k.Id == "TORCAO")
+            .Trail.Symbols.Single(s => s.Name == "c1").Value, 9);
     }
 
     [Fact]

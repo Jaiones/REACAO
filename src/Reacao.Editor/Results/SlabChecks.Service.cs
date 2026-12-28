@@ -178,12 +178,18 @@ public static partial class SlabChecks
                 late = total - Math.Clamp(before * Math.Sign(w(peak)) * (parts.Slab + parts.Beam) / Math.Max(Math.Abs(w(peak)), 1e-12), 0, total);
             }
 
-            if (worst is null || total > worst.Deflection)
-                worst = new SlabServiceRow(plate.Id, plate.Name ?? "", lx, parts.Slab + parts.Beam, factor, creep, total, limit, moment, 0, 0, 0, 0, null)
-                { WallDeflection = late, WallLimit = wallLimit, Camber = criteria.SlabCamber ? BeamDeflection.Camber(total, limit, lx) : 0 };
+            // Laje levada por viga em balanço: a flecha é quase toda a da ponta da viga, que tem por vão o dobro do balanço
+            // (Tabela 13.3). A parcela só da laje segue no limite do vão dela.
+            var (reference, allowed) = (lx, limit);
+            if (total > limit && parts.Slab * factor * (1 + creep) <= limit && parts.BeamId is { } id
+                && new ResultDesignForces(set).DeflectionSpanFactor(id) > 1 && 2 * document.Members.First(m => m.Id == id).Length is var twice && twice > lx)
+                (reference, allowed) = (twice, twice / criteria.SlabDeflection);
+            if (worst is null || total / allowed > worst.Deflection / worst.DeflectionLimit)
+                worst = new SlabServiceRow(plate.Id, plate.Name ?? "", reference, parts.Slab + parts.Beam, factor, creep, total, allowed, moment, 0, 0, 0, 0, null)
+                { WallDeflection = late, WallLimit = wallLimit, Camber = criteria.SlabCamber ? BeamDeflection.Camber(total, allowed, reference) : 0 };
         }
 
-        return worst!.DeflectionOk && early - worst.Camber > limit ? worst with { EarlyCracking = early } : worst;
+        return worst!.DeflectionOk && early - worst.Camber > worst.DeflectionLimit ? worst with { EarlyCracking = early } : worst;
     }
 
     /// <summary>Texto curto da flecha e da fissura, com os limites (tela e memorial).</summary>

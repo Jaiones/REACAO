@@ -245,7 +245,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         {
             // 17.5.1 e 17.7.2.2: seção vazada equivalente, c1 até o eixo da barra do canto, cortante no mesmo ponto.
             // T e L: a alma fica com a parte de TSd pela rigidez dos retângulos (17.5.1.4.2).
-            var (share, design, steel, neglected) = BeamTwist(m.Length, b, h, flange, edge - cross, tMax, concrete, criteria);
+            // c1 é o das barras do detalhamento; sem ele, o cobrimento mais 1,5 cm.
+            var c1 = SavedBeamDetail(model, m.Id, forces)?.TorsionCorner ?? edge - cross;
+            var (share, design, steel, neglected) = BeamTwist(m.Length, b, h, flange, c1, tMax, concrete, criteria);
             var torsion = design!;
             if (neglected)
                 notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_DESPREZADA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
@@ -260,7 +262,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 Step("TORCAO", "Compressão das bielas com torção e cortante", "VSd/VRd2 + TSd/TRd2 ≤ 1", uTorsion,
                     Sym("TSd", webTsd, "kN·m", flange is null ? "torção de cálculo" : $"torção da alma (de {tsd:0.##} kN·m na seção)"), Sym("VSd", vHere, "kN", "cortante no mesmo ponto"),
                     Sym("TRd2", torsion.TRd2, "kN·m", "resistência das bielas à torção"), Sym("VRd2", vRd2, "kN", "resistência das bielas à cortante"),
-                    Sym("he", torsion.He, "m", "espessura da parede equivalente"), Sym("Ae", torsion.Ae, "m²", "área da parede equivalente"),
+                    Sym("c1", c1, "m", "da face lateral ao eixo da barra do canto"), Sym("he", torsion.He, "m", "espessura da parede equivalente"), Sym("Ae", torsion.Ae, "m²", "área da parede equivalente"),
                     Sym("A90/s", steel.A90PerS * 1e4, "cm²/m", neglected ? "torção desprezada" : "estribo do maior TSd da barra, um ramo; a mínima vale para a soma com a cortante"),
                     Sym("Asl", neglected ? 0 : torsion.Asl * 1e4, "cm²", "armadura longitudinal do maior TSd da barra, no perímetro (já com a mínima)"),
                     // Asl repartida pelo perímetro ue: a face de cima e a de baixo levam cada uma a parte do lado horizontal de Ae.
@@ -298,7 +300,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     // Flecha total da viga retangular, T ou L (17.3.2.1): elástica do cálculo na quase permanente, corrigida pela rigidez de
     // Branson (ponderada na contínua, Figura 17.3) e pela fluência; As de cada trecho é a do ELU (com a mínima). Na T e na L
     // o vão tem a mesa comprimida e os apoios, a alma.
-    // shortcut: o trecho negativo é 0,15·ℓ fixo, como a norma admite.
+    // No vão contínuo o trecho negativo é 0,15·ℓ, como a norma admite; no balanço, que pode ter momento negativo de ponta a
+    // ponta, é o trecho com My < 0 do próprio diagrama.
     private static List<MemberCheck> BeamDeflectionCheck(Member m, double b, double h, Flange? flange, double d, double edge, ConcreteDesignParameters concrete,
         List<(string Combination, SectionForces F)> stations, StructuralModel model, IDesignForces forces, ConcreteCriteria criteria)
     {
@@ -335,20 +338,41 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         EquivalentStiffness Stiff(double ma, double As, bool positive) => flange is null
             ? BeamDeflection.Stiffness(b, h, d, As, ma, concrete, ecs)
             : BeamDeflection.TeeStiffness(flange.Width, flange.Thickness, b, h, d, As, ma, concrete, ecs, positive);
-        (EquivalentStiffness Span, EquivalentStiffness Left, EquivalentStiffness Right, double A1, double A2, double EI) Equivalent(double start, double positive, double end)
+        var overhang = forces.DeflectionSpanFactor(m.Id) > 1;
+        // Do apoio até onde o momento deixa de ser negativo, interpolado entre as seções; o vão inteiro se não deixa.
+        double Hogging(List<(double X, double My)> fromSupport)
         {
+            for (var i = 1; i < fromSupport.Count; i++)
+                if (fromSupport[i].My >= -1e-9)
+                    return fromSupport[i - 1] is var p && fromSupport[i] is var q && q.My - p.My > 0 ? p.X + (q.X - p.X) * -p.My / (q.My - p.My) : fromSupport[i].X;
+            return L;
+        }
+
+        (EquivalentStiffness Span, EquivalentStiffness Left, EquivalentStiffness Right, double A1, double A2, double EI) Equivalent(IReadOnlyList<double> my)
+        {
+            var (start, positive, end) = (my[0], my.Max(), my[^1]);
             var middle = Stiff(Math.Max(positive, 0), AsFor(1), true);
             var (s1, s2) = (start < 0 ? 0.15 * L : 0, end < 0 ? 0.15 * L : 0);
+            if (overhang)
+            {
+                // Só o lado engastado: a ponta livre não tem trecho negativo próprio.
+                var x = service.Select(s => s.X).ToList();
+                (s1, s2) = Math.Abs(start) >= Math.Abs(end)
+                    ? (start < 0 ? Hogging([.. x.Zip(my)]) : 0, 0.0)
+                    : (0.0, end < 0 ? Hogging([.. x.Zip(my).Reverse().Select(p => (L - p.First, p.Second))]) : 0);
+            }
+
             var (first, last) = (s1 > 0 ? Stiff(start, AsFor(-1), false) : middle, s2 > 0 ? Stiff(end, AsFor(-1), false) : middle);
             return (middle, first, last, s1, s2, BeamDeflection.WeightedStiffness(L, first.EI, s1, middle.EI, last.EI, s2));
         }
 
         var (m1, m2, m0) = (service[0].My, service[^1].My, service.Max(s => s.My));
-        var (span, left, right, a1, a2, ei) = Equivalent(m1, m0, m2);
+        var (span, left, right, a1, a2, ei) = Equivalent([.. service.Select(s => s.My)]);
         var factor = ecs * span.Ic / ei;
         var creep = criteria.Creep;
         var total = Math.Abs(elastic) * factor * (1 + creep);
         // Balanço: o vão equivalente é o dobro do comprimento (Tabela 13.3).
+        var hogging = overhang ? "comprimento com momento negativo no balanço" : "0,15·ℓ";
         var spanL = L * forces.DeflectionSpanFactor(m.Id);
         var allowed = model.EffectiveDesign(m).Deflection?.Total?.Allowed(spanL) ?? spanL / 250;
         var camber = criteria.Camber ? BeamDeflection.Camber(total, allowed, spanL) : 0;
@@ -359,8 +383,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 Sym("M1", m1, "kN·m", "momento no apoio inicial"), Sym("M0", m0, "kN·m", "maior momento positivo"), Sym("M2", m2, "kN·m", "momento no apoio final"),
                 Sym("Mr", span.Mr, "kN·m", "momento de fissuração"),
                 Sym("(EI)eq,0", span.EI, "kN·m²", "rigidez de Branson no trecho positivo"),
-                Sym("(EI)eq,1", a1 > 0 ? left.EI : double.NaN, "kN·m²", "rigidez no trecho negativo inicial (a1 = 0,15·ℓ)"),
-                Sym("(EI)eq,2", a2 > 0 ? right.EI : double.NaN, "kN·m²", "rigidez no trecho negativo final (a2 = 0,15·ℓ)"),
+                Sym("(EI)eq,1", a1 > 0 ? left.EI : double.NaN, "kN·m²", $"rigidez no trecho negativo inicial (a1 = {hogging})"),
+                Sym("(EI)eq,2", a2 > 0 ? right.EI : double.NaN, "kN·m²", $"rigidez no trecho negativo final (a2 = {hogging})"),
+                Sym("a1", overhang && a1 > 0 ? a1 : double.NaN, "m", "trecho negativo a partir do apoio inicial"), Sym("a2", overhang && a2 > 0 ? a2 : double.NaN, "m", "trecho negativo a partir do apoio final"),
                 Sym("(EI)eq", ei, "kN·m²", a1 + a2 > 0 ? "rigidez ponderada (Figura 17.3)" : "rigidez equivalente"),
                 Sym("αf", creep, "", criteria.FixedCreep is null ? "fator da flecha diferida" : "fator da flecha diferida, digitado no critério"), Sym("δ", total, "m", "flecha total"),
                 Sym("δc", camber > 0 ? camber : double.NaN, "m", "contraflecha, até ℓ/350 (Tabela 13.3)"), Sym("δlim", allowed, "m", "flecha limite")))];
@@ -381,7 +406,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             // A flecha do caso vem sem sinal: só desconta quando ele flete a viga no mesmo sentido da combinação.
             if (forces.CaseDeflectionLocal(m.Id, weight.Name) is { } w && own.Zip(service, (x, s) => x * s.My).Sum() > 0)
             {
-                var stiff = Equivalent(f * own[0], f * own.Max(), f * own[^1]);
+                var stiff = Equivalent([.. own.Select(o => f * o)]);
                 before += f * w.Z * bending * ecs * stiff.Span.Ic / stiff.EI;
             }
         }

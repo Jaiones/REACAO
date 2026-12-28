@@ -11,7 +11,8 @@ public static partial class FoundationDesigner
     /// fachadas acima; sapata de divisa e associada pelo equilíbrio de <see cref="AssociatedFootings"/>, com a largura
     /// adotada contra a necessária (divisa) e a tensão no solo com a resultante fora do centro (associada).
     /// </summary>
-    /// <param name="loadsAt">Esforços no topo de cada pilar, por nó, já nos eixos a e b da fundação.</param>
+    /// <param name="loadsAt">Esforços no topo de cada pilar, por nó, já nos eixos a e b da fundação. Na sapata isolada fora do
+    /// centro do pilar, os momentos são os do centro da sapata, onde o cálculo põe o apoio (AnalysisModel).</param>
     /// <param name="nodeXY">Posição em planta (X, Y) de cada nó, m; usada na divisa e na associada.</param>
     /// <param name="criteria">Critério do concreto do modelo, pela classe de agressividade do cobrimento; nulo = CAA II.</param>
     /// <param name="concreteColumn">Falso quando o pilar que chega é de aço ou de outro material sem armadura (sem a pendência do cobrimento do pilar).</param>
@@ -29,6 +30,11 @@ public static partial class FoundationDesigner
             var (top, c) = (loadsAt, f.Columns[0]);
             loadsAt = n => n == c.Node ? [.. top(n).Select(l => BelowPedestal(l, c.Ap, c.Bp, pedestal.Height))] : top(n);
         }
+
+        // Pilarete fora do centro da sapata: o peso dele dá momento nela, e o momento na base dele é o do eixo do pilar.
+        var (centered, (oa, ob)) = (loadsAt, f.Kind == FoundationKind.Footing ? OffsetAxes(f) : (0, 0));
+        if (pedestal.Height > 0 && (oa != 0 || ob != 0))
+            loadsAt = n => [.. centered(n).Select(l => l with { Ma = l.Ma - oa * l.PedestalWeight, Mb = l.Mb - ob * l.PedestalWeight })];
 
         var result = CheckRecord(f, loadsAt, nodeXY, seismic, criteria ?? ConcreteCriteria.Default);
         if (result.Checks.Count > 0)
@@ -61,7 +67,7 @@ public static partial class FoundationDesigner
         if (result.Checks.Count > 0 && f.Columns.Count > 0 && WindIncrease(loadsAt(f.Columns[0].Node)) is { } wind)
             result = result with { Notes = [.. result.Notes, wind] };
         if (f.Columns.Count > 0)
-            result = WithPedestal(f, result, pedestal, loadsAt(f.Columns[0].Node));
+            result = WithPedestal(f, result, pedestal, [.. centered(f.Columns[0].Node).Select(l => l with { Ma = l.Ma + oa * l.N, Mb = l.Mb + ob * l.N })]);
         return WithBars(f, f.Columns.Count > 0 ? WithSliding(result, loadsAt(f.Columns[0].Node)) : result);
     }
 
@@ -151,6 +157,13 @@ public static partial class FoundationDesigner
         static double? Ratio(double need, double have) => have > 0 ? need / have : null;
     }
 
+    // Deslocamento do centro em relação ao primeiro pilar, nos eixos a e b.
+    private static (double A, double B) OffsetAxes(Foundation f)
+    {
+        var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+        return (f.OffsetX * cos + f.OffsetY * sin, -f.OffsetX * sin + f.OffsetY * cos);
+    }
+
     private static MemberCheckResult CheckRecord(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY, bool seismic, ConcreteCriteria criteria)
     {
         ArgumentNullException.ThrowIfNull(f);
@@ -160,17 +173,21 @@ public static partial class FoundationDesigner
             return new(node, null, [], [new(CriteriaIssueKind.Error, "DADOS_INVALIDOS", string.Join(" ", f.Validate()))]);
         var fck = f.Fck / 1000;
         var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
-        // Deslocamento do centro em relação ao primeiro pilar, nos eixos a e b.
-        var (oa, ob) = (f.OffsetX * cos + f.OffsetY * sin, -f.OffsetX * sin + f.OffsetY * cos);
+        var (oa, ob) = OffsetAxes(f);
         var loads = loadsAt(node);
         switch (f.Kind)
         {
             case FoundationKind.Footing:
-                // shortcut: sapata isolada só centrada no pilar; deslocada vira divisa ou associada; tratar a excentricidade quando a tela pedir.
-                if (Math.Abs(oa) > 1e-6 || Math.Abs(ob) > 1e-6)
-                    return new(node, null, [], [new(CriteriaIssueKind.Error, "SAPATA_DESLOCADA", "Sapata isolada fora do centro do pilar: use sapata de divisa ou associada.")]);
-                return Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value) { Weight = WeightOf(f) + Pedestal(loads), SoilFriction = f.SoilFriction, PlainConcreteAllowed = !seismic, Sloped = f.IsSloped,
+                if (Math.Abs(oa) + column.Ap / 2 > f.A / 2 + 1e-6 || Math.Abs(ob) + column.Bp / 2 > f.B / 2 + 1e-6)
+                    return new(node, null, [], [new(CriteriaIssueKind.Error, "SAPATA_DESLOCADA", "O pilar sai da sapata isolada: diminua o deslocamento do centro ou aumente a sapata.")]);
+                var footing = Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value) { Weight = WeightOf(f) + Pedestal(loads), SoilFriction = f.SoilFriction, PlainConcreteAllowed = !seismic, Sloped = f.IsSloped, ColumnA = -oa, ColumnB = -ob,
                     Ramp = (f.EdgeHeight ?? f.H, column.Ap + 2 * (f.TopMargin ?? DefaultTopMargin), column.Bp + 2 * (f.TopMargin ?? DefaultTopMargin)) }, loads);
+                if (Math.Abs(oa) + Math.Abs(ob) <= 1e-6 || loads.Count == 0)
+                    return footing;
+                // O que o pilar recebe: o momento no eixo dele é o do centro da sapata mais N·e.
+                var worst = loads.Where(l => l.Ultimate).DefaultIfEmpty(loads[0]).MaxBy(l => Math.Abs(l.N))!;
+                return footing with { Notes = [.. footing.Notes, new(CriteriaIssueKind.Note, "SAPATA_EXCENTRICA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                    $"Sapata fora do centro do pilar ({Math.Abs(oa) * 100:0.#} cm em a e {Math.Abs(ob) * 100:0.#} cm em b), com o apoio no centro da sapata: N·e chega a {Math.Abs(worst.N) * Math.Sqrt(oa * oa + ob * ob):0.#} kN·m em {worst.Combination}. Com o apoio rotulado, esse momento vai todo para o pilar, e a base do pilar precisa ser armada para ele; com o apoio engastado, fica com o solo."))] };
 
             case FoundationKind.PileCap:
                 // Estacas a partir do centro do pilar (o centro do bloco fica a (oa, ob) dele).

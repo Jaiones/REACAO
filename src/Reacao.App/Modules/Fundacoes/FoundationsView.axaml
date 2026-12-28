@@ -114,7 +114,7 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
             <TextBlock Text="{l:Tr foundations.sizes}" FontSize="13" FontWeight="SemiBold" />
-          <Grid ColumnDefinitions="260,140" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" Margin="0,8,0,8">
+          <Grid ColumnDefinitions="260,140" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" Margin="0,8,0,8">
           <TextBlock Grid.Row="0" Text="{l:Tr foundations.a}" VerticalAlignment="Center" IsVisible="{Binding IsCentered}" />
           <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding A}" IsVisible="{Binding IsCentered}" />
           <TextBlock Grid.Row="1" Text="{l:Tr foundations.pair.length}" VerticalAlignment="Center" IsVisible="{Binding IsPair}" />
@@ -163,6 +163,10 @@
           <TextBox Grid.Row="22" Grid.Column="1" Text="{Binding EdgeHeight}" IsVisible="{Binding IsFooting}" Watermark="{l:Tr foundations.optional}" />
           <TextBlock Grid.Row="23" Text="{l:Tr foundations.topMargin}" VerticalAlignment="Center" IsVisible="{Binding IsFooting}" />
           <TextBox Grid.Row="23" Grid.Column="1" Text="{Binding TopMargin}" IsVisible="{Binding IsFooting}" Watermark="{l:Tr foundations.optional}" />
+          <TextBlock Grid.Row="24" Text="{l:Tr foundations.offsetX}" VerticalAlignment="Center" IsVisible="{Binding IsFooting}" ToolTip.Tip="{l:Tr foundations.offset.hint}" />
+          <TextBox Grid.Row="24" Grid.Column="1" Text="{Binding OffsetX}" IsVisible="{Binding IsFooting}" Watermark="0" />
+          <TextBlock Grid.Row="25" Text="{l:Tr foundations.offsetY}" VerticalAlignment="Center" IsVisible="{Binding IsFooting}" ToolTip.Tip="{l:Tr foundations.offset.hint}" />
+          <TextBox Grid.Row="25" Grid.Column="1" Text="{Binding OffsetY}" IsVisible="{Binding IsFooting}" Watermark="0" />
           </Grid>
           </StackPanel>
         </ScrollViewer>

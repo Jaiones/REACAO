@@ -95,7 +95,8 @@ public static class FoundationChecks
         ArgumentNullException.ThrowIfNull(set);
         var forces = new ResultDesignForces(set);
         var (criteria, seismic) = (Criteria(model.DesignCriteria), HasSeismic(model));
-        return model.Foundations.Where(f => f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && f.SoilPressure is not null)
+        // shortcut: a sapata fora do centro do pilar fica como está; mudar a base muda N·e, e o cálculo teria de ser refeito a cada medida.
+        return model.Foundations.Where(f => f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && f.SoilPressure is not null && !Reacao.Core.Preprocessing.AnalysisModel.IsOffCenter(f))
             .OrderBy(f => f.Id).Select(One).OfType<FootingResize>().ToList();
 
         FootingResize? One(Foundation f)
@@ -169,6 +170,23 @@ public static class FoundationChecks
         return wind > 0 && wind >= other - 1e-9 ? 1 + increase : 1;
     }
 
+    /// <summary>
+    /// Momentos (eixos X e Y do modelo) no centro da sapata isolada deslocada, a partir dos do nó do apoio: o cálculo já põe o
+    /// apoio no centro (<c>AnalysisModel</c>) e nada muda; se o cálculo é de antes do deslocamento, entra N·e. Nas demais
+    /// fundações, os momentos voltam como estão.
+    /// </summary>
+    /// <param name="column">Eixo do pilar no documento.</param>
+    /// <param name="analysis">Modelo calculado; nulo = esforços no eixo do pilar.</param>
+    public static (double Ma, double Mb) AtCenter(Foundation f, int node, (double X, double Y) column, StructuralModel? analysis, double n, double ma, double mb)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        if (!Reacao.Core.Preprocessing.AnalysisModel.IsOffCenter(f))
+            return (ma, mb);
+        var support = analysis?.FindNode(node) is { } p ? (p.X, p.Y) : column;
+        var (ex, ey) = (column.X + f.OffsetX - support.X, column.Y + f.OffsetY - support.Y);
+        return (ma - ex * n, mb - ey * n);
+    }
+
     private static Func<int, IReadOnlyList<FoundationLoad>> Loads(StructuralModel model, Foundation f, ResultSet set, ResultDesignForces forces)
     {
         var increase = Criteria(model.DesignCriteria).WindSoilIncrease;
@@ -191,7 +209,8 @@ public static class FoundationChecks
                 }
 
                 // O pilar age na fundação com o oposto da reação (ver FoundationsViewModel), girado para a e b.
-                double ma = -r.My, mb = r.Mx, ha = -r.Fx, hb = -r.Fy;
+                var (ma, mb) = AtCenter(f, node, model.FindNode(node) is { } at ? (at.X, at.Y) : (0, 0), set.Model, r.Fz, -r.My, r.Mx);
+                double ha = -r.Fx, hb = -r.Fy;
                 loads.Add(new FoundationLoad(c.Name, c.Ultimate, r.Fz, ma * cos + mb * sin, -ma * sin + mb * cos,
                     ha * cos + hb * sin, -ha * sin + hb * cos) { SoilFactor = c.Ultimate ? 1 : SoilFactor(model, c.Name, increase) });
             }

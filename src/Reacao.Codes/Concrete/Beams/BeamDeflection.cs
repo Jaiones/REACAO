@@ -91,7 +91,7 @@ public static class BeamDeflection
     /// </summary>
     public static double WeightedStiffness(double length, double eiLeft, double a1, double eiSpan, double eiRight, double a2)
     {
-        if (!(length > 0 && a1 >= 0 && a2 >= 0 && a1 + a2 < length)) throw new ArgumentException("Exige ℓ > 0 e 0 ≤ a1 + a2 < ℓ.");
+        if (!(length > 0 && a1 >= 0 && a2 >= 0 && a1 + a2 <= length)) throw new ArgumentException("Exige ℓ > 0 e 0 ≤ a1 + a2 ≤ ℓ.");
         return (eiLeft * a1 + eiSpan * (length - a1 - a2) + eiRight * a2) / length;
     }
 

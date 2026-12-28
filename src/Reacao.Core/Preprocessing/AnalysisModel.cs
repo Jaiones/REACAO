@@ -12,6 +12,7 @@ public sealed record MemberPiece(int MemberId, double Start, double End);
 /// Modelo de análise (ADR 0050): cópia do modelo em que as entidades de projeto viram entrada do solver. O modelo do
 /// usuário não muda. Em ordem:
 /// <list type="number">
+/// <item>o apoio da sapata isolada fora do centro do pilar passa para o centro da sapata (<c>CenterFootings</c>);</item>
 /// <item>as cargas dos panos viram cargas distribuídas nas barras (<see cref="PanelLoadDistribution"/>);</item>
 /// <item>a disposição da seção com "considerar no cálculo" vira trecho rígido, somado ao da barra;</item>
 /// <item>cada placa é malhada (<see cref="PanelMesher.Polygon"/>), as cargas da placa viram pressões nas cascas e as
@@ -78,7 +79,7 @@ public sealed class AnalysisModel
 
     /// <summary>Verdadeiro quando o modelo tem algo que só o modelo de análise leva ao solver.</summary>
     public static bool IsNeeded(StructuralModel model) =>
-        model.Plates.Count > 0 || model.LoadPanels.Count > 0
+        model.Plates.Count > 0 || model.LoadPanels.Count > 0 || model.Foundations.Any(IsOffCenter)
         || model.Members.Any(m => m.Placement is { AffectsAnalysis: true, IsNeutral: false })
         || model.LoadCases.Any(c => c.PlatePressures.Count > 0 || c.PanelLoads.Count > 0)
         || model.Analysis.MemberDivisions > 1 || model.Analysis.RigidJoints || model.Analysis.FlexibleWideColumns;
@@ -95,7 +96,7 @@ public sealed class AnalysisModel
         DeckLoadWidth? deckLoadWidth = null)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var copy = ModelFile.FromJson(ModelFile.ToJson(model), out _);
+        var copy = ModelFile.FromJson(CenterFootings(model, tolerance), out _);
         // o arquivo ainda não grava a redução da NBR 6120; o resto fica da cópia (casos da modal/flambagem apontam para ela)
         copy.Analysis = copy.Analysis with { LoadReduction = model.Analysis.LoadReduction };
         copy.Connections = model.Connections; // imutáveis: as mesmas, para a tela saber se a ligação mudou depois do cálculo
@@ -141,6 +142,86 @@ public sealed class AnalysisModel
         }
 
         return new AnalysisModel(copy, plateShells, pieces, plateRibs, plateSolid, notes, lost);
+    }
+
+    /// <summary>Sapata isolada com o centro fora do eixo do pilar (sapata de divisa sem viga alavanca).</summary>
+    public static bool IsOffCenter(Foundation f)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        return f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && Math.Abs(f.OffsetX) + Math.Abs(f.OffsetY) > 1e-6;
+    }
+
+    /// <summary>
+    /// O arquivo do modelo com o apoio de cada sapata isolada deslocada no centro dela, onde está a reação do solo: o nó, com o
+    /// mesmo número, vai para o centro, e as barras chegam nele por um trecho rígido, no lugar de antes. Com o apoio rotulado, o
+    /// momento N·e volta todo para o pilar; engastado, fica no solo. As reações e os deslocamentos do nó são os do centro.
+    /// </summary>
+    private static string CenterFootings(StructuralModel model, double tolerance)
+    {
+        var json = ModelFile.ToJson(model);
+        var moves = model.Foundations.Where(IsOffCenter).Where(f => model.Supports.Any(s => s.Node.Id == f.Columns[0].Node))
+            .GroupBy(f => f.Columns[0].Node).ToDictionary(g => g.Key, g => (X: g.First().OffsetX, Y: g.First().OffsetY));
+        if (moves.Count == 0)
+            return json;
+        foreach (var id in moves.Keys)
+        {
+            // shortcut: casca, sólido e laje não têm trecho rígido; ligar por corpo rígido quando um projeto pedir.
+            var n = model.GetNode(id);
+            var p = new Vector3(n.X, n.Y, n.Z);
+            if (model.Shells.Any(s => s.Nodes.Any(k => k.Id == id)) || model.Solids.Any(s => s.Nodes.Any(k => k.Id == id))
+                || model.Plates.Any(plate => PlaneGeometry.Normal(plate.Outline) is var normal && Math.Abs(Vector3.Dot(p - plate.Outline[0], normal)) <= Math.Max(tolerance, PanelLoadDistribution.PlaneTolerance)
+                    && OnOutline(plate, p, normal)))
+                throw new InvalidOperationException($"A sapata do nó {id} está fora do centro do pilar, e o nó dela recebe laje, casca ou sólido: baixe o nó da sapata com um trecho de pilar ou centre a sapata.");
+        }
+
+        var root = System.Text.Json.Nodes.JsonNode.Parse(json)!;
+        foreach (var item in root["nodes"]!.AsArray())
+        {
+            if (moves.TryGetValue(item!["id"]!.GetValue<int>(), out var e))
+                (item["x"], item["y"]) = (item["x"]!.GetValue<double>() + e.X, item["y"]!.GetValue<double>() + e.Y);
+        }
+
+        foreach (var item in root["members"]!.AsArray())
+        {
+            var m = model.GetMember(item!["id"]!.GetValue<int>());
+            foreach (var (node, offset, key) in new[] { (m.Start.Id, m.OffsetAtStart, "offsetAtStart"), (m.End.Id, m.OffsetAtEnd, "offsetAtEnd") })
+            {
+                if (moves.TryGetValue(node, out var e))
+                    item[key] = new System.Text.Json.Nodes.JsonArray(offset.X - e.X, offset.Y - e.Y, offset.Z);
+            }
+        }
+
+        // A carga no nó continua no eixo do pilar: leva ao centro o momento r × F, com r = −e.
+        foreach (var load in root["loadCases"]!.AsArray().SelectMany(c => c!["nodalLoads"]?.AsArray() ?? []))
+        {
+            if (!moves.TryGetValue(load!["node"]!.GetValue<int>(), out var e))
+                continue;
+            var v = load["values"]!.AsArray().Select(x => x!.GetValue<double>()).ToArray();
+            load["values"] = new System.Text.Json.Nodes.JsonArray(v[0], v[1], v[2], v[3] - e.Y * v[2], v[4] + e.X * v[2], v[5] - e.X * v[1] + e.Y * v[0]);
+        }
+
+        // Na cópia o nó já está no centro: montar o modelo de análise dela de novo não desloca outra vez.
+        foreach (var f in root["foundations"]!.AsArray().Where(f => f!["kind"]!.ToString() == nameof(FoundationKind.Footing)))
+        {
+            (f!["offsetX"], f["offsetY"]) = (0.0, 0.0);
+        }
+
+        return root.ToJsonString();
+
+        static bool OnOutline(Plate plate, Vector3 p, Vector3 normal)
+        {
+            var u = (plate.Outline[1] - plate.Outline[0]).Normalized();
+            var v = Vector3.Cross(normal, u);
+            (double, double) To2D(Vector3 q) => (Vector3.Dot(q - plate.Outline[0], u), Vector3.Dot(q - plate.Outline[0], v));
+            var polygon = plate.Outline.Select(To2D).ToArray();
+            // Na borda ou no canto o teste de dentro é incerto: vale também a distância a cada lado.
+            return PanelLoadDistribution.Inside(polygon, To2D(p)) || Enumerable.Range(0, plate.Outline.Count).Any(i =>
+            {
+                var (a, b) = (plate.Outline[i], plate.Outline[(i + 1) % plate.Outline.Count]);
+                var t = Math.Clamp(Vector3.Dot(p - a, b - a) / Vector3.Dot(b - a, b - a), 0, 1);
+                return (p - (a + (b - a) * t)).Length <= PanelLoadDistribution.PlaneTolerance;
+            });
+        }
     }
 
     /// <summary>

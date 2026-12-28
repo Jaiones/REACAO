@@ -25,7 +25,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Armadura mínima e máxima | 17.3.5.2 | verificado (mínima na As; máxima 4 % Ac) |
 | Flexão oblíqua e normal na viga | 17.2.5 | verificado com as barras do detalhamento, que sobem até passar; na seção T ou L, erro `FLEXAO_OBLIQUA_VIGA` (barra não verificada); normal alta, pendência `NORMAL_NA_VIGA` (normal alta sem flexo-compressão) |
 | Força cortante, modelo I | 17.4.2.2 | verificado (`CORTANTE`) |
-| Torção com cortante | 17.5.1, 17.7.2.2 | verificado (`TORCAO`) |
+| Torção com cortante | 17.5.1, 17.7.2.2 | verificado (`TORCAO`), com c1 no centro da barra do canto |
 | Armadura de suspensão (apoio indireto) | 18.3.6 | pendência `ARMADURA_SUSPENSAO` com a área, na viga que recebe a carga (pelo sentido da força no nó) |
 | Armadura de pele | 17.3.5.2.3 | detalhada automaticamente (h > 60 cm) |
 | Flecha | 17.3.2.1, Tabela 13.3 | verificado (`FLECHA`), Branson e fluência; depois da parede (`FLECHA_PAREDE`) quando o critério traz o limite; sem combinação quase permanente, erro `SEM_QUASE_PERMANENTE` |

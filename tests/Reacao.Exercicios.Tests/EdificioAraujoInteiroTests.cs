@@ -174,7 +174,11 @@ public sealed class EdificioAraujoInteiroTests(ITestOutputHelper output)
 
         // Como no livro, todas as peças passam com as seções dele, e as lajes não fissuram na quase permanente.
         Assert.All(SlabChecks.Flexure(m, set), r => Assert.Null(r.Error));
-        Assert.All(SlabChecks.Serviceability(m, set), r => Assert.True(r.Ok, $"{r.Name}: {r.Error} {r.Deflection}"));
+        var slabs = SlabChecks.Serviceability(m, set);
+        Assert.All(slabs, r => Assert.True(r.Ok, $"{r.Name}: {r.Error} {r.Deflection}"));
+
+        // A sacada L201 desce com as vigas em balanço de 1,40 m que a levam, fissuradas no apoio: vale o dobro do balanço.
+        Assert.All(slabs.Where(r => r.Name.StartsWith("L201-")), r => Assert.Equal(2.8 / 250, r.DeflectionLimit, 1e-6));
         Assert.All(new ConcreteMemberDesigner().Check(m, new ResultDesignForces(set)), c => Assert.Equal(CheckStatus.Ok, c.Status));
     }
 
