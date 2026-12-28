@@ -97,10 +97,17 @@ public sealed class FeatureMixPropertyTests(ITestOutputHelper output)
     /// <summary>A resultante de cada carga, feita à mão pela geometria: força, ponto e momento.</summary>
     private static IEnumerable<Load> Applied(StructuralModel m)
     {
-        // As cargas da barra andam no eixo dela: com excentricidade no cálculo, no eixo deslocado.
-        static Vector3 At(Member b, double position)
+        // As cargas da barra andam no eixo dela: com excentricidade no cálculo, no eixo deslocado (nas vigas, todas no contorno
+        // da laje, só no plano dela: ADR 0284).
+        Vector3 At(Member b, double position)
         {
             var (o0, o1) = b.Placement is { AffectsAnalysis: true } pl ? pl.AxisOffsets(b, b.Section.Bounds) : (Vector3.Zero, Vector3.Zero);
+            if (Math.Abs(b.Start.X - b.End.X) + Math.Abs(b.Start.Y - b.End.Y) > 1e-6)
+            {
+                var n = PlaneGeometry.Normal(m.Plates.First().Outline);
+                (o0, o1) = (o0 - n * Vector3.Dot(o0, n), o1 - n * Vector3.Dot(o1, n));
+            }
+
             var (p0, p1) = (b.StartPoint, b.EndPoint);
             var (a, c) = (new Vector3(p0.X, p0.Y, p0.Z) + o0, new Vector3(p1.X, p1.Y, p1.Z) + o1);
             return a + (c - a) * (position / b.Length);
