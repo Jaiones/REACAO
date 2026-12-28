@@ -84,6 +84,18 @@ public static class ConcreteCriteriaKeys
     /// </summary>
     public const string StirrupTwoLegWidth = "concrete.stirrup.twoLegWidth";
 
+    /// <summary>"true" = estribos da viga com um espaçamento só no vão, o das pontas; ausente = mais afastados no meio, onde o cortante deixa.</summary>
+    public const string StirrupSingleBand = "concrete.stirrup.singleBand";
+
+    /// <summary>Altura da viga a partir da qual entra a armadura de pele, em m, de 0,3 a 0,6; ausente = acima de 0,6 (NBR 6118:2023, 17.3.5.2.3).</summary>
+    public const string SkinHeight = "concrete.beam.skinHeight";
+
+    /// <summary>φ das barras de pele em m, de 0,005 a 0,0125; ausente = 0,008. Com torção, o cálculo escolhe o φ que ancora.</summary>
+    public const string SkinDiameter = "concrete.beam.skinDiameter";
+
+    /// <summary>φ dos dois porta-estribos da viga sem momento negativo em m, de 0,005 a 0,016; ausente = 0,008.</summary>
+    public const string HangerDiameter = "concrete.beam.hangerDiameter";
+
     /// <summary>"true" = barras automáticas da viga em menor número, mais grossas; ausente = a menor área de aço. As camadas do critério vêm antes.</summary>
     public const string BeamFewestBars = "concrete.beam.fewestBars";
 

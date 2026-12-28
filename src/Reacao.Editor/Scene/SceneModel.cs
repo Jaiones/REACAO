@@ -35,6 +35,27 @@ public sealed record SceneMember(int Id, int StartNode, int EndNode, Vec3 Start,
 
     /// <inheritdoc cref="SolidStart"/>
     public Vec3? SolidEnd { get; init; }
+
+    /// <summary>Nome na planta (P1, V101) do pilar ou da viga de pórtico; nulo nas outras barras (treliça, inclinada).</summary>
+    public string? Label { get; init; }
+
+    /// <summary>
+    /// Carga por metro lançada na própria viga (kN/m, positiva para baixo), somada nos casos permanentes e nos variáveis,
+    /// como a carga de parede do Eberick: sem o peso próprio e sem a reação da laje. Carga parcial entra pela média no vão.
+    /// </summary>
+    public (double Permanent, double Variable) LineLoad { get; init; }
+}
+
+/// <summary>O que acontece com o pilar num pavimento (forma: "morre" e "nasce").</summary>
+public enum ColumnState
+{
+    Continues,
+
+    /// <summary>Chega de baixo e não segue.</summary>
+    Ends,
+
+    /// <summary>Sai para cima sem pilar nem apoio embaixo.</summary>
+    Starts,
 }
 
 public sealed record SceneSupport(int NodeId, Vec3 Position, SupportKind Kind);
@@ -78,6 +99,14 @@ public sealed record ScenePlate(int Id, IReadOnlyList<Vec3> Corners, double Thic
 {
     /// <summary>Aberturas da laje, pelos cantos.</summary>
     public IReadOnlyList<IReadOnlyList<Vec3>> Openings { get; init; } = [];
+
+    /// <summary>Nome da laje, ou "L" e o número.</summary>
+    public string Name { get; init; } = "L" + Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    public SlabType Type { get; init; }
+
+    /// <summary>Desenho pelo tipo (nervuras, cabos, sentido); nulo na parede.</summary>
+    public SlabDrawing? Drawing { get; init; }
 }
 
 /// <summary>Casca (3 ou 4 nós) como polígono plano.</summary>
@@ -124,6 +153,9 @@ public sealed class SceneModel
 
     /// <summary>Lajes do documento, cada uma como um objeto (a malha só existe no cálculo).</summary>
     public IReadOnlyList<ScenePlate> Plates { get; private init; } = [];
+
+    /// <summary>Pilares que morrem ou nascem, pelo nó (os que seguem ficam de fora).</summary>
+    public IReadOnlyDictionary<int, ColumnState> ColumnStates { get; private init; } = new Dictionary<int, ColumnState>();
 
     /// <summary>Níveis de referência do documento (só desenho).</summary>
     public IReadOnlyList<Reacao.Core.Model.Level> Levels { get; private init; } = [];
@@ -184,6 +216,7 @@ public sealed class SceneModel
             MemberColors = MemberColors,
             GridAxes = GridAxes,
             Levels = Levels,
+            ColumnStates = ColumnStates,
             Plates = H("plates") ? [] : Plates,
             Panels = H("panels") ? [] : Panels,
             PanelBeamLoads = noMembers ? [] : PanelBeamLoads,
@@ -211,6 +244,7 @@ public sealed class SceneModel
             MemberColors = MemberColors,
             GridAxes = GridAxes,
             Levels = Levels,
+            ColumnStates = ColumnStates,
             Plates = Plates.Where(x => plate(x.Id)).ToList(),
             Panels = Panels.Where(x => panel(x.Id)).ToList(),
             PanelBeamLoads = PanelBeamLoads.Where(l => memberIds.Contains(l.MemberId)).ToList(),
@@ -285,6 +319,89 @@ public sealed class SceneModel
         return s == start && e == end ? null : (s, e);
     }
 
+    /// <summary>Nome de cada barra pela peça ou pelo grupo; o grupo de várias barras só nomeia pilar (os lances do P1).</summary>
+    private static Dictionary<int, string> PieceNames(ModelDocument document)
+    {
+        var names = new Dictionary<int, string>();
+        foreach (var g in document.MemberGroups)
+            foreach (var id in g.Members)
+                if (g.Members.Count == 1 || document.Members.TryGetValue(id, out var m) && IsColumn(document, m))
+                    names[id] = g.Name;
+        foreach (var p in document.Pieces)
+            foreach (var id in p.Members)
+                names[id] = p.Name;
+        return names;
+    }
+
+    /// <summary>Pilar (P) e viga (V) de pórtico: o nome dado ou o número da barra, como nas folhas de forma do Revit.</summary>
+    private static string? LabelOf(Member m, Dictionary<int, string> names)
+    {
+        if (m.Behavior != MemberBehavior.Frame)
+            return null;
+        var rise = Math.Abs(m.End.Z - m.Start.Z) / m.Length;
+        var prefix = rise > 0.98 ? "P" : rise < 0.02 ? "V" : null;
+        return prefix is null ? null : names.GetValueOrDefault(m.Id) ?? prefix + m.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static bool IsColumn(ModelDocument document, Member m) =>
+        m.Behavior == MemberBehavior.Frame && document.Nodes.TryGetValue(m.Start.Id, out var a) && document.Nodes.TryGetValue(m.End.Id, out var b)
+        && Math.Abs(b.Z - a.Z) > 0.98 * Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2) + Math.Pow(b.Z - a.Z, 2));
+
+    private static Dictionary<int, ColumnState> ColumnStatesOf(ModelDocument document)
+    {
+        var (below, above) = (new HashSet<int>(), new HashSet<int>());
+        foreach (var m in document.Members.Values.Where(m => IsColumn(document, m)))
+        {
+            var up = document.Nodes[m.End.Id].Z > document.Nodes[m.Start.Id].Z;
+            above.Add(up ? m.Start.Id : m.End.Id);
+            below.Add(up ? m.End.Id : m.Start.Id);
+        }
+
+        var states = below.Except(above).ToDictionary(n => n, _ => ColumnState.Ends);
+        foreach (var n in above.Except(below).Where(n => !document.Supports.ContainsKey(n)))
+            states[n] = ColumnState.Starts;
+        return states;
+    }
+
+    /// <summary>Carga vertical por metro lançada em cada barra (ver <see cref="SceneMember.LineLoad"/>).</summary>
+    private static Dictionary<int, (double Permanent, double Variable)> LineLoads(ModelDocument document)
+    {
+        var sums = new Dictionary<int, (double Permanent, double Variable)>();
+        foreach (var c in document.LoadCases.Where(c => c.Nature is LoadNature.Permanent or LoadNature.Variable))
+        {
+            foreach (var load in c.Loads)
+            {
+                var (id, direction, value) = load switch
+                {
+                    MemberUniformLoad u => (u.Member.Id, u.Direction, u.Value),
+                    MemberDistributedLoad p => (p.Member.Id, p.Direction, (p.StartValue + p.EndValue) / 2),
+                    _ => default,
+                };
+                if (value == 0 || !document.Members.TryGetValue(id, out var m) || !document.Nodes.TryGetValue(m.Start.Id, out var a)
+                    || !document.Nodes.TryGetValue(m.End.Id, out var b))
+                    continue;
+                var current = m.With(start: a, end: b);
+                var length = current.Length;
+                if (length <= 0)
+                    continue;
+                if (load is MemberDistributedLoad d)
+                    value *= (Math.Clamp(d.EndPosition ?? length, 0, length) - Math.Clamp(d.StartPosition, 0, length)) / length;
+                var axes = current.LocalAxes();
+                var down = -value * direction switch
+                {
+                    LoadDirection.GlobalZ => 1,
+                    LoadDirection.LocalY => axes[1, 2],
+                    LoadDirection.LocalZ => axes[2, 2],
+                    _ => 0,
+                };
+                var s = sums.GetValueOrDefault(id);
+                sums[id] = c.Nature == LoadNature.Permanent ? (s.Permanent + down, s.Variable) : (s.Permanent, s.Variable + down);
+            }
+        }
+
+        return sums;
+    }
+
     public static SceneModel Build(ModelDocument document, IProfileOutlineSource? outlines = null, int? loadCaseKey = null)
     {
         outlines ??= CatalogOutlineSource.Instance;
@@ -296,6 +413,8 @@ public sealed class SceneModel
         var colors = new Dictionary<int, uint>();
         var members = new List<SceneMember>(document.Members.Count);
         var columns = ColumnsAtNodes(document);
+        var names = PieceNames(document);
+        var lineLoads = LineLoads(document);
         foreach (var m in document.Members.Values)
         {
             if (Hidden(LayerTarget.Member, m.Id))
@@ -319,6 +438,8 @@ public sealed class SceneModel
             {
                 SolidStart = solid?.Start,
                 SolidEnd = solid?.End,
+                Label = LabelOf(current, names),
+                LineLoad = lineLoads.GetValueOrDefault(m.Id),
             });
         }
 
@@ -403,7 +524,11 @@ public sealed class SceneModel
                     .Where(l => l.Plate == p.Id).Sum(l => l.Value) ?? 0 : 0)
             {
                 Openings = (p.Openings ?? []).Select(o => (IReadOnlyList<Vec3>)o.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList()).ToList(),
+                Name = string.IsNullOrWhiteSpace(p.Name) ? $"L{p.Id}" : p.Name,
+                Type = p.System?.Type ?? SlabType.Solid,
+                Drawing = SlabDrawing.Of(p),
             }).ToList(),
+            ColumnStates = ColumnStatesOf(document),
             GridAxes = document.GridAxes, Levels = document.Levels, MemberColors = colors, PointLoads = points, Imposed = imposed,
             SolidFaces = SolidFacesOf(document),
             FoundationFaces = FoundationFacesOf(document),

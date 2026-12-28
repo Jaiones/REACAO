@@ -89,6 +89,19 @@ public static class FrameBuilder
             body.Add(new FacePrim(pts.Select(p => p.P).ToArray(), Shade(n, light), FaceKind.Solid, sf.SolidId, pts.Average(p => p.D)));
         }
 
+        foreach (var plate in options.ShowProfiles && !options.GpuBodies && map is null ? scene.Plates : [])
+        {
+            if (plate.Drawing is not { } slab || !plate.Corners.All(InRange))
+                continue;
+            foreach (var face in slab.Faces)
+            {
+                var pts = face.Select(Proj).ToArray();
+                var n = Vec3.Cross(face[1] - face[0], face[2] - face[0]).Normalized();
+                if (pts.All(p => p.V))
+                    body.Add(new FacePrim(pts.Select(p => p.P).ToArray(), Shade(n, light), FaceKind.Slab, plate.Id, pts.Average(p => p.D)) { Concrete = true });
+            }
+        }
+
         foreach (var ff in scene.FoundationFaces)
         {
             if (!ff.Corners.Any(InRange))
@@ -217,6 +230,9 @@ public static class FrameBuilder
             }
         }
 
+        var (beamLabels, columnLabels) = options.ShowPieceNames && range is not null ? PieceLabels(scene, camera, range, height, Proj) : ([], []);
+        var drawn = scene.Plates.Where(p => p.Drawing is not null && p.Corners.All(InRange)).ToList();
+
         var arrows = new List<ArrowPrim>();
         var loadLines = new List<(Vec2, Vec2)>();
         var loadLabels = new List<LoadLabelPrim>();
@@ -246,6 +262,11 @@ public static class FrameBuilder
             AxisCrossings = crossings,
             Supports = supports,
             Labels = labels,
+            BeamLabels = beamLabels,
+            ColumnLabels = columnLabels,
+            PlateSpans = drawn.SelectMany(p => SpanArrows(p, Proj)).ToList(),
+            PlateTendons = drawn.SelectMany(p => p.Drawing!.Tendons).Select(t => t.Select(Proj).ToList())
+                .Where(t => t.All(q => q.V)).Select(t => t.Select(q => q.P).ToArray()).ToList(),
             MemberAxes = axes,
             GridStep = step,
             Arrows = arrows,
@@ -273,6 +294,99 @@ public static class FrameBuilder
             ReactionArrows = result.Arrows ?? [],
             ResultLabels = result.Labels ?? [],
         };
+    }
+
+    /// <summary>Setas do sentido da laje no centro dela: 15 % da menor largura para cada lado, até 0,6 m.</summary>
+    private static IEnumerable<(Vec2 A, Vec2 B, int Id)> SpanArrows(ScenePlate plate, Func<Vec3, (Vec2 P, double D, bool V)> proj)
+    {
+        var center = plate.Corners.Aggregate(Vec3.Zero, (a, b) => a + b) / plate.Corners.Count;
+        double Size(Vec3 d) => plate.Corners.Max(c => Vec3.Dot(c, d)) - plate.Corners.Min(c => Vec3.Dot(c, d));
+        var directions = plate.Drawing!.Directions;
+        var half = Math.Min(0.6, 0.15 * Math.Min(Size(directions[0]), Size(Vec3.Cross(plate.Drawing.Up, directions[0]))));
+        foreach (var d in directions)
+        {
+            var (a, b) = (proj(center - d * half), proj(center + d * half));
+            if (a.V && b.V)
+                yield return (a.P, b.P, plate.Id);
+        }
+    }
+
+    /// <summary>
+    /// Nomes na planta de um nível: vigas inteiras no plano e pilares que o tocam ou atravessam (um por posição, com o
+    /// lance de baixo na frente). Os trechos seguidos da mesma viga, com a mesma seção e carga e sem pilar no meio, levam
+    /// um nome só.
+    /// </summary>
+    private static (List<BeamLabelPrim> Beams, List<ColumnLabelPrim> Columns) PieceLabels(SceneModel scene, Camera camera, ViewRange range, double height,
+        Func<Vec3, (Vec2 P, double D, bool V)> proj)
+    {
+        var plane = ViewRange.At(range.Normal, (range.Min + range.Max) / 2);
+        bool Vertical(SceneMember m) => Math.Abs((m.End - m.Start).Normalized().Z) > 0.98;
+        var columns = new Dictionary<int, (SceneMember Member, ColumnLabelPrim Label)>();
+        foreach (var m in scene.Members.Where(m => m.Label is not null && Vertical(m)))
+        {
+            if (CutPoint(m, plane) is not { } at)
+                continue;
+            var node = plane.Contains(m.Start) ? m.StartNode : plane.Contains(m.End) ? m.EndNode : -m.Id;
+            if (columns.TryGetValue(node, out var other) && Math.Min(other.Member.Start.Z, other.Member.End.Z) <= Math.Min(m.Start.Z, m.End.Z))
+                continue;
+            var outline = (m.Outline?.BoxLoops[0].Points ?? [(0, 0)]).Select(q => proj(at + m.LocalY * q.U + m.LocalZ * q.V)).ToArray();
+            if (outline.All(p => p.V))
+                columns[node] = (m, new ColumnLabelPrim(m.Id, outline.Select(p => p.P).ToArray(), m.Label!, scene.ColumnStates.GetValueOrDefault(node)));
+        }
+
+        var beams = new List<BeamLabelPrim>();
+        var runs = scene.Members.Where(m => m.Label is not null && !Vertical(m) && range.Contains(m.Start) && range.Contains(m.End))
+            .GroupBy(m => (m.Label, m.SectionName, m.LineLoad));
+        foreach (var same in runs)
+        {
+            var left = same.ToList();
+            while (left.Count > 0)
+            {
+                // Cresce o trecho pelas pontas enquanto a barra vizinha segue alinhada e não há pilar no nó.
+                var first = left[0];
+                left.RemoveAt(0);
+                var axis = (first.End - first.Start).Normalized();
+                var (from, to, start, end) = (first.StartNode, first.EndNode, first.SolidStart ?? first.Start, first.SolidEnd ?? first.End);
+                for (var grew = true; grew;)
+                {
+                    grew = false;
+                    foreach (var m in left)
+                    {
+                        if (Math.Abs(Vec3.Dot((m.End - m.Start).Normalized(), axis)) < 0.9999)
+                            continue;
+                        var forward = Vec3.Dot(m.End - m.Start, axis) > 0;
+                        var (n0, n1) = forward ? (m.StartNode, m.EndNode) : (m.EndNode, m.StartNode);
+                        var (p0, p1) = forward ? (m.SolidStart ?? m.Start, m.SolidEnd ?? m.End) : (m.SolidEnd ?? m.End, m.SolidStart ?? m.Start);
+                        if (n0 == to && !columns.ContainsKey(to))
+                            (to, end) = (n1, p1);
+                        else if (n1 == from && !columns.ContainsKey(from))
+                            (from, start) = (n0, p0);
+                        else
+                            continue;
+                        left.Remove(m);
+                        grew = true;
+                        break;
+                    }
+                }
+
+                var (a, b) = (proj(start), proj(end));
+                if (!a.V || !b.V)
+                    continue;
+                var d = b.P - a.P;
+                var angle = Math.Atan2(d.Y, d.X);
+                // De pé, e o texto na vertical lido de baixo para cima.
+                if (angle > Math.PI / 2 - 1e-6)
+                    angle -= Math.PI;
+                else if (angle <= -Math.PI / 2 - 1e-6)
+                    angle += Math.PI;
+                var across = Vec3.Cross(camera.EyeDirection, axis).Normalized();
+                var half = first.Outline?.BoxLoops[0].Points.Max(q => Math.Abs(Vec3.Dot(first.LocalY * q.U + first.LocalZ * q.V, across))) ?? 0;
+                beams.Add(new BeamLabelPrim(first.Id, (a.P + b.P) * 0.5, angle, d.Length, half * camera.Scale(height), first.Label!,
+                    first.SectionName.StartsWith("Ret ", StringComparison.Ordinal) ? first.SectionName[4..] : first.SectionName, first.LineLoad.Permanent, first.LineLoad.Variable));
+            }
+        }
+
+        return (beams, columns.Values.Select(c => c.Label).ToList());
     }
 
     private record struct ResultPrims(List<Vec2[]>? Deformed, List<DiagramPrim>? Fills, List<Vec2[]>? Lines, List<ArrowPrim>? Arrows,

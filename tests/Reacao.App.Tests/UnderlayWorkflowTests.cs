@@ -211,6 +211,83 @@ public sealed class UnderlayWorkflowTests : IDisposable
         public Task<string?> PickSaveAsync(string suggestedName) => Task.FromResult<string?>(null);
 
         public Task<string?> PickDrawingAsync() => Task.FromResult<string?>(path);
+
+        public Task<string?> PickExchangeOpenAsync(string extension) => Task.FromResult<string?>(path);
+    }
+
+    /// <summary>Níveis escolhidos do IFC em vez de digitar as medidas (pedido do João, 28/12): os da máscara já vêm na tela.</summary>
+    [Fact]
+    public async Task Levels_are_generated_from_the_ticked_ifc_storeys()
+    {
+        await _s.Vm.OpenExampleAsync();
+        _s.Vm.Registry.Run("model.levels");
+        var lv = _s.Vm.LevelsPane!;
+        Assert.False(lv.HasIfcLevels);
+        Assert.True(lv.ShowTyped);
+
+        // Importar o IFC como máscara com a tela aberta: os níveis dele aparecem marcados.
+        var path = Path.Combine(_dir, "arquitetura.ifc");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc"), path);
+        _s.Vm.Registry.Run("model.underlay");
+        _s.Vm.Underlays!.Import(path);
+        Assert.True(lv.FromIfc);
+        Assert.False(lv.ShowTyped);
+        Assert.Equal([("Térreo", 0.0), ("Pavimento 1", 3.0)], lv.IfcLevels.Select(r => (r.Name, r.Source.Elevation)));
+        Assert.Equal(["Térreo", "Pavimento 1"], lv.PreviewLevels.Select(r => r.Name));
+
+        // Nome repetido ou vazio e nada marcado não geram.
+        lv.IfcLevels[0].Name = "pavimento 1";
+        Assert.False(lv.CanApply);
+        lv.IfcLevels[0].Name = " ";
+        Assert.False(lv.CanApply);
+        lv.IfcLevels[0].Chosen = lv.IfcLevels[1].Chosen = false;
+        Assert.False(lv.Apply());
+
+        // Só o de cima, com outro nome; gerar não perde a escolha da tela.
+        lv.IfcLevels[1].Chosen = true;
+        lv.IfcLevels[1].Name = "Cobertura";
+        Assert.True(lv.Apply());
+        Assert.Equal([new Reacao.Core.Model.Level("Cobertura", 3)], _s.Vm.Session.Document.Levels);
+        Assert.Equal([false, true], lv.IfcLevels.Select(r => r.Chosen));
+        Assert.Equal("Cobertura", lv.IfcLevels[1].Name);
+
+        // Máscara levada a outra cota: o nível acompanha.
+        _s.Vm.Underlays.Rows[1].ElevationText = "3.2";
+        Assert.Equal([0.0, 3.2], lv.IfcLevels.Select(r => r.Source.Elevation));
+
+        // Sem o IFC, a tela volta às medidas digitadas.
+        _s.Vm.Underlays.Rows[1].RemoveCommand.Execute(null);
+        _s.Vm.Underlays.Rows[0].RemoveCommand.Execute(null);
+        Assert.False(lv.HasIfcLevels);
+        Assert.True(lv.ShowTyped);
+    }
+
+    /// <summary>IFC que não é máscara: Abrir IFC lê só os níveis; arquivo ruim avisa e outro projeto não herda a lista.</summary>
+    [Fact]
+    public async Task Levels_pane_opens_an_ifc_without_importing_it()
+    {
+        await _s.Vm.OpenExampleAsync();
+        _s.Vm.Registry.Run("model.levels");
+        var lv = _s.Vm.LevelsPane!;
+        var bad = Path.Combine(_dir, "vazio.ifc");
+        await File.WriteAllTextAsync(bad, "não é um ifc", TestContext.Current.CancellationToken);
+        _s.Vm.Files = new PickFile(bad);
+        await lv.OpenIfcCommand.ExecuteAsync(null);
+        Assert.False(lv.HasIfcLevels);
+        Assert.NotEqual("", lv.Message);
+
+        _s.Vm.Files = new PickFile(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc"));
+        await lv.OpenIfcCommand.ExecuteAsync(null);
+        Assert.True(lv.FromIfc);
+        Assert.True(lv.Apply());
+        Assert.Equal(["Térreo", "Pavimento 1"], _s.Vm.Session.Document.Levels.Select(v => v.Name));
+        Assert.Empty(_s.Vm.Session.Document.Underlays);
+
+        _s.Vm.Registry.Run("edit.undo"); // sem mudança pendente, para trocar de projeto sem pergunta
+        Assert.True(lv.HasIfcLevels);
+        await _s.Vm.OpenExampleAsync();
+        Assert.False(_s.Vm.IsDirty);
+        Assert.False(_s.Vm.LevelsPane?.HasIfcLevels ?? false);
     }
 
     /// <summary>IFC com vários pavimentos (pedido do coordenador, 26/12): o botão Importar pergunta quais viram fundo.</summary>

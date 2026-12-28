@@ -210,6 +210,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - NBR 15421: espectro de resposta, casos sísmicos e forças horizontais equivalentes com torção acidental.
 - Paredes como objeto (formato 17), tipos de laje (formatos 19 e 21), cascas em camadas com plasticidade.
 - Seleção, edição, snaps, apoio inclinado, tabelas e CSV, cor por caso, vista 3D em OpenGL, cartão de progresso com Cancelar, início pela aba Arquivo, exemplo completo do galpão.
+- Planta de um nível com o nome dos pilares (e se morrem ou nascem), o nome, a seção e a carga lançada das vigas, sem os nós; lajes treliçadas, nervuradas, alveolares, steel deck e protendidas desenhadas pelo tipo e pelo sentido, na planta e no 3D.
 
 ### Revit (v1.0)
 
@@ -230,6 +231,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 ### Formatos e interoperabilidade (v0.6)
 
 - CSV de ida e volta, IFC4 (GeometryGym, MIT) e DXF; pacote público de benchmarks rodando no CI. Combinações vão no CSV e no IFC, e cascas, placas e panos no CSV; ao exportar, a barra de mensagens conta o que ficou só no `.reacao`.
+- Níveis a partir do IFC: a tela de Níveis lista os pavimentos do IFC (o das máscaras, ou um aberto só para isso) e gera os marcados, sem digitar as medidas.
 - IFC físico para compatibilização (Arquivo > Exportar IFC físico): perfis reais, lajes, paredes, sapatas (a piramidal com a rampa), blocos, estacas e ligações com chapas, parafusos e soldas, conferido no IfcOpenShell.
 - Ler IFC: arquivos de outros programas entram ou são recusados com o motivo; 81 arquivos públicos da buildingSMART conferidos sem travar.
 - Formato do `.reacao` do 13 ao 43, cada um com migração do anterior; os exemplos gravados nos formatos 1 a 42 abrem sem perda. Do 32 ao 43: perfil adicional, plano de referência e abertura nas ligações (32), rigidez reduzida da laje e atrito/excentricidade do vento (33), armaduras de laje (34), cabos de protensão (35), abertura dominante (36), perfis próprios com f_y e f_u (37), aterro sobre a fundação (38), efeito construtivo (39), peças compostas e ligações de madeira (40), edificações vizinhas (41), atrito base–solo (42) e sapata piramidal (43).
@@ -281,6 +283,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Configurações do concreto > Detalhamento: comprimento comercial da barra (padrão 12 m) e alcance mínimo dos negativos das lajes (padrão 0,25 e 0,20 do vão).
 - Configurações do concreto em janela própria, fora da janela onde se editam vigas, pilares e lajes: análise, dimensionamento e detalhamento por tipo de peça, com a explicação e o item da norma ao lado de cada campo. Entraram nela o nó de viga e pilar, o efeito construtivo, o aumento da tensão do solo com vento e a biela do bloco sobre estacas.
 - Menor lado, menor altura e múltiplo dos lados das sapatas isoladas em Configurações do concreto > Fundações, usados ao gerar e ao ajustar sapatas.
+- Bitola do porta-estribo, bitola e altura mínima da armadura de pele e um só espaçamento de estribos no vão, em Configurações do concreto > Vigas.
 - Vigas de concreto com menos barras, em vez da menor área de aço, em Configurações do concreto > Vigas.
 - Pilar de concreto com a menor área de aço, em vez do menor número de barras, em Configurações do concreto > Pilares. A tabela de verificações e a folha de cálculo do pilar mostram as barras do detalhamento; antes diziam sempre 8, também onde ele punha mais.
 - Estribos de 4 ramos ou mais nas vigas de concreto largas, com os estribos de dentro no desenho, na lista de ferros e no Revit, e a largura até a qual bastam 2 ramos em Configurações do concreto > Vigas.

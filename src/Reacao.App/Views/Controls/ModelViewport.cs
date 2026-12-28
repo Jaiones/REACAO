@@ -124,6 +124,9 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                     if (face.Kind == FaceKind.Member && _vm.PieceMembers.Contains(face.Id))
                         body = Mix(body, Colors.Black, 0.35); // peça: mais escura, o "negrito" com perfil
                     var baseColor = face.Kind == FaceKind.Foundation ? concrete
+                        : face.Kind == FaceKind.Slab
+                        ? selection.Plates.Contains(face.Id) ? Mix(concrete, hoverColor, 0.8)
+                        : IsHover(hover, PickKind.Plate, face.Id) ? Mix(concrete, hoverColor, 0.55) : concrete
                         : face.Kind == FaceKind.Shell
                         ? selection.Shells.Contains(face.Id) ? Mix(shell, hoverColor, 0.8)
                         : IsHover(hover, PickKind.Shell, face.Id) ? Mix(shell, hoverColor, 0.55) : shell
@@ -159,6 +162,9 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         DrawPanels(ctx, f);
         DrawLoads(ctx, f);
         DrawLabels(ctx, f);
+        var taken = new List<Rect>();
+        DrawPieceLabels(ctx, f, taken); // antes das lajes: o nome da viga só cabe junto dela
+        DrawPlateLabels(ctx, f, taken);
         DrawLevels(ctx, f, text: true);
         DrawSectionMarks(ctx, f); // por cima das barras, como anotação
         DrawOutline(ctx);
@@ -792,29 +798,125 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var meshPen = new Pen(new SolidColorBrush(Color.FromArgb(120, 255, 255, 255)), 0.6);
         foreach (var e in shapes ? f.PlateMesh : [])
             ctx.DrawGeometry(null, meshPen, Poly(e.Select(P).ToList()));
-        var l = Localizer.Instance;
-        foreach (var (points, id, load, t, openings) in f.Plates)
+        foreach (var (points, id, _, _, openings) in shapes ? f.Plates : [])
         {
             var pts = points.Select(P).ToList();
             var selected = _vm!.Interaction.Selection.Plates.Contains(id);
             var hovered = IsHover(_vm.Hover, PickKind.Plate, id);
-            if (shapes)
+            // Abertura vazada (par-ímpar) e marcada com o X do desenho de formas.
+            var holes = openings.Where(o => o.Length >= 3).Select(o => o.Select(P).ToList()).ToList();
+            var shape = new GeometryGroup { FillRule = FillRule.EvenOdd, Children = [Poly(pts), .. holes.Select(Poly)] };
+            ctx.DrawGeometry(selected ? selFill : hovered ? hoverFill : fill, selected ? selPen : edge, shape);
+            foreach (var h in holes.Where(h => h.Count == 4))
             {
-                // Abertura vazada (par-ímpar) e marcada com o X do desenho de formas.
-                var holes = openings.Where(o => o.Length >= 3).Select(o => o.Select(P).ToList()).ToList();
-                var shape = new GeometryGroup { FillRule = FillRule.EvenOdd, Children = [Poly(pts), .. holes.Select(Poly)] };
-                ctx.DrawGeometry(selected ? selFill : hovered ? hoverFill : fill, selected ? selPen : edge, shape);
-                foreach (var h in holes.Where(h => h.Count == 4))
-                {
-                    ctx.DrawLine(edge, h[0], h[2]);
-                    ctx.DrawLine(edge, h[1], h[3]);
-                }
+                ctx.DrawLine(edge, h[0], h[2]);
+                ctx.DrawLine(edge, h[1], h[3]);
             }
-            var c = new Point(pts.Average(p => p.X), pts.Average(p => p.Y));
-            var thickness = (t * 100).ToString("0.#", l.Culture) + " cm";
-            var text = load == 0 ? $"L{id} · {thickness}" : $"L{id} · {thickness} · {Math.Abs(load).ToString("0.##", l.Culture)} kN/m²";
-            var ft = new FormattedText(text, l.Culture, FlowDirection.LeftToRight, Typeface.Default, 11, new SolidColorBrush(sel));
-            ctx.DrawText(ft, c - new Vector(ft.Width / 2, ft.Height / 2));
+        }
+
+        if (shapes)
+            Strokes(ctx, f.PlateTendons, Res("R.Warn", Colors.Orange), 1.6);
+    }
+
+    /// <summary>Lajes como no Eberick: o nome em cima, as setas do sentido no centro e o tipo com a altura embaixo.</summary>
+    private void DrawPlateLabels(DrawingContext ctx, Frame f, List<Rect> taken)
+    {
+        if (f.Plates.Count == 0)
+            return;
+        var l = Localizer.Instance;
+        var brush = Brush("R.Text", Colors.White);
+        var name = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
+        var pen = new Pen(Brush("R.Ok", Colors.LimeGreen), 1.4) { LineCap = PenLineCap.Round };
+        var spans = f.PlateSpans.ToLookup(s => s.Id);
+        var plates = _vm!.Scene.Plates.ToDictionary(p => p.Id);
+        foreach (var (points, id, load, t, _) in f.Plates)
+        {
+            var plate = plates[id];
+            var c = new Point(points.Average(p => p.X), points.Average(p => p.Y));
+            var room = points.Max(p => p.X) - points.Min(p => p.X);
+            var up = 4.0;
+            foreach (var (a, b, _) in spans[id])
+            {
+                var (pa, pb) = (P(a), P(b));
+                if (((Vector)(pb - pa)).Length < 14)
+                    continue;
+                ctx.DrawLine(pen, pa, pb);
+                ArrowHead(ctx, pen, pb, pb - pa);
+                ArrowHead(ctx, pen, pa, pa - pb);
+                up = Math.Max(up, Math.Abs(pb.Y - pa.Y) / 2 + 3);
+            }
+
+            var title = new FormattedText(plate.Name, l.Culture, FlowDirection.LeftToRight, name, 12, brush);
+            if (title.Width > room)
+                continue; // laje pequena na tela: o nome cairia sobre as vizinhas
+            if (!Annotate(ctx, taken, title, c, 0, new Point(-title.Width / 2, -up - title.Height)))
+                continue;
+            var text = $"h = {((plate.Drawing?.Height ?? t) * 100).ToString("0.#", l.Culture)} cm";
+            if (plate.Drawing is not null)
+                text = l["slab.type." + plate.Type] + " · " + text;
+            if (load != 0)
+                text += $" · {Math.Abs(load).ToString("0.##", l.Culture)} kN/m²";
+            var detail = new FormattedText(text, l.Culture, FlowDirection.LeftToRight, Typeface.Default, 10.5, brush);
+            if (detail.Width <= room)
+                Annotate(ctx, taken, detail, c, 0, new Point(-detail.Width / 2, up));
+        }
+    }
+
+    /// <summary>Texto de anotação sobre fundo da vista, girado em torno de <paramref name="at"/>; não entra se cair sobre outro já escrito.</summary>
+    private bool Annotate(DrawingContext ctx, List<Rect> taken, FormattedText text, Point at, double angle, Point offset)
+    {
+        var turn = Matrix.CreateRotation(angle) * Matrix.CreateTranslation(at.X, at.Y);
+        var box = new Rect(offset, new Size(text.Width, text.Height));
+        var onScreen = box.TransformToAABB(turn);
+        if (taken.Any(onScreen.Intersects))
+            return false;
+        taken.Add(onScreen);
+        using var _ = ctx.PushTransform(turn);
+        ctx.DrawRectangle(new SolidColorBrush(Res("R.Canvas", Colors.Black), 0.6), null, box.Inflate(new Thickness(2, 0)), 2, 2);
+        ctx.DrawText(text, offset);
+        return true;
+    }
+
+    /// <summary>
+    /// Planta de um nível: nome e seção ao longo da viga, em cima dela, e a carga lançada embaixo (permanente + variável);
+    /// pilares pelo nome no canto, com a seção cheia quando o pilar morre no pavimento. Texto maior que a viga, ou sem lugar livre, não entra.
+    /// </summary>
+    private void DrawPieceLabels(DrawingContext ctx, Frame f, List<Rect> taken)
+    {
+        if (f.BeamLabels.Count == 0 && f.ColumnLabels.Count == 0)
+            return;
+        var l = Localizer.Instance;
+        var units = _vm!.Display.Units;
+        var brush = Brush("R.Text", Colors.White);
+        var load = _vm.Display.ActiveCaseColor is { } argb ? new SolidColorBrush(Color.FromUInt32(argb)) : Brush("R.Load", Colors.OrangeRed);
+        FormattedText Text(string s, double size, IBrush color, FontWeight weight = FontWeight.Normal) =>
+            new(s, l.Culture, FlowDirection.LeftToRight, new Typeface(FontFamily.Default, FontStyle.Normal, weight), size, color);
+        var fill = Brush("R.Selection", Colors.DodgerBlue);
+        foreach (var c in f.ColumnLabels)
+        {
+            if (c.State == ColumnState.Ends)
+                ctx.DrawGeometry(fill, null, Poly(c.Outline.Select(P).ToList()));
+            var state = c.State switch { ColumnState.Ends => $" ({l["plan.column.ends"]})", ColumnState.Starts => $" ({l["plan.column.starts"]})", _ => "" };
+            var text = Text(c.Name + state, 12.5, brush, FontWeight.SemiBold);
+            Annotate(ctx, taken, text, new Point(c.Outline.Max(p => p.X) + 3, c.Outline.Min(p => p.Y) - text.Height), 0, default);
+        }
+
+        // Meio do trecho e, se ocupado, um quarto para cada lado.
+        bool Along(BeamLabelPrim b, FormattedText text, double y) =>
+            text.Width <= b.Length && new[] { 0, -0.25, 0.25 }.Any(k => text.Width / 2 + Math.Abs(k) * b.Length <= b.Length / 2
+                && Annotate(ctx, taken, text, P(b.P), b.Angle, new Point(k * b.Length - text.Width / 2, y)));
+        foreach (var b in f.BeamLabels)
+        {
+            var name = Text($"{b.Name}  {b.Section}", 11, brush);
+            if (!Along(b, name, -b.Half - name.Height - 1) && !Along(b, name = Text(b.Name, 11, brush), -b.Half - name.Height - 1))
+                continue;
+            const Reacao.Editor.Scene.Quantity q = Reacao.Editor.Scene.Quantity.ForcePerLength;
+            var (g, v) = (Math.Abs(b.Permanent) > 1e-6, Math.Abs(b.Variable) > 1e-6);
+            if (!g && !v)
+                continue;
+            var value = g && v ? units.Convert(b.Permanent, q).ToString("0.##", l.Culture) + " + " + units.Format(b.Variable, q, l.Culture)
+                : units.Format(g ? b.Permanent : b.Variable, q, l.Culture);
+            Along(b, Text(value, 10.5, load), b.Half + 1);
         }
     }
 

@@ -7,6 +7,7 @@ using Reacao.App.Localization;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
+using Reacao.Interop.Ifc;
 
 namespace Reacao.App.ViewModels.Panes;
 
@@ -53,6 +54,24 @@ public sealed partial class GeneratorGroup(ReferencesViewModel owner, NamingStyl
     partial void OnSpacingsChanged(string value) => owner.UpdatePreview();
 
     partial void OnEnabledChanged(bool value) => owner.UpdatePreview();
+}
+
+/// <summary>Um nível do IFC na tela de níveis: marcado para gerar, com o nome editável e a cota do arquivo.</summary>
+public sealed partial class IfcLevelRow(ReferencesViewModel owner, IfcPlanStorey source, string position, bool chosen) : ObservableObject
+{
+    public IfcPlanStorey Source { get; } = source;
+
+    public string Position { get; } = position;
+
+    [ObservableProperty]
+    private bool _chosen = chosen;
+
+    [ObservableProperty]
+    private string _name = source.Name;
+
+    partial void OnChosenChanged(bool value) => owner.UpdatePreview();
+
+    partial void OnNameChanged(string value) => owner.UpdatePreview();
 }
 
 /// <summary>
@@ -106,6 +125,77 @@ public sealed partial class ReferencesViewModel : Document
 
     public GeneratorGroup LevelsGroup { get; }
 
+    /// <summary>Desenhos das máscaras, de onde saem os níveis dos IFC; nulo na tela de eixos.</summary>
+    public UnderlayLibrary? Library { get; init; }
+
+    /// <summary>Escolher um IFC que não é máscara do projeto, só para ler os níveis.</summary>
+    public Func<Task<string?>>? PickIfc { get; init; }
+
+    private readonly List<string> _opened = [];
+
+    /// <summary>Níveis do IFC, para marcar quais gerar.</summary>
+    public ObservableCollection<IfcLevelRow> IfcLevels { get; } = [];
+
+    public bool HasIfcLevels => IfcLevels.Count > 0;
+
+    /// <summary>Gerar pelos níveis marcados do IFC (falso: pelas medidas digitadas).</summary>
+    [ObservableProperty]
+    private bool _fromIfc;
+
+    /// <summary>Campos das medidas digitadas à vista.</summary>
+    public bool ShowTyped => IsLevels && !FromIfc;
+
+    partial void OnFromIfcChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowTyped));
+        UpdatePreview();
+    }
+
+    /// <summary>Abre um IFC só para ler os níveis (não vira máscara).</summary>
+    [RelayCommand]
+    private async Task OpenIfc()
+    {
+        if (Library is null || PickIfc is null || await PickIfc() is not { } path)
+            return;
+        try
+        {
+            Library.Load(path, out _);
+        }
+        catch (Exception e)
+        {
+            Message = L.Format("underlays.error.read", System.IO.Path.GetFileName(path), e.Message);
+            return;
+        }
+
+        var before = IfcLevels.Count;
+        _opened.Add(path);
+        LoadIfcLevels();
+        Message = IfcLevels.Count == before ? L.Format("refs.ifc.empty", System.IO.Path.GetFileName(path)) : "";
+        FromIfc = HasIfcLevels;
+        UpdatePreview();
+    }
+
+    /// <summary>Outro projeto aberto: os IFC lidos pela tela eram do anterior.</summary>
+    public void ForgetOpened() => _opened.Clear();
+
+    /// <summary>Refaz a lista pelos IFC, guardando o que o usuário marcou e renomeou.</summary>
+    private void LoadIfcLevels()
+    {
+        var levels = Library?.IfcLevels(_document, _opened) ?? [];
+        if (levels.SequenceEqual(IfcLevels.Select(r => r.Source)))
+            return;
+        var had = HasIfcLevels;
+        var old = IfcLevels.ToDictionary(r => r.Source);
+        IfcLevels.Clear();
+        foreach (var s in levels)
+            // Dois pavimentos na mesma cota (blocos vizinhos, disciplinas com nomes diferentes): só o primeiro já vem marcado.
+            IfcLevels.Add(old.GetValueOrDefault(s) ?? new IfcLevelRow(this, s, Signed(s.Elevation, L.Culture),
+                !IfcLevels.Any(r => r.Chosen && Math.Abs(r.Source.Elevation - s.Elevation) < 1e-3)));
+        OnPropertyChanged(nameof(HasIfcLevels));
+        if (had != HasIfcLevels)
+            FromIfc = HasIfcLevels;
+    }
+
     /// <summary>Nome do primeiro nível (ex.: "Térreo"); vazio usa a nomenclatura.</summary>
     [ObservableProperty]
     private string _groundName = "";
@@ -146,6 +236,7 @@ public sealed partial class ReferencesViewModel : Document
         CurrentLevels.Clear();
         foreach (var v in d.Levels)
             CurrentLevels.Add(new ReferenceRow(v.Name, Signed(v.Elevation, c)));
+        LoadIfcLevels();
         UpdatePreview();
     }
 
@@ -160,6 +251,16 @@ public sealed partial class ReferencesViewModel : Document
         // A outra metade fica como está no modelo.
         if (IsLevels)
         {
+            if (FromIfc)
+            {
+                var chosen = IfcLevels.Where(r => r.Chosen).Select(r => new Level(r.Name.Trim(), r.Source.Elevation)).ToList();
+                error = chosen.Count == 0 ? L["refs.ifc.none"]
+                    : chosen.Any(v => v.Name.Length == 0) ? L["refs.ifc.unnamed"]
+                    : ReferenceGenerator.Duplicate(chosen.Select(v => v.Name)) is { } twice ? L.Format("refs.ifc.duplicate", twice)
+                    : null;
+                return error is null ? (_document.GridAxes, chosen) : null;
+            }
+
             var z = Positions(LevelsGroup, out error);
             if (error is not null)
                 return null;

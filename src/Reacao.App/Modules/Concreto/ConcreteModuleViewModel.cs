@@ -206,6 +206,10 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _splitNegatives = "";
     [ObservableProperty] private bool _fullBottomBars;
     [ObservableProperty] private bool _beamFewestBars;
+    [ObservableProperty] private bool _stirrupSingleBand;
+    [ObservableProperty] private string _skinHeight = "";
+    [ObservableProperty] private string _skinDiameter = "";
+    [ObservableProperty] private string _hangerDiameter = "";
     [ObservableProperty] private bool _columnLeastSteel;
     [ObservableProperty] private string _footingMinSide = "";
     [ObservableProperty] private string _footingMinHeight = "";
@@ -286,6 +290,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             ? (double.Parse(mm, CultureInfo.CurrentCulture) / 10).ToString("0.##", CultureInfo.CurrentCulture) : "";
         (StirrupStep, ColumnStirrupStep, SlabStep) = (Cm(ConcreteCriteriaKeys.StirrupSpacingStep, false), Cm(ConcreteCriteriaKeys.StirrupSpacingStep, true), Cm(ConcreteCriteriaKeys.SlabSpacingStep));
         (FootingMinSide, FootingMinHeight, FootingSideStep) = (Cm(ConcreteCriteriaKeys.FootingMinSide), Cm(ConcreteCriteriaKeys.FootingMinHeight), Cm(ConcreteCriteriaKeys.FootingSideStep));
+        SkinHeight = Cm(ConcreteCriteriaKeys.SkinHeight, false);
+        (SkinDiameter, HangerDiameter) = (Mm(ByRole(ConcreteCriteriaKeys.SkinDiameter, columns: false)), Mm(ByRole(ConcreteCriteriaKeys.HangerDiameter, columns: false)));
+        StirrupSingleBand = ByRole(ConcreteCriteriaKeys.StirrupSingleBand, columns: false) == "true";
         TwoLegWidth = Cm(ConcreteCriteriaKeys.StirrupTwoLegWidth, false);
         (StirrupMin, SlabMin) = (Cm(ConcreteCriteriaKeys.StirrupMinSpacing, false), Cm(ConcreteCriteriaKeys.SlabMinSpacing));
         (StirrupMax, ColumnStirrupMax, SlabMax) = (Cm(ConcreteCriteriaKeys.StirrupMaxSpacing, false), Cm(ConcreteCriteriaKeys.StirrupMaxSpacing, true), Cm(ConcreteCriteriaKeys.SlabMaxSpacing));
@@ -370,6 +377,10 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.MaxSteelRatio] = Text(Read(ratio)),
         };
         var beams = Role(Cover, Stirrup, LibraryRows.Where(r => r.Beam), StirrupStep, StirrupMax, BeamSteelRatio);
+        beams[ConcreteCriteriaKeys.SkinHeight] = Text(Read(SkinHeight, 0.01));
+        beams[ConcreteCriteriaKeys.SkinDiameter] = Text(Read(SkinDiameter, 0.001));
+        beams[ConcreteCriteriaKeys.HangerDiameter] = Text(Read(HangerDiameter, 0.001));
+        beams[ConcreteCriteriaKeys.StirrupSingleBand] = StirrupSingleBand ? "true" : null;
         beams[ConcreteCriteriaKeys.StirrupTwoLegWidth] = Text(Read(TwoLegWidth, 0.01));
         beams[ConcreteCriteriaKeys.StirrupMinSpacing] = Text(Read(StirrupMin, 0.01));
         beams[ConcreteCriteriaKeys.MaxLayers] = Text(Read(MaxLayers));

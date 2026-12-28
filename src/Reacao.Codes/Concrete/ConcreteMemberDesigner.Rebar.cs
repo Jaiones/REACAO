@@ -548,7 +548,7 @@ public sealed partial class ConcreteMemberDesigner
 
     /// <summary>
     /// Barras das duas laterais da viga ou da corrida (<see cref="SideRun"/>), guardadas na de número menor. Armadura de pele
-    /// (17.3.5.2.3 e 18.3.5) acima de 60 cm: 0,10 % da alma por face, até 5 cm²/m, barras a até d/3 e 20 cm entre as camadas de cima e de
+    /// (17.3.5.2.3 e 18.3.5) acima de 60 cm, ou da altura menor do critério: 0,10 % da alma por face, até 5 cm²/m, barras a até d/3 e 20 cm entre as camadas de cima e de
     /// baixo, retas de ponta a ponta. Com torção (18.3.4), as mesmas barras levam a parte de Asl de cada lateral, a até 35 cm
     /// umas das outras também em viga mais baixa, e ancoram: retas pelos apoios da corrida e com gancho de 90° no de extremidade
     /// (9.4.2.3), na bitola que ancora na largura dele; onde a corrida muda de seção ou acaba a torção, entram ℓb na vizinha.
@@ -569,7 +569,8 @@ public sealed partial class ConcreteMemberDesigner
         var detail = cage.Detail;
         var cages = run.Select(o => CageOf(model, o.Id, forces)!).ToList();
         var (b, h, c, t) = (detail.Width, detail.Height, detail.Cover, cages.Max(x => x.Detail.Stirrups.Diameter));
-        var (tall, torsion) = (h > 0.60 + 1e-9, detail.Torsion.Side > 0);
+        var criteria = ConcreteCriteria.For(model, m);
+        var (tall, torsion) = (h > criteria.SkinHeight + 1e-9, detail.Torsion.Side > 0);
         if (!tall && !torsion)
             return list;
 
@@ -637,7 +638,7 @@ public sealed partial class ConcreteMemberDesigner
         int Least(double phi) => Math.Max((int)Math.Ceiling(area / (Math.PI * phi * phi / 4) - 1e-9), (int)Math.Ceiling((z1 - z0) / pitch - 1e-9) - 1);
         // A menor quantidade que cobre a área e o passo e, se couber a 4 cm ou mais, também ancora com gancho nas pontas.
         int Count(double phi) => Enumerable.Range(Least(phi), 12).Where(n => n > 0 && Pitch(n) >= 0.04 && Anchors(phi, n)).Append(Least(phi)).First();
-        // φ8 da pele; com torção, a primeira bitola que ancora sem apertar as barras abaixo de 10 cm; em viga estreita, a mais
+        // O φ da pele no critério; com torção, a primeira bitola que ancora sem apertar as barras abaixo de 10 cm; em viga estreita, a mais
         // grossa que ainda deixa entre as duas laterais o vão livre de 18.3.2.2 e, nas pontas, o gancho deitado.
         // Sem 10 cm em nenhuma (os grampos ocupam altura), a que ancora com o menor número de barras.
         // Viga em que nenhum gancho deita (as de 15 cm): vale a dobra do U.
@@ -646,7 +647,7 @@ public sealed partial class ConcreteMemberDesigner
         if (fits.Count == 0)
             fits = [.. apart.Where(phi => b - 2 * (c + t + 1.5 * phi) >= Bend(phi) - 1e-9).DefaultIfEmpty(BarChoice.Standard[0])];
         var anchored = fits.Where(phi => Pitch(Count(phi)) >= 0.04 && Anchors(phi, Count(phi))).DefaultIfEmpty(fits.FirstOrDefault(phi => Pitch(Least(phi)) >= 0.10, fits.MinBy(Least))).ToList();
-        var skin = !torsion ? 0.008 : anchored.FirstOrDefault(phi => Pitch(Count(phi)) >= 0.10, anchored.MinBy(Count));
+        var skin = !torsion ? criteria.SkinDiameter : anchored.FirstOrDefault(phi => Pitch(Count(phi)) >= 0.10, anchored.MinBy(Count));
         var count = Count(skin);
         var edge = c + t + skin / 2;
         // Apoio curto demais para o gancho de qualquer bitola: o par fecha em U nele, se a largura deixa dobrar.
@@ -963,7 +964,7 @@ public sealed partial class ConcreteMemberDesigner
     /// Faixas de estribo da viga para o detalhamento: nas pontas o espaçamento do detalhamento (cortante máximo) e no
     /// meio o que basta para o maior cortante do trecho central (L/4 a 3L/4), pelo modelo do critério (17.4.2.2 ou 17.4.2.3) com o smáx do
     /// 18.3.3.2, em cm inteiros. A faixa da ponta vai até a última seção que pede menos que o espaçamento do meio, mais d
-    /// (fissura inclinada). As faixas vão de face a face dos pilares. Uma faixa só quando o meio não ganha nada.
+    /// (fissura inclinada). As faixas vão de face a face dos pilares. Uma faixa só quando o meio não ganha nada ou o critério pede.
     /// shortcut: a lista de ferros conta os estribos com o espaçamento único (a favor da segurança); levar as faixas para
     /// a lista quando a tela de vigas mostrar faixas.
     /// </summary>
@@ -985,7 +986,7 @@ public sealed partial class ConcreteMemberDesigner
         var (start, stop) = (detail.Faces.Start, length - detail.Faces.End);
         var whole = new List<(double, double, double)> { (start, stop, end) };
         var middle = detail.Envelope.Where(p => p.X >= length / 4 - 1e-9 && p.X <= 3 * length / 4 + 1e-9).ToList();
-        if (middle.Count == 0)
+        if (detail.SingleBand || middle.Count == 0)
             return whole;
         var mid = middle.Min(p => SpacingFor(p.V));
         if (mid <= end + 1e-9)

@@ -5,10 +5,12 @@
 **Vista > Referências > Eixos** e **Níveis** abrem a mesma janela.
 
 - Eixos: escreva os espaçamentos como `3x6 5` (três vãos de 6 m e um de 5 m) e escolha a nomenclatura (A, B, C… ou 1, 2, 3…).
-- Níveis: nome e cota de cada um (Térreo, Pav 2…).
+- Níveis: nome e cota de cada um (Térreo, Pav 2…). Com um IFC importado em Máscaras (ou lido ali mesmo, em **Abrir IFC…**),
+  a tela lista os níveis dele com a cota: marque os que quer gerar e, se preciso, mude o nome.
 
 ![Eixos](imagens/eixos.png)
 ![Níveis](imagens/niveis.png)
+![Níveis escolhidos do IFC](imagens/niveis-ifc.png)
 
 Os eixos e níveis servem de snap e dão nome às vistas de planta e elevação.
 
