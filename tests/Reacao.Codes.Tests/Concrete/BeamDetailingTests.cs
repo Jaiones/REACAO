@@ -48,16 +48,17 @@ public class BeamDetailingTests
         Assert.True(anchorage.Ok);
 
         // Pilar de 20 cm com inserção na face (nó na face de fora): só 16 cm de trecho reto, abaixo do mínimo
-        // 0,3·ℓb = 20 cm das φ20 (9.4.2.5): elas não contam, e a força (a_ℓ/d)·Vd = 60 kN (1,38 cm²) vai toda para grampos. Um grampo
-        // não basta (φ10: 1,57·0,145/0,233 = 0,98 cm²); dois φ10 dão 3,14·0,145/0,233 = 1,95 cm², e seguem bastando com o
-        // gancho recuado 2 cm (1,68 cm²).
+        // 0,3·ℓb = 20 cm das φ20 (9.4.2.5): elas não contam, e a força vai toda para grampos. Ela é a maior entre (a_ℓ/d)·Vd = 60 kN
+        // (18.3.2.4-b) e a da flexão na face de dentro (18.3.2.4-a), com o diagrama decalado: em x = 0,20 + 0,455 m, a corda da
+        // parábola dá M = 34,9 kN·m, ou 34,9/(0,9·0,455·43,48) = 1,96 cm². Três φ8 (3,02 cm², 0,7·ℓb = 18,7 cm) mobilizam
+        // 3,02·0,146/0,187 = 2,36 cm²; dois φ10, 1,95 cm², não chegam.
         var thin = BeamDetailing.Detail(L, 0.20, 0.50, 0.03, Envelope(), new AdoptedBars(2, 0.020), null, new(0.005, 0.15),
             new ConcreteDesignParameters(30), new EndSupport(0, 0.20), new EndSupport(0, 0.20));
         var tight = thin.Checks.Single(c => c.Id == "ANCORAGEM_APOIO");
         Assert.Equal(0.16, tight.Provided, 9);
         Assert.True(tight.Ok);
-        Assert.Equal(1.38 / 1.95, tight.Required / tight.Provided, 2);
-        Assert.Equal([(true, 2, 0.010), (false, 2, 0.010)], thin.Hairpins.Select(p => (p.AtStart, p.Count, p.Diameter)));
+        Assert.Equal(1.96 / 2.36, tight.Required / tight.Provided, 2);
+        Assert.Equal([(true, 3, 0.008), (false, 3, 0.008)], thin.Hairpins.Select(p => (p.AtStart, p.Count, p.Diameter)));
         Assert.Empty(r.Hairpins);
         Assert.Equal(0.04, thin.Bars.First(b => b.Bottom).Start, 9);
     }
@@ -66,8 +67,8 @@ public class BeamDetailingTests
     public void Anchorage_at_an_end_column_uses_the_shear_of_that_end()
     {
         // Balanço apoiado: V = 30 kN na ponta com pilar e 150 kN na outra, que não tem pilar. NBR 6118:2023, 18.3.2.4-b: a
-        // força a ancorar é (a_ℓ/d)·Vd do próprio apoio. Trocar os lados dá a mesma conta; com pilar nos dois, vale o pior.
-        var points = Enumerable.Range(0, 25).Select(i => L * i / 24).Select(x => new BeamEnvelopePoint(x, 40, 0, 30 + 120 * x / L)).ToList();
+        // força a ancorar é (a_ℓ/d)·Vd do próprio apoio (o momento é pequeno e não manda). Trocar os lados dá a mesma conta; com pilar nos dois, vale o pior.
+        var points = Enumerable.Range(0, 25).Select(i => L * i / 24).Select(x => new BeamEnvelopePoint(x, 10, 0, 30 + 120 * x / L)).ToList();
         var mirror = points.Select(p => p with { X = L - p.X }).OrderBy(p => p.X).ToList();
         var column = new EndSupport(0.125, 0.25);
         Reacao.Codes.Concrete.Detailing.DetailingCheck Run(IReadOnlyList<BeamEnvelopePoint> e, EndSupport a, EndSupport b) => BeamDetailing.Detail(L, 0.20, 0.50, 0.03, e,
@@ -102,7 +103,8 @@ public class BeamDetailingTests
     public void Top_bars_at_an_end_column_bend_down_the_joint_to_complete_the_anchorage()
     {
         // Biengastada de 6 m com 20 kN/m: M = qL²/12 = 60 kN·m nos apoios (Martha, Análise de Estruturas, 2. ed., 2017,
-        // cap. 8). Pilar de 25 cm centrado no nó: a barra de cima entra 0,25 − 0,03 − 0,00625 = 0,21375 m reta até a dobra.
+        // cap. 8). Pilar de 25 cm centrado no nó: a barra de cima entra 0,25 − 0,03 − 0,0125 − 0,03125 = 0,17625 m reta até o
+        // começo da dobra (o arco conta à parte).
         var envelope = Enumerable.Range(0, 25).Select(i => L * i / 24)
             .Select(x => (x, m: Q * x * (L - x) / 2 - Q * L * L / 12))
             .Select(p => new BeamEnvelopePoint(p.x, Math.Max(0, p.m), Math.Min(0, p.m), Math.Abs(Q * (L / 2 - p.x)))).ToList();
@@ -124,7 +126,7 @@ public class BeamDetailingTests
         var r = Run(0.50, 3, column);
         var reaching = r.Bars.Where(b => !b.Bottom && b.HookStart).ToList();
         Assert.Equal(3, reaching.Sum(b => b.Quantity));
-        var leg = Need(0.50, 3) - 0.21375 - arc;
+        var leg = Need(0.50, 3) - 0.17625 - arc;
         Assert.True(leg > 8 * 0.0125);
         Assert.All(reaching, b => Assert.Equal(leg, b.LegStart, 6));
         Assert.All(r.Bars.Where(b => !b.Bottom && b.HookEnd), b => Assert.Equal(leg, b.LegEnd, 6));
