@@ -162,9 +162,11 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         DrawPanels(ctx, f);
         DrawLoads(ctx, f);
         DrawLabels(ctx, f);
-        var taken = new List<Rect>();
-        DrawPieceLabels(ctx, f, taken); // antes das lajes: o nome da viga só cabe junto dela
-        DrawPlateLabels(ctx, f, taken);
+        var layout = new LabelLayout();
+        var letter = LabelLayout.Size(_vm.Camera.Scale(h));
+        BlockDrawing(f, layout);
+        DrawPieceLabels(ctx, f, layout, letter); // antes das lajes: o nome da viga só cabe junto dela
+        DrawPlateLabels(ctx, f, layout, letter);
         DrawLevels(ctx, f, text: true);
         DrawSectionMarks(ctx, f); // por cima das barras, como anotação
         DrawOutline(ctx);
@@ -417,6 +419,8 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         ctx.DrawText(ft, new Point(box.X + 6, box.Y + 3));
     }
 
+    private const double AxisBubble = 10;
+
     /// <summary>Eixos estruturais: traço e ponto, com o nome numa bolinha nas duas pontas.</summary>
     private void DrawGridAxes(DrawingContext ctx, Frame f)
     {
@@ -429,7 +433,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var bg = new SolidColorBrush(Res("R.Bg0", Colors.Black));
         var face = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
         var l = Localizer.Instance;
-        const double r = 10;
+        const double r = AxisBubble;
         foreach (var a in f.GridAxes)
         {
             var pa = P(a.A);
@@ -819,7 +823,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
     }
 
     /// <summary>Lajes como no Eberick: o nome em cima, as setas do sentido no centro e o tipo com a altura embaixo.</summary>
-    private void DrawPlateLabels(DrawingContext ctx, Frame f, List<Rect> taken)
+    private void DrawPlateLabels(DrawingContext ctx, Frame f, LabelLayout layout, double letter)
     {
         if (f.Plates.Count == 0)
             return;
@@ -834,7 +838,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             var plate = plates[id];
             var c = new Point(points.Average(p => p.X), points.Average(p => p.Y));
             var room = points.Max(p => p.X) - points.Min(p => p.X);
-            var up = 4.0;
+            var (up, side) = (2.0, 2.0);
             foreach (var (a, b, _) in spans[id])
             {
                 var (pa, pb) = (P(a), P(b));
@@ -843,45 +847,76 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                 ctx.DrawLine(pen, pa, pb);
                 ArrowHead(ctx, pen, pb, pb - pa);
                 ArrowHead(ctx, pen, pa, pa - pb);
-                up = Math.Max(up, Math.Abs(pb.Y - pa.Y) / 2 + 3);
+                up = Math.Max(up, Math.Abs(pb.Y - pa.Y) / 2 + 5);
+                side = Math.Max(side, Math.Abs(pb.X - pa.X) / 2 + 7);
             }
 
-            var title = new FormattedText(plate.Name, l.Culture, FlowDirection.LeftToRight, name, 12, brush);
-            if (title.Width > room)
-                continue; // laje pequena na tela: o nome cairia sobre as vizinhas
-            if (!Annotate(ctx, taken, title, c, 0, new Point(-title.Width / 2, -up - title.Height)))
+            // Letra menor até caber na laje; o que nem assim cabe espera a vista chegar mais perto.
+            FormattedText? Fit(string s, double size, Typeface face)
+            {
+                FormattedText Text(double z) => new(s, l.Culture, FlowDirection.LeftToRight, face, z, brush);
+                size = Math.Min(size, size * room / Text(size).Width);
+                return size < LabelLayout.MinSize ? null : Text(size);
+            }
+
+            // Nome em cima das setas ou, com o lugar ocupado, ao lado delas.
+            if (Fit(plate.Name, letter * 1.1, name) is not { } title
+                || !new Point[] { new(-title.Width / 2, -up - title.Height), new(side, -title.Height / 2), new(-side - title.Width, -title.Height / 2) }
+                    .Any(q => Annotate(ctx, layout, title, c, 0, q)))
                 continue;
             var text = $"h = {((plate.Drawing?.Height ?? t) * 100).ToString("0.#", l.Culture)} cm";
             if (plate.Drawing is not null)
                 text = l["slab.type." + plate.Type] + " · " + text;
             if (load != 0)
                 text += $" · {Math.Abs(load).ToString("0.##", l.Culture)} kN/m²";
-            var detail = new FormattedText(text, l.Culture, FlowDirection.LeftToRight, Typeface.Default, 10.5, brush);
-            if (detail.Width <= room)
-                Annotate(ctx, taken, detail, c, 0, new Point(-detail.Width / 2, up));
+            if (Fit(text, letter, Typeface.Default) is { } detail)
+                Annotate(ctx, layout, detail, c, 0, new Point(-detail.Width / 2, up));
         }
     }
 
-    /// <summary>Texto de anotação sobre fundo da vista, girado em torno de <paramref name="at"/>; não entra se cair sobre outro já escrito.</summary>
-    private bool Annotate(DrawingContext ctx, List<Rect> taken, FormattedText text, Point at, double angle, Point offset)
+    /// <summary>O que os textos da planta não cobrem: vigas, pilares, bolinhas dos eixos e setas do sentido das lajes.</summary>
+    private static void BlockDrawing(Frame f, LabelLayout layout)
+    {
+        foreach (var b in f.BeamLabels)
+            layout.Block(b.P, b.Angle, b.Length, 2 * b.Half);
+        foreach (var c in f.ColumnLabels)
+        {
+            var (min, max) = (new Vec2(c.Outline.Min(p => p.X), c.Outline.Min(p => p.Y)), new Vec2(c.Outline.Max(p => p.X), c.Outline.Max(p => p.Y)));
+            layout.Block((min + max) * 0.5, 0, max.X - min.X, max.Y - min.Y);
+        }
+
+        if (f.BeamLabels.Count + f.ColumnLabels.Count > 0)
+            foreach (var a in f.GridAxes)
+            {
+                var u = (a.B - a.A) * (AxisBubble / Math.Max((a.B - a.A).Length, 1e-9));
+                layout.Block(a.A - u, 0, 2 * AxisBubble, 2 * AxisBubble);
+                layout.Block(a.B + u, 0, 2 * AxisBubble, 2 * AxisBubble);
+            }
+
+        foreach (var (a, b, _) in f.PlateSpans)
+            if ((b - a).Length >= 14)
+                layout.Block((a + b) * 0.5, Math.Atan2(b.Y - a.Y, b.X - a.X), (b - a).Length, 8);
+    }
+
+    /// <summary>Texto de anotação sobre fundo da vista, girado em torno de <paramref name="at"/>; não entra se cair sobre outro ou sobre o desenho.</summary>
+    private bool Annotate(DrawingContext ctx, LabelLayout layout, FormattedText text, Point at, double angle, Point offset, bool always = false)
     {
         var turn = Matrix.CreateRotation(angle) * Matrix.CreateTranslation(at.X, at.Y);
         var box = new Rect(offset, new Size(text.Width, text.Height));
-        var onScreen = box.TransformToAABB(turn);
-        if (taken.Any(onScreen.Intersects))
+        var center = turn.Transform(box.Center);
+        if (!layout.TryPlace(new Vec2(center.X, center.Y), angle, box.Width, box.Height) && !always)
             return false;
-        taken.Add(onScreen);
         using var _ = ctx.PushTransform(turn);
-        ctx.DrawRectangle(new SolidColorBrush(Res("R.Canvas", Colors.Black), 0.6), null, box.Inflate(new Thickness(2, 0)), 2, 2);
+        ctx.DrawRectangle(new SolidColorBrush(Res("R.Canvas", Colors.Black), 0.6), null, box, 2, 2);
         ctx.DrawText(text, offset);
         return true;
     }
 
     /// <summary>
     /// Planta de um nível: nome e seção ao longo da viga, em cima dela, e a carga lançada embaixo (permanente + variável);
-    /// pilares pelo nome no canto, com a seção cheia quando o pilar morre no pavimento. Texto maior que a viga, ou sem lugar livre, não entra.
+    /// pilares pelo nome no canto, com a seção cheia quando o pilar morre no pavimento. A letra diminui para caber na viga; sem lugar livre, o texto não entra.
     /// </summary>
-    private void DrawPieceLabels(DrawingContext ctx, Frame f, List<Rect> taken)
+    private void DrawPieceLabels(DrawingContext ctx, Frame f, LabelLayout layout, double letter)
     {
         if (f.BeamLabels.Count == 0 && f.ColumnLabels.Count == 0)
             return;
@@ -897,18 +932,35 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             if (c.State == ColumnState.Ends)
                 ctx.DrawGeometry(fill, null, Poly(c.Outline.Select(P).ToList()));
             var state = c.State switch { ColumnState.Ends => $" ({l["plan.column.ends"]})", ColumnState.Starts => $" ({l["plan.column.starts"]})", _ => "" };
-            var text = Text(c.Name + state, 12.5, brush, FontWeight.SemiBold);
-            Annotate(ctx, taken, text, new Point(c.Outline.Max(p => p.X) + 3, c.Outline.Min(p => p.Y) - text.Height), 0, default);
+            // O canto livre entre os quatro; com os quatro ocupados, o de cima à direita, porque pilar não fica sem nome.
+            var text = Text(c.Name + state, letter * 1.15, brush, FontWeight.SemiBold);
+            var (x0, x1) = (c.Outline.Min(p => p.X) - 2 - text.Width, c.Outline.Max(p => p.X) + 2);
+            var (y0, y1) = (c.Outline.Min(p => p.Y) - 1 - text.Height, c.Outline.Max(p => p.Y) + 1);
+            if (!new[] { (x1, y0), (x0, y0), (x1, y1), (x0, y1) }.Any(q => Annotate(ctx, layout, text, new Point(q.Item1, q.Item2), 0, default)))
+                Annotate(ctx, layout, text, new Point(x1, y0), 0, default, always: true);
         }
 
-        // Meio do trecho e, se ocupado, um quarto para cada lado.
-        bool Along(BeamLabelPrim b, FormattedText text, double y) =>
-            text.Width <= b.Length && new[] { 0, -0.25, 0.25 }.Any(k => text.Width / 2 + Math.Abs(k) * b.Length <= b.Length / 2
-                && Annotate(ctx, taken, text, P(b.P), b.Angle, new Point(k * b.Length - text.Width / 2, y)));
+        // Meio do trecho e, se ocupado, mais para os lados; depois o mesmo com a menor letra.
+        bool Along(BeamLabelPrim b, string s, IBrush color, double size, bool above)
+        {
+            size = Math.Min(size, size * b.Length / Text(s, size, color).Width);
+            foreach (var z in size > LabelLayout.MinSize ? new[] { size, LabelLayout.MinSize } : [size])
+            {
+                if (z < LabelLayout.MinSize - 1e-6)
+                    return false;
+                var text = Text(s, z, color);
+                var y = above ? -b.Half - text.Height - 1 : b.Half + 1;
+                var free = Math.Max(0, (b.Length - text.Width) / 2);
+                if (new[] { 0, -0.5, 0.5, -1, 1 }.Any(k => Annotate(ctx, layout, text, P(b.P), b.Angle, new Point(k * free - text.Width / 2, y))))
+                    return true;
+            }
+
+            return false;
+        }
+
         foreach (var b in f.BeamLabels)
         {
-            var name = Text($"{b.Name}  {b.Section}", 11, brush);
-            if (!Along(b, name, -b.Half - name.Height - 1) && !Along(b, name = Text(b.Name, 11, brush), -b.Half - name.Height - 1))
+            if (!Along(b, $"{b.Name}  {b.Section}", brush, letter, above: true) && !Along(b, b.Name, brush, letter, above: true))
                 continue;
             const Reacao.Editor.Scene.Quantity q = Reacao.Editor.Scene.Quantity.ForcePerLength;
             var (g, v) = (Math.Abs(b.Permanent) > 1e-6, Math.Abs(b.Variable) > 1e-6);
@@ -916,7 +968,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                 continue;
             var value = g && v ? units.Convert(b.Permanent, q).ToString("0.##", l.Culture) + " + " + units.Format(b.Variable, q, l.Culture)
                 : units.Format(g ? b.Permanent : b.Variable, q, l.Culture);
-            Along(b, Text(value, 10.5, load), b.Half + 1);
+            Along(b, value, load, letter, above: false);
         }
     }
 
