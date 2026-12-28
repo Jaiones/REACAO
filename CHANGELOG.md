@@ -315,6 +315,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Carga das paredes pelo IFC: pilar que a arquitetura desenhou como parede (tão curto quanto a espessura) deixa de virar carga, com aviso.
 - Planta: viga em pedaços com o nome automático ("P5") passa a sair com o número do primeiro pedaço ("V92"), para não se confundir com o pilar P5.
 - Escada no modelo: a aba Escada do módulo Concreto lança o lance entre duas vigas, e as reações dele, permanente e de uso, carregam as vigas ou a laje de cada ponta. A escada aparece na vista e no memorial, com o dimensionamento, e o assistente faz o mesmo (formato 61, ADR 0283).
+- Aba Prumada na janela Concreto: o pilar inteiro, da fundação ao topo, com a armadura, o aproveitamento de cada lance e o que muda na emenda.
 - Laje que atende à flecha ganha um aviso, na tela e no memorial, quando passaria do limite se fissurasse com 2/3 do momento de fissuração. Essa fração também é critério, em Configurações do concreto > Flecha e vibração; vazio segue a NBR 6118.
 - Muro de arrimo: fatores mínimos ao tombamento e ao deslizamento digitados na tela (padrão 2,0 e 1,5).
 - Configurações do concreto > Detalhamento: comprimento comercial da barra (padrão 12 m) e alcance mínimo dos negativos das lajes (padrão 0,25 e 0,20 do vão).

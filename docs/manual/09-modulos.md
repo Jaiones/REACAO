@@ -50,6 +50,12 @@ armaduras editáveis, cortes e lista de ferros.
 
 Abas do módulo:
 
+- **Prumada**: o pilar inteiro, da fundação ao topo, um lance sobre o outro, com as barras, os estribos e o traspasse
+  desenhados no lugar. Cada lance mostra seção, armadura, As necessária e adotada, quanto usa da resistência e o que
+  muda na emenda com o lance de cima. **Editar este lance** abre o lance na aba Elemento, e **Ver a prumada inteira**
+  volta para cá.
+
+  ![Prumada de um pilar](imagens/concreto-prumada.png)
 - **Quantitativo**: volume, fôrma e aço por tipo de peça, com a taxa de aço (kg/m³). A taxa fora da faixa usual
   aparece com ⚠.
 - **Escada e reservatório**: escada com patamares (lance biapoiado) e parede de reservatório, por metro, com o limite

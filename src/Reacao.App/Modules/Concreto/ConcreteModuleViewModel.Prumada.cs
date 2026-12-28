@@ -1,0 +1,225 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Detailing;
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
+using Reacao.Editor.Results;
+
+namespace Reacao.App.Modules.Concreto;
+
+/// <summary>Prumada da lista: os lances de baixo para cima; leva o número do lance mais baixo.</summary>
+public sealed record StackItem(IReadOnlyList<int> Members, string Label)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>Linha da prumada: um lance ou a fundação, com o trecho dela no desenho (<see cref="ColumnStackView"/>).</summary>
+/// <param name="Lift">Lance em <see cref="ColumnStackDetail.Lifts"/>; −1 na fundação.</param>
+public sealed record StackRow(ColumnStackDetail Stack, int Lift, string Level, string Title, string Shape)
+{
+    public int Member => Lift < 0 ? 0 : Stack.Lifts[Lift].MemberId;
+
+    public bool IsLift => Lift >= 0;
+
+    public double Height => IsLift ? 150 : 96;
+
+    public (double B, double H, double Cover, int Count, double Diameter, bool Circle, IReadOnlyList<(double Y, double Z)> Positions)? Section { get; init; }
+
+    public string Bars { get; init; } = "";
+
+    public string Stirrups { get; init; } = "";
+
+    /// <summary>O que manda na As necessária do lance.</summary>
+    public string Governs { get; init; } = "";
+
+    /// <summary>Emenda no topo do lance; vazia no último.</summary>
+    public string Joint { get; init; } = "";
+
+    /// <summary>Seção, barras ou bitola mudam na emenda.</summary>
+    public bool JointChanges { get; init; }
+
+    public string SteelText { get; init; } = "";
+
+    /// <summary>As necessária sobre a adotada, %.</summary>
+    public double Steel { get; init; }
+
+    public string ResistanceText { get; init; } = "";
+
+    /// <summary>Resistência usada, %.</summary>
+    public double Resistance { get; init; }
+
+    public bool Overloaded { get; init; }
+
+    public bool ShortOfSteel => Steel > 100 + 1e-6;
+
+    public bool HasChart { get; init; }
+
+    public bool Ok { get; init; } = true;
+
+    /// <summary>Verificações que não passam, uma por linha.</summary>
+    public string Failures { get; init; } = "";
+
+    public bool HasFailures => Failures.Length > 0;
+}
+
+// Aba Prumada (pedido do João em 28/12): o pilar inteiro, da fundação ao topo, lance sobre lance.
+public sealed partial class ConcreteModuleViewModel
+{
+    /// <summary>Lugar da aba Prumada na janela.</summary>
+    public const int StackTab = 1;
+
+    [ObservableProperty] private StackItem? _selectedStack;
+    [ObservableProperty] private string _stackText = "";
+    [ObservableProperty] private bool _stackOk = true;
+
+    public ObservableCollection<StackItem> Stacks { get; } = [];
+
+    /// <summary>Do topo à fundação, na ordem em que aparecem na tela.</summary>
+    public ObservableCollection<StackRow> StackRows { get; } = [];
+
+    partial void OnTabIndexChanged(int value)
+    {
+        if (value == StackTab)
+            ShowStack();
+    }
+
+    partial void OnSelectedStackChanged(StackItem? value) => ShowStack();
+
+    private void RefreshStacks(StructuralModel model)
+    {
+        var keep = SelectedStack?.Members;
+        var items = ConcreteMemberDesigner.ConcreteStacks(model)
+            .Select(s => new StackItem(s, _l.Format(s.Count == 1 ? "concreteStack.item.one" : "concreteStack.item", s[0], s.Count, model.GetMember(s[0]).Section.Name))).ToList();
+        SelectedStack = null;
+        Stacks.Clear();
+        foreach (var item in items)
+            Stacks.Add(item);
+        SelectedStack = Stacks.FirstOrDefault(s => keep is not null && s.Members.Intersect(keep).Any()) ?? Stacks.FirstOrDefault();
+    }
+
+    /// <summary>Do pilar da aba Elemento para a prumada dele.</summary>
+    [RelayCommand]
+    private void OpenStack()
+    {
+        if (SelectedMember is { } item && Stacks.FirstOrDefault(s => s.Members.Contains(item.Id)) is { } stack)
+            SelectedStack = stack;
+        TabIndex = StackTab;
+    }
+
+    /// <summary>Da linha da prumada para o lance na aba Elemento, onde se troca a armadura.</summary>
+    [RelayCommand]
+    private void EditLift(StackRow row) => Show(row.Member);
+
+    // Só com a aba à vista: o detalhamento da prumada inteira não entra na conta de quem está noutra aba.
+    private void ShowStack()
+    {
+        if (TabIndex != StackTab)
+            return;
+        StackRows.Clear();
+        (StackText, StackOk) = ("", true);
+        if (SelectedStack is not { } item)
+        {
+            StackText = _l["concreteStack.none"];
+            return;
+        }
+
+        var set = _results();
+        if (!set.HasResults)
+        {
+            (StackText, StackOk) = (_l["concreteModule.error.noResults"], false);
+            return;
+        }
+
+        var model = ModelBridge.ToModel(_document);
+        var stack = ConcreteMemberDesigner.DetailStack(model, item.Members, new ResultDesignForces(set));
+        var levels = ConcreteLevelEdits.Levels(_document);
+        string Level(double z) => levels.FirstOrDefault(l => Math.Abs(l.Elevation - z) < 0.01)?.Name ?? N(z, "+0.00;-0.00;0.00");
+        for (var i = stack.Lifts.Count - 1; i >= 0; i--)
+            StackRows.Add(LiftRow(model, stack, i, Level(stack.Lifts[i].Top)));
+        if (stack.Foundation is { } f)
+            StackRows.Add(FoundationRow(stack, f, Level(stack.Lifts[0].Bottom)));
+
+        var known = stack.Lifts.Select((l, i) => (Lift: l, Number: i + 1)).Where(x => double.IsFinite(x.Lift.Utilization)).ToList();
+        var failing = StackRows.Count(r => !r.Ok);
+        StackOk = failing == 0;
+        if (known.Count == 0)
+            return;
+        var (most, least) = (known.MaxBy(x => x.Lift.Utilization), known.MinBy(x => x.Lift.Utilization));
+        StackText = (failing > 0 ? (failing == 1 ? _l["concreteStack.failing.one"] : _l.Format("concreteStack.failing", failing)) + " " : "") + (known.Count == 1
+            ? _l.Format("concreteStack.summary.one", Percent(most.Lift.Utilization))
+            : _l.Format("concreteStack.summary", most.Number, Percent(most.Lift.Utilization), least.Number, Percent(least.Lift.Utilization)));
+    }
+
+    private string Size(ConcreteColumnDetail d) => d.Circle ? $"Ø {N(d.Width * 100, "0.#")}" : $"{N(d.Width * 100, "0.#")} × {N(d.Height * 100, "0.#")}";
+
+    private string Set(AdoptedBars b) => $"{b.Count} φ {N(b.Diameter * 1000, "0.#")}";
+
+    private string Failed(IEnumerable<DetailingCheck> checks) => string.Join("\n", checks.Where(c => !c.Ok).Select(c => $"✗ {c.Title} ({c.Item})"));
+
+    private StackRow LiftRow(StructuralModel model, ColumnStackDetail stack, int index, string level)
+    {
+        var lift = stack.Lifts[index];
+        var title = _l.Format("concreteStack.lift", index + 1, lift.MemberId);
+        var length = N(lift.Top - lift.Bottom, "0.00");
+        if (lift.Detail is not { } d)
+            return new StackRow(stack, index, level, title, $"{model.GetMember(lift.MemberId).Section.Name} · {length} m") { Ok = false, Failures = _l["concreteModule.error.column"] };
+
+        var above = index + 1 < stack.Lifts.Count ? stack.Lifts[index + 1].Detail : null;
+        var area = d.Circle ? Math.PI * d.Width * d.Width / 4 : d.Width * d.Height;
+        // As que manda: os esforços, a mínima, ou a do lance de cima quando é maior que a daqui (as barras daqui são as esperas de lá).
+        var governs = above is { RequiredArea: var up } && double.IsFinite(up) && up > d.RequiredArea + 1e-7 ? _l.Format("concreteStack.governs.above", N(up * 1e4))
+            : lift.MinimumSteel >= d.RequiredArea - 1e-7 ? _l["concreteStack.governs.minimum"] : _l["concreteStack.governs.forces"];
+        var changes = new List<string>();
+        if (above is not null && Size(above) != Size(d))
+            changes.Add(_l.Format("concreteStack.joint.section", Size(d), Size(above)));
+        if (above is not null && above.Bars != d.Bars)
+            changes.Add(_l.Format("concreteStack.joint.bars", Set(d.Bars), Set(above.Bars)));
+        var joint = new List<string>();
+        if (lift.Joint is { } j)
+        {
+            joint.Add(_l.Format("concreteStack.joint.lap", N(j.Lap * 100, "0")));
+            joint.AddRange(changes);
+            if (j.Ending > 0)
+                joint.Add(_l.Format("concreteStack.joint.ending", j.Ending));
+            if (j.Starters > 0)
+                joint.Add(_l.Format("concreteStack.joint.starters", j.Starters, N(j.StarterDiameter * 1000, "0.#")));
+            if (changes.Count == 0)
+                joint.Add(_l["concreteStack.joint.same"]);
+        }
+
+        var failures = Failed(d.Checks);
+        if (!d.Check.Ok)
+            failures = $"✗ {d.Check.Title} ({d.Check.Reference.Item})" + (failures.Length > 0 ? "\n" + failures : "");
+        return new StackRow(stack, index, level, title, _l.Format("concreteStack.shape", Size(d), model.GetMember(lift.MemberId).Material.Name, length))
+        {
+            Section = (d.Width, d.Height, d.Cover, d.Bars.Count, d.Bars.Diameter, d.Circle, d.Positions),
+            Bars = _l.Format(lift.Edited ? "concreteStack.bars.edited" : "concreteStack.bars.auto", Set(d.Bars), N(d.Bars.Area * 1e4), N(d.Bars.Area / area * 100)),
+            Stirrups = _l.Format("concreteStack.stirrups", N(d.Stirrups.Diameter * 1000, "0.#"), N(d.Stirrups.Spacing * 100, "0.#")),
+            Governs = governs,
+            Joint = joint.Count == 0 ? "" : _l["concreteStack.joint"] + " " + string.Join(" · ", joint),
+            JointChanges = changes.Count > 0,
+            SteelText = _l.Format("concreteStack.steel", double.IsFinite(d.RequiredArea) ? N(d.RequiredArea * 1e4) : "—", N(d.Bars.Area * 1e4)),
+            Steel = double.IsFinite(d.RequiredArea) ? d.RequiredArea / d.Bars.Area * 100 : 100,
+            ResistanceText = _l.Format("concreteStack.resistance", double.IsNaN(lift.Utilization) ? "—" : Percent(lift.Utilization)),
+            Resistance = double.IsNaN(lift.Utilization) ? 0 : Math.Min(lift.Utilization * 100, 100),
+            Overloaded = lift.Utilization > 1,
+            HasChart = true,
+            Ok = d.Ok && !(lift.Utilization > 1),
+            Failures = failures,
+        };
+    }
+
+    private StackRow FoundationRow(ColumnStackDetail stack, Foundation f, string level)
+    {
+        // A altura para ancorar as esperas já aparece no 1º lance quando falta; aqui, sempre os dois números.
+        var anchor = stack.Lifts[0].Detail?.Checks.FirstOrDefault(c => c.Id == "ANCORAGEM_FUNDACAO");
+        return new StackRow(stack, -1, level, _l.Format("concreteStack.foundation", f.Id), _l.Format("concreteStack.foundation.shape",
+            _l["concreteStack.foundation." + f.Kind], N(f.A), N(f.B), N(f.H)))
+        {
+            Bars = anchor is null ? "" : _l.Format("concreteStack.foundation.anchor", N(anchor.Required * 100, "0"), N(anchor.Provided * 100, "0")),
+        };
+    }
+}
