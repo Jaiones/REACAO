@@ -36,7 +36,7 @@ public static partial class AssistantReports
         {
             var info = new FoundationInfo(f.Id, Kind(f.Kind), [.. f.Columns.Select(c => c.Node)], Mm(f.A), Mm(f.B), Mm(f.H), f.Fck / 1000,
                 f.SoilPressure, f.Piles?.Count, f.PileDiameter is { } d ? Mm(d) : null, f.PileCapacity,
-                [.. (f.Bars ?? []).Select(b => $"{b.Position}: {b.Count} ϕ {Mm(b.Diameter):0.#}" + (b.Spacing is { } s ? $" c/ {Mm(s):0} mm" : ""))]);
+                [.. (f.Bars ?? []).Select(b => $"{b.Position}: {b.Count} ϕ {Mm(b.Diameter):0.#}" + (b.Spacing is { } s ? $" c/ {Mm(s):0} mm" : ""))]) { VigaAlavanca = f.LeverBeam is { } v ? $"{Mm(v.Width):0} × {Mm(v.Height):0} mm" : null };
             if (forces is null || forces.Combinations.Count == 0)
                 return info;
 
@@ -97,6 +97,9 @@ public sealed record FoundationInfo(int Fundacao, string Tipo, IReadOnlyList<int
 {
     public IReadOnlyList<FoundationCheckInfo>? Verificacoes { get; init; }
     public IReadOnlyList<string>? Notas { get; init; }
+
+    /// <summary>Seção da viga alavanca da sapata de divisa (largura × altura, mm); nula sem ela.</summary>
+    public string? VigaAlavanca { get; init; }
 
     /// <summary>atende, atende com pendência, não atende ou não verificada (sem verificação ou com nota de erro); nula sem cálculo.</summary>
     public string? Situacao { get; init; }

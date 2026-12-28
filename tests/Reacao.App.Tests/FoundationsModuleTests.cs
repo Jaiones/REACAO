@@ -41,6 +41,49 @@ public sealed class FoundationsModuleTests : IDisposable
         return _s.Vm.Foundations!;
     }
 
+    /// <summary>
+    /// Divisa pequena demais no nó 1: "Otimizar as sapatas" traz a sapata, a viga alavanca e as barras; gravadas, a verificação atende, o
+    /// memorial leva a viga na figura e na lista de ferros, e o pacote do Revit segue sem ela.
+    /// </summary>
+    [Fact]
+    public void Edge_footing_is_sized_with_its_strap_beam_and_goes_to_the_memorial()
+    {
+        var f = Open();
+        _s.Vm.RunAnalysisNow();
+        f.Kind = f.Kinds[2];
+        (f.Node2, f.A, f.B, f.H, f.Ap, f.Bp, f.Gap, f.LeverBw, f.LeverH) = ("4", "1", "1", "0,4", "0,3", "0,3", "0", "", "");
+        f.SaveCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        f.ResizeCommand.Execute(null);
+        var row = Assert.Single(f.Resizes);
+        Assert.True(row.Ok, row.Text);
+        Assert.Contains("viga", row.Text);
+        f.ApplyResizeCommand.Execute(null);
+
+        var saved = Assert.Single(_s.Vm.Session.Document.Foundations);
+        Assert.Equal(saved.A / 2 - 0.15, saved.OffsetX, 6);
+        Assert.NotNull(saved.LeverBeam);
+        Assert.Equal(saved.LeverBeam!.Height, double.Parse(f.LeverH, _s.L.Culture), 9);
+        Assert.NotNull(f.Detail!.Lever);
+        var model = Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document);
+        var bars = Reacao.Codes.Concrete.ConcreteMemberDesigner.FoundationRebars(model, saved.Id)!.Bars;
+        Assert.Superset(new HashSet<string> { "F1.AS", "F1.AI", "F1.AE1", "F1.AE2" }, bars.Select(b => b.Mark).ToHashSet());
+        // As barras de cima vão da divisa ao eixo do nó 4 (o pilar de lá não tem fundação) e os estribos ficam dentro da seção.
+        var top = bars.First(b => b.Mark == "F1.AS");
+        Assert.InRange(top.Points[2].X, 4.9, 5.0);
+        Assert.InRange(top.Points[1].X, -0.15, -0.09);
+        Assert.All(bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Stirrup), b => Assert.All(b.Points, p => Assert.True(Math.Abs(p.Y) < saved.LeverBeam.Width / 2)));
+
+        var memorial = Reacao.Editor.Reports.ProjectMemorial.Build(model, _s.Vm.LastResults!, Reacao.Codes.Memorial.ApostilaLevel.Technical).ToHtml();
+        Assert.Contains("F1.AS", memorial);
+        Assert.Contains("Viga alavanca: sapata", memorial);
+        var package = Reacao.Editor.Results.RevitRebars.AddTo(Reacao.Interop.Revit.RevitExchange.Export(model).Package, model, null);
+        Assert.DoesNotContain(package.Slabs.SelectMany(x => x.Rebars ?? []), r => r.Mark.Contains(".A", StringComparison.Ordinal));
+
+        f.ResizeCommand.Execute(null); // já é a mais econômica
+        Assert.Empty(f.Resizes);
+    }
+
     [Fact]
     public void Brings_the_node_reactions_and_checks_through_the_concrete_facade()
     {
@@ -229,19 +272,23 @@ public sealed class FoundationsModuleTests : IDisposable
         var solo = Assert.Single(f.Checks, x => x.Item == "Tensão no solo da sapata de divisa");
         Assert.True(solo.Ok);
 
-        // Viga alavanca com a seção digitada: armadura de cima e estribos pelos esforços da verificação junto ao pilar
-        // (AssociatedFootings.LeverBeam, frente Concreto); a pendência VIGA_ALAVANCA sai porque a tela respondeu.
-        // Com 25 × 60 a seção pede armadura de compressão (14.6.4.3), que a tela não detalha: não atende. Com 30 × 80, atende.
-        Assert.False(Assert.Single(f.Checks, x => x.Item == _s.L["foundations.lever.item"]).Ok);
-        (f.LeverBw, f.LeverH) = ("0,30", "0,80");
+        // Viga alavanca com a seção dos campos, verificada no núcleo; sem barras, a pendência fica. Com 25 × 60 não atende.
+        bool Beam() => Assert.Single(f.Checks, x => x.Item == "Viga alavanca: flexão e bielas").Ok;
+        Assert.False(Beam());
+        f.SuggestBarsCommand.Execute(null);
+        Assert.Equal(_s.L["foundations.lever.noBars"], f.Error);
+        (f.LeverBw, f.LeverH) = ("0,40", "1,00");
         f.CheckCommand.Execute(null);
-        var lever = Assert.Single(f.Checks, x => x.Item == _s.L["foundations.lever.item"]);
-        Assert.True(lever.Ok);
-        Assert.StartsWith("As = ", lever.Utilization);
-        Assert.DoesNotContain(f.Notes, n => n.Contains("viga alavanca", StringComparison.OrdinalIgnoreCase) && n.Contains("não", StringComparison.OrdinalIgnoreCase) && !n.Contains("aterro", StringComparison.OrdinalIgnoreCase));
-        (f.LeverBw, f.LeverH) = ("0,08", "0,20"); // seção pequena demais: a biela esmaga ou passa da armadura máxima
+        Assert.True(Beam());
+        f.SuggestBarsCommand.Execute(null);
+        Assert.Equal("", f.Error);
         f.CheckCommand.Execute(null);
-        Assert.False(Assert.Single(f.Checks, x => x.Item == _s.L["foundations.lever.item"]).Ok);
+        Assert.True(Assert.Single(f.Checks, x => x.Item == "Viga alavanca: barras gravadas").Ok);
+        Assert.Equal(5, f.Bars.Count(b => b.Position.StartsWith("viga ", StringComparison.Ordinal)));
+        Assert.DoesNotContain(f.Notes, n => n.StartsWith("Viga alavanca", StringComparison.Ordinal));
+        f.LeverH = "";
+        f.CheckCommand.Execute(null);
+        Assert.Equal(_s.L["foundations.lever.error"], f.Error);
         (f.LeverBw, f.LeverH) = ("0,25", "0,60");
         f.Node2 = "";
 

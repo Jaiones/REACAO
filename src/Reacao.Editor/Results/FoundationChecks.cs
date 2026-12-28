@@ -81,9 +81,17 @@ public static class FoundationChecks
         return list;
     }
 
+    /// <summary>Divisa ou associada dimensionada (<see cref="FoundationDesigner.ResizePair"/>) com os esforços dados, nos eixos dela, e os critérios do modelo.</summary>
+    public static FootingResize ResizePair(StructuralModel model, Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loads, double starters)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(f);
+        return FoundationDesigner.ResizePair(f, loads, XY(model), Criteria(model.DesignCriteria), HasSeismic(model), f.Pedestal(model), starters);
+    }
+
     /// <summary>
-    /// A sapata isolada mais econômica para cada uma das gravadas, com as dimensões antes e depois de <see cref="FoundationDesigner.Resize"/>
-    /// (do zero: as medidas gravadas não contam). Só as que precisam mudar: não atendem, são baixas para ancorar as barras do pilar,
+    /// A sapata mais econômica para cada uma das gravadas: a isolada, com as dimensões antes e depois de <see cref="FoundationDesigner.Resize"/>
+    /// (do zero: as medidas gravadas não contam) e a de divisa, com a viga alavanca, ou a associada, por <see cref="FoundationDesigner.ResizePair"/>. Só as que precisam mudar: não atendem, são baixas para ancorar as barras do pilar,
     /// ficam abaixo das medidas do escritório ou gastam mais concreto que a proposta. Nada é gravado; a tela grava
     /// <see cref="FootingResize.After"/> se o usuário aceitar.
     /// </summary>
@@ -96,12 +104,21 @@ public static class FoundationChecks
         var forces = new ResultDesignForces(set);
         var (criteria, seismic) = (Criteria(model.DesignCriteria), HasSeismic(model));
         // shortcut: a sapata fora do centro do pilar fica como está; mudar a base muda N·e, e o cálculo teria de ser refeito a cada medida.
-        return model.Foundations.Where(f => f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && f.SoilPressure is not null && !Reacao.Core.Preprocessing.AnalysisModel.IsOffCenter(f))
+        return model.Foundations.Where(f => f.SoilPressure is not null && (f.Kind is FoundationKind.EdgeFooting or FoundationKind.CombinedFooting || f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && !Reacao.Core.Preprocessing.AnalysisModel.IsOffCenter(f)))
             .OrderBy(f => f.Id).Select(One).OfType<FootingResize>().ToList();
 
         FootingResize? One(Foundation f)
         {
             var (loads, starters) = (Loads(model, f, set, forces), ConcreteMemberDesigner.StarterHeight(model, f, forces));
+            if (f.Kind != FoundationKind.Footing)
+            {
+                var pair = ResizePair(model, f, loads, starters);
+                // Na divisa sem a seção ou as barras da viga alavanca, a proposta as traz mesmo com a sapata igual.
+                var open = f.H < f.Cover + starters - 1e-9 || f.Kind == FoundationKind.EdgeFooting && (f.LeverBeam is null || f.Bars?.Any(LeverPositions.IsLever) != true)
+                    || FoundationDesigner.Check(f, loads, XY(model), criteria, seismic: seismic, pedestal: f.Pedestal(model)).Status is CheckStatus.Fails or CheckStatus.NotChecked;
+                return pair.Changed && (open || pair.Ok && ConcreteMemberDesigner.FoundationVolume(model, pair.After) < ConcreteMemberDesigner.FoundationVolume(model, f) - 1e-6) ? pair : null;
+            }
+
             FootingResize Best(Foundation shape) => FoundationDesigner.Resize(shape, loads, XY(model), pedestal: f.Pedestal(model), criteria: criteria, seismic: seismic, starters: starters, trim: true);
             FootingResize best;
             if (sloped && ConcreteColumn(model, f))

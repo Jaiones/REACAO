@@ -160,7 +160,7 @@ public static class RevitRebars
     {
         var loads = LoadsAt(results);
         var slabs = package.Slabs.Select(s => s.Foundation && model.Foundations.Any(f => f.Id == s.Number && f.Bars is { Count: > 0 }) && ConcreteMemberDesigner.FoundationRebars(model, s.Number, forces) is { } found
-            ? s with { Rebars = found.Bars.Select(b => RebarOf(s.Number, b)).ToList() } : s)
+            ? s with { Rebars = found.Bars.Where(b => !ConcreteMemberDesigner.IsLeverMark(b.Mark)).Select(b => RebarOf(s.Number, b)).ToList() } : s)
             .Select(s => s.Foundation && model.Foundations.FirstOrDefault(f => f.Id == s.Number) is { Columns: [var column] } ? s with { Loads = loads(column.Node) } : s).ToList();
         var without = slabs.Where(s => s is { Foundation: true, Rebars.Count: 0 }).Select(s => s.Number).ToList();
         return package with

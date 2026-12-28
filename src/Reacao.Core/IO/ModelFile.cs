@@ -186,6 +186,10 @@ namespace Reacao.Core.IO;
 /// só para o desenho; omitida no meio (padrão).
 /// </para>
 /// <para>
+/// Versão 59 (ADR 0281): seção da viga alavanca da sapata de divisa (<c>foundations[].leverBeam</c>: <c>width</c> e
+/// <c>height</c>, m), omitida quando nula, e as barras dela em <c>foundations[].bars</c>, nas posições que começam com "viga".
+/// </para>
+/// <para>
 /// Versão 58 (ADR 0280): nó viga–pilar com dimensão na análise, trecho rígido (<c>analysis.rigidJoints</c>) e pilar alongado
 /// (<c>analysis.flexibleWideColumns</c>), omitidos quando falsos (barras de eixo a eixo, como antes).
 /// </para>
@@ -218,7 +222,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 58;
+    public const int FormatVersion = 59;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";

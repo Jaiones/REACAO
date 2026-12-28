@@ -213,7 +213,8 @@ public static partial class FoundationDesigner
         var (p1a, p1b) = (-oa, -ob);
         var (p2a, p2b) = (p1a + (p2.X - p1.X) * cos + (p2.Y - p1.Y) * sin, p1b - (p2.X - p1.X) * sin + (p2.Y - p1.Y) * cos);
         var soil = f.SoilPressure!.Value;
-        var weight = WeightOf(f) + Pedestal(loads);
+        // O trecho da viga alavanca fora da sapata apoia metade do peso nela.
+        var weight = WeightOf(f) + Pedestal(loads) + (f.LeverBeam is { } lever ? ConcreteUnitWeight * lever.Width * lever.Height * Math.Max(span - length, 0) / 2 : 0);
         // A associada fica com todas: o pilar 1 tracionado com o 2 comprimido é o caso de maior excentricidade.
         var combined = f.Kind == FoundationKind.CombinedFooting;
         var service = loads.Where(l => !l.Ultimate && (combined || l.N > 0)).ToList();
@@ -275,7 +276,7 @@ public static partial class FoundationDesigner
 
             // ELU: R1d como no serviço; a sapata são dois balanços a partir da viga (tirante transversal pelas bielas,
             // 22.6.3, com a largura do pilar no lugar da viga) e a compressão junto ao pilar em três faces (22.6.2.2).
-            // A viga alavanca leva Md = N1d·e + |M| e Vd = R1d − N1d (fica como pendência: a seção dela não está aqui).
+            // A viga alavanca leva os esforços de AssociatedFootings.LeverForces; sem a seção gravada, fica como pendência.
             var edgeUltimate = loads.Where(l => l.Ultimate).Select(OnStruts).Where(l => l.N > 0).ToList();
             var edgeNotes = new List<CriteriaIssue>();
             if (edgeUltimate.Count == 0)
@@ -283,6 +284,12 @@ public static partial class FoundationDesigner
             else
             {
                 var e1 = length / 2 - Math.Max(gap, 0) - side / 2;
+                LeverLoad? Lever(FoundationLoad l)
+                {
+                    try { return AssociatedFootings.LeverForces(l.N, Math.Abs(Moments(l).Along), span, length, side, Math.Max(gap, 0)) is var v ? new(l.Combination, v.EdgeShear, v.SpanShear, v.Moment, v.X) : null; }
+                    catch (ArgumentException) { return null; }
+                }
+
                 var worst = edgeUltimate.Select(l =>
                 {
                     var (mAlong, mAcross) = Moments(l);
@@ -298,17 +305,25 @@ public static partial class FoundationDesigner
                             Sym("d", d, "m", "altura útil"), Sym("τSd", tau, "kPa", "N1d/((b⊥ + 2·a∥)·d)"), Sym("τRd2", tauRd2, "kPa", "resistência da biela (19.5.3.1)"),
                             Sym(alongA ? "As,b" : "As,a", tie is { } t ? StrutAndTie.TieSteel(t) * 1e4 : double.NaN, "cm²", "tirante transversal à viga, R1d,eq·(b − b⊥)/(8d)"),
                             Sym(alongA ? "As,a" : "As,b", double.NaN, "cm²", "na direção da viga: distribuição, fica com quem detalha"),
-                            Sym("Md,viga", l.N * e1 + Math.Abs(mAlong), "kN·m", "viga alavanca, no centro da sapata"),
-                            Sym("Vd,viga", r1d - l.N, "kN", "viga alavanca, cortante")));
+                            Sym("Md,viga", Lever(l)?.Moment ?? double.NaN, "kN·m", "viga alavanca, maior momento"),
+                            Sym("Vd,viga", Lever(l)?.EdgeShear ?? double.NaN, "kN", "viga alavanca, na face de dentro do pilar de divisa"),
+                            Sym("Vd,vão", Lever(l)?.SpanShear ?? double.NaN, "kN", "viga alavanca, da sapata ao pilar interno")));
                     return check;
                 }).MaxBy(c => c.Utilization)!;
                 edgeChecks.Add(worst);
-                var md = edgeUltimate.Max(l => l.N * e1 + Math.Abs(Moments(l).Along));
-                var vd = edgeUltimate.Max(l => (l.N * span + Math.Abs(Moments(l).Along)) / (span - e1) - l.N);
+                var levers = edgeUltimate.Select(Lever).OfType<LeverLoad>().ToList();
                 var pt = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
-                edgeNotes.Add(new(CriteriaIssueKind.Note, "VIGA_ALAVANCA",
-                    $"Viga alavanca: Md = {md.ToString("0.0", pt)} kN·m (tração em cima, no centro da sapata) e Vd = {vd.ToString("0.0", pt)} kN; "
-                    + "a seção dela não faz parte da fundação: dimensione a viga com esses esforços (AssociatedFootings.LeverBeam).", Norm with { Item = "22.6" }));
+                if (f.LeverBeam is not null && levers.Count == edgeUltimate.Count)
+                {
+                    var (own, pending) = LeverChecks(f, levers, criteria.Aggregate);
+                    edgeChecks.AddRange(own);
+                    if (pending is not null)
+                        edgeNotes.Add(pending);
+                }
+                else if (levers.Count > 0)
+                    edgeNotes.Add(new(CriteriaIssueKind.Note, "VIGA_ALAVANCA",
+                        $"Viga alavanca: Md = {levers.Max(l => l.Moment).ToString("0.0", pt)} kN·m (tração em cima), Vd = {levers.Max(l => l.EdgeShear).ToString("0.0", pt)} kN na face do pilar de divisa "
+                        + $"e {levers.Max(l => l.SpanShear).ToString("0.0", pt)} kN da sapata ao pilar interno; a fundação está sem a seção dela: informe a largura e a altura e grave.", Norm with { Item = "22.6" }));
             }
 
             return new(node, null, edgeChecks, [.. edgeNotes, .. Across()]);
@@ -402,6 +417,15 @@ public static partial class FoundationDesigner
                         Sym("Asw/s", stirrups * 1e4, "cm²/m", "estribos, só com VSd > VRd1"),
                         Sym("τSd,1", tau1, "kPa", "junto ao pilar 1"), Sym("τSd,2", tau2, "kPa", "junto ao pilar 2"), Sym("τRd2", tauRd2, "kPa", "19.5.3.1")));
             })));
+
+        // A janela grava só as malhas de baixo: as barras de cima e os estribos da viga invertida ficam ditos.
+        if (checks.FirstOrDefault(c => c.Id == "VIGA_ASSOCIADA") is { } inverted)
+        {
+            double Of(string name) => inverted.Trail.Symbols.First(s => s.Name == name).Value;
+            if (double.IsFinite(Of("As,sup")))
+                notes.Add(new(CriteriaIssueKind.Note, "ASSOCIADA_BARRAS", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                    $"Sapata associada: a armadura de cima, As = {Of("As,sup"):0.0} cm² na largura toda{(Of("Asw/s") > 0 ? $", e os estribos, Asw/s = {Of("Asw/s"):0.0} cm²/m," : "")} não entram na lista de ferros nem no desenho: detalhe à parte."), Norm with { Item = "17.2.2 e 17.4.2" }));
+        }
 
         // Levanta a sapata a soma dos dois pilares, com o peso dela inteiro.
         var together = loads.Select(l => loads2.FirstOrDefault(x => x.Ultimate == l.Ultimate && x.Combination == l.Combination) is { } l2 ? l with { N = l.N + l2.N } : l).ToList();

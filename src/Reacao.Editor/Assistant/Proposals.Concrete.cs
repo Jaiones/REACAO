@@ -11,13 +11,13 @@ public sealed record PilarFundacao(int No, double Ap, double Bp);
 /// Grava uma fundação (formato 24, ADR 0248), como o botão Gravar da janela de Fundações (<see cref="FoundationEdits.Set"/>).
 /// <c>Elemento</c>: sapata, divisa, associada ou bloco. Medidas em m, <c>Fck</c> em MPa, <c>Solo</c> (tensão admissível)
 /// em kPa, <c>CargaEstaca</c> em kN, <c>Rotacao</c> do eixo a em graus a partir de +X, <c>Deslocamento</c> [x, y] do
-/// centro em relação ao primeiro pilar, <c>Estacas</c> [[x, y], ...] a partir do centro do bloco. Com <c>Fundacao</c>,
+/// centro em relação ao primeiro pilar, <c>VigaAlavanca</c> [largura, altura] em m na de divisa, <c>Estacas</c> [[x, y], ...] a partir do centro do bloco. Com <c>Fundacao</c>,
 /// troca a de mesmo número. Os números são do usuário; a verificação é a da janela.
 /// </summary>
 public sealed record FoundationOp(string Elemento, PilarFundacao[] Pilares, double A, double B, double Altura, double Fck, double Cobrimento = 0.05,
     double? Solo = null, double Rotacao = 0, double[]? Deslocamento = null, int? NoAlavanca = null, double[][]? Estacas = null,
     double? DiametroEstaca = null, double? CargaEstaca = null, string? Aco = null, int? Fundacao = null, double? Aterro = null,
-    double? PesoAterro = null) : ProposalOperation
+    double? PesoAterro = null, double[]? VigaAlavanca = null) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
@@ -31,6 +31,7 @@ public sealed record FoundationOp(string Elemento, PilarFundacao[] Pilares, doub
     private static string Text(Foundation f) =>
         $"{Name(f.Kind)} {F(f.A)} × {F(f.B)} × {F(f.H)} m no(s) nó(s) {string.Join(", ", f.Columns.Select(c => c.Node))}" +
         (f.Piles is { Count: > 0 } p ? $", {p.Count} estacas" : "") +
+        (f.LeverBeam is { } v ? $", viga alavanca {F(v.Width)} × {F(v.Height)} m" : "") +
         (f.Rotation != 0 ? $", lado a girado {F(Math.Round(f.Rotation * 180 / Math.PI, 3))}° a partir de +X" : "") +
         (f.OffsetX != 0 || f.OffsetY != 0 ? $", centro deslocado ({F(f.OffsetX)}; {F(f.OffsetY)}) m do pilar" : "") +
         (f.FillHeight is { } h ? $", aterro {F(h)} m" + (f.FillUnitWeight is { } w ? $" a {F(w)} kN/m³" : "") : "");
@@ -72,6 +73,8 @@ public sealed record FoundationOp(string Elemento, PilarFundacao[] Pilares, doub
                 throw new ProposalException($"O nó {n} não tem apoio: a fundação vai sob um pilar apoiado.");
         }
 
+        if (VigaAlavanca is not (null or { Length: 2 }))
+            throw new ProposalException("A viga alavanca é [largura, altura], em m.");
         if (Deslocamento is not (null or { Length: 2 }) || Estacas?.Any(e => e.Length != 2) == true)
             throw new ProposalException("Deslocamento e estacas são [x, y].");
         var id = Fundacao ?? FoundationEdits.NextId(d);
@@ -88,6 +91,7 @@ public sealed record FoundationOp(string Elemento, PilarFundacao[] Pilares, doub
             OffsetY = Deslocamento?[1] ?? 0,
             SoilPressure = Solo,
             LeverNode = NoAlavanca,
+            LeverBeam = kind != FoundationKind.EdgeFooting && VigaAlavanca is null ? null : VigaAlavanca is { } v ? new LeverSection(v[0], v[1]) : old?.LeverBeam,
             Piles = Estacas?.Select(e => new FoundationPile(e[0], e[1])).ToList(),
             PileDiameter = DiametroEstaca,
             PileCapacity = CargaEstaca,

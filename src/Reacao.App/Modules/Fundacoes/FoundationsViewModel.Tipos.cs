@@ -34,7 +34,11 @@ public sealed partial class FoundationCard(string label, FoundationKind kind, Fo
 /// <param name="Base">Centro da base, em coordenadas do modelo.</param>
 /// <param name="Marks">Número da posição (N1, N2...) de cada marca das barras.</param>
 public sealed record FoundationDetail(Foundation Foundation, IReadOnlyList<RebarPlacement> Bars, IReadOnlyList<(double A, double B, double Ap, double Bp)> Columns,
-    Vector3 Base, double Pedestal, IReadOnlyDictionary<string, int> Marks, IReadOnlyList<string> Schedule);
+    Vector3 Base, double Pedestal, IReadOnlyDictionary<string, int> Marks, IReadOnlyList<string> Schedule)
+{
+    /// <summary>Viga alavanca da sapata de divisa; nula sem a seção gravada.</summary>
+    public LeverDrawing? Lever { get; init; }
+}
 
 /// <summary>Troca do tipo por imagens, resumo e detalhamento da fundação escolhida.</summary>
 public sealed partial class FoundationsViewModel
@@ -155,24 +159,26 @@ public sealed partial class FoundationsViewModel
             B = "0"; // sai do pré-dimensionamento
         }
 
+        // Viga alavanca de partida: largura do pilar mais 5 cm e a altura da sapata, como em "Otimizar as sapatas".
+        if (IsEdge && Read(Bp, H) is { } sides)
+            (LeverBw, LeverH) = (Num(Up(sides[0] + 0.05)), Num(Math.Max(sides[1], 0.40)));
         if (Loads.Count == 0)
             return; // sem cálculo nem esforços digitados: ficam só as medidas de partida
         Bars.Clear();
         Verify(resize: true, draw: false);
         if (Error.Length == 0)
         {
-            if (IsPair)
+            // Divisa e associada: a mesma conta de "Otimizar as sapatas", que não conta com as medidas de partida.
+            if (IsPair && _checked is { } start)
             {
-                KeepRigid();
-                Grow(() => B, v => B = v, 30); // o pré-dimensionamento de b não conta o peso próprio nem os momentos
-                KeepRigid();
+                var forces = _results() is { Model: not null } set ? new ResultDesignForces(set) : null;
+                var g = FoundationChecks.ResizePair(start.Model, start.Record, start.Loads, forces is null ? 0 : ConcreteMemberDesigner.StarterHeight(start.Model, start.Record, forces)).After;
+                (A, B, H, Cover) = (Num(g.A), Num(g.B), Num(g.H), Num(g.Cover));
+                if (g.LeverBeam is { } beam)
+                    (LeverBw, LeverH) = (Num(beam.Width), Num(beam.Height));
             }
-
-            Grow(() => H, v => H = v, 12);
-            if (IsPair)
-                Grow(() => B, v => B = v, 6); // a altura nova pesa mais
-            if (IsEdge)
-                Grow(() => LeverH, v => LeverH = v, 12);
+            else
+                Grow(() => H, v => H = v, 12);
             Verify(resize: true, draw: false); // a As necessária das medidas que ficaram, não da última tentativa
             SuggestBars();
             if (TiesOutOfGrid)
@@ -253,13 +259,6 @@ public sealed partial class FoundationsViewModel
         }
     }
 
-    /// <summary>Altura rígida mesmo com b 10% maior: o modelo de bielas não cobre a sapata flexível (22.6.1).</summary>
-    private void KeepRigid()
-    {
-        if (Read(B, Bp, H) is { } v)
-            H = Num(Math.Max(v[2], Up((1.1 * v[0] - v[1]) / 3)));
-    }
-
     /// <summary>Aumenta a medida de 5 em 5 cm, no máximo <paramref name="steps"/> vezes, e fica com a primeira em que menos verificações reprovam.</summary>
     private void Grow(Func<string> get, Action<string> set, int steps)
     {
@@ -318,7 +317,10 @@ public sealed partial class FoundationsViewModel
         var schedule = ConcreteMemberDesigner.ScheduleOf(rebars).Select(m => string.Format(_l.Culture, "N{0}   {1} φ {2:0.#}{3}   C = {4:0} cm",
             marks[m.Mark], m.Quantity, m.Diameter * 1000,
             spacing.TryGetValue(m.Mark, out var s) ? string.Format(_l.Culture, " c/ {0:0.#}", s * 100) : "", m.Length * 100) + "   " + Purpose(m.Mark)).ToList();
-        return new FoundationDetail(f, rebars.Bars, columns, center, pedestal, marks, schedule);
+        return new FoundationDetail(f, rebars.Bars, columns, center, pedestal, marks, schedule)
+        {
+            Lever = ConcreteMemberDesigner.DrawLever(model, f, rebars.Bars, center.Z),
+        };
     }
 
     // As marcas de FoundationRebars: "F3.1" é a primeira posição gravada; as demais têm letra.
@@ -326,6 +328,8 @@ public sealed partial class FoundationsViewModel
     {
         "L" => _l["foundations.bars.side"], "S" => _l["foundations.bars.top"], "V" => _l["foundations.bars.vertical"],
         "P" => _l["foundations.bars.pedestal"], "PE" => _l["foundations.bars.pedestalTies"], "E" => _l["foundations.bars.starters"],
+        "AS" => _l["foundations.bars.leverTop"], "AI" => _l["foundations.bars.leverBottom"], "AP" => _l["foundations.bars.leverSkin"],
+        "AE1" => _l["foundations.bars.leverEdge"], "AE2" => _l["foundations.bars.leverSpan"],
         "T" or "T1" or "T2" => _l["foundations.bars.starterTies"],
         var n => int.TryParse(n, out var i) && i <= (Bars.Count) ? Bars[i - 1].Position switch
         {

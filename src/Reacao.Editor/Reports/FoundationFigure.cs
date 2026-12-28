@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Reacao.Codes.Concrete;
 using Reacao.Core.Model;
 
 namespace Reacao.Editor.Reports;
@@ -16,8 +17,8 @@ public static class FoundationFigure
 
     private static string M(double v) => v.ToString("0.00", PtBr);
 
-    /// <summary>Planta e corte da fundação; <paramref name="nodeXY"/> dá a posição em planta dos nós dos pilares.</summary>
-    public static string Svg(Foundation f, Func<int, (double X, double Y)?> nodeXY, double width = 480)
+    /// <summary>Planta e corte da fundação; <paramref name="nodeXY"/> dá a posição em planta dos nós dos pilares e <paramref name="lever"/>, a viga alavanca da divisa.</summary>
+    public static string Svg(Foundation f, Func<int, (double X, double Y)?> nodeXY, double width = 480, LeverDrawing? lever = null)
     {
         const double pad = 26, gap = 40;
         var half = (width - 2 * pad - gap) / 2;
@@ -25,6 +26,11 @@ public static class FoundationFigure
         var columnHeight = Math.Max(0.3, f.H / 2);
         var scale = Math.Min(half / Math.Max(f.A, 1e-3), 220 / Math.Max(f.B, f.H + columnHeight));
         var height = 2 * pad + Math.Max(f.B, f.H + columnHeight) * scale + 14;
+        // A viga alavanca leva uma faixa embaixo: elevação da divisa ao pilar interno e a seção ao lado.
+        var beamScale = lever is null ? 0 : Math.Min((width - 3 * pad - 100 * Math.Min(lever.Width / lever.Height, 1)) / lever.Far, 100 / lever.Top);
+        var beamTop = height;
+        if (lever is not null)
+            height += 40 + 100;
         var s = new StringBuilder();
         s.Append($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{F(width)}\" height=\"{F(height)}\" viewBox=\"0 0 {F(width)} {F(height)}\">");
         const string concrete = "fill=\"#e6e6e6\" stroke=\"#333\" stroke-width=\"1\"";
@@ -69,10 +75,43 @@ public static class FoundationFigure
         else
             s.Append($"<rect x=\"{F(left)}\" y=\"{F(top)}\" width=\"{F(f.A * scale)}\" height=\"{F(f.H * scale)}\" {concrete}/>");
 
-        s.Append($"<rect x=\"{F(ex - ap / 2 * scale)}\" y=\"{F(top - columnHeight * scale)}\" width=\"{F(ap * scale)}\" height=\"{F(columnHeight * scale)}\" {column}/>");
+        // Na divisa e na associada o pilar não fica no centro do corte.
+        var ax = ex - (f.IsSloped ? 0 : (cos * f.OffsetX + sin * f.OffsetY) * scale);
+        s.Append($"<rect x=\"{F(ax - ap / 2 * scale)}\" y=\"{F(top - columnHeight * scale)}\" width=\"{F(ap * scale)}\" height=\"{F(columnHeight * scale)}\" {column}/>");
         s.Append($"<line x1=\"{F(left - 10)}\" y1=\"{F(ground)}\" x2=\"{F(right + 10)}\" y2=\"{F(ground)}\" stroke=\"#333\" stroke-width=\"0.6\"/>");
         // Alturas na legenda, não ao lado: ao lado do corte batiam na planta.
         Text(ex, ground + 14, $"Corte na direção a: a = {M(f.A)} m, h = {M(f.H)} m" + (f.IsSloped ? $", h0 = {M(f.EdgeHeight!.Value)} m" : ""));
+        if (lever is not null)
+            Beam(lever);
         return s.Append("</svg>").ToString();
+
+        void Beam(LeverDrawing v)
+        {
+            var floor = beamTop + 14 + 100;
+            void Box(double x, double y, double w, double h, string style) => s.Append($"<rect x=\"{F(x)}\" y=\"{F(y)}\" width=\"{F(w)}\" height=\"{F(h)}\" {style}/>");
+            void Line(double x1, double y1, double x2, double y2, double w) => s.Append($"<line x1=\"{F(x1)}\" y1=\"{F(y1)}\" x2=\"{F(x2)}\" y2=\"{F(y2)}\" stroke=\"#b03030\" stroke-width=\"{F(w)}\"/>");
+            double X(double x) => pad + x * beamScale;
+            double Y(double z) => floor - z * beamScale;
+            Box(X(0), Y(v.FootingHeight), v.Footing * beamScale, v.FootingHeight * beamScale, concrete);
+            Box(X(0), Y(v.Top), v.Far * beamScale, v.Height * beamScale, concrete);
+            Box(X(v.Axis - v.Column / 2), Y(v.Top) - 8, v.Column * beamScale, 8, column);
+            Box(X(v.Near), Y(v.Top) - 8, (v.Far - v.Near) * beamScale, 8, column);
+            foreach (var h in v.Stirrups)
+                Line(X(h.X), Y(h.Bottom), X(h.X), Y(h.Top), 0.5);
+            foreach (var (_, points) in v.Bars)
+                foreach (var (a, b) in points.Zip(points.Skip(1)))
+                    Line(X(a.X), Y(a.Z), X(b.X), Y(b.Z), 1.2);
+            Text(X(v.Far / 2), floor + 14, $"Viga alavanca: sapata {M(v.Footing)} m, vão livre {M(v.Near - v.Footing)} m");
+
+            var q = 100 / Math.Max(v.Height, v.Width);
+            var cut = width - pad - v.Width * q / 2;
+            double Z(double z) => floor - (z - v.Top + v.Height) * q;
+            Box(cut - v.Width * q / 2, Z(v.Top), v.Width * q, v.Height * q, concrete);
+            foreach (var (from, to, bottom, top) in v.Hoops)
+                Box(cut + from * q, Z(top), (to - from) * q, (top - bottom) * q, "fill=\"none\" stroke=\"#b03030\" stroke-width=\"0.8\"");
+            foreach (var c in v.Cut)
+                s.Append($"<circle cx=\"{F(cut + c.T * q)}\" cy=\"{F(Z(c.Z))}\" r=\"{F(Math.Max(1.2, c.Diameter / 2 * q))}\" fill=\"#b03030\"/>");
+            Text(width - pad + 6, floor + 14, $"{M(v.Width)} × {M(v.Height)} m", "end");
+        }
     }
 }
