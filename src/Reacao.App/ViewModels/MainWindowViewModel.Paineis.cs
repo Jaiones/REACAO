@@ -160,6 +160,7 @@ public sealed partial class MainWindowViewModel
             UnderlayLibrary)
         {
             Document = () => Session.Document,
+            SelectEntities = SelectEntities,
             Propose = (client, ops, why, tags) =>
             {
                 try

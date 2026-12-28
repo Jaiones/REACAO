@@ -723,6 +723,58 @@ public sealed partial class UnderlaysViewModel : Document
             Notice = string.Join(" ", [L.Format("underlays.wallLoads.sent", ops.Sum(o => o.Vigas.Count), ops.Sum(o => o.Lajes.Count), ops.Count), .. warnings]);
     }
 
+    /// <summary>Seleciona e mostra a peça na vista; quem abre o painel preenche.</summary>
+    public Action<IReadOnlyList<Reacao.Core.Diagnostics.EntityRef>>? SelectEntities { get; set; }
+
+    /// <summary>Folga da conferência com a arquitetura (cm).</summary>
+    [ObservableProperty]
+    private decimal? _clashTolerance = (decimal)(ArchitectureInterference.DefaultTolerance * 100);
+
+    /// <summary>Altura livre mínima sob a viga fora de parede (m).</summary>
+    [ObservableProperty]
+    private decimal? _clashHeadroom = (decimal)ArchitectureInterference.DefaultHeadroom;
+
+    /// <summary>Interferências da última conferência, das portas e janelas para as saliências.</summary>
+    public ObservableCollection<InterferenceRow> Clashes { get; } = [];
+
+    [ObservableProperty]
+    private string _clashSummary = "";
+
+    /// <summary>Pilares e vigas do modelo contra as paredes, portas e janelas do último IFC (pavimentos com a máscara ligada).</summary>
+    [RelayCommand]
+    public void CheckArchitecture()
+    {
+        Clashes.Clear();
+        ClashSummary = "";
+        Error = "";
+        var path = Rows.LastOrDefault(r => Path.GetExtension(r.Underlay.Path).Equals(".ifc", StringComparison.OrdinalIgnoreCase))?.Underlay.Path;
+        if (path is null || Document is null || _library.Plan(path) is not { } plan)
+        {
+            Error = L["underlays.structure.noIfc"];
+            return;
+        }
+
+        var doc = Document();
+        if (doc.Members.Count == 0)
+        {
+            Error = L["underlays.clash.noModel"];
+            return;
+        }
+
+        var full = Path.GetFullPath(path);
+        var (storeys, place) = Reacao.Editor.Assistant.IfcWallLoads.Masks(plan, Rows.Where(r => Path.GetFullPath(r.Underlay.Path) == full).Select(r => r.Underlay.ToModel()));
+        var (items, warnings) = ArchitectureInterference.Find(doc, plan, storeys, place, (double)(ClashTolerance ?? 2) / 100, (double)(ClashHeadroom ?? 0));
+        string N(double v, string f = "0.##") => v.ToString(f, L.Culture);
+        foreach (var i in items)
+        {
+            var size = i.Kind == InterferenceKind.LowBeam ? N(i.Size) : N(i.Size * 100, "0.#");
+            var text = L.Format("underlays.clash." + i.Kind, i.Name, size, N(i.Opening?.Width ?? 0), N(i.Opening?.Height ?? 0), i.Storey);
+            Clashes.Add(new InterferenceRow(i, text, new RelayCommand(() => SelectEntities?.Invoke([new(Reacao.Core.Diagnostics.EntityKind.Member, i.Member)]))));
+        }
+
+        ClashSummary = string.Join(" ", [items.Count == 0 ? L.Format("underlays.clash.none", string.Join(", ", storeys)) : L.Format("underlays.clash.count", items.Count), .. warnings]);
+    }
+
     /// <summary>
     /// Tipos de parede do IFC (pelo nome do tipo, ou pela espessura) com a caixa "leva estrutura": vem marcada pela regra da
     /// frente IFC (portante, externa grossa) e o usuário troca; "Propor estrutura" de novo refaz a proposta com a escolha.
@@ -829,6 +881,9 @@ public sealed partial class UnderlaysViewModel : Document
 
     internal void Replace(UnderlayRow row, Underlay u) => _execute(UnderlayEdits.Replace(Rows.IndexOf(row), u.ToModel()));
 }
+
+/// <summary>Uma interferência com a arquitetura na lista; o clique mostra a peça.</summary>
+public sealed record InterferenceRow(Interference Item, string Text, IRelayCommand Show);
 
 /// <summary>Um tipo de parede do IFC na escolha de quais levam estrutura.</summary>
 public sealed partial class WallTypeChoice(string key, string label, bool byRule) : ObservableObject
