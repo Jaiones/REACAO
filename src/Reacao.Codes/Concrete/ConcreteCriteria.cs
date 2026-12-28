@@ -36,6 +36,12 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Biela junto à estaca do bloco com a área no nível da armadura (<see cref="ConcreteCriteriaKeys.PileStrutSpread"/>).</summary>
     public bool PileStrutSpread { get; init; }
 
+    /// <summary>Escolhas dos blocos sobre estacas (chaves <c>concrete.pileCap.*</c>).</summary>
+    public Foundations.PileCapSettings PileCap { get; init; } = Foundations.PileCapSettings.Default;
+
+    /// <summary>Escolhas da armadura de punção (chaves <c>concrete.punching.*</c>).</summary>
+    public Slabs.PunchingSettings Punching { get; init; } = Slabs.PunchingSettings.Default;
+
     /// <summary>Menor lado da sapata isolada, m (<see cref="ConcreteCriteriaKeys.FootingMinSide"/>); 0 = só a norma.</summary>
     public double FootingMinSide { get; init; }
 
@@ -332,6 +338,21 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
         {
             StockLength = Within(ConcreteCriteriaKeys.StockLength, 6, 15, c.StockLength),
             StirrupTwoLegWidth = options.ContainsKey(ConcreteCriteriaKeys.StirrupTwoLegWidth) ? Within(ConcreteCriteriaKeys.StirrupTwoLegWidth, 0.15, 2, 0) : null,
+            PileCap = new()
+            {
+                MinAngle = Within(ConcreteCriteriaKeys.PileCapMinAngle, 30, 55, 0),
+                MaxAngle = Within(ConcreteCriteriaKeys.PileCapMaxAngle, 45, 63.4, 0),
+                MinSpacing = Within(ConcreteCriteriaKeys.PileCapMinSpacing, 2, 6, 0),
+                EdgeDistance = Within(ConcreteCriteriaKeys.PileCapEdge, 0.10, 0.50, c.PileCap.EdgeDistance),
+                SideDiameter = Within(ConcreteCriteriaKeys.PileCapSideDiameter, 0.006, 0.016, c.PileCap.SideDiameter),
+                SideSpacing = Within(ConcreteCriteriaKeys.PileCapSideSpacing, 0.08, 0.20, c.PileCap.SideSpacing),
+                TopDiameter = Within(ConcreteCriteriaKeys.PileCapTopDiameter, 0.0063, 0.025, c.PileCap.TopDiameter),
+                TopRatio = Within(ConcreteCriteriaKeys.PileCapTopRatio, 0.1, 1, c.PileCap.TopRatio),
+            },
+            Punching = new(Within(ConcreteCriteriaKeys.PunchingFirst, 0.25, 0.5, c.Punching.FirstRatio),
+                Within(ConcreteCriteriaKeys.PunchingSpacing, 0.3, 0.75, c.Punching.SpacingRatio),
+                Within(ConcreteCriteriaKeys.PunchingDiameter, 0.005, 0.025, c.Punching.Diameter),
+                options.TryGetValue(ConcreteCriteriaKeys.PunchingGlobal, out var global) && global == "true"),
             FootingMinSide = Within(ConcreteCriteriaKeys.FootingMinSide, 0.6, 3, 0),
             FootingMinHeight = Within(ConcreteCriteriaKeys.FootingMinHeight, 0.2, 2, 0),
             FootingSideStep = Within(ConcreteCriteriaKeys.FootingSideStep, 0, 0.5, 0),

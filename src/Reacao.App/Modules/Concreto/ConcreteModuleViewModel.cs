@@ -235,6 +235,18 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private bool _constructionSequence;
     [ObservableProperty] private string _windSoil = "";
     [ObservableProperty] private bool _pileStrut;
+    [ObservableProperty] private string _pileCapMinAngle = "";
+    [ObservableProperty] private string _pileCapMaxAngle = "";
+    [ObservableProperty] private string _pileCapMinSpacing = "";
+    [ObservableProperty] private string _pileCapEdge = "";
+    [ObservableProperty] private string _pileCapSideDiameter = "";
+    [ObservableProperty] private string _pileCapSideSpacing = "";
+    [ObservableProperty] private string _pileCapTopDiameter = "";
+    [ObservableProperty] private string _pileCapTopRatio = "";
+    [ObservableProperty] private string _punchingFirst = "";
+    [ObservableProperty] private string _punchingSpacing = "";
+    [ObservableProperty] private string _punchingDiameter = "";
+    [ObservableProperty] private bool _punchingGlobal;
     [ObservableProperty] private bool _imperfection;
     [ObservableProperty] private int _imperfectionDirection;
     [ObservableProperty] private string _settingsMessage = "";
@@ -306,6 +318,18 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         FixedCreep = V(ConcreteCriteriaKeys.FixedCreep) ?? "";
         FireMinutes = V(ConcreteCriteriaKeys.FireMinutes) ?? "";
         (WindSoil, PileStrut) = (V(ConcreteCriteriaKeys.WindSoilIncrease) ?? "", V(ConcreteCriteriaKeys.PileStrutSpread) == "true");
+        PileCapMinAngle = V(ConcreteCriteriaKeys.PileCapMinAngle) ?? "";
+        PileCapMaxAngle = V(ConcreteCriteriaKeys.PileCapMaxAngle) ?? "";
+        PileCapMinSpacing = V(ConcreteCriteriaKeys.PileCapMinSpacing) ?? "";
+        PileCapEdge = Cm(ConcreteCriteriaKeys.PileCapEdge);
+        PileCapSideDiameter = Mm(V(ConcreteCriteriaKeys.PileCapSideDiameter));
+        PileCapSideSpacing = Cm(ConcreteCriteriaKeys.PileCapSideSpacing);
+        PileCapTopDiameter = Mm(V(ConcreteCriteriaKeys.PileCapTopDiameter));
+        PileCapTopRatio = V(ConcreteCriteriaKeys.PileCapTopRatio) ?? "";
+        PunchingFirst = V(ConcreteCriteriaKeys.PunchingFirst) ?? "";
+        PunchingSpacing = V(ConcreteCriteriaKeys.PunchingSpacing) ?? "";
+        PunchingDiameter = Mm(V(ConcreteCriteriaKeys.PunchingDiameter));
+        PunchingGlobal = V(ConcreteCriteriaKeys.PunchingGlobal) == "true";
         FloorFrequency = V(ConcreteCriteriaKeys.FloorFrequency) ?? "";
         SlabCrackingMoment = V(ConcreteCriteriaKeys.SlabCrackingMoment) ?? "";
         Redistribution = ByRole(ConcreteCriteriaKeys.Redistribution, columns: false) ?? "";
@@ -424,6 +448,18 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.FireMinutes] = Text(Read(FireMinutes)),
             [ConcreteCriteriaKeys.WindSoilIncrease] = Text(Read(WindSoil)),
             [ConcreteCriteriaKeys.PileStrutSpread] = PileStrut ? "true" : null,
+            [ConcreteCriteriaKeys.PileCapMinAngle] = Text(Read(PileCapMinAngle)),
+            [ConcreteCriteriaKeys.PileCapMaxAngle] = Text(Read(PileCapMaxAngle)),
+            [ConcreteCriteriaKeys.PileCapMinSpacing] = Text(Read(PileCapMinSpacing)),
+            [ConcreteCriteriaKeys.PileCapEdge] = Text(Read(PileCapEdge, 0.01)),
+            [ConcreteCriteriaKeys.PileCapSideDiameter] = Text(Read(PileCapSideDiameter, 0.001)),
+            [ConcreteCriteriaKeys.PileCapSideSpacing] = Text(Read(PileCapSideSpacing, 0.01)),
+            [ConcreteCriteriaKeys.PileCapTopDiameter] = Text(Read(PileCapTopDiameter, 0.001)),
+            [ConcreteCriteriaKeys.PileCapTopRatio] = Text(Read(PileCapTopRatio)),
+            [ConcreteCriteriaKeys.PunchingFirst] = Text(Read(PunchingFirst)),
+            [ConcreteCriteriaKeys.PunchingSpacing] = Text(Read(PunchingSpacing)),
+            [ConcreteCriteriaKeys.PunchingDiameter] = Text(Read(PunchingDiameter, 0.001)),
+            [ConcreteCriteriaKeys.PunchingGlobal] = PunchingGlobal ? "true" : null,
             [ConcreteCriteriaKeys.FootingMinSide] = Text(Read(FootingMinSide, 0.01)),
             [ConcreteCriteriaKeys.FootingMinHeight] = Text(Read(FootingMinHeight, 0.01)),
             [ConcreteCriteriaKeys.FootingSideStep] = Text(Read(FootingSideStep, 0.01)),

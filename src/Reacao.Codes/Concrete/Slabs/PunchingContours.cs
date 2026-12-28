@@ -19,7 +19,7 @@ public static partial class Punching
     /// <param name="msd2">Momento no plano paralelo à borda livre.</param>
     public static PunchingResult Edge(double c1, double c2, double dx, double dy, double rhoX, double rhoY, double fsd,
         ConcreteDesignParameters concrete, double msd1 = 0, double msd2 = 0, double slabThickness = 0, bool studs = true,
-        double sigmaCp = 0)
+        double sigmaCp = 0, PunchingSettings? settings = null)
     {
         if (!(c1 > 0 && c2 > 0 && dx > 0 && dy > 0)) throw new ArgumentException("Exige c1, c2, dx e dy maiores que zero.");
         var d = (dx + dy) / 2;
@@ -27,20 +27,23 @@ public static partial class Punching
         var a = Math.Min(1.5 * d, 0.5 * c1);
         var center = (X: c1 / 2, Y: 0.0);
 
-        var full = EdgeContour(c1, c2, 2 * d, 0);
         var reduced = EdgeContour(c1, c2, 2 * d, a);
         var faces = EdgeContour(c1, c2, 0, 0);
-        var eStar = Centroid(reduced).X - center.X;
-        var m1 = Math.Max(Math.Abs(msd1) - fsd * eStar, 0);
+        double M1(List<(double X, double Y)> shear) => Math.Max(Math.Abs(msd1) - fsd * (Centroid(shear).X - center.X), 0);
+        var m1 = M1(reduced);
         var (k1, k2) = (K(c1 / c2), K(c2 / (2 * c1)));
 
-        double Tau(List<(double X, double Y)> shear, List<(double X, double Y)> bending) => fsd / (Length(shear) * d)
+        double Tau(List<(double X, double Y)> shear, List<(double X, double Y)> bending, double m1) => fsd / (Length(shear) * d)
             + k1 * m1 / (Wp(bending, center, aboutY: true) * d) + k2 * Math.Abs(msd2) / (Wp(bending, center, aboutY: false) * d);
 
-        var tauC1 = Tau(reduced, full);
-        var tauRd1 = TauRd1(d, rhoX, rhoY, concrete, sigmaCp);
-        return new PunchingResult(Tau(faces, faces), TauRd2(concrete), tauC1, tauRd1,
-            RequiredAsw(tauC1, tauRd1, Length(reduced), d, rhoX, rhoY, concrete, slabThickness, studs, sigmaCp));
+        double At(double r)
+        {
+            var shear = EdgeContour(c1, c2, r, a);
+            return Tau(shear, EdgeContour(c1, c2, r, 0), M1(shear));
+        }
+
+        return Reinforce(new PunchingResult(Tau(faces, faces, m1), TauRd2(concrete), At(2 * d), TauRd1(d, rhoX, rhoY, concrete, sigmaCp), 0),
+            Length(reduced), fsd, d, rhoX, rhoY, concrete, slabThickness, studs, sigmaCp, settings, At, r => Length(EdgeContour(c1, c2, r, 0)));
     }
 
     /// <summary>
@@ -48,7 +51,8 @@ public static partial class Punching
     /// C1/C2 (C1 perpendicular à borda adotada). Chame de novo trocando C1 e C2 para a outra borda.
     /// </summary>
     public static PunchingResult Corner(double c1, double c2, double dx, double dy, double rhoX, double rhoY, double fsd,
-        ConcreteDesignParameters concrete, double msd1 = 0, double slabThickness = 0, bool studs = true, double sigmaCp = 0)
+        ConcreteDesignParameters concrete, double msd1 = 0, double slabThickness = 0, bool studs = true, double sigmaCp = 0,
+        PunchingSettings? settings = null)
     {
         if (!(c1 > 0 && c2 > 0 && dx > 0 && dy > 0)) throw new ArgumentException("Exige c1, c2, dx e dy maiores que zero.");
         var d = (dx + dy) / 2;
@@ -56,20 +60,23 @@ public static partial class Punching
         var (a1, a2) = (Math.Min(1.5 * d, 0.5 * c1), Math.Min(1.5 * d, 0.5 * c2));
         var center = (X: c1 / 2, Y: c2 / 2);
 
-        var full = CornerContour(c1, c2, 2 * d, 0, 0);
         var reduced = CornerContour(c1, c2, 2 * d, a1, a2);
         var faces = CornerContour(c1, c2, 0, 0, 0);
-        var eStar = Centroid(reduced).X - center.X;
-        var m1 = Math.Max(Math.Abs(msd1) - fsd * eStar, 0);
+        double M1(List<(double X, double Y)> shear) => Math.Max(Math.Abs(msd1) - fsd * (Centroid(shear).X - center.X), 0);
+        var m1 = M1(reduced);
         var k = K(c1 / c2);
 
-        double Tau(List<(double X, double Y)> shear, List<(double X, double Y)> bending) =>
+        double Tau(List<(double X, double Y)> shear, List<(double X, double Y)> bending, double m1) =>
             fsd / (Length(shear) * d) + k * m1 / (Wp(bending, center, aboutY: true) * d);
 
-        var tauC1 = Tau(reduced, full);
-        var tauRd1 = TauRd1(d, rhoX, rhoY, concrete, sigmaCp);
-        return new PunchingResult(Tau(faces, faces), TauRd2(concrete), tauC1, tauRd1,
-            RequiredAsw(tauC1, tauRd1, Length(reduced), d, rhoX, rhoY, concrete, slabThickness, studs, sigmaCp));
+        double At(double r)
+        {
+            var shear = CornerContour(c1, c2, r, a1, a2);
+            return Tau(shear, CornerContour(c1, c2, r, 0, 0), M1(shear));
+        }
+
+        return Reinforce(new PunchingResult(Tau(faces, faces, m1), TauRd2(concrete), At(2 * d), TauRd1(d, rhoX, rhoY, concrete, sigmaCp), 0),
+            Length(reduced), fsd, d, rhoX, rhoY, concrete, slabThickness, studs, sigmaCp, settings, At, r => Length(CornerContour(c1, c2, r, 0, 0)));
     }
 
     /// <summary>Perímetros u, u* e excentricidade e* de pilar de borda (para conferência e memorial), m.</summary>

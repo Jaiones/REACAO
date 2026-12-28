@@ -102,9 +102,9 @@ public sealed partial class FoundationsViewModel
         return [.. Enumerable.Range(0, count).Select(i => new FoundationPile(radius * Math.Cos(start + 2 * Math.PI * i / count), radius * Math.Sin(start + 2 * Math.PI * i / count)))];
     }
 
-    /// <summary>Lados do bloco que cobrem as estacas com 15 cm da face delas à do bloco (prática), de 5 em 5 cm.</summary>
-    private static (double A, double B) CapSides(IReadOnlyList<FoundationPile> piles, double diameter) =>
-        (Up(2 * piles.Max(p => Math.Abs(p.X)) + diameter + 0.30), Up(2 * piles.Max(p => Math.Abs(p.Y)) + diameter + 0.30));
+    /// <summary>Lados do bloco que cobrem as estacas com <paramref name="edge"/> da face delas à do bloco (prática, ou a das configurações do concreto), de 5 em 5 cm.</summary>
+    private static (double A, double B) CapSides(IReadOnlyList<FoundationPile> piles, double diameter, double edge = 0.15) =>
+        (Up(2 * piles.Max(p => Math.Abs(p.X)) + diameter + 2 * edge), Up(2 * piles.Max(p => Math.Abs(p.Y)) + diameter + 2 * edge));
 
     private static double Up(double v) => Math.Round(Math.Ceiling(Math.Round(v / 0.05, 6)) * 0.05, 2);
 
@@ -201,9 +201,19 @@ public sealed partial class FoundationsViewModel
         Piles = count.ToString(CultureInfo.InvariantCulture);
         if (Read(Spacing, PileDiameter, Ap, Bp) is not { } v)
             return;
-        var (a, b) = CapSides(Ring(count, v[0]), v[1]);
+        var cap = Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria).PileCap;
+        if (v[0] < cap.MinSpacing * v[1] - 1e-9)
+            Spacing = Num(v[0] = Up(cap.MinSpacing * v[1]));
+        var piles = Ring(count, v[0]);
+        var (a, b) = CapSides(piles, v[1], cap.EdgeDistance);
         // Bloco rígido (NBR 6118:2023, 22.7.1): h ≥ (a − ap)/3 nas duas direções; 40 cm de partida nos pequenos.
         var h = Math.Max(0.40, Up(Math.Max(a - v[2], b - v[3]) / 3));
+        // Com ângulo mínimo do projeto, a altura parte dele: a biela sai a um quarto do pilar do centro (Blévot).
+        if (cap.MinAngle > 0 && count > 1)
+        {
+            var offset = count == 2 ? v[2] / 4 : Math.Min(v[2], v[3]) * Math.Sqrt(2) / 4;
+            h = Math.Max(h, Up(Math.Tan(cap.MinAngle * Math.PI / 180) * (Math.Sqrt(piles[0].X * piles[0].X + piles[0].Y * piles[0].Y) - offset) + (Parse(Cover) ?? 0.05) + 0.01));
+        }
         (A, B, H) = (Num(a), Num(b), Num(h));
     }
 

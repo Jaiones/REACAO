@@ -1,3 +1,4 @@
+using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
@@ -254,6 +255,27 @@ public class FoundationRecordTests
         Assert.Equal([424.3, 824.3, 24.3], expected.Select(x => Math.Round(x, 9)));
         Assert.Equal(expected.Max() / 400, g.Checks.Single(k => k.Id == "ESTACAS").Utilization, 9);
         Assert.Contains(g.Checks, k => k.Id == "BIELA_ESTACA");
+    }
+
+    [Fact]
+    public void PileCapFollowsTheProjectLimitsOfAngleAndSpacing()
+    {
+        // Quatro estacas φ40 a 1,2 m (3 diâmetros): d = 0,84 e projeção 0,8485 − 0,4·√2/4 = 0,7071 dão tg θ = 1,188, 49,9°.
+        // Em L (uma na diagonal do pilar): modelo geral, com a biela mais abatida bem abaixo de 50°.
+        var f = new Foundation(1, FoundationKind.PileCap, [new(1, 0.4, 0.4)], 1.8, 1.8, 0.9, 0.05, 30_000)
+        { Piles = [new(0.6, 0.6), new(-0.6, 0.6), new(-0.6, -0.6), new(0.6, -0.6)], PileDiameter = 0.4, PileCapacity = 400 };
+        var odd = f with { Piles = [new(0.8, 0), new(-0.4, 0), new(-0.4, 1.2)] };
+        IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 1200), new("ELU", true, 1680)];
+        List<string> Notes(Foundation cap, params (string Key, string Value)[] options) =>
+            [.. FoundationDesigner.Check(cap, _ => loads, At, ConcreteCriteria.FromOptions(options.ToDictionary(o => o.Key, o => o.Value))).Notes
+                .Where(n => n.Id is "ANGULO_BIELA" or "ESPACAMENTO_ESTACAS").Select(n => n.Id)];
+        Assert.Empty(Notes(f));
+        Assert.Empty(Notes(f, (ConcreteCriteriaKeys.PileCapMinAngle, "45"), (ConcreteCriteriaKeys.PileCapMaxAngle, "55"), (ConcreteCriteriaKeys.PileCapMinSpacing, "3")));
+        Assert.Equal(["ANGULO_BIELA"], Notes(f, (ConcreteCriteriaKeys.PileCapMinAngle, "50")));
+        Assert.Equal(["ANGULO_BIELA"], Notes(f, (ConcreteCriteriaKeys.PileCapMaxAngle, "49")));
+        Assert.Equal(["ESPACAMENTO_ESTACAS"], Notes(f, (ConcreteCriteriaKeys.PileCapMinSpacing, "3.5")));
+        Assert.Equal(["ANGULO_BIELA", "ESPACAMENTO_ESTACAS"], Notes(odd, (ConcreteCriteriaKeys.PileCapMinAngle, "50"), (ConcreteCriteriaKeys.PileCapMinSpacing, "3.5")).Order());
+        Assert.Throws<FormatException>(() => Notes(f, (ConcreteCriteriaKeys.PileCapMinAngle, "20")));
     }
 
     [Fact]

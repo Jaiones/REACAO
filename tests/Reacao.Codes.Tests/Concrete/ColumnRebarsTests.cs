@@ -214,6 +214,19 @@ public class ColumnRebarsTests
         Assert.Equal(0.7307, top.Points[1].Z + 0.8, 9);
         Assert.True(top.Points[0].Z < top.Points[1].Z);
         Assert.Equal(3.0 - 2 * 0.058 - 0.010, (top.Points[2] - top.Points[1]).Length, 9);
+
+        // Escolhas do projeto: lateral φ10 c/10 (⌊0,6614/0,1⌋ + 1 = 7 voltas) e superior com 40 % de 12,06 cm² em φ12,5 → 4 barras.
+        model.SetDesignCriterion(new DesignCriterion("Concreto", MaterialKind.CastInPlaceConcrete, new MemberDesign())
+        {
+            Options = new Dictionary<string, string>
+            {
+                [ConcreteCriteriaKeys.PileCapSideDiameter] = "0.010", [ConcreteCriteriaKeys.PileCapSideSpacing] = "0.10",
+                [ConcreteCriteriaKeys.PileCapTopDiameter] = "0.0125", [ConcreteCriteriaKeys.PileCapTopRatio] = "0.4",
+            },
+        });
+        var chosen = ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars;
+        Assert.Equal((0.010, 7), (chosen.Single(b => b.Mark == "F1.L").Diameter, chosen.Single(b => b.Mark == "F1.L").Count));
+        Assert.Equal((0.0125, 4), (chosen.Single(b => b.Mark == "F1.S").Diameter, chosen.Single(b => b.Mark == "F1.S").Count));
     }
 
     [Fact]

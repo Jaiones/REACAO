@@ -58,6 +58,10 @@ public sealed record PunchingRow(int Column, int Plate, PunchingPosition Positio
     /// <summary>Reações das estacas sob o radier com centro dentro de C', que descem direto; a conta usa FSd menos elas (kN).</summary>
     public double PileRelief { get; init; }
 
+    /// <summary>Disposição dos conectores, em português, para o memorial e o assistente; "—" sem armadura.</summary>
+    public string StudText => Result.Steel is { } t
+        ? string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"{t.Lines} linhas × {t.Contours} φ {t.Diameter * 1000:0.#}, s0 {t.S0 * 100:0.#} e sr {t.Sr * 100:0.#} cm") : "—";
+
     /// <summary>Por que a punção não foi verificada (sem força do pilar, pilar sem dimensões ou que não é de concreto); nulo se foi.</summary>
     public string? Error { get; init; }
 
@@ -132,6 +136,7 @@ public static partial class SlabChecks
         var rows = new List<PunchingRow>();
         if (set.Model is null)
             return rows;
+        var settings = ConcreteCriteria.ForSlabs(document).Punching;
         var forces = new ResultDesignForces(set);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         var slabs = new List<(Plate Plate, SlabFlexureRow Flexure, Dictionary<int, (double Bx, double By, double Tx, double Ty)> PerShell)>();
@@ -197,6 +202,7 @@ public static partial class SlabChecks
             // e no canto o contorno reduzido e a ancoragem perto pedem outro traçado, e a conta fica a favor da segurança.
             var lift = position == PunchingPosition.Interior ? around.Sum(s => TendonLift(s.Plate, plan, c1, c2, (dx + dy) / 2)) : 0;
             PunchingRow? worst = null;
+            PunchingResult? steel = null; // a maior armadura pode ser de outra combinação: a mínima segue FSd, não τSd/τRd1
             string? missing = ultimate.Count == 0 ? "Não há combinações últimas nos resultados: punção não verificada." : null;
             foreach (var combination in ultimate)
             {
@@ -224,16 +230,16 @@ public static partial class SlabChecks
                 {
                     // C1 é o lado perpendicular à borda livre, com o momento desse plano; no canto, cada borda é a adotada na sua vez.
                     PunchingPosition.Corner => edges.Select(along => Plain(along
-                        ? Punching.Corner(c1, c2, dx, dy, rhoX, rhoY, force, concrete, msd1, thickness)
-                        : Punching.Corner(c2, c1, dx, dy, rhoX, rhoY, force, concrete, msd2, thickness))).MaxBy(x => x.Item2),
+                        ? Punching.Corner(c1, c2, dx, dy, rhoX, rhoY, force, concrete, msd1, thickness, settings: settings)
+                        : Punching.Corner(c2, c1, dx, dy, rhoX, rhoY, force, concrete, msd2, thickness, settings: settings))).MaxBy(x => x.Item2),
                     PunchingPosition.Edge => edges.Select(along => Plain(along
-                        ? Punching.Edge(c1, c2, dx, dy, rhoX, rhoY, force, concrete, msd1, msd2, thickness)
-                        : Punching.Edge(c2, c1, dx, dy, rhoX, rhoY, force, concrete, msd2, msd1, thickness))).MaxBy(x => x.Item2),
+                        ? Punching.Edge(c1, c2, dx, dy, rhoX, rhoY, force, concrete, msd1, msd2, thickness, settings: settings)
+                        : Punching.Edge(c2, c1, dx, dy, rhoX, rhoY, force, concrete, msd2, msd1, thickness, settings: settings))).MaxBy(x => x.Item2),
                     _ when capital is { } cap => WithCapital(Punching.InteriorWithCapital(c1, c2, cap.Lc, cap.Dc, cap.Dc, (dx + dy) / 2,
-                        rhoX, rhoY, force, concrete, msd1, msd2, cap.Thickness)),
+                        rhoX, rhoY, force, concrete, msd1, msd2, cap.Thickness, settings: settings)),
                     _ when openings.Length > 0 => Plain(Punching.InteriorWithOpenings(c1, c2, dx, dy, rhoX, rhoY, force, concrete, openings,
-                        msd1, msd2, thickness)),
-                    _ => Plain(Punching.Interior(c1, c2, dx, dy, rhoX, rhoY, force, concrete, msd1, msd2, thickness)),
+                        msd1, msd2, thickness, settings: settings)),
+                    _ => Plain(Punching.Interior(c1, c2, dx, dy, rhoX, rhoY, force, concrete, msd1, msd2, thickness, settings: settings)),
                 };
                 var (result, u) = At(fsd);
                 if (relief > 0)
@@ -243,6 +249,8 @@ public static partial class SlabChecks
                     (result, u) = (result with { TauSdC = face.TauSdC }, Math.Max(u, face.TauSdC / face.TauRd2));
                 }
 
+                if (result.AswRequired > (steel?.AswRequired ?? 0))
+                    steel = result;
                 if (worst is null || u > worst.Utilization)
                     worst = new PunchingRow(column.Id, plate.Id, position, combination, reaction, msd1, msd2, result, u, kind, tendons) { PileRelief = relief };
             }
@@ -250,7 +258,7 @@ public static partial class SlabChecks
             if (missing is not null)
                 rows.Add(Fail(column.Id, missing));
             else if (worst is not null)
-                rows.Add(worst);
+                rows.Add(steel is null ? worst : worst with { Result = worst.Result with { AswRequired = steel.AswRequired, Steel = steel.Steel } });
         }
 
         return rows;
