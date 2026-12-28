@@ -6,7 +6,7 @@ namespace Reacao.Codes.Concrete.Foundations;
 public static partial class FoundationDesigner
 {
     /// <summary>
-    /// Menor sapata de divisa (com a viga alavanca) ou associada que atende, do zero e com lados de 5 em 5 cm. Para cada comprimento na linha
+    /// Menor sapata de divisa (com a viga alavanca) ou associada que atende, do zero e com lados de 5 em 5 cm, a partir de 60 cm. Para cada comprimento na linha
     /// dos pilares, a largura cresce até o solo passar e a altura, da menor rígida (22.6.1), até o resto passar com barras a pelo menos 10 cm; fica o menor volume de concreto.
     /// A de divisa mantém a folga gravada, com a largura entre 1 e 3 vezes o comprimento, e a viga parte do lado do pilar mais 5 cm e da altura da
     /// sapata. A associada fica centrada na resultante de serviço e cobre os dois pilares com 10 cm. Malhas gravadas mantêm φ e espaçamento, com
@@ -58,10 +58,10 @@ public static partial class FoundationDesigner
 
         var across = edge ? side.Across : Math.Max(side.Across, Sides(f.Columns[1]).Across);
         (Foundation Footing, MemberCheckResult Check, double Volume)? best = null, last = null;
-        start = Side(Up(start), office);
+        start = Side(Up(Math.Max(start, MinimumSide)), office);
         for (var length = start; length <= Math.Max(end, start) + 1e-9; length = Side(Up(length + 0.05), office))
         {
-            var width = Side(Up(Math.Max(area / length, Math.Max(across + 0.10, edge ? length : 0))), office);
+            var width = Side(Up(Math.Max(area / length, new[] { across + 0.10, edge ? length : 0, MinimumSide }.Max())), office);
             var h = Lowest(width);
             for (var i = 0; i < 60 && width <= maxSide + 1e-9 && h <= 2.5; i++)
             {
