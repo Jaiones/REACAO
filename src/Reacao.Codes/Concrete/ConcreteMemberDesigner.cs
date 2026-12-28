@@ -136,7 +136,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             return Refuse(m, "SEM_ESFORCOS", "A barra não tem esforços nas combinações últimas.");
         var flexures = new List<MemberCheck>();
         var result = design.Role == MemberRole.Column
-            ? Columns.GetOrCreateValue(forces).GetOrAdd(new(model, m, design.BucklingY, design.BucklingZ, edge, criteria.Humidity, criteria.LoadingAge,
+            ? Columns.GetOrCreateValue(forces).GetOrAdd(new(model, model.Reinforcements, m, design.BucklingY, design.BucklingZ, edge, criteria.Humidity, criteria.LoadingAge,
                     string.Join('|', model.Combinations.Where(c => c.Kind == CombinationKind.ServiceQuasiPermanent).Select(c => c.Name))),
                 _ => new(() => Column(model, m, design, b, h, edge, concrete, criteria, combinations, forces, circle))).Value
             : SafeBeam();
@@ -165,8 +165,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     // espera do lance de baixo. Fica guardada com os esforços (que são de um cálculo só) e some com eles.
     private static readonly ConditionalWeakTable<IDesignForces, ConcurrentDictionary<ColumnKey, Lazy<MemberCheckResult>>> Columns = [];
 
-    // Tudo o que entra em Column além dos esforços; seção e concreto vêm da barra, que não muda.
-    private readonly record struct ColumnKey(StructuralModel Model, Member Member, BucklingAxis? BucklingY, BucklingAxis? BucklingZ,
+    // Tudo o que entra em Column além dos esforços (as barras gravadas também); seção e concreto vêm da barra, que não muda.
+    private readonly record struct ColumnKey(StructuralModel Model, IReadOnlyList<MemberReinforcement> Reinforcements, Member Member, BucklingAxis? BucklingY, BucklingAxis? BucklingZ,
         double Edge, double Humidity, double LoadingAge, string QuasiPermanent);
 
     // Mesa superior de viga T ou L, comprimida pelo My positivo (traciona a face −z, MemberChecks).
@@ -1140,8 +1140,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 var own = Twist(t, bars.Diameter);
                 try
                 {
-                    var positions = circle ? Detailing.ColumnDetailing.CircularPositions(b, cover, t, bars.Diameter, bars.Count)
-                        : Detailing.ColumnDetailing.Positions(b, h, cover, t, bars.Diameter, bars.Count, criteria.ColumnLongFaces);
+                    var positions = ColumnBarPositions(model, m, circle, b, h, cover, t, bars.Diameter, bars.Count, criteria.ColumnLongFaces);
                     var each = Math.Max(bars.Area - (own?.Result.Asl ?? 0), 1e-9) / bars.Count;
                     ReinforcingBar[] placed = [.. positions.Select(p => new ReinforcingBar(p.Y - b / 2, p.Z - h / 2, each))];
                     return (bars.Area, circle ? RectangularColumnSection.Circular(b, placed, concrete) : new RectangularColumnSection(b, h, placed, concrete), placed, own);
@@ -1149,8 +1148,26 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 catch (ArgumentException) { return null; }
             }
 
-            (string Combination, double U) Effort(double area, RectangularColumnSection section, IReadOnlyList<ReinforcingBar>? bars) => demands
-                .Select(d => (d.Combination, U: d.Moments(area, bars) is { } mm ? mm.Max(c => section.Utilization(d.Nd, c.Y, c.Z)) : double.PositiveInfinity)).MaxBy(x => x.U);
+            // Só a pior interessa: com 8 direções (dentro das 72, polígono por dentro) o caso que já fica abaixo dela não precisa da conta inteira.
+            (string Combination, double U) Effort(double area, RectangularColumnSection section, IReadOnlyList<ReinforcingBar>? bars)
+            {
+                var (worstName, most) = (demands[0].Combination, double.NegativeInfinity);
+                foreach (var d in demands)
+                {
+                    var u = double.NegativeInfinity;
+                    if (d.Moments(area, bars) is not { } cases)
+                        u = double.PositiveInfinity;
+                    else
+                        foreach (var (y, z) in cases)
+                            foreach (var (sy, sz) in section.Senses)
+                                if (section.Utilization(d.Nd, sy * y, sz * z, 8) > Math.Max(u, most))
+                                    u = Math.Max(u, section.Utilization(d.Nd, sy * y, sz * z));
+                    if (u > most)
+                        (worstName, most) = (d.Combination, u);
+                }
+
+                return (worstName, most);
+            }
 
             var fixedBars = saved?.Longitudinal is { } l ? new Detailing.AdoptedBars(l.Count, l.Diameter) : null;
             var current = Placed(fixedBars ?? AutoColumnBars(b, h, circle, needed, criteria, above));
@@ -1196,7 +1213,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             // Cada caso de momentos da combinação (o da análise e a envoltória mínima) entra como um esforço.
             var efforts = demands.SelectMany(d => (d.Moments(area, adoptedBars?.Bars) ?? []).Select(k => (d.Combination, d.Nd,
                 ordered.First(c => c.Name == d.Combination).S.Max(f => gammaN * Math.Max(Math.Abs(f.My), Math.Abs(f.Mz))), k.Y, k.Z))).ToList();
-            var (fire, pending) = ColumnFireCheck(model, m, b, h, ac, Math.Max(leY, leZ), efforts, (n, y, z) => section.Utilization(n, y, z), adoptedBars?.Area ?? fireSteel, criteria, minutes, circle, above);
+            var (fire, pending) = ColumnFireCheck(model, m, b, h, ac, Math.Max(leY, leZ), efforts, (n, y, z) => section.Worst(n, y, z).Utilization, adoptedBars?.Area ?? fireSteel, criteria, minutes, circle, above);
             if (fire is not null)
                 checks.Add(fire);
             if (pending is not null)
@@ -1378,12 +1395,16 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         {
             var section = bars is null ? Section(other, side, edge, steel, concrete, circle)
                 : circle ? RectangularColumnSection.Circular(side, bars, concrete) : new RectangularColumnSection(other, side, bars, concrete);
+            double Total(RectangularColumnSection s) => (lambda <= 140
+                ? ColumnSecondOrder.DesignWithDiagram(s, le, nd, mTop, mBottom, ecc)
+                : ColumnSecondOrder.GeneralMethod(s, le, nd, mTop, mBottom, ecc)).MdTotal;
             try
             {
-                var r = lambda <= 140
-                    ? ColumnSecondOrder.DesignWithDiagram(section, le, nd, mTop, mBottom, ecc)
-                    : ColumnSecondOrder.GeneralMethod(section, le, nd, mTop, mBottom, ecc);
-                return Math.Max(r.MdTotal, mMax + nd * ecc);
+                var total = Total(section);
+                // Barra fora do meio da face: a rigidez muda com o sentido da flexão, e vale o maior momento dos dois.
+                if (bars is not null && !circle && section.Senses.Count > 1)
+                    total = Math.Max(total, Total(new RectangularColumnSection(other, side, [.. bars.Select(r => r with { Y = -r.Y })], concrete)));
+                return Math.Max(total, mMax + nd * ecc);
             }
             catch (InvalidOperationException)
             {

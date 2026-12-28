@@ -83,16 +83,25 @@ public sealed partial class ConcreteMemberDesigner
         var axes = m.LocalAxes();
         var ey = new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]);
         var ez = new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]);
-        var (b, h, c) = (detail.Width, detail.Height, detail.Cover);
+        var (b, h) = (detail.Width, detail.Height);
         Vector3 At(Vector3 origin, double y, double z) => origin + ey * (y - b / 2) + ez * (z - h / 2);
-        var positions = detail.Circle
-            ? ColumnDetailing.CircularPositions(b, c, detail.Stirrups.Diameter, detail.Bars.Diameter, detail.Bars.Count)
-            : ColumnDetailing.Positions(b, h, c, detail.Stirrups.Diameter, detail.Bars.Diameter, detail.Bars.Count, detail.LongFaces);
-        var list = positions.Select(p => (p.Y, p.Z)).ToList();
-        if (!detail.Circle)
-            ClearOfBeams(model, m, list, b, h, detail.Cover + detail.Stirrups.Diameter + detail.Bars.Diameter / 2,
-                detail.Bars.Diameter, p => At(top, p.Y, p.Z));
-        return new(m, detail, bottom, top, (top - bottom).Normalized(), At, list);
+        return new(m, detail, bottom, top, (top - bottom).Normalized(), At, detail.Positions);
+    }
+
+    /// <summary>Centros das barras do pilar como são montadas, a partir do canto da seção: a distribuição no contorno, com as do
+    /// meio das faces fora das barras das vigas (<see cref="ClearOfBeams"/>).</summary>
+    private static List<(double Y, double Z)> ColumnBarPositions(StructuralModel model, Member m, bool circle, double b, double h, double cover,
+        double stirrup, double phi, int count, bool longFaces)
+    {
+        if (circle)
+            return [.. ColumnDetailing.CircularPositions(b, cover, stirrup, phi, count)];
+        List<(double Y, double Z)> list = [.. ColumnDetailing.Positions(b, h, cover, stirrup, phi, count, longFaces)];
+        var (offStart, offEnd) = AxisOffsets(m);
+        var top = m.StartPoint.Z <= m.EndPoint.Z ? m.EndPoint + offEnd : m.StartPoint + offStart;
+        var axes = m.LocalAxes();
+        ClearOfBeams(model, m, list, b, h, cover + stirrup + phi / 2, phi, p => top
+            + new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]) * (p.Y - b / 2) + new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]) * (p.Z - h / 2));
+        return list;
     }
 
     private static (double Stock, double Step) BarLengthsOf(StructuralModel model, Member m)
@@ -113,8 +122,8 @@ public sealed partial class ConcreteMemberDesigner
     /// a borda da faixa (meia largura da viga menos cobrimento e estribo, mais meia barra do pilar), para a barra da viga
     /// passar entre as do pilar, e, se a face deixa, mais a folga de 18.3.2.2, para a barra da viga ter a folga ainda que no
     /// canto do estribo dela (numa viga de 12 cm não há outro lugar). Só quando cabe na face com a folga de 18.3.2.2 (máx(20 mm, φ, 1,2·agregado)) e o espaçamento
-    /// máximo de 18.4.2.2 (40 cm e 2b); cantos não andam. Barra que sai do meio da face para perto do canto só ganha braço
-    /// na flexão: o cálculo com ela no meio fica a favor da segurança.
+    /// máximo de 18.4.2.2 (40 cm e 2b); cantos não andam. Fora do meio da face a barra ganha braço num
+    /// sentido da flexão e perde no outro: a verificação usa as posições daqui (<see cref="ColumnBarPositions"/>), nos dois sentidos.
     /// shortcut: cobrimento e estribo da viga tomados iguais aos do pilar (5 mm); faixa da viga reta (sem mísula).
     /// </summary>
     private static void ClearOfBeams(StructuralModel model, Member column, List<(double Y, double Z)> positions,
@@ -336,7 +345,7 @@ public sealed partial class ConcreteMemberDesigner
         // Grampos de 18.2.4: reto de um lado do estribo ao outro, pela barra desprotegida, ganchos envolvendo as duas.
         if (!detail.Circle)
         {
-            foreach (var (ia, ib) in ColumnDetailing.SupplementaryTies(b, h, c, t, phi, bars.Count, detail.LongFaces))
+            foreach (var (ia, ib) in ColumnDetailing.SupplementaryTies(b, h, c, t, phi, bars.Count, detail.LongFaces, positions))
             {
                 var (pa, pb) = (positions[ia], positions[ib]);
                 var alongZ = Math.Abs(pa.Z - pb.Z) > 1e-9;
