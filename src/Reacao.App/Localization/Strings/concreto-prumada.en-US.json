@@ -3,7 +3,6 @@
   "concreteStack.list": "Columns, foundation to top",
   "concreteStack.item": "Column {0} · {1} lifts · {2}",
   "concreteStack.item.one": "Column {0} · 1 lift · {2}",
-  "concreteStack.none": "The model has no concrete column.",
   "concreteStack.open": "View the whole column stack",
   "concreteStack.edit": "Edit this lift",
   "concreteStack.lift": "Lift {0} · Column {1}",
@@ -34,5 +33,17 @@
   "concreteStack.foundation.PileCap": "Pile cap",
   "concreteStack.foundation.EdgeFooting": "Edge footing",
   "concreteStack.foundation.CombinedFooting": "Combined footing",
-  "concreteStack.legend": "Width and height use different scales. Red: bars of the lift. Orange: separate starters. Blue: stirrups."
+  "concreteStack.legend": "Width and height use different scales. Red: bars of the lift. Orange: separate starters. Blue: stirrups. In the chart, ● is the worst combination and the blue line is the resistance envelope of the lift; hover it to see the forces.",
+  "concreteTabs.columns": "Columns",
+  "concreteTabs.lift": "By lift",
+  "concreteTabs.beams": "Beams",
+  "concreteTabs.stairs": "Stairs",
+  "concreteTabs.walls": "Walls",
+  "concreteTabs.tanks": "Tanks",
+  "concreteTabs.pieces": "Corbels and holes",
+  "concreteTabs.foundations": "Foundations...",
+  "concreteTabs.columns.none": "The model has no concrete column.",
+  "concreteTabs.beams.none": "The model has no concrete beam.",
+  "concreteTabs.columns.list": "Columns, lift by lift",
+  "concreteTabs.beams.list": "Concrete beams"
 }

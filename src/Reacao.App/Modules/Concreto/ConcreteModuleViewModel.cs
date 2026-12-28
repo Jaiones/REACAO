@@ -130,7 +130,7 @@ public sealed partial class LevelRow : ObservableObject
 }
 
 /// <summary>
-/// Módulo Concreto em janela própria (molde da ADR 0100), no jeito do Eberick: a aba Elemento mostra a seção da viga ou
+/// Módulo Concreto em janela própria (molde da ADR 0100), no jeito do Eberick: as abas Pilares e Vigas mostram a seção da viga ou
 /// do pilar com os esforços, deixa editar as armaduras adotadas e traz os cortes, as dobras, os estribos e a lista de
 /// ferros (<see cref="ConcreteMemberDesigner.DetailBeam"/>); a janela de configurações (<see cref="ConcreteSettingsWindow"/>) guarda as opções do concreto separadas
 /// das do aço (análise, dimensionamento, detalhamento e biblioteca de bitolas) em todos os critérios de concreto.
@@ -623,30 +623,17 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     {
         _document = document;
         LoadSettings();
-        var keep = SelectedMember?.Id;
-        Members.Clear();
-        foreach (var m in document.Members.Values.Where(m => ConcreteMemberDesigner.IsConcrete(m.Material)).OrderBy(m => m.Id))
+        _allMembers = [.. document.Members.Values.Where(m => ConcreteMemberDesigner.IsConcrete(m.Material)).OrderBy(m => m.Id).Select(m =>
         {
             var column = CriterionEdits.Effective(document, m).Role == MemberRole.Column;
-            Members.Add(new ConcreteMemberItem(m.Id, m.Section.Name, column,
-                _l.Format(column ? "concreteModule.member.column" : "concreteModule.member.beam", m.Id, m.Section.Name)));
-        }
-
-        SelectedMember = Members.FirstOrDefault(i => i.Id == keep) ?? Members.FirstOrDefault();
+            return new ConcreteMemberItem(m.Id, m.Section.Name, column,
+                _l.Format(column ? "concreteModule.member.column" : "concreteModule.member.beam", m.Id, m.Section.Name));
+        })];
+        FillMembers();
         RefreshStacks(ModelBridge.ToModel(document));
         RefreshSlabs(document);
         RefreshStairs(document);
     }
-
-    /// <summary>Abre na aba Elemento com a barra escolhida.</summary>
-    public void Show(int memberId)
-    {
-        TabIndex = 0;
-        if (Members.FirstOrDefault(i => i.Id == memberId) is { } item)
-            SelectedMember = item;
-    }
-
-    partial void OnSelectedMemberChanged(ConcreteMemberItem? value) => Recalculate(useEdited: true);
 
     /// <summary>Grava no arquivo as armaduras digitadas (formato 26) e recalcula com elas.</summary>
     [RelayCommand]
@@ -715,7 +702,12 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         IsBeam = SelectedMember is { IsColumn: false };
         ClearCharts();
         if (SelectedMember is not { } item)
+        {
+            if (Members.Count == 0)
+                ElementMessage = _l[_listsColumns ? "concreteTabs.columns.none" : "concreteTabs.beams.none"];
             return;
+        }
+
         var set = _results();
         if (!set.HasResults)
         {

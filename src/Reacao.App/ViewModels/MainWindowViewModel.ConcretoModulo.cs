@@ -44,6 +44,7 @@ public sealed partial class MainWindowViewModel
             {
                 PickQuantitiesPath = () => Files.PickCsvSaveAsync((Session.FileName is { } f ? Path.GetFileNameWithoutExtension(f) : ExampleName ?? _l["title.untitled"]) + "-quantitativo-concreto"),
                 OpenSettings = OpenConcreteSettings,
+                OpenFoundations = OpenFoundations,
             };
             Session.Changed += (_, _) => ConcreteModule.Refresh(Session.Document);
         }

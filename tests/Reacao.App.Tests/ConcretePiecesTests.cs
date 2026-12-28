@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Reacao.App.Tests;
 
-// Aba Muro, consolo e furo do módulo Concreto: a tela só lê os campos (cm e m) e chama RetainingWall, Corbel e
+// Abas Muros e Consolos e furos do módulo Concreto: a tela só lê os campos (cm e m) e chama RetainingWall, Corbel e
 // BeamHoles (contas e fontes em RetainingWallTests, CorbelTests e BeamHoleTests). Os valores padrão dos campos são os
 // exemplos do contrato da frente Concreto.
 public sealed class ConcretePiecesTests

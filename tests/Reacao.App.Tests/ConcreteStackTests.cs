@@ -85,7 +85,7 @@ public sealed class ConcreteStackTests : IDisposable
         Assert.Empty(vm.StackRows); // só calcula com a aba à vista
         vm.OpenStackCommand.Execute(null);
 
-        Assert.Equal(ConcreteModuleViewModel.StackTab, vm.TabIndex);
+        Assert.Equal((ConcreteModuleViewModel.ColumnsTab, ConcreteModuleViewModel.StackView), (vm.TabIndex, vm.ColumnTabIndex));
         Assert.Equal(2, vm.Stacks.Count);
         Assert.Equal([13, 12, 11], vm.SelectedStack!.Members);
         Assert.Equal([11, 12, 13, 0], vm.StackRows.Select(r => r.Member));
@@ -97,6 +97,7 @@ public sealed class ConcreteStackTests : IDisposable
         Assert.False(low.JointChanges, low.Joint);
         Assert.False(foundation.IsLift);
         Assert.StartsWith("Esperas: precisam de", foundation.Bars, StringComparison.Ordinal);
+        Assert.All(vm.StackRows.Take(3), r => Assert.Equal(r.Interaction!.Points[0].Combination, r.Worst));
         Shot(vm, "prumada");
 
         // O desenho usa as barras do Revit: a espera do lance de baixo entra no de cima, e as da sapata, no primeiro.
@@ -113,7 +114,7 @@ public sealed class ConcreteStackTests : IDisposable
         var vm = Open(Frame(), 12);
         vm.OpenStackCommand.Execute(null);
         vm.EditLiftCommand.Execute(vm.StackRows[1]);
-        Assert.Equal(0, vm.TabIndex);
+        Assert.Equal((ConcreteModuleViewModel.ColumnsTab, ConcreteModuleViewModel.LiftView), (vm.TabIndex, vm.ColumnTabIndex));
         Assert.Equal(12, vm.SelectedMember!.Id);
 
         vm.SelectedBottom = vm.BottomOptions.Last(o => o.Bars is not null);
@@ -136,6 +137,37 @@ public sealed class ConcreteStackTests : IDisposable
         Assert.Equal(row.Failures.Length > 0, !row.Ok);
         Assert.False(row.Ok);
         Assert.False(vm.StackOk);
+    }
+
+    [AvaloniaFact]
+    public void Columns_and_beams_have_their_own_tab_and_keep_the_last_choice()
+    {
+        var vm = Open(Frame(), 2);
+        Assert.Equal(ConcreteModuleViewModel.BeamsTab, vm.TabIndex);
+        Assert.Equal([1, 2, 3], vm.Members.Select(m => m.Id));
+        Assert.Equal(2, vm.SelectedMember!.Id);
+
+        vm.TabIndex = ConcreteModuleViewModel.ColumnsTab;
+        Assert.All(vm.Members, m => Assert.True(m.IsColumn));
+        vm.SelectedMember = vm.Members.Single(m => m.Id == 22);
+        vm.TabIndex = ConcreteModuleViewModel.BeamsTab;
+        Assert.Equal(2, vm.SelectedMember!.Id);
+
+        // As listas das duas abas não se atropelam com a janela aberta.
+        var window = new Avalonia.Controls.Window { Width = 1240, Height = 760, Content = new ConcreteModuleView { DataContext = vm } };
+        window.Show();
+        for (var tab = 0; tab < 8; tab++)
+        {
+            vm.TabIndex = tab;
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(tab, vm.TabIndex);
+            if (tab < 2)
+                Assert.Equal(tab == 0 ? 22 : 2, vm.SelectedMember?.Id);
+            if (Environment.GetEnvironmentVariable("REACAO_SCREENSHOTS") is { Length: > 0 } shots)
+                window.CaptureRenderedFrame()?.Save(Path.Combine(shots, $"aba-{tab}.png"), new PngBitmapEncoderOptions());
+        }
+
+        window.Close();
     }
 
     [AvaloniaFact]

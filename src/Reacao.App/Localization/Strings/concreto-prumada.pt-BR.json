@@ -3,7 +3,6 @@
   "concreteStack.list": "Pilares, da fundação ao topo",
   "concreteStack.item": "Pilar {0} · {1} lances · {2}",
   "concreteStack.item.one": "Pilar {0} · 1 lance · {2}",
-  "concreteStack.none": "O modelo não tem pilar de concreto.",
   "concreteStack.open": "Ver a prumada inteira",
   "concreteStack.edit": "Editar este lance",
   "concreteStack.lift": "Lance {0} · Pilar {1}",
@@ -34,5 +33,17 @@
   "concreteStack.foundation.PileCap": "Bloco sobre estacas",
   "concreteStack.foundation.EdgeFooting": "Sapata de divisa",
   "concreteStack.foundation.CombinedFooting": "Sapata associada",
-  "concreteStack.legend": "Largura e altura com escalas diferentes. Vermelho: barras do lance. Laranja: esperas próprias. Azul: estribos."
+  "concreteStack.legend": "Largura e altura com escalas diferentes. Vermelho: barras do lance. Laranja: esperas próprias. Azul: estribos. No gráfico, ● é a pior combinação e a linha azul é a envoltória do lance; pare o cursor nele para ver os esforços.",
+  "concreteTabs.columns": "Pilares",
+  "concreteTabs.lift": "Por lance",
+  "concreteTabs.beams": "Vigas",
+  "concreteTabs.stairs": "Escadas",
+  "concreteTabs.walls": "Muros",
+  "concreteTabs.tanks": "Reservatórios",
+  "concreteTabs.pieces": "Consolos e furos",
+  "concreteTabs.foundations": "Fundações...",
+  "concreteTabs.columns.none": "O modelo não tem pilar de concreto.",
+  "concreteTabs.beams.none": "O modelo não tem viga de concreto.",
+  "concreteTabs.columns.list": "Pilares, lance a lance",
+  "concreteTabs.beams.list": "Vigas de concreto"
 }

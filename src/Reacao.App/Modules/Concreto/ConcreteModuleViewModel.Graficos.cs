@@ -19,7 +19,7 @@ public sealed record BarOption(BarSet? Bars, string Label)
     public override string ToString() => Label;
 }
 
-// Gráficos da aba Elemento: envoltória do pilar com os esforços e As ao longo da viga, com a troca da armadura ao lado.
+// Gráficos das abas Pilares e Vigas: envoltória do pilar com os esforços e As ao longo da viga, com a troca da armadura ao lado.
 public sealed partial class ConcreteModuleViewModel
 {
     private static readonly double[] ColumnDiameters = [.. BarChoice.Standard.Where(d => d >= 0.010)];

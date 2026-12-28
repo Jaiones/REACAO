@@ -9,7 +9,7 @@ using Reacao.Codes.Concrete.Tanks;
 namespace Reacao.App.Modules.Concreto;
 
 /// <summary>
-/// Aba Escada e reservatório do módulo Concreto: calculadoras avulsas; o lançamento da escada no modelo está em
+/// Abas Escadas e Reservatórios do módulo Concreto: calculadoras avulsas; o lançamento da escada no modelo está em
 /// ConcreteModuleViewModel.EscadaNoModelo.cs. A escada é o vão biapoiado de
 /// <see cref="Stair.Design(IReadOnlyList{StairSegment}, double, double, double, ConcreteDesignParameters, double, double)"/>
 /// (patamares e lance na horizontal); a parede do reservatório é a faixa de 1 m de <see cref="WaterTankWall"/>

@@ -171,7 +171,12 @@ public sealed class ColumnInteractionView : ConcreteChart
 
     public static readonly StyledProperty<bool> AxialProperty = AvaloniaProperty.Register<ColumnInteractionView, bool>(nameof(Axial));
 
-    static ColumnInteractionView() => AffectsRender<ColumnInteractionView>(InteractionProperty, CombinationProperty, AxialProperty);
+    public static readonly StyledProperty<bool> CompactProperty = AvaloniaProperty.Register<ColumnInteractionView, bool>(nameof(Compact));
+
+    static ColumnInteractionView() => AffectsRender<ColumnInteractionView>(InteractionProperty, CombinationProperty, AxialProperty, CompactProperty);
+
+    /// <summary>Miniatura da prumada: só os dois eixos, sem a escala nem a leitura no ponteiro.</summary>
+    public bool Compact { get => GetValue(CompactProperty); set => SetValue(CompactProperty, value); }
 
     public ColumnInteraction? Interaction { get => GetValue(InteractionProperty); set => SetValue(InteractionProperty, value); }
 
@@ -186,7 +191,7 @@ public sealed class ColumnInteractionView : ConcreteChart
     {
         context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
         var points = Interaction?.Points.Where(p => p.Combination == Combination && double.IsFinite(p.My) && double.IsFinite(p.Mz)).ToList() ?? [];
-        if (points.Count == 0 || Bounds.Width < 160 || Bounds.Height < 120)
+        if (points.Count == 0 || !Compact && (Bounds.Width < 160 || Bounds.Height < 120))
             return;
         var worst = points[0];
         if (_cache.Source != Interaction || _cache.Combination != Combination || _cache.Axial != Axial)
@@ -202,25 +207,38 @@ public sealed class ColumnInteractionView : ConcreteChart
         if (xHigh - xLow < 1e-9 || yHigh - yLow < 1e-9)
             return;
         (xLow, xHigh, yLow, yHigh) = (xLow - (Axial ? 0 : 0.05 * (xHigh - xLow)), xHigh + 0.08 * (xHigh - xLow), yLow - 0.05 * (yHigh - yLow), yHigh + 0.05 * (yHigh - yLow));
-        const double left = 52, bottom = 34, top = 20;
-        var (sx, sy) = ((Bounds.Width - left - 10) / (xHigh - xLow), (Bounds.Height - bottom - top) / (yHigh - yLow));
+        var (left, bottom, top, right) = Compact ? (6.0, 6.0, 6.0, 6.0) : (52.0, 34.0, 20.0, 10.0);
+        var (sx, sy) = ((Bounds.Width - left - right) / (xHigh - xLow), (Bounds.Height - bottom - top) / (yHigh - yLow));
         Point P(Point v) => new(left + (v.X - xLow) * sx, top + (yHigh - v.Y) * sy);
 
-        var (dx, dy) = (Step(xHigh - xLow, Math.Clamp((int)(Bounds.Width / 70), 3, 8)), Step(yHigh - yLow, Math.Clamp((int)(Bounds.Height / 45), 3, 8)));
-        for (var x = Math.Ceiling(xLow / dx) * dx; x <= xHigh; x += dx)
+        if (Compact)
         {
-            context.DrawLine(Math.Abs(x) < dx / 2 ? new Pen(Mute, 1) : GridPen, P(new(x, yLow)), P(new(x, yHigh)));
-            ConcreteSectionView.Text(context, Num(Math.Round(x, 6)), P(new(x, yLow)) + new Point(-8, 3), Mute, 10);
+            context.DrawLine(GridPen, P(new(xLow, 0)), P(new(xHigh, 0)));
+            context.DrawLine(GridPen, P(new(0, yLow)), P(new(0, yHigh)));
+            ConcreteSectionView.Text(context, "My", new Point(Bounds.Width - 20, P(default).Y - 14), Mute, 10);
+            ConcreteSectionView.Text(context, "Mz", new Point(P(default).X + 3, 2), Mute, 10);
         }
+        else
+            Scale();
 
-        for (var y = Math.Ceiling(yLow / dy) * dy; y <= yHigh; y += dy)
+        void Scale()
         {
-            context.DrawLine(Math.Abs(y) < dy / 2 ? new Pen(Mute, 1) : GridPen, P(new(xLow, y)), P(new(xHigh, y)));
-            ConcreteSectionView.Text(context, Num(Math.Round(y, 6)), new Point(4, P(new(0, y)).Y - 7), Mute, 10);
-        }
+            var (dx, dy) = (Step(xHigh - xLow, Math.Clamp((int)(Bounds.Width / 70), 3, 8)), Step(yHigh - yLow, Math.Clamp((int)(Bounds.Height / 45), 3, 8)));
+            for (var x = Math.Ceiling(xLow / dx) * dx; x <= xHigh; x += dx)
+            {
+                context.DrawLine(Math.Abs(x) < dx / 2 ? new Pen(Mute, 1) : GridPen, P(new(x, yLow)), P(new(x, yHigh)));
+                ConcreteSectionView.Text(context, Num(Math.Round(x, 6)), P(new(x, yLow)) + new Point(-8, 3), Mute, 10);
+            }
 
-        ConcreteSectionView.Text(context, T(Axial ? "concreteCharts.axis.n" : "concreteCharts.axis.mz"), new Point(4, 2), Ink, 11);
-        ConcreteSectionView.Text(context, T(Axial ? "concreteCharts.axis.m" : "concreteCharts.axis.my"), new Point(Bounds.Width - (Axial ? 62 : 70), Bounds.Height - 16), Ink, 11);
+            for (var y = Math.Ceiling(yLow / dy) * dy; y <= yHigh; y += dy)
+            {
+                context.DrawLine(Math.Abs(y) < dy / 2 ? new Pen(Mute, 1) : GridPen, P(new(xLow, y)), P(new(xHigh, y)));
+                ConcreteSectionView.Text(context, Num(Math.Round(y, 6)), new Point(4, P(new(0, y)).Y - 7), Mute, 10);
+            }
+
+            ConcreteSectionView.Text(context, T(Axial ? "concreteCharts.axis.n" : "concreteCharts.axis.mz"), new Point(4, 2), Ink, 11);
+            ConcreteSectionView.Text(context, T(Axial ? "concreteCharts.axis.m" : "concreteCharts.axis.my"), new Point(Bounds.Width - (Axial ? 62 : 70), Bounds.Height - 16), Ink, 11);
+        }
 
         var line = ThemeBrush("R.DiagramLine", Brushes.SteelBlue);
         Polyline(context, new Pen(line, 2), curve.Select(P), new SolidColorBrush((line as ISolidColorBrush)?.Color ?? Colors.SteelBlue, 0.12));
@@ -234,10 +252,10 @@ public sealed class ColumnInteractionView : ConcreteChart
             if (p.Minimum)
                 context.DrawEllipse(null, new Pen(brush, 1.6), P(Value(p)), 4, 4);
             else
-                context.DrawEllipse(brush, ring, P(Value(p)), 6, 6);
+                context.DrawEllipse(brush, ring, P(Value(p)), Compact ? 5 : 6, Compact ? 5 : 6);
         }
 
-        if (Pointer is { } at && shown.MinBy(p => Point.Distance(P(Value(p)), at)) is { } near && Point.Distance(P(Value(near)), at) < 16)
+        if (!Compact && Pointer is { } at && shown.MinBy(p => Point.Distance(P(Value(p)), at)) is { } near && Point.Distance(P(Value(near)), at) < 16)
             Readout(context, at, Localizer.Instance.Format(near.Minimum ? "concreteCharts.readout.minimum" : "concreteCharts.readout.column",
                 near.Combination, Num(near.Nd), Num(near.My), Num(near.Mz), Num(near.Utilization * 100, "0.#")));
     }

@@ -16,11 +16,15 @@ public sealed record ColumnJoint(double Lap, int Continuing, int Ending, int Sta
 /// <param name="From">Face esquerda na vista (coordenada ao longo de <see cref="ColumnStackDetail.Along"/>), m.</param>
 /// <param name="To">Face direita na vista, m.</param>
 /// <param name="Edited">Barras longitudinais gravadas à mão.</param>
-/// <param name="Utilization">Maior esforço contra a envoltória da seção com as barras adotadas; NaN sem envoltória.</param>
+/// <param name="Interaction">Envoltória da seção com as barras adotadas e os esforços; nula quando não sai.</param>
 /// <param name="MinimumSteel">As mínima de 17.3.5.3.1, m²; NaN sem ela na verificação.</param>
 /// <param name="Joint">Emenda com o lance de cima; nula no último.</param>
 public sealed record ColumnLift(int MemberId, double Bottom, double Top, double From, double To, ConcreteColumnDetail? Detail, bool Edited,
-    double Utilization, double MinimumSteel, IReadOnlyList<RebarPlacement> Bars, ColumnJoint? Joint);
+    ColumnInteraction? Interaction, double MinimumSteel, IReadOnlyList<RebarPlacement> Bars, ColumnJoint? Joint)
+{
+    /// <summary>Maior esforço contra a envoltória; NaN sem ela.</summary>
+    public double Utilization => Interaction?.Points is [var worst, ..] ? worst.Utilization : double.NaN;
+}
 
 /// <summary>Prumada detalhada, de baixo para cima, vista de frente para a maior face do lance mais baixo.</summary>
 /// <param name="Along">Direção horizontal da vista (unitária).</param>
@@ -64,7 +68,7 @@ public sealed partial class ConcreteMemberDesigner
             var (m, frame) = x;
             var (low, high) = (Math.Min(m.Start.Z, m.End.Z), Math.Max(m.Start.Z, m.End.Z));
             if (frame is not { Detail: var d })
-                return new ColumnLift(m.Id, low, high, double.NaN, double.NaN, null, false, double.NaN, double.NaN, [], null);
+                return new ColumnLift(m.Id, low, high, double.NaN, double.NaN, null, false, null, double.NaN, [], null);
             var middle = Vector3.Dot(frame.At(frame.Bottom, d.Width / 2, d.Height / 2), along);
             var half = d.Circle ? d.Width / 2 : new[] { (0.0, 0.0), (d.Width, 0.0) }
                 .Max(c => Math.Abs(Vector3.Dot(frame.At(frame.Bottom, c.Item1, c.Item2), along) - middle));
@@ -75,7 +79,7 @@ public sealed partial class ConcreteMemberDesigner
             var joint = d.Lap > 0 ? new ColumnJoint(d.Lap, main.Count(r => r.Points.Count > 2), main.Count(r => r.Points.Count <= 2),
                 starters.Count, starters.Select(r => r.Diameter).FirstOrDefault()) : null;
             return new ColumnLift(m.Id, low, high, middle - half, middle + half, d, model.Reinforcements.Any(r => r.Member == m.Id && r.Longitudinal is not null),
-                InteractionOf(model, m.Id, d)?.Points is [var worst, ..] ? worst.Utilization : double.NaN,
+                InteractionOf(model, m.Id, d),
                 (d.Check.Trail.Symbols.FirstOrDefault(s => s.Name == "As,mín")?.Value ?? double.NaN) / 1e4, bars, joint);
         }).ToList();
 

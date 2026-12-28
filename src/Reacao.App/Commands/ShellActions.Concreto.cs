@@ -9,9 +9,9 @@ public partial interface IShellActions
     /// <summary>Abre a janela das configurações do concreto, separadas das do aço.</summary>
     void OpenConcreteSettings() { }
 
-    /// <summary>Abre o módulo Concreto na aba Elemento com a barra selecionada (ou a primeira de concreto).</summary>
+    /// <summary>Abre o módulo Concreto na aba Pilares ou Vigas com a barra selecionada (ou a primeira de concreto).</summary>
     void OpenConcreteModule() { }
 
-    /// <summary>Abre o módulo Concreto na aba Elemento com a barra dada (duplo clique na tela de verificação).</summary>
+    /// <summary>Abre o módulo Concreto na aba Pilares ou Vigas com a barra dada (duplo clique na tela de verificação).</summary>
     void OpenConcreteElement(int memberId) { }
 }

@@ -78,7 +78,7 @@ public sealed class ConcreteSheetTests : IDisposable
 
         vm.OpenElement!(3);
 
-        Assert.Equal(0, _s.Vm.ConcreteModule!.TabIndex);
+        Assert.Equal(_s.Vm.ConcreteModule!.SelectedMember!.IsColumn ? 0 : 1, _s.Vm.ConcreteModule!.TabIndex);
         Assert.Equal(3, _s.Vm.ConcreteModule.SelectedMember!.Id);
     }
 }
