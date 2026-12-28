@@ -6,8 +6,8 @@ using static Reacao.Revit.RebarSheet;
 namespace Reacao.Revit;
 
 /// <summary>
-/// Folha das lajes de um pavimento (ADR 0180, 10.1f), no arranjo das pranchas do João, em 1:50: uma planta com a armadura inferior
-/// e outra com a superior, só com a barra do meio de cada conjunto, com as barras numeradas em sequência, a relação e o resumo do aço. As plantas são do Revit, com filtro pela
+/// Folha das lajes de um pavimento (ADR 0180, 10.1f), no arranjo das pranchas do João, em 1:50: uma planta com a armação positiva (de baixo)
+/// e outra com a negativa (de cima), só com a barra do meio de cada conjunto, com as barras numeradas em sequência, a relação e o resumo do aço. As plantas são do Revit, com filtro pela
 /// partição do vergalhão, e não montagem: assim a barra ou a laje que chega depois também aparece.
 /// </summary>
 public static class SlabSheet
@@ -160,7 +160,7 @@ public static class SlabSheet
         var corners = floors.SelectMany(OutlineOf).ToList();
         var middle = Middle(corners);
         bool IsTop(Rebar r) => Height(r) > Middle(OutlineOf((Floor)doc.GetElement(r.GetHostId()))).Z;
-        var faces = new[] { (Top: false, Title: "Armadura inferior"), (Top: true, Title: "Armadura superior") }
+        var faces = new[] { (Top: false, Title: "Armação positiva"), (Top: true, Title: "Armação negativa") }
             .Select(f => (f.Top, f.Title, Bars: rebars.Where(r => IsTop(r) == f.Top).ToList())).Where(f => f.Bars.Count > 0).ToList();
         var (tag, slabTag, details) = (TagType(doc, "malha", warnings), SlabTag(doc, warnings), DetailType(doc, warnings));
 
