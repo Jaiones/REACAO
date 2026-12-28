@@ -241,7 +241,14 @@ public static class LocationSheet
         var folder = Directory.CreateTempSubdirectory("reacao");
         try
         {
-            Do(family, "Categoria da etiqueta", () => family.OwnerFamily.FamilyCategory = Category.GetCategory(family, BuiltInCategory.OST_StructuralFoundationTags));
+            using var texts = new FilteredElementCollector(family);
+            var labels = texts.OfClass(typeof(TextElement)).ToLookup(t => family.GetElement(t.GetTypeId()).get_Parameter(BuiltInParameter.TEXT_SIZE)?.AsDouble() ?? 0, t => t.Id);
+            Do(family, "Categoria da etiqueta", () =>
+            {
+                family.OwnerFamily.FamilyCategory = Category.GetCategory(family, BuiltInCategory.OST_StructuralFoundationTags);
+                // A linha de letra menor é a seção do pilar, que a fundação não tem e sairia como "?".
+                family.Delete([.. labels.OrderByDescending(l => l.Key).Skip(1).SelectMany(l => l)]);
+            });
             var file = Path.Combine(folder.FullName, OwnTag + ".rfa");
             using var options = new SaveAsOptions { OverwriteExistingFile = true };
             family.SaveAs(file, options);
