@@ -27,6 +27,22 @@ public class RevitFormLabelsTests
     }
 
     [Fact]
+    public void Labels_of_footings_stay_outside_them_and_clear_of_axes_and_measures()
+    {
+        // Sapatas de 46 x 40 mm em 1:50, com os eixos pelo meio, 12 mm entre as duas filas e as cotas embaixo e à esquerda de cada uma.
+        List<RevitSheetArea> footings = [.. from x in new[] { 0.0, 90 } from y in new[] { 0.0, 52, 150 } select new RevitSheetArea(x, y, 46, 40)];
+        List<RevitSheetArea> lines = [.. footings.SelectMany(f => new RevitSheetArea[] { new(f.X, f.Y - 6, f.Width, 6), new(f.X - 8, f.Y, 6, f.Height) }),
+            .. new[] { 23.0, 113 }.Select(x => new RevitSheetArea(x - 0.5, -30, 1, 260)), .. new[] { 20.0, 72, 170 }.Select(y => new RevitSheetArea(-30, y - 0.5, 200, 1))];
+        List<RevitFormLabel> labels = [.. footings.SelectMany(f => new[] { OfFooting(16, 3, f), OfFooting(6, 3, f) })];
+
+        var boxes = Place(labels, footings, lines).Zip(labels, (at, l) => new RevitSheetArea(at.X - l.Width / 2, at.Y - l.Height / 2, l.Width, l.Height)).ToList();
+
+        Assert.DoesNotContain(boxes, b => footings.Concat(lines).Any(p => RevitSheetLayout.Touches(b, p, 0)));
+        Assert.DoesNotContain(boxes, b => boxes.Any(o => o != b && RevitSheetLayout.Touches(b, o, 0)));
+        Assert.All(boxes.Select((b, i) => (b, footings[i / 2])), p => Assert.True(RevitSheetLayout.Touches(p.b, p.Item2, 10.1)));
+    }
+
+    [Fact]
     public void Strip_of_an_inclined_beam_leaves_the_corner_of_its_rectangle_free()
     {
         var strip = Strip((0, 0), (60, 60), 3).ToList();

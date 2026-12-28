@@ -215,6 +215,33 @@ public class RevitRebarsTests
     }
 
     [Fact]
+    public void Foundation_takes_the_service_loads_of_its_column()
+    {
+        // Estática do pilar de 6 m: V = 5 kN, M na base = 20 + 5 × 6 kN·m e N = 2 × 300 kN + peso; o vento ao contrário tira 10 kN e inverte o V.
+        var source = Column();
+        var wind = new LoadCase("W");
+        wind.Add(new NodalLoad(source.GetNode(3), Fx: -8, Fy: 2, Fz: 10));
+        source.AddLoadCase(wind);
+        source.AddCombination(new LoadCombination("ELS 1", [(source.LoadCases[0], 1.0)]) { Kind = CombinationKind.ServiceRare });
+        source.AddCombination(new LoadCombination("ELS 2", [(source.LoadCases[0], 1.0), (wind, 1.0)]) { Kind = CombinationKind.ServiceRare });
+        source.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(1, 0.3, 0.3)], 2.0, 1.5, 0.5, 0.05, 25_000)];
+        var document = ModelBridge.FromModel(source);
+        var model = ModelBridge.ToModel(document);
+        var set = AnalysisRunner.Run(document, 1, TestContext.Current.CancellationToken);
+        var package = RevitPackage.FromJson(RevitRebars.AddTo(RevitExchange.Export(model).Package, model, new ResultDesignForces(set), set).ToJson());
+
+        var loads = Assert.Single(package.Slabs).Loads!;
+        var weight = 0.3 * 0.3 * 6 * source.Members.First().Material.UnitWeight;
+        Assert.Equal(10, loads.NMax - loads.NMin, 6);
+        Assert.Equal(600 + weight, loads.NMax, 1);
+        Assert.Equal((5.0, -3.0, 2.0, 0.0), (Math.Round(loads.FxMax, 6), Math.Round(loads.FxMin, 6), Math.Round(loads.FyMax, 6), Math.Round(loads.FyMin, 6)));
+        Assert.Equal((50.0, 0.0, 0.0, -12.0), (Math.Round(loads.MyMax, 6), Math.Round(loads.MyMin, 6), Math.Round(loads.MxMax, 6), Math.Round(loads.MxMin, 6)));
+
+        // Sem os resultados, a fundação vai sem os esforços.
+        Assert.Null(Assert.Single(RevitRebars.AddTo(RevitExchange.Export(model).Package, model, null).Slabs).Loads);
+    }
+
+    [Fact]
     public void Pile_cap_goes_with_the_pile_tops_under_it()
     {
         var model = new StructuralModel();

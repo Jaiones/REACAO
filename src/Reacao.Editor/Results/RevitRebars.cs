@@ -2,6 +2,7 @@ using Reacao.Codes.Concrete;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using Reacao.Interop.Revit;
+using Reacao.Solver;
 
 namespace Reacao.Editor.Results;
 
@@ -17,7 +18,7 @@ public static class RevitRebars
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentNullException.ThrowIfNull(model);
-        package = Slabs(Foundations(package, model, forces), model, results);
+        package = Slabs(Foundations(package, model, forces, results), model, results);
         var concrete = model.Members.Where(m => ConcreteMemberDesigner.IsConcrete(m.Material)).ToList();
         if (concrete.Count == 0)
             return package;
@@ -155,10 +156,12 @@ public static class RevitRebars
     }
 
     /// <summary>Sem resultados as malhas adotadas vão do mesmo jeito; só as esperas dependem da armadura calculada do pilar.</summary>
-    private static RevitPackage Foundations(RevitPackage package, StructuralModel model, IDesignForces? forces)
+    private static RevitPackage Foundations(RevitPackage package, StructuralModel model, IDesignForces? forces, ResultSet? results)
     {
+        var loads = LoadsAt(results);
         var slabs = package.Slabs.Select(s => s.Foundation && model.Foundations.Any(f => f.Id == s.Number && f.Bars is { Count: > 0 }) && ConcreteMemberDesigner.FoundationRebars(model, s.Number, forces) is { } found
-            ? s with { Rebars = found.Bars.Select(b => RebarOf(s.Number, b)).ToList() } : s).ToList();
+            ? s with { Rebars = found.Bars.Select(b => RebarOf(s.Number, b)).ToList() } : s)
+            .Select(s => s.Foundation && model.Foundations.FirstOrDefault(f => f.Id == s.Number) is { Columns: [var column] } ? s with { Loads = loads(column.Node) } : s).ToList();
         var without = slabs.Where(s => s is { Foundation: true, Rebars.Count: 0 }).Select(s => s.Number).ToList();
         return package with
         {
@@ -166,6 +169,17 @@ public static class RevitRebars
             Warnings = without.Count == 0 ? package.Warnings
                 : [.. package.Warnings, $"Fundações sem armadura adotada, só com o concreto no pacote: {string.Join(", ", without)}."],
         };
+    }
+
+    /// <summary>O que o pilar aplica na fundação do nó nas combinações de serviço: o oposto da reação.</summary>
+    private static Func<int, RevitFoundationLoads?> LoadsAt(ResultSet? results)
+    {
+        if (results is not { HasResults: true, Model: { } model })
+            return _ => null;
+        var service = new ResultDesignForces(results).Combinations.Where(c => !c.Ultimate).Select(c => c.Name).ToHashSet();
+        var states = results.States.Where(s => s.Kind == ResultKind.Combination && service.Contains(s.Name)).Select(s => s.State).OfType<IResultState>().ToList();
+        return node => model.Supports.Any(s => s.Node.Id == node)
+            ? RevitFoundationLoads.Of(states.ConvertAll(s => s.Reaction(node)).ConvertAll(r => (r.Fz, -r.Mx, -r.My, -r.Fx, -r.Fy))) : null;
     }
 
     /// <summary>

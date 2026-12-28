@@ -147,7 +147,7 @@ internal static class PieceSheets
 
     /// <summary>
     /// Para quem chama sem seleção, com uma peça e o número da folha, como a ponte do SardoAddin: "12: 38, 39" põe também as peças 38 e
-    /// 39 na folha 12, "12: forma" faz a planta de forma do pavimento da peça, e "12: aço", as folhas da estrutura metálica.
+    /// 39 na folha 12, "12: forma" faz a planta de forma do pavimento da peça, "12: locação", a de locação das fundações, e "12: aço", as folhas da estrutura metálica.
     /// </summary>
     internal static (ViewSheet Sheet, IReadOnlyList<string> Warnings) CreateOne(Document doc, Kind kind, int bar, string number, string titleBlock)
     {
@@ -157,6 +157,9 @@ internal static class PieceSheets
             var level = kind.Find(doc, bar) is { } piece ? FormSheet.LevelOf(piece) : null;
             return FormSheet.Create(doc, level ?? throw new InvalidOperationException($"{kind.One} {bar} não está num pavimento."), own, titleBlock);
         }
+
+        if (parts is [var place, "locação"])
+            return LocationSheet.Create(doc, place, titleBlock);
 
         if (parts is [var first, "aço"])
         {

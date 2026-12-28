@@ -813,7 +813,7 @@ public static class FormSheet
     }
 
     /// <summary>Põe na marca do Revit o nome das folhas de armação (V7, P3); a que o projetista já deu fica.</summary>
-    private static void Name(List<FamilyInstance> bars, string code)
+    internal static void Name(List<FamilyInstance> bars, string code)
     {
         foreach (var bar in bars)
         {
