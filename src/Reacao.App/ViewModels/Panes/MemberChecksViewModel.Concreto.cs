@@ -121,7 +121,8 @@ public sealed partial class MemberChecksViewModel
             else
             {
                 BeamRows.Add(new ConcreteBeamRow(row.Member, row.Section, F(row, "FLEXAO", "Md"), F(row, "FLEXAO", "As"),
-                    BeamBars(model, member, Sym(row.Result, "FLEXAO", "As"), Sym(row.Result, "FLEXAO", "b")), F(row, "CORTANTE", "VSd"), F(row, "CORTANTE", "Asw/s"), F(row, "TORCAO", "TSd"), row.Utilization,
+                    BeamBars(model, member, Sym(row.Result, "FLEXAO", "As"), Sym(row.Result, "FLEXAO", "b"),
+                        row.Result.Checks.FirstOrDefault(c => c.Id == "FLEXAO")?.Forces is { My: < 0 }), F(row, "CORTANTE", "VSd"), F(row, "CORTANTE", "Asw/s"), F(row, "TORCAO", "TSd"), row.Utilization,
                     row.Combination, row.Status, row));
             }
 
@@ -164,7 +165,7 @@ public sealed partial class MemberChecksViewModel
     }
 
     /// <summary>Barras da viga para a As da trilha (cm²) na largura b, pelo <see cref="BarChoice"/>.</summary>
-    private string BeamBars(StructuralModel model, Member member, double? asCm2, double? width)
+    private string BeamBars(StructuralModel model, Member member, double? asCm2, double? width, bool top)
     {
         if (asCm2 is not { } a || !double.IsFinite(a) || width is not { } b)
             return "";
@@ -172,7 +173,7 @@ public sealed partial class MemberChecksViewModel
         {
             var criteria = ConcreteCriteria.For(model, member);
             var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
-            var bars = BarChoice.ForArea(a * 1e-4, b, cover, criteria.StirrupDiameter, criteria.Aggregate, BeamBar?.Value is > 0 and var d ? [d] : criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars);
+            var bars = BarChoice.ForArea(a * 1e-4, b, cover, criteria.StirrupDiameter, criteria.Aggregate, BeamBar?.Value is > 0 and var d ? [d] : criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars, top ? criteria.VibratorGap : 0);
             return Bars(bars.Count, bars.Diameter, bars.Area, bars.Layers);
         }
         catch (Exception e) when (e is ArgumentException or FormatException)

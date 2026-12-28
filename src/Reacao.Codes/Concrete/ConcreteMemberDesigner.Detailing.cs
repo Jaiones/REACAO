@@ -32,6 +32,9 @@ public sealed record ConcreteBeamDetail(double Width, double Height, double Cove
 
     /// <summary>Diâmetro máximo do agregado do critério da viga, m.</summary>
     public double Aggregate { get; init; } = 0.019;
+
+    /// <summary>Folga para o vibrador entre as barras de cima (critério), m.</summary>
+    public double VibratorGap { get; init; }
 }
 
 public sealed partial class ConcreteMemberDesigner
@@ -118,12 +121,12 @@ public sealed partial class ConcreteMemberDesigner
         // Momento da combinação frequente por face, para as barras atenderem também a abertura de fissuras (como a verificação).
         var frequent = model.Combinations.Where(c => c.Kind == CombinationKind.ServiceFrequent
             && forces.Combinations.Any(f => !f.Ultimate && f.Name == c.Name)).SelectMany(fc => forces.Stations(m.Id, fc.Name)).ToList();
-        var limit = Beams.BeamCracking.Limit(criteria.Exposure);
+        var limit = criteria.CrackWidthLimit;
 
         // As de cada face pela flexão com a normal e a mesa, como na verificação, com os centros reais das barras: a tração de um
         // sinal e a compressão do outro. Os esforços que governam saem uma vez, com o d de uma barra de 20 mm.
         var flange = FlangeOf(m);
-        double Edge(AdoptedBars bars) => BeamDetailing.FaceEdge(bars, b, cover, phiT, criteria.Aggregate) + Math.Max(cross.Bottom, cross.Top);
+        double Edge(AdoptedBars bars, bool low) => BeamDetailing.FaceEdge(bars, b, cover, phiT, criteria.Aggregate, low ? 0 : criteria.VibratorGap) + Math.Max(cross.Bottom, cross.Top);
         var nominal = h - d;
         double Need(SectionForces f, bool low, double bottomEdge, double topEdge) =>
             BeamBend(f, b, h, flange, bottomEdge, topEdge, concrete) is var r && f.My >= 0 == low ? r.As : r.AsCompression;
@@ -138,14 +141,15 @@ public sealed partial class ConcreteMemberDesigner
         // Escolha com d de uma barra de 20 mm e de novo com o centro das barras achadas, até elas cobrirem a As do próprio d.
         AdoptedBars Choose(SectionForces[] governing, bool low)
         {
+            var vibrator = low ? 0 : criteria.VibratorGap;
             var ms = frequent.Count > 0 ? frequent.Max(f => (low ? 1 : -1) * f.My) : 0;
             AdoptedBars For(double at)
             {
                 var steel = torsion.Face + governing.Max(f => low ? Need(f, low, at, nominal) : Need(f, low, nominal, at));
-                var c = BarChoice.ForArea(steel, b, cover, phiT, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars);
+                var c = BarChoice.ForArea(steel, b, cover, phiT, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars, vibrator);
                 var edge = cover + phiT + c.Diameter / 2;
                 if (ms > 0 && CrackWidth(c, ms, b, b, h, h - at, edge, concrete) > limit
-                    && CrackBars(steel, ms, b, b, h, h - at, edge, cover, criteria, concrete, limit) is { } better)
+                    && CrackBars(steel, ms, b, b, h, h - at, edge, cover, criteria, concrete, limit, vibrator) is { } better)
                     c = better;
                 return new AdoptedBars(Math.Max(2, c.Count), c.Diameter);
             }
@@ -153,7 +157,7 @@ public sealed partial class ConcreteMemberDesigner
             var bars = For(nominal);
             for (var i = 0; i < 6; i++)
             {
-                var next = For(Edge(bars));
+                var next = For(Edge(bars, low));
                 if (next == bars || next.Area < bars.Area - 1e-12)
                     break;
                 bars = next;
@@ -167,11 +171,11 @@ public sealed partial class ConcreteMemberDesigner
         (AdoptedBars Bottom, AdoptedBars? Top, SectionForces Worst, double U) ForOblique(AdoptedBars low, AdoptedBars? up, bool growLow, bool growUp)
         {
             RectangularColumnSection Placed(AdoptedBars x, AdoptedBars? y) =>
-                ObliqueSection(b, h, cover, phiT, Math.Max(cross.Bottom, cross.Top), criteria.Aggregate, x, y, torsion, concrete);
+                ObliqueSection(b, h, cover, phiT, Math.Max(cross.Bottom, cross.Top), criteria.Aggregate, x, y, torsion, concrete, criteria.VibratorGap);
             static double Used(RectangularColumnSection section, SectionForces f) => section.Utilization(-f.N, f.My, f.Mz);
-            AdoptedBars Next(double area)
+            AdoptedBars Next(double area, double vibrator)
             {
-                var c = BarChoice.ForArea(area * (1 + 1e-6), b, cover, phiT, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars);
+                var c = BarChoice.ForArea(area * (1 + 1e-6), b, cover, phiT, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars, vibrator);
                 return new AdoptedBars(c.Count, c.Diameter);
             }
 
@@ -196,8 +200,8 @@ public sealed partial class ConcreteMemberDesigner
                 do
                 {
                     var tries = new List<(AdoptedBars X, AdoptedBars? Y)>();
-                    if (growLow) tries.Add((Next(x.Area), y));
-                    if (growUp) tries.Add((x, Next(y?.Area ?? 0)));
+                    if (growLow) tries.Add((Next(x.Area, 0), y));
+                    if (growUp) tries.Add((x, Next(y?.Area ?? 0, criteria.VibratorGap)));
                     var best = tries.Select(t => (t.X, t.Y, U: hard.Max(f => Used(Placed(t.X, t.Y), f)))).MinBy(t => t.U);
                     if (best.X.Area + (best.Y?.Area ?? 0) > 0.04 * b * h)
                     {
@@ -222,7 +226,7 @@ public sealed partial class ConcreteMemberDesigner
                 : criteria.HangerDiameter is null ? null : constructive;
             if (flange is null && all.Max(f => Math.Abs(f.Mz)) > 0.05 * Math.Max(all.Max(f => Math.Abs(f.My)), 1e-9))
                 (bottom, top, oblique) = ForOblique(bottom, top, autoBottom, autoTop) is var o ? (o.Bottom, o.Top, (o.Worst, o.U)) : default;
-            var (bottomEdge, topEdge) = (Edge(bottom), Edge(top ?? constructive));
+            var (bottomEdge, topEdge) = (Edge(bottom, true), Edge(top ?? constructive, false));
             var needs = (below.Max(f => Need(f, true, bottomEdge, topEdge)), above.Max(f => Need(f, false, bottomEdge, topEdge)));
             // Estribos só entre as faces dos pilares: dentro do nó quem cinta é o estribo do pilar, e o da viga bateria nas barras dele.
             var faces = (Start: Math.Max(0, ColumnFace(model, m, m.Start)), End: Math.Max(0, ColumnFace(model, m, m.End)));
@@ -231,7 +235,7 @@ public sealed partial class ConcreteMemberDesigner
             var detailed = BeamDetailing.Detail(m.Length, b, h, cover, envelope, bottom, top, stirrups, concrete,
                     EndSupportOf(model, m, m.Start, forces), EndSupportOf(model, m, m.End, forces), cross.Bottom, cross.Top, criteria.Aggregate, criteria.StrutAngle,
                     // A folga nunca fica menor que dois arredondamentos: as duas pontas ainda se estendem (BeamRebars).
-                    criteria.SplitNegatives is { } gap ? Math.Max(gap, 2 * criteria.BarLengthStep) : null, criteria.FullBottomBars, torsion, needs, criteria.MaxLayers);
+                    criteria.SplitNegatives is { } gap ? Math.Max(gap, 2 * criteria.BarLengthStep) : null, criteria.FullBottomBars, torsion, needs, criteria.MaxLayers, criteria.VibratorGap);
             if (faces != default)
             {
                 // Entre dois pilares, o que sobra nas pontas não passa de um passo: o primeiro estribo fica a até s/2 da face. Na ponta sem pilar ele guarda o cobrimento.
@@ -240,7 +244,7 @@ public sealed partial class ConcreteMemberDesigner
                     ? Math.Max(1, (int)Math.Ceiling(clear / stirrups.Spacing - 1e-9))
                     : (int)Math.Floor((clear - 2 * cover) / stirrups.Spacing + 1e-9) + 1 };
             }
-            return new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups, detailed) { Faces = faces, Torsion = torsion, StirrupSpacing = criteria.StirrupSpacing, SingleBand = criteria.StirrupSingleBand, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate, Oblique = oblique };
+            return new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups, detailed) { Faces = faces, Torsion = torsion, StirrupSpacing = criteria.StirrupSpacing, SingleBand = criteria.StirrupSingleBand, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate, VibratorGap = criteria.VibratorGap, Oblique = oblique };
         }
         catch (ArgumentException)
         {

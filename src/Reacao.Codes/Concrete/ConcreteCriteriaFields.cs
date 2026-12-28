@@ -96,6 +96,12 @@ public static class ConcreteCriteriaKeys
     /// <summary>φ dos dois porta-estribos da viga sem momento negativo em m, de 0,005 a 0,016; ausente = 0,008.</summary>
     public const string HangerDiameter = "concrete.beam.hangerDiameter";
 
+    /// <summary>Folga livre para o vibrador entre as barras de cima da viga em m, de 0,03 a 0,15; ausente = só o espaçamento de 18.3.2.2.</summary>
+    public const string VibratorGap = "concrete.beam.vibratorGap";
+
+    /// <summary>Limite de abertura de fissura em mm, de 0,05 a 0,4; vale o menor entre ele e o da Tabela 13.4; ausente = o da tabela.</summary>
+    public const string CrackLimit = "concrete.crackLimit";
+
     /// <summary>"true" = barras automáticas da viga em menor número, mais grossas; ausente = a menor área de aço. As camadas do critério vêm antes.</summary>
     public const string BeamFewestBars = "concrete.beam.fewestBars";
 

@@ -135,6 +135,56 @@ public sealed class BarPreferenceTests
         Assert.Equal([(0.0, 6.0, after.Stirrups.Spacing)], ConcreteMemberDesigner.StirrupBands(after, 6, concrete));
     }
 
+    [Fact]
+    public void Top_bars_leave_the_gap_for_the_vibrator()
+    {
+        // 30 cm, cobrimento 3 e estribo φ5: livre 23 cm. φ16 com vão de 1,2·19 = 2,28 cm: 6 por camada (6·1,6 + 5·2,28 = 21,0). Com 6 cm
+        // para o vibrador, 5 (5·1,6 + 3·2,28 + 6 = 20,8; com 6 daria 24,7).
+        Assert.Equal((6, 5), (BarChoice.PerLayer(0.23, 0.016, 0.019), BarChoice.PerLayer(0.23, 0.016, 0.019, 0.06)));
+        Assert.Equal(2, BarChoice.PerLayer(0.06, 0.016, 0.019, 0.06)); // estreita: ficam as dos cantos
+        // Eixos dos cantos a 21,4 cm: três de um lado e duas do outro, a (21,4 − 7,6)/3 = 4,6 cm.
+        Assert.Equal([0, 0.046, 0.092, 0.168, 0.214], Enumerable.Range(0, 5).Select(i => Math.Round(BarChoice.Place(i, 5, 0.214, 0.016, 0.06), 9)));
+        Assert.Equal(0.107, BarChoice.Place(1, 3, 0.214, 0.016, 0.06), 9); // por igual já sobra 9,1 cm
+
+        // As de cima no lugar, com a altura útil da segunda camada; as de baixo não mudam.
+        var (plain, asked) = (Bars(), Bars((ConcreteCriteriaKeys.VibratorGap, "0.06")));
+        Assert.True(Widest(plain) < 0.06 - 1e-6);
+        Assert.True(Widest(asked) >= 0.06 - 1e-6);
+
+        List<(double Y, double Z)> Bars(params (string Key, string Value)[] options)
+        {
+            var (model, _) = Beam(0.30, options);
+            model.Reinforcements = [new MemberReinforcement(1) { Top = new BarSet(6, 0.016), Bottom = new BarSet(4, 0.016) }];
+            var forces = new Forces([new(0, 0, 0, 5, 0, -120, 0), new(3, 0, 0, 0, 0, -110, 0), new(6, 0, 0, -5, 0, -120, 0)]);
+            var detail = ConcreteMemberDesigner.DetailBeam(model, 1, forces, new AdoptedBars(4, 0.016), new AdoptedBars(6, 0.016))!;
+            Assert.Equal(options.Length > 0 ? 0.06 : 0, detail.VibratorGap);
+            Assert.Contains(detail.Result.Checks, k => k.Id == "AS_SUPERIOR" && k.Ok);
+            return [.. ConcreteMemberDesigner.BeamRebars(model, 1, forces)!.Bars.Where(x => x.Kind == RebarKind.Longitudinal && x.Points.Max(p => p.Z) > 0.10)
+                .Select(x => x.Points.MaxBy(p => p.Z)).Select(p => (p.Y, p.Z))];
+        }
+
+        static double Widest(List<(double Y, double Z)> bars)
+        {
+            Assert.Equal(6, bars.Count);
+            var first = bars.Where(p => p.Z > bars.Max(q => q.Z) - 0.01).Select(p => p.Y).Order().ToList();
+            return first.Zip(first.Skip(1), (a, b) => b - a - 0.016).Max();
+        }
+    }
+
+    // Tabela 13.4: 0,4 mm na classe I, 0,3 nas II e III, 0,2 na IV; o do projeto só vale para baixo.
+    [Theory]
+    [InlineData("1", null, 0.4)]
+    [InlineData("1", "0.2", 0.2)]
+    [InlineData("2", "0.4", 0.3)]
+    [InlineData("4", "0.1", 0.1)]
+    public void Crack_limit_is_the_smaller_of_the_code_and_the_project(string exposure, string? typed, double millimetres)
+    {
+        var options = new Dictionary<string, string> { [ConcreteCriteriaKeys.Exposure] = exposure };
+        if (typed is not null)
+            options[ConcreteCriteriaKeys.CrackLimit] = typed;
+        Assert.Equal(millimetres / 1000, ConcreteCriteria.FromOptions(options).CrackWidthLimit, 9);
+    }
+
     private sealed class Forces(SectionForces[] stations) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];

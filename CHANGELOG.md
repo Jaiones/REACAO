@@ -290,6 +290,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Bitola do porta-estribo, bitola e altura mínima da armadura de pele e um só espaçamento de estribos no vão, em Configurações do concreto > Vigas.
 - Vigas de concreto com menos barras, em vez da menor área de aço, em Configurações do concreto > Vigas.
 - Pilar de concreto com a menor área de aço, em vez do menor número de barras, em Configurações do concreto > Pilares. A tabela de verificações e a folha de cálculo do pilar mostram as barras do detalhamento; antes diziam sempre 8, também onde ele punha mais.
+- Folga para o vibrador entre as barras de cima das vigas, em Configurações do concreto > Vigas: menos barras por camada, com o vão no meio da largura e a altura útil das camadas que sobram. O corte da viga na tela passa a desenhar as barras de cima em camadas; antes punha todas numa linha.
+- Limite de abertura de fissura das vigas e lajes, em Configurações do concreto > Flecha e vibração. Vale o menor entre ele e o da NBR 6118, Tabela 13.4.
 - Número mínimo de barras do pilar automático (padrão 8; 4 no retangular, 6 no circular) e barras de fora dos cantos só nas duas faces maiores, em Configurações do concreto > Pilares. O pilar circular passa a sair com mais de 8 barras onde o espaçamento pede.
 - Situação de incêndio do pilar: a resistência usa as barras gravadas ou as do detalhamento, no lugar delas. Antes usava sempre 8 barras com a área que o cálculo pedia.
 - Estribos de 4 ramos ou mais nas vigas de concreto largas, com os estribos de dentro no desenho, na lista de ferros e no Revit, e a largura até a qual bastam 2 ramos em Configurações do concreto > Vigas.

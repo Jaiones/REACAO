@@ -205,6 +205,10 @@
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.slabCritical}" Tag="{l:Tr concreteModule.slabCritical.note}">
               <CheckBox IsChecked="{Binding SlabCriticalSection}" />
             </HeaderedContentControl>
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.cracks}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.crackLimit}" Tag="{l:Tr concreteModule.crackLimit.note}">
+              <TextBox Text="{Binding CrackLimit}" PlaceholderText="{l:Tr concreteModule.byCode}" />
+            </HeaderedContentControl>
             <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.creep}" />
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.longTermAge}" Tag="{l:Tr concreteModule.longTermAge.note}">
               <TextBox Text="{Binding LongTermAge}" PlaceholderText="1" />
@@ -256,6 +260,9 @@
             <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.bars}" />
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.maxLayers}" Tag="{l:Tr concreteModule.maxLayers.note}" IsEnabled="{Binding HasBeamCriteria}">
               <TextBox Text="{Binding MaxLayers}" PlaceholderText="2" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.vibratorGap}" Tag="{l:Tr concreteModule.vibratorGap.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding VibratorGap}" PlaceholderText="{l:Tr concreteModule.byCode}" />
             </HeaderedContentControl>
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.beamFewestBars}" Tag="{l:Tr concreteModule.beamFewestBars.note}" IsEnabled="{Binding HasBeamCriteria}">
               <CheckBox IsChecked="{Binding BeamFewestBars}" />

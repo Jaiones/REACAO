@@ -51,26 +51,31 @@ public sealed class ConcreteSectionView : Control
         if (Detail is { } legs)
             foreach (var (from, to) in Reacao.Codes.Concrete.Detailing.BeamDetailing.InnerLegs(b, cover, legs.Stirrups))
                 context.DrawRectangle(null, stirrupPen, new Rect(P(from, h - s), P(to, s)));
-        void Row(int count, double diameter, double z)
+        void Row(int count, double diameter, double z, double vibrator)
         {
             var free = b - 2 * (cover + stirrup) - diameter;
             for (var i = 0; i < count; i++)
             {
-                var y = cover + stirrup + diameter / 2 + (count == 1 ? free / 2 : free * i / (count - 1));
+                var y = cover + stirrup + diameter / 2 + Reacao.Codes.Concrete.Detailing.BarChoice.Place(i, count, free, diameter, vibrator);
                 context.DrawEllipse(bar, null, P(y, z), Math.Max(2, diameter / 2 * scale), Math.Max(2, diameter / 2 * scale));
             }
         }
 
         if (Detail is { } detail)
         {
-            // Camadas de baixo: o que cabe numa linha com o espaçamento livre de 2 cm, φ ou 1,2·agregado.
-            var phi = detail.Bottom.Diameter;
-            var gap = Math.Max(Math.Max(0.020, phi), 1.2 * detail.Aggregate);
-            var perLayer = Math.Max(2, (int)Math.Floor((b - 2 * (cover + stirrup) + gap) / (phi + gap)));
-            for (int left = detail.Bottom.Count, layer = 0; left > 0; layer++, left -= perLayer)
-                Row(Math.Min(left, perLayer), phi, cover + stirrup + phi / 2 + layer * (phi + gap));
+            // Camadas a partir da face: o que cabe numa linha com o espaçamento livre de 2 cm, φ ou 1,2·agregado.
+            void Face(Reacao.Codes.Concrete.Detailing.AdoptedBars bars, Func<double, double> z, double vibrator)
+            {
+                var phi = bars.Diameter;
+                var gap = Math.Max(Math.Max(0.020, phi), 1.2 * detail.Aggregate);
+                var perLayer = Math.Max(2, Reacao.Codes.Concrete.Detailing.BarChoice.PerLayer(b - 2 * (cover + stirrup), phi, detail.Aggregate, vibrator));
+                for (int left = bars.Count, layer = 0; left > 0; layer++, left -= perLayer)
+                    Row(Math.Min(left, perLayer), phi, z(cover + stirrup + phi / 2 + layer * (phi + gap)), vibrator);
+            }
+
+            Face(detail.Bottom, depth => depth, 0);
             var top = detail.Top ?? new Reacao.Codes.Concrete.Detailing.AdoptedBars(2, 0.008);
-            Row(top.Count, top.Diameter, h - cover - stirrup - top.Diameter / 2);
+            Face(top, depth => h - depth, detail.VibratorGap);
         }
         else if (Column is { } col)
         {

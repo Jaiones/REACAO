@@ -107,7 +107,7 @@ public sealed partial class ConcreteModuleViewModel
         }
 
         var criteria = ConcreteCriteria.For(model, model.GetMember(id));
-        IEnumerable<(AdoptedBars, int)> Sets(string check)
+        IEnumerable<(AdoptedBars, int)> Sets(string check, double vibrator = 0)
         {
             var need = (detail.Result.Checks.FirstOrDefault(c => c.Id == check)?.Required ?? 0) * 1e-4;
             return BarChoice.Standard.SelectMany(phi => new[] { 0, 1 }.Select(more => (More: more, Phi: phi))).Select(x =>
@@ -115,8 +115,8 @@ public sealed partial class ConcreteModuleViewModel
                 try
                 {
                     // Uma barra a mais da mesma bitola: a área pedida sobe até ela.
-                    var least = BarChoice.ForArea(need, detail.Width, detail.Cover, detail.Stirrups.Diameter, criteria.Aggregate, [x.Phi]);
-                    return x.More == 0 ? least : BarChoice.ForArea(least.Area * (1 + 0.5 / least.Count), detail.Width, detail.Cover, detail.Stirrups.Diameter, criteria.Aggregate, [x.Phi]);
+                    var least = BarChoice.ForArea(need, detail.Width, detail.Cover, detail.Stirrups.Diameter, criteria.Aggregate, [x.Phi], vibrator: vibrator);
+                    return x.More == 0 ? least : BarChoice.ForArea(least.Area * (1 + 0.5 / least.Count), detail.Width, detail.Cover, detail.Stirrups.Diameter, criteria.Aggregate, [x.Phi], vibrator: vibrator);
                 }
                 catch (ArgumentException)
                 {
@@ -126,7 +126,7 @@ public sealed partial class ConcreteModuleViewModel
         }
 
         Fill(BottomOptions, Sets("AS_INFERIOR"), detail.Bottom, saved?.Bottom is not null, o => SelectedBottom = o);
-        Fill(TopOptions, Sets("AS_SUPERIOR"), detail.Top ?? new AdoptedBars(2, 0.008), saved?.Top is not null, o => SelectedTop = o);
+        Fill(TopOptions, Sets("AS_SUPERIOR", detail.VibratorGap), detail.Top ?? new AdoptedBars(2, 0.008), saved?.Top is not null, o => SelectedTop = o);
     }
 
     // Lista: a automática primeiro, depois as que cobrem a As da menor área à maior; a gravada que não cobre entra também.

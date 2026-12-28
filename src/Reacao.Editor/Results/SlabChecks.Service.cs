@@ -124,7 +124,7 @@ public static partial class SlabChecks
                     crack = (wk, moment, layer.Diameter);
             }
 
-        return worst with { MaFrequent = crack.Moment, Diameter = crack.Diameter, Wk = crack.Wk, WkLimit = BeamCracking.Limit(criteria.Exposure) };
+        return worst with { MaFrequent = crack.Moment, Diameter = crack.Diameter, Wk = crack.Wk, WkLimit = criteria.CrackWidthLimit };
     }
 
     private const string MissingService = "Faltam as combinações quase permanente e frequente calculadas: gere as combinações de serviço e calcule de novo.";
@@ -266,7 +266,7 @@ public static partial class SlabChecks
                 }
             }
 
-            return worstDeflection with { MaFrequent = mf, Diameter = bar, Wk = wk, WkLimit = BeamCracking.Limit(criteria.Exposure) };
+            return worstDeflection with { MaFrequent = mf, Diameter = bar, Wk = wk, WkLimit = criteria.CrackWidthLimit };
         }
         catch (Exception e) when (e is ArgumentException or KeyNotFoundException or NotSupportedException)
         {
