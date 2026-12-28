@@ -42,8 +42,8 @@ public static class FoundationFigure
         {
             // Posição do pilar nos eixos a e b, a partir do centro (o centro fica a OffsetX/OffsetY do primeiro pilar).
             var (dx, dy) = first is { } p0 && nodeXY(c.Node) is { } p ? (p.X - p0.X, p.Y - p0.Y) : (0, 0);
-            var a = cos * dx + sin * dy - f.OffsetX;
-            var b = -sin * dx + cos * dy - f.OffsetY;
+            var a = cos * (dx - f.OffsetX) + sin * (dy - f.OffsetY);
+            var b = -sin * (dx - f.OffsetX) + cos * (dy - f.OffsetY);
             s.Append($"<rect x=\"{F(cx + (a - c.Ap / 2) * scale)}\" y=\"{F(cy - (b + c.Bp / 2) * scale)}\" width=\"{F(c.Ap * scale)}\" height=\"{F(c.Bp * scale)}\" {column}/>");
         }
 

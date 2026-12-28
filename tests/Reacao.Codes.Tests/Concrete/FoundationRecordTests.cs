@@ -24,7 +24,30 @@ public class FoundationRecordTests
         Assert.Equal(direct.Checks.Select(k => k.Utilization), r.Checks.Where(k => k.Id is not ("COBRIMENTO" or "DIMENSAO_MINIMA")).Select(k => k.Utilization));
         Assert.Equal(0.60 / 2, r.Checks.Single(k => k.Id == "DIMENSAO_MINIMA").Utilization, 9); // ABNT NBR 6122:2019, 7.7.1
         Assert.Equal(0.03 / 0.05, r.Checks.Single(k => k.Id == "COBRIMENTO").Utilization, 9); // CAA II, contato com o solo
-        Assert.Contains(FoundationDesigner.Check(f with { OffsetX = 0.2 }, _ => loads, At).Notes, n => n.Id == "SAPATA_DESLOCADA");
+        Assert.Contains(FoundationDesigner.Check(f with { OffsetX = 0.9 }, _ => loads, At).Notes, n => n.Id == "SAPATA_DESLOCADA"); // o pilar sai da base
+    }
+
+    // Sapata de divisa sem viga alavanca, 1,2 × 1,0 × 0,6 com o pilar 0,3 × 0,3 na borda (e = 0,45 m) e o apoio no centro dela: o solo
+    // vê a carga centrada, (400 + 18)/1,2 = 348,33 kPa. Bielas e tirantes pela sapata centrada com a aba maior dos dois lados,
+    // a' = 1,2 + 2·0,45 = 2,1 m: T = 560·(2,1/1,2)·(2,1 − 0,3)/(8·0,54) = 408,33 kN em a e 560·(1,0 − 0,3)/(8·0,54·…) em b.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(Math.PI / 2)]
+    public void OffCenterFootingKeepsTheSoilCenteredAndStrutsOnTheLongSide(double rotation)
+    {
+        var f = new Foundation(1, FoundationKind.Footing, [new(1, 0.3, 0.3)], 1.2, 1.0, 0.6, 0.05, 30_000)
+        { SoilPressure = 350, Rotation = rotation, OffsetX = 0.45 * Math.Cos(rotation), OffsetY = 0.45 * Math.Sin(rotation) };
+        IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 400), new("ELU", true, 560)];
+        var r = FoundationDesigner.Check(f, _ => loads, At);
+        Assert.Equal((400 + 18) / 1.2 / 350, r.Checks.Single(k => k.Id == "SOLO").Utilization, 9);
+        var strut = r.Checks.Single(k => k.Id == "BIELA_PILAR").Trail.Symbols;
+        Assert.Equal(2.1, strut.Single(s => s.Name == "a'").Value, 9);
+        Assert.Equal(StrutAndTie.TieSteel(560 * (2.1 / 1.2) * 1.8 / (8 * 0.54)) * 1e4, strut.Single(s => s.Name == "As,a").Value, 6);
+        var centered = FoundationDesigner.Check(f with { OffsetX = 0, OffsetY = 0 }, _ => loads, At);
+        Assert.Equal(centered.Checks.Single(k => k.Id == "BIELA_PILAR").Trail.Symbols.Single(s => s.Name == "As,b").Value, strut.Single(s => s.Name == "As,b").Value, 6);
+        Assert.Contains(r.Notes, n => n.Id == "SAPATA_EXCENTRICA" && n.Message.Contains("252 kN·m")); // 560·0,45
+        // h abaixo de (a' − ap)/3 = 0,60: a flexível com o pilar fora do centro não é verificada.
+        Assert.Equal(CheckStatus.NotChecked, FoundationDesigner.Check(f with { H = 0.55 }, _ => loads, At).Status);
     }
 
     // NBR 6118:2023, 7.4.7.2 e Tabela 7.2: elementos em contato com o solo, c,nom = 30/30/40/50 mm nas CAA I a IV (já com Δc = 10 mm).

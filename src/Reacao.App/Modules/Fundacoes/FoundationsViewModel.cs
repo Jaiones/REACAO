@@ -122,6 +122,8 @@ public sealed partial class FoundationsViewModel : ObservableObject
     /// <summary>Sapata piramidal (formato 43): altura na borda h0 e folga do topo; vazio = altura constante.</summary>
     [ObservableProperty] private string _edgeHeight = "";
     [ObservableProperty] private string _topMargin = "";
+    [ObservableProperty] private string _offsetX = "";
+    [ObservableProperty] private string _offsetY = "";
 
     public bool IsPileCap => Kind.Value == FoundationKind.PileCap;
 
@@ -385,6 +387,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         SoilFriction = f.SoilFriction is { } mu ? Num(mu) : "";
         EdgeHeight = f.EdgeHeight is { } h0 ? Num(h0) : "";
         TopMargin = f.TopMargin is { } tm ? Num(tm) : "";
+        (OffsetX, OffsetY) = f.Kind == FoundationKind.Footing && Reacao.Core.Preprocessing.AnalysisModel.IsOffCenter(f) ? (Num(f.OffsetX), Num(f.OffsetY)) : ("", "");
         if (f.Piles is { Count: > 0 } piles)
         {
             Piles = piles.Count.ToString(CultureInfo.InvariantCulture);
@@ -535,6 +538,14 @@ public sealed partial class FoundationsViewModel : ObservableObject
         {
             if (!IsFooting)
                 return f;
+            var (ex, ey) = (Optional(OffsetX, out var b6), Optional(OffsetY, out var b7));
+            if (b6 || b7)
+            {
+                Error = _l["foundations.error.number"];
+                return null;
+            }
+
+            f = f with { OffsetX = ex ?? 0, OffsetY = ey ?? 0 };
             var (h0, margin) = (Optional(EdgeHeight, out var b4), Optional(TopMargin, out var b5));
             if (b4 || b5 || (margin is not null && h0 is null))
             {
@@ -706,7 +717,11 @@ public sealed partial class FoundationsViewModel : ObservableObject
         {
             Ma = l.Ma * cos + l.Mb * sin, Mb = -l.Ma * sin + l.Mb * cos, Ha = l.Ha * cos + l.Hb * sin, Hb = -l.Ha * sin + l.Hb * cos,
         };
-        var first = loads.Select(ToAxes).ToList();
+        // Sapata isolada fora do centro do pilar: a tabela tem os momentos no nó do apoio, e a verificação, os do centro dela.
+        var support = record.Columns[0].Node;
+        FoundationLoad Centered(FoundationLoad l) => Reacao.Editor.Results.FoundationChecks.AtCenter(record, support,
+            _document.Nodes.TryGetValue(support, out var at) ? (at.X, at.Y) : (0, 0), _loadsFrom is null ? null : _results().Model, l.N, l.Ma, l.Mb) is var (ma, mb) ? l with { Ma = ma, Mb = mb } : l;
+        var first = loads.Select(Centered).Select(ToAxes).ToList();
         // Associada: o segundo pilar entra com N, momentos e cortantes de cada combinação do cálculo (antes só com N2 de
         // serviço, o que tirava os momentos dele do solo, contra a segurança). Sem resultado do nó 2, fica o N2 digitado, com nota.
         var fromModel = IsCombined ? SecondColumnLoads(record.Columns[1].Node) : [];

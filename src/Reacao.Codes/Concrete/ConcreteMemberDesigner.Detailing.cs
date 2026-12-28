@@ -21,6 +21,9 @@ public sealed record ConcreteBeamDetail(double Width, double Height, double Cove
     /// <summary>Aço de torção somado ao da cortante e ao da flexão; zero sem torção que conte.</summary>
     public TorsionSteel Torsion { get; init; }
 
+    /// <summary>Da face lateral ao eixo da barra longitudinal do canto usado na torção (c1 de 17.5.1.4.1), m; nulo sem armadura de torção.</summary>
+    public double? TorsionCorner { get; init; }
+
     /// <summary>Do nó à face do pilar em cada ponta, m: os estribos ficam entre as faces. Zero sem pilar.</summary>
     public (double Start, double End) Faces { get; init; }
 
@@ -50,6 +53,28 @@ public sealed partial class ConcreteMemberDesigner
     public static ConcreteBeamDetail? DetailBeam(StructuralModel model, int memberId, IDesignForces forces, AdoptedBars? bottom = null,
         AdoptedBars? top = null, AdoptedStirrups? stirrups = null)
     {
+        // O aço de torção depende de onde fica a barra do canto (c1, 17.5.1.4.1), e a barra e o estribo, do aço de torção: detalha
+        // com um c1 de partida e de novo com o das barras achadas. Da terceira volta em diante c1 só cresce, e o laço fecha.
+        ConcreteBeamDetail? detail = null;
+        double? c1 = null;
+        for (var i = 0; i < 6; i++)
+        {
+            if (DetailWithCorner(model, memberId, forces, bottom, top, stirrups, c1) is not { } next)
+                return detail;
+            detail = next;
+            if (detail.TorsionCorner is not { } used)
+                return detail;
+            var real = detail.Cover + detail.Stirrups.Diameter + Math.Max(detail.Bottom.Diameter, detail.Top?.Diameter ?? 0) / 2;
+            if (Math.Abs(real - used) < 1e-6 || (i >= 2 && real < used))
+                return detail;
+            c1 = real;
+        }
+
+        return detail;
+    }
+
+    private static ConcreteBeamDetail? DetailWithCorner(StructuralModel model, int memberId, IDesignForces forces, AdoptedBars? bottom, AdoptedBars? top, AdoptedStirrups? stirrups, double? corner)
+    {
         var m = model.GetMember(memberId);
         if (model.EffectiveDesign(m).Role == MemberRole.Column || !IsConcrete(m.Material) || Fck(m.Material) is not { } fck || fck is < 20 or > 90)
             return null;
@@ -75,7 +100,8 @@ public sealed partial class ConcreteMemberDesigner
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         var phiT = stirrups?.Diameter ?? criteria.StirrupDiameter;
         TorsionSteel torsion;
-        try { torsion = BeamTwist(m.Length, b, h, FlangeOf(m), cover + 0.015, ultimate.SelectMany(s => s).Max(f => Math.Abs(f.T)), concrete, criteria).Steel; }
+        var c1 = corner ?? cover + phiT + Math.Max(bottom?.Diameter ?? 0.010, top?.Diameter ?? 0) / 2;
+        try { torsion = BeamTwist(m.Length, b, h, FlangeOf(m), c1, ultimate.SelectMany(s => s).Max(f => Math.Abs(f.T)), concrete, criteria).Steel; }
         catch (ArgumentException) { return null; }
         var cross = CrossOffsets(model, m, forces);
         try
@@ -244,7 +270,7 @@ public sealed partial class ConcreteMemberDesigner
                     ? Math.Max(1, (int)Math.Ceiling(clear / stirrups.Spacing - 1e-9))
                     : (int)Math.Floor((clear - 2 * cover) / stirrups.Spacing + 1e-9) + 1 };
             }
-            return new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups, detailed) { Faces = faces, Torsion = torsion, StirrupSpacing = criteria.StirrupSpacing, SingleBand = criteria.StirrupSingleBand, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate, VibratorGap = criteria.VibratorGap, Oblique = oblique };
+            return new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups, detailed) { Faces = faces, Torsion = torsion, TorsionCorner = torsion == default ? null : c1, StirrupSpacing = criteria.StirrupSpacing, SingleBand = criteria.StirrupSingleBand, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate, VibratorGap = criteria.VibratorGap, Oblique = oblique };
         }
         catch (ArgumentException)
         {

@@ -625,7 +625,7 @@ public class ConcreteBeamDetailTests
         }
         else
         {
-            var t = BeamTorsion.Design(0.20, 0.60, 0.045, twist, new ConcreteDesignParameters(30));
+            var t = BeamTorsion.Design(0.20, 0.60, d.Cover + d.Stirrups.Diameter + Math.Max(d.Bottom.Diameter, d.Top!.Diameter) / 2, twist, new ConcreteDesignParameters(30));
             Assert.Equal(t.A90PerS, d.Torsion.A90PerS, 9);
             Assert.Equal(t.Asl, 2 * (d.Torsion.Face + d.Torsion.Side), 9);
             Assert.True(sides.Count >= 2 && sides.Count % 2 == 0);

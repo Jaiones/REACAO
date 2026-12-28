@@ -34,7 +34,7 @@ public sealed record FoundationLoad(string Combination, bool Ultimate, double N,
         : (value, what);
 }
 
-/// <summary>Sapata isolada retangular com pilar centrado. Dimensões em m, σadm em kN/m², fck em MPa.</summary>
+/// <summary>Sapata isolada retangular, com pilar centrado ou, com <see cref="ColumnA"/> e <see cref="ColumnB"/>, fora do centro. Dimensões em m, σadm em kN/m², fck em MPa.</summary>
 /// <param name="Cover">Cobrimento nominal da face inferior, m; d = h − cobrimento − 1 cm (meia barra de 20 mm).</param>
 /// <param name="AllowableSoilPressure">Tensão admissível do solo (serviço), kN/m².</param>
 public sealed record FootingData(double A, double B, double H, double Ap, double Bp, double Cover, double FckMPa, double AllowableSoilPressure)
@@ -50,6 +50,18 @@ public sealed record FootingData(double A, double B, double H, double Ap, double
 
     /// <summary>Coeficiente de atrito base–solo μ = tg δ; nulo = não informado (o deslizamento fica como nota).</summary>
     public double? SoilFriction { get; init; }
+
+    /// <summary>Eixo do pilar a partir do centro da sapata, na direção de a (m); os momentos das cargas são os do centro.</summary>
+    public double ColumnA { get; init; }
+
+    /// <summary>Ver <see cref="ColumnA"/>, na direção de b.</summary>
+    public double ColumnB { get; init; }
+
+    /// <summary>
+    /// Lados da sapata centrada que tem, dos dois lados do pilar, a aba maior desta: bielas, tirantes e rigidez saem dela, com a
+    /// mesma pressão no solo (a favor da segurança na aba menor). Iguais a a e b com o pilar no centro.
+    /// </summary>
+    internal (double A, double B) Mirrored => (A + 2 * Math.Abs(ColumnA), B + 2 * Math.Abs(ColumnB));
 
     /// <summary>
     /// Falso quando o modelo tem sismo: a NBR 6118 (24.2) não admite concreto simples sob sismo, então a face de cima da
@@ -224,8 +236,12 @@ public static partial class FoundationDesigner
         var notes = new List<CriteriaIssue>();
         if (!(f.A > f.Ap && f.B > f.Bp && f.Ap > 0 && f.Bp > 0 && f.D > 0 && f.AllowableSoilPressure > 0 && f.FckMPa is >= 20 and <= 90))
             return new(nodeId, null, [], [new(CriteriaIssueKind.Error, "DADOS_INVALIDOS", "Confira a > ap, b > bp, d > 0, σadm > 0 e fck de 20 a 90 MPa.")]);
-        var flexible = !SpreadFooting.IsRigid(f.A, f.B, f.Ap, f.Bp, f.H);
-        if (flexible)
+        var (aw, bw) = f.Mirrored;
+        var offCenter = aw + bw > f.A + f.B + 1e-9;
+        var flexible = !SpreadFooting.IsRigid(aw, bw, f.Ap, f.Bp, f.H);
+        if (flexible && offCenter)
+            notes.Add(new(CriteriaIssueKind.Error, "SAPATA_FLEXIVEL", "Sapata flexível com o pilar fora do centro (h menor que um terço da maior aba, dobrada): caso não verificado; aumente h até ficar rígida (22.6.1).", Norm with { Item = "22.6.1" }));
+        else if (flexible)
             notes.Add(f.Sloped || loads.Any(l => l.Ultimate && l.N < 0)
                 ? new(CriteriaIssueKind.Error, "SAPATA_FLEXIVEL", $"Sapata flexível (h < (a − ap)/3) {(f.Sloped ? "piramidal" : "com o pilar tracionado")}: caso não verificado; aumente h até ficar rígida (22.6.1).", Norm with { Item = "22.6.1" })
                 : new(CriteriaIssueKind.Note, "SAPATA_FLEXIVEL", "Sapata flexível (h < (a − ap)/3): verificada como laje, por flexão, força cortante e punção (22.6.2.3).", Norm with { Item = "22.6.2.3" }));
@@ -264,7 +280,7 @@ public static partial class FoundationDesigner
             notes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
         else if (standing.Count > 0 && flexible)
         {
-            if (!f.Sloped)
+            if (!f.Sloped && !offCenter)
                 foreach (var kind in standing.SelectMany(l => FlexibleFooting(f, l, Equivalent(l), concrete)).GroupBy(k => k.Id))
                     checks.Add(Worst(kind));
         }
@@ -275,9 +291,9 @@ public static partial class FoundationDesigner
                 // sapata (0,9·W, favorável) segura a base no chão e desce direto ao solo: entra no equilíbrio e sai da
                 // pressão que chega às bielas. Sem ele, o pilar leve de galpão com vento "tombava" sempre.
                 var ndEq = Equivalent(l);
-                var (tauSd, tauRd2) = SpreadFooting.ColumnFaceShear(ndEq, f.A, f.B, f.Ap, f.Bp, f.D, concrete);
-                var ta = SpreadFooting.Tie(ndEq, f.A, f.Ap, f.D);
-                var tb = SpreadFooting.Tie(ndEq, f.B, f.Bp, f.D);
+                var (tauSd, tauRd2) = SpreadFooting.ColumnFaceShear(ndEq * (aw / f.A) * (bw / f.B), aw, bw, f.Ap, f.Bp, f.D, concrete);
+                var ta = SpreadFooting.Tie(ndEq * (aw / f.A), aw, f.Ap, f.D);
+                var tb = SpreadFooting.Tie(ndEq * (bw / f.B), bw, f.Bp, f.D);
                 var u = ta is null || tb is null ? double.PositiveInfinity : tauSd / tauRd2;
                 // Mínima: a 22.6.4.1.1 não fixa uma para a sapata rígida; a flexível segue as lajes (22.6.4.1.3). Aplica-se a de
                 // laje armada em duas direções (19.3.3.2, Tabela 19.1: 0,67·ρmín·h por metro) também na rígida, a favor da segurança.
@@ -286,6 +302,7 @@ public static partial class FoundationDesigner
                 return new MemberCheck("BIELA_PILAR", "Bielas junto ao pilar e tirantes", Norm with { Item = "22.6.2.2 e 22.6.3" }, l.Combination, 0, u,
                     Step("BIELA_PILAR", "Compressão diagonal junto ao pilar", "τSd ≤ τRd2", u,
                         Sym("Nd", l.N, "kN", "força normal de cálculo"), Sym("Nd,eq", ndEq, "kN", "σmáx·a·b − 0,9·W, com os momentos"),
+                        Sym("a'", offCenter ? aw : double.NaN, "m", "lado em a com a aba maior dos dois lados do pilar"), Sym("b'", offCenter ? bw : double.NaN, "m", "lado em b com a aba maior dos dois lados do pilar"),
                         Sym("d", f.D, "m", "altura útil"), Sym("τSd", tauSd, "kPa", "tensão no contorno do pilar"),
                         Sym("τRd2", tauRd2, "kPa", "resistência da biela (19.5.3.1)"),
                         Sym("As,mín", perMeter * 1e4, "cm²/m", "0,67·ρmín·h (Tabela 19.1, laje em duas direções)"),
@@ -303,8 +320,8 @@ public static partial class FoundationDesigner
                 && l.AtBase(f.H) is var (ma0, mb0) && SpreadFooting.SoilPressureBiaxial(l.N + 0.9 * f.Weight, ma0, mb0, f.A, f.B) is { ContactRatio: < 1 - 1e-9 }).Select(l =>
         {
             var (ma, mb) = l.AtBase(f.H);
-            return new[] { (Dir: "a", M: ma, Len: f.A, Wid: f.B, Col: f.Ap), (Dir: "b", M: mb, Len: f.B, Wid: f.A, Col: f.Bp) }
-                .Select(d => (l.Combination, d.Dir, Md: new[] { 0.9, 1.4 }.Max(g => TopMoment(l.N, g * f.Weight, d.M, d.Len, d.Wid, d.Col))))
+            return new[] { (Dir: "a", M: ma, Len: f.A, Wid: f.B, Col: f.Ap, At: f.ColumnA), (Dir: "b", M: mb, Len: f.B, Wid: f.A, Col: f.Bp, At: f.ColumnB) }
+                .Select(d => (l.Combination, d.Dir, Md: new[] { 0.9, 1.4 }.Max(g => TopMoment(l.N, g * f.Weight, d.M, d.Len, d.Wid, d.Col, d.At))))
                 .MaxBy(x => x.Md / f.FaceSection(x.Dir == "a").Modulus);
         }).Where(x => x.Md > 1e-6).OrderByDescending(x => x.Md / f.FaceSection(x.Dir == "a").Modulus).Take(1).ToList();
         foreach (var lifted in lifted1)
@@ -349,9 +366,9 @@ public static partial class FoundationDesigner
             checks.Add(Worst(pulled.Select(l =>
             {
                 var nt = -l.N;
-                var (tauSd, tauRd2) = SpreadFooting.ColumnFaceShear(nt, f.A, f.B, f.Ap, f.Bp, f.D, concrete);
-                var ta = SpreadFooting.Tie(nt, f.A, f.Ap, f.D);
-                var tb = SpreadFooting.Tie(nt, f.B, f.Bp, f.D);
+                var (tauSd, tauRd2) = SpreadFooting.ColumnFaceShear(nt * (aw / f.A) * (bw / f.B), aw, bw, f.Ap, f.Bp, f.D, concrete);
+                var ta = SpreadFooting.Tie(nt * (aw / f.A), aw, f.Ap, f.D);
+                var tb = SpreadFooting.Tie(nt * (bw / f.B), bw, f.Bp, f.D);
                 var u = ta is null || tb is null ? double.PositiveInfinity : tauSd / tauRd2;
                 return new MemberCheck("BIELA_TRACAO", "Pilar tracionado: bielas e tirantes de cima", Norm with { Item = "22.6.2.2 e 22.6.3" }, l.Combination, 0, u,
                     Step("BIELA_TRACAO", "Sapata invertida, segura pelo peso", "τSd ≤ τRd2", u,
@@ -377,9 +394,10 @@ public static partial class FoundationDesigner
 
     /// <summary>
     /// Momento de cálculo (kN·m/m, positivo com tração em cima) na face do pilar da aba de menor pressão, numa direção:
-    /// carga para baixo w = W/(a·b) menos a pressão plana do solo (triangular com descolamento), em balanço de (a − ap)/2.
+    /// carga para baixo w = W/(a·b) menos a pressão plana do solo (triangular com descolamento), em balanço de (a − ap)/2,
+    /// mais ou menos a posição do pilar (<paramref name="column"/>, do centro da sapata) no lado oposto ao que M comprime.
     /// </summary>
-    internal static double TopMoment(double nd, double weight, double m, double a, double b, double ap)
+    internal static double TopMoment(double nd, double weight, double m, double a, double b, double ap, double column = 0)
     {
         var n = nd + weight;
         if (!(n > 0) || SpreadFooting.SoilPressureUniaxial(n, m, a, b) is not { } p)
@@ -389,7 +407,7 @@ public static partial class FoundationDesigner
         double Sigma(double t) => p.ContactLength < a - 1e-12
             ? Math.Max(0, p.Max * (1 - t / p.ContactLength))
             : p.Max - (p.Max - n / (a * b) * (1 - 6 * e / a)) * t / a;
-        var (w, len, steps) = (weight / (a * b), (a - ap) / 2, 400);
+        var (w, len, steps) = (weight / (a * b), Math.Max((a - ap) / 2 + (m >= 0 ? column : -column), 0), 400);
         var md = 0.0;
         for (var i = 0; i < steps; i++)
         {

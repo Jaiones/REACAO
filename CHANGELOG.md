@@ -113,6 +113,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 99. #1582: Vigas de concreto em balanço com outra viga chegando na ponta (sacadas com viga de borda): verifique de novo a flecha (a ponta era tomada como apoio e a flecha saía contra a corda, quase zero; agora vale o balanço inteiro até o apoio).
 100. #1582: Vigas de concreto que apoiam a ponta de outra: verifique de novo e refaça as barras e as folhas (a armadura de suspensão era cobrada da viga que passa no nó mesmo quando é ela que se apoia na outra, e a que recebe a carga ficava sem aviso; agora o sentido da força diz qual delas apoia).
 101. #1582: Pilares de concreto retangulares com torção (viga excêntrica ou em balanço no pilar): verifique de novo e refaça as barras e as folhas (a torção do pilar não era verificada nem avisada; agora entra nas bielas com a cortante, nos estribos e nas barras, e no pilar circular fica como pendência).
+102. #1585: Vigas de concreto em balanço com outro vão depois do apoio, ou com viga na ponta: verifique de novo a flecha (só 15 % do balanço entrava como trecho de momento negativo, e a fissuração do resto era medida pelo momento positivo, quase nulo; agora vale o trecho negativo do diagrama, e a flecha pode dobrar).
+103. #1585: Vigas de concreto com torção e barras grossas ou cobrimento grande: verifique de novo e refaça as barras e as folhas (o centro da barra do canto era tomado a 4,5 cm da face; quando ele fica mais dentro, a área da seção vazada de torção é menor e pode faltar aço; agora vale a barra do detalhamento).
 
 ### Aço e estabilidade (v0.4)
 
