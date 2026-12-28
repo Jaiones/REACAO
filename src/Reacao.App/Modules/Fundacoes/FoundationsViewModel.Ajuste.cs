@@ -22,8 +22,17 @@ public sealed partial class FoundationsViewModel
 
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(ApplyResizeCommand))] private bool _canApplyResize;
 
+    /// <summary>Sapatas geradas sob pilar de concreto com a borda mais baixa (a rampa poupa concreto); desmarcado, altura constante.</summary>
+    [ObservableProperty] private bool _slopedFootings = true;
+
     [RelayCommand]
-    private void Resize()
+    private void Resize() => Propose(trim: false);
+
+    /// <summary>Propõe a menor sapata para cada isolada gravada com folga; as que já são as menores não aparecem.</summary>
+    [RelayCommand]
+    private void Trim() => Propose(trim: true);
+
+    private void Propose(bool trim)
     {
         Error = "";
         Resizes.Clear();
@@ -37,8 +46,10 @@ public sealed partial class FoundationsViewModel
         }
 
         // As fundações do documento como estão agora; as reações, do último cálculo.
-        _resizes = FoundationChecks.Resize(ModelBridge.ToModel(_document), set);
-        string Size(Foundation f) => $"{Num(f.A)} × {Num(f.B)} × {Num(f.H)} m";
+        _resizes = FoundationChecks.Resize(ModelBridge.ToModel(_document), set, trim);
+        if (trim)
+            _resizes = [.. _resizes.Where(r => r.Ok && FoundationDesigner.Volume(r.After) < FoundationDesigner.Volume(r.Before) - 1e-6)];
+        string Size(Foundation f) => $"{Num(f.A)} × {Num(f.B)} × {(f.IsSloped ? Num(f.EdgeHeight!.Value) + "/" : "")}{Num(f.H)} m";
         // Só a armadura muda: a linha diz as barras, senão parecia "2,35 → 2,35" sem mudança nenhuma.
         string Bars(Foundation f) => string.Join(", ", (f.Bars ?? []).Select(x => $"{x.Position}: {x.Count} φ {Num(x.Diameter * 1000)}"));
         foreach (var r in _resizes)
@@ -47,13 +58,13 @@ public sealed partial class FoundationsViewModel
                 : _l.Format("foundations.resize.row", r.Before.Id, Size(r.Before), Size(r.After)))
                 + (r.After.Cover == r.Before.Cover ? "" : _l.Format("foundations.resize.cover", Num(r.Before.Cover * 100), Num(r.After.Cover * 100))), r.Ok));
         if (_resizes.Count == 0)
-            Error = _l["foundations.resize.none"];
+            Error = _l[trim ? "foundations.trim.none" : "foundations.resize.none"];
         CanApplyResize = _run is not null && _resizes.Any(r => r.Changed);
     }
 
     /// <summary>
     /// Uma sapata isolada em cada apoio que ainda não tem fundação, com fck, cobrimento, σ_adm e atrito dos campos: o pilar
-    /// pela seção da barra que chega ao nó, malha inicial de φ 12,5 c/ 15 e o ajuste automático até atender. Um passo de
+    /// pela seção da barra que chega ao nó, malha inicial de φ 12,5 c/ 15 e a menor sapata que atende. Um passo de
     /// desfazer. Teste do galpão 10 × 20 m (25/12): eram dez sapatas digitadas uma a uma.
     /// </summary>
     [RelayCommand]
@@ -84,7 +95,7 @@ public sealed partial class FoundationsViewModel
             return;
         }
 
-        var (final, failing) = Sized(made, set);
+        var (final, failing) = Sized(made, set, SlopedFootings);
         _run(new EditCommand("edit.foundation", d => final.Aggregate(d, (x, f) => FoundationEdits.Set(f).Apply(x)), final.Count));
         Error = failing.Count == 0 ? "" : _l.Format("foundations.generate.failing", string.Join(", ", failing));
         // Pilares próximos: sapatas geradas uma a uma podem se invadir (teste do prédio de 8 pavimentos, 26/12).
@@ -120,28 +131,15 @@ public sealed partial class FoundationsViewModel
         })];
     }
 
-    /// <summary>As sapatas ajustadas às reações do cálculo, com lados de 5 em 5 cm e rígidas, e os números das que não chegam a atender.</summary>
-    private (List<Foundation> Final, List<int> Failing) Sized(IReadOnlyList<Foundation> made, ResultSet set)
+    /// <summary>As sapatas dimensionadas pelas reações do cálculo, com lados de 5 em 5 cm e rígidas, e os números das que não chegam a atender.</summary>
+    private (List<Foundation> Final, List<int> Failing) Sized(IReadOnlyList<Foundation> made, ResultSet set, bool sloped)
     {
         var model = ModelBridge.ToModel(_document with { Foundations = [.. made] });
-        var resized = FoundationChecks.Resize(model, set).ToDictionary(r => r.Before.Id);
-        // Lados arredondados para cima, de 5 em 5 cm, para a forma (maior que o ajustado: continua atendendo).
-        static double Up(double v) => Math.Ceiling(Math.Round(v / 0.05, 6)) * 0.05;
-        var final = made.Select(f => resized.TryGetValue(f.Id, out var r) ? r.After : f)
-            .Select(f => Rigid(f with { A = Math.Round(Up(f.A), 2), B = Math.Round(Up(f.B), 2) })).ToList();
-        // Arredondar os lados deixa a malha curta para a largura nova: mais uma passada do ajuste refaz as barras.
-        var again = FoundationChecks.Resize(ModelBridge.ToModel(_document with { Foundations = [.. final] }), set)
-            .ToDictionary(r => r.Before.Id);
-        final = [.. final.Select(f => again.TryGetValue(f.Id, out var r) && r.Ok ? r.After : f)];
-        // O lado maior pede altura maior para a sapata seguir rígida (senão sai do modelo de bielas e fica sem verificar).
-        static Foundation Rigid(Foundation f)
-        {
-            var c = f.Columns[0];
-            while (!SpreadFooting.IsRigid(f.A, f.B, c.Ap, c.Bp, f.H))
-                f = f with { H = Math.Round(f.H + 0.05, 6) };
-            return f;
-        }
-        return (final, resized.Values.Where(r => !r.Ok).Select(r => r.Before.Id).ToList());
+        // Sob pilar de aço a placa e os chumbadores contam com o topo inteiro: a altura fica constante.
+        if (sloped)
+            model.Foundations = [.. model.Foundations.Select(f => FoundationChecks.ConcreteColumn(model, f) ? f with { EdgeHeight = f.H } : f)];
+        var sized = FoundationChecks.Resize(model, set, trim: true);
+        return ([.. sized.Select(r => r.After)], [.. sized.Where(r => !r.Ok).Select(r => r.Before.Id)]);
     }
 
     [RelayCommand(CanExecute = nameof(CanApplyResize))]

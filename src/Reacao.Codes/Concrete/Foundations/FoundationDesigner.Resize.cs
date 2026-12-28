@@ -13,40 +13,77 @@ public sealed record FootingResize(Foundation Before, Foundation After, MemberCh
 
 public static partial class FoundationDesigner
 {
+    /// <summary>Menor altura de partida da sapata dimensionada do zero, m (prática); a rigidez e as esperas pedem mais.</summary>
+    private const double MinimumHeight = 0.25;
+
     /// <summary>
-    /// Propõe dimensões para a sapata isolada que não atende (a flexível primeiro sobe h até ficar rígida): cresce a e b de <paramref name="step"/> em
-    /// <paramref name="step"/> com balanços iguais (a − ap = b − bp, a prática que iguala as armaduras nas duas
-    /// direções) e h subindo de 5 em 5 cm até ficar rígida (h ≥ (a − ap)/3, 22.6.1), até todas as verificações
-    /// atenderem. As barras gravadas mantêm φ e espaçamento, com a quantidade refeita para a nova largura e, se o tirante da nova sapata pedir mais, mais barras do mesmo φ. Não grava
-    /// nada; o cobrimento abaixo do mínimo em contato com o solo sobe para ele; sapata que já atende volta igual. Sem solução até <paramref name="maxSide"/>, devolve a última tentativa
+    /// Propõe a menor sapata isolada que atende a todas as verificações. A base cresce de
+    /// <paramref name="step"/> em <paramref name="step"/> com balanços iguais (a − ap = b − bp, a prática que iguala as
+    /// armaduras nas duas direções; Bastos, "Sapatas de fundação", UNESP, 2023, 1.6.3.1); em cada base, h parte da menor
+    /// rígida (h ≥ (a − ap)/3, 22.6.1) que ancora o pilar e sobe de 5 em 5 cm quando o que falta não é solo. Fica a primeira
+    /// base que atende; uma maior só entra se poupar mais de 10 % do concreto (a menor precisou de altura extra). As barras
+    /// gravadas mantêm φ e espaçamento, com a quantidade refeita para a nova largura e, se o tirante da nova sapata pedir mais, mais barras do mesmo φ. Não grava
+    /// nada; o cobrimento abaixo do mínimo em contato com o solo sobe para ele. Sem solução até <paramref name="maxSide"/>, devolve a última tentativa
     /// com <see cref="FootingResize.Ok"/> falso (pede bloco sobre estacas ou outra solução). Com pilarete, os esforços
     /// descem até a sapata como em <see cref="Check"/>. <paramref name="starters"/> é a altura acima do cobrimento que ancora as
     /// barras do pilar (<see cref="ConcreteMemberDesigner.StarterHeight"/>).
     /// </summary>
+    /// <param name="trim">Falso: as medidas gravadas são o mínimo, e a sapata que já atende volta igual. Verdadeiro: as
+    /// medidas gravadas não contam, a sapata é dimensionada do zero com lados múltiplos de 5 cm e, se for piramidal, a borda
+    /// é refeita por <see cref="Slope"/>.</param>
     public static FootingResize Resize(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY,
-        double step = 0.05, double maxSide = 6, (double Height, bool PlateBuried) pedestal = default, ConcreteCriteria? criteria = null, bool seismic = false, double starters = 0)
+        double step = 0.05, double maxSide = 6, (double Height, bool PlateBuried) pedestal = default, ConcreteCriteria? criteria = null, bool seismic = false, double starters = 0,
+        bool trim = false)
     {
         ArgumentNullException.ThrowIfNull(f);
         if (f.Kind != FoundationKind.Footing || f.Columns.Count != 1 || !(step > 0))
             throw new ArgumentException("Redimensiona só sapata isolada de um pilar, com passo maior que zero.");
         var column = f.Columns[0];
-        // Sapata flexível sobe h primeiro: sem isso nem chega a ser verificada pelo modelo de bielas.
         // Cobrimento abaixo do mínimo sobe para ele: crescer a sapata não o resolve, e ela ia até o maior lado.
         var cover = Nbr6118.NominalCover(ConcreteKind.Reinforced, CoverElement.SoilContact, (criteria ?? ConcreteCriteria.Default).Exposure, (criteria ?? ConcreteCriteria.Default).RigorousControl);
         cover = Math.Max(f.Cover, cover);
-        var tall = f.H;
-        while (tall < cover + starters - 1e-9)
-            tall = Math.Round(tall + 0.05, 6);
-        var current = f with { H = Rigid(f.A, f.B, tall), Cover = cover };
-        var check = Check(current, loadsAt, nodeXY, criteria, seismic: seismic, pedestal: pedestal);
-        while (Short(check) && current.A + step <= maxSide + 1e-9)
+        var wide = Math.Max(f.A - column.Ap, f.B - column.Bp);
+        (Foundation Footing, MemberCheckResult Check)? found = null, last = null;
+        for (var k = trim ? 1 : 0; ; k++)
         {
-            // Balanço comum: o maior dos dois, mais um passo.
-            var overhang = Math.Max(current.A - column.Ap, current.B - column.Bp) + step;
-            var (a, b) = (Math.Round(column.Ap + overhang, 6), Math.Round(column.Bp + overhang, 6));
-            current = current with { A = a, B = b, H = Rigid(a, b, current.H), Bars = Rebar(current, a, b) };
-            check = Check(current, loadsAt, nodeXY, criteria, seismic: seismic, pedestal: pedestal);
+            var (a, b) = trim ? (Up(column.Ap + k * step), Up(column.Bp + k * step))
+                : k == 0 ? (f.A, f.B) : (Math.Round(column.Ap + wide + k * step, 6), Math.Round(column.Bp + wide + k * step, 6));
+            if (last is not null && Math.Max(a, b) > maxSide + 1e-9)
+                break;
+            var h = Lowest(a, b);
+            var smaller = true;
+            for (var i = 0; i <= 12; i++, h = Math.Round(h + 0.05, 6))
+            {
+                var g = f with { A = a, B = b, H = h, Cover = cover };
+                if (trim || k > 0)
+                    g = g with { Bars = Rebar(f with { Cover = cover }, a, b, trim) };
+                if (trim && f.EdgeHeight is not null)
+                    g = Slope(g);
+                if (found is { } best && Volume(g) > 0.9 * Volume(best.Footing))
+                {
+                    smaller = i > 0; // nem a menor altura desta base compensa: as bases seguintes também não
+                    break;
+                }
+
+                var tried = Check(g, loadsAt, nodeXY, criteria, seismic: seismic, pedestal: pedestal);
+                if (i == 0)
+                    last = (g, tried);
+                if (!Short(tried))
+                {
+                    found = (g, tried);
+                    break;
+                }
+
+                // Solo e lado mínimo só se resolvem com base maior; o resto (ancoragem, biela, peso) também com altura.
+                if (tried.Checks.Any(c => c.Id is "SOLO" or "DIMENSAO_MINIMA" && c.Utilization > 1))
+                    break;
+            }
+
+            if (!smaller)
+                break;
         }
+
+        var (current, check) = found ?? last!.Value;
 
         // A malha gravada que não cobre o tirante da nova sapata ganha barras (mesmo φ, espaçamento menor).
         if (current.Bars is { Count: > 0 } && check.Checks.FirstOrDefault(c => c.Trail.Symbols.Any(x => x.Name == "As,a")) is { } tie)
@@ -74,19 +111,36 @@ public static partial class FoundationDesigner
         // A malha gravada não se resolve crescendo a sapata: ela é refeita no fim.
         static bool Short(MemberCheckResult c) => c.Checks.Any(k => k.Id != "ARMADURA_ADOTADA" && k.Utilization > 1);
 
-        double Rigid(double a, double b, double h)
+        double Lowest(double a, double b)
         {
-            while (!SpreadFooting.IsRigid(a, b, column.Ap, column.Bp, h))
+            var h = trim ? MinimumHeight : f.H;
+            while (h < cover + starters - 1e-9 || !SpreadFooting.IsRigid(a, b, column.Ap, column.Bp, h))
                 h = Math.Round(h + 0.05, 6);
             return h;
         }
     }
 
+    private static double Up(double v) => Math.Round(Math.Ceiling(Math.Round(v / 0.05, 6)) * 0.05, 2);
+
+    /// <summary>
+    /// Sapata piramidal com as medidas de <paramref name="f"/>: h0 ≥ h/3 e rampa de até 30°, que dispensa fôrma em cima
+    /// (Bastos, "Sapatas de fundação", UNESP, 2023, 1.6.2, que pede h0 ≥ 15 cm; aqui 20 cm, para caber o gancho da malha), e
+    /// mesa de 5 cm em volta do pilar. Com menos de 10 cm de rampa, volta com altura constante.
+    /// </summary>
+    public static Foundation Slope(Foundation f)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        var margin = f.TopMargin ?? 0.05;
+        var run = Math.Min(f.A - f.Columns[0].Ap, f.B - f.Columns[0].Bp) / 2 - margin;
+        var h0 = Up(Math.Max(Math.Max(f.H / 3, f.H - run * Math.Tan(Math.PI / 6)), Math.Max(0.20, f.Cover + 0.05)));
+        return run > 0 && f.H - h0 > 0.10 - 1e-9 ? f with { EdgeHeight = h0, TopMargin = margin } : f with { EdgeHeight = null, TopMargin = null };
+    }
+
     // Mesmo φ e espaçamento das barras gravadas na nova largura: "a" se distribui ao longo de b e "b" ao longo de a.
-    private static IReadOnlyList<FoundationBars>? Rebar(Foundation f, double a, double b) => f.Bars?.Select(bar =>
+    private static IReadOnlyList<FoundationBars>? Rebar(Foundation f, double a, double b, bool fewer) => f.Bars?.Select(bar =>
     {
         var (oldWidth, width) = bar.Position == "a" ? (f.B, b) : (f.A, a);
         var spacing = bar.Spacing ?? (bar.Count > 1 ? (oldWidth - 2 * f.Cover) / (bar.Count - 1) : oldWidth);
-        return bar with { Count = Math.Max(bar.Count, (int)Math.Floor((width - 2 * f.Cover) / spacing + 1e-9) + 1) };
+        return bar with { Count = Math.Max(fewer ? 2 : bar.Count, (int)Math.Floor((width - 2 * f.Cover) / spacing + 1e-9) + 1) };
     }).ToList();
 }
