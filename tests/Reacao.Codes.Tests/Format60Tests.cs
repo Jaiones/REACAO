@@ -55,6 +55,7 @@ public class Format60Tests
         model.AddLoadCase(new LoadCase("Paredes")).Add(new PlateLineLoad(1, new Vector3(x1, y0, 0.05), new Vector3(x2, y0, 0.05), -q));
         var built = AnalysisModel.Build(model);
         Assert.Empty(built.LostLoads);
+        Assert.Empty(built.Model.LoadCases[0].PlateLineLoads); // já repartida: o efeito construtivo recusa a que sobrar
         var result = LinearStaticAnalysis.Run(built.Model, built.Model.LoadCases[0]);
         Assert.Equal(q * (x2 - x1), built.Model.Supports.Sum(s => result.Reaction(s.Node.Id).Fz), 6);
 

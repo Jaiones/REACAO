@@ -55,6 +55,7 @@
   "assistant.unsavedModel": "the unsaved model",
   "assistant.group": "{0} ({1})",
   "assistant.page": "{0}–{1} of {2}",
+  "assistant.op.WallLoadsOp": "Wall weight",
   "assistant.op.AddNodeOp": "New nodes",
   "assistant.op.SetNodeOp": "Moved nodes",
   "assistant.op.SetSectionOp": "Section changes",

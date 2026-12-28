@@ -383,6 +383,7 @@ public sealed class LoadCase
     internal void ClearAreaLoads()
     {
         _platePressures.Clear();
+        _plateLineLoads.Clear();
         _panelLoads.Clear();
     }
 
