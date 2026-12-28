@@ -82,6 +82,33 @@ public class RectangularColumnSectionTests
         }
     }
 
+    // A triagem das combinações não pode deixar de fora a pior: quando ela garante "abaixo de u", a conta inteira também dá abaixo.
+    // E precisa servir para alguma coisa: na metade do aproveitamento, longe das pontas, ela garante.
+    [Theory]
+    [InlineData(0.20, 0.40, false, 25)]
+    [InlineData(0.15, 1.20, false, 25)]
+    [InlineData(0.30, 0.30, true, 40)]
+    [InlineData(0.25, 0.50, true, 80)] // parábola de expoente menor que 2 e εcu menor
+    public void ScreeningNeverHidesTheWorstCombination(double b, double h, bool oneSide, double fck)
+    {
+        var (x, y) = (b / 2 - 0.04, h / 2 - 0.04);
+        ReinforcingBar[] bars = oneSide ? [new(-x, -y, Phi20), new(x, -y, 2 * Phi20)] : [new(-x, -y, Phi20), new(x, -y, Phi20), new(-x, y, Phi20), new(x, y, Phi20)];
+        var s = new RectangularColumnSection(b, h, bars, new ConcreteDesignParameters(fck));
+        var (low, high) = (s.MaxTension, s.MaxCompression);
+        var kept = 0;
+        for (var i = 1; i < 60; i++)
+            for (var k = 0; k < 16; k++)
+            {
+                var nd = low + (high - low) * (i + 0.37) / 61;
+                var (mx, my) = (5 * Math.Sin(0.2 + k * Math.PI / 8), 5 * Math.Cos(0.2 + k * Math.PI / 8));
+                var u = s.Utilization(nd, mx, my);
+                Assert.False(s.Below(nd, mx, my, u), $"N = {nd:0.0}, direção {k}");
+                if (s.Below(nd, mx, my, 2 * u)) kept++;
+            }
+
+        Assert.True(kept > 59 * 16 * 0.8, $"garantiu {kept} de {59 * 16}");
+    }
+
     // Distância da origem à aresta p–q na direção (ex, ey), ou zero se a semirreta não a corta.
     private static double Reach((double Mx, double My) p, (double Mx, double My) q, double ex, double ey)
     {

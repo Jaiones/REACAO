@@ -217,7 +217,7 @@ public sealed partial class ConcreteMemberDesigner
                 var (worst, u) = (ordered[0], -1.0);
                 foreach (var f in ordered)
                 {
-                    if (Used(section, f) is var v && v > u) (worst, u) = (f, v);
+                    if (!section.Below(-f.N, f.My, f.Mz, u) && Used(section, f) is var v && v > u) (worst, u) = (f, v);
                     if (u > 1 && (growLow || growUp)) break;
                 }
 

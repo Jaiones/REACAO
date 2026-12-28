@@ -196,23 +196,27 @@ public interface IMemberDesigner
 /// <summary>Percurso comum das fachadas: as barras não dependem umas das outras e são verificadas em paralelo.</summary>
 internal static class MemberChecksRunner
 {
-    /// <summary>Verifica as barras pedidas (todas quando <paramref name="memberIds"/> é nulo), na ordem do número.</summary>
+    /// <summary>
+    /// Verifica as barras pedidas (todas quando <paramref name="memberIds"/> é nulo) e devolve na ordem do número. Com
+    /// <paramref name="turn"/>, as de menor vez saem primeiro: a conta de umas usa a de outras, e uma thread não fica esperando a outra.
+    /// </summary>
     public static IReadOnlyList<MemberCheckResult> Each(
-        StructuralModel model, IReadOnlyCollection<int>? memberIds, CancellationToken cancellationToken, Action? memberChecked, Func<Member, MemberCheckResult> check)
+        StructuralModel model, IReadOnlyCollection<int>? memberIds, CancellationToken cancellationToken, Action? memberChecked, Func<Member, MemberCheckResult> check,
+        Func<Member, double>? turn = null)
     {
         var wanted = memberIds?.ToHashSet();
         try
         {
             // Uma barra por vez para cada thread: barras vizinhas custam parecido, e repartir a lista em faixas iguais deixava
             // uma thread com todas as demoradas.
-            var members = model.Members.Where(m => wanted is null || wanted.Contains(m.Id)).OrderBy(m => m.Id).ToList();
+            var members = model.Members.Where(m => wanted is null || wanted.Contains(m.Id)).OrderBy(m => turn?.Invoke(m) ?? 0).ThenBy(m => m.Id).ToList();
             return System.Collections.Concurrent.Partitioner.Create(members, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering)
                 .AsParallel().AsOrdered().WithCancellation(cancellationToken).Select(m =>
                 {
                     var result = PendingChecks.WithCoarseSlab(model, m, PendingChecks.WithWebOpenings(m, check(m)));
                     memberChecked?.Invoke();
                     return result;
-                }).ToList();
+                }).AsSequential().OrderBy(r => r.MemberId).ToList();
         }
         catch (AggregateException e)
         {
