@@ -34,6 +34,23 @@ public class FootingResizeTests
     }
 
     [Fact]
+    public void Office_sizes_are_the_start_and_the_multiple_holds_while_it_grows()
+    {
+        var office = ConcreteCriteria.Default with { FootingMinSide = 0.8, FootingMinHeight = 0.6, FootingSideStep = 0.25 };
+        // A do primeiro teste para em 2,10; com lados múltiplos de 25 cm, 2,25: (1200 + 25·2,25²·0,6)/2,25² = 252 < 300.
+        var f = new Foundation(1, FoundationKind.Footing, [new(1, 0.4, 0.4)], 2, 2, 0.6, 0.05, 30_000) { SoilPressure = 300 };
+        var r = FoundationDesigner.Resize(f, _ => Loads, _ => (0, 0), criteria: office);
+        Assert.True(r.Ok);
+        Assert.Equal((2.25, 2.25), (r.After.A, r.After.B));
+        // Carga pequena: 0,60 × 0,60 × 0,30 já atende ao solo e vai às medidas do escritório; 0,80 sobe ao múltiplo 1,00.
+        var small = f with { A = 0.6, B = 0.6, H = 0.3 };
+        var light = FoundationDesigner.Resize(small, _ => [new("ELS", false, 50), new("ELU", true, 70)], _ => (0, 0), criteria: office);
+        Assert.Equal((1.0, 1.0, 0.6), (light.After.A, light.After.B, light.After.H));
+        Assert.Same(light.After, FoundationDesigner.WithOfficeSizes(light.After, office));
+        Assert.Same(small, FoundationDesigner.WithOfficeSizes(small, ConcreteCriteria.Default));
+    }
+
+    [Fact]
     public void ShortCoverIsRaisedInsteadOfGrowingTheFooting()
     {
         // Sapata que atende ao solo com folga e tem cobrimento de 2,5 cm: antes crescia até 6 m sem resolver.

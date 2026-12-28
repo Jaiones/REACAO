@@ -13,6 +13,22 @@ public sealed record FootingResize(Foundation Before, Foundation After, MemberCh
 
 public static partial class FoundationDesigner
 {
+    /// <summary>A sapata com as medidas mínimas e o múltiplo dos lados do escritório (<see cref="ConcreteCriteria.FootingMinSide"/>); a mesma se já os atende.</summary>
+    public static Foundation WithOfficeSizes(Foundation f, ConcreteCriteria criteria)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        ArgumentNullException.ThrowIfNull(criteria);
+        var (a, b) = (Side(f.A, criteria), Side(f.B, criteria));
+        var sized = a > f.A + 1e-9 || b > f.B + 1e-9 ? f with { A = a, B = b, Bars = Rebar(f, a, b) } : f;
+        return sized.H < criteria.FootingMinHeight - 1e-9 ? sized with { H = criteria.FootingMinHeight } : sized;
+    }
+
+    private static double Side(double v, ConcreteCriteria criteria)
+    {
+        var side = Math.Max(v, criteria.FootingMinSide);
+        return criteria.FootingSideStep is > 0 and var m ? Math.Round(Math.Ceiling(Math.Round(side / m, 6)) * m, 6) : side;
+    }
+
     /// <summary>
     /// Propõe dimensões para a sapata isolada que não atende (a flexível primeiro sobe h até ficar rígida): cresce a e b de <paramref name="step"/> em
     /// <paramref name="step"/> com balanços iguais (a − ap = b − bp, a prática que iguala as armaduras nas duas
@@ -21,7 +37,8 @@ public static partial class FoundationDesigner
     /// nada; o cobrimento abaixo do mínimo em contato com o solo sobe para ele; sapata que já atende volta igual. Sem solução até <paramref name="maxSide"/>, devolve a última tentativa
     /// com <see cref="FootingResize.Ok"/> falso (pede bloco sobre estacas ou outra solução). Com pilarete, os esforços
     /// descem até a sapata como em <see cref="Check"/>. <paramref name="starters"/> é a altura acima do cobrimento que ancora as
-    /// barras do pilar (<see cref="ConcreteMemberDesigner.StarterHeight"/>).
+    /// barras do pilar (<see cref="ConcreteMemberDesigner.StarterHeight"/>). As medidas do escritório (<see cref="WithOfficeSizes"/>)
+    /// são o ponto de partida; com o múltiplo, os balanços podem diferir até ele.
     /// </summary>
     public static FootingResize Resize(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY,
         double step = 0.05, double maxSide = 6, (double Height, bool PlateBuried) pedestal = default, ConcreteCriteria? criteria = null, bool seismic = false, double starters = 0)
@@ -34,16 +51,18 @@ public static partial class FoundationDesigner
         // Cobrimento abaixo do mínimo sobe para ele: crescer a sapata não o resolve, e ela ia até o maior lado.
         var cover = Nbr6118.NominalCover(ConcreteKind.Reinforced, CoverElement.SoilContact, (criteria ?? ConcreteCriteria.Default).Exposure, (criteria ?? ConcreteCriteria.Default).RigorousControl);
         cover = Math.Max(f.Cover, cover);
-        var tall = f.H;
+        var office = criteria ?? ConcreteCriteria.Default;
+        var sized = WithOfficeSizes(f, office);
+        var tall = sized.H;
         while (tall < cover + starters - 1e-9)
             tall = Math.Round(tall + 0.05, 6);
-        var current = f with { H = Rigid(f.A, f.B, tall), Cover = cover };
+        var current = sized with { H = Rigid(sized.A, sized.B, tall), Cover = cover };
         var check = Check(current, loadsAt, nodeXY, criteria, seismic: seismic, pedestal: pedestal);
         while (Short(check) && current.A + step <= maxSide + 1e-9)
         {
             // Balanço comum: o maior dos dois, mais um passo.
             var overhang = Math.Max(current.A - column.Ap, current.B - column.Bp) + step;
-            var (a, b) = (Math.Round(column.Ap + overhang, 6), Math.Round(column.Bp + overhang, 6));
+            var (a, b) = (Side(Math.Round(column.Ap + overhang, 6), office), Side(Math.Round(column.Bp + overhang, 6), office));
             current = current with { A = a, B = b, H = Rigid(a, b, current.H), Bars = Rebar(current, a, b) };
             check = Check(current, loadsAt, nodeXY, criteria, seismic: seismic, pedestal: pedestal);
         }

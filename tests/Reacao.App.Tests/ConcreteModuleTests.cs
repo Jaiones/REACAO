@@ -177,6 +177,7 @@ public sealed class ConcreteModuleTests : IDisposable
         vm.PDelta = true;
         vm.PhysicalNonlinearity = true;
         (vm.RigidJoints, vm.FlexibleWideColumns, vm.ConstructionSequence, vm.WindSoil, vm.PileStrut) = (true, true, true, "15", true);
+        (vm.FootingMinSide, vm.FootingMinHeight, vm.FootingSideStep) = ("80", "40", "10");
         vm.ApplySettingsCommand.Execute(null);
 
         var doc = _s.Vm.Session.Document;
@@ -186,7 +187,7 @@ public sealed class ConcreteModuleTests : IDisposable
         // P-Delta e 15.7.3 sobrevivem à recarga da tela entre as edições; viga com EI × 0,4.
         Assert.True(doc.Analysis.PDelta.Enabled);
         Assert.True(doc.Analysis is { RigidJoints: true, FlexibleWideColumns: true, ConstructionSequence: true });
-        Assert.True(Reacao.Editor.Results.FoundationChecks.Criteria(doc.DesignCriteria) is { WindSoilIncrease: 0.15, PileStrutSpread: true });
+        Assert.True(Reacao.Editor.Results.FoundationChecks.Criteria(doc.DesignCriteria) is { WindSoilIncrease: 0.15, PileStrutSpread: true, FootingMinSide: 0.8, FootingMinHeight: 0.4, FootingSideStep: 0.1 });
         Assert.Equal(StiffnessModifiers.Bending(0.4), doc.Members[1].Modifiers);
         Assert.Equal(0.3, doc.Plates[1].StiffnessFactor);
         Assert.True(vm.PhysicalNonlinearity);
