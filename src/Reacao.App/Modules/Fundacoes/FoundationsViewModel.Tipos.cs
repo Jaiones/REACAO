@@ -174,8 +174,9 @@ public sealed partial class FoundationsViewModel
             if (IsEdge)
                 Grow(() => LeverH, v => LeverH = v, 12);
             Verify(resize: true, draw: false); // a As necessária das medidas que ficaram, não da última tentativa
-            if (!TiesOutOfGrid)
-                SuggestBars();
+            SuggestBars();
+            if (TiesOutOfGrid)
+                Error = ""; // o aviso dos tirantes em volta vai nas notas
             Verify(resize: false);
             if (TiesOutOfGrid)
                 Notes.Insert(0, _l["foundations.bars.ring"]);
@@ -326,6 +327,11 @@ public sealed partial class FoundationsViewModel
         "L" => _l["foundations.bars.side"], "S" => _l["foundations.bars.top"], "V" => _l["foundations.bars.vertical"],
         "P" => _l["foundations.bars.pedestal"], "PE" => _l["foundations.bars.pedestalTies"], "E" => _l["foundations.bars.starters"],
         "T" or "T1" or "T2" => _l["foundations.bars.starterTies"],
-        var n => int.TryParse(n, out var i) && i <= (Bars.Count) ? _l.Format("foundations.bars.bottom", Bars[i - 1].Position) : "",
+        var n => int.TryParse(n, out var i) && i <= (Bars.Count) ? Bars[i - 1].Position switch
+        {
+            CapBars.TopA or CapBars.TopB => _l["foundations.bars.top"],
+            CapBars.Suspension => _l["foundations.bars.hangers"],
+            var position => _l.Format("foundations.bars.bottom", position),
+        } : "",
     };
 }

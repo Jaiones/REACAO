@@ -182,6 +182,9 @@
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.pileCapMinSpacing}" Tag="{l:Tr concreteModule.pileCapMinSpacing.note}">
               <TextBox Text="{Binding PileCapMinSpacing}" PlaceholderText="{l:Tr concreteModule.pileCapMinSpacing.none}" />
             </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.pileCapUplift}" Tag="{l:Tr concreteModule.pileCapUplift.note}">
+              <TextBox Text="{Binding PileCapUplift}" PlaceholderText="0" />
+            </HeaderedContentControl>
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.pileCapEdge}" Tag="{l:Tr concreteModule.pileCapEdge.note}">
               <TextBox Text="{Binding PileCapEdge}" PlaceholderText="15" />
             </HeaderedContentControl>

@@ -389,6 +389,8 @@
   "concreteModule.pileCapMinSpacing": "Smallest pile spacing (× diameter)",
   "concreteModule.pileCapMinSpacing.none": "not checked",
   "concreteModule.pileCapMinSpacing.note": "From 2 to 6 diameters, between axes. Usual values are 2.5 for precast piles and 3 for cast-in-place ones. A cap with closer piles fails, and switching the foundation type starts from this spacing.",
+  "concreteModule.pileCapUplift": "Allowable tension over allowable compression",
+  "concreteModule.pileCapUplift.note": "From 0 to 1, from the geotechnical design (NBR 6122). Empty or 0 = a cap with a pile in tension in service fails. Ultimate tension is always designed, with top bars in the cap.",
   "concreteModule.pileCapEdge": "From pile face to cap face (cm)",
   "concreteModule.pileCapEdge.note": "From 10 to 50 cm. Used for the starting sizes when the foundation type is switched by its picture. Saved caps do not change.",
   "concreteModule.pileCapSideDiameter": "Side bar diameter (mm)",

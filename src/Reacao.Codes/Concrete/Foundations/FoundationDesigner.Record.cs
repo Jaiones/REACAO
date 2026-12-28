@@ -114,6 +114,9 @@ public static partial class FoundationDesigner
     {
         if (f.Bars is not { Count: > 0 } bars || result.Checks.Count == 0)
             return result;
+        // A sapata puxada também tem As,sup na trilha, mas não posição gravável para ela.
+        if (f.Kind == FoundationKind.PileCap)
+            result = result with { Checks = [.. result.Checks, .. ExtraCapBars(bars, result)] };
         double Have(string position) => bars.Where(b => b.Position.Trim().Equals(position, StringComparison.OrdinalIgnoreCase)
             || (position == "a" && b.Position.Trim().Equals("tirante", StringComparison.OrdinalIgnoreCase)))
             .Sum(b => b.Count * Math.PI * b.Diameter * b.Diameter / 4);
@@ -129,7 +132,8 @@ public static partial class FoundationDesigner
             // Estacas em grade: filas em a = posições distintas em b, e vice-versa; cada fila leva um tirante de As.
             var (rowsA, rowsB) = (piles.Select(p => Math.Round(p.Y, 3)).Distinct().Count(), piles.Select(p => Math.Round(p.X, 3)).Distinct().Count());
             if (rowsA * rowsB != piles.Count || piles.Count > 4)
-                return result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Error, "MALHA_NAO_VERIFICADA",
+                // Só as de cima e a suspensão gravadas: os tirantes ficam como no bloco sem barras, com a As na trilha.
+                return bars.All(b => CapBars.Is(b, CapBars.TopA) || CapBars.Is(b, CapBars.TopB) || CapBars.Is(b, CapBars.Suspension)) ? result : result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Error, "MALHA_NAO_VERIFICADA",
                     "Bloco com barras gravadas e tirantes fora das direções a e b: a malha gravada não foi conferida contra os tirantes.", Norm with { Item = "22.7.4" })] };
             var tie = Symbol(blevot, "As");
             // Em linha só há tirante na direção da linha.
@@ -450,12 +454,13 @@ public static partial class FoundationDesigner
         var d = f.H - f.Cover - 0.01;
         var pileArea = Math.PI * f.PileDiameter!.Value * f.PileDiameter.Value / 4;
         var concrete = new ConcreteDesignParameters(fck);
-        double[]? Reactions(FoundationLoad l)
+        double[]? Reactions(FoundationLoad l, double share)
         {
             var (ma, mb) = l.AtBase(f.H);
             // N no pilar (origem) e não no centroide: Mx += −N·cy, My += −N·cx.
-            // O peso do bloco atua no centroide das estacas; só em serviço (no ELU as bielas levam só a carga do pilar).
-            var w = l.Ultimate ? 0 : WeightOf(f) + l.PedestalWeight;
+            // O peso do bloco atua no centroide das estacas: inteiro em serviço, zero nas bielas do ELU (elas levam só a carga
+            // do pilar) e minorado na tração das estacas.
+            var w = share * (WeightOf(f) + l.PedestalWeight);
             try { return PileCap.Reactions(piles, l.N + w, mb - l.N * cy, ma - l.N * cx); }
             catch (ArgumentException) { return null; }
         }
@@ -466,20 +471,21 @@ public static partial class FoundationDesigner
         else
             checks.Add(Worst(service.Select(l =>
             {
-                var r = Reactions(l);
+                var r = Reactions(l, 1);
+                var uplift = criteria.PileCap.UpliftRatio;
                 var (limit, text) = l.Allowable(f.PileCapacity!.Value, "carga admissível");
-                var u = r is null || r.Min() < 0 ? double.PositiveInfinity : r.Max() / limit;
+                var u = PileUse(r, limit, f.PileCapacity!.Value, uplift);
                 return new MemberCheck("ESTACAS", "Carga nas estacas", Norm with { Item = "22.7" }, l.Combination, 0, u,
-                    Step("ESTACAS", "Estaca mais carregada", "Rmáx ≤ Radm, sem tração", u,
+                    Step("ESTACAS", "Estaca mais carregada", "Rmáx ≤ Radm e −Rmín ≤ Rt,adm", u,
                         Sym("N", l.N, "kN", "força normal de serviço"), Sym("Rmáx", r?.Max() ?? double.NaN, "kN", "maior reação"),
                         Sym("Rmín", r?.Min() ?? double.NaN, "kN", "menor reação (negativa: estaca tracionada)"),
-                        Sym("Radm", limit, "kN", text)));
+                        Sym("Radm", limit, "kN", text),
+                        Sym("Rt,adm", uplift * f.PileCapacity.Value, "kN", "carga admissível à tração, das configurações do concreto")));
             })));
 
         if (PileSpacingNote(piles, f.PileDiameter.Value, criteria.PileCap) is { } close)
             notes.Add(close);
-        if (UpliftNote(loads) is { } uplift)
-            notes.Add(uplift);
+        TensionPiles(checks, notes, piles, l => Reactions(l, FavorableWeight), loads, column.Ap, column.Bp, d, pileArea, concrete);
         var ultimate = loads.Where(l => l.Ultimate).Select(OnStruts).Where(l => l.N > 0).ToList();
         if (ultimate.Count == 0)
         {
@@ -490,27 +496,35 @@ public static partial class FoundationDesigner
         var results = ultimate.Select(l =>
         {
             PileCapGeneralResult? g = null;
-            if (Reactions(l) is { } r)
+            // A estaca tracionada fica com o modelo espelhado de TensionPiles; aqui, só as comprimidas.
+            var r = Reactions(l, 0)?.Select(x => Math.Max(x, 0)).ToArray();
+            if (r is not null)
                 try { g = PileCapGeneral.Design(piles, r, column.Ap, column.Bp, d, pileArea, concrete, criteria.PileStrutSpread ? f.H - d : 0); }
                 catch (ArgumentException) { }
-            return (Load: l, G: g);
+            return (Load: l, G: g, Max: r?.Max() ?? 0);
         }).ToList();
-        // O modelo de bielas não se aplica (estaca tracionada, uma estaca só): pendência visível em vez do infinito calado.
+        var suspension = SuspensionSteel(piles, f.H, results.Max(x => x.Max));
+        if (SuspensionNote(piles, suspension) is { } hanging)
+            notes.Add(hanging);
+        // O modelo de bielas não se aplica (uma estaca só, momento fora da linha delas): pendência visível em vez do infinito calado.
         if (results.Any(x => x.G is null))
             notes.Add(new(CriteriaIssueKind.Error, "BIELAS_NAO_APLICAVEIS", piles.Length < 2
                 ? "Bloco de uma estaca: o modelo de bielas não se aplica; verifique como bloco de transição (fretagem) à parte."
-                : "Em alguma combinação o modelo de bielas não se aplicou (estaca tracionada ou arranjo sem reações): bielas e tirantes dela sem verificação.", Norm with { Item = "22.7" }));
+                : "Em alguma combinação o modelo de bielas não se aplicou (arranjo sem reações): bielas e tirantes dela sem verificação.", Norm with { Item = "22.7" }));
         if (AngleNote([.. results.SelectMany(x => x.G?.TanTheta ?? [])], criteria.PileCap) is { } angle)
             notes.Add(angle);
-        MemberCheck General(string id, string title, (FoundationLoad Load, PileCapGeneralResult? G) x, Func<PileCapGeneralResult, double> u)
+        // Os tirantes são os maiores entre as combinações: a de maior tensão na biela nem sempre é a de maior tração.
+        var ties = results.Where(x => x.G is not null).Select(x => x.G!.TieSteel()).DefaultIfEmpty((X: double.NaN, Y: double.NaN)).ToList();
+        var (steelX, steelY) = (ties.Max(t => t.X), ties.Max(t => t.Y));
+        MemberCheck General(string id, string title, (FoundationLoad Load, PileCapGeneralResult? G, double Max) x, Func<PileCapGeneralResult, double> u)
         {
             var value = x.G is { } g ? u(g) : double.PositiveInfinity;
-            var steel = x.G?.TieSteel();
             return new(id, title, Norm with { Item = "22.7 e 22.3.2" }, x.Load.Combination, 0, value,
                 Step(id, title, "σ ≤ fcd,lim", value,
                     Sym("Nd", x.Load.N, "kN", "força normal de cálculo"), Sym("tg θmín", x.G?.TanTheta.Min() ?? double.NaN, "", "biela mais abatida"),
-                    Sym("As,x", (steel?.X ?? double.NaN) * 1e4, "cm²", "tirantes na direção de a"),
-                    Sym("As,y", (steel?.Y ?? double.NaN) * 1e4, "cm²", "tirantes na direção de b")));
+                    Sym("As,x", steelX * 1e4, "cm²", "tirantes na direção de a"),
+                    Sym("As,y", steelY * 1e4, "cm²", "tirantes na direção de b"),
+                    Sym("As,susp", suspension * 1e4, "cm²", "armadura de suspensão (22.7.4.1.3); zero quando não precisa")));
         }
 
         checks.Add(Worst(results.Select(x => General("BIELA_PILAR", "Biela junto ao pilar", x, g => g.StressAtColumn / g.LimitAtColumn))));

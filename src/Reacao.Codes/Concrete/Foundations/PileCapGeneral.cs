@@ -42,7 +42,8 @@ public static class PileCapGeneral
         var atPile = new double[piles.Count];
         for (var i = 0; i < piles.Count; i++)
         {
-            var (x, y) = piles[i];
+            // Arredondar tira o resíduo de seno e cosseno, que daria um lado à estaca sobre o eixo.
+            var (x, y) = (Math.Round(piles[i].X, 6), Math.Round(piles[i].Y, 6));
             // Estaca com o eixo sob o pilar: a carga desce direto, biela vertical (sen²θ = 1), sem tirante.
             if (Math.Abs(x) < ap / 2 && Math.Abs(y) < bp / 2)
             {

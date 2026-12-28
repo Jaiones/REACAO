@@ -238,6 +238,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _pileCapMinAngle = "";
     [ObservableProperty] private string _pileCapMaxAngle = "";
     [ObservableProperty] private string _pileCapMinSpacing = "";
+    [ObservableProperty] private string _pileCapUplift = "";
     [ObservableProperty] private string _pileCapEdge = "";
     [ObservableProperty] private string _pileCapSideDiameter = "";
     [ObservableProperty] private string _pileCapSideSpacing = "";
@@ -321,6 +322,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         PileCapMinAngle = V(ConcreteCriteriaKeys.PileCapMinAngle) ?? "";
         PileCapMaxAngle = V(ConcreteCriteriaKeys.PileCapMaxAngle) ?? "";
         PileCapMinSpacing = V(ConcreteCriteriaKeys.PileCapMinSpacing) ?? "";
+        PileCapUplift = V(ConcreteCriteriaKeys.PileCapUplift) ?? "";
         PileCapEdge = Cm(ConcreteCriteriaKeys.PileCapEdge);
         PileCapSideDiameter = Mm(V(ConcreteCriteriaKeys.PileCapSideDiameter));
         PileCapSideSpacing = Cm(ConcreteCriteriaKeys.PileCapSideSpacing);
@@ -451,6 +453,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.PileCapMinAngle] = Text(Read(PileCapMinAngle)),
             [ConcreteCriteriaKeys.PileCapMaxAngle] = Text(Read(PileCapMaxAngle)),
             [ConcreteCriteriaKeys.PileCapMinSpacing] = Text(Read(PileCapMinSpacing)),
+            [ConcreteCriteriaKeys.PileCapUplift] = Text(Read(PileCapUplift)),
             [ConcreteCriteriaKeys.PileCapEdge] = Text(Read(PileCapEdge, 0.01)),
             [ConcreteCriteriaKeys.PileCapSideDiameter] = Text(Read(PileCapSideDiameter, 0.001)),
             [ConcreteCriteriaKeys.PileCapSideSpacing] = Text(Read(PileCapSideSpacing, 0.01)),

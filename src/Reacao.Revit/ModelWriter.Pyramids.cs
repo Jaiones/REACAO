@@ -97,7 +97,8 @@ internal sealed partial class ModelWriter
         (string Parameter, double Value)[] wanted =
         [
             ("Largura", Side(slab.Outline, 0)), ("Comprimento", Side(slab.Outline, 1)), ("Espessura da fundação", slab.Thickness),
-            ("h1", slab.EdgeThickness), ("L1", Side(slab.Plateau, 0)), ("B1", Side(slab.Plateau, 1)),
+            // Na família, L1 é o lado do topo paralelo ao comprimento, e B1 o paralelo à largura.
+            ("h1", slab.EdgeThickness), ("L1", Side(slab.Plateau, 1)), ("B1", Side(slab.Plateau, 0)),
         ];
         bool Fits(FamilySymbol type) => wanted.All(w => Math.Abs(ModelReader.ToMeters(type.LookupParameter(w.Parameter).AsDouble()) - w.Value) < 0.0005);
         var ready = types.Find(Fits);

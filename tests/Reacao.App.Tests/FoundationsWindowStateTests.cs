@@ -137,6 +137,33 @@ public sealed class FoundationsWindowStateTests : IDisposable
         Assert.Contains(_s.L["foundations.note.oldResults"], f.Notes);
     }
 
+    // Três estacas com momento: as barras de cima e a suspensão são sugeridas mesmo com os tirantes em volta (22.7.4.1.1 e
+    // 22.7.4.1.3), e o que a tela sugere passa na verificação.
+    [Fact]
+    public void Suggested_cap_extras_cover_the_tension_pile_and_the_suspension()
+    {
+        var f = Open();
+        f.Kind = f.Kinds[1];
+        (f.Piles, f.Spacing, f.PileDiameter, f.PileCapacity, f.H, f.A, f.B) = ("3", "2,0", "0,4", "900", "0,65", "3,0", "3,0");
+        f.Loads.Clear();
+        f.Loads.Add(new FootingLoadRow("ELS", "600", "0", "0", false));
+        f.Loads.Add(new FootingLoadRow("ELU", "300", "600", "0", true));
+        f.CheckCommand.Execute(null);
+        f.SuggestBarsCommand.Execute(null);
+        foreach (var position in new[] { "superior a", "superior b", "suspensão" })
+        {
+            var row = f.Bars.Single(b => b.Position == position);
+            Assert.True(row.Required > 0 && int.Parse(row.Count, CultureInfo.InvariantCulture) > 0, position);
+        }
+
+        Assert.Equal(0, int.Parse(f.Bars.Single(b => b.Position == "suspensão").Count, CultureInfo.InvariantCulture) % 3);
+        foreach (var row in f.Bars.Where(b => b.Position == "tirante").ToList())
+            f.Bars.Remove(row);
+        f.CheckCommand.Execute(null);
+        Assert.Equal(3, f.Checks.Count(c => c.Item is "Barras de cima em a" or "Barras de cima em b" or "Estribos de suspensão"));
+        Assert.All(f.Checks.Where(c => c.Item is "Barras de cima em a" or "Barras de cima em b" or "Estribos de suspensão"), c => Assert.True(c.Ok, c.Item));
+    }
+
     // NBR 6118:2023, 20.1: barras da armadura de flexão a no máximo 20 cm.
     [Fact]
     public void Suggested_footing_bars_cover_the_base_at_no_more_than_20_cm()
