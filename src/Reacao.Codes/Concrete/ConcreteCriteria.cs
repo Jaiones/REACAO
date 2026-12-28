@@ -105,6 +105,15 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Viga com menos barras em vez da menor área de aço (<see cref="ConcreteCriteriaKeys.BeamFewestBars"/>).</summary>
     public bool BeamFewestBars { get; init; }
 
+    /// <summary>Folga para o vibrador entre as barras de cima da viga, m (<see cref="ConcreteCriteriaKeys.VibratorGap"/>); 0 = sem folga própria.</summary>
+    public double VibratorGap { get; init; }
+
+    /// <summary>Limite de abertura de fissura do projeto, m (<see cref="ConcreteCriteriaKeys.CrackLimit"/>).</summary>
+    public double? CrackLimit { get; init; }
+
+    /// <summary>Limite de wk do concreto armado, m: o da Tabela 13.4 pela agressividade, ou o do projeto quando é menor.</summary>
+    public double CrackWidthLimit => Math.Min(CrackLimit ?? double.MaxValue, Beams.BeamCracking.Limit(Exposure));
+
     /// <summary>Pilar com a menor área de aço em vez de menos barras (<see cref="ConcreteCriteriaKeys.ColumnLeastSteel"/>).</summary>
     public bool ColumnLeastSteel { get; init; }
 
@@ -333,6 +342,8 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             SkinDiameter = Within(ConcreteCriteriaKeys.SkinDiameter, 0.005, 0.0125, c.SkinDiameter),
             HangerDiameter = options.ContainsKey(ConcreteCriteriaKeys.HangerDiameter) ? Within(ConcreteCriteriaKeys.HangerDiameter, 0.005, 0.016, 0) : null,
             BeamFewestBars = options.TryGetValue(ConcreteCriteriaKeys.BeamFewestBars, out var few) && few == "true",
+            VibratorGap = options.ContainsKey(ConcreteCriteriaKeys.VibratorGap) ? Within(ConcreteCriteriaKeys.VibratorGap, 0.03, 0.15, 0) : 0,
+            CrackLimit = options.ContainsKey(ConcreteCriteriaKeys.CrackLimit) ? Within(ConcreteCriteriaKeys.CrackLimit, 0.05, 0.4, 0) / 1000 : null,
             ColumnLeastSteel = options.TryGetValue(ConcreteCriteriaKeys.ColumnLeastSteel, out var ls) && ls == "true",
             // Ímpar sobe para o par seguinte: as barras vão aos pares nas faces opostas.
             ColumnMinBars = 2 * (int)Math.Ceiling(Within(ConcreteCriteriaKeys.ColumnMinBars, 4, 40, c.ColumnMinBars) / 2),

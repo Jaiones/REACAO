@@ -212,6 +212,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _hangerDiameter = "";
     [ObservableProperty] private bool _columnLeastSteel;
     [ObservableProperty] private string _columnMinBars = "";
+    [ObservableProperty] private string _vibratorGap = "";
+    [ObservableProperty] private string _crackLimit = "";
     [ObservableProperty] private bool _columnLongFaces;
     [ObservableProperty] private string _footingMinSide = "";
     [ObservableProperty] private string _footingMinHeight = "";
@@ -313,6 +315,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         StockLength = ByRole(ConcreteCriteriaKeys.StockLength, columns: false) ?? "";
         (BarLengthStep, SplitNegatives) = (Cm(ConcreteCriteriaKeys.BarLengthStep, false), Cm(ConcreteCriteriaKeys.SplitNegatives, false));
         ColumnLeastSteel = ByRole(ConcreteCriteriaKeys.ColumnLeastSteel, columns: true) == "true";
+        VibratorGap = Cm(ConcreteCriteriaKeys.VibratorGap, false);
+        CrackLimit = V(ConcreteCriteriaKeys.CrackLimit) ?? "";
         ColumnMinBars = ByRole(ConcreteCriteriaKeys.ColumnMinBars, columns: true) ?? "";
         ColumnLongFaces = ByRole(ConcreteCriteriaKeys.ColumnLongFaces, columns: true) == "true";
         BeamFewestBars = ByRole(ConcreteCriteriaKeys.BeamFewestBars, columns: false) == "true";
@@ -385,6 +389,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         beams[ConcreteCriteriaKeys.SkinDiameter] = Text(Read(SkinDiameter, 0.001));
         beams[ConcreteCriteriaKeys.HangerDiameter] = Text(Read(HangerDiameter, 0.001));
         beams[ConcreteCriteriaKeys.StirrupSingleBand] = StirrupSingleBand ? "true" : null;
+        beams[ConcreteCriteriaKeys.VibratorGap] = Text(Read(VibratorGap, 0.01));
         beams[ConcreteCriteriaKeys.StirrupTwoLegWidth] = Text(Read(TwoLegWidth, 0.01));
         beams[ConcreteCriteriaKeys.StirrupMinSpacing] = Text(Read(StirrupMin, 0.01));
         beams[ConcreteCriteriaKeys.MaxLayers] = Text(Read(MaxLayers));
@@ -413,6 +418,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.LongTermLoadingMonths] = Text(Read(LongTermAge)),
             [ConcreteCriteriaKeys.SlabDeflection] = Text(Read(SlabDeflection)),
             [ConcreteCriteriaKeys.SlabWallDeflection] = Text(Read(SlabWallDeflection)),
+            [ConcreteCriteriaKeys.CrackLimit] = Text(Read(CrackLimit)),
             [ConcreteCriteriaKeys.SlabCriticalSection] = SlabCriticalSection ? "true" : null,
             [ConcreteCriteriaKeys.FixedCreep] = Text(Read(FixedCreep)),
             [ConcreteCriteriaKeys.FireMinutes] = Text(Read(FireMinutes)),

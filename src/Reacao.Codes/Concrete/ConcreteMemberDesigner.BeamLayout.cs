@@ -148,7 +148,7 @@ public sealed partial class ConcreteMemberDesigner
             foreach (var (bottom, set) in new[] { (true, detail.Bottom), (false, detail.Top) })
                 if (set is not null && detail.Result.Checks.FirstOrDefault(k => k.Id == (bottom ? "AS_INFERIOR" : "AS_SUPERIOR")) is { Ok: true } check)
                     needs[(m.Id, bottom)] = (detail.Height, set.Area, check.Required * 1e-4
-                        * (detail.Height - BeamDetailing.FaceEdge(set, detail.Width, detail.Cover, detail.Stirrups.Diameter, detail.Aggregate) - (bottom ? cross.Bottom : cross.Top)));
+                        * (detail.Height - BeamDetailing.FaceEdge(set, detail.Width, detail.Cover, detail.Stirrups.Diameter, detail.Aggregate, bottom ? 0 : detail.VibratorGap) - (bottom ? cross.Bottom : cross.Top)));
 
             var axes = Axes(m);
             var start = m.StartPoint + AxisOffsets(m).Start;
@@ -681,9 +681,10 @@ public sealed partial class ConcreteMemberDesigner
             var runFace = run.SelectMany(d => d.Result.Bars.Where(o => o.Bottom == bottom)).ToList();
             var phiMax = Math.Max(face.Max(bar => bar.Diameter), runFace.Select(o => o.Diameter).DefaultIfEmpty(0).Max());
             var gap = Math.Max(Math.Max(0.020, phiMax), 1.2 * aggregate);
+            var vibrator = bottom ? 0 : detail.VibratorGap;
             var free = b - 2 * (c + t) - phiMax; // entre os eixos das barras dos cantos
             // Quantas cabem: n·φ + (n − 1)·folga ≤ largura livre entre estribos, como na BarChoice (verificação CAMADAS).
-            var perLayer = Math.Max(2, (int)Math.Floor((free + phiMax + gap) / (phiMax + gap) + 1e-9));
+            var perLayer = Math.Max(2, BarChoice.PerLayer(free + phiMax, phiMax, aggregate, vibrator));
             var most = Math.Max(Most([.. face]), run.Select(d => Most(d.Result.Bars.Where(o => o.Bottom == bottom).ToList())).DefaultIfEmpty(0).Max());
             var taken = new List<(int Layer, int Slot, double From, double To)>();
             int SlotsIn(int layer) => Math.Max(1, Math.Min(perLayer, most - layer * perLayer));
@@ -764,7 +765,7 @@ public sealed partial class ConcreteMemberDesigner
                     }
 
                     var n0 = SlotsIn(layer);
-                    var y = c + t + phiMax / 2 + (n0 == 1 ? free / 2 : free * slot / (n0 - 1));
+                    var y = c + t + phiMax / 2 + BarChoice.Place(slot, n0, free, phiMax, vibrator);
                     var depth = c + t + phi / 2 + layer * (phiMax + gap) + (bottom ? cross.Bottom : cross.Top);
                     list.Add(new BeamBar(m, bar.Mark, phi, bottom, barFrom, barTo, hookFrom, hookTo, legFrom, legTo)
                         { Layer = layer, Pitch = phiMax + gap, Y = y, Depth = depth, Low = c + t + phi / 2, High = b - c - t - phi / 2,

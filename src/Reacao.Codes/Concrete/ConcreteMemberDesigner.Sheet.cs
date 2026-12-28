@@ -56,10 +56,11 @@ public sealed partial class ConcreteMemberDesigner
             return null;
         try
         {
-            ChosenBars Bars(double area) => BarChoice.ForArea(area, width, c, criteria.StirrupDiameter, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars);
-            var text = Bars(tension).ToString();
+            ChosenBars Bars(double area, bool top) => BarChoice.ForArea(area, width, c, criteria.StirrupDiameter, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars, top ? criteria.VibratorGap : 0);
+            var hogging = beam.Forces is { My: < 0 };
+            var text = Bars(tension, hogging).ToString();
             if (Cm2(beam, "As'") is { } compression && compression > 0)
-                text += $" + {Bars(compression)} (compressão)";
+                text += $" + {Bars(compression, !hogging)} (compressão)";
             return text;
         }
         catch (ArgumentException)

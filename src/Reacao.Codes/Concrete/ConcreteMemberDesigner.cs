@@ -463,7 +463,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (service.Count == 0)
             return null;
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
-        var limit = BeamCracking.Limit(criteria.Exposure);
+        var limit = criteria.CrackWidthLimit;
         MemberCheck? worst = null;
         foreach (var sign in new[] { 1, -1 })
         {
@@ -475,12 +475,13 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var width = flange is not null && sign > 0 ? flange.Width : b;
             // As das barras desenhadas (a BarChoice arredonda para cima); se não atende, as barras que atendem
             // (CrackBars), que o detalhamento também usa. Só reprova quando nem assim fecha.
+            var vibrator = sign < 0 ? criteria.VibratorGap : 0;
             Detailing.ChosenBars chosen;
-            try { chosen = Detailing.BarChoice.ForArea(steel, b, cover, criteria.StirrupDiameter, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars); }
+            try { chosen = Detailing.BarChoice.ForArea(steel, b, cover, criteria.StirrupDiameter, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars, vibrator); }
             catch (ArgumentException) { chosen = new(2, criteria.BarDiameters.Max(), 1); }
             var raised = false;
             if (CrackWidth(chosen, ms, width, b, h, d, edge, concrete) > limit
-                && CrackBars(steel, ms, width, b, h, d, edge, cover, criteria, concrete, limit) is { } better)
+                && CrackBars(steel, ms, width, b, h, d, edge, cover, criteria, concrete, limit, vibrator) is { } better)
                 (chosen, raised) = (better, true);
             var (phi, area) = (chosen.Diameter, Math.Max(steel, chosen.Area));
             var sigma = BeamCracking.SteelStress(width, d, area, ms);
@@ -495,7 +496,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     Sym("As,adot", area * 1e4, "cm²", raised ? $"{chosen}, aumentada para a abertura de fissuras" : $"{chosen}, barras adotadas"),
                     Sym("φ", phi, "m", "bitola das barras"), Sym("σs", sigma, "kN/m²", "tensão no aço no estádio II (αe = 15)"),
                     Sym("ρr", rho, "", "taxa na área de envolvimento"), Sym("wk", wk, "m", "abertura característica"),
-                    Sym("wk,lim", limit, "m", "limite da Tabela 13.4"))) { Forces = at };
+                    Sym("wk,lim", limit, "m", criteria.CrackWidthLimit < BeamCracking.Limit(criteria.Exposure) ? "limite do critério, abaixo do da Tabela 13.4" : "limite da Tabela 13.4"))) { Forces = at };
         }
 
         return worst;
@@ -512,13 +513,12 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     /// pouco do limite: desce a bitola ou aumenta a área.
     /// </summary>
     internal static Detailing.ChosenBars? CrackBars(double steel, double ms, double width, double b, double h, double d, double edge, double cover,
-        ConcreteCriteria criteria, ConcreteDesignParameters concrete, double limit)
+        ConcreteCriteria criteria, ConcreteDesignParameters concrete, double limit, double vibrator = 0)
     {
         var free = b - 2 * (cover + criteria.StirrupDiameter);
         return criteria.BarDiameters.SelectMany(phi =>
             {
-                var gap = Math.Max(Math.Max(0.020, phi), 1.2 * criteria.Aggregate);
-                var perLayer = (int)Math.Floor((free + gap) / (phi + gap) + 1e-9);
+                var perLayer = Detailing.BarChoice.PerLayer(free, phi, criteria.Aggregate, vibrator);
                 var a = Math.PI * phi * phi / 4;
                 var first = Math.Max(2, (int)Math.Ceiling(steel / a - 1e-9));
                 return perLayer < 2 ? [] : Enumerable.Range(first, Math.Max(0, Math.Min(2 * perLayer, (int)Math.Floor(2 * steel / a)) - first + 1))

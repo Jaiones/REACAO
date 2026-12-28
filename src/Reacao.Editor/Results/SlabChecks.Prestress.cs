@@ -410,7 +410,7 @@ public static partial class SlabChecks
                 var strips = new StripCuts(document, plate, shells, direction);
                 // Direção sem cabos: concreto armado, com o limite de wk pela agressividade.
                 var reinforced = designed[0].Reinforced;
-                var limit = reinforced ? BeamCracking.Limit(Criteria(document, plate).Exposure) : PrestressedSlabCracking.PartialLimit;
+                var limit = reinforced ? Criteria(document, plate).CrackWidthLimit : PrestressedSlabCracking.PartialLimit;
                 foreach (var combination in document.Combinations.Where(c => c.Kind == CombinationKind.ServiceFrequent))
                 {
                     if (StateOf(combination.Name, ResultKind.Combination) is not { } state)

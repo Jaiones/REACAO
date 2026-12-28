@@ -88,6 +88,7 @@ public readonly record struct EndSupport(double Outer, double Inner, bool Beam =
 /// splitNegatives: a barra de cima necessária nos dois apoios vira uma por apoio quando sobra ao menos essa folga (m) entre
 /// as pontas, cada uma com a sua cobertura do diagrama (18.3.2.3); nulo = corrida. fullBottom: nenhuma barra de baixo é cortada.
 /// flexure: As pedida em cada face pela flexão, com a normal e a mesa (sem a torção); nulo = só o momento, na alma retangular.
+/// vibrator: folga livre para o vibrador entre as barras de cima, m (BarChoice.PerLayer).
 /// torsion: aço de torção somado às faces e aos estribos em todo o vão; as barras das laterais saem em BeamRebars.
 /// </summary>
 public static class BeamDetailing
@@ -98,7 +99,7 @@ public static class BeamDetailing
         AdoptedBars bottom, AdoptedBars? top, AdoptedStirrups stirrups, ConcreteDesignParameters concrete,
         EndSupport startSupport = default, EndSupport endSupport = default, double crossBottom = 0, double crossTop = 0, double aggregate = 0.019,
         double? strutAngle = null, double? splitNegatives = null, bool fullBottom = false, TorsionSteel torsion = default,
-        (double Bottom, double Top)? flexure = null, int? maxLayers = null)
+        (double Bottom, double Top)? flexure = null, int? maxLayers = null, double vibrator = 0)
     {
         if (!(length > 0 && b > 0 && h > 0 && cover > 0 && envelope.Count >= 2 && bottom.Count >= 2 && bottom.Diameter > 0 && stirrups.Diameter > 0
               && stirrups.Spacing > 0 && stirrups.Legs >= 2 && (top is null || (top.Count >= 2 && top.Diameter > 0))))
@@ -167,7 +168,7 @@ public static class BeamDetailing
 
         // Face superior: negativas cortadas, duas corridas (porta-estribos); sem negativo, 2 φ 8 construtivas.
         var upper = top ?? new AdoptedBars(2, 0.008);
-        var dTop = h - FaceEdge(upper, b, cover, stirrups.Diameter, aggregate) - crossTop;
+        var dTop = h - FaceEdge(upper, b, cover, stirrups.Diameter, aggregate, vibrator) - crossTop;
         var asNeg = flexure?.Top ?? (mNegMax > 0 ? Required(b, h, dTop, cover + stirrups.Diameter + bottom.Diameter / 2, mNegMax, concrete) : 0);
         asNeg += torsion.Face;
         if (asNeg > 0)
@@ -244,7 +245,7 @@ public static class BeamDetailing
             stirrups.Diameter >= 0.005 - 1e-9 && stirrups.Diameter <= b / 10 + 1e-9));
         var fit = Layers(bottom, b, cover, stirrups.Diameter, aggregate);
         checks.Add(new("CAMADAS", "Barras inferiores cabem na largura, nas camadas do critério", "18.3.2.2", maxLayers ?? 2, fit, "camadas", fit <= (maxLayers ?? 2)));
-        var rise = new[] { bottom, upper }.Max(x => FaceEdge(x, b, cover, stirrups.Diameter, aggregate)) - cover - stirrups.Diameter;
+        var rise = Math.Max(FaceEdge(bottom, b, cover, stirrups.Diameter, aggregate), FaceEdge(upper, b, cover, stirrups.Diameter, aggregate, vibrator)) - cover - stirrups.Diameter;
         checks.Add(new("CENTRO_ARMADURA", "Centro das camadas a menos de 10 % de h da face de fora das barras", "17.2.4.1", 0.10 * h, rise, "m", rise < 0.10 * h));
 
         // Estribo fechado: perímetro pelo eixo e duas pontas de 135° com 5φt ≥ 5 cm (9.4.6.1).
@@ -337,11 +338,11 @@ public static class BeamDetailing
     /// Da face da viga ao centro das barras dela, m, com as camadas cheias a partir da face e o passo que o desenho usa entre
     /// elas (φ mais o vão livre horizontal de 18.3.2.2, que passa do vertical).
     /// </summary>
-    public static double FaceEdge(AdoptedBars bars, double b, double cover, double stirrup, double aggregate = 0.019)
+    public static double FaceEdge(AdoptedBars bars, double b, double cover, double stirrup, double aggregate = 0.019, double vibrator = 0)
     {
         ArgumentNullException.ThrowIfNull(bars);
         var pitch = bars.Diameter + Math.Max(Math.Max(0.020, bars.Diameter), 1.2 * aggregate);
-        var perLayer = Math.Max(2, (int)Math.Floor((b - 2 * (cover + stirrup) + pitch - bars.Diameter) / pitch + 1e-9));
+        var perLayer = Math.Max(2, BarChoice.PerLayer(b - 2 * (cover + stirrup), bars.Diameter, aggregate, vibrator));
         return cover + stirrup + bars.Diameter / 2 + pitch * Enumerable.Range(0, bars.Count).Sum(i => i / perLayer) / bars.Count;
     }
 
