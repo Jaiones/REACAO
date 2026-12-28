@@ -268,6 +268,47 @@ public class FoundationRecordTests
     }
 
     [Fact]
+    public void SteelComesFromItsOwnWorstCombination()
+    {
+        // ELU 1 governa a biela (maior normal); ELU 2, com menos normal e momentos opostos nos pilares, pede mais aço em cima.
+        // Viga invertida à mão na ELU 2: q = 1333,3/6 = 222,2 kN/m, V = 0 a 800/q = 3,6 m do início, Md− = q·3,6²/2 − 800·(3,6 − 1,4) − 200 = −520.
+        FoundationLoad one = new("ELU 1", true, 840), two = new("ELU 2", true, 800, -200);
+        FoundationLoad[] Loads(int n, params FoundationLoad[] first) =>
+            [new("ELS", false, n == 1 ? 600 : 400), .. first.Select(l => n == 1 ? l : l with { N = l.N / 1.5, Ma = -l.Ma })];
+        var f = new Foundation(1, FoundationKind.CombinedFooting, [new(1, 0.3, 0.3), new(3, 0.3, 0.3)], 6, 1, 0.8, 0.05, 30_000)
+        { SoilPressure = 200, OffsetX = 1.6, FillHeight = 0 };
+        MemberCheck Beam(params FoundationLoad[] loads) => FoundationDesigner.Check(f, n => Loads(n, loads), At).Checks.Single(k => k.Id == "VIGA_ASSOCIADA");
+        double Sym(MemberCheck c, string n) => c.Trail.Symbols.Single(x => x.Name == n).Value;
+        var (a, b, both) = (Beam(one), Beam(two), Beam(one, two));
+        Assert.Equal(("ELU 1", a.Utilization), (both.Combination, both.Utilization));
+        Assert.True(Sym(b, "As,sup") > 1.2 * Sym(a, "As,sup"));
+        Assert.Equal((Sym(b, "As,sup"), Sym(b, "Md−")), (Sym(both, "As,sup"), Sym(both, "Md−")));
+        Assert.Equal(-520, Sym(both, "Md−"), 0.5);
+        Assert.Contains("ELU 2", both.Trail.Symbols.Single(s => s.Name == "As,sup").Meaning);
+        Assert.Equal((Sym(a, "As,b"), Sym(a, "VSd")), (Sym(both, "As,b"), Sym(both, "VSd")));
+
+        // Divisa: o momento transversal aumenta o tirante, e a biela continua a da maior normal.
+        MemberCheck Edge(params FoundationLoad[] loads) => FoundationDesigner.Check(Strap, _ => [new("ELS", false, 800), .. loads], At).Checks.Single(k => k.Id == "BIELA_PILAR");
+        FoundationLoad straight = new("ELU 1", true, 1120), turned = new("ELU 2", true, 1100, 60, 100);
+        var edge = Edge(straight, turned);
+        Assert.Equal("ELU 1", edge.Combination);
+        Assert.True(Sym(edge, "As,b") > 1.1 * Sym(Edge(straight), "As,b"));
+        Assert.Equal(Sym(Edge(turned), "As,b"), Sym(edge, "As,b"));
+        Assert.Equal(Sym(Edge(turned), "Md,viga"), Sym(edge, "Md,viga"));
+        Assert.Equal(Sym(Edge(straight), "Vd,viga"), Sym(edge, "Vd,viga"));
+    }
+
+    [Fact]
+    public void LightCombinedFootingIsNotSizedNarrowerThanSixtyCentimetres()
+    {
+        var f = new Foundation(1, FoundationKind.CombinedFooting, [new(1, 0.2, 0.2), new(3, 0.2, 0.2)], 5, 0.4, 0.4, 0.05, 30_000)
+        { SoilPressure = 200, OffsetX = 2, FillHeight = 0 };
+        var r = FoundationDesigner.ResizePair(f, _ => [new("ELS", false, 80), new("ELU", true, 112)], At);
+        Assert.True(r.Ok);
+        Assert.Equal(0.60, r.After.B, 9);
+    }
+
+    [Fact]
     public void ColumnInTensionChecksTheInvertedStrutsAndMissingFillIsPending()
     {
         // Sapata 2 × 2 × 0,6 sem aterro informado: W = 60 kN; pilar tracionado com 40 kN ≤ 0,9·60 = 54: a sapata trabalha
