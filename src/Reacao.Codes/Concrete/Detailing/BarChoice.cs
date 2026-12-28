@@ -27,7 +27,7 @@ public static class BarChoice
     /// <param name="cover">Cobrimento nominal, m.</param>
     /// <param name="stirrup">Diâmetro do estribo, m.</param>
     /// <param name="aggregate">Diâmetro máximo do agregado, m (brita 1: 19 mm).</param>
-    /// <param name="maxLayers">Camadas preferidas: passa delas só quando nenhuma bitola cabe; nulo = sem preferência.</param>
+    /// <param name="maxLayers">Camadas preferidas: passa delas só quando nenhuma bitola cabe; nulo = 2.</param>
     public static ChosenBars ForArea(double area, double width, double cover, double stirrup = 0.005, double aggregate = 0.019,
         IReadOnlyList<double>? diameters = null, int? maxLayers = null)
     {
@@ -41,7 +41,7 @@ public static class BarChoice
             var perLayer = (int)Math.Floor((free + gap) / (phi + gap) + 1e-9);
             if (perLayer < 2) continue;
             var choice = new ChosenBars(count, phi, (int)Math.Ceiling((double)count / perLayer));
-            if (best is null || Better(choice, best, maxLayers ?? int.MaxValue)) best = choice;
+            if (best is null || Better(choice, best, maxLayers ?? 2)) best = choice;
         }
 
         return best ?? throw new ArgumentException("Nenhuma bitola cabe duas barras na largura.", nameof(width));

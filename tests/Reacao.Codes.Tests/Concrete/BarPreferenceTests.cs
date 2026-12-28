@@ -35,12 +35,73 @@ public sealed class BarPreferenceTests
     [Fact]
     public void Layer_preference_beats_the_smallest_area_only_when_some_bar_fits()
     {
-        // 25 cm² em 20 cm de largura (livre 13 cm): sem preferência fica a menor área, em mais camadas que com ela.
-        var free = BarChoice.ForArea(25e-4, 0.20, 0.03);
+        // 25 cm² em 20 cm de largura (livre 13 cm): livre de camadas fica a menor área, em mais de duas; sem preferência, até duas.
+        var free = BarChoice.ForArea(25e-4, 0.20, 0.03, maxLayers: 4);
+        Assert.Equal(BarChoice.ForArea(25e-4, 0.20, 0.03, maxLayers: 2), BarChoice.ForArea(25e-4, 0.20, 0.03));
         var two = BarChoice.ForArea(25e-4, 0.20, 0.03, maxLayers: 2);
         Assert.True(two.Layers <= 2 && two.Area >= 25e-4);
         Assert.True(free.Layers > 2 && free.Area < two.Area);
         Assert.Equal(BarChoice.ForArea(40e-4, 0.12, 0.03).Area, BarChoice.ForArea(40e-4, 0.12, 0.03, maxLayers: 1).Area); // nenhuma cabe
+    }
+
+    [Fact]
+    public void Beam_bars_in_two_layers_cover_the_moment_at_their_own_centre()
+    {
+        // 4 φ 20 em 20 cm, cobrimento 3 e estribo φ5: livre 13 cm, vão 1,2·19 = 22,8 mm, 3 por camada. Centro a
+        // 3 + 0,5 + 1 + 4,28·1/4 = 5,57 cm da face, e não a 4,5.
+        Assert.Equal(0.0557, BeamDetailing.FaceEdge(new(4, 0.020), 0.20, 0.03, 0.005), 6);
+        Assert.Equal(0.045, BeamDetailing.FaceEdge(new(3, 0.020), 0.20, 0.03, 0.005), 6);
+
+        // Equilíbrio da seção 20 × 50 de C30 (17.2.2): MRd = As·fyd·(d − y/2), y = As·fyd/(0,85·fcd·b), d até o centro das barras.
+        var (fyd, fc) = (500_000 / 1.15, 0.85 * 30_000 / 1.4 * 0.20);
+        double Resists(AdoptedBars bars) => bars.Area * fyd is var t ? t * (0.50 - BeamDetailing.FaceEdge(bars, 0.20, 0.03, 0.005) - t / fc / 2) : 0;
+        foreach (var moment in new[] { 60.0, 100, 140, 160, 175, 185, 190 })
+        {
+            var (m, _) = Beam();
+            var forces = new Forces([new(0, 0, 0, 40, 0, 0, 0), new(3, 0, 0, 0, 0, moment, 0), new(6, 0, 0, -40, 0, 0, 0)]);
+            var detail = ConcreteMemberDesigner.DetailBeam(m, 1, forces)!;
+            Assert.True(Resists(detail.Bottom) >= moment - 1e-6, $"{moment}: {detail.Bottom}");
+            Assert.Contains(detail.Result.Checks, k => k.Id == "AS_INFERIOR" && k.Ok);
+        }
+
+        // As mesmas 4 φ 20 gravadas para um momento entre a resistência com o d real e a do d de uma camada: reprova na verificação.
+        var saved = new AdoptedBars(4, 0.020);
+        var between = Resists(saved) + 1;
+        var (model, _) = Beam();
+        model.Reinforcements = [new MemberReinforcement(1) { Bottom = new BarSet(4, 0.020) }];
+        var at = new Forces([new(0, 0, 0, 40, 0, 0, 0), new(3, 0, 0, 0, 0, between, 0), new(6, 0, 0, -40, 0, 0, 0)]);
+        var result = ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(model, at), model, at, []).Single();
+        Assert.DoesNotContain(result.Checks, k => k.Id == "ARMADURA_ADOTADA" && k.Utilization > 1);
+        Assert.InRange(result.Checks.Single(k => k.Id == "AS_INFERIOR").Utilization, 1.0001, 1.03);
+        Assert.Equal(CheckStatus.Fails, result.Status);
+    }
+
+    [Fact]
+    public void Beam_bars_count_the_tension_and_the_flange_like_the_check()
+    {
+        // T 20x60 mesa 80x12 com N = 100 kN de tração e momento positivo: as barras do detalhamento cobrem a As da verificação
+        // (17.2.2: flexão com Ms = Md − N·ys mais N/fyd); antes ele olhava só o momento, na alma retangular.
+        Assert.True(Reacao.Catalogs.Profiles.ConcreteSections.TryParse("T 20x60 mesa 80x12", out var tee));
+        var m = new StructuralModel();
+        m.AddMember(new Member(1, m.AddNode(1, 0, 0, 0), m.AddNode(2, 6, 0, 0), tee!.ToCoreSection(), Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial())
+        { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var forces = new Forces([new(0, 100, 0, 60, 0, 0, 0), new(3, 100, 0, 0, 0, 90, 0), new(6, 100, 0, -60, 0, 0, 0)]);
+        var needed = new ConcreteMemberDesigner().Check(m, forces).Single().Checks.Single(c => c.Id == "FLEXAO").Trail.Symbols.Single(x => x.Name == "As").Value;
+        var detail = ConcreteMemberDesigner.DetailBeam(m, 1, forces)!;
+        Assert.True(detail.Bottom.Area * 1e4 >= needed - 0.1, $"{detail.Bottom} para {needed:0.00} cm²");
+        Assert.All(detail.Result.Checks.Where(k => k.Id is "AS_INFERIOR" or "AS_SUPERIOR"), k => Assert.True(k.Ok, k.Id));
+    }
+
+    [Fact]
+    public void Minimum_beam_steel_is_not_added_to_the_axial_tension()
+    {
+        // 20 × 50, C30, My = 20 kN·m e N = 10 kN de tração: As pela flexão mais N/fyd fica em 1,2 cm², abaixo da mínima de
+        // 17.3.5.2.1 (0,15 % de 20 × 50 = 1,5 cm²). Vale a mínima, sem somar a ela os 0,23 cm² de N/fyd.
+        var (m, _) = Beam();
+        var forces = new Forces([new(0, 10, 0, 10, 0, 0, 0), new(3, 10, 0, 0, 0, 20, 0), new(6, 10, 0, -10, 0, 0, 0)]);
+        var flexure = new ConcreteMemberDesigner().Check(m, forces).Single().Checks.Single(c => c.Id == "FLEXAO").Trail.Symbols;
+        Assert.Equal(1.5, flexure.Single(x => x.Name == "As").Value, 2);
+        Assert.Equal(flexure.Single(x => x.Name == "As,mín").Value, flexure.Single(x => x.Name == "As").Value, 6);
     }
 
     private sealed class Forces(SectionForces[] stations) : IDesignForces

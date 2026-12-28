@@ -138,7 +138,7 @@ public sealed partial class ConcreteMemberDesigner
         crossing.RemoveAll(c => Math.Abs(c.B.Y - c.A.Y) < 0.9 * (c.B - c.A).Length);
 
         var bars = new List<RunBar>();
-        // Por viga e face: área adotada e As pedida × d do detalhamento (barras na camada 1), para a conta do braço.
+        // Por viga e face: área adotada e As pedida × d do detalhamento, para a conta do braço.
         var needs = new Dictionary<(int Member, bool Bottom), (double Height, double Area, double Moment)>();
         foreach (var m in members)
         {
@@ -148,7 +148,7 @@ public sealed partial class ConcreteMemberDesigner
             foreach (var (bottom, set) in new[] { (true, detail.Bottom), (false, detail.Top) })
                 if (set is not null && detail.Result.Checks.FirstOrDefault(k => k.Id == (bottom ? "AS_INFERIOR" : "AS_SUPERIOR")) is { Ok: true } check)
                     needs[(m.Id, bottom)] = (detail.Height, set.Area, check.Required * 1e-4
-                        * (detail.Height - detail.Cover - detail.Stirrups.Diameter - set.Diameter / 2 - (bottom ? cross.Bottom : cross.Top)));
+                        * (detail.Height - BeamDetailing.FaceEdge(set, detail.Width, detail.Cover, detail.Stirrups.Diameter, detail.Aggregate) - (bottom ? cross.Bottom : cross.Top)));
 
             var axes = Axes(m);
             var start = m.StartPoint + AxisOffsets(m).Start;
