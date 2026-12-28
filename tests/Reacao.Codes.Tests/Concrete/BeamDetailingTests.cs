@@ -1294,6 +1294,13 @@ public class ConcreteBeamDetailTests
         {
             var bars = ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars;
             Assert.All(bars.GroupBy(b => b.Mark), g => Assert.Single(g.Select(b => (b.Kind, b.Diameter)).Distinct()));
+
+            // A tabela da tela chama cada barra pelo nome da lista de ferros, também a que vem da viga vizinha ("V1·N7").
+            var listed = new[] { 1, 2 }.SelectMany(o => ConcreteMemberDesigner.ScheduleOf(ConcreteMemberDesigner.BeamRebars(m, o, forces)!)
+                .Select(b => (Mark: o == id ? b.Mark : $"V{o}·{b.Mark}", b.Diameter))).ToHashSet();
+            var shown = ConcreteMemberDesigner.SteelAlong(m, id, forces)!.Bars;
+            Assert.NotEmpty(shown);
+            Assert.All(shown, b => Assert.Contains((b.Mark, b.Diameter), listed));
         }
 
         // A barra que saiu do número da posição ganhou um depois do dos porta-estribos (estribos + 3).
