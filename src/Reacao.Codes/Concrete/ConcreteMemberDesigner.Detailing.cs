@@ -324,7 +324,27 @@ public sealed partial class ConcreteMemberDesigner
 
     /// <summary>Apoio extremo da viga para ancorar as barras: o pilar ou, sem pilar no nó, a viga que a recebe.</summary>
     internal static EndSupport EndSupportOf(StructuralModel model, Member m, Node node, IDesignForces forces) =>
-        ColumnSupport(model, m, node, forces) is { Width: > 0 } column ? column : BeamSupport(model, m, node, forces);
+        (ColumnSupport(model, m, node, forces) is { Width: > 0 } column ? column : BeamSupport(model, m, node, forces)) is { Width: > 0 } at
+            ? at with { PastTop = Past(model, m, node, bottom: false), PastBottom = Past(model, m, node, bottom: true) } : default;
+
+    // Quanto as barras de uma face podem seguir depois do nó pela viga alinhada de outra largura: o comprimento dela menos um
+    // cobrimento, se o retângulo interno do estribo desta, no nível da face, cabe dentro do daquela (3 mm, a folga
+    // da amarração, cobrem estribos de φ diferente com as faces alinhadas). Na mais estreita, zero.
+    private static double Past(StructuralModel model, Member m, Node node, bool bottom)
+    {
+        if (ContinuesAt(model, m, node, anyWidth: true) is not { } id || model.GetMember(id) is not { Section.Bounds: { } theirs } o || m.Section.Bounds is not { } own || WebOf(o) is null)
+            return 0;
+        double Inset(Member x) => ConcreteCriteria.For(model, x) is var k ? k.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn)
+            + (model.Reinforcements.FirstOrDefault(r => r.Member == x.Id)?.Stirrups?.Diameter ?? k.StirrupDiameter) : 0;
+        Vector3 Axis(Member x) => x.Start == node ? x.StartPoint + AxisOffsets(x).Start : x.EndPoint + AxisOffsets(x).End;
+        var a = m.LocalAxes();
+        var gap = Axis(m) - Axis(o);
+        var (side, up) = (Math.Abs(Vector3.Dot(gap, new(a[1, 0], a[1, 1], a[1, 2]))), Vector3.Dot(gap, new(a[2, 0], a[2, 1], a[2, 2])));
+        var (mine, other) = (Inset(m), Inset(o));
+        var level = up + (bottom ? -1 : 1) * ((own.ZMax - own.ZMin) / 2 - mine);
+        return side + WebOf(m)!.Value.B / 2 - mine <= WebOf(o)!.Value.B / 2 - other + 3e-3 && Math.Abs(level) <= (theirs.ZMax - theirs.ZMin) / 2 - other + 3e-3
+            ? o.Length - Inset(o) : 0;
+    }
 
     /// <summary>
     /// Viga de concreto que segue pelos dois lados do nó e recebe a carga desta (apoio indireto): do eixo dela às faces, a de fora

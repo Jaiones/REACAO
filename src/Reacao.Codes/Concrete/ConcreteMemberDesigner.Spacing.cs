@@ -102,7 +102,7 @@ public sealed partial class ConcreteMemberDesigner
     /// <summary>
     /// Barras longitudinais paralelas do detalhamento automático (vigas e pilares de concreto) que ficam a menos do
     /// espaçamento livre de 18.3.2.2 por pelo menos 10 cm: horizontal max(20 mm, φ, 1,2·d_máx); vertical (camadas da viga)
-    /// max(20 mm, φ, 0,5·d_máx). Barras encostadas (traspasse por contato, folga até 2 mm) ficam de fora. Só as vigas
+    /// max(20 mm, φ, 0,5·d_máx). As pernas em pé dos ganchos não entram: a norma mede no plano da seção. Barras encostadas (traspasse por contato, folga até 2 mm) ficam de fora. Só as vigas
     /// recebem os avisos; pilar com pilar fica de fora (a dobra da emenda encosta por desenho).
     /// </summary>
     public static IReadOnlyList<SpacingIssue> SpacingIssues(StructuralModel model, IDesignForces forces, CancellationToken cancellationToken = default)
@@ -226,6 +226,10 @@ public sealed partial class ConcreteMemberDesigner
                     continue;
                 var length = (si.B - si.A).Length;
                 var u = (si.B - si.A) * (1 / length);
+                // Perna de gancho em pé, junto da barra do pilar ou de outra perna: a folga de 18.3.2.2 e 18.4.2.2 é a das barras
+                // longitudinais no plano da seção da peça, e a perna não é uma delas. Se entra na outra, sai em BarClashes.
+                if (Math.Abs(u.Z) > 0.9)
+                    continue;
                 var v = sj.B - sj.A;
                 if (Math.Abs(Vector3.Dot(u, v)) / v.Length < 0.999)
                     continue;
