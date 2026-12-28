@@ -527,7 +527,7 @@
   "refs.title.axes": "Grid axes",
   "refs.title.levels": "Levels",
   "refs.intro.axes": "Write the spacings as 3x6 5 2x4.5 (three 6 m bays, one 5 m and two 4.5 m). Generate replaces the model axes; levels stay as they are. Undo is available.",
-  "refs.intro.levels": "Write the storey heights as 3x3 4.5 (three of 3 m and one of 4.5 m), from the origin. Generate replaces the model levels; axes stay as they are. Undo is available.",
+  "refs.intro.levels": "Write the storey heights as 3x3 4.5 (three of 3 m and one of 4.5 m), from the origin, or tick the levels of an IFC. Generate replaces the model levels; axes stay as they are. Undo is available.",
   "refs.applied.axes": "{0} axes in the model.",
   "refs.applied.levels": "{0} levels in the model.",
   "refs.cleared.axes": "Axes deleted.",
@@ -661,5 +661,15 @@
   "materials.model.strength.error": "Type positive numbers in MPa: \"fy; fu\" for steel (fu not below fy), \"fck\" for concrete and timber.",
   "underlays.opacity": "IFC in 3D (opacity)",
   "underlays.opacity.value": "{0:0} %",
-  "underlays.opacity.tip": "Shows the architectural IFC model see-through in the 3D view, over the structure, for coordination. Drawing only: nothing becomes a member. At 0 % only the cut plan stays."
+  "underlays.opacity.tip": "Shows the architectural IFC model see-through in the 3D view, over the structure, for coordination. Drawing only: nothing becomes a member. At 0 % only the cut plan stays.",
+  "refs.from.typed": "Type the heights",
+  "refs.from.ifc": "Choose from the IFC levels",
+  "refs.ifc.open": "Open IFC…",
+  "refs.ifc.open.tip": "Reads the levels of an IFC without importing it as an underlay.",
+  "refs.ifc.hint": "The levels of an IFC imported in Underlays show up here. Without an underlay, use Open IFC.",
+  "refs.ifc.name": "Level name",
+  "refs.ifc.none": "Tick at least one IFC level.",
+  "refs.ifc.unnamed": "Give each ticked level a name.",
+  "refs.ifc.duplicate": "Repeated level name: {0}. Rename or untick one of them.",
+  "refs.ifc.empty": "No new levels in {0}."
 }

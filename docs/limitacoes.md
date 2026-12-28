@@ -289,6 +289,7 @@ O que já funciona fica neste texto; a tabela tem uma limitação por linha.
 | Camadas de cascas | Cascas entram em camadas só pelo arquivo. |
 | Eixos inclinados só por rotação do conjunto | O gerador gira todos os eixos de um ângulo em torno do cruzamento das duas origens (5.4d); eixos em ângulos diferentes entre si, ou não paralelos, só pelo arquivo. |
 | Gerar eixos ou níveis | Troca todos os eixos (ou todos os níveis), com desfazer. |
+| Níveis do IFC na tela de níveis | Lista os pavimentos (`IfcBuildingStorey`) das máscaras IFC e do IFC aberto só para isso, com a cota do arquivo (ou a da máscara, se ela foi levada a outra cota). Revisão do IFC não muda os níveis já gerados: gere de novo. O IFC aberto só para ler os níveis não fica no projeto. |
 | Cota de desenho dos eixos | Os eixos são desenhados na cota da planta ou na mais baixa do modelo. |
 | Textos do "?" da Configuração | São da interface até a frente de Normas mandar a ajuda de cada opção com o item da norma. |
 | Material da estrutura | Continua no projeto até a frente de Normas decidir. |

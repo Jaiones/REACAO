@@ -330,6 +330,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Criteria?.Refresh(d);
         LoadCases?.Refresh(d);
         AxesPane?.Refresh(d);
+        if (refit)
+            LevelsPane?.ForgetOpened();
         LevelsPane?.Refresh(d);
         Stories?.Refresh(d);
         Layers?.Refresh(d);
