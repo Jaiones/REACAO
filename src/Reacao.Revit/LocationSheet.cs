@@ -16,7 +16,7 @@ public static class LocationSheet
     private const double Around = 46, Title = 26, FirstChain = 14, SecondChain = 22;
 
     /// <summary>Papel (mm) da borda da fundação à cota dela.</summary>
-    private const double Beside = 4;
+    private const double Beside = 6;
 
     /// <summary>Se o elemento é fundação que veio do Reação.</summary>
     internal static bool Has(Element element) => FoundationSheet.NumberOf(element) is > 0;
@@ -45,7 +45,8 @@ public static class LocationSheet
         {
             ViewSheet? sheet = null;
             ViewSchedule? table = null;
-            var (area, corner) = (default(RevitSheetArea), (X: 0.0, Y: 0.0));
+            var (area, corner, taken) = (default(RevitSheetArea), (X: 0.0, Y: 0.0), new List<RevitSheetArea>());
+            ViewPlan? view = null;
             Do(doc, "Planta de locação", () =>
             {
                 FormSheet.Name([.. foundations.SelectMany(f => f.Columns)], "P");
@@ -56,10 +57,12 @@ public static class LocationSheet
                 sheet.SheetNumber = number.Length > 0 ? number : PieceSheets.NextNumber(doc, sheet);
                 doc.Regenerate();
                 area = AreaOf(sheet, lines);
-                table = Table(doc, warnings, out var wide);
+                table = Table(doc, Origin(doc, warnings), warnings, out var wide);
                 // Duas linhas de cabeçalho e o título; a linha do Revit com letra de 2 mm tem uns 4 mm.
-                corner = Draw(doc, sheet, area, part, foundations, wide, 28 + 4.2 * foundations.Count, warnings);
+                (view, corner) = Draw(doc, sheet, area, part, foundations, wide, 28 + 4.2 * foundations.Count, taken, warnings);
             });
+            Try(warnings, "Etiqueta da fundação", () => FootingTag(doc, view!, foundations[0]));
+            Do(doc, "Nomes na locação", () => Try(warnings, "Nomes na locação", () => Names(doc, view!, foundations, taken, warnings)));
             // Em transação própria: a cópia só tem tamanho depois de gravada.
             Do(doc, "Tabela de locação na folha", () => ScheduleSheetInstance.Create(doc, sheet!.Id, table!.Id, At(area, corner.X, corner.Y)));
             return (sheet!, area);
@@ -75,8 +78,8 @@ public static class LocationSheet
     }
 
     /// <summary>A planta na folha.</summary>
-    /// <returns>Canto de cima, à esquerda, da tabela no campo livre (mm).</returns>
-    private static (double X, double Y) Draw(Document doc, ViewSheet sheet, RevitSheetArea area, double part, List<LocatedFoundation> foundations, double wide, double tall, List<string> warnings)
+    /// <returns>A planta e o canto de cima, à esquerda, da tabela no campo livre (mm).</returns>
+    private static (ViewPlan View, (double X, double Y) Table) Draw(Document doc, ViewSheet sheet, RevitSheetArea area, double part, List<LocatedFoundation> foundations, double wide, double tall, List<RevitSheetArea> taken, List<string> warnings)
     {
         var corners = foundations.SelectMany(f => Corners(f.Element)).ToList();
         var (low, high, middle) = (corners.Min(p => p.Z), corners.Max(p => p.Z), Middle(corners));
@@ -101,17 +104,12 @@ public static class LocationSheet
             FormSheet.Hide(view, seen.WherePasses(new ElementMulticategoryFilter([BuiltInCategory.OST_StructuralColumns, BuiltInCategory.OST_StructuralFoundation])).Select(e => e.Id).Where(id => !kept.Contains(id)).ToHashSet());
         }
 
-        var start = BasePoint.GetProjectBasePoint(doc).Position - middle;
-        if (Math.Abs(start.DotProduct(view.RightDirection)) > width / 2 + Paper(44) * scale || Math.Abs(start.DotProduct(view.UpDirection)) > height / 2 + Paper(44) * scale)
-            warnings.Add("Locação: o ponto base do projeto, de onde a tabela mede X e Y, está fora do desenho.");
         SlabSheet.Grids(doc, view, corners, warnings, 31);
         doc.Regenerate();
-        var taken = new List<RevitSheetArea>();
         Axes(doc, view, corners, view.RightDirection, view.UpDirection, taken, warnings);
         Axes(doc, view, corners, view.UpDirection, -view.RightDirection, taken, warnings);
         foreach (var foundation in foundations)
             Measure(doc, view, foundation, taken, warnings);
-        Try(warnings, "Nomes na locação", () => Names(doc, view, foundations, taken, warnings));
 
         var (w, h) = (Millimeters(width) / scale, Millimeters(height) / scale);
         var label = Math.Max(w, 5.1 * "PLANTA DE LOCAÇÃO".Length);
@@ -122,27 +120,17 @@ public static class LocationSheet
         var port = sheet.GetAllViewports().Select(doc.GetElement).Cast<Viewport>().Single();
         PieceSheets.ChangeTitle(doc, port, "Peça", warnings);
         port.LabelLineLength = Paper(label);
-        return aside ? (area.Width - wide - 6, area.Height - 6) : (Math.Max(0, x - wide / 2), y - h / 2 - Around - Title);
+        return (view, aside ? (area.Width - wide - 6, area.Height - 6) : (Math.Max(0, x - wide / 2), y - h / 2 - Around - Title));
     }
 
-    /// <summary>Só as fundações, os pilares e o ponto base, de onde a tabela mede.</summary>
+    /// <summary>Só as fundações e os pilares.</summary>
     private static void Dress(ViewPlan view)
     {
-        var doc = view.Document;
         FormSheet.OnlyStructure(view);
         FormData.Paint(view);
         foreach (var category in new[] { BuiltInCategory.OST_StructuralFraming, BuiltInCategory.OST_Floors, BuiltInCategory.OST_Walls, BuiltInCategory.OST_Stairs }.Select(c => new ElementId(c)).Where(view.CanCategoryBeHidden))
             view.SetCategoryHidden(category, true);
         view.SetCategoryHidden(new ElementId(BuiltInCategory.OST_StructuralFoundation), false);
-        // O ponto base é subcategoria do terreno, que a planta esconde.
-        foreach (var category in new[] { BuiltInCategory.OST_Site, BuiltInCategory.OST_ProjectBasePoint }.Select(c => new ElementId(c)).Where(view.CanCategoryBeHidden))
-            view.SetCategoryHidden(category, false);
-        if (Category.GetCategory(doc, BuiltInCategory.OST_Site) is { } site)
-        {
-            foreach (var other in site.SubCategories.Cast<Category>().Where(c => c.Id != new ElementId(BuiltInCategory.OST_ProjectBasePoint) && view.CanCategoryBeHidden(c.Id)))
-                view.SetCategoryHidden(other.Id, true);
-        }
-
         using var plain = new OverrideGraphicSettings();
         view.SetCategoryOverrides(new ElementId(BuiltInCategory.OST_StructuralFoundation), plain.SetSurfaceForegroundPatternVisible(false).SetSurfaceBackgroundPatternVisible(false)
             .SetProjectionLineWeight(3));
@@ -228,19 +216,53 @@ public static class LocationSheet
         }
     });
 
+    private const string OwnTag = "Reação Fundação";
+
+    /// <summary>
+    /// Carrega a etiqueta que mostra a marca da fundação, se o projeto não tem uma: é a de pilar do próprio projeto com a categoria trocada, porque a
+    /// API não cria texto de etiqueta. A família só abre fora de transação.
+    /// </summary>
+    private static void FootingTag(Document doc, View view, LocatedFoundation sample)
+    {
+        ElementId? source = null;
+        Do(doc, "Etiqueta de partida", () =>
+        {
+            var missing = new List<string>();
+            if (TagTypes(doc, BuiltInCategory.OST_StructuralFoundationTags, OwnTag).Count > 0)
+                FormSheet.TagOf(doc, view, BuiltInCategory.OST_StructuralFoundationTags, OwnTag, sample.Element, missing, markOnly: true);
+            else
+                missing.Add("");
+            if (missing.Count > 0)
+                source = FormSheet.TagOf(doc, view, BuiltInCategory.OST_StructuralColumnTags, "Reação Pilar", sample.Columns[0], [], markOnly: true);
+        });
+        if (source is null)
+            return;
+        var family = doc.EditFamily(((FamilySymbol)doc.GetElement(source)).Family);
+        var folder = Directory.CreateTempSubdirectory("reacao");
+        try
+        {
+            Do(family, "Categoria da etiqueta", () => family.OwnerFamily.FamilyCategory = Category.GetCategory(family, BuiltInCategory.OST_StructuralFoundationTags));
+            var file = Path.Combine(folder.FullName, OwnTag + ".rfa");
+            using var options = new SaveAsOptions { OverwriteExistingFile = true };
+            family.SaveAs(file, options);
+            Do(doc, "Etiqueta de fundação", () => doc.LoadFamily(file));
+        }
+        finally
+        {
+            // O arquivo fica preso enquanto a família está aberta.
+            family.Close(false);
+            folder.Delete(recursive: true);
+        }
+    }
+
     /// <summary>Etiquetas do pilar e da fundação, em volta dela, sem cobrir cota, eixo nem a vizinha.</summary>
     private static void Names(Document doc, View view, List<LocatedFoundation> foundations, List<RevitSheetArea> taken, List<string> warnings)
     {
         var columnTag = FormSheet.TagOf(doc, view, BuiltInCategory.OST_StructuralColumnTags, "Reação Pilar", foundations[0].Columns[0], warnings);
-        ElementId? footingTag = null;
-        // Sem etiqueta de fundação no projeto, o nome dela fica na tabela, ao lado do pilar.
-        if (TagTypes(doc, BuiltInCategory.OST_StructuralFoundationTags, "Reação Fundação").Count > 0)
-            footingTag = FormSheet.TagOf(doc, view, BuiltInCategory.OST_StructuralFoundationTags, "Reação Fundação", foundations[0].Element, warnings, markOnly: true);
-        else
-            warnings.Add("Não há etiqueta de fundação carregada no projeto: na planta de locação sai o nome do pilar, e o da fundação fica na tabela.");
-
+        ElementId? footingTag = TagTypes(doc, BuiltInCategory.OST_StructuralFoundationTags, OwnTag).Count == 0 ? null
+            : FormSheet.TagOf(doc, view, BuiltInCategory.OST_StructuralFoundationTags, OwnTag, foundations[0].Element, [], markOnly: true);
         (double X, double Y) On(XYZ point) => (SheetArrange.Along(point, view.RightDirection, view), SheetArrange.Along(point, view.UpDirection, view));
-        var (tags, pieces) = (new List<(IndependentTag Tag, RevitSheetArea Around)>(), new List<RevitSheetArea>());
+        var (tags, pieces) = (new List<(IndependentTag Tag, RevitSheetArea Around, Element? Foundation)>(), new List<RevitSheetArea>());
         foreach (var foundation in foundations)
         {
             var points = Corners(foundation.Element).ConvertAll(On);
@@ -249,14 +271,20 @@ public static class LocationSheet
             foreach (var column in foundation.Columns)
             {
                 if (FormSheet.Mark(doc, view, column, columnTag, Middle(Corners(column)), TagOrientation.Horizontal, warnings) is { } tag)
-                    tags.Add((tag, box));
+                    tags.Add((tag, box, null));
             }
 
             if (footingTag is not null && FormSheet.Mark(doc, view, foundation.Element, footingTag, Middle(Corners(foundation.Element)), TagOrientation.Horizontal, warnings) is { } name)
-                tags.Add((name, box));
+                tags.Add((name, box, foundation.Element));
         }
 
         doc.Regenerate();
+        // A etiqueta que não mostra a marca poria o tipo no lugar do nome.
+        var nameless = tags.Where(t => t.Foundation is { } f && !t.Tag.TagText.Contains(f.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.AsString() ?? "", StringComparison.Ordinal)).ToList();
+        nameless.ForEach(t => doc.Delete(t.Tag.Id));
+        tags.RemoveAll(nameless.Contains);
+        if (footingTag is null || nameless.Count > 0)
+            warnings.Add("Nenhuma etiqueta de fundação do projeto mostra a marca: na planta de locação sai o nome do pilar, e o da fundação fica na tabela.");
         using var collector = new FilteredElementCollector(doc, view.Id);
         var lines = collector.OfClass(typeof(Grid)).Cast<Grid>().SelectMany(g => g.GetCurvesInView(DatumExtentType.ViewSpecific, view)).OfType<Line>()
             .SelectMany(l => RevitFormLabels.Strip(On(l.GetEndPoint(0)), On(l.GetEndPoint(1)), 1)).Concat(taken).ToList();
@@ -266,8 +294,21 @@ public static class LocationSheet
             tag.Tag.TagHeadPosition += (view.RightDirection * Paper(at.X - box.X - box.Width / 2) + view.UpDirection * Paper(at.Y - box.Y - box.Height / 2)) * view.Scale;
     }
 
+    /// <summary>De onde a tabela mede: o ponto base não sai no papel, então vale o cruzamento de eixos que passa nele.</summary>
+    private static string Origin(Document doc, List<string> warnings)
+    {
+        var start = BasePoint.GetProjectBasePoint(doc).Position;
+        using var collector = new FilteredElementCollector(doc);
+        var through = collector.OfClass(typeof(Grid)).Cast<Grid>().Where(g => g.Curve is Line line && Math.Abs((start - line.Origin).DotProduct(XYZ.BasisZ.CrossProduct(line.Direction))) < ModelReader.ToFeet(0.001))
+            .GroupBy(g => Math.Abs(((Line)g.Curve).Direction.X) > 0.7).Select(g => g.MinBy(a => a.Id.Value)!.Name).Order(StringComparer.Ordinal).ToList();
+        if (through.Count == 2)
+            return $"Centro, dos eixos {through[0]} e {through[1]}";
+        warnings.Add("Locação: o ponto base do projeto, de onde a tabela mede X e Y, não está num cruzamento de eixos e não aparece no papel.");
+        return "Centro, do ponto base";
+    }
+
     /// <summary>Tabela do Revit com o pilar, o centro dele, os esforços de serviço e as medidas de cada fundação.</summary>
-    private static ViewSchedule Table(Document doc, List<string> warnings, out double wide)
+    private static ViewSchedule Table(Document doc, string origin, List<string> warnings, out double wide)
     {
         var table = ViewSchedule.CreateSchedule(doc, new ElementId(BuiltInCategory.OST_StructuralFoundation));
         table.Name = PlanName;
@@ -310,7 +351,7 @@ public static class LocationSheet
             name = Column(FormData.IdOf(doc, FoundationData.Column), "Nome", 12);
             Column(FormData.IdOf(doc, FoundationData.Section), "Seção (cm)", 16);
         });
-        Group("Centro, do ponto base", () =>
+        Group(origin, () =>
         {
             Column(FormData.IdOf(doc, FoundationData.X), "X (cm)", 17, UnitTypeId.Centimeters);
             Column(FormData.IdOf(doc, FoundationData.Y), "Y (cm)", 17, UnitTypeId.Centimeters);
