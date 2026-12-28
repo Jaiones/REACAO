@@ -147,5 +147,6 @@
   "foundations.bars.pedestalTies": "estribos do pilarete",
   "foundations.bars.starters": "esperas do pilar",
   "foundations.bars.starterTies": "estribos das esperas",
-  "foundations.card.otherLeft": "O nó {0} já tem a fundação {1}: com a associada gravada, escolha a {1} na lista e apague."
+  "foundations.card.otherLeft": "O nó {0} já tem a fundação {1}: com a associada gravada, escolha a {1} na lista e apague.",
+  "foundations.bars.ring": "Bloco com 3 estacas, ou com 5 ou mais em polígono: os tirantes seguem os lados do polígono, e as barras gravadas só vão em a e b. A As de cada tirante está na tabela; a disposição fica com quem detalha."
 }

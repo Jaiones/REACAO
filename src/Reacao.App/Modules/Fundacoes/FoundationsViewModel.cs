@@ -200,16 +200,23 @@ public sealed partial class FoundationsViewModel : ObservableObject
             return;
         }
 
+        if (TiesOutOfGrid)
+        {
+            Error = _l["foundations.bars.ring"];
+            return;
+        }
+
         foreach (var row in Bars.Where(r => r.Required is > 0 && double.IsFinite(r.Required.Value)))
         {
-            var width = row.Position == "a" ? v[1] : row.Position == "b" ? v[0] : Math.Max(v[3], 0.2);
+            var rows = FourPiles ? 2 : 1; // filas de estacas: a área e as barras de cada uma na faixa da estaca
+            var width = FourPiles ? Math.Max(v[3], 0.2) : row.Position == "a" ? v[1] : row.Position == "b" ? v[0] : Math.Max(v[3], 0.2);
             try
             {
-                var mesh = row.Position is "a" or "b";
+                var mesh = !FourPiles && row.Position is ("a" or "b");
                 var bars = mesh ? MeshBars(row.Required!.Value / 1e4, width - 2 * v[2]) : null;
-                bars ??= BarChoice.ForArea(row.Required!.Value / 1e4, width, v[2], stirrup: 0, Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria).Aggregate);
+                bars ??= BarChoice.ForArea(row.Required!.Value / 1e4 / rows, width, v[2], stirrup: 0, Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria).Aggregate);
                 row.Diameter = Num(bars.Diameter * 1000);
-                row.Count = bars.Count.ToString(CultureInfo.InvariantCulture);
+                row.Count = (bars.Count * rows).ToString(CultureInfo.InvariantCulture);
                 row.Spacing = mesh ? Num(Math.Floor((width - 2 * v[2]) / (bars.Count - 1) * 1000)) : "";
             }
             catch (ArgumentException e)
@@ -218,6 +225,11 @@ public sealed partial class FoundationsViewModel : ObservableObject
             }
         }
     }
+
+    private bool FourPiles => IsPileCap && Piles.Trim() == "4";
+
+    /// <summary>Três estacas, ou cinco e mais em polígono: os tirantes seguem os lados, e as barras gravadas só vão em a e b.</summary>
+    private bool TiesOutOfGrid => IsPileCap && int.TryParse(Piles.Trim(), out var n) && (n == 3 || n > 4);
 
     /// <summary>
     /// Malha da base da sapata: a menor área que cobre a necessária com as barras entre 10 cm (prática, para concretar) e
@@ -237,6 +249,13 @@ public sealed partial class FoundationsViewModel : ObservableObject
             var position = sym.Name switch { "As,a" or "As,x" => "a", "As,b" or "As,y" => "b", "As" => "tirante", _ => null };
             if (position is not null && double.IsFinite(sym.Value))
                 required[position] = Math.Max(required.GetValueOrDefault(position), sym.Value);
+        }
+
+        // Quatro estacas: a As é de cada lado do quadrado, com duas filas em a e duas em b (como a "Malha gravada" confere).
+        if (FourPiles && required.Remove("tirante", out var tie))
+        {
+            required[Bars.Any(b => b.Position == "tirante") ? "tirante" : "a"] = 2 * tie;
+            required["b"] = 2 * tie;
         }
 
         foreach (var row in Bars)

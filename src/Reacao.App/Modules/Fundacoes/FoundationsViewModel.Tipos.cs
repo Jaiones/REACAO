@@ -174,8 +174,11 @@ public sealed partial class FoundationsViewModel
             if (IsEdge)
                 Grow(() => LeverH, v => LeverH = v, 12);
             Verify(resize: true, draw: false); // a As necessária das medidas que ficaram, não da última tentativa
-            SuggestBars();
+            if (!TiesOutOfGrid)
+                SuggestBars();
             Verify(resize: false);
+            if (TiesOutOfGrid)
+                Notes.Insert(0, _l["foundations.bars.ring"]);
         }
 
         if (IsCombined && _document.Foundations.FirstOrDefault(f => f.Id != SelectedSaved?.Value.Id && f.Columns.Any(c => c.Node.ToString(CultureInfo.InvariantCulture) == Node2)) is { } left)
@@ -300,7 +303,7 @@ public sealed partial class FoundationsViewModel
             return (dx * cos + dy * sin, -dx * sin + dy * cos, c.Ap, c.Bp);
         }).ToList();
         var marks = rebars.Bars.Select(b => b.Mark).Distinct().Select((m, i) => (m, i)).ToDictionary(x => x.m, x => x.i + 1);
-        var spacing = rebars.Bars.Where(b => b.Count > 1).GroupBy(b => b.Mark).ToDictionary(g => g.Key, g => g.First().Spacing);
+        var spacing = rebars.Bars.Where(b => b.Count > 1 && (f.Kind != FoundationKind.PileCap || b.Kind == RebarKind.Stirrup)).GroupBy(b => b.Mark).ToDictionary(g => g.Key, g => g.First().Spacing);
         var schedule = ConcreteMemberDesigner.ScheduleOf(rebars).Select(m => string.Format(_l.Culture, "N{0}   {1} φ {2:0.#}{3}   C = {4:0} cm",
             marks[m.Mark], m.Quantity, m.Diameter * 1000,
             spacing.TryGetValue(m.Mark, out var s) ? string.Format(_l.Culture, " c/ {0:0.#}", s * 100) : "", m.Length * 100) + "   " + Purpose(m.Mark)).ToList();

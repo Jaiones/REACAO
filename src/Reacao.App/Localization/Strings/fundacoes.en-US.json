@@ -147,5 +147,6 @@
   "foundations.bars.pedestalTies": "pedestal ties",
   "foundations.bars.starters": "column starters",
   "foundations.bars.starterTies": "starter ties",
-  "foundations.card.otherLeft": "Node {0} already has foundation {1}: once the combined footing is saved, pick {1} in the list and delete it."
+  "foundations.card.otherLeft": "Node {0} already has foundation {1}: once the combined footing is saved, pick {1} in the list and delete it.",
+  "foundations.bars.ring": "Cap on 3 piles, or on 5 or more in a polygon: the ties follow the polygon sides, and saved bars only run along a and b. The As of each tie is in the table; the layout is up to the detailer."
 }

@@ -120,7 +120,15 @@ public sealed class FoundationsStructureTests : IDisposable
         // Já sai dimensionada; no bloco, a quantidade de estacas é escolha de quem projeta e a reação delas pode reprovar.
         if (piles == 0)
             Assert.All(f.Checks, c => Assert.True(c.Ok, $"{c.Item} {c.Utilization} a={f.A} b={f.B} h={f.H}"));
-        Assert.All(f.Bars, b => Assert.True(b.Ok, $"{b.Position}: {b.Adopted} < {b.RequiredText}"));
+        if (piles != 3) // no triângulo os tirantes saem de a e b, e a tela não sugere barras
+            Assert.All(f.Bars, b => Assert.True(b.Ok, $"{b.Position}: {b.Adopted} < {b.RequiredText}"));
+        if (piles == 4)
+        {
+            // Quadrado: a As da trilha é de cada lado; a e b levam duas filas cada (NBR 6118:2023, 22.7.4.1.1).
+            Assert.Equal(["a", "b"], f.Bars.Select(b => b.Position));
+            Assert.True(f.Checks.Single(c => c.Item == "Malha gravada").Ok);
+        }
+
         Assert.NotNull(f.Detail);
         Assert.NotEmpty(f.Detail.Schedule);
         Assert.Same(before, _s.Vm.Session.Document); // só Gravar muda o modelo
