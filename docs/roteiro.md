@@ -440,6 +440,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] IFC físico para compatibilização (frente Formato, 22/12): barras com o perfil real, lajes, paredes e fundações como sólidos com nome e material, em arquivo separado do analítico; conferido no IfcOpenShell
 - [x] Plantas em PDF (28/12, lista do João): Arquivo > Plantas em PDF grava uma folha por nível, em escala (A3 a A1, 1:50 se couber), com o mesmo desenho da vista de planta em vetor, moldura e carimbo
 - [x] Peso das paredes do IFC (28/12, lista do João): "Propor carga das paredes" no painel Máscaras e `reacao_propor_cargas_paredes` no assistente levam espessura, altura e material (NBR 6120) para a viga embaixo da parede ou, sem viga, para a laje, como carga em linha (formato 60, ADR 0282)
+- [x] Escada no modelo (28/12, lista do João): lance biapoiado entre duas vigas pela aba Escada ou pelo assistente (`escada`, `remover_escada`), com as reações nas vigas ou lajes, degraus na vista e capítulo no memorial (formato 61, ADR 0283)
 - [x] Níveis a partir do IFC (28/12, pedido do João): a tela de Níveis lista os pavimentos das máscaras IFC, ou de um IFC aberto só para isso, com nome editável e a cota; os marcados viram os níveis do modelo
 - [x] IFC físico completo (frente Formato, 22/12): ligações (chapas, parafusos, chumbadores, soldas e cortes das barras), nervuras, capitéis, rebaixos e estacas; galpão com 60 ligações em 1,7 MB e 0,3 s
 - [x] Formato 39 (frente Formato, 22/12, ADR 0263): efeito construtivo gravado em `analysis.constructionSequence`

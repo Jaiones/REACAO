@@ -53,7 +53,9 @@ Abas do módulo:
 - **Quantitativo**: volume, fôrma e aço por tipo de peça, com a taxa de aço (kg/m³). A taxa fora da faixa usual
   aparece com ⚠.
 - **Escada e reservatório**: escada com patamares (lance biapoiado) e parede de reservatório, por metro, com o limite
-  de abertura de fissura editável.
+  de abertura de fissura editável. **Lançar no modelo** põe a escada entre duas vigas paralelas (selecione as duas antes
+  de abrir a janela, ou digite os números): as reações dela passam a carregar as vigas, e a lista mostra quanto vai para
+  cada uma.
 - **Muro, consolo e furo**: muro de arrimo (tombamento, deslizamento, tensão no solo, ponta e talão), consolo curto e
   dente Gerber, e furo em viga.
 

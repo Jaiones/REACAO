@@ -115,6 +115,9 @@ public sealed class StructuralModel
     /// <summary>Dados do vento pela NBR 6123 (formato 15, ADR 0059); nulo = o projeto não tem vento.</summary>
     public WindSettings? Wind { get; set; }
 
+    /// <summary>Lances de escada (formato 61, ADR 0283): sem rigidez; as reações vão às vigas e lajes no modelo de análise.</summary>
+    public IReadOnlyList<StairRun> Stairs { get; set; } = Array.Empty<StairRun>();
+
     /// <summary>Uso de cada piso na redução das cargas da NBR 6120, pela cota (formato 15, ADR 0059).</summary>
     public IReadOnlyList<LoadReductionFloor> LoadReductionFloors { get; set; } = Array.Empty<LoadReductionFloor>();
 

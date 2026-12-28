@@ -23,6 +23,13 @@ public static class DesignCoverage
         var walls = model.Plates.Count(p => p.Kind == Core.Model.PlateKind.Wall);
         if (walls > 0)
             list.Add($"{walls} parede(s): sem verificação de norma no Reação; confira à parte.");
+        foreach (var s in model.Stairs)
+        {
+            var loads = model.LoadCases.SelectMany(c => c.StairLoads).Where(l => l.Stair == s.Id).ToList();
+            if (loads.All(l => l.Dead == 0) || s.Live > 0 && loads.All(l => l.Live == 0))
+                list.Add($"Escada {s.Id}: a carga {(loads.All(l => l.Dead == 0) ? "permanente" : "de uso")} dela não está em nenhum caso; as vigas foram calculadas sem ela.");
+        }
+
         var founded = model.Foundations.SelectMany(f => f.Columns).Select(c => c.Node).ToHashSet();
         var bare = model.Supports.Count(s => !founded.Contains(s.Node.Id));
         if (bare > 0)

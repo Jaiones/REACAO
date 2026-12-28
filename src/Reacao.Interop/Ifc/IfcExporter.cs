@@ -324,7 +324,7 @@ public static class IfcExporter
 
         var others = c.DistributedMoments.Count + c.Elongations.Count + c.SupportDisplacements.Count + c.ShellPressures.Count + c.ShellTemperatures.Count
             + c.ShellPointLoads.Count + c.ShellEdgeLoads.Count + c.SolidFaceLoads.Count + c.SolidTemperatures.Count + c.SolidPressures.Count
-            + c.PlatePressures.Count - platePressures + c.PlateLineLoads.Count;
+            + c.PlatePressures.Count - platePressures + c.PlateLineLoads.Count + c.StairLoads.Count;
         if (others > 0)
         {
             warnings.Add($"Caso \"{c.Name}\": {others} carga(s) sem equivalente exportado (momento distribuído, alongamento imposto, recalque, cargas de casca, sólido ou placa).");
