@@ -1251,7 +1251,26 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             }
 
             var fixedBars = saved?.Longitudinal is { } l ? new Detailing.AdoptedBars(l.Count, l.Diameter) : null;
-            chosen = fixedBars ?? AutoColumnBars(model, m, b, h, circle, needed, criteria, above);
+            // As do cálculo supõe 8 barras no contorno: menos barras, nos cantos, resistem com menos aço. Cada arranjo é testado no lugar, da
+            // área mínima para cima; a combinação que reprovou o anterior vem primeiro, porque costuma reprovar o seguinte.
+            var (tested, first) = (new Dictionary<Detailing.AdoptedBars, bool>(), 0);
+            bool Resists(Detailing.AdoptedBars x)
+            {
+                if (tested.TryGetValue(x, out var known))
+                    return known;
+                return tested[x] = Placed(x) is { } p && Enumerable.Range(0, demands.Count).All(i =>
+                {
+                    var at = (first + i) % demands.Count;
+                    var ok = demands[at].Moments(p.Area, p.Bars) is { } cases && cases.All(c => p.Section.Senses.All(q => p.Section.Below(demands[at].Nd, q.X * c.Y, q.Y * c.Z, 1)
+                        || p.Section.Utilization(demands[at].Nd, q.X * c.Y, q.Y * c.Z) <= 1));
+                    if (!ok)
+                        first = at;
+                    return ok;
+                });
+            }
+
+            chosen = fixedBars ?? AutoColumnBars(model, m, b, h, circle, needed, criteria, above, inPlace: (least, Resists))
+                ?? AutoColumnBars(model, m, b, h, circle, needed, criteria, above);
             var current = Placed(chosen);
             var effort = current is { } c0 ? Effort(c0.Area, c0.Section, c0.Bars) : default;
             var grown = false;
@@ -1263,10 +1282,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             if (!over || fits || current is not null && fixedBars is not null)
             {
                 // O detalhamento escolhe as barras pela As: passa a ser a das barras que atendem no lugar delas.
-                if (fits && (fixedBars is null ? grown || over : !(worstSteel <= current!.Value.Area)))
+                if (fits && (fixedBars is null && (grown || over) || !(worstSteel <= current!.Value.Area)))
                     worst.Trail.Symbols = [.. worst.Trail.Symbols.Select(x => x.Name == "As" ? Sym("As", current!.Value.Area * 1e4, "cm²",
                         fixedBars is null ? "armadura necessária com as barras no lugar delas" : "das barras gravadas, que atendem no lugar delas") : x)];
-                if (over && fits) worstSteel = current!.Value.Area;
+                if (fits && (over || fixedBars is null && worstSteel > current!.Value.Area)) worstSteel = current!.Value.Area;
                 twist = current is { } c3 ? c3.Twist : twist;
                 adoptedBars = current is { } c4 ? (c4.Area, c4.Section, c4.Bars) : null;
                 var adopted = current?.Area ?? Math.Min(needed, 0.04 * ac);

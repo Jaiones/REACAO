@@ -301,7 +301,7 @@ public sealed partial class ConcreteMemberDesigner
             {
                 if (twins.All(r => Math.Abs(r.Bar.RetreatFrom - twins[0].Bar.RetreatFrom) < 1e-4 && Math.Abs(r.Bar.RetreatTo - twins[0].Bar.RetreatTo) < 1e-4))
                     continue;
-                var limit = Worth() + 5;
+                var limit = Worth() + Leg; // aceita uma perna mais perto da barra do pilar, nunca um cruzamento
                 var before = Snapshot(twins);
                 var most = (From: twins.Min(r => r.Bar.SlackFrom.Limit), To: twins.Min(r => r.Bar.SlackTo.Limit));
                 double[] Tries(Func<RunBar, double> retreat, double top) => [.. twins.Select(retreat).Append(0).Where(d => d <= top + 1e-9).DistinctBy(d => Math.Round(d, 4)).Order()];
