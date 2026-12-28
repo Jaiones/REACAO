@@ -8,9 +8,9 @@ namespace Reacao.Solver;
 /// <summary>
 /// Ponto de partida do P-Delta de uma combinação, já no equilíbrio de 2ª ordem: os casos lineares são somados e a rigidez
 /// geométrica vai para o lado das forças, K·Δu = −K_g(N)·u, com a fatoração dos casos (carga fictícia; Cook, Malkus e
-/// Plesha, 3ª ed., cap. 14). Cada passo custa uma solução com a fatoração, sem montar matriz nem resultado. Quem dá o
-/// resultado continua sendo <see cref="PDeltaAnalysis"/>: ela resolve com K + K_g e confere a convergência; um palpite ruim
-/// só custa iterações a mais lá. Preparado uma vez por modelo e lido por várias threads.
+/// Plesha, 3ª ed., cap. 14). Cada passo custa uma solução com a fatoração, sem montar matriz nem resultado. No equilíbrio
+/// fechado, <see cref="Recover"/> tira o resultado dos deslocamentos, sem montar K + K_g; quando os passos não fecham,
+/// <see cref="PDeltaAnalysis"/> resolve com K + K_g a partir do último. Preparado uma vez por modelo e lido por várias threads.
 /// </summary>
 internal sealed class PDeltaPredictor
 {
@@ -25,46 +25,61 @@ internal sealed class PDeltaPredictor
     private readonly int[] _independent;
     private readonly List<(int Q, double Coefficient)>[]? _transform;
     private readonly int[] _nodeIds;
-    private readonly (Member Member, MemberCache Cache, int[] Map, double[]? Geometric, double[] Axial)[] _members;
-    private readonly (ShellElement Shell, IShellMatrices Matrices, int[] Map, double[] Membrane)[] _shells;
+    private readonly Bars[] _members;
+    private readonly PDeltaRecovery _recovery;
+    // Membrana de todas as cascas num vetor só: a da casca s começa em _at[s].
+    private readonly int[] _at;
+    private readonly double[][] _rows;
     private readonly ConditionalWeakTable<AnalysisResult, State> _cases = new();
+    private readonly System.Collections.Concurrent.ConcurrentBag<Workspace> _workspaces = [];
+
+    private sealed record Bars(Member Member, MemberCache Cache, int[] Map, double[]? Geometric, double[] AxialRow);
 
     /// <summary>Deslocamentos, normal das barras e membrana das cascas (Nx, Ny e Nxy por nó e, no fim, no centro).</summary>
-    private sealed record State(double[] U, double[] Axial, double[][] Membrane);
+    private sealed record State(double[] U, double[] Axial, double[] Membrane);
 
-    /// <summary>O que a primeira iteração do P-Delta recebe.</summary>
+    /// <summary>Vetores de trabalho, reaproveitados entre as combinações: novos a cada uma, pesavam no coletor.</summary>
+    private sealed class Workspace(int size, int dofs, int bars, int membrane)
+    {
+        public readonly State First = new(new double[dofs], new double[bars], new double[membrane]);
+        public readonly double[] Reduced = new double[size], Solution = new double[size], Work = new double[size], Element = new double[24];
+    }
+
+    /// <summary>
+    /// Estado de equilíbrio: deslocamentos, a parte deles que vem da 2ª ordem, as cargas fictícias −K_g·u que a produziram,
+    /// e o esforço normal e a membrana. Com <paramref name="Converged"/> falso é só o ponto de partida das iterações.
+    /// </summary>
     public sealed record Prediction(
-        Cholesky Factor,
-        double[] Start,
-        Dictionary<int, double> Axial,
-        Dictionary<int, (double Nx, double Ny, double Nxy)> Membrane,
-        Dictionary<int, ShellForces[]> MembraneNodes);
+        Cholesky Factor, double[] U, double[] Delta, double[] Force, double[] AxialForce, double[] MembraneForce, int Steps, bool Converged)
+    {
+        public required Func<(double[] Start, Dictionary<int, double> Axial, Dictionary<int, (double Nx, double Ny, double Nxy)> Membrane,
+            Dictionary<int, ShellForces[]> MembraneNodes)> Start { get; init; }
+    }
 
-    private PDeltaPredictor(StructuralModel model, Cholesky factor, Snapshot first)
+    private PDeltaPredictor(StructuralModel model, Cholesky factor, Snapshot first, FactorCache? shared)
     {
         Stability = new StabilityBound(model);
         (_factor, _free, _independent, _transform) = (factor, first.Free, first.Independent, first.Transform);
         _nodeIds = first.Nodes.Select(n => n.Id).ToArray();
-        _members = model.Members.Select(m => (m, MemberCache.Of(m), first.Members[m.Id].Map,
+        _members = model.Members.OrderBy(m => m.Id).Select(m => new Bars(m, MemberCache.Of(m), first.Members[m.Id].Map,
             m.Behavior != MemberBehavior.Truss && m.ConnectionAtStart == EndConnection.Rigid && m.ConnectionAtEnd == EndConnection.Rigid
                 ? MemberCache.Of(m).GeometricGlobal.Cast<double>().ToArray() : null,
             AxialRow(MemberCache.Of(m)))).ToArray();
-        _shells = new (ShellElement, IShellMatrices, int[], double[])[model.Shells.Count];
-        var index = _nodeIds.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i);
-        var shells = model.Shells.ToArray();
-        Parallel.For(0, shells.Length, s =>
+        _recovery = new PDeltaRecovery(model, _nodeIds, shared);
+        _rows = new double[_recovery.Shells.Length][];
+        Parallel.For(0, _rows.Length, s => _rows[s] = MembraneRows(_recovery.Shells[s].Matrices));
+        _at = new int[_rows.Length + 1];
+        for (var s = 0; s < _rows.Length; s++)
         {
-            var shell = shells[s];
-            var matrices = ShellCache.Of(shell).Matrices(imposedStrain: false);
-            _shells[s] = (shell, matrices, ShellMap(shell, index), MembraneRows(matrices));
-        });
+            _at[s + 1] = _at[s] + 3 * (_recovery.Shells[s].Map.Length / 6 + 1);
+        }
     }
 
     /// <summary>
     /// Nulo onde a previsão não vale: barra de um só sentido, base elástica, sólido e apoio inclinado (o P-Delta segue o
     /// caminho completo).
     /// </summary>
-    public static PDeltaPredictor? For(StructuralModel model, LoadCase anyCase, CaseData data, Cholesky factor)
+    public static PDeltaPredictor? For(StructuralModel model, LoadCase anyCase, CaseData data, Cholesky factor, FactorCache? shared = null)
     {
         if (model.Solids.Count > 0 || model.Supports.Any(s => s.Axes is not null)
             || model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { IsActive: true })
@@ -74,90 +89,112 @@ internal sealed class PDeltaPredictor
         }
 
         RunOnce(model, anyCase, new SolveOptions { Case = data, AssembleOnly = true }, out var first);
-        return first.Stiffness.Size == factor.Size ? new PDeltaPredictor(model, factor, first) : null;
+        return first.Stiffness.Size == factor.Size ? new PDeltaPredictor(model, factor, first, shared) : null;
     }
 
     /// <summary>Equilíbrio de 2ª ordem da combinação; nulo quando os passos não caem (perto da carga crítica).</summary>
     public Prediction? Predict(CaseData data, IReadOnlyList<(AnalysisResult Result, double Factor)> terms, double tolerance)
     {
-        var first = Sum(terms);
+        if (!_workspaces.TryTake(out var w))
+        {
+            w = new Workspace(_factor.Size, 6 * _nodeIds.Length, _members.Length, _at[^1]);
+        }
+
+        try
+        {
+            return Predict(w, data, terms, tolerance);
+        }
+        finally
+        {
+            _workspaces.Add(w);
+        }
+    }
+
+    private Prediction? Predict(Workspace w, CaseData data, IReadOnlyList<(AnalysisResult Result, double Factor)> terms, double tolerance)
+    {
+        var first = w.First;
+        Sum(terms, first);
         var u = (double[])first.U.Clone();
         var axial = (double[])first.Axial.Clone();
-        var membrane = Array.ConvertAll(first.Membrane, m => (double[])m.Clone());
-        var force = new double[u.Length];
-        var (reduced, solution, work) = (new double[_factor.Size], new double[_factor.Size], new double[_factor.Size]);
-        var element = new double[24];
-        var delta = new double[u.Length];
+        var membrane = (double[])first.Membrane.Clone();
+        var (force, delta) = (new double[u.Length], new double[u.Length]);
+        var element = w.Element;
         var previous = double.PositiveInfinity;
-        for (var step = 0; step < MaxSteps; step++)
+        var (steps, converged) = (0, false);
+        while (!converged && steps < MaxSteps)
         {
+            steps++;
             Array.Clear(force);
             AddMembers(force, u, axial, data);
             AddShells(force, u, membrane);
-            Reduce(force, reduced);
-            _factor.Solve(reduced, solution, work);
-            Expand(solution, delta);
+            Reduce(force, w.Reduced);
+            _factor.Solve(w.Reduced, w.Solution, w.Work);
+            Expand(w.Solution, delta);
+            // Os deslocamentos também precisam fechar: o esforço normal quase não muda com eles e para antes.
+            Span<double> moved = [0, 0], largest = [0, 0];
             for (var i = 0; i < u.Length; i++)
             {
-                u[i] = first.U[i] + delta[i];
+                var (next, kind) = (first.U[i] + delta[i], i % 6 / 3);
+                moved[kind] = Math.Max(moved[kind], Math.Abs(next - u[i]));
+                largest[kind] = Math.Max(largest[kind], Math.Abs(next));
+                u[i] = next;
             }
 
             double change = 0, scale = 0;
             for (var m = 0; m < _members.Length; m++)
             {
-                var (_, _, map, _, row) = _members[m];
-                var n = first.Axial[m] + Cholesky.Dot(row, Gather(delta, map, element));
+                var n = first.Axial[m] + Cholesky.Dot(_members[m].AxialRow, Gather(delta, _members[m].Map, element));
                 change = Math.Max(change, Math.Abs(n - axial[m]));
                 scale = Math.Max(scale, Math.Abs(n));
                 axial[m] = n;
             }
 
-            for (var s = 0; s < _shells.Length; s++)
+            for (var s = 0; s < _rows.Length; s++)
             {
-                var (_, _, map, rows) = _shells[s];
-                var (start, values) = (first.Membrane[s], membrane[s]);
-                var own = Gather(delta, map, element);
-                for (var r = 0; r < values.Length; r++)
+                var own = Gather(delta, _recovery.Shells[s].Map, element);
+                var rows = _rows[s];
+                for (int r = _at[s], k = 0; r < _at[s + 1]; r++, k += own.Length)
                 {
-                    var n = start[r] + Cholesky.Dot(rows.AsSpan(r * map.Length, map.Length), own);
-                    change = Math.Max(change, Math.Abs(n - values[r]));
+                    var n = first.Membrane[r] + Cholesky.Dot(rows.AsSpan(k, own.Length), own);
+                    change = Math.Max(change, Math.Abs(n - membrane[r]));
                     scale = Math.Max(scale, Math.Abs(n));
-                    values[r] = n;
+                    membrane[r] = n;
                 }
             }
 
-            if (!(change < previous))
+            // As mudanças caem em progressão geométrica de razão q: depois desta faltam change·q/(1 − q). Folga de dez vezes
+            // sobre a tolerância do P-Delta.
+            var relative = Math.Max(Relative(change, scale), Math.Max(Relative(moved[0], largest[0]), Relative(moved[1], largest[1])));
+            if (!(relative < previous) && relative > 1e-14)
             {
                 return null;
             }
 
-            // As mudanças caem em progressão geométrica de razão q: depois desta faltam change·q/(1 − q). Folga de dez vezes,
-            // para a primeira iteração do P-Delta já fechar dentro da tolerância dela.
-            var ratio = step == 0 ? 0.5 : change / previous;
-            previous = change;
-            if (change * Math.Min(1, ratio / (1 - ratio)) <= 0.1 * tolerance * scale)
-            {
-                break;
-            }
+            var ratio = steps == 1 ? 0.5 : relative / previous;
+            previous = relative;
+            converged = relative * Math.Min(1, ratio / (1 - ratio)) <= 0.1 * tolerance;
         }
 
-        var q = new double[_independent.Length];
-        for (var i = 0; i < q.Length; i++)
-        {
-            q[i] = u[_independent[i]];
-        }
+        return new Prediction(_factor, u, delta, force, axial, membrane, steps, converged) { Start = () => Start(u, axial, membrane) };
+    }
 
+    private static double Relative(double change, double scale) => scale > 0 ? change / scale : 0;
+
+    /// <summary>O estado no formato das iterações de <see cref="PDeltaAnalysis"/>.</summary>
+    private (double[], Dictionary<int, double>, Dictionary<int, (double, double, double)>, Dictionary<int, ShellForces[]>) Start(double[] u, double[] axial, double[] membrane)
+    {
         var axialById = new Dictionary<int, double>(_members.Length);
         for (var m = 0; m < _members.Length; m++)
         {
             axialById[_members[m].Member.Id] = axial[m];
         }
 
-        var center = new Dictionary<int, (double, double, double)>(_shells.Length);
-        var nodes = new Dictionary<int, ShellForces[]>(_shells.Length);
-        for (var s = 0; s < _shells.Length; s++)
+        var center = new Dictionary<int, (double, double, double)>(_rows.Length);
+        var nodes = new Dictionary<int, ShellForces[]>(_rows.Length);
+        for (var s = 0; s < _rows.Length; s++)
         {
-            var (id, v) = (_shells[s].Shell.Id, membrane[s]);
+            var id = _recovery.Shells[s].Shell.Id;
+            var v = membrane.AsSpan(_at[s].._at[s + 1]);
             center[id] = (v[^3], v[^2], v[^1]);
             var at = new ShellForces[v.Length / 3 - 1];
             for (var n = 0; n < at.Length; n++)
@@ -168,25 +205,105 @@ internal sealed class PDeltaPredictor
             nodes[id] = at;
         }
 
-        return new Prediction(_factor, q, axialById, center, nodes);
+        return (Array.ConvertAll(_independent, i => u[i]), axialById, center, nodes);
+    }
+
+    /// <summary>
+    /// Resultado da combinação no equilíbrio previsto, sem montar nem resolver K + K_g; nulo quando o equilíbrio não fechou, a
+    /// estabilidade não está coberta ou o modelo pede o caminho completo (<see cref="PDeltaRecovery.Applies"/>).
+    /// </summary>
+    public AnalysisResult? Recover(Prediction p, LoadCase loadCase, CaseData data, FactorCache shared, IReadOnlyList<(AnalysisResult Result, double Factor)> terms)
+    {
+        if (!p.Converged || !_recovery.Applies(terms) || !Stability.Covers(loadCase, data, shared, p.Factor, Lowest(p)))
+        {
+            return null;
+        }
+
+        var ends = new double[12 * _members.Length];
+        var second = new double[13 * _members.Length];
+        var element = new double[MemberMatrices.Size];
+        for (var m = 0; m < _members.Length; m++)
+        {
+            var (member, cache, map, _, _) = _members[m];
+            for (var i = 0; i < map.Length; i++)
+            {
+                element[i] = p.U[map[i]];
+            }
+
+            var local = MemberMatrices.Multiply(cache.NodeToLocal, element);
+            var (kc, fc, recover, recover0) = Connected(_members[m], p.AxialForce[m],
+                data.MemberLoads.ContainsKey(member.Id) ? data.FixedEnd(member, cache) : new double[MemberMatrices.Size]);
+            var forces = MemberMatrices.Multiply(kc, local);
+            for (var i = 0; i < 12; i++)
+            {
+                ends[12 * m + i] = forces[i] + fc[i];
+            }
+
+            if (recover is not null)
+            {
+                local = MemberMatrices.Multiply(recover, local);
+                for (var i = 0; i < 12; i++)
+                {
+                    local[i] += recover0![i];
+                }
+            }
+
+            second[13 * m] = p.AxialForce[m];
+            local.CopyTo(second, 13 * m + 1);
+        }
+
+        return _recovery.Result(loadCase.Name, p, data, terms, Array.ConvertAll(_members, m => m.Member.Id), ends, second);
+    }
+
+    /// <summary>Rigidez local com o esforço normal, engastamento e recuperação das pontas, com as ligações condensadas.</summary>
+    private static (double[,] K, double[] F, double[,]? Recover, double[]? Recover0) Connected(Bars bar, double axial, double[] fixedEnd)
+    {
+        var k = (double[,])bar.Cache.Local.Clone();
+        var geometric = bar.Cache.GeometricLocal;
+        for (var i = 0; i < MemberMatrices.Size; i++)
+        {
+            for (var j = 0; j < MemberMatrices.Size; j++)
+            {
+                k[i, j] += axial * geometric[i, j];
+            }
+        }
+
+        return bar.Geometric is not null ? (k, fixedEnd, null, null) : MemberMatrices.ApplyConnections(bar.Member, bar.Cache.Stiffness.GJ, k, fixedEnd);
+    }
+
+    /// <summary>Normal de cada barra (na ordem do modelo) e, por casca, a menor membrana principal nos nós (quadrilátero) ou no centro.</summary>
+    private double[] Lowest(Prediction p)
+    {
+        var values = new double[_members.Length + _rows.Length];
+        p.AxialForce.CopyTo(values, 0);
+        for (var s = 0; s < _rows.Length; s++)
+        {
+            var v = p.MembraneForce.AsSpan(_at[s].._at[s + 1]);
+            var least = double.PositiveInfinity;
+            for (var i = v.Length == 15 ? 0 : v.Length - 3; i < (v.Length == 15 ? 12 : v.Length); i += 3)
+            {
+                least = Math.Min(least, StabilityBound.Principal(v[i], v[i + 1], v[i + 2]));
+            }
+
+            values[_members.Length + s] = least;
+        }
+
+        return values;
     }
 
     /// <summary>Soma dos casos em 1ª ordem.</summary>
-    private State Sum(IReadOnlyList<(AnalysisResult Result, double Factor)> terms)
+    private void Sum(IReadOnlyList<(AnalysisResult Result, double Factor)> terms, State sum)
     {
-        var sum = new State(new double[6 * _nodeIds.Length], new double[_members.Length], Array.ConvertAll(_shells, s => new double[3 * (s.Shell.Nodes.Count + 1)]));
+        Array.Clear(sum.U);
+        Array.Clear(sum.Axial);
+        Array.Clear(sum.Membrane);
         foreach (var (result, factor) in terms)
         {
             var part = _cases.GetValue(result, Read);
             Add(sum.U, part.U, factor);
             Add(sum.Axial, part.Axial, factor);
-            for (var s = 0; s < sum.Membrane.Length; s++)
-            {
-                Add(sum.Membrane[s], part.Membrane[s], factor);
-            }
+            Add(sum.Membrane, part.Membrane, factor);
         }
-
-        return sum;
 
         static void Add(double[] to, double[] from, double factor)
         {
@@ -200,7 +317,7 @@ internal sealed class PDeltaPredictor
     private State Read(AnalysisResult r) => new(
         _nodeIds.SelectMany(id => r.Displacement(id) is var d ? new[] { d.Ux, d.Uy, d.Uz, d.Rx, d.Ry, d.Rz } : []).ToArray(),
         _members.Select(m => r.AxialForceAt(m.Member.Id, m.Member.Length / 2)).ToArray(),
-        _shells.Select(s => r.ShellNodalResults[s.Shell.Id].AtNodes.Append(r.Shell(s.Shell.Id)).SelectMany(f => new[] { f.Nx, f.Ny, f.Nxy }).ToArray()).ToArray());
+        _recovery.Shells.SelectMany(s => r.ShellNodalResults[s.Shell.Id].AtNodes.Append(r.Shell(s.Shell.Id)).SelectMany(f => new[] { f.Nx, f.Ny, f.Nxy })).ToArray());
 
     /// <summary>Linhas que dão a membrana nos nós e no centro a partir dos deslocamentos globais do elemento.</summary>
     private static double[] MembraneRows(IShellMatrices matrices)
@@ -263,19 +380,9 @@ internal sealed class PDeltaPredictor
             }
 
             // Ligação condensada: a diferença para a barra de 1ª ordem, na rigidez e no engastamento, depois de condensar.
-            var k = (double[,])cache.Local.Clone();
-            var geometric = cache.GeometricLocal;
-            for (var i = 0; i < MemberMatrices.Size; i++)
-            {
-                for (var j = 0; j < MemberMatrices.Size; j++)
-                {
-                    k[i, j] += n * geometric[i, j];
-                }
-            }
-
             var fixedEnd = data.MemberLoads.ContainsKey(member.Id) ? data.FixedEnd(member, cache) : new double[MemberMatrices.Size];
             var linear = MemberMatrices.Multiply(cache.LoadMap, fixedEnd);
-            var (kc, fc, _, _) = MemberMatrices.ApplyConnections(member, cache.Stiffness.GJ, k, fixedEnd);
+            var (kc, fc, _, _) = Connected(_members[m], n, fixedEnd);
             var local = MemberMatrices.Multiply(cache.NodeToLocal, element);
             var difference = new double[MemberMatrices.Size];
             for (var i = 0; i < MemberMatrices.Size; i++)
@@ -295,34 +402,47 @@ internal sealed class PDeltaPredictor
         }
     }
 
-    private void AddShells(double[] force, double[] u, double[][] membrane)
+    private void AddShells(double[] force, double[] u, double[] membrane)
     {
         var buffer = new double[4, 4];
-        for (var s = 0; s < _shells.Length; s++)
+        for (var s = 0; s < _rows.Length; s++)
         {
-            var (_, matrices, map, _) = _shells[s];
-            var v = membrane[s];
+            var (shell, matrices, map) = _recovery.Shells[s];
+            var v = membrane.AsSpan(_at[s].._at[s + 1]);
             var g = buffer;
             if (matrices is ShellMatrices quad)
             {
-                quad.GeometricIntegrals(v.AsSpan(0, 12), g);
+                quad.GeometricIntegrals(v[..12], g);
             }
             else
             {
                 g = matrices.GeometricIntegrals(v[^3], v[^2], v[^1]);
             }
 
+            // Capa sobre nervuras: a rigidez geométrica só no plano dela, como na montagem.
+            var normal = shell.Modifiers is { Topping: true } ? matrices.Normal : null;
             var count = map.Length / 6;
             for (var i = 0; i < count; i++)
             {
+                double x = 0, y = 0, z = 0;
                 for (var j = 0; j < count; j++)
                 {
-                    var value = g[i, j];
-                    for (var c = 0; c < 3; c++)
-                    {
-                        force[map[6 * i + c]] -= value * u[map[6 * j + c]];
-                    }
+                    var (value, at) = (g[i, j], map[6 * j]);
+                    x += value * u[at];
+                    y += value * u[at + 1];
+                    z += value * u[at + 2];
                 }
+
+                if (normal is not null)
+                {
+                    var along = x * normal[0] + y * normal[1] + z * normal[2];
+                    (x, y, z) = (x - along * normal[0], y - along * normal[1], z - along * normal[2]);
+                }
+
+                var to = map[6 * i];
+                force[to] -= x;
+                force[to + 1] -= y;
+                force[to + 2] -= z;
             }
         }
     }

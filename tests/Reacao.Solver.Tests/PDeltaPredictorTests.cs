@@ -20,9 +20,11 @@ public class PDeltaPredictorTests
         var m = 0;
         var corners = new[] { (0, 0), (2, 0), (0, 2), (2, 2) };
         var below = corners.Select(c => model.AddNode(++id, 3.0 * c.Item1, 3.0 * c.Item2, 0)).ToArray();
+        var below0 = below[0];
         foreach (var b in below)
         {
-            model.AddSupport(Support.Fixed(b));
+            // Uma base sobre molas e outra com recalque: a reação de 2ª ordem sai pela mola e pela rigidez.
+            model.AddSupport(b == below[1] ? new Support(b, [true, true, false, true, true, true], [0, 0, 5e4, 0, 0, 0]) : Support.Fixed(b));
         }
 
         var cases = new[] { "G", "Vx", "Vy" }.Select(n => model.AddLoadCase(new LoadCase(n))).ToArray();
@@ -44,7 +46,10 @@ public class PDeltaPredictorTests
             cases[0].Add(new MemberDistributedLoad(pinned, LoadDirection.GlobalZ, -12, -12));
             for (var i = 0; i < 2 && floor == 1; i++)
                 for (var j = 0; j < 2; j++)
-                    model.AddShell(new ShellElement(++shell, top[i, j], top[i + 1, j], top[i + 1, j + 1], top[i, j + 1], 0.15, concrete));
+                    model.AddShell(new ShellElement(++shell, top[i, j], top[i + 1, j], top[i + 1, j + 1], top[i, j + 1], 0.15, concrete)
+                    {
+                        Modifiers = i == 0 ? new ShellModifiers { Topping = true } : null, // capa sobre nervuras: 2ª ordem só no plano
+                    });
             if (floor == 2)
             {
                 foreach (var (a, b) in new[] { (top[0, 1], top[0, 2]), (top[0, 0], top[1, 0]), (top[1, 0], top[2, 0]), (top[2, 0], top[2, 1]), (top[2, 1], top[2, 2]),
@@ -64,11 +69,12 @@ public class PDeltaPredictorTests
             }
         }
 
+        cases[0].Add(new SupportDisplacement(below0, Uz: -0.004));
         return (model, cases);
     }
 
     [Fact]
-    public void Combinacao_prevista_da_o_resultado_da_analise_sozinha_ja_na_primeira_iteracao()
+    public void Combinacao_prevista_da_o_resultado_da_analise_sozinha_sem_montar_a_rigidez_de_novo()
     {
         var (model, cases) = Building();
         var factors = new LinearStaticAnalysis.FactorCache();
@@ -77,8 +83,31 @@ public class PDeltaPredictorTests
         {
             var combination = LoadCase.FromCombination(new LoadCombination("ELU", [.. cases.Zip(f)]));
             var direct = PDeltaAnalysis.Run(model, combination, tolerance: 1e-10);
-            var predicted = PDeltaAnalysis.Run(model, combination, CancellationToken.None, null, 1e-7, 50, factors, [.. solved.Zip(f)]);
-            Assert.Contains("1 iteração(ões)", predicted.Diagnostics.Single(d => d.Code == "PDELTA_NAO_SOMAVEL").Message);
+            var predicted = PDeltaAnalysis.Run(model, combination, CancellationToken.None, null, 1e-9, 50, factors, [.. solved.Zip(f)]);
+            // Tirado do equilíbrio: os esforços das cascas ficam por calcular até alguém pedir.
+            Assert.IsType<ComputedRows<ShellForces>>(predicted.ShellResults);
+            Assert.Single(predicted.Diagnostics, d => d.Code == "PDELTA_NAO_SOMAVEL");
+            Assert.True(predicted.Equilibrium.IsSatisfied());
+            Assert.Equal(1, factors.Factored);
+            foreach (var support in model.Supports)
+            {
+                var (a, b) = (direct.Reaction(support.Node.Id), predicted.Reaction(support.Node.Id));
+                foreach (var (x, y) in new[] { (a.Fx, b.Fx), (a.Fy, b.Fy), (a.Fz, b.Fz), (a.Mx, b.Mx), (a.My, b.My), (a.Mz, b.Mz) })
+                {
+                    Near(x, y, relative: 1e-6, absolute: 1e-5);
+                }
+            }
+
+            foreach (var shell in model.Shells)
+            {
+                Forces(direct.Shell(shell.Id), predicted.Shell(shell.Id));
+                Forces(direct.ShellAtNode(shell.Id, 2), predicted.ShellAtNode(shell.Id, 2));
+            }
+
+            var cut = model.Shells.First();
+            var (whole, part) = (direct.SectionCut(cut.Nodes.Take(2), [cut], model.Members.Take(2)), predicted.SectionCut(cut.Nodes.Take(2), [cut], model.Members.Take(2)));
+            Near(whole.Fz, part.Fz, relative: 1e-6, absolute: 1e-5);
+            Near(whole.Mx, part.Mx, relative: 1e-6, absolute: 1e-5);
             foreach (var n in model.Nodes)
             {
                 var (a, b) = (direct.Displacement(n.Id), predicted.Displacement(n.Id));
@@ -94,6 +123,14 @@ public class PDeltaPredictorTests
                 Near(a.My, b.My, relative: 1e-6, absolute: 1e-5);
                 Near(a.Mz, b.Mz, relative: 1e-6, absolute: 1e-5);
             }
+        }
+    }
+
+    private static void Forces(ShellForces a, ShellForces b)
+    {
+        foreach (var (x, y) in new[] { (a.Nx, b.Nx), (a.Ny, b.Ny), (a.Nxy, b.Nxy), (a.Mx, b.Mx), (a.My, b.My), (a.Mxy, b.Mxy), (a.Qx, b.Qx), (a.Qy, b.Qy) })
+        {
+            Near(x, y, relative: 1e-6, absolute: 1e-5);
         }
     }
 
