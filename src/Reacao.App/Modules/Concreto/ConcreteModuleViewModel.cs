@@ -211,6 +211,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _skinDiameter = "";
     [ObservableProperty] private string _hangerDiameter = "";
     [ObservableProperty] private bool _columnLeastSteel;
+    [ObservableProperty] private string _columnMinBars = "";
+    [ObservableProperty] private bool _columnLongFaces;
     [ObservableProperty] private string _footingMinSide = "";
     [ObservableProperty] private string _footingMinHeight = "";
     [ObservableProperty] private string _footingSideStep = "";
@@ -311,6 +313,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         StockLength = ByRole(ConcreteCriteriaKeys.StockLength, columns: false) ?? "";
         (BarLengthStep, SplitNegatives) = (Cm(ConcreteCriteriaKeys.BarLengthStep, false), Cm(ConcreteCriteriaKeys.SplitNegatives, false));
         ColumnLeastSteel = ByRole(ConcreteCriteriaKeys.ColumnLeastSteel, columns: true) == "true";
+        ColumnMinBars = ByRole(ConcreteCriteriaKeys.ColumnMinBars, columns: true) ?? "";
+        ColumnLongFaces = ByRole(ConcreteCriteriaKeys.ColumnLongFaces, columns: true) == "true";
         BeamFewestBars = ByRole(ConcreteCriteriaKeys.BeamFewestBars, columns: false) == "true";
         FullBottomBars = ByRole(ConcreteCriteriaKeys.FullBottomBars, columns: false) == "true";
         (SlabNegativeReach, SlabEdgeReach) = (V(ConcreteCriteriaKeys.SlabNegativeReach) ?? "", V(ConcreteCriteriaKeys.SlabEdgeReach) ?? "");
@@ -394,6 +398,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         beams[ConcreteCriteriaKeys.Camber] = Camber ? "true" : null;
         var columns = Role(ColumnCover, ColumnStirrup, LibraryRows.Where(r => r.Column), ColumnStirrupStep, ColumnStirrupMax, ColumnSteelRatio);
         columns[ConcreteCriteriaKeys.ColumnLeastSteel] = ColumnLeastSteel ? "true" : null;
+        columns[ConcreteCriteriaKeys.ColumnMinBars] = Text(Read(ColumnMinBars));
+        columns[ConcreteCriteriaKeys.ColumnLongFaces] = ColumnLongFaces ? "true" : null;
         static string List(IEnumerable<LibraryRow> rows) => string.Join(";", rows.Select(r => (r.Diameter * 1000).ToString("0.#", CultureInfo.InvariantCulture)));
         return new(new Dictionary<string, string?>
         {
@@ -557,7 +563,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private IReadOnlyDictionary<string, IReadOnlyList<int>>? _barLayers;
 
     /// <summary>Pilar: seção e barras para o desenho (8 barras iguais da verificação), sem edição por enquanto.</summary>
-    [ObservableProperty] private (double B, double H, double Cover, int Count, double Diameter, bool Circle)? _columnSection;
+    [ObservableProperty] private (double B, double H, double Cover, int Count, double Diameter, bool Circle, bool LongFaces)? _columnSection;
 
     public ObservableCollection<DetailingRow> Checks { get; } = [];
 
@@ -768,7 +774,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         StirrupSpacing = Num(stirrups.Spacing * 100, "0.#");
         StirrupText = _l.Format("concreteModule.column.bars", bars.ToString(), Num(detail.RequiredArea * 1e4), stirrups.ToString());
         ShowInteraction(model, id, detail, saved?.Longitudinal is not null);
-        ColumnSection = (detail.Width, detail.Height, detail.Cover, bars.Count, bars.Diameter, detail.Circle);
+        ColumnSection = (detail.Width, detail.Height, detail.Cover, bars.Count, bars.Diameter, detail.Circle, detail.LongFaces);
         foreach (var c in detail.Checks)
         {
             var scale = c.Unit == "m" ? 100 : 1;

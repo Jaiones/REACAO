@@ -13,14 +13,14 @@ public sealed class ConcreteSectionView : Control
 {
     public static readonly StyledProperty<ConcreteBeamDetail?> DetailProperty = AvaloniaProperty.Register<ConcreteSectionView, ConcreteBeamDetail?>(nameof(Detail));
 
-    public static readonly StyledProperty<(double B, double H, double Cover, int Count, double Diameter, bool Circle)?> ColumnProperty =
-        AvaloniaProperty.Register<ConcreteSectionView, (double B, double H, double Cover, int Count, double Diameter, bool Circle)?>(nameof(Column));
+    public static readonly StyledProperty<(double B, double H, double Cover, int Count, double Diameter, bool Circle, bool LongFaces)?> ColumnProperty =
+        AvaloniaProperty.Register<ConcreteSectionView, (double B, double H, double Cover, int Count, double Diameter, bool Circle, bool LongFaces)?>(nameof(Column));
 
     static ConcreteSectionView() => AffectsRender<ConcreteSectionView>(DetailProperty, ColumnProperty);
 
     public ConcreteBeamDetail? Detail { get => GetValue(DetailProperty); set => SetValue(DetailProperty, value); }
 
-    public (double B, double H, double Cover, int Count, double Diameter, bool Circle)? Column { get => GetValue(ColumnProperty); set => SetValue(ColumnProperty, value); }
+    public (double B, double H, double Cover, int Count, double Diameter, bool Circle, bool LongFaces)? Column { get => GetValue(ColumnProperty); set => SetValue(ColumnProperty, value); }
 
     public override void Render(DrawingContext context)
     {
@@ -74,7 +74,7 @@ public sealed class ConcreteSectionView : Control
         }
         else if (Column is { } col)
         {
-            foreach (var (y, z) in Reacao.Codes.Concrete.Detailing.ColumnDetailing.Positions(b, h, cover, stirrup, col.Diameter, col.Count))
+            foreach (var (y, z) in Reacao.Codes.Concrete.Detailing.ColumnDetailing.Positions(b, h, cover, stirrup, col.Diameter, col.Count, col.LongFaces))
                 context.DrawEllipse(bar, null, P(y, z), Math.Max(2, col.Diameter / 2 * scale), Math.Max(2, col.Diameter / 2 * scale));
         }
 

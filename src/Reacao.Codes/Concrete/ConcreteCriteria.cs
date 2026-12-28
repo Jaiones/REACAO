@@ -108,6 +108,12 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Pilar com a menor área de aço em vez de menos barras (<see cref="ConcreteCriteriaKeys.ColumnLeastSteel"/>).</summary>
     public bool ColumnLeastSteel { get; init; }
 
+    /// <summary>Menor número de barras do pilar automático (<see cref="ConcreteCriteriaKeys.ColumnMinBars"/>).</summary>
+    public int ColumnMinBars { get; init; } = 8;
+
+    /// <summary>Barras de fora dos cantos só nas faces maiores do pilar (<see cref="ConcreteCriteriaKeys.ColumnLongFaces"/>).</summary>
+    public bool ColumnLongFaces { get; init; }
+
     /// <summary>Perna de 90° na ponta de dentro dos negativos da laje (<see cref="ConcreteCriteriaKeys.SlabTopLegs"/>).</summary>
     public bool SlabTopLegs { get; init; } = true;
 
@@ -328,6 +334,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             HangerDiameter = options.ContainsKey(ConcreteCriteriaKeys.HangerDiameter) ? Within(ConcreteCriteriaKeys.HangerDiameter, 0.005, 0.016, 0) : null,
             BeamFewestBars = options.TryGetValue(ConcreteCriteriaKeys.BeamFewestBars, out var few) && few == "true",
             ColumnLeastSteel = options.TryGetValue(ConcreteCriteriaKeys.ColumnLeastSteel, out var ls) && ls == "true",
+            // Ímpar sobe para o par seguinte: as barras vão aos pares nas faces opostas.
+            ColumnMinBars = 2 * (int)Math.Ceiling(Within(ConcreteCriteriaKeys.ColumnMinBars, 4, 40, c.ColumnMinBars) / 2),
+            ColumnLongFaces = options.TryGetValue(ConcreteCriteriaKeys.ColumnLongFaces, out var lf) && lf == "true",
             FullBottomBars = options.TryGetValue(ConcreteCriteriaKeys.FullBottomBars, out var fb) && fb == "true",
             SlabNegativeReach = Within(ConcreteCriteriaKeys.SlabNegativeReach, 0.1, 0.5, c.SlabNegativeReach),
             SlabEdgeReach = Within(ConcreteCriteriaKeys.SlabEdgeReach, 0.1, 0.5, c.SlabEdgeReach),

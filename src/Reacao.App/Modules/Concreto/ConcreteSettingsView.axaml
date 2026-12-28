@@ -302,6 +302,12 @@
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.columnLeastSteel}" Tag="{l:Tr concreteModule.columnLeastSteel.note}" IsEnabled="{Binding HasColumnCriteria}">
               <CheckBox IsChecked="{Binding ColumnLeastSteel}" />
             </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.columnMinBars}" Tag="{l:Tr concreteModule.columnMinBars.note}" IsEnabled="{Binding HasColumnCriteria}">
+              <TextBox Text="{Binding ColumnMinBars}" PlaceholderText="8" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.columnLongFaces}" Tag="{l:Tr concreteModule.columnLongFaces.note}" IsEnabled="{Binding HasColumnCriteria}">
+              <CheckBox IsChecked="{Binding ColumnLongFaces}" />
+            </HeaderedContentControl>
           </StackPanel>
         </ScrollViewer>
       </TabItem>

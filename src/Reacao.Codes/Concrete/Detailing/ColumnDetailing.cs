@@ -8,21 +8,25 @@ public static class ColumnDetailing
 {
     /// <summary>
     /// Barras por face, cantos incluídos: <c>PerWidth</c> em cada face de largura b e <c>PerHeight</c> em cada face de
-    /// altura h. Quantidade par e ≥ 4 (uma em cada vértice, 18.4.2.2).
+    /// altura h. Quantidade par e ≥ 4 (uma em cada vértice, 18.4.2.2). Com <paramref name="longFaces"/>, as de fora dos cantos
+    /// vão só nas duas faces maiores.
     /// </summary>
-    public static (int PerWidth, int PerHeight) Layout(double b, double h, int count)
+    public static (int PerWidth, int PerHeight) Layout(double b, double h, int count, bool longFaces = false)
     {
         if (count < 4 || count % 2 != 0)
             throw new ArgumentException("Pilar retangular pede quantidade par de barras, 4 ou mais (uma em cada canto).", nameof(count));
         var extra = (count - 4) / 2;
+        // Menor face acima de 40 cm pede barra no meio (18.4.2.2): volta à divisão pelos lados.
+        if (longFaces && Math.Abs(b - h) > 1e-9 && Math.Min(b, h) <= 0.400 + 1e-9)
+            return b > h ? (2 + extra, 2) : (2, 2 + extra);
         var onWidth = (int)Math.Round(extra * b / (b + h), MidpointRounding.AwayFromZero);
         return (2 + onWidth, 2 + extra - onWidth);
     }
 
     /// <summary>Centros das barras (y ao longo de b, z ao longo de h), a partir do canto da seção.</summary>
-    public static IReadOnlyList<(double Y, double Z)> Positions(double b, double h, double cover, double stirrup, double diameter, int count)
+    public static IReadOnlyList<(double Y, double Z)> Positions(double b, double h, double cover, double stirrup, double diameter, int count, bool longFaces = false)
     {
-        var (nw, nh) = Layout(b, h, count);
+        var (nw, nh) = Layout(b, h, count, longFaces);
         var e = cover + stirrup + diameter / 2;
         var list = new List<(double, double)>();
         for (var i = 0; i < nw; i++)
@@ -47,13 +51,13 @@ public static class ColumnDetailing
     /// inteiros que atende 18.4.3 (200 mm, menor dimensão e 12φℓ do CA-50). No pilar-parede com <paramref name="count"/>
     /// barras, sobe φt e depois aperta o espaçamento até a armadura horizontal de 18.5 (<see cref="WallHorizontalSteel"/>).
     /// </summary>
-    public static AdoptedStirrups AutoStirrups(double b, double h, double diameter, double criterionStirrup, int count = 0, SpacingRule? spacing = null)
+    public static AdoptedStirrups AutoStirrups(double b, double h, double diameter, double criterionStirrup, int count = 0, SpacingRule? spacing = null, bool longFaces = false)
     {
         double[] series = [0.005, 0.0063, 0.008, 0.010, 0.0125];
         var phiT = series.FirstOrDefault(d => d >= Math.Max(criterionStirrup, diameter / 4) - 1e-9);
         var s = (spacing ?? new()).Round(Math.Min(Math.Min(0.200, Math.Min(b, h)), 12 * diameter));
         var auto = new AdoptedStirrups(phiT > 0 ? phiT : diameter / 4, s);
-        if (count < 4 || WallHorizontalSteel(b, h, new AdoptedBars(count, diameter)) is not { } need)
+        if (count < 4 || WallHorizontalSteel(b, h, new AdoptedBars(count, diameter), longFaces) is not { } need)
             return auto;
         static double PerMeter(AdoptedStirrups t) => Math.PI * t.Diameter * t.Diameter / 4 / t.Spacing;
         foreach (var d in series.Where(d => d >= auto.Diameter - 1e-9))
@@ -70,19 +74,19 @@ public static class ColumnDetailing
     /// Pilar-parede (maior lado &gt; 5× o menor, 18.5): armadura horizontal mínima por metro de face, 25 % da longitudinal
     /// por metro da maior face (barras dessa face, cantos incluídos, pelo comprimento dela), m²/m. Null fora do pilar-parede.
     /// </summary>
-    public static double? WallHorizontalSteel(double b, double h, AdoptedBars bars)
+    public static double? WallHorizontalSteel(double b, double h, AdoptedBars bars, bool longFaces = false)
     {
         if (Math.Max(b, h) <= 5 * Math.Min(b, h)) return null;
-        var (nw, nh) = Layout(b, h, bars.Count);
+        var (nw, nh) = Layout(b, h, bars.Count, longFaces);
         var (n, side) = b >= h ? (nw, b) : (nh, h);
         return 0.25 * n * Math.PI * bars.Diameter * bars.Diameter / 4 / side;
     }
 
     /// <summary>Verificações do pilar com as barras e os estribos adotados; <paramref name="requiredArea"/> em m².</summary>
     public static IReadOnlyList<DetailingCheck> Check(double b, double h, double cover, double requiredArea, AdoptedBars bars,
-        AdoptedStirrups stirrups, double aggregate)
+        AdoptedStirrups stirrups, double aggregate, bool longFaces = false)
     {
-        var (nw, nh) = Layout(b, h, bars.Count);
+        var (nw, nh) = Layout(b, h, bars.Count, longFaces);
         var phi = bars.Diameter;
         var least = Math.Min(b, h);
         var ac = b * h;
@@ -91,7 +95,7 @@ public static class ColumnDetailing
         var axisMax = Math.Max(Axis(b, nw), Axis(h, nh));
         var freeMin = Math.Min(Axis(b, nw), Axis(h, nh)) - phi;
         var checks = Checks(least, ac, requiredArea, bars, stirrups, aggregate, axisMax, freeMin);
-        if (WallHorizontalSteel(b, h, bars) is not { } wall)
+        if (WallHorizontalSteel(b, h, bars, longFaces) is not { } wall)
             return checks;
         // Cada estribo dá uma barra horizontal em cada face maior.
         var provided = Math.PI * stirrups.Diameter * stirrups.Diameter / 4 / stirrups.Spacing;
@@ -154,9 +158,9 @@ public static class ColumnDetailing
     /// barra e a da face oposta, ligadas por um grampo que atravessa a seção. Pilar circular: o estribo circular protege
     /// todas (lista vazia).
     /// </summary>
-    public static IReadOnlyList<(int A, int B)> SupplementaryTies(double b, double h, double cover, double stirrup, double diameter, int count)
+    public static IReadOnlyList<(int A, int B)> SupplementaryTies(double b, double h, double cover, double stirrup, double diameter, int count, bool longFaces = false)
     {
-        var (nw, nh) = Layout(b, h, count);
+        var (nw, nh) = Layout(b, h, count, longFaces);
         var e = cover + stirrup + diameter / 2;
         var limit = 20 * stirrup;
         var ties = new List<(int, int)>();

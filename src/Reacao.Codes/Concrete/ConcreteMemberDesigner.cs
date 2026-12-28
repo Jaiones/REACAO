@@ -1066,6 +1066,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // do cobrimento do dimensionamento passavam até uns 5 % a favor com φ 25 (pilar 47 do prédio de Paiva, 27/12).
         // Barras gravadas valem como estão; as automáticas sobem até passar.
         var above = SteelAbove(model, m, forces);
+        (double Area, RectangularColumnSection Section)? adoptedBars = null;
         if (worstSteel is { } needed && needed <= 0.04 * ac * (1 + 1e-9))
         {
             var saved = model.Reinforcements.FirstOrDefault(r => r.Member == m.Id);
@@ -1074,11 +1075,11 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             {
                 if (bars is null || bars.Area > 0.04 * ac * (1 + 1e-9)) return null;
                 var t = saved?.Stirrups?.Diameter
-                    ?? Detailing.ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing).Diameter;
+                    ?? Detailing.ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing, criteria.ColumnLongFaces).Diameter;
                 try
                 {
                     var positions = circle ? Detailing.ColumnDetailing.CircularPositions(b, cover, t, bars.Diameter, bars.Count)
-                        : Detailing.ColumnDetailing.Positions(b, h, cover, t, bars.Diameter, bars.Count);
+                        : Detailing.ColumnDetailing.Positions(b, h, cover, t, bars.Diameter, bars.Count, criteria.ColumnLongFaces);
                     ReinforcingBar[] placed = [.. positions.Select(p => new ReinforcingBar(p.Y - b / 2, p.Z - h / 2, bars.Area / bars.Count))];
                     return (bars.Area, circle ? RectangularColumnSection.Circular(b, placed, concrete) : new RectangularColumnSection(b, h, placed, concrete));
                 }
@@ -1098,6 +1099,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 worst.Trail.Symbols = [.. worst.Trail.Symbols.Select(x => x.Name == "As" ? Sym("As", next.Area * 1e4, "cm²", "armadura necessária com as barras no lugar delas") : x)];
             }
 
+            adoptedBars = current;
             var adopted = current?.Area ?? Math.Min(needed, 0.04 * ac);
             if (current is null)
             {
@@ -1116,11 +1118,14 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (criteria.FireMinutes is { } minutes && worstSteel is { } fireSteel && fireSteel <= 0.04 * ac * (1 + 1e-9))
         {
             var area = Math.Min(AutoColumnBars(b, h, circle, fireSteel, criteria, above)?.Area ?? fireSteel, 0.04 * ac);
+            // Com as barras no lugar delas, como no aproveitamento; sem elas, as 8 iguais do dimensionamento.
             var section = Section(b, h, edge, area, concrete, circle);
+            if (adoptedBars is { } laid)
+                (area, section) = laid;
             // Cada caso de momentos da combinação (o da análise e a envoltória mínima) entra como um esforço.
             var efforts = demands.SelectMany(d => (d.Moments(area) ?? []).Select(k => (d.Combination, d.Nd,
                 ordered.First(c => c.Name == d.Combination).S.Max(f => gammaN * Math.Max(Math.Abs(f.My), Math.Abs(f.Mz))), k.Y, k.Z))).ToList();
-            var (fire, pending) = ColumnFireCheck(model, m, b, h, ac, Math.Max(leY, leZ), efforts, (n, y, z) => section.Utilization(n, y, z), fireSteel, criteria, minutes, circle, above);
+            var (fire, pending) = ColumnFireCheck(model, m, b, h, ac, Math.Max(leY, leZ), efforts, (n, y, z) => section.Utilization(n, y, z), adoptedBars?.Area ?? fireSteel, criteria, minutes, circle, above);
             if (fire is not null)
                 checks.Add(fire);
             if (pending is not null)

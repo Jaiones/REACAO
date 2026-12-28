@@ -67,7 +67,10 @@ public sealed class FireDesignTests
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => stations;
     }
 
-    private static MemberCheckResult Check(MemberRole role, double b, double h, string? minutes, double height, params SectionForces[] stations)
+    private static MemberCheckResult Check(MemberRole role, double b, double h, string? minutes, double height, params SectionForces[] stations) =>
+        CheckSaved(null, role, b, h, minutes, height, stations);
+
+    private static MemberCheckResult CheckSaved(BarSet? saved, MemberRole role, double b, double h, string? minutes, double height, SectionForces[] stations)
     {
         var m = new StructuralModel();
         m.SetDesignCriterion(new DesignCriterion("Concreto", MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = role })
@@ -77,6 +80,8 @@ public sealed class FireDesignTests
         m.AddSupport(Support.Fixed(end));
         m.AddMember(new Member(1, start, end, new RectangleSection(b, h).ToCoreSection(), Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial())
         { Design = new MemberDesign { Role = role }, Criterion = new CriterionLink("Concreto") });
+        if (saved is not null)
+            m.Reinforcements = [new MemberReinforcement(1) { Longitudinal = saved }];
         return Assert.Single(new ConcreteMemberDesigner().Check(m, new Forces(stations)));
     }
 
@@ -116,6 +121,17 @@ public sealed class FireDesignTests
             Assert.DoesNotContain(r.Checks, c => c.Id == "INCENDIO");
             Assert.Contains(r.Notes, n => PendingChecks.IsPending(n) && n.Id == PendingChecks.Fire && n.Message.Contains(why));
         }
+    }
+
+    // NRd leva as barras gravadas, não as mínimas: 30 × 30 com 8 φ 20 (25,1 cm²) contra 8 φ 10. μ = 0,7·Nd/NRd cai mais que
+    // os 10 % que a menor parcela possível do aço já dá: (25,1 − 6,3)·fyd·½ sobre 0,85·fcd·Ac + As·fyd, uns 400 em 2000 kN.
+    [Fact]
+    public void Column_time_uses_the_saved_bars()
+    {
+        SectionForces[] stations = [new(0, -900, 0, 0, 0, 0, 0), new(3, -900, 0, 0, 0, 0, 0)];
+        double Mu(BarSet? saved) => S(CheckSaved(saved, MemberRole.Column, 0.30, 0.30, "60", 3, stations).Checks.Single(c => c.Id == "INCENDIO"), "μfi");
+        Assert.Equal(Mu(null), Mu(new BarSet(8, 0.010)), 9);
+        Assert.True(Mu(new BarSet(8, 0.020)) < 0.9 * Mu(null));
     }
 
     [Fact]

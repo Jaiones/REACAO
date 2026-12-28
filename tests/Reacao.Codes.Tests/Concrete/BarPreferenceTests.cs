@@ -182,6 +182,69 @@ public sealed class BarPreferenceTests
         Assert.Equal(detail.Bars.ToString(), ConcreteMemberDesigner.Sheet(m, result).Header.Details.Single(d => d.Symbol == "A_s,adot").Text);
     }
 
+    // Nd = 500 kN: governa As,mín = 0,4 % de Ac (17.3.5.3.1). 20 × 40: 3,2 cm² (4 φ 10 = 3,14 não chega). D = 40: 5,03 cm²,
+    // com 6 barras no mínimo (18.4.2.2; 6 φ 10 = 4,71 não chega).
+    [Theory]
+    [InlineData(false, null, 8, 0.010)]
+    [InlineData(false, "4", 4, 0.0125)]
+    [InlineData(false, "5", 6, 0.010)]
+    [InlineData(true, null, 8, 0.010)]
+    [InlineData(true, "4", 6, 0.0125)]
+    public void Column_starts_from_the_minimum_number_of_bars(bool circle, string? least, int count, double phi)
+    {
+        var detail = ColumnDetail(circle ? new CircleSection(0.40).ToCoreSection() : new RectangleSection(0.20, 0.40).ToCoreSection(),
+            least is null ? [] : [(ConcreteCriteriaKeys.ColumnMinBars, least)]);
+        Assert.Equal((count, phi), (detail.Bars.Count, detail.Bars.Diameter));
+        Assert.True(detail.Ok, string.Join(", ", detail.Checks.Where(c => !c.Ok).Select(c => c.Id)));
+    }
+
+    [Fact]
+    public void Column_bars_go_only_to_the_longer_faces()
+    {
+        Assert.Equal((2, 4), ColumnDetailing.Layout(0.20, 0.60, 8, longFaces: true));
+        Assert.Equal((4, 2), ColumnDetailing.Layout(0.60, 0.20, 8, longFaces: true));
+        // Quadrado, e menor face acima de 40 cm (18.4.2.2 pede barra no meio dela): divisão pelos lados.
+        Assert.Equal((3, 3), ColumnDetailing.Layout(0.40, 0.40, 8, longFaces: true));
+        Assert.Equal(ColumnDetailing.Layout(0.50, 0.80, 10), ColumnDetailing.Layout(0.50, 0.80, 10, longFaces: true));
+
+        // 20 × 60 com 8 barras: 4 por face de 60, nenhuma no meio da de 20. As do meio pedem um grampo cada par (18.2.4).
+        Assert.Contains(Bars(false), p => Math.Abs(p.Y - 0.10) < 1e-6);
+        var bars = Bars(true);
+        Assert.Equal((8, 2, 4), (bars.Count, bars.Select(p => Math.Round(p.Y, 6)).Distinct().Count(), bars.Select(p => Math.Round(p.Z, 6)).Distinct().Count()));
+
+        List<(double Y, double Z)> Bars(bool longFaces)
+        {
+            var (model, forces) = Column(new RectangleSection(0.20, 0.60).ToCoreSection(), longFaces ? [(ConcreteCriteriaKeys.ColumnLongFaces, "true")] : []);
+            var detail = ConcreteMemberDesigner.DetailColumn(model, 1, forces)!;
+            Assert.True(detail.Ok && detail.LongFaces == longFaces);
+            var axes = model.GetMember(1).LocalAxes();
+            var placed = ConcreteMemberDesigner.ColumnRebars(model, 1, forces)!.Bars;
+            Assert.Equal(longFaces ? 2 : 1, placed.Count(x => x.Kind == RebarKind.Tie));
+            return [.. placed.Where(x => x.Kind == RebarKind.Longitudinal).Select(x => x.Points[0])
+                .Select(p => (p.X * axes[1, 0] + p.Y * axes[1, 1] + 0.10, p.X * axes[2, 0] + p.Y * axes[2, 1] + 0.30))];
+        }
+    }
+
+    private static ConcreteColumnDetail ColumnDetail(Section section, params (string Key, string Value)[] options)
+    {
+        var (model, forces) = Column(section, options);
+        return ConcreteMemberDesigner.DetailColumn(model, 1, forces)!;
+    }
+
+    private static (StructuralModel Model, Forces Forces) Column(Section section, params (string Key, string Value)[] options)
+    {
+        var m = new StructuralModel();
+        m.SetDesignCriterion(new DesignCriterion("Concreto, pilar", MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = MemberRole.Column })
+        {
+            Options = options.ToDictionary(o => o.Key, o => o.Value),
+        });
+        m.AddMember(new Member(1, m.AddNode(1, 0, 0, 0), m.AddNode(2, 0, 0, 3), section, Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Column }, Criterion = new CriterionLink("Concreto, pilar"),
+        });
+        return (m, new Forces([new(0, -500, 0, 0, 0, 0, 0), new(3, -500, 0, 0, 0, 0, 0)]));
+    }
+
     // NBR 6118:2023, 18.3.3.2, em conta fechada: d ≤ 80 cm até 20 % de VRd2; 0,6d ≤ 35 cm acima.
     [Fact]
     public void Wide_beam_gets_four_legs_where_the_distance_between_them_asks_for_it()
