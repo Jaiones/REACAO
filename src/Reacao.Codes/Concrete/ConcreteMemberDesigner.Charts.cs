@@ -55,7 +55,7 @@ public sealed record BeamSteelChart(IReadOnlyList<BeamSteelPoint> Points, double
 public sealed partial class ConcreteMemberDesigner
 {
     // Esforços da flexo-compressão de cada pilar, guardados pela trilha da verificação (que não muda nas cópias dela).
-    private static readonly ConditionalWeakTable<CalcStep, IReadOnlyList<(string Combination, double Nd, Func<double, (double Y, double Z)[]?> Moments)>> ColumnDemands = [];
+    private static readonly ConditionalWeakTable<CalcStep, IReadOnlyList<(string Combination, double Nd, Func<double, IReadOnlyList<ReinforcingBar>?, (double Y, double Z)[]?> Moments)>> ColumnDemands = [];
 
     /// <summary>Envoltória resistente e esforços do pilar detalhado por <see cref="DetailColumn"/>; null sem f_ck ou com barra fora da seção.</summary>
     public static ColumnInteraction? InteractionOf(StructuralModel model, int memberId, ConcreteColumnDetail detail)
@@ -65,12 +65,14 @@ public sealed partial class ConcreteMemberDesigner
         var (b, h, bars) = (detail.Width, detail.Height, detail.Bars);
         var positions = detail.Circle ? ColumnDetailing.CircularPositions(b, detail.Cover, detail.Stirrups.Diameter, bars.Diameter, bars.Count)
             : ColumnDetailing.Positions(b, h, detail.Cover, detail.Stirrups.Diameter, bars.Diameter, bars.Count, detail.LongFaces);
-        ReinforcingBar[] placed = [.. positions.Select(p => new ReinforcingBar(p.Y - b / 2, p.Z - h / 2, bars.Area / bars.Count))];
+        // A longitudinal da torção sai das barras, como na verificação.
+        var asl = detail.TorsionSteel;
+        ReinforcingBar[] placed = [.. positions.Select(p => new ReinforcingBar(p.Y - b / 2, p.Z - h / 2, Math.Max(bars.Area - asl, 1e-9) / bars.Count))];
         var concrete = new ConcreteDesignParameters(fck);
         RectangularColumnSection section;
         try { section = detail.Circle ? RectangularColumnSection.Circular(b, placed, concrete) : new RectangularColumnSection(b, h, placed, concrete); }
         catch (ArgumentException) { return null; }
-        return new ColumnInteraction(section, [.. demands.SelectMany(d => d.Moments(bars.Area) is { } cases
+        return new ColumnInteraction(section, [.. demands.SelectMany(d => d.Moments(bars.Area, placed) is { } cases
             ? cases.Select((c, i) => new ColumnInteractionPoint(d.Combination, d.Nd, c.Y, c.Z, section.Utilization(d.Nd, c.Y, c.Z), i > 0))
             : [new ColumnInteractionPoint(d.Combination, d.Nd, double.NaN, double.NaN, double.PositiveInfinity, false)])]);
     }

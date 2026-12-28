@@ -162,6 +162,9 @@ public static class SafetyFixes
             "vigas de concreto: verifique de novo e refaça as barras e as folhas (a altura útil contava as barras a cobrimento + 1,5 cm da face ou só a 1ª camada; com bitola grossa ou em mais de uma camada, podia faltar aço sem aviso; as barras automáticas também não somavam a tração normal nem a armadura de compressão; agora valem os centros reais das barras, e a armadura mínima não se soma mais à parte da tração)"),
         new(1578, 58, m => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column).Select(x => new EntityRef(EntityKind.Member, x.Id)),
             "pilares de concreto: refaça as barras e as folhas, e as das fundações deles (o traspasse das esperas contava só compressão e a bitola do lance de baixo; onde o momento traciona as barras no pé do lance de cima, comum nos últimos pavimentos, ele saía curto, de 21 para até uns 90 cm com φ 10 num prédio de teste, e barras finas de baixo podiam não cobrir a armadura pedida em cima; agora valem a maior bitola e a tração, as barras automáticas de baixo cobrem a armadura de cima e, nas gravadas que não cobrem, saem esperas próprias com a bitola de cima)"),
+        new(1582, 58, BeamsMeetingOffColumns, "vigas de concreto em balanço com outra viga chegando na ponta (sacadas com viga de borda): verifique de novo a flecha (a ponta era tomada como apoio e a flecha saía contra a corda, quase zero; agora vale o balanço inteiro até o apoio)"),
+        new(1582, 58, BeamsMeetingOffColumns, "vigas de concreto que apoiam a ponta de outra: verifique de novo e refaça as barras e as folhas (a armadura de suspensão era cobrada da viga que passa no nó mesmo quando é ela que se apoia na outra, e a que recebe a carga ficava sem aviso; agora o sentido da força diz qual delas apoia)"),
+        new(1582, 58, m => Members(m, IsConcrete).Where(r => m.FindMember(r.Number) is { } x && m.EffectiveDesign(x).Role == MemberRole.Column), "pilares de concreto retangulares com torção (viga excêntrica ou em balanço no pilar): verifique de novo e refaça as barras e as folhas (a torção do pilar não era verificada nem avisada; agora entra nas bielas com a cortante, nos estribos e nas barras, e no pilar circular fica como pendência)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
@@ -223,6 +226,16 @@ public static class SafetyFixes
         bool Follows(Member x, IEnumerable<Member> others) => others.Any(o => o.Id != x.Id && Math.Abs(Vector3.Dot(Dir(o), Dir(x))) > 1 - 1e-6);
         return concrete.Where(x => new[] { x.Start.Id, x.End.Id }.Any(n => at[n].All(o => m.EffectiveDesign(o).Role != MemberRole.Column)
             && !Follows(x, at[n]) && at[n].Any(o => o.Id != x.Id && Follows(o, at[n])))).Select(x => new EntityRef(EntityKind.Member, x.Id));
+    }
+
+    // Vigas de concreto que se encontram, desalinhadas, num nó sem pilar nem apoio (sacada com viga de borda, viga sobre viga).
+    private static IEnumerable<EntityRef> BeamsMeetingOffColumns(StructuralModel m)
+    {
+        static Vector3 Dir(Member x) => (x.EndPoint - x.StartPoint).Normalized();
+        var supports = m.Supports.Select(s => s.Node.Id).ToHashSet();
+        return m.Members.Where(x => IsConcrete(x.Material)).SelectMany(x => new[] { (Node: x.Start.Id, Member: x), (Node: x.End.Id, Member: x) }).GroupBy(p => p.Node, p => p.Member)
+            .Where(g => !supports.Contains(g.Key) && g.All(x => m.EffectiveDesign(x).Role != MemberRole.Column) && g.Any(x => Math.Abs(Vector3.Dot(Dir(x), Dir(g.First()))) < 1 - 1e-6))
+            .SelectMany(g => g.Select(x => x.Id)).Distinct().Select(id => new EntityRef(EntityKind.Member, id));
     }
 
     // Barras com trecho rígido fora da linha dos nós, num modelo com laje: a borda sob o eixo físico não se ligava a elas.

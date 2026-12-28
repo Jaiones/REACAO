@@ -59,6 +59,8 @@ public sealed partial class ConcreteMemberDesigner
             }
             else if (c.Id == "CORTANTE" && saved.Stirrups is { } st)
                 Compare(c, Cm2(c, "Asw/s"), st.Legs * Math.PI * st.Diameter * st.Diameter / 4 / st.Spacing, "estribos (por metro)");
+            else if (c.Id == "TORCAO" && saved.Stirrups is { } tie && Cm2(c, "Aramo/s") is var ram && double.IsFinite(ram))
+                Compare(c, ram, Math.PI * tie.Diameter * tie.Diameter / 4 / tie.Spacing, "estribos do pilar (um ramo, por metro, com a torção)");
             else if (c.Id == "TORCAO" && saved.Stirrups is { } hoop && result.Checks.FirstOrDefault(k => k.Id == "CORTANTE") is { } shear)
                 // 17.7.2.3: o ramo externo leva a sua parte da cortante e a torção inteira.
                 // A mínima já foi cobrada em CORTANTE e vale para a soma dos ramos (17.5.1.2).

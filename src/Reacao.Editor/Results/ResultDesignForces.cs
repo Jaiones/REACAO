@@ -38,6 +38,8 @@ public sealed class ResultDesignForces : IDesignForces
     // Barras que chegam a cada nó e nós presos por outra coisa, para achar a ponta livre do balanço.
     private readonly Lazy<ILookup<int, int>> _touching;
     private readonly Lazy<HashSet<int>> _held;
+    private readonly Lazy<HashSet<int>> _fixed;
+    private readonly Lazy<Dictionary<int, Member>> _modelMembers;
 
     /// <summary>Resultado de onde vêm os esforços.</summary>
     public ResultSet Set { get; }
@@ -101,9 +103,13 @@ public sealed class ResultDesignForces : IDesignForces
         _states = combinations.Select((s, i) => (s, i)).ToDictionary(p => p.s.Name, p => p);
         _cases = set.States.Where(s => s.Kind == ResultKind.Case && s.State is not null).GroupBy(s => s.Name).ToDictionary(g => g.Key, g => g.First());
         _touching = new(() => _model.Members.SelectMany(m => new[] { (Node: m.Start.Id, m.Id), (Node: m.End.Id, m.Id) }).ToLookup(t => t.Node, t => t.Id));
-        _held = new(() => _model.Supports.Select(s => s.Node.Id)
-            .Concat(_model.Shells.SelectMany(s => s.Nodes).Concat(_model.Solids.SelectMany(s => s.Nodes)).Concat(_model.Diaphragms.SelectMany(d => d.Nodes)).Select(n => n.Id))
+        // Apoio, sólido e vínculo seguram a ponta de qualquer jeito; casca e diafragma podem só carregá-la (LoadedTip).
+        _fixed = new(() => _model.Supports.Select(s => s.Node.Id).Concat(_model.Solids.SelectMany(s => s.Nodes).Select(n => n.Id))
             .Concat(_model.EqualConstraints.SelectMany(c => c.Nodes).Select(n => n.Id)).Concat(_model.RigidBodies.SelectMany(c => c.Nodes).Select(n => n.Id)).ToHashSet());
+        _held = new(() => _model.Shells.SelectMany(s => s.Nodes).Concat(_model.Diaphragms.SelectMany(d => d.Nodes)).Select(n => n.Id).Concat(_fixed.Value).ToHashSet());
+        _modelMembers = new(() => _model.Members.ToDictionary(m => m.Id));
+        _reference = new(() => _model.Combinations.Where(c => _states.ContainsKey(c.Name) && !IsUltimate(c.Name))
+            .OrderBy(c => c.Kind == CombinationKind.ServiceQuasiPermanent ? 0 : 1).FirstOrDefault()?.Name);
         Combinations = combinations.Select(s => new DesignCombination(s.Name, IsUltimate(s.Name))).ToList();
         var plumb = set.Plumb ?? _model;
         _reduction = plumb.Analysis.LoadReduction ? LoadReduction(_model, plumb.LoadReductionFloors, _cases) : [];
@@ -340,15 +346,67 @@ public sealed class ResultDesignForces : IDesignForces
             members = [(memberId, member)]; // grupo que não forma cadeia: mede só a barra
             ends = [member.Start, member.End];
         }
-        return (members, ends, FreeEnd(ends, members.Select(m => m.Id)));
+        return (members, ends, FreeEnd(ends, members.Select(m => m.Id).ToList()));
     }
 
-    /// <summary>Índice da ponta livre quando só uma das duas é: nada mais chega ao nó, nem barra, apoio, casca, sólido ou vínculo.</summary>
-    private int? FreeEnd(IReadOnlyList<Node> ends, IEnumerable<int> members)
+    /// <summary>
+    /// Índice da ponta livre quando só uma das duas é: nada mais chega ao nó, nem barra, apoio, casca, sólido ou vínculo, ou o
+    /// que chega só carrega a ponta (<see cref="LoadedTip"/>).
+    /// </summary>
+    private int? FreeEnd(IReadOnlyList<Node> ends, IReadOnlyList<int> members)
     {
         var own = members.SelectMany(id => _pieces.TryGetValue(id, out var spans) ? spans.Select(s => s.Member) : [id]).ToHashSet();
         bool Free(Node n) => !_held.Value.Contains(n.Id) && _touching.Value[n.Id].All(own.Contains);
-        return (Free(ends[0]), Free(ends[1])) switch { (true, false) => 0, (false, true) => 1, _ => null };
+        return (Free(ends[0]), Free(ends[1])) switch
+        {
+            (true, false) => 0,
+            (false, true) => 1,
+            (true, true) => null,
+            _ => (LoadedTip(ends[0], ends[1], members, own), LoadedTip(ends[1], ends[0], members, own)) switch { (true, false) => 0, (false, true) => 1, _ => null },
+        };
+    }
+
+    // Combinação que decide se a ponta apoia ou é carregada: a quase permanente e, sem ela, a primeira de serviço.
+    private readonly Lazy<string?> _reference;
+
+    /// <summary>
+    /// Ponta de balanço com outra viga ou laje chegando nela: o que chega empurra a ponta para baixo, e ela desce em relação à
+    /// outra, ou o momento é negativo em toda a barra. Sem isso, a viga de borda na ponta escondia o balanço e a flecha saía contra a corda, perto de zero. Barra que
+    /// segue na mesma linha ou que chega por baixo (pilar, escora) não deixa a ponta livre.
+    /// shortcut: o sentido vem de uma combinação só; rever se aparecer ponta que troca de papel entre combinações.
+    /// </summary>
+    private bool LoadedTip(Node tip, Node root, IReadOnlyList<int> members, HashSet<int> own)
+    {
+        static Vec3 At(Node n) => new(n.X, n.Y, n.Z);
+        if (_reference.Value is not { } combination || _fixed.Value.Contains(tip.Id))
+            return false;
+        var along = At(tip) - At(root);
+        if (Math.Abs(along.Z) > 0.5 * along.Length)
+            return false;
+        foreach (var id in _touching.Value[tip.Id].Where(id => !own.Contains(id)))
+        {
+            var o = _modelMembers.Value[id];
+            var away = (o.Start.Id == tip.Id ? At(o.End) : At(o.Start)) - At(tip);
+            if (away.Z < -0.5 * away.Length || Math.Abs(Vec3.Dot(away, along)) > 0.5 * away.Length * along.Length)
+                return false;
+        }
+
+        var last = members.First(id => Span(id) is { } s && (s.Start.Id == tip.Id || s.End.Id == tip.Id));
+        var span = Span(last)!.Value;
+        var atStart = span.Start.Id == tip.Id;
+        if (ForcesAt(last, combination, atStart ? 0 : span.Length) is not { } f || _members.GetValueOrDefault(last)?.LocalAxes() is not { } axes
+            || NodeDisplacement(tip.Id, combination) is not { } ut || NodeDisplacement(root.Id, combination) is not { } ur)
+            return false;
+        if (ut.Z >= ur.Z - 1e-9)
+            return false;
+        // Força vertical do resto da estrutura na ponta da barra: a cortante no início, e o oposto dela no fim.
+        var push = (atStart ? 1 : -1) * (f.Vz * axes[2, 2] + f.Vy * axes[1, 2]);
+        if (push < -1e-6)
+            return true;
+        // Dois balanços que se encontram na ponta: um segura o outro um pouco, e os dois descem. O que segue de balanço é o
+        // momento negativo em toda a barra; a viga apoiada na ponta tem positivo no vão (9/16 do negativo, com carga uniforme).
+        var moments = members.SelectMany(id => Stations(id, combination)).Select(x => x.My * Math.Sign(axes[2, 2])).ToList();
+        return moments.Max() <= -0.1 * moments.Min();
     }
 
     /// <summary>Deslocamento do nó (m) na combinação; nulo quando a combinação ou o nó não existem.</summary>

@@ -85,17 +85,28 @@ public class ConcreteMemberDesignerTests
     [InlineData(25.0, false)]
     public void Viga_com_momento_no_plano_fraco_e_verificada_a_flexao_obliqua(double mz, bool passes)
     {
-        // NBR 6118:2023, 17.2.5 e 17.2.2. Viga 20 × 50, C30, só Mz: faces com a armadura mínima (0,15 %·Ac = 1,5 cm² cada,
-        // 17.3.5.2.1), 0,5 cm² por barra; d no plano fraco = 0,20 − 0,045 = 0,155 m. Limites com o bloco retangular
-        // (Carvalho e Figueiredo Filho, Cálculo e Detalhamento de Estruturas Usuais de Concreto Armado, 4. ed., 2014, cap. 3):
-        // por baixo, só as duas barras do canto tracionado, MRd ≥ 1·43,5·(0,155 − 0,4·0,006) = 6,6 kN·m; por cima, as seis
-        // barras no braço máximo, MRd ≤ 3·43,5·0,155 = 20,2 kN·m. 5 kN·m atende; 25 kN·m não.
+        // NBR 6118:2023, 17.2.5 e 17.2.2. Viga 20 × 50, C30, só Mz, com 2 φ 10 gravadas em cada face (0,785 cm² por barra, todas nos
+        // cantos); d no plano fraco = 0,20 − 0,03 − 0,005 − 0,005 = 0,16 m. Limites com o bloco retangular (Carvalho e Figueiredo
+        // Filho, Cálculo e Detalhamento de Estruturas Usuais de Concreto Armado, 4. ed., 2014, cap. 3): por baixo, só as duas
+        // barras do lado tracionado, MRd ≥ 2·34,1·(0,16 − 0,4·0,009) = 10,7 kN·m; por cima, as quatro no braço máximo,
+        // MRd ≤ 4·34,1·0,16 = 21,8 kN·m. 5 kN·m atende; 25 kN·m não.
         var forces = new Forces([new(0, 0, 0, 0, 0, 0, mz), new(1, 0, 0, 0, 0, 0, mz)]);
-        var r = new ConcreteMemberDesigner().Check(Model(0.20, 0.50, MemberRole.Beam, 1), forces).Single();
+        var model = Model(0.20, 0.50, MemberRole.Beam, 1);
+        var bars = new BarSet(2, 0.010);
+        model.Reinforcements = [new MemberReinforcement(1) { Bottom = bars, Top = bars }];
+        var r = new ConcreteMemberDesigner().Check(model, forces).Single();
         Assert.DoesNotContain(r.Notes, i => i.Id == "FLEXAO_OBLIQUA_VIGA");
         var oblique = r.Checks.Single(k => k.Id == "FLEXAO_OBLIQUA_VIGA");
         Assert.Equal(passes, oblique.Utilization <= 1);
-        Assert.InRange(oblique.Utilization, mz / 20.2, mz / 6.6);
+        Assert.InRange(oblique.Utilization, mz / 21.8, mz / 10.7);
+
+        // Sem barras gravadas, as automáticas sobem até passar, e o detalhamento leva as mesmas. Antes a verificação ficava com a
+        // armadura calculada só para o My, e trocar a bitola não mudava o resultado.
+        model.Reinforcements = [];
+        var auto = new ConcreteMemberDesigner().Check(model, forces).Single().Checks.Single(k => k.Id == "FLEXAO_OBLIQUA_VIGA");
+        Assert.True(auto.Utilization <= 1);
+        var detail = ConcreteMemberDesigner.DetailBeam(model, 1, forces)!;
+        Assert.Equal((detail.Bottom.Area + (detail.Top?.Area ?? 0)) * 1e4, auto.Trail.Symbols.Where(x => x.Name is "As,inf" or "As,sup").Sum(x => x.Value), 9);
     }
 
     [Fact]
@@ -499,6 +510,85 @@ public class ConcreteMemberDesignerTests
         // A posição antiga (cobrimento + 1,5 cm) dá menos: a diferença que a correção tira.
         var old = Layout(Reacao.Codes.Concrete.Detailing.ColumnDetailing.Positions(0.20, 0.50, cover + 0.015, 0, 0, detail.Bars.Count));
         Assert.True(U(old) < U(placed));
+    }
+
+    [Fact]
+    public void Column_with_torsion_checks_the_struts_and_takes_its_steel_from_the_bars()
+    {
+        // Pilar 20 × 50 de C30, 3 m, Nd = 500 kN, Vz = 60 kN: a torção abaixo do limite de desprezo só avisa; acima dele soma
+        // com a cortante nas bielas (NBR 6118:2023, 17.7.2.2), pede estribo (17.7.2.3) e tira Asl das barras (17.7.1.2).
+        // As fórmulas de 17.5.1 têm conta fechada em BeamTorsionTests; aqui se confere o que a fachada leva até elas.
+        var c = new ConcreteDesignParameters(30);
+        MemberCheckResult Check(StructuralModel m, double t) => new ConcreteMemberDesigner().Check(m,
+            new Forces([new(0, -500, 0, 60, t, 0, 0), new(3, -500, 0, 60, t, 0, 0)])).Single();
+        var model = Model(0.20, 0.50, MemberRole.Column, 3);
+
+        var limit = BeamTorsion.Threshold(0.20, 0.50, c);
+        var light = Check(model, 0.9 * limit);
+        Assert.Contains(light.Notes, n => n.Id == "TORCAO_DESPREZADA");
+        Assert.DoesNotContain(light.Checks, k => k.Id == "TORCAO");
+
+        const double T = 12;
+        Assert.True(T > limit);
+        var r = Check(model, T);
+        var k = r.Checks.Single(x => x.Id == "TORCAO");
+        double Get(string n) => k.Trail.Symbols.Single(x => x.Name == n).Value;
+        var detail = ConcreteMemberDesigner.DetailColumn(model, 1, new Forces([new(0, -500, 0, 60, T, 0, 0), new(3, -500, 0, 60, T, 0, 0)]))!;
+        var cover = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+        var torsion = BeamTorsion.Design(0.20, 0.50, cover + detail.Stirrups.Diameter + detail.Bars.Diameter / 2, T, c);
+        Assert.Equal(T / torsion.TRd2 + 60 / BeamShear.ModelI(0.20, 0.50 - cover - 0.015, 60, c).VRd2, k.Utilization, 9);
+        Assert.Equal(torsion.Asl * 1e4, Get("Asl"), 9);
+        Assert.Equal(torsion.Asl, detail.TorsionSteel, 12);
+
+        // O estribo automático cobre o ramo, e a flexo-compressão conta com as barras sem Asl.
+        Assert.True(Math.PI * Math.Pow(detail.Stirrups.Diameter, 2) / 4 / detail.Stirrups.Spacing >= Get("Aramo/s") * 1e-4 - 1e-12);
+        Assert.True(detail.Checks.Single(x => x.Id == "ESTRIBO_TORCAO").Ok);
+        model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(detail.Bars.Count, detail.Bars.Diameter) }];
+        double Bending(double t) => Check(model, t).Checks.Single(x => x.Id == "FLEXO_COMPRESSAO").Utilization;
+        Assert.True(Bending(T) > Bending(0.9 * limit));
+
+        // Estribo gravado fraco reprova pelo ramo.
+        model.Reinforcements = [new MemberReinforcement(1) { Stirrups = new StirrupSet(0.005, 0.19) }];
+        var weak = Check(model, T);
+        Assert.Equal(CheckStatus.Fails, weak.Status);
+        Assert.Equal(weak.Checks.Single(x => x.Id == "TORCAO").Trail.Symbols.Single(x => x.Name == "Aramo/s").Value * 1e-4 / (Math.PI * 0.005 * 0.005 / 4 / 0.19),
+            weak.Checks.Single(x => x.Id == "ARMADURA_ADOTADA").Utilization, 9);
+    }
+
+    [Fact]
+    public void Column_over_four_percent_with_eight_bars_is_judged_by_the_saved_ones()
+    {
+        // Pilar 20 × 50 de C30, 1 m, Nd = 1500 kN e Mz no lado de 20 cm: as 8 barras do cálculo, com duas no meio do lado
+        // de 20 cm, onde não ajudam, pedem mais de 4 % de Ac. As mesmas forças passam com 12 φ 20 (3,8 %) e não com 6 φ 20.
+        // Antes o pilar saía reprovado por As/As,máx sem olhar as barras gravadas (NBR 6118:2023, 17.3.5.3.2).
+        var model = Model(0.20, 0.50, MemberRole.Column, 1);
+        MemberCheck Check(int count, double mz)
+        {
+            model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(count, 0.020) }];
+            return new ConcreteMemberDesigner().Check(model, new Forces([new(0, -1500, 0, 0, 0, 0, mz), new(1, -1500, 0, 0, 0, 0, mz)]))
+                .Single().Checks.Single(k => k.Id == "FLEXO_COMPRESSAO");
+        }
+
+        // O maior momento que as 12 barras levam, pela resistência da própria seção com elas no lugar.
+        var cover = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+        ReinforcingBar[] At(int n) => [.. Reacao.Codes.Concrete.Detailing.ColumnDetailing.Positions(0.20, 0.50, cover, 0.005, 0.020, n)
+            .Select(p => new ReinforcingBar(p.Y - 0.10, p.Z - 0.25, Math.PI * 1e-4))];
+        var section = new RectangularColumnSection(0.20, 0.50, At(12), new ConcreteDesignParameters(30));
+        var (low, high) = (0.0, 1000.0);
+        for (var i = 0; i < 60; i++)
+            (low, high) = section.Utilization(1500, 0, (low + high) / 2) <= 1 ? ((low + high) / 2, high) : (low, (low + high) / 2);
+
+        var ok = Check(12, 0.99 * low);
+        Assert.Equal(section.Utilization(1500, 0, 0.99 * low), ok.Utilization, 9);
+        Assert.True(ok.Ok);
+        Assert.False(Check(12, 1.01 * low).Ok);
+        Assert.False(Check(6, 0.99 * low).Ok);
+        // As 8 barras do cálculo passam de 4 %: é o caso em que nada era conferido.
+        var edge = cover + 0.015;
+        var (x, y, a) = (0.10 - edge, 0.25 - edge, 0.04 * 0.10 / 8);
+        var eight = new RectangularColumnSection(0.20, 0.50, [new(-x, -y, a), new(x, -y, a), new(x, y, a), new(-x, y, a),
+            new(0, -y, a), new(0, y, a), new(-x, 0, a), new(x, 0, a)], new ConcreteDesignParameters(30));
+        Assert.True(eight.Utilization(1500, 0, 0.99 * low) > 1, $"{low} {eight.Utilization(1500, 0, 0.99 * low)}");
     }
 
     [Fact]
