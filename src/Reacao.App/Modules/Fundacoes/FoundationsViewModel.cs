@@ -287,7 +287,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         {
             var position = sym.Name switch { "As,a" or "As,x" => "a", "As,b" or "As,y" => "b", "As" => "tirante",
                 "As,sup,a" => CapBars.TopA, "As,sup,b" => CapBars.TopB, "As,susp" => CapBars.Suspension, _ => null };
-            if (position is not null && double.IsFinite(sym.Value) && (sym.Value > 1e-6 || !IsCapExtra(position)))
+            if (position is not null && double.IsFinite(sym.Value) && (!IsCapExtra(position) || (IsPileCap && sym.Value > 1e-6)))
                 required[position] = Math.Max(required.GetValueOrDefault(position), sym.Value);
         }
 

@@ -138,6 +138,17 @@ public class PileCapUpliftTests
         Assert.Contains(Ring(ring).Notes, n => n.Id == "MALHA_NAO_VERIFICADA");
     }
 
+    // A sapata puxada também mostra As,sup na trilha: com a malha gravada, ela não pode reprovar por falta das barras do bloco.
+    [Fact]
+    public void PulledFootingWithSavedMeshIsNotAskedForTheCapBars()
+    {
+        var f = new Foundation(1, FoundationKind.Footing, [new(1, 0.4, 0.4)], 2, 2, 0.6, 0.05, 30_000)
+        { SoilPressure = 300, FillHeight = 0, Bars = [new("a", 0.0125, 11), new("b", 0.0125, 11)] };
+        var r = FoundationDesigner.Check(f, _ => [new("ELS", false, 500), new("ELU 1", true, 700), new("ELU 2", true, -30)], _ => (0, 0));
+        Assert.Contains(r.Checks, k => k.Trail.Symbols.Any(s => s.Name == "As,sup,a" && s.Value > 0));
+        Assert.DoesNotContain(r.Checks, k => k.Id.StartsWith("ARMADURA_SUPERIOR", StringComparison.Ordinal));
+    }
+
     private static IReadOnlyList<RebarPlacement> Rebars(Foundation f)
     {
         var m = new StructuralModel();

@@ -108,7 +108,9 @@ public static partial class FoundationDesigner
     {
         if (f.Bars is not { Count: > 0 } bars || result.Checks.Count == 0)
             return result;
-        result = result with { Checks = [.. result.Checks, .. ExtraCapBars(bars, result)] };
+        // A sapata puxada também tem As,sup na trilha, mas não posição gravável para ela.
+        if (f.Kind == FoundationKind.PileCap)
+            result = result with { Checks = [.. result.Checks, .. ExtraCapBars(bars, result)] };
         double Have(string position) => bars.Where(b => b.Position.Trim().Equals(position, StringComparison.OrdinalIgnoreCase)
             || (position == "a" && b.Position.Trim().Equals("tirante", StringComparison.OrdinalIgnoreCase)))
             .Sum(b => b.Count * Math.PI * b.Diameter * b.Diameter / 4);
