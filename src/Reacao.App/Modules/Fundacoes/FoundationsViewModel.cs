@@ -63,9 +63,9 @@ public sealed partial class FootingBarRow(string position, string diameter, stri
 
     public string RequiredText => Required is { } r && double.IsFinite(r) ? r.ToString("0.00", Localizer.Instance.Culture) : "—";
 
-    /// <summary>As adotada, cm²: n·π·φ²/4; nos estribos da viga alavanca, por metro.</summary>
+    /// <summary>As adotada, cm²: n·π·φ²/4; nos estribos da viga alavanca e da associada, por metro.</summary>
     public double? Area => FoundationsViewModel.ParseNumber(Diameter) is { } d && int.TryParse(Count.Trim(), out var n) && n > 0 && d > 0
-        ? n * Math.PI * d * d / 4 / 100 / (Position is LeverPositions.EdgeStirrups or LeverPositions.SpanStirrups && FoundationsViewModel.ParseNumber(Spacing) is > 0 and var gap ? gap / 1000 : 1) : null;
+        ? n * Math.PI * d * d / 4 / 100 / (Position is LeverPositions.EdgeStirrups or LeverPositions.SpanStirrups or CombinedPositions.Stirrups && FoundationsViewModel.ParseNumber(Spacing) is > 0 and var gap ? gap / 1000 : 1) : null;
 
     public string Adopted => Area?.ToString("0.00", Localizer.Instance.Culture) ?? "—";
 
@@ -209,14 +209,14 @@ public sealed partial class FoundationsViewModel : ObservableObject
             return;
         }
 
-        foreach (var row in Bars.Where(r => r.Required is > 0 && double.IsFinite(r.Required.Value) && !IsCapExtra(r.Position) && !IsLever(r)))
+        foreach (var row in Bars.Where(r => r.Required is > 0 && double.IsFinite(r.Required.Value) && !IsCapExtra(r.Position) && !IsBeam(r)))
         {
             var rows = FourPiles ? 2 : 1; // filas de estacas: a área e as barras de cada uma na faixa da estaca
             var width = FourPiles ? Math.Max(v[3], 0.2) : row.Position == "a" ? v[1] : row.Position == "b" ? v[0] : Math.Max(v[3], 0.2);
             try
             {
                 var mesh = !FourPiles && row.Position is ("a" or "b");
-                var bars = mesh ? MeshBars(row.Required!.Value / 1e4, width - 2 * v[2]) : null;
+                var bars = mesh ? FoundationDesigner.MeshBars(row.Required!.Value / 1e4, width - 2 * v[2]) : null;
                 bars ??= BarChoice.ForArea(row.Required!.Value / 1e4 / rows, width, v[2], stirrup: 0, Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria).Aggregate);
                 row.Diameter = Num(bars.Diameter * 1000);
                 row.Count = (bars.Count * rows).ToString(CultureInfo.InvariantCulture);
@@ -228,25 +228,28 @@ public sealed partial class FoundationsViewModel : ObservableObject
             }
         }
 
-        SuggestLever();
+        SuggestBeam();
     }
 
-    private static bool IsLever(FootingBarRow row) => LeverPositions.IsLever(new(row.Position, 0, 0));
+    private static bool IsBeam(FootingBarRow row) => new FoundationBars(row.Position, 0, 0) is var bar && (LeverPositions.IsLever(bar) || CombinedPositions.IsCombined(bar));
 
-    /// <summary>Barras da viga alavanca pela última verificação (<see cref="FoundationDesigner.LeverBars"/>); seção que não atende fica sem elas.</summary>
-    private void SuggestLever()
+    /// <summary>Barras da viga alavanca, ou de cima e estribos da associada, pela última verificação; seção que não atende fica sem elas.</summary>
+    private void SuggestBeam()
     {
-        if (!IsEdge || _checked is not { } last || last.Record.LeverBeam is null)
+        if (!IsPair || _checked is not { } last || (IsEdge && last.Record.LeverBeam is null))
             return;
-        var bars = FoundationDesigner.LeverBars(last.Record, last.Result, Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria).Aggregate);
+        var aggregate = Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria).Aggregate;
+        // A altura útil da associada conta com as malhas que acabaram de ser sugeridas.
+        var bars = IsEdge ? FoundationDesigner.LeverBars(last.Record, last.Result, aggregate)
+            : FoundationDesigner.CombinedBars(last.Record with { Bars = [.. Bars.Where(r => !IsBeam(r)).Select(r => new FoundationBars(r.Position, (Parse(r.Diameter) ?? 10) / 1000, 1))] }, last.Result, aggregate);
         if (bars.Count == 0)
         {
-            Error = _l["foundations.lever.noBars"];
+            Error = _l[IsEdge ? "foundations.lever.noBars" : "foundations.combined.noBars"];
             return;
         }
 
-        var required = Bars.Where(IsLever).ToDictionary(r => r.Position, r => r.Required);
-        foreach (var row in Bars.Where(IsLever).ToList())
+        var required = Bars.Where(IsBeam).ToDictionary(r => r.Position, r => r.Required);
+        foreach (var row in Bars.Where(IsBeam).ToList())
             Bars.Remove(row);
         foreach (var b in bars)
             Bars.Add(new FootingBarRow(b.Position, Num(b.Diameter * 1000), b.Count.ToString(CultureInfo.InvariantCulture), b.Spacing is { } sp ? Num(sp * 1000) : "") { Required = required.GetValueOrDefault(b.Position) });
@@ -295,15 +298,6 @@ public sealed partial class FoundationsViewModel : ObservableObject
     /// <summary>Três estacas, ou cinco e mais em polígono: os tirantes seguem os lados, e as barras gravadas só vão em a e b.</summary>
     private bool TiesOutOfGrid => IsPileCap && int.TryParse(Piles.Trim(), out var n) && (n == 3 || n > 4);
 
-    /// <summary>
-    /// Malha da base da sapata: a menor área que cobre a necessária com as barras entre 10 cm (prática, para concretar) e
-    /// 20 cm (NBR 6118:2023, 20.1, como nas lajes). Nula quando nenhuma bitola serve.
-    /// </summary>
-    private static ChosenBars? MeshBars(double area, double free) => BarChoice.Standard
-        .Select(phi => new ChosenBars(Math.Max((int)Math.Ceiling(area / (Math.PI * phi * phi / 4) - 1e-9), (int)Math.Ceiling(free / 0.20 - 1e-9) + 1), phi, 1))
-        .Where(c => free / (c.Count - 1) >= 0.10 - 1e-9)
-        .OrderBy(c => c.Area).FirstOrDefault();
-
     /// <summary>As necessária por posição, a maior dos símbolos As das trilhas (cm²): "a", "b", "tirante" e as de <see cref="CapBars"/>.</summary>
     private void ShowRequired(MemberCheckResult result)
     {
@@ -323,6 +317,11 @@ public sealed partial class FoundationsViewModel : ObservableObject
                 if (lever.Trail.Symbols.First(x => x.Name == name).Value is > 0 and var area && double.IsFinite(area))
                     required[position] = area;
         }
+
+        if (result.Checks.FirstOrDefault(c => c.Id == "VIGA_ASSOCIADA") is { } combined)
+            foreach (var (position, name) in new[] { (CombinedPositions.Top, "As,sup"), (CombinedPositions.Stirrups, "Asw/s") })
+                if (combined.Trail.Symbols.First(x => x.Name == name).Value is > 0 and var area && double.IsFinite(area))
+                    required[position] = area;
 
         // Quatro estacas: a As é de cada lado do quadrado, com duas filas em a e duas em b (como a "Malha gravada" confere).
         if (FourPiles && required.Remove("tirante", out var tie))

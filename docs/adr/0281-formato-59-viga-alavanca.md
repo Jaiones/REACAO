@@ -17,6 +17,8 @@ lugar nenhum e o memorial saía sempre com a pendência `VIGA_ALAVANCA`. A corta
   sapata" e "viga estribo vão". Nos estribos, `count` é o número de ramos; na pele, o de barras por face. Nenhum registro novo.
 - A verificação usa os maiores momento e cortantes entre as combinações, com a reação uniforme no comprimento da sapata
   (`AssociatedFootings.LeverForces`). Sem a seção ou sem as barras, a pendência continua.
+- A sapata associada usa o mesmo caminho: posições "superior" (barras de cima, ao longo dos pilares) e "estribo" (`count` é o número de
+  ramos), sem campo novo nem mudança de formato.
 - "Otimizar as sapatas" dimensiona a divisa, com a viga, e a associada pelo menor volume (`FoundationDesigner.ResizePair`).
 
 ## Consequências

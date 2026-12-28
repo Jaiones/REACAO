@@ -85,6 +85,37 @@ public sealed class FoundationsModuleTests : IDisposable
     }
 
     [Fact]
+    public void Combined_footing_gets_its_top_bars_and_stirrups_in_the_window_the_list_and_the_memorial()
+    {
+        var f = Open();
+        _s.Vm.RunAnalysisNow();
+        f.Kind = f.Kinds.Single(k => k.Value == FoundationKind.CombinedFooting);
+        (f.Node, f.Node2, f.Span, f.A, f.B, f.H, f.Ap, f.Bp) = ("1", "4", "5,0", "6,0", "1,2", "0,6", "0,3", "0,3");
+        f.FromModelCommand.Execute(null);
+        f.CheckCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        f.SuggestBarsCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        Assert.Equal(["a", "b", "estribo", "superior"], f.Bars.Select(b => b.Position).Order());
+        Assert.All(f.Bars, b => Assert.True(b.Ok && b.Required > 0, b.Position));
+        f.CheckCommand.Execute(null);
+        Assert.Contains(f.Checks, c => c.Item == "Sapata associada: barras de cima e estribos gravados" && c.Ok);
+        Assert.True(f.Detail!.Lever!.Combined);
+        f.SaveCommand.Execute(null);
+        Assert.Equal("", f.Error);
+
+        var model = Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document);
+        var bars = Reacao.Codes.Concrete.ConcreteMemberDesigner.FoundationRebars(model, 1)!;
+        var list = Reacao.Codes.Concrete.ConcreteMemberDesigner.ScheduleOf(bars).Select(m => m.Mark).ToList();
+        Assert.Superset(new HashSet<string> { "F1.1", "F1.2", "F1.3", "F1.4" }, list.ToHashSet());
+        var memorial = Reacao.Editor.Reports.ProjectMemorial.Build(model, _s.Vm.LastResults!, Reacao.Codes.Memorial.ApostilaLevel.Technical).ToHtml();
+        Assert.Contains("F1.4", memorial);
+        Assert.Contains("ao longo dos pilares: 6,00 m", memorial);
+        var package = Reacao.Editor.Results.RevitRebars.AddTo(Reacao.Interop.Revit.RevitExchange.Export(model).Package, model, null);
+        Assert.Contains(package.Slabs.SelectMany(x => x.Rebars ?? []), r => r.Mark == "F1.4");
+    }
+
+    [Fact]
     public void Brings_the_node_reactions_and_checks_through_the_concrete_facade()
     {
         var f = Open();

@@ -319,7 +319,7 @@ public sealed partial class FoundationsViewModel
             spacing.TryGetValue(m.Mark, out var s) ? string.Format(_l.Culture, " c/ {0:0.#}", s * 100) : "", m.Length * 100) + "   " + Purpose(m.Mark)).ToList();
         return new FoundationDetail(f, rebars.Bars, columns, center, pedestal, marks, schedule)
         {
-            Lever = ConcreteMemberDesigner.DrawLever(model, f, rebars.Bars, center.Z),
+            Lever = ConcreteMemberDesigner.DrawLever(model, f, rebars.Bars, center.Z) ?? ConcreteMemberDesigner.DrawCombined(model, f, rebars.Bars, center.Z),
         };
     }
 
@@ -333,7 +333,8 @@ public sealed partial class FoundationsViewModel
         "T" or "T1" or "T2" => _l["foundations.bars.starterTies"],
         var n => int.TryParse(n, out var i) && i <= (Bars.Count) ? Bars[i - 1].Position switch
         {
-            CapBars.TopA or CapBars.TopB => _l["foundations.bars.top"],
+            CapBars.TopA or CapBars.TopB or CombinedPositions.Top => _l["foundations.bars.top"],
+            CombinedPositions.Stirrups => _l["foundations.bars.ties"],
             CapBars.Suspension => _l["foundations.bars.hangers"],
             var position => _l.Format("foundations.bars.bottom", position),
         } : "",

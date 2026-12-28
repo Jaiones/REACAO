@@ -240,6 +240,8 @@ public class FoundationRecordTests
         Assert.Equal(1.6, r.After.OffsetX, 9); // 400·4/1000
         Assert.True(r.After.A >= 2 * (4 - 1.6 + 0.15 + 0.10) - 1e-9); // cobre o pilar 2 com 10 cm
         Assert.Null(r.After.LeverBeam);
+        Assert.Equal(["a", "b", "superior", "estribo"], r.After.Bars!.Select(b => b.Position));
+        Assert.Contains(r.Check.Checks, c => c.Id == "ASSOCIADA_ARMADURA");
     }
 
     [Fact]
@@ -260,11 +262,65 @@ public class FoundationRecordTests
         Assert.Equal(closed.MaxShear, Sym("VSd"), 0.5);
         Assert.Equal(228.67, Sym("Md+"), 0.5);
         Assert.Equal(-336, Sym("Md−"), 0.5);
-        var d = 0.8 - 0.05 - 0.01;
+        var d = 0.8 - 0.05 - 0.008 - 0.010 - 0.005; // por dentro do estribo φ 8 e da malha φ 10
         var concrete = new Reacao.Codes.Concrete.ConcreteDesignParameters(30);
         Assert.Equal(Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(1, 0.8, d, 0.06, -Sym("Md−"), concrete).As * 1e4, Sym("As,sup"), 9);
         Assert.Equal((StrutAndTie.TieSteel(SpreadFooting.Tie(840, 1, 0.3, d)!.Value) + StrutAndTie.TieSteel(SpreadFooting.Tie(560, 1, 0.3, d)!.Value)) * 1e4, Sym("As,b"), 9);
         Assert.True(beam.Utilization < 1);
+    }
+
+    [Fact]
+    public void CombinedFootingTopBarsAndStirrupsAreSuggestedCheckedAndPlaced()
+    {
+        // Largura de 1,0 m < 5d: é viga, com o estribo mínimo mesmo com a cortante baixa: 0,2·fctm/fywk·bw (17.4.1.1.1).
+        FoundationLoad[] Loads(int n, double k) => [new("ELS", false, n == 1 ? 600 * k : 400 * k), new("ELU", true, n == 1 ? 840 * k : 560 * k)];
+        var f = new Foundation(1, FoundationKind.CombinedFooting, [new(1, 0.3, 0.3), new(3, 0.3, 0.3)], 6, 1, 0.8, 0.05, 30_000)
+        { SoilPressure = 300, OffsetX = 1.6, FillHeight = 0, Bars = [new("a", 0.016, 7, 0.14), new("b", 0.0125, 30, 0.2)] };
+        MemberCheckResult Run(Foundation g, double k = 1) => FoundationDesigner.Check(g, n => Loads(n, k), At);
+        double Sym(MemberCheckResult r, string n) => r.Checks.Single(c => c.Id == "VIGA_ASSOCIADA").Trail.Symbols.Single(x => x.Name == n).Value;
+        var light = Run(f, 0.1);
+        Assert.True(Sym(light, "VSd") < Sym(light, "VRd1"));
+        Assert.Equal(0.2 * 0.3 * Math.Pow(30, 2.0 / 3) / 500 * 1e4, Sym(light, "Asw/s"), 6);
+        // Com 5d ou mais de largura, a cortante baixa dispensa os estribos (19.4.1).
+        Assert.Equal(0, Sym(Run(f with { B = 4, H = 0.8 }, 0.1), "Asw/s"));
+
+        var open = Run(f);
+        Assert.Contains(open.Notes, n => n.Id == "ASSOCIADA_BARRAS" && n.Message.Contains("\"estribo\""));
+        var bars = FoundationDesigner.CombinedBars(f, open);
+        Assert.Equal([CombinedPositions.Top, CombinedPositions.Stirrups], bars.Select(b => b.Position));
+        var g = f with { Bars = [.. f.Bars!, .. bars] };
+        var done = Run(g);
+        Assert.DoesNotContain(done.Notes, n => n.Id == "ASSOCIADA_BARRAS");
+        Assert.InRange(done.Checks.Single(c => c.Id == "ASSOCIADA_ARMADURA").Utilization, 0.5, 1);
+        Assert.False(Run(g with { Bars = [.. f.Bars!, bars[0] with { Count = bars[0].Count / 2 }, bars[1]] }).Checks.Single(c => c.Id == "ASSOCIADA_ARMADURA").Ok);
+        Assert.False(Run(g with { Bars = [.. f.Bars!, bars[0], bars[1] with { Spacing = 0.40 }] }).Checks.Single(c => c.Id == "ASSOCIADA_ARMADURA").Ok);
+
+        // Desenho: tudo dentro do cobrimento, a malha por dentro dos estribos e as barras de cima por baixo deles.
+        var model = new StructuralModel();
+        foreach (var n in new[] { 1, 3 })
+            model.AddNode(n, At(n).X, At(n).Y, 0);
+        foreach (var turned in new[] { false, true })
+        {
+            var h = turned ? g with { Rotation = Math.PI / 2, A = g.B, B = g.A, Bars = [.. g.Bars!.Select(b => b.Position is "a" ? b with { Position = "b" } : b.Position is "b" ? b with { Position = "a" } : b)] } : g;
+            model.Foundations = [h];
+            var placed = Reacao.Codes.Concrete.ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars;
+            var (top, hoops) = (Assert.Single(placed, b => b.Mark == "F1.3"), placed.Where(b => b.Mark == "F1.4").ToList());
+            Assert.Equal(bars[0].Count, top.Count);
+            Assert.Equal(bars[1].Count / 2, hoops.Count);
+            Assert.All(hoops, b => Assert.True(b.Spacing <= bars[1].Spacing + 1e-9 && b.Points[0].X >= 1.6 - 3 + 0.05 - 1e-9));
+            Assert.Equal(1.6 + 3 - 0.05 - bars[1].Diameter / 2, hoops[0].Points[0].X + (hoops[0].Count - 1) * hoops[0].Spacing, 9);
+            Assert.Equal(-0.05 - bars[1].Diameter - top.Diameter / 2, top.Points[1].Z, 9);
+            var (low, side) = (hoops[0].Points.Min(p => p.Z) + bars[1].Diameter / 2, hoops[0].Points.Max(p => p.Y) - bars[1].Diameter / 2);
+            var mesh = placed.Where(b => b.Mark is "F1.1" or "F1.2").ToList();
+            Assert.All(mesh, b => Assert.True(b.Points[1].Z - b.Diameter / 2 >= low - 1e-9));
+            var along = mesh.Single(b => Math.Abs(b.Direction.Y) > 0.5);
+            Assert.True(Math.Abs(along.Points[1].Y) + along.Diameter / 2 <= side + 1e-9);
+
+            var drawing = Reacao.Codes.Concrete.ConcreteMemberDesigner.DrawCombined(model, h, placed, -0.8)!;
+            Assert.Equal((6, 1.4, 5.25), (Math.Round(drawing.Length, 9), Math.Round(drawing.Axis, 9), Math.Round(drawing.Near, 9)));
+            Assert.Equal(hoops[0].Count, drawing.Stirrups.Count);
+            Assert.Equal(bars[0].Count + 7, drawing.Cut.Count);
+        }
     }
 
     [Fact]
