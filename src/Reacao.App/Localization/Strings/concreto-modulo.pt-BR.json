@@ -82,6 +82,8 @@
   "concreteModule.splitNegatives": "Separar negativos com folga a partir de (cm)",
   "concreteModule.splitNegatives.never": "não separa",
   "concreteModule.splitNegatives.note": "Vazio = a barra de cima necessária nos dois apoios corre o vão inteiro. Preenchido (10 a 1000), ela vira uma por apoio quando sobra essa folga entre as pontas; duas barras seguem corridas como porta-estribos.",
+  "concreteModule.columnLeastSteel": "Preferir a menor área de aço",
+  "concreteModule.columnLeastSteel.note": "O pilar automático sai com a combinação de barras de menor área que atende, mesmo com mais barras. Desmarcado, sai com o menor número de barras. Barras gravadas não mudam.",
   "concreteModule.fullBottomBars": "Barras de baixo sem corte",
   "concreteModule.fullBottomBars.note": "Todas as barras de baixo vão de apoio a apoio, em vez de parar onde o diagrama de momentos deixa de pedir (18.3.2.3).",
   "concreteModule.negativeReach": "Negativo entre lajes: fração do vão",

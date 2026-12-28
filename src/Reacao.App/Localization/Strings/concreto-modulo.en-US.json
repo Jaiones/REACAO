@@ -82,6 +82,8 @@
   "concreteModule.splitNegatives": "Split top bars with a gap from (cm)",
   "concreteModule.splitNegatives.never": "never",
   "concreteModule.splitNegatives.note": "Empty = a top bar needed at both supports runs the whole span. With a value (10 to 1000), it becomes one bar per support when that gap is left between the ends; two bars still run through to hold the stirrups.",
+  "concreteModule.columnLeastSteel": "Prefer the least steel area",
+  "concreteModule.columnLeastSteel.note": "Automatic columns take the bar arrangement with the least area that passes, even with more bars. When off, they take the fewest bars. Saved bars do not change.",
   "concreteModule.fullBottomBars": "Uncut bottom bars",
   "concreteModule.fullBottomBars.note": "All bottom bars run from support to support instead of stopping where the moment diagram no longer needs them (18.3.2.3).",
   "concreteModule.negativeReach": "Top bars between slabs: fraction of the span",

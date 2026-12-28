@@ -238,6 +238,7 @@ public sealed class ConcreteModuleTests : IDisposable
         vm.SlabTwist = "0.6";
         vm.SlabHinged = true;
         vm.TwoLegWidth = "40";
+        vm.ColumnLeastSteel = true;
         (vm.BarLengthStep, vm.SplitNegatives, vm.FullBottomBars) = ("5", "150", true);
         (vm.FixedCreep, vm.Camber, vm.SlabCamber, vm.StrutAngle, vm.Redistribution) = ("1.6", true, true, "35", "0.85");
         (vm.StirrupStep, vm.StirrupMin, vm.StirrupMax) = ("2.5", "10", "25");
@@ -264,6 +265,7 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Equal((11, 12), (beam.StockLength, column.StockLength));
         Assert.Equal((0.05, 1.5, true), (beam.BarLengthStep, beam.SplitNegatives, beam.FullBottomBars));
         Assert.Equal((0.40, null), (beam.StirrupTwoLegWidth, column.StirrupTwoLegWidth));
+        Assert.Equal((false, true), (beam.ColumnLeastSteel, column.ColumnLeastSteel));
         Assert.Equal((0, null, false), (column.BarLengthStep, column.SplitNegatives, column.FullBottomBars));
         Assert.Equal((35, null, 0.85, 1), (beam.StrutAngle, column.StrutAngle, beam.Redistribution, column.Redistribution));
         Assert.Equal([0.010, 0.0125], beam.BarDiameters);

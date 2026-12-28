@@ -273,6 +273,10 @@
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.spacingMax}" Tag="{l:Tr concreteModule.spacingMax.note}" IsEnabled="{Binding HasColumnCriteria}">
               <TextBox Text="{Binding ColumnStirrupMax}" PlaceholderText="{l:Tr concreteModule.byCode}" />
             </HeaderedContentControl>
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.bars}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.columnLeastSteel}" Tag="{l:Tr concreteModule.columnLeastSteel.note}" IsEnabled="{Binding HasColumnCriteria}">
+              <CheckBox IsChecked="{Binding ColumnLeastSteel}" />
+            </HeaderedContentControl>
           </StackPanel>
         </ScrollViewer>
       </TabItem>

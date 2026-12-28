@@ -64,6 +64,32 @@ public sealed class BarPreferenceTests
         return (m, new Forces([new(0, 0, 0, 220, 0, 0, 0), new(3, 0, 0, 0, 0, 180, 0), new(6, 0, 0, -220, 0, 0, 0)]));
     }
 
+    [Theory]
+    [InlineData(null, 10, 0.016)]
+    [InlineData("true", 14, 0.0125)]
+    public void Column_takes_the_fewest_bars_or_the_least_steel_and_the_sheet_shows_them(string? least, int count, double phi)
+    {
+        // Pilar 40 × 100 com Nd = 1000 kN: As,mín = 0,4 % · 4000 = 16 cm² (17.3.5.3.1). Com 8 barras os eixos passariam de
+        // 40 cm na face de 1 m (18.4.2.2), então o mínimo é 10: 10 φ 16 = 20,1 cm²; a menor área é 14 φ 12,5 = 17,2 cm².
+        var m = new StructuralModel();
+        m.SetDesignCriterion(new DesignCriterion("Concreto, pilar", MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = MemberRole.Column })
+        {
+            Options = least is null ? [] : new Dictionary<string, string> { [ConcreteCriteriaKeys.ColumnLeastSteel] = least },
+        });
+        m.AddMember(new Member(1, m.AddNode(1, 0, 0, 0), m.AddNode(2, 0, 0, 3), new RectangleSection(0.40, 1.00).ToCoreSection(),
+            Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Column }, Criterion = new CriterionLink("Concreto, pilar"),
+        });
+        var forces = new Forces([new(0, -1000, 0, 0, 0, 0, 0), new(3, -1000, 0, 0, 0, 0, 0)]);
+        var detail = ConcreteMemberDesigner.DetailColumn(m, 1, forces)!;
+        Assert.Equal((count, phi), (detail.Bars.Count, detail.Bars.Diameter));
+        Assert.True(detail.Ok, string.Join(", ", detail.Checks.Where(c => !c.Ok).Select(c => c.Id)));
+        // A tabela e a folha mostravam sempre 8 barras, também onde o detalhamento punha mais.
+        var result = new ConcreteMemberDesigner().Check(m, forces).Single();
+        Assert.Equal(detail.Bars.ToString(), ConcreteMemberDesigner.Sheet(m, result).Header.Details.Single(d => d.Symbol == "A_s,adot").Text);
+    }
+
     // NBR 6118:2023, 18.3.3.2, em conta fechada: d ≤ 80 cm até 20 % de VRd2; 0,6d ≤ 35 cm acima.
     [Fact]
     public void Wide_beam_gets_four_legs_where_the_distance_between_them_asks_for_it()

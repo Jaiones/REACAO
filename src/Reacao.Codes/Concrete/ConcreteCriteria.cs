@@ -81,6 +81,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Largura da viga até a qual bastam 2 ramos de estribo, m (<see cref="ConcreteCriteriaKeys.StirrupTwoLegWidth"/>); nulo = só a norma.</summary>
     public double? StirrupTwoLegWidth { get; init; }
 
+    /// <summary>Pilar com a menor área de aço em vez de menos barras (<see cref="ConcreteCriteriaKeys.ColumnLeastSteel"/>).</summary>
+    public bool ColumnLeastSteel { get; init; }
+
     /// <summary>Perna de 90° na ponta de dentro dos negativos da laje (<see cref="ConcreteCriteriaKeys.SlabTopLegs"/>).</summary>
     public bool SlabTopLegs { get; init; } = true;
 
@@ -292,6 +295,7 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             StirrupTwoLegWidth = options.ContainsKey(ConcreteCriteriaKeys.StirrupTwoLegWidth) ? Within(ConcreteCriteriaKeys.StirrupTwoLegWidth, 0.15, 2, 0) : null,
             BarLengthStep = Within(ConcreteCriteriaKeys.BarLengthStep, 0, 0.5, 0),
             SplitNegatives = options.ContainsKey(ConcreteCriteriaKeys.SplitNegatives) ? Within(ConcreteCriteriaKeys.SplitNegatives, 0.1, 10, 0) : null,
+            ColumnLeastSteel = options.TryGetValue(ConcreteCriteriaKeys.ColumnLeastSteel, out var ls) && ls == "true",
             FullBottomBars = options.TryGetValue(ConcreteCriteriaKeys.FullBottomBars, out var fb) && fb == "true",
             SlabNegativeReach = Within(ConcreteCriteriaKeys.SlabNegativeReach, 0.1, 0.5, c.SlabNegativeReach),
             SlabEdgeReach = Within(ConcreteCriteriaKeys.SlabEdgeReach, 0.1, 0.5, c.SlabEdgeReach),

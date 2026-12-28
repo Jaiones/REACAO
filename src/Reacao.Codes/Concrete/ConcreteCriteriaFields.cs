@@ -84,6 +84,9 @@ public static class ConcreteCriteriaKeys
     /// </summary>
     public const string StirrupTwoLegWidth = "concrete.stirrup.twoLegWidth";
 
+    /// <summary>"true": o pilar automático sai com a menor área de aço que atende, em vez do menor número de barras.</summary>
+    public const string ColumnLeastSteel = "concrete.column.leastSteel";
+
     /// <summary>Maior espaçamento dos estribos em m; ausente = o da norma (18.3.3.2 e 18.4.3).</summary>
     public const string StirrupMaxSpacing = "concrete.stirrup.maxSpacing";
 
