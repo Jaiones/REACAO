@@ -188,6 +188,9 @@ public sealed class GlSceneView : OpenGlControlBase
                 case FaceKind.Foundation:
                     c = concrete;
                     break;
+                case FaceKind.Slab:
+                    c = selection.Plates.Contains(gr.Id) ? Mix(concrete, sel, 0.8) : IsHover(PickKind.Plate, gr.Id) ? Mix(concrete, sel, 0.55) : concrete;
+                    break;
                 default:
                     var kind = gr.Kind == FaceKind.Shell ? PickKind.Shell : PickKind.Solid;
                     var selected = gr.Kind == FaceKind.Shell ? selection.Shells.Contains(gr.Id) : selection.Solids.Contains(gr.Id);
@@ -377,6 +380,7 @@ public sealed class GlSceneView : OpenGlControlBase
         var range = f.Options.Range;
         var shell = Res("R.Shell", Color.FromArgb(90, 61, 139, 253));
         var sel = Res("R.Selection", Colors.DodgerBlue);
+        var tendon = Pack(Res("R.Warn", Colors.Orange));
         var meshColor = Pack(Color.FromArgb(120, 255, 255, 255));
         foreach (var e in f.Options.PlateMesh)
             for (var i = 0; i < e.Count; i++)
@@ -390,10 +394,17 @@ public sealed class GlSceneView : OpenGlControlBase
             var hovered = vm.Hover is { Kind: PickKind.Plate } hv && hv.Id == p.Id;
             var fill = selected ? Color.FromArgb(110, sel.R, sel.G, sel.B) : hovered ? Color.FromArgb(70, sel.R, sel.G, sel.B) : shell;
             var edge = selected ? Pack(sel) : Pack(Color.FromArgb(220, shell.R, shell.G, shell.B));
-            var c = p.Corners;
+            // A camada contínua da laje (a capa, ou a espessura toda) no lugar dela; com mapa, em linha ou na parede, só o plano.
+            var slab = f.Map is null && f.Options.ShowProfiles ? p.Drawing : null;
+            IReadOnlyList<Vec3> Lift(IReadOnlyList<Vec3> loop) => slab is null ? loop : [.. loop.Select(v => v + slab.ToTop)];
+            var c = Lift(p.Corners);
+            var openings = p.Openings.Where(h => h.Count >= 3).Select(Lift).ToList();
             for (var i = 0; i < c.Count; i++)
                 lines.Add(c[i], c[(i + 1) % c.Count], edge, selected ? 2.2f : 1.4f);
-            foreach (var h in p.Openings.Where(h => h.Count >= 3))
+            foreach (var t in p.Drawing?.Tendons ?? [])
+                for (var i = 0; i + 1 < t.Count; i++)
+                    lines.Add(t[i], t[i + 1], tendon, 1.6f);
+            foreach (var h in openings)
             {
                 for (var i = 0; i < h.Count; i++)
                     lines.Add(h[i], h[(i + 1) % h.Count], edge, 1.4f);
@@ -413,13 +424,30 @@ public sealed class GlSceneView : OpenGlControlBase
             var w = Vec3.Cross(n, u);
             (double U, double V) Flat(Vec3 v) => (Vec3.Dot(v - c[0], u), Vec3.Dot(v - c[0], w));
             var (flat, triangles) = Triangulator.Triangulate(c.Select(Flat).ToList(),
-                p.Openings.Where(h => h.Count >= 3).Select(h => (IReadOnlyList<(double U, double V)>)h.Select(Flat).ToList()).ToList());
-            foreach (var k in triangles)
+                openings.Select(h => (IReadOnlyList<(double U, double V)>)h.Select(Flat).ToList()).ToList());
+            void Vertex(Vec3 v, Vec3 normal)
             {
-                var q = c[0] + u * flat[k].U + w * flat[k].V - origin;
-                fills.AddRange([F(q.X), F(q.Y), F(q.Z), F(n.X), F(n.Y), F(n.Z), Pack(fill)]);
+                var q = v - origin;
+                fills.AddRange([F(q.X), F(q.Y), F(q.Z), F(normal.X), F(normal.Y), F(normal.Z), Pack(fill)]);
             }
 
+            foreach (var k in triangles)
+                Vertex(c[0] + u * flat[k].U + w * flat[k].V, n);
+            if (slab is null)
+                continue;
+            // Lados da camada, para a espessura aparecer.
+            foreach (var loop in openings.Prepend(c))
+            {
+                for (var i = 0; i < loop.Count; i++)
+                {
+                    var (a, b) = (loop[i], loop[(i + 1) % loop.Count]);
+                    var (a1, b1) = (a - slab.Up * slab.Layer, b - slab.Up * slab.Layer);
+                    var side = Vec3.Cross(b - a, slab.Up).Normalized();
+                    lines.Add(a1, b1, edge, 1f);
+                    foreach (var v in new[] { a, b, b1, a, b1, a1 })
+                        Vertex(v, side);
+                }
+            }
         }
     }
 }

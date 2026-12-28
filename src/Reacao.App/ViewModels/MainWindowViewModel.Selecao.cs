@@ -197,6 +197,7 @@ public sealed partial class MainWindowViewModel
         Display.ShowProfiles = On("status.profiles");
         Display.ShowSupports = On("status.supports");
         Display.ShowNodeNumbers = On("status.nodeNumbers");
+        Display.ShowPieceNames = On("status.names");
         Display.ShowJoints = On("status.joints");
         Display.ShowLoads = On("status.loads");
         SyncActiveCase();

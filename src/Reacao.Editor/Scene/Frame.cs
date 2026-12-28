@@ -48,6 +48,9 @@ public sealed record DisplayOptions
 
     public bool ShowNodeNumbers { get; init; }
 
+    /// <summary>Nomes, seções e cargas das vigas e nomes dos pilares, na planta de um nível.</summary>
+    public bool ShowPieceNames { get; init; }
+
     /// <summary>Pontos dos nós; desligado pelo olho do painel Projeto.</summary>
     public bool ShowNodes { get; init; } = true;
 
@@ -174,6 +177,9 @@ public enum FaceKind
 
     /// <summary>Face de uma fundação gravada (sapata, bloco ou estaca), só desenho: não responde ao clique.</summary>
     Foundation,
+
+    /// <summary>Nervura ou região maciça da laje; o clique vale para a laje.</summary>
+    Slab,
 }
 
 /// <summary>Primitiva do corpo do desenho, ordenada pela profundidade (pintor: de trás para a frente).</summary>
@@ -216,6 +222,16 @@ public sealed record JointPrim(Vec2 P, Editing.JointKind Kind, int MemberId, int
 public sealed record SupportPrim(Vec2 P, SupportKind Kind, Vec2 Down, int NodeId);
 
 public sealed record LabelPrim(Vec2 P, string Text);
+
+/// <summary>
+/// Viga na planta: nome e seção acima dela e a carga lançada embaixo, no meio e ao longo do eixo. <see cref="Angle"/> (rad)
+/// deixa o texto de pé ou lido de baixo para cima; <see cref="Length"/> e <see cref="Half"/> são o comprimento e a
+/// meia largura na tela.
+/// </summary>
+public sealed record BeamLabelPrim(int MemberId, Vec2 P, double Angle, double Length, double Half, string Name, string Section, double Permanent, double Variable);
+
+/// <summary>Pilar cortado na planta: nome, contorno da seção na tela e se morre ou nasce no pavimento.</summary>
+public sealed record ColumnLabelPrim(int MemberId, Vec2[] Outline, string Name, ColumnState State);
 
 /// <summary>Seta de carga na tela, com a ponta em <see cref="Head"/>; o rótulo vai perto da cauda.</summary>
 /// <summary>Seta de carga; <see cref="Load"/> é a carga do documento (nula nas que os panos mandam às barras).</summary>
@@ -302,6 +318,18 @@ public sealed class Frame
     public IReadOnlyList<SupportPrim> Supports { get; init; } = [];
 
     public IReadOnlyList<LabelPrim> Labels { get; init; } = [];
+
+    /// <summary>Nomes das vigas e dos pilares na planta (<see cref="DisplayOptions.ShowPieceNames"/>).</summary>
+    public IReadOnlyList<BeamLabelPrim> BeamLabels { get; init; } = [];
+
+    /// <inheritdoc cref="BeamLabels"/>
+    public IReadOnlyList<ColumnLabelPrim> ColumnLabels { get; init; } = [];
+
+    /// <summary>Sentido de cada laje: setas de duas pontas no meio dela (uma na unidirecional, duas nas demais).</summary>
+    public IReadOnlyList<(Vec2 A, Vec2 B, int Id)> PlateSpans { get; init; } = [];
+
+    /// <summary>Cabos de protensão das lajes na tela.</summary>
+    public IReadOnlyList<Vec2[]> PlateTendons { get; init; } = [];
 
     public IReadOnlyList<ArrowPrim> Arrows { get; init; } = [];
 
@@ -544,7 +572,7 @@ public sealed class Frame
             for (var i = Body.Count - 1; i >= 0; i--)
             {
                 if (Body[i] is FacePrim face && face.Kind != FaceKind.Foundation && Contains(face.Points, p))
-                    return new PickHit(face.Kind switch { FaceKind.Member => PickKind.Member, FaceKind.Shell => PickKind.Shell, _ => PickKind.Solid }, face.Id);
+                    return new PickHit(face.Kind switch { FaceKind.Member => PickKind.Member, FaceKind.Shell => PickKind.Shell, FaceKind.Slab => PickKind.Plate, _ => PickKind.Solid }, face.Id);
             }
         }
 

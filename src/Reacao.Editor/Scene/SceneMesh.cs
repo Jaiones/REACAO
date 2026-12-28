@@ -101,6 +101,16 @@ public sealed class SceneMesh
             b.End();
         }
 
+        foreach (var p in options.ShowProfiles && map is null ? scene.Plates : [])
+        {
+            if (p.Drawing is not { } slab || !p.Corners.All(InRange))
+                continue;
+            b.Begin(FaceKind.Slab, p.Id, concrete: true);
+            foreach (var face in slab.Faces)
+                b.Polygon(face);
+            b.End();
+        }
+
         foreach (var ff in scene.FoundationFaces)
         {
             if (!ff.Corners.Any(InRange))

@@ -41,6 +41,10 @@ public sealed partial class ViewDisplaySettings : ObservableObject
     [ObservableProperty]
     private bool _showNodeNumbers;
 
+    /// <summary>Planta de um nível com os nomes, as seções e as cargas das peças, sem os símbolos dos nós (como no Eberick).</summary>
+    [ObservableProperty]
+    private bool _showPieceNames = true;
+
     [ObservableProperty]
     private bool _showJoints = true;
 
@@ -443,15 +447,20 @@ public sealed partial class ViewDocumentViewModel : Document
             ViewKind.Plan => WorkPlane.Horizontal(plane ?? (bounds.IsEmpty ? 0 : bounds.Min.Z)),
             _ => WorkPlane.Horizontal(bounds.IsEmpty ? 0 : bounds.Min.Z),
         };
+        // Com resultados na tela, os valores deles ocupam o lugar dos nomes.
+        var names = Display.ShowPieceNames && Kind == ViewKind.Plan && CustomPlane is null && plane is not null && !Simplified
+            && Results is not { IsActive: true };
         return new DisplayOptions
         {
+            ShowPieceNames = names,
             DiagramMembers = Interaction.Selection.Members.IsEmpty ? null : Interaction.Selection.Members,
             ShowGrid = Display.ShowGrid,
             ShowProfiles = Display.ShowProfiles && !Simplified,
             ShowSupports = Display.ShowSupports,
             ShowNodeNumbers = Display.ShowNodeNumbers && !Display.HiddenKinds.Contains("nodes"),
             ShowNodes = !Simplified && !Display.HiddenKinds.Contains("nodes"),
-            ShowJoints = Display.ShowJoints && !Simplified,
+            // Os nós voltam com qualquer ferramenta de desenho, que precisa deles.
+            ShowJoints = Display.ShowJoints && !Simplified && !(names && Interaction.Tool == ToolMode.Select),
             ShowLoads = Display.ShowLoads,
             ShowLayerColors = Display.ShowLayerColors,
             MemberColorOverride = Display.MemberColorOverride,
