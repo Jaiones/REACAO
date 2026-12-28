@@ -263,6 +263,9 @@ public sealed record RevitSlab(int Number, bool Foundation, IReadOnlyList<RevitP
     /// <summary>Nome da camada de baixo, que vira material no Revit ("Nervuras 9/49 cm").</summary>
     public string LowerMaterial { get; init; } = "";
 
+    /// <summary>Esforços da fundação para a planta de locação; nulo sem resultados de serviço ou com mais de um pilar nela.</summary>
+    public RevitFoundationLoads? Loads { get; init; }
+
     /// <summary>Parte do volume da laje que é concreto (0 a 1): menor que 1 na nervurada, que no Revit é um piso cheio. Zero na aliviada = o Reação não sabe.</summary>
     public double ConcreteShare { get; init; }
 
@@ -271,6 +274,24 @@ public sealed record RevitSlab(int Number, bool Foundation, IReadOnlyList<RevitP
         && EdgeThickness >= 0 && EdgeThickness < Thickness && Plateau is not null && Plateau.All(p => p is not null) && Plateau.Count == (EdgeThickness > 0 ? 4 : 0)
         && Openings is not null && Openings.All(o => o is { Count: >= 3 } && o.All(p => p is not null))
         && (Pedestal is null || (Foundation && Pedestal is { Kind: RevitBarKind.Column, Start: not null, End: not null, Up: not null, Section: not null, Material: not null } && Pedestal.Id == -Number));
+}
+
+/// <summary>
+/// Extremos do que o pilar aplica no topo da fundação, nos eixos X e Y do modelo, em kN e kN·m: compressão positiva, momento pela regra da mão
+/// direita em torno do eixo. O maior dos horizontais e momentos é zero ou mais, e o menor, zero ou menos.
+/// </summary>
+public sealed record RevitFoundationLoads(double NMax, double NMin, double MxMax, double MxMin, double MyMax, double MyMin, double FxMax, double FxMin, double FyMax, double FyMin)
+{
+    /// <summary>Extremos de várias combinações; nulo sem nenhuma.</summary>
+    public static RevitFoundationLoads? Of(IReadOnlyCollection<(double N, double Mx, double My, double Fx, double Fy)> loads)
+    {
+        ArgumentNullException.ThrowIfNull(loads);
+        if (loads.Count == 0)
+            return null;
+        double Max(Func<(double N, double Mx, double My, double Fx, double Fy), double> of) => Math.Max(0, loads.Max(of));
+        double Min(Func<(double N, double Mx, double My, double Fx, double Fy), double> of) => Math.Min(0, loads.Min(of));
+        return new(loads.Max(l => l.N), loads.Min(l => l.N), Max(l => l.Mx), Min(l => l.Mx), Max(l => l.My), Min(l => l.My), Max(l => l.Fx), Min(l => l.Fx), Max(l => l.Fy), Min(l => l.Fy));
+    }
 }
 
 /// <summary>Ligação padrão do Revit (Structural Connection). Medidas em m, com as chaves neutras de RevitConnections ("plate.thickness").</summary>

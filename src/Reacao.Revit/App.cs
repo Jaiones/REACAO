@@ -41,7 +41,7 @@ public static class ReacaoRibbon
         });
         var form = (PushButton)panel.AddItem(new PushButtonData("ReacaoFormSheet", "Planta de\nforma", path, typeof(FormSheetCommand).FullName)
         {
-            ToolTip = "Cria a planta de forma dos pavimentos das peças selecionadas ou, sem seleção, de todos: vigas, pilares e lajes com nome e seção, cotas e as tabelas de vigas e pilares.",
+            ToolTip = "Cria a planta de forma dos pavimentos das peças selecionadas ou, sem seleção, de todos: vigas, pilares e lajes com nome e seção, cotas e as tabelas de vigas e pilares. Com uma fundação selecionada, ou sem seleção, cria também a planta de locação das fundações.",
         });
         var steel = (PushButton)panel.AddItem(new PushButtonData("ReacaoSteelSheet", "Folhas\nde aço", path, typeof(SteelSheetCommand).FullName)
         {

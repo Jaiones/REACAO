@@ -107,6 +107,12 @@ recebe L1, L2..., e o tipo sem marca de tipo recebe a seção em cm (15x45). A p
 `Reação Pilar.rfa` (na laje, `Reação Laje Forma.rfa`) postas ao lado da `Reacao.Revit.dll`, a que mostra o nome e a seção; se nenhuma mostra o nome, sai a ativa do Revit, com aviso. As folhas
 entram na coleção de folhas que tem ESTRUTURA no nome; sem ela, o add-in cria a "PROJETO ESTRUTURAL".
 
+O mesmo botão, sem seleção ou com uma fundação selecionada, cria a **planta de locação** das fundações com pilar de concreto: os eixos cotados, cada
+fundação cotada a partir do eixo, a distância do pilar ao eixo quando ele está fora, os nomes e uma tabela do Revit com o centro do pilar medido do ponto
+base do projeto, os esforços e as medidas da fundação (h0 na borda, h1 no total e o nível do fundo). Os esforços são os extremos das combinações de
+serviço no topo da fundação, com a compressão positiva e o momento em torno de cada eixo pela regra da mão direita; vêm no pacote do modelo calculado e
+ficam em parâmetros de projeto, refeitos ao receber outro pacote.
+
 A folha do pilar é feita só de elementos do Revit ligados ao modelo, a partir de uma montagem do pilar com os vergalhões: seção
 em 1:20, Vista H e Vista B em 1:25, detalhe de dobra e etiqueta de cada posição, anotação das faixas de estribo, cotas em cm e
 cotas de nível. Conferido no Revit 2026 em cópias de teste: mudando a bitola, a quantidade, o espaçamento ou a altura do

@@ -45,7 +45,7 @@ public static class FoundationSheet
     private static Rebar Upright(IEnumerable<Rebar> mark) => mark.FirstOrDefault(r => Axis(r) is var axis && axis[^1] - axis[0] is var runs
         && (Math.Abs(runs.X) > Math.Abs(runs.Y) ? runs.X : runs.Y) < -1e-6) ?? mark.First();
 
-    private static string NameOf(Document doc, int foundation) => $"{(ModelReader.Piles(doc, foundation).Count > 0 ? "B" : "S")}{foundation}";
+    internal static string NameOf(Document doc, int foundation) => $"{(ModelReader.Piles(doc, foundation).Count > 0 ? "B" : "S")}{foundation}";
 
     /// <summary>Eixos da fundação, com o x na direção a. O Revit reordena os lados do contorno; as barras de baixo são sempre as da direção a.</summary>
     internal static Transform AxesOf(Document doc, Element footing)

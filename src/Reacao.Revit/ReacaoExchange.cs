@@ -104,6 +104,11 @@ public static class ReacaoExchange
         }
 
         Step("Plantas de forma do Reação", () => FormSheet.Refresh(doc, warnings));
+        Step("Planta de locação do Reação", () =>
+        {
+            FoundationData.WriteLoads(doc, incoming.Package);
+            LocationSheet.Refresh(doc);
+        });
         SteelSheet.Refresh(doc);
         if (incoming.Package.Connections.Count > 0)
             Step("Ligações do Reação", () => warnings.AddRange(connections.Apply(incoming.Package.Connections)));

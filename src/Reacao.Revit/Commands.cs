@@ -123,7 +123,7 @@ public sealed class ColumnSheetCommand : IExternalCommand
     }
 }
 
-/// <summary>Cria a planta de forma dos pavimentos do que está selecionado ou, sem seleção, de todos os que têm viga ou laje.</summary>
+/// <summary>Cria a planta de forma dos pavimentos do que está selecionado ou, sem seleção, de todos os que têm viga ou laje, e a planta de locação das fundações.</summary>
 [Transaction(TransactionMode.Manual)]
 public sealed class FormSheetCommand : IExternalCommand
 {
@@ -133,20 +133,23 @@ public sealed class FormSheetCommand : IExternalCommand
     {
         var ui = commandData.Application.ActiveUIDocument;
         var doc = ui.Document;
-        var selected = ui.Selection.GetElementIds().Select(doc.GetElement).Select(FormSheet.LevelOf).OfType<Level>().Select(l => l.Id).ToHashSet();
-        var levels = FormSheet.Levels(doc).Where(l => selected.Count == 0 || selected.Contains(l.Id)).ToList();
-        if (levels.Count == 0)
+        var picked = ui.Selection.GetElementIds().Select(doc.GetElement).ToList();
+        var location = picked.Count == 0 ? FoundationData.Find(doc).Count > 0 : picked.Exists(LocationSheet.Has);
+        var selected = picked.Select(FormSheet.LevelOf).OfType<Level>().Select(l => l.Id).ToHashSet();
+        var levels = FormSheet.Levels(doc).Where(l => picked.Count == 0 || selected.Contains(l.Id)).ToList();
+        if (levels.Count == 0 && !location)
         {
-            Messages.Show(Title, "Não há pavimento com viga ou laje.", "Selecione uma viga ou laje do pavimento, ou nada para fazer todos.", []);
+            Messages.Show(Title, "Não há pavimento com viga ou laje.", "Selecione uma viga ou laje do pavimento, uma fundação para a planta de locação, ou nada para fazer tudo.", []);
             return Result.Cancelled;
         }
 
         var (notes, last, created) = (new List<string>(), (ViewSheet?)null, 0);
-        foreach (var level in levels)
+        List<Func<(ViewSheet Sheet, IReadOnlyList<string> Warnings)>> sheets = [.. location ? [() => LocationSheet.Create(doc)] : Array.Empty<Func<(ViewSheet, IReadOnlyList<string>)>>(), .. levels.Select(l => (Func<(ViewSheet, IReadOnlyList<string>)>)(() => FormSheet.Create(doc, l)))];
+        foreach (var create in sheets)
         {
             try
             {
-                (last, var warnings) = FormSheet.Create(doc, level);
+                (last, var warnings) = create();
                 created++;
                 notes.AddRange(warnings.Where(w => !notes.Contains(w)));
             }
