@@ -154,6 +154,53 @@ public sealed class RectangularColumnSection
     }
 
     /// <summary>
+    /// Tração na barra mais tracionada sob os esforços dados, como fração de fyd (0 = todas comprimidas; 1 = escoou ou a seção
+    /// não equilibra): seções planas e as leis de 17.2.2, com a rigidez secante de cada fibra repetida até a deformação parar.
+    /// </summary>
+    public double SteelTension(double n, double mx, double my)
+    {
+        // Seção inteira comprimida, sem fissura: nem precisa iterar.
+        var (ix, iy) = _circle ? (Math.PI * Math.Pow(_b, 4) / 64, Math.PI * Math.Pow(_b, 4) / 64) : (_b * _h * _h * _h / 12, _h * _b * _b * _b / 12);
+        var edge = _circle ? Math.Sqrt(mx * mx + my * my) * _b / 2 / ix : Math.Abs(mx) * _h / 2 / ix + Math.Abs(my) * _b / 2 / iy;
+        if (n / (_circle ? Math.PI * _b * _b / 4 : _b * _h) >= edge)
+            return 0;
+        double e0 = 0, kx = 0, ky = 0;
+        var e1 = _concrete.Stress(1e-6) / 1e-6; // tangente na origem
+        for (var step = 0; step < 200; step++)
+        {
+            double a = 0, ax = 0, ay = 0, axx = 0, ayy = 0, axy = 0;
+            void Add(double k, double x, double y) => (a, ax, ay, axx, ayy, axy) = (a + k, ax + k * x, ay + k * y, axx + k * x * x, ayy + k * y * y, axy + k * x * y);
+            for (var i = 0; i < _a.Length; i++)
+            {
+                var strain = e0 + kx * _y[i] + ky * _x[i];
+                if (step == 0 || strain > 0)
+                    Add((step == 0 || strain < 1e-6 ? e1 : _concrete.Stress(Math.Min(strain, _concrete.EpsCu)) / strain) * _a[i], _x[i], _y[i]);
+            }
+
+            foreach (var r in _bars)
+                Add(Math.Min(Es, _fyd / Math.Max(Math.Abs(e0 + kx * r.Y + ky * r.X), 1e-12)) * r.Area, r.X, r.Y);
+
+            // [a ay ax; ay ayy axy; ax axy axx]·(e0, kx, ky) = (n, mx, my)
+            var (c1, c2, c3) = (ayy * axx - axy * axy, axy * ax - ay * axx, ay * axy - ayy * ax);
+            var det = a * c1 + ay * c2 + ax * c3;
+            if (!(Math.Abs(det) > 0))
+                return 1;
+            var next = (E: (c1 * n + c2 * mx + c3 * my) / det,
+                X: (c2 * n + (a * axx - ax * ax) * mx + (ay * ax - a * axy) * my) / det,
+                Y: (c3 * n + (ay * ax - a * axy) * mx + (a * ayy - ay * ay) * my) / det);
+            var change = Math.Abs(next.E - e0) + Math.Abs(next.X - kx) * _h + Math.Abs(next.Y - ky) * _b;
+            (e0, kx, ky) = next;
+            var strainMax = -_bars.Min(r => e0 + kx * r.Y + ky * r.X);
+            if (strainMax * Es >= 3 * _fyd)
+                return 1;
+            if (change < 1e-6)
+                return Math.Clamp(strainMax * Es / _fyd, 0, 1);
+        }
+
+        return 1;
+    }
+
+    /// <summary>
     /// Rigidez secante (EI)sec da reta AB da Figura 15.1 (15.3.1): na curva com 1,10·fcd e N = Nd/γf3, o ponto B tem
     /// M = MRd/γf3, com MRd o resistente de cálculo sob Nd (17.2.2). kN·m². Null se a curva não chega a B.
     /// </summary>
