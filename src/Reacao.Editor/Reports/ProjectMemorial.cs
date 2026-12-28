@@ -768,6 +768,11 @@ public static partial class ProjectMemorial
             {
                 Failing = punching.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
             });
+            if (punching.Where(r => r.Studs is not null).ToList() is { Count: > 0 } studs)
+                tables.Add(new MemorialTable("Lista de ferros dos conectores de punção (só as hastes, sem as cabeças)",
+                    ["Pilar", "Laje", "Posição", "φ (mm)", "Quant.", "Compr. unit. (m)", "Massa (kg)"],
+                    studs.Select(r => (IReadOnlyList<string>)[r.Column.ToString(PtBr), r.Plate.ToString(PtBr), r.Studs!.Mark, N(r.Studs.Diameter * 1000, "0.#"),
+                        r.Studs.Quantity.ToString(PtBr), N(r.Studs.Length, "0.000"), N(r.Studs.Mass, "0.0")]).ToList()));
         }
 
         return new MemorialChapter("Lajes e punção",

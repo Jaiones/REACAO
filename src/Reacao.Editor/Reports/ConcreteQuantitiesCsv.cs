@@ -26,7 +26,7 @@ public static class ConcreteQuantitiesCsv
             Row(m.Role == MemberRole.Column ? "pilar" : "viga", m.MemberId, m.Volume, m.Formwork, Steel(m.Marks.Count, m.SteelMass), Rate(m.Marks.Count, m.SteelMass, m.Volume));
         foreach (var (kind, list) in new[] { ("laje", q.Slabs), ("fundacao", q.Foundations) })
             foreach (var e in list)
-                Row(kind, e.Id, e.Volume, e.Formwork, Steel(e.Marks.Count, e.SteelMass), Rate(e.Marks.Count, e.SteelMass, e.Volume));
+                Row(kind, e.Id, e.Volume, e.Formwork, Steel(e.Steel.Count, e.SteelMass), Rate(e.Marks.Count, e.SteelMass, e.Volume));
         Row("total", "", q.Volume, q.Formwork, q.SteelMass, q.Rate);
 
         sb.Append("# Aço por bitola\n");

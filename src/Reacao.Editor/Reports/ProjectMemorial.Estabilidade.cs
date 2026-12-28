@@ -240,9 +240,11 @@ public static partial class ProjectMemorial
         {
             // Lajes com a armadura da flexão, como na tela do concreto e no assistente; sem elas o total saía sem o aço das lajes.
             var flexure = set is null ? null : SlabChecks.Flexure(document, set);
+            var punching = set is null ? [] : SlabChecks.PunchingChecks(document, set);
             var q = ConcreteMemberDesigner.Quantities(document, forces,
                 slabSteel: flexure?.ToDictionary(s => s.Plate, s => (s.AsBottomX, s.AsBottomY, s.AsTopX, s.AsTopY)),
-                slabMoments: set is null ? null : SlabChecks.Moments(document, set), ribbedSteel: set is null ? null : SlabChecks.RibbedSteel(document, set));
+                slabMoments: set is null ? null : SlabChecks.Moments(document, set), ribbedSteel: set is null ? null : SlabChecks.RibbedSteel(document, set),
+                slabStuds: SlabChecks.Studs(punching));
             rows.Add(["Concreto", N(q.Volume, "0.##") + " m³", N(q.Formwork, "0.#") + " m² de fôrma", "—"]);
             if (q.SteelMass > 0) // sem peça detalhada não há taxa
             {
@@ -254,6 +256,8 @@ public static partial class ProjectMemorial
                 notes.Add("Fora da armadura: sem barras no detalhamento automático, o aço destas peças não está na armadura do concreto acima: "
                     + string.Join("; ", outside.Select(u => $"{u.Kind.ToLowerInvariant()}, {u.Count} peça(s) com {N(u.Volume, "0.##")} m³"))
                     + ". Some o aço delas antes de orçar.");
+            if (punching.Where(r => r.Result.NeedsReinforcement && r.Studs is null).Select(r => r.Column.ToString(PtBr)).ToList() is { Count: > 0 } open)
+                notes.Add($"Fora da armadura: a punção pede armadura sem disposição de conectores em {open.Count} pilar(es): {string.Join(", ", open)}.");
         }
 
         return rows.Count == 0 ? null : new MemorialChapter("Quantitativos e taxas",
