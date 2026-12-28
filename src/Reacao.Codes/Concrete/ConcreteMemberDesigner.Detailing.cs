@@ -113,31 +113,56 @@ public sealed partial class ConcreteMemberDesigner
             && forces.Combinations.Any(f => !f.Ultimate && f.Name == c.Name)).SelectMany(fc => forces.Stations(m.Id, fc.Name)).ToList();
         var limit = Beams.BeamCracking.Limit(criteria.Exposure);
 
-        // Escolha com d de uma barra de 20 mm e, se a bitola achada der d menor, de novo com o d dela.
-        AdoptedBars Choose(double moment, int sign)
+        // As de cada face pela flexão com a normal e a mesa, como na verificação, com os centros reais das barras: a tração de um
+        // sinal e a compressão do outro. Os esforços que governam saem uma vez, com o d de uma barra de 20 mm.
+        var flange = FlangeOf(m);
+        double Edge(AdoptedBars bars) => BeamDetailing.FaceEdge(bars, b, cover, phiT, criteria.Aggregate) + Math.Max(cross.Bottom, cross.Top);
+        var nominal = h - d;
+        double Need(SectionForces f, bool low, double bottomEdge, double topEdge) =>
+            BeamBend(f, b, h, flange, bottomEdge, topEdge, concrete) is var r && f.My >= 0 == low ? r.As : r.AsCompression;
+        var all = ultimate.SelectMany(s => s).ToList();
+        SectionForces[] Governing(bool low)
         {
-            var ms = frequent.Count > 0 ? frequent.Max(f => sign * f.My) : 0;
-            AdoptedBars For(double dd)
+            // A seção sem esforço dá a mínima embaixo.
+            SectionForces[] ends = [all.MaxBy(f => f.My)!, all.MinBy(f => f.My)!, .. low ? [new SectionForces(0, 0, 0, 0, 0, 0, 0)] : Array.Empty<SectionForces>()];
+            return all.Where(f => f.N > 0).MaxBy(f => Need(f, low, nominal, nominal)) is { } pulled ? [.. ends, pulled] : ends;
+        }
+
+        // Escolha com d de uma barra de 20 mm e de novo com o centro das barras achadas, até elas cobrirem a As do próprio d.
+        AdoptedBars Choose(SectionForces[] governing, bool low)
+        {
+            var ms = frequent.Count > 0 ? frequent.Max(f => (low ? 1 : -1) * f.My) : 0;
+            AdoptedBars For(double at)
             {
-                var steel = torsion.Face + (moment > 1e-6 || sign > 0 ? RectangularBeamFlexure.Design(b, h, dd, cover + phiT + 0.01, moment, concrete).As : 0);
-                var c = BarChoice.ForArea(steel, b, cover, phiT, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers);
+                var steel = torsion.Face + governing.Max(f => low ? Need(f, low, at, nominal) : Need(f, low, nominal, at));
+                var c = BarChoice.ForArea(steel, b, cover, phiT, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars);
                 var edge = cover + phiT + c.Diameter / 2;
-                if (ms > 0 && CrackWidth(c, ms, b, b, h, dd, edge, concrete) > limit
-                    && CrackBars(steel, ms, b, b, h, dd, edge, cover, criteria, concrete, limit) is { } better)
+                if (ms > 0 && CrackWidth(c, ms, b, b, h, h - at, edge, concrete) > limit
+                    && CrackBars(steel, ms, b, b, h, h - at, edge, cover, criteria, concrete, limit) is { } better)
                     c = better;
                 return new AdoptedBars(Math.Max(2, c.Count), c.Diameter);
             }
 
-            var first = For(d);
-            var again = For(h - cover - phiT - first.Diameter / 2 - Math.Max(cross.Bottom, cross.Top));
-            return again.Area >= first.Area ? again : first;
+            var bars = For(nominal);
+            for (var i = 0; i < 6; i++)
+            {
+                var next = For(Edge(bars));
+                if (next == bars || next.Area < bars.Area - 1e-12)
+                    break;
+                bars = next;
+            }
+
+            return bars;
         }
 
         try
         {
-            bottom ??= Choose(envelope.Max(p => p.MPositive), 1);
-            var negative = -envelope.Min(p => p.MNegative);
-            top ??= negative > 1e-6 || torsion.Face > 2 * Math.PI * 0.008 * 0.008 / 4 ? Choose(Math.Max(negative, 0), -1) : null;
+            var (below, above) = (Governing(true), Governing(false));
+            bottom ??= Choose(below, true);
+            var constructive = new AdoptedBars(2, 0.008);
+            top ??= envelope.Min(p => p.MNegative) < -1e-6 || torsion.Face + above.Max(f => Need(f, false, nominal, nominal)) > constructive.Area ? Choose(above, false) : null;
+            var (bottomEdge, topEdge) = (Edge(bottom), Edge(top ?? constructive));
+            var needs = (below.Max(f => Need(f, true, bottomEdge, topEdge)), above.Max(f => Need(f, false, bottomEdge, topEdge)));
             // Estribos só entre as faces dos pilares: dentro do nó quem cinta é o estribo do pilar, e o da viga bateria nas barras dele.
             var faces = (Start: Math.Max(0, ColumnFace(model, m, m.Start)), End: Math.Max(0, ColumnFace(model, m, m.End)));
             if (faces.Start + faces.End >= m.Length - Math.Max(stirrups.Spacing, 2 * cover))
@@ -145,7 +170,7 @@ public sealed partial class ConcreteMemberDesigner
             var detailed = BeamDetailing.Detail(m.Length, b, h, cover, envelope, bottom, top, stirrups, concrete,
                     EndSupportOf(model, m, m.Start, forces), EndSupportOf(model, m, m.End, forces), cross.Bottom, cross.Top, criteria.Aggregate, criteria.StrutAngle,
                     // A folga nunca fica menor que dois arredondamentos: as duas pontas ainda se estendem (BeamRebars).
-                    criteria.SplitNegatives is { } gap ? Math.Max(gap, 2 * criteria.BarLengthStep) : null, criteria.FullBottomBars, torsion);
+                    criteria.SplitNegatives is { } gap ? Math.Max(gap, 2 * criteria.BarLengthStep) : null, criteria.FullBottomBars, torsion, needs, criteria.MaxLayers);
             if (faces != default)
             {
                 // Entre dois pilares, o que sobra nas pontas não passa de um passo: o primeiro estribo fica a até s/2 da face. Na ponta sem pilar ele guarda o cobrimento.

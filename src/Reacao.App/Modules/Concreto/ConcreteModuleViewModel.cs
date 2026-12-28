@@ -205,6 +205,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _twoLegWidth = "";
     [ObservableProperty] private string _splitNegatives = "";
     [ObservableProperty] private bool _fullBottomBars;
+    [ObservableProperty] private bool _beamFewestBars;
     [ObservableProperty] private bool _columnLeastSteel;
     [ObservableProperty] private string _footingMinSide = "";
     [ObservableProperty] private string _footingMinHeight = "";
@@ -303,6 +304,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         StockLength = ByRole(ConcreteCriteriaKeys.StockLength, columns: false) ?? "";
         (BarLengthStep, SplitNegatives) = (Cm(ConcreteCriteriaKeys.BarLengthStep, false), Cm(ConcreteCriteriaKeys.SplitNegatives, false));
         ColumnLeastSteel = ByRole(ConcreteCriteriaKeys.ColumnLeastSteel, columns: true) == "true";
+        BeamFewestBars = ByRole(ConcreteCriteriaKeys.BeamFewestBars, columns: false) == "true";
         FullBottomBars = ByRole(ConcreteCriteriaKeys.FullBottomBars, columns: false) == "true";
         (SlabNegativeReach, SlabEdgeReach) = (V(ConcreteCriteriaKeys.SlabNegativeReach) ?? "", V(ConcreteCriteriaKeys.SlabEdgeReach) ?? "");
         (SlabBottomHooks, SlabTopLegs) = (V(ConcreteCriteriaKeys.SlabBottomHooks) == "true", V(ConcreteCriteriaKeys.SlabTopLegs) != "false");
@@ -374,6 +376,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         beams[ConcreteCriteriaKeys.StockLength] = Text(Read(StockLength));
         beams[ConcreteCriteriaKeys.BarLengthStep] = Text(Read(BarLengthStep, 0.01));
         beams[ConcreteCriteriaKeys.SplitNegatives] = Text(Read(SplitNegatives, 0.01));
+        beams[ConcreteCriteriaKeys.BeamFewestBars] = BeamFewestBars ? "true" : null;
         beams[ConcreteCriteriaKeys.FullBottomBars] = FullBottomBars ? "true" : null;
         beams[ConcreteCriteriaKeys.StrutAngle] = Text(Read(StrutAngle));
         beams[ConcreteCriteriaKeys.Redistribution] = Text(Read(Redistribution));
