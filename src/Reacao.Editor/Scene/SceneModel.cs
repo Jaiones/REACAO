@@ -440,7 +440,7 @@ public sealed class SceneModel
     public const double PileStub = 1.5;
 
     /// <summary>
-    /// Fundação como caixa de a × b × h com o topo na cota do nó do primeiro pilar, centro deslocado de
+    /// Fundação como caixa de a × b × h (ou borda h0 e rampa, na piramidal) com o topo na cota do nó do primeiro pilar, centro deslocado de
     /// (OffsetX, OffsetY) em planta e eixo a girado de <see cref="Foundation.Rotation"/>; estacas como prismas de oito
     /// lados de <see cref="PileStub"/> abaixo do bloco. Faces com os cantos no sentido anti-horário visto de fora.
     /// </summary>
@@ -454,7 +454,20 @@ public sealed class SceneModel
             var u = new Vec3(Math.Cos(f.Rotation), Math.Sin(f.Rotation), 0);
             var v = new Vec3(-u.Y, u.X, 0);
             var c = new Vec3(n.X + f.OffsetX, n.Y + f.OffsetY, n.Z);
-            Prism(list, f.Id, [c + u * (-f.A / 2) + v * (-f.B / 2), c + u * (f.A / 2) + v * (-f.B / 2), c + u * (f.A / 2) + v * (f.B / 2), c + u * (-f.A / 2) + v * (f.B / 2)], f.H);
+            Vec3[] Rectangle(Vec3 at, double a, double b) => [at + u * (-a / 2) + v * (-b / 2), at + u * (a / 2) + v * (-b / 2), at + u * (a / 2) + v * (b / 2), at + u * (-a / 2) + v * (b / 2)];
+            var ramp = f.IsSloped ? f.H - f.EdgeHeight!.Value : 0;
+            var edge = Rectangle(c - new Vec3(0, 0, ramp), f.A, f.B);
+            Prism(list, f.Id, edge, f.H - ramp);
+            if (ramp > 0)
+            {
+                // Piramidal: a rampa vai da borda até o topo plano, que é o pilar mais a folga.
+                var margin = 2 * (f.TopMargin ?? 0.025);
+                var top = Rectangle(new Vec3(n.X, n.Y, n.Z), f.Columns[0].Ap + margin, f.Columns[0].Bp + margin);
+                list.Add(new SceneSolidFace(f.Id, top));
+                for (var i = 0; i < 4; i++)
+                    list.Add(new SceneSolidFace(f.Id, [edge[i], edge[(i + 1) % 4], top[(i + 1) % 4], top[i]]));
+            }
+
             if (f.PileDiameter is not > 0)
                 continue;
             var r = f.PileDiameter.Value / 2;

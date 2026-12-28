@@ -120,7 +120,9 @@ public sealed class FoundationsWindowStateTests : IDisposable
         f.Kind = f.Kinds[1];
         Assert.Empty(f.Bars);
         f.CheckCommand.Execute(null);
-        Assert.Equal("tirante", Assert.Single(f.Bars).Position);
+        // Quatro estacas: duas filas de tirantes em cada direção, sem as barras da sapata.
+        Assert.Equal(["a", "b"], f.Bars.Select(b => b.Position));
+        Assert.All(f.Bars, b => Assert.Equal("", b.Count));
     }
 
     [Fact]

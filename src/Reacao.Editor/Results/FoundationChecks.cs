@@ -25,10 +25,18 @@ public static class FoundationChecks
         var forces = new ResultDesignForces(set);
         var overlaps = Overlaps(model);
         return model.Foundations.OrderBy(f => f.Id)
-            .Select(f => new FoundationCheck(f, f.Columns.Count > 0 ? f.Columns[0].Node : 0, WithOverlaps(f.Id,
-                FoundationDesigner.Check(f, Loads(model, f, set, forces), XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f), HasSeismic(model), f.Pedestal(model)), overlaps)))
+            .Select(f => new FoundationCheck(f, f.Columns.Count > 0 ? f.Columns[0].Node : 0, Check(model, f, Loads(model, f, set, forces), overlaps)))
             .ToList();
     }
+
+    /// <summary>
+    /// Uma fundação de <paramref name="model"/> com os esforços dados (já nos eixos a e b): a mesma conta de
+    /// <see cref="Run"/>, para a janela de Fundações e o memorial não divergirem.
+    /// </summary>
+    public static MemberCheckResult Check(StructuralModel model, Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loads,
+        IReadOnlyList<(int A, int B, double Depth)>? overlaps = null) =>
+        WithOverlaps(f.Id, FoundationDesigner.Check(f, loads, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
+            HasSeismic(model), f.Pedestal(model)), overlaps ?? Overlaps(model));
 
     // Duas fundações que se invadem em planta não podem ser construídas assim: as duas ficam não verificadas.
     private static MemberCheckResult WithOverlaps(int id, MemberCheckResult result, IReadOnlyList<(int A, int B, double Depth)> overlaps) =>

@@ -627,9 +627,21 @@ public sealed partial class ViewDocumentViewModel : Document
     /// <summary>Plano de trabalho da vista (o da grade): onde caem os pontos das ferramentas e as coordenadas de dois valores.</summary>
     public WorkPlane WorkPlane => Options().GridPlane!;
 
+    /// <summary>
+    /// Vista que só escolhe nós (janela de Fundações): dá o nó do ponto da tela, ou nulo onde não há nada a escolher. O
+    /// clique, o retângulo e a ferramenta da janela principal não valem nela.
+    /// </summary>
+    public Func<Vec2, int?>? NodePicker { get; set; }
+
     /// <summary>Cursor sobre a vista: coordenadas no plano de trabalho, ponto de atração da ferramenta e pré-seleção.</summary>
     public void PointerMoved(Vec2 at, Frame? frame)
     {
+        if (NodePicker is { } picker)
+        {
+            Hover = frame is not null && picker(at) is { } node ? new PickHit(PickKind.Node, node) : null;
+            return;
+        }
+
         if (Interaction.IsPointTool && frame is not null)
         {
             var snap = Snapper.Resolve(at, frame, _scene, Camera, WorkPlane, Interaction.SnapOptions, Interaction.LastPoint);
@@ -735,6 +747,13 @@ public sealed partial class ViewDocumentViewModel : Document
     {
         if (frame is null)
             return;
+        if (NodePicker is { } picker)
+        {
+            if (picker(at) is { } node)
+                Interaction.Selection = SelectionSet.Of(nodes: [node]);
+            return;
+        }
+
         if (Interaction.IsPointTool)
         {
             if (Snapper.Resolve(at, frame, _scene, Camera, WorkPlane, Interaction.SnapOptions, Interaction.LastPoint) is { } snap)
@@ -782,7 +801,7 @@ public sealed partial class ViewDocumentViewModel : Document
     /// <summary>Retângulo de seleção: da esquerda para a direita é janela; da direita para a esquerda, cruzada.</summary>
     public void BoxSelect(Vec2 from, Vec2 to, Frame? frame, SelectionModifier modifier)
     {
-        if (frame is null || Interaction.IsPointTool)
+        if (frame is null || Interaction.IsPointTool || NodePicker is not null)
             return;
         var crossing = to.X < from.X;
         var picked = frame.SelectInRect(from, to, crossing, Interaction.ActiveKinds);

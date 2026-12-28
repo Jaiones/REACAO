@@ -1,0 +1,321 @@
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Reacao.App.Localization;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Detailing;
+using Reacao.Codes.Concrete.Foundations;
+using Reacao.Codes.Design;
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
+using Reacao.Editor.Results;
+
+namespace Reacao.App.Modules.Fundacoes;
+
+/// <summary>Um tipo de fundação na galeria de imagens; <see cref="Sample"/> é a fundação desenhada (pilares nos nós 1 e 2).</summary>
+public sealed partial class FoundationCard(string label, FoundationKind kind, Foundation sample) : ObservableObject
+{
+    public string Label { get; } = label;
+
+    public FoundationKind Kind { get; } = kind;
+
+    public Foundation Sample { get; } = sample;
+
+    /// <summary>Estacas do bloco; 0 nas sapatas.</summary>
+    public int Piles => Sample.Piles?.Count ?? 0;
+
+    /// <summary>É o tipo que está nos campos.</summary>
+    [ObservableProperty] private bool _isSelected;
+}
+
+/// <summary>Armadura da fundação desenhada: as mesmas barras que vão para o Revit e para a lista de ferros do memorial.</summary>
+/// <param name="Columns">Centro e lados de cada pilar nos eixos a e b, a partir do centro da fundação.</param>
+/// <param name="Base">Centro da base, em coordenadas do modelo.</param>
+/// <param name="Marks">Número da posição (N1, N2...) de cada marca das barras.</param>
+public sealed record FoundationDetail(Foundation Foundation, IReadOnlyList<RebarPlacement> Bars, IReadOnlyList<(double A, double B, double Ap, double Bp)> Columns,
+    Vector3 Base, double Pedestal, IReadOnlyDictionary<string, int> Marks, IReadOnlyList<string> Schedule);
+
+/// <summary>Troca do tipo por imagens, resumo e detalhamento da fundação escolhida.</summary>
+public sealed partial class FoundationsViewModel
+{
+    public IReadOnlyList<FoundationCard> Cards { get; }
+
+    /// <summary>Verificação que governa e o aproveitamento dela.</summary>
+    [ObservableProperty] private string _governing = "";
+
+    /// <summary>Desenho do detalhamento, refeito a cada verificação; nulo sem verificação.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasDetail))] private FoundationDetail? _detail;
+
+    public bool HasDetail => Detail is not null;
+
+    /// <summary>Nó, tipo e medidas dos campos, no alto da janela.</summary>
+    public string Headline => string.IsNullOrWhiteSpace(Node) ? _l["foundations.headline.none"]
+        : SelectedSaved is null && Checks.Count == 0 ? _l.Format("foundations.hover.none", Node.Trim())
+        : _l.Format("foundations.headline", Node.Trim(), Kind.Label, $"{A} × {B} × {H} m");
+
+    protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName is nameof(Node) or nameof(Kind) or nameof(A) or nameof(B) or nameof(H) or nameof(SelectedSaved) or nameof(Governing))
+            OnPropertyChanged(nameof(Headline));
+        if (e.PropertyName is nameof(Piles) or nameof(EdgeHeight))
+            MarkCard();
+    }
+
+    private static List<FoundationCard> MakeCards(Localizer l)
+    {
+        static Foundation Of(FoundationKind kind, double a, double b, double h, params FoundationColumn[] columns) => new(1, kind, columns, a, b, h, 0.05, 25_000) { SoilPressure = 300 };
+        var column = new FoundationColumn(1, 0.35, 0.35);
+        Foundation Cap(int n)
+        {
+            var piles = Ring(n, 1.1);
+            var (a, b) = CapSides(piles, 0.35);
+            return Of(FoundationKind.PileCap, a, b, 0.6, column) with { SoilPressure = null, Piles = piles, PileDiameter = 0.35, PileCapacity = 600 };
+        }
+
+        return
+        [
+            new(l["foundations.card.footing"], FoundationKind.Footing, Of(FoundationKind.Footing, 1.8, 1.8, 0.5, column)),
+            new(l["foundations.card.sloped"], FoundationKind.Footing, Of(FoundationKind.Footing, 1.8, 1.8, 0.6, column) with { EdgeHeight = 0.25, TopMargin = 0.05 }),
+            new(l["foundations.card.edge"], FoundationKind.EdgeFooting, Of(FoundationKind.EdgeFooting, 1.2, 1.8, 0.5, column) with { LeverNode = 2, OffsetX = 0.425 }),
+            new(l["foundations.card.combined"], FoundationKind.CombinedFooting, Of(FoundationKind.CombinedFooting, 3.6, 1.5, 0.5, column, new(2, 0.35, 0.35)) with { OffsetX = 1.2 }),
+            new(l["foundations.card.cap2"], FoundationKind.PileCap, Cap(2)),
+            new(l["foundations.card.cap3"], FoundationKind.PileCap, Cap(3)),
+            new(l["foundations.card.cap4"], FoundationKind.PileCap, Cap(4)),
+        ];
+    }
+
+    private void MarkCard()
+    {
+        var sloped = EdgeHeight.Trim().Length > 0;
+        foreach (var c in Cards)
+            c.IsSelected = c.Kind == Kind.Value && (c.Kind != FoundationKind.Footing || c.Sample.IsSloped == sloped)
+                && (c.Kind != FoundationKind.PileCap || c.Piles.ToString(CultureInfo.InvariantCulture) == Piles.Trim());
+    }
+
+    /// <summary>Estacas em polígono regular com o espaçamento dado entre vizinhas; quatro ficam com os lados paralelos a a e b.</summary>
+    private static List<FoundationPile> Ring(int count, double spacing)
+    {
+        var radius = count >= 2 ? spacing / (2 * Math.Sin(Math.PI / count)) : 0;
+        var start = count == 4 ? Math.PI / 4 : 0;
+        return [.. Enumerable.Range(0, count).Select(i => new FoundationPile(radius * Math.Cos(start + 2 * Math.PI * i / count), radius * Math.Sin(start + 2 * Math.PI * i / count)))];
+    }
+
+    /// <summary>Lados do bloco que cobrem as estacas com 15 cm da face delas à do bloco (prática), de 5 em 5 cm.</summary>
+    private static (double A, double B) CapSides(IReadOnlyList<FoundationPile> piles, double diameter) =>
+        (Up(2 * piles.Max(p => Math.Abs(p.X)) + diameter + 0.30), Up(2 * piles.Max(p => Math.Abs(p.Y)) + diameter + 0.30));
+
+    private static double Up(double v) => Math.Round(Math.Ceiling(Math.Round(v / 0.05, 6)) * 0.05, 2);
+
+    /// <summary>Lados do pilar que chega ao nó (a barra mais em pé), nos eixos X e Y; nulo sem contorno da seção.</summary>
+    private (double Ap, double Bp)? ColumnAt(int node) =>
+        _document.Members.Values.Where(m => m.Start.Id == node || m.End.Id == node)
+            .MaxBy(m => Math.Abs(m.End.Z - m.Start.Z) / Math.Max(m.Length, 1e-9)) is { } column ? PropertyEdits.ColumnSides(column) : null;
+
+    /// <summary>
+    /// Troca o tipo pela imagem: preenche as medidas de partida do tipo novo, sugere as barras e verifica. O modelo só muda
+    /// com "Gravar".
+    /// </summary>
+    [RelayCommand]
+    private void ChooseCard(FoundationCard? card)
+    {
+        if (card is null || card.IsSelected)
+            return;
+        Error = "";
+        if (!int.TryParse(Node.Trim(), out var node) || !_document.Supports.ContainsKey(node))
+        {
+            Error = _l["foundations.card.pickNode"];
+            return;
+        }
+
+        var before = Kind.Value;
+        // As medidas de um bloco ou de uma sapata com dois pilares não servem de partida para a isolada: sai do cálculo.
+        if (card.Kind == FoundationKind.Footing && before != FoundationKind.Footing)
+            SizeFooting(node);
+        Kind = Kinds.First(k => k.Value == card.Kind);
+        if (card.Sample.IsSloped)
+        {
+            // h0 de partida: um terço da altura e pelo menos 20 cm (prática); com altura menor que isso, a sapata sobe.
+            var h = Math.Max(Parse(H) ?? 0.4, 0.30);
+            (H, EdgeHeight, TopMargin) = (Num(h), Num(Math.Max(Up(h / 3), 0.20)), Num(0.05));
+        }
+        else
+            (EdgeHeight, TopMargin) = ("", "");
+        if (card.Kind == FoundationKind.PileCap)
+            StartCap(card.Piles);
+        else if (IsPair && !StartPair(node))
+            return;
+
+        if (_results().Model is not null && (_loadsFrom is not null || Loads.Count == 0))
+            FromModel();
+        if (IsPair && Loads.Where(l => !l.Ultimate).Select(l => Parse(l.N)).Max() is { } n1)
+        {
+            StartLength(n1);
+            B = "0"; // sai do pré-dimensionamento
+        }
+
+        if (Loads.Count == 0)
+            return; // sem cálculo nem esforços digitados: ficam só as medidas de partida
+        Bars.Clear();
+        Verify(resize: true, draw: false);
+        if (Error.Length == 0)
+        {
+            if (IsPair)
+            {
+                KeepRigid();
+                Grow(() => B, v => B = v, 30); // o pré-dimensionamento de b não conta o peso próprio nem os momentos
+                KeepRigid();
+            }
+
+            Grow(() => H, v => H = v, 12);
+            if (IsPair)
+                Grow(() => B, v => B = v, 6); // a altura nova pesa mais
+            if (IsEdge)
+                Grow(() => LeverH, v => LeverH = v, 12);
+            Verify(resize: true, draw: false); // a As necessária das medidas que ficaram, não da última tentativa
+            if (!TiesOutOfGrid)
+                SuggestBars();
+            Verify(resize: false);
+            if (TiesOutOfGrid)
+                Notes.Insert(0, _l["foundations.bars.ring"]);
+        }
+
+        if (IsCombined && _document.Foundations.FirstOrDefault(f => f.Id != SelectedSaved?.Value.Id && f.Columns.Any(c => c.Node.ToString(CultureInfo.InvariantCulture) == Node2)) is { } left)
+            Notes.Insert(0, _l.Format("foundations.card.otherLeft", Node2, left.Id));
+
+        Notes.Insert(0, _l["foundations.card.notSaved"]);
+    }
+
+    private void SizeFooting(int node)
+    {
+        var set = _results();
+        if (set.Model is null || StartFootings([(SelectedSaved?.Value.Id ?? FoundationEdits.NextId(_document), node, ColumnAt(node) ?? (Parse(Ap) ?? 0.2, Parse(Bp) ?? 0.2))]) is not { } made)
+            return;
+        var f = Sized(made, set).Final[0];
+        (A, B, H, Ap, Bp, Cover) = (Num(f.A), Num(f.B), Num(f.H), Num(f.Columns[0].Ap), Num(f.Columns[0].Bp), Num(f.Cover));
+    }
+
+    private void StartCap(int count)
+    {
+        Piles = count.ToString(CultureInfo.InvariantCulture);
+        if (Read(Spacing, PileDiameter, Ap, Bp) is not { } v)
+            return;
+        var (a, b) = CapSides(Ring(count, v[0]), v[1]);
+        // Bloco rígido (NBR 6118:2023, 22.7.1): h ≥ (a − ap)/3 nas duas direções; 40 cm de partida nos pequenos.
+        var h = Math.Max(0.40, Up(Math.Max(a - v[2], b - v[3]) / 3));
+        (A, B, H) = (Num(a), Num(b), Num(h));
+    }
+
+    /// <summary>Segundo pilar = o apoio mais perto em planta; falso, com o erro na tela, quando não há outro.</summary>
+    private bool StartPair(int node)
+    {
+        var at = _document.Nodes[node];
+        double Far(int n) => Math.Sqrt(Math.Pow(_document.Nodes[n].X - at.X, 2) + Math.Pow(_document.Nodes[n].Y - at.Y, 2));
+        var others = _document.Supports.Keys.Where(n => Far(n) > 1e-3).ToList();
+        if (others.Count == 0)
+        {
+            Error = _l["foundations.error.node2"];
+            return false;
+        }
+
+        if (!int.TryParse(Node2.Trim(), out var other) || !others.Contains(other))
+            other = others.MinBy(Far);
+        (Node2, Span) = (other.ToString(CultureInfo.InvariantCulture), Num(Far(other)));
+        return true;
+    }
+
+    /// <summary>
+    /// Comprimento de partida pela carga de serviço do pilar 1. Associada, com o centro na resultante: cobre os dois pilares
+    /// com 10 cm de folga em cada ponta. Divisa: b ≈ 2·a para a área N/σ com 20% a mais (alavanca, peso e aterro).
+    /// </summary>
+    private void StartLength(double n1)
+    {
+        if (Read(Span, Ap, Soil) is not { } v || !(n1 > 0) || !(v[2] > 0))
+            return;
+        if (IsEdge)
+            A = Num(Up(Math.Max(Math.Sqrt(1.2 * n1 / v[2] / 2), v[1] + 0.20)));
+        else if (Parse(N2) is { } n2 && n1 + n2 > 0)
+        {
+            var center = n2 * v[0] / (n1 + n2);
+            A = Num(Up(2 * (Math.Max(center, v[0] - center) + v[1] / 2 + 0.10)));
+        }
+    }
+
+    /// <summary>Altura rígida mesmo com b 10% maior: o modelo de bielas não cobre a sapata flexível (22.6.1).</summary>
+    private void KeepRigid()
+    {
+        if (Read(B, Bp, H) is { } v)
+            H = Num(Math.Max(v[2], Up((1.1 * v[0] - v[1]) / 3)));
+    }
+
+    /// <summary>Aumenta a medida de 5 em 5 cm, no máximo <paramref name="steps"/> vezes, e fica com a primeira em que menos verificações reprovam.</summary>
+    private void Grow(Func<string> get, Action<string> set, int steps)
+    {
+        if (Parse(get()) is not { } start)
+            return;
+        var (best, fewest) = (start, int.MaxValue);
+        for (var i = 0; i <= steps && fewest > 0; i++)
+        {
+            set(Num(start + 0.05 * i));
+            Verify(resize: true, draw: false);
+            if (Error.Length > 0)
+                break;
+            var fails = Checks.Count(c => !c.Ok);
+            if (fails < fewest)
+                (best, fewest) = (start + 0.05 * i, fails);
+        }
+
+        set(Num(best));
+    }
+
+    /// <summary>O modelo do documento com a fundação dos campos no lugar da gravada; nulo com o erro na tela.</summary>
+    private StructuralModel? ModelWith(Foundation f)
+    {
+        try
+        {
+            return ModelBridge.ToModel(_document with { Foundations = _document.Foundations.RemoveAll(x => x.Id == f.Id).Add(f) });
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            Error = e.Message;
+            return null;
+        }
+    }
+
+    private void ShowGoverning(MemberCheckResult result) =>
+        Governing = result.Governing is { } g ? _l.Format("foundations.governing", Ratio(g.Utilization), g.Title, g.Combination) : "";
+
+    private FoundationDetail? DetailOf(StructuralModel model, Foundation f)
+    {
+        if (model.FindNode(f.Columns[0].Node) is not { } first)
+            return null; // esforços digitados sem nó: não há onde pôr as barras
+        var set = _results();
+        if (ConcreteMemberDesigner.FoundationRebars(model, f.Id, set.Model is null ? null : new ResultDesignForces(set)) is not { } rebars)
+            return null;
+        var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+        var pedestal = f.Pedestal(model).Height;
+        var center = new Vector3(first.X + f.OffsetX, first.Y + f.OffsetY, first.Z - pedestal - f.H);
+        var columns = f.Columns.Select(c =>
+        {
+            var n = model.GetNode(c.Node);
+            var (dx, dy) = (n.X - center.X, n.Y - center.Y);
+            return (dx * cos + dy * sin, -dx * sin + dy * cos, c.Ap, c.Bp);
+        }).ToList();
+        var marks = rebars.Bars.Select(b => b.Mark).Distinct().Select((m, i) => (m, i)).ToDictionary(x => x.m, x => x.i + 1);
+        var spacing = rebars.Bars.Where(b => b.Count > 1 && (f.Kind != FoundationKind.PileCap || b.Kind == RebarKind.Stirrup)).GroupBy(b => b.Mark).ToDictionary(g => g.Key, g => g.First().Spacing);
+        var schedule = ConcreteMemberDesigner.ScheduleOf(rebars).Select(m => string.Format(_l.Culture, "N{0}   {1} φ {2:0.#}{3}   C = {4:0} cm",
+            marks[m.Mark], m.Quantity, m.Diameter * 1000,
+            spacing.TryGetValue(m.Mark, out var s) ? string.Format(_l.Culture, " c/ {0:0.#}", s * 100) : "", m.Length * 100) + "   " + Purpose(m.Mark)).ToList();
+        return new FoundationDetail(f, rebars.Bars, columns, center, pedestal, marks, schedule);
+    }
+
+    // As marcas de FoundationRebars: "F3.1" é a primeira posição gravada; as demais têm letra.
+    private string Purpose(string mark) => mark[(mark.IndexOf('.') + 1)..] switch
+    {
+        "L" => _l["foundations.bars.side"], "S" => _l["foundations.bars.top"], "V" => _l["foundations.bars.vertical"],
+        "P" => _l["foundations.bars.pedestal"], "PE" => _l["foundations.bars.pedestalTies"], "E" => _l["foundations.bars.starters"],
+        "T" or "T1" or "T2" => _l["foundations.bars.starterTies"],
+        var n => int.TryParse(n, out var i) && i <= (Bars.Count) ? _l.Format("foundations.bars.bottom", Bars[i - 1].Position) : "",
+    };
+}
