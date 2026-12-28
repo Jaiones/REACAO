@@ -124,7 +124,9 @@ public static class BeamDetailing
 
         // Ancoragem nos apoios extremos (18.3.2.4-b e 18.3.2.4.1): Fsd = (a_ℓ/d)·Vd do próprio apoio mais a parte de Asl da
         // face, com gancho. Trecho reto dentro do pilar: da face de dentro até a ponta, a um cobrimento da face de fora.
-        double Tie(BeamEnvelopePoint end) => shift / d * Math.Abs(end.V) / fyd + torsion.Face;
+        // Na face de dentro vale também a flexão com o diagrama decalado (18.3.2.3), que passa de a_ℓ/d·Vd no apoio curto.
+        double Tie((BeamEnvelopePoint At, EndSupport Support) e) => Math.Max(shift * Math.Abs(e.At.V), e.Support.Width <= 0 ? 0
+            : Shifted(points, e.At == points[0] ? e.Support.Inner : length - e.Support.Inner, shift, p => p.MPositive) / 0.9) / d / fyd + torsion.Face;
         static double Least(double phi, ConcreteDesignParameters c) => Math.Max(Math.Max(Anchorage.Necessary(phi, c, 0, 1, AnchorageEnd.Hook, Fyk), MandrelDiameter(phi) / 2 + 5.5 * phi), 0.060);
         double Room(EndSupport support) => support.Width - cover - bottom.Diameter / 2;
         // Área que a ancoragem disponível mobiliza: a de cada barra na razão entre o trecho reto e 0,7·ℓb (9.4.2.5).
@@ -138,13 +140,13 @@ public static class BeamDetailing
             double Sum(int k, double phi, double room) => Held(n * bottom.Area / bottom.Count, bottom.Diameter, room)
                 + (k == 0 ? 0 : Held(2 * k * Math.PI * phi * phi / 4, phi, room - Math.Max(bottom.Diameter, top?.Diameter ?? 0.008) + (bottom.Diameter - phi) / 2));
             var room = Room(e.Support);
-            if (e.Support.Width <= 0 || Sum(0, 0, room - spare) >= Tie(e.At) - 1e-12)
+            if (e.Support.Width <= 0 || Sum(0, 0, room - spare) >= Tie(e) - 1e-12)
                 return (0, 0, Sum(0, 0, room));
             return (from k in Enumerable.Range(1, 3)
                 from phi in new[] { 0.0063, 0.008, 0.010, 0.0125 }
                 where b - 2 * (cover + stirrups.Diameter) >= MandrelDiameter(phi) + 2 * phi - 1e-9
                     && k * (phi + Math.Max(0.02, Math.Max(phi, bottom.Diameter))) <= h / 3
-                where Sum(k, phi, room - spare) >= Tie(e.At) - 1e-12
+                where Sum(k, phi, room - spare) >= Tie(e) - 1e-12
                 select ((int, double, double)?)(k, phi, Sum(k, phi, room))).FirstOrDefault();
         }
 
@@ -172,15 +174,17 @@ public static class BeamDetailing
         var arcTop = Math.PI / 4 * (MandrelDiameter(upper.Diameter) + upper.Diameter);
         var goodTop = h - cover - stirrups.Diameter - upper.Diameter / 2 < 0.30;
         var legRoom = h - 2 * cover - 2 * stirrups.Diameter - upper.Diameter / 2 - MandrelDiameter(upper.Diameter) / 2;
-        foreach (var (atStart, support, mEnd) in new[] { (true, startSupport, -points[0].MNegative), (false, endSupport, -points[^1].MNegative) })
+        foreach (var (atStart, support) in new[] { (true, startSupport), (false, endSupport) })
         {
+            var mEnd = Shifted(points, atStart ? support.Inner : length - support.Inner, shift, p => -p.MNegative);
             var reaching = bars.Where(x => !x.Bottom && (atStart ? x.HookStart : x.HookEnd)).ToList();
             if (support.Width <= 0 || mEnd <= 0 || reaching.Count == 0)
                 continue;
-            var asEnd = mEnd / (0.9 * dTop * fyd);
+            var asEnd = mEnd / (0.9 * dTop * fyd) + torsion.Face;
             var provided = reaching.Sum(x => x.Quantity) * upper.Area / upper.Count;
             var lbTop = Anchorage.Necessary(upper.Diameter, concrete, asEnd, provided, AnchorageEnd.Straight, Fyk, goodTop);
-            var inside = support.Width - cover - upper.Diameter / 2;
+            // Trecho reto até o começo da dobra: o arco já conta à parte.
+            var inside = support.Width - cover - upper.Diameter - MandrelDiameter(upper.Diameter) / 2;
             var leg = Math.Max(8 * upper.Diameter, lbTop - inside - arcTop);
             // Na viga que apoia não há concreto abaixo, como no pilar: desconta também a barra que cruza por cima e a meia barra da ponta.
             var legMost = Math.Max(legRoom - (support.Beam ? crossTop + upper.Diameter / 2 : 0), 8 * upper.Diameter);
@@ -205,7 +209,7 @@ public static class BeamDetailing
         var atSupport = toSupports * bottom.Area / bottom.Count;
         var anchored = ends.Select((e, i) =>
         {
-            var need = Math.Max(Anchorage.Necessary(bottom.Diameter, concrete, Tie(e.At), atSupport, AnchorageEnd.Hook, Fyk), Least(bottom.Diameter, concrete));
+            var need = Math.Max(Anchorage.Necessary(bottom.Diameter, concrete, Tie(e), atSupport, AnchorageEnd.Hook, Fyk), Least(bottom.Diameter, concrete));
             if (e.Support.Width <= 0)
                 return (Need: need, Room: double.NaN);
             var room = Room(e.Support);
@@ -213,7 +217,7 @@ public static class BeamDetailing
             if (pin.Count == 0)
                 return (Need: need, Room: room);
             hairpins.Add(new Hairpin(i == 0, pin.Count, pin.Phi, Math.Min(e.Support.Inner + 2 * Anchorage.Basic(pin.Phi, concrete, Fyk), length)));
-            return (Need: room * Tie(e.At) / pin.Held, Room: room);
+            return (Need: room * Tie(e) / pin.Held, Room: room);
         }).ToList();
         var (anchorage, straight) = anchored.Where(a => !double.IsNaN(a.Room)).OrderByDescending(a => a.Need - a.Room).DefaultIfEmpty(anchored.MaxBy(a => a.Need)).First();
         checks.Add(new("ANCORAGEM_APOIO", $"Ancoragem das barras inferiores a partir da face do apoio extremo (com gancho{(hairpins.Count > 0 ? " e grampos" : "")})", "18.3.2.4.1",

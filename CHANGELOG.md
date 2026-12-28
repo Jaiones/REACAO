@@ -105,6 +105,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 91. #1550: Vigas de concreto que terminam em outra viga, sem pilar no nó: verifique de novo e refaça as barras e as folhas (as barras paravam antes do eixo da viga que apoia, sem ancorar, e nada avisava; agora vão à face de fora dela, a ancoragem é verificada e a que não fecha reprova a viga).
 92. #1552: Consolos e dentes Gerber: verifique de novo (faltava o coeficiente adicional 1,2 da NBR 6118, 22.2; e a biela do dente ia só até a face da viga, não até a armadura de suspensão, o que deixava o tirante com perto da metade num exemplo de livro).
 93. #1566: Pilares de concreto: verifique de novo e refaça as barras e as folhas (a flexo-compressão punha 8 barras a cobrimento + 1,5 cm; com φ 25 e estribo φ 6,3 elas ficam a cobrimento + 1,9 cm e o aproveitamento saía até uns 5 % menor; agora a verificação usa as barras e o estribo do detalhamento, no lugar deles, e as automáticas sobem até passar).
+94. #1563: Vigas de concreto com pilar ou viga de apoio na ponta da corrida: verifique de novo e refaça as barras e as folhas (a ancoragem na ponta contava a dobra da barra de cima duas vezes, uns 3φ, e a força na face do apoio saía sem o diagrama decalado e, em cima, sem a torção: até uns 12 % menos aço ancorado do que o necessário).
 
 ### Aço e estabilidade (v0.4)
 
