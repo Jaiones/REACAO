@@ -69,7 +69,7 @@ public sealed class ConcreteStackTests : IDisposable
         if (Environment.GetEnvironmentVariable("REACAO_SCREENSHOTS") is not { Length: > 0 } shots)
             return;
         Directory.CreateDirectory(shots);
-        foreach (var (w, h) in new[] { (1240, 760), (1500, 1080) })
+        foreach (var (w, h) in new[] { (911, 480), (1240, 760), (1500, 1080) })
         {
             var window = new Avalonia.Controls.Window { Width = w, Height = h, Content = new ConcreteModuleView { DataContext = vm } };
             window.Show();

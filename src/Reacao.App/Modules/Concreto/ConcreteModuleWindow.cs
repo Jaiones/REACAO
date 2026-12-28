@@ -21,7 +21,7 @@ public static class ConcreteModuleWindow
             Title = Localizer.Instance["concreteModule.title"],
             Width = 1240,
             Height = 760,
-            MinWidth = 1080,
+            MinWidth = 760,
             MinHeight = 440,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new ConcreteModuleView { DataContext = vm },

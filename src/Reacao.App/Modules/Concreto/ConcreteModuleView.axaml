@@ -7,6 +7,12 @@
              Background="{DynamicResource R.Bg1}">
   <Panel>
   <TabControl SelectedIndex="{Binding TabIndex}" Margin="8">
+    <!-- Em janela estreita as abas quebram a linha em vez de passar por baixo dos botões do alto. -->
+    <TabControl.ItemsPanel>
+      <ItemsPanelTemplate>
+        <WrapPanel Margin="0,0,310,0" />
+      </ItemsPanelTemplate>
+    </TabControl.ItemsPanel>
     <!-- Pilares: um lance de cada vez, ou o pilar da fundação ao topo (as linhas se encostam para o desenho ser contínuo). -->
     <TabItem Header="{l:Tr concreteTabs.columns}">
       <TabControl SelectedIndex="{Binding ColumnTabIndex}" Margin="0,4,0,0" Padding="0">
@@ -25,11 +31,11 @@
                 <TextBlock Text="{Binding StackText}" IsVisible="{Binding !StackOk}" Foreground="{DynamicResource R.Danger}" TextWrapping="Wrap" />
               </Panel>
               <TextBlock DockPanel.Dock="Bottom" Text="{l:Tr concreteStack.legend}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" />
-              <ScrollViewer>
-                <ItemsControl ItemsSource="{Binding StackRows}" Margin="0,0,18,0">
+              <ScrollViewer HorizontalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding StackRows}" MinWidth="880" Width="{Binding $parent[ScrollViewer].Viewport.Width}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="m:StackRow">
-                      <Grid ColumnDefinitions="66,160,96,*,136,216" MinHeight="{Binding Height}">
+                      <Grid ColumnDefinitions="66,160,96,*,136,216" Margin="0,0,18,0" MinHeight="{Binding Height}">
                         <TextBlock Text="{Binding Level}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,2,6,0" />
                         <m:ColumnStackView Grid.Column="1" Row="{Binding}" />
                         <m:ConcreteSectionView Grid.Column="2" Column="{Binding Section}" Margin="4" />
