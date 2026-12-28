@@ -98,6 +98,35 @@ public sealed class ArchitectureInterferenceTests
         Assert.Empty(ArchitectureInterference.Find(d, plan, [], null).Items);
     }
 
+    /// <summary>Um andar repartido no IFC em piso, osso e forro: a peça sai uma vez só e a altura livre conta do piso.</summary>
+    [Fact]
+    public void Storeys_of_the_same_floor_count_as_one()
+    {
+        static IfcPlanWall On(string storey, double b, double h, double y) => new(storey, $"{storey}-{y}", 0, y, 6, y, 0.15) { Height = h, Base = b };
+        var plan = new IfcPlan([new("Osso", 0), new("Acabado", 0.05), new("Forro", 2.55), new("Superior", 3.05)], [], [])
+        {
+            Walls = [On("Osso", 0, 0.6, 9), On("Acabado", 0, 2.8, 0), On("Acabado", 0, 2.8, 4), On("Forro", 2.55, 0.3, 9), On("Superior", 3.05, 2.8, 0), On("Superior", 3.05, 2.8, 4)],
+        };
+        Assert.Empty(Find(Model(Column(3, 0, "Ret 15x15")), plan));
+        var outside = Assert.Single(Find(Model(Column(3, 2, "Ret 20x20")), plan));
+        Assert.Equal((InterferenceKind.ColumnOutsideWalls, "Acabado"), (outside.Kind, outside.Storey));
+        Assert.Empty(Find(Model(Beam(3, 0, 3, 4, 3, "Ret 15x60")), plan, 2.3)); // 3,00 − 0,60 − 0,05 = 2,35
+        var low = Assert.Single(Find(Model(Beam(3, 0, 3, 4, 3, "Ret 15x70")), plan, 2.3));
+        Assert.Equal((InterferenceKind.LowBeam, "Acabado"), (low.Kind, low.Storey));
+        Assert.Equal(2.25, low.Size, 6);
+    }
+
+    /// <summary>Rasgo sem esquadria e porta que invade o pilar desenhado como parede não são vão; o pilar segue escondido pela parede.</summary>
+    [Fact]
+    public void Cutouts_and_pillars_drawn_as_walls_have_no_opening()
+    {
+        var beam = Model(Beam(0, 0, 6, 0, 2.8));
+        Assert.Empty(Find(beam, Plan(Wall(0, 0, 6, 0, new IfcPlanOpening(0, 0.4, 2.7, 2.4) { Cutout = true }))));
+        Assert.Single(Find(beam, Plan(Wall(0, 0, 6, 0, new IfcPlanOpening(0, 0.4, 2.7, 2.4)))));
+        var stub = new IfcPlanWall("Térreo", "p", 2.9, 0, 3.1, 0, 0.2) { Height = 2.8, Openings = [new IfcPlanOpening(0.05, 0.2, 2.4)] };
+        Assert.Empty(Find(Model(Column(3, 0, "Ret 20x20")), Plan(stub)));
+    }
+
     [Fact]
     public void Inclined_members_are_reported_as_left_out()
     {

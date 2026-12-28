@@ -83,6 +83,9 @@ public sealed record IfcPlanWall(string Storey, string? Element, double X1, doub
 {
     public double Length => double.Hypot(X2 - X1, Y2 - Y1);
 
+    /// <summary>Pilar que a arquitetura desenhou como parede: tão curto quanto a espessura.</summary>
+    public bool IsPillar => Length <= 1.25 * Thickness;
+
     /// <summary>Altura da parede (m), da base ao topo da forma; zero quando não se sabe.</summary>
     public double Height { get; init; }
 
@@ -109,7 +112,11 @@ public sealed record IfcPlanWall(string Storey, string? Element, double X1, doub
 public sealed record IfcPlanFace(string Layer, uint Color, IReadOnlyList<double[]> Points, double Floor);
 
 /// <summary>Vão de porta ou janela numa parede (m): trecho do eixo (de <paramref name="From"/> a <paramref name="To"/>), topo e peitoril acima da base da parede.</summary>
-public sealed record IfcPlanOpening(double From, double To, double Top, double Bottom = 0);
+public sealed record IfcPlanOpening(double From, double To, double Top, double Bottom = 0)
+{
+    /// <summary>Rasgo para viga ou forro: sem porta nem janela, longe do piso ou baixo demais para passar, num arquivo que diz as esquadrias.</summary>
+    public bool Cutout { get; init; }
+}
 
 /// <summary>Planta cortada do IFC: pavimentos em ordem de cota, linhas e avisos do que não foi desenhado.</summary>
 public sealed record IfcPlan(IReadOnlyList<IfcPlanStorey> Storeys, IReadOnlyList<IfcPlanLine> Lines, IReadOnlyList<string> Warnings)
@@ -173,6 +180,7 @@ public static class IfcPlanCut
         var lines = new List<IfcPlanLine>();
         var walls = new List<IfcPlanWall>();
         var solids = new List<IfcPlanFace>();
+        var filled = db.OfType<IfcRelFillsElement>().Any();
         var skipped = new SortedDictionary<string, int>(StringComparer.Ordinal);
         foreach (var element in db.OfType<IfcElement>())
         {
@@ -223,7 +231,12 @@ public static class IfcPlanCut
                     // abertura que não chega à altura do corte (basculante alto) também conta: o que importa é o topo
                     var (from, to) = (Math.Max(along.Min(), 0), Math.Min(along.Max(), len));
                     if (to - from > 0.05)
-                        openings.Add(new IfcPlanOpening(from, to, pts.Max(p => p[2]) - zMin, Math.Max(pts.Min(p => p[2]) - zMin, 0)));
+                        {
+                        var (sill, top) = (Math.Max(pts.Min(p => p[2]) - zMin, 0), pts.Max(p => p[2]) - zMin);
+                        // sem esquadria, só é passagem a que sai do piso e tem altura de porta
+                        var passage = sill <= 0.3 && top - sill >= 1.8;
+                        openings.Add(new IfcPlanOpening(from, to, top, sill) { Cutout = filled && !passage && opening is IfcOpeningElement { HasFillings.Count: 0 } });
+                    }
                 }
             }
 

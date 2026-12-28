@@ -48,6 +48,9 @@ public static class ArchitectureInterference
     /// <summary>Altura livre mínima de partida sob viga fora de parede (m); o usuário troca.</summary>
     public const double DefaultHeadroom = 2.3;
 
+    /// <summary>Pavimentos do IFC a menos disto (m) um do outro são o mesmo andar: piso acabado, osso e forro costumam vir separados.</summary>
+    private const double SameFloor = 1.5;
+
     private sealed record Wall(string Storey, Vec3 A, double Ux, double Uy, double Length, double Half, double Bottom, double Top, IReadOnlyList<IfcPlanOpening> Openings)
     {
         public (double S, double T) Local(double x, double y) => ((x - A.X) * Ux + (y - A.Y) * Uy, (y - A.Y) * Ux - (x - A.X) * Uy);
@@ -79,7 +82,7 @@ public static class ArchitectureInterference
             var length = double.Hypot(b.X - a.X, b.Y - a.Y);
             var scale = length / w.Length;
             return new Wall(w.Storey, a, (b.X - a.X) / length, (b.Y - a.Y) / length, length, w.Thickness * scale / 2, a.Z, a.Z + w.Height,
-                [.. w.Openings.Select(o => o with { From = o.From * scale, To = o.To * scale })]);
+                w.IsPillar ? [] : [.. w.Openings.Where(o => !o.Cutout).Select(o => o with { From = o.From * scale, To = o.To * scale })]);
         }).ToList();
 
         var skipped = 0;
@@ -114,18 +117,26 @@ public static class ArchitectureInterference
                     if (InOpening(p, w, o, tolerance) is { } hit)
                         items.Add(hit);
 
-        foreach (var storey in walls.GroupBy(w => w.Storey))
+        var floors = Floors(plan, walls, place);
+        for (var k = 0; k < floors.Count; k++)
         {
-            var floor = storey.Min(w => w.Bottom);
+            var (name, z) = floors[k];
+            var next = k + 1 < floors.Count ? floors[k + 1].Z : double.PositiveInfinity;
             foreach (var p in pieces)
             {
-                // Paredes que a peça encontra na altura: o pilar ao lado delas, a viga por cima ou dentro.
-                var beside = storey.Where(w => p.Column ? Math.Min(p.Top, w.Top) - Math.Max(p.Bottom, w.Bottom) > 0.5
-                    : p.Top > w.Bottom + 1 && p.Bottom < w.Top + 0.35).ToList();
-                if (p.Column && beside.Count > 0)
-                    Proud(p, beside, storey.Key);
-                else if (!p.Column && p.Top > floor + 1 && p.Bottom < storey.Max(w => w.Top) + 0.35)
-                    Beam(p, beside, storey.Key, floor);
+                // Paredes que a peça encontra na altura, de qualquer pavimento do IFC: o pilar ao lado delas neste andar, a viga por cima ou dentro.
+                if (p.Column)
+                {
+                    var beside = walls.Where(w => Math.Min(Math.Min(p.Top, w.Top), next) - Math.Max(Math.Max(p.Bottom, w.Bottom), z) > 0.5).ToList();
+                    if (beside.Count > 0)
+                        Proud(p, beside, name);
+                }
+                else if (p.Top > z + 1 && p.Top <= next + 1)
+                {
+                    var beside = walls.Where(w => p.Top > w.Bottom + 1 && p.Bottom < w.Top + 0.35).ToList();
+                    if (beside.Count > 0)
+                        Beam(p, beside, name, z);
+                }
             }
         }
 
@@ -177,6 +188,27 @@ public static class ArchitectureInterference
             if (side is { } s)
                 items.Add(new(InterferenceKind.BeamProud, p.Member.Id, p.Name, storey, proud, s));
         }
+    }
+
+    /// <summary>Andares do IFC, de baixo para cima: nome e cota do pavimento com mais área de parede de cada grupo de pavimentos próximos.</summary>
+    private static List<(string Name, double Z)> Floors(IfcPlan plan, List<Wall> walls, Func<string, Vec3, Vec3>? place)
+    {
+        var floors = new List<(string Name, double Z, double Area, double First)>();
+        foreach (var s in walls.GroupBy(w => w.Storey).Select(g => (Name: g.Key, Area: g.Sum(w => w.Length * (w.Top - w.Bottom)),
+            Z: plan.Storeys.FirstOrDefault(s => s.Name == g.Key) is { } st ? place?.Invoke(st.Name, new(0, 0, st.Elevation)).Z ?? st.Elevation : g.Min(w => w.Bottom))).OrderBy(s => s.Z))
+        {
+            if (floors.Count > 0 && s.Z - floors[^1].First < SameFloor)
+            {
+                if (s.Area > floors[^1].Area)
+                    floors[^1] = (s.Name, s.Z, s.Area, floors[^1].First);
+            }
+            else
+            {
+                floors.Add((s.Name, s.Z, s.Area, s.Z));
+            }
+        }
+
+        return [.. floors.Select(f => (f.Name, f.Z))];
     }
 
     private static Interference? InOpening(Piece p, Wall w, IfcPlanOpening o, double tolerance)
