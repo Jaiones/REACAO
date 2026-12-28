@@ -1268,6 +1268,42 @@ public class ConcreteBeamDetailTests
         Assert.DoesNotContain(ConcreteMemberDesigner.BarClashes(m, forces), c => c.Member == 1 && c.Mark == hangers[0].Mark || c.OtherMember == 1 && c.OtherMark == hangers[0].Mark);
     }
 
+    [Theory]
+    [InlineData(2, 0.12, 1, 0.020)] // A de φ 12,5 vira uma só com a de φ 20 do vão vizinho.
+    [InlineData(4, 0.40, 2, 0.0063)] // Grampos de ancoragem e estribos de dentro na mesma viga.
+    public void One_mark_stands_for_one_kind_of_bar_and_one_diameter(int legs, double width, int beam, double renamed)
+    {
+        // Duas vigas em linha, vãos de 4 m, pilares da largura delas por 20 cm: a lista de ferros não pode ter a mesma marca com duas bitolas.
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        void Add(int id, int a, int b, double height, Reacao.Core.Model.MemberRole role) => m.AddMember(new(id, m.GetNode(a), m.GetNode(b),
+            Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(width, height)), concrete) { Design = new() { Role = role } });
+        foreach (var i in new[] { 0, 1, 2 })
+        {
+            m.AddNode(1 + i, 4 * i, 0, 0);
+            m.AddNode(11 + i, 4 * i, 0, 3);
+            Add(10 + i, 1 + i, 11 + i, 0.20, Reacao.Core.Model.MemberRole.Column);
+        }
+
+        Add(1, 11, 12, 0.50, Reacao.Core.Model.MemberRole.Beam);
+        Add(2, 12, 13, 0.50, Reacao.Core.Model.MemberRole.Beam);
+        m.Reinforcements = [new(1) { Bottom = new(legs, 0.0125), Top = new(legs, 0.0125), Stirrups = new(0.005, 0.15, legs) }, new(2) { Bottom = new(legs, 0.020), Top = new(legs, 0.020), Stirrups = new(0.005, 0.15, legs) }];
+        var forces = new SpanForces((id, x) => id < 10 ? (20 - 10 * x, -10 + 20 * x - 5 * x * x) : (0, 0), id => id < 10 ? 4 : 3);
+
+        foreach (var id in new[] { 1, 2 })
+        {
+            var bars = ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars;
+            Assert.All(bars.GroupBy(b => b.Mark), g => Assert.Single(g.Select(b => (b.Kind, b.Diameter)).Distinct()));
+        }
+
+        // A barra que saiu do número da posição ganhou um depois do dos porta-estribos (estribos + 3).
+        var first = ConcreteMemberDesigner.BeamRebars(m, beam, forces)!.Bars;
+        var last = first.Where(b => b.Kind == RebarKind.Stirrup).Min(b => int.Parse(b.Mark[1..])) + 3;
+        var own = first.Where(b => int.Parse(b.Mark[1..]) > last).ToList();
+        Assert.NotEmpty(own);
+        Assert.All(own, b => Assert.Equal(renamed, b.Diameter, 9));
+    }
+
     [Fact]
     public void BarsStopWhereTheLineOfEqualBeamsEnds()
     {

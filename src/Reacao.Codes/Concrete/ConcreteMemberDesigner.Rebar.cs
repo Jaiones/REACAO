@@ -927,7 +927,11 @@ public sealed partial class ConcreteMemberDesigner
                     (t <= 0.010 + 1e-9 ? 3 : 4) * t, n, s, ex));
         }
 
-        return new MemberRebars(memberId, c, list);
+        // Uma marca, um tipo e uma bitola: a barra que virou uma só com a do vão vizinho pode ter ficado mais grossa que as outras da posição, e os
+        // grampos e os estribos de dentro saem com o mesmo número. Quem sobra ganha o número seguinte ao dos porta-estribos.
+        var apart = list.Select(x => (x.Mark, x.Kind, x.Diameter)).Distinct().GroupBy(x => x.Mark).SelectMany(g => g.OrderBy(x => x.Diameter).Skip(1))
+            .Select((x, i) => (Key: x, Mark: $"N{detail.Result.Bars.Count + 5 + i}")).ToDictionary(x => x.Key, x => x.Mark);
+        return new MemberRebars(memberId, c, [.. list.Select(x => apart.TryGetValue((x.Mark, x.Kind, x.Diameter), out var own) ? x with { Mark = own } : x)]);
     }
 
     // Do nó à face do pilar dele ao longo da viga (0 sem pilar), também no apoio que a viga vizinha continua; outside = a face do outro lado do nó.
