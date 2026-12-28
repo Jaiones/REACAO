@@ -1,0 +1,111 @@
+using System.Globalization;
+using Reacao.Codes.Design;
+using Reacao.Core.Model;
+
+namespace Reacao.Codes.Concrete.Foundations;
+
+// Bloco sobre estacas: estaca tracionada e armadura de suspensão, comuns ao polígono regular e a qualquer arranjo.
+public static partial class FoundationDesigner
+{
+    // shortcut: a carga admissível à tração é uma fração da de compressão, igual em todos os blocos do projeto; campo
+    // próprio na fundação quando um projeto tiver estacas diferentes.
+    private static double PileUse(double[]? r, double limit, double capacity, double upliftRatio) =>
+        r is null || (r.Min() < 0 && upliftRatio <= 0) ? double.PositiveInfinity
+            : Math.Max(r.Max() / limit, r.Min() < 0 ? -r.Min() / (upliftRatio * capacity) : 0);
+
+    /// <summary>
+    /// Estacas tracionadas no ELU (22.7.4.1.1): com o peso do bloco e do aterro favorável (W/1,2), as reações negativas vão a
+    /// um modelo de bielas espelhado, com a armadura da estaca ancorada no topo do bloco e os tirantes em cima. A capacidade
+    /// da estaca à tração (solo e fuste) não é daqui.
+    /// </summary>
+    private static void TensionPiles(List<MemberCheck> checks, List<CriteriaIssue> notes, IReadOnlyList<(double X, double Y)> piles,
+        Func<FoundationLoad, double[]?> reactions, IReadOnlyList<FoundationLoad> loads, double ap, double bp, double d, double pileArea, ConcreteDesignParameters concrete)
+    {
+        var limit = StrutAndTie.StrutStrength(StrutNode.Ctt, concrete);
+        var results = new List<(FoundationLoad Load, double Pull, PileCapGeneralResult Cap)>();
+        foreach (var l in loads.Where(l => l.Ultimate).OrderBy(l => l.N))
+        {
+            var r = reactions(l);
+            var pull = r is null ? 0 : -r.Min();
+            if (r is not null && pull <= 1e-3)
+                continue;
+            if (r is not null && piles.Count > 1)
+                results.Add((l, pull, PileCapGeneral.Design(piles, [.. r.Select(x => Math.Max(-x, 0))], ap, bp, d, pileArea, concrete)));
+            else if ((r is not null || l.N < 0) && notes.All(n => n.Id != "ARRANCAMENTO"))
+                notes.Add(new(CriteriaIssueKind.Error, "ARRANCAMENTO", string.Format(CultureInfo.GetCultureInfo("pt-BR"),
+                    "A combinação {0} traciona as estacas (Nd = {1:0.##} kN no pilar) e o modelo de bielas não se aplica a este arranjo: o bloco não foi verificado nela.", l.Combination, l.N)));
+        }
+
+        if (results.Count == 0)
+            return;
+        // As armaduras são as maiores entre as combinações: a do aproveitamento da biela nem sempre é a dos tirantes.
+        var top = results.MaxBy(x => x.Pull);
+        var (steelA, steelB) = (results.Max(x => x.Cap.TieSteel().X), results.Max(x => x.Cap.TieSteel().Y));
+        var pile = StrutAndTie.TieSteel(top.Pull);
+        checks.Add(Worst(results.Select(x =>
+        {
+            var u = x.Cap.StressAtColumn / limit;
+            return new MemberCheck("ESTACA_TRACIONADA", "Bielas das estacas tracionadas", Norm with { Item = "22.7.4.1.1 e 22.3.2" }, x.Load.Combination, 0, u,
+                Step("ESTACA_TRACIONADA", "Modelo de bielas com os tirantes no topo do bloco", "σ ≤ fcd2", u,
+                    Sym("Nd", x.Load.N, "kN", "força normal de cálculo (negativa: tração)"), Sym("Rt,d", x.Pull, "kN", "maior tração em uma estaca, com o peso favorável W/1,2"),
+                    Sym("σ", x.Cap.StressAtColumn, "kPa", "tensão nas bielas junto ao pilar"), Sym("fcd2", limit, "kPa", "limite do nó (22.3.2)"),
+                    Sym("As,sup,a", steelA * 1e4, "cm²", "tirantes de cima na direção de a, o maior entre as combinações"),
+                    Sym("As,sup,b", steelB * 1e4, "cm²", "tirantes de cima na direção de b, o maior entre as combinações"),
+                    Sym("As,est", pile * 1e4, "cm²", "armadura da estaca, ancorada no topo do bloco")));
+        })));
+        notes.Add(new(CriteriaIssueKind.Note, "ESTACA_TRACIONADA", string.Format(CultureInfo.GetCultureInfo("pt-BR"),
+            "Estaca tracionada no ELU, até {0:0.#} kN em {1}: pelo menos {2:0.##} cm² da armadura da estaca sobem e ancoram no topo do bloco. A tração na estaca e no solo ao longo do fuste não é verificada aqui (NBR 6122).",
+            top.Pull, top.Load.Combination, pile * 1e4), Norm with { Item = "22.7.4.1.1" }));
+    }
+
+    /// <summary>
+    /// Armadura de suspensão total, m²: com alguma estaca a mais de três alturas do bloco da vizinha (22.7.4.1.3),
+    /// Nd/(1,5·n·fyd), com Nd = n·Rmáx (P. S. Bastos, Blocos de Fundação, UNESP, 2023, p. 16). Zero quando não precisa.
+    /// </summary>
+    internal static double SuspensionSteel(IReadOnlyList<(double X, double Y)> piles, double h, double maxReaction) =>
+        WidestGap(piles) > 3 * h + 1e-6 ? StrutAndTie.TieSteel(Math.Max(maxReaction, 0)) / 1.5 : 0;
+
+    // A maior das distâncias de cada estaca à vizinha mais próxima.
+    private static double WidestGap(IReadOnlyList<(double X, double Y)> piles) => piles.Count < 2 ? 0
+        : piles.Select((p, i) => piles.Where((_, j) => j != i).Min(q => Math.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Y - q.Y) * (p.Y - q.Y)))).Max();
+
+    private static CriteriaIssue? SuspensionNote(IReadOnlyList<(double X, double Y)> piles, double steel) => steel <= 0 ? null
+        : new(CriteriaIssueKind.Note, "ARMADURA_SUSPENSAO", string.Format(CultureInfo.GetCultureInfo("pt-BR"),
+            "Estacas a {0:0.##} m entre eixos, mais que três vezes a altura do bloco: armadura de suspensão de {1:0.##} cm², em estribos verticais fechados entre as estacas, somando os dois ramos.",
+            WidestGap(piles), steel * 1e4), Norm with { Item = "22.7.4.1.3" });
+
+    /// <summary>Barras gravadas de cima ("superior a", "superior b") e de "suspensão" contra o que o bloco pede; sem a posição
+    /// gravada, reprova, porque o desenho e a lista sairiam sem ela.</summary>
+    private static IEnumerable<MemberCheck> ExtraCapBars(IReadOnlyList<FoundationBars> bars, MemberCheckResult result)
+    {
+        foreach (var (symbol, position, id, title, legs, item) in new[]
+        {
+            ("As,sup,a", CapBars.TopA, "ARMADURA_SUPERIOR_A", "Barras de cima em a", 1, "22.7.4.1.1"),
+            ("As,sup,b", CapBars.TopB, "ARMADURA_SUPERIOR_B", "Barras de cima em b", 1, "22.7.4.1.1"),
+            ("As,susp", CapBars.Suspension, "ARMADURA_SUSPENSAO", "Estribos de suspensão", 2, "22.7.4.1.3"),
+        })
+        {
+            if (result.Checks.FirstOrDefault(c => c.Trail.Symbols.Any(s => s.Name == symbol && s.Value > 1e-6)) is not { } source)
+                continue;
+            var need = source.Trail.Symbols.First(s => s.Name == symbol).Value / 1e4;
+            var have = bars.Where(b => CapBars.Is(b, position)).Sum(b => legs * b.Count * Math.PI * b.Diameter * b.Diameter / 4);
+            var u = have > 0 ? need / have : double.PositiveInfinity;
+            yield return new MemberCheck(id, title, Norm with { Item = item }, source.Combination, 0, u,
+                Step(id, $"Posição \"{position}\" gravada contra a necessária", "As,nec ≤ As,adot", u,
+                    Sym("As,nec", need * 1e4, "cm²", "pedida pelo cálculo do bloco"),
+                    Sym("As,adot", have * 1e4, "cm²", legs == 2 ? "estribos gravados, dois ramos cada" : "barras gravadas na posição")));
+        }
+    }
+}
+
+/// <summary>Nomes das posições de armadura do bloco além de "a", "b" e "tirante" (<see cref="FoundationBars.Position"/>).</summary>
+public static class CapBars
+{
+    public const string TopA = "superior a";
+    public const string TopB = "superior b";
+
+    /// <summary>Estribos verticais fechados entre as estacas; a quantidade é a do bloco todo.</summary>
+    public const string Suspension = "suspensão";
+
+    public static bool Is(FoundationBars bar, string position) => bar.Position.Trim().Equals(position, StringComparison.OrdinalIgnoreCase);
+}

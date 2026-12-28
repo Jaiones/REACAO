@@ -430,14 +430,24 @@ public static partial class FoundationDesigner
                 try { r = PileCap.Reactions(positions, l.N + c.Weight, mb, ma); }
                 catch (ArgumentException) { } // duas estacas e momento fora da linha delas
                 var (limit, text) = l.Allowable(c.PileCapacity, "carga admissível");
-                var u = r is null || r.Min() < 0 ? double.PositiveInfinity : r.Max() / limit;
+                var uplift = c.Settings?.UpliftRatio ?? 0;
+                var u = PileUse(r, limit, c.PileCapacity, uplift);
                 return new MemberCheck("ESTACAS", "Carga nas estacas", Norm with { Item = "22.7" }, l.Combination, 0, u,
-                    Step("ESTACAS", "Estaca mais carregada", "Rmáx ≤ Radm, sem tração", u,
+                    Step("ESTACAS", "Estaca mais carregada", "Rmáx ≤ Radm e −Rmín ≤ Rt,adm", u,
                         Sym("N", l.N, "kN", "força normal de serviço"), Sym("W", c.Weight, "kN", "peso do bloco e do aterro"), Sym("Rmáx", r?.Max() ?? double.NaN, "kN", "maior reação"),
-                        Sym("Rmín", r?.Min() ?? double.NaN, "kN", "menor reação (negativa: estaca tracionada)"), Sym("Radm", limit, "kN", text)));
+                        Sym("Rmín", r?.Min() ?? double.NaN, "kN", "menor reação (negativa: estaca tracionada)"), Sym("Radm", limit, "kN", text),
+                        Sym("Rt,adm", uplift * c.PileCapacity, "kN", "carga admissível à tração, das configurações do concreto")));
             })));
 
+        double[]? Ultimate(FoundationLoad l, double weight)
+        {
+            var (ma, mb) = l.AtBase(c.H);
+            try { return PileCap.Reactions(positions, l.N + weight, mb, ma); }
+            catch (ArgumentException) { return null; }
+        }
+
         var ultimate = loads.Where(l => l.Ultimate).Select(OnStruts).Where(l => l.N > 0).ToList();
+        var suspension = SuspensionSteel(positions, c.H, ultimate.Max(l => Ultimate(l, 0)?.Max()) ?? 0);
         if (ultimate.Count == 0)
             notes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão: bielas e tirantes não foram verificados."));
         else
@@ -456,25 +466,27 @@ public static partial class FoundationDesigner
             if (AngleNote([first.TanTheta], c.Settings) is { } angle)
                 notes.Add(angle);
             checks.Add(Worst(results.Select(x => Strut("BIELA_PILAR", "Biela junto ao pilar", x.Load, x.Cap?.StressAtColumn, x.Cap?.LimitAtColumn, x.Cap))));
-            checks.Add(Worst(results.Select(x => Strut("BIELA_ESTACA", "Biela junto às estacas", x.Load, x.Cap?.StressAtPile, x.Cap?.LimitAtPile, x.Cap))));
+            checks.Add(Worst(results.Select(x => Strut("BIELA_ESTACA", "Biela junto às estacas", x.Load, x.Cap?.StressAtPile, x.Cap?.LimitAtPile, x.Cap,
+                [Sym("As,susp", suspension * 1e4, "cm²", "armadura de suspensão (22.7.4.1.3); zero quando não precisa")]))));
         }
 
         if (PileSpacingNote(positions, c.PileDiameter, c.Settings) is { } close)
             notes.Add(close);
-        if (UpliftNote(loads) is { } note)
-            notes.Add(note);
+        if (SuspensionNote(positions, suspension) is { } hanging)
+            notes.Add(hanging);
+        TensionPiles(checks, notes, positions, l => Ultimate(l, FavorableWeight * c.Weight), loads, c.Ap, c.Bp, c.D, pileArea, concrete);
         return WithSliding(new(nodeId, null, checks, notes), loads);
     }
 
     private static readonly CriteriaIssue InLine = new(CriteriaIssueKind.Error, "ESTACAS_EM_LINHA",
         "Estacas em linha com momento fora da linha delas: o bloco sozinho não resiste. Preveja viga de travamento ou estacas fora da linha.", Norm with { Item = "22.7" });
 
-    private static MemberCheck Strut(string id, string title, FoundationLoad l, double? stress, double? limit, PileCapResult? cap) =>
+    private static MemberCheck Strut(string id, string title, FoundationLoad l, double? stress, double? limit, PileCapResult? cap, params TrailSymbol[] extra) =>
         new(id, title, Norm with { Item = "22.7 e 22.3.2" }, l.Combination, 0, stress / limit ?? double.PositiveInfinity,
             Step(id, title, "σ ≤ fcd,lim", stress / limit ?? double.PositiveInfinity,
-                Sym("Nd", l.N, "kN", "força normal de cálculo"), Sym("tg θ", cap?.TanTheta ?? double.NaN, "", "inclinação da biela"),
+                [Sym("Nd", l.N, "kN", "força normal de cálculo"), Sym("tg θ", cap?.TanTheta ?? double.NaN, "", "inclinação da biela"),
                 Sym("σ", stress ?? double.NaN, "kPa", "tensão na biela"), Sym("fcd,lim", limit ?? double.NaN, "kPa", "limite do nó (22.3.2)"),
-                Sym("FSd", cap?.TieForce ?? double.NaN, "kN", "força em cada tirante"), Sym("As", (cap?.TieSteel ?? double.NaN) * 1e4, "cm²", "armadura de cada tirante")));
+                Sym("FSd", cap?.TieForce ?? double.NaN, "kN", "força em cada tirante"), Sym("As", (cap?.TieSteel ?? double.NaN) * 1e4, "cm²", "armadura de cada tirante"), .. extra]));
 
     // Bielas fora da faixa: a da norma (tg θ de 0,57 a 2) ou a mais fechada do projeto. A estaca sob o pilar não conta.
     private static CriteriaIssue? AngleNote(IReadOnlyList<double> tangents, PileCapSettings? settings)
@@ -498,12 +510,6 @@ public static partial class FoundationDesigner
         return nearest >= ratio * diameter - 1e-6 ? null : new(CriteriaIssueKind.Error, "ESPACAMENTO_ESTACAS", string.Format(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
             "Estacas a {0:0.##} m entre eixos, menos que {1:0.##} vezes o diâmetro ({2:0.##} m), o mínimo das configurações do concreto: afaste as estacas.", nearest, ratio, ratio * diameter));
     }
-
-    // Bloco tracionado no ELU: as estacas trabalham à tração, o que esta verificação não cobre; erro com a combinação.
-    internal static CriteriaIssue? UpliftNote(IReadOnlyList<FoundationLoad> loads) =>
-        loads.Where(l => l.Ultimate && l.N < 0).MinBy(l => l.N) is { } w
-            ? new(CriteriaIssueKind.Error, "ARRANCAMENTO", $"A combinação {w.Combination} traciona o pilar (Nd = {w.N:0.##} kN): as estacas trabalham à tração e o bloco não foi verificado nela.")
-            : null;
 
     // shortcut: sem μ na fundação (formato 42), e na divisa, associada e bloco, o deslizamento (NBR 6122) fica como nota; virar verificação quando essas fachadas usarem μ.
     // O tombamento já aparece: TOMBAMENTO na sapata isolada; nas outras, resultante fora da base dá aproveitamento infinito.

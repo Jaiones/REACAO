@@ -389,6 +389,8 @@
   "concreteModule.pileCapMinSpacing": "Menor distância entre estacas (× diâmetro)",
   "concreteModule.pileCapMinSpacing.none": "sem conferir",
   "concreteModule.pileCapMinSpacing.note": "De 2 a 6 diâmetros, entre eixos. O usual é 2,5 em pré-moldada e 3 em moldada no local. O bloco com estacas mais juntas reprova, e a troca do tipo de fundação já parte dessa distância.",
+  "concreteModule.pileCapUplift": "Carga admissível à tração sobre a de compressão",
+  "concreteModule.pileCapUplift.note": "De 0 a 1, do projeto geotécnico (NBR 6122). Vazio ou 0 = o bloco com estaca tracionada em serviço reprova. A tração do ELU é calculada sempre, com a armadura de cima do bloco.",
   "concreteModule.pileCapEdge": "Da face da estaca à do bloco (cm)",
   "concreteModule.pileCapEdge.note": "De 10 a 50 cm. Vale para as medidas de partida, ao trocar o tipo de fundação pela imagem. Os blocos gravados não mudam.",
   "concreteModule.pileCapSideDiameter": "Bitola lateral (mm)",

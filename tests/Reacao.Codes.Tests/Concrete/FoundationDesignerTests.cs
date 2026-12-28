@@ -24,7 +24,9 @@ public class FoundationDesignerTests
 
         var cap = new PileCapData(2, 0.6, 0, 0.8, 0.4, 0.4, 0.4, 600, 0.05, 30);
         var pulled = FoundationDesigner.PileCapCheck(1, cap, [new("ELS", false, 100), new("ELU", true, -5.3), new("ELU2", true, 140)]);
-        Assert.Contains(pulled.Notes, n => n.Id == "ARRANCAMENTO" && n.Kind == CriteriaIssueKind.Error && n.Message.Contains("ELU"));
+        // Sem peso, −5,3 kN em duas estacas: 2,65 kN de tração em cada uma, no modelo espelhado (ver PileCapUpliftTests).
+        Assert.Equal(2.65, pulled.Checks.Single(k => k.Id == "ESTACA_TRACIONADA").Trail.Symbols.Single(x => x.Name == "Rt,d").Value, 9);
+        Assert.Equal(CheckStatus.Ok, pulled.Status);
     }
 
     [Fact]
@@ -95,7 +97,7 @@ public class FoundationDesignerTests
         Assert.Contains(onlyService.Notes, n => n.Id == "SEM_ELU" && n.Kind == CriteriaIssueKind.Error);
         Assert.Equal(CheckStatus.NotChecked, onlyService.Status);
 
-        // Com ELU só de tração as bielas não existem e o ARRANCAMENTO cobre a combinação: aí SEM_ELU é só nota.
+        // Com ELU só de tração as bielas comprimidas não existem e ESTACA_TRACIONADA cobre a combinação: aí SEM_ELU é só nota.
         // Força horizontal: sem μ no critério, o deslizamento fica como nota com a maior H (3-4-5 = 50 kN).
         var pushed = FoundationDesigner.Footing(1, Footing, [new("ELS", false, 1000, Ha: 30, Hb: 40), new("ELU", true, 1400, Ha: 6)]);
         var sliding = Assert.Single(pushed.Notes, n => n.Id == "DESLIZAMENTO");

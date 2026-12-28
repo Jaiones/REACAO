@@ -200,13 +200,14 @@ public sealed partial class FoundationsViewModel : ObservableObject
             return;
         }
 
+        SuggestCapExtras(v[2], v[3]);
         if (TiesOutOfGrid)
         {
             Error = _l["foundations.bars.ring"];
             return;
         }
 
-        foreach (var row in Bars.Where(r => r.Required is > 0 && double.IsFinite(r.Required.Value)))
+        foreach (var row in Bars.Where(r => r.Required is > 0 && double.IsFinite(r.Required.Value) && !IsCapExtra(r.Position)))
         {
             var rows = FourPiles ? 2 : 1; // filas de estacas: a área e as barras de cada uma na faixa da estaca
             var width = FourPiles ? Math.Max(v[3], 0.2) : row.Position == "a" ? v[1] : row.Position == "b" ? v[0] : Math.Max(v[3], 0.2);
@@ -226,6 +227,44 @@ public sealed partial class FoundationsViewModel : ObservableObject
         }
     }
 
+    private static bool IsCapExtra(string position) => position is CapBars.TopA or CapBars.TopB or CapBars.Suspension;
+
+    /// <summary>Barras de cima, por fila de estacas, e estribos de suspensão, por lado do bloco: a menor bitola com 10 cm ou mais entre eles.</summary>
+    private void SuggestCapExtras(double cover, double diameter)
+    {
+        if (!IsPileCap || !int.TryParse(Piles.Trim(), out var count) || count < 2 || Parse(Spacing) is not { } spacing)
+            return;
+        var piles = Ring(count, spacing);
+        foreach (var row in Bars.Where(r => IsCapExtra(r.Position) && r.Required is > 0 && double.IsFinite(r.Required.Value)))
+        {
+            var area = row.Required!.Value / 1e4;
+            (double Diameter, int Count) bars;
+            if (row.Position == CapBars.Suspension)
+            {
+                var sides = count == 2 ? 1 : count;
+                var options = new[] { 0.0063, 0.008, 0.010, 0.0125, 0.016 }.Select(phi => (Diameter: phi, Count: (int)Math.Ceiling(area / (sides * Math.PI * phi * phi / 2) - 1e-9))).ToList();
+                bars = options.FirstOrDefault(o => (spacing - diameter) / o.Count >= 0.10 - 1e-9, options[^1]);
+                bars.Count *= sides;
+            }
+            else
+            {
+                var lines = piles.Select(p => Math.Round(row.Position == CapBars.TopA ? p.Y : p.X, 3)).Distinct().Count();
+                try
+                {
+                    var chosen = BarChoice.ForArea(area / lines, Math.Max(diameter, 0.2), cover, stirrup: 0, Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria).Aggregate);
+                    bars = (chosen.Diameter, chosen.Count * lines);
+                }
+                catch (ArgumentException e)
+                {
+                    Error = e.Message;
+                    continue;
+                }
+            }
+
+            (row.Diameter, row.Count, row.Spacing) = (Num(bars.Diameter * 1000), bars.Count.ToString(CultureInfo.InvariantCulture), "");
+        }
+    }
+
     private bool FourPiles => IsPileCap && Piles.Trim() == "4";
 
     /// <summary>Três estacas, ou cinco e mais em polígono: os tirantes seguem os lados, e as barras gravadas só vão em a e b.</summary>
@@ -240,14 +279,15 @@ public sealed partial class FoundationsViewModel : ObservableObject
         .Where(c => free / (c.Count - 1) >= 0.10 - 1e-9)
         .OrderBy(c => c.Area).FirstOrDefault();
 
-    /// <summary>As necessária por posição, a maior dos símbolos As das trilhas (cm²): "a", "b" ou "tirante".</summary>
+    /// <summary>As necessária por posição, a maior dos símbolos As das trilhas (cm²): "a", "b", "tirante" e as de <see cref="CapBars"/>.</summary>
     private void ShowRequired(MemberCheckResult result)
     {
         var required = new Dictionary<string, double>();
         foreach (var sym in result.Checks.SelectMany(c => c.Trail.All()).SelectMany(t => t.Symbols))
         {
-            var position = sym.Name switch { "As,a" or "As,x" => "a", "As,b" or "As,y" => "b", "As" => "tirante", _ => null };
-            if (position is not null && double.IsFinite(sym.Value))
+            var position = sym.Name switch { "As,a" or "As,x" => "a", "As,b" or "As,y" => "b", "As" => "tirante",
+                "As,sup,a" => CapBars.TopA, "As,sup,b" => CapBars.TopB, "As,susp" => CapBars.Suspension, _ => null };
+            if (position is not null && double.IsFinite(sym.Value) && (sym.Value > 1e-6 || !IsCapExtra(position)))
                 required[position] = Math.Max(required.GetValueOrDefault(position), sym.Value);
         }
 
