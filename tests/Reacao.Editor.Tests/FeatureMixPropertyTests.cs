@@ -104,7 +104,7 @@ public sealed class FeatureMixPropertyTests(ITestOutputHelper output)
             var (o0, o1) = b.Placement is { AffectsAnalysis: true } pl ? pl.AxisOffsets(b, b.Section.Bounds) : (Vector3.Zero, Vector3.Zero);
             if (Math.Abs(b.Start.X - b.End.X) + Math.Abs(b.Start.Y - b.End.Y) > 1e-6)
             {
-                var n = PlaneGeometry.Normal(m.Plates.Single().Outline);
+                var n = PlaneGeometry.Normal(m.Plates.First().Outline);
                 (o0, o1) = (o0 - n * Vector3.Dot(o0, n), o1 - n * Vector3.Dot(o1, n));
             }
 
