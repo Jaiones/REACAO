@@ -48,7 +48,11 @@ public sealed partial class MainWindowViewModel
 
     public void OpenLevels()
     {
-        LevelsPane ??= new ReferencesViewModel(_l, edit => Session.History.Execute(edit), levels: true);
+        LevelsPane ??= new ReferencesViewModel(_l, edit => Session.History.Execute(edit), levels: true)
+        {
+            Library = UnderlayLibrary,
+            PickIfc = () => Files.PickExchangeOpenAsync("ifc"),
+        };
         LevelsPane.Refresh(Session.Document);
         Dock.AddDocument(LevelsPane);
     }

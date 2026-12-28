@@ -208,13 +208,16 @@ public sealed class UnderlayLibrary
     /// <summary>Pasta do projeto aberto (para achar o desenho ao lado dele).</summary>
     public Func<string?> ProjectFolder { get; init; } = () => null;
 
+    /// <summary>Onde o desenho está: no caminho gravado ou ao lado do projeto; nulo se não estiver em nenhum.</summary>
+    private string? Find(string path) => File.Exists(path) ? path
+        : ProjectFolder() is { } dir && File.Exists(Path.Combine(dir, Path.GetFileName(path))) ? Path.Combine(dir, Path.GetFileName(path))
+        : null;
+
     /// <summary>Lê (ou devolve do cache) o desenho; sem arquivo, um desenho vazio e a mensagem.</summary>
     public DwgDrawing Load(string path, out string? missing)
     {
         missing = null;
-        var found = File.Exists(path) ? path
-            : ProjectFolder() is { } dir && File.Exists(Path.Combine(dir, Path.GetFileName(path))) ? Path.Combine(dir, Path.GetFileName(path))
-            : null;
+        var found = Find(path);
         if (found is null)
         {
             missing = path;
@@ -231,14 +234,56 @@ public sealed class UnderlayLibrary
 
     /// <summary>Avisos da leitura do IFC (elementos sem corte, sem pavimento etc.); vazio para DWG, DXF e PDF.</summary>
     public IReadOnlyList<string> Warnings(string path) =>
-        _plans.TryGetValue(Path.GetFullPath(path), out var plan) ? plan.Warnings : [];
+        Plan(path)?.Warnings ?? [];
 
     /// <summary>Planta do IFC de arquitetura já lido por <see cref="Load"/>; nulo para DWG, DXF e PDF.</summary>
-    public IfcPlan? Plan(string path) => _plans.GetValueOrDefault(Path.GetFullPath(path));
+    public IfcPlan? Plan(string path) => _plans.GetValueOrDefault(Path.GetFullPath(Find(path) ?? path));
 
     /// <summary>Pavimentos do IFC de arquitetura já lido por <see cref="Load"/>; vazio para DWG, DXF e PDF.</summary>
     public IReadOnlyList<IfcPlanStorey> Storeys(string path) =>
-        _plans.TryGetValue(Path.GetFullPath(path), out var plan) ? plan.Storeys : [];
+        Plan(path)?.Storeys ?? [];
+
+    /// <summary>
+    /// Pavimentos dos IFC do projeto (máscaras do documento) e dos <paramref name="opened"/> só para ler os níveis, na cota
+    /// do modelo: se a máscara do pavimento foi levada a outra cota, vale a da máscara. Repetidos (mesmo nome e cota, em
+    /// arquivos de disciplinas diferentes) saem uma vez; arquivo que não abre fica de fora.
+    /// </summary>
+    public IReadOnlyList<IfcPlanStorey> IfcLevels(ModelDocument d, IEnumerable<string> opened)
+    {
+        var list = new List<IfcPlanStorey>();
+        foreach (var path in d.Underlays.Select(u => u.Path).Concat(opened).Where(IsIfc).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            IReadOnlyList<string> layers;
+            try
+            {
+                layers = Load(path, out _).Layers;
+            }
+            catch (Exception)
+            {
+                continue; // o painel Máscaras já diz que o arquivo não abre
+            }
+
+            var storeys = Storeys(path);
+            var masks = d.Underlays.Where(u => u.Path.Equals(path, StringComparison.OrdinalIgnoreCase)).ToList();
+            var shifts = new Dictionary<IfcPlanStorey, double>();
+            foreach (var mask in masks)
+            {
+                var hidden = (mask.HiddenLayers ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var shown = storeys.Where(s => layers.Any(l => l.StartsWith(IfcPlan.Layer(s.Name, ""), StringComparison.Ordinal)
+                    && !l.EndsWith(IfcPlan.AxesLayer, StringComparison.Ordinal) && !hidden.Contains(l))).ToList();
+                if (shown is [var only])
+                    shifts.TryAdd(only, mask.Origin[2] - only.Elevation);
+            }
+
+            // Pavimento sem máscara própria acompanha as outras quando todas subiram ou desceram o mesmo tanto.
+            var common = shifts.Count > 0 && shifts.Values.Max() - shifts.Values.Min() < 1e-6 ? shifts.Values.First() : 0;
+            list.AddRange(storeys.Select(s => s with { Elevation = Math.Round(s.Elevation + shifts.GetValueOrDefault(s, common), 6) }));
+        }
+
+        return list.Distinct().OrderBy(s => s.Elevation).ToList();
+    }
+
+    public static bool IsIfc(string path) => Path.GetExtension(path).Equals(".ifc", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// IFC de outra disciplina como planta cortada (m), com as camadas "pavimento · classe". Se o mesmo arquivo já foi lido

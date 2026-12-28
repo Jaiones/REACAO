@@ -45,7 +45,30 @@
                            HorizontalAlignment="Left" FontSize="12.5" ToolTip.Tip="{l:Tr refs.angle.tip}" />
           </Grid>
         </StackPanel>
+        <!-- Níveis do IFC: marcar quais viram níveis do modelo, em vez de digitar as medidas. -->
         <StackPanel Margin="0,8,0,0" Spacing="6" IsVisible="{Binding IsLevels}">
+          <RadioButton GroupName="levelsFrom" Content="{l:Tr refs.from.typed}" IsChecked="{Binding !FromIfc, Mode=OneWay}" FontSize="12.5" />
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <RadioButton GroupName="levelsFrom" Content="{l:Tr refs.from.ifc}" IsChecked="{Binding FromIfc}" IsEnabled="{Binding HasIfcLevels}" FontSize="12.5" />
+            <Button Content="{l:Tr refs.ifc.open}" ToolTip.Tip="{l:Tr refs.ifc.open.tip}" Command="{Binding OpenIfcCommand}" />
+          </StackPanel>
+          <TextBlock Text="{l:Tr refs.ifc.hint}" Classes="mute" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding !HasIfcLevels}" />
+        </StackPanel>
+        <StackPanel Margin="22,4,0,0" Spacing="4" IsVisible="{Binding FromIfc}">
+          <ItemsControl ItemsSource="{Binding IfcLevels}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="p:IfcLevelRow">
+                <Grid ColumnDefinitions="32,240,*" MinHeight="32">
+                  <CheckBox IsChecked="{Binding Chosen}" AutomationProperties.Name="{Binding Name}" />
+                  <TextBox Grid.Column="1" Classes="field inspector" Text="{Binding Name}" IsEnabled="{Binding Chosen}" AutomationProperties.Name="{l:Tr refs.ifc.name}"
+                           Height="28" MinHeight="28" FontSize="12.5" Padding="8,2" />
+                  <TextBlock Grid.Column="2" Text="{Binding Position}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" Margin="12,0,0,0" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+        <StackPanel Margin="0,8,0,0" Spacing="6" IsVisible="{Binding ShowTyped}">
           <Grid ColumnDefinitions="150,*">
             <TextBlock Text="{l:Tr refs.ground}" Classes="text2" FontSize="12.5" VerticalAlignment="Center" />
             <TextBox Grid.Column="1" Classes="field inspector" Text="{Binding GroundName}" PlaceholderText="{l:Tr refs.ground.hint}" Width="220"
