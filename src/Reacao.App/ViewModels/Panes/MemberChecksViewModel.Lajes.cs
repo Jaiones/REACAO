@@ -13,7 +13,11 @@ public sealed record RibbedRow(string Slab, string Type, string Ribs, string MdP
 
 /// <summary>Punção num pilar sob a laje: τ nos contornos C e C' e a armadura de punção por contorno, já formatados.</summary>
 public sealed record PunchingCheckRow(int Member, string Slab, string Position, string Fsd, string TauC, string TauC1, string Asw,
-    double Utilization, string Combination, string Status);
+    double Utilization, string Combination, string Status)
+{
+    /// <summary>Disposição dos conectores: linhas, conectores por linha, bitola, s0 e sr.</summary>
+    public string Studs { get; init; } = "";
+}
 
 /// <summary>Steel deck: a faixa que governa (Anexo N da NBR 8800), já formatada.</summary>
 public sealed record DeckRow(string Slab, string Sheet, string Strips, string Span, string Governing, string Combination, string Utilization, string Status);
@@ -317,7 +321,10 @@ public sealed partial class MemberChecksViewModel
             var status = !r.CrushingOk ? _l["checks.status.Fails"] : r.NeedsReinforcement ? _l["slab.punching.needsSteel"] : _l["checks.status.Ok"];
             PunchingRows.Add(new PunchingCheckRow(p.Column, names.GetValueOrDefault(p.Plate, $"L{p.Plate}"), _l["slab.punching." + p.Position] + (p.Case == PunchingCase.Plain ? "" : " · " + _l["slab.punching." + p.Case]),
                 N(p.Fsd, "0.#"), $"{N(r.TauSdC / 1000, "0.00")} / {N(r.TauRd2 / 1000, "0.00")}", $"{N(r.TauSdC1 / 1000, "0.00")} / {N(r.TauRd1 / 1000, "0.00")}",
-                r.NeedsReinforcement ? Cm(r.AswRequired) : "", Math.Round(p.Utilization, 3), p.Combination, status));
+                r.NeedsReinforcement ? Cm(r.AswRequired) : "", Math.Round(p.Utilization, 3), p.Combination, status)
+            {
+                Studs = r.Steel is { } t ? _l.Format("slab.punching.studs", t.Lines, t.Contours, N(t.Diameter * 1000, "0.#"), N(t.S0 * 100, "0.#"), N(t.Sr * 100, "0.#")) : "",
+            });
         }
     }
 }

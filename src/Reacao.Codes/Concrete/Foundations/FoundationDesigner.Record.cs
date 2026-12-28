@@ -36,7 +36,7 @@ public static partial class FoundationDesigner
         if (pedestal.Height > 0 && (oa != 0 || ob != 0))
             loadsAt = n => [.. centered(n).Select(l => l with { Ma = l.Ma - oa * l.PedestalWeight, Mb = l.Mb - ob * l.PedestalWeight })];
 
-        var result = CheckRecord(f, loadsAt, nodeXY, seismic, (criteria ?? ConcreteCriteria.Default).PileStrutSpread);
+        var result = CheckRecord(f, loadsAt, nodeXY, seismic, criteria ?? ConcreteCriteria.Default);
         if (result.Checks.Count > 0)
             result = result with { Checks = [.. result.Checks, CoverCheck(f, criteria ?? ConcreteCriteria.Default)] };
         // Sapata isolada com lado abaixo de 60 cm em planta (NBR 6122:2019, 7.7.1).
@@ -160,7 +160,7 @@ public static partial class FoundationDesigner
         return (f.OffsetX * cos + f.OffsetY * sin, -f.OffsetX * sin + f.OffsetY * cos);
     }
 
-    private static MemberCheckResult CheckRecord(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY, bool seismic, bool strutSpread)
+    private static MemberCheckResult CheckRecord(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY, bool seismic, ConcreteCriteria criteria)
     {
         ArgumentNullException.ThrowIfNull(f);
         var column = f.Columns.Count > 0 ? f.Columns[0] : null;
@@ -190,8 +190,8 @@ public static partial class FoundationDesigner
                 var piles = f.Piles!.Select(p => (X: p.X + oa, Y: p.Y + ob)).ToArray();
                 return Regular(piles) is { } polygon
                     ? PileCapCheck(node, new PileCapData(piles.Length, polygon.Radius, polygon.Start, f.H, column.Ap, column.Bp, f.PileDiameter!.Value,
-                        f.PileCapacity!.Value, f.Cover, fck) { Weight = WeightOf(f) + Pedestal(loads), StrutSpread = strutSpread }, loads)
-                    : PileCapAnyLayout(node, f, piles, column, fck, loads, strutSpread);
+                        f.PileCapacity!.Value, f.Cover, fck) { Weight = WeightOf(f) + Pedestal(loads), StrutSpread = criteria.PileStrutSpread, Settings = criteria.PileCap }, loads)
+                    : PileCapAnyLayout(node, f, piles, column, fck, loads, criteria);
         }
 
         // Divisa e associada: direção u do primeiro pilar para o outro (viga alavanca ou segundo pilar).
@@ -442,7 +442,7 @@ public static partial class FoundationDesigner
 
     // Bloco com estacas fora de polígono regular: reações com o pilar fora do centroide e bielas de PileCapGeneral.
     private static MemberCheckResult PileCapAnyLayout(int node, Foundation f, (double X, double Y)[] piles, FoundationColumn column, double fck,
-        IReadOnlyList<FoundationLoad> loads, bool strutSpread)
+        IReadOnlyList<FoundationLoad> loads, ConcreteCriteria criteria)
     {
         var checks = new List<MemberCheck>();
         var notes = new List<CriteriaIssue>();
@@ -476,6 +476,8 @@ public static partial class FoundationDesigner
                         Sym("Radm", limit, "kN", text)));
             })));
 
+        if (PileSpacingNote(piles, f.PileDiameter.Value, criteria.PileCap) is { } close)
+            notes.Add(close);
         if (UpliftNote(loads) is { } uplift)
             notes.Add(uplift);
         var ultimate = loads.Where(l => l.Ultimate).Select(OnStruts).Where(l => l.N > 0).ToList();
@@ -489,7 +491,7 @@ public static partial class FoundationDesigner
         {
             PileCapGeneralResult? g = null;
             if (Reactions(l) is { } r)
-                try { g = PileCapGeneral.Design(piles, r, column.Ap, column.Bp, d, pileArea, concrete, strutSpread ? f.H - d : 0); }
+                try { g = PileCapGeneral.Design(piles, r, column.Ap, column.Bp, d, pileArea, concrete, criteria.PileStrutSpread ? f.H - d : 0); }
                 catch (ArgumentException) { }
             return (Load: l, G: g);
         }).ToList();
@@ -498,8 +500,8 @@ public static partial class FoundationDesigner
             notes.Add(new(CriteriaIssueKind.Error, "BIELAS_NAO_APLICAVEIS", piles.Length < 2
                 ? "Bloco de uma estaca: o modelo de bielas não se aplica; verifique como bloco de transição (fretagem) à parte."
                 : "Em alguma combinação o modelo de bielas não se aplicou (estaca tracionada ou arranjo sem reações): bielas e tirantes dela sem verificação.", Norm with { Item = "22.7" }));
-        if (results.Any(x => x.G is { AnglesOk: false }))
-            notes.Add(new(CriteriaIssueKind.Error, "ANGULO_BIELA", "Alguma biela fora de tg θ de 0,57 a 2 (22.3.1): mude a altura ou as estacas.", Norm with { Item = "22.3.1" }));
+        if (AngleNote([.. results.SelectMany(x => x.G?.TanTheta ?? [])], criteria.PileCap) is { } angle)
+            notes.Add(angle);
         MemberCheck General(string id, string title, (FoundationLoad Load, PileCapGeneralResult? G) x, Func<PileCapGeneralResult, double> u)
         {
             var value = x.G is { } g ? u(g) : double.PositiveInfinity;

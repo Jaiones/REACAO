@@ -242,6 +242,9 @@ public sealed class ConcreteModuleTests : IDisposable
         (vm.ColumnLeastSteel, vm.BeamFewestBars) = (true, true);
         (vm.ColumnMinBars, vm.ColumnLongFaces) = ("6", true);
         (vm.VibratorGap, vm.CrackLimit) = ("6", "0.2");
+        (vm.PunchingDiameter, vm.PunchingFirst, vm.PunchingSpacing, vm.PunchingGlobal) = ("12.5", "0.4", "0.5", true);
+        (vm.PileCapMinAngle, vm.PileCapMaxAngle, vm.PileCapMinSpacing, vm.PileCapEdge) = ("45", "55", "3", "20");
+        (vm.PileCapSideDiameter, vm.PileCapSideSpacing, vm.PileCapTopDiameter, vm.PileCapTopRatio) = ("10", "15", "12.5", "0.25");
         (vm.StirrupSingleBand, vm.HangerDiameter, vm.SkinHeight, vm.SkinDiameter) = (true, "10", "45", "6.3");
         (vm.BarLengthStep, vm.SplitNegatives, vm.FullBottomBars) = ("5", "150", true);
         (vm.FixedCreep, vm.Camber, vm.SlabCamber, vm.StrutAngle, vm.Redistribution) = ("1.6", true, true, "35", "0.85");
@@ -271,6 +274,11 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Equal((0.40, null), (beam.StirrupTwoLegWidth, column.StirrupTwoLegWidth));
         Assert.Equal((false, true), (beam.ColumnLeastSteel, column.ColumnLeastSteel));
         Assert.Equal((0.06, 0, 0.0002, 0.0002, 0.0002), (beam.VibratorGap, column.VibratorGap, beam.CrackWidthLimit, column.CrackWidthLimit, ConcreteCriteria.ForSlabs(model).CrackWidthLimit));
+        Assert.Equal(new Reacao.Codes.Concrete.Slabs.PunchingSettings(0.4, 0.5, 0.0125, true), ConcreteCriteria.ForSlabs(model).Punching);
+        Assert.Equal(new Reacao.Codes.Concrete.Foundations.PileCapSettings
+        {
+            MinAngle = 45, MaxAngle = 55, MinSpacing = 3, EdgeDistance = 0.20, SideDiameter = 0.010, SideSpacing = 0.15, TopDiameter = 0.0125, TopRatio = 0.25,
+        }, ConcreteCriteria.ForSlabs(model).PileCap);
         Assert.Equal((8, 6, false, true), (beam.ColumnMinBars, column.ColumnMinBars, beam.ColumnLongFaces, column.ColumnLongFaces));
         Assert.Equal((true, false), (beam.BeamFewestBars, column.BeamFewestBars));
         Assert.Equal((true, 0.010, 0.45, 0.0063), (beam.StirrupSingleBand, beam.HangerDiameter, beam.SkinHeight, beam.SkinDiameter));

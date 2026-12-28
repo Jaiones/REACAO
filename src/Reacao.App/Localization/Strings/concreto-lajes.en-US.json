@@ -13,6 +13,8 @@
   "slab.col.tauC": "τSd / τRd2 at C (MPa)",
   "slab.col.tauC1": "τSd / τRd1 at C' (MPa)",
   "slab.col.asw": "Asw per perimeter (cm²)",
+  "slab.col.studs": "Studs",
+  "slab.punching.studs": "{0} lines × {1} φ {2}, s0 {3} and sr {4} cm",
   "slab.punching.Interior": "interior",
   "slab.punching.Edge": "edge",
   "slab.punching.Corner": "corner",

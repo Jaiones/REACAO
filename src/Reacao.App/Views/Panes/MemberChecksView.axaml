@@ -218,6 +218,7 @@
               <DataGridTextColumn Header="{l:Tr slab.col.tauC}" Binding="{Binding TauC}" Width="*" MinWidth="90" />
               <DataGridTextColumn Header="{l:Tr slab.col.tauC1}" Binding="{Binding TauC1}" Width="*" MinWidth="90" />
               <DataGridTextColumn Header="{l:Tr slab.col.asw}" Binding="{Binding Asw}" Width="90" />
+              <DataGridTextColumn Header="{l:Tr slab.col.studs}" Binding="{Binding Studs}" Width="*" MinWidth="170" />
               <DataGridTextColumn Header="{l:Tr checks.col.utilization}" Binding="{Binding Utilization, StringFormat={}{0:P0}}" Width="80" />
               <DataGridTextColumn Header="{l:Tr checks.col.combination}" Binding="{Binding Combination}" Width="*" MinWidth="90" />
               <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="100" />

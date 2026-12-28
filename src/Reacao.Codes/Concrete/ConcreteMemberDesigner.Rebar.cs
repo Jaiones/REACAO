@@ -1099,7 +1099,8 @@ public sealed partial class ConcreteMemberDesigner
 
         if (inLine != ' ')
         {
-            const double phiL = 0.008, phiS = 0.010, pitch = 0.20;
+            var cap = ConcreteCriteria.ForSlabs(model).PileCap;
+            var (phiL, phiS, pitch) = (cap.SideDiameter, cap.TopDiameter, cap.SideSpacing);
             var e = c + wrap + phiL / 2;
             var (zLow, zTop) = (c + wrap + phiA + liftA + phiB + liftB + phiL / 2, f.H - c - wrap - phiL / 2);
             Vector3 At(double a, double b, double z) => center + ua * a + ub * b + up * z;
@@ -1109,7 +1110,7 @@ public sealed partial class ConcreteMemberDesigner
                 135, Math.Max(5 * phiL, 0.05), 3 * phiL, loops, pitch, up));
 
             var tie = bars.Where(x => inLine == 'a' ? Is(x, "a") || Is(x, "tirante") : Is(x, "b")).Sum(x => x.Count * Math.PI * x.Diameter * x.Diameter / 4);
-            var n = Math.Max(2, (int)Math.Ceiling(0.2 * tie / (Math.PI * phiS * phiS / 4)));
+            var n = Math.Max(2, (int)Math.Ceiling(cap.TopRatio * tie / (Math.PI * phiS * phiS / 4)));
             var (dir, across, length, width) = inLine == 'a' ? (ua, ub, f.A, f.B) : (ub, ua, f.B, f.A);
             var half = length / 2 - c - phiL - phiS / 2;
             var free = width - 2 * (c + wrap + phiL) - phiS;

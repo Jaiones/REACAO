@@ -111,6 +111,9 @@ public sealed record PileCapData(int Piles, double Radius, double StartAngle, do
 
     /// <summary>Área da biela junto à estaca alargada até a armadura (<see cref="ConcreteCriteria.PileStrutSpread"/>).</summary>
     public bool StrutSpread { get; init; }
+
+    /// <summary>Limites do projeto para o bloco; nulo = só os da norma.</summary>
+    public PileCapSettings? Settings { get; init; }
 }
 
 /// <summary>
@@ -468,12 +471,14 @@ public static partial class FoundationDesigner
             }).ToList();
             // O ângulo não depende da carga.
             var first = PileCap.Design(c.Piles, c.Radius, offset, 1, c.D, columnArea, pileArea, concrete);
-            if (!first.AngleOk)
-                notes.Add(new(CriteriaIssueKind.Error, "ANGULO_BIELA", $"tg θ = {first.TanTheta:0.00} fora de 0,57 a 2 (22.3.1): mude a altura ou o espaçamento.", Norm with { Item = "22.3.1" }));
+            if (AngleNote([first.TanTheta], c.Settings) is { } angle)
+                notes.Add(angle);
             checks.Add(Worst(results.Select(x => Strut("BIELA_PILAR", "Biela junto ao pilar", x.Load, x.Cap?.StressAtColumn, x.Cap?.LimitAtColumn, x.Cap))));
             checks.Add(Worst(results.Select(x => Strut("BIELA_ESTACA", "Biela junto às estacas", x.Load, x.Cap?.StressAtPile, x.Cap?.LimitAtPile, x.Cap))));
         }
 
+        if (PileSpacingNote(positions, c.PileDiameter, c.Settings) is { } close)
+            notes.Add(close);
         if (UpliftNote(loads) is { } note)
             notes.Add(note);
         return WithSliding(new(nodeId, null, checks, notes), loads);
@@ -488,6 +493,29 @@ public static partial class FoundationDesigner
                 Sym("Nd", l.N, "kN", "força normal de cálculo"), Sym("tg θ", cap?.TanTheta ?? double.NaN, "", "inclinação da biela"),
                 Sym("σ", stress ?? double.NaN, "kPa", "tensão na biela"), Sym("fcd,lim", limit ?? double.NaN, "kPa", "limite do nó (22.3.2)"),
                 Sym("FSd", cap?.TieForce ?? double.NaN, "kN", "força em cada tirante"), Sym("As", (cap?.TieSteel ?? double.NaN) * 1e4, "cm²", "armadura de cada tirante")));
+
+    // Bielas fora da faixa: a da norma (tg θ de 0,57 a 2) ou a mais fechada do projeto. A estaca sob o pilar não conta.
+    private static CriteriaIssue? AngleNote(IReadOnlyList<double> tangents, PileCapSettings? settings)
+    {
+        var (low, high) = (settings ?? PileCapSettings.Default).AngleRange;
+        var angles = tangents.Where(double.IsFinite).Select(t => Math.Atan(t) * 180 / Math.PI).ToList();
+        if (angles.All(a => a >= low - 1e-6 && a <= high + 1e-6))
+            return null;
+        var worst = angles.MaxBy(a => Math.Max(low - a, a - high));
+        return new(CriteriaIssueKind.Error, "ANGULO_BIELA", string.Format(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+            "Biela a {0:0.0}°, fora de {1:0.0}° a {2:0.0}° (22.3.1, com os limites das configurações do concreto): mude a altura ou o espaçamento das estacas.", worst, low, high),
+            Norm with { Item = "22.3.1" });
+    }
+
+    // Só com a distância mínima do projeto digitada: a NBR 6118 não fixa um valor.
+    private static CriteriaIssue? PileSpacingNote(IReadOnlyList<(double X, double Y)> piles, double diameter, PileCapSettings? settings)
+    {
+        if (settings is not { MinSpacing: > 0 and var ratio } || piles.Count < 2)
+            return null;
+        var nearest = piles.SelectMany((p, i) => piles.Skip(i + 1).Select(q => Math.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Y - q.Y) * (p.Y - q.Y)))).Min();
+        return nearest >= ratio * diameter - 1e-6 ? null : new(CriteriaIssueKind.Error, "ESPACAMENTO_ESTACAS", string.Format(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+            "Estacas a {0:0.##} m entre eixos, menos que {1:0.##} vezes o diâmetro ({2:0.##} m), o mínimo das configurações do concreto: afaste as estacas.", nearest, ratio, ratio * diameter));
+    }
 
     // Bloco tracionado no ELU: as estacas trabalham à tração, o que esta verificação não cobre; erro com a combinação.
     internal static CriteriaIssue? UpliftNote(IReadOnlyList<FoundationLoad> loads) =>
