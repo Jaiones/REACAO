@@ -171,6 +171,25 @@ public sealed class BarPreferenceTests
         }
     }
 
+    [Fact]
+    public void Narrow_beam_covers_the_compression_steel_that_its_own_layers_ask_for()
+    {
+        // 14 cm, cobrimento 3 e estribo φ5: livre 7 cm, duas barras por camada até φ 12,5. 8 cm²: 7 φ 12,5 em 4 camadas, e não
+        // 16 φ 8 (8,04 cm², a menor área) em 8.
+        Assert.Equal(new ChosenBars(7, 0.0125, 4), BarChoice.ForArea(8e-4, 0.14, 0.03, diameters: [0.008, 0.010, 0.0125]));
+
+        // Apoio de balanço 14 × 50: as camadas de cima baixam o d, a seção passa a pedir compressão embaixo (17.2.2) e mais
+        // estribo (17.4.2.2). A escolha automática cobre as três com os centros reais das barras que ela pôs.
+        for (var moment = 60; moment <= 180; moment += 10)
+        {
+            var (m, _) = Beam(0.14, (ConcreteCriteriaKeys.BarDiameters, "8;10;12.5"));
+            var forces = new Forces([new(0, 0, 0, 150, 0, -moment, 0), new(3, 0, 0, 20, 0, -moment / 4.0, 0), new(6, 0, 0, 0, 0, 0, 0)]);
+            var detail = ConcreteMemberDesigner.DetailBeam(m, 1, forces)!;
+            Assert.All(detail.Result.Checks.Where(k => k.Id is "AS_INFERIOR" or "AS_SUPERIOR" or "ESTRIBOS" or "ESPACAMENTO"),
+                k => Assert.True(k.Ok, $"{moment}: {k.Id} {k.Provided:0.00} de {k.Required:0.00}, {detail.Bottom} e {detail.Top}"));
+        }
+    }
+
     // Tabela 13.4: 0,4 mm na classe I, 0,3 nas II e III, 0,2 na IV; o do projeto só vale para baixo.
     [Theory]
     [InlineData("1", null, 0.4)]

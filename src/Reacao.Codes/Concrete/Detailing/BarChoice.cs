@@ -75,10 +75,11 @@ public static class BarChoice
         return index < (count + 1) / 2 ? step * index : axes - step * (count - 1 - index);
     }
 
-    // Uma camada antes de duas; depois a menor área (sobra menor) e, por fim, menos barras; com fewest, estas duas trocam.
+    // Uma camada antes de duas; acima das preferidas, menos camadas (cada uma baixa a altura útil); depois a menor área (sobra menor) e, por fim, menos barras; com fewest, estas duas trocam.
     private static bool Better(ChosenBars a, ChosenBars b, int maxLayers, bool fewest) =>
         (a.Layers <= maxLayers) != (b.Layers <= maxLayers) ? a.Layers <= maxLayers
         : (a.Layers == 1) != (b.Layers == 1) ? a.Layers == 1
+        : a.Layers > maxLayers && a.Layers != b.Layers ? a.Layers < b.Layers
         : fewest && a.Count != b.Count ? a.Count < b.Count
         : Math.Abs(a.Area - b.Area) > 1e-9 ? a.Area < b.Area
         : a.Count < b.Count;

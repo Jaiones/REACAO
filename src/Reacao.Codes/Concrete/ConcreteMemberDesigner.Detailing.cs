@@ -99,6 +99,7 @@ public sealed partial class ConcreteMemberDesigner
         var concrete = new ConcreteDesignParameters(fck);
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         var phiT = stirrups?.Diameter ?? criteria.StirrupDiameter;
+        var autoStirrups = stirrups is null;
         TorsionSteel torsion;
         var c1 = corner ?? cover + phiT + Math.Max(bottom?.Diameter ?? 0.010, top?.Diameter ?? 0) / 2;
         try { torsion = BeamTwist(m.Length, b, h, FlangeOf(m), c1, ultimate.SelectMany(s => s).Max(f => Math.Abs(f.T)), concrete, criteria).Steel; }
@@ -165,13 +166,13 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         // Escolha com d de uma barra de 20 mm e de novo com o centro das barras achadas, até elas cobrirem a As do próprio d.
-        AdoptedBars Choose(SectionForces[] governing, bool low)
+        AdoptedBars Choose(SectionForces[] governing, bool low, double other)
         {
             var vibrator = low ? 0 : criteria.VibratorGap;
             var ms = frequent.Count > 0 ? frequent.Max(f => (low ? 1 : -1) * f.My) : 0;
             AdoptedBars For(double at)
             {
-                var steel = torsion.Face + governing.Max(f => low ? Need(f, low, at, nominal) : Need(f, low, nominal, at));
+                var steel = torsion.Face + governing.Max(f => low ? Need(f, low, at, other) : Need(f, low, other, at));
                 var c = BarChoice.ForArea(steel, b, cover, phiT, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars, vibrator);
                 var edge = cover + phiT + c.Diameter / 2;
                 if (ms > 0 && CrackWidth(c, ms, b, b, h, h - at, edge, concrete) > limit
@@ -246,10 +247,21 @@ public sealed partial class ConcreteMemberDesigner
             var (below, above) = (Governing(true), Governing(false));
             var (autoBottom, autoTop) = (bottom is null, top is null);
             (SectionForces Worst, double U)? oblique = null;
-            bottom ??= Choose(below, true);
+            bottom ??= Choose(below, true, nominal);
             var constructive = new AdoptedBars(2, criteria.HangerDiameter ?? 0.008);
-            top ??= envelope.Min(p => p.MNegative) < -1e-6 || torsion.Face + above.Max(f => Need(f, false, nominal, nominal)) > constructive.Area ? Choose(above, false)
+            top ??= envelope.Min(p => p.MNegative) < -1e-6 || torsion.Face + above.Max(f => Need(f, false, nominal, nominal)) > constructive.Area ? Choose(above, false, Edge(bottom, true))
                 : criteria.HangerDiameter is null ? null : constructive;
+            // As camadas de uma face mudam o braço da outra (compressão embaixo no apoio, em cima no vão): as automáticas sobem até
+            // as duas cobrirem a As com os centros reais.
+            for (var i = 0; i < 6 && (autoBottom || autoTop) && top is not null; i++)
+            {
+                var (low, up) = (autoBottom ? Choose(below, true, Edge(top, false)) : bottom, autoTop && top != constructive ? Choose(above, false, Edge(bottom, true)) : top);
+                (low, up) = (low.Area > bottom.Area ? low : bottom, up.Area > top.Area ? up : top);
+                if (low == bottom && up == top)
+                    break;
+                (bottom, top) = (low, up);
+            }
+
             if (flange is null && all.Max(f => Math.Abs(f.Mz)) > 0.05 * Math.Max(all.Max(f => Math.Abs(f.My)), 1e-9))
                 (bottom, top, oblique) = ForOblique(bottom, top, autoBottom, autoTop) is var o ? (o.Bottom, o.Top, (o.Worst, o.U)) : default;
             var (bottomEdge, topEdge) = (Edge(bottom, true), Edge(top ?? constructive, false));
@@ -258,10 +270,15 @@ public sealed partial class ConcreteMemberDesigner
             var faces = (Start: Math.Max(0, ColumnFace(model, m, m.Start)), End: Math.Max(0, ColumnFace(model, m, m.End)));
             if (faces.Start + faces.End >= m.Length - Math.Max(stirrups.Spacing, 2 * cover))
                 faces = default;
-            var detailed = BeamDetailing.Detail(m.Length, b, h, cover, envelope, bottom, top, stirrups, concrete,
+            BeamDetailingResult Detailed(AdoptedStirrups hoops) => BeamDetailing.Detail(m.Length, b, h, cover, envelope, bottom, top, hoops, concrete,
                     EndSupportOf(model, m, m.Start, forces), EndSupportOf(model, m, m.End, forces), cross.Bottom, cross.Top, criteria.Aggregate, criteria.StrutAngle,
                     // A folga nunca fica menor que dois arredondamentos: as duas pontas ainda se estendem (BeamRebars).
                     criteria.SplitNegatives is { } gap ? Math.Max(gap, 2 * criteria.BarLengthStep) : null, criteria.FullBottomBars, torsion, needs, criteria.MaxLayers, criteria.VibratorGap);
+            var detailed = Detailed(stirrups);
+            // O passo saiu com o d de uma barra de 20 mm; onde o centro real das camadas pede mais estribo, ele fecha até cobrir.
+            if (autoStirrups && detailed.Checks.Where(k => !k.Ok).Select(k => k.Id == "ESTRIBOS" ? stirrups.Spacing * k.Provided / k.Required : k.Id == "ESPACAMENTO" ? k.Required : double.PositiveInfinity)
+                    .DefaultIfEmpty(double.PositiveInfinity).Min() is var closer && closer < stirrups.Spacing && criteria.StirrupSpacing.Round(closer) is var step && step < stirrups.Spacing)
+                detailed = Detailed(stirrups = stirrups with { Spacing = step });
             if (faces != default)
             {
                 // Entre dois pilares, o que sobra nas pontas não passa de um passo: o primeiro estribo fica a até s/2 da face. Na ponta sem pilar ele guarda o cobrimento.
