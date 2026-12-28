@@ -250,6 +250,9 @@
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.twoLegWidth}" Tag="{l:Tr concreteModule.twoLegWidth.note}" IsEnabled="{Binding HasBeamCriteria}">
               <TextBox Text="{Binding TwoLegWidth}" PlaceholderText="{l:Tr concreteModule.byCode}" />
             </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.stirrupSingleBand}" Tag="{l:Tr concreteModule.stirrupSingleBand.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <CheckBox IsChecked="{Binding StirrupSingleBand}" />
+            </HeaderedContentControl>
             <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.bars}" />
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.maxLayers}" Tag="{l:Tr concreteModule.maxLayers.note}" IsEnabled="{Binding HasBeamCriteria}">
               <TextBox Text="{Binding MaxLayers}" PlaceholderText="2" />
@@ -268,6 +271,15 @@
             </HeaderedContentControl>
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.fullBottomBars}" Tag="{l:Tr concreteModule.fullBottomBars.note}" IsEnabled="{Binding HasBeamCriteria}">
               <CheckBox IsChecked="{Binding FullBottomBars}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.hangerDiameter}" Tag="{l:Tr concreteModule.hangerDiameter.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding HangerDiameter}" PlaceholderText="8" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.skinHeight}" Tag="{l:Tr concreteModule.skinHeight.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding SkinHeight}" PlaceholderText="60" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.skinDiameter}" Tag="{l:Tr concreteModule.skinDiameter.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding SkinDiameter}" PlaceholderText="8" />
             </HeaderedContentControl>
           </StackPanel>
         </ScrollViewer>
