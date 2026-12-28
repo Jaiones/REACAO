@@ -110,9 +110,35 @@ public sealed class FoundationsModuleTests : IDisposable
         Assert.Superset(new HashSet<string> { "F1.1", "F1.2", "F1.3", "F1.4" }, list.ToHashSet());
         var memorial = Reacao.Editor.Reports.ProjectMemorial.Build(model, _s.Vm.LastResults!, Reacao.Codes.Memorial.ApostilaLevel.Technical).ToHtml();
         Assert.Contains("F1.4", memorial);
+        // Estribo com os quatro lados e os dois ganchos, no comprimento da lista de ferros.
+        var hoop = bars.Bars.First(b => b.Mark == "F1.4");
+        var around = 2 * ((hoop.Points[1] - hoop.Points[0]).Length + (hoop.Points[2] - hoop.Points[1]).Length) + 2 * hoop.HookLength;
+        Assert.Matches($"F1\\.4</td>\\s*<td[^>]*>[^<]*</td>\\s*<td[^>]*>[^<]*</td>\\s*<td[^>]*>{around.ToString("0.##", _s.L.Culture)}<", memorial);
         Assert.Contains("ao longo dos pilares: 6,00 m", memorial);
         var package = Reacao.Editor.Results.RevitRebars.AddTo(Reacao.Interop.Revit.RevitExchange.Export(model).Package, model, null);
         Assert.Contains(package.Slabs.SelectMany(x => x.Rebars ?? []), r => r.Mark == "F1.4");
+    }
+
+    [Fact]
+    public void Combined_footing_recorded_along_b_keeps_its_place_when_saved_in_the_window()
+    {
+        Open();
+        // Pilares ao longo de X (nós 1 e 4) e a sapata girada de 90°: o lado comprido é o b.
+        var turned = new Foundation(1, FoundationKind.CombinedFooting, [new(1, 0.2, 0.3), new(4, 0.2, 0.3)], 1.2, 6, 0.6, 0.05, 25_000)
+        { SoilPressure = 300, OffsetX = 2.5, Rotation = Math.PI / 2, Bars = [new("a", 0.010, 31, 0.19), new("b", 0.0125, 9, 0.13)] };
+        _s.Vm.Session.OpenJson(Reacao.Core.IO.ModelFile.ToJson(Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document with { Foundations = [turned] })));
+        _s.Vm.RunAnalysisNow();
+        _s.Vm.Interaction.Selection = Reacao.Editor.Editing.SelectionSet.Empty with { Nodes = [1] };
+        Assert.True(_s.Vm.Registry.Run("model.foundations"));
+        var f = _s.Vm.Foundations!;
+        f.SelectedSaved = f.Saved.Single(x => x.Value.Id == 1);
+        Assert.Equal(("6", "1,2", "0,3", "0,2"), (f.A, f.B, f.Ap, f.Bp));
+        Assert.Equal(["9", "31"], f.Bars.Where(b => b.Position is "a" or "b").OrderBy(b => b.Position).Select(b => b.Count));
+        f.CheckCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        f.SaveCommand.Execute(null);
+        var saved = Assert.Single(_s.Vm.Session.Document.Foundations);
+        Assert.Equal((6.0, 1.2, 0.0), (saved.A, saved.B, saved.Rotation));
     }
 
     [Fact]

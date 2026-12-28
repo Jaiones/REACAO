@@ -158,11 +158,11 @@ public sealed partial class ConcreteMemberDesigner
         var phi = bar.Diameter;
         var perLayer = BeamDetailing.PerLayer(phi, width, c, stirrup, aggregate);
         var free = width - 2 * (c + stirrup) - phi;
-        var leg = Math.Min(BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + tail * phi, top - low - 2 * stirrup);
         for (var (left, layer) = (bar.Count, 0); left > 0; left -= perLayer, layer++)
         {
             var n = Math.Min(left, perLayer);
             var z = upper ? top - stirrup - phi / 2 - layer * BeamDetailing.LayerPitch(phi, aggregate) : low + stirrup + phi / 2 + layer * BeamDetailing.LayerPitch(phi, aggregate);
+            var leg = Math.Min(BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + tail * phi, z - low - stirrup);
             var (a, b) = (at(from + phi / 2, n > 1 ? -free / 2 : 0, z), at(to - phi / 2, n > 1 ? -free / 2 : 0, z));
             yield return new RebarPlacement(mark, RebarKind.Longitudinal, phi, hooked ? [a - up * leg, a, b, b - up * leg] : [a, b],
                 0, 0, BeamDetailing.MandrelDiameter(phi), n, n > 1 ? free / (n - 1) : 0, across) { Layer = layer + 1 };
@@ -197,20 +197,22 @@ public sealed partial class ConcreteMemberDesigner
         return (center - dir * (length / 2), dir, length, width, alongA);
     }
 
-    /// <summary>Barras de cima e estribos gravados da sapata associada (<see cref="CombinedPositions"/>), com a marca da posição gravada, como as malhas.</summary>
-    private static IEnumerable<RebarPlacement> CombinedRebars(StructuralModel model, Foundation f, Vector3 center, double stirrup, double aggregate)
+    /// <summary>Barras de cima e estribos gravados da sapata associada (<see cref="CombinedPositions"/>), com a marca da posição gravada, como as malhas.
+    /// <paramref name="mesh"/> vai da base ao topo da malha, sem o estribo: as pernas de cima param nele e descem por dentro das da malha.</summary>
+    private static IEnumerable<RebarPlacement> CombinedRebars(StructuralModel model, Foundation f, Vector3 center, double stirrup, double mesh, double aggregate)
     {
         if (CombinedAxis(model, f, center) is not { } axis || f.Bars is not { } bars)
             yield break;
         var (c, dir, up) = (f.Cover, axis.Direction, new Vector3(0, 0, 1));
         var across = new Vector3(-dir.Y, dir.X, 0);
+        var end = c + bars.Where(b => b.Position.Trim().Equals(axis.AlongA ? "a" : "b", StringComparison.OrdinalIgnoreCase)).Select(b => b.Diameter).DefaultIfEmpty(0).Max();
         Vector3 At(double x, double t, double z) => axis.Start + dir * x + across * t + up * z;
         foreach (var (bar, i) in bars.Select((x, i) => (x, i)))
         {
             var mark = $"F{f.Id}.{i + 1}";
             var position = bar.Position.Trim();
             if (position.Equals(CombinedPositions.Top, StringComparison.OrdinalIgnoreCase))
-                foreach (var placed in Layers(mark, bar, At, c, axis.Length - c, axis.Width, c, stirrup, f.H - c, c, true, true, 8, aggregate, across, up))
+                foreach (var placed in Layers(mark, bar, At, end, axis.Length - end, axis.Width, c, stirrup, f.H - c, mesh, true, true, 8, aggregate, across, up))
                     yield return placed;
             else if (position.Equals(CombinedPositions.Stirrups, StringComparison.OrdinalIgnoreCase) && bar.Spacing is { } most)
             {

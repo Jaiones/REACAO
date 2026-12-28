@@ -365,15 +365,14 @@ public static partial class ProjectMemorial
 
     /// <summary>
     /// Lista de ferros das fundações (<see cref="ConcreteMemberDesigner.FoundationRebars"/>, a mesma do módulo Fundações):
-    /// cada posição com bitola, quantidade e comprimento pela soma dos trechos, e o resumo por bitola (<see cref="BarSchedule"/>).
+    /// cada posição com bitola, quantidade e comprimento (<see cref="ConcreteMemberDesigner.BarLength"/>), e o resumo por bitola (<see cref="BarSchedule"/>).
     /// </summary>
     private static MemorialChapter? FoundationSteel(StructuralModel model, IDesignForces? forces)
     {
         // Uma fundação por vez levava ~10 s no prédio de 8 pavimentos (cada uma verifica todas as combinações); a ordem fica.
         var marks = model.Foundations.OrderBy(f => f.Id).AsParallel().AsOrdered()
             .SelectMany(f => ConcreteMemberDesigner.FoundationRebars(model, f.Id, forces) is not { } rebars ? []
-                : rebars.Bars.Select(b => (Foundation: f.Id, Mark: new BarMark(b.Mark, b.Diameter, b.Count,
-                    b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum()))))
+                : rebars.Bars.Select(b => (Foundation: f.Id, Mark: new BarMark(b.Mark, b.Diameter, Math.Max(1, b.Count), ConcreteMemberDesigner.BarLength(b)))))
             // As esperas vêm uma barra por linha (8 linhas iguais "F1.E 1 × 1,28 m"): mesma posição, bitola e comprimento somam.
             .GroupBy(m => (m.Foundation, m.Mark.Mark, m.Mark.Diameter, Length: Math.Round(m.Mark.Length, 3)))
             .Select(g => (g.Key.Foundation, Mark: g.First().Mark with { Quantity = g.Sum(m => m.Mark.Quantity) }))
