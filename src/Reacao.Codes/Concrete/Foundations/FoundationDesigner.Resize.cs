@@ -160,7 +160,7 @@ public static partial class FoundationDesigner
     }
 
     // Mesmo φ e espaçamento das barras gravadas na nova largura: "a" se distribui ao longo de b e "b" ao longo de a.
-    private static IReadOnlyList<FoundationBars>? Rebar(Foundation f, double a, double b, bool fewer) => f.Bars?.Select(bar =>
+    private static IReadOnlyList<FoundationBars>? Rebar(Foundation f, double a, double b, bool fewer) => f.Bars?.Where(bar => !LeverPositions.IsLever(bar)).Select(bar =>
     {
         var (oldWidth, width) = bar.Position == "a" ? (f.B, b) : (f.A, a);
         var spacing = bar.Spacing ?? (bar.Count > 1 ? (oldWidth - 2 * f.Cover) / (bar.Count - 1) : oldWidth);

@@ -97,7 +97,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Sapata flexível | 22.6.2.3 | erro `SAPATA_FLEXIVEL`: não é dimensionada |
 | Malha gravada | 22.6.4.1.1 | verificado (`ARMADURA_ADOTADA`) |
 | Cobrimento | 7.4.7.2, Tabela 7.2 | verificado (`COBRIMENTO`), pilar sob aterro pendente `COBRIMENTO_PILAR_SOLO` |
-| Divisa, associada, viga alavanca | 22.6 | verificado (`VIGA_ASSOCIADA`); viga alavanca pendente `VIGA_ALAVANCA` |
+| Divisa, associada, viga alavanca | 22.6 | verificado (`VIGA_ASSOCIADA`, `VIGA_ALAVANCA_SECAO` e `VIGA_ALAVANCA_BARRAS`; sem seção ou barras gravadas, pendente `VIGA_ALAVANCA`) |
 | Arrancamento dos chumbadores (cone) | ACI 318-19 17.6.2 | frente Ligações |
 
 ## Bloco sobre estacas

@@ -118,16 +118,20 @@ public static class AssociatedFootings
     }
 
     /// <summary>
-    /// Viga alavanca da sapata de divisa com a seção dada (bw × h): armadura de cima para Md (tração em cima, 17.2.2),
-    /// estribos pelo modelo I para Vd (17.4.2.2) e a verificação das bielas; seção que pede armadura de compressão não atende. Esforços de cálculo da verificação da
-    /// fundação (Md,viga e Vd,viga, ou o aviso VIGA_ALAVANCA). Unidades kN, m; áreas em m² e m²/m.
+    /// Esforços da viga alavanca com a reação R1 distribuída no comprimento da sapata e a carga do pilar na
+    /// largura dele (Bastos, "Sapatas de fundação", UNESP, 2023, 1.10.1): cortante na face de dentro do pilar, onde é maior,
+    /// cortante da sapata ao pilar interno (ΔN) e o maior momento, com tração em cima, onde a cortante se anula.
     /// </summary>
-    public static (double As, double AswPerS, double VRd2, bool Ok) LeverBeam(double md, double vd, double bw, double h, double cover,
-        ConcreteDesignParameters concrete, double stirrup = 0.005)
+    /// <param name="m">Momento do pilar no plano da viga, em valor absoluto: soma no momento e tira reação de baixo do pilar.</param>
+    /// <returns>Cortantes e momento (kN, kN·m) e a distância X da borda na divisa à seção do momento máximo.</returns>
+    public static (double EdgeShear, double SpanShear, double Moment, double X) LeverForces(double n1, double m, double span, double length, double columnSide, double gap)
     {
-        var d = h - cover - stirrup - 0.01;
-        var flexure = Beams.RectangularBeamFlexure.Design(bw, h, d, cover + stirrup + 0.01, md, concrete);
-        var shear = Beams.BeamShear.ModelI(bw, d, Math.Abs(vd), concrete);
-        return (flexure.As, shear.AswPerS, shear.VRd2, !flexure.ExceedsMaximum && !flexure.DoubleReinforced && shear.CrushingOk);
+        var axis = gap + columnSide / 2;
+        var e = length / 2 - axis;
+        if (!(n1 > 0 && m >= 0 && columnSide > 0 && gap >= 0 && length >= gap + columnSide && e < span))
+            throw new ArgumentException("Exige N1 maior que zero, a ≥ lado + folga e a excentricidade menor que o vão da viga alavanca.");
+        var (most, least) = ((n1 * span + m) / (span - e), (n1 * span - m) / (span - e));
+        var x = Math.Clamp(n1 * length / most, gap + columnSide, length);
+        return (Math.Max(n1 - least / length * (gap + columnSide), most - n1), most - n1, n1 * (x - axis) - most / length * x * x / 2 + m, x);
     }
 }
