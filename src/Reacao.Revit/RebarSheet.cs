@@ -168,14 +168,15 @@ internal static class RebarSheet
     /// Desdobra na planta uma barra de pé. O Revit a deita na direção em que ela corre, com o que sobe à esquerda; aqui essa direção
     /// vira <paramref name="along"/>.
     /// </summary>
-    internal static void BendAlong(Document doc, View view, Rebar rebar, RebarBendingDetailType type, XYZ at, XYZ along, List<string> warnings) =>
+    /// <param name="index">Barra do conjunto: o Revit só desdobra a que aparece na vista.</param>
+    internal static void BendAlong(Document doc, View view, Rebar rebar, RebarBendingDetailType type, XYZ at, XYZ along, List<string> warnings, int index = 0) =>
         Try(warnings, $"Detalhe de dobra de {MarkOf(rebar)}", () =>
         {
             var axis = Axis(rebar);
             var runs = axis[^1] - axis[0];
             runs = (runs - view.ViewDirection * runs.DotProduct(view.ViewDirection)).Normalize();
             var angle = Math.Atan2(view.ViewDirection.DotProduct(runs.CrossProduct(along)), runs.DotProduct(along));
-            RebarBendingDetail.Create(doc, view.Id, rebar.Id, 0, type, at, Math.Abs(angle) < 1e-6 ? 0 : angle);
+            RebarBendingDetail.Create(doc, view.Id, rebar.Id, index, type, at, Math.Abs(angle) < 1e-6 ? 0 : angle);
         });
 
     /// <summary>Etiqueta da posição numa barra só, sem linha de chamada se não for pedida: em várias o Revit não soma e mostra "varia" por décimos de milímetro. O total está na tabela.</summary>

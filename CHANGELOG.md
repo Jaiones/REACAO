@@ -180,6 +180,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Corrigido: abrir outro projeto, fechar a tela ou editar o modelo no meio do cálculo, da verificação, do memorial, do vento dinâmico ou dos elementos finitos da ligação deixava números antigos na tela (cores do projeto anterior no 3D, verificações de dois cálculos misturadas, memorial do modelo antigo gravado sem aviso).
 - Corrigido: com desaprumo ligado, o cálculo parava com "arquivo danificado" quando uma barra inclinada que encurta tinha carga até a ponta (o exemplo completo em P-Delta depois de gerar as ligações).
 - Verificar as ligações rígidas pelos elementos finitos ficou mais rápido (prédio de aço com 382 ligações: de 129 s para 99 s), com os mesmos resultados.
+- Calcular com P-Delta ficou mais de duas vezes mais rápido em casas e prédios com lajes e muitas combinações (casa de dois pavimentos com 446 combinações: de 42 para 17 s), com os mesmos resultados. Pelo Visual Studio em Debug, de 129 para 17 s.
 - Gerar e verificar as ligações do galpão ficou um terço mais rápido (8,5 para 5,6 s e 16,2 para 10,4 s), com o mesmo relatório: o contato entre as chapas é achado com uma fatoração em vez de cinco.
 - Gerar as ligações do prédio de aço em 9 s, com o mesmo resultado: a conferência da solda do pilar na placa de base tinha levado de 13 para 29 s, porque procurava o perfil em todos os catálogos a cada combinação; e as bases são dimensionadas em paralelo.
 - Verificar as barras de aço de um galpão com ponte rolante (12 mil combinações) caiu de 76 para 44 s, e calcular, de 56 para 49 s, com os mesmos aproveitamentos: os pavimentos e pórticos são achados uma vez para todas as combinações, a trilha de cálculo é montada só para a pior seção e o engastamento das cargas é somado do de cada caso.
@@ -259,19 +260,20 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Configurações do concreto, aba Detalhamento: espaçamento em múltiplos, mínimo e máximo (estribos de vigas e de pilares e malha das lajes), camadas de barras nas vigas e taxa máxima de armadura do projeto em vigas e pilares. Em branco, tudo sai como antes.
 - O espaço entre barras de vigas, pilares e fundações usa o agregado do critério (NBR 6118, 18.3.2.2 e 18.4.2.2). Antes usava sempre 19 mm: quem adota agregado maior deve gerar as armaduras de novo.
 - Flecha das lajes com a fissuração trecho a trecho, nas duas direções e nas duas faces (numa laje publicada, 6,2 cm contra 5,0 medidos na obra; antes, 10,4). Nas configurações: limite de flecha total e depois da parede das lajes, idade média da carga na flecha de vigas e lajes, e a opção de voltar à seção mais fissurada na laje inteira.
-- Fator da rigidez à torção das lajes, de 0 a 1, em Concreto > Configurações > Análise (formato 55; padrão 1, sem mudança nos projetos antigos).
-- Concreto (fck) de vigas, pilares e lajes e cobrimento de vigas e pilares por pavimento, em Concreto > Configurações > Pavimentos.
-- Contraflecha de vigas e lajes descontada da flecha total, até ℓ/350, e fator da fluência (αf) digitado, em Concreto > Configurações > Dimensionamento.
-- Fatores da não linearidade física aproximada (15.7.3) editáveis para vigas, pilares e lajes, em Concreto > Configurações > Análise. O memorial diz os usados e avisa quando passam do que a norma aceita.
-- Laje apoiada nas vigas sem continuidade, para todas em Concreto > Configurações > Análise ou por laje nas propriedades (formato 56; padrão contínua, sem mudança nos projetos antigos).
-- Cortante e torção das vigas pelo modelo de cálculo II (NBR 6118, 17.4.2.3), com o ângulo da biela de 30° a 45°, em Concreto > Configurações > Dimensionamento. Vazio segue o modelo I.
-- Redistribuição do momento negativo das vigas contínuas nos pilares internos (NBR 6118, 14.6.4.3), com δ de 0,75 a 1, em Concreto > Configurações > Dimensionamento. Vazio segue a análise elástica.
-- Situação de incêndio (NBR 15200:2012) em vigas, pilares e lajes de concreto, com o tempo requerido de 30 a 180 min em Concreto > Configurações > Dimensionamento. Vem desligada; o que o método não cobre sai como não verificado (docs/limitacoes.md).
-- Vibração do piso (NBR 6118, 23.3): frequência natural das lajes com as vigas contra 1,2 vez a crítica do uso, digitada em Concreto > Configurações > Dimensionamento. Vem desligada.
-- Detalhamento das vigas de concreto: separar em duas a barra negativa pedida nos dois apoios, a partir de uma folga; barras de baixo sem corte; comprimento arredondado para um múltiplo. Em Concreto > Configurações > Detalhamento, desligados por padrão.
-- Laje que atende à flecha ganha um aviso, na tela e no memorial, quando passaria do limite se fissurasse com 2/3 do momento de fissuração. Essa fração também é critério, em Concreto > Configurações > Dimensionamento; vazio segue a NBR 6118.
+- Fator da rigidez à torção das lajes, de 0 a 1, em Configurações do concreto > Análise (formato 55; padrão 1, sem mudança nos projetos antigos).
+- Concreto (fck) de vigas, pilares e lajes e cobrimento de vigas e pilares por pavimento, em Configurações do concreto > Pavimentos.
+- Contraflecha de vigas e lajes descontada da flecha total, até ℓ/350, e fator da fluência (αf) digitado, em Configurações do concreto > Flecha e vibração.
+- Fatores da não linearidade física aproximada (15.7.3) editáveis para vigas, pilares e lajes, em Configurações do concreto > Análise. O memorial diz os usados e avisa quando passam do que a norma aceita.
+- Laje apoiada nas vigas sem continuidade, para todas em Configurações do concreto > Análise ou por laje nas propriedades (formato 56; padrão contínua, sem mudança nos projetos antigos).
+- Cortante e torção das vigas pelo modelo de cálculo II (NBR 6118, 17.4.2.3), com o ângulo da biela de 30° a 45°, em Configurações do concreto > Dimensionamento. Vazio segue o modelo I.
+- Redistribuição do momento negativo das vigas contínuas nos pilares internos (NBR 6118, 14.6.4.3), com δ de 0,75 a 1, em Configurações do concreto > Flexão, cortante e taxas. Vazio segue a análise elástica.
+- Situação de incêndio (NBR 15200:2012) em vigas, pilares e lajes de concreto, com o tempo requerido de 30 a 180 min em Configurações do concreto > Incêndio. Vem desligada; o que o método não cobre sai como não verificado (docs/limitacoes.md).
+- Vibração do piso (NBR 6118, 23.3): frequência natural das lajes com as vigas contra 1,2 vez a crítica do uso, digitada em Configurações do concreto > Flecha e vibração. Vem desligada.
+- Detalhamento das vigas de concreto: separar em duas a barra negativa pedida nos dois apoios, a partir de uma folga; barras de baixo sem corte; comprimento arredondado para um múltiplo. Em Configurações do concreto > Detalhamento, desligados por padrão.
+- Laje que atende à flecha ganha um aviso, na tela e no memorial, quando passaria do limite se fissurasse com 2/3 do momento de fissuração. Essa fração também é critério, em Configurações do concreto > Flecha e vibração; vazio segue a NBR 6118.
 - Muro de arrimo: fatores mínimos ao tombamento e ao deslizamento digitados na tela (padrão 2,0 e 1,5).
-- Concreto > Configurações > Detalhamento: comprimento comercial da barra (padrão 12 m) e alcance mínimo dos negativos das lajes (padrão 0,25 e 0,20 do vão).
+- Configurações do concreto > Detalhamento: comprimento comercial da barra (padrão 12 m) e alcance mínimo dos negativos das lajes (padrão 0,25 e 0,20 do vão).
+- Configurações do concreto em janela própria, fora da janela onde se editam vigas, pilares e lajes: análise, dimensionamento e detalhamento por tipo de peça, com a explicação e o item da norma ao lado de cada campo. Entraram nela o nó de viga e pilar, o efeito construtivo, o aumento da tensão do solo com vento e a biela do bloco sobre estacas.
 - As barras sugeridas na folha da barra, na verificação de concreto e nas fundações seguem o agregado do critério; as duas primeiras, também o estribo, as bitolas e as camadas. Antes usavam os valores padrão.
 
 ### Assistente de IA

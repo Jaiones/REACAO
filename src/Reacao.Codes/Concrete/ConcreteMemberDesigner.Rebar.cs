@@ -847,13 +847,13 @@ public sealed partial class ConcreteMemberDesigner
         return new MemberRebars(memberId, c, list);
     }
 
-    // Do nó à face do pilar dele ao longo da viga (0 sem pilar), também no apoio que a viga vizinha continua.
-    private static double ColumnFace(StructuralModel model, Member m, Node node)
+    // Do nó à face do pilar dele ao longo da viga (0 sem pilar), também no apoio que a viga vizinha continua; outside = a face do outro lado do nó.
+    private static double ColumnFace(StructuralModel model, Member m, Node node, bool outside = false)
     {
         if (model.Members.FirstOrDefault(o => (o.Start == node || o.End == node) && IsConcrete(o.Material)
                 && model.EffectiveDesign(o).Role == MemberRole.Column && o.Section.Bounds is not null) is not { } column)
             return 0;
-        var into = (node == m.Start ? m.EndPoint - m.StartPoint : m.StartPoint - m.EndPoint).Normalized();
+        var into = (node == m.Start != outside ? m.EndPoint - m.StartPoint : m.StartPoint - m.EndPoint).Normalized();
         var (axes, r, (offStart, offEnd)) = (column.LocalAxes(), column.Section.Bounds!, AxisOffsets(column));
         return (Math.Abs(Vector3.Dot(into, new(axes[1, 0], axes[1, 1], axes[1, 2]))) * (r.YMax - r.YMin)
             + Math.Abs(Vector3.Dot(into, new(axes[2, 0], axes[2, 1], axes[2, 2]))) * (r.ZMax - r.ZMin)) / 2

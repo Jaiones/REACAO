@@ -13,9 +13,19 @@ namespace Reacao.Editor.Tests;
 /// </summary>
 public sealed class ConstructionSequenceRunTests
 {
-    private static ResultSet Run(bool sequence, bool permanent = true, bool pDelta = false)
+    private static ResultSet Run(bool sequence, bool permanent = true, bool pDelta = false, double middle = 0)
     {
         var model = LargeCombinationTimingTests.Building(n: 3, floors: 4);
+        // Vigas carregadas e pilar do meio com mais carga: ele encurta mais que os vizinhos e alivia as vigas que apoia.
+        if (middle > 0)
+        {
+            var g = model.LoadCases.Single(c => c.Name == "G");
+            foreach (var node in model.Nodes.Where(x => x is { X: 6, Y: 6, Z: > 0 }).ToList())
+                g.Add(new NodalLoad(node, Fz: -middle));
+            foreach (var beam in model.Members.Where(m => m.Start.Z == m.End.Z).ToList())
+                g.Add(new MemberDistributedLoad(beam, LoadDirection.GlobalZ, -10, -10));
+        }
+
         model.Analysis = model.Analysis with { PDelta = model.Analysis.PDelta with { Enabled = pDelta } };
         if (permanent)
             model.LoadCases.Single(c => c.Name == "G").Nature = LoadNature.Permanent;
@@ -83,11 +93,15 @@ public sealed class ConstructionSequenceRunTests
         var (l, p) = (State(linear, "ELU G+Q").InternalForcesAt(beam, 0).My, a.InternalForcesAt(beam, 0).My);
         Assert.Equal(l, p, 0.03 * Math.Abs(l) + 0.05);
         Assert.DoesNotContain(staged.Messages, m => m.Code == "EFEITO_CONSTRUTIVO_SO_LINEAR");
-        // Sem o efeito, alguma viga saía com momento menor: por isso o aviso ao abrir (correção 90).
+        // Sem o efeito, alguma viga saía com momento menor: por isso o aviso ao abrir (correção 90). Com a mesma carga em todos
+        // os pilares as vigas não dobram, e a razão era de arredondamentos (1e-14 kN·m): aqui o pilar do meio leva mais.
+        (staged, a, b) = (Run(true, pDelta: true, middle: 200), null!, State(Run(false, pDelta: true, middle: 200), "ELU G+Q"));
+        a = State(staged, "ELU G+Q");
         double Moment(IResultState s, int id) => Math.Abs(s.InternalForcesAt(id, 0).My);
         var beams = staged.Model!.Members.Where(m => Math.Abs(m.StartPoint.Z - m.EndPoint.Z) < 1e-6).ToList();
         var largest = beams.Max(m => Moment(b, m.Id));
         var ratio = beams.Where(m => Moment(b, m.Id) > 0.3 * largest).Max(m => Moment(a, m.Id) / Moment(b, m.Id));
+        Assert.True(largest > 1, $"{largest:F3}");
         Assert.True(ratio > 1.05, $"{ratio:F3}; maior {largest:F3}; {string.Join(' ', beams.Select(m => $"{m.StartPoint.Z:F0}:{Moment(b, m.Id):F2}/{Moment(a, m.Id):F2}"))}");
     }
 }

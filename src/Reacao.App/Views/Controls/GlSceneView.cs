@@ -143,7 +143,7 @@ public sealed class GlSceneView : OpenGlControlBase
         var bounds = mesh.Bounds;
         AddGrid(lines, frame, ref bounds);
         AddUnderlay(lines, frame, ref bounds);
-        AddUnderlayFaces(fills, frame, mesh.Origin, ref bounds);
+        AddUnderlayFaces(g, frame, mesh.Origin, ref bounds);
         AddMemberLines(lines, vm, frame, mesh);
         AddPlates(lines, fills, vm, frame, mesh.Origin);
 
@@ -256,15 +256,39 @@ public sealed class GlSceneView : OpenGlControlBase
         }
     }
 
-    /// <summary>IFC de fundo no 3D: faces transparentes na cor da classe, recortadas em triângulos pelo plano de cada uma.</summary>
-    private static void AddUnderlayFaces(List<uint> fills, Frame f, Vec3 origin, ref Bounds3 bounds)
+    private (object? Faces, double Opacity, Vec3 Origin) _facesKey;
+    private uint[] _faceFills = [];
+    private Bounds3? _faceBounds;
+
+    /// <summary>
+    /// IFC de fundo no 3D: os triângulos só se refazem quando as faces, a opacidade ou a origem mudam, e vão à placa de vídeo
+    /// uma vez (girar a vista não refaz nada; antes eram refeitos e reenviados a cada quadro).
+    /// </summary>
+    private void AddUnderlayFaces(GlRenderer g, Frame f, Vec3 origin, ref Bounds3 bounds)
     {
-        var g = f.Options.Underlay;
-        if (g.Faces.Count == 0 || !(g.FaceOpacity > 0))
-            return;
-        var alpha = (byte)Math.Round(Math.Clamp(g.FaceOpacity, 0, 1) * 255);
+        var u = f.Options.Underlay;
+        var key = ((object?)u.Faces, u.FaceOpacity, origin);
+        if (!key.Equals(_facesKey))
+        {
+            _facesKey = key;
+            (_faceFills, _faceBounds) = FaceFills(u.Faces, u.FaceOpacity, origin);
+        }
+
+        g.SetBackground(_faceFills);
+        if (_faceBounds is { } b)
+            bounds = bounds.Include(b.Min).Include(b.Max);
+    }
+
+    /// <summary>Faces transparentes na cor da classe, em triângulos pelo plano de cada uma (posição, normal, cor), e a caixa delas.</summary>
+    public static (uint[] Fills, Bounds3? Bounds) FaceFills(IReadOnlyList<UnderlayFace> faces, double opacity, Vec3 origin)
+    {
+        if (faces.Count == 0 || !(opacity > 0))
+            return ([], null);
+        var alpha = (byte)Math.Round(Math.Clamp(opacity, 0, 1) * 255);
         static uint F(double v) => BitConverter.SingleToUInt32Bits((float)v);
-        foreach (var face in g.Faces)
+        var fills = new List<uint>();
+        Bounds3? bounds = null;
+        foreach (var face in faces)
         {
             var c = face.Points;
             // Normal de Newell (vale para contorno côncavo); face degenerada fica de fora.
@@ -274,19 +298,29 @@ public sealed class GlSceneView : OpenGlControlBase
             if (n.Length < 1e-12)
                 continue;
             n = n.Normalized();
-            var u = (c[1] - c[0]).Length > 1e-12 ? (c[1] - c[0]).Normalized() : Vec3.Cross(n, new Vec3(0, 0, 1)).Normalized();
-            var w = Vec3.Cross(n, u);
-            var (flat, triangles) = Triangulator.Triangulate(c.Select(v => (Vec3.Dot(v - c[0], u), Vec3.Dot(v - c[0], w))).ToList(), []);
             var color = Pack(Color.FromArgb(alpha, (byte)(face.Color >> 16), (byte)(face.Color >> 8), (byte)face.Color));
-            foreach (var k in triangles)
+            IEnumerable<Vec3> corners;
+            if (c.Count == 3)
+                corners = c; // malha de triângulos (a maior parte de móveis e vidros): direto, sem recorte
+            else
             {
-                var q = c[0] + u * flat[k].U + w * flat[k].V - origin;
+                var e = (c[1] - c[0]).Length > 1e-12 ? (c[1] - c[0]).Normalized() : Vec3.Cross(n, new Vec3(0, 0, 1)).Normalized();
+                var w = Vec3.Cross(n, e);
+                var (flat, triangles) = Triangulator.Triangulate(c.Select(v => (Vec3.Dot(v - c[0], e), Vec3.Dot(v - c[0], w))).ToList(), []);
+                corners = triangles.Select(k => c[0] + e * flat[k].U + w * flat[k].V);
+            }
+
+            foreach (var p in corners)
+            {
+                var q = p - origin;
                 fills.AddRange([F(q.X), F(q.Y), F(q.Z), F(n.X), F(n.Y), F(n.Z), color]);
             }
 
             foreach (var p in c)
-                bounds = bounds.Include(p);
+                bounds = bounds is { } b ? b.Include(p) : new Bounds3(p, p);
         }
+
+        return ([.. fills], bounds);
     }
 
     /// <summary>Barras em linha (sem perfil), tirantes tracejados e fantasmas, com a profundidade certa.</summary>

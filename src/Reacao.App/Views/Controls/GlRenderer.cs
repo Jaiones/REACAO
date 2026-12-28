@@ -99,6 +99,9 @@ internal sealed class GlRenderer : IDisposable
     private readonly int _lineVbo;
     private readonly int _fillVao;
     private readonly int _fillVbo;
+    private readonly int _backVao;
+    private readonly int _backVbo;
+    private uint[]? _back;
     private readonly int _cornerVbo;
 
     private int _msFbo;
@@ -146,6 +149,15 @@ internal sealed class GlRenderer : IDisposable
         _fillVao = gl.GenVertexArray();
         gl.BindVertexArray(_fillVao);
         gl.BindBuffer(ARRAY_BUFFER, _fillVbo);
+        Attrib(0, 3, FLOAT, false, 28, 0);
+        Attrib(1, 3, FLOAT, false, 28, 12);
+        Attrib(2, 4, UNSIGNED_BYTE, true, 28, 24);
+
+        // Fundo transparente (IFC de arquitetura): mesmo formato das lajes, mas enviado só quando muda.
+        _backVbo = gl.GenBuffer();
+        _backVao = gl.GenVertexArray();
+        gl.BindVertexArray(_backVao);
+        gl.BindBuffer(ARRAY_BUFFER, _backVbo);
         Attrib(0, 3, FLOAT, false, 28, 0);
         Attrib(1, 3, FLOAT, false, 28, 12);
         Attrib(2, 4, UNSIGNED_BYTE, true, 28, 24);
@@ -299,6 +311,16 @@ internal sealed class GlRenderer : IDisposable
         (_msFbo, _msColor, _msDepth, _msSize) = (0, 0, 0, default);
     }
 
+    /// <summary>Triângulos do fundo transparente; reenvia à placa só quando o vetor é outro.</summary>
+    public void SetBackground(uint[] data)
+    {
+        if (ReferenceEquals(data, _back))
+            return;
+        _back = data;
+        if (data.Length > 0)
+            Upload(_backVbo, data, STATIC_DRAW);
+    }
+
     public void Render(int fb, int w, int h, float scaling, float[] mvp, Vec3 light, Color canvas, Color edge, LineBatch lines,
         List<uint> fills, Vec3 origin)
     {
@@ -376,6 +398,13 @@ internal sealed class GlRenderer : IDisposable
             gl.DrawArrays(TRIANGLES, 0, vertices);
         }
 
+        if (_back is { Length: > 0 } back)
+        {
+            gl.Uniform1i(pass, 2);
+            gl.BindVertexArray(_backVao);
+            gl.DrawArrays(TRIANGLES, 0, back.Length / 7);
+        }
+
         if (fills.Count > 0)
         {
             Upload(_fillVbo, fills.ToArray(), STREAM_DRAW);
@@ -402,9 +431,9 @@ internal sealed class GlRenderer : IDisposable
     public void Dispose()
     {
         DeleteTarget();
-        foreach (var b in new[] { _meshVbo, _colorVbo, _edgeVbo, _lineVbo, _fillVbo, _cornerVbo })
+        foreach (var b in new[] { _meshVbo, _colorVbo, _edgeVbo, _lineVbo, _fillVbo, _backVbo, _cornerVbo })
             _gl.DeleteBuffer(b);
-        foreach (var a in new[] { _meshVao, _edgeVao, _lineVao, _fillVao })
+        foreach (var a in new[] { _meshVao, _edgeVao, _lineVao, _fillVao, _backVao })
             _gl.DeleteVertexArray(a);
         _gl.DeleteProgram(_litProgram);
         _gl.DeleteProgram(_lineProgram);

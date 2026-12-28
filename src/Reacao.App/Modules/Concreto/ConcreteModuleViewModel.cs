@@ -132,7 +132,7 @@ public sealed partial class LevelRow : ObservableObject
 /// <summary>
 /// Módulo Concreto em janela própria (molde da ADR 0100), no jeito do Eberick: a aba Elemento mostra a seção da viga ou
 /// do pilar com os esforços, deixa editar as armaduras adotadas e traz os cortes, as dobras, os estribos e a lista de
-/// ferros (<see cref="ConcreteMemberDesigner.DetailBeam"/>); a aba Configurações guarda as opções do concreto separadas
+/// ferros (<see cref="ConcreteMemberDesigner.DetailBeam"/>); a janela de configurações (<see cref="ConcreteSettingsWindow"/>) guarda as opções do concreto separadas
 /// das do aço (análise, dimensionamento, detalhamento e biblioteca de bitolas) em todos os critérios de concreto.
 /// As armaduras editadas ficam na sessão (o arquivo ainda não as guarda).
 /// </summary>
@@ -216,11 +216,22 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _columnStiffness = "";
     [ObservableProperty] private string _slabStiffness = "";
     [ObservableProperty] private bool _reducedTorsion;
+    [ObservableProperty] private bool _rigidJoints;
+    [ObservableProperty] private bool _flexibleWideColumns;
+    [ObservableProperty] private bool _constructionSequence;
+    [ObservableProperty] private string _windSoil = "";
+    [ObservableProperty] private bool _pileStrut;
     [ObservableProperty] private bool _imperfection;
     [ObservableProperty] private int _imperfectionDirection;
     [ObservableProperty] private string _settingsMessage = "";
     [ObservableProperty] private string _criteriaText = "";
     [ObservableProperty] private bool _canLink;
+
+    /// <summary>Abre a janela das configurações do concreto.</summary>
+    public Action? OpenSettings { get; set; }
+
+    [RelayCommand]
+    private void ShowSettings() => OpenSettings?.Invoke();
 
     public ObservableCollection<LibraryRow> LibraryRows { get; } = [];
 
@@ -275,6 +286,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         SlabCriticalSection = V(ConcreteCriteriaKeys.SlabCriticalSection) == "true";
         FixedCreep = V(ConcreteCriteriaKeys.FixedCreep) ?? "";
         FireMinutes = V(ConcreteCriteriaKeys.FireMinutes) ?? "";
+        (WindSoil, PileStrut) = (V(ConcreteCriteriaKeys.WindSoilIncrease) ?? "", V(ConcreteCriteriaKeys.PileStrutSpread) == "true");
         FloorFrequency = V(ConcreteCriteriaKeys.FloorFrequency) ?? "";
         SlabCrackingMoment = V(ConcreteCriteriaKeys.SlabCrackingMoment) ?? "";
         Redistribution = ByRole(ConcreteCriteriaKeys.Redistribution, columns: false) ?? "";
@@ -304,6 +316,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             LevelRows.Add(new LevelRow(level, _document, _l));
 
         PDelta = _document.Analysis.PDelta.Enabled;
+        (RigidJoints, FlexibleWideColumns, ConstructionSequence) = (_document.Analysis.RigidJoints, _document.Analysis.FlexibleWideColumns, _document.Analysis.ConstructionSequence);
         var stiffness = ConcreteSettingsEdits.Stiffness(_document);
         PhysicalNonlinearity = stiffness is not null;
         var standard = new ConcreteStiffness();
@@ -372,6 +385,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.SlabCriticalSection] = SlabCriticalSection ? "true" : null,
             [ConcreteCriteriaKeys.FixedCreep] = Text(Read(FixedCreep)),
             [ConcreteCriteriaKeys.FireMinutes] = Text(Read(FireMinutes)),
+            [ConcreteCriteriaKeys.WindSoilIncrease] = Text(Read(WindSoil)),
+            [ConcreteCriteriaKeys.PileStrutSpread] = PileStrut ? "true" : null,
             [ConcreteCriteriaKeys.FloorFrequency] = Text(Read(FloorFrequency)),
             [ConcreteCriteriaKeys.SlabCrackingMoment] = Text(Read(SlabCrackingMoment)),
             [ConcreteCriteriaKeys.SlabCamber] = SlabCamber ? "true" : null,
@@ -453,6 +468,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         var (pDelta, nonlinearity, torsion, newDeflection, newWall, imperfection, direction, ratio) =
             (PDelta, PhysicalNonlinearity, ReducedTorsion, Deflection != _loadedDeflection.Total, WallDeflection != _loadedDeflection.Wall, Imperfection, ImperfectionDirection, Math.Round(ImperfectionRatio()));
         var (loaded, loadedImperfection) = (_loadedValues, _loadedImperfection);
+        var (rigid, flexible, sequence) = (RigidJoints, FlexibleWideColumns, ConstructionSequence);
         var hinge = SlabHinged == _loadedHinged ? null : SlabHinged;
         var newStiffness = (PhysicalNonlinearity, BeamStiffness, ColumnStiffness, SlabStiffness) != _loadedStiffness && (nonlinearity || _loadedStiffness.On);
         static Dictionary<string, string?> Changed(Dictionary<string, string?> now, Dictionary<string, string?> before) =>
@@ -475,6 +491,10 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             _run(ConcreteSettingsEdits.SetBeamDeflection(wall, afterWall: true));
         if (pDelta != _document.Analysis.PDelta.Enabled)
             _run(CriteriaEdits.SetPDelta(enabled: pDelta));
+        if ((rigid, flexible) != (_document.Analysis.RigidJoints, _document.Analysis.FlexibleWideColumns))
+            _run(CriteriaEdits.SetBeamColumnJoints(rigid, flexible));
+        if (sequence != _document.Analysis.ConstructionSequence)
+            _run(CriteriaEdits.SetConstructionSequence(sequence));
         if (newStiffness)
             _run(ConcreteSettingsEdits.SetPhysicalNonlinearity(nonlinearity, stiffness));
         if (torsion != ConcreteSettingsEdits.HasReducedBeamTorsion(_document))
@@ -505,7 +525,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     /// <summary>Faixas de estribo pelo cortante (estribo automático); nulo com o estribo editado, que vale na viga toda.</summary>
     [ObservableProperty] private IReadOnlyList<(double From, double To, double Spacing)>? _stirrupBands;
 
-    /// <summary>Camadas de cada posição (1 junto à face), das barras que vão ao Revit; nulo quando não casam com o detalhamento da tela.</summary>
+    /// <summary>Camadas de cada posição (1 junto à face), das barras que vão ao Revit.</summary>
     [ObservableProperty] private IReadOnlyDictionary<string, IReadOnlyList<int>>? _barLayers;
 
     /// <summary>Pilar: seção e barras para o desenho (8 barras iguais da verificação), sem edição por enquanto.</summary>
@@ -610,6 +630,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         ColumnSection = null;
         ForcesText = StirrupText = TotalText = "";
         IsBeam = SelectedMember is { IsColumn: false };
+        ClearCharts();
         if (SelectedMember is not { } item)
             return;
         var set = _results();
@@ -640,12 +661,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         StirrupBands = saved?.Stirrups is null && System.Text.RegularExpressions.Regex.Match(member.Material.Name, @"^C(\d{2})\b") is { Success: true } fck
             ? ConcreteMemberDesigner.StirrupBands(detail, member.Length, new ConcreteDesignParameters(double.Parse(fck.Groups[1].Value, CultureInfo.InvariantCulture)))
             : null;
-        // Camadas pelo mesmo arranjo da saída para o Revit, só se as posições e quantidades forem as da tela.
-        var layers = ConcreteMemberDesigner.BeamRebars(model, item.Id, forces)?.Bars.Where(b => b.Layer > 0).GroupBy(b => b.Mark)
-            .ToDictionary(g => g.Key, g => (Count: g.Sum(b => b.Count), Layers: (IReadOnlyList<int>)[.. g.Select(b => b.Layer).Distinct().Order()]));
-        BarLayers = layers is not null && detail.Result.Bars.All(b => layers.TryGetValue(b.Mark, out var l) && l.Count == b.Quantity)
-            ? layers.ToDictionary(kv => kv.Key, kv => kv.Value.Layers)
-            : null;
+        BarLayers = ConcreteMemberDesigner.BeamRebars(model, item.Id, forces)?.Bars.Where(b => b.Layer > 0).GroupBy(b => b.Mark)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<int>)[.. g.Select(b => b.Layer).Distinct().Order()]);
+        ShowSteel(model, item.Id, detail, forces, saved);
         Detail = detail;
         string Num(double v, string f = "0.##") => v.ToString(f, _l.Culture);
         BottomCount = detail.Bottom.Count.ToString(CultureInfo.InvariantCulture);
@@ -670,7 +688,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             Checks.Add(new DetailingRow(_l["concreteModule.spacing.title"], "18.3.2.2", $"{Num(spacing.Max(i => i.Required) * 1000, "0.#")} mm",
                 $"{Num(spacing.Min(i => i.Clear) * 1000, "0.#")} mm", false));
 
-        foreach (var b in detail.Result.Bars)
+        // As barras no lugar que vão para o Revit: na viga contínua elas seguem pelo apoio, e as do vão isolado parariam nele.
+        foreach (var b in Steel?.Bars ?? detail.Result.Bars)
         {
             var hooks = (b.HookStart, b.HookEnd) switch
             {
@@ -720,6 +739,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         StirrupDiameter = Num(stirrups.Diameter * 1000, "0.#");
         StirrupSpacing = Num(stirrups.Spacing * 100, "0.#");
         StirrupText = _l.Format("concreteModule.column.bars", bars.ToString(), Num(detail.RequiredArea * 1e4), stirrups.ToString());
+        ShowInteraction(model, id, detail, saved?.Longitudinal is not null);
         ColumnSection = (detail.Width, detail.Height, detail.Cover, bars.Count, bars.Diameter, detail.Circle);
         foreach (var c in detail.Checks)
         {
