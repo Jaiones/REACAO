@@ -104,7 +104,7 @@ public static partial class LoadTableCsv
                 Row("pano", l.Panel, Direction(l.Direction), l.Value);
 
             skipped += c.ShellPointLoads.Count + c.ShellEdgeLoads.Count + c.SolidFaceLoads.Count + c.SolidTemperatures.Count
-                + c.SolidPressures.Count + c.PlateLineLoads.Count;
+                + c.SolidPressures.Count + c.PlateLineLoads.Count + c.StairLoads.Count;
             if (sb.Length == start)
                 Mark("caso", 0);
         }

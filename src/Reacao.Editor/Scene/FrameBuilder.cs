@@ -102,7 +102,7 @@ public static class FrameBuilder
             }
         }
 
-        foreach (var ff in scene.FoundationFaces)
+        foreach (var ff in scene.FoundationFaces.Concat(scene.StairFaces))
         {
             if (!ff.Corners.Any(InRange))
                 continue;

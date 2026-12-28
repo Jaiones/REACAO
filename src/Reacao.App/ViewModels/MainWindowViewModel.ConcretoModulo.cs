@@ -49,6 +49,7 @@ public sealed partial class MainWindowViewModel
         }
 
         ConcreteModule.Refresh(Session.Document);
+        ConcreteModule.SuggestStairBeams(Interaction?.Selection.Members ?? Enumerable.Empty<int>());
         return ConcreteModule;
     }
 }

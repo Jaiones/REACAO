@@ -179,6 +179,9 @@ public sealed class SceneModel
     /// <summary>Faces das fundações gravadas (formato 24): caixa da sapata ou do bloco, abaixo do nó do pilar, e as estacas.</summary>
     public IReadOnlyList<SceneSolidFace> FoundationFaces { get; private init; } = [];
 
+    /// <summary>Faces das escadas, com os degraus, para fora. Só desenho.</summary>
+    public IReadOnlyList<SceneSolidFace> StairFaces { get; private init; } = [];
+
     /// <summary>Cargas nodais do caso mostrado (vazio se nenhum caso foi pedido).</summary>
     public IReadOnlyList<SceneNodalLoad> NodalLoads { get; }
 
@@ -212,7 +215,7 @@ public sealed class SceneModel
         bool H(string k) => kinds.Contains(k);
         var noMembers = H("members");
         return new SceneModel(Nodes, noMembers ? [] : Members, H("supports") ? [] : Supports, H("shells") ? [] : Shells, NodalLoads,
-            MemberLoads.Where(l => l.Source is PlateLineLoad ? !H("plates") : !noMembers).ToList())
+            MemberLoads.Where(l => l.Source is PlateLineLoad or StairLoad ? !H("plates") : !noMembers).ToList())
         {
             MemberColors = MemberColors,
             GridAxes = GridAxes,
@@ -225,6 +228,7 @@ public sealed class SceneModel
             Imposed = noMembers ? Imposed.Where(i => i.MemberId is null).ToList() : Imposed,
             SolidFaces = H("solids") ? [] : SolidFaces,
             FoundationFaces = FoundationFaces,
+            StairFaces = H("plates") ? [] : StairFaces,
         };
     }
 
@@ -494,6 +498,16 @@ public sealed class SceneModel
                         distributed.Add(new SceneMemberLoad(0, new Vec3(l.Start.X, l.Start.Y, l.Start.Z), new Vec3(l.End.X, l.End.Y, l.End.Z),
                             new Vec3(0, 0, 1), l.Value, l.Value, load));
                         break;
+                    case StairLoad l when document.Stairs.FirstOrDefault(s => s.Id == l.Stair) is { } stair:
+                        var (below, above) = stair.Reactions(l.Dead, l.Live);
+                        foreach (var (q, end) in new[] { (stair.OnGround ? 0 : below, false), (above, true) })
+                        {
+                            var (sa, sb) = stair.SupportLine(end);
+                            if (q != 0)
+                                distributed.Add(new SceneMemberLoad(0, new Vec3(sa.X, sa.Y, sa.Z), new Vec3(sb.X, sb.Y, sb.Z), new Vec3(0, 0, 1), -q, -q, load));
+                        }
+
+                        break;
                     case MemberPointLoad l when byId.TryGetValue(l.Member.Id, out var m) && l.Value != 0:
                         var len = (m.End - m.Start).Length;
                         var at = m.Start + (m.End - m.Start).Normalized() * Math.Clamp(l.Position, 0, len);
@@ -537,6 +551,7 @@ public sealed class SceneModel
             GridAxes = document.GridAxes, Levels = document.Levels, MemberColors = colors, PointLoads = points, Imposed = imposed,
             SolidFaces = SolidFacesOf(document),
             FoundationFaces = FoundationFacesOf(document),
+            StairFaces = StairFacesOf(document),
             PanelBeamLoads = PanelBeamLoadsOf(document, loadCaseKey, members),
             Panels = document.LoadPanels.Values.Select(p => new ScenePanel(p.Id, p.Outline.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList(),
                 loadCaseKey is { } k ? Editing.PanelEdits.LoadIn(document, p.Id, k) : 0,
@@ -606,6 +621,65 @@ public sealed class SceneModel
                 var pc = c + u * p.X + v * p.Y - new Vec3(0, 0, f.H);
                 Prism(list, f.Id, Enumerable.Range(0, 8).Select(i => pc + u * (r * Math.Cos(i * Math.PI / 4)) + v * (r * Math.Sin(i * Math.PI / 4))).ToArray(), PileStub);
             }
+        }
+
+        return list;
+    }
+
+    /// <summary>Lance e patamares por fatias de um degrau, todas convexas: topo, fundo, lados e o espelho.</summary>
+    private static IReadOnlyList<SceneSolidFace> StairFacesOf(ModelDocument document)
+    {
+        var list = new List<SceneSolidFace>();
+        foreach (var s in document.Stairs.Where(s => s.Validate().Count == 0))
+        {
+            var u = new Vec3((s.End.X - s.Start.X) / s.Span, (s.End.Y - s.Start.Y) / s.Span, 0);
+            var v = new Vec3(-u.Y, u.X, 0) * (s.Width / 2);
+            var (z0, z1) = (s.Start.Z, s.End.Z);
+            var drop = s.Thickness * double.Hypot(1, s.Riser / s.Tread);
+            double Soffit(double x) => z0 + (x - s.StartLanding) / s.Tread * s.Riser - drop;
+            double? previous = null, below = null; // piso e fundo da fatia anterior; a frente da primeira desce até o fundo dela
+            if (s.StartLanding > 0)
+                Slice(0, s.StartLanding, z0 - s.Thickness, z0 - s.Thickness, z0);
+            for (var i = 0; i < s.Risers - 1; i++)
+            {
+                var (a, b) = (s.StartLanding + i * s.Tread, s.StartLanding + (i + 1) * s.Tread);
+                Slice(a, b, Soffit(a), Soffit(b), z0 + (i + 1) * s.Riser);
+            }
+
+            if (s.EndLanding > 0)
+                Slice(s.Span - s.EndLanding, s.Span, z1 - s.Thickness, z1 - s.Thickness, z1);
+            else
+                Front(s.Span, previous!.Value, z1);
+
+            Vec3 At(double x, double z, int side) => new Vec3(s.Start.X, s.Start.Y, z) + u * x + v * side;
+
+            void Slice(double a, double b, double bottomA, double bottomB, double top)
+            {
+                Front(a, previous ?? bottomA, top);
+                if (below is { } under)
+                {
+                    Front(a, bottomA, under);
+                    if (bottomA - under > 1e-6) // degrau por baixo, onde o lance chega ao patamar de cima
+                        Face(At(a, under, -1), At(a, under, 1), At(a, bottomA, 1), At(a, bottomA, -1));
+                }
+
+                Face(At(a, top, -1), At(b, top, -1), At(b, top, 1), At(a, top, 1));
+                Face(At(a, bottomA, 1), At(b, bottomB, 1), At(b, bottomB, -1), At(a, bottomA, -1));
+                Face(At(a, bottomA, -1), At(b, bottomB, -1), At(b, top, -1), At(a, top, -1));
+                Face(At(b, bottomB, 1), At(a, bottomA, 1), At(a, top, 1), At(b, top, 1));
+                (previous, below) = (top, bottomB);
+                if (b > s.Span - 1e-9)
+                    Face(At(b, bottomB, -1), At(b, bottomB, 1), At(b, top, 1), At(b, top, -1));
+            }
+
+            // Espelho: do piso anterior ao seguinte, virado para quem sobe.
+            void Front(double x, double low, double top)
+            {
+                if (top - low > 1e-6)
+                    Face(At(x, low, 1), At(x, low, -1), At(x, top, -1), At(x, top, 1));
+            }
+
+            void Face(params Vec3[] corners) => list.Add(new SceneSolidFace(s.Id, corners));
         }
 
         return list;

@@ -127,6 +127,9 @@ public sealed record ModelDocument
     /// <summary>Dados do vento pela NBR 6123 (formato 15, ADR 0059); nulo = sem vento.</summary>
     public WindSettings? Wind { get; init; }
 
+    /// <summary>Lances de escada (formato 61, ADR 0283).</summary>
+    public ImmutableList<StairRun> Stairs { get; init; } = ImmutableList<StairRun>.Empty;
+
     /// <summary>Uso de cada piso na redução da NBR 6120 (formato 15, ADR 0059).</summary>
     public ImmutableList<LoadReductionFloor> LoadReductionFloors { get; init; } = ImmutableList<LoadReductionFloor>.Empty;
 
