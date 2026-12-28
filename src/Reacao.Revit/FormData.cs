@@ -87,9 +87,7 @@ internal static class FormData
         {
             var section = RevitFormPieces.SectionText(ModelReader.SectionOf(bar.Symbol)) ?? bar.Symbol.Name;
             bar.get_Parameter(Section)?.Set(section);
-            // A etiqueta lê a marca de tipo, que qualquer família tem; a que o projetista já deu fica.
-            if (bar.Symbol.get_Parameter(BuiltInParameter.ALL_MODEL_TYPE_MARK) is { IsReadOnly: false } mark && string.IsNullOrWhiteSpace(mark.AsString()))
-                mark.Set(section);
+            MarkType(bar);
         }
 
         foreach (var piece in columns.Concat<Element>(beams).Concat(floors))
@@ -100,6 +98,13 @@ internal static class FormData
         }
 
         return born;
+    }
+
+    /// <summary>Seção na marca de tipo, que a etiqueta lê porque qualquer família tem; a que o projetista já deu fica.</summary>
+    internal static void MarkType(FamilyInstance bar)
+    {
+        if (bar.Symbol.get_Parameter(BuiltInParameter.ALL_MODEL_TYPE_MARK) is { IsReadOnly: false } mark && string.IsNullOrWhiteSpace(mark.AsString()))
+            mark.Set(RevitFormPieces.SectionText(ModelReader.SectionOf(bar.Symbol)) ?? bar.Symbol.Name);
     }
 
     /// <summary>Do nível ao topo da peça inteira, sem o recorte das unidas a ela; no pilar que nasce no nível, ao pé dele.</summary>
