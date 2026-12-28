@@ -22,7 +22,7 @@ public sealed partial class FoundationsViewModel
 
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(ApplyResizeCommand))] private bool _canApplyResize;
 
-    /// <summary>Sapatas geradas sob pilar de concreto com a borda mais baixa (a rampa poupa concreto); desmarcado, altura constante.</summary>
+    /// <summary>Sapatas geradas e reduzidas sob pilar de concreto com a borda mais baixa (a rampa poupa concreto); desmarcado, altura constante.</summary>
     [ObservableProperty] private bool _slopedFootings = true;
 
     [RelayCommand]
@@ -46,7 +46,10 @@ public sealed partial class FoundationsViewModel
         }
 
         // As fundações do documento como estão agora; as reações, do último cálculo.
-        _resizes = FoundationChecks.Resize(ModelBridge.ToModel(_document), set, trim);
+        var model = ModelBridge.ToModel(_document);
+        if (trim && SlopedFootings)
+            Slope(model);
+        _resizes = FoundationChecks.Resize(model, set, trim);
         if (trim)
             _resizes = [.. _resizes.Where(r => r.Ok && FoundationDesigner.Volume(r.After) < FoundationDesigner.Volume(r.Before) - 1e-6)];
         string Size(Foundation f) => $"{Num(f.A)} × {Num(f.B)} × {(f.IsSloped ? Num(f.EdgeHeight!.Value) + "/" : "")}{Num(f.H)} m";
@@ -135,12 +138,15 @@ public sealed partial class FoundationsViewModel
     private (List<Foundation> Final, List<int> Failing) Sized(IReadOnlyList<Foundation> made, ResultSet set, bool sloped)
     {
         var model = ModelBridge.ToModel(_document with { Foundations = [.. made] });
-        // Sob pilar de aço a placa e os chumbadores contam com o topo inteiro: a altura fica constante.
         if (sloped)
-            model.Foundations = [.. model.Foundations.Select(f => FoundationChecks.ConcreteColumn(model, f) ? f with { EdgeHeight = f.H } : f)];
+            Slope(model);
         var sized = FoundationChecks.Resize(model, set, trim: true);
         return ([.. sized.Select(r => r.After)], [.. sized.Where(r => !r.Ok).Select(r => r.Before.Id)]);
     }
+
+    // Marca as sapatas para saírem piramidais do dimensionamento. Sob pilar de aço a placa e os chumbadores contam com o topo inteiro: a altura fica constante.
+    private static void Slope(StructuralModel model) =>
+        model.Foundations = [.. model.Foundations.Select(f => f.Kind == FoundationKind.Footing && FoundationChecks.ConcreteColumn(model, f) ? f with { EdgeHeight = f.EdgeHeight ?? f.H } : f)];
 
     [RelayCommand(CanExecute = nameof(CanApplyResize))]
     private void ApplyResize()
