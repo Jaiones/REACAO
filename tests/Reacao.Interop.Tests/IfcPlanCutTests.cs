@@ -63,6 +63,20 @@ public sealed class IfcPlanCutTests
         Assert.Empty(Plan().Walls.Single(w => w.Storey == "Pavimento 1").Openings);
     }
 
+    /// <summary>Com a porta preenchida por esquadria, a abertura alta sem janela é rasgo; sem nenhuma esquadria no arquivo, as duas são vão.</summary>
+    [Fact]
+    public void Opening_without_filling_far_from_the_floor_is_a_cutout()
+    {
+        Assert.All(Plan().Walls.SelectMany(w => w.Openings), o => Assert.False(o.Cutout));
+        var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc")).Replace("ENDSEC;\nEND-ISO", """
+            #910=IFCDOOR('1cB2cD3eF4gH5iJ6kL7mN8',$,'P1',$,$,$,$,$,2.1,0.9,$,$,$);
+            #911=IFCRELFILLSELEMENT('2cB2cD3eF4gH5iJ6kL7mN8',$,$,$,#100,#910);
+            ENDSEC;
+            END-ISO
+            """.TrimEnd());
+        Assert.Equal([(0.0, false), (1.5, true)], IfcPlanCut.Read(text).Walls.SelectMany(w => w.Openings).Select(o => (Math.Round(o.Bottom, 6), o.Cutout)).Order());
+    }
+
     /// <summary>Pset_WallCommon da parede do térreo (LoadBearing e IsExternal) chega ao eixo; a de cima não diz nada.</summary>
     [Fact]
     public void Wall_axis_keeps_load_bearing_and_external_flags()

@@ -334,7 +334,9 @@ public sealed class SceneModel
                     names[id] = g.Name;
         foreach (var p in document.Pieces)
             foreach (var id in p.Members)
-                names[id] = p.Name;
+                // "P5" dado sozinho a uma viga em pedaços se lê como o pilar P5: ela leva o número do primeiro pedaço.
+                names[id] = p.Name.Length > 1 && p.Name[0] == 'P' && p.Name.AsSpan(1).IndexOfAnyExceptInRange('0', '9') < 0
+                    && document.Members.TryGetValue(id, out var m) && !IsColumn(document, m) ? "V" + p.Members[0].ToString(System.Globalization.CultureInfo.InvariantCulture) : p.Name;
         return names;
     }
 

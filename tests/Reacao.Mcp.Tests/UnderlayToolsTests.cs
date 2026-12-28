@@ -96,6 +96,26 @@ public sealed class UnderlayToolsTests
         Assert.Contains("Nada a propor", Assert.Throws<McpException>(() => UnderlayTools.WallLoads(d, null, ["Térreo"], new Dictionary<string, string> { [type.Tipo] = "nenhum" })).Message);
     }
 
+    /// <summary>Pilar de 20 cm a 1,4 m da parede do térreo (20 cm, eixo em y = 0,1): fora das paredes. O do eixo dela em x = 1 pega 10 cm da porta (x = 1 a 1,9).</summary>
+    [Fact]
+    public void IFC_de_arquitetura_confere_pilares_e_vigas()
+    {
+        var dir = Directory.CreateTempSubdirectory("interferencia-ifc-").FullName;
+        var ifc = Path.Combine(dir, "arquitetura.ifc");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc"), ifc);
+        var d = new AddMemberOp(2, 1.5, 0, 2, 1.5, 2.8, "Ret 20x20", "C25", Funcao: "pilar").ToEdit(ModelDocument.Empty()).Apply(ModelDocument.Empty());
+        d = new AddMemberOp(1, 0.1, 0, 1, 0.1, 2.8, "Ret 20x20", "C25", Funcao: "pilar").ToEdit(d).Apply(d);
+        d = UnderlayEdits.Add(new ModelUnderlay(ifc, 1, [0, 0], [0, 0, 0])).Apply(d);
+        var path = Path.Combine(dir, "modelo.reacao");
+        Reacao.Core.IO.ModelFile.Save(ModelBridge.ToModel(d), path);
+
+        var reply = UnderlayTools.CheckArchitecture(path, ["Térreo"]);
+        Assert.Equal(["Térreo"], reply.Pavimentos);
+        Assert.Equal([("pilar_no_vao", 0.1), ("pilar_fora_das_paredes", 0)], reply.Interferencias.Select(i => (i.Tipo, i.Medida)));
+        Assert.Equal([2, 1.5], reply.Interferencias[1].Ponto[..2]);
+        Assert.Contains("0 a 0,5 m", Assert.Throws<McpException>(() => UnderlayTools.CheckArchitecture(path, folga: 2)).Message);
+    }
+
     [Fact]
     public void Sem_camadas_devolve_so_o_resumo()
     {

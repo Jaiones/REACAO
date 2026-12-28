@@ -80,6 +80,31 @@
           </WrapPanel>
         </StackPanel>
       </Border>
+      <!-- Vigas e pilares do modelo contra portas, janelas e paredes do IFC: só confere. -->
+      <Border Background="{DynamicResource R.Bg2}" CornerRadius="6" Padding="12,8" IsVisible="{Binding HasNoRows, Converter={x:Static BoolConverters.Not}}">
+        <StackPanel Spacing="6">
+          <TextBlock Text="{l:Tr underlays.clash.title}" FontSize="13" FontWeight="SemiBold" />
+          <TextBlock Text="{l:Tr underlays.clash.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+          <WrapPanel>
+            <TextBlock Text="{l:Tr underlays.clash.tolerance}" VerticalAlignment="Center" FontSize="12" Margin="0,0,6,4" />
+            <NumericUpDown Value="{Binding ClashTolerance}" Minimum="0" Maximum="20" Increment="0.5" FormatString="0.#" Width="120" Margin="0,0,14,4" />
+            <TextBlock Text="{l:Tr underlays.clash.headroom}" VerticalAlignment="Center" FontSize="12" Margin="0,0,6,4" />
+            <NumericUpDown Value="{Binding ClashHeadroom}" Minimum="0" Maximum="10" Increment="0.05" FormatString="0.00" Width="120" Margin="0,0,14,4" />
+            <Button Content="{l:Tr underlays.clash.check}" Command="{Binding CheckArchitectureCommand}" />
+          </WrapPanel>
+          <TextBlock Text="{Binding ClashSummary}" FontSize="12.5" TextWrapping="Wrap" IsVisible="{Binding ClashSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <ItemsControl ItemsSource="{Binding Clashes}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="p:InterferenceRow">
+                <DockPanel Margin="0,2">
+                  <Button DockPanel.Dock="Right" Content="{l:Tr underlays.clash.show}" Command="{Binding Show}" FontSize="12" VerticalAlignment="Top" Margin="8,0,0,0" />
+                  <TextBlock Text="{Binding Text}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" />
+                </DockPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
       <Border Background="{DynamicResource R.Bg2}" CornerRadius="6" Padding="12,8" IsVisible="{Binding HasPendingStoreys}">
         <StackPanel Spacing="6">
           <TextBlock Text="{l:Tr underlays.storeys.title}" FontSize="13" FontWeight="SemiBold" />
