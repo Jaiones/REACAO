@@ -176,6 +176,7 @@ public static class SafetyFixes
         new(1593, 59, m => m.Analysis.Imperfection is { } s && (Math.Abs(s.Y) > 1e-9 || s.X < 0) ? m.Members.Where(Upright).Select(x => new EntityRef(EntityKind.Member, x.Id)) : [], "projetos calculados com desaprumo em Y, em −X ou na diagonal: calcule e verifique de novo (o pilar inclinado mudava de eixos locais e entrava com a seção girada, 90° com o desaprumo em Y, no concreto e no aço)"),
         new(1593, 59, m => m.Analysis.Imperfection is null ? [] : Plates(m), "lajes de projetos calculados com desaprumo: verifique de novo a flecha (as vigas eram procuradas na posição inclinada e não apareciam: a flecha total saía até a metade; as regiões maciças também não eram vistas)"),
         new(1596, 59, m => m.Foundations.Where(f => f.Kind is FoundationKind.EdgeFooting or FoundationKind.CombinedFooting).Select(f => new EntityRef(EntityKind.Node, f.Columns[0].Node)), "sapatas de divisa e associadas: verifique de novo e refaça as barras (a armadura era a da combinação com a biela ou a cortante mais carregada, e não a maior entre as combinações: podia faltar aço, quase 10 % na face de cima de uma associada; agora cada armadura sai pela pior combinação dela)"),
+        new(1597, 59, PlacedUnderSlabs, "vigas sob laje com \"Considerar no cálculo\" ligado na disposição da seção: calcule e verifique de novo e refaça as barras (com o topo da viga no nó, a laje virava mesa da viga: parte do momento saía como tração na capa, que ninguém arma, e a viga pedia menos aço; no P-Delta, com vigotas, o cálculo parava)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
@@ -269,6 +270,10 @@ public static class SafetyFixes
             .Where(g => !supports.Contains(g.Key) && g.All(x => m.EffectiveDesign(x).Role != MemberRole.Column) && g.Any(x => Math.Abs(Vector3.Dot(Dir(x), Dir(g.First()))) < 1 - 1e-6))
             .SelectMany(g => g.Select(x => x.Id)).Distinct().Select(id => new EntityRef(EntityKind.Member, id));
     }
+
+    // Vigas com a disposição da seção no cálculo, num modelo com laje: a excentricidade vertical as soldava à laje como viga T.
+    private static IEnumerable<EntityRef> PlacedUnderSlabs(StructuralModel m) => m.Plates.All(p => p.Kind == PlateKind.Wall) ? []
+        : m.Members.Where(x => x.Placement is { AffectsAnalysis: true, IsNeutral: false } && !Upright(x)).Select(x => new EntityRef(EntityKind.Member, x.Id));
 
     // Barras com trecho rígido fora da linha dos nós, num modelo com laje: a borda sob o eixo físico não se ligava a elas.
     private static IEnumerable<EntityRef> OffsetBeamsUnderSlabs(StructuralModel m) => m.Plates.Count == 0 ? [] : m.Members.Where(x =>
