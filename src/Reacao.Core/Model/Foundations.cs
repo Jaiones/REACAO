@@ -28,6 +28,27 @@ public sealed record FoundationPile(double X, double Y);
 /// </summary>
 public sealed record FoundationBars(string Position, double Diameter, int Count, double? Spacing = null);
 
+/// <summary>Seção retangular da viga alavanca (sapata de divisa): largura bw e altura h (m; formato 59, ADR 0281).</summary>
+public sealed record LeverSection(double Width, double Height);
+
+/// <summary>Posições de <see cref="FoundationBars"/> da viga alavanca. Nos estribos a quantidade é a de ramos; na pele, a de barras por face.</summary>
+public static class LeverPositions
+{
+    public const string Top = "viga superior", Bottom = "viga inferior", Skin = "viga pele";
+
+    /// <summary>Estribos no comprimento da sapata de divisa, onde a cortante é a do pilar menos a reação sob ele.</summary>
+    public const string EdgeStirrups = "viga estribo sapata";
+
+    /// <summary>Estribos da sapata de divisa ao pilar interno.</summary>
+    public const string SpanStirrups = "viga estribo vão";
+
+    public static bool IsLever(FoundationBars bar)
+    {
+        ArgumentNullException.ThrowIfNull(bar);
+        return bar.Position.Trim().StartsWith("viga ", StringComparison.OrdinalIgnoreCase);
+    }
+}
+
 /// <summary>
 /// Fundação gravada no modelo (formato 24, ADR 0248): tipo, pilares, dimensões, materiais, solo ou estacas e as
 /// armaduras adotadas. Só números (m, kN, kN/m²) e nomes; o cálculo fica em <c>Reacao.Codes.Concrete.Foundations</c>.
@@ -87,6 +108,9 @@ public sealed record Foundation(int Id, FoundationKind Kind, IReadOnlyList<Found
 
     /// <summary>Nó do pilar interno que recebe a viga alavanca (sapata de divisa).</summary>
     public int? LeverNode { get; init; }
+
+    /// <summary>Seção da viga alavanca (sapata de divisa); nula = ainda sem seção, e a viga fica como pendência.</summary>
+    public LeverSection? LeverBeam { get; init; }
 
     /// <summary>Estacas (bloco).</summary>
     public IReadOnlyList<FoundationPile>? Piles { get; init; }
@@ -178,6 +202,8 @@ public sealed record Foundation(int Id, FoundationKind Kind, IReadOnlyList<Found
             if (Piles is { Count: > 0 }) errors.Add($"{what}: só o bloco tem estacas.");
         }
 
+        if (LeverBeam is { } beam && (Kind != FoundationKind.EdgeFooting || !(beam.Width > 0 && double.IsFinite(beam.Width) && beam.Height > Cover && double.IsFinite(beam.Height))))
+            errors.Add($"{what}: a viga alavanca é da sapata de divisa, com largura maior que zero e altura maior que o cobrimento.");
         if (Kind == FoundationKind.EdgeFooting ? LeverNode is null || Columns.Any(c => c.Node == LeverNode) : LeverNode is not null)
             errors.Add($"{what}: a viga alavanca vai da sapata de divisa a outro pilar, e só nela.");
         foreach (var b in Bars ?? [])

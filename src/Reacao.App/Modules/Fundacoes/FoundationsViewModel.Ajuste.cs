@@ -42,7 +42,7 @@ public sealed partial class FoundationsViewModel
 
         // As fundações do documento como estão agora; as reações, do último cálculo.
         _resizes = FoundationChecks.Resize(ModelBridge.ToModel(_document), set, SlopedFootings);
-        string Size(Foundation f) => $"{Num(f.A)} × {Num(f.B)} × {(f.IsSloped ? Num(f.EdgeHeight!.Value) + "/" : "")}{Num(f.H)} m";
+        string Size(Foundation f) => $"{Num(f.A)} × {Num(f.B)} × {(f.IsSloped ? Num(f.EdgeHeight!.Value) + "/" : "")}{Num(f.H)} m" + (f.LeverBeam is { } v ? _l.Format("foundations.resize.lever", Num(v.Width), Num(v.Height)) : "");
         // Só a armadura muda: a linha diz as barras, senão parecia "2,35 → 2,35" sem mudança nenhuma.
         string Bars(Foundation f) => string.Join(", ", (f.Bars ?? []).Select(x => $"{x.Position}: {x.Count} φ {Num(x.Diameter * 1000)}"));
         foreach (var r in _resizes)

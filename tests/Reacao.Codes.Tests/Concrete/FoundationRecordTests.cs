@@ -156,18 +156,90 @@ public class FoundationRecordTests
         Assert.Equal(r1d, Sym("R1d"), 9);
         Assert.Equal(StrutAndTie.TieSteel(r1d * 1.2 / (8 * 0.54)) * 1e4, Sym("As,b"), 9);
         Assert.Equal(1120 / (0.9 * 0.54) / Reacao.Codes.Concrete.Slabs.Punching.TauRd2(new Reacao.Codes.Concrete.ConcreteDesignParameters(30)), elu.Utilization, 9);
-        Assert.Equal(952, Sym("Md,viga"), 9);
-        Assert.Equal(r1d - 1120, Sym("Vd,viga"), 9);
+        // Viga alavanca: q = R1d/2 = 674,7 kN/m; cortante nula em x = 1120/674,7 = 1,66 m, Md = 1120·(1,66 − 0,15) − 674,7·1,66²/2
+        // = 761,6 kN·m; na face de dentro do pilar, Vd = 1120 − 674,7·0,3 = 917,6 kN; no vão, 1349,4 − 1120 = 229,4 kN.
+        Assert.Equal(761.6, Sym("Md,viga"), 0.05);
+        Assert.Equal(1120 - r1d / 2 * 0.3, Sym("Vd,viga"), 9);
+        Assert.Equal(r1d - 1120, Sym("Vd,vão"), 9);
         var lever = Assert.Single(r.Notes, n => n.Id == "VIGA_ALAVANCA");
-        Assert.Contains("952,0 kN·m", lever.Message);
+        Assert.Contains("761,6 kN·m", lever.Message);
+        Assert.Contains("917,6 kN", lever.Message);
         Assert.True(PendingChecks.IsPending(lever));
         Assert.DoesNotContain(r.Notes, n => n.Id == "ATERRO_NAO_INFORMADO");
+    }
 
-        // A viga alavanca 30 × 90 com esses esforços: As = 952 kN·m pelo bloco retangular e estribos pelo modelo I.
-        var beam = AssociatedFootings.LeverBeam(952, r1d - 1120, 0.30, 0.90, 0.03, new Reacao.Codes.Concrete.ConcreteDesignParameters(30));
-        var d = 0.90 - 0.03 - 0.005 - 0.01;
-        Assert.Equal(Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(0.30, 0.90, d, 0.045, 952, new(30)).As, beam.As, 12);
-        Assert.True(beam.Ok);
+    private static readonly Foundation Strap = new(1, FoundationKind.EdgeFooting, [new(1, 0.3, 0.3)], 2, 1.5, 0.6, 0.05, 30_000)
+    { SoilPressure = 400, LeverNode = 2, OffsetX = 0.85, FillHeight = 0 };
+
+    private static FoundationLoad[] StrapLoads(int n) => [new("ELS", false, 800), new("ELU", true, 1120)];
+
+    [Fact]
+    public void LeverBeamWithItsSectionIsCheckedAndItsBarsCloseThePendingItem()
+    {
+        // A mesma viga com 40 × 100: a As de cima é a do bloco retangular para 761,6 kN·m e os estribos saem do modelo I.
+        var f = Strap with { LeverBeam = new(0.40, 1.00) };
+        var open = FoundationDesigner.Check(f, StrapLoads, At);
+        var section = open.Checks.Single(k => k.Id == "VIGA_ALAVANCA_SECAO");
+        double Sym(string n) => section.Trail.Symbols.Single(x => x.Name == n).Value;
+        var concrete = new Reacao.Codes.Concrete.ConcreteDesignParameters(30);
+        Assert.True(section.Ok);
+        Assert.Equal(Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(0.40, 1.00, Sym("d"), 0.068, Sym("Md"), concrete).As * 1e4, Sym("As,viga"), 9);
+        Assert.Equal(Reacao.Codes.Concrete.Beams.BeamShear.ModelI(0.40, Sym("d"), 917.6, concrete).AswPerS * 1e4, Sym("Asw/s,sapata"), 0.01);
+        Assert.Equal(0.001 * 0.40 * 1.00 * 1e4, Sym("As,pele"), 9);
+        Assert.True(PendingChecks.IsPending(Assert.Single(open.Notes, n => n.Id == "VIGA_ALAVANCA")));
+
+        var bars = FoundationDesigner.LeverBars(f, open);
+        Assert.Equal([LeverPositions.Top, LeverPositions.Bottom, LeverPositions.Skin, LeverPositions.EdgeStirrups, LeverPositions.SpanStirrups], bars.Select(b => b.Position));
+        var done = FoundationDesigner.Check(f with { Bars = [.. bars] }, StrapLoads, At);
+        Assert.InRange(done.Checks.Single(k => k.Id == "VIGA_ALAVANCA_BARRAS").Utilization, 0.5, 1);
+        Assert.DoesNotContain(done.Notes, n => n.Id == "VIGA_ALAVANCA");
+
+        // Uma barra de cima a menos ou o estribo da sapata no passo do vão reprovam.
+        foreach (var worse in new[] { bars.Select(b => b.Position == LeverPositions.Top ? b with { Count = b.Count / 2 } : b), bars.Select(b => b.Position == LeverPositions.EdgeStirrups ? b with { Spacing = 0.30 } : b) })
+            Assert.False(FoundationDesigner.Check(f with { Bars = [.. worse] }, StrapLoads, At).Checks.Single(k => k.Id == "VIGA_ALAVANCA_BARRAS").Ok);
+
+        // Seção baixa demais: não atende, e não sai barra nenhuma.
+        var small = FoundationDesigner.Check(f with { LeverBeam = new(0.20, 0.40) }, StrapLoads, At);
+        Assert.False(small.Checks.Single(k => k.Id == "VIGA_ALAVANCA_SECAO").Ok);
+        Assert.Empty(FoundationDesigner.LeverBars(f with { LeverBeam = new(0.20, 0.40) }, small));
+        Assert.NotEmpty((f with { Kind = FoundationKind.Footing, LeverNode = null }).Validate());
+        Assert.NotEmpty((f with { LeverBeam = new(0.35, 0.04) }).Validate());
+    }
+
+    [Fact]
+    public void EdgeFootingIsSizedWithItsLeverBeam()
+    {
+        // Parte da sapata pequena demais, com a divisa a 0,05 m da face do pilar.
+        var f = Strap with { A = 1, B = 1, OffsetX = 0.30, SoilPressure = 250, Bars = [new("a", 0.0125, 8, 0.15), new("b", 0.0125, 8, 0.15)] };
+        Assert.False(FoundationDesigner.Check(f, StrapLoads, At).Checks.Single(k => k.Id == "SOLO").Ok);
+        var r = FoundationDesigner.ResizePair(f, StrapLoads, At);
+        Assert.True(r.Ok);
+        Assert.All(r.Check.Checks, c => Assert.True(c.Ok, c.Id));
+        Assert.DoesNotContain(r.Check.Notes, n => n.Id == "VIGA_ALAVANCA");
+        var g = r.After;
+        Assert.Equal(0.05, g.A / 2 - 0.15 - g.OffsetX, 9); // a borda fica na divisa
+        Assert.InRange(g.B / g.A, 1, 3);
+        Assert.Equal(0, Math.IEEERemainder(g.A, 0.05), 6);
+        Assert.Equal(0.35, g.LeverBeam!.Width, 9);
+        Assert.True(g.LeverBeam.Height >= g.H);
+        // 5 cm a menos na largura já não passa em alguma verificação.
+        Assert.Contains(FoundationDesigner.Check(g with { B = g.B - 0.05 }, StrapLoads, At).Checks, c => !c.Ok);
+        // Dimensionar de novo dá a mesma sapata.
+        Assert.Equal((g.A, g.B, g.H, g.LeverBeam), FoundationDesigner.ResizePair(g, StrapLoads, At).After is var again ? (again.A, again.B, again.H, again.LeverBeam) : default);
+    }
+
+    [Fact]
+    public void CombinedFootingIsSizedCentredOnTheResultant()
+    {
+        FoundationLoad[] Loads(int n) => [new("ELS", false, n == 1 ? 600 : 400), new("ELU", true, n == 1 ? 840 : 560)];
+        var f = new Foundation(1, FoundationKind.CombinedFooting, [new(1, 0.3, 0.3), new(3, 0.3, 0.3)], 5, 0.6, 0.4, 0.05, 30_000)
+        { SoilPressure = 200, OffsetX = 2, FillHeight = 0, Bars = [new("a", 0.0125, 4, 0.15), new("b", 0.0125, 30, 0.15)] };
+        var r = FoundationDesigner.ResizePair(f, Loads, At);
+        Assert.True(r.Ok);
+        Assert.All(r.Check.Checks, c => Assert.True(c.Ok, c.Id));
+        Assert.Equal(1.6, r.After.OffsetX, 9); // 400·4/1000
+        Assert.True(r.After.A >= 2 * (4 - 1.6 + 0.15 + 0.10) - 1e-9); // cobre o pilar 2 com 10 cm
+        Assert.Null(r.After.LeverBeam);
     }
 
     [Fact]

@@ -17,6 +17,25 @@ public class AssociatedFootingsTests
         Assert.Equal(600, r.BeamMoment, 9);
     }
 
+    /// <summary>
+    /// P. S. Bastos, "Sapatas de fundação", UNESP Bauru, 2023, Exemplo 8 (p. 76 a 87): N1 = 550 kN, B1 = 1,35 m, pilar de 30 cm na direção
+    /// da viga, R1 = 628,6 kN. O livro despreza a folga de 2,5 cm no diagrama e a conta no braço (e = 0,50 m, z = 4,00 m); com folga
+    /// zero, e = 0,525 e o vão de 4,20 m dá a mesma reação. V1L = 410,3 kN, V2L = 78,6 kN, x = 1,181 m e Mmáx = 242,34 kN·m.
+    /// </summary>
+    [Fact]
+    public void LeverBeamForcesAlongTheFooting()
+    {
+        var r = AssociatedFootings.LeverForces(550, 0, 4.2, 1.35, 0.30, 0);
+        Assert.Equal(410.3, r.EdgeShear, 0.05);
+        Assert.Equal(78.6, r.SpanShear, 0.05);
+        Assert.Equal(1.181, r.X, 0.0005);
+        Assert.Equal(242.34, r.Moment, 0.1);
+        // O momento do pilar soma no da viga e alivia o solo embaixo do pilar.
+        var m = AssociatedFootings.LeverForces(550, 40, 4.2, 1.35, 0.30, 0);
+        Assert.True(m.Moment > r.Moment + 30 && m.EdgeShear > r.EdgeShear && m.SpanShear > r.SpanShear);
+        Assert.Throws<ArgumentException>(() => AssociatedFootings.LeverForces(550, 0, 4.2, 0.25, 0.30, 0));
+    }
+
     [Fact]
     public void CombinedFootingCentredOnTheResultant()
     {

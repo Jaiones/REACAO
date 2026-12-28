@@ -56,16 +56,16 @@ public sealed partial class FootingBarRow(string position, string diameter, stri
     [ObservableProperty] private string _position = position;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Adopted), nameof(Ok))] private string _diameter = diameter;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Adopted), nameof(Ok))] private string _count = count;
-    [ObservableProperty] private string _spacing = spacing;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Adopted), nameof(Ok))] private string _spacing = spacing;
 
     /// <summary>As necessária (cm²) da última verificação; nula se ela não deu para esta posição.</summary>
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(RequiredText), nameof(Ok))] private double? _required;
 
     public string RequiredText => Required is { } r && double.IsFinite(r) ? r.ToString("0.00", Localizer.Instance.Culture) : "—";
 
-    /// <summary>As adotada, cm²: n·π·φ²/4.</summary>
+    /// <summary>As adotada, cm²: n·π·φ²/4; nos estribos da viga alavanca, por metro.</summary>
     public double? Area => FoundationsViewModel.ParseNumber(Diameter) is { } d && int.TryParse(Count.Trim(), out var n) && n > 0 && d > 0
-        ? n * Math.PI * d * d / 4 / 100 : null;
+        ? n * Math.PI * d * d / 4 / 100 / (Position is LeverPositions.EdgeStirrups or LeverPositions.SpanStirrups && FoundationsViewModel.ParseNumber(Spacing) is > 0 and var gap ? gap / 1000 : 1) : null;
 
     public string Adopted => Area?.ToString("0.00", Localizer.Instance.Culture) ?? "—";
 
@@ -166,7 +166,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
     /// <summary>Segundo pilar da associada: nó (para trazer a reação) e carga de serviço, kN.</summary>
     [ObservableProperty] private string _node2 = "";
     [ObservableProperty] private string _n2 = "0";
-    /// <summary>Seção da viga alavanca da divisa (bw × h, m): com ela a tela dá a armadura de cima e os estribos.</summary>
+    /// <summary>Seção da viga alavanca da divisa (bw × h, m): vai para o arquivo com Gravar; vazia = sem viga, e fica a pendência.</summary>
     [ObservableProperty] private string _leverBw = "0,25";
     [ObservableProperty] private string _leverH = "0,60";
     [ObservableProperty] private string _summary = "";
@@ -209,7 +209,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
             return;
         }
 
-        foreach (var row in Bars.Where(r => r.Required is > 0 && double.IsFinite(r.Required.Value) && !IsCapExtra(r.Position)))
+        foreach (var row in Bars.Where(r => r.Required is > 0 && double.IsFinite(r.Required.Value) && !IsCapExtra(r.Position) && !IsLever(r)))
         {
             var rows = FourPiles ? 2 : 1; // filas de estacas: a área e as barras de cada uma na faixa da estaca
             var width = FourPiles ? Math.Max(v[3], 0.2) : row.Position == "a" ? v[1] : row.Position == "b" ? v[0] : Math.Max(v[3], 0.2);
@@ -227,6 +227,29 @@ public sealed partial class FoundationsViewModel : ObservableObject
                 Error = e.Message;
             }
         }
+
+        SuggestLever();
+    }
+
+    private static bool IsLever(FootingBarRow row) => LeverPositions.IsLever(new(row.Position, 0, 0));
+
+    /// <summary>Barras da viga alavanca pela última verificação (<see cref="FoundationDesigner.LeverBars"/>); seção que não atende fica sem elas.</summary>
+    private void SuggestLever()
+    {
+        if (!IsEdge || _checked is not { } last || last.Record.LeverBeam is null)
+            return;
+        var bars = FoundationDesigner.LeverBars(last.Record, last.Result, Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria).Aggregate);
+        if (bars.Count == 0)
+        {
+            Error = _l["foundations.lever.noBars"];
+            return;
+        }
+
+        var required = Bars.Where(IsLever).ToDictionary(r => r.Position, r => r.Required);
+        foreach (var row in Bars.Where(IsLever).ToList())
+            Bars.Remove(row);
+        foreach (var b in bars)
+            Bars.Add(new FootingBarRow(b.Position, Num(b.Diameter * 1000), b.Count.ToString(CultureInfo.InvariantCulture), b.Spacing is { } sp ? Num(sp * 1000) : "") { Required = required.GetValueOrDefault(b.Position) });
     }
 
     private static bool IsCapExtra(string position) => position is CapBars.TopA or CapBars.TopB or CapBars.Suspension;
@@ -293,6 +316,14 @@ public sealed partial class FoundationsViewModel : ObservableObject
                 required[position] = Math.Max(required.GetValueOrDefault(position), sym.Value);
         }
 
+        if (result.Checks.FirstOrDefault(c => c.Id == "VIGA_ALAVANCA_SECAO") is { } lever)
+        {
+            foreach (var (position, name) in new[] { (LeverPositions.Top, "As,viga"), (LeverPositions.Bottom, "As,inf"), (LeverPositions.Skin, "As,pele"),
+                (LeverPositions.EdgeStirrups, "Asw/s,sapata"), (LeverPositions.SpanStirrups, "Asw/s,vão") })
+                if (lever.Trail.Symbols.First(x => x.Name == name).Value is > 0 and var area && double.IsFinite(area))
+                    required[position] = area;
+        }
+
         // Quatro estacas: a As é de cada lado do quadrado, com duas filas em a e duas em b (como a "Malha gravada" confere).
         if (FourPiles && required.Remove("tirante", out var tie))
         {
@@ -346,8 +377,12 @@ public sealed partial class FoundationsViewModel : ObservableObject
         MarkCard();
     }
 
+    // A última fundação verificada, de onde "Sugerir" tira as barras da viga alavanca.
+    private (Foundation Record, MemberCheckResult Result, StructuralModel Model, Func<int, IReadOnlyList<FoundationLoad>> Loads)? _checked;
+
     private void ClearChecks()
     {
+        _checked = null;
         Summary = "";
         Governing = "";
         Checks.Clear();
@@ -445,6 +480,8 @@ public sealed partial class FoundationsViewModel : ObservableObject
         Node2 = other?.ToString(CultureInfo.InvariantCulture) ?? "";
         if (other is { } o && _document.Nodes.TryGetValue(first.Node, out var n1) && _document.Nodes.TryGetValue(o, out var n2))
             Span = Num(Math.Sqrt(Math.Pow(n2.X - n1.X, 2) + Math.Pow(n2.Y - n1.Y, 2)));
+        if (f.Kind == FoundationKind.EdgeFooting)
+            (LeverBw, LeverH) = f.LeverBeam is { } beam ? (Num(beam.Width), Num(beam.Height)) : ("", "");
         if (f.Kind == FoundationKind.EdgeFooting)
             Gap = Num(Math.Max(0, f.A / 2 - first.Ap / 2 - Math.Sqrt(f.OffsetX * f.OffsetX + f.OffsetY * f.OffsetY)));
         AutoLoads();
@@ -625,7 +662,14 @@ public sealed partial class FoundationsViewModel : ObservableObject
         if (IsEdge)
         {
             var e = v[0] / 2 - gap - v[3] / 2;
-            return f with { LeverNode = node2, OffsetX = e * ux, OffsetY = e * uy };
+            var (bw, hv) = (Optional(LeverBw, out var b8), Optional(LeverH, out var b9));
+            if (b8 || b9 || (bw is null) != (hv is null) || bw is <= 0 || hv <= v[5])
+            {
+                Error = _l["foundations.lever.error"];
+                return null;
+            }
+
+            return f with { LeverNode = node2, OffsetX = e * ux, OffsetY = e * uy, LeverBeam = bw is { } w && hv is { } d ? new LeverSection(w, d) : null };
         }
 
         // Associada com o centro na resultante: a posição sai do pré-dimensionamento quando há linha de serviço.
@@ -770,12 +814,14 @@ public sealed partial class FoundationsViewModel : ObservableObject
             : loads.Where(l => !l.Ultimate).Select(l => new FoundationLoad(l.Combination, false, Parse(N2) ?? 0)).ToList();
         if (IsCombined && fromModel.Count == 0)
             Notes.Add(_l["foundations.note.secondOnlyN"]);
-        var result = Reacao.Editor.Results.FoundationChecks.Check(model, record, n => n == record.Columns[0].Node ? first : second);
+        var loadsAt = (int n) => (IReadOnlyList<FoundationLoad>)(n == record.Columns[0].Node ? first : second);
+        var result = Reacao.Editor.Results.FoundationChecks.Check(model, record, loadsAt);
 
+        _checked = (record, result, model, loadsAt);
         ShowRequired(result);
         foreach (var c in result.Checks)
             Checks.Add(new FootingCheckRow(c.Title, c.Combination, double.IsFinite(c.Utilization) ? c.Utilization.ToString("0.00", _l.Culture) : "∞", c.Ok, c.Trail.ToText()));
-        foreach (var n in result.Notes.Where(n => !(IsEdge && n.Id == "VIGA_ALAVANCA" && LeverBeamRow(result) is not null)))
+        foreach (var n in result.Notes)
             // O texto do núcleo diz "informe a altura"; a janela diz em qual campo.
             Notes.Add(n.Id == "ATERRO_NAO_INFORMADO" ? _l["foundations.note.fill"] : n.Message);
         // A linha do cobrimento (Tabela 7.2) diz só que falta: a nota diz quanto pôr no campo.
@@ -785,8 +831,6 @@ public sealed partial class FoundationsViewModel : ObservableObject
             var need = Nbr6118.NominalCover(ConcreteKind.Reinforced, CoverElement.SoilContact, cc.Exposure, cc.RigorousControl);
             Notes.Add(_l.Format("foundations.cover.fix", (int)cc.Exposure + 1, Num(need)));
         }
-        if (IsEdge && LeverBeamRow(result) is { } lever)
-            Checks.Add(lever);
         SelectedCheck = Checks.FirstOrDefault(c => !c.Ok) ?? Checks.FirstOrDefault();
         var errors = result.Notes.Count(n => n.Kind == CriteriaIssueKind.Error);
         var fails = Checks.Count(c => !c.Ok);
@@ -794,37 +838,6 @@ public sealed partial class FoundationsViewModel : ObservableObject
         ShowGoverning(result);
         if (draw)
             Detail = DetailOf(model, record);
-    }
-
-    /// <summary>
-    /// Viga alavanca da divisa com a seção digitada (<see cref="AssociatedFootings.LeverBeam"/>): Md,viga e Vd,viga da
-    /// verificação BIELA_PILAR que governa, armadura de cima, estribos e bielas. Nulo sem a verificação ou sem a seção,
-    /// e aí fica a pendência VIGA_ALAVANCA do Concreto.
-    /// </summary>
-    private FootingCheckRow? LeverBeamRow(MemberCheckResult result)
-    {
-        if (result.Checks.FirstOrDefault(c => c.Id == "BIELA_PILAR") is not { } strut || Read(LeverBw, LeverH, Cover, Fck) is not { } v)
-            return null;
-        double? Of(string name) => strut.Trail.All().SelectMany(t => t.Symbols).FirstOrDefault(x => x.Name == name)?.Value;
-        if (Of("Md,viga") is not { } md || Of("Vd,viga") is not { } vd || !(v[0] > 0 && v[1] > v[2] && v[3] is >= 20 and <= 90))
-            return null;
-        (double As, double Asw, double VRd2, bool Ok) r;
-        try
-        {
-            r = AssociatedFootings.LeverBeam(Math.Abs(md), vd, v[0], v[1], v[2], new Reacao.Codes.Concrete.ConcreteDesignParameters(v[3]));
-        }
-        catch (ArgumentException e)
-        {
-            // Seção que não fecha a flexão (linha neutra fora do limite): não atende, com o motivo na trilha.
-            return new FootingCheckRow(_l["foundations.lever.item"], strut.Combination, "—", false, e.Message);
-        }
-
-        var (asTop, asw, vrd2, ok) = r;
-        string F(double x, string unit) => x.ToString("0.00", _l.Culture) + " " + unit;
-        var trail = _l.Format("foundations.lever.trail", F(v[0] * 100, "cm"), F(v[1] * 100, "cm"), F(Math.Abs(md), "kN·m"), F(Math.Abs(vd), "kN"),
-            F(asTop * 1e4, "cm²"), F(asw * 1e4, "cm²/m"), F(vrd2, "kN"));
-        return new FootingCheckRow(_l["foundations.lever.item"], strut.Combination,
-            _l.Format("foundations.lever.value", F(asTop * 1e4, "cm²"), F(asw * 1e4, "cm²/m")), ok, trail);
     }
 
     /// <summary>

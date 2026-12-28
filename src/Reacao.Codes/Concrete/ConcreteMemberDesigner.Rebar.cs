@@ -1194,6 +1194,8 @@ public sealed partial class ConcreteMemberDesigner
             }
         }
 
+        list.AddRange(LeverRebars(model, f, center.Z, c + phiA + phiB, aggregate));
+
         if (hp > 0)
         {
             // Pilarete: barras verticais do topo da malha até o topo menos o cobrimento, pé com gancho de 90° para fora

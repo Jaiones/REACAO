@@ -381,7 +381,7 @@ public static partial class ProjectMemorial
             return null;
         var all = marks.Select(m => m.Mark).ToList();
         return new MemorialChapter("Armadura das fundações",
-            ["Posições das barras de cada fundação, com a armadura gravada ou, sem ela, a do detalhamento automático; massa pela massa linear nominal do aço (NBR 6118:2023, 8.3.3), sem perda de corte e dobra."],
+            ["Posições das barras de cada fundação, com a armadura gravada ou, sem ela, a do detalhamento automático; massa pela massa linear nominal do aço (NBR 6118:2023, 8.3.3), sem perda de corte e dobra." + (marks.Any(m => ConcreteMemberDesigner.IsLeverMark(m.Mark.Mark)) ? " Na viga alavanca: AS em cima, AI embaixo, AP de pele, AE1 estribos na sapata e AE2 no vão." : "")],
             [
                 new MemorialTable("Lista de ferros", ["Fundação", "Posição", "φ (mm)", "Quant.", "Compr. unit. (m)", "Massa (kg)"],
                     marks.Select(m => (IReadOnlyList<string>)[m.Foundation.ToString(PtBr), m.Mark.Mark, N(m.Mark.Diameter * 1000, "0.#"),
@@ -401,11 +401,13 @@ public static partial class ProjectMemorial
     private static IEnumerable<ApostilaElement> Foundations(StructuralModel model, ResultSet set) =>
         FoundationChecks.Run(model, set).Select(r => ApostilaElement.From(r.Result) with
         {
-            Name = $"Fundação {r.Foundation.Id} ({FoundationChecks.Kind(r.Foundation)}, nó {r.Node}, {N(r.Foundation.A)} × {N(r.Foundation.B)} × {N(r.Foundation.H)} m)",
+            Name = $"Fundação {r.Foundation.Id} ({FoundationChecks.Kind(r.Foundation)}, nó {r.Node}, {N(r.Foundation.A)} × {N(r.Foundation.B)} × {N(r.Foundation.H)} m{(r.Foundation.LeverBeam is { } v ? $", viga alavanca {N(v.Width)} × {N(v.Height)} m" : "")})",
             Group = FoundationGroup,
             Member = null,
             Node = r.Node,
-            Figure = FoundationFigure.Svg(r.Foundation, id => model.Nodes.FirstOrDefault(n => n.Id == id) is { } n ? (n.X, n.Y) : null),
+            Figure = FoundationFigure.Svg(r.Foundation, id => model.Nodes.FirstOrDefault(n => n.Id == id) is { } n ? (n.X, n.Y) : null,
+                lever: r.Foundation.LeverBeam is null || ConcreteMemberDesigner.FoundationRebars(model, r.Foundation.Id) is not { } bars ? null
+                    : ConcreteMemberDesigner.DrawLever(model, r.Foundation, bars.Bars, model.GetNode(r.Node).Z - r.Foundation.Pedestal(model).Height - r.Foundation.H)),
         }).Concat(SlabChecks.PileGroups(model, set).Select(r => ApostilaElement.From(r.Result) with
         {
             Name = $"Grupo de estacas {r.Group.Id} ({r.Piles.Count} estacas de {N(r.Group.Diameter)} m)",

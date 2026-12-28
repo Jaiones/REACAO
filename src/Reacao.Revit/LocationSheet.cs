@@ -50,6 +50,7 @@ public static class LocationSheet
             Do(doc, "Planta de locação", () =>
             {
                 FormSheet.Name([.. foundations.SelectMany(f => f.Columns)], "P");
+                foundations.SelectMany(f => f.Columns).ToList().ForEach(FormData.MarkType);
                 FoundationData.Write(doc, foundations);
                 sheet = ViewSheet.Create(doc, block.Id);
                 PieceSheets.Collect(sheet, warnings);
