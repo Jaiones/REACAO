@@ -35,12 +35,82 @@ public sealed class BarPreferenceTests
     [Fact]
     public void Layer_preference_beats_the_smallest_area_only_when_some_bar_fits()
     {
-        // 25 cm² em 20 cm de largura (livre 13 cm): sem preferência fica a menor área, em mais camadas que com ela.
-        var free = BarChoice.ForArea(25e-4, 0.20, 0.03);
+        // 25 cm² em 20 cm de largura (livre 13 cm): livre de camadas fica a menor área, em mais de duas; sem preferência, até duas.
+        var free = BarChoice.ForArea(25e-4, 0.20, 0.03, maxLayers: 4);
+        Assert.Equal(BarChoice.ForArea(25e-4, 0.20, 0.03, maxLayers: 2), BarChoice.ForArea(25e-4, 0.20, 0.03));
         var two = BarChoice.ForArea(25e-4, 0.20, 0.03, maxLayers: 2);
         Assert.True(two.Layers <= 2 && two.Area >= 25e-4);
         Assert.True(free.Layers > 2 && free.Area < two.Area);
         Assert.Equal(BarChoice.ForArea(40e-4, 0.12, 0.03).Area, BarChoice.ForArea(40e-4, 0.12, 0.03, maxLayers: 1).Area); // nenhuma cabe
+    }
+
+    [Fact]
+    public void Beam_takes_the_least_steel_or_the_fewest_bars()
+    {
+        // 6,5 cm² em 25 cm (livre 18 cm), por contagem das bitolas de CA-50 numa camada: a menor área é 6 φ 12,5 (7,36 cm²)
+        // contra 4 φ 16 (8,04), 3 φ 20 (9,42) e 2 φ 25 (9,82); mas 6 φ 12,5 pedem duas camadas, e fica 4 φ 16. Com menos barras, 2 φ 25.
+        Assert.Equal(new ChosenBars(4, 0.016, 1), BarChoice.ForArea(6.5e-4, 0.25, 0.03));
+        Assert.Equal(new ChosenBars(2, 0.025, 1), BarChoice.ForArea(6.5e-4, 0.25, 0.03, fewest: true));
+    }
+
+    [Fact]
+    public void Beam_bars_in_two_layers_cover_the_moment_at_their_own_centre()
+    {
+        // 4 φ 20 em 20 cm, cobrimento 3 e estribo φ5: livre 13 cm, vão 1,2·19 = 22,8 mm, 3 por camada. Centro a
+        // 3 + 0,5 + 1 + 4,28·1/4 = 5,57 cm da face, e não a 4,5.
+        Assert.Equal(0.0557, BeamDetailing.FaceEdge(new(4, 0.020), 0.20, 0.03, 0.005), 6);
+        Assert.Equal(0.045, BeamDetailing.FaceEdge(new(3, 0.020), 0.20, 0.03, 0.005), 6);
+
+        // Equilíbrio da seção 20 × 50 de C30 (17.2.2): MRd = As·fyd·(d − y/2), y = As·fyd/(0,85·fcd·b), d até o centro das barras.
+        var (fyd, fc) = (500_000 / 1.15, 0.85 * 30_000 / 1.4 * 0.20);
+        double Resists(AdoptedBars bars) => bars.Area * fyd is var t ? t * (0.50 - BeamDetailing.FaceEdge(bars, 0.20, 0.03, 0.005) - t / fc / 2) : 0;
+        foreach (var moment in new[] { 60.0, 100, 140, 160, 175, 185, 190 })
+        {
+            var (m, _) = Beam();
+            var forces = new Forces([new(0, 0, 0, 40, 0, 0, 0), new(3, 0, 0, 0, 0, moment, 0), new(6, 0, 0, -40, 0, 0, 0)]);
+            var detail = ConcreteMemberDesigner.DetailBeam(m, 1, forces)!;
+            Assert.True(Resists(detail.Bottom) >= moment - 1e-6, $"{moment}: {detail.Bottom}");
+            Assert.Contains(detail.Result.Checks, k => k.Id == "AS_INFERIOR" && k.Ok);
+        }
+
+        // As mesmas 4 φ 20 gravadas para um momento entre a resistência com o d real e a do d de uma camada: reprova na verificação.
+        var saved = new AdoptedBars(4, 0.020);
+        var between = Resists(saved) + 1;
+        var (model, _) = Beam();
+        model.Reinforcements = [new MemberReinforcement(1) { Bottom = new BarSet(4, 0.020) }];
+        var at = new Forces([new(0, 0, 0, 40, 0, 0, 0), new(3, 0, 0, 0, 0, between, 0), new(6, 0, 0, -40, 0, 0, 0)]);
+        var result = ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(model, at), model, at, []).Single();
+        Assert.DoesNotContain(result.Checks, k => k.Id == "ARMADURA_ADOTADA" && k.Utilization > 1);
+        Assert.InRange(result.Checks.Single(k => k.Id == "AS_INFERIOR").Utilization, 1.0001, 1.03);
+        Assert.Equal(CheckStatus.Fails, result.Status);
+    }
+
+    [Fact]
+    public void Beam_bars_count_the_tension_and_the_flange_like_the_check()
+    {
+        // T 20x60 mesa 80x12 com N = 100 kN de tração e momento positivo: as barras do detalhamento cobrem a As da verificação
+        // (17.2.2: flexão com Ms = Md − N·ys mais N/fyd); antes ele olhava só o momento, na alma retangular.
+        Assert.True(Reacao.Catalogs.Profiles.ConcreteSections.TryParse("T 20x60 mesa 80x12", out var tee));
+        var m = new StructuralModel();
+        m.AddMember(new Member(1, m.AddNode(1, 0, 0, 0), m.AddNode(2, 6, 0, 0), tee!.ToCoreSection(), Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial())
+        { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var forces = new Forces([new(0, 100, 0, 60, 0, 0, 0), new(3, 100, 0, 0, 0, 90, 0), new(6, 100, 0, -60, 0, 0, 0)]);
+        var needed = new ConcreteMemberDesigner().Check(m, forces).Single().Checks.Single(c => c.Id == "FLEXAO").Trail.Symbols.Single(x => x.Name == "As").Value;
+        var detail = ConcreteMemberDesigner.DetailBeam(m, 1, forces)!;
+        Assert.True(detail.Bottom.Area * 1e4 >= needed - 0.1, $"{detail.Bottom} para {needed:0.00} cm²");
+        Assert.All(detail.Result.Checks.Where(k => k.Id is "AS_INFERIOR" or "AS_SUPERIOR"), k => Assert.True(k.Ok, k.Id));
+    }
+
+    [Fact]
+    public void Minimum_beam_steel_is_not_added_to_the_axial_tension()
+    {
+        // 20 × 50, C30, My = 20 kN·m e N = 10 kN de tração: As pela flexão mais N/fyd fica em 1,2 cm², abaixo da mínima de
+        // 17.3.5.2.1 (0,15 % de 20 × 50 = 1,5 cm²). Vale a mínima, sem somar a ela os 0,23 cm² de N/fyd.
+        var (m, _) = Beam();
+        var forces = new Forces([new(0, 10, 0, 10, 0, 0, 0), new(3, 10, 0, 0, 0, 20, 0), new(6, 10, 0, -10, 0, 0, 0)]);
+        var flexure = new ConcreteMemberDesigner().Check(m, forces).Single().Checks.Single(c => c.Id == "FLEXAO").Trail.Symbols;
+        Assert.Equal(1.5, flexure.Single(x => x.Name == "As").Value, 2);
+        Assert.Equal(flexure.Single(x => x.Name == "As,mín").Value, flexure.Single(x => x.Name == "As").Value, 6);
     }
 
     private sealed class Forces(SectionForces[] stations) : IDesignForces
@@ -49,17 +119,85 @@ public sealed class BarPreferenceTests
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => stations;
     }
 
-    private static (StructuralModel Model, Forces Forces) Beam(params (string Key, string Value)[] options)
+    private static (StructuralModel Model, Forces Forces) Beam(params (string Key, string Value)[] options) => Beam(0.20, options);
+
+    private static (StructuralModel Model, Forces Forces) Beam(double width, params (string Key, string Value)[] options)
     {
         var m = new StructuralModel();
         m.SetDesignCriterion(new DesignCriterion("Concreto, viga", MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = MemberRole.Beam }) { Options = options.ToDictionary(o => o.Key, o => o.Value) });
-        m.AddMember(new Member(1, m.AddNode(1, 0, 0, 0), m.AddNode(2, 6, 0, 0), new RectangleSection(0.20, 0.50).ToCoreSection(),
+        m.AddMember(new Member(1, m.AddNode(1, 0, 0, 0), m.AddNode(2, 6, 0, 0), new RectangleSection(width, 0.50).ToCoreSection(),
             Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial())
         {
             Design = new MemberDesign { Role = MemberRole.Beam },
             Criterion = new CriterionLink("Concreto, viga"),
         });
         return (m, new Forces([new(0, 0, 0, 220, 0, 0, 0), new(3, 0, 0, 0, 0, 180, 0), new(6, 0, 0, -220, 0, 0, 0)]));
+    }
+
+    [Theory]
+    [InlineData(null, 10, 0.016)]
+    [InlineData("true", 14, 0.0125)]
+    public void Column_takes_the_fewest_bars_or_the_least_steel_and_the_sheet_shows_them(string? least, int count, double phi)
+    {
+        // Pilar 40 × 100 com Nd = 1000 kN: As,mín = 0,4 % · 4000 = 16 cm² (17.3.5.3.1). Com 8 barras os eixos passariam de
+        // 40 cm na face de 1 m (18.4.2.2), então o mínimo é 10: 10 φ 16 = 20,1 cm²; a menor área é 14 φ 12,5 = 17,2 cm².
+        var m = new StructuralModel();
+        m.SetDesignCriterion(new DesignCriterion("Concreto, pilar", MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = MemberRole.Column })
+        {
+            Options = least is null ? [] : new Dictionary<string, string> { [ConcreteCriteriaKeys.ColumnLeastSteel] = least },
+        });
+        m.AddMember(new Member(1, m.AddNode(1, 0, 0, 0), m.AddNode(2, 0, 0, 3), new RectangleSection(0.40, 1.00).ToCoreSection(),
+            Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Column }, Criterion = new CriterionLink("Concreto, pilar"),
+        });
+        var forces = new Forces([new(0, -1000, 0, 0, 0, 0, 0), new(3, -1000, 0, 0, 0, 0, 0)]);
+        var detail = ConcreteMemberDesigner.DetailColumn(m, 1, forces)!;
+        Assert.Equal((count, phi), (detail.Bars.Count, detail.Bars.Diameter));
+        Assert.True(detail.Ok, string.Join(", ", detail.Checks.Where(c => !c.Ok).Select(c => c.Id)));
+        // A tabela e a folha mostravam sempre 8 barras, também onde o detalhamento punha mais.
+        var result = new ConcreteMemberDesigner().Check(m, forces).Single();
+        Assert.Equal(detail.Bars.ToString(), ConcreteMemberDesigner.Sheet(m, result).Header.Details.Single(d => d.Symbol == "A_s,adot").Text);
+    }
+
+    // NBR 6118:2023, 18.3.3.2, em conta fechada: d ≤ 80 cm até 20 % de VRd2; 0,6d ≤ 35 cm acima.
+    [Fact]
+    public void Wide_beam_gets_four_legs_where_the_distance_between_them_asks_for_it()
+    {
+        Assert.Equal(0.45, BeamDetailing.MaxLegSpacing(0.45, 100, 500), 9);
+        Assert.Equal(0.80, BeamDetailing.MaxLegSpacing(1.20, 100, 500), 9);
+        Assert.Equal(0.27, BeamDetailing.MaxLegSpacing(0.45, 101, 500), 9);
+        Assert.Equal(0.35, BeamDetailing.MaxLegSpacing(1.20, 101, 500), 9);
+
+        ConcreteBeamDetail Detail(double width, AdoptedStirrups? stirrups = null, params (string Key, string Value)[] options)
+        {
+            var (model, forces) = Beam(width, options);
+            return ConcreteMemberDesigner.DetailBeam(model, 1, forces, stirrups: stirrups)!;
+        }
+
+        // 80 × 50 com d perto de 0,45: 2 ramos ficariam a mais de 70 cm um do outro, e 4 ficam a uns 24 cm.
+        var wide = Detail(0.80);
+        Assert.Equal(4, wide.Stirrups.Legs);
+        Assert.True(wide.Result.Checks.Single(c => c.Id == "RAMOS_ESTRIBO").Ok && wide.Result.Checks.Single(c => c.Id == "ESTRIBOS").Ok);
+        Assert.False(Detail(0.80, new(0.008, 0.10)).Result.Checks.Single(c => c.Id == "RAMOS_ESTRIBO").Ok);
+        Assert.Equal(2, Detail(0.20).Stirrups.Legs);
+        Assert.Equal(4, Detail(0.35, null, (ConcreteCriteriaKeys.StirrupTwoLegWidth, "0.30")).Stirrups.Legs);
+        Assert.Equal(2, Detail(0.30, null, (ConcreteCriteriaKeys.StirrupTwoLegWidth, "0.30")).Stirrups.Legs);
+    }
+
+    [Fact]
+    public void Inner_stirrups_go_to_the_bar_list_as_closed_hoops()
+    {
+        var (model, forces) = Beam(0.80);
+        var detail = ConcreteMemberDesigner.DetailBeam(model, 1, forces)!;
+        var hoops = ConcreteMemberDesigner.BeamRebars(model, 1, forces)!.Bars.Where(b => b.Kind == RebarKind.Stirrup).ToList();
+        var inner = hoops.Where(b => b.Mark == $"N{detail.Result.Bars.Count + 3}").ToList();
+        var outer = hoops.Except(inner).ToList();
+        Assert.Equal(outer.Sum(b => b.Count), inner.Sum(b => b.Count));
+        // Terço do meio: a largura do estribo de dentro é um terço da do de fora.
+        Assert.Equal((outer[0].Points[1] - outer[0].Points[0]).Length / 3, (inner[0].Points[1] - inner[0].Points[0]).Length, 6);
+        var mark = detail.Result.Schedule(detail.Stirrups).Single(x => x.Mark == inner[0].Mark);
+        Assert.Equal(ConcreteMemberDesigner.BarLength(inner[0]), mark.Length, 3);
     }
 
     [Fact]

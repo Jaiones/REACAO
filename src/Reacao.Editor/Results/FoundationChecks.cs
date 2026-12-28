@@ -25,10 +25,18 @@ public static class FoundationChecks
         var forces = new ResultDesignForces(set);
         var overlaps = Overlaps(model);
         return model.Foundations.OrderBy(f => f.Id)
-            .Select(f => new FoundationCheck(f, f.Columns.Count > 0 ? f.Columns[0].Node : 0, WithOverlaps(f.Id,
-                FoundationDesigner.Check(f, Loads(model, f, set, forces), XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f), HasSeismic(model), f.Pedestal(model)), overlaps)))
+            .Select(f => new FoundationCheck(f, f.Columns.Count > 0 ? f.Columns[0].Node : 0, Check(model, f, Loads(model, f, set, forces), overlaps)))
             .ToList();
     }
+
+    /// <summary>
+    /// Uma fundação de <paramref name="model"/> com os esforços dados (já nos eixos a e b): a mesma conta de
+    /// <see cref="Run"/>, para a janela de Fundações e o memorial não divergirem.
+    /// </summary>
+    public static MemberCheckResult Check(StructuralModel model, Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loads,
+        IReadOnlyList<(int A, int B, double Depth)>? overlaps = null) =>
+        WithOverlaps(f.Id, FoundationDesigner.Check(f, loads, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
+            HasSeismic(model), f.Pedestal(model)), overlaps ?? Overlaps(model));
 
     // Duas fundações que se invadem em planta não podem ser construídas assim: as duas ficam não verificadas.
     private static MemberCheckResult WithOverlaps(int id, MemberCheckResult result, IReadOnlyList<(int A, int B, double Depth)> overlaps) =>
@@ -74,21 +82,43 @@ public static class FoundationChecks
     }
 
     /// <summary>
-    /// Ajuste automático, como opção da tela: as sapatas isoladas que não atendem ou são baixas para ancorar as barras do pilar, com as dimensões antes e depois de
-    /// <see cref="FoundationDesigner.Resize"/>. Nada é gravado; a tela grava <see cref="FootingResize.After"/> se o usuário aceitar.
+    /// A sapata isolada mais econômica para cada uma das gravadas, com as dimensões antes e depois de <see cref="FoundationDesigner.Resize"/>
+    /// (do zero: as medidas gravadas não contam). Só as que precisam mudar: não atendem, são baixas para ancorar as barras do pilar,
+    /// ficam abaixo das medidas do escritório ou gastam mais concreto que a proposta. Nada é gravado; a tela grava
+    /// <see cref="FootingResize.After"/> se o usuário aceitar.
     /// </summary>
-    public static IReadOnlyList<FootingResize> Resize(StructuralModel model, ResultSet set)
+    /// <param name="sloped">Verdadeiro: sob pilar de concreto compara altura constante e piramidal, e a piramidal fica se poupar
+    /// 10 % do concreto. Falso, ou sob pilar de aço (a placa e os chumbadores contam com o topo inteiro): mantém a forma gravada.</param>
+    public static IReadOnlyList<FootingResize> Resize(StructuralModel model, ResultSet set, bool sloped = true)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(set);
         var forces = new ResultDesignForces(set);
         var (criteria, seismic) = (Criteria(model.DesignCriteria), HasSeismic(model));
         return model.Foundations.Where(f => f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && f.SoilPressure is not null)
-            .OrderBy(f => f.Id)
-            .Select(f => (f, loads: Loads(model, f, set, forces), starters: ConcreteMemberDesigner.StarterHeight(model, f, forces)))
-            .Where(x => x.f.H < x.f.Cover + x.starters - 1e-9 || FoundationDesigner.Check(x.f, x.loads, XY(model), criteria, seismic: seismic, pedestal: x.f.Pedestal(model)).Status == CheckStatus.Fails)
-            .Select(x => FoundationDesigner.Resize(x.f, x.loads, XY(model), pedestal: x.f.Pedestal(model), criteria: criteria, seismic: seismic, starters: x.starters))
-            .ToList();
+            .OrderBy(f => f.Id).Select(One).OfType<FootingResize>().ToList();
+
+        FootingResize? One(Foundation f)
+        {
+            var (loads, starters) = (Loads(model, f, set, forces), ConcreteMemberDesigner.StarterHeight(model, f, forces));
+            FootingResize Best(Foundation shape) => FoundationDesigner.Resize(shape, loads, XY(model), pedestal: f.Pedestal(model), criteria: criteria, seismic: seismic, starters: starters, trim: true);
+            FootingResize best;
+            if (sloped && ConcreteColumn(model, f))
+            {
+                best = Best(f with { EdgeHeight = null, TopMargin = null });
+                var ramp = Best(f with { EdgeHeight = f.EdgeHeight ?? f.H });
+                if (ramp.Ok && (!best.Ok || FoundationDesigner.Volume(ramp.After) < 0.9 * FoundationDesigner.Volume(best.After)))
+                    best = ramp;
+            }
+            else
+            {
+                best = Best(f);
+            }
+
+            var lacking = f.H < f.Cover + starters - 1e-9 || FoundationDesigner.WithOfficeSizes(f, criteria) != f
+                || FoundationDesigner.Check(f, loads, XY(model), criteria, seismic: seismic, pedestal: f.Pedestal(model)).Status == CheckStatus.Fails;
+            return lacking || best.Ok && FoundationDesigner.Volume(best.After) < FoundationDesigner.Volume(f) - 1e-6 ? best with { Before = f } : null;
+        }
     }
 
     /// <summary>Critério do concreto do modelo (CAA do cobrimento); o padrão se não houver ou estiver inválido.</summary>
@@ -105,7 +135,7 @@ public static class FoundationChecks
         }
     }
 
-    // Pilar de aço (galpão) não tem armadura no trecho enterrado: sem a pendência do cobrimento do pilar.
+    /// <summary>Falso quando só chega pilar de aço (galpão): sem armadura no trecho enterrado e com a placa de base no topo da fundação.</summary>
     private static bool ConcreteColumn(StructuralModel model, Foundation f) =>
         f.Columns.Count == 0 || model.Members.Where(m => f.Columns.Any(c => c.Node == m.Start.Id || c.Node == m.End.Id))
             .Select(m => m.Material).DefaultIfEmpty().Any(m => m is null || Reacao.Codes.Concrete.ConcreteMemberDesigner.IsConcrete(m));

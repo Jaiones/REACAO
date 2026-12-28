@@ -177,6 +177,7 @@ public sealed class ConcreteModuleTests : IDisposable
         vm.PDelta = true;
         vm.PhysicalNonlinearity = true;
         (vm.RigidJoints, vm.FlexibleWideColumns, vm.ConstructionSequence, vm.WindSoil, vm.PileStrut) = (true, true, true, "15", true);
+        (vm.FootingMinSide, vm.FootingMinHeight, vm.FootingSideStep) = ("80", "40", "10");
         vm.ApplySettingsCommand.Execute(null);
 
         var doc = _s.Vm.Session.Document;
@@ -186,7 +187,7 @@ public sealed class ConcreteModuleTests : IDisposable
         // P-Delta e 15.7.3 sobrevivem à recarga da tela entre as edições; viga com EI × 0,4.
         Assert.True(doc.Analysis.PDelta.Enabled);
         Assert.True(doc.Analysis is { RigidJoints: true, FlexibleWideColumns: true, ConstructionSequence: true });
-        Assert.True(Reacao.Editor.Results.FoundationChecks.Criteria(doc.DesignCriteria) is { WindSoilIncrease: 0.15, PileStrutSpread: true });
+        Assert.True(Reacao.Editor.Results.FoundationChecks.Criteria(doc.DesignCriteria) is { WindSoilIncrease: 0.15, PileStrutSpread: true, FootingMinSide: 0.8, FootingMinHeight: 0.4, FootingSideStep: 0.1 });
         Assert.Equal(StiffnessModifiers.Bending(0.4), doc.Members[1].Modifiers);
         Assert.Equal(0.3, doc.Plates[1].StiffnessFactor);
         Assert.True(vm.PhysicalNonlinearity);
@@ -237,6 +238,8 @@ public sealed class ConcreteModuleTests : IDisposable
         (vm.SlabCrackingMoment, vm.FireMinutes, vm.FloorFrequency) = ("0.67", "90", "8");
         vm.SlabTwist = "0.6";
         vm.SlabHinged = true;
+        vm.TwoLegWidth = "40";
+        (vm.ColumnLeastSteel, vm.BeamFewestBars) = (true, true);
         (vm.BarLengthStep, vm.SplitNegatives, vm.FullBottomBars) = ("5", "150", true);
         (vm.FixedCreep, vm.Camber, vm.SlabCamber, vm.StrutAngle, vm.Redistribution) = ("1.6", true, true, "35", "0.85");
         (vm.StirrupStep, vm.StirrupMin, vm.StirrupMax) = ("2.5", "10", "25");
@@ -262,6 +265,9 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Equal(8, ConcreteCriteria.ForSlabs(model).FloorFrequency);
         Assert.Equal((11, 12), (beam.StockLength, column.StockLength));
         Assert.Equal((0.05, 1.5, true), (beam.BarLengthStep, beam.SplitNegatives, beam.FullBottomBars));
+        Assert.Equal((0.40, null), (beam.StirrupTwoLegWidth, column.StirrupTwoLegWidth));
+        Assert.Equal((false, true), (beam.ColumnLeastSteel, column.ColumnLeastSteel));
+        Assert.Equal((true, false), (beam.BeamFewestBars, column.BeamFewestBars));
         Assert.Equal((0, null, false), (column.BarLengthStep, column.SplitNegatives, column.FullBottomBars));
         Assert.Equal((35, null, 0.85, 1), (beam.StrutAngle, column.StrutAngle, beam.Redistribution, column.Redistribution));
         Assert.Equal([0.010, 0.0125], beam.BarDiameters);

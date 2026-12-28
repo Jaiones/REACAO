@@ -106,6 +106,9 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 92. #1552: Consolos e dentes Gerber: verifique de novo (faltava o coeficiente adicional 1,2 da NBR 6118, 22.2; e a biela do dente ia só até a face da viga, não até a armadura de suspensão, o que deixava o tirante com perto da metade num exemplo de livro).
 93. #1566: Pilares de concreto: verifique de novo e refaça as barras e as folhas (a flexo-compressão punha 8 barras a cobrimento + 1,5 cm; com φ 25 e estribo φ 6,3 elas ficam a cobrimento + 1,9 cm e o aproveitamento saía até uns 5 % menor; agora a verificação usa as barras e o estribo do detalhamento, no lugar deles, e as automáticas sobem até passar).
 94. #1569: Vigas de concreto com pilar ou viga de apoio na ponta da corrida: verifique de novo e refaça as barras e as folhas (a ancoragem na ponta contava a dobra da barra de cima duas vezes, uns 3φ, e a força na face do apoio saía sem o diagrama decalado e, em cima, sem a torção: até uns 12 % menos aço ancorado do que o necessário).
+95. #1570: Vigas largas de concreto: verifique de novo e refaça as barras e as folhas (o estribo saía sempre com 2 ramos, sem conferir a distância máxima entre eles na largura; agora sai com 4 ou mais onde a NBR 6118, 18.3.3.2, pede, e o gravado com ramos afastados demais reprova; quem gravou 4 ramos tinha só o estribo de fora na lista de ferros e nas folhas).
+96. #1572: Sapatas piramidais: verifique de novo (quando a base descola, a face de cima da aba era conferida como se a sapata tivesse a altura cheia na largura toda; com as rampas, o módulo da seção cai para perto da metade, e agora a conta usa a seção real).
+97. #1573: Vigas de concreto: verifique de novo e refaça as barras e as folhas (a altura útil contava as barras a cobrimento + 1,5 cm da face ou só a 1ª camada; com bitola grossa ou em mais de uma camada, podia faltar aço sem aviso. As barras automáticas também não somavam a tração normal nem a armadura de compressão. Agora valem os centros reais das barras, e a armadura mínima não se soma mais à parte da tração).
 
 ### Aço e estabilidade (v0.4)
 
@@ -234,6 +237,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Ligações e fundações (v0.8, módulos auxiliares)
 
+- Fundações: a geração parte da menor sapata que atende, em vez de começar em h = 40 cm, e compara altura constante e piramidal sob pilar de concreto (opção na janela). O botão "Otimizar as sapatas", no lugar de "Ajustar", propõe a mais econômica para cada uma das gravadas, com ou sem folga, e o assistente usa a mesma busca. Quando o que falta não é solo, o ajuste sobe a altura antes de alargar a base. Em três projetos de teste, o concreto caiu 36 % no prédio e na casa e 9 % no galpão, que segue com altura constante
 - Módulo de Ligações em janela própria (ADR 0100, 0160 a 0165), num fluxo inspirado no CYPE Connect: árvore de operações, esforços automáticos das combinações, geração automática com modelos prontos, dimensionamento automático, emendas, bases de pilar, contraventamentos e tubos; elementos finitos de casca da ligação (linear, elastoplástico, rigidez à rotação, flambagem) e verificação por eles; rigidez das ligações de volta à análise.
 - Perfil inclinado cortado pela face de uma chapa (pé de escada, cumeeira, viga quebrada) chega inteiro nela, no 3D, no Revit e nos elementos finitos; antes, a parte da seção além do nó parava no nó. Um teste novo confere pelo sólido onde a solda encosta, por onde o parafuso passa e se as peças se cruzam.
 - Bloco sobre estacas: opção no critério de concreto para verificar a biela junto à estaca no nível da armadura, com a área alargada a 45° como em Araújo (2021). Sem ela, segue a área da cabeça da estaca, que reprova blocos usuais (2,3 contra 0,9 no exemplo do livro)
@@ -276,6 +280,10 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Muro de arrimo: fatores mínimos ao tombamento e ao deslizamento digitados na tela (padrão 2,0 e 1,5).
 - Configurações do concreto > Detalhamento: comprimento comercial da barra (padrão 12 m) e alcance mínimo dos negativos das lajes (padrão 0,25 e 0,20 do vão).
 - Configurações do concreto em janela própria, fora da janela onde se editam vigas, pilares e lajes: análise, dimensionamento e detalhamento por tipo de peça, com a explicação e o item da norma ao lado de cada campo. Entraram nela o nó de viga e pilar, o efeito construtivo, o aumento da tensão do solo com vento e a biela do bloco sobre estacas.
+- Menor lado, menor altura e múltiplo dos lados das sapatas isoladas em Configurações do concreto > Fundações, usados ao gerar e ao ajustar sapatas.
+- Vigas de concreto com menos barras, em vez da menor área de aço, em Configurações do concreto > Vigas.
+- Pilar de concreto com a menor área de aço, em vez do menor número de barras, em Configurações do concreto > Pilares. A tabela de verificações e a folha de cálculo do pilar mostram as barras do detalhamento; antes diziam sempre 8, também onde ele punha mais.
+- Estribos de 4 ramos ou mais nas vigas de concreto largas, com os estribos de dentro no desenho, na lista de ferros e no Revit, e a largura até a qual bastam 2 ramos em Configurações do concreto > Vigas.
 - As barras sugeridas na folha da barra, na verificação de concreto e nas fundações seguem o agregado do critério; as duas primeiras, também o estribo, as bitolas e as camadas. Antes usavam os valores padrão.
 
 ### Assistente de IA

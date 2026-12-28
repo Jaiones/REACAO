@@ -50,7 +50,11 @@ public sealed record BeamDetailingResult(double Shift, IReadOnlyList<DetailedBar
 {
     /// <summary>Lista de ferros (posições N1, N2… com os estribos por último) para o quantitativo de <see cref="BarSchedule"/>.</summary>
     public IReadOnlyList<BarMark> Schedule(AdoptedStirrups stirrups) =>
-        [.. Bars.Select(b => b.ToMark()), new($"N{Bars.Count + 1}", stirrups.Diameter, StirrupCount, StirrupLength)];
+        [.. Bars.Select(b => b.ToMark()), new($"N{Bars.Count + 1}", stirrups.Diameter, StirrupCount, StirrupLength),
+            .. InnerStirrups.Count > 0 ? [new BarMark($"N{Bars.Count + 3}", stirrups.Diameter, StirrupCount * InnerStirrups.Count, InnerStirrups.Length)] : Array.Empty<BarMark>()];
+
+    /// <summary>Estribos fechados por dentro do de fora em cada posição (4 ramos ou mais): quantos e o comprimento de um, m.</summary>
+    public (int Count, double Length) InnerStirrups { get; init; }
 
     /// <summary>Grampos horizontais nos pilares de extremidade; as barras saem em BeamRebars.</summary>
     public IReadOnlyList<Hairpin> Hairpins { get; init; } = [];
@@ -83,6 +87,7 @@ public readonly record struct EndSupport(double Outer, double Inner, bool Beam =
 /// de cada face pelo φ da viga que a cruza nos nós (ConcreteMemberDesigner.CrossOffsets). Barras dobradas ficam fora.
 /// splitNegatives: a barra de cima necessária nos dois apoios vira uma por apoio quando sobra ao menos essa folga (m) entre
 /// as pontas, cada uma com a sua cobertura do diagrama (18.3.2.3); nulo = corrida. fullBottom: nenhuma barra de baixo é cortada.
+/// flexure: As pedida em cada face pela flexão, com a normal e a mesa (sem a torção); nulo = só o momento, na alma retangular.
 /// torsion: aço de torção somado às faces e aos estribos em todo o vão; as barras das laterais saem em BeamRebars.
 /// </summary>
 public static class BeamDetailing
@@ -92,7 +97,8 @@ public static class BeamDetailing
     public static BeamDetailingResult Detail(double length, double b, double h, double cover, IReadOnlyList<BeamEnvelopePoint> envelope,
         AdoptedBars bottom, AdoptedBars? top, AdoptedStirrups stirrups, ConcreteDesignParameters concrete,
         EndSupport startSupport = default, EndSupport endSupport = default, double crossBottom = 0, double crossTop = 0, double aggregate = 0.019,
-        double? strutAngle = null, double? splitNegatives = null, bool fullBottom = false, TorsionSteel torsion = default)
+        double? strutAngle = null, double? splitNegatives = null, bool fullBottom = false, TorsionSteel torsion = default,
+        (double Bottom, double Top)? flexure = null, int? maxLayers = null)
     {
         if (!(length > 0 && b > 0 && h > 0 && cover > 0 && envelope.Count >= 2 && bottom.Count >= 2 && bottom.Diameter > 0 && stirrups.Diameter > 0
               && stirrups.Spacing > 0 && stirrups.Legs >= 2 && (top is null || (top.Count >= 2 && top.Diameter > 0))))
@@ -100,7 +106,7 @@ public static class BeamDetailing
         var points = envelope.OrderBy(p => p.X).ToList();
         var fyd = Nbr6118.Fyd(Fyk);
         // Viga que passa por baixo das barras da viga que a cruza nos nós: cada face perde o φ dela em altura útil.
-        var d = h - cover - stirrups.Diameter - bottom.Diameter / 2 - crossBottom;
+        var d = h - FaceEdge(bottom, b, cover, stirrups.Diameter, aggregate) - crossBottom;
         var z = 0.9 * d;
         var vMax = points.Max(p => Math.Abs(p.V));
         var shear = BeamShear.Design(b, d, vMax, concrete, strutAngle);
@@ -115,7 +121,7 @@ public static class BeamDetailing
         var mEnds = Math.Max(-points[0].MNegative, -points[^1].MNegative);
 
         // Face inferior: barras corridas até os apoios (18.3.2.4-c) e as demais cortadas.
-        var asPos = Required(b, h, d, cover + stirrups.Diameter + bottom.Diameter / 2, mPosMax, concrete);
+        var asPos = flexure?.Bottom ?? Required(b, h, d, cover + stirrups.Diameter + bottom.Diameter / 2, mPosMax, concrete);
         var twisted = torsion.A90PerS > 0;
         asPos += torsion.Face;
         checks.Add(new("AS_INFERIOR", $"Armadura inferior adotada cobre a de flexão (já com a mínima){(twisted ? " e a parte da torção" : "")}", twisted ? "17.2.2, 17.3.5.2 e 17.7.1.2" : "17.2.2 e 17.3.5.2", asPos * 1e4, bottom.Area * 1e4, "cm²",
@@ -161,8 +167,8 @@ public static class BeamDetailing
 
         // Face superior: negativas cortadas, duas corridas (porta-estribos); sem negativo, 2 φ 8 construtivas.
         var upper = top ?? new AdoptedBars(2, 0.008);
-        var dTop = h - cover - stirrups.Diameter - upper.Diameter / 2 - crossTop;
-        var asNeg = mNegMax > 0 ? Required(b, h, dTop, cover + stirrups.Diameter + bottom.Diameter / 2, mNegMax, concrete) : 0;
+        var dTop = h - FaceEdge(upper, b, cover, stirrups.Diameter, aggregate) - crossTop;
+        var asNeg = flexure?.Top ?? (mNegMax > 0 ? Required(b, h, dTop, cover + stirrups.Diameter + bottom.Diameter / 2, mNegMax, concrete) : 0);
         asNeg += torsion.Face;
         if (asNeg > 0)
             checks.Add(new("AS_SUPERIOR", $"Armadura superior adotada cobre a de flexão (já com a mínima){(twisted ? " e a parte da torção" : "")}", twisted ? "17.2.2, 17.3.5.2 e 17.7.1.2" : "17.2.2 e 17.3.5.2", asNeg * 1e4, upper.Area * 1e4, "cm²",
@@ -231,17 +237,27 @@ public static class BeamDetailing
             hoops * 1e4, stirrups.AreaPerLength * 1e4, "cm²/m", stirrups.AreaPerLength >= hoops - 1e-12));
         var sMax = vMax <= 0.67 * shear.VRd2 ? Math.Min(0.6 * d, 0.300) : Math.Min(0.3 * d, 0.200);
         checks.Add(new("ESPACAMENTO", "Espaçamento dos estribos ≤ smáx", "18.3.3.2", sMax, stirrups.Spacing, "m", stirrups.Spacing <= sMax + 1e-9));
+        var across = LegSpacing(b, cover, stirrups);
+        var acrossMax = MaxLegSpacing(d, vMax, shear.VRd2);
+        checks.Add(new("RAMOS_ESTRIBO", "Distância entre os ramos do estribo na largura da viga ≤ st,máx", "18.3.3.2", acrossMax, across, "m", across <= acrossMax + 1e-9));
         checks.Add(new("DIAMETRO_ESTRIBO", "Diâmetro do estribo entre 5 mm e bw/10", "18.3.3.2", b / 10, stirrups.Diameter, "m",
             stirrups.Diameter >= 0.005 - 1e-9 && stirrups.Diameter <= b / 10 + 1e-9));
         var fit = Layers(bottom, b, cover, stirrups.Diameter, aggregate);
-        checks.Add(new("CAMADAS", "Barras inferiores cabem numa camada com o espaçamento livre", "18.3.2.2", 1, fit, "camadas", fit <= 1));
+        checks.Add(new("CAMADAS", "Barras inferiores cabem na largura, nas camadas do critério", "18.3.2.2", maxLayers ?? 2, fit, "camadas", fit <= (maxLayers ?? 2)));
+        var rise = new[] { bottom, upper }.Max(x => FaceEdge(x, b, cover, stirrups.Diameter, aggregate)) - cover - stirrups.Diameter;
+        checks.Add(new("CENTRO_ARMADURA", "Centro das camadas a menos de 10 % de h da face de fora das barras", "17.2.4.1", 0.10 * h, rise, "m", rise < 0.10 * h));
 
         // Estribo fechado: perímetro pelo eixo e duas pontas de 135° com 5φt ≥ 5 cm (9.4.6.1).
         var (sb, sh) = (b - 2 * cover - stirrups.Diameter, h - 2 * cover - stirrups.Diameter);
         var stirrupLength = 2 * (sb + sh) + 2 * Math.Max(5 * stirrups.Diameter, 0.05);
         var count = (int)Math.Floor((length - 2 * cover) / stirrups.Spacing + 1e-9) + 1;
 
-        return new BeamDetailingResult(shift, bars, count, stirrupLength, checks) { Hairpins = hairpins };
+        var pairs = InnerLegs(b, cover, stirrups);
+        return new BeamDetailingResult(shift, bars, count, stirrupLength, checks)
+        {
+            Hairpins = hairpins,
+            InnerStirrups = pairs.Count == 0 ? default : (pairs.Count, 2 * (pairs[0].To - pairs[0].From + sh) + 2 * Math.Max(5 * stirrups.Diameter, 0.05)),
+        };
 
         // Barras de uma face: as "full" primeiras vão de ponta a ponta; cada uma das outras cobre o trecho em que o
         // diagrama decalado passa da capacidade das que ficam, com ℓb e 10φ (Figura 18.3).
@@ -316,6 +332,37 @@ public static class BeamDetailing
         combinations.SelectMany(c => c).GroupBy(f => Math.Round(f.X, 6))
             .Select(g => new BeamEnvelopePoint(g.Key, Math.Max(0, g.Max(f => f.My)), Math.Min(0, g.Min(f => f.My)), g.Max(f => Math.Abs(f.Vz))))
             .OrderBy(p => p.X).ToList();
+
+    /// <summary>
+    /// Da face da viga ao centro das barras dela, m, com as camadas cheias a partir da face e o passo que o desenho usa entre
+    /// elas (φ mais o vão livre horizontal de 18.3.2.2, que passa do vertical).
+    /// </summary>
+    public static double FaceEdge(AdoptedBars bars, double b, double cover, double stirrup, double aggregate = 0.019)
+    {
+        ArgumentNullException.ThrowIfNull(bars);
+        var pitch = bars.Diameter + Math.Max(Math.Max(0.020, bars.Diameter), 1.2 * aggregate);
+        var perLayer = Math.Max(2, (int)Math.Floor((b - 2 * (cover + stirrup) + pitch - bars.Diameter) / pitch + 1e-9));
+        return cover + stirrup + bars.Diameter / 2 + pitch * Enumerable.Range(0, bars.Count).Sum(i => i / perLayer) / bars.Count;
+    }
+
+    /// <summary>Maior distância entre ramos vizinhos do estribo na largura da viga (NBR 6118:2023, 18.3.3.2), m.</summary>
+    public static double MaxLegSpacing(double d, double vMax, double vRd2) => vMax <= 0.20 * vRd2 ? Math.Min(d, 0.800) : Math.Min(0.6 * d, 0.350);
+
+    /// <summary>Distância entre eixos de ramos vizinhos, divididos por igual na largura, m.</summary>
+    public static double LegSpacing(double b, double cover, AdoptedStirrups stirrups) => (b - 2 * cover - stirrups.Diameter) / (stirrups.Legs - 1);
+
+    /// <summary>
+    /// Eixos dos dois ramos verticais de cada estribo de dentro (4 ramos ou mais), da face lateral, m: os ramos ficam divididos por
+    /// igual na largura e fecham de dois em dois, porque o estribo da cortante precisa do ramo horizontal (18.3.3.2). Número
+    /// ímpar de ramos leva um a mais.
+    /// shortcut: não procura o canto junto de uma barra longitudinal; o ramo anda até a barra mais próxima na montagem.
+    /// </summary>
+    public static IReadOnlyList<(double From, double To)> InnerLegs(double b, double cover, AdoptedStirrups stirrups)
+    {
+        var legs = stirrups.Legs + stirrups.Legs % 2;
+        var (first, step) = (cover + stirrups.Diameter / 2, LegSpacing(b, cover, stirrups with { Legs = legs }));
+        return [.. Enumerable.Range(0, legs / 2 - 1).Select(i => (first + (2 * i + 1) * step, first + (2 * i + 2) * step))];
+    }
 
     /// <summary>Diâmetro do pino de dobramento dos ganchos (Tabela 9.1): 6φ no fio de 5 mm, que é CA-60 (<see cref="RebarPlacement.Steel"/>);
     /// no CA-50, 5φ abaixo de 20 mm e 8φ a partir dele.</summary>

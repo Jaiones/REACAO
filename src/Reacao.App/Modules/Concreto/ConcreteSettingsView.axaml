@@ -162,6 +162,16 @@
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.pileStrut}" Tag="{l:Tr concreteModule.pileStrut.note}">
               <CheckBox IsChecked="{Binding PileStrut}" />
             </HeaderedContentControl>
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.footings}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.footingMinSide}" Tag="{l:Tr concreteModule.footingMinSide.note}">
+              <TextBox Text="{Binding FootingMinSide}" PlaceholderText="60" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.footingMinHeight}" Tag="{l:Tr concreteModule.footingMinHeight.note}">
+              <TextBox Text="{Binding FootingMinHeight}" PlaceholderText="{l:Tr concreteModule.footingMinHeight.auto}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.footingSideStep}" Tag="{l:Tr concreteModule.footingSideStep.note}">
+              <TextBox Text="{Binding FootingSideStep}" PlaceholderText="{l:Tr concreteModule.footingSideStep.none}" />
+            </HeaderedContentControl>
           </StackPanel>
         </ScrollViewer>
       </TabItem>
@@ -237,9 +247,15 @@
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.spacingMax}" Tag="{l:Tr concreteModule.spacingMax.note}" IsEnabled="{Binding HasBeamCriteria}">
               <TextBox Text="{Binding StirrupMax}" PlaceholderText="{l:Tr concreteModule.byCode}" />
             </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.twoLegWidth}" Tag="{l:Tr concreteModule.twoLegWidth.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding TwoLegWidth}" PlaceholderText="{l:Tr concreteModule.byCode}" />
+            </HeaderedContentControl>
             <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.bars}" />
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.maxLayers}" Tag="{l:Tr concreteModule.maxLayers.note}" IsEnabled="{Binding HasBeamCriteria}">
-              <TextBox Text="{Binding MaxLayers}" PlaceholderText="{l:Tr concreteModule.free}" />
+              <TextBox Text="{Binding MaxLayers}" PlaceholderText="2" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.beamFewestBars}" Tag="{l:Tr concreteModule.beamFewestBars.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <CheckBox IsChecked="{Binding BeamFewestBars}" />
             </HeaderedContentControl>
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.stockLength}" Tag="{l:Tr concreteModule.stockLength.note}" IsEnabled="{Binding HasBeamCriteria}">
               <TextBox Text="{Binding StockLength}" PlaceholderText="12" />
@@ -269,6 +285,10 @@
             </HeaderedContentControl>
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.spacingMax}" Tag="{l:Tr concreteModule.spacingMax.note}" IsEnabled="{Binding HasColumnCriteria}">
               <TextBox Text="{Binding ColumnStirrupMax}" PlaceholderText="{l:Tr concreteModule.byCode}" />
+            </HeaderedContentControl>
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.bars}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.columnLeastSteel}" Tag="{l:Tr concreteModule.columnLeastSteel.note}" IsEnabled="{Binding HasColumnCriteria}">
+              <CheckBox IsChecked="{Binding ColumnLeastSteel}" />
             </HeaderedContentControl>
           </StackPanel>
         </ScrollViewer>

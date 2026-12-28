@@ -115,7 +115,7 @@ public sealed partial class MemberChecksViewModel
                 }
 
                 ColumnRows.Add(new ConcreteColumnRow(row.Member, row.Section, lambda, F(row, k, "Nd"), F(row, k, "Md,tot,y"),
-                    F(row, k, "Md,tot,z"), F(row, k, "As"), ColumnBars(Sym(row.Result, k, "As")), row.Utilization, row.Combination,
+                    F(row, k, "Md,tot,z"), F(row, k, "As"), ColumnBars(row.Result.Checks.FirstOrDefault(x => x.Id == k), Sym(row.Result, k, "As")), row.Utilization, row.Combination,
                     row.Status, row));
             }
             else
@@ -172,7 +172,7 @@ public sealed partial class MemberChecksViewModel
         {
             var criteria = ConcreteCriteria.For(model, member);
             var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
-            var bars = BarChoice.ForArea(a * 1e-4, b, cover, criteria.StirrupDiameter, criteria.Aggregate, BeamBar?.Value is > 0 and var d ? [d] : criteria.BarDiameters, criteria.MaxLayers);
+            var bars = BarChoice.ForArea(a * 1e-4, b, cover, criteria.StirrupDiameter, criteria.Aggregate, BeamBar?.Value is > 0 and var d ? [d] : criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars);
             return Bars(bars.Count, bars.Diameter, bars.Area, bars.Layers);
         }
         catch (Exception e) when (e is ArgumentException or FormatException)
@@ -181,15 +181,17 @@ public sealed partial class MemberChecksViewModel
         }
     }
 
-    /// <summary>Pilar com 8 barras iguais (como o designer arma): a menor bitola que cobre a As, ou a escolhida.</summary>
-    private string ColumnBars(double? asCm2)
+    /// <summary>Barras do detalhamento do pilar; com a bitola escolhida na tela, a mesma quantidade nessa bitola.</summary>
+    private string ColumnBars(MemberCheck? check, double? asCm2)
     {
         if (asCm2 is not { } a || !double.IsFinite(a))
             return "";
         var area = a * 1e-4;
-        static double Eight(double d) => 8 * Math.PI * d * d / 4;
-        var phi = ColumnBar?.Value is > 0 and var chosen ? chosen : BarChoice.Standard.FirstOrDefault(d => Eight(d) >= area - 1e-12);
-        return phi > 0 ? Bars(8, phi, Eight(phi), 1) + (Eight(phi) < area - 1e-12 ? " ✗" : "") : "—";
+        if (check is null || ConcreteMemberDesigner.ColumnBars(check) is not { } bars)
+            return "—";
+        if (ColumnBar?.Value is > 0 and var chosen)
+            bars = bars with { Diameter = chosen };
+        return Bars(bars.Count, bars.Diameter, bars.Area, 1) + (bars.Area < area - 1e-12 ? " ✗" : "");
     }
 
     private string Bars(int count, double diameter, double area, int layers)

@@ -1,101 +1,120 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:m="using:Reacao.App.Modules.Fundacoes"
+             xmlns:c="using:Reacao.App.Views.Controls"
              xmlns:l="using:Reacao.App.Localization"
              x:Class="Reacao.App.Modules.Fundacoes.FoundationsView"
              x:DataType="m:FoundationsViewModel"
              Background="{DynamicResource R.Bg1}">
-  <Grid ColumnDefinitions="330,*" Margin="12">
-    <!-- Tipo, nó e verificação; as abas à direita têm cargas, seção e cálculo. -->
-    <StackPanel Spacing="8" Margin="0,0,12,0">
-      <TextBlock Text="{l:Tr foundations.title}" FontSize="17" FontWeight="SemiBold" />
-      <TextBlock Text="{l:Tr foundations.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-      <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" HorizontalAlignment="Stretch" />
-      <Grid ColumnDefinitions="*,100">
-        <TextBlock Text="{l:Tr foundations.node}" VerticalAlignment="Center" />
-        <TextBox Grid.Column="1" Text="{Binding Node}" />
-      </Grid>
-      <Button Content="{l:Tr foundations.check}" Command="{Binding CheckCommand}" Classes="accent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
-      <TextBlock Text="{l:Tr foundations.saved.title}" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,0" />
-      <ComboBox ItemsSource="{Binding Saved}" SelectedItem="{Binding SelectedSaved}" HorizontalAlignment="Stretch"
-                PlaceholderText="{l:Tr foundations.saved.none}" />
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <Button Content="{l:Tr foundations.save}" Command="{Binding SaveCommand}" />
-        <Button Content="{l:Tr foundations.delete}" Command="{Binding DeleteSavedCommand}" />
-      </StackPanel>
-      <Button Content="{l:Tr foundations.generate}" Command="{Binding GenerateFootingsCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-              ToolTip.Tip="{l:Tr foundations.generate.hint}" />
-      <Button Content="{l:Tr foundations.resize}" Command="{Binding ResizeCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-              ToolTip.Tip="{l:Tr foundations.resize.hint}" />
-      <ItemsControl ItemsSource="{Binding Resizes}">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="m:FootingResizeRow">
-            <Grid ColumnDefinitions="*">
-              <TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" Margin="0,2" IsVisible="{Binding Ok}" />
-              <TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" Margin="0,2" IsVisible="{Binding !Ok}" Foreground="{DynamicResource R.Danger}" />
-            </Grid>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-      <Button Content="{l:Tr foundations.resize.apply}" Command="{Binding ApplyResizeCommand}" IsVisible="{Binding CanApplyResize}" />
-      <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" />
-      <TextBlock Text="{Binding Summary}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
-      <ItemsControl ItemsSource="{Binding Notes}">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="x:String">
-            <TextBlock Text="{Binding}" FontSize="12" Classes="text2" TextWrapping="Wrap" Margin="0,2" />
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-    </StackPanel>
+  <Grid ColumnDefinitions="*,6,*">
+    <Grid.Styles>
+      <Style Selector="Button.card">
+        <Setter Property="Width" Value="138" />
+        <Setter Property="Margin" Value="0,0,8,8" />
+        <Setter Property="Padding" Value="6" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="BorderBrush" Value="{DynamicResource R.Line}" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      </Style>
+      <Style Selector="Button.card.current">
+        <Setter Property="BorderBrush" Value="{DynamicResource R.Accent}" />
+      </Style>
+    </Grid.Styles>
 
-    <TabControl Grid.Column="1">
-      <TabItem Header="{l:Tr foundations.tab.loads}">
-        <ScrollViewer HorizontalScrollBarVisibility="Auto">
+    <!-- A edificação inteira em 3D: só os apoios respondem ao clique (João, 27/12). -->
+    <Grid RowDefinitions="Auto,*,Auto" MinWidth="200">
+      <WrapPanel ItemSpacing="12" LineSpacing="2" Margin="12,8">
+        <TextBlock Text="{l:Tr foundations.view.hint}" FontSize="12.5" FontWeight="SemiBold" />
+        <StackPanel Orientation="Horizontal" Spacing="5"><Ellipse Width="10" Height="10" Fill="#2FD07A" VerticalAlignment="Center" /><TextBlock Text="{l:Tr foundations.view.ok}" FontSize="12" Classes="text2" /></StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="5"><Ellipse Width="10" Height="10" Fill="#FF6B5E" VerticalAlignment="Center" /><TextBlock Text="{l:Tr foundations.view.fails}" FontSize="12" Classes="text2" /></StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="5"><Ellipse Width="10" Height="10" Fill="#F4B63F" VerticalAlignment="Center" /><TextBlock Text="{l:Tr foundations.view.unchecked}" FontSize="12" Classes="text2" /></StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="5"><Ellipse Width="10" Height="10" Fill="#8A94A3" VerticalAlignment="Center" /><TextBlock Text="{l:Tr foundations.view.none}" FontSize="12" Classes="text2" /></StackPanel>
+      </WrapPanel>
+      <Panel Grid.Row="1" Background="{DynamicResource R.Canvas}" ClipToBounds="True">
+        <c:GlSceneView DataContext="{Binding Structure}" />
+        <c:ModelViewport x:Name="Viewport" DataContext="{Binding Structure}" />
+        <Border IsHitTestVisible="False" IsVisible="{Binding HoverNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12" Padding="12,6" CornerRadius="14"
+                Background="{DynamicResource R.Bg2}" BorderBrush="{DynamicResource R.Line2}" BorderThickness="1">
+          <TextBlock Text="{Binding HoverNote}" FontSize="12.5" TextWrapping="Wrap" />
+        </Border>
+      </Panel>
+      <StackPanel Grid.Row="2" Spacing="6" Margin="12,8">
+        <WrapPanel ItemSpacing="8" LineSpacing="6">
+          <Button Content="{l:Tr foundations.generate}" Command="{Binding GenerateFootingsCommand}" ToolTip.Tip="{l:Tr foundations.generate.hint}" />
+          <Button Content="{l:Tr foundations.resize}" Command="{Binding ResizeCommand}" ToolTip.Tip="{l:Tr foundations.resize.hint}" />
+          <CheckBox Content="{l:Tr foundations.sloped}" IsChecked="{Binding SlopedFootings}" ToolTip.Tip="{l:Tr foundations.sloped.hint}" />
+          <Button Content="{l:Tr foundations.resize.apply}" Command="{Binding ApplyResizeCommand}" IsVisible="{Binding CanApplyResize}" Classes="accent" />
+        </WrapPanel>
+        <ScrollViewer MaxHeight="140">
+          <ItemsControl ItemsSource="{Binding Resizes}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="m:FootingResizeRow">
+                <Panel>
+                  <TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" Margin="0,2" IsVisible="{Binding Ok}" />
+                  <TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" Margin="0,2" IsVisible="{Binding !Ok}" Foreground="{DynamicResource R.Danger}" />
+                </Panel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </StackPanel>
+    </Grid>
+
+    <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="{DynamicResource R.Line}" />
+
+    <!-- A fundação do nó escolhido: situação no alto; tipo, detalhamento, cálculo e cargas nas abas. -->
+    <Grid Grid.Column="2" RowDefinitions="Auto,*" Margin="14,12,12,8" MinWidth="420">
+      <StackPanel Spacing="6">
+        <TextBlock Text="{Binding Headline}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Summary}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" IsVisible="{Binding Summary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock Text="{Binding Governing}" FontSize="12.5" Classes="text2" TextWrapping="Wrap" IsVisible="{Binding Governing, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <WrapPanel ItemSpacing="8" LineSpacing="6">
+          <Button Content="{l:Tr foundations.check}" Command="{Binding CheckCommand}" Classes="accent" />
+          <Button Content="{l:Tr foundations.save}" Command="{Binding SaveCommand}" />
+          <Button Content="{l:Tr foundations.delete}" Command="{Binding DeleteSavedCommand}" />
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Text="{l:Tr foundations.node}" VerticalAlignment="Center" FontSize="12.5" />
+            <TextBox Text="{Binding Node}" Width="64" />
+          </StackPanel>
+          <ComboBox ItemsSource="{Binding Saved}" SelectedItem="{Binding SelectedSaved}" MinWidth="180" PlaceholderText="{l:Tr foundations.saved.none}" />
+        </WrapPanel>
+        <ScrollViewer MaxHeight="110">
+          <ItemsControl ItemsSource="{Binding Notes}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <TextBlock Text="{Binding}" FontSize="12" Classes="text2" TextWrapping="Wrap" Margin="0,2" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </StackPanel>
+
+    <TabControl Grid.Row="1" Padding="0">
+      <TabItem Header="{l:Tr foundations.tab.kind}">
+        <ScrollViewer>
           <StackPanel Spacing="8" Margin="4,12,0,8">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Content="{l:Tr foundations.fromModel}" Command="{Binding FromModelCommand}" />
-              <Button Content="{l:Tr foundations.addLoad}" Command="{Binding AddLoadCommand}" />
-            </StackPanel>
-            <Grid ColumnDefinitions="130,78,78,78,78,78,60,32">
-              <TextBlock Grid.Column="0" Text="{l:Tr foundations.col.combination}" Classes="text2" FontSize="12" />
-              <TextBlock Grid.Column="1" Text="{l:Tr foundations.col.n}" Classes="text2" FontSize="12" />
-              <TextBlock Grid.Column="2" Text="{l:Tr foundations.col.ma}" Classes="text2" FontSize="12" />
-              <TextBlock Grid.Column="3" Text="{l:Tr foundations.col.mb}" Classes="text2" FontSize="12" />
-              <TextBlock Grid.Column="4" Text="{l:Tr foundations.col.ha}" Classes="text2" FontSize="12" />
-              <TextBlock Grid.Column="5" Text="{l:Tr foundations.col.hb}" Classes="text2" FontSize="12" />
-              <TextBlock Grid.Column="6" Text="{l:Tr foundations.col.ultimate}" Classes="text2" FontSize="12" />
-            </Grid>
-            <ItemsControl ItemsSource="{Binding Loads}">
-              <!-- Só as linhas à vista: um modelo com vento traz centenas de combinações. -->
+            <TextBlock Text="{l:Tr foundations.card.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+            <ItemsControl ItemsSource="{Binding Cards}">
               <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <VirtualizingStackPanel />
-                </ItemsPanelTemplate>
+                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="m:FootingLoadRow">
-                  <Grid ColumnDefinitions="130,78,78,78,78,78,60,32" Margin="0,2">
-                    <TextBox Grid.Column="0" Text="{Binding Name}" Margin="0,0,4,0" />
-                    <TextBox Grid.Column="1" Text="{Binding N}" Margin="0,0,4,0" />
-                    <TextBox Grid.Column="2" Text="{Binding Ma}" Margin="0,0,4,0" />
-                    <TextBox Grid.Column="3" Text="{Binding Mb}" Margin="0,0,4,0" />
-                    <TextBox Grid.Column="4" Text="{Binding Ha}" Margin="0,0,4,0" />
-                    <TextBox Grid.Column="5" Text="{Binding Hb}" Margin="0,0,4,0" />
-                    <CheckBox Grid.Column="6" IsChecked="{Binding Ultimate}" HorizontalAlignment="Center" />
-                    <Button Grid.Column="7" Content="×" Command="{Binding $parent[ItemsControl].((m:FoundationsViewModel)DataContext).RemoveLoadCommand}"
-                            CommandParameter="{Binding}" />
-                  </Grid>
+                <DataTemplate x:DataType="m:FoundationCard">
+                  <Button Classes="card" Classes.current="{Binding IsSelected}" AutomationProperties.Name="{Binding Label}"
+                          Command="{Binding $parent[ItemsControl].((m:FoundationsViewModel)DataContext).ChooseCardCommand}" CommandParameter="{Binding}">
+                    <StackPanel Spacing="4">
+                      <m:FoundationPicture Sample="{Binding Sample}" Height="86" />
+                      <TextBlock Text="{Binding Label}" FontSize="12" TextAlignment="Center" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Button>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <TextBlock Text="{l:Tr foundations.loads.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left" />
-          </StackPanel>
-        </ScrollViewer>
-      </TabItem>
-      <TabItem Header="{l:Tr foundations.tab.section}">
-        <ScrollViewer>
-          <Grid ColumnDefinitions="260,140" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" Margin="4,12,0,8">
+            <TextBlock Text="{l:Tr foundations.sizes}" FontSize="13" FontWeight="SemiBold" />
+          <Grid ColumnDefinitions="260,140" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" Margin="0,8,0,8">
           <TextBlock Grid.Row="0" Text="{l:Tr foundations.a}" VerticalAlignment="Center" IsVisible="{Binding IsCentered}" />
           <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding A}" IsVisible="{Binding IsCentered}" />
           <TextBlock Grid.Row="1" Text="{l:Tr foundations.pair.length}" VerticalAlignment="Center" IsVisible="{Binding IsPair}" />
@@ -145,11 +164,21 @@
           <TextBlock Grid.Row="23" Text="{l:Tr foundations.topMargin}" VerticalAlignment="Center" IsVisible="{Binding IsFooting}" />
           <TextBox Grid.Row="23" Grid.Column="1" Text="{Binding TopMargin}" IsVisible="{Binding IsFooting}" Watermark="{l:Tr foundations.optional}" />
           </Grid>
+          </StackPanel>
         </ScrollViewer>
       </TabItem>
       <TabItem Header="{l:Tr foundations.tab.bars}">
         <ScrollViewer>
           <StackPanel Spacing="8" Margin="4,12,0,8">
+            <TextBlock Text="{l:Tr foundations.detail.none}" Classes="text2" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding !HasDetail}" />
+            <m:FoundationDetailView x:Name="DetailDrawing" Detail="{Binding Detail}" Height="420" IsVisible="{Binding HasDetail}" />
+            <ItemsControl ItemsSource="{Binding Detail.Schedule}" IsVisible="{Binding HasDetail}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <SelectableTextBlock Text="{Binding}" FontSize="12.5" Margin="0,1" TextWrapping="Wrap" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Content="{l:Tr foundations.bars.suggest}" Command="{Binding SuggestBarsCommand}" />
               <Button Content="{l:Tr foundations.bars.add}" Command="{Binding AddBarCommand}" />
@@ -204,9 +233,53 @@
           </ScrollViewer>
         </Grid>
       </TabItem>
+      <TabItem Header="{l:Tr foundations.tab.loads}">
+        <ScrollViewer HorizontalScrollBarVisibility="Auto">
+          <StackPanel Spacing="8" Margin="4,12,0,8">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="{l:Tr foundations.fromModel}" Command="{Binding FromModelCommand}" />
+              <Button Content="{l:Tr foundations.addLoad}" Command="{Binding AddLoadCommand}" />
+            </StackPanel>
+            <Grid ColumnDefinitions="130,78,78,78,78,78,60,32">
+              <TextBlock Grid.Column="0" Text="{l:Tr foundations.col.combination}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="1" Text="{l:Tr foundations.col.n}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="2" Text="{l:Tr foundations.col.ma}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="3" Text="{l:Tr foundations.col.mb}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="4" Text="{l:Tr foundations.col.ha}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="5" Text="{l:Tr foundations.col.hb}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="6" Text="{l:Tr foundations.col.ultimate}" Classes="text2" FontSize="12" />
+            </Grid>
+            <ItemsControl ItemsSource="{Binding Loads}">
+              <!-- Só as linhas à vista: um modelo com vento traz centenas de combinações. -->
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="m:FootingLoadRow">
+                  <Grid ColumnDefinitions="130,78,78,78,78,78,60,32" Margin="0,2">
+                    <TextBox Grid.Column="0" Text="{Binding Name}" Margin="0,0,4,0" />
+                    <TextBox Grid.Column="1" Text="{Binding N}" Margin="0,0,4,0" />
+                    <TextBox Grid.Column="2" Text="{Binding Ma}" Margin="0,0,4,0" />
+                    <TextBox Grid.Column="3" Text="{Binding Mb}" Margin="0,0,4,0" />
+                    <TextBox Grid.Column="4" Text="{Binding Ha}" Margin="0,0,4,0" />
+                    <TextBox Grid.Column="5" Text="{Binding Hb}" Margin="0,0,4,0" />
+                    <CheckBox Grid.Column="6" IsChecked="{Binding Ultimate}" HorizontalAlignment="Center" />
+                    <Button Grid.Column="7" Content="×" Command="{Binding $parent[ItemsControl].((m:FoundationsViewModel)DataContext).RemoveLoadCommand}"
+                            CommandParameter="{Binding}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{l:Tr foundations.loads.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
       <TabItem Header="{l:Tr foundations.tab.piles}">
         <m:PileGroupsView DataContext="{Binding PileGroups}" />
       </TabItem>
     </TabControl>
+    </Grid>
   </Grid>
 </UserControl>

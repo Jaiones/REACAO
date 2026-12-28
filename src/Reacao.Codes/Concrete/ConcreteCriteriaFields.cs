@@ -78,6 +78,18 @@ public static class ConcreteCriteriaKeys
     /// <summary>Menor espaçamento dos estribos em m: abaixo dele a viga sobe a bitola do estribo; ausente = 5 cm.</summary>
     public const string StirrupMinSpacing = "concrete.stirrup.minSpacing";
 
+    /// <summary>
+    /// Largura da viga em m, de 0,15 a 2, até a qual bastam 2 ramos de estribo: as mais largas saem com 4 ou mais. Ausente = só
+    /// o que o espaçamento transversal da norma pede (18.3.3.2).
+    /// </summary>
+    public const string StirrupTwoLegWidth = "concrete.stirrup.twoLegWidth";
+
+    /// <summary>"true" = barras automáticas da viga em menor número, mais grossas; ausente = a menor área de aço. As camadas do critério vêm antes.</summary>
+    public const string BeamFewestBars = "concrete.beam.fewestBars";
+
+    /// <summary>"true": o pilar automático sai com a menor área de aço que atende, em vez do menor número de barras.</summary>
+    public const string ColumnLeastSteel = "concrete.column.leastSteel";
+
     /// <summary>Maior espaçamento dos estribos em m; ausente = o da norma (18.3.3.2 e 18.4.3).</summary>
     public const string StirrupMaxSpacing = "concrete.stirrup.maxSpacing";
 
@@ -123,7 +135,7 @@ public static class ConcreteCriteriaKeys
     /// <summary>"true" = a flecha total das lajes desconta a contraflecha necessária, até ℓ/350 (Tabela 13.3).</summary>
     public const string SlabCamber = "concrete.slab.camber";
 
-    /// <summary>Camadas preferidas das barras das vigas, de 1 a 4; ausente = sem preferência.</summary>
+    /// <summary>Camadas preferidas das barras das vigas, de 1 a 4; ausente = 2.</summary>
     public const string MaxLayers = "concrete.maxLayers";
 
     /// <summary>Taxa máxima de armadura do projeto, em % de Ac, de 0,5 a 4; ausente = só o limite da norma.</summary>
@@ -137,6 +149,15 @@ public static class ConcreteCriteriaKeys
 
     /// <summary>"true" = biela junto à estaca do bloco com a área alargada a 45° até a armadura; ausente = a da cabeça da estaca.</summary>
     public const string PileStrutSpread = "concrete.pileStrutSpread";
+
+    /// <summary>Menor lado da sapata isolada no dimensionamento em m, de 0,6 (NBR 6122:2019, 7.7.1) a 3; ausente = 0,6.</summary>
+    public const string FootingMinSide = "concrete.footing.minSide";
+
+    /// <summary>Menor altura da sapata isolada no dimensionamento em m, de 0,2 a 2; ausente = a que o cálculo pede.</summary>
+    public const string FootingMinHeight = "concrete.footing.minHeight";
+
+    /// <summary>Múltiplo dos lados da sapata isolada no dimensionamento em m, até 0,5; ausente = passos de 5 cm a partir do pilar.</summary>
+    public const string FootingSideStep = "concrete.footing.sideStep";
 
     /// <summary>
     /// Tempo requerido de resistência ao fogo (TRRF), em minutos: 30, 60, 90, 120 ou 180. Vigas, pilares e lajes são verificados

@@ -190,26 +190,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // As e As' pelo equilíbrio de momentos em torno de cada uma.
         (BeamFlexureResult Flex, double U) Bend(SectionForces f)
         {
-            var md = Math.Abs(f.My);
-            var nt = Math.Max(f.N, 0);
-            var ys = d - h / 2;
-            BeamFlexureResult flex;
-            if (nt > 0 && md < nt * ys)
-            {
-                var fyd = 500_000 / 1.15;
-                var (near, far) = (nt * (h / 2 - edge + md / nt) / ((d - edge) * fyd), nt * (ys - md / nt) / ((d - edge) * fyd));
-                var plain = RectangularBeamFlexure.Design(b, h, d, edge, 0, concrete);
-                flex = plain with { As = Math.Max(near, plain.AsMin), AsCompression = far, AsRequired = near };
-            }
-            else
-            {
-                var ms = md - nt * ys;
-                flex = flange is not null && f.My > 0 ? TeeBeamFlexure.Design(flange.Width, flange.Thickness, b, h, d, edge, ms, concrete)
-                    : RectangularBeamFlexure.Design(b, h, d, edge, ms, concrete);
-                if (nt > 0)
-                    flex = flex with { As = flex.As + nt / (500_000 / 1.15) };
-            }
-
+            var flex = BeamBend(f, b, h, flange, edge, edge, concrete);
             var u = (flex.As + flex.AsCompression) / maxAs;
             return (flex, flex.ExceedsMaximum ? Math.Max(u, 1.01) : u);
         }
@@ -433,6 +414,32 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 Sym("As,sup", top * 1e4, "cm²", "armadura de cima"))) { Forces = worst.At.F };
     }
 
+    // Armadura da seção com My e a tração N (17.2.2); low e high: da face de baixo e da de cima ao centro das barras delas.
+    private static BeamFlexureResult BeamBend(SectionForces f, double b, double h, Flange? flange, double low, double high, ConcreteDesignParameters concrete)
+    {
+        var (near, far) = f.My >= 0 ? (low, high) : (high, low);
+        var d = h - near;
+        var md = Math.Abs(f.My);
+        var nt = Math.Max(f.N, 0);
+        var ys = d - h / 2;
+        if (nt > 0 && md < nt * ys)
+        {
+            var lever = (d - far) * (500_000 / 1.15);
+            var plain = RectangularBeamFlexure.Design(b, h, d, far, 0, concrete);
+            var tension = nt * (h / 2 - far + md / nt) / lever;
+            return plain with { As = Math.Max(tension, plain.AsMin), AsCompression = nt * (ys - md / nt) / lever, AsRequired = tension };
+        }
+
+        var ms = md - nt * ys;
+        var flex = flange is not null && f.My > 0 ? TeeBeamFlexure.Design(flange.Width, flange.Thickness, b, h, d, far, ms, concrete)
+            : RectangularBeamFlexure.Design(b, h, d, far, ms, concrete);
+        if (nt == 0)
+            return flex;
+        // A mínima (17.3.5.2.1) vale para o total: não se soma à parte da tração.
+        var total = flex.AsRequired + nt / (500_000 / 1.15);
+        return flex with { As = Math.Max(total, flex.AsMin), AsRequired = total };
+    }
+
     // As do ELU na face tracionada pelo momento de sinal dado (com a mínima); T e L com a mesa no positivo.
     private static double BeamSteel(List<(string Combination, SectionForces F)> stations, int sign, Flange? flange, double b, double h, double d,
         double edge, ConcreteDesignParameters concrete)
@@ -469,7 +476,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             // As das barras desenhadas (a BarChoice arredonda para cima); se não atende, as barras que atendem
             // (CrackBars), que o detalhamento também usa. Só reprova quando nem assim fecha.
             Detailing.ChosenBars chosen;
-            try { chosen = Detailing.BarChoice.ForArea(steel, b, cover, criteria.StirrupDiameter, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers); }
+            try { chosen = Detailing.BarChoice.ForArea(steel, b, cover, criteria.StirrupDiameter, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars); }
             catch (ArgumentException) { chosen = new(2, criteria.BarDiameters.Max(), 1); }
             var raised = false;
             if (CrackWidth(chosen, ms, width, b, h, d, edge, concrete) > limit
@@ -518,7 +525,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     .Select(n => new Detailing.ChosenBars(n, phi, (int)Math.Ceiling((double)n / perLayer)));
             })
             .Where(c => CrackWidth(c, ms, width, b, h, d, edge, concrete) <= limit)
-            .OrderBy(c => c.Layers > (criteria.MaxLayers ?? int.MaxValue)).ThenBy(c => c.Area).ThenBy(c => c.Diameter).FirstOrDefault();
+            .OrderBy(c => c.Layers > (criteria.MaxLayers ?? 2)).ThenBy(c => criteria.BeamFewestBars ? c.Count : 0).ThenBy(c => c.Area).ThenBy(c => c.Diameter).FirstOrDefault();
     }
 
     // Taxa máxima do escritório, abaixo dos 4 % da norma: sobra para a emenda e para concretar.
@@ -1125,6 +1132,18 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             if (WallStrip(m, b, h, leY, leZ, edge, gammaN, concrete, ordered.Select(c => (c.Name, c.S)).ToList()) is not { } wall)
                 return Refuse(m, "PILAR_PAREDE_ESBELTO", "Lâmina de pilar-parede com λ ≥ 90: o processo aproximado de 15.9.3 não vale; aumente a espessura ou trave a lâmina.");
             checks.Add(wall);
+        }
+
+        // As barras do detalhamento (as gravadas ou as automáticas, também pela faixa do pilar-parede), para a tela e a folha.
+        if (worstSteel is { } steel && steel <= 0.04 * ac * (1 + 1e-9))
+        {
+            var need = worst.Trail.Symbols.First(x => x.Name == "As").Value / 1e4;
+            if (checks.FirstOrDefault(c => c.Id == "PILAR_PAREDE") is { } strip && WallSteel(strip, m) is var w && double.IsFinite(w))
+                need = Math.Max(need, w);
+            if ((model.Reinforcements.FirstOrDefault(r => r.Member == m.Id)?.Longitudinal is { } set ? new Detailing.AdoptedBars(set.Count, set.Diameter)
+                : AutoColumnBars(b, h, circle, need, criteria)) is { } bars)
+                worst.Trail.Symbols = [.. worst.Trail.Symbols, Sym("n,adot", bars.Count, "", "barras longitudinais do detalhamento"),
+                    Sym("φ,adot", bars.Diameter * 1000, "mm", "bitola das barras do detalhamento")];
         }
 
         // Cortante nas duas direções (17.4.2.2, modelo I, a favor da segurança sem o acréscimo de Vc pela compressão).

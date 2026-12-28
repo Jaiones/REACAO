@@ -146,9 +146,21 @@ public sealed partial class ConcreteMemberDesigner
             var at = r.Checks.FirstOrDefault(c => c.Id == "CORTANTE") ?? r.Checks[0];
             return r with
             {
-                Checks = [.. r.Checks, .. d.Result.Checks.Where(c => !c.Ok && c.Id.StartsWith("ANCORAGEM_APOIO", StringComparison.Ordinal))
+                Checks = [.. r.Checks, .. d.Result.Checks.Where(c => !c.Ok && c.Id == "RAMOS_ESTRIBO")
+                    .Select(c => new MemberCheck(c.Id, c.Title, Norm with { Item = c.Item }, at.Combination, at.X, c.Provided / c.Required,
+                        Step(c.Id, c.Title, "st ≤ st,máx", c.Provided / c.Required, Sym("st", c.Provided, "m", "entre ramos vizinhos"), Sym("st,máx", c.Required, "m", "18.3.3.2")))
+                        { Forces = at.Forces }), .. d.Result.Checks.Where(c => !c.Ok && c.Id.StartsWith("ANCORAGEM_APOIO", StringComparison.Ordinal))
                     .Select(c => new MemberCheck(c.Id, c.Title, Norm with { Item = c.Item }, at.Combination, at.X, c.Required / Math.Max(c.Provided, 1e-3),
                         Step(c.Id, c.Title, "ℓb,nec ≤ ℓb,disp", c.Required / Math.Max(c.Provided, 1e-3), Sym("ℓb,nec", c.Required, "m", "pedido"), Sym("ℓb,disp", c.Provided, "m", "que cabe no pilar")))
+                        { Forces = at.Forces }),
+                    // Barras a menos no d real delas: a bitola e as camadas afastam o centro da face mais que os 1,5 cm da flexão.
+                    .. d.Result.Checks.Where(c => !c.Ok && (c.Id is "AS_INFERIOR" or "AS_SUPERIOR" && !r.Checks.Any(k => k.Id == "ARMADURA_ADOTADA" && k.Utilization > 1)))
+                    .Select(c => new MemberCheck(c.Id, c.Title, Norm with { Item = c.Item }, at.Combination, at.X, c.Required / Math.Max(c.Provided, 1e-6),
+                        Step(c.Id, c.Title, "As,nec ≤ As,adot", c.Required / Math.Max(c.Provided, 1e-6), Sym("As,nec", c.Required, "cm²", "com a altura útil até o centro das barras"), Sym("As,adot", c.Provided, "cm²", "barras do detalhamento")))
+                        { Forces = at.Forces }),
+                    .. d.Result.Checks.Where(c => !c.Ok && c.Id == "CENTRO_ARMADURA")
+                    .Select(c => new MemberCheck(c.Id, c.Title, Norm with { Item = c.Item }, at.Combination, at.X, c.Provided / c.Required,
+                        Step(c.Id, c.Title, "distância < 0,10·h", c.Provided / c.Required, Sym("distância", c.Provided, "m", "do centro das camadas à face de fora das barras"), Sym("0,10·h", c.Required, "m", "17.2.4.1")))
                         { Forces = at.Forces })],
             };
         })];

@@ -99,6 +99,8 @@ public sealed partial class FoundationsViewModel : ObservableObject
         ];
         _kind = Kinds[0];
         PileGroups = new PileGroupsViewModel(l, _results, run);
+        Cards = MakeCards(l);
+        MarkCard();
     }
 
     /// <summary>Aba das estacas em grupo sob um radier (formato 44).</summary>
@@ -198,16 +200,23 @@ public sealed partial class FoundationsViewModel : ObservableObject
             return;
         }
 
+        if (TiesOutOfGrid)
+        {
+            Error = _l["foundations.bars.ring"];
+            return;
+        }
+
         foreach (var row in Bars.Where(r => r.Required is > 0 && double.IsFinite(r.Required.Value)))
         {
-            var width = row.Position == "a" ? v[1] : row.Position == "b" ? v[0] : Math.Max(v[3], 0.2);
+            var rows = FourPiles ? 2 : 1; // filas de estacas: a área e as barras de cada uma na faixa da estaca
+            var width = FourPiles ? Math.Max(v[3], 0.2) : row.Position == "a" ? v[1] : row.Position == "b" ? v[0] : Math.Max(v[3], 0.2);
             try
             {
-                var mesh = row.Position is "a" or "b";
+                var mesh = !FourPiles && row.Position is ("a" or "b");
                 var bars = mesh ? MeshBars(row.Required!.Value / 1e4, width - 2 * v[2]) : null;
-                bars ??= BarChoice.ForArea(row.Required!.Value / 1e4, width, v[2], stirrup: 0, Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria).Aggregate);
+                bars ??= BarChoice.ForArea(row.Required!.Value / 1e4 / rows, width, v[2], stirrup: 0, Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria).Aggregate);
                 row.Diameter = Num(bars.Diameter * 1000);
-                row.Count = bars.Count.ToString(CultureInfo.InvariantCulture);
+                row.Count = (bars.Count * rows).ToString(CultureInfo.InvariantCulture);
                 row.Spacing = mesh ? Num(Math.Floor((width - 2 * v[2]) / (bars.Count - 1) * 1000)) : "";
             }
             catch (ArgumentException e)
@@ -216,6 +225,11 @@ public sealed partial class FoundationsViewModel : ObservableObject
             }
         }
     }
+
+    private bool FourPiles => IsPileCap && Piles.Trim() == "4";
+
+    /// <summary>Três estacas, ou cinco e mais em polígono: os tirantes seguem os lados, e as barras gravadas só vão em a e b.</summary>
+    private bool TiesOutOfGrid => IsPileCap && int.TryParse(Piles.Trim(), out var n) && (n == 3 || n > 4);
 
     /// <summary>
     /// Malha da base da sapata: a menor área que cobre a necessária com as barras entre 10 cm (prática, para concretar) e
@@ -235,6 +249,13 @@ public sealed partial class FoundationsViewModel : ObservableObject
             var position = sym.Name switch { "As,a" or "As,x" => "a", "As,b" or "As,y" => "b", "As" => "tirante", _ => null };
             if (position is not null && double.IsFinite(sym.Value))
                 required[position] = Math.Max(required.GetValueOrDefault(position), sym.Value);
+        }
+
+        // Quatro estacas: a As é de cada lado do quadrado, com duas filas em a e duas em b (como a "Malha gravada" confere).
+        if (FourPiles && required.Remove("tirante", out var tie))
+        {
+            required[Bars.Any(b => b.Position == "tirante") ? "tirante" : "a"] = 2 * tie;
+            required["b"] = 2 * tie;
         }
 
         foreach (var row in Bars)
@@ -280,13 +301,16 @@ public sealed partial class FoundationsViewModel : ObservableObject
     {
         ClearChecks();
         Bars.Clear(); // as posições mudam com o tipo (a e b na sapata, tirante no bloco)
+        MarkCard();
     }
 
     private void ClearChecks()
     {
         Summary = "";
+        Governing = "";
         Checks.Clear();
         Notes.Clear();
+        Detail = null;
     }
 
     /// <summary>
@@ -297,6 +321,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
     {
         _document = d;
         PileGroups.Refresh(d, selection);
+        RefreshStructure();
         var saved = d.Foundations.OrderBy(f => f.Id).ToList();
         if (!saved.SequenceEqual(Saved.Select(s => s.Value)))
         {
@@ -327,7 +352,13 @@ public sealed partial class FoundationsViewModel : ObservableObject
         SelectedSaved = null;
         var text = n.ToString(CultureInfo.InvariantCulture);
         if (Node != text)
+        {
             Bars.Clear();
+            // O pilar que chega ao nó dá ap e bp; sem barra com contorno, ficam os dos campos.
+            if (ColumnAt(n) is { } sides)
+                (Ap, Bp) = (Num(sides.Ap), Num(sides.Bp));
+        }
+
         Node = text;
         AutoLoads();
     }
@@ -374,6 +405,9 @@ public sealed partial class FoundationsViewModel : ObservableObject
         if (f.Kind == FoundationKind.EdgeFooting)
             Gap = Num(Math.Max(0, f.A / 2 - first.Ap / 2 - Math.Sqrt(f.OffsetX * f.OffsetX + f.OffsetY * f.OffsetY)));
         AutoLoads();
+        // Com as reações do cálculo na tabela, a fundação aberta já aparece verificada e desenhada.
+        if (_loadsFrom is not null)
+            Verify(resize: false);
     }
 
     /// <summary>
@@ -395,19 +429,8 @@ public sealed partial class FoundationsViewModel : ObservableObject
             return;
         if (Build() is not { } f)
             return;
-        var bars = new List<FoundationBars>();
-        foreach (var row in Bars.Where(r => !string.IsNullOrWhiteSpace(r.Diameter) || !string.IsNullOrWhiteSpace(r.Count)))
-        {
-            if (!(Parse(row.Diameter) is > 0 and var d && int.TryParse(row.Count.Trim(), out var n) && n > 0
-                && (string.IsNullOrWhiteSpace(row.Spacing) || Parse(row.Spacing) > 0)))
-            {
-                Error = _l.Format("foundations.error.bars", row.Position);
-                return;
-            }
-
-            bars.Add(new FoundationBars(row.Position, d / 1000, n, Parse(row.Spacing) is { } sp ? sp / 1000 : null));
-        }
-
+        if (ReadBars() is not { } bars)
+            return;
         f = f with { Bars = bars.Count > 0 ? bars : null };
         _own = f;
         try
@@ -423,6 +446,25 @@ public sealed partial class FoundationsViewModel : ObservableObject
         {
             _own = null;
         }
+    }
+
+    /// <summary>As barras preenchidas da aba Detalhamento; nulo com o erro na tela.</summary>
+    private List<FoundationBars>? ReadBars()
+    {
+        var bars = new List<FoundationBars>();
+        foreach (var row in Bars.Where(r => !string.IsNullOrWhiteSpace(r.Diameter) || !string.IsNullOrWhiteSpace(r.Count)))
+        {
+            if (!(Parse(row.Diameter) is > 0 and var d && int.TryParse(row.Count.Trim(), out var n) && n > 0
+                && (string.IsNullOrWhiteSpace(row.Spacing) || Parse(row.Spacing) > 0)))
+            {
+                Error = _l.Format("foundations.error.bars", row.Position);
+                return null;
+            }
+
+            bars.Add(new FoundationBars(row.Position, d / 1000, n, Parse(row.Spacing) is { } sp ? sp / 1000 : null));
+        }
+
+        return bars;
     }
 
     [RelayCommand]
@@ -475,7 +517,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
 
         var f = new Foundation(id, Kind.Value, [column], v[0], v[1], v[2], v[5], v[6] * 1000)
         {
-            FillHeight = fill is > 0 ? fill : null, FillUnitWeight = fill is > 0 ? fillWeight : null, SoilFriction = UsesSoil ? mu : null,
+            FillHeight = fill, FillUnitWeight = fill is > 0 ? fillWeight : null, SoilFriction = UsesSoil ? mu : null,
         };
         if (IsPileCap)
         {
@@ -485,12 +527,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
                 return null;
             }
 
-            var radius = count >= 2 ? p[0] / (2 * Math.Sin(Math.PI / count)) : 0;
-            var start = count == 4 ? Math.PI / 4 : 0;
-            var piles = Enumerable.Range(0, count)
-                .Select(i => new FoundationPile(radius * Math.Cos(start + 2 * Math.PI * i / count), radius * Math.Sin(start + 2 * Math.PI * i / count)))
-                .ToList();
-            return f with { Piles = piles, PileDiameter = p[1], PileCapacity = p[2] };
+            return f with { Piles = Ring(count, p[0]), PileDiameter = p[1], PileCapacity = p[2] };
         }
 
         f = f with { SoilPressure = v[7] };
@@ -608,7 +645,14 @@ public sealed partial class FoundationsViewModel : ObservableObject
 
     /// <summary>Verifica a fundação com todas as linhas de esforços.</summary>
     [RelayCommand]
-    private void Check()
+    private void Check() => Verify(resize: true);
+
+    /// <param name="resize">
+    /// Divisa e associada: a largura b sobe à do pré-dimensionamento quando está menor. Falso ao abrir uma gravada, que é
+    /// verificada com a largura que tem.
+    /// </param>
+    /// <param name="draw">Falso nas tentativas de medida da troca de tipo: o desenho pede o cálculo das esperas do pilar.</param>
+    private void Verify(bool resize, bool draw = true)
     {
         Error = "";
         ClearChecks();
@@ -640,7 +684,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
             Notes.Add(_l["foundations.note.oldResults"]);
 
         // Divisa e associada: o pré-dimensionamento vem antes e já preenche a largura b que vai ao registro.
-        if (IsPair && !CheckPair(loads))
+        if (IsPair && !CheckPair(loads, resize))
             return;
         if (IsPair && string.IsNullOrWhiteSpace(Node2))
         {
@@ -651,7 +695,10 @@ public sealed partial class FoundationsViewModel : ObservableObject
         }
 
         // A fundação dos campos, como seria gravada, verificada por FoundationDesigner.Check (os quatro tipos).
-        if (Build(requireSupport: false) is not { } record)
+        if (Build(requireSupport: false) is not { } record || ReadBars() is not { } bars)
+            return;
+        record = record with { Bars = bars.Count > 0 ? bars : null };
+        if (ModelWith(record) is not { } model)
             return;
         var (cos, sin) = (Math.Cos(record.Rotation), Math.Sin(record.Rotation));
         // Esforços dos eixos X e Y do modelo para os eixos a e b da fundação.
@@ -668,12 +715,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
             : loads.Where(l => !l.Ultimate).Select(l => new FoundationLoad(l.Combination, false, Parse(N2) ?? 0)).ToList();
         if (IsCombined && fromModel.Count == 0)
             Notes.Add(_l["foundations.note.secondOnlyN"]);
-        var result = FoundationDesigner.Check(record, n => n == record.Columns[0].Node ? first : second,
-            n => _document.Nodes.TryGetValue(n, out var p) ? (p.X, p.Y) : (0, 0),
-            // Agressividade do critério de concreto do modelo, como na verificação depois do cálculo (antes ficava sempre a CAA II).
-            Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria),
-            // Pilar de aço sobre aterro com ap × bp maior que o perfil: pilarete até a placa (Foundation.Pedestal).
-            pedestal: _results().Model is { } model ? record.Pedestal(model) : default);
+        var result = Reacao.Editor.Results.FoundationChecks.Check(model, record, n => n == record.Columns[0].Node ? first : second);
 
         ShowRequired(result);
         foreach (var c in result.Checks)
@@ -694,6 +736,9 @@ public sealed partial class FoundationsViewModel : ObservableObject
         var errors = result.Notes.Count(n => n.Kind == CriteriaIssueKind.Error);
         var fails = Checks.Count(c => !c.Ok);
         Summary = errors + fails == 0 ? _l[IsPair ? "foundations.pair.done" : "foundations.ok"] : _l.Format("foundations.fail", errors + fails);
+        ShowGoverning(result);
+        if (draw)
+            Detail = DetailOf(model, record);
     }
 
     /// <summary>
@@ -752,7 +797,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
     /// Divisa ou associada (22.6, pelo equilíbrio de AssociatedFootings): pré-dimensionamento com a maior carga de serviço
     /// do pilar 1 (linhas não marcadas como Última); a armadura da sapata e da viga sai das funções de sapata e de viga.
     /// </summary>
-    private bool CheckPair(List<FoundationLoad> loads)
+    private bool CheckPair(List<FoundationLoad> loads, bool resize)
     {
         var governing = loads.Where(l => !l.Ultimate).OrderByDescending(l => l.N).FirstOrDefault();
         if (governing is null)
@@ -778,7 +823,8 @@ public sealed partial class FoundationsViewModel : ObservableObject
                 var trail = _l.Format("foundations.edge.trail", F(v[1], "m"), F(v[3], "m"), F(v[2], "m"), F(r.Eccentricity, "m"),
                     F(governing.N, "kN"), F(v[0], "m"), F(r.EdgeReaction, "kN"), F(v[4], "kPa"), F(r.Width, "m"), F(r.Relief, "kN"), F(r.BeamMoment, "kN·m"));
                 Row("foundations.edge.width", r.Width, "m", trail);
-                B = Num(Math.Ceiling(r.Width * 20) / 20); // largura arredondada a 5 cm para gravar
+                if (resize)
+                    WidenTo(r.Width);
                 Row("foundations.edge.eccentricity", r.Eccentricity, "m", trail);
                 Row("foundations.edge.reaction", r.EdgeReaction, "kN", trail);
                 Row("foundations.edge.relief", r.Relief, "kN", trail);
@@ -791,7 +837,8 @@ public sealed partial class FoundationsViewModel : ObservableObject
                     F(r.Start, "m"), F(r.LineLoad, "kN/m"), F(v[4], "kPa"), F(r.Width, "m"));
                 Row("foundations.combined.start", r.Start, "m", trail);
                 Row("foundations.combined.width", r.Width, "m", trail);
-                B = Num(Math.Ceiling(r.Width * 20) / 20);
+                if (resize)
+                    WidenTo(r.Width);
                 Row("foundations.combined.lineLoad", r.LineLoad, "kN/m", trail);
                 Row("foundations.combined.positive", r.MaxPositive, "kN·m", trail);
                 Row("foundations.combined.negative", r.MaxNegative, "kN·m", trail);
@@ -805,6 +852,13 @@ public sealed partial class FoundationsViewModel : ObservableObject
         }
 
         return true;
+    }
+
+    /// <summary>b do campo vai à largura do pré-dimensionamento, arredondada a 5 cm; uma maior, que já cobre o peso, fica.</summary>
+    private void WidenTo(double width)
+    {
+        if (!(Parse(B) >= width))
+            B = Num(Math.Ceiling(width * 20) / 20);
     }
 
     private string Text(double v) => (Math.Round(v, 1) + 0.0).ToString("0.0", _l.Culture);

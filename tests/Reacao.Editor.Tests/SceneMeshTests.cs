@@ -155,6 +155,23 @@ public sealed class SceneMeshTests
         Assert.Null(mesh.Pick(new Vec3(2, 3.1, 10), -Vec3.UnitZ));
     }
 
+    [Fact]
+    public void Sloped_footing_is_drawn_with_its_ramps()
+    {
+        // 2,0 × 1,6 com h0 = 0,3 na borda e h = 0,6 no pilar 0,4 × 0,2, folga de 0,05: topo de 0,5 × 0,3 na cota do nó.
+        var footing = new Foundation(1, FoundationKind.Footing, [new FoundationColumn(1, 0.4, 0.2)], 2.0, 1.6, 0.6, 0.05, 25000)
+            { SoilPressure = 300, EdgeHeight = 0.3, TopMargin = 0.05 };
+        var d = Reacao.Editor.Editing.ModelEdits.AddNode(0, 0, 0, 1).Apply(ModelDocument.Empty()) with { Foundations = [footing] };
+        var faces = SceneModel.Build(d).FoundationFaces;
+        var pts = faces.SelectMany(f => f.Corners).ToList();
+        Assert.Equal(-0.6, pts.Min(p => p.Z), 9);
+        var top = pts.Where(p => p.Z > -1e-9).ToList();
+        Assert.Equal((0.25, 0.15), (Math.Round(top.Max(p => p.X), 9), Math.Round(top.Max(p => p.Y), 9)));
+        Assert.Contains(pts, p => Math.Abs(p.X - 1) < 1e-9 && Math.Abs(p.Z + 0.3) < 1e-9);
+        var center = new Vec3(0, 0, -0.4);
+        Assert.All(faces, f => Assert.True(Vec3.Dot(Vec3.Cross(f.Corners[1] - f.Corners[0], f.Corners[2] - f.Corners[0]), f.Corners[0] - center) > 0));
+    }
+
     private sealed class TupleComparer : IEqualityComparer<(double, double, double, double, double, double)>
     {
         public bool Equals((double, double, double, double, double, double) a, (double, double, double, double, double, double) b) =>

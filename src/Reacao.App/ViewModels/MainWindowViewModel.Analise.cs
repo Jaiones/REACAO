@@ -310,6 +310,7 @@ public sealed partial class MainWindowViewModel
         if (set.HasResults && ResultsView.Quantity?.Value == Reacao.Editor.Results.DiagramQuantity.None && !ResultsView.ShowDeformed)
             ResultsView.ShowDeformed = true;
         UpdateResultsState();
+        Foundations?.ResultsChanged();
         var errors = set.Messages.Count(m => m.Severity == Reacao.Editor.Results.MessageSeverity.Error);
         StatusBar.Analysis = set.HasResults
             ? _l.Format("status.analysis.states", set.States.Count, set.Engine.Name + " " + set.Engine.Version.Split('+')[0])

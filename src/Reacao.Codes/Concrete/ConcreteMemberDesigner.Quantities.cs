@@ -210,30 +210,35 @@ public sealed partial class ConcreteMemberDesigner
         }
     }
 
-    // Menor quantidade par (≥ 8) de barras no contorno que deixa os eixos a no máximo 2·menor lado e 40 cm (18.4.2.2).
     /// <summary>
     /// Barras automáticas do pilar: a menor quantidade (8, ou as que o espaçamento máximo de 18.4.2.2 pede: 2·menor lado ≤
     /// 40 cm) com o menor φ ≥ 10 mm que cobre <paramref name="required"/> e passa no detalhamento; sem nenhuma que passe, a
-    /// primeira que cobre a As (o detalhamento acusa).
+    /// primeira que cobre a As (o detalhamento acusa). Com <see cref="ConcreteCriteria.ColumnLeastSteel"/>, a de menor área entre
+    /// as que passam, com menos barras no empate.
     /// </summary>
     private static AdoptedBars? AutoColumnBars(double b, double h, bool circle, double required, ConcreteCriteria criteria)
     {
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         var stirrup = criteria.StirrupDiameter;
         var least = circle ? 8 : RectangularCount(b, h, stirrup, cover);
-        AdoptedBars? first = null;
+        AdoptedBars? first = null, lightest = null;
         for (var count = least; count <= (circle ? least : 64); count += 2)
             foreach (var phi in criteria.BarDiameters.Where(d => d >= 0.010))
             {
                 var candidate = new AdoptedBars(count, phi);
-                if (candidate.Area < required - 1e-12)
+                if (candidate.Area < required - 1e-12 || lightest is not null && candidate.Area >= lightest.Area - 1e-12)
                     continue;
                 if (circle || ColumnDetailing.Check(b, h, cover, required, candidate, ColumnDetailing.AutoStirrups(b, h, phi, stirrup, circle ? 0 : count, criteria.StirrupSpacing), criteria.Aggregate).All(c => c.Ok))
-                    return candidate;
+                {
+                    if (!criteria.ColumnLeastSteel)
+                        return candidate;
+                    lightest = candidate;
+                }
+
                 first ??= candidate;
             }
 
-        return first;
+        return lightest ?? first;
     }
 
     /// <summary>
@@ -256,6 +261,7 @@ public sealed partial class ConcreteMemberDesigner
         return area * equivalent + solid;
     }
 
+    // Menor quantidade par (≥ 8) de barras no contorno que deixa os eixos a no máximo 2·menor lado e 40 cm (18.4.2.2).
     private static int RectangularCount(double b, double h, double stirrup, double cover)
     {
         var spacing = Reacao.Codes.Concrete.Columns.ColumnDetailing.MaxAxisSpacing(Math.Min(b, h));

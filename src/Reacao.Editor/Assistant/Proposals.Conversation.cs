@@ -38,8 +38,8 @@ public sealed record SecondOrderOp(bool PDelta = true, bool? RigidezUnica = null
 /// <summary>
 /// Sapatas isoladas pré-dimensionadas pelo programa, como o ajuste da janela de Fundações (<see cref="FoundationChecks.Resize"/>,
 /// <see cref="Codes.Concrete.Foundations.FoundationDesigner.Resize"/>): cada apoio sem fundação (ou só os <c>Nos</c>) recebe
-/// uma sapata que cresce de 5 em 5 cm com balanços iguais até todas as verificações atenderem com as reações do cálculo; as
-/// sapatas isoladas gravadas que não atendem são ajustadas igual. <c>Solo</c> (kPa), <c>Fck</c> (MPa) e <c>Aterro</c> (m)
+/// a sapata mais econômica que atende com as reações do cálculo, de altura constante ou piramidal; as sapatas isoladas gravadas
+/// que não atendem ou têm folga passam pela mesma busca. <c>Solo</c> (kPa), <c>Fck</c> (MPa) e <c>Aterro</c> (m)
 /// são do usuário; os lados do pilar saem da seção, ou de <c>Pilar</c> [ap, bp] em m (no aço, a placa de base).
 /// </summary>
 public sealed record SizeFootingsOp(double Solo, double Fck, double? Aterro = null, int[]? Nos = null, double[]? Pilar = null,
@@ -54,11 +54,14 @@ public sealed record SizeFootingsOp(double Solo, double Fck, double? Aterro = nu
         return
         [
             .. made.Select(f => new ProposalChange($"sapata {f.Id} no nó {f.Columns[0].Node}",
-                old.TryGetValue(f.Id, out var o) ? $"{F(o.A)} × {F(o.B)} × {F(o.H)} m (não atende)" : "—",
-                $"{F(f.A)} × {F(f.B)} × {F(f.H)} m, pré-dimensionada pelo programa (solo {F(Solo)} kPa, fck {F(Fck)} MPa{(Aterro is { } h ? $", aterro {F(h)} m" : "")})")),
+                old.TryGetValue(f.Id, out var o) ? Size(o) : "—",
+                $"{Size(f)}, pré-dimensionada pelo programa (solo {F(Solo)} kPa, fck {F(Fck)} MPa{(Aterro is { } h ? $", aterro {F(h)} m" : "")})")),
             .. notes.Select(n => new ProposalChange("observação", "—", n)),
         ];
     }
+
+    // Piramidal: altura da borda/altura junto ao pilar.
+    private static string Size(Foundation f) => $"{F(f.A)} × {F(f.B)} × {(f.IsSloped ? F(f.EdgeHeight!.Value) + "/" : "")}{F(f.H)} m";
 
     internal override EditCommand ToEdit(ModelDocument d)
     {
@@ -107,12 +110,12 @@ public sealed record SizeFootingsOp(double Solo, double Fck, double? Aterro = nu
                     continue;
                 }
 
-                // Começa pequena (balanço de 15 cm, h 30 cm) e o ajuste da janela cresce até atender.
+                // Medidas só de partida: a busca dimensiona do zero.
                 fresh.Add(new Foundation(next++, FoundationKind.Footing, [new FoundationColumn(node, col.Ap, col.Bp)], col.Ap + 0.3, col.Bp + 0.3, 0.3,
                     Cobrimento, Fck * 1000) { SoilPressure = Solo, FillHeight = Aterro });
             }
 
-            // As gravadas dos nós pedidos que não atendem também passam pelo ajuste (só sapata isolada de um pilar).
+            // As gravadas dos nós pedidos também passam pelo ajuste (só sapata isolada de um pilar).
             model.Foundations = [.. model.Foundations.Select(f => f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && wanted.Contains(f.Columns[0].Node)
                 ? f with { SoilPressure = f.SoilPressure ?? Solo, FillHeight = f.FillHeight ?? Aterro } : f), .. fresh];
             var resized = FoundationChecks.Resize(model, set).ToDictionary(r => r.Before.Id);
@@ -121,7 +124,7 @@ public sealed record SizeFootingsOp(double Solo, double Fck, double? Aterro = nu
             {
                 if (!resized.TryGetValue(f.Id, out var r))
                 {
-                    made.Add(f); // a menor já atende
+                    made.Add(f); // já é a mais econômica
                     continue;
                 }
 
@@ -132,7 +135,7 @@ public sealed record SizeFootingsOp(double Solo, double Fck, double? Aterro = nu
             }
 
             if (made.Count == 0 && notes.Count == 0)
-                throw new ProposalException("Todos os apoios já têm fundação e as sapatas isoladas gravadas atendem: não há o que dimensionar.");
+                throw new ProposalException("Todos os apoios já têm fundação e as sapatas isoladas gravadas já são as mais econômicas: não há o que dimensionar.");
             return byDoc[key] = (made, notes);
         }
     }

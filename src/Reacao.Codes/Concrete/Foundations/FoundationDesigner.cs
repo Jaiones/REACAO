@@ -59,6 +59,27 @@ public sealed record FootingData(double A, double B, double H, double Ap, double
 
     /// <summary>Piramidal: a altura cai da face do pilar para a borda, e a flexível não é verificada assim.</summary>
     public bool Sloped { get; init; }
+
+    /// <summary>Altura na borda e largura do topo da piramidal (m) em a e em b; só contam com <see cref="Sloped"/>.</summary>
+    public (double H0, double TopA, double TopB) Ramp { get; init; }
+
+    /// <summary>
+    /// Seção na face do pilar, por metro, para o momento na direção de a ou de b: módulo do topo W (m³/m) e altura média (m).
+    /// Altura constante: h²/6 e h. Piramidal: retângulo da borda com o trapézio da rampa em cima.
+    /// </summary>
+    internal (double Modulus, double Mean) FaceSection(bool alongA)
+    {
+        if (!Sloped)
+            return (H * H / 6, H);
+        var (w, top, h0) = (alongA ? B : A, alongA ? Ramp.TopB : Ramp.TopA, Ramp.H0);
+        var t = H - h0;
+        var (a1, a2) = (w * h0, (w + top) / 2 * t);
+        var (y1, y2) = (h0 / 2, h0 + t / 3 * (w + 2 * top) / (w + top));
+        var y = (a1 * y1 + a2 * y2) / (a1 + a2);
+        var inertia = w * h0 * h0 * h0 / 12 + a1 * (y - y1) * (y - y1)
+            + t * t * t * (w * w + 4 * w * top + top * top) / (36 * (w + top)) + a2 * (y2 - y) * (y2 - y);
+        return (inertia / (H - y) / w, (a1 + a2) / w);
+    }
 }
 
 /// <summary>Bloco rígido com n estacas iguais em polígono regular e pilar centrado. Dimensões em m, cargas em kN.</summary>
@@ -284,35 +305,37 @@ public static partial class FoundationDesigner
             var (ma, mb) = l.AtBase(f.H);
             return new[] { (Dir: "a", M: ma, Len: f.A, Wid: f.B, Col: f.Ap), (Dir: "b", M: mb, Len: f.B, Wid: f.A, Col: f.Bp) }
                 .Select(d => (l.Combination, d.Dir, Md: new[] { 0.9, 1.4 }.Max(g => TopMoment(l.N, g * f.Weight, d.M, d.Len, d.Wid, d.Col))))
-                .MaxBy(x => x.Md);
-        }).Where(x => x.Md > 1e-6).OrderByDescending(x => x.Md).Take(1).ToList();
+                .MaxBy(x => x.Md / f.FaceSection(x.Dir == "a").Modulus);
+        }).Where(x => x.Md > 1e-6).OrderByDescending(x => x.Md / f.FaceSection(x.Dir == "a").Modulus).Take(1).ToList();
         foreach (var lifted in lifted1)
         {
             // Sem armadura em cima, a aba é concreto simples nessa face (24.1): vale a tração do concreto no ELU (24.5.1), com
-            // σct,Rd = 0,85·fctk,inf/γc e γc = 1,2·1,4 (24.5.2.1 e 24.5.2.2), na seção retangular de 1 m: Mrd = σct,Rd·h²/6.
+            // σct,Rd = 0,85·fctk,inf/γc e γc = 1,2·1,4 (24.5.2.1 e 24.5.2.2), por metro: Mrd = σct,Rd·W, W = h²/6 na altura constante.
             // A sapata apoia direto no solo (24.2); com sismo ou fora de C15 a C40 (24.3) o concreto simples não vale e segue a armadura.
             var plainOk = f.PlainConcreteAllowed && f.FckMPa <= 40;
-            var plain = 0.85 * 0.7 * concrete.Fctm / (1.2 * 1.4) * f.H * f.H / 6;
+            var (modulus, mean) = f.FaceSection(lifted.Dir == "a");
+            var plain = 0.85 * 0.7 * concrete.Fctm / (1.2 * 1.4) * modulus;
             if (plainOk && lifted.Md <= plain)
             {
                 checks.Add(new MemberCheck("FLEXAO_FACE_SUPERIOR", "Face de cima da aba sem solo embaixo", Norm with { Item = "24.5.2.1 e 24.5.2.2" }, lifted.Combination, 0,
                     lifted.Md / plain,
-                    Step("FLEXAO_FACE_SUPERIOR", $"Aba na direção de {lifted.Dir} do lado que descola, em concreto simples na face de cima", "Md ≤ σct,Rd·h²/6", lifted.Md / plain,
+                    Step("FLEXAO_FACE_SUPERIOR", $"Aba na direção de {lifted.Dir} do lado que descola, em concreto simples na face de cima", "Md ≤ σct,Rd·W", lifted.Md / plain,
                         Sym("Md", lifted.Md, "kN·m/m", "peso da sapata e do aterro (γ 0,9 ou 1,4) menos a pressão do solo na aba"),
                         Sym("h", f.H, "m", "altura da sapata"),
+                        Sym("W", modulus, "m³/m", f.Sloped ? "módulo do topo da seção com as rampas, na face do pilar" : "h²/6"),
                         Sym("σct,Rd", 0.85 * 0.7 * concrete.Fctm / (1.2 * 1.4), "kPa", "0,85·fctk,inf/(1,2·1,4), tração do concreto simples"),
                         Sym("Mrd", plain, "kN·m/m", "momento que a seção de 1 m resiste sem armadura em cima"))));
                 continue;
             }
 
-            var asTop = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.DesignSingly(1, f.H, f.D, lifted.Md, concrete);
+            var asTop = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.DesignSingly(1, mean, mean - (f.H - f.D), lifted.Md, concrete);
             var need = Math.Max(asTop.AsRequired, asTop.AsMin);
             checks.Add(new MemberCheck("FLEXAO_FACE_SUPERIOR", "Face de cima da aba sem solo embaixo", Norm with { Item = "22.6.4.1.3 e 17.3.5.2.1" }, lifted.Combination, 0,
                 asTop.X / asTop.XLimit,
                 Step("FLEXAO_FACE_SUPERIOR", $"Aba na direção de {lifted.Dir} do lado que descola, em balanço da face do pilar", "x ≤ x,lim", asTop.X / asTop.XLimit,
                     Sym("Md", lifted.Md, "kN·m/m", "peso da sapata e do aterro (γ 0,9 ou 1,4) menos a pressão do solo na aba"),
                     Sym("Mrd,simples", plainOk ? plain : 0, "kN·m/m", plainOk ? "o concreto simples (24.5.2) não basta" : "concreto simples não vale: sismo (24.2) ou fck acima de 40 MPa (24.3)"),
-                    Sym("d", f.D, "m", "altura útil"), Sym("As,sup", need * 1e4, "cm²/m", "armadura da face de cima, com a mínima"))));
+                    Sym("d", mean - (f.H - f.D), "m", f.Sloped ? "altura útil com a altura média da seção" : "altura útil"), Sym("As,sup", need * 1e4, "cm²/m", "armadura da face de cima, com a mínima"))));
             notes.Add(new(CriteriaIssueKind.Note, "SAPATA_FACE_SUPERIOR", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
                 $"A base descola em {lifted.Combination} e a aba na direção de {lifted.Dir} fica com tração em cima (Md = {lifted.Md:0.0} kN·m/m{(plainOk ? $", acima dos {plain:0.0} kN·m/m do concreto simples" : ", sem poder contar com o concreto simples")}): arme a face de cima com {need * 1e4:0.00} cm²/m; o detalhamento automático não desenha essa armadura."),
                 Norm with { Item = "22.6.4.1.3" }));
