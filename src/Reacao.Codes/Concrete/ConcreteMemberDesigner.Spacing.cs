@@ -146,7 +146,10 @@ public sealed partial class ConcreteMemberDesigner
             var at = r.Checks.FirstOrDefault(c => c.Id == "CORTANTE") ?? r.Checks[0];
             return r with
             {
-                Checks = [.. r.Checks, .. d.Result.Checks.Where(c => !c.Ok && c.Id.StartsWith("ANCORAGEM_APOIO", StringComparison.Ordinal))
+                Checks = [.. r.Checks, .. d.Result.Checks.Where(c => !c.Ok && c.Id == "RAMOS_ESTRIBO")
+                    .Select(c => new MemberCheck(c.Id, c.Title, Norm with { Item = c.Item }, at.Combination, at.X, c.Provided / c.Required,
+                        Step(c.Id, c.Title, "st ≤ st,máx", c.Provided / c.Required, Sym("st", c.Provided, "m", "entre ramos vizinhos"), Sym("st,máx", c.Required, "m", "18.3.3.2")))
+                        { Forces = at.Forces }), .. d.Result.Checks.Where(c => !c.Ok && c.Id.StartsWith("ANCORAGEM_APOIO", StringComparison.Ordinal))
                     .Select(c => new MemberCheck(c.Id, c.Title, Norm with { Item = c.Item }, at.Combination, at.X, c.Required / Math.Max(c.Provided, 1e-3),
                         Step(c.Id, c.Title, "ℓb,nec ≤ ℓb,disp", c.Required / Math.Max(c.Provided, 1e-3), Sym("ℓb,nec", c.Required, "m", "pedido"), Sym("ℓb,disp", c.Provided, "m", "que cabe no pilar")))
                         { Forces = at.Forces })],

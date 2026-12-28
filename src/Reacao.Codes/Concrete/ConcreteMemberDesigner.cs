@@ -1127,6 +1127,18 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             checks.Add(wall);
         }
 
+        // As barras do detalhamento (as gravadas ou as automáticas, também pela faixa do pilar-parede), para a tela e a folha.
+        if (worstSteel is { } steel && steel <= 0.04 * ac * (1 + 1e-9))
+        {
+            var need = worst.Trail.Symbols.First(x => x.Name == "As").Value / 1e4;
+            if (checks.FirstOrDefault(c => c.Id == "PILAR_PAREDE") is { } strip && WallSteel(strip, m) is var w && double.IsFinite(w))
+                need = Math.Max(need, w);
+            if ((model.Reinforcements.FirstOrDefault(r => r.Member == m.Id)?.Longitudinal is { } set ? new Detailing.AdoptedBars(set.Count, set.Diameter)
+                : AutoColumnBars(b, h, circle, need, criteria)) is { } bars)
+                worst.Trail.Symbols = [.. worst.Trail.Symbols, Sym("n,adot", bars.Count, "", "barras longitudinais do detalhamento"),
+                    Sym("φ,adot", bars.Diameter * 1000, "mm", "bitola das barras do detalhamento")];
+        }
+
         // Cortante nas duas direções (17.4.2.2, modelo I, a favor da segurança sem o acréscimo de Vc pela compressão).
         if (circle)
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "CORTANTE_PILAR_CIRCULAR", "A força cortante do pilar circular não foi verificada (17.4)."));

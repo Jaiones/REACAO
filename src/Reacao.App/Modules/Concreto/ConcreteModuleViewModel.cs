@@ -202,8 +202,10 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _maxLayers = "";
     [ObservableProperty] private string _stockLength = "";
     [ObservableProperty] private string _barLengthStep = "";
+    [ObservableProperty] private string _twoLegWidth = "";
     [ObservableProperty] private string _splitNegatives = "";
     [ObservableProperty] private bool _fullBottomBars;
+    [ObservableProperty] private bool _columnLeastSteel;
     [ObservableProperty] private string _slabNegativeReach = "";
     [ObservableProperty] private string _slabEdgeReach = "";
     [ObservableProperty] private bool _slabBottomHooks;
@@ -279,6 +281,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         string Cm(string key, bool? columns = null) => Mm(columns is { } c ? ByRole(key, c) : V(key)) is { Length: > 0 } mm
             ? (double.Parse(mm, CultureInfo.CurrentCulture) / 10).ToString("0.##", CultureInfo.CurrentCulture) : "";
         (StirrupStep, ColumnStirrupStep, SlabStep) = (Cm(ConcreteCriteriaKeys.StirrupSpacingStep, false), Cm(ConcreteCriteriaKeys.StirrupSpacingStep, true), Cm(ConcreteCriteriaKeys.SlabSpacingStep));
+        TwoLegWidth = Cm(ConcreteCriteriaKeys.StirrupTwoLegWidth, false);
         (StirrupMin, SlabMin) = (Cm(ConcreteCriteriaKeys.StirrupMinSpacing, false), Cm(ConcreteCriteriaKeys.SlabMinSpacing));
         (StirrupMax, ColumnStirrupMax, SlabMax) = (Cm(ConcreteCriteriaKeys.StirrupMaxSpacing, false), Cm(ConcreteCriteriaKeys.StirrupMaxSpacing, true), Cm(ConcreteCriteriaKeys.SlabMaxSpacing));
         (SlabDeflection, SlabWallDeflection) = (V(ConcreteCriteriaKeys.SlabDeflection) ?? "", V(ConcreteCriteriaKeys.SlabWallDeflection) ?? "");
@@ -295,6 +298,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         MaxLayers = ByRole(ConcreteCriteriaKeys.MaxLayers, columns: false) ?? "";
         StockLength = ByRole(ConcreteCriteriaKeys.StockLength, columns: false) ?? "";
         (BarLengthStep, SplitNegatives) = (Cm(ConcreteCriteriaKeys.BarLengthStep, false), Cm(ConcreteCriteriaKeys.SplitNegatives, false));
+        ColumnLeastSteel = ByRole(ConcreteCriteriaKeys.ColumnLeastSteel, columns: true) == "true";
         FullBottomBars = ByRole(ConcreteCriteriaKeys.FullBottomBars, columns: false) == "true";
         (SlabNegativeReach, SlabEdgeReach) = (V(ConcreteCriteriaKeys.SlabNegativeReach) ?? "", V(ConcreteCriteriaKeys.SlabEdgeReach) ?? "");
         (SlabBottomHooks, SlabTopLegs) = (V(ConcreteCriteriaKeys.SlabBottomHooks) == "true", V(ConcreteCriteriaKeys.SlabTopLegs) != "false");
@@ -360,6 +364,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.MaxSteelRatio] = Text(Read(ratio)),
         };
         var beams = Role(Cover, Stirrup, LibraryRows.Where(r => r.Beam), StirrupStep, StirrupMax, BeamSteelRatio);
+        beams[ConcreteCriteriaKeys.StirrupTwoLegWidth] = Text(Read(TwoLegWidth, 0.01));
         beams[ConcreteCriteriaKeys.StirrupMinSpacing] = Text(Read(StirrupMin, 0.01));
         beams[ConcreteCriteriaKeys.MaxLayers] = Text(Read(MaxLayers));
         beams[ConcreteCriteriaKeys.StockLength] = Text(Read(StockLength));
@@ -369,6 +374,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         beams[ConcreteCriteriaKeys.StrutAngle] = Text(Read(StrutAngle));
         beams[ConcreteCriteriaKeys.Redistribution] = Text(Read(Redistribution));
         beams[ConcreteCriteriaKeys.Camber] = Camber ? "true" : null;
+        var columns = Role(ColumnCover, ColumnStirrup, LibraryRows.Where(r => r.Column), ColumnStirrupStep, ColumnStirrupMax, ColumnSteelRatio);
+        columns[ConcreteCriteriaKeys.ColumnLeastSteel] = ColumnLeastSteel ? "true" : null;
         static string List(IEnumerable<LibraryRow> rows) => string.Join(";", rows.Select(r => (r.Diameter * 1000).ToString("0.#", CultureInfo.InvariantCulture)));
         return new(new Dictionary<string, string?>
         {
@@ -397,7 +404,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.SlabEdgeReach] = Text(Read(SlabEdgeReach)),
             [ConcreteCriteriaKeys.SlabBottomHooks] = SlabBottomHooks ? "true" : null,
             [ConcreteCriteriaKeys.SlabTopLegs] = SlabTopLegs ? null : "false",
-        }, Role(ColumnCover, ColumnStirrup, LibraryRows.Where(r => r.Column), ColumnStirrupStep, ColumnStirrupMax, ColumnSteelRatio), beams);
+        }, columns, beams);
     }
 
     // Opção em m guardada no critério, mostrada em mm.

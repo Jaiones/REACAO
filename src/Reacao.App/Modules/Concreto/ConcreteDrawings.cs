@@ -48,6 +48,9 @@ public sealed class ConcreteSectionView : Control
 
         context.DrawRectangle(fill, concrete, new Rect(P(0, h), P(b, 0)));
         context.DrawRectangle(null, stirrupPen, new Rect(P(s, h - s), P(b - s, s)));
+        if (Detail is { } legs)
+            foreach (var (from, to) in Reacao.Codes.Concrete.Detailing.BeamDetailing.InnerLegs(b, cover, legs.Stirrups))
+                context.DrawRectangle(null, stirrupPen, new Rect(P(from, h - s), P(to, s)));
         void Row(int count, double diameter, double z)
         {
             var free = b - 2 * (cover + stirrup) - diameter;
@@ -151,7 +154,8 @@ public sealed class ConcreteElevationView : Control
         var mark = $"N{d.Result.Bars.Count + 1}";
         var s = d.Stirrups;
         return (FormattableString.Invariant($"{d.Result.StirrupCount} {mark} c/{s.Spacing * 100:0.#}"),
-            FormattableString.Invariant($"{d.Result.StirrupCount} {mark} φ{s.Diameter * 1000:0.0} C={Math.Round(d.Result.StirrupLength * 100):0}"));
+            FormattableString.Invariant($"{d.Result.StirrupCount} {mark} φ{s.Diameter * 1000:0.0} C={Math.Round(d.Result.StirrupLength * 100):0}")
+                + (d.Result.InnerStirrups is { Count: > 0 } i ? FormattableString.Invariant($"\n{d.Result.StirrupCount * i.Count} N{d.Result.Bars.Count + 3} φ{s.Diameter * 1000:0.0} C={Math.Round(i.Length * 100):0}") : ""));
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -239,6 +243,8 @@ public sealed class ConcreteElevationView : Control
         var k = Math.Min(60 / inner.H, 50 / inner.B);
         var sx = Bounds.Width - StirrupWidth + 20;
         context.DrawRectangle(null, new Pen(Brushes.SteelBlue, 1.6), new Rect(sx, beamTop - 20, inner.B * k, inner.H * k));
+        foreach (var (from, to) in Reacao.Codes.Concrete.Detailing.BeamDetailing.InnerLegs(d.Width, d.Cover, d.Stirrups))
+            context.DrawRectangle(null, new Pen(Brushes.SteelBlue, 1.6), new Rect(sx + (from - d.Cover) * k, beamTop - 20, (to - from) * k, inner.H * k));
         ConcreteSectionView.Text(context, FormattableString.Invariant($"{inner.H * 100:0}"), new Point(sx + inner.B * k + 4, beamTop - 20 + inner.H * k / 2 - 7), gray, 10);
         ConcreteSectionView.Text(context, FormattableString.Invariant($"{inner.B * 100:0}"), new Point(sx + inner.B * k / 2 - 6, beamTop - 18 + inner.H * k), gray, 10);
         ConcreteSectionView.Text(context, callout, new Point(sx - 14, beamTop - 2 + inner.H * k + 12), Brushes.SteelBlue, 10);

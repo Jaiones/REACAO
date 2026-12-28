@@ -50,7 +50,11 @@ public sealed record BeamDetailingResult(double Shift, IReadOnlyList<DetailedBar
 {
     /// <summary>Lista de ferros (posições N1, N2… com os estribos por último) para o quantitativo de <see cref="BarSchedule"/>.</summary>
     public IReadOnlyList<BarMark> Schedule(AdoptedStirrups stirrups) =>
-        [.. Bars.Select(b => b.ToMark()), new($"N{Bars.Count + 1}", stirrups.Diameter, StirrupCount, StirrupLength)];
+        [.. Bars.Select(b => b.ToMark()), new($"N{Bars.Count + 1}", stirrups.Diameter, StirrupCount, StirrupLength),
+            .. InnerStirrups.Count > 0 ? [new BarMark($"N{Bars.Count + 3}", stirrups.Diameter, StirrupCount * InnerStirrups.Count, InnerStirrups.Length)] : Array.Empty<BarMark>()];
+
+    /// <summary>Estribos fechados por dentro do de fora em cada posição (4 ramos ou mais): quantos e o comprimento de um, m.</summary>
+    public (int Count, double Length) InnerStirrups { get; init; }
 
     /// <summary>Grampos horizontais nos pilares de extremidade; as barras saem em BeamRebars.</summary>
     public IReadOnlyList<Hairpin> Hairpins { get; init; } = [];
@@ -231,6 +235,9 @@ public static class BeamDetailing
             hoops * 1e4, stirrups.AreaPerLength * 1e4, "cm²/m", stirrups.AreaPerLength >= hoops - 1e-12));
         var sMax = vMax <= 0.67 * shear.VRd2 ? Math.Min(0.6 * d, 0.300) : Math.Min(0.3 * d, 0.200);
         checks.Add(new("ESPACAMENTO", "Espaçamento dos estribos ≤ smáx", "18.3.3.2", sMax, stirrups.Spacing, "m", stirrups.Spacing <= sMax + 1e-9));
+        var across = LegSpacing(b, cover, stirrups);
+        var acrossMax = MaxLegSpacing(d, vMax, shear.VRd2);
+        checks.Add(new("RAMOS_ESTRIBO", "Distância entre os ramos do estribo na largura da viga ≤ st,máx", "18.3.3.2", acrossMax, across, "m", across <= acrossMax + 1e-9));
         checks.Add(new("DIAMETRO_ESTRIBO", "Diâmetro do estribo entre 5 mm e bw/10", "18.3.3.2", b / 10, stirrups.Diameter, "m",
             stirrups.Diameter >= 0.005 - 1e-9 && stirrups.Diameter <= b / 10 + 1e-9));
         var fit = Layers(bottom, b, cover, stirrups.Diameter, aggregate);
@@ -241,7 +248,12 @@ public static class BeamDetailing
         var stirrupLength = 2 * (sb + sh) + 2 * Math.Max(5 * stirrups.Diameter, 0.05);
         var count = (int)Math.Floor((length - 2 * cover) / stirrups.Spacing + 1e-9) + 1;
 
-        return new BeamDetailingResult(shift, bars, count, stirrupLength, checks) { Hairpins = hairpins };
+        var pairs = InnerLegs(b, cover, stirrups);
+        return new BeamDetailingResult(shift, bars, count, stirrupLength, checks)
+        {
+            Hairpins = hairpins,
+            InnerStirrups = pairs.Count == 0 ? default : (pairs.Count, 2 * (pairs[0].To - pairs[0].From + sh) + 2 * Math.Max(5 * stirrups.Diameter, 0.05)),
+        };
 
         // Barras de uma face: as "full" primeiras vão de ponta a ponta; cada uma das outras cobre o trecho em que o
         // diagrama decalado passa da capacidade das que ficam, com ℓb e 10φ (Figura 18.3).
@@ -316,6 +328,25 @@ public static class BeamDetailing
         combinations.SelectMany(c => c).GroupBy(f => Math.Round(f.X, 6))
             .Select(g => new BeamEnvelopePoint(g.Key, Math.Max(0, g.Max(f => f.My)), Math.Min(0, g.Min(f => f.My)), g.Max(f => Math.Abs(f.Vz))))
             .OrderBy(p => p.X).ToList();
+
+    /// <summary>Maior distância entre ramos vizinhos do estribo na largura da viga (NBR 6118:2023, 18.3.3.2), m.</summary>
+    public static double MaxLegSpacing(double d, double vMax, double vRd2) => vMax <= 0.20 * vRd2 ? Math.Min(d, 0.800) : Math.Min(0.6 * d, 0.350);
+
+    /// <summary>Distância entre eixos de ramos vizinhos, divididos por igual na largura, m.</summary>
+    public static double LegSpacing(double b, double cover, AdoptedStirrups stirrups) => (b - 2 * cover - stirrups.Diameter) / (stirrups.Legs - 1);
+
+    /// <summary>
+    /// Eixos dos dois ramos verticais de cada estribo de dentro (4 ramos ou mais), da face lateral, m: os ramos ficam divididos por
+    /// igual na largura e fecham de dois em dois, porque o estribo da cortante precisa do ramo horizontal (18.3.3.2). Número
+    /// ímpar de ramos leva um a mais.
+    /// shortcut: não procura o canto junto de uma barra longitudinal; o ramo anda até a barra mais próxima na montagem.
+    /// </summary>
+    public static IReadOnlyList<(double From, double To)> InnerLegs(double b, double cover, AdoptedStirrups stirrups)
+    {
+        var legs = stirrups.Legs + stirrups.Legs % 2;
+        var (first, step) = (cover + stirrups.Diameter / 2, LegSpacing(b, cover, stirrups with { Legs = legs }));
+        return [.. Enumerable.Range(0, legs / 2 - 1).Select(i => (first + (2 * i + 1) * step, first + (2 * i + 2) * step))];
+    }
 
     /// <summary>Diâmetro do pino de dobramento dos ganchos (Tabela 9.1): 6φ no fio de 5 mm, que é CA-60 (<see cref="RebarPlacement.Steel"/>);
     /// no CA-50, 5φ abaixo de 20 mm e 8φ a partir dele.</summary>
