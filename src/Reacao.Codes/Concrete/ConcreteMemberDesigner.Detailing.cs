@@ -288,7 +288,7 @@ public sealed partial class ConcreteMemberDesigner
         if (ContinuesAt(model, m, node) is not null)
             return default;
         var column = model.Members.FirstOrDefault(o => (o.Start == node || o.End == node) && IsConcrete(o.Material)
-            && model.EffectiveDesign(o).Role == MemberRole.Column && o.Section.Bounds is not null);
+            && model.EffectiveDesign(o).Role == MemberRole.Column && o.Section.Bounds is not null && Holds(model, o, node));
         if (column is null)
             return default;
         var into = (node == m.Start ? m.EndPoint - m.StartPoint : m.StartPoint - m.EndPoint).Normalized();
@@ -319,7 +319,7 @@ public sealed partial class ConcreteMemberDesigner
     private static EndSupport BeamSupport(StructuralModel model, Member m, Node node, IDesignForces forces)
     {
         if (ContinuesAt(model, m, node) is not null || m.Section.Bounds is not { } own
-            || model.Members.Any(o => (o.Start == node || o.End == node) && IsRole(model, o, MemberRole.Column)))
+            || model.Members.Any(o => (o.Start == node || o.End == node) && IsRole(model, o, MemberRole.Column) && Holds(model, o, node)))
             return default;
         var into = (node == m.Start ? m.EndPoint - m.StartPoint : m.StartPoint - m.EndPoint).Normalized();
         Vector3 Offset(Member o) => AxisOffsets(o) is var (start, end) && o.Start == node ? start : end;

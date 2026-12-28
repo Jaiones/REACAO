@@ -14,11 +14,13 @@ public sealed partial class MainWindowViewModel
     /// </summary>
     public int Imperfection
     {
-        get => GlobalStabilityViewModel.OptionOf(Session.Document.Analysis.Imperfection);
+        get => Reacao.Editor.Editing.CriteriaEdits.HasSwayEnvelope(Session.Document) ? GlobalStabilityViewModel.AllDirections
+            : GlobalStabilityViewModel.OptionOf(Session.Document.Analysis.Imperfection);
         set
         {
             if (value != Imperfection)
-                Session.History.Execute(Reacao.Editor.Editing.CriteriaEdits.SetImperfection(GlobalStabilityViewModel.SwayOf(value)));
+                Session.History.Execute(Reacao.Editor.Editing.CriteriaEdits.SetSway(GlobalStabilityViewModel.SwayOf(value),
+                    value == GlobalStabilityViewModel.AllDirections ? Reacao.Core.Preprocessing.GeometricImperfection.SteelSwayRatio : null));
         }
     }
 

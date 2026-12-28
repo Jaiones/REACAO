@@ -152,7 +152,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         _results = results ?? (() => ResultSet.Empty);
         _run = run;
         Exposures = [.. Enumerable.Range(1, 4).Select(i => l["concreteModule.exposure." + i])];
-        Directions = [l["concreteModule.direction.x"], l["concreteModule.direction.y"]];
+        Directions = [l["concreteModule.direction.x"], l["concreteModule.direction.y"], l["concreteModule.direction.all"]];
     }
 
     // ---------- Configurações ----------
@@ -377,8 +377,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         ReducedTorsion = ConcreteSettingsEdits.HasReducedBeamTorsion(_document);
         SlabTwist = _loadedTwist = ConcreteSettingsEdits.SlabTwist(_document) is { } twist && twist < 1 ? twist.ToString("0.##", CultureInfo.CurrentCulture) : "";
         SlabHinged = _loadedHinged = ConcreteSettingsEdits.HingedSlabs(_document);
-        Imperfection = _document.Analysis.Imperfection is not null;
-        ImperfectionDirection = _document.Analysis.Imperfection is { } imp && Math.Abs(imp.Y) > Math.Abs(imp.X) ? 1 : 0;
+        var envelope = CriteriaEdits.HasSwayEnvelope(_document);
+        Imperfection = envelope || _document.Analysis.Imperfection is not null;
+        ImperfectionDirection = envelope ? 2 : _document.Analysis.Imperfection is { } imp && Math.Abs(imp.Y) > Math.Abs(imp.X) ? 1 : 0;
         OnPropertyChanged(nameof(ImperfectionText));
         (_loadedValues, _loadedDeflection, _loadedImperfection) = (SettingsValues(), (Deflection, WallDeflection), (Imperfection, ImperfectionDirection));
         _loading = false;
@@ -579,7 +580,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         if (torsion != ConcreteSettingsEdits.HasReducedBeamTorsion(_document))
             _run(ConcreteSettingsEdits.SetReducedBeamTorsion(torsion));
         if ((imperfection, direction) != loadedImperfection)
-            _run(CriteriaEdits.SetImperfection(imperfection ? new SwayImperfection(direction == 1 ? 0 : 1, direction == 1 ? 1 : 0, ratio) : null));
+            _run(CriteriaEdits.SetSway(imperfection && direction != 2 ? new SwayImperfection(direction == 1 ? 0 : 1, direction == 1 ? 1 : 0, ratio) : null,
+                imperfection && direction == 2 ? ratio : null));
         SettingsMessage = _l["concreteModule.settings.saved"];
     }
 

@@ -30,5 +30,6 @@
   "stability.imperfection.xPos": "desaprumo h/333 em +X",
   "stability.imperfection.xNeg": "desaprumo h/333 em −X",
   "stability.imperfection.yPos": "desaprumo h/333 em +Y",
-  "stability.imperfection.yNeg": "desaprumo h/333 em −Y"
+  "stability.imperfection.yNeg": "desaprumo h/333 em −Y",
+  "stability.imperfection.all": "desaprumo h/333 nas quatro direções (+X, −X, +Y, −Y)"
 }

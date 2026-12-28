@@ -144,7 +144,7 @@ public static partial class SlabChecks
     public static IReadOnlyList<PunchingRow> PunchingChecks(StructuralModel document, ResultSet set)
     {
         var rows = new List<PunchingRow>();
-        if (set.Model is null)
+        if (set.Plumb is null)
             return rows;
         var settings = ConcreteCriteria.ForSlabs(document).Punching;
         var forces = new ResultDesignForces(set);
@@ -195,7 +195,7 @@ public static partial class SlabChecks
             var plan = PlanOf(node, column);
             var (position, edges) = PositionOf(around.Select(s => s.Plate).ToList(), node, plan, c1, c2, 2 * (dx + dy) / 2);
             var perShell = around.SelectMany(s => s.PerShell).ToDictionary(kv => kv.Key, kv => kv.Value);
-            var (rhoTop, rhoBottom) = (Rho(set.Model, node, perShell, thinnest.Flexure, dx, dy, false), Rho(set.Model, node, perShell, thinnest.Flexure, dx, dy, true));
+            var (rhoTop, rhoBottom) = (Rho(set.Plumb, node, perShell, thinnest.Flexure, dx, dy, false), Rho(set.Plumb, node, perShell, thinnest.Flexure, dx, dy, true));
             var piles = below is null ? document.PileGroups.SelectMany(g => g.Nodes, (g, id) => (g.Diameter, Node: document.Nodes.FirstOrDefault(n => n.Id == id)))
                 .Where(p => p.Node is not null && around.Any(s => OnPlane(s.Plate, p.Node))).ToList() : [];
             // Capitel ou ábaco em volta do pilar interno; senão, aberturas a menos de 8d do contorno C (só pilar interno).
@@ -351,12 +351,12 @@ public static partial class SlabChecks
     {
         var plates = document.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist }
             && ConcreteMemberDesigner.IsConcrete(p.Material)).OrderBy(p => p.Id).ToList();
-        if (plates.Count == 0 || set.Model is null)
+        if (plates.Count == 0 || set.Plumb is null)
             return [];
         var forces = new ResultDesignForces(set);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         // A grelha do modelo calculado (sem ela, refeita do documento: mesma malha e mesmos números).
-        var (ribs, ribModel) = AnalysisRunner.RibsOf(set.Model) is { } known ? (known, set.Model)
+        var (ribs, ribModel) = AnalysisRunner.RibsOf(set.Plumb) is { } known ? (known, set.Plumb)
             : AnalysisModel.Build(document) is var built ? (built.PlateRibs, built.Model) : default;
         var beams = BeamCorrections(document, set, forces);
         return plates.Select(p =>
@@ -415,7 +415,7 @@ public static partial class SlabChecks
             return Fail("Faltam o entre-eixo, a nervura, a altura total ou a capa.");
         if (ultimate.Count == 0)
             return Fail("Não há combinações últimas nos resultados.");
-        if (TwistLocked(set.Model!, plate))
+        if (TwistLocked(set.Plumb!, plate))
             return Fail(TwistLockedText);
         var cover = Criteria(document, plate).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         var d = h - cover - Bar / 2;
@@ -443,12 +443,12 @@ public static partial class SlabChecks
             // Nervurada em duas direções: casca equivalente; esforço por metro vezes o entre-eixo dá o de uma nervura.
             var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
             var states = set.States.Where(x => x.State is not null && ultimate.Contains(x.Name)).ToList();
-            var shells = set.Model!.Shells.Where(x => x.Id > first && x.Id <= first + AnalysisModel.PlateShellBlock).ToList();
+            var shells = set.Plumb!.Shells.Where(x => x.Id > first && x.Id <= first + AnalysisModel.PlateShellBlock).ToList();
             var inside = new Dictionary<int, Vector3?>();
-            var toFace = ToSupportFace(document, set.Model, plate, shells, inside);
+            var toFace = ToSupportFace(document, set.Plumb, plate, shells, inside);
             var all = new Dictionary<(string Combination, int Shell), Reacao.Solver.ShellForces>();
             // Região maciça em volta dos pilares (SlabRegion Solid): esforço por metro, verificada como maciça com h = altura total.
-            solid = AnalysisRunner.SolidShellsOf(set.Model)?.GetValueOrDefault(plate.Id)?.ToHashSet() ?? [];
+            solid = AnalysisRunner.SolidShellsOf(set.Plumb)?.GetValueOrDefault(plate.Id)?.ToHashSet() ?? [];
             // As nervuras seguem a direção da laje ou, sem ela, o primeiro lado do contorno, como no desenho delas.
             var ribs = (plate with { LocalAxisX = sys.Direction ?? plate.LocalAxisX ?? plate.Outline[1] - plate.Outline[0] }).DesignAxes().X;
             foreach (var sh in shells)
@@ -668,7 +668,7 @@ public static partial class SlabChecks
     /// </summary>
     public static IReadOnlyList<SlabMoment> Moments(StructuralModel document, ResultSet set)
     {
-        if (set.Model is null)
+        if (set.Plumb is null)
             return [];
         var forces = new ResultDesignForces(set);
         var states = set.States.Where(s => s.State is not null && forces.Combinations.Any(c => c.Ultimate && c.Name == s.Name)).ToList();
@@ -677,7 +677,7 @@ public static partial class SlabChecks
         {
             var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
             var axes = plate.DesignAxes().X;
-            foreach (var sh in set.Model.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock))
+            foreach (var sh in set.Plumb.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock))
             {
                 double mx = 0, my = 0;
                 foreach (var st in states)
@@ -818,7 +818,7 @@ public static partial class SlabChecks
         SlabFlexureRow Fail(string error) => new(plate.Id, name, plate.Thickness, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, error);
         if (Fck(plate.Material) is not { } fck || fck < 20 || fck > 90)
             return Fail($"O nome do concreto \"{plate.Material.Name}\" não diz a classe (C20 a C90).");
-        if (set.Model is null)
+        if (set.Plumb is null)
             return Fail("Sem resultados.");
         var h = plate.Thickness;
         var cover = Criteria(document, plate).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
@@ -826,7 +826,7 @@ public static partial class SlabChecks
         if (!(d > Bar && d < h))
             return Fail("Laje fina demais para o cobrimento.");
         var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
-        var shells = set.Model.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).ToList();
+        var shells = set.Plumb.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).ToList();
         if (shells.Count == 0)
             return Fail("A laje não tem cascas no cálculo (malha renumerada ou laje por faixas).");
         var forces = new ResultDesignForces(set);
@@ -847,7 +847,7 @@ public static partial class SlabChecks
         double bx = 0, by = 0, tx = 0, ty = 0;
         var all = new Dictionary<(string Combination, int Shell), Reacao.Solver.ShellForces>();
         var inside = new Dictionary<int, Vector3?>();
-        var toFace = ToSupportFace(document, set.Model, plate, shells, inside);
+        var toFace = ToSupportFace(document, set.Plumb, plate, shells, inside);
         var axes = plate.DesignAxes().X;
         foreach (var sh in shells)
         {

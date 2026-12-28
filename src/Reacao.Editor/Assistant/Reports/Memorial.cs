@@ -17,6 +17,6 @@ public static partial class AssistantReports
         var result = Analyze(document);
         if (result.Model is null || !result.HasResults)
             return null;
-        return ProjectMemorial.Build(ModelBridge.ToModel(document), result, level).ToHtml();
+        return ProjectMemorial.Build(ModelOf(document), result, level).ToHtml();
     }
 }

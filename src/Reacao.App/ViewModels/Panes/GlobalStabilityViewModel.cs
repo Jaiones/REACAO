@@ -36,8 +36,11 @@ public sealed partial class GlobalStabilityViewModel : Document
 
     public ObservableCollection<StabilityRow> Rows { get; } = [];
 
-    /// <summary>Imperfeição geométrica inicial do próximo cálculo: nenhuma ou desaprumo h/333 em +X, −X, +Y, −Y.</summary>
-    public static readonly string[] Imperfections = ["none", "xPos", "xNeg", "yPos", "yNeg"];
+    /// <summary>Imperfeição geométrica inicial do próximo cálculo: nenhuma, desaprumo h/333 em +X, −X, +Y, −Y ou nas quatro direções.</summary>
+    public static readonly string[] Imperfections = ["none", "xPos", "xNeg", "yPos", "yNeg", "all"];
+
+    /// <summary>Opção da envoltória: +X, −X, +Y e −Y no mesmo cálculo.</summary>
+    public const int AllDirections = 5;
 
     /// <summary>Direção horizontal do desaprumo de cada opção (nula na primeira).</summary>
     public static Reacao.Core.Model.SwayImperfection? SwayOf(int option) => option switch

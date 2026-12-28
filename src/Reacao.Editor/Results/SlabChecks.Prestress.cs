@@ -88,7 +88,7 @@ public static partial class SlabChecks
     public static IReadOnlyList<PrestressedSlabRow> Prestressed(StructuralModel document, ResultSet set)
     {
         var rows = new List<PrestressedSlabRow>();
-        if (set.Model is null)
+        if (set.Plumb is null)
             return rows;
         Reacao.Solver.IResultState? StateOf(string name, ResultKind kind) => set.States.FirstOrDefault(s => s.Name == name && s.Kind == kind)?.State;
 
@@ -99,7 +99,7 @@ public static partial class SlabChecks
             var tendons = plate.Tendons!;
             var cases = tendons.GroupBy(t => t.LoadCase).ToDictionary(g => g.Key, g => (Losses: g.Max(t => t.LongTermLosses), Level: g.Min(t => t.Prestressing), Age: g.Min(t => t.TransferAge ?? 28)));
             var level = cases.Values.Min(v => v.Level); // Complete < Limited < Partial: o mais exigente
-            var shells = ShellsOf(set.Model, plate);
+            var shells = ShellsOf(set.Plumb, plate);
             if (shells.Count == 0)
                 continue; // laje fora do resultado: sem linha, e o memorial avisa
             var flat = !document.Members.Any(m => document.EffectiveDesign(m).Role == MemberRole.Beam && OnPlane(plate, m.Start) && OnPlane(plate, m.End));
@@ -186,7 +186,7 @@ public static partial class SlabChecks
     public static IReadOnlyList<PrestressedUltimateRow> PrestressedUltimate(StructuralModel document, ResultSet set)
     {
         var rows = new List<PrestressedUltimateRow>();
-        if (set.Model is null)
+        if (set.Plumb is null)
             return rows;
         var ultimate = new ResultDesignForces(set).Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         foreach (var plate in document.Plates.Where(p => p.Kind == PlateKind.Slab && p.Tendons is { Count: > 0 } && Reacao.Codes.Concrete.ConcreteMemberDesigner.IsConcrete(p.Material)))
@@ -197,7 +197,7 @@ public static partial class SlabChecks
             var concrete = new ConcreteDesignParameters(fck);
             var saved = Reacao.Codes.Concrete.ConcreteMemberDesigner.SlabLayers(document, plate.Id); // só as gravadas
             var h = plate.Thickness;
-            var shells = ShellsOf(set.Model, plate);
+            var shells = ShellsOf(set.Plumb, plate);
             if (shells.Count == 0)
                 continue; // laje fora do resultado: sem linha, e o memorial avisa
             foreach (var direction in new[] { 'x', 'y' })
@@ -312,7 +312,7 @@ public static partial class SlabChecks
     public static IReadOnlyList<PrestressedDeflectionRow> PrestressedDeflection(StructuralModel document, ResultSet set)
     {
         var rows = new List<PrestressedDeflectionRow>();
-        if (set.Model is null)
+        if (set.Plumb is null)
             return rows;
         var stresses = Prestressed(document, set);
         Reacao.Solver.IResultState? StateOf(string name, ResultKind kind) => set.States.FirstOrDefault(s => s.Name == name && s.Kind == kind)?.State;
@@ -323,7 +323,7 @@ public static partial class SlabChecks
                 continue;
             var losses = plate.Tendons!.GroupBy(t => t.LoadCase).ToDictionary(g => g.Key, g => g.Max(t => t.LongTermLosses));
             var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
-            var nodes = set.Model.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).SelectMany(s => s.Nodes).Select(n => n.Id).Distinct().ToList();
+            var nodes = set.Plumb.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).SelectMany(s => s.Nodes).Select(n => n.Id).Distinct().ToList();
             if (nodes.Count == 0)
                 continue; // fora do resultado: sem isto a flecha saía 0 e atendia
             var columns = document.Nodes.Where(n => OnPlane(plate, n) && document.Members.Any(m => (m.Start == n || m.End == n) && IsColumn(document, m))).ToList();
@@ -383,7 +383,7 @@ public static partial class SlabChecks
     public static IReadOnlyList<PrestressedCrackRow> PrestressedCracking(StructuralModel document, ResultSet set)
     {
         var rows = new List<PrestressedCrackRow>();
-        if (set.Model is null)
+        if (set.Plumb is null)
             return rows;
         var ultimate = PrestressedUltimate(document, set);
         Reacao.Solver.IResultState? StateOf(string name, ResultKind kind) => set.States.FirstOrDefault(s => s.Name == name && s.Kind == kind)?.State;
@@ -399,7 +399,7 @@ public static partial class SlabChecks
             var adopted = Reacao.Codes.Concrete.ConcreteMemberDesigner.SlabLayers(document, plate.Id);
             var losses = plate.Tendons!.GroupBy(t => t.LoadCase).ToDictionary(g => g.Key, g => g.Max(t => t.LongTermLosses));
             var bonded = plate.Tendons!.All(t => t.Bonded) ? SlabPrestress.Bonded : SlabPrestress.Unbonded;
-            var shells = ShellsOf(set.Model, plate);
+            var shells = ShellsOf(set.Plumb, plate);
             if (shells.Count == 0)
                 continue; // laje fora do resultado: sem linha, e o memorial avisa
             foreach (var direction in new[] { 'x', 'y' })

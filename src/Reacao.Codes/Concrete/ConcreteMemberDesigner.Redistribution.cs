@@ -179,7 +179,7 @@ public sealed partial class ConcreteMemberDesigner
             for (var i = 0; i < 100 && !IsBeamSupport(model, node); i++)
             {
                 if (ContinuesAt(model, current, node) is not { } next)
-                    return (node, length, !model.Members.Any(o => o != current && (o.Start == node || o.End == node)));
+                    return (node, length, !model.Members.Any(o => o != current && (o.Start == node || o.End == node) && model.EffectiveDesign(o).Role != MemberRole.Column));
                 current = model.GetMember(next);
                 length += current.Length;
                 node = current.Start == node ? current.End : current.Start;
@@ -190,7 +190,7 @@ public sealed partial class ConcreteMemberDesigner
     }
 
     private static bool IsBeamSupport(StructuralModel model, Node node) => model.GetSupport(node.Id) is not null
-        || model.Members.Any(o => (o.Start == node || o.End == node) && model.EffectiveDesign(o).Role == MemberRole.Column);
+        || model.Members.Any(o => (o.Start == node || o.End == node) && model.EffectiveDesign(o).Role == MemberRole.Column && Holds(model, o, node));
 
     // As duas barras que se encontram no apoio e o δ dele; nulo quando a viga acaba ali ou um dos vãos é balanço.
     private static (Member Left, bool LeftAtStart, Member Right, bool RightAtStart, double Delta)? SupportOf(StructuralModel model, Member m, BeamSpan span,

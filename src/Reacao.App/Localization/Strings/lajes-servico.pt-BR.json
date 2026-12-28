@@ -13,6 +13,7 @@
   "slabService.col.deflection": "Flecha / limite (mm)",
   "slabService.col.factors": "Fissuração · fluência",
   "slabService.earlyCracking": "até {0} se fissurar com 2/3 de Mr",
+  "slabService.withBeams": "com as vigas",
   "slabService.camber": "contraflecha",
   "slabService.afterWall": "parede",
   "slabService.col.wk": "wk / limite (mm)"

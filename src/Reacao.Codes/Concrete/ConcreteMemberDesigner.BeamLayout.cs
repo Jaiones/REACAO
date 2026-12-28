@@ -85,7 +85,7 @@ public sealed partial class ConcreteMemberDesigner
         }
     }
 
-    private static readonly ConditionalWeakTable<IDesignForces, ConcurrentDictionary<DetailKey, Lazy<IReadOnlyDictionary<int, List<BeamBar>>>>> BeamRuns = [];
+    private static readonly DetailTable<ConcurrentDictionary<DetailKey, Lazy<IReadOnlyDictionary<int, List<BeamBar>>>>> BeamRuns = new();
 
     // Barras longitudinais da viga com o lugar já resolvido na corrida inteira (guardado pela viga de menor número dela).
     private static IEnumerable<BeamBar> RunLayout(StructuralModel model, Member m, IDesignForces forces)
@@ -93,7 +93,7 @@ public sealed partial class ConcreteMemberDesigner
         // A de outra largura para no mesmo pilar, com o gancho ao lado destas. Em ordem, para o resultado não depender de qual
         // viga pediu primeiro.
         var ids = RunMembers(model, m, anyWidth: true).Order().ToList();
-        var run = BeamRuns.GetOrCreateValue(forces).GetOrAdd(new(model, model.Reinforcements, ids[0]),
+        var run = BeamRuns.Of(forces, model).GetOrAdd(new(model, model.Reinforcements, ids[0]),
             _ => new(() => Arrange(model, ids, forces))).Value;
         // Três vigas alinhadas no mesmo nó: a corrida não é a mesma vista de cada uma, e a que ficou de fora se resolve só.
         return run.TryGetValue(m.Id, out var bars) ? bars : Arrange(model, [m.Id], forces)[m.Id];

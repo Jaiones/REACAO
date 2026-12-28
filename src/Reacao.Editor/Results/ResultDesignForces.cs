@@ -1,3 +1,4 @@
+using Reacao.Codes.Concrete;
 using Reacao.Codes.Design;
 using Reacao.Codes.Nbr;
 using Reacao.Core.Model;
@@ -43,6 +44,9 @@ public sealed class ResultDesignForces : IDesignForces
 
     /// <summary>Resultado de onde vêm os esforços.</summary>
     public ResultSet Set { get; }
+
+    /// <inheritdoc/>
+    public object Analysis => Set;
 
     /// <inheritdoc/>
     public bool? SecondOrder => Set.SecondOrder;
@@ -107,6 +111,7 @@ public sealed class ResultDesignForces : IDesignForces
         _fixed = new(() => _model.Supports.Select(s => s.Node.Id).Concat(_model.Solids.SelectMany(s => s.Nodes).Select(n => n.Id))
             .Concat(_model.EqualConstraints.SelectMany(c => c.Nodes).Select(n => n.Id)).Concat(_model.RigidBodies.SelectMany(c => c.Nodes).Select(n => n.Id)).ToHashSet());
         _held = new(() => _model.Shells.SelectMany(s => s.Nodes).Concat(_model.Diaphragms.SelectMany(d => d.Nodes)).Select(n => n.Id).Concat(_fixed.Value).ToHashSet());
+        _wholeAt = new(() => (AnalysisRunner.WholeOf(_model) ?? _model).Members.SelectMany(m => new[] { (Node: m.Start.Id, Member: m), (Node: m.End.Id, Member: m) }).ToLookup(t => t.Node, t => t.Member));
         _modelMembers = new(() => _model.Members.ToDictionary(m => m.Id));
         _reference = new(() => _model.Combinations.Where(c => _states.ContainsKey(c.Name) && !IsUltimate(c.Name))
             .OrderBy(c => c.Kind == CombinationKind.ServiceQuasiPermanent ? 0 : 1).FirstOrDefault()?.Name);
@@ -254,8 +259,12 @@ public sealed class ResultDesignForces : IDesignForces
         _cases.TryGetValue(loadCase, out var result) && Span(memberId) is not null ? At(result, memberId, x) : null;
 
     /// <summary>Barras da peça da barra (ADR 00197) quando ela ainda é uma cadeia alinhada; senão nulo (barra sozinha).</summary>
-    private IReadOnlyList<int>? PieceChain(int memberId) =>
-        _model.PieceOf(memberId) is { } piece ? MemberPieces.Chain(_model, piece.Members).Members : null;
+    private IReadOnlyList<int>? PieceChain(int memberId)
+    {
+        // Nas barras do documento: as que a malha da laje dividiu já não se encadeiam no modelo calculado, e a peça era ignorada.
+        var whole = AnalysisRunner.WholeOf(_model) ?? _model;
+        return whole.PieceOf(memberId) is { } piece ? MemberPieces.Chain(whole, piece.Members).Members : null;
+    }
 
     /// <summary>
     /// Maior flecha (m) em relação à reta entre as pontas da barra ou, quando ela está num grupo de flecha em cadeia,
@@ -336,7 +345,7 @@ public sealed class ResultDesignForces : IDesignForces
     {
         if (Span(memberId) is not { } member)
             return null;
-        var chain = (_model.DeflectionGroupOf(memberId)?.Members ?? PieceChain(memberId))?.Select(id => (Id: id, Span: Span(id))).ToList();
+        var chain = (_model.DeflectionGroupOf(memberId)?.Members ?? ConcreteRun(memberId) ?? PieceChain(memberId))?.Select(id => (Id: id, Span: Span(id))).ToList();
         var members = chain is not null && chain.All(m => m.Span is not null)
             ? chain.Select(m => (m.Id, Span: m.Span!.Value)).ToList()
             : [(Id: memberId, Span: member)];
@@ -347,6 +356,72 @@ public sealed class ResultDesignForces : IDesignForces
             ends = [member.Start, member.End];
         }
         return (members, ends, FreeEnd(ends, members.Select(m => m.Id).ToList()));
+    }
+
+    /// <inheritdoc/>
+    public IReadOnlyList<(int Member, double Length, bool Along)>? DeflectionSpan(int memberId)
+    {
+        if (Chain(memberId) is not var (members, ends, _))
+            return null;
+        static Vec3 At(Node n) => new(n.X, n.Y, n.Z);
+        var axis = At(ends[1]) - At(ends[0]);
+        return [.. members.OrderBy(m => Vec3.Dot(At(m.Span.Start) + At(m.Span.End), axis))
+            .Select(m => (m.Id, m.Span.Length, Vec3.Dot(At(m.Span.End) - At(m.Span.Start), axis) > 0))];
+    }
+
+    // Barras do documento (inteiras) por nó, para andar pela viga de concreto.
+    private readonly Lazy<ILookup<int, Member>> _wholeAt;
+
+    /// <summary>
+    /// Vão da viga de concreto entre apoios: as barras alinhadas e rígidas entre si, passando pelos nós que não a seguram, como o
+    /// do pilar que nasce nela ou o da viga que se apoia nela. Seguram: apoio, solo, sólido ou vínculo, pilar ou parede que desce do nó e a
+    /// viga transversal que a empurra para cima na combinação de referência (essa não corta a peça unida à mão, ADR 00197).
+    /// Nulo na barra que não é viga de concreto; a peça que passa por cima de um pilar é medida vão a vão.
+    /// </summary>
+    private IReadOnlyList<int>? ConcreteRun(int memberId)
+    {
+        var whole = AnalysisRunner.WholeOf(_model) ?? _model;
+        if (_reference.Value is not { } reference || whole.FindMember(memberId) is not { } m || !IsBeam(m))
+            return null;
+        var piece = whole.PieceOf(memberId)?.Members;
+        List<int> run = [memberId];
+        foreach (var from in new[] { m.Start, m.End })
+            for (var (at, n) = (m, from); Next(at, n) is { } next && !run.Contains(next.Id); (at, n) = (next, next.Start.Id == n.Id ? next.End : next.Start))
+                run.Add(next.Id);
+        return run;
+
+        bool IsBeam(Member o) => ConcreteMemberDesigner.IsConcrete(o.Material) && o.Behavior == MemberBehavior.Frame
+            && whole.EffectiveDesign(o).Role != MemberRole.Column && Math.Abs(o.EndPoint.Z - o.StartPoint.Z) < 0.7 * o.Length;
+
+        Member? Next(Member at, Node n)
+        {
+            static bool Rigid(Member o, Node n) => (o.Start.Id == n.Id ? o.ConnectionAtStart : o.ConnectionAtEnd) == EndConnection.Rigid;
+            var here = _wholeAt.Value[n.Id].Where(o => o.Id != at.Id).ToList();
+            var dir = (at.EndPoint - at.StartPoint).Normalized();
+            var next = here.FirstOrDefault(o => IsBeam(o) && Rigid(o, n) && Math.Abs(Vector3.Dot((o.EndPoint - o.StartPoint).Normalized(), dir)) > MemberPieces.AlignedCosine);
+            if (next is null || !Rigid(at, n) || _fixed.Value.Contains(n.Id) || ConcreteMemberDesigner.WallBelow(whole, n)
+                || ConcreteMemberDesigner.OnSoil(_model, n)
+                || here.Any(o => !IsBeam(o) && Math.Abs(o.End.Z - o.Start.Z) > 0.7 * o.Length && Math.Min(o.Start.Z, o.End.Z) < n.Z - 1e-3))
+                return null;
+            return piece is not null && piece.Contains(at.Id) && piece.Contains(next.Id) || Lift(at, next, n) <= 1e-3 ? next : null;
+        }
+
+        // Força vertical (kN, para cima positiva) que as outras barras fazem no nó da viga.
+        double Lift(Member at, Member next, Node n)
+        {
+            var state = _states[reference].Result.State!;
+            int[] line = [at.Id, next.Id];
+            var own = line.SelectMany(id => _pieces.TryGetValue(id, out var spans) ? spans.Select(s => s.Member) : [id]).ToHashSet();
+            var lift = 0.0;
+            foreach (var o in _touching.Value[n.Id].Where(id => !own.Contains(id)).Select(id => _modelMembers.Value[id]))
+            {
+                var start = o.Start.Id == n.Id;
+                var (f, axes) = (state.InternalForcesAt(o.Id, start ? 0 : o.Length), o.LocalAxes());
+                lift += (start ? 1 : -1) * (f.N * axes[0, 2] - f.Vy * axes[1, 2] - f.Vz * axes[2, 2]);
+            }
+
+            return lift;
+        }
     }
 
     /// <summary>

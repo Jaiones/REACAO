@@ -37,6 +37,25 @@ public static partial class AssistantReports
         }
     }
 
+    private static readonly ConditionalWeakTable<ModelDocument, Core.Model.StructuralModel> LastModel = [];
+
+    /// <summary>
+    /// O modelo do documento para os relatórios, o mesmo objeto enquanto o documento for o mesmo: o detalhamento das vigas e pilares
+    /// fica guardado por cálculo e por modelo, e com um modelo novo a cada relatório era refeito (mais de um minuto cada).
+    /// </summary>
+    private static Core.Model.StructuralModel ModelOf(ModelDocument document)
+    {
+        lock (LastModel)
+        {
+            if (LastModel.TryGetValue(document, out var last))
+                return last;
+            var model = ModelBridge.ToModel(document);
+            LastModel.Clear();
+            LastModel.Add(document, model);
+            return model;
+        }
+    }
+
     /// <summary>Guarda um cálculo já feito (o do Reação para este documento, com as opções de agora) para as leituras seguintes.</summary>
     public static void Reuse(ModelDocument document, ResultSet result)
     {

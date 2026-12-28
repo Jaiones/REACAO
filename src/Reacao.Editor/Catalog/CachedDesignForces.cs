@@ -27,6 +27,8 @@ public sealed class CachedDesignForces(IDesignForces source) : IDesignForces
 
     public double DeflectionSpanFactor(int memberId) => source.DeflectionSpanFactor(memberId);
 
+    public IReadOnlyList<(int Member, double Length, bool Along)>? DeflectionSpan(int memberId) => source.DeflectionSpan(memberId);
+
     public double CompositeStiffness(int memberId) => source.CompositeStiffness(memberId);
 
     // Sem NodeDisplacement: o topo do pilar depende da estrutura inteira, e trocar o perfil em teste não o muda sem nova análise.

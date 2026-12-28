@@ -471,7 +471,8 @@ public static partial class ModelValidator
 
         if (plane)
         {
-            if (m.RollAngle != 0.0)
+            // Meia volta deixa a seção no plano: é o que o desaprumo em −X desconta numa barra em pé.
+            if (Math.Abs(Math.Sin(m.RollAngle)) > 1e-9)
             {
                 issues.Add(Issue(IssueSeverity.Error, "FORA_DO_PLANO", "BARRA_GIRO_EM_MODELO_PLANO",
                     $"A barra {m.Id} tem giro de seção, que não cabe num modelo plano.", EntityRef.Member(m.Id)));

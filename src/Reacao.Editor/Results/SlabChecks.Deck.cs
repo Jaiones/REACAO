@@ -24,16 +24,16 @@ public static partial class SlabChecks
     public static IReadOnlyList<DeckSlabRow> SteelDeck(StructuralModel document, ResultSet set)
     {
         var plates = document.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is { Type: SlabType.SteelDeck }).OrderBy(p => p.Id).ToList();
-        if (plates.Count == 0 || set.Model is null)
+        if (plates.Count == 0 || set.Plumb is null)
             return [];
         var forces = new ResultDesignForces(set);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
-        var ribs = AnalysisRunner.RibsOf(set.Model) ?? AnalysisModel.Build(document).PlateRibs;
+        var ribs = AnalysisRunner.RibsOf(set.Plumb) ?? AnalysisModel.Build(document).PlateRibs;
         // Lajes e faixas em paralelo; a ordem e a escolha da que governa ficam.
         // Flecha de N.3.2.2: só as ações variáveis de uso (o vento e a temperatura não carregam a laje na vertical).
         var variable = document.LoadCases.Where(c => c.Nature == LoadNature.Variable).Select(c => c.Name).ToList();
         return plates.AsParallel().AsOrdered().Select(p => DeckOf(p, ribs.GetValueOrDefault(p.Id) ?? [], forces, ultimate, variable,
-            Concentrated(document, set.Model, p, forces, ultimate))).ToList();
+            Concentrated(document, set.Plumb, p, forces, ultimate))).ToList();
     }
 
     /// <summary>

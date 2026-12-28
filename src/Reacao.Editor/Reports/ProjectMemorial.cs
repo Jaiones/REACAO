@@ -627,7 +627,7 @@ public static partial class ProjectMemorial
         };
     }
 
-    private static string DeflectionText(SlabServiceRow r) => $"{N(r.Deflection * 1000, "0.0")} / {N(r.DeflectionLimit * 1000, "0.0")}"
+    private static string DeflectionText(SlabServiceRow r) => (r.SlabDeflection is { } own ? $"laje {N(own * 1000, "0.0")} / {N(r.SlabLimit!.Value * 1000, "0.0")}; com as vigas " : "") + $"{N(r.Deflection * 1000, "0.0")} / {N(r.DeflectionLimit * 1000, "0.0")}"
         + (r.Camber > 0 ? $"; contraflecha {N(r.Camber * 1000, "0.#")}" : "")
         + (r.EarlyCracking is { } early ? $"; até {N(early * 1000, "0.0")} se fissurar com 2/3 de Mr" : "")
         + (r.WallDeflection is { } wall ? $"; depois da parede {N(wall * 1000, "0.0")} / {N(r.WallLimit!.Value * 1000, "0.0")}" : "");

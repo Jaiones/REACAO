@@ -25,7 +25,7 @@ public static partial class AssistantReports
         if (result.Model is null)
             return new ChecksReport(source, [], Messages(result), "O modelo não foi calculado: veja as mensagens.");
         // Barras do documento: a barra dividida no cálculo é verificada inteira (os esforços são lidos pelo número dela).
-        var model = ModelBridge.ToModel(document);
+        var model = ModelOf(document);
         if (barra is { } id && model.Members.All(m => m.Id != id))
             throw new ProposalException($"A barra {id} não existe no modelo.");
 

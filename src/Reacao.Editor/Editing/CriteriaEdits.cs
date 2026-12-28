@@ -88,6 +88,38 @@ public static class CriteriaEdits
             return a == d.Analysis ? d : d with { Analysis = a };
         });
 
+    /// <summary>O desaprumo entra por casos de imperfeição nas duas direções, que a NBR 8681 combina com os dois sinais.</summary>
+    public static bool HasSwayEnvelope(ModelDocument d) => d.Analysis.Imperfection is null
+        && new[] { LoadDirection.GlobalX, LoadDirection.GlobalY }.All(dir => d.LoadCases.Any(c => c.Imperfection?.Direction == dir));
+
+    /// <summary>
+    /// Desaprumo do cálculo: uma direção (nós inclinados, <see cref="SetImperfection"/>), nenhuma ou, com
+    /// <paramref name="envelope"/> (a razão h/n), +X, −X, +Y e −Y num cálculo só: casos de forças horizontais equivalentes
+    /// (<see cref="GeneratorEdits.NotionalCases"/>) e as combinações da NBR 8681 geradas de novo com eles. Trocar de opção tira
+    /// os casos da outra, para o desaprumo não entrar duas vezes.
+    /// </summary>
+    public static EditCommand SetSway(SwayImperfection? sway, double? envelope = null) =>
+        new("edit.setImperfection", d =>
+        {
+            var next = SetImperfection(envelope is null ? sway : null).Apply(d);
+            var notional = d.LoadCases.Where(c => c.Imperfection is not null).Select(c => c.Key).ToList();
+            if (envelope is null && notional.Count == 0)
+                return next;
+            if (envelope is { } n && !(n > 0 && double.IsFinite(n)))
+                throw new ArgumentException("A razão do desaprumo precisa ser positiva.", nameof(envelope));
+            next = notional.Aggregate(next, (x, key) => PropertyEdits.DeleteLoadCase(key).Apply(x));
+            if (envelope is { } ratio)
+                next = GeneratorEdits.NotionalCases(next, 1 / ratio);
+            else if (d.Combinations.All(c => c.Kind == CombinationKind.User))
+                return next;
+            var (entries, notes, failed) = CombinationEdits.Nbr8681(next);
+            var added = next.LoadCases.Where(c => c.Imperfection is not null).Select(c => c.Key).ToHashSet();
+            if (failed || envelope is not null && !entries.Any(e => e.Terms.Any(t => added.Contains(t.CaseKey))))
+                throw new ArgumentException("As combinações da NBR 8681 não saíram com o desaprumo nas quatro direções: "
+                    + (failed || notes.Count > 0 ? string.Join(" ", notes) : "dê a natureza aos casos de carga e deixe as imperfeições globais ligadas nos critérios das combinações."));
+            return PropertyEdits.ReplaceGenerated(entries).Apply(next);
+        });
+
     /// <summary>Nó viga–pilar de concreto: trecho rígido e pilar alongado com faixa efetiva; nulo = não mexe.</summary>
     public static EditCommand SetBeamColumnJoints(bool? rigid = null, bool? flexible = null) =>
         new("edit.setBeamColumnJoints", d =>

@@ -56,13 +56,25 @@ public sealed partial class ConcreteMemberDesigner
 
     // Pé, topo, eixos e posições das barras do pilar (armadura gravada ou automática), como vão para o Revit.
     private static ColumnGeometry? ColumnFrame(StructuralModel model, int memberId, IDesignForces forces) =>
-        ColumnFrames.GetOrCreateValue(forces).GetOrAdd(new(model, model.Reinforcements, memberId),
+        ColumnFrames.Of(forces, model).GetOrAdd(new(model, model.Reinforcements, memberId),
             _ => new(() => NewColumnFrame(model, memberId, forces))).Value;
 
     // O detalhamento de uma viga pede o dos pilares dos apoios e o das vigas que cruzam a corrida dela, os mesmos para dezenas
     // de vigas. Ficam guardados com os esforços, que são de um cálculo só, como em Columns.
-    private static readonly ConditionalWeakTable<IDesignForces, ConcurrentDictionary<DetailKey, Lazy<ColumnGeometry?>>> ColumnFrames = [];
-    private static readonly ConditionalWeakTable<IDesignForces, ConcurrentDictionary<DetailKey, Lazy<ConcreteBeamDetail?>>> BeamDetails = [];
+    private static readonly DetailTable<ConcurrentDictionary<DetailKey, Lazy<ColumnGeometry?>>> ColumnFrames = new();
+    private static readonly DetailTable<ConcurrentDictionary<DetailKey, Lazy<ConcreteBeamDetail?>>> BeamDetails = new();
+
+    /// <summary>
+    /// Detalhes por cálculo (<see cref="IDesignForces.Analysis"/>) e, dentro dele, por modelo: as verificações, o quantitativo e o
+    /// memorial leem o mesmo cálculo cada um com os seus esforços, e refaziam tudo. As duas chaves são fracas: o detalhe some com
+    /// o resultado ou com o modelo (editar as armaduras cria outro modelo).
+    /// </summary>
+    private sealed class DetailTable<T> where T : class, new()
+    {
+        private readonly ConditionalWeakTable<object, ConditionalWeakTable<StructuralModel, T>> _byAnalysis = [];
+
+        public T Of(IDesignForces forces, StructuralModel model) => _byAnalysis.GetOrCreateValue(forces.Analysis).GetOrCreateValue(model);
+    }
 
     // Armadura gravada troca a lista inteira do modelo: a lista na chave faz o detalhe ser refeito.
     private readonly record struct DetailKey(StructuralModel Model, IReadOnlyList<MemberReinforcement> Reinforcements, int Member);
@@ -364,9 +376,9 @@ public sealed partial class ConcreteMemberDesigner
     /// de baixo e para baixo nas de cima. Estribos fechados como conjunto centrado no vão.
     /// </summary>
     public static MemberRebars? BeamRebars(StructuralModel model, int memberId, IDesignForces forces) =>
-        BeamBars.GetOrCreateValue(forces).GetOrAdd(new(model, model.Reinforcements, memberId), _ => new(() => NewBeamRebars(model, memberId, forces))).Value;
+        BeamBars.Of(forces, model).GetOrAdd(new(model, model.Reinforcements, memberId), _ => new(() => NewBeamRebars(model, memberId, forces))).Value;
 
-    private static readonly ConditionalWeakTable<IDesignForces, ConcurrentDictionary<DetailKey, Lazy<MemberRebars?>>> BeamBars = [];
+    private static readonly DetailTable<ConcurrentDictionary<DetailKey, Lazy<MemberRebars?>>> BeamBars = new();
 
     // Barras de cima e de baixo da viga, no lugar que a corrida lhes deu; grampos e laterais entram depois (BeamRebars).
     private static List<RebarPlacement> MainRebars(StructuralModel model, Member m, IDesignForces forces)
@@ -398,11 +410,11 @@ public sealed partial class ConcreteMemberDesigner
     // Barras de cima, de baixo e grampos da viga, e a faixa livre entre as camadas de baixo e as de cima, para as laterais.
     private sealed record BeamCage(ConcreteBeamDetail Detail, List<RebarPlacement> Bars, double Free0, double Free1);
 
-    private static readonly ConditionalWeakTable<IDesignForces, ConcurrentDictionary<DetailKey, Lazy<BeamCage?>>> BeamCages = [];
-    private static readonly ConditionalWeakTable<IDesignForces, ConcurrentDictionary<DetailKey, Lazy<List<RebarPlacement>>>> SideRuns = [];
+    private static readonly DetailTable<ConcurrentDictionary<DetailKey, Lazy<BeamCage?>>> BeamCages = new();
+    private static readonly DetailTable<ConcurrentDictionary<DetailKey, Lazy<List<RebarPlacement>>>> SideRuns = new();
 
     private static BeamCage? CageOf(StructuralModel model, int memberId, IDesignForces forces) =>
-        BeamCages.GetOrCreateValue(forces).GetOrAdd(new(model, model.Reinforcements, memberId), _ => new(() => NewBeamCage(model, memberId, forces))).Value;
+        BeamCages.Of(forces, model).GetOrAdd(new(model, model.Reinforcements, memberId), _ => new(() => NewBeamCage(model, memberId, forces))).Value;
 
     // Barras que já ocupam os nós de uma viga ou corrida, para os grampos e as laterais procurarem lugar entre elas.
     private sealed class Occupied(IReadOnlyList<Node> nodes, double aggregate)
@@ -569,7 +581,7 @@ public sealed partial class ConcreteMemberDesigner
     // shortcut: a corrida toda leva a maior área pedida; cortar no vão que pede menos se o aço pesar. Só onde nenhuma bitola ancora com
     // gancho o par fecha em U na ponta; barra de um lado só se aparecer o caso.
     private static List<RebarPlacement> SideRebars(StructuralModel model, int owner, IDesignForces forces) =>
-        SideRuns.GetOrCreateValue(forces).GetOrAdd(new(model, model.Reinforcements, owner), _ => new(() => NewSideRebars(model, owner, forces))).Value;
+        SideRuns.Of(forces, model).GetOrAdd(new(model, model.Reinforcements, owner), _ => new(() => NewSideRebars(model, owner, forces))).Value;
 
     private static List<RebarPlacement> NewSideRebars(StructuralModel model, int owner, IDesignForces forces)
     {
@@ -922,7 +934,7 @@ public sealed partial class ConcreteMemberDesigner
 
     // Detalhe da viga com a armadura gravada, como vai para o Revit.
     private static ConcreteBeamDetail? SavedBeamDetail(StructuralModel model, int id, IDesignForces forces) =>
-        BeamDetails.GetOrCreateValue(forces).GetOrAdd(new(model, model.Reinforcements, id), _ => new(() => NewBeamDetail(model, id, forces))).Value;
+        BeamDetails.Of(forces, model).GetOrAdd(new(model, model.Reinforcements, id), _ => new(() => NewBeamDetail(model, id, forces))).Value;
 
     private static ConcreteBeamDetail? NewBeamDetail(StructuralModel model, int id, IDesignForces forces)
     {

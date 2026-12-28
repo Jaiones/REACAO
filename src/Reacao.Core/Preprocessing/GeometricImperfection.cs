@@ -78,11 +78,31 @@ public static class GeometricImperfection
         foreach (var item in root["members"]!.AsArray())
         {
             Stretch(item!["stations"], item["id"]!.GetValue<int>());
+            Unturn(item);
         }
 
         foreach (var list in root["loadCases"]!.AsArray().SelectMany(c => c!.AsObject()).Select(p => p.Value).OfType<JsonArray>())
         {
             Stretch(list, null);
+        }
+
+        // Os eixos locais de uma barra em pé são um caso à parte: inclinada em Y, a mesma barra passaria a ter y local em −X, e
+        // o pilar entrava no cálculo com a seção girada 90° (em −X, 180°, com o sinal das cargas locais trocado). O giro da
+        // barra desconta isso, para a seção ficar onde estava. Nas outras a diferença é da ordem do próprio desaprumo.
+        void Unturn(JsonNode item)
+        {
+            var member = model.GetMember(item["id"]!.GetValue<int>());
+            Node At(Node n) => new(n.Id, n.X + shift[n.Id].X, n.Y + shift[n.Id].Y, n.Z + shift[n.Id].Z);
+            var (was, now) = (member.LocalAxes(), new Member(member.Id, At(member.Start), At(member.End), member.Section, member.Material)
+            {
+                RollAngle = member.RollAngle, OffsetAtStart = member.OffsetAtStart, OffsetAtEnd = member.OffsetAtEnd,
+            }.LocalAxes());
+            double Along(int axis) => was[1, 0] * now[axis, 0] + was[1, 1] * now[axis, 1] + was[1, 2] * now[axis, 2];
+            var turn = Math.Atan2(Along(2), Along(1));
+            if (Math.Abs(turn) > 0.01)
+            {
+                item["rollAngle"] = member.RollAngle + turn;
+            }
         }
 
         void Stretch(JsonNode? items, int? id)

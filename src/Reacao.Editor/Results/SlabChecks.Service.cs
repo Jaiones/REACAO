@@ -28,7 +28,19 @@ public sealed record SlabServiceRow(int Plate, string Name, double Lx, double El
     /// </summary>
     public double? EarlyCracking { get; init; }
 
-    public bool DeflectionOk => Deflection - Camber <= DeflectionLimit + 1e-12;
+    /// <summary>
+    /// Flecha total da laje em relação às vigas que a apoiam, m; nula quando ela não tem viga dos dois lados em algum ponto.
+    /// Com ela, <see cref="Deflection"/> é a do conjunto (laje e vigas, até os pilares), com o limite pela diagonal.
+    /// </summary>
+    public double? SlabDeflection { get; init; }
+
+    /// <summary>Limite de <see cref="SlabDeflection"/>, pelo vão da laje entre as vigas, m.</summary>
+    public double? SlabLimit { get; init; }
+
+    public bool DeflectionOk => Deflection - Camber <= DeflectionLimit + 1e-12 && !(SlabDeflection - Camber > SlabLimit + 1e-12);
+
+    /// <summary>Maior aproveitamento das flechas (a da laje e a do conjunto).</summary>
+    internal double DeflectionUse => Math.Max(Deflection / DeflectionLimit, SlabDeflection / SlabLimit ?? 0);
 
     public bool Ok => Error is null && DeflectionOk && Wk <= WkLimit + 1e-12 && !(WallDeflection > WallLimit + 1e-12);
 }
@@ -40,8 +52,10 @@ public static partial class SlabChecks
     /// 13.4 pela agressividade) das lajes maciças, com as malhas adotadas (gravadas ou automáticas pela As das combinações
     /// últimas). Exige combinações quase permanente e frequente calculadas.
     /// A flecha é o deslocamento dos nós menos o dos pilares em volta (plano pelos topos dos pilares da laje), sem o
-    /// encurtamento dos pilares abaixo; inclui a das vigas de apoio. Laje com uma borda só apoiada é balanço: ℓ = 2 vezes o
-    /// comprimento (Tabela 13.3).
+    /// encurtamento dos pilares abaixo; inclui a das vigas de apoio. Com vigas dos dois lados saem duas verificações, porque a
+    /// Tabela 13.3 supõe apoios que não descem: a da laje em relação às vigas, com o vão dela, e a do conjunto em relação aos
+    /// pilares, com a diagonal entre o vão da laje e o da viga que mais desce. Laje com uma borda só apoiada é balanço: ℓ = 2
+    /// vezes o comprimento (Tabela 13.3).
     /// A fissuração entra trecho a trecho (<see cref="SlabCracking"/>), nas duas direções e nas duas faces; o critério pode
     /// pedir a da seção mais fissurada na laje inteira.
     /// </summary>
@@ -67,7 +81,7 @@ public static partial class SlabChecks
             return Fail(bx is null || by is null ? "Laje sem malha inferior adotada." : "Laje sem armadura superior adotada.");
 
         var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
-        var shells = set.Model!.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).ToList();
+        var shells = set.Plumb!.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).ToList();
         var nodes = shells.SelectMany(s => s.Nodes).Distinct().ToList();
         // Nas direções das barras. Laje sem nenhum lado paralelo a elas: a torção entra como em Wood e Armer, porque o maior
         // momento cai entre as duas direções.
@@ -108,7 +122,7 @@ public static partial class SlabChecks
 
         // Fissuras nas duas faces e direções, com o momento frequente também na face dos apoios (o negativo do centro da casca
         // é menor); Acr até 7,5φ do eixo, sem passar da metade da altura (Figura 17.4). Governa a maior abertura.
-        var toFace = ToSupportFace(document, set.Model, plate, shells);
+        var toFace = ToSupportFace(document, set.Plumb, plate, shells);
         var crack = (Wk: 0.0, Moment: 0.0, bx.Diameter);
         foreach (var x in new[] { true, false })
             foreach (var sign in new[] { 1, -1 })
@@ -150,15 +164,15 @@ public static partial class SlabChecks
     /// </summary>
     private static SlabServiceRow DeflectionOf(StructuralModel document, ResultSet set, Plate plate,
         IReadOnlyList<(LoadCombination Combination, Reacao.Solver.IResultState State)> quasi, IReadOnlyList<Node> nodes, double span, Func<int, double?> beams,
-        Func<string, Reacao.Solver.IResultState, (double Factor, double Early, double Moment)> cracking)
+        Func<string, Reacao.Solver.IResultState, (double Factor, double Early, double Moment)> cracking, Vector3? along = null)
     {
         var criteria = Criteria(document, plate);
         var creep = criteria.Creep;
         var lx = CantileverLength(document, plate) is { } overhang ? 2 * overhang : span;
-        // Só com a relativa no critério, vale também a absoluta da tabela: 10 mm sob alvenaria, 25 mm sob divisória leve (ℓ/250).
-        double? wallLimit = criteria.SlabWallDeflection is { } n ? Math.Min(lx / n, n > 250 ? 0.010 : 0.025) : null;
-        var limit = lx / criteria.SlabDeflection;
-        double early = 0;
+        var chords = CantileverLength(document, plate) is null ? BeamChords(document, plate, nodes, lx, along) : null;
+        var forces = new Lazy<ResultDesignForces>(() => new ResultDesignForces(set));
+        var slabFactor = Math.Min(plate.StiffnessFactor, 1);
+        (double Total, double Slab) early = (0, 0);
         SlabServiceRow? worst = null;
         foreach (var (combination, state) in quasi)
         {
@@ -167,34 +181,134 @@ public static partial class SlabChecks
             var parts = Integral(document, plate, nodes, n => Math.Abs(w(n)));
             var (factor, earlyFactor, moment) = cracking(combination.Name, state);
             var total = Total(parts, factor, creep, beams);
-            early = Math.Max(early, Total(parts, earlyFactor, creep, beams));
-            double? late = null;
-            if (wallLimit is not null)
+            // Da laje contra as vigas: o ponto que mais usa o limite do próprio vão.
+            var chord = chords?.MaxBy(c => Math.Abs(c.Sag(w)) / c.Span);
+            double? slab = chord is null ? null : Math.Abs(chord.Sag(w)) * slabFactor * factor * (1 + creep);
+            var slabLimit = chord?.Span / criteria.SlabDeflection;
+            var beamSpan = slab is not null && parts.BeamId is { } beam && forces.Value.DeflectionSpan(beam) is { } run
+                ? run.Sum(r => r.Length) * forces.Value.DeflectionSpanFactor(beam) : 0;
+            // Viga em balanço: a descida é a da ponta dela, e a diagonal não vale; só o dobro do balanço.
+            var setSpan = slab is not null && forces.Value.DeflectionSpanFactor(parts.BeamId ?? 0) > 1 ? Math.Max(lx, beamSpan) : Math.Sqrt(lx * lx + beamSpan * beamSpan);
+            // Sem viga dos dois lados e levada por viga em balanço: a flecha é quase toda a da ponta da viga, que tem por vão o
+            // dobro do balanço (Tabela 13.3). A parcela só da laje segue no limite do vão dela.
+            if (slab is null && total > lx / criteria.SlabDeflection && parts.Slab * factor * (1 + creep) <= lx / criteria.SlabDeflection && parts.BeamId is { } id
+                && forces.Value.DeflectionSpanFactor(id) > 1 && 2 * (forces.Value.DeflectionSpan(id)?.Sum(r => r.Length) ?? document.GetMember(id).Length) is var twice && twice > lx)
+                setSpan = twice;
+            var limit = setSpan / criteria.SlabDeflection;
+            early = (Math.Max(early.Total, Total(parts, earlyFactor, creep, beams)), Math.Max(early.Slab, slab / factor * earlyFactor ?? 0));
+            (double Late, double Limit)? wall = null;
+            if (criteria.SlabWallDeflection is { } n)
             {
-                var peak = nodes.MaxBy(n => Math.Abs(w(n)))!;
-                var before = combination.Terms.Where(t => t.Case is { IncludeSelfWeight: true, HasAppliedLoads: false } && t.Factor > 0)
-                    .Sum(t => set.States.FirstOrDefault(s => s.Name == t.Case.Name && s.Kind == ResultKind.Case)?.State is { } own ? t.Factor * Relative(own)(peak) : 0);
+                var weights = combination.Terms.Where(t => t.Case is { IncludeSelfWeight: true, HasAppliedLoads: false } && t.Factor > 0)
+                    .Select(t => (t.Factor, State: set.States.FirstOrDefault(s => s.Name == t.Case.Name && s.Kind == ResultKind.Case)?.State)).Where(t => t.State is not null).ToList();
+                // Só com a relativa no critério, vale também a absoluta da tabela: 10 mm sob alvenaria, 25 mm sob divisória leve (ℓ/250).
                 // A rigidez integral (sem os fatores de 15.7.3) e o mesmo sentido da flecha total.
-                late = total - Math.Clamp(before * Math.Sign(w(peak)) * (parts.Slab + parts.Beam) / Math.Max(Math.Abs(w(peak)), 1e-12), 0, total);
+                (double Late, double Limit) Wall(double span, double value, double elastic, double measured, Func<Func<Node, double>, double> read) =>
+                    (value - Math.Clamp(weights.Sum(t => t.Factor * read(Relative(t.State!))) * Math.Sign(measured) * elastic / Math.Max(Math.Abs(measured), 1e-12), 0, value),
+                        Math.Min(span / n, n > 250 ? 0.010 : 0.025));
+                var peak = nodes.MaxBy(x => Math.Abs(w(x)))!;
+                wall = Wall(setSpan, total, parts.Slab + parts.Beam, w(peak), f => f(peak));
+                if (chord is not null && Wall(chord.Span, slab!.Value, Math.Abs(chord.Sag(w)) * slabFactor, chord.Sag(w), chord.Sag) is var alone
+                    && alone.Late / alone.Limit > wall.Value.Late / wall.Value.Limit)
+                    wall = alone;
             }
 
-            // Laje levada por viga em balanço: a flecha é quase toda a da ponta da viga, que tem por vão o dobro do balanço
-            // (Tabela 13.3). A parcela só da laje segue no limite do vão dela.
-            var (reference, allowed) = (lx, limit);
-            if (total > limit && parts.Slab * factor * (1 + creep) <= limit && parts.BeamId is { } id
-                && new ResultDesignForces(set).DeflectionSpanFactor(id) > 1 && 2 * document.Members.First(m => m.Id == id).Length is var twice && twice > lx)
-                (reference, allowed) = (twice, twice / criteria.SlabDeflection);
-            if (worst is null || total / allowed > worst.Deflection / worst.DeflectionLimit)
-                worst = new SlabServiceRow(plate.Id, plate.Name ?? "", reference, parts.Slab + parts.Beam, factor, creep, total, allowed, moment, 0, 0, 0, 0, null)
-                { WallDeflection = late, WallLimit = wallLimit, Camber = criteria.SlabCamber ? BeamDeflection.Camber(total, allowed, reference) : 0 };
+            var row = new SlabServiceRow(plate.Id, plate.Name ?? "", lx, parts.Slab + parts.Beam, factor, creep, total, limit, moment, 0, 0, 0, 0, null)
+            {
+                SlabDeflection = slab, SlabLimit = slabLimit, WallDeflection = wall?.Late, WallLimit = wall?.Limit,
+                Camber = !criteria.SlabCamber ? 0 : Math.Max(BeamDeflection.Camber(total, limit, setSpan), chord is not null ? BeamDeflection.Camber(slab!.Value, slabLimit!.Value, chord.Span) : 0),
+            };
+            if (worst is null || row.DeflectionUse > worst.DeflectionUse)
+                worst = row;
         }
 
-        return worst!.DeflectionOk && early - worst.Camber > worst.DeflectionLimit ? worst with { EarlyCracking = early } : worst;
+        return !worst!.DeflectionOk ? worst
+            : early.Slab - worst.Camber > worst.SlabLimit ? worst with { EarlyCracking = early.Slab }
+            : early.Total - worst.Camber > worst.DeflectionLimit ? worst with { EarlyCracking = early.Total } : worst;
+    }
+
+    /// <summary>Ponto da laje entre duas vigas: a flecha dele contra a reta entre as duas, e o vão que dá o limite (m).</summary>
+    private sealed record BeamChord(Node At, double Span, IReadOnlyList<(Node Node, double Weight)> Beams)
+    {
+        public double Sag(Func<Node, double> w) => w(At) - Beams.Sum(b => b.Weight * w(b.Node));
+    }
+
+    /// <summary>
+    /// Para cada nó da laje fora das vigas, a viga mais próxima de cada lado, primeiro na direção do vão (<paramref name="along"/>, ou a
+    /// do menor lado) e, sem viga ali, na outra. O vão é a distância entre elas, sem passar do da laje. Nulo quando algum nó não tem
+    /// viga dos dois lados em nenhuma direção (borda livre, laje sobre pilar ou parede): vale só a flecha até os pilares.
+    /// </summary>
+    private static List<BeamChord>? BeamChords(StructuralModel document, Plate plate, IReadOnlyList<Node> nodes, double lx, Vector3? along)
+    {
+        static Vector3 Plan(Node n) => new(n.X, n.Y, 0);
+        static double Cross(Vector3 a, Vector3 b) => a.X * b.Y - a.Y * b.X;
+        // Nós da laje em cada viga, pela posição nela: a flecha da viga é lida neles, e o que ela tem fora da laje não conta.
+        var beams = LevelBeams(document, plate).Select(m =>
+        {
+            var (a, ab) = (Plan(m.Start), Plan(m.End) - Plan(m.Start));
+            return (A: a, Ab: ab, Nodes: nodes.Where(n => OnBeam(m, n)).Select(n => (Node: n, T: Vector3.Dot(Plan(n) - a, ab) / Vector3.Dot(ab, ab))).OrderBy(x => x.T).ToList());
+        }).Where(b => b.Nodes.Count > 1).ToList();
+        var on = beams.SelectMany(b => b.Nodes).Select(x => x.Node.Id).ToHashSet();
+        var x = plate.Outline.Max(p => p.X) - plate.Outline.Min(p => p.X) <= plate.Outline.Max(p => p.Y) - plate.Outline.Min(p => p.Y);
+        var first = along is { } d ? new Vector3(d.X, d.Y, 0).Normalized() : x ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
+        var list = new List<BeamChord>();
+        foreach (var n in nodes.Where(n => !on.Contains(n.Id)))
+        {
+            if ((Chord(n, first) ?? Chord(n, new Vector3(-first.Y, first.X, 0))) is not { } chord)
+                return null;
+            list.Add(chord);
+        }
+
+        return list;
+
+        BeamChord? Chord(Node n, Vector3 dir)
+        {
+            (double Distance, (Node Node, double Weight)[] At)? left = null, right = null;
+            foreach (var (a, ab, points) in beams)
+            {
+                var cross = Cross(dir, ab);
+                if (Math.Abs(cross) < 1e-6 * ab.Length)
+                    continue;
+                var (t, s) = (Cross(a - Plan(n), ab) / cross, Cross(a - Plan(n), dir) / cross);
+                var tol = 1e-3 / ab.Length;
+                if (s < points[0].T - tol || s > points[^1].T + tol || Math.Abs(t) >= (t < 0 ? left : right)?.Distance)
+                    continue;
+                var next = Math.Clamp(points.FindIndex(p => p.T >= s), 1, points.Count - 1);
+                var (p, q) = (points[next - 1], points[next]);
+                var f = Math.Clamp((s - p.T) / Math.Max(q.T - p.T, 1e-12), 0, 1);
+                (double, (Node, double)[]) hit = (Math.Abs(t), [(p.Node, 1 - f), (q.Node, f)]);
+                if (t < 0)
+                    left = hit;
+                else
+                    right = hit;
+            }
+
+            if (left is not { } l || right is not { } r)
+                return null;
+            var length = l.Distance + r.Distance;
+            return new BeamChord(n, Math.Min(length, lx),
+                [.. l.At.Select(b => (b.Node, b.Weight * r.Distance / length)), .. r.At.Select(b => (b.Node, b.Weight * l.Distance / length))]);
+        }
+    }
+
+    // Vigas no nível da laje.
+    private static List<Member> LevelBeams(StructuralModel document, Plate plate)
+    {
+        var z = plate.Outline.Average(p => p.Z);
+        return document.Members.Where(m => Math.Abs(m.Start.Z - z) < 0.5 && Math.Abs(m.End.Z - z) < 0.5
+            && Math.Abs(m.Start.X - m.End.X) + Math.Abs(m.Start.Y - m.End.Y) > 1e-6).ToList();
+    }
+
+    private static bool OnBeam(Member m, Node n)
+    {
+        var (ab, an) = (new Vector3(m.End.X - m.Start.X, m.End.Y - m.Start.Y, 0), new Vector3(n.X - m.Start.X, n.Y - m.Start.Y, 0));
+        var t = Math.Clamp(Vector3.Dot(an, ab) / Vector3.Dot(ab, ab), 0, 1);
+        return (an - ab * t).Length < 1e-3;
     }
 
     /// <summary>Texto curto da flecha e da fissura, com os limites (tela e memorial).</summary>
     public static string ServiceText(SlabServiceRow r) => string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
-        $"Flecha {r.Deflection * 1000:0.0} mm (limite {r.DeflectionLimit * 1000:0.0}, 17.3.2.1){(r.Camber > 0 ? $", com contraflecha de {r.Camber * 1000:0.#} mm" : "")}{(r.EarlyCracking is { } early ? $"; se a laje fissurar com 2/3 de Mr, por retração ou carga de obra, até {early * 1000:0.0} mm (aviso)" : "")}{(r.WallDeflection is { } p ? $"; depois da parede {p * 1000:0.0} mm (limite {r.WallLimit * 1000:0.0}, Tabela 13.3)" : "")}; fissura {r.Wk * 1000:0.00} mm (limite {r.WkLimit * 1000:0.0}, 17.3.3.2).");
+        $"Flecha {(r.SlabDeflection is { } own ? $"da laje entre as vigas {own * 1000:0.0} mm (limite {r.SlabLimit * 1000:0.0}); com a das vigas, " : "")}{r.Deflection * 1000:0.0} mm (limite {r.DeflectionLimit * 1000:0.0}, 17.3.2.1){(r.Camber > 0 ? $", com contraflecha de {r.Camber * 1000:0.#} mm" : "")}{(r.EarlyCracking is { } early ? $"; se a laje fissurar com 2/3 de Mr, por retração ou carga de obra, até {early * 1000:0.0} mm (aviso)" : "")}{(r.WallDeflection is { } p ? $"; depois da parede {p * 1000:0.0} mm (limite {r.WallLimit * 1000:0.0}, Tabela 13.3)" : "")}; fissura {r.Wk * 1000:0.00} mm (limite {r.WkLimit * 1000:0.0}, 17.3.3.2).");
 
     /// <summary>
     /// Flecha (17.3.2.1, ℓx/250) e fissuras (17.3.3.2) das lajes nervuradas, treliçadas e de vigota, pela nervura mais
@@ -216,7 +330,7 @@ public static partial class SlabChecks
             return Fail(MissingService);
 
         var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
-        var shells = set.Model!.Shells.Where(x => x.Id > first && x.Id <= first + AnalysisModel.PlateShellBlock).ToList();
+        var shells = set.Plumb!.Shells.Where(x => x.Id > first && x.Id <= first + AnalysisModel.PlateShellBlock).ToList();
         var ribs = (plate with { LocalAxisX = plate.System.Direction ?? plate.LocalAxisX ?? plate.Outline[1] - plate.Outline[0] }).DesignAxes().X;
         var forces = new ResultDesignForces(set);
         var gridNodes = ribIds is { Count: > 0 } && ribModel is not null
@@ -236,7 +350,7 @@ public static partial class SlabChecks
             // Nervuras numa direção (grelha): o vão é o comprimento ao longo delas, não o menor lado.
             var span = gridNodes.Count > 0 ? plate.Outline.Max(p => Vector3.Dot(p, ribs)) - plate.Outline.Min(p => Vector3.Dot(p, ribs)) : MinimumSpan(plate);
             // Nós da casca (a capa, na grelha; a casca equivalente, na bidirecional) e as pontas das nervuras.
-            var nodes = shells.SelectMany(x => x.Nodes).Select(n => n.Id).Concat(gridNodes).Distinct().Select(id => set.Model.GetNode(id)).ToList();
+            var nodes = shells.SelectMany(x => x.Nodes).Select(n => n.Id).Concat(gridNodes).Distinct().Select(id => set.Plumb.GetNode(id)).ToList();
             // Trechos da nervura: entre estações na grelha (comprimento, momento médio); na casca equivalente, cada casca nas
             // duas direções. No negativo a mesa é a tracionada, com a armadura sobre o apoio.
             IEnumerable<SlabPatch> Patches(string combination, Reacao.Solver.IResultState state) => gridNodes.Count > 0
@@ -252,7 +366,8 @@ public static partial class SlabChecks
             var (critical, governing) = CriticalSection(document, plate, criteria);
             var worstDeflection = DeflectionOf(document, set, plate, qps, nodes, span, beams, (combination, state) =>
                 (SlabCracking.Factor(Patches(combination, state), Stiffness(criteria.SlabCrackingMoment), 0, critical),
-                    SlabCracking.Factor(Patches(combination, state), Stiffness(EarlyFraction(criteria)), 0, governing), MaxPositive(combination, state)));
+                    SlabCracking.Factor(Patches(combination, state), Stiffness(EarlyFraction(criteria)), 0, governing), MaxPositive(combination, state)),
+                gridNodes.Count > 0 ? ribs : null);
 
             // Fissura na nervura: σs no estádio II com a mesa comprimida; Acr = bw × (h − d + 7,5φ), sem passar da metade da altura.
             var (mf, wk, bar) = (0.0, 0.0, ConcreteMemberDesigner.RibBars(row.AsPositive).Phi);
@@ -291,15 +406,8 @@ public static partial class SlabChecks
     private static (double Slab, double Beam, int? BeamId) Integral(StructuralModel document, Plate plate, IReadOnlyList<Node> nodes, Func<Node, double> w)
     {
         var peak = nodes.Select(w).DefaultIfEmpty(0).Max();
-        var z = plate.Outline.Average(p => p.Z);
-        var beams = document.Members.Where(m => Math.Abs(m.Start.Z - z) < 0.5 && Math.Abs(m.End.Z - z) < 0.5
-            && Math.Abs(m.Start.X - m.End.X) + Math.Abs(m.Start.Y - m.End.Y) > 1e-6).ToList();
-        Member? BeamOf(Node n) => beams.FirstOrDefault(m =>
-        {
-            var (ab, an) = (new Vector3(m.End.X - m.Start.X, m.End.Y - m.Start.Y, 0), new Vector3(n.X - m.Start.X, n.Y - m.Start.Y, 0));
-            var t = Math.Clamp(Vector3.Dot(an, ab) / Vector3.Dot(ab, ab), 0, 1);
-            return (an - ab * t).Length < 1e-3;
-        });
+        var beams = LevelBeams(document, plate);
+        Member? BeamOf(Node n) => beams.FirstOrDefault(m => OnBeam(m, n));
         var (edge, beam) = nodes.Select(n => (W: w(n), Beam: BeamOf(n))).Where(x => x.Beam is not null).DefaultIfEmpty((W: 0.0, Beam: (Member?)null)).MaxBy(x => x.W);
         edge = Math.Min(edge, peak);
         var slabFactor = Math.Min(plate.StiffnessFactor, 1);

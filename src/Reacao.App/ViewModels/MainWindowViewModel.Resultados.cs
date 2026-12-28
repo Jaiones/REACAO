@@ -111,7 +111,7 @@ public sealed partial class MainWindowViewModel
         Dock.AddBottom(checks);
         var set = ResultsView.Set;
         ShowsResultsOf(checks, set);
-        await checks.RunAsync(set, Reacao.Editor.Document.ModelBridge.ToModel(Session.Document));
+        await checks.RunAsync(set, MemorialModel());
         // Pendências iguais juntas na faixa de mensagens: clicar seleciona todas as peças do motivo.
         ShowPendingGroups(Reacao.Codes.Memorial.PendingGroups.Of(checks.Rows.Select(r =>
             new Reacao.Codes.Memorial.ApostilaElement($"Barra {r.Member}", null, r.Result.Checks, r.Result.Notes) { Member = r.Member })));
