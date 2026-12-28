@@ -81,7 +81,7 @@ public sealed class AnalysisModel
     public static bool IsNeeded(StructuralModel model) =>
         model.Plates.Count > 0 || model.LoadPanels.Count > 0 || model.Foundations.Any(IsOffCenter)
         || model.Members.Any(m => m.Placement is { AffectsAnalysis: true, IsNeutral: false })
-        || model.LoadCases.Any(c => c.PlatePressures.Count > 0 || c.PlateLineLoads.Count > 0 || c.PanelLoads.Count > 0)
+        || model.LoadCases.Any(c => c.PlatePressures.Count > 0 || c.PlateLineLoads.Count > 0 || c.PanelLoads.Count > 0 || c.StairLoads.Count > 0)
         || model.Analysis.MemberDivisions > 1 || model.Analysis.RigidJoints || model.Analysis.FlexibleWideColumns;
 
     /// <summary>Monta o modelo de análise.</summary>
@@ -109,6 +109,7 @@ public sealed class AnalysisModel
         var lost = new List<string>();
 
         var orphans = DistributePanels(copy, panelResolution, tolerance, lost);
+        StairReactions(copy, lost);
         ApplyPlacements(copy);
         var plateShells = new Dictionary<int, IReadOnlyList<int>>();
         var plateRibs = new Dictionary<int, IReadOnlyList<int>>();
@@ -278,6 +279,45 @@ public sealed class AnalysisModel
         }
 
         return orphans;
+    }
+
+    /// <summary>
+    /// Reações das escadas (vão biapoiado) nas vigas e lajes embaixo de cada ponta, uniformes na largura do lance. O apoio no
+    /// terreno não carrega a estrutura. A ponta sem viga nem laje embaixo sai em <paramref name="lost"/>.
+    /// </summary>
+    private static void StairReactions(StructuralModel model, List<string> lost)
+    {
+        var loads = model.LoadCases.SelectMany(c => c.StairLoads.Select(l => (Case: c, Load: l))).ToList();
+        if (loads.Count == 0)
+            return;
+        var ends = new Dictionary<int, IReadOnlyList<LineSupport>[]>();
+        foreach (var (c, load) in loads)
+        {
+            if (model.Stairs.FirstOrDefault(s => s.Id == load.Stair) is not { } stair)
+            {
+                lost.Add($"Caso \"{c.Name}\": a escada {load.Stair} não existe; a carga foi ignorada.");
+                continue;
+            }
+
+            if (!ends.TryGetValue(stair.Id, out var supports))
+                ends[stair.Id] = supports = [LineSupports.Of(model.Members, model.Plates, stair, false), LineSupports.Of(model.Members, model.Plates, stair, true)];
+            var (start, end) = stair.Reactions(load.Dead, load.Live);
+            foreach (var (q, spots, where) in new[] { (start, supports[0], "de baixo"), (end, supports[1], "de cima") })
+            {
+                if (q == 0 || stair.OnGround && where == "de baixo")
+                    continue;
+                foreach (var s in spots)
+                {
+                    if (s.Member is { } m)
+                        c.Add(new MemberDistributedLoad(m, LoadDirection.GlobalZ, -q, -q, s.MemberFrom, s.MemberTo));
+                    else
+                        c.Add(new PlateLineLoad(s.Plate!.Id, s.Start, s.End, -q));
+                }
+
+                if (stair.Width - spots.Sum(s => s.To - s.From) is > 0.025 and var missing)
+                    lost.Add($"Caso \"{c.Name}\", escada {stair.Id}: o apoio {where} tem {missing:0.##} m sem viga nem laje embaixo; {Math.Abs(q) * missing:0.##} kN ficaram fora da análise.");
+            }
+        }
     }
 
     /// <summary>

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using Reacao.Codes.Nbr;
 using Reacao.Core.Model;
+using Reacao.Core.Preprocessing;
 using Reacao.Editor.Document;
 using Reacao.Editor.Scene;
 using Reacao.Interop.Ifc;
@@ -54,9 +55,6 @@ public static class IfcWallLoads
 
     /// <summary>Nome de quem propõe, no registro da sessão.</summary>
     public const string Client = "paredes do IFC";
-
-    /// <summary>Distância máxima, na vertical, entre a base da parede e o eixo da viga ou o plano da laje (piso acabado e meia altura).</summary>
-    private const double LevelGap = 0.35;
 
     /// <summary>Ponta de parede sem apoio que se perde no encontro (o eixo passa da viga meia espessura): o peso dela vai para o resto.</summary>
     private const double Stub = 0.30;
@@ -116,8 +114,8 @@ public static class IfcWallLoads
     public static (IReadOnlyList<WallLoadsOp> Operations, IReadOnlyList<string> Storeys, IReadOnlyList<string> Warnings) Build(ModelDocument d, IfcPlan plan,
         IfcWallLoadChoice choice, IReadOnlyCollection<string>? storeys = null, Func<string, Vec3, Vec3>? place = null)
     {
-        var level = d.Members.Values.Where(m => Math.Abs(m.Start.Z - m.End.Z) < 0.02 && m.Length > 0.05).ToList();
-        var slabs = d.Plates.Values.Where(p => p.Kind == PlateKind.Slab && p.Outline.Max(v => v.Z) - p.Outline.Min(v => v.Z) < 0.02).ToList();
+        var level = d.Members.Values.Where(LineSupports.IsHorizontal).ToList();
+        var slabs = d.Plates.Values.Where(LineSupports.IsHorizontal).ToList();
         var beams = new List<(double Z, string Storey, WallOnBeam Load)>();
         var plates = new List<(double Z, string Storey, WallOnSlab Load)>();
         var unknown = 0;
@@ -133,7 +131,12 @@ public static class IfcWallLoads
                 continue;
             }
 
-            Vec3 At(double x, double y) => place is null ? new(x, y, w.Base) : place(w.Storey, new(x, y, w.Base));
+            Vector3 At(double x, double y)
+            {
+                var p = place is null ? new Vec3(x, y, w.Base) : place(w.Storey, new(x, y, w.Base));
+                return new(p.X, p.Y, p.Z);
+            }
+
             var wall = new Line(At(w.X1, w.Y1), At(w.X2, w.Y2));
             var height = Math.Min(w.Height, Clear(level, wall, w));
             var weight = material.Weight(w.Thickness, choice.Coating).Weight * height;
@@ -146,7 +149,7 @@ public static class IfcWallLoads
             if (weight < 1e-3)
                 continue;
 
-            var spots = Rest(level, slabs, wall, w.Thickness);
+            var spots = LineSupports.Find(level, slabs, wall.A, wall.B, w.Thickness);
             var covered = spots.Sum(s => s.To - s.From);
             var missing = wall.Length - covered;
             if (covered > 0 && missing <= Math.Max(2 * Stub, 0.05 * wall.Length) && spots.Gaps(wall.Length) <= Stub)
@@ -160,10 +163,7 @@ public static class IfcWallLoads
                 if (s.Member is { } m)
                     beams.Add((m.Start.Z, w.Storey, new WallOnBeam(m.Id, R(s.MemberFrom), R(s.MemberTo), q)));
                 else if (s.Plate is { } p)
-                {
-                    var (a, b) = (s.Line!.At(s.From), s.Line.At(s.To));
-                    plates.Add((p.Outline[0].Z, w.Storey, new WallOnSlab(p.Id, R(a.X), R(a.Y), R(b.X), R(b.Y), q)));
-                }
+                    plates.Add((p.Outline[0].Z, w.Storey, new WallOnSlab(p.Id, R(s.Start.X), R(s.Start.Y), R(s.End.X), R(s.End.Y), q)));
             }
         }
 
@@ -178,7 +178,7 @@ public static class IfcWallLoads
             levels.AddRange(existing.Loads.Select(l => WallLoadsOp.Level(d, l)).OfType<double>().Select(z => Math.Round(z, 2)).Distinct()
                 .Where(z => !levels.Any(l => l.Z == z))
                 .Select(z => (z, plan.Storeys.FirstOrDefault(s => (storeys is null || storeys.Contains(s.Name))
-                    && Math.Abs((place is null ? s.Elevation : place(s.Name, new(0, 0, s.Elevation)).Z) - z) <= LevelGap)?.Name))
+                    && Math.Abs((place is null ? s.Elevation : place(s.Name, new(0, 0, s.Elevation)).Z) - z) <= LineSupports.LevelGap)?.Name))
                 .Where(x => x.Name is not null).Select(x => (x.z, x.Name!)));
         }
 
@@ -213,25 +213,13 @@ public static class IfcWallLoads
         _ => load.ToString()!,
     };
 
-    private sealed record Line(Vec3 A, Vec3 B)
+    private sealed record Line(Vector3 A, Vector3 B)
     {
         public double Length { get; } = double.Hypot(B.X - A.X, B.Y - A.Y);
-
-        public Line Beside(double by) => by == 0 ? this : new(A + new Vec3((A.Y - B.Y) / Length * by, (B.X - A.X) / Length * by, 0),
-            B + new Vec3((A.Y - B.Y) / Length * by, (B.X - A.X) / Length * by, 0));
-
-        public Vec3 At(double s) => A + (B - A) * (s / Length);
-    }
-
-    /// <summary>Trecho da parede (de <c>From</c> a <c>To</c> ao longo dela) sobre uma viga ou uma laje.</summary>
-    private sealed record Spot(double From, double To, Member? Member, double MemberFrom, double MemberTo, Plate? Plate)
-    {
-        /// <summary>Linha da carga na laje: o eixo da parede ou uma face dela.</summary>
-        public Line? Line { get; init; }
     }
 
     /// <summary>Maior trecho seguido da parede fora dos apoios.</summary>
-    private static double Gaps(this IReadOnlyList<Spot> spots, double length)
+    private static double Gaps(this IReadOnlyList<LineSupport> spots, double length)
     {
         var (at, gap) = (0.0, 0.0);
         foreach (var s in spots.OrderBy(s => s.From))
@@ -243,27 +231,11 @@ public static class IfcWallLoads
         return Math.Max(gap, length - at);
     }
 
-    /// <summary>Trecho da parede sobre a viga paralela a ela, quando as duas larguras se sobrepõem em planta; nulo sem isso.</summary>
-    private static (double From, double To, double Distance)? Over(Member m, Line wall, double thickness)
-    {
-        var (ux, uy) = ((wall.B.X - wall.A.X) / wall.Length, (wall.B.Y - wall.A.Y) / wall.Length);
-        (double S, double T) Local(Node n) => ((n.X - wall.A.X) * ux + (n.Y - wall.A.Y) * uy, (n.Y - wall.A.Y) * ux - (n.X - wall.A.X) * uy);
-        var (a, b) = (Local(m.Start), Local(m.End));
-        if (Math.Abs(b.T - a.T) > 0.05 * m.Length) // mais de 3° fora do paralelo
-            return null;
-        var width = m.Section.Bounds is { } box ? box.YMax - box.YMin : 0.15;
-        var distance = Math.Abs(a.T + b.T) / 2;
-        if (distance > (width + thickness) / 2)
-            return null;
-        var (from, to) = (Math.Max(Math.Min(a.S, b.S), 0), Math.Min(Math.Max(a.S, b.S), wall.Length));
-        return to - from > 0.02 ? (from, to, distance) : null;
-    }
-
     /// <summary>Altura livre da base da parede até a face de baixo da viga de cima que cobre pelo menos metade dela.</summary>
     private static double Clear(IReadOnlyList<Member> level, Line wall, IfcPlanWall w)
     {
-        var above = level.Where(m => m.Start.Z > wall.A.Z + 1 && m.Start.Z <= wall.A.Z + w.Height + LevelGap)
-            .Select(m => (Member: m, Over: Over(m, wall, w.Thickness))).Where(x => x.Over is not null).ToList();
+        var above = level.Where(m => m.Start.Z > wall.A.Z + 1 && m.Start.Z <= wall.A.Z + w.Height + LineSupports.LevelGap)
+            .Select(m => (Member: m, Over: LineSupports.Over(m, wall.A, wall.B, w.Thickness))).Where(x => x.Over is not null).ToList();
         if (above.Sum(x => x.Over!.Value.To - x.Over.Value.From) < wall.Length / 2)
             return double.MaxValue;
         return above.Max(x => Bottom(x.Member)) - wall.A.Z;
@@ -278,101 +250,6 @@ public static class IfcWallLoads
                 InsertionPoint.BottomLeft or InsertionPoint.BottomCenter or InsertionPoint.BottomRight => 0,
                 _ => b.ZMin,
             };
-        }
-    }
-
-    /// <summary>Quem recebe cada trecho da parede: primeiro as vigas (a de cota e eixo mais próximos), depois a laje no que sobrar.</summary>
-    private static List<Spot> Rest(IReadOnlyList<Member> level, IReadOnlyList<Plate> slabs, Line wall, double thickness)
-    {
-        var spots = new List<Spot>();
-        var free = new List<(double From, double To)> { (0, wall.Length) };
-        var under = level.Where(m => Math.Abs(m.Start.Z - wall.A.Z) <= LevelGap)
-            .Select(m => (Member: m, Over: Over(m, wall, thickness))).Where(x => x.Over is not null)
-            .OrderBy(x => Math.Round(Math.Abs(x.Member.Start.Z - wall.A.Z), 2)).ThenBy(x => x.Over!.Value.Distance);
-        foreach (var (m, over) in under)
-        {
-            Take(over!.Value.From, over.Value.To, (from, to) =>
-            {
-                double Along(double s)
-                {
-                    var p = wall.At(s);
-                    return Math.Clamp(((p.X - m.Start.X) * (m.End.X - m.Start.X) + (p.Y - m.Start.Y) * (m.End.Y - m.Start.Y)) / m.Length, 0, m.Length);
-                }
-
-                var (x, y) = (Along(from), Along(to));
-                return new Spot(from, to, m, Math.Min(x, y), Math.Max(x, y), null);
-            });
-        }
-
-        foreach (var p in slabs.Where(p => Math.Abs(p.Outline[0].Z - wall.A.Z) <= LevelGap).OrderBy(p => Math.Abs(p.Outline[0].Z - wall.A.Z)))
-        {
-            // Parede na borda da laje: o eixo pode cair no contorno ou logo fora dele; a carga entra por uma das faces dela.
-            foreach (var side in new[] { 0, 0.5, -0.5 }.Select(k => wall.Beside(k * thickness)))
-            {
-                foreach (var (from, to) in Inside(p, side))
-                    Take(from, to, (a, b) => new Spot(a, b, null, 0, 0, p) { Line = side });
-            }
-        }
-
-        return spots;
-
-        void Take(double from, double to, Func<double, double, Spot> spot)
-        {
-            foreach (var f in free.ToList())
-            {
-                var (a, b) = (Math.Max(from, f.From), Math.Min(to, f.To));
-                if (b - a <= 0.02)
-                    continue;
-                spots.Add(spot(a, b));
-                free.Remove(f);
-                if (a - f.From > 0.02)
-                    free.Add((f.From, a));
-                if (f.To - b > 0.02)
-                    free.Add((b, f.To));
-            }
-        }
-    }
-
-    /// <summary>Trechos da parede dentro da laje e fora das aberturas dela.</summary>
-    private static IEnumerable<(double From, double To)> Inside(Plate plate, Line wall)
-    {
-        var rings = new[] { plate.Outline }.Concat(plate.Openings ?? []).ToList();
-        var cuts = new List<double> { 0, wall.Length };
-        var (dx, dy) = ((wall.B.X - wall.A.X) / wall.Length, (wall.B.Y - wall.A.Y) / wall.Length);
-        foreach (var ring in rings)
-        {
-            for (var i = 0; i < ring.Count; i++)
-            {
-                var (a, b) = (ring[i], ring[(i + 1) % ring.Count]);
-                var (ex, ey) = (b.X - a.X, b.Y - a.Y);
-                var det = dx * ey - dy * ex;
-                if (Math.Abs(det) < 1e-9)
-                    continue;
-                var s = ((a.X - wall.A.X) * ey - (a.Y - wall.A.Y) * ex) / det;
-                var t = ((a.X - wall.A.X) * dy - (a.Y - wall.A.Y) * dx) / det;
-                if (s > 0 && s < wall.Length && t is >= -1e-9 and <= 1 + 1e-9)
-                    cuts.Add(s);
-            }
-        }
-
-        cuts.Sort();
-        for (var i = 1; i < cuts.Count; i++)
-        {
-            var mid = wall.At((cuts[i - 1] + cuts[i]) / 2);
-            if (cuts[i] - cuts[i - 1] > 1e-6 && Within(rings[0], mid) && !rings.Skip(1).Any(r => Within(r, mid)))
-                yield return (cuts[i - 1], cuts[i]);
-        }
-
-        static bool Within(IReadOnlyList<Vector3> ring, Vec3 p)
-        {
-            var inside = false;
-            for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++)
-            {
-                if ((ring[i].Y > p.Y) != (ring[j].Y > p.Y) && p.X < (ring[j].X - ring[i].X) * (p.Y - ring[i].Y) / (ring[j].Y - ring[i].Y) + ring[i].X)
-                    inside = !inside;
-            }
-
-            return inside;
         }
     }
 }

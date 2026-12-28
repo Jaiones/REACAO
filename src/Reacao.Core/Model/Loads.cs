@@ -136,6 +136,7 @@ public sealed class LoadCase
     private readonly List<PlatePressure> _platePressures = new();
     private readonly List<PlateLineLoad> _plateLineLoads = new();
     private readonly List<PanelLoad> _panelLoads = new();
+    private readonly List<StairLoad> _stairLoads = new();
 
     public LoadCase(string name, bool includeSelfWeight = false)
     {
@@ -295,6 +296,11 @@ public sealed class LoadCase
             {
                 merged.Add(l with { Value = f * l.Value });
             }
+
+            foreach (var l in c.StairLoads)
+            {
+                merged.Add(l with { Dead = f * l.Dead, Live = f * l.Live });
+            }
         }
 
         return merged;
@@ -306,7 +312,7 @@ public sealed class LoadCase
         + PointMoments.Count + DistributedMoments.Count + SupportDisplacements.Count + TemperatureLoads.Count
         + Elongations.Count + ShellPressures.Count + ShellTemperatures.Count + ShellPointLoads.Count
         + ShellEdgeLoads.Count + SolidFaceLoads.Count + SolidTemperatures.Count + SolidPressures.Count
-        + PlatePressures.Count + PlateLineLoads.Count + PanelLoads.Count > 0;
+        + PlatePressures.Count + PlateLineLoads.Count + PanelLoads.Count + StairLoads.Count > 0;
 
     public IReadOnlyList<NodalLoad> NodalLoads => _nodalLoads;
     public IReadOnlyList<MemberUniformLoad> UniformLoads => _uniformLoads;
@@ -334,10 +340,20 @@ public sealed class LoadCase
     /// <summary>Cargas por área nos panos de carga (formato 7); viram cargas nas barras no modelo de análise.</summary>
     public IReadOnlyList<PanelLoad> PanelLoads => _panelLoads;
 
+    /// <summary>Cargas das escadas (formato 61); viram as reações delas nas vigas e lajes no modelo de análise.</summary>
+    public IReadOnlyList<StairLoad> StairLoads => _stairLoads;
+
     public LoadCase Add(PlatePressure pressure)
     {
         ArgumentNullException.ThrowIfNull(pressure);
         _platePressures.Add(pressure);
+        return this;
+    }
+
+    public LoadCase Add(StairLoad load)
+    {
+        ArgumentNullException.ThrowIfNull(load);
+        _stairLoads.Add(load);
         return this;
     }
 
@@ -383,6 +399,8 @@ public sealed class LoadCase
     internal void ClearAreaLoads()
     {
         _platePressures.Clear();
+        _plateLineLoads.Clear();
+        _stairLoads.Clear();
         _panelLoads.Clear();
     }
 

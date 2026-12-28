@@ -48,6 +48,7 @@ public static class ExchangeLosses
         Left(m.Diaphragms.Count + m.EqualConstraints.Count + m.RigidBodies.Count, "vínculo(s) entre nós");
         Left(m.LoadGroups.Count, "grupo(s) de casos");
         Left(m.Foundations.Count, "fundação(ões)");
+        Left(m.Stairs.Count, "escada(s)");
         Left(m.PileGroups.Count, "grupo(s) de estacas");
         Left(m.Connections.Count, "ligação(ões)");
         Left(m.Reinforcements.Count + m.SlabReinforcements.Count, "armadura(s) adotada(s)");

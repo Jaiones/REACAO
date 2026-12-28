@@ -34,7 +34,7 @@ public static class ConstructionSequence
             throw new NotSupportedException("O efeito construtivo vale para barras e cascas, sem sólidos nem restrições entre nós.");
         }
 
-        if (loadCase.PlatePressures.Count + loadCase.PlateLineLoads.Count + loadCase.PanelLoads.Count > 0)
+        if (loadCase.PlatePressures.Count + loadCase.PlateLineLoads.Count + loadCase.PanelLoads.Count + loadCase.StairLoads.Count > 0)
         {
             throw new NotSupportedException("O efeito construtivo pede as cargas de placa e de painel já distribuídas (modelo de cálculo).");
         }
