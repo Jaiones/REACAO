@@ -84,9 +84,18 @@ public static class ColumnDetailing
         return 0.25 * n * Math.PI * bars.Diameter * bars.Diameter / 4 / side;
     }
 
-    /// <summary>Verificações do pilar com as barras e os estribos adotados; <paramref name="requiredArea"/> em m².</summary>
+    // Distâncias entre eixos de barras vizinhas em cada face, com as barras onde elas são montadas.
+    private static IEnumerable<double> Spacings(double b, double h, double e, IReadOnlyList<(double Y, double Z)> bars)
+    {
+        IEnumerable<double> Face(Func<(double Y, double Z), double> across, double at, Func<(double Y, double Z), double> along) =>
+            bars.Where(p => Math.Abs(across(p) - at) < 1e-6).Select(along).Order().ToList() is var face ? face.Zip(face.Skip(1), (x, y) => y - x) : [];
+        return [.. Face(p => p.Y, e, p => p.Z), .. Face(p => p.Y, b - e, p => p.Z), .. Face(p => p.Z, e, p => p.Y), .. Face(p => p.Z, h - e, p => p.Y)];
+    }
+
+    /// <summary>Verificações do pilar com as barras e os estribos adotados; <paramref name="requiredArea"/> em m².
+    /// <paramref name="laid"/>: centros das barras onde são montadas; sem eles, a distribuição igual de <see cref="Positions"/>.</summary>
     public static IReadOnlyList<DetailingCheck> Check(double b, double h, double cover, double requiredArea, AdoptedBars bars,
-        AdoptedStirrups stirrups, double aggregate, bool longFaces = false)
+        AdoptedStirrups stirrups, double aggregate, bool longFaces = false, IReadOnlyList<(double Y, double Z)>? laid = null)
     {
         var (nw, nh) = Layout(b, h, bars.Count, longFaces);
         var phi = bars.Diameter;
@@ -96,6 +105,8 @@ public static class ColumnDetailing
         double Axis(double side, int n) => (side - 2 * (cover + stirrups.Diameter) - phi) / (n - 1);
         var axisMax = Math.Max(Axis(b, nw), Axis(h, nh));
         var freeMin = Math.Min(Axis(b, nw), Axis(h, nh)) - phi;
+        if (laid is not null && Spacings(b, h, cover + stirrups.Diameter + phi / 2, laid).ToList() is { Count: > 0 } real)
+            (axisMax, freeMin) = (real.Max(), real.Min() - phi);
         var checks = Checks(least, ac, requiredArea, bars, stirrups, aggregate, axisMax, freeMin);
         if (WallHorizontalSteel(b, h, bars, longFaces) is not { } wall)
             return checks;
@@ -158,9 +169,10 @@ public static class ColumnDetailing
     /// Barras que o estribo poligonal não protege contra a flambagem (18.2.4): no meio das faces, a mais de 20φt da
     /// barra do canto ou com mais de duas barras entre ela e o canto. Cada par (índices em <see cref="Positions"/>) é uma
     /// barra e a da face oposta, ligadas por um grampo que atravessa a seção. Pilar circular: o estribo circular protege
-    /// todas (lista vazia).
+    /// todas (lista vazia). Com <paramref name="laid"/> (as barras onde são montadas), vale a maior distância entre a daqui e a delas.
     /// </summary>
-    public static IReadOnlyList<(int A, int B)> SupplementaryTies(double b, double h, double cover, double stirrup, double diameter, int count, bool longFaces = false)
+    public static IReadOnlyList<(int A, int B)> SupplementaryTies(double b, double h, double cover, double stirrup, double diameter, int count, bool longFaces = false,
+        IReadOnlyList<(double Y, double Z)>? laid = null)
     {
         var (nw, nh) = Layout(b, h, count, longFaces);
         var e = cover + stirrup + diameter / 2;
@@ -168,12 +180,16 @@ public static class ColumnDetailing
         var ties = new List<(int, int)>();
         // Faces de largura b: índices 2i e 2i+1 (z = e e z = h − e); faces de altura h: 2nw + 2(k−1) e +1.
         for (var i = 1; i < nw - 1; i++)
-            if (!Protected(Math.Min(i, nw - 1 - i) * (b - 2 * e) / (nw - 1), Math.Min(i, nw - 1 - i)))
+            if (!Protected(Math.Max(Math.Min(i, nw - 1 - i) * (b - 2 * e) / (nw - 1), Corner(2 * i, b, p => p.Y)), Math.Min(i, nw - 1 - i)))
                 ties.Add((2 * i, 2 * i + 1));
         for (var k = 1; k < nh - 1; k++)
-            if (!Protected(Math.Min(k, nh - 1 - k) * (h - 2 * e) / (nh - 1), Math.Min(k, nh - 1 - k)))
+            if (!Protected(Math.Max(Math.Min(k, nh - 1 - k) * (h - 2 * e) / (nh - 1), Corner(2 * nw + 2 * (k - 1), h, p => p.Z)), Math.Min(k, nh - 1 - k)))
                 ties.Add((2 * nw + 2 * (k - 1), 2 * nw + 2 * (k - 1) + 1));
         return ties;
+
+        // Maior distância ao canto mais próximo, entre a barra i e a da face oposta, onde são montadas.
+        double Corner(int i, double side, Func<(double Y, double Z), double> along) =>
+            laid is null ? 0 : new[] { laid[i], laid[i + 1] }.Max(p => Math.Min(along(p), side - along(p)) - e);
 
         // Distância ao canto e posição contada do canto (1 = a primeira depois dele): até duas barras em 20φt.
         bool Protected(double distance, int order) => distance <= limit + 1e-9 && order <= 2;

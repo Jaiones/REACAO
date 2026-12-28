@@ -16,6 +16,10 @@ public sealed record ConcreteColumnDetail(double Width, double Height, double Co
     /// <summary>Armadura longitudinal que a torção usa das barras (m²); zero sem torção a verificar.</summary>
     public double TorsionSteel { get; init; }
 
+    /// <summary>Centros das barras longitudinais onde são montadas, a partir do canto da seção: as do meio das faces saem do lugar das
+    /// barras das vigas. As verificações e os desenhos usam estas.</summary>
+    public IReadOnlyList<(double Y, double Z)> Positions { get; init; } = [];
+
     /// <summary>Flexo-compressão e detalhamento atendem.</summary>
     public bool Ok => Check.Ok && Checks.All(c => c.Ok);
 }
@@ -190,9 +194,10 @@ public sealed partial class ConcreteMemberDesigner
                 : up is null ? Laps.Compression(bars.Diameter, new ConcreteDesignParameters(fck), double.IsFinite(required) ? required : bars.Area, bars.Area)
                 : UpperLap(model, up, forces, bars.Diameter, double.IsFinite(required) ? required / bars.Area : 1,
                     circle || up.Detail.Circle ? bars.Area : StarterArea(bars.Diameter, up.Detail));
+            var positions = ColumnBarPositions(model, m, circle, b, h, cover, stirrups.Diameter, bars.Diameter, bars.Count, criteria.ColumnLongFaces);
             var checks = circle
                 ? ColumnDetailing.CheckCircular(b, cover, required, bars, stirrups, criteria.Aggregate)
-                : ColumnDetailing.Check(b, h, cover, required, bars, stirrups, criteria.Aggregate, criteria.ColumnLongFaces);
+                : ColumnDetailing.Check(b, h, cover, required, bars, stirrups, criteria.Aggregate, criteria.ColumnLongFaces, positions);
             // No retangular a barra de baixo que não cobre a de cima dá lugar a uma espera própria; no circular ela segue como está.
             if (up is not null && (circle || up.Detail.Circle) && double.IsFinite(up.Detail.RequiredArea))
                 checks = [.. checks, new DetailingCheck("ESPERA_LANCE_DE_CIMA", "As esperas cobrem a armadura que o lance de cima pede no pé",
@@ -227,7 +232,7 @@ public sealed partial class ConcreteMemberDesigner
             }
 
             return new ConcreteColumnDetail(b, h, cover, bars, stirrups, required, check, checks, lap, circle, criteria.ColumnLongFaces)
-                { TorsionSteel = (result.Checks.FirstOrDefault(c => c.Id == "TORCAO")?.Trail.Symbols.First(s => s.Name == "Asl").Value ?? 0) / 1e4 };
+                { Positions = positions, TorsionSteel = (result.Checks.FirstOrDefault(c => c.Id == "TORCAO")?.Trail.Symbols.First(s => s.Name == "Asl").Value ?? 0) / 1e4 };
         }
         catch (ArgumentException)
         {
@@ -436,7 +441,7 @@ public sealed partial class ConcreteMemberDesigner
         catch (ArgumentOutOfRangeException) { return 1; }
         return forces.Combinations.Where(c => c.Ultimate).Select(c => forces.Stations(m.Id, c.Name)).Where(s => s.Count > 0)
             .Select(s => m.Start.Z <= m.End.Z ? s[0] : s[^1])
-            .Select(f => section.SteelTension(-gammaN * f.N, gammaN * f.My, gammaN * f.Mz)).DefaultIfEmpty(0).Max();
+            .SelectMany(f => section.Senses.Select(q => section.SteelTension(-gammaN * f.N, q.X * gammaN * f.My, q.Y * gammaN * f.Mz))).DefaultIfEmpty(0).Max();
     }
 
     /// <summary>

@@ -282,6 +282,22 @@ public sealed class RectangularColumnSection
     }
 
     /// <summary>
+    /// Sentidos dos momentos a conferir: um só quando as barras são simétricas nas duas direções; os quatro (±Mx, ±My) quando uma
+    /// barra sai do meio da face, porque a seção resiste menos com ela do lado comprimido.
+    /// </summary>
+    public IReadOnlyList<(int X, int Y)> Senses => _senses ??= _bars.All(r => Has(-r.X, r.Y, r.Area) && Has(r.X, -r.Y, r.Area))
+        ? [(1, 1)] : [(1, 1), (1, -1), (-1, 1), (-1, -1)];
+
+    private IReadOnlyList<(int X, int Y)>? _senses;
+
+    private bool Has(double x, double y, double area) =>
+        _bars.Any(r => Math.Abs(r.X - x) < 1e-6 && Math.Abs(r.Y - y) < 1e-6 && Math.Abs(r.Area - area) < 1e-9);
+
+    /// <summary>Momentos dados em módulo, no sentido que mais solicita a seção, e o <see cref="Utilization"/> nele.</summary>
+    public (double Mx, double My, double Utilization) Worst(double nd, double mx, double my) =>
+        Senses.Select(s => (Mx: s.X * mx, My: s.Y * my)).Select(m => (m.Mx, m.My, Utilization(nd, m.Mx, m.My))).MaxBy(m => m.Item3);
+
+    /// <summary>
     /// Aproveitamento sob (Nd, Mxd, Myd): |Md| dividido pelo momento resistente na mesma direção, lido na envoltória de
     /// <paramref name="directions"/> pontos sob Nd (15.8.3.3.5 e 17.2.2). Sem momento, Nd/NRd. ≤ 1 atende; infinito se
     /// Nd passa da capacidade axial.
