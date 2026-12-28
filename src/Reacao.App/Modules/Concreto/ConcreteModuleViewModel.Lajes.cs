@@ -109,12 +109,16 @@ public sealed partial class ConcreteModuleViewModel
             }
         }
 
+        // Barras das malhas e conectores de punção dos pilares sem viga.
+        List<BarMark> marks = set.HasResults && Reacao.Editor.Results.SlabChecks.Studs(Reacao.Editor.Results.SlabChecks.PunchingChecks(model, set))
+            .TryGetValue(item.Id, out var studs) ? [.. studs] : [];
         if (ConcreteMemberDesigner.SlabRebars(model, item.Id, required,
                 set.HasResults ? Reacao.Editor.Results.SlabChecks.Moments(model, set) : null,
                 flexure.Where(r => r.Ok).ToDictionary(r => r.Plate, r => (r.AsBottomX, r.AsBottomY, r.AsTopX, r.AsTopY))) is { } rebars)
+            marks.AddRange(rebars.Bars.Select(b => new BarMark(b.Mark, b.Diameter, b.Count,
+                b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum())));
+        if (marks.Count > 0)
         {
-            var marks = rebars.Bars.Select(b => new BarMark(b.Mark, b.Diameter, b.Count,
-                b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum())).ToList();
             foreach (var s in BarSchedule.Summary(marks))
                 SlabSummary.Add(new SummaryRow($"φ {Num(s.Diameter * 1000, "0.#")}", Num(s.Length, "0.0"), Num(s.Mass, "0.0")));
             SlabTotalText = _l.Format("concreteModule.total", Num(marks.Sum(m => m.Mass), "0.0"));

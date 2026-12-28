@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Concrete.Slabs;
 using Reacao.Codes.Design;
@@ -61,6 +62,15 @@ public sealed record PunchingRow(int Column, int Plate, PunchingPosition Positio
     /// <summary>Disposição dos conectores, em português, para o memorial e o assistente; "—" sem armadura.</summary>
     public string StudText => Result.Steel is { } t
         ? string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"{t.Lines} linhas × {t.Contours} φ {t.Diameter * 1000:0.#}, s0 {t.S0 * 100:0.#} e sr {t.Sr * 100:0.#} cm") : "—";
+
+    /// <summary>Comprimento do conector, entre os cobrimentos das duas faces, m.</summary>
+    public double StudLength { get; init; }
+
+    /// <summary>
+    /// Posição dos conectores na lista de ferros; nula sem armadura ou sem disposição.
+    /// shortcut: só a haste; as cabeças e a barra de montagem ficam fora da massa, até haver um conector de catálogo.
+    /// </summary>
+    public BarMark? Studs => Result.Steel is { } t && StudLength > 0 ? new BarMark($"CP{Column}", t.Diameter, t.Lines * t.Contours, StudLength) : null;
 
     /// <summary>Por que a punção não foi verificada (sem força do pilar, pilar sem dimensões ou que não é de concreto); nulo se foi.</summary>
     public string? Error { get; init; }
@@ -139,13 +149,8 @@ public static partial class SlabChecks
         var settings = ConcreteCriteria.ForSlabs(document).Punching;
         var forces = new ResultDesignForces(set);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
-        var slabs = new List<(Plate Plate, SlabFlexureRow Flexure, Dictionary<int, (double Bx, double By, double Tx, double Ty)> PerShell)>();
-        foreach (var plate in Slabs(document))
-        {
-            var flexure = FlexureOf(document, set, plate, out var perShell);
-            if (flexure.Ok)
-                slabs.Add((plate, flexure, perShell));
-        }
+        // Só quando um pilar pede: no prédio com vigas em todos os nós a flexão das lajes não é refeita à toa.
+        List<(Plate Plate, SlabFlexureRow Flexure, Dictionary<int, (double Bx, double By, double Tx, double Ty)> PerShell)>? slabs = null;
 
         foreach (var node in document.Nodes)
         {
@@ -156,6 +161,7 @@ public static partial class SlabChecks
             // Com viga chegando no nó, a laje apoia na viga: não é punção.
             if ((columns.Count == 0 && other is null) || touching.Any(m => m != other && !IsColumn(document, m)))
                 continue;
+            slabs ??= [.. Slabs(document).Select(p => (Plate: p, Flexure: FlexureOf(document, set, p, out var perShell), PerShell: perShell)).Where(s => s.Flexure.Ok)];
             // As placas que se encontram no pilar trabalham como uma laje só: um contorno crítico, com a força inteira.
             var around = slabs.Where(s => OnPlane(s.Plate, node)).ToList();
             if (around.Count == 0)
@@ -258,11 +264,20 @@ public static partial class SlabChecks
             if (missing is not null)
                 rows.Add(Fail(column.Id, missing));
             else if (worst is not null)
-                rows.Add(steel is null ? worst : worst with { Result = worst.Result with { AswRequired = steel.AswRequired, Steel = steel.Steel } });
+                rows.Add(steel is null ? worst : worst with
+                {
+                    Result = worst.Result with { AswRequired = steel.AswRequired, Steel = steel.Steel },
+                    // Com capitel, a altura dele em todos: os que passam da borda saem com sobra.
+                    StudLength = (capital?.Thickness ?? thickness) - 2 * Criteria(document, plate).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab),
+                });
         }
 
         return rows;
     }
+
+    /// <summary>Conectores de punção por laje, para o quantitativo e a lista de ferros.</summary>
+    public static IReadOnlyDictionary<int, IReadOnlyList<BarMark>> Studs(IEnumerable<PunchingRow> rows) =>
+        rows.Where(r => r.Studs is not null).GroupBy(r => r.Plate).ToDictionary(g => g.Key, g => (IReadOnlyList<BarMark>)[.. g.Select(r => r.Studs!)]);
 
     private static Node Other(Member m, Node node) => m.Start == node ? m.End : m.Start;
 
