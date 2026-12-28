@@ -662,8 +662,8 @@ public class ConcreteBeamDetailTests
     [Fact]
     public void SpacingOfOneBeamMatchesTheWholeModel()
     {
-        // Corrida 20 + 24 + 24 + 24 cm com 24 φ 20 em cima nas pontas: as barras da quarta viga atravessam a terceira,
-        // de 45 cm, e as da segunda e da terceira ficam apertadas. Os avisos pedidos viga a viga são os do modelo inteiro (NBR 6118:2023, 18.3.2.2).
+        // Corrida 20 + 24 + 24 + 24 cm com 34 φ 20 em cima nas pontas: as barras da quarta viga atravessam a terceira,
+        // de 45 cm, e barras de vigas vizinhas ficam apertadas. Os avisos pedidos viga a viga são os do modelo inteiro (NBR 6118:2023, 18.3.2.2).
         var m = new Reacao.Core.Model.StructuralModel();
         var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
         double[] x = [0, 4, 4.6, 5.05, 9];
@@ -672,10 +672,10 @@ public class ConcreteBeamDetailTests
         for (var i = 1; i < x.Length; i++)
             m.AddMember(new(i, m.GetNode(i), m.GetNode(i + 1), Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(i == 1 ? 0.20 : 0.24, 0.50)), concrete)
                 { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
-        m.Reinforcements = [.. new[] { 1, 4 }.Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Top = new Reacao.Core.Model.BarSet(24, 0.020) })];
+        m.Reinforcements = [.. new[] { 1, 4 }.Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Top = new Reacao.Core.Model.BarSet(34, 0.020) })];
         var forces = new SpanForces((_, _) => (20, -60), id => x[id] - x[id - 1]);
         var all = ConcreteMemberDesigner.SpacingIssues(m, forces);
-        Assert.Contains(all, i => i.Member == 2 && i.OtherMember == 3);
+        Assert.Contains(all, i => i.Member != i.OtherMember);
         foreach (var id in new[] { 1, 2, 3, 4 })
             Assert.Equal(all.Where(i => i.Member == id), ConcreteMemberDesigner.SpacingIssues(m, forces, id));
     }
@@ -1175,6 +1175,60 @@ public class ConcreteBeamDetailTests
         // Sem a vizinha, a mesma viga reprova na ancoragem.
         m.RemoveMember(2);
         Assert.Contains(ConcreteMemberDesigner.DetailBeam(m, 1, forces)!.Result.Checks, c => c.Id == "ANCORAGEM_APOIO_SUPERIOR" && !c.Ok);
+    }
+
+    [Fact]
+    public void Every_stirrup_corner_keeps_a_bar_and_bars_do_not_run_as_a_bundle()
+    {
+        // Dois vãos de 4 m e uma viga chegando em cada pilar, todas 20 × 40 em pilar 20 × 20, com φ 16. Para fugir das barras do
+        // pilar, a busca deixava o canto de baixo da viga 22 vazio (barra a 77 mm dele) e juntava a barra de baixo de um vão com a do outro
+        // por 4,58 m, mais que qualquer emenda. A torção pede uma barra em cada vértice do estribo (NBR 6118:2023, 18.3.4).
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        void Add(int id, int a, int b, double height, Reacao.Core.Model.MemberRole role) => m.AddMember(new(id, m.GetNode(a), m.GetNode(b),
+            Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.20, height)), concrete) { Design = new() { Role = role } });
+        for (var i = 0; i < 3; i++)
+        {
+            m.AddNode(1 + i, 4 * i, 0, 0);
+            m.AddNode(11 + i, 4 * i, 0, 3);
+            m.AddNode(21 + i, 4 * i, 4, 3);
+            Add(10 + i, 1 + i, 11 + i, 0.20, Reacao.Core.Model.MemberRole.Column);
+            Add(20 + i, 11 + i, 21 + i, 0.40, Reacao.Core.Model.MemberRole.Beam);
+        }
+
+        Add(1, 11, 12, 0.40, Reacao.Core.Model.MemberRole.Beam);
+        Add(2, 12, 13, 0.40, Reacao.Core.Model.MemberRole.Beam);
+        m.Reinforcements = [new(1) { Bottom = new(2, 0.016), Top = new(3, 0.016) }, new(2) { Bottom = new(3, 0.016), Top = new(2, 0.016) }];
+        var forces = new SpanForces((id, x) => id == 1 ? (8 - 8 * x, 8 * x - 4 * x * x) : id == 2 ? (16 - 4 * x, -32 + 16 * x - 2 * x * x)
+            : id >= 20 ? (8 - 4 * x, 8 * x - 2 * x * x) : (0, 0), id => id is < 10 or >= 20 ? 4 : 3);
+
+        foreach (var id in new[] { 1, 2, 20, 21, 22 })
+        {
+            // Todas partem do eixo da viga: y transversal, na horizontal, a partir do nó inicial.
+            var along = id < 10;
+            var start = m.GetMember(id).StartPoint;
+            (double S, double Y, double Z) Local(Reacao.Core.Model.Vector3 p) => along ? (p.X - start.X, p.Y, p.Z) : (p.Y, p.X - start.X, p.Z);
+            var rebars = ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars;
+            var stirrup = rebars.First(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Stirrup).Points.Select(Local).ToList();
+            var middle = (stirrup.Min(p => p.Z) + stirrup.Max(p => p.Z)) / 2;
+            var straight = new[] { 1, 2, 20, 21, 22 }.Where(o => o == id || along && o < 10).SelectMany(o => ConcreteMemberDesigner.BeamRebars(m, o, forces)!.Bars)
+                .Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal).SelectMany(b => b.Points.Select(Local).ToList() is var p ? p.Zip(p.Skip(1)) : [])
+                .Where(p => Math.Abs(p.First.S - p.Second.S) > 0.5).ToList();
+            foreach (var bottom in new[] { true, false })
+                foreach (var corner in new[] { stirrup.Min(p => p.Y), stirrup.Max(p => p.Y) })
+                {
+                    var here = straight.Where(p => p.First.Z < middle == bottom && Math.Min(p.First.S, p.Second.S) < 2 && Math.Max(p.First.S, p.Second.S) > 2).ToList();
+                    Assert.InRange(here.Min(p => Math.Abs(p.First.Y - corner)), 0, 0.050);
+                }
+
+            for (var i = 0; i < straight.Count; i++)
+                for (var j = i + 1; j < straight.Count; j++)
+                {
+                    var ((a, b), (c, d)) = (straight[i], straight[j]);
+                    var together = Math.Min(Math.Max(a.S, b.S), Math.Max(c.S, d.S)) - Math.Max(Math.Min(a.S, b.S), Math.Min(c.S, d.S));
+                    Assert.True(together < 130 * 0.016 || Math.Sqrt(Math.Pow(a.Y - c.Y, 2) + Math.Pow(a.Z - c.Z, 2)) > 0.018, $"viga {id}: {together:0.00} m encostadas");
+                }
+        }
     }
 
     [Fact]

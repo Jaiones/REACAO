@@ -145,6 +145,9 @@ public sealed partial class ConcreteMemberDesigner
         var bars = new List<RunBar>();
         // Por viga e face: área adotada e As pedida × d do detalhamento, para a conta do braço.
         var needs = new Dictionary<(int Member, bool Bottom), (double Height, double Area, double Moment)>();
+        // E o trecho dela na corrida e os y das barras encostadas nos dois cantos do estribo.
+        var extent = new Dictionary<int, (double From, double To)>();
+        var corner = new Dictionary<(int Member, bool Bottom), (double A, double B)>();
         foreach (var m in members)
         {
             if (SavedBeamDetail(model, m.Id, forces) is not { } detail)
@@ -159,10 +162,13 @@ public sealed partial class ConcreteMemberDesigner
             var start = m.StartPoint + AxisOffsets(m).Start;
             var (along, side, up) = (Vector3.Dot(axes.X, ex) >= 0 ? 1 : -1, Vector3.Dot(axes.Y, ey) >= 0 ? 1 : -1, Vector3.Dot(axes.Z, ez) >= 0 ? 1 : -1);
             var (y0, z0) = (Vector3.Dot(start - origin, ey) - side * detail.Width / 2, Vector3.Dot(start - origin, ez));
+            var s0 = Vector3.Dot(start - origin, ex);
+            extent[m.Id] = (Math.Min(s0, s0 + along * m.Length), Math.Max(s0, s0 + along * m.Length));
             foreach (var bar in StraightBars(model, m, detail, forces))
             {
                 var face = bar.Bottom ? -1 : 1;
                 bars.Add(new RunBar(bar, y0, side, z0 + up * face * detail.Height / 2, -up * face, Vector3.Dot(start - origin, ex), along));
+                corner.TryAdd((m.Id, bar.Bottom), (y0 + side * bar.Low, y0 + side * bar.High));
             }
         }
 
@@ -467,7 +473,7 @@ public sealed partial class ConcreteMemberDesigner
                 if (overlap > 1e-6)
                 {
                     var d = Math.Sqrt(dy * dy + dz * dz);
-                    cost += Gap(d - reach, Math.Abs(dz) > 0.7 * d ? ClearNeed(r.Bar.Phi, o.Bar.Phi, vertical: true, aggregate) : need, overlap, o.Bar.Member == r.Bar.Member);
+                    cost += Gap(d - reach, Math.Abs(dz) > 0.7 * d ? ClearNeed(r.Bar.Phi, o.Bar.Phi, vertical: true, aggregate) : need, overlap, o.Bar.Member == r.Bar.Member, LongestLap * Math.Max(r.Bar.Phi, o.Bar.Phi));
                 }
 
                 // Pernas dos ganchos: uma ao lado da outra, ou no caminho da barra.
@@ -541,19 +547,19 @@ public sealed partial class ConcreteMemberDesigner
             bool Blocks(double phi, double leg, double y) => Math.Abs(y - leg) < (phi + SideBar) / 2 - 5e-4;
             if (Tall(r) && sideways.Any(f => f.Any(y => Blocks(r.Bar.Phi, at.Y, y)) && f.All(y => Blocks(r.Bar.Phi, at.Y, y) || others.Any(o => o != r && Tall(o) && Blocks(o.Bar.Phi, o.Seat.Y, y)))))
                 cost += Tight;
-            return cost + Short(r, depth, others);
+            return cost + Short(r, y, depth, others);
         }
 
         // Barra com perna que desce pelas alturas das laterais.
         static bool Tall(RunBar r) => r.Legs.Any(l => l.Length > 0.20);
 
         // Barras que desceram tanto que a armadura da viga, no braço que sobrou, já não cobre a pedida: vale mais que qualquer aperto ou choque de barras, que se vê e se corrige na montagem.
-        double Short(RunBar r, double depth, List<RunBar> others)
+        double Short(RunBar r, double y, double depth, List<RunBar> others)
         {
             var cost = 0.0;
             foreach (var id in r.Bar.Spans)
             {
-                if (!needs.TryGetValue((id, r.Bar.Bottom), out var need))
+                if (!needs.TryGetValue((id, r.Bar.Bottom), out var need) || !corner.ContainsKey((id, r.Bar.Bottom)))
                     continue;
                 var (area, moment) = (0.0, 0.0);
                 void Count(BeamBar bar, double at)
@@ -570,17 +576,40 @@ public sealed partial class ConcreteMemberDesigner
                 // Enquanto a face não está completa não há o que comparar.
                 if (area >= need.Area - 1e-9 && moment < need.Moment - 1e-12)
                     cost += 20 * Tight * (1 + 10 * (need.Moment - moment) / need.Moment);
+                if (area >= need.Area - 1e-9)
+                    cost += Corners(id, r, y, depth, others);
+            }
+
+            return cost;
+        }
+
+        // Cantos do estribo sem barra no vão da viga: a busca juntava as barras de um lado só para fugir de um cruzamento, e o canto
+        // sem barra não arma o estribo nem a torção, que pede uma em cada vértice (18.3.4).
+        double Corners(int id, RunBar r, double y, double depth, List<RunBar> others)
+        {
+            var (from, to) = extent[id];
+            var here = others.Where(o => o != r && o.Up == r.Up && o.S0 < to && o.S1 > from).Select(o => (Run: o, o.Seat.Y, o.Bar.Depth)).Append((Run: r, r.At(y, depth).Y, Depth: depth)).ToList();
+            var (a, b) = corner[(id, r.Bar.Bottom)];
+            var cost = 0.0;
+            for (var k = 1; k <= 5; k++)
+            {
+                var s = from + (to - from) * k / 6;
+                foreach (var side in new[] { a, b })
+                {
+                    var off = here.Where(h => h.Run.S0 < s && h.Run.S1 > s && h.Depth < h.Run.IdealDepth + CornerReach).Select(h => Math.Abs(h.Y - side)).DefaultIfEmpty(1).Min();
+                    cost += Corner / 5 * Math.Clamp((off - Math.Min(CornerReach, 0.35 * Math.Abs(b - a))) / 0.02, 0, 4);
+                }
             }
 
             return cost;
         }
 
         // Folga entre duas barras lado a lado por um comprimento: encostada (traspasse) ou livre; no meio, custa.
-        static double Gap(double clear, double need, double along, bool same) => clear switch
+        static double Gap(double clear, double need, double along, bool same, double lap = double.MaxValue) => clear switch
         {
             < -1e-4 => 10 * Tight,
-            <= Contact - 1e-4 => same ? 2 * Tight : 0,
-            _ when clear < need - 5e-5 && along >= 0.1 - 1e-6 => 3 * Tight * (1 + (need - clear) / need), // a norma cobra esta (18.3.2.2); o cruzamento se afasta na montagem
+            <= Contact - 1e-4 => same || along > lap ? 2 * Tight : 0,
+            _ when clear < need - 5e-5 && along >= 0.1 - 1e-6 => Squeeze * (1 + (need - clear) / need), // a norma cobra esta (18.3.2.2); o cruzamento se afasta na montagem
             _ => 0,
         };
 
@@ -593,6 +622,14 @@ public sealed partial class ConcreteMemberDesigner
     // Custo de um par abaixo da folga: acima de qualquer desvio da grade.
     private const double Tight = 100;
 
+    // Barra abaixo da folga da norma: vale mais que qualquer cruzamento ou canto vazio.
+    private const double Squeeze = 8 * Tight;
+
+    // Canto do estribo sem barra em todo o vão, por barra da face e a cada 2 cm além de CornerReach, até onde a barra ainda está no
+    // canto (a da viga passa por dentro da do pilar).
+    private const double Corner = 100;
+    private const double CornerReach = 0.035;
+
     // Perna deitada do topo do pilar no caminho da barra: é a mais fácil de afastar na montagem, então só desempata.
     private const double TopLeg = 5;
 
@@ -601,6 +638,9 @@ public sealed partial class ConcreteMemberDesigner
 
     // Perna do gancho perto demais da barra do pilar: vale mudar de lugar na largura, não apertar outra barra.
     private const double Leg = 50;
+
+    // Emenda mais comprida, em φ: duas ancoragens retas de má aderência no C25. Além disso as barras correm em feixe, sem emendar nada.
+    private const double LongestLap = 130;
 
     // Barras encostadas: até 2 mm entre faces (traspasse por contato).
     private const double Contact = 0.002;
