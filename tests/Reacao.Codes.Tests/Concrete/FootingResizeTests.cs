@@ -181,11 +181,11 @@ public class SlopedFootingTests
     [Fact]
     public void HookLegFitsTheEdgeHeight()
     {
-        // φ12,5: D/2 + φ/2 + 8φ = 13,75 cm cabe em h1 − 2c = 40 cm, mas não em h0 − 2c = 10 cm.
+        // φ12,5: D/2 + φ/2 + 8φ = 13,75 cm cabe em h1 − 2c = 40 cm, mas não em h0 − 2c = 10 cm, contados da face de baixo da barra.
         var model = new StructuralModel();
         model.AddNode(1, 0, 0, 0);
         model.Foundations = [Sloped() with { Bars = [new FoundationBars("a", 0.0125, 10)] }];
         var bar = ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars.Single();
-        Assert.Equal(0.10, (bar.Points[0] - bar.Points[1]).Length, 9);
+        Assert.Equal(0.10 - 0.0125 / 2, (bar.Points[0] - bar.Points[1]).Length, 9);
     }
 }

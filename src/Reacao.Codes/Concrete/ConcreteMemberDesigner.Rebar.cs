@@ -1098,6 +1098,7 @@ public sealed partial class ConcreteMemberDesigner
             .Any(x => Math.Ceiling((double)x.Count / Rows(alongA).Count) > Fit(Rows(alongA)[0].Width, x.Diameter))
             ? (alongA ? phiA : phiB) + Gap(alongA ? phiA : phiB) : 0;
         var (liftA, liftB) = (Lift(true), Lift(false));
+        var phiTop = bars.Where(x => Is(x, CombinedPositions.Top)).Select(x => x.Diameter).DefaultIfEmpty(0).Max();
         var phiTopA = bars.Where(x => Is(x, CapBars.TopA)).Select(x => x.Diameter).DefaultIfEmpty(0).Max();
         var sideLoop = ConcreteCriteria.ForSlabs(model).PileCap.SideDiameter;
         var list = new List<RebarPlacement>();
@@ -1114,7 +1115,8 @@ public sealed partial class ConcreteMemberDesigner
             var z = top ? f.H - c - wrap - (inLine != ' ' ? sideLoop : 0) - (alongA ? 0 : phiTopA) - phi / 2
                 : c + wrap + (alongA ? 0 : phiA + liftA) + phi / 2;
             // Na piramidal o gancho fica na borda, onde a altura é h0.
-            var leg = (top ? -1 : 1) * Math.Min(BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi, (f.IsSloped ? f.EdgeHeight!.Value : f.H) - 2 * c - 2 * wrap);
+            var leg = (top ? -1 : 1) * Math.Min(BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi,
+                top ? z - c - wrap : (f.IsSloped ? f.EdgeHeight!.Value : f.H) - c - wrap - (ties is null ? 0 : phiTop) - z);
             var half = length / 2 - c - inset - phi / 2;
 
             var rows = Rows(alongA);
@@ -1198,7 +1200,7 @@ public sealed partial class ConcreteMemberDesigner
             }
         }
 
-        list.AddRange(CombinedRebars(model, f, center, wrap, aggregate));
+        list.AddRange(CombinedRebars(model, f, center, wrap, c + phiA + phiB, aggregate));
         list.AddRange(LeverRebars(model, f, center.Z, c + phiA + phiB, aggregate));
 
         if (hp > 0)

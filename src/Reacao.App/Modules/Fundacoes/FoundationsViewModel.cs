@@ -445,6 +445,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
     private void Show(Foundation f)
     {
         Kind = Kinds.First(c => c.Value == f.Kind);
+        f = AlongPair(f);
         var first = f.Columns[0];
         Node = first.Node.ToString(CultureInfo.InvariantCulture);
         A = Num(f.A);
@@ -487,6 +488,23 @@ public sealed partial class FoundationsViewModel : ObservableObject
         // Com as reações do cálculo na tabela, a fundação aberta já aparece verificada e desenhada.
         if (_loadsFrom is not null)
             Verify(resize: false);
+    }
+
+    // Divisa e associada: a janela põe o eixo a na linha dos dois pilares (Build). A gravada com eles ao longo de b troca os lados
+    // e as malhas, para não girar ao gravar.
+    private Foundation AlongPair(Foundation f)
+    {
+        if ((f.Kind == FoundationKind.CombinedFooting ? f.Columns.ElementAtOrDefault(1)?.Node : f.Kind == FoundationKind.EdgeFooting ? f.LeverNode : null) is not { } other
+            || !_document.Nodes.TryGetValue(f.Columns[0].Node, out var n1) || !_document.Nodes.TryGetValue(other, out var n2))
+            return f;
+        var (dx, dy, cos, sin) = (n2.X - n1.X, n2.Y - n1.Y, Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+        if (Math.Abs(dx * cos + dy * sin) >= Math.Abs(dy * cos - dx * sin))
+            return f;
+        return f with
+        {
+            A = f.B, B = f.A, Rotation = Math.Atan2(dy, dx), Columns = [.. f.Columns.Select(c => c with { Ap = c.Bp, Bp = c.Ap })],
+            Bars = f.Bars is null ? null : [.. f.Bars.Select(b => b.Position.Trim().ToLowerInvariant() switch { "a" => b with { Position = "b" }, "b" => b with { Position = "a" }, _ => b })],
+        };
     }
 
     /// <summary>

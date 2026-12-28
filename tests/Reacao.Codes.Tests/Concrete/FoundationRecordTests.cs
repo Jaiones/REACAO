@@ -316,6 +316,16 @@ public class FoundationRecordTests
             var along = mesh.Single(b => Math.Abs(b.Direction.Y) > 0.5);
             Assert.True(Math.Abs(along.Points[1].Y) + along.Diameter / 2 <= side + 1e-9);
 
+            // Sapata baixa: as pernas de cima param sobre a malha e as dela, sob as barras de cima, umas ao lado das outras.
+            model.Foundations = [h with { H = 0.25 }];
+            var thin = Reacao.Codes.Concrete.ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars;
+            var (upper, lower, other) = (thin.Single(b => b.Mark == "F1.3"), thin.Single(b => b.Mark is "F1.1" or "F1.2" && Math.Abs(b.Direction.Y) > 0.5),
+                thin.Single(b => b.Mark is "F1.1" or "F1.2" && Math.Abs(b.Direction.X) > 0.5));
+            var meshTop = new[] { lower, other }.Max(b => b.Points[1].Z + b.Diameter / 2);
+            Assert.True(upper.Points[0].Z >= meshTop - 1e-9 && upper.Points[0].Z < upper.Points[1].Z);
+            Assert.All(new[] { lower, other }, b => Assert.True(b.Points[0].Z <= upper.Points[1].Z - upper.Diameter / 2 + 1e-9));
+            Assert.True(lower.Points.Max(p => p.X) - upper.Points.Max(p => p.X) >= (lower.Diameter + upper.Diameter) / 2 - 1e-9);
+
             var drawing = Reacao.Codes.Concrete.ConcreteMemberDesigner.DrawCombined(model, h, placed, -0.8)!;
             Assert.Equal((6, 1.4, 5.25), (Math.Round(drawing.Length, 9), Math.Round(drawing.Axis, 9), Math.Round(drawing.Near, 9)));
             Assert.Equal(hoops[0].Count, drawing.Stirrups.Count);
