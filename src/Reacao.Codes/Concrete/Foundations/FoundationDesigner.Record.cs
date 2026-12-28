@@ -226,7 +226,7 @@ public static partial class FoundationDesigner
         double? Equivalent(double n, double mAcross) =>
             SpreadFooting.SoilPressureUniaxial(n + 0.9 * weight, mAcross, width, length) is { } q ? Math.Max(n, q.Max * length * width - 0.9 * weight) : null;
         var concrete = new ConcreteDesignParameters(fck);
-        var d = f.H - f.Cover - 0.01;
+        var d = combined ? CombinedDepth(f, width, criteria.Aggregate) : f.H - f.Cover - 0.01;
         if (f.Kind == FoundationKind.EdgeFooting)
         {
             // A borda da sapata fica na divisa: folga = a/2 − ap/2 − e na direção da viga.
@@ -365,7 +365,7 @@ public static partial class FoundationDesigner
             })) is { } contact)
             checks.Add(contact);
         // ELU como viga invertida ao longo dos pilares (AssociatedFootings.CombinedUltimate), com a largura toda: flexão
-        // nas duas faces (17.2.2), cortante sem estribos até VRd1 (19.4.1) e com estribos pelo modelo I acima, bielas
+        // nas duas faces (17.2.2), cortante com estribos pelo modelo I, dispensados até VRd1 só com a largura de 5d ou mais (19.4.1), bielas
         // junto a cada pilar (22.6.2.2, sem desconto da reação sob o pilar) e tirante transversal de cada pilar (22.6.3).
         var other2 = f.Columns[1];
         var (side2, across1, across2) = (alongA ? other2.Ap : other2.Bp, alongA ? column.Bp : column.Ap, alongA ? other2.Bp : other2.Ap);
@@ -389,7 +389,8 @@ public static partial class FoundationDesigner
                 var vd = beam?.MaxShear ?? double.NaN;
                 var vrd1 = bottom is not null && top is not null ? SlabShear.VRd1(width, d, Math.Min(bottom.As, top.As), concrete) : double.NaN;
                 var shear = Beams.BeamShear.ModelI(width, d, double.IsFinite(vd) ? vd : 0, concrete);
-                var stirrups = vd > vrd1 ? shear.AswPerS : 0;
+                // Mais estreita que 5d, é viga: estribo mínimo sempre (17.4.1.1.1).
+                var stirrups = vd > vrd1 || width < 5 * d ? shear.AswPerS : 0;
                 var tauRd2 = Slabs.Punching.TauRd2(concrete);
                 var (tau1, tau2) = (Math.Max(p.L1.N, 0) / (2 * (side + across1) * d), Math.Max(p.L2.N, 0) / (2 * (side2 + across2) * d));
                 // O momento transversal dos dois pilares aumenta os tirantes na razão da maior pressão para a média.
@@ -406,24 +407,24 @@ public static partial class FoundationDesigner
                 var transverse = t1 is { } x1 && t2 is { } x2 ? (StrutAndTie.TieSteel(x1) + StrutAndTie.TieSteel(x2)) * 1e4 : double.NaN;
                 return new MemberCheck("VIGA_ASSOCIADA", "Sapata associada como viga invertida", Norm with { Item = "17.2.2, 19.4.1, 22.6.2.2 e 22.6.3" }, p.L1.Combination, 0, u,
                     Step("VIGA_ASSOCIADA", "Flexão, cortante, bielas junto aos pilares e tirantes transversais", "VSd ≤ VRd2, τSd ≤ τRd2, As ≤ 4 % Ac", u,
-                        Sym("N1d", p.L1.N, "kN", "pilar 1"), Sym("N2d", p.L2.N, "kN", "pilar 2"), Sym("d", d, "m", "altura útil"),
+                        Sym("N1d", p.L1.N, "kN", "pilar 1"), Sym("N2d", p.L2.N, "kN", "pilar 2"), Sym("bw", width, "m", "largura transversal aos pilares"), Sym("d", d, "m", "altura útil, por dentro dos estribos"),
                         Sym("Md+", beam?.MaxPositive ?? double.NaN, "kN·m", "maior momento com tração embaixo"),
                         Sym("Md−", beam?.MaxNegative ?? double.NaN, "kN·m", "maior momento com tração em cima"),
                         Sym(alongA ? "As,a" : "As,b", (bottom?.As ?? double.NaN) * 1e4, "cm²", "longitudinal de baixo, na largura toda"),
                         Sym("As,sup", (top?.As ?? double.NaN) * 1e4, "cm²", "longitudinal de cima, na largura toda"),
                         Sym(alongA ? "As,b" : "As,a", transverse, "cm²", "tirantes transversais dos dois pilares, Nd·(b − b⊥)/(8d) vezes a razão da maior pressão transversal para a média"),
-                        Sym("VSd", vd, "kN", "maior cortante"), Sym("VRd1", vrd1, "kN", "sem estribos (19.4.1)"), Sym("VRd2", shear.VRd2, "kN", "bielas"),
-                        Sym("Asw/s", stirrups * 1e4, "cm²/m", "estribos, só com VSd > VRd1"),
+                        Sym("VSd", vd, "kN", "maior cortante"), Sym("VRd1", vrd1, "kN", "sem estribos (19.4.1), só com bw ≥ 5d"), Sym("VRd2", shear.VRd2, "kN", "bielas"),
+                        Sym("Asw/s", stirrups * 1e4, "cm²/m", "estribos, com VSd > VRd1 ou, ao menos os mínimos, bw < 5d"),
                         Sym("τSd,1", tau1, "kPa", "junto ao pilar 1"), Sym("τSd,2", tau2, "kPa", "junto ao pilar 2"), Sym("τRd2", tauRd2, "kPa", "19.5.3.1")));
-            }), "Md+", "Md−", "As,a", "As,b", "As,sup", "Asw/s"));
+            }), "Md+", "Md−", "As,a", "As,b", "As,sup", "VSd", "Asw/s"));
 
-        // A janela grava só as malhas de baixo: as barras de cima e os estribos da viga invertida ficam ditos.
         if (checks.FirstOrDefault(c => c.Id == "VIGA_ASSOCIADA") is { } inverted)
         {
-            double Of(string name) => inverted.Trail.Symbols.First(s => s.Name == name).Value;
-            if (double.IsFinite(Of("As,sup")))
-                notes.Add(new(CriteriaIssueKind.Note, "ASSOCIADA_BARRAS", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
-                    $"Sapata associada: a armadura de cima, As = {Of("As,sup"):0.0} cm² na largura toda{(Of("Asw/s") > 0 ? $", e os estribos, Asw/s = {Of("Asw/s"):0.0} cm²/m," : "")} não entram na lista de ferros nem no desenho: detalhe à parte."), Norm with { Item = "17.2.2 e 17.4.2" }));
+            var (adopted, missing) = CombinedAdopted(f, inverted);
+            if (adopted is not null)
+                checks.Add(adopted);
+            if (missing is not null)
+                notes.Add(missing);
         }
 
         // Levanta a sapata a soma dos dois pilares, com o peso dela inteiro.

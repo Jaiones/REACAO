@@ -30,6 +30,7 @@ fundação. O apoio escolhido aparece à direita, já verificado pela NBR 6118 c
 - **Detalhamento**: planta e corte com as barras, a lista de ferros e a armadura adotada, que você pode editar.
   Na sapata de divisa, preencha a largura e a altura da viga alavanca e use **Sugerir pela As necessária**: as barras dela
   entram na tabela nas posições que começam com "viga" (nos estribos, a quantidade é a de ramos) e no desenho.
+  Na associada, o mesmo botão preenche as barras de cima ("superior") e os estribos ("estribo").
 - **Otimizar as sapatas**: dimensiona as gravadas pelas reações do último cálculo, inclusive a de divisa, com a viga
   alavanca, e a associada. As propostas aparecem em lista e só valem depois de **Aplicar o ajuste**.
 - **Cálculo**: cada verificação com a trilha das contas.

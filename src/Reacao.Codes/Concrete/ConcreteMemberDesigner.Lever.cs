@@ -43,21 +43,50 @@ public sealed partial class ConcreteMemberDesigner
         ArgumentNullException.ThrowIfNull(bars);
         if (LeverAxis(model, f) is not { } axis)
             return null;
-        var (dir, across) = (axis.Direction, new Vector3(-axis.Direction.Y, axis.Direction.X, 0));
-        double X(Vector3 p) => (p.X - axis.Start.X) * dir.X + (p.Y - axis.Start.Y) * dir.Y;
-        double T(Vector3 p) => (p.X - axis.Start.X) * across.X + (p.Y - axis.Start.Y) * across.Y;
-        var own = bars.Where(b => IsLeverMark(b.Mark)).ToList();
+        return Drawn(new(f.LeverBeam!.Width, f.LeverBeam.Height, f.H, axis.Footing, axis.Near, axis.Far, Math.Max(f.H, f.LeverBeam.Height),
+            FoundationDesigner.AlongLever(f).Column, axis.Footing / 2 - Math.Sqrt(f.OffsetX * f.OffsetX + f.OffsetY * f.OffsetY), [], [], [], []),
+            axis.Start, axis.Direction, [.. bars.Where(b => IsLeverMark(b.Mark))], baseZ);
+    }
+
+    /// <summary>
+    /// Elevação e seção da sapata associada ao longo dos pilares, com as barras de cima, os estribos e a malha nessa direção; nula se as
+    /// barras de cima ou os estribos não estão gravados.
+    /// </summary>
+    public static LeverDrawing? DrawCombined(StructuralModel model, Foundation f, IReadOnlyList<RebarPlacement> bars, double baseZ)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(f);
+        ArgumentNullException.ThrowIfNull(bars);
+        if (f.Bars?.Any(CombinedPositions.IsCombined) != true || model.FindNode(f.Columns[0].Node) is not { } n1
+            || CombinedAxis(model, f, new(n1.X + f.OffsetX, n1.Y + f.OffsetY, baseZ)) is not { } axis || model.FindNode(f.Columns[1].Node) is not { } n2)
+            return null;
+        double X(Node n) => (n.X - axis.Start.X) * axis.Direction.X + (n.Y - axis.Start.Y) * axis.Direction.Y;
+        double Side(FoundationColumn c) => axis.AlongA ? c.Ap : c.Bp;
+        var marks = f.Bars.Select((b, i) => (b.Position, Mark: $"F{f.Id}.{i + 1}"))
+            .Where(b => !b.Position.Trim().Equals(axis.AlongA ? "b" : "a", StringComparison.OrdinalIgnoreCase)).Select(b => b.Mark).ToHashSet();
+        var half = Side(f.Columns[1]) / 2;
+        return Drawn(new(axis.Width, f.H, f.H, axis.Length, X(n2) - half, X(n2) + half, f.H, Side(f.Columns[0]), X(n1), [], [], [], []) { Combined = true },
+            axis.Start, axis.Direction, [.. bars.Where(b => marks.Contains(b.Mark))], baseZ);
+    }
+
+    // As barras da peça postas na elevação (x a partir de start, na direção dir) e na seção.
+    private static LeverDrawing Drawn(LeverDrawing blank, Vector3 start, Vector3 dir, IReadOnlyList<RebarPlacement> own, double baseZ)
+    {
+        var across = new Vector3(-dir.Y, dir.X, 0);
+        double X(Vector3 p) => (p.X - start.X) * dir.X + (p.Y - start.Y) * dir.Y;
+        double T(Vector3 p) => (p.X - start.X) * across.X + (p.Y - start.Y) * across.Y;
         var straight = own.Where(b => b.Kind == RebarKind.Longitudinal).ToList();
         var hoops = own.Where(b => b.Kind == RebarKind.Stirrup).ToList();
         IEnumerable<Vector3> Each(RebarPlacement b, Vector3 p) => Enumerable.Range(0, b.Count).Select(k => p + b.Direction * (k * b.Spacing));
         // O ponto da barra que corta a seção é o primeiro do trecho deitado.
         Vector3 Cut(RebarPlacement b) => b.Points.Count > 2 ? b.Points[1] : b.Points[0];
-        return new LeverDrawing(f.LeverBeam!.Width, f.LeverBeam.Height, f.H, axis.Footing, axis.Near, axis.Far, Math.Max(f.H, f.LeverBeam.Height),
-            FoundationDesigner.AlongLever(f).Column, axis.Footing / 2 - Math.Sqrt(f.OffsetX * f.OffsetX + f.OffsetY * f.OffsetY),
-            [.. straight.SelectMany(b => (b.Direction.Z > 0.5 ? Each(b, new(0, 0, 0)) : [new(0, 0, 0)]).Select(d => (b.Mark, (IReadOnlyList<(double, double)>)[.. b.Points.Select(p => (X(p), p.Z + d.Z - baseZ))])))],
-            [.. hoops.SelectMany(b => Each(b, b.Points[0]).Select(p => (b.Mark, X(p), p.Z - baseZ, b.Points[2].Z - baseZ))).Distinct()],
-            [.. hoops.Where(b => b.Mark == hoops[0].Mark).Select(b => (T(b.Points[0]), T(b.Points[1]), b.Points[0].Z - baseZ, b.Points[2].Z - baseZ))],
-            [.. straight.SelectMany(b => Each(b, Cut(b)).Select(p => (b.Mark, T(p), p.Z - baseZ, b.Diameter)))]);
+        return blank with
+        {
+            Bars = [.. straight.SelectMany(b => (b.Direction.Z > 0.5 ? Each(b, new(0, 0, 0)) : [new(0, 0, 0)]).Select(d => (b.Mark, (IReadOnlyList<(double, double)>)[.. b.Points.Select(p => (X(p), p.Z + d.Z - baseZ))])))],
+            Stirrups = [.. hoops.DistinctBy(b => b.Mark).SelectMany(b => Each(b, b.Points[0]).Select(p => (b.Mark, X(p), p.Z - baseZ, b.Points[2].Z - baseZ)))],
+            Hoops = [.. hoops.Where(b => b.Mark == hoops[0].Mark).Select(b => (T(b.Points[0]), T(b.Points[1]), b.Points[0].Z - baseZ, b.Points[2].Z - baseZ))],
+            Cut = [.. straight.SelectMany(b => Each(b, Cut(b)).Select(p => (b.Mark, T(p), p.Z - baseZ, b.Diameter)))],
+        };
     }
 
     /// <summary>Volume de concreto da fundação com a viga alavanca, m³.</summary>
@@ -93,20 +122,9 @@ public sealed partial class ConcreteMemberDesigner
 
         foreach (var (bar, name, upper) in new[] { (Of(LeverPositions.Top), "AS", true), (Of(LeverPositions.Bottom), "AI", false) })
         {
-            if (bar is null)
-                continue;
-            var phi = bar.Diameter;
-            var perLayer = BeamDetailing.PerLayer(phi, s.Width, c, stirrup, aggregate);
-            var free = s.Width - 2 * (c + stirrup) - phi;
-            var leg = Math.Min(BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 12 * phi, top - low - 2 * stirrup);
-            for (var (left, layer) = (bar.Count, 0); left > 0; left -= perLayer, layer++)
-            {
-                var n = Math.Min(left, perLayer);
-                var z = upper ? top - stirrup - phi / 2 - layer * BeamDetailing.LayerPitch(phi, aggregate) : low + stirrup + phi / 2 + layer * BeamDetailing.LayerPitch(phi, aggregate);
-                var (a, b) = (At(c + phi / 2, n > 1 ? -free / 2 : 0, z), At(axis.Far - c - phi / 2, n > 1 ? -free / 2 : 0, z));
-                yield return new RebarPlacement($"F{f.Id}.{name}", RebarKind.Longitudinal, phi, upper ? [a - up * leg, a, b, b - up * leg] : [a, b],
-                    0, 0, BeamDetailing.MandrelDiameter(phi), n, n > 1 ? free / (n - 1) : 0, across) { Layer = layer + 1 };
-            }
+            if (bar is not null)
+                foreach (var placed in Layers($"F{f.Id}.{name}", bar, At, c, axis.Far - c, s.Width, c, stirrup, top, low, upper, upper, 12, aggregate, across, up))
+                    yield return placed;
         }
 
         if (Of(LeverPositions.Skin) is { } skin)
@@ -128,14 +146,79 @@ public sealed partial class ConcreteMemberDesigner
             var step = run / spaces;
             // Os do vão começam um passo depois do último da sapata.
             var (first, count) = name == "AE1" ? (from, spaces + 1) : (from + step, spaces);
-            var e = s.Width / 2 - c - phi / 2;
-            var hoops = new List<(double From, double To)> { (-e, e) };
-            if (bar.Count > 2)
-                hoops.AddRange(BeamDetailing.InnerLegs(s.Width, c, new(phi, most, bar.Count)).Select(x => (x.From - s.Width / 2, x.To - s.Width / 2)));
-            foreach (var (t0, t1) in hoops)
-                yield return new RebarPlacement($"F{f.Id}.{name}", RebarKind.Stirrup, phi,
-                    [At(first, t0, low + phi / 2), At(first, t1, low + phi / 2), At(first, t1, top - phi / 2), At(first, t0, top - phi / 2)],
-                    135, Math.Max(5 * phi, 0.05), 3 * phi, count, step, dir);
+            foreach (var hoop in HoopSet($"F{f.Id}.{name}", new(phi, most, bar.Count), At, first, count, step, s.Width, c, low, top, dir))
+                yield return hoop;
+        }
+    }
+
+    // Barras retas em camadas a partir da face, de x = from a x = to, com perna de 90° nas pontas (de tail·φ, ou o que couber).
+    private static IEnumerable<RebarPlacement> Layers(string mark, FoundationBars bar, Func<double, double, double, Vector3> at, double from, double to, double width,
+        double c, double stirrup, double top, double low, bool upper, bool hooked, double tail, double aggregate, Vector3 across, Vector3 up)
+    {
+        var phi = bar.Diameter;
+        var perLayer = BeamDetailing.PerLayer(phi, width, c, stirrup, aggregate);
+        var free = width - 2 * (c + stirrup) - phi;
+        var leg = Math.Min(BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + tail * phi, top - low - 2 * stirrup);
+        for (var (left, layer) = (bar.Count, 0); left > 0; left -= perLayer, layer++)
+        {
+            var n = Math.Min(left, perLayer);
+            var z = upper ? top - stirrup - phi / 2 - layer * BeamDetailing.LayerPitch(phi, aggregate) : low + stirrup + phi / 2 + layer * BeamDetailing.LayerPitch(phi, aggregate);
+            var (a, b) = (at(from + phi / 2, n > 1 ? -free / 2 : 0, z), at(to - phi / 2, n > 1 ? -free / 2 : 0, z));
+            yield return new RebarPlacement(mark, RebarKind.Longitudinal, phi, hooked ? [a - up * leg, a, b, b - up * leg] : [a, b],
+                0, 0, BeamDetailing.MandrelDiameter(phi), n, n > 1 ? free / (n - 1) : 0, across) { Layer = layer + 1 };
+        }
+    }
+
+    // Estribos fechados na largura toda, com os de dentro quando são mais de dois ramos.
+    private static IEnumerable<RebarPlacement> HoopSet(string mark, AdoptedStirrups bar, Func<double, double, double, Vector3> at, double first, int count, double step,
+        double width, double c, double low, double top, Vector3 dir)
+    {
+        var phi = bar.Diameter;
+        var e = width / 2 - c - phi / 2;
+        var hoops = new List<(double From, double To)> { (-e, e) };
+        if (bar.Legs > 2)
+            hoops.AddRange(BeamDetailing.InnerLegs(width, c, bar).Select(x => (x.From - width / 2, x.To - width / 2)));
+        foreach (var (t0, t1) in hoops)
+            yield return new RebarPlacement(mark, RebarKind.Stirrup, phi,
+                [at(first, t0, low + phi / 2), at(first, t1, low + phi / 2), at(first, t1, top - phi / 2), at(first, t0, top - phi / 2)],
+                135, Math.Max(5 * phi, 0.05), 3 * phi, count, step, dir);
+    }
+
+    // Sapata associada nos eixos dos pilares: ponta (na cota da base), direção, comprimento, largura e a direção ("a" ou "b") deles.
+    private static (Vector3 Start, Vector3 Direction, double Length, double Width, bool AlongA)? CombinedAxis(StructuralModel model, Foundation f, Vector3 center)
+    {
+        if (f.Kind != FoundationKind.CombinedFooting || f.Columns.Count < 2 || model.FindNode(f.Columns[0].Node) is not { } n1 || model.FindNode(f.Columns[1].Node) is not { } n2)
+            return null;
+        var (ua, ub, span) = (new Vector3(Math.Cos(f.Rotation), Math.Sin(f.Rotation), 0), new Vector3(-Math.Sin(f.Rotation), Math.Cos(f.Rotation), 0), new Vector3(n2.X - n1.X, n2.Y - n1.Y, 0));
+        var alongA = Math.Abs(Vector3.Dot(span, ua)) >= Math.Abs(Vector3.Dot(span, ub));
+        var (dir, length, width) = alongA ? (ua, f.A, f.B) : (ub, f.B, f.A);
+        if (Vector3.Dot(span, dir) < 0)
+            dir *= -1;
+        return (center - dir * (length / 2), dir, length, width, alongA);
+    }
+
+    /// <summary>Barras de cima e estribos gravados da sapata associada (<see cref="CombinedPositions"/>), com a marca da posição gravada, como as malhas.</summary>
+    private static IEnumerable<RebarPlacement> CombinedRebars(StructuralModel model, Foundation f, Vector3 center, double stirrup, double aggregate)
+    {
+        if (CombinedAxis(model, f, center) is not { } axis || f.Bars is not { } bars)
+            yield break;
+        var (c, dir, up) = (f.Cover, axis.Direction, new Vector3(0, 0, 1));
+        var across = new Vector3(-dir.Y, dir.X, 0);
+        Vector3 At(double x, double t, double z) => axis.Start + dir * x + across * t + up * z;
+        foreach (var (bar, i) in bars.Select((x, i) => (x, i)))
+        {
+            var mark = $"F{f.Id}.{i + 1}";
+            var position = bar.Position.Trim();
+            if (position.Equals(CombinedPositions.Top, StringComparison.OrdinalIgnoreCase))
+                foreach (var placed in Layers(mark, bar, At, c, axis.Length - c, axis.Width, c, stirrup, f.H - c, c, true, true, 8, aggregate, across, up))
+                    yield return placed;
+            else if (position.Equals(CombinedPositions.Stirrups, StringComparison.OrdinalIgnoreCase) && bar.Spacing is { } most)
+            {
+                var run = axis.Length - 2 * c - bar.Diameter;
+                var spaces = Math.Max((int)Math.Ceiling(run / most - 1e-9), 1);
+                foreach (var hoop in HoopSet(mark, new(bar.Diameter, most, bar.Count), At, c + bar.Diameter / 2, spaces + 1, run / spaces, axis.Width, c, c, f.H - c, dir))
+                    yield return hoop;
+            }
         }
     }
 }
@@ -145,4 +228,11 @@ public sealed partial class ConcreteMemberDesigner
 /// <param name="Column">Lado do pilar de divisa na direção da viga; <paramref name="Axis"/> é a distância da divisa ao eixo dele.</param>
 public sealed record LeverDrawing(double Width, double Height, double FootingHeight, double Footing, double Near, double Far, double Top, double Column, double Axis,
     IReadOnlyList<(string Mark, IReadOnlyList<(double X, double Z)> Points)> Bars, IReadOnlyList<(string Mark, double X, double Bottom, double Top)> Stirrups,
-    IReadOnlyList<(double From, double To, double Bottom, double Top)> Hoops, IReadOnlyList<(string Mark, double T, double Z, double Diameter)> Cut);
+    IReadOnlyList<(double From, double To, double Bottom, double Top)> Hoops, IReadOnlyList<(string Mark, double T, double Z, double Diameter)> Cut)
+{
+    /// <summary>Sapata associada (<see cref="ConcreteMemberDesigner.DrawCombined"/>): a peça é a própria sapata, e Near e Far, as faces do segundo pilar.</summary>
+    public bool Combined { get; init; }
+
+    /// <summary>Comprimento da peça na elevação.</summary>
+    public double Length => Combined ? Footing : Far;
+}

@@ -96,7 +96,7 @@ public sealed class FoundationDetailView : Control
         var above = d.Pedestal + stub;
         var tall = f.H + above + pile;
         // Lado a lado ou uma sobre a outra: o arranjo em que o desenho fica maior.
-        // A viga alavanca leva a faixa de baixo.
+        // A elevação da viga alavanca ou da associada leva a faixa de baixo.
         var room = Bounds.Height * (d.Lever is null ? 1 : 0.62);
         var beside = Math.Min((Bounds.Width - 4 * pad - gap) / (2 * f.A), (room - 2 * pad - 20) / Math.Max(f.B, tall));
         var stacked = Math.Min((Bounds.Width - 3 * pad) / f.A, (room - 4 * pad - gap) / (f.B + tall));
@@ -164,10 +164,12 @@ public sealed class FoundationDetailView : Control
             context.DrawEllipse(null, new Pen(text, 1, DashStyle.Dash), P(p.X, p.Y), f.PileDiameter!.Value / 2 * scale, f.PileDiameter.Value / 2 * scale);
 
         // Na planta entram as barras deitadas de fundo e de topo; a do meio de cada posição vai mais grossa, com o número.
+        // As de cima da associada ficam só na elevação: na planta cairiam sobre a malha.
         var bar = new Pen(steel, 0.8);
         var barMain = new Pen(steel, 2);
         var labelled = new HashSet<string>();
-        foreach (var r in slabBars.Where(r => r.Kind == RebarKind.Longitudinal && Math.Abs(r.Direction.Z) < 0.5 && r.Direction.Length > 0.5))
+        foreach (var r in slabBars.Where(r => r.Kind == RebarKind.Longitudinal && Math.Abs(r.Direction.Z) < 0.5 && r.Direction.Length > 0.5
+            && !(d.Lever is { Combined: true } && Local(r.Points[1]).Z > f.H / 2)))
         {
             for (var k = 0; k < r.Count; k++)
             {
@@ -246,21 +248,21 @@ public sealed class FoundationDetailView : Control
         {
             var tall = Math.Max(v.Top, v.FootingHeight) + stub / 2;
             var strip = Bounds.Height - room - 58;
-            var s = Math.Min((Bounds.Width - 5 * pad) / (v.Far + 2 * v.Width), strip / tall);
+            var s = Math.Min((Bounds.Width - 5 * pad) / (v.Length + 2 * v.Width), strip / tall);
             if (!(s > 0))
                 return;
             var (x0, y0) = (1.5 * pad, room + 24 + tall * s);
             Point E(double x, double z) => new(x0 + x * s, y0 - z * s);
             void Box(IBrush brush, double a, double b, double lo, double hi) => context.DrawRectangle(brush, outline, new Rect(E(a, hi), E(b, lo)));
             Box(fill, 0, v.Footing, 0, v.FootingHeight);
-            Box(fill, 0, v.Far, v.Top - v.Height, v.Top);
+            Box(fill, 0, v.Length, v.Top - v.Height, v.Top);
             Box(columnFill, v.Axis - v.Column / 2, v.Axis + v.Column / 2, v.Top, tall);
             Box(columnFill, v.Near, v.Far, v.Top, tall);
             foreach (var h in v.Stirrups)
                 context.DrawLine(bar, E(h.X, h.Bottom), E(h.X, h.Top));
             foreach (var (_, points) in v.Bars)
                 context.DrawGeometry(null, barMain, new PolylineGeometry(points.Select(p => E(p.X, p.Z)), false));
-            foreach (var (mark, at) in v.Bars.GroupBy(b => b.Mark).Select((g, i) => (g.Key, E(v.Footing + (v.Near - v.Footing) * (0.25 + 0.2 * i), g.First().Points.Count > 2 ? g.First().Points[1].Z : g.First().Points[0].Z)))
+            foreach (var (mark, at) in v.Bars.GroupBy(b => b.Mark).Select((g, i) => (g.Key, E(v.Combined ? v.Length * (0.35 + 0.15 * i) : v.Footing + (v.Near - v.Footing) * (0.25 + 0.2 * i), g.First().Points.Count > 2 ? g.First().Points[1].Z : g.First().Points[0].Z)))
                 .Concat(v.Stirrups.GroupBy(h => h.Mark).Select(g => (g.Key, E(g.ElementAt(g.Count() / 2).X, (g.First().Bottom + g.First().Top) / 2)))))
             {
                 context.DrawEllipse(Brush("R.Bg1", Colors.Black), new Pen(steel, 1), at, 9, 9);
@@ -268,7 +270,8 @@ public sealed class FoundationDetailView : Control
             }
 
             DimH(E(0, 0).X, E(v.Footing, 0).X, y0 + 12, v.Footing);
-            DimH(E(v.Footing, 0).X, E(v.Near, 0).X, y0 + 12, v.Near - v.Footing);
+            if (!v.Combined)
+                DimH(E(v.Footing, 0).X, E(v.Near, 0).X, y0 + 12, v.Near - v.Footing);
             var q = Math.Min(1.8 * s, strip / v.Height);
             var (cx, cz) = (Bounds.Width - 1.5 * pad - v.Width * q / 2, y0);
             Point C(double t, double z) => new(cx + t * q, cz - (z - (v.Top - v.Height)) * q);
@@ -279,7 +282,7 @@ public sealed class FoundationDetailView : Control
                 context.DrawEllipse(steel, null, C(c.T, c.Z), Math.Max(2, c.Diameter / 2 * q), Math.Max(2, c.Diameter / 2 * q));
             DimH(C(-v.Width / 2, 0).X, C(v.Width / 2, 0).X, y0 + 12, v.Width);
             DimV(C(-v.Width / 2, 0).X - 10, C(0, v.Top - v.Height).Y, C(0, v.Top).Y, v.Height);
-            Text(Localizer.Instance.Format("foundations.lever.drawing", Cm(v.Width), Cm(v.Height)), Bounds.Width / 2, room + 8, text, 12);
+            Text(Localizer.Instance.Format(v.Combined ? "foundations.combined.drawing" : "foundations.lever.drawing", Cm(v.Width), Cm(v.Height)), Bounds.Width / 2, room + 8, text, 12);
         }
     }
 

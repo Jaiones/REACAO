@@ -17,7 +17,7 @@ public static class FoundationFigure
 
     private static string M(double v) => v.ToString("0.00", PtBr);
 
-    /// <summary>Planta e corte da fundação; <paramref name="nodeXY"/> dá a posição em planta dos nós dos pilares e <paramref name="lever"/>, a viga alavanca da divisa.</summary>
+    /// <summary>Planta e corte da fundação; <paramref name="nodeXY"/> dá a posição em planta dos nós dos pilares e <paramref name="lever"/>, a elevação da viga alavanca da divisa ou da associada.</summary>
     public static string Svg(Foundation f, Func<int, (double X, double Y)?> nodeXY, double width = 480, LeverDrawing? lever = null)
     {
         const double pad = 26, gap = 40;
@@ -27,7 +27,7 @@ public static class FoundationFigure
         var scale = Math.Min(half / Math.Max(f.A, 1e-3), 220 / Math.Max(f.B, f.H + columnHeight));
         var height = 2 * pad + Math.Max(f.B, f.H + columnHeight) * scale + 14;
         // A viga alavanca leva uma faixa embaixo: elevação da divisa ao pilar interno e a seção ao lado.
-        var beamScale = lever is null ? 0 : Math.Min((width - 3 * pad - 100 * Math.Min(lever.Width / lever.Height, 1)) / lever.Far, 100 / lever.Top);
+        var beamScale = lever is null ? 0 : Math.Min((width - 3 * pad - 100 * Math.Min(lever.Width / lever.Height, 1)) / lever.Length, 100 / lever.Top);
         var beamTop = height;
         if (lever is not null)
             height += 40 + 100;
@@ -93,7 +93,7 @@ public static class FoundationFigure
             double X(double x) => pad + x * beamScale;
             double Y(double z) => floor - z * beamScale;
             Box(X(0), Y(v.FootingHeight), v.Footing * beamScale, v.FootingHeight * beamScale, concrete);
-            Box(X(0), Y(v.Top), v.Far * beamScale, v.Height * beamScale, concrete);
+            Box(X(0), Y(v.Top), v.Length * beamScale, v.Height * beamScale, concrete);
             Box(X(v.Axis - v.Column / 2), Y(v.Top) - 8, v.Column * beamScale, 8, column);
             Box(X(v.Near), Y(v.Top) - 8, (v.Far - v.Near) * beamScale, 8, column);
             foreach (var h in v.Stirrups)
@@ -101,7 +101,7 @@ public static class FoundationFigure
             foreach (var (_, points) in v.Bars)
                 foreach (var (a, b) in points.Zip(points.Skip(1)))
                     Line(X(a.X), Y(a.Z), X(b.X), Y(b.Z), 1.2);
-            Text(X(v.Far / 2), floor + 14, $"Viga alavanca: sapata {M(v.Footing)} m, vão livre {M(v.Near - v.Footing)} m");
+            Text(X(v.Length / 2), floor + 14, v.Combined ? $"Elevação ao longo dos pilares: {M(v.Length)} m" : $"Viga alavanca: sapata {M(v.Footing)} m, vão livre {M(v.Near - v.Footing)} m");
 
             var q = 100 / Math.Max(v.Height, v.Width);
             var cut = width - pad - v.Width * q / 2;

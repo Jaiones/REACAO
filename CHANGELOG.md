@@ -125,6 +125,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 111. #1593: Lajes de projetos calculados com desaprumo: verifique de novo a flecha (as vigas eram procuradas na posição inclinada e não apareciam: a flecha total saía até a metade; as regiões maciças também não eram vistas).
 112. #1596: Sapatas de divisa e associadas: verifique de novo e refaça as barras (a armadura era a da combinação com a biela ou a cortante mais carregada, e não a maior entre as combinações: podia faltar aço, quase 10 % na face de cima de uma associada; agora cada armadura sai pela pior combinação dela).
 113. #1597: Vigas sob laje com "Considerar no cálculo" ligado na disposição da seção: calcule e verifique de novo e refaça as barras (com o topo da viga no nó, a laje virava mesa da viga: parte do momento saía como tração na capa, que ninguém arma, e a viga pedia menos aço; no P-Delta, com vigotas, o cálculo parava).
+114. #1599: Sapatas associadas: verifique de novo e refaça as barras (com largura menor que cinco vezes a altura útil ela é viga e pede ao menos o estribo mínimo, que não era pedido com cortante baixa; e a altura útil não descontava o estribo nem a segunda camada da malha, até uns 10 % menos aço em sapata baixa; agora as barras de cima e os estribos entram na lista de ferros e no desenho).
 
 ### Aço e estabilidade (v0.4)
 

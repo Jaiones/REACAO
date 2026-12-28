@@ -1049,6 +1049,8 @@ public sealed partial class ConcreteMemberDesigner
     /// superiores ao longo da linha com ganchos para baixo ("F{id}.S").
     /// Bloco com estaca tracionada ou estacas afastadas: "superior a" e "superior b" espelham as de baixo no topo, com ganchos
     /// para baixo, e "suspensão" são estribos verticais fechados entre as estacas vizinhas (na linha única, tomam o lugar dos "V").
+    /// Sapata associada: "superior" são as barras de cima ao longo dos pilares, com ganchos para baixo, e "estribo", os estribos fechados
+    /// na largura toda (a quantidade é a de ramos), que abraçam as malhas.
     /// Com pilarete (<see cref="Foundation.Pedestal"/>), a fundação fica hp abaixo do nó e entram as barras verticais
     /// ("F{id}.P") e os estribos ("F{id}.PE") do pilarete, pela armadura de <see cref="Foundations.FoundationDesigner.PedestalBars"/>.
     /// shortcut: quantidades de prática (lateral φ8 c/20; superior φ10 com 1/5 do tirante), não gravadas no registro;
@@ -1077,7 +1079,9 @@ public sealed partial class ConcreteMemberDesigner
         var hangers = piles.Count >= 2 ? bars.FirstOrDefault(x => Is(x, CapBars.Suspension)) : null;
         var phiV = hangers?.Diameter ?? 0.0063;
         var mandrelV = (phiV <= 0.010 + 1e-9 ? 3 : 5) * phiV; // 9.4.6.1
-        var wrap = inLine != ' ' || hangers is not null ? phiV : 0;
+        // Os da associada abraçam a sapata, com as malhas por dentro.
+        var ties = f.Kind == FoundationKind.CombinedFooting ? bars.FirstOrDefault(x => Is(x, CombinedPositions.Stirrups) && x.Spacing is > 0) : null;
+        var wrap = ties?.Diameter ?? (inLine != ' ' || hangers is not null ? phiV : 0);
         // Estaca a estaca em volta do bloco, sem a do centro: cada par é um lado.
         var around = piles.Count < 3 || inLine != ' ' ? [] : piles.Select(p => (p.X, p.Y, T: Math.Atan2(p.Y - piles.Average(q => q.Y), p.X - piles.Average(q => q.X)),
             R: Math.Abs(p.X - piles.Average(q => q.X)) + Math.Abs(p.Y - piles.Average(q => q.Y)))).Where(p => p.R > 1e-3).OrderBy(p => p.T).ToList();
@@ -1085,7 +1089,7 @@ public sealed partial class ConcreteMemberDesigner
         List<(double Center, double Width)> Rows(bool alongA) => piles.Count > 0
             ? piles.Select(p => alongA ? p.Y : p.X).Select(v => Math.Round(v, 3)).Distinct().Order()
                 .Select(v => (Center: v, Width: 1.2 * (f.PileDiameter ?? 0.3))).ToList()
-            : [(Center: 0.0, Width: (alongA ? f.B : f.A) - 2 * c)];
+            : [(Center: 0.0, Width: (alongA ? f.B : f.A) - 2 * (c + (ties?.Diameter ?? 0)))];
         var aggregate = ConcreteCriteria.ForSlabs(model).Aggregate;
         double Gap(double phi) => Math.Max(Math.Max(0.02, phi), 1.2 * aggregate);
         int Fit(double width, double phi) => Math.Max(1, (int)Math.Floor((width + Gap(phi)) / (phi + Gap(phi)) + 1e-9));
@@ -1194,6 +1198,7 @@ public sealed partial class ConcreteMemberDesigner
             }
         }
 
+        list.AddRange(CombinedRebars(model, f, center, wrap, aggregate));
         list.AddRange(LeverRebars(model, f, center.Z, c + phiA + phiB, aggregate));
 
         if (hp > 0)
