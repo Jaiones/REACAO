@@ -123,6 +123,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 109. #1593: Vigas de concreto com pilar que nasce nelas: verifique de novo e refaça as barras (o pilar só para cima contava como apoio: o vão da instabilidade lateral e o da redistribuição saíam curtos, a armadura de suspensão da viga que chega ali não era avisada, e o trecho curto podia sair como viga-parede, não verificado).
 110. #1593: Projetos calculados com desaprumo em Y, em −X ou na diagonal: calcule e verifique de novo (o pilar inclinado mudava de eixos locais e entrava com a seção girada, 90° com o desaprumo em Y, no concreto e no aço).
 111. #1593: Lajes de projetos calculados com desaprumo: verifique de novo a flecha (as vigas eram procuradas na posição inclinada e não apareciam: a flecha total saía até a metade; as regiões maciças também não eram vistas).
+112. #1597: Vigas sob laje com "Considerar no cálculo" ligado na disposição da seção: calcule e verifique de novo e refaça as barras (com o topo da viga no nó, a laje virava mesa da viga: parte do momento saía como tração na capa, que ninguém arma, e a viga pedia menos aço; no P-Delta, com vigotas, o cálculo parava).
 
 ### Aço e estabilidade (v0.4)
 

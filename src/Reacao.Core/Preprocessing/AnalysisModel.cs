@@ -109,7 +109,7 @@ public sealed class AnalysisModel
         var lost = new List<string>();
 
         var orphans = DistributePanels(copy, panelResolution, tolerance, lost);
-        ApplyPlacements(copy);
+        ApplyPlacements(copy, notes);
         var plateShells = new Dictionary<int, IReadOnlyList<int>>();
         var plateRibs = new Dictionary<int, IReadOnlyList<int>>();
         var plateSolid = new Dictionary<int, IReadOnlyList<int>>();
@@ -339,11 +339,22 @@ public sealed class AnalysisModel
         }
     }
 
-    private static void ApplyPlacements(StructuralModel model)
+    private static void ApplyPlacements(StructuralModel model, List<string> notes)
     {
+        var leveled = new List<int>();
         foreach (var m in model.Members.Where(m => m.Placement is { AffectsAnalysis: true, IsNeutral: false }).ToList())
         {
             var (start, end) = m.Placement!.AxisOffsets(m, m.Section.Bounds);
+            if (SlabAlong(model, m) is { } slab)
+            {
+                // A laje está no plano dos nós, não na cota da obra: afastar só a viga soldaria a laje a ela como mesa de viga T,
+                // com o momento virando força normal na viga e tração na capa, que ninguém arma (ADR 0284).
+                Vector3 InPlane(Vector3 v) => v - slab * Vector3.Dot(v, slab);
+                if ((InPlane(start) - start).Length + (InPlane(end) - end).Length > 1e-6)
+                    leveled.Add(m.Id);
+                (start, end) = (InPlane(start), InPlane(end));
+            }
+
             Member Placed(double? roll) =>
                 Copy(m, m.Id, m.Start, m.End, m.ConnectionAtStart, m.ConnectionAtEnd, m.OffsetAtStart + start, m.OffsetAtEnd + end, m.Foundation, roll: roll);
             var placed = Placed(null);
@@ -357,6 +368,29 @@ public sealed class AnalysisModel
 
             Replace(model, m, new[] { (placed, 0.0, 1.0) });
         }
+
+        if (leveled.Count > 0)
+        {
+            notes.Add($"Barras {string.Join(", ", leveled.Order())}: a altura da disposição da seção (\"Considerar no cálculo\") não entrou no cálculo, porque a laje está no mesmo plano dos nós e viraria mesa da viga; o deslocamento no plano da laje entrou. Para calcular como viga T, digite o trecho rígido na barra.");
+        }
+    }
+
+    /// <summary>Normal da laje que passa pela barra (no plano dos nós, encostada em parte do comprimento); nula se não houver.</summary>
+    private static Vector3? SlabAlong(StructuralModel model, Member m)
+    {
+        var (a, b) = (new Vector3(m.Start.X, m.Start.Y, m.Start.Z), new Vector3(m.End.X, m.End.Y, m.End.Z));
+        foreach (var plate in model.Plates.Where(p => p.Kind != PlateKind.Wall))
+        {
+            var normal = PlaneGeometry.Normal(plate.Outline);
+            if (new[] { a, b }.Any(p => Math.Abs(Vector3.Dot(p - plate.Outline[0], normal)) > PanelLoadDistribution.PlaneTolerance))
+                continue;
+            // Um ponto de cada lado do eixo: na viga de borda, o do eixo cai sobre o contorno.
+            var side = Vector3.Cross(normal, (b - a).Normalized()) * (10 * PanelLoadDistribution.PlaneTolerance);
+            if (Enumerable.Range(0, 20).Select(i => a + (b - a) * ((i + 0.5) / 20)).Any(p => InsidePlate(plate, p + side, 0) || InsidePlate(plate, p - side, 0)))
+                return normal;
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -450,7 +484,7 @@ public sealed class AnalysisModel
             var properties = new PanelProperties(membrane, plate.Material)
             {
                 BendingThickness = bending, MaterialDirection = plate.LocalAxisX,
-                Modifiers = ribs is not null && (plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck || plate.System.PinnedRibs) ? new ShellModifiers(Bending: 0.001, Shear: 0.001)
+                Modifiers = ribs is not null && (plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck || plate.System.PinnedRibs) ? new ShellModifiers(Bending: 0.001, Shear: 0.001) { Topping = true }
                     : ribs is null && RibbedTwist(plate) is { } twist ? new ShellModifiers { Twist = twist }
                     : ribs is null && plate.TwistFactor < 1 ? new ShellModifiers { Twist = plate.TwistFactor } : null,
             };
