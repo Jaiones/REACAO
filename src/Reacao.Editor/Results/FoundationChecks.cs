@@ -82,23 +82,43 @@ public static class FoundationChecks
     }
 
     /// <summary>
-    /// Ajuste automático, como opção da tela: as sapatas isoladas que não atendem, são baixas para ancorar as barras do pilar ou ficam abaixo das medidas do escritório, com as dimensões antes e depois de
-    /// <see cref="FoundationDesigner.Resize"/>. Nada é gravado; a tela grava <see cref="FootingResize.After"/> se o usuário aceitar.
+    /// A sapata isolada mais econômica para cada uma das gravadas, com as dimensões antes e depois de <see cref="FoundationDesigner.Resize"/>
+    /// (do zero: as medidas gravadas não contam). Só as que precisam mudar: não atendem, são baixas para ancorar as barras do pilar,
+    /// ficam abaixo das medidas do escritório ou gastam mais concreto que a proposta. Nada é gravado; a tela grava
+    /// <see cref="FootingResize.After"/> se o usuário aceitar.
     /// </summary>
-    /// <param name="trim">Verdadeiro: todas as sapatas isoladas, dimensionadas do zero (as medidas gravadas não contam).</param>
-    public static IReadOnlyList<FootingResize> Resize(StructuralModel model, ResultSet set, bool trim = false)
+    /// <param name="sloped">Verdadeiro: sob pilar de concreto compara altura constante e piramidal, e a piramidal fica se poupar
+    /// 10 % do concreto. Falso, ou sob pilar de aço (a placa e os chumbadores contam com o topo inteiro): mantém a forma gravada.</param>
+    public static IReadOnlyList<FootingResize> Resize(StructuralModel model, ResultSet set, bool sloped = true)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(set);
         var forces = new ResultDesignForces(set);
         var (criteria, seismic) = (Criteria(model.DesignCriteria), HasSeismic(model));
         return model.Foundations.Where(f => f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && f.SoilPressure is not null)
-            .OrderBy(f => f.Id)
-            .Select(f => (f, loads: Loads(model, f, set, forces), starters: ConcreteMemberDesigner.StarterHeight(model, f, forces)))
-            .Where(x => trim || x.f.H < x.f.Cover + x.starters - 1e-9 || FoundationDesigner.WithOfficeSizes(x.f, criteria) != x.f
-                || FoundationDesigner.Check(x.f, x.loads, XY(model), criteria, seismic: seismic, pedestal: x.f.Pedestal(model)).Status == CheckStatus.Fails)
-            .Select(x => FoundationDesigner.Resize(x.f, x.loads, XY(model), pedestal: x.f.Pedestal(model), criteria: criteria, seismic: seismic, starters: x.starters, trim: trim))
-            .ToList();
+            .OrderBy(f => f.Id).Select(One).OfType<FootingResize>().ToList();
+
+        FootingResize? One(Foundation f)
+        {
+            var (loads, starters) = (Loads(model, f, set, forces), ConcreteMemberDesigner.StarterHeight(model, f, forces));
+            FootingResize Best(Foundation shape) => FoundationDesigner.Resize(shape, loads, XY(model), pedestal: f.Pedestal(model), criteria: criteria, seismic: seismic, starters: starters, trim: true);
+            FootingResize best;
+            if (sloped && ConcreteColumn(model, f))
+            {
+                best = Best(f with { EdgeHeight = null, TopMargin = null });
+                var ramp = Best(f with { EdgeHeight = f.EdgeHeight ?? f.H });
+                if (ramp.Ok && (!best.Ok || FoundationDesigner.Volume(ramp.After) < 0.9 * FoundationDesigner.Volume(best.After)))
+                    best = ramp;
+            }
+            else
+            {
+                best = Best(f);
+            }
+
+            var lacking = f.H < f.Cover + starters - 1e-9 || FoundationDesigner.WithOfficeSizes(f, criteria) != f
+                || FoundationDesigner.Check(f, loads, XY(model), criteria, seismic: seismic, pedestal: f.Pedestal(model)).Status == CheckStatus.Fails;
+            return lacking || best.Ok && FoundationDesigner.Volume(best.After) < FoundationDesigner.Volume(f) - 1e-6 ? best with { Before = f } : null;
+        }
     }
 
     /// <summary>Critério do concreto do modelo (CAA do cobrimento); o padrão se não houver ou estiver inválido.</summary>
@@ -116,7 +136,7 @@ public static class FoundationChecks
     }
 
     /// <summary>Falso quando só chega pilar de aço (galpão): sem armadura no trecho enterrado e com a placa de base no topo da fundação.</summary>
-    public static bool ConcreteColumn(StructuralModel model, Foundation f) =>
+    private static bool ConcreteColumn(StructuralModel model, Foundation f) =>
         f.Columns.Count == 0 || model.Members.Where(m => f.Columns.Any(c => c.Node == m.Start.Id || c.Node == m.End.Id))
             .Select(m => m.Material).DefaultIfEmpty().Any(m => m is null || Reacao.Codes.Concrete.ConcreteMemberDesigner.IsConcrete(m));
 

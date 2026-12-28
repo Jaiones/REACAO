@@ -56,7 +56,7 @@ public sealed partial class ConcreteMemberDesigner
             return null;
         try
         {
-            ChosenBars Bars(double area) => BarChoice.ForArea(area, width, c, criteria.StirrupDiameter, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers);
+            ChosenBars Bars(double area) => BarChoice.ForArea(area, width, c, criteria.StirrupDiameter, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars);
             var text = Bars(tension).ToString();
             if (Cm2(beam, "As'") is { } compression && compression > 0)
                 text += $" + {Bars(compression)} (compressão)";

@@ -749,6 +749,16 @@ public class HeadlessWindowTests
         Dispatch();
         Capture(w, "niveis");
         lv.Apply();
+        vm.OpenUnderlays();
+        vm.Underlays!.Import(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc"));
+        vm.OpenLevels();
+        Dispatch();
+        Assert.Contains("Escolher dos níveis do IFC", Texts(w));
+        Assert.Contains("+3,00", Texts(w));
+        Capture(w, "niveis-ifc");
+        foreach (var row in vm.Underlays.Rows.ToList())
+            row.RemoveCommand.Execute(null);
+        vm.Dock.CloseDockable(vm.Underlays);
         var nodes = vm.Dock.Project.Sections.Single(x => x.Header == "ELEMENTOS").Items.Single(i => i.Label == "Nós");
         vm.Dock.Project.ToggleCommand.Execute(nodes);
         vm.Dock.Project.ToggleCommand.Execute(vm.Dock.Project.Sections.Single(x => x.Header == "REFERÊNCIAS").Items.Single(i => i.Label == "Eixos"));

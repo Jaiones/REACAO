@@ -252,7 +252,10 @@
             </HeaderedContentControl>
             <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.bars}" />
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.maxLayers}" Tag="{l:Tr concreteModule.maxLayers.note}" IsEnabled="{Binding HasBeamCriteria}">
-              <TextBox Text="{Binding MaxLayers}" PlaceholderText="{l:Tr concreteModule.free}" />
+              <TextBox Text="{Binding MaxLayers}" PlaceholderText="2" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.beamFewestBars}" Tag="{l:Tr concreteModule.beamFewestBars.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <CheckBox IsChecked="{Binding BeamFewestBars}" />
             </HeaderedContentControl>
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.stockLength}" Tag="{l:Tr concreteModule.stockLength.note}" IsEnabled="{Binding HasBeamCriteria}">
               <TextBox Text="{Binding StockLength}" PlaceholderText="12" />

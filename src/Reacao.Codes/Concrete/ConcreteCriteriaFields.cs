@@ -84,6 +84,9 @@ public static class ConcreteCriteriaKeys
     /// </summary>
     public const string StirrupTwoLegWidth = "concrete.stirrup.twoLegWidth";
 
+    /// <summary>"true" = barras automáticas da viga em menor número, mais grossas; ausente = a menor área de aço. As camadas do critério vêm antes.</summary>
+    public const string BeamFewestBars = "concrete.beam.fewestBars";
+
     /// <summary>"true": o pilar automático sai com a menor área de aço que atende, em vez do menor número de barras.</summary>
     public const string ColumnLeastSteel = "concrete.column.leastSteel";
 
@@ -132,7 +135,7 @@ public static class ConcreteCriteriaKeys
     /// <summary>"true" = a flecha total das lajes desconta a contraflecha necessária, até ℓ/350 (Tabela 13.3).</summary>
     public const string SlabCamber = "concrete.slab.camber";
 
-    /// <summary>Camadas preferidas das barras das vigas, de 1 a 4; ausente = sem preferência.</summary>
+    /// <summary>Camadas preferidas das barras das vigas, de 1 a 4; ausente = 2.</summary>
     public const string MaxLayers = "concrete.maxLayers";
 
     /// <summary>Taxa máxima de armadura do projeto, em % de Ac, de 0,5 a 4; ausente = só o limite da norma.</summary>
