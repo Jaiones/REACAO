@@ -256,4 +256,12 @@ public sealed record ShellModifiers(double Membrane = 1.0, double Bending = 1.0,
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public double Twist { get; init; } = 1.0;
+
+    /// <summary>
+    /// Capa sobre nervuras ou faixas: a flexão verdadeira está nas barras, e a <see cref="Bending"/> daqui só prende os nós
+    /// soltos. Na 2ª ordem e na flambagem, a força no plano não muda a rigidez normal ao plano: com a flexão reduzida, a capa
+    /// "flambava" com uma fração da carga real. Só do modelo de análise; não vai ao arquivo.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Topping { get; init; }
 }
