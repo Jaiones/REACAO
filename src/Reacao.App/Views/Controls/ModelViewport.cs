@@ -175,7 +175,8 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         DrawSnap(ctx);
         DrawBand(ctx);
         DrawCheckOverlay(ctx, hover);
-        DrawTriad(ctx, h);
+        if (!_vm.ForPaper)
+            DrawTriad(ctx, h);
         if (_vm.CanOrbit)
             DrawCube(ctx);
     }
@@ -1601,12 +1602,16 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
 
     private Color Res(string key, Color fallback)
     {
-        if (this.TryFindResource(key, ActualThemeVariant, out var value))
+        // Na folha do PDF o controle não está em janela nenhuma: as cores vêm direto do aplicativo, no tema claro.
+        if (_vm?.ForPaper == true ? Application.Current!.TryGetResource(key, Avalonia.Styling.ThemeVariant.Light, out var value)
+            : this.TryFindResource(key, ActualThemeVariant, out value))
         {
             if (value is Color c)
                 return c;
             if (value is ISolidColorBrush b)
                 return b.Color;
+            if (value is IGradientBrush { GradientStops.Count: > 0 } g) // fundo da vista (R.Canvas): a cor do centro
+                return g.GradientStops[0].Color;
         }
 
         return fallback;

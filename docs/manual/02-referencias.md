@@ -39,6 +39,12 @@ ignora as camadas.
 
 ![Gerenciador de camadas](imagens/camadas-gerenciador.png)
 
+## Plantas em PDF
+
+**Arquivo > Plantas em PDF** grava uma folha por nível, em escala: nomes, seções e cargas das vigas, pilares, lajes pelo
+tipo e eixos. As setas de carga e a máscara saem se estiverem ligadas na barra de status. A obra e o responsável do
+carimbo vêm dos dados do projeto.
+
 ## Máscara DWG
 
 **Arquivo > Importar > Máscara DWG** importa um DWG ou DXF como desenho de fundo para lançar por cima:

@@ -9,6 +9,9 @@ public partial interface IShellActions
     /// <summary>Grava o modelo aberto em IFC, DXF ou CSV.</summary>
     void ExportModel(string extension) { }
 
+    /// <summary>Grava as plantas dos níveis em PDF, em escala.</summary>
+    void ExportPlans() { }
+
     /// <summary>Atualiza o modelo aberto pelo pacote do Revit, sem perder cargas e critérios (ADR 0180).</summary>
     void UpdateFromRevit() { }
 }
