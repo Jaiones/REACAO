@@ -1275,7 +1275,7 @@ public sealed class Proposal
         ["ligacoes_projeto"] = "Análise > Ligações (Ligações do projeto)",
         ["gerar_passarela"] = "Modelo > Geradores",
         ["segunda_ordem"] = "Análise > Critérios do cálculo (P-Delta)",
-        ["dimensionar_sapatas"] = "Análise > Fundações (Ajustar sapatas)",
+        ["dimensionar_sapatas"] = "Análise > Fundações (Otimizar as sapatas)",
         ["vibracao_piso"] = "Modelo > Tipo de barra (vibração do piso)",
         ["mascara"] = "Arquivo > Máscara",
         ["modelo_ligacao"] = "Análise > Ligações",
