@@ -270,6 +270,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Concreto (NBR 6118:2023)
 
+- Barras automáticas de viga estreita: menos camadas quando nenhuma bitola cabe nas do critério, e a compressão e os estribos cobrem o que a altura útil dessas camadas pede.
 - Flecha de viga medida e limitada pelo vão entre os apoios, mesmo com a viga dividida em várias barras; pilar que nasce na viga deixa de contar como apoio dela.
 - Flecha da laje em duas verificações: em relação às vigas, com o vão dela, e do conjunto até os pilares, com a diagonal dos dois vãos.
 - Desaprumo nas quatro direções (+X, −X, +Y e −Y) num cálculo só, em Configurações do concreto, na aba Estabilidade global e no assistente: as combinações saem com os dois sinais e cada barra fica com o pior caso.
