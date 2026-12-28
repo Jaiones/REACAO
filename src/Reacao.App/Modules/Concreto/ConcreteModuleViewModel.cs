@@ -855,14 +855,15 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         var model = ModelBridge.ToModel(_document);
         var q = ConcreteMemberDesigner.Quantities(model, new ResultDesignForces(set),
             slabSteel: Reacao.Editor.Results.SlabChecks.Flexure(model, set).ToDictionary(s => s.Plate, s => (s.AsBottomX, s.AsBottomY, s.AsTopX, s.AsTopY)),
-            slabMoments: Reacao.Editor.Results.SlabChecks.Moments(model, set), ribbedSteel: Reacao.Editor.Results.SlabChecks.RibbedSteel(model, set));
+            slabMoments: Reacao.Editor.Results.SlabChecks.Moments(model, set), ribbedSteel: Reacao.Editor.Results.SlabChecks.RibbedSteel(model, set),
+            slabStuds: Reacao.Editor.Results.SlabChecks.Studs(Reacao.Editor.Results.SlabChecks.PunchingChecks(model, set)));
         string Num(double v, string f = "0.##") => v.ToString(f, _l.Culture);
         foreach (var m in q.Members)
             QuantityRows.Add(new QuantityRow(m.MemberId, _l[m.Role == MemberRole.Column ? "concreteModule.quantity.column" : "concreteModule.quantity.beam"],
                 Num(m.Volume, "0.000"), Num(m.Formwork), m.Marks.Count == 0 ? "—" : Num(m.SteelMass, "0.0")));
         foreach (var (rows, kind) in new[] { (q.Slabs, "concreteModule.quantity.slab"), (q.Foundations, "concreteModule.quantity.foundation") })
             foreach (var e in rows)
-                QuantityRows.Add(new QuantityRow(e.Id, _l[kind], Num(e.Volume, "0.000"), Num(e.Formwork), e.Marks.Count == 0 ? "—" : Num(e.SteelMass, "0.0")));
+                QuantityRows.Add(new QuantityRow(e.Id, _l[kind], Num(e.Volume, "0.000"), Num(e.Formwork), e.Steel.Count == 0 ? "—" : Num(e.SteelMass, "0.0")));
         foreach (var s in q.Summary)
             Quantities.Add(new SummaryRow($"φ {Num(s.Diameter * 1000, "0.#")}", Num(s.Length, "0.0"), Num(s.Mass, "0.0")));
         foreach (var r in q.Rates)

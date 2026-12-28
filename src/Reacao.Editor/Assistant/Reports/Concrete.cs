@@ -22,7 +22,8 @@ public static partial class AssistantReports
     {
         var flexure = SlabChecks.Flexure(model, set);
         return (flexure, ConcreteMemberDesigner.Quantities(model, new ResultDesignForces(set),
-            slabSteel: flexure.ToDictionary(s => s.Plate, s => (s.AsBottomX, s.AsBottomY, s.AsTopX, s.AsTopY)), slabMoments: SlabChecks.Moments(model, set), ribbedSteel: SlabChecks.RibbedSteel(model, set)));
+            slabSteel: flexure.ToDictionary(s => s.Plate, s => (s.AsBottomX, s.AsBottomY, s.AsTopX, s.AsTopY)), slabMoments: SlabChecks.Moments(model, set), ribbedSteel: SlabChecks.RibbedSteel(model, set),
+            slabStuds: SlabChecks.Studs(SlabChecks.PunchingChecks(model, set))));
     }
 
     public static ConcreteReport Concrete(ModelDocument document, string source)

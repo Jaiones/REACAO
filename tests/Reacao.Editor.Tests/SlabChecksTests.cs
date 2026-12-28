@@ -1,6 +1,7 @@
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Slabs;
+using Reacao.Codes.Memorial;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Results;
@@ -817,6 +818,39 @@ public sealed class SlabChecksTests
         Assert.InRange(row.Fsd, 0.2 * Q * L * L, Q * L * L); // o pilar central leva parte dos 160 kN
         Assert.True(row.Result.TauSdC > 0 && row.Result.TauRd1 > 0);
         Assert.Equal(Math.Max(row.Result.TauSdC / row.Result.TauRd2, row.Result.TauSdC1 / row.Result.TauRd1), row.Utilization, 9);
+    }
+
+    [Fact]
+    public void Punching_studs_enter_the_steel_takeoff_of_the_slab()
+    {
+        // Estabilidade dependente da laje: 19.5.3.5 da NBR 6118:2023 pede armadura mesmo com τSd ≤ τRd1.
+        var m = FlatSlab();
+        m.SetDesignCriterion(new DesignCriterion("Concreto", MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = MemberRole.Beam })
+        { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.PunchingGlobal] = "true" } });
+        var set = Run(m);
+        var row = Assert.Single(SlabChecks.PunchingChecks(m, set));
+        var steel = row.Result.Steel!;
+        var studs = row.Studs!;
+        Assert.Equal(("CP1", 0.010, steel.Lines * steel.Contours), (studs.Mark, studs.Diameter, studs.Quantity));
+        var cover = ConcreteCriteria.ForSlabs(m).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
+        Assert.Equal(H - 2 * cover, studs.Length, 9);
+
+        var forces = new ResultDesignForces(set);
+        var flexure = SlabChecks.Flexure(m, set).ToDictionary(s => s.Plate, s => (s.AsBottomX, s.AsBottomY, s.AsTopX, s.AsTopY));
+        var bare = ConcreteMemberDesigner.Quantities(m, forces, TestContext.Current.CancellationToken, slabSteel: flexure);
+        var full = ConcreteMemberDesigner.Quantities(m, forces, TestContext.Current.CancellationToken, slabSteel: flexure, slabStuds: SlabChecks.Studs([row]));
+        // À mão: φ 10 tem π·0,010²/4·7850 = 0,6165 kg/m.
+        Assert.Equal(steel.Lines * steel.Contours * (H - 2 * cover) * 0.6165, full.SteelMass - bare.SteelMass, 2);
+        Assert.Contains("CP1", Assert.Single(full.Slabs).Steel.Select(b => b.Mark));
+
+        // Sem a malha, a laje só com conectores soma no total e segue na lista das peças sem barras.
+        var only = ConcreteMemberDesigner.Quantities(m, forces, TestContext.Current.CancellationToken, slabStuds: SlabChecks.Studs([row]));
+        Assert.Contains(only.Undetailed, u => u.Kind == "Lajes");
+        Assert.Equal(studs.Mass, Assert.Single(only.Slabs).SteelMass, 9);
+
+        var list = Assert.Single(Reports.ProjectMemorial.Build(m, set, ApostilaLevel.Technical).Chapters.SelectMany(c => c.Tables),
+            t => t.Title.StartsWith("Lista de ferros dos conectores", StringComparison.Ordinal));
+        Assert.Equal(["1", "1", "CP1", "10", studs.Quantity.ToString(System.Globalization.CultureInfo.InvariantCulture)], Assert.Single(list.Rows).Take(5));
     }
 
     // A mesma laje lisa em quadrados de 2 × 2 m que se encontram no pilar: contorno crítico de pilar interno, uma linha só,
