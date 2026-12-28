@@ -632,8 +632,8 @@ internal sealed class RebarWriter(Document doc)
         if (r.Count > 1)
             rebar.GetShapeDrivenAccessor().SetLayoutAsNumberWithSpacing(r.Count, ModelReader.ToFeet(r.Spacing), barsOnNormalSide: true, includeFirstBar: true, includeLastBar: true);
         Label(rebar, r);
-        // Antes de regenerar: aí o Revit encosta cada trecho da barra do pilar ou da viga no cobrimento ou na barra vizinha, e ela sai até 70 mm do lugar.
-        if (!r.Stirrup && host is FamilyInstance { StructuralType: StructuralType.Column or StructuralType.Beam })
+        // Antes de regenerar: aí o Revit encosta cada trecho da barra do pilar ou da viga no cobrimento ou na barra vizinha, e ela sai até 70 mm do lugar (o estribo do pilar, 10 mm mais estreito).
+        if (host is FamilyInstance { StructuralType: StructuralType.Column } || (!r.Stirrup && host is FamilyInstance { StructuralType: StructuralType.Beam }))
         {
             RebarSheet.Try(_warnings, $"Armadura {r.Mark} {name}, lugar da barra", () =>
             {
