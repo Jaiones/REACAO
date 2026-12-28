@@ -50,19 +50,23 @@ armaduras editáveis, cortes e lista de ferros.
 
 Abas do módulo:
 
-- **Prumada**: o pilar inteiro, da fundação ao topo, um lance sobre o outro, com as barras, os estribos e o traspasse
-  desenhados no lugar. Cada lance mostra seção, armadura, As necessária e adotada, quanto usa da resistência e o que
-  muda na emenda com o lance de cima. **Editar este lance** abre o lance na aba Elemento, e **Ver a prumada inteira**
-  volta para cá.
+- **Pilares**, com duas vistas. **Por lance**: a seção, a envoltória com os esforços e a armadura para editar.
+  **Prumada**: o pilar inteiro, da fundação ao topo, um lance sobre o outro, com as barras, os estribos e o traspasse
+  desenhados no lugar. Cada lance mostra seção, armadura, As necessária e adotada, quanto usa da resistência, a
+  envoltória pequena com a pior combinação e o que muda na emenda com o lance de cima. **Editar este lance** e **Ver a
+  prumada inteira** passam de uma vista à outra.
 
   ![Prumada de um pilar](imagens/concreto-prumada.png)
 - **Quantitativo**: volume, fôrma e aço por tipo de peça, com a taxa de aço (kg/m³). A taxa fora da faixa usual
   aparece com ⚠.
-- **Escada e reservatório**: escada com patamares (lance biapoiado) e parede de reservatório, por metro, com o limite
-  de abertura de fissura editável. **Lançar no modelo** põe a escada entre duas vigas paralelas (selecione as duas antes
+- **Vigas**: a seção, a elevação com as barras e a As ao longo do vão, com a armadura para editar.
+- **Lajes**: malhas, flecha e punção.
+- **Reservatórios**: parede por metro, com o limite de abertura de fissura editável.
+- **Escadas**: escada com patamares (lance biapoiado), por metro. **Lançar no modelo** põe a escada entre duas vigas paralelas (selecione as duas antes
   de abrir a janela, ou digite os números): as reações dela passam a carregar as vigas, e a lista mostra quanto vai para
   cada uma.
-- **Muro, consolo e furo**: muro de arrimo (tombamento, deslizamento, tensão no solo, ponta e talão), consolo curto e
+- **Muros**: muro de arrimo (tombamento, deslizamento, tensão no solo, ponta e talão).
+- **Consolos e furos**: consolo curto e
   dente Gerber, e furo em viga.
 
 ## Túnel virtual (OpenFOAM)

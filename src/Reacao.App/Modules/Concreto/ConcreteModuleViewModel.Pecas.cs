@@ -8,9 +8,9 @@ using Reacao.Codes.Concrete.Walls;
 namespace Reacao.App.Modules.Concreto;
 
 /// <summary>
-/// Aba Muro, consolo e furo do módulo Concreto: calculadoras avulsas, sem o modelo, sobre
+/// Abas Muros e Consolos e furos do módulo Concreto: calculadoras avulsas, sem o modelo, sobre
 /// <see cref="RetainingWall"/>, <see cref="Corbel"/> e <see cref="BeamHoles"/> (contas e fontes nos testes do Codes).
-/// Usa o fck da aba Escada e reservatório.
+/// O fck é um só para as contas avulsas.
 /// </summary>
 public sealed partial class ConcreteModuleViewModel
 {

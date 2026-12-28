@@ -1286,8 +1286,8 @@ public sealed class Proposal
         ["armadura"] = "Resultados > Detalhar concreto",
         ["dimensionar_aco"] = "Resultados > Mais leve por grupo",
         ["cargas_parede"] = "Arquivo > Máscara (Propor carga das paredes)",
-        ["escada"] = "Resultados > Concreto NBR 6118, aba Escada e reservatório",
-        ["remover_escada"] = "Resultados > Concreto NBR 6118, aba Escada e reservatório",
+        ["escada"] = "Resultados > Concreto NBR 6118, aba Escadas",
+        ["remover_escada"] = "Resultados > Concreto NBR 6118, aba Escadas",
         ["pisos_reducao"] = "Resultados > Redução NBR 6120",
         ["importar_csv"] = "Arquivo > Importar CSV",
     };

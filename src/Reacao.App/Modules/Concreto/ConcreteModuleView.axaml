@@ -7,105 +7,106 @@
              Background="{DynamicResource R.Bg1}">
   <Panel>
   <TabControl SelectedIndex="{Binding TabIndex}" Margin="8">
-    <!-- Elemento: no jeito do Eberick, a lista à esquerda, a seção e a elevação no meio, armaduras e ferros à direita. -->
-    <TabItem Header="{l:Tr concreteModule.tab.element}">
-      <Grid ColumnDefinitions="230,*,380" Margin="0,8,0,0">
-        <DockPanel Margin="0,0,8,0">
-          <TextBlock DockPanel.Dock="Top" Text="{l:Tr concreteModule.members}" FontWeight="SemiBold" Margin="0,0,0,6" />
-          <ListBox ItemsSource="{Binding Members}" SelectedItem="{Binding SelectedMember}" />
-        </DockPanel>
-
-        <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*" Margin="0,0,8,0">
-          <TextBlock Text="{Binding ForcesText}" TextWrapping="Wrap" FontSize="12.5" />
-          <!-- Situação do gráfico: dentro ou fora da envoltória; As coberta ou não. -->
-          <Panel Grid.Row="1" Margin="0,4,0,6">
-            <TextBlock Text="{Binding ChartText}" IsVisible="{Binding ChartOk}" Foreground="{DynamicResource R.Ok}" TextWrapping="Wrap" FontSize="12.5" />
-            <TextBlock Text="{Binding ChartText}" IsVisible="{Binding !ChartOk}" Foreground="{DynamicResource R.Danger}" TextWrapping="Wrap" FontSize="12.5" />
-          </Panel>
-
-          <!-- Pilar: a seção e o corte N × M à esquerda, o contorno My × Mz à direita. -->
-          <Grid Grid.Row="2" IsVisible="{Binding IsColumn}" ColumnDefinitions="2*,3*" RowDefinitions="Auto,*,Auto,*">
+    <!-- Em janela estreita as abas quebram a linha em vez de passar por baixo dos botões do alto. -->
+    <TabControl.ItemsPanel>
+      <ItemsPanelTemplate>
+        <WrapPanel Margin="0,0,310,0" />
+      </ItemsPanelTemplate>
+    </TabControl.ItemsPanel>
+    <!-- Pilares: um lance de cada vez, ou o pilar da fundação ao topo (as linhas se encostam para o desenho ser contínuo). -->
+    <TabItem Header="{l:Tr concreteTabs.columns}">
+      <TabControl SelectedIndex="{Binding ColumnTabIndex}" Margin="0,4,0,0" Padding="0">
+        <TabItem Header="{l:Tr concreteTabs.lift}" FontSize="13">
+          <m:ConcreteElementView FontSize="14" />
+        </TabItem>
+        <TabItem Header="{l:Tr concreteStack.tab}" FontSize="13">
+          <Grid TextElement.FontSize="14" ColumnDefinitions="230,*" Margin="0,8,0,0">
             <DockPanel Margin="0,0,8,0">
-              <TextBlock Text="{l:Tr concreteCharts.swap.column}" VerticalAlignment="Center" Margin="0,0,6,0" />
-              <ComboBox ItemsSource="{Binding BottomOptions}" SelectedItem="{Binding SelectedBottom}" HorizontalAlignment="Stretch" />
+              <TextBlock DockPanel.Dock="Top" Text="{l:Tr concreteStack.list}" FontWeight="SemiBold" Margin="0,0,0,6" />
+              <ListBox ItemsSource="{Binding Stacks}" SelectedItem="{Binding SelectedStack}" />
             </DockPanel>
-            <Border Grid.Row="1" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6,8,0">
-              <m:ConcreteSectionView Column="{Binding ColumnSection}" />
-            </Border>
-            <TextBlock Grid.Row="2" Text="{l:Tr concreteCharts.column.axial}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,8,0" />
-            <Border Grid.Row="3" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6,8,0">
-              <m:ColumnInteractionView Interaction="{Binding Interaction}" Combination="{Binding SelectedInteraction.Combination}" Axial="True" />
-            </Border>
-            <DockPanel Grid.Column="1" Grid.RowSpan="4">
-              <WrapPanel DockPanel.Dock="Top">
-                <TextBlock Text="{l:Tr concreteCharts.column.title}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
-                <ComboBox ItemsSource="{Binding Interactions}" SelectedItem="{Binding SelectedInteraction}" MaxWidth="260" />
-              </WrapPanel>
-              <TextBlock DockPanel.Dock="Bottom" Text="{l:Tr concreteCharts.column.legend}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
-              <TextBlock DockPanel.Dock="Top" Text="{l:Tr concreteCharts.column.contour}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
-              <Border BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6,0,0">
-                <m:ColumnInteractionView Interaction="{Binding Interaction}" Combination="{Binding SelectedInteraction.Combination}" />
-              </Border>
-            </DockPanel>
-          </Grid>
-
-          <!-- Viga: a seção à esquerda; a elevação e, no mesmo x, As necessária e usada. -->
-          <Grid Grid.Row="2" IsVisible="{Binding IsBeam}" ColumnDefinitions="170,*" RowDefinitions="Auto,Auto,Auto,*">
-            <Border Grid.RowSpan="4" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,0,8,0">
-              <m:ConcreteSectionView Detail="{Binding Detail}" />
-            </Border>
-            <TextBlock Grid.Column="1" Text="{l:Tr concreteModule.elevation}" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <Border Grid.Column="1" Grid.Row="1" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6,0,0">
-              <ScrollViewer MaxHeight="360">
-                <m:ConcreteElevationView Detail="{Binding Detail}" Bands="{Binding StirrupBands}" Layers="{Binding BarLayers}" Steel="{Binding Steel}" />
+            <DockPanel Grid.Column="1">
+              <Panel DockPanel.Dock="Top" Margin="0,0,0,6">
+                <TextBlock Text="{Binding StackText}" IsVisible="{Binding StackOk}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding StackText}" IsVisible="{Binding !StackOk}" Foreground="{DynamicResource R.Danger}" TextWrapping="Wrap" />
+              </Panel>
+              <TextBlock DockPanel.Dock="Bottom" Text="{l:Tr concreteStack.legend}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" />
+              <ScrollViewer HorizontalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding StackRows}" MinWidth="880" Width="{Binding $parent[ScrollViewer].Viewport.Width}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="m:StackRow">
+                      <Grid ColumnDefinitions="66,160,96,*,136,216" Margin="0,0,18,0" MinHeight="{Binding Height}">
+                        <TextBlock Text="{Binding Level}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,2,6,0" />
+                        <m:ColumnStackView Grid.Column="1" Row="{Binding}" />
+                        <m:ConcreteSectionView Grid.Column="2" Column="{Binding Section}" Margin="4" />
+                        <Border Grid.Column="3" Grid.ColumnSpan="3" BorderBrush="{DynamicResource R.Line}" BorderThickness="0,1,0,0" />
+                        <StackPanel Grid.Column="3" Spacing="3" Margin="8,6,8,8">
+                          <TextBlock Text="{Binding Joint}" IsVisible="{Binding JointChanges}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Joint}" IsVisible="{Binding !JointChanges}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Shape}" FontSize="12.5" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Bars}" FontSize="12.5" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Stirrups}" FontSize="12.5" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Failures}" IsVisible="{Binding HasFailures}" Foreground="{DynamicResource R.Danger}" FontSize="12" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Border Grid.Column="4" Height="126" VerticalAlignment="Top" Margin="0,8,12,8" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" IsVisible="{Binding HasChart}" ToolTip.Tip="{Binding WorstText}">
+                          <m:ColumnInteractionView Interaction="{Binding Interaction}" Combination="{Binding Worst}" Compact="True" />
+                        </Border>
+                        <StackPanel Grid.Column="5" Spacing="3" Margin="0,6,0,8" IsVisible="{Binding IsLift}">
+                          <StackPanel Spacing="3" IsVisible="{Binding HasChart}">
+                            <TextBlock Text="{Binding ResistanceText}" FontSize="12.5" />
+                            <ProgressBar Value="{Binding Resistance}" Maximum="100" Height="8" MinWidth="0" Foreground="{Binding Overloaded, Converter={x:Static m:ColumnStackView.MeterBrush}}" />
+                            <TextBlock Text="{Binding SteelText}" FontSize="12.5" Margin="0,4,0,0" />
+                            <ProgressBar Value="{Binding Steel}" Maximum="100" Height="8" MinWidth="0" Foreground="{Binding ShortOfSteel, Converter={x:Static m:ColumnStackView.MeterBrush}}" />
+                            <TextBlock Text="{Binding Governs}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+                          </StackPanel>
+                          <Button Content="{l:Tr concreteStack.edit}" Margin="0,4,0,0"
+                                  Command="{Binding $parent[m:ConcreteModuleView].((m:ConcreteModuleViewModel)DataContext).EditLiftCommand}" CommandParameter="{Binding}" />
+                        </StackPanel>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
               </ScrollViewer>
-            </Border>
-            <WrapPanel Grid.Column="1" Grid.Row="2" Margin="0,8,0,0">
-              <TextBlock Text="{l:Tr concreteCharts.beam.title}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0" />
-              <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,14,4">
-                <TextBlock Text="{l:Tr concreteCharts.swap.top}" VerticalAlignment="Center" />
-                <ComboBox ItemsSource="{Binding TopOptions}" SelectedItem="{Binding SelectedTop}" MaxWidth="250" />
-              </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,4">
-                <TextBlock Text="{l:Tr concreteCharts.swap.bottom}" VerticalAlignment="Center" />
-                <ComboBox ItemsSource="{Binding BottomOptions}" SelectedItem="{Binding SelectedBottom}" MaxWidth="250" />
-              </StackPanel>
-            </WrapPanel>
-            <Border Grid.Column="1" Grid.Row="3" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6,0,0" MinHeight="150">
-              <m:BeamSteelChartView Steel="{Binding Steel}" Detail="{Binding Detail}" ToolTip.Tip="{l:Tr concreteCharts.legend.tip}" />
-            </Border>
+            </DockPanel>
           </Grid>
-        </Grid>
-
-        <ScrollViewer Grid.Column="2">
-          <!-- Folga para a barra de rolagem, que ficava por cima dos campos e dos valores (percurso de novato, 26/12). -->
-          <StackPanel Spacing="6" Margin="0,0,18,0">
-            <TextBlock Text="{Binding ElementMessage}" Foreground="{DynamicResource R.Danger}" TextWrapping="Wrap" FontSize="12.5" />
-            <StackPanel Spacing="6">
-              <TextBlock Text="{l:Tr concreteModule.bars.title}" FontWeight="SemiBold" />
-              <Grid ColumnDefinitions="*,60,60" RowDefinitions="Auto,Auto,Auto,Auto">
-                <TextBlock Text="{l:Tr concreteModule.bars.header}" Classes="text2" FontSize="12" Grid.ColumnSpan="3" TextWrapping="Wrap" />
-                <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.bars.bottom}" VerticalAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding IsBeam}" />
-                <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.bars.longitudinal}" VerticalAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding !IsBeam}" />
-                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding BottomCount}" Margin="2" />
-                <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding BottomDiameter}" Margin="2" />
-                <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.bars.top}" VerticalAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding IsBeam}" />
-                <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding TopCount}" Margin="2" IsVisible="{Binding IsBeam}" />
-                <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding TopDiameter}" Margin="2" IsVisible="{Binding IsBeam}" />
-                <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.bars.stirrup}" VerticalAlignment="Center" />
-                <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding StirrupDiameter}" Margin="2" />
-                <TextBox Grid.Row="3" Grid.Column="2" Text="{Binding StirrupSpacing}" Margin="2" />
-              </Grid>
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="{l:Tr concreteModule.bars.apply}" Command="{Binding ApplyBarsCommand}" Classes="accent" />
-                <Button Content="{l:Tr concreteModule.bars.auto}" Command="{Binding AutoBarsCommand}" />
-              </StackPanel>
+        </TabItem>
+      </TabControl>
+    </TabItem>
+    <TabItem Header="{l:Tr concreteTabs.beams}">
+      <m:ConcreteElementView />
+    </TabItem>
+    <TabItem Header="{l:Tr concreteModule.tab.slabs}">
+      <Grid ColumnDefinitions="230,*" Margin="0,8,0,0">
+        <DockPanel Margin="0,0,8,0">
+          <TextBlock DockPanel.Dock="Top" Text="{l:Tr concreteModule.slabs}" FontWeight="SemiBold" Margin="0,0,0,6" />
+          <ListBox ItemsSource="{Binding Slabs}" SelectedItem="{Binding SelectedSlab}" />
+        </DockPanel>
+        <ScrollViewer Grid.Column="1">
+          <StackPanel Spacing="6" MaxWidth="560" HorizontalAlignment="Left">
+            <TextBlock Text="{Binding SlabMessage}" Foreground="{DynamicResource R.Danger}" TextWrapping="Wrap" FontSize="12.5" />
+            <TextBlock Text="{Binding SlabRequiredText}" TextWrapping="Wrap" FontSize="12.5" />
+            <Grid ColumnDefinitions="*,70,70" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+              <TextBlock Text="{l:Tr concreteModule.slab.header}" Classes="text2" FontSize="12" Grid.ColumnSpan="3" />
+              <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.slab.bottomX}" VerticalAlignment="Center" />
+              <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding SlabBottomXDiameter}" Margin="2" />
+              <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding SlabBottomXSpacing}" Margin="2" />
+              <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.slab.bottomY}" VerticalAlignment="Center" />
+              <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding SlabBottomYDiameter}" Margin="2" />
+              <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding SlabBottomYSpacing}" Margin="2" />
+              <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.slab.topX}" VerticalAlignment="Center" />
+              <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding SlabTopXDiameter}" Margin="2" />
+              <TextBox Grid.Row="3" Grid.Column="2" Text="{Binding SlabTopXSpacing}" Margin="2" />
+              <TextBlock Grid.Row="4" Text="{l:Tr concreteModule.slab.topY}" VerticalAlignment="Center" />
+              <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding SlabTopYDiameter}" Margin="2" />
+              <TextBox Grid.Row="4" Grid.Column="2" Text="{Binding SlabTopYSpacing}" Margin="2" />
+            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="{l:Tr concreteModule.bars.apply}" Command="{Binding ApplySlabBarsCommand}" Classes="accent" />
+              <Button Content="{l:Tr concreteModule.bars.auto}" Command="{Binding AutoSlabBarsCommand}" />
             </StackPanel>
-            <Button Content="{l:Tr concreteStack.open}" Command="{Binding OpenStackCommand}" IsVisible="{Binding IsColumn}" />
-            <TextBlock Text="{Binding StirrupText}" TextWrapping="Wrap" FontSize="12.5" />
-
             <TextBlock Text="{l:Tr concreteModule.checks}" FontWeight="SemiBold" Margin="0,6,0,0" />
-            <ItemsControl ItemsSource="{Binding Checks}">
+            <ItemsControl ItemsSource="{Binding SlabChecks}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:DetailingRow">
                   <Grid ColumnDefinitions="18,*,Auto" Margin="0,2">
@@ -122,24 +123,9 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-
             <TextBlock Text="{l:Tr concreteModule.schedule}" FontWeight="SemiBold" Margin="0,6,0,0" />
-            <ItemsControl ItemsSource="{Binding Bars}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="m:BarRow">
-                  <Grid ColumnDefinitions="Auto,58,22,52,*" Margin="0,1">
-                    <TextBlock Text="{Binding Mark}" FontWeight="SemiBold" MinWidth="34" Margin="0,0,6,0" />
-                    <TextBlock Grid.Column="1" Text="{Binding Face}" FontSize="12" />
-                    <TextBlock Grid.Column="2" Text="{Binding Quantity}" />
-                    <TextBlock Grid.Column="3" Text="{Binding Diameter}" />
-                    <TextBlock Grid.Column="4" FontSize="12" TextWrapping="Wrap">
-                      <Run Text="{Binding From}" /><Run Text=" → " /><Run Text="{Binding To}" /><Run Text=" m · " /><Run Text="{Binding Hooks}" /><Run Text=" · C = " /><Run Text="{Binding Length}" /><Run Text=" m" />
-                    </TextBlock>
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <ItemsControl ItemsSource="{Binding Summary}" Margin="0,4,0,0">
+            <TextBlock Text="{l:Tr concreteModule.slab.mesh}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+            <ItemsControl ItemsSource="{Binding SlabSummary}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:SummaryRow">
                   <TextBlock FontSize="12" Classes="text2">
@@ -148,64 +134,198 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <TextBlock Text="{Binding TotalText}" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding SlabTotalText}" FontWeight="SemiBold" />
           </StackPanel>
         </ScrollViewer>
       </Grid>
     </TabItem>
-
-    <!-- Prumada: o pilar da fundação ao topo, um lance por linha; as linhas se encostam para o desenho ser contínuo. -->
-    <TabItem Header="{l:Tr concreteStack.tab}">
-      <Grid ColumnDefinitions="230,*" Margin="0,8,0,0">
-        <DockPanel Margin="0,0,8,0">
-          <TextBlock DockPanel.Dock="Top" Text="{l:Tr concreteStack.list}" FontWeight="SemiBold" Margin="0,0,0,6" />
-          <ListBox ItemsSource="{Binding Stacks}" SelectedItem="{Binding SelectedStack}" />
-        </DockPanel>
-        <DockPanel Grid.Column="1">
-          <Panel DockPanel.Dock="Top" Margin="0,0,0,6">
-            <TextBlock Text="{Binding StackText}" IsVisible="{Binding StackOk}" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding StackText}" IsVisible="{Binding !StackOk}" Foreground="{DynamicResource R.Danger}" TextWrapping="Wrap" />
-          </Panel>
-          <TextBlock DockPanel.Dock="Bottom" Text="{l:Tr concreteStack.legend}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" />
-          <ScrollViewer>
-            <ItemsControl ItemsSource="{Binding StackRows}" Margin="0,0,18,0">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="m:StackRow">
-                  <Grid ColumnDefinitions="74,180,120,*,270" MinHeight="{Binding Height}">
-                    <TextBlock Text="{Binding Level}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,2,6,0" />
-                    <m:ColumnStackView Grid.Column="1" Row="{Binding}" />
-                    <m:ConcreteSectionView Grid.Column="2" Column="{Binding Section}" Margin="4" />
-                    <Border Grid.Column="3" Grid.ColumnSpan="2" BorderBrush="{DynamicResource R.Line}" BorderThickness="0,1,0,0" />
-                    <StackPanel Grid.Column="3" Spacing="3" Margin="8,6,8,8">
-                      <TextBlock Text="{Binding Joint}" IsVisible="{Binding JointChanges}" Foreground="{DynamicResource R.Warn}" FontSize="12" TextWrapping="Wrap" />
-                      <TextBlock Text="{Binding Joint}" IsVisible="{Binding !JointChanges}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-                      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                      <TextBlock Text="{Binding Shape}" FontSize="12.5" TextWrapping="Wrap" />
-                      <TextBlock Text="{Binding Bars}" FontSize="12.5" TextWrapping="Wrap" />
-                      <TextBlock Text="{Binding Stirrups}" FontSize="12.5" TextWrapping="Wrap" />
-                      <TextBlock Text="{Binding Failures}" IsVisible="{Binding HasFailures}" Foreground="{DynamicResource R.Danger}" FontSize="12" TextWrapping="Wrap" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="4" Spacing="3" Margin="0,6,0,8" IsVisible="{Binding IsLift}">
-                      <StackPanel Spacing="3" IsVisible="{Binding HasChart}">
-                        <TextBlock Text="{Binding ResistanceText}" FontSize="12.5" />
-                        <ProgressBar Value="{Binding Resistance}" Maximum="100" Height="8" MinWidth="0" Foreground="{Binding Overloaded, Converter={x:Static m:ColumnStackView.MeterBrush}}" />
-                        <TextBlock Text="{Binding SteelText}" FontSize="12.5" Margin="0,4,0,0" />
-                        <ProgressBar Value="{Binding Steel}" Maximum="100" Height="8" MinWidth="0" Foreground="{Binding ShortOfSteel, Converter={x:Static m:ColumnStackView.MeterBrush}}" />
-                        <TextBlock Text="{Binding Governs}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-                      </StackPanel>
-                      <Button Content="{l:Tr concreteStack.edit}" Margin="0,4,0,0"
-                              Command="{Binding $parent[m:ConcreteModuleView].((m:ConcreteModuleViewModel)DataContext).EditLiftCommand}" CommandParameter="{Binding}" />
-                    </StackPanel>
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
-        </DockPanel>
-      </Grid>
+    <!-- Escada: conta avulsa (Stair) e lançamento no modelo. -->
+    <TabItem Header="{l:Tr concreteTabs.stairs}">
+      <ScrollViewer Margin="0,8,0,0">
+        <StackPanel Spacing="6" MaxWidth="560" HorizontalAlignment="Left">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="{l:Tr concreteModule.calc.intro}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="12.5" />
+          <TextBox Text="{Binding CalcFck}" Width="60" />
+        </StackPanel>
+        <TextBlock Text="{l:Tr concreteModule.stair}" FontWeight="SemiBold" Margin="0,6,0,0" />
+        <TextBlock Text="{l:Tr concreteModule.stair.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="*,80" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+          <TextBlock Grid.Row="0" Text="{l:Tr concreteModule.stair.startLanding}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding StairStartLanding}" Margin="2" />
+          <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.stair.flight}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding StairFlight}" Margin="2" />
+          <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.stair.endLanding}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding StairEndLanding}" Margin="2" />
+          <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.stair.riser}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding StairRiser}" Margin="2" />
+          <TextBlock Grid.Row="4" Text="{l:Tr concreteModule.stair.tread}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding StairTread}" Margin="2" />
+          <TextBlock Grid.Row="5" Text="{l:Tr concreteModule.stair.thickness}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding StairThickness}" Margin="2" />
+          <TextBlock Grid.Row="6" Text="{l:Tr concreteModule.stair.finish}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding StairFinish}" Margin="2" />
+          <TextBlock Grid.Row="7" Text="{l:Tr concreteModule.stair.live}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding StairLive}" Margin="2" />
+          <TextBlock Grid.Row="8" Text="{l:Tr concreteModule.stair.bar}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding StairBar}" Margin="2" />
+        </Grid>
+        <Button Content="{l:Tr concreteModule.calc.design}" Command="{Binding DesignStairCommand}" Classes="accent" />
+        <TextBlock Text="{Binding StairResult}" TextWrapping="Wrap" FontSize="12.5" />
+        <TextBlock Text="{l:Tr concreteModule.stair.launch}" FontWeight="SemiBold" Margin="0,10,0,0" />
+        <TextBlock Text="{l:Tr concreteModule.stair.launch.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="*,160" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+          <TextBlock Grid.Row="0" Text="{l:Tr concreteModule.stair.launch.beamA}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding StairBeamA}" Margin="2" />
+          <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.stair.launch.beamB}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding StairBeamB}" Margin="2" />
+          <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.stair.launch.offset}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding StairOffset}" Margin="2" />
+          <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.stair.launch.width}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding StairWidth}" Margin="2" />
+          <TextBlock Grid.Row="4" Text="{l:Tr concreteModule.stair.launch.liveCase}" VerticalAlignment="Center" />
+          <ComboBox Grid.Row="4" Grid.Column="1" ItemsSource="{Binding StairLiveCases}" SelectedItem="{Binding StairLiveCase}" HorizontalAlignment="Stretch" Margin="2" />
+        </Grid>
+        <Button Content="{l:Tr concreteModule.stair.launch.button}" Command="{Binding LaunchStairCommand}" />
+        <TextBlock Text="{Binding StairLaunchResult}" TextWrapping="Wrap" FontSize="12.5" />
+        <ItemsControl ItemsSource="{Binding Stairs}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="m:StairItem">
+              <DockPanel Margin="0,2">
+                <Button DockPanel.Dock="Right" Content="{l:Tr concreteModule.stair.launch.remove}" Command="{Binding Remove}" VerticalAlignment="Top" Margin="8,0,0,0" />
+                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="12.5" />
+              </DockPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        </StackPanel>
+      </ScrollViewer>
     </TabItem>
-
-    <!-- Quantitativo do modelo: concreto, fôrma e aço das vigas e pilares. -->
+    <!-- Muro de arrimo: conta avulsa (RetainingWall), sem o modelo. -->
+    <TabItem Header="{l:Tr concreteTabs.walls}">
+      <ScrollViewer Margin="0,8,0,0">
+        <StackPanel Spacing="6" MaxWidth="560" HorizontalAlignment="Left">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="{l:Tr concreteModule.calc.intro}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="12.5" />
+          <TextBox Text="{Binding CalcFck}" Width="60" />
+        </StackPanel>
+        <TextBlock Text="{l:Tr concreteModule.wall}" FontWeight="SemiBold" Margin="0,10,0,0" />
+        <TextBlock Text="{l:Tr concreteModule.wall.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="*,80" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+          <TextBlock Grid.Row="0" Text="{l:Tr concreteModule.wall.height}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding WallHeight}" Margin="2" />
+          <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.wall.stem}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding WallStem}" Margin="2" />
+          <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.wall.toe}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding WallToe}" Margin="2" />
+          <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.wall.heel}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding WallHeel}" Margin="2" />
+          <TextBlock Grid.Row="4" Text="{l:Tr concreteModule.wall.base}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding WallBase}" Margin="2" />
+          <TextBlock Grid.Row="5" Text="{l:Tr concreteModule.soil.weight}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding SoilWeight}" Margin="2" />
+          <TextBlock Grid.Row="6" Text="{l:Tr concreteModule.soil.friction}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding SoilFriction}" Margin="2" />
+          <TextBlock Grid.Row="7" Text="{l:Tr concreteModule.soil.baseFriction}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding SoilBaseFriction}" Margin="2" />
+          <TextBlock Grid.Row="8" Text="{l:Tr concreteModule.soil.allowable}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding SoilAllowable}" Margin="2" />
+          <TextBlock Grid.Row="9" Text="{l:Tr concreteModule.soil.surcharge}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="9" Grid.Column="1" Text="{Binding SoilSurcharge}" Margin="2" />
+          <TextBlock Grid.Row="10" Text="{l:Tr concreteModule.wall.minOverturning}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="10" Grid.Column="1" Text="{Binding WallMinOverturning}" Margin="2" />
+          <TextBlock Grid.Row="11" Text="{l:Tr concreteModule.wall.minSliding}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="11" Grid.Column="1" Text="{Binding WallMinSliding}" Margin="2" />
+        </Grid>
+        <Button Content="{l:Tr concreteModule.calc.design}" Command="{Binding DesignWallCommand}" Classes="accent" />
+        <TextBlock Text="{Binding WallResult}" TextWrapping="Wrap" FontSize="12.5" />
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+    <!-- Parede de reservatório: conta avulsa (WaterTankWall), sem o modelo. -->
+    <TabItem Header="{l:Tr concreteTabs.tanks}">
+      <ScrollViewer Margin="0,8,0,0">
+        <StackPanel Spacing="6" MaxWidth="560" HorizontalAlignment="Left">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="{l:Tr concreteModule.calc.intro}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="12.5" />
+          <TextBox Text="{Binding CalcFck}" Width="60" />
+        </StackPanel>
+        <TextBlock Text="{l:Tr concreteModule.tank}" FontWeight="SemiBold" Margin="0,10,0,0" />
+        <TextBlock Text="{l:Tr concreteModule.tank.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="*,80" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+          <TextBlock Grid.Row="0" Text="{l:Tr concreteModule.tank.height}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding TankHeight}" Margin="2" />
+          <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.tank.thickness}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding TankThickness}" Margin="2" />
+          <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.tank.cover}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding TankCover}" Margin="2" />
+          <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.tank.diameter}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding TankDiameter}" Margin="2" />
+          <TextBlock Grid.Row="4" Text="{l:Tr concreteModule.tank.crack}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding TankCrack}" Margin="2" />
+        </Grid>
+        <CheckBox Content="{l:Tr concreteModule.tank.propped}" IsChecked="{Binding TankPropped}" />
+        <Button Content="{l:Tr concreteModule.calc.design}" Command="{Binding DesignTankWallCommand}" Classes="accent" />
+        <TextBlock Text="{Binding TankResult}" TextWrapping="Wrap" FontSize="12.5" />
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+    <!-- Consolo, dente Gerber e furo em viga: contas avulsas (Corbel, BeamHoles), sem o modelo. -->
+    <TabItem Header="{l:Tr concreteTabs.pieces}">
+      <ScrollViewer Margin="0,8,0,0">
+        <StackPanel Spacing="6" MaxWidth="560" HorizontalAlignment="Left">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="{l:Tr concreteModule.calc.intro}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="12.5" />
+          <TextBox Text="{Binding CalcFck}" Width="60" />
+        </StackPanel>
+        <TextBlock Text="{l:Tr concreteModule.corbel}" FontWeight="SemiBold" Margin="0,10,0,0" />
+        <TextBlock Text="{l:Tr concreteModule.corbel.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="*,80" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+          <TextBlock Grid.Row="0" Text="{l:Tr concreteModule.corbel.fd}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding CorbelFd}" Margin="2" />
+          <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.corbel.hd}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding CorbelHd}" Margin="2" />
+          <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.corbel.a}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding CorbelA}" Margin="2" />
+          <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.corbel.b}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding CorbelB}" Margin="2" />
+          <TextBlock Grid.Row="4" Text="{l:Tr concreteModule.corbel.h}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding CorbelH}" Margin="2" />
+          <TextBlock Grid.Row="5" Text="{l:Tr concreteModule.corbel.d}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding CorbelD}" Margin="2" />
+          <TextBlock Grid.Row="6" Text="{l:Tr concreteModule.corbel.bearing}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding CorbelBearing}" Margin="2" />
+          <TextBlock Grid.Row="7" Text="{l:Tr concreteModule.corbel.gammaN}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding CorbelGammaN}" Margin="2" />
+          <TextBlock Grid.Row="8" Text="{l:Tr concreteModule.corbel.hanger}" TextWrapping="Wrap" VerticalAlignment="Center" IsVisible="{Binding CorbelGerber}" />
+          <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding CorbelHanger}" Margin="2" IsVisible="{Binding CorbelGerber}" />
+        </Grid>
+        <CheckBox Content="{l:Tr concreteModule.corbel.gerber}" IsChecked="{Binding CorbelGerber}" />
+        <CheckBox Content="{l:Tr concreteModule.corbel.indirect}" IsChecked="{Binding CorbelIndirect}" />
+        <Button Content="{l:Tr concreteModule.calc.design}" Command="{Binding DesignCorbelCommand}" Classes="accent" />
+        <TextBlock Text="{Binding CorbelResult}" TextWrapping="Wrap" FontSize="12.5" />
+        <TextBlock Text="{l:Tr concreteModule.hole}" FontWeight="SemiBold" Margin="0,10,0,0" />
+        <TextBlock Text="{l:Tr concreteModule.hole.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="*,80" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+          <TextBlock Grid.Row="0" Text="{l:Tr concreteModule.hole.size}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding HoleSize}" Margin="2" />
+          <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.hole.toFace}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding HoleToFace}" Margin="2" />
+          <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.hole.toSupport}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding HoleToSupport}" Margin="2" />
+          <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.hole.toNext}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding HoleToNext}" Margin="2" />
+          <TextBlock Grid.Row="4" Text="{l:Tr concreteModule.hole.beamHeight}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding HoleBeamHeight}" Margin="2" />
+          <TextBlock Grid.Row="5" Text="{l:Tr concreteModule.hole.cover}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding HoleCover}" Margin="2" />
+        </Grid>
+        <CheckBox Content="{l:Tr concreteModule.hole.inTension}" IsChecked="{Binding HoleInTension}" />
+        <Button Content="{l:Tr concreteModule.calc.design}" Command="{Binding CheckHoleCommand}" Classes="accent" />
+        <TextBlock Text="{Binding HoleResult}" TextWrapping="Wrap" FontSize="12.5" />
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+    <!-- Quantitativo do modelo: concreto, fôrma e aço de todas as peças. -->
     <TabItem Header="{l:Tr concreteModule.tab.quantity}">
       <DockPanel Margin="8">
         <StackPanel DockPanel.Dock="Top" Spacing="6">
@@ -281,233 +401,10 @@
         </ScrollViewer>
       </DockPanel>
     </TabItem>
-
-    <!-- Lajes: As necessária pelas cascas, malhas adotadas editáveis (formato 34), verificações de 20.1 e aço. -->
-    <TabItem Header="{l:Tr concreteModule.tab.slabs}">
-      <Grid ColumnDefinitions="230,*" Margin="0,8,0,0">
-        <DockPanel Margin="0,0,8,0">
-          <TextBlock DockPanel.Dock="Top" Text="{l:Tr concreteModule.slabs}" FontWeight="SemiBold" Margin="0,0,0,6" />
-          <ListBox ItemsSource="{Binding Slabs}" SelectedItem="{Binding SelectedSlab}" />
-        </DockPanel>
-        <ScrollViewer Grid.Column="1">
-          <StackPanel Spacing="6" MaxWidth="560" HorizontalAlignment="Left">
-            <TextBlock Text="{Binding SlabMessage}" Foreground="{DynamicResource R.Danger}" TextWrapping="Wrap" FontSize="12.5" />
-            <TextBlock Text="{Binding SlabRequiredText}" TextWrapping="Wrap" FontSize="12.5" />
-            <Grid ColumnDefinitions="*,70,70" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
-              <TextBlock Text="{l:Tr concreteModule.slab.header}" Classes="text2" FontSize="12" Grid.ColumnSpan="3" />
-              <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.slab.bottomX}" VerticalAlignment="Center" />
-              <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding SlabBottomXDiameter}" Margin="2" />
-              <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding SlabBottomXSpacing}" Margin="2" />
-              <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.slab.bottomY}" VerticalAlignment="Center" />
-              <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding SlabBottomYDiameter}" Margin="2" />
-              <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding SlabBottomYSpacing}" Margin="2" />
-              <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.slab.topX}" VerticalAlignment="Center" />
-              <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding SlabTopXDiameter}" Margin="2" />
-              <TextBox Grid.Row="3" Grid.Column="2" Text="{Binding SlabTopXSpacing}" Margin="2" />
-              <TextBlock Grid.Row="4" Text="{l:Tr concreteModule.slab.topY}" VerticalAlignment="Center" />
-              <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding SlabTopYDiameter}" Margin="2" />
-              <TextBox Grid.Row="4" Grid.Column="2" Text="{Binding SlabTopYSpacing}" Margin="2" />
-            </Grid>
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Content="{l:Tr concreteModule.bars.apply}" Command="{Binding ApplySlabBarsCommand}" Classes="accent" />
-              <Button Content="{l:Tr concreteModule.bars.auto}" Command="{Binding AutoSlabBarsCommand}" />
-            </StackPanel>
-            <TextBlock Text="{l:Tr concreteModule.checks}" FontWeight="SemiBold" Margin="0,6,0,0" />
-            <ItemsControl ItemsSource="{Binding SlabChecks}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="m:DetailingRow">
-                  <Grid ColumnDefinitions="18,*,Auto" Margin="0,2">
-                    <TextBlock Text="✓" IsVisible="{Binding Ok}" Foreground="{DynamicResource R.Ok}" />
-                    <TextBlock Text="✗" IsVisible="{Binding !Ok}" Foreground="{DynamicResource R.Danger}" />
-                    <StackPanel Grid.Column="1">
-                      <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontSize="12.5" />
-                      <TextBlock Text="{Binding Item}" Classes="text2" FontSize="11" />
-                    </StackPanel>
-                    <TextBlock Grid.Column="2" FontSize="12" Margin="6,0,0,0">
-                      <Run Text="{Binding Required}" /><Run Text=" / " /><Run Text="{Binding Provided}" />
-                    </TextBlock>
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <TextBlock Text="{l:Tr concreteModule.schedule}" FontWeight="SemiBold" Margin="0,6,0,0" />
-            <TextBlock Text="{l:Tr concreteModule.slab.mesh}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-            <ItemsControl ItemsSource="{Binding SlabSummary}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="m:SummaryRow">
-                  <TextBlock FontSize="12" Classes="text2">
-                    <Run Text="{Binding Diameter}" /><Run Text=": " /><Run Text="{Binding Length}" /><Run Text=" m · " /><Run Text="{Binding Mass}" /><Run Text=" kg" />
-                  </TextBlock>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <TextBlock Text="{Binding SlabTotalText}" FontWeight="SemiBold" />
-          </StackPanel>
-        </ScrollViewer>
-      </Grid>
-    </TabItem>
-    <!-- Escada e reservatório: calculadoras avulsas (Stair, WaterTankWall), sem o modelo. -->
-    <TabItem Header="{l:Tr concreteModule.tab.stairTank}">
-      <ScrollViewer Margin="0,8,0,0">
-        <StackPanel Spacing="6" MaxWidth="560" HorizontalAlignment="Left">
-        <StackPanel Orientation="Horizontal" Spacing="8">
-          <TextBlock Text="{l:Tr concreteModule.calc.intro}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="12.5" />
-          <TextBox Text="{Binding CalcFck}" Width="60" />
-        </StackPanel>
-        <TextBlock Text="{l:Tr concreteModule.stair}" FontWeight="SemiBold" Margin="0,6,0,0" />
-        <TextBlock Text="{l:Tr concreteModule.stair.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-        <Grid ColumnDefinitions="*,80" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
-          <TextBlock Grid.Row="0" Text="{l:Tr concreteModule.stair.startLanding}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding StairStartLanding}" Margin="2" />
-          <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.stair.flight}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding StairFlight}" Margin="2" />
-          <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.stair.endLanding}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding StairEndLanding}" Margin="2" />
-          <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.stair.riser}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding StairRiser}" Margin="2" />
-          <TextBlock Grid.Row="4" Text="{l:Tr concreteModule.stair.tread}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding StairTread}" Margin="2" />
-          <TextBlock Grid.Row="5" Text="{l:Tr concreteModule.stair.thickness}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding StairThickness}" Margin="2" />
-          <TextBlock Grid.Row="6" Text="{l:Tr concreteModule.stair.finish}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding StairFinish}" Margin="2" />
-          <TextBlock Grid.Row="7" Text="{l:Tr concreteModule.stair.live}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding StairLive}" Margin="2" />
-          <TextBlock Grid.Row="8" Text="{l:Tr concreteModule.stair.bar}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding StairBar}" Margin="2" />
-        </Grid>
-        <Button Content="{l:Tr concreteModule.calc.design}" Command="{Binding DesignStairCommand}" Classes="accent" />
-        <TextBlock Text="{Binding StairResult}" TextWrapping="Wrap" FontSize="12.5" />
-        <TextBlock Text="{l:Tr concreteModule.stair.launch}" FontWeight="SemiBold" Margin="0,10,0,0" />
-        <TextBlock Text="{l:Tr concreteModule.stair.launch.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-        <Grid ColumnDefinitions="*,160" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
-          <TextBlock Grid.Row="0" Text="{l:Tr concreteModule.stair.launch.beamA}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding StairBeamA}" Margin="2" />
-          <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.stair.launch.beamB}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding StairBeamB}" Margin="2" />
-          <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.stair.launch.offset}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding StairOffset}" Margin="2" />
-          <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.stair.launch.width}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding StairWidth}" Margin="2" />
-          <TextBlock Grid.Row="4" Text="{l:Tr concreteModule.stair.launch.liveCase}" VerticalAlignment="Center" />
-          <ComboBox Grid.Row="4" Grid.Column="1" ItemsSource="{Binding StairLiveCases}" SelectedItem="{Binding StairLiveCase}" HorizontalAlignment="Stretch" Margin="2" />
-        </Grid>
-        <Button Content="{l:Tr concreteModule.stair.launch.button}" Command="{Binding LaunchStairCommand}" />
-        <TextBlock Text="{Binding StairLaunchResult}" TextWrapping="Wrap" FontSize="12.5" />
-        <ItemsControl ItemsSource="{Binding Stairs}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="m:StairItem">
-              <DockPanel Margin="0,2">
-                <Button DockPanel.Dock="Right" Content="{l:Tr concreteModule.stair.launch.remove}" Command="{Binding Remove}" VerticalAlignment="Top" Margin="8,0,0,0" />
-                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="12.5" />
-              </DockPanel>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <TextBlock Text="{l:Tr concreteModule.tank}" FontWeight="SemiBold" Margin="0,10,0,0" />
-        <TextBlock Text="{l:Tr concreteModule.tank.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-        <Grid ColumnDefinitions="*,80" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
-          <TextBlock Grid.Row="0" Text="{l:Tr concreteModule.tank.height}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding TankHeight}" Margin="2" />
-          <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.tank.thickness}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding TankThickness}" Margin="2" />
-          <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.tank.cover}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding TankCover}" Margin="2" />
-          <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.tank.diameter}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding TankDiameter}" Margin="2" />
-          <TextBlock Grid.Row="4" Text="{l:Tr concreteModule.tank.crack}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding TankCrack}" Margin="2" />
-        </Grid>
-        <CheckBox Content="{l:Tr concreteModule.tank.propped}" IsChecked="{Binding TankPropped}" />
-        <Button Content="{l:Tr concreteModule.calc.design}" Command="{Binding DesignTankWallCommand}" Classes="accent" />
-        <TextBlock Text="{Binding TankResult}" TextWrapping="Wrap" FontSize="12.5" />
-        </StackPanel>
-      </ScrollViewer>
-    </TabItem>
-    <!-- Muro, consolo e furo: calculadoras avulsas (RetainingWall, Corbel, BeamHoles), sem o modelo. -->
-    <TabItem Header="{l:Tr concreteModule.tab.pieces}">
-      <ScrollViewer Margin="0,8,0,0">
-        <StackPanel Spacing="6" MaxWidth="560" HorizontalAlignment="Left">
-        <TextBlock Text="{l:Tr concreteModule.pieces.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-        <TextBlock Text="{l:Tr concreteModule.wall}" FontWeight="SemiBold" Margin="0,10,0,0" />
-        <TextBlock Text="{l:Tr concreteModule.wall.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-        <Grid ColumnDefinitions="*,80" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
-          <TextBlock Grid.Row="0" Text="{l:Tr concreteModule.wall.height}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding WallHeight}" Margin="2" />
-          <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.wall.stem}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding WallStem}" Margin="2" />
-          <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.wall.toe}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding WallToe}" Margin="2" />
-          <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.wall.heel}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding WallHeel}" Margin="2" />
-          <TextBlock Grid.Row="4" Text="{l:Tr concreteModule.wall.base}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding WallBase}" Margin="2" />
-          <TextBlock Grid.Row="5" Text="{l:Tr concreteModule.soil.weight}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding SoilWeight}" Margin="2" />
-          <TextBlock Grid.Row="6" Text="{l:Tr concreteModule.soil.friction}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding SoilFriction}" Margin="2" />
-          <TextBlock Grid.Row="7" Text="{l:Tr concreteModule.soil.baseFriction}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding SoilBaseFriction}" Margin="2" />
-          <TextBlock Grid.Row="8" Text="{l:Tr concreteModule.soil.allowable}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding SoilAllowable}" Margin="2" />
-          <TextBlock Grid.Row="9" Text="{l:Tr concreteModule.soil.surcharge}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="9" Grid.Column="1" Text="{Binding SoilSurcharge}" Margin="2" />
-          <TextBlock Grid.Row="10" Text="{l:Tr concreteModule.wall.minOverturning}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="10" Grid.Column="1" Text="{Binding WallMinOverturning}" Margin="2" />
-          <TextBlock Grid.Row="11" Text="{l:Tr concreteModule.wall.minSliding}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="11" Grid.Column="1" Text="{Binding WallMinSliding}" Margin="2" />
-        </Grid>
-        <Button Content="{l:Tr concreteModule.calc.design}" Command="{Binding DesignWallCommand}" Classes="accent" />
-        <TextBlock Text="{Binding WallResult}" TextWrapping="Wrap" FontSize="12.5" />
-        <TextBlock Text="{l:Tr concreteModule.corbel}" FontWeight="SemiBold" Margin="0,10,0,0" />
-        <TextBlock Text="{l:Tr concreteModule.corbel.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-        <Grid ColumnDefinitions="*,80" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
-          <TextBlock Grid.Row="0" Text="{l:Tr concreteModule.corbel.fd}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding CorbelFd}" Margin="2" />
-          <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.corbel.hd}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding CorbelHd}" Margin="2" />
-          <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.corbel.a}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding CorbelA}" Margin="2" />
-          <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.corbel.b}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding CorbelB}" Margin="2" />
-          <TextBlock Grid.Row="4" Text="{l:Tr concreteModule.corbel.h}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding CorbelH}" Margin="2" />
-          <TextBlock Grid.Row="5" Text="{l:Tr concreteModule.corbel.d}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding CorbelD}" Margin="2" />
-          <TextBlock Grid.Row="6" Text="{l:Tr concreteModule.corbel.bearing}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding CorbelBearing}" Margin="2" />
-          <TextBlock Grid.Row="7" Text="{l:Tr concreteModule.corbel.gammaN}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding CorbelGammaN}" Margin="2" />
-          <TextBlock Grid.Row="8" Text="{l:Tr concreteModule.corbel.hanger}" TextWrapping="Wrap" VerticalAlignment="Center" IsVisible="{Binding CorbelGerber}" />
-          <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding CorbelHanger}" Margin="2" IsVisible="{Binding CorbelGerber}" />
-        </Grid>
-        <CheckBox Content="{l:Tr concreteModule.corbel.gerber}" IsChecked="{Binding CorbelGerber}" />
-        <CheckBox Content="{l:Tr concreteModule.corbel.indirect}" IsChecked="{Binding CorbelIndirect}" />
-        <Button Content="{l:Tr concreteModule.calc.design}" Command="{Binding DesignCorbelCommand}" Classes="accent" />
-        <TextBlock Text="{Binding CorbelResult}" TextWrapping="Wrap" FontSize="12.5" />
-        <TextBlock Text="{l:Tr concreteModule.hole}" FontWeight="SemiBold" Margin="0,10,0,0" />
-        <TextBlock Text="{l:Tr concreteModule.hole.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-        <Grid ColumnDefinitions="*,80" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
-          <TextBlock Grid.Row="0" Text="{l:Tr concreteModule.hole.size}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding HoleSize}" Margin="2" />
-          <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.hole.toFace}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding HoleToFace}" Margin="2" />
-          <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.hole.toSupport}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding HoleToSupport}" Margin="2" />
-          <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.hole.toNext}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding HoleToNext}" Margin="2" />
-          <TextBlock Grid.Row="4" Text="{l:Tr concreteModule.hole.beamHeight}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding HoleBeamHeight}" Margin="2" />
-          <TextBlock Grid.Row="5" Text="{l:Tr concreteModule.hole.cover}" VerticalAlignment="Center" />
-          <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding HoleCover}" Margin="2" />
-        </Grid>
-        <CheckBox Content="{l:Tr concreteModule.hole.inTension}" IsChecked="{Binding HoleInTension}" />
-        <Button Content="{l:Tr concreteModule.calc.design}" Command="{Binding CheckHoleCommand}" Classes="accent" />
-        <TextBlock Text="{Binding HoleResult}" TextWrapping="Wrap" FontSize="12.5" />
-        </StackPanel>
-      </ScrollViewer>
-    </TabItem>
   </TabControl>
-  <Button Content="{l:Tr concreteModule.settings.open}" Command="{Binding ShowSettingsCommand}" ToolTip.Tip="{l:Tr tip.criteria.concrete}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" />
+  <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8">
+    <Button Content="{l:Tr concreteTabs.foundations}" Command="{Binding ShowFoundationsCommand}" />
+    <Button Content="{l:Tr concreteModule.settings.open}" Command="{Binding ShowSettingsCommand}" ToolTip.Tip="{l:Tr tip.criteria.concrete}" />
+  </StackPanel>
   </Panel>
 </UserControl>

@@ -28,6 +28,14 @@ public sealed record StackRow(ColumnStackDetail Stack, int Lift, string Level, s
 
     public (double B, double H, double Cover, int Count, double Diameter, bool Circle, IReadOnlyList<(double Y, double Z)> Positions)? Section { get; init; }
 
+    public ColumnInteraction? Interaction => IsLift ? Stack.Lifts[Lift].Interaction : null;
+
+    /// <summary>Combinação que mais usa a resistência, a que o gráfico mostra.</summary>
+    public string? Worst => Interaction?.Points.FirstOrDefault()?.Combination;
+
+    /// <summary>Esforços da pior combinação, na dica do gráfico.</summary>
+    public string? WorstText { get; init; }
+
     public string Bars { get; init; } = "";
 
     public string Stirrups { get; init; } = "";
@@ -65,12 +73,9 @@ public sealed record StackRow(ColumnStackDetail Stack, int Lift, string Level, s
     public bool HasFailures => Failures.Length > 0;
 }
 
-// Aba Prumada (pedido do João em 28/12): o pilar inteiro, da fundação ao topo, lance sobre lance.
+// Vista Prumada da aba Pilares (pedido do João em 28/12): o pilar inteiro, da fundação ao topo, lance sobre lance.
 public sealed partial class ConcreteModuleViewModel
 {
-    /// <summary>Lugar da aba Prumada na janela.</summary>
-    public const int StackTab = 1;
-
     [ObservableProperty] private StackItem? _selectedStack;
     [ObservableProperty] private string _stackText = "";
     [ObservableProperty] private bool _stackOk = true;
@@ -79,12 +84,6 @@ public sealed partial class ConcreteModuleViewModel
 
     /// <summary>Do topo à fundação, na ordem em que aparecem na tela.</summary>
     public ObservableCollection<StackRow> StackRows { get; } = [];
-
-    partial void OnTabIndexChanged(int value)
-    {
-        if (value == StackTab)
-            ShowStack();
-    }
 
     partial void OnSelectedStackChanged(StackItem? value) => ShowStack();
 
@@ -100,29 +99,30 @@ public sealed partial class ConcreteModuleViewModel
         SelectedStack = Stacks.FirstOrDefault(s => keep is not null && s.Members.Intersect(keep).Any()) ?? Stacks.FirstOrDefault();
     }
 
-    /// <summary>Do pilar da aba Elemento para a prumada dele.</summary>
+    /// <summary>Do pilar da vista por lance para a prumada dele.</summary>
     [RelayCommand]
     private void OpenStack()
     {
         if (SelectedMember is { } item && Stacks.FirstOrDefault(s => s.Members.Contains(item.Id)) is { } stack)
             SelectedStack = stack;
-        TabIndex = StackTab;
+        TabIndex = ColumnsTab;
+        ColumnTabIndex = StackView;
     }
 
-    /// <summary>Da linha da prumada para o lance na aba Elemento, onde se troca a armadura.</summary>
+    /// <summary>Da linha da prumada para a vista por lance, onde se troca a armadura.</summary>
     [RelayCommand]
     private void EditLift(StackRow row) => Show(row.Member);
 
     // Só com a aba à vista: o detalhamento da prumada inteira não entra na conta de quem está noutra aba.
     private void ShowStack()
     {
-        if (TabIndex != StackTab)
+        if (TabIndex != ColumnsTab || ColumnTabIndex != StackView)
             return;
         StackRows.Clear();
         (StackText, StackOk) = ("", true);
         if (SelectedStack is not { } item)
         {
-            StackText = _l["concreteStack.none"];
+            StackText = _l["concreteTabs.columns.none"];
             return;
         }
 
@@ -207,6 +207,8 @@ public sealed partial class ConcreteModuleViewModel
             Resistance = double.IsNaN(lift.Utilization) ? 0 : Math.Min(lift.Utilization * 100, 100),
             Overloaded = lift.Utilization > 1,
             HasChart = true,
+            WorstText = lift.Interaction?.Points is [var p, ..] ? _l.Format(p.Minimum ? "concreteCharts.readout.minimum" : "concreteCharts.readout.column",
+                p.Combination, N(p.Nd), N(p.My), N(p.Mz), N(p.Utilization * 100, "0.#")) : null,
             Ok = d.Ok && !(lift.Utilization > 1),
             Failures = failures,
         };
