@@ -186,6 +186,11 @@ namespace Reacao.Core.IO;
 /// só para o desenho; omitida no meio (padrão).
 /// </para>
 /// <para>
+/// Versão 61 (ADR 0283): escadas (<c>stairs</c>: <c>id</c>, <c>start</c>, <c>end</c>, <c>width</c>, <c>risers</c>, <c>thickness</c>,
+/// patamares, cargas, fck e barra) e a carga delas nos casos (<c>loadCases[].stairLoads</c>: <c>stair</c>, <c>dead</c> e
+/// <c>live</c>, fatores), omitidas quando não há.
+/// </para>
+/// <para>
 /// Versão 60 (ADR 0282): carga em linha na placa (<c>loadCases[].plateLineLoads</c>: <c>plate</c>, <c>start</c> e <c>end</c>
 /// em m, <c>value</c> em kN/m na vertical), omitida quando não há.
 /// </para>
@@ -226,7 +231,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 60;
+    public const int FormatVersion = 61;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -361,6 +366,7 @@ public static class ModelFile
             Connections = model.Connections
                 .Where(c => model.FindNode(c.Node) is not null && (c is ColumnBaseConnection || c.SupportingMember == 0 ? [c.SupportedMember] : new[] { c.SupportingMember, c.SupportedMember }).Concat((c as GenericConnection)?.OtherMembers ?? []).All(id => model.FindMember(id) is not null))
                 .Select(ConnectionDto.From).ToList() is { Count: > 0 } connections ? connections : null,
+            Stairs = model.Stairs.Count == 0 ? null : model.Stairs.Select(StairDto.From).ToList(),
             LoadReductionFloors = model.LoadReductionFloors.Count == 0 ? null : model.LoadReductionFloors.OrderByDescending(f => f.Elevation).ToList(),
             FixLevel = model.SavedFixLevel,
             Assistant = model.AssistantLog.Count == 0 ? null : model.AssistantLog.ToList(),
@@ -480,6 +486,7 @@ public static class ModelFile
                 PlateLineLoads = lc.PlateLineLoads.Where(l => model.FindPlate(l.Plate) is not null)
                     .Select(l => new PlateLineDto(l.Plate, Full(l.Start), Full(l.End), l.Value)).ToList() is { Count: > 0 } ll ? ll : null,
                 PanelLoads = lc.PanelLoads.Where(l => model.FindLoadPanel(l.Panel) is not null).ToList() is { Count: > 0 } pl ? pl : null,
+                StairLoads = lc.StairLoads.Where(l => model.Stairs.Any(s => s.Id == l.Stair)).ToList() is { Count: > 0 } sl ? sl : null,
             }).ToList(),
         };
         file.Materials = materials;
@@ -728,6 +735,12 @@ public static class ModelFile
                 });
             }
 
+            model.Stairs = (file.Stairs ?? new()).Select(s => s.ToRun()).ToList();
+            if (model.Stairs.SelectMany(s => s.Validate()).FirstOrDefault() is { } stairError)
+                throw new InvalidDataException(stairError);
+            if (model.Stairs.GroupBy(s => s.Id).FirstOrDefault(g => g.Count() > 1) is { } twin)
+                throw new InvalidDataException($"A escada {twin.Key} aparece duas vezes.");
+
             foreach (var x in file.LoadPanels ?? new())
             {
                 model.SetLoadPanel(new LoadPanel(x.Id, x.Outline.Select(Vector).ToList(), x.Distribution)
@@ -852,6 +865,13 @@ public static class ModelFile
                 foreach (var l in c.PlateLineLoads ?? new())
                 {
                     lc.Add(new PlateLineLoad(l.Plate, Vector(l.Start), Vector(l.End), l.Value));
+                }
+
+                foreach (var l in c.StairLoads ?? new())
+                {
+                    if (model.Stairs.All(s => s.Id != l.Stair))
+                        throw new InvalidDataException($"Caso \"{lc.Name}\": a escada {l.Stair} não existe.");
+                    lc.Add(l);
                 }
 
                 foreach (var l in c.PanelLoads ?? new())
@@ -1364,6 +1384,7 @@ public static class ModelFile
 
         /// <summary>Uso de cada piso na redução da NBR 6120 (formato 15).</summary>
         public List<LoadReductionFloor>? LoadReductionFloors { get; set; }
+        public List<StairDto>? Stairs { get; set; }
 
         /// <summary>Nível das correções contra a segurança (formato 50); omitido quando nulo.</summary>
         public int? FixLevel { get; set; }
@@ -2377,6 +2398,22 @@ public static class ModelFile
         public List<PlatePressure>? PlatePressures { get; set; }
         public List<PlateLineDto>? PlateLineLoads { get; set; }
         public List<PanelLoad>? PanelLoads { get; set; }
+        public List<StairLoad>? StairLoads { get; set; }
+    }
+
+    private sealed record StairDto(int Id, string? Name, double[] Start, double[] End, double Width, int Risers, double Thickness,
+        double StartLanding, double EndLanding, double Finish, double Live, double Fck, double BarDiameter, bool OnGround)
+    {
+        public static StairDto From(StairRun s) => new(s.Id, s.Name.Length == 0 ? null : s.Name, [s.Start.X, s.Start.Y, s.Start.Z], [s.End.X, s.End.Y, s.End.Z],
+            s.Width, s.Risers, s.Thickness, s.StartLanding, s.EndLanding, s.Finish, s.Live, s.Fck, s.BarDiameter, s.OnGround);
+
+        public StairRun ToRun() => Start is not { Length: 3 } a || End is not { Length: 3 } b
+            ? throw new InvalidDataException($"Escada {Id}: os apoios precisam das três coordenadas.")
+            : new StairRun(Id, new Vector3(a[0], a[1], a[2]), new Vector3(b[0], b[1], b[2]), Width, Risers, Thickness)
+            {
+                Name = Name ?? "", StartLanding = StartLanding, EndLanding = EndLanding, Finish = Finish, Live = Live, Fck = Fck,
+                BarDiameter = BarDiameter, OnGround = OnGround,
+            };
     }
 
     private sealed record PlateLineDto(int Plate, double[] Start, double[] End, double Value);

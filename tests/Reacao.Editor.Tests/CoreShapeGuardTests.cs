@@ -29,14 +29,14 @@ public class CoreShapeGuardTests
 
     [Fact]
     public void Load_case_has_known_properties_and_load_lists() =>
-        Assert.Equal("Color,Description,DistributedLoads,DistributedMoments,Elongations,GammaClass,HasAppliedLoads,Imperfection,IncludeSelfWeight,Name,Nature,NodalLoads,Occurrence,PanelLoads,PlateLineLoads,PlatePressures,PointLoads,PointMoments,PsiClass,SelfWeightFactor,ShellEdgeLoads,ShellPointLoads,ShellPressures,ShellTemperatures,SolidFaceLoads,SolidPressures,SolidTemperatures,SupportDisplacements,TemperatureLoads,UniformLoads,WindOrigin",
+        Assert.Equal("Color,Description,DistributedLoads,DistributedMoments,Elongations,GammaClass,HasAppliedLoads,Imperfection,IncludeSelfWeight,Name,Nature,NodalLoads,Occurrence,PanelLoads,PlateLineLoads,PlatePressures,PointLoads,PointMoments,PsiClass,SelfWeightFactor,ShellEdgeLoads,ShellPointLoads,ShellPressures,ShellTemperatures,SolidFaceLoads,SolidPressures,SolidTemperatures,StairLoads,SupportDisplacements,TemperatureLoads,UniformLoads,WindOrigin",
             Shape(typeof(LoadCase)));
 
     [Fact]
     public void Model_has_known_collections() =>
         // BracingPairs (pares de contraventamento, issue #101): ainda NÃO passam pela ponte nem pelo arquivo; entram
         // com o formato (Normas) e a tela (Interface). Views (formato 9, ADR 0039) passam inteiras.
-        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Connections,Criteria,DeflectionGroups,DesignCriteria,Diaphragms,EqualConstraints,Foundations,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,LoadReductionFloors,MemberGroups,Members,NeighborBuildings,Nodes,Pieces,PileGroups,Plates,ProfileDefinitions,Project,Reinforcements,RigidBodies,SavedFixLevel,SeismicCases,Shells,SlabReinforcements,Solids,Space,Supports,TimberBuiltUps,TimberJoints,Underlays,Views,Wind,WindTunnel",
+        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Connections,Criteria,DeflectionGroups,DesignCriteria,Diaphragms,EqualConstraints,Foundations,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,LoadReductionFloors,MemberGroups,Members,NeighborBuildings,Nodes,Pieces,PileGroups,Plates,ProfileDefinitions,Project,Reinforcements,RigidBodies,SavedFixLevel,SeismicCases,Shells,SlabReinforcements,Solids,Space,Stairs,Supports,TimberBuiltUps,TimberJoints,Underlays,Views,Wind,WindTunnel",
             Shape(typeof(StructuralModel)));
 
     [Fact]

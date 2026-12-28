@@ -118,6 +118,8 @@ public sealed class FileRoundTripAuditTests
         m.Criteria = new ProjectCriteria { Code = Reacao.Codes.Nbr.Nbr8681.Edition2025.Id, Level = CriteriaLevel.Basic };
         m.AddAssistantEntry(new AssistantEntry(new DateTime(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc), "Claude", "abc123", "pôr carga", [new("nó 1", "—", "F = (0; 0; -5) kN")]));
         m.AddView(new ModelView("Cobertura", ModelViewKind.Plan));
+        m.Stairs = [new StairRun(1, new(0, 0, 0), new(0, 4, 2), 1.2, 12, 0.12) { Name = "E1", OnGround = true }];
+        m.LoadCases[0].Add(new StairLoad(1, 1, 0));
         m.AddUnderlay(new ModelUnderlay("C:/obra/arq.dwg", 0.01, [100, 200], [0, 0, 3]));
 
         // Casca, sólido e vínculos num canto afastado, para não mexer na estrutura do exemplo.

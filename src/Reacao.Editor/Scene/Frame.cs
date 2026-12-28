@@ -175,7 +175,7 @@ public enum FaceKind
     /// <summary>Face externa de um sólido.</summary>
     Solid,
 
-    /// <summary>Face de uma fundação gravada (sapata, bloco ou estaca), só desenho: não responde ao clique.</summary>
+    /// <summary>Face de uma fundação gravada (sapata, bloco ou estaca) ou de uma escada, só desenho: não responde ao clique.</summary>
     Foundation,
 
     /// <summary>Nervura ou região maciça da laje; o clique vale para a laje.</summary>

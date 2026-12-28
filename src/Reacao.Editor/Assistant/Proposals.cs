@@ -57,6 +57,8 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(AddLoadCaseOp), "acrescentar_caso")]
 [JsonDerivedType(typeof(AddMemberLoadOp), "acrescentar_carga_barra")]
 [JsonDerivedType(typeof(WallLoadsOp), "cargas_parede")]
+[JsonDerivedType(typeof(StairOp), "escada")]
+[JsonDerivedType(typeof(RemoveStairOp), "remover_escada")]
 [JsonDerivedType(typeof(GenerateCombinationsOp), "gerar_combinacoes")]
 [JsonDerivedType(typeof(OpeningOp), "abertura")]
 [JsonDerivedType(typeof(PlateLoadOp), "carga_laje")]
@@ -1283,6 +1285,9 @@ public sealed class Proposal
         ["fundacao"] = "Análise > Fundações",
         ["armadura"] = "Resultados > Detalhar concreto",
         ["dimensionar_aco"] = "Resultados > Mais leve por grupo",
+        ["cargas_parede"] = "Arquivo > Máscara (Propor carga das paredes)",
+        ["escada"] = "Resultados > Concreto NBR 6118, aba Escada e reservatório",
+        ["remover_escada"] = "Resultados > Concreto NBR 6118, aba Escada e reservatório",
         ["pisos_reducao"] = "Resultados > Redução NBR 6120",
         ["importar_csv"] = "Arquivo > Importar CSV",
     };

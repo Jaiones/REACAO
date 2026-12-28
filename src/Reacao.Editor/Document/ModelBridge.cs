@@ -78,6 +78,7 @@ public static class ModelBridge
             TimberJoints = model.TimberJoints.ToImmutableList(),
             ProfileDefinitions = model.ProfileDefinitions.ToImmutableList(),
             LoadReductionFloors = model.LoadReductionFloors.ToImmutableList(),
+            Stairs = model.Stairs.ToImmutableList(),
             SavedFixLevel = model.SavedFixLevel,
             Analysis = model.Analysis with
             {
@@ -210,6 +211,7 @@ public static class ModelBridge
                     case PlatePressure l: lc.Add(l); break;
                     case PlateLineLoad l: lc.Add(l); break;
                     case PanelLoad l: lc.Add(l); break;
+                    case StairLoad l: lc.Add(l); break;
                     default: throw new InvalidOperationException($"Tipo de carga desconhecido no documento: {load.GetType().Name}");
                 }
             }
@@ -256,6 +258,7 @@ public static class ModelBridge
         model.TimberJoints = doc.TimberJoints;
         model.ProfileDefinitions = doc.ProfileDefinitions;
         model.LoadReductionFloors = doc.LoadReductionFloors;
+        model.Stairs = doc.Stairs;
         model.SavedFixLevel = doc.SavedFixLevel;
         var cases = doc.AnalysisCases;
         model.Analysis = doc.Analysis with
@@ -337,7 +340,8 @@ public static class ModelBridge
                 .Concat(lc.SolidPressures)
                 .Concat(lc.PlatePressures)
                 .Concat(lc.PlateLineLoads)
-                .Concat(lc.PanelLoads));
+                .Concat(lc.PanelLoads)
+                .Concat(lc.StairLoads));
 
     private static T Find<T>(IReadOnlyCollection<T> _, int id, Func<int, T> get, string what)
     {
