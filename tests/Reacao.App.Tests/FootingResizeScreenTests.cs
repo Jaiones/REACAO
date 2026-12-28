@@ -67,18 +67,15 @@ public sealed class FootingResizeScreenTests : IDisposable
         var f = _s.Vm.Foundations!;
         _s.Vm.RunAnalysisNow();
 
-        // O ajuste comum não mexe na sapata que atende; a redução propõe a menor.
         f.ResizeCommand.Execute(null);
-        Assert.Equal(_s.L["foundations.resize.none"], f.Error);
-        f.TrimCommand.Execute(null);
         Assert.True(Assert.Single(f.Resizes).Ok);
         Assert.Equal(2.5, _s.Vm.Session.Document.Foundations[0].A);
         f.ApplyResizeCommand.Execute(null);
         var after = _s.Vm.Session.Document.Foundations[0];
         Assert.True(after.A * after.B is >= 1.5 and < 2, $"{after.A} × {after.B}");
         Assert.True(after.IsSloped);
-        f.TrimCommand.Execute(null);
-        Assert.Equal(_s.L["foundations.trim.none"], f.Error);
+        f.ResizeCommand.Execute(null);
+        Assert.Equal(_s.L["foundations.resize.none"], f.Error);
     }
 
     [Theory]
