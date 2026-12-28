@@ -86,7 +86,7 @@ public sealed partial class ConcreteMemberDesigner
         Vector3 At(Vector3 origin, double y, double z) => origin + ey * (y - b / 2) + ez * (z - h / 2);
         var positions = detail.Circle
             ? ColumnDetailing.CircularPositions(b, c, detail.Stirrups.Diameter, detail.Bars.Diameter, detail.Bars.Count)
-            : ColumnDetailing.Positions(b, h, c, detail.Stirrups.Diameter, detail.Bars.Diameter, detail.Bars.Count);
+            : ColumnDetailing.Positions(b, h, c, detail.Stirrups.Diameter, detail.Bars.Diameter, detail.Bars.Count, detail.LongFaces);
         var list = positions.Select(p => (p.Y, p.Z)).ToList();
         if (!detail.Circle)
             ClearOfBeams(model, m, list, b, h, detail.Cover + detail.Stirrups.Diameter + detail.Bars.Diameter / 2,
@@ -335,7 +335,7 @@ public sealed partial class ConcreteMemberDesigner
         // Grampos de 18.2.4: reto de um lado do estribo ao outro, pela barra desprotegida, ganchos envolvendo as duas.
         if (!detail.Circle)
         {
-            foreach (var (ia, ib) in ColumnDetailing.SupplementaryTies(b, h, c, t, phi, bars.Count))
+            foreach (var (ia, ib) in ColumnDetailing.SupplementaryTies(b, h, c, t, phi, bars.Count, detail.LongFaces))
             {
                 var (pa, pb) = (positions[ia], positions[ib]);
                 var alongZ = Math.Abs(pa.Z - pb.Z) > 1e-9;

@@ -64,7 +64,7 @@ public sealed partial class ConcreteMemberDesigner
             return null;
         var (b, h, bars) = (detail.Width, detail.Height, detail.Bars);
         var positions = detail.Circle ? ColumnDetailing.CircularPositions(b, detail.Cover, detail.Stirrups.Diameter, bars.Diameter, bars.Count)
-            : ColumnDetailing.Positions(b, h, detail.Cover, detail.Stirrups.Diameter, bars.Diameter, bars.Count);
+            : ColumnDetailing.Positions(b, h, detail.Cover, detail.Stirrups.Diameter, bars.Diameter, bars.Count, detail.LongFaces);
         ReinforcingBar[] placed = [.. positions.Select(p => new ReinforcingBar(p.Y - b / 2, p.Z - h / 2, bars.Area / bars.Count))];
         var concrete = new ConcreteDesignParameters(fck);
         RectangularColumnSection section;

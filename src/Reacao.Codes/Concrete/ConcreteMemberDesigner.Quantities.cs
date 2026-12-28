@@ -8,9 +8,10 @@ using ReinforcingBar = Reacao.Codes.Concrete.Columns.ReinforcingBar;
 namespace Reacao.Codes.Concrete;
 
 /// <summary>Pilar detalhado para a janela do elemento: seção, armaduras adotadas, As necessária e verificações.</summary>
+/// <param name="LongFaces">Barras de fora dos cantos só nas faces maiores (<see cref="ConcreteCriteria.ColumnLongFaces"/>).</param>
 /// <param name="Lap">Espera das barras para a emenda com o pilar de cima (m); zero no último lance.</param>
 public sealed record ConcreteColumnDetail(double Width, double Height, double Cover, AdoptedBars Bars, AdoptedStirrups Stirrups,
-    double RequiredArea, MemberCheck Check, IReadOnlyList<DetailingCheck> Checks, double Lap = 0, bool Circle = false)
+    double RequiredArea, MemberCheck Check, IReadOnlyList<DetailingCheck> Checks, double Lap = 0, bool Circle = false, bool LongFaces = false)
 {
     /// <summary>Flexo-compressão e detalhamento atendem.</summary>
     public bool Ok => Check.Ok && Checks.All(c => c.Ok);
@@ -167,7 +168,7 @@ public sealed partial class ConcreteMemberDesigner
                 return null;
         }
 
-        stirrups ??= ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing);
+        stirrups ??= ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing, criteria.ColumnLongFaces);
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         try
         {
@@ -180,7 +181,7 @@ public sealed partial class ConcreteMemberDesigner
                     circle || up.Detail.Circle ? bars.Area : StarterArea(bars.Diameter, up.Detail));
             var checks = circle
                 ? ColumnDetailing.CheckCircular(b, cover, required, bars, stirrups, criteria.Aggregate)
-                : ColumnDetailing.Check(b, h, cover, required, bars, stirrups, criteria.Aggregate);
+                : ColumnDetailing.Check(b, h, cover, required, bars, stirrups, criteria.Aggregate, criteria.ColumnLongFaces);
             // No retangular a barra de baixo que não cobre a de cima dá lugar a uma espera própria; no circular ela segue como está.
             if (up is not null && (circle || up.Detail.Circle) && double.IsFinite(up.Detail.RequiredArea))
                 checks = [.. checks, new DetailingCheck("ESPERA_LANCE_DE_CIMA", "As esperas cobrem a armadura que o lance de cima pede no pé",
@@ -212,7 +213,7 @@ public sealed partial class ConcreteMemberDesigner
                     f.Kind == FoundationKind.PileCap ? "22.7.4.1.4 e 9.4.2.5" : "22.6.4.1.2 e 9.4.2.5", need, room, "m", room >= need - 1e-9)];
             }
 
-            return new ConcreteColumnDetail(b, h, cover, bars, stirrups, required, check, checks, lap, circle);
+            return new ConcreteColumnDetail(b, h, cover, bars, stirrups, required, check, checks, lap, circle, criteria.ColumnLongFaces);
         }
         catch (ArgumentException)
         {
@@ -221,7 +222,7 @@ public sealed partial class ConcreteMemberDesigner
     }
 
     /// <summary>
-    /// Barras automáticas do pilar: a menor quantidade (8, ou as que o espaçamento máximo de 18.4.2.2 pede: 2·menor lado ≤
+    /// Barras automáticas do pilar: a menor quantidade (<see cref="ConcreteCriteria.ColumnMinBars"/>, 8 por padrão, ou as que o espaçamento máximo de 18.4.2.2 pede: 2·menor lado ≤
     /// 40 cm) com o menor φ ≥ 10 mm que cobre <paramref name="required"/> e passa no detalhamento; sem nenhuma que passe, a
     /// primeira que cobre a As (o detalhamento acusa). Com <see cref="ConcreteCriteria.ColumnLeastSteel"/>, a de menor área entre
     /// as que passam, com menos barras no empate.
@@ -236,15 +237,15 @@ public sealed partial class ConcreteMemberDesigner
             return both;
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         var stirrup = criteria.StirrupDiameter;
-        var least = circle ? 8 : RectangularCount(b, h, stirrup, cover);
+        var least = circle ? Math.Max(6, criteria.ColumnMinBars) : RectangularCount(b, h, stirrup, cover, criteria);
         AdoptedBars? first = null, lightest = null;
-        for (var count = least; count <= (circle ? least : 64); count += 2)
+        for (var count = least; count <= 64; count += 2)
             foreach (var phi in criteria.BarDiameters.Where(d => d >= 0.010))
             {
                 var candidate = new AdoptedBars(count, phi);
                 if (candidate.Area < required - 1e-12 || lightest is not null && candidate.Area >= lightest.Area - 1e-12)
                     continue;
-                if (circle || ColumnChecks(b, h, circle, required, candidate, cover, criteria).All(c => c.Ok))
+                if (ColumnChecks(b, h, circle, required, candidate, cover, criteria).All(c => c.Ok))
                 {
                     if (!criteria.ColumnLeastSteel)
                         return candidate;
@@ -259,9 +260,9 @@ public sealed partial class ConcreteMemberDesigner
 
     private static IReadOnlyList<DetailingCheck> ColumnChecks(double b, double h, bool circle, double required, AdoptedBars bars, double cover, ConcreteCriteria criteria)
     {
-        var stirrups = ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing);
+        var stirrups = ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing, criteria.ColumnLongFaces);
         return circle ? ColumnDetailing.CheckCircular(b, cover, required, bars, stirrups, criteria.Aggregate)
-            : ColumnDetailing.Check(b, h, cover, required, bars, stirrups, criteria.Aggregate);
+            : ColumnDetailing.Check(b, h, cover, required, bars, stirrups, criteria.Aggregate, criteria.ColumnLongFaces);
     }
 
     // As pedida pelo lance de cima (zero no último, ou quando ele não se detalha).
@@ -288,13 +289,13 @@ public sealed partial class ConcreteMemberDesigner
         return area * equivalent + solid;
     }
 
-    // Menor quantidade par (≥ 8) de barras no contorno que deixa os eixos a no máximo 2·menor lado e 40 cm (18.4.2.2).
-    private static int RectangularCount(double b, double h, double stirrup, double cover)
+    // Menor quantidade par (≥ o mínimo do critério) de barras no contorno que deixa os eixos a no máximo 2·menor lado e 40 cm (18.4.2.2).
+    private static int RectangularCount(double b, double h, double stirrup, double cover, ConcreteCriteria criteria)
     {
         var spacing = Reacao.Codes.Concrete.Columns.ColumnDetailing.MaxAxisSpacing(Math.Min(b, h));
-        for (var count = 8; ; count += 2)
+        for (var count = criteria.ColumnMinBars; ; count += 2)
         {
-            var (nw, nh) = ColumnDetailing.Layout(b, h, count);
+            var (nw, nh) = ColumnDetailing.Layout(b, h, count, criteria.ColumnLongFaces);
             if ((b - 2 * (cover + stirrup)) / (nw - 1) <= spacing + 1e-9 && (h - 2 * (cover + stirrup)) / (nh - 1) <= spacing + 1e-9)
                 return count;
         }

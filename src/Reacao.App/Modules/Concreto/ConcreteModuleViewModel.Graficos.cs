@@ -90,7 +90,7 @@ public sealed partial class ConcreteModuleViewModel
         bool Fits(AdoptedBars b) => detail.Circle
             ? b.Count >= 6 && ColumnDetailing.CheckCircular(detail.Width, detail.Cover, detail.RequiredArea, b, detail.Stirrups, criteria.Aggregate).All(c => c.Ok)
             : ColumnDetailing.Check(detail.Width, detail.Height, detail.Cover, detail.RequiredArea, b,
-                ColumnDetailing.AutoStirrups(detail.Width, detail.Height, b.Diameter, criteria.StirrupDiameter, b.Count, criteria.StirrupSpacing), criteria.Aggregate).All(c => c.Ok);
+                ColumnDetailing.AutoStirrups(detail.Width, detail.Height, b.Diameter, criteria.StirrupDiameter, b.Count, criteria.StirrupSpacing, criteria.ColumnLongFaces), criteria.Aggregate, criteria.ColumnLongFaces).All(c => c.Ok);
     }
 
     private void ShowSteel(StructuralModel model, int id, ConcreteBeamDetail detail, Reacao.Codes.Design.IDesignForces forces, MemberReinforcement? saved)
