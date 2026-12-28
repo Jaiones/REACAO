@@ -45,6 +45,9 @@ A seção e o material da barra nova vêm das opções da ferramenta, no painel 
 Selecione as barras e, em **Propriedades**, clique na seção. A janela mostra fabricação, formato, série e perfil,
 com o desenho e as propriedades. Na aba de disposição escolha a rotação, perfil deitado e ponto de inserção.
 
+**Considerar no cálculo** leva o afastamento do perfil para a análise. Na viga sob laje entra só o afastamento no plano da
+laje; a altura fica de fora, com aviso, para a laje não virar mesa da viga.
+
 ![Escolha da seção](imagens/escolha-secao.png)
 ![Disposição da seção](imagens/secao-disposicao.png)
 

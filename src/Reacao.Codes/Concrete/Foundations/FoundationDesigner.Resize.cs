@@ -16,6 +16,9 @@ public static partial class FoundationDesigner
     /// <summary>Menor altura de partida da sapata dimensionada do zero, m (prática); a rigidez e as esperas pedem mais.</summary>
     private const double MinimumHeight = 0.25;
 
+    // NBR 6122:2019, 7.7.1: cobrado na sapata isolada; na de divisa e na associada, piso prático só do dimensionamento automático.
+    private const double MinimumSide = 0.60;
+
     /// <summary>A sapata com as medidas mínimas e o múltiplo dos lados do escritório (<see cref="ConcreteCriteria.FootingMinSide"/>); a mesma se já os atende.</summary>
     public static Foundation WithOfficeSizes(Foundation f, ConcreteCriteria criteria)
     {

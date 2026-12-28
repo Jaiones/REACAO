@@ -505,7 +505,7 @@ public class StripSlabTests
         var a = built.Model;
         Assert.NotEmpty(a.Shells);
         Assert.All(a.Shells, sh => Assert.Equal(Topping, sh.Thickness));
-        Assert.All(a.Shells, sh => Assert.Equal(new ShellModifiers(Bending: 0.001, Shear: 0.001), sh.Modifiers));
+        Assert.All(a.Shells, sh => Assert.Equal(new ShellModifiers(Bending: 0.001, Shear: 0.001) { Topping = true }, sh.Modifiers));
         Assert.All(built.PlateRibs[1], id => Assert.Equal(Im * 0.4, a.GetMember(id).Section.InertiaY, 12));
         Assert.Contains(built.Notes, n => n.Contains("capa de 0,05 m em casca") || n.Contains("capa de 0.05 m em casca"));
         var g = LinearStaticAnalysis.Run(a, a.LoadCases[1]);
