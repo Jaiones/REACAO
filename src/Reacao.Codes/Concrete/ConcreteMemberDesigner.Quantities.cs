@@ -143,8 +143,8 @@ public sealed partial class ConcreteMemberDesigner
         f.Bars is { Count: > 0 } laid ? laid.Where(x => !Foundations.CapBars.Is(x, Foundations.CapBars.TopA) && !Foundations.CapBars.Is(x, Foundations.CapBars.TopB) && !Foundations.CapBars.Is(x, CombinedPositions.Top) && !LeverPositions.IsLever(x)).GroupBy(x => x.Position.Trim().ToLowerInvariant()).Sum(g => g.Max(x => x.Diameter)) : 0.02;
 
     /// <summary>
-    /// Detalha um pilar retangular ou circular (Width = Height = D, <c>Circle</c>) de concreto com as barras dadas ou, nas nulas, com as automáticas: 8 barras iguais de
-    /// φ ≥ 10 mm que cobrem a As da flexo-compressão e o estribo de <see cref="ColumnDetailing.AutoStirrups"/>. Null se
+    /// Detalha um pilar retangular ou circular (Width = Height = D, <c>Circle</c>) de concreto com as barras dadas ou, nas nulas, com as automáticas: barras iguais de
+    /// φ ≥ 10 mm que cobrem a As da flexo-compressão, as mais leves que atendem, e o estribo de <see cref="ColumnDetailing.AutoStirrups"/>. Null se
     /// a barra não é pilar retangular de concreto com verificação de flexo-compressão.
     /// </summary>
     public static ConcreteColumnDetail? DetailColumn(StructuralModel model, int memberId, IDesignForces forces, AdoptedBars? bars = null,
@@ -177,7 +177,10 @@ public sealed partial class ConcreteMemberDesigner
         {
             if (!double.IsFinite(required))
                 return null;
-            bars = AutoColumnBars(b, h, circle, required, criteria, SteelAbove(model, m, forces));
+            // As que a verificação escolheu e conferiu no lugar delas; a faixa do pilar-parede pode pedir mais que elas.
+            bars = model.Reinforcements.Any(r => r.Member == memberId && r.Longitudinal is not null) ? null : ColumnBars(check);
+            if (bars is null || bars.Area < required - 1e-12)
+                bars = AutoColumnBars(model, m, b, h, circle, required, criteria, SteelAbove(model, m, forces));
             if (bars is null)
                 return null;
         }
@@ -220,33 +223,7 @@ public sealed partial class ConcreteMemberDesigner
 
             if (leg > 0 && Math.PI * stirrups.Diameter * stirrups.Diameter / 4 / stirrups.Spacing is var ram)
                 checks = [.. checks, new DetailingCheck("ESTRIBO_TORCAO", "Um ramo do estribo cobre a torção e metade da cortante", "17.7.2.3", leg * 1e4, ram * 1e4, "cm²/m", ram >= leg - 1e-12)];
-            // Último lance sob vigas: as barras sobem até a face de cima delas e dobram para dentro (9.4.2.1, 9.4.2.5); a
-            // ancoragem conta da face de baixo da viga mais funda, onde a seção do pilar ainda pede o aço todo.
-            if (lap <= 0 && !circle && Fck(m.Material) is { } fckTop)
-            {
-                var concrete = new ConcreteDesignParameters(fckTop);
-                var asCalc = double.IsFinite(required) ? Math.Min(required, bars.Area) : bars.Area;
-                var lbNec = Anchorage.Necessary(bars.Diameter, concrete, asCalc, bars.Area);
-                var lbHook = Anchorage.Necessary(bars.Diameter, concrete, asCalc, bars.Area, AnchorageEnd.Hook);
-                if (TopAnchor(model, m, b, h, cover, stirrups.Diameter, bars.Diameter, lbNec) is { } t)
-                    checks = [.. checks, new DetailingCheck("ANCORAGEM_TOPO_PILAR", "Ancoragem das barras no topo do último lance (sobem pela viga e dobram para dentro)",
-                        "9.4.2.1 e 9.4.2.5", lbNec, t.Far ? t.Leg : Math.Max(t.Straight + t.Leg, t.Straight * lbNec / lbHook), "m",
-                        t.Far ? t.Leg >= lbNec - 1e-9 : t.Straight >= lbHook - 1e-9 || t.Straight + t.Leg >= lbNec - 1e-9)];
-            }
-
-            // Primeiro lance: a fundação precisa de altura para ancorar as esperas (22.6.4.1.2 e 22.7.4.1.4). Barra comprimida
-            // ancora reta (9.4.2.1), das malhas ao topo da fundação; o gancho do pé é de montagem. A compressão transversal
-            // que a flexão da sapata dá às barras não é contada, a favor da segurança.
-            var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
-            if (model.Foundations.FirstOrDefault(x => x.Columns.Any(c => c.Node == foot.Id)) is { } f)
-            {
-                var mesh = MeshHeight(f);
-                var need = Anchorage.Necessary(bars.Diameter, new ConcreteDesignParameters(f.Fck / 1000), double.IsFinite(required) ? Math.Min(required, bars.Area) : bars.Area, bars.Area);
-                var room = f.H - f.Cover - mesh;
-                checks = [.. checks, new DetailingCheck("ANCORAGEM_FUNDACAO", "Altura da fundação para ancorar as esperas do pilar (barras retas, das malhas ao topo)",
-                    f.Kind == FoundationKind.PileCap ? "22.7.4.1.4 e 9.4.2.5" : "22.6.4.1.2 e 9.4.2.5", need, room, "m", room >= need - 1e-9)];
-            }
-
+            checks = [.. checks, .. ColumnAnchorage(model, m, circle, b, h, cover, stirrups.Diameter, bars, required, last: lap <= 0)];
             return new ConcreteColumnDetail(b, h, cover, bars, stirrups, required, check, checks, lap, circle, criteria.ColumnLongFaces)
                 { Positions = positions, TorsionSteel = (result.Checks.FirstOrDefault(c => c.Id == "TORCAO")?.Trail.Symbols.First(s => s.Name == "Asl").Value ?? 0) / 1e4 };
         }
@@ -256,41 +233,79 @@ public sealed partial class ConcreteMemberDesigner
         }
     }
 
-    /// <summary>
-    /// Barras automáticas do pilar: a menor quantidade (<see cref="ConcreteCriteria.ColumnMinBars"/>, 8 por padrão, ou as que o espaçamento máximo de 18.4.2.2 pede: 2·menor lado ≤
-    /// 40 cm) com o menor φ ≥ 10 mm que cobre <paramref name="required"/> e passa no detalhamento; sem nenhuma que passe, a
-    /// primeira que cobre a As (o detalhamento acusa). Com <see cref="ConcreteCriteria.ColumnLeastSteel"/>, a de menor área entre
-    /// as que passam, com menos barras no empate.
-    /// </summary>
-    /// <param name="above">As que o lance de cima pede no pé dele: quando cabem, as barras daqui também a cobrem, para servirem de
-    /// espera e o nó não levar barras a mais.</param>
-    private static AdoptedBars? AutoColumnBars(double b, double h, bool circle, double required, ConcreteCriteria criteria, double above = 0)
+    // Ancoragem das barras do pilar nas pontas: no topo do último lance e na fundação do primeiro.
+    private static IEnumerable<DetailingCheck> ColumnAnchorage(StructuralModel model, Member m, bool circle, double b, double h, double cover, double stirrup,
+        AdoptedBars bars, double required, bool last)
     {
-        if (above > required && AutoColumnBars(b, h, circle, above, criteria) is { } both
-            && both.Area <= 0.04 * (circle ? Math.PI * b * b / 4 : b * h)
-            && ColumnChecks(b, h, circle, above, both, criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn), criteria).All(c => c.Ok))
-            return both;
-        var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
-        var stirrup = criteria.StirrupDiameter;
-        var least = circle ? Math.Max(6, criteria.ColumnMinBars) : RectangularCount(b, h, stirrup, cover, criteria);
-        AdoptedBars? first = null, lightest = null;
-        for (var count = least; count <= 64; count += 2)
-            foreach (var phi in criteria.BarDiameters.Where(d => d >= 0.010))
-            {
-                var candidate = new AdoptedBars(count, phi);
-                if (candidate.Area < required - 1e-12 || lightest is not null && candidate.Area >= lightest.Area - 1e-12)
-                    continue;
-                if (ColumnChecks(b, h, circle, required, candidate, cover, criteria).All(c => c.Ok))
-                {
-                    if (!criteria.ColumnLeastSteel)
-                        return candidate;
-                    lightest = candidate;
-                }
+        var asCalc = double.IsFinite(required) ? Math.Min(required, bars.Area) : bars.Area;
+        // Último lance sob vigas: as barras sobem até a face de cima delas e dobram para dentro (9.4.2.1, 9.4.2.5); a
+        // ancoragem conta da face de baixo da viga mais funda, onde a seção do pilar ainda pede o aço todo.
+        if (last && !circle && Fck(m.Material) is { } fckTop)
+        {
+            var concrete = new ConcreteDesignParameters(fckTop);
+            var lbNec = Anchorage.Necessary(bars.Diameter, concrete, asCalc, bars.Area);
+            var lbHook = Anchorage.Necessary(bars.Diameter, concrete, asCalc, bars.Area, AnchorageEnd.Hook);
+            if (TopAnchor(model, m, b, h, cover, stirrup, bars.Diameter, lbNec) is { } t)
+                yield return new DetailingCheck("ANCORAGEM_TOPO_PILAR", "Ancoragem das barras no topo do último lance (sobem pela viga e dobram para dentro)",
+                    "9.4.2.1 e 9.4.2.5", lbNec, t.Far ? t.Leg : Math.Max(t.Straight + t.Leg, t.Straight * lbNec / lbHook), "m",
+                    t.Far ? t.Leg >= lbNec - 1e-9 : t.Straight >= lbHook - 1e-9 || t.Straight + t.Leg >= lbNec - 1e-9);
+        }
 
-                first ??= candidate;
+        // Primeiro lance: a fundação precisa de altura para ancorar as esperas (22.6.4.1.2 e 22.7.4.1.4). Barra comprimida
+        // ancora reta (9.4.2.1), das malhas ao topo da fundação; o gancho do pé é de montagem. A compressão transversal
+        // que a flexão da sapata dá às barras não é contada, a favor da segurança.
+        var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
+        if (model.Foundations.FirstOrDefault(x => x.Columns.Any(c => c.Node == foot.Id)) is { } f)
+        {
+            var need = Anchorage.Necessary(bars.Diameter, new ConcreteDesignParameters(f.Fck / 1000), asCalc, bars.Area);
+            var room = f.H - f.Cover - MeshHeight(f);
+            yield return new DetailingCheck("ANCORAGEM_FUNDACAO", "Altura da fundação para ancorar as esperas do pilar (barras retas, das malhas ao topo)",
+                f.Kind == FoundationKind.PileCap ? "22.7.4.1.4 e 9.4.2.5" : "22.6.4.1.2 e 9.4.2.5", need, room, "m", room >= need - 1e-9);
+        }
+    }
+
+    // Aço a mais que se aceita para ter menos barras: poucas barras grossas pedem menos ganchos e estribos mais espaçados.
+    private const double FewerBarsWorth = 1.10;
+
+    /// <summary>
+    /// Barras automáticas do pilar: entre as que cobrem <paramref name="required"/> e passam no detalhamento, a menor área e, até
+    /// 10 % acima dela, o menor número de barras (<see cref="ConcreteCriteria.ColumnLeastSteel"/>: a menor área sem mais). Parte de
+    /// <see cref="ConcreteCriteria.ColumnMinBars"/> ou das que o espaçamento máximo de 18.4.2.2 pede, com φ ≥ 10 mm, e prefere as que
+    /// ancoram na fundação e no topo. Sem nenhuma que passe, a de menos barras que cobre a As (o detalhamento acusa).
+    /// </summary>
+    /// <param name="above">As que o lance de cima pede no pé dele e quantas barras ele tem: quando cabem, as daqui a cobrem e não são
+    /// menos, para servirem de espera e o nó não levar barras a mais.</param>
+    /// <param name="full">As barras trabalham cheias: a ancoragem não conta a folga entre a As pedida e a delas.</param>
+    private static AdoptedBars? AutoColumnBars(StructuralModel model, Member m, double b, double h, bool circle, double required, ConcreteCriteria criteria, (double Area, int Count) above = default, bool full = false)
+    {
+        var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+        var least = circle ? Math.Max(6, criteria.ColumnMinBars) : RectangularCount(b, h, criteria.StirrupDiameter, cover, criteria);
+        if ((above.Area > required || above.Count > least) && Math.Max(above.Area, required) is var starters
+            && AutoColumnBars(model, m, b, h, circle, starters, criteria with { ColumnMinBars = Math.Max(least, above.Count) }) is { } both
+            && both.Area <= 0.04 * (circle ? Math.PI * b * b / 4 : b * h)
+            && ColumnChecks(b, h, circle, starters, both, cover, criteria).All(c => c.Ok))
+            return both;
+        var enough = Enumerable.Range(0, Math.Max(1, (64 - least) / 2 + 1)).SelectMany(k => criteria.BarDiameters.Where(d => d >= 0.010).Select(phi => new AdoptedBars(least + 2 * k, phi)))
+            .Where(x => x.Area >= required - 1e-12).ToList();
+        var last = Above(model, m) is null;
+        bool Anchors(AdoptedBars x) => ColumnAnchorage(model, m, circle, b, h, cover, criteria.StirrupDiameter, x, full ? x.Area : required, last).All(c => c.Ok);
+        var fits = enough.OrderBy(x => x.Area).Where(x => ColumnChecks(b, h, circle, required, x, cover, criteria).All(c => c.Ok));
+        return Pick(fits.Where(Anchors)) ?? Pick(fits) ?? enough.FirstOrDefault();
+
+        AdoptedBars? Pick(IEnumerable<AdoptedBars> lightestFirst)
+        {
+            AdoptedBars? pick = null;
+            var limit = double.PositiveInfinity;
+            foreach (var x in lightestFirst.TakeWhile(x => x.Area <= limit))
+            {
+                if (pick is null)
+                    limit = x.Area * (criteria.ColumnLeastSteel ? 1 + 1e-9 : FewerBarsWorth);
+                if (pick is null || x.Count < pick.Count)
+                    pick = x;
             }
 
-        return lightest ?? first;
+            return pick;
+        }
     }
 
     private static IReadOnlyList<DetailingCheck> ColumnChecks(double b, double h, bool circle, double required, AdoptedBars bars, double cover, ConcreteCriteria criteria)
@@ -302,9 +317,9 @@ public sealed partial class ConcreteMemberDesigner
 
     private static double Gross(bool circle, double b, double h) => circle ? Math.PI * b * b / 4 : b * h;
 
-    // As pedida pelo lance de cima (zero no último, ou quando ele não se detalha).
-    private static double SteelAbove(StructuralModel model, Member m, IDesignForces forces) =>
-        Above(model, m) is { } up && ColumnFrame(model, up.Id, forces)?.Detail.RequiredArea is { } need && double.IsFinite(need) ? need : 0;
+    // As pedida pelo lance de cima e as barras dele (zero no último, ou quando ele não se detalha).
+    private static (double Area, int Count) SteelAbove(StructuralModel model, Member m, IDesignForces forces) =>
+        Above(model, m) is { } up && ColumnFrame(model, up.Id, forces)?.Detail is { } d && double.IsFinite(d.RequiredArea) ? (d.RequiredArea, d.Bars.Count) : default;
 
     /// <summary>
     /// Volume de concreto da laje: maciça, área × espessura; nervurada, treliçada e de vigota, a capa mais as nervuras

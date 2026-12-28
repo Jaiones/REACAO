@@ -644,18 +644,17 @@ public class ConcreteMemberDesignerTests
     {
         // Pilar 30 × 30, C30, 3 m, Nd = 300 kN e My = 10 kN·m: As,mín = máx(0,15·Nd/fyd; 0,4 % Ac) = 3,6 cm² (17.3.5.3.1).
         // O aproveitamento é o esforço sobre a resistência da seção com as barras que o detalhamento adota para os 3,6 cm²
-        // (8 φ 10 = 6,28 cm², o menor φ ≥ 10 mm de 18.4.2.1), não 3,6/36 = 0,10 nem a seção com os 3,6 cm² justos.
+        // (4 φ 12,5 = 4,91 cm², 4 % acima de 6 φ 10 e com menos barras), não 3,6/36 = 0,10 nem a seção com os 3,6 cm² justos.
         var forces = new Forces([new(0, -300, 0, 0, 0, 10, 0), new(3, -300, 0, 0, 0, 10, 0)]);
         var k = new ConcreteMemberDesigner().Check(Model(0.30, 0.30, MemberRole.Column, 3), forces).Single().Checks.Single(c => c.Id == "FLEXO_COMPRESSAO");
         double Get(string n) => k.Trail.Symbols.Single(x => x.Name == n).Value;
         Assert.Equal(3.6, Get("As"), 9);
         Assert.Equal(Get("η"), k.Utilization, 12);
-        // Barras no lugar do detalhamento: cobrimento + estribo φ 5 + φ 10/2.
-        var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.005 + 0.005;
-        Assert.Equal(8 * Math.PI * 0.010 * 0.010 / 4 * 1e4, Get("As,adot"), 9);
-        var (x, y, a) = (0.15 - edge, 0.15 - edge, Math.PI * 0.010 * 0.010 / 4);
-        var section = new RectangularColumnSection(0.30, 0.30, [new(-x, -y, a), new(x, -y, a), new(x, y, a), new(-x, y, a),
-            new(0, -y, a), new(0, y, a), new(-x, 0, a), new(x, 0, a)], new ConcreteDesignParameters(30));
+        // Barras no lugar do detalhamento: cobrimento + estribo φ 5 + φ 12,5/2.
+        var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.005 + 0.00625;
+        Assert.Equal(4 * Math.PI * 0.0125 * 0.0125 / 4 * 1e4, Get("As,adot"), 9);
+        var (x, y, a) = (0.15 - edge, 0.15 - edge, Math.PI * 0.0125 * 0.0125 / 4);
+        var section = new RectangularColumnSection(0.30, 0.30, [new(-x, -y, a), new(x, -y, a), new(x, y, a), new(-x, y, a)], new ConcreteDesignParameters(30));
         // λ = 34,6 ≤ λ1: sem 2ª ordem. Oblíqua com os momentos da análise (10; 0) e a envoltória mínima de 15.3.2, elipse
         // com 300·(0,015 + 0,03·0,30) = 7,2 em cada direção.
         var expected = Ellipse(7.2, 7.2).Select(p => section.Utilization(300, p.Y, p.Z)).Append(section.Utilization(300, 10, 0)).Max();

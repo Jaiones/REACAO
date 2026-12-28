@@ -226,23 +226,25 @@ public sealed class BarPreferenceTests
     }
 
     [Theory]
-    [InlineData(null, 10, 0.016)]
-    [InlineData("true", 14, 0.0125)]
-    public void Column_takes_the_fewest_bars_or_the_least_steel_and_the_sheet_shows_them(string? least, int count, double phi)
+    [InlineData(0.20, 0.40, 500, null, 4, 0.0125)]
+    [InlineData(0.20, 0.40, 500, "true", 6, 0.010)]
+    [InlineData(0.40, 1.00, 1000, null, 14, 0.0125)]
+    public void Column_takes_the_fewest_bars_near_the_least_steel_and_the_sheet_shows_them(double b, double h, double nd, string? least, int count, double phi)
     {
-        // Pilar 40 × 100 com Nd = 1000 kN: As,mín = 0,4 % · 4000 = 16 cm² (17.3.5.3.1). Com 8 barras os eixos passariam de
-        // 40 cm na face de 1 m (18.4.2.2), então o mínimo é 10: 10 φ 16 = 20,1 cm²; a menor área é 14 φ 12,5 = 17,2 cm².
+        // NBR 6118:2023, As,mín = 0,4 % de Ac (17.3.5.3.1). 20 × 40: 3,2 cm²; 6 φ 10 = 4,71 é a menor área que atende e
+        // 4 φ 12,5 = 4,91 passa 4 %, com duas barras a menos. 40 × 100: 16 cm²; o espaçamento pede 10 barras (18.4.2.2), e
+        // 10 φ 16 = 20,1 passa 17 % de 14 φ 12,5 = 17,2: fica a mais leve.
         var m = new StructuralModel();
         m.SetDesignCriterion(new DesignCriterion("Concreto, pilar", MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = MemberRole.Column })
         {
             Options = least is null ? [] : new Dictionary<string, string> { [ConcreteCriteriaKeys.ColumnLeastSteel] = least },
         });
-        m.AddMember(new Member(1, m.AddNode(1, 0, 0, 0), m.AddNode(2, 0, 0, 3), new RectangleSection(0.40, 1.00).ToCoreSection(),
+        m.AddMember(new Member(1, m.AddNode(1, 0, 0, 0), m.AddNode(2, 0, 0, 3), new RectangleSection(b, h).ToCoreSection(),
             Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial())
         {
             Design = new MemberDesign { Role = MemberRole.Column }, Criterion = new CriterionLink("Concreto, pilar"),
         });
-        var forces = new Forces([new(0, -1000, 0, 0, 0, 0, 0), new(3, -1000, 0, 0, 0, 0, 0)]);
+        var forces = new Forces([new(0, -nd, 0, 0, 0, 0, 0), new(3, -nd, 0, 0, 0, 0, 0)]);
         var detail = ConcreteMemberDesigner.DetailColumn(m, 1, forces)!;
         Assert.Equal((count, phi), (detail.Bars.Count, detail.Bars.Diameter));
         Assert.True(detail.Ok, string.Join(", ", detail.Checks.Where(c => !c.Ok).Select(c => c.Id)));
@@ -252,13 +254,13 @@ public sealed class BarPreferenceTests
     }
 
     // Nd = 500 kN: governa As,mín = 0,4 % de Ac (17.3.5.3.1). 20 × 40: 3,2 cm² (4 φ 10 = 3,14 não chega). D = 40: 5,03 cm²,
-    // com 6 barras no mínimo (18.4.2.2; 6 φ 10 = 4,71 não chega).
+    // com 6 barras no mínimo (18.4.2.2; 6 φ 10 = 4,71 não chega, e 8 φ 10 = 6,28 pesa menos que 6 φ 12,5 = 7,36).
     [Theory]
-    [InlineData(false, null, 8, 0.010)]
+    [InlineData(false, null, 4, 0.0125)]
     [InlineData(false, "4", 4, 0.0125)]
     [InlineData(false, "5", 6, 0.010)]
     [InlineData(true, null, 8, 0.010)]
-    [InlineData(true, "4", 6, 0.0125)]
+    [InlineData(true, "4", 8, 0.010)]
     public void Column_starts_from_the_minimum_number_of_bars(bool circle, string? least, int count, double phi)
     {
         var detail = ColumnDetail(circle ? new CircleSection(0.40).ToCoreSection() : new RectangleSection(0.20, 0.40).ToCoreSection(),

@@ -74,7 +74,7 @@ public sealed partial class ConcreteMemberDesigner
     /// excentricidade total (2ª ordem incluída) de cada combinação última, e governa a mais carregada.
     /// </summary>
     private static (MemberCheck? Check, CriteriaIssue? Note) ColumnFireCheck(StructuralModel model, Member m, double b, double h, double ac, double le,
-        IReadOnlyList<(string Combination, double Nd, double Md1, double My, double Mz)> demands, Func<double, double, double, double> utilization, double steel, ConcreteCriteria criteria, int minutes, bool circle, double above)
+        IReadOnlyList<(string Combination, double Nd, double Md1, double My, double Mz)> demands, Func<double, double, double, double> utilization, double steel, ConcreteCriteria criteria, int minutes, bool circle, Detailing.AdoptedBars? chosen)
     {
         if (demands.Where(d => d.Nd > 0).ToList() is not { Count: > 0 } loaded || demands.Any(d => d.Nd <= 0))
             return (null, FirePending(minutes, "pilar com tração em alguma combinação última"));
@@ -97,7 +97,7 @@ public sealed partial class ConcreteMemberDesigner
 
         var saved = model.Reinforcements.FirstOrDefault(r => r.Member == m.Id);
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
-        var bars = saved?.Longitudinal is { } set ? new Detailing.AdoptedBars(set.Count, set.Diameter) : AutoColumnBars(b, h, circle, steel, criteria, above);
+        var bars = saved?.Longitudinal is { } set ? new Detailing.AdoptedBars(set.Count, set.Diameter) : chosen;
         if (bars is null || scale <= 0)
             return (null, FirePending(minutes, "sem barras que atendam à situação normal"));
         var c1 = cover + (saved?.Stirrups?.Diameter ?? criteria.StirrupDiameter) + bars.Diameter / 2;

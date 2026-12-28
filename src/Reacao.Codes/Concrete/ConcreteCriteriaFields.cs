@@ -105,10 +105,10 @@ public static class ConcreteCriteriaKeys
     /// <summary>"true" = barras automáticas da viga em menor número, mais grossas; ausente = a menor área de aço. As camadas do critério vêm antes.</summary>
     public const string BeamFewestBars = "concrete.beam.fewestBars";
 
-    /// <summary>"true": o pilar automático sai com a menor área de aço que atende, em vez do menor número de barras.</summary>
+    /// <summary>"true": o pilar automático sai com a menor área de aço que atende; ausente = o menor número de barras até 10 % acima dela.</summary>
     public const string ColumnLeastSteel = "concrete.column.leastSteel";
 
-    /// <summary>Menor número de barras do pilar automático, par de 4 a 40 (o circular leva ao menos 6, 18.4.2.2); ausente = 8.</summary>
+    /// <summary>Menor número de barras do pilar automático, par de 4 a 40 (o circular leva ao menos 6, 18.4.2.2); ausente = 4, ou 6 com o TRRF definido.</summary>
     public const string ColumnMinBars = "concrete.column.minBars";
 
     /// <summary>"true": as barras de fora dos cantos vão só nas duas faces maiores do pilar retangular; ausente = divididas pelos lados.</summary>

@@ -107,9 +107,9 @@ public sealed class HandCheckedBuildingTests
         Assert.Equal(16.8, Sym(column, "Md,tot,z"), 9);
         Assert.Equal(Math.Max(0.15 * 700 / Fyd, 0.004 * 0.09) * 1e4, Sym(column, "As"), 9);
         // Envoltória mínima de 15.3.2 (Figura 15.2): governa a flexão composta normal com 16,8 kN·m numa direção. O η usa as
-        // barras adotadas para os 3,60 cm², 8 φ 10 = 6,28 cm² (18.4.2.1): 0,368 (com os 3,60 cm² justos dava 0,391).
-        Assert.Equal(6.283, Sym(column, "As,adot"), 0.001);
-        Assert.InRange(Sym(column, "η"), 0.368 * 0.98, 0.368 * 1.02);
+        // barras adotadas para os 3,60 cm², 4 φ 12,5 = 4,91 cm² (18.4.2.1 e 18.4.2.2): 0,379, o de 700/(0,85·fcd·Ac + As·420 MPa), com o aço a εc2 = 2 ‰.
+        Assert.Equal(4.909, Sym(column, "As,adot"), 0.001);
+        Assert.InRange(Sym(column, "η"), 0.379 * 0.98, 0.379 * 1.02);
 
         // Sapata (C25): W = 1,6²·0,45·25 = 28,8 kN; σ = (500 + 28,8)/2,56 = 206,6 kPa ≤ 300 (serviço). ELU: d = 39 cm,
         // τSd = 700·(1 − 0,09/2,56)/(4·0,30·0,39) = 1443 kPa contra τRd2 = 0,27·(1 − 25/250)·25/1,4 = 4339 kPa

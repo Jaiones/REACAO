@@ -609,7 +609,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     /// <summary>Camadas de cada posição (1 junto à face), das barras que vão ao Revit.</summary>
     [ObservableProperty] private IReadOnlyDictionary<string, IReadOnlyList<int>>? _barLayers;
 
-    /// <summary>Pilar: seção e barras para o desenho (8 barras iguais da verificação), sem edição por enquanto.</summary>
+    /// <summary>Pilar: seção e barras para o desenho (as barras do detalhamento).</summary>
     [ObservableProperty] private (double B, double H, double Cover, int Count, double Diameter, bool Circle, IReadOnlyList<(double Y, double Z)> Positions)? _columnSection;
 
     public ObservableCollection<DetailingRow> Checks { get; } = [];
@@ -664,7 +664,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         }
 
         // Espaçamento digitado em cm: Mm leu como mm, ×10 passa a m.
-        var stirrups = new StirrupSet(dt, st * 10);
+        var typed = (StirrupDiameter, StirrupSpacing) != _shownStirrups;
+        var stirrups = typed ? new StirrupSet(dt, st * 10, Detail?.Stirrups.Legs ?? 2) : ReinforcementEdits.Of(_document, item.Id)?.Stirrups;
         MemberReinforcement value;
         if (item.IsColumn)
             value = new MemberReinforcement(item.Id) { Longitudinal = new BarSet(nb, db), Stirrups = stirrups };
@@ -687,10 +688,35 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             return;
         }
 
-        _run(ReinforcementEdits.Set(value));
+        _run(ReinforcementEdits.Set(typed ? value : FollowBars(value, item.IsColumn)));
         Recalculate(useEdited: true);
         if (ElementMessage.Length == 0)
             ElementMessage = _l["concreteModule.bars.saved"];
+    }
+
+    // Estribo como a tela mostrou por último: igual nas caixas, a pessoa não o editou.
+    private (string Diameter, string Spacing) _shownStirrups;
+
+    // O estribo gravado que a pessoa não editou não pode reprovar só porque a longitudinal mudou (12φ de 18.4.3, por exemplo):
+    // nesse caso volta à escolha automática, que acompanha as barras.
+    private MemberReinforcement FollowBars(MemberReinforcement value, bool column)
+    {
+        var set = _results();
+        if (value.Stirrups is null || !set.HasResults)
+            return value;
+        var (model, forces) = (ModelBridge.ToModel(_document), new ResultDesignForces(set));
+        var others = model.Reinforcements.Where(r => r.Member != value.Member).ToList();
+        HashSet<string> Failing(MemberReinforcement r)
+        {
+            model.Reinforcements = [.. others, r];
+            var stirrups = r.Stirrups is { } s ? new AdoptedStirrups(s.Diameter, s.Spacing, s.Legs) : null;
+            var checks = column ? ConcreteMemberDesigner.DetailColumn(model, r.Member, forces, Adopted(r.Longitudinal), stirrups)?.Checks
+                : ConcreteMemberDesigner.DetailBeam(model, r.Member, forces, Adopted(r.Bottom), Adopted(r.Top), stirrups)?.Result.Checks;
+            return [.. (checks ?? []).Where(c => !c.Ok).Select(c => c.Id)];
+        }
+
+        var automatic = value with { Stirrups = null };
+        return Failing(value) is { Count: > 0 } kept && kept.Except(Failing(automatic)).Any() ? automatic : value;
     }
 
     /// <summary>Apaga do arquivo as armaduras da barra e volta à escolha do programa.</summary>
@@ -754,6 +780,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         TopDiameter = detail.Top is { } t ? Num(t.Diameter * 1000, "0.#") : "";
         StirrupDiameter = Num(detail.Stirrups.Diameter * 1000, "0.#");
         StirrupSpacing = Num(detail.Stirrups.Spacing * 100, "0.#");
+        _shownStirrups = (StirrupDiameter, StirrupSpacing);
         ForcesText = _l.Format("concreteModule.forces.beam", Num(detail.Envelope.Max(p => p.MPositive)), Num(detail.Envelope.Min(p => p.MNegative)),
             Num(detail.Envelope.Max(p => Math.Abs(p.V))), Num(detail.Result.Shift * 100, "0.#"));
         foreach (var c in detail.Result.Checks)
@@ -820,6 +847,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         TopCount = TopDiameter = "";
         StirrupDiameter = Num(stirrups.Diameter * 1000, "0.#");
         StirrupSpacing = Num(stirrups.Spacing * 100, "0.#");
+        _shownStirrups = (StirrupDiameter, StirrupSpacing);
         StirrupText = _l.Format("concreteModule.column.bars", bars.ToString(), Num(detail.RequiredArea * 1e4), stirrups.ToString());
         ShowInteraction(model, id, detail, saved?.Longitudinal is not null);
         ColumnSection = (detail.Width, detail.Height, detail.Cover, bars.Count, bars.Diameter, detail.Circle, detail.Positions);

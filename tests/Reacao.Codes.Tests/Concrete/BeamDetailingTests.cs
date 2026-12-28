@@ -1269,6 +1269,34 @@ public class ConcreteBeamDetailTests
     }
 
     [Theory]
+    [InlineData(0.20, 4, 0.0125)]
+    [InlineData(0.25, 4, 0.010)]
+    [InlineData(0.25, 8, 0.010)]
+    public void Equal_bars_of_one_mark_have_one_length(double side, int count, double phi)
+    {
+        // Viga de 12 × 35 e 1,90 m entre dois pilares, 2 φ 8 em cima e embaixo: o gancho de uma das barras recuava 3 cm em cada
+        // ponta para passar das barras do pilar e a gêmea não, e a lista saía com duas linhas da mesma marca (212 e 218 cm).
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        void Add(int id, int a, int b, double breadth, double height, Reacao.Core.Model.MemberRole role) => m.AddMember(new(id, m.GetNode(a), m.GetNode(b),
+            Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(breadth, height)), concrete) { Design = new() { Role = role } });
+        foreach (var i in new[] { 0, 1 })
+        {
+            m.AddNode(1 + i, 1.9 * i, 0, 0);
+            m.AddNode(11 + i, 1.9 * i, 0, 3);
+            Add(10 + i, 1 + i, 11 + i, side, side, Reacao.Core.Model.MemberRole.Column);
+        }
+
+        Add(1, 11, 12, 0.12, 0.35, Reacao.Core.Model.MemberRole.Beam);
+        m.Reinforcements = [new(1) { Bottom = new(2, 0.008), Top = new(2, 0.008) }, .. new[] { 10, 11 }.Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Longitudinal = new(count, phi) })];
+        var forces = new SpanForces((id, x) => id < 10 ? (9.5 - 10 * x, -3 + 9.5 * x - 5 * x * x) : (0, 0), id => id < 10 ? 1.9 : 3);
+
+        var bars = ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars.Where(b => b.Kind == RebarKind.Longitudinal).ToList();
+        Assert.All(bars.GroupBy(b => b.Mark), g => Assert.Single(g.Select(b => Math.Round(b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum(), 3)).Distinct()));
+        Assert.Empty(ConcreteMemberDesigner.SpacingIssues(m, forces));
+    }
+
+    [Theory]
     [InlineData(2, 0.12, 1, 0.020)] // A de φ 12,5 vira uma só com a de φ 20 do vão vizinho.
     [InlineData(4, 0.40, 2, 0.0063)] // Grampos de ancoragem e estribos de dentro na mesma viga.
     public void One_mark_stands_for_one_kind_of_bar_and_one_diameter(int legs, double width, int beam, double renamed)

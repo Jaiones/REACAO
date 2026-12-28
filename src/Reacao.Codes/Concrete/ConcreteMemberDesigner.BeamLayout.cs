@@ -220,6 +220,7 @@ public sealed partial class ConcreteMemberDesigner
         Untangle(result, [], 60);
         for (var seed = 1; seed <= 6 && result.Any(r => result.Any(o => Squeezed(r, o))); seed++)
             Untangle(result, [], 60, heat: 50, seed);
+        Even(result);
 
         return ids.ToDictionary(id => id, id => result.Where(r => r.Bar.Member.Id == id).Select(r => r.Bar).ToList());
 
@@ -279,6 +280,52 @@ public sealed partial class ConcreteMemberDesigner
             return new RunBar(bar, a.Y0, a.Side, a.Z0, a.Up, a.Origin, a.Along);
         }
 
+        List<(RunBar Run, double Y, double Depth, int Layer, double From, double To)> Snapshot(IEnumerable<RunBar> bars) =>
+            [.. bars.Select(r => (r, r.Bar.Y, r.Bar.Depth, r.Bar.Layer, r.Bar.RetreatFrom, r.Bar.RetreatTo))];
+        static void Restore(List<(RunBar Run, double Y, double Depth, int Layer, double From, double To)> state)
+        {
+            foreach (var (bar, y, depth, layer, from, to) in state)
+            {
+                (bar.Bar.Y, bar.Bar.Depth, bar.Bar.Layer) = (y, depth, layer);
+                bar.Retreat(from, to);
+            }
+        }
+
+        // A mesma barra com o mesmo recuo: a busca recua só a que bate no pilar, e a gêmea saía 6 cm maior, com outro comprimento na lista. Fica como
+        // estava onde igualar aperta ou cruza alguma barra.
+        void Even(List<RunBar> all)
+        {
+            double Worth() => all.Sum(r => Cost(r, r.Bar.Y, r.Bar.Depth, all) - 100 * (r.Bar.RetreatFrom + r.Bar.RetreatTo));
+            foreach (var twins in all.GroupBy(r => (r.Bar.Member, r.Bar.Mark, r.Bar.Phi, r.Bar.HookFrom, r.Bar.HookTo,
+                         Math.Round(r.Bar.From - r.Bar.RetreatFrom, 3), Math.Round(r.Bar.To + r.Bar.RetreatTo, 3))).Select(g => g.ToList()).ToList())
+            {
+                if (twins.All(r => Math.Abs(r.Bar.RetreatFrom - twins[0].Bar.RetreatFrom) < 1e-4 && Math.Abs(r.Bar.RetreatTo - twins[0].Bar.RetreatTo) < 1e-4))
+                    continue;
+                var limit = Worth() + 5;
+                var before = Snapshot(twins);
+                var most = (From: twins.Min(r => r.Bar.SlackFrom.Limit), To: twins.Min(r => r.Bar.SlackTo.Limit));
+                double[] Tries(Func<RunBar, double> retreat, double top) => [.. twins.Select(retreat).Append(0).Where(d => d <= top + 1e-9).DistinctBy(d => Math.Round(d, 4)).Order()];
+                (double Cost, List<(RunBar, double, double, int, double, double)> State)? best = null;
+                foreach (var from in Tries(r => r.Bar.RetreatFrom, most.From))
+                foreach (var to in Tries(r => r.Bar.RetreatTo, most.To))
+                {
+                    Restore(before);
+                    foreach (var r in twins)
+                    {
+                        var tried = r.Retreats;
+                        r.Retreats = [(from, to)];
+                        Place(r, all);
+                        r.Retreats = tried;
+                    }
+
+                    if (Worth() is var cost && cost <= limit && (best is null || cost < best.Value.Cost - 1e-9))
+                        best = (cost, Snapshot(twins));
+                }
+
+                Restore(best?.State ?? before);
+            }
+        }
+
         // Refaz as que ficaram juntas demais: tira uma delas e algumas das vizinhas, recoloca em outra ordem e só aceita o que
         // não piora o total; com heat, aceita às vezes piorar (na proporção dele) para sair de um beco, e devolve o melhor que viu.
         // Semente fixa: o mesmo projeto dá sempre as mesmas barras.
@@ -287,17 +334,6 @@ public sealed partial class ConcreteMemberDesigner
         {
             List<RunBar> all = [.. placed, .. done];
             var (random, costs, stuck) = (new Random(seed), placed.Select(r => Cost(r, r.Bar.Y, r.Bar.Depth, all)).ToList(), 0);
-            List<(RunBar Run, double Y, double Depth, int Layer, double From, double To)> Snapshot(IEnumerable<RunBar> bars) =>
-                [.. bars.Select(r => (r, r.Bar.Y, r.Bar.Depth, r.Bar.Layer, r.Bar.RetreatFrom, r.Bar.RetreatTo))];
-            static void Restore(List<(RunBar Run, double Y, double Depth, int Layer, double From, double To)> state)
-            {
-                foreach (var (bar, y, depth, layer, from, to) in state)
-                {
-                    (bar.Bar.Y, bar.Bar.Depth, bar.Bar.Layer) = (y, depth, layer);
-                    bar.Retreat(from, to);
-                }
-            }
-
             var best = (Cost: costs.Sum(), State: Snapshot(placed));
             for (; stuck < patience; stuck++)
             {
