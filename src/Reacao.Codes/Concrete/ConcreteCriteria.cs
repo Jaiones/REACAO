@@ -36,6 +36,15 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Biela junto à estaca do bloco com a área no nível da armadura (<see cref="ConcreteCriteriaKeys.PileStrutSpread"/>).</summary>
     public bool PileStrutSpread { get; init; }
 
+    /// <summary>Menor lado da sapata isolada, m (<see cref="ConcreteCriteriaKeys.FootingMinSide"/>); 0 = só a norma.</summary>
+    public double FootingMinSide { get; init; }
+
+    /// <summary>Menor altura da sapata isolada, m (<see cref="ConcreteCriteriaKeys.FootingMinHeight"/>); 0 = a do cálculo.</summary>
+    public double FootingMinHeight { get; init; }
+
+    /// <summary>Múltiplo dos lados da sapata isolada, m (<see cref="ConcreteCriteriaKeys.FootingSideStep"/>); 0 = sem múltiplo.</summary>
+    public double FootingSideStep { get; init; }
+
     /// <summary>TRRF em minutos (<see cref="ConcreteCriteriaKeys.FireMinutes"/>); nulo = incêndio não verificado.</summary>
     public int? FireMinutes { get; init; }
 
@@ -293,6 +302,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
         {
             StockLength = Within(ConcreteCriteriaKeys.StockLength, 6, 15, c.StockLength),
             StirrupTwoLegWidth = options.ContainsKey(ConcreteCriteriaKeys.StirrupTwoLegWidth) ? Within(ConcreteCriteriaKeys.StirrupTwoLegWidth, 0.15, 2, 0) : null,
+            FootingMinSide = Within(ConcreteCriteriaKeys.FootingMinSide, 0.6, 3, 0),
+            FootingMinHeight = Within(ConcreteCriteriaKeys.FootingMinHeight, 0.2, 2, 0),
+            FootingSideStep = Within(ConcreteCriteriaKeys.FootingSideStep, 0, 0.5, 0),
             BarLengthStep = Within(ConcreteCriteriaKeys.BarLengthStep, 0, 0.5, 0),
             SplitNegatives = options.ContainsKey(ConcreteCriteriaKeys.SplitNegatives) ? Within(ConcreteCriteriaKeys.SplitNegatives, 0.1, 10, 0) : null,
             ColumnLeastSteel = options.TryGetValue(ConcreteCriteriaKeys.ColumnLeastSteel, out var ls) && ls == "true",

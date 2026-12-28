@@ -206,6 +206,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _splitNegatives = "";
     [ObservableProperty] private bool _fullBottomBars;
     [ObservableProperty] private bool _columnLeastSteel;
+    [ObservableProperty] private string _footingMinSide = "";
+    [ObservableProperty] private string _footingMinHeight = "";
+    [ObservableProperty] private string _footingSideStep = "";
     [ObservableProperty] private string _slabNegativeReach = "";
     [ObservableProperty] private string _slabEdgeReach = "";
     [ObservableProperty] private bool _slabBottomHooks;
@@ -281,6 +284,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         string Cm(string key, bool? columns = null) => Mm(columns is { } c ? ByRole(key, c) : V(key)) is { Length: > 0 } mm
             ? (double.Parse(mm, CultureInfo.CurrentCulture) / 10).ToString("0.##", CultureInfo.CurrentCulture) : "";
         (StirrupStep, ColumnStirrupStep, SlabStep) = (Cm(ConcreteCriteriaKeys.StirrupSpacingStep, false), Cm(ConcreteCriteriaKeys.StirrupSpacingStep, true), Cm(ConcreteCriteriaKeys.SlabSpacingStep));
+        (FootingMinSide, FootingMinHeight, FootingSideStep) = (Cm(ConcreteCriteriaKeys.FootingMinSide), Cm(ConcreteCriteriaKeys.FootingMinHeight), Cm(ConcreteCriteriaKeys.FootingSideStep));
         TwoLegWidth = Cm(ConcreteCriteriaKeys.StirrupTwoLegWidth, false);
         (StirrupMin, SlabMin) = (Cm(ConcreteCriteriaKeys.StirrupMinSpacing, false), Cm(ConcreteCriteriaKeys.SlabMinSpacing));
         (StirrupMax, ColumnStirrupMax, SlabMax) = (Cm(ConcreteCriteriaKeys.StirrupMaxSpacing, false), Cm(ConcreteCriteriaKeys.StirrupMaxSpacing, true), Cm(ConcreteCriteriaKeys.SlabMaxSpacing));
@@ -394,6 +398,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.FireMinutes] = Text(Read(FireMinutes)),
             [ConcreteCriteriaKeys.WindSoilIncrease] = Text(Read(WindSoil)),
             [ConcreteCriteriaKeys.PileStrutSpread] = PileStrut ? "true" : null,
+            [ConcreteCriteriaKeys.FootingMinSide] = Text(Read(FootingMinSide, 0.01)),
+            [ConcreteCriteriaKeys.FootingMinHeight] = Text(Read(FootingMinHeight, 0.01)),
+            [ConcreteCriteriaKeys.FootingSideStep] = Text(Read(FootingSideStep, 0.01)),
             [ConcreteCriteriaKeys.FloorFrequency] = Text(Read(FloorFrequency)),
             [ConcreteCriteriaKeys.SlabCrackingMoment] = Text(Read(SlabCrackingMoment)),
             [ConcreteCriteriaKeys.SlabCamber] = SlabCamber ? "true" : null,
