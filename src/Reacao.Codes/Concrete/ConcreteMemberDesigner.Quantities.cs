@@ -13,6 +13,9 @@ namespace Reacao.Codes.Concrete;
 public sealed record ConcreteColumnDetail(double Width, double Height, double Cover, AdoptedBars Bars, AdoptedStirrups Stirrups,
     double RequiredArea, MemberCheck Check, IReadOnlyList<DetailingCheck> Checks, double Lap = 0, bool Circle = false, bool LongFaces = false)
 {
+    /// <summary>Armadura longitudinal que a torção usa das barras (m²); zero sem torção a verificar.</summary>
+    public double TorsionSteel { get; init; }
+
     /// <summary>Flexo-compressão e detalhamento atendem.</summary>
     public bool Ok => Check.Ok && Checks.All(c => c.Ok);
 }
@@ -168,7 +171,8 @@ public sealed partial class ConcreteMemberDesigner
                 return null;
         }
 
-        stirrups ??= ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing, criteria.ColumnLongFaces);
+        var leg = result.Checks.FirstOrDefault(c => c.Id == "TORCAO")?.Trail.Symbols.First(s => s.Name == "Aramo/s").Value / 1e4 ?? 0;
+        stirrups ??= ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing, criteria.ColumnLongFaces, leg);
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         try
         {
@@ -186,6 +190,8 @@ public sealed partial class ConcreteMemberDesigner
             if (up is not null && (circle || up.Detail.Circle) && double.IsFinite(up.Detail.RequiredArea))
                 checks = [.. checks, new DetailingCheck("ESPERA_LANCE_DE_CIMA", "As esperas cobrem a armadura que o lance de cima pede no pé",
                     "17.2.5 e 9.5.2.3", up.Detail.RequiredArea * 1e4, bars.Area * 1e4, "cm²", bars.Area >= up.Detail.RequiredArea - 1e-12)];
+            if (leg > 0 && Math.PI * stirrups.Diameter * stirrups.Diameter / 4 / stirrups.Spacing is var ram)
+                checks = [.. checks, new DetailingCheck("ESTRIBO_TORCAO", "Um ramo do estribo cobre a torção e metade da cortante", "17.7.2.3", leg * 1e4, ram * 1e4, "cm²/m", ram >= leg - 1e-12)];
             // Último lance sob vigas: as barras sobem até a face de cima delas e dobram para dentro (9.4.2.1, 9.4.2.5); a
             // ancoragem conta da face de baixo da viga mais funda, onde a seção do pilar ainda pede o aço todo.
             if (lap <= 0 && !circle && Fck(m.Material) is { } fckTop)
@@ -213,7 +219,8 @@ public sealed partial class ConcreteMemberDesigner
                     f.Kind == FoundationKind.PileCap ? "22.7.4.1.4 e 9.4.2.5" : "22.6.4.1.2 e 9.4.2.5", need, room, "m", room >= need - 1e-9)];
             }
 
-            return new ConcreteColumnDetail(b, h, cover, bars, stirrups, required, check, checks, lap, circle, criteria.ColumnLongFaces);
+            return new ConcreteColumnDetail(b, h, cover, bars, stirrups, required, check, checks, lap, circle, criteria.ColumnLongFaces)
+                { TorsionSteel = (result.Checks.FirstOrDefault(c => c.Id == "TORCAO")?.Trail.Symbols.First(s => s.Name == "Asl").Value ?? 0) / 1e4 };
         }
         catch (ArgumentException)
         {

@@ -236,7 +236,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             if (flange is not null)
                 notes.Add(new CriteriaIssue(CriteriaIssueKind.Error, "FLEXAO_OBLIQUA_VIGA", "A viga T ou L tem momento no plano de menor inércia: a flexão oblíqua só é verificada na seção retangular (barra não verificada)."));
             else
-                checks.Add(BeamOblique(b, h, edge, concrete, stations, BeamSteel(stations, 1, null, b, h, d, edge, concrete), BeamSteel(stations, -1, null, b, h, d, edge, concrete)));
+                checks.Add(SavedBeamDetail(model, m.Id, forces) is { Oblique: { } at } drawn
+                    ? ObliqueCheck((stations.FirstOrDefault(s => s.F == at.Worst) is { F: not null } same ? same : (stations[0].Combination, at.Worst), at.U), drawn.Bottom.Area, drawn.Top?.Area ?? 0)
+                    : BeamOblique(b, h, edge, concrete, stations, BeamSteel(stations, 1, null, b, h, d, edge, concrete), BeamSteel(stations, -1, null, b, h, d, edge, concrete)));
         }
         var tMax = stations.Max(s => Math.Abs(s.F.T));
         if (tMax > 1e-3)
@@ -394,10 +396,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     }
 
     /// <summary>
-    /// Flexão oblíqua da viga retangular (17.2.5 e 17.2.2): a seção com a armadura de flexão de cada face (a de baixo, do
-    /// My positivo, e a de cima, do negativo, já com a mínima) em três barras iguais por face, cantos e meio, contra (N, My,
-    /// Mz) de cada seção pelo diagrama parábola-retângulo integrado por fibras, a mesma conta do pilar. Sem as barras de
-    /// pele, a favor da segurança.
+    /// Flexão oblíqua da viga retangular (17.2.5 e 17.2.2) com a armadura calculada, para a viga que não detalha: a de flexão
+    /// de cada face (a de baixo, do My positivo, e a de cima, do negativo, já com a mínima) em três barras iguais por face,
+    /// cantos e meio, contra (N, My, Mz) de cada seção pelo diagrama parábola-retângulo integrado por fibras, a mesma conta
+    /// do pilar. Com detalhamento, valem as barras dele (<see cref="ObliqueSection"/>). Sem as barras de pele, a favor da segurança.
     /// </summary>
     private static MemberCheck BeamOblique(double b, double h, double edge, ConcreteDesignParameters concrete,
         List<(string Combination, SectionForces F)> stations, double bottom, double top)
@@ -406,7 +408,35 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var section = new RectangularColumnSection(b, h,
             [new(-x, -y, bottom / 3), new(0, -y, bottom / 3), new(x, -y, bottom / 3), new(-x, y, top / 3), new(0, y, top / 3), new(x, y, top / 3)], concrete);
         // Seção: compressão positiva, Mx positivo comprime a face de cima (o My positivo da viga, que traciona a de baixo).
-        var worst = stations.Select(s => (At: s, U: section.Utilization(-s.F.N, s.F.My, s.F.Mz))).MaxBy(t => t.U);
+        return ObliqueCheck(stations.Select(s => (At: s, U: section.Utilization(-s.F.N, s.F.My, s.F.Mz))).MaxBy(t => t.U), bottom, top);
+    }
+
+    /// <summary>
+    /// Seção da viga com as barras de cada face no lugar delas (camadas a partir da face, espalhadas na largura), menos a parte
+    /// de cada barra que a longitudinal da torção já ocupa (17.7.1.2).
+    /// </summary>
+    private static RectangularColumnSection ObliqueSection(double b, double h, double cover, double stirrup, double cross, double aggregate,
+        Detailing.AdoptedBars bottom, Detailing.AdoptedBars? top, Detailing.TorsionSteel torsion, ConcreteDesignParameters concrete, double vibrator = 0)
+    {
+        IEnumerable<ReinforcingBar> Face(Detailing.AdoptedBars bars, int side, double gap)
+        {
+            var pitch = Detailing.BeamDetailing.LayerPitch(bars.Diameter, aggregate);
+            var perLayer = Detailing.BeamDetailing.PerLayer(bars.Diameter, b, cover, stirrup, aggregate, gap);
+            var (x, edge) = (b / 2 - cover - stirrup - bars.Diameter / 2, cover + stirrup + bars.Diameter / 2 + cross);
+            var area = Math.Max(bars.Area - torsion.Face, 1e-9) / bars.Count;
+            return Enumerable.Range(0, bars.Count).Select(i =>
+            {
+                var (layer, at) = (i / perLayer, i % perLayer);
+                var n = Math.Min(perLayer, bars.Count - layer * perLayer);
+                return new ReinforcingBar(-x + Detailing.BarChoice.Place(at, n, 2 * x, bars.Diameter, gap), side * (h / 2 - edge - layer * pitch), area);
+            });
+        }
+
+        return new RectangularColumnSection(b, h, [.. Face(bottom, -1, 0), .. top is null ? [] : Face(top, 1, vibrator)], concrete);
+    }
+
+    private static MemberCheck ObliqueCheck(((string Combination, SectionForces F) At, double U) worst, double bottom, double top)
+    {
         return new MemberCheck("FLEXAO_OBLIQUA_VIGA", "Flexão oblíqua", Norm with { Item = "17.2.5 e 17.2.2" }, worst.At.Combination, worst.At.F.X, worst.U,
             Step("FLEXAO_OBLIQUA_VIGA", "Momentos nos dois planos com a armadura das faces", "Md ≤ MRd na mesma direção", worst.U,
                 Sym("My,d", worst.At.F.My, "kN·m", "momento no plano de maior inércia"), Sym("Mz,d", worst.At.F.Mz, "kN·m", "momento no plano de menor inércia"),
@@ -830,8 +860,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     }
 
     /// <summary>
-    /// Apoio indireto (18.3.6): viga que termina num nó da viga <paramref name="m"/> onde não há apoio nem pilar e por
-    /// onde <paramref name="m"/> continua. A reação de cálculo Rd da viga apoiada sobe pela de apoio em estribos de
+    /// Apoio indireto (18.3.6): viga que se apoia na viga <paramref name="m"/> num nó sem apoio nem pilar. Quem apoia quem
+    /// sai do sentido da força, e não de quem continua no nó: a ponta de um balanço carrega a viga que passa por ela. A
+    /// reação de cálculo Rd da viga apoiada sobe pela de apoio em estribos de
     /// suspensão: As,susp = Rd·(h1/h2)/fyd com h1 ≤ h2 (faces de cima no mesmo nível) e Rd/fyd com h1 &gt; h2 (Leonhardt e
     /// Mönnig, Construções de Concreto, v. 3, Interciência, 1978; Celestino e Horowitz, Rev. IBRACON Estrut. Mater.,
     /// v. 16, n. 1, 2023, eq. 3 e 4). Sai como aviso com a área, a somar aos estribos da cortante junto ao apoio. Com
@@ -854,25 +885,30 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             if (here.Any(o => IsRole(model, o, MemberRole.Column)))
                 continue;
             var dir = Along(m, n);
-            // A viga de apoio passa pelo nó: outra barra dela segue do outro lado, na mesma linha.
-            if (!here.Any(o => IsRole(model, o, MemberRole.Beam) && Vector3.Dot(Along(o, n), dir) < -0.98))
-                continue;
+            var passes = here.Any(o => IsRole(model, o, MemberRole.Beam) && Vector3.Dot(Along(o, n), dir) < -0.98);
             // Só a barra de id menor da viga de apoio avisa, para o mesmo apoio não sair duas vezes.
             if (here.Any(o => o.Id < m.Id && IsRole(model, o, MemberRole.Beam) && Vector3.Dot(Along(o, n), dir) < -0.98))
                 continue;
-            foreach (var k in here.Where(o => IsRole(model, o, MemberRole.Beam) && Math.Abs(Vector3.Dot(Along(o, n), dir)) < 0.5))
+            var across = here.Where(o => IsRole(model, o, MemberRole.Beam) && Math.Abs(Vector3.Dot(Along(o, n), dir)) < 0.5).ToList();
+            while (across.Count > 0)
             {
-                var x = k.Start.Id == n.Id ? 0 : k.Length;
-                var (rd, combo) = ultimate.Select(c => (Math.Abs(forces.ForcesAt(k.Id, c, x)?.Vz ?? 0), c)).DefaultIfEmpty((0, "")).MaxBy(t => t.Item1);
+                // A linha da outra viga no nó: uma barra se ela acaba aqui, duas se passa.
+                var k = across.MinBy(o => o.Id)!;
+                var line = across.Where(o => Math.Abs(Vector3.Dot(Along(o, n), Along(k, n))) > 0.98).ToList();
+                across.RemoveAll(line.Contains);
+                // Força de m para cima na outra viga: a cortante no início da barra e o oposto dela no fim. Negativa, é m que se apoia.
+                double Up(string c) => line.Sum(o => (o.Start.Id == n.Id ? 1 : -1) * (forces.ForcesAt(o.Id, c, o.Start.Id == n.Id ? 0 : o.Length)?.Vz ?? 0));
+                var (rd, combo) = ultimate.Select(c => (Up(c), c)).DefaultIfEmpty((0, "")).MaxBy(t => t.Item1);
                 if (rd < 1e-3 || k.Section.Bounds is not { } kb)
                     continue;
                 var h1 = kb.ZMax - kb.ZMin;
+                var who = line.Count == 1 ? $"A barra {k.Id} apoia-se" : $"As barras {string.Join(" e ", line.Select(o => o.Id).Order())} apoiam-se";
                 var factor = h1 <= h2 ? h1 / h2 : 1;
                 var area = rd * factor / (500_000 / 1.15);
                 var pt = CultureInfo.GetCultureInfo("pt-BR");
                 if (saved is { } st && double.IsFinite(shearNeed))
                 {
-                    var zone = (k.Section.Bounds is { } sb ? sb.YMax - sb.YMin : 0) + h1;
+                    var zone = (kb.YMax - kb.YMin + h1) * (passes ? 1 : 0.5); // na ponta de m só há viga de um lado do nó
                     var spare = (st.Legs * Math.PI * st.Diameter * st.Diameter / 4 / st.Spacing - shearNeed) * zone;
                     var u = spare > 0 ? area / spare : double.PositiveInfinity;
                     checks.Add(new MemberCheck("ARMADURA_SUSPENSAO", $"Suspensão da barra {k.Id} (nó {n.Id})", Norm with { Item = "18.3.6" }, combo, m.Start.Id == n.Id ? 0 : m.Length, u,
@@ -883,7 +919,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     continue;
                 }
                 yield return new CriteriaIssue(CriteriaIssueKind.Note, "ARMADURA_SUSPENSAO",
-                    $"A barra {k.Id} apoia-se nesta viga no nó {n.Id} (apoio indireto, 18.3.6): Rd = {rd.ToString("0.0", pt)} kN, "
+                    $"{who} nesta viga no nó {n.Id} (apoio indireto, 18.3.6): Rd = {rd.ToString("0.0", pt)} kN, "
                     + $"As,susp = Rd·{(h1 <= h2 ? "h1/h2" : "1")}/fyd = {(area * 1e4).ToString("0.00", pt)} cm² em estribos de suspensão junto ao apoio, "
                     + "somados aos da cortante.");
             }
@@ -962,7 +998,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         MemberCheck? worst = null;
         double? worstSteel = null;
-        var demands = new List<(string Combination, double Nd, Func<double, (double Y, double Z)[]?> Moments)>();
+        var least = 0.0;
+        var demands = new List<(string Combination, double Nd, Func<double, IReadOnlyList<ReinforcingBar>?, (double Y, double Z)[]?> Moments)>();
         var notes = new List<CriteriaIssue>();
         foreach (var (axis, le, nodes) in new[] { ("y", leY, unbracedY), ("z", leZ, unbracedZ) })
             if (nodes is { Count: > 0 })
@@ -984,7 +1021,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var s = gammaN > 1 ? raw.Select(f => f with { N = gammaN * f.N, Vy = gammaN * f.Vy, Vz = gammaN * f.Vz, My = gammaN * f.My, Mz = gammaN * f.Mz }).ToList() : raw;
             var nd = -s.Min(f => f.N); // compressão positiva, a maior ao longo da barra
             var (myMax, mzMax) = (s.Max(f => Math.Abs(f.My)), s.Max(f => Math.Abs(f.Mz)));
-            Func<double, (double Y, double Z)[]?> moments;
+            Func<double, IReadOnlyList<ReinforcingBar>?, (double Y, double Z)[]?> moments;
             string method;
             try
             {
@@ -997,18 +1034,18 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                         // 15.3.2 e Figura 15.2: a oblíqua leva os momentos da análise (com 2ª ordem); o mínimo de 11.3.3.4.3,
                         // com 2ª ordem, entra pela envoltória mínima, elipse que passa pelas duas flexões compostas normais
                         // isoladas, conferida nelas e em mais três pontos por quadrante (22,5°, 45° e 67,5°).
-                        var real = (y(0)!.Value, z(0)!.Value);
-                        var minY = Direction(h, b, leY, lambdaY, nd, 0, 0, 0, 0, edge, concrete, circle)(0)!.Value;
-                        var minZ = Direction(b, h, leZ, lambdaZ, nd, 0, 0, 0, 0, edge, concrete, circle)(0)!.Value;
+                        var real = (y(0, null)!.Value, z(0, null)!.Value);
+                        var minY = Direction(h, b, leY, lambdaY, nd, 0, 0, 0, 0, edge, concrete, circle)(0, null)!.Value;
+                        var minZ = Direction(b, h, leZ, lambdaZ, nd, 0, 0, 0, 0, edge, concrete, circle)(0, null)!.Value;
                         var cases = new[] { 0.0, 22.5, 45, 67.5, 90 }.Select(deg => deg * Math.PI / 180)
                             .Select(t => (minY * Math.Cos(t), minZ * Math.Sin(t))).Prepend(real).ToArray();
-                        moments = _ => cases;
+                        moments = (_, _) => cases;
                     }
                     else
                     {
                         // shortcut: com λ > 90 os dois mínimos seguem juntos na oblíqua (a favor da segurança); separar como acima
                         // quando o método geral aceitar M1 abaixo do mínimo.
-                        moments = total => y(total) is { } my && z(total) is { } mz ? [(my, mz)] : null;
+                        moments = (total, bars) => y(total, bars) is { } my && z(total, bars?.Select(r => new ReinforcingBar(r.Y, r.X, r.Area)).ToList()) is { } mz ? [(my, mz)] : null;
                     }
                     method = Math.Max(lambdaY, lambdaZ) switch
                     {
@@ -1019,7 +1056,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 }
                 else
                 {
-                    moments = _ => [(myMax, mzMax)];
+                    moments = (_, _) => [(myMax, mzMax)];
                     method = "sem 2ª ordem (tração)";
                 }
             }
@@ -1030,6 +1067,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
             var asMin = nd > 0 ? ColumnDetailing.MinimumSteel(nd, ac) : 0.004 * ac;
             demands.Add((combination, nd, moments));
+            least = Math.Max(least, asMin);
             // Triagem com 8 e 24 direções (subconjuntos das 72): o polígono fica por dentro, então passar nela garante passar com 72.
             if (worstSteel is { } known && asMin <= known
                 && (Passes(b, h, edge, nd, moments, concrete, known, 8, circle) || Passes(b, h, edge, nd, moments, concrete, known, 24, circle)))
@@ -1040,7 +1078,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             if (worst is not null && !(u > worst.Utilization))
                 continue;
             worstSteel = reached ? asReq : null;
-            var final = reached && moments(asReq) is { } fc ? (Y: fc.Max(c => c.Y), Z: fc.Max(c => c.Z)) : ((double Y, double Z)?)null;
+            var final = reached && moments(asReq, null) is { } fc ? (Y: fc.Max(c => c.Y), Z: fc.Max(c => c.Z)) : ((double Y, double Z)?)null;
             worst = new MemberCheck("FLEXO_COMPRESSAO", "Flexo-compressão oblíqua", Norm with { Item = "17.2.5, 15.8.3 e 17.3.5.3" }, combination, 0, u,
                 Step("FLEXO_COMPRESSAO", "Armadura longitudinal (8 barras iguais)", "As ≤ 0,04·Ac e (Nd, Md,tot) dentro da resistência com As", u,
                     Sym("Nd", nd, "kN", "compressão de cálculo"),
@@ -1064,53 +1102,86 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // aproveitamento saía 1,00 sempre que ela passava da mínima, e o pilar parecia no limite (frente de testes, 26/12).
         // As barras entram no lugar do detalhamento (cobrimento + estribo + φ/2, contagem e φ adotados): as 8 barras a 1,5 cm
         // do cobrimento do dimensionamento passavam até uns 5 % a favor com φ 25 (pilar 47 do prédio de Paiva, 27/12).
-        // Barras gravadas valem como estão; as automáticas sobem até passar.
-        var above = SteelAbove(model, m, forces);
-        (double Area, RectangularColumnSection Section)? adoptedBars = null;
-        if (worstSteel is { } needed && needed <= 0.04 * ac * (1 + 1e-9))
+        // Barras gravadas valem como estão; as automáticas sobem até passar. Acima de 4 % de Ac com as 8 barras do cálculo, a
+        // seção com as gravadas, ou com mais barras e mais finas, ainda pode passar: é testada, e só reprova se não passar.
+        // Torção (17.5.1 e 17.7): Asl sai das barras da flexo-compressão, repartida por igual no perímetro.
+        // shortcut: não reduz Asl na zona comprimida (17.7.1.3), a favor da segurança; reduzir se pilar bem comprimido pedir aço demais.
+        var (tMax, vyMax, vzMax) = (gammaN * ordered.SelectMany(c => c.S).Max(f => Math.Abs(f.T)), gammaN * ordered.SelectMany(c => c.S).Max(f => Math.Abs(f.Vy)), gammaN * ordered.SelectMany(c => c.S).Max(f => Math.Abs(f.Vz)));
+        var (sideB, sideH) = circle ? (b * Math.Sqrt(Math.PI) / 2, b * Math.Sqrt(Math.PI) / 2) : (b, h); // círculo: quadrado de mesma área, só para o limite
+        var threshold = BeamTorsion.Threshold(sideB, sideH, concrete);
+        var twisted = tMax > 1e-3 && (tMax > threshold || m.Length <= 2 * Math.Max(b, h));
+        (BeamTorsionResult Result, double Leg)? Twist(double t, double phiL)
         {
+            if (!twisted || circle) return null;
+            try
+            {
+                var r = BeamTorsion.Design(b, h, criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + t + phiL / 2, tMax, concrete);
+                // O ramo externo leva A90 e metade da cortante calculada da direção que mais pede (17.7.2.3).
+                return (r, r.A90PerS + Math.Max(BeamShear.ModelI(b, h - edge, vzMax, concrete).Required, BeamShear.ModelI(h, b - edge, vyMax, concrete).Required) / 2);
+            }
+            catch (ArgumentException) { return null; }
+        }
+
+        var twist = Twist(criteria.StirrupDiameter, 0.02);
+        var above = SteelAbove(model, m, forces);
+        (double Area, RectangularColumnSection Section, IReadOnlyList<ReinforcingBar> Bars)? adoptedBars = null;
+        var over = !(worstSteel <= 0.04 * ac * (1 + 1e-9));
+        {
+            var needed = over ? Math.Max(0.02 * ac, least) : worstSteel!.Value;
             var saved = model.Reinforcements.FirstOrDefault(r => r.Member == m.Id);
             var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
-            (double Area, RectangularColumnSection Section)? Placed(Detailing.AdoptedBars? bars)
+            (double Area, RectangularColumnSection Section, IReadOnlyList<ReinforcingBar> Bars, (BeamTorsionResult Result, double Leg)? Twist)? Placed(Detailing.AdoptedBars? bars)
             {
                 if (bars is null || bars.Area > 0.04 * ac * (1 + 1e-9)) return null;
-                var t = saved?.Stirrups?.Diameter
-                    ?? Detailing.ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing, criteria.ColumnLongFaces).Diameter;
+                double Hoop(double leg) => saved?.Stirrups?.Diameter
+                    ?? Detailing.ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing, criteria.ColumnLongFaces, leg).Diameter;
+                var t = Hoop(0);
+                if (Twist(t, bars.Diameter) is { } first) t = Hoop(first.Leg);
+                var own = Twist(t, bars.Diameter);
                 try
                 {
                     var positions = circle ? Detailing.ColumnDetailing.CircularPositions(b, cover, t, bars.Diameter, bars.Count)
                         : Detailing.ColumnDetailing.Positions(b, h, cover, t, bars.Diameter, bars.Count, criteria.ColumnLongFaces);
-                    ReinforcingBar[] placed = [.. positions.Select(p => new ReinforcingBar(p.Y - b / 2, p.Z - h / 2, bars.Area / bars.Count))];
-                    return (bars.Area, circle ? RectangularColumnSection.Circular(b, placed, concrete) : new RectangularColumnSection(b, h, placed, concrete));
+                    var each = Math.Max(bars.Area - (own?.Result.Asl ?? 0), 1e-9) / bars.Count;
+                    ReinforcingBar[] placed = [.. positions.Select(p => new ReinforcingBar(p.Y - b / 2, p.Z - h / 2, each))];
+                    return (bars.Area, circle ? RectangularColumnSection.Circular(b, placed, concrete) : new RectangularColumnSection(b, h, placed, concrete), placed, own);
                 }
                 catch (ArgumentException) { return null; }
             }
 
-            (string Combination, double U) Effort(double area, RectangularColumnSection section) => demands
-                .Select(d => (d.Combination, U: d.Moments(area) is { } mm ? mm.Max(c => section.Utilization(d.Nd, c.Y, c.Z)) : double.PositiveInfinity)).MaxBy(x => x.U);
+            (string Combination, double U) Effort(double area, RectangularColumnSection section, IReadOnlyList<ReinforcingBar>? bars) => demands
+                .Select(d => (d.Combination, U: d.Moments(area, bars) is { } mm ? mm.Max(c => section.Utilization(d.Nd, c.Y, c.Z)) : double.PositiveInfinity)).MaxBy(x => x.U);
 
             var fixedBars = saved?.Longitudinal is { } l ? new Detailing.AdoptedBars(l.Count, l.Diameter) : null;
             var current = Placed(fixedBars ?? AutoColumnBars(b, h, circle, needed, criteria, above));
-            var effort = current is { } c0 ? Effort(c0.Area, c0.Section) : default;
+            var effort = current is { } c0 ? Effort(c0.Area, c0.Section, c0.Bars) : default;
+            var grown = false;
             while (fixedBars is null && current is { } c1 && effort.U > 1 && Placed(AutoColumnBars(b, h, circle, c1.Area * (1 + 1e-6), criteria)) is { } next && next.Area > c1.Area)
-            {
-                (current, effort) = (next, Effort(next.Area, next.Section));
-                // O detalhamento escolhe as barras pela As: passa a ser a das barras que atendem no lugar delas.
-                worst.Trail.Symbols = [.. worst.Trail.Symbols.Select(x => x.Name == "As" ? Sym("As", next.Area * 1e4, "cm²", "armadura necessária com as barras no lugar delas") : x)];
-            }
+                (current, effort, grown) = (next, Effort(next.Area, next.Section, next.Bars), true);
 
-            adoptedBars = current;
-            var adopted = current?.Area ?? Math.Min(needed, 0.04 * ac);
-            if (current is null)
+            var fits = current is { } c2 && effort.U <= 1 && c2.Area >= least - 1e-12;
+            // Acima de 4 % sem barras que passem, fica o resultado do cálculo: As/As,máx.
+            if (!over || fits || current is not null && fixedBars is not null)
             {
-                var section = Section(b, h, edge, adopted, concrete, circle);
-                effort = Effort(adopted, section);
+                // O detalhamento escolhe as barras pela As: passa a ser a das barras que atendem no lugar delas.
+                if (fits && (fixedBars is null ? grown || over : !(worstSteel <= current!.Value.Area)))
+                    worst.Trail.Symbols = [.. worst.Trail.Symbols.Select(x => x.Name == "As" ? Sym("As", current!.Value.Area * 1e4, "cm²",
+                        fixedBars is null ? "armadura necessária com as barras no lugar delas" : "das barras gravadas, que atendem no lugar delas") : x)];
+                if (over && fits) worstSteel = current!.Value.Area;
+                twist = current is { } c3 ? c3.Twist : twist;
+                adoptedBars = current is { } c4 ? (c4.Area, c4.Section, c4.Bars) : null;
+                var adopted = current?.Area ?? Math.Min(needed, 0.04 * ac);
+                if (current is null)
+                {
+                    var section = Section(b, h, edge, Math.Max(adopted - (twist?.Result.Asl ?? 0), 0), concrete, circle);
+                    effort = Effort(adopted, section, null);
+                }
+                worst.Trail.Value = effort.U;
+                worst.Trail.Verdict = new TrailVerdict(effort.U <= 1, effort.U);
+                worst.Trail.Symbols = [.. worst.Trail.Symbols, Sym("η", effort.U, "", $"esforço sobre a resistência com As (pior combinação: {effort.Combination})"),
+                    Sym("As,adot", adopted * 1e4, "cm²", "barras que o detalhamento adota para a As")];
+                worst = worst with { Utilization = effort.U };
             }
-            worst.Trail.Value = effort.U;
-            worst.Trail.Verdict = new TrailVerdict(effort.U <= 1, effort.U);
-            worst.Trail.Symbols = [.. worst.Trail.Symbols, Sym("η", effort.U, "", $"esforço sobre a resistência com As (pior combinação: {effort.Combination})"),
-                Sym("As,adot", adopted * 1e4, "cm²", "barras que o detalhamento adota para a As")];
-            worst = worst with { Utilization = effort.U };
         }
 
         ColumnDemands.AddOrUpdate(worst.Trail, demands);
@@ -1121,9 +1192,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             // Com as barras no lugar delas, como no aproveitamento; sem elas, as 8 iguais do dimensionamento.
             var section = Section(b, h, edge, area, concrete, circle);
             if (adoptedBars is { } laid)
-                (area, section) = laid;
+                (area, section, _) = laid;
             // Cada caso de momentos da combinação (o da análise e a envoltória mínima) entra como um esforço.
-            var efforts = demands.SelectMany(d => (d.Moments(area) ?? []).Select(k => (d.Combination, d.Nd,
+            var efforts = demands.SelectMany(d => (d.Moments(area, adoptedBars?.Bars) ?? []).Select(k => (d.Combination, d.Nd,
                 ordered.First(c => c.Name == d.Combination).S.Max(f => gammaN * Math.Max(Math.Abs(f.My), Math.Abs(f.Mz))), k.Y, k.Z))).ToList();
             var (fire, pending) = ColumnFireCheck(model, m, b, h, ac, Math.Max(leY, leZ), efforts, (n, y, z) => section.Utilization(n, y, z), adoptedBars?.Area ?? fireSteel, criteria, minutes, circle, above);
             if (fire is not null)
@@ -1174,6 +1245,27 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             }
         }
 
+        static string Pt(double v) => v.ToString("0.##", CultureInfo.GetCultureInfo("pt-BR"));
+        if (tMax > 1e-3 && !twisted)
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_DESPREZADA",
+                $"Torção de até {Pt(tMax)} kN·m sem armadura própria: fica abaixo de {Pt(threshold)} kN·m, um quarto da que fissura a seção (ACI 318-19, 22.7.4.1)."));
+        else if (twisted && twist is null)
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_PILAR_NAO_VERIFICADA", $"A torção de até {Pt(tMax)} kN·m do pilar não foi verificada (17.5.1): {(circle ? "seção circular" : "o cobrimento não deixa parede para a seção vazada equivalente")}."));
+        else if (twist is { } tw)
+        {
+            var (vRdZ, vRdY) = (BeamShear.ModelI(b, h - edge, vzMax, concrete).VRd2, BeamShear.ModelI(h, b - edge, vyMax, concrete).VRd2);
+            var (at, vd, vRd2, u) = ordered.SelectMany(c => c.S.SelectMany(f => new[] { (V: gammaN * Math.Abs(f.Vz), R: vRdZ), (V: gammaN * Math.Abs(f.Vy), R: vRdY) }
+                .Select(v => (At: (c.Name, F: f), v.V, v.R, U: BeamTorsion.StrutUtilization(v.V, v.R, gammaN * f.T, tw.Result.TRd2))))).MaxBy(x => x.U);
+            checks.Add(new MemberCheck("TORCAO", "Torção com cortante", Norm with { Item = "17.5.1 e 17.7.2.2" }, at.Name, at.F.X, u,
+                Step("TORCAO", "Compressão das bielas com torção e cortante", "VSd/VRd2 + TSd/TRd2 ≤ 1", u,
+                    Sym("TSd", gammaN * Math.Abs(at.F.T), "kN·m", "torção de cálculo"), Sym("VSd", vd, "kN", "cortante no mesmo ponto"),
+                    Sym("TRd2", tw.Result.TRd2, "kN·m", "resistência das bielas à torção"), Sym("VRd2", vRd2, "kN", "resistência das bielas à cortante"),
+                    Sym("he", tw.Result.He, "m", "espessura da parede equivalente"), Sym("Ae", tw.Result.Ae, "m²", "área da parede equivalente"),
+                    Sym("A90/s", tw.Result.A90PerS * 1e4, "cm²/m", "estribo do maior TSd do lance, um ramo"),
+                    Sym("Aramo/s", tw.Leg * 1e4, "cm²/m", "um ramo do estribo com a torção e metade da cortante calculada"),
+                    Sym("Asl", tw.Result.Asl * 1e4, "cm²", "longitudinal do maior TSd do lance, já tirada das barras na flexo-compressão"))) { Forces = at.F });
+        }
+
         return new MemberCheckResult(m.Id, null, checks, notes);
     }
 
@@ -1207,7 +1299,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var share = strip.Width / length;
             var moment = ColumnSecondOrder.Design(strip.Width, t, le, strip.Nd, outOf(s[^1]) * share, outOf(s[0]) * share, concrete);
             var total = Math.Max(moment.MdTotal, s.Max(f => Math.Abs(outOf(f))) * share);
-            var steel = RequiredSteel(strip.Width, t, edge, strip.Nd, _ => [(total, 0)], concrete, out var reached);
+            var steel = RequiredSteel(strip.Width, t, edge, strip.Nd, (_, _) => [(total, 0)], concrete, out var reached);
             var asMin = ColumnDetailing.MinimumSteel(strip.Nd, strip.Width * t);
             var asReq = Math.Max(steel, asMin);
             var u = !reached ? double.PositiveInfinity
@@ -1271,19 +1363,21 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     /// Até λ = 90 não depende dela (curvatura aproximada); acima, pelo diagrama M, N, 1/r da seção armada (até 140) ou
     /// pelo método geral; null quando o pilar perde estabilidade com essa armadura.
     /// </summary>
-    private static Func<double, double?> Direction(double side, double other, double le, double lambda, double nd, double mTop, double mBottom,
+    private static Func<double, IReadOnlyList<ReinforcingBar>?, double?> Direction(double side, double other, double le, double lambda, double nd, double mTop, double mBottom,
         double mMax, double ecc, double edge, ConcreteDesignParameters concrete, bool circle = false, bool minimumFloor = true)
     {
         if (lambda <= 90)
         {
             var total = Math.Max(ColumnSecondOrder.Design(other, side, le, nd, mTop, mBottom, concrete,
                 area: circle ? Math.PI * side * side / 4 : null, gyration: circle ? side / 4 : null, minimumFloor: minimumFloor).MdTotal, mMax);
-            return _ => total;
+            return (_, _) => total;
         }
 
-        return steel =>
+        // Com as barras no lugar, a rigidez sai delas; sem elas, das 8 do cálculo.
+        return (steel, bars) =>
         {
-            var section = Section(other, side, edge, steel, concrete, circle);
+            var section = bars is null ? Section(other, side, edge, steel, concrete, circle)
+                : circle ? RectangularColumnSection.Circular(side, bars, concrete) : new RectangularColumnSection(other, side, bars, concrete);
             try
             {
                 var r = lambda <= 140
@@ -1317,17 +1411,17 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             [new(-x, -y, a), new(x, -y, a), new(x, y, a), new(-x, y, a), new(0, -y, a), new(0, y, a), new(-x, 0, a), new(x, 0, a)], concrete);
     }
 
-    private static bool Passes(double b, double h, double edge, double nd, Func<double, (double Y, double Z)[]?> moments,
+    private static bool Passes(double b, double h, double edge, double nd, Func<double, IReadOnlyList<ReinforcingBar>?, (double Y, double Z)[]?> moments,
         ConcreteDesignParameters concrete, double total, int directions = 72, bool circle = false)
     {
-        if (moments(total) is not { } cases) return false;
+        if (moments(total, null) is not { } cases) return false;
         var section = Section(b, h, edge, total, concrete, circle);
         return cases.All(c => section.Utilization(nd, c.Y, c.Z, directions) <= 1);
     }
 
     // Área total de 8 barras iguais para utilização ≤ 1, por bissecção até 8 % de Ac (passo de 8 %/1024); os momentos
     // podem depender dela.
-    private static double RequiredSteel(double b, double h, double edge, double nd, Func<double, (double Y, double Z)[]?> moments,
+    private static double RequiredSteel(double b, double h, double edge, double nd, Func<double, IReadOnlyList<ReinforcingBar>?, (double Y, double Z)[]?> moments,
         ConcreteDesignParameters concrete, out bool reached, bool circle = false)
     {
         double lo = 0, hi = 0.08 * (circle ? Math.PI * b * b / 4 : b * h);

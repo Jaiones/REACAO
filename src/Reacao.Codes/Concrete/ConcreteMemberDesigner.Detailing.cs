@@ -1,6 +1,7 @@
 using Reacao.Catalogs.Profiles;
 using Reacao.Catalogs.Sections;
 using Reacao.Codes.Concrete.Beams;
+using Reacao.Codes.Concrete.Columns;
 using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
@@ -22,6 +23,9 @@ public sealed record ConcreteBeamDetail(double Width, double Height, double Cove
 
     /// <summary>Do nó à face do pilar em cada ponta, m: os estribos ficam entre as faces. Zero sem pilar.</summary>
     public (double Start, double End) Faces { get; init; }
+
+    /// <summary>Pior seção da flexão oblíqua com estas barras (17.2.5) e o aproveitamento dela; nulo sem momento nos dois planos.</summary>
+    internal (SectionForces Worst, double U)? Oblique { get; init; }
 
     /// <summary>Biela do modelo II do critério da viga, em graus; nulo = modelo I.</summary>
     public double? StrutAngle { get; init; }
@@ -162,13 +166,66 @@ public sealed partial class ConcreteMemberDesigner
             return bars;
         }
 
+        // Momento nos dois planos (17.2.5): as barras escolhidas só pela flexão em y sobem, a face que mais ajuda de cada vez, até
+        // a seção passar. Se nem com 4 % de Ac passa, ficam as da flexão, e a verificação reprova. Devolve também a pior seção.
+        (AdoptedBars Bottom, AdoptedBars? Top, SectionForces Worst, double U) ForOblique(AdoptedBars low, AdoptedBars? up, bool growLow, bool growUp)
+        {
+            RectangularColumnSection Placed(AdoptedBars x, AdoptedBars? y) =>
+                ObliqueSection(b, h, cover, phiT, Math.Max(cross.Bottom, cross.Top), criteria.Aggregate, x, y, torsion, concrete, criteria.VibratorGap);
+            static double Used(RectangularColumnSection section, SectionForces f) => section.Utilization(-f.N, f.My, f.Mz);
+            AdoptedBars Next(double area, double vibrator)
+            {
+                var c = BarChoice.ForArea(area * (1 + 1e-6), b, cover, phiT, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars, vibrator);
+                return new AdoptedBars(c.Count, c.Diameter);
+            }
+
+            // As mais carregadas primeiro: a que reprova aparece logo, e a varredura inteira sai quase sempre uma vez só.
+            var (myMax, mzMax) = (all.Max(f => Math.Abs(f.My)) + 1e-9, all.Max(f => Math.Abs(f.Mz)) + 1e-9);
+            var ordered = all.OrderByDescending(f => Math.Abs(f.My) / myMax + Math.Abs(f.Mz) / mzMax).ToList();
+            var hard = new List<SectionForces>(); // as que já reprovaram: só elas pesam na escolha das barras
+            var (x, y) = (low, up);
+            while (true)
+            {
+                var section = Placed(x, y);
+                var (worst, u) = (ordered[0], -1.0);
+                foreach (var f in ordered)
+                {
+                    if (Used(section, f) is var v && v > u) (worst, u) = (f, v);
+                    if (u > 1 && (growLow || growUp)) break;
+                }
+
+                if (u <= 1 || !(growLow || growUp))
+                    return (x, y, worst, u);
+                hard.Add(worst);
+                do
+                {
+                    var tries = new List<(AdoptedBars X, AdoptedBars? Y)>();
+                    if (growLow) tries.Add((Next(x.Area, 0), y));
+                    if (growUp) tries.Add((x, Next(y?.Area ?? 0, criteria.VibratorGap)));
+                    var best = tries.Select(t => (t.X, t.Y, U: hard.Max(f => Used(Placed(t.X, t.Y), f)))).MinBy(t => t.U);
+                    if (best.X.Area + (best.Y?.Area ?? 0) > 0.04 * b * h)
+                    {
+                        (x, y, growLow, growUp) = (low, up, false, false);
+                        break;
+                    }
+
+                    (x, y, u) = best;
+                }
+                while (u > 1);
+            }
+        }
+
         try
         {
             var (below, above) = (Governing(true), Governing(false));
+            var (autoBottom, autoTop) = (bottom is null, top is null);
+            (SectionForces Worst, double U)? oblique = null;
             bottom ??= Choose(below, true);
             var constructive = new AdoptedBars(2, criteria.HangerDiameter ?? 0.008);
             top ??= envelope.Min(p => p.MNegative) < -1e-6 || torsion.Face + above.Max(f => Need(f, false, nominal, nominal)) > constructive.Area ? Choose(above, false)
                 : criteria.HangerDiameter is null ? null : constructive;
+            if (flange is null && all.Max(f => Math.Abs(f.Mz)) > 0.05 * Math.Max(all.Max(f => Math.Abs(f.My)), 1e-9))
+                (bottom, top, oblique) = ForOblique(bottom, top, autoBottom, autoTop) is var o ? (o.Bottom, o.Top, (o.Worst, o.U)) : default;
             var (bottomEdge, topEdge) = (Edge(bottom, true), Edge(top ?? constructive, false));
             var needs = (below.Max(f => Need(f, true, bottomEdge, topEdge)), above.Max(f => Need(f, false, bottomEdge, topEdge)));
             // Estribos só entre as faces dos pilares: dentro do nó quem cinta é o estribo do pilar, e o da viga bateria nas barras dele.
@@ -187,7 +244,7 @@ public sealed partial class ConcreteMemberDesigner
                     ? Math.Max(1, (int)Math.Ceiling(clear / stirrups.Spacing - 1e-9))
                     : (int)Math.Floor((clear - 2 * cover) / stirrups.Spacing + 1e-9) + 1 };
             }
-            return new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups, detailed) { Faces = faces, Torsion = torsion, StirrupSpacing = criteria.StirrupSpacing, SingleBand = criteria.StirrupSingleBand, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate, VibratorGap = criteria.VibratorGap };
+            return new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups, detailed) { Faces = faces, Torsion = torsion, StirrupSpacing = criteria.StirrupSpacing, SingleBand = criteria.StirrupSingleBand, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate, VibratorGap = criteria.VibratorGap, Oblique = oblique };
         }
         catch (ArgumentException)
         {

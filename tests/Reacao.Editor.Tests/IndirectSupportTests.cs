@@ -69,4 +69,53 @@ public sealed class IndirectSupportTests
         Assert.Contains("até φ16", onBeam.Message);
         Assert.DoesNotContain(checks.Where(r => r.MemberId != 13).SelectMany(r => r.Notes), n => n.Id == "PILAR_SOBRE_VIGA");
     }
+
+    // Sacada: duas vigas de 1,5 m engastadas em y = 0 e a viga de borda, com 10 kN/m, passando 0,5 m além das pontas delas.
+    private static (StructuralModel Model, ResultDesignForces Forces) Balcony(bool propped)
+    {
+        var m = new StructuralModel();
+        var c30 = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        var sec = new RectangleSection(0.20, 0.50).ToCoreSection();
+        var root1 = m.AddNode(1, 0, 0, 3); var root2 = m.AddNode(2, 4, 0, 3); var tip1 = m.AddNode(3, 0, 1.5, 3); var tip2 = m.AddNode(4, 4, 1.5, 3);
+        var out1 = m.AddNode(5, -0.5, 1.5, 3); var out2 = m.AddNode(6, 4.5, 1.5, 3);
+        m.AddSupport(new Support(root1, [true, true, true, true, true, true])); m.AddSupport(new Support(root2, [true, true, true, true, true, true]));
+        if (propped) m.AddSupport(new Support(tip1, [false, false, true, false, false, false]));
+        Member Add(int id, Node a, Node b) { var x = new Member(id, a, b, sec, c30) { Design = new() { Role = MemberRole.Beam } }; m.AddMember(x); return x; }
+        Add(1, root1, tip1); Add(2, root2, tip2);
+        var g = new LoadCase("G");
+        foreach (var edge in new[] { Add(3, out1, tip1), Add(4, tip1, tip2), Add(5, tip2, out2) }) g.Add(new MemberUniformLoad(edge, LoadDirection.GlobalZ, -10));
+        m.AddLoadCase(g);
+        m.AddCombination(new LoadCombination("ELU", [(g, 1.4)]) { Kind = CombinationKind.UltimateNormal });
+        m.AddCombination(new LoadCombination("QP", [(g, 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        var doc = ModelBridge.FromModel(m);
+        return (ModelBridge.ToModel(doc), new ResultDesignForces(AnalysisRunner.Run(doc, 1, TestContext.Current.CancellationToken)));
+    }
+
+    [Fact]
+    public void Cantilever_that_carries_an_edge_beam_is_still_a_cantilever()
+    {
+        // Metade da carga da borda em cada ponta: P = 10·5/2 = 25 kN; δ = P·L³/(3·EI) (Gere e Goodno, Mecânica dos Materiais,
+        // 7. ed., 2010, tabela G-1, caso 4). Por simetria a borda não torce, e ela não muda P. O limite é o do dobro de L.
+        var (model, forces) = Balcony(propped: false);
+        var b = model.GetMember(1);
+        var expected = 25 * Math.Pow(1.5, 3) / (3 * b.Material.ElasticModulus * 0.2 * Math.Pow(0.5, 3) / 12);
+        Assert.InRange(forces.Deflection(1, "QP")!.Value, expected, 1.05 * expected); // até 5 % da distorção por cortante
+        Assert.Equal(2, forces.DeflectionSpanFactor(1));
+        Assert.Equal(1, forces.DeflectionSpanFactor(4)); // a borda é que se apoia nas pontas
+        // Com uma escora na ponta, ela deixa de ser balanço.
+        Assert.Equal(1, Balcony(propped: true).Forces.DeflectionSpanFactor(1));
+    }
+
+    [Fact]
+    public void Hanger_steel_goes_to_the_beam_that_supports_even_when_the_other_one_passes()
+    {
+        // A borda passa pela ponta do balanço, mas é ela que se apoia: Rd = 1,4·25 = 35 kN, h1 = h2, As,susp = 35/43,48 = 0,80 cm².
+        var (model, forces) = Balcony(propped: false);
+        var checks = new ConcreteMemberDesigner().Check(model, forces, cancellationToken: TestContext.Current.CancellationToken);
+        var hangers = checks.Where(r => r.Notes.Any(n => n.Id == "ARMADURA_SUSPENSAO")).ToList();
+        Assert.Equal([1, 2], hangers.Select(r => r.MemberId).Order());
+        Assert.Contains("As barras 3 e 4 apoiam-se nesta viga no nó 3", hangers[0].Notes.Single(n => n.Id == "ARMADURA_SUSPENSAO").Message);
+        Assert.Contains("Rd = 35,0 kN", hangers[0].Notes.Single(n => n.Id == "ARMADURA_SUSPENSAO").Message);
+        Assert.Contains("0,80 cm²", hangers[0].Notes.Single(n => n.Id == "ARMADURA_SUSPENSAO").Message);
+    }
 }

@@ -59,6 +59,10 @@ public class CircularColumnTests
         Assert.Equal(0.04 * Math.PI * 0.16 / 4 * 1e4, S("As,máx"), 6);
         Assert.Equal(0.004 * Math.PI * 0.16 / 4 * 1e4, S("As"), 6);
         Assert.True(check.Ok);
+
+        // A torção do pilar circular não é verificada, e isso fica como pendência.
+        var twisted = new ConcreteMemberDesigner().Check(model, new Forces([new(0, -1000, 0, 0, 30, 0, 0), new(3, -1000, 0, 0, 30, 0, 0)])).Single();
+        Assert.Contains(twisted.Notes, n => n.Id == "TORCAO_PILAR_NAO_VERIFICADA" && PendingChecks.IsPending(n));
     }
 
     private static StructuralModel Column(double d, double length)

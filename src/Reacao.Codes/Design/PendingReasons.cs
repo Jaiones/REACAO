@@ -31,6 +31,7 @@ public static class PendingReasons
         ["COBRIMENTO_PILAR_SOLO"] = D("Confira o cobrimento de 45 mm do trecho do pilar enterrado no detalhamento."),
         ["VIGA_ALAVANCA"] = D("Lance a seção da viga alavanca na fundação de divisa."),
         ["CORTANTE_PILAR_CIRCULAR"] = U("Confira a cortante do pilar circular à mão."),
+        ["TORCAO_PILAR_NAO_VERIFICADA"] = U("Confira a torção do pilar à mão."),
         [PendingChecks.Fire] = U("Verifique a peça em situação de incêndio por outro método da NBR 15200, ou mude a seção para entrar nos limites do método."),
         [PendingChecks.CompositeSlabPunching] = U("Confira à mão a punção da carga concentrada na laje mista."),
         [PendingChecks.CompositeSlabHogging] = U("Detalhe a armadura negativa da laje mista contínua e confira a fissuração."),
