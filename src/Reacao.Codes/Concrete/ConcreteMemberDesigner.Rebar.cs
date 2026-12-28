@@ -177,7 +177,7 @@ public sealed partial class ConcreteMemberDesigner
 
     /// <summary>
     /// Geometria das barras do pilar (retangular ou circular) com a armadura gravada (formato 26) ou, sem ela, a do
-    /// detalhamento automático: longitudinais do pé ao topo mais a espera (traspasse comprimido, 9.5.2.3) e os
+    /// detalhamento automático: longitudinais do pé ao topo mais a espera (traspasse de 9.5.2.2 e 9.5.2.3) e os
     /// estribos como conjunto. Null quando o pilar não se detalha (<see cref="DetailColumn"/>).
     /// </summary>
     public static MemberRebars? ColumnRebars(StructuralModel model, int memberId, IDesignForces forces)
@@ -238,6 +238,8 @@ public sealed partial class ConcreteMemberDesigner
             });
         }
 
+        // Barra daqui mais fina, que não cobre a armadura do lance de cima: a espera sai com a bitola de cima.
+        var own = above is not null && OwnStarters(phi, above.Detail);
         var match = new int?[feet.Count];
         var served = new bool[upper?.Count ?? 0];
         if (upper is not null)
@@ -294,7 +296,7 @@ public sealed partial class ConcreteMemberDesigner
                 else if (upper is not null)
                     shift = new Vector3(double.NaN, 0, 0); // sem barra em cima: termina no topo
 
-                points = !double.IsFinite(shift.X) || shift.Length > MaxColumnBarOffset
+                points = own || !double.IsFinite(shift.X) || shift.Length > MaxColumnBarOffset
                     ? [At(bottom, p.Y, p.Z), foot]
                     : [At(bottom, p.Y, p.Z), foot - ex * (6 * Math.Max(shift.Length, 1e-9)), foot + shift, foot + shift + ex * detail.Lap];
             }
@@ -305,7 +307,7 @@ public sealed partial class ConcreteMemberDesigner
         // Esperas próprias das barras de cima que ficaram sem par ou longe demais.
         if (upper is not null && Fck(m.Material) is { } fckLap)
         {
-            var lb = Anchorage.Basic(phiUp, new ConcreteDesignParameters(fckLap), 500_000, goodBond: true);
+            var lb = Math.Max(Anchorage.Basic(phiUp, new ConcreteDesignParameters(fckLap), 500_000, goodBond: true), detail.Lap);
             for (var j = 0; j < upper.Count; j++)
             {
                 var i = Array.IndexOf(match, j);
@@ -1176,13 +1178,14 @@ public sealed partial class ConcreteMemberDesigner
                 var top = model.GetNode(column.Node);
                 var member = model.Members.FirstOrDefault(o => IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Column
                     && ((o.Start.Id == top.Id && o.End.Z > top.Z + 1e-6) || (o.End.Id == top.Id && o.Start.Z > top.Z + 1e-6)));
-                if (member is null || ColumnRebars(model, member.Id, forces) is not { } rebars || Fck(member.Material) is not { } fck)
+                if (member is null || ColumnRebars(model, member.Id, forces) is not { } rebars || ColumnFrame(model, member.Id, forces) is not { } frame)
                     continue;
-                foreach (var bar in rebars.Bars.Where(x => x.Kind == RebarKind.Longitudinal))
+                var lap = UpperLap(model, frame, forces, frame.Detail.Bars.Diameter, 1, frame.Detail.Bars.Area);
+                // Só as barras que nascem no pé: a espera própria do lance de cima (N4) começa no alto do pilar.
+                foreach (var bar in rebars.Bars.Where(x => x.Kind == RebarKind.Longitudinal && x.Mark == "N1"))
                 {
                     var phi = bar.Diameter;
                     var foot = bar.Points[0];
-                    var lap = Laps.Compression(phi, new ConcreteDesignParameters(fck), Math.PI * phi * phi / 4, Math.PI * phi * phi / 4);
                     // Gancho do pé para fora do centro do pilar; pilar sem excentricidade da barra aponta em a. A espera fica
                     // um φ para dentro, ao lado da barra do pilar que nasce na posição de projeto (traspasse por contato).
                     // O pé fica paralelo a a ou a b (o maior componente; canto vai em a), porque o corte não desdobra dobra

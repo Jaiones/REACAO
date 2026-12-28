@@ -1,6 +1,9 @@
 using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
+using ColumnSecondOrder = Reacao.Codes.Concrete.Columns.ColumnSecondOrder;
+using RectangularColumnSection = Reacao.Codes.Concrete.Columns.RectangularColumnSection;
+using ReinforcingBar = Reacao.Codes.Concrete.Columns.ReinforcingBar;
 
 namespace Reacao.Codes.Concrete;
 
@@ -159,7 +162,7 @@ public sealed partial class ConcreteMemberDesigner
         {
             if (!double.IsFinite(required))
                 return null;
-            bars = AutoColumnBars(b, h, circle, required, criteria);
+            bars = AutoColumnBars(b, h, circle, required, criteria, SteelAbove(model, m, forces));
             if (bars is null)
                 return null;
         }
@@ -168,13 +171,20 @@ public sealed partial class ConcreteMemberDesigner
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         try
         {
-            // Espera para o lance de cima: traspasse comprimido de 9.5.2.3 (barra do pilar, boa aderência).
-            var lap = ContinuesAbove(model, m) && Fck(m.Material) is { } fck
-                ? Laps.Compression(bars.Diameter, new ConcreteDesignParameters(fck), double.IsFinite(required) ? required : bars.Area, bars.Area)
-                : 0;
+            // Espera para o lance de cima, onde ela emenda com as barras dele (UpperLap).
+            var above = Above(model, m);
+            var up = above is null ? null : ColumnFrame(model, above.Id, forces);
+            var lap = above is null || Fck(m.Material) is not { } fck ? 0
+                : up is null ? Laps.Compression(bars.Diameter, new ConcreteDesignParameters(fck), double.IsFinite(required) ? required : bars.Area, bars.Area)
+                : UpperLap(model, up, forces, bars.Diameter, double.IsFinite(required) ? required / bars.Area : 1,
+                    circle || up.Detail.Circle ? bars.Area : StarterArea(bars.Diameter, up.Detail));
             var checks = circle
                 ? ColumnDetailing.CheckCircular(b, cover, required, bars, stirrups, criteria.Aggregate)
                 : ColumnDetailing.Check(b, h, cover, required, bars, stirrups, criteria.Aggregate);
+            // No retangular a barra de baixo que não cobre a de cima dá lugar a uma espera própria; no circular ela segue como está.
+            if (up is not null && (circle || up.Detail.Circle) && double.IsFinite(up.Detail.RequiredArea))
+                checks = [.. checks, new DetailingCheck("ESPERA_LANCE_DE_CIMA", "As esperas cobrem a armadura que o lance de cima pede no pé",
+                    "17.2.5 e 9.5.2.3", up.Detail.RequiredArea * 1e4, bars.Area * 1e4, "cm²", bars.Area >= up.Detail.RequiredArea - 1e-12)];
             // Último lance sob vigas: as barras sobem até a face de cima delas e dobram para dentro (9.4.2.1, 9.4.2.5); a
             // ancoragem conta da face de baixo da viga mais funda, onde a seção do pilar ainda pede o aço todo.
             if (lap <= 0 && !circle && Fck(m.Material) is { } fckTop)
@@ -216,8 +226,14 @@ public sealed partial class ConcreteMemberDesigner
     /// primeira que cobre a As (o detalhamento acusa). Com <see cref="ConcreteCriteria.ColumnLeastSteel"/>, a de menor área entre
     /// as que passam, com menos barras no empate.
     /// </summary>
-    private static AdoptedBars? AutoColumnBars(double b, double h, bool circle, double required, ConcreteCriteria criteria)
+    /// <param name="above">As que o lance de cima pede no pé dele: quando cabem, as barras daqui também a cobrem, para servirem de
+    /// espera e o nó não levar barras a mais.</param>
+    private static AdoptedBars? AutoColumnBars(double b, double h, bool circle, double required, ConcreteCriteria criteria, double above = 0)
     {
+        if (above > required && AutoColumnBars(b, h, circle, above, criteria) is { } both
+            && both.Area <= 0.04 * (circle ? Math.PI * b * b / 4 : b * h)
+            && ColumnChecks(b, h, circle, above, both, criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn), criteria).All(c => c.Ok))
+            return both;
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         var stirrup = criteria.StirrupDiameter;
         var least = circle ? 8 : RectangularCount(b, h, stirrup, cover);
@@ -228,7 +244,7 @@ public sealed partial class ConcreteMemberDesigner
                 var candidate = new AdoptedBars(count, phi);
                 if (candidate.Area < required - 1e-12 || lightest is not null && candidate.Area >= lightest.Area - 1e-12)
                     continue;
-                if (circle || ColumnDetailing.Check(b, h, cover, required, candidate, ColumnDetailing.AutoStirrups(b, h, phi, stirrup, circle ? 0 : count, criteria.StirrupSpacing), criteria.Aggregate).All(c => c.Ok))
+                if (circle || ColumnChecks(b, h, circle, required, candidate, cover, criteria).All(c => c.Ok))
                 {
                     if (!criteria.ColumnLeastSteel)
                         return candidate;
@@ -240,6 +256,17 @@ public sealed partial class ConcreteMemberDesigner
 
         return lightest ?? first;
     }
+
+    private static IReadOnlyList<DetailingCheck> ColumnChecks(double b, double h, bool circle, double required, AdoptedBars bars, double cover, ConcreteCriteria criteria)
+    {
+        var stirrups = ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing);
+        return circle ? ColumnDetailing.CheckCircular(b, cover, required, bars, stirrups, criteria.Aggregate)
+            : ColumnDetailing.Check(b, h, cover, required, bars, stirrups, criteria.Aggregate);
+    }
+
+    // As pedida pelo lance de cima (zero no último, ou quando ele não se detalha).
+    private static double SteelAbove(StructuralModel model, Member m, IDesignForces forces) =>
+        Above(model, m) is { } up && ColumnFrame(model, up.Id, forces)?.Detail.RequiredArea is { } need && double.IsFinite(need) ? need : 0;
 
     /// <summary>
     /// Volume de concreto da laje: maciça, área × espessura; nervurada, treliçada e de vigota, a capa mais as nervuras
@@ -358,11 +385,43 @@ public sealed partial class ConcreteMemberDesigner
         return new(tip - topZ, straight, Math.Clamp(lbNec - straight, 8 * phi, Math.Max(core - bend, 8 * phi)), lower - topZ, Shift, far, LegAlong);
     }
 
-    private static bool ContinuesAbove(StructuralModel model, Member m)
+    // Área das esperas do pilar retangular, uma por barra do lance de cima. A barra de baixo mais fina serve de espera enquanto
+    // cobre a As que o lance de cima pede no pé; quando não cobre, a espera sai com a bitola de cima (OwnStarters).
+    private static double StarterArea(double diameter, ConcreteColumnDetail up) =>
+        OwnStarters(diameter, up) ? up.Bars.Area : up.Bars.Count * Math.PI * Math.Pow(Math.Min(diameter, up.Bars.Diameter), 2) / 4;
+
+    private static bool OwnStarters(double diameter, ConcreteColumnDetail up) => diameter < up.Bars.Diameter - 1e-9
+        && !(up.Bars.Count * Math.PI * diameter * diameter / 4 >= up.RequiredArea - 1e-12);
+
+    /// <summary>
+    /// Traspasse das esperas no pé do lance <paramref name="up"/>, pela maior das duas bitolas e o concreto dele: o comprimido
+    /// (9.5.2.3) com a maior relação As,calc/As,ef dos dois lances e, se alguma combinação última traciona barras ali, o
+    /// tracionado (9.5.2.2) com 100 % das barras na mesma seção (α0t = 2) e a tensão que elas têm.
+    /// </summary>
+    private static double UpperLap(StructuralModel model, ColumnGeometry up, IDesignForces forces, double diameter, double ratio, double starters)
     {
-        var top = m.End.Z >= m.Start.Z ? m.End : m.Start;
-        return model.Members.Any(o => o.Id != m.Id && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Column
-            && ((o.Start.Id == top.Id && o.End.Z > top.Z + 1e-6) || (o.End.Id == top.Id && o.Start.Z > top.Z + 1e-6)));
+        var d = up.Detail;
+        var concrete = new ConcreteDesignParameters(Fck(up.Member.Material)!.Value);
+        var phi = Math.Max(diameter, d.Bars.Diameter);
+        var least = Math.Min(starters, d.Bars.Area);
+        var used = Math.Min(1, Math.Max(ratio, double.IsFinite(d.RequiredArea) ? d.RequiredArea / least : 1));
+        var compression = Laps.Compression(phi, concrete, used, 1);
+        var tension = Math.Min(1, FootTension(up, forces, concrete) * d.Bars.Area / least);
+        return tension > 0 ? Math.Max(compression, Laps.Tension(phi, concrete, 100, tension, 1)) : compression;
+    }
+
+    // Maior tração nas barras no pé do pilar, como fração de fyd, nas combinações últimas.
+    private static double FootTension(ColumnGeometry up, IDesignForces forces, ConcreteDesignParameters concrete)
+    {
+        var (m, d) = (up.Member, up.Detail);
+        ReinforcingBar[] bars = [.. up.Positions.Select(p => new ReinforcingBar(p.Y - d.Width / 2, p.Z - d.Height / 2, d.Bars.Area / d.Bars.Count))];
+        var section = d.Circle ? RectangularColumnSection.Circular(d.Width, bars, concrete, fibers: 20) : new RectangularColumnSection(d.Width, d.Height, bars, concrete, fibers: 20);
+        double gammaN;
+        try { gammaN = ColumnSecondOrder.GammaN(Math.Min(d.Width, d.Height)); }
+        catch (ArgumentOutOfRangeException) { return 1; }
+        return forces.Combinations.Where(c => c.Ultimate).Select(c => forces.Stations(m.Id, c.Name)).Where(s => s.Count > 0)
+            .Select(s => m.Start.Z <= m.End.Z ? s[0] : s[^1])
+            .Select(f => section.SteelTension(-gammaN * f.N, gammaN * f.My, gammaN * f.Mz)).DefaultIfEmpty(0).Max();
     }
 
     /// <summary>

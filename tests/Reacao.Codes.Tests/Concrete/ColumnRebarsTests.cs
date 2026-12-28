@@ -403,4 +403,59 @@ public class ColumnRebarsTests
         above = upper.Bars.Where(b => b.Kind == RebarKind.Longitudinal).Select(b => b.Points[0]).ToList();
         Assert.All(starters, s => Assert.Equal(0.0125, above.Min(p => Plan(p, s.Points[0])), 9));
     }
+
+    private sealed class TwoStoreys(double axial, double moment) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => memberId == 2
+            ? [new(0, -axial, 0, 0, 0, moment, 0), new(3, -axial, 0, 0, 0, -moment, 0)]
+            : [new(0, -800, 0, 0, 0, 0, 0), new(3, -800, 0, 0, 0, 0, 0)];
+    }
+
+    private static (StructuralModel Model, ConcreteColumnDetail Lower, List<RebarPlacement> Bars) Storeys(double lower, double upper, double axial, double moment)
+    {
+        var model = Model(new RectangleSection(0.30, 0.40).ToCoreSection());
+        model.AddNode(3, 2, 5, 6);
+        model.AddMember(new Member(2, model.GetNode(2), model.GetNode(3), new RectangleSection(0.30, 0.40).ToCoreSection(),
+            Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(8, lower) }, new MemberReinforcement(2) { Longitudinal = new BarSet(8, upper) }];
+        var forces = new TwoStoreys(axial, moment);
+        return (model, ConcreteMemberDesigner.DetailColumn(model, 1, forces, new(8, lower))!, [.. ConcreteMemberDesigner.ColumnRebars(model, 1, forces)!.Bars.Where(b => b.Kind == RebarKind.Longitudinal)]);
+    }
+
+    [Fact]
+    public void Starters_follow_the_storey_above_them()
+    {
+        var c30 = new ConcreteDesignParameters(30);
+        double Lb(double phi) => Reacao.Codes.Concrete.Detailing.Anchorage.Basic(phi, c30, 500_000, goodBond: true);
+
+        // Só compressão, bitolas diferentes: o traspasse conta pela maior (φ 20), com o mínimo de 0,6ℓb (9.5.2.3). A As,mín de
+        // cima (4,8 cm²) cabe nos 8 φ 10 de baixo (6,28 cm²), que servem de espera: 4,8/6,28 = 0,76 da tensão cheia.
+        var (_, light, bars) = Storeys(0.010, 0.020, 800, 0);
+        Assert.Equal(0.004 * 0.30 * 0.40 / (8 * Math.PI * 0.010 * 0.010 / 4) * Lb(0.020), light.Lap, 3);
+        Assert.DoesNotContain(bars, b => b.Mark == "N4");
+
+        // Cobertura com muito momento e pouca normal: as barras tracionam perto de fyd e o traspasse vai a 2·ℓb (9.5.2.2, 100 %
+        // na mesma seção); os 8 φ 10 de baixo não cobrem a As de cima, e cada barra de cima ganha espera própria de φ 20.
+        var (model, heavy, own) = Storeys(0.010, 0.020, 100, 170);
+        Assert.InRange(heavy.Lap, 1.5 * Lb(0.020), 2 * Lb(0.020) + 1e-9);
+        Assert.All(own.Where(b => b.Mark == "N1"), b => Assert.Equal(3.0, b.Points[^1].Z, 9));
+        var starters = own.Where(b => b.Mark == "N4").ToList();
+        Assert.Equal((8, 0.020), (starters.Count, starters[0].Diameter));
+        Assert.All(starters, s => { Assert.Equal(3 - heavy.Lap, s.Points[0].Z, 9); Assert.Equal(3 + heavy.Lap, s.Points[^1].Z, 9); });
+        // Automático, o lance de baixo (As,mín) já sai com barras que cobrem a As de cima: nenhuma espera a mais no nó, e a
+        // verificação mostra as mesmas barras do detalhamento.
+        var saved = model.Reinforcements;
+        model.Reinforcements = [new MemberReinforcement(2) { Longitudinal = new BarSet(8, 0.020) }];
+        var tall = new TwoStoreys(100, 170);
+        var auto = ConcreteMemberDesigner.DetailColumn(model, 1, tall)!;
+        Assert.True(auto.Ok && auto.Bars.Area >= ConcreteMemberDesigner.DetailColumn(model, 2, tall, new(8, 0.020))!.RequiredArea && auto.Bars.Area > 2 * auto.RequiredArea);
+        Assert.DoesNotContain(ConcreteMemberDesigner.ColumnRebars(model, 1, tall)!.Bars, b => b.Mark == "N4");
+        Assert.Equal(auto.Bars.Diameter * 1000, new ConcreteMemberDesigner().Check(model, tall, [1]).Single().Checks[0].Trail.Symbols.Single(x => x.Name == "φ,adot").Value, 9);
+        model.Reinforcements = saved;
+        // A fundação só leva esperas para as barras que nascem no pé.
+        model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(1, 0.3, 0.4)], 2.0, 1.5, 0.5, 0.05, 25_000)
+            { SoilPressure = 300, Bars = [new FoundationBars("a", 0.0125, 8), new FoundationBars("b", 0.010, 10)] }];
+        Assert.Equal(8, ConcreteMemberDesigner.FoundationRebars(model, 1, new TwoStoreys(100, 170))!.Bars.Count(b => b.Mark == "F1.E"));
+    }
 }

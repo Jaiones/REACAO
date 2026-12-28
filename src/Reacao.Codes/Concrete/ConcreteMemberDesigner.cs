@@ -1065,6 +1065,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // As barras entram no lugar do detalhamento (cobrimento + estribo + φ/2, contagem e φ adotados): as 8 barras a 1,5 cm
         // do cobrimento do dimensionamento passavam até uns 5 % a favor com φ 25 (pilar 47 do prédio de Paiva, 27/12).
         // Barras gravadas valem como estão; as automáticas sobem até passar.
+        var above = SteelAbove(model, m, forces);
         if (worstSteel is { } needed && needed <= 0.04 * ac * (1 + 1e-9))
         {
             var saved = model.Reinforcements.FirstOrDefault(r => r.Member == m.Id);
@@ -1088,7 +1089,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 .Select(d => (d.Combination, U: d.Moments(area) is { } mm ? mm.Max(c => section.Utilization(d.Nd, c.Y, c.Z)) : double.PositiveInfinity)).MaxBy(x => x.U);
 
             var fixedBars = saved?.Longitudinal is { } l ? new Detailing.AdoptedBars(l.Count, l.Diameter) : null;
-            var current = Placed(fixedBars ?? AutoColumnBars(b, h, circle, needed, criteria));
+            var current = Placed(fixedBars ?? AutoColumnBars(b, h, circle, needed, criteria, above));
             var effort = current is { } c0 ? Effort(c0.Area, c0.Section) : default;
             while (fixedBars is null && current is { } c1 && effort.U > 1 && Placed(AutoColumnBars(b, h, circle, c1.Area * (1 + 1e-6), criteria)) is { } next && next.Area > c1.Area)
             {
@@ -1114,12 +1115,12 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         List<MemberCheck> checks = [worst];
         if (criteria.FireMinutes is { } minutes && worstSteel is { } fireSteel && fireSteel <= 0.04 * ac * (1 + 1e-9))
         {
-            var area = Math.Min(AutoColumnBars(b, h, circle, fireSteel, criteria)?.Area ?? fireSteel, 0.04 * ac);
+            var area = Math.Min(AutoColumnBars(b, h, circle, fireSteel, criteria, above)?.Area ?? fireSteel, 0.04 * ac);
             var section = Section(b, h, edge, area, concrete, circle);
             // Cada caso de momentos da combinação (o da análise e a envoltória mínima) entra como um esforço.
             var efforts = demands.SelectMany(d => (d.Moments(area) ?? []).Select(k => (d.Combination, d.Nd,
                 ordered.First(c => c.Name == d.Combination).S.Max(f => gammaN * Math.Max(Math.Abs(f.My), Math.Abs(f.Mz))), k.Y, k.Z))).ToList();
-            var (fire, pending) = ColumnFireCheck(model, m, b, h, ac, Math.Max(leY, leZ), efforts, (n, y, z) => section.Utilization(n, y, z), fireSteel, criteria, minutes, circle);
+            var (fire, pending) = ColumnFireCheck(model, m, b, h, ac, Math.Max(leY, leZ), efforts, (n, y, z) => section.Utilization(n, y, z), fireSteel, criteria, minutes, circle, above);
             if (fire is not null)
                 checks.Add(fire);
             if (pending is not null)
@@ -1141,7 +1142,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             if (checks.FirstOrDefault(c => c.Id == "PILAR_PAREDE") is { } strip && WallSteel(strip, m) is var w && double.IsFinite(w))
                 need = Math.Max(need, w);
             if ((model.Reinforcements.FirstOrDefault(r => r.Member == m.Id)?.Longitudinal is { } set ? new Detailing.AdoptedBars(set.Count, set.Diameter)
-                : AutoColumnBars(b, h, circle, need, criteria)) is { } bars)
+                : AutoColumnBars(b, h, circle, need, criteria, above)) is { } bars)
                 worst.Trail.Symbols = [.. worst.Trail.Symbols, Sym("n,adot", bars.Count, "", "barras longitudinais do detalhamento"),
                     Sym("φ,adot", bars.Diameter * 1000, "mm", "bitola das barras do detalhamento")];
         }

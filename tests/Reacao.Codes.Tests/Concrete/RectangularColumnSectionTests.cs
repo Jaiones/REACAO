@@ -133,4 +133,35 @@ public class RectangularColumnSectionTests
         Assert.Equal(8e-4 * 500_000 / 1.15 * 0.1, moment!.Value.Mx, 6);
         Assert.Equal(0, moment.Value.My, 6);
     }
+
+    // Ida e volta: escolhida a linha neutra, a deformação da barra mais tracionada é a da reta; os esforços dessa posição
+    // devolvem a mesma tensão. Com x = h/2 (30 × 60, d = 0,55): εs = 3,5 ‰·(0,55 − 0,30)/0,30 passa de fyd/Es, escoa.
+    [Theory]
+    [InlineData(0.30, 0.45)]
+    [InlineData(0.30, 0.50)]
+    [InlineData(0.30, 0.30)]
+    [InlineData(1.0, 0.45)]
+    public void Steel_tension_comes_back_from_the_forces_of_a_known_neutral_axis(double turn, double x)
+    {
+        ReinforcingBar[] bars = [new(-0.10, -0.25, 3e-4), new(0.10, -0.25, 3e-4), new(-0.10, 0.25, 3e-4), new(0.10, 0.25, 3e-4)];
+        var section = new RectangularColumnSection(0.30, 0.60, bars, C25);
+        var theta = turn * Math.PI / 2;
+        var (n, mx, my) = section.Resultant(theta, x);
+        var (ux, uy) = (Math.Cos(theta), Math.Sin(theta));
+        var half = Math.Abs(ux) * 0.15 + Math.Abs(uy) * 0.30;
+        var d = half - bars.Min(r => r.X * ux + r.Y * uy);
+        var k = Math.Min(C25.EpsCu / x, d > x ? 0.010 / (d - x) : double.MaxValue);
+        if (x > 2 * half) k = Math.Min(k, C25.EpsC2 / (x - (1 - C25.EpsC2 / C25.EpsCu) * 2 * half));
+        Assert.Equal(Math.Clamp(210e6 * k * (d - x) / (500_000 / 1.15), 0, 1), section.SteelTension(n, mx, my), 2);
+    }
+
+    [Fact]
+    public void Steel_tension_is_zero_inside_the_core_and_exact_in_pure_tension()
+    {
+        ReinforcingBar[] bars = [new(-0.10, -0.25, 3e-4), new(0.10, -0.25, 3e-4), new(-0.10, 0.25, 3e-4), new(0.10, 0.25, 3e-4)];
+        var section = new RectangularColumnSection(0.30, 0.60, bars, C25);
+        Assert.Equal(0, section.SteelTension(1000, 1000 * 0.60 / 6 * 0.99, 0)); // núcleo central: e < h/6
+        Assert.Equal(200 / (12e-4 * 500_000 / 1.15), section.SteelTension(-200, 0, 0), 3);
+        Assert.Equal(1, section.SteelTension(0, 5000, 0)); // passa da resistência
+    }
 }
