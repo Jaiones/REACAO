@@ -471,4 +471,31 @@ public class ColumnRebarsTests
             { SoilPressure = 300, Bars = [new FoundationBars("a", 0.0125, 8), new FoundationBars("b", 0.010, 10)] }];
         Assert.Equal(8, ConcreteMemberDesigner.FoundationRebars(model, 1, new TwoStoreys(100, 170))!.Bars.Count(b => b.Mark == "F1.E"));
     }
+
+    [Theory]
+    [InlineData(8, 0.025, 12, 0.020, false)] // 39,27 + 37,70 + 4 esperas próprias de φ 20 (12,57) = 89,5 cm² > 80
+    [InlineData(12, 0.020, 12, 0.020, true)] // 37,70 + 37,70 = 75,4 cm²
+    [InlineData(12, 0.020, 8, 0.025, true)] // só 8 das 12 sobem: 39,27 + 8 φ 20 (25,13) = 64,4 cm²
+    public void Splice_steel_counts_the_bars_of_both_storeys_and_the_starters(int below, double phiBelow, int count, double phi, bool ok)
+    {
+        // NBR 6118:2023, 17.3.5.3.2: 8 % de Ac inclusive na emenda. Em 25 × 40, 80 cm²; a soma do desenho, à mão, a 3 cm do piso.
+        var section = new RectangleSection(0.25, 0.40).ToCoreSection();
+        var model = Model(section);
+        model.AddNode(3, 2, 5, 6);
+        model.AddMember(new Member(2, model.GetNode(2), model.GetNode(3), section, Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial())
+            { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(below, phiBelow) }, new MemberReinforcement(2) { Longitudinal = new BarSet(count, phi) }];
+        var forces = new TwoStoreys(800, 0);
+
+        var check = ConcreteMemberDesigner.DetailColumn(model, 1, forces, new(below, phiBelow))!.Checks.Single(c => c.Id == "AS_MAXIMA_EMENDA");
+        var drawn = new[] { 1, 2 }.SelectMany(id => ConcreteMemberDesigner.ColumnRebars(model, id, forces)!.Bars)
+            .Where(b => b.Kind == RebarKind.Longitudinal && b.Points.Min(p => p.Z) < 3.03 && b.Points.Max(p => p.Z) > 3.03).Sum(b => Math.PI * b.Diameter * b.Diameter / 4);
+        Assert.Equal(80, check.Required, 9);
+        Assert.Equal(ok, check.Ok);
+        Assert.Equal(drawn * 1e4, check.Provided, 6);
+
+        // O que não fecha reprova o lance na lista de verificações, não só na tela de detalhamento.
+        var results = ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(model, forces, [1]), model, forces, []);
+        Assert.Equal(!ok, results.Single().Checks.Any(c => c.Id == "AS_MAXIMA_EMENDA" && c.Utilization > 1));
+    }
 }

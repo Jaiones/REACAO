@@ -202,6 +202,22 @@ public sealed partial class ConcreteMemberDesigner
             if (up is not null && (circle || up.Detail.Circle) && double.IsFinite(up.Detail.RequiredArea))
                 checks = [.. checks, new DetailingCheck("ESPERA_LANCE_DE_CIMA", "As esperas cobrem a armadura que o lance de cima pede no pé",
                     "17.2.5 e 9.5.2.3", up.Detail.RequiredArea * 1e4, bars.Area * 1e4, "cm²", bars.Area >= up.Detail.RequiredArea - 1e-12)];
+            // 17.3.5.3.2 vale também na emenda: no pé do lance de cima ficam as barras dele e uma espera para cada uma (daqui, ou própria
+            // para as que daqui não alcançam); no topo deste, as barras daqui e as esperas próprias.
+            // shortcut: conta pelo número de barras; a daqui que fica longe demais e dá lugar a uma espera da bitola de cima entra com a dela.
+            if (up is not null)
+            {
+                var alike = circle || up.Detail.Circle;
+                var extra = alike ? 0 : OwnStarters(bars.Diameter, up.Detail) ? up.Detail.Bars.Count : Math.Max(0, up.Detail.Bars.Count - bars.Count);
+                double One(AdoptedBars x) => x.Area / x.Count;
+                var rising = alike ? bars.Area : (up.Detail.Bars.Count - extra) * One(bars);
+                var onFoot = (Steel: up.Detail.Bars.Area + rising + extra * One(up.Detail.Bars), Ac: Gross(up.Detail.Circle, up.Detail.Width, up.Detail.Height));
+                var onTop = (Steel: bars.Area + extra * One(up.Detail.Bars), Ac: Gross(circle, b, h));
+                var full = onFoot.Steel / onFoot.Ac >= onTop.Steel / onTop.Ac ? onFoot : onTop;
+                checks = [.. checks, new DetailingCheck("AS_MAXIMA_EMENDA", "Armadura máxima na emenda com o lance de cima (barras dos dois lances e esperas ≤ 8 % de Ac)",
+                    "17.3.5.3.2", 0.08 * full.Ac * 1e4, full.Steel * 1e4, "cm²", full.Steel <= 0.08 * full.Ac + 1e-12)];
+            }
+
             if (leg > 0 && Math.PI * stirrups.Diameter * stirrups.Diameter / 4 / stirrups.Spacing is var ram)
                 checks = [.. checks, new DetailingCheck("ESTRIBO_TORCAO", "Um ramo do estribo cobre a torção e metade da cortante", "17.7.2.3", leg * 1e4, ram * 1e4, "cm²/m", ram >= leg - 1e-12)];
             // Último lance sob vigas: as barras sobem até a face de cima delas e dobram para dentro (9.4.2.1, 9.4.2.5); a
@@ -283,6 +299,8 @@ public sealed partial class ConcreteMemberDesigner
         return circle ? ColumnDetailing.CheckCircular(b, cover, required, bars, stirrups, criteria.Aggregate)
             : ColumnDetailing.Check(b, h, cover, required, bars, stirrups, criteria.Aggregate, criteria.ColumnLongFaces);
     }
+
+    private static double Gross(bool circle, double b, double h) => circle ? Math.PI * b * b / 4 : b * h;
 
     // As pedida pelo lance de cima (zero no último, ou quando ele não se detalha).
     private static double SteelAbove(StructuralModel model, Member m, IDesignForces forces) =>
