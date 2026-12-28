@@ -176,5 +176,33 @@ public sealed partial class MainWindowViewModel
         }
     }
 
+    public void ExportPlans() => Track(ExportPlansAsync());
+
+    /// <summary>Grava as plantas dos níveis em PDF, uma folha por nível, com o que a barra de status mostra (cargas, máscara…).</summary>
+    public async Task ExportPlansAsync(string? path = null)
+    {
+        var name = Session.FileName ?? ExampleName ?? _l["title.untitled"];
+        using var output = new MemoryStream();
+        var plans = Services.PlanPdf.Write(Session.Document, Display, Path.GetFileNameWithoutExtension(name), output, _l);
+        if (plans.Count == 0)
+        {
+            Message = _l["planPdf.none"];
+            return;
+        }
+
+        path ??= await Files.PickExchangeSaveAsync(Path.GetFileNameWithoutExtension(name) + "-plantas", "pdf");
+        if (path is null)
+            return;
+        try
+        {
+            await File.WriteAllBytesAsync(path, output.ToArray());
+            Message = _l.Format("planPdf.done", Path.GetFileName(path), plans.Count, plans[0].Sheet.Name, plans[0].Sheet.Scale);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            await Dialogs.ShowErrorAsync(_l["exchange.export.error"], e.Message);
+        }
+    }
+
     private static IReadOnlyList<string> Lost(string fields, string? parts) => parts is null ? [fields] : [parts, fields];
 }

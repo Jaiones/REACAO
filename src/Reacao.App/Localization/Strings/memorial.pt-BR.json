@@ -19,5 +19,5 @@
   "tip.report.memorial": "Gera o memorial de cálculo em HTML (resumo, técnico ou apostila) com as verificações de aço e concreto; o PDF sai pela impressão do navegador.",
   "memorial.generatePdf": "Gerar PDF",
   "exchange.export.html": "Gravar o memorial em HTML",
-  "exchange.export.pdf": "Gravar o memorial em PDF"
+  "exchange.export.pdf": "Gravar em PDF"
 }

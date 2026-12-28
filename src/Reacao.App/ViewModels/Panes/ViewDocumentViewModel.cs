@@ -162,6 +162,9 @@ public sealed partial class ViewDocumentViewModel : Document
 
     public SceneModel Scene => _scene;
 
+    /// <summary>Vista para a folha do PDF (<see cref="Services.PlanPdf"/>): tema claro, só o que está no plano, sem grade nem triedro.</summary>
+    public bool ForPaper { get; init; }
+
     /// <summary>Só a vista 3D gira; planta, elevação e corte ficam presos na direção.</summary>
     public bool CanOrbit => Kind == ViewKind.ThreeD;
 
@@ -454,7 +457,8 @@ public sealed partial class ViewDocumentViewModel : Document
         {
             ShowPieceNames = names,
             DiagramMembers = Interaction.Selection.Members.IsEmpty ? null : Interaction.Selection.Members,
-            ShowGrid = Display.ShowGrid,
+            ShowGrid = Display.ShowGrid && !ForPaper,
+            ShowGhosts = !ForPaper,
             ShowProfiles = Display.ShowProfiles && !Simplified,
             ShowSupports = Display.ShowSupports,
             ShowNodeNumbers = Display.ShowNodeNumbers && !Display.HiddenKinds.Contains("nodes"),
