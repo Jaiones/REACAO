@@ -138,7 +138,7 @@ public sealed partial class FoundationsViewModel
         {
             // h0 de partida: um terço da altura e pelo menos 20 cm (prática); com altura menor que isso, a sapata sobe.
             var h = Math.Max(Parse(H) ?? 0.4, 0.30);
-            (H, EdgeHeight, TopMargin) = (Num(h), Num(Math.Max(Up(h / 3), 0.20)), "0,05".Replace(",", _l.Culture.NumberFormat.NumberDecimalSeparator));
+            (H, EdgeHeight, TopMargin) = (Num(h), Num(Math.Max(Up(h / 3), 0.20)), Num(0.05));
         }
         else
             (EdgeHeight, TopMargin) = ("", "");
@@ -149,10 +149,12 @@ public sealed partial class FoundationsViewModel
 
         if (_results().Model is not null && (_loadsFrom is not null || Loads.Count == 0))
             FromModel();
-        if (IsPair)
-            B = "0"; // sai do pré-dimensionamento
         if (IsPair && Loads.Where(l => !l.Ultimate).Select(l => Parse(l.N)).Max() is { } n1)
+        {
             StartLength(n1);
+            B = "0"; // sai do pré-dimensionamento
+        }
+
         if (Loads.Count == 0)
             return; // sem cálculo nem esforços digitados: ficam só as medidas de partida
         Bars.Clear();

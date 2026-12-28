@@ -20,16 +20,21 @@ Os módulos abrem em janela própria, pela aba **Análise > Módulos**, e gravam
 
 ## Fundações
 
-Selecione um nó com apoio e abra **Análise > Módulos > Fundações**: sapata isolada, de divisa, associada ou bloco
-sobre estacas. As abas Cargas, Seção, Armadura e Cálculo detalhado mostram a verificação pela NBR 6118. A fundação
-gravada aparece no 3D principal.
+Abra **Análise > Módulos > Fundações**. A janela mostra a edificação inteira em 3D e só os apoios respondem ao clique.
+A cor de cada um diz a situação da fundação gravada: verde atende, vermelho não atende, amarelo sem verificar, cinza sem
+fundação. O apoio escolhido aparece à direita, já verificado pela NBR 6118 com as reações do último cálculo.
 
-Na aba de geometria há também a altura e o peso do **aterro** sobre a fundação (entram no peso que estabiliza; 18 kN/m³
-quando o peso fica vazio) e o **atrito base–solo μ = tg δ**. Com o μ informado, a sapata também é verificada ao
-deslizamento em serviço (fator de segurança 1,5).
+- **Tipo e medidas**: clique na imagem para trocar o tipo (sapata isolada, piramidal, de divisa com viga alavanca,
+  associada ou bloco sobre 2, 3 ou 4 estacas). As medidas de partida entram nos campos e a fundação já sai verificada.
+  Os outros campos, como altura do aterro, atrito base–solo e altura na borda da piramidal, ficam logo abaixo.
+- **Detalhamento**: planta e corte com as barras, a lista de ferros e a armadura adotada, que você pode editar.
+- **Cálculo**: cada verificação com a trilha das contas.
+- **Cargas**: as reações trazidas do modelo ou digitadas.
 
-A sapata piramidal (altura menor na borda) vem do arquivo `.reacao`: a janela ainda não edita a rampa, mas a mantém
-ao mudar as outras medidas, enquanto ela couber. A verificação ainda usa a altura junto ao pilar em toda a sapata.
+O modelo só muda com **Gravar no arquivo**; antes disso, tudo fica na tela. Depois de mudar uma medida, use **Verificar**
+para refazer as contas e o desenho.
+
+![Janela de Fundações](imagens/fundacoes-janela.png)
 
 ![Fundações no 3D](imagens/vista-3d-fundacoes.png)
 
