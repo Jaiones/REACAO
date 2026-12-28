@@ -174,6 +174,42 @@ public static class ConcreteCriteriaKeys
     /// <summary>"true" = biela junto à estaca do bloco com a área alargada a 45° até a armadura; ausente = a da cabeça da estaca.</summary>
     public const string PileStrutSpread = "concrete.pileStrutSpread";
 
+    /// <summary>Menor ângulo da biela do bloco em graus, de 30 a 55; ausente = o da norma (22.3.1).</summary>
+    public const string PileCapMinAngle = "concrete.pileCap.minAngle";
+
+    /// <summary>Maior ângulo da biela do bloco em graus, de 45 a 63,4; ausente = o da norma (22.3.1).</summary>
+    public const string PileCapMaxAngle = "concrete.pileCap.maxAngle";
+
+    /// <summary>Menor distância entre eixos de estacas em diâmetros, de 2 a 6; ausente = sem conferir.</summary>
+    public const string PileCapMinSpacing = "concrete.pileCap.minSpacing";
+
+    /// <summary>Da face da estaca à do bloco em m, de 0,10 a 0,50; ausente = 0,15.</summary>
+    public const string PileCapEdge = "concrete.pileCap.edge";
+
+    /// <summary>Bitola da armadura lateral do bloco com estacas em linha em m; ausente = 8 mm.</summary>
+    public const string PileCapSideDiameter = "concrete.pileCap.sideDiameter";
+
+    /// <summary>Espaçamento da armadura lateral do bloco com estacas em linha em m, de 0,08 a 0,20; ausente = 0,20.</summary>
+    public const string PileCapSideSpacing = "concrete.pileCap.sideSpacing";
+
+    /// <summary>Bitola da armadura superior do bloco com estacas em linha em m; ausente = 10 mm.</summary>
+    public const string PileCapTopDiameter = "concrete.pileCap.topDiameter";
+
+    /// <summary>Área da armadura superior do bloco com estacas em linha sobre a do tirante, de 0,1 a 1; ausente = 0,2.</summary>
+    public const string PileCapTopRatio = "concrete.pileCap.topRatio";
+
+    /// <summary>s0/d da armadura de punção, de 0,25 a 0,5 (NBR 6118, 20.4); ausente = 0,5.</summary>
+    public const string PunchingFirst = "concrete.punching.first";
+
+    /// <summary>sr/d da armadura de punção, de 0,3 a 0,75 (19.5.3.3 e 20.4); ausente = 0,75.</summary>
+    public const string PunchingSpacing = "concrete.punching.spacing";
+
+    /// <summary>Bitola do conector de punção em m; ausente = 10 mm.</summary>
+    public const string PunchingDiameter = "concrete.punching.diameter";
+
+    /// <summary>"true" = a estabilidade global depende da laje: armadura de punção para 50 % de FSd (19.5.3.5).</summary>
+    public const string PunchingGlobal = "concrete.punching.global";
+
     /// <summary>Menor lado da sapata isolada no dimensionamento em m, de 0,6 (NBR 6122:2019, 7.7.1) a 3; ausente = 0,6.</summary>
     public const string FootingMinSide = "concrete.footing.minSide";
 

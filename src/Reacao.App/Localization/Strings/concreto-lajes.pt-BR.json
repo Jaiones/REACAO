@@ -13,6 +13,8 @@
   "slab.col.tauC": "τSd / τRd2 em C (MPa)",
   "slab.col.tauC1": "τSd / τRd1 em C' (MPa)",
   "slab.col.asw": "Asw por contorno (cm²)",
+  "slab.col.studs": "Conectores",
+  "slab.punching.studs": "{0} linhas × {1} φ {2}, s0 {3} e sr {4} cm",
   "slab.punching.Interior": "interno",
   "slab.punching.Edge": "borda",
   "slab.punching.Corner": "canto",

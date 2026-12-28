@@ -1,3 +1,4 @@
+using Reacao.Codes.Concrete;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using Reacao.App.Modules.Fundacoes;
@@ -23,7 +24,7 @@ public sealed class FoundationsStructureTests : IDisposable
     public void Dispose() => _s.Dispose();
 
     /// <summary>Pórtico de dois pilares 30 × 30 a 5 m, com 600 e 900 kN no topo, e uma sapata pequena demais no nó 1.</summary>
-    private static string Portal()
+    private static string Portal(Dictionary<string, string>? options = null)
     {
         var c25 = Concrete.FromFck(25).ToCoreMaterial();
         var column = new RectangleSection(0.30, 0.30).ToCoreSection();
@@ -43,12 +44,14 @@ public sealed class FoundationsStructureTests : IDisposable
         m.AddLoadCase(q);
         m.AddCombination("ELS", (q, 1.0));
         m.AddCombination("ELU", (q, 1.4));
+        if (options is not null)
+            m.SetDesignCriterion(new DesignCriterion("Concreto", MaterialKind.CastInPlaceConcrete, new MemberDesign()) { Options = options });
         return ModelFile.ToJson(m);
     }
 
-    private FoundationsViewModel Open()
+    private FoundationsViewModel Open(Dictionary<string, string>? options = null)
     {
-        _s.Vm.Session.OpenJson(Portal());
+        _s.Vm.Session.OpenJson(Portal(options));
         Assert.True(_s.Vm.Registry.Run("model.foundations"));
         _s.Vm.RunAnalysisNow();
         return _s.Vm.Foundations!;
@@ -137,6 +140,21 @@ public sealed class FoundationsStructureTests : IDisposable
         Assert.Equal("", f.Error);
         var saved = _s.Vm.Session.Document.Foundations.Single(x => x.Columns[0].Node == 3);
         Assert.Equal((kind, sloped, piles), (saved.Kind, saved.IsSloped, saved.Piles?.Count ?? 0));
+    }
+
+    [Fact]
+    public void A_pile_cap_starts_from_the_project_settings()
+    {
+        var f = Open(new()
+        {
+            [ConcreteCriteriaKeys.PileCapMinSpacing] = "3.5", [ConcreteCriteriaKeys.PileCapEdge] = "0.2", [ConcreteCriteriaKeys.PileCapMinAngle] = "55",
+        });
+        _s.Vm.Interaction.Selection = SelectionSet.Empty with { Nodes = [3] };
+        f.ChooseCardCommand.Execute(f.Cards.Single(c => c.Piles == 4));
+        // 3,5 diâmetros de 0,4 = 1,4 m; lado 1,4 + 0,4 + 2·0,2 = 2,2 m. Biela: 1,4/√2 − 0,3·√2/4 = 0,884 m em planta, e tg 55° pede
+        // d = 1,262: h = 1,262 + 0,05 + 0,01 = 1,32, para cima 1,35.
+        Assert.Equal(("1.4", "2.2", "2.2", "1.35"), (f.Spacing.Replace(',', '.'), f.A.Replace(',', '.'), f.B.Replace(',', '.'), f.H.Replace(',', '.')));
+        Assert.DoesNotContain(f.Notes, n => n.Contains("Biela a") || n.Contains("Estacas a"));
     }
 
     [Fact]

@@ -33,11 +33,12 @@ public static partial class Punching
     /// <param name="d">Altura útil da laje fora do capitel (contorno C2').</param>
     public static CapitalPunchingResult InteriorWithCapital(double c1, double c2, double lc, double dc, double da, double d,
         double rhoX, double rhoY, double fsd, ConcreteDesignParameters concrete, double msd1 = 0, double msd2 = 0,
-        double slabThickness = 0, bool studs = true, bool multiaxial = false, double sigmaCp = 0)
+        double slabThickness = 0, bool studs = true, bool multiaxial = false, double sigmaCp = 0,
+        PunchingSettings? settings = null)
     {
         if (!(lc > 0 && dc >= da && da >= d && d > 0)) throw new ArgumentException("Exige ℓc > 0 e dc ≥ da ≥ d > 0.");
         PunchingResult Check(double a, double b, double depth) =>
-            Interior(a, b, depth, depth, rhoX, rhoY, fsd, concrete, msd1, msd2, slabThickness, studs, multiaxial, sigmaCp);
+            Interior(a, b, depth, depth, rhoX, rhoY, fsd, concrete, msd1, msd2, slabThickness, studs, multiaxial, sigmaCp, settings);
 
         var (atC1, atC2) = CapitalContours(lc, dc, d);
         return new CapitalPunchingResult(

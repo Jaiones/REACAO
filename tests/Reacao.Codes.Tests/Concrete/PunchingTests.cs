@@ -33,6 +33,44 @@ public class PunchingTests
     }
 
     [Fact]
+    public void StudsReachTheContourThatNeedsNoSteel()
+    {
+        // Mesmo pilar: s0 = 0,5·15 = 7,5 cm e sr = 0,75·15 = 11,25, na obra 11 cm. C'' dispensa a armadura com
+        // u ≥ 600/(0,15·807,9) = 4,951 m, isto é, a 53,3 cm da face, 23,3 cm até o último conector: 7,5 + 2·11 = 29,5, três por
+        // linha (19.5.3.4 e 20.4). Em C'', 1,6 + 2π·0,595 = 5,339 m: τSd = 749,3.
+        // Asw = 4,586 cm² pede 6 φ10, mas no último contorno (3,454 m) o limite de 2d = 30 cm entre conectores pede 12 linhas.
+        var s = Punching.Interior(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 600, C30).Steel!;
+        Assert.Equal((12, 3, 0.010), (s.Lines, s.Contours, s.Diameter));
+        Assert.Equal((0.075, 0.11), (Math.Round(s.S0, 9), Math.Round(s.Sr, 9)));
+        Assert.Equal(749.3, s.TauOuter, 1);
+
+        // sr = 0,5·d: Asw cai na proporção 0,5/0,75 e a linha precisa de quatro conectores (7,5 + 3·7,5 = 30 cm).
+        var close = Punching.Interior(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 600, C30, settings: new(SpacingRatio: 0.5));
+        Assert.Equal(4.586e-4 / 1.5, close.AswRequired, 7);
+        Assert.Equal((4, 0.075), (close.Steel!.Contours, Math.Round(close.Steel.Sr, 9)));
+
+        // Bitola fina: 4,586/0,196 = 23,4 → 24 linhas φ5.
+        Assert.Equal(24, Punching.Interior(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 600, C30, settings: new(Diameter: 0.005)).Steel!.Lines);
+        Assert.Throws<ArgumentException>(() => Punching.Interior(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 600, C30, settings: new(SpacingRatio: 0.8)));
+    }
+
+    [Fact]
+    public void StabilityThatReliesOnTheSlabAsksForSteelForHalfTheForce()
+    {
+        // FSd = 300 kN passa sem armadura (τSd = 574 < 808). Com a estabilidade global na laje, 19.5.3.5 pede metade da força:
+        // Asw = 0,5·300·0,75/(1,5·300 000) = 2,5 cm² por contorno, em pelo menos três contornos.
+        Assert.False(Punching.Interior(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 300, C30).NeedsReinforcement);
+        var r = Punching.Interior(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 300, C30, settings: new(GlobalStability: true));
+        Assert.Equal(2.5e-4, r.AswRequired, 9);
+        Assert.Equal(3, r.Steel!.Contours);
+
+        // Com τSd > τRd1 vale o maior dos dois: 600 kN pede 5,0 pela metade da força contra 4,586.
+        Assert.Equal(5.0e-4, Punching.Interior(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 600, C30, settings: new(GlobalStability: true)).AswRequired, 9);
+        Assert.Equal(1.25e-4, Punching.Edge(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 150, C30, settings: new(GlobalStability: true)).AswRequired, 9);
+        Assert.Equal(0.5e-4, Punching.Corner(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 60, C30, settings: new(GlobalStability: true)).AswRequired, 9);
+    }
+
+    [Fact]
     public void TransferredMomentAddsKTerm()
     {
         // Wp = 0,4²/2 + 0,16 + 4·0,4·0,15 + 16·0,15² + 2π·0,15·0,4 = 1,2170 m²; K = 0,60: +0,6·50/(1,2170·0,15) = 164,3.

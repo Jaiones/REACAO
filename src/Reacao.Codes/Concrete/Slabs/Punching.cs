@@ -5,13 +5,17 @@ namespace Reacao.Codes.Concrete.Slabs;
 /// <param name="TauRd2">Resistência à compressão diagonal no contorno C (19.5.3.1).</param>
 /// <param name="TauSdC1">τSd no contorno C', a 2d da face.</param>
 /// <param name="TauRd1">Resistência em C' sem armadura de punção (19.5.3.2).</param>
-/// <param name="AswRequired">Armadura de punção por contorno (área de um contorno completo paralelo a C') para τRd3 = τSd; 0 se τSd ≤ τRd1.</param>
+/// <param name="AswRequired">Armadura de punção por contorno (área de um contorno completo paralelo a C') para τRd3 = τSd, com o sr de
+/// <see cref="PunchingSettings"/>; 0 se τSd ≤ τRd1 e a estabilidade global não depende da laje.</param>
 public sealed record PunchingResult(double TauSdC, double TauRd2, double TauSdC1, double TauRd1, double AswRequired)
 {
+    /// <summary>Disposição dos conectores para <see cref="AswRequired"/>; nulo sem armadura ou se nenhum contorno C'' a dispensa.</summary>
+    public PunchingSteel? Steel { get; init; }
+
     /// <summary>τSd ≤ τRd2 em C: a laje não esmaga junto ao pilar (vale com ou sem armadura de punção).</summary>
     public bool CrushingOk => TauSdC <= TauRd2;
 
-    /// <summary>τSd &gt; τRd1 em C': precisa de armadura de punção, estendida até um contorno C'' que dispense.</summary>
+    /// <summary>τSd &gt; τRd1 em C', ou o mínimo de 19.5.3.5: precisa de armadura de punção, estendida até um contorno C'' que dispense.</summary>
     public bool NeedsReinforcement => AswRequired > 0;
 }
 
@@ -93,7 +97,7 @@ public static partial class Punching
 
     /// <summary>
     /// Pilar interno retangular c1 × c2 (c1 paralelo a Msd1): τSd = FSd/(u·d) + K1·MSd1/(Wp1·d) + K2·MSd2/(Wp2·d), no
-    /// contorno C com u0 e no C' a 2d (19.5.2.2), e armadura de punção por contorno se τSd &gt; τRd1, com sr = 0,75·d.
+    /// contorno C com u0 e no C' a 2d (19.5.2.2), e armadura de punção por contorno se τSd &gt; τRd1, com o sr de <paramref name="settings"/>.
     /// </summary>
     /// <param name="dx">Altura útil numa direção; d = (dx + dy)/2.</param>
     /// <param name="fsd">Força de punção, já descontada a carga na face oposta dentro do contorno.</param>
@@ -101,33 +105,19 @@ public static partial class Punching
     /// <param name="msd2">Momento transferido no plano de c2 (a segunda parcela soma, como em pilares com flexão nas duas direções).</param>
     public static PunchingResult Interior(double c1, double c2, double dx, double dy, double rhoX, double rhoY, double fsd,
         ConcreteDesignParameters concrete, double msd1 = 0, double msd2 = 0, double slabThickness = 0, bool studs = true,
-        bool multiaxial = false, double sigmaCp = 0)
+        bool multiaxial = false, double sigmaCp = 0, PunchingSettings? settings = null)
     {
         if (!(c1 > 0 && c2 > 0 && dx > 0 && dy > 0)) throw new ArgumentException("Exige c1, c2, dx e dy maiores que zero.");
         var d = (dx + dy) / 2;
-        fsd = Math.Abs(fsd);
-        var (k1, k2) = (K(c1 / c2), K(c2 / c1));
-        double Tau(double u, double dist) => fsd / (u * d)
-            + k1 * Math.Abs(msd1) / (Wp(c1, c2, dist) * d) + k2 * Math.Abs(msd2) / (Wp(c2, c1, dist) * d);
-
-        var u1 = Perimeter(c1, c2, 2 * d);
-        var tauC = Tau(Perimeter(c1, c2, 0), 0);
-        var tauC1 = Tau(u1, d);
-        var tauRd1 = TauRd1(d, rhoX, rhoY, concrete, sigmaCp);
-        return new PunchingResult(tauC, TauRd2(concrete, multiaxial), tauC1, tauRd1,
-            RequiredAsw(tauC1, tauRd1, u1, d, rhoX, rhoY, concrete, slabThickness, studs, sigmaCp));
+        double At(double r) => InteriorTau(c1, c2, d, fsd, msd1, msd2, r);
+        return Reinforce(new PunchingResult(At(0), TauRd2(concrete, multiaxial), At(2 * d), TauRd1(d, rhoX, rhoY, concrete, sigmaCp), 0),
+            Perimeter(c1, c2, 2 * d), fsd, d, rhoX, rhoY, concrete, slabThickness, studs, sigmaCp, settings, At, r => Perimeter(c1, c2, r));
     }
 
-    // Asw por contorno para τRd3 = τSd com sr = 0,75·d e armadura vertical; sem espessura informada, usa d (a favor da segurança).
-    private static double RequiredAsw(double tauSd, double tauRd1, double u, double d, double rhoX, double rhoY,
-        ConcreteDesignParameters concrete, double slabThickness, bool studs, double sigmaCp)
-    {
-        if (tauSd <= tauRd1) return 0;
-        var sr = 0.75 * d;
-        var concretePart = 1000 * 0.10 * Ke(d) * Concrete(rhoX, rhoY, concrete) + 0.10 * sigmaCp;
-        var fywd = Fywd(slabThickness > 0 ? slabThickness : d, studs);
-        return (tauSd - concretePart) * u * d * sr / (1.5 * d * fywd);
-    }
+    // τSd num contorno a r da face; Wp de 19.5.2.2 vale para qualquer contorno com 2d trocado por r.
+    private static double InteriorTau(double c1, double c2, double d, double fsd, double msd1, double msd2, double r) =>
+        Math.Abs(fsd) / (Perimeter(c1, c2, r) * d)
+        + K(c1 / c2) * Math.Abs(msd1) / (Wp(c1, c2, r / 2) * d) + K(c2 / c1) * Math.Abs(msd2) / (Wp(c2, c1, r / 2) * d);
 
     // (100·ρ·fck)^(1/3) em MPa, ρ = √(ρx·ρy) ≤ 0,02.
     private static double Concrete(double rhoX, double rhoY, ConcreteDesignParameters concrete) =>
