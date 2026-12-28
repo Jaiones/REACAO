@@ -82,7 +82,7 @@ public static class FoundationChecks
     }
 
     /// <summary>
-    /// Ajuste automático, como opção da tela: as sapatas isoladas que não atendem ou são baixas para ancorar as barras do pilar, com as dimensões antes e depois de
+    /// Ajuste automático, como opção da tela: as sapatas isoladas que não atendem, são baixas para ancorar as barras do pilar ou ficam abaixo das medidas do escritório, com as dimensões antes e depois de
     /// <see cref="FoundationDesigner.Resize"/>. Nada é gravado; a tela grava <see cref="FootingResize.After"/> se o usuário aceitar.
     /// </summary>
     /// <param name="trim">Verdadeiro: todas as sapatas isoladas, dimensionadas do zero (as medidas gravadas não contam).</param>
@@ -95,7 +95,8 @@ public static class FoundationChecks
         return model.Foundations.Where(f => f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && f.SoilPressure is not null)
             .OrderBy(f => f.Id)
             .Select(f => (f, loads: Loads(model, f, set, forces), starters: ConcreteMemberDesigner.StarterHeight(model, f, forces)))
-            .Where(x => trim || x.f.H < x.f.Cover + x.starters - 1e-9 || FoundationDesigner.Check(x.f, x.loads, XY(model), criteria, seismic: seismic, pedestal: x.f.Pedestal(model)).Status == CheckStatus.Fails)
+            .Where(x => trim || x.f.H < x.f.Cover + x.starters - 1e-9 || FoundationDesigner.WithOfficeSizes(x.f, criteria) != x.f
+                || FoundationDesigner.Check(x.f, x.loads, XY(model), criteria, seismic: seismic, pedestal: x.f.Pedestal(model)).Status == CheckStatus.Fails)
             .Select(x => FoundationDesigner.Resize(x.f, x.loads, XY(model), pedestal: x.f.Pedestal(model), criteria: criteria, seismic: seismic, starters: x.starters, trim: trim))
             .ToList();
     }

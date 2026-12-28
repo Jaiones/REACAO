@@ -147,6 +147,15 @@ public static class ConcreteCriteriaKeys
     /// <summary>"true" = biela junto à estaca do bloco com a área alargada a 45° até a armadura; ausente = a da cabeça da estaca.</summary>
     public const string PileStrutSpread = "concrete.pileStrutSpread";
 
+    /// <summary>Menor lado da sapata isolada no dimensionamento em m, de 0,6 (NBR 6122:2019, 7.7.1) a 3; ausente = 0,6.</summary>
+    public const string FootingMinSide = "concrete.footing.minSide";
+
+    /// <summary>Menor altura da sapata isolada no dimensionamento em m, de 0,2 a 2; ausente = a que o cálculo pede.</summary>
+    public const string FootingMinHeight = "concrete.footing.minHeight";
+
+    /// <summary>Múltiplo dos lados da sapata isolada no dimensionamento em m, até 0,5; ausente = passos de 5 cm a partir do pilar.</summary>
+    public const string FootingSideStep = "concrete.footing.sideStep";
+
     /// <summary>
     /// Tempo requerido de resistência ao fogo (TRRF), em minutos: 30, 60, 90, 120 ou 180. Vigas, pilares e lajes são verificados
     /// pela NBR 15200; ausente = sem verificação de incêndio.

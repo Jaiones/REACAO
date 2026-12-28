@@ -16,6 +16,22 @@ public static partial class FoundationDesigner
     /// <summary>Menor altura de partida da sapata dimensionada do zero, m (prática); a rigidez e as esperas pedem mais.</summary>
     private const double MinimumHeight = 0.25;
 
+    /// <summary>A sapata com as medidas mínimas e o múltiplo dos lados do escritório (<see cref="ConcreteCriteria.FootingMinSide"/>); a mesma se já os atende.</summary>
+    public static Foundation WithOfficeSizes(Foundation f, ConcreteCriteria criteria)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        ArgumentNullException.ThrowIfNull(criteria);
+        var (a, b) = (Side(f.A, criteria), Side(f.B, criteria));
+        var sized = a > f.A + 1e-9 || b > f.B + 1e-9 ? f with { A = a, B = b, Bars = Rebar(f, a, b, fewer: false) } : f;
+        return sized.H < criteria.FootingMinHeight - 1e-9 ? sized with { H = criteria.FootingMinHeight } : sized;
+    }
+
+    private static double Side(double v, ConcreteCriteria criteria)
+    {
+        var side = Math.Max(v, criteria.FootingMinSide);
+        return criteria.FootingSideStep is > 0 and var m ? Math.Round(Math.Ceiling(Math.Round(side / m, 6)) * m, 6) : side;
+    }
+
     /// <summary>
     /// Propõe a menor sapata isolada que atende a todas as verificações. A base cresce de
     /// <paramref name="step"/> em <paramref name="step"/> com balanços iguais (a − ap = b − bp, a prática que iguala as
@@ -26,10 +42,11 @@ public static partial class FoundationDesigner
     /// nada; o cobrimento abaixo do mínimo em contato com o solo sobe para ele. Sem solução até <paramref name="maxSide"/>, devolve a última tentativa
     /// com <see cref="FootingResize.Ok"/> falso (pede bloco sobre estacas ou outra solução). Com pilarete, os esforços
     /// descem até a sapata como em <see cref="Check"/>. <paramref name="starters"/> é a altura acima do cobrimento que ancora as
-    /// barras do pilar (<see cref="ConcreteMemberDesigner.StarterHeight"/>).
+    /// barras do pilar (<see cref="ConcreteMemberDesigner.StarterHeight"/>). As medidas do escritório (<see cref="WithOfficeSizes"/>)
+    /// são o ponto de partida; com o múltiplo, os balanços podem diferir até ele.
     /// </summary>
     /// <param name="trim">Falso: as medidas gravadas são o mínimo, e a sapata que já atende volta igual. Verdadeiro: as
-    /// medidas gravadas não contam, a sapata é dimensionada do zero com lados múltiplos de 5 cm e, se for piramidal, a borda
+    /// medidas gravadas não contam, a sapata é dimensionada do zero com lados múltiplos de 5 cm (ou do múltiplo do escritório) e, se for piramidal, a borda
     /// é refeita por <see cref="Slope"/>.</param>
     public static FootingResize Resize(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY,
         double step = 0.05, double maxSide = 6, (double Height, bool PlateBuried) pedestal = default, ConcreteCriteria? criteria = null, bool seismic = false, double starters = 0,
@@ -42,19 +59,23 @@ public static partial class FoundationDesigner
         // Cobrimento abaixo do mínimo sobe para ele: crescer a sapata não o resolve, e ela ia até o maior lado.
         var cover = Nbr6118.NominalCover(ConcreteKind.Reinforced, CoverElement.SoilContact, (criteria ?? ConcreteCriteria.Default).Exposure, (criteria ?? ConcreteCriteria.Default).RigorousControl);
         cover = Math.Max(f.Cover, cover);
-        var wide = Math.Max(f.A - column.Ap, f.B - column.Bp);
+        var office = criteria ?? ConcreteCriteria.Default;
+        var sized = WithOfficeSizes(f, office);
+        var wide = Math.Max(sized.A - column.Ap, sized.B - column.Bp);
         (Foundation Footing, MemberCheckResult Check)? found = null, last = null;
         for (var k = trim ? 1 : 0; ; k++)
         {
-            var (a, b) = trim ? (Up(column.Ap + k * step), Up(column.Bp + k * step))
-                : k == 0 ? (f.A, f.B) : (Math.Round(column.Ap + wide + k * step, 6), Math.Round(column.Bp + wide + k * step, 6));
+            var (a, b) = trim ? (Scratch(column.Ap + k * step), Scratch(column.Bp + k * step))
+                : k == 0 ? (sized.A, sized.B) : (Side(Math.Round(column.Ap + wide + k * step, 6), office), Side(Math.Round(column.Bp + wide + k * step, 6), office));
+            if (last is { } previous && previous.Footing.A == a && previous.Footing.B == b)
+                continue; // o múltiplo do escritório é maior que o passo
             if (last is not null && Math.Max(a, b) > maxSide + 1e-9)
                 break;
             var h = Lowest(a, b);
             var smaller = true;
             for (var i = 0; i <= 12; i++, h = Math.Round(h + 0.05, 6))
             {
-                var g = f with { A = a, B = b, H = h, Cover = cover };
+                var g = sized with { A = a, B = b, H = h, Cover = cover };
                 if (trim || k > 0)
                     g = g with { Bars = Rebar(f with { Cover = cover }, a, b, trim) };
                 if (trim && f.EdgeHeight is not null)
@@ -111,9 +132,11 @@ public static partial class FoundationDesigner
         // A malha gravada não se resolve crescendo a sapata: ela é refeita no fim.
         static bool Short(MemberCheckResult c) => c.Checks.Any(k => k.Id != "ARMADURA_ADOTADA" && k.Utilization > 1);
 
+        double Scratch(double v) => Side(office.FootingSideStep > 0 ? v : Up(v), office);
+
         double Lowest(double a, double b)
         {
-            var h = trim ? MinimumHeight : f.H;
+            var h = Math.Max(trim ? MinimumHeight : f.H, office.FootingMinHeight);
             while (h < cover + starters - 1e-9 || !SpreadFooting.IsRigid(a, b, column.Ap, column.Bp, h))
                 h = Math.Round(h + 0.05, 6);
             return h;

@@ -162,6 +162,16 @@
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.pileStrut}" Tag="{l:Tr concreteModule.pileStrut.note}">
               <CheckBox IsChecked="{Binding PileStrut}" />
             </HeaderedContentControl>
+            <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.footings}" />
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.footingMinSide}" Tag="{l:Tr concreteModule.footingMinSide.note}">
+              <TextBox Text="{Binding FootingMinSide}" PlaceholderText="60" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.footingMinHeight}" Tag="{l:Tr concreteModule.footingMinHeight.note}">
+              <TextBox Text="{Binding FootingMinHeight}" PlaceholderText="{l:Tr concreteModule.footingMinHeight.auto}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.footingSideStep}" Tag="{l:Tr concreteModule.footingSideStep.note}">
+              <TextBox Text="{Binding FootingSideStep}" PlaceholderText="{l:Tr concreteModule.footingSideStep.none}" />
+            </HeaderedContentControl>
           </StackPanel>
         </ScrollViewer>
       </TabItem>
