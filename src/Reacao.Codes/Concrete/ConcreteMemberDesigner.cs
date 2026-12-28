@@ -476,7 +476,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             // As das barras desenhadas (a BarChoice arredonda para cima); se não atende, as barras que atendem
             // (CrackBars), que o detalhamento também usa. Só reprova quando nem assim fecha.
             Detailing.ChosenBars chosen;
-            try { chosen = Detailing.BarChoice.ForArea(steel, b, cover, criteria.StirrupDiameter, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers); }
+            try { chosen = Detailing.BarChoice.ForArea(steel, b, cover, criteria.StirrupDiameter, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars); }
             catch (ArgumentException) { chosen = new(2, criteria.BarDiameters.Max(), 1); }
             var raised = false;
             if (CrackWidth(chosen, ms, width, b, h, d, edge, concrete) > limit
@@ -525,7 +525,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     .Select(n => new Detailing.ChosenBars(n, phi, (int)Math.Ceiling((double)n / perLayer)));
             })
             .Where(c => CrackWidth(c, ms, width, b, h, d, edge, concrete) <= limit)
-            .OrderBy(c => c.Layers > (criteria.MaxLayers ?? int.MaxValue)).ThenBy(c => c.Area).ThenBy(c => c.Diameter).FirstOrDefault();
+            .OrderBy(c => c.Layers > (criteria.MaxLayers ?? 2)).ThenBy(c => criteria.BeamFewestBars ? c.Count : 0).ThenBy(c => c.Area).ThenBy(c => c.Diameter).FirstOrDefault();
     }
 
     // Taxa máxima do escritório, abaixo dos 4 % da norma: sobra para a emenda e para concretar.

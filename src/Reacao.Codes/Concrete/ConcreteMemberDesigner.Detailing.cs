@@ -135,7 +135,7 @@ public sealed partial class ConcreteMemberDesigner
             AdoptedBars For(double at)
             {
                 var steel = torsion.Face + governing.Max(f => low ? Need(f, low, at, nominal) : Need(f, low, nominal, at));
-                var c = BarChoice.ForArea(steel, b, cover, phiT, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers);
+                var c = BarChoice.ForArea(steel, b, cover, phiT, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars);
                 var edge = cover + phiT + c.Diameter / 2;
                 if (ms > 0 && CrackWidth(c, ms, b, b, h, h - at, edge, concrete) > limit
                     && CrackBars(steel, ms, b, b, h, h - at, edge, cover, criteria, concrete, limit) is { } better)

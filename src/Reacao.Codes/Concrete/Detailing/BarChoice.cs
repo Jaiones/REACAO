@@ -28,8 +28,9 @@ public static class BarChoice
     /// <param name="stirrup">Diâmetro do estribo, m.</param>
     /// <param name="aggregate">Diâmetro máximo do agregado, m (brita 1: 19 mm).</param>
     /// <param name="maxLayers">Camadas preferidas: passa delas só quando nenhuma bitola cabe; nulo = 2.</param>
+    /// <param name="fewest">Menos barras, mais grossas, em vez da menor área (<see cref="ConcreteCriteriaKeys.BeamFewestBars"/>).</param>
     public static ChosenBars ForArea(double area, double width, double cover, double stirrup = 0.005, double aggregate = 0.019,
-        IReadOnlyList<double>? diameters = null, int? maxLayers = null)
+        IReadOnlyList<double>? diameters = null, int? maxLayers = null, bool fewest = false)
     {
         if (!(area >= 0 && width > 0 && cover >= 0 && stirrup >= 0 && aggregate > 0)) throw new ArgumentException("Exige área, largura, cobrimento e agregado válidos.");
         var free = width - 2 * (cover + stirrup);
@@ -41,16 +42,17 @@ public static class BarChoice
             var perLayer = (int)Math.Floor((free + gap) / (phi + gap) + 1e-9);
             if (perLayer < 2) continue;
             var choice = new ChosenBars(count, phi, (int)Math.Ceiling((double)count / perLayer));
-            if (best is null || Better(choice, best, maxLayers ?? 2)) best = choice;
+            if (best is null || Better(choice, best, maxLayers ?? 2, fewest)) best = choice;
         }
 
         return best ?? throw new ArgumentException("Nenhuma bitola cabe duas barras na largura.", nameof(width));
     }
 
-    // Uma camada antes de duas; depois a menor área (sobra menor); por fim menos barras.
-    private static bool Better(ChosenBars a, ChosenBars b, int maxLayers) =>
+    // Uma camada antes de duas; depois a menor área (sobra menor) e, por fim, menos barras; com fewest, estas duas trocam.
+    private static bool Better(ChosenBars a, ChosenBars b, int maxLayers, bool fewest) =>
         (a.Layers <= maxLayers) != (b.Layers <= maxLayers) ? a.Layers <= maxLayers
         : (a.Layers == 1) != (b.Layers == 1) ? a.Layers == 1
+        : fewest && a.Count != b.Count ? a.Count < b.Count
         : Math.Abs(a.Area - b.Area) > 1e-9 ? a.Area < b.Area
         : a.Count < b.Count;
 }

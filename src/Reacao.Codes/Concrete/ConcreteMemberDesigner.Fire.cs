@@ -29,7 +29,7 @@ public sealed partial class ConcreteMemberDesigner
             bars = new(set.Count, set.Diameter, (int)Math.Ceiling(set.Count / Math.Max(1, Math.Floor((b - 2 * (cover + stirrup) + gap) / (set.Diameter + gap) + 1e-9))));
         }
         else
-            try { bars = Detailing.BarChoice.ForArea(steel, b, cover, stirrup, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers); }
+            try { bars = Detailing.BarChoice.ForArea(steel, b, cover, stirrup, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars); }
             catch (ArgumentException) { bars = new(2, criteria.BarDiameters.Min(), 1); }
 
         var continuous = ContinuousSpan(model, m, forces, combinations);

@@ -45,6 +45,15 @@ public sealed class BarPreferenceTests
     }
 
     [Fact]
+    public void Beam_takes_the_least_steel_or_the_fewest_bars()
+    {
+        // 6,5 cm² em 25 cm (livre 18 cm), por contagem das bitolas de CA-50 numa camada: a menor área é 6 φ 12,5 (7,36 cm²)
+        // contra 4 φ 16 (8,04), 3 φ 20 (9,42) e 2 φ 25 (9,82); mas 6 φ 12,5 pedem duas camadas, e fica 4 φ 16. Com menos barras, 2 φ 25.
+        Assert.Equal(new ChosenBars(4, 0.016, 1), BarChoice.ForArea(6.5e-4, 0.25, 0.03));
+        Assert.Equal(new ChosenBars(2, 0.025, 1), BarChoice.ForArea(6.5e-4, 0.25, 0.03, fewest: true));
+    }
+
+    [Fact]
     public void Beam_bars_in_two_layers_cover_the_moment_at_their_own_centre()
     {
         // 4 φ 20 em 20 cm, cobrimento 3 e estribo φ5: livre 13 cm, vão 1,2·19 = 22,8 mm, 3 por camada. Centro a
