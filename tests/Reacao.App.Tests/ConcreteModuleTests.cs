@@ -69,7 +69,11 @@ public sealed class ConcreteModuleTests : IDisposable
         // Gravada no documento (formato 26) e de volta ao abrir o arquivo.
         var saved = ReinforcementEdits.Of(_s.Vm.Session.Document, 1);
         Assert.Equal(new BarSet(2, 0.008), saved!.Bottom);
-        Assert.Equal(vm.Detail.Stirrups.Spacing, saved.Stirrups!.Spacing, 9);
+        Assert.Null(saved.Stirrups);                 // estribo não editado segue automático, com as faixas do cortante
+        Assert.NotNull(vm.StirrupBands);
+        vm.StirrupSpacing = "7";
+        vm.ApplyBarsCommand.Execute(null);
+        Assert.Equal(0.07, ReinforcementEdits.Of(_s.Vm.Session.Document, 1)!.Stirrups!.Spacing, 9);
         Assert.Contains(ModelFile.FromJson(ModelFile.ToJson(ModelBridge.ToModel(_s.Vm.Session.Document))).Reinforcements, r => r.Member == 1);
 
         vm.AutoBarsCommand.Execute(null);
@@ -97,7 +101,7 @@ public sealed class ConcreteModuleTests : IDisposable
         var vm = _s.Vm.ConcreteModule!;
 
         Assert.False(vm.IsBeam);
-        Assert.Equal("8", vm.BottomCount);
+        Assert.Equal("4", vm.BottomCount);
         Assert.Contains(vm.Checks, c => c.Item == "18.4.3");
 
         vm.BottomCount = "5";
@@ -108,6 +112,25 @@ public sealed class ConcreteModuleTests : IDisposable
         vm.BottomDiameter = "12,5";
         vm.ApplyBarsCommand.Execute(null);
         Assert.Equal(new BarSet(4, 0.0125), ReinforcementEdits.Of(_s.Vm.Session.Document, 1)!.Longitudinal);
+
+        // O estribo que a pessoa não editou acompanha a longitudinal: 12φ de 18.4.3 dá 15 cm com φ 12,5 e 12 cm com φ 10.
+        Assert.Equal("15", vm.StirrupSpacing);
+        vm.BottomDiameter = "10";
+        vm.ApplyBarsCommand.Execute(null);
+        Assert.Equal("12", vm.StirrupSpacing);
+        Assert.All(vm.Checks.Where(c => c.Item == "18.4.3"), c => Assert.True(c.Ok));
+        // Digitado, vale como está, também o que reprova; gravado e não editado, volta à automática em vez de reprovar.
+        vm.StirrupSpacing = "15";
+        vm.ApplyBarsCommand.Execute(null);
+        Assert.Equal(0.15, ReinforcementEdits.Of(_s.Vm.Session.Document, 1)!.Stirrups!.Spacing, 9);
+        Assert.Contains(vm.Checks, c => c.Item == "18.4.3" && !c.Ok);
+        vm.ApplyBarsCommand.Execute(null);
+        Assert.Null(ReinforcementEdits.Of(_s.Vm.Session.Document, 1)!.Stirrups);
+        vm.StirrupSpacing = "10";
+        vm.ApplyBarsCommand.Execute(null);
+        vm.BottomDiameter = "12.5";
+        vm.ApplyBarsCommand.Execute(null);
+        Assert.Equal(0.10, ReinforcementEdits.Of(_s.Vm.Session.Document, 1)!.Stirrups!.Spacing, 9);
         Assert.Equal((0.25, 0.25), (vm.ColumnSection!.Value.B, vm.ColumnSection.Value.H));
         Assert.Equal(4, vm.ColumnSection.Value.Count);
         Assert.NotEmpty(vm.Summary);
@@ -280,7 +303,7 @@ public sealed class ConcreteModuleTests : IDisposable
         {
             MinAngle = 45, MaxAngle = 55, MinSpacing = 3, UpliftRatio = 0.3, EdgeDistance = 0.20, SideDiameter = 0.010, SideSpacing = 0.15, TopDiameter = 0.0125, TopRatio = 0.25,
         }, ConcreteCriteria.ForSlabs(model).PileCap);
-        Assert.Equal((8, 6, false, true), (beam.ColumnMinBars, column.ColumnMinBars, beam.ColumnLongFaces, column.ColumnLongFaces));
+        Assert.Equal((6, 6, false, true), (beam.ColumnMinBars, column.ColumnMinBars, beam.ColumnLongFaces, column.ColumnLongFaces));
         Assert.Equal((true, false), (beam.BeamFewestBars, column.BeamFewestBars));
         Assert.Equal((true, 0.010, 0.45, 0.0063), (beam.StirrupSingleBand, beam.HangerDiameter, beam.SkinHeight, beam.SkinDiameter));
         Assert.Equal((false, null, 0.60, 0.008), (column.StirrupSingleBand, column.HangerDiameter, column.SkinHeight, column.SkinDiameter));

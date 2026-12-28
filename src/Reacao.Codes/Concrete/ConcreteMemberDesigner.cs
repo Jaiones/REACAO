@@ -1206,6 +1206,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var above = SteelAbove(model, m, forces);
         (double Area, RectangularColumnSection Section, IReadOnlyList<ReinforcingBar> Bars)? adoptedBars = null;
         var over = !(worstSteel <= 0.04 * ac * (1 + 1e-9));
+        Detailing.AdoptedBars? chosen;
         {
             var needed = over ? Math.Max(0.02 * ac, least) : worstSteel!.Value;
             var saved = model.Reinforcements.FirstOrDefault(r => r.Member == m.Id);
@@ -1250,11 +1251,12 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             }
 
             var fixedBars = saved?.Longitudinal is { } l ? new Detailing.AdoptedBars(l.Count, l.Diameter) : null;
-            var current = Placed(fixedBars ?? AutoColumnBars(b, h, circle, needed, criteria, above));
+            chosen = fixedBars ?? AutoColumnBars(model, m, b, h, circle, needed, criteria, above);
+            var current = Placed(chosen);
             var effort = current is { } c0 ? Effort(c0.Area, c0.Section, c0.Bars) : default;
             var grown = false;
-            while (fixedBars is null && current is { } c1 && effort.U > 1 && Placed(AutoColumnBars(b, h, circle, c1.Area * (1 + 1e-6), criteria)) is { } next && next.Area > c1.Area)
-                (current, effort, grown) = (next, Effort(next.Area, next.Section, next.Bars), true);
+            while (fixedBars is null && current is { } c1 && effort.U > 1 && AutoColumnBars(model, m, b, h, circle, c1.Area * (1 + 1e-6), criteria, full: true) is { } more && Placed(more) is { } next && next.Area > c1.Area)
+                (chosen, current, effort, grown) = (more, next, Effort(next.Area, next.Section, next.Bars), true);
 
             var fits = current is { } c2 && effort.U <= 1 && c2.Area >= least - 1e-12;
             // Acima de 4 % sem barras que passem, fica o resultado do cálculo: As/As,máx.
@@ -1285,7 +1287,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         List<MemberCheck> checks = [worst];
         if (criteria.FireMinutes is { } minutes && worstSteel is { } fireSteel && fireSteel <= 0.04 * ac * (1 + 1e-9))
         {
-            var area = Math.Min(AutoColumnBars(b, h, circle, fireSteel, criteria, above)?.Area ?? fireSteel, 0.04 * ac);
+            var area = Math.Min(chosen?.Area ?? fireSteel, 0.04 * ac);
             // Com as barras no lugar delas, como no aproveitamento; sem elas, as 8 iguais do dimensionamento.
             var section = Section(b, h, edge, area, concrete, circle);
             if (adoptedBars is { } laid)
@@ -1293,7 +1295,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             // Cada caso de momentos da combinação (o da análise e a envoltória mínima) entra como um esforço.
             var efforts = demands.SelectMany(d => (d.Moments(area, adoptedBars?.Bars) ?? []).Select(k => (d.Combination, d.Nd,
                 ordered.First(c => c.Name == d.Combination).S.Max(f => gammaN * Math.Max(Math.Abs(f.My), Math.Abs(f.Mz))), k.Y, k.Z))).ToList();
-            var (fire, pending) = ColumnFireCheck(model, m, b, h, ac, Math.Max(leY, leZ), efforts, (n, y, z) => section.Worst(n, y, z).Utilization, adoptedBars?.Area ?? fireSteel, criteria, minutes, circle, above);
+            var (fire, pending) = ColumnFireCheck(model, m, b, h, ac, Math.Max(leY, leZ), efforts, (n, y, z) => section.Worst(n, y, z).Utilization, adoptedBars?.Area ?? fireSteel, criteria, minutes, circle, chosen);
             if (fire is not null)
                 checks.Add(fire);
             if (pending is not null)
@@ -1315,7 +1317,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             if (checks.FirstOrDefault(c => c.Id == "PILAR_PAREDE") is { } strip && WallSteel(strip, m) is var w && double.IsFinite(w))
                 need = Math.Max(need, w);
             if ((model.Reinforcements.FirstOrDefault(r => r.Member == m.Id)?.Longitudinal is { } set ? new Detailing.AdoptedBars(set.Count, set.Diameter)
-                : AutoColumnBars(b, h, circle, need, criteria, above)) is { } bars)
+                : chosen?.Area >= need - 1e-12 ? chosen : AutoColumnBars(model, m, b, h, circle, need, criteria, above)) is { } bars)
                 worst.Trail.Symbols = [.. worst.Trail.Symbols, Sym("n,adot", bars.Count, "", "barras longitudinais do detalhamento"),
                     Sym("φ,adot", bars.Diameter * 1000, "mm", "bitola das barras do detalhamento")];
         }

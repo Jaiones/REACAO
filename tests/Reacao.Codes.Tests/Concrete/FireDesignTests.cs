@@ -123,14 +123,14 @@ public sealed class FireDesignTests
         }
     }
 
-    // NRd leva as barras gravadas, não as mínimas: 30 × 30 com 8 φ 20 (25,1 cm²) contra 8 φ 10. μ = 0,7·Nd/NRd cai mais que
-    // os 10 % que a menor parcela possível do aço já dá: (25,1 − 6,3)·fyd·½ sobre 0,85·fcd·Ac + As·fyd, uns 400 em 2000 kN.
+    // NRd leva as barras gravadas, não as mínimas: 30 × 30 com 8 φ 20 (25,1 cm²) contra 6 φ 10, as automáticas com TRRF. μ = 0,7·Nd/NRd cai mais que
+    // os 10 % que a menor parcela possível do aço já dá: (25,1 − 4,7)·fyd·½ sobre 0,85·fcd·Ac + As·fyd, uns 400 em 2000 kN.
     [Fact]
     public void Column_time_uses_the_saved_bars()
     {
         SectionForces[] stations = [new(0, -900, 0, 0, 0, 0, 0), new(3, -900, 0, 0, 0, 0, 0)];
         double Mu(BarSet? saved) => S(CheckSaved(saved, MemberRole.Column, 0.30, 0.30, "60", 3, stations).Checks.Single(c => c.Id == "INCENDIO"), "μfi");
-        Assert.Equal(Mu(null), Mu(new BarSet(8, 0.010)), 9);
+        Assert.Equal(Mu(null), Mu(new BarSet(6, 0.010)), 9);
         Assert.True(Mu(new BarSet(8, 0.020)) < 0.9 * Mu(null));
     }
 

@@ -48,12 +48,12 @@ public sealed partial class ConcreteModuleViewModel
 
     partial void OnSelectedTopChanged(BarOption? value) => Swap(value, (r, bars) => r with { Top = bars });
 
-    // Troca só a posição escolhida; as outras ficam como estavam (gravadas ou automáticas).
+    // Troca só a posição escolhida; as outras ficam como estavam (gravadas ou automáticas), menos o estribo gravado que só reprova com as barras novas.
     private void Swap(BarOption? option, Func<MemberReinforcement, BarSet?, MemberReinforcement> change)
     {
         if (_filling || option is null || SelectedMember is not { } item || _run is null)
             return;
-        _run(ReinforcementEdits.Set(change(ReinforcementEdits.Of(_document, item.Id) ?? new MemberReinforcement(item.Id), option.Bars)));
+        _run(ReinforcementEdits.Set(FollowBars(change(ReinforcementEdits.Of(_document, item.Id) ?? new MemberReinforcement(item.Id), option.Bars), item.IsColumn)));
         Recalculate(useEdited: true);
     }
 

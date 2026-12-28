@@ -80,7 +80,7 @@ public sealed class ConcreteTabsTests : IDisposable
         Assert.Contains(" φ 10 (", vm.BeamRows.Single(r => r.Member == 1).Adopted);
 
         var column = Assert.Single(vm.ColumnRows);
-        Assert.StartsWith("8 φ ", column.Adopted);
+        Assert.StartsWith("4 φ ", column.Adopted);
         Assert.Equal(2, column.Member);
         Assert.Equal("42 / 42", column.Lambda);
         Assert.Equal("100", column.Nd);

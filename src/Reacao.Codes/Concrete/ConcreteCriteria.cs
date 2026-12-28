@@ -124,7 +124,7 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     public bool ColumnLeastSteel { get; init; }
 
     /// <summary>Menor número de barras do pilar automático (<see cref="ConcreteCriteriaKeys.ColumnMinBars"/>).</summary>
-    public int ColumnMinBars { get; init; } = 8;
+    public int ColumnMinBars { get; init; } = 4;
 
     /// <summary>Barras de fora dos cantos só nas faces maiores do pilar (<see cref="ConcreteCriteriaKeys.ColumnLongFaces"/>).</summary>
     public bool ColumnLongFaces { get; init; }
@@ -367,8 +367,8 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             VibratorGap = options.ContainsKey(ConcreteCriteriaKeys.VibratorGap) ? Within(ConcreteCriteriaKeys.VibratorGap, 0.03, 0.15, 0) : 0,
             CrackLimit = options.ContainsKey(ConcreteCriteriaKeys.CrackLimit) ? Within(ConcreteCriteriaKeys.CrackLimit, 0.05, 0.4, 0) / 1000 : null,
             ColumnLeastSteel = options.TryGetValue(ConcreteCriteriaKeys.ColumnLeastSteel, out var ls) && ls == "true",
-            // Ímpar sobe para o par seguinte: as barras vão aos pares nas faces opostas.
-            ColumnMinBars = 2 * (int)Math.Ceiling(Within(ConcreteCriteriaKeys.ColumnMinBars, 4, 40, c.ColumnMinBars) / 2),
+            // Em incêndio, mais de 4 barras dão 12 min a mais (FireDesign.Column). Ímpar sobe para o par seguinte: as barras vão aos pares nas faces opostas.
+            ColumnMinBars = 2 * (int)Math.Ceiling(Within(ConcreteCriteriaKeys.ColumnMinBars, 4, 40, c.FireMinutes is null ? c.ColumnMinBars : 6) / 2),
             ColumnLongFaces = options.TryGetValue(ConcreteCriteriaKeys.ColumnLongFaces, out var lf) && lf == "true",
             FullBottomBars = options.TryGetValue(ConcreteCriteriaKeys.FullBottomBars, out var fb) && fb == "true",
             SlabNegativeReach = Within(ConcreteCriteriaKeys.SlabNegativeReach, 0.1, 0.5, c.SlabNegativeReach),

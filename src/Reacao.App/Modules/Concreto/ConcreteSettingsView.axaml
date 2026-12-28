@@ -339,7 +339,7 @@
               <CheckBox IsChecked="{Binding ColumnLeastSteel}" />
             </HeaderedContentControl>
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.columnMinBars}" Tag="{l:Tr concreteModule.columnMinBars.note}" IsEnabled="{Binding HasColumnCriteria}">
-              <TextBox Text="{Binding ColumnMinBars}" PlaceholderText="8" />
+              <TextBox Text="{Binding ColumnMinBars}" PlaceholderText="4" />
             </HeaderedContentControl>
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.columnLongFaces}" Tag="{l:Tr concreteModule.columnLongFaces.note}" IsEnabled="{Binding HasColumnCriteria}">
               <CheckBox IsChecked="{Binding ColumnLongFaces}" />

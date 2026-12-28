@@ -53,16 +53,15 @@ public class ConcreteSheetTests
     }
 
     [Fact]
-    public void ColumnAdoptsEightEqualBars()
+    public void ColumnAdoptsEqualBars()
     {
         var model = Model(MemberRole.Column);
         var r = Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(0, -1200, 0, 0, 0, 60, 0), new(4, -1200, 0, 0, 0, 60, 0)])));
         var sheet = ConcreteMemberDesigner.Sheet(model, r);
         var total = r.Checks.Single().Trail.Symbols.Single(s => s.Name == "As").Value / 1e4;
         var text = sheet.Header.Details.Single(x => x.Symbol == "A_s,adot").Text!;
-        Assert.StartsWith("8 φ ", text);
-        var phi = double.Parse(text[4..], System.Globalization.CultureInfo.InvariantCulture) / 1000;
-        Assert.True(8 * Math.PI * phi * phi / 4 >= total && phi >= 0.010);
+        var (count, phi) = (int.Parse(text.Split(' ')[0]), double.Parse(text.Split(' ')[2], System.Globalization.CultureInfo.InvariantCulture) / 1000);
+        Assert.True(count >= 4 && count * Math.PI * phi * phi / 4 >= total && phi >= 0.010);
         Assert.Equal(-1200, sheet.Items.Single().Where.Single(w => w.Symbol == "N_loc").Value);
     }
 }
