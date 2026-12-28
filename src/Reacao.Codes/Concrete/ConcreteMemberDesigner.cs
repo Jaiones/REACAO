@@ -1055,12 +1055,47 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // Aproveitamento = esforço contra a resistência da seção com as barras que o detalhamento adota para a As necessária
         // (com piso na mínima), na pior combinação; acima de 4 % de Ac fica As/As,máx (> 1). Com a As necessária pura o
         // aproveitamento saía 1,00 sempre que ela passava da mínima, e o pilar parecia no limite (frente de testes, 26/12).
+        // As barras entram no lugar do detalhamento (cobrimento + estribo + φ/2, contagem e φ adotados): as 8 barras a 1,5 cm
+        // do cobrimento do dimensionamento passavam até uns 5 % a favor com φ 25 (pilar 47 do prédio de Paiva, 27/12).
+        // Barras gravadas valem como estão; as automáticas sobem até passar.
         if (worstSteel is { } needed && needed <= 0.04 * ac * (1 + 1e-9))
         {
-            var adopted = Math.Min(AutoColumnBars(b, h, circle, needed, criteria)?.Area ?? needed, 0.04 * ac);
-            var section = Section(b, h, edge, adopted, concrete, circle);
-            var effort = demands.Select(d => (d.Combination, U: d.Moments(adopted) is { } mm ? mm.Max(c => section.Utilization(d.Nd, c.Y, c.Z)) : double.PositiveInfinity))
-                .MaxBy(x => x.U);
+            var saved = model.Reinforcements.FirstOrDefault(r => r.Member == m.Id);
+            var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+            (double Area, RectangularColumnSection Section)? Placed(Detailing.AdoptedBars? bars)
+            {
+                if (bars is null || bars.Area > 0.04 * ac * (1 + 1e-9)) return null;
+                var t = saved?.Stirrups?.Diameter
+                    ?? Detailing.ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing).Diameter;
+                try
+                {
+                    var positions = circle ? Detailing.ColumnDetailing.CircularPositions(b, cover, t, bars.Diameter, bars.Count)
+                        : Detailing.ColumnDetailing.Positions(b, h, cover, t, bars.Diameter, bars.Count);
+                    ReinforcingBar[] placed = [.. positions.Select(p => new ReinforcingBar(p.Y - b / 2, p.Z - h / 2, bars.Area / bars.Count))];
+                    return (bars.Area, circle ? RectangularColumnSection.Circular(b, placed, concrete) : new RectangularColumnSection(b, h, placed, concrete));
+                }
+                catch (ArgumentException) { return null; }
+            }
+
+            (string Combination, double U) Effort(double area, RectangularColumnSection section) => demands
+                .Select(d => (d.Combination, U: d.Moments(area) is { } mm ? mm.Max(c => section.Utilization(d.Nd, c.Y, c.Z)) : double.PositiveInfinity)).MaxBy(x => x.U);
+
+            var fixedBars = saved?.Longitudinal is { } l ? new Detailing.AdoptedBars(l.Count, l.Diameter) : null;
+            var current = Placed(fixedBars ?? AutoColumnBars(b, h, circle, needed, criteria));
+            var effort = current is { } c0 ? Effort(c0.Area, c0.Section) : default;
+            while (fixedBars is null && current is { } c1 && effort.U > 1 && Placed(AutoColumnBars(b, h, circle, c1.Area * (1 + 1e-6), criteria)) is { } next && next.Area > c1.Area)
+            {
+                (current, effort) = (next, Effort(next.Area, next.Section));
+                // O detalhamento escolhe as barras pela As: passa a ser a das barras que atendem no lugar delas.
+                worst.Trail.Symbols = [.. worst.Trail.Symbols.Select(x => x.Name == "As" ? Sym("As", next.Area * 1e4, "cm²", "armadura necessária com as barras no lugar delas") : x)];
+            }
+
+            var adopted = current?.Area ?? Math.Min(needed, 0.04 * ac);
+            if (current is null)
+            {
+                var section = Section(b, h, edge, adopted, concrete, circle);
+                effort = Effort(adopted, section);
+            }
             worst.Trail.Value = effort.U;
             worst.Trail.Verdict = new TrailVerdict(effort.U <= 1, effort.U);
             worst.Trail.Symbols = [.. worst.Trail.Symbols, Sym("η", effort.U, "", $"esforço sobre a resistência com As (pior combinação: {effort.Combination})"),
