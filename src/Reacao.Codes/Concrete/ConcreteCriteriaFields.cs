@@ -78,6 +78,15 @@ public static class ConcreteCriteriaKeys
     /// <summary>Menor espaçamento dos estribos em m: abaixo dele a viga sobe a bitola do estribo; ausente = 5 cm.</summary>
     public const string StirrupMinSpacing = "concrete.stirrup.minSpacing";
 
+    /// <summary>
+    /// Largura da viga em m, de 0,15 a 2, até a qual bastam 2 ramos de estribo: as mais largas saem com 4 ou mais. Ausente = só
+    /// o que o espaçamento transversal da norma pede (18.3.3.2).
+    /// </summary>
+    public const string StirrupTwoLegWidth = "concrete.stirrup.twoLegWidth";
+
+    /// <summary>"true": o pilar automático sai com a menor área de aço que atende, em vez do menor número de barras.</summary>
+    public const string ColumnLeastSteel = "concrete.column.leastSteel";
+
     /// <summary>Maior espaçamento dos estribos em m; ausente = o da norma (18.3.3.2 e 18.4.3).</summary>
     public const string StirrupMaxSpacing = "concrete.stirrup.maxSpacing";
 

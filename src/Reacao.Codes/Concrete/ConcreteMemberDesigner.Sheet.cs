@@ -37,15 +37,19 @@ public sealed partial class ConcreteMemberDesigner
         return sheet with { Header = sheet.Header with { Details = details } };
     }
 
-    // Viga: As e As' da flexão pela BarChoice na largura da alma; pilar: 8 barras iguais de φ ≥ 10 mm (18.4.2.1).
+    /// <summary>Barras do detalhamento do pilar, da trilha da flexo-compressão; nulo se a seção não passa nem com 4 % de Ac.</summary>
+    public static AdoptedBars? ColumnBars(MemberCheck column)
+    {
+        double? Value(string name) => column.Trail.Symbols.FirstOrDefault(s => s.Name == name)?.Value;
+        return Value("n,adot") is { } n && Value("φ,adot") is { } phi ? new AdoptedBars((int)n, phi / 1000) : null;
+    }
+
+    // Viga: As e As' da flexão pela BarChoice na largura da alma; pilar: as barras do detalhamento.
     private static string? Adopted(MemberCheckResult result, double? cover, ConcreteCriteria criteria)
     {
         double? Cm2(MemberCheck c, string name) => c.Trail.Symbols.FirstOrDefault(s => s.Name == name)?.Value is { } v && double.IsFinite(v) ? v / 1e4 : null;
-        if (result.Checks.FirstOrDefault(c => c.Id == "FLEXO_COMPRESSAO") is { } column && Cm2(column, "As") is { } total)
-        {
-            var phi = BarChoice.Standard.Where(d => d >= 0.010).FirstOrDefault(d => 8 * Math.PI * d * d / 4 >= total - 1e-12);
-            return phi > 0 ? new ChosenBars(8, phi, 1).ToString() : null;
-        }
+        if (result.Checks.FirstOrDefault(c => c.Id == "FLEXO_COMPRESSAO") is { } column)
+            return ColumnBars(column) is { } bars ? new ChosenBars(bars.Count, bars.Diameter, 1).ToString() : null;
 
         if (result.Checks.FirstOrDefault(c => c.Id == "FLEXAO") is not { } beam || cover is not { } c || Cm2(beam, "As") is not { } tension
             || beam.Trail.Symbols.FirstOrDefault(s => s.Name == "b")?.Value is not { } width)
