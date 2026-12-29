@@ -254,7 +254,8 @@ public sealed partial class ConcreteMemberDesigner
         {
             var concrete = new ConcreteDesignParameters(fckTop);
             var lbNec = Anchorage.Necessary(bars.Diameter, concrete, asCalc, bars.Area);
-            var lbHook = Anchorage.Necessary(bars.Diameter, concrete, asCalc, bars.Area, AnchorageEnd.Hook);
+            var lbHook = Anchorage.Necessary(bars.Diameter, concrete, asCalc, bars.Area, AnchorageEnd.Hook,
+                hookAlpha: Anchorage.HookAlpha(bars.Diameter, cover + stirrup, bars.Count, 4));
             if (TopAnchor(model, m, b, h, cover, stirrup, bars.Diameter, lbNec) is { } t)
                 yield return new DetailingCheck("ANCORAGEM_TOPO_PILAR", "Ancoragem das barras no topo do último lance (sobem pela viga e dobram para dentro)",
                     "9.4.2.1 e 9.4.2.5", lbNec, t.Far ? t.Leg : Math.Max(t.Straight + t.Leg, t.Straight * lbNec / lbHook), "m",

@@ -38,15 +38,24 @@ public static class Anchorage
         DesignSituation situation = DesignSituation.Normal) =>
         Math.Max(diameter / 4 * Nbr6118.Fyd(fyk, situation) / Fbd(diameter, concrete, fyk, goodBond), 25 * diameter);
 
+    /// <summary>
+    /// α médio de <paramref name="bars"/> barras com gancho (9.4.2.5): 0,7 só com cobrimento de 3φ ou mais no plano normal ao do
+    /// gancho; as <paramref name="corners"/> encostadas na lateral, a <paramref name="sideCover"/> dela, ficam com 1,0 abaixo disso.
+    /// </summary>
+    public static double HookAlpha(double diameter, double sideCover, int bars, int corners) =>
+        sideCover >= 3 * diameter - 1e-9 ? 0.7 : bars / (Math.Min(corners, bars) + Math.Max(bars - corners, 0) / 0.7);
+
     /// <summary>ℓb,nec = α·ℓb·As,calc/As,ef ≥ máx(0,3·ℓb; 10φ; 100 mm) (9.4.2.5).</summary>
+    /// <param name="hookAlpha">α do gancho (<see cref="HookAlpha"/>).</param>
     public static double Necessary(double diameter, ConcreteDesignParameters concrete, double asRequired, double asProvided,
-        AnchorageEnd end = AnchorageEnd.Straight, double fyk = 500_000, bool goodBond = true)
+        AnchorageEnd end = AnchorageEnd.Straight, double fyk = 500_000, bool goodBond = true, double hookAlpha = 0.7)
     {
         if (!(asProvided > 0 && asRequired >= 0)) throw new ArgumentException("Exige As,ef > 0 e As,calc ≥ 0.");
         var lb = Basic(diameter, concrete, fyk, goodBond);
         var alpha = end switch
         {
-            AnchorageEnd.Hook or AnchorageEnd.WeldedTransverse => 0.7,
+            AnchorageEnd.Hook => hookAlpha,
+            AnchorageEnd.WeldedTransverse => 0.7,
             AnchorageEnd.HookAndWeldedTransverse => 0.5,
             _ => 1.0,
         };
