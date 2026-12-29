@@ -29,7 +29,7 @@ public sealed record SceneMember(int Id, int StartNode, int EndNode, Vec3 Start,
 {
     /// <summary>
     /// Pontas do sólido desenhado, quando diferem do eixo: a disposição da seção (inserção e deslocamentos) desloca o
-    /// sólido, e a viga horizontal para na face do pilar que chega ao nó. Linha, seleção, cargas e diagramas ficam no eixo.
+    /// sólido, e a viga horizontal vai até a face do pilar que está na altura dela. Linha, seleção, cargas e diagramas ficam no eixo.
     /// </summary>
     public Vec3? SolidStart { get; init; }
 
@@ -272,57 +272,104 @@ public sealed class SceneModel
                 _ => new Vec3(0, 0, l.Value),
             }).ToList() ?? [];
 
-    /// <summary>Pilares (barras quase verticais com medidas externas) que chegam a cada nó.</summary>
-    private static Dictionary<int, List<Member>> ColumnsAtNodes(ModelDocument document)
+    /// <summary>Lance de pilar que chega a um nó: centro do sólido no nó, eixos da seção e o lado para onde vai.</summary>
+    private sealed record ColumnEnd(int Member, Vec3 Center, Vec3 Y, Vec3 Z, SectionBounds Bounds, bool Below);
+
+    /// <summary>Pilares (barras de pórtico quase verticais com medidas externas) que chegam a cada nó.</summary>
+    private static Dictionary<int, List<ColumnEnd>> ColumnsAtNodes(ModelDocument document)
     {
-        var columns = new Dictionary<int, List<Member>>();
+        var columns = new Dictionary<int, List<ColumnEnd>>();
         foreach (var m in document.Members.Values)
         {
-            if (m.Section.Bounds is null || !document.Nodes.TryGetValue(m.Start.Id, out var a) || !document.Nodes.TryGetValue(m.End.Id, out var b))
+            if (m.Section.Bounds is not { } bounds || !IsColumn(document, m))
                 continue;
+            var (a, b) = (document.Nodes[m.Start.Id], document.Nodes[m.End.Id]);
             var c = m.With(start: a, end: b);
-            if (c.Length <= 0 || Math.Abs(b.Z - a.Z) < 0.98 * c.Length)
-                continue;
-            foreach (var id in new[] { a.Id, b.Id })
-                (columns.TryGetValue(id, out var list) ? list : columns[id] = []).Add(c);
+            var (start, end) = PlacedAxis(c);
+            var r = c.LocalAxes();
+            foreach (var (node, at, other) in new[] { (a, start, b), (b, end, a) })
+                (columns.TryGetValue(node.Id, out var list) ? list : columns[node.Id] = [])
+                    .Add(new(m.Id, at, new(r[1, 0], r[1, 1], r[1, 2]), new(r[2, 0], r[2, 1], r[2, 2]), bounds, other.Z < node.Z));
         }
 
         return columns;
     }
 
-    /// <summary>
-    /// Pontas do sólido: o eixo deslocado pela disposição da seção e, na viga horizontal, recuado até a face do pilar
-    /// mais largo na direção dela em cada ponta. Nulo quando o sólido coincide com o eixo.
-    /// </summary>
-    private static (Vec3 Start, Vec3 End)? SolidEnds(Member m, Vec3 start, Vec3 end, Dictionary<int, List<Member>> columns)
+    /// <summary>Eixo do sólido: o da barra, deslocado pela disposição da seção.</summary>
+    private static (Vec3 Start, Vec3 End) PlacedAxis(Member m)
     {
-        var (s, e) = (start, end);
-        if (m.Placement is { IsNeutral: false } placement && (placement.Point == InsertionPoint.Centroid || m.Section.Bounds is not null))
-        {
-            var (os, oe) = placement.AxisOffsets(m, m.Section.Bounds);
-            (s, e) = (s + new Vec3(os.X, os.Y, os.Z), e + new Vec3(oe.X, oe.Y, oe.Z));
-        }
+        var (s, e) = (m.StartPoint, m.EndPoint);
+        var (os, oe) = m.Placement is { IsNeutral: false } p && (p.Point == InsertionPoint.Centroid || m.Section.Bounds is not null)
+            ? p.AxisOffsets(m, m.Section.Bounds) : (Vector3.Zero, Vector3.Zero);
+        return (new(s.X + os.X, s.Y + os.Y, s.Z + os.Z), new(e.X + oe.X, e.Y + oe.Y, e.Z + oe.Z));
+    }
 
+    /// <summary>
+    /// Pontas do sólido: o eixo deslocado pela disposição da seção e, na viga horizontal, levado até a face do pilar em
+    /// cada ponta (<see cref="FaceDistance"/>). Nulo quando o sólido coincide com o eixo.
+    /// </summary>
+    private static (Vec3 Start, Vec3 End)? SolidEnds(Member m, Vec3 start, Vec3 end, Dictionary<int, List<ColumnEnd>> columns)
+    {
+        var (s, e) = PlacedAxis(m);
         var axis = e - s;
         var length = axis.Length;
         if (length > 0 && Math.Abs(axis.Z) < 0.02 * length)
         {
             var u = axis * (1 / length);
-            double Half(int node) => columns.TryGetValue(node, out var list)
-                ? list.Where(c => c.Id != m.Id).Select(c =>
-                {
-                    var r = c.LocalAxes();
-                    var b = c.Section.Bounds!;
-                    return Math.Abs(r[1, 0] * u.X + r[1, 1] * u.Y) * (b.YMax - b.YMin) / 2 + Math.Abs(r[2, 0] * u.X + r[2, 1] * u.Y) * (b.ZMax - b.ZMin) / 2;
-                }).DefaultIfEmpty(0).Max()
-                : 0;
-            var (h0, h1) = (Half(m.Start.Id), Half(m.End.Id));
-            if (h0 + h1 > 0 && h0 + h1 < length)
-                (s, e) = (s + u * h0, e - u * h1);
+            var (d0, d1) = (FaceDistance(m, s, u, columns.GetValueOrDefault(m.Start.Id)), FaceDistance(m, e, -u, columns.GetValueOrDefault(m.End.Id)));
+            if (d0 + d1 < length)
+                (s, e) = (s + u * d0, e - u * d1);
         }
 
         return s == start && e == end ? null : (s, e);
     }
+
+    /// <summary>
+    /// Distância da ponta da viga, no sentido <paramref name="into"/> dela, até onde a tampa inteira ainda encosta no pilar:
+    /// negativa quando o pilar fica para trás do nó. Conta o lance que está na altura da viga; com lances diferentes acima e
+    /// abaixo na altura dela, o que deixa a viga ir mais longe, para não abrir vão. A viga que passa por baixo do pilar que
+    /// nasce vai até o nó.
+    /// </summary>
+    private static double FaceDistance(Member beam, Vec3 at, Vec3 into, List<ColumnEnd>? columns)
+    {
+        if (columns is null)
+            return 0;
+        const double tolerance = 1e-3;
+        var side = Vec3.Cross(new Vec3(0, 0, 1), into).Normalized();
+        var r = beam.LocalAxes();
+        var section = Corners(beam.Section.Bounds ?? new(0, 0, 0, 0), new(r[1, 0], r[1, 1], r[1, 2]), new(r[2, 0], r[2, 1], r[2, 2]));
+        var (left, right) = (section.Min(q => Vec3.Dot(q, side)), section.Max(q => Vec3.Dot(q, side)));
+        var (bottom, top) = (at.Z + section.Min(q => q.Z), at.Z + section.Max(q => q.Z));
+
+        var ends = columns.Select(c =>
+        {
+            var center = c.Center - at;
+            // Parte da largura da viga que encosta no pilar.
+            var across = Corners(c.Bounds, c.Y, c.Z).Select(q => Vec3.Dot(q + center, side)).ToArray();
+            var (lo, hi) = (Math.Max(left, across.Min()), Math.Min(right, across.Max()));
+            return (Column: c, Touches: hi - lo >= Math.Min(tolerance, right - left), Distance: Math.Min(Exit(lo), Exit(hi)));
+
+            // Onde a reta paralela à viga, a q do eixo dela, sai do retângulo do pilar.
+            double Exit(double q) => Math.Min(Along(q, c.Y, c.Bounds.YMin, c.Bounds.YMax), Along(q, c.Z, c.Bounds.ZMin, c.Bounds.ZMax));
+
+            double Along(double q, Vec3 a, double min, double max)
+            {
+                var slope = Vec3.Dot(into, a);
+                // Face quase paralela à viga (até 6°) não a corta: a viga da largura do pilar entraria nele por milímetros de sobra.
+                return Math.Abs(slope) < 0.1 ? double.PositiveInfinity
+                    : ((slope > 0 ? max : min) - Vec3.Dot(side * q - center, a)) / slope;
+            }
+        }).Where(x => x.Touches).ToList();
+
+        var (below, above) = (ends.Where(x => x.Column.Below).ToList(), ends.Where(x => !x.Column.Below).ToList());
+        var node = columns[0].Center.Z;
+        var hangs = bottom < node - tolerance;
+        var held = (hangs || above.Count == 0 ? below : []).Concat(top > node + tolerance && (below.Count > 0 || !hangs) ? above : []).ToList();
+        return held.Count == 0 ? 0 : held.Min(x => x.Distance);
+    }
+
+    private static Vec3[] Corners(SectionBounds b, Vec3 y, Vec3 z) =>
+        [y * b.YMin + z * b.ZMin, y * b.YMax + z * b.ZMin, y * b.YMax + z * b.ZMax, y * b.YMin + z * b.ZMax];
 
     /// <summary>Nome de cada barra pela peça ou pelo grupo; o grupo de várias barras só nomeia pilar (os lances do P1).</summary>
     private static Dictionary<int, string> PieceNames(ModelDocument document)
