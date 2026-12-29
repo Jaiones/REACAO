@@ -183,7 +183,7 @@
   "edit.concreteDeflection": "Deflection limit of concrete beams",
   "edit.physicalNonlinearity": "Physical nonlinearity (15.7.3)",
   "concreteModule.tab.quantity": "Quantities",
-  "concreteModule.quantity.note": "Concrete beams and columns with the saved or automatic reinforcement, slabs (area without openings × thickness, bottom formwork, no steel) and saved foundations (a × b × h, side formwork, saved bars as straight bars). Member volume and formwork from the web, without deducting joints; columns include the lap length to the storey above (9.5.2.3).",
+  "concreteModule.quantity.note": "Concrete beams and columns with the saved or automatic reinforcement, slabs (area without openings × thickness, bottom formwork, no steel) and saved foundations (a × b × h, side formwork, saved bars as straight bars). Member volume and formwork from the web, without deducting joints; columns include the lap length to the storey above (9.5.2.3). Stairs of the model with the steps, the formwork of the soffit, risers and sides, and the bars of the Stairs tab.",
   "concreteModule.quantity.export": "Export spreadsheet…",
   "concreteModule.quantity.compute": "Compute",
   "concreteModule.quantity.member": "Member",

@@ -1,6 +1,9 @@
+using Reacao.Codes.Concrete;
 using Reacao.Codes.Memorial;
 using Reacao.Core.Model;
+using Reacao.Editor.Assistant;
 using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
 using Reacao.Editor.Reports;
 using Reacao.Editor.Results;
 using Xunit;
@@ -66,6 +69,85 @@ public sealed class StairDetailTests
         foreach (var b in d.Bars)
             foreach (var p in b.Path)
                 Assert.True(Inside(d.Outline, p), $"{b.Mark} ({p.X:0.000}; {p.Z:0.000})");
+    }
+
+    /// <summary>Escada de 4,52 m entre duas vigas de 40 cm de altura, com o topo na cota dela.</summary>
+    private static (StructuralModel Model, StairDetail Detail) OnBeams(string section, double below = 1.2, double above = 0.8)
+    {
+        var s = new StairRun(1, new(2, 0, 0), new(2, 2.52 + below + above, 1.75), 1.2, 10, 0.18) { StartLanding = below, EndLanding = above, BarDiameter = 0.010 };
+        var d = ModelDocument.Empty();
+        foreach (var (y, z) in new[] { (0.0, 0.0), (s.End.Y, 1.75) })
+            d = new AddMemberOp(0, y, z, 5, y, z, section, "C25", Funcao: "viga", Insercao: "topo").ToEdit(d).Apply(d);
+        d = StairEdits.Set(s, StairEdits.DeadCase, StairEdits.LiveCase).Apply(d);
+        return (ModelBridge.ToModel(d), StairDetail.Of(StairChecks.Check(s), d.Members.Values, d.Plates.Values)!);
+    }
+
+    /// <summary>
+    /// φ 10 em C25: fbd = 2,25·0,7·0,3·25^(2/3)/1,4 = 2,885 MPa e ℓb = 0,0025·434,8/2,885 = 37,7 cm. Viga de 20: cabem 20 − 3 = 17 cm e a
+    /// barra vai reta com ℓb,mín = 0,3·37,7 = 11,3 cm. Viga de 12: cabem 9 cm e vai com gancho, r + 5,5φ = 2,5 + 5,5 = 8 cm (18.3.2.4.1).
+    /// </summary>
+    [Theory]
+    [InlineData("Ret 20x40", false, 0.113, 0.17, true)]
+    [InlineData("Ret 12x40", true, 0.080, 0.09, true)]
+    [InlineData("Ret 10x40", true, 0.080, 0.07, false)]
+    public void Main_bar_is_anchored_from_the_inner_face_of_the_beam(string section, bool hook, double need, double room, bool ok)
+    {
+        var d = OnBeams(section).Detail;
+        Assert.Equal([false, true], d.Anchorages.Select(a => a.End).Order());
+        Assert.All(d.Anchorages, a =>
+        {
+            Assert.Equal(hook, a.Hook);
+            Assert.Equal(need, a.Need, 3);
+            Assert.Equal(room, a.Room, 9);
+        });
+        Assert.Equal(ok, d.Anchored);
+        Assert.Equal(ok ? 0 : 2, d.Notes.Count(n => n.Contains("NÃO ANCORA", StringComparison.Ordinal)));
+    }
+
+    /// <summary>A espera sai da viga de baixo e a principal começa depois da face; ℓ0t = 2·ℓb·As,calc/As,ef com o aço em uso na ponta da emenda.</summary>
+    [Fact]
+    public void Starter_laps_the_main_bar_with_the_steel_in_use_at_its_end()
+    {
+        var d = OnBeams("Ret 20x40").Detail;
+        var starter = Assert.Single(d.Bars, b => b.Starter);
+        Assert.Equal((d.Bars[0].Count, d.Bars[0].Spacing, d.Bars[0].Diameter), (starter.Count, starter.Spacing, starter.Diameter));
+        Assert.Equal(0.13, d.Bars[0].Path[0].X, 9); // face em 0,10 + 0,03
+        Assert.Equal(-0.07, starter.Path[0].X, 9);  // 3 cm antes da face de fora
+        var lap = starter.Length - 0.20;
+        var flight = StairChecks.Check(d.Stair).Flight!;
+        var used = Math.Min(d.Stair.Reactions(1.4, 1.4).Start * (0.13 + lap + 1.5 * 0.15), flight.Md) / (0.9 * 0.15 * 500_000 / 1.15) / d.Bars[0].PerMeter;
+        Assert.Equal(2 * 0.3767 * used, lap, 3);
+        Assert.InRange(lap, 0.6 * 0.3767, 2 * 0.3767);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1.2, 0)]
+    [InlineData(0, 1.2)]
+    public void Bars_stay_in_the_stair_or_in_the_beams(double below, double above)
+    {
+        foreach (var section in new[] { "Ret 20x40", "Ret 12x40" })
+        {
+            var d = OnBeams(section, below, above).Detail;
+            Assert.True(d.Anchored, string.Join(" ", d.Notes));
+            foreach (var b in d.Bars)
+                foreach (var p in b.Path)
+                    Assert.True(Inside(d.Outline, p) || d.Beams.Any(v => p.X > v.X0 && p.X < v.X1 && p.Z < v.Top && p.Z > v.Bottom), $"{section} {b.Mark} ({p.X:0.000}; {p.Z:0.000})");
+        }
+    }
+
+    [Fact]
+    public void Quantities_count_the_stair_apart()
+    {
+        var (model, detail) = OnBeams("Ret 20x40");
+        var q = Assert.Single(StairDetail.Quantities(model));
+        Assert.Equal((detail.Volume, detail.SteelMass), (q.Volume, q.SteelMass));
+        // Fundo por volta de 1,2 + 0,8 + 2,52/cos α (3,02) = 5,0 m; com os espelhos (1,75 m) em 1,2 m de largura, mais as duas laterais.
+        Assert.InRange(q.Formwork, 1.2 * (4.95 + 1.75) + 2 * detail.Volume / 1.2, 1.2 * (5.10 + 1.75) + 2 * detail.Volume / 1.2);
+        var all = new ConcreteQuantities([]) { Stairs = [q] };
+        Assert.Equal(q.SteelMass, all.SteelMass, 9);
+        Assert.Equal("Escadas", Assert.Single(all.Rates).Kind);
+        Assert.Contains("escada;1;", ConcreteQuantitiesCsv.Write(all), StringComparison.Ordinal);
     }
 
     private static bool Inside(IReadOnlyList<(double X, double Z)> o, (double X, double Z) p)

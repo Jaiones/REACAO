@@ -62,7 +62,7 @@ public sealed partial class PropertiesPaneViewModel
         var check = StairChecks.Check(stair);
         Fields.Add(new ReadOnlyField(_l["properties.stair.check"], check is { Flight: { } f, Service: { } e }
             ? _l.Format("properties.stair.checkValue", N(f.Main.As * 1e4), N(f.Distribution * 1e4), N(e.Deflection * 1000, "0.0"), N(e.DeflectionLimit * 1000, "0.0"),
-                _l[check.Ok ? "properties.stair.checkOk" : "properties.stair.checkFails"])
+                _l[check.Ok && StairDetail.Of(check, _document.Members.Values, _document.Plates.Values) is { Anchored: true } ? "properties.stair.checkOk" : "properties.stair.checkFails"])
             : check.Error ?? ""));
     }
 }

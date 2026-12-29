@@ -448,8 +448,11 @@ public static partial class ProjectMemorial
         static string Name(StairRun s) => s.Name.Length > 0 ? $"{s.Id} ({s.Name})" : s.Id.ToString(PtBr);
         static string Cm2(double m2) => N(m2 * 1e4, "0.00");
         var checks = StairChecks.Run(model);
+        var details = checks.Select(c => StairDetail.Of(c, model.Members, model.Plates)).ToList();
+        bool Ok(int i) => checks[i].Ok && details[i] is not { Anchored: false };
+        var anchored = details.OfType<StairDetail>().SelectMany(d => d.Anchorages.Select(a => (d.Stair, A: a))).ToList();
         return new MemorialChapter("Escadas",
-            ["Cada lance é uma laje inclinada biapoiada, armada no sentido do lance, com a carga por m² de projeção horizontal: 25·h/cos α da laje, 25·e/2 dos degraus, revestimento e uso (roteiro de Carvalho e Pinheiro, vol. 2). A escada não entra com rigidez no pórtico: as reações vão, uniformes na largura, para a viga ou a laje de cada ponta, sem torção na viga nem empuxo horizontal. A ancoragem das barras, a vibração e o patamar apoiado em três bordas não são verificados."],
+            ["Cada lance é uma laje inclinada biapoiada, armada no sentido do lance, com a carga por m² de projeção horizontal: 25·h/cos α da laje, 25·e/2 dos degraus, revestimento e uso (roteiro de Carvalho e Pinheiro, vol. 2). A escada não entra com rigidez no pórtico: as reações vão, uniformes na largura, para a viga ou a laje de cada ponta, sem torção na viga nem empuxo horizontal. A ancoragem é conferida nas vigas de concreto dos apoios, com espera na de baixo; em laje, viga de aço ou terreno ela não é verificada, nem a vibração e o patamar apoiado em três bordas."],
             [
                 new MemorialTable("Medidas e reações de serviço",
                     ["Escada", "Vão (m)", "Largura (m)", "Espelhos", "e / s (cm)", "h (cm)", "g patamar / lance (kN/m²)", "q (kN/m²)", "R embaixo g / q (kN/m)", "R em cima g / q (kN/m)"],
@@ -461,16 +464,23 @@ public static partial class ProjectMemorial
                     }).ToList()),
                 new MemorialTable("Dimensionamento por metro de largura (17.2.2, 19.4.1, Tabela 19.1, 17.3.2.1 e 17.3.3.2)",
                     ["Escada", "fck (MPa)", "Md (kN·m/m)", "As principal (cm²/m)", "Distribuição (cm²/m)", "Vd / VRd1 (kN/m)", "Flecha / limite (mm)", "wk / limite (mm)", "Situação"],
-                    checks.Select(c => (IReadOnlyList<string>)(c is { Flight: { } f, Service: { } v }
+                    checks.Select((c, i) => (IReadOnlyList<string>)(c is { Flight: { } f, Service: { } v }
                         ? [Name(c.Stair), N(c.Stair.Fck, "0"), N(f.Md), Cm2(f.Main.As), Cm2(f.Distribution), $"{N(f.Vd)} / {N(f.VRd1)}", $"{N(v.Deflection * 1000, "0.0")} / {N(v.DeflectionLimit * 1000, "0.0")}",
-                            $"{N(v.CrackWidth * 1000, "0.00")} / {N(v.CrackLimit * 1000, "0.0")}", c.Ok ? "atende" : "NÃO ATENDE"]
+                            $"{N(v.CrackWidth * 1000, "0.00")} / {N(v.CrackLimit * 1000, "0.0")}", Ok(i) ? "atende" : "NÃO ATENDE"]
                         : [Name(c.Stair), N(c.Stair.Fck, "0"), "", "", "", "", "", "", $"NÃO ATENDE: {c.Error}"])).ToList())
                 {
-                    Failing = checks.Select((c, i) => (c, i)).Where(t => !t.c.Ok).Select(t => t.i).ToHashSet(),
+                    Failing = checks.Select((c, i) => (c, i)).Where(t => !Ok(t.i)).Select(t => t.i).ToHashSet(),
+                },
+                new MemorialTable("Ancoragem da barra principal nas vigas de apoio, da face de dentro (18.3.2.4.1)",
+                    ["Escada", "Apoio", "Ponta", "Pedido (cm)", "Disponível (cm)", "Situação"],
+                    anchored.Select(x => (IReadOnlyList<string>)[Name(x.Stair), x.A.End ? "de cima" : "de baixo (espera)", x.A.Hook ? "com gancho" : "reta",
+                        N(x.A.Need * 100, "0.0"), N(x.A.Room * 100, "0.0"), x.A.Ok ? "atende" : "NÃO ATENDE"]).ToList())
+                {
+                    Failing = anchored.Select((x, i) => (x, i)).Where(t => !t.x.A.Ok).Select(t => t.i).ToHashSet(),
                 },
                 new MemorialTable("Barras (18.2.3 no canto reentrante, 20.1 e Tabela 19.1)",
                     ["Escada", "Posição", "Quantidade", "φ (mm)", "Espaçamento (cm)", "Comprimento (cm)", "Massa (kg)"],
-                    checks.Select(StairDetail.Of).OfType<StairDetail>().SelectMany(d => d.Bars.Select(b => (IReadOnlyList<string>)
+                    details.OfType<StairDetail>().SelectMany(d => d.Bars.Select(b => (IReadOnlyList<string>)
                         [Name(d.Stair), b.Mark, b.Count.ToString(PtBr), N(b.Diameter * 1000, "0.0"), N(b.Spacing * 100, "0.#"), N(b.Length * 100, "0"), N(b.Mass, "0.0")])).ToList()),
             ])
         {

@@ -68,5 +68,12 @@
   "stairDetail.col.bar": "Bitola (mm, cm)",
   "stairDetail.col.length": "C (cm)",
   "stairDetail.col.mass": "kg",
-  "stairDetail.col.use": "Função"
+  "stairDetail.col.use": "Função",
+  "stairDetail.use.starter": "espera na viga",
+  "stairDetail.anchor": "Ancoragem no apoio de {0}, reta: pede {1} cm e cabem {2} cm.",
+  "stairDetail.anchorHook": "Ancoragem no apoio de {0}, com gancho: pede {1} cm e cabem {2} cm.",
+  "stairDetail.above": "cima",
+  "stairDetail.below": "baixo",
+  "concreteModule.quantity.stair": "Escada",
+  "concreteModule.rate.Escadas": "Escadas"
 }

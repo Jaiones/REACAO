@@ -68,5 +68,12 @@
   "stairDetail.col.bar": "Bar (mm, cm)",
   "stairDetail.col.length": "L (cm)",
   "stairDetail.col.mass": "kg",
-  "stairDetail.col.use": "Use"
+  "stairDetail.col.use": "Use",
+  "stairDetail.use.starter": "starter in the beam",
+  "stairDetail.anchor": "Anchorage at the {0} support, straight: needs {1} cm, {2} cm available.",
+  "stairDetail.anchorHook": "Anchorage at the {0} support, hooked: needs {1} cm, {2} cm available.",
+  "stairDetail.above": "upper",
+  "stairDetail.below": "lower",
+  "concreteModule.quantity.stair": "Stair",
+  "concreteModule.rate.Escadas": "Stairs"
 }
