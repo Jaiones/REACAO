@@ -1163,9 +1163,9 @@ public sealed class SlabChecksTests
         Assert.Null(row.Error);
         var (x, y) = row.Ways!.Value;
         var (shorter, longer) = a < b ? (x, y) : (y, x);
-        // Placa apoiada com pouca torção, lados 1:1,5: 0,115 e 0,063·q·a² pela série de Navier da placa ortotrópica (f = 0,1).
-        Assert.InRange(shorter.MdPositive, 0.9 * 0.115 * 1.4 * Q * 36 * 0.6, 1.1 * 0.115 * 1.4 * Q * 36 * 0.6);
-        Assert.InRange(longer.MdPositive, 0.9 * 0.063 * 1.4 * Q * 36 * 0.6, 1.1 * 0.063 * 1.4 * Q * 36 * 0.6);
+        // Placa apoiada com pouca torção, lados 1:1,5: 0,122 e 0,047·q·a² pela série de Navier da placa ortotrópica sem Poisson (f = 0,1).
+        Assert.InRange(shorter.MdPositive, 0.9 * 0.122 * 1.4 * Q * 36 * 0.6, 1.1 * 0.122 * 1.4 * Q * 36 * 0.6);
+        Assert.InRange(longer.MdPositive, 0.9 * 0.047 * 1.4 * Q * 36 * 0.6, 1.1 * 0.047 * 1.4 * Q * 36 * 0.6);
         Assert.Equal((row.MdPositive, row.AsPositive), (shorter.MdPositive, shorter.AsPositive));
         Assert.Equal(row.D, shorter.D, 9);
         Assert.Equal(row.D - 0.010, longer.D, 9);

@@ -73,28 +73,34 @@ internal sealed class ShellConstitutive
     }
 
     /// <summary>Q·v para um vetor de três componentes.</summary>
-    public double[] Stress(double[] strain) => new[]
+    public double[] Stress(double[] strain) => Multiply(Q, strain);
+
+    private static double[] Multiply(double[,] q, double[] strain) => new[]
     {
-        Q[0, 0] * strain[0] + Q[0, 1] * strain[1] + Q[0, 2] * strain[2],
-        Q[1, 0] * strain[0] + Q[1, 1] * strain[1] + Q[1, 2] * strain[2],
-        Q[2, 0] * strain[0] + Q[2, 1] * strain[1] + Q[2, 2] * strain[2],
+        q[0, 0] * strain[0] + q[0, 1] * strain[1] + q[0, 2] * strain[2],
+        q[1, 0] * strain[0] + q[1, 1] * strain[1] + q[1, 2] * strain[2],
+        q[2, 0] * strain[0] + q[2, 1] * strain[1] + q[2, 2] * strain[2],
     };
 
-    /// <summary>Rigidez de flexão: Q·t³/12·<paramref name="bending"/>, com o termo de torção (3, 3) também vezes <paramref name="twist"/>.</summary>
-    public double[,] Bending(double bending, double twist)
+    /// <summary>Rigidez de flexão: Q·t³/12·<paramref name="bending"/>, com os fatores de torção e de nervurada de <paramref name="modifiers"/>.</summary>
+    public double[,] Bending(double bending, ShellModifiers modifiers) => Scale(BendingQ(modifiers), bending);
+
+    private double[,] BendingQ(ShellModifiers modifiers)
     {
-        var d = Scale(Q, bending);
-        d[2, 2] *= twist;
+        var d = (double[,])Q.Clone();
+        d[2, 2] *= modifiers.Twist;
+        if (modifiers.Ribbed)
+        {
+            // Sem o termo cruzado, cada direção fica com o E dela (Q11 − Q12²/Q22).
+            (d[0, 0], d[1, 1]) = (Q[0, 0] - Q[0, 1] * Q[0, 1] / Q[1, 1], Q[1, 1] - Q[0, 1] * Q[0, 1] / Q[0, 0]);
+            d[0, 1] = d[1, 0] = 0;
+        }
+
         return d;
     }
 
-    /// <summary>Momentos por unidade de curvatura (<see cref="Stress"/>) com o termo de torção vezes <paramref name="twist"/>.</summary>
-    public double[] Moment(double[] curvature, double twist)
-    {
-        var m = Stress(curvature);
-        m[2] -= (1 - twist) * Q[2, 2] * curvature[2];
-        return m;
-    }
+    /// <summary>Momentos por unidade de curvatura com a mesma matriz de <see cref="Bending"/>.</summary>
+    public double[] Moment(double[] curvature, ShellModifiers modifiers) => Multiply(BendingQ(modifiers), curvature);
 
     public static double[,] Scale(double[,] m, double factor)
     {

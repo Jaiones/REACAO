@@ -30,7 +30,7 @@ public class SlabTypeAnalysisTests
     /// D_xy = G·(h_f³/12 + J/(2s)), J da alma de 0,25 × 0,10 = 0,25·0,10³·(1/3 − 0,21·0,4·(1 − 0,4⁴/12)) = 6,2381·10⁻⁵ m⁴
     /// (Young e Budynas, Roark, 7ª ed., tabela 10.7, caso 4), e o fator sobre a casca é (h_f³ + 6J/s)/h_eq³ = 0,08446.
     /// Simplesmente apoiada em quadrado de 8 m, a flecha no centro confere em 1% com a série de Navier da placa
-    /// ortotrópica, D_x = D_y = D e H = ν·D + f·(1 − ν)·D (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells,
+    /// ortotrópica sem o termo cruzado de Poisson, D_x = D_y = E·h_eq³/12 e H = f·E·h_eq³/(12·(1 + ν)) (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells,
     /// 2ª ed., art. 87, eq. 213 e art. 86); com f = 1 a série volta a 0,00406·q·a⁴/D da maciça (art. 30, tabela 8).
     /// </summary>
     [Fact]
@@ -55,7 +55,7 @@ public class SlabTypeAnalysisTests
         var h = 0.206967;
         var d = Ev * h * h * h / (12 * (1 - Nu * Nu));
         Near(0.00406 * Q * Math.Pow(A, 4) / d, Navier(d, d), relative: 0.005);
-        Near(Navier(d, Nu * d + 0.084460 * (1 - Nu) * d), -r.Displacement(centre.Id).Uz, relative: 0.01);
+        Near(Navier((1 - Nu * Nu) * d, 0.084460 * (1 - Nu) * d), -r.Displacement(centre.Id).Uz, relative: 0.01);
     }
 
     /// <summary>
@@ -63,7 +63,8 @@ public class SlabTypeAnalysisTests
     /// entre-eixos, simplesmente apoiada, 6,68 kN/m², contra a grelha das nervuras: barras T a cada 0,61 m com a inércia da
     /// seção T e a torção da alma mais meia faixa de mesa, J = J_alma + s·h_f³/6. A grelha dá 20,18 kN·m por nervura no
     /// centro (33,09 kN·m/m) e 16,39 mm, iguais na OpenSees 3.8 (elasticBeamColumn). A casca equivalente com a torção da
-    /// nervurada fica a 5% do momento da grelha; com a torção de placa maciça (como era) ficava uns 38% abaixo.
+    /// nervurada fica a 5% dos momentos e da flecha da grelha; com a torção de placa maciça (como era) ficava uns 38% abaixo, e com o
+    /// Poisson da maciça a flecha ficava uns 15% abaixo.
     /// </summary>
     [Fact]
     public void Casca_da_nervurada_bidirecional_bate_com_a_grelha_das_nervuras()
@@ -96,7 +97,7 @@ public class SlabTypeAnalysisTests
             for (var i = 0; i <= nx; i++)
                 grid.AddNode(Id(i, j), i * s, j * s, 0);
         var member = 1;
-        var central = 0;
+        var (central, cross) = (0, 0);
         for (var j = 0; j <= ny; j++)
             for (var i = 0; i <= nx; i++)
             {
@@ -108,7 +109,11 @@ public class SlabTypeAnalysisTests
                 }
 
                 if (j < ny)
+                {
+                    if (i == nx / 2 && j == ny / 2)
+                        cross = member;
                     grid.AddMember(new Member(member++, grid.GetNode(Id(i, j)), grid.GetNode(Id(i, j + 1)), tee, c));
+                }
             }
 
         foreach (var n in grid.Nodes.Where(Edge))
@@ -121,6 +126,8 @@ public class SlabTypeAnalysisTests
         Near(20.18, rib, relative: 0.002);
         Near(16.385e-3, -ribs.Displacement(Id(nx / 2, ny / 2)).Uz, relative: 0.002);
         Near(rib / s, Math.Abs(mx), relative: 0.05);
+        Near(Math.Abs(ribs.InternalForcesAt(cross, 0).My) / s, Math.Abs(plate.ShellAverageAtNode(centre.Id).My), relative: 0.05);
+        Near(-ribs.Displacement(Id(nx / 2, ny / 2)).Uz, -plate.Displacement(centre.Id).Uz, relative: 0.05);
     }
 
     /// <summary>Flecha no centro da placa ortotrópica quadrada (lado <see cref="A"/>) simplesmente apoiada, carga q, série de Navier (D_x = D_y = d).</summary>

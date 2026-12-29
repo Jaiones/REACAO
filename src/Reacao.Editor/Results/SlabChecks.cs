@@ -195,6 +195,9 @@ public static partial class SlabChecks
 
             // c1 = largura (y local) e c2 = altura (z local) da seção; planta nos eixos dela, com o pilar girado ou não.
             var (c1, c2) = (b.YMax - b.YMin, b.ZMax - b.ZMin);
+            // Pilar circular entra nas fórmulas com o quadrado de mesmo perímetro (πD/4): u0 = πD e u' = π(D + 4d), os do círculo, e
+            // K = 0,6. O quadrado D × D tinha 27 % a mais em C e uns 11 % em C', contra a segurança.
+            var (p1, p2) = ConcreteMemberDesigner.CircleOf(column) is { } circle ? (Math.PI * circle / 4, Math.PI * circle / 4) : (c1, c2);
             var plan = PlanOf(node, column);
             var (position, edges) = PositionOf(around.Select(s => s.Plate).ToList(), node, plan, c1, c2, 2 * (dx + dy) / 2);
             var perShell = around.SelectMany(s => s.PerShell).ToDictionary(kv => kv.Key, kv => kv.Value);
@@ -209,7 +212,7 @@ public static partial class SlabChecks
             var kind = capital is not null ? PunchingCase.Capital : openings.Length > 0 ? PunchingCase.Openings : PunchingCase.Plain;
             // Laje protendida: os cabos inclinados que atravessam C' aliviam a força (19.5.5). Só no pilar interno; na borda
             // e no canto o contorno reduzido e a ancoragem perto pedem outro traçado, e a conta fica a favor da segurança.
-            var lift = position == PunchingPosition.Interior ? around.Sum(s => TendonLift(s.Plate, plan, c1, c2, (dx + dy) / 2)) : 0;
+            var lift = position == PunchingPosition.Interior ? around.Sum(s => TendonLift(s.Plate, plan, p1, p2, (dx + dy) / 2)) : 0;
             PunchingRow? worst = null;
             PunchingResult? steel = null; // a maior armadura pode ser de outra combinação: a mínima segue FSd, não τSd/τRd1
             string? missing = ultimate.Count == 0 ? "Não há combinações últimas nos resultados: punção não verificada." : null;
@@ -229,7 +232,7 @@ public static partial class SlabChecks
                 var reaction = Math.Abs(upward);
                 var (rhoX, rhoY) = upward < 0 ? rhoBottom : rhoTop;
                 var tendons = upward < 0 ? 0 : lift; // o cabo que sobe junto ao pilar só alivia a laje que apoia nele
-                var relief = piles.Count == 0 || upward >= 0 ? 0 : PiledRaft.InsideC1(new RaftColumn(0, 0, c1, c2, reaction),
+                var relief = piles.Count == 0 || upward >= 0 ? 0 : PiledRaft.InsideC1(new RaftColumn(0, 0, p1, p2, reaction),
                     piles.Select(p => (At: plan(new(p.Node!.X, p.Node.Y, p.Node.Z)), p.Diameter, p.Node)).Select(p => new RaftPile(p.At.X, p.At.Y, p.Diameter, 0, PileReaction(set, combination, p.Node.Id) ?? 0, 0)),
                     (dx + dy) / 2).Sum(p => Math.Max(p.Design, 0));
                 var fsd = Math.Max(0, reaction - tendons - relief);
@@ -239,16 +242,16 @@ public static partial class SlabChecks
                 {
                     // C1 é o lado perpendicular à borda livre, com o momento desse plano; no canto, cada borda é a adotada na sua vez.
                     PunchingPosition.Corner => edges.Select(along => Plain(along
-                        ? Punching.Corner(c1, c2, dx, dy, rhoX, rhoY, force, concrete, msd1, thickness, settings: settings)
-                        : Punching.Corner(c2, c1, dx, dy, rhoX, rhoY, force, concrete, msd2, thickness, settings: settings))).MaxBy(x => x.Item2),
+                        ? Punching.Corner(p1, p2, dx, dy, rhoX, rhoY, force, concrete, msd1, thickness, settings: settings)
+                        : Punching.Corner(p2, p1, dx, dy, rhoX, rhoY, force, concrete, msd2, thickness, settings: settings))).MaxBy(x => x.Item2),
                     PunchingPosition.Edge => edges.Select(along => Plain(along
-                        ? Punching.Edge(c1, c2, dx, dy, rhoX, rhoY, force, concrete, msd1, msd2, thickness, settings: settings)
-                        : Punching.Edge(c2, c1, dx, dy, rhoX, rhoY, force, concrete, msd2, msd1, thickness, settings: settings))).MaxBy(x => x.Item2),
-                    _ when capital is { } cap => WithCapital(Punching.InteriorWithCapital(c1, c2, cap.Lc, cap.Dc, cap.Dc, (dx + dy) / 2,
+                        ? Punching.Edge(p1, p2, dx, dy, rhoX, rhoY, force, concrete, msd1, msd2, thickness, settings: settings)
+                        : Punching.Edge(p2, p1, dx, dy, rhoX, rhoY, force, concrete, msd2, msd1, thickness, settings: settings))).MaxBy(x => x.Item2),
+                    _ when capital is { } cap => WithCapital(Punching.InteriorWithCapital(p1, p2, cap.Lc, cap.Dc, cap.Dc, (dx + dy) / 2,
                         rhoX, rhoY, force, concrete, msd1, msd2, cap.Thickness, settings: settings)),
-                    _ when openings.Length > 0 => Plain(Punching.InteriorWithOpenings(c1, c2, dx, dy, rhoX, rhoY, force, concrete, openings,
+                    _ when openings.Length > 0 => Plain(Punching.InteriorWithOpenings(p1, p2, dx, dy, rhoX, rhoY, force, concrete, openings,
                         msd1, msd2, thickness, settings: settings)),
-                    _ => Plain(Punching.Interior(c1, c2, dx, dy, rhoX, rhoY, force, concrete, msd1, msd2, thickness, settings: settings)),
+                    _ => Plain(Punching.Interior(p1, p2, dx, dy, rhoX, rhoY, force, concrete, msd1, msd2, thickness, settings: settings)),
                 };
                 var (result, u) = At(fsd);
                 if (relief > 0)

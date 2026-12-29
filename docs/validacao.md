@@ -780,6 +780,27 @@ R. C. da Silva e J. S. Giongo, *Modelos de Bielas e Tirantes Aplicados a Estrutu
 
 O dente Gerber estava errado: a biela ia só até a face da viga, e no exemplo 6.2 o tirante sairia com 52 kN. Pela NBR 6118:2023, 22.5.2.2 a, ela vai até a armadura de suspensão, dentro da viga. Não comparados: viga-parede contínua (exemplo 4.2), que o Reação dá como não verificada, e nós de pórtico (capítulo 5), que ele não verifica.
 
+## Décima terceira rodada: volume 2 de Carvalho e Pinheiro (29/12/2026)
+
+R. C. Carvalho e L. M. Pinheiro, *Cálculo e detalhamento de estruturas usuais de concreto armado*, vol. 2, 1ª ed., PINI, 2009, pela NBR 6118:2003. Teste `CarvalhoPinheiroTests`.
+
+| Item | Livro | Reação | Motivo da diferença |
+|---|---|---|---|
+| 1.1 e 1.2, nervuras: As e τRd1 | 1,76 a 5,44 cm²; 587 kN/m² | até 0,6 % | |
+| 1.3, nervurada em duas direções pela grelha: momento e flecha | 31,7 kN·m; 6,38 mm | 32,7; 6,78 | A flecha saía 5,51 mm: a casca tinha o Poisson de uma maciça |
+| 2.1 a 2.4, laje lisa: reações e As | 270 a 651 kN; 2,4 a 14,5 cm²/m | até 4 % e 2 % | Faixas no livro, cascas aqui |
+| 2.7, punção com pilar Ø 50: τSd em C e em C' | 2.960 e 1.152 kN/m² | 2.960 e 1.153 | O Reação tomava o pilar como quadrado de lado D |
+| 2.8, punção com momento: τRd1 | 854 kN/m² | 773 | Fator de altura limitado a 2 na edição de 2023 |
+| 3.2, pressão do vento a 3,10 m | 0,552 kN/m² | 0,614 | O livro extrapola S2 abaixo de 5 m |
+| 3.6 e 3.7, α e γz | 0,38; 1,04 | 0,381; 1,043 | |
+| 4.4 a 4.11, flexão composta normal e oblíqua: As | 5,9 a 48,5 cm² | até 7 % ou 0,9 cm² | Ábacos no livro; em 4.5, x/d ≤ 0,45 pede armadura dupla |
+| 5.8 a 5.13, pilares: e2 e As | 1,52 a 3,75 cm; 16,3 a 32 cm² | 0,2 %; até 8 % | Ábacos no livro |
+| 6.1, 6.4 e 6.5, sapata: As | 9,49; 9,62; 13,28 cm² | 10,2; 10,9; 16,3 | Bielas com a pressão máxima em toda a base, a favor da segurança |
+| 6.6, viga alavanca: R1, V e M | 1.382,5; 758 kN; 522 kN·m | iguais | O estribo do livro esquece o 0,9 do braço: 19,8 contra 22,0 cm²/m |
+| 7.2 e 7.4, blocos: tensão na estaca | 14,1; 10,56 MPa | 13,1; 9,56 | Braço 0,9·d no livro, d aqui |
+
+O que estava errado no Reação, contra a segurança: o pilar circular entrava como quadrado de lado D na punção, na sapata e no bloco (tensão junto ao pilar até 22 % menor), e a nervurada em duas direções tinha flecha uns 15 % menor e, em painel 1:1,5, momento do vão menor uns 6 % menor. Outros erros do livro: os momentos da figura 3.15 equilibram o dobro das forças indicadas, o deslocamento do 1º nível no exemplo 3.7 não segue os outros e o exemplo 6.2 usa a força errada no cortante.
+
 ## Omissões silenciosas
 
 Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verificação que a norma pede, ou perdia carga, barra ou ligação sem aviso. Cada caso tem um teste de regressão em `tests/Reacao.Mcp.Tests/OmissionRegressionTests.cs`. O teste falha se a barra sair "atende" sem a verificação ou sem a nota de pendência. Os casos que esperam a correção da frente dona estão com `Skip`, e o `Skip` é tirado quando a correção entra no main.

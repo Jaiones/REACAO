@@ -180,6 +180,8 @@ public static class SafetyFixes
         new(1597, 59, PlacedUnderSlabs, "vigas sob laje com \"Considerar no cálculo\" ligado na disposição da seção: calcule e verifique de novo e refaça as barras (com o topo da viga no nó, a laje virava mesa da viga: parte do momento saía como tração na capa, que ninguém arma, e a viga pedia menos aço; no P-Delta, com vigotas, o cálculo parava)"),
         new(1599, 59, m => m.Foundations.Where(f => f.Kind == FoundationKind.CombinedFooting).Select(f => new EntityRef(EntityKind.Node, f.Columns[0].Node)), "sapatas associadas: verifique de novo e refaça as barras (com largura menor que cinco vezes a altura útil ela é viga e pede ao menos o estribo mínimo, que não era pedido com cortante baixa; e a altura útil não descontava o estribo nem a segunda camada da malha, até uns 10 % menos aço em sapata baixa; agora as barras de cima e os estribos entram na lista de ferros e no desenho)"),
         new(1621, 61, CheckedForFire, "vigas e lajes de concreto com TRRF definido no critério: verifique o incêndio de novo e, com 90 min ou mais, refaça as barras das vigas (na NBR 15200:2024 a sobra de aço não reduz mais o c1 da viga, até 7 mm a menos de exigência; e com 90 min ou mais as negativas da viga contínua ficam mais longas, e a laje contínua ou lisa sem negativa longa usa uma tabela mais exigente)"),
+        new(1624, 61, RoundColumns, "pilares circulares de concreto sobre fundação ou em laje sem vigas: verifique de novo a punção, as sapatas e os blocos (o pilar entrava como quadrado de lado igual ao diâmetro, com 27 % a mais de perímetro e de área: a tensão junto ao pilar saía até 22 % menor, e a punção em C', uns 10 %)"),
+        new(1624, 61, m => m.Plates.Where(p => p.System is { Type: SlabType.Ribbed, TwoWay: true }).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes nervuradas em duas direções: verifique de novo e refaça as barras onde a armadura mudar (a laje equivalente tinha o efeito de Poisson de uma maciça, que as nervuras não têm, e a flecha elástica saía uns 15 % menor que a da grelha das nervuras; em painel retangular o momento do vão menor também saía uns 6 % menor, com lados 1:1,5, e o do vão maior, a mais)"),
         new(1623, 61, m => m.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is { Type: SlabType.Ribbed } or { Type: SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: false })
             .Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes nervuradas, treliçadas e de vigota contínua: verifique de novo e refaça as barras (nas nervuras em uma direção a cortante saía cerca de um terço menor, sem a parte da capa; a malha da mesa ficava abaixo de 0,9 cm²/m; com entre-eixo acima de 65 cm a mesa não era verificada; e barras de baixo podiam sair sobrepostas em nervura estreita)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
@@ -287,6 +289,12 @@ public static class SafetyFixes
         var l = axis.Length;
         return l > 0 && new[] { x.OffsetAtStart, x.OffsetAtEnd }.Any(o => (o - axis * (Vector3.Dot(o, axis) / (l * l))).Length > 1e-3);
     }).Select(x => new EntityRef(EntityKind.Member, x.Id));
+
+    // Pilares circulares de concreto com fundação no pé ou, num modelo com laje, em qualquer nível (punção).
+    private static IEnumerable<EntityRef> RoundColumns(StructuralModel m) => m.Members
+        .Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column && ConcreteMemberDesigner.CircleOf(x) is not null
+            && (m.Plates.Count > 0 || m.Foundations.Any(f => f.Columns.Any(c => c.Node == x.Start.Id || c.Node == x.End.Id))))
+        .Select(x => new EntityRef(EntityKind.Member, x.Id));
 
     // Vigas com TRRF no critério e lajes com TRRF de 90 min ou mais (8.2.1 a 8.2.3 da NBR 15200:2024).
     private static IEnumerable<EntityRef> CheckedForFire(StructuralModel m) => m.Members

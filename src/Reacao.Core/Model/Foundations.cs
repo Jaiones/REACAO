@@ -17,7 +17,12 @@ public enum FoundationKind
 }
 
 /// <summary>Pilar que nasce na fundação: nó de apoio e dimensões ap (na direção a) e bp (m).</summary>
-public sealed record FoundationColumn(int Node, double Ap, double Bp);
+public sealed record FoundationColumn(int Node, double Ap, double Bp)
+{
+    /// <summary>Pilar circular de diâmetro ap = bp. Não vai para o arquivo: a verificação lê da seção do pilar.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Round { get; init; }
+}
 
 /// <summary>Estaca do bloco: posição em planta (m) nos eixos a e b do bloco, a partir do centro.</summary>
 public sealed record FoundationPile(double X, double Y);
