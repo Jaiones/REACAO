@@ -119,7 +119,7 @@ Obtidos pelo equilíbrio do trecho entre a extremidade inicial e a seção.
 - Barra só de tração ou só de compressão: a análise repete o cálculo desligando as barras com esforço proibido até o conjunto de barras ativas não mudar. O resultado traz a lista das barras desligadas.
 - P-Delta (2ª ordem): rigidez geométrica com o esforço normal de cada barra, iterada até o esforço normal estabilizar. Deslocamentos pequenos; o equilíbrio é conferido com o momento de 2ª ordem das cargas.
 - Resultados de análise não linear não podem ser somados: o caso de carga já precisa conter a combinação com os coeficientes.
-- Flambagem: o fator multiplica todo o carregamento do caso. Só fatores positivos são devolvidos. Forma do modo com a maior translação igual a 1.
+- Flambagem: o fator multiplica todo o carregamento do caso. Só fatores positivos são devolvidos. Forma do modo com a maior translação igual a 1. Entram flexão, torção, flexo-torção e flambagem lateral das barras; momento aplicado num nó livre para girar vale como semitangencial, e a força atua na altura do nó (use o trecho rígido transversal para a carga na mesa).
 - Modal: modos em ordem crescente de frequência, normalizados pela massa. Massa das barras consistente (padrão) ou concentrada; massas nos nós valem nas três translações.
 - Diafragma rígido: horizontal; o primeiro nó é o de referência e só ele pode ter apoio em Ux, Uy ou Rz.
 - Massa no nó: um valor para as três translações, com troca por direção (zero tira a massa da direção) e inércias de rotação opcionais.

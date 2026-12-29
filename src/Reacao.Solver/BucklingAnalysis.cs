@@ -24,16 +24,18 @@ public sealed record BucklingResult(string LoadCaseName, IReadOnlyList<BucklingM
 
 /// <summary>
 /// Flambagem linear (carga crítica de Euler da estrutura): acha os fatores λ para os quais (K + λ·Kg)·φ = 0, com Kg
-/// a rigidez geométrica dos esforços normais do caso de carga em análise linear. A carga crítica é λ vezes o
+/// a rigidez geométrica dos esforços do caso de carga em análise linear. A carga crítica é λ vezes o
 /// carregamento. Referências: Cook, Malkus e Plesha, Concepts and Applications of Finite Element Analysis, 3ª ed.,
 /// seção 14.5 (eqs. 14.5-2 a 14.5-5); Timoshenko e Gere, Theory of Elastic Stability.
 /// </summary>
 /// <remarks>
-/// Entram na rigidez geométrica o esforço normal das barras (flambagem por flexão; não cobre a flambagem lateral
-/// com torção das barras) e os esforços de membrana das cascas, tomados no centro de cada elemento (flambagem de
-/// placas e de chapas no próprio plano). É a flambagem clássica: ignora as deformações anteriores à flambagem e as imperfeições, por isso a
-/// carga calculada é um limite superior e não substitui a verificação da norma. Discretize as barras comprimidas em
-/// duas ou mais para a carga crítica convergir.
+/// Entram na rigidez geométrica os esforços das barras — normal (flexão e torção), momentos, cortantes e torção, com a
+/// rigidez de empenamento onde a seção tem Cw: flambagem por flexão, por torção, flexo-torção e lateral — e os esforços de membrana das cascas (flambagem de
+/// placas e de chapas no próprio plano). Na barra ficam de fora a assimetria da seção e a distância do centro de torção ao
+/// centroide (perfil U, cantoneira, tê). Momento aplicado em nó livre para girar vale como semitangencial (McGuire, apêndice A). É a flambagem
+/// clássica: ignora as deformações anteriores à flambagem e as imperfeições, por isso a carga calculada é um limite superior
+/// e não substitui a verificação da norma. Discretize as barras para a carga crítica convergir: duas ou mais nas
+/// comprimidas; com 4 a flambagem lateral sai até 5% alta, com 8, 1%.
 /// </remarks>
 public static class BucklingAnalysis
 {
@@ -63,8 +65,18 @@ public static class BucklingAnalysis
         return RunCore(model, loadCase, modes);
     }
 
+    /// <summary>
+    /// Só com o esforço normal das barras, sem momento, cortante, torção nem empenamento: para comparar com programas cuja
+    /// rigidez geométrica de barra é a do P-Delta (OpenSees). Não acha a flambagem lateral nem a por torção.
+    /// </summary>
+    public static BucklingResult RunAxialOnly(StructuralModel model, LoadCase loadCase, int modes = 1)
+    {
+        using var scope = AnalysisScope.Enter("flambagem");
+        return RunCore(model, loadCase, modes, axialOnly: true);
+    }
+
     /// <summary>Corpo da análise (o contexto de cancelamento e progresso já está aberto).</summary>
-    private static BucklingResult RunCore(StructuralModel model, LoadCase loadCase, int modes = 1)
+    private static BucklingResult RunCore(StructuralModel model, LoadCase loadCase, int modes = 1, bool axialOnly = false)
     {
         if (modes < 1)
         {
@@ -82,7 +94,7 @@ public static class BucklingAnalysis
             loadCase,
             new LinearStaticAnalysis.SolveOptions
             {
-                AxialForces = axial, SeparateGeometric = true, ShellMembrane = PDeltaAnalysis.ShellMembrane(model, linear),
+                AxialForces = axial, SeparateGeometric = true, MemberState = axialOnly ? null : linear, ShellMembrane = PDeltaAnalysis.ShellMembrane(model, linear),
                 SolidStresses = PDeltaAnalysis.SolidStresses(model, linear),
                 ShellMembraneNodes = PDeltaAnalysis.ShellMembraneNodes(model, linear),
                 Inactive = state?.Inactive ?? new HashSet<int>(),
@@ -175,7 +187,7 @@ public static class BucklingAnalysis
 
         if (result.Count == 0)
         {
-            notes.Add(new Diagnostic("FLAMBAGEM_SEM_FATOR_POSITIVO", "Nenhum fator de flambagem positivo: os esforços normais não comprimem a estrutura de modo a flambá-la. A flambagem lateral com torção de barras fletidas não entra nesta análise."));
+            notes.Add(new Diagnostic("FLAMBAGEM_SEM_FATOR_POSITIVO", "Nenhum fator de flambagem positivo: os esforços deste caso não flambam a estrutura. A flambagem lateral de uma viga só aparece com a barra dividida em dois ou mais trechos."));
         }
         else if (snapshot.FollowerAsymmetry > 0.02)
         {

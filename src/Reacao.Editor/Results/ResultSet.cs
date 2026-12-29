@@ -1111,7 +1111,7 @@ public static class AnalysisRunner
         var (prepared, messages, canRun) = Prepare(document);
         if (divided)
             messages.Add(new ResultMessage(MessageSeverity.Note, "FLAMBAGEM_DIVISOES",
-                $"Flambagem: cada barra de pórtico foi dividida em {BucklingDivisions} trechos só nesta análise, para pegar a flambagem dentro da barra. Barras de treliça e tirantes não flambam sozinhos no modelo.", []));
+                $"Flambagem: cada barra de pórtico foi dividida em {BucklingDivisions} trechos só nesta análise, para pegar a flambagem dentro da barra. Entram a flexão, a torção e a flambagem lateral das barras; travamento que não está no modelo (laje, telha, mão-francesa) não conta. Barras de treliça e tirantes não flambam sozinhos no modelo.", []));
         if (!canRun)
             return new ResultSet(version, prepared, [], messages);
         var model = prepared!;

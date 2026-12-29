@@ -344,6 +344,127 @@ internal static class MemberMatrices
     }
 
     /// <summary>
+    /// Flambagem: parcelas da rigidez geométrica que a do esforço normal (<see cref="GeometricStiffness"/>) não tem — cortante,
+    /// momentos fletores, torção e o termo de Wagner N·r0²·φ′² —, com r0² = (Iy + Iz)/A (<paramref name="polarRadius2"/>).
+    /// É a parte de 2ª ordem do trabalho dos esforços internos nas deformações da barra, com as rotações dos nós como
+    /// vetor de rotação (momentos de nó semitangenciais): assim barras em ângulo no mesmo nó se somam sem correção de
+    /// nó. v e w cúbicos, φ linear, integração com 4 pontos de Gauss (exata). Referências: McGuire, Gallagher e Ziemian,
+    /// Matrix Structural Analysis, 2ª ed., seções 9.3 a 9.5 e apêndice A; Yang e Kuo, Theory and Analysis of Nonlinear Framed
+    /// Structures, 1994. Despreza a assimetria da seção (βy, βz) e a distância do centro de torção ao centroide.
+    /// </summary>
+    public static double[,] MomentGeometric(double length, double axialForce, double polarRadius2, Func<double, InternalForces> forces)
+    {
+        var k = new double[Size, Size];
+        var l = length;
+        foreach (var (point, weight) in new[]
+        {
+            (-0.8611363115940526, 0.3478548451374538), (-0.3399810435848563, 0.6521451548625461),
+            (0.3399810435848563, 0.6521451548625461), (0.8611363115940526, 0.3478548451374538),
+        })
+        {
+            var t = (1 + point) / 2;
+            var q = forces(t * l);
+            var dx = weight * l / 2;
+            // Cúbicas (deslocamento e giro de cada ponta): 1ª e 2ª derivadas.
+            double[] d1 = { 6 * t * (t - 1) / l, 1 - 4 * t + 3 * t * t, 6 * t * (1 - t) / l, 3 * t * t - 2 * t };
+            double[] d2 = { (12 * t - 6) / (l * l), (6 * t - 4) / l, (6 - 12 * t) / (l * l), (6 * t - 2) / l };
+            double[] V(double[] d) => Row((1, d[0]), (5, d[1]), (7, d[2]), (11, d[3]));
+            double[] W(double[] d) => Row((2, d[0]), (4, -d[1]), (8, d[2]), (10, -d[3])); // θy = −w′
+            double[] phi = Row((3, 1 - t), (9, t)), twist = Row((3, -1 / l), (9, 1 / l));
+
+            AddProduct(twist, twist, axialForce * polarRadius2 / 2);
+            AddProduct(phi, W(d1), -q.Vy / 2);
+            AddProduct(phi, V(d1), q.Vz / 2);
+            AddProduct(V(d1), W(d2), -q.T / 2);
+            AddProduct(W(d1), V(d2), q.T / 2);
+            AddProduct(V(d1), twist, q.My / 2);
+            AddProduct(phi, V(d2), -q.My / 2);
+            AddProduct(W(d1), twist, -q.Mz / 2);
+            AddProduct(phi, W(d2), q.Mz / 2);
+
+            // Parcela c·a·b da energia dobrada (dᵀ·K·d): metade em cada lado da diagonal, nos dois sentidos.
+            void AddProduct(double[] a, double[] b, double c)
+            {
+                for (var i = 0; i < Size; i++)
+                {
+                    for (var j = 0; j < Size; j++)
+                    {
+                        k[i, j] += c * dx * (a[i] * b[j] + b[i] * a[j]);
+                    }
+                }
+            }
+        }
+
+        return k;
+
+        static double[] Row(params (int Dof, double Value)[] terms)
+        {
+            var r = new double[Size];
+            foreach (var (dof, value) in terms)
+            {
+                r[dof] = value;
+            }
+
+            return r;
+        }
+    }
+
+    /// <summary>
+    /// Flambagem lateral com empenamento sem graus de liberdade a mais: a rigidez E·Cw de um trecho de barras colineares
+    /// seguidas, sobre os giros φ dos nós dele. Em cada barra φ é a cúbica de Hermite; a taxa φ′, contínua entre barras e livre
+    /// nas pontas do trecho (empenamento livre, a favor da segurança), sai por condensação. Devolve só o que passa da
+    /// rigidez de Saint-Venant G·J/L já montada.
+    /// </summary>
+    public static double[,] WarpingStiffness(IReadOnlyList<(double L, double GJ, double ECw)> spans)
+    {
+        var n = spans.Count + 1;
+        var k = new double[2 * n, 2 * n]; // φ de cada nó e depois φ′
+        for (var e = 0; e < spans.Count; e++)
+        {
+            var (l, gj, ecw) = spans[e];
+            int[] map = { e, n + e, e + 1, n + e + 1 };
+            double b = ecw / (l * l * l), s = gj / (30 * l);
+            double[,] h =
+            {
+                { 12 * b + 36 * s, (6 * b + 3 * s) * l, -12 * b - 36 * s, (6 * b + 3 * s) * l },
+                { (6 * b + 3 * s) * l, (4 * b + 4 * s) * l * l, (-6 * b - 3 * s) * l, (2 * b - s) * l * l },
+                { -12 * b - 36 * s, (-6 * b - 3 * s) * l, 12 * b + 36 * s, (-6 * b - 3 * s) * l },
+                { (6 * b + 3 * s) * l, (2 * b - s) * l * l, (-6 * b - 3 * s) * l, (4 * b + 4 * s) * l * l },
+            };
+            for (var i = 0; i < 4; i++)
+            {
+                for (var j = 0; j < 4; j++)
+                {
+                    k[map[i], map[j]] += h[i, j] - ((i | j) % 2 == 0 ? (i == j ? gj / l : -gj / l) : 0);
+                }
+            }
+        }
+
+        for (var p = 2 * n - 1; p >= n; p--)
+        {
+            for (var i = 0; i < p; i++)
+            {
+                var factor = k[i, p] / k[p, p];
+                for (var j = 0; j < p && factor != 0; j++)
+                {
+                    k[i, j] -= factor * k[p, j];
+                }
+            }
+        }
+
+        var r = new double[n, n];
+        for (var i = 0; i < n; i++)
+        {
+            for (var j = 0; j < n; j++)
+            {
+                r[i, j] = k[i, j];
+            }
+        }
+
+        return r;
+    }
+
+    /// <summary>
     /// Matriz de massa consistente local 12×12 (Cook, Malkus e Plesha, 3ª ed., seção 13.3, eqs. 13.3-1 e 13.3-2; Logan,
     /// 4ª ed., eqs. 16.2.23 e 16.6.5): flexão ρAL/420·[[156, 22L, 54, −13L], …],
     /// axial e torção ρ·(A ou Ip)·L/6·[[2, 1], [1, 2]], com Ip = Iy + Iz.
@@ -844,6 +965,45 @@ internal static class MemberMatrices
         }
 
         return k;
+    }
+
+    /// <summary>
+    /// Flambagem: parcela geométrica dos trechos rígidos com toda a força da ponta da barra (normal e cortantes), nos
+    /// graus globais dos nós. O nó gira ω e a ponta anda ½·ω×(ω×e) a mais, com a força F: ½·(F·eᵀ + e·Fᵀ) − (F·e)·I. É o que dá o efeito
+    /// da altura da carga e do apoio fora do eixo. Como em <see cref="LinkGeometric(Member)"/>, não entra o trecho que prolonga a barra.
+    /// </summary>
+    public static double[,]? LinkGeometric(Member m, MemberEndForces ends)
+    {
+        if (m.OffsetAtStart == default && m.OffsetAtEnd == default)
+        {
+            return null;
+        }
+
+        var axes = m.LocalAxes();
+        var k = new double[Size, Size];
+        Add(3, m.OffsetAtStart, 1, ends.FxI, ends.FyI, ends.FzI);
+        Add(9, m.OffsetAtEnd, -1, ends.FxJ, ends.FyJ, ends.FzJ);
+        return k;
+
+        void Add(int at, Vector3 offset, int inward, double fx, double fy, double fz)
+        {
+            double[] e = { offset.X, offset.Y, offset.Z }, f = new double[3];
+            var along = Enumerable.Range(0, 3).Sum(i => e[i] * axes[0, i]);
+            for (var i = 0; i < 3; i++)
+            {
+                f[i] = axes[0, i] * fx + axes[1, i] * fy + axes[2, i] * fz;
+                e[i] -= along * inward < 0 ? along * axes[0, i] : 0;
+            }
+
+            var dot = f[0] * e[0] + f[1] * e[1] + f[2] * e[2];
+            for (var i = 0; i < 3; i++)
+            {
+                for (var j = 0; j < 3; j++)
+                {
+                    k[at + i, at + j] = (f[i] * e[j] + e[i] * f[j]) / 2 - (i == j ? dot : 0);
+                }
+            }
+        }
     }
 
     /// <summary>Bᵀ·K·B.</summary>
