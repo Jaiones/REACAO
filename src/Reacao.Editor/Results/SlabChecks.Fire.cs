@@ -1,11 +1,12 @@
 using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes.Concrete.Fire;
 using Reacao.Core.Model;
 
 namespace Reacao.Editor.Results;
 
 /// <summary>
-/// Laje em situação de incêndio pelo método tabular (ABNT NBR 15200:2012, 8.2). Maciça: altura contra a da função
+/// Laje em situação de incêndio pelo método tabular (ABNT NBR 15200:2024, 8.2.3). Maciça: altura contra a da função
 /// corta-fogo; nervurada: a capa contra ela e a largura da nervura. Medidas em m; c1 é o do eixo das barras de baixo à face.
 /// </summary>
 /// <param name="Kind">Tabela usada, em português ("duas direções, ly/lx 1,30").</param>
@@ -37,8 +38,10 @@ public static partial class SlabChecks
         var name = plate.Name ?? "";
         SlabFireRow Fail(string error) => new(plate.Id, name, minutes, "", 0, 0, null, null, 0, 0, error);
         var system = plate.System;
-        if (plate.Tendons is { Count: > 0 } || system?.Type is SlabType.PrestressedJoist or SlabType.HollowCore or SlabType.SteelDeck)
-            return Fail("Incêndio não verificado: laje protendida, alveolar ou de steel deck; confira pela tabela do fabricante ou pela NBR 15200.");
+        if (system?.Type is SlabType.PrestressedJoist or SlabType.HollowCore or SlabType.SteelDeck)
+            return Fail("Incêndio não verificado: laje de vigota protendida, alveolar ou de steel deck; confira pela tabela do fabricante.");
+        if (ConcreteMemberDesigner.FckOf(plate.Material) is not { } fck || fck > 50)
+            return Fail("Incêndio não verificado: concreto sem fck ou acima de C50, fora do alcance da NBR 15200.");
         var edges = FireEdges(document, plate);
         // Contínua só com vizinha ao longo de uma borda maior, a que recebe o momento do vão menor.
         var (axisX, axisY, _) = plate.DesignAxes();
@@ -47,6 +50,25 @@ public static partial class SlabChecks
         var ratio = lx > 0 ? ly / lx : 1;
         var supported = edges.All(e => e.Supported);
         var continuous = edges.Any(e => e is { Supported: true, Continuous: true } && e.Length > lx * (1 - 1e-6) - 0.01);
+        var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
+        var h = plate.Thickness;
+        // Com TRRF de 90 min ou mais, a tabela das contínuas e a das lisas só valem com a negativa até 0,3·ℓ mais ℓb (8.2.3 com 8.2.2);
+        // senão, a contínua vai para a das simplesmente apoiadas e a lisa leva o c1 da armada em uma direção.
+        bool LongNegatives(SlabLayer? top) => minutes < 90 || criteria.SlabNegativeReach * lx
+            >= 0.3 * lx + Anchorage.Basic(top?.Diameter ?? 0.010, new ConcreteDesignParameters(fck)) - 1e-9;
+        if (plate.Tendons is { Count: > 0 } tendons)
+        {
+            // c1 do eixo do cabo no ponto mais baixo, com 15 mm a mais que o da armadura passiva (8.2.1).
+            var down = PlaneGeometry.Normal(plate.Outline).Z < 0 ? 1 : -1;
+            var drop = tendons.SelectMany(t => t.Eccentricities).DefaultIfEmpty(0).Max(e => down * e);
+            if (system is { Type: not SlabType.Solid })
+                return Fail("Incêndio não verificado: laje nervurada com cabos de protensão.");
+            var strands = Table(h / 2 - drop, LongNegatives(null), "cabos, ", FireDesign.StrandC1);
+            // A armadura passiva gravada também precisa do c1 dela.
+            var (px, py, _, _) = ConcreteMemberDesigner.SlabLayers(document, plate.Id);
+            return (px ?? py) is { } passive && Table(cover + passive.Diameter / 2, LongNegatives(null), "", 0) is var mild && mild.Utilization > strands.Utilization ? mild : strands;
+        }
+
         if (system is { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist })
         {
             if (ribbed is not { Error: null, D: > 0 } || system is not { RibWidth: { } bw, TotalHeight: { } total, Topping: { } hf })
@@ -60,21 +82,24 @@ public static partial class SlabChecks
         if (flexure is not { Error: null })
             return Fail(flexure?.Error ?? "Incêndio não verificado: laje sem resultados.");
         var (bx, by, tx, ty) = ConcreteMemberDesigner.SlabLayers(document, plate.Id, (flexure.AsBottomX, flexure.AsBottomY, flexure.AsTopX, flexure.AsTopY));
-        var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
-        var h = plate.Thickness;
         if (CantileverLength(document, plate) is not null && (tx ?? ty) is not null)
             return Row("balanço, armadura em cima", FireSlab.OneWay, h - cover - new[] { tx?.Diameter ?? 0, ty?.Diameter ?? 0 }.Max() * 1.5);
         if ((bx ?? by) is not { } outer)
             return Fail("Incêndio não verificado: laje sem malha inferior adotada.");
-        var c1 = cover + outer.Diameter / 2;
-        var pt = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
-        return OnColumns(document, plate) ? Row("lisa, sobre pilares", FireSlab.Flat, c1)
-            : !supported ? Row("uma direção (bordas sem apoio)", FireSlab.OneWay, c1)
-            : continuous ? Row("contínua", FireSlab.Continuous, c1)
-            : Row(string.Create(pt, $"{(ratio > 2 + 1e-9 ? "uma direção" : "duas direções")}, ly/lx {ratio:0.00}"), FireSlab.TwoWay, c1);
+        return Table(cover + outer.Diameter / 2, LongNegatives(new[] { tx, ty }.MaxBy(t => t?.Diameter ?? 0)), "", 0);
 
-        SlabFireRow Row(string label, FireSlab kind, double axis) =>
-            FireDesign.Slab(minutes, kind, ratio) is var (height, need) ? new(plate.Id, name, minutes, label, h, height, null, null, axis, need, null) : null!;
+        SlabFireRow Table(double c1, bool negatives, string prefix, double extra)
+        {
+            var pt = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+            return OnColumns(document, plate) ? negatives ? Row(prefix + "lisa, sobre pilares", FireSlab.Flat, c1, extra)
+                    : Row(prefix + "lisa, sobre pilares", FireSlab.OneWay, c1, extra) with { HeightNeeded = FireDesign.Slab(minutes, FireSlab.Flat, ratio).Height }
+                : !supported ? Row(prefix + "uma direção (bordas sem apoio)", FireSlab.OneWay, c1, extra)
+                : continuous && negatives ? Row(prefix + "contínua", FireSlab.Continuous, c1, extra)
+                : Row(string.Create(pt, $"{prefix}{(ratio > 2 + 1e-9 ? "uma direção" : "duas direções")}, ly/lx {ratio:0.00}"), FireSlab.TwoWay, c1, extra);
+        }
+
+        SlabFireRow Row(string label, FireSlab kind, double axis, double extra = 0) =>
+            FireDesign.Slab(minutes, kind, ratio) is var (height, need) ? new(plate.Id, name, minutes, label, h, height, null, null, axis, need + extra, null) : null!;
     }
 
     // Pilar que chega à laje sem viga no nó.

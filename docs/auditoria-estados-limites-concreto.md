@@ -54,7 +54,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Armadura mínima e máxima | 17.3.5.3 | verificado (máxima 4 % Ac com emenda) |
 | Pilar sobre viga | — | pendência `PILAR_SOBRE_VIGA` |
 | Fissuração e flecha | 17.3 | não se aplica: peça comprimida; o deslocamento horizontal da estrutura é conferido no resultado do Motor |
-| Fogo | NBR 15200, 8.2 e 8.3 | verificado com o TRRF no critério (`INCENDIO`); fora do método, pendência `INCENDIO_NAO_VERIFICADO` |
+| Fogo | NBR 15200:2024, 8.2, 8.3.2 e Anexo E | verificado com o TRRF no critério (`INCENDIO`); fora do método, pendência `INCENDIO_NAO_VERIFICADO` |
 
 ## Laje maciça
 

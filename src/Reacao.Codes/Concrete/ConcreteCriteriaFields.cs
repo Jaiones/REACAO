@@ -349,9 +349,9 @@ public static class ConcreteCriteriaFields
             CriteriaFieldKind.Number,
             "min",
             null,
-            new("30, 60, 90, 120 ou 180 minutos, conforme a NBR 14432 ou o corpo de bombeiros. Vazio: não verifica. Vigas e lajes pelas dimensões mínimas do método tabular; pilares pelo tempo de resistência do método analítico, com todas as faces expostas.",
-                "30, 60, 90, 120 or 180 minutes, from NBR 14432 or the fire authority. Empty: not checked. Beams and slabs by the minimum dimensions of the tabular method; columns by the resistance time of the analytical method, all faces exposed.",
-                new("ABNT NBR 15200", "2012", "8.2 e 8.3")));
+            new("30, 60, 90, 120 ou 180 minutos, conforme a NBR 14432 ou o corpo de bombeiros. Vazio: não verifica. Vigas e lajes pelas dimensões mínimas do método tabular; pilares pelo tempo de resistência do método analítico ou pelas tabelas da norma, com todas as faces expostas.",
+                "30, 60, 90, 120 or 180 minutes, from NBR 14432 or the fire authority. Empty: not checked. Beams and slabs by the minimum dimensions of the tabular method; columns by the resistance time of the analytical method or by the code tables, all faces exposed.",
+                new("ABNT NBR 15200", "2024", "8.2, 8.3 e Anexo E")));
         var floor = new CriteriaField(
             ConcreteCriteriaKeys.FloorFrequency,
             new("Vibração do piso: frequência crítica", "Floor vibration: critical frequency", null),

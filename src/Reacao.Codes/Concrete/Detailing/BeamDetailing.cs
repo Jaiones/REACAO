@@ -91,6 +91,8 @@ public readonly record struct EndSupport(double Outer, double Inner, bool Beam =
 /// as pontas, cada uma com a sua cobertura do diagrama (18.3.2.3); nulo = corrida. fullBottom: nenhuma barra de baixo é cortada.
 /// flexure: As pedida em cada face pela flexão, com a normal e a mesa (sem a torção); nulo = só o momento, na alma retangular.
 /// vibrator: folga livre para o vibrador entre as barras de cima, m (BarChoice.PerLayer).
+/// fireNegatives: TRRF de 90 min ou mais (NBR 15200:2024, 8.2.2) — as negativas cobrem As(0)·(1 − 2,5·x/ℓ) até 0,3·ℓ de cada apoio, com x
+/// recuado de ℓb.
 /// torsion: aço de torção somado às faces e aos estribos em todo o vão; as barras das laterais saem em BeamRebars.
 /// </summary>
 public static class BeamDetailing
@@ -101,7 +103,7 @@ public static class BeamDetailing
         AdoptedBars bottom, AdoptedBars? top, AdoptedStirrups stirrups, ConcreteDesignParameters concrete,
         EndSupport startSupport = default, EndSupport endSupport = default, double crossBottom = 0, double crossTop = 0, double aggregate = 0.019,
         double? strutAngle = null, double? splitNegatives = null, bool fullBottom = false, TorsionSteel torsion = default,
-        (double Bottom, double Top)? flexure = null, int? maxLayers = null, double vibrator = 0)
+        (double Bottom, double Top)? flexure = null, int? maxLayers = null, double vibrator = 0, bool fireNegatives = false)
     {
         if (!(length > 0 && b > 0 && h > 0 && cover > 0 && envelope.Count >= 2 && bottom.Count >= 2 && bottom.Diameter > 0 && stirrups.Diameter > 0
               && stirrups.Spacing > 0 && stirrups.Legs >= 2 && (top is null || (top.Count >= 2 && top.Diameter > 0))))
@@ -185,7 +187,10 @@ public static class BeamDetailing
         if (asNeg > 0)
             checks.Add(new("AS_SUPERIOR", $"Armadura superior adotada cobre a de flexão (já com a mínima){(twisted ? " e a parte da torção" : "")}", twisted ? "17.2.2, 17.3.5.2 e 17.7.1.2" : "17.2.2 e 17.3.5.2", asNeg * 1e4, upper.Area * 1e4, "cm²",
                 upper.Area >= asNeg - 1e-12));
-        bars.AddRange(Face(false, upper, 2, x => Shifted(points, x, shift, p => -p.MNegative)));
+        var lbFire = Anchorage.Basic(upper.Diameter, concrete, Fyk, goodBond: false);
+        double Burning(double moment, double x) => x - lbFire is var at && at > 0.3 * length ? 0 : moment * (1 - 2.5 * Math.Max(0, at) / length);
+        bars.AddRange(Face(false, upper, 2, x => Math.Max(Shifted(points, x, shift, p => -p.MNegative),
+            fireNegatives ? Math.Max(Burning(-points[0].MNegative, x), Burning(-points[^1].MNegative, length - x)) : 0)));
 
         // Negativo no apoio extremo com pilar: a barra de cima vai à face de fora, dobra e desce pelo nó. A ancoragem conta ao
         // longo da barra desde a face de dentro (9.4.2.1 e 9.4.2.5, α = 1), com Fsd = M/z do nó; a perna cabe na altura do nó.

@@ -920,7 +920,7 @@ public sealed class SlabChecksTests
     [Fact]
     public void Fire_uses_the_flat_and_the_ribbed_tables_and_never_passes_a_prestressed_slab()
     {
-        // NBR 15200:2012, 8.2, TRRF de 60 min: lisa h 180; nervura de 10 cm em uma direção, c1 45 e capa 80.
+        // NBR 15200:2024, 8.2, TRRF de 60 min: lisa h 180; nervura de 10 cm em uma direção, c1 45 e capa 80.
         static SlabFireRow Row(StructuralModel m)
         {
             m.SetDesignCriterion(new DesignCriterion("Concreto", MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = MemberRole.Beam })
@@ -940,6 +940,25 @@ public sealed class SlabChecksTests
         { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.FireMinutes] = "60" } });
         var row = Assert.Single(SlabChecks.Fire(hollow, [], []));
         Assert.True(!row.Ok && row.Error!.Contains("alveolar"));
+    }
+
+    [Fact]
+    public void Fire_checks_the_tendons_with_15_mm_more()
+    {
+        // NBR 15200:2024, 8.2.1 e Tabela 6 (uma direção): 60 min pede 20 + 15 = 35 mm. Laje de 16 cm, cabo 4 cm abaixo do meio: c1 = 80 − 40 = 40 mm.
+        SlabFireRow Row(double eccentricity)
+        {
+            var (m, _) = Slab(4, 2);
+            m.SetPlate(m.Plates.Single() with { Tendons = [new SlabTendon("C1", [new(0, 1, 0), new(2, 1, 0), new(4, 1, 0)], [0, eccentricity, 0], 100, "P")] });
+            m.SetDesignCriterion(new DesignCriterion("Concreto", MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = MemberRole.Beam })
+            { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.FireMinutes] = "60" } });
+            return Assert.Single(SlabChecks.Fire(m, [], []));
+        }
+
+        var row = Row(-0.04);
+        Assert.Null(row.Error);
+        Assert.Equal((0.040, 0.035, true), (Math.Round(row.C1, 9), Math.Round(row.C1Needed, 9), row.Ok));
+        Assert.False(Row(-0.05).Ok);
     }
 
     // Nervuras de 10 cm a cada 50 cm, h = 30 cm, mesa de 5 cm, 6 m biapoiadas.

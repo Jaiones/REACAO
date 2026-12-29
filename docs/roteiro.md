@@ -47,6 +47,7 @@ Dependem do João:
 | C4 | Lajes e fundações |
 | C5 | Detalhamento de armaduras |
 
+- [x] Incêndio pela NBR 15200:2024 (29/12, #1621): pilares pelo Anexo E e pilar-parede pela Tabela 13 quando o método analítico não vale, lajes maciças e lisas com cabos, negativas das vigas para 90 min ou mais; ficam de fora as nervuradas com cabos
 - [x] Correções vindas do modelo de uma casa (28/12): flecha da viga pelo vão entre apoios, pilar que nasce na viga fora dos apoios dela, flecha da laje separada da do conjunto, detalhamento guardado com a análise, desaprumo nas quatro direções num cálculo só, e a seção do pilar que girava com o desaprumo em Y (#1593). Escolha automática das barras em viga estreita corrigida em seguida. A confirmar com o João: barras de cima que seguem para a viga alinhada de outra seção e afastamento das barras que se cruzam no nó
 - [x] Vigas com "Considerar no cálculo" sob laje (28/12, ADR 0284, #1597): o topo da viga no nó não transforma mais a laje em mesa de viga T, e a capa das lajes de vigota, alveolares e steel deck não flamba mais sozinha no P-Delta
 - [x] C1, parte 1 (ADR 0130): agressividade, classe mínima, água/cimento e cobrimento nominal (Tabelas 6.1, 7.1 e 7.2), γc e γs (Tabela 12.1) e parâmetros do diagrama parábola-retângulo e do retângulo equivalente com o ηc de 2023, em `Reacao.Codes/Concrete`; conferidos com o texto da NBR 6118:2023 na parte 2 (o αc do retângulo acima de C50 foi corrigido)

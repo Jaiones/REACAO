@@ -11,13 +11,11 @@ public enum FireRib { TwoWay, TwoWayContinuous, OneWay }
 public sealed record ColumnFire(double Rmu, double Ra, double Rl, double Rb, double Rn, double Minutes, string? OutOfRange);
 
 /// <summary>
-/// Situação de incêndio (ABNT NBR 15200:2012): método tabular (8.2) para vigas e lajes e método analítico (8.3) para pilares
-/// com mais de uma face exposta. Dimensões em m, tempos em minutos; c1 é a distância do eixo da barra à face exposta.
-/// As tabelas vieram de duas fontes públicas que citam a norma e concordam entre si: Camila (UFMG, 2022, tabelas 4 a 12,
-/// p. 30 a 34; repositorio.ufmg.br/handle/1843/48512) e Silva (UniCEUB, 2018, quadros 8 a 15).
-/// shortcut: a edição de 2024 não foi conferida; trocar as tabelas quando o texto dela estiver à mão.
+/// Situação de incêndio (ABNT NBR 15200:2024, concretos até C50): método tabular (8.2) para vigas, lajes e pilares-parede, e
+/// método analítico (8.3.2) ou tabular geral (Anexo E, FireDesign.Columns.cs) para pilares com mais de uma face exposta.
+/// Dimensões em m, tempos em minutos; c1 é a distância do eixo da barra à face exposta.
 /// </summary>
-public static class FireDesign
+public static partial class FireDesign
 {
     /// <summary>Tempos exigidos das tabelas, min.</summary>
     public static IReadOnlyList<int> Times { get; } = [30, 60, 90, 120, 180];
@@ -59,7 +57,6 @@ public static class FireDesign
         [(310, 60), (600, 50)],
     ];
 
-    // Em 120 min uma fonte traz 160/55 e a outra 160/65: vale a maior.
     private static readonly (double B, double C)[][] OneWayRib =
     [
         [(80, 25), (100, 20)],
@@ -93,15 +90,15 @@ public static class FireDesign
     /// <summary>
     /// Largura mínima e c1 exigido da viga aquecida em três faces. Com uma só camada de barras e largura até a da combinação
     /// indicada na tabela (a terceira nas biapoiadas, a segunda nas contínuas), a barra de canto pede mais 10 mm.
-    /// <paramref name="steelRatio"/> é As,calc/As,ef (de 0,7 a 1): alivia c1 em 24,5 − 35·0,7·As,calc/As,ef mm.
+    /// O alívio Δc1 pela sobra de armadura (8.2.1) não entra: a edição de 2024 só o dá às lajes armadas em uma direção.
     /// </summary>
-    public static (double Width, double C1) Beam(int minutes, double b, bool continuous, bool singleLayer, double steelRatio = 1)
+    public static (double Width, double C1) Beam(int minutes, double b, bool continuous, bool singleLayer)
     {
         var row = (continuous ? ContinuousBeam : SimpleBeam)[Row(minutes)];
         var (width, c1) = At(row, b);
         if (singleLayer && b * 1000 <= row[continuous ? 1 : 2].B + 1e-6)
             c1 += 0.010;
-        return (width, c1 - (24.5 - 35 * 0.7 * Math.Clamp(steelRatio, 0.7, 1)) / 1000);
+        return (width, c1);
     }
 
     /// <summary>Altura mínima (função corta-fogo) e c1 da laje maciça; <paramref name="ratio"/> é ly/lx.</summary>
@@ -126,12 +123,15 @@ public static class FireDesign
         return (width, c1, SlabHeight[i] / 1000);
     }
 
+    /// <summary>A mais no c1 da armadura ativa: 10 mm nas barras, 15 mm nos fios e cordoalhas (8.2.1).</summary>
+    public const double StrandC1 = 0.015;
+
     /// <summary>
-    /// Tempo de resistência do pilar com mais de uma face exposta (8.3): TRF = 120·[(Rμ + Ra + Rl + Rb + Rn)/120]^1,8.
+    /// Tempo de resistência do pilar com mais de uma face exposta (8.3.2): TRF = 120·[(Rμ + Ra + Rl + Rb + Rn)/120]^1,8.
     /// </summary>
     /// <param name="mu">μfi = NSd,fi/NRd, com NRd na situação normal.</param>
     /// <param name="c1">Do eixo da barra longitudinal à face, m.</param>
-    /// <param name="le">Comprimento equivalente em incêndio, m; abaixo de 2 m vale 2.</param>
+    /// <param name="le">Comprimento equivalente em incêndio, m; abaixo de 2 m vale 2, o limite da EN 1992-1-2 (5.3.2), a favor da segurança.</param>
     /// <param name="ac">Área da seção, m².</param>
     /// <param name="b">Menor lado, m.</param>
     /// <param name="h">Maior lado, m.</param>

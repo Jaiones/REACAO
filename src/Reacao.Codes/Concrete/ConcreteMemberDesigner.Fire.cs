@@ -8,10 +8,15 @@ namespace Reacao.Codes.Concrete;
 // Situação de incêndio (NBR 15200) das vigas e dos pilares, só com o TRRF no critério.
 public sealed partial class ConcreteMemberDesigner
 {
-    private static readonly NormReference FireNorm = new("ABNT NBR 15200", "2012");
+    private static readonly NormReference FireNorm = new("ABNT NBR 15200", "2024");
 
     private static CriteriaIssue FirePending(int minutes, string why) => new(CriteriaIssueKind.Note, PendingChecks.Fire,
         $"Incêndio com TRRF de {minutes} min não verificado: {why}.", FireNorm);
+
+    // A norma vale para concretos do grupo I (seção 1).
+    private static bool AboveFireScope(ConcreteDesignParameters concrete) => concrete.FckMPa > 50 + 1e-9;
+
+    private const string StrongConcrete = "concreto acima de C50, fora do alcance da norma";
 
     /// <summary>
     /// Viga pelo método tabular (8.2), aquecida nas laterais e em baixo: largura e c1 das barras de baixo. Contínua (ou de
@@ -35,7 +40,7 @@ public sealed partial class ConcreteMemberDesigner
         var continuous = ContinuousSpan(model, m, forces, combinations);
         // Com mais de uma camada vale o c1 da primeira, a mais quente: a média das camadas que a norma admite é maior.
         var c1 = cover + stirrup + bars.Diameter / 2;
-        var (width, need) = FireDesign.Beam(minutes, b, continuous, bars.Layers == 1, bars.Area > 0 ? steel / bars.Area : 1);
+        var (width, need) = FireDesign.Beam(minutes, b, continuous, bars.Layers == 1);
         var u = Math.Max(width / b, need / c1);
         return new MemberCheck("INCENDIO", "Situação de incêndio (método tabular)", FireNorm with { Item = "8.2" }, "", 0, u,
             Step("INCENDIO", continuous ? "Dimensões mínimas da viga contínua ou de pórtico" : "Dimensões mínimas da viga biapoiada", "bmín ≤ b e c1,mín ≤ c1", u,
@@ -70,19 +75,24 @@ public sealed partial class ConcreteMemberDesigner
     }
 
     /// <summary>
-    /// Pilar pelo método analítico (8.3), todas as faces expostas, NSd,fi = 0,7·NSd: NRd é a normal que esgota a seção com a
-    /// excentricidade total (2ª ordem incluída) de cada combinação última, e governa a mais carregada.
+    /// Pilar com todas as faces expostas e 70 % dos esforços de cálculo, sem vento nem sismo quando há combinação sem eles (8.1):
+    /// método analítico (8.3.2) e, fora do alcance dele ou sem passar nele, o tabular geral (Anexo E); pilar-parede pela Tabela 13.
+    /// NRd é a normal que esgota a seção com a excentricidade total (2ª ordem incluída); governa a combinação mais carregada.
     /// </summary>
-    private static (MemberCheck? Check, CriteriaIssue? Note) ColumnFireCheck(StructuralModel model, Member m, double b, double h, double ac, double le,
-        IReadOnlyList<(string Combination, double Nd, double Md1, double My, double Mz)> demands, Func<double, double, double, double> utilization, double steel, ConcreteCriteria criteria, int minutes, bool circle, Detailing.AdoptedBars? chosen)
+    /// <param name="demands">Um item por caso de momentos: 1ª ordem (<c>First</c>, em y e z) e o total (<c>My</c>, <c>Mz</c>).</param>
+    private static (MemberCheck? Check, CriteriaIssue? Note) ColumnFireCheck(StructuralModel model, Member m, double b, double h, double ac, double leY, double leZ,
+        IReadOnlyList<(string Combination, double Nd, (double Y, double Z) First, double My, double Mz)> demands, Func<double, double, double, double> utilization,
+        ConcreteDesignParameters concrete, ConcreteCriteria criteria, int minutes, bool circle, Detailing.AdoptedBars? chosen)
     {
-        if (demands.Where(d => d.Nd > 0).ToList() is not { Count: > 0 } loaded || demands.Any(d => d.Nd <= 0))
+        if (AboveFireScope(concrete))
+            return (null, FirePending(minutes, StrongConcrete));
+        var quiet = demands.Where(d => model.Combinations.FirstOrDefault(c => c.Name == d.Combination)?.Terms.Any(t => t.Factor != 0 && t.Case.Nature is LoadNature.Wind or LoadNature.Seismic) != true).ToList();
+        var acting = quiet.Count > 0 ? quiet : demands;
+        if (acting.Count == 0 || acting.Any(d => d.Nd <= 0))
             return (null, FirePending(minutes, "pilar com tração em alguma combinação última"));
-        if (Math.Max(b, h) >= 5 * Math.Min(b, h) - 1e-9)
-            return (null, FirePending(minutes, "pilar-parede, que tem tabela própria na norma"));
         // μ = 1/λ, com λ o múltiplo dos esforços que esgota a seção; a combinação que cabe no λ já achado não governa.
-        var (scale, worst) = (double.PositiveInfinity, loaded[0]);
-        foreach (var d in loaded)
+        var (scale, worst) = (double.PositiveInfinity, acting[0]);
+        foreach (var d in acting)
         {
             bool Fits(double k) => utilization(k * d.Nd, k * d.My, k * d.Mz) <= 1;
             if (double.IsFinite(scale) && Fits(scale))
@@ -101,18 +111,71 @@ public sealed partial class ConcreteMemberDesigner
         if (bars is null || scale <= 0)
             return (null, FirePending(minutes, "sem barras que atendam à situação normal"));
         var c1 = cover + (saved?.Stirrups?.Diameter ?? criteria.StirrupDiameter) + bars.Diameter / 2;
-        // A excentricidade de 1ª ordem em incêndio não leva o vento nem o sismo, quando há combinação sem eles.
-        var quiet = loaded.Where(d => model.Combinations.FirstOrDefault(c => c.Name == d.Combination)?.Terms.Any(t => t.Factor != 0 && t.Case.Nature is LoadNature.Wind or LoadNature.Seismic) != true).ToList();
-        var e = (quiet.Count > 0 ? quiet : loaded).Max(d => d.Md1 / d.Nd);
-        var mu = 0.7 / scale;
-        var r = FireDesign.Column(mu, c1, le, ac, Math.Min(b, h), Math.Max(b, h), bars.Count, bars.Area, e);
-        if (r.OutOfRange is { } problem)
-            return (null, FirePending(minutes, $"o método analítico não vale porque {problem}"));
-        var u = r.Minutes > 0 ? minutes / r.Minutes : double.PositiveInfinity;
-        return (new MemberCheck("INCENDIO", "Situação de incêndio (método analítico)", FireNorm with { Item = "8.3" }, worst.Combination, 0, u,
-            Step("INCENDIO", "Tempo de resistência ao fogo do pilar, todas as faces expostas", "TRRF ≤ TRF = 120·[(Rμ + Ra + Rl + Rb + Rn)/120]^1,8", u,
-                Sym("TRRF", minutes, "min", "tempo requerido de resistência ao fogo"), Sym("TRF", r.Minutes, "min", "tempo de resistência ao fogo"),
-                Sym("μfi", mu, "", "0,7·NSd/NRd"), Sym("c1", c1 * 1000, "mm", "do eixo das barras à face"), Sym("ℓe,fi", le, "m", "comprimento equivalente, igual ao da situação normal"),
-                Sym("Rμ", r.Rmu, "", "83·(1 − μfi)"), Sym("Ra", r.Ra, "", "1,6·(c1 − 30)"), Sym("Rl", r.Rl, "", "9,6·(5 − ℓe,fi)"), Sym("Rb", r.Rb, "", "0,09·b'"), Sym("Rn", r.Rn, "", "12 com mais de 4 barras"))), null);
+        var (mu, least) = (0.7 / scale, Math.Min(b, h));
+        TrailSymbol[] common = [Sym("TRRF", minutes, "min", "tempo requerido de resistência ao fogo"), Sym("μfi", mu, "", "0,7·NSd/NRd"), Sym("c1", c1 * 1000, "mm", "do eixo das barras à face")];
+
+        if (!circle && Math.Max(b, h) >= 5 * least - 1e-9)
+        {
+            var wall = FireDesign.Wall(minutes, mu, m.Length / least);
+            if (wall.Problem is { } outside)
+                return (null, FirePending(minutes, $"a tabela do pilar-parede não vale porque {outside}"));
+            var uw = Math.Max(wall.Width / least, wall.C1 / c1);
+            return (new MemberCheck("INCENDIO", "Situação de incêndio (método tabular, pilar-parede)", FireNorm with { Item = "8.2.4, Tabela 13" }, worst.Combination, 0, uw,
+                Step("INCENDIO", "Dimensões mínimas do pilar-parede com duas ou mais faces expostas", "bmín ≤ b e c1,mín ≤ c1", uw,
+                    [.. common, Sym("b", least * 1000, "mm", "espessura"), Sym("bmín", wall.Width * 1000, "mm", "espessura mínima da tabela"), Sym("c1,mín", wall.C1 * 1000, "mm", "mínimo da tabela")])), null);
+        }
+
+        // e ≤ 0,15·b só com a da análise: a mínima (1,5 cm + 0,03·b) passa disso só abaixo de b = 12,5 cm.
+        var r = FireDesign.Column(mu, c1, Math.Max(leY, leZ), ac, least, Math.Max(b, h), bars.Count, bars.Area, acting.Max(d => Math.Max(d.First.Y, d.First.Z) / d.Nd));
+        var analytic = r.OutOfRange is not null ? null : (r.Minutes > 0 ? minutes / r.Minutes : double.PositiveInfinity) is var u
+            ? new MemberCheck("INCENDIO", "Situação de incêndio (método analítico)", FireNorm with { Item = "8.3.2" }, worst.Combination, 0, u,
+                Step("INCENDIO", "Tempo de resistência ao fogo do pilar, todas as faces expostas", "TRRF ≤ TRF = 120·[(Rμ + Ra + Rl + Rb + Rn)/120]^1,8", u,
+                    [.. common, Sym("TRF", r.Minutes, "min", "tempo de resistência ao fogo"), Sym("ℓe,fi", Math.Max(leY, leZ), "m", "comprimento equivalente, igual ao da situação normal"),
+                    Sym("Rμ", r.Rmu, "", "83·(1 − μfi)"), Sym("Ra", r.Ra, "", "1,6·(c1 − 30)"), Sym("Rl", r.Rl, "", "9,6·(5 − ℓe,fi)"), Sym("Rb", r.Rb, "", "0,09·b'"), Sym("Rn", r.Rn, "", "12 com mais de 4 barras")])) : null;
+        if (analytic is { Ok: true })
+            return (analytic, null);
+
+        var (general, why) = ColumnFireTables(b, h, ac, leY, leZ, acting, concrete, criteria, minutes, circle, bars, c1, common);
+        return general is not null && !(analytic?.Utilization <= general.Utilization) ? (general, null)
+            : analytic is not null ? (analytic, null)
+            : (null, FirePending(minutes, $"o método analítico não vale porque {r.OutOfRange}, nem o do Anexo E, porque {why}"));
+    }
+
+    // Anexo E em cada eixo e em cada combinação; N e M de 1ª ordem a 70 %, de onde νfi = NSd/(Ac·fcd + As·fyd).
+    private static (MemberCheck? Check, string? Problem) ColumnFireTables(double b, double h, double ac, double leY, double leZ,
+        IReadOnlyList<(string Combination, double Nd, (double Y, double Z) First, double My, double Mz)> acting, ConcreteDesignParameters concrete,
+        ConcreteCriteria criteria, int minutes, bool circle, Detailing.AdoptedBars bars, double c1, TrailSymbol[] common)
+    {
+        if (minutes >= 90 && bars.Area >= 0.02 * ac && !circle && (bars.Count <= 4 || criteria.ColumnLongFaces))
+            return (null, "com 2 % de armadura ou mais as barras precisam estar distribuídas nos quatro lados (E.2)");
+        var (least, steel) = (Math.Min(b, h), bars.Area * Nbr6118.Fyd(500_000));
+        var omega = steel / (ac * concrete.Fcd);
+        MemberCheck? worst = null;
+        foreach (var (combination, nd, first) in acting.Select(d => (d.Combination, d.Nd, d.First)).Distinct())
+            foreach (var (axis, le, depth, moment) in new[] { ("y", leY, h, first.Y), ("z", leZ, b, first.Z) })
+            {
+                var nu = nd / (ac * concrete.Fcd + steel);
+                var lambda = le / (circle ? b / 4 : depth / Math.Sqrt(12));
+                var e = Math.Max(moment / nd, 0.015 + 0.03 * depth);
+                var need = FireDesign.General(minutes, omega, nu, lambda, e, least, c1);
+                if (need.Problem is { } problem)
+                {
+                    // Nenhuma linha das tabelas aceita menos de 150/25: reprova, qualquer que seja o limite que faltou.
+                    if (least >= 0.15 - 1e-9)
+                        return (null, problem);
+                    need = new(0.15, 0.025);
+                }
+
+                var u = Math.Max(need.Width / least, need.C1 / c1);
+                if (u <= worst?.Utilization)
+                    continue;
+                worst = new MemberCheck("INCENDIO", "Situação de incêndio (método tabular geral)", FireNorm with { Item = "Anexo E" }, combination, 0, u,
+                    Step("INCENDIO", $"Dimensões mínimas do pilar, todas as faces expostas (em torno de {axis})", "bmín ≤ b e c1,mín ≤ c1", u,
+                        [.. common, Sym("b", least * 1000, "mm", circle ? "diâmetro" : "menor dimensão"), Sym("bmín", need.Width * 1000, "mm", "largura mínima com este c1, interpolada nas Tabelas E.1 a E.9"),
+                        Sym("c1,mín", need.C1 * 1000, "mm", "menor c1 das tabelas"), Sym("ω", omega, "", "As·fyd/(Ac·fcd)"), Sym("νfi", nu, "", "0,7·N0Sd/[0,7·(Ac·fcd + As·fyd)]"),
+                        Sym("λfi", lambda, "", "ℓe,fi/r, com ℓe,fi igual ao da situação normal"), Sym("e", e * 1000, "mm", "excentricidade de 1ª ordem, com a mínima da NBR 6118")]));
+            }
+
+        return (worst, null);
     }
 }
