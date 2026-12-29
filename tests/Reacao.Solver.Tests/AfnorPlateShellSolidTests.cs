@@ -404,4 +404,115 @@ public class AfnorPlateShellSolidTests
             Near(expected[i], modal.Modes[i].Frequency, relative: i < 2 ? 0.01 : 0.02);
         }
     }
+
+    /// <summary>
+    /// SDLL09 (manual, p. 63): balanço de 1 m de seção retangular que afina nas duas dimensões, altura de 40 para
+    /// 10 mm e largura de β·10 para 10 mm, E = 2·10¹¹ Pa, ρ = 7800 kg/m³. O manual só mostra a figura: as dimensões
+    /// foram aceitas porque as cinco frequências dos dois casos saem com até 0,15% da referência.
+    /// </summary>
+    [Theory]
+    [InlineData(4, new[] { 54.18, 171.94, 384.40, 697.24, 1112.28 })]
+    [InlineData(5, new[] { 56.55, 175.79, 389.01, 702.36, 1117.63 })]
+    public void SDLL09_balanco_de_secao_variavel_frequencias(double beta, double[] expected)
+    {
+        const int n = 40;
+        var material = new Material("aço", 2e11, 0, 0, 0, 7800);
+        Section At(double x)
+        {
+            double h = 0.04 - 0.03 * x, b = 0.01 * (beta - (beta - 1) * x);
+            return Section.Plane($"{x}", b * h, b * h * h * h / 12);
+        }
+
+        var model = StructuralModel.Plane();
+        var previous = model.AddPlaneNode(1, 0, 0);
+        model.AddSupport(Support.Fixed(previous));
+        for (var i = 1; i <= n; i++)
+        {
+            var node = model.AddPlaneNode(i + 1, (double)i / n, 0);
+            model.AddMember(new Member(i, previous, node, At((i - 1.0) / n), material) { SectionAtEnd = At((double)i / n), InertiaVariation = InertiaVariation.Cubic });
+            previous = node;
+        }
+
+        CheckFrequencies($"SDLL09 β = {beta}", model, expected, 0.002);
+    }
+
+    /// <summary>
+    /// SDLL12 (manual, p. 65): anel de raio 0,1 m, seção de 5 mm (no plano) × 10 mm, alumínio (E = 7,2·10¹⁰ Pa,
+    /// ρ = 2700 kg/m³), engastado em dois pontos a 120°. Dados aceitos pela concordância dos sete modos. No sétimo o
+    /// Robot (2765,5 Hz) também fica abaixo da referência.
+    /// </summary>
+    [Fact]
+    public void SDLL12_anel_engastado_em_dois_pontos_frequencias()
+    {
+        const int n = 72;
+        var material = new Material("alumínio", 7.2e10, 0, 0, 0, 2700);
+        var section = Section.Plane("5x10", 0.005 * 0.01, 0.01 * Math.Pow(0.005, 3) / 12);
+        var model = StructuralModel.Plane();
+        var nodes = Enumerable.Range(0, n)
+            .Select(i => model.AddPlaneNode(i + 1, 0.1 * Math.Cos(2 * Math.PI * i / n), 0.1 * Math.Sin(2 * Math.PI * i / n)))
+            .ToArray();
+        for (var i = 0; i < n; i++)
+        {
+            model.AddMember(new Member(i + 1, nodes[i], nodes[(i + 1) % n], section, material));
+        }
+
+        model.AddSupport(Support.Fixed(nodes[0]));
+        model.AddSupport(Support.Fixed(nodes[n / 3]));
+
+        CheckFrequencies("SDLL12", model, new[] { 235.3, 575.3, 1105.7, 1405.6, 1751.1, 2557.0, 2801.5 }, 0.02);
+    }
+
+    /// <summary>
+    /// SDLL14 (manual, p. 68): tubo de 20 mm com parede de 2 mm, aço (E = 2,1·10¹¹ Pa, ν = 0,3, ρ = 7800 kg/m³), em
+    /// arco de 90° e raio de 1 m, com trechos retos de comprimento L nas pontas. As pontas são engastadas e, com
+    /// L &gt; 0, o encontro do arco com o trecho reto só corre ao longo do tubo. Dados aceitos pela concordância dos
+    /// quatro modos nos três comprimentos; o Reação fica a até 0,1% do Robot.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0, new[] { 44.23, 119.0, 125.0, 227.0 })]
+    [InlineData(0.6, new[] { 33.4, 94.0, 100.0, 180.0 })]
+    [InlineData(2.0, new[] { 17.9, 24.8, 25.3, 27.0 })]
+    public void SDLL14_tubo_em_cotovelo_frequencias(double straight, double[] expected)
+    {
+        const int n = 20;
+        const double e = 2.1e11;
+        var material = new Material("aço", e, 0, e / 2.6, 0, 7800);
+        var inertia = Math.PI / 4 * (Math.Pow(0.010, 4) - Math.Pow(0.008, 4));
+        var section = new Section("tubo", Math.PI * (0.010 * 0.010 - 0.008 * 0.008), inertia, inertia, 2 * inertia);
+        var points = Enumerable.Range(0, n + 1)
+            .Select(i => (X: Math.Sin(Math.PI / 2 * i / n), Y: Math.Cos(Math.PI / 2 * i / n)))
+            .ToList();
+        if (straight > 0)
+        {
+            points.InsertRange(0, Enumerable.Range(0, n).Select(i => (X: straight * i / n - straight, Y: 1.0)));
+            points.AddRange(Enumerable.Range(1, n).Select(i => (X: 1.0, Y: -straight * i / n)));
+        }
+
+        var model = new StructuralModel();
+        var nodes = points.Select((p, i) => model.AddNode(i + 1, p.X, p.Y, 0)).ToArray();
+        for (var i = 1; i < nodes.Length; i++)
+        {
+            model.AddMember(new Member(i, nodes[i - 1], nodes[i], section, material));
+        }
+
+        model.AddSupport(Support.Fixed(nodes[0]));
+        model.AddSupport(Support.Fixed(nodes[^1]));
+        if (straight > 0)
+        {
+            model.AddSupport(new Support(nodes[n], new[] { false, true, true, false, false, false }));
+            model.AddSupport(new Support(nodes[2 * n], new[] { true, false, true, false, false, false }));
+        }
+
+        CheckFrequencies($"SDLL14 L = {straight}", model, expected, 0.02);
+    }
+
+    private void CheckFrequencies(string name, StructuralModel model, double[] expected, double relative)
+    {
+        var modes = ModalAnalysis.Run(model, expected.Length).Modes;
+        _out.WriteLine($"{name}: " + string.Join("; ", modes.Select((m, i) => $"{m.Frequency:F2} ({expected[i]:F2})")));
+        for (var i = 0; i < expected.Length; i++)
+        {
+            Near(expected[i], modes[i].Frequency, relative: relative);
+        }
+    }
 }

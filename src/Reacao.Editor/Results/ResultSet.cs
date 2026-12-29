@@ -1123,6 +1123,9 @@ public static class AnalysisRunner
         {
             var r = BucklingAnalysis.Run(model, loadCase, cancel, null, s.Modes);
             messages.AddRange(r.Diagnostics.Select(d => FromDiagnostic(MessageSeverity.Note, d, loadCase.Name)));
+            if (HasCurvedShell(model))
+                messages.Add(new ResultMessage(MessageSeverity.Warning, "FLAMBAGEM_CASCA_CURVA",
+                    "Flambagem de casca curva: o fator vale para a casca de forma perfeita. Com as imperfeições da obra a carga real pode ser bem menor, sobretudo em cilindro comprimido e em cúpula sob pressão. Reduza o fator pela norma do tipo de estrutura ou refaça a conta com a forma imperfeita.", []));
             var states = r.Modes.Select(m => new ResultState($"Flambagem {m.Number}", ResultKind.Buckling, new ModeShapeState(m.Shape, model))
             {
                 Mode = new ModeInfo(m.Number, m.Factor),
@@ -1136,6 +1139,29 @@ public static class AnalysisRunner
         }
     }
 
+    /// <summary>
+    /// Casca curva (silo, tanque, cúpula): elementos vizinhos com normais entre 0,5° e 35° uma da outra. Laje plana e
+    /// paredes em ângulo reto ficam de fora. Sensibilidade à imperfeição: Cook, 3ª ed., cap. 14; Farshad, cap. 13.
+    /// </summary>
+    private static bool HasCurvedShell(StructuralModel model)
+    {
+        var (nearlyFlat, folded) = (Math.Cos(0.5 * Math.PI / 180), Math.Cos(35 * Math.PI / 180));
+        var normals = new Dictionary<(int, int), Vector3>();
+        foreach (var shell in model.Shells)
+        {
+            var normal = shell.LocalAxes().Z;
+            for (var i = 0; i < shell.Nodes.Count; i++)
+            {
+                int a = shell.Nodes[i].Id, b = shell.Nodes[(i + 1) % shell.Nodes.Count].Id;
+                if (!normals.TryAdd((Math.Min(a, b), Math.Max(a, b)), normal)
+                    && Math.Abs(Vector3.Dot(normals[(Math.Min(a, b), Math.Max(a, b))], normal)) is var cos && cos < nearlyFlat && cos > folded)
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Trechos mínimos de cada barra de pórtico na flambagem.</summary>
     public const int BucklingDivisions = 4;
 
@@ -1147,7 +1173,7 @@ public static class AnalysisRunner
         i.Diagnostic.Code, i.Message, i.Diagnostic.Entities);
 
     internal static ResultMessage FromDiagnostic(MessageSeverity severity, Diagnostic d, string state) =>
-        new(d.Code is "MAL_CONDICIONADO" or "PDELTA_TIRANTES_MANTIDOS" && severity == MessageSeverity.Note ? MessageSeverity.Warning : severity, d.Code, $"{state}: {d.Message}", d.Entities);
+        new(d.Code is "MAL_CONDICIONADO" or "FLAMBAGEM_FATOR_NAO_CONFIRMADO" or "PDELTA_TIRANTES_MANTIDOS" && severity == MessageSeverity.Note ? MessageSeverity.Warning : severity, d.Code, $"{state}: {d.Message}", d.Entities);
 
     private const string SeismicNote =
         "espectro de resposta com os modos calculados (CQC nos modos; direções somadas pela regra do caso). Valores são máximos prováveis, sem sinal.";

@@ -127,6 +127,7 @@ public static class BucklingAnalysis
         // subespaço e deixar de fora os fatores positivos. Sem positivos bastantes, o subespaço cresce (×4, até 3
         // vezes) e, se ainda faltar, a solução completa decide.
         (double[] Values, double[][] Vectors)? subspace = null;
+        var missed = false;
         if (n >= GeneralizedEigen.SubspaceFrom)
         {
             for (var (ask, tries) = (modes, 0); tries < 4 && ask <= n; (ask, tries) = (ask * 4, tries + 1))
@@ -135,7 +136,13 @@ public static class BucklingAnalysis
                 // Muitos fatores quase iguais (barras repetidas) travam o subespaço pequeno: um mais largo converge em
                 // segundos, contra a solução completa, que leva perto de um minuto com 2.000 incógnitas.
                 subspace ??= GeneralizedEigen.SolveLargest(chol, snapshot.Extra, -1.0, ask, width: Math.Min(n, 8 * (ask + 8)));
-                if (subspace is not { } s || s.Values.Take(modes).Count(v => v > 1e-12 * s.Values.Max(Math.Abs)) >= modes)
+                if (subspace is not { } s)
+                {
+                    break;
+                }
+
+                if (s.Values.Take(modes).Count(v => v > 1e-12 * s.Values.Max(Math.Abs)) >= modes
+                    && !(missed = HasLowerFactor(snapshot.Stiffness, snapshot.Extra, 1 / s.Values[0])))
                 {
                     break;
                 }
@@ -153,6 +160,10 @@ public static class BucklingAnalysis
         if (subspace is { } found)
         {
             (values, vectors) = found;
+            if (missed)
+            {
+                notes.Add(new Diagnostic("FLAMBAGEM_FATOR_NAO_CONFIRMADO", "Existe um fator de flambagem menor que o primeiro achado: a busca não chegou a ele neste modelo. Não use o fator desta análise; peça mais modos ou divida o modelo."));
+            }
         }
         else
         {
@@ -199,6 +210,35 @@ public static class BucklingAnalysis
 
     private static BucklingResult Result(string name, IReadOnlyList<BucklingMode> modes, IReadOnlyList<Diagnostic> notes) =>
         new(name, modes, notes.Select(d => d.Message).ToArray()) { Diagnostics = notes };
+
+    /// <summary>
+    /// Diz se há fator positivo menor que <paramref name="factor"/>: logo abaixo do primeiro fator, K + λ·G ainda é
+    /// positiva definida; pivô negativo ali é modo que a busca pulou (sequência de Sturm: McGuire, Gallagher e Ziemian,
+    /// Matrix Structural Analysis, 2ª ed., cap. 12; Bathe, Finite Element Procedures, 2ª ed., seção 11.4.3). Custa uma
+    /// fatoração. Confirma só o primeiro fator, que é o que governa.
+    /// </summary>
+    internal static bool HasLowerFactor(SparseMatrix k, SparseMatrix g, double factor) =>
+        Cholesky.TryFactor(Shifted(k, g, 0.99 * factor), out _, relativeTolerance: 0) is null;
+
+    /// <summary>K + σ·G.</summary>
+    private static SparseMatrix Shifted(SparseMatrix k, SparseMatrix g, double sigma)
+    {
+        var shifted = new SparseMatrix(k.Size);
+        for (var i = 0; i < k.Size; i++)
+        {
+            foreach (var (j, v) in k.Row(i))
+            {
+                shifted[i, j] += v;
+            }
+
+            foreach (var (j, v) in g.Row(i))
+            {
+                shifted[i, j] += sigma * v;
+            }
+        }
+
+        return shifted;
+    }
 
     /// <summary>Maior número de incógnitas para a correção não simétrica (matriz cheia).</summary>
     internal const int NonsymmetricLimit = 2500;
@@ -378,21 +418,7 @@ public static class BucklingAnalysis
     {
         var n = x0.Length;
         var sigma = 0.97 * lambda0;
-        var shifted = new SparseMatrix(n);
-        for (var i = 0; i < n; i++)
-        {
-            foreach (var (j, v) in k.Row(i))
-            {
-                shifted[i, j] += v;
-            }
-
-            foreach (var (j, v) in symmetric.Row(i))
-            {
-                shifted[i, j] += sigma * v;
-            }
-        }
-
-        var preconditioner = Cholesky.TryFactor(shifted, out _);
+        var preconditioner = Cholesky.TryFactor(Shifted(k, symmetric, sigma), out _);
         if (preconditioner is null)
         {
             return (lambda0, x0, false);

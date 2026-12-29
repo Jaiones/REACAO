@@ -21,6 +21,81 @@ public static partial class ModelValidator
         UnsupportedParts(model, issues);
     }
 
+    /// <summary>Elementos por vão com que o erro da barra excêntrica cai para 2% a 4% (Cook, 3ª ed., p. 221).</summary>
+    private const int MinimumEccentricPieces = 8;
+
+    /// <summary>Duas barras entre os mesmos nós com eixos afastados por trecho rígido transversal.</summary>
+    private static bool OnDifferentAxes(Member a, Member b)
+    {
+        var axis = P(a.End) - P(a.Start);
+        if (axis.Length <= GeometricTolerance)
+        {
+            return false;
+        }
+
+        var (start, end) = b.Start.Id == a.Start.Id ? (b.OffsetAtStart, b.OffsetAtEnd) : (b.OffsetAtEnd, b.OffsetAtStart);
+        bool Apart(Vector3 p, Vector3 q) => Vector3.Cross(p - q, axis).Length / axis.Length > GeometricTolerance;
+        return Apart(a.OffsetAtStart, start) || Apart(a.OffsetAtEnd, end);
+    }
+
+    /// <summary>
+    /// Barras coladas em eixos diferentes (seção composta por trechos rígidos): o normal é constante em cada elemento e
+    /// não acompanha o momento, e com poucos elementos no vão a flecha sai até 140% maior. O vão vai de apoio a apoio ou
+    /// até um nó onde chega um pilar.
+    /// </summary>
+    private static void CoarseEccentricMembers(
+        StructuralModel model, Dictionary<(int, int), List<Member>> byNodes, List<ModelIssue> issues)
+    {
+        var composite = byNodes
+            .Where(g => g.Value.Count > 1 && g.Value.All(m => m.Behavior != MemberBehavior.Truss) && g.Value.Skip(1).Any(m => OnDifferentAxes(g.Value[0], m)))
+            .ToDictionary(g => g.Key, g => g.Value);
+        if (composite.Count == 0)
+        {
+            return;
+        }
+
+        var ends = model.Supports.Select(s => s.Node.Id).ToHashSet();
+        foreach (var m in byNodes.Where(g => !composite.ContainsKey(g.Key)).SelectMany(g => g.Value))
+        {
+            var d = P(m.End) - P(m.Start);
+            if (Math.Abs(d.Z) > d.Length / 2)
+            {
+                ends.Add(m.Start.Id);
+                ends.Add(m.End.Id);
+            }
+        }
+
+        var atNode = composite.Keys.SelectMany(k => new[] { (Node: k.Item1, Key: k), (Node: k.Item2, Key: k) }).ToLookup(x => x.Node, x => x.Key);
+        var pending = composite.Keys.ToHashSet();
+        foreach (var first in composite.Keys)
+        {
+            if (!pending.Remove(first))
+            {
+                continue;
+            }
+
+            var span = new List<(int, int)> { first };
+            for (var i = 0; i < span.Count; i++)
+            {
+                foreach (var node in new[] { span[i].Item1, span[i].Item2 }.Where(n => !ends.Contains(n)))
+                {
+                    span.AddRange(atNode[node].Where(pending.Remove));
+                }
+            }
+
+            if (span.Count >= MinimumEccentricPieces)
+            {
+                continue;
+            }
+
+            var ids = span.SelectMany(k => composite[k]).Select(m => m.Id).Order().ToList();
+            var shown = string.Join(", ", ids.Take(ListedEntities)) + (ids.Count > ListedEntities ? $" e mais {ids.Count - ListedEntities}" : "");
+            issues.Add(Issue(IssueSeverity.Warning, "BARRAS_COMPOSTAS_POUCO_DIVIDIDAS", "BARRAS_COMPOSTAS_POUCO_DIVIDIDAS",
+                $"As barras {shown} trabalham coladas, em eixos diferentes, com {span.Count} trecho(s) no vão: a flecha sai exagerada e o esforço normal, baixo. Divida o vão em pelo menos {MinimumEccentricPieces} trechos, com nós comuns a todas elas.",
+                [.. ids.Take(ListedEntities).Select(id => (DiagnosticPart)EntityRef.Member(id)), ("trechos", span.Count)]));
+        }
+    }
+
     private static void NodesOnMembers(StructuralModel model, HashSet<int> connected, List<ModelIssue> issues)
     {
         // Tirante (treliça só de tração) cruza longarinas e terças sem se ligar a elas; dividido no nó, viraria mecanismo.
