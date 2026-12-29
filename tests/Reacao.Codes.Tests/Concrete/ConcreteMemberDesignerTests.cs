@@ -1185,6 +1185,31 @@ public class ConcreteMemberDesignerTests
         Assert.Equal(1.2 * 300, r.Checks.Single(k => k.Id == "FLEXO_COMPRESSAO").Trail.Symbols.Single(x => x.Name == "Nd").Value, 9);
     }
 
+    [Theory]
+    // Pilar 20 × 40, C30, Nd = 600 kN, com cortante na direção de 20 cm (bw = 0,40 e d = 0,20 − 0,045 = 0,155 m). NBR 6118:2023, 18.4.3 com 18.3.3.2:
+    // Vc = 0,6·fctd·bw·d = 0,6·1448·0,40·0,155 = 53,9 kN. Acima dele, s ≤ 0,6·d = 9,3 cm; abaixo valem só os limites do pilar.
+    [InlineData(40, false)]
+    [InlineData(80, true)]
+    public void Column_stirrups_follow_the_beam_spacing_where_shear_needs_them(double v, bool closer)
+    {
+        var model = Model(0.20, 0.40, MemberRole.Column, 3);
+        var forces = new Forces([new(0, -600, v, 0, 0, 0, v * 0.2), new(3, -600, v, 0, 0, 0, -v * 0.2)]);
+        var detail = ConcreteMemberDesigner.DetailColumn(model, 1, forces)!;
+        var check = detail.Checks.SingleOrDefault(c => c.Id == "ESPACAMENTO_ESTRIBO_CORTANTE");
+        Assert.Equal(closer, check is not null);
+        if (check is null)
+        {
+            Assert.True(detail.Stirrups.Spacing > 0.093);
+            return;
+        }
+
+        Assert.Equal(0.6 * 0.155, check.Required, 9);
+        Assert.Equal(0.09, detail.Stirrups.Spacing, 9);
+        // O gravado mais aberto reprova.
+        var saved = ConcreteMemberDesigner.DetailColumn(model, 1, forces, detail.Bars, detail.Stirrups with { Spacing = 0.12 })!;
+        Assert.False(saved.Checks.Single(c => c.Id == "ESPACAMENTO_ESTRIBO_CORTANTE").Ok);
+    }
+
     [Fact]
     public void Continuous_beam_matches_a_hand_calculation_step_by_step()
     {

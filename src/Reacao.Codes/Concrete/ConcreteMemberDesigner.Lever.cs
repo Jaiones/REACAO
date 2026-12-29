@@ -181,7 +181,7 @@ public sealed partial class ConcreteMemberDesigner
         foreach (var (t0, t1) in hoops)
             yield return new RebarPlacement(mark, RebarKind.Stirrup, phi,
                 [at(first, t0, low + phi / 2), at(first, t1, low + phi / 2), at(first, t1, top - phi / 2), at(first, t0, top - phi / 2)],
-                135, Math.Max(5 * phi, 0.05), 3 * phi, count, step, dir);
+                135, Math.Max(5 * phi, 0.05), BeamDetailing.StirrupMandrel(phi), count, step, dir);
     }
 
     // Sapata associada nos eixos dos pilares: ponta (na cota da base), direção, comprimento, largura e a direção ("a" ou "b") deles.

@@ -39,6 +39,9 @@ public readonly record struct TorsionSteel(double A90PerS, double Face, double S
 public sealed record DetailedBar(string Mark, bool Bottom, int Quantity, double Diameter, double Start, double End, bool HookStart, bool HookEnd,
     double Length, string Role, double LegStart = 0, double LegEnd = 0)
 {
+    /// <summary>Pino de dobramento das pontas, m: o do gancho (Tabela 9.1) ou o da barra tracionada que dobra no nó de pórtico (18.2.2).</summary>
+    public double Bend { get; init; } = BeamDetailing.MandrelDiameter(Diameter);
+
     public BarMark ToMark() => new(Mark, Diameter, Quantity, Length);
 }
 
@@ -202,20 +205,40 @@ public static class BeamDetailing
 
         // Negativo no apoio extremo com pilar: a barra de cima vai à face de fora, dobra e desce pelo nó. A ancoragem conta ao
         // longo da barra desde a face de dentro (9.4.2.1 e 9.4.2.5, α = 1), com Fsd = M/z do nó; a perna cabe na altura do nó.
-        var arcTop = Math.PI / 4 * (MandrelDiameter(upper.Diameter) + upper.Diameter);
         var goodTop = h - cover - stirrups.Diameter - upper.Diameter / 2 < 0.30;
-        var legRoom = h - 2 * cover - 2 * stirrups.Diameter - upper.Diameter / 2 - MandrelDiameter(upper.Diameter) / 2;
-        foreach (var (atStart, support) in new[] { (true, startSupport), (false, endSupport) })
+        var bent = new[] { (AtStart: true, Support: startSupport), (AtStart: false, Support: endSupport) }.Select(e =>
         {
-            var mEnd = Shifted(points, atStart ? support.Inner : length - support.Inner, shift, p => -p.MNegative);
-            var reaching = bars.Where(x => !x.Bottom && (atStart ? x.HookStart : x.HookEnd)).ToList();
-            if (support.Width <= 0 || mEnd <= 0 || reaching.Count == 0)
+            var m = Shifted(points, e.AtStart ? e.Support.Inner : length - e.Support.Inner, shift, p => -p.MNegative);
+            var reaching = bars.Where(x => !x.Bottom && (e.AtStart ? x.HookStart : x.HookEnd)).ToList();
+            return (e.AtStart, e.Support, Reaching: reaching, As: m / (0.9 * dTop * fyd) + torsion.Face, Provided: reaching.Sum(x => x.Quantity) * upper.Area / upper.Count, Moment: m);
+        }).Where(e => e.Support.Width > 0 && e.Moment > 0 && e.Reaching.Count > 0).ToList();
+        // Pino da dobra (18.2.2): o do gancho só onde a barra ancora como gancho (9.4.2.5); a que conta com a perna dobra tracionada. Vale o
+        // maior das duas pontas, porque cada posição tem um pino só, até o que cabe no apoio e na altura da viga.
+        var pin = MandrelDiameter(upper.Diameter);
+        var curves = new Dictionary<bool, DetailingCheck>();
+        foreach (var (atStart, support, reaching, asEnd, provided, _) in bent)
+        {
+            var hooked = Anchorage.Necessary(upper.Diameter, concrete, asEnd, provided, AnchorageEnd.Hook, Fyk, goodTop,
+                Anchorage.HookAlpha(upper.Diameter, cover + stirrups.Diameter + support.Beside, reaching.Sum(x => x.Quantity), 2));
+            var needed = support.Width - cover - upper.Diameter / 2 >= hooked - 1e-9 ? 0 : FrameBend(upper.Diameter, asEnd / provided);
+            if (needed <= MandrelDiameter(upper.Diameter) + 1e-9)
                 continue;
-            var asEnd = mEnd / (0.9 * dTop * fyd) + torsion.Face;
-            var provided = reaching.Sum(x => x.Quantity) * upper.Area / upper.Count;
+            var fits = 2 * Math.Min(support.Width - cover - upper.Diameter, h - 2 * cover - 2 * stirrups.Diameter - 8.5 * upper.Diameter - (support.Beam ? crossTop + upper.Diameter / 2 : 0));
+            curves[atStart] = new("DOBRA_NO_PORTICO", "Diâmetro do pino da barra de cima que dobra tracionada no apoio de extremidade", "18.2.2", needed, Math.Min(needed, fits), "m", fits >= needed - 1e-9);
+            pin = Math.Max(pin, Math.Min(needed, fits));
+        }
+
+        var arcTop = Math.PI / 4 * (pin + upper.Diameter);
+        var legRoom = h - 2 * cover - 2 * stirrups.Diameter - upper.Diameter / 2 - pin / 2;
+        for (var i = 0; i < bars.Count; i++)
+            if (!bars[i].Bottom && (bars[i].HookStart || bars[i].HookEnd))
+                bars[i] = bars[i] with { Bend = pin, Length = bars[i].Length + ((bars[i].HookStart ? 1 : 0) + (bars[i].HookEnd ? 1 : 0)) * Math.PI / 4 * (pin - bars[i].Bend) };
+        foreach (var (atStart, support, _, asEnd, provided, _) in bent)
+        {
+            var reaching = bars.Where(x => !x.Bottom && (atStart ? x.HookStart : x.HookEnd)).ToList();
             var lbTop = Anchorage.Necessary(upper.Diameter, concrete, asEnd, provided, AnchorageEnd.Straight, Fyk, goodTop);
             // Trecho reto até o começo da dobra: o arco já conta à parte.
-            var inside = support.Width - cover - upper.Diameter - MandrelDiameter(upper.Diameter) / 2;
+            var inside = support.Width - cover - upper.Diameter - pin / 2;
             var leg = Math.Max(8 * upper.Diameter, lbTop - inside - arcTop);
             // Na viga que apoia não há concreto abaixo, como no pilar: desconta também a barra que cruza por cima e a meia barra da ponta.
             var legMost = Math.Max(legRoom - (support.Beam ? crossTop + upper.Diameter / 2 : 0), 8 * upper.Diameter);
@@ -228,6 +251,8 @@ public static class BeamDetailing
                 continue;
             }
 
+            if (curves.TryGetValue(atStart, out var curve))
+                checks.Add(curve);
             checks.Add(new("ANCORAGEM_APOIO_SUPERIOR", "Ancoragem das barras superiores no apoio de extremidade (dobra e desce pelo nó)",
                 "18.3.2.4.1 e 9.4.2.5", lbTop, inside + arcTop + legMost, "m", leg <= legMost + 1e-9));
             // Sem altura para ela toda, a verificação acima reprova e a perna desenhada para no cobrimento de baixo.
@@ -271,7 +296,7 @@ public static class BeamDetailing
         checks.Add(new("ESTRIBOS", $"Estribos adotados cobrem Asw/s (modelo {(strutAngle is null ? "I" : "II")}, já com a mínima){(twisted ? " e a torção em cada ramo" : "")}{(transverse is null ? "" : deepTie > 0 ? ", pela malha da viga-parede" : ", com a suspensão da viga apoiada")}",
             twisted ? "17.4.2.2, 17.4.1.1.1 e 17.7.2.3" : "17.4.2.2 e 17.4.1.1.1",
             hoops * 1e4, stirrups.AreaPerLength * 1e4, "cm²/m", stirrups.AreaPerLength >= hoops - 1e-12));
-        var sMax = vMax <= 0.67 * shear.VRd2 ? Math.Min(0.6 * d, 0.300) : Math.Min(0.3 * d, 0.200);
+        var sMax = MaxSpacing(d, vMax, shear.VRd2);
         checks.Add(new("ESPACAMENTO", "Espaçamento dos estribos ≤ smáx", "18.3.3.2", sMax, stirrups.Spacing, "m", stirrups.Spacing <= sMax + 1e-9));
         var across = LegSpacing(b, cover, stirrups);
         var acrossMax = MaxLegSpacing(d, vMax, shear.VRd2);
@@ -402,6 +427,9 @@ public static class BeamDetailing
     internal static int PerLayer(double diameter, double b, double cover, double stirrup, double aggregate, double vibrator = 0) =>
         Math.Max(2, BarChoice.PerLayer(b - 2 * (cover + stirrup), diameter, aggregate, vibrator));
 
+    /// <summary>Maior espaçamento dos estribos ao longo da viga (NBR 6118:2023, 18.3.3.2), m.</summary>
+    public static double MaxSpacing(double d, double vMax, double vRd2) => vMax <= 0.67 * vRd2 ? Math.Min(0.6 * d, 0.300) : Math.Min(0.3 * d, 0.200);
+
     /// <summary>Maior distância entre ramos vizinhos do estribo na largura da viga (NBR 6118:2023, 18.3.3.2), m.</summary>
     public static double MaxLegSpacing(double d, double vMax, double vRd2) => vMax <= 0.20 * vRd2 ? Math.Min(d, 0.800) : Math.Min(0.6 * d, 0.350);
 
@@ -424,6 +452,17 @@ public static class BeamDetailing
     /// <summary>Diâmetro do pino de dobramento dos ganchos (Tabela 9.1): 6φ no fio de 5 mm, que é CA-60 (<see cref="RebarPlacement.Steel"/>);
     /// no CA-50, 5φ abaixo de 20 mm e 8φ a partir dele.</summary>
     public static double MandrelDiameter(double diameter) => (diameter <= 0.005 + 1e-9 ? 6 : diameter < 0.020 - 1e-9 ? 5 : 8) * diameter;
+
+    /// <summary>Diâmetro do pino dos estribos (Tabela 9.2): 3φt até 10 mm, 5φt abaixo de 20 mm e 8φt a partir dele (CA-50; o fio de 5 mm é CA-60, com o mesmo 3φt).</summary>
+    public static double StirrupMandrel(double diameter) => (diameter <= 0.010 + 1e-9 ? 3 : diameter < 0.020 - 1e-9 ? 5 : 8) * diameter;
+
+    /// <summary>
+    /// Pino da barra longitudinal dobrada no nó de pórtico (18.2.2): 15φ no CA-50 (18φ no fio de 5 mm, CA-60) na proporção de σs/fyd
+    /// (<paramref name="stress"/>), e nunca menos que o do gancho.
+    /// shortcut: não aumenta o pino das barras em camadas que dobram no mesmo plano com menos do dobro do espaçamento mínimo; fazer quando a segunda camada chegar ao apoio de extremidade.
+    /// </summary>
+    public static double FrameBend(double diameter, double stress) =>
+        Math.Max(MandrelDiameter(diameter), (diameter <= 0.005 + 1e-9 ? 18 : 15) * diameter * Math.Clamp(stress, 0, 1));
 
     /// <summary>Acréscimo de um gancho em ângulo reto ao comprimento reto: arco de 90° pelo eixo da barra e ponta de 8φ (9.4.2.3-c).</summary>
     public static double HookExtra(double diameter) => Math.PI / 4 * (MandrelDiameter(diameter) + diameter) + 8 * diameter;

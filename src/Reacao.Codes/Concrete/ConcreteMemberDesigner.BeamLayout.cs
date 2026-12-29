@@ -41,6 +41,9 @@ public sealed partial class ConcreteMemberDesigner
 
         // Vigas cuja armadura esta barra supre (mais de uma na barra que atravessa apoios).
         public required IReadOnlyList<int> Spans { get; init; }
+
+        /// <summary>Pino de dobramento das pontas, m (<see cref="DetailedBar.Bend"/>).</summary>
+        public required double Bend { get; init; }
     }
 
     // Barra na corrida: trecho e pernas em s (eixo da primeira viga), e y e z dela a partir dos locais: y = Y0 + Side·bar.Y e
@@ -261,21 +264,22 @@ public sealed partial class ConcreteMemberDesigner
         {
             var (low, high) = Room(a, b);
             var phi = Math.Max(a.Bar.Phi, b.Bar.Phi);
+            var bend = Math.Max(BeamDetailing.MandrelDiameter(phi), Math.Max(a.Bar.Bend, b.Bar.Bend));
             // Ponta de cada lado (em s) com o gancho de quem chega mais longe; a perna de 8φ cresce com o φ.
             (double S, bool Hook, double Leg, (double Limit, double Spare, double Bed) Slack) End(bool start)
             {
                 var far = start ? a.S0 <= b.S0 ? a : b : a.S1 >= b.S1 ? a : b;
                 var s = start ? far.S0 : far.S1;
                 var from = far.Along > 0 == start;
-                var curve = BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi;
-                return (s, from ? far.Bar.HookFrom : far.Bar.HookTo, Math.Max(from ? far.Bar.LegFrom : far.Bar.LegTo, curve), from ? far.Bar.SlackFrom : far.Bar.SlackTo);
+                var curve = bend / 2 + phi / 2 + 8 * phi;
+                return (s, from ? far.Bar.HookFrom : far.Bar.HookTo, Math.Max((from ? far.Bar.LegFrom : far.Bar.LegTo) + (bend - far.Bar.Bend) / 2, curve), from ? far.Bar.SlackFrom : far.Bar.SlackTo);
             }
 
             var (first, last) = a.Along > 0 ? (End(true), End(false)) : (End(false), End(true));
             var bar = new BeamBar(a.Bar.Member, a.Bar.Mark, phi, a.Bar.Bottom, a.Along * (first.S - a.Origin), a.Along * (last.S - a.Origin), first.Hook, last.Hook, first.Leg, last.Leg)
             {
                 Layer = Math.Min(a.IdealLayer, b.IdealLayer), Pitch = Math.Max(a.Bar.Pitch, b.Bar.Pitch), Y = Math.Clamp(a.Bar.Y, low, high),
-                Depth = Math.Min(a.IdealDepth, b.IdealDepth) + (phi - Math.Min(a.Bar.Phi, b.Bar.Phi)) / 2, Low = low, High = high, SlackFrom = first.Slack, SlackTo = last.Slack, Spans = [.. a.Bar.Spans, .. b.Bar.Spans],
+                Depth = Math.Min(a.IdealDepth, b.IdealDepth) + (phi - Math.Min(a.Bar.Phi, b.Bar.Phi)) / 2, Low = low, High = high, SlackFrom = first.Slack, SlackTo = last.Slack, Spans = [.. a.Bar.Spans, .. b.Bar.Spans], Bend = bend,
             };
             return new RunBar(bar, a.Y0, a.Side, a.Z0, a.Up, a.Origin, a.Along);
         }
@@ -784,13 +788,14 @@ public sealed partial class ConcreteMemberDesigner
                 return (0, 0, bed);
             var anchored = Math.Max(0, checks.Min(k => k.Provided - k.Required));
             var phi = d.Top?.Diameter ?? 0.008;
-            var room = d.Height - 2 * d.Cover - 2 * d.Stirrups.Diameter - phi / 2 - (support.Beam ? phi / 2 + cross.Top : 0) - BeamDetailing.MandrelDiameter(phi) / 2;
+            var room = d.Height - 2 * d.Cover - 2 * d.Stirrups.Diameter - phi / 2 - (support.Beam ? phi / 2 + cross.Top : 0)
+                - d.Result.Bars.Where(o => !o.Bottom).Select(o => o.Bend).DefaultIfEmpty(BeamDetailing.MandrelDiameter(phi)).Max() / 2;
             return (Math.Min(anchored, inside), bottom ? double.MaxValue : Math.Max(0, anchored - Math.Max(0, room - 8 * phi)), bed);
         }
 
         // Onde a linha de vigas de mesma largura acaba a menos de ℓb do nó (vizinha curta antes de uma mais estreita ou do último
         // apoio), a barra que passa para como as da última viga: na face de fora do apoio dela, com o gancho dela.
-        (double Reach, bool Hook, double Leg, (double Limit, double Spare, double Bed) Slack)? RunEnd(bool atStart, bool bottom, double lb)
+        (double Reach, bool Hook, double Leg, double Bend, (double Limit, double Spare, double Bed) Slack)? RunEnd(bool atStart, bool bottom, double lb)
         {
             var (current, node, length) = (m, atStart ? m.Start : m.End, 0.0);
             while (ContinuesAt(model, current, node) is { } id)
@@ -803,18 +808,18 @@ public sealed partial class ConcreteMemberDesigner
             }
 
             if (SavedBeamDetail(model, current.Id, forces) is not { } last)
-                return (length - c, false, 0, (0, 0, double.MaxValue));
+                return (length - c, false, 0, 0, (0, 0, double.MaxValue));
             var first = node == current.Start;
             // A última segue reta pela viga alinhada de outra seção: esta também.
             var past = EndSupportOf(model, current, node, forces) is var at && bottom ? at.PastBottom : at.PastTop;
             if (past > 0 && last.Result.Bars.Any(o => o.Bottom == bottom && (first ? !o.HookStart && o.Start < -1e-9 : !o.HookEnd && o.End > current.Length + 1e-9)))
-                return length + past >= lb ? null : (length + past, false, 0, (0, 0, double.MaxValue));
+                return length + past >= lb ? null : (length + past, false, 0, 0, (0, 0, double.MaxValue));
             var end = last.Result.Bars.Where(o => o.Bottom == bottom && (first ? o.HookStart : o.HookEnd))
-                .Select(o => (Reach: first ? length - o.Start : length + o.End - current.Length, Leg: first ? o.LegStart : o.LegEnd)).ToList();
+                .Select(o => (Reach: first ? length - o.Start : length + o.End - current.Length, Leg: first ? o.LegStart : o.LegEnd, o.Bend)).ToList();
             if (end.Count == 0)
-                return (length - c, false, 0, (0, 0, double.MaxValue));
-            var (reach, leg) = end.MinBy(o => o.Reach);
-            return reach < lb ? (reach, true, leg, Slack(current, last, node, bottom)) : null;
+                return (length - c, false, 0, 0, (0, 0, double.MaxValue));
+            var (reach, leg, bend) = end.MinBy(o => o.Reach);
+            return reach < lb ? (reach, true, leg, bend, Slack(current, last, node, bottom)) : null;
         }
 
         // Posições na seção por face, olhando todas as marcas: cada camada tem n posições igualmente espaçadas (o maior
@@ -848,7 +853,7 @@ public sealed partial class ConcreteMemberDesigner
             {
                 var phi = bar.Diameter;
                 // Da linha da barra à ponta da perna: raio da dobra + perna (8φ do gancho ou a que desce pelo pilar de extremidade).
-                double Leg(double straight) => BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + (straight > 0 ? straight : 8 * phi);
+                double Leg(double straight, double bend) => bend / 2 + phi / 2 + (straight > 0 ? straight : 8 * phi);
                 var lb = Anchorage.Basic(phi, concrete, 500_000, goodBond: bottom);
                 var (passStart, passEnd) = (bar.HookStart && continuesStart, bar.HookEnd && continuesEnd);
                 var (stopStart, stopEnd) = (passStart ? RunEnd(true, bottom, lb) : null, passEnd ? RunEnd(false, bottom, lb) : null);
@@ -872,7 +877,9 @@ public sealed partial class ConcreteMemberDesigner
                     var (barFrom, barTo, hookFrom, hookTo, skip) = (from, to, passStart ? stopStart?.Hook ?? false : bar.HookStart, passEnd ? stopEnd?.Hook ?? false : bar.HookEnd, false);
                     var spans = new List<int> { m.Id };
                     var (slackFrom, slackTo) = (stopStart?.Slack ?? Slack(m, detail, m.Start, bottom), stopEnd?.Slack ?? Slack(m, detail, m.End, bottom));
-                    var (legFrom, legTo) = (Leg(stopStart?.Leg ?? bar.LegStart), Leg(stopEnd?.Leg ?? bar.LegEnd));
+                    // Uma barra tem um pino só: o maior das pontas dela, também o da ponta que fica noutra viga.
+                    var bend = Math.Max(bar.Bend, Math.Max(stopStart?.Bend ?? 0, stopEnd?.Bend ?? 0));
+                    var (straightFrom, straightTo) = (stopStart?.Leg ?? bar.LegStart, stopEnd?.Leg ?? bar.LegEnd);
                     foreach (var (atStart, pass) in new[] { (true, passStart), (false, passEnd) })
                     {
                         if (bottom || !pass || !through.TryGetValue(atStart, out var shared))
@@ -892,14 +899,16 @@ public sealed partial class ConcreteMemberDesigner
                         spans.Add(o.Id);
                         var slack = Slack(o, SavedBeamDetail(model, o.Id, forces)!, o.Start == (atStart ? m.Start : m.End) ? o.End : o.Start, bottom);
                         (slackFrom, slackTo) = atStart ? (slack, slackTo) : (slackFrom, slack);
+                        bend = Math.Max(bend, far.Bend);
                         if (atStart)
-                            (barFrom, hookFrom, legFrom) = (-far.Reach, far.FarHook, Leg(far.FarLeg));
+                            (barFrom, hookFrom, straightFrom) = (-far.Reach, far.FarHook, far.FarLeg);
                         else
-                            (barTo, hookTo, legTo) = (m.Length + far.Reach, far.FarHook, Leg(far.FarLeg));
+                            (barTo, hookTo, straightTo) = (m.Length + far.Reach, far.FarHook, far.FarLeg);
                     }
 
                     if (skip)
                         continue;
+                    var (legFrom, legTo) = (Leg(straightFrom, bend), Leg(straightTo, bend));
                     // Comprimento em múltiplo do critério: a ponta livre (sem gancho) se estende, sem sair da viga em que termina
                     // nem passar da barra comercial. Barra com gancho nas duas pontas fica como está: a medida é a da gaiola.
                     if (lengthStep > 0)
@@ -922,7 +931,7 @@ public sealed partial class ConcreteMemberDesigner
                     var depth = c + t + phi / 2 + layer * (phiMax + gap) + (bottom ? cross.Bottom : cross.Top);
                     list.Add(new BeamBar(m, bar.Mark, phi, bottom, barFrom, barTo, hookFrom, hookTo, legFrom, legTo)
                         { Layer = layer, Pitch = phiMax + gap, Y = y, Depth = depth, Low = c + t + phi / 2, High = b - c - t - phi / 2,
-                            SlackFrom = slackFrom, SlackTo = slackTo, Spans = spans });
+                            SlackFrom = slackFrom, SlackTo = slackTo, Spans = spans, Bend = bend });
                 }
             }
         }

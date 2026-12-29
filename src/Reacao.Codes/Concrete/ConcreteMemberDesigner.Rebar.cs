@@ -30,7 +30,7 @@ public enum RebarKind
 /// </summary>
 /// <param name="HookAngle">Ângulo dos ganchos nas duas pontas, graus (0 = reta).</param>
 /// <param name="HookLength">Ponta reta depois da dobra, m.</param>
-/// <param name="BendDiameter">Diâmetro do pino de dobramento, m (Tabelas 9.1 e 9.2).</param>
+/// <param name="BendDiameter">Diâmetro do pino de dobramento, m (Tabelas 9.1 e 9.2 e, na barra que dobra tracionada no nó, 18.2.2).</param>
 public sealed record RebarPlacement(string Mark, RebarKind Kind, double Diameter, IReadOnlyList<Vector3> Points, double HookAngle,
     double HookLength, double BendDiameter, int Count = 1, double Spacing = 0, Vector3 Direction = default, double Radius = 0)
 {
@@ -332,27 +332,28 @@ public sealed partial class ConcreteMemberDesigner
         ColumnTop? topAnchor = null;
         if (detail.Lap <= 0 && !detail.Circle && Fck(m.Material) is { } fckTop)
         {
-            var concrete = new ConcreteDesignParameters(fckTop);
             var asCalc = double.IsFinite(detail.RequiredArea) ? Math.Min(detail.RequiredArea, bars.Area) : bars.Area;
-            topAnchor = TopAnchor(model, m, b, h, c, stirrups.Diameter, phi, Anchorage.Necessary(phi, concrete, asCalc, bars.Area));
+            topAnchor = TopAnchor(model, m, b, h, c, stirrups.Diameter, bars, asCalc, new ConcreteDesignParameters(fckTop))?.Top;
         }
 
         for (var i = 0; i < feet.Count; i++)
         {
             var (p, foot) = (positions[i], feet[i]);
             IReadOnlyList<Vector3> points;
+            var pinTop = BeamDetailing.MandrelDiameter(phi);
             if (detail.Lap <= 0 && topAnchor is { } ta)
             {
                 // Pernas de faces opostas vêm uma contra a outra na mesma linha: as que apontam para −X ficam um φ abaixo.
                 var inward = Flat(Inward(foot)).Normalized();
-                var legLength = BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + ta.Leg;
+                pinTop = ta.Bend;
+                var legLength = ta.Bend / 2 + phi / 2 + ta.Leg;
                 var leg = inward * legLength;
                 // Barra fora da largura das vigas: desvia a 1:6 até entrar nela antes da face de baixo; longe demais
                 // (mais que a dobra de mudança de seção), para no topo do pilar com a perna para dentro.
                 var shift = ta.Shift(foot);
                 if (shift.Length > MaxColumnBarOffset)
                 {
-                    var low = foot + ex * (ta.Lower - c - phi / 2 - BeamDetailing.MandrelDiameter(phi) / 2);
+                    var low = foot + ex * (ta.Lower - c - phi / 2 - ta.Bend / 2);
                     points = [At(bottom, p.Y, p.Z), low, low + leg];
                 }
                 else
@@ -382,7 +383,7 @@ public sealed partial class ConcreteMemberDesigner
                     : [At(bottom, p.Y, p.Z), foot - ex * (6 * Math.Max(shift.Length, 1e-9)), foot + shift, foot + shift + ex * detail.Lap];
             }
 
-            list.Add(new RebarPlacement("N1", RebarKind.Longitudinal, phi, points, 0, 0, BeamDetailing.MandrelDiameter(phi)));
+            list.Add(new RebarPlacement("N1", RebarKind.Longitudinal, phi, points, 0, 0, pinTop));
         }
 
         // Esperas próprias das barras de cima que ficaram sem par ou longe demais.
@@ -406,8 +407,7 @@ public sealed partial class ConcreteMemberDesigner
         var slack = m.Length - (count - 1) * stirrups.Spacing;
         var first = bottom + ex * (slack - Math.Max(slack / 2, e));
         var hook = Math.Max(5 * t, 0.05);
-        // Pino dos estribos (Tabela 9.2): 3φt até 10 mm, 4φt até 20 mm.
-        var pin = (t <= 0.010 + 1e-9 ? 3 : 4) * t;
+        var pin = BeamDetailing.StirrupMandrel(t);
         list.Add(detail.Circle
             ? new RebarPlacement("N2", RebarKind.Stirrup, t, [At(first, b / 2, b / 2)], 135, hook, pin, count, stirrups.Spacing, ex, b / 2 - e)
             : new RebarPlacement("N2", RebarKind.Stirrup, t, [At(first, e, e), At(first, b - e, e), At(first, b - e, h - e), At(first, e, h - e)],
@@ -467,7 +467,7 @@ public sealed partial class ConcreteMemberDesigner
                 .. bar.HookFrom ? [At(bar.From, bar.Y, z + up * bar.LegFrom)] : Array.Empty<Vector3>(),
                 At(bar.From, bar.Y, z), At(bar.To, bar.Y, z),
                 .. bar.HookTo ? [At(bar.To, bar.Y, z + up * bar.LegTo)] : Array.Empty<Vector3>(),
-            ], 0, 0, BeamDetailing.MandrelDiameter(bar.Phi)) { Layer = bar.Layer + 1 };
+            ], 0, 0, bar.Bend) { Layer = bar.Layer + 1 };
         })];
     }
 
@@ -984,12 +984,12 @@ public sealed partial class ConcreteMemberDesigner
         {
             list.Add(new RebarPlacement(mark, RebarKind.Stirrup, t,
                 [At(x0, e, e), At(x0, b - e, e), At(x0, b - e, h - e), At(x0, e, h - e)], 135, Math.Max(5 * t, 0.05),
-                (t <= 0.010 + 1e-9 ? 3 : 4) * t, n, s, ex));
+                BeamDetailing.StirrupMandrel(t), n, s, ex));
             // Estribos de dentro (4 ramos ou mais), encostados no de fora.
             foreach (var (y0, y1) in BeamDetailing.InnerLegs(b, c, detail.Stirrups))
                 list.Add(new RebarPlacement($"N{detail.Result.Bars.Count + 3}", RebarKind.Stirrup, t,
                     [At(x0 + t, y0, e), At(x0 + t, y1, e), At(x0 + t, y1, h - e), At(x0 + t, y0, h - e)], 135, Math.Max(5 * t, 0.05),
-                    (t <= 0.010 + 1e-9 ? 3 : 4) * t, n, s, ex));
+                    BeamDetailing.StirrupMandrel(t), n, s, ex));
         }
 
         // Uma marca, um tipo e uma bitola: a barra que virou uma só com a do vão vizinho pode ter ficado mais grossa que as outras da posição, e os
@@ -1052,7 +1052,7 @@ public sealed partial class ConcreteMemberDesigner
     }
 
     // Outra viga de concreto (não pilar) no mesmo nó e na mesma direção: o nó é apoio intermediário de viga contínua.
-    private sealed record TopBar(double Phi, double Reach, bool FarHook, bool Pairable, double FarLeg = 0);
+    private sealed record TopBar(double Phi, double Reach, bool FarHook, bool Pairable, double FarLeg, double Bend);
 
     // Detalhe da viga com a armadura gravada, como vai para o Revit.
     private static ConcreteBeamDetail? SavedBeamDetail(StructuralModel model, int id, IDesignForces forces) =>
@@ -1075,7 +1075,7 @@ public sealed partial class ConcreteMemberDesigner
         {
             var farHook = atStart ? bar.HookEnd : bar.HookStart;
             return Enumerable.Repeat(new TopBar(bar.Diameter, atStart ? bar.End : m.Length - bar.Start, farHook, !(farHook && farContinues),
-                atStart ? bar.LegEnd : bar.LegStart), bar.Quantity);
+                atStart ? bar.LegEnd : bar.LegStart, bar.Bend), bar.Quantity);
         })];
     }
 
@@ -1123,7 +1123,7 @@ public sealed partial class ConcreteMemberDesigner
         double SpacingFor(BeamEnvelopePoint p)
         {
             var shear = BeamShear.Design(b, d, p.V, concrete, detail.StrutAngle, p.VPulled);
-            var sMax = p.V <= 0.67 * shear.VRd2 ? Math.Min(0.6 * d, 0.300) : Math.Min(0.3 * d, 0.200);
+            var sMax = BeamDetailing.MaxSpacing(d, p.V, shear.VRd2);
             var s = Math.Min(sMax, legs * Math.PI * t * t / 4 / shear.Hoops(legs, detail.Torsion.A90PerS));
             return detail.StirrupSpacing.Round(s);
         }
@@ -1202,7 +1202,7 @@ public sealed partial class ConcreteMemberDesigner
         // Os de suspensão gravados (22.7.4.1.3) tomam o lugar deles; nos outros blocos abraçam a faixa entre estacas vizinhas.
         var hangers = piles.Count >= 2 ? bars.FirstOrDefault(x => Is(x, CapBars.Suspension)) : null;
         var phiV = hangers?.Diameter ?? 0.0063;
-        var mandrelV = (phiV <= 0.010 + 1e-9 ? 3 : 5) * phiV; // 9.4.6.1
+        var mandrelV = BeamDetailing.StirrupMandrel(phiV);
         // Os da associada abraçam a sapata, com as malhas por dentro.
         var ties = f.Kind == FoundationKind.CombinedFooting ? bars.FirstOrDefault(x => Is(x, CombinedPositions.Stirrups) && x.Spacing is > 0) : null;
         var wrap = ties?.Diameter ?? (inLine != ' ' || hangers is not null ? phiV : 0);
@@ -1273,7 +1273,7 @@ public sealed partial class ConcreteMemberDesigner
             var loops = Math.Max(1, (int)Math.Floor((zTop - zLow) / pitch) + 1);
             list.Add(new RebarPlacement($"F{f.Id}.L", RebarKind.Stirrup, phiL,
                 [At(-f.A / 2 + e, -f.B / 2 + e, zLow), At(f.A / 2 - e, -f.B / 2 + e, zLow), At(f.A / 2 - e, f.B / 2 - e, zLow), At(-f.A / 2 + e, f.B / 2 - e, zLow)],
-                135, Math.Max(5 * phiL, 0.05), 3 * phiL, loops, pitch, up));
+                135, Math.Max(5 * phiL, 0.05), BeamDetailing.StirrupMandrel(phiL), loops, pitch, up));
 
             var tie = bars.Where(x => inLine == 'a' ? Is(x, "a") || Is(x, "tirante") : Is(x, "b")).Sum(x => x.Count * Math.PI * x.Diameter * x.Diameter / 4);
             var n = Math.Max(2, (int)Math.Ceiling(cap.TopRatio * tie / (Math.PI * phiS * phiS / 4)));
@@ -1363,7 +1363,7 @@ public sealed partial class ConcreteMemberDesigner
             Vector3 S(double a, double b) => axis + ua * a + ub * b + up * from;
             list.Add(new RebarPlacement($"F{f.Id}.PE", RebarKind.Stirrup, p.StirrupDiameter,
                 [S(-sa2, -sb2), S(sa2, -sb2), S(sa2, sb2), S(-sa2, sb2)],
-                135, Math.Max(5 * p.StirrupDiameter, 0.05), 3 * p.StirrupDiameter, count, pitch, up));
+                135, Math.Max(5 * p.StirrupDiameter, 0.05), BeamDetailing.StirrupMandrel(p.StirrupDiameter), count, pitch, up));
         }
 
         if (forces is not null)

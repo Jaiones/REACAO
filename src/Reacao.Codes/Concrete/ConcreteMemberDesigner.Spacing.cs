@@ -166,6 +166,10 @@ public sealed partial class ConcreteMemberDesigner
                     .Select(c => new MemberCheck(c.Id, c.Title, Norm with { Item = c.Item }, at.Combination, at.X, c.Required / Math.Max(c.Provided, 1e-3),
                         Step(c.Id, c.Title, "ℓb,nec ≤ ℓb,disp", c.Required / Math.Max(c.Provided, 1e-3), Sym("ℓb,nec", c.Required, "m", "pedido"), Sym("ℓb,disp", c.Provided, "m", "que cabe no pilar")))
                         { Forces = at.Forces }),
+                    .. d.Result.Checks.Where(c => !c.Ok && c.Id == "DOBRA_NO_PORTICO")
+                    .Select(c => new MemberCheck(c.Id, c.Title, Norm with { Item = c.Item }, at.Combination, at.X, c.Required / Math.Max(c.Provided, 1e-3),
+                        Step(c.Id, c.Title, "D ≥ 15φ·σs/fyd", c.Required / Math.Max(c.Provided, 1e-3), Sym("D,nec", c.Required, "m", "pino pedido"), Sym("D", c.Provided, "m", "que cabe no apoio")))
+                        { Forces = at.Forces }),
                     // Barras a menos no d real delas: a bitola e as camadas afastam o centro da face mais que os 1,5 cm da flexão.
                     .. d.Result.Checks.Where(c => !c.Ok && (c.Id is "AS_INFERIOR" or "AS_SUPERIOR" && !r.Checks.Any(k => k.Id == "ARMADURA_ADOTADA" && k.Utilization > 1)))
                     .Select(c => new MemberCheck(c.Id, c.Title, Norm with { Item = c.Item }, at.Combination, at.X, c.Required / Math.Max(c.Provided, 1e-6),

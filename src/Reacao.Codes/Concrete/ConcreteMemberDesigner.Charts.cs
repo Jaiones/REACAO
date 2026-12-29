@@ -126,7 +126,7 @@ public sealed partial class ConcreteMemberDesigner
         {
             var lb = Anchorage.Basic(bar.Diameter, concrete, 500_000, goodBond: bar.Bottom || h - c - t - bar.Diameter / 2 < 0.30);
             // A perna vem do vértice: a dobra encurta o caminho de 2·r para π/2·r.
-            var corner = (2 - Math.PI / 2) * (BeamDetailing.MandrelDiameter(bar.Diameter) + bar.Diameter) / 2;
+            var corner = (2 - Math.PI / 2) * (bar.Bend + bar.Diameter) / 2;
             double End(double straight, bool hook, double leg, bool first) => straight <= 0 ? 0
                 : !hook ? straight / lb : Math.Max(straight / (Alpha(bar, first) * lb), bar.Bottom ? 0 : (straight + leg - corner) / lb);
             return Math.Clamp(Math.Min(End(x - bar.Start, bar.HookStart, bar.LegStart, true), End(bar.End - x, bar.HookEnd, bar.LegEnd, false)), 0, 1);
@@ -166,7 +166,7 @@ public sealed partial class ConcreteMemberDesigner
             {
                 var mark = listed?[i].Mark ?? k.Mark;
                 var (hookFrom, hookTo) = (k.HookFrom ? k.LegFrom : 0, k.HookTo ? k.LegTo : 0);
-                var bar = new DetailedBar(id == m.Id ? mark : $"V{id}·{mark}", k.Bottom, 1, k.Phi, 0, 0, false, false, k.To - k.From + hookFrom + hookTo, "");
+                var bar = new DetailedBar(id == m.Id ? mark : $"V{id}·{mark}", k.Bottom, 1, k.Phi, 0, 0, false, false, k.To - k.From + hookFrom + hookTo, "") { Bend = k.Bend };
                 return same
                     ? bar with { Start = origin + k.From, End = origin + k.To, HookStart = k.HookFrom, HookEnd = k.HookTo, LegStart = hookFrom, LegEnd = hookTo }
                     : bar with { Start = origin - k.To, End = origin - k.From, HookStart = k.HookTo, HookEnd = k.HookFrom, LegStart = hookTo, LegEnd = hookFrom };
