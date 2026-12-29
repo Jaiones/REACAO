@@ -49,6 +49,8 @@ public static class PendingChecks
         "SAPATA_FACE_SUPERIOR", // base que descola no ELU: aba com tração em cima, armadura que o detalhamento não desenha
         "ESPACAMENTO_LIVRE", // detalhamento automático com barras abaixo da folga de 18.3.2.2 (inclusive nas emendas)
         "ARMADURA_SUSPENSAO", // apoio indireto (18.3.6): atende só com os estribos de suspensão, em viga sem detalhamento e em bloco
+        "LIGACAO_MESA_ALMA", // viga T ou L (18.3.7): a armadura transversal pedida não é comparada com a da laje
+        "SOBRECARGA_SEM_ALTERNANCIA", // viga contínua com sobrecarga alta em todos os vãos ao mesmo tempo (14.6.6.3)
         "COMPOSTA_PRESILHAS_DIMENSIONAMENTO", // coluna com presilhas: presilhas e ligações não dimensionadas
         "COMPOSTA_FLUXO_CISALHAMENTO", // composta com presilhas ou solda intermitente fletida no eixo de simetria
         "MADEIRA_LIGACAO_ESPACAMENTOS", // ligação por pinos sem espaçamentos e bordas da NBR 7190-1

@@ -227,14 +227,21 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         var shearAt = stations.MaxBy(s => Math.Abs(s.F.Vz));
         var vd = Math.Abs(shearAt.F.Vz);
-        var shear = BeamShear.Design(b, d, vd, concrete, criteria.StrutAngle);
+        var pulled = stations.Where(s => BeamShear.FullTension(s.F.N, s.F.My, b, h, d - h / 2, concrete)).Select(s => Math.Abs(s.F.Vz)).DefaultIfEmpty(0).Max();
+        var shear = BeamShear.Design(b, d, vd, concrete, criteria.StrutAngle, pulled);
         var uShear = shear.VRd2 > 0 ? vd / shear.VRd2 : double.PositiveInfinity;
         checks.Add(new MemberCheck("CORTANTE", criteria.StrutAngle is null ? "Força cortante (modelo I)" : "Força cortante (modelo II)", Norm with { Item = criteria.StrutAngle is null ? "17.4.2.2" : "17.4.2.3" }, shearAt.Combination, shearAt.F.X, uShear,
             Step("CORTANTE", "Compressão das bielas e estribos", "VSd ≤ VRd2", uShear,
                 Sym("VSd", vd, "kN", "cortante de cálculo"), Sym("VRd2", shear.VRd2, "kN", "resistência das bielas"),
                 Sym("θ", criteria.StrutAngle ?? double.NaN, "°", "inclinação das bielas, do critério"),
-                Sym("Vc", shear.Vc, "kN", "parcela do concreto"), Sym("Asw,calc/s", shear.Required * 1e4, "cm²/m", "estribos calculados, sem a mínima"),
+                Sym("Vc", shear.Vc, "kN", "parcela do concreto"), Sym("VSd,t", pulled > 0 ? pulled : double.NaN, "kN", "maior cortante com a seção toda tracionada, onde Vc = 0"), Sym("Asw,calc/s", shear.Required * 1e4, "cm²/m", "estribos calculados, sem a mínima"),
                 Sym("Asw/s", shear.AswPerS * 1e4, "cm²/m", "estribos (já com a mínima)"))) { Forces = shearAt.F });
+
+        if (flange is not null && FlangeInterface(flange, b, d, concrete, stations) is { } joint)
+        {
+            checks.Add(joint.Check);
+            notes.Add(joint.Note);
+        }
 
         if (stations.Max(s => Math.Abs(s.F.Mz)) > 0.05 * Math.Max(md, 1e-9))
         {
@@ -293,6 +300,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             checks.Add(BeamFire(model, m, b, BeamSteel(stations, 1, flange, b, h, d, edge, concrete), criteria, minutes, forces, stations.Select(s => s.Combination).Distinct()));
 
         notes.AddRange(Suspension(model, m, h, forces, checks, legs => shear.Hoops(legs, a90)));
+        notes.AddRange(UnpatternedLive(model, m, forces));
         notes.AddRange(CoarseSlabMesh(model, m));
         notes.AddRange(BeamProportions(model, m, b, h, flange));
         if (DeepBeam(model, m, h, d).Issue is { } deep)
@@ -304,6 +312,59 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Error, "NORMAL_NA_VIGA",
                 "Compressão acima de 10 % de fcd·Ac: a flexo-compressão, o momento mínimo e a 2ª ordem não foram verificados (barra não verificada). Marque a barra como pilar."));
         return new MemberCheckResult(m.Id, null, checks, notes);
+    }
+
+    // Ligação mesa–alma (18.3.7), só no momento positivo: no negativo as barras de cima ficam na alma e a mesa não conta. A
+    // norma não dá a fórmula: treliça no plano da mesa a 45° sem parcela do concreto, como na alma pelo modelo I
+    // (17.4.2.2), com a parte da compressão que cabe à aba. Wight e MacGregor (17-14) usam bielas 2:1, com metade do aço.
+    private static (MemberCheck Check, CriteriaIssue Note)? FlangeInterface(Flange flange, double b, double d, ConcreteDesignParameters concrete,
+        List<(string Combination, SectionForces F)> stations)
+    {
+        var positive = stations.Where(s => s.F.My >= 0).ToList();
+        if (positive.Count == 0)
+            return null;
+        var at = positive.MaxBy(s => Math.Abs(s.F.Vz));
+        var share = (flange.Width - b) / flange.Width / (flange.OneSide ? 1 : 2);
+        var flow = Math.Abs(at.F.Vz) / (0.9 * d) * share;
+        var resistance = BeamShear.ModelI(flange.Thickness, 1, 0, concrete).VRd2;
+        var steel = Math.Max(flow / Nbr6118.Fyd(500_000), 1.5e-4);
+        var norm = Norm with { Item = "18.3.7" };
+        var u = flow / resistance;
+        return (new MemberCheck("LIGACAO_MESA_ALMA", "Ligação entre a mesa e a alma", norm, at.Combination, at.F.X, u,
+            Step("LIGACAO_MESA_ALMA", "Compressão das bielas na mesa e armadura transversal", "vSd ≤ vRd2", u,
+                Sym("VSd", Math.Abs(at.F.Vz), "kN", "maior cortante com a mesa comprimida"), Sym("d", d, "m", "altura útil"),
+                Sym("bf", flange.Width, "m", "largura da mesa"), Sym("hf", flange.Thickness, "m", "espessura da mesa"),
+                Sym("vSd", flow, "kN/m", "cisalhamento no plano entre a alma e uma aba, VSd/(0,9·d) vezes a parte da aba na mesa"),
+                Sym("vRd2", resistance, "kN/m", "resistência das bielas na mesa, a 45°"),
+                Sym("Asf/s", steel * 1e4, "cm²/m", "armadura transversal na mesa (já com a mínima de 1,5 cm²/m)"))) { Forces = at.F },
+            new CriteriaIssue(CriteriaIssueKind.Note, "LIGACAO_MESA_ALMA", string.Create(CultureInfo.GetCultureInfo("pt-BR"),
+                $"A mesa precisa de {steel * 1e4:0.0#} cm²/m de barras transversais à viga, em toda a largura dela e ancoradas dos dois lados da alma. As barras da laje que cruzam a viga contam; o programa não as soma aqui."), norm));
+    }
+
+    /// <summary>
+    /// Alternância da sobrecarga (14.6.6.3): só se dispensa com carga variável até 5 kN/m² e no máximo metade da total. Fora
+    /// disso, viga contínua calculada com a sobrecarga em todos os vãos ao mesmo tempo sai com pendência. A proporção é a da
+    /// carga da própria viga, pela diferença de cortante entre as pontas em cada caso. Caso em grupo alternativo já alterna.
+    /// </summary>
+    private static IEnumerable<CriteriaIssue> UnpatternedLive(StructuralModel model, Member m, IDesignForces forces)
+    {
+        if (ContinuesAt(model, m, m.Start, anyWidth: true) is null && ContinuesAt(model, m, m.End, anyWidth: true) is null)
+            yield break;
+        var alternative = model.LoadGroups.Where(g => g.Relation == LoadGroupRelation.Alternative).SelectMany(g => g.Cases).ToHashSet();
+        var live = model.LoadCases.Where(c => c is { Nature: LoadNature.Variable, Occurrence: LoadOccurrence.Normal, Imperfection: null } && !alternative.Contains(c)).ToList();
+        double On(LoadCase c) => forces.CaseForcesAt(m.Id, c.Name, 0) is { } s && forces.CaseForcesAt(m.Id, c.Name, m.Length) is { } e ? Math.Max(s.Vz - e.Vz, 0) : 0;
+        var q = live.Sum(On);
+        if (q < 1e-6)
+            yield break;
+        var g = model.LoadCases.Where(c => c is { Nature: LoadNature.Permanent, Imperfection: null }).Sum(On);
+        var area = live.SelectMany(c => c.PlatePressures.Where(p => p.Direction == ShellLoadDirection.GlobalZ).Select(p => (Key: (true, p.Plate), p.Value))
+                .Concat(c.PanelLoads.Where(p => p.Direction == LoadDirection.GlobalZ).Select(p => (Key: (false, p.Panel), p.Value))))
+            .GroupBy(p => p.Key).Select(k => -k.Sum(p => p.Value)).DefaultIfEmpty(0).Max();
+        if (q <= g * (1 + 1e-6) && area <= 5 + 1e-9)
+            yield break;
+        yield return new CriteriaIssue(CriteriaIssueKind.Note, "SOBRECARGA_SEM_ALTERNANCIA", string.Create(CultureInfo.GetCultureInfo("pt-BR"),
+            $"A sobrecarga ({(q > g * (1 + 1e-6) ? $"{q / (g + q):0 %} da carga desta viga" : $"até {area:0.##} kN/m² no modelo")}) passa do limite em que a norma dispensa a alternância entre vãos, e foi aplicada em todos ao mesmo tempo: o momento positivo do vão pode estar abaixo do real, e pode haver negativo onde não há barra."),
+            Norm with { Item = "14.6.6.3" });
     }
 
     // Flecha total da viga retangular, T ou L (17.3.2.1): elástica do cálculo na quase permanente, corrigida pela rigidez de
@@ -1216,6 +1277,29 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var (sideB, sideH) = circle ? (b * Math.Sqrt(Math.PI) / 2, b * Math.Sqrt(Math.PI) / 2) : (b, h); // círculo: quadrado de mesma área, só para o limite
         var threshold = BeamTorsion.Threshold(sideB, sideH, concrete);
         var twisted = tMax > 1e-3 && (tMax > threshold || m.Length <= 2 * Math.Max(b, h));
+        // Cortante nas duas direções (17.4.2.2, modelo I, a favor da segurança sem o acréscimo de Vc pela compressão). A mínima de
+        // 17.4.1.1.1 só se dispensa sem tração acima de fctk em nenhum ponto, no estádio I, e com VSd ≤ Vc
+        // (17.4.1.1.2 c). Momentos da análise com a 2ª ordem local; o mínimo de 11.3.3.4.3 não entra com λ até 90.
+        double Edge(double n, double my, double mz) => n / ac + 6 * Math.Abs(my) / (b * h * h) + 6 * Math.Abs(mz) / (h * b * b);
+        var cracked = Math.Max(gammaN * ordered.SelectMany(c => c.S).Max(f => Edge(f.N, f.My, f.Mz)),
+            demands.Select(x => x.Moments(worstSteel ?? 0.04 * ac, null) is [var real, ..] ? Edge(-x.Nd, real.Y, real.Z) : double.PositiveInfinity).Max()) > 0.7 * concrete.Fctm;
+        var shears = new List<(string Name, double Width, double Depth, (string Name, SectionForces F) At, double Vd, double Pulled, BeamShearResult Result)>();
+        if (!circle)
+            foreach (var (name, width, height, v, moment) in new (string, double, double, Func<SectionForces, double>, Func<SectionForces, double>)[]
+                     { ("z", b, h, f => f.Vz, f => f.My), ("y", h, b, f => f.Vy, f => f.Mz) })
+            {
+                var all = ordered.SelectMany(c => c.S.Select(f => (c.Name, F: f))).ToList();
+                var at = all.MaxBy(x => Math.Abs(v(x.F)));
+                var vd = gammaN * Math.Abs(v(at.F));
+                if (vd <= 0)
+                    continue;
+                var pulled = all.Where(x => BeamShear.FullTension(gammaN * x.F.N, gammaN * moment(x.F), width, height, height / 2 - edge, concrete))
+                    .Select(x => gammaN * Math.Abs(v(x.F))).DefaultIfEmpty(0).Max();
+                var r = BeamShear.Design(width, height - edge, vd, concrete, null, pulled);
+                shears.Add((name, width, height - edge, at, vd, pulled, cracked || vd > r.Vc ? r : r with { AswPerS = r.Required, AswPerSMin = 0 }));
+            }
+        // Um ramo do estribo de fora com a cortante sozinha; com a torção, em Twist.
+        var shearLeg = shears.Select(x => x.Result.AswPerS / 2).DefaultIfEmpty(0).Max();
         (BeamTorsionResult Result, double Leg)? Twist(double t, double phiL)
         {
             if (!twisted || circle) return null;
@@ -1223,7 +1307,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             {
                 var r = BeamTorsion.Design(b, h, criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + t + phiL / 2, tMax, concrete);
                 // O ramo externo leva A90 e metade da cortante calculada da direção que mais pede (17.7.2.3).
-                return (r, r.A90PerS + Math.Max(BeamShear.ModelI(b, h - edge, vzMax, concrete).Required, BeamShear.ModelI(h, b - edge, vyMax, concrete).Required) / 2);
+                return (r, r.A90PerS + shears.Select(x => x.Result.Required).DefaultIfEmpty(0).Max() / 2);
             }
             catch (ArgumentException) { return null; }
         }
@@ -1242,8 +1326,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 if (bars is null || bars.Area > 0.04 * ac * (1 + 1e-9)) return null;
                 double Hoop(double leg) => saved?.Stirrups?.Diameter
                     ?? Detailing.ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing, criteria.ColumnLongFaces, leg).Diameter;
-                var t = Hoop(0);
-                if (Twist(t, bars.Diameter) is { } first) t = Hoop(first.Leg);
+                var t = Hoop(shearLeg);
+                if (Twist(t, bars.Diameter) is { } first) t = Hoop(Math.Max(first.Leg, shearLeg));
                 var own = Twist(t, bars.Diameter);
                 try
                 {
@@ -1367,26 +1451,17 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     Sym("φ,adot", bars.Diameter * 1000, "mm", "bitola das barras do detalhamento")];
         }
 
-        // Cortante nas duas direções (17.4.2.2, modelo I, a favor da segurança sem o acréscimo de Vc pela compressão).
         if (circle)
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "CORTANTE_PILAR_CIRCULAR", "A força cortante do pilar circular não foi verificada (17.4)."));
-        else
+        foreach (var x in shears)
         {
-            foreach (var (name, width, depth, v) in new (string, double, double, Func<SectionForces, double>)[]
-                     { ("z", b, h, f => f.Vz), ("y", h, b, f => f.Vy) })
-            {
-                var at = ordered.SelectMany(c => c.S.Select(f => (c.Name, F: f))).MaxBy(x => Math.Abs(v(x.F)));
-                var vd = gammaN * Math.Abs(v(at.F));
-                if (vd <= 0)
-                    continue;
-                var shear = BeamShear.ModelI(width, depth - edge, vd, concrete);
-                var u = shear.VRd2 > 0 ? vd / shear.VRd2 : double.PositiveInfinity;
-                checks.Add(new MemberCheck("CORTANTE", $"Força cortante em {name} (modelo I)", Norm with { Item = "17.4.2.2" }, at.Name, at.F.X, u,
-                    Step("CORTANTE", "Compressão das bielas e estribos", "VSd ≤ VRd2", u,
-                        Sym("VSd", vd, "kN", "cortante de cálculo"), Sym("bw", width, "m", "largura"), Sym("d", depth - edge, "m", "altura útil"),
-                        Sym("VRd2", shear.VRd2, "kN", "resistência das bielas"), Sym("Vc", shear.Vc, "kN", "parcela do concreto"),
-                        Sym("Asw/s", shear.AswPerS * 1e4, "cm²/m", "estribos (já com a mínima)"))) { Forces = at.F });
-            }
+            var u = x.Result.VRd2 > 0 ? x.Vd / x.Result.VRd2 : double.PositiveInfinity;
+            checks.Add(new MemberCheck("CORTANTE", $"Força cortante em {x.Name} (modelo I)", Norm with { Item = "17.4.2.2" }, x.At.Name, x.At.F.X, u,
+                Step("CORTANTE", "Compressão das bielas e estribos", "VSd ≤ VRd2", u,
+                    Sym("VSd", x.Vd, "kN", "cortante de cálculo"), Sym("bw", x.Width, "m", "largura"), Sym("d", x.Depth, "m", "altura útil"),
+                    Sym("VRd2", x.Result.VRd2, "kN", "resistência das bielas"), Sym("Vc", x.Result.Vc, "kN", "parcela do concreto"),
+                    Sym("VSd,t", x.Pulled > 0 ? x.Pulled : double.NaN, "kN", "maior cortante com a seção toda tracionada, onde Vc = 0"),
+                    Sym("Asw/s", x.Result.AswPerS * 1e4, "cm²/m", x.Result.AswPerSMin > 0 ? "estribos (já com a mínima)" : "seção sem fissura e VSd ≤ Vc: bastam os estribos de 18.4.3 (17.4.1.1.2 c)"))) { Forces = x.At.F });
         }
 
         static string Pt(double v) => v.ToString("0.##", CultureInfo.GetCultureInfo("pt-BR"));
