@@ -417,7 +417,7 @@ internal sealed class ShellMatrices : IShellMatrices
         var tb = _shell.BendingThickness ?? _shell.Thickness;
         // Deformação de membrana imposta: α·T mais a deformação livre.
         var imposed = _material.Stress(new[] { _material.Alpha[0] * temperature + _free, _material.Alpha[1] * temperature + _free, _material.Alpha[2] * temperature });
-        var stress = _material.Stress(_material.Alpha);
+        var stress = _material.Moment(_material.Alpha, mod);
         var nt = new[] { t * imposed[0], t * imposed[1], t * imposed[2] };
         var bend = (mod.Bending * tb * tb * tb / 12) * gradient;
         var mt = new[] { bend * stress[0], bend * stress[1], bend * stress[2] };
@@ -625,7 +625,7 @@ internal sealed class ShellMatrices : IShellMatrices
 
         var alpha = _material.Alpha;
         var membrane = _material.Stress(new[] { ex - alpha[0] * _temperature - _free, ey - alpha[1] * _temperature - _free, gxy - alpha[2] * _temperature });
-        var moment = _material.Moment(new[] { kx - alpha[0] * _gradient, ky - alpha[1] * _gradient, kxy - alpha[2] * _gradient }, mod.Twist);
+        var moment = _material.Moment(new[] { kx - alpha[0] * _gradient, ky - alpha[1] * _gradient, kxy - alpha[2] * _gradient }, mod);
         var bend = (mod.Bending * tb * tb * tb / 12);
         var shear = ShearRows(xi, eta);
         double gxz = 0, gyz = 0;
@@ -832,7 +832,7 @@ internal sealed class ShellMatrices : IShellMatrices
 
         // ----- Flexão (Mindlin) e cortante (MITC4) -----
         var bend = (mod.Bending * tb * tb * tb / 12);
-        var db = _material.Bending(bend, mod.Twist);
+        var db = _material.Bending(bend, mod);
         var shearFactor = ShearFactor * mod.Shear * tb * (_shell.ThinPlate ? 1000.0 : 1.0);
         var ds = ShellConstitutive.Scale(_material.G, shearFactor);
         var kb = new double[12, 12];

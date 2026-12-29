@@ -1645,6 +1645,7 @@ Sem achado contra a segurança. O 1º exemplo de sapata usa o método do CEB-70 
 | Pilares, vigas-parede, reservatórios, lajes sem vigas e sapatas | Araújo, *Curso de Concreto Armado*, 3ª ed., 2010, vol. 3 e 4 | Pilares curtos, esbeltos e pilares-parede, flexo-tração, consolo, caixas d'água, lajes nervurada e lisa, punção, sapatas isolada e associada (`CursoAraujoVol3e4Tests`) |
 | Análise de edifícios de concreto | Kimura, *Informática Aplicada em Estruturas de Concreto Armado*, PINI, 2007 | γz, α, P-Delta, M-N-1/r, trecho rígido, pilar alongado e laje em vigas (`KimuraTests`) |
 | Bielas e tirantes | Silva e Giongo, *Modelos de Bielas e Tirantes Aplicados a Estruturas de Concreto Armado*, EESC-USP, 2000 | Estribos pelos modelos I e II, viga-parede, consolo e dente Gerber (`GiongoTests`) |
+| Lajes nervuradas e lisas, vento, pilares, sapatas e blocos | Carvalho e Pinheiro, *Cálculo e detalhamento de estruturas usuais de concreto armado*, vol. 2, 1ª ed., PINI, 2009 | Nervuras e grelha, laje lisa, punção (pilar circular e com momento), pórtico com vento, α e γz, flexão composta, pilares, sapatas isolada, excêntrica e de divisa, blocos (`CarvalhoPinheiroTests`) |
 | Galpão com tesoura treliçada | Pinheiro, *Estruturas metálicas*, 2ª ed., 2005, cap. 11 | Tesoura, terça, contraventamento, coluna de 2 U, base e ligações |
 
 O mesmo projeto repete os exercícios de barra dos livros pelo caminho do usuário (salvar, abrir, calcular e ler); ver [validacao.md](validacao.md).

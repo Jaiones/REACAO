@@ -258,6 +258,14 @@ public sealed record ShellModifiers(double Membrane = 1.0, double Bending = 1.0,
     public double Twist { get; init; } = 1.0;
 
     /// <summary>
+    /// Nervuras em duas direções: cada uma flete sozinha, então a placa não tem o termo cruzado de Poisson, D₁ = 0 e
+    /// D_x = E·h_eq³/12 (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells, 2ª ed., art. 86). Com o Poisson da
+    /// maciça a flecha saía uns 15% menor que a da grelha. Só do modelo de análise; não vai ao arquivo.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Ribbed { get; init; }
+
+    /// <summary>
     /// Capa sobre nervuras ou faixas: a flexão verdadeira está nas barras, e a <see cref="Bending"/> daqui só prende os nós
     /// soltos. Na 2ª ordem e na flambagem, a força no plano não muda a rigidez normal ao plano: com a flexão reduzida, a capa
     /// "flambava" com uma fração da carga real. Só do modelo de análise; não vai ao arquivo.

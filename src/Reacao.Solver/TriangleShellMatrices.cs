@@ -256,7 +256,7 @@ internal sealed class TriangleShellMatrices : IShellMatrices
         var area = _det / 2;
         // Deformação de membrana imposta: α·T mais a deformação livre.
         var imposed = _material.Stress(new[] { _material.Alpha[0] * temperature + _free, _material.Alpha[1] * temperature + _free, _material.Alpha[2] * temperature });
-        var stress = _material.Stress(_material.Alpha);
+        var stress = _material.Moment(_material.Alpha, mod);
         var nt = new[] { t * imposed[0] * area, t * imposed[1] * area, t * imposed[2] * area };
         var bend = (mod.Bending * tb * tb * tb / 12) * gradient * area;
         var mt = new[] { bend * stress[0], bend * stress[1], bend * stress[2] };
@@ -337,7 +337,7 @@ internal sealed class TriangleShellMatrices : IShellMatrices
 
         var alpha = _material.Alpha;
         var membrane = _material.Stress(new[] { ex - alpha[0] * _temperature - _free, ey - alpha[1] * _temperature - _free, gxy - alpha[2] * _temperature });
-        var moment = _material.Moment(new[] { kx - alpha[0] * _gradient, ky - alpha[1] * _gradient, kxy - alpha[2] * _gradient }, mod.Twist);
+        var moment = _material.Moment(new[] { kx - alpha[0] * _gradient, ky - alpha[1] * _gradient, kxy - alpha[2] * _gradient }, mod);
         var bend = (mod.Bending * tb * tb * tb / 12);
         var factor = ShearRigidity();
         var gs = _material.G;
@@ -447,7 +447,7 @@ internal sealed class TriangleShellMatrices : IShellMatrices
         Add(bm, membraneDofs, dm, area);
 
         // Flexão (curvatura constante) e cortante (três pontos no meio dos lados).
-        var db = _material.Bending(mod.Bending * tb * tb * tb / 12, mod.Twist);
+        var db = _material.Bending(mod.Bending * tb * tb * tb / 12, mod);
         var bb = new double[3, 9];
         var bendingDofs = new int[9];
         for (var i = 0; i < 3; i++)

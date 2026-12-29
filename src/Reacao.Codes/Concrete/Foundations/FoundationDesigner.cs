@@ -75,6 +75,9 @@ public sealed record FootingData(double A, double B, double H, double Ap, double
     /// <summary>Piramidal: a altura cai da face do pilar para a borda, e a flexível não é verificada assim.</summary>
     public bool Sloped { get; init; }
 
+    /// <summary>Faces reais do pilar (m), para a rigidez, quando ap e bp são os do quadrado equivalente ao circular; nulo = ap e bp.</summary>
+    internal (double Ap, double Bp)? Faces { get; init; }
+
     /// <summary>Altura na borda e largura do topo da piramidal (m) em a e em b; só contam com <see cref="Sloped"/>.</summary>
     public (double H0, double TopA, double TopB) Ramp { get; init; }
 
@@ -244,7 +247,7 @@ public static partial class FoundationDesigner
             return new(nodeId, null, [], [new(CriteriaIssueKind.Error, "DADOS_INVALIDOS", "Confira a > ap, b > bp, d > 0, σadm > 0 e fck de 20 a 90 MPa.")]);
         var (aw, bw) = f.Mirrored;
         var offCenter = aw + bw > f.A + f.B + 1e-9;
-        var flexible = !SpreadFooting.IsRigid(aw, bw, f.Ap, f.Bp, f.H);
+        var flexible = !SpreadFooting.IsRigid(aw, bw, f.Faces?.Ap ?? f.Ap, f.Faces?.Bp ?? f.Bp, f.H);
         if (flexible && offCenter)
             notes.Add(new(CriteriaIssueKind.Error, "SAPATA_FLEXIVEL", "Sapata flexível com o pilar fora do centro (h menor que um terço da maior aba, dobrada): caso não verificado; aumente h até ficar rígida (22.6.1).", Norm with { Item = "22.6.1" }));
         else if (flexible)
