@@ -142,7 +142,9 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 128. #1630: Barras tracionadas de madeira: verifique de novo (a esbeltez máxima da peça tracionada, comprimento até 50 vezes a dimensão da seção, NBR 7190-1:2022, 9.3, não era verificada).
 129. #1628: Consolos muito curtos (carga a até metade da altura útil da face) com força horizontal: verifique de novo (o tirante podia sair até uns 10 % menor que o do modelo de bielas).
 130. #1628: Bases de aço com chumbador tracionado ou levando a cortante, ou com dente de cisalhamento, e a fundação no modelo: verifique de novo (a cabeça do chumbador, o rompimento lateral junto à borda e a quebra da borda do concreto pela cortante, do dente ou dos chumbadores, não eram verificados).
-131. #1632: Ligações com força de cálculo abaixo de 45 kN: verifique de novo (a força mínima da NBR 8800:2024, 6.1.5.2, não era aplicada; agora a ligação é verificada para 45 kN, menos na terça, no tirante redondo, no nó de treliça soldado barra com barra e na mão-francesa; os dois últimos só avisam).
+131. #1629: Barras com trecho rígido na ponta: refaça a flambagem e o P-Delta (o trecho rígido entrava sem o momento de 2ª ordem do esforço normal, e a carga crítica saía até 6 % alta).
+132. #1631: Flambagem do modelo inteiro com barras: refaça a análise (o fator de carga crítica só via o esforço normal, e a flambagem lateral e a torção das barras ficavam de fora; sem os travamentos no modelo ele pode cair muito).
+133. #1632: Ligações com força de cálculo abaixo de 45 kN: verifique de novo (a força mínima da NBR 8800:2024, 6.1.5.2, não era aplicada; agora a ligação é verificada para 45 kN, menos na terça, no tirante redondo, no nó de treliça soldado barra com barra e na mão-francesa; os dois últimos só avisam).
 
 ### Aço e estabilidade (v0.4)
 
