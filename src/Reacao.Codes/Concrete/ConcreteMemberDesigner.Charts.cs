@@ -116,14 +116,20 @@ public sealed partial class ConcreteMemberDesigner
         if (start.Inner <= 0 && bars.All(k => k.Start > 0)) x0 = Math.Max(x0, free);
         if (end.Inner <= 0 && bars.All(k => k.End < length)) x1 = Math.Min(x1, length - free);
 
+        // α do gancho com as barras dos cantos a menos de 3φ da lateral (9.4.2.5); grampo deitado ou apoio que não está no modelo, 0,7.
+        double Beside(Node node) => EndSupportOf(model, m, node, forces) is { Width: > 0 } support ? support.Beside : double.PositiveInfinity;
+        var (besideStart, besideEnd) = (Beside(m.Start), Beside(m.End));
+        double Alpha(DetailedBar bar, bool first) => bar.Mark.Length == 0 ? 0.7
+            : Anchorage.HookAlpha(bar.Diameter, c + t + (first ? besideStart : besideEnd), bars.Where(k => k.Bottom == bar.Bottom && k.Mark.Length > 0 && (first ? k.HookStart : k.HookEnd)).Sum(k => k.Quantity), 2);
+
         double Anchored(DetailedBar bar, double x)
         {
             var lb = Anchorage.Basic(bar.Diameter, concrete, 500_000, goodBond: bar.Bottom || h - c - t - bar.Diameter / 2 < 0.30);
             // A perna vem do vértice: a dobra encurta o caminho de 2·r para π/2·r.
             var corner = (2 - Math.PI / 2) * (BeamDetailing.MandrelDiameter(bar.Diameter) + bar.Diameter) / 2;
-            double End(double straight, bool hook, double leg) => straight <= 0 ? 0
-                : !hook ? straight / lb : Math.Max(straight / (0.7 * lb), bar.Bottom ? 0 : (straight + leg - corner) / lb);
-            return Math.Clamp(Math.Min(End(x - bar.Start, bar.HookStart, bar.LegStart), End(bar.End - x, bar.HookEnd, bar.LegEnd)), 0, 1);
+            double End(double straight, bool hook, double leg, bool first) => straight <= 0 ? 0
+                : !hook ? straight / lb : Math.Max(straight / (Alpha(bar, first) * lb), bar.Bottom ? 0 : (straight + leg - corner) / lb);
+            return Math.Clamp(Math.Min(End(x - bar.Start, bar.HookStart, bar.LegStart, true), End(bar.End - x, bar.HookEnd, bar.LegEnd, false)), 0, 1);
         }
 
         double Have(bool bottom, double x) => bars.Where(k => k.Bottom == bottom).Sum(k => k.Quantity * Math.PI * k.Diameter * k.Diameter / 4 * Anchored(k, x));
