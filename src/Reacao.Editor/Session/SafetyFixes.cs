@@ -196,7 +196,7 @@ public static class SafetyFixes
         new(1630, 61, m => Members(m, x => Is(x, MaterialKind.Timber)), "barras tracionadas de madeira: verifique de novo (a esbeltez máxima da peça tracionada, comprimento até 50 vezes a dimensão da seção, NBR 7190-1:2022, 9.3, não era verificada)"),
         new(1628, 61, Concrete, "consolos muito curtos (carga a até metade da altura útil da face) com força horizontal: verifique de novo (o tirante podia sair até uns 10 % menor que o do modelo de bielas)"),
         new(1628, 61, m => m.Connections.Where(c => m.Foundations.Any(f => f.Columns.Any(x => x.Node == c.Node))).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "bases de aço com chumbador tracionado ou levando a cortante, ou com dente de cisalhamento, e a fundação no modelo: verifique de novo (a cabeça do chumbador, o rompimento lateral junto à borda e a quebra da borda do concreto pela cortante, do dente ou dos chumbadores, não eram verificados)"),
-        new(1631, 61, ColumnsWithPinnedBeams, "pilares de concreto que recebem viga rotulada: verifique de novo (a reação entrava no eixo do pilar, sem o momento da excentricidade do apoio e sem aviso)"),
+        new(1633, 61, ColumnsWithPinnedBeams, "pilares de concreto que recebem viga rotulada: verifique de novo (a reação entrava no eixo do pilar, sem o momento da excentricidade do apoio e sem aviso)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
