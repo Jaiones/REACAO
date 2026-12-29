@@ -49,7 +49,7 @@ public static class PendingReasons
         [PendingChecks.UnshoredCamber] = D("Indique a contraflecha da viga mista não escorada no detalhamento."),
         [PendingChecks.DeckPropping] = D("Indique o escoramento da fôrma da laje mista na obra."),
         ["COMPOSTA_SOLDA_SEM_DADOS"] = D("Informe o trecho e a perna da solda intermitente da peça composta."),
-        ["VIGA_PAREDE_DETALHAMENTO"] = D("Detalhe à mão a armadura da viga-parede pelas bielas e tirantes."),
+        ["VIGA_PAREDE_DETALHAMENTO"] = D("Distribua o tirante da viga-parede em 0,15·h e ancore-o com laços horizontais."),
         ["VIGA_PAREDE_APOIO"] = U("Lance o pilar no apoio da viga-parede ou confira a tensão no apoio à mão."),
         ["VIGA_PAREDE_APOIO_INDIRETO"] = D("Confira se as vigas transversais apoiam esta viga; se apoiam, lance pilar ou trate a viga como viga-parede (22.4)."),
         ["MALHA_LAJE_GROSSA"] = U("Refine a malha da laje (0,25 m ou menos) e calcule de novo."),

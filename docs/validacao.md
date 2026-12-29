@@ -801,6 +801,22 @@ R. C. Carvalho e L. M. Pinheiro, *Cálculo e detalhamento de estruturas usuais d
 
 O que estava errado no Reação, contra a segurança: o pilar circular entrava como quadrado de lado D na punção, na sapata e no bloco (tensão junto ao pilar até 22 % menor), e a nervurada em duas direções tinha flecha uns 15 % menor e, em painel 1:1,5, momento do vão menor uns 6 % menor. Outros erros do livro: os momentos da figura 3.15 equilibram o dobro das forças indicadas, o deslocamento do 1º nível no exemplo 3.7 não segue os outros e o exemplo 6.2 usa a força errada no cortante.
 
+## Décima quarta rodada: Wight e MacGregor, do modelo às barras (29/12/2026)
+
+J. K. Wight e J. G. MacGregor, *Reinforced Concrete: Mechanics and Design*, 6ª ed., 2012, pelo ACI 318. Teste `MacGregorTests`. O aço do livro é multiplicado por φ·fy/fyd, para comparar forças e não normas. Os exemplos foram escolhidos pelo trecho entre a conta e as barras, onde estava parte dos defeitos anteriores.
+
+| Exemplo | Livro | Reação | Observação |
+|---|---|---|---|
+| 6-4, suspensão de 90 kip de vigas de 21 pol. em viga de 30 | 63 kip | 63 kip | A força batia; os estribos automáticos não a levavam. Corrigido |
+| 7-2, torção: estribo de um ramo com a cortante | 6,72 cm²/m | 6,39 cm²/m | Vc e θ de cada norma |
+| 7-2, As do momento | 14,5 cm² | 14,5 cm² | |
+| 15-5, sapata associada: cortante e momento negativo | 2.220 kN e 2.847 kN·m | 2.219 kN e 2.863 kN·m | |
+| 15-5, As de cima | 74,6 cm² | 76,4 cm² | |
+| 17-2, viga-parede: tirante | 1.966 kN | 2.562 kN | Braço do CEB, menor que o do livro: 30 % a favor da segurança. As barras saíam pela viga esbelta (48 cm² contra 59 pedidos). Corrigido |
+| 17-3, viga-parede contínua | 12,4 pol² embaixo, 13,7 em cima | não verificada | O Reação não calcula; saía com barras de viga esbelta, e agora sai sem barras |
+| 17-4, consolo: tirante | 587 kN | 573 kN | Com γn 1,2 (NBR 6118, 22.2) |
+| 17-6, dente Gerber: tirante | 342 kN | 383 kN | O γn 1,2 responde pela diferença |
+
 ## Omissões silenciosas
 
 Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verificação que a norma pede, ou perdia carga, barra ou ligação sem aviso. Cada caso tem um teste de regressão em `tests/Reacao.Mcp.Tests/OmissionRegressionTests.cs`. O teste falha se a barra sair "atende" sem a verificação ou sem a nota de pendência. Os casos que esperam a correção da frente dona estão com `Skip`, e o `Skip` é tirado quando a correção entra no main.

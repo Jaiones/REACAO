@@ -93,6 +93,8 @@ public readonly record struct EndSupport(double Outer, double Inner, bool Beam =
 /// vibrator: folga livre para o vibrador entre as barras de cima, m (BarChoice.PerLayer).
 /// fireNegatives: TRRF de 90 min ou mais (NBR 15200:2024, 8.2.2) — as negativas cobrem As(0)·(1 − 2,5·x/ℓ) até 0,3·ℓ de cada apoio, com x
 /// recuado de ℓb.
+/// deepTie: tirante da viga-parede, m² (22.4) — nenhuma barra de baixo é cortada e cada apoio ancora o tirante inteiro.
+/// transverse: estribos pedidos, m²/m pelo número de ramos, no lugar da cortante com torção (suspensão, 18.3.6, e malha da viga-parede).
 /// torsion: aço de torção somado às faces e aos estribos em todo o vão; as barras das laterais saem em BeamRebars.
 /// </summary>
 public static class BeamDetailing
@@ -103,7 +105,8 @@ public static class BeamDetailing
         AdoptedBars bottom, AdoptedBars? top, AdoptedStirrups stirrups, ConcreteDesignParameters concrete,
         EndSupport startSupport = default, EndSupport endSupport = default, double crossBottom = 0, double crossTop = 0, double aggregate = 0.019,
         double? strutAngle = null, double? splitNegatives = null, bool fullBottom = false, TorsionSteel torsion = default,
-        (double Bottom, double Top)? flexure = null, int? maxLayers = null, double vibrator = 0, bool fireNegatives = false)
+        (double Bottom, double Top)? flexure = null, int? maxLayers = null, double vibrator = 0, bool fireNegatives = false,
+        double deepTie = 0, Func<BeamShearResult, int, double>? transverse = null)
     {
         if (!(length > 0 && b > 0 && h > 0 && cover > 0 && envelope.Count >= 2 && bottom.Count >= 2 && bottom.Diameter > 0 && stirrups.Diameter > 0
               && stirrups.Spacing > 0 && stirrups.Legs >= 2 && (top is null || (top.Count >= 2 && top.Diameter > 0))))
@@ -131,13 +134,13 @@ public static class BeamDetailing
         asPos += torsion.Face;
         checks.Add(new("AS_INFERIOR", $"Armadura inferior adotada cobre a de flexão (já com a mínima){(twisted ? " e a parte da torção" : "")}", twisted ? "17.2.2, 17.3.5.2 e 17.7.1.2" : "17.2.2 e 17.3.5.2", asPos * 1e4, bottom.Area * 1e4, "cm²",
             bottom.Area >= asPos - 1e-12));
-        var toSupports = fullBottom ? bottom.Count : Math.Max(2, (int)Math.Ceiling(bottom.Count * (mEnds > 0.5 * mPosMax ? 0.25 : 1.0 / 3) - 1e-9));
+        var toSupports = fullBottom || deepTie > 0 ? bottom.Count : Math.Max(2, (int)Math.Ceiling(bottom.Count * (mEnds > 0.5 * mPosMax ? 0.25 : 1.0 / 3) - 1e-9));
 
         // Ancoragem nos apoios extremos (18.3.2.4-b e 18.3.2.4.1): Fsd = (a_ℓ/d)·Vd do próprio apoio mais a parte de Asl da
         // face, com gancho. Trecho reto dentro do pilar: da face de dentro até a ponta, a um cobrimento da face de fora.
         // Na face de dentro vale também a flexão com o diagrama decalado (18.3.2.3), que passa de a_ℓ/d·Vd no apoio curto.
-        double Tie((BeamEnvelopePoint At, EndSupport Support) e) => Math.Max(shift * Math.Abs(e.At.V), e.Support.Width <= 0 ? 0
-            : Shifted(points, e.At == points[0] ? e.Support.Inner : length - e.Support.Inner, shift, p => p.MPositive) / 0.9) / d / fyd + torsion.Face;
+        double Tie((BeamEnvelopePoint At, EndSupport Support) e) => Math.Max(deepTie, Math.Max(shift * Math.Abs(e.At.V), e.Support.Width <= 0 ? 0
+            : Shifted(points, e.At == points[0] ? e.Support.Inner : length - e.Support.Inner, shift, p => p.MPositive) / 0.9) / d / fyd) + torsion.Face;
         static double Least(double phi, ConcreteDesignParameters c) => Math.Max(Math.Max(Anchorage.Necessary(phi, c, 0, 1, AnchorageEnd.Hook, Fyk), MandrelDiameter(phi) / 2 + 5.5 * phi), 0.060);
         double Room(EndSupport support) => support.Width - cover - bottom.Diameter / 2;
         // Área que a ancoragem disponível mobiliza: a de cada barra na razão entre o trecho reto e 0,7·ℓb (9.4.2.5).
@@ -259,8 +262,8 @@ public static class BeamDetailing
 
         // Estribos: Asw/s, diâmetro de 5 mm a bw/10 e espaçamento máximo (18.3.3.2).
         // Com torção, o ramo externo leva a parte dele da cortante e o A90 inteiro (17.7.2.3): na soma dos ramos, um A90 por ramo.
-        var hoops = shear.Hoops(stirrups.Legs, torsion.A90PerS);
-        checks.Add(new("ESTRIBOS", $"Estribos adotados cobrem Asw/s (modelo {(strutAngle is null ? "I" : "II")}, já com a mínima){(twisted ? " e a torção em cada ramo" : "")}",
+        var hoops = transverse?.Invoke(shear, stirrups.Legs) ?? shear.Hoops(stirrups.Legs, torsion.A90PerS);
+        checks.Add(new("ESTRIBOS", $"Estribos adotados cobrem Asw/s (modelo {(strutAngle is null ? "I" : "II")}, já com a mínima){(twisted ? " e a torção em cada ramo" : "")}{(transverse is null ? "" : deepTie > 0 ? ", pela malha da viga-parede" : ", com a suspensão da viga apoiada")}",
             twisted ? "17.4.2.2, 17.4.1.1.1 e 17.7.2.3" : "17.4.2.2 e 17.4.1.1.1",
             hoops * 1e4, stirrups.AreaPerLength * 1e4, "cm²/m", stirrups.AreaPerLength >= hoops - 1e-12));
         var sMax = vMax <= 0.67 * shear.VRd2 ? Math.Min(0.6 * d, 0.300) : Math.Min(0.3 * d, 0.200);

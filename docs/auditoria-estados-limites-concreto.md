@@ -26,7 +26,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Flexão oblíqua e normal na viga | 17.2.5 | verificado com as barras do detalhamento, que sobem até passar; na seção T ou L, erro `FLEXAO_OBLIQUA_VIGA` (barra não verificada); normal alta, pendência `NORMAL_NA_VIGA` (normal alta sem flexo-compressão) |
 | Força cortante, modelo I | 17.4.2.2 | verificado (`CORTANTE`) |
 | Torção com cortante | 17.5.1, 17.7.2.2 | verificado (`TORCAO`), com c1 no centro da barra do canto |
-| Armadura de suspensão (apoio indireto) | 18.3.6 | pendência `ARMADURA_SUSPENSAO` com a área, na viga que recebe a carga (pelo sentido da força no nó) |
+| Armadura de suspensão (apoio indireto) | 18.3.6 | verificado (`ARMADURA_SUSPENSAO`) na viga que recebe a carga (pelo sentido da força no nó), com os estribos no detalhamento |
 | Armadura de pele | 17.3.5.2.3 | detalhada automaticamente (h > 60 cm) |
 | Flecha | 17.3.2.1, Tabela 13.3 | verificado (`FLECHA`), Branson e fluência; depois da parede (`FLECHA_PAREDE`) quando o critério traz o limite; sem combinação quase permanente, erro `SEM_QUASE_PERMANENTE` |
 | Abertura de fissuras | 17.3.3.2, Tabela 13.4 | verificado (`FISSURACAO`) com as barras adotadas; acima do limite as barras sobem (#1376) |
@@ -34,8 +34,8 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Instabilidade lateral | 15.10 | pendência `INSTABILIDADE_LATERAL` quando nenhuma laje do modelo trava a viga e b < ℓ/50 ou b < 0,4·h **(corrigido)**: não era olhada. T e L do catálogo ficam de fora (mesa comprimida) |
 | Altura útil mínima | — | erro `SECAO_BAIXA` (d' ≥ d) |
 | Furo na alma | 13.2.5 | verificado (`FURO.nbr6118`); seção remanescente pendente `FURO_SECAO_REMANESCENTE` |
-| Viga-parede biapoiada | 22.4 | verificado (`VIGA_PAREDE`) por bielas e tirantes; detalhamento e apoio pendentes |
-| Viga-parede contínua | 22.4.4.1 | erro `VIGA_PAREDE` (fica sem verificação): sem fonte aberta com exemplo resolvido para o braço de alavanca |
+| Viga-parede biapoiada | 22.4 | verificado (`VIGA_PAREDE`) por bielas e tirantes, com o tirante e a malha no detalhamento; distribuição em 0,15·h, laços e apoio sem pilar pendentes |
+| Viga-parede contínua | 22.4.4.1 | erro `VIGA_PAREDE` (fica sem verificação): falta o modelo de bielas e tirantes; Wight e MacGregor (6ª ed., exemplo 17-3) têm um resolvido |
 | Espaçamento livre das barras | 18.3.2.2 | nota com o local (`SpacingIssues`, #1362) |
 | Malha grossa da laje apoiada | — | pendência `MALHA_LAJE_GROSSA` |
 | Vibração | 23.3 | verificado na laje com as vigas, com a frequência crítica no critério (`LAJE_VIBRACAO`) |

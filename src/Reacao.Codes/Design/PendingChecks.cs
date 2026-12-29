@@ -40,7 +40,7 @@ public static class PendingChecks
         "FADIGA_PONTE_NAO_VERIFICADA", // barra de caminho de ponte sem as chaves da fadiga (Anexo H)
         "ENRIJECEDOR_NECESSARIO", // forças localizadas (5.7): atende só com o par de enrijecedores indicado
         "FURO_SECAO_REMANESCENTE", // furo na alma de viga de concreto sem a dispensa da 13.2.5.1
-        "VIGA_PAREDE_DETALHAMENTO", // viga-parede por bielas e tirantes: a armadura própria não sai no detalhamento
+        "VIGA_PAREDE_DETALHAMENTO", // viga-parede por bielas e tirantes: falta distribuir o tirante em 0,15·h e trocar o gancho em pé
         "VIGA_PAREDE_APOIO", // viga-parede sem pilar no apoio: tensão no apoio com a espessura como largura
         "VIGA_PAREDE_APOIO_INDIRETO", // trecho curto entre vigas transversais: viga-parede se elas a apoiam
         "VIGA_ESTREITA", // viga com menos de 12 cm de largura (13.2.2)
@@ -48,7 +48,7 @@ public static class PendingChecks
         "MALHA_LAJE_GROSSA", // viga sob laje de triângulos ou cascas à mão acima de 0,25 m: parte da carga desce direto no pilar
         "SAPATA_FACE_SUPERIOR", // base que descola no ELU: aba com tração em cima, armadura que o detalhamento não desenha
         "ESPACAMENTO_LIVRE", // detalhamento automático com barras abaixo da folga de 18.3.2.2 (inclusive nas emendas)
-        "ARMADURA_SUSPENSAO", // apoio indireto (18.3.6): atende só com os estribos de suspensão, que não entram no detalhamento
+        "ARMADURA_SUSPENSAO", // apoio indireto (18.3.6): atende só com os estribos de suspensão, em viga sem detalhamento e em bloco
         "COMPOSTA_PRESILHAS_DIMENSIONAMENTO", // coluna com presilhas: presilhas e ligações não dimensionadas
         "COMPOSTA_FLUXO_CISALHAMENTO", // composta com presilhas ou solda intermitente fletida no eixo de simetria
         "MADEIRA_LIGACAO_ESPACAMENTOS", // ligação por pinos sem espaçamentos e bordas da NBR 7190-1

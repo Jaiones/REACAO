@@ -45,18 +45,22 @@ public sealed class IndirectSupportTests
         var set = AnalysisRunner.Run(doc, 1, TestContext.Current.CancellationToken);
         var model = ModelBridge.ToModel(doc);
         var checks = new ConcreteMemberDesigner().Check(model, new ResultDesignForces(set), cancellationToken: TestContext.Current.CancellationToken);
-        // V2 (15 × 40) se apoia no meio de V1 (20 × 50): h1 ≤ h2, As,susp = Rd·(0,40/0,50)/fyd; só a barra 1 de V1 avisa.
+        // V2 (15 × 40) se apoia no meio de V1 (20 × 50): h1 ≤ h2, As,susp = Rd·(0,40/0,50)/fyd, nas duas barras de V1 que
+        // chegam ao nó. Sem estribos gravados, os do detalhamento já levam a suspensão.
         var rd = Math.Abs(new ResultDesignForces(set).ForcesAt(3, "ELU", v2.Length)!.Vz);
-        var hanger = Assert.Single(checks.SelectMany(r => r.Notes), n => n.Id == "ARMADURA_SUSPENSAO");
-        Assert.Contains("barra 3", hanger.Message);
-        Assert.Contains((rd * 0.8 / (500_000 / 1.15) * 1e4).ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) + " cm²", hanger.Message);
-        Assert.Contains(hanger, checks.Single(r => r.MemberId == 1).Notes);
+        var auto = Hangers(checks);
+        Assert.Equal([1, 2], auto.Select(x => x.Member));
+        Assert.All(auto, x =>
+        {
+            Assert.Contains("barra 3", x.Check.Title);
+            Assert.Equal(rd * 0.8 / (500_000 / 1.15) * 1e4, Value(x.Check, "As,susp"), 6);
+            Assert.InRange(x.Check.Utilization, 0, 1);
+        });
 
         // Estribos gravados em V1, φ8 c/10 com 2 ramos (10,05 cm²/m): a sobra sobre os da cortante numa faixa de
-        // 0,15 + 0,40 = 0,55 m leva a suspensão, e o aviso vira verificação que atende.
+        // 0,15 + 0,40 = 0,55 m leva a suspensão.
         model.Reinforcements = [new MemberReinforcement(1) { Stirrups = new StirrupSet(0.008, 0.10) }];
         var withStirrups = new ConcreteMemberDesigner().Check(model, new ResultDesignForces(set), cancellationToken: TestContext.Current.CancellationToken).Single(r => r.MemberId == 1);
-        Assert.DoesNotContain(withStirrups.Notes, n => n.Id == "ARMADURA_SUSPENSAO");
         var susp = Assert.Single(withStirrups.Checks, c => c.Id == "ARMADURA_SUSPENSAO");
         var need = withStirrups.Checks.Single(c => c.Id == "CORTANTE").Trail.Symbols.Single(x => x.Name == "Asw/s").Value / 1e4;
         Assert.Equal(rd * 0.8 / (500_000 / 1.15) / ((2 * Math.PI * 0.008 * 0.008 / 4 / 0.10 - need) * 0.55), susp.Utilization, 6);
@@ -69,6 +73,11 @@ public sealed class IndirectSupportTests
         Assert.Contains("até φ16", onBeam.Message);
         Assert.DoesNotContain(checks.Where(r => r.MemberId != 13).SelectMany(r => r.Notes), n => n.Id == "PILAR_SOBRE_VIGA");
     }
+
+    private static List<(int Member, MemberCheck Check)> Hangers(IEnumerable<MemberCheckResult> checks) =>
+        [.. checks.SelectMany(r => r.Checks.Where(c => c.Id == "ARMADURA_SUSPENSAO").Select(c => (r.MemberId, c))).OrderBy(x => x.MemberId)];
+
+    private static double Value(MemberCheck check, string symbol) => check.Trail.Symbols.Single(x => x.Name == symbol).Value;
 
     // Sacada: duas vigas de 1,5 m engastadas em y = 0 e a viga de borda, com 10 kN/m, passando 0,5 m além das pontas delas.
     private static (StructuralModel Model, ResultDesignForces Forces) Balcony(bool propped)
@@ -112,10 +121,13 @@ public sealed class IndirectSupportTests
         // A borda passa pela ponta do balanço, mas é ela que se apoia: Rd = 1,4·25 = 35 kN, h1 = h2, As,susp = 35/43,48 = 0,80 cm².
         var (model, forces) = Balcony(propped: false);
         var checks = new ConcreteMemberDesigner().Check(model, forces, cancellationToken: TestContext.Current.CancellationToken);
-        var hangers = checks.Where(r => r.Notes.Any(n => n.Id == "ARMADURA_SUSPENSAO")).ToList();
-        Assert.Equal([1, 2], hangers.Select(r => r.MemberId).Order());
-        Assert.Contains("As barras 3 e 4 apoiam-se nesta viga no nó 3", hangers[0].Notes.Single(n => n.Id == "ARMADURA_SUSPENSAO").Message);
-        Assert.Contains("Rd = 35,0 kN", hangers[0].Notes.Single(n => n.Id == "ARMADURA_SUSPENSAO").Message);
-        Assert.Contains("0,80 cm²", hangers[0].Notes.Single(n => n.Id == "ARMADURA_SUSPENSAO").Message);
+        var hangers = Hangers(checks);
+        Assert.Equal([1, 2], hangers.Select(x => x.Member));
+        Assert.All(hangers, x =>
+        {
+            Assert.Equal(35, Value(x.Check, "Rd"), 1);
+            Assert.Equal(0.80, Value(x.Check, "As,susp"), 2);
+            Assert.InRange(x.Check.Utilization, 0, 1);
+        });
     }
 }

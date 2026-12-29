@@ -449,6 +449,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Detalhe das barras da escada (29/12): corte longitudinal, tabela e consumo na aba Escadas da janela Concreto, e a tabela no memorial (`StairDetail`, `StairSectionView`)
 - [x] Ancoragem da escada nas vigas de apoio (ℓb,mín exigido também com gancho, decisão do João), espera na viga de baixo e escada no quantitativo do concreto (29/12)
 - [x] Aviso de Blondel na escada, com a sugestão que atende (29/12, pedido do João; `StairStep`)
+- [x] Suspensão no apoio de viga em viga e tirante da viga-parede nas barras, com os exemplos de Wight e MacGregor do modelo às barras (29/12, `MacGregorTests`); falta a viga-parede contínua (exemplo 17-3)
 - [x] Pilar por prumada (28/12, pedido do João): janela Concreto dividida por tipo de peça (Pilares, Vigas, Lajes, Escadas, Muros, Reservatórios) e vista Prumada em Pilares, com os lances da fundação ao topo, as barras no lugar que vão para o Revit, As necessária e adotada, resistência usada, envoltória pequena, o que manda em cada lance e o que muda na emenda (`ConcreteMemberDesigner.DetailStack`)
 - [x] IFC físico completo (frente Formato, 22/12): ligações (chapas, parafusos, chumbadores, soldas e cortes das barras), nervuras, capitéis, rebaixos e estacas; galpão com 60 ligações em 1,7 MB e 0,3 s
 - [x] Formato 39 (frente Formato, 22/12, ADR 0263): efeito construtivo gravado em `analysis.constructionSequence`
