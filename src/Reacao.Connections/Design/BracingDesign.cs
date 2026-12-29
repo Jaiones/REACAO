@@ -1276,7 +1276,7 @@ public static class BracingDesign
 
         // Maior compressão nos dois lados do banzo (as barras do nó com a seção do banzo), com o momento dele (σ = N/A + M/W).
         var chordCompression = ChordCompression(model, forces, chord, c.Node, cs, BracingTemplates.Kink);
-        var webs = braces.Select(b => (Brace: b, F: GoverningAxial(forces, b.Brace, c.Node))).ToList();
+        var webs = braces.Select(b => (Brace: b, F: MinimumForce.Axial(model, forces, b.Brace, c.Node))).ToList();
         var name = webs.OrderByDescending(x => Math.Max(x.F.Tension, x.F.Compression)).First().F.Combination;
         var group = braces.Select(b => b.Brace).ToList();
         (double Angle, double Lean) Foot(Member b) => BracingTemplates.Foot(model, b, chord, c.Node);
@@ -1995,7 +1995,7 @@ public static class BracingDesign
                 var (name, moment, cd) = FlyBraceDesign.Hogging(model, forces, fly.Rafter, c.Node);
                 return (name.Length > 0 ? name : null, FlyBraceDesign.Check(fly.Layout, fly.Length, fly.Reach, fly.H0, moment, fly.Rafter.Length,
                     fly.Purlins.Select(p => PurlinDesign.Section(p)?.Thickness ?? ConnectionChecks.Dimension(p, "tw") ?? 0.002).Min(), fly.Purlins[0].Material, c.Id,
-                    fly.Purlins.Select(p => PurlinDesign.Section(p)?.Depth).Min(), cd), null);
+                    fly.Purlins.Select(p => PurlinDesign.Section(p)?.Depth).Min(), cd, PurlinTemplates.FlyFinEdge(fly.Rafter)), null);
             }
 
             if (BracingTemplates.ReadIStub(model, c) is { } stub)
@@ -2057,7 +2057,7 @@ public static class BracingDesign
                 var axis = BracingTemplates.Direction(uj.Chord, c.Node);
                 var webs = uj.Webs.Select(x =>
                 {
-                    var (name, tension, compression) = GoverningAxial(forces, x.Brace, c.Node);
+                    var (name, tension, compression) = MinimumForce.Axial(model, forces, x.Brace, c.Node);
                     var cos = Reacao.Core.Model.Vector3.Dot(BracingTemplates.Direction(x.Brace, c.Node), axis);
                     var (e, w) = BracingTemplates.ChannelEccentricity(model, c, x.Brace) ?? (0, 0);
                     return (Name: name, F: new ChannelWebForce(x.Brace.Id, Section(x.Brace)!, x.Brace.Material, Math.Sqrt(Math.Max(0, 1 - cos * cos)), x.Web, tension, compression, e, w));

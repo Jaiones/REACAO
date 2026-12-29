@@ -2058,7 +2058,7 @@ public static partial class BracingTemplates
                     && here.Count(m => m.Id != flyOn.Id && m.Section.Name == flyOn.Section.Name && Vector3.Dot(Direction(m, node.Id), Direction(flyOn, node.Id)) < -0.9) == 1
                     && PurlinTemplates.FlyGeometry(flyOn).Geometry is { } fly && FlyBraceDesign.Hogging(model, forces, flyOn, node.Id) is { Moment: < 0 } hog)
                 {
-                    var flyLayout = FlyBraceDesign.Size(fly.Reach * Math.Sqrt(2), fly.Reach, PurlinTemplates.FlyGeometry(flyOn).H0, hog.Moment, flyOn.Length, ps.Thickness, purlins[0].Material, ps.Depth, hog.Cd);
+                    var flyLayout = FlyBraceDesign.Size(fly.Reach * Math.Sqrt(2), fly.Reach, PurlinTemplates.FlyGeometry(flyOn).H0, hog.Moment, flyOn.Length, ps.Thickness, purlins[0].Material, ps.Depth, hog.Cd, PurlinTemplates.FlyFinEdge(flyOn));
                     created.Add(PurlinTemplates.FlyBrace(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), flyLayout));
                     keys[next++] = $"maofrancesa|{flyOn.Section.Name}|{purlins.Count}|{flyLayout}";
                 }
@@ -2237,7 +2237,7 @@ public static partial class BracingTemplates
                     var legs = g.Select(w =>
                     {
                         var ws = BracingDesign.Section(w)!;
-                        var (_, tension, compression) = forces is null ? ("", 0.0, 0.0) : BracingDesign.GoverningAxial(forces, w, node.Id);
+                        var (_, tension, compression) = forces is null ? ("", 0.0, 0.0) : MinimumForce.Axial(model, forces, w, node.Id);
                         return (w.Id, TubeJointDesign.WeldLeg(FootWeld(ws, Foot(model, w, pair.A, node.Id).Angle), ws.Thickness, Math.Max(tension, compression)));
                     }).ToList();
                     // A emenda do banzo vai com o primeiro grupo de diagonais do nó.
@@ -2286,7 +2286,7 @@ public static partial class BracingTemplates
                         var legs = g.Select(w =>
                         {
                             var ws = BracingDesign.Section(w)!;
-                            var (_, tension, compression) = forces is null ? ("", 0.0, 0.0) : BracingDesign.GoverningAxial(forces, w, node.Id);
+                            var (_, tension, compression) = forces is null ? ("", 0.0, 0.0) : MinimumForce.Axial(model, forces, w, node.Id);
                             return (w.Id, TubeJointDesign.WeldLeg(FootWeld(ws, Angle(w, chordEnd, node.Id)), ws.Thickness, Math.Max(tension, compression)));
                         }).ToList();
                         // A diagonal assenta toda na parede: o banzo passa do nó meia largura do pé dela mais o raio dele.

@@ -186,8 +186,8 @@ public class ConnectionChecksTests
     }
 
     /// <summary>
-    /// 6.1.5.2 na diagonal: a cartela gerada para 20 kN é a gerada para 45 kN e atende. A mão-francesa (outra ponta na terça)
-    /// segue com a força da análise e só avisa.
+    /// 6.1.5.2 na diagonal: a cartela gerada para 20 kN é a gerada para 45 kN e atende. O aviso cita o item
+    /// da norma e não muda o veredito.
     /// </summary>
     [Fact]
     public void Diagonal_com_forca_pequena_se_dimensiona_para_45_kN()
@@ -201,18 +201,11 @@ public class ConnectionChecksTests
             return (model, Assert.Single(ConnectionChecks.Run(model, forces)).Trail!);
         }
 
-        var (small, trail) = Made(20);
+        var (_, trail) = Made(20);
         Assert.True(trail.Verdict!.Ok);
         Assert.True(Noted(trail));
         Assert.Equal(Use(Made(45).Trail), Use(trail), 1e-9);
-
-        var brace = small.GetMember(3);
-        var far = brace.Start.Id == small.Connections[0].Node ? brace.End : brace.Start;
-        small.AddMember(new Member(9, far, small.AddNode(9, far.X, far.Y + 5, far.Z), brace.Section, brace.Material) { Design = new MemberDesign { Role = MemberRole.Purlin } });
-        small.ReplaceMember(new Member(3, brace.Start, brace.End, brace.Section, brace.Material) { Design = new MemberDesign { Role = MemberRole.Brace } });
-        var fly = Assert.Single(ConnectionChecks.Run(small, new End(3, 20, 0))).Trail!;
-        Assert.True(Use(fly) < Use(trail));
-        Assert.Contains(fly.All(), x => x.Id == "ligacao.forca-minima.3" && x.Comment!.Contains("sem a mínima", StringComparison.Ordinal));
+        Assert.Contains(trail.All(), x => x.Id == "ligacao.forca-minima.3.aviso" && x.Verdict is null && x.Comment!.Contains("6.1.5.2", StringComparison.Ordinal));
     }
 
     private sealed class Small(double n, double flat) : IDesignForces

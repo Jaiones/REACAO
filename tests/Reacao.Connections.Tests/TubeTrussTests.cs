@@ -440,7 +440,8 @@ public class TubeTrussTests
         var r = Assert.Single(ConnectionChecks.Run(model, forces));
         Assert.Equal(result.Utilization, r.Trail!.Verdict!.Utilization, 12);
         Assert.Contains("banzo Tubo 100 x 100 x 4,25", r.Trail.All().Single(x => x.Title == "Saída proposta").Comment, StringComparison.Ordinal);
-        Assert.Empty(TubeJoints.Check(model, new Axial(m => m switch { 3 => 20, 4 => -20, _ => -40 }), remedies: true).SelectMany(x => x.Remedies));
+        var (thicker, same) = KNode("Tubo 100 x 100 x 4,25", "Tubo 50 x 50 x 3,00", 50);
+        Assert.Empty(TubeJoints.Check(thicker, same, remedies: true).SelectMany(x => x.Remedies));
     }
 
     internal sealed class Axial(Func<int, double> n) : IDesignForces

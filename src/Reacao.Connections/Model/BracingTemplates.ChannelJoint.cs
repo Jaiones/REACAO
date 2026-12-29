@@ -390,7 +390,7 @@ public static partial class BracingTemplates
                 continue;
             }
 
-            var weights = forces is null ? null : webs.ToDictionary(w => w.Id, w => BracingDesign.GoverningAxial(forces, w, node) is var g ? Math.Max(g.Tension, g.Compression) : 0);
+            var weights = forces is null ? null : webs.ToDictionary(w => w.Id, w => MinimumForce.Axial(model, forces, w, node) is var g ? Math.Max(g.Tension, g.Compression) : 0);
             var feet = ChannelFootprints(model, a, node, webs, weights);
             var cs = BracingDesign.Section(a)!;
             var list = feet.Select(f => new ChannelWeb(f.Brace.Id, f.Length, ChannelLeg(cs.Thickness, BracingDesign.Section(f.Brace)!.Thickness))).ToList();

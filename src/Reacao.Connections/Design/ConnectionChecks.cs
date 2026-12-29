@@ -544,8 +544,8 @@ public static class ConnectionChecks
     /// <summary>Registra na trilha a barra cuja força subiu a 45 kN (<see cref="MinimumForce"/>).</summary>
     private static void NoteMinimumForce(StructuralModel model, IDesignForces forces, ConnectionCheckResult r)
     {
-        // Base, terça, corrente e malha seguem com a força da análise. No nó soldado barra com barra e na mão-francesa, só o aviso.
-        if (r.Trail is not { Id: var kind } trail || !MinimumKinds.Contains(kind) && !DirectNodes.Contains(kind))
+        // Base, terça, corrente e malha seguem com a força da análise.
+        if (r.Trail is not { Id: var kind } trail || !MinimumKinds.Contains(kind))
         {
             return;
         }
@@ -572,11 +572,7 @@ public static class ConnectionChecks
 
             if (MinimumForce.Scale(model, m, force) > 1)
             {
-                trail.Add(MinimumForce.Step(m, force, applied: !DirectNodes.Contains(kind)));
-            }
-            else if (MinimumForce.OnlyWarns(model, m, force))
-            {
-                trail.Add(MinimumForce.Step(m, force, applied: false));
+                trail.Add(MinimumForce.Step(m.Id, force));
             }
         }
     }
@@ -584,10 +580,8 @@ public static class ConnectionChecks
     private static readonly HashSet<string> MinimumKinds =
     [
         "ligacao.cantoneiras", "ligacao.chapa-cisalhamento", "ligacao.chapa-extremidade", "ligacao.emenda", "ligacao.contraventamento",
-        "ligacao.parafuso-tracao",
+        "ligacao.parafuso-tracao", "ligacao.no-u", "ligacao.no-tubo", "ligacao.no-tubo-ret",
     ];
-
-    private static readonly HashSet<string> DirectNodes = ["ligacao.no-u", "ligacao.no-tubo", "ligacao.no-tubo-ret"];
 
     /// <summary>
     /// Esforços que a verificação de registro não lê (força normal, cortante no plano das mesas, torção): acima de
