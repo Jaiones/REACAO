@@ -459,8 +459,8 @@ public sealed partial class ConcreteMemberDesigner
         return ids;
     }
 
-    // Seção circular: caixa quadrada com área πD²/4 (1 %); devolve D.
-    private static double? CircleOf(Member m) =>
+    /// <summary>Diâmetro da barra de seção circular (caixa quadrada com área πD²/4, 1 %); nulo nas outras.</summary>
+    public static double? CircleOf(Member m) =>
         m.Section.Bounds is { } r && r.YMax - r.YMin is var d && d > 0 && Math.Abs(r.ZMax - r.ZMin - d) <= 1e-3 * d
             && Math.Abs(m.Section.Area - Math.PI * d * d / 4) <= 0.01 * m.Section.Area ? d : null;
 

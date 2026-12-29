@@ -35,7 +35,7 @@ public static class FoundationChecks
     /// </summary>
     public static MemberCheckResult Check(StructuralModel model, Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loads,
         IReadOnlyList<(int A, int B, double Depth)>? overlaps = null) =>
-        WithOverlaps(f.Id, FoundationDesigner.Check(f, loads, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
+        WithOverlaps(f.Id, FoundationDesigner.Check(WithRound(f, model.Members), loads, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
             HasSeismic(model), f.Pedestal(model)), overlaps ?? Overlaps(model));
 
     // Duas fundações que se invadem em planta não podem ser construídas assim: as duas ficam não verificadas.
@@ -86,7 +86,7 @@ public static class FoundationChecks
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(f);
-        return FoundationDesigner.ResizePair(f, loads, XY(model), Criteria(model.DesignCriteria), HasSeismic(model), f.Pedestal(model), starters);
+        return FoundationDesigner.ResizePair(WithRound(f, model.Members), loads, XY(model), Criteria(model.DesignCriteria), HasSeismic(model), f.Pedestal(model), starters);
     }
 
     /// <summary>
@@ -105,7 +105,7 @@ public static class FoundationChecks
         var (criteria, seismic) = (Criteria(model.DesignCriteria), HasSeismic(model));
         // shortcut: a sapata fora do centro do pilar fica como está; mudar a base muda N·e, e o cálculo teria de ser refeito a cada medida.
         return model.Foundations.Where(f => f.SoilPressure is not null && (f.Kind is FoundationKind.EdgeFooting or FoundationKind.CombinedFooting || f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && !Reacao.Core.Preprocessing.AnalysisModel.IsOffCenter(f)))
-            .OrderBy(f => f.Id).Select(One).OfType<FootingResize>().ToList();
+            .OrderBy(f => f.Id).Select(f => One(WithRound(f, model.Members))).OfType<FootingResize>().ToList();
 
         FootingResize? One(Foundation f)
         {
@@ -138,6 +138,18 @@ public static class FoundationChecks
                 || FoundationDesigner.Check(f, loads, XY(model), criteria, seismic: seismic, pedestal: f.Pedestal(model)).Status == CheckStatus.Fails;
             return lacking || best.Ok && FoundationDesigner.Volume(best.After) < FoundationDesigner.Volume(f) - 1e-6 ? best with { Before = f } : null;
         }
+    }
+
+    /// <summary>
+    /// A fundação com os pilares circulares de concreto marcados (<see cref="FoundationColumn.Round"/>), pela seção da barra que chega no
+    /// nó. Com a fundação girada, as medidas gravadas eram as da caixa do círculo girada (até 1,41·D): voltam a D.
+    /// </summary>
+    public static Foundation WithRound(Foundation f, IEnumerable<Member> members)
+    {
+        var columns = f.Columns.Select(c => Math.Abs(c.Ap - c.Bp) < 1e-6 && members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && ConcreteMemberDesigner.IsConcrete(m.Material))
+            .Select(ConcreteMemberDesigner.CircleOf).FirstOrDefault(d => d > 0 && c.Ap >= d - 1e-6 && c.Ap <= Math.Sqrt(2) * d + 1e-6) is { } diameter
+                ? c with { Ap = diameter, Bp = diameter, Round = true } : c with { Round = false }).ToList();
+        return columns.SequenceEqual(f.Columns) ? f : f with { Columns = columns };
     }
 
     /// <summary>Critério do concreto do modelo (CAA do cobrimento); o padrão se não houver ou estiver inválido.</summary>

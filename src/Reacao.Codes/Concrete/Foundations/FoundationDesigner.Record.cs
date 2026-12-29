@@ -186,13 +186,15 @@ public static partial class FoundationDesigner
         var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
         var (oa, ob) = OffsetAxes(f);
         var loads = loadsAt(node);
+        var real = column;
+        column = Square(column, f.Kind);
         switch (f.Kind)
         {
             case FoundationKind.Footing:
-                if (Math.Abs(oa) + column.Ap / 2 > f.A / 2 + 1e-6 || Math.Abs(ob) + column.Bp / 2 > f.B / 2 + 1e-6)
+                if (Math.Abs(oa) + real.Ap / 2 > f.A / 2 + 1e-6 || Math.Abs(ob) + real.Bp / 2 > f.B / 2 + 1e-6)
                     return new(node, null, [], [new(CriteriaIssueKind.Error, "SAPATA_DESLOCADA", "O pilar sai da sapata isolada: diminua o deslocamento do centro ou aumente a sapata.")]);
                 var footing = Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value) { Weight = WeightOf(f) + Pedestal(loads), SoilFriction = f.SoilFriction, PlainConcreteAllowed = !seismic, Sloped = f.IsSloped, ColumnA = -oa, ColumnB = -ob,
-                    Ramp = (f.EdgeHeight ?? f.H, column.Ap + 2 * (f.TopMargin ?? DefaultTopMargin), column.Bp + 2 * (f.TopMargin ?? DefaultTopMargin)) }, loads);
+                    Faces = (real.Ap, real.Bp), Ramp = (f.EdgeHeight ?? f.H, real.Ap + 2 * (f.TopMargin ?? DefaultTopMargin), real.Bp + 2 * (f.TopMargin ?? DefaultTopMargin)) }, loads);
                 if (Math.Abs(oa) + Math.Abs(ob) <= 1e-6 || loads.Count == 0)
                     return footing;
                 // O que o pilar recebe: o momento no eixo dele é o do centro da sapata mais N·e.
@@ -389,7 +391,7 @@ public static partial class FoundationDesigner
         // ELU como viga invertida ao longo dos pilares (AssociatedFootings.CombinedUltimate), com a largura toda: flexão
         // nas duas faces (17.2.2), cortante com estribos pelo modelo I, dispensados até VRd1 só com a largura de 5d ou mais (19.4.1), bielas
         // junto a cada pilar (22.6.2.2, sem desconto da reação sob o pilar) e tirante transversal de cada pilar (22.6.3).
-        var other2 = f.Columns[1];
+        var other2 = Square(f.Columns[1], f.Kind);
         var (side2, across1, across2) = (alongA ? other2.Ap : other2.Bp, alongA ? column.Bp : column.Ap, alongA ? other2.Bp : other2.Ap);
         var ultimatePairs = loads.Where(l => l.Ultimate).Select(l => (L1: l, L2: loads2.FirstOrDefault(x => x.Ultimate && x.Combination == l.Combination)))
             .Where(p => p.L2 is not null && p.L1.N + p.L2!.N > 0).Select(p => (p.L1, L2: p.L2!)).ToList();
@@ -459,6 +461,12 @@ public static partial class FoundationDesigner
         CriteriaIssue[] Across() => f.H >= (width - AcrossSide(f, alongA)) / 3 - 1e-9 ? [] : [new(CriteriaIssueKind.Error, "SAPATA_FLEXIVEL",
             "Sapata flexível na direção transversal aos pilares (h < (b − b⊥)/3): o modelo de bielas não vale; aumente h (22.6.1).", Norm with { Item = "22.6.1" })];
     }
+
+    // Pilar circular como quadrado: na sapata, o de mesmo perímetro (πD/4), que é o que conta na tensão junto ao pilar e na
+    // punção; no bloco, o de mesma área (D·√π/2), a da biela junto ao pilar. O D × D gravado tem 27 % a mais dos dois.
+    private static FoundationColumn Square(FoundationColumn c, FoundationKind kind) => !c.Round ? c
+        : kind == FoundationKind.PileCap ? c with { Ap = c.Ap * Math.Sqrt(Math.PI) / 2, Bp = c.Bp * Math.Sqrt(Math.PI) / 2 }
+        : c with { Ap = c.Ap * Math.PI / 4, Bp = c.Bp * Math.PI / 4 };
 
     private static double AcrossSide(Foundation f, bool alongA) => f.Columns.Min(c => alongA ? c.Bp : c.Ap);
 

@@ -77,6 +77,8 @@ public static partial class PropertyEdits
     {
         if (column.Section.Bounds is not { } r)
             return null;
+        if (Codes.Concrete.ConcreteMemberDesigner.CircleOf(column) is { } diameter)
+            return (diameter, diameter);
         var axes = column.LocalAxes();
         var (ey, ez) = (new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]), new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]));
         var (ua, ub) = (new Vector3(Math.Cos(rotation), Math.Sin(rotation), 0), new Vector3(-Math.Sin(rotation), Math.Cos(rotation), 0));
