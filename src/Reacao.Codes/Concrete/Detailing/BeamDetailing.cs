@@ -3,7 +3,8 @@ using Reacao.Codes.Concrete.Beams;
 namespace Reacao.Codes.Concrete.Detailing;
 
 /// <summary>Ponto da envoltória de cálculo da viga: maior momento positivo (≥ 0), menor negativo (≤ 0) e maior |V|.</summary>
-public sealed record BeamEnvelopePoint(double X, double MPositive, double MNegative, double V);
+/// <param name="VPulled">Maior |V| com a seção toda tracionada, onde Vc = 0 (<see cref="BeamShear.FullTension"/>).</param>
+public sealed record BeamEnvelopePoint(double X, double MPositive, double MNegative, double V, double VPulled = 0);
 
 /// <summary>Barras longitudinais adotadas numa face: quantidade e diâmetro (m).</summary>
 public sealed record AdoptedBars(int Count, double Diameter)
@@ -117,7 +118,7 @@ public static class BeamDetailing
         var d = h - FaceEdge(bottom, b, cover, stirrups.Diameter, aggregate) - crossBottom;
         var z = 0.9 * d;
         var vMax = points.Max(p => Math.Abs(p.V));
-        var shear = BeamShear.Design(b, d, vMax, concrete, strutAngle);
+        var shear = BeamShear.Design(b, d, vMax, concrete, strutAngle, points.Max(p => p.VPulled));
 
         // 17.4.2.2-c ou 17.4.2.3-c com estribos verticais: entre 0,5d e d; d se |V| ≤ Vc.
         var shift = BeamShear.Shift(d, vMax, shear.Vc, thetaDeg: strutAngle ?? 45, modelI: strutAngle is null);
@@ -372,9 +373,11 @@ public static class BeamDetailing
         RectangularBeamFlexure.Design(b, h, d, dCompression, moment, concrete).As;
 
     /// <summary>Envoltória da viga a partir das estações de cada combinação última (My e Vz da convenção do núcleo).</summary>
-    public static IReadOnlyList<BeamEnvelopePoint> Envelope(IEnumerable<IReadOnlyList<Design.SectionForces>> combinations) =>
+    public static IReadOnlyList<BeamEnvelopePoint> Envelope(IEnumerable<IReadOnlyList<Design.SectionForces>> combinations,
+        Func<Design.SectionForces, bool>? pulled = null) =>
         combinations.SelectMany(c => c).GroupBy(f => Math.Round(f.X, 6))
-            .Select(g => new BeamEnvelopePoint(g.Key, Math.Max(0, g.Max(f => f.My)), Math.Min(0, g.Min(f => f.My)), g.Max(f => Math.Abs(f.Vz))))
+            .Select(g => new BeamEnvelopePoint(g.Key, Math.Max(0, g.Max(f => f.My)), Math.Min(0, g.Min(f => f.My)), g.Max(f => Math.Abs(f.Vz)),
+                g.Where(f => pulled?.Invoke(f) == true).Select(f => Math.Abs(f.Vz)).DefaultIfEmpty(0).Max()))
             .OrderBy(p => p.X).ToList();
 
     /// <summary>

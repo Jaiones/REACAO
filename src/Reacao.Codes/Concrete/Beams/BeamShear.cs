@@ -22,7 +22,8 @@ public sealed record BeamShearResult(double VRd2, double Vc, double AswPerS, dou
 /// Força cortante em viga de concreto armado pelos modelos de cálculo I e II da ABNT NBR 6118:2023 (17.4.2.2): bielas a 45°,
 /// Vc = Vc0 na flexão simples, estribos com fywd limitado a 435 MPa e taxa mínima 0,2·fct,m/fywk (17.4.1.1.1).
 /// Unidades kN e m. Modelo II e decalagem aℓ também.
-/// shortcut: só flexão simples (sem flexo-tração nem flexo-compressão); os outros casos entram com os pilares (C3).
+/// Seção toda tracionada (<see cref="FullTension"/>): Vc = 0. shortcut: na flexo-compressão Vc fica em Vc0, sem o acréscimo que a
+/// norma permite (a favor da segurança); somar quando os estribos dos pilares pesarem.
 /// </summary>
 public static class BeamShear
 {
@@ -44,8 +45,25 @@ public static class BeamShear
         ModelII(bw, d, vsd, concrete, thetaDeg, fywk, alphaDeg, situation, constantVc: false);
 
     /// <summary>Modelo do critério da viga: o II com a biela em <paramref name="strutAngle"/> graus, ou o I quando nulo.</summary>
-    public static BeamShearResult Design(double bw, double d, double vsd, ConcreteDesignParameters concrete, double? strutAngle) =>
-        strutAngle is { } theta ? ModelII(bw, d, vsd, concrete, theta) : ModelI(bw, d, vsd, concrete);
+    /// <param name="pulled">Maior cortante nas seções todas tracionadas, onde Vc = 0 (17.4.2.2 b); a armadura cobre os dois casos.</param>
+    public static BeamShearResult Design(double bw, double d, double vsd, ConcreteDesignParameters concrete, double? strutAngle, double pulled = 0)
+    {
+        var r = strutAngle is { } theta ? ModelII(bw, d, vsd, concrete, theta) : ModelI(bw, d, vsd, concrete);
+        // A treliça sozinha, com fywd do CA-50.
+        var cot = 1 / Math.Tan((strutAngle ?? 45) * Math.PI / 180);
+        var required = Math.Max(r.Required, pulled / (0.9 * d * 435_000 * cot));
+        return r with { Required = required, AswPerS = Math.Max(required, r.AswPerSMin) };
+    }
+
+    /// <summary>
+    /// Peça tracionada com a linha neutra fora da seção (17.4.2.2 b): tração que passa entre as armaduras das duas faces, em
+    /// seção que fissura (tensão na borda, no estádio I, acima de fctd). Sem fissura Vc continua valendo: uma tração de
+    /// poucos kN onde o momento se anula não muda os estribos.
+    /// </summary>
+    /// <param name="n">Normal, tração positiva.</param>
+    /// <param name="lever">Do meio da altura ao centro das barras da face, h/2 menos a distância delas à borda.</param>
+    public static bool FullTension(double n, double m, double b, double h, double lever, ConcreteDesignParameters concrete) =>
+        n > 0 && Math.Abs(m) < n * lever && n / (b * h) + 6 * Math.Abs(m) / (b * h * h) > 0.7 * concrete.Fctm / concrete.GammaC;
 
     /// <summary>
     /// Decalagem do diagrama de força no banzo tracionado, aℓ (17.4.2.2 c no modelo I, 17.4.2.3 c no modelo II):

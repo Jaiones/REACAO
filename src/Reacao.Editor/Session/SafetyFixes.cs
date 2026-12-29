@@ -186,6 +186,10 @@ public static class SafetyFixes
             .Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes nervuradas, treliçadas e de vigota contínua: verifique de novo e refaça as barras (nas nervuras em uma direção a cortante saía cerca de um terço menor, sem a parte da capa; a malha da mesa ficava abaixo de 0,9 cm²/m; com entre-eixo acima de 65 cm a mesa não era verificada; e barras de baixo podiam sair sobrepostas em nervura estreita)"),
         new(1625, 61, ShortBeams, "vigas-parede de concreto (vão menor que duas ou três vezes a altura): verifique de novo e refaça as barras (as barras automáticas eram as de viga esbelta, até uns 20 % menos aço que o tirante da verificação, e a armadura gravada não era comparada com ele; agora o tirante vai inteiro aos apoios, com a malha das duas faces, e a viga-parede contínua, que o programa não calcula, sai sem barras)"),
         new(1625, 61, BeamsMeetingOffColumns, "vigas de concreto que apoiam outras vigas fora dos pilares: verifique de novo e refaça as barras (os estribos automáticos não incluíam a suspensão, só avisada em nota, e com estribos gravados o aço da torção contava como sobra para ela; agora os estribos junto do apoio já saem com ela)"),
+        new(1626, 61, m => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column).Select(x => new EntityRef(EntityKind.Member, x.Id)), "pilares retangulares de concreto: verifique de novo e refaça as barras onde os estribos mudarem (os estribos automáticos saíam só da bitola das barras e da torção: a armadura da cortante, e a mínima da seção que fissura, apareciam na verificação e não chegavam às barras)"),
+        new(1626, 61, m => m.Members.Where(x => IsConcrete(x.Material)).Select(x => new EntityRef(EntityKind.Member, x.Id)), "vigas e pilares de concreto com tração (tirantes, vigas presas a lajes ou a pórticos com vento): verifique de novo e refaça as barras onde os estribos mudarem (na seção toda tracionada a norma não conta a parcela Vc do concreto, e ela era somada: faltava estribo)"),
+        new(1626, 61, ContinuousConcreteBeams, "vigas contínuas de concreto com sobrecarga maior que a carga permanente, ou acima de 5 kN/m²: alterne a sobrecarga entre os vãos (o programa a punha em todos ao mesmo tempo, sem avisar, e o momento positivo do vão podia sair menor)"),
+        new(1626, 61, m => m.Members.Where(x => IsConcrete(x.Material) && x.Section.Name.Contains("mesa", StringComparison.Ordinal)).Select(x => new EntityRef(EntityKind.Member, x.Id)), "vigas T e L de concreto: verifique de novo (a ligação entre a mesa e a alma, 18.3.7, não era verificada: bielas na mesa e armadura transversal, pelo menos 1,5 cm²/m)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
@@ -227,6 +231,16 @@ public static class SafetyFixes
             g.Where(x => IsConcrete(x.Material) && g.Any(o => o.Id != x.Id && IsConcrete(o.Material)
                 && Math.Abs(Vector3.Dot((o.EndPoint - o.StartPoint).Normalized(), (x.EndPoint - x.StartPoint).Normalized())) > 1 - 1e-6)))
             .Select(x => x.Id).Distinct().Select(id => new EntityRef(EntityKind.Member, id));
+    }
+
+    // Viga de concreto que segue alinhada noutra depois do nó.
+    private static IEnumerable<EntityRef> ContinuousConcreteBeams(StructuralModel m)
+    {
+        var beams = m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role != MemberRole.Column).ToList();
+        var at = beams.SelectMany(x => new[] { x.Start.Id, x.End.Id }.Select(n => (Node: n, Member: x))).ToLookup(p => p.Node, p => p.Member);
+        static Vector3 Dir(Member x) => (x.EndPoint - x.StartPoint).Normalized();
+        return beams.Where(x => new[] { x.Start.Id, x.End.Id }.Any(n => at[n].Any(o => o.Id != x.Id && Math.Abs(Vector3.Dot(Dir(o), Dir(x))) > 1 - 1e-6)))
+            .Select(x => new EntityRef(EntityKind.Member, x.Id));
     }
 
     // Viga de concreto (não vertical) com pilar de concreto num nó das pontas, e pilar do último lance sob ela.

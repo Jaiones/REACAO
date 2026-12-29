@@ -132,6 +132,10 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 118. #1623: Lajes nervuradas, treliçadas e de vigota contínua: verifique de novo e refaça as barras (nas nervuras em uma direção a cortante saía cerca de um terço menor, sem a parte da capa; a malha da mesa ficava abaixo de 0,9 cm²/m; com entre-eixo acima de 65 cm a mesa não era verificada; e barras de baixo podiam sair sobrepostas em nervura estreita).
 119. #1625: Vigas-parede de concreto (vão menor que duas ou três vezes a altura): verifique de novo e refaça as barras (as barras automáticas eram as de viga esbelta, até uns 20 % menos aço que o tirante da verificação, e a armadura gravada não era comparada com ele; agora o tirante vai inteiro aos apoios, com a malha das duas faces, e a viga-parede contínua, que o programa não calcula, sai sem barras).
 120. #1625: Vigas de concreto que apoiam outras vigas fora dos pilares: verifique de novo e refaça as barras (os estribos automáticos não incluíam a suspensão, só avisada em nota, e com estribos gravados o aço da torção contava como sobra para ela; agora os estribos junto do apoio já saem com ela).
+121. #1626: Pilares retangulares de concreto: verifique de novo e refaça as barras onde os estribos mudarem (os estribos automáticos saíam só da bitola das barras e da torção: a armadura da cortante, e a mínima da seção que fissura, apareciam na verificação e não chegavam às barras).
+122. #1626: Vigas e pilares de concreto com tração (tirantes, vigas presas a lajes ou a pórticos com vento): verifique de novo e refaça as barras onde os estribos mudarem (na seção toda tracionada a norma não conta a parcela Vc do concreto, e ela era somada: faltava estribo).
+123. #1626: Vigas contínuas de concreto com sobrecarga maior que a carga permanente, ou acima de 5 kN/m²: alterne a sobrecarga entre os vãos (o programa a punha em todos ao mesmo tempo, sem avisar, e o momento positivo do vão podia sair menor).
+124. #1626: Vigas T e L de concreto: verifique de novo (a ligação entre a mesa e a alma, 18.3.7, não era verificada: bielas na mesa e armadura transversal, pelo menos 1,5 cm²/m).
 
 ### Aço e estabilidade (v0.4)
 
