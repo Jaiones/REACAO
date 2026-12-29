@@ -103,7 +103,10 @@ public sealed record RibbedSlabRow(int Plate, string Name, SlabType Type, int Ri
     double MdNegative, double AsNegative, double Vd, double ShearUtilization, double? AswPerS, bool GeometryOk, bool FlexureOk, string? Error,
     double SolidMd = 0, double SolidVd = 0, double SolidAs = 0, double SolidAsBottom = 0)
 {
-    public bool Ok => Error is null && GeometryOk && FlexureOk && ShearUtilization <= 1 && Service is not { Error: null, Ok: false };
+    public bool Ok => Error is null && GeometryOk && FlexureOk && ShearUtilization <= 1 && Flange is not { Ok: false } && Service is not { Error: null, Ok: false };
+
+    /// <summary>Flexão da mesa entre as nervuras (kN·m/m e m²/m), com entre-eixo acima de 65 cm (13.2.4.2); nulo até ali.</summary>
+    public (double Md, double As, bool Ok)? Flange { get; init; }
 
     /// <summary>
     /// Nervurada em duas direções: a nervura de cada uma, x a das nervuras (<see cref="SlabSystem.Direction"/>) e y a outra; os
@@ -366,7 +369,7 @@ public static partial class SlabChecks
             if (row.Error is not null)
                 return row;
             var service = RibbedServiceOf(document, set, p, row, ribs.GetValueOrDefault(p.Id), ribModel, topping, beams);
-            return row with { Service = service, Pending = RibbedPending(p, service) };
+            return row with { Service = service, Pending = RibbedPending(document, p, row, service) };
         }).ToList();
     }
 
@@ -375,13 +378,22 @@ public static partial class SlabChecks
         + "biapoiada, e o negativo pedido não existe na vigota pré-moldada. Para a armadura da vigota, calcule a laje com as vigotas biapoiadas "
         + "ou confira o positivo à mão (pℓ²/8) e detalhe o negativo na capa.";
 
+    /// <summary>Texto da pendência das barras de baixo que não cabem na nervura.</summary>
+    internal const string RibBarsText = "As barras de baixo não cabem na largura da nervura com o cobrimento e o espaço livre de 18.3.2.2: alargue a nervura ou aumente a altura da laje.";
+
     /// <summary>Texto da pendência de flecha e fissuras da nervurada.</summary>
     internal const string RibbedServiceText = "A flecha (17.3.2) e a abertura de fissuras (17.3.3) da laje nervurada não foram verificadas: confira à mão.";
 
     // Vigota contínua (sem PinnedRibs, formato 54): a positiva é a da nervura engastada e o negativo não existe na vigota.
     // Flecha e fissuras calculadas (com ou sem passar) tiram a NERVURADA_SEM_ELS; ela fica só quando a conta não saiu.
-    private static IReadOnlyList<(string Code, string Message)> RibbedPending(Plate plate, SlabServiceRow service) =>
-        [.. plate.System is { Type: SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: false } ? [("VIGOTA_ENGASTADA", FixedJoistText)] : Array.Empty<(string, string)>(),
+    private static IReadOnlyList<(string Code, string Message)> RibbedPending(StructuralModel document, Plate plate, RibbedSlabRow row, SlabServiceRow service) =>
+        [.. plate.System is { Type: SlabType.Ribbed } && (row.Ways is var (x, y) ? new[] { x.AsPositive, y.AsPositive } : [row.AsPositive]).Any(a => !ConcreteMemberDesigner.RibBars(document, plate, a).Fits)
+                ? [("NERVURA_BARRAS", RibBarsText)] : Array.Empty<(string, string)>(),
+            .. plate.System is { Type: SlabType.Ribbed } && row.AswPerS is { } asw
+                ? [("NERVURA_ESTRIBOS", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"Com este entre-eixo as nervuras são vigas no cortante (13.2.4.2) e pedem estribos de {asw * 1e4:0.00} cm²/m por nervura, que ainda não entram na lista de barras nem no Revit: detalhe à mão."))] : Array.Empty<(string, string)>(),
+            .. row.Flange is not null && document.LoadCases.Any(c => c.PlateLineLoads.Any(l => l.Plate == plate.Id))
+                ? [("MESA_CARGA_LINEAR", "A flexão da mesa entre as nervuras (13.2.4.2) foi verificada só com as cargas por área: confira à mão a mesa sob as paredes lançadas na laje.")] : Array.Empty<(string, string)>(),
+            .. plate.System is { Type: SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: false } ? [("VIGOTA_ENGASTADA", FixedJoistText)] : Array.Empty<(string, string)>(),
             .. service.Error is { } e ? [("NERVURADA_SEM_ELS", $"{RibbedServiceText} {e}")] : Array.Empty<(string, string)>()];
 
     /// <summary>Por que a nervurada bidirecional com triângulos na malha fica sem verificação.</summary>
@@ -429,11 +441,21 @@ public static partial class SlabChecks
         var count = ribIds?.Count ?? 0;
         if (count > 0)
         {
+            Dictionary<(string Combination, int Rib), List<(double At, double V)>>? shared = null;
+            try
+            {
+                shared = sys.PinnedRibs ? null : ToppingShear(set, plate, ribIds!, ultimate, s);
+            }
+            catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
+            {
+                return Fail("Sem os esforços das nervuras ou da capa no cálculo: laje não verificada.");
+            }
+
             foreach (var rib in ribIds!.AsParallel().Select(id =>
                      {
                          var (pos, neg, shear) = (0.0, 0.0, 0.0);
-                         foreach (var f in ultimate.SelectMany(c => forces.Stations(id, c)))
-                             (pos, neg, shear) = (Math.Max(pos, topping * f.My), Math.Min(neg, topping * f.My), Math.Max(shear, topping * Math.Abs(f.Vz)));
+                         foreach (var (f, q) in ultimate.SelectMany(c => forces.Stations(id, c).Select(f => (f, At(shared?.GetValueOrDefault((c, id)), f.X)))))
+                             (pos, neg, shear) = (Math.Max(pos, topping * f.My), Math.Min(neg, topping * f.My), Math.Max(shear, Math.Abs(f.Vz + q)));
                          return (Pos: pos, Neg: neg, Shear: shear);
                      }))
                 (mPos, mNeg, v) = (Math.Max(mPos, rib.Pos), Math.Min(mNeg, rib.Neg), Math.Max(v, rib.Shear));
@@ -587,8 +609,42 @@ public static partial class SlabChecks
         return new RibbedSlabRow(plate.Id, name, sys.Type, count, d, Math.Max(mPos, yPos),
             Math.Max(x.Steel.AsPositive, y.Steel?.AsPositive ?? 0), Math.Min(mNeg, yNeg), Math.Max(x.Steel.AsNegative, y.Steel?.AsNegative ?? 0),
             Math.Max(v, vy), shear, aswPerS, SlabTypeDesign.Geometry(sys).Ok, solidOk && x.Ok && (count > 0 || y.Ok), null,
-            solidM, solidV, solidAs, solidAsBottom) { Ways = count == 0 ? (x.Steel, y.Steel!) : null };
+            solidM, solidV, solidAs, solidAsBottom) { Ways = count == 0 ? (x.Steel, y.Steel!) : null, Flange = ConcreteMemberDesigner.RibbedFlange(document, plate) };
     }
+
+    // Cortante que a capa em casca leva ao longo de cada nervura (distância do começo e média das cascas pela largura que têm dentro do entre-eixo, vezes ele,
+    // com o sinal de Vz da barra), por combinação. A capa é bem mais rígida ao cortante que à flexão: com o fator das inércias (WithTopping) a nervura ficava
+    // com 2/3 da cortante do equilíbrio (Bocchi Júnior, 1995, exemplo 4: 4,7 contra 7,3 kN).
+    private static Dictionary<(string Combination, int Rib), List<(double At, double V)>> ToppingShear(ResultSet set, Plate plate, IReadOnlyList<int> ribIds,
+        IReadOnlyList<string> ultimate, double spacing)
+    {
+        var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
+        var shells = set.Plumb!.Shells.Where(x => x.Id > first && x.Id <= first + AnalysisModel.PlateShellBlock).Select(x => (Shell: x, x.LocalAxes().Center)).ToList();
+        // Só pela linha da nervura: a barra do modelo pode ser o primeiro trecho dela, e Stations percorre todos.
+        var ribs = ribIds.Select(set.Plumb.GetMember).Select(m =>
+        {
+            var axis = (m.EndPoint - m.StartPoint).Normalized();
+            var z = m.LocalAxes();
+            var up = new Vector3(z[2, 0], z[2, 1], z[2, 2]);
+            return (m.Id, Axis: axis, Up: up, Rows: shells.Select(x => (x.Shell, At: Vector3.Dot(x.Center - m.StartPoint, axis), Width: Inside(x.Shell, m.StartPoint, Vector3.Cross(up, axis))))
+                .Where(x => x.At > 0 && x.Width > 1e-6).GroupBy(x => Math.Round(x.At, 3)).Select(g => (At: g.Key, Shells: g.ToList())).ToList());
+        }).ToList();
+        if (ribs.Any(r => r.Rows.Count == 0))
+            throw new KeyNotFoundException("Nervura sem a capa em casca.");
+        return set.States.Where(x => x.State is not null && ultimate.Contains(x.Name)).DistinctBy(x => x.Name)
+            .SelectMany(st => ribs.Select(r => (Key: (st.Name, r.Id), Rows: r.Rows.Select(row => (row.At, -spacing * row.Shells.Sum(x => x.Width * Along(st.State!.Shell(x.Shell.Id), x.Shell, r.Axis).Qx * Math.Sign(Vector3.Dot(x.Shell.LocalAxes().Z, r.Up))) / row.Shells.Sum(x => x.Width))).ToList())))
+            .ToDictionary(x => x.Key, x => x.Rows);
+
+        // Largura da casca dentro do entre-eixo da nervura.
+        double Inside(ShellElement shell, Vector3 start, Vector3 side)
+        {
+            var off = shell.Nodes.Select(n => Vector3.Dot(new Vector3(n.X, n.Y, n.Z) - start, side)).ToList();
+            return Math.Min(off.Max(), spacing / 2) - Math.Max(off.Min(), -spacing / 2);
+        }
+    }
+
+    // A da capa na faixa mais perto da seção; no meio de duas (o nó sobre a viga), a maior em módulo.
+    private static double At(List<(double At, double V)>? rows, double x) => rows is null ? 0 : rows.Min(r => Math.Abs(r.At - x)) is var near ? rows.Where(r => Math.Abs(r.At - x) <= near + 1e-3).MaxBy(r => Math.Abs(r.V)).V : 0;
 
     // Borda da laje sobre um pilar de borda numa região maciça: a folga da barra (Room), a direção dela e quanto de cada casca
     // encosta na borda dentro da faixa do pilar (Overlap, m).

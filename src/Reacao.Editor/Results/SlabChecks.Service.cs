@@ -235,8 +235,9 @@ public static partial class SlabChecks
 
     /// <summary>
     /// Para cada nó da laje fora das vigas, a viga mais próxima de cada lado, primeiro na direção do vão (<paramref name="along"/>, ou a
-    /// do menor lado) e, sem viga ali, na outra. O vão é a distância entre elas, sem passar do da laje. Nulo quando algum nó não tem
-    /// viga dos dois lados em nenhuma direção (borda livre, laje sobre pilar ou parede): vale só a flecha até os pilares.
+    /// do menor lado) e, sem viga ali, na outra. O vão é a distância entre elas, sem passar do da laje. Balanço além da última viga de
+    /// uma laje que segue sobre outra: a flecha contra a viga e, por vão, o dobro do balanço (Tabela 13.3). Nulo quando algum nó
+    /// não tem nenhum dos dois (borda livre, laje sobre pilar ou parede): vale só a flecha até os pilares.
     /// </summary>
     private static List<BeamChord>? BeamChords(StructuralModel document, Plate plate, IReadOnlyList<Node> nodes, double lx, Vector3? along)
     {
@@ -251,18 +252,20 @@ public static partial class SlabChecks
         var on = beams.SelectMany(b => b.Nodes).Select(x => x.Node.Id).ToHashSet();
         var x = plate.Outline.Max(p => p.X) - plate.Outline.Min(p => p.X) <= plate.Outline.Max(p => p.Y) - plate.Outline.Min(p => p.Y);
         var first = along is { } d ? new Vector3(d.X, d.Y, 0).Normalized() : x ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
+        var second = new Vector3(-first.Y, first.X, 0);
         var list = new List<BeamChord>();
         foreach (var n in nodes.Where(n => !on.Contains(n.Id)))
         {
-            if ((Chord(n, first) ?? Chord(n, new Vector3(-first.Y, first.X, 0))) is not { } chord)
+            if ((Chord(n, first) ?? Chord(n, second) ?? Chord(n, first, true) ?? Chord(n, second, true)) is not { } chord)
                 return null;
             list.Add(chord);
         }
 
         return list;
 
-        BeamChord? Chord(Node n, Vector3 dir)
+        BeamChord? Chord(Node n, Vector3 dir, bool overhang = false)
         {
+            var (before, after) = (0, 0);
             (double Distance, (Node Node, double Weight)[] At)? left = null, right = null;
             foreach (var (a, ab, points) in beams)
             {
@@ -271,7 +274,10 @@ public static partial class SlabChecks
                     continue;
                 var (t, s) = (Cross(a - Plan(n), ab) / cross, Cross(a - Plan(n), dir) / cross);
                 var tol = 1e-3 / ab.Length;
-                if (s < points[0].T - tol || s > points[^1].T + tol || Math.Abs(t) >= (t < 0 ? left : right)?.Distance)
+                if (s < points[0].T - tol || s > points[^1].T + tol)
+                    continue;
+                _ = t < 0 ? before++ : after++;
+                if (Math.Abs(t) >= (t < 0 ? left : right)?.Distance)
                     continue;
                 var next = Math.Clamp(points.FindIndex(p => p.T >= s), 1, points.Count - 1);
                 var (p, q) = (points[next - 1], points[next]);
@@ -281,6 +287,14 @@ public static partial class SlabChecks
                     left = hit;
                 else
                     right = hit;
+            }
+
+            if (overhang && Math.Max(before, after) > 1 && (left is null ? right : right is null ? left : null) is { } last)
+            {
+                var at = Vector3.Dot(Plan(n), dir);
+                var edge = plate.Outline.Select(p => Vector3.Dot(p, dir)).ToList();
+                var tip = left is null ? at - edge.Min() : edge.Max() - at;
+                return new BeamChord(n, Math.Min(2 * (last.Distance + tip), lx), [.. last.At.Select(b => (b.Node, b.Weight))]);
             }
 
             if (left is not { } l || right is not { } r)
@@ -339,6 +353,12 @@ public static partial class SlabChecks
         double MaxPositive(string combination, Reacao.Solver.IResultState state, bool? alongX = null) => gridNodes.Count > 0
             ? ribIds!.SelectMany(id => forces.Stations(id, combination)).Select(f => topping * f.My).DefaultIfEmpty(0).Max()
             : shells.Select(x => Along(state.Shell(x.Id), x, ribs)).Select(f => (alongX switch { true => f.Mx, false => f.My, _ => Math.Max(f.Mx, f.My) }) * s).DefaultIfEmpty(0).Max();
+        // Maior negativo de uma nervura, em valor absoluto: na casca equivalente, na face dos apoios e fora das regiões maciças.
+        var solid = AnalysisRunner.SolidShellsOf(set.Plumb)?.GetValueOrDefault(plate.Id)?.ToHashSet() ?? [];
+        var toFace = gridNodes.Count > 0 ? [] : ToSupportFace(document, set.Plumb, plate, shells);
+        double MaxNegative(string combination, Reacao.Solver.IResultState state, bool alongX) => gridNodes.Count > 0
+            ? alongX ? ribIds!.SelectMany(id => forces.Stations(id, combination)).Select(f => -topping * f.My).DefaultIfEmpty(0).Max() : 0
+            : shells.Where(x => !solid.Contains(x.Id)).SelectMany(x => AtFaces(state.Shell(x.Id), x, toFace.GetValueOrDefault(x.Id), ribs)).Select(f => -(alongX ? f.Mx : f.My) * s).DefaultIfEmpty(0).Max();
         try
         {
             var concrete = new ConcreteDesignParameters(fck);
@@ -370,7 +390,7 @@ public static partial class SlabChecks
                 gridNodes.Count > 0 ? ribs : null);
 
             // Fissura na nervura: σs no estádio II com a mesa comprimida; Acr = bw × (h − d + 7,5φ), sem passar da metade da altura.
-            var (mf, wk, bar) = (0.0, 0.0, ConcreteMemberDesigner.RibBars(row.AsPositive).Phi);
+            var (mf, wk, bar) = (0.0, 0.0, ConcreteMemberDesigner.RibBars(document, plate, row.AsPositive).Phi);
             foreach (var (combination, fr) in frs)
             {
                 foreach (var (m, way) in new[] { (MaxPositive(combination.Name, fr, true), wayX), (MaxPositive(combination.Name, fr, false), wayY) })
@@ -379,11 +399,25 @@ public static partial class SlabChecks
                         continue;
                     var area = Math.Max(way.AsPositive, 1e-6);
                     // Com a bitola que a nervura recebe, e não a de referência.
-                    var phi = ConcreteMemberDesigner.RibBars(way.AsPositive).Phi;
+                    var phi = ConcreteMemberDesigner.RibBars(document, plate, way.AsPositive).Phi;
                     var acr = bw * Math.Min(h - way.D + 7.5 * phi, h / 2);
                     var w = BeamCracking.Width(phi, BeamCracking.SteelStress(s, way.D, area, m), area / acr, concrete).Wk;
                     if (w > wk)
                         (mf, wk, bar) = (m, w, phi);
+                }
+
+                // Sobre os apoios a mesa é a tracionada: a armadura de cima do entre-eixo, com a área de envolvimento na mesa e no
+                // que sobra na nervura.
+                foreach (var (m, way) in new[] { (MaxNegative(combination.Name, fr, true), wayX), (MaxNegative(combination.Name, fr, false), wayY) })
+                {
+                    if (m <= 0 || way.AsNegative <= 0 || ConcreteMemberDesigner.SlabLayers(document, plate.Id, (0, 0, way.AsNegative / s, way.AsNegative / s)).TopX is not { } layer)
+                        continue;
+                    var area = Math.Max(way.AsNegative, layer.AreaPerMeter * s);
+                    var deep = Math.Min(h - way.D + 7.5 * layer.Diameter, h / 2);
+                    var acr = s * Math.Min(deep, hf) + bw * Math.Max(deep - hf, 0);
+                    var w = BeamCracking.Width(layer.Diameter, BeamCracking.SteelStress(bw, way.D, area, m), area / acr, concrete).Wk;
+                    if (w > wk)
+                        (mf, wk, bar) = (-m, w, layer.Diameter);
                 }
             }
 
