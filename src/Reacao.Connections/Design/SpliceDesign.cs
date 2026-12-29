@@ -91,18 +91,8 @@ public static class SpliceDesign
         // entre as linhas (bloco do meio) ou das linhas às bordas (dois blocos de fora), o menor. Faltava (26/12).
         // Na tala o bloco sai pela ponta de fora (metade do comprimento menos a distância à junta); na mesa da barra, pela
         // ponta na junta. shortcut: sem descontar a folga da junta na mesa; ler a folga se apertar.
-        CalcStep Block(double along, double width, double t, Codes.Nbr.SteelGrade grade, string title)
-        {
-            var gv = 2 * along * t;
-            var nv = 2 * (along - (fb.Columns - 0.5) * hole) * t;
-            var inner = (fb.Rows - 1) * (fb.Pitch - hole) * t;
-            var outer = 2 * ((width - (fb.Rows - 1) * fb.Pitch) / 2 - hole / 2) * t;
-            var nt = inner > 0 && (outer <= 0 || inner < outer) ? inner : outer;
-            return Nbr8800Connections.BlockShear(gv, nv, nt, grade, force: flange).Trail.Titled(title);
-        }
-
-        root.Add(Block(fp.Width / 2 - fb.EndDistance, fp.Height, fp.Thickness, plate, "Colapso por rasgamento da tala da mesa"));
-        root.Add(Block(fb.EndDistance + (fb.Columns - 1) * fb.Gauge, bf, tf, steel, "Colapso por rasgamento da mesa da barra"));
+        root.Add(Parts.EndBlock(fb, fp.Width / 2 - fb.EndDistance, fp.Height, fp.Thickness, plate, flange, "Colapso por rasgamento da tala da mesa"));
+        root.Add(Parts.EndBlock(fb, fb.EndDistance + (fb.Columns - 1) * fb.Gauge, bf, tf, steel, flange, "Colapso por rasgamento da mesa da barra"));
 
         // Alma: duas talas, corte duplo; momento que sobra mais V·a, com a do centro do grupo à junta.
         var a = wb.EndDistance + (wb.Columns - 1) * wb.Gauge / 2;
@@ -130,6 +120,21 @@ public static class SpliceDesign
         var webHole = Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(wb.Diameter, HoleKind.Standard).Width);
         root.Add(Nbr8800Connections.ElementShear(2 * wp.Height * wp.Thickness, 2 * (wp.Height - wb.Rows * webHole) * wp.Thickness, webPlate, v).Trail
             .Titled("Cisalhamento das talas da alma"));
+        // As duas talas levam o momento do grupo e a parcela de N (Pfeil, problema 9.10.1), e o bloco sai por baixo e pela ponta
+        // de fora. Faltavam (leitura do Pfeil, 29/12).
+        var (pair, webAxial) = (2 * wp.Thickness, n * aw / area);
+        root.Add(Parts.NetFlexure(wp.Height, pair, wb, webPlate, m - mf + v * a, webAxial, "Flexão das talas da alma na seção líquida", "M_w, momento no grupo da alma",
+            Prefix + ".alma", "problema resolvido 9.10.1"));
+        var top = wp.Height - wb.EdgeDistance;
+        var reach = wp.Width / 2 - wb.EndDistance;
+        root.Add(Nbr8800Connections.BlockShear(top * pair, (top - (wb.Rows - 0.5) * webHole) * pair, (reach - (wb.Columns - 0.5) * webHole) * pair, webPlate,
+            uniformTension: wb.Columns == 1, force: v).Trail.Titled("Colapso por rasgamento das talas da alma"));
+        if (webAxial > 0)
+        {
+            root.Add(Parts.EndBlock(wb, reach, wp.Height, pair, webPlate, webAxial, "Colapso por rasgamento das talas da alma, força normal"));
+            root.Add(Parts.EndBlock(wb, wb.EndDistance + (wb.Columns - 1) * wb.Gauge, d - 2 * tf, tw, steel, webAxial, "Colapso por rasgamento da alma da barra, força normal"));
+        }
+
         return Parts.Close(root);
     }
 

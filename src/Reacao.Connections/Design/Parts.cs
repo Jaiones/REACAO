@@ -94,7 +94,8 @@ internal static class Parts
     /// rasgamento (da borda de cima até o furo de baixo e da coluna de furos à borda livre, a EndDistance) e, com
     /// excentricidade, flexão na seção líquida.
     /// </summary>
-    internal static void Element(CalcStep side, double length, double t, BoltGroup g, Codes.Nbr.SteelGrade steel, double force, double e, string name, string prefix)
+    internal static void Element(CalcStep side, double length, double t, BoltGroup g, Codes.Nbr.SteelGrade steel, double force, double e, string name, string prefix,
+        double axial = 0)
     {
         var hole = Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(g.Diameter, HoleKind.Standard).Width);
         var gross = length * t;
@@ -110,32 +111,69 @@ internal static class Parts
 
         if (e > 0)
         {
-            var inertia = t * Math.Pow(length, 3) / 12;
-            for (var i = 0; i < g.Rows; i++)
-            {
-                var y = (i - (g.Rows - 1) / 2.0) * g.Pitch;
-                inertia -= hole * t * y * y + t * Math.Pow(hole, 3) / 12;
-            }
-
-            var modulus = inertia / (length / 2);
-            var moment = force * e;
-            var rd = modulus * steel.Fy / Nbr8800.GammaA1;
-            side.Add(new CalcStep
-            {
-                Id = prefix + ".flexao",
-                Title = $"Flexão da {name} na seção líquida",
-                Formula = "M_Rd = W_n·f_y/γ_a1, W_n da seção descontados os furos",
-                Symbols = new[]
-                {
-                    new TrailSymbol("W_n", modulus, "m³", "módulo elástico líquido"),
-                    new TrailSymbol("M_Sd", moment, "kN·m", "força · excentricidade"),
-                },
-                Value = rd,
-                Unit = "kN·m",
-                Books = new[] { new BookReference("pfeil-2009", "item 3.3.8 e problema resolvido 9.10.2") },
-                Verdict = new TrailVerdict(moment <= rd, moment / rd),
-            });
+            side.Add(NetFlexure(length, t, g, steel, force * e, axial, $"Flexão da {name} na seção líquida", "força · excentricidade", prefix,
+                "item 3.3.8 e problema resolvido 9.10.2"));
         }
+    }
+
+    /// <summary>
+    /// Flexão no plano da chapa de altura <paramref name="length"/> na seção dos furos, pelo módulo elástico líquido, somada
+    /// à força normal <paramref name="axial"/> na área líquida.
+    /// </summary>
+    internal static CalcStep NetFlexure(double length, double t, BoltGroup g, Codes.Nbr.SteelGrade steel, double moment, double axial, string title, string source,
+        string prefix, string pfeil)
+    {
+        var hole = Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(g.Diameter, HoleKind.Standard).Width);
+        var inertia = t * Math.Pow(length, 3) / 12;
+        for (var i = 0; i < g.Rows; i++)
+        {
+            var y = (i - (g.Rows - 1) / 2.0) * g.Pitch;
+            inertia -= hole * t * y * y + t * Math.Pow(hole, 3) / 12;
+        }
+
+        var modulus = inertia / (length / 2);
+        var rd = modulus * steel.Fy / Nbr8800.GammaA1;
+        var symbols = new List<TrailSymbol>
+        {
+            new("W_n", modulus, "m³", "módulo elástico líquido"),
+            new("M_Sd", moment, "kN·m", source),
+        };
+        var use = rd > 0 ? moment / rd : double.PositiveInfinity;
+        if (axial > 0)
+        {
+            var net = (length - g.Rows * hole) * t;
+            symbols.Add(new("N_Sd", axial, "kN", "força normal na chapa"));
+            symbols.Add(new("A_n", net, "m²", "área líquida"));
+            use += net > 0 ? axial / (net * steel.Fy / Nbr8800.GammaA1) : double.PositiveInfinity;
+        }
+
+        return new CalcStep
+        {
+            Id = prefix + ".flexao",
+            Title = title,
+            Formula = axial > 0 ? "M_Sd/(W_n·f_y/γ_a1) + N_Sd/(A_n·f_y/γ_a1) ≤ 1" : "M_Rd = W_n·f_y/γ_a1, W_n da seção descontados os furos",
+            Symbols = symbols,
+            Value = rd,
+            Unit = "kN·m",
+            Books = new[] { new BookReference("pfeil-2009", pfeil) },
+            Verdict = new TrailVerdict(use <= 1, use),
+        };
+    }
+
+    /// <summary>
+    /// Colapso por rasgamento (6.5.6) pela força na direção das colunas de parafusos: dois planos de corte ao longo delas, de
+    /// comprimento <paramref name="along"/> até a ponta, e a tração entre as linhas (bloco do meio) ou das linhas às bordas da
+    /// largura <paramref name="width"/> (dois blocos de fora), o menor.
+    /// </summary>
+    internal static CalcStep EndBlock(BoltGroup g, double along, double width, double t, Codes.Nbr.SteelGrade steel, double force, string title)
+    {
+        var hole = Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(g.Diameter, HoleKind.Standard).Width);
+        var gv = 2 * along * t;
+        var nv = 2 * (along - (g.Columns - 0.5) * hole) * t;
+        var inner = (g.Rows - 1) * (g.Pitch - hole) * t;
+        var outer = 2 * ((width - (g.Rows - 1) * g.Pitch) / 2 - hole / 2) * t;
+        var nt = inner > 0 && (outer <= 0 || inner < outer) ? inner : outer;
+        return Nbr8800Connections.BlockShear(gv, nv, nt, steel, force: force).Trail.Titled(title);
     }
 
     /// <summary>Põe no passo raiz o veredito do conjunto: atende se todos atendem, com o maior aproveitamento.</summary>
