@@ -212,7 +212,8 @@ public static class ConnectionChecks
             var governing = GoverningShear(model, forces, c, beam);
             // A chapa de cisalhamento lê N: a maior das combinações, junto com a maior cortante (do lado seguro).
             var axial = c is ShearPlateConnection ? ConnectionForces.At(model, forces, c, ForceFilter.All).Where(e => e.Member == beam.Id).Select(e => Math.Abs(e.Forces.N)).DefaultIfEmpty(0).Max() : 0;
-            var (trail, problem) = Check(model, c, governing.V, axial);
+            var scale = MinimumForce.Scale(model, beam, Math.Sqrt(governing.V * governing.V + axial * axial));
+            var (trail, problem) = Check(model, c, governing.V * scale, axial * scale);
             if (trail is not null && StrongMoment(forces, c, beam) is { } moment)
             {
                 trail.Add(moment);
@@ -238,6 +239,7 @@ public static class ConnectionChecks
 
         foreach (var r in results)
         {
+            NoteMinimumForce(model, forces, r);
             Cone(model, r.Connection.Node, r.Trail);
         }
 
@@ -538,6 +540,54 @@ public static class ConnectionChecks
             .DefaultIfEmpty((Name: "", V: 0))
             .MaxBy(x => x.V);
     }
+
+    /// <summary>Registra na trilha a barra cuja força subiu a 45 kN (<see cref="MinimumForce"/>).</summary>
+    private static void NoteMinimumForce(StructuralModel model, IDesignForces forces, ConnectionCheckResult r)
+    {
+        // Base, terça, corrente e malha seguem com a força da análise. No nó soldado barra com barra e na mão-francesa, só o aviso.
+        if (r.Trail is not { Id: var kind } trail || !MinimumKinds.Contains(kind) && !DirectNodes.Contains(kind))
+        {
+            return;
+        }
+
+        var c = r.Connection;
+        var ids = c is GenericConnection g ? new[] { c.SupportedMember }.Concat(g.OtherMembers ?? []).Distinct() : c is SpliceConnection s ? [s.MemberA] : new[] { c.SupportedMember };
+        foreach (var m in ids.Select(id => model.Members.FirstOrDefault(m => m.Id == id)).OfType<Member>())
+        {
+            double force;
+            if (c is GenericConnection)
+            {
+                var (_, tension, compression) = BracingDesign.GoverningAxial(forces, m, c.Node);
+                force = Math.Max(tension, compression);
+            }
+            else if (c is SpliceConnection splice)
+            {
+                force = SpliceDesign.LargestForce(model, forces, splice, m);
+            }
+            else
+            {
+                var axial = c is ShearPlateConnection ? BracingDesign.GoverningAxial(forces, m, c.Node) : ("", 0, 0);
+                force = Math.Sqrt(Math.Pow(r.Shear, 2) + Math.Pow(Math.Max(axial.Item2, axial.Item3), 2));
+            }
+
+            if (MinimumForce.Scale(model, m, force) > 1)
+            {
+                trail.Add(MinimumForce.Step(m, force, applied: !DirectNodes.Contains(kind)));
+            }
+            else if (MinimumForce.OnlyWarns(model, m, force))
+            {
+                trail.Add(MinimumForce.Step(m, force, applied: false));
+            }
+        }
+    }
+
+    private static readonly HashSet<string> MinimumKinds =
+    [
+        "ligacao.cantoneiras", "ligacao.chapa-cisalhamento", "ligacao.chapa-extremidade", "ligacao.emenda", "ligacao.contraventamento",
+        "ligacao.parafuso-tracao",
+    ];
+
+    private static readonly HashSet<string> DirectNodes = ["ligacao.no-u", "ligacao.no-tubo", "ligacao.no-tubo-ret"];
 
     /// <summary>
     /// Esforços que a verificação de registro não lê (força normal, cortante no plano das mesas, torção): acima de

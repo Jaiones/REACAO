@@ -44,6 +44,15 @@ public class ChannelTrussTests
         return model;
     }
 
+    private static void AddPurlins(StructuralModel model, params int[] nodes)
+    {
+        foreach (var node in nodes.Select(model.GetNode))
+        {
+            model.AddMember(new Member(100 + node.Id, node, model.AddNode(100 + node.Id, node.X + 5, node.Y, node.Z),
+                ProfileCatalogs.FindAll("Ue 150 x 60 x 20 x 2,25").First().ToCoreSection(), SteelGrades.MR250.ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Purlin } });
+        }
+    }
+
     private sealed class Forces(IReadOnlyDictionary<int, (double N, double Vz)> f) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = [new DesignCombination("ELU", true)];
@@ -311,6 +320,7 @@ public class ChannelTrussTests
             Assert.Null(BracingTemplates.OutOfSquare(model, g));
         }
 
+        AddPurlins(model, 4, 5);
         var results = ConnectionChecks.Run(model, forces);
         Assert.All(results, r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok, r.Problem));
         // Cartela aparada: o centro da solda sai da linha da diagonal, e a solda leva N·e. Solda tratada como linha (método

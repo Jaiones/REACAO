@@ -714,7 +714,7 @@ public static class BracingDesign
             return null;
         }
 
-        var (_, tension, compression) = GoverningAxial(forces, brace.Brace, c.Node);
+        var (_, tension, compression) = MinimumForce.Axial(model, forces, brace.Brace, c.Node);
         (double, double, double)? wall = null;
         // Face na mesa do perfil I (cartela no plano da alma): parafuso a |dorso + g| do plano da alma.
         if (ConnectionChecks.Dimension(support, "tf") is { } tf && ConnectionChecks.Dimension(support, "tw") is { } tw && ConnectionChecks.Dimension(support, "bf") is { } bf
@@ -1516,7 +1516,7 @@ public static class BracingDesign
                 return null;
             }
 
-            var (_, t, k) = GoverningAxial(forces, b, c.Node);
+            var (_, t, k) = MinimumForce.Axial(model, forces, b, c.Node);
             (tension, compression) = (tension + t * across.Length, compression + k * across.Length);
         }
 
@@ -1601,6 +1601,7 @@ public static class BracingDesign
         }
 
         var (u, nSd, mSd, combination) = (0.0, 0.0, 0.0, "");
+        var minimum = braces.Select(b => GoverningAxial(forces, b, c.Node) is var g ? MinimumForce.Scale(model, b, Math.Max(g.Tension, g.Compression)) : 1).ToList();
         foreach (var k in forces.Combinations.Where(k => k.Ultimate))
         {
             var (normal, moment) = (0.0, 0.0);
@@ -1608,7 +1609,7 @@ public static class BracingDesign
             {
                 if (forces.Stations(braces[i].Id, k.Name) is { Count: > 0 } s)
                 {
-                    var f = (braces[i].Start.Id == c.Node ? s[0] : s[^1]).N;
+                    var f = minimum[i] * (braces[i].Start.Id == c.Node ? s[0] : s[^1]).N;
                     normal += f * across[i];
                     moment += f * along[i] * lever;
                 }
@@ -2001,7 +2002,7 @@ public static class BracingDesign
             {
                 // Toco emendado: a emenda com talas leva a força normal (as mesas por N·A_f/A, a alma pelo resto, Pfeil 9.4.2) e o
                 // filete em todo o contorno do toco leva N como resultante.
-                var (name, tension, compression) = GoverningAxial(forces, stub.Brace, c.Node);
+                var (name, tension, compression) = MinimumForce.Axial(model, forces, stub.Brace, c.Node);
                 double D(string key) => ConnectionChecks.Dimension(stub.Brace, key) ?? throw new InvalidOperationException($"A barra {stub.Brace.Id} perdeu o perfil I.");
                 var (d, bf, tf, tw) = (D("d"), D("bf"), D("tf"), D("tw"));
                 var n = Math.Max(tension, compression);
@@ -2073,21 +2074,21 @@ public static class BracingDesign
 
             if (BracingTemplates.ReadTensionBolt(model, c) is { } bolt)
             {
-                var (name, tension, compression) = GoverningAxial(forces, bolt.Brace, c.Node);
+                var (name, tension, compression) = MinimumForce.Axial(model, forces, bolt.Brace, c.Node);
                 return (name.Length > 0 ? name : null, Flag(TensionBoltDesign.Check(bolt.Layout, bolt.Section.Width, bolt.Section.Thickness, bolt.SupportWeld,
                     bolt.Brace.Material, tension, compression, c.Id), forces, bolt.Brace, c.Node), null);
             }
 
             if (BracingTemplates.ReadSplice(model, c) is { } splice)
             {
-                var (name, tension, _) = GoverningAxial(forces, splice.Tube, c.Node);
+                var (name, tension, _) = MinimumForce.Axial(model, forces, splice.Tube, c.Node);
                 return (name.Length > 0 ? name : null, Flag(CheckSplice(splice.Section.Width, splice.Section.Thickness, splice.Section.Area, splice.Tube.Material,
                     splice.Layout, tension, c.Id), forces, splice.Tube, c.Node), null);
             }
 
             if (BracingTemplates.ReadBoxSplice(model, c) is { } box)
             {
-                var (name, tension, _) = GoverningAxial(forces, box.Tube, c.Node);
+                var (name, tension, _) = MinimumForce.Axial(model, forces, box.Tube, c.Node);
                 return (name.Length > 0 ? name : null, Flag(CheckBoxSplice(box.Section.Width, box.Section.Depth, box.Section.Thickness, box.Section.Area,
                     box.Tube.Material, box.Layout, tension, c.Id), forces, box.Tube, c.Node), null);
             }
@@ -2210,7 +2211,7 @@ public static class BracingDesign
 
             if (BracingTemplates.ReadDirect(model, c) is { } direct)
             {
-                var (name, tension, compression) = GoverningAxial(forces, direct.Brace, c.Node);
+                var (name, tension, compression) = MinimumForce.Axial(model, forces, direct.Brace, c.Node);
                 return (name.Length > 0 ? name : null, Flag(CheckDirect(direct.Section, direct.Layout, direct.Layout.Gusset, direct.Support.Material, direct.Brace.Material,
                     tension, compression, c.Id, ThinSupport(direct.Support)), forces, direct.Brace, c.Node), null);
             }
@@ -2229,7 +2230,7 @@ public static class BracingDesign
                     .ToDictionary(b => b.Brace.Id, b => BracingTemplates.GussetNormal(model, c.Node, b.Brace, supportMember!));
                 var checks = braces.Select(brace =>
                 {
-                    var (name, tension, compression) = GoverningAxial(forces, brace.Brace, c.Node);
+                    var (name, tension, compression) = MinimumForce.Axial(model, forces, brace.Brace, c.Node);
                     var (v, mo) = planes.TryGetValue(brace.Brace.Id, out var normal) ? InPlane(forces, brace.Brace, c.Node, normal) : (0.0, 0.0);
                     var (vn, mn, tn) = planes.TryGetValue(brace.Brace.Id, out var normal2) ? OutPlane(forces, brace.Brace, c.Node, normal2) : (0.0, 0.0, 0.0);
                     return (Name: name, Force: Math.Max(tension, compression),

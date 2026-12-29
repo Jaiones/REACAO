@@ -2,7 +2,9 @@ using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
+using Reacao.Codes.Trail;
 using Reacao.Connections.Design;
+using Reacao.Connections.Model;
 using Reacao.Core.Model;
 using Xunit;
 
@@ -132,6 +134,85 @@ public class ConnectionChecksTests
 
         Assert.Equal(ShearPlateDesign.Check(shear, 0.0063, "MR250", 100).Verdict, ConnectionChecks.Check(model, shear, 100).Trail!.Verdict);
         Assert.Equal(EndPlateDesign.Check(end, 0.0063, "MR250", 0.0095, "MR250", 100).Verdict, ConnectionChecks.Check(model, end, 100).Trail!.Verdict);
+    }
+
+    private sealed class End(int member, double n, double v, double m = 0) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            memberId == member ? [new(0, n, 0, v, 0, m, 0), new(6, n, 0, v, 0, m, 0)] : [];
+    }
+
+    // Soma dos aproveitamentos: o maior sozinho pode ser um limite construtivo, que não lê a força.
+    private static double Use(CalcStep trail) => trail.All().Where(x => x.Verdict is not null).Sum(x => x.Verdict!.Utilization);
+
+    private static bool Noted(CalcStep trail) => trail.All().Any(x => x.Id.StartsWith("ligacao.forca-minima", StringComparison.Ordinal));
+
+    /// <summary>
+    /// NBR 8800:2024, 6.1.5.2: ligação com força abaixo de 45 kN se dimensiona para 45 kN. Com V = 20 kN o aproveitamento é o
+    /// de V = 45 kN; de 45 kN em diante, e na terça, a regra não entra.
+    /// </summary>
+    [Fact]
+    public void Viga_com_forca_pequena_se_verifica_para_45_kN()
+    {
+        var (model, _) = Model();
+        var bolts = new BoltGroup(0.019, "ASTM F3125 A325", 3, 1, 0.070, 0, 0.040, 0.040);
+        model.Connections = [new ShearPlateConnection(8, 1, 1, 2, SupportFace.ColumnFlange, new ConnectionPlate(0.010, 0.10, 0.22, "MR250"), bolts, new FilletWeld(0.008, 0.22, 485e3))];
+        CalcStep Trail(double v) => Assert.Single(ConnectionChecks.Run(model, new End(2, 0, v))).Trail!;
+        Assert.Equal(Use(Trail(45)), Use(Trail(20)), 1e-9);
+        Assert.True(Noted(Trail(20)));
+        Assert.False(Noted(Trail(45)));
+
+        var beam = model.GetMember(2);
+        model.ReplaceMember(new Member(2, beam.Start, beam.End, beam.Section, beam.Material) { Design = new MemberDesign { Role = MemberRole.Purlin } });
+        Assert.False(Noted(Trail(20)));
+        Assert.True(Use(Trail(20)) < Use(Trail(45)));
+    }
+
+    /// <summary>
+    /// 6.1.5.2 na emenda: a normal de 20 kN sobe a 45; com momento, a força das mesas M/d entra na conta (M = 30 kN·m passa dos
+    /// 45 kN) e nada sobe.
+    /// </summary>
+    [Fact]
+    public void Emenda_com_forca_pequena_se_verifica_para_45_kN()
+    {
+        var model = ConnectionGeneratorTests.Model();
+        model.Connections = [ConnectionDefaults.Splice(model, 1, 4, 4, 5)];
+        CalcStep Trail(double n, double m) => Assert.Single(ConnectionChecks.Run(model, new End(4, n, 0, m))).Trail!;
+        Assert.Equal(Use(Trail(45, 0)), Use(Trail(20, 0)), 1e-9);
+        Assert.True(Noted(Trail(20, 0)));
+        Assert.False(Noted(Trail(20, 30)));
+    }
+
+    /// <summary>
+    /// 6.1.5.2 na diagonal: a cartela gerada para 20 kN é a gerada para 45 kN e atende. A mão-francesa (outra ponta na terça)
+    /// segue com a força da análise e só avisa.
+    /// </summary>
+    [Fact]
+    public void Diagonal_com_forca_pequena_se_dimensiona_para_45_kN()
+    {
+        var angle = ProfileCatalogs.FindAll("L 63,50 x 6,35").First().ToCoreSection();
+        (StructuralModel Model, CalcStep Trail) Made(double n)
+        {
+            var model = BracingDesignTests.Frame(angle);
+            var forces = new End(3, n, 0);
+            model.Connections = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections.Where(c => c.SupportedMember == 3).Take(1).ToList();
+            return (model, Assert.Single(ConnectionChecks.Run(model, forces)).Trail!);
+        }
+
+        var (small, trail) = Made(20);
+        Assert.True(trail.Verdict!.Ok);
+        Assert.True(Noted(trail));
+        Assert.Equal(Use(Made(45).Trail), Use(trail), 1e-9);
+
+        var brace = small.GetMember(3);
+        var far = brace.Start.Id == small.Connections[0].Node ? brace.End : brace.Start;
+        small.AddMember(new Member(9, far, small.AddNode(9, far.X, far.Y + 5, far.Z), brace.Section, brace.Material) { Design = new MemberDesign { Role = MemberRole.Purlin } });
+        small.ReplaceMember(new Member(3, brace.Start, brace.End, brace.Section, brace.Material) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var fly = Assert.Single(ConnectionChecks.Run(small, new End(3, 20, 0))).Trail!;
+        Assert.True(Use(fly) < Use(trail));
+        Assert.Contains(fly.All(), x => x.Id == "ligacao.forca-minima.3" && x.Comment!.Contains("sem a mínima", StringComparison.Ordinal));
     }
 
     private sealed class Small(double n, double flat) : IDesignForces

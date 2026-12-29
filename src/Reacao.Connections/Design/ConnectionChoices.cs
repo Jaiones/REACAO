@@ -46,6 +46,7 @@ public static class ConnectionChoices
         if (candidates.Count == 0)
             return [];
         var shear = ConnectionChecks.GoverningShear(model, forces, candidates[0].Connection, beam).V;
+        shear *= MinimumForce.Scale(model, beam, shear);
         RankedConnection Check((string Name, SteelConnection Connection, bool Rigid, string? Reason) x, bool withMesh)
         {
             if (x.Reason is null && x.Connection is ShearPlateConnection or DoubleAngleConnection or EndPlateConnection)

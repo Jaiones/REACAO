@@ -34,15 +34,15 @@ public static class TensionBoltDesign
     private const string Prefix = "ligacao.parafuso-tracao";
 
     /// <summary>
-    /// Medidas usuais (editáveis): parafuso de 16 mm (20 mm com barra de 75 mm ou mais), cartela de 8 mm, batente de 16 mm da
-    /// largura do U, estribo de 19 mm (22,4 com d = 20; o fundo trabalha à flexão) com altura 3·d, filetes de 6 mm, 100 mm de solda em cada borda
+    /// Medidas usuais (editáveis): parafuso de 16 mm (20 mm com barra de 75 mm ou mais), cartela de 8 mm, batente de 19 mm da
+    /// largura do U, estribo de 25 mm (o fundo trabalha à flexão; passa com a mínima de 45 kN de 6.1.5.2) com altura 3·d, filetes de 6 mm, 100 mm de solda em cada borda
     /// e 30 mm de folga.
     /// </summary>
     public static TensionBoltLayout Default(double width)
     {
         var d = width >= 0.075 - 1e-9 ? 0.020 : 0.016;
-        var tu = d > 0.016 ? 0.0224 : 0.019;
-        return new TensionBoltLayout(d, 0.008, 0.006, 0.016, width + 2 * tu, 0.006, tu, 3 * d, 0.006, 0.100, 0.030);
+        var tu = 0.025;
+        return new TensionBoltLayout(d, 0.008, 0.006, 0.019, width + 2 * tu, 0.006, tu, 3 * d, 0.006, 0.100, 0.030);
     }
 
     /// <summary>

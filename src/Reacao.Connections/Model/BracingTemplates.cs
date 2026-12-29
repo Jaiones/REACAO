@@ -1716,7 +1716,7 @@ public static partial class BracingTemplates
                 return null;
             }
 
-            var (_, tension, compression) = BracingDesign.GoverningAxial(forces, b, joint.Node);
+            var (_, tension, compression) = MinimumForce.Axial(model, forces, b, joint.Node);
             layouts.Add((b.Id, BracingDesign.Size(s, l => Geometry(plane, s, l), b.Material, tension, compression, welded: true)));
         }
 
@@ -1951,7 +1951,7 @@ public static partial class BracingTemplates
                 && BracingDesign.Section(here[0]) is { Shape: BraceShape.CircularTube } tube && here[0].Section.Name == here[1].Section.Name
                 && Vector3.Dot(Direction(here[0], node.Id), Direction(here[1], node.Id)) < -0.99)
             {
-                var tension = forces is null ? 0 : BracingDesign.GoverningAxial(forces, here[0], node.Id).Tension;
+                var tension = forces is null ? 0 : MinimumForce.Axial(model, forces, here[0], node.Id).Tension;
                 var layout = forces is null ? BracingDesign.SpliceLadder(tube.Width).First() : BracingDesign.SizeSplice(tube.Width, tube.Thickness, tube.Area, here[0].Material, tension);
                 created.Add(TubeSplice(model, next, node.Id, here[0].Id, here[1].Id, layout));
                 keys[next++] = $"emenda-tubo|{here[0].Section.Name}|{layout}";
@@ -1962,7 +1962,7 @@ public static partial class BracingTemplates
                 && BracingDesign.Section(here[0]) is { Shape: BraceShape.RectangularTube } box && here[0].Section.Name == here[1].Section.Name
                 && Vector3.Dot(Direction(here[0], node.Id), Direction(here[1], node.Id)) < -0.99)
             {
-                var tension = forces is null ? 0 : BracingDesign.GoverningAxial(forces, here[0], node.Id).Tension;
+                var tension = forces is null ? 0 : MinimumForce.Axial(model, forces, here[0], node.Id).Tension;
                 var layout = forces is null ? BracingDesign.BoxSpliceLadder(box.Width).First()
                     : BracingDesign.SizeBoxSplice(box.Width, box.Depth, box.Thickness, box.Area, here[0].Material, tension);
                 created.Add(BoxSplice(model, next, node.Id, here[0].Id, here[1].Id, layout));
@@ -2336,7 +2336,7 @@ public static partial class BracingTemplates
                     return BracingDesign.Ladder(s, preference.Welded).First();
                 }
 
-                var (_, tension, compression) = BracingDesign.GoverningAxial(forces, brace, node.Id);
+                var (_, tension, compression) = MinimumForce.Axial(model, forces, brace, node.Id);
                 return BracingDesign.Size(s, l => Geometry(plane, s, l), brace.Material, tension, compression, preference.Welded);
             }
 
@@ -2412,7 +2412,7 @@ public static partial class BracingTemplates
                 if (!preference.Welded && BracingDesign.Section(brace) is { Shape: BraceShape.Angle or BraceShape.Flat } bs
                     && FlangeOf(model, node.Id, brace, choice.Member) is { } flange)
                 {
-                    var (_, tension, compression) = forces is null ? ("", 0.0, 0.0) : BracingDesign.GoverningAxial(forces, brace, node.Id);
+                    var (_, tension, compression) = forces is null ? ("", 0.0, 0.0) : MinimumForce.Axial(model, forces, brace, node.Id);
                     var direct = BracingDesign.Ladder(bs, false).Where(l => FitsFlange(l, flange.Width, flange.Sin))
                         .FirstOrDefault(l => BracingDesign.CheckDirect(bs, l, flange.Thickness, choice.Member.Material, brace.Material, tension, compression,
                             thin: BracingDesign.ThinSupport(choice.Member)).Verdict!.Ok);
@@ -2449,7 +2449,7 @@ public static partial class BracingTemplates
                 BoltGroup? legBolts = null;
                 if (LegLap(model, node.Id, g[0].Brace, g[0].Support, g.Max(x => x.Layout.Gusset)) is { } lap)
                 {
-                    var bars = g.Select(x => (Direction(x.Brace, node.Id), forces is null ? 0 : BracingDesign.GoverningAxial(forces, x.Brace, node.Id) is var f ? Math.Max(f.Tension, f.Compression) : 0)).ToList();
+                    var bars = g.Select(x => (Direction(x.Brace, node.Id), forces is null ? 0 : MinimumForce.Axial(model, forces, x.Brace, node.Id) is var f ? Math.Max(f.Tension, f.Compression) : 0)).ToList();
                     legBolts = BracingDesign.SizeLegBolts(g.Max(x => x.Layout.Gusset), lap.Thickness, lap.To - lap.From, g[0].Support.Material, BracingDesign.Resultant(bars));
                 }
 
