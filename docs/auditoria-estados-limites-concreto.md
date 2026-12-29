@@ -38,6 +38,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Furo na alma | 13.2.5 | verificado (`FURO.nbr6118`); seção remanescente pendente `FURO_SECAO_REMANESCENTE` |
 | Viga-parede biapoiada | 22.4 | verificado (`VIGA_PAREDE`) por bielas e tirantes, com o tirante e a malha no detalhamento; distribuição em 0,15·h, laços e apoio sem pilar pendentes |
 | Viga-parede contínua | 22.4.4.1 | erro `VIGA_PAREDE` (fica sem verificação): falta o modelo de bielas e tirantes; Wight e MacGregor (6ª ed., exemplo 17-3) têm um resolvido |
+| Ancoragem com gancho nos apoios extremos e no topo do pilar | 9.4.2.5 e 18.3.2.4 | verificado (`ANCORAGEM_APOIO`, `ANCORAGEM_TOPO_PILAR`); α = 0,7 só com 3φ de cobrimento ao lado do gancho |
 | Espaçamento livre das barras | 18.3.2.2 | nota com o local (`SpacingIssues`, #1362) |
 | Malha grossa da laje apoiada | — | pendência `MALHA_LAJE_GROSSA` |
 | Vibração | 23.3 | verificado na laje com as vigas, com a frequência crítica no critério (`LAJE_VIBRACAO`) |

@@ -31,6 +31,10 @@ public class DetailingTests
         Assert.Equal(0.7 * lb * 0.8, Anchorage.Necessary(0.016, C25, 8e-4, 1e-3, AnchorageEnd.Hook), 12);
         // As,calc muito menor que As,ef: vale ℓb,mín = máx(0,3·ℓb; 10φ; 100 mm) = 0,3·ℓb.
         Assert.Equal(0.3 * lb, Anchorage.Necessary(0.016, C25, 1e-5, 1e-3), 12);
+        // 9.4.2.5: 0,7 com 3φ de cobrimento lateral; abaixo disso, 1,0 nas barras dos cantos (4 barras, 2 nos cantos: 4/(2 + 2/0,7)).
+        Assert.Equal(0.7, Anchorage.HookAlpha(0.016, 0.048, 4, 2), 12);
+        Assert.Equal(1.0, Anchorage.HookAlpha(0.016, 0.035, 2, 2), 12);
+        Assert.Equal(4 / (2 + 2 / 0.7), Anchorage.HookAlpha(0.016, 0.035, 4, 2), 12);
     }
 
     [Fact]

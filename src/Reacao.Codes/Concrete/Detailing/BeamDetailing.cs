@@ -71,8 +71,9 @@ public sealed record Hairpin(bool AtStart, int Count, double Diameter, double Re
 
 /// <summary>Pilar (ou viga que apoia) no apoio extremo da viga, medido do nó ao longo do eixo dela: até a face de fora e até a de dentro (m); <paramref name="Beam"/> se é viga.
 /// <paramref name="PastTop"/> e <paramref name="PastBottom"/>: quanto as barras de cima e de baixo podem seguir retas depois do nó, dentro
-/// da viga alinhada de outra seção (0 = não há, ou elas não cabem na gaiola dela).</summary>
-public readonly record struct EndSupport(double Outer, double Inner, bool Beam = false, double PastTop = 0, double PastBottom = 0)
+/// da viga alinhada de outra seção (0 = não há, ou elas não cabem na gaiola dela). <paramref name="Beside"/>: concreto do apoio além da
+/// lateral da viga, do lado menor, que se soma ao cobrimento do gancho (9.4.2.5).</summary>
+public readonly record struct EndSupport(double Outer, double Inner, bool Beam = false, double PastTop = 0, double PastBottom = 0, double Beside = double.PositiveInfinity)
 {
     /// <summary>Largura do apoio na direção da viga.</summary>
     public double Width => Outer + Inner;
@@ -144,9 +145,12 @@ public static class BeamDetailing
             : Shifted(points, e.At == points[0] ? e.Support.Inner : length - e.Support.Inner, shift, p => p.MPositive) / 0.9) / d / fyd) + torsion.Face;
         static double Least(double phi, ConcreteDesignParameters c) => Math.Max(Math.Max(Anchorage.Necessary(phi, c, 0, 1, AnchorageEnd.Hook, Fyk), MandrelDiameter(phi) / 2 + 5.5 * phi), 0.060);
         double Room(EndSupport support) => support.Width - cover - bottom.Diameter / 2;
-        // Área que a ancoragem disponível mobiliza: a de cada barra na razão entre o trecho reto e 0,7·ℓb (9.4.2.5).
-        double Held(double area, double phi, double straight) => straight < Least(phi, concrete) - 1e-9 ? 0
-            : area * Math.Min(1, straight / (0.7 * Anchorage.Basic(phi, concrete, Fyk)));
+        // α das n barras de baixo no apoio: as dos cantos podem ficar a menos de 3φ da lateral (9.4.2.5).
+        double Alpha(EndSupport support, int n) => Anchorage.HookAlpha(bottom.Diameter, cover + stirrups.Diameter + support.Beside, n,
+            2 * ((n - 1) / PerLayer(bottom.Diameter, b, cover, stirrups.Diameter, aggregate) + 1));
+        // Área que a ancoragem disponível mobiliza: a de cada barra na razão entre o trecho reto e α·ℓb (9.4.2.5).
+        double Held(double area, double phi, double straight, double alpha = 0.7) => straight < Least(phi, concrete) - 1e-9 ? 0
+            : area * Math.Min(1, straight / (alpha * Anchorage.Basic(phi, concrete, Fyk)));
         var ends = new[] { (At: points[0], Support: startSupport), (At: points[^1], Support: endSupport) };
         // Grampos que completam a força num apoio com n barras do vão chegando a ele: Count 0 = não precisa, nulo = não dá. Vão
         // dentro do gancho das barras, com os ramos emendados no vão por 2·ℓb (9.5.2.2, todas as barras na mesma seção).
@@ -157,7 +161,7 @@ public static class BeamDetailing
             && n * bottom.Area / bottom.Count >= Tie(e) - 1e-12 && e.Support.Inner + e.Support.PastBottom >= Past(e, n) - 1e-9;
         (int Count, double Phi, double Held)? Pins((BeamEnvelopePoint At, EndSupport Support) e, int n, double spare)
         {
-            double Sum(int k, double phi, double room) => Held(n * bottom.Area / bottom.Count, bottom.Diameter, room)
+            double Sum(int k, double phi, double room) => Held(n * bottom.Area / bottom.Count, bottom.Diameter, room, Alpha(e.Support, n))
                 + (k == 0 ? 0 : Held(2 * k * Math.PI * phi * phi / 4, phi, room - Math.Max(bottom.Diameter, top?.Diameter ?? 0.008) + (bottom.Diameter - phi) / 2));
             var room = Room(e.Support);
             if (e.Support.Width <= 0 || Sum(0, 0, room - spare) >= Tie(e) - 1e-12)
@@ -245,7 +249,7 @@ public static class BeamDetailing
         var atSupport = toSupports * bottom.Area / bottom.Count;
         var anchored = ends.Select((e, i) =>
         {
-            var need = Math.Max(Anchorage.Necessary(bottom.Diameter, concrete, Tie(e), atSupport, AnchorageEnd.Hook, Fyk), Least(bottom.Diameter, concrete));
+            var need = Math.Max(Anchorage.Necessary(bottom.Diameter, concrete, Tie(e), atSupport, AnchorageEnd.Hook, Fyk, hookAlpha: Alpha(e.Support, toSupports)), Least(bottom.Diameter, concrete));
             if (e.Support.Width <= 0)
                 return (Need: need, Room: double.NaN);
             if (Passes(e, toSupports))
