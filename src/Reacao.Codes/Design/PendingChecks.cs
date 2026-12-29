@@ -21,6 +21,7 @@ public static class PendingChecks
         "NORMAL_NA_VIGA", // viga de concreto com normal alta, sem flexo-compressão
         "SEM_MK", // laje mista sem cisalhamento longitudinal
         "MADEIRA_APOIO_MINIMO", // compressão normal às fibras sem o comprimento de apoio
+        "MADEIRA_SECAO_MINIMA", // seção abaixo do mínimo de 9.2.1, que só passa com comprovação
         "FLAMBAGEM_DESLIGADA",
         "TRACAO_SEM_FUROS", // área líquida igual à bruta: furos das ligações não conferidos
         "TRACAO_CRITERIO_DIVERGE", // A_n/A_g ou C_t do critério diferente do da ligação do modelo

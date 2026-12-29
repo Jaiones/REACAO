@@ -2056,9 +2056,9 @@ public static partial class BracingTemplates
                     // Diagonal de perfil no nó: a cartela dela ocupa o lugar da chapa na mesa inferior (só a barra redonda atravessa a alma).
                     && !here.Any(m => m.Design?.Role is MemberRole.Brace or MemberRole.Tie && BracingDesign.Section(m) is not null)
                     && here.Count(m => m.Id != flyOn.Id && m.Section.Name == flyOn.Section.Name && Vector3.Dot(Direction(m, node.Id), Direction(flyOn, node.Id)) < -0.9) == 1
-                    && PurlinTemplates.FlyGeometry(flyOn).Geometry is { } fly && FlyBraceDesign.Hogging(forces, flyOn, node.Id).Moment is < 0 and var hog)
+                    && PurlinTemplates.FlyGeometry(flyOn).Geometry is { } fly && FlyBraceDesign.Hogging(model, forces, flyOn, node.Id) is { Moment: < 0 } hog)
                 {
-                    var flyLayout = FlyBraceDesign.Size(fly.Reach * Math.Sqrt(2), fly.Reach, PurlinTemplates.FlyGeometry(flyOn).H0, hog, flyOn.Length, ps.Thickness, purlins[0].Material, ps.Depth);
+                    var flyLayout = FlyBraceDesign.Size(fly.Reach * Math.Sqrt(2), fly.Reach, PurlinTemplates.FlyGeometry(flyOn).H0, hog.Moment, flyOn.Length, ps.Thickness, purlins[0].Material, ps.Depth, hog.Cd);
                     created.Add(PurlinTemplates.FlyBrace(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), flyLayout));
                     keys[next++] = $"maofrancesa|{flyOn.Section.Name}|{purlins.Count}|{flyLayout}";
                 }

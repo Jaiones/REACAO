@@ -136,6 +136,9 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 122. #1626: Vigas e pilares de concreto com tração (tirantes, vigas presas a lajes ou a pórticos com vento): verifique de novo e refaça as barras onde os estribos mudarem (na seção toda tracionada a norma não conta a parcela Vc do concreto, e ela era somada: faltava estribo).
 123. #1626: Vigas contínuas de concreto com sobrecarga maior que a carga permanente, ou acima de 5 kN/m²: alterne a sobrecarga entre os vãos (o programa a punha em todos ao mesmo tempo, sem avisar, e o momento positivo do vão podia sair menor).
 124. #1626: Vigas T e L de concreto: verifique de novo (a ligação entre a mesa e a alma, 18.3.7, não era verificada: bielas na mesa e armadura transversal, pelo menos 1,5 cm²/m).
+125. #1627: Emendas com talas e chapas de cisalhamento com força normal: verifique de novo (nas duas talas da alma da emenda faltavam a flexão com o momento da alma somada à força normal e o rasgamento em bloco; na chapa de cisalhamento, o rasgamento em bloco da chapa e da alma da viga pela força normal, e ela somada à flexão).
+126. #1627: Mãos-francesas na mesa inferior da tesoura de perfil I: verifique de novo (junto do ponto de inflexão do momento a NBR 8800:2024, 4.12.3.3, pede o dobro da força e da rigidez do travamento, e a rigidez usa 1,35, não 1/0,75).
+127. #1627: Barras tracionadas de madeira: verifique de novo (a esbeltez máxima da peça tracionada, comprimento até 50 vezes a dimensão da seção, NBR 7190-1:2022, 9.3, não era verificada).
 
 ### Aço e estabilidade (v0.4)
 

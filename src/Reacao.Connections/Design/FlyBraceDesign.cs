@@ -1,6 +1,5 @@
 using Reacao.Catalogs;
 using Reacao.Catalogs.Profiles;
-using Reacao.Codes.Aisc;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using Reacao.Codes.Nbr;
@@ -22,9 +21,9 @@ public sealed record FlyBraceLayout(string Angle, double Bolt)
 /// <summary>
 /// Mão-francesa: cantoneira a 45° da alma da terça à mesa inferior da tesoura (viga I), aparafusada numa ponta na alma
 /// da terça e na outra numa chapa soldada na mesa inferior. Trava de lado a mesa inferior no nó, que comprime onde o
-/// momento é negativo (perto do joelho e na sucção do vento). Contenção nodal pela AISC 360-22, Apêndice 6, 6.3.2a
-/// (a NBR 8800:2024 não traz a força e a rigidez do travamento): P_br = 0,02·M_r·C_d/h_o e β_br = 10·M_r·C_d/(φ·L_br·h_o),
-/// φ = 0,75, C_d = 1. A cantoneira leva P_br ao longo dela (P_br·L/a, a = projeção horizontal) e é verificada como
+/// momento é negativo (perto do joelho e na sucção do vento). Contenção de translação pela NBR 8800:2024, 4.12.3.3
+/// (<see cref="Nbr8800.BeamBracing"/>): F_br = 0,02·M_Sd·C_d/h_o e S_br = 10·γ_r·M_Sd·C_d/(L_bb·h_o), γ_r = 1,35, C_d = 2
+/// junto do ponto de inflexão e 1 no resto. A cantoneira leva F_br ao longo dela (F_br·L/a, a = projeção horizontal) e é verificada como
 /// cantoneira comprimida ligada por uma aba (NBR 8800, 5.3.5.4.2); os parafusos ao corte (6.3.3.2) e à pressão de
 /// contato na cantoneira e na alma da terça (6.3.3.3).
 /// </summary>
@@ -43,8 +42,9 @@ public static class FlyBraceDesign
     /// </summary>
     /// <param name="purlinDepth">Altura da terça: o parafuso fica a meia altura da alma, e a distância até a mesa de baixo, na
     /// direção da força, é o l_f do rasgamento na alma da terça; nula = a mesma borda da cantoneira.</param>
+    /// <param name="cd">C_d (4.12.3.3): 2 na contenção mais próxima do ponto de inflexão, 1 nas outras.</param>
     public static CalcStep Check(FlyBraceLayout l, double length, double reach, double h0, double moment, double lbr, double purlinWeb, ConnectionSteel purlinSteel, int id = 0,
-        double? purlinDepth = null)
+        double? purlinDepth = null, double cd = 1)
     {
         ArgumentNullException.ThrowIfNull(l);
         if (!(length > 0) || !(reach > 0) || !(h0 > 0) || !(lbr > 0) || !(purlinWeb > 0))
@@ -58,32 +58,32 @@ public static class FlyBraceDesign
         var steel = ConnectionMaterials.Steel(BracingDesign.Steel);
         var root = new CalcStep { Id = Prefix, Title = $"Ligação {id}: mão-francesa {l.Angle}" };
         var mr = Math.Abs(moment);
-        var pbr = 0.02 * mr / h0;
+        // Momento nulo não pede travamento (BeamBracing exige momento positivo).
+        var (pbr, required) = mr > 0 && Nbr8800.BeamBracing(mr, h0, lbr, cd) is var need ? (need.Force, need.Stiffness) : (0, 0);
         var force = pbr * length / reach;
         root.Add(new CalcStep
         {
             Id = $"{Prefix}.forca",
             Title = "Força do travamento nodal",
-            Formula = "P_br = 0,02·M_r·C_d/h_o; N = P_br·L/a",
-            Symbols = [new("M_r", mr, "kN·m", "maior momento negativo da tesoura no nó"), new("h_o", h0, "m", "distância entre os centros das mesas"),
-                new("P_br", pbr, "kN", "força do travamento"), new("L/a", length / reach, "", "comprimento sobre a projeção horizontal")],
+            Formula = "F_br = 0,02·M_Sd·C_d/h_o; N = F_br·L/a",
+            Symbols = [new("M_Sd", mr, "kN·m", "maior momento negativo da tesoura no nó"), new("C_d", cd, "", "2 junto do ponto de inflexão"), new("h_o", h0, "m", "distância entre os centros das mesas"),
+                new("F_br", pbr, "kN", "força do travamento"), new("L/a", length / reach, "", "comprimento sobre a projeção horizontal")],
             Value = force,
             Unit = "kN",
-            Norm = Aisc360.Ref("Apêndice 6, 6.3.2a"),
+            Norm = Nbr8800.Ref("4.12.3.3"),
         });
         var e = steel.E;
         var provided = e * q.Area / length * Math.Pow(reach / length, 2);
-        var required = 10 * mr / (0.75 * lbr * h0);
         root.Add(new CalcStep
         {
             Id = $"{Prefix}.rigidez",
             Title = "Rigidez do travamento nodal",
-            Formula = "β_br = 10·M_r·C_d/(φ·L_br·h_o) ≤ E·A/L·(a/L)²",
-            Symbols = [new("β_br", required, "kN/m", "rigidez exigida, φ = 0,75"), new("L_br", lbr, "m", "trecho destravado ao lado do nó"),
+            Formula = "S_br = 10·γ_r·M_Sd·C_d/(L_bb·h_o) ≤ E·A/L·(a/L)²",
+            Symbols = [new("S_br", required, "kN/m", "rigidez exigida, γ_r = 1,35"), new("L_bb", lbr, "m", "trecho destravado ao lado do nó"),
                 new("k", provided, "kN/m", "rigidez axial da cantoneira na direção do travamento")],
             Value = provided,
             Unit = "kN/m",
-            Norm = Aisc360.Ref("Apêndice 6, 6.3.2a"),
+            Norm = Nbr8800.Ref("4.12.3.3"),
             Comment = "Sem a flexibilidade da terça nem da chapa; a rigidez da terça à flexão pode governar em vão grande.",
             Verdict = new TrailVerdict(provided >= required, required / provided),
         });
@@ -109,13 +109,13 @@ public static class FlyBraceDesign
     }
 
     /// <summary>A menor cantoneira (parafuso de 16 mm) que passa; a maior, se nenhuma passar.</summary>
-    public static FlyBraceLayout Size(double length, double reach, double h0, double moment, double lbr, double purlinWeb, ConnectionSteel purlinSteel, double? purlinDepth = null)
+    public static FlyBraceLayout Size(double length, double reach, double h0, double moment, double lbr, double purlinWeb, ConnectionSteel purlinSteel, double? purlinDepth = null, double cd = 1)
     {
         FlyBraceLayout? last = null;
         foreach (var angle in Angles)
         {
             last = new FlyBraceLayout(angle, 0.016);
-            if (Check(last, length, reach, h0, moment, lbr, purlinWeb, purlinSteel, purlinDepth: purlinDepth).Verdict!.Ok)
+            if (Check(last, length, reach, h0, moment, lbr, purlinWeb, purlinSteel, purlinDepth: purlinDepth, cd: cd).Verdict!.Ok)
             {
                 return last;
             }
@@ -126,13 +126,18 @@ public static class FlyBraceDesign
 
     /// <summary>
     /// Maior momento negativo (mesa inferior comprimida) da barra <paramref name="m"/> na ponta do nó, nas combinações
-    /// últimas: a combinação e o momento (kN·m, ≤ 0); zero se a mesa inferior não comprime ali.
+    /// últimas: a combinação, o momento (kN·m, ≤ 0; zero se a mesa inferior não comprime ali) e o C_d de 4.12.3.3, que é 2
+    /// quando o momento troca de sinal num dos trechos da tesoura ao lado do nó. Vale a combinação de maior M·C_d.
     /// </summary>
-    public static (string Combination, double Moment) Hogging(IDesignForces forces, Member m, int node)
+    public static (string Combination, double Moment, double Cd) Hogging(StructuralModel model, IDesignForces forces, Member m, int node)
     {
+        ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         ArgumentNullException.ThrowIfNull(m);
-        var worst = (Combination: "", Moment: 0.0);
+        var axis = BracingTemplates.Away(m, node);
+        var sides = model.Members.Where(x => x.Id == m.Id || (x.Start.Id == node || x.End.Id == node) && x.Section.Name == m.Section.Name
+            && Math.Abs(Vector3.Dot(BracingTemplates.Away(x, node), axis)) > 0.9).ToList();
+        var worst = (Combination: "", Moment: 0.0, Cd: 1.0);
         foreach (var c in forces.Combinations.Where(c => c.Ultimate))
         {
             var stations = forces.Stations(m.Id, c.Name);
@@ -142,9 +147,10 @@ public static class FlyBraceDesign
             }
 
             var end = m.Start.Id == node ? stations.MinBy(s => s.X)! : stations.MaxBy(s => s.X)!;
-            if (end.My < worst.Moment)
+            var cd = sides.Any(s => forces.Stations(s.Id, c.Name).Any(x => x.My > 1e-6)) ? 2.0 : 1.0;
+            if (end.My * cd < worst.Moment * worst.Cd)
             {
-                worst = (c.Name, end.My);
+                worst = (c.Name, end.My, cd);
             }
         }
 

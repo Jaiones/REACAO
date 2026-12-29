@@ -6,7 +6,7 @@ using Reacao.Core.Model;
 namespace Reacao.Connections.Design;
 
 /// <summary>
-/// Verificação montada da chapa de cisalhamento (roteiro 8.2a, ADR 0160), só à força cortante, sobre as verificações por
+/// Verificação montada da chapa de cisalhamento (roteiro 8.2a, ADR 0160), à força cortante e à normal da viga, sobre as verificações por
 /// componente de <see cref="Nbr8800Connections"/> (ADR 0055). A chapa é soldada no apoio (dois cordões) e parafusada na
 /// alma da viga em corte simples. Os parafusos levam V com a excentricidade e, da face do apoio ao centro do grupo, pelo
 /// método elástico (Pfeil, 8. ed., item 3.4.2); a solda leva só V, metade em cada cordão.
@@ -82,7 +82,7 @@ public static class ShearPlateDesign
         var beamEnd = p.Width - b.EndDistance - (b.Columns - 1) * b.Gauge - ConnectionTemplates.Gap;
         var beamSteelGrade = ConnectionMaterials.Steel(beamSteel);
         root.Add(Parts.Bearing(b, beamWeb, beamSteelGrade, force, "Pressão de contato na alma da viga", edge: false, end: beamEnd));
-        Parts.Element(root, p.Height, p.Thickness, b, plate, shear, e, "chapa", Prefix);
+        Parts.Element(root, p.Height, p.Thickness, b, plate, shear, e, "chapa", Prefix, axial);
         if (beamDepth > 0)
         {
             // Alma da viga sem recorte na linha dos parafusos: bruta d·t_w e líquida sem os furos (SCI P358, Check 4).
@@ -98,6 +98,10 @@ public static class ShearPlateDesign
             var net = p.Height - b.Rows * hole;
             root.Add(Nbr8800Connections.ElementTension(p.Height * p.Thickness, net * p.Thickness, plate, force: axial).Trail.Titled("Chapa à força normal"));
             root.Add(Nbr8800Connections.ElementTension(p.Height * beamWeb, net * beamWeb, beamSteelGrade, force: axial).Trail.Titled("Alma da viga à força normal, na altura da chapa"));
+            // Bloco na direção da viga: da chapa pela borda livre, da alma pela ponta da viga. Faltava (Tamboli, cap. 2, 29/12).
+            var columns = (b.Columns - 1) * b.Gauge;
+            root.Add(Parts.EndBlock(b, b.EndDistance + columns, p.Height, p.Thickness, plate, axial, "Colapso por rasgamento da chapa, força normal"));
+            root.Add(Parts.EndBlock(b, beamEnd + columns, beamDepth > 0 ? beamDepth : p.Height, beamWeb, beamSteelGrade, axial, "Colapso por rasgamento da alma da viga, força normal"));
         }
 
         var w = c.Weld;
