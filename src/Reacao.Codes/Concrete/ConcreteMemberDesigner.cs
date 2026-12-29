@@ -1111,6 +1111,62 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             + $"as barras dele ancoram na viga (9.4.2.4); {text}. A viga já recebe a carga do pilar no cálculo.");
     }
 
+    /// <summary>
+    /// Viga rotulada no eixo do pilar: no modelo a reação dela não dá momento, e na obra ela entra pela face ou pelo consolo
+    /// (Elliott, Precast Concrete Structures, 2002, 6.2.3: e = h/2 + distância do apoio à face + folga de montagem). Conta até a
+    /// face, e no pré-moldado mais 10 cm (o livro usa 8 e 10); ponta já levada até a face pelo trecho rígido fica fora. As vigas de lados opostos se compensam na mesma
+    /// combinação. Avisa quando a parte deste lance, somada ao momento da análise, passa do mínimo de 11.3.3.4.3, que já
+    /// está na conta. Nó com momento digitado fica como o projetista fez.
+    /// shortcut: o momento se reparte por igual entre os lances do nó; pela rigidez se o aviso errar com lances muito diferentes.
+    /// </summary>
+    private static IEnumerable<CriteriaIssue> EccentricBeams(StructuralModel model, Member m, double b, double h, bool circle,
+        IDesignForces forces, IReadOnlyList<string> combinations)
+    {
+        bool Precast(Member o) => MaterialKind.PrecastConcrete == m.Material.Kind || MaterialKind.PrecastConcrete == o.Material.Kind;
+        var axes = m.LocalAxes();
+        Vector3 y = new(axes[1, 0], axes[1, 1], axes[1, 2]), z = new(axes[2, 0], axes[2, 1], axes[2, 2]);
+        foreach (var n in new[] { m.Start, m.End })
+        {
+            var here = model.Members.Where(o => o.Start.Id == n.Id || o.End.Id == n.Id).ToList();
+            var columns = here.Where(o => IsRole(model, o, MemberRole.Column)).ToList();
+            if (!columns.Any(o => Holds(model, o, n)) || model.LoadCases.Any(c => c.NodalLoads.Any(l => l.Node.Id == n.Id && (l.Mx != 0 || l.My != 0))))
+                continue;
+            var beams = new List<(Member Beam, Vector3 Arm)>();
+            foreach (var o in here.Where(o => Math.Abs(Along(o, n).Z) < 0.5 && (o.Start.Id == n.Id ? o.ConnectionAtStart : o.ConnectionAtEnd).My == 0))
+            {
+                var into = Along(o, n);
+                var (dy, dz) = (Math.Abs(Vector3.Dot(into, y)), Math.Abs(Vector3.Dot(into, z)));
+                var face = circle ? b / 2 : Math.Min(dy > 1e-6 ? b / 2 / dy : double.PositiveInfinity, dz > 1e-6 ? h / 2 / dz : double.PositiveInfinity);
+                var given = Vector3.Dot(o.Start.Id == n.Id ? o.OffsetAtStart : o.OffsetAtEnd, into);
+                if (given < face - 0.01)
+                    beams.Add((o, into * (face + (Precast(o) ? 0.10 : 0) - given)));
+            }
+
+            (string Combination, double Moment, double Share)? worst = null;
+            foreach (var c in beams.Count == 0 ? [] : combinations)
+            {
+                // Reação para baixo no pilar: a cortante no início da viga e o oposto dela no fim.
+                var sum = beams.Aggregate(Vector3.Zero, (v, x) => v + x.Arm * (x.Beam.Start.Id == n.Id ? 1 : -1) * (forces.ForcesAt(x.Beam.Id, c, x.Beam.Start.Id == n.Id ? 0 : x.Beam.Length)?.Vz ?? 0));
+                if (forces.ForcesAt(m.Id, c, m.Start.Id == n.Id ? 0 : m.Length) is not { } own)
+                    continue;
+                foreach (var (moment, side, acting) in new[] { (Math.Abs(Vector3.Dot(sum, z)), h, Math.Abs(own.My)), (Math.Abs(Vector3.Dot(sum, y)), b, Math.Abs(own.Mz)) })
+                {
+                    var (share, minimum) = (moment / columns.Count, ColumnSecondOrder.MinimumMoment(Math.Max(-own.N, 0), side));
+                    if (share > 0.1 * minimum && share > 0.5 && share + acting > minimum && share > (worst?.Share ?? 0))
+                        worst = (c, moment, share);
+                }
+            }
+
+            if (worst is not { } w)
+                continue;
+            var pt = CultureInfo.GetCultureInfo("pt-BR");
+            var ids = beams.Select(x => x.Beam.Id).Order().ToList();
+            yield return new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_ROTULADA_NO_EIXO", string.Create(pt,
+                $"{(ids.Count == 1 ? $"A viga {ids[0]} chega rotulada" : $"As vigas {string.Join(", ", ids)} chegam rotuladas")} ao eixo do pilar no nó {n.Id}, e a reação não dá momento no pilar. Com o apoio {(beams.Any(x => Precast(x.Beam)) ? "a 10 cm da face" : "na face")} são {w.Moment:0.0} kN·m no nó ({w.Combination}), {w.Share:0.0} kN·m neste lance, que não entraram na conta."),
+                Norm with { Item = "11.3.3.4.3 e 14.6.6.1" });
+        }
+    }
+
     private static MemberCheckResult Column(StructuralModel model, Member m, MemberDesign design, double b, double h, double edge,
         ConcreteDesignParameters concrete, ConcreteCriteria criteria, IReadOnlyList<string> combinations, IDesignForces forces, bool circle = false)
     {
@@ -1167,6 +1223,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     $"Em torno de {axis} nada trava o pilar no(s) nó(s) {string.Join(", ", nodes)}: ℓe = {le.ToString("0.00", CultureInfo.GetCultureInfo("pt-BR"))} m, somando os lances até o travamento (15.6). Informe ℓe se houver travamento fora do modelo."));
         if (ColumnOnBeam(model, m, concrete, criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn)) is { } onBeam)
             notes.Add(onBeam);
+        notes.AddRange(EccentricBeams(model, m, b, h, circle, forces, combinations));
         // As combinações mais carregadas primeiro: as outras só são calculadas se não passarem com a armadura já achada.
         var ordered = combinations.Select(c => (Name: c, S: forces.Stations(m.Id, c))).Where(c => c.S.Count > 0)
             .OrderByDescending(c => c.S.Max(f => Math.Abs(f.My)) + c.S.Max(f => Math.Abs(f.Mz)) - 0.05 * Math.Min(h, b) * c.S.Min(f => f.N));

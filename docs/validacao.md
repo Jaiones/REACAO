@@ -831,6 +831,7 @@ U. R. Alonso, *Dimensionamento de fundações profundas*, 1989 (teste `AlonsoTes
 | Alonso 4.4, topo engastado | 236 kN·m | 243,5 kN·m | A própria conta impressa dá 243,5 |
 | El Debs, Anexo C, viga com ligação deformável nas pontas | momentos de bloqueio | iguais | Molas diferentes em cada ponta |
 | El Debs, p. 142, consolo muito curto | o maior entre atrito-cisalhamento e bielas | igual | O Reação usava só o atrito e dava até uns 10 % menos aço com força horizontal alta. Corrigido |
+| Elliott, *Precast Concrete Structures*, 2002, 6.4: momento nos nós do pilar pela reação excêntrica (`ElliottTests`) | 59,3 e 24,0 kN·m | iguais | Com a excentricidade dada na ponta da viga. Com a rótula no eixo o momento sumia sem aviso; agora sai a pendência |
 
 R. Eligehausen, R. Mallée e J. F. Silva, *Anchorage in Concrete Construction*, 2006, também lido por inteiro, não traz exemplo resolvido. A comparação dos modos de ruptura mostrou quatro que as bases não verificavam: arrancamento da cabeça do chumbador, rompimento lateral junto à borda, quebra da borda na frente do dente de cisalhamento e, nas bases de tubo, cantoneira e escada, quebra da borda pela cortante dos chumbadores. Entraram pelo ACI 318-19 (17.6.3, 17.6.4, 17.11.3, 17.7.2 e 17.8.3), com contas à mão em `ColumnBaseDesignTests`.
 

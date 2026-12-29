@@ -52,6 +52,7 @@ public static class PendingChecks
         "ARMADURA_SUSPENSAO", // apoio indireto (18.3.6): atende só com os estribos de suspensão, em viga sem detalhamento e em bloco
         "LIGACAO_MESA_ALMA", // viga T ou L (18.3.7): a armadura transversal pedida não é comparada com a da laje
         "SOBRECARGA_SEM_ALTERNANCIA", // viga contínua com sobrecarga alta em todos os vãos ao mesmo tempo (14.6.6.3)
+        "VIGA_ROTULADA_NO_EIXO", // pilar com viga rotulada no eixo: o momento da reação excêntrica não está na conta
         "COMPOSTA_PRESILHAS_DIMENSIONAMENTO", // coluna com presilhas: presilhas e ligações não dimensionadas
         "COMPOSTA_FLUXO_CISALHAMENTO", // composta com presilhas ou solda intermitente fletida no eixo de simetria
         "MADEIRA_LIGACAO_ESPACAMENTOS", // ligação por pinos sem espaçamentos e bordas da NBR 7190-1
