@@ -74,7 +74,7 @@ public static class ColumnBaseDesign
         return (governing, problem);
     }
 
-    private const string LugWeldId = "nbr8800.base.soldadente";
+    internal const string LugWeldId = "nbr8800.base.soldadente";
 
     /// <summary>
     /// O dente na trilha da combinação que governa a base, quando ela não é uma das que o usam: o memorial mostrava só o
@@ -149,8 +149,8 @@ public static class ColumnBaseDesign
         var line = (0.5 * b.Anchors - 1) * b.A2;
         var reach = Math.Sqrt(b.AnchorArm * b.AnchorArm + line * line / 4);
         return x.Axial < 0 && x.Moment <= -x.Axial * b.AnchorArm
-            ? new TensionGroup(2 * b.AnchorArm, line, reach, -x.Axial, x.Moment / -x.Axial)
-            : new TensionGroup(0, line, reach, x.Result.AnchorTension * b.Anchors / 2);
+            ? new TensionGroup(2 * b.AnchorArm, line, reach, -x.Axial, x.Moment / -x.Axial, b.Anchors / 2)
+            : new TensionGroup(0, line, reach, x.Result.AnchorTension * b.Anchors / 2, 0, b.Anchors / 2);
     }
 
     /// <summary>Perna do filete do pilar na placa, todo o contorno (o mesmo da ligação genérica e do desenho).</summary>

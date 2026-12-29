@@ -35,22 +35,31 @@ public static class ConnectionChecks
     /// Arrancamento do cone de concreto dos chumbadores tracionados: depende do bloco (bordas, armadura) e da ancoragem, que
     /// são da fundação; fica como pendência sempre que algum chumbador é tracionado (pedido de 26/12).
     /// </summary>
-    internal static CalcStep ConePending(double perAnchor, double s1 = double.NaN, double s2 = double.NaN) => new()
+    internal static CalcStep ConePending(double perAnchor, double s1 = double.NaN, double s2 = double.NaN, double diameter = 0.019) => new()
     {
         Id = PendingPrefix + ".cone",
         Title = "Pendência: arrancamento do cone de concreto dos chumbadores",
         Formula = "não verificado (sem a fundação do apoio no modelo)",
         Symbols = double.IsNaN(s1)
             ? [new TrailSymbol("F_t,Sd", perAnchor, "kN", "maior tração num chumbador")]
-            : [new TrailSymbol("F_t,Sd", perAnchor, "kN", "maior tração num chumbador"), new TrailSymbol("s₁", s1, "m", "entre chumbadores"), new TrailSymbol("s₂", s2, "m", "entre chumbadores")],
+            : [new TrailSymbol("F_t,Sd", perAnchor, "kN", "maior tração num chumbador"), new TrailSymbol("s₁", s1, "m", "entre chumbadores"), new TrailSymbol("s₂", s2, "m", "entre chumbadores"), new TrailSymbol("d_b", diameter, "m", "chumbador")],
         Value = perAnchor,
         Unit = "kN",
         Comment = "Os chumbadores tracionam: lance a fundação do apoio (módulo Fundações) para verificar o cone pelo ACI 318-19, 17.6.2, ou confira a ancoragem e o cone no bloco.",
     };
 
+    /// <summary>O corte no chumbador com a posição dos quatro, para <see cref="Cone"/> verificar a borda do concreto.</summary>
+    internal static CalcStep AnchorShear(CalcStep bolt, double perAnchor, double s1, double s2, double diameter)
+    {
+        bolt.Symbols = [new TrailSymbol("F_v,Sd", perAnchor, "kN", "cortante num chumbador"), .. bolt.Symbols.Where(x => x.Name != "d_b"),
+            new TrailSymbol("s₁", s1, "m", "entre chumbadores"), new TrailSymbol("s₂", s2, "m", "entre chumbadores"), new TrailSymbol("d_b", diameter, "m", "chumbador")];
+        return bolt.Titled("Chumbador ao corte");
+    }
+
     /// <summary>
     /// Troca a pendência do cone dos quatro chumbadores (base de tubo, de cantoneira e pé de escada) pelo cone do ACI
     /// quando a fundação do nó está no modelo: os quatro tracionados por igual com a maior tração, a favor da segurança.
+    /// A cortante deles vai contra a borda do concreto (<see cref="AnchorBreakout.AnchorShear"/>).
     /// </summary>
     internal static void Cone(StructuralModel model, int node, CalcStep? trail)
     {
@@ -61,16 +70,31 @@ public static class ConnectionChecks
 
         foreach (var parent in trail.All().ToList())
         {
+            var pull = 0.0;
             for (var i = 0; i < parent.Steps.Count; i++)
             {
                 var p = parent.Steps[i];
-                if (p.Id != PendingPrefix + ".cone" || p.Symbols is not { Count: 3 } sy)
+                if (p.Symbols is not [var first, .., { Name: "s₁" } a, { Name: "s₂" } b, { Name: "d_b" } d])
                 {
                     continue;
                 }
 
-                var (ft, s1, s2) = (sy[0].Value, sy[1].Value, sy[2].Value);
-                parent.Steps[i] = AnchorBreakout.Step(model, node, ft, [new TensionGroup(s1, s2, Math.Sqrt(s1 * s1 + s2 * s2) / 2, 4 * ft)]);
+                var (s1, s2) = (a.Value, b.Value);
+                TensionGroup[] four = [new(s1, s2, Math.Sqrt(s1 * s1 + s2 * s2) / 2, 4 * first.Value)];
+                if (p.Id == PendingPrefix + ".cone")
+                {
+                    parent.Steps[i] = AnchorBreakout.Step(model, node, first.Value, four);
+                    pull = parent.Steps[i].Verdict?.Utilization ?? 0;
+                    if (AnchorBreakout.Head(model, node, d.Value, four) is { } head)
+                    {
+                        parent.Steps.Insert(++i, head);
+                    }
+                }
+                else if (AnchorBreakout.AnchorShear(model, node, d.Value, four[0], 4 * first.Value, pull) is { } edge)
+                {
+                    parent.Steps.Insert(++i, edge);
+                }
+
                 Parts.Close(parent);
             }
         }
@@ -154,7 +178,22 @@ public static class ConnectionChecks
                 if (check is not null && each.Select(x => x.Result.AnchorTension).DefaultIfEmpty(0).Max() is > 1e-6 and var pull
                     && ColumnBaseDesign.Build(model, columnBase).Base is { } b)
                 {
-                    check.Result.Trail.Add(AnchorBreakout.Step(model, c.Node, pull, each.Select(x => ColumnBaseDesign.Group(b, x))));
+                    var column = model.Members.First(m => m.Id == columnBase.Column);
+                    var groups = each.Select(x => ColumnBaseDesign.Group(b, x)).ToList();
+                    check.Result.Trail.Add(AnchorBreakout.Step(model, c.Node, pull, groups, column));
+                    if (AnchorBreakout.Head(model, c.Node, b.AnchorDiameter, groups, column) is { } head)
+                    {
+                        check.Result.Trail.Add(head);
+                    }
+
+                    Parts.Close(check.Result.Trail);
+                }
+
+                if (check is not null && columnBase.ShearLug is { } lug
+                    && AnchorBreakout.LugEdge(model, c.Node, model.Members.First(m => m.Id == columnBase.Column), lug,
+                        [.. each.Where(x => x.Result.Trail.Find(ColumnBaseDesign.LugWeldId) is not null).Select(x => (x.Vy, x.Vz))]) is { } edge)
+                {
+                    check.Result.Trail.Add(edge);
                     Parts.Close(check.Result.Trail);
                 }
 

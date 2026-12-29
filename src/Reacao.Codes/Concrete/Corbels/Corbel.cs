@@ -49,7 +49,7 @@ public enum CorbelSupport
 /// apoio de comprimento ℓp é verificado contra fcd3 (CCT) na biela, de largura ℓp·sen θ + 2·(h − d)·cos θ, e no contato,
 /// Fd/(b·ℓp), que governa com a biela íngreme e o aparelho curto.
 /// Com a NBR 9062:2017: Hd mínimo pelo tipo de apoio (7.3.9), tirante com ω = ρ·fyk/fck ≥ 0,04 (7.3.5.2), consolo
-/// muito curto (a/d ≤ 0,5) pelo atrito-cisalhamento, As,tir = 0,8·Fd/(fyd·μ) + Hd/fyd (7.3.5.4) com τwd ≤ τwu
+/// muito curto (a/d ≤ 0,5) pelo atrito-cisalhamento, As,tir = 0,8·Fd/(fyd·μ) + Hd/fyd (7.3.5.4), nunca abaixo do tirante das bielas (El Debs, Concreto pré-moldado, 2000, p. 142), com τwd ≤ τwu
 /// (7.3.4.2), e costura de 7.3.6 (0,4 ou 0,5·Asv/d em 2/3·d, mínimo 0,15 % de b por metro), sem ficar abaixo dos 40 %
 /// do tirante da NBR 6118. fyd ≤ 435 MPa nas armaduras.
 /// Fd e Hd são multiplicadas pelo coeficiente adicional γn, no mínimo 1,2 (NBR 6118, 22.2); a NBR 9062:2017 (7.3.1.1)
@@ -124,7 +124,8 @@ public static class Corbel
         var width = bearing * Math.Sin(theta) + 2 * (h - d) * Math.Cos(theta);
         var fyd = Math.Min(Nbr6118.Fyd(fyk), 435_000);
         var veryShort = a <= 0.5 * d;
-        var computed = veryShort ? 0.8 * fd / (fyd * friction) + hd / fyd : StrutAndTie.TieSteel(tie, fyk);
+        // O equilíbrio da biela vale também no consolo muito curto: com Hd alta e a/d perto de 0,5, é ele que governa.
+        var computed = Math.Max(StrutAndTie.TieSteel(tie, fyk), veryShort ? 0.8 * fd / (fyd * friction) + hd / fyd : 0);
         var minimum = Math.Max(RectangularBeamFlexure.MinimumSteel(b, h, d, concrete, fyd), 0.04 * concrete.FckMPa * 1000 / fyk * b * d);
         var steel = Math.Max(computed, minimum);
         var asv = Math.Max(steel - hd / fyd, 0);
