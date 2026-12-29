@@ -189,7 +189,7 @@ public class ColumnBaseDesignTests
     /// <summary>
     /// Base de quatro chumbadores (tubo, cantoneira, escada) a s = 0,30 m, 50 kN em cada, sapata 2 × 2 × 0,60 m com
     /// cobrimento de 5 cm: h_ef = 0,50 m, N_b = 10·√25·500^1,5 = 559,0 kN, A_Nc/A_Nco = 1,80²/2,25 = 1,44, borda
-    /// 1,0 − 0,212 = 0,788 ≥ 0,75 m (ψ_ed = 1): φ·N_cbg = 0,70·805,0 = 563,5 kN contra 200 kN (ACI 318-19, 17.6.2).
+    /// 1,0 − 0,15 = 0,85 ≥ 0,75 m (ψ_ed = 1): φ·N_cbg = 0,70·805,0 = 563,5 kN contra 200 kN (ACI 318-19, 17.6.2).
     /// </summary>
     [Fact]
     public void Pendencia_dos_quatro_chumbadores_vira_cone_com_a_fundacao()
@@ -201,22 +201,118 @@ public class ColumnBaseDesignTests
         Assert.Contains(root.Steps, s => s.Id.StartsWith(ConnectionChecks.PendingPrefix, StringComparison.Ordinal));
         model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(c.Node, 0.3, 0.3)], 2.0, 2.0, 0.6, 0.05, 25e3)];
         ConnectionChecks.Cone(model, c.Node, root);
-        var cone = Assert.Single(root.Steps);
+        var cone = root.Steps.Single(s => s.Id == "ligacao.chumbador.cone");
         Assert.Equal(563.5, cone.Value, 1);
         Assert.Equal(200 / 563.5, root.Verdict!.Utilization, 3);
 
-        // Piramidal com pilar de 0,30 m: borda no topo plano, 0,15 + 0,025 − 0,212 < 0 → c_a = 0, h_ef = s/3 = 0,10 m,
-        // A_Nc = 0,30², A_Nco = 9·0,10², ψ_ed = 0,7, N_b = 10·5·100^1,5 = 50 kN: φ·N_cbg = 0,7·1·0,7·50 = 24,5 kN.
+        // Piramidal com pilar de 0,30 m, alinhado: borda no topo plano, c_a = 0,175 − 0,15 = 0,025 m, h_ef = s/3 = 0,10 m,
+        // A_Nc = 0,35², A_Nco = 9·0,10², ψ_ed = 0,7 + 0,3·0,025/0,15 = 0,75, N_b = 10·5·100^1,5 = 50 kN: φ·N_cbg = 0,7·1,361·0,75·50 = 35,7 kN.
         model.Foundations = [model.Foundations[0] with { EdgeHeight = 0.3 }];
         var pyramid = new CalcStep { Id = "base", Title = "Base" };
         pyramid.Add(ConnectionChecks.ConePending(50, 0.30, 0.30));
         ConnectionChecks.Cone(model, c.Node, pyramid);
-        Assert.Equal(24.5, Assert.Single(pyramid.Steps).Value, 1);
+        Assert.Equal(35.7, pyramid.Steps.Single(s => s.Id == "ligacao.chumbador.cone").Value, 1);
     }
 
     /// <summary>
-    /// Pilarete de 0,30 × 0,30 m e 0,60 m de altura (aterro): a borda é a face dele, 0,15 − 0,212 < 0, e o cone cai para
-    /// 24,5 kN como no topo plano acima (ACI 318-19, 17.6.2.1.2). Contra 40 kN, a armadura de suspensão leva a tração inteira
+    /// Cabeça do chumbador (ACI 318-19, 17.6.3 e 17.6.4; modelo em Eligehausen, Mallée e Silva, "Anchorage in Concrete
+    /// Construction", 2006, p. 290 a 292 e 334 a 336): quatro φ19 a 0,30 m num bloco de 0,50 × 0,50 × 1,00 m, C25.
+    /// h_ef = 0,90 m, c_a1 = 0,10 m. Porca pesada F = 31,5 mm: 0,866·31,5² − 283,5 = 575,8 mm². Com 120 kN em cada:
+    /// arrancamento 120 000/(0,7·8·25) = 857,1 mm²; lateral, linha de 240 kN, 1 + 300/600 = 1,5:
+    /// [240 000/(0,7·13·100·5·1,5)]² = 1236,6 mm² → chapa √(1236,6 + 283,5) = 39,0 → 40 mm, contra 2·(100 − 50) = 100 mm.
+    /// </summary>
+    [Fact]
+    public void Cabeca_do_chumbador_pelo_arrancamento_e_pelo_rompimento_lateral()
+    {
+        var (model, c) = Model();
+        CalcStep Head(double pull, double side, double cover = 0.05)
+        {
+            model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(c.Node, 0.3, 0.3)], side, side, 1.0, cover, 25e3)];
+            var root = new CalcStep { Id = "base", Title = "Base" };
+            root.Add(ConnectionChecks.ConePending(pull, 0.30, 0.30, 0.019));
+            ConnectionChecks.Cone(model, c.Node, root);
+            return root.Steps.Single(s => s.Id == "ligacao.chumbador.cabeca");
+        }
+
+        var head = Head(120, 0.5);
+        double At(string name) => head.Symbols!.Single(x => x.Name == name).Value;
+        Assert.Equal(0.10, At("c_a,mín"), 6);
+        Assert.Equal(5.758, At("A_brg,porca"), 2);
+        Assert.Equal(8.571, At("A_brg,17.6.3"), 3);
+        Assert.Equal(12.366, At("A_brg,17.6.4"), 2);
+        Assert.Equal(0.040, head.Value, 6);
+        Assert.Equal(0.40, head.Verdict!.Utilization, 6);
+        Assert.Contains("chapa quadrada de 40 mm", head.Comment, StringComparison.Ordinal);
+
+        // Longe da borda (c_a1 = 0,85 m, h_ef < 2,5·c_a1) e com 50 kN, a porca basta; com a borda dentro do cobrimento, reprova.
+        head = Head(50, 2.0);
+        Assert.Equal(0, At("A_brg,17.6.4"));
+        Assert.Contains("Porca sextavada pesada", head.Comment, StringComparison.Ordinal);
+        Assert.False(Head(120, 0.38).Verdict!.Ok);
+    }
+
+    /// <summary>
+    /// Quebra da borda na frente do dente (ACI 318-19, 17.11.3; Eligehausen, Mallée e Silva, 2006, p. 341): dente de
+    /// 250 × 150 × 19 mm (25 mm no graute) no centro de sapata 2 × 2 × 0,60 m, C25, V_y = 30 e V_z = 40 kN. Governa V_z:
+    /// c_a1 = 1 − 0,125 = 0,875 m; A_Vc = 2,00·0,60 − 0,019·0,125 = 1,1976 m²; A_Vco = 4,5·0,875² = 3,4453 m²;
+    /// ψ_ed = 0,7 + 0,3·0,9905/1,3125 = 0,9264; ψ_h = √(1,4375/0,60) = 1,5478; V_b = 3,7·5·875^1,5 = 478,8 kN:
+    /// φ·V_cb = 0,65·238,7 = 155,1 kN.
+    /// </summary>
+    [Fact]
+    public void Quebra_da_borda_na_frente_do_dente()
+    {
+        var (model, c) = Model();
+        CalcStep Edge(Foundation f, double vy, double vz)
+        {
+            model.Foundations = [f];
+            return AnchorBreakout.LugEdge(model, c.Node, model.Members.Single(), new ShearLug(0.150, 0.250, 0.019), [(vy, vz)])!;
+        }
+
+        var wide = new Foundation(1, FoundationKind.Footing, [new FoundationColumn(c.Node, 0.55, 0.55)], 2.0, 2.0, 0.6, 0.05, 25e3);
+        var step = Edge(wide, 30, 40);
+        Assert.Equal(155.1, step.Value, 1);
+        Assert.Equal(40 / 155.1, step.Verdict!.Utilization, 3);
+
+        // Pilarete de 0,55 × 0,55 m: c_a1 = 0,15; A_Vc = 0,469·0,35 − 0,002375 = 0,16178; /0,10125 = 1,5978; ψ_ed = 1;
+        // V_b = 33,99 kN: φ·V_cb = 35,3 kN < 40 → 2 estribos φ6,3 (40/23,4), que cabem em 0,125 + 0,075 m: pendência.
+        var pedestal = Edge(wide with { FillHeight = 0.6 }, 0, 40);
+        Assert.StartsWith(ConnectionChecks.PendingPrefix, pedestal.Id, StringComparison.Ordinal);
+        Assert.Equal(35.3, pedestal.Value, 1);
+        Assert.Contains("2 estribos", pedestal.Title, StringComparison.Ordinal);
+        Assert.False(Edge(wide with { FillHeight = 0.6 }, 0, 400).Verdict!.Ok);
+    }
+
+    /// <summary>
+    /// Borda pela cortante dos quatro chumbadores (ACI 318-19, 17.7.2 e 17.8.3; Eligehausen, Mallée e Silva, 2006, p. 293 a
+    /// 302): φ19 a 0,20 m em sapata de 0,80 × 0,80 × 0,60 m, C25, 60 kN no total. c_a1 = 0,30 m &gt; s: tudo na linha da
+    /// frente. Lateral 0,30 &lt; 0,45 m, altura 0,60: A_Vc = (0,20 + 2·0,30)·0,45 = 0,36 m²; A_Vco = 4,5·0,09 = 0,405 m²;
+    /// ψ_ed = 0,7 + 0,3·0,30/0,45 = 0,9; V_b = min(0,6·8^0,2·√19 = 3,964; 3,7)·5·300^1,5 = 96,13 kN:
+    /// φ·V_cbg = 0,7·0,8889·0,9·96,13 = 53,83 kN, contra 60. Com 30 kN e tração a 0,8: (0,8 + 0,557)/1,2 = 1,131.
+    /// </summary>
+    [Fact]
+    public void Quebra_da_borda_pela_cortante_dos_chumbadores()
+    {
+        var (model, c) = Model();
+        var footing = new Foundation(1, FoundationKind.Footing, [new FoundationColumn(c.Node, 0.3, 0.3)], 0.8, 0.8, 0.6, 0.05, 25e3);
+        model.Foundations = [footing];
+        var g = new TensionGroup(0.20, 0.20, 0.10 * Math.Sqrt(2), 0);
+        var edge = AnchorBreakout.AnchorShear(model, c.Node, 0.019, g, 60, 0)!;
+        Assert.Equal(53.83, edge.Value, 2);
+        Assert.Equal(60 / 53.83, edge.Verdict!.Utilization, 3);
+        Assert.Equal(1.131, AnchorBreakout.AnchorShear(model, c.Node, 0.019, g, 30, 0.8)!.Verdict!.Utilization, 3);
+        Assert.Equal(30 / 53.83, AnchorBreakout.AnchorShear(model, c.Node, 0.019, g, 30, 0.1)!.Verdict!.Utilization, 3);
+
+        // Pela trilha: o corte da base de tubo leva a posição dos chumbadores e ganha a verificação da borda, mesmo sem tração.
+        var root = new CalcStep { Id = "base", Title = "Base" };
+        root.Add(ConnectionChecks.AnchorShear(new CalcStep { Id = "corte", Title = "corte" }, 15, 0.20, 0.20, 0.019));
+        ConnectionChecks.Cone(model, c.Node, root);
+        Assert.Equal(60 / 53.83, root.Steps.Single(s => s.Id == "ligacao.chumbador.borda").Verdict!.Utilization, 3);
+        Assert.False(root.Verdict!.Ok);
+    }
+
+    /// <summary>
+    /// Pilarete de 0,30 × 0,30 m e 0,60 m de altura (aterro): a borda é a face dele, 0,15 − 0,15 = 0, e o cone cai para
+    /// 0,7·1·0,7·50 = 24,5 kN (ACI 318-19, 17.6.2.1.2). Contra 40 kN, a armadura de suspensão leva a tração inteira
     /// (17.5.2.1(a)): A_s = 40/(0,75·500 000) = 1,067 cm², contra 2 φ10 = 1,571 cm² na face do pilarete (mínima 0,4 % de
     /// 0,09 m², 6 φ10). Ancoragem (NBR 6118:2023, 9.4.2.4 e 9.4.2.5, C25): f_bd = 2,25·0,7·0,3·25^(2/3)/1,4 = 2,693 MPa,
     /// ℓ_b = 10/4·434,8/2,693 = 0,377 m; ℓ_b,nec = 0,377·1,067/1,571 = 0,256 m reta e 0,7·… = 0,179 m com gancho. O pé da
@@ -231,7 +327,7 @@ public class ColumnBaseDesignTests
         var root = new CalcStep { Id = "base", Title = "Base" };
         root.Add(ConnectionChecks.ConePending(10, 0.30, 0.30));
         ConnectionChecks.Cone(model, c.Node, root);
-        var tie = Assert.Single(root.Steps);
+        var tie = root.Steps.Single(s => s.Id == "ligacao.chumbador.cone");
         double At(string name) => tie.Symbols!.Single(x => x.Name == name).Value;
         Assert.Equal("cm²", tie.Unit);
         Assert.Equal(1.067, tie.Value, 3);
@@ -247,7 +343,7 @@ public class ColumnBaseDesignTests
         var heavy = new CalcStep { Id = "base", Title = "Base" };
         heavy.Add(ConnectionChecks.ConePending(50, 0.30, 0.30));
         ConnectionChecks.Cone(model, c.Node, heavy);
-        Assert.False(Assert.Single(heavy.Steps).Verdict!.Ok);
+        Assert.False(heavy.Steps.Single(s => s.Id == "ligacao.chumbador.cone").Verdict!.Ok);
     }
 
     /// <summary>

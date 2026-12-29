@@ -832,6 +832,8 @@ U. R. Alonso, *Dimensionamento de fundações profundas*, 1989 (teste `AlonsoTes
 | El Debs, Anexo C, viga com ligação deformável nas pontas | momentos de bloqueio | iguais | Molas diferentes em cada ponta |
 | El Debs, p. 142, consolo muito curto | o maior entre atrito-cisalhamento e bielas | igual | O Reação usava só o atrito e dava até uns 10 % menos aço com força horizontal alta. Corrigido |
 
+R. Eligehausen, R. Mallée e J. F. Silva, *Anchorage in Concrete Construction*, 2006, também lido por inteiro, não traz exemplo resolvido. A comparação dos modos de ruptura mostrou quatro que as bases não verificavam: arrancamento da cabeça do chumbador, rompimento lateral junto à borda, quebra da borda na frente do dente de cisalhamento e, nas bases de tubo, cantoneira e escada, quebra da borda pela cortante dos chumbadores. Entraram pelo ACI 318-19 (17.6.3, 17.6.4, 17.11.3, 17.7.2 e 17.8.3), com contas à mão em `ColumnBaseDesignTests`.
+
 ## Omissões silenciosas
 
 Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verificação que a norma pede, ou perdia carga, barra ou ligação sem aviso. Cada caso tem um teste de regressão em `tests/Reacao.Mcp.Tests/OmissionRegressionTests.cs`. O teste falha se a barra sair "atende" sem a verificação ou sem a nota de pendência. Os casos que esperam a correção da frente dona estão com `Skip`, e o `Skip` é tirado quando a correção entra no main.

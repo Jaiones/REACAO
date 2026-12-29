@@ -205,8 +205,8 @@ public static class AngleBaseDesign
         var sheared = Nbr8800Connections.BoltShear(l.Anchor, rod, force: shear / 4);
         root.Add(pulled.Trail.Titled("Chumbador à tração"));
         if (tension / 4 > 1e-6)
-            root.Add(ConnectionChecks.ConePending(tension / 4, l.Length - 2 * l.Edge, l.Width - 2 * l.Edge));
-        root.Add(sheared.Trail.Titled("Chumbador ao corte"));
+            root.Add(ConnectionChecks.ConePending(tension / 4, l.Length - 2 * l.Edge, l.Width - 2 * l.Edge, l.Anchor));
+        root.Add(ConnectionChecks.AnchorShear(sheared.Trail, shear / 4, l.Length - 2 * l.Edge, l.Width - 2 * l.Edge, l.Anchor));
         if (tension > 0 && shear > 0)
         {
             root.Add(Nbr8800Connections.BoltInteraction(tension / 4, pulled.Resistance, shear / 4, sheared.Resistance).Titled("Chumbador à tração e ao corte"));
