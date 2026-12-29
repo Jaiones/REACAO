@@ -997,9 +997,9 @@ public sealed class SlabChecksTests
         Assert.InRange(row.MdPositive, 0.97 * 22.5, 1.03 * 22.5);
         var concrete = new ConcreteDesignParameters(30);
         Assert.Equal(SlabTypeDesign.RibFlexure(system, row.D, row.MdPositive, concrete).As, row.AsPositive, 12);
-        // Cortante da barra da nervura com o fator da capa; parte da carga ainda chega ao apoio pela capa em casca fora
-        // da proporção das inércias, então fica abaixo de q·s·L/2 = 15 kN.
-        Assert.InRange(row.Vd, 0.3 * 10 * 0.5 * L / 2, 1.03 * 10 * 0.5 * L / 2);
+        // Cortante da barra da nervura mais a da capa em casca: q·s·L/2 = 15 kN; a nervura da borda, ligada ao
+        // montante deste modelo, leva um pouco mais que a sua faixa.
+        Assert.InRange(row.Vd, 0.97 * 10 * 0.5 * L / 2, 1.10 * 10 * 0.5 * L / 2);
         Assert.Equal(SlabTypeDesign.RibShear(system, row.D, row.Vd, row.AsPositive, concrete).Utilization, row.ShearUtilization, 12);
         Assert.True(row.GeometryOk);
         Assert.Empty(SlabChecks.Flexure(m, set)); // a nervurada não entra na aba das maciças

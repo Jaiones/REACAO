@@ -1647,6 +1647,7 @@ Sem achado contra a segurança. O 1º exemplo de sapata usa o método do CEB-70 
 | Bielas e tirantes | Silva e Giongo, *Modelos de Bielas e Tirantes Aplicados a Estruturas de Concreto Armado*, EESC-USP, 2000 | Estribos pelos modelos I e II, viga-parede, consolo e dente Gerber (`GiongoTests`) |
 | Suspensão, torção, viga-parede, consolo, dente Gerber e sapata associada | Wight e MacGregor, *Reinforced Concrete: Mechanics and Design*, 6ª ed., 2012 (ACI 318), exemplos 6-4, 7-2, 15-5, 17-2 a 17-4 e 17-6 | Do modelo às barras (`MacGregorTests`) |
 | Lajes nervuradas e lisas, vento, pilares, sapatas e blocos | Carvalho e Pinheiro, *Cálculo e detalhamento de estruturas usuais de concreto armado*, vol. 2, 1ª ed., PINI, 2009 | Nervuras e grelha, laje lisa, punção (pilar circular e com momento), pórtico com vento, α e γz, flexão composta, pilares, sapatas isolada, excêntrica e de divisa, blocos (`CarvalhoPinheiroTests`) |
+| Lajes nervuradas e de vigotas | Bocchi Júnior, *Lajes nervuradas de concreto armado: projeto e execução*, dissertação, EESC-USP, 1995, exemplos 1, 2, 4 e 6 e cap. 5 | Momento e cortante por nervura, balanços, mesa, estribos e vigotas biapoiadas (`BocchiNervuradasTests`) |
 | Galpão com tesoura treliçada | Pinheiro, *Estruturas metálicas*, 2ª ed., 2005, cap. 11 | Tesoura, terça, contraventamento, coluna de 2 U, base e ligações |
 
 O mesmo projeto repete os exercícios de barra dos livros pelo caminho do usuário (salvar, abrir, calcular e ler); ver [validacao.md](validacao.md).
