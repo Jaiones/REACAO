@@ -103,8 +103,9 @@ public class BeamDetailingTests
     public void Top_bars_at_an_end_column_bend_down_the_joint_to_complete_the_anchorage()
     {
         // Biengastada de 6 m com 20 kN/m: M = qL²/12 = 60 kN·m nos apoios (Martha, Análise de Estruturas, 2. ed., 2017,
-        // cap. 8). Pilar de 25 cm centrado no nó: a barra de cima entra 0,25 − 0,03 − 0,0125 − 0,03125 = 0,17625 m reta até o
-        // começo da dobra (o arco conta à parte).
+        // cap. 8). Pilar de 25 cm centrado no nó: a barra de cima entra 0,25 − 0,03 − 0,0125 − D/2 reta até o começo da dobra (o arco
+        // conta à parte). O gancho não basta e a perna entra na conta: a barra dobra tracionada no nó de pórtico, com
+        // D = 15φ·σs/fyd ≥ 5φ no CA-50 (NBR 6118:2023, 18.2.2 e Tabela 9.1), e não com o pino do gancho.
         var envelope = Enumerable.Range(0, 25).Select(i => L * i / 24)
             .Select(x => (x, m: Q * x * (L - x) / 2 - Q * L * L / 12))
             .Select(p => new BeamEnvelopePoint(p.x, Math.Max(0, p.m), Math.Min(0, p.m), Math.Abs(Q * (L / 2 - p.x)))).ToList();
@@ -115,7 +116,6 @@ public class BeamDetailingTests
         // ℓb (9.4.2.4) com má aderência (barra a mais de 30 cm do fundo, 9.3.1): fbd = 2,25·0,7·fctd (9.3.2.1).
         var fctd = 0.7 * 0.3 * Math.Pow(30, 2.0 / 3) / 1.4 * 1000;
         var lb = 0.0125 / 4 * (500_000 / 1.15) / (2.25 * 0.7 * fctd);
-        var arc = Math.PI / 4 * (5 * 0.0125 + 0.0125);
         double Need(double h, int top)
         {
             var d = h - 0.03 - 0.005 - 0.0125 / 2;
@@ -123,10 +123,17 @@ public class BeamDetailingTests
             return Math.Max(lb * asCalc / (top * Math.PI * 0.0125 * 0.0125 / 4), 0.3 * lb); // ℓb,nec, α = 1 (9.4.2.5)
         }
 
+        var pin = 15 * 0.0125 * Need(0.50, 3) / lb;
+        Assert.InRange(pin, 5 * 0.0125 + 0.05, 15 * 0.0125);
+        var arc = Math.PI / 4 * (pin + 0.0125);
+
         var r = Run(0.50, 3, column);
         var reaching = r.Bars.Where(b => !b.Bottom && b.HookStart).ToList();
         Assert.Equal(3, reaching.Sum(b => b.Quantity));
-        var leg = Need(0.50, 3) - 0.17625 - arc;
+        var leg = Need(0.50, 3) - (0.25 - 0.03 - 0.0125 - pin / 2) - arc;
+        Assert.All(reaching, b => Assert.Equal(pin, b.Bend, 9));
+        Assert.All(r.Checks.Where(c => c.Id == "DOBRA_NO_PORTICO"), c => Assert.True(c.Ok && Math.Abs(c.Required - pin) < 1e-9));
+        Assert.Equal(2, r.Checks.Count(c => c.Id == "DOBRA_NO_PORTICO"));
         Assert.True(leg > 8 * 0.0125);
         Assert.All(reaching, b => Assert.Equal(leg, b.LegStart, 6));
         Assert.All(r.Bars.Where(b => !b.Bottom && b.HookEnd), b => Assert.Equal(leg, b.LegEnd, 6));
@@ -141,7 +148,34 @@ public class BeamDetailingTests
         var low = Run(0.40, 4, new EndSupport(0, 0.15)).Checks.First(c => c.Id == "ANCORAGEM_APOIO_SUPERIOR");
         Assert.Equal(Need(0.40, 4), low.Required, 6);
         Assert.False(low.Ok);
+
+        // Pilar de 80 cm: o trecho reto passa de ℓb,nec do gancho, a barra ancora como gancho e o pino é o da Tabela 9.1.
+        var wide = Run(0.50, 3, new EndSupport(0.40, 0.40));
+        Assert.All(wide.Bars.Where(b => !b.Bottom), b => Assert.Equal(5 * 0.0125, b.Bend, 9));
+        Assert.DoesNotContain(wide.Checks, c => c.Id == "DOBRA_NO_PORTICO");
+        // Pilar de 10 cm: cabem 2·(0,10 − 0,03 − 0,0125) = 11,5 cm de pino, menos que os 15φ·σs/fyd pedidos.
+        var thin = Run(0.50, 3, new EndSupport(0.05, 0.05)).Checks.First(c => c.Id == "DOBRA_NO_PORTICO");
+        Assert.Equal(0.115, thin.Provided, 9);
+        Assert.False(thin.Ok);
     }
+
+    [Theory]
+    // NBR 6118:2023, Tabela 9.2, CA-50 (o fio de 5 mm é CA-60, com o mesmo 3φt).
+    [InlineData(0.005, 3)]
+    [InlineData(0.010, 3)]
+    [InlineData(0.0125, 5)]
+    [InlineData(0.016, 5)]
+    [InlineData(0.020, 8)]
+    public void Stirrup_mandrel_follows_table_9_2(double phi, double times) => Assert.Equal(times * phi, BeamDetailing.StirrupMandrel(phi), 9);
+
+    [Theory]
+    // NBR 6118:2023, 18.2.2: 15φ no CA-50 e 18φ no CA-60 com a barra em fyd, na proporção da tensão abaixo dela e nunca menos que o do gancho (Tabela 9.1).
+    [InlineData(0.016, 1.0, 15)]
+    [InlineData(0.016, 0.6, 9)]
+    [InlineData(0.016, 0.2, 5)]
+    [InlineData(0.020, 0.4, 8)]
+    [InlineData(0.005, 1.0, 18)]
+    public void Bars_bent_in_a_frame_joint_follow_18_2_2(double phi, double stress, double times) => Assert.Equal(times * phi, BeamDetailing.FrameBend(phi, stress), 9);
 
     [Fact]
     public void ThirdBarIsCutWhereTheShiftedDiagramNoLongerNeedsIt()
@@ -757,7 +791,8 @@ public class ConcreteBeamDetailTests
 
         foreach (var end in new[] { -0.2, 16.2 })
             Assert.Equal(sides.Count(b => b.Points.Any(p => Math.Abs(p.X - end) < 0.09)), sides.Count(b => b.Points.Count(p => Math.Abs(p.X - end) < 0.09) == 2));
-        Assert.DoesNotContain(ConcreteMemberDesigner.BarClashes(m, forces), c => c.Member < 10 && c.Mark == sides[0].Mark);
+        // Nenhuma encosta nas barras do pilar; a dobra larga da barra de cima (18.2.2) passa pela perna da lateral mais alta e se afasta na montagem.
+        Assert.DoesNotContain(ConcreteMemberDesigner.BarClashes(m, forces), c => c.Member < 10 && c.Mark == sides[0].Mark && (c.OtherMember >= 10 || c.Overlap > 0.010));
 
         // Estribos só entre as faces dos pilares (20 cm de cada nó), o primeiro a até meio passo da face; antes iam
         // de nó a nó e batiam nas barras do pilar (achado da montagem no Revit).
