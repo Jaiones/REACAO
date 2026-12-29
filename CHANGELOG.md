@@ -147,7 +147,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 133. #1634: Vigas e pilares curtos de concreto (até duas vezes a altura) com torção: verifique de novo (nesse trecho a NBR 6118, 17.5.1.2, limita a cortante a 70 % da resistência das bielas, e o limite não era verificado).
 134. #1634: Pilares de concreto com emenda no pé: refaça as barras e as folhas de pilar (faltavam os estribos a mais nos terços extremos da emenda, NBR 6118, 9.5.2.4: os ramos somam ali a força de uma barra emendada).
 135. #1633: Pilares de concreto que recebem viga rotulada: verifique de novo (a reação entrava no eixo do pilar, sem o momento da excentricidade do apoio e sem aviso).
-136. #1632: Ligações com força de cálculo abaixo de 45 kN: verifique de novo (a força mínima da NBR 8800:2024, 6.1.5.2, não era aplicada; agora a ligação é verificada para 45 kN, menos na terça e no tirante redondo).
+136. #1632: Ligações com pouca força: verifique de novo (a força mínima não era aplicada; agora é 45 kN no perfil laminado ou soldado, NBR 8800:2024, 6.1.5.2, menos na terça e no tirante redondo, e metade da resistência axial da barra no formado a frio, NBR 14762:2010, 10.1-a).
 
 ### Aço e estabilidade (v0.4)
 

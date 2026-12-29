@@ -286,29 +286,6 @@ public static class BracingDesign
 
         var steel = ConnectionMaterials.Steel(braceSteel);
         var plate = ConnectionMaterials.Steel(Steel);
-        CalcStep? minimum = null;
-        if (s.ThinWall && tension > 0)
-        {
-            // NBR 14762 10.1-a: a ligação da barra tracionada leva ao menos 50 % da resistência da barra (escoamento da seção bruta, 9.6.2).
-            // shortcut: só na tração; na compressão a resistência da barra pede o comprimento de flambagem, que a ligação não lê.
-            var rd = s.Area * steel.Fy / 1.10;
-            if (0.5 * rd > tension)
-            {
-                minimum = new CalcStep
-                {
-                    Id = Prefix + ".forca-minima",
-                    Title = "Força mínima da ligação da barra fina tracionada",
-                    Formula = "N_t,Sd ≥ 0,5·A·f_y/γ_a1",
-                    Symbols = new[] { new TrailSymbol("N_t,Sd", tension, "kN", "da análise"), new TrailSymbol("A", s.Area, "m²", "seção bruta") },
-                    Value = 0.5 * rd,
-                    Unit = "kN",
-                    Norm = new NormReference("NBR 14762", "2010", "10.1-a"),
-                };
-            }
-
-            tension = Nbr14762Connections.MinimumForce(tension, rd);
-        }
-
         var n = Math.Max(tension, compression);
         var tabbed = s.Tube && !l.Welded;
         var sandwich = tabbed && l.Sandwich;
@@ -317,11 +294,6 @@ public static class BracingDesign
         var tabs = sandwich || twin ? 2 : 1;
         var legs = twin ? 2 : 1;
         var root = new CalcStep { Id = Prefix, Title = $"Ligação {id}: diagonal na cartela" };
-        if (minimum is not null)
-        {
-            root.Add(minimum);
-        }
-
         // Diagonal à tração (5.2): área líquida no rasgo do tubo ou na linha de furos; C_t de 5.2.5.
         var hole = l.Welded ? 0 : Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width);
         var slot = (tabbed ? l.Tab : l.Gusset) + 0.002;
@@ -1601,7 +1573,7 @@ public static class BracingDesign
         }
 
         var (u, nSd, mSd, combination) = (0.0, 0.0, 0.0, "");
-        var minimum = braces.Select(b => GoverningAxial(forces, b, c.Node) is var g ? MinimumForce.Scale(model, b, Math.Max(g.Tension, g.Compression)) : 1).ToList();
+        var minimum = braces.Select(b => GoverningAxial(forces, b, c.Node) is var g ? MinimumForce.Scale(model, forces, b, Math.Max(g.Tension, g.Compression)) : 1).ToList();
         foreach (var k in forces.Combinations.Where(k => k.Ultimate))
         {
             var (normal, moment) = (0.0, 0.0);
@@ -2023,6 +1995,8 @@ public static class BracingDesign
                     return (null, null, $"Ligação {c.Id}: sem esforços no banzo.");
                 }
 
+                var k = MinimumForce.Scale(model, forces, ue.Chord, ends.Max(x => Math.Abs(x.F.N)));
+                ends = [.. ends.Select(x => (x.Name, x.F with { N = k * x.F.N }))];
                 var worst = ends.MaxBy(x => x.F.N * x.F.N + x.F.Vy * x.F.Vy + x.F.Vz * x.F.Vz);
                 var r = Math.Sqrt(worst.F.N * worst.F.N + worst.F.Vy * worst.F.Vy + worst.F.Vz * worst.F.Vz);
                 // U deitado: alma no y local (cortante V_y na alma), abas no z local (V_z nas abas).

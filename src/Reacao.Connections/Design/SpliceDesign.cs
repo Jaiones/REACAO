@@ -201,7 +201,7 @@ public static class SpliceDesign
 
         var lying = member.Section.AxisOnLocalY == SectionAxis.Y;
         (string? Combination, CalcStep? Trail, string? Problem) worst = (null, null, $"Ligação {c.Id}: sem combinação última com esforços na barra {c.MemberA}.");
-        var scale = MinimumForce.Scale(model, member, LargestForce(model, forces, c, member));
+        var scale = MinimumForce.Scale(model, forces, member, LargestForce(model, forces, c, member));
         foreach (var e in ConnectionForces.At(model, forces, c, ForceFilter.All).Where(x => x.Member == c.MemberA))
         {
             var f = e.Forces;

@@ -57,13 +57,15 @@ public class ChannelTrussTests
     /// Cordão de cada diagonal: borda da aba do banzo a b_f − x̄ = 50 − 11,78 mm do eixo; a 45° o eixo dela fura a borda a
     /// 38,2 mm do nó e cobre b_f/sen 45° = 70,7 mm, sem encostar na outra. Filete paralelo com L/t ≥ 25:
     /// 0,75·t·L·f_u/2,00 = 23,86 kN por cordão; ruptura nas abas 2·50·2,25·400/1,65 = 54,55 kN; aba do banzo à cortante
-    /// 0,6·f_y·40,5·4,75/1,10 = 26,23 kN com 45·sen 45°/2 = 15,9 kN.
+    /// 0,6·f_y·40,5·4,75/1,10 = 26,23 kN. Com 30 kN da análise, a força mínima da barra formada a frio (NBR 14762:2010, 10.1-a)
+    /// governa: metade de A·f_y/1,10 na diagonal tracionada, que a solda não leva; o filete paralelo à força cresce com a
+    /// espessura da barra tanto quanto a resistência dela, então só cordão mais longo resolve.
     /// </summary>
     [Fact]
     public void Diagonais_encaixadas_no_banzo()
     {
         var model = Truss();
-        var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (45, 0), [4] = (-45, 0), [1] = (-50, 5), [2] = (-50, 0) });
+        var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (30, 0), [4] = (-30, 0), [1] = (-130, 5), [2] = (-50, 0) });
         var made = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections;
         var joint = made.OfType<GenericConnection>().Single(c => c.Template == nameof(BracingTemplates.ChannelJoint));
         Assert.Equal(1, joint.Node);
@@ -79,22 +81,28 @@ public class ChannelTrussTests
         var steps = result.Trail!.All().ToList();
         var weld = 0.75 * 0.00225 * (0.05 / Math.Sin(Math.PI / 4)) * 400e3 / 2.00;
         Assert.All(steps.Where(x => x.Title.StartsWith("Filete", StringComparison.Ordinal)), x => Assert.Equal(weld, x.Value, 1));
-        Assert.Equal(22.5 / weld, steps.Where(x => x.Title.StartsWith("Filete", StringComparison.Ordinal)).Max(x => x.Verdict!.Utilization), 2);
+        var half = 0.5 * model.GetMember(3).Section.Area * 250e3 / 1.10;
+        Assert.Equal(half / 2 / weld, steps.Where(x => x.Title.StartsWith("Filete", StringComparison.Ordinal)).Max(x => x.Verdict!.Utilization), 2);
         Assert.Equal(2 * 0.05 * 0.00225 * 400e3 / 1.65, Assert.Single(steps, x => x.Title.StartsWith("Barra à tração", StringComparison.Ordinal)).Value, 3);
         var shear = Assert.Single(steps, x => x.Title.StartsWith("Aba do banzo", StringComparison.Ordinal));
         Assert.Equal(0.6 * 250e3 * (0.05 - 2 * 0.00475) * 0.00475 / 1.10, shear.Value, 3);
-        Assert.Equal(45 * Math.Sin(Math.PI / 4) / 2 / shear.Value, shear.Verdict!.Utilization, 3);
-        Assert.True(result.Trail.Verdict!.Ok);
+        Assert.Equal(half * Math.Sin(Math.PI / 4) / 2 / shear.Value, shear.Verdict!.Utilization, 3);
+        Assert.False(result.Trail.Verdict!.Ok);
+        // Um aviso por barra, com a solicitação que comanda cada uma; a comprimida pela N_c,Rd da barra, menor que a da tração.
+        var notes = steps.Where(x => x.Id.StartsWith(MinimumForce.StepId, StringComparison.Ordinal)).ToDictionary(x => x.Id);
+        Assert.Equal(half, notes["ligacao.forca-minima.3.aviso"].Value, 6);
+        Assert.Contains("NBR 14762:2010, 10.1-a", notes["ligacao.forca-minima.3.aviso"].Comment, StringComparison.Ordinal);
+        Assert.InRange(notes["ligacao.forca-minima.4.aviso"].Value, 30, 0.95 * half);
 
         // Ponta do banzo no topo do pilar: contorno 150 + 2·50 = 250 mm, pilar prolongado 50 mm; com t = 4,75 mm o metal-base
-        // governa: 0,75·4,75·250·400/2,00 = 178,1 kN contra √(50² + 5²).
+        // governa: 0,75·4,75·250·400/2,00 = 178,1 kN contra √(130² + 5²).
         var end = Assert.Single(made.OfType<GenericConnection>(), c => c.Template == nameof(BracingTemplates.ChannelEnd));
         Assert.Equal((5, 1), (end.SupportingMember, end.SupportedMember));
         Assert.Equal(0.05, end.Operations.OfType<ExtendOperation>().Single().Distance, 9);
         var e = ConnectionChecks.Run(model, forces).Single(r => r.Connection == end);
         var filet = e.Trail!.All().Single(x => x.Title.StartsWith("Filete", StringComparison.Ordinal));
         Assert.Equal(0.75 * 0.00475 * 0.25 * 400e3 / 2.00, filet.Value, 3);
-        Assert.Equal(Math.Sqrt(50 * 50 + 5 * 5) / filet.Value, filet.Verdict!.Utilization, 3);
+        Assert.Equal(Math.Sqrt(130 * 130 + 5 * 5) / filet.Value, filet.Verdict!.Utilization, 3);
     }
 
     /// <summary>
@@ -117,7 +125,8 @@ public class ChannelTrussTests
         model.Connections = made;
         var filet = ConnectionChecks.Run(model, forces).Single(r => r.Connection == end).Trail!.All().Single(x => x.Title.StartsWith("Filete", StringComparison.Ordinal));
         Assert.Equal(0.75 * 0.00225 * 0.225 * 400e3 / 2.00, filet.Value, 3);
-        Assert.Equal(20 / filet.Value, filet.Verdict!.Utilization, 3);
+        // Tracionada com 20 kN: metade da resistência da barra (NBR 14762:2010, 10.1-a).
+        Assert.Equal(0.5 * web.Section.Area * 250e3 / 1.10 / filet.Value, filet.Verdict!.Utilization, 3);
     }
 
     /// <summary>
@@ -156,7 +165,8 @@ public class ChannelTrussTests
         Assert.Equal(Math.Min(web.Section.InertiaY, web.Section.InertiaZ) / Math.Max(-b.ZMin, b.ZMax), w, 12);
 
         var fy = SteelGrades.MR250.Fy;
-        var expected = 45 / (web.Section.Area * fy / 1.10) + 45 * e / (w * fy / 1.10);
+        var n = 0.5 * web.Section.Area * fy / 1.10; // força mínima (10.1-a)
+        var expected = n / (web.Section.Area * fy / 1.10) + n * e / (w * fy / 1.10);
         var step = ConnectionChecks.Run(model, forces).Single().Trail!.All().First(s => s.Id.EndsWith("excentricidade", StringComparison.Ordinal) && s.Title is not null
             && s.Symbols.Any(x => x.Name == "N_Rd" && Math.Abs(x.Value - web.Section.Area * fy / 1.10) < 1e-6));
         Assert.Equal(expected, step.Value, 6);
@@ -387,7 +397,8 @@ public class ChannelTrussTests
             Assert.DoesNotContain(ConnectionSolidAudit.Check(model, g), f => f.Kind != "solda" || f.Found < 0.95 * f.Declared);
         }
 
-        Assert.All(ConnectionChecks.Run(model, forces), r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok, r.Problem));
+        // O nó das barras em U tem conta própria (força mínima da NBR 14762, 10.1-a): aqui, só as cartelas.
+        Assert.All(ConnectionChecks.Run(model, forces).Where(r => r.Connection != joint), r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok, r.Problem));
     }
 
     /// <summary>

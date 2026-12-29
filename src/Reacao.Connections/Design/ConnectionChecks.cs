@@ -212,7 +212,7 @@ public static class ConnectionChecks
             var governing = GoverningShear(model, forces, c, beam);
             // A chapa de cisalhamento lê N: a maior das combinações, junto com a maior cortante (do lado seguro).
             var axial = c is ShearPlateConnection ? ConnectionForces.At(model, forces, c, ForceFilter.All).Where(e => e.Member == beam.Id).Select(e => Math.Abs(e.Forces.N)).DefaultIfEmpty(0).Max() : 0;
-            var scale = MinimumForce.Scale(model, beam, Math.Sqrt(governing.V * governing.V + axial * axial));
+            var scale = MinimumForce.Scale(model, forces, beam, Math.Sqrt(governing.V * governing.V + axial * axial));
             var (trail, problem) = Check(model, c, governing.V * scale, axial * scale);
             if (trail is not null && StrongMoment(forces, c, beam) is { } moment)
             {
@@ -570,9 +570,9 @@ public static class ConnectionChecks
                 force = Math.Sqrt(Math.Pow(r.Shear, 2) + Math.Pow(Math.Max(axial.Item2, axial.Item3), 2));
             }
 
-            if (MinimumForce.Scale(model, m, force) > 1)
+            if (MinimumForce.Scale(model, forces, m, force) > 1)
             {
-                trail.Add(MinimumForce.Step(m.Id, force));
+                trail.Add(MinimumForce.Step(m.Id, force, MinimumForce.Of(model, forces, m)));
             }
         }
     }
@@ -580,7 +580,7 @@ public static class ConnectionChecks
     private static readonly HashSet<string> MinimumKinds =
     [
         "ligacao.cantoneiras", "ligacao.chapa-cisalhamento", "ligacao.chapa-extremidade", "ligacao.emenda", "ligacao.contraventamento",
-        "ligacao.parafuso-tracao", "ligacao.no-u", "ligacao.no-tubo", "ligacao.no-tubo-ret",
+        "ligacao.parafuso-tracao", "ligacao.no-u", "ligacao.ponta-u", "ligacao.no-tubo", "ligacao.no-tubo-ret",
     ];
 
     /// <summary>
