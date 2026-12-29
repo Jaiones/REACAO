@@ -344,7 +344,24 @@ public sealed partial class ConcreteMemberDesigner
             ? bars.Where(x => x.Kind == RebarKind.Longitudinal).Select(x => x.Diameter).DefaultIfEmpty(0).Max()
               + bars.Where(x => x.Kind == RebarKind.Stirrup).Select(x => x.Diameter).DefaultIfEmpty(0).Max()
             : 0;
-        return new EndSupport(Math.Max(half - shift - cage, 0), Math.Max(half + shift, 0));
+        var outer = Math.Max(half - shift - cage, 0);
+        return new EndSupport(outer, Math.Max(half + shift, 0), Beside: Beside(1) is var one && Beside(-1) is var other ? Math.Min(one, other) : 0);
+
+        // Concreto além da lateral da viga de um lado do nó: o que sobra do pilar ou, sem fim, a viga que chega por ali, se cobre
+        // a altura desta e vai até a barra de fora do pilar, onde fica o gancho.
+        double Beside(int sign)
+        {
+            var side = new Vector3(-into.Y, into.X, 0) * sign;
+            var own = AxisOffsets(m) is var (s, e) && node == m.Start ? s : e;
+            var low = own.Z + (m.Section.Bounds?.ZMin ?? 0);
+            if (model.Members.Any(o => o.Id != m.Id && (o.Start == node || o.End == node) && IsConcrete(o.Material) && WebOf(o) is { } web && o.Section.Bounds is { } r2
+                    && (o.Start == node ? o.EndPoint - o.StartPoint : o.StartPoint - o.EndPoint) is var away && Vector3.Dot(away.Normalized(), side) > 0.9
+                    && (AxisOffsets(o) is var (os, oe) && o.Start == node ? os : oe) is var off && off.Z + r2.ZMin <= low + 0.01
+                    && web.B / 2 - Vector3.Dot(off, into) >= outer - 1e-3))
+                return double.PositiveInfinity;
+            var reach = (Math.Abs(Vector3.Dot(side, ey)) * (r.YMax - r.YMin) + Math.Abs(Vector3.Dot(side, ez)) * (r.ZMax - r.ZMin)) / 2;
+            return Math.Max(0, reach + Vector3.Dot((column.Start == node ? offStart : offEnd) - own, side) - (WebOf(m)?.B ?? 0) / 2);
+        }
     }
 
     /// <summary>Apoio extremo da viga para ancorar as barras: o pilar ou, sem pilar no nó, a viga que a recebe.</summary>

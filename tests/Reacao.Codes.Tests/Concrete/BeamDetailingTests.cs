@@ -812,6 +812,30 @@ public class ConcreteBeamDetailTests
     }
 
     [Theory]
+    [InlineData(0.20, false, 1.0)] // pilar da largura da viga: 3,5 cm < 3φ = 4,8 cm até a lateral
+    [InlineData(0.40, false, 0.7)] // 10 cm de pilar a mais de cada lado
+    [InlineData(0.20, true, 0.7)] // vigas transversais dos dois lados
+    public void TheHookOnlyShortensTheAnchorageWithThreeDiametersOfSideCover(double width, bool crossed, double alpha)
+    {
+        // NBR 6118:2023, 9.4.2.5: α = 0,7 só com cobrimento de 3φ ou mais no plano normal ao do gancho. É a mesma conferência de
+        // Wight e MacGregor, Reinforced Concrete, 6ª ed., exemplo 8-5, p. 420, antes do fator 0,7 do ACI 318 (2,5 pol. ali).
+        // 2 φ 16 num pilar de 60 cm na direção da viga; biela de 150 kN no apoio: 150/43,48 = 3,45 cm² (18.3.2.4-b).
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
+        foreach (var (id, x, y, z) in new[] { (1, 0.0, 0.0, 0.0), (2, 6, 0, 0), (3, 0, 0, -3), (4, 6, 0, -3), (5, 0, 4, 0), (6, 0, -4, 0), (7, 6, 4, 0), (8, 6, -4, 0) }.Take(crossed ? 8 : 4))
+            m.AddNode(id, x, y, z);
+        foreach (var (id, a, b) in new[] { (1, 1, 2), (4, 6, 1), (5, 1, 5), (6, 8, 2), (7, 2, 7) }.Take(crossed ? 5 : 1))
+            m.AddMember(new(id, m.GetNode(a), m.GetNode(b), Rect(id == 1 ? 0.20 : 0.60, 0.50), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        foreach (var (id, a, b) in new[] { (2, 3, 1), (3, 4, 2) })
+            m.AddMember(new(id, m.GetNode(a), m.GetNode(b), Rect(width, 0.60), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+        var forces = new SpanForces((id, x) => id == 1 ? (150 * (1 - x / 3), 5 * x * (6 - x) / 2) : (0, 0), id => m.GetMember(id).Length);
+        var check = ConcreteMemberDesigner.DetailBeam(m, 1, forces, new AdoptedBars(2, 0.016))!.Result.Checks.Single(c => c.Id == "ANCORAGEM_APOIO");
+        var lb = Reacao.Codes.Concrete.Detailing.Anchorage.Basic(0.016, new ConcreteDesignParameters(30));
+        Assert.Equal(alpha * lb * 150 * 1.15 / 500_000 / (2 * Math.PI * 0.008 * 0.008), check.Required, 3);
+    }
+
+    [Theory]
     [InlineData(120, true)]
     [InlineData(900, false)]
     public void HairpinsSitAboveTheBottomBarsInsideTheEndColumn(double shear, bool holds)

@@ -136,6 +136,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 122. #1626: Vigas e pilares de concreto com tração (tirantes, vigas presas a lajes ou a pórticos com vento): verifique de novo e refaça as barras onde os estribos mudarem (na seção toda tracionada a norma não conta a parcela Vc do concreto, e ela era somada: faltava estribo).
 123. #1626: Vigas contínuas de concreto com sobrecarga maior que a carga permanente, ou acima de 5 kN/m²: alterne a sobrecarga entre os vãos (o programa a punha em todos ao mesmo tempo, sem avisar, e o momento positivo do vão podia sair menor).
 124. #1626: Vigas T e L de concreto: verifique de novo (a ligação entre a mesa e a alma, 18.3.7, não era verificada: bielas na mesa e armadura transversal, pelo menos 1,5 cm²/m).
+125. #1627: Vigas de concreto que terminam em pilar da largura delas e pilares do último lance, com barras de 12,5 mm ou mais: verifique de novo e refaça as barras onde a ancoragem não fechar (o gancho tinha sempre α = 0,7, que a NBR 6118, 9.4.2.5, só dá com cobrimento de 3φ ao lado dele; as barras dos cantos, com 3 cm, não o têm).
 
 ### Aço e estabilidade (v0.4)
 
