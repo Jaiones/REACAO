@@ -816,6 +816,36 @@ internal static class MemberMatrices
         return b;
     }
 
+    /// <summary>
+    /// Parcela geométrica dos trechos rígidos para esforço normal unitário, nos graus globais dos nós; nula sem trecho
+    /// rígido ao longo da barra. O trecho de comprimento e gira com o nó e leva a força da barra para fora do eixo dele: o
+    /// momento N·e·θ no nó, que a transformação <see cref="NodeToLocal"/> (linear em θ) não dá. Só entra o trecho que
+    /// encurta a barra; o que a prolonga seria favorável na compressão.
+    /// </summary>
+    public static double[,]? LinkGeometric(Member m)
+    {
+        var axes = m.LocalAxes();
+        double Along(Vector3 o) => o.X * axes[0, 0] + o.Y * axes[0, 1] + o.Z * axes[0, 2];
+        double start = Math.Max(0, Along(m.OffsetAtStart)), end = Math.Max(0, -Along(m.OffsetAtEnd));
+        if (start == 0 && end == 0)
+        {
+            return null;
+        }
+
+        var k = new double[Size, Size];
+        for (var i = 0; i < 3; i++)
+        {
+            for (var j = 0; j < 3; j++)
+            {
+                var across = (i == j ? 1 : 0) - axes[0, i] * axes[0, j];
+                k[3 + i, 3 + j] = start * across;
+                k[9 + i, 9 + j] = end * across;
+            }
+        }
+
+        return k;
+    }
+
     /// <summary>Bᵀ·K·B.</summary>
     public static double[,] ToGlobal(double[,] b, double[,] k)
     {
