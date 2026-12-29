@@ -84,15 +84,16 @@ public sealed class StairDetailTests
 
     /// <summary>
     /// φ 10 em C25: fbd = 2,25·0,7·0,3·25^(2/3)/1,4 = 2,885 MPa e ℓb = 0,0025·434,8/2,885 = 37,7 cm. Viga de 20: cabem 20 − 3 = 17 cm e a
-    /// barra vai reta com ℓb,mín = 0,3·37,7 = 11,3 cm. Viga de 12: cabem 9 cm e vai com gancho, r + 5,5φ = 2,5 + 5,5 = 8 cm (18.3.2.4.1).
+    /// barra vai reta com ℓb,mín = 0,3·37,7 = 11,3 cm. O gancho também pede o ℓb,mín (9.4.2.5), sem a
+    /// dispensa de 18.3.2.4.1: na viga de 15 cabem 12 cm e na de 12 só 9 cm.
     /// </summary>
     [Theory]
-    [InlineData("Ret 20x40", false, 0.113, 0.17, true)]
-    [InlineData("Ret 12x40", true, 0.080, 0.09, true)]
-    [InlineData("Ret 10x40", true, 0.080, 0.07, false)]
-    public void Main_bar_is_anchored_from_the_inner_face_of_the_beam(string section, bool hook, double need, double room, bool ok)
+    [InlineData("Ret 20x40", 1.2, 0.8, false, 0.113, 0.17, true)]
+    [InlineData("Ret 15x40", 0.6, 0.6, true, 0.113, 0.12, true)]
+    [InlineData("Ret 12x40", 1.2, 0.8, true, 0.113, 0.09, false)]
+    public void Main_bar_is_anchored_from_the_inner_face_of_the_beam(string section, double below, double above, bool hook, double need, double room, bool ok)
     {
-        var d = OnBeams(section).Detail;
+        var d = OnBeams(section, below, above).Detail;
         Assert.Equal([false, true], d.Anchorages.Select(a => a.End).Order());
         Assert.All(d.Anchorages, a =>
         {
@@ -129,7 +130,7 @@ public sealed class StairDetailTests
         foreach (var section in new[] { "Ret 20x40", "Ret 12x40" })
         {
             var d = OnBeams(section, below, above).Detail;
-            Assert.True(d.Anchored, string.Join(" ", d.Notes));
+            Assert.Equal(section == "Ret 20x40", d.Anchored);
             foreach (var b in d.Bars)
                 foreach (var p in b.Path)
                     Assert.True(Inside(d.Outline, p) || d.Beams.Any(v => p.X > v.X0 && p.X < v.X1 && p.Z < v.Top && p.Z > v.Bottom), $"{section} {b.Mark} ({p.X:0.000}; {p.Z:0.000})");
