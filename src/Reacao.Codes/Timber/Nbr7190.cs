@@ -57,6 +57,21 @@ public static class Nbr7190
     /// <summary>Índice de esbeltez máximo de peças comprimidas (6.5.3).</summary>
     public const double MaxSlenderness = 140;
 
+    /// <summary>Índice de esbeltez máximo de peças tracionadas (9.3): L_0 até 50 vezes a dimensão transversal, λ = 50·√12.</summary>
+    public static readonly double MaxTensionSlenderness = 50 * Math.Sqrt(12);
+
+    /// <summary>
+    /// Área (m²) e espessura (m) mínimas da seção (9.2.1): peça isolada ou cada elemento de peça múltipla, principal (vigas,
+    /// pilares, banzos) ou secundária.
+    /// </summary>
+    public static (double Area, double Thickness) MinSection(bool secondary, bool multiple) => (secondary, multiple) switch
+    {
+        (false, false) => (50e-4, 0.05),
+        (false, true) => (35e-4, 0.025),
+        (true, false) => (18e-4, 0.025),
+        (true, true) => (18e-4, 0.018),
+    };
+
     public static NormReference Ref(string item, string? table = null) => new(Code, Edition, item, table);
 
     /// <summary>

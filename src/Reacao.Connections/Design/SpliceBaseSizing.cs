@@ -13,15 +13,39 @@ public static class SpliceBaseSizing
 {
     private static readonly double[] BoltDiameters = { 0.016, 0.020, 0.022, 0.024, 0.027 };
     private static readonly double[] PlateThicknesses = { 0.0095, 0.0125, 0.016, 0.019, 0.0224, 0.025, 0.0315, 0.0375 };
+    private static readonly double[] WebPlates = { 0.0063, 0.008, 0.0095, 0.0125, 0.016 };
     private static readonly double[] AnchorDiameters = { 0.019, 0.022, 0.025, 0.032 };
     private static readonly double[] BasePlates = { 0.025, 0.0315, 0.0375, 0.045, 0.050, 0.0635, 0.075 };
 
     /// <summary>
     /// Emenda: para cada diâmetro (mesa e alma juntos, furos a 3·d), mais colunas na alma (até 2), mais linhas na alma
     /// (até caber entre as mesas), a tala da mesa da espessura da mesa para cima e 2 a 4 colunas de parafusos na mesa.
+    /// Quando só as talas da alma não passam, o mesmo degrau ganha talas mais grossas antes de subir.
     /// </summary>
-    public static SpliceConnection Size(StructuralModel model, IDesignForces forces, SpliceConnection c) =>
-        First(SpliceLadder(model, c), x => SpliceDesign.Governing(model, forces, x) is { Trail.Verdict.Ok: true });
+    public static SpliceConnection Size(StructuralModel model, IDesignForces forces, SpliceConnection c)
+    {
+        var last = c;
+        foreach (var x in SpliceLadder(model, c))
+        {
+            var trail = SpliceDesign.Governing(model, forces, x).Trail;
+            if (trail is { Verdict.Ok: true })
+            {
+                return x;
+            }
+
+            if (trail is not null && trail.Steps.Where(s => s.Verdict is { Ok: false }).All(s => s.Title.Contains("das talas da alma", StringComparison.Ordinal))
+                && WebPlates.Where(t => t > x.WebPlate.Thickness + 1e-9)
+                    .Select(t => new SpliceConnection(x.Id, x.Node, x.MemberA, x.MemberB, x.FlangePlate, x.FlangeBolts, x.WebPlate with { Thickness = t }, x.WebBolts))
+                    .FirstOrDefault(y => SpliceDesign.Governing(model, forces, y) is { Trail.Verdict.Ok: true }) is { } thicker)
+            {
+                return thicker;
+            }
+
+            last = x;
+        }
+
+        return last;
+    }
 
     /// <summary>
     /// Base tipo 1: 4, 6 e 8 chumbadores (mesma largura da placa), para cada número os diâmetros e para cada diâmetro
@@ -90,22 +114,6 @@ public static class SpliceBaseSizing
             AnchorArm = c.AnchorArm,
             ShearLug = lug,
         };
-
-    private static T First<T>(IEnumerable<T> ladder, Func<T, bool> ok)
-    {
-        T last = default!;
-        foreach (var x in ladder)
-        {
-            if (ok(x))
-            {
-                return x;
-            }
-
-            last = x;
-        }
-
-        return last;
-    }
 
     private static ColumnBaseCheck? Check(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
     {

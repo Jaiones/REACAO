@@ -1991,10 +1991,10 @@ public static class BracingDesign
 
             if (PurlinTemplates.ReadFlyBrace(model, c) is { } fly)
             {
-                var (name, moment) = FlyBraceDesign.Hogging(forces, fly.Rafter, c.Node);
+                var (name, moment, cd) = FlyBraceDesign.Hogging(model, forces, fly.Rafter, c.Node);
                 return (name.Length > 0 ? name : null, FlyBraceDesign.Check(fly.Layout, fly.Length, fly.Reach, fly.H0, moment, fly.Rafter.Length,
                     fly.Purlins.Select(p => PurlinDesign.Section(p)?.Thickness ?? ConnectionChecks.Dimension(p, "tw") ?? 0.002).Min(), fly.Purlins[0].Material, c.Id,
-                    fly.Purlins.Select(p => PurlinDesign.Section(p)?.Depth).Min()), null);
+                    fly.Purlins.Select(p => PurlinDesign.Section(p)?.Depth).Min(), cd), null);
             }
 
             if (BracingTemplates.ReadIStub(model, c) is { } stub)

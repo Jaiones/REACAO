@@ -112,6 +112,23 @@ public sealed class TimberMemberDesigner : IMemberDesigner
     }
 
     /// <summary>Seção maciça reconhecida pelas propriedades: retângulo b × h (h na direção z local) ou círculo de diâmetro d.</summary>
+    /// <summary>
+    /// Nota quando a seção fica abaixo do mínimo de 9.2.1. Terça, contraventamento e tirante contam como peça secundária. É
+    /// nota, e não reprovação, porque a norma aceita menos em estrutura industrializada com comprovação.
+    /// </summary>
+    private static CriteriaIssue? MinSectionNote(Solid sec, (int N, double B, double H)? spaced, MemberRole role)
+    {
+        var secondary = role is MemberRole.Purlin or MemberRole.Brace or MemberRole.Tie;
+        var (b, h) = spaced is { } p ? (p.B, p.H) : (sec.B, sec.H);
+        var area = sec.Circle ? Math.PI * b * b / 4 : b * h;
+        var (minArea, minT) = Nbr7190.MinSection(secondary, spaced is not null);
+        if (area >= minArea * (1 - 1e-3) && Math.Min(b, h) >= minT * (1 - 1e-3))
+            return null;
+        return new(CriteriaIssueKind.Note, "MADEIRA_SECAO_MINIMA",
+            $"Seção de {area * 1e4:0.#} cm² e {Math.Min(b, h) * 100:0.#} cm de espessura{(spaced is null ? "" : " por peça")}, abaixo do mínimo da norma para peça {(secondary ? "secundária" : "principal")} "
+            + $"({minArea * 1e4:0} cm² e {minT * 100:0.#} cm): aumente a seção, ou comprove a menor se a estrutura for industrializada.", Nbr7190.Ref("9.2.1"));
+    }
+
     private sealed record Solid(bool Circle, double B, double H)
     {
         public static Solid? Of(Section s)
@@ -212,6 +229,24 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         if (tension.F.N > 0)
             Add("Tração", tension, Nbr7190.Stress("nbr7190.tracao", "Tração paralela às fibras", "σ_Nt,d = N_t,d/A ≤ f_t0,d", "6.3.2",
                 tension.F.N / an, s.Ft0d, "σ_Nt,d", "f_t0,d", Sym("N_t,d", tension.F.N, "kN", "força de tração"), Sym("A", an, "m²", "área líquida")));
+        // Só acima do ruído numérico: na viga à flexão a tração residual do cálculo não faz dela uma peça tracionada.
+        if (tension.F.N > 1e-3 * an * s.Ft0d)
+        {
+            var lambda = Math.Max(lambdaY, lambdaZ);
+            Add("Esbeltez à tração", tension, new CalcStep
+            {
+                Id = "nbr7190.esbeltez-tracao",
+                Title = "Esbeltez da peça tracionada",
+                Formula = "λ = L_0/√(I/A) ≤ 50·√12 (L_0 ≤ 50 vezes a dimensão transversal)",
+                Symbols = [Sym("λ_y", lambdaY, "", "esbeltez em y"), Sym("λ_z", lambdaZ, "", "esbeltez em z")],
+                Value = lambda,
+                Norm = Nbr7190.Ref("9.3"),
+                Verdict = new TrailVerdict(lambda <= Nbr7190.MaxTensionSlenderness, lambda / Nbr7190.MaxTensionSlenderness),
+            });
+        }
+
+        if (MinSectionNote(sec, spaced, design.Role) is { } minSection)
+            notes.Add(minSection);
 
         var compression = all.MinBy(t => t.F.N);
         var compressed = compression.F.N < 0;

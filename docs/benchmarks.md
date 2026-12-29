@@ -773,7 +773,55 @@ Fonte: MARTHA, L. F. *Métodos Básicos da Análise de Estruturas*. PUC-Rio (apo
 | 8.3, 8.4.1, 8.4.2 e 8.5 | Processo de Cross | Iguais à solução exata; no 8.4.1 o livro arredonda os coeficientes de distribuição (7,8 contra 7,94 exato) |
 | 10.7 | Envoltórias de viga com balanços: carga permanente e trem-tipo (eixos de 20 e 10 kN e 10 kN/m) pelas linhas de influência | Momentos iguais; cortantes até 0,2% abaixo (linha amostrada a cada 1 cm); ver abaixo |
 
-No 10.7, junto aos apoios do lado do balanço (Besq e Fdir), o livro dá ∓60 kN com o eixo de 10 kN encostado no apoio, do lado do balanço, e o Reação dá ∓49,95: a linha de influência guarda um valor por estação e interpola através do salto do cortante, e o eixo não alcança a ordenada cheia (contra a segurança; teste em Skip até o Motor guardar os dois lados do salto). Não rodado: o apêndice B (viga conjugada), que não está no PDF do acervo (a cópia pula da p. 312 para as referências). Algumas figuras foram lidas com cuidado especial: no Ex. 01 há rótula também no apoio central; nos Ex. 05 e 11 a rótula fica no pilar logo acima ou abaixo da escora, não na escora; no 8.5 o apoio da direita é fixo.
+No 10.7, junto aos apoios do lado do balanço (Besq e Fdir), o livro dá ∓60 kN com o eixo de 10 kN encostado no apoio, do lado do balanço, e o Reação também: a linha de influência guarda os dois lados do salto do cortante (antes saía ∓49,95). Não rodado: o apêndice B (viga conjugada), que não está no PDF do acervo (a cópia pula da p. 312 para as referências). Algumas figuras foram lidas com cuidado especial: no Ex. 01 há rótula também no apoio central; nos Ex. 05 e 11 a rótula fica no pilar logo acima ou abaixo da escora, não na escora; no 8.5 o apoio da direita é fixo.
+
+## Exemplos do McGuire (Matrix Structural Analysis, 2. ed.)
+
+McGuire, Gallagher e Ziemian (2000), `McGuireExamplesTests`. Números do livro contra o Reação:
+
+| Exemplo | O que confere | Livro | Reação |
+| --- | --- | --- | --- |
+| 7.5, p. 193 | Torção de três perfis W com o empenamento livre e impedido | θ/T de 1,93 a 6,52 (×10⁻³) | até 0,5% |
+| 9.1, p. 247 | Bifurcação e ponto limite de duas barras de treliça | 400 e 340 kN | 400 e 339 |
+| 9.2, p. 248 | Treliça abatida com pendural (três áreas) | 2564, 4066 e 6104 kN | 2564, 4073 e 6109 |
+| 9.5, p. 251 | Coluna de dois lances: crítica e momentos em 2ª ordem | 6630 kN; 272, 869 e 932 kN·m | 6630; 270, 845 e 908 (grandes deslocamentos) |
+| 9.6, p. 252 | Pórtico em que o momento troca de sinal na 2ª ordem | λ = 2,20; 9078 e 2661 kip·pol | 2,199; 9098 e 2664 (P-Delta) |
+| 9.7, p. 252 | Treliça de nós rígidos | 210 lb | 210,7 |
+| 9.8, p. 254 | Escora mínima no meio da coluna | 53,5 e 215,7 kip | iguais |
+| 9.9 a 9.12, p. 256–261 | Torção da cruciforme, momento uniforme, balanço e viga-coluna | 3718; 6280; 267; 147,7 | 3718; 6280; 267,4; 147,7 |
+| 9.13, p. 262 | Quadro com X, fora do plano | 86,0 e 150,0 kip | 86,1 e 150,2 |
+| 9.14, p. 263 | Pórtico espacial de quatro barras | 116,1 kN | 116,1 |
+| Problema 9.16, p. 267 | Coluna escalonada | 6,68·E·I₂/L² | 6,678 |
+| 10.4 e 10.5, p. 282–285 | Rótulas plásticas com interação N–M, 1ª ordem | 259,7 e 331 kip; 0,972 | 259,5 e 330,8; 0,972 |
+| 13.9, p. 402 | Pórtico com e sem trechos rígidos | λ = 21,15 e 24,58 | 21,33 e 24,76 |
+| A.1, p. 437 | Pórtico em ângulo reto, fora do plano, em grandes deslocamentos | 1,093 N | patamar em 1,09 |
+| A.2 e A.3, p. 439–441 | Momento crítico e viga-coluna com empenamento | 12300 e 11100; 170 e 225 | 12304 e 11096; 169,5 e 225,1 |
+
+O 13.9 achou um defeito nosso: o trecho rígido do nó girava sem o momento de 2ª ordem N·e·θ, e a carga crítica saía
+26,24, 6% acima da do modelo com elos quase rígidos (24,76). `MemberMatrices.LinkGeometric` soma a parcela na P-Delta e na
+flambagem. A figura do 13.9 cota a coluna com 12 pés, mas os resultados do livro são os de 10 pés (o equilíbrio H·h só
+fecha com 10).
+
+## Exemplos do Logan (A First Course in the Finite Element Method, 4. ed.)
+
+Logan (2007), `LoganExamplesTests`. Os Exemplos 4.5, 5.7, 5.8, 16.3, 16.5 e 16.6 já estavam em outras seções.
+
+| Exemplo | O que confere | Resultado |
+| --- | --- | --- |
+| 3.9, p. 98–100 | Treliça espacial em SI | Deslocamentos a menos de 1% (o livro arredonda em três algarismos) |
+| 5.5 e 5.6, p. 244–255 | Grelhas de três barras e em L | Grelha em L: 0,2627 cm contra 0,259 impresso (arredondamento do livro) |
+| 12.1, p. 523–525 | Placa engastada com carga no centro | Converge para a solução de Timoshenko |
+| 15.1 a 15.3, p. 623–630 | Dilatação impedida, barras de materiais diferentes, treliça com uma barra aquecida | Iguais; no 15.2, 11,365 contra 11,38 |
+
+## Casos do Cook, Malkus e Plesha (3. ed.)
+
+`CookExamplesTests`. O livro dá gráficos, lidos com cerca de 3% de incerteza.
+
+| Caso | O que confere | Resultado |
+| --- | --- | --- |
+| Fig. 11.5-4 | Fita torcida com um elemento empenado, comprimento de 2 a 12 | Um elemento a 2% (L = 2) e 7% (L = 12) da malha fina |
+| Fig. 11.5-2 | Placa rômbica simplesmente apoiada sob pressão | M/(q·a²) no centro de 0,0189 e 0,0108 contra 0,0193 e 0,0113; sinais contrários junto ao canto obtuso |
+| p. 221 | Barra excêntrica por trecho rígido | Flecha do balanço 100%, 25%, 6% e 1,6% maior com 1, 2, 4 e 8 elementos (erro de 1/n²; ver `docs/convencoes.md`) |
 
 ## Estruturas de Aço do Pfeil (análise)
 
@@ -815,6 +863,12 @@ O teste confere o modo 1 (10%) e a posição dele; os demais valores são mostra
 
 | Teste | Fonte | O que confere |
 | --- | --- | --- |
+| Duas barras com carga no nó | Castillo, Problema 01, p. 102–109 (Pytel e Singer, Prob. 202) | 50 e −40 kN; 1,60 e 9,08 mm |
+| Vigas com balanço | Castillo, Problemas 02 e 03, p. 110–123 | Reações, momentos e flechas iguais |
+| Barra inclinada com carga por metro de projeção | Castillo, Problema 05, p. 128–134 | N, V e M exatos com a opção "por comprimento projetado"; no Ftool a carga é corrigida à mão |
+| Arco parabólico por barras retas | Castillo, Problema 06, p. 135–143 | M exato nos nós; N e V exatos no meio de cada barra (nos nós o cortante da poligonal erra até 42%) |
+| Linhas de influência de viga com balanços | Castillo, Problema 07, p. 143–151 | Momento e reação iguais às Tablas 17 e 18 |
+| Treliça em balanço de 18 barras | Castillo, Problema 08, p. 151–158 | Reações e os 18 esforços iguais |
 | Viga contínua de três vãos | Castillo, Problema 04, p. 124–126 (Pytel e Singer, Prob. 812) | M2 = −7560/17 e M3 = −10365/17 N·m, exatos |
 | Viga contínua biengastada | Castillo, Problema 09, p. 158–163 (Pytel e Singer, Prob. 873) | 1200, 5600 e 9200 N·m, exatos |
 | Pórtico indeslocável | Castillo, Problema 10, p. 164–167 (Hibbeler, Exemplo 12.5) | Momentos dentro de 0,05% do Ftool e de 0,5% da distribuição de momentos |
@@ -976,12 +1030,7 @@ Placa, P-Delta, flambagem, grandes deslocamentos, histórico no tempo, pushover 
 
 ## Próximos benchmarks
 
-- Logan, Exemplos 5.5 e 5.6 (grelhas) e Exemplo 3.9 (treliça espacial em SI).
-- Martha, cap. 6 (exemplos de viga contínua e pórticos simples).
-- Silva Castillo (2017): faltam os problemas 1 a 3 e 5 a 8 (os de linha de influência não se aplicam ainda).
-- Hibbeler: restam os Exemplos 15.1 a 15.3 e 16.3 (o PDF é digitalizado; os exemplos foram lidos das páginas).
 - Casos da AFNOR ainda sem enunciado no acervo (lista na seção dos casos de placas, cascas, sólidos e dinâmica).
-- Empenamento e trechos rígidos contra exemplo publicado, quando a fonte entrar no acervo.
 - FM-2D (Elkady): os pórticos CBF, EBF e o de concreto saem do gerador em MATLAB (ou do aplicativo web); falta
   exportar os .tcl.
 
