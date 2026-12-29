@@ -191,7 +191,9 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         var leg = result.Checks.FirstOrDefault(c => c.Id == "TORCAO")?.Trail.Symbols.First(s => s.Name == "Aramo/s").Value / 1e4 ?? 0;
-        stirrups ??= ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing, criteria.ColumnLongFaces, leg);
+        // 17.4.2.2: a cortante sozinha, nos dois ramos do estribo de fora.
+        var shearLeg = result.Checks.Where(c => c.Id == "CORTANTE").Select(c => c.Trail.Symbols.First(s => s.Name == "Asw/s").Value / 2e4).DefaultIfEmpty(0).Max();
+        stirrups ??= ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing, criteria.ColumnLongFaces, Math.Max(leg, shearLeg));
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         try
         {
@@ -226,7 +228,10 @@ public sealed partial class ConcreteMemberDesigner
                     "17.3.5.3.2", 0.08 * full.Ac * 1e4, full.Steel * 1e4, "cm²", full.Steel <= 0.08 * full.Ac + 1e-12)];
             }
 
-            if (leg > 0 && Math.PI * stirrups.Diameter * stirrups.Diameter / 4 / stirrups.Spacing is var ram)
+            var ram = Math.PI * stirrups.Diameter * stirrups.Diameter / 4 / stirrups.Spacing;
+            if (shearLeg > 0)
+                checks = [.. checks, new DetailingCheck("ESTRIBO_CORTANTE", "Um ramo do estribo cobre metade da cortante, com a mínima", "17.4.2.2 e 17.4.1.1.1", shearLeg * 1e4, ram * 1e4, "cm²/m", ram >= shearLeg - 1e-12)];
+            if (leg > 0)
                 checks = [.. checks, new DetailingCheck("ESTRIBO_TORCAO", "Um ramo do estribo cobre a torção e metade da cortante", "17.7.2.3", leg * 1e4, ram * 1e4, "cm²/m", ram >= leg - 1e-12)];
             checks = [.. checks, .. ColumnAnchorage(model, m, circle, b, h, cover, stirrups.Diameter, bars, required, last: lap <= 0)];
             return new ConcreteColumnDetail(b, h, cover, bars, stirrups, required, check, checks, lap, circle, criteria.ColumnLongFaces)

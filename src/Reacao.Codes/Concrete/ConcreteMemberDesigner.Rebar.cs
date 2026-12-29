@@ -1056,10 +1056,10 @@ public sealed partial class ConcreteMemberDesigner
         var (b, t) = (detail.Width, detail.Stirrups.Diameter);
         var d = detail.Height - detail.Cover - t - 0.01;
         var legs = Math.Max(2, detail.Stirrups.Legs);
-        double SpacingFor(double v)
+        double SpacingFor(BeamEnvelopePoint p)
         {
-            var shear = BeamShear.Design(b, d, Math.Abs(v), concrete, detail.StrutAngle);
-            var sMax = Math.Abs(v) <= 0.67 * shear.VRd2 ? Math.Min(0.6 * d, 0.300) : Math.Min(0.3 * d, 0.200);
+            var shear = BeamShear.Design(b, d, p.V, concrete, detail.StrutAngle, p.VPulled);
+            var sMax = p.V <= 0.67 * shear.VRd2 ? Math.Min(0.6 * d, 0.300) : Math.Min(0.3 * d, 0.200);
             var s = Math.Min(sMax, legs * Math.PI * t * t / 4 / shear.Hoops(legs, detail.Torsion.A90PerS));
             return detail.StirrupSpacing.Round(s);
         }
@@ -1070,10 +1070,10 @@ public sealed partial class ConcreteMemberDesigner
         var middle = detail.Envelope.Where(p => p.X >= length / 4 - 1e-9 && p.X <= 3 * length / 4 + 1e-9).ToList();
         if (detail.SingleBand || middle.Count == 0)
             return whole;
-        var mid = middle.Min(p => SpacingFor(p.V));
+        var mid = middle.Min(p => SpacingFor(p));
         if (mid <= end + 1e-9)
             return whole;
-        var denser = detail.Envelope.Where(p => SpacingFor(p.V) < mid - 1e-9).ToList();
+        var denser = detail.Envelope.Where(p => SpacingFor(p) < mid - 1e-9).ToList();
         var left = Math.Min(denser.Where(p => p.X < length / 2).Select(p => p.X + d).DefaultIfEmpty(0).Max(), length / 2);
         var right = Math.Max(denser.Where(p => p.X > length / 2).Select(p => p.X - d).DefaultIfEmpty(length).Min(), length / 2);
         // A faixa da suspensão tem o passo da ponta, também onde a cortante não o pede.

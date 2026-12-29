@@ -56,6 +56,8 @@ public static class PendingReasons
         ["SAPATA_FACE_SUPERIOR"] = U("Arme a face de cima da sapata com a As indicada (ou aumente a base até ela não descolar no ELU)."),
         ["ESPACAMENTO_LIVRE"] = D("Ajuste as barras do trecho (bitola, número de camadas ou posição da emenda) até a folga mínima de 18.3.2.2."),
         ["ARMADURA_SUSPENSAO"] = D("Detalhe os estribos de suspensão do apoio indireto."),
+        ["LIGACAO_MESA_ALMA"] = D("Confira se as barras da laje que cruzam a viga cobrem a armadura transversal pedida na mesa; se não, acrescente."),
+        ["SOBRECARGA_SEM_ALTERNANCIA"] = U("Alterne a sobrecarga entre os vãos e calcule de novo."),
         ["COMPOSTA_PRESILHAS_DIMENSIONAMENTO"] = U("Dimensione as presilhas e suas ligações à mão."),
         ["COMPOSTA_FLUXO_CISALHAMENTO"] = U("Confira o fluxo de cisalhamento nas presilhas ou na solda intermitente."),
         ["MADEIRA_LIGACAO_ESPACAMENTOS"] = D("Informe espaçamentos e bordas dos pinos da ligação de madeira."),

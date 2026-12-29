@@ -208,4 +208,57 @@ public sealed class MacGregorTests(ITestOutputHelper output)
         Near("Ex. 15-5: cortante na face do pilar", 499 * Kip, Value("VSd"), 0.01);
         Near("Ex. 15-5: As de cima, cm²", 13.5 * In2 * Bending, Value("As,sup"), 0.03);
     }
+
+    /// <summary>
+    /// Exemplo 5-1 (p. 173 a 180): vigas de 12 × 24 pol. com vãos de 28, 24 e 28 pés, pilares de 18 pol. com 11 pés em cima e embaixo, e a
+    /// sobrecarga posta para cada momento. Com ela em todos os vãos, o positivo sai menor, e a norma só aceita isso com
+    /// sobrecarga até metade do total (NBR 6118:2023, 14.6.6.3). Antes, o programa não avisava.
+    /// </summary>
+    [Fact]
+    public void Sobrecarga_alternada_entre_vaos()
+    {
+        const double Ft = 0.3048;
+        (StructuralModel Model, ResultDesignForces Forces) Frame(double live, bool grouped = false)
+        {
+            var m = new StructuralModel();
+            double[] x = [0, 28 * Ft, 52 * Ft, 80 * Ft];
+            var mat = C(25);
+            var column = new RectangleSection(18 * In, 18 * In).ToCoreSection();
+            for (var i = 0; i < 4; i++)
+            {
+                m.AddNode(i + 1, x[i], 0, 0); m.AddNode(i + 11, x[i], 0, -11 * Ft); m.AddNode(i + 21, x[i], 0, 11 * Ft);
+                m.AddSupport(Support.Fixed(m.GetNode(i + 11))); m.AddSupport(Support.Fixed(m.GetNode(i + 21)));
+                m.AddMember(new Member(i + 11, m.GetNode(i + 11), m.GetNode(i + 1), column, mat) { Design = new MemberDesign { Role = MemberRole.Column } });
+                m.AddMember(new Member(i + 21, m.GetNode(i + 1), m.GetNode(i + 21), column, mat) { Design = new MemberDesign { Role = MemberRole.Column } });
+            }
+
+            for (var i = 1; i < 4; i++) m.AddMember(Beam(m, i, i, i + 1, 12 * In, 24 * In, 25));
+            LoadCase Case(string name, LoadNature nature, double w, params int[] spans)
+            {
+                var c = new LoadCase(name) { Nature = nature };
+                foreach (var i in spans) c.Add(new MemberUniformLoad(m.GetMember(i), LoadDirection.GlobalZ, -w * Kip / Ft));
+                m.AddLoadCase(c);
+                return c;
+            }
+
+            var g = Case("G", LoadNature.Permanent, 1.37, 1, 2, 3);
+            LoadCase[] q = [Case("todos", LoadNature.Variable, live, 1, 2, 3), Case("pontas", LoadNature.Variable, live, 1, 3), Case("meio", LoadNature.Variable, live, 2)];
+            if (grouped) m.AddLoadGroup("Q", LoadGroupRelation.Alternative, q);
+            foreach (var c in q) m.AddCombination(new LoadCombination(c.Name, [(g, 1.2), (c, 1.6)]) { Kind = CombinationKind.UltimateNormal });
+            return (m, Solve(m));
+        }
+
+        double Positive(ResultDesignForces f, int span, string combination) => f.Stations(span, combination).Max(s => s.My) / KipFt;
+        // As sobrecargas do livro têm a redução por área de cada momento: 0,596 kip/pé no vão da ponta e 0,63 no do meio. O trecho
+        // rígido de 9 pol. em cada pilar, que este modelo não tem, sobe o engastamento perfeito do meio de 127 para 135 kip·ft: daí a diferença.
+        var f = Frame(0.596).Forces;
+        Near("Ex. 5-1: positivo do vão da ponta, kip·ft", 105, Positive(f, 1, "pontas"), 0.10);
+        Near("Ex. 5-1: positivo do vão do meio, kip·ft", 56.9, Positive(Frame(0.63).Forces, 2, "meio"), 0.15);
+        Assert.True(Positive(f, 2, "todos") < 0.95 * Positive(f, 2, "meio"));
+
+        bool Warned(double live, bool grouped = false) => Frame(live, grouped) is var (m, forces) && Check(m, forces, 1).Notes.Any(n => n.Id == "SOBRECARGA_SEM_ALTERNANCIA");
+        Assert.False(Warned(0.596 / 3)); // três casos soltos somam 0,596, menos que a permanente
+        Assert.True(Warned(1.5));
+        Assert.False(Warned(1.5, grouped: true));
+    }
 }

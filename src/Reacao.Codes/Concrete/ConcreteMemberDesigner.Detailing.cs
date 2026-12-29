@@ -99,11 +99,11 @@ public sealed partial class ConcreteMemberDesigner
         var ultimate = UltimateStations(model, m, forces, forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name), criteria).Lists.Select(l => l.Stations).Where(s => s.Count > 0).ToList();
         if (ultimate.Count == 0)
             return null;
-        var envelope = BeamDetailing.Envelope(ultimate);
-        if (envelope.Count < 2)
-            return null;
         var concrete = new ConcreteDesignParameters(fck);
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+        var envelope = BeamDetailing.Envelope(ultimate, f => BeamShear.FullTension(f.N, f.My, b, h, h / 2 - cover - 0.015, concrete));
+        if (envelope.Count < 2)
+            return null;
         var phiT = stirrups?.Diameter ?? criteria.StirrupDiameter;
         var autoStirrups = stirrups is null;
         TorsionSteel torsion;
@@ -164,7 +164,7 @@ public sealed partial class ConcreteMemberDesigner
         {
             var dt = h - cover - t - 0.01 - Math.Max(cross.Bottom, cross.Top);
             var vMax = envelope.Max(p => Math.Abs(p.V));
-            var shear = BeamShear.Design(b, dt, vMax, concrete, criteria.StrutAngle);
+            var shear = BeamShear.Design(b, dt, vMax, concrete, criteria.StrutAngle, envelope.Max(p => p.VPulled));
             var sMax = vMax <= 0.67 * shear.VRd2 ? Math.Min(0.6 * dt, 0.300) : Math.Min(0.3 * dt, 0.200);
             return Math.Min(sMax, legs * Math.PI * t * t / 4 / Hoops(shear, legs));
         }

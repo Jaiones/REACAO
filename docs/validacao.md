@@ -808,6 +808,8 @@ J. K. Wight e J. G. MacGregor, *Reinforced Concrete: Mechanics and Design*, 6ª 
 | Exemplo | Livro | Reação | Observação |
 |---|---|---|---|
 | 6-4, suspensão de 90 kip de vigas de 21 pol. em viga de 30 | 63 kip | 63 kip | A força batia; os estribos automáticos não a levavam. Corrigido |
+| 5-1, pórtico de três vãos com a sobrecarga alternada: positivo do vão da ponta | 142 kN·m | 138 kN·m | Com ela em todos os vãos o positivo do meio cai mais de 5 %, e o programa não avisava. Corrigido |
+| 5-1, positivo do vão do meio | 77 kN·m | 88 kN·m | O livro usa trecho rígido no pilar, que o modelo do teste não tem |
 | 7-2, torção: estribo de um ramo com a cortante | 6,72 cm²/m | 6,39 cm²/m | Vc e θ de cada norma |
 | 7-2, As do momento | 14,5 cm² | 14,5 cm² | |
 | 15-5, sapata associada: cortante e momento negativo | 2.220 kN e 2.847 kN·m | 2.219 kN e 2.863 kN·m | |
