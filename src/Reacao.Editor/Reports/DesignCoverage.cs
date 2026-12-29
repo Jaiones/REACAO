@@ -53,7 +53,7 @@ public static class DesignCoverage
 
     /// <summary>
     /// Verificações de concreto que só saem com um dado do critério (TRRF e frequência crítica do piso): o que fica sem
-    /// verificar por falta dele e, com o TRRF, a edição das tabelas usadas (nula sem ele).
+    /// verificar por falta dele e, com o TRRF, a edição da norma usada (nula sem ele).
     /// </summary>
     public static (IReadOnlyList<string> NotChecked, string? FireEdition) ConcreteOptional(Core.Model.StructuralModel model)
     {
@@ -74,7 +74,7 @@ public static class DesignCoverage
         if (slabs.Count(c => c?.FloorFrequency is null) is > 0 and var still)
             list.Add($"{still} laje(s) de concreto: vibração do piso não verificada (NBR 6118, 23.3), sem a frequência crítica do uso nas configurações do concreto.");
         return (list, all.Any(c => c?.FireMinutes is not null)
-            ? "Situação de incêndio do concreto verificada pela ABNT NBR 15200:2012, com as tabelas dessa edição; a edição de 2024 não foi conferida." : null);
+            ? "Situação de incêndio do concreto verificada pela ABNT NBR 15200:2024." : null);
     }
 
     // Linhas de barras de aço no nó: duas pontas retas e opostas, com a mesma seção, contam como uma.

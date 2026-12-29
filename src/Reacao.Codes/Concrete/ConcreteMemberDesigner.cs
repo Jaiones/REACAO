@@ -285,7 +285,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         else
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação frequente calculada: a abertura de fissuras (17.3.3) não foi verificada."));
 
-        if (criteria.FireMinutes is { } minutes)
+        if (criteria.FireMinutes is { } burning && AboveFireScope(concrete))
+            notes.Add(FirePending(burning, StrongConcrete));
+        else if (criteria.FireMinutes is { } minutes)
             checks.Add(BeamFire(model, m, b, BeamSteel(stations, 1, flange, b, h, d, edge, concrete), criteria, minutes, forces, stations.Select(s => s.Combination).Distinct()));
 
         notes.AddRange(Suspension(model, m, h, forces, checks));
@@ -1312,9 +1314,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             if (adoptedBars is { } laid)
                 (area, section, _) = laid;
             // Cada caso de momentos da combinação (o da análise e a envoltória mínima) entra como um esforço.
-            var efforts = demands.SelectMany(d => (d.Moments(area, adoptedBars?.Bars) ?? []).Select(k => (d.Combination, d.Nd,
-                ordered.First(c => c.Name == d.Combination).S.Max(f => gammaN * Math.Max(Math.Abs(f.My), Math.Abs(f.Mz))), k.Y, k.Z))).ToList();
-            var (fire, pending) = ColumnFireCheck(model, m, b, h, ac, Math.Max(leY, leZ), efforts, (n, y, z) => section.Worst(n, y, z).Utilization, adoptedBars?.Area ?? fireSteel, criteria, minutes, circle, chosen);
+            var efforts = demands.SelectMany(d => ordered.First(c => c.Name == d.Combination).S is var s && (s.Max(f => gammaN * Math.Abs(f.My)), s.Max(f => gammaN * Math.Abs(f.Mz))) is var first
+                ? (d.Moments(area, adoptedBars?.Bars) ?? []).Select(k => (d.Combination, d.Nd, first, k.Y, k.Z)) : []).ToList();
+            var (fire, pending) = ColumnFireCheck(model, m, b, h, ac, leY, leZ, efforts, (n, y, z) => section.Worst(n, y, z).Utilization, concrete, criteria, minutes, circle, chosen);
             if (fire is not null)
                 checks.Add(fire);
             if (pending is not null)

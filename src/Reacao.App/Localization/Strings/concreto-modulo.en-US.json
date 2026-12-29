@@ -135,7 +135,7 @@
   "concreteModule.slabCracking": "Slab deflection: fraction of the cracking moment",
   "concreteModule.slabCracking.note": "Empty = 1, the Mr of NBR 6118 (17.3.1). From 0.4 to 1: the slab cracks before the calculation says so, due to restrained shrinkage and construction loads. ACI 318-19 (24.2.3.5) uses 2/3, or 0.67. Also applies to ribbed slabs.",
   "concreteModule.fire": "Required fire resistance (min)",
-  "concreteModule.fire.note": "30, 60, 90, 120 or 180 minutes (NBR 14432 or the fire authority). Empty: not checked. Beams and slabs by the minimum dimensions of the NBR 15200 tabular method; columns by the resistance time, all faces exposed.",
+  "concreteModule.fire.note": "30, 60, 90, 120 or 180 minutes (NBR 14432 or the fire authority). Empty: not checked. Beams and slabs by the minimum dimensions of the NBR 15200 tabular method; columns by the resistance time or by the code tables, all faces exposed. From 90 min on, the top bars of beams reach further into the span.",
   "concreteModule.floor": "Vibration: critical frequency (Hz)",
   "concreteModule.floor.note": "NBR 6118, Table 23.1: gym 8; dance or concert hall without fixed seats 7; footbridge 4.5; office 4; concert hall with fixed seats 3.5. The natural frequency of each slab, with its beams, must exceed 1.2 times this value. Empty: not checked.",
   "concreteModule.slabCritical": "Slab deflection with the stiffness of the most cracked section in the whole slab",

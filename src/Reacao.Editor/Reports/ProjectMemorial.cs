@@ -737,7 +737,7 @@ public static partial class ProjectMemorial
 
         if (SlabChecks.Fire(model, flexure, ribbed) is { Count: > 0 } fire)
         {
-            tables.Add(new MemorialTable($"Lajes em situação de incêndio: método tabular (ABNT NBR 15200:2012, 8.2), TRRF de {fire[0].Minutes} min",
+            tables.Add(new MemorialTable($"Lajes em situação de incêndio: método tabular (ABNT NBR 15200:2024, 8.2.3), TRRF de {fire[0].Minutes} min",
                 ["Laje", "Tabela", "h ou capa / mínimo (mm)", "Nervura / mínimo (mm)", "c1 / mínimo (mm)", "Situação"],
                 fire.Select(r => (IReadOnlyList<string>)(r.Error is { } e ? [Slab(r.Plate, r.Name), "", "", "", "", e]
                     : [Slab(r.Plate, r.Name), r.Kind, $"{N(r.Height * 1000, "0")} / {N(r.HeightNeeded * 1000, "0")}",

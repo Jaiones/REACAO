@@ -99,7 +99,7 @@ public sealed class ConcreteBuildingTests
     [Fact]
     public void Fire_time_in_the_criterion_checks_beams_columns_and_the_slab_by_its_supports()
     {
-        // NBR 15200:2012, 8.2: laje quadrada sobre quatro vigas, h = 10 cm atende até 90 min (h mínimo 100) e não a 120 (120).
+        // NBR 15200:2024, 8.2: laje quadrada sobre quatro vigas, h = 10 cm atende até 90 min (h mínimo 100) e não a 120 (120).
         StructuralModel With(string minutes, Action<StructuralModel>? change = null)
         {
             var m = Building(minutes);
@@ -123,12 +123,14 @@ public sealed class ConcreteBuildingTests
         Assert.Null(none);
         var (on, edition) = Reacao.Editor.Reports.DesignCoverage.ConcreteOptional(m90);
         Assert.Contains("vibração", Assert.Single(on));
-        Assert.Contains("15200:2012", edition);
+        Assert.Contains("15200:2024", edition);
         Assert.All(on, t => Assert.Contains(t, Reacao.Editor.Reports.DesignCoverage.Outside(m90, slabsChecked: true)));
 
-        // Laje vizinha pela borda: contínua. Sem uma das vigas: bordas sem apoio, tabela de uma direção (30 mm em 90 min).
+        // Laje vizinha pela borda: contínua, mas em 90 min só com a negativa até 0,3·ℓ mais ℓb (8.2.3); com 0,25·ℓ ela conta como apoiada. Sem uma das vigas: bordas sem apoio, tabela de uma direção (30 mm em 90 min).
         var c30 = m90.Plates.Single().Material;
-        Assert.Equal("contínua", Slab(With("90", m => m.SetPlate(new Plate(2, [new(A, 0, H), new(2 * A, 0, H), new(2 * A, A, H), new(A, A, H)], 0.10, c30, 0.5))), set).Kind);
+        void Neighbour(StructuralModel m) => m.SetPlate(new Plate(2, [new(A, 0, H), new(2 * A, 0, H), new(2 * A, A, H), new(A, A, H)], 0.10, c30, 0.5));
+        Assert.Equal("contínua", Slab(With("60", Neighbour), set).Kind);
+        Assert.Equal("duas direções, ly/lx 1,00", Slab(With("90", Neighbour), set).Kind);
         Assert.Equal(0.030, Slab(With("90", m => m.RemoveMember(5)), set).C1Needed);
 
         // As barras: todo pilar e toda viga com a verificação ou com a pendência, nunca em silêncio.
