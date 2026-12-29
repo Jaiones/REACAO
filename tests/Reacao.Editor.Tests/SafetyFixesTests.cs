@@ -54,8 +54,9 @@ public sealed class SafetyFixesUncertainTests
         Assert.Empty(session.SafetyRedo);
         Assert.NotEmpty(session.SafetyMaybe);
         // O exemplo é gravado no formato atual sem nível: as correções que se aplicam a ele ficam em dúvida, as de antes do
-        // nível (formato 49) e a da deformação por cortante (formato 54, vale para todo perfil de catálogo).
-        Assert.All(session.SafetyMaybe, f => Assert.Contains(f.Format, new[] { 49, 54 }));
+        // nível (formato 49), a da deformação por cortante (formato 54, vale para todo perfil de catálogo) e a da flambagem
+        // do modelo inteiro (formato 61, vale para todo modelo com barras).
+        Assert.All(session.SafetyMaybe, f => Assert.Contains(f.Format, new[] { 49, 54, 61 }));
     }
 }
 

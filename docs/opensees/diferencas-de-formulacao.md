@@ -77,7 +77,7 @@ Identificador: `flambagem` (passo da trilha: `opensees.diferenca.flambagem`). *L
 
 | | |
 | --- | --- |
-| **Reação** | Autovalores de (K + λ·Kg)·φ = 0, com a rigidez geométrica consistente da barra (P-Δ e P-δ, funções de forma cúbicas) feita com os esforços normais do caso de carga em análise linear. |
+| **Reação** | Autovalores de (K + λ·Kg)·φ = 0, com a rigidez geométrica consistente da barra (P-Δ e P-δ, funções de forma cúbicas) feita com os esforços normais do caso de carga em análise linear. Nesta comparação o Reação também usa só o normal (`RunAxialOnly`): a flambagem lateral e a por torção, que ele calcula, o OpenSees não tem. |
 | **OpenSees** | Não tem a análise de autovalores de flambagem. A ponte extrai do OpenSees a rigidez do modelo com a carga vezes 0, +1 e −1 (printA), nas barras contínuas e nas de Timoshenko com o ElasticTimoshenkoBeam e -geomNonlinear (P-δ dentro da barra), e toma Kg = (T(+1) − T(−1))/2; o Reação resolve os autovalores. Nas cascas a tangente do ASDShellQ4 -corotational (3.8) não traz a rigidez geométrica, mas a força interna traz: Kg sai por diferença central da força interna, no estado de membrana da 1ª ordem. Barras com rótula, mola ou seção variável ficam com a Kg só da corda. |
 | **Desvio esperado** | Barras contínuas sem cortante: 10⁻⁸. Com cortante, uma barra por lado: até 5·10⁻³ nos modos superiores. Parede em balanço comprimida com 8 cascas na largura: 3·10⁻⁴ no 1º fator e 3·10⁻³ no 2º. Galpão com mezanino: 2,4·10⁻³. |
 | **Aparece em** | fatores de flambagem |

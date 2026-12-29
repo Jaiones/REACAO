@@ -436,7 +436,6 @@ public class McGuireExamplesTests
         m.AddMember(new Member(2, b, c, s, mat));
         m.AddSupport(Support.Fixed(a));
         var load = new LoadCase("P").Add(new NodalLoad(c, Fy: 0.01, Fz: 1));
-        Assert.Contains(BucklingAnalysis.Run(m, load).Diagnostics, d => d.Code == "FLAMBAGEM_SEM_FATOR_POSITIVO" && d.Message.Contains("flambagem lateral"));
         var path = LargeDisplacementAnalysis.RunArcLength(m, load,
             new ArcLengthOptions { InitialLoadFactor = 0.2, MaxLoadFactor = 5, MaxSteps = 60, Stop = q => q.Displacements[3].Uy > 25 }, memberDivisions: 4);
         TestModels.Near(1.093, path[^1].LoadFactor, relative: 0.02);
