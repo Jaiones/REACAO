@@ -30,7 +30,7 @@ public sealed record ConcreteMemberQuantity(int MemberId, MemberRole Role, doubl
     public double SteelMass => Marks.Sum(m => m.Mass);
 }
 
-/// <summary>Quantitativo de uma laje ou fundação: volume, fôrma e as barras gravadas (vazio se não houver).</summary>
+/// <summary>Quantitativo de uma laje, fundação ou escada: volume, fôrma e as barras gravadas (vazio se não houver).</summary>
 public sealed record ConcreteElementQuantity(int Id, double Volume, double Formwork, IReadOnlyList<BarMark> Marks)
 {
     /// <summary>Conectores de punção da laje, à parte das barras: a laje só com eles segue sem detalhamento.</summary>
@@ -42,7 +42,7 @@ public sealed record ConcreteElementQuantity(int Id, double Volume, double Formw
     public double SteelMass => Steel.Sum(m => m.Mass);
 }
 
-/// <summary>Quantitativo do concreto do modelo: barras, lajes e fundações.</summary>
+/// <summary>Quantitativo do concreto do modelo: barras, lajes, fundações e escadas.</summary>
 public sealed record ConcreteQuantities(IReadOnlyList<ConcreteMemberQuantity> Members)
 {
     /// <summary>Lajes de concreto (placas do tipo laje).</summary>
@@ -51,9 +51,12 @@ public sealed record ConcreteQuantities(IReadOnlyList<ConcreteMemberQuantity> Me
     /// <summary>Fundações gravadas (formato 24).</summary>
     public IReadOnlyList<ConcreteElementQuantity> Foundations { get; init; } = [];
 
+    /// <summary>Escadas do modelo; quem monta o quantitativo as acrescenta, pois o detalhe delas não depende dos esforços do pórtico.</summary>
+    public IReadOnlyList<ConcreteElementQuantity> Stairs { get; init; } = [];
+
     private IEnumerable<(double Volume, double Formwork, bool Detailed, IReadOnlyList<BarMark> Steel)> All =>
         Members.Select(m => (m.Volume, m.Formwork, m.Marks.Count > 0, m.Marks))
-            .Concat(Slabs.Concat(Foundations).Select(e => (e.Volume, e.Formwork, e.Marks.Count > 0, e.Steel)));
+            .Concat(Slabs.Concat(Foundations).Concat(Stairs).Select(e => (e.Volume, e.Formwork, e.Marks.Count > 0, e.Steel)));
 
     public double Volume => All.Sum(e => e.Volume);
 
@@ -70,7 +73,7 @@ public sealed record ConcreteQuantities(IReadOnlyList<ConcreteMemberQuantity> Me
     /// <summary>Taxa de aço (kg/m³) das peças com barras.</summary>
     public double Rate => BarSchedule.Rate(All.Where(e => e.Detailed).SelectMany(e => e.Steel), DetailedVolume);
 
-    /// <summary>Peças sem barras por tipo (Vigas, Pilares, Lajes, Fundações): quantas e o volume (m³). O aço delas fica fora de <see cref="SteelMass"/>.</summary>
+    /// <summary>Peças sem barras por tipo (Vigas, Pilares, Lajes, Fundações, Escadas): quantas e o volume (m³). O aço delas fica fora de <see cref="SteelMass"/>.</summary>
     public IReadOnlyList<(string Kind, int Count, double Volume)> Undetailed =>
         Groups.Select(g => (g.Kind, Items: g.Items.Where(e => !e.Detailed && e.Volume > 0).ToList()))
             .Where(g => g.Items.Count > 0).Select(g => (g.Kind, g.Items.Count, g.Items.Sum(e => e.Volume))).ToList();
@@ -81,6 +84,7 @@ public sealed record ConcreteQuantities(IReadOnlyList<ConcreteMemberQuantity> Me
         ("Pilares", Members.Where(m => m.Role == MemberRole.Column).Select(m => (m.Volume, m.Marks.Count > 0, m.Marks))),
         ("Lajes", Slabs.Select(e => (e.Volume, e.Marks.Count > 0, e.Steel))),
         ("Fundações", Foundations.Select(e => (e.Volume, e.Marks.Count > 0, e.Steel))),
+        ("Escadas", Stairs.Select(e => (e.Volume, e.Marks.Count > 0, e.Steel))),
     ];
 
     /// <summary>
@@ -93,6 +97,7 @@ public sealed record ConcreteQuantities(IReadOnlyList<ConcreteMemberQuantity> Me
         ["Pilares"] = (80, 220),
         ["Lajes"] = (40, 110),
         ["Fundações"] = (25, 100),
+        ["Escadas"] = (30, 110),
     };
 
     /// <summary>Taxa de aço por tipo de peça (só as com barras) e o aviso quando sai da faixa usual de <see cref="Ranges"/>.</summary>

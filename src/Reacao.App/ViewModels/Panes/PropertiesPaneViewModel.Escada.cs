@@ -31,6 +31,12 @@ public sealed partial class PropertiesPaneViewModel
             Fields.Add(new TextField(_l["properties.stair.name"], one.Name, "", text => Change(s => s with { Name = text.Trim() })));
             Fields.Add(new ReadOnlyField(_l["properties.stair.step"],
                 _l.Format("properties.stair.stepValue", N(one.Riser * 100, "0.0"), N(one.Tread * 100, "0.0"), N((one.Tread + 2 * one.Riser) * 100, "0.0"))));
+            if (StairStepText.Warning(_l, one) is { } warning)
+                Fields.Add(new WarningField(warning));
+        }
+        else if (stairs.Where(s => !StairStep.Ok(s.Riser, s.Tread)).Select(s => s.Id).ToList() is { Count: > 0 } off)
+        {
+            Fields.Add(new WarningField(_l.Format("stairStep.many", string.Join(", ", off))));
         }
 
         Measure("properties.stair.risers", s => s.Risers, (s, v) => s with { Risers = (int)Math.Round(v) });
@@ -62,7 +68,7 @@ public sealed partial class PropertiesPaneViewModel
         var check = StairChecks.Check(stair);
         Fields.Add(new ReadOnlyField(_l["properties.stair.check"], check is { Flight: { } f, Service: { } e }
             ? _l.Format("properties.stair.checkValue", N(f.Main.As * 1e4), N(f.Distribution * 1e4), N(e.Deflection * 1000, "0.0"), N(e.DeflectionLimit * 1000, "0.0"),
-                _l[check.Ok ? "properties.stair.checkOk" : "properties.stair.checkFails"])
+                _l[check.Ok && StairDetail.Of(check, _document.Members.Values, _document.Plates.Values) is { Anchored: true } ? "properties.stair.checkOk" : "properties.stair.checkFails"])
             : check.Error ?? ""));
     }
 }

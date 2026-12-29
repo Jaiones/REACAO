@@ -152,6 +152,8 @@
             </ComboBox.ItemTemplate>
           </ComboBox>
           <m:StairSectionView Detail="{Binding SelectedStair.Detail}" />
+          <TextBlock Text="{Binding StairStepWarning}" IsVisible="{Binding StairStepWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                     Foreground="{DynamicResource R.Danger}" TextWrapping="Wrap" FontSize="12.5" />
           <TextBlock Text="{Binding StairCheckText}" TextWrapping="Wrap" FontSize="12.5" />
           <Grid ColumnDefinitions="50,50,110,80,70,*" IsVisible="{Binding HasStairs}">
             <TextBlock Text="{l:Tr stairDetail.col.mark}" Classes="mute" FontSize="11.5" />

@@ -226,6 +226,8 @@
             <ComboBox Grid.Row="9" Grid.Column="1" ItemsSource="{Binding Tools.Options.StairLiveCases}" SelectedItem="{Binding Tools.Options.StairLiveCase}"
                       HorizontalAlignment="Stretch" FontSize="12" ToolTip.Tip="{l:Tr stairTool.liveCase.tip}" />
           </Grid>
+          <TextBlock Text="{Binding Tools.Options.StairStepWarning}" IsVisible="{Binding Tools.Options.StairStepWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                     Foreground="{DynamicResource R.Danger}" FontSize="12" TextWrapping="Wrap" />
           <CheckBox Content="{l:Tr stairTool.beams}" IsChecked="{Binding Tools.Options.StairBeams}" IsVisible="{Binding !Tools.Options.IsStairStraight}" FontSize="12" ToolTip.Tip="{l:Tr stairTool.beams.tip}" />
           <CheckBox Content="{l:Tr stairTool.onGround}" IsChecked="{Binding Tools.Options.StairOnGround}" FontSize="12" ToolTip.Tip="{l:Tr stairTool.onGround.tip}" />
         </StackPanel>
@@ -418,6 +420,9 @@
                   <TextBlock Text="{Binding Label}" Classes="text2" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
                   <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
                 </Grid>
+              </DataTemplate>
+              <DataTemplate DataType="p:WarningField">
+                <TextBlock Text="{Binding Text}" Foreground="{DynamicResource R.Danger}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,6" />
               </DataTemplate>
               <DataTemplate DataType="p:TextField">
                 <StackPanel>

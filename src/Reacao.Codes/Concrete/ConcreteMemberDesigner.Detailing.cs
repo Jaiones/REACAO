@@ -491,7 +491,7 @@ public sealed partial class ConcreteMemberDesigner
     }
 
     // Alma da viga: o retângulo da seção ou bw × h da designação T ou L do catálogo.
-    private static (double B, double H)? WebOf(Member m)
+    public static (double B, double H)? WebOf(Member m)
     {
         if (m.Section.Bounds is { } r && Math.Abs(m.Section.Area - (r.YMax - r.YMin) * (r.ZMax - r.ZMin)) <= 0.01 * m.Section.Area)
             return (r.YMax - r.YMin, r.ZMax - r.ZMin);

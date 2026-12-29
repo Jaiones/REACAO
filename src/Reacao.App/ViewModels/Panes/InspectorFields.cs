@@ -16,6 +16,12 @@ public sealed class ReadOnlyField(string label, string value) : InspectorField(l
     public string Value { get; } = value;
 }
 
+/// <summary>Aviso na largura toda, em destaque.</summary>
+public sealed class WarningField(string text) : InspectorField("")
+{
+    public string Text { get; } = text;
+}
+
 /// <summary>
 /// Número ou texto editável. O valor é aplicado no Enter ou ao sair do campo (<see cref="CommitCommand"/>); texto
 /// inválido volta ao valor anterior e mostra o erro.

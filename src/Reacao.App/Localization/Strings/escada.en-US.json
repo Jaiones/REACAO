@@ -68,5 +68,16 @@
   "stairDetail.col.bar": "Bar (mm, cm)",
   "stairDetail.col.length": "L (cm)",
   "stairDetail.col.mass": "kg",
-  "stairDetail.col.use": "Use"
+  "stairDetail.col.use": "Use",
+  "stairDetail.use.starter": "starter in the beam",
+  "stairDetail.anchor": "Anchorage at the {0} support, straight: needs {1} cm, {2} cm available.",
+  "stairDetail.anchorHook": "Anchorage at the {0} support, hooked: needs {1} cm, {2} cm available.",
+  "stairDetail.above": "upper",
+  "stairDetail.below": "lower",
+  "concreteModule.quantity.stair": "Stair",
+  "concreteModule.rate.Escadas": "Stairs",
+  "stairStep.blondel": "Outside Blondel's formula: tread + 2 risers = {0} cm, and 63 to 65 cm is recommended (NBR 9050:2020, 6.8.2).",
+  "stairStep.fixRisers": "It passes with {0} risers of {1} cm and a tread of {2} cm, in the same length.",
+  "stairStep.fixLength": "It passes with {0} risers of {1} cm and a tread of {2} cm: the flight goes from {4} to {3} m in plan.",
+  "stairStep.many": "Step outside Blondel's formula or NBR 9050:2020, 6.8.2, in stairs {0}. Select one to see the fix."
 }

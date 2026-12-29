@@ -68,5 +68,16 @@
   "stairDetail.col.bar": "Bitola (mm, cm)",
   "stairDetail.col.length": "C (cm)",
   "stairDetail.col.mass": "kg",
-  "stairDetail.col.use": "Função"
+  "stairDetail.col.use": "Função",
+  "stairDetail.use.starter": "espera na viga",
+  "stairDetail.anchor": "Ancoragem no apoio de {0}, reta: pede {1} cm e cabem {2} cm.",
+  "stairDetail.anchorHook": "Ancoragem no apoio de {0}, com gancho: pede {1} cm e cabem {2} cm.",
+  "stairDetail.above": "cima",
+  "stairDetail.below": "baixo",
+  "concreteModule.quantity.stair": "Escada",
+  "concreteModule.rate.Escadas": "Escadas",
+  "stairStep.blondel": "Fora da fórmula de Blondel: piso + 2 espelhos = {0} cm, e o recomendado é de 63 a 65 cm (NBR 9050:2020, 6.8.2).",
+  "stairStep.fixRisers": "Com {0} espelhos de {1} cm e piso de {2} cm atende, no mesmo comprimento.",
+  "stairStep.fixLength": "Atende com {0} espelhos de {1} cm e piso de {2} cm: o lance passa de {4} para {3} m na horizontal.",
+  "stairStep.many": "Degrau fora da fórmula de Blondel ou da NBR 9050:2020, 6.8.2, nas escadas {0}. Selecione uma para ver o que resolve."
 }

@@ -13,7 +13,7 @@ namespace Reacao.App.Modules.Concreto;
 /// <summary>Escada do modelo na lista da aba, com o botão de apagar.</summary>
 public sealed record StairItem(int Id, string Title, string Text, StairCheck Check, StairDetail? Detail, IRelayCommand Remove)
 {
-    public bool Ok => Check.Ok;
+    public bool Ok => Check.Ok && Detail is not { Anchored: false };
 }
 
 /// <summary>Linha da tabela de barras da escada.</summary>
@@ -47,24 +47,28 @@ public sealed partial class ConcreteModuleViewModel
 
     /// <summary>Escada mostrada no corte, com a tabela de barras.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StairBars), nameof(StairCheckText), nameof(HasStairs))]
+    [NotifyPropertyChangedFor(nameof(StairBars), nameof(StairCheckText), nameof(StairStepWarning), nameof(HasStairs))]
     private StairItem? _selectedStair;
 
     public bool HasStairs => Stairs.Count > 0;
 
     public IReadOnlyList<StairBarRow> StairBars => SelectedStair?.Detail is not { } d ? [] : d.Bars.Select((b, i) => new StairBarRow(b.Mark, b.Count.ToString(CultureInfo.InvariantCulture),
         $"φ{N(b.Diameter * 1000, "0.0")} c/{N(b.Spacing * 100, "0.#")}", $"{b.Length * 100:0}", N(b.Mass, "0.0"),
-        _l[b.Top ? "stairDetail.use.top" : i == d.Bars.Count - 1 ? "stairDetail.use.distribution" : "stairDetail.use.main"])).ToList();
+        _l[b.Starter ? "stairDetail.use.starter" : b.Top ? "stairDetail.use.top" : i == d.Bars.Count - 1 ? "stairDetail.use.distribution" : "stairDetail.use.main"])).ToList();
 
     /// <summary>Resultado do lance: aço pedido e adotado, cortante, flecha, fissura e o consumo.</summary>
     public string StairCheckText => SelectedStair switch
     {
         null => "",
-        { Check: { Flight: { } f, Service: { } v }, Detail: { } d } x => string.Join("\n", [_l.Format(x.Ok ? "stairDetail.ok" : "stairDetail.fails", N(f.Md), N(f.Main.As * 1e4), N(d.Bars[0].PerMeter * 1e4), N(f.Vd), N(f.VRd1),
+        { Check: { Flight: { } f, Service: { } v }, Detail: { } d } x => string.Join("\n", [_l.Format(x.Check.Ok ? "stairDetail.ok" : "stairDetail.fails", N(f.Md), N(f.Main.As * 1e4), N(d.Bars[0].PerMeter * 1e4), N(f.Vd), N(f.VRd1),
             N(v.Deflection * 1000, "0.0"), N(v.DeflectionLimit * 1000, "0.0"), N(v.CrackWidth * 1000), N(v.CrackLimit * 1000, "0.0")),
-            _l.Format("stairDetail.quantity", N(d.Volume), N(d.SteelMass, "0.0"), N(d.SteelMass / d.Volume, "0")), .. d.Notes]),
+            _l.Format("stairDetail.quantity", N(d.Volume), N(d.SteelMass, "0.0"), N(d.SteelMass / d.Volume, "0")),
+            .. d.Anchorages.Where(a => a.Ok).Select(a => _l.Format(a.Hook ? "stairDetail.anchorHook" : "stairDetail.anchor", _l[a.End ? "stairDetail.above" : "stairDetail.below"], N(a.Need * 100, "0.0"), N(a.Room * 100, "0.0"))), .. d.Notes]),
         var x => x.Check.Error ?? "",
     };
+
+    /// <summary>Degrau fora de Blondel na escada mostrada; vazio quando atende.</summary>
+    public string StairStepWarning => SelectedStair is { } x ? ViewModels.StairStepText.Warning(_l, x.Check.Stair) ?? "" : "";
 
     private void RefreshStairs(ModelDocument document)
     {
@@ -74,7 +78,7 @@ public sealed partial class ConcreteModuleViewModel
         {
             var check = StairChecks.Check(s);
             Stairs.Add(new StairItem(s.Id, _l.Format("stairDetail.item", s.Name.Length > 0 ? $"{s.Id} ({s.Name})" : s.Id, s.Risers, N(s.Riser * 100, "0.0"), N(s.Tread * 100, "0.0"), N(s.Thickness * 100, "0.#")),
-                Describe(document, s), check, StairDetail.Of(check), new RelayCommand(() => _run?.Invoke(StairEdits.Remove(s.Id)))));
+                Describe(document, s), check, StairDetail.Of(check, document.Members.Values, document.Plates.Values), new RelayCommand(() => _run?.Invoke(StairEdits.Remove(s.Id)))));
         }
 
         SelectedStair = Stairs.FirstOrDefault(s => s.Id == shown) ?? Stairs.FirstOrDefault();
