@@ -65,6 +65,9 @@
   <StreamGeometry x:Key="Icon.dof.My">M3 17h18 M7 13a5 5 0 0 1 10 0 M17 13l1-3 M17 13l-3-1</StreamGeometry>
   <StreamGeometry x:Key="Icon.dof.Mz">M3 17h18 M12 5a4 4 0 1 1-4 4 M8 9l-1-3 M8 9l3-1</StreamGeometry>
   <StreamGeometry x:Key="Icon.panel">M3 17l5-5h13l-5 5z M8 3v6 M6 7l2 2 2-2 M15 3v6 M13 7l2 2 2-2</StreamGeometry>
+  <StreamGeometry x:Key="Icon.stairStraight">M3 20h4v-4h4v-4h4v-4h4V4h3</StreamGeometry>
+  <StreamGeometry x:Key="Icon.stairL">M3 21V3h18v7H10v11z M3 10h7V3 M3 14h7 M3 17.5h7 M13.5 3v7 M17 3v7</StreamGeometry>
+  <StreamGeometry x:Key="Icon.stairU">M3 21V3h18v18h-8V10h-2v11z M3 10h18 M3 14h8 M3 17.5h8 M13 14h8 M13 17.5h8</StreamGeometry>
   <StreamGeometry x:Key="Icon.wall">M5 4h14v16H5z M5 9h14 M5 14h14 M12 4v5 M9 9v5 M15 9v5 M12 14v6</StreamGeometry>
   <StreamGeometry x:Key="Icon.generator">M3 19h18 M5 19V9l7-5 7 5v10 M5 9h14 M9 19v-6h6v6</StreamGeometry>
   <StreamGeometry x:Key="Icon.layers">M12 4l9 5-9 5-9-5z M3 14l9 5 9-5</StreamGeometry>

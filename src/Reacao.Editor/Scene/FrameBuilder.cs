@@ -102,7 +102,7 @@ public static class FrameBuilder
             }
         }
 
-        foreach (var ff in scene.FoundationFaces.Concat(scene.StairFaces))
+        foreach (var (ff, kind) in scene.FoundationFaces.Select(f => (f, FaceKind.Foundation)).Concat(scene.StairFaces.Select(f => (f, FaceKind.Stair))))
         {
             if (!ff.Corners.Any(InRange))
                 continue;
@@ -110,7 +110,7 @@ public static class FrameBuilder
             if (pts.Any(p => !p.V))
                 continue;
             var n = Vec3.Cross(ff.Corners[1] - ff.Corners[0], ff.Corners[2] - ff.Corners[0]).Normalized();
-            body.Add(new FacePrim(pts.Select(p => p.P).ToArray(), Shade(n, light), FaceKind.Foundation, ff.SolidId, pts.Average(p => p.D)) { Concrete = true });
+            body.Add(new FacePrim(pts.Select(p => p.P).ToArray(), Shade(n, light), kind, ff.SolidId, pts.Average(p => p.D)) { Concrete = true });
         }
 
         // Pintor: o mais distante primeiro; os fantasmas (profundidade máxima) vão para o fundo.
@@ -281,6 +281,7 @@ public static class FrameBuilder
                 .Where(x => x.Pts.All(s => s.Visible) && x.p.Corners.All(InRange))
                 .Select(x => (x.Pts.Select(s => s.Screen).ToArray(), x.p.Id, x.p.Load, x.p.Thickness,
                     x.p.Openings.Select(o => o.Select(c => camera.Project(c, width, height).Screen).ToArray()).ToArray())).ToList(),
+            Stairs = StairsInPlan(scene, range, camera, Proj),
             PlateMesh = options.PlateMesh.Select(e => e.Select(c => camera.Project(c, width, height)).ToList())
                 .Where(e => e.All(s => s.Visible)).Select(e => e.Select(s => s.Screen).ToArray()).ToList(),
             PanelSpans = spans,
@@ -294,6 +295,27 @@ public static class FrameBuilder
             ReactionArrows = result.Arrows ?? [],
             ResultLabels = result.Labels ?? [],
         };
+    }
+
+    // Só na planta (de uma cota ou de todas): no 3D e nas elevações a escada aparece com os degraus.
+    private static List<StairPrim> StairsInPlan(SceneModel scene, ViewRange? range, Camera camera, Func<Vec3, (Vec2 P, double D, bool V)> proj)
+    {
+        if (Math.Abs(camera.EyeDirection.Z) < 0.999 || scene.Stairs.Count == 0 || range is not null && Math.Abs(range.Normal.Z) < 0.999)
+            return [];
+        var z = range is null ? 0 : (range.Min + range.Max) / 2 * Math.Sign(range.Normal.Z);
+        var list = new List<StairPrim>();
+        foreach (var run in range is null ? scene.Stairs : StairSymbol.InPlan(scene.Stairs, z, scene.Levels.Where(l => l.Elevation > z + 2).Select(l => (double?)l.Elevation).Min()))
+        {
+            var s = StairSymbol.Of(run);
+            var points = s.Outline.Concat(s.Lines.SelectMany(l => new[] { l.A, l.B })).Append(s.From).Append(s.To).Select(proj).ToList();
+            if (!points.All(p => p.V))
+                continue;
+            Vec2 P(Vec3 w) => proj(w).P;
+            list.Add(new StairPrim(run.Id, s.Outline.Select(P).ToArray(), s.Lines.Select(l => (P(l.A), P(l.B))).ToList(), P(s.From), P(s.To),
+                string.Create(CultureInfo.GetCultureInfo("pt-BR"), $"E{run.Id}  {run.Risers} × {run.Riser * 100:0.#} / {run.Tread * 100:0.#}")));
+        }
+
+        return list;
     }
 
     /// <summary>Setas do sentido da laje no centro dela: 15 % da menor largura para cada lado, até 0,6 m.</summary>

@@ -10,7 +10,7 @@ namespace Reacao.Editor.Editing;
 public static partial class DrawEdits
 {
     private static bool HasSurfaces(ModelDocument d, SelectionSet s) =>
-        s.Plates.Any(d.Plates.ContainsKey) || s.Panels.Any(d.LoadPanels.ContainsKey);
+        s.Plates.Any(d.Plates.ContainsKey) || s.Panels.Any(d.LoadPanels.ContainsKey) || d.Stairs.Any(x => s.Stairs.Contains(x.Id));
 
     private static Vector3 Point(Vector3 p, Func<Vec3, Vec3> f)
     {

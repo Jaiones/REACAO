@@ -300,6 +300,9 @@ public sealed partial class MainWindowViewModel
             "select:supports" => SelectionSet.Of(nodes: d.Supports.Keys),
             "select:panels" => SelectionSet.Of(panels: d.LoadPanels.Keys),
             "select:plates" => SelectionSet.Of(plates: d.Plates.Keys),
+            "select:stairs" => SelectionSet.Of(stairs: d.Stairs.Select(s => s.Id)),
+            _ when key.StartsWith("select:stair:", StringComparison.Ordinal) && int.TryParse(key[13..], out var sid) =>
+                SelectionSet.Of(stairs: [sid]),
             _ when key.StartsWith("select:plate:", StringComparison.Ordinal) && int.TryParse(key[13..], out var lid) =>
                 SelectionSet.Of(plates: [lid]),
             _ when key.StartsWith("select:panel:", StringComparison.Ordinal) && int.TryParse(key[13..], out var pid) =>
@@ -370,6 +373,7 @@ public sealed partial class MainWindowViewModel
             CustomViews = customViews,
             Panels = panels,
             Plates = plates,
+            Stairs = d.Stairs.Select(s => (_l.Format("project.stair", s.Id, (s.Riser * 100).ToString("0.#", _l.Culture), (s.Tread * 100).ToString("0.#", _l.Culture)), s.Risers, "select:stair:" + s.Id)).ToList(),
             Layers = layers,
             UserMemberGroups = d.MemberGroups.Select(g => (g.Name, g.Members.Count, "select:memberGroup:" + g.Name)).ToList(),
             LayerColors = d.Layers.Select(x => x.Color).ToList(),

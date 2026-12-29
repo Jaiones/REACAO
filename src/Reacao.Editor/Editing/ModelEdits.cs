@@ -102,6 +102,7 @@ public static class ModelEdits
                 next = DeleteShells(next, selection.Shells);
             if (!selection.Solids.IsEmpty)
                 next = DeleteSolids(next, selection.Solids);
+            next = selection.Stairs.Aggregate(next, (doc, id) => StairEdits.Remove(id).Apply(doc));
             if (!selection.Loads.IsEmpty)
                 next = next with { LoadCases = next.LoadCases.Select(c => c with { Loads = c.Loads.RemoveAll(selection.Loads.Contains) }).ToImmutableList() };
             return next;

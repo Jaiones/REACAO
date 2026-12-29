@@ -188,6 +188,9 @@ public sealed class GlSceneView : OpenGlControlBase
                 case FaceKind.Foundation:
                     c = concrete;
                     break;
+                case FaceKind.Stair:
+                    c = selection.Stairs.Contains(gr.Id) ? Mix(concrete, sel, 0.8) : IsHover(PickKind.Stair, gr.Id) ? Mix(concrete, sel, 0.55) : concrete;
+                    break;
                 case FaceKind.Slab:
                     c = selection.Plates.Contains(gr.Id) ? Mix(concrete, sel, 0.8) : IsHover(PickKind.Plate, gr.Id) ? Mix(concrete, sel, 0.55) : concrete;
                     break;

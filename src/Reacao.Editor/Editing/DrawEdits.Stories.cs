@@ -51,7 +51,8 @@ public static partial class DrawEdits
         var nodes = members.SelectMany(m => new[] { m.Start.Id, m.End.Id }).Distinct();
         return SelectionSet.Of(nodes: nodes, members: members.Select(m => m.Id),
             plates: d.Plates.Values.Where(p => AtFloor(p.Outline)).Select(p => p.Id),
-            panels: d.LoadPanels.Values.Where(p => AtFloor(p.Outline)).Select(p => p.Id));
+            panels: d.LoadPanels.Values.Where(p => AtFloor(p.Outline)).Select(p => p.Id),
+            stairs: d.Stairs.Where(x => In(x.End.Z) && x.Start.Z > s.Below - StoryTolerance).Select(x => x.Id));
     }
 
     /// <summary>
@@ -75,7 +76,7 @@ public static partial class DrawEdits
                     // Cargas nodais do piso (não as da cota de baixo, que são do pavimento de baixo) saem com ele.
                     var floor = old.Nodes.Where(id => Math.Abs(result.Nodes[id].Z - target.Elevation) < StoryTolerance);
                     result = LoadEdits.DeleteOn(SelectionSet.Of(nodes: floor)).Apply(result);
-                    result = ModelEdits.DeleteSelection(SelectionSet.Of(members: old.Members, plates: old.Plates, panels: old.Panels)).Apply(result);
+                    result = ModelEdits.DeleteSelection(SelectionSet.Of(members: old.Members, plates: old.Plates, panels: old.Panels, stairs: old.Stairs)).Apply(result);
                     // As cópias reaproveitam os números apagados: o que era das barras antigas (camada, grupo, armadura, ligação) sai antes.
                     result = ModelEdits.DropDangling(result with { LayerAssignments = LayerEdits.Prune(result) });
                 }

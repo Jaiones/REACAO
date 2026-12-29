@@ -175,12 +175,18 @@ public enum FaceKind
     /// <summary>Face externa de um sólido.</summary>
     Solid,
 
-    /// <summary>Face de uma fundação gravada (sapata, bloco ou estaca) ou de uma escada, só desenho: não responde ao clique.</summary>
+    /// <summary>Face de uma fundação gravada (sapata, bloco ou estaca), só desenho: não responde ao clique.</summary>
     Foundation,
 
     /// <summary>Nervura ou região maciça da laje; o clique vale para a laje.</summary>
     Slab,
+
+    /// <summary>Face de um lance de escada.</summary>
+    Stair,
 }
+
+/// <summary>Lance de escada na planta, na tela.</summary>
+public sealed record StairPrim(int Id, Vec2[] Outline, IReadOnlyList<(Vec2 A, Vec2 B)> Lines, Vec2 From, Vec2 To, string Label);
 
 /// <summary>Primitiva do corpo do desenho, ordenada pela profundidade (pintor: de trás para a frente).</summary>
 public abstract record BodyPrim(double Depth);
@@ -283,6 +289,9 @@ public enum PickKind
 
     /// <summary>Sólido: clique numa face externa, quando não há nó nem barra perto.</summary>
     Solid,
+
+    /// <summary>Lance de escada: clique no símbolo da planta ou numa face, quando não há nó nem barra perto.</summary>
+    Stair,
 }
 
 /// <summary>Elemento sob o ponto; nas cargas, <see cref="Load"/> é a carga do documento e <see cref="Id"/> o nó ou a barra dela.</summary>
@@ -343,6 +352,9 @@ public sealed class Frame
 
     /// <summary>Lajes na tela: contorno projetado, número e a carga no caso mostrado (kN/m²).</summary>
     public IReadOnlyList<(Vec2[] Points, int Id, double Load, double Thickness, Vec2[][] Openings)> Plates { get; init; } = [];
+
+    /// <summary>Escadas na planta: contorno, espelhos e a linha de subida.</summary>
+    public IReadOnlyList<StairPrim> Stairs { get; init; } = [];
 
     /// <summary>Contornos dos elementos da malha que o cálculo gera (só com "mostrar malha").</summary>
     public IReadOnlyList<Vec2[]> PlateMesh { get; init; } = [];
@@ -434,7 +446,11 @@ public sealed class Frame
             ? Body.OfType<FacePrim>().Where(f => f.Kind == FaceKind.Solid).GroupBy(f => f.Id)
                 .Where(g => crossing ? g.Any(f => Polygon(f.Points)) : g.All(f => Polygon(f.Points))).Select(g => g.Key)
             : [];
-        return Editing.SelectionSet.Of(nodes, members, panels, plates, supports, shells, solids) with { Loads = Editing.SelectionSet.LoadSet(loads) };
+        var stairs = kinds.HasFlag(Editing.ElementKinds.Stairs)
+            ? Stairs.Where(s => Polygon(s.Outline)).Select(s => s.Id).Concat(Body.OfType<FacePrim>().Where(f => f.Kind == FaceKind.Stair).GroupBy(f => f.Id)
+                .Where(g => crossing ? g.Any(f => Polygon(f.Points)) : g.All(f => Polygon(f.Points))).Select(g => g.Key))
+            : [];
+        return Editing.SelectionSet.Of(nodes, members, panels, plates, supports, shells, solids, stairs) with { Loads = Editing.SelectionSet.LoadSet(loads) };
     }
 
     /// <summary>O segmento corta o retângulo (recorte de Liang–Barsky).</summary>
@@ -561,6 +577,10 @@ public sealed class Frame
         if (bestArrow is not null)
             return new PickHit(PickKind.Load, bestArrow.ElementId, bestArrow.Load);
 
+        // Escada na planta: o símbolo fica por cima da laje.
+        if (Stairs.FirstOrDefault(s => Contains(s.Outline, p)) is { } stair)
+            return new PickHit(PickKind.Stair, stair.Id);
+
         // Face do perfil ou da casca: pela malha 3D na vista OpenGL; senão a da frente, que o pintor desenha por último.
         if (SurfacePick is { } surface)
         {
@@ -572,7 +592,7 @@ public sealed class Frame
             for (var i = Body.Count - 1; i >= 0; i--)
             {
                 if (Body[i] is FacePrim face && face.Kind != FaceKind.Foundation && Contains(face.Points, p))
-                    return new PickHit(face.Kind switch { FaceKind.Member => PickKind.Member, FaceKind.Shell => PickKind.Shell, FaceKind.Slab => PickKind.Plate, _ => PickKind.Solid }, face.Id);
+                    return new PickHit(face.Kind switch { FaceKind.Member => PickKind.Member, FaceKind.Shell => PickKind.Shell, FaceKind.Slab => PickKind.Plate, FaceKind.Stair => PickKind.Stair, _ => PickKind.Solid }, face.Id);
             }
         }
 

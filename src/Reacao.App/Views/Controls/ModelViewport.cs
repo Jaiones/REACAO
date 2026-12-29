@@ -124,6 +124,9 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                     if (face.Kind == FaceKind.Member && _vm.PieceMembers.Contains(face.Id))
                         body = Mix(body, Colors.Black, 0.35); // peça: mais escura, o "negrito" com perfil
                     var baseColor = face.Kind == FaceKind.Foundation ? concrete
+                        : face.Kind == FaceKind.Stair
+                        ? selection.Stairs.Contains(face.Id) ? Mix(concrete, hoverColor, 0.8)
+                        : IsHover(hover, PickKind.Stair, face.Id) ? Mix(concrete, hoverColor, 0.55) : concrete
                         : face.Kind == FaceKind.Slab
                         ? selection.Plates.Contains(face.Id) ? Mix(concrete, hoverColor, 0.8)
                         : IsHover(hover, PickKind.Plate, face.Id) ? Mix(concrete, hoverColor, 0.55) : concrete
@@ -154,6 +157,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             }
         }
 
+        DrawStairs(ctx, f);
         DrawResults(ctx, f);
         DrawNodes(ctx, f, hover, selection);
         DrawNodeColors(ctx, f);
@@ -165,6 +169,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         var layout = new LabelLayout();
         var letter = LabelLayout.Size(_vm.Camera.Scale(h));
         BlockDrawing(f, layout);
+        DrawStairLabels(ctx, f, layout, letter); // antes das vigas e lajes: o texto da escada só cabe nela
         DrawPieceLabels(ctx, f, layout, letter); // antes das lajes: o nome da viga só cabe junto dela
         DrawPlateLabels(ctx, f, layout, letter);
         DrawLevels(ctx, f, text: true);
@@ -875,6 +880,46 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         }
     }
 
+    /// <summary>Escadas na planta: contorno, espelhos e a seta de subida, por cima do concreto e por baixo de nós, cargas e textos.</summary>
+    private void DrawStairs(DrawingContext ctx, Frame f)
+    {
+        var sel = Res("R.Selection", Colors.DodgerBlue);
+        var concrete = Res("R.Concrete", Color.FromRgb(0xBD, 0xB8, 0xAE));
+        var pen = new Pen(new SolidColorBrush(Res("R.SteelEdge", Colors.Black)), 1);
+        foreach (var s in f.Stairs)
+        {
+            var tone = _vm!.Interaction.Selection.Stairs.Contains(s.Id) ? Mix(concrete, sel, 0.8) : IsHover(_vm.Hover, PickKind.Stair, s.Id) ? Mix(concrete, sel, 0.55) : concrete;
+            StairSymbolLines(ctx, pen, new SolidColorBrush(tone), s.Outline.Select(P).ToList(), s.Lines.Select(l => (P(l.A), P(l.B))), P(s.From), P(s.To));
+        }
+    }
+
+    /// <summary>"E1  10 × 17,5 / 28" (espelhos × altura / piso) ao longo da seta de subida.</summary>
+    private void DrawStairLabels(DrawingContext ctx, Frame f, LabelLayout layout, double letter)
+    {
+        foreach (var s in f.Stairs)
+        {
+            var (a, b) = (P(s.From), P(s.To));
+            var dir = (Vector)(b - a);
+            var angle = Math.Atan2(dir.Y, dir.X);
+            if (Math.Cos(angle) < -1e-6 || Math.Abs(Math.Cos(angle)) <= 1e-6 && angle > 0)
+                angle += Math.PI; // o texto não fica de cabeça para baixo
+            var text = new FormattedText(s.Label, Localizer.Instance.Culture, FlowDirection.LeftToRight, Typeface.Default, letter, Brush("R.Text", Colors.White));
+            if (text.Width < dir.Length)
+                Annotate(ctx, layout, text, a + dir / 2, angle, new Point(-text.Width / 2, 3));
+        }
+    }
+
+    private static void StairSymbolLines(DrawingContext ctx, Pen pen, IBrush fill, IReadOnlyList<Point> outline, IEnumerable<(Point A, Point B)> lines, Point from, Point to)
+    {
+        ctx.DrawGeometry(fill, pen, Poly(outline));
+        foreach (var (a, b) in lines)
+            ctx.DrawLine(pen, a, b);
+        // Linha de subida: bolinha na saída e seta na chegada.
+        ctx.DrawEllipse(pen.Brush, null, from, 2.5, 2.5);
+        ctx.DrawLine(pen, from, to);
+        ArrowHead(ctx, pen, to, to - from);
+    }
+
     /// <summary>O que os textos da planta não cobrem: vigas, pilares, bolinhas dos eixos e setas do sentido das lajes.</summary>
     private static void BlockDrawing(Frame f, LabelLayout layout)
     {
@@ -1241,6 +1286,14 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                     ctx.DrawGeometry(new SolidColorBrush(color), null, Poly([tip, tip - u * 9 + w * 5, tip - u * 9 - w * 5]));
                 }
             }
+        }
+
+        foreach (var run in _vm.Interaction.StairPreview?.Invoke(s.Point) ?? [])
+        {
+            var symbol = StairSymbol.Of(run);
+            Point Sc(Vec3 w) => P(_vm.Camera.Project(w, Bounds.Width, Bounds.Height).Screen);
+            StairSymbolLines(ctx, new Pen(new SolidColorBrush(color), 1.2), new SolidColorBrush(Color.FromArgb(40, color.R, color.G, color.B)),
+                symbol.Outline.Select(Sc).ToList(), symbol.Lines.Select(l => (Sc(l.A), Sc(l.B))), Sc(symbol.From), Sc(symbol.To));
         }
 
         if (_vm.Interaction.LastPoint is { } last)

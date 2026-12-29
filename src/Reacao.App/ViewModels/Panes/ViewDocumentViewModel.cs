@@ -808,6 +808,7 @@ public sealed partial class ViewDocumentViewModel : Document
             { Kind: PickKind.Support } h => SelectionSet.Of(supports: [h.Id]),
             { Kind: PickKind.Shell } h => SelectionSet.Of(shells: [h.Id]),
             { Kind: PickKind.Solid } h => SelectionSet.Of(solids: [h.Id]),
+            { Kind: PickKind.Stair } h => SelectionSet.Of(stairs: [h.Id]),
             { Kind: PickKind.Load, Load: { } load } => SelectionSet.Empty with { Loads = SelectionSet.LoadSet([load]) },
             _ => SelectionSet.Empty,
         };
@@ -905,6 +906,10 @@ public sealed partial class ViewDocumentViewModel : Document
             return _document.Solids.TryGetValue(h.Id, out var solid)
                 ? _l.Format("hover.solid", h.Id, _l[solid.IsHexahedron ? "solid.hexahedron" : "solid.tetrahedron"], solid.Material.Name)
                 : "";
+        if (h.Kind == PickKind.Stair)
+            return _document.Stairs.FirstOrDefault(s => s.Id == h.Id) is { } stair
+                ? _l.Format("hover.stair", h.Id, stair.Risers, (stair.Riser * 100).ToString("0.#", _l.Culture), (stair.Tread * 100).ToString("0.#", _l.Culture), stair.Width.ToString("0.##", _l.Culture))
+                : "";
         if (h.Kind == PickKind.Panel)
             return _document.LoadPanels.TryGetValue(h.Id, out var panel)
                 ? _l.Format(panel.Distribution == Reacao.Core.Model.PanelDistribution.OneWay ? "hover.panel.oneWay" : "hover.panel.twoWay",
@@ -944,6 +949,7 @@ public sealed partial class ViewDocumentViewModel : Document
         PickKind.Support => _document.Supports.ContainsKey(h.Id),
         PickKind.Shell => _document.Shells.ContainsKey(h.Id),
         PickKind.Solid => _document.Solids.ContainsKey(h.Id),
+        PickKind.Stair => _document.Stairs.Any(s => s.Id == h.Id),
         PickKind.Load => h.Load is { } load && _document.LoadCases.Any(c => c.Loads.Contains(load, ReferenceEqualityComparer.Instance)),
         _ => _document.LoadPanels.ContainsKey(h.Id),
     };
@@ -956,6 +962,7 @@ public sealed partial class ViewDocumentViewModel : Document
         PickKind.Support => ElementKinds.Supports,
         PickKind.Shell => ElementKinds.Shells,
         PickKind.Solid => ElementKinds.Solids,
+        PickKind.Stair => ElementKinds.Stairs,
         PickKind.Load => ElementKinds.Loads,
         _ => ElementKinds.Panels,
     };

@@ -48,6 +48,9 @@ public sealed record ProjectTree(
     /// <summary>Lajes (rótulo com espessura, casos com carga, chave de seleção), ADR 0036.</summary>
     public IReadOnlyList<(string Label, int Count, string Key)> Plates { get; init; } = [];
 
+    /// <summary>Lances de escada (rótulo, espelhos, chave de seleção).</summary>
+    public IReadOnlyList<(string Label, int Count, string Key)> Stairs { get; init; } = [];
+
     /// <summary>Cor #RRGGBB de cada camada, na mesma ordem.</summary>
     public IReadOnlyList<string> LayerColors { get; init; } = [];
 }
@@ -350,6 +353,8 @@ public sealed partial class ProjectPaneViewModel : Tool
                     .. Eye("supports", Group("project.item.supports", "support", N(s0.Supports), "select:supports", "supports", _tree.SupportGroups, "support")),
                     .. Eye("plates", Group("project.item.plates", "slab", N(_tree.Plates.Count), _tree.Plates.Count == 0 ? "" : "select:plates", "plates",
                         _tree.Plates, "slab")),
+                    .. Eye("stairs", Group("project.item.stairs", "stairStraight", N(_tree.Stairs.Count), _tree.Stairs.Count == 0 ? "" : "select:stairs", "stairs",
+                        _tree.Stairs, "stairStraight")),
                     .. Eye("shells", [Item("project.item.shells", "slab", N(s0.Shells))]),
                     .. Eye("panels", Group("project.item.panels", "loadSurface", N(_tree.Panels.Count), _tree.Panels.Count == 0 ? "" : "select:panels", "panels",
                         _tree.Panels, "loadSurface")),

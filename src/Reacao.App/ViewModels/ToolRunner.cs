@@ -760,9 +760,15 @@ public sealed partial class ToolRunner : ObservableObject
         _i.PlacePoint = Point;
         _i.Confirm = Enter;
         _i.PickElements = Pick;
+        _i.StairPreview = StairPreview;
         _l.LanguageChanged += (_, _) => RefreshPrompt();
         Options.PropertyChanged += (_, e) =>
         {
+            // Outra forma de escada pede outro número de pontos: recomeça.
+            if (e.PropertyName == nameof(ToolOptions.StairShape) && _i.Tool == ToolMode.Stair)
+                (Step, _first, _second, _i.LastPoint) = (0, null, null, null);
+            if (e.PropertyName == nameof(ToolOptions.StairShape))
+                RefreshPrompt();
             if (e.PropertyName == nameof(ToolOptions.ArrayKind) && _i.Tool == ToolMode.Array)
             {
                 Finish();
@@ -782,7 +788,7 @@ public sealed partial class ToolRunner : ObservableObject
 
     /// <summary>Ferramentas que pedem pontos; as demais pedem elementos.</summary>
     public static bool IsPointTool(ToolMode t) => t is ToolMode.Node or ToolMode.Member or ToolMode.ViewSection or ToolMode.ViewPlane or ToolMode.UnderlayMeasure or ToolMode.UnderlayMove or ToolMode.Move or ToolMode.Copy
-        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Wall or ToolMode.Opening;
+        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Wall or ToolMode.Opening or ToolMode.Stair;
 
     /// <summary>Que elementos a ferramenta de clique aceita.</summary>
     public static ElementKinds PickKinds(ToolMode t) => t switch
@@ -813,13 +819,16 @@ public sealed partial class ToolRunner : ObservableObject
         Options.Refresh(_session.Document, _l);
         Options.RefreshPanels(_session.Document, _activeCase(), _l);
         Options.Runner = this;
+        if (tool == ToolMode.Stair)
+            Options.StartStair(_session.Document, _activeCase(), _l);
         if (tool is ToolMode.NodalLoad or ToolMode.MemberLoad or ToolMode.ShellLoad && CaseName() is { } active)
             Message = _l.Format("tool.load.case", active);
         _first = null;
+        _second = null;
         Step = 0;
         _i.LastPoint = null;
         _i.Tool = tool;
-        if (tool is ToolMode.Node or ToolMode.Member or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Wall or ToolMode.Opening)
+        if (tool is ToolMode.Node or ToolMode.Member or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Wall or ToolMode.Opening or ToolMode.Stair)
             _i.Selection = SelectionSet.Empty;
         _outline.Clear();
         _i.Outline = [];
@@ -940,6 +949,9 @@ public sealed partial class ToolRunner : ObservableObject
 
             case ToolMode.Wall:
                 return Step == 0 ? Begin(p) : PlaceWall(p);
+
+            case ToolMode.Stair:
+                return PlaceStair(p);
 
             case ToolMode.Member:
                 // Pilar com níveis no modelo: um clique na planta lança o lance até o nível de cima (planta do Paiva, 26/12).
