@@ -191,7 +191,8 @@ public static class ReacaoEngine
                         diagnostics.AddRange(modal.Diagnostics);
                         break;
                     case BucklingRequest b:
-                        var buckling = BucklingAnalysis.Run(model, b.LoadCase, b.Modes);
+                        // A geométrica de barra do OpenSees é a do P-Delta, só com o normal.
+                        var buckling = BucklingAnalysis.RunAxialOnly(model, b.LoadCase, b.Modes);
                         bucklings.Add(new EngineBucklingResult(b.Name, buckling.Modes.Select(x => x.Factor).ToArray()));
                         diagnostics.AddRange(buckling.Diagnostics);
                         break;

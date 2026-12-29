@@ -797,6 +797,10 @@ McGuire, Gallagher e Ziemian (2000), `McGuireExamplesTests`. Números do livro c
 | A.1, p. 437 | Pórtico em ângulo reto, fora do plano, em grandes deslocamentos | 1,093 N | patamar em 1,09 |
 | A.2 e A.3, p. 439–441 | Momento crítico e viga-coluna com empenamento | 12300 e 11100; 170 e 225 | 12304 e 11096; 169,5 e 225,1 |
 
+Os exemplos 9.9 a 9.12 e A.1 a A.3 saem também da flambagem do modelo inteiro (`MemberMomentBucklingTests`, 16 barras): 3717; 6289;
+267,6; 147,8; 1,091 N; 12341 e 11131; 169,8 e 225,4. Com a carga do A.1 para baixo dá 0,681 N, e o caminho em grandes
+deslocamentos com desvio de 0,1% chega a 0,672. O eixo torcido de Timoshenko e Gere (art. 2.21) dá 8,988 contra 8,987.
+
 O 13.9 achou um defeito nosso: o trecho rígido do nó girava sem o momento de 2ª ordem N·e·θ, e a carga crítica saía
 26,24, 6% acima da do modelo com elos quase rígidos (24,76). `MemberMatrices.LinkGeometric` soma a parcela na P-Delta e na
 flambagem. A figura do 13.9 cota a coluna com 12 pés, mas os resultados do livro são os de 10 pés (o equilíbrio H·h só
