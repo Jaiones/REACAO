@@ -54,5 +54,19 @@
   "properties.stair.check": "Design",
   "properties.stair.checkOk": "passes",
   "properties.stair.checkFails": "fails: increase the thickness",
-  "properties.stair.checkValue": "As {0} cm²/m, distribution {1} cm²/m, deflection {2} of {3} mm: {4}"
+  "properties.stair.checkValue": "As {0} cm²/m, distribution {1} cm²/m, deflection {2} of {3} mm: {4}",
+  "stairDetail.empty": "No stairs in the model. Use the Stair button on the Model tab and click the start and the arrival in plan or in 3D.",
+  "stairDetail.item": "Stair {0}: {1} risers of {2} cm, tread of {3} cm, slab of {4} cm",
+  "stairDetail.ok": "Passes. Md = {0} kN·m/m, As required {1}, provided {2} cm²/m. Vd = {3} of {4} kN/m. Deflection {5} of {6} mm. Crack {7} of {8} mm.",
+  "stairDetail.fails": "FAILS: increase the thickness. Md = {0} kN·m/m, As required {1}, provided {2} cm²/m. Vd = {3} of {4} kN/m. Deflection {5} of {6} mm. Crack {7} of {8} mm.",
+  "stairDetail.quantity": "Concrete {0} m³, steel {1} kg ({2} kg/m³), steps included.",
+  "stairDetail.use.main": "main",
+  "stairDetail.use.top": "top bar at the edge",
+  "stairDetail.use.distribution": "distribution",
+  "stairDetail.col.mark": "Mark",
+  "stairDetail.col.count": "Qty",
+  "stairDetail.col.bar": "Bar (mm, cm)",
+  "stairDetail.col.length": "L (cm)",
+  "stairDetail.col.mass": "kg",
+  "stairDetail.col.use": "Use"
 }

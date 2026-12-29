@@ -6,11 +6,18 @@ using Reacao.Core.Model;
 using Reacao.Core.Preprocessing;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
+using Reacao.Editor.Results;
 
 namespace Reacao.App.Modules.Concreto;
 
 /// <summary>Escada do modelo na lista da aba, com o botão de apagar.</summary>
-public sealed record StairItem(int Id, string Text, IRelayCommand Remove);
+public sealed record StairItem(int Id, string Title, string Text, StairCheck Check, StairDetail? Detail, IRelayCommand Remove)
+{
+    public bool Ok => Check.Ok;
+}
+
+/// <summary>Linha da tabela de barras da escada.</summary>
+public sealed record StairBarRow(string Mark, string Count, string Bar, string Length, string Mass, string Use);
 
 /// <summary>
 /// Escada lançada no modelo (formato 61, ADR 0283) com as medidas da calculadora: entre duas vigas, na perpendicular delas. O
@@ -38,11 +45,40 @@ public sealed partial class ConcreteModuleViewModel
             (StairBeamA, StairBeamB) = (beams[0].ToString(CultureInfo.InvariantCulture), beams[1].ToString(CultureInfo.InvariantCulture));
     }
 
+    /// <summary>Escada mostrada no corte, com a tabela de barras.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StairBars), nameof(StairCheckText), nameof(HasStairs))]
+    private StairItem? _selectedStair;
+
+    public bool HasStairs => Stairs.Count > 0;
+
+    public IReadOnlyList<StairBarRow> StairBars => SelectedStair?.Detail is not { } d ? [] : d.Bars.Select((b, i) => new StairBarRow(b.Mark, b.Count.ToString(CultureInfo.InvariantCulture),
+        $"φ{N(b.Diameter * 1000, "0.0")} c/{N(b.Spacing * 100, "0.#")}", $"{b.Length * 100:0}", N(b.Mass, "0.0"),
+        _l[b.Top ? "stairDetail.use.top" : i == d.Bars.Count - 1 ? "stairDetail.use.distribution" : "stairDetail.use.main"])).ToList();
+
+    /// <summary>Resultado do lance: aço pedido e adotado, cortante, flecha, fissura e o consumo.</summary>
+    public string StairCheckText => SelectedStair switch
+    {
+        null => "",
+        { Check: { Flight: { } f, Service: { } v }, Detail: { } d } x => string.Join("\n", [_l.Format(x.Ok ? "stairDetail.ok" : "stairDetail.fails", N(f.Md), N(f.Main.As * 1e4), N(d.Bars[0].PerMeter * 1e4), N(f.Vd), N(f.VRd1),
+            N(v.Deflection * 1000, "0.0"), N(v.DeflectionLimit * 1000, "0.0"), N(v.CrackWidth * 1000), N(v.CrackLimit * 1000, "0.0")),
+            _l.Format("stairDetail.quantity", N(d.Volume), N(d.SteelMass, "0.0"), N(d.SteelMass / d.Volume, "0")), .. d.Notes]),
+        var x => x.Check.Error ?? "",
+    };
+
     private void RefreshStairs(ModelDocument document)
     {
+        var shown = SelectedStair?.Id;
         Stairs.Clear();
         foreach (var s in document.Stairs)
-            Stairs.Add(new StairItem(s.Id, Describe(document, s), new RelayCommand(() => _run?.Invoke(StairEdits.Remove(s.Id)))));
+        {
+            var check = StairChecks.Check(s);
+            Stairs.Add(new StairItem(s.Id, _l.Format("stairDetail.item", s.Name.Length > 0 ? $"{s.Id} ({s.Name})" : s.Id, s.Risers, N(s.Riser * 100, "0.0"), N(s.Tread * 100, "0.0"), N(s.Thickness * 100, "0.#")),
+                Describe(document, s), check, StairDetail.Of(check), new RelayCommand(() => _run?.Invoke(StairEdits.Remove(s.Id)))));
+        }
+
+        SelectedStair = Stairs.FirstOrDefault(s => s.Id == shown) ?? Stairs.FirstOrDefault();
+        OnPropertyChanged(nameof(HasStairs));
         var keep = StairLiveCase;
         StairLiveCases.Clear();
         foreach (var c in StairEdits.LiveCases(document))

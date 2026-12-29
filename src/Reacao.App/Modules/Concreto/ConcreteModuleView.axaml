@@ -141,8 +141,46 @@
     </TabItem>
     <!-- Escada: conta avulsa (Stair) e lançamento no modelo. -->
     <TabItem Header="{l:Tr concreteTabs.stairs}">
-      <ScrollViewer Margin="0,8,0,0">
-        <StackPanel Spacing="6" MaxWidth="560" HorizontalAlignment="Left">
+      <Grid ColumnDefinitions="*,420">
+      <!-- Escadas do modelo: o corte com as barras, a tabela e o resultado. -->
+      <ScrollViewer Margin="0,8,16,0">
+        <StackPanel Spacing="8">
+          <TextBlock Text="{l:Tr stairDetail.empty}" IsVisible="{Binding !HasStairs}" Classes="text2" TextWrapping="Wrap" />
+          <ComboBox ItemsSource="{Binding Stairs}" SelectedItem="{Binding SelectedStair}" IsVisible="{Binding HasStairs}" HorizontalAlignment="Stretch">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="m:StairItem"><TextBlock Text="{Binding Title}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <m:StairSectionView Detail="{Binding SelectedStair.Detail}" />
+          <TextBlock Text="{Binding StairCheckText}" TextWrapping="Wrap" FontSize="12.5" />
+          <Grid ColumnDefinitions="50,50,110,80,70,*" IsVisible="{Binding HasStairs}">
+            <TextBlock Text="{l:Tr stairDetail.col.mark}" Classes="mute" FontSize="11.5" />
+            <TextBlock Grid.Column="1" Text="{l:Tr stairDetail.col.count}" Classes="mute" FontSize="11.5" />
+            <TextBlock Grid.Column="2" Text="{l:Tr stairDetail.col.bar}" Classes="mute" FontSize="11.5" />
+            <TextBlock Grid.Column="3" Text="{l:Tr stairDetail.col.length}" Classes="mute" FontSize="11.5" />
+            <TextBlock Grid.Column="4" Text="{l:Tr stairDetail.col.mass}" Classes="mute" FontSize="11.5" />
+            <TextBlock Grid.Column="5" Text="{l:Tr stairDetail.col.use}" Classes="mute" FontSize="11.5" />
+          </Grid>
+          <ItemsControl ItemsSource="{Binding StairBars}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="m:StairBarRow">
+                <Grid ColumnDefinitions="50,50,110,80,70,*" Margin="0,1">
+                  <TextBlock Text="{Binding Mark}" FontWeight="SemiBold" FontSize="12.5" />
+                  <TextBlock Grid.Column="1" Text="{Binding Count}" FontSize="12.5" />
+                  <TextBlock Grid.Column="2" Text="{Binding Bar}" FontSize="12.5" />
+                  <TextBlock Grid.Column="3" Text="{Binding Length}" FontSize="12.5" />
+                  <TextBlock Grid.Column="4" Text="{Binding Mass}" FontSize="12.5" />
+                  <TextBlock Grid.Column="5" Text="{Binding Use}" FontSize="12.5" TextWrapping="Wrap" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="{Binding SelectedStair.Text}" TextWrapping="Wrap" FontSize="12.5" Classes="text2" />
+          <Button Content="{l:Tr concreteModule.stair.launch.remove}" Command="{Binding SelectedStair.Remove}" IsVisible="{Binding HasStairs}" />
+        </StackPanel>
+      </ScrollViewer>
+      <ScrollViewer Grid.Column="1" Margin="0,8,0,0">
+        <StackPanel Spacing="6">
         <StackPanel Orientation="Horizontal" Spacing="8">
           <TextBlock Text="{l:Tr concreteModule.calc.intro}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="12.5" />
           <TextBox Text="{Binding CalcFck}" Width="60" />
@@ -187,18 +225,9 @@
         </Grid>
         <Button Content="{l:Tr concreteModule.stair.launch.button}" Command="{Binding LaunchStairCommand}" />
         <TextBlock Text="{Binding StairLaunchResult}" TextWrapping="Wrap" FontSize="12.5" />
-        <ItemsControl ItemsSource="{Binding Stairs}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="m:StairItem">
-              <DockPanel Margin="0,2">
-                <Button DockPanel.Dock="Right" Content="{l:Tr concreteModule.stair.launch.remove}" Command="{Binding Remove}" VerticalAlignment="Top" Margin="8,0,0,0" />
-                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="12.5" />
-              </DockPanel>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
         </StackPanel>
       </ScrollViewer>
+      </Grid>
     </TabItem>
     <!-- Muro de arrimo: conta avulsa (RetainingWall), sem o modelo. -->
     <TabItem Header="{l:Tr concreteTabs.walls}">
