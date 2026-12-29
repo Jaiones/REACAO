@@ -197,7 +197,8 @@ public sealed partial class ConcreteModuleViewModel
         {
             Section = (d.Width, d.Height, d.Cover, d.Bars.Count, d.Bars.Diameter, d.Circle, d.Positions),
             Bars = _l.Format(lift.Edited ? "concreteStack.bars.edited" : "concreteStack.bars.auto", Set(d.Bars), N(d.Bars.Area * 1e4), N(d.Bars.Area / area * 100)),
-            Stirrups = _l.Format("concreteStack.stirrups", N(d.Stirrups.Diameter * 1000, "0.#"), N(d.Stirrups.Spacing * 100, "0.#")),
+            Stirrups = _l.Format("concreteStack.stirrups", N(d.Stirrups.Diameter * 1000, "0.#"), N(d.Stirrups.Spacing * 100, "0.#"))
+                + (ConcreteMemberDesigner.LapSpacing(lift.Bars) is { } lap ? " " + _l.Format("concreteStack.stirrups.lap", N(lap * 100, "0.#")) : ""),
             Governs = governs,
             Joint = joint.Count == 0 ? "" : _l["concreteStack.joint"] + " " + string.Join(" · ", joint),
             JointChanges = changes.Count > 0,
