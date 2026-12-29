@@ -47,7 +47,7 @@ public sealed partial class ConcreteModuleViewModel
 
     /// <summary>Escada mostrada no corte, com a tabela de barras.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StairBars), nameof(StairCheckText), nameof(HasStairs))]
+    [NotifyPropertyChangedFor(nameof(StairBars), nameof(StairCheckText), nameof(StairStepWarning), nameof(HasStairs))]
     private StairItem? _selectedStair;
 
     public bool HasStairs => Stairs.Count > 0;
@@ -66,6 +66,9 @@ public sealed partial class ConcreteModuleViewModel
             .. d.Anchorages.Where(a => a.Ok).Select(a => _l.Format(a.Hook ? "stairDetail.anchorHook" : "stairDetail.anchor", _l[a.End ? "stairDetail.above" : "stairDetail.below"], N(a.Need * 100, "0.0"), N(a.Room * 100, "0.0"))), .. d.Notes]),
         var x => x.Check.Error ?? "",
     };
+
+    /// <summary>Degrau fora de Blondel na escada mostrada; vazio quando atende.</summary>
+    public string StairStepWarning => SelectedStair is { } x ? ViewModels.StairStepText.Warning(_l, x.Check.Stair) ?? "" : "";
 
     private void RefreshStairs(ModelDocument document)
     {

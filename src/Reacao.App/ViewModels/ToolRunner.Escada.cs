@@ -27,10 +27,17 @@ public sealed partial class ToolOptions
     [ObservableProperty] private double _stairRise;
 
     /// <summary>Espelho desejado (cm).</summary>
-    [ObservableProperty] private double _stairRiser = 17.5;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StairStepWarning))]
+    private double _stairRiser = 17.5;
 
     /// <summary>Piso desejado (cm).</summary>
-    [ObservableProperty] private double _stairTread = 28;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StairStepWarning))]
+    private double _stairTread = 28;
+
+    /// <summary>Espelho e piso digitados fora de Blondel; vazio quando atendem.</summary>
+    public string StairStepWarning => StairStepText.Warning(Localizer.Instance, StairRiser / 100, StairTread / 100) ?? "";
 
     /// <summary>Espessura da laje do lance (cm); 0 = a menor que atende.</summary>
     [ObservableProperty] private double _stairThickness;
@@ -143,9 +150,8 @@ public sealed partial class ToolRunner
             string.Join(" / ", runs.Select(r => N(r.Tread * 100)).Distinct()), live, N(runs[0].Thickness * 100));
         if (runs.Count > 1 && runs.Any(r => StairEdits.Ends(d, r).Any(e => e.Beams.Any(b => !had.Contains(b)))))
             text += " " + _l["tool.stair.beam"];
-        // Medidas de conforto e segurança do degrau: NBR 9050:2020, 6.8.2.
-        if (runs.Any(r => r.Riser is < 0.1595 or > 0.1805 || r.Tread is < 0.2795 or > 0.3205 || r.Tread + 2 * r.Riser is < 0.6295 or > 0.6505))
-            text += " " + _l["tool.stair.nbr9050"];
+        if (runs.Select(r => StairStepText.Warning(_l, r)).FirstOrDefault(w => w is not null) is { } step)
+            text += " " + step;
         if (runs.SelectMany(r => StairEdits.Ends(d, r)).Sum(e => e.Missing) is > 0 and var missing)
             text += " " + _l.Format("tool.stair.missing", N(missing, "0.##"));
         _first = _second = null;

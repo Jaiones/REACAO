@@ -42,6 +42,12 @@ public sealed class StairToolTests : IDisposable
         _s.Vm.Session.History.Undo();
         Assert.Single(_s.Vm.Session.Document.Stairs);
 
+        // Blondel: 17,5 e 28 dão 63 cm; com piso de 35 o painel avisa na hora.
+        Assert.Equal("", t.Options.StairStepWarning);
+        t.Options.StairTread = 35;
+        Assert.Contains("70", t.Options.StairStepWarning, StringComparison.Ordinal);
+        t.Options.StairTread = 28;
+
         t.Escape();
         _s.Vm.Interaction.Selection = SelectionSet.Of(stairs: [stair.Id]);
         TextField Field(string key) => _s.Vm.Dock.Properties.Fields.OfType<TextField>().Single(f => f.Label == _s.L[key]);
@@ -49,6 +55,12 @@ public sealed class StairToolTests : IDisposable
         width.Text = "1,5";
         width.CommitCommand.Execute(null);
         Assert.Equal(1.5, _s.Vm.Session.Document.Stairs[0].Width);
+        // 16 espelhos em 2,8 m e 4,2 m: 17,5 × 28. Com 12, 23,3 × 38,2: avisa e sugere os 16 de volta.
+        Assert.Empty(_s.Vm.Dock.Properties.Fields.OfType<WarningField>());
+        var risers = Field("properties.stair.risers");
+        risers.Text = "12";
+        risers.CommitCommand.Execute(null);
+        Assert.Contains("16", Assert.Single(_s.Vm.Dock.Properties.Fields.OfType<WarningField>()).Text, StringComparison.Ordinal);
         var landing = Field("properties.stair.end");
         landing.Text = "9"; // maior que o vão: não muda
         landing.CommitCommand.Execute(null);
